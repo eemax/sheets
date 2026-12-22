@@ -609,7 +609,7 @@ func TestKnownFaces(t *testing.T) {
 		{"script", "editors", `Data!H7: stream has =IF(N("p")=0,IF(#REF!>1000,1,"")), full has =`, script(`ws.getRange("F4").copyFrom("H5:J8");` + "\n" + `ws.getRange("H5").moveTo("F13");`), ""},
 		{"script", "editors", `Data!H6: stream has =, full has =IF(N("p")=0,IF(#REF!>1000,1,""))`, script(`ws.getRange("F4").copyFrom("H5:J8");` + "\n" + `ws.getRange("H5").moveTo("F13");`), ""},
 		{"script", "kinds", `Data!H6: the edit should leave a plain formula there, and it holds no formula (it was lost), in the results of the dynamic array at H5:H7`, script(`ws.getRange("F4").copyFrom("H5:J8");` + "\n" + `ws.getRange("H5").moveTo("F13");`), ""},
-		{"replace", "kinds", `stream editor: sheet1.xml K12: =IF(N("d")=0,PRODUCT(IF(#REF!>3,#REF!))) is stored as a plain formula, not a dynamic array`, plain("replace"), "replace-loses-kind"},
+		{"replace", "kinds", `stream editor: sheet1.xml K12: =IF(N("d")=0,PRODUCT(IF(#REF!>3,#REF!))) is stored as a plain formula, not a dynamic array`, plain("replace"), ""},
 		// A batch or a script holding an insert or a delete (the audit's seed
 		// 664355, fuzzer-long's audit f1.1).
 		{"do", "kinds", `stream editor: sheet3.xml D2: =IF(N("p")=0,OR(E2,C2>250)) is stored as a dynamic array, not a plain formula`, batch("set 'Data 2!E9' '=IF(N(\"p\")=0,IF(B9>1000,1,\"\"))'\ncols insert 'Data 2!A' -n 2\n"), ""},
