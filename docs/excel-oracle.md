@@ -88,6 +88,14 @@ within 1 part in 10^12 ("close", counted apart); everything else exactly.
   written as AppleScript (`excel:`) and as sheets' commands (`sheets:`), then
   `record-edits <name>`. `repeat: 60` runs sheets that often, for an edit whose
   result varies.
+- **Where something that names a cell goes** (a sparkline, a page break, an
+  anchor): a case in `internal/xlsx/testdata/follow/cases.txt`, then
+  `record-follow --keep-before <case>` (desktop, 0 Graph calls, a few seconds a
+  case). Cases named `more-…` start from `more.xlsx`, the others from
+  `before.xlsx`; without `--keep-before` both are made anew, and every case has
+  to be recorded again. It writes down every place in the file that names a cell
+  (`scripts/oracle/excel/places.go`); `TestFollowAsExcel` holds both editors to
+  it. A case with no `sheets:` line is recorded to know, and not held.
 
 ## Traps
 
@@ -108,6 +116,12 @@ within 1 part in 10^12 ("close", counted apart); everything else exactly.
   back as they were after each step. The script that turned them off does it, and
   goes on when a call is blocked or the oracle is killed: they are back once
   Excel answers. Were the script killed too, the next run puts them back.
+- **Desktop Excel may drop out of a long run** (2026-12-22: "Connection is
+  invalid", -609, after some 17 files), and come back with an empty `Book1` that
+  blocks the next run. Close that workbook, and ask for the rest again.
+- **Excel writes the path a file was opened from into it** (a link to its own
+  workbook, in a sheet's `.rels`): `excel.Anonymous` takes it out of what is
+  recorded. The repo is public, so look for `Users/` in a new workbook.
 - **`=(A1,B1)` alone in a cell hangs desktop Excel** when the file is then
   printed or saved as PDF (2026-12-22): it opens the file, and then answers no
   call, with no dialog to click. The way out, in the run that did it: hold the

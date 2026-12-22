@@ -129,7 +129,7 @@ Every command takes `--json`, and every command that changes a file takes
 `--dry-run`. Every command that changes a file ends with a short change
 report, in under 15 lines (`change` in `--json`): cells written, values
 moved downstream, new errors and unknown values, features lost (charts,
-validations, conditional formats, shapes, names, tables), and how the lint
+validations, sparklines, links, pivot tables and more), and how the lint
 findings changed. A batch (`do`, `script`) reports once, for all of it.
 `check --against` gives the whole report.
 
@@ -390,8 +390,9 @@ differences stay plain numbers.
 - `fmt` leaves merged cells alone. Excel tables (Insert › Table) keep their
   own style; `fmt` only sets their number formats and widths.
 - Custom row heights from other tools are kept.
-- Charts, pivot tables and images are kept. Chart ranges follow row and
-  column edits; pivot table sources follow sheet renames only.
+- Charts, pivot tables and images are kept. What names a cell in
+  them follows every edit; the whole list, with the few places that stay and
+  why, is [docs/what-follows.md](docs/what-follows.md).
 - Columns cannot be inserted into or deleted from an Excel table.
 - Inserted rows and columns are not formatted like their neighbours, as
   Excel does; `fmt` styles them. Conditional formats and banding reach

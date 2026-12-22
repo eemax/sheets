@@ -27,6 +27,14 @@ What becomes of a place:
 A place is written `element@attribute`, or `element` for its text, as in the
 XML; more than one is separated by a space.
 
+`check --against` compares charts, shapes, pictures, sparklines, validations,
+conditional formats, names, tables, notes, links, filters, slicers, pivot
+tables, page breaks, protected ranges and scenarios: lost, broken or reading
+other cells. It counts everything else (merged cells, ignored errors, cell
+watches, consolidation, protection, macros, kinds it has no name for) and says
+what there is less of (`fewer`, `internal/xlsx/features_rest.go`), never that
+nothing was lost.
+
 | Place | What it says | Becomes | Notes |
 |---|---|---|---|
 | `f` | a cell's formula; a sparkline's, chart's or rule's data | reference | Over a table's rows, it takes in those the table gets. A sparkline whose data was deleted is left empty, as in Excel. |
@@ -37,7 +45,7 @@ XML; more than one is separated by a space.
 | `definedName@localSheetId` | the sheet a name belongs to, by its position | by name | |
 | `mergeCell@ref` | merged cells | with cells | |
 | `hyperlink@ref` | the cells a link is on | with cells | |
-| `hyperlink@location` | the place in the workbook a link goes to | stays | Excel leaves these too, on row edits and when the sheet is renamed. sheets says so when a rename leaves links behind. |
+| `hyperlink@location` | the place in the workbook a link goes to | stays | Excel leaves these too, on row edits and when the sheet is renamed. sheets says so whenever an edit leaves a link behind (as it does for the shapes, sparklines and protected ranges that stay when cells are cut from under them). |
 | `conditionalFormatting@sqref` `sqref` | the cells a rule, a sparkline or a 2010 validation is on | with cells | |
 | `formula` | a conditional format's formula | reference | |
 | `cfvo@val` | the end of a color scale or data bar, as a formula | reference | |

@@ -55,6 +55,14 @@ and CSV files without Excel. Module `github.com/eemax/sheets`.
 - **How Excel edits** (looks of new rows, tables growing) is recorded in
   `internal/xlsx/testdata/edits` by `scripts/edits_oracle.py`. To ask
   Excel something new, add a case there rather than guess.
+- **What names a cell** (sparklines, page breaks, links, anchors, …) follows
+  every edit through one pass in both editors (`internal/xlsx/follow.go`).
+  [docs/what-follows.md](docs/what-follows.md) lists every place in the file
+  format; `TestFollow…` (`internal/cli`) holds both editors to that table and to
+  Excel's answers. A new method that edits (`book.Editor`) fails
+  `TestFollowEveryEdit` until its edit is tried there. Under
+  `SHEETS_STREAM=always` a workbook with a what-if data table still goes to the
+  full editor: check that the streaming one ran (`didStream`).
 - **Excel's own answers** are recorded, and tests hold the engine
   (`internal/engine/testdata/excel`) and both editors
   (`internal/cli/testdata/excel-edits`) to them. Never edit an answer; a
