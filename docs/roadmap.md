@@ -78,7 +78,7 @@ labelled `repo:sheets`):
   change-receipt); what is left of History in Horizon 2 is receipts on
   pull requests and `check` as a CI step.
 
-**The Excel oracle (2026-12-22)** asked real Excel for 2,706 formulas over all
+**The Excel oracle (2026-12-22)** asked real Excel for 2,708 formulas over all
 247 functions, 400 corpus workbooks, the check pack and the 14 edit bugs.
 [excel-findings.md](excel-findings.md) ranks what differs and proposes the
 packages, in this order:
@@ -87,7 +87,7 @@ packages, in this order:
    calls corrupt.
 2. **Edits as Excel makes them:** 13 of the fuzzer's 14 bugs, each with Excel's
    result recorded (`replace-loses-kind` is no bug).
-3. **The engine, everyday formulas** (84 cases), then what Excel refuses (75),
+3. **The engine, everyday formulas** (85 cases), then what Excel refuses (75),
    then the rest (120).
 
 No longer parked: Excel is installed on the MacBook (Microsoft 365 Business

@@ -62,6 +62,7 @@ criteria-sizes	=XLOOKUP(20,D!G1:G8,D!A1:A7)
 
 criteria-blank	=COUNTIF(D!E1:E8,"=")
 
+blank-in-arrays	~=SORT(UNIQUE(D!A1:A12))
 blank-in-arrays	~=SORT(D!B1:B8)
 blank-in-arrays	~=SORT(D!B1:B8,1,-1)
 blank-in-arrays	~=SORT(D!A1:G3,3,1,TRUE)

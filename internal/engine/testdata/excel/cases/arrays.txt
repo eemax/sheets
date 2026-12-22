@@ -167,6 +167,9 @@
 ~=DROP(SORT(VSTACK(D!A1:A3,D!K1:K3)),1)
 =TEXTJOIN(",",TRUE,SORT(UNIQUE(D!E1:E8)))
 
+# A list with blank rows below it, sorted: the way people write it (corpus 1_59884).
+~=SORT(UNIQUE(D!A1:A12))
+~=IF({1,0},D!A1:A8,D!G1:G8)
 # Not in the engine: it should say unknown.
 ~=WRAPROWS(D!A1:A8,3)
 ~=EXPAND(D!A1:A2,3,2,"-")

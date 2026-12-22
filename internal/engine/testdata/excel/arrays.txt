@@ -1,7 +1,7 @@
 # What Excel answers, recorded by scripts/oracle.sh record. Never edit this file by
 # hand: change the list in cases/ and record again (docs/excel-oracle.md). The
 # sum is of everything below it; the tests refuse a file whose sum is wrong.
-sum	07edbd86e80d5f4a0142044e846cd5156b1ededc0539d5f38a5fe7f62ff7cfd8
+sum	02b37eeef7b13241bbb5dea6dde8c992f3ab1fff95660d0db7d2ec92d776a577
 desktop	desktop Excel for Mac; 16.118 (build 1214); macOS en_US@rg=sezzzz, separators .,, currency $; 2026-12-22
 web	Excel for the web, through Microsoft Graph; 16.0.20813.42305; en-US; 2026-12-22
 B2	=@D!A1:A8	1
@@ -144,5 +144,7 @@ B1436	~=CHOOSECOLS(FILTER(D!A1:G8,D!A1:A8>3),1,7)	{4,30;5,50;9,60;6,80}
 B1448	~=IFERROR(HSTACK(D!A1:A3,D!G1:G2),"")	{3,10;1,20;4,""}
 B1460	~=DROP(SORT(VSTACK(D!A1:A3,D!K1:K3)),1)	{1;1;2;3;4}
 B1472	=TEXTJOIN(",",TRUE,SORT(UNIQUE(D!E1:E8)))	"a?b,apple,Banana,cherry,Fig,grape*"
-B1473	~=WRAPROWS(D!A1:A8,3)	{3,1,4;1,5,9;2,6,#N/A}
-B1485	~=EXPAND(D!A1:A2,3,2,"-")	{3,"-";1,"-";"-","-"}
+B1473	~=SORT(UNIQUE(D!A1:A12))	{1;2;3;4;5;6;9;0}
+B1485	~=IF({1,0},D!A1:A8,D!G1:G8)	{3,10;1,20;4,30;1,40;5,50;9,60;2,70;6,80}
+B1497	~=WRAPROWS(D!A1:A8,3)	{3,1,4;1,5,9;2,6,#N/A}
+B1509	~=EXPAND(D!A1:A2,3,2,"-")	{3,"-";1,"-";"-","-"}
