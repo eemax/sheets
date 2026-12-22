@@ -102,6 +102,8 @@ type StreamEditor struct {
 	unfilled []Apart
 	own      map[cellKey]int // of those, the style the file gave it
 	wrote    int
+	// ungrown undoes what growAll did, for a save the full editor takes over.
+	ungrown func()
 }
 
 type mergesAt struct {
@@ -625,10 +627,42 @@ func (s *StreamEditor) InsertRows(sheet string, at, n int) error {
 			op.top, op.c1, op.c2, op.last = true, t.ref.C1, t.ref.C2, t.ref.R2-t.totals
 		}
 	}
-	if err := s.lines(sheet, op); err != nil {
-		return err
+	back := s.checkpoint()
+	err := s.lines(sheet, op)
+	if err == nil {
+		err = fillCalculated(s, sheet, at, n)
 	}
-	return fillCalculated(s, sheet, at, n)
+	if err != nil {
+		back()
+	}
+	return err
+}
+
+// checkpoint notes the session as it is; back puts it back so. An edit of
+// several parts that fails, or that the full editor is to make instead
+// (errUpgrade), must leave nothing of itself: the full editor makes all of
+// it again.
+func (s *StreamEditor) checkpoint() (back func()) {
+	was := *s
+	was.ops, was.warnings, was.did = slices.Clone(s.ops), slices.Clone(s.warnings), slices.Clone(s.did)
+	was.expand, was.changed, was.recompute = maps.Clone(s.expand), maps.Clone(s.changed), maps.Clone(s.recompute)
+	was.extent, was.appended = maps.Clone(s.extent), maps.Clone(s.appended)
+	was.edits = make(map[string]map[[2]int]*streamCell, len(s.edits))
+	for k, cells := range s.edits {
+		m := make(map[[2]int]*streamCell, len(cells))
+		for pos, c := range cells {
+			cp := *c
+			cp.fmts = slices.Clone(c.fmts)
+			m[pos] = &cp
+		}
+		was.edits[k] = m
+	}
+	was.specs = maps.Clone(s.specs)
+	for k, rows := range was.specs {
+		was.specs[k] = maps.Clone(rows)
+	}
+	was.merges, was.used = nil, nil // worked out again
+	return func() { *s = was }
 }
 
 // DeleteRows deletes rows from..to (inclusive).

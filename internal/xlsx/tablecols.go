@@ -483,6 +483,10 @@ func (e *Editor) shiftCells(t tableNow, at, n int) error {
 			if rg.R1 > r2 || rg.R2 < r1 {
 				return false
 			}
+			if rg.R1 < r1 || rg.R2 > r2 {
+				// It stays, and cells it reads come or go.
+				return rg.C2 >= at
+			}
 			return rg.C1 < at && at <= rg.C2 || n < 0 && rg.C1 <= at && at <= rg.C2
 		},
 		func(r, c int) (int, int, bool) {

@@ -436,6 +436,9 @@ func (s *StreamEditor) growAll() error {
 			}
 		}
 		err := growTables(s, sh.Name, func(body grid.Range, n int) error {
+			if s.ungrown == nil {
+				s.ungrown = s.checkpoint()
+			}
 			for pos := range s.edits[strings.ToLower(sh.Name)] {
 				if pos[0] == body.R2 && pos[1] >= body.C1 && pos[1] <= body.C2 {
 					return errUpgrade // the look handed down is not the file's

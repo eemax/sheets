@@ -6,6 +6,7 @@ import (
 	"compress/flate"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"html"
 	"io"
@@ -38,6 +39,15 @@ func (s *StreamEditor) Save(dryRun bool) error {
 
 // Render works out the file as saved.
 func (s *StreamEditor) Render() ([]byte, error) {
+	out, err := s.render()
+	if errors.Is(err, errUpgrade) && s.ungrown != nil {
+		s.ungrown()
+	}
+	s.ungrown = nil
+	return out, err
+}
+
+func (s *StreamEditor) render() ([]byte, error) {
 	if !s.laysOut { // else the full editor takes over, and does it
 		if err := s.growAll(); err != nil {
 			return nil, err

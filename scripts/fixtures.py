@@ -938,3 +938,48 @@ ws.conditional_format("C4:C6", {"type": "data_bar"})
 ws.data_validation("D4:D6", {"validate": "decimal", "criteria": ">", "value": 0})
 xw.define_name("Qties", "=S!$C$4:$C$6")
 xw.close()
+
+# review.xlsx, by sheet: Arr is a table whose calculated column is an array
+# formula, with a cell below; Side a table with costs beside it, and totals
+# that read past the table's rows. Gap is a formatted column whose last cell
+# is blank. Texts and TextT have a styled header over text alone, a plain
+# range and an Excel table.
+def review_book():
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Arr"
+    ws.append(["Item", "Units", "Top"])
+    for r in range(2, 7):
+        ws.append(["x" if r % 2 else "y", r])
+        ws[f"C{r}"] = ArrayFormula(f"C{r}", f"=MAX(IF($A$2:$A$6=A{r},$B$2:$B$6))")
+    ws["A9"] = "below"
+    t = Table(displayName="Arr_T", ref="A1:C6")
+    t._initialise_columns()
+    for col, name in zip(t.tableColumns, ["Item", "Units", "Top"]):
+        col.name = name
+    t.tableColumns[2].calculatedColumnFormula = TableFormula(array=True, attr_text="MAX(IF($A$2:$A$6=A2,$B$2:$B$6))")
+    ws.add_table(t)
+    ws = wb.create_sheet("Side")
+    ws.append(["Item", "Units", None, "Cost"])
+    for r in range(2, 6):
+        ws.append([f"i{r}", r, None, 5])
+    for r, f in enumerate(["=SUM(D1:D8)", "=SUM(Side!D:D)", "=SUM(Tot)", "=SUM(D2:D5)"], 9):
+        ws[f"B{r}"] = f
+    wb.defined_names["Tot"] = DefinedName("Tot", attr_text="Side!$D$1:$D$20")
+    ws.add_table(Table(displayName="Side_T", ref="A1:B5"))
+    ws = wb.create_sheet("Gap")
+    ws.append(["Item", "Cost"])
+    for r in range(2, 10):
+        ws.append([f"i{r}", r * 10 if r < 9 else None])
+        ws.cell(r, 2).number_format = "$#,##0.00"
+    for name in ("Texts", "TextT"):
+        ws = wb.create_sheet(name)
+        for row in (["Name", "City"], ["Ann", "Oslo"], ["Bo", "Umea"], ["Cy", "Lund"]):
+            ws.append(row)
+        for c in ws[1]:
+            c.fill, c.font = PatternFill("solid", fgColor="FF203040"), Font(bold=True, color="FFFFFFFF")
+    ws.add_table(Table(displayName="Text_T", ref="A1:B4"))
+    return wb
+
+
+review_book().save(f"{out}/review.xlsx")
