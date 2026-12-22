@@ -1,0 +1,6 @@
+# The header row of a filter deleted: the filter goes.
+book: internal/cli/testdata/excel-edits/books/filtered.xlsx
+excel: delete range (range "1:1" of worksheet "Filtered" of wb) shift shift up
+excel: delete range (range "1:1" of worksheet "Buttons" of wb) shift shift up
+sheets: ["rows","delete","BOOK","Filtered!1"]
+sheets: ["rows","delete","BOOK","Buttons!1"]

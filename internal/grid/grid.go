@@ -67,6 +67,9 @@ type Sheet struct {
 	// Filter is the range of the sheet's filter, whose first row shows
 	// the filter buttons; zero when there is none.
 	Filter Range
+	// FilterMode and FilterChoice tell that the sheet's filter is in use:
+	// the file says it hides rows, or holds what was chosen in it.
+	FilterMode, FilterChoice bool
 	// Notes and Links are the notes and hyperlinks on cells, by row and
 	// column.
 	Notes []Note
@@ -105,6 +108,20 @@ type Run struct{ From, To int }
 
 // RowHidden reports whether row r is hidden.
 func (s *Sheet) RowHidden(r int) bool { return inRuns(s.HiddenRows, r) }
+
+// Filtered reports whether a filter is in use on the sheet, its own or a
+// table's.
+func (s *Sheet) Filtered() bool {
+	for _, t := range s.Tables {
+		if t.Choice {
+			return true
+		}
+	}
+	return s.FilterInUse()
+}
+
+// FilterInUse reports whether the sheet's own filter hides rows.
+func (s *Sheet) FilterInUse() bool { return s.FilterMode || s.FilterChoice }
 
 // ColHidden reports whether column c is hidden.
 func (s *Sheet) ColHidden(c int) bool { return inRuns(s.HiddenCols, c) }
@@ -174,6 +191,7 @@ type NamedTable struct {
 	Range   Range
 	Totals  int      // totals rows at the bottom of Range
 	Filter  bool     // its header row shows filter buttons
+	Choice  bool     // something is chosen in them, which hides rows
 	Columns []string // column names, left to right
 	// Calculated holds, per column, the formula Excel fills into its new
 	// rows (a calculated column); "" for columns without one.

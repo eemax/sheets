@@ -62,7 +62,14 @@ func (e *Editor) DeleteRows(sheet string, from, to int) error {
 	if err := e.cutsArray(sheet, false, from, to); err != nil {
 		return err
 	}
+	hide, err := e.hiddenAfter(sheet, from, to)
+	if err != nil {
+		return err
+	}
 	if err := e.deleteLines(sheet, false, from, to); err != nil {
+		return err
+	}
+	if err := hide(); err != nil {
 		return err
 	}
 	if err := e.movePanes(sheet, false, from, to, false); err != nil {
@@ -83,6 +90,43 @@ func (e *Editor) DeleteRows(sheet string, from, to int) error {
 	})
 	e.recordOp(LineOp{Sheet: sheet, At: from, N: -n})
 	return nil
+}
+
+// hiddenAfter gives what brings the hidden rows right once rows from..to are
+// deleted and a filter's header with them: excelize takes the filter off and
+// shows most of its rows, whoever hid them. Excel shows those of a filter in
+// use, and leaves others hidden.
+func (e *Editor) hiddenAfter(sheet string, from, to int) (func() error, error) {
+	none := func() error { return nil }
+	if s := e.wb.Sheet(sheet); s == nil || len(s.HiddenRows) == 0 && !e.shown[strings.ToLower(sheet)] {
+		return none, nil
+	}
+	wb, err := e.stateNow()
+	if err != nil {
+		return nil, err
+	}
+	s := wb.Sheet(sheet)
+	if s == nil || s.Filter.R1 < from || s.Filter.R1 > to {
+		return none, nil
+	}
+	return func() error {
+		for _, run := range s.HiddenRows {
+			for r := run.From; r <= run.To; r++ {
+				now := r
+				switch {
+				case r > to:
+					now -= to - from + 1
+				case r >= from:
+					continue
+				}
+				shows := s.FilterInUse() && s.Filter.R1 < r && r <= s.Filter.R2
+				if err := e.f.SetRowVisible(sheet, now, shows); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	}, nil
 }
 
 // InsertCols inserts n empty columns before column at.
@@ -490,7 +534,7 @@ func (e *Editor) relines(target string, cols bool, rewrite func(f, home string) 
 		return k, ok
 	})
 	e.structural = true
-	e.edits++
+	e.rowsShown(target)
 	e.forgetPositions()
 	return e.moveSpills(spills, target, cols, hit, move)
 }

@@ -412,6 +412,9 @@ func (e *Editor) View(sheet string, o ViewOptions) error {
 			return err
 		}
 	}
+	if len(o.Hide)+len(o.Show) > 0 || o.Filter != nil || o.NoFilter {
+		e.rowsShown(sheet)
+	}
 	for _, r := range o.Hide {
 		if err := setVisible(f, sheet, r, false); err != nil {
 			return err

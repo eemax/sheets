@@ -60,6 +60,16 @@ func (b *gridBook) Extent(sheet string) (int, int, bool) {
 	return max(u.R2, 0), max(u.C2, 0), true
 }
 
+func (b *gridBook) RowHidden(sheet string, row int) bool {
+	s := b.sheet(sheet)
+	return s != nil && s.RowHidden(row)
+}
+
+func (b *gridBook) Filtered(sheet string) bool {
+	s := b.sheet(sheet)
+	return s != nil && s.Filtered()
+}
+
 func (b *gridBook) Name(name, sheet string) (string, bool) {
 	var global *grid.DefinedName
 	for i := range b.wb.Names {

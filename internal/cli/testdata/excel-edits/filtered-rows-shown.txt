@@ -1,0 +1,121 @@
+# What desktop Excel does with the edit of this name in cases/, recorded by
+# scripts/oracle.sh record-edits. Never edit this file by hand (docs/excel-oracle.md):
+# the sum is of everything below it.
+sum	440cdb35a8f0671e4f6173b6ad13e6d847c803ea4c37b259f73e4de808b68d4a
+desktop	desktop Excel for Mac; 16.118 (build 1214); macOS en_US@rg=sezzzz, separators .,, currency $; 2026-12-22
+asked	e5175d2f6f55dc2b
+after
+sheet Filtered
+A1	"Item"
+B1	"Units"
+A2	"n"
+B2	1
+A3	"s"
+B3	2
+A4	"n"
+B4	4
+A5	"s"
+B5	8
+A6	"n"
+B6	16
+A7	"s"
+B7	32
+A8	"n"
+B8	64
+A9	"s"
+B9	128
+B12	1000
+B13	2000
+B14	4000
+D16	6186	plain =SUBTOTAL(9,B2:B14)
+sheet Table
+A1	"Item"
+B1	"Units"
+A2	"n"
+B2	1
+A3	"s"
+B3	2
+A4	"n"
+B4	4
+A5	"s"
+B5	8
+A6	"n"
+B6	16
+A7	"s"
+B7	32
+A8	"n"
+B8	64
+A9	"s"
+B9	128
+B12	1000
+B13	2000
+B14	4000
+table Things A1:B9 ["Item" "Units"]
+sheet Buttons
+A1	"Item"
+B1	"Units"
+A2	"n"
+B2	1
+A3	"s"
+B3	2
+A4	"n"
+B4	4
+A5	"s"
+B5	8
+A6	"n"
+B6	16
+A7	"s"
+B7	32
+A8	"n"
+B8	64
+A9	"s"
+B9	128
+B12	1000
+B13	2000
+B14	4000
+sheet Sums
+A1	186	plain =SUBTOTAL(9,Filtered!B2:B9)
+B1	184	plain =SUBTOTAL(9,Table!B2:B9)
+C1	255	plain =SUBTOTAL(9,Buttons!B2:B9)
+A2	6000	plain =SUBTOTAL(9,Filtered!B12:B14)
+B2	7000	plain =SUBTOTAL(9,Table!B12:B14)
+C2	7000	plain =SUBTOTAL(9,Buttons!B12:B14)
+A3	6186	plain =SUBTOTAL(9,Filtered!B2:B14)
+B3	7184	plain =SUBTOTAL(9,Table!B2:B14)
+C3	7255	plain =SUBTOTAL(9,Buttons!B2:B14)
+A4	8	plain =SUBTOTAL(3,Filtered!B:B)
+B4	8	plain =SUBTOTAL(3,Table!B:B)
+C4	12	plain =SUBTOTAL(3,Buttons!B:B)
+A5	6186	plain =SUBTOTAL(109,Filtered!B2:B14)
+B5	7184	plain =SUBTOTAL(109,Table!B2:B14)
+C5	6187	plain =SUBTOTAL(109,Buttons!B2:B14)
+A6	37.2	plain =SUBTOTAL(1,Filtered!B2:B9)
+B6	46	plain =SUBTOTAL(1,Table!B2:B9)
+C6	31.875	plain =SUBTOTAL(1,Buttons!B2:B9)
+A7	128	plain =SUBTOTAL(4,Filtered!B2:B9)
+B7	128	plain =SUBTOTAL(4,Table!B2:B9)
+C7	128	plain =SUBTOTAL(4,Buttons!B2:B9)
+A8	7255	plain =AGGREGATE(9,0,Filtered!B2:B14)
+B8	7255	plain =AGGREGATE(9,0,Table!B2:B14)
+C8	7255	plain =AGGREGATE(9,0,Buttons!B2:B14)
+A9	7255	plain =AGGREGATE(9,4,Filtered!B2:B14)
+B9	7255	plain =AGGREGATE(9,4,Table!B2:B14)
+C9	7255	plain =AGGREGATE(9,4,Buttons!B2:B14)
+A10	6186	plain =AGGREGATE(9,5,Filtered!B2:B14)
+B10	7184	plain =AGGREGATE(9,5,Table!B2:B14)
+C10	6187	plain =AGGREGATE(9,5,Buttons!B2:B14)
+A11	7255	plain =AGGREGATE(9,6,Filtered!B2:B14)
+B11	7255	plain =AGGREGATE(9,6,Table!B2:B14)
+C11	7255	plain =AGGREGATE(9,6,Buttons!B2:B14)
+A12	8	plain =AGGREGATE(14,0,Filtered!B2:B14,8)
+B12	8	plain =AGGREGATE(14,0,Table!B2:B14,8)
+C12	8	plain =AGGREGATE(14,0,Buttons!B2:B14,8)
+A13	32	plain =AGGREGATE(14,1,Filtered!B2:B14,4)
+B13	128	plain =AGGREGATE(14,1,Table!B2:B14,4)
+C13	32	plain =AGGREGATE(14,1,Buttons!B2:B14,4)
+A14	186	plain =SUMPRODUCT(SUBTOTAL(3,OFFSET(Filtered!A2,ROW(A2:A9)-2,0))*Filtered!B2:B9)
+B14	184	plain =SUMPRODUCT(SUBTOTAL(3,OFFSET(Table!A2,ROW(A2:A9)-2,0))*Table!B2:B9)
+C14	255	plain =SUMPRODUCT(SUBTOTAL(3,OFFSET(Buttons!A2,ROW(A2:A9)-2,0))*Buttons!B2:B9)
+A15	7255	plain =SUM(Filtered!B2:B14)
+B15	7255	plain =SUM(Table!B2:B14)
+C15	7255	plain =SUM(Buttons!B2:B14)

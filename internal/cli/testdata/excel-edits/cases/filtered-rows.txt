@@ -1,0 +1,6 @@
+# On a sheet a filter hides rows of (its own, or a table's), SUBTOTAL(1 to 11) leaves out every hidden row, also one hidden by hand and one outside the filter; under filter buttons with nothing chosen it does not. AGGREGATE's even options never leave a hidden row out.
+book: internal/cli/testdata/excel-edits/books/filtered.xlsx
+excel: set value of range "B9" of worksheet "Filtered" of wb to 1280
+excel: set value of range "B9" of worksheet "Table" of wb to 1280
+excel: set value of range "B9" of worksheet "Buttons" of wb to 1280
+sheets: ["set","BOOK","Filtered!B9","1280","Table!B9","1280","Buttons!B9","1280"]

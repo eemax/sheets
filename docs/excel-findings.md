@@ -92,6 +92,7 @@ result, so it is what a fix should give.
 | **replace-loses-kind** | replace in a dynamic array whose references are `#REF!` | **a plain formula: sheets is right** | the same. Not a bug: drop it from the fuzzer's list |
 | **full-keeps-array-metadata** | a plain formula where an array was | plain. Excel opens sheets' file, and stores the formula as plain itself: harmless | the full editor leaves the array's mark on the cell |
 | **intersection-kept** | a script inserts a row above `=Data!B2:B3*2` | reads its new row: 2 | keeps the old row's 6, both editors when nothing else computes it |
+| **streaming-offset** | a cell changed in a large file, which `=SUMPRODUCT(SUBTOTAL(3,OFFSET(A2,ROW(A2:A9)-2,0))*B2:B9)` reads | computed | no result: the streaming editor does not follow OFFSET; the full one computes it |
 | **stream-note-prefix** | insert a row below a note | the note stays | **fixed** (part 1) |
 | **sheet-copy-note** | copy a sheet with a note, edit the copy | both sheets have the note | **fixed** (part 1) |
 | **spill-into-merge** | a dynamic array above a merged range | `#SPILL!`; the merge keeps its text | the merge's text is overwritten |

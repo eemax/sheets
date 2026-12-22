@@ -178,7 +178,7 @@ func TestTypedNamesAndTables(t *testing.T) {
 		{"=SUM(@Units,1)", excel.Plain, "5"},
 	}
 	bothEditors(t, func(t *testing.T) {
-		out := auditEdit(t, data, func(e fixEditor) error {
+		out := editedBy(t, data, func(e fixEditor) error {
 			for i, c := range cases {
 				// All in row 2, the first of the range, for @.
 				if err := e.Set("Data", 2, 5+2*i, input.Parse(c.formula, false)); err != nil {

@@ -60,7 +60,7 @@ func (s *StreamEditor) kindsNow(sheet string, row, col int) formula.Kinds {
 }
 
 func (s *StreamEditor) calcState() calcState {
-	return calcState{formulas: s.formulasNow(), rs: s.resolver(), changed: s.changed, recompute: s.recompute,
+	return calcState{formulas: s.formulasNow(), rs: s.resolver(), changed: s.changed, recompute: s.recompute, shown: s.shown(),
 		edited: len(s.ops) > 0, order: s.sheetOrder, calcFile: s.calcBook, multi: s.multiArray, within: s.withinArray, oneCell: s.oneCellArray, deferArrays: s.laysOut, date1904: s.wb.Date1904,
 		typer: func(all map[cellKey]*formulaAt, computing map[*formulaAt]bool, rs *resolver) *typer {
 			return newTyper(s.wb, s.changed, s.kindsNow, len(s.ops) > 0, all, computing, rs)
@@ -181,10 +181,6 @@ func (s *StreamEditor) calcBook(list []*formulaAt, rs *resolver, computing map[*
 			if rg.Empty() {
 				continue
 			}
-			if hasFn(text, "SUBTOTAL", "AGGREGATE") && len(sh.HiddenRows) > 0 {
-				plan.veto[f] = "it leaves out hidden rows, which the sheets calculator does not see in a file this large"
-				break
-			}
 			lower := strings.ToLower(sheet)
 			reads[f] = append(reads[f], sheetRange{lower, rg})
 			// A sample of the stored results read, spread over each
@@ -231,7 +227,7 @@ func (s *StreamEditor) calcBook(list []*formulaAt, rs *resolver, computing map[*
 		}
 	}
 
-	book := &cellsBook{keptValues: keptValues{s.wb.Linked}, cells: map[cellKey]cellEntry{}, sheets: map[string]string{}, used: s.usedNow, rs: rs, arrays: s.arraysNow}
+	book := &cellsBook{keptValues: keptValues{s.wb.Linked}, cells: map[cellKey]cellEntry{}, sheets: map[string]string{}, used: s.usedNow, rs: rs, arrays: s.arraysNow, hidden: s.hiddenNow, filtered: s.filtered}
 	for _, sh := range s.wb.Sheets {
 		book.sheets[strings.ToLower(sh.Name)] = sh.Name
 	}
@@ -268,6 +264,53 @@ type cellsBook struct {
 	// finds them, by lower-cased sheet.
 	arrays  func(sheet string) []grid.Range
 	arrayAt map[string]*arrayIndex
+	// hidden and filtered tell which rows are hidden, and where a filter
+	// is in use, for SUBTOTAL and AGGREGATE.
+	hidden   func(sheet string, row int) bool
+	filtered func(sheet string) bool
+}
+
+func (b *cellsBook) RowHidden(sheet string, row int) bool { return b.hidden(sheet, row) }
+
+func (b *cellsBook) Filtered(sheet string) bool { return b.filtered(sheet) }
+
+// hiddenNow tells whether a row, numbered as rows are now, is hidden.
+func (s *StreamEditor) hiddenNow(sheet string, row int) bool {
+	sh := s.wb.Sheet(sheet)
+	if sh == nil || len(sh.HiddenRows) == 0 {
+		return false
+	}
+	r, ok := s.rowThen(sheet, row)
+	if f := sh.Filter; sh.FilterInUse() && f.R1 < r && r <= f.R2 && s.filterGone(sh.Name, f) {
+		return false // it shows the rows it hid (see filterGone)
+	}
+	return ok && sh.RowHidden(r)
+}
+
+func (s *StreamEditor) filtered(sheet string) bool {
+	sh := s.wb.Sheet(sheet)
+	if sh == nil {
+		return false
+	}
+	if sh.Filter.R1 > 0 && s.filterGone(sh.Name, sh.Filter) {
+		now := *sh
+		now.FilterMode, now.FilterChoice = false, false
+		sh = &now
+	}
+	return sh.Filtered()
+}
+
+// shown are the sheets, lower-cased, whose rows moved: a filter may have
+// gone with its header.
+func (s *StreamEditor) shown() map[string]bool {
+	var out map[string]bool
+	for _, op := range s.ops {
+		if out == nil {
+			out = map[string]bool{}
+		}
+		out[strings.ToLower(op.sheet)] = true
+	}
+	return out
 }
 
 // ArrayAt finds the array formula covering a cell: one entered with

@@ -44,7 +44,10 @@ type Editor struct {
 	// when none is left).
 	changed   map[cellKey]string
 	recompute map[cellKey]bool
-	lines     []formulaAt
+	// shown are the sheets, lower-cased, whose rows or filter were hidden
+	// or shown: SUBTOTAL and AGGREGATE read them anew.
+	shown map[string]bool
+	lines []formulaAt
 	// unshared are the formulas unsharing rewrote: excelize marks each
 	// one's result as text, so their results are stored again.
 	unshared map[cellKey]bool
@@ -114,6 +117,7 @@ func OpenEditor(path string, create bool) (*Editor, error) {
 		if e.f, err = e.openExcelize(data); err != nil {
 			return nil, fmt.Errorf("%s: %w", path, err)
 		}
+		e.patches.noteAdvanced(e.wb)
 		for name, l := range e.layouts {
 			e.hasDrawings[name] = l.drawing
 			for _, t := range l.tables {

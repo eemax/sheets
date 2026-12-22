@@ -1,7 +1,9 @@
 package xlsx
 
 import (
+	"cmp"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -385,6 +387,26 @@ func wbResolver(wb *grid.Workbook) *resolver {
 	return rs
 }
 
+// subtotals tells whether a formula leaves hidden rows out: by SUBTOTAL or
+// AGGREGATE, its own or a name's.
+func (rs *resolver) subtotals(f *formulaAt) bool {
+	calls := func(text string) bool {
+		up := strings.ToUpper(text)
+		return (strings.Contains(up, "SUBTOTAL") || strings.Contains(up, "AGGREGATE")) && hasFn(text, "SUBTOTAL", "AGGREGATE")
+	}
+	if calls(calcOf(f)) {
+		return true
+	}
+	for _, n := range formula.DepsOf(calcOf(f)).Names {
+		for _, d := range rs.names[strings.ToLower(n)] {
+			if calls(d.text) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // ranges lists what a formula on sheet reads; ok is false when that cannot
 // be told (a volatile formula, a table that is gone).
 func (rs *resolver) ranges(sheet string, row, col int, d formula.Deps, depth int) (out []formula.Ref, ok bool) {
@@ -469,6 +491,7 @@ type calcState struct {
 	changed   map[cellKey]string    // cells written, by sheet name
 	carried   map[cellKey]carryKind // formulas moved that showed an error, or had no result, already
 	recompute map[cellKey]bool      // formulas an edit of rows, columns or sheets reached
+	shown     map[string]bool       // sheets, lower-cased, whose hidden rows or filter changed
 	regrown   map[cellKey]bool      // among changed, formulas only regrown as Excel would (see Editor.regrown)
 	edited    bool                  // rows, columns or sheets changed
 	// restore stores again the results of formulas not recomputed: an
@@ -573,7 +596,7 @@ func (e *Editor) results() (calcResult, error) {
 	if err != nil {
 		return calcResult{}, err
 	}
-	st := calcState{formulas: all, rs: e.resolver(), changed: e.changed, carried: e.carried, recompute: e.recompute, regrown: e.regrown,
+	st := calcState{formulas: all, rs: e.resolver(), changed: e.changed, carried: e.carried, recompute: e.recompute, regrown: e.regrown, shown: e.shown,
 		edited: e.structural || e.sheetsChanged, restore: e.lines != nil, unshared: e.unshared, order: e.sheetIndex, calcFile: e.calcFile,
 		typer: func(all map[cellKey]*formulaAt, computing map[*formulaAt]bool, rs *resolver) *typer {
 			return e.newTyper(all, computing, rs)
@@ -671,7 +694,8 @@ func computeResults(st calcState) (calcResult, error) {
 		return d.refs, d.ok
 	}
 	must := map[*formulaAt]bool{}
-	if len(st.changed) > 0 || len(st.recompute) > 0 || st.edited {
+	if len(st.changed) > 0 || len(st.recompute) > 0 || len(st.shown) > 0 || st.edited {
+		var rowsRead []*formulaAt // those that leave hidden rows out, over sheets where they changed
 		x := &depIndex{cells: map[cellKey][]int{}, columns: map[cellKey]*rowTree{}, wide: map[string]map[grid.Range][]int{}}
 		for _, f := range all {
 			id := len(x.ids)
@@ -692,6 +716,9 @@ func computeResults(st calcState) (calcResult, error) {
 			for _, r := range refs {
 				x.add(id, r.Sheet, r.Range)
 			}
+			if st.shown != nil && slices.ContainsFunc(refs, func(r formula.Ref) bool { return st.shown[strings.ToLower(cmp.Or(r.Sheet, f.sheet))] }) && rs.subtotals(f) {
+				rowsRead = append(rowsRead, f)
+			}
 		}
 		var queue []cellKey
 		reach := func(f *formulaAt) {
@@ -711,6 +738,9 @@ func computeResults(st calcState) (calcResult, error) {
 			if f := all[k]; f != nil {
 				reach(f)
 			}
+		}
+		for _, f := range rowsRead {
+			reach(f)
 		}
 		for _, id := range x.always {
 			reach(x.ids[id])
@@ -1045,6 +1075,10 @@ func (e *Editor) stateNow() (*grid.Workbook, error) {
 	if err != nil {
 		return nil, err
 	}
+	for _, s := range wb.Sheets { // as serialize writes it
+		s.FilterMode = e.patches.keepsFilterMode(s.Name, s.FilterChoice)
+		s.FilterChoice = s.FilterChoice && !e.patches.noFilter[s.Name]
+	}
 	e.calcWB, e.calcAt = wb, e.edits
 	return wb, nil
 }
@@ -1098,6 +1132,16 @@ func (e *Editor) keepEmptyText(res calcResult) {
 
 // linkNote says why a formula linking to another workbook has no result.
 const linkNote = "it links to another workbook, which only Excel can update"
+
+// rowsShown notes that rows of a sheet were hidden or shown, or its filter
+// changed.
+func (e *Editor) rowsShown(sheet string) {
+	if e.shown == nil {
+		e.shown = map[string]bool{}
+	}
+	e.shown[strings.ToLower(sheet)] = true
+	e.edits++
+}
 
 // legacyAt finds the legacy array formula over several cells anchored at
 // a cell (not a dynamic array, nor one this session wrote over).

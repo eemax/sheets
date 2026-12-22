@@ -1,0 +1,8 @@
+# A row shown again by hand on a filtered sheet counts, and the others stay out.
+book: internal/cli/testdata/excel-edits/books/filtered.xlsx
+excel: set hidden of entire row of range "A3" of worksheet "Filtered" of wb to false
+excel: set hidden of entire row of range "A12" of worksheet "Table" of wb to false
+excel: set hidden of entire row of range "A4" of worksheet "Buttons" of wb to true
+sheets: ["view","BOOK","Filtered","--show","3"]
+sheets: ["view","BOOK","Table","--show","12"]
+sheets: ["view","BOOK","Buttons","--hide","4"]

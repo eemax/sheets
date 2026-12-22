@@ -30,6 +30,15 @@ type ArrayBook interface {
 	ArrayAt(sheet string, row, col int) (anchorRow, anchorCol int, fill Area, ok bool)
 }
 
+// HiddenBook is a Book that knows which rows are hidden: SUBTOTAL and
+// AGGREGATE leave them out.
+type HiddenBook interface {
+	RowHidden(sheet string, row int) bool
+	// Filtered tells whether a filter is in use on the sheet, its own or a
+	// table's.
+	Filtered(sheet string) bool
+}
+
 // Engine computes formulas of a Book, each once, until Reset.
 type Engine struct {
 	book     Book

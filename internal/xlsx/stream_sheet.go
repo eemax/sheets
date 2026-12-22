@@ -119,6 +119,7 @@ var (
 	spansAttr   = regexp.MustCompile(`\sspans="[^"]*"`)
 	cellRefAttr = regexp.MustCompile(`\sr="([A-Z]+)(\d+)"`)
 	styleAttr   = regexp.MustCompile(`\ss="(\d+)"`)
+	filterMode  = regexp.MustCompile(` filterMode="[^"]*"`)
 	dimensionEl = regexp.MustCompile(`<dimension\b[^>]*\bref="[^"]*"`)
 	colEl       = regexp.MustCompile(`<col\b[^>]*>`)
 	sharedF     = regexp.MustCompile(`^<f\b[^>]*\st="shared"`)
@@ -163,6 +164,9 @@ func rewriteRows(w *window, out io.Writer, j *sheetJob) error {
 			d = grid.Range{R1: 1, C1: 1, R2: 1, C2: 1}
 		}
 		head = dimensionEl.ReplaceAll(head, []byte(`<dimension ref="`+d.String()+`"`))
+	}
+	if j.unhide != nil {
+		head = filterMode.ReplaceAll(head, nil)
 	}
 	if j.panes != nil {
 		head = j.panes(head)

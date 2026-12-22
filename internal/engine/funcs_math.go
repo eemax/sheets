@@ -6,6 +6,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/eemax/sheets/internal/formula"
 )
 
 // collect gathers the numbers of aggregate arguments, as SUM does: in
@@ -742,12 +744,14 @@ func init() {
 		}
 		// 1 to 11, and 101 to 111 without the rows hidden by hand.
 		k := int(max(min(whole(f), 1000), -1))
+		without := leaving{nested: true, filters: true}
 		if k > 100 {
 			k -= 100
+			without.hidden = true
 		} else if k > 11 {
 			k = 0
 		}
-		return subtotal(c, k, a[1:], false)
+		return subtotal(c, k, a[1:], without)
 	}})
 	reg("AGGREGATE", &fnSpec{min: 3, max: -1, args: []argKind{aVal, aVal, aArr, aArr}, f: aggregateFn})
 
@@ -1328,9 +1332,63 @@ func percentile(xs []float64, k float64, exclusive bool) Value {
 	return num(s[i] + frac*(s[i+1]-s[i]))
 }
 
-// subtotal is SUBTOTAL's function f (1-11) over references, skipping
-// cells that hold SUBTOTAL or AGGREGATE formulas themselves.
-func subtotal(c *ctx, f int, refs []Value, skipErr bool) Value {
+// leaving says which cells SUBTOTAL and AGGREGATE leave out of the
+// references they are given.
+type leaving struct {
+	nested  bool // those that hold a SUBTOTAL or AGGREGATE themselves
+	hidden  bool // those in hidden rows
+	filters bool // the same, on a sheet where a filter is in use
+	errors  bool
+}
+
+// left reads an area without the cells left out, which are blank.
+func (c *ctx) left(sheet string, area Area, without leaving) *Arr {
+	ar := c.bounded(sheet, area)
+	sub := newArr(max(ar.Rows(), 0), max(ar.Cols(), 0))
+	book, ok := c.e.book.(HiddenBook)
+	// A filter in use makes SUBTOTAL(9) leave out every hidden row of the
+	// sheet, those hidden by hand and those outside the filter too.
+	rows := ok && (without.hidden || without.filters && book.Filtered(sheet))
+	for i := 0; i < sub.Rows; i++ {
+		row := ar.R1 + i
+		if rows && book.RowHidden(sheet, row) {
+			continue
+		}
+		for j := 0; j < sub.Cols; j++ {
+			col := ar.C1 + j
+			if without.nested {
+				if _, text := c.e.book.Cell(sheet, row, col); text != "" && c.e.subtotals(text) {
+					continue
+				}
+			}
+			if v := c.cell(sheet, row, col); !without.errors || v.Kind != Error {
+				sub.V[i*sub.Cols+j] = v
+			}
+		}
+	}
+	return sub
+}
+
+// subtotals tells whether a formula calls SUBTOTAL or AGGREGATE anywhere.
+func (e *Engine) subtotals(text string) bool {
+	up := strings.ToUpper(text)
+	if !strings.Contains(up, "SUBTOTAL") && !strings.Contains(up, "AGGREGATE") {
+		return false
+	}
+	if !strings.Contains(text, `"`) {
+		return strings.Contains(up, "SUBTOTAL(") || strings.Contains(up, "AGGREGATE(")
+	}
+	for _, fn := range formula.CalledFunctions(text) {
+		if fn == "SUBTOTAL" || fn == "AGGREGATE" {
+			return true
+		}
+	}
+	return false
+}
+
+// subtotal is SUBTOTAL's function f (1-11) over references, without the
+// cells it leaves out.
+func subtotal(c *ctx, f int, refs []Value, without leaving) Value {
 	var vals []Value
 	for _, r := range refs {
 		if r.Kind == Error {
@@ -1341,32 +1399,7 @@ func subtotal(c *ctx, f int, refs []Value, skipErr bool) Value {
 			continue
 		}
 		for _, area := range r.Ref.Areas {
-			ar := c.bounded(r.Ref.Sheet, area)
-			sub := newArr(max(ar.Rows(), 0), max(ar.Cols(), 0))
-			for i := 0; i < sub.Rows; i++ {
-				for j := 0; j < sub.Cols; j++ {
-					row, col := ar.R1+i, ar.C1+j
-					if _, text := c.e.book.Cell(r.Ref.Sheet, row, col); text != "" {
-						up := strings.ToUpper(text)
-						if strings.Contains(up, "SUBTOTAL(") || strings.Contains(up, "AGGREGATE(") {
-							continue
-						}
-					}
-					sub.V[i*sub.Cols+j] = c.cell(r.Ref.Sheet, row, col)
-				}
-			}
-			vals = append(vals, arrOf(sub))
-		}
-	}
-	if skipErr {
-		for _, v := range vals {
-			if v.Kind == Array {
-				for i, x := range v.Arr.V {
-					if x.Kind == Error {
-						v.Arr.V[i] = Value{}
-					}
-				}
-			}
+			vals = append(vals, arrOf(c.left(r.Ref.Sheet, area, without)))
 		}
 	}
 	names := []string{"", "AVERAGE", "COUNT", "COUNTA", "MAX", "MIN", "PRODUCT", "STDEV", "STDEVP", "SUM", "VAR", "VARP"}
@@ -1411,7 +1444,7 @@ func aggregateFn(c *ctx, a []Value) Value {
 		return errv(ErrValue) // AGGREGATE(9,8,x), AGGREGATE(9,-0.5,x)
 	}
 	o := int(opt)
-	skipErr := o == 2 || o == 3 || o == 6 || o == 7
+	without := leaving{nested: o < 4, hidden: o%2 == 1, errors: o%4 >= 2}
 	fi := int(f)
 	if fi >= 1 && fi <= 13 {
 		// These take references only: AGGREGATE(9,6,A1:A8*1) is #VALUE!.
@@ -1428,11 +1461,11 @@ func aggregateFn(c *ctx, a []Value) Value {
 		}
 		names := []string{"", "AVERAGE", "COUNT", "COUNTA", "MAX", "MIN", "PRODUCT", "STDEV.S", "STDEV.P", "SUM", "VAR.S", "VAR.P", "MEDIAN", "MODE.SNGL"}
 		if fi <= 11 && o <= 3 {
-			return subtotal(c, fi, a[2:], skipErr)
+			return subtotal(c, fi, a[2:], without)
 		}
 		var vals []Value
 		for _, v := range a[2:] {
-			vals = append(vals, filterErrors(c, v, skipErr))
+			vals = append(vals, c.leave(v, without))
 		}
 		if fi == 3 {
 			dropBlanks(vals)
@@ -1445,7 +1478,7 @@ func aggregateFn(c *ctx, a []Value) Value {
 	if a[2].Kind == Error {
 		return a[2]
 	}
-	data := filterErrors(c, a[2], skipErr)
+	data := c.leave(a[2], without)
 	k := c.scalar(a[3])
 	names := map[int]string{14: "LARGE", 15: "SMALL", 16: "PERCENTILE.INC", 17: "QUARTILE.INC", 18: "PERCENTILE.EXC", 19: "QUARTILE.EXC"}
 	if isMulti(a[3]) {
@@ -1459,17 +1492,27 @@ func aggregateFn(c *ctx, a []Value) Value {
 	return fns[names[fi]].f(c, []Value{data, k})
 }
 
-// filterErrors reads a value as an array, without its errors when skip.
-func filterErrors(c *ctx, v Value, skip bool) Value {
-	if !skip {
+// leave reads what AGGREGATE is given as an array without the cells it
+// leaves out; of an array that is no reference, its errors alone.
+func (c *ctx) leave(v Value, without leaving) Value {
+	if v.Kind == Ref {
+		if without == (leaving{}) {
+			return v
+		}
+		if len(v.Ref.Areas) > 1 {
+			a := &Arr{Cols: 1}
+			for _, area := range v.Ref.Areas {
+				a.V = append(a.V, c.left(v.Ref.Sheet, area, without).V...)
+			}
+			a.Rows = len(a.V)
+			return arrOf(a)
+		}
+		return arrOf(c.left(v.Ref.Sheet, v.Ref.Areas[0], without))
+	}
+	if !without.errors {
 		return v
 	}
 	a := c.toArr(v)
-	if v.Kind == Ref && len(v.Ref.Areas) > 1 {
-		a = &Arr{Cols: 1}
-		c.each(v, func(x Value, _ bool) bool { a.V = append(a.V, x); return true })
-		a.Rows = len(a.V)
-	}
 	out := newArr(a.Rows, a.Cols)
 	for i, x := range a.V {
 		if x.Kind != Error {
