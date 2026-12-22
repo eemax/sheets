@@ -521,10 +521,9 @@ func ooxmlText(s string) string {
 }
 
 // escapeChars writes the characters of s that escaped picks as format
-// (_xHHHH_), and
-// the underscore of each _xHHHH_ a reader would find in the outcome as
-// _x005F_. Two of those can share an underscore (_x005F_x0041_), and an
-// escaped character can complete one (_x0041 and a control character).
+// (_xHHHH_), and the underscore of each _xHHHH_ a reader would find in the
+// outcome as _x005F_. Two of those can share an underscore (_x005F_x0041_),
+// and an escaped character can complete one (_x0041 and a control character).
 func escapeChars(s, format string, escaped func(rune) bool) string {
 	if !strings.Contains(s, "_x") && strings.IndexFunc(s, escaped) < 0 {
 		return s
