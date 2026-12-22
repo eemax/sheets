@@ -10,9 +10,9 @@ everything known that made Excel call a file corrupt (part 1), and the formulas
 
 | Asked | Excel answered | sheets agrees | sheets says unknown | differs |
 |---|---|---|---|---|
-| **9,469 formulas**, all 247 functions the engine has | desktop, and the web | 9,056 (95.6%) | 393 (4.2%) | **20 (0.2%)**, 2 causes, documented in part 3 |
+| **9,486 formulas**, all 247 functions the engine has | desktop, and the web | 9,073 (95.6%) | 393 (4.2%) | **20 (0.2%)**, 2 causes, documented in part 3 |
 | the first 2,708 of them, before the engine run | | 2,336 (86.3%) | 79 (2.9%) | 293 (10.8%), 42 causes |
-| **9,398 of them typed** with `set`, in both editors | desktop | 8,967 as Excel, kept the same way too | 404 | 27: those 20, 6 whose result hangs on the row they stand in, and one last digit |
+| **9,415 of them typed** with `set`, in both editors | desktop | 8,984 as Excel, kept the same way too | 404 | 27: those 20, 6 whose result hangs on the row they stand in, and one last digit |
 | **400 SpreadsheetBench workbooks**, 41,269 formulas | the web | 40,772 (98.8%; one of them close) | 390 (0.9%) | **6**, in one workbook, where desktop Excel agrees with sheets |
 | the same, before the engine run | | 40,047 (97.0%) | 1,097 (2.7%) | 24: 18 from one cause, `blank-in-arrays`, and those 6 |
 | **31 files of the check pack** | desktop, and the web | every formula Excel computed, but one unknown | 1 | 2 files Excel called corrupt, which it opens now |
@@ -167,7 +167,7 @@ list and `excel-edits/known.txt` shrinking together.
 The first asking (2,708 formulas) found 293 differences of 42 causes. The engine
 run of 2026-12-22 took them one by one and asked 5,587 more formulas: the engine
 as it was got 2,131 of the 8,295 wrong. An audit then found more of what an edit
-stores, and 1,174 formulas were asked for it: whole columns, unions, hidden rows,
+stores, and 1,191 formulas were asked for it: whole columns, unions, hidden rows,
 wildcards, and a sixth blind batch. Every new case is in the lists, but
 only those asked **blind**, before the engine was changed for them, measure
 anything:
@@ -269,7 +269,7 @@ Every line of `internal/engine/testdata/excel/known.txt` is one of these.
 
 ## 4. What sheets says is unknown
 
-393 of the 9,469 cases, and 390 formulas of the corpus (it was 1,097).
+393 of the 9,486 cases, and 390 formulas of the corpus (it was 1,097).
 
 | Corpus formulas | Why | Why it stays |
 |---|---|---|
@@ -409,7 +409,7 @@ grade of 270 changes.
 
 ## 8. After the tenant is cancelled
 
-Recorded, and needing no Excel again: the 9,469 answers, the 9,398 typed
+Recorded, and needing no Excel again: the 9,486 answers, the 9,415 typed
 formulas, the edits, the
 corpus's 400 workbooks and the 270 of eval C (`~/sheets-evals/excel/`).
 

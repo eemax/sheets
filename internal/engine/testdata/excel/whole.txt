@@ -1,9 +1,9 @@
 # What Excel answers, recorded by scripts/oracle.sh record. Never edit this file by
 # hand: change the list in cases/ and record again (docs/excel-oracle.md). The
 # sum is of everything below it; the tests refuse a file whose sum is wrong.
-sum	c4b13d327db8e659ecb7d4652092b9d1222b064dc9f64c5c67c6d6babd834fef
-desktop	desktop Excel for Mac; 16.118 (build 1214); macOS en_US@rg=sezzzz, separators .,, currency $; 2026-12-22
-web	Excel for the web, through Microsoft Graph; 16.0.20817.42308; en-US; 2026-12-22
+sum	6c2c880c459de8cd7948f8f9ff42a5fa63864458f19909cd05be3adb1a94ee0f
+desktop	desktop Excel for Mac; 16.118 (build 1214); macOS en_US@rg=sezzzz, separators .,, currency $; 2026-12-23
+web	Excel for the web, through Microsoft Graph; 16.0.20817.42308; en-US; 2026-12-23
 B2	=SUMPRODUCT((D!A:A=1)*D!G:G)	60
 B3	=SUMPRODUCT((D!A:A=1)*ROW(D!A:A))	6
 B4	=SUMPRODUCT(--(D!A:A=""))	1.048568E+06
@@ -126,3 +126,20 @@ B1011	=MATCH(5,D!A:A,1)	5
 B1012	=MATCH(3,D!A:A)	4
 B1013	=LOOKUP(5,D!A:A,D!G:G)	50
 B1014	=VLOOKUP(5,D!A:G,7)	50
+B1015	=SUMIF(D!A:A,1,D!G2)	80
+B1016	=SUMIF(D!1:1048576,1,D!E5)	59.5
+B1017	=SUMIF(D!1:1048576,1,D!B2)	61
+B1018	=SUMIF(D!A1:A8,">0",D!G1048570)	0
+B1019	=AVERAGEIF(D!A:A,">4",D!G3)	75
+B1020	~=SUM(TAKE(SORT(D!A:A,,-1),3))	20
+B1032	~=TAKE(SORT(D!A:A,,-1),3)	{9;6;5}
+B1044	~=TAKE(SORT(D!A:A),-2)	{0;0}
+B1056	~=SUM(DROP(SORT(D!A:A),3))	27
+B1068	~=ROWS(DROP(SORT(D!A:A),3))	1.048573E+06
+B1080	~=SUM(TAKE(D!A:A*1,5))	14
+B1092	~=SUM(TAKE(SORT(D!A:G,1,-1),3,1))	20
+B1104	~=AVERAGE(TAKE(SORT(D!A:A),9))	3.875
+B1116	~=COUNTA(TAKE(SORT(D!A:A),-3))	3
+B1128	~=SUM(TAKE(UNIQUE(D!A:A),2))	4
+B1140	~=SUM(INDEX(SORT(D!A:A,,-1),{1;2;3}))	20
+B1152	=SUMIF(D!1:1048576,"apple",D!E5)	559

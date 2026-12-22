@@ -736,11 +736,21 @@ func init() {
 				return Value{Kind: Ref, Ref: &RefV{Sheet: a[0].Ref.Sheet, Areas: []Area{{ar.R1 + r1, ar.C1 + c1, ar.R1 + r2 - 1, ar.C1 + c2 - 1}}}}
 			}
 			x := c.toArr(a[0])
+			full := 0
+			if x.Full != 0 && r2 > x.Rows {
+				// Rows of its tail are alike: a few are written out, many stay a tail.
+				full = r2 - r1
+				r1 = min(r1, x.Rows-1)
+				r2 = x.Rows
+			}
 			out := newArr(r2-r1, c2-c1)
 			for i := r1; i < r2; i++ {
 				for j := c1; j < c2; j++ {
 					out.V[(i-r1)*(c2-c1)+j-c1] = x.At(i, j)
 				}
+			}
+			if full != 0 {
+				out = tailed(c.lengthened(out, min(full, 1000)), full)
 			}
 			return arrOf(out)
 		}}

@@ -3512,6 +3512,15 @@ func (r *report) cell(sa *grid.Sheet, ra, ca int, sb *grid.Sheet, rb, cb int) {
 		}
 		return "unknown in " + A.path + ": " + A.unknownWhy(sa.Name, ra, ca)
 	}
+	// before is a text the old formula had, as Excel shows it.
+	before := func(text string) string {
+		for _, a := range sa.Arrays {
+			if a.Contains(ra, ca) {
+				return "=" + formula.ShowAt(text)
+			}
+		}
+		return "=" + engine.WithAt(text, A.wb.Defined(sa.Name))
+	}
 	// changed records a formula changed, a cause of what follows it, and
 	// what it computes now when that is not what the cell held.
 	changed := func(c changedCell) {
@@ -3557,7 +3566,7 @@ func (r *report) cell(sa *grid.Sheet, ra, ca int, sb *grid.Sheet, rb, cb int) {
 					break // moved one way by the table, and back by what else came or went
 				}
 				if !r.regrown(want, old, sb.Name) && !r.cur.movedAt(ra, ca) {
-					changed(changedCell{Cell: here, Was: was, Kind: "formula", Before: "=" + old, After: "=" + y.Formula,
+					changed(changedCell{Cell: here, Was: was, Kind: "formula", Before: before(old), After: repr(y, vb, B.wb, sb, rb, cb),
 						Flag: "its text is as it was, though " + tableMoved + " it reads: Excel writes =" + want})
 					return
 				}
@@ -3570,7 +3579,7 @@ func (r *report) cell(sa *grid.Sheet, ra, ca int, sb *grid.Sheet, rb, cb int) {
 			// them. (A row a sort moved took its formula with it, rewritten as
 			// for a copy: where it reads is its own business.)
 			if want, ok := r.stale(x.Formula, sb.Name); ok && !r.cur.movedAt(ra, ca) {
-				changed(changedCell{Cell: here, Was: was, Kind: "formula", Before: "=" + x.Formula, After: "=" + y.Formula,
+				changed(changedCell{Cell: here, Was: was, Kind: "formula", Before: before(x.Formula), After: repr(y, vb, B.wb, sb, rb, cb),
 					Flag: "its text is as it was, though " + r.staleWhy(x.Formula, sb.Name) + ": Excel writes =" + want})
 				return
 			}
@@ -3587,7 +3596,7 @@ func (r *report) cell(sa *grid.Sheet, ra, ca int, sb *grid.Sheet, rb, cb int) {
 		}
 		if pa != pb && !r.adjusted(folded(x.Formula), sb.Name, folded(y.Formula), rb, cb) && !grew() {
 			old := r.formulaAt(sa.Name, ra, ca, x.Formula)
-			c := changedCell{Cell: here, Was: was, Kind: "formula", Before: "=" + old, After: "=" + y.Formula}
+			c := changedCell{Cell: here, Was: was, Kind: "formula", Before: before(old), After: repr(y, vb, B.wb, sb, rb, cb)}
 			// The rows around it keep what Excel would have written for the
 			// old formula, columns inserted or deleted included.
 			want := pa
@@ -3611,7 +3620,7 @@ func (r *report) cell(sa *grid.Sheet, ra, ca int, sb *grid.Sheet, rb, cb int) {
 		// A formula added or removed.
 		c := changedCell{Cell: here, Was: was, Kind: "formula", Before: repr(x, va, A.wb, sa, ra, ca), After: repr(y, vb, B.wb, sb, rb, cb)}
 		if fa {
-			c.Before = "=" + r.formulaAt(sa.Name, ra, ca, x.Formula)
+			c.Before = before(r.formulaAt(sa.Name, ra, ca, x.Formula))
 		}
 		if fa && !kb && !(ye && ra == r.cur.replaced) {
 			pa, _ := formula.Pattern(folded(x.Formula), ra, ca)

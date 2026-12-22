@@ -389,7 +389,7 @@ func (c *ctx) settle(s *fnSpec, name string, vals []Value) (v Value, done bool) 
 			return c.unfollowed(), true
 		}
 		switch name {
-		case "ROWS", "COLUMNS", "TYPE", "INDEX", "MATCH", "XMATCH", "XLOOKUP", "LOOKUP", "VLOOKUP", "SUMPRODUCT", "FILTER", "SORT", "COUNTIF", "SUMIF", "AVERAGEIF", "COUNTIFS", "SUMIFS", "AVERAGEIFS", "MAXIFS", "MINIFS", "N", "T", "ISREF",
+		case "ROWS", "COLUMNS", "TYPE", "INDEX", "MATCH", "XMATCH", "XLOOKUP", "LOOKUP", "VLOOKUP", "SUMPRODUCT", "FILTER", "SORT", "TAKE", "DROP", "COUNTIF", "SUMIF", "AVERAGEIF", "COUNTIFS", "SUMIFS", "AVERAGEIFS", "MAXIFS", "MINIFS", "N", "T", "ISREF",
 			"CORREL", "PEARSON", "RSQ", "SLOPE", "INTERCEPT", "FORECAST", "FORECAST.LINEAR", "COVAR", "COVARIANCE.P", "COVARIANCE.S", "SUMXMY2", "SUMX2MY2", "SUMX2PY2":
 			continue // see there
 		case "MAX", "MIN", "MAXA", "MINA", "AND", "OR":

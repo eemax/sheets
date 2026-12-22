@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/eemax/sheets/internal/engine"
 	"github.com/eemax/sheets/internal/formula"
@@ -132,6 +133,8 @@ func TestReadsAreListed(t *testing.T) {
 						return strings.EqualFold(r.Sheet, k.sheet) && r.Range.Contains(k.row, k.col)
 					})
 				}
+				// One that hangs is named, and does not wait for go test's own limit.
+				slow := time.AfterFunc(time.Minute, func() { panic("=" + text + " is not computed in a minute") })
 				for _, array := range []bool{false, true} {
 					b := &readBook{&gridBook{wb: wb}, array, map[cellKey]bool{}}
 					engine.New(b).Eval(f.sheet, f.row, f.col, calc)
@@ -144,6 +147,7 @@ func TestReadsAreListed(t *testing.T) {
 						}
 					}
 				}
+				slow.Stop()
 			}
 			t.Logf("%d formulas of %d followed", followed, of)
 			if followed < of*8/10 {

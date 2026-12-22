@@ -1,6 +1,6 @@
 # What a result hangs on besides the cells its formula names, and what a
 # plain formula takes of a range, in both editors.
-fixture meant.xlsx tables.xlsx
+fixture meant.xlsx threed.xlsx tables.xlsx
 exec sheets check --fix meant.xlsx
 stdout 'Data!F2 .*1 formula like =SUM\(IFERROR\(@B2:B4,0\)\) reads one cell of a range.* where Excel shows @'
 ! stdout 'suby'
@@ -30,9 +30,20 @@ stdout '^2	201$'
 
 # A sheet moved out from between two others leaves the total over them
 # unknown, in the same batch and after.
-cp meant.xlsx t.xlsx
+cp threed.xlsx t.xlsx
 exec sheets set t.xlsx T!C9 1
+exec sheets read t.xlsx T!B1
+stdout '^1	7$'
 exec sheets do t.xlsx 'sheet move Feb --last' 'set T!C9 2'
+exec sheets read t.xlsx T!B1
+stdout '^1	\?$'
+cp threed.xlsx t.xlsx
+exec sheets sheet move t.xlsx T --first
+exec sheets sheet move t.xlsx Mar --before Jan
+exec sheets read t.xlsx T!B1
+stdout '^1	\?$'
+cp threed.xlsx t.xlsx
+exec sheets sheet add t.xlsx New --after Jan
 exec sheets read t.xlsx T!B1
 stdout '^1	\?$'
 
@@ -56,6 +67,12 @@ stdout '>VLOOKUP\(A:A,Prices!A:B,2,0\)<'
 ! stdout 'SINGLE|t="array"'
 exec sheets diff meant.xlsx t.xlsx
 stdout '=VLOOKUP\(@A:A,Prices!A:B,2,FALSE\) → =VLOOKUP\(@A:A,Prices!A:B,2,0\)'
+# A formula that changed is reported with it too, before and after.
+cp t.xlsx was.xlsx
+exec sheets replace t.xlsx 'Prices!A:B' 'Prices!A:C' Data!C2 --formulas
+exec sheets check t.xlsx --against was.xlsx
+stdout '=VLOOKUP\(@A:A,Prices!A:B,2,0\) → =VLOOKUP\(@A:A,Prices!A:C,2,0\)'
+cp was.xlsx t.xlsx
 # So does one over an array written out, which typed would read all of it.
 exec sheets script t.xlsx -e 'const c = workbook.getWorksheet("Data").getRange("F3"); c.setFormula(c.getFormula())'
 stdout ' 0 values moved, 0 new errors, 0 new unknowns'

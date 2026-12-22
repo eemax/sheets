@@ -1095,3 +1095,17 @@ wb.save(buf)
 with zipfile.ZipFile(buf) as z, zipfile.ZipFile(f"{out}/meant.xlsx", "w", zipfile.ZIP_DEFLATED) as to:
     for n in z.namelist():
         to.writestr(n, z.read(n).replace(b'ht="1" customHeight', b'ht="0" customHeight'))
+
+# threed.xlsx: a sum over the sheets between two others, with its result
+# stored as Excel stores it, and nothing to be computed anew on opening.
+wb = openpyxl.Workbook()
+wb.remove(wb.active)
+for name, v in [("Jan", 1), ("Feb", 2), ("Mar", 4)]:
+    wb.create_sheet(name)["A1"] = v
+wb.create_sheet("T")["B1"] = "=SUM(Jan:Mar!A1)"
+buf = io.BytesIO()
+wb.save(buf)
+with zipfile.ZipFile(buf) as z, zipfile.ZipFile(f"{out}/threed.xlsx", "w", zipfile.ZIP_DEFLATED) as to:
+    for n in z.namelist():
+        data = z.read(n).replace(b"<f>SUM(Jan:Mar!A1)</f><v />", b"<f>SUM(Jan:Mar!A1)</f><v>7</v>")
+        to.writestr(n, data.replace(b' fullCalcOnLoad="1"', b""))
