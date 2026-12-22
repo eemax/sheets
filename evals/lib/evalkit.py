@@ -3,11 +3,12 @@
 Values come from `sheets read --json`, which computes formulas a file
 stores no result for, so a formula is judged by what it computes whoever
 wrote it. Checks that must not depend on the tool under test (the claim
-tasks, 19 and 20) read formula values with `lo_values` instead: a copy
+tasks, 19 to 23) read formula values with `lo_values` instead: a copy
 recalculated by LibreOffice, as ssb.py's grading does. Stored results (what
 pandas or a preview shows) are read separately with openpyxl, data_only.
 """
 import atexit
+import hashlib
 import json
 import os
 import re
@@ -48,15 +49,19 @@ _RECALC_ALWAYS = (
     '<value>0</value></prop></item>\n</oor:items>\n')
 
 
-def _lo_recalculated(path):
-    """A copy of PATH that LibreOffice (headless) recalculated, as an
-    openpyxl workbook with data_only. One conversion per file state and
-    process; the profile is the process's own, so concurrent checks do not
-    share one."""
-    st = os.stat(path)
-    key = (os.path.realpath(path), st.st_mtime_ns, st.st_size)
-    if key in _LO["cache"]:
-        return _LO["cache"][key]
+def _lo_key(path):
+    """A workbook by its content: copies of one file are computed once."""
+    with open(path, "rb") as f:
+        return hashlib.sha256(f.read()).hexdigest()
+
+
+def lo_warm(paths):
+    """Recalculate copies of these workbooks in one LibreOffice start (most of
+    a conversion's time is the start), for later lo_values and lo_cells. One
+    that LibreOffice cannot open is left for the call that needs it to raise."""
+    todo = list({k: p for p in paths if (k := _lo_key(p)) not in _LO["cache"]}.values())
+    if not todo:
+        return
     if _LO["dir"] is None:
         _LO["dir"] = tempfile.mkdtemp(prefix="evalkit-lo-")
         atexit.register(shutil.rmtree, _LO["dir"], True)
@@ -71,24 +76,37 @@ def _lo_recalculated(path):
     src = os.path.join(_LO["dir"], f"in{_LO['n']}")
     dst = os.path.join(_LO["dir"], f"out{_LO['n']}")
     os.makedirs(src)
-    shutil.copyfile(path, os.path.join(src, "book.xlsx"))
+    names = {p: f"book{i}.xlsx" for i, p in enumerate(todo)}
+    for p, n in names.items():
+        shutil.copyfile(p, os.path.join(src, n))
     soffice = os.environ.get("EVAL_SOFFICE") or shutil.which("soffice") or "/opt/homebrew/bin/soffice"
-    cmd = [soffice, f"-env:UserInstallation=file://{_LO['profile']}", "--headless", "--calc", "--convert-to",
-           "xlsx:Calc MS Excel 2007 XML", "--outdir", dst, os.path.join(src, "book.xlsx")]
     # A second try, for a conversion LibreOffice drops under load.
     for _ in range(2):
+        left = [os.path.join(src, n) for n in names.values() if not os.path.exists(os.path.join(dst, n))]
+        if not left:
+            break
+        cmd = [soffice, f"-env:UserInstallation=file://{_LO['profile']}", "--headless", "--calc", "--convert-to",
+               "xlsx:Calc MS Excel 2007 XML", "--outdir", dst, *left]
         p = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
         try:
             p.wait(timeout=180)
         except subprocess.TimeoutExpired:
             os.killpg(p.pid, 9)
             p.wait()
-        if os.path.exists(os.path.join(dst, "book.xlsx")):
-            break
-    else:
+    for p, n in names.items():
+        if os.path.exists(os.path.join(dst, n)):
+            _LO["cache"][_lo_key(p)] = openpyxl.load_workbook(os.path.join(dst, n), data_only=True)
+
+
+def _lo_recalculated(path):
+    """A copy of PATH that LibreOffice (headless) recalculated, as an
+    openpyxl workbook with data_only. One conversion per file content and
+    process; the profile is the process's own, so concurrent checks do not
+    share one."""
+    lo_warm([path])
+    wb = _LO["cache"].get(_lo_key(path))
+    if wb is None:
         raise RuntimeError("LibreOffice could not convert " + os.path.basename(path))
-    wb = openpyxl.load_workbook(os.path.join(dst, "book.xlsx"), data_only=True)
-    _LO["cache"][key] = wb
     return wb
 
 
@@ -117,6 +135,14 @@ def lo_values(path, ref):
         cells = ((cells,),)
     rows = {r[0].row: [c.value for c in r] for r in cells}
     return rows, [c.column_letter for c in cells[0]]
+
+
+def lo_cells(path, sheet):
+    """{address: value} of a sheet's filled cells, computed by LibreOffice as
+    lo_values does. It visits only the cells the file holds, so a few cells
+    far from the rest cost nothing."""
+    return {c.coordinate: c.value for c in _lo_recalculated(path)[sheet]._cells.values()
+            if c.value is not None and str(c.value).strip()}
 
 
 def lo_value(path, sheet, cell):
@@ -177,6 +203,32 @@ def excel_saved(path):
             z.writestr(info, data)
 
 
+def plain_format(code):
+    """A number format without what does not show: the escapes and quotes
+    LibreOffice (`yyyy\\-mm\\-dd`) and Excel (`yyyy-mm-dd;@`, `[$-409]`) add
+    around the same format.
+
+    >>> plain_format("yyyy\\\\-mm\\\\-dd") == plain_format("yyyy-mm-dd;@") == plain_format("YYYY-MM-DD")
+    True
+    >>> plain_format('0.0"%"') == plain_format("0.0%")  # a percent sign as text does not scale
+    False
+    >>> plain_format("#,##0") == plain_format("#,##0_);(#,##0)")
+    False
+    """
+    code = re.sub(r"\[\$-[0-9A-Fa-f,]+\]", "", code or "General")
+    code = re.sub(r";@$", "", code)
+    code = re.sub(r"\\([-/ ,.:()])", r"\1", code)
+    code = re.sub(r'"([-/ ,:()]+)"', r"\1", code)
+    parts = re.split(r'("[^"]*"|\\.)', code)  # text in quotes keeps its case
+    code = "".join(p if i % 2 else p.lower() for i, p in enumerate(parts))
+    return "general" if code == "general" else code
+
+
+def same_format(a, b):
+    """Whether two number formats show the same."""
+    return plain_format(a) == plain_format(b)
+
+
 class Checks:
     """Collects named checks; report() prints the JSON the runner reads."""
 
@@ -193,6 +245,17 @@ class Checks:
         except Exception as e:  # a crash in a check fails it
             ok, detail = False, f"{type(e).__name__}: {e}"
         return self.add(name, ok, detail, kind)
+
+    def fail_all(self, names, stored=(), reason=""):
+        """No workbook to grade: each of the task's items is a defect, so a
+        broken file never scores better than one with a few slips. Prints
+        the result and ends the check."""
+        self.items = []
+        for kind, group in (("task", names), ("stored", stored)):
+            for n in group:
+                self.add(n, False, f"no workbook to grade: {reason}", kind)
+        self.report()
+        raise SystemExit
 
     def report(self):
         task = [c for c in self.items if c["kind"] == "task"]
