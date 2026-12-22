@@ -48,6 +48,20 @@ exec sheets info harbour.xlsx
 stdout 'Berths!\$D\$4:\$D\$10'
 stdout 'Berth_List=Berths!\$A\$4:\$A\$10'
 
+# A line typed over the total, which is written again below it: the total's
+# look goes along, and what read the lines before reads this one.
+fixture harbour.xlsx
+stdin over
+exec sheets write harbour.xlsx Berths!A10
+stdout '^to finish: Berths!A10:D10 still has the look of the total that stood there, which Berths!A11:D11 lacks'
+stdout '^to finish: .* the name Berth_List '
+stdout '^to finish: .* the chart at Berths!G3 '
+finish
+exec sheets style harbour.xlsx Berths!A9:D11 --show
+cmp stdout harbour-over.out
+part harbour.xlsx xl/worksheets/sheet1.xml
+stdout 'sqref="C4:C10"'
+
 # A dotted line under each row, and nothing at the sides.
 stdin row
 exec sheets write orchard.xlsx Rows!A7
@@ -58,6 +72,9 @@ cmp stdout orchard-look.out
 
 -- dock --
 Dock	9	950	900
+-- over --
+Dock	9	950	900
+Total	=SUM(B4:B10)	=SUM(C4:C10)	=SUM(D4:D10)
 -- month --
 Mar 1	Mar 2	Mar 3	Mar 4
 x	x	s	x
@@ -114,3 +131,13 @@ Berths!A5:A6  border=top:thin:#000000 border=bottom:thin:#000000 border=left:med
 Berths!B5:B6  border=all:thin:#000000
 Berths!C5:C6  format=#,##0.00 border=all:thin:#000000
 Berths!D5:D6  format=#,##0.00 border=top:thin:#000000 border=bottom:thin:#000000 border=left:thin:#000000 border=right:medium:#000000
+-- harbour-over.out --
+Berths!A9       border=top:thin:#000000 border=bottom:thin:#000000 border=left:medium:#000000 border=right:thin:#000000
+Berths!B9       border=all:thin:#000000
+Berths!C9       format=#,##0.00 border=all:thin:#000000
+Berths!D9       format=#,##0.00 border=top:thin:#000000 border=bottom:thin:#000000 border=left:thin:#000000 border=right:medium:#000000
+Berths!A10      border=top:thin:#000000 border=bottom:medium:#000000 border=left:medium:#000000 border=right:thin:#000000
+Berths!B10      border=top:thin:#000000 border=bottom:medium:#000000 border=left:thin:#000000 border=right:thin:#000000
+Berths!C10      format=#,##0.00 border=top:thin:#000000 border=bottom:medium:#000000 border=left:thin:#000000 border=right:thin:#000000
+Berths!D10      format=#,##0.00 border=top:thin:#000000 border=bottom:medium:#000000 border=left:thin:#000000 border=right:medium:#000000
+Berths!A11:D11  bold format=#,##0.00

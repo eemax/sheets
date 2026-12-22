@@ -65,6 +65,7 @@ def edits(book):
             ("column amid", ["cols", "insert", None, f"{q}{midc}"], ""),
             ("row before the last", ["rows", "insert", None, f"{q}{r2}"], ""),
             ("row appended", ["write", None, s["name"], "--append"], row),
+            ("over the total", ["write", None, f"{q}{col(c1)}{r2}"], row + "Total\t" + "\t".join(f"=SUM({col(c1+i)}{r1+1}:{col(c1+i)}{r2})" for i in range(1, wide)) + "\n"),
             ("row typed below", ["write", None, f"{q}{col(c1)}{r2 + 1}"], row),
             ("column beside", ["write", None, f"{q}{col(c2 + 1)}{r1}"], side),
             ("sheet copied", ["sheet", "copy", None, s["name"], "Copy of it"], "")]

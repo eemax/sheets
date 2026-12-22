@@ -97,7 +97,7 @@ from here when there is time; the reasons still apply unless noted.
 ## Smaller gaps
 
 - `to finish:` looks at the first 4,000 cells written and 1,000 lines across,
-  and lists five things (`--json` all). It reads messages in English only when
+  and lists twelve things (`--json` all). It reads messages in English only when
   `sheet redate` moves the month they name. Next to merged cells it speaks only of the
   stretch without them.
 - `chart set` does not change a chart's type, nor a chart grouped with shapes, nor

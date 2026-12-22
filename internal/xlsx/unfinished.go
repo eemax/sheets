@@ -64,6 +64,7 @@ type addedBlock struct {
 	from, to int
 	lo, hi   int
 	whole    bool // put in, not only written
+	over     bool // written over a total, which now stands after them
 	left     *Unfinished
 }
 
@@ -149,7 +150,11 @@ func FindUnfinished(before, after *Lines, add Added, features []Feature) (left [
 	blocks := f.blocks()
 	for i := range blocks {
 		b := &blocks[i]
-		f.look(b)
+		if b.over {
+			f.lookOver(b)
+		} else {
+			f.look(b)
+		}
 		f.rules(b)
 		if b.left != nil {
 			f.out = append(f.out, *b.left)
@@ -270,11 +275,61 @@ func (f *finisher) blocks() []addedBlock {
 				continue
 			}
 			if b, ok := f.beside(s, r); ok {
+				f.overTotal(&b, s)
 				out = append(out, b)
 			}
 		}
 	}
 	return out
+}
+
+// overTotal turns a total written anew below the one there was into the lines
+// it made room for: the first of them stands where the total did.
+func (f *finisher) overTotal(b *addedBlock, now *sheetLines) {
+	was, m, ok := f.before(b, b.from-1)
+	if !ok || b.cols || b.from < 3 || !ends(was, false, m, b.lo, b.hi) || ends(now, false, b.from-1, b.lo, b.hi) || !ends(now, false, b.to, b.lo, b.hi) {
+		return
+	}
+	b.from, b.to, b.over = b.from-1, b.to-1, true
+}
+
+// lookOver finds the look a total left on the line now in its place.
+func (f *finisher) lookOver(b *addedBlock) {
+	now := f.now.sheet(b.sheet)
+	was, m, ok := f.before(b, b.from)
+	if !ok || !b.clear(now, b.from-1) {
+		return
+	}
+	left, lacks := false, false
+	for p := b.lo; p <= b.hi && p < b.lo+linesAcross; p++ {
+		show := func(l *linesBook, s *sheetLines, line int) string {
+			id := s.cell(line, p).style
+			return l.x.face(id) + fmt.Sprint(l.x.lines(id))
+		}
+		total := show(f.was, was, m)
+		if total == show(f.was, was, m-1) {
+			continue
+		}
+		left = left || show(f.now, now, b.from) == total
+		lacks = lacks || show(f.now, now, b.to+1) != total
+	}
+	if !left {
+		return
+	}
+	u := &Unfinished{What: b.ref(b.from, b.from) + " still has the look of the total that stood there"}
+	if lacks {
+		u.What += ", which " + b.ref(b.to+1, b.to+1) + " lacks"
+		u.Commands = append(u.Commands, []string{"copy", "", b.ref(b.from, b.from), b.ref(b.to+1, b.to+1), "--format"})
+	}
+	u.Commands = append(u.Commands, []string{"copy", "", b.ref(b.from-1, b.from-1), b.ref(b.from, b.to), "--format"})
+	// What closed the block now closes it after the new lines.
+	for p := b.lo; p <= b.hi && b.from > 3 && !blankLine(was, false, m-2, b.lo, b.hi); p++ {
+		if last, inner := f.was.x.lines(was.cell(m-1, p).style)[1], f.was.x.lines(was.cell(m-2, p).style)[1]; lineWeight[last] > lineWeight[inner] {
+			u.Commands = append(u.Commands, []string{"copy", "", b.ref(b.from-2, b.from-2), b.ref(b.from-1, b.to-1), "--borders"})
+			break
+		}
+	}
+	b.left = u
 }
 
 func (f *finisher) emptyRow(s *sheetLines, r grid.Range) bool {
@@ -1113,10 +1168,10 @@ func (l *linesBook) names() []string {
 // codes finds numbers written into a column of codes kept as text (4.1, 4.2,
 // 007), which Excel does not take for the text beside them.
 func (f *finisher) codes() {
-	by := map[string][]AddedCell{}
+	var cs []AddedCell
 	for i, c := range f.add.Cells {
 		if i == maxNewCells {
-			return
+			break
 		}
 		s := f.now.sheet(c.Sheet)
 		if s == nil {
@@ -1150,18 +1205,14 @@ func (f *finisher) codes() {
 			}
 		}
 		if texts >= 3 && others == 0 {
-			k := strings.ToLower(c.Sheet)
-			by[k] = append(by[k], c)
+			cs = append(cs, c)
 		}
 	}
-	var keys []string
-	for k := range by {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	for _, k := range keys {
-		cs := by[k]
-		sort.Slice(cs, func(i, j int) bool { return cs[i].Col < cs[j].Col || cs[i].Col == cs[j].Col && cs[i].Row < cs[j].Row })
+	if len(cs) > 0 {
+		sort.Slice(cs, func(i, j int) bool {
+			a, b := cs[i], cs[j]
+			return a.Sheet < b.Sheet || a.Sheet == b.Sheet && (a.Col < b.Col || a.Col == b.Col && a.Row < b.Row)
+		})
 		cmd := []string{"set", ""}
 		var where []string
 		for i, c := range cs {

@@ -19,9 +19,9 @@ type toFinish struct {
 	Command string `json:"command"`
 }
 
-// finishListed is how many are printed; one command can open many holes only
-// where many lists end on the same line.
-const finishListed = 5
+// finishListed is how many are printed. A line on the edge of a list that much
+// reads leaves some six; what is not listed is not done.
+const finishListed = 12
 
 // added is what the session put in, where it is in the file it left.
 func (s *session) added() xlsx.Added {
