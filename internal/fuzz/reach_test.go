@@ -395,7 +395,7 @@ func TestRefToken(t *testing.T) {
 			t.Errorf("stringsOut(%s) = %s, want %s", tc.in, got, tc.want)
 		}
 	}
-	if ins, ok := inputs(`IF(N("p")=0,'Q1 "draft"'!B9*2)`, "summary", nil); !ok || len(ins) != 1 || ins[0].sheet != `q1 "draft"` || ins[0].rg.String() != "B9" {
+	if ins, ok := inputs(`IF(N("p")=0,'Q1 "draft"'!B9*2)`, "summary", "", nil); !ok || len(ins) != 1 || ins[0].sheet != `q1 "draft"` || ins[0].rg.String() != "B9" {
 		t.Errorf("the reference to a sheet with quotes in its name: %v %v", ins, ok)
 	}
 	if masked("B3*2") == masked("B3*3") || masked("SUM(B2:B4)") == masked("MAX(B2:B4)") {

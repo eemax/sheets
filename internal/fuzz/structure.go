@@ -2,7 +2,10 @@ package fuzz
 
 import (
 	"bytes"
+	"fmt"
 	"math/rand/v2"
+	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -346,8 +349,12 @@ func dress(data []byte, seed uint64) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-// structureStart picks a structure sequence's workbook: most often one with an
-// Excel table.
+// tableFile is a workbook made for the structure sequences: Excel tables with
+// calculated columns as XlsxWriter writes them (testdata/structure/make.py).
+const tableFile = "../structure/xlsxwriter-table.xlsx"
+
+// structureStart picks a structure sequence's workbook: most often one of the
+// pool with an Excel table, and for one seed in ten tableFile.
 func structureStart(pool []Workbook, rng *rand.Rand, seed uint64) (Workbook, error) {
 	wb := pool[rng.IntN(len(pool))]
 	for range 6 {
@@ -357,6 +364,26 @@ func structureStart(pool []Workbook, rng *rand.Rand, seed uint64) (Workbook, err
 		}
 		wb = pool[rng.IntN(len(pool))]
 	}
-	data, err := dress(wb.Data, seed)
+	if seed%10 == 2 {
+		wb = Workbook{Name: tableFile}
+	}
+	data, err := undressed(pool, wb.Name)
+	if err != nil {
+		return wb, err
+	}
+	data, err = dress(data, seed)
 	return Workbook{wb.Name, data}, err
+}
+
+// undressed is a file structure sequences start from, before it is styled.
+func undressed(pool []Workbook, name string) ([]byte, error) {
+	if name == tableFile {
+		return os.ReadFile(filepath.Join("testdata", "pool", name))
+	}
+	for _, w := range pool {
+		if w.Name == name {
+			return w.Data, nil
+		}
+	}
+	return nil, fmt.Errorf("workbook %s not in the pool", name)
 }

@@ -239,10 +239,7 @@ func (m *model) command(w []string, stdin string) {
 			fields := strings.Split(line, "\t")
 			m.r.touch(k, grid.Range{R1: rg.R1 + i, C1: rg.C1, R2: rg.R1 + i, C2: rg.C1 + len(fields) - 1})
 			for j, text := range fields {
-				if text == "" {
-					continue
-				}
-				v := input.Parse(text, false)
+				v := input.Parse(text, false) // an empty field empties its cell
 				m.looks.set(m.r, k, rg.R1+i, rg.C1+j, v)
 				m.r.wrote(k, rg.R1+i, rg.C1+j, v.IsEmpty())
 				m.put(k, rg.R1+i, rg.C1+j, v.Formula != "", marker(v.Formula))

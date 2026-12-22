@@ -496,7 +496,9 @@ func (rc *reach) usesGone(f string) bool {
 // reworded is a formula before the edit with what the edit rewrites in it by
 // name: the names renamed, and the columns of tables, named as their headers
 // are now, or #REF! for one that is gone.
-func (rc *reach) reworded(f string) string {
+//
+// own is the table the formula stands in, whose name it may leave out.
+func (rc *reach) reworded(f string, own ...string) string {
 	for _, r := range rc.renames {
 		var b strings.Builder
 		at := 0
@@ -511,7 +513,7 @@ func (rc *reach) reworded(f string) string {
 	if !strings.Contains(f, "[") {
 		return f
 	}
-	for _, g := range slices.Backward(structured(f)) {
+	for _, g := range slices.Backward(structured(f, own...)) {
 		t := rc.tableOf(g.table)
 		if t == nil {
 			continue
@@ -528,7 +530,11 @@ func (rc *reach) reworded(f string) string {
 				break
 			}
 			if now := t.nowNames; j < len(now) && now[j] != name {
-				text = strings.Replace(text, "["+name+"]", "["+now[j]+"]", 1)
+				if was := "[" + name + "]"; strings.Contains(text, was) {
+					text = strings.Replace(text, was, "["+now[j]+"]", 1)
+				} else {
+					text = strings.Replace(text, ","+name, ",["+now[j]+"]", 1)
+				}
 			}
 		}
 		f = f[:g.start] + text + f[g.end:]
@@ -545,22 +551,51 @@ type structRef struct {
 	start, end int
 }
 
-var structuredRE = regexp.MustCompile(`([A-Za-z_][A-Za-z0-9_.]*)\[((?:[^\[\]]|\[[^\[\]]*\])*)\]`)
+// structuredRE finds references by name; one with no table's name ([@Price],
+// [[#This Row],Qty] as XlsxWriter writes it, [Qty]) is the table's its cell
+// is in.
+var structuredRE = regexp.MustCompile(`([A-Za-z_][A-Za-z0-9_.]*)?\[((?:[^\[\]]|\[[^\[\]]*\])*)\]`)
 
 // structured reads the references by table and column of a formula (the forms
-// the fuzzer types, and the file holds).
-func structured(f string) []structRef {
+// the fuzzer types, and the file holds). own is the table its cell is in:
+// without it, a reference that names no table is left out.
+func structured(f string, own ...string) []structRef {
 	var out []structRef
 	for _, m := range structuredRE.FindAllStringSubmatchIndex(f, -1) {
-		r := structRef{table: f[m[2]:m[3]], start: m[0], end: m[1]}
-		inner := f[m[4]:m[5]]
-		r.thisRow = strings.HasPrefix(inner, "@") || strings.Contains(inner, "#This Row")
-		if !strings.Contains(inner, "[") {
-			inner = "[" + strings.TrimPrefix(inner, "@") + "]"
+		r := structRef{start: m[0], end: m[1]}
+		switch {
+		case m[2] >= 0:
+			r.table = f[m[2]:m[3]]
+		case len(own) > 0 && own[0] != "":
+			r.table = own[0]
+		default:
+			continue
 		}
-		for _, p := range strings.Split(inner, "[")[1:] {
-			if n, _, _ := strings.Cut(p, "]"); n != "" && !strings.HasPrefix(n, "#") {
-				r.columns = append(r.columns, n)
+		inner := f[m[4]:m[5]]
+		if strings.HasPrefix(inner, "@") {
+			r.thisRow, inner = true, inner[1:]
+		}
+		if !strings.Contains(inner, "[") {
+			inner = "[" + inner + "]"
+		}
+		// Items in brackets, or bare between commas and colons.
+		for inner != "" {
+			item := ""
+			if inner[0] == '[' {
+				item, inner, _ = strings.Cut(inner[1:], "]")
+			} else if i := strings.IndexAny(inner, ",:"); i == 0 {
+				inner = inner[1:]
+				continue
+			} else if i > 0 {
+				item, inner = inner[:i], inner[i:]
+			} else {
+				item, inner = inner, ""
+			}
+			switch item = strings.TrimSpace(item); {
+			case strings.EqualFold(item, "#This Row"):
+				r.thisRow = true
+			case item != "" && item[0] != '#':
+				r.columns = append(r.columns, item)
 			}
 		}
 		out = append(out, r)
@@ -570,11 +605,14 @@ func structured(f string) []structRef {
 
 // unstructured is a formula's text without its references by table name, whose
 // columns' names (Q1) would read as cells.
-func unstructured(f string) string {
+func unstructured(f, own string) string {
 	if !strings.Contains(f, "[") {
 		return f
 	}
-	return structuredRE.ReplaceAllString(f, "0")
+	for _, g := range slices.Backward(structured(f, own)) {
+		f = f[:g.start] + "0" + f[g.end:]
+	}
+	return f
 }
 
 // tableAt is an Excel table of the workbook after the edit.
@@ -594,12 +632,12 @@ func tablesAt(wb *grid.Workbook) []tableAt {
 }
 
 // structuredReads are the columns of tables a formula reads.
-func structuredReads(f string, tables []tableAt) []readRange {
+func structuredReads(f, own string, tables []tableAt) []readRange {
 	var out []readRange
 	if !strings.Contains(f, "[") {
 		return nil
 	}
-	for _, g := range structured(f) {
+	for _, g := range structured(f, own) {
 		for _, t := range tables {
 			if !strings.EqualFold(t.Name, g.table) {
 				continue
@@ -656,6 +694,18 @@ func relative(f string, row, col int) string {
 		}
 	}
 	return strings.ToLower(b.String() + f[at:])
+}
+
+// inTable is the table (before the edit) a cell was in, "" for none.
+func (rc *reach) inTable(o origin) string {
+	if s := rc.sheets[o.sheet]; s != nil {
+		for _, t := range s.Tables {
+			if t.Range.Contains(o.r, o.c) {
+				return t.Name
+			}
+		}
+	}
+	return ""
 }
 
 func btoi(b bool) int {
@@ -842,7 +892,7 @@ func (rc *reach) checkFilled(now map[string]*grid.Sheet, arrays map[string][]gri
 					}
 				}
 				if c := t.cols[p[1]-t.rg.C1]; len(want) == 0 && c.fresh {
-					want = append(want, relative(rc.reworded(c.calc), t.rg.R1+1, p[1]))
+					want = append(want, relative(rc.reworded(c.calc, t.was.Name), t.rg.R1+1, p[1]))
 				} else if len(want) == 0 {
 					want = append(want, relative(got.Formula, p[0], p[1])) // nothing to hold it against
 				}
@@ -936,7 +986,7 @@ func (rc *reach) checkTables(now map[string]*grid.Sheet, display func(string) st
 			if c.fresh {
 				since = c.since
 			}
-			if want, ok := rc.shiftedBy(rc.xforms[since:], c.calc, calc, t.home, t.sheet, display); !ok {
+			if want, ok := rc.shiftedBy(rc.xforms[since:], rc.reworded(c.calc, t.was.Name), calc, t.home, t.sheet, display); !ok {
 				return bad("it with the column %q calculated by =%s, where the shifts give =%s", a.Columns[j], calc, want)
 			}
 		}
