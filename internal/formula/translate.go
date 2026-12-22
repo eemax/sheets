@@ -163,8 +163,13 @@ func parseSpec(spec string) (rows, cols []string, err error) {
 // formula stands in, whose name it may leave out ([@Price]).
 func Unknown(f, own string, tables []Table) (table, column string) {
 	ts := lex(f)
-	for i, t := range ts {
-		if !strings.HasPrefix(t.text, "[") || i+2 < len(ts) && ts[i+1].word && ts[i+2].text == "!" {
+	for i := 0; i < len(ts); i++ {
+		if end, other := otherBook(ts, i); other {
+			i = end
+			continue
+		}
+		t := ts[i]
+		if !strings.HasPrefix(t.text, "[") {
 			continue
 		}
 		name := own

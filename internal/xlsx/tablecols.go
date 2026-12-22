@@ -184,7 +184,7 @@ func (e *Editor) AddTableColumn(table, name, before, text string) (TableColumn, 
 		}
 		looked = looked || id != 0 && r > t.ref.R1
 		cell := grid.CellName(r, col)
-		if err := e.f.SetCellStyle(t.sheet, cell, cell, id); err != nil {
+		if err := e.setCellStyle(t.sheet, cell, cell, id); err != nil {
 			return TableColumn{}, err
 		}
 		if id == 0 {

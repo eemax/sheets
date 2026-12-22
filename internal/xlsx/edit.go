@@ -422,7 +422,7 @@ func (e *Editor) applyNumFmt(sheet, cell, code string) error {
 	if err != nil {
 		return fmt.Errorf("%s: keeping its style while setting the number format: %w", cell, err)
 	}
-	return e.f.SetCellStyle(sheet, cell, cell, id)
+	return e.setCellStyle(sheet, cell, cell, id)
 }
 
 // generalNumFmt tells whether a cell shows numbers in the General format.

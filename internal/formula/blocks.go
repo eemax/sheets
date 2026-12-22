@@ -84,7 +84,7 @@ func DropTableColumns(f, table string, inTable bool, gone map[string]bool) strin
 			for j > 0 && identByte(f[j-1]) {
 				j--
 			}
-			mine := j < i && strings.EqualFold(f[j:i], table) ||
+			mine := j < i && strings.EqualFold(f[j:i], table) && !otherTable(f, j) ||
 				j == i && inTable && (end == len(f) || !identByte(f[end]) && f[end] != '\'' && f[end] != '!')
 			if mine && namesColumn(f[i:end], gone) {
 				text := out.String()
@@ -233,6 +233,9 @@ var thisRow = regexp.MustCompile(`(?i)\[\[#This Row\],(\[(?:[^\[\]']|'.)*\](?::\
 // [@Price] for Sales[[#This Row],[Price]].
 func AsTyped(f, table string) string {
 	for _, m := range thisRow.FindAllString(f, -1) {
+		if i := strings.Index(f, table+m); i < 0 || i > 0 && f[i-1] == '!' {
+			continue // another workbook's
+		}
 		cols := thisRow.FindStringSubmatch(m)[1]
 		short := "[@" + cols + "]"
 		if name := cols[1 : len(cols)-1]; plainColumn(name) {

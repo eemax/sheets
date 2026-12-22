@@ -35,7 +35,7 @@ func RenameTableColumns(f, table string, inTable bool, renames map[string]string
 			group := f[i:end]
 			var mine bool
 			if j < i {
-				mine = strings.EqualFold(f[j:i], table)
+				mine = strings.EqualFold(f[j:i], table) && !otherTable(f, j)
 			} else {
 				// Unqualified: this table's, unless it names a workbook.
 				mine = inTable && (end == len(f) || !identByte(f[end]) && f[end] != '\'' && f[end] != '!')
@@ -56,6 +56,12 @@ func RenameTableColumns(f, table string, inTable bool, renames map[string]string
 		return f
 	}
 	return out.String()
+}
+
+// otherTable tells whether the table named at f[at:] is another workbook's:
+// [1]!Sales[Units], 'Book.xlsx'!Sales[Units]. [0]! is this workbook.
+func otherTable(f string, at int) bool {
+	return at > 0 && f[at-1] == '!' && !strings.HasSuffix(f[:at], "[0]!")
 }
 
 // closeQuote returns the index after the quoted text starting at i; a

@@ -94,6 +94,10 @@ func tokenize(f string) []part {
 		if next == '(' || next == '!' {
 			if next == '!' {
 				sheet = word
+				if i > 0 && f[i-1] == ']' {
+					// [1]Rates is another workbook's, not the Rates of this.
+					sheet = f[max(strings.LastIndexByte(f[:i], '['), 0):i] + word
+				}
 			}
 			i = j // function name or sheet name
 			continue

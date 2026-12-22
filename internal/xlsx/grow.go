@@ -297,7 +297,7 @@ func (e *Editor) takeRows(sheet string, body grid.Range, n int) error {
 				}
 			}
 			tc.style = id
-			if err := e.f.SetCellStyle(sheet, cell, cell, id); err != nil {
+			if err := e.setCellStyle(sheet, cell, cell, id); err != nil {
 				return err
 			}
 		}
@@ -341,7 +341,7 @@ func (e *Editor) handDown(sheet string, r grid.Range, were map[int]int) error {
 			}
 			tc.style = id
 			cell := grid.CellName(row, col)
-			if err := e.f.SetCellStyle(sheet, cell, cell, id); err != nil {
+			if err := e.setCellStyle(sheet, cell, cell, id); err != nil {
 				return err
 			}
 		}

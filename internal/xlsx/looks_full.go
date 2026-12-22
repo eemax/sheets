@@ -196,7 +196,7 @@ func (e *Editor) lookRows(sheet string, src, at, n, c1, c2 int) error {
 		}
 		id = x.shave(id, under)
 		if whole {
-			if err := e.f.SetCellStyle(sheet, grid.CellName(at, col), grid.CellName(at+n-1, col), id); err != nil {
+			if err := e.setCellStyle(sheet, grid.CellName(at, col), grid.CellName(at+n-1, col), id); err != nil {
 				return err
 			}
 			continue
@@ -211,7 +211,7 @@ func (e *Editor) lookRows(sheet string, src, at, n, c1, c2 int) error {
 				tc.took = id
 			}
 			cell := grid.CellName(r, col)
-			if err := e.f.SetCellStyle(sheet, cell, cell, id); err != nil {
+			if err := e.setCellStyle(sheet, cell, cell, id); err != nil {
 				return err
 			}
 		}
@@ -270,7 +270,7 @@ func (e *Editor) setPlain(sheet string, r grid.Range) error {
 				continue
 			}
 			cell := grid.CellName(row, col)
-			if err := e.f.SetCellStyle(sheet, cell, cell, e.xfsNow().plain()); err != nil {
+			if err := e.setCellStyle(sheet, cell, cell, e.xfsNow().plain()); err != nil {
 				return err
 			}
 		}
@@ -348,7 +348,7 @@ func (e *Editor) lookCols(sheet string, at, n int) error {
 		if run == 0 && own == 0 || from == 0 {
 			return nil
 		}
-		return e.f.SetCellStyle(sheet, grid.CellName(from, at), grid.CellName(to, at+n-1), run)
+		return e.setCellStyle(sheet, grid.CellName(from, at), grid.CellName(to, at+n-1), run)
 	}
 	last := e.lastRow(sheet)
 	for r := 1; r <= last; r++ {
@@ -418,7 +418,7 @@ func (e *Editor) typedLook(sheet string, row, col int, v input.Value, first bool
 	if id == cur {
 		return nil
 	}
-	return e.f.SetCellStyle(sheet, cell, cell, id)
+	return e.setCellStyle(sheet, cell, cell, id)
 }
 
 // inherited is the look a cell just below others takes, and what of it
@@ -453,6 +453,15 @@ func (e *Editor) inherited(sheet string, row, col int, formula bool) (int, Apart
 		kind := rowKind(s, r, grid.MaxCols)
 		return above{style: id, blank: was.IsEmpty(), data: kind == rowData, empty: kind == rowEmptyKind, formula: e.formulaNow(sheet, row-k, col) != ""}, err == nil
 	})
+}
+
+// setCellStyle gives cells a format. A file without a styles part has none to
+// give, and its cells are plain already; excelize refuses 0 there.
+func (e *Editor) setCellStyle(sheet, from, to string, id int) error {
+	if id == 0 && !e.xfsNow().ok(0) {
+		return nil
+	}
+	return e.f.SetCellStyle(sheet, from, to, id)
 }
 
 // withNumFmt is format cur with another number format.
