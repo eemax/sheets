@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"path"
-	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -28,10 +27,9 @@ import (
 //     the table or not, by the same rule; its cell in a totals row takes none.
 //   - A row a table takes in takes the look of its last row, as a row inserted
 //     would.
-//   - A cell typed below others, empty and with no look, takes the look three
-//     of the last five rows of its column share, if the one right above has it,
-//     or their number format when that is all they share. A header above is not
-//     counted, and fewer rows must then all agree, two at least.
+//   - A cell typed below others, empty and with no look, takes theirs without
+//     the borders, when the last three rows of its column agree or four of the
+//     last five do (a header is not counted); see inherited.
 //   - A value typed keeps its cell's number format when that is of its kind,
 //     and gives its own (a date's, 1,200's) when not.
 //   - Every other cell keeps its look where the edit puts it.
@@ -358,7 +356,7 @@ func (l *looks) set(rc *reach, k string, r, c int, v input.Value) {
 				cur.unsure = true
 			}
 		default:
-			took = l.inherited(rc, s, k, r, c)
+			took = l.inherited(rc, s, k, r, c, v.Formula != "")
 			cur = took
 		}
 		if l.took[k] == nil {
@@ -373,12 +371,27 @@ func (l *looks) set(rc *reach, k string, r, c int, v input.Value) {
 	s.put(r, c, typedLook(cur, v))
 }
 
-// inherited is the look a cell typed below others takes from them.
-func (l *looks) inherited(rc *reach, s *sheetLook, k string, r, c int) lookOf {
-	if took, ok := l.took[k][[2]int{r - 1, c}]; ok {
-		return took
-	}
+// inherited is the look a cell typed below others takes from them, a formula
+// or a value (measured in desktop Excel, docs/roadmap.md, WP-19): the number
+// format, font and fill, never the borders, that the last three rows share, or
+// four of the last five with the one right above; the number format alone when
+// only that is shared so, or for a formula below a cell that holds none.
+func (l *looks) inherited(rc *reach, s *sheetLook, k string, r, c int, formula bool) lookOf {
 	was := rc.sheets[k]
+	above := [2]int{r - 1, c}
+	part := func(o lookOf) lookOf { // a total takes the number format alone
+		up := was != nil && was.Get(r-1, c).Formula != ""
+		if vs := l.values[k][above]; len(vs) > 0 {
+			up = vs[len(vs)-1].Formula != ""
+		}
+		if formula && !up {
+			return lookOf{look: look{num: o.num}, unsure: o.unsure, family: o.family}
+		}
+		return o
+	}
+	if took, ok := l.took[k][above]; ok {
+		return part(took)
+	}
 	if r == 1 || was == nil || s.at(r-1, c) == (lookOf{}) {
 		return lookOf{}
 	}
@@ -390,44 +403,44 @@ func (l *looks) inherited(rc *reach, s *sheetLook, k string, r, c int) lookOf {
 		return any
 	}
 	var rows []int
+	last := 0 // how many of them there are down from the topmost row of data
 	for u := r - 1; u >= max(1, r-5); u-- {
-		if _, typed := l.took[k][[2]int{u, c}]; typed {
-			break
-		}
-		if cl := was.Get(u, c); cl.IsEmpty() {
+		cl := was.Get(u, c)
+		if _, typed := l.took[k][[2]int{u, c}]; typed || cl.IsEmpty() {
 			break
 		}
 		rows = append(rows, u)
-	}
-	need := 3
-	if last := slices.IndexFunc(rows, data); last >= 0 {
-		n := len(rows)
-		for !data(rows[n-1]) {
-			n--
+		if data(u) {
+			last = len(rows)
 		}
-		if n < len(rows) && n < need {
-			need = max(2, n)
-		}
-		rows = rows[:n]
 	}
-	if len(rows) < need {
-		return lookOf{}
+	if last > 0 {
+		rows = rows[:last]
 	}
-	first := s.at(rows[0], c)
-	same, coded := 0, 0
+	var looks []look
 	for _, u := range rows {
 		o := s.at(u, c)
-		if o.unsure || o.family != "" || first.unsure || first.family != "" {
+		if o.unsure || o.family != "" {
 			return lookOf{unsure: true}
 		}
-		same += btoi(o.look == first.look)
-		coded += btoi(o.num == first.num)
+		o.border = [4]string{}
+		looks = append(looks, o.look)
+	}
+	shared := func(like func(a, b look) bool) bool {
+		run, all := 0, 0
+		for i, o := range looks {
+			if like(o, looks[0]) {
+				all++
+				run += btoi(run == i)
+			}
+		}
+		return run >= 3 || all >= 4
 	}
 	switch {
-	case same >= need:
-		return first
-	case coded >= need:
-		return lookOf{look: look{num: first.num}}
+	case shared(func(a, b look) bool { return a == b }):
+		return part(lookOf{look: looks[0]})
+	case shared(func(a, b look) bool { return a.num == b.num }):
+		return lookOf{look: look{num: looks[0].num}}
 	}
 	return lookOf{}
 }

@@ -76,6 +76,11 @@ func TestTables(t *testing.T) {
 		{name: "a column deleted, a cell beside left", before: with(m{"Data!F1": "7"}), edit: Edit{Class: "table-col", Args: []string{"cols", "delete", FileArg, "Sales[Price]"}},
 			rg: "A1:B3", cols: []string{"Item", "Amount"}, calc: "#REF!*2",
 			after: m{"Data!A1": "'Item", "Data!B1": "'Amount", "Data!A2": "'a", "Data!B2": "=#REF!*2|0", "Data!A3": "'b", "Data!B3": "=#REF!*2|0", "Data!F1": "7"}, wantErr: "Data!E1"},
+		{name: "a row at its top: whole ranges take it in, names do not", before: with(m{"Data!H1": "=SUM(B2:B3)|5", "Data!I1": "=SUM(B2:B9)|5", "Data!J1": "=SUM($B$2:B3)|5", "Data!K1": "=SUM(Prices)|5"}),
+			names: []string{"Prices=Data!$B$2:$B$3"}, now: []string{"Prices=Data!$B$3:$B$4"}, edit: Edit{Class: "rows-insert", Args: []string{"rows", "insert", FileArg, "Data!2"}}, rg: "A1:C4",
+			after: with(m{"Data!A2": "", "Data!B2": "", "Data!C2": "=B2*2|0", "Data!A3": "'a", "Data!B3": "2", "Data!C3": "=B3*2|4", "Data!A4": "'b", "Data!B4": "3", "Data!C4": "=B4*2|6", "Data!H1": "=SUM(B2:B4)|5", "Data!I1": "=SUM(B3:B10)|5", "Data!J1": "=SUM($B$3:B4)|5", "Data!K1": "=SUM(Prices)|5"})},
+		{name: "a row at its top a whole range leaves out", before: with(m{"Data!H1": "=SUM(B2:B3)|5"}), edit: Edit{Class: "rows-insert", Args: []string{"rows", "insert", FileArg, "Data!2"}}, rg: "A1:C4",
+			after: with(m{"Data!A2": "", "Data!B2": "", "Data!C2": "=B2*2|0", "Data!A3": "'a", "Data!B3": "2", "Data!C3": "=B3*2|4", "Data!A4": "'b", "Data!B4": "3", "Data!C4": "=B4*2|6", "Data!H1": "=SUM(B3:B4)|5"}), wantErr: "=SUM(B2:B4)"},
 		{name: "a stale calculated formula", before: with(nil), edit: Edit{Class: "rows-insert", Args: []string{"rows", "insert", FileArg, "Data!1"}}, rg: "A2:C4", calc: "B2*2",
 			after: m{"Data!A2": "'Item", "Data!B2": "'Price", "Data!C2": "'Amount", "Data!A3": "'a", "Data!B3": "2", "Data!C3": "=B3*2|4", "Data!A4": "'b", "Data!B4": "3", "Data!C4": "=B4*2|6"}, wantErr: "calculated by"},
 		{name: "a name renamed", before: with(m{"Data!E1": "=MAX(Rate)|2"}), names: []string{"Rate=Data!$B$2"}, now: []string{"Tax=Data!$B$2"},
@@ -336,5 +341,45 @@ func TestStructureEdits(t *testing.T) {
 	}
 	if _, err := os.Stat("testdata/structure/make.py"); err != nil {
 		t.Error(err)
+	}
+}
+
+// TestInherited: what a cell typed below a plain range takes, as measured in
+// desktop Excel (docs/roadmap.md, WP-19).
+func TestInherited(t *testing.T) {
+	thin := [4]string{"thin", "thin", "thin", "thin"}
+	a := look{num: "0.000", fill: "E2EFDA", border: thin}
+	bare := look{num: "0.000", fill: "E2EFDA"}
+	b := look{num: "0.000", font: "b"}
+	x := look{num: "0%"}
+	for _, tc := range []struct {
+		name  string
+		above []look // from the top, under a header
+		typed string
+		want  look
+	}{
+		{"two rows", []look{a, a}, "9", look{}},
+		{"three rows", []look{a, a, a}, "9", bare},
+		{"the last three", []look{x, x, a, a, a}, "9", bare},
+		{"four of the last five", []look{a, a, x, a, a}, "9", bare},
+		{"four, but not the one above", []look{a, a, a, a, x}, "9", look{}},
+		{"alternating", []look{a, x, a, x, a}, "9", look{}},
+		{"borders of one row", []look{a, bare, a}, "9", bare},
+		{"the number format alone", []look{a, b, a}, "9", look{num: "0.000"}},
+		{"a total", []look{a, a, a}, "=SUM(B2:B4)", look{num: "0.000"}},
+	} {
+		cells := map[string]string{"Data!B1": "'Price"}
+		s := newSheetLook()
+		for i, l := range tc.above {
+			cells["Data!"+grid.CellName(i+2, 2)] = "1"
+			s.put(i+2, 2, lookOf{look: l})
+		}
+		rc := newReach(reachBook(cells))
+		l := newLooks(map[string]*sheetLook{"data": s})
+		r := len(tc.above) + 2
+		l.set(rc, "data", r, 2, input.Parse(tc.typed, false))
+		if got := l.sheet("data").at(r, 2); got != (lookOf{look: tc.want}) {
+			t.Errorf("%s: the cell typed takes [%s], want [%s]", tc.name, got.look, tc.want)
+		}
 	}
 }

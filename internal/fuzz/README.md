@@ -417,7 +417,8 @@ They judge files, never a command's output text.
    code: a row or column inserted takes the look and size of the one before it,
    with a border side only where the one after has it too; a row a table takes
    in, and a column added to a table, do as well; a cell typed below others
-   takes the look they share; a value typed gives its number format when the
+   takes, without borders, the look the last three of them share, or four of
+   the last five; a value typed gives its number format when the
    cell's is of another kind; every other cell keeps its look. The editors
    invariant holds the two editors' looks against each other too.
 7. **table:** the parts Excel tables are stored in are ones Excel opens with no
@@ -432,8 +433,8 @@ They judge files, never a command's output text.
 What edits do to tables and names is part of **reach** (`tables.go`): rows typed
 below a table join it, headers typed beside it add columns, calculated columns
 fill new rows and their formulas move with the lines, formulas over a whole
-column of the table grow with it and names do not (Excel's answer, asked
-2026-12-22), a renamed name changes every formula that uses it and no value,
+column of the table take in a row at its top or its end, and names and
+validations do not (Excel's answers, asked 2026-12-22), a renamed name changes every formula that uses it and no value,
 and a deleted one leaves `#NAME?`.
 
 Not judged: the look of a cell a sort moves, or typed in a batch after lines

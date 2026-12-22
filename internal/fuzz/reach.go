@@ -141,9 +141,14 @@ type xform struct {
 	n         int
 	r1, r2    int
 	c1, c2    int
-	// top: the rows are inserted at the first data row of an Excel table over
-	// columns c1..c2, whose rules take them in.
-	top bool
+	// top are the data rows of the Excel tables whose first one the rows are
+	// inserted at: rules that start there take them in, and so do ranges over
+	// all of a table's data rows, within its columns (not running ones,
+	// $B$2:B5).
+	top []grid.Range
+	// still: what is rewritten is a defined name or a validation's formula, which
+	// take in no row a table gets.
+	still bool
 	// loose, of a 'g': a chart's range, or a rule's, that ends at the table's
 	// last row takes the rows in wherever it starts.
 	loose bool
@@ -383,7 +388,7 @@ func (rc *reach) shift(k string, cols bool, at, to, n int) {
 	if n > 0 && !cols {
 		for _, t := range rc.tables {
 			if t.sheet == k && at == t.rg.R1+1 {
-				x.top, x.c1, x.c2 = true, t.rg.C1, t.rg.C2
+				x.top = append(x.top, grid.Range{R1: at, C1: t.rg.C1, R2: t.rg.R2 - t.totals, C2: t.rg.C2})
 			}
 		}
 	}
@@ -776,7 +781,7 @@ func (x xform) apply(r fref) fref {
 			r.bad = true
 		}
 	case 'g':
-		if r.sheet == x.sheet && r.rng && r.b.r == x.at && min(r.a.c, r.b.c) >= x.c1 && max(r.a.c, r.b.c) <= x.c2 &&
+		if !x.still && r.sheet == x.sheet && r.rng && r.b.r == x.at && min(r.a.c, r.b.c) >= x.c1 && max(r.a.c, r.b.c) <= x.c2 &&
 			(r.a.r <= x.r1 && !(r.a.rAbs && !r.b.rAbs) || x.loose && r.a.r <= x.at) {
 			r.b.r += x.n
 		}
@@ -809,6 +814,12 @@ func (x xform) apply(r fref) fref {
 			limit = grid.MaxCols
 		}
 		if x.n > 0 {
+			for _, t := range x.top {
+				if rg := r.span(); !x.still && r.rng && r.a.r == t.R1 && r.b.r == t.R2 && rg.C1 >= t.C1 && rg.C2 <= t.C2 && !(r.a.rAbs && !r.b.rAbs) {
+					r.b.r += x.n
+					return r
+				}
+			}
 			for _, p := range ends {
 				if *p >= x.at {
 					*p += x.n
@@ -1006,14 +1017,12 @@ func (rc *reach) checkNames(after *grid.Workbook, display func(k string) string)
 		}
 		return n.Name + " (of " + n.Scope + ")"
 	}
-	// A name over a table's column does not take in the rows the table does
-	// (sheets' choice; not recorded from Excel).
+	// A name over a table's column does not take in the rows the table does.
 	since := func(e *name) []xform {
 		var xs []xform
 		for _, x := range rc.xforms[e.since:] {
-			if x.kind != 'g' {
-				xs = append(xs, x)
-			}
+			x.still = true
+			xs = append(xs, x)
 		}
 		return xs
 	}

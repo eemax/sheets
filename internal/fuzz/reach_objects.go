@@ -54,6 +54,7 @@ func (rc *reach) place(k string, o object) (string, []object) {
 // in by the rules that end at its last row, within its columns.
 func (rc *reach) placeBy(k string, o object, i int) []object {
 	x := rc.xforms[i]
+	x.still = o.kind == "validation"
 	if k != x.sheet || o.anywhere || x.kind == 'm' {
 		if x.kind == 'g' {
 			x.loose = o.anywhere
@@ -115,7 +116,7 @@ func (rc *reach) placeBy(k string, o object, i int) []object {
 		switch {
 		case *hi == x.at-1:
 			b += x.n
-		case x.top && *lo == x.at && o.rg.C1 >= x.c1 && o.rg.C2 <= x.c2 && !readsAbove(o, k, x.n):
+		case slices.ContainsFunc(x.top, func(t grid.Range) bool { return *lo == t.R1 && o.rg.C1 >= t.C1 && o.rg.C2 <= t.C2 }) && !readsAbove(o, k, x.n):
 			a -= x.n
 			lifted = true
 		}
