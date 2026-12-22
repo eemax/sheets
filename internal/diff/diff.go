@@ -1030,6 +1030,11 @@ func compare(A side, ra, ca int, B side, rb, cb int) (Change, string, string, bo
 	case x.Formula != "":
 		ka, _ := formula.Pattern(x.Formula, ra, ca)
 		kb, _ := formula.Pattern(y.Formula, rb, cb)
+		if ka != kb && strings.Contains(x.Formula+y.Formula, "SINGLE(") {
+			// An @ goes without saying in a plain formula: as they are shown.
+			ka, _ = formula.Pattern(engine.Shown(A.wb, A.s, ra, ca), ra, ca)
+			kb, _ = formula.Pattern(engine.Shown(B.wb, B.s, rb, cb), rb, cb)
+		}
 		if ka != kb || A.inArray(ra, ca) != B.inArray(rb, cb) && repr(A, ra, ca) != repr(B, rb, cb) {
 			ch.Old, ch.New = repr(A, ra, ca), repr(B, rb, cb)
 			return ch, fa, fb, true

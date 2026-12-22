@@ -56,6 +56,18 @@ stdout '>VLOOKUP\(A:A,Prices!A:B,2,0\)<'
 ! stdout 'SINGLE|t="array"'
 exec sheets diff meant.xlsx t.xlsx
 stdout '=VLOOKUP\(@A:A,Prices!A:B,2,FALSE\) → =VLOOKUP\(@A:A,Prices!A:B,2,0\)'
+# So does one over an array written out, which typed would read all of it.
+exec sheets script t.xlsx -e 'const c = workbook.getWorksheet("Data").getRange("F3"); c.setFormula(c.getFormula())'
+stdout ' 0 values moved, 0 new errors, 0 new unknowns'
+exec sheets replace t.xlsx 'IFERROR(VLOOKUP' 'IFNA(VLOOKUP' --formulas
+stdout ' 0 values moved, 0 new errors, 0 new unknowns'
+exec sheets read t.xlsx Data!F3
+stdout '^3	7$'
+part t.xlsx xl/worksheets/sheet7.xml
+! stdout 't="array"'
+exec sheets set t.xlsx Data!F3 '=SUM(IFNA(VLOOKUP({"b";"c"},Prices!A1:B3,2,FALSE),0))'
+exec sheets read t.xlsx Data!F3
+stdout '^3	16$'
 # A row appended takes the formula as it is, not as if typed.
 stdin row.tsv
 exec sheets write t.xlsx Data --append

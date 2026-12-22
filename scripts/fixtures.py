@@ -1085,6 +1085,7 @@ for r, row in enumerate([["Item", "Units", "Price", "Net"], ["b", 3], ["c", 1], 
         ws.cell(r, 4, f"=C{r}*B{r}")
 ws["F1"] = "=SUM(D2:D4)"
 ws["F2"] = "=SUM(IFERROR(B2:B4,0))"
+ws["F3"] = '=SUM(IFERROR(VLOOKUP({"b";"c"},Prices!A1:B3,2,FALSE),0))'
 ws = wb.create_sheet("Prices")
 for r, row in enumerate([["a", 5], ["b", 7], ["c", 9]], 1):
     for c, v in enumerate(row, 1):

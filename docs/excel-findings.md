@@ -354,7 +354,8 @@ Of 60,066 plain formulas in 890 workbooks, 1,490 are shown with one, and each,
 typed as shown, is stored as it was, or as a dynamic array that gives the same
 (`TestShownTypesBack`). What is left: a plain formula over an array written out
 (`=SUM(1*VLOOKUP({2;1},A1:B9,2,FALSE))`) looks up the first value alone, there is no
-`@` to say so, and typed again it looks up both, in Excel too.
+`@` to say so, and typed again it looks up both, in Excel too. `replace`, and a
+script that writes a cell's formula back to it, keep it plain (`both/meant.txtar`).
 
 In an Excel table no array spills: `=B2:B3*2` typed there is `#SPILL!`
 (`excel-edits/array-in-table`).

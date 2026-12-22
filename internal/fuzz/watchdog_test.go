@@ -26,7 +26,7 @@ func TestHangIsAFinding(t *testing.T) {
 	})
 	// Longer than an edit takes under -race and a busy machine, short enough
 	// for a test.
-	editTimeout = 1500 * time.Millisecond
+	editTimeout = 5 * time.Second
 	// A clear never returns, as a command that loops would not.
 	cliMain = func(args []string, stdin io.Reader, out, errw io.Writer) int {
 		if len(args) > 0 && args[0] == "clear" {
@@ -56,7 +56,7 @@ func TestHangIsAFinding(t *testing.T) {
 		t.Errorf("the sequence should end at the edit that hung, a clear: %s", last)
 	}
 	report := f.Report()
-	for _, want := range []string{"finding clear hang " + strings.Fields(f.Signature.String())[2], "workbook: testdata/pool/" + f.Workbook, "sheets clear book.xlsx", "did not finish in 1.5s"} {
+	for _, want := range []string{"finding clear hang " + strings.Fields(f.Signature.String())[2], "workbook: testdata/pool/" + f.Workbook, "sheets clear book.xlsx", "did not finish in " + editTimeout.String()} {
 		if !strings.Contains(report, want) {
 			t.Errorf("the report has no %q:\n%s", want, report)
 		}

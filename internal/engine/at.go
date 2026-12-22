@@ -59,6 +59,12 @@ func WithAt(text string, define func(name string) (string, bool)) string {
 	return now
 }
 
+// ShownPlain tells whether a text is what a plain formula is shown as: kept
+// plain, a cell that holds one goes on meaning what its text says.
+func ShownPlain(text string, define func(name string) (string, bool)) bool {
+	return WithAt(formula.FromFile(formula.WithoutSingle(formula.ToFile(text), nil)), define) == text
+}
+
 // mayStore tells whether a formula may give several values: it has a range,
 // a name, an array, or a call of a function that gives one.
 func mayStore(text string) bool {

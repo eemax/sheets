@@ -2,6 +2,7 @@ package xlsx
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/eemax/sheets/internal/engine"
 	"github.com/eemax/sheets/internal/grid"
@@ -15,6 +16,10 @@ type Replacement struct {
 	New string `json:"new"`
 }
 
+func inRange(rgs []grid.Range, row, col int) bool {
+	return slices.ContainsFunc(rgs, func(rg grid.Range) bool { return rg.Contains(row, col) })
+}
+
 // Replace runs fn over the cells of a sheet (r limits it; every sheet when
 // sheet is ""), as Excel's Replace does: each value as it reads (ISO dates,
 // 12%), and with formulas set, each formula's text as
@@ -22,7 +27,8 @@ type Replacement struct {
 // changes the text, the cell is set to it as typed input, so "12" becomes a
 // number; a value that comes to start with = stays text, unless formulas
 // are being replaced. Formulas' results and the results of dynamic arrays
-// are not values of their own and are left alone.
+// are not values of their own and are left alone. A plain formula stays plain
+// where its new text is shown for a plain one.
 func (e *Editor) Replace(sheet string, r *grid.Range, fn func(string) (string, bool), formulas bool) ([]Replacement, error) {
 	if !e.fresh() {
 		return nil, errNotFresh
@@ -91,6 +97,9 @@ func (e *Editor) Replace(sheet string, r *grid.Range, fn func(string) (string, b
 			v := input.Parse(text, false)
 			if v.Formula != "" && !formulas {
 				v = input.Value{Kind: grid.Text, Text: text}
+			}
+			if c.Formula != "" && v.Formula != "" && !inRange(s.Arrays, row, col) {
+				v.Plain = engine.ShownPlain(v.Formula, e.wb.Defined(s.Name))
 			}
 			ref := grid.FormatRef(s.Name, grid.Range{R1: row, C1: col, R2: row, C2: col})
 			if t, ok := headers[[2]int{row, col}]; ok && (v.IsEmpty() || v.Formula != "") {
