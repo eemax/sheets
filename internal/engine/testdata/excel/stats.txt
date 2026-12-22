@@ -1,9 +1,9 @@
 # What Excel answers, recorded by scripts/oracle.sh record. Never edit this file by
 # hand: change the list in cases/ and record again (docs/excel-oracle.md). The
 # sum is of everything below it; the tests refuse a file whose sum is wrong.
-sum	32d7c2984e247f92abbf3b5fd1b260e122f9a58b2b6572acfee3030de9725a83
+sum	e8397ddfa96b4750da8cdc78d0c514785d079d1519b848454200f9e46dc17219
 desktop	desktop Excel for Mac; 16.118 (build 1214); macOS en_US@rg=sezzzz, separators .,, currency $; 2026-12-22
-web	Excel for the web, through Microsoft Graph; 16.0.20813.42305; en-US; 2026-12-22
+web	Excel for the web, through Microsoft Graph; 16.0.20817.42308; en-US; 2026-12-22
 B2	=LARGE(D!A1:A8,D!K1:K3)	9
 B3	=RANK(D!A1:A8,D!A1:A8)	4
 B4	=RANK.AVG(D!A1:A8,D!A1:A8)	7.5
@@ -530,3 +530,16 @@ B876	=AGGREGATE(14,6,#N/A,1)	#N/A
 B877	=SUBTOTAL(9-1E-6,D!A1:A8)	2.5708704751503917
 B878	=CORREL({1,#N/A},{#DIV/0!,2})	#DIV/0!
 B879	=SLOPE(D!D1,D!A1)	#VALUE!
+B880	=MIN(,3,-2)	-2
+B881	=RANK(4,D!P1:P8)	6
+B882	=RANK.AVG(4,D!P1:P8,1)	2.5
+B883	=PERCENTILE.EXC(D!A1:A8,0.2)	1
+B884	=LARGE(D!A1:A8,2)	6
+B885	=VARP(D!A1:A3)	1.5555555555555556
+B886	=GEOMEAN(D!A1:A4)	1.8612097182041991
+B887	=HARMEAN(1,2,4)	1.7142857142857142
+B888	=CORREL(D!A1:A8,D!G1:G8)	0.4774552605594228
+B889	=SLOPE(D!G1:G8,D!A1:A8)	4.25531914893617
+B890	=SUBTOTAL(103,D!E1:E8)	8
+B891	=AGGREGATE(9,6,D!C1:C8)	21
+B892	=AGGREGATE(14,6,D!C1:C8,2)	6

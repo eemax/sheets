@@ -1,9 +1,9 @@
 # What Excel answers, recorded by scripts/oracle.sh record. Never edit this file by
 # hand: change the list in cases/ and record again (docs/excel-oracle.md). The
 # sum is of everything below it; the tests refuse a file whose sum is wrong.
-sum	02a5a0dc6c9d74735a71c1e85f85b3c9373afddbd8f31548ac1224333739fc9e
+sum	32a12d622489316f191b7be2e7b03e4dd46c1827c619c3de148d397218d31973
 desktop	desktop Excel for Mac; 16.118 (build 1214); macOS en_US@rg=sezzzz, separators .,, currency $; 2026-12-22
-web	Excel for the web, through Microsoft Graph; 16.0.20813.42305; en-US; 2026-12-22
+web	Excel for the web, through Microsoft Graph; 16.0.20817.42308; en-US; 2026-12-22
 B2	=IF(D!O1:O8,"yes","no")	"no"
 B3	=NOT(D!O1:O8)	FALSE
 B4	=ISBLANK(D!B1:B8)	TRUE
@@ -239,3 +239,15 @@ B640	~=ISBLANK(XLOOKUP({1;3},D!A1:A8,D!D1:D8))	{TRUE;TRUE}
 B652	=ISODD(1E+15+1)	TRUE
 B653	=ISODD(9007199254740993)	FALSE
 B654	=IF("1"+0=1,"y","n")	"y"
+B655	=IF(D!A1>2,,5)	0
+B656	=IF(D!A1>2,,5)&"x"	"x"
+B657	=IFERROR(,"x")&"|"	"|"
+B658	=ISTEXT(D!E6)	TRUE
+B659	=ERROR.TYPE(D!C3)	7
+B660	=IFNA(D!C5,"x")	#DIV/0!
+B661	=AND(D!O1:O8)	FALSE
+B662	=XOR(TRUE,TRUE,TRUE)	TRUE
+B663	=NOT(D!A1)	FALSE
+B664	=SWITCH(D!A1,1,"a",3,"b")	"b"
+B665	=SWITCH(9,1,"a")	#N/A
+B666	=IFS(FALSE,1)	#N/A

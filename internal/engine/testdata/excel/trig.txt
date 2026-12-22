@@ -1,9 +1,9 @@
 # What Excel answers, recorded by scripts/oracle.sh record. Never edit this file by
 # hand: change the list in cases/ and record again (docs/excel-oracle.md). The
 # sum is of everything below it; the tests refuse a file whose sum is wrong.
-sum	9be63fec9adab5c5ea0b7ec325c5437c1f579c9e98708ad4b48f09363d9f243d
+sum	98aa672b956204db65ae51c46545cda043a8ce049bceda53d541417bb5816d76
 desktop	desktop Excel for Mac; 16.118 (build 1214); macOS en_US@rg=sezzzz, separators .,, currency $; 2026-12-22
-web	Excel for the web, through Microsoft Graph; 16.0.20813.42305; en-US; 2026-12-22
+web	Excel for the web, through Microsoft Graph; 16.0.20817.42308; en-US; 2026-12-22
 B2	=SIN(D!A1:A8)	0.8414709848078965
 B3	=COS(D!B1:B8)	0.5403023058681398
 B4	=TAN(D!B1:B8)	0

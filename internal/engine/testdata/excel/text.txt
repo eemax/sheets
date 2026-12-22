@@ -1,9 +1,9 @@
 # What Excel answers, recorded by scripts/oracle.sh record. Never edit this file by
 # hand: change the list in cases/ and record again (docs/excel-oracle.md). The
 # sum is of everything below it; the tests refuse a file whose sum is wrong.
-sum	8d8045a7eea887a8028cbe7aeae08eebc301e6b0c00ffa1da20bcb569a9a0868
+sum	783056d1af6670b6244b5a0684574f10b78cf5229de9e0e7621abd9411a71980
 desktop	desktop Excel for Mac; 16.118 (build 1214); macOS en_US@rg=sezzzz, separators .,, currency $; 2026-12-22
-web	Excel for the web, through Microsoft Graph; 16.0.20813.42305; en-US; 2026-12-22
+web	Excel for the web, through Microsoft Graph; 16.0.20817.42308; en-US; 2026-12-22
 B2	=CHAR(65)	"A"
 B3	=CHAR(0)	#VALUE!
 B4	=CHAR(255)	"ˇ"	web "ÿ"
@@ -431,3 +431,23 @@ B920	=NUMBERVALUE("1 5"," ",",")	15
 B921	=NUMBERVALUE("5",".","")	#VALUE!
 B922	=NUMBERVALUE("%",".",",")	0
 B923	=NUMBERVALUE("1e3,5",".",",")	1E+35
+B924	=SUBSTITUTE("abc","b",)	"ac"
+B925	=FIXED(-0.001,2)	"0.00"
+B926	=FIXED(12345.678,-2)	"12,300"
+B927	=LEN("日本語")	3
+B928	=LEFT("👍ok",2)	"👍o"
+B929	=FIND("k","👍ok")	4
+B930	=PROPER("o'neil mc-donald 2nd")	"O'Neil Mc-Donald 2Nd"
+B931	=TRIM("  a   b ")	"a b"
+B932	=REPLACE("abcdef",3,2,"X")	"abXef"
+B933	=SUBSTITUTE("a-b-c","-","+",2)	"a-b+c"
+B934	=TEXTBEFORE("a/b/c","/",-1)	"a/b"
+B935	=TEXTAFTER("a/b/c","/",2)	"c"
+B936	~=TEXTSPLIT("a=1;b=2","=",";")	{"a","1";"b","2"}
+B948	=TEXTJOIN(", ",FALSE,D!D1:D2,"x")	", , x"
+B949	=CONCAT(D!A1:B2)	"3101apple"
+B950	=EXACT("é","É")	FALSE
+B951	=CHAR(9)&"x"=" x"	FALSE
+B952	=VALUE("12%")	0.12
+B953	=VALUE("1E2")	100
+B954	=VALUE(" 7 ")	7

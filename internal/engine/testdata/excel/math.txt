@@ -1,9 +1,9 @@
 # What Excel answers, recorded by scripts/oracle.sh record. Never edit this file by
 # hand: change the list in cases/ and record again (docs/excel-oracle.md). The
 # sum is of everything below it; the tests refuse a file whose sum is wrong.
-sum	a4062a835f5442f75f47690bff10ed189887be76baa6e2dc707e9f244d6437b2
+sum	fa26711dbd7385b3a8eb865b5179128a820dcc1382fcc25290f8da2ec9eeb2d2
 desktop	desktop Excel for Mac; 16.118 (build 1214); macOS en_US@rg=sezzzz, separators .,, currency $; 2026-12-22
-web	Excel for the web, through Microsoft Graph; 16.0.20813.42305; en-US; 2026-12-22
+web	Excel for the web, through Microsoft Graph; 16.0.20817.42308; en-US; 2026-12-22
 B2	=ABS(D!H1:H8)	1.5
 B3	=ROUND(D!H1:H8,0)	0
 B4	=INT(D!H1:H8)	0
@@ -698,3 +698,27 @@ B1121	=SUMPRODUCT(D!A1,D!D1)	#VALUE!
 B1122	~=MMULT({1,2;"x",4},{1;2})	#VALUE!
 B1134	~=MMULT({1,"a"},{#N/A;1})	#VALUE!
 B1146	~=MMULT(D!C4:C5,"a")	#DIV/0!
+B1158	=SUM(0.3,0.6,-0.9)	0
+B1159	=SUM(D!S1:S4)-0.425	0
+B1160	=SUM(OFFSET(D!A1,0,0,3,1))	8
+B1161	=MOD(5.5,1.1)	1.0999999999999996
+B1162	=MOD(45322.75,1)	0.75
+B1163	=ROUND(-1234.5,-1)	-1230
+B1164	=ROUNDUP(3.0000000001,2)	3.01
+B1165	=ROUNDDOWN(-2.999,1)	-2.9
+B1166	=TRUNC(8.9999999999999999)	8
+B1167	=INT(-0.0000001)	-1
+B1168	=MROUND(7,-2)	#NUM!
+B1169	=MROUND(-1.3,-0.2)	-1.4000000000000001
+B1170	=FLOOR(-2.5,-2)	-2
+B1171	=CEILING.MATH(-5.5,2,-1)	-6
+B1172	=FLOOR.MATH(-5.5,2,1)	-4
+B1173	=GCD(24,36.9)	12
+B1174	=LCM(4,6.9)	12
+B1175	=QUOTIENT(-7,2)	-3
+B1176	=COMBIN(8.9,2)	28
+B1177	=EVEN(-1.1)	-2
+B1178	=SQRTPI(2)	2.5066282746310002
+B1179	=SUMPRODUCT((D!Q1:Q8="East")*D!G1:G8)	100
+B1180	=SUMPRODUCT(D!A1:A8,D!G1:G7)	#VALUE!
+B1181	=SUMPRODUCT(--(D!A1:A8>3))	4

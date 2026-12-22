@@ -1,9 +1,9 @@
 # What Excel answers, recorded by scripts/oracle.sh record. Never edit this file by
 # hand: change the list in cases/ and record again (docs/excel-oracle.md). The
 # sum is of everything below it; the tests refuse a file whose sum is wrong.
-sum	47bde14c45925b004dbc7fb934676d5529fd8057666097c480bc2af614f0e79e
+sum	5cb5bb59f2e4452c045fa3c12957a26c6e6996e8af1e4ae2e13eb02e6bb1c258
 desktop	desktop Excel for Mac; 16.118 (build 1214); macOS en_US@rg=sezzzz, separators .,, currency $; 2026-12-22
-web	Excel for the web, through Microsoft Graph; 16.0.20813.42305; en-US; 2026-12-22
+web	Excel for the web, through Microsoft Graph; 16.0.20817.42308; en-US; 2026-12-22
 B2	=PMT(D!S1:S8,D!G1:G8,1000)	-117.4596247725458
 B3	=NPV(D!S1:S8,100,200)	266.0897782585181
 B4	=SLN(D!G1:G8,10,D!A1:A8)	30
@@ -173,3 +173,16 @@ B233	=XNPV(0.09,{-100},{45292})	-100
 B234	=XNPV(0.09,{-100,"a"},{45292,45658})	#NUM!
 B235	=XNPV(0.09,{-100,110},{"2024-01-01","2025-01-01"})	#VALUE!
 B236	=SYD(30000,-7500,10,1)	#NUM!
+B237	=PMT(0.05/12,360,-200000)	1073.6432460242781
+B238	=PV(0.08,10,-500,,1)	3623.4439554283817
+B239	=NPER(0.01,-100,1000)	10.58864445942323
+B240	=DB(10000,1000,5,1,6)	1845
+B241	=SYD(10000,1000,5,2)	2400
+B242	=SLN(10000,1000,5)	1800
+B243	=VDB(2400,300,10,0,1)	480
+B244	=IPMT(0.1,1,3,-1000)	100
+B245	=CUMIPMT(0.01,12,1000,1,3,0)	-27.626651460781858
+B246	=NPV(0.1,D!A1:A8)	19.252224170735424
+B247	=MIRR({-100,40,80},0.1,0.12)	0.1171392035015153
+B248	=EFFECT(0.1,4)	0.10381289062499977
+B249	=NOMINAL(0.1,4)	0.09645475633778045

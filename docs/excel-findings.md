@@ -12,7 +12,7 @@ on purpose.
 
 | Asked | Excel answered | sheets agrees | sheets says unknown | differs |
 |---|---|---|---|---|
-| **4,063 formulas**, all 247 functions the engine has | desktop, and the web | 3,883 (95.6%) | 165 (4.1%) | **15 (0.4%)**, 2 causes, documented in part 3 |
+| **4,254 formulas**, all 247 functions the engine has | desktop, and the web | 4,066 (95.6%) | 173 (4.1%) | **15 (0.4%)**, 2 causes, documented in part 3 |
 | the first 2,708 of them, before the engine run | | 2,336 (86.3%) | 79 (2.9%) | 293 (10.8%), 42 causes |
 | **400 SpreadsheetBench workbooks**, 41,269 formulas | the web | 40,768 (98.8%; one of them close) | 394 (1.0%) | **6**, in one workbook, where desktop Excel agrees with sheets |
 | the same, before the engine run | | 40,047 (97.0%) | 1,097 (2.7%) | 24: 18 from one cause, `blank-in-arrays`, and those 6 |
@@ -124,11 +124,16 @@ list and `excel-edits/known.txt` shrinking together.
 ## 3. Formulas
 
 The first asking (2,708 formulas) found 293 differences of 42 causes. The engine
-run of 2026-12-22 took them one by one, and asked 1,355 more formulas near each
-fix: the engine as it was got 675 of those wrong too. Every new case is in the
-lists. The first 612 were asked with the core rules in and before the rest: that
-engine had 36 of them wrong. The others were put to Excel for the web while the
-rules were being worked out, so they show what is held and measure nothing.
+run of 2026-12-22 took them one by one, and asked 1,546 more formulas near each
+fix: the engine as it was got 688 of those wrong too. Every new case is in the
+lists, but not every one was a test. Three groups measure something:
+
+- **191 ordinary formulas, asked blind of the finished engine:** none wrong, 8
+  unknown. The engine as it was had 13 of them wrong.
+- **169 hard ones, asked blind with only the core rules in:** 24 wrong, all fixed since.
+- **The other 1,186** were put to an Excel while the rules were being worked out.
+  They show what is held, and measure nothing.
+
 In the formulas, `~=` is a dynamic array and `=` a plain formula.
 
 ### The rules, by cause
@@ -164,7 +169,7 @@ Every line of `internal/engine/testdata/excel/known.txt` is one of these.
 
 ## 4. What sheets says is unknown
 
-165 of the 4,063 cases, and 394 formulas of the corpus (it was 1,097).
+173 of the 4,254 cases, and 394 formulas of the corpus (it was 1,097).
 
 | Corpus formulas | Why | Why it stays |
 |---|---|---|
@@ -197,7 +202,7 @@ functions sheets lacks inside a formula.
 
 ## 5. Excel for the web is not desktop Excel
 
-67 of the 4,063 cases, and one workbook. Desktop's answer is the one the tests
+67 of the 4,254 cases, and one workbook. Desktop's answer is the one the tests
 use; the web's is beside it in the recorded files.
 
 - **Text order** is the system's, so sheets works out both and answers where they
@@ -241,7 +246,7 @@ grade of 270 changes.
 
 ## 8. After the tenant is cancelled
 
-Recorded, and needing no Excel again: the 4,063 answers, the 25 edits, the
+Recorded, and needing no Excel again: the 4,254 answers, the 25 edits, the
 corpus's 400 workbooks and the 270 of eval C (`~/sheets-evals/excel/`).
 
 **Still needs Excel**, for as long as sheets changes:

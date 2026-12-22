@@ -1,9 +1,9 @@
 # What Excel answers, recorded by scripts/oracle.sh record. Never edit this file by
 # hand: change the list in cases/ and record again (docs/excel-oracle.md). The
 # sum is of everything below it; the tests refuse a file whose sum is wrong.
-sum	f7e28e4c35933cac1c401a52357d95c0d3119f79d170c4fb3a1bcdedc8f52e21
+sum	47f9a821d81cc4c38edd785c4239191e7705905fae4352f6bd0d44f19924db97
 desktop	desktop Excel for Mac; 16.118 (build 1214); macOS en_US@rg=sezzzz, separators .,, currency $; 2026-12-22
-web	Excel for the web, through Microsoft Graph; 16.0.20813.42305; en-US; 2026-12-22
+web	Excel for the web, through Microsoft Graph; 16.0.20817.42308; en-US; 2026-12-22
 B2	=COUNTIF(D!Q1:Q8,D!Q1:Q8)	2
 B3	=SUMIF(D!Q1:Q8,D!Q1:Q8,D!A1:A8)	16
 B4	=COUNTIF(D!B1:B8,D!B1:B8)	1
@@ -218,3 +218,12 @@ B333	=SUMIF(D!A1:A3,">0")+0.1+0.2-0.3-8	0
 B334	=COUNTIF(D!E1:E8,">co-op")	2
 B335	=COUNTIF(D!E1:E8,">a-z")	7	web 4
 B336	=COUNTIFS(D!B1:B8,)	1
+B337	=SUMIF(D!A1:A8,,D!G1:G8)	0
+B338	=COUNTIF(D!D1:D8,)	0
+B339	=COUNTIF(D!E1:E8,"?????")	2
+B340	=COUNTIF(D!A1:A8,"<>5")	7
+B341	=SUMIFS(D!G1:G8,D!A1:A8,">2",D!E1:E8,"*a*")	90
+B342	=AVERAGEIF(D!Q1:Q8,"west",D!G1:G8)	35
+B343	=MAXIFS(D!G1:G8,D!Q1:Q8,"nowhere")	0
+B344	=COUNTIF(D!N1:N8,"1000")	1
+B345	=COUNTIF(D!N1:N8,8)	1

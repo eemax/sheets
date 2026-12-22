@@ -236,3 +236,14 @@
 =COUNTIF(D!E1:E8,">co-op")
 =COUNTIF(D!E1:E8,">a-z")
 =COUNTIFS(D!B1:B8,)
+
+# Asked blind of the finished engine, 2026-12-22
+=SUMIF(D!A1:A8,,D!G1:G8)
+=COUNTIF(D!D1:D8,)
+=COUNTIF(D!E1:E8,"?????")
+=COUNTIF(D!A1:A8,"<>5")
+=SUMIFS(D!G1:G8,D!A1:A8,">2",D!E1:E8,"*a*")
+=AVERAGEIF(D!Q1:Q8,"west",D!G1:G8)
+=MAXIFS(D!G1:G8,D!Q1:Q8,"nowhere")
+=COUNTIF(D!N1:N8,"1000")
+=COUNTIF(D!N1:N8,8)

@@ -255,3 +255,17 @@
 =ISODD(1E+15+1)
 =ISODD(9007199254740993)
 =IF("1"+0=1,"y","n")
+
+# Asked blind of the finished engine, 2026-12-22
+=IF(D!A1>2,,5)
+=IF(D!A1>2,,5)&"x"
+=IFERROR(,"x")&"|"
+=ISTEXT(D!E6)
+=ERROR.TYPE(D!C3)
+=IFNA(D!C5,"x")
+=AND(D!O1:O8)
+=XOR(TRUE,TRUE,TRUE)
+=NOT(D!A1)
+=SWITCH(D!A1,1,"a",3,"b")
+=SWITCH(9,1,"a")
+=IFS(FALSE,1)
