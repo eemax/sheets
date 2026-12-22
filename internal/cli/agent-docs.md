@@ -334,9 +334,11 @@ naming a table that does not exist is refused.
   (at its end, or `--before` a column), its formula filled down and in
   every row added later. Only the cells in the table's rows move, as in
   Excel. It is refused, and nothing changed, where that would cut another
-  table, a merge, an array or a rule in two. `Sales!C` moves the whole
-  sheet's columns, and the table takes the new one as `Column1`.
+  table, a merge, an array or a rule in two, or where the formula names a
+  column the table lacks. `Sales!C` moves the whole sheet's columns, and
+  the table takes the new one as `Column1`.
 - Renaming a sheet updates every reference to it, including in charts.
+- `sheet copy` does not copy the sheet's own names, and says which.
 - `sheet delete` refuses while formulas elsewhere still refer to the sheet,
   and lists them. `--force` deletes anyway; those references become #REF!.
 - `sheets name book.xlsx Rates!B2 Tax_Rate` names a cell or range, for
@@ -481,7 +483,13 @@ cells. Excel 365 comment threads are listed but cannot be changed.
     pasted elsewhere (openpyxl's `move_range`), with what Excel would have
     written. A defined name left as it was in the same way is flagged in
     `structure` (`name not rewritten`, with what Excel writes), and the
-    values it moved name it as their cause. Inputs compare exactly: a
+    values it moved name it as their cause. A column added to an Excel table
+    or removed from it (`table column added: Sales[Net] (Data!C1:C9)`) moves
+    the cells of the table's rows alone, so a total longer than the table or
+    over whole columns is right as it was, though it reads other cells now:
+    it is not flagged, and names the edit as its cause. Where nothing tells
+    whether it was the whole sheet column, the references the two rewrite
+    unlike are `unknown`, with what Excel would write. Inputs compare exactly: a
     barcode, an order number or an amount in the millions changed in its
     last digit is a change, in a CSV file too; computed results compare to
     Excel's 15 digits;

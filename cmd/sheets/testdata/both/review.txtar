@@ -1,0 +1,121 @@
+# What the first review of this work found, in both editors.
+fixture review.xlsx
+fixture review-names.xlsx
+
+# A value left out does not end a column: the row appended takes its look.
+cp review.xlsx t.xlsx
+stdin rows.tsv
+exec sheets write t.xlsx Gap --append
+! stdout '^formats:'
+exec sheets style t.xlsx Gap!B10 --show
+stdout '\$#,##0\.00'
+cp review.xlsx t.xlsx
+stdin rows.tsv
+exec sheets write t.xlsx Holes --append
+! stdout '^formats:'
+exec sheets style t.xlsx Holes!B10 --show
+stdout '\$#,##0\.00'
+# A cell without a style under a column that has one takes the look of the
+# rows above, like any other.
+cp review.xlsx t.xlsx
+exec sheets clear t.xlsx Bare!A8:A11
+exec sheets set t.xlsx Bare!A8 46008 Bare!B8 90
+! stdout '^formats:'
+exec sheets style t.xlsx Bare!A8 --show
+stdout 'yyyy-mm-dd'
+exec sheets style t.xlsx Bare!A9 --show
+! stdout '0\.00'
+# Typed below the gap, the cell is named when it is unlike the column.
+cp review.xlsx t.xlsx
+exec sheets set t.xlsx Gap!A10 z Gap!B10 5%
+stdout '^formats: 1 new cell unlike its column: Gap!B10 0%, column \$#,##0\.00$'
+exec sheets check t.xlsx --against review.xlsx
+stdout '^  Gap!B10  0%, column \$#,##0\.00$'
+
+# Below a header over text, of a plain range or an Excel table, too.
+cp review.xlsx t.xlsx
+exec sheets rows insert t.xlsx Texts!2
+stdout '^formats: Texts!2 took the look of the header above it \(Texts!1\)'
+exec sheets rows insert t.xlsx TextT!2
+stdout '^formats: TextT!2 took the look of the header above it \(TextT!1\)'
+exec sheets rows insert t.xlsx Texts!4
+! stdout '^formats:'
+
+# A batch is judged on the file it leaves.
+cp review.xlsx t.xlsx
+exec sheets do t.xlsx 'set Gap!B9 5%' 'clear Gap!B9'
+! stdout '^formats:'
+cp review.xlsx t.xlsx
+exec sheets do t.xlsx 'set Gap!B9 5%' 'style Gap!B:B format=percent decimals=0'
+! stdout '^formats:'
+cp review.xlsx t.xlsx
+exec sheets do t.xlsx 'set Gap!B9 1%' 'set Gap!B10 2%' 'set Gap!B11 3%' 'set Gap!B12 4%' 'rows insert Gap!2'
+stdout '^formats: 4 new cells unlike their column: Gap!B10:B13 0%, column \$#,##0\.00$'
+# Cells copied are new cells.
+cp review.xlsx t.xlsx
+exec sheets set t.xlsx Gap!D2 1% Gap!D3 2%
+exec sheets copy t.xlsx Gap!D2:D3 Gap!B9
+stdout '^formats: 2 new cells unlike their column: Gap!B9:B10 0%, column'
+
+# An Excel table's range is told as the batch left it.
+cp review.xlsx t.xlsx
+exec sheets do t.xlsx 'set Side!A6 z Side!B6 3' 'cols insert Side!A'
+stdout 'Side_T took in the row below it, as in Excel: it is now B1:C6$'
+
+# A sheet of a range over sheets is no name; two names around a : must not
+# come to read as columns.
+cp review-names.xlsx t.xlsx
+exec sheets name t.xlsx --rename Low High
+stdout 'renamed Low to High \(1 formula updated\)'
+exec sheets read t.xlsx Names!A1:A4 --formulas
+stdout '=SUM\(Low:Q2!A1\)'
+stdout '=High\*2'
+cp t.xlsx same.xlsx
+! exec sheets name t.xlsx --rename Start Abc
+stderr 'Names!A2 uses it, and Excel would read Abc:Def there as columns'
+cmp t.xlsx same.xlsx
+exec sheets name t.xlsx --rename Start Begin
+stdout '1 formula updated'
+
+# A range between two names reads the cells between them: right, or not known
+# where only the streaming editor may be used.
+cp review-names.xlsx t.xlsx
+exec sheets rows insert t.xlsx Gap!3
+exec sheets set t.xlsx Gap!B3 25
+stdout 'Names!A2 (90 → 115|\(its references cannot be read off it\))'
+! exec sheets check t.xlsx
+stdout ' 0 differ'
+
+# Where a name is only text, or in a rule, is told.
+cp review-names.xlsx t.xlsx
+exec sheets name t.xlsx --rename Pick Pock
+stdout 'INDIRECT still names Pick as text, which no rename follows: .*the conditional format Names!D1:D4'
+stdout 'the validation Names!C1'
+cp review-names.xlsx t.xlsx
+exec sheets name t.xlsx --delete Pick --force
+stdout 'INDIRECT still names Pick as text, and gives #REF! without it: .*the validation Names!C1'
+cp review-names.xlsx t.xlsx
+exec sheets name t.xlsx Names!F1 Pick --sheet Names
+stdout 'now means this one, not the workbook.s: the validation Names!C2'
+stdout '1 formula on Names using Pick now reads this one'
+exec sheets sheet copy t.xlsx Names Copy
+stdout 'names belonging to Names alone are not copied \(.*Own'
+
+# A table column's formula names columns there are.
+cp review.xlsx t.xlsx
+! exec sheets cols insert t.xlsx 'Side_T[New]' '=[@Nope]*2'
+stderr 'names a column "Nope" that Excel table Side_T does not have \(columns: Item, Units\)'
+! exec sheets cols insert t.xlsx 'Side_T[New]' '=[@Units]+SUM(Arr_T[Gone])'
+stderr 'names a column "Gone" that Excel table Arr_T does not have \(columns: Item, Units, Top\)'
+cmp t.xlsx review.xlsx
+exec sheets cols insert t.xlsx 'Side_T[New]' '=[@Units]*2+SUM(Arr_T[[Units]:[Top]])'
+stdout 'in 4 rows'
+
+# Excel's @ keeps its prefix in the file.
+cp review-names.xlsx t.xlsx
+exec sheets rows insert t.xlsx Names!3
+part t.xlsx xl/worksheets/sheet5.xml
+stdout '>_xlfn\.SINGLE\(Gap!B2:B3\)<'
+
+-- rows.tsv --
+i10	70

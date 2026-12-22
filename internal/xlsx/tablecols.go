@@ -131,6 +131,21 @@ func (e *Editor) AddTableColumn(table, name, before, text string) (TableColumn, 
 		if dynamicFormula(formula.ToFile(text)) {
 			return TableColumn{}, fmt.Errorf("=%s gives an array, which cannot spill inside an Excel table; use a formula with one result per row", text)
 		}
+		var tables, was []formula.Table
+		for _, o := range e.allTables() {
+			ft := o.formulaTable()
+			was = append(was, ft)
+			if o.name == t.name {
+				ft.Columns = append(ft.Columns[:len(ft.Columns):len(ft.Columns)], name)
+			}
+			tables = append(tables, ft)
+		}
+		switch other, col := formula.Unknown(text, t.name, tables); {
+		case col != "":
+			return TableColumn{}, fmt.Errorf("=%s names a column %q that Excel table %s does not have (columns: %s)", text, col, other, strings.Join(columnsOf(was, other), ", "))
+		case other != "":
+			return TableColumn{}, fmt.Errorf("=%s names an Excel table %q that the workbook does not have", text, other)
+		}
 	}
 	if err := checkTable(t); err != nil {
 		return TableColumn{}, err
@@ -295,7 +310,9 @@ func (e *Editor) checkShift(t tableNow, from, to int, insert bool) (string, erro
 			return "", refuse("%s holds an array formula (entered with Ctrl+Shift+Enter)", r)
 		}
 	}
-	for a, r := range e.spillsOn(t.sheet) {
+	spills := e.spillsOn(t.sheet)
+	for _, a := range inOrder(spills) {
+		r := spills[a]
 		if !r.Intersect(area).Empty() {
 			return "", refuse("the dynamic array formula in %s fills %s", grid.CellName(a[0], a[1]), r)
 		}
@@ -925,6 +942,15 @@ func (e *Editor) growBeside(sheet string) error {
 		e.touchHanded(sheet, grid.Range{R1: t.ref.R1, C1: t.ref.C2 + 1, R2: t.ref.R2, C2: t.ref.C2 + n})
 		t.ref.C2 += n
 		e.note(fmt.Sprintf("Excel table %s took in the %s right of it, as in Excel: it is now %s", t.name, map[bool]string{true: "column", false: countOf(n, "column")}[n == 1], t.ref))
+	}
+	return nil
+}
+
+func columnsOf(ts []formula.Table, name string) []string {
+	for _, t := range ts {
+		if t.Name == name {
+			return t.Columns
+		}
 	}
 	return nil
 }

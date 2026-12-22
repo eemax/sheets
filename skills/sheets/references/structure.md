@@ -32,9 +32,11 @@
   (at its end, or `--before` a column), its formula filled down and in
   every row added later. Only the cells in the table's rows move, as in
   Excel. It is refused, and nothing changed, where that would cut another
-  table, a merge, an array or a rule in two. `Sales!C` moves the whole
-  sheet's columns, and the table takes the new one as `Column1`.
+  table, a merge, an array or a rule in two, or where the formula names a
+  column the table lacks. `Sales!C` moves the whole sheet's columns, and
+  the table takes the new one as `Column1`.
 - Renaming a sheet updates every reference to it, including in charts.
+- `sheet copy` does not copy the sheet's own names, and says which.
 - `sheet delete` refuses while formulas elsewhere still refer to the sheet,
   and lists them. `--force` deletes anyway; those references become #REF!.
 - `sheets name book.xlsx Rates!B2 Tax_Rate` names a cell or range, for

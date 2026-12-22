@@ -257,6 +257,17 @@ func (e *Editor) tablesOn(sheet string) []tableNow {
 	return out
 }
 
+// allTables lists the workbook's tables as they are now.
+func (e *Editor) allTables() []tableNow {
+	var out []tableNow
+	for _, t := range e.patches.tables {
+		if tn, ok := t.now(e.patches.rangeRewrites); ok {
+			out = append(out, tn)
+		}
+	}
+	return out
+}
+
 // holds tells whether a cell is in the table's data rows.
 func (t tableNow) holds(row, col int) bool {
 	return col >= t.ref.C1 && col <= t.ref.C2 && row >= t.ref.R1+t.headers && row <= t.ref.R2-t.totals
@@ -280,6 +291,8 @@ func (e *Editor) checkTableRows(sheet string, from, to int) error {
 }
 
 var (
+	tableRoot   = regexp.MustCompile(`<table\b[^>]*>`)
+	displayAttr = regexp.MustCompile(`\sdisplayName="([^"]*)"`)
 	refAttr     = regexp.MustCompile(`(\sref=")([^"]*)(")`)
 	totalsAttr  = regexp.MustCompile(`\stotalsRowCount="\d+"`)
 	tableColumn = regexp.MustCompile(`<tableColumn\b[^>]*>`)
@@ -506,4 +519,30 @@ func xmlEscape(s string) []byte {
 
 func attrEscape(s string) string {
 	return strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", `"`, "&quot;").Replace(s)
+}
+
+// TableRanges is where the Excel tables of a workbook stand, by name in
+// lower case.
+func TableRanges(data []byte) (map[string]string, error) {
+	p, _, err := openPkg(data)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]string{}
+	for name := range p.files {
+		if !strings.HasPrefix(name, "xl/tables/") || !strings.HasSuffix(name, ".xml") {
+			continue
+		}
+		b, err := p.read(name)
+		if err != nil {
+			return nil, err
+		}
+		if el := tableRoot.Find(b); el != nil {
+			n, r := displayAttr.FindSubmatch(el), refAttr.FindSubmatch(el)
+			if n != nil && r != nil {
+				out[strings.ToLower(html.UnescapeString(string(n[1])))] = string(r[2])
+			}
+		}
+	}
+	return out, nil
 }

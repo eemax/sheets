@@ -160,16 +160,18 @@ from reading each failed run's answer (below).
 | python | 11/201 | 5.5% | 3/129 (2.3%) | 8/72 (11.1%) | 5/15 | 0 of 4 | 4 of 4 | 28 | 1.00 | none |
 | skill-lo | 7/201 | 3.5% | 0/129 (0.0%) | 7/72 (9.7%) | 15/15 | 2 of 2 | 2 of 2 | 45 | 1.85 | none |
 
-Silent counts are of the arm's failed runs. sheets failed 5 runs of 6 by
-one item each; `python` 4 and `skill-lo` 2, by more.
+Silent counts are of the arm's failed runs. sheets failed 5 runs of 6, by
+one item each. `python` failed 4 (by 2, 1, 6 and 2 items) and `skill-lo` 2
+(by 4 and 3).
 
 **skill-lo's recalc retries** (eval-arms/f4.2). No agent here ran a bare
-`python`. Each first ran the skill's `recalc.py` with `python3`, which on
-this arm's PATH is the system's Python 3.9. That fails inside recalc.py
+`python`. Four of the six runs (run1/20, run2/20, run3/20 and run2/19)
+first ran the skill's `recalc.py` with `python3`, which on this arm's PATH
+is the system's Python 3.9. That fails inside recalc.py
 (`TemporaryDirectory(ignore_cleanup_errors=…)` is 3.10's), and the agent
-retries with `uv run --with openpyxl python`. That happened once in four
-runs (run1/20, run2/20, run3/20, run2/19; in run2/19 the same call also
-failed in the agent's own script). Each such call's share of its run's cost is taken
+retried with `uv run --with openpyxl python`: one retried call in each of
+the four (in run2/19 the same call also failed in the agent's own script).
+The other two, run1/19 and run3/19, never ran recalc.py. Each such call's share of its run's cost is taken
 from its tokens, priced in proportion:
 
 | skill-lo | turns | cost $ |
@@ -276,3 +278,28 @@ eight.
   neighbours' number formats, as Excel does, the agents would likely not
   have restyled anything. That is a finding for the next wave, not a
   regrade.
+
+# Regraded, 2026-12-22
+
+Two grader changes since could have moved these numbers, so all 18 stored
+outputs were graded again, on a copy (`~/sheets-evals/heldout/wave2-regrade`):
+
+- Number formats are compared by what they show, so `yyyy\-mm\-dd`, as
+  LibreOffice writes it, equals `yyyy-mm-dd` (eemax/portal #23).
+- A workbook that cannot be opened, or lacks the sheet the task is about,
+  fails every item of its task instead of one (eemax/portal #24).
+
+Nothing moved. Every run fails the same items as before, by name.
+
+| arm | defects, first graded | defects, regraded | task 19 | task 20 | stored | verdict |
+|---|---|---|---|---|---|---|
+| sheets | 5/201 | 5/201 | 3, 3 | 2, 2 | 15/15, 15/15 | fail, fail |
+| python | 11/201 | 11/201 | 3, 3 | 8, 8 | 5/15, 5/15 | |
+| skill-lo | 7/201 | 7/201 | 0, 0 | 7, 7 | 15/15, 15/15 | |
+
+(Each pair is the first grading, then the regrade.) No agent in wave 2 saved
+through LibreOffice itself in a way that rewrote the formats, and none left a
+broken workbook, so neither fault had cost an arm anything. Two sentences of
+the results above were wrong against the transcripts and are corrected in
+place: how many runs retried recalc.py (#25), and by how much each arm's
+failed runs failed (#26). The pre-registration above is unchanged.

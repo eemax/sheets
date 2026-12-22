@@ -622,7 +622,13 @@ func newTableGrowth(before, after []xlsx.Feature, tables map[string]string, nowO
 		if to, ok := tables[name]; ok {
 			name = strings.ToLower(to)
 		}
-		if t, ok := tg.now[name]; ok && t.sheet == strings.ToLower(home) && t.rg.Rows() > rg.Rows() {
+		// Grown over what the lines removed left of it: a table that lost two rows
+		// and took one in grew by one.
+		left := rg.Rows()
+		if s, err := grid.ParseRange(strings.ReplaceAll(shift(home, f.Where), "$", "")); err == nil {
+			left = min(left, s.Rows())
+		}
+		if t, ok := tg.now[name]; ok && t.sheet == strings.ToLower(home) && t.rg.Rows() > left {
 			tg.was[name] = tablePlace{t.sheet, rg}
 		}
 	}

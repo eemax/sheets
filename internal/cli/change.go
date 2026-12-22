@@ -82,6 +82,8 @@ type changeFormats struct {
 	// HeaderRows are new rows that took the header's look, being right
 	// below it.
 	HeaderRows []headerRows `json:"header_rows,omitempty"`
+	// MoreHeaderRows is how many such blocks of rows are not listed.
+	MoreHeaderRows int `json:"more_header_rows,omitempty"`
 }
 
 // unlikeCells are new cells of a column showing the format Has, where the
@@ -621,18 +623,51 @@ func (s *session) report() *changeReport {
 	for _, w := range whyOrder {
 		r.UnknownList = append(r.UnknownList, *whys[w])
 	}
-	r.Did = s.did
-	r.Formats = s.formats(order)
+	r.Did = s.tookIn()
 	r.Unlike = groupApart(s.apart, order)
-	s.compare(r)
+	before, after := s.compare(r)
+	r.Formats = s.formats(order, before, after)
 	return r
 }
 
-// formats groups what the session noted of new cells' looks.
-func (s *session) formats(order map[string]int) *changeFormats {
+// tookIn is what the command did by itself, an Excel table's range being the
+// one the last step left.
+func (s *session) tookIn() []string {
+	if s.parts < 2 && len(s.ops) == 0 || !slices.ContainsFunc(s.did, tableGrew.MatchString) {
+		return s.did
+	}
+	at, err := xlsx.TableRanges(s.after)
+	if err != nil {
+		return s.did
+	}
+	out := make([]string, len(s.did))
+	for i, d := range s.did {
+		if g := tableGrew.FindStringSubmatch(d); g != nil {
+			if now, ok := at[strings.ToLower(g[2])]; ok {
+				d = g[1] + now
+			} else { // gone since
+				d = strings.TrimSuffix(g[1], ": it is now ")
+			}
+		}
+		out[i] = d
+	}
+	return out
+}
+
+var tableGrew = regexp.MustCompile(`^(Excel table (\S+) took in .*: it is now )\S+$`)
+
+// formats groups what is so of new cells' looks in the file the command
+// left. Where both versions were read (before and after, nil when too large
+// to), it is judged on them, as check --against judges two files: steps
+// that fill, clear or format the same cells do not matter then. Otherwise
+// it is what each step noted, less what a later one put right.
+func (s *session) formats(order map[string]int, before, after *grid.Workbook) *changeFormats {
 	var looks []xlsx.NewLook
+	judged, ok := s.judge(before, after)
 	for _, l := range s.looks {
-		looks = append(looks, l)
+		if !ok || l.Header { // a new row still empty is not told from any other in the file
+			looks = append(looks, l)
+		}
 	}
 	if s.parts > 1 {
 		// A later step may have formatted them.
@@ -640,7 +675,62 @@ func (s *session) formats(order map[string]int) *changeFormats {
 			looks = now
 		}
 	}
+	for _, l := range judged {
+		if !l.Header || !slices.ContainsFunc(looks, func(o xlsx.NewLook) bool { return o.Header && o.Sheet == l.Sheet && o.Row == l.Row }) {
+			looks = append(looks, l)
+		}
+	}
 	return groupLooks(looks, order, s.path, changeListed)
+}
+
+// judgeMoves bounds the work of following the cells of the file before
+// through the session's moves (cells times moves): about 0.2 s.
+const judgeMoves = 10_000_000
+
+// judge finds the new cells unlike their column, and the new rows like a
+// header, on the two versions; false when it cannot.
+func (s *session) judge(before, after *grid.Workbook) ([]xlsx.NewLook, bool) {
+	if before == nil || after == nil || s.uncounted {
+		return nil, false
+	}
+	cells := 0
+	for _, sa := range before.Sheets {
+		sa.Each(sa.Used(), func(_, _ int, _ *grid.Cell) { cells++ })
+	}
+	if cells*len(s.ops) > judgeMoves {
+		return nil, false
+	}
+	had, rows := map[cellPos]bool{}, map[cellPos]bool{}
+	names := map[string]bool{}
+	for _, sa := range before.Sheets {
+		sa.Each(sa.Used(), func(row, col int, c *grid.Cell) {
+			if c.IsEmpty() {
+				return
+			}
+			p, name, ok := cellPos{strings.ToLower(sa.Name), row, col}, sa.Name, true
+			for _, op := range s.ops {
+				if p, name, ok = opMove(op, p, name); !ok {
+					return
+				}
+			}
+			names[p.sheet], had[p], rows[cellPos{p.sheet, p.row, 0}] = true, true, true
+		})
+	}
+	var out []xlsx.NewLook
+	for _, sb := range after.Sheets {
+		k := strings.ToLower(sb.Name)
+		if !names[k] || sb.Used().Empty() {
+			continue
+		}
+		more, err := xlsx.LooksAgainst(s.after, after, sb,
+			func(row, col int) bool { return had[cellPos{k, row, col}] },
+			func(row int) bool { return rows[cellPos{k, row, 0}] })
+		if err != nil {
+			return nil, false
+		}
+		out = append(out, more...)
+	}
+	return out, true
 }
 
 // groupLooks lists looks a run of a column (or of rows) at a time: nil for
@@ -682,7 +772,9 @@ func groupLooks(looks []xlsx.NewLook, order map[string]int, path string, most in
 		}
 		i = j
 	}
-	out.HeaderRows = out.HeaderRows[:min(len(out.HeaderRows), most)]
+	if n := len(out.HeaderRows) - most; n > 0 {
+		out.HeaderRows, out.MoreHeaderRows = out.HeaderRows[:most], n
+	}
 	return out
 }
 
@@ -710,6 +802,9 @@ func (a *app) printFormats(f *changeFormats) {
 	for _, h := range f.HeaderRows {
 		a.printf("formats: %s took the look of the header above it (%s), as in Excel; for the data's look: %s\n", h.Range, h.Header, h.Fix)
 	}
+	if f.MoreHeaderRows > 0 {
+		a.printf("formats: and %s more like the header above\n", plural(f.MoreHeaderRows, "new row or block of rows"))
+	}
 	if f.Cells == 0 {
 		return
 	}
@@ -724,10 +819,11 @@ func (a *app) printFormats(f *changeFormats) {
 }
 
 // compare reads the features lost and the lint off the file before and
-// after, side by side.
-func (s *session) compare(r *changeReport) {
+// after, side by side. It returns the two as read for the lint, nil where
+// they were not.
+func (s *session) compare(r *changeReport) (before, after *grid.Workbook) {
 	if s.after == nil || !isXLSX(s.after) {
-		return
+		return nil, nil
 	}
 	var wg sync.WaitGroup
 	var fa, fb []xlsx.Feature
@@ -743,6 +839,7 @@ func (s *session) compare(r *changeReport) {
 		if lintable {
 			run(func() {
 				if wb, err := xlsx.ReadBytes(s.before); err == nil {
+					before = wb
 					lintA = lint.Check(wb, lint.Options{})
 				}
 			})
@@ -757,6 +854,7 @@ func (s *session) compare(r *changeReport) {
 				failed = true
 				return
 			}
+			after = wb
 			lintB = lint.Check(wb, lint.Options{})
 		})
 	}
@@ -797,6 +895,7 @@ func (s *session) compare(r *changeReport) {
 	default:
 		r.Lint = lintDelta(lintA, lintB)
 	}
+	return before, after
 }
 
 // foundByEither combines two comparisons of the same two versions' features
