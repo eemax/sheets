@@ -60,6 +60,16 @@ func (b *gridBook) Extent(sheet string) (int, int, bool) {
 	return max(u.R2, 0), max(u.C2, 0), true
 }
 
+func (b *gridBook) RowHidden(sheet string, row int) bool {
+	s := b.sheet(sheet)
+	return s != nil && s.RowHidden(row)
+}
+
+func (b *gridBook) Filtered(sheet string) bool {
+	s := b.sheet(sheet)
+	return s != nil && s.Filtered()
+}
+
 func (b *gridBook) Name(name, sheet string) (string, bool) {
 	var global *grid.DefinedName
 	for i := range b.wb.Names {
@@ -91,6 +101,18 @@ func (b *gridBook) ArrayAt(sheet string, row, col int) (int, int, engine.Area, b
 		}
 	}
 	return 0, 0, engine.Area{}, false
+}
+
+func (b *gridBook) arraysIn(sheet string) []grid.Range {
+	if s := b.sheet(sheet); s != nil {
+		return s.Arrays
+	}
+	return nil
+}
+
+// arraysBook is a calculation workbook that lists a sheet's array formulas.
+type arraysBook interface {
+	arraysIn(sheet string) []grid.Range
 }
 
 // cellToCalc is a cell's value for the engine.

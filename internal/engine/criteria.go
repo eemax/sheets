@@ -11,11 +11,12 @@ import (
 // reads as a number is matched as that number; a blank criterion matches
 // blank cells.
 type criterion struct {
-	op   string // = <> < > <= >=
-	kind Kind   // Number, Text, Bool, Error, or Empty for "" / "<>"
-	num  float64
-	text string // folded
-	wild bool
+	op      string // = <> < > <= >=
+	kind    Kind   // Number, Text, Bool, Error, or Empty for "" / "<>"
+	num     float64
+	text    string // folded
+	wild    bool
+	pattern wild // text as a pattern, where it is one
 	// nothing: "=" alone, which a formula's "" does not meet.
 	nothing bool
 	exact   Value // a value given as the criterion (not text)
@@ -97,7 +98,11 @@ func parseCriterionOf(v Value) criterion {
 	if code, ok := errorAt(s); ok && code == strings.ToUpper(s) {
 		return criterion{op: op, kind: Error, text: code}
 	}
-	return criterion{op: op, kind: Text, text: foldCase(s), wild: strings.ContainsAny(s, "*?~")}
+	cr := criterion{op: op, kind: Text, text: foldCase(s), wild: strings.ContainsAny(s, "*?~")}
+	if cr.wild {
+		cr.pattern = wildOf(cr.text)
+	}
+	return cr
 }
 
 func b2f(b bool) float64 {
@@ -170,12 +175,12 @@ func (cr criterion) match(v Value) bool {
 	switch cr.op {
 	case "=":
 		if cr.wild {
-			return wildMatch(cr.text, t)
+			return cr.pattern.match(t)
 		}
 		return t == cr.text
 	case "<>":
 		if cr.wild {
-			return !wildMatch(cr.text, t)
+			return !cr.pattern.match(t)
 		}
 		return t != cr.text
 	}
@@ -202,36 +207,97 @@ func cmpOp(op string, r int) bool {
 	return r >= 0
 }
 
-// wildMatch matches text against a pattern with * (any run), ? (one
-// character) and ~ (the next *, ? or ~ as itself; else a ~ like any other,
-// as COUNTIF takes it: MATCH and SEARCH drop it first, see dropTildes).
-// Both are folded.
-func wildMatch(pattern, text string) bool {
-	p, t := []rune(pattern), []rune(text)
-	var match func(i, j int) bool
-	memo := map[[2]int]bool{}
-	match = func(i, j int) bool {
-		k := [2]int{i, j}
-		if v, ok := memo[k]; ok {
-			return v
-		}
-		var r bool
+// wild is a pattern with * (any run), ? (one character) and ~ (the next *, ?
+// or ~ as itself; else a ~ like any other, as COUNTIF takes it: MATCH and
+// SEARCH drop it first, see dropTildes), as the pieces its stars part.
+type wild [][]rune
+
+const anyOne = rune(-2) // a ? in a piece; -1 is no rune either
+
+func wildOf(pattern string) wild {
+	p := []rune(pattern)
+	w := wild{nil}
+	for i := 0; i < len(p); i++ {
+		c := p[i]
 		switch {
-		case i == len(p):
-			r = j == len(t)
-		case p[i] == '*':
-			r = match(i+1, j) || j < len(t) && match(i, j+1)
-		case p[i] == '?':
-			r = j < len(t) && match(i+1, j+1)
-		case p[i] == '~' && i+1 < len(p) && (p[i+1] == '*' || p[i+1] == '?' || p[i+1] == '~'):
-			r = j < len(t) && t[j] == p[i+1] && match(i+2, j+1)
-		default:
-			r = j < len(t) && t[j] == p[i] && match(i+1, j+1)
+		case c == '*':
+			w = append(w, nil)
+			continue
+		case c == '?':
+			c = anyOne
+		case c == '~' && i+1 < len(p) && (p[i+1] == '*' || p[i+1] == '?' || p[i+1] == '~'):
+			i++
+			c = p[i]
 		}
-		memo[k] = r
-		return r
+		w[len(w)-1] = append(w[len(w)-1], c)
 	}
-	return match(0, 0)
+	return w
+}
+
+// pieceAt tells whether a piece stands at the start of t.
+func pieceAt(piece, t []rune) bool {
+	if len(piece) > len(t) {
+		return false
+	}
+	for i, c := range piece {
+		if c != anyOne && c != t[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// after finds a piece in t, the first there is, and gives what follows it.
+func after(piece, t []rune) ([]rune, bool) {
+	for ; len(t) >= len(piece); t = t[1:] {
+		if pieceAt(piece, t) {
+			return t[len(piece):], true
+		}
+		if len(t) == 0 {
+			break
+		}
+	}
+	return nil, false
+}
+
+// match tells whether the whole of a text matches. Both are folded.
+func (w wild) match(text string) bool {
+	t := []rune(text)
+	first, last := w[0], w[len(w)-1]
+	if !pieceAt(first, t) {
+		return false
+	}
+	t = t[len(first):]
+	if len(w) == 1 {
+		return len(t) == 0
+	}
+	for _, piece := range w[1 : len(w)-1] {
+		var ok bool
+		if t, ok = after(piece, t); !ok {
+			return false
+		}
+	}
+	return len(t) >= len(last) && pieceAt(last, t[len(t)-len(last):])
+}
+
+func wildMatch(pattern, text string) bool { return wildOf(pattern).match(text) }
+
+// find gives where in t the pattern first matches, -1 for nowhere. Where the
+// first piece stands and the others do not follow, they follow none later.
+func (w wild) find(t []rune) int {
+	for i := 0; i <= len(t); i++ {
+		if !pieceAt(w[0], t[i:]) {
+			continue
+		}
+		rest, ok := t[i+len(w[0]):], true
+		for _, piece := range w[1:] {
+			if rest, ok = after(piece, rest); !ok {
+				return -1
+			}
+		}
+		return i
+	}
+	return -1
 }
 
 // dropTildes takes out each ~ that escapes no *, ? or ~: MATCH and SEARCH
@@ -404,6 +470,10 @@ func ifs(c *ctx, op string, target Value, ranges, crits []Value) Value {
 	known := func(cv Value) (criterion, *Value) {
 		if cv.Kind == Error && (cv.Str == ErrUnsupported || cv.Str == ErrCycle) {
 			return criterion{}, &cv
+		}
+		if tooLong(cv) {
+			v := errv(ErrValue) // its operator counts too: "<>" and 254 letters
+			return criterion{}, &v
 		}
 		cr := parseCriterion(c, cv)
 		if cr.why != "" {

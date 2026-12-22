@@ -602,8 +602,12 @@ func (s *StreamEditor) Set(sheet string, row, col int, v input.Value) error {
 		if err := formula.Check(v.Formula); err != nil {
 			return fmt.Errorf("%s: %w", grid.FormatRef(sheet, grid.Range{R1: row, C1: col, R2: row, C2: col}), formula.Explain(v.Formula, err))
 		}
-		if dynamicFormula(formula.ToFile(v.Formula)) {
+		stored := formula.ToFile(v.Formula)
+		if dynamicFormula(stored, sheet, s.definedAs) {
 			return errUpgrade // a dynamic array: cell metadata
+		}
+		if formula.HasAt(v.Formula) {
+			v.Formula = formula.FromFile(withoutAt(stored))
 		}
 	}
 	if err := checkText(v.Text); err != nil {
@@ -757,6 +761,9 @@ func (s *StreamEditor) lines(sheet string, op streamOp) error {
 			return errUpgrade
 		}
 		look.level = s.levelAt(name, op.at-1)
+		if look.level > 0 && len(sh.Outline.FoldedRows) > 0 {
+			return errUpgrade // a folded group it is in loses its mark
+		}
 	} else if op.kind == 'd' && s.folded(name, op.from, op.to) {
 		return errUpgrade
 	}

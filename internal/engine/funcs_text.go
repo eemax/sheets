@@ -116,7 +116,9 @@ func init() {
 					bad = err
 					return false
 				}
-				b.WriteString(t)
+				if b.Len() <= tooManyBytes { // past it, only an error counts
+					b.WriteString(t)
+				}
 				return true
 			})
 			if bad != nil {
@@ -171,7 +173,9 @@ func init() {
 			if i > 0 && len(delims) > 0 {
 				b.WriteString(delims[(i-1)%len(delims)])
 			}
-			b.WriteString(t)
+			if b.WriteString(t); b.Len() > tooManyBytes {
+				break
+			}
 		}
 		return joined(b.String(), ErrCalc)
 	}})
@@ -195,7 +199,11 @@ func init() {
 			return str(text)
 		}
 		if k == 0 {
-			return joined(strings.ReplaceAll(text, old, new), ErrValue)
+			// How long it gets is worked out first: it may be a gigabyte.
+			if len16(text)+strings.Count(text, old)*(len16(new)-len16(old)) > maxText {
+				return errv(ErrValue)
+			}
+			return str(strings.ReplaceAll(text, old, new))
 		}
 		// The kth instance is counted with those that overlap:
 		// SUBSTITUTE("aaaa","aa","b",2) is aba.
@@ -243,6 +251,9 @@ func init() {
 			start = whole(start)
 			pat, text := s[0], s[1]
 			if insensitive {
+				if tooLong(a[0]) {
+					return errv(ErrValue)
+				}
 				pat = dropTildes(pat)
 				pat, text = strings.ToLower(pat), strings.ToLower(text)
 			}
@@ -267,12 +278,8 @@ func init() {
 				rest = rest[k:]
 			}
 			if insensitive && strings.ContainsAny(pat, "*?~") {
-				for i := from; rest != ""; i++ {
-					if wildPrefix(pat, rest) {
-						return num(float64(i + 1))
-					}
-					_, k := utf8.DecodeRuneInString(rest)
-					rest = rest[k:]
+				if i := wildOf(pat).find([]rune(rest)); i >= 0 {
+					return num(float64(from + i + 1))
 				}
 				return errv(ErrValue)
 			}
@@ -444,9 +451,4 @@ func fixedText(x, decimals float64, group bool) Value {
 		return errv(ErrValue)
 	}
 	return str(b.String())
-}
-
-// wildPrefix tells whether a wildcard pattern matches some start of text.
-func wildPrefix(pattern, text string) bool {
-	return wildMatch(pattern+"*", text)
 }

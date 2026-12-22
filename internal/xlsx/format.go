@@ -105,6 +105,7 @@ func Check(path string, opts FormatOptions) (bool, *FormatResult, error) {
 	// The stamp is renewed the same way on both sides, so that it alone
 	// is no difference.
 	bp := newPatches()
+	bp.advanced = fm.patches.advanced
 	bp.stamp, bp.unsure = fm.patches.stamp, fm.patches.unsure
 	before, err := serialize(base, bp)
 	if err != nil {
@@ -199,6 +200,7 @@ func formatBytes(data []byte, opts FormatOptions) (*formatter, *FormatResult, er
 		styles: map[cellStyle]int{}, overrides: opts.Overrides, matched: make([]bool, len(opts.Overrides)),
 		st: newStyler(f),
 	}
+	fm.patches.noteAdvanced(wb)
 	// Formatting changes no results: ones the stamp vouched for still
 	// hold, so it is renewed for the restyled sheets.
 	if stamped != nil {
@@ -515,6 +517,10 @@ func (fm *formatter) sheet(s *grid.Sheet) (FormattedSheet, error) {
 
 	// One table: filter its header and freeze the rows above its data.
 	panes := &excelize.Panes{}
+	chosen := false // a filter someone chose something in stays as it is
+	if s := fm.wb.Sheet(name); s != nil {
+		chosen = s.FilterInUse()
+	}
 	if len(tables) == 1 {
 		t := tables[0]
 		ref := grid.Range{R1: t.HeaderRow, C1: t.Range.C1, R2: t.Body.R2, C2: t.Range.C2}
@@ -524,8 +530,10 @@ func (fm *formatter) sheet(s *grid.Sheet) (FormattedSheet, error) {
 		if err != nil {
 			return out, err
 		}
-		if err := f.AutoFilter(name, ref.String(), nil); err != nil {
-			return out, err
+		if !chosen {
+			if err := f.AutoFilter(name, ref.String(), nil); err != nil {
+				return out, err
+			}
 		}
 		if err := f.SetSheetProps(name, &props); err != nil {
 			return out, err
@@ -533,7 +541,7 @@ func (fm *formatter) sheet(s *grid.Sheet) (FormattedSheet, error) {
 		if t.HeaderRow <= 10 {
 			panes = &excelize.Panes{Freeze: true, YSplit: t.HeaderRow, TopLeftCell: grid.CellName(t.HeaderRow+1, 1), ActivePane: "bottomLeft"}
 		}
-	} else if lay != nil {
+	} else if lay != nil && !chosen {
 		// No single table to filter: remove any filter left from before.
 		fm.patches.noFilter[name] = true
 		if err := f.DeleteDefinedName(&excelize.DefinedName{Name: "_xlnm._FilterDatabase", Scope: name}); err != nil && !strings.Contains(err.Error(), "no defined name") {
@@ -599,18 +607,23 @@ func (fm *formatter) replay(sheet string, used grid.Range) (int, error) {
 			case "gridlines=on", "gridlines=off":
 				on := rec.Args[0] == "gridlines=on"
 				err = f.SetSheetView(sheet, 0, &excelize.ViewOptions{ShowGridLines: &on})
-			case "filter":
+			case "filter", "nofilter":
+				if s := fm.wb.Sheet(sheet); s != nil && s.FilterInUse() {
+					break // as above
+				}
+				if rec.Args[0] == "nofilter" {
+					fm.patches.noFilter[sheet] = true
+					if err = f.DeleteDefinedName(&excelize.DefinedName{Name: "_xlnm._FilterDatabase", Scope: sheet}); err != nil && strings.Contains(err.Error(), "no defined name") {
+						err = nil
+					}
+					break
+				}
 				delete(fm.patches.noFilter, sheet)
 				var props excelize.SheetPropsOptions
 				if props, err = f.GetSheetProps(sheet); err == nil {
 					if err = f.AutoFilter(sheet, rec.Range().String(), nil); err == nil {
 						err = f.SetSheetProps(sheet, &props)
 					}
-				}
-			case "nofilter":
-				fm.patches.noFilter[sheet] = true
-				if err = f.DeleteDefinedName(&excelize.DefinedName{Name: "_xlnm._FilterDatabase", Scope: sheet}); err != nil && strings.Contains(err.Error(), "no defined name") {
-					err = nil
 				}
 			}
 			if err != nil {

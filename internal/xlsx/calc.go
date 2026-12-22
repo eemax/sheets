@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/eemax/sheets/internal/engine"
-	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
 )
 
@@ -58,9 +57,6 @@ func (c *calc) analyse() {
 	for _, f := range list {
 		f.calc = rs.calcText(f)
 	}
-	g := newCycleGraph(list, func(f *formulaAt) ([]formula.Ref, bool) {
-		return rs.ranges(f.sheet, f.row, f.col, valueDeps(calcOf(f)), 0)
-	})
 	plan := newPlan(list, rs, pending)
 	book := &gridBook{wb: c.wb, text: func(sheet string, row, col int, text string) string {
 		if f := c.at[keyOf(sheet, row, col)]; f != nil {
@@ -68,6 +64,7 @@ func (c *calc) analyse() {
 		}
 		return text
 	}}
+	g := newCycleGraph(list, rs.valueReads, book.arraysIn)
 	ty := newTyper(c.wb, nil, nil, false, c.at, pending, rs)
 	used := func(sheet string) grid.Range {
 		if s := c.wb.Sheet(sheet); s != nil {

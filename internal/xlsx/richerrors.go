@@ -357,7 +357,7 @@ func storeErrors(data []byte, o *opening, has []Refusal, seen map[string]seenPar
 		}
 	}
 	if stamped != nil {
-		names, err := o.p.valueParts()
+		names, err := o.p.valueParts(false)
 		if err != nil {
 			return nil, nil, err
 		}

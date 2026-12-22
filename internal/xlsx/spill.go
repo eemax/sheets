@@ -136,8 +136,7 @@ func (e *Editor) spillResults(res calcResult) (bool, error) {
 			if err != nil {
 				return false, err
 			}
-			t, ref := excelize.STCellFormulaTypeArray, want.String()
-			if err := e.f.SetCellFormula(sheet, cell, f, excelize.FormulaOpts{Type: &t, Ref: &ref}); err != nil {
+			if err := e.f.SetCellFormula(sheet, cell, f, arrayOver(want.String())...); err != nil {
 				return false, err
 			}
 			e.patches.markCell(sheet, cell, true)

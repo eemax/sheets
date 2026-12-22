@@ -1,7 +1,7 @@
 # What Excel answers, recorded by scripts/oracle.sh record. Never edit this file by
 # hand: change the list in cases/ and record again (docs/excel-oracle.md). The
 # sum is of everything below it; the tests refuse a file whose sum is wrong.
-sum	f580089376b891be4893822738f0b9f7057f6cfb3e1b3ed132d92d16df95e2e7
+sum	fdba382ab6d11e6ef721a8cace2d94094e3894365d9634adc6fb5cf1e04f6ae2
 desktop	desktop Excel for Mac; 16.118 (build 1214); macOS en_US@rg=sezzzz, separators .,, currency $; 2026-12-22
 web	Excel for the web, through Microsoft Graph; 16.0.20817.42308; en-US; 2026-12-22
 B2	=TEXT(1234.567,"0.00")	"1234.57"
@@ -239,3 +239,11 @@ B310	=TEXT(5,"0.##")	"5."
 B311	=TEXT("abc","@!")	"abc!"
 B312	=TEXT(-5,"0;;")	""
 B313	=TEXT(0.1+0.2,"General")	"0.3"
+B314	=TEXT(-5,"0_;;(0)")	"(5)"
+B315	=TEXT(5,"0*;;(0)")	"5"
+B316	=TEXT(-5,"0*;;(0)")	"(5)"
+B317	=TEXT(0,"0_;;-0;zero")	"z1900ro"
+B318	=TEXT("a","0_;;-0;zero;<@>")	"<a>"
+B319	=TEXT(-5,"0""_"";(0)")	"(5)"
+B320	=TEXT(-5,"0\_;(0)")	"(5)"
+B321	=TEXT(0,"0__;(0);none")	#VALUE!

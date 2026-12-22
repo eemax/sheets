@@ -193,3 +193,49 @@ func plainColumn(s string) bool {
 	}
 	return s != ""
 }
+
+// TableShapes gives a formula with each reference into a table put as one
+// that says no more than its size, for what goes by size alone: A1 for one
+// cell (Sales[@Units]), A1:A2 for several (Sales[Units]).
+func TableShapes(f string) string {
+	if !strings.Contains(f, "[") {
+		return f
+	}
+	ts := lex(f)
+	var b strings.Builder
+	for i := 0; i < len(ts); i++ {
+		if end, other := otherBook(ts, i); other {
+			if strings.HasPrefix(ts[end].text, "[") && end > i+1 {
+				b.WriteString(shapeOf(ts[end].text))
+			} else {
+				b.WriteString(join(ts[i : end+1]))
+			}
+			i = end
+			continue
+		}
+		switch {
+		case ts[i].word && !ts[i].call && i+1 < len(ts) && strings.HasPrefix(ts[i+1].text, "[") && (i == 0 || ts[i-1].text != "!"):
+			i++
+			b.WriteString(shapeOf(ts[i].text))
+		case strings.HasPrefix(ts[i].text, "["):
+			b.WriteString(shapeOf(ts[i].text))
+		default:
+			b.WriteString(ts[i].text)
+		}
+	}
+	return b.String()
+}
+
+// shapeOf is one cell for a row and a column named, else several.
+func shapeOf(spec string) string {
+	low := strings.ToLower(spec)
+	row := strings.HasPrefix(low, "[@") || strings.Contains(low, "[#this row]") || strings.Contains(low, "[#headers]") || strings.Contains(low, "[#totals]")
+	columns := low
+	for _, s := range []string{"[#this row]", "[#headers]", "[#totals]", "@", "[", "]", ","} {
+		columns = strings.ReplaceAll(columns, s, "")
+	}
+	if row && strings.TrimSpace(columns) != "" && !strings.Contains(low, "]:[") {
+		return "A1"
+	}
+	return "A1:A2"
+}

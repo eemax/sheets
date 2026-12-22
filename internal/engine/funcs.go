@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"maps"
 	"math"
 	stdslices "slices"
 	"strings"
@@ -137,6 +138,12 @@ func (c *ctx) call(n *node) Value {
 			}
 		default:
 			if s.rules&seeksOne != 0 && c.plain() {
+				if v := c.child(false).eval(a); n.str == "XLOOKUP" && i == 3 && isMulti(v) && v.Kind == Ref && c.within {
+					// TEXTJOIN(",",TRUE,XLOOKUP(9,A1:A8,B1:B8,C1:C3)) is not
+					// #VALUE!; what it is was not asked further.
+					vals[i] = unsupported("a range for XLOOKUP to give where it finds nothing is not supported within a formula that is no array formula")
+					continue
+				}
 				if vals[i] = c.sought(n.str, i, a); isMulti(vals[i]) {
 					lift = true
 				}
@@ -150,7 +157,8 @@ func (c *ctx) call(n *node) Value {
 				}
 			}
 			if !s.noLift && c.lifts(v) {
-				lift = true
+				// XLOOKUP(5,A1:A8,B1:B8,C1:C3) gives one value, or C1:C3.
+				lift = lift || n.str != "XLOOKUP" || i != 3
 				vals[i] = v
 			} else {
 				vals[i] = c.scalar(v)
@@ -164,7 +172,10 @@ func (c *ctx) call(n *node) Value {
 			}
 		}
 	}
-	for _, v := range vals {
+	for i, v := range vals {
+		if n.str == "XLOOKUP" && i == 3 {
+			continue // it counts only where nothing is found
+		}
 		if v.Kind == Error && (v.Str == ErrUnsupported || v.Str == ErrCycle) {
 			return c.fail(v)
 		}
@@ -175,8 +186,14 @@ func (c *ctx) call(n *node) Value {
 	if c.plain() && !place.within && (n.str == "N" || n.str == "T") && vals[0].Kind == Array && dereferenced(n) {
 		return errv(ErrValue) // see plain.go
 	}
+	if v, done := c.severalAreas(s, n.str, &vals); done {
+		return place.narrowed(s, c.known(v))
+	}
 	if v, done := c.externalCall(n.str, vals, lift); done {
 		return v
+	}
+	if v, done := c.settle(s, n.str, vals); done {
+		return place.narrowed(s, c.known(v))
 	}
 	if lift && c.plain() && (n.str == "TAKE" || n.str == "DROP") {
 		return c.fail(unsupported("how " + n.str + " reads several sizes in a formula that is no array formula is not known"))
@@ -194,7 +211,13 @@ func (c *ctx) call(n *node) Value {
 		}
 		return place.narrowed(s, v)
 	}
-	return place.narrowed(s, c.known(s.apply(c, vals)))
+	v := c.known(s.apply(c, vals))
+	if n.str == "OFFSET" && v.Kind != Error && stdslices.ContainsFunc(n.args[1:], c.oneArray) {
+		// SUM(1*OFFSET(A1,SORT(2),0)) is #VALUE!, and in a plain formula
+		// SUMPRODUCT(OFFSET(A1,TAKE({1;2},1),0,2)) is 0: an array of one counts.
+		return c.fail(unsupported("OFFSET by an array of one value is not supported"))
+	}
+	return place.narrowed(s, v)
 }
 
 // known passes a function's result on, noting it when it is unknown.
@@ -209,11 +232,17 @@ func (c *ctx) known(v Value) Value {
 // in its single-value places.
 func (c *ctx) liftCall(s *fnSpec, n *node, vals []Value) Value {
 	arrs := make([]*Arr, len(vals))
+	ends := make([]**Arr, len(vals))
 	rows, cols := 1, 1
 	for i, v := range vals {
-		if s.kind(i) == aVal && c.lifts(v) || v.Kind == Array && s.rules&offsets != 0 && refs(v.Arr) {
-			arrs[i] = c.toArr(v)
-			rows, cols = max(rows, arrs[i].Rows), max(cols, arrs[i].Cols)
+		if ends[i] = &arrs[i]; s.kind(i) == aVal && c.lifts(v) || v.Kind == Array && s.rules&offsets != 0 && refs(v.Arr) {
+			arrs[i] = c.spread(v)
+		}
+	}
+	full := c.align(ends...)
+	for _, a := range arrs {
+		if a != nil {
+			rows, cols = max(rows, a.Rows), max(cols, a.Cols)
 		}
 	}
 	out := newArr(rows, cols)
@@ -226,6 +255,10 @@ func (c *ctx) liftCall(s *fnSpec, n *node, vals []Value) Value {
 				} else {
 					args[k] = v
 				}
+			}
+			if stdslices.ContainsFunc(args, isSpan) {
+				out.V[i*cols+j] = spanCall(n.str, args)
+				continue
 			}
 			r := c.known(s.apply(c, args))
 			if r.Kind == Array && len(r.Arr.V) > 0 {
@@ -242,7 +275,7 @@ func (c *ctx) liftCall(s *fnSpec, n *node, vals []Value) Value {
 			out.V[i*cols+j] = r
 		}
 	}
-	return arrOf(out)
+	return arrOf(tailed(out, full))
 }
 
 // fail records that the formula met something the engine cannot compute;
@@ -357,17 +390,22 @@ func init() {
 			return errv(ErrValue)
 		}
 		ar := a[0].Ref.Areas[0]
+		if c.arr && len(a[0].Ref.Areas) > 1 && a[0].Ref.Areas[0] != (Area{R1: ar.R1, C1: ar.C1, R2: ar.R1, C2: ar.C1}) {
+			// Excel answers {FALSE;FALSE;FALSE} for (A1:A3,G1:G3): of which
+			// area is not known.
+			return c.fail(unsupported("ISFORMULA of several areas in an array formula is not supported"))
+		}
 		has := func(r, col int) Value {
 			_, f := c.e.book.Cell(a[0].Ref.Sheet, r, col)
 			return boolean(f != "")
 		}
 		if c.arr && len(a[0].Ref.Areas) == 1 && isMulti(a[0]) {
-			ar = c.bounded(a[0].Ref.Sheet, ar)
-			out := newArr(max(ar.Rows(), 0), max(ar.Cols(), 0))
+			x := c.spread(a[0])
+			out := newArr(x.Rows, x.Cols)
 			for i := range out.V {
 				out.V[i] = has(ar.R1+i/out.Cols, ar.C1+i%out.Cols)
 			}
-			return arrOf(out)
+			return arrOf(tailed(out, x.Full))
 		}
 		return has(ar.R1, ar.C1)
 	}})
@@ -399,7 +437,7 @@ func init() {
 				for i, x := range v.Arr.V {
 					out.V[i] = f(x)
 				}
-				return arrOf(out)
+				return arrOf(tailed(out, v.Arr.Full))
 			}
 			return f(v)
 		}}
@@ -502,7 +540,7 @@ func rowCol(c *ctx, a []Value, row bool) Value {
 				out.V[i] = errv(ErrValue)
 			}
 		}
-		return arrOf(out)
+		return arrOf(tailed(out, v.Arr.Full))
 	}
 	if v.Kind != Ref {
 		return errv(ErrValue)
@@ -515,7 +553,13 @@ func rowCol(c *ctx, a []Value, row bool) Value {
 	if c.arr && n > 1 {
 		// ROW(A1:A5) evaluated as an array: each row's number.
 		var out *Arr
-		if row {
+		if row && c.wholeRef(v) {
+			// From the last filled row on, a span.
+			rows := max(c.lastRow(v.Ref.Sheet)+2-ar.R1, 1)
+			out = tailed(newArr(rows, 1), n)
+			out.V[rows-1] = span2(float64(ar.R1+rows-1), float64(ar.R2))
+			n = rows - 1
+		} else if row {
 			out = newArr(n, 1)
 		} else {
 			out = newArr(1, n)
@@ -549,7 +593,7 @@ func dims(c *ctx, v Value, rows bool) Value {
 		return num(float64(v.Ref.Areas[0].Cols()))
 	case Array:
 		if rows {
-			return num(float64(v.Arr.Rows))
+			return num(float64(v.Arr.height()))
 		}
 		return num(float64(v.Arr.Cols))
 	}
@@ -559,21 +603,25 @@ func dims(c *ctx, v Value, rows bool) Value {
 func lazyIf(c *ctx, a []*node) Value {
 	cond := c.tested(a[0])
 	if c.lifts(cond) {
-		ca := c.toArr(cond)
+		ca := c.spread(cond)
 		var ta, fa choice
-		rows, cols := ca.Rows, ca.Cols
 		if len(a) > 1 {
 			ta = c.choice(a[1], false)
-			rows, cols = max(rows, ta.Rows), max(cols, ta.Cols)
 		}
 		if len(a) > 2 {
 			fa = c.choice(a[2], false)
-			rows, cols = max(rows, fa.Rows), max(cols, fa.Cols)
+		}
+		full := c.align(&ca, &ta.Arr, &fa.Arr)
+		rows, cols := ca.Rows, ca.Cols
+		for _, x := range []*Arr{ta.Arr, fa.Arr} {
+			if x != nil {
+				rows, cols = max(rows, x.Rows), max(cols, x.Cols)
+			}
 		}
 		out := newArr(rows, cols)
 		for i := 0; i < rows; i++ {
 			for j := 0; j < cols; j++ {
-				cv := pick(ca, i, j)
+				cv := c.noSpan(pick(ca, i, j))
 				var r Value
 				if cv.Kind == Error {
 					r = cv
@@ -593,7 +641,7 @@ func lazyIf(c *ctx, a []*node) Value {
 				out.V[i*cols+j] = blankZero(r) // =IF({1;0},D1:D2)&"|" is "0|" for a blank
 			}
 		}
-		return arrOf(out)
+		return arrOf(tailed(out, full))
 	}
 	cv := c.scalar(cond)
 	if cv.Kind == Error {
@@ -645,21 +693,30 @@ func lazyIfError(c *ctx, a []*node, onlyNA bool) Value {
 	}
 	if c.lifts(v) {
 		// Both spread: IFERROR(C1:C3,{1,2}) has two columns.
-		va, alt := c.toArr(v), c.choice(a[1], false)
+		va, alt := c.spread(v), c.choice(a[1], false)
+		full := c.align(&va, &alt.Arr)
 		rows, cols := max(va.Rows, alt.Rows), max(va.Cols, alt.Cols)
 		out := newArr(rows, cols)
 		for i := range out.V {
 			x := pick(va, i/cols, i%cols)
-			if catches(x) {
+			if _, _, ok := x.bounds(); isSpan(x) && !ok {
+				x = c.unfollowed() // it may be an error in places
+			}
+			if !isSpan(x) && catches(x) {
 				x = alt.pick(c, i/cols, i%cols)
 			}
 			out.V[i] = blankZero(x)
 		}
-		return arrOf(out)
+		return arrOf(tailed(out, full))
 	}
 	s := c.scalar(v)
 	if catches(s) {
 		return c.branch(a[1])
+	}
+	if c.array && s.Kind != Error && c.oneArray(a[0]) && !oneValue(a[1]) && isMulti(c.child(true).eval(a[1])) {
+		// An array of one spreads over what stands in for an error, and one
+		// value does not: IFERROR(INDEX({1;2;3},2),G1:G3) is three values.
+		return c.fail(unsupported("whether the first value of IFERROR or IFNA is an array of one is not known"))
 	}
 	return s // a blank stays one: IFERROR(D1,"none")&"|" is "|"
 }
@@ -685,7 +742,7 @@ func (c *ctx) choice(n *node, zero bool) choice {
 	if v.Kind == Ref && c.plain() && !d.direct {
 		v = d.scalar(v)
 	}
-	ch.Arr = d.toArr(v)
+	ch.Arr = d.spread(v)
 	if ch.failed != nil {
 		if !oneValue(n) {
 			c.fail(*ch.failed)
@@ -739,6 +796,51 @@ func oneValue(n *node) bool {
 	return !stdslices.ContainsFunc(args, func(a *node) bool { return !oneValue(a) })
 }
 
+// oneArray tells whether a formula that gives one value may give it as an
+// array of one, which spreads over what stands beside it and which OFFSET takes
+// for several offsets: INDEX({1;2;3},2), SORT(2), {5}.
+func (c *ctx) oneArray(n *node) bool {
+	switch n.kind {
+	case nName:
+		return c.ones[strings.ToUpper(n.str)]
+	case nArray:
+		return n.arr.Rows == 1 && n.arr.Cols == 1
+	case nCall:
+		s := fns[n.str]
+		switch n.str {
+		case "INDEX", "TAKE", "DROP", "CHOOSEROWS", "CHOOSECOLS", "TOCOL", "TOROW", "EXPAND":
+			return len(n.args) > 0 && n.args[0].kind != nRef // of a range, a cell
+		case "SORT", "SORTBY", "UNIQUE", "FILTER", "SEQUENCE", "TRANSPOSE", "TEXTSPLIT", "HSTACK", "VSTACK", "WRAPROWS", "WRAPCOLS":
+			return true
+		case "XLOOKUP", "XMATCH", "MATCH", "VLOOKUP", "HLOOKUP":
+			return len(n.args) > 0 && c.oneArray(n.args[0])
+		case "LET":
+			d := *c
+			d.ones = maps.Clone(c.ones)
+			for i := 0; i+1 < len(n.args); i += 2 {
+				d.bindOne(n.args[i], n.args[i+1])
+			}
+			return len(n.args) > 0 && d.oneArray(n.args[len(n.args)-1])
+		}
+		for i, a := range n.args {
+			if (s == nil || s.kind(i) == aVal) && c.oneArray(a) {
+				return true // elsewhere it is read whole, as SUM reads it
+			}
+		}
+		return false
+	}
+	return stdslices.ContainsFunc(n.args, c.oneArray)
+}
+
+// bindOne notes whether what LET names may be an array of one.
+func (c *ctx) bindOne(name, value *node) {
+	one := c.oneArray(value)
+	if c.ones == nil {
+		c.ones = map[string]bool{}
+	}
+	c.ones[strings.ToUpper(name.str)] = one
+}
+
 func lazyIfs(c *ctx, a []*node) Value {
 	if len(a)%2 != 0 {
 		return errv(ErrValue)
@@ -770,9 +872,14 @@ func lazyIfs(c *ctx, a []*node) Value {
 func ifsArray(c *ctx, a []*node) Value {
 	conds, vals := make([]*Arr, len(a)/2), make([]choice, len(a)/2)
 	rows, cols := 1, 1
+	var ends []**Arr
 	for k := range conds {
-		conds[k] = c.toArr(c.tested(a[2*k]))
+		conds[k] = c.spread(c.tested(a[2*k]))
 		vals[k] = c.choice(a[2*k+1], true)
+		ends = append(ends, &conds[k], &vals[k].Arr)
+	}
+	full := c.align(ends...)
+	for k := range conds {
 		for _, x := range []*Arr{conds[k], vals[k].Arr} {
 			rows, cols = max(rows, x.Rows), max(cols, x.Cols)
 		}
@@ -782,7 +889,7 @@ func ifsArray(c *ctx, a []*node) Value {
 		for j := 0; j < cols; j++ {
 			r := errv(ErrNA)
 			for k := range conds {
-				cv := pick(conds[k], i, j)
+				cv := c.noSpan(pick(conds[k], i, j))
 				if cv.Kind == Error {
 					r = cv
 					break
@@ -800,7 +907,7 @@ func ifsArray(c *ctx, a []*node) Value {
 			out.V[i*cols+j] = blankZero(r)
 		}
 	}
-	return arrOf(out)
+	return arrOf(tailed(out, full))
 }
 
 func lazyChoose(c *ctx, a []*node) Value {
@@ -808,16 +915,21 @@ func lazyChoose(c *ctx, a []*node) Value {
 	if c.lifts(iv) {
 		// Every choice spreads with the index: CHOOSE({1,2},A1:A3,G1:G3)
 		// is the two columns side by side.
-		ia := c.toArr(iv)
-		rows, cols := ia.Rows, ia.Cols
+		ia := c.spread(iv)
 		choices := make([]choice, len(a))
+		ends := []**Arr{&ia}
 		for i := range a[1:] {
 			choices[i+1] = c.choice(a[i+1], false)
+			ends = append(ends, &choices[i+1].Arr)
+		}
+		full := c.align(ends...)
+		rows, cols := ia.Rows, ia.Cols
+		for i := range a[1:] {
 			rows, cols = max(rows, choices[i+1].Rows), max(cols, choices[i+1].Cols)
 		}
 		out := newArr(rows, cols)
 		for k := range out.V {
-			n, err := toNumber(pick(ia, k/cols, k%cols))
+			n, err := toNumber(c.noSpan(pick(ia, k/cols, k%cols)))
 			if err != nil {
 				out.V[k] = *err
 			} else if i := int(n); i < 1 || i >= len(a) {
@@ -826,7 +938,7 @@ func lazyChoose(c *ctx, a []*node) Value {
 				out.V[k] = blankZero(choices[i].pick(c, k/cols, k%cols))
 			}
 		}
-		return arrOf(out)
+		return arrOf(tailed(out, full))
 	}
 	n, err := toNumber(c.scalar(iv))
 	if err != nil {
@@ -875,19 +987,26 @@ func lazySwitch(c *ctx, a []*node) Value {
 // switchArray is SWITCH over arrays: each element of the expression is
 // matched on its own, as Excel lifts SWITCH.
 func switchArray(c *ctx, a []*node, xv Value) Value {
-	xa := c.toArr(xv)
-	rows, cols := xa.Rows, xa.Cols
+	xa := c.spread(xv)
 	var cases []*Arr
 	var results []choice
 	var other choice
 	rest := a[1:]
 	for len(rest) >= 2 {
-		cases = append(cases, c.toArr(c.tested(rest[0])))
+		cases = append(cases, c.spread(c.tested(rest[0])))
 		results = append(results, c.choice(rest[1], true))
 		rest = rest[2:]
 	}
 	if len(rest) == 1 {
 		other = c.choice(rest[0], true)
+	}
+	ends := []**Arr{&xa, &other.Arr}
+	for k := range cases {
+		ends = append(ends, &cases[k], &results[k].Arr)
+	}
+	full := c.align(ends...)
+	rows, cols := xa.Rows, xa.Cols
+	if other.Arr != nil {
 		rows, cols = max(rows, other.Rows), max(cols, other.Cols)
 	}
 	for k := range cases {
@@ -898,14 +1017,14 @@ func switchArray(c *ctx, a []*node, xv Value) Value {
 	out := newArr(rows, cols)
 	for i := 0; i < rows; i++ {
 		for j := 0; j < cols; j++ {
-			x := pick(xa, i, j)
+			x := c.noSpan(pick(xa, i, j))
 			r := errv(ErrNA)
 			if x.Kind == Error {
 				r = x
 			} else {
 				matched := false
 				for k := range cases {
-					v := pick(cases[k], i, j)
+					v := c.noSpan(pick(cases[k], i, j))
 					if v.Kind == Error {
 						r, matched = v, true
 						break
@@ -926,7 +1045,7 @@ func switchArray(c *ctx, a []*node, xv Value) Value {
 			out.V[i*cols+j] = blankZero(r)
 		}
 	}
-	return arrOf(out)
+	return arrOf(tailed(out, full))
 }
 
 func lazyLet(c *ctx, a []*node) Value {
@@ -934,7 +1053,7 @@ func lazyLet(c *ctx, a []*node) Value {
 		return errv(ErrValue)
 	}
 	d := *c.chosen(false)
-	d.locals = map[string]Value{}
+	d.locals, d.ones = map[string]Value{}, maps.Clone(c.ones)
 	for k, v := range c.locals {
 		d.locals[k] = v
 	}
@@ -942,6 +1061,7 @@ func lazyLet(c *ctx, a []*node) Value {
 		if a[i].kind != nName {
 			return errv(ErrValue)
 		}
+		d.bindOne(a[i], a[i+1])
 		d.locals[strings.ToUpper(a[i].str)] = d.eval(a[i+1])
 	}
 	return d.eval(a[len(a)-1])

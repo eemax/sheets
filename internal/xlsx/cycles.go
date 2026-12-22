@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/eemax/sheets/internal/formula"
+	"github.com/eemax/sheets/internal/grid"
 )
 
 // Circular references. Excel reports them; the sheets calculator instead
@@ -23,6 +24,9 @@ type cycleGraph struct {
 	n     int       // formulas
 	fs    []*formulaAt
 	id    map[*formulaAt]int
+	at    map[cellKey]int     // the formula each cell shows the result of
+	fills map[*formulaAt]bool // array formulas over several cells
+	loose bool                // some formula may read more than its edges tell (INDIRECT)
 }
 
 // columnTree is a segment tree over the formulas of one column, by row.
@@ -35,21 +39,48 @@ type columnTree struct {
 
 // newCycleGraph builds the graph of what formulas read: an edge from a
 // formula to each formula it reads (through the column trees for ranges).
-func newCycleGraph(fs []*formulaAt, deps func(f *formulaAt) ([]formula.Ref, bool)) *cycleGraph {
-	g := &cycleGraph{n: len(fs), fs: fs, id: map[*formulaAt]int{}}
+// The cells an array formula fills stand for that formula (arrays gives a
+// sheet's).
+func newCycleGraph(fs []*formulaAt, deps func(f *formulaAt) ([]formula.Ref, bool), arrays func(sheet string) []grid.Range) *cycleGraph {
+	g := &cycleGraph{n: len(fs), fs: fs, id: map[*formulaAt]int{}, at: map[cellKey]int{}, fills: map[*formulaAt]bool{}}
 	g.edges = make([][]int32, len(fs))
-	at := map[cellKey]int{}
+	at := g.at
 	cols := map[cellKey]*columnTree{}
-	for i, f := range fs {
-		g.id[f] = i
-		at[keyOf(f.sheet, f.row, f.col)] = i
-		k := cellKey{strings.ToLower(f.sheet), 0, f.col}
-		t := cols[k]
+	has := func(k cellKey) bool { _, ok := at[k]; return ok }
+	add := func(k cellKey, i int) {
+		at[k] = i
+		c := cellKey{k.sheet, 0, k.col}
+		t := cols[c]
 		if t == nil {
 			t = &columnTree{}
-			cols[k] = t
+			cols[c] = t
 		}
-		t.rows, t.ids = append(t.rows, f.row), append(t.ids, i)
+		t.rows, t.ids = append(t.rows, k.row), append(t.ids, i)
+	}
+	for i, f := range fs {
+		g.id[f] = i
+		add(keyOf(f.sheet, f.row, f.col), i)
+	}
+	asked := map[string]bool{}
+	for _, f := range fs {
+		if asked[f.sheet] {
+			continue
+		}
+		asked[f.sheet] = true
+		for _, a := range arrays(f.sheet) {
+			i, ok := at[keyOf(f.sheet, a.R1, a.C1)]
+			if !ok || a.Rows()*a.Cols() < 2 {
+				continue
+			}
+			g.fills[fs[i]] = true
+			for r := a.R1; r <= a.R2; r++ {
+				for c := a.C1; c <= a.C2; c++ {
+					if k := keyOf(f.sheet, r, c); !has(k) {
+						add(k, i)
+					}
+				}
+			}
+		}
 	}
 	sheetCols := map[string][]int{} // columns holding formulas, by sheet
 	for k, t := range cols {
@@ -61,10 +92,8 @@ func newCycleGraph(fs []*formulaAt, deps func(f *formulaAt) ([]formula.Ref, bool
 		sheetCols[k.sheet] = append(sheetCols[k.sheet], k.col)
 	}
 	for i, f := range fs {
-		refs, ok := deps(f)
-		if !ok {
-			continue
-		}
+		refs, whole := deps(f)
+		g.loose = g.loose || !whole
 		for _, r := range refs {
 			sheet := strings.ToLower(r.Sheet)
 			rg := r.Range
@@ -88,6 +117,16 @@ func newCycleGraph(fs []*formulaAt, deps func(f *formulaAt) ([]formula.Ref, bool
 		}
 	}
 	return g
+}
+
+// filled tells whether a cell holds part of the result of an array formula
+// elsewhere.
+func (g *cycleGraph) filled(sheet string, row, col int) bool {
+	if len(g.fills) == 0 {
+		return false
+	}
+	i, ok := g.at[keyOf(sheet, row, col)]
+	return ok && (g.fs[i].row != row || g.fs[i].col != col)
 }
 
 // cycles finds the formulas in a circular reference, and those reading
@@ -243,4 +282,19 @@ func valueDeps(text string) formula.Deps {
 	d := formula.DepsOf(text)
 	d.Refs = formula.ValueRefs(text)
 	return d
+}
+
+// valueReads is what a formula reads the values of. whole is false when it
+// may read more than that, which only computing it tells. Of a volatile
+// formula nothing is said: =IF(A1="",TODAY(),B1) in B1 refers to itself, and
+// Excel shows the date.
+func (rs *resolver) valueReads(f *formulaAt) (refs []formula.Ref, whole bool) {
+	text := calcOf(f)
+	d := valueDeps(text)
+	_, loose, ok := rs.beyond(f.sheet, f.row, f.col, d, 0)
+	if loose || !ok {
+		d.Stretches = nil // more than it reads: it would seem to read itself
+	}
+	refs, whole = rs.ranges(f.sheet, f.row, f.col, d, 0)
+	return refs, whole && ok && !loose
 }

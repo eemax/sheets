@@ -42,6 +42,9 @@ type Value struct {
 type Arr struct {
 	Rows, Cols int
 	V          []Value
+	// Full, when not 0, is how many rows there truly are: the last one stands
+	// for all from there on (see whole.go).
+	Full int
 }
 
 func (a *Arr) At(r, c int) Value { return a.V[r*a.Cols+c] }

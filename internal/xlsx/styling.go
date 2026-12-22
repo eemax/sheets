@@ -419,6 +419,9 @@ func (e *Editor) View(sheet string, o ViewOptions) error {
 			return err
 		}
 	}
+	if len(o.Hide)+len(o.Show) > 0 || o.Filter != nil || o.NoFilter {
+		e.rowsShown(sheet)
+	}
 	for _, r := range o.Hide {
 		if err := setVisible(f, sheet, r, false); err != nil {
 			return err
@@ -531,16 +534,16 @@ type shown struct {
 }
 
 func (e *Editor) shows(sheet string) *shown {
-	v := e.shown[sheet]
+	v := e.views[sheet]
 	if v == nil {
 		v = &shown{}
 		if s := e.wb.Sheet(sheet); s != nil {
 			v.rows, v.cols, v.filter = slices.Clone(s.HiddenRows), slices.Clone(s.HiddenCols), s.Filter
 		}
-		if e.shown == nil {
-			e.shown = map[string]*shown{}
+		if e.views == nil {
+			e.views = map[string]*shown{}
 		}
-		e.shown[sheet] = v
+		e.views[sheet] = v
 	}
 	return v
 }

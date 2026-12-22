@@ -82,7 +82,14 @@ func (e *Editor) DeleteRows(sheet string, from, to int) error {
 	if err != nil {
 		return err
 	}
+	hide, err := e.hiddenAfter(sheet, from, to)
+	if err != nil {
+		return err
+	}
 	if err := e.deleteLines(sheet, false, from, to); err != nil {
+		return err
+	}
+	if err := hide(); err != nil {
 		return err
 	}
 	if mark {
@@ -108,6 +115,43 @@ func (e *Editor) DeleteRows(sheet string, from, to int) error {
 	})
 	e.recordOp(LineOp{Sheet: sheet, At: from, N: -n})
 	return nil
+}
+
+// hiddenAfter gives what brings the hidden rows right once rows from..to are
+// deleted and a filter's header with them: excelize takes the filter off and
+// shows most of its rows, whoever hid them. Excel shows those of a filter in
+// use, and leaves others hidden.
+func (e *Editor) hiddenAfter(sheet string, from, to int) (func() error, error) {
+	none := func() error { return nil }
+	if s := e.wb.Sheet(sheet); s == nil || len(s.HiddenRows) == 0 && !e.shown[strings.ToLower(sheet)] {
+		return none, nil
+	}
+	wb, err := e.stateNow()
+	if err != nil {
+		return nil, err
+	}
+	s := wb.Sheet(sheet)
+	if s == nil || s.Filter.R1 < from || s.Filter.R1 > to {
+		return none, nil
+	}
+	return func() error {
+		for _, run := range s.HiddenRows {
+			for r := run.From; r <= run.To; r++ {
+				now := r
+				switch {
+				case r > to:
+					now -= to - from + 1
+				case r >= from:
+					continue
+				}
+				shows := s.FilterInUse() && s.Filter.R1 < r && r <= s.Filter.R2
+				if err := e.f.SetRowVisible(sheet, now, shows); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	}, nil
 }
 
 // InsertCols inserts n empty columns before column at.
@@ -562,8 +606,7 @@ func (e *Editor) relines(target string, cols bool, ins *lineInsert, rewrite func
 	for _, m := range keep {
 		cell := grid.CellName(m.row, m.col)
 		if rg, ok := moved[keyOf(m.sheet, m.row, m.col)]; ok {
-			t, ref := excelize.STCellFormulaTypeArray, rg.String()
-			if err := e.f.SetCellFormula(m.sheet, cell, formula.ToFile(m.text), excelize.FormulaOpts{Type: &t, Ref: &ref}); err != nil {
+			if err := e.f.SetCellFormula(m.sheet, cell, formula.ToFile(m.text), arrayOver(rg.String())...); err != nil {
 				return err
 			}
 			continue
@@ -584,7 +627,7 @@ func (e *Editor) relines(target string, cols bool, ins *lineInsert, rewrite func
 	})
 	e.moveLooks(target, cols, move)
 	e.structural = true
-	e.edits++
+	e.rowsShown(target)
 	e.forgetPositions()
 	return e.moveSpills(spills, target, cols, hit, move)
 }
@@ -647,8 +690,7 @@ func (e *Editor) moveSpills(before map[string]map[[2]int]grid.Range, target stri
 			if f == "" {
 				continue
 			}
-			t, ref := excelize.STCellFormulaTypeArray, now.String()
-			if err := e.f.SetCellFormula(sheet, cell, f, excelize.FormulaOpts{Type: &t, Ref: &ref}); err != nil {
+			if err := e.f.SetCellFormula(sheet, cell, f, arrayOver(now.String())...); err != nil {
 				return err
 			}
 		}
@@ -864,7 +906,7 @@ func (e *Editor) place(name, before, after string) error {
 		if err != nil {
 			return err
 		}
-		return moveSheet(e.f, name, target)
+		return e.moveBefore(name, target)
 	case after != "":
 		target, err := e.sheetName(after)
 		if err != nil {
@@ -878,18 +920,32 @@ func (e *Editor) place(name, before, after string) error {
 			if list[i] == name {
 				return nil
 			}
-			if err := moveSheet(e.f, name, list[i]); err != nil {
+			if err := e.moveBefore(name, list[i]); err != nil {
 				return err
 			}
-			return moveSheet(e.f, list[i], name)
+			return e.moveBefore(list[i], name)
 		}
 		next := list[i+1]
 		if next == name {
 			return nil
 		}
-		return moveSheet(e.f, name, next)
+		return e.moveBefore(name, next)
 	}
 	return nil
+}
+
+func (e *Editor) moveBefore(name, target string) error {
+	e.makeViews()
+	return moveSheet(e.f, name, target)
+}
+
+// makeViews gives every sheet the <sheetViews> some programs leave out:
+// excelize panics without them where it copies or moves a sheet, and makes
+// them when asked for one.
+func (e *Editor) makeViews() {
+	for _, name := range e.f.GetSheetList() {
+		e.f.GetSheetView(name, 0) // a chart's sheet has none to make
+	}
 }
 
 // MoveSheet changes a sheet's position: before or after another sheet, or
@@ -905,7 +961,7 @@ func (e *Editor) MoveSheet(name, before, after string, first, last bool) error {
 		if list[0] == name {
 			return nil
 		}
-		return moveSheet(e.f, name, list[0])
+		return e.moveBefore(name, list[0])
 	case last:
 		return e.place(name, "", list[len(list)-1])
 	}
@@ -1177,6 +1233,7 @@ func (e *Editor) CopySheet(from, to string) ([]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("sheet name %q: %w", to, err)
 	}
+	e.makeViews()
 	if err := e.f.CopySheet(src, idx); err != nil {
 		return nil, err
 	}

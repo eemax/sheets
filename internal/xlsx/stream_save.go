@@ -166,7 +166,7 @@ func (s *StreamEditor) render() ([]byte, error) {
 		}
 	}
 
-	valueParts, err := s.p.valueParts()
+	valueParts, err := s.p.valueParts(false)
 	if err != nil {
 		return nil, err
 	}
@@ -222,7 +222,7 @@ func (s *StreamEditor) render() ([]byte, error) {
 				job.area = func(r grid.Range, grow bool) (grid.Range, bool) { return s.area(sheet, r, grow) }
 				job.panes = s.panesNow(sheet)
 				job.filterGone = func(r grid.Range) bool { return s.filterGone(sheet, r) }
-				if f := s.wb.Sheet(sheet).Filter; f.R1 > 0 && f.R2 > f.R1 && s.filterGone(sheet, f) {
+				if f := s.wb.Sheet(sheet).Filter; s.wb.Sheet(sheet).FilterInUse() && f.R1 > 0 && f.R2 > f.R1 && s.filterGone(sheet, f) {
 					if body, ok := s.area(sheet, grid.Range{R1: f.R1 + 1, C1: f.C1, R2: f.R2, C2: f.C2}, false); ok {
 						job.unhide = &body
 					}
@@ -791,7 +791,7 @@ var (
 // setStamp writes the results stamp into the custom properties, with the
 // results it does not vouch for.
 func setStamp(b []byte, stamp, unsure string) []byte {
-	stamp = string(xmlEscape(strings.TrimSpace("v1 " + stamp + " " + unsure)))
+	stamp = string(xmlEscape(strings.TrimSpace(stampNow + stamp + " " + unsure)))
 	if stampProp.Match(b) {
 		return stampProp.ReplaceAll(b, []byte("${1}"+strings.ReplaceAll(stamp, "$", "$$")+"${2}"))
 	}

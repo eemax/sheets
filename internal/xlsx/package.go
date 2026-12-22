@@ -48,6 +48,9 @@ type patches struct {
 	// newCharts are chart parts sheets created, which get the house style
 	// excelize cannot set.
 	newCharts map[string]chartFix
+	// advanced are sheets whose rows a filter hides that keeps no range or
+	// choices of its own (Excel's advanced filter).
+	advanced map[string]bool
 	// noTabColor are sheets whose tab colour is removed.
 	noTabColor map[string]bool
 	// threadMoves are moves of cells, in order, that comment threads
@@ -97,7 +100,7 @@ type chartFix struct {
 type sheetEdit struct{ from, to string }
 
 func newPatches() *patches {
-	return &patches{plainCols: map[string]bool{}, noFilter: map[string]bool{}, dynamic: map[string]map[string]bool{}, plain: map[string]map[string]bool{}, newCharts: map[string]chartFix{}, noTabColor: map[string]bool{}, errorCells: map[string]map[string]bool{}, notesChanged: map[string]bool{}, conds: map[string]*condSection{}, x14Rules: map[string][]func([]byte) []byte{}, dvOrder: map[string]map[string]string{}}
+	return &patches{plainCols: map[string]bool{}, noFilter: map[string]bool{}, advanced: map[string]bool{}, dynamic: map[string]map[string]bool{}, plain: map[string]map[string]bool{}, newCharts: map[string]chartFix{}, noTabColor: map[string]bool{}, errorCells: map[string]map[string]bool{}, notesChanged: map[string]bool{}, conds: map[string]*condSection{}, x14Rules: map[string][]func([]byte) []byte{}, dvOrder: map[string]map[string]string{}}
 }
 
 // markCell records whether a cell holds a dynamic array formula.
@@ -158,7 +161,7 @@ func (p *patches) rename(from, to string) {
 			p.threadMoves[i].sheet = to
 		}
 	}
-	for _, m := range []map[string]bool{p.plainCols, p.noFilter, p.noTabColor} {
+	for _, m := range []map[string]bool{p.plainCols, p.noFilter, p.advanced, p.noTabColor} {
 		if v, ok := m[from]; ok {
 			m[to] = v
 			delete(m, from)
@@ -219,6 +222,21 @@ func writeWorkbook(f *excelize.File) (*bytes.Buffer, error) {
 	return buf, nil
 }
 
+// noteAdvanced notes the sheets an advanced filter hides rows of.
+func (p *patches) noteAdvanced(wb *grid.Workbook) {
+	for _, s := range wb.Sheets {
+		if s.FilterMode && !s.FilterChoice {
+			p.advanced[s.Name] = true
+		}
+	}
+}
+
+// keepsFilterMode tells whether a sheet is saved as one a filter hides rows
+// of; choice, whether its filter holds what was chosen in it.
+func (p *patches) keepsFilterMode(sheet string, choice bool) bool {
+	return !p.noFilter[sheet] && (choice || p.advanced[sheet])
+}
+
 // serialize writes the workbook and applies the patches:
 //
 //   - AutoFilter marks a sheet as having a filter applied (filterMode)
@@ -233,7 +251,7 @@ func writeWorkbook(f *excelize.File) (*bytes.Buffer, error) {
 //     which excelize cannot set.
 func serialize(f *excelize.File, pt *patches) ([]byte, error) {
 	if pt != nil && pt.stamp {
-		if err := f.SetCustomProps(excelize.CustomProperty{Name: stampName, Value: strings.TrimSpace("v1 " + stampPlaceholder + " " + pt.unsure)}); err != nil {
+		if err := f.SetCustomProps(excelize.CustomProperty{Name: stampName, Value: strings.TrimSpace(stampNow + stampPlaceholder + " " + pt.unsure)}); err != nil {
 			return nil, err
 		}
 	}
@@ -383,7 +401,7 @@ func serialize(f *excelize.File, pt *patches) ([]byte, error) {
 			continue
 		}
 		b := zp.data
-		if !bytes.Contains(b, []byte("<filterColumn")) {
+		if !pt.keepsFilterMode(sheet, bytes.Contains(b, []byte("<filterColumn"))) {
 			b = bytes.Replace(b, []byte(` filterMode="true"`), nil, 1)
 			b = bytes.Replace(b, []byte(`<sheetPr></sheetPr>`), nil, 1)
 		}
@@ -428,7 +446,7 @@ func serialize(f *excelize.File, pt *patches) ([]byte, error) {
 	}
 
 	if pt.stamp {
-		names, err := p.valueParts()
+		names, err := p.valueParts(false)
 		if err != nil {
 			return nil, err
 		}

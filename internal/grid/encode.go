@@ -32,6 +32,8 @@ type sheetHeader struct {
 	HiddenRows, HiddenCols []Run
 	Outline                Outline
 	Filter                 Range
+	FilterMode             bool
+	FilterChoice           bool
 	Notes                  []Note
 	Links                  []Link
 	Spills                 []Range
@@ -73,7 +75,7 @@ func (w *Workbook) MarshalBinary() ([]byte, error) {
 	put := func(v uint64) { cells = append(cells, tmp[:binary.PutUvarint(tmp[:], v)]...) }
 	for _, s := range w.Sheets {
 		sh := sheetHeader{Name: s.Name, Hidden: s.Hidden, Merges: s.Merges, Tables: s.Tables, Charts: s.Charts,
-			HiddenRows: s.HiddenRows, HiddenCols: s.HiddenCols, Outline: s.Outline, Filter: s.Filter, Notes: s.Notes, Links: s.Links, Spills: s.Spills, Arrays: s.Arrays, Rows: len(s.rows), MaxCol: s.maxCol}
+			HiddenRows: s.HiddenRows, HiddenCols: s.HiddenCols, Outline: s.Outline, Filter: s.Filter, FilterMode: s.FilterMode, FilterChoice: s.FilterChoice, Notes: s.Notes, Links: s.Links, Spills: s.Spills, Arrays: s.Arrays, Rows: len(s.rows), MaxCol: s.maxCol}
 		for _, row := range s.rows {
 			sh.Cells += len(row)
 			put(uint64(len(row)))
@@ -229,7 +231,7 @@ func (w *Workbook) UnmarshalBinary(data []byte) error {
 			return errCorrupt
 		}
 		s := &Sheet{Name: sh.Name, Hidden: sh.Hidden, Merges: sh.Merges, Tables: sh.Tables, Charts: sh.Charts,
-			HiddenRows: sh.HiddenRows, HiddenCols: sh.HiddenCols, Outline: sh.Outline, Filter: sh.Filter, Notes: sh.Notes, Links: sh.Links, Spills: sh.Spills, Arrays: sh.Arrays, maxCol: sh.MaxCol}
+			HiddenRows: sh.HiddenRows, HiddenCols: sh.HiddenCols, Outline: sh.Outline, Filter: sh.Filter, FilterMode: sh.FilterMode, FilterChoice: sh.FilterChoice, Notes: sh.Notes, Links: sh.Links, Spills: sh.Spills, Arrays: sh.Arrays, maxCol: sh.MaxCol}
 		s.rows = make([][]Cell, sh.Rows)
 		cells := make([]Cell, sh.Cells)
 		for r := range s.rows {

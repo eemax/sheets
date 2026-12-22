@@ -64,25 +64,35 @@ func (c *ctx) order(a, b Value) int {
 // still searched. At an equal one it stops, at the last of a run of them:
 // MATCH(2,{3,3,3,"z",1,"z",2,1,1,"a",1},1) is 7, MATCH(5,{TRUE;6;5;1;3},1) is 3,
 // MATCH(2,{4,1,7,1,"m",5,1,#N/A,4,"z"},1) is #N/A.
-func (c *ctx) approxIndex(vals []Value, x Value) int {
+//
+// n is how many values there are: from len(vals) on, all are the last of vals
+// (see whole.go).
+func (c *ctx) approxIndex(vals []Value, n int, x Value) int {
 	if x.Kind == Empty {
 		x = num(0)
 	}
-	lo, hi, found := 0, len(vals)-1, -1
+	last := len(vals) - 1
+	value := func(i int) Value { return vals[min(i, last)] }
+	lo, hi, found := 0, n-1, -1
 	for lo <= hi {
 		mid := (lo + hi) / 2
 		at := mid
-		for at <= hi && vals[at].Kind != x.Kind {
-			at++
+		for at <= hi && value(at).Kind != x.Kind {
+			if at++; at > last {
+				at = hi + 1
+			}
 		}
 		if at > hi {
 			hi = mid - 1
 			continue
 		}
-		switch r := c.order(vals[at], x); {
+		switch r := c.order(value(at), x); {
 		case r == 0:
-			for at+1 < len(vals) && vals[at+1].Kind == x.Kind && c.order(vals[at+1], x) == 0 {
+			for at < last && vals[at+1].Kind == x.Kind && c.order(vals[at+1], x) == 0 {
 				at++
+			}
+			if at >= last {
+				at = n - 1
 			}
 			return at
 		case r < 0:
@@ -120,12 +130,12 @@ func (c *ctx) matchDown(vals []Value, x Value) int {
 
 // lineOf reads a value as a row or column of values; ok is false for a
 // two-dimensional one.
-func (c *ctx) lineOf(v Value) ([]Value, bool) {
+func (c *ctx) lineOf(v Value) (vals []Value, n int, ok bool) {
 	a := c.toArr(v)
-	if a.Rows != 1 && a.Cols != 1 {
-		return nil, false
+	if a.Rows != 1 && a.Cols != 1 || a.Full != 0 && a.Cols != 1 {
+		return nil, 0, false
 	}
-	return a.V, true
+	return a.V, max(len(a.V), a.Full), true
 }
 
 func init() {
@@ -137,7 +147,10 @@ func init() {
 		if a[1].Kind == Error {
 			return a[1]
 		}
-		vals, ok := c.lineOf(a[1])
+		if tooLong(x) {
+			return errv(ErrValue)
+		}
+		vals, n, ok := c.lineOf(a[1])
 		if !ok {
 			return errv(ErrNA)
 		}
@@ -162,11 +175,14 @@ func init() {
 			}
 			return errv(ErrNA)
 		case typ > 0:
-			if i := c.approxIndex(vals, x); i >= 0 {
+			if i := c.approxIndex(vals, n, x); i >= 0 {
 				return num(float64(i + 1))
 			}
 		default:
 			if i := c.matchDown(vals, x); i >= 0 {
+				if i == len(vals)-1 && n > len(vals) && c.order(vals[i], x) != 0 {
+					i = n - 1 // larger all the way down
+				}
 				return num(float64(i + 1))
 			}
 		}
@@ -197,17 +213,23 @@ func init() {
 					approx = b
 				}
 			}
+			if tooLong(x) {
+				return errv(ErrValue)
+			}
 			t := c.toArr(a[1])
 			n := int(whole(idx))
 			width := t.Cols
 			if !vertical {
 				width = t.Rows
 			}
-			length := t.Rows
+			length := t.height()
 			if !vertical {
 				length = t.Cols
 			}
-			key := make([]Value, length)
+			key := make([]Value, min(length, max(t.Rows, t.Cols)))
+			if vertical {
+				key = key[:t.Rows]
+			}
 			for i := range key {
 				if vertical {
 					key[i] = t.At(i, 0)
@@ -217,7 +239,7 @@ func init() {
 			}
 			pos := -1
 			if approx {
-				pos = c.approxIndex(key, x)
+				pos = min(c.approxIndex(key, length, x), len(key)-1)
 			} else {
 				for i, v := range key {
 					if lookupEq(x, v, true) {
@@ -253,16 +275,26 @@ func init() {
 		if a[1].Kind == Error {
 			return a[1]
 		}
+		if tooLong(x) {
+			return errv(ErrValue)
+		}
 		look := c.toArr(a[1])
 		var key, res []Value
+		n, tail := 0, false
 		if len(a) > 2 && !isMissing(a[2]) {
-			key, _ = c.lineOf(a[1])
+			key, n, _ = c.lineOf(a[1])
 			if key == nil {
-				key = look.V
+				if look.Full != 0 {
+					return c.unfollowed()
+				}
+				key, n = look.V, len(look.V)
 			}
 			r := c.toArr(a[2])
-			res = r.V
-		} else if look.Cols > look.Rows {
+			if res = r.V; r.Full != 0 && r.Full != n {
+				return c.unfollowed()
+			}
+			tail = r.Full != 0
+		} else if look.Cols > look.height() {
 			// The array form: search the first row, return from the last.
 			for j := 0; j < look.Cols; j++ {
 				key = append(key, look.At(0, j))
@@ -273,10 +305,17 @@ func init() {
 				key = append(key, look.At(i, 0))
 				res = append(res, look.At(i, look.Cols-1))
 			}
+			n, tail = look.height(), look.Full != 0
 		}
-		i := c.approxIndex(key, x)
+		if n = max(n, len(key)); look.Full == 0 {
+			n = len(key)
+		}
+		i := c.approxIndex(key, n, x)
 		if i < 0 {
 			return errv(ErrNA)
+		}
+		if tail {
+			return c.noSpan(res[min(i, len(res)-1)])
 		}
 		if i >= len(res) {
 			// The result range goes on past its end, along its line:
@@ -298,13 +337,16 @@ func init() {
 		if x.Kind == Error {
 			return x
 		}
-		vals, ok := c.lineOf(a[1])
+		vals, n, ok := c.lineOf(a[1])
 		if !ok {
 			return errv(ErrValue)
 		}
 		i, bad := c.xfind(vals, x, a, 2)
 		if bad != nil {
 			return *bad
+		}
+		if n > len(vals) && !c.firstFound(a, 2) {
+			return c.unfollowed()
 		}
 		if i < 0 {
 			return errv(ErrNA)
@@ -606,8 +648,11 @@ func init() {
 		if a[1].Kind == Error {
 			return a[1]
 		}
-		x := c.toArr(a[0])
-		inc := c.toArr(a[1])
+		both, full := c.sideBySide(a[:2])
+		x, inc := both[0], both[1]
+		if full != 0 && inc.Cols != 1 {
+			return c.unfollowed()
+		}
 		// A column of tests keeps rows; a row of tests keeps columns.
 		var byCol bool
 		switch {
@@ -624,11 +669,14 @@ func init() {
 			if v.Kind == Error {
 				return v
 			}
-			b, err := toBool(v)
+			b, err := toBool(c.noSpan(v))
 			if err != nil {
 				return *err
 			}
 			if b {
+				if full != 0 && i == len(items)-1 {
+					return c.unfollowed() // a million rows
+				}
 				keep = append(keep, it)
 			}
 		}
@@ -656,8 +704,8 @@ func init() {
 			if err != nil {
 				return *err
 			}
-			r1, r2 := span(rows, int(r), take)
-			c1, c2 := span(cols, int(cc), take)
+			r1, r2 := span(rows, clampInt(r), take)
+			c1, c2 := span(cols, clampInt(cc), take)
 			if r2 <= r1 || c2 <= c1 {
 				return errv(ErrCalc)
 			}
@@ -869,7 +917,7 @@ func unslices(items [][]Value, n int, byCol bool) *Arr {
 func shapeOf(v Value) (rows, cols int) {
 	switch v.Kind {
 	case Array:
-		return v.Arr.Rows, v.Arr.Cols
+		return v.Arr.height(), v.Arr.Cols
 	case Ref:
 		return v.Ref.Areas[0].Rows(), v.Ref.Areas[0].Cols()
 	}
@@ -1046,8 +1094,13 @@ func indexFn(c *ctx, a []Value) Value {
 	} else if !hasCol && x.Cols == 1 {
 		col = 1
 	}
-	if r > x.Rows || col > x.Cols {
+	if r > x.height() || col > x.Cols {
 		return errv(ErrRef)
+	}
+	if r = min(r, x.Rows); r > 0 && x.Full != 0 {
+		for _, v := range x.V[(r-1)*x.Cols : r*x.Cols] {
+			c.noSpan(v)
+		}
 	}
 	switch {
 	case r > 0 && col > 0:
@@ -1069,7 +1122,7 @@ func indexFn(c *ctx, a []Value) Value {
 		for i := 0; i < x.Rows; i++ {
 			out.V[i] = x.At(i, col-1)
 		}
-		return arrOf(out)
+		return arrOf(tailed(out, x.Full))
 	}
 	return arrOf(x)
 }
@@ -1206,6 +1259,9 @@ func xlookup(c *ctx, a []Value) Value {
 	if bad != nil {
 		return *bad
 	}
+	if look.Full != 0 && !c.firstFound(a, 4) {
+		return c.unfollowed()
+	}
 	if i < 0 {
 		if v, ok := opt(a, 3); ok {
 			return v
@@ -1231,6 +1287,12 @@ func xlookup(c *ctx, a []Value) Value {
 	}
 	r := c.toArr(ret)
 	if vertical {
+		if r.Full != 0 {
+			i = min(i, r.Rows-1)
+			for _, v := range r.V[i*r.Cols : (i+1)*r.Cols] {
+				c.noSpan(v)
+			}
+		}
 		if i >= r.Rows {
 			return errv(ErrValue)
 		}
@@ -1252,6 +1314,14 @@ func xlookup(c *ctx, a []Value) Value {
 		out.V[k] = r.At(k, i)
 	}
 	return arrOf(out)
+}
+
+// firstFound tells whether XLOOKUP's or XMATCH's search, its modes from
+// argument at, ends at the first match from the top: then a whole column's tail
+// is found where its first row is.
+func (c *ctx) firstFound(a []Value, at int) bool {
+	dir, err := numArg(a, at+1, 1)
+	return err == nil && dir == 1
 }
 
 // closeUp takes out the spaces a reference in INDIRECT may have around its
@@ -1302,7 +1372,10 @@ func (c *ctx) indirect(text string, a1 bool) Value {
 	default:
 		return errv(ErrRef)
 	}
-	v := c.eval(n)
+	// The names are the workbook's: LET(x,A1:A3,INDIRECT("x")) is #REF!.
+	at := *c
+	at.locals, at.ones = nil, nil
+	v := at.eval(n)
 	if v.Kind != Ref {
 		return errv(ErrRef)
 	}
@@ -1395,17 +1468,31 @@ func offset(a []Value) Value {
 		}
 		n[i] = x
 	}
+	for _, x := range n {
+		if !(math.Abs(x) < 1<<31) {
+			return errv(ErrRef) // OFFSET(A2,1E+20,0)
+		}
+	}
 	dr, dc, h, w := int(n[0]), int(n[1]), int(n[2]), int(n[3])
-	if h == 0 || w == 0 {
+	if n[2] == 0 || n[3] == 0 {
 		return errv(ErrRef)
+	}
+	if n[2] < 0 && h == 0 || n[3] < 0 && w == 0 {
+		return unsupported("what OFFSET gives for a height or width between -1 and 0 is not known")
 	}
 	r1, c1 := base.R1+dr, base.C1+dc
 	r2, c2 := r1+h-1, c1+w-1
+	// A height under 1 ends the row above, and the two are taken in order:
+	// OFFSET(A2,0,0,0.5,1) is A1:A2.
 	if h < 0 {
 		r1, r2 = r1+h+1, r1
+	} else if h == 0 {
+		r1, r2 = r2, r1
 	}
 	if w < 0 {
 		c1, c2 = c1+w+1, c1
+	} else if w == 0 {
+		c1, c2 = c2, c1
 	}
 	if r1 < 1 || c1 < 1 || r2 > grid.MaxRows || c2 > grid.MaxCols {
 		return errv(ErrRef)

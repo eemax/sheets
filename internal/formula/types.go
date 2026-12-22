@@ -65,7 +65,7 @@ func InputKinds(f string, ty Typer) Kinds {
 			k |= TextKinds(strings.ReplaceAll(t.text[1:len(t.text)-1], `""`, `"`))
 		}
 	}
-	if len(d.Tables) > 0 || d.Volatile || d.External {
+	if len(d.Tables) > 0 || d.Volatile || d.Multi || d.External {
 		k |= KAny
 	}
 	return k

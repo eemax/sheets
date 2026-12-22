@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/eemax/sheets/internal/engine"
 	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/eemax/sheets/internal/input"
@@ -128,7 +129,8 @@ func (e *Editor) AddTableColumn(table, name, before, text string) (TableColumn, 
 		if err := formula.Check(text); err != nil {
 			return TableColumn{}, fmt.Errorf("=%s is not a valid formula: %v", text, err)
 		}
-		if dynamicFormula(formula.ToFile(text)) {
+		stored := formula.ToFile(text)
+		if array, _ := engine.ArrayUse(stored); array || formula.Spills(stored) {
 			return TableColumn{}, fmt.Errorf("=%s gives an array, which cannot spill inside an Excel table; use a formula with one result per row", text)
 		}
 		var tables, was []formula.Table

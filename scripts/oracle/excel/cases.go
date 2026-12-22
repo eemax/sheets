@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 
@@ -445,9 +444,7 @@ func Unfold(f string, kind FormulaKind) string {
 	return b.String()
 }
 
-var single = regexp.MustCompile(`(?:_xlfn\.)?\bSINGLE\(`)
-
 // toFile gives a formula the names files store functions under.
 func toFile(f string, kind FormulaKind) string {
-	return single.ReplaceAllString(formula.ToFile(Unfold(f, kind)), "_xlfn.SINGLE(")
+	return formula.ToFile(Unfold(f, kind))
 }

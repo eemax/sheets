@@ -6,6 +6,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/eemax/sheets/internal/formula"
 )
 
 // collect gathers the numbers of aggregate arguments, as SUM does: in
@@ -462,9 +464,9 @@ func init() {
 			if c.blankCell(a[0]) || c.blankCell(a[1]) {
 				return errv(ErrValue)
 			}
-			x, y := c.toArr(a[0]), c.toArr(a[1])
-			if len(x.V) != len(y.V) {
-				return errv(ErrNA)
+			x, y, bad := c.twoArrays(a)
+			if bad != nil {
+				return *bad
 			}
 			var xs, ys []float64
 			for i := range x.V {
@@ -564,34 +566,49 @@ func init() {
 	}})
 
 	reg("SUMPRODUCT", &fnSpec{min: 1, max: -1, args: []argKind{aArr}, f: func(c *ctx, a []Value) Value {
-		arrs := make([]*Arr, len(a))
-		for i, v := range a {
+		for _, v := range a {
 			if v.Kind == Error {
 				return v
 			}
 			if c.blankCell(v) {
 				return errv(ErrValue)
 			}
-			arrs[i] = c.toArr(v)
-			if arrs[i].Rows != arrs[0].Rows || arrs[i].Cols != arrs[0].Cols {
+		}
+		arrs, full := c.sideBySide(a)
+		for i := range arrs {
+			if arrs[i] == nil || arrs[i].height() != arrs[0].height() || arrs[i].Rows != arrs[0].Rows || arrs[i].Cols != arrs[0].Cols {
 				return errv(ErrValue)
 			}
 		}
-		total := 0.0
+		total, whole := 0.0, true
 		for k := range arrs[0].V {
-			p := 1.0
+			p, spanned := num(1), false
 			for _, ar := range arrs {
 				x := ar.V[k]
-				switch x.Kind {
-				case Error:
+				switch {
+				case isSpan(x):
+					spanned = true
+					p = c.spanOp("*", p, x)
+				case x.Kind == Error:
 					return x
-				case Number:
-					p *= x.Num
+				case x.Kind != Number:
+					x = num(0)
+					fallthrough
+				case isSpan(p):
+					p = c.spanOp("*", p, x)
 				default:
-					p = 0
+					p.Num *= x.Num
 				}
 			}
-			total += p
+			whole = whole && p.Num == math.Trunc(p.Num)
+			if full != 0 && k >= len(arrs[0].V)-arrs[0].Cols && p.Num != 0 {
+				// The last row, a million times over.
+				if spanned && isSpan(p) || !whole {
+					return c.unfollowed()
+				}
+				p.Num *= float64(full - arrs[0].Rows + 1)
+			}
+			total += p.Num
 		}
 		return num(flush(total))
 	}})
@@ -600,9 +617,9 @@ func init() {
 			if c.blankCell(a[0]) || c.blankCell(a[1]) {
 				return errv(ErrValue)
 			}
-			x, y := c.toArr(a[0]), c.toArr(a[1])
-			if len(x.V) != len(y.V) {
-				return errv(ErrNA)
+			x, y, bad := c.twoArrays(a)
+			if bad != nil {
+				return *bad
 			}
 			// The first array's errors come before the second's.
 			for _, arr := range []*Arr{x, y} {
@@ -727,12 +744,14 @@ func init() {
 		}
 		// 1 to 11, and 101 to 111 without the rows hidden by hand.
 		k := int(max(min(whole(f), 1000), -1))
+		without := leaving{nested: true, filters: true}
 		if k > 100 {
 			k -= 100
+			without.hidden = true
 		} else if k > 11 {
 			k = 0
 		}
-		return subtotal(c, k, a[1:], false)
+		return subtotal(c, k, a[1:], without)
 	}})
 	reg("AGGREGATE", &fnSpec{min: 3, max: -1, args: []argKind{aVal, aVal, aArr, aArr}, f: aggregateFn})
 
@@ -1174,6 +1193,24 @@ func (c *ctx) blankCell(v Value) bool {
 	return v.Kind == Ref && !isMulti(v) && c.scalar(v).Kind == Empty
 }
 
+// twoArrays reads the arrays of a function of pairs, of the same length. A
+// whole column's tail without a number in both is no pair.
+func (c *ctx) twoArrays(a []Value) (x, y *Arr, bad *Value) {
+	arrs, full := c.sideBySide(a[:2])
+	if x, y = arrs[0], arrs[1]; y == nil || x.height()*x.Cols != y.height()*y.Cols {
+		e := errv(ErrNA)
+		return nil, nil, &e
+	}
+	if full == 0 {
+		return x, y, nil
+	}
+	if x.Rows != y.Rows || x.tailHas(isSpan) || y.tailHas(isSpan) || x.tailHas(isNumber) && y.tailHas(isNumber) {
+		e := c.unfollowed()
+		return nil, nil, &e
+	}
+	return x.solid(), y.solid(), nil
+}
+
 // maxWhole is 2^53, the largest number GCD and LCM take or give.
 const maxWhole = 1 << 53
 
@@ -1295,9 +1332,63 @@ func percentile(xs []float64, k float64, exclusive bool) Value {
 	return num(s[i] + frac*(s[i+1]-s[i]))
 }
 
-// subtotal is SUBTOTAL's function f (1-11) over references, skipping
-// cells that hold SUBTOTAL or AGGREGATE formulas themselves.
-func subtotal(c *ctx, f int, refs []Value, skipErr bool) Value {
+// leaving says which cells SUBTOTAL and AGGREGATE leave out of the
+// references they are given.
+type leaving struct {
+	nested  bool // those that hold a SUBTOTAL or AGGREGATE themselves
+	hidden  bool // those in hidden rows
+	filters bool // the same, on a sheet where a filter is in use
+	errors  bool
+}
+
+// left reads an area without the cells left out, which are blank.
+func (c *ctx) left(sheet string, area Area, without leaving) *Arr {
+	ar := c.bounded(sheet, area)
+	sub := newArr(max(ar.Rows(), 0), max(ar.Cols(), 0))
+	book, ok := c.e.book.(HiddenBook)
+	// A filter in use makes SUBTOTAL(9) leave out every hidden row of the
+	// sheet, those hidden by hand and those outside the filter too.
+	rows := ok && (without.hidden || without.filters && book.Filtered(sheet))
+	for i := 0; i < sub.Rows; i++ {
+		row := ar.R1 + i
+		if rows && book.RowHidden(sheet, row) {
+			continue
+		}
+		for j := 0; j < sub.Cols; j++ {
+			col := ar.C1 + j
+			if without.nested {
+				if _, text := c.e.book.Cell(sheet, row, col); text != "" && c.e.subtotals(text) {
+					continue
+				}
+			}
+			if v := c.cell(sheet, row, col); !without.errors || v.Kind != Error {
+				sub.V[i*sub.Cols+j] = v
+			}
+		}
+	}
+	return sub
+}
+
+// subtotals tells whether a formula calls SUBTOTAL or AGGREGATE anywhere.
+func (e *Engine) subtotals(text string) bool {
+	up := strings.ToUpper(text)
+	if !strings.Contains(up, "SUBTOTAL") && !strings.Contains(up, "AGGREGATE") {
+		return false
+	}
+	if !strings.Contains(text, `"`) {
+		return strings.Contains(up, "SUBTOTAL(") || strings.Contains(up, "AGGREGATE(")
+	}
+	for _, fn := range formula.CalledFunctions(text) {
+		if fn == "SUBTOTAL" || fn == "AGGREGATE" {
+			return true
+		}
+	}
+	return false
+}
+
+// subtotal is SUBTOTAL's function f (1-11) over references, without the
+// cells it leaves out.
+func subtotal(c *ctx, f int, refs []Value, without leaving) Value {
 	var vals []Value
 	for _, r := range refs {
 		if r.Kind == Error {
@@ -1308,32 +1399,7 @@ func subtotal(c *ctx, f int, refs []Value, skipErr bool) Value {
 			continue
 		}
 		for _, area := range r.Ref.Areas {
-			ar := c.bounded(r.Ref.Sheet, area)
-			sub := newArr(max(ar.Rows(), 0), max(ar.Cols(), 0))
-			for i := 0; i < sub.Rows; i++ {
-				for j := 0; j < sub.Cols; j++ {
-					row, col := ar.R1+i, ar.C1+j
-					if _, text := c.e.book.Cell(r.Ref.Sheet, row, col); text != "" {
-						up := strings.ToUpper(text)
-						if strings.Contains(up, "SUBTOTAL(") || strings.Contains(up, "AGGREGATE(") {
-							continue
-						}
-					}
-					sub.V[i*sub.Cols+j] = c.cell(r.Ref.Sheet, row, col)
-				}
-			}
-			vals = append(vals, arrOf(sub))
-		}
-	}
-	if skipErr {
-		for _, v := range vals {
-			if v.Kind == Array {
-				for i, x := range v.Arr.V {
-					if x.Kind == Error {
-						v.Arr.V[i] = Value{}
-					}
-				}
-			}
+			vals = append(vals, arrOf(c.left(r.Ref.Sheet, area, without)))
 		}
 	}
 	names := []string{"", "AVERAGE", "COUNT", "COUNTA", "MAX", "MIN", "PRODUCT", "STDEV", "STDEVP", "SUM", "VAR", "VARP"}
@@ -1378,7 +1444,7 @@ func aggregateFn(c *ctx, a []Value) Value {
 		return errv(ErrValue) // AGGREGATE(9,8,x), AGGREGATE(9,-0.5,x)
 	}
 	o := int(opt)
-	skipErr := o == 2 || o == 3 || o == 6 || o == 7
+	without := leaving{nested: o < 4, hidden: o%2 == 1, errors: o%4 >= 2}
 	fi := int(f)
 	if fi >= 1 && fi <= 13 {
 		// These take references only: AGGREGATE(9,6,A1:A8*1) is #VALUE!.
@@ -1390,13 +1456,16 @@ func aggregateFn(c *ctx, a []Value) Value {
 				return errv(ErrValue)
 			}
 		}
+		if fi == 13 && a[2].Kind == Ref && len(a[2].Ref.Areas) > 1 {
+			return errv(ErrNA) // AGGREGATE(13,6,(A1:A8,G1:G3)), whatever they hold
+		}
 		names := []string{"", "AVERAGE", "COUNT", "COUNTA", "MAX", "MIN", "PRODUCT", "STDEV.S", "STDEV.P", "SUM", "VAR.S", "VAR.P", "MEDIAN", "MODE.SNGL"}
 		if fi <= 11 && o <= 3 {
-			return subtotal(c, fi, a[2:], skipErr)
+			return subtotal(c, fi, a[2:], without)
 		}
 		var vals []Value
 		for _, v := range a[2:] {
-			vals = append(vals, filterErrors(c, v, skipErr))
+			vals = append(vals, c.leave(v, without))
 		}
 		if fi == 3 {
 			dropBlanks(vals)
@@ -1409,7 +1478,7 @@ func aggregateFn(c *ctx, a []Value) Value {
 	if a[2].Kind == Error {
 		return a[2]
 	}
-	data := filterErrors(c, a[2], skipErr)
+	data := c.leave(a[2], without)
 	k := c.scalar(a[3])
 	names := map[int]string{14: "LARGE", 15: "SMALL", 16: "PERCENTILE.INC", 17: "QUARTILE.INC", 18: "PERCENTILE.EXC", 19: "QUARTILE.EXC"}
 	if isMulti(a[3]) {
@@ -1423,9 +1492,24 @@ func aggregateFn(c *ctx, a []Value) Value {
 	return fns[names[fi]].f(c, []Value{data, k})
 }
 
-// filterErrors reads a value as an array, without its errors when skip.
-func filterErrors(c *ctx, v Value, skip bool) Value {
-	if !skip {
+// leave reads what AGGREGATE is given as an array without the cells it
+// leaves out; of an array that is no reference, its errors alone.
+func (c *ctx) leave(v Value, without leaving) Value {
+	if v.Kind == Ref {
+		if without == (leaving{}) {
+			return v
+		}
+		if len(v.Ref.Areas) > 1 {
+			a := &Arr{Cols: 1}
+			for _, area := range v.Ref.Areas {
+				a.V = append(a.V, c.left(v.Ref.Sheet, area, without).V...)
+			}
+			a.Rows = len(a.V)
+			return arrOf(a)
+		}
+		return arrOf(c.left(v.Ref.Sheet, v.Ref.Areas[0], without))
+	}
+	if !without.errors {
 		return v
 	}
 	a := c.toArr(v)

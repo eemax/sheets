@@ -1089,6 +1089,7 @@ func (e *Editor) RemoveTable(table string) (TableChange, error) {
 				shown = append(shown, strconv.Itoa(row))
 			}
 		}
+		e.rowsShown(t.sheet)
 		if len(shown) > 0 {
 			res.note("its filter went with it, and rows it hid show again: %s", listOf(shown, 10))
 		}

@@ -47,9 +47,12 @@ type judge struct {
 	// other formulas then read there; nil where none is told.
 	blocked func(f *formulaAt) bool
 
-	evals map[*formulaAt]*judged
-	state []int8   // per node: 0 not seen, 1 holds, 2 does not, 3 working
-	why   []string // per node that does not hold: why
+	evals   map[*formulaAt]*judged
+	asking  map[*formulaAt]bool // being computed by doubt
+	statics []*string           // per formula: what static says
+	out     []int8              // per node: 0 not asked, 1 reads another workbook, 2 does not (see outside)
+	state   []int8              // per node: 0 not seen, 1 holds, 2 does not, 3 working
+	why     []string            // per node that does not hold: why
 }
 
 // judged is the engine's answer for a formula: a value, or err with a
@@ -67,7 +70,7 @@ func newJudge(eng *engine.Engine, g *cycleGraph, rs *resolver, ty *typer, fresh 
 	stored func(*formulaAt) (grid.Cell, bool), deadline time.Time) *judge {
 	cycle, members := g.cycles()
 	j := &judge{eng: eng, g: g, cycle: cycle, members: members, rs: rs, ty: ty, fresh: fresh, frozen: plan.frozen, veto: plan.veto, plan: plan, native: plan.native, stored: stored,
-		deadline: deadline, at: map[cellKey]*formulaAt{}, evals: map[*formulaAt]*judged{}, state: make([]int8, len(g.edges)), why: make([]string, len(g.edges))}
+		deadline: deadline, at: map[cellKey]*formulaAt{}, evals: map[*formulaAt]*judged{}, asking: map[*formulaAt]bool{}, state: make([]int8, len(g.edges)), why: make([]string, len(g.edges))}
 	for _, f := range g.fs {
 		j.at[keyOf(f.sheet, f.row, f.col)] = f
 	}
@@ -82,7 +85,12 @@ func newJudge(eng *engine.Engine, g *cycleGraph, rs *resolver, ty *typer, fresh 
 		if j.blocked != nil && j.blocked(f) {
 			return engine.Value{Kind: engine.Error, Str: engine.ErrSpill}, true
 		}
-		if j.native != nil {
+		if !j.asking[f] && j.mayDoubt(f) {
+			if why := j.doubt(f); why != "" {
+				return engine.Unknown("it reads " + refOf(f) + ", whose result is unknown here (" + why + ")"), true
+			}
+		}
+		if j.native != nil && !g.fills[f] {
 			if v, ok := j.native(j, f); ok {
 				return cellToCalc(v), true
 			}
@@ -90,6 +98,71 @@ func newJudge(eng *engine.Engine, g *cycleGraph, rs *resolver, ty *typer, fresh 
 		return engine.Value{}, false
 	}
 	return j
+}
+
+// mayDoubt tells whether f may have an answer from the engine that does not
+// hold and yet be read where the graph has no edge for it (INDIRECT). The
+// engine is then told so itself, and what reads f is unknown too.
+func (j *judge) mayDoubt(f *formulaAt) bool {
+	return j.g.loose || j.veto[f] != "" || j.plan.keeps(f) && j.rs.linked(calcOf(f), f.sheet)
+}
+
+// doubt says why the engine's answer for f does not hold, by itself: what f
+// reads is asked in turn, as the engine reads it.
+func (j *judge) doubt(f *formulaAt) string {
+	if i, ok := j.g.id[f]; ok {
+		if why := j.static(i); why != "" {
+			return why
+		}
+	}
+	j.asking[f] = true
+	defer delete(j.asking, f)
+	r := judgedOf(j.eng.Compute(f.sheet, f.row, f.col))
+	if r.err != nil {
+		return r.note
+	}
+	return j.disagrees(f, r.v)
+}
+
+func refOf(f *formulaAt) string {
+	return grid.FormatRef(f.sheet, grid.Range{R1: f.row, C1: f.col, R2: f.row, C2: f.col})
+}
+
+// outside tells whether f, whose answer does not hold, reads another
+// workbook, itself or through formulas whose answers do not hold either.
+func (j *judge) outside(f *formulaAt) bool {
+	if r := j.evals[f]; r != nil && r.err != nil && strings.Contains(r.note, "another workbook") {
+		return true // read where the graph has no edge for it
+	}
+	if j.out == nil {
+		j.out = make([]int8, len(j.g.edges))
+	}
+	i, ok := j.g.id[f]
+	return ok && j.outsideNode(i)
+}
+
+func (j *judge) outsideNode(v int) bool {
+	if j.out[v] != 0 {
+		return j.out[v] == 1
+	}
+	j.out[v] = 2 // until found: a circular reference comes back here
+	if v < j.g.n {
+		f := j.g.fs[v]
+		if j.node(v) {
+			return false // known: nothing it reads is in doubt
+		}
+		if j.rs.linked(calcOf(f), f.sheet) {
+			j.out[v] = 1
+			return true
+		}
+	}
+	for _, w := range j.g.edges[v] {
+		if j.outsideNode(int(w)) {
+			j.out[v] = 1
+			return true
+		}
+	}
+	return false
 }
 
 // result is the engine's answer for f, computed once.
@@ -170,7 +243,7 @@ func (j *judge) node(v int) bool {
 				why = j.why[w]
 				if int(w) < j.g.n && !strings.HasPrefix(why, "it reads ") {
 					f := j.g.fs[w]
-					why = "it reads " + grid.FormatRef(f.sheet, grid.Range{R1: f.row, C1: f.col, R2: f.row, C2: f.col}) + ", whose result is unknown here (" + why + ")"
+					why = "it reads " + refOf(f) + ", whose result is unknown here (" + why + ")"
 				}
 				break
 			}
@@ -194,6 +267,17 @@ func (j *judge) static(v int) string {
 	if v >= j.g.n {
 		return ""
 	}
+	if j.statics == nil {
+		j.statics = make([]*string, j.g.n)
+	}
+	if j.statics[v] == nil {
+		why := j.staticOf(v)
+		j.statics[v] = &why
+	}
+	return *j.statics[v]
+}
+
+func (j *judge) staticOf(v int) string {
 	f := j.g.fs[v]
 	if j.cycle[f] {
 		return "circular reference: Excel cannot compute it"
@@ -239,15 +323,21 @@ func (j *judge) check(v int) string {
 	if r.err != nil {
 		return r.note
 	}
-	volatile := formula.DepsOf(f.text).Volatile
-	if !volatile && j.plan.keeps(f) && !agreesCell(r.v, f.staleRes) && j.rs.linked(calcOf(f), f.sheet) {
-		return "it reads another workbook, and its result, " + show(f.staleRes) + ", is not what the values this file keeps of that workbook give, " + show(r.v)
+	return j.disagrees(f, r.v)
+}
+
+// disagrees says how the engine's answer for f differs from the result Excel
+// stored for it, or the one kept though out of date; "" when it does not.
+func (j *judge) disagrees(f *formulaAt, v grid.Cell) string {
+	volatile := func() bool { return formula.DepsOf(f.text).Volatile }
+	if j.plan.keeps(f) && !agreesCell(v, f.staleRes) && j.rs.linked(calcOf(f), f.sheet) && !volatile() {
+		return "it reads another workbook, and its result, " + show(f.staleRes) + ", is not what the values this file keeps of that workbook give, " + show(v)
 	}
-	if j.fresh[f] || volatile {
+	if j.fresh[f] {
 		return ""
 	}
-	if want, ok := j.stored(f); ok && !agreesCell(r.v, want) {
-		return "the sheets calculator gets " + show(r.v) + " where Excel stored " + show(want)
+	if want, ok := j.stored(f); ok && !agreesCell(v, want) && !volatile() {
+		return "the sheets calculator gets " + show(v) + " where Excel stored " + show(want)
 	}
 	return ""
 }

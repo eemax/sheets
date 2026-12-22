@@ -27,6 +27,11 @@ import (
 // another workbook, kept though they were out of date (see external.go).
 const stampName = "sheets.values"
 
+// stampNow says which parts the stamp covers: all of valueParts. The first
+// stamps ("v1 ") left out tables and other workbooks' values, and are held to
+// what they cover.
+const stampNow = "v2 "
+
 // stamp is a stamp that matches its file.
 type stamp struct {
 	unsure string // the results it does not vouch for, as unsureText writes them
@@ -102,7 +107,7 @@ func (s *stamp) doubts(sheet string) func(row, col int) bool {
 		if strings.HasPrefix(name, "'") {
 			name = strings.ReplaceAll(name[1:len(name)-1], "''", "'")
 		}
-		if rg, err := grid.ParseRange(m[2]); err == nil && strings.EqualFold(name, sheet) {
+		if rg, err := grid.ParseRange(m[2]); err == nil && strings.ToLower(name) == strings.ToLower(sheet) {
 			rgs = append(rgs, rg)
 		}
 	}
@@ -122,8 +127,9 @@ func (s *stamp) doubts(sheet string) func(row, col int) bool {
 var stampPlaceholder = strings.Repeat("0", 64)
 
 // valueParts lists the parts formula results depend on: the workbook (its
-// names), the worksheets and the shared strings.
-func (p *pkg) valueParts() ([]string, error) {
+// names), the worksheets and their tables, the shared strings, and the values
+// kept of other workbooks. early leaves out the tables and those values.
+func (p *pkg) valueParts(early bool) ([]string, error) {
 	wbPath, relsPath, sheets, err := p.workbookParts()
 	if err != nil {
 		return nil, err
@@ -131,10 +137,20 @@ func (p *pkg) valueParts() ([]string, error) {
 	names := []string{wbPath}
 	for _, part := range sheets {
 		names = append(names, part)
+		if early {
+			continue
+		}
+		if rels, err := p.rels(pathDir(part)+"/_rels/"+part[strings.LastIndex(part, "/")+1:]+".rels", pathDir(part)); err == nil {
+			for _, r := range rels {
+				if strings.HasSuffix(r.Type, "/table") {
+					names = append(names, r.Target)
+				}
+			}
+		}
 	}
 	if rels, err := p.rels(relsPath, pathDir(wbPath)); err == nil {
 		for _, r := range rels {
-			if strings.HasSuffix(r.Type, "/sharedStrings") {
+			if strings.HasSuffix(r.Type, "/sharedStrings") || !early && strings.HasSuffix(r.Type, "/externalLink") {
 				names = append(names, r.Target)
 			}
 		}
@@ -194,16 +210,18 @@ func (p *pkg) stamped() *stamp {
 	if err := p.decode(props, &x); err != nil {
 		return nil
 	}
-	want, unsure := "", ""
+	want, unsure, early := "", "", false
 	for _, pr := range x.Props {
 		if pr.Name == stampName {
-			want, unsure, _ = strings.Cut(strings.TrimPrefix(pr.Value, "v1 "), " ")
+			var v string
+			v, early = strings.CutPrefix(pr.Value, "v1 ")
+			want, unsure, _ = strings.Cut(strings.TrimPrefix(v, stampNow), " ")
 		}
 	}
 	if len(want) != 64 {
 		return nil
 	}
-	names, err := p.valueParts()
+	names, err := p.valueParts(early)
 	if err != nil {
 		return nil
 	}

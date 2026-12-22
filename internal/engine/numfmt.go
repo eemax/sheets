@@ -1446,7 +1446,9 @@ func splitSections(code string) []string {
 		switch {
 		case ch == '"':
 			inQ = !inQ
-		case ch == '\\' && !inQ && i+1 < len(code):
+		case (ch == '\\' || ch == '_' || ch == '*') && !inQ && i+1 < len(code):
+			// The next character is one to show, to leave the width of or
+			// to fill with: 0_;;0 has two sections.
 			b.WriteByte(ch)
 			i++
 			ch = code[i]

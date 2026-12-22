@@ -113,12 +113,20 @@
   stays, while the array shows #SPILL!.
 - sheets saves nothing Excel would not open: a command that would says which
   cell, why and what to do. `check` finds the same in other programs' files.
-- Formulas computing over a range where one value goes
-  (`=SUM(IF(A2:A9>5,B2:B9))`, `=MAX(B2:B9-C2:C9)`, `=A2:A9*2`) are stored
-  as Excel 365 stores them, as dynamic array formulas, so Excel computes
-  them over the whole range; no Ctrl+Shift+Enter needed. `=A2:A9*2` spills.
-  A whole column in a result (`=B:B*2`) still means the formula's own row,
-  as written for older Excel.
+- A formula you type is stored as Excel 365 stores it: one that computes
+  over a range or an array where one value goes
+  (`=SUM(IF(A2:A9>5,B2:B9))`, `=SUM(VLOOKUP({1;2},A1:B9,2,FALSE))`,
+  `=A2:A9*2`) as a dynamic array formula, so Excel computes it whole; no
+  Ctrl+Shift+Enter needed. `=A2:A9*2` spills. For the cell in the
+  formula's own row alone, write `@`: `=@A2:A9*2`.
+- A result that fills a whole column (`=B:B*2`) is #SPILL! in Excel below
+  row 1, and stored as unknown: give the rows (`=B2:B99*2`), or `=@B:B*2`.
+  Whole columns that end in one value (`=SUM(B:B*2)`) are computed, but
+  for a few shapes (`=SUM(TAKE(B:B*2,3))`), which are unknown.
+- SUBTOTAL and AGGREGATE leave out hidden rows as Excel does: SUBTOTAL
+  101 to 111 and AGGREGATE's options 1, 3, 5 and 7 always, SUBTOTAL 1 to
+  11 while a filter is in use on the sheet. `fmt` leaves a filter in use,
+  and the rows it hides, as they are.
 - A cell hidden inside merged cells (B1 of a merged A1:D1) takes no value:
   Excel shows only the first cell. Writing one is refused with the merge
   named; empty values there are skipped.

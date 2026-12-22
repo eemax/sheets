@@ -2,7 +2,10 @@ package formula
 
 import (
 	"reflect"
+	"strings"
 	"testing"
+
+	"github.com/eemax/sheets/internal/grid"
 )
 
 func TestDepsOf(t *testing.T) {
@@ -28,7 +31,7 @@ func TestDepsOf(t *testing.T) {
 		{f: "[1]Rates!$B$2:$B$9*Rate", names: []string{"Rate"}, external: true},
 		{f: "[1]Rates!Euro+[1]!Euro", external: true}, // names of the other workbook
 		{f: "SUM([1]!Sales[Units],[1]!Sales[[#This Row],[Units]],Sales[Price])", tables: []string{"Sales"}, external: true},
-		{f: "SUM(Jan:Dec!B2)", refs: []string{"!JAN1:JAN1048576", "Dec!B2"}, volatile: true}, // volatile covers it
+		{f: "SUM(Jan:Dec!B2)+C1", refs: []string{"!C1"}}, // see TestSpans
 		{f: "IF(A1,#N/A,#DIV/0!)&#NAME?", refs: []string{"!A1"}},
 		{f: "TRUE+1.5E+3+FALSE", refs: nil},
 		{f: "IF(ISERROR(A1),#N/A,#REF!)", refs: []string{"!A1"}},
@@ -56,6 +59,36 @@ func TestErrorLiterals(t *testing.T) {
 	} {
 		if got := ErrorLiterals(f); !reflect.DeepEqual(got, want) {
 			t.Errorf("ErrorLiterals(%q) = %q, want %q", f, got, want)
+		}
+	}
+}
+
+func TestSpans(t *testing.T) {
+	for f, want := range map[string]string{
+		"SUM(Jan:Mar!B2,A1)":                    "Jan..Mar B2",
+		"SUM('Jan 1:Mar 2'!$A$1:B2)":            "Jan 1..Mar 2 A1:B2",
+		"SUM(Jan:'O''Neil'!A:A)":                "Jan..O'Neil A1:A1048576",
+		"SUM([0]Jan:Mar!A1)":                    "Jan..Mar A1",
+		"SUM(Jan:Feb!A1:A2)+MAX(Feb:Mar!C3)":    "Jan..Feb A1:A2 Feb..Mar C3",
+		"SUM([1]Jan:Mar!A1)":                    "outside",
+		"SUM('[1]Jan 1:Mar'!A1)":                "outside",
+		"SUM([1]!Sales[Units])+SUM(S:Rates!A9)": "outside S..Rates A9",
+		"SUM(Jan:Mar!Tax)":                      ".. " + grid.Range{}.String(),
+		"SUM(A1:Data!B2)":                       "A1..Data B2",
+		"SUM(Data!A1:B2)":                       "",
+		`IF(A1="x:y!z",Data!B1:B2,Data!C1)`:     "",
+		"'My Sheet'!A1:B2":                      "",
+	} {
+		d := DepsOf(f)
+		var got []string
+		if d.External {
+			got = append(got, "outside")
+		}
+		for _, s := range d.Spans {
+			got = append(got, s.First+".."+s.Last+" "+s.Range.String())
+		}
+		if s := strings.Join(got, " "); s != want || d.Multi != (len(d.Spans) > 0) {
+			t.Errorf("%s: %q (several %v), want %q", f, s, d.Multi, want)
 		}
 	}
 }

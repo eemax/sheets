@@ -1,7 +1,9 @@
 package xlsx
 
 import (
+	"cmp"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -305,6 +307,8 @@ type resolver struct {
 	renames func(text, sheet string, row, col int) string
 	arrays  map[cellKey]bool // cells anchoring array formulas, where there are tables
 	links   linkNames        // which names lead to another workbook (see external.go)
+	sheets  []string         // in order, for references across several (Jan:Mar!B2)
+	moved   bool             // rows, columns or sheets changed: such references may take in others now
 }
 
 type nameDef struct {
@@ -314,6 +318,7 @@ type nameDef struct {
 
 func (e *Editor) resolver() *resolver {
 	rs := &resolver{names: map[string][]nameDef{}}
+	rs.sheets = e.f.GetSheetList()
 	for _, n := range e.f.GetDefinedName() {
 		if strings.HasPrefix(n.Name, "_xlnm.") {
 			continue
@@ -347,6 +352,13 @@ func (e *Editor) resolver() *resolver {
 				rs.arrays[k] = !written
 			}
 		}
+		for sheet, cells := range e.patches.dynamic {
+			for cell, dynamic := range cells {
+				if row, col, ok := grid.ParseCell(cell); ok && dynamic {
+					rs.arrays[keyOf(sheet, row, col)] = true // written as one this session
+				}
+			}
+		}
 	}
 	if len(e.patches.columnRenames) > 0 {
 		rs.renames = func(text, sheet string, row, col int) string {
@@ -360,7 +372,7 @@ func (e *Editor) resolver() *resolver {
 
 // wbResolver is the resolver of a workbook as read.
 func wbResolver(wb *grid.Workbook) *resolver {
-	rs := &resolver{names: map[string][]nameDef{}}
+	rs := &resolver{names: map[string][]nameDef{}, sheets: wb.SheetNames()}
 	for _, n := range wb.Names {
 		k := strings.ToLower(n.Name)
 		rs.names[k] = append(rs.names[k], nameDef{strings.ToLower(n.Scope), n.Ref})
@@ -379,6 +391,26 @@ func wbResolver(wb *grid.Workbook) *resolver {
 		}
 	}
 	return rs
+}
+
+// subtotals tells whether a formula leaves hidden rows out: by SUBTOTAL or
+// AGGREGATE, its own or a name's.
+func (rs *resolver) subtotals(f *formulaAt) bool {
+	calls := func(text string) bool {
+		up := strings.ToUpper(text)
+		return (strings.Contains(up, "SUBTOTAL") || strings.Contains(up, "AGGREGATE")) && hasFn(text, "SUBTOTAL", "AGGREGATE")
+	}
+	if calls(calcOf(f)) {
+		return true
+	}
+	for _, n := range formula.DepsOf(calcOf(f)).Names {
+		for _, d := range rs.names[strings.ToLower(n)] {
+			if calls(d.text) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // ranges lists what a formula on sheet reads; ok is false when that cannot
@@ -430,6 +462,11 @@ func (rs *resolver) ranges(sheet string, row, col int, d formula.Deps, depth int
 		}
 		out = append(out, sub...)
 	}
+	more, _, ok := rs.beyond(sheet, row, col, d, depth)
+	if !ok {
+		return nil, false
+	}
+	out = append(out, more...)
 	if len(d.Tables) > 0 {
 		// Structured references are read once translated into the cells
 		// they stand for (see calcText); one that is not cannot be told.
@@ -476,6 +513,7 @@ type calcState struct {
 	changed   map[cellKey]string    // cells written, by sheet name
 	carried   map[cellKey]carryKind // formulas moved that showed an error, or had no result, already
 	recompute map[cellKey]bool      // formulas an edit of rows, columns or sheets reached
+	shown     map[string]bool       // sheets, lower-cased, whose hidden rows or filter changed
 	regrown   map[cellKey]bool      // among changed, formulas only regrown as Excel would (see Editor.regrown)
 	edited    bool                  // rows, columns or sheets changed
 	// restore stores again the results of formulas not recomputed: an
@@ -583,7 +621,7 @@ func (e *Editor) results() (calcResult, error) {
 	if err != nil {
 		return calcResult{}, err
 	}
-	st := calcState{formulas: all, rs: e.resolver(), changed: e.changed, carried: e.carried, recompute: e.recompute, regrown: e.regrown,
+	st := calcState{formulas: all, rs: e.resolver(), changed: e.changed, carried: e.carried, recompute: e.recompute, regrown: e.regrown, shown: e.shown,
 		edited: e.structural || e.sheetsChanged, restore: e.lines != nil, unshared: e.unshared, order: e.sheetIndex, calcFile: e.calcFile,
 		typer: func(all map[cellKey]*formulaAt, computing map[*formulaAt]bool, rs *resolver) *typer {
 			return e.newTyper(all, computing, rs)
@@ -660,6 +698,7 @@ func (st calcState) wrote(k cellKey) bool {
 func computeResults(st calcState) (calcResult, error) {
 	out := calcResult{results: map[string]map[string]grid.Cell{}, dropped: map[cellKey]string{}}
 	all, rs := st.formulas, st.rs
+	rs.moved = st.edited
 
 	// The formulas to recompute: those written or moved by an edit, and
 	// everything that reads what changed, transitively.
@@ -682,7 +721,8 @@ func computeResults(st calcState) (calcResult, error) {
 		return d.refs, d.ok
 	}
 	must := map[*formulaAt]bool{}
-	if len(st.changed) > 0 || len(st.recompute) > 0 || st.edited {
+	if len(st.changed) > 0 || len(st.recompute) > 0 || len(st.shown) > 0 || st.edited {
+		var rowsRead []*formulaAt // those that leave hidden rows out, over sheets where they changed
 		x := &depIndex{cells: map[cellKey][]int{}, columns: map[cellKey]*rowTree{}, wide: map[string]map[grid.Range][]int{}}
 		for _, f := range all {
 			id := len(x.ids)
@@ -703,6 +743,9 @@ func computeResults(st calcState) (calcResult, error) {
 			for _, r := range refs {
 				x.add(id, r.Sheet, r.Range)
 			}
+			if st.shown != nil && slices.ContainsFunc(refs, func(r formula.Ref) bool { return st.shown[strings.ToLower(cmp.Or(r.Sheet, f.sheet))] }) && rs.subtotals(f) {
+				rowsRead = append(rowsRead, f)
+			}
 		}
 		var queue []cellKey
 		reach := func(f *formulaAt) {
@@ -722,6 +765,9 @@ func computeResults(st calcState) (calcResult, error) {
 			if f := all[k]; f != nil {
 				reach(f)
 			}
+		}
+		for _, f := range rowsRead {
+			reach(f)
 		}
 		for _, id := range x.always {
 			reach(x.ids[id])
@@ -781,9 +827,8 @@ func computeResults(st calcState) (calcResult, error) {
 	eng.Date1904 = st.date1904
 	ty := st.typer(all, computing, rs)
 	deadline := time.Now().Add(recalcBudget)
-	j := newJudge(eng, newCycleGraph(list, func(f *formulaAt) ([]formula.Ref, bool) {
-		return rs.ranges(f.sheet, f.row, f.col, valueDeps(calcOf(f)), 0)
-	}), rs, ty, computing, plan, func(f *formulaAt) (grid.Cell, bool) {
+	arrays := book.(arraysBook).arraysIn
+	j := newJudge(eng, newCycleGraph(list, rs.valueReads, arrays), rs, ty, computing, plan, func(f *formulaAt) (grid.Cell, bool) {
 		return f.stored, f.stored.Kind != grid.Empty && !f.pending
 	}, deadline)
 	j.oneCell = st.oneCell
@@ -805,23 +850,7 @@ func computeResults(st calcState) (calcResult, error) {
 		written := st.wrote(key)
 		ok, why := j.holds(f)
 		links := rs.linked(calcOf(f), f.sheet)
-		if !ok && plan.keeps(f) && strings.Contains(why, "another workbook") {
-			// It reads one, or reads a formula that does. Its result stays,
-			// and is not vouched for.
-			if out.unsure == nil {
-				out.unsure = map[cellKey]bool{}
-			}
-			out.unsure[key], out.dropped[key] = true, why
-			// Where the edit took the formulas off and put them back (rows,
-			// columns), or the library drops the result (an empty text), it
-			// is stored again.
-			if v := f.staleRes; st.restore || st.unshared[key] || v.Kind == grid.Text && v.Text == "" {
-				v.Computed = true // as stored: an array keeps the rest of its result
-				store(f, v)
-			}
-			continue
-		}
-		if links && !ok && strings.Contains(why, "another workbook") {
+		if links && !ok && !plan.keeps(f) && strings.Contains(why, "another workbook") {
 			// The file does not keep what it reads there. A result that this
 			// change reached goes: what reads it would be computed from it.
 			store(f, grid.Cell{})
@@ -901,6 +930,22 @@ func computeResults(st calcState) (calcResult, error) {
 				}
 				out.arrays[key] = spilled{f.sheet, a}
 			}
+		}
+		if !ok && plan.keeps(f) && j.outside(f) && !(why == arrayNotFilled && st.deferArrays) {
+			// It reads another workbook, or a formula that does, whatever else
+			// is unknown of it. Its result stays, and is not vouched for.
+			if out.unsure == nil {
+				out.unsure = map[cellKey]bool{}
+			}
+			out.unsure[key], out.dropped[key] = true, why
+			// Where the edit took the formulas off and put them back (rows,
+			// columns), or the library drops the result (an empty text), it
+			// is stored again.
+			if v := f.staleRes; st.restore || st.unshared[key] || v.Kind == grid.Text && v.Text == "" {
+				v.Computed = true // as stored: an array keeps the rest of its result
+				store(f, v)
+			}
+			continue
 		}
 		if !ok {
 			// No stored result rather than a wrong or stale one.
@@ -1061,6 +1106,10 @@ func (e *Editor) stateNow() (*grid.Workbook, error) {
 	if err != nil {
 		return nil, err
 	}
+	for _, s := range wb.Sheets { // as serialize writes it
+		s.FilterMode = e.patches.keepsFilterMode(s.Name, s.FilterChoice)
+		s.FilterChoice = s.FilterChoice && !e.patches.noFilter[s.Name]
+	}
 	e.calcWB, e.calcAt = wb, e.edits
 	return wb, nil
 }
@@ -1114,6 +1163,16 @@ func (e *Editor) keepEmptyText(res calcResult) {
 
 // linkNote says why a formula linking to another workbook has no result.
 const linkNote = "it links to another workbook, which only Excel can update"
+
+// rowsShown notes that rows of a sheet were hidden or shown, or its filter
+// changed.
+func (e *Editor) rowsShown(sheet string) {
+	if e.shown == nil {
+		e.shown = map[string]bool{}
+	}
+	e.shown[strings.ToLower(sheet)] = true
+	e.edits++
+}
 
 // legacyAt finds the legacy array formula over several cells anchored at
 // a cell (not a dynamic array, nor one this session wrote over).

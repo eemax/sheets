@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"path"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -98,7 +99,18 @@ type tablePart struct {
 	headers int  // header rows at the top of ref (0 or 1)
 	totals  int  // totals rows at the bottom
 	filter  bool // the header row shows filter buttons
+	choice  bool // something is chosen in them
 	xml     []byte
+}
+
+// filterChoice finds the elements that hold what is chosen in a filter's
+// column; a column without one only hides its button.
+var filterChoice = regexp.MustCompile(`<(?:\w+:)?(?:filters|customFilters|top10|dynamicFilter|colorFilter|iconFilter)\b`)
+
+// noHeight tells a row of height 0, which Excel takes for a hidden one.
+func noHeight(ht string) bool {
+	h, err := strconv.ParseFloat(ht, 64)
+	return err == nil && h == 0
 }
 
 // oleMagic starts Compound File Binary files: legacy .xls, and .xlsx files
@@ -196,7 +208,7 @@ func parse(data []byte) (wb *grid.Workbook, layouts map[string]*layout, stamped 
 		}
 		parts := p.sheetParts(rel.Target)
 		for _, t := range parts.tables {
-			sh.Tables = append(sh.Tables, grid.NamedTable{Name: t.name, Range: t.ref, Totals: t.totals, Filter: t.filter && t.headers > 0, Columns: columnNames(t.xml), Calculated: calculatedFormulas(t.xml), Style: tableStyleName(t.xml)})
+			sh.Tables = append(sh.Tables, grid.NamedTable{Name: t.name, Range: t.ref, Totals: t.totals, Filter: t.filter && t.headers > 0, Choice: t.choice, Columns: columnNames(t.xml), Calculated: calculatedFormulas(t.xml), Style: tableStyleName(t.xml)})
 		}
 		lay.tables = parts.tables
 		if parts.drawing != "" {
@@ -439,7 +451,7 @@ func readTable(part string, data []byte) (tablePart, bool) {
 		return tablePart{}, false
 	}
 	tp := tablePart{part: part, name: t.DisplayName, ref: rg, headers: 1, totals: t.Totals, xml: data,
-		filter: bytes.Contains(data, []byte("<autoFilter"))}
+		filter: bytes.Contains(data, []byte("<autoFilter")), choice: filterChoice.Match(data)}
 	if tp.name == "" {
 		tp.name = t.Name
 	}
@@ -475,7 +487,7 @@ func (p *pkg) worksheet(name string, sh *grid.Sheet, lay *layout, sst []string, 
 	dec := xml.NewDecoder(r)
 	shared := map[string]sharedFormula{}
 	row, col := 0, 0
-	pending := false
+	pending, custom := false, false
 	for {
 		tok, err := dec.RawToken()
 		if err == io.EOF {
@@ -500,7 +512,7 @@ func (p *pkg) worksheet(name string, sh *grid.Sheet, lay *layout, sst []string, 
 			if st := attr(se, "s"); st != "" && st != "0" {
 				lay.rows = append(lay.rows, row)
 			}
-			if truthy(attr(se, "hidden")) {
+			if truthy(attr(se, "hidden")) || noHeight(attr(se, "ht")) {
 				sh.HiddenRows = grid.AddRun(sh.HiddenRows, row, row)
 			}
 			if v := attr(se, "outlineLevel"); v != "" {
@@ -516,10 +528,19 @@ func (p *pkg) worksheet(name string, sh *grid.Sheet, lay *layout, sst []string, 
 			sh.Outline.Above, sh.Outline.Left = above != "" && !truthy(above), left != "" && !truthy(left)
 
 		case "autoFilter":
-			// The sheet's filter comes before any in custom views.
-			if rg, err := grid.ParseRange(attr(se, "ref")); err == nil && sh.Filter.R1 == 0 {
+			// The sheet's own, not a custom view's.
+			if rg, err := grid.ParseRange(attr(se, "ref")); err == nil && !custom && sh.Filter.R1 == 0 {
 				sh.Filter = rg
 			}
+
+		case "filters", "customFilters", "top10", "dynamicFilter", "colorFilter", "iconFilter":
+			sh.FilterChoice = sh.FilterChoice || !custom
+
+		case "customSheetViews":
+			custom = true
+
+		case "sheetPr":
+			sh.FilterMode = truthy(attr(se, "filterMode"))
 
 		case "col":
 			if s := attr(se, "style"); s != "" && s != "0" {

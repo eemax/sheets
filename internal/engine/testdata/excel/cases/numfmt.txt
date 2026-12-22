@@ -256,3 +256,12 @@
 =TEXT("abc","@!")
 =TEXT(-5,"0;;")
 =TEXT(0.1+0.2,"General")
+# _ and * take the character after them, a ; too.
+=TEXT(-5,"0_;;(0)")
+=TEXT(5,"0*;;(0)")
+=TEXT(-5,"0*;;(0)")
+=TEXT(0,"0_;;-0;zero")
+=TEXT("a","0_;;-0;zero;<@>")
+=TEXT(-5,"0""_"";(0)")
+=TEXT(-5,"0\_;(0)")
+=TEXT(0,"0__;(0);none")

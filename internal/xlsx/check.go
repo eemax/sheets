@@ -545,12 +545,16 @@ func compare(wb *grid.Workbook, res *CheckResult, budget time.Duration) {
 	// Formulas whose results Excel did not vouch for, by lower-cased
 	// sheet: a formula reading one is not compared, as the difference
 	// could be the input's.
-	unvouched := map[string][][2]int{}
+	unvouched := map[string][]grid.Range{}
 	for _, s := range wb.Sheets {
 		s.Each(s.Used(), func(r, c int, cell *grid.Cell) {
 			if cell.Formula != "" && !vouched(*cell) {
 				k := strings.ToLower(s.Name)
-				unvouched[k] = append(unvouched[k], [2]int{r, c})
+				at := grid.Range{R1: r, C1: c, R2: r, C2: c}
+				if ar, ac, fill, ok := book.ArrayAt(s.Name, r, c); ok && ar == r && ac == c {
+					at.R2, at.C2 = fill.R2, fill.C2
+				}
+				unvouched[k] = append(unvouched[k], at)
 			}
 		})
 	}
@@ -564,7 +568,7 @@ func compare(wb *grid.Workbook, res *CheckResult, budget time.Duration) {
 		}
 		for _, ref := range refs {
 			for _, at := range unvouched[strings.ToLower(ref.Sheet)] {
-				if ref.Range.Contains(at[0], at[1]) {
+				if !ref.Range.Intersect(at).Empty() {
 					return true
 				}
 			}
@@ -577,7 +581,7 @@ func compare(wb *grid.Workbook, res *CheckResult, budget time.Duration) {
 				return
 			}
 			d := formula.DepsOf(cell.Formula)
-			if d.Volatile || rs.linked(cell.Formula, s.Name) {
+			if d.Volatile || d.Multi || rs.linked(cell.Formula, s.Name) {
 				return // its result changes, or is of a workbook that may have
 			}
 			if time.Now().After(deadline) {

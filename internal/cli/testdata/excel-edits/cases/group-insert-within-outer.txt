@@ -1,0 +1,11 @@
+# A row put in within a folded group, outside the folded one inside it.
+book: internal/cli/testdata/excel-edits/books/groups.xlsx
+excel: set g to worksheet "G" of wb
+excel: group (range "3:12" of g)
+excel: group (range "5:8" of g)
+excel: show levels (outline object of g) row levels 1
+excel: insert into range (range "11:11" of g) shift shift down
+sheets: ["rows", "group", "BOOK", "G!3:12"]
+sheets: ["rows", "group", "BOOK", "G!5:8"]
+sheets: ["rows", "fold", "BOOK", "G!3:12"]
+sheets: ["rows", "insert", "BOOK", "G!11"]

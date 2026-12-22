@@ -61,3 +61,31 @@ func TestSheetRefs(t *testing.T) {
 		t.Errorf("DropSheet = %s", got)
 	}
 }
+
+func TestSingle(t *testing.T) {
+	for typed, want := range map[string][2]string{
+		`@A1:A9*2`:               {`_xlfn.SINGLE(A1:A9)*2`, `A1:A9*2`},
+		`SUM(@A:A,B1:B2*2)`:      {`SUM(_xlfn.SINGLE(A:A),B1:B2*2)`, `SUM(A:A,B1:B2*2)`},
+		`@'My sheet'!A1:A9&"@x"`: {`_xlfn.SINGLE('My sheet'!A1:A9)&"@x"`, `'My sheet'!A1:A9&"@x"`},
+		`@Data!$A$1:Data!$A$9`:   {`_xlfn.SINGLE(Data!$A$1:Data!$A$9)`, `Data!$A$1:Data!$A$9`},
+		`@INDEX(A1:A9,@B1:B9)+1`: {`_xlfn.SINGLE(INDEX(A1:A9,_xlfn.SINGLE(B1:B9)))+1`, `INDEX(A1:A9,B1:B9)+1`},
+		`@(A1:A9)`:               {`_xlfn.SINGLE((A1:A9))`, `(A1:A9)`},
+		`@Nums*Sales[@Units]`:    {`_xlfn.SINGLE(Nums)*Sales[[#This Row],[Units]]`, `Nums*Sales[[#This Row],[Units]]`},
+		`@Sales[Units]`:          {`_xlfn.SINGLE(Sales[Units])`, `Sales[Units]`},
+		`[@Units]*2`:             {`[@Units]*2`, `[@Units]*2`},
+		`TEXT(A1,"@")`:           {`TEXT(A1,"@")`, `TEXT(A1,"@")`},
+		`@D2#`:                   {`_xlfn.SINGLE(_xlfn.ANCHORARRAY(D2))`, `_xlfn.ANCHORARRAY(D2)`},
+		`@[1]Rates!A1:A9`:        {`_xlfn.SINGLE([1]Rates!A1:A9)`, `[1]Rates!A1:A9`},
+	} {
+		got := ToFile(typed)
+		if got != want[0] {
+			t.Errorf("ToFile(%s) = %s, want %s", typed, got, want[0])
+		}
+		if plain := WithoutSingle(got, nil); plain != want[1] {
+			t.Errorf("WithoutSingle(%s) = %s, want %s", got, plain, want[1])
+		}
+		if back := ToFile(FromFile(got)); back != got {
+			t.Errorf("round trip of %s gave %s", got, back)
+		}
+	}
+}

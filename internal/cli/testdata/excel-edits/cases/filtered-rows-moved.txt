@@ -1,0 +1,12 @@
+# Rows put in and taken out of filtered sheets: the hidden rows move along.
+book: internal/cli/testdata/excel-edits/books/filtered.xlsx
+excel: insert into range (range "6:7" of worksheet "Filtered" of wb) shift shift down
+excel: set value of range "B6" of worksheet "Filtered" of wb to 10000
+excel: delete range (range "8:8" of worksheet "Table" of wb) shift shift up
+excel: insert into range (range "5:5" of worksheet "Buttons" of wb) shift shift down
+excel: set value of range "B5" of worksheet "Buttons" of wb to 10000
+sheets: ["rows","insert","BOOK","Filtered!6","-n","2"]
+sheets: ["set","BOOK","Filtered!B6","10000"]
+sheets: ["rows","delete","BOOK","Table!8"]
+sheets: ["rows","insert","BOOK","Buttons!5"]
+sheets: ["set","BOOK","Buttons!B5","10000"]

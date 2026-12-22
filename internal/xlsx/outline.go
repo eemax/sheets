@@ -16,7 +16,7 @@ import (
 //   - whole rows or columns copied take their level, and whether they are
 //     hidden, along; part of a row takes neither;
 //   - the line that sums up a folded group carries a mark. A line put in
-//     between ends it; when that line is deleted, the next one gets it;
+//     the group, or between, ends it; when that line is deleted, the next one gets it;
 //   - lines ungrouped while folded stay hidden.
 
 // maxLevel is the deepest group a file can hold: Excel shows eight levels,
@@ -86,8 +86,12 @@ func (l *lines) get(n int) lineState {
 }
 
 func (l *lines) set(n int, st lineState) error {
-	if l.get(n) == st {
+	was := l.get(n)
+	if was == st {
 		return nil
+	}
+	if !l.cols && was.hidden != st.hidden {
+		l.e.rowsShown(l.sheet) // SUBTOTAL leaves out rows hidden
 	}
 	// Through excelize first, which makes the line, apart from its neighbours.
 	var err error
@@ -481,9 +485,24 @@ func (e *Editor) levelLines(sheet string, cols bool, at, n int) error {
 			return err
 		}
 	}
-	if st := l.get(at + n); st.folded && !before {
-		st.folded = false
-		return l.set(at+n, st)
+	// They show, so no group they are in is folded whole: each loses its mark.
+	for ; level > 0; level-- {
+		sum, step := at+n, 1
+		if before {
+			if l.get(at+n).level < level {
+				continue // after its last line
+			}
+			sum, step = at-1, -1
+		}
+		for sum > 0 && l.get(sum).level >= level {
+			sum += step
+		}
+		if st := l.get(sum); sum > 0 && st.folded {
+			st.folded = false
+			if err := l.set(sum, st); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
 }

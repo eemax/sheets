@@ -18,14 +18,17 @@ type Deps struct {
 	Tables []string
 	// Volatile marks a result that can change while its references do
 	// not, or whose references cannot be read off the formula: NOW,
-	// RAND, INDIRECT, OFFSET, references spanning several sheets, a range
-	// between two names (Start:End).
+	// RAND, INDIRECT, OFFSET, a range between two names (Start:End).
 	Volatile bool
 	// External marks links to other workbooks, whose stored results only
 	// Excel can bring up to date.
 	External bool
-	// Multi marks references across several sheets (Jan:Dec!B2).
+	// Multi marks references across several sheets of this workbook
+	// (Jan:Dec!B2), which Spans lists and Refs leaves out.
 	Multi bool
+	Spans []Span
+	// Stretches are the calls that read past the end of a range given.
+	Stretches []Stretch
 	// Between marks a range from or to a name (Start:End): the cells
 	// between are read too.
 	Between bool
@@ -44,9 +47,19 @@ var (
 
 // DepsOf reads a formula's dependencies.
 func DepsOf(f string) Deps {
-	d := Deps{Refs: Refs(f)}
 	ts := lex(f)
+	var d Deps
+	if strings.Contains(f, "!") && strings.Contains(f, ":") {
+		if rest, spans, outside := cutSpans(ts); len(spans) > 0 || outside {
+			ts, f = rest, join(rest)
+			d.Spans, d.External, d.Multi = spans, outside, len(spans) > 0
+		}
+	}
+	d.Refs = Refs(f)
 	params := lambdaParams(ts)
+	if strings.Contains(f, "(") {
+		d.Stretches = stretches(ts, params)
+	}
 	text := func(i int) string {
 		if i < 0 || i >= len(ts) {
 			return ""
@@ -93,8 +106,6 @@ func DepsOf(f string) Deps {
 				// A sheet name, or a table name (handled with its bracket).
 			case w[0] >= '0' && w[0] <= '9' || w[0] == '.':
 				// A number, or a row of a row range.
-			case text(i+1) == ":" && i+3 < len(ts) && ts[i+2].word && text(i+3) == "!":
-				d.Volatile, d.Multi = true, true // Jan:Dec!B2, across sheets
 			default:
 				// A column (A) or row (3) alone is a reference only in a
 				// range; Tax is a name though TAX is a column.
@@ -137,6 +148,11 @@ var shapeFns = setOf(`ROW ROWS COLUMN COLUMNS ISREF AREAS`)
 func ValueRefs(f string) []Ref {
 	ts := lex(f)
 	changed := false
+	if strings.Contains(f, "!") && strings.Contains(f, ":") {
+		if rest, spans, outside := cutSpans(ts); len(spans) > 0 || outside {
+			ts, changed = rest, true
+		}
+	}
 	for i := 0; i < len(ts); i++ {
 		if !ts[i].call || !shapeFns[strings.ToUpper(bare(ts[i].text))] || i+1 >= len(ts) || ts[i+1].text != "(" {
 			continue

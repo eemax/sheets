@@ -75,6 +75,9 @@ func asUnits(s string) string {
 	return b.String()
 }
 
+// tooManyBytes is more than a text of maxText characters can take.
+const tooManyBytes = 4 * maxText
+
 // joined is a text made of parts, or tooLong when it is over the limit.
 func joined(s, tooLong string) Value {
 	if len(s) > maxText && len16(s) > maxText {
@@ -103,13 +106,17 @@ type delimiters struct {
 }
 
 // delimitersOf reads the argument, a value or an array. A range of several
-// cells with nothing in one is refused, as Excel does.
+// cells with nothing in one is refused, as Excel does but in an array formula,
+// where TEXTAFTER("a-b",E1:E8) finds the "" of E6.
 func delimitersOf(c *ctx, v Value) (d delimiters, bad *Value) {
 	many := v.Kind == Ref && isMulti(v)
 	c.each(v, func(x Value, _ bool) bool {
 		s, err := toText(x)
-		if err == nil && s == "" && many {
+		if err == nil && s == "" && many && (!c.array || x.Kind == Empty) {
 			e := errv(ErrValue)
+			if c.array {
+				e = c.fail(unsupported("whether a blank cell counts among several delimiters in an array formula is not known"))
+			}
 			err = &e
 		}
 		if err != nil {

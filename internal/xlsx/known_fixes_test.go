@@ -441,7 +441,7 @@ func TestResultsSeenAreStored(t *testing.T) {
 				rewriteParts(t, path, func(name string, b []byte) []byte {
 					switch {
 					case name == "docProps/custom.xml":
-						return bytes.Replace(b, []byte("v1 "), []byte("v0 "), 1)
+						return bytes.Replace(b, []byte(stampNow), []byte("v0 "), 1)
 					case strings.HasPrefix(name, "xl/worksheets/sheet"):
 						return regexp.MustCompile(`</f><v>[^<]*</v>`).ReplaceAll(b, []byte("</f>"+stale))
 					}

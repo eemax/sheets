@@ -35,8 +35,7 @@ type cellRef struct {
 // function returning one (=SORT(A2:A9)), or arithmetic over a range
 // (=A2:A9*2).
 func spills(f string) bool {
-	_, arr := engine.ArrayUse(f)
-	return arr || formula.Spills(f)
+	return engine.Spills(formula.TableShapes(formula.ToFile(f)))
 }
 
 const (

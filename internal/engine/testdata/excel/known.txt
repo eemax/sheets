@@ -10,7 +10,6 @@
 finance-iteration	=IRR(D!I1:I8)	0.14060710296616877
 finance-iteration	=IRR({-100,230,-132},0.3)	0.19999999999999932
 finance-iteration	=IRR((D!I1:I3,D!I5))	0
-finance-iteration	=RATE(48,-200,8000,,,0.5)	0.007701472488202275
 finance-iteration	=RATE(12,-100,1200)	0
 finance-iteration	=RATE(10,-100,800,,)	0.042774978035111474
 finance-iteration	=XIRR(D!I1:I6,D!J1:J6)	1.3121091960685143
@@ -19,6 +18,10 @@ finance-iteration	=XIRR({-100,60,60},{45292,45658,45474})	0.2781589443172142
 finance-iteration	=XIRR({-100,110},{"2024-01-01","2025-01-01"})	0.09971358593414135
 finance-iteration	=XIRR({-100;60;60}*1,{45658;45700;45800})	1.1041367326097489
 finance-iteration	=XIRR({-100;60;60},{45658;45700;45800})	1.1041367326097489
+finance-iteration	=IRR({-1000;1;1;2000},5)	0.2605191082517151
+finance-iteration	=IRR({-1;0;0;0;0;0;0;0;0;1000000})	3.6415888336127784
+finance-iteration	=RATE(30,-10,-100,2000,1)	0.0752828534074736
+finance-iteration	=RATE(60,-1,1000,0)	-0.06817549096290924
 
 mac-characters	=CHAR(255)	"ÿ"
 mac-characters	=CHAR(128)	"€"

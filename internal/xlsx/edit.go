@@ -12,7 +12,6 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/eemax/sheets/internal/engine"
 	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/eemax/sheets/internal/input"
@@ -45,7 +44,10 @@ type Editor struct {
 	// when none is left).
 	changed   map[cellKey]string
 	recompute map[cellKey]bool
-	lines     []formulaAt
+	// shown are the sheets, lower-cased, whose rows or filter were hidden
+	// or shown: SUBTOTAL and AGGREGATE read them anew.
+	shown map[string]bool
+	lines []formulaAt
 	// unshared are the formulas unsharing rewrote: excelize marks each
 	// one's result as text, so their results are stored again.
 	unshared map[cellKey]bool
@@ -118,8 +120,8 @@ type Editor struct {
 	rowLooks map[string]map[int]*rowLook
 	styledTo map[string]map[int]int
 
-	// shown is what View changed of what sheets hide and filter.
-	shown map[string]*shown
+	// views is what View changed of what sheets hide and filter.
+	views map[string]*shown
 	// edits counts the session's changes to contents; res are the results
 	// worked out as of resAt changes, and calcWB the workbook they were
 	// worked out in.
@@ -156,6 +158,7 @@ func OpenEditor(path string, create bool) (*Editor, error) {
 		if e.f, err = e.openExcelize(data); err != nil {
 			return nil, fmt.Errorf("%s: %w", path, err)
 		}
+		e.patches.noteAdvanced(e.wb)
 		for _, name := range slices.Sorted(maps.Keys(e.layouts)) {
 			l := e.layouts[name]
 			e.hasDrawings[name] = l.drawing
@@ -341,11 +344,13 @@ func (e *Editor) setFormula(sheet, cell, text string) error {
 	if err := e.f.SetCellDefault(sheet, cell, ""); err != nil {
 		return err
 	}
-	dynamic := dynamicFormula(stored)
+	dynamic := dynamicFormula(stored, sheet, e.definedAs)
+	if !dynamic {
+		stored = withoutAt(stored)
+	}
 	var opts []excelize.FormulaOpts
 	if dynamic {
-		t, ref := excelize.STCellFormulaTypeArray, cell
-		opts = append(opts, excelize.FormulaOpts{Type: &t, Ref: &ref})
+		opts = arrayOver(cell)
 	}
 	if err := e.f.SetCellFormula(sheet, cell, stored, opts...); err != nil {
 		return err
@@ -357,19 +362,6 @@ func (e *Editor) setFormula(sheet, cell, text string) error {
 		e.enteredArray(sheet, cell)
 	}
 	return nil
-}
-
-// dynamicFormula tells whether a formula is stored as a dynamic array
-// formula, as Excel 365 stores it: one returning an array, which spills,
-// or one computing over a range where older Excel reads one cell of it
-// (=SUM(IF(A2:A9>5,B2:B9))), which Excel 365 would otherwise read as
-// theirs.
-func dynamicFormula(stored string) bool {
-	if formula.Spills(stored) {
-		return true
-	}
-	array, _ := engine.ArrayUse(stored)
-	return array
 }
 
 func (e *Editor) wasDynamic(sheet, cell string) bool {
@@ -774,8 +766,7 @@ func (e *Editor) SetArray(sheet string, rg grid.Range, text string) error {
 	}
 	cell := grid.CellName(rg.R1, rg.C1)
 	e.noteFresh(sheet, rg.R1, rg.C1)
-	t, ref := excelize.STCellFormulaTypeArray, rg.String()
-	if err := e.f.SetCellFormula(sheet, cell, formula.ToFile(text), excelize.FormulaOpts{Type: &t, Ref: &ref}); err != nil {
+	if err := e.f.SetCellFormula(sheet, cell, formula.ToFile(text), arrayOver(rg.String())...); err != nil {
 		return err
 	}
 	e.patches.markCell(sheet, cell, false)
@@ -915,8 +906,7 @@ func (e *Editor) rewriteFormula(sheet string, row, col int, text string) error {
 		if err := e.f.SetCellDefault(sheet, cell, ""); err != nil {
 			return err
 		}
-		t, ref := excelize.STCellFormulaTypeArray, rg.String()
-		return e.f.SetCellFormula(sheet, cell, formula.ToFile(text), excelize.FormulaOpts{Type: &t, Ref: &ref})
+		return e.f.SetCellFormula(sheet, cell, formula.ToFile(text), arrayOver(rg.String())...)
 	}
 	if lay := e.layouts[sheet]; lay != nil {
 		if sp, ok := lay.spills[[2]int{row, col}]; ok {
@@ -926,8 +916,7 @@ func (e *Editor) rewriteFormula(sheet string, row, col int, text string) error {
 			if err := e.f.SetCellDefault(sheet, cell, ""); err != nil {
 				return err
 			}
-			t, ref := excelize.STCellFormulaTypeArray, sp.String()
-			if err := e.f.SetCellFormula(sheet, cell, formula.ToFile(text), excelize.FormulaOpts{Type: &t, Ref: &ref}); err != nil {
+			if err := e.f.SetCellFormula(sheet, cell, formula.ToFile(text), arrayOver(sp.String())...); err != nil {
 				return err
 			}
 			e.patches.markCell(sheet, cell, true)
