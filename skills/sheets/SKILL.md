@@ -75,8 +75,8 @@ reads give computed values, and it saves once, as one undo step.
    A command that changes the file ends with a `change:` report: cells
    written, values moved, new errors and unknowns, features lost, the
    lint. A value you did not mean to move, a new error or a feature lost
-   is a mistake to fix (or `sheets undo`). **Run the commands on its
-   `to finish:` lines**: they finish the edit.
+   is a mistake: fix it or `sheets undo`. **Run the commands on its
+   `to finish:` lines**: they finish it.
 2. Run `sheets check book.xlsx` (`sheets lint` without the results):
    errors, `#REF!`, formulas that break their column's pattern or are
    missing from rows, totals that leave out rows or count a total twice,
@@ -87,11 +87,11 @@ reads give computed values, and it saves once, as one undo step.
    (`#NAME?` in Excel otherwise).
 3. `sheets diff book.xlsx` shows what the last command changed, and
    `sheets undo book.xlsx` takes it back. For a whole change, whoever
-   made it, keep a copy first and run
+   made it, keep a copy and run
    `sheets check book.xlsx --against before.xlsx`: each moved value with
-   its cause; it fails on values moved without one and on charts,
+   its cause; it fails on values moved without one, and charts,
    validations or shapes lost. When a person gets the workbook
-   back, add `--receipt receipt.md` and hand them that: the report in
+   back, add `--receipt receipt.md` and hand it over: the report in
    Markdown, with before and after pictures of what changed.
 4. After formatting a sheet or adding a chart, look at it:
    `sheets render book.xlsx Sales` writes a PNG.
