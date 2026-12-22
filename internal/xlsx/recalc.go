@@ -793,6 +793,13 @@ func computeResults(st calcState) (calcResult, error) {
 				out.unsure = map[cellKey]bool{}
 			}
 			out.unsure[key], out.dropped[key] = true, why
+			// Where the edit took the formulas off and put them back (rows,
+			// columns), or the library drops the result (an empty text), it
+			// is stored again.
+			if v := f.staleRes; st.restore || st.unshared[key] || v.Kind == grid.Text && v.Text == "" {
+				v.Computed = true // as stored: an array keeps the rest of its result
+				store(f, v)
+			}
 			continue
 		}
 		if links && !ok && strings.Contains(why, "another workbook") {

@@ -197,8 +197,8 @@ func TestSearchPastBlanks(t *testing.T) {
 func TestUnusedFallback(t *testing.T) {
 	e := New(newBook(map[string]any{"A2": "5", "A3": "6", "A4": "7"}))
 	for f, known := range map[string]bool{
-		`SUMPRODUCT(IFERROR({1;2;3}*1,TEXT(1,"[$-41D]mmmm")))`:        true,
-		`SUMPRODUCT(IFERROR({1;#N/A;3}*1,TEXT(1,"[$-41D]mmmm")))`:     false,
+		`SUMPRODUCT(IFERROR({1;2;3}*1,TEXT(1,"[$-41D]mmmm")))`:           true,
+		`SUMPRODUCT(IFERROR({1;#N/A;3}*1,TEXT(1,"[$-41D]mmmm")))`:        false,
 		`SUMPRODUCT(IFNA(MATCH({5;6},{5;6;7},0),TEXT(1,"[$-41D]mmmm")))`: true,
 		`SUMPRODUCT(IFNA(MATCH({5;9},{5;6;7},0),TEXT(1,"[$-41D]mmmm")))`: false,
 	} {

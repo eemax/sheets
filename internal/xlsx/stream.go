@@ -783,15 +783,15 @@ func (s *StreamEditor) Evaluate(sheet string, row, col int) (grid.Cell, string, 
 	if s.res == nil {
 		return grid.Cell{}, "computed when the file is saved", false
 	}
+	if s.res.unsure[keyOf(sheet, row, col)] {
+		return grid.Cell{}, whenExcel(s.res.dropped[keyOf(sheet, row, col)]), false
+	}
 	if v, ok := s.res.results[strings.ToLower(sheet)][grid.CellName(row, col)]; ok {
 		note := s.res.dropped[keyOf(sheet, row, col)]
 		if v.Kind == grid.Empty {
 			note = whenExcel(note)
 		}
 		return v, note, v.Kind != grid.Empty
-	}
-	if s.res.unsure[keyOf(sheet, row, col)] {
-		return grid.Cell{}, whenExcel(s.res.dropped[keyOf(sheet, row, col)]), false
 	}
 	c := s.cellNow(sheet, row, col)
 	if c.Unprefixed {

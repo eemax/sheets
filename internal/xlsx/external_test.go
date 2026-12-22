@@ -50,6 +50,8 @@ func linkedParts(t *testing.T, cells map[string]string, calc string) []byte {
 			typ := ""
 			if strings.HasPrefix(stored, "#") {
 				typ = ` t="e"`
+			} else if strings.HasPrefix(stored, `"`) {
+				typ, stored = ` t="str"`, strings.Trim(stored, `"`)
 			}
 			if ok {
 				stored = "<v>" + stored + "</v>"
@@ -307,6 +309,87 @@ func TestStaleLinks(t *testing.T) {
 		// An edit of what they read recalculates them, as Excel would.
 		wantResults(t, resultsOf(t, edit(t, now, 1)), `B1=7 B2=3 B4=4 B6=#REF! B8=#REF! B12=? B13=3`)
 	})
+}
+
+// Rows and columns put in or taken out take every formula off and put it back
+// in the full editor (columns always go through it): the results that stay are
+// still there after one, an edit elsewhere and a fix.
+func TestStaleLinksLines(t *testing.T) {
+	cells := map[string]string{"B19": `=IF([1]!Sales[Units]>0,"","x")|""`}
+	kept := map[string]grid.Cell{"B19": {Kind: grid.Text}}
+	for ref, v := range linkedCells {
+		cells[ref] = v
+	}
+	for ref, n := range map[string]float64{"B2": 100, "B4": 101, "B6": 42, "B10": 1, "B12": 42, "B13": 100, "B15": 9, "B18": 47} {
+		kept[ref] = grid.Cell{Kind: grid.Number, Num: n}
+	}
+	data := linkedParts(t, cells, ` fullCalcOnLoad="1"`)
+	type editor interface {
+		fixEditor
+		InsertRows(string, int, int) error
+		DeleteRows(string, int, int) error
+		InsertCols(string, int, int) error
+		DeleteCols(string, int, int) error
+	}
+	for _, tt := range []struct {
+		name         string
+		edit         func(editor) error
+		rows, across int // how far the formulas move
+	}{
+		{"set", func(e editor) error { return e.Set("S", 33, 1, input.Parse("1", false)) }, 0, 0},
+		{"rows in below", func(e editor) error { return e.InsertRows("S", 30, 2) }, 0, 0},
+		{"rows in above", func(e editor) error { return e.InsertRows("S", 1, 2) }, 2, 0},
+		{"rows out", func(e editor) error { return e.DeleteRows("S", 30, 31) }, 0, 0},
+		{"rows in another sheet", func(e editor) error { return e.InsertRows("Rates", 9, 1) }, 0, 0},
+		{"columns in beside", func(e editor) error { return e.InsertCols("S", 8, 1) }, 0, 0},
+		{"columns in before", func(e editor) error { return e.InsertCols("S", 1, 1) }, 0, 1},
+		{"columns out", func(e editor) error { return e.DeleteCols("S", 8, 9) }, 0, 0},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			bothEditors(t, func(t *testing.T) {
+				do := func(data []byte, edit func(editor) error) []byte {
+					t.Helper()
+					path := filepath.Join(t.TempDir(), "l.xlsx")
+					must(t, os.WriteFile(path, data, 0o644))
+					var e editor
+					var err error
+					if os.Getenv("SHEETS_STREAM") == "never" {
+						e, err = OpenEditorData(path, data)
+					} else {
+						e, err = OpenAuto(path, data)
+					}
+					must(t, err)
+					defer e.Close()
+					must(t, edit(e))
+					out, err := e.Render()
+					must(t, err)
+					if _, why, ok := e.Evaluate("S", 6+tt.rows, 2+tt.across); ok || !strings.Contains(why, "another workbook") {
+						t.Errorf("B6 now: known %v, %q", ok, why)
+					}
+					return out
+				}
+				still := func(step string, data []byte) {
+					t.Helper()
+					wb, err := ReadBytes(data)
+					must(t, err)
+					for ref, want := range kept {
+						r, c, _ := grid.ParseCell(ref)
+						v := wb.Sheet("S").Get(r+tt.rows, c+tt.across)
+						if !v.Pending || staleOf(v) != want {
+							t.Errorf("%s: %s holds %+v, want %+v, not vouched for", step, ref, v, want)
+						}
+					}
+				}
+				now := do(data, tt.edit)
+				still("edited", now)
+				now = do(now, func(e editor) error { return e.Set("S", 36, 1, input.Parse("1", false)) })
+				still("then set", now)
+				if res := checkData(t, "l.xlsx", now); res.Data != nil {
+					t.Errorf("then fixed: %+v", res.Changes)
+				}
+			})
+		})
+	}
 }
 
 // The list of results a stamp leaves out fits a document property, and takes
