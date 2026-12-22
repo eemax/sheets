@@ -10,7 +10,7 @@ everything known that made Excel call a file corrupt (part 1), and the formulas
 
 | Asked | Excel answered | sheets agrees | sheets says unknown | differs |
 |---|---|---|---|---|
-| **9,469 formulas**, all 247 functions the engine has | desktop, and the web | 9,053 (95.6%) | 396 (4.2%) | **20 (0.2%)**, 2 causes, documented in part 3 |
+| **9,469 formulas**, all 247 functions the engine has | desktop, and the web | 9,056 (95.6%) | 393 (4.2%) | **20 (0.2%)**, 2 causes, documented in part 3 |
 | the first 2,708 of them, before the engine run | | 2,336 (86.3%) | 79 (2.9%) | 293 (10.8%), 42 causes |
 | **9,398 of them typed** with `set`, in both editors | desktop | 8,967 as Excel, kept the same way too | 404 | 27: those 20, 6 whose result hangs on the row they stand in, and one last digit |
 | **400 SpreadsheetBench workbooks**, 41,269 formulas | the web | 40,772 (98.8%; one of them close) | 390 (0.9%) | **6**, in one workbook, where desktop Excel agrees with sheets |
@@ -269,7 +269,7 @@ Every line of `internal/engine/testdata/excel/known.txt` is one of these.
 
 ## 4. What sheets says is unknown
 
-396 of the 9,469 cases, and 390 formulas of the corpus (it was 1,097).
+393 of the 9,469 cases, and 390 formulas of the corpus (it was 1,097).
 
 | Corpus formulas | Why | Why it stays |
 |---|---|---|
@@ -333,8 +333,28 @@ followed now, in both editors (`internal/xlsx/beyond.go`, `kept_links_test.go`):
 - **A result kept though out of date** (another workbook's table) is unknown to
   all that read it, by INDIRECT and OFFSET too, and stays in the file whatever
   else sheets cannot compute in it.
+- **A range whose end is worked out:** `=SUM(A1:INDEX(C:C,3))` hangs on every
+  cell the end may refer to.
+- **Rows shown or hidden, and sheets moved:** SUBTOTAL and AGGREGATE follow a
+  filter, an advanced one too, a row given a height, and names of names; a sum
+  over `Jan:Mar` follows a sheet moved into or out of it.
 - **The stamp** by which sheets knows its own results covers tables and the values
-  kept of other workbooks.
+  kept of other workbooks. An early one does not vouch for SUBTOTAL or AGGREGATE
+  in a workbook with hidden rows, which those builds got wrong.
+
+### The @ Excel shows
+
+A program that writes files for older Excel stores `=VLOOKUP(A:A,D:E,2,0)` as a
+plain formula, which takes one cell of A:A. Excel shows `=VLOOKUP(@A:A,D:E,2,0)`,
+and stores that text, typed, as it was. sheets shows and stores the same: 24 plain
+formulas as desktop Excel shows them, and 31 typed with an `@`
+(`excel-edits/shown-with-at`, `typed-with-at`). Of 60,066 plain formulas in 890
+workbooks, 1,829 are shown with one, and all but 7 are stored, typed as shown,
+as they were; those 7 compute over an array written out (`{"a","b"}`), for which
+there is no `@` (`TestShownTypesBack`).
+
+In an Excel table no array spills: `=B2:B3*2` typed there is `#SPILL!`
+(`excel-edits/array-in-table`).
 
 ## 5. Excel for the web is not desktop Excel
 
