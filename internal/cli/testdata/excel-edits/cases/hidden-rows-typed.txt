@@ -1,0 +1,15 @@
+# Totals over a folded group with a value typed in it, and a row inserted in it.
+book: internal/cli/testdata/excel-edits/books/groups.xlsx
+excel: set g to worksheet "G" of wb
+excel: set formula of range "J11" of g to "=SUBTOTAL(9,B1:B9)"
+excel: set formula of range "J12" of g to "=SUBTOTAL(109,B1:B9)"
+excel: set formula of range "J13" of g to "=AGGREGATE(9,4,B1:B9)"
+excel: set formula of range "J14" of g to "=AGGREGATE(9,5,B1:B9)"
+excel: group (range "3:8" of g)
+excel: show levels (outline object of g) row levels 1
+excel: set value of range "B4" of g to 100
+excel: insert into range (range "6:6" of g) shift shift down
+sheets: ["set", "BOOK", "G!J11", "=SUBTOTAL(9,B1:B9)", "G!J12", "=SUBTOTAL(109,B1:B9)", "G!J13", "=AGGREGATE(9,4,B1:B9)", "G!J14", "=AGGREGATE(9,5,B1:B9)"]
+sheets: ["rows", "group", "BOOK", "G!3:8", "--fold"]
+sheets: ["set", "BOOK", "G!B4", "100"]
+sheets: ["rows", "insert", "BOOK", "G!6"]

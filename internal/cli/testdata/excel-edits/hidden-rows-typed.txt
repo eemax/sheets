@@ -1,0 +1,136 @@
+# What desktop Excel does with the edit of this name in cases/, recorded by
+# scripts/oracle.sh record-edits. Never edit this file by hand (docs/excel-oracle.md):
+# the sum is of everything below it.
+sum	7ee8c13e6c14561b82c46cfe519c42b06a98849e721a2e46aa0b90b814b57459
+desktop	desktop Excel for Mac; 16.118 (build 1214); macOS en_US@rg=sezzzz, separators .,, currency $; 2026-12-22
+asked	d9e06c0a29853447
+after
+sheet G
+A1	"r1"
+B1	1
+C1	2
+D1	3
+E1	4
+F1	5
+H1	129	plain =SUM(B3:B9)
+A2	"r2"
+B2	2
+C2	4
+D2	6
+E2	8
+F2	10
+A3	"r3"
+B3	3
+C3	6
+D3	9
+E3	12
+F3	15
+A4	"r4"
+B4	100
+C4	8
+D4	12
+E4	16
+F4	20
+A5	"r5"
+B5	5
+C5	10
+D5	15
+E5	20
+F5	25
+A7	"r6"
+B7	6
+C7	12
+D7	18
+E7	24
+F7	30
+A8	"r7"
+B8	7
+C8	14
+D8	21
+E8	28
+F8	35
+A9	"r8"
+B9	8
+C9	16
+D9	24
+E9	32
+F9	40
+A10	"r9"
+B10	9
+C10	18
+D10	27
+E10	36
+F10	45
+A11	"r10"
+B11	10
+C11	20
+D11	30
+E11	40
+F11	50
+A12	"r11"
+B12	11
+C12	22
+D12	33
+E12	44
+F12	55
+J12	141	plain =SUBTOTAL(9,B1:B10)
+A13	"r12"
+B13	12
+C13	24
+D13	36
+E13	48
+F13	60
+J13	12	plain =SUBTOTAL(109,B1:B10)
+A14	"r13"
+B14	13
+C14	26
+D14	39
+E14	52
+F14	65
+J14	141	plain =AGGREGATE(9,4,B1:B10)
+A15	"r14"
+B15	14
+C15	28
+D15	42
+E15	56
+F15	70
+J15	12	plain =AGGREGATE(9,5,B1:B10)
+A16	"r15"
+B16	15
+C16	30
+D16	45
+E16	60
+F16	75
+A17	"r16"
+B17	16
+C17	32
+D17	48
+E17	64
+F17	80
+A18	"r17"
+B18	17
+C18	34
+D18	51
+E18	68
+F18	85
+A19	"r18"
+B19	18
+C19	36
+D19	54
+E19	72
+F19	90
+A20	"r19"
+B20	19
+C20	38
+D20	57
+E20	76
+F20	95
+A21	"r20"
+B21	20
+C21	40
+D21	60
+E21	80
+F21	100
+rows 3:5 level 1 hidden
+rows 6:6 level 1
+rows 7:9 level 1 hidden

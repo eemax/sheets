@@ -1,0 +1,12 @@
+# SUBTOTAL and AGGREGATE over rows a filter hides, rows hidden by hand, and both, after a value changes.
+book: internal/cli/testdata/excel-edits/books/hidden.xlsx
+excel: set value of range "B9" of worksheet "Filter" of wb to 1000
+excel: set value of range "B9" of worksheet "Both" of wb to 1000
+excel: set value of range "B9" of worksheet "Hand" of wb to 1000
+excel: set value of range "B9" of worksheet "Bare" of wb to 1000
+excel: set value of range "B9" of worksheet "Table" of wb to 1000
+sheets: ["set", "BOOK", "Filter!B9", "1000"]
+sheets: ["set", "BOOK", "Both!B9", "1000"]
+sheets: ["set", "BOOK", "Hand!B9", "1000"]
+sheets: ["set", "BOOK", "Bare!B9", "1000"]
+sheets: ["set", "BOOK", "Table!B9", "1000"]
