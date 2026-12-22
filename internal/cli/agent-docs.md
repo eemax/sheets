@@ -167,8 +167,9 @@ naming a table that does not exist is refused.
       new errors: Summary!A2 #DIV/0! (was 0.5)
       lint: error-value 0 → 1: Summary!A2: 1 cell shows #DIV/0!
 
-  A line before it says what look new cells took, and from where;
-  `formats:` lines name new cells whose number format is not their
+  A line before it says what look inserted rows and columns took, and from
+  where. New cells that look like their column are not named; `formats:`
+  lines name new cells whose number format is not their
   column's, and new rows that look like the header, with the command that
   gives them the data's look.
 
