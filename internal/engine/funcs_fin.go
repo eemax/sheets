@@ -284,6 +284,9 @@ func init() {
 		// one: #VALUE! where the first is none, #NUM! where a later one is
 		// not. The rate must be above 0, and no date before the first.
 		for _, v := range a[1:] {
+			if c.blankCell(v) {
+				return unsupported("XNPV of one blank cell is not worked out")
+			}
 			for i, x := range c.toArr(v).V {
 				switch {
 				case x.Kind == Error:

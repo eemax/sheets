@@ -662,12 +662,12 @@ func binop(op string, x, y Value) Value {
 	case "-":
 		return numOrErr(p - q)
 	case "*":
-		return numOrErr(p * q)
+		return numOrErr(flush(p * q))
 	case "/":
 		if q == 0 {
 			return errv(ErrDiv0)
 		}
-		return numOrErr(p / q)
+		return numOrErr(flush(p / q))
 	case "^":
 		return excelPow(p, q)
 	}

@@ -188,7 +188,7 @@ func init() {
 				}
 			}
 			t := c.toArr(a[1])
-			n := int(idx)
+			n := int(whole(idx))
 			width := t.Cols
 			if !vertical {
 				width = t.Rows
@@ -341,7 +341,7 @@ func init() {
 			return *err
 		}
 		// 1 to 4, and no other: ADDRESS(2,3,5) is #VALUE!.
-		if absNum = math.Floor(absNum); absNum < 1 || absNum > 4 {
+		if absNum = whole(absNum); absNum < 1 || absNum > 4 {
 			return errv(ErrValue)
 		}
 		// A relative row or column of R1C1 counts from the formula's cell,
@@ -350,7 +350,7 @@ func init() {
 		if r < 1 && !relRow || col < 1 && !relCol || r > grid.MaxRows || col > grid.MaxCols || r <= -grid.MaxRows || col <= -grid.MaxCols {
 			return errv(ErrValue)
 		}
-		ri, ci := int(r), int(col)
+		ri, ci := int(whole(r)), int(whole(col))
 		var s string
 		ab := int(absNum)
 		if a1 {
@@ -946,7 +946,7 @@ func indexFn(c *ctx, a []Value) Value {
 		if err != nil {
 			return *err
 		}
-		r = int(n)
+		r = int(whole(n))
 	}
 	if hasCol {
 		if colV.Kind == Error {
@@ -956,7 +956,7 @@ func indexFn(c *ctx, a []Value) Value {
 		if err != nil {
 			return *err
 		}
-		col = int(n)
+		col = int(whole(n))
 	}
 	if r < 0 || col < 0 {
 		return errv(ErrValue)

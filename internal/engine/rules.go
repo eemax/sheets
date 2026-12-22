@@ -22,8 +22,6 @@ const (
 	offsets
 	// emptyRefused: where it wants an array, an argument left empty is #VALUE!.
 	emptyRefused
-	// blankRefused: and so is one blank cell: SUMPRODUCT(D1,5) with D1 blank.
-	blankRefused
 )
 
 // omitted is the value of an argument left empty after a comma, or the error
@@ -98,7 +96,7 @@ func init() {
 		"PRODUCT", "CEILING.MATH", "FLOOR.MATH", "CEILING.PRECISE", "FLOOR.PRECISE", "ISO.CEILING",
 		"NETWORKDAYS.INTL", "WORKDAY.INTL", "ROW", "COLUMN")
 	set(errorsWhole, "VSTACK", "HSTACK", "TOCOL", "TOROW", "TAKE", "DROP", "SORT", "SORTBY", "UNIQUE", "CHOOSECOLS", "CHOOSEROWS")
-	set(emptyRefused|blankRefused, "SUMPRODUCT", "MODE", "MODE.SNGL", "CORREL", "PEARSON", "RSQ", "SLOPE", "INTERCEPT",
+	set(emptyRefused, "SUMPRODUCT", "MODE", "MODE.SNGL", "CORREL", "PEARSON", "RSQ", "SLOPE", "INTERCEPT",
 		"COVAR", "COVARIANCE.P", "COVARIANCE.S", "SUMXMY2", "SUMX2PY2", "SUMX2MY2")
 	set(emptyRefused, "FREQUENCY", "IRR", "MIRR", "ROWS", "COLUMNS", "LOOKUP")
 	set(toolpak, "XNPV", "XIRR")

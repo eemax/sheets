@@ -130,13 +130,6 @@ func (c *ctx) call(n *node) Value {
 			}
 		}
 	}
-	if s.rules&blankRefused != 0 {
-		for _, v := range vals {
-			if v.Kind == Ref && !isMulti(v) && c.scalar(v).Kind == Empty {
-				return errv(ErrValue)
-			}
-		}
-	}
 	for _, v := range vals {
 		if v.Kind == Error && (v.Str == ErrUnsupported || v.Str == ErrCycle) {
 			return c.fail(v)
@@ -421,7 +414,7 @@ func parity(v Value, want int) Value {
 	if err != nil {
 		return *err
 	}
-	return boolean(int64(math.Trunc(x))%2 == int64(want) || int64(math.Trunc(x))%2 == -int64(want))
+	return boolean(math.Abs(math.Mod(math.Trunc(x), 2)) == float64(want))
 }
 
 func rowCol(c *ctx, a []Value, row bool) Value {

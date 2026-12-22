@@ -219,6 +219,8 @@ func init() {
 		var kept []Value
 		for _, v := range a {
 			switch {
+			case c.blankCell(v):
+				return errv(ErrValue)
 			case isMissing(v):
 				return errv(ErrValue)
 			case v.Kind != Text && v.Kind != Bool:
