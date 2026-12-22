@@ -278,7 +278,7 @@ func (s *StreamEditor) typedCells(e *Editor) map[cellKey]*typedCell {
 	out := map[cellKey]*typedCell{}
 	for k, took := range s.typed {
 		if c := s.edits[k.sheet][[2]int{k.row, k.col}]; c != nil {
-			tc := &typedCell{took: took, v: c.v, fmts: c.fmts}
+			tc := &typedCell{was: s.own[k], took: took, v: c.v, fmts: c.fmts}
 			if sh := e.wb.Sheet(k.sheet); sh != nil {
 				tc.style, _ = e.styleAt(sh.Name, k.row, k.col)
 			}

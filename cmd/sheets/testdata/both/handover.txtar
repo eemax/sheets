@@ -1,0 +1,15 @@
+# Edits the streaming editor starts and the full one ends (a column typed
+# beside an Excel table; a row typed below one just written): what reads the
+# table reads the new cells too, and a cell's own look stays.
+fixture looks.xlsx
+exec sheets set looks.xlsx Sales!H8 '=SUM(Orders)' Sales!H9 '=SUM(Orders[Price])'
+cp looks.xlsx start.xlsx
+
+exec sheets set looks.xlsx Sales!E1 Extra Sales!E2 1000
+stdout '1 value moved'
+stdout '^moved: Sales!H8 '
+
+cp start.xlsx looks.xlsx
+exec sheets set looks.xlsx Sales!A5 again Sales!A6 new Sales!B6 1000
+stdout '3 values moved'
+stdout 'Sales!H9 48 → 1048'

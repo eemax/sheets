@@ -200,6 +200,7 @@ func (e *Editor) ExtendTable(sheet string, body grid.Range, n int) {
 	if err := e.lookAppended(sheet, body, n); err != nil {
 		e.warnings = append(e.warnings, "could not give the new rows their table's look: "+err.Error())
 	}
+	e.touchHanded(sheet, grid.Range{R1: body.R2 + 1, C1: body.C1, R2: body.R2 + n, C2: body.C2})
 	e.patches.rangeRewrites = append(e.patches.rangeRewrites, func(f string) string {
 		return formula.ExtendRangesIn(f, "", sheet, body.R2, body.R2+n, body.C1, body.C2)
 	})
@@ -231,6 +232,17 @@ func (e *Editor) ExtendTable(sheet string, body grid.Range, n int) {
 	}
 	if err := e.growRecords(sheet, body, n); err != nil {
 		e.warnings = append(e.warnings, "could not extend recorded styling: "+err.Error())
+	}
+}
+
+// touchHanded takes the cells of r that the streaming editor wrote before
+// handing over as written now, as an Excel table takes them in: only from
+// then on does what reads the table read them.
+func (e *Editor) touchHanded(sheet string, r grid.Range) {
+	for k, name := range e.handed {
+		if k.sheet == strings.ToLower(sheet) && r.Contains(k.row, k.col) {
+			e.touch(name, k.row, k.col)
+		}
 	}
 }
 
@@ -479,9 +491,10 @@ func (e *Editor) nameColumns(t tableNow, data []byte) ([]byte, error) {
 }
 
 // encodeColumnName writes line breaks and tabs the way Excel stores them
-// in table column names, and text that would read as such an escape.
+// in table column names, control characters, and text that would read as
+// such an escape.
 func encodeColumnName(s string) string {
-	return strings.NewReplacer("\r", "_x000d_", "\n", "_x000a_", "\t", "_x0009_").Replace(escapeEscapes(s))
+	return strings.NewReplacer("\r", "_x000d_", "\n", "_x000a_", "\t", "_x0009_").Replace(ooxmlText(s))
 }
 
 // namedInFormulas is a stored column name as formulas write it: text that

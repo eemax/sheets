@@ -418,7 +418,8 @@ func (s *StreamEditor) typedNow(sheet string, row, col int) (input.Value, bool) 
 	return input.Value{}, false
 }
 
-// growAll is Editor.growAll; errUpgrade where a table takes in a column.
+// growAll is Editor.growAll; errUpgrade where a table takes in a column, or
+// a row below one written in this session.
 func (s *StreamEditor) growAll() error {
 	for _, sh := range s.wb.Sheets {
 		if len(s.edits[strings.ToLower(sh.Name)]) == 0 {
@@ -430,6 +431,11 @@ func (s *StreamEditor) growAll() error {
 			}
 		}
 		err := growTables(s, sh.Name, func(body grid.Range, n int) error {
+			for pos := range s.edits[strings.ToLower(sh.Name)] {
+				if pos[0] == body.R2 && pos[1] >= body.C1 && pos[1] <= body.C2 {
+					return errUpgrade // the look handed down is not the file's
+				}
+			}
 			s.ExtendTable(sh.Name, body, n)
 			op := s.ops[len(s.ops)-1]
 			for k, cells := range s.edits {

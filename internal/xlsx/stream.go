@@ -97,6 +97,7 @@ type StreamEditor struct {
 	specs    map[string]map[int]*rowSpec
 	appended map[string]grid.Range
 	typed    map[cellKey]int
+	own      map[cellKey]int // of those, the style the file gave it
 	wrote    int
 }
 

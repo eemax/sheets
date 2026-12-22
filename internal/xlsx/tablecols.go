@@ -182,6 +182,11 @@ func (e *Editor) AddTableColumn(table, name, before, text string) (TableColumn, 
 			}
 		}
 	}
+	if last < t.ref.R2 {
+		if err := e.setPlain(t.sheet, grid.Range{R1: last + 1, C1: col, R2: t.ref.R2, C2: col}); err != nil {
+			return TableColumn{}, err
+		}
+	}
 	res := TableColumn{Table: t.name, Range: grid.FormatRef(t.sheet, t.ref), Moved: moved,
 		Column: grid.FormatRef(t.sheet, grid.Range{R1: t.ref.R1, C1: col, R2: t.ref.R2, C2: col})}
 	res.Bare = !looked && !plain
@@ -916,6 +921,7 @@ func (e *Editor) growBeside(sheet string) error {
 		if err := e.rebase(i, len(t.columns), n, ""); err != nil {
 			return err
 		}
+		e.touchHanded(sheet, grid.Range{R1: t.ref.R1, C1: t.ref.C2 + 1, R2: t.ref.R2, C2: t.ref.C2 + n})
 		t.ref.C2 += n
 		e.note(fmt.Sprintf("Excel table %s took in the %s right of it, as in Excel: it is now %s", t.name, map[bool]string{true: "column", false: countOf(n, "column")}[n == 1], t.ref))
 	}

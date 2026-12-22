@@ -246,8 +246,14 @@ func (e *Editor) lastRow(sheet string) int {
 
 // setPlain gives the cells of r no look, where their row or column has one.
 func (e *Editor) setPlain(sheet string, r grid.Range) error {
-	for row := r.R1; row <= min(r.R2, e.lastRow(sheet)); row++ {
-		for col := r.C1; col <= min(r.C2, e.used(sheet).C2); col++ {
+	if r.Rows() > 10000 { // whole columns, whole rows: as far as the sheet goes
+		r.R2 = min(r.R2, e.lastRow(sheet))
+	}
+	if r.Cols() > 1000 {
+		r.C2 = min(r.C2, e.used(sheet).C2)
+	}
+	for row := r.R1; row <= r.R2; row++ {
+		for col := r.C1; col <= r.C2; col++ {
 			if id, err := e.styleAt(sheet, row, col); err != nil || id == 0 {
 				if err != nil {
 					return err

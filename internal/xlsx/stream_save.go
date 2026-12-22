@@ -796,7 +796,7 @@ func (s *StreamEditor) cellFormats(stylesPart, themePart string) (map[string]*ne
 		looks[k] = append(looks[k], styled{l, areas})
 	}
 	out := map[string]*newLooks{}
-	s.typed, s.looks, s.took = map[cellKey]int{}, nil, nil
+	s.typed, s.own, s.looks, s.took = map[cellKey]int{}, map[cellKey]int{}, nil, nil
 	var sb *styleBook
 	fail := func(err error) (map[string]*newLooks, *styleBook, error) {
 		if sb != nil {
@@ -960,8 +960,9 @@ func (s *StreamEditor) cellFormats(stylesPart, themePart string) (map[string]*ne
 			start[pos] = id
 			if e.fresh {
 				took := -1
+				s.own[cellKey{k, pos[0], pos[1]}] = id
 				if specs[pos[0]] != nil {
-					if id != 0 {
+					if id != 0 && (ok || r == 0) { // else its own, as the file had it
 						took = id
 					}
 				} else if id == 0 {
