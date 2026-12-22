@@ -293,10 +293,14 @@ func (g *gen) blockAndFree(s *grid.Sheet) string {
 	in := r + 1 + g.rng.IntN(2) // the row of what is in the way
 	at := func(r, c int) string { return words.Quote(cell(s, r, c)) }
 	down := pick(g, []string{`B2:B4*2`, `A2:A4&"!"`, `IF(B2:B4>3,"",B2:B4)`, `IF(B2:B4>0,"","")`})
-	lines := []string{
-		"set " + at(r, c) + " " + words.Quote(marked(Dynamic, down)[0]),
-		"set " + at(in, c) + " 5",
+	array := "set " + at(r, c) + " " + words.Quote(marked(Dynamic, down)[0])
+	if g.chance(0.4) {
+		// Merged cells are in the way, and unmerged, by each way there is.
+		over := words.Quote(ref(s, grid.Range{R1: in, C1: c, R2: in, C2: c + 1}))
+		free := pick(g, []string{"style " + over + " unmerge", "clear " + over + " --format", "clear " + over + " --all"})
+		return "style " + over + " merge\n" + array + "\n" + free + "\n"
 	}
+	lines := []string{array, "set " + at(in, c) + " 5"}
 	switch g.rng.IntN(4) {
 	case 0:
 		lines = append(lines, "rows delete "+words.Quote(fmt.Sprintf("%s!%d:%d", s.Name, in, in)))

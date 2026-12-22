@@ -129,7 +129,7 @@ result, so it is what a fix should give.
 | **intersection-kept** | a script inserts a row above `=Data!B2:B3*2` | reads its new row: 2 | keeps the old row's 6, both editors when nothing else computes it |
 | **stream-note-prefix** | insert a row below a note | the note stays | **fixed** (part 1) |
 | **sheet-copy-note** | copy a sheet with a note, edit the copy | both sheets have the note | **fixed** (part 1) |
-| **spill-stays-blocked** (new) | what blocks an array goes, by a clear, a row or column deleted or inserted, another array shrinking, or an unmerge | it spills again, over results that are empty texts too (`excel-edits/spill-again-*`) | **fixed**; it stayed `#SPILL!`, but for a clear with no empty text in the results |
+| **spill-stays-blocked** (new) | what blocks an array goes, by a clear, a row or column deleted or inserted, another array shrinking, or an unmerge (clearing the formats of merged cells unmerges them) | it spills again, over results that are empty texts too (`excel-edits/spill-again-*`) | **fixed**; it stayed `#SPILL!`, but for a clear with no empty text in the results |
 | **spill-into-merge** | a dynamic array above a merged range | `#SPILL!`; the merge keeps its text | **fixed**; the merge's text was overwritten |
 
 - **Half of table-header-renamed is right:** Excel does rename the other

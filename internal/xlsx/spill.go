@@ -321,14 +321,20 @@ func (e *Editor) eachBlocked(only string, fn func(sheet string, at [2]int)) {
 	}
 }
 
-// mergesChanged has the arrays that cells merged or unmerged in r may block,
-// or no longer block, worked out again.
-func (e *Editor) mergesChanged(sheet string, r grid.Range) {
+// mergesChanged is called where merges are made or undone, once for all of them
+// (it can cost a pass over the workbook): it forgets the merges read, and has
+// the arrays rs may block, or no longer block, worked out again. A merge pasted
+// or moved needs none: neither is let onto an array's results.
+func (e *Editor) mergesChanged(sheet string, rs ...grid.Range) {
+	if len(rs) == 0 {
+		return
+	}
+	e.dropMerges()
 	mark := func(a [2]int) { e.mustRecompute(sheet, a[0], a[1]) }
 	e.eachBlocked(sheet, func(_ string, a [2]int) { mark(a) })
 	if lay := e.layouts[sheet]; lay != nil {
 		for a, rg := range lay.spills {
-			if !rg.Intersect(r).Empty() {
+			if overlaps([]grid.Range{rg}, rs) {
 				mark(a)
 			}
 		}

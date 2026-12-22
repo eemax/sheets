@@ -389,7 +389,8 @@ They judge files, never a command's output text.
    seen, so one left behind is a finding, and so is a `#SPILL!` that outlived
    what blocked it. The log counts the arrays judged. Edits at random hardly
    ever type an array, block it and free it in turn, so some `do` batches do
-   just that (`blockAndFree`), with empty texts in half of the arrays.
+   just that (`blockAndFree`), with a value or a merge in the way, and empty
+   texts in half of the arrays.
 
 A command that panics is reported as `panic`, since nothing after it can be
 judged, and so is a panic in judging the files it saved. One that does not

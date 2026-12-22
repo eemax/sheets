@@ -587,15 +587,17 @@ func (e *Editor) clearFormats(sheet string, r grid.Range) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	var gone []grid.Range
 	for _, m := range ms {
 		mr, err := grid.ParseRange(m.GetStartAxis() + ":" + m.GetEndAxis())
 		if err == nil && !mr.Intersect(r).Empty() {
 			if err := e.f.UnmergeCell(sheet, m.GetStartAxis(), m.GetEndAxis()); err != nil {
 				return nil, err
 			}
-			e.dropMerges()
+			gone = append(gone, mr)
 		}
 	}
+	e.mergesChanged(sheet, gone...)
 	cfs, err := e.CondFormats(sheet)
 	if err != nil {
 		return nil, err
@@ -959,16 +961,17 @@ func (e *Editor) unmergeIn(sheet string, r grid.Range) error {
 	if err != nil {
 		return err
 	}
+	var gone []grid.Range
 	for _, m := range ms {
 		mr, err := grid.ParseRange(m.GetStartAxis() + ":" + m.GetEndAxis())
 		if err == nil && within([]grid.Range{mr}, r) {
 			if err := e.f.UnmergeCell(sheet, m.GetStartAxis(), m.GetEndAxis()); err != nil {
 				return err
 			}
-			e.dropMerges()
-			e.mergesChanged(sheet, mr)
+			gone = append(gone, mr)
 		}
 	}
+	e.mergesChanged(sheet, gone...)
 	return nil
 }
 
