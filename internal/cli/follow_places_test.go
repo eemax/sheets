@@ -85,6 +85,26 @@ func placesBook(t *testing.T) []byte {
 	return mustRead(t, filepath.Join("..", "xlsx", "testdata", "follow", "more.xlsx"))
 }
 
+var whatIfTable = regexp.MustCompile(`<f t="dataTable"[^>]*/>`)
+
+// streamed is a workbook as the streaming editor takes it: a what-if data
+// table hands every edit of rows to the full one.
+func streamed(t *testing.T, data []byte) []byte {
+	t.Helper()
+	parts, order := partsOf(t, data)
+	parts["xl/worksheets/sheet1.xml"] = whatIfTable.ReplaceAllString(parts["xl/worksheets/sheet1.xml"], "")
+	return zipOf(t, parts, order)
+}
+
+// didStream fails when the full editor made a file that is to test the
+// streaming one: excelize writes true where Excel writes 1.
+func didStream(t *testing.T, e followEdit, data []byte) {
+	t.Helper()
+	if parts, _ := partsOf(t, data); e.lines && !e.cols && strings.Contains(parts["xl/worksheets/sheet1.xml"], `="true"`) {
+		t.Error("the streaming editor handed this edit over")
+	}
+}
+
 var (
 	cornersText = regexp.MustCompile(`^c(\d+),r(\d+)(?:,c(\d+),r(\d+))?$`)
 	anchorLine  = regexp.MustCompile(`^anchor (\w+) ?(\w*) ("[^"]*") (.*)$`)
@@ -316,7 +336,7 @@ func (e followEdit) want(table map[string]placeRow, p cellPlace) (cellPlace, boo
 	}
 	home := was
 	switch p.key {
-	case "worksheetSource@ref":
+	case "worksheetSource@ref", "rangeSet@ref":
 		home = "Data"
 	case "brk@id":
 		return e.pageBreak(p, home)
@@ -464,7 +484,9 @@ func TestFollowPlaces(t *testing.T) {
 	table := placeTable(t)
 	data := placesBook(t)
 	sheets := []string{"Data", "Other", "Fil", "P", "Led", "Tab"}
+	books := map[string][]byte{"never": data, "always": streamed(t, data)}
 	was := placesOf(t, data, sheets)
+	places := map[string][]cellPlace{"never": was, "always": placesOf(t, books["always"], sheets)}
 	tried := map[string]bool{}
 	for _, p := range was {
 		for _, k := range []string{p.key, p.readsKey} {
@@ -483,15 +505,18 @@ func TestFollowPlaces(t *testing.T) {
 			t.Run(e.name+"/"+ed, func(t *testing.T) {
 				t.Setenv("SHEETS_STREAM", ed)
 				p := filepath.Join(t.TempDir(), "book.xlsx")
-				writeText(t, p, string(data))
+				writeText(t, p, string(books[ed]))
 				cmd := slices.Clone(e.cmd)
 				cmd[slices.Index(cmd, "BOOK")] = p
 				said, code := runCLI("", cmd...)
 				if code != 0 {
 					t.Fatal(said)
 				}
+				if ed == "always" {
+					didStream(t, e, mustRead(t, p))
+				}
 				var want []cellPlace
-				for _, w := range was {
+				for _, w := range places[ed] {
 					now, ok := e.want(table, w)
 					if ok {
 						want = append(want, now)

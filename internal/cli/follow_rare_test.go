@@ -1,0 +1,219 @@
+package cli
+
+import (
+	"archive/zip"
+	"bytes"
+	"html"
+	"io"
+	"path"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// rarePlace is a place Excel for Mac does not write, put in the workbook of
+// TestFollowPlaces: text goes in before the first of `before` in part, or is
+// a part of its own (before ""), and at finds what it says.
+type rarePlace struct {
+	key, home, value   string
+	part, before, text string
+	at                 string
+}
+
+const (
+	x14Ns   = `xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main" xmlns:xm="http://schemas.microsoft.com/office/excel/2006/main"`
+	msRel   = "http://schemas.microsoft.com/office/"
+	openRel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/"
+)
+
+var rarePlaces = []rarePlace{
+	{"controlPr@linkedCell", "Data", "C5", "xl/worksheets/sheet1.xml", "</controls>",
+		`<control shapeId="1031" name="ComboBox1"><controlPr defaultSize="0" autoLine="0" linkedCell="C5" listFillRange="Data!A6:A9"><anchor moveWithCells="1"><from><xdr:col>16</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>8</xdr:row><xdr:rowOff>0</xdr:rowOff></from><to><xdr:col>17</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>9</xdr:row><xdr:rowOff>0</xdr:rowOff></to></anchor></controlPr></control>`,
+		`ComboBox1"><controlPr[^>]*linkedCell="([^"]*)"`},
+	{"controlPr@listFillRange", "Data", "Data!A6:A9", "", "", "", `listFillRange="([^"]*)"`},
+	{"controlPr@linkedCell", "Other", "Data!C5", "xl/worksheets/sheet2.xml", "</controls>",
+		`<control shapeId="2031" name="ListBox1"><controlPr defaultSize="0" linkedCell="Data!C5"/></control>`, `ListBox1"><controlPr[^>]*linkedCell="([^"]*)"`},
+	{"formControlPr@fmlaRange", "Data", "$A$6:$A$9", "xl/ctrlProps/ctrlProp1.xml", ` fmlaLink=`, ` fmlaRange="$A$6:$A$9"`, `fmlaRange="([^"]*)"`},
+	{"formControlPr@fmlaGroup", "Data", "$C$7", "xl/ctrlProps/ctrlProp1.xml", ` fmlaLink=`, ` fmlaGroup="$C$7"`, `fmlaGroup="([^"]*)"`},
+	{"FmlaRange", "Data", "$A$6:$A$9", "xl/drawings/vmlDrawing1.vml", `<x:FmlaLink>`, `<x:FmlaRange>$A$6:$A$9</x:FmlaRange>`, `<x:FmlaRange>([^<]*)<`},
+	{"FmlaGroup", "Data", "$C$7", "xl/drawings/vmlDrawing1.vml", `<x:FmlaLink>`, `<x:FmlaGroup>$C$7</x:FmlaGroup>`, `<x:FmlaGroup>([^<]*)<`},
+	{"cellSmartTags@r", "Data", "B8", "xl/worksheets/sheet1.xml", "<drawing ", `<smartTags><cellSmartTags r="B8"><cellSmartTag type="0"/></cellSmartTags></smartTags>`, `<cellSmartTags r="([^"]*)"`},
+	{"webPublishItem@sourceRef", "Data", "B5:D6", "xl/worksheets/sheet1.xml", "<extLst>",
+		`<webPublishItems count="1"><webPublishItem id="1" divId="d" sourceType="range" sourceRef="B5:D6" destinationFile="p.htm"/></webPublishItems>`, `sourceRef="([^"]*)"`},
+	{"scenarios@sqref", "Data", "G5", "xl/worksheets/sheet1.xml", ` current="0"`, ` sqref="G5"`, `<scenarios[^>]*sqref="([^"]*)"`},
+	{"cfvo@val", "Data", "$B$7", "xl/worksheets/sheet1.xml", "<dataValidations ",
+		`<conditionalFormatting sqref="S20"><cfRule type="colorScale" priority="9"><colorScale><cfvo type="min"/><cfvo type="formula" val="$B$7"/><color rgb="FFFF0000"/><color rgb="FF00FF00"/></colorScale></cfRule></conditionalFormatting>`,
+		`<cfvo type="formula" val="([^"]*)"`},
+	{"webExtension", "Data", "Data!$C$6:$C$9", "xl/worksheets/sheet1.xml", "</extLst>",
+		`<ext uri="{F7C9EE02-42E1-4005-9D12-6889AFFD525C}" xmlns:x15="http://schemas.microsoft.com/office/spreadsheetml/2010/11/main"><x15:webExtensions xmlns:xm="http://schemas.microsoft.com/office/excel/2006/main"><x15:webExtension appRef="{11111111-2222-3333-4444-555555555555}"><xm:f>Data!$C$6:$C$9</xm:f></x15:webExtension></x15:webExtensions></ext>`,
+		`<x15:webExtension [^>]*><xm:f>([^<]*)<`},
+	{"sqref15", "Data", "Data!$B$2:$B$10", "xl/charts/chart1.xml", "</c:lineChart>",
+		`<c:extLst><c:ext uri="{02D57815-91ED-43cb-92C2-25804820EDAC}" xmlns:c15="http://schemas.microsoft.com/office/drawing/2012/chart"><c15:filteredLineSeries><c15:ser><c:idx val="1"/><c:order val="1"/><c:val><c:numRef><c:extLst><c:ext uri="{02D57815-91ED-43cb-92C2-25804820EDAC}"><c15:formulaRef><c15:sqref>Data!$B$2:$B$10</c15:sqref></c15:formulaRef></c:ext></c:extLst></c:numRef></c:val></c15:ser></c15:filteredLineSeries></c:ext></c:extLst>`,
+		`<c15:sqref>([^<]*)<`},
+	{"cameraTool@cellRange", "Data", "Data!$B$5:$C$6", "xl/drawings/drawing1.xml", "</xdr:wsDr>",
+		`<xdr:twoCellAnchor editAs="absolute"><xdr:from><xdr:col>20</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>20</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:to><xdr:col>21</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>21</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to><xdr:pic><xdr:nvPicPr><xdr:cNvPr id="99" name="Camera"/><xdr:cNvPicPr><a:extLst><a:ext uri="{84589F7E-364E-4C9E-8A38-B11213B215E9}"><a14:cameraTool xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main" cellRange="Data!$B$5:$C$6" spid="_x0000_s1099"/></a:ext></a:extLst></xdr:cNvPicPr></xdr:nvPicPr><xdr:spPr/></xdr:pic><xdr:clientData/></xdr:twoCellAnchor>`,
+		`cellRange="([^"]*)"`},
+	{"parameter@cell", "(workbook)", "Data!$C$5", "xl/connections.xml", "",
+		`<connections xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><connection id="1" name="q" type="1" refreshedVersion="6"><dbPr connection="DSN=x" command="select ?"/><parameters count="1"><parameter name="p" parameterType="cell" refreshOnChange="1" cell="Data!$C$5"/></parameters></connection></connections>`,
+		`parameterType="cell"[^>]* cell="([^"]*)"`},
+	{"singleXmlCell@r", "Data", "B8", "xl/tables/tableSingleCells1.xml", "",
+		`<singleXmlCells xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><singleXmlCell id="9" r="B8" connectionId="0"><xmlCellPr id="1" uniqueName="u"><xmlPr mapId="1" xpath="/a/b" xmlDataType="string"/></xmlCellPr></singleXmlCell></singleXmlCells>`,
+		`<singleXmlCell [^>]*\br="([^"]*)"`},
+	{"nsvFilter@ref", "Data", "A5:D9", "xl/namedSheetViews/namedSheetView1.xml", "",
+		`<namedSheetViews xmlns="http://schemas.microsoft.com/office/spreadsheetml/2019/namedsheetviews"><namedSheetView name="View1" id="{11111111-2222-3333-4444-555555555556}"><nsvFilter filterId="{11111111-2222-3333-4444-555555555557}" ref="A5:D9"/></namedSheetView></namedSheetViews>`,
+		`<nsvFilter [^>]*\bref="([^"]*)"`},
+	{"rangeSet@ref", "P", "A5:D10", "xl/pivotCache/pivotCacheDefinition1.xml", `<worksheetSource `,
+		`<consolidation autoPage="0"><rangeSets count="1"><rangeSet ref="A5:D10" sheet="Data"/></rangeSets></consolidation>`, `<rangeSet [^>]*\bref="([^"]*)"`},
+}
+
+// rareLinks are the relationships that lead to the parts put in.
+var rareLinks = map[string]string{
+	"xl/worksheets/_rels/sheet1.xml.rels": `<Relationship Id="rId71" Type="` + openRel + `tableSingleCells" Target="../tables/tableSingleCells1.xml"/><Relationship Id="rId72" Type="` + msRel + `2019/04/relationships/namedSheetView" Target="../namedSheetViews/namedSheetView1.xml"/>`,
+	"xl/_rels/workbook.xml.rels":          `<Relationship Id="rId71" Type="` + openRel + `connections" Target="connections.xml"/>`,
+	"[Content_Types].xml": `<Override PartName="/xl/connections.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.connections+xml"/>` +
+		`<Override PartName="/xl/tables/tableSingleCells1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.tableSingleCells+xml"/>` +
+		`<Override PartName="/xl/namedSheetViews/namedSheetView1.xml" ContentType="application/vnd.ms-excel.namedsheetviews+xml"/>`,
+}
+
+func rareBook(t *testing.T) []byte {
+	t.Helper()
+	parts, order := partsOf(t, placesBook(t))
+	for name, links := range rareLinks {
+		end := "</Relationships>"
+		if name == "[Content_Types].xml" {
+			end = "</Types>"
+		}
+		parts[name] = strings.Replace(parts[name], end, links+end, 1)
+	}
+	for _, p := range rarePlaces {
+		switch {
+		case p.text == "":
+		case p.before == "":
+			parts[p.part] = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` + p.text
+			order = append(order, p.part)
+		case !strings.Contains(parts[p.part], p.before):
+			t.Fatalf("%s: no %s in %s", p.key, p.before, p.part)
+		default:
+			parts[p.part] = strings.Replace(parts[p.part], p.before, p.text+p.before, 1)
+		}
+	}
+	return zipOf(t, parts, order)
+}
+
+func zipOf(t *testing.T, parts map[string]string, order []string) []byte {
+	t.Helper()
+	var out bytes.Buffer
+	w := zip.NewWriter(&out)
+	for _, name := range order {
+		x, err := w.Create(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		io.WriteString(x, parts[name])
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return out.Bytes()
+}
+
+func partsOf(t *testing.T, data []byte) (parts map[string]string, order []string) {
+	t.Helper()
+	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	parts = map[string]string{}
+	for _, f := range zr.File {
+		r, err := f.Open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := io.ReadAll(r)
+		r.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		parts[f.Name] = string(b)
+		order = append(order, f.Name)
+	}
+	return parts, order
+}
+
+// reachable are the parts something leads to: excelize leaves some of a sheet
+// deleted behind, which no program reads.
+func reachable(parts map[string]string) map[string]bool {
+	out := map[string]bool{}
+	var walk func(part string)
+	walk = func(part string) {
+		if out[part] || parts[part] == "" {
+			return
+		}
+		out[part] = true
+		dir := path.Dir(part)
+		for _, m := range regexp.MustCompile(` Target="([^"]*)"`).FindAllStringSubmatch(parts[path.Join(dir, "_rels", path.Base(part)+".rels")], -1) {
+			to, whole := strings.CutPrefix(m[1], "/")
+			if !whole {
+				to = path.Join(dir, to)
+			}
+			walk(to)
+		}
+	}
+	walk("xl/workbook.xml")
+	return out
+}
+
+// The places few workbooks have do what the table says too, after the edits
+// that move, rename or delete, in both editors.
+func TestFollowRarePlaces(t *testing.T) {
+	table := placeTable(t)
+	data := rareBook(t)
+	books := map[string][]byte{"never": data, "always": streamed(t, data)}
+	t.Setenv("SHEETS_UNDO", "off")
+	for _, e := range followEdits() {
+		if e.text == nil {
+			continue
+		}
+		for _, ed := range []string{"always", "never"} {
+			t.Run(e.name+"/"+ed, func(t *testing.T) {
+				t.Setenv("SHEETS_STREAM", ed)
+				p := filepath.Join(t.TempDir(), "book.xlsx")
+				writeText(t, p, string(books[ed]))
+				cmd := slices.Clone(e.cmd)
+				cmd[slices.Index(cmd, "BOOK")] = p
+				if said, code := runCLI("", cmd...); code != 0 {
+					t.Fatal(said)
+				}
+				if ed == "always" {
+					didStream(t, e, mustRead(t, p))
+				}
+				parts, order := partsOf(t, mustRead(t, p))
+				var all strings.Builder
+				reached := reachable(parts)
+				for _, name := range order {
+					if reached[name] {
+						all.WriteString(parts[name])
+					}
+				}
+				for _, r := range rarePlaces {
+					row, ok := table[r.key]
+					if !ok {
+						t.Fatalf("%s is in no row of docs/what-follows.md", r.key)
+					}
+					want, there := e.want(table, cellPlace{home: r.home, key: r.key, value: r.value})
+					got := regexp.MustCompile(r.at).FindStringSubmatch(all.String())
+					switch {
+					case !there && got != nil:
+						t.Errorf("%s (%s): there is %q, its cells gone", r.key, row.becomes, got[1])
+					case there && got == nil:
+						t.Errorf("%s: missing, want %q", r.key, want.value)
+					case there && html.UnescapeString(got[1]) != want.value:
+						t.Errorf("%s: %q, want %q", r.key, html.UnescapeString(got[1]), want.value)
+					}
+				}
+			})
+		}
+	}
+}

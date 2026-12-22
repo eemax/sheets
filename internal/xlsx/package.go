@@ -79,6 +79,8 @@ type patches struct {
 	// follow.go). nil for a new workbook.
 	follow map[string]*follower
 	sorted map[string]sortedFilter
+	// opened is the file as opened, for what excelize does not keep of it.
+	opened []byte
 	book   follower
 }
 
@@ -398,6 +400,7 @@ func serialize(f *excelize.File, pt *patches) ([]byte, error) {
 		if was, ok := pt.sorted[sheet]; ok && !pt.noFilter[sheet] {
 			b = pt.follow[sheet].resorted(b, was)
 		}
+		b = pt.wholeTags(b, sheet)
 		if w := pt.follow[sheet]; w != nil && len(w.steps) > 0 {
 			b = w.sheet(b)
 		}

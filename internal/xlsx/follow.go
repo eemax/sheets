@@ -237,6 +237,8 @@ var (
 	manualBreak  = regexp.MustCompile(`\sman="(?:1|true)"`)
 	scenarioEl   = element("scenario")
 	inputCellsEl = element("inputCells")
+	scenariosEl  = regexp.MustCompile(`(?s)<scenarios\b[^>]*>.*?</scenarios>`)
+	openTags     = regexp.MustCompile(`<[^/!?][^>]*>`)
 	webExtEl     = element("webExtension")
 	controlTag   = regexp.MustCompile(`<controlPr\b[^>]*>`)
 	cellsAnchor  = regexp.MustCompile(`(?s)<anchor\b[^>]*>.*?</anchor>`)
@@ -344,6 +346,19 @@ func (w *follower) tail(t []byte) []byte {
 			return tag
 		})
 	}
+	// Which scenario is chosen is told by its place among those left.
+	t = scenariosEl.ReplaceAllFunc(t, func(el []byte) []byte {
+		open, n := openTag.Find(el), len(scenarioEl.FindAll(el, -1))
+		now := open
+		for _, a := range []string{"current", "show"} {
+			if v, ok := attrOf(now, a); ok {
+				if i, err := strconv.Atoi(v); err == nil && i >= n {
+					now = setAttrOf(now, a, "0")
+				}
+			}
+		}
+		return append(bytes.Clone(now), el[len(open):]...)
+	})
 	t = dataRefTag.ReplaceAllFunc(t, w.source)
 	t = webExtEl.ReplaceAllFunc(t, w.xmFormulas)
 	t = controlTag.ReplaceAllFunc(t, func(tag []byte) []byte {
@@ -849,6 +864,7 @@ func (e *Editor) follow(s followStep) {
 func (e *Editor) startFollowing(data []byte) {
 	e.patches.follow = map[string]*follower{}
 	e.patches.sorted = sortedFilters(data, e.wb)
+	e.patches.opened = data
 	for _, name := range e.f.GetSheetList() {
 		e.patches.follow[name] = &follower{home: name}
 	}
@@ -917,6 +933,38 @@ func sortedFilters(data []byte, wb *grid.Workbook) map[string]sortedFilter {
 		}
 	}
 	return out
+}
+
+// bareTag are the elements whose own attributes excelize drops: which scenario
+// was shown and the cells of its results, how data is consolidated.
+var bareTag = regexp.MustCompile(`<(scenarios|dataConsolidate|sheetCalcPr)>`)
+
+// wholeTags puts the attributes of those back, as the file opened has them.
+func (pt *patches) wholeTags(b []byte, sheet string) []byte {
+	w := pt.follow[sheet]
+	i := bytes.LastIndex(b, []byte("sheetData>"))
+	if w == nil || i < 0 || !bareTag.Match(b[i:]) {
+		return b
+	}
+	p, parts, err := openPkg(pt.opened)
+	if err != nil {
+		return b
+	}
+	was, err := p.readSized(parts[w.home])
+	if err != nil {
+		return b
+	}
+	_, tail := outsideCells(was)
+	now := bareTag.ReplaceAllFunc(b[i:], func(tag []byte) []byte {
+		name := string(bareTag.FindSubmatch(tag)[1])
+		for _, m := range openTags.FindAll(tail, -1) {
+			if rest, ok := bytes.CutPrefix(m, []byte("<"+name)); ok && (rest[0] == ' ' || rest[0] == '/' || rest[0] == '>') {
+				return append(bytes.TrimRight(bytes.TrimSuffix(bytes.Clone(m), []byte(">")), "/ "), '>')
+			}
+		}
+		return tag
+	})
+	return append(b[:i:i], now...)
 }
 
 // resorted puts back how a filter's rows were sorted, when the filter is
