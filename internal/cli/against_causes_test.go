@@ -1046,12 +1046,33 @@ func TestAgainstCausesWholeGridSort(t *testing.T) {
 		return bytes.Replace(b, []byte("</sheetData>"), []byte(`<row r="1048576"><c r="XFD1048576"><v>5</v></c></row></sheetData>`), 1)
 	})
 	after := edited(t, before, filepath.Join(dir, "a.xlsx"), []string{"sort", fmt.Sprintf("S!A1:B%d", rows+1), "Units:desc"})
+	unsorted := edited(t, before, filepath.Join(dir, "u.xlsx"), []string{"set", "S!D3", "1"})
+	// The bar is the time over that of the same sheet with one cell set, not
+	// sorted: a busy machine slows both alike, where 5 s of wall clock failed
+	// on load alone. 3 to 7 times on an M4 under load; with f0.5's count of the
+	// columns held taken out of alignBlocks, minutes. Both timed again, the best
+	// of each kept, while a little over the bar.
+	const bar = 15.0
 	var r causesResult
 	var code int
-	took := runWithin(5*time.Second*raceSlow, func() { r, code = against(t, after, before) })
-	t.Logf("sort of %d rows on a grid-wide sheet: %s", rows, took.Round(time.Millisecond))
-	if took > 5*time.Second*raceSlow {
-		t.Errorf("took %s", took)
+	var took, base time.Duration
+	ratio := 0.0
+	for try := 0; try < 3 && (try == 0 || ratio > bar && ratio < 3*bar); try++ {
+		start := time.Now()
+		against(t, unsorted, before)
+		if d := time.Since(start); try == 0 || d < base {
+			base = d
+		}
+		start = time.Now()
+		r, code = against(t, after, before)
+		if d := time.Since(start); try == 0 || d < took {
+			took = d
+		}
+		ratio = float64(took) / float64(max(base, time.Millisecond))
+	}
+	t.Logf("sort of %d rows on a grid-wide sheet: %s, one cell set %s: %.1f times", rows, took.Round(time.Millisecond), base.Round(time.Millisecond), ratio)
+	if ratio > bar {
+		t.Errorf("check --against after a sort of %d rows on a grid-wide sheet took %s, %.1f times the %s after one cell set (bar %.0f times)", rows, took.Round(time.Millisecond), ratio, base.Round(time.Millisecond), bar)
 	}
 	m := causes(r)
 	if _, ok := m["S!D1"]; ok {
