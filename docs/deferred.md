@@ -96,20 +96,16 @@ from here when there is time; the reasons still apply unless noted.
 
 ## Smaller gaps
 
-- Columns cannot be inserted into or deleted from an Excel table (the
-  command refuses). It would need the table's columns, totals formulas and
-  structured references rewritten.
 - Pivot table sources follow sheet renames only, not row or column edits.
 - `write` and `set` keep a typed error code (`#N/A`) as text; Excel makes
   it an error value. Errors already in a file stay errors when copied,
   moved or sorted.
-- `rows insert` and `cols insert` leave the new cells unformatted (no
-  borders or number formats inside a formatted table; conditional formats
-  and banding do reach them). Excel formats them like the row above or the
-  column to the left. `fmt` restyles them, and `write --append` already
-  copies the look of the rows above. Doing it on insert means both editors
-  writing the styles of the line next to the new ones, the streaming one
-  while it writes the new rows.
+- `check --against` takes a row typed at the end of the data for a row
+  inserted, and flags a total that reaches past it (`=SUM(B2:B20)` over
+  rows 2 to 9) as one that should have grown. Nothing moved; the formula is
+  right.
+- `sheet copy` leaves out names that belong to the sheet alone, and says so.
+  Excel copies them.
 - `sheet copy` refuses a sheet holding an Excel table. Table names must be
   unique, so the copy needs a new name (Excel picks one) and every
   structured reference on the copied sheet must be renamed with it.

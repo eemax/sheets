@@ -503,6 +503,9 @@ needs it to stay true.
   or end (book `calc`): formulas, charts and conditional formats grow; names
   and validations do not.
 - **The fuzzer** covers it: looks of new rows, names, table columns.
+- **On real workbooks:** `scripts/compare-builds.py OLD NEW FOLDER` makes the
+  same edits with two builds, and with both editors, and lists where they
+  differ. Run it on `~/sheets-evals/data/ssb` after a change to an edit.
 
 ### WP-11 An Excel oracle (done, 2026-12-22)
 
