@@ -300,7 +300,8 @@ type resolver struct {
 	// renames gives a formula the names of table columns renamed after
 	// their headers this session, which it takes when saved (nil: none).
 	renames func(text, sheet string, row, col int) string
-	links   linkNames // which names lead to another workbook (see external.go)
+	arrays  map[cellKey]bool // cells anchoring array formulas, where there are tables
+	links   linkNames        // which names lead to another workbook (see external.go)
 }
 
 type nameDef struct {
@@ -330,6 +331,20 @@ func (e *Editor) resolver() *resolver {
 			rs.tables = append(rs.tables, tn)
 		}
 	}
+	if len(rs.tables) > 0 {
+		rs.arrays = map[cellKey]bool{}
+		for k := range e.legacyArrays() {
+			_, written := e.changed[k]
+			rs.arrays[k] = !written
+		}
+		for sheet, lay := range e.layouts {
+			for at := range lay.spills {
+				k := keyOf(sheet, at[0], at[1])
+				_, written := e.changed[k]
+				rs.arrays[k] = !written
+			}
+		}
+	}
 	if len(e.patches.columnRenames) > 0 {
 		rs.renames = func(text, sheet string, row, col int) string {
 			return e.patches.renameColumns(text, func(cr *columnRename) bool {
@@ -350,6 +365,14 @@ func wbResolver(wb *grid.Workbook) *resolver {
 	for _, s := range wb.Sheets {
 		for _, t := range s.Tables {
 			rs.tables = append(rs.tables, tableNow{name: t.Name, sheet: s.Name, ref: t.Range, headers: 1, totals: t.Totals, columns: t.Columns})
+		}
+	}
+	for _, s := range wb.Sheets {
+		for _, a := range s.Arrays {
+			if rs.arrays == nil {
+				rs.arrays = map[cellKey]bool{}
+			}
+			rs.arrays[keyOf(s.Name, a.R1, a.C1)] = true
 		}
 	}
 	return rs

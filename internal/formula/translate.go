@@ -26,8 +26,9 @@ type Table struct {
 // (row, col) of sheet with the cells they stand for. ok is false when one
 // cannot be read, or stands for several cells where a plain range would
 // not mean the same (a column used in arithmetic, which Excel 365
-// spills).
-func ExpandTables(f, sheet string, row, col int, tables []Table) (out string, ok bool) {
+// spills). In an array formula (array) it does: both are every cell, as in
+// {=MAX(IF(Sales[Name]=D4,Sales[Date],0))}.
+func ExpandTables(f, sheet string, row, col int, tables []Table, array bool) (out string, ok bool) {
 	find := func(name string) *Table {
 		for i := range tables {
 			if strings.EqualFold(tables[i].Name, name) {
@@ -75,7 +76,7 @@ func ExpandTables(f, sheet string, row, col int, tables []Table) (out string, ok
 		if err != nil {
 			return f, false
 		}
-		if rg.Rows() > 1 || rg.Cols() > 1 {
+		if !array && (rg.Rows() > 1 || rg.Cols() > 1) {
 			// A range: the same only as a whole argument of a function.
 			prev, next := lastNonSpace(b.String()), ""
 			for k := i + 1; k < len(ts); k++ {

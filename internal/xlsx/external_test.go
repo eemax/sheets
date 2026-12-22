@@ -258,3 +258,50 @@ func TestStaleLinks(t *testing.T) {
 		}
 	})
 }
+
+// Table columns in arithmetic: in an array formula they stand for their
+// cells, whichever way the file marks it; in a plain one stored so, sheets
+// does not say.
+func TestArrayOverTable(t *testing.T) {
+	data := linkedParts(t, map[string]string{"A1": "2",
+		"B1": "=SUM(IF(Sales[Units]=5,Sales[Units]*A1,0))|10",
+		"B2": "=SUM(IF(Sales[Units]=5,Sales[Units]*A1,1))",
+		"B3": "=SUM(IF(Sales[Units]=5,Sales[Units]*A1,2))"}, "")
+	data = patchZip(t, data, "xl/worksheets/sheet1.xml", func(x string) string {
+		return strings.NewReplacer(`<c r="B1"><f>`, `<c r="B1"><f t="array" ref="B1">`, `<c r="B2"><f>`, `<c r="B2"><f t="array" ref="B2">`).Replace(x)
+	})
+	// Two rows of data, not one.
+	data = patchZip(t, data, "xl/worksheets/sheet2.xml", func(x string) string {
+		return strings.Replace(x, `</row></sheetData>`, `</row><row r="3"><c r="C3"><v>5</v></c></row></sheetData>`, 1)
+	})
+	data = patchZip(t, data, "xl/tables/table1.xml", func(x string) string { return strings.ReplaceAll(x, "C1:C2", "C1:C3") })
+	bothEditors(t, func(t *testing.T) {
+		res := checkData(t, "a.xlsx", data)
+		if res.Compared != 1 || len(res.Differ) != 1 { // B1 stores 10: it is 20
+			t.Errorf("compared %d, differ %+v", res.Compared, res.Differ)
+		}
+		wantResults(t, resultsOf(t, res.Data), "B1=10 B2=20 B3=?")
+		fixedTwice(t, data, res)
+		path := filepath.Join(t.TempDir(), "a.xlsx")
+		must(t, os.WriteFile(path, data, 0o644))
+		var e interface {
+			Set(string, int, int, input.Value) error
+			InsertRows(string, int, int) error
+			Save(bool) error
+		}
+		var err error
+		if os.Getenv("SHEETS_STREAM") == "never" {
+			e, err = OpenEditorData(path, data)
+		} else {
+			e, err = OpenAuto(path, data)
+		}
+		must(t, err)
+		must(t, e.InsertRows("Rates", 1, 2))
+		must(t, e.InsertRows("S", 2, 1))
+		must(t, e.Set("Rates", 4, 3, input.Parse("6", false)))
+		must(t, e.Save(false))
+		saved, err := os.ReadFile(path)
+		must(t, err)
+		wantResults(t, resultsOf(t, saved), "B1=10 B3=11 B4=?")
+	})
+}

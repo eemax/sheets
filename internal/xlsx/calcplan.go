@@ -42,7 +42,7 @@ func (rs *resolver) calcText(f *formulaAt) string {
 		for i, t := range rs.tables {
 			tables[i] = t.formulaTable()
 		}
-		if t, ok := formula.ExpandTables(text, f.sheet, f.row, f.col, tables); ok {
+		if t, ok := formula.ExpandTables(text, f.sheet, f.row, f.col, tables, rs.arrays[keyOf(f.sheet, f.row, f.col)]); ok {
 			text = t
 		}
 	}

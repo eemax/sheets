@@ -30,6 +30,14 @@ func (s *StreamEditor) resolver() *resolver {
 		rs.names[k] = append(rs.names[k], nameDef{strings.ToLower(n.Scope), s.rewrite(n.Ref, "")})
 	}
 	rs.tables = s.tablesNow("")
+	if len(rs.tables) > 0 {
+		rs.arrays = map[cellKey]bool{}
+		for _, sh := range s.wb.Sheets {
+			for _, a := range s.arraysNow(sh.Name) {
+				rs.arrays[keyOf(sh.Name, a.R1, a.C1)] = true
+			}
+		}
+	}
 	return rs
 }
 
