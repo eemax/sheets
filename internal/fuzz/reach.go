@@ -957,7 +957,11 @@ func (rc *reach) wholeCut(f, home string) bool {
 // shiftedBy is shifted, for the rewrites xs: an object's own (see
 // object.chain), or a name's since it was made.
 func (rc *reach) shiftedBy(xs []xform, before, after, home, now string, name func(k string) string) (string, bool) {
-	before = rc.reworded(before, home)
+	return rc.shiftedAs(xs, rc.reworded(before, home), after, home, now, name)
+}
+
+// shiftedAs is shiftedBy for a formula reworded already.
+func (rc *reach) shiftedAs(xs []xform, before, after, home, now string, name func(k string) string) (string, bool) {
 	if masked(before) != masked(after) {
 		return "", false
 	}
@@ -1255,6 +1259,13 @@ func (rc *reach) check(after *grid.Workbook, sheets map[string]bool, order []str
 	for _, g := range rc.regions {
 		if g.disturbed && !g.gone {
 			mark(g.sheet, [2]int{g.rg.R1, g.rg.C1})
+		}
+		// One with no room to spill gets some when lines or cells put in move
+		// what stood in its way.
+		if s := rc.before.Sheet(g.sheet); g.dynamic && !g.gone && len(rc.xforms) > 0 && s != nil {
+			if c := s.Get(g.was.R1, g.was.C1); c.Kind == grid.Error && c.Text == "#SPILL!" {
+				mark(g.sheet, [2]int{g.rg.R1, g.rg.C1})
+			}
 		}
 	}
 	// anchored tells whether the formula of an array of the workbook now

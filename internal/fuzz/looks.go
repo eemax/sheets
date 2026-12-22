@@ -516,7 +516,11 @@ func (l *looks) inherited(rc *reach, s *sheetLook, k string, r, c int, formula b
 		}
 		return run >= need || all >= 4
 	}
-	value := !formula || added || rc.held(k, above).formula != ""
+	overFormula := rc.held(k, above).formula != ""
+	if vs := l.values[k][above]; len(vs) > 0 { // written over by this edit
+		overFormula = vs[len(vs)-1].Formula != ""
+	}
+	value := !formula || added || overFormula
 	switch {
 	case value && shared(func(a, b look) bool { return a == b }):
 		o := looks[0]

@@ -44,7 +44,7 @@ left, and both Excels refuse each.
 
 | Finding | Shows it | Excel |
 |---|---|---|
-| **stored-spill-error** | `sheets set f.xlsx 'D!Z1' '=D!A1:A3*2' 'D!Z2' x` (any `#SPILL!` or `#CALC!` sheets stores; two arrays whose results meet; pack files 20 and 20b) | refuses. Excel itself stores `#VALUE!` in the cell, with the real error in rich value metadata. The same file with `#VALUE!`, or with no value, opens; with Excel's metadata behind a stored `#SPILL!` it does not |
+| **stored-spill-error** | `sheets set f.xlsx 'D!Z1' '=D!A1:A3*2' 'D!Z2' x` (any `#SPILL!` or `#CALC!` sheets stores; two arrays whose results meet; pack files 20 and 20b) | refuses. Excel itself stores `#VALUE!` in the cell, with the real error in rich value metadata. The same file with `#VALUE!`, or with no value, opens; with Excel's metadata behind a stored `#SPILL!` it does not The fix must also let the next edit read back the error it stored: today it calls it wrong ("the sheets calculator gets 1 where Excel stored #SPILL!") and leaves what reads that cell without a result (fuzzer, structure seed 1150002) |
 | **unloadable-formula** | `sheets set f.xlsx 'D!Z1' '=1E308*10'`; also `=SUMIF(A2:A3,"East",)` and `=SORTBY(B2:B3,A2:A3,,B2:B3)` | refuses the whole workbook. sheets stores them without a word, and `check` does not name them. Excel takes no number above 9.99E+307 in a formula, and no empty third argument in these two or AVERAGEIF. Asked by AppleScript to enter each of the three, Excel leaves the cell as it was |
 
 **What Excel takes** was asked piece by piece, and both Excels agree

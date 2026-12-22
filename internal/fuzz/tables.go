@@ -570,6 +570,13 @@ func (rc *reach) usesNew(f string) bool {
 // hides the workbook's. own is the table the formula stands in, whose name it
 // may leave out.
 func (rc *reach) reworded(f, home string, own ...string) string {
+	return rc.rewordedAs(f, home, false, own...)
+}
+
+// rewordedAs is reworded; typed is for a formula the edit gave a new column,
+// which means by a name the column now called so, not one of that name that an
+// earlier line took out.
+func (rc *reach) rewordedAs(f, home string, typed bool, own ...string) string {
 	for _, r := range rc.renames {
 		if rc.hidden(r[0], home) {
 			continue
@@ -600,6 +607,9 @@ func (rc *reach) reworded(f, home string, own ...string) string {
 			}
 			j := slices.IndexFunc(t.cols, func(c tableCol) bool { return !c.fresh && strings.EqualFold(c.name, name) })
 			if j < 0 {
+				if typed && slices.ContainsFunc(t.cols, func(c tableCol) bool { return c.fresh && strings.EqualFold(c.name, name) }) {
+					continue
+				}
 				text = "#REF!"
 				break
 			}
@@ -1024,8 +1034,8 @@ func (rc *reach) checkFilled(now map[string]*grid.Sheet, arrays map[string][]gri
 				if c := t.cols[p[1]-t.rg.C1]; c.fresh && c.calc != "" {
 					// A column the edit made: it was given its formula, whatever
 					// a later line typed over it.
-					calc := rc.reworded(c.calc, t.home, t.was.Name)
-					f, _ := rc.shiftedBy(t.rewrites(rc.xforms, c.since), calc, calc, k, k, func(string) string { return s.Name })
+					calc := rc.rewordedAs(c.calc, t.home, true, t.was.Name)
+					f, _ := rc.shiftedAs(t.rewrites(rc.xforms, c.since), calc, calc, k, k, func(string) string { return s.Name })
 					want = append(want, relative(f, t.rg.R1+1, p[1]))
 				} else if len(want) == 0 {
 					want = append(want, relative(got.Formula, p[0], p[1])) // nothing to hold it against
@@ -1127,7 +1137,7 @@ func (rc *reach) checkTables(now map[string]*grid.Sheet, display func(string) st
 			if c.fresh {
 				since = c.since
 			}
-			if want, ok := rc.shiftedBy(t.rewrites(rc.xforms, since), rc.reworded(c.calc, t.home, t.was.Name), calc, t.home, t.sheet, display); !ok {
+			if want, ok := rc.shiftedAs(t.rewrites(rc.xforms, since), rc.rewordedAs(c.calc, t.home, c.fresh, t.was.Name), calc, t.home, t.sheet, display); !ok {
 				return bad("it with the column %q calculated by =%s, where the shifts give =%s", a.Columns[j], calc, want)
 			}
 		}
