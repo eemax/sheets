@@ -649,7 +649,7 @@ func (e *Editor) dropValidation(sheet string, r grid.Range) error {
 // validationsIn lists the data validation rules over r: each rule's part
 // within r, with its formulas as they read from that part's first cell.
 func (e *Editor) validationsIn(sheet string, r grid.Range) ([]*excelize.DataValidation, error) {
-	dvs, err := e.f.GetDataValidations(sheet)
+	dvs, err := e.validationsNow(sheet)
 	if err != nil {
 		return nil, err
 	}

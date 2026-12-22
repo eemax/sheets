@@ -1061,6 +1061,9 @@ func (e *Editor) CopySheet(from, to string) ([]string, error) {
 			return nil, err
 		}
 	}
+	if order := e.patches.dvOrder[from]; order != nil {
+		e.patches.dvOrder[to] = maps.Clone(order)
+	}
 	if e.patches.notesChanged[from] {
 		e.patches.notesChanged[to] = true
 	}
