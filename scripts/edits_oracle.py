@@ -12,6 +12,13 @@ NAME-excel.xlsx and deletes the upload. It needs MSGRAPH_TENANT,
 MSGRAPH_CLIENT, MSGRAPH_USER and MSGRAPH_CLIENT_SECRET (sec run ms-graph).
 make needs openpyxl.
 
+  python3 scripts/edits_oracle.py recalc WANT.xlsx FILE.xlsx CELL=VALUE...
+
+recalc has Excel open FILE (which sheets wrote), type the values (Sheet!A1=5),
+recalculate everything, and compares every value, table and name with what
+WANT stores: FILE with the same values set by sheets. It exits 1 when one
+differs. WANT is read with openpyxl.
+
 A case is one edit of one sheet. "do" is what the test does with sheets:
   rows AT N | cols AT N          insert rows, columns
   cutcols AT N                   delete columns
@@ -215,7 +222,8 @@ def ask(url, data=None, headers=None, method=None, raw=False):
         return 599, str(e)
 
 
-def record(folder):
+def login():
+    """The headers of a request, and the drive's address."""
     env = {}
     for k in ("TENANT", "CLIENT", "USER", "CLIENT_SECRET"):
         env[k] = os.environ.get("MSGRAPH_" + k) or sys.exit("MSGRAPH_%s is not set (see the top of this file)" % k)
@@ -223,8 +231,88 @@ def record(folder):
     s, tok = ask("https://login.microsoftonline.com/%s/oauth2/v2.0/token" % env["TENANT"], urllib.parse.urlencode(form).encode())
     if s != 200:
         sys.exit("no token: %s" % s)
-    auth = {"Authorization": "Bearer " + tok["access_token"]}
-    drive = "%s/users/%s/drive" % (GRAPH, env["USER"])
+    return {"Authorization": "Bearer " + tok["access_token"]}, "%s/users/%s/drive" % (GRAPH, env["USER"])
+
+
+def opened(auth, own):
+    """A session of Excel on an uploaded workbook: its headers, or why not."""
+    h = {**auth, "Content-Type": "application/json"}
+    for wait in (0, 5, 10):
+        time.sleep(wait)
+        s, session = ask(own + "/workbook/createSession", b'{"persistChanges":true}', h)
+        if s < 300:
+            return {**h, "workbook-session-id": session["id"]}, None
+    return None, "session %s %s" % (s, session)
+
+
+def remove(auth, own):
+    """Deletes an upload; Excel holds it a while after its session."""
+    for wait in (0, 3, 5, 10, 20, 30):
+        time.sleep(wait)
+        s = ask(own, None, auth, "DELETE")[0]
+        if s in (204, 404):
+            return "upload deleted"
+    return "UPLOAD NOT DELETED (%s): %s" % (s, own.rsplit("/", 1)[1])
+
+
+def recalc(want, path, *typed):
+    from openpyxl import load_workbook
+
+    auth, drive = login()
+    t0, name = time.time(), "recalc-%d.xlsx" % os.getpid()
+    s, item = ask("%s/root:/sheets-oracle/edits/%s:/content" % (drive, name), open(path, "rb").read(), {**auth, "Content-Type": XLSX}, "PUT")
+    if s >= 300:
+        sys.exit("upload: %s %s" % (s, item))
+    own, off, seen = "%s/items/%s" % (drive, item["id"]), [], 0
+    try:
+        h, why = opened(auth, own)
+        if why:
+            sys.exit("Excel does not open it: " + why)
+
+        def get(url, data=None, method=None):
+            s, r = ask(own + "/workbook" + url, None if data is None else json.dumps(data).encode(), h, method)
+            if s >= 300:
+                sys.exit("%s: %s %s" % (url, s, r))
+            return r
+
+        for t in typed:
+            cell, v = t.split("=", 1)
+            sheet, at = cell.split("!")
+            get("/worksheets/%s/range(address='%s')?$select=address" % (sheet, at), {"values": [[float(v)]]}, "PATCH")
+        get("/application/calculate", {"calculationType": "FullRebuild"}, "POST")
+        book = load_workbook(want, data_only=True)
+        blank = lambda v: None if v == "" else v
+        for ws in book:
+            for row in ws.iter_rows():
+                if not any(c.value is not None for c in row):
+                    continue
+                at = "A%d:%s%d" % (row[0].row, row[-1].coordinate.rstrip("0123456789"), row[0].row)
+                for c, v in zip(row, get("/worksheets/%s/range(address='%s')?$select=values" % (ws.title, at))["values"][0]):
+                    w, v, seen = blank(c.value), blank(v), seen + 1
+                    if isinstance(w, (datetime.datetime, datetime.date)):
+                        w = (w - datetime.datetime(1899, 12, 30)).days
+                    num = isinstance(w, (int, float)) and isinstance(v, (int, float))
+                    if v != w and not (num and abs(v - w) <= 1e-9 * max(1, abs(w))):
+                        off.append("%s!%s: Excel %r, sheets %r" % (ws.title, c.coordinate, v, w))
+            theirs = {t["name"]: t for t in get("/worksheets/%s/tables" % ws.title)["value"]}
+            for t in ws.tables.values():
+                cols = [c["name"] for c in get("/tables/%s/columns" % t.displayName)["value"]] if t.displayName in theirs else None
+                if cols != [c.name for c in t.tableColumns]:
+                    off.append("table %s: Excel %s, sheets %s" % (t.displayName, cols, [c.name for c in t.tableColumns]))
+        names = {n["name"]: n["value"] for n in get("/names")["value"] if n["visible"]}
+        for n, d in book.defined_names.items():
+            if n not in names and not d.hidden:
+                off.append("name %s: not in Excel" % n)
+        ask(own + "/workbook/closeSession", b"", h, "POST")
+    finally:
+        gone = remove(auth, own)
+        print("%s: %d cells compared, names %s, %.0f s, %s" % (os.path.basename(path), seen, "-" if off and not seen else sorted(book.defined_names) if seen else "-", time.time() - t0, gone))
+    print("\n".join(off) or "Excel agrees on every one")
+    return 1 if off else 0
+
+
+def record(folder):
+    auth, drive = login()
     cases = json.load(open(os.path.join(folder, "cases.json")))
 
     def one(book):
@@ -235,15 +323,9 @@ def record(folder):
             return ["%s: upload %s %s" % (book, s, item)]
         own = "%s/items/%s" % (drive, item["id"])
         try:
-            h = {**auth, "Content-Type": "application/json"}
-            for wait in (0, 5, 10):
-                time.sleep(wait)
-                s, session = ask(own + "/workbook/createSession", b'{"persistChanges":true}', h)
-                if s < 300:
-                    break
-            else:
-                return ["%s: session %s %s" % (book, s, session)]
-            h["workbook-session-id"] = session["id"]
+            h, why = opened(auth, own)
+            if why:
+                return ["%s: %s" % (book, why)]
             for c in cases:
                 if c["book"] == book:
                     m, url, body = step(c)
@@ -255,8 +337,8 @@ def record(folder):
             s, b = ask(own + "/content", None, auth, raw=True)
             open(os.path.join(folder, book + "-excel.xlsx"), "wb").write(b)
         finally:
-            gone = ask(own, None, auth, "DELETE")[0]
-        return notes + ["%s: %.0f s, upload deleted (%s)" % (book, time.time() - t0, gone)]
+            gone = remove(auth, own)
+        return notes + ["%s: %.0f s, %s" % (book, time.time() - t0, gone)]
 
     names = sorted({c["book"] for c in cases} & set(sys.argv[3:] or [c["book"] for c in cases]))
     with ThreadPoolExecutor(3) as ex:
@@ -265,6 +347,8 @@ def record(folder):
 
 
 def main():
+    if len(sys.argv) > 3 and sys.argv[1] == "recalc":
+        sys.exit(recalc(*sys.argv[2:]))
     if len(sys.argv) < 3 or sys.argv[1] not in ("make", "record"):
         sys.exit(__doc__)
     if sys.argv[1] == "record":
@@ -277,4 +361,5 @@ def main():
         f.write("[\n" + ",\n".join("  " + json.dumps(c) for c in cases) + "\n]\n")
 
 
-main()
+if __name__ == "__main__":
+    main()
