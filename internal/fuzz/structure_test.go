@@ -62,6 +62,19 @@ func TestTables(t *testing.T) {
 	}{
 		{name: "a row typed below joins", before: with(m{"Data!E1": "=SUM(B2:B3)|5"}), edit: set("Data!A4", "c", "Data!B4", "4"), rg: "A1:C4",
 			after: with(m{"Data!A4": "'c", "Data!B4": "4", "Data!C4": "=B4*2|8", "Data!E1": "=SUM(B2:B4)|9"})},
+		{name: "rows typed below in two lines of a batch join one after the other", before: with(nil),
+			edit: Edit{Class: "do", Args: []string{"do", FileArg}, Stdin: "set Data!A4 c Data!B4 4\nset Data!A5 d Data!B5 5\n"}, rg: "A1:C5",
+			after: with(m{"Data!A4": "'c", "Data!B4": "4", "Data!C4": "=B4*2|8", "Data!A5": "'d", "Data!B5": "5", "Data!C5": "=B5*2|10"})},
+		{name: "a row typed below, cleared in the next line", before: with(nil),
+			edit: Edit{Class: "do", Args: []string{"do", FileArg}, Stdin: "set Data!A4 c\nclear Data!A4:C4\n"}, after: with(nil), wantErr: "Sales"},
+		{name: "a row appended", before: with(nil), rg: "A1:C4",
+			edit:  Edit{Class: "append", Args: []string{"write", FileArg, "Data", "--append", "--from", "tsv"}, Stdin: "c\t4\n"},
+			after: with(m{"Data!A4": "'c", "Data!B4": "4", "Data!C4": "=B4*2|8"})},
+		{name: "a row appended, its formula not filled", before: with(nil), rg: "A1:C4",
+			edit:  Edit{Class: "append", Args: []string{"write", FileArg, "Data", "--append", "--from", "tsv"}, Stdin: "c\t4\n"},
+			after: with(m{"Data!A4": "'c", "Data!B4": "4"}), wantErr: "Data!C4"},
+		{name: "rows gone from a whole column", before: with(m{"Data!F9": "5", "Data!H1": "=SUM(F:F)|5"}),
+			edit: Edit{Class: "rows-delete", Args: []string{"rows", "delete", FileArg, "Data!9"}}, after: with(m{"Data!H1": "=SUM(F:F)|0"})},
 		{name: "a row typed below is left out", before: with(nil), edit: set("Data!A4", "c"), after: with(m{"Data!A4": "'c"}), wantErr: "Data!C4"},
 		{name: "its calculated column is not filled", before: with(nil), edit: set("Data!A4", "c"), rg: "A1:C4", after: with(m{"Data!A4": "'c"}), wantErr: "Data!C4"},
 		{name: "a calculated column filled with another row's", before: with(nil), edit: set("Data!A4", "c"), rg: "A1:C4",
@@ -391,6 +404,55 @@ func TestInherited(t *testing.T) {
 		l.set(rc, "data", r, 2, input.Parse(tc.typed, false))
 		if got := l.sheet("data").at(r, 2); got != (lookOf{look: tc.want}) {
 			t.Errorf("%s: the cell typed takes [%s], want [%s]", tc.name, got.look, tc.want)
+		}
+	}
+}
+
+// TestAppended: what a row write --append adds below a plain range takes, and
+// one typed below in a batch after lines moved there.
+func TestAppended(t *testing.T) {
+	thin := [4]string{"thin", "thin", "thin", "thin"}
+	a := look{num: "0.000", fill: "E2EFDA", border: thin}
+	top := look{num: "0.000", fill: "E2EFDA", border: [4]string{"thin", "thin", "thin"}}
+	x := look{num: "0%"}
+	sides := look{num: "0.000", fill: "E2EFDA", border: [4]string{"thin", "thin"}}
+	add := Edit{Class: "append", Args: []string{"write", FileArg, "Data", "--append", "--from", "tsv"}, Stdin: "z\t9\n"}
+	batch := Edit{Class: "do", Args: []string{"do", FileArg}, Stdin: "rows insert Data!1 -n 3\nset Data!B10 9\n"}
+	for _, tc := range []struct {
+		name  string
+		above []look // of column B from the top, under a header
+		blank []int  // the rows of them with nothing in B
+		edit  Edit
+		at    int
+		want  look
+	}{
+		{"one row", []look{a}, nil, add, 3, a},
+		{"two rows, the borders both have", []look{a, top}, nil, add, 4, top},
+		{"two rows apart", []look{a, x}, nil, add, 4, look{}},
+		{"three rows", []look{x, a, a, a}, nil, add, 6, a},
+		{"past a blank cell without a look", []look{a, a, {}}, []int{4}, add, 5, a},
+		{"a blank cell with a look counts", []look{a, a, x}, []int{4}, add, 5, look{}},
+		{"after lines moved in the batch", []look{a, a, a, a, a}, nil, batch, 10, sides},
+	} {
+		cells := map[string]string{"Data!A1": "'Item", "Data!B1": "'Price"}
+		s := newSheetLook()
+		for i, l := range tc.above {
+			cells["Data!"+grid.CellName(i+2, 1)] = "'i"
+			if !slices.Contains(tc.blank, i+2) {
+				cells["Data!"+grid.CellName(i+2, 2)] = "1"
+			}
+			s.put(i+2, 2, lookOf{look: l})
+		}
+		wb := reachBook(cells)
+		mo := newModel(wb)
+		mo.r = newReach(wb)
+		mo.looks = newLooks(map[string]*sheetLook{"data": s})
+		mo.apply(tc.edit)
+		if mo.why != "" {
+			t.Errorf("%s: %s", tc.name, mo.why)
+		}
+		if got := mo.looks.sheet("data").at(tc.at, 2); got != (lookOf{look: tc.want}) {
+			t.Errorf("%s: the new cell takes [%s] (unsure %v), want [%s]", tc.name, got.look, got.unsure, tc.want)
 		}
 	}
 }

@@ -325,7 +325,6 @@ func (m *model) appendRows(k string, lines []string) {
 		}
 		if m.looks != nil {
 			m.looks.below[k] = grid.Range{R1: first, C1: b.rg.C1, R2: first + n - 1, C2: b.rg.C2}
-			m.looks.of[k] = body
 		}
 	}
 	given := map[[2]int]bool{}

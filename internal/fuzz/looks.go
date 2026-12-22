@@ -132,7 +132,7 @@ type looks struct {
 	made  map[string]map[int]bool
 	moved map[string]bool
 	// below are the rows write --append adds below a table whose data is of.
-	below, of map[string]grid.Range
+	below map[string]grid.Range
 	// values are the values typed, in order, by where they stand.
 	values map[string]map[[2]int][]input.Value
 }
@@ -152,7 +152,7 @@ func (l *looks) next() {
 	if l != nil {
 		l.took, l.own, l.values = map[string]map[[2]int]lookOf{}, map[string]map[[2]int]bool{}, map[string]map[[2]int][]input.Value{}
 		l.made, l.moved = map[string]map[int]bool{}, map[string]bool{}
-		l.below, l.of = map[string]grid.Range{}, map[string]grid.Range{}
+		l.below = map[string]grid.Range{}
 	}
 }
 

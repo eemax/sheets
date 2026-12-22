@@ -1,0 +1,16 @@
+Run: structure
+Made up on the looks of rows typed below others: five rows alike give the new one
+their left and right borders too (Excel does, roadmap WP-19). Put in: it takes
+none, whatever the rows above have.
+
+--- a/internal/xlsx/looks.go
++++ b/internal/xlsx/looks.go
+@@ -393,7 +393,7 @@
+ 	first := body[0].style
+ 	face := func(id int) bool { return x.faceKey(id) == x.faceKey(first) }
+ 	code := func(id int) bool { return x.code(id) == x.code(first) }
+-	five := len(body) == inheritRows
++	five := len(body) > inheritRows
+ 	for _, a := range body {
+ 		five = five && face(a.style) && x.sides(a.style) == x.sides(first)
+ 	}
