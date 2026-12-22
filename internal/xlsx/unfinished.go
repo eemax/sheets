@@ -522,7 +522,7 @@ func ends(s *sheetLines, cols bool, line, lo, hi int) bool {
 			label, start = endLabel.MatchString(c.text), endStart.MatchString(c.text)
 		}
 		held++
-		if c.sums(cols) {
+		if c.sums(cols, line) {
 			sums++
 		}
 	}

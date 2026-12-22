@@ -27,15 +27,16 @@ type lineCell struct {
 
 func (c lineCell) blank() bool { return c.kind == grid.Empty && c.formula == "" }
 
-// vertical tells whether a formula adds up cells above or beside it over
-// more than one line: a total's.
-func (c lineCell) sums(cols bool) bool {
+// sums tells whether a formula on a line adds up cells of others, more than
+// one: a total's. One that reads its own line too is a running total, which
+// every line of a list may have.
+func (c lineCell) sums(cols bool, line int) bool {
 	u := strings.ToUpper(c.formula)
 	if !strings.Contains(u, "SUM(") && !strings.Contains(u, "SUBTOTAL(") && !strings.Contains(u, "AVERAGE(") {
 		return false
 	}
 	for _, r := range formula.Refs(c.formula) {
-		if r.Sheet == "" && (cols && r.Range.Cols() > 1 && r.Range.Rows() == 1 || !cols && r.Range.Rows() > 1 && r.Range.Cols() == 1) {
+		if r.Sheet == "" && (cols && r.Range.Cols() > 1 && r.Range.Rows() == 1 && (line < r.Range.C1 || line > r.Range.C2) || !cols && r.Range.Rows() > 1 && r.Range.Cols() == 1 && (line < r.Range.R1 || line > r.Range.R2)) {
 			return true
 		}
 	}

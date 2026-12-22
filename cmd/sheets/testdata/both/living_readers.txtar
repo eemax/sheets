@@ -46,6 +46,18 @@ exec sheets read museum.xlsx 'Year so far!B2:B4' --formulas
 stdout '=SUM\(Visits!B4:F4\)'
 exec sheets check museum.xlsx
 
+# A list whose lines each hold a running total is still a list, not totals.
+stdin tally
+exec sheets write tally.xlsx 'My log!A1'
+exec sheets set tally.xlsx Sums!A1 '=SUM(''My log''!B2:B4)' Sums!A2 '=SUM(''My log''!B3:B4)'
+stdin more
+exec sheets write tally.xlsx 'My log!A5'
+stdout '^to finish: .My log.!A5:C5 is outside the formula of Sums!A1 \(up to row 4\): '
+finish
+exec sheets read tally.xlsx Sums!A1:A2 --formulas
+stdout 'B2:B5'
+stdout 'B3:B4'
+
 # A weighted mean in a total's line, of two ranges.
 exec sheets set harbour.xlsx Berths!B10 '=SUMPRODUCT(B4:B9,C4:C9)/SUM(B4:B9)'
 exec sheets rows insert harbour.xlsx Berths!10
@@ -66,6 +78,13 @@ stdin grower
 exec sheets write greenhouse.xlsx Growers!A5
 ! finish
 
+-- tally --
+Who	Hours	So far
+Ann	3	=SUM(B$2:B2)
+Bo	4	=SUM(B$2:B3)
+Ann	2	=SUM(B$2:B4)
+-- more --
+Bo	6	=SUM(B$2:B5)
 -- trip --
 2026-05-08	Skua	29	15	=C8/SUM($C$2:$C$7)
 -- may --
