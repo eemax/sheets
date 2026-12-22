@@ -196,7 +196,7 @@ func parse(data []byte) (wb *grid.Workbook, layouts map[string]*layout, stamped 
 		}
 		parts := p.sheetParts(rel.Target)
 		for _, t := range parts.tables {
-			sh.Tables = append(sh.Tables, grid.NamedTable{Name: t.name, Range: t.ref, Totals: t.totals, Filter: t.filter && t.headers > 0, Columns: columnNames(t.xml), Calculated: calculatedFormulas(t.xml)})
+			sh.Tables = append(sh.Tables, grid.NamedTable{Name: t.name, Range: t.ref, Totals: t.totals, Filter: t.filter && t.headers > 0, Columns: columnNames(t.xml), Calculated: calculatedFormulas(t.xml), Style: tableStyleName(t.xml)})
 		}
 		lay.tables = parts.tables
 		if parts.drawing != "" {

@@ -56,7 +56,7 @@ To add or remove a table's columns: sheets cols insert|delete BOOK 'Sales[Net]'.
 		a.printDryRun()
 		a.printf("%s\n", done)
 		if len(ch.Unmerged) > 0 {
-			a.printf("unmerged, as a table's cells are not merged: %s\n", listRuns(ch.Unmerged))
+			a.printf("unmerged, as a table's cells are not merged: %s\n", strings.Join(ch.Unmerged, ", "))
 		}
 		for _, n := range ch.Notes {
 			a.printf("note: %s\n", n)

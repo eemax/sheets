@@ -32,6 +32,8 @@ type Sheet struct {
 	RenamedFrom string         `json:"renamed_from,omitempty"`
 	Hidden      string         `json:"hidden,omitempty"`  // "hidden" or "shown" when that changed
 	Outline     []string       `json:"outline,omitempty"` // rows and columns grouped, ungrouped, folded, unfolded
+	Tables      []string       `json:"tables,omitempty"`  // Excel tables made, undone, renamed, resized, restyled
+	Merges      []string       `json:"merges,omitempty"`  // cells merged and unmerged
 	Used        string         `json:"used,omitempty"`    // used range of an added or removed sheet
 	RowsAdded   []Lines        `json:"rows_added,omitempty"`
 	RowsRemoved []Lines        `json:"rows_removed,omitempty"`
@@ -383,7 +385,7 @@ func indexOf(wb *grid.Workbook, s *grid.Sheet) int {
 }
 
 func (d Sheet) empty() bool {
-	return len(d.RowsAdded)+len(d.RowsRemoved)+len(d.RowsMoved)+len(d.ColsAdded)+len(d.ColsRemoved)+len(d.Cells)+len(d.Formats)+len(d.Outline)+d.MoreCells == 0
+	return len(d.RowsAdded)+len(d.RowsRemoved)+len(d.RowsMoved)+len(d.ColsAdded)+len(d.ColsRemoved)+len(d.Cells)+len(d.Formats)+len(d.Outline)+len(d.Tables)+len(d.Merges)+d.MoreCells == 0
 }
 
 func usedString(s *grid.Sheet) string {
@@ -860,6 +862,7 @@ func sheet(wa *grid.Workbook, sa *grid.Sheet, wb *grid.Workbook, sb *grid.Sheet,
 	}
 	d.RowsMoved = movedRuns(al.moved)
 	d.Outline = append(outlineChanges(sa, sb, al.rows, false), outlineChanges(sa, sb, al.cols, true)...)
+	d.Tables, d.Merges = tableChanges(sa, sb, al.rows, al.cols), mergeChanges(sa, sb, al.rows, al.cols)
 	sort.SliceStable(d.Formats, func(i, j int) bool {
 		ri, _ := grid.ParseRange(d.Formats[i].Range)
 		rj, _ := grid.ParseRange(d.Formats[j].Range)
@@ -1082,6 +1085,8 @@ func (d Sheet) Summary() string {
 		parts = append(parts, plural(n, "number format change"))
 	}
 	parts = append(parts, d.Outline...)
+	parts = append(parts, d.Tables...)
+	parts = append(parts, d.Merges...)
 	if d.RenamedFrom != "" {
 		parts = append([]string{"renamed from " + grid.QuoteSheet(d.RenamedFrom)}, parts...)
 	}

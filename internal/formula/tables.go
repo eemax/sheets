@@ -81,7 +81,10 @@ func TableToCells(f, sheet string, row, col int, t Table) string {
 		}
 		name, spec, end, ok := tableAt(ts, i)
 		if !ok || name == "" && !inside || name != "" && !strings.EqualFold(name, t.Name) {
-			out.WriteString(ts[i].text)
+			// Another table's, its specifier with it.
+			end = max(end, i)
+			out.WriteString(join(ts[i : end+1]))
+			i = end
 			continue
 		}
 		if name != "" && spec == "" {

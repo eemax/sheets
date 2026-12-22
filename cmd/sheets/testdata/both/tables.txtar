@@ -1,0 +1,169 @@
+# Excel tables made, resized, renamed, totalled, restyled and turned back into
+# ranges, as desktop Excel does it (internal/cli/testdata/excel-edits/table-*).
+
+stdin sales.tsv
+exec sheets write b.xlsx Data
+exec sheets set b.xlsx 'Data!D1' Net 'Data!D2:D4' '=B2*C2' 'Data!F1' '=SUM(B2:B4)' 'Data!A7' below
+
+# One cell of a block is the whole block; the name is Excel's next.
+exec sheets table add b.xlsx Data!B2
+stdout '^made Data!A1:D4 Excel table Table1$'
+exec sheets info b.xlsx
+stdout 'A1:D4  Excel table Table1 · 3 rows · Item, Units, Price, Net'
+
+# Refused, with the reason, and nothing written: a taken name, a name that is
+# none, an overlap, a style there is not.
+cp b.xlsx was.xlsx
+! exec sheets table add b.xlsx Data!C1:F4
+stderr 'overlaps Excel table "Table1" \(A1:D4\), and a cell belongs to one table'
+! exec sheets table add b.xlsx Data!F1:F2 --name table1
+stderr '"Table1" is the name of an Excel table'
+! exec sheets table add b.xlsx Data!F1:F2 --name 'My Table'
+stderr 'cannot be a name in Excel'
+! exec sheets table style b.xlsx Table1 pretty
+stderr 'is no table style: Excel has TableStyleLight1 to 21'
+! exec sheets table rename b.xlsx Nope X
+stderr 'is not an Excel table \(tables: Table1\)'
+! exec sheets table resize b.xlsx Table1 A2:D4
+stderr 'has its header in row 1, and a table keeps it there'
+! exec sheets table resize b.xlsx Table1 A1:D1
+stderr 'no data row, and a table keeps one'
+! exec sheets table total b.xlsx Table1 --off
+stderr 'has no total row already'
+cmp b.xlsx was.xlsx
+
+# Renamed: formulas follow.
+exec sheets set b.xlsx Data!F2 '=SUM(Table1[Net])' Data!F3 '=ROWS(Table1)'
+exec sheets table rename b.xlsx Table1 Sales
+stdout '^renamed Excel table Table1 to Sales \(Data!A1:D4\)$'
+stdout 'note: 2 formulas now name it'
+exec sheets read b.xlsx Data!F1:F3 --formulas
+stdout '=SUM\(Sales\[Net\]\)'
+stdout '=ROWS\(Sales\)'
+
+# Larger: the calculated column is filled, what read all of a column follows.
+exec sheets table resize b.xlsx Sales A1:D5
+stdout 'note: 1 new cell of its calculated columns filled'
+exec sheets read b.xlsx Data!A5:F5 --formulas
+stdout '=B5\*C5'
+exec sheets read b.xlsx Data!F1 --formulas
+stdout '=SUM\(B2:B5\)'
+exec sheets table resize b.xlsx Sales A1:D4
+stdout 'note: rows 5:5 are out of it, their cells as they were'
+stdout 'moved: Data!F3 4 → 3'
+exec sheets clear b.xlsx Data!A5:D5
+
+# A total row puts a row of cells in; what stands below moves down.
+exec sheets table total b.xlsx Sales
+stdout '^Excel table Sales has a total row \(Data!A1:D5\)$'
+exec sheets read b.xlsx Data!A5:D8 --formulas
+stdout '^5	Total			=SUBTOTAL\(109,Sales\[Net\]\)$'
+stdout '^8	below'
+exec sheets table total b.xlsx Sales Units=average Net=none
+exec sheets read b.xlsx Data!A5:D5 --formulas
+stdout '^5	Total	=SUBTOTAL\(101,Sales\[Units\]\)$'
+! exec sheets table resize b.xlsx Sales A1:D3
+stderr 'has a total row, and Excel does not make such a table shorter'
+exec sheets table total b.xlsx Sales --off
+stdout 'note: the total row held A5 "Total", B5 =SUBTOTAL\(101,Sales\[Units\]\)'
+exec sheets read b.xlsx Data!A7
+stdout 'below'
+
+# Its style, and what diff says of it all.
+exec sheets table style b.xlsx Sales light9
+exec sheets diff was.xlsx b.xlsx
+stdout 'Excel table Table1 renamed Sales, in style Light9, was Medium2'
+
+# Smaller by a column: what named it says #REF!, and the command says so.
+cp b.xlsx less.xlsx
+exec sheets table resize less.xlsx Sales A1:C4
+stdout 'note: a column is out of it, its cells as they were: Net'
+exec sheets read less.xlsx Data!F2 --formulas
+stdout '=SUM\(#REF!\)'
+
+# A range again: its cells stay, and formulas read them by address.
+exec sheets table remove b.xlsx Sales
+stdout '^Excel table Sales is a range again \(Data!A1:D4\)$'
+exec sheets read b.xlsx Data!F1:F3 --formulas
+stdout '=SUM\(Data!\$D\$2:\$D\$4\)'
+stdout '=ROWS\(Data!\$A\$2:\$D\$4\)'
+exec sheets check b.xlsx
+stdout ' 0 differ'
+! exec sheets table remove b.xlsx Sales
+stderr 'the workbook has none \(sheets table add makes one\)'
+
+# Merged cells: unmerged, each named.
+stdin sales.tsv
+exec sheets write m.xlsx Data
+exec sheets clear m.xlsx Data!A4
+exec sheets style m.xlsx Data!A3:A4 merge
+exec sheets table add m.xlsx Data!A1:C4 --name M --total --style none
+stdout '^unmerged, as a table.s cells are not merged: A3:A4$'
+
+
+# Data alone: a header row goes in above it.
+stdin data.tsv
+exec sheets write h.xlsx Data
+exec sheets table add h.xlsx Data!A1:B2 --no-header
+stdout '^made Data!A1:B3 Excel table Table1$'
+exec sheets read h.xlsx Data
+stdout '^1	Column1	Column2$'
+
+# A sheet with a table is copied with a table of its own, which its formulas name.
+exec sheets set m.xlsx Data!F1 '=SUM(M[Units])' Data!F2 '=SUM(Data!B2:B4)'
+exec sheets sheet copy m.xlsx Data Copy
+stdout 'its Excel table M is M_3 on Copy'
+exec sheets read m.xlsx Copy!F1:F2 --formulas
+stdout '=SUM\(M_3\[Units\]\)'
+stdout '=SUM\(Copy!B2:B4\)'
+exec sheets set m.xlsx Copy!B2 100
+exec sheets read m.xlsx Copy!F1:F2
+stdout '^1	103$'
+stdout '^2	103$'
+exec sheets read m.xlsx Data!F1
+stdout '6'
+
+# A batch, a dry run, JSON.
+stdin batch.txt
+exec sheets do m.xlsx
+exec sheets info m.xlsx
+stdout 'Excel table Orders'
+exec sheets --json --dry-run table total m.xlsx Orders --off
+stdout '"table":"Orders"'
+
+# A script.
+exec sheets script m.xlsx tables.ts
+stdout '"Tab:TableStyleDark3:Data!F1:G4"'
+exec sheets read m.xlsx Data!F5
+! stdout Total
+
+# Not on a CSV file.
+cp data.tsv d.csv
+! exec sheets table add d.csv A1:B2
+stderr 'Excel tables'
+
+-- sales.tsv --
+Item	Units	Price
+a	3	1.5
+b	1	2.5
+c	2	3.5
+-- data.tsv --
+a	3
+b	1
+-- batch.txt --
+table rename M Orders
+set Data!A2 z
+table total Orders Units=max
+-- tables.ts --
+function main(workbook: ExcelScript.Workbook) {
+  const sheet = workbook.getWorksheet("Data");
+  sheet.getRange("F1:G4").setValues([["K", "V"], ["a", 1], ["b", 2], ["c", 3]]);
+  const t = workbook.addTable(sheet.getRange("F1:G4"), true);
+  t.setName("Tab");
+  t.setPredefinedTableStyle("TableStyleDark3");
+  t.setShowTotals(true);
+  t.setShowTotals(false);
+  const was = t.getName() + ":" + t.getPredefinedTableStyle() + ":" + t.getRange().getAddress();
+  t.convertToRange();
+  return was;
+}

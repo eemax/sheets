@@ -1,0 +1,63 @@
+# Rows and columns grouped, folded and opened, as desktop Excel does it
+# (internal/cli/testdata/excel-edits/group-*).
+
+stdin data.tsv
+exec sheets write b.xlsx Data
+exec sheets rows group b.xlsx Data!3:5
+stdout '^grouped Data!3:5$'
+exec sheets rows group b.xlsx Data!4:4
+stdout 'level 2'
+exec sheets cols group b.xlsx Data!B --fold
+stdout 'folded'
+exec sheets info b.xlsx
+stdout 'grouped rows'
+stdout 'grouped columns'
+exec sheets read b.xlsx Data
+stdout 'grouped'
+
+# Rows put into a group are in it.
+exec sheets rows insert b.xlsx Data!4 -n 2
+exec sheets rows fold b.xlsx Data!3
+stdout 'folded Data!3:7'
+exec sheets info b.xlsx
+stdout '3:7'
+
+# What is written in a folded row is said to be out of sight.
+exec sheets set b.xlsx Data!C6 99
+stdout 'folded away'
+stdout 'sheets rows unfold'
+exec sheets rows unfold b.xlsx Data!3
+exec sheets set b.xlsx Data!C6 98
+! stdout 'folded away: C6'
+
+# Taken apart, and back: diff and undo.
+cp b.xlsx was.xlsx
+exec sheets rows ungroup b.xlsx Data!3:7
+exec sheets diff was.xlsx b.xlsx
+stdout 'ungrouped rows 3:7'
+exec sheets undo b.xlsx
+exec sheets diff was.xlsx b.xlsx
+stdout 'no differences'
+
+# Refused.
+! exec sheets rows fold b.xlsx Data!1
+! exec sheets rows group b.xlsx Data!3:5 --summary left
+stderr '--summary is above or below'
+cp data.tsv d.csv
+! exec sheets rows group d.csv 2:3
+stderr 'groups of rows or columns'
+
+# A script.
+exec sheets script b.xlsx -e 'const s = workbook.getWorksheet("Data"); s.getRange("9:10").group(ExcelScript.GroupOption.byRows); s.getRange("9:10").hideGroupDetails(ExcelScript.GroupOption.byRows)'
+exec sheets info b.xlsx
+stdout '9:10'
+
+-- data.tsv --
+Item	Units	Price
+a	3	1.5
+b	1	2.5
+c	2	3.5
+d	2	3.5
+e	2	3.5
+f	2	3.5
+g	2	3.5

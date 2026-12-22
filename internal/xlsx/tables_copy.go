@@ -17,7 +17,11 @@ import (
 // copyName is the name Excel gives a table's copy: the table's with a
 // number, two more than the workbook has tables or the first free from there.
 func (e *Editor) copyName(name string) string {
-	for n := len(e.allTables()) + 2; ; n++ {
+	n := len(e.allTables()) + 2
+	if formula.CheckName(name+strconv.Itoa(n)) != nil {
+		name += "_" // a table M would make M3, a cell
+	}
+	for ; ; n++ {
 		if to := name + strconv.Itoa(n); e.checkTableName(to, -1) == nil {
 			return to
 		}

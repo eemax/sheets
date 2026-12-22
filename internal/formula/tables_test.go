@@ -48,3 +48,13 @@ func TestTableToCells(t *testing.T) {
 		t.Error(got)
 	}
 }
+
+func TestTableToCellsLeavesOthers(t *testing.T) {
+	// In a cell of the table that goes, another table's reference is not its own.
+	tbl := Table{Name: "Gone", Sheet: "S", Ref: grid.Range{R1: 1, C1: 16, R2: 5, C2: 17}, Headers: 1, Columns: []string{"P", "Q"}}
+	for _, f := range []string{"AVERAGE(Table1[[#This Row],[8/1/2021]:[10/24/2021]])", "COLUMN(Table1[#This Row])", "[1]Book!Gone[P]", "SUM(Sheet2!A1:B2)"} {
+		if got := TableToCells(f, "S", 2, 16, tbl); got != f {
+			t.Errorf("%s became %s", f, got)
+		}
+	}
+}

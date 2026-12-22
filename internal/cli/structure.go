@@ -63,7 +63,10 @@ func (a *app) printDryRun() {
 func lineSpec(wb *grid.Workbook, spec string, cols bool) (string, int, int, error) {
 	sheet, part := "", spec
 	if i := strings.LastIndex(spec, "!"); i >= 0 {
-		sheet, part = strings.Trim(spec[:i], "'"), spec[i+1:]
+		sheet, part = spec[:i], spec[i+1:]
+		if n := len(sheet); n > 1 && sheet[0] == '\'' && sheet[n-1] == '\'' {
+			sheet = strings.ReplaceAll(sheet[1:n-1], "''", "'")
+		}
 	}
 	if sheet == "" {
 		if s := wb.FirstVisible(); s != nil {

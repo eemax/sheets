@@ -12,8 +12,17 @@ appended, and a column added to its Excel table. Then NEW reads each pair:
   - builds: OLD and NEW left different workbooks, or one refused. Read them:
     each should be a change that was meant.
 
+And NEW alone goes there and back, which must leave each workbook as it was:
+
+  - kept: a table made of the largest block and turned back into a range, one
+    of the workbook's own given a total row and rid of it, or made a range
+    (every value stays), or made a row shorter; rows and columns grouped,
+    folded, opened and ungrouped. told: it differs by what the command says it
+    did (a header named, cells unmerged).
+
 A difference is a formula, value or number format (sheets diff). It prints
-each with its first lines, and a count; it exits 1 when the editors differ.
+each with its first lines, and a count; it exits 1 when the editors differ, or
+something was not kept.
 No undo history is kept.
 """
 
@@ -36,6 +45,8 @@ ap.add_argument("folder")
 ap.add_argument("--books", type=int, default=60)
 ap.add_argument("--seed", type=int, default=1)
 ap.add_argument("--jobs", type=int, default=4)
+ap.add_argument("--only", choices=["kept"], help="the edits there and back alone")
+ap.add_argument("-v", action="store_true", help="say why an edit was refused")
 args = ap.parse_args()
 OLD, NEW = os.path.abspath(args.old), os.path.abspath(args.new)
 
@@ -80,11 +91,79 @@ def edits(book):
     return out
 
 
+def values(book):
+    """Every value of a workbook, by sheet and cell."""
+    code, out, _ = run(NEW, "info", str(book), "--json")
+    if code:
+        return None
+    all = {}
+    for s in json.loads(out).get("sheets") or []:
+        if s.get("used"):
+            got = run(NEW, "read", str(book), quoted(s["name"]) + "!" + s["used"], "--limit", "100000", "--json", SHEETS_UNDO="off")[1]
+            all[s["name"]] = {**json.loads(got or "{}"), "file": ""}
+    return all
+
+
+def there_and_back(book, tmp):
+    """What NEW does and undoes again, and what differs after."""
+    code, out, _ = run(NEW, "info", str(book), "--json")
+    if code:
+        return
+    big, own = None, None
+    for s in json.loads(out).get("sheets") or []:
+        for r in s.get("regions") or []:
+            if r.get("excel_table"):
+                own = own or (r["excel_table"], quoted(s["name"]), r["range"], r.get("total"))
+            elif r.get("kind") == "table" and (big is None or r["rows"] > big[1]):
+                big = (quoted(s["name"]) + "!" + r["range"], r["rows"], quoted(s["name"]))
+    trips = []
+    if big:
+        trips.append(("a table made and unmade", False, [["table", "add", None, big[0], "--name", "ComparedT"], ["table", "remove", None, "ComparedT"]]))
+        for lines, spec in (("rows", "3:5"), ("cols", "B:C")):
+            at = f"{big[2]}!{spec}"
+            trips.append((f"{lines} grouped and ungrouped", False, [[lines, "group", None, at], [lines, "fold", None, at], [lines, "unfold", None, at], [lines, "ungroup", None, at]]))
+    if own:
+        name, sheet, ref, total = own
+        first = ["--off"], []
+        trips.append(("the total row, off and on" if total else "a total row, on and off", bool(total),
+                      [["table", "total", None, name, *x] for x in (first if total else first[::-1])]))
+        trips.append(("its table a range", True, [["table", "remove", None, name]]))
+        m = re.fullmatch(r"([A-Z]+)(\d+):([A-Z]+)(\d+)", ref)
+        if not total and m and int(m[4]) > int(m[2]) + 2:
+            trips.append(("its table a row shorter", None, [["table", "resize", None, name, f"{m[1]}{m[2]}:{m[3]}{int(m[4]) - 1}"]]))
+    env = {"SHEETS_UNDO": "off"}
+    for what, by_value, cmds in trips:
+        copy = f"{tmp}/back.xlsx"
+        shutil.copyfile(book, copy)
+        said = ""
+        for cmd in cmds:
+            code, out, err = run(NEW, *[copy if c is None else c for c in cmd], **env)
+            said += out + err
+            if code:
+                break
+        if code:
+            yield "refused", what, True, said.strip().splitlines()[-1]
+            continue
+        if by_value is None:
+            yield "kept", what, True, said  # its formulas read a row less: read what it says
+            continue
+        if by_value:
+            # Against a copy saved as it was, as both have their results then.
+            same = values(copy) == values(book)
+            yield "kept", what, same, said
+            continue
+        code, out, err = run(NEW, "diff", str(book), copy, "--exit-code", "--limit", "6", **env)
+        # What it said it did is no loss: headers named, cells unmerged, rows
+        # already in a group opened with it. Nor is the time moving on.
+        told = re.search(r"warning: header|warning: columns of|unmerged, as|header \S+ was|\(level [2-7]\)", said) or re.search(r"result of .*(TODAY|NOW|RAND)", out)
+        yield "told" if code and told else "kept", what, code == 0, out + err + said
+
+
 def compare(book):
     found = []
     with tempfile.TemporaryDirectory() as tmp:
         env = {"SHEETS_UNDO": "off"}
-        for name, cmd, stdin in edits(book):
+        for name, cmd, stdin in [] if args.only else edits(book):
             left = {}
             for who, binary, extra in (("old", OLD, {}), ("new", NEW, {}), ("full", NEW, {"SHEETS_STREAM": "never"})):
                 copy = f"{tmp}/{who}.xlsx"
@@ -99,20 +178,23 @@ def compare(book):
                     code, what, err = run(NEW, "diff", fa, fb, "--exit-code", "--limit", "4", **env)
                     same, what = code == 0, (what + err).replace(tmp + "/", "")
                 found.append((kind, name, same, what))
+        found.extend(there_and_back(book, tmp))
     return book, found
 
 
 books = sorted(p for p in Path(args.folder).expanduser().rglob("*.xlsx") if not p.name.startswith("~$"))
 books = random.Random(args.seed).sample(books, min(args.books, len(books)))
-count = {"editors": [0, 0], "builds": [0, 0]}
+count = {"editors": [0, 0], "builds": [0, 0], "kept": [0, 0], "refused": [0, 0], "told": [0, 0]}
 with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:
     for book, found in pool.map(compare, books):
         for kind, name, same, what in found:
             count[kind][0] += 1
+            if kind == "refused" and "-v" in sys.argv:
+                print(f"refused: {book.name}: {name}: {what}")
             if not same:
                 count[kind][1] += 1
                 print(f"{kind}: {book.name}: {name}")
                 print("\n".join("    " + line for line in what.strip().splitlines()[:8]))
 for kind, (n, differ) in count.items():
     print(f"{kind}: {n} edits compared, {differ} differ")
-sys.exit(1 if count["editors"][1] else 0)
+sys.exit(1 if count["editors"][1] or count["kept"][1] else 0)

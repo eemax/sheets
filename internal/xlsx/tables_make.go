@@ -282,14 +282,8 @@ func (e *Editor) AddTable(sheet string, r grid.Range, o TableOptions) (TableChan
 		return res, err
 	}
 	// A formula that named it before it was there has something to read.
-	now, err := e.formulasNow()
-	if err != nil {
+	if err := e.rereads(o.Name); err != nil {
 		return res, err
-	}
-	for _, f := range now {
-		if formula.NamesTable(f.text, o.Name) {
-			e.mustRecompute(f.sheet, f.row, f.col)
-		}
 	}
 	if o.Total {
 		if err := e.totalRow(len(e.patches.tables)-1, true, false, &res); err != nil {
@@ -297,6 +291,21 @@ func (e *Editor) AddTable(sheet string, r grid.Range, o TableOptions) (TableChan
 		}
 	}
 	return res, e.told(len(e.patches.tables)-1, &res)
+}
+
+// rereads has the formulas that name a table computed again: what it covers
+// changed.
+func (e *Editor) rereads(name string) error {
+	now, err := e.formulasNow()
+	if err != nil {
+		return err
+	}
+	for _, f := range now {
+		if formula.NamesTable(f.text, name) {
+			e.mustRecompute(f.sheet, f.row, f.col)
+		}
+	}
+	return nil
 }
 
 const (
@@ -359,6 +368,12 @@ func tableNumber(xml []byte) int {
 		return n
 	}
 	return 0
+}
+
+// tableStyleName is the style a table's part names, "" for none.
+func tableStyleName(xml []byte) string {
+	tag, _ := openTag(string(styleInfoEl.Find(xml)) + ">")
+	return attrText(tag, "name")
 }
 
 func styleInfo(style string) string {
@@ -425,7 +440,7 @@ func (e *Editor) filterFor(sheet string, r grid.Range) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if m := autoFilterEl.Find(b); m != nil {
+	if m := autoFilter.Find(b); m != nil {
 		return string(m), nil
 	}
 	return "", nil
@@ -937,6 +952,9 @@ func (e *Editor) SetTotals(table string, on bool, fns []ColumnTotal) (TableChang
 			}
 		}
 	}
+	if err := e.rereads(t.name); err != nil {
+		return res, err
+	}
 	return res, e.told(i, &res)
 }
 
@@ -1357,6 +1375,9 @@ func (e *Editor) ResizeTable(table string, r grid.Range) (TableChange, error) {
 	if len(dropped) > 0 {
 		res.note("%s out of it, %s cells as they were: %s", map[bool]string{true: "a column is", false: countOf(len(dropped), "column") + " are"}[len(dropped) == 1],
 			map[bool]string{true: "its", false: "their"}[len(dropped) == 1], strings.Join(dropped, ", "))
+	}
+	if err := e.rereads(t.name); err != nil {
+		return res, err
 	}
 	return res, e.told(i, &res)
 }

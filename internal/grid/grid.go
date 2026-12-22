@@ -180,6 +180,7 @@ type NamedTable struct {
 	// Calculated holds, per column, the formula Excel fills into its new
 	// rows (a calculated column); "" for columns without one.
 	Calculated []string
+	Style      string // its table style, "" for none
 }
 
 // TableAt returns the named table overlapping r, if any.

@@ -53,10 +53,13 @@ stdout ' 0 differ'
 
 # The whole table: Excel makes the copy another table, which its formulas name.
 cp before.xlsx calccol.xlsx
-! exec sheets copy calccol.xlsx Data!A1:F4 Data!A20
-stderr 'holds the whole of Excel table "Sales" \(A1:F4\), and its formulas name it \(F2 holds =SUM\(.*\)\): Excel makes the copy a table of its own, which sheets does not yet; copy the data rows without the header, or copy --values$'
-! exec sheets copy calccol.xlsx Data!A:F New!A1
-stderr 'holds the whole of Excel table "Sales"'
+exec sheets copy calccol.xlsx Data!A1:F4 Data!A20
+stdout 'note: Excel table Sales was copied whole: the copy is table Sales3$'
+exec sheets read calccol.xlsx Data!F21 --formulas
+stdout '=SUM\(Sales3\['
+! exec sheets copy calccol.xlsx Data!A1:F4 Data!A22
+stderr 'overlaps Excel table "Sales3"'
+cp before.xlsx calccol.xlsx
 exec sheets copy calccol.xlsx Data!A1:F4 Data!A20 --values
 
 # By a script.

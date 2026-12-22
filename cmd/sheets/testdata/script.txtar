@@ -48,8 +48,8 @@ stdout '^result: \{"removed":2,"left":3,"hit":"Data!B3"\}$'
 stdout '2 rows removed as duplicates; styling on 1 range'
 exec sheets style people.xlsx Data!A1 --show
 stdout 'border=bottom:double'
-! exec sheets script people.xlsx -e 'workbook.getActiveWorksheet().addTable("A1:C4", true)'
-stderr 'addTable: sheets does not create Excel tables'
+exec sheets script people.xlsx -e 'workbook.getActiveWorksheet().addTable("A1:C4", true)'
+stdout 'Excel table Table1'
 
 # --dry-run and --json.
 exec sheets --dry-run script book.xlsx -e 'workbook.getWorksheet("Sales").getRange("A1").setValue("X")'

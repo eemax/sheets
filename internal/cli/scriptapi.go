@@ -1004,7 +1004,7 @@ func (s *jsSort) Apply(fields goja.Value, matchCase bool, third goja.Value, orie
 // as sheets query names it (Sales, then Sales_2 for a second).
 type jsTable struct {
 	s     *scriptSession
-	name  string
+	name  string // as the script last set it
 	excel bool
 	on    *sheetRef // a sheet's table: its sheet, and which one, from the top
 	index int
@@ -1638,10 +1638,6 @@ func (f *jsAutoFilter) Remove() {
 }
 
 // ---- What sheets leaves to its own commands ----
-
-func (w *jsWorksheet) AddTable(address goja.Value, hasHeaders bool) {
-	w.s.fail("addTable: sheets does not create Excel tables (Insert › Table). A block with a header row is a table for sheets already: workbook.getTable(%q) finds it", w.ref.name)
-}
 
 func (w *jsWorksheet) AddChart(kind string, source goja.Value) {
 	w.s.fail("addChart: charts are made with sheets chart add (in the house style), after the script")

@@ -136,6 +136,9 @@ func TestTypedOverFormats(t *testing.T) {
 			}
 			must(t, err)
 			for _, a := range all {
+				if editor == "stream" && a.code == "@" {
+					continue // text: the full editor's (asked of it alone)
+				}
 				for _, c := range a.cells {
 					must(t, ed.Set(c.sheet, c.row, c.col, input.Parse(a.typed, false)))
 				}
@@ -170,6 +173,14 @@ func TestTypedOverFormats(t *testing.T) {
 						t.Errorf("%s is a %s, to Excel a %s", a.typed, v.Fmt.Kind, k)
 					}
 					want = plainCode(style.NumFmt(v.Fmt, false))
+				}
+				if a.code == "@" {
+					if editor == "stream" {
+						continue
+					}
+					if typ, err := g.GetCellType(a.cells[0].sheet, grid.CellName(a.cells[0].row, a.cells[0].col)); err != nil || v.Fmt.Kind != grid.General && typ != excelize.CellTypeSharedString {
+						t.Errorf("%s typed in a text cell is no text (%v, %v)", a.typed, typ, err)
+					}
 				}
 				for _, c := range a.cells {
 					id, err := g.GetCellStyle(c.sheet, grid.CellName(c.row, c.col))
