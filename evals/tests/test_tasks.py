@@ -98,6 +98,28 @@ class Task:
     def failed(cls, work, reply):
         return bad(cls.grade(work, reply))
 
+    def test_the_workbook_opens_and_holds_what_a_living_one_does(self):
+        """LibreOffice opens it, computes what it stores for every formula,
+        and finds no error; and it has every feature the claim is about."""
+        import openpyxl
+        import livebook
+        book = livebook.Book(os.path.join(self.inputs, next(f for f in os.listdir(self.inputs) if f.endswith(".xlsx"))))
+        kept, formulas = openpyxl.load_workbook(book.path, data_only=True), 0
+        for ws in book.wb:
+            now = book.lo(ws.title)
+            for row in ws.iter_rows():
+                for c in row:
+                    if book.formula(ws.title, c.coordinate):
+                        formulas += 1
+                        was = kept[ws.title][c.coordinate].value
+                        self.assertTrue(livebook.same(now[c.coordinate], was, 1e-6 * max(1, abs(was) if isinstance(was, (int, float)) else 1)),
+                                        f"{ws.title}!{c.coordinate}: stored {was!r}, computed {now[c.coordinate]!r}")
+        has = {"formulas": formulas, "tables": len(book.tables()), "names": len(book.names()), "charts": len(book.charts()),
+               "conditional formats": sum(len(book.rules(n)) for n in book.sheets), "validations": sum(len(book.validations(n)) for n in book.sheets),
+               "notes": sum(len(book.notes(n)) for n in book.sheets)}
+        least = {"formulas": 50, "tables": 2, "names": 2, "charts": 1, "conditional formats": 3, "validations": 3, "notes": 2}
+        self.assertEqual({k: v for k, v in has.items() if v < least[k]}, {}, has)
+
     def test_untouched_inputs_fail(self):
         self.assertTrue(self.failed(self.inputs, ""))
 

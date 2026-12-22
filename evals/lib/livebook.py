@@ -30,7 +30,7 @@ from openpyxl.formula.translate import Translator
 from openpyxl.utils import get_column_letter as letter, range_boundaries
 from openpyxl.worksheet.formula import ArrayFormula
 
-from evalkit import Checks, lo_cells, lo_warm, plain_format
+from evalkit import Checks, _lo_key, lo_cells, lo_warm, plain_format
 
 warnings.filterwarnings("ignore")  # openpyxl on extensions it does not read
 
@@ -38,6 +38,7 @@ M = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
 X14 = "{http://schemas.microsoft.com/office/spreadsheetml/2009/9/main}"
 XM = "{http://schemas.microsoft.com/office/excel/2006/main}"
 R = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
+_PROBED = {}  # {workbook: {changes: values}}, for a process that grades one workbook under several replies
 FAR_ROW, FAR_COL = 3000, 400  # where helper formulas go: off every used row and column
 
 
@@ -85,7 +86,8 @@ class Book:
         self.wb = openpyxl.load_workbook(path)
         self.z = zipfile.ZipFile(path)
         self.sheets = self.wb.sheetnames
-        self._lo, self._probes, self._xml = {}, {}, {}
+        self._lo, self._xml = {}, {}
+        self._probes = _PROBED.setdefault(_lo_key(path), {})
         lo_cells(path, self.sheets[0])  # raises when LibreOffice cannot open it
 
     # ---- values

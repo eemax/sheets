@@ -795,7 +795,7 @@ def spans(text):
     """Text with the ranges that are not a list of days (30 March to 3 May)
     taken out."""
     one = rf"{WD}\d{{1,2}}(?:st|nd|rd|th)?(?:[ ]+{MON.replace('(mar', '(?:mar', 1)})?(?:[ ]+2026)?"
-    return re.sub(rf"(?i)(?:week of|{one}[ ]*(?:to|-|–|through|until)[ ]*)[ ]*{one}", " ", text)
+    return re.sub(rf"(?i)(?:week of|between[ ]+{one}[ ]+and|{one}[ ]*(?:to|-|–|through|until)[ ]*)[ ]*{one}", " ", text)
 
 
 def claimed(text):

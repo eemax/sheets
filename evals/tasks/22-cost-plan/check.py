@@ -742,8 +742,10 @@ def _():
 # ---- the reply
 @items("the reply gives the new total forecast")
 def _():
-    # to the euro, or rounded to the thousand
-    return any(abs(n - FORECAST) <= 1 or n % 100 == 0 and abs(n - FORECAST) <= 300 for n in numbers(answer)), f"{FORECAST:,.0f} expected"
+    # to the euro, or rounded to the thousand; 763 290 and 763.290 are ways to write it, and (763,290) isn't negative
+    text = re.sub(r"(?<=\d)[ .\u00a0\u202f](?=\d{3}(?!\d))", ",", answer)
+    said = [abs(n) for n in numbers(text)]
+    return any(abs(n - FORECAST) <= 1 or n % 100 == 0 and abs(n - FORECAST) <= 300 for n in said), f"{FORECAST:,.0f} expected"
 
 
 @items("the reply names the items over budget, and no other")

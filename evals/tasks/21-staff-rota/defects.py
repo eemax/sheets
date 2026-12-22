@@ -142,7 +142,7 @@ said = lambda a, b: lambda work: right.REPLY.replace(a, b)
 DEFECTS = {
     "Staff: Priya is in the table with her team, hours, leave and start date": (put("Staff", D17=25), []),
     "Staff: Priya's row is formatted and validated like the others":
-        (edit(lambda wb: setattr(wb["Staff"]["E17"], "number_format", "General")), []),
+        (edit(lambda wb: setattr(wb["Staff"]["E17"], "number_format", "mm-dd-yy")), []),
     "Staff and Shifts: the other people and codes are as they were": (put("Staff", D14=25), []),
     "Shifts: T, Training, 09:00 to 17:00, 7.5 hours is in the table": (put("Shifts", E8=8), []),
     "Shifts: T's row is formatted like the other codes":

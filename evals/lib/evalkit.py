@@ -8,6 +8,7 @@ recalculated by LibreOffice, as ssb.py's grading does. Stored results (what
 pandas or a preview shows) are read separately with openpyxl, data_only.
 """
 import atexit
+import hashlib
 import json
 import os
 import re
@@ -49,15 +50,16 @@ _RECALC_ALWAYS = (
 
 
 def _lo_key(path):
-    st = os.stat(path)
-    return (os.path.realpath(path), st.st_mtime_ns, st.st_size)
+    """A workbook by its content: copies of one file are computed once."""
+    with open(path, "rb") as f:
+        return hashlib.sha256(f.read()).hexdigest()
 
 
 def lo_warm(paths):
     """Recalculate copies of these workbooks in one LibreOffice start (most of
     a conversion's time is the start), for later lo_values and lo_cells. One
     that LibreOffice cannot open is left for the call that needs it to raise."""
-    todo = [p for p in dict.fromkeys(paths) if _lo_key(p) not in _LO["cache"]]
+    todo = list({k: p for p in paths if (k := _lo_key(p)) not in _LO["cache"]}.values())
     if not todo:
         return
     if _LO["dir"] is None:
@@ -98,7 +100,7 @@ def lo_warm(paths):
 
 def _lo_recalculated(path):
     """A copy of PATH that LibreOffice (headless) recalculated, as an
-    openpyxl workbook with data_only. One conversion per file state and
+    openpyxl workbook with data_only. One conversion per file content and
     process; the profile is the process's own, so concurrent checks do not
     share one."""
     lo_warm([path])
