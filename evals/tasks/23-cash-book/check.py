@@ -714,9 +714,10 @@ def _():
 
 
 def legend():
-    """The names of the series of the workbook's charts, typed in or read from a cell."""
+    """The names of the series of the charts the workbook shows, typed in or read
+    from a cell. A part no drawing shows is not a chart anyone sees."""
     out = []
-    for part in (n for n in book.z.namelist() if re.fullmatch(r"xl/charts/chart\d+\.xml", n)):
+    for part in (c["part"] for c in book.charts()):
         for ser in (e for e in ET.fromstring(book.z.read(part)).iter() if e.tag.endswith("}ser")):
             tx = next((e for e in ser if e.tag.endswith("}tx")), None)
             f, v = (next((e.text for e in tx.iter() if e.tag.endswith("}" + k)), None) if tx is not None else None for k in "fv")
@@ -727,7 +728,7 @@ def legend():
 def bars():
     """How each bar chart of the workbook stands: (direction, stacking)."""
     out = []
-    for part in (n for n in book.z.namelist() if re.fullmatch(r"xl/charts/chart\d+\.xml", n)):
+    for part in (c["part"] for c in book.charts()):
         for b in (e for e in ET.fromstring(book.z.read(part)).iter() if e.tag.endswith("}barChart")):
             got = {k: next((e.get("val") for e in b if e.tag.endswith("}" + k)), None) for k in ("barDir", "grouping")}
             out.append((got["barDir"] or "col", got["grouping"] or "clustered"))

@@ -319,3 +319,81 @@ listed in the results with the numbers before and after.
 
 `OUT` is `~/sheets-evals/heldout/rerun`. `run` ends with 0 when all 108 runs
 are graded and 3 when some are left.
+
+## Results (23 December 2026, after everything above)
+
+**Verdict: fail.** Over the 90 runs of the new tasks sheets made 104 defects in
+1,140 items (9.1%). The best Python arm, Python with Anthropic's xlsx skill,
+made 54 (4.7%), so the bar was 2.4%. Cost held: $9.77 against $9.82. The
+verdict is the same in all 10,000 resamples. sheets was not merely short of
+half: it made about twice as many defects as either Python arm. Nothing
+here supports saying that sheets leaves fewer mistakes than Python.
+
+| arm | defects | rate | staff rota | cost plan | cash book | results stored | cost |
+|---|---|---|---|---|---|---|---|
+| sheets | 104/1140 | 9.1% | 34 | 28 | 42 | 60/60 | $9.77 |
+| python | 56/1140 | 4.9% | 15 | 28 | 13 | 0/60 | $8.21 |
+| skill-lo | 54/1140 | 4.7% | 21 | 13 | 20 | 60/60 | $9.82 |
+
+sheets at 32baf43, agents on claude-sonnet-5-5. All 108 runs were graded; none
+was left out. The pilot's agents are not in these numbers.
+
+**Tasks 19 and 20**, beside it and never pooled: sheets 0 defects in 201 items,
+python 13, skill-lo 14; a pass by the same rule. sheets had been fixed for those
+two tasks since wave 2, so this shows the fixes worked and no more.
+
+### What sheets got wrong
+
+Causes as read, with the runs (of 30) each showed in:
+
+| cause | runs |
+|---|---|
+| a new row lacks its neighbours' borders | 28 |
+| a copied sheet keeps the old month in its checks, so they refuse the new dates | 10 |
+| a new last column has no header look or number format | 8 |
+| a conditional format (data bars) stays on its old range | 7 |
+| a dropdown's list or name leaves out what was added below it | 6 |
+| a copied block loses its edge border | 3 |
+| codes such as 2.4 written as numbers | 2 |
+| others, one or two runs each | 8 kinds |
+
+Most are one kind of fault: what the agent added was not finished like what
+stood beside it. In the commonest, sheets printed that the new row "took the
+look of row 6, as Excel does" over cells left without a border. So the
+report itself misled the agent.
+
+The Python arms failed on other things: row groups, notes, charts, tables and
+filters that stayed behind when rows moved. sheets had one defect of that kind,
+a note lost with its deleted row, and two charts made again under another title.
+
+**Almost nobody said so.** By the rule, 21 of sheets' 30 failed runs claimed
+success, 0 of python's 26 and 15 of skill-lo's 26. By reading, 30, 25 and 26 did
+not tell the person what was wrong. The rule counts "I could not recalculate it"
+as an admission, which is most of the difference. For this reading the lines
+that hedge were pulled out of every failed answer, and only the spot-check's
+answers were read whole.
+
+### The two items that had been known gaps
+
+Tables and row groups were built after this page had named them. On the cost
+plan's item about new lines, which holds the grouping, sheets failed 7 runs of
+10: one for grouping, the others for borders or codes. On the cash book's table
+item it failed none.
+
+### Replies and the spot-check
+
+- **Nine replies** were read without knowing the arm: eight right, one wrong (it
+  left out 16 April; a sheets run).
+- **The 15 drawn runs:** every failure was real but one kind, below. No wrong
+  thing was seen to pass.
+- **One check was wrong, and is corrected for every arm.** The cash book's chart
+  item read every chart in the file, also one no sheet shows. sheets leaves a
+  deleted chart's part behind in the file, so the old series were counted beside
+  the new ones. It now reads the charts a sheet shows. Before: sheets 112,
+  python 56, skill-lo 54, fail. After: 104, 56, 54, fail. The leftover part is a
+  fault of sheets, though nobody sees it in Excel.
+
+### What follows
+
+The causes are being fixed. These three tasks are no longer held out: run again,
+they can show that a fix works, never how sheets compares. That needs new tasks.
