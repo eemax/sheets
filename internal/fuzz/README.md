@@ -4,8 +4,8 @@ A machine doing what wave 1's audits did by hand. It runs the sheets CLI in
 process (`cli.Main`) over random workbooks from openpyxl and XlsxWriter. It
 makes random edits and checks fixed invariants on the saved files after
 each one. The default mode runs in every `go test ./...`; long mode
-(`SHEETS_FUZZ=long`) runs for a time over pools it makes fresh; and seven
-mutants put wave 1's bugs back into sheets, to show the fuzzer finds each
+(`SHEETS_FUZZ=long`) runs for a time over pools it makes fresh; and ten
+mutants put bugs into sheets (seven are wave 1's), to show the fuzzer finds each
 (How the fuzzer was checked).
 
 ## The default mode
@@ -137,6 +137,37 @@ sequences 100000, 100001, …).
   `sheet copy`, or a `set` or `copy` to a new name) and go on to edit it in
   the same session. (A sheet made in a session and edited after the workbook
   was written out saved with rows out of order in wave 1.)
+
+### The structure sequences
+
+Beside its 2,000 edits the default run makes 400 more, of what edits do to
+Excel tables, names and the look of cells (`structure.go`). They are the
+sequences whose number in the run is 50,000 or more (seeds 150000, 150001, ...),
+so every older seed, which known.txt lists, makes the edits it always made.
+
+- **They run at the same time, in a process of their own** (an edit sets the
+  process's environment, so two runs cannot share one). Under `-race` they do
+  not run. Alone: `SHEETS_FUZZ_PART=structure go test ./internal/fuzz -run
+  'TestFuzz$' -v`; `SHEETS_FUZZ_PART=plain` runs the others alone. One of them
+  replays by its seed like any other.
+- **They start from a styled workbook.** The pool holds hardly a style, so
+  `dress` gives a pool file (most often one with a table) number formats,
+  fonts, fills, borders, widths and heights by the seed: on cells, on whole
+  columns, on rows banded by hand, past the data too. One seed in ten starts
+  from `testdata/structure/xlsxwriter-table.xlsx` (`make.py` beside it makes it),
+  with calculated columns as XlsxWriter writes them (`[[#This Row],Qty]`, no
+  table's name). `SHEETS_FUZZ_BOOK=/abs/book.xlsx` with a replay writes the
+  workbook its sequence starts from.
+- **Three classes of edit are theirs:** `name` (made, moved, renamed, deleted),
+  `table-col` (`cols insert 'Sales[Net]' '=...' --before X`, `cols delete
+  'Sales[Net]'`) and `table-type` (rows typed right below a table, headers right
+  of it). The other classes are mixed in. The test fails when both editors take
+  fewer than 10 of one.
+- **known.txt lists none of them.** A finding that shows a bug it names is known
+  by its face, as in long mode. They do not type `_x005F_x0041_`, which the bug
+  `escape` loses; the older sequences do.
+
+Long mode does not make them.
 
 ## The invariants
 
@@ -379,6 +410,35 @@ They judge files, never a command's output text.
      copy.
    - The other copy's edit runs with the journal off (`SHEETS_UNDO=off`),
      so each journal holds just the change undo takes back.
+
+6. **looks:** cells are styled as Excel would leave them. `looks.go` reads the
+   styles, widths and heights from the file with a reader of its own and works
+   out each cell's look after the edit by its own rules, none of them sheets'
+   code: a row or column inserted takes the look and size of the one before it,
+   with a border side only where the one after has it too; a row a table takes
+   in, and a column added to a table, do as well; a cell typed below others
+   takes the look they share; a value typed gives its number format when the
+   cell's is of another kind; every other cell keeps its look. The editors
+   invariant holds the two editors' looks against each other too.
+7. **table:** the parts Excel tables are stored in are ones Excel opens with no
+   repair (`table_parts.go`, on the raw XML): columns as many as the range is
+   wide, their ids and names there once (names without regard to case), each
+   header cell holding its column's name as text, the filter over the header
+   and the rows and not the totals, no two tables of one id or name or
+   overlapping, and references by name to tables and columns that exist. A
+   column's calculated formula has a `#REF!` only if a cell of the column does,
+   and has one if all do.
+
+What edits do to tables and names is part of **reach** (`tables.go`): rows typed
+below a table join it, headers typed beside it add columns, calculated columns
+fill new rows and their formulas move with the lines, formulas over a whole
+column of the table grow with it and names do not (Excel's answer, asked
+2026-12-22), a renamed name changes every formula that uses it and no value,
+and a deleted one leaves `#NAME?`.
+
+Not judged: the look of a cell a sort moves, or typed in a batch after lines
+moved there; what joins a table in a batch or script that also moves or clears
+cells; and looks and tables' objects under `-race`.
 
 A command that panics is reported as `panic`, since nothing after it can be
 judged, and so is a panic in judging the files it saved. One that does not
@@ -1625,6 +1685,17 @@ puts back:
 | `move-leaves-formula` | 4410f38 | the cells a move empties keep the array formulas it took: a moved array formula stands in two places (see below) |
 | `empty-text-lost` | e7a9d5b | `keepEmptyText` returns at once: the full editor saves an empty-text result as no result |
 | `part-of-legacy-array` | c065389 | `checkArrays` no longer refuses a clear, copy or move that takes in part of a legacy array over several cells |
+
+Three more were made up for the invariants on looks, tables and names:
+
+| mutant | what it breaks | found by (2026-12-22) |
+|---|---|---|
+| `new-rows-no-look` | new rows take no look, in either editor | `long rows-insert looks 700002`, after 2 s |
+| `table-column-id-twice` | a column added to a table takes the id of the last one | `table-type table 150001`, at once |
+| `name-rename-one-sheet` | a name renamed is followed by the first sheet's formulas alone | `name reach 150063`, after 16 s |
+
+The last two start with `Run: structure`: the script runs them on the structure
+sequences of the default mode, which alone make such edits.
 
 **4410f38 cannot be put back as it was.** The bug was excelize's: it kept an
 array formula when `put` set a cell empty, and the fix took the formula away
