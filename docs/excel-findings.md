@@ -3,15 +3,18 @@
 Measured on 2026-12-22 with the Excel oracle ([excel-oracle.md](excel-oracle.md)
 says how to run it again). This page lists every difference found, by harm,
 with a formula or a command that shows it and a package that would fix it.
-Nothing here is fixed yet: the tests hold sheets to Excel's answers, with
-today's differences listed by the names on this page.
+The tests hold sheets to Excel's answers, with today's differences listed by
+the names on this page. **Six of the edit bugs were fixed the same day** (the
+bugs run, on main): both Excels open what sheets saves for each now, with
+every cell as Excel has it but one, a table header (part 2). Nothing else here is
+fixed yet.
 
 | Asked | Excel answered | sheets agrees | sheets says unknown | differs |
 |---|---|---|---|---|
 | **2,708 formulas**, all 247 functions the engine has | desktop, and the web | 2,336 (86.3%) | 79 (2.9%) | **293 (10.8%)**, 42 causes |
 | **400 SpreadsheetBench workbooks**, 41,269 formulas | the web | 40,047 (97.0%; one of them close) | 1,097 (2.7%) | **24**: 18 from one cause, `blank-in-arrays`; in the other 6 desktop Excel agrees with sheets |
 | **31 files of the check pack** | desktop, and the web | every formula Excel computed, but one unknown | 1 | **2 files Excel calls corrupt** |
-| **14 known edit bugs** | desktop | – | – | **13 are bugs, 1 is not** |
+| **14 known edit bugs** | desktop | – | – | **13 are bugs, 1 is not**; 6 of the 13 are fixed |
 
 (The corpus's other 101 formulas read the clock or random numbers.) The 2,708
 formulas are chosen to be hard: limits, blanks, errors, odd arguments. The
@@ -33,15 +36,12 @@ corpus is what people write: there sheets is wrong in 1 workbook of 400.
 
 ## 1. Files Excel calls corrupt
 
-The worst kind: a person cannot open what sheets saved without a repair. Both
-Excels refuse each of these, but for one the Mac's opens.
+The worst kind: a person cannot open what sheets saved without a repair. Two are
+left, and both Excels refuse each.
 
 | Finding | Shows it | Excel |
 |---|---|---|
-| **stored-spill-error** | `sheets set f.xlsx 'D!Z1' '=D!A1:A3*2' 'D!Z2' x` (any `#SPILL!` or `#CALC!` sheets stores; pack files 20 and 20b) | refuses. Excel itself stores `#VALUE!` in the cell, with the real error in rich value metadata. The same file with `#VALUE!`, or with no value, opens; with Excel's metadata behind a stored `#SPILL!` it does not |
-| **sheet-copy-note** | `sheets sheet copy` of a sheet with a note, then any edit, by the full editor: the copy's comments part is written empty | refuses. The fuzzer's list says "loses the note": it is worse |
-| **table-header-control** | `sheets set t.xlsx 'Sales!B1' $'ctl\x01x'` on an Excel table's header | refuses. Excel stores the character as `_x0001_` in the table's part |
-| **stream-note-prefix** | `sheets rows insert` below a note openpyxl wrote, by the streaming editor | the web refuses; the Mac's Excel opens it and keeps the note |
+| **stored-spill-error** | `sheets set f.xlsx 'D!Z1' '=D!A1:A3*2' 'D!Z2' x` (any `#SPILL!` or `#CALC!` sheets stores; two arrays whose results meet; pack files 20 and 20b) | refuses. Excel itself stores `#VALUE!` in the cell, with the real error in rich value metadata. The same file with `#VALUE!`, or with no value, opens; with Excel's metadata behind a stored `#SPILL!` it does not |
 | **unloadable-formula** | `sheets set f.xlsx 'D!Z1' '=1E308*10'`; also `=SUMIF(A2:A3,"East",)` and `=SORTBY(B2:B3,A2:A3,,B2:B3)` | refuses the whole workbook. sheets stores them without a word, and `check` does not name them. Excel takes no number above 9.99E+307 in a formula, and no empty third argument in these two or AVERAGEIF. Asked by AppleScript to enter each of the three, Excel leaves the cell as it was |
 
 **What Excel takes** was asked piece by piece, and both Excels agree
@@ -57,7 +57,13 @@ And one that reads wrong, the other way: sheets shows the `#SPILL!` and
 `#CALC!` Excel stores as `#VALUE!` (**read-spill-error**), since it does not read
 that metadata (`TestReadsWhatExcelSaved`).
 
-**Proposed package: "Excel opens everything sheets saves".** All six, and
+**Fixed on main, and opened by both Excels since:** **sheet-copy-note** (the
+copy's comments part was written empty), **table-header-control** (U+0001 stood
+bare in the table's part; `_x0001_`, as sheets writes it now, opens and is kept)
+and **stream-note-prefix** (a prefix left undeclared, which only the web
+refused).
+
+**Proposed package: "Excel opens everything sheets saves".** The three left, and
 first. `scripts/oracle.sh desktop` on the pack, and on a file made by each
 command above, proves it.
 
@@ -71,20 +77,20 @@ result, so it is what a fix should give.
 
 | Bug | The edit | Expected (Excel) | sheets today |
 |---|---|---|---|
-| **escape** | type `_x005F_x0041_` | the cell holds that text, and formulas read it so | stores `_x005FA`, both editors |
-| **sort-editors** | sort beside a formula with no stored result | the formula is computed | the full editor leaves it without one |
-| **map-order** | paste over a dynamic array and its results | every cell pasted is there | cells go missing at random, both editors |
-| map-order-meet | two arrays whose results meet | the later one is `#SPILL!`, alone | both spill, one over the other |
+| **escape** | type `_x005F_x0041_` | the cell holds that text, and formulas read it so | **fixed**; stored `_x005FA` |
+| **sort-editors** | sort beside a formula with no stored result | the formula is computed | **fixed**; the full editor left it without one |
+| **map-order** | paste over a dynamic array and its results | every cell pasted is there | **fixed**; cells went missing at random |
+| map-order-meet | two arrays whose results meet | the later one is `#SPILL!`, alone | **the cells are right now**, but `#SPILL!` is stored as it is: a file Excel refuses (**stored-spill-error**, part 1) |
 | **script-legacy-dynamic** | a script deletes and inserts a column beside a Ctrl+Shift+Enter array | it stays a legacy array | becomes a dynamic array, both editors |
-| **table-header-control** | type U+0001 into a table's header | kept, in the cell, the table and the formulas | a file Excel calls corrupt |
+| **table-header-control** | type U+0001 into a table's header | U+FFFD in its place, in the cell, the table and the formulas (in a plain cell Excel keeps U+0001) | **fixed**: a file Excel opens, where it was corrupt. sheets keeps U+0001, and Excel keeps it when it opens the file: harmless |
 | **spill-overwrites** | type text, or a formula, into a dynamic array's results | what was typed stays; the array shows `#SPILL!` and clears its other cells | the text stays but the array still spills around it; the formula is lost |
 | **insert-turns-dynamic** | insert rows above a plain formula typed where a dynamic array stood | it stays plain | the full editor makes it dynamic |
 | **table-header-renamed** | replace a table's header by another column's name | the replaced header takes the name, the **other** column becomes `Price2` | the other column becomes `Column3` |
 | **replace-loses-kind** | replace in a dynamic array whose references are `#REF!` | **a plain formula: sheets is right** | the same. Not a bug: drop it from the fuzzer's list |
 | **full-keeps-array-metadata** | a plain formula where an array was | plain. Excel opens sheets' file, and stores the formula as plain itself: harmless | the full editor leaves the array's mark on the cell |
 | **intersection-kept** | a script inserts a row above `=Data!B2:B3*2` | reads its new row: 2 | keeps the old row's 6, both editors when nothing else computes it |
-| **stream-note-prefix** | insert a row below a note | the note stays | see part 1 |
-| **sheet-copy-note** | copy a sheet with a note, edit the copy | both sheets have the note | see part 1 |
+| **stream-note-prefix** | insert a row below a note | the note stays | **fixed** (part 1) |
+| **sheet-copy-note** | copy a sheet with a note, edit the copy | both sheets have the note | **fixed** (part 1) |
 | **spill-into-merge** | a dynamic array above a merged range | `#SPILL!`; the merge keeps its text | the merge's text is overwritten |
 
 - **Half of table-header-renamed is right:** Excel does rename the other
@@ -109,7 +115,7 @@ result, so it is what a fix should give.
     was a formula, below rows that all looked alike. With every other row
     formatted, a typed formula did fill it.
 
-**Proposed package: "edits as Excel makes them".** The 13, with the fuzzer's
+**Proposed package: "edits as Excel makes them".** The 7 left of the 13, with the fuzzer's
 list and `excel-edits/known.txt` shrinking together.
 
 ## 3. Formulas

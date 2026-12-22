@@ -50,7 +50,8 @@ and CSV files without Excel. Module `github.com/eemax/sheets`.
 - **Excel's own answers** are recorded, and tests hold the engine
   (`internal/engine/testdata/excel`) and both editors
   (`internal/cli/testdata/excel-edits`) to them. Never edit an answer; a
-  fix removes its lines from the `known.txt` beside them. To ask Excel
+  fix removes its lines from the `known.txt` beside them, which also says what
+  sheets gives today (`ORACLE_KNOWN=<file>` rewrites it). To ask Excel
   something: `scripts/oracle.sh` ([docs/excel-oracle.md](docs/excel-oracle.md),
   with its traps). Its differences: [docs/excel-findings.md](docs/excel-findings.md).
 - **The repo is public:** the oracle's tenant ids stay outside it.

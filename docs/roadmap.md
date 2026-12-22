@@ -83,10 +83,10 @@ labelled `repo:sheets`):
 [excel-findings.md](excel-findings.md) ranks what differs and proposes the
 packages, in this order:
 
-1. **Excel opens everything sheets saves:** six causes, five of them files Excel
-   calls corrupt.
-2. **Edits as Excel makes them:** 13 of the fuzzer's 14 bugs, each with Excel's
-   result recorded (`replace-loses-kind` is no bug).
+1. **Excel opens everything sheets saves:** three causes left of six, two of them
+   files Excel calls corrupt.
+2. **Edits as Excel makes them:** the 7 left of the fuzzer's 14 bugs, each with
+   Excel's result recorded (6 are fixed; `replace-loses-kind` is no bug).
 3. **The engine, everyday formulas** (85 cases), then what Excel refuses (75),
    then the rest (120).
 

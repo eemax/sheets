@@ -7,7 +7,8 @@ needs no network, no Excel and no secret.
 
 ## Refresh everything
 
-Once a month's subscription is bought, about 20 minutes, nearly all waiting:
+Once a month's subscription is bought, about 20 minutes, and 15 more for eval C
+(steps 11 to 13), nearly all waiting:
 
 | | Command, from the repo's root | Takes | Graph calls |
 |---|---|---|---|
@@ -22,8 +23,8 @@ Once a month's subscription is bought, about 20 minutes, nearly all waiting:
 | 9 | `scripts/oracle.sh fetch --out <dir> --match '*golden*.xlsx' ~/sheets-evals/data/ssb` | 10 min | 3,600 |
 | 10 | `scripts/oracle.sh compare --in <dir>` | 1.5 min | 0 |
 | 11 | `scripts/oracle.sh fetch --out <answers> --match workbook.xlsx ~/sheets-evals/wave2/c` | 7 min | 2,439 |
-| 12 | `uv run --with openpyxl python evals/excel_grade.py ~/sheets-evals/wave2/c --data ~/sheets-evals/data/ssb/spreadsheetbench_verified_400 --answers <step 11's dir> --golden <step 9's dir>` | 1.5 min | 0 |
-| 13 | `scripts/oracle.sh desktop --timeout 10m --out <dir> ~/sheets-evals/wave2/c/45896/python-hint/work/workbook.xlsx` | SLOWTIME | 0 |
+| 12 | `uv run --with openpyxl python evals/excel_grade.py ~/sheets-evals/wave2/c --data ~/sheets-evals/data/ssb/spreadsheetbench_verified_400 --answers <step 11's dir> --golden <step 9's dir>` | 1.5 to 3.5 min | 0 |
+| 13 | `scripts/oracle.sh desktop --timeout 10m --out <dir> ~/sheets-evals/wave2/c/45896/python-hint/work/workbook.xlsx` | 7 min | 0 |
 | 14 | `scripts/oracle.sh clean` | 2 s | 2 |
 
 - **Step 1 first, always.** It plants a wrong value, a broken file and a missing
