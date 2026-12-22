@@ -485,7 +485,9 @@ func unknownFindings(us []xlsx.Unknown, report bool) []checkFinding {
 	for _, u := range us {
 		root, via := rootReason(u.Why)
 		key := root
-		if report && u.Stale {
+		if u.Kept {
+			key = "kept\x00" + root
+		} else if report && u.Stale {
 			key = "stale\x00" + root
 		}
 		x := g.add(key, u.Sheet, u.Row, u.Col)
@@ -498,7 +500,8 @@ func unknownFindings(us []xlsx.Unknown, report bool) []checkFinding {
 		n := len(x.cells)
 		root := x.key
 		stale := strings.HasPrefix(root, "stale\x00")
-		root = strings.TrimPrefix(root, "stale\x00")
+		kept := strings.HasPrefix(root, "kept\x00")
+		root = strings.TrimPrefix(strings.TrimPrefix(root, "stale\x00"), "kept\x00")
 		msg := fmt.Sprintf("%s no result sheets can know: %s", countOf(n, "formula")+map[bool]string{true: " has", false: " have"}[n == 1], root)
 		if k := through[x]; k > 0 && k < n {
 			msg += fmt.Sprintf(" (for %d of them, in a formula they read)", k)
@@ -507,6 +510,9 @@ func unknownFindings(us []xlsx.Unknown, report bool) []checkFinding {
 		}
 		if stale {
 			msg += fmt.Sprintf("; %s a result marked as out of date, which sheets check --fix removes", map[bool]string{true: "it holds", false: "they hold"}[n == 1])
+		}
+		if kept {
+			msg += fmt.Sprintf("; the %s stored may be out of date, and stay%s in the file", map[bool]string{true: "result", false: "results"}[n == 1], map[bool]string{true: "s", false: ""}[n == 1])
 		}
 		msg += whenExcel(root, n)
 		out = append(out, checkFinding{Rule: "unknown-result", Severity: lint.Warning, Sheet: x.sheet, Cells: capCells(x.cells), Count: n, Message: msg})

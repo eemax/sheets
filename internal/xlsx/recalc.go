@@ -50,7 +50,7 @@ type formulaAt struct {
 	// Excel shows as #NAME? (see grid.Cell.Unprefixed).
 	unprefixed bool
 	// calc is the text the calculator computes: text with table
-	// references and LET translated (see formula/translate.go), when
+	// references translated (see formula/translate.go), when
 	// they could be.
 	calc string
 }
@@ -301,6 +301,8 @@ type resolver struct {
 	// renames gives a formula the names of table columns renamed after
 	// their headers this session, which it takes when saved (nil: none).
 	renames func(text, sheet string, row, col int) string
+	arrays  map[cellKey]bool // cells anchoring array formulas, where there are tables
+	links   linkNames        // which names lead to another workbook (see external.go)
 }
 
 type nameDef struct {
@@ -330,6 +332,20 @@ func (e *Editor) resolver() *resolver {
 			rs.tables = append(rs.tables, tn)
 		}
 	}
+	if len(rs.tables) > 0 {
+		rs.arrays = map[cellKey]bool{}
+		for k := range e.legacyArrays() {
+			_, written := e.changed[k]
+			rs.arrays[k] = !written
+		}
+		for sheet, lay := range e.layouts {
+			for at := range lay.spills {
+				k := keyOf(sheet, at[0], at[1])
+				_, written := e.changed[k]
+				rs.arrays[k] = !written
+			}
+		}
+	}
 	if len(e.patches.columnRenames) > 0 {
 		rs.renames = func(text, sheet string, row, col int) string {
 			return e.patches.renameColumns(text, func(cr *columnRename) bool {
@@ -350,6 +366,14 @@ func wbResolver(wb *grid.Workbook) *resolver {
 	for _, s := range wb.Sheets {
 		for _, t := range s.Tables {
 			rs.tables = append(rs.tables, tableNow{name: t.Name, sheet: s.Name, ref: t.Range, headers: 1, totals: t.Totals, columns: t.Columns})
+		}
+	}
+	for _, s := range wb.Sheets {
+		for _, a := range s.Arrays {
+			if rs.arrays == nil {
+				rs.arrays = map[cellKey]bool{}
+			}
+			rs.arrays[keyOf(s.Name, a.R1, a.C1)] = true
 		}
 	}
 	return rs
@@ -404,7 +428,7 @@ func (rs *resolver) ranges(sheet string, row, col int, d formula.Deps, depth int
 // tableRanges is what a formula's table references can read: the whole of
 // each table; ok is false when that cannot be told either.
 func (rs *resolver) tableRanges(f *formulaAt, d formula.Deps) ([]formula.Ref, bool) {
-	if len(d.Tables) == 0 || d.Volatile || d.External {
+	if len(d.Tables) == 0 || d.Volatile {
 		return nil, false
 	}
 	plain := d
@@ -484,6 +508,7 @@ type calcResult struct {
 	touched  map[string][][2]int // cells whose values changed, by lower-cased sheet
 	arrays   map[cellKey]spilled // whole results of dynamic arrays computed
 	legacy   map[cellKey]laidOut // whole results of legacy array formulas over several cells
+	unsure   map[cellKey]bool    // results kept though out of date, which the stamp leaves out (see external.go)
 	// effects are the results recomputed that moved, went or became
 	// errors, for the change report (see effects.go).
 	effects []ResultChange
@@ -525,7 +550,7 @@ func (e *Editor) recalc() error {
 			return err
 		}
 	}
-	e.patches.results, e.dropped, e.patches.touched = res.results, res.dropped, res.touched
+	e.patches.results, e.dropped, e.patches.touched, e.patches.unsure = res.results, res.dropped, res.touched, unsureText(res.unsure)
 	e.keepEmptyText(res)
 	if err := e.layLegacy(res); err != nil {
 		return err
@@ -650,6 +675,9 @@ func computeResults(st calcState) (calcResult, error) {
 			id := len(x.ids)
 			x.ids = append(x.ids, f)
 			refs, ok := deps(f)
+			if !ok && (f.stored.Kind != grid.Empty || f.staleRes.Kind != grid.Empty) && rs.linked(calcOf(f), f.sheet) {
+				_, refs, ok = rs.linkedReads(f)
+			}
 			if !ok {
 				// A table reference not translated: it may read anything
 				// in its table, nothing more.
@@ -735,6 +763,7 @@ func computeResults(st calcState) (calcResult, error) {
 	if err != nil {
 		return out, err
 	}
+	plan.keepLinked(list, rs, must)
 	eng := engine.New(book)
 	eng.Date1904 = st.date1904
 	ty := st.typer(all, computing, rs)
@@ -756,38 +785,50 @@ func computeResults(st calcState) (calcResult, error) {
 		}
 		out.results[s][grid.CellName(f.row, f.col)] = v
 	}
-	var linked []string
+	var linked, kept []string
 	for i, f := range append(first, then...) {
 		ref := grid.FormatRef(f.sheet, grid.Range{R1: f.row, C1: f.col, R2: f.row, C2: f.col})
-		if formula.DepsOf(f.text).External {
-			// Only Excel can update a link to another workbook. A result
-			// out of date when opened, or that this change reached, goes:
-			// the stamp would vouch for it, and what reads it would be
-			// computed from it.
+		key := keyOf(f.sheet, f.row, f.col)
+		written := st.wrote(key)
+		ok, why := j.holds(f)
+		links := rs.linked(calcOf(f), f.sheet)
+		if !ok && plan.keeps(f) && strings.Contains(why, "another workbook") {
+			// It reads one, or reads a formula that does. Its result stays,
+			// and is not vouched for.
+			if out.unsure == nil {
+				out.unsure = map[cellKey]bool{}
+			}
+			out.unsure[key], out.dropped[key] = true, why
+			// Where the edit took the formulas off and put them back (rows,
+			// columns), or the library drops the result (an empty text), it
+			// is stored again.
+			if v := f.staleRes; st.restore || st.unshared[key] || v.Kind == grid.Text && v.Text == "" {
+				v.Computed = true // as stored: an array keeps the rest of its result
+				store(f, v)
+			}
+			continue
+		}
+		if links && !ok && strings.Contains(why, "another workbook") {
+			// The file does not keep what it reads there. A result that this
+			// change reached goes: what reads it would be computed from it.
+			store(f, grid.Cell{})
+			out.dropped[key] = why
 			if i < len(first) {
 				linked = append(linked, ref)
-			}
-			if f.pending || i < len(first) {
-				store(f, grid.Cell{})
-				out.dropped[keyOf(f.sheet, f.row, f.col)] = linkNote
-			}
-			if i < len(first) {
-				written := st.wrote(keyOf(f.sheet, f.row, f.col))
-				if rc, keep := effectOf(f, written, st.carried[keyOf(f.sheet, f.row, f.col)], true, grid.Cell{}, false, linkNote); keep {
+				if rc, keep := effectOf(f, written, st.carried[key], true, grid.Cell{}, false, why); keep {
 					out.effects = append(out.effects, rc)
 				}
 			}
 			continue
 		}
-		key := keyOf(f.sheet, f.row, f.col)
-		written := st.wrote(key)
-		ok, why := j.holds(f)
 		var v grid.Cell
 		if ok {
 			r := j.result(f)
 			v = r.v
 			if r.note != "" {
 				out.dropped[key] = r.note
+			} else if links && v.Kind == grid.Error && v.Text == "#REF!" && rs.linkedTable(calcOf(f), f.sheet) {
+				out.dropped[key] = tableNote
 			}
 			if v.Kind == grid.Empty {
 				// A formula shows a value; none means the calculator lost
@@ -871,6 +912,9 @@ func computeResults(st calcState) (calcResult, error) {
 			continue
 		}
 		store(f, v)
+		if links && i < len(first) {
+			kept = append(kept, ref)
+		}
 		if rc, keep := effectOf(f, written, st.carried[key], i < len(first), v, true, ""); keep {
 			out.effects = append(out.effects, rc)
 		}
@@ -944,6 +988,9 @@ func computeResults(st calcState) (calcResult, error) {
 			countOf(len(linked), "formula"), map[bool]string{true: "links", false: "link"}[len(linked) == 1],
 			map[bool]string{true: "it has", false: "they have"}[len(linked) == 1],
 			strings.Join(linked[:min(len(linked), 5)], ", ")))
+	}
+	if len(kept) > 0 {
+		out.warnings = append(out.warnings, keptWarning(kept))
 	}
 	if left > 0 {
 		out.warnings = append(out.warnings, fmt.Sprintf("stopped computing formula results after %s; %s that this change reaches %s no stored result until Excel computes them",

@@ -603,9 +603,13 @@ func Refs(f string) []Ref {
 		if p.qualified {
 			r.Sheet = p.sheet
 		}
+		other := p.qualified && external(ps, i)
 		if i+2 < len(ps) && !ps[i+1].isRef && ps[i+1].text == ":" && ps[i+2].isRef {
 			r.Range = r.Range.Union(bounds(ps[i+2]))
 			i += 2
+		}
+		if other {
+			continue // [1]Rates!B2 is no cell of this workbook's Rates
 		}
 		out = append(out, r)
 	}

@@ -35,6 +35,7 @@ type judge struct {
 	fresh    map[*formulaAt]bool // results being recomputed: none to check against
 	frozen   map[*formulaAt]bool // taken at their stored results (see calcPlan)
 	veto     map[*formulaAt]string
+	plan     calcPlan
 	native   func(j *judge, f *formulaAt) (grid.Cell, bool)
 	stored   func(f *formulaAt) (grid.Cell, bool)
 	deadline time.Time
@@ -65,7 +66,7 @@ type judged struct {
 func newJudge(eng *engine.Engine, g *cycleGraph, rs *resolver, ty *typer, fresh map[*formulaAt]bool, plan calcPlan,
 	stored func(*formulaAt) (grid.Cell, bool), deadline time.Time) *judge {
 	cycle, members := g.cycles()
-	j := &judge{eng: eng, g: g, cycle: cycle, members: members, rs: rs, ty: ty, fresh: fresh, frozen: plan.frozen, veto: plan.veto, native: plan.native, stored: stored,
+	j := &judge{eng: eng, g: g, cycle: cycle, members: members, rs: rs, ty: ty, fresh: fresh, frozen: plan.frozen, veto: plan.veto, plan: plan, native: plan.native, stored: stored,
 		deadline: deadline, at: map[cellKey]*formulaAt{}, evals: map[*formulaAt]*judged{}, state: make([]int8, len(g.edges)), why: make([]string, len(g.edges))}
 	for _, f := range g.fs {
 		j.at[keyOf(f.sheet, f.row, f.col)] = f
@@ -238,7 +239,11 @@ func (j *judge) check(v int) string {
 	if r.err != nil {
 		return r.note
 	}
-	if j.fresh[f] || formula.DepsOf(f.text).Volatile {
+	volatile := formula.DepsOf(f.text).Volatile
+	if !volatile && j.plan.keeps(f) && !agreesCell(r.v, f.staleRes) && j.rs.linked(calcOf(f), f.sheet) {
+		return "it reads another workbook, and its result, " + show(f.staleRes) + ", is not what the values this file keeps of that workbook give, " + show(r.v)
+	}
+	if j.fresh[f] || volatile {
 		return ""
 	}
 	if want, ok := j.stored(f); ok && !agreesCell(r.v, want) {

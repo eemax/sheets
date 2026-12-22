@@ -30,6 +30,14 @@ func (s *StreamEditor) resolver() *resolver {
 		rs.names[k] = append(rs.names[k], nameDef{strings.ToLower(n.Scope), s.rewrite(n.Ref, "")})
 	}
 	rs.tables = s.tablesNow("")
+	if len(rs.tables) > 0 {
+		rs.arrays = map[cellKey]bool{}
+		for _, sh := range s.wb.Sheets {
+			for _, a := range s.arraysNow(sh.Name) {
+				rs.arrays[keyOf(sh.Name, a.R1, a.C1)] = true
+			}
+		}
+	}
 	return rs
 }
 
@@ -206,7 +214,7 @@ func (s *StreamEditor) calcBook(list []*formulaAt, rs *resolver, computing map[*
 						// the formulas the calculator can compute (it takes
 						// the others at their results anyway).
 						if checked[ck] < crossCheck && (r-used.R1)%step == 0 {
-							if ok, _ := computable(calcOf(g), rs, g.sheet); ok {
+							if ok, _ := computable(calcOf(g), rs, g.sheet); ok && !rs.linked(calcOf(g), g.sheet) {
 								checked[ck]++
 								include(g)
 								return
@@ -223,7 +231,7 @@ func (s *StreamEditor) calcBook(list []*formulaAt, rs *resolver, computing map[*
 		}
 	}
 
-	book := &cellsBook{cells: map[cellKey]cellEntry{}, sheets: map[string]string{}, used: s.usedNow, rs: rs, arrays: s.arraysNow}
+	book := &cellsBook{keptValues: keptValues{s.wb.Linked}, cells: map[cellKey]cellEntry{}, sheets: map[string]string{}, used: s.usedNow, rs: rs, arrays: s.arraysNow}
 	for _, sh := range s.wb.Sheets {
 		book.sheets[strings.ToLower(sh.Name)] = sh.Name
 	}
@@ -251,6 +259,7 @@ func (s *StreamEditor) calcBook(list []*formulaAt, rs *resolver, computing map[*
 // cellsBook is a calculation workbook of the cells formulas read (see
 // calcBook): values, and the formulas being computed.
 type cellsBook struct {
+	keptValues
 	cells  map[cellKey]cellEntry
 	sheets map[string]string // lower-cased name to name
 	used   func(sheet string) grid.Range
@@ -461,9 +470,12 @@ var aggregate = regexp.MustCompile(`^(?i)(SUM|COUNT|COUNTA|AVERAGE|MIN|MAX)\((.+
 
 // aggregateOf reads a formula that is an aggregate of references alone.
 func aggregateOf(text string) (string, []formula.RefUse, bool) {
-	text = dropSpaces(text)
+	text, plain := dropSpaces(text)
+	if !plain {
+		return "", nil, false
+	}
 	m := aggregate.FindStringSubmatch(text)
-	if m == nil {
+	if m == nil || strings.Contains(text, "[") { // [1]Sheet!A1: not in this workbook
 		return "", nil, false
 	}
 	uses := formula.RefUses(m[2])
@@ -479,11 +491,13 @@ func aggregateOf(text string) (string, []formula.RefUse, bool) {
 }
 
 // dropSpaces drops the spaces of a formula outside quoted sheet names and
-// strings.
-func dropSpaces(s string) string {
+// strings. plain is false when one of them is an operator: Nums D!A2:A3 is
+// the cells the two share, and no name NumsD.
+func dropSpaces(s string) (out string, plain bool) {
 	if !strings.Contains(s, " ") {
-		return s
+		return s, true
 	}
+	plain = true
 	var b strings.Builder
 	var quote byte
 	for i := 0; i < len(s); i++ {
@@ -496,11 +510,15 @@ func dropSpaces(s string) string {
 		case c == '\'' || c == '"':
 			quote = c
 		case c == ' ':
+			next := strings.TrimLeft(s[i:], " ")
+			if i > 0 && s[i-1] != ' ' && next != "" && !strings.ContainsRune("=(,:!", rune(s[i-1])) && !strings.ContainsRune("),:!(", rune(next[0])) {
+				plain = false
+			}
 			continue
 		}
 		b.WriteByte(c)
 	}
-	return b.String()
+	return b.String(), plain
 }
 
 // nativeAggregates computes aggregates of references straight from the
@@ -521,6 +539,9 @@ func nativeAggregates(usedNow func(sheet string) grid.Range, value func(j *judge
 		fn, uses, ok := aggregateOf(calcOf(f))
 		if !ok {
 			return grid.Cell{}, false
+		}
+		if len(uses) > 1 && (fn == "SUM" || fn == "AVERAGE") {
+			return grid.Cell{}, false // one running sum, through them all: the engine's
 		}
 		var total aggScan
 		for _, u := range uses {
@@ -552,6 +573,7 @@ func nativeAggregates(usedNow func(sheet string) grid.Range, value func(j *judge
 type aggScan struct {
 	r2        int
 	sum       float64
+	was, last float64 // the sum before its last number, and that number
 	low, high float64
 	n, filled int        // numbers; cells holding anything
 	err       *grid.Cell // the first error, in reading order
@@ -579,6 +601,7 @@ func (sc *aggScan) extend(rg grid.Range, value func(r, c int) (grid.Cell, bool))
 				if sc.n == 0 || v.Num > sc.high {
 					sc.high = v.Num
 				}
+				sc.was, sc.last = sc.sum, v.Num
 				sc.sum += v.Num
 				sc.n++
 				sc.filled++
@@ -605,6 +628,7 @@ func (sc *aggScan) add(o *aggScan, fn string) {
 		}
 	}
 	sc.sum += o.sum
+	sc.was, sc.last = o.was, o.last // of the one range a sum is given
 	sc.n += o.n
 	sc.filled += o.filled
 }
@@ -615,9 +639,10 @@ func (sc *aggScan) result(fn string) (grid.Cell, bool) {
 	if sc.err != nil && fn != "COUNT" && fn != "COUNTA" {
 		return *sc.err, true
 	}
+	sum := engine.NearZero(sc.was, sc.last) // SUM(A1:A3) of 0.1, 0.2 and -0.3 is 0
 	switch fn {
 	case "SUM":
-		return grid.Cell{Kind: grid.Number, Num: sc.sum}, true
+		return grid.Cell{Kind: grid.Number, Num: sum}, true
 	case "COUNT":
 		return grid.Cell{Kind: grid.Number, Num: float64(sc.n)}, true
 	case "COUNTA":
@@ -626,7 +651,7 @@ func (sc *aggScan) result(fn string) (grid.Cell, bool) {
 		if sc.n == 0 {
 			return grid.Cell{Kind: grid.Error, Text: "#DIV/0!"}, true
 		}
-		return grid.Cell{Kind: grid.Number, Num: sc.sum / float64(sc.n)}, true
+		return grid.Cell{Kind: grid.Number, Num: sum / float64(sc.n)}, true
 	case "MIN":
 		return grid.Cell{Kind: grid.Number, Num: sc.low}, true
 	case "MAX":

@@ -536,6 +536,9 @@ func (e *Editor) Evaluate(sheet string, row, col int) (v grid.Cell, note string,
 	if err != nil {
 		return grid.Cell{}, err.Error(), false
 	}
+	if res.unsure[keyOf(sheet, row, col)] {
+		return grid.Cell{}, whenExcel(res.dropped[keyOf(sheet, row, col)]), false
+	}
 	if v, ok := res.results[strings.ToLower(sheet)][grid.CellName(row, col)]; ok {
 		note := res.dropped[keyOf(sheet, row, col)]
 		if v.Kind == grid.Empty {

@@ -42,18 +42,27 @@ command.
   UNIQUE, LET, the financial ones (NPV, IRR, PMT, XIRR), table references
   (`Sales[Units]`, `[@Price]`) and array arithmetic
   (`SUMPRODUCT((A2:A9="East")*B2:B9)`).
-- `?` marks a formula with no result yet, with the reason: a link to
-  another workbook, a function the calculator lacks (LAMBDA, CELL,
-  statistical distributions such as NORM.DIST, bond pricing), or a
-  formula reading one. Excel computes it on open. A result that depends
-  on Excel's language is not guessed either: text such as `1,200`,
+- `?` marks a formula with no result yet, with the reason: a function the
+  calculator lacks (LAMBDA, CELL, statistical distributions such as
+  NORM.DIST, bond pricing), cells of another workbook the file keeps no
+  values of, or a formula reading one. Excel computes it on open. A
+  result that depends on Excel's language is not guessed either: text
+  such as `1,200`,
   `1.5`, `03/05/2026` or `May 2026` reads as a number or date differently
   in other languages, so a formula computing with it is left to Excel.
   So is `TEXT` with month or day names (`mmmm`, `ddd`), `AM/PM`, a locale
   tag other than `[$-409]`, or another language's codes (`ÅÅÅÅ`), and a
   criterion holding a date as text (`"<1/2/2020"`). Write numbers and ISO
-  dates as values, and the calculator computes.
+  dates as values, and the calculator computes. Nor is a result that
+  hangs on how Windows and the Mac order text, where they differ: which
+  of `co-op` and `coop` sorts first (`e-mail` before `fax` is known).
   Circular references are reported and get no result.
+- A formula reading another workbook (`[1]Rates!B2`) is computed as Excel
+  does with that workbook closed: from the values this file keeps of it.
+  Its tables are `#REF!` then. A result Excel stored stays, whatever the
+  kept values say, until an edit touches the formula or what it reads. In
+  a file that asks Excel to recalculate it may be out of date, so there it
+  stays in the file and reads as `?`.
 - A report laid out in sections under one header (a heading row such as
   `West`, its lines, a subtotal; then `North`, ...) reads as one table:
   `info` lists the sections, and `query` and `lint` take in all of them.
@@ -411,9 +420,9 @@ cells. Excel 365 comment threads are listed but cannot be changed.
   - `missing-result` and `stale-result` (errors): results `--fix` would
     store, with an example;
   - `unknown-result` (warning): formulas whose results sheets cannot know,
-    grouped by why (a function the calculator lacks, a link to another
-    workbook, a circular reference, a formula they read); Excel computes
-    them on open;
+    grouped by why (a function the calculator lacks, cells of another
+    workbook the file keeps no values of, a circular reference, a formula
+    they read); Excel computes them on open;
   - `calc-differs` (note): results Excel stored that the sheets
     calculator does not agree with; Excel's are kept;
   - everything `lint` finds, formula errors and missing prefixes included.
@@ -423,8 +432,8 @@ cells. Excel 365 comment threads are listed but cannot be changed.
   prefixes, as one change (`undo` takes it back), and lists what it
   changed, then what is left. A result Excel stored is never replaced, and
   nothing but results and prefixes changes; a stale result sheets cannot
-  recompute (a link to another workbook among them) is removed rather
-  than vouched for. An array formula over several cells, entered with
+  recompute is removed rather than vouched for, but for one that reads
+  another workbook: that stays in the file, as unknown. An array formula over several cells, entered with
   Ctrl+Shift+Enter or spilling, gets every cell of its result; one in a
   single cell whose result is larger stays unknown (Excel shows its first
   value, or spills it if it was a dynamic array whose mark openpyxl
@@ -539,7 +548,7 @@ cells. Excel 365 comment threads are listed but cannot be changed.
     not lost: the formulas that read it by name, which Excel rewrites, are
     no changes (`structure` says `table renamed`);
   - `unknown`: values sheets cannot compare, with why (a function the
-    calculator lacks, INDIRECT or OFFSET, a link to another workbook, a
+    calculator lacks, INDIRECT or OFFSET, another workbook's cells, a
     value from outside the workbook such as RTD, WEBSERVICE, STOCKHISTORY
     or the CUBE functions, or a formula reading one of them): never called
     unexplained. Also a value that moved only because one version stores

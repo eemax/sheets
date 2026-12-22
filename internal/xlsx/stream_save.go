@@ -292,16 +292,19 @@ func (s *StreamEditor) Render() ([]byte, error) {
 		}
 	}
 	// The stamp vouches for the results stored (see stamp.go).
-	stamp := fingerprintSums(sums)
+	stamp, unsure := fingerprintSums(sums), ""
+	if s.res != nil {
+		unsure = unsureText(s.res.unsure)
+	}
 	if hasCustom {
 		b, err := s.p.read(customPart)
 		if err != nil {
 			return nil, err
 		}
-		if err := write(customPart, setStamp(b, stamp)); err != nil {
+		if err := write(customPart, setStamp(b, stamp, unsure)); err != nil {
 			return nil, err
 		}
-	} else if err := write("docProps/custom.xml", setStamp([]byte(customXML), stamp)); err != nil {
+	} else if err := write("docProps/custom.xml", setStamp([]byte(customXML), stamp, unsure)); err != nil {
 		return nil, err
 	}
 	if err := zw.Close(); err != nil {
@@ -732,17 +735,19 @@ var (
 	pidAttr   = regexp.MustCompile(`\bpid="(\d+)"`)
 )
 
-// setStamp writes the results stamp into the custom properties.
-func setStamp(b []byte, stamp string) []byte {
+// setStamp writes the results stamp into the custom properties, with the
+// results it does not vouch for.
+func setStamp(b []byte, stamp, unsure string) []byte {
+	stamp = string(xmlEscape(strings.TrimSpace("v1 " + stamp + " " + unsure)))
 	if stampProp.Match(b) {
-		return stampProp.ReplaceAll(b, []byte("${1}v1 "+stamp+"${2}"))
+		return stampProp.ReplaceAll(b, []byte("${1}"+strings.ReplaceAll(stamp, "$", "$$")+"${2}"))
 	}
 	pid := 1
 	for _, m := range pidAttr.FindAllSubmatch(b, -1) {
 		n, _ := strconv.Atoi(string(m[1]))
 		pid = max(pid, n)
 	}
-	prop := fmt.Sprintf(`<property fmtid="{D5CDD505-2E9C-101B-9397-08002B2CF9AE}" pid="%d" name="%s"><vt:lpwstr>v1 %s</vt:lpwstr></property></Properties>`, pid+1, stampName, stamp)
+	prop := fmt.Sprintf(`<property fmtid="{D5CDD505-2E9C-101B-9397-08002B2CF9AE}" pid="%d" name="%s"><vt:lpwstr>%s</vt:lpwstr></property></Properties>`, pid+1, stampName, stamp)
 	if bytes.Contains(b, []byte("</Properties>")) {
 		return bytes.Replace(b, []byte("</Properties>"), []byte(prop), 1)
 	}

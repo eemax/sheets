@@ -137,3 +137,11 @@
 =RADIANS("90 deg")
 =RADIANS(1E+300)
 ~=RADIANS(D!G1:G8)
+
+# Asked with the fixes of 2026-12-22, second round
+=COS(134217728)
+=TAN(-134217728)
+=ASINH(1.4E+154)
+=ASINH(1E+154)
+=ASINH(-1E-10)
+=ASINH(1E-20)

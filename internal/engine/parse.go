@@ -42,6 +42,8 @@ type node struct {
 	sheet string // nRef: "" for the formula's own sheet
 	area  Area
 	args  []*node // operands or arguments
+	plus  bool    // behind a +, which changes nothing but makes a range its values: EDATE(+A1:A4,1)
+	paren bool    // written in parentheses, which matters to a last + or - (see lastSum)
 }
 
 // ErrSyntax is returned for text that is not a formula the parser reads.
@@ -209,7 +211,12 @@ func lex(s string) ([]token, error) {
 			if len(out) > 0 && out[len(out)-1].kind == tName {
 				return nil, errStructured
 			}
-			return nil, errExternal
+			t, n, err := externalAt(s[i:])
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, t)
+			i += n
 		case c >= '0' && c <= '9' || c == '.':
 			// A row range (1:3) or a number.
 			if t, n, ok := rowRange(s[i:]); ok {
@@ -233,7 +240,7 @@ func lex(s string) ([]token, error) {
 					j = k
 				}
 			}
-			n, err := strconv.ParseFloat(s[i:j], 64)
+			n, err := typedNumber(s[i:j])
 			if err != nil {
 				return nil, ErrSyntax
 			}
@@ -324,7 +331,7 @@ func startsOperand(s string) bool {
 		return false
 	}
 	c := s[0]
-	if c == '(' || c == '\'' || c == '$' {
+	if c == '(' || c == '\'' || c == '$' || c == '[' {
 		return true
 	}
 	r, _ := utf8.DecodeRuneInString(s)
@@ -344,8 +351,8 @@ func errorAt(s string) (string, bool) {
 // refAfterSheet reads the reference after Sheet!: a cell, an area, whole
 // columns or rows. A sheet range (Sheet1:Sheet3!A1) is not supported.
 func refAfterSheet(sheet, s string) (token, int, error) {
-	if strings.HasPrefix(sheet, "[") {
-		return token{}, 0, errExternal // '[1]May 2021'!A1
+	if strings.Contains(sheet, "[") && !isExternal(sheet) {
+		return token{}, 0, errExternal // '[Book.xlsx]May 2021'!A1: files number the workbook
 	}
 	if strings.Contains(sheet, ":") {
 		return token{}, 0, errors.New("reads several sheets at once")
@@ -370,6 +377,9 @@ func refAfterSheet(sheet, s string) (token, int, error) {
 			continue
 		}
 		break
+	}
+	if j > 0 && isExternal(sheet) {
+		return token{}, 0, errExternalName
 	}
 	if j > 0 {
 		return token{kind: tName, text: s[:j], sheet: sheet}, j, nil
@@ -582,6 +592,7 @@ func (p *parser) prefix() (*node, error) {
 				return nil, err
 			}
 			if t.text == "+" {
+				x.plus = true
 				return x, nil
 			}
 			return &node{kind: nUnary, str: "-", args: []*node{x}}, nil
@@ -609,6 +620,7 @@ func (p *parser) prefix() (*node, error) {
 		if len(items) > 1 {
 			return &node{kind: nUnion, args: items}, nil
 		}
+		first.paren = true
 		return first, nil
 	case tLBrace:
 		return p.arrayConst()
@@ -700,4 +712,27 @@ func (p *parser) arrayConst() (*node, error) {
 			return nil, ErrSyntax
 		}
 	}
+}
+
+// typedNumber reads a number as Excel reads one typed or in a file's
+// formula: its first 15 digits, the rest cut off rather than rounded
+// (ROUND(2.4999999999999996,0) is 2, 123456789012345678 is
+// 123456789012345000), and 0 when it is too small for a number of full
+// precision (1E-308).
+func typedNumber(s string) (float64, error) {
+	b := []byte(s)
+	digits := 0
+	for i, c := range b {
+		if c == 'e' || c == 'E' {
+			break
+		}
+		if c < '0' || c > '9' || digits == 0 && c == '0' {
+			continue // a sign, the point, or a zero in front
+		}
+		if digits++; digits > 15 {
+			b[i] = '0'
+		}
+	}
+	n, err := strconv.ParseFloat(string(b), 64)
+	return flush(n), err
 }

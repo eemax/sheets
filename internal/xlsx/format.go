@@ -105,7 +105,7 @@ func Check(path string, opts FormatOptions) (bool, *FormatResult, error) {
 	// The stamp is renewed the same way on both sides, so that it alone
 	// is no difference.
 	bp := newPatches()
-	bp.stamp = fm.patches.stamp
+	bp.stamp, bp.unsure = fm.patches.stamp, fm.patches.unsure
 	before, err := serialize(base, bp)
 	if err != nil {
 		return false, nil, err
@@ -200,7 +200,9 @@ func formatBytes(data []byte, opts FormatOptions) (*formatter, *FormatResult, er
 	}
 	// Formatting changes no results: ones the stamp vouched for still
 	// hold, so it is renewed for the restyled sheets.
-	fm.patches.stamp = stamped
+	if stamped != nil {
+		fm.patches.stamp, fm.patches.unsure = true, stamped.unsure
+	}
 	fail := func(err error) (*formatter, *FormatResult, error) {
 		f.Close()
 		return nil, nil, err

@@ -35,8 +35,9 @@ taught.
   most of WP-07b ([excel-pack.md](../evals/results/excel-pack.md)), and regraded
   eval C: the verdict stands
   ([excel-spreadsheetbench.md](../evals/results/excel-spreadsheetbench.md)).
-  **Next: its findings** ([excel-findings.md](excel-findings.md)); files Excel
-  calls corrupt are done (part 1), the edits come next. A fix removes its lines from
+  **Its findings** ([excel-findings.md](excel-findings.md)): files Excel calls
+  corrupt (part 1) and the engine's (part 3) are done; the edits come next. A fix
+  removes its lines from
   `internal/engine/testdata/excel/known.txt` or
   `internal/cli/testdata/excel-edits/known.txt`; the tests insist.
 - **Waiting on Max:** the gate.

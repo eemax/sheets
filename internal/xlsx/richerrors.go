@@ -351,7 +351,7 @@ func storeErrors(data []byte, o *opening, has []Refusal, seen map[string]seenPar
 			return nil, nil, err
 		}
 	}
-	if stamped {
+	if stamped != nil {
 		names, err := o.p.valueParts()
 		if err != nil {
 			return nil, nil, err
@@ -370,7 +370,7 @@ func storeErrors(data []byte, o *opening, has []Refusal, seen map[string]seenPar
 				if err != nil {
 					return nil, nil, err
 				}
-				parts[strings.ToLower(r.Target)] = setStamp(b, stamp)
+				parts[strings.ToLower(r.Target)] = setStamp(b, stamp, stamped.unsure)
 			}
 		}
 	}

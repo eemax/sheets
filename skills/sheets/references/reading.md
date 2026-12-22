@@ -35,18 +35,27 @@
   UNIQUE, LET, the financial ones (NPV, IRR, PMT, XIRR), table references
   (`Sales[Units]`, `[@Price]`) and array arithmetic
   (`SUMPRODUCT((A2:A9="East")*B2:B9)`).
-- `?` marks a formula with no result yet, with the reason: a link to
-  another workbook, a function the calculator lacks (LAMBDA, CELL,
-  statistical distributions such as NORM.DIST, bond pricing), or a
-  formula reading one. Excel computes it on open. A result that depends
-  on Excel's language is not guessed either: text such as `1,200`,
+- `?` marks a formula with no result yet, with the reason: a function the
+  calculator lacks (LAMBDA, CELL, statistical distributions such as
+  NORM.DIST, bond pricing), cells of another workbook the file keeps no
+  values of, or a formula reading one. Excel computes it on open. A
+  result that depends on Excel's language is not guessed either: text
+  such as `1,200`,
   `1.5`, `03/05/2026` or `May 2026` reads as a number or date differently
   in other languages, so a formula computing with it is left to Excel.
   So is `TEXT` with month or day names (`mmmm`, `ddd`), `AM/PM`, a locale
   tag other than `[$-409]`, or another language's codes (`ÅÅÅÅ`), and a
   criterion holding a date as text (`"<1/2/2020"`). Write numbers and ISO
-  dates as values, and the calculator computes.
+  dates as values, and the calculator computes. Nor is a result that
+  hangs on how Windows and the Mac order text, where they differ: which
+  of `co-op` and `coop` sorts first (`e-mail` before `fax` is known).
   Circular references are reported and get no result.
+- A formula reading another workbook (`[1]Rates!B2`) is computed as Excel
+  does with that workbook closed: from the values this file keeps of it.
+  Its tables are `#REF!` then. A result Excel stored stays, whatever the
+  kept values say, until an edit touches the formula or what it reads. In
+  a file that asks Excel to recalculate it may be out of date, so there it
+  stays in the file and reads as `?`.
 - A report laid out in sections under one header (a heading row such as
   `West`, its lines, a subtotal; then `North`, ...) reads as one table:
   `info` lists the sections, and `query` and `lint` take in all of them.

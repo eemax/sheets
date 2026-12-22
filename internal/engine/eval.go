@@ -2,6 +2,7 @@ package engine
 
 import (
 	"math"
+	stdslices "slices"
 	"strings"
 	"time"
 
@@ -43,6 +44,7 @@ type Engine struct {
 	arrays map[cellKey]*Arr
 	busy   map[cellKey]bool
 	parsed map[string]parsed
+	texts  textOrder
 	// cycle is set when a circular reference was met.
 	Cycle bool
 }
@@ -148,14 +150,42 @@ func (e *Engine) evalCell(sheet string, row, col int, text string) Value {
 			array, fill = true, f
 		}
 	}
+	_ = fill
+	// A cell this one reads is worked out for both systems, whatever this
+	// one was being worked out for when it asked.
+	defer func(s textSystem) { e.texts.system = s }(e.texts.system)
+	e.texts.system = bothSystems
+	v, a := e.evalOnce(sheet, row, col, n, array)
+	if byTextOrder(v) {
+		// Two texts met that Excel's systems order apart. That matters
+		// only if the result does: worked out in the one order and in the
+		// other, it is known where both give the same.
+		e.texts.system = macSystem
+		v1, a1 := e.evalOnce(sheet, row, col, n, array)
+		if !unknownValue(v1) {
+			e.texts.system = windowsSystem
+			if v2, a2 := e.evalOnce(sheet, row, col, n, array); sameValue(v1, v2) && sameArr(a1, a2) {
+				v, a = v1, a1
+			}
+		}
+	}
+	if a != nil {
+		e.arrays[key(sheet, row, col)] = a
+	}
+	return v
+}
+
+// evalOnce computes a formula, texts ordered as e.texts says: its value, and
+// an array formula's whole result.
+func (e *Engine) evalOnce(sheet string, row, col int, n *node, array bool) (Value, *Arr) {
 	var failed *Value
-	c := &ctx{e: e, sheet: sheet, row: row, col: col, arr: array, failed: &failed}
+	c := &ctx{e: e, sheet: sheet, row: row, col: col, arr: array, array: array, root: n, failed: &failed}
 	v := c.eval(n)
 	if failed != nil {
-		return *failed
+		return *failed, nil
 	}
-	if v.Kind == Error && v.Str == ErrUnsupported {
-		return v
+	if unknownValue(v) {
+		return v, nil
 	}
 	if array {
 		a := c.toArr(v)
@@ -168,11 +198,30 @@ func (e *Engine) evalCell(sheet string, row, col int, text string) Value {
 			}
 			a = b
 		}
-		e.arrays[key(sheet, row, col)] = a
-		_ = fill
-		return finalScalar(a.At(0, 0))
+		if failed != nil {
+			return *failed, nil
+		}
+		return finalScalar(a.At(0, 0)), a
 	}
-	return finalScalar(c.scalar(v))
+	v = finalScalar(c.scalar(v))
+	if failed != nil {
+		return *failed, nil
+	}
+	return v, nil
+}
+
+func unknownValue(v Value) bool { return v.Kind == Error && v.Str == ErrUnsupported }
+
+// sameValue tells whether two results are one, to the last bit.
+func sameValue(a, b Value) bool {
+	return a.Kind == b.Kind && a.Num == b.Num && a.Str == b.Str && a.Bool == b.Bool && !unknownValue(b)
+}
+
+func sameArr(a, b *Arr) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return a.Rows == b.Rows && a.Cols == b.Cols && stdslices.EqualFunc(a.V, b.V, sameValue)
 }
 
 // finalScalar is a formula's result as a cell holds it: a blank read
@@ -202,6 +251,9 @@ func (v Value) Why() string {
 // cellValue is what a reference to a cell reads: a constant, or a
 // formula's result, computed when needed.
 func (e *Engine) cellValue(sheet string, row, col int) Value {
+	if isExternal(sheet) {
+		return e.externalCell(sheet, row, col)
+	}
 	v, text := e.book.Cell(sheet, row, col)
 	if text != "" {
 		return e.Compute(sheet, row, col)
@@ -236,6 +288,12 @@ type ctx struct {
 	sheet    string
 	row, col int
 	arr      bool
+	array    bool // the formula itself is an array formula, wherever in it we are
+	named    bool // in a name's formula, which Excel evaluates in its own way
+	direct   bool // the argument itself of a function that takes a reference (see plain.go)
+	within   bool // somewhere in the arguments of one, or of IF and its like
+	over     bool // in one that takes a reference, itself where an array is wanted
+	root     *node
 	locals   map[string]Value // LET names
 	// failed holds the first thing met that the engine cannot compute,
 	// shared by the whole formula.
@@ -254,11 +312,24 @@ func (c *ctx) cell(sheet string, row, col int) Value {
 
 func (c *ctx) child(arr bool) *ctx {
 	d := *c
-	d.arr = arr
+	d.arr, d.direct, d.within, d.over = arr, false, c.within || arr, false
 	return &d
 }
 
 func (c *ctx) eval(n *node) Value {
+	if n.plus {
+		if v := c.evalNode(n); v.Kind != Ref {
+			return v
+		} else if c.lifts(v) {
+			return arrOf(c.toArr(v))
+		} else {
+			return c.scalar(v)
+		}
+	}
+	return c.evalNode(n)
+}
+
+func (c *ctx) evalNode(n *node) Value {
 	switch n.kind {
 	case nNum:
 		return num(n.num)
@@ -276,6 +347,10 @@ func (c *ctx) eval(n *node) Value {
 		sheet := n.sheet
 		if sheet == "" {
 			sheet = c.sheet
+		} else if isExternal(sheet) {
+			if _, _, why := c.e.externalSheet(sheet); why != "" {
+				return c.fail(unsupported(why))
+			}
 		} else if _, _, ok := c.e.book.Extent(sheet); !ok {
 			return errv(ErrRef)
 		}
@@ -283,7 +358,7 @@ func (c *ctx) eval(n *node) Value {
 	case nName:
 		return c.name(n)
 	case nUnary:
-		return c.lift1(c.eval(n.args[0]), func(v Value) Value {
+		return c.lift1(c.operand(n.args[0]), func(v Value) Value {
 			x, err := toNumber(v)
 			if err != nil {
 				return c.known(*err)
@@ -291,7 +366,7 @@ func (c *ctx) eval(n *node) Value {
 			return num(-x)
 		})
 	case nPercent:
-		return c.lift1(c.eval(n.args[0]), func(v Value) Value {
+		return c.lift1(c.operand(n.args[0]), func(v Value) Value {
 			x, err := toNumber(v)
 			if err != nil {
 				return *err
@@ -301,16 +376,20 @@ func (c *ctx) eval(n *node) Value {
 	case nBinary:
 		switch n.str {
 		case ":":
-			return c.rangeOp(c.eval(n.args[0]), c.eval(n.args[1]))
+			return c.rangeOp(c.own(c.eval(n.args[0])), c.own(c.eval(n.args[1])))
 		case " ":
-			return c.intersect(c.eval(n.args[0]), c.eval(n.args[1]))
+			return c.intersect(c.own(c.eval(n.args[0])), c.own(c.eval(n.args[1])))
 		}
-		return c.binary(n.str, c.eval(n.args[0]), c.eval(n.args[1]))
+		a, b := c.operand(n.args[0]), c.operand(n.args[1])
+		if n == c.root && !n.paren && (n.str == "+" || n.str == "-") {
+			return c.lift2(a, b, func(x, y Value) Value { return c.known(lastSum(n.str, x, y)) })
+		}
+		return c.binary(n.str, a, b)
 	case nUnion:
 		var areas []Area
 		sheet := ""
 		for _, a := range n.args {
-			v := c.eval(a)
+			v := c.own(c.eval(a))
 			if v.Kind == Error {
 				return v
 			}
@@ -339,7 +418,7 @@ func (c *ctx) name(n *node) Value {
 	up := strings.ToUpper(n.str)
 	if n.sheet == "" {
 		if v, ok := c.locals[up]; ok {
-			return v
+			return c.first(v)
 		}
 	}
 	sheet := c.sheet
@@ -354,14 +433,16 @@ func (c *ctx) name(n *node) Value {
 	if err != nil {
 		return c.fail(unsupported("the name " + n.str + " " + err.Error()))
 	}
-	return c.eval(p)
+	d := *c
+	d.named = true
+	return d.eval(p)
 }
 
 // ---- values of references ----
 
 // bounded is an area clipped to its sheet's cells.
 func (c *ctx) bounded(sheet string, a Area) Area {
-	rows, cols, ok := c.e.book.Extent(sheet)
+	rows, cols, ok := c.e.extent(sheet)
 	if !ok {
 		return Area{1, 1, 0, 0}
 	}
@@ -371,6 +452,10 @@ func (c *ctx) bounded(sheet string, a Area) Area {
 	}
 	if a.C2 == grid.MaxCols && cols < a.C2 {
 		a.C2 = max(cols, a.C1-1)
+	}
+	if isExternal(sheet) {
+		// Past the last value kept is not blank, but not known.
+		a.R2, a.C2 = max(a.R2, a.R1), max(a.C2, a.C1)
 	}
 	return a
 }
@@ -543,6 +628,15 @@ func (c *ctx) lift1(v Value, fn func(Value) Value) Value {
 // ranges broadcast against each other (a single row or column stretches;
 // where one is short, #N/A); otherwise both sides are single values.
 func (c *ctx) lift2(a, b Value, fn func(x, y Value) Value) Value {
+	if !c.arr && !c.named {
+		// =SUM(A1:A3*{1;2;3}), no array formula, takes one cell of the range.
+		if a.Kind == Ref {
+			a = c.scalar(a)
+		}
+		if b.Kind == Ref {
+			b = c.scalar(b)
+		}
+	}
 	if c.lifts(a) || c.lifts(b) {
 		x, y := c.toArr(a), c.toArr(b)
 		rows, cols := max(x.Rows, y.Rows), max(x.Cols, y.Cols)
@@ -572,10 +666,10 @@ func pick(a *Arr, i, j int) Value {
 }
 
 func (c *ctx) binary(op string, a, b Value) Value {
-	return c.lift2(a, b, func(x, y Value) Value { return c.known(binop(op, x, y)) })
+	return c.lift2(a, b, func(x, y Value) Value { return c.known(c.binop(op, x, y)) })
 }
 
-func binop(op string, x, y Value) Value {
+func (c *ctx) binop(op string, x, y Value) Value {
 	switch op {
 	case "&":
 		if x.Kind == Error {
@@ -592,7 +686,7 @@ func binop(op string, x, y Value) Value {
 		if err != nil {
 			return *err
 		}
-		return str(s + t)
+		return cutText(s+t, "&")
 	case "=", "<>", "<", ">", "<=", ">=":
 		if x.Kind == Error {
 			return x
@@ -600,7 +694,10 @@ func binop(op string, x, y Value) Value {
 		if y.Kind == Error {
 			return y
 		}
-		r := compare(x, y)
+		r, sure := c.e.texts.compare(x, y)
+		if sure == uncertain || sure == differing && op != "=" && op != "<>" {
+			return languageOrder(x.Str, y.Str)
+		}
 		switch op {
 		case "=":
 			return boolean(r == 0)
@@ -625,37 +722,55 @@ func binop(op string, x, y Value) Value {
 	}
 	switch op {
 	case "+":
-		return numOrErr(addRound(p, q))
+		return num(p + q)
 	case "-":
-		return numOrErr(addRound(p, -q))
+		return num(p - q)
 	case "*":
-		return numOrErr(p * q)
+		return num(flush(p * q))
 	case "/":
 		if q == 0 {
 			return errv(ErrDiv0)
 		}
-		return numOrErr(p / q)
+		return num(flush(p / q))
 	case "^":
-		if p == 0 && q == 0 {
-			return errv(ErrNum)
-		}
-		if p == 0 && q < 0 {
-			return errv(ErrDiv0)
-		}
-		r := math.Pow(p, q)
-		if math.IsNaN(r) {
-			return errv(ErrNum)
-		}
-		return numOrErr(r)
+		return excelPow(p, q)
 	}
 	return errv(ErrValue)
 }
 
-// addRound adds as Excel does: a sum that comes within 15 significant
-// digits of zero relative to its terms is zero (0.1+0.2-0.3 is 0).
-func addRound(p, q float64) float64 {
+// lastSum is a + or - that is the last step of a formula, where Excel turns
+// a tiny remainder into 0 (see nearZero): =0.1+0.2-0.3 is 0. It does so
+// nowhere else, not even in parentheses: =(0.1+0.2-0.3), =0.1+0.2-0.3=0 and
+// =ABS(0.1+0.2-0.3) all see 5.55E-17.
+func lastSum(op string, x, y Value) Value {
+	p, err := toNumber(x)
+	if err != nil {
+		return *err
+	}
+	q, err := toNumber(y)
+	if err != nil {
+		return *err
+	}
+	if op == "-" {
+		q = -q
+	}
+	return num(nearZero(p, q))
+}
+
+// NearZero is nearZero, for a sum added up elsewhere: its last step.
+func NearZero(p, q float64) float64 { return nearZero(p, q) }
+
+// nearZero adds, and gives 0 for a sum that lost nearly all of its terms'
+// digits: one whose binary exponent is 50 or more below that of the larger
+// term. =1-(1-2^-50) is 0 and =1-(1-2^-49) is 1.78E-15; =1000-(1000-2^-41)
+// is 0 and =1000-(1000-2^-40) is 9.09E-13, at less than 1E-15 of 1000: the
+// bar is in binary, not a share of the terms.
+func nearZero(p, q float64) float64 {
 	s := p + q
-	if s != 0 && math.Abs(s) < math.Max(math.Abs(p), math.Abs(q))*1e-15 {
+	if s == 0 || math.IsInf(s, 0) || math.IsNaN(s) {
+		return s
+	}
+	if math.Ilogb(s) <= math.Ilogb(math.Max(math.Abs(p), math.Abs(q)))-50 {
 		return 0
 	}
 	return s

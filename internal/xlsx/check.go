@@ -96,6 +96,8 @@ type Unknown struct {
 	Why      string
 	// Stale: it holds a stale result (in a report; fixing drops it).
 	Stale bool
+	// Kept: fixing leaves that result, as it hangs on another workbook.
+	Kept bool
 }
 
 // Difference is a result Excel stored that the sheets calculator does not
@@ -425,10 +427,16 @@ func compareFiles(before, after *grid.Workbook, ed fixEditor, res *CheckResult) 
 				return
 			}
 			bv, av := valueOnly(*b), valueOnly(a)
-			hasA := !a.Pending && av.Kind != grid.Empty
+			// The stamp may leave out more than it must (see unsureText).
+			sure := !a.Pending
+			if !sure && av.Kind != grid.Empty {
+				v, _, ok := ed.Evaluate(sb.Name, r, c)
+				sure = ok && sameValue(v, av)
+			}
+			hasA := sure && av.Kind != grid.Empty
 			if !b.Pending {
 				// Excel's result, which nothing may replace.
-				if !sameValue(bv, av) || a.Pending {
+				if !sameValue(bv, av) || !sure {
 					brk(sb.Name, r, c, "result "+show(bv)+" → "+show(av))
 				}
 				return
@@ -442,10 +450,11 @@ func compareFiles(before, after *grid.Workbook, ed fixEditor, res *CheckResult) 
 				res.Changes = append(res.Changes, Change{Kind: "replaced", Sheet: sb.Name, Row: r, Col: c, Before: bv, After: av})
 			default:
 				why := unknownWhy(ed, sb.Name, r, c, a)
-				if bv.Kind != grid.Empty {
+				kept := bv.Kind != grid.Empty && sameValue(bv, av) // another workbook: see external.go
+				if bv.Kind != grid.Empty && !kept {
 					res.Changes = append(res.Changes, Change{Kind: "dropped", Sheet: sb.Name, Row: r, Col: c, Before: bv, Why: why})
 				}
-				res.Unknown = append(res.Unknown, Unknown{Sheet: sb.Name, Row: r, Col: c, Why: why, Stale: bv.Kind != grid.Empty})
+				res.Unknown = append(res.Unknown, Unknown{Sheet: sb.Name, Row: r, Col: c, Why: why, Stale: bv.Kind != grid.Empty, Kept: kept})
 			}
 		})
 		// Cells only the fixed file holds: an array's result spilled.
@@ -470,9 +479,6 @@ func compareFiles(before, after *grid.Workbook, ed fixEditor, res *CheckResult) 
 func unknownWhy(ed fixEditor, sheet string, r, c int, a grid.Cell) string {
 	if a.Unprefixed {
 		return unprefixedNote(a.Formula)
-	}
-	if formula.DepsOf(a.Formula).External {
-		return linkNote
 	}
 	_, note, _ := ed.Evaluate(sheet, r, c)
 	// Why alone, without when Excel gives it a result (see whenExcel).
@@ -566,8 +572,8 @@ func compare(wb *grid.Workbook, res *CheckResult, budget time.Duration) {
 				return
 			}
 			d := formula.DepsOf(cell.Formula)
-			if d.Volatile || d.External {
-				return // its result changes, or only Excel can update it
+			if d.Volatile || rs.linked(cell.Formula, s.Name) {
+				return // its result changes, or is of a workbook that may have
 			}
 			if time.Now().After(deadline) {
 				res.NotCompared++

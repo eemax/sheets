@@ -72,16 +72,24 @@ func init() {
 			if err != nil {
 				return *err
 			}
-			n[i] = math.Trunc(x)
+			n[i] = whole(x)
+			// Each part is a 16-bit number: TIME(32768,0,0) is #NUM!.
+			if n[i] > math.MaxInt16 {
+				return errv(ErrNum)
+			}
+			if n[i] < math.MinInt16 {
+				return unsupported("TIME takes no part below -32768")
+			}
 		}
 		secs := n[0]*3600 + n[1]*60 + n[2]
 		if secs < 0 {
 			return errv(ErrNum)
 		}
-		return num(math.Mod(secs, 86400) / 86400)
+		t := secs / 86400
+		return num(t - math.Floor(t)) // TIME(25,0,0) is 0.04166666666666674
 	}})
 	reg("DATEVALUE", &fnSpec{min: 1, max: 1, f: func(c *ctx, a []Value) Value {
-		s, err := toText(a[0])
+		s, err := timeText(a[0])
 		if err != nil {
 			return *err
 		}
@@ -89,6 +97,8 @@ func init() {
 		switch {
 		case dependent:
 			return languageDependent(s)
+		case ok && !dateText(s):
+			return errv(ErrValue) // DATEVALUE("45322")
 		case ok && isISODateText(s):
 			if r := c.dateOut(num(math.Floor(n))); r.Kind == Number {
 				return r
@@ -100,7 +110,7 @@ func init() {
 		return notNumber(s)
 	}})
 	reg("TIMEVALUE", &fnSpec{min: 1, max: 1, f: func(c *ctx, a []Value) Value {
-		s, err := toText(a[0])
+		s, err := timeText(a[0])
 		if err != nil {
 			return *err
 		}
@@ -108,20 +118,28 @@ func init() {
 		switch {
 		case dependent:
 			return languageDependent(s)
+		case ok && !dateText(s):
+			return errv(ErrValue) // TIMEVALUE("45322")
 		case ok:
 			return num(n - math.Floor(n))
 		}
 		return notNumber(s)
 	}})
-	part := func(f func(v float64) float64) *fnSpec {
-		return dateFn(1, 1, func(c *ctx, d []float64, a []Value) Value { return num(f(d[0])) })
+	part := func(f func(day float64, h, m, s int) int) *fnSpec {
+		return dateFn(1, 1, func(c *ctx, d []float64, a []Value) Value {
+			day, h, m, s := instant(d[0])
+			if day >= 2958466 {
+				return errv(ErrNum) // HOUR(2958465.999999)
+			}
+			return num(float64(f(day, h, m, s)))
+		})
 	}
-	reg("YEAR", part(func(v float64) float64 { y, _, _ := civil(v); return float64(y) }))
-	reg("MONTH", part(func(v float64) float64 { _, m, _ := civil(v); return float64(m) }))
-	reg("DAY", part(func(v float64) float64 { _, _, d := civil(v); return float64(d) }))
-	reg("HOUR", part(func(v float64) float64 { h, _, _ := timeOf(v); return float64(h) }))
-	reg("MINUTE", part(func(v float64) float64 { _, m, _ := timeOf(v); return float64(m) }))
-	reg("SECOND", part(func(v float64) float64 { _, _, s := timeOf(v); return float64(s) }))
+	reg("YEAR", part(func(day float64, _, _, _ int) int { y, _, _ := civil(day); return y }))
+	reg("MONTH", part(func(day float64, _, _, _ int) int { _, m, _ := civil(day); return m }))
+	reg("DAY", part(func(day float64, _, _, _ int) int { _, _, d := civil(day); return d }))
+	reg("HOUR", part(func(_ float64, h, _, _ int) int { return h }))
+	reg("MINUTE", part(func(_ float64, _, m, _ int) int { return m }))
+	reg("SECOND", part(func(_ float64, _, _, s int) int { return s }))
 	reg("TODAY", &fnSpec{min: 0, max: 0, f: func(c *ctx, a []Value) Value {
 		t := c.e.Now()
 		return c.dateOut(num(serialOf(t.Year(), int(t.Month()), t.Day())))
@@ -135,7 +153,12 @@ func init() {
 		if err != nil {
 			return *err
 		}
-		w := weekday(d[0]) // 0 Sunday
+		day, _, _, _ := instant(d[0])
+		if day >= 2958466 {
+			return errv(ErrNum)
+		}
+		w := weekday(day) // 0 Sunday
+		typ = whole(typ)
 		switch int(typ) {
 		case 1, 17:
 			return num(float64(w + 1))
@@ -192,7 +215,13 @@ func init() {
 		if err != nil {
 			return *err
 		}
-		return num(days360(d[0], d[1], eu))
+		// To the second, as YEAR, MONTH and DAY read a date.
+		s, _, _, _ := instant(d[0])
+		e, _, _, _ := instant(d[1])
+		if s >= 2958466 || e >= 2958466 {
+			return errv(ErrNum)
+		}
+		return num(days360(s, e, eu))
 	}))
 	reg("DATEDIF", &fnSpec{min: 3, max: 3, f: func(c *ctx, a []Value) Value {
 		s, err := dateArg(c, a[0])
@@ -286,7 +315,28 @@ func init() {
 	}})
 }
 
+// timeText is the text DATEVALUE and TIMEVALUE read: nothing but text,
+// DATEVALUE(45322) is #VALUE!.
+func timeText(v Value) (string, *Value) {
+	switch v.Kind {
+	case Text:
+		return v.Str, nil
+	case Error:
+		return "", &v
+	}
+	e := errv(ErrValue)
+	return "", &e
+}
+
+// isoWeek gives a date's ISO week. Before March 1900 Excel's weekdays are
+// a day ahead of the calendar's, and the weeks go by them: 1 January 1900,
+// a Sunday to Excel, closes week 52, and week 1 starts on the 2nd.
 func isoWeek(serial float64) int {
+	if day := math.Floor(serial); day < 2 {
+		return 52
+	} else if day <= 60 {
+		return (int(day)-2)/7 + 1
+	}
 	y, m, d := civil(serial)
 	_, w := time.Date(y, time.Month(m), d, 0, 0, 0, 0, time.UTC).ISOWeek()
 	return w
@@ -316,11 +366,14 @@ func days360(s, e float64, european bool) float64 {
 			d2 = 30
 		}
 	} else {
-		lastFeb := func(y, m, d int) bool { return m == 2 && d == daysIn(y, 2) }
-		if lastFeb(y1, m1, d1) {
-			if lastFeb(y2, m2, d2) {
-				d2 = 30
-			}
+		// A start on February's last day counts as the 30th; an end there
+		// stays, unlike in the NASD's rule: DAYS360("2023-02-28",
+		// "2024-02-29") is 359. (February 1900 ends on Excel's 29th.)
+		last := daysIn(y1, 2)
+		if y1 == 1900 {
+			last = 29
+		}
+		if m1 == 2 && d1 == last {
 			d1 = 30
 		}
 		if d2 == 31 && d1 >= 30 {
@@ -398,7 +451,7 @@ func weekendMask(a []Value, i int) (string, *Value) {
 		return "0000011", nil
 	}
 	if v.Kind == Text {
-		if len(v.Str) == 7 && strings.Trim(v.Str, "01") == "" && v.Str != "1111111" {
+		if len(v.Str) == 7 && strings.Trim(v.Str, "01") == "" {
 			return v.Str, nil
 		}
 		e := errv(ErrValue)
@@ -421,22 +474,35 @@ func weekendMask(a []Value, i int) (string, *Value) {
 func holidays(c *ctx, v Value) (map[float64]bool, *Value) {
 	h := map[float64]bool{}
 	var bad *Value
+	no := func(v Value) bool { bad = &v; return false }
 	c.each(v, func(x Value, _ bool) bool {
 		switch x.Kind {
 		case Number:
 			h[math.Floor(x.Num)+c.shift()] = true
 		case Error:
-			bad = &x
-			return false
+			return no(x)
 		case Text:
-			if n, ok := parseDateTimeOf(strings.TrimSpace(x.Str)); ok {
+			// "25/12/2024" is a date in some languages, and #VALUE! in others.
+			n, ok, dependent := readNumberOf(x.Str, false)
+			switch _, date := parseDateTimeOf(x.Str); {
+			case dependent:
+				return no(languageDependent(x.Str))
+			case !ok:
+				return no(errv(ErrValue))
+			case date:
 				h[math.Floor(n)] = true
+			default:
+				h[math.Floor(n)+c.shift()] = true
 			}
 		}
 		return true
 	})
 	return h, bad
 }
+
+// allOff is the weekend that leaves no working day: NETWORKDAYS.INTL counts
+// 0 under it.
+const allOff = "1111111"
 
 // isWorkday tells whether a serial is a working day under a weekend mask
 // (Monday first).
@@ -493,8 +559,16 @@ func workday(c *ctx, a []Value, mask string) Value {
 		}
 		hol = h
 	}
+	// Days round down: WORKDAY(45292,-1.9) goes back two.
 	d := math.Floor(s)
-	n := int(math.Trunc(days))
+	days = math.Floor(days)
+	if days != 0 && mask == allOff {
+		return errv(ErrValue) // WORKDAY.INTL(45292,5,"1111111"); with 0 days it is 45292
+	}
+	if math.Abs(days) > 2958465 {
+		return errv(ErrNum)
+	}
+	n := int(days)
 	step := 1.0
 	if n < 0 {
 		step, n = -1, -n

@@ -22,7 +22,102 @@ import (
 // the parts results are computed from. A tool that edits the file without
 // keeping results current changes those parts, and the stamp no longer
 // matches; Excel drops the recalculate flag when it saves.
+//
+// It names the results it does not vouch for: those of formulas that read
+// another workbook, kept though they were out of date (see external.go).
 const stampName = "sheets.values"
+
+// stamp is a stamp that matches its file.
+type stamp struct {
+	unsure string // the results it does not vouch for, as unsureText writes them
+}
+
+// unsureRef is one range of unsureText: Sheet1!C4:C200, 'My data'!B2.
+var unsureRef = regexp.MustCompile(`('(?:[^']|\'\')*'|[^\s!']+)!([A-Z]+[0-9]+(?::[A-Z]+[0-9]+)?)`)
+
+// unsureMost is how long the list may be: with the fingerprint before it, a
+// document property holds 255 characters.
+const unsureMost = 180
+
+// unsureText lists cells for the stamp, as ranges. A list too long takes in
+// more than it must, each sheet's from its first to its last, or everything
+// ("*"): a result not vouched for is computed again, and none is lost.
+func unsureText(cells map[cellKey]bool) string {
+	if len(cells) == 0 {
+		return ""
+	}
+	keys := make([]cellKey, 0, len(cells))
+	for k := range cells {
+		keys = append(keys, k)
+	}
+	sort.Slice(keys, func(i, j int) bool {
+		a, b := keys[i], keys[j]
+		if a.sheet != b.sheet {
+			return a.sheet < b.sheet
+		}
+		if a.col != b.col {
+			return a.col < b.col
+		}
+		return a.row < b.row
+	})
+	list := func(joins func(rg grid.Range, k cellKey) bool) string {
+		var out []string
+		rg, sheet := grid.Range{}, ""
+		flush := func() {
+			if sheet != "" {
+				out = append(out, grid.FormatRef(sheet, rg))
+			}
+		}
+		for _, k := range keys {
+			if k.sheet == sheet && joins(rg, k) {
+				rg = grid.Range{R1: min(rg.R1, k.row), C1: min(rg.C1, k.col), R2: max(rg.R2, k.row), C2: max(rg.C2, k.col)}
+				continue
+			}
+			flush()
+			sheet, rg = k.sheet, grid.Range{R1: k.row, C1: k.col, R2: k.row, C2: k.col}
+		}
+		flush()
+		return strings.Join(out, " ")
+	}
+	for _, joins := range []func(grid.Range, cellKey) bool{
+		func(rg grid.Range, k cellKey) bool { return k.col == rg.C2 && k.row == rg.R2+1 },
+		func(grid.Range, cellKey) bool { return true },
+	} {
+		if s := list(joins); len(s) <= unsureMost {
+			return s
+		}
+	}
+	return "*"
+}
+
+// doubts tells whether the stamp leaves out a cell of a sheet; nil where it
+// vouches for all of them.
+func (s *stamp) doubts(sheet string) func(row, col int) bool {
+	if s.unsure == "*" {
+		return func(int, int) bool { return true }
+	}
+	var rgs []grid.Range
+	for _, m := range unsureRef.FindAllStringSubmatch(s.unsure, -1) {
+		name := m[1]
+		if strings.HasPrefix(name, "'") {
+			name = strings.ReplaceAll(name[1:len(name)-1], "''", "'")
+		}
+		if rg, err := grid.ParseRange(m[2]); err == nil && strings.EqualFold(name, sheet) {
+			rgs = append(rgs, rg)
+		}
+	}
+	if rgs == nil {
+		return nil
+	}
+	return func(row, col int) bool {
+		for _, rg := range rgs {
+			if rg.Contains(row, col) {
+				return true
+			}
+		}
+		return false
+	}
+}
 
 var stampPlaceholder = strings.Repeat("0", 64)
 
@@ -74,11 +169,12 @@ func fingerprint(names []string, read func(name string) []byte) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-// stamped reports whether a package carries a stamp matching its parts.
-func (p *pkg) stamped() bool {
+// stamped is the stamp a package carries, nil when it has none that matches
+// its parts.
+func (p *pkg) stamped() *stamp {
 	rels, err := p.rels("_rels/.rels", "")
 	if err != nil {
-		return false
+		return nil
 	}
 	var props string
 	for _, r := range rels {
@@ -87,7 +183,7 @@ func (p *pkg) stamped() bool {
 		}
 	}
 	if props == "" {
-		return false
+		return nil
 	}
 	var x struct {
 		Props []struct {
@@ -96,25 +192,28 @@ func (p *pkg) stamped() bool {
 		} `xml:"property"`
 	}
 	if err := p.decode(props, &x); err != nil {
-		return false
+		return nil
 	}
-	want := ""
+	want, unsure := "", ""
 	for _, pr := range x.Props {
 		if pr.Name == stampName {
-			want = strings.TrimPrefix(pr.Value, "v1 ")
+			want, unsure, _ = strings.Cut(strings.TrimPrefix(pr.Value, "v1 "), " ")
 		}
 	}
 	if len(want) != 64 {
-		return false
+		return nil
 	}
 	names, err := p.valueParts()
 	if err != nil {
-		return false
+		return nil
 	}
-	return fingerprint(names, func(n string) []byte {
+	if fingerprint(names, func(n string) []byte {
 		b, _ := p.read(n)
 		return b
-	}) == want
+	}) != want {
+		return nil
+	}
+	return &stamp{unsure: unsure}
 }
 
 var (
