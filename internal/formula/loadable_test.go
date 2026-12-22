@@ -77,6 +77,7 @@ func TestLoadableSaysWhy(t *testing.T) {
 		"_xlfn.XLOOKUP(1,A1:A3)":          "XLOOKUP takes 3 to 6 arguments, not 2",
 		"COUNTIF(INT(A1:A3),1)":           "COUNTIF's first argument must be cells (a reference), not what a function calculates",
 		"A1=>2":                           "nothing stands before the operator >",
+		"SUM(A1;A2)":                      "a comma stands between arguments, not a semicolon",
 		"A1 2":                            "two values follow each other with no operator or comma between them",
 		"SUM(A1*)":                        "nothing stands after its last operator",
 		"ABS(A1,A2)":                      "ABS takes 1 argument, not 2",

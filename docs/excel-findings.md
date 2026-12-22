@@ -62,13 +62,14 @@ and `check` names the same in another program's file (`will-not-open`).
     and the others that can give cells);
   - an empty argument in some places (`=SUMIF(A1:A3,1,)`);
   - two values with nothing between them, or an operator with nothing beside it
-    (`=A1 1`, `=A1=>2`, `=SUM(A1:)`), a parenthesis not closed, `=$A$0`;
+    (`=A1 1`, `=A1=>2`, `=SUM(A1:)`), a semicolon between
+    arguments, a parenthesis not closed, `=$A$0`;
   - a number of 1E+308 or more, and an error newer than Excel's file format
     (`=IF(A1=#SPILL!,1,2)`);
   - an array constant with rows of two lengths, an empty place, or anything but
     constants; and calls 66 deep.
 
-  4,524 formulas were typed into desktop Excel, function by function
+  4,552 formulas were typed into desktop Excel, function by function
   (`internal/formula/testdata/excel_loads.txt`), and some of each sort given to
   both Excels in a file (`scripts/oracle/excel/refusals.go`), where they take a
   little more. Only what was refused is refused: a function sheets does not know

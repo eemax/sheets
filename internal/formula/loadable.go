@@ -313,7 +313,9 @@ func Loadable(stored string) error {
 				case argConst, argArray:
 					constant(kind)
 				default:
+					first := top().kind == argEmpty
 					other()
+					top().value = first && x.value && x.n == 0
 				}
 				continue
 			}
@@ -364,7 +366,9 @@ func Loadable(stored string) error {
 		case c == '!':
 			top().last = argEmpty
 			i++
-		default: // blanks, @, !, ;
+		case c == ';':
+			return errors.New("a comma stands between arguments, not a semicolon")
+		default: // blanks, @
 			i++
 		}
 	}
