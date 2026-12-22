@@ -193,15 +193,34 @@ func load(path string, opts Options) (*sheet, error) {
 		sh.cell(rg.R1, rg.C1).span = rg
 	}
 
-	// Values and looks.
+	// Values and looks, those of table styles under the cells' own.
+	styled := f
+	for _, t := range gs.Tables {
+		if t.Range.Intersect(sh.rg).Empty() {
+			continue
+		}
+		with, left, err := xlsx.TableLooks(data, gs.Name, sh.rg.R1, sh.rg.R2)
+		if err != nil {
+			for _, t := range gs.Tables {
+				left = append(left, t.Name)
+			}
+		} else {
+			styled = with
+			defer with.Close()
+		}
+		for _, name := range left {
+			sh.missing = append(sh.missing, fmt.Sprintf("the table style of Excel table %q", name))
+		}
+		break
+	}
 	looks := map[int]*look{}
 	for r := sh.rg.R1; r <= sh.rg.R2; r++ {
 		for c := sh.rg.C1; c <= sh.rg.C2; c++ {
 			name := grid.CellName(r, c)
-			id, _ := f.GetCellStyle(gs.Name, name)
+			id, _ := styled.GetCellStyle(gs.Name, name)
 			lk, ok := looks[id]
 			if !ok {
-				lk = lookOf(f, id)
+				lk = lookOf(styled, id)
 				looks[id] = lk
 			}
 			raw := gs.At(r, c)
@@ -250,12 +269,6 @@ func load(path string, opts Options) (*sheet, error) {
 
 	// Banding and other conditional fills of the form sheets writes.
 	sh.banding(f, data)
-	for _, t := range gs.Tables {
-		if !t.Range.Intersect(sh.rg).Empty() {
-			sh.missing = append(sh.missing, fmt.Sprintf("the table style of Excel table %q", t.Name))
-		}
-	}
-
 	for r := sh.rg.R1; r <= sh.rg.R2; r++ {
 		if !auto[r-sh.rg.R1] {
 			continue

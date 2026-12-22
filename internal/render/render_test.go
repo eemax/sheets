@@ -203,3 +203,46 @@ func TestBandingSharingItsRange(t *testing.T) {
 		t.Errorf("the other rule is not reported: %v", sh.missing)
 	}
 }
+
+// A table's style is drawn, under what its cells have of their own; one sheets
+// does not know is said not to be.
+func TestTableStyleIsDrawn(t *testing.T) {
+	f := excelize.NewFile()
+	defer f.Close()
+	for r, row := range [][]any{{"Item", "Units"}, {"a", 1}, {"b", 2}, {"c", 3}} {
+		cell, _ := excelize.CoordinatesToCellName(1, r+1)
+		if err := f.SetSheetRow("Sheet1", cell, &row); err != nil {
+			t.Fatal(err)
+		}
+	}
+	red, err := f.NewStyle(&excelize.Style{Fill: excelize.Fill{Type: "pattern", Pattern: 1, Color: []string{"FF0000"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.SetCellStyle("Sheet1", "A2", "A2", red); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.AddTable("Sheet1", &excelize.Table{Range: "A1:B4", Name: "Tb", StyleName: "TableStyleMedium2"}); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "table.xlsx")
+	if err := f.SaveAs(path); err != nil {
+		t.Fatal(err)
+	}
+	sh, err := load(path, Options{Sheet: "Sheet1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fill := func(r, c int) any {
+		if lk := sh.cell(r, c).look; lk != nil && lk.fill != nil {
+			return lk.fill
+		}
+		return nil
+	}
+	if fill(1, 1) == nil || !sh.cell(1, 1).look.bold || fill(2, 2) == nil || fill(3, 2) != nil || fill(2, 1) == fill(2, 2) {
+		t.Errorf("header %v, rows %v, %v; a cell of its own colour %v", fill(1, 1), fill(2, 2), fill(3, 2), fill(2, 1))
+	}
+	if len(sh.missing) > 0 {
+		t.Errorf("not drawn: %v", sh.missing)
+	}
+}

@@ -246,21 +246,51 @@ func filled(s *excelize.Style) bool {
 // bakeLook writes the look a table's style gives into its cells, as Excel
 // does when the table is made a range. It says what it could not write.
 func (e *Editor) bakeLook(t tableNow) (note string, err error) {
+	_, note, err = e.bakeRows(t, t.ref.R1, t.ref.R2)
+	return note, err
+}
+
+// TableLooks gives the workbook with the looks of a sheet's table styles
+// written into the cells of rows r1..r2, for a picture of it: to look at, never
+// to save. It names the tables whose style it does not know.
+func TableLooks(data []byte, sheet string, r1, r2 int) (f *excelize.File, left []string, err error) {
+	e, err := OpenEditorData("book.xlsx", data)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, t := range e.tablesOn(sheet) {
+		if t.ref.R2 < r1 || t.ref.R1 > r2 {
+			continue
+		}
+		ok, _, err := e.bakeRows(t, r1, r2)
+		if err != nil {
+			return nil, nil, err
+		}
+		if !ok {
+			left = append(left, t.name)
+		}
+	}
+	return e.f, left, nil
+}
+
+// bakeRows is bakeLook for the rows of r1..r2 the table has. done is false
+// where sheets does not know the style.
+func (e *Editor) bakeRows(t tableNow, r1, r2 int) (done bool, note string, err error) {
 	style := tableStyleName(t.xml)
 	if style == "" {
-		return "", nil
+		return true, "", nil
 	}
 	info := styleInfoEl.Find(t.xml)
 	on := func(name string) bool { return truthy(tagText(info, " "+name)) }
 	p, accent, ok := patternOf(style)
 	emph := on("showFirstColumn") || on("showLastColumn")
 	if !ok || t.headers == 0 || on("showColumnStripes") || emph && p.noEmph {
-		return "its look (" + style + ") went with it, which Excel leaves in the cells (sheets fmt or style gives them one)", nil
+		return false, "its look (" + style + ") went with it, which Excel leaves in the cells (sheets fmt or style gives them one)", nil
 	}
 	b := &tableBake{e: e, accent: accent, styles: map[int]*excelize.Style{}, made: map[bakeKey]int{}}
 	normal, err := e.f.GetStyle(0)
 	if err != nil {
-		return "", err
+		return false, "", err
 	}
 	b.base = normal.Font
 	if b.base == nil {
@@ -272,7 +302,7 @@ func (e *Editor) bakeLook(t tableNow) (note string, err error) {
 	// beside is seen as it was.
 	type run struct{ row, c1, c2, id int }
 	var runs []run
-	for row := r.R1; row <= r.R2; row++ {
+	for row := max(r.R1, r1); row <= min(r.R2, r2); row++ {
 		l := cellBake{font: p.font, fill: p.fill, top: p.row}
 		data := row - r.R1 - t.headers // from 0
 		total := t.totals > 0 && row == r.R2
@@ -321,7 +351,7 @@ func (e *Editor) bakeLook(t tableNow) (note string, err error) {
 				}
 				_, s, err := b.styleOf(t.sheet, x.row, x.col)
 				if err != nil {
-					return "", err
+					return false, "", err
 				}
 				if ownBorder(s, x.side) {
 					*x.at = line{}
@@ -329,10 +359,10 @@ func (e *Editor) bakeLook(t tableNow) (note string, err error) {
 			}
 			id, _, err := b.styleOf(t.sheet, row, col)
 			if err != nil {
-				return "", err
+				return false, "", err
 			}
 			if id, err = b.laid(id, c); err != nil {
-				return "", err
+				return false, "", err
 			}
 			if k := len(runs) - 1; k >= 0 && runs[k].row == row && runs[k].id == id {
 				runs[k].c2 = col
@@ -343,8 +373,8 @@ func (e *Editor) bakeLook(t tableNow) (note string, err error) {
 	}
 	for _, x := range runs {
 		if err := e.f.SetCellStyle(t.sheet, grid.CellName(x.row, x.c1), grid.CellName(x.row, x.c2), x.id); err != nil {
-			return "", err
+			return false, "", err
 		}
 	}
-	return "its look (" + style + ") is its cells' own now", nil
+	return true, "its look (" + style + ") is its cells' own now", nil
 }
