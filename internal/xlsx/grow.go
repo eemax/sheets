@@ -299,7 +299,7 @@ func (e *Editor) qualifyWritten() error {
 					continue
 				}
 				f := e.formulaNow(sheet, c.row, c.col)
-				if !strings.Contains(f, "[") {
+				if !strings.Contains(f, "[") || t.asColumn(f, c.row, c.col) {
 					continue
 				}
 				if now := formula.QualifyTable(f, t.name); now != f {
@@ -313,6 +313,20 @@ func (e *Editor) qualifyWritten() error {
 	return nil
 }
 
+// asColumn tells whether a formula of a cell is its calculated column's as
+// the file has it: without the table's name in XlsxWriter's files, which
+// Excel reads. A row filled in then stays like the others.
+func (t tableNow) asColumn(f string, row, col int) bool {
+	calc := calculatedFormulas(t.xml)
+	i := col - t.ref.C1
+	if i < 0 || i >= len(calc) || calc[i] == "" || strings.Contains(f, "[@") {
+		return false
+	}
+	mine, _ := formula.Pattern(f, row, col)
+	column, _ := formula.Pattern(calc[i], t.ref.R1+t.headers, col)
+	return mine == column
+}
+
 // qualifyWritten is Editor.qualifyWritten.
 func (s *StreamEditor) qualifyWritten() {
 	for k, cells := range s.edits {
@@ -322,7 +336,7 @@ func (s *StreamEditor) qualifyWritten() {
 		}
 		for _, t := range s.tablesNow(sh.Name) {
 			for pos, c := range cells {
-				if strings.Contains(c.v.Formula, "[") && t.ref.Contains(pos[0], pos[1]) {
+				if strings.Contains(c.v.Formula, "[") && t.ref.Contains(pos[0], pos[1]) && !t.asColumn(c.v.Formula, pos[0], pos[1]) {
 					c.v.Formula = formula.QualifyTable(c.v.Formula, t.name)
 				}
 			}

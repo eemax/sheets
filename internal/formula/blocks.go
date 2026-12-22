@@ -111,8 +111,16 @@ func namesColumn(group string, names map[string]bool) bool {
 		return !strings.HasPrefix(inner, "#") && names[strings.ToLower(UnescapeColumn(inner))]
 	}
 	for i := 0; i < len(inner); {
-		if inner[i] != '[' {
+		if strings.IndexByte(",: ", inner[i]) >= 0 {
 			i++
+			continue
+		}
+		if inner[i] != '[' {
+			end := bareItem(inner, i)
+			if names[strings.ToLower(UnescapeColumn(strings.TrimRight(inner[i:end], " ")))] {
+				return true
+			}
+			i = end
 			continue
 		}
 		end := closeBracket(inner, i)

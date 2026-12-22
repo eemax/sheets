@@ -23,6 +23,8 @@ func TestRenameTableColumns(t *testing.T) {
 		{"SalesT[a'#b]", false, "SalesT[C'[1']]"},                               // escapes both ways
 		{`"SalesT[Units]"&SalesT[Units]`, false, `"SalesT[Units]"&SalesT[Qty]`}, // strings kept
 		{"'My [Units] sheet'!A1+[1]Units!B2", true, "'My [Units] sheet'!A1+[1]Units!B2"},
+		{"[[#This Row],Units]*[[#This Row],Price]", true, "[[#This Row],[Qty]]*[[#This Row],[Unit price]]"}, // as XlsxWriter writes [@Units]
+		{"[[#This Row],Unitsize]", true, "[[#This Row],Unitsize]"},
 		{"SUM([Units", true, "SUM([Units"}, // unbalanced: unchanged
 	} {
 		if got := RenameTableColumns(tt.in, "SalesT", tt.inTable, renames); got != tt.want {

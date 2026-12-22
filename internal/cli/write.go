@@ -544,6 +544,7 @@ func (a *app) printWrite(res *writeResult) {
 		a.printf("%s\n", res.Note)
 	}
 	if len(res.Filled) > 0 {
+		a.filled = append(a.filled, filledColumns(strings.Join(res.Filled, ", ")))
 		a.printf("filled formula columns in the new rows, as Excel does: %s\n", strings.Join(res.Filled, ", "))
 	}
 	if len(res.Types) > 0 {
