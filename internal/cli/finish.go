@@ -136,12 +136,14 @@ func (s *session) wasAt(sheet string, row, col int) (string, int, int, bool) {
 	return sheet, row, col, true
 }
 
+// finishes tells whether the session is one that can leave something to do.
+func (s *session) finishes() bool {
+	return !s.uncounted && !s.valuesOnly && s.before != nil && s.after != nil && isXLSX(s.before) && isXLSX(s.after)
+}
+
 // finish works out what is left to do, and which lines took a look whole.
-func (s *session) finish(r *changeReport, features []xlsx.Feature) {
-	if s.uncounted || s.valuesOnly || s.before == nil || s.after == nil || !isXLSX(s.before) || !isXLSX(s.after) {
-		return
-	}
-	left, took, err := xlsx.FindUnfinished(s.before, s.after, s.added(), features)
+func (s *session) finish(r *changeReport, was, now *xlsx.Lines, put xlsx.Added, features []xlsx.Feature) {
+	left, took, err := xlsx.FindUnfinished(was, now, put, features)
 	if err != nil {
 		return
 	}

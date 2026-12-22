@@ -20,6 +20,7 @@ type lineCell struct {
 	text    string // of a text cell, and the formula's result as text
 	num     float64
 	formula string // "=" for one shared with another cell
+	shared  string // which, and the cell that has it knows too
 }
 
 func (c lineCell) blank() bool { return c.kind == grid.Empty && c.formula == "" }
@@ -39,6 +40,22 @@ func (c lineCell) sums(cols bool) bool {
 	return false
 }
 
+// formulaAt is a cell's formula written out; "" where that is not known.
+func (s *sheetLines) formulaAt(row, col int) string {
+	c := s.cell(row, col)
+	if c.formula != "=" {
+		return c.formula
+	}
+	for back := 1; back < 200; back++ {
+		for _, at := range [][2]int{{row, col - back}, {row - back, col}} {
+			if m := s.cell(at[0], at[1]); at[0] > 0 && at[1] > 0 && m.formula != "=" && m.formula != "" && m.shared == c.shared {
+				return formula.Shift(m.formula, row-at[0], col-at[1])
+			}
+		}
+	}
+	return ""
+}
+
 type lineRow struct {
 	style int
 	cells map[int]lineCell
@@ -47,14 +64,16 @@ type lineRow struct {
 
 type sheetLines struct {
 	name  string
-	b     []byte // the part
+	head  []byte // the part up to its cells
+	b     []byte // its cells
 	cols  []colLook
 	tail  []byte // what follows the cells
 	rows  map[int]*lineRow
-	at    int // where the last row read ends, and which it was
-	row   int
 	final int // the last row there is
-	book  *linesBook
+
+	merges     []grid.Range
+	mergesRead bool
+	book       *linesBook
 }
 
 // linesBook is a saved workbook read so.
@@ -99,7 +118,7 @@ func (l *linesBook) sheet(name string) *sheetLines {
 		if at < 0 || end < 0 {
 			return nil // empty, or written with a prefix
 		}
-		s := &sheetLines{name: n, b: b[:end], tail: b[end:], rows: map[int]*lineRow{}, at: at, book: l}
+		s := &sheetLines{name: n, head: b[:at], b: b[at:end], tail: b[end:], rows: map[int]*lineRow{}, book: l}
 		for _, m := range colEl.FindAll(b[:at], -1) {
 			s.cols = append(s.cols, colLook{tagNumber(m, " min"), tagNumber(m, " max"), tagNumber(m, " style")})
 		}
@@ -110,6 +129,17 @@ func (l *linesBook) sheet(name string) *sheetLines {
 		return s
 	}
 	return nil
+}
+
+// merged are the sheet's merged cells.
+func (s *sheetLines) merged() []grid.Range {
+	if !s.mergesRead {
+		s.mergesRead = true
+		for _, m := range mergeCellEl.FindAll(s.tail, -1) {
+			s.merges = append(s.merges, sqrefRanges(tagText(m, " ref"))...)
+		}
+	}
+	return s.merges
 }
 
 func (l *linesBook) strings() []string {
@@ -128,6 +158,39 @@ var lineFormula = regexp.MustCompile(`(?s)<f\b([^>]*?)(?:/>|>(.*?)</f>)`)
 var lineValue = regexp.MustCompile(`(?s)<v[^>]*>(.*?)</v>`)
 var lineText = regexp.MustCompile(`(?s)<t(?:\s[^>]*)?>(.*?)</t>`)
 
+// find gives where a row begins, by halving the part: its rows are in order.
+// -1 for none.
+func (s *sheetLines) find(n int) int {
+	if n > s.final && s.final > 0 {
+		return -1
+	}
+	number := func(at int) int {
+		return tagNumber(s.b[at:at+max(0, bytes.IndexByte(s.b[at:], '>'))+1], " r")
+	}
+	lo, hi := 0, len(s.b)
+	for hi-lo > 1<<14 {
+		mid := (lo + hi) / 2
+		i := bytes.Index(s.b[mid:hi], []byte("<row "))
+		if i < 0 {
+			hi = mid
+		} else if at := mid + i; number(at) <= n {
+			lo = at
+		} else {
+			hi = at
+		}
+	}
+	hi = min(len(s.b), hi+len("<row ")) // it may begin just before
+	for at := lo; ; at++ {
+		i := bytes.Index(s.b[at:hi], []byte("<row "))
+		if i < 0 {
+			return -1
+		}
+		if at += i; number(at) == n {
+			return at
+		}
+	}
+}
+
 // line reads a row; an empty one where there is none.
 func (s *sheetLines) line(n int) *lineRow {
 	if s == nil || n < 1 {
@@ -138,22 +201,15 @@ func (s *sheetLines) line(n int) *lineRow {
 	}
 	r := &lineRow{}
 	s.rows[n] = r
-	from := 0
-	if n > s.row {
-		from = s.at
-	}
-	mark := []byte(`<row r="` + strconv.Itoa(n) + `"`)
-	i := bytes.Index(s.b[from:], mark)
+	i := s.find(n)
 	if i < 0 {
 		return r
 	}
-	i += from
 	end := i + bytes.IndexByte(s.b[i:], '>')
 	tag := s.b[i : end+1]
 	if v := tagText(tag, " customFormat"); v == "1" || v == "true" {
 		r.style = tagNumber(tag, " s")
 	}
-	s.at, s.row = end+1, n
 	if s.b[end-1] == '/' {
 		return r
 	}
@@ -162,7 +218,6 @@ func (s *sheetLines) line(n int) *lineRow {
 		return r
 	}
 	body := s.b[end+1 : end+stop]
-	s.at = end + stop
 	r.cells = map[int]lineCell{}
 	col := 0
 	for {
@@ -197,6 +252,7 @@ func (s *sheetLines) line(n int) *lineRow {
 
 func (s *sheetLines) content(c *lineCell, typ string, b []byte) {
 	if g := lineFormula.FindSubmatch(b); g != nil {
+		c.shared = attrsOf("<f " + string(g[1]) + ">")["si"]
 		if c.formula = html.UnescapeString(string(g[2])); c.formula == "" {
 			c.formula = "="
 		}

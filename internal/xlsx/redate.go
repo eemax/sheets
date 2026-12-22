@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"fmt"
 	"html"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -23,7 +25,9 @@ type RedateResult struct {
 	Before, After []byte
 	Sheet         string
 	Rules         []Redated
-	// Says are the messages of validations that still name a date or month.
+	// Messages of validations that named the month, and what they say now.
+	Messages []Redated
+	// Says are the messages that still name a date or month.
 	Says []string
 }
 
@@ -50,16 +54,18 @@ func Redate(path, sheet string, months int, dryRun bool) (*RedateResult, error) 
 	}
 	res := &RedateResult{Before: data, Sheet: s.name}
 	day := func(d time.Time) time.Time { return addMonths(d, months) }
+	var days []time.Time // of the rule read last
 	// formulas moves the days in a rule's formulas and notes it once.
 	formulas := func(el []byte, where string, serials bool) []byte {
 		var was, now []string
+		days = nil
 		out := ruleFormulaEl.ReplaceAllFunc(el, func(m []byte) []byte {
 			g := ruleFormulaEl.FindSubmatchIndex(m)
 			text := html.UnescapeString(string(m[g[4]:g[5]]))
 			to := text
 			if d, ok := aDay(text, serials); ok && serialIt.MatchString(strings.TrimSpace(text)) {
 				to = strconv.Itoa(int(day(d).Sub(dayOf(0)).Hours() / 24))
-				was, now = append(was, d.Format(isoDay)), append(now, day(d).Format(isoDay))
+				was, now, days = append(was, d.Format(isoDay)), append(now, day(d).Format(isoDay)), append(days, d)
 			} else {
 				to = dateLit.ReplaceAllStringFunc(text, func(x string) string {
 					d, ok := aDay(x, false)
@@ -67,7 +73,7 @@ func Redate(path, sheet string, months int, dryRun bool) (*RedateResult, error) 
 						return x
 					}
 					n := day(d)
-					was, now = append(was, d.Format(isoDay)), append(now, n.Format(isoDay))
+					was, now, days = append(was, d.Format(isoDay)), append(now, n.Format(isoDay)), append(days, d)
 					return fmt.Sprintf("DATE(%d,%d,%d)", n.Year(), n.Month(), n.Day())
 				})
 			}
@@ -86,11 +92,22 @@ func Redate(path, sheet string, months int, dryRun bool) (*RedateResult, error) 
 		n := len(res.Rules)
 		out := formulas(el, a["sqref"], a["type"] == "date")
 		if len(res.Rules) > n {
+			tag := out[:bytes.IndexByte(out, '>')]
+			rest := out[len(tag):]
 			for _, k := range []string{"promptTitle", "prompt", "errorTitle", "error"} {
-				if t := html.UnescapeString(a[k]); t != "" && namesTime(t) {
+				t := html.UnescapeString(a[k])
+				if t == "" {
+					continue
+				}
+				old, to := []byte(" "+k+`="`+a[k]+`"`), redateText(t, days, day)
+				if to != t && bytes.Contains(tag, old) {
+					tag = bytes.Replace(tag, old, []byte(" "+k+`="`+string(xmlEscape(to))+`"`), 1)
+					res.Messages = append(res.Messages, Redated{a["sqref"], t, to})
+				} else if namesTime(t) {
 					res.Says = append(res.Says, t)
 				}
 			}
+			out = slices.Concat(tag, rest)
 		}
 		return out
 	})
@@ -118,7 +135,7 @@ func Redate(path, sheet string, months int, dryRun bool) (*RedateResult, error) 
 			part = p
 		}
 	}
-	parts := map[string][]byte{strings.ToLower(part): append(append([]byte{}, s.b...), tail...)}
+	parts := map[string][]byte{strings.ToLower(part): slices.Concat(s.head, s.b, tail)}
 	// What sheets keeps of the rules cond made, for fmt to put back.
 	wbPath, _, _, err := l.p.workbookParts()
 	if err != nil {
@@ -153,6 +170,32 @@ func Redate(path, sheet string, months int, dryRun bool) (*RedateResult, error) 
 	parts[strings.ToLower(wbPath)] = wb
 	res.After, err = l.p.saveParts(path, data, parts, dryRun)
 	return res, err
+}
+
+var wordOr = regexp.MustCompile(`\d{4}-\d{2}-\d{2}|[A-Za-z]+|\d+`)
+
+// redateText puts the new dates in a message that names a rule's old ones: a
+// day written out, a month by its English name, a year beside a month.
+func redateText(t string, days []time.Time, day func(time.Time) time.Time) string {
+	months, years := map[string]string{}, map[string]string{}
+	for _, d := range days {
+		n := day(d)
+		years[strconv.Itoa(d.Year())] = strconv.Itoa(n.Year())
+		months[d.Format(isoDay)] = n.Format(isoDay)
+		months[d.Month().String()] = n.Month().String()
+		if d.Month() != time.May { // of which the short form is the name
+			months[d.Format("Jan")] = n.Format("Jan")
+		}
+	}
+	return wordOr.ReplaceAllStringFunc(t, func(w string) string {
+		if to, ok := months[w]; ok {
+			return to
+		}
+		if to, ok := years[w]; ok && len(days) == 2 && days[0].Year() == days[1].Year() && day(days[0]).Year() == day(days[1]).Year() {
+			return to
+		}
+		return w
+	})
 }
 
 // namesTime tells whether a text names a year, a day or a month.

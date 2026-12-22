@@ -111,6 +111,23 @@ func runScripts(t *testing.T, dir, stream string) {
 					ts.Fatalf("the change report has %d lines, %d or more", n, limit)
 				}
 			},
+			// finish runs the commands of the last output's "to finish:"
+			// lines as they stand, as one who reads only those would;
+			// ! finish checks that there is none.
+			"finish": func(ts *testscript.TestScript, neg bool, args []string) {
+				var cmds []string
+				for _, l := range strings.Split(ts.ReadFile("stdout"), "\n") {
+					if strings.HasPrefix(l, "to finish: ") {
+						cmds = append(cmds, l[strings.Index(l, ": sheets ")+2:])
+					}
+				}
+				if neg != (len(cmds) == 0) {
+					ts.Fatalf("%d things to finish:\n%s", len(cmds), strings.Join(cmds, "\n"))
+				}
+				for _, c := range cmds {
+					ts.Check(ts.Exec("sh", "-c", c))
+				}
+			},
 			// part prints a part of a workbook:
 			// part book.xlsx xl/worksheets/sheet1.xml
 			"part": func(ts *testscript.TestScript, neg bool, args []string) {

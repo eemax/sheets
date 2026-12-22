@@ -1,0 +1,65 @@
+# A column put beside the last of a table has its header's look and its
+# cells', and the format of its own figures.
+fixture harbour.xlsx choir.xlsx orchard.xlsx
+
+stdin left
+exec sheets write harbour.xlsx Berths!E3
+stdout '^to finish: Berths!E3:E10 lacks the look and the borders of column C: '
+finish
+exec sheets style harbour.xlsx Berths!C3:E10 --show
+cmp stdout harbour.out
+
+stdin fee
+exec sheets write choir.xlsx Spring!D1
+stdout '^to finish: Spring!D1:D7 lacks the look of column '
+finish
+exec sheets style choir.xlsx Spring!C1:D7 --show
+cmp stdout choir.out
+
+stdin each
+exec sheets write orchard.xlsx Rows!E1
+stdout '^to finish: Rows!E1:E6 lacks the look and the borders of column '
+finish
+exec sheets style orchard.xlsx Rows!D1:E6 --show
+cmp stdout orchard.out
+
+-- left --
+Left
+=C4-D4
+=C5-D5
+=C6-D6
+=C7-D7
+=C8-D8
+=C9-D9
+=SUM(E4:E9)
+-- fee --
+Fee
+20
+25
+20
+25
+20
+25
+-- each --
+Kilos each
+=D2/C2
+=D3/C3
+=D4/C4
+=D5/C5
+=D6/C6
+-- harbour.out --
+Berths!C3:E3    bold color=#FFFFFF fill=#264653 align=right
+Berths!C4:D4    format=#,##0.00 border=top:medium:#000000 border=bottom:thin:#000000 border=left:thin:#000000 border=right:thin:#000000
+Berths!E4       format=#,##0.00 border=top:medium:#000000 border=bottom:thin:#000000 border=left:thin:#000000 border=right:medium:#000000
+Berths!C5:D8    format=#,##0.00 border=all:thin:#000000
+Berths!E5:E8    format=#,##0.00 border=top:thin:#000000 border=bottom:thin:#000000 border=left:thin:#000000 border=right:medium:#000000
+Berths!C9:D9    format=#,##0.00 border=top:thin:#000000 border=bottom:medium:#000000 border=left:thin:#000000 border=right:thin:#000000
+Berths!E9       format=#,##0.00 border=top:thin:#000000 border=bottom:medium:#000000 border=left:thin:#000000 border=right:medium:#000000
+Berths!C10:E10  bold format=#,##0.00
+-- choir.out --
+Spring!C1:D1  bold color=#FFFFFF fill=#6D597A
+Spring!C2:D7  (no style)
+-- orchard.out --
+Rows!D1:E1  bold color=#FFFFFF fill=#6D597A
+Rows!D2:D6  format=#,##0.0 border=bottom:dotted:#999999
+Rows!E2:E6  border=bottom:dotted:#999999

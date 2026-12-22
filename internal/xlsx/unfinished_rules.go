@@ -83,12 +83,15 @@ func aDay(s string, serials bool) (time.Time, bool) {
 	}
 	if serials && serialIt.MatchString(s) {
 		n, _ := strconv.Atoi(s)
-		if n > 25569 && n < 73051 { // 1970 to 2099
+		if aDate(float64(n)) {
 			return dayOf(float64(n)), true
 		}
 	}
 	return time.Time{}, false
 }
+
+// aDate tells whether a number is likely meant as a day: 1970 to 2099.
+func aDate(n float64) bool { return n > 25569 && n < 73051 }
 
 func dayOf(n float64) time.Time {
 	return time.Date(1899, 12, 30, 0, 0, 0, 0, time.UTC).AddDate(0, 0, int(math.Floor(n)))
@@ -139,7 +142,8 @@ func (f *finisher) fixedDates() {
 			}
 		}
 		for _, l := range f.dated(s) {
-			if others[l.key()] != "" {
+			// A floor or a ceiling (from 2022 on) is not of one month.
+			if span := l.b.Sub(l.a).Hours() / 24; others[l.key()] != "" && !l.b.IsZero() && span >= 0 && span <= 370 {
 				found = append(found, limit{l.where, l.body, l.a, l.b})
 			}
 		}
@@ -259,7 +263,7 @@ func (f *finisher) daysIn(s *sheetLines, where string) []time.Time {
 	for _, r := range sqrefRanges(where) {
 		for row := r.R1; row <= min(r.R2, s.final, r.R1+linesAcross); row++ {
 			for col := r.C1; col <= min(r.C2, r.C1+20); col++ {
-				if c := s.cell(row, col); c.kind == grid.Number && c.num > 25569 && c.num < 73051 {
+				if c := s.cell(row, col); c.kind == grid.Number && aDate(c.num) {
 					out = append(out, dayOf(c.num))
 				}
 			}
@@ -431,7 +435,7 @@ func (f *finisher) sayRefused(s *sheetLines, r lineRule, cells []AddedCell, vals
 	shows := vals[0].text
 	if vals[0].kind == grid.Number {
 		shows = strconv.FormatFloat(vals[0].num, 'f', -1, 64)
-		if r.typ == "date" {
+		if r.typ == "date" && aDate(vals[0].num) {
 			shows = dayOf(vals[0].num).Format(isoDay)
 		}
 	}
@@ -443,6 +447,9 @@ func (f *finisher) sayRefused(s *sheetLines, r lineRule, cells []AddedCell, vals
 	bound := func(i int) string {
 		if t, ok := aDay(r.formulas[i], r.typ == "date"); ok {
 			return t.Format(isoDay)
+		}
+		if n, err := strconv.ParseFloat(r.formulas[i], 64); err == nil && r.typ == "date" && n > 0 && n <= 2958465 {
+			return dayOf(n).Format(isoDay)
 		}
 		return r.formulas[i]
 	}
@@ -483,7 +490,8 @@ func (f *finisher) sayRefused(s *sheetLines, r lineRule, cells []AddedCell, vals
 		says = kinds[r.typ] + " " + bound(0) + " to " + bound(1)
 		a, ok1 := aDay(r.formulas[0], true)
 		b, ok2 := aDay(r.formulas[1], true)
-		if r.typ == "date" && ok1 && ok2 {
+		odd := slices.ContainsFunc(vals, func(v lineCell) bool { return v.kind != grid.Number || r.typ == "date" && !aDate(v.num) })
+		if r.typ == "date" && ok1 && ok2 && !odd {
 			var days []time.Time
 			for _, v := range vals {
 				days = append(days, dayOf(v.num))
@@ -511,7 +519,7 @@ func (f *finisher) sayRefused(s *sheetLines, r lineRule, cells []AddedCell, vals
 			redo("date", "between", lo.Format(isoDay), "and", hi.Format(isoDay))
 			break
 		}
-		if vals[0].kind == grid.Number && r.typ != "time" {
+		if !odd && r.typ != "time" && r.typ != "date" {
 			lo, _ := strconv.ParseFloat(r.formulas[0], 64)
 			hi, _ := strconv.ParseFloat(r.formulas[1], 64)
 			for _, v := range vals {

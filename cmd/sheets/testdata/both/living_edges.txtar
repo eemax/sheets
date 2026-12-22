@@ -1,0 +1,84 @@
+# A line put in at the edge of a block, or between its last line and its
+# total: what it lacks is said last, with the command, and that command leaves
+# it looking and counting like the rest.
+fixture harbour.xlsx choir.xlsx orchard.xlsx
+
+# A thin grid in a heavier outline, over a total, with a name and a chart.
+exec sheets rows insert harbour.xlsx Berths!10
+cmp stdout harbour-row.out
+stdin dock
+exec sheets write harbour.xlsx Berths!A10
+stdout '^to finish: Berths!A10:D10 lacks the borders of row 9: '
+stdout '^to finish: Berths!A10:D10 is outside the totals after it \(up to row 9\): sheets set harbour.xlsx ''Berths!B11:D11'' ''=SUM\(B4:B10\)''$'
+finish
+exec sheets style harbour.xlsx Berths!A8:D11 --show
+cmp stdout harbour-look.out
+exec sheets read harbour.xlsx Berths!A10:D11
+cmp stdout harbour-values.out
+exec sheets check harbour.xlsx
+stdout 'no problems found'
+
+# Rehearsals four to a month, each month closed by a heavier line: the next
+# one's first column is like the first of the month before.
+stdin month
+exec sheets write choir.xlsx Attendance!J2
+stdout '^to finish: Attendance!J2:M8 lacks the look and the borders of the columns before it, and its dropdown and conditional format: '
+finish
+exec sheets style choir.xlsx Attendance!F2:M8 --show
+cmp stdout choir-look.out
+
+# A dotted line under each row, and nothing at the sides.
+stdin row
+exec sheets write orchard.xlsx Rows!A7
+stdout '^to finish: Rows!A7:D7 lacks the '
+finish
+exec sheets style orchard.xlsx Rows!A5:D7 --show
+cmp stdout orchard-look.out
+
+-- dock --
+Dock	9	950	900
+-- month --
+Mar 1	Mar 2	Mar 3	Mar 4
+x	x	s	x
+x	s	x	x
+s	x	x	x
+x	x	x	s
+x	x	x	x
+=COUNTIF(J3:J7,"x")	=COUNTIF(K3:K7,"x")	=COUNTIF(L3:L7,"x")	=COUNTIF(M3:M7,"x")
+-- row --
+2.3	Gala	33	420
+-- harbour-row.out --
+inserted 1 row before Berths!10 (new: Berths!10)
+change: 0 cells written, 0 values moved, 0 new errors, 0 new unknowns, 0 features lost, lint as before
+to finish: Berths!10 lacks the borders of row 9: sheets copy harbour.xlsx 'Berths!A8:D9' 'Berths!A9:D10' --format
+-- harbour-look.out --
+Berths!A8:A9    border=top:thin:#000000 border=bottom:thin:#000000 border=left:medium:#000000 border=right:thin:#000000
+Berths!B8:B9    border=all:thin:#000000
+Berths!C8:C9    format=#,##0.00 border=all:thin:#000000
+Berths!D8:D9    format=#,##0.00 border=top:thin:#000000 border=bottom:thin:#000000 border=left:thin:#000000 border=right:medium:#000000
+Berths!A10      border=top:thin:#000000 border=bottom:medium:#000000 border=left:medium:#000000 border=right:thin:#000000
+Berths!B10      border=top:thin:#000000 border=bottom:medium:#000000 border=left:thin:#000000 border=right:thin:#000000
+Berths!C10      format=#,##0.00 border=top:thin:#000000 border=bottom:medium:#000000 border=left:thin:#000000 border=right:thin:#000000
+Berths!D10      format=#,##0.00 border=top:thin:#000000 border=bottom:medium:#000000 border=left:thin:#000000 border=right:medium:#000000
+Berths!A11:D11  bold format=#,##0.00
+-- harbour-values.out --
+Berths!A10:D11
+	A	B	C	D
+10	Dock	9	950	900
+11	Total	42	4700	4380
+-- choir-look.out --
+Attendance!F2:H2  bold color=#FFFFFF fill=#6D597A border=right:thin:#888888
+Attendance!I2     bold color=#FFFFFF fill=#6D597A border=right:medium:#333333
+Attendance!J2:L2  bold color=#FFFFFF fill=#6D597A border=right:thin:#888888
+Attendance!M2     bold color=#FFFFFF fill=#6D597A border=right:medium:#333333
+Attendance!F3:H7  align=center border=bottom:thin:#888888 border=right:thin:#888888
+Attendance!I3:I7  align=center border=bottom:thin:#888888 border=right:medium:#333333
+Attendance!J3:L7  align=center border=bottom:thin:#888888 border=right:thin:#888888
+Attendance!M3:M7  align=center border=bottom:thin:#888888 border=right:medium:#333333
+Attendance!F8:H8  bold border=top:medium:#333333 border=right:thin:#888888
+Attendance!I8     bold border=top:medium:#333333 border=right:medium:#333333
+Attendance!J8:L8  bold border=top:medium:#333333 border=right:thin:#888888
+Attendance!M8     bold border=top:medium:#333333 border=right:medium:#333333
+-- orchard-look.out --
+Rows!A5:C7  border=bottom:dotted:#999999
+Rows!D5:D7  format=#,##0.0 border=bottom:dotted:#999999

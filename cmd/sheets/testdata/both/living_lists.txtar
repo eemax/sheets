@@ -1,0 +1,37 @@
+# Lines put below a list that a name or a dropdown reads.
+fixture harbour.xlsx choir.xlsx orchard.xlsx
+
+# A name that a dropdown reads.
+exec sheets set orchard.xlsx Lists!A5 Tools
+stdout '^to finish: Lists!A5 is outside the name Costs \(A2:A4\): sheets name orchard.xlsx .Lists!A2:A5. Costs$'
+finish
+exec sheets set orchard.xlsx June!B5 Tools
+! finish
+
+# A dropdown that reads the cells themselves, on another sheet.
+stdin more.txt
+exec sheets write choir.xlsx Voices!A6
+stdout '^to finish: Voices!A6:A7 is outside the list the dropdown of Spring!C2:C40 reads \(Voices!A2:A5\): sheets validate choir.xlsx .Spring!C2:C40. list .=Voices!\$A\$2:\$A\$7.$'
+finish
+exec sheets set choir.xlsx Spring!C8 Descant
+! finish
+
+# A name over the first column of a table with a total under it.
+exec sheets rows insert harbour.xlsx Berths!10
+stdin dock.txt
+exec sheets write harbour.xlsx Berths!A10
+stdout '^to finish: Berths!A10:D10 is outside the name Berth_List \(A4:A9\): sheets name harbour.xlsx .Berths!A4:A10. Berth_List$'
+finish
+exec sheets info harbour.xlsx
+stdout 'Berth_List=Berths!\$A\$4:\$A\$10'
+
+# Put in amid the list, all of it follows by itself.
+exec sheets rows insert harbour.xlsx Berths!6
+exec sheets set harbour.xlsx Berths!A6 Jetty Berths!B6 2 Berths!C6 300 Berths!D6 250
+! finish
+
+-- more.txt --
+Descant
+Baritone
+-- dock.txt --
+Dock	9	950	900

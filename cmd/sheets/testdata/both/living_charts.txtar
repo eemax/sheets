@@ -1,0 +1,86 @@
+# A chart that is there takes other data, a series more or fewer and a title,
+# and keeps the rest.
+fixture harbour.xlsx choir.xlsx orchard.xlsx
+
+# Two series over a table's rows, with colours and an axis of their own.
+exec sheets rows insert harbour.xlsx Berths!10
+stdin dock
+exec sheets write harbour.xlsx Berths!A10
+stdout '^to finish: Berths!A10:D10 is outside the chart at Berths!G3 \(it reads Berths!C4:C9\): sheets chart set harbour.xlsx .Berths!G3. --through 10$'
+exec sheets chart set harbour.xlsx Berths!G3 --through 10
+exec sheets chart set harbour.xlsx Berths!G3 --add Berths!B4:B10 --title 'Fees and boats'
+exec sheets chart list harbour.xlsx
+cmp stdout harbour.out
+part harbour.xlsx xl/charts/chart1.xml
+stdout '264653'
+stdout 'E9C46A'
+stdout 'DDDDDD'
+stdout '<c:legendPos val="b"'
+exec sheets chart set harbour.xlsx Berths!G3 --drop Paid
+exec sheets chart list harbour.xlsx
+! stdout '\$D\$'
+exec sheets undo harbour.xlsx
+exec sheets chart list harbour.xlsx
+cmp stdout harbour.out
+
+# A line chart whose series run along a row.
+stdin month
+exec sheets write choir.xlsx Attendance!J2
+stdout '^to finish: .* is outside the chart at Attendance!B11 .* --through M$'
+finish
+exec sheets chart list choir.xlsx
+stdout 'B\$8:\$M\$8'
+part choir.xlsx xl/charts/chart1.xml
+stdout '6D597A'
+stdout 'B\$2:\$M\$2'
+
+# A chart on another sheet than its table.
+stdin row
+exec sheets write orchard.xlsx Rows!A7
+stdout '^to finish: .* is outside the chart at Picture!B2 .*: sheets chart set orchard.xlsx .Picture!B2. --through 7$'
+finish
+exec sheets chart list orchard.xlsx
+stdout 'D\$2:\$D\$7'
+exec sheets chart set orchard.xlsx Picture!B2 --y 'Rows!C2:C7' --title Trees
+exec sheets chart list orchard.xlsx
+stdout 'Trees'
+stdout 'C\$2:\$C\$7'
+
+# What cannot be: said, and the file as it was.
+cp orchard.xlsx before.xlsx
+! exec sheets chart set orchard.xlsx Picture!Z9 --through 5
+stderr 'charts on Picture are at B2'
+! exec sheets chart set orchard.xlsx Picture!B2
+cmp orchard.xlsx before.xlsx
+
+# A chart deleted leaves nothing of itself in the file, and one can be added
+# after it.
+exec sheets chart add harbour.xlsx Berths --x Berth --y Paid --at Berths!G22
+exec sheets chart delete harbour.xlsx Berths!G3
+! exec unzip -p harbour.xlsx xl/charts/chart1.xml
+exec sheets chart add harbour.xlsx Berths --x Berth --y Boats --at Berths!G40
+exec sheets chart list harbour.xlsx
+stdout 'G22'
+stdout 'G40'
+exec sheets chart delete choir.xlsx Attendance!B11
+exec unzip -l choir.xlsx
+! stdout 'chart'
+exec sheets chart delete orchard.xlsx Picture!B2
+exec unzip -l orchard.xlsx
+! stdout 'chart'
+exec sheets check orchard.xlsx
+
+-- dock --
+Dock	9	950	900
+-- row --
+2.3	Gala	33	420
+-- month --
+Mar 1	Mar 2	Mar 3	Mar 4
+x	x	s	x
+x	s	x	x
+s	x	x	x
+x	x	x	s
+x	x	x	x
+=COUNTIF(J3:J7,"x")	=COUNTIF(K3:K7,"x")	=COUNTIF(L3:L7,"x")	=COUNTIF(M3:M7,"x")
+-- harbour.out --
+Berths!G3  column "Fees and boats" · 3 series: Berths!$C$4:$C$10, Berths!$D$4:$D$10, Berths!$B$4:$B$10

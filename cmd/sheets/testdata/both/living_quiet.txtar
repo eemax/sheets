@@ -1,0 +1,84 @@
+# Nothing missing, nothing said; one report for a batch or a script, as for a
+# command; and no such line for a CSV file.
+fixture harbour.xlsx choir.xlsx orchard.xlsx
+
+# Everyday edits that leave nothing open.
+exec sheets set harbour.xlsx Berths!C5 500
+! finish
+exec sheets rows insert harbour.xlsx Berths!6
+! finish
+exec sheets rows insert choir.xlsx Attendance!5
+! finish
+exec sheets cols insert orchard.xlsx Rows!C
+! finish
+exec sheets rows delete orchard.xlsx Rows!4
+! finish
+exec sheets sheet copy orchard.xlsx Rows 'More rows'
+! finish
+exec sheets set choir.xlsx Voices!C1 'Counted in May'
+! finish
+
+# A line at the edge, and in the same batch what finishes it.
+fixture harbour.xlsx
+stdin whole
+exec sheets do harbour.xlsx
+! finish
+exec sheets undo harbour.xlsx
+# Half of it: what is left, once, last.
+stdin half
+exec sheets do harbour.xlsx
+stdout '^to finish: Berths!10 lacks '
+finish
+exec sheets style harbour.xlsx Berths!A9:D10 --show
+cp stdout batch.out
+exec sheets check harbour.xlsx
+stdout 'no problems found'
+
+# The same from a script.
+fixture harbour.xlsx
+exec sheets script harbour.xlsx line.ts
+stdout '^to finish: Berths!10 lacks '
+finish
+exec sheets style harbour.xlsx Berths!A9:D10 --show
+cmp stdout batch.out
+
+# As data.
+fixture harbour.xlsx
+exec sheets rows insert harbour.xlsx Berths!10 --json
+stdout '"to_finish":\['
+stdout '"what":"Berths!10 lacks the borders of row 9"'
+stdout '"command":"sheets copy harbour.xlsx '
+exec sheets set harbour.xlsx Berths!C5 501 --json
+! stdout 'to_finish'
+
+# What was tried and not saved says it too.
+fixture harbour.xlsx
+exec sheets rows insert harbour.xlsx Berths!10 --dry-run
+stdout '^to finish: '
+
+exec sheets set list.csv A4 2.3
+! finish
+exec sheets rows insert list.csv 3
+! finish
+
+-- list.csv --
+Code,Name
+2.1,a
+2.2,b
+-- whole --
+rows insert Berths!10
+set Berths!A10 Dock Berths!B10 9 Berths!C10 950 Berths!D10 900
+copy Berths!A8:D9 Berths!A9:D10 --format
+set Berths!B11:D11 =SUM(B4:B10)
+name Berths!A4:A10 Berth_List
+chart set Berths!G3 --through 10
+-- half --
+rows insert Berths!10
+set Berths!A10 Dock Berths!B10 9 Berths!C10 950 Berths!D10 900
+name Berths!A4:A10 Berth_List
+-- line.ts --
+function main(workbook: ExcelScript.Workbook) {
+  const s = workbook.getWorksheet("Berths");
+  s.getRange("10:10").insert(ExcelScript.InsertShiftDirection.down);
+  s.getRange("A10:D10").setValues([["Dock", 9, 950, 900]]);
+}

@@ -83,7 +83,7 @@ type LineOp struct {
 // Effects is what one session did.
 type Effects struct {
 	// Typed are numbers as typed, where that is not how they are written.
-	Typed map[float64]string
+	Typed   map[float64]string
 	Written []EffectCell
 	Results []ResultChange
 	Ops     []LineOp

@@ -896,8 +896,23 @@ func (s *session) compare(r *changeReport) (before, after *grid.Workbook) {
 			lintB = lint.Check(wb, lint.Options{})
 		})
 	}
+	put := s.added()
+	var was, now *xlsx.Lines
+	if s.finishes() {
+		sheets := put.Sheets()
+		run(func() { now = xlsx.OpenLines(s.after, sheets) })
+		run(func() {
+			before := make([]string, len(sheets))
+			for i, n := range sheets {
+				before[i] = put.Named(n)
+			}
+			was = xlsx.OpenLines(s.before, before)
+		})
+	}
 	wg.Wait()
-	s.finish(r, fb)
+	if was != nil {
+		s.finish(r, was, now, put, fb)
+	}
 	if na > 0 || nb > 0 {
 		// Rules are compared on both sides or on neither.
 		fa, fb = withoutRules(fa), withoutRules(fb)

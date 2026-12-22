@@ -80,19 +80,60 @@ type finisher struct {
 // maxNewCells bounds the cells written that are looked at one by one.
 const maxNewCells = 4000
 
+// Lines is a saved workbook opened to look for what is unfinished in it.
+type Lines struct {
+	*linesBook
+	err error
+}
+
+// OpenLines opens a workbook, and reads the sheets an edit was on: the slow
+// part on a large one, which can go on beside other work.
+func OpenLines(data []byte, sheets []string) *Lines {
+	b, err := readLines(data)
+	if err != nil {
+		return &Lines{err: err}
+	}
+	for _, n := range sheets {
+		b.sheet(n)
+	}
+	if len(sheets) > 0 {
+		b.strings()
+	}
+	return &Lines{linesBook: b}
+}
+
+// Sheets are the sheets with new lines and cells, as they are called now.
+func (a Added) Sheets() []string {
+	var out []string
+	add := func(n string) {
+		if !slices.Contains(out, n) {
+			out = append(out, n)
+		}
+	}
+	for _, l := range a.Lines {
+		add(l.Sheet)
+	}
+	for _, c := range a.Cells {
+		add(c.Sheet)
+	}
+	return out
+}
+
 // FindUnfinished lists what is left to do, and says of the lines put in
-// which took the look of the one before them to the last border.
-func FindUnfinished(before, after []byte, add Added, features []Feature) (left []Unfinished, took []string, err error) {
-	was, err := readLines(before)
+// which took the look of the one before them to the last border. It closes
+// both workbooks.
+func FindUnfinished(before, after *Lines, add Added, features []Feature) (left []Unfinished, took []string, err error) {
+	for _, l := range []*Lines{before, after} {
+		if l.err != nil {
+			err = l.err
+			continue
+		}
+		defer l.close()
+	}
 	if err != nil {
 		return nil, nil, err
 	}
-	defer was.close()
-	now, err := readLines(after)
-	if err != nil {
-		return nil, nil, err
-	}
-	defer now.close()
+	was, now := before.linesBook, after.linesBook
 	f := &finisher{was: was, now: now, add: add, fs: features, cells: map[string]map[[2]int]bool{}, fresh: map[string]bool{}}
 	for _, c := range add.Cells {
 		k := strings.ToLower(c.Sheet)
@@ -116,6 +157,7 @@ func FindUnfinished(before, after []byte, add Added, features []Feature) (left [
 			f.says(b)
 		}
 	}
+	f.totals(blocks)
 	f.reads(blocks)
 	f.refused()
 	f.codes()
@@ -420,6 +462,37 @@ func (b *addedBlock) label() string {
 	return out
 }
 
+// clear narrows a block to its longest stretch with no merged cells from a
+// line on: a look copied over a title merged across, or a label merged down,
+// would cut through it or merge the new cells.
+func (b *addedBlock) clear(s *sheetLines, from int) bool {
+	in := make([]bool, b.hi-b.lo+1)
+	for _, m := range s.merged() {
+		l1, l2, p1, p2 := m.R1, m.R2, m.C1, m.C2
+		if b.cols {
+			l1, l2, p1, p2 = p1, p2, l1, l2
+		}
+		if l2 < from || l1 > b.to {
+			continue
+		}
+		for p := max(p1, b.lo); p <= min(p2, b.hi); p++ {
+			in[p-b.lo] = true
+		}
+	}
+	lo, best, at := b.lo, 0, 0
+	for i, merged := range append(in, true) {
+		if !merged {
+			continue
+		}
+		if i-at > best {
+			lo, best = b.lo+at, i-at
+		}
+		at = i + 1
+	}
+	b.lo, b.hi = lo, lo+best-1
+	return best > 0
+}
+
 // look compares the new lines with the ones they go on.
 func (f *finisher) look(b *addedBlock) {
 	now := f.now.sheet(b.sheet)
@@ -446,12 +519,21 @@ func (f *finisher) look(b *addedBlock) {
 	if b.whole && blankLine(was, b.cols, next, b.lo, b.hi) && blankLine(now, b.cols, b.to, b.lo, b.hi) {
 		return // a space after the block
 	}
+	if !b.clear(now, b.from-3) {
+		return
+	}
 	n := b.to - b.from + 1
 	period := f.period(was, b, m)
+	if period > 2 && !b.clear(now, b.from-period) {
+		return
+	}
 	if !b.whole && b.cols && period == 0 {
 		// A column takes the look of the one it is like.
 		model = f.columnLike(b, now)
 		if model == 0 {
+			return
+		}
+		if model < b.from-3 && !b.clear(now, model) {
 			return
 		}
 		if s, k, ok := f.before(b, model); ok && s == was {
@@ -584,6 +666,9 @@ func (f *finisher) look(b *addedBlock) {
 		add(cp(b.ref(model-1, model), b.ref(model, model+1), "--format"))
 	case g.between > 0:
 		add(cp(b.ref(model, model), b.ref(b.from, b.to), "--format"))
+		if model != b.from-1 {
+			add(cp(b.ref(b.from-1, b.from-1), b.ref(b.to, b.to), "--borders"))
+		}
 		add(cp(b.ref(b.from-2, b.from-2), b.ref(b.from-1, b.to-1), "--borders"))
 	default:
 		add(cp(b.ref(model, model), b.ref(b.from, b.to), "--format"))
@@ -785,6 +870,74 @@ func (f *finisher) rules(b *addedBlock) {
 		What:     fmt.Sprintf("%s is outside the %s of %s", b.label(), strings.Join(says, " and "), b.name(b.from-1)),
 		Commands: [][]string{{"copy", "", b.ref(b.from-1, b.from-1), b.ref(b.from, b.to), "--format"}},
 	}
+}
+
+// totals finds the totals after the new lines that add up to the line before
+// them and no further.
+func (f *finisher) totals(blocks []addedBlock) {
+	for i := range blocks {
+		b := &blocks[i]
+		now := f.now.sheet(b.sheet)
+		if now == nil || b.from < 3 {
+			continue
+		}
+		last := b.from - 1
+		for l := b.from; l <= b.to && !blankLine(now, b.cols, l, b.lo, b.hi) && !ends(now, b.cols, l, b.lo, b.hi); l++ {
+			last = l
+		}
+		if last < b.from {
+			continue
+		}
+		cmd, n := []string{"set", ""}, 0
+		var run grid.Range // cells whose formula is one, filled along
+		key := ""
+		for l := b.to + 1; l <= b.to+2; l++ {
+			for p := b.lo; p <= b.hi && p < b.lo+linesAcross; p++ {
+				if at(now, b.cols, last, p).blank() {
+					continue
+				}
+				row, col := b.cell(l, p)
+				was := now.formulaAt(row, col)
+				refs := formula.Refs(was)
+				if len(refs) != 1 || refs[0].Sheet != "" {
+					continue
+				}
+				if from, to, p1, p2 := b.span(refs[0].Range); to != b.from-1 || from >= to || p1 != p || p2 != p {
+					continue
+				}
+				text := formula.InsertLines(was, now.name, now.name, b.cols, b.from-1, last-b.from+1)
+				if text == was {
+					continue
+				}
+				n++
+				cell := grid.Range{R1: row, C1: col, R2: row, C2: col}
+				k, _ := formula.Pattern(text, row, col)
+				if len(cmd) > 2 && k == key && (row == run.R2 && col == run.C2+1 && run.R1 == run.R2 || col == run.C2 && row == run.R2+1 && run.C1 == run.C2) {
+					run = run.Union(cell)
+					cmd[len(cmd)-2] = grid.FormatRef(now.name, run)
+					continue
+				}
+				run, key = cell, k
+				cmd = append(cmd, grid.FormatRef(now.name, cell), "="+text)
+			}
+		}
+		if n == 0 {
+			continue
+		}
+		are := "is outside the total"
+		if n > 1 {
+			are += "s"
+		}
+		f.out = append(f.out, Unfinished{What: fmt.Sprintf("%s %s after it (up to %s)", b.ref(b.from, last), are, b.name(b.from-1)), Commands: [][]string{cmd}})
+	}
+}
+
+// span gives a range by lines and places across them.
+func (b *addedBlock) span(r grid.Range) (from, to, lo, hi int) {
+	if b.cols {
+		return r.C1, r.C2, r.R1, r.R2
+	}
+	return r.R1, r.R2, r.C1, r.C2
 }
 
 // reads finds what reads a list or a table up to its last line and not the
@@ -995,7 +1148,7 @@ func (f *finisher) codes() {
 			if i < 5 {
 				where = append(where, at)
 			}
-			if i < 20 {
+			if i < codesListed {
 				n := f.now.sheet(c.Sheet).cell(c.Row, c.Col).num
 				typed := f.add.Typed[n]
 				if typed == "" {
@@ -1011,11 +1164,20 @@ func (f *finisher) codes() {
 		if len(cs) > 1 {
 			are = "are numbers"
 		}
-		f.out = append(f.out, Unfinished{What: fmt.Sprintf("%s%s %s, among codes kept as text, which neither look-ups nor SUMIF take for the same", strings.Join(where, ", "), more, are), Commands: [][]string{append(cmd, "--raw")}})
+		rest := ""
+		if len(cs) > codesListed {
+			rest = fmt.Sprintf("; write them again with --raw, or these %d", codesListed)
+		}
+		f.out = append(f.out, Unfinished{What: fmt.Sprintf("%s%s %s, among codes kept as text, which look-ups do not take for the same%s", strings.Join(where, ", "), more, are, rest), Commands: [][]string{append(cmd, "--raw")}})
 	}
 }
 
+// codesListed is how many codes one command writes again.
+const codesListed = 40
+
 var textCode = regexp.MustCompile(`^\s*\d[\d.\-/]*\s*$`)
+
+var plainRef = regexp.MustCompile(`^'([\pL\pN][\pL\pN _.&()+#-]*)'!(\$?[A-Z]{1,3}\$?\d+(?::\$?[A-Z]{1,3}\$?\d+)?)$`)
 
 // Line is an unfinished thing as printed, for the file as the command named
 // it.
@@ -1031,6 +1193,11 @@ func (u Unfinished) Command(path string) string {
 				c[i] = path
 				break
 			}
+		}
+		for i, w := range c {
+			// 'Two words'!A1 is 'Two words!A1' to a shell, not
+			// ''\''Two words'\''!A1'.
+			c[i] = plainRef.ReplaceAllString(w, "$1!$2")
 		}
 		cs = append(cs, "sheets "+words.Join(c))
 	}

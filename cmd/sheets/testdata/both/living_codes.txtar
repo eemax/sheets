@@ -1,0 +1,49 @@
+# Codes that look like numbers, written into a column of codes kept as text.
+fixture harbour.xlsx choir.xlsx orchard.xlsx
+
+exec sheets set harbour.xlsx Log!C7 2.10 Log!D7 3
+stdout '^to finish: Log!C7 is a number, among codes kept as text, which look-ups do not take for the same: sheets set harbour.xlsx .Log!C7. 2.10 --raw$'
+finish
+exec sheets read harbour.xlsx Log!C7:C7 --json
+stdout '"2.10"'
+# The hours the code counts for follow.
+exec sheets read harbour.xlsx Log!F4:G4
+stdout '2.10	5'
+exec sheets set harbour.xlsx Log!C8 4.2 --raw
+! stdout 'codes'
+
+stdin row
+exec sheets write orchard.xlsx Rows!A7
+stdout '^to finish: Rows!A7 is a number, .*: sheets set orchard.xlsx .Rows!A7. 2.3 --raw$'
+finish
+exec sheets read orchard.xlsx Rows!A7:A7 --json
+stdout '"2.3"'
+
+# In a list made here; a code with zeros before it is kept by itself.
+stdin parts
+exec sheets write parts.xlsx Parts!A1 --raw
+stdin more.txt
+exec sheets write parts.xlsx Parts --append
+stdout '^to finish: Parts!A6 is a number, .* .Parts!A6. 4.10 --raw$'
+finish
+exec sheets read parts.xlsx Parts!A6:A7 --json
+stdout '"0051"'
+stdout '"4.10"'
+
+# Numbers among numbers, and a number under words, are left alone.
+exec sheets set harbour.xlsx Log!D8 5
+! stdout 'codes'
+exec sheets set choir.xlsx Spring!B8 7
+! stdout 'codes kept as text'
+
+-- row --
+2.3	Gala	33	420
+-- parts --
+Part	Name
+4.1	Bolt
+4.2	Nut
+4.3	Washer
+4.4	Pin
+-- more.txt --
+4.10	Clip
+0051	Ring
