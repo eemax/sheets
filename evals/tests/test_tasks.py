@@ -16,6 +16,7 @@ import concurrent.futures
 import importlib.util
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -120,6 +121,14 @@ class Task:
                "notes": sum(len(book.notes(n)) for n in book.sheets)}
         least = {"formulas": 50, "tables": 2, "names": 2, "charts": 1, "conditional formats": 3, "validations": 3, "notes": 2}
         self.assertEqual({k: v for k, v in has.items() if v < least[k]}, {}, has)
+        # A table's column formula is what a new row gets: it must read as the cells of the column do.
+        for ws in book.wb:
+            for t in ws.tables.values():
+                last = int(re.search(r"\d+$", t.ref).group())
+                for i, col in enumerate(t.tableColumns):
+                    if col.calculatedColumnFormula is not None:
+                        c = ws[t.ref.split(":")[0]].offset(0, i).column_letter
+                        self.assertEqual("=" + col.calculatedColumnFormula.attr_text, ws[f"{c}{last}"].value, f"{ws.title}: {t.name}[{col.name}]")
 
     def test_untouched_inputs_fail(self):
         self.assertTrue(self.failed(self.inputs, ""))

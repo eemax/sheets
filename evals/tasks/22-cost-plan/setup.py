@@ -173,7 +173,7 @@ sup.write("A1", "Suppliers", title)
 SEND = 3 + len(SUPPLIERS)
 sup.add_table(f"A3:D{SEND}", {"name": "Suppliers", "style": "Table Style Light 9", "columns": [
     {"header": "Supplier", "format": text}, {"header": "Trade", "format": text}, {"header": "Contact", "format": text},
-    {"header": "Ordered", "format": money, "formula": f"=SUMIFS(Costs!$E$5:$E${LAST},Costs!$C$5:$C${LAST},[@Supplier])"}]})
+    {"header": "Ordered", "format": money, "formula": f"=SUMIFS(Costs!$E$5:$E${LAST},Costs!$C$5:$C${LAST},Suppliers[[#This Row],[Supplier]])"}]})
 for i, s in enumerate(SUPPLIERS):
     for col, v in zip("ABC", s):
         sup.write_string(f"{col}{4 + i}", v, text)

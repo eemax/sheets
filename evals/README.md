@@ -189,6 +189,9 @@ task folder also has:
 - `defects.py`: a planted defect for every item, further ones that reviews of
   the graders found (`MORE`), and correct results reached another way.
 
+XlsxWriter writes a table column's `[@Name]` as `[[#This Row],Name]`, which
+is malformed and lands in every row added: write `Table[[#This Row],[Name]]`.
+
 [results/heldout-claims.md](results/heldout-claims.md) is the pre-registration.
 One command starts, resumes, grades and reports it:
 
