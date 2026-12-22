@@ -653,7 +653,7 @@ func chartSeries(b []byte, ed ChartEdit, res *ChartChange, nameAt func(ref strin
 			left++
 		}
 	}
-	if left+len(add) > MaxSeries {
+	if len(add) > 0 && left+len(add) > MaxSeries {
 		return nil, fmt.Errorf("%d series is too many to tell apart (at most %d)", left+len(add), MaxSeries)
 	}
 	number := 0

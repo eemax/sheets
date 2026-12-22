@@ -21,8 +21,37 @@ type reader struct {
 	row, col int
 	now      string // as it should be
 	key      string
-	head     bool   // it reads from the line after the new ones
+	misses   []miss // the new lines it does not read, by block
 	block    string // the cells of an array formula over several
+}
+
+// miss is a block's new lines, from its first to last, that something that
+// reads the block does not take in. With head they are before its first line.
+type miss struct {
+	b    *addedBlock
+	last int
+	head bool
+}
+
+func (m miss) cells() string { return m.b.ref(m.b.from, m.last) }
+
+// reads tells how far what misses them reads.
+func (m miss) reads() string {
+	if m.head {
+		return "from " + m.b.name(m.b.to+1)
+	}
+	return "up to " + m.b.name(m.b.from-1)
+}
+
+// missed names the lines of several blocks, each once.
+func missed(ms []miss) string {
+	var out []string
+	for _, m := range ms {
+		if c := m.cells(); !slices.Contains(out, c) {
+			out = append(out, c)
+		}
+	}
+	return strings.Join(out, " and ")
 }
 
 // formulas finds the formulas, on any sheet, that read the lines a block had
@@ -35,7 +64,6 @@ func (f *finisher) formulas(blocks []addedBlock) {
 		last  int  // the last new line that is one of the block's
 		tail  bool // the block goes on after the line before the new ones
 		under bool // or before the first
-		found []reader
 	}
 	var gs []*grown
 	rows, cols := map[int]bool{}, map[int]bool{} // where what reads them ends
@@ -78,29 +106,46 @@ func (f *finisher) formulas(blocks []addedBlock) {
 		}
 		return rows[line]
 	}
+	var found [][]reader // those that miss the same lines together
+	groups := map[string]int{}
 	for _, name := range f.now.names() {
 		s := f.now.sheet(name)
 		if s == nil {
 			continue
 		}
 		s.eachFormula(at, func(row, col int, was, block string) {
-			for _, g := range gs {
-				if now, head, ok := f.regrown(g.b, g.on, s, row, col, was, g.last, g.tail, g.under); ok {
-					key, _ := formula.Pattern(now, row, col)
-					g.found = append(g.found, reader{s.name, row, col, formula.FromFile(now), key, head, block})
-					return
+			// One may read several blocks that grew, or one that grew both ways.
+			r, group := reader{sheet: s.name, row: row, col: col, now: was, block: block}, ""
+			for i, g := range gs {
+				if now, head, ok := f.regrown(g.b, g.on, s, row, col, was, r.now, g.last, g.tail, g.under); ok {
+					r.now = now
+					r.misses = append(r.misses, miss{g.b, g.last, head})
+					group += fmt.Sprint(i, head, ";")
 				}
 			}
+			if group == "" {
+				return
+			}
+			r.key, _ = formula.Pattern(r.now, row, col)
+			r.now = formula.FromFile(r.now)
+			k, ok := groups[group]
+			if !ok {
+				k = len(found)
+				groups[group] = k
+				found = append(found, nil)
+			}
+			found[k] = append(found[k], r)
 		})
 	}
-	for _, g := range gs {
-		f.sayReaders(g.b, g.last, g.found)
+	for _, rs := range found {
+		f.sayReaders(rs)
 	}
 }
 
 // regrown is a formula with its ranges over a block's lines taken on to the
-// new ones, where they are to be.
-func (f *finisher) regrown(b *addedBlock, on, s *sheetLines, row, col int, was string, last int, tail, under bool) (now string, head, ok bool) {
+// new ones, where they are to be. was is it as the file has it, so far with
+// what other blocks added.
+func (f *finisher) regrown(b *addedBlock, on, s *sheetLines, row, col int, was, soFar string, last int, tail, under bool) (now string, head, ok bool) {
 	home := strings.EqualFold(s.name, b.sheet)
 	own := row
 	if b.cols {
@@ -108,7 +153,7 @@ func (f *finisher) regrown(b *addedBlock, on, s *sheetLines, row, col int, was s
 	}
 	after := home && own > b.to && own <= b.to+2 // a total right under them
 	moving, read := false, false
-	now = formula.MapRanges(was, s.name, func(r formula.CellRange) grid.Range {
+	now = formula.MapRanges(soFar, s.name, func(r formula.CellRange) grid.Range {
 		from, to, p1, p2 := b.span(r.Range)
 		if !strings.EqualFold(r.Sheet, b.sheet) || from >= to {
 			return r.Range
@@ -141,7 +186,7 @@ func (f *finisher) regrown(b *addedBlock, on, s *sheetLines, row, col int, was s
 		}
 		return out
 	})
-	if !read || now == was {
+	if !read || now == soFar {
 		return "", false, false
 	}
 	for _, r := range formula.Refs(now) {
@@ -181,12 +226,19 @@ func (f *finisher) firstOf(s *sheetLines, b *addedBlock, line int) bool {
 // command writes.
 const formulasListed = 60
 
-func (f *finisher) sayReaders(b *addedBlock, last int, found []reader) {
-	under := slices.ContainsFunc(found, func(r reader) bool { return r.head })
-	cells := b.ref(b.from, last)
-	reads := "up to " + b.name(b.from-1)
-	if under {
-		reads = "from " + b.name(b.to+1)
+// sayReaders names formulas that miss the same lines, with one command.
+func (f *finisher) sayReaders(found []reader) {
+	misses := found[0].misses
+	b, under := misses[0].b, misses[0].head
+	cells, reads := missed(misses), misses[0].reads()
+	for _, m := range misses[1:] {
+		if r := m.reads(); !strings.Contains(reads, r) {
+			reads += " and " + r
+		}
+	}
+	are := "is"
+	if len(misses) > 1 {
+		are = "are"
 	}
 	sort.SliceStable(found, func(i, j int) bool {
 		x, y := found[i], found[j]
@@ -197,10 +249,10 @@ func (f *finisher) sayReaders(b *addedBlock, last int, found []reader) {
 		first reader
 	}
 	var runs []run
-	n, near := 0, true
+	n, near := 0, len(misses) == 1
 	for _, r := range found {
 		if r.block != "" {
-			f.Check = append(f.Check, fmt.Sprintf("%s is outside the array formula of %s (%s): enter it anew over them", cells, grid.QuoteSheet(r.sheet)+"!"+r.block, reads))
+			f.Check = append(f.Check, fmt.Sprintf("%s %s outside the array formula of %s (%s): enter it anew over them", cells, are, grid.QuoteSheet(r.sheet)+"!"+r.block, reads))
 			continue
 		}
 		n++
@@ -255,7 +307,7 @@ func (f *finisher) sayReaders(b *addedBlock, last int, found []reader) {
 		if n > 1 {
 			it = strconv.Itoa(n) + " formulas"
 		}
-		what = fmt.Sprintf("%s is outside the %s of %s (%s)", cells, it, strings.Join(where, ", "), reads)
+		what = fmt.Sprintf("%s %s outside the %s of %s (%s)", cells, are, it, strings.Join(where, ", "), reads)
 	}
 	if len(joined) > formulasListed {
 		what += fmt.Sprintf("; the first %d", formulasListed)
@@ -266,22 +318,17 @@ func (f *finisher) sayReaders(b *addedBlock, last int, found []reader) {
 // reads finds what reads a list or a table up to its last line and not the
 // new ones after it: names, the lists of dropdowns, charts.
 func (f *finisher) reads(blocks []addedBlock) {
-	type short struct {
-		b    *addedBlock
-		last int
-		head bool // the new lines are before the first
-	}
-	meets := func(sheet string, r grid.Range) (short, bool) {
+	// meets gives a range with the new lines of every block it reads and stops
+	// before; with rows, only new last rows.
+	meets := func(sheet string, r grid.Range, rows bool) (grid.Range, []miss) {
+		var out []miss
 		for i := range blocks {
 			b := &blocks[i]
-			if !strings.EqualFold(b.sheet, sheet) {
+			if !strings.EqualFold(b.sheet, sheet) || rows && b.cols {
 				continue
 			}
 			now := f.now.sheet(b.sheet)
-			lo, hi, c1, c2 := r.R1, r.R2, r.C1, r.C2
-			if b.cols {
-				lo, hi, c1, c2 = r.C1, r.C2, r.R1, r.R2
-			}
+			lo, hi, c1, c2 := b.span(r)
 			if c1 > b.hi || c2 < b.lo || hi-lo < 1 {
 				continue
 			}
@@ -289,36 +336,31 @@ func (f *finisher) reads(blocks []addedBlock) {
 			for l := b.from; l <= b.to && !blankLine(now, b.cols, l, c1, c2) && !ends(now, b.cols, l, b.lo, b.hi); l++ {
 				last = l
 			}
-			if last < b.from {
-				continue
-			}
-			if hi == b.from-1 && !ends(now, b.cols, hi, b.lo, b.hi) {
-				return short{b: b, last: last}, true
-			}
-			if lo == b.to+1 && last == b.to && textAlone(now, b.cols, b.from-1, c1, c2) {
-				return short{b: b, last: b.from, head: true}, true
+			switch {
+			case last < b.from:
+			case hi == b.from-1 && !ends(now, b.cols, hi, b.lo, b.hi):
+				if b.cols {
+					r.C2 = last
+				} else {
+					r.R2 = last
+				}
+				out = append(out, miss{b, last, false})
+			case !rows && lo == b.to+1 && last == b.to && textAlone(now, b.cols, b.from-1, c1, c2):
+				if b.cols {
+					r.C1 = b.from
+				} else {
+					r.R1 = b.from
+				}
+				out = append(out, miss{b, last, true})
 			}
 		}
-		return short{}, false
+		return r, out
 	}
-	grown := func(r grid.Range, s short) grid.Range {
-		switch {
-		case s.head && s.b.cols:
-			r.C1 = s.last
-		case s.head:
-			r.R1 = s.last
-		case s.b.cols:
-			r.C2 = s.last
-		default:
-			r.R2 = s.last
+	outside := func(ms []miss) string {
+		if len(ms) > 1 {
+			return missed(ms) + " are outside"
 		}
-		return r
-	}
-	cells := func(s short) string {
-		if s.head {
-			return s.b.ref(s.b.from, s.b.to)
-		}
-		return s.b.ref(s.b.from, s.last)
+		return missed(ms) + " is outside"
 	}
 	read := map[string]bool{}
 	for _, fe := range f.fs {
@@ -329,15 +371,15 @@ func (f *finisher) reads(blocks []addedBlock) {
 		if !ok {
 			continue
 		}
-		s, ok := meets(sheet, r)
-		if !ok {
+		now, ms := meets(sheet, r, false)
+		if len(ms) == 0 {
 			continue
 		}
-		cmd := []string{"name", "", grid.FormatRef(sheet, grown(r, s)), fe.Where}
+		cmd := []string{"name", "", grid.FormatRef(sheet, now), fe.Where}
 		if fe.Sheet != "" {
 			cmd = append(cmd, "--sheet", fe.Sheet)
 		}
-		f.Left = append(f.Left, Unfinished{What: fmt.Sprintf("%s is outside the name %s (%s)", cells(s), fe.Where, r), Commands: [][]string{cmd}})
+		f.Left = append(f.Left, Unfinished{What: fmt.Sprintf("%s the name %s (%s)", outside(ms), fe.Where, r), Commands: [][]string{cmd}})
 	}
 	for _, name := range f.now.names() {
 		sl := f.now.sheet(name)
@@ -356,14 +398,14 @@ func (f *finisher) reads(blocks []addedBlock) {
 			if !ok {
 				continue
 			}
-			s, ok := meets(sheet, r)
-			if !ok || v.x14 && read[v.where] {
+			now, ms := meets(sheet, r, false)
+			if len(ms) == 0 || v.x14 && read[v.where] {
 				continue
 			}
 			read[v.where] = true
-			u := Unfinished{What: fmt.Sprintf("%s is outside the list the dropdown of %s reads (%s)", cells(s), grid.QuoteSheet(name)+"!"+strings.ReplaceAll(v.where, " ", ","), grid.FormatRef(sheet, r))}
+			u := Unfinished{What: fmt.Sprintf("%s the list the dropdown of %s reads (%s)", outside(ms), grid.QuoteSheet(name)+"!"+strings.ReplaceAll(v.where, " ", ","), grid.FormatRef(sheet, r))}
 			for _, on := range sqrefRanges(v.where) {
-				u.Commands = append(u.Commands, append([]string{"validate", "", grid.FormatRef(name, on), "list", "=" + ChartRef(sheet, grown(r, s))}, v.flags()...))
+				u.Commands = append(u.Commands, append([]string{"validate", "", grid.FormatRef(name, on), "list", "=" + ChartRef(sheet, now)}, v.flags()...))
 			}
 			if len(u.Commands) <= 4 {
 				f.Left = append(f.Left, u)
@@ -378,47 +420,84 @@ func (f *finisher) reads(blocks []addedBlock) {
 		if err != nil {
 			continue
 		}
-		s, ok := meets(fe.Sheet, r)
-		if !ok || s.b.cols || s.head {
+		now, ms := meets(fe.Sheet, r, true)
+		if len(ms) == 0 {
 			continue
 		}
-		what := fmt.Sprintf("%s is outside the filter (%s)", cells(s), r)
+		what := fmt.Sprintf("%s the filter (%s)", outside(ms), r)
 		if fe.What != "filter buttons" {
 			// Another range would lose what it is filtered by.
 			f.Check = append(f.Check, what+", which hides rows: filter again in Excel")
 			continue
 		}
-		f.Left = append(f.Left, Unfinished{What: what, Commands: [][]string{{"view", "", fe.Sheet, "--filter", grown(r, s).String()}}})
+		f.Left = append(f.Left, Unfinished{What: what, Commands: [][]string{{"view", "", fe.Sheet, "--filter", now.String()}}})
 	}
 	for _, fe := range f.fs {
 		if fe.Kind != FeatureChart {
 			continue
 		}
+		var ms []miss // of all series, each block once
+		var values, was []string
+		rowsEven, colsEven, plain := true, true, true // all begin and end on the same lines of one sheet
+		first, on := grid.Range{}, ""
 		for _, v := range fe.Series {
 			sheet, r, ok := chartArea(v)
 			if !ok {
+				plain = false
 				continue
 			}
-			s, ok := meets(sheet, r)
-			if !ok {
-				continue
+			now, more := meets(sheet, r, false)
+			if ref := grid.FormatRef(sheet, now); strings.Contains(ref, ",") {
+				values = append(values, `"`+ref+`"`) // the flag takes several, by commas
+			} else {
+				values = append(values, ref)
 			}
-			at, chart := grid.QuoteSheet(fe.Sheet), "the chart on "+grid.QuoteSheet(fe.Sheet)
-			if !fe.Chartsheet && fe.Where != "" {
-				at += "!" + fe.Where
-				chart = "the chart at " + at
+			if on == "" {
+				first, on = r, sheet
 			}
-			to := strconv.Itoa(s.last)
-			if s.b.cols {
-				to = grid.ColName(s.last)
+			rowsEven = rowsEven && strings.EqualFold(sheet, on) && r.R1 == first.R1 && r.R2 == first.R2
+			colsEven = colsEven && strings.EqualFold(sheet, on) && r.C1 == first.C1 && r.C2 == first.C2
+			if len(more) > 0 {
+				was = append(was, grid.FormatRef(sheet, r))
 			}
-			flag := "--through"
-			if s.head {
-				flag = "--from"
+			for _, m := range more {
+				if !slices.Contains(ms, m) {
+					ms = append(ms, m)
+				}
 			}
-			f.Left = append(f.Left, Unfinished{What: fmt.Sprintf("%s is outside %s (it reads %s)", cells(s), chart, grid.FormatRef(sheet, r)),
-				Commands: [][]string{{"chart", "set", "", at, flag, to}}})
-			break
 		}
+		if len(ms) == 0 {
+			continue
+		}
+		at, chart := grid.QuoteSheet(fe.Sheet), "the chart on "+grid.QuoteSheet(fe.Sheet)
+		if !fe.Chartsheet && fe.Where != "" {
+			at += "!" + fe.Where
+			chart = "the chart at " + at
+		}
+		if len(ms) == 1 && (ms[0].b.cols && colsEven || !ms[0].b.cols && rowsEven) {
+			m := ms[0]
+			flag, line := "--through", m.last
+			if m.head {
+				flag, line = "--from", m.b.from
+			}
+			to := strconv.Itoa(line)
+			if m.b.cols {
+				to = grid.ColName(line)
+			}
+			f.Left = append(f.Left, Unfinished{What: fmt.Sprintf("%s %s (it reads %s)", outside(ms), chart, was[0]),
+				Commands: [][]string{{"chart", "set", "", at, flag, to}}})
+			continue
+		}
+		// Its series end on different lines: each is given its own.
+		what := fmt.Sprintf("%s %s (it reads %s)", outside(ms), chart, strings.Join(was, ", "))
+		if !plain {
+			f.Check = append(f.Check, what+", which has series that are no plain range too: give it its data in Excel")
+			continue
+		}
+		cmd := []string{"chart", "set", "", at}
+		for _, v := range values {
+			cmd = append(cmd, "--y", v)
+		}
+		f.Left = append(f.Left, Unfinished{What: what, Commands: [][]string{cmd}})
 	}
 }

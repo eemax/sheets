@@ -183,6 +183,7 @@ func (f *finisher) fixedDates() {
 		if !l.b.IsZero() {
 			says += " to " + l.b.Format(isoDay)
 		}
+		f.moved[strings.ToLower(name)] = shift
 		f.Left = append(f.Left, Unfinished{
 			What:     fmt.Sprintf("%s has the dates of the sheet it was copied from in its rules (%s: %s%s); for %s", grid.QuoteSheet(name), l.where, says, more, periodName(addMonths(l.a, shift), addMonths(lastOf(l.a, l.b), shift))),
 			Commands: [][]string{{"sheet", "redate", "", name, "--months", strconv.Itoa(shift)}},
@@ -483,6 +484,23 @@ func (f *finisher) taker(s *sheetLines, r lineRule, first grid.Range) func(row, 
 
 func (f *finisher) sayRefused(s *sheetLines, r lineRule, cells []AddedCell, vals []lineCell) {
 	day := s.book.epoch
+	// On a sheet copied just now, what its checks take once their dates are
+	// moved, which is said with the sheet, is right.
+	if n := f.moved[strings.ToLower(s.name)]; n != 0 && r.typ == "date" && r.op == "between" && len(r.formulas) > 1 {
+		a, ok1 := day.aDay(r.formulas[0], true)
+		b, ok2 := day.aDay(r.formulas[1], true)
+		var cs []AddedCell
+		var vs []lineCell
+		for i, v := range vals {
+			if d := day.day(v.num); ok1 && ok2 && v.kind == grid.Number && !d.Before(addMonths(a, n)) && !d.After(addMonths(b, n)) {
+				continue
+			}
+			cs, vs = append(cs, cells[i]), append(vs, v)
+		}
+		if cells, vals = cs, vs; len(cells) == 0 {
+			return
+		}
+	}
 	first := grid.FormatRef(s.name, grid.Range{R1: cells[0].Row, C1: cells[0].Col, R2: cells[0].Row, C2: cells[0].Col})
 	shows := vals[0].text
 	if vals[0].kind == grid.Number {
@@ -547,27 +565,6 @@ func (f *finisher) sayRefused(s *sheetLines, r lineRule, cells []AddedCell, vals
 		says = kinds[r.typ] + " " + bound(0) + " to " + bound(1)
 		if r.op == "notBetween" {
 			says = kinds[r.typ] + " not " + bound(0) + " to " + bound(1)
-		}
-		if r.typ != "date" || r.op != "between" {
-			break
-		}
-		a, ok1 := day.aDay(r.formulas[0], true)
-		b, ok2 := day.aDay(r.formulas[1], true)
-		if m := spanMonths(a, b); ok1 && ok2 && m > 0 {
-			// Every date under the rule is of one other month: it is the
-			// rule that is of the wrong one.
-			if k, ok := periodOf(a, b, m, f.daysIn(s, r.where)); ok && k != 0 {
-				for _, o := range f.Left {
-					if len(o.Commands) > 0 && len(o.Commands[0]) > 3 && o.Commands[0][1] == "redate" && o.Commands[0][3] == s.name {
-						return // said with the sheet's other dates
-					}
-				}
-				f.Left = append(f.Left, Unfinished{
-					What:     fmt.Sprintf("the dates in %s are not of the month its check is for (%s), but of %s", grid.QuoteSheet(s.name)+"!"+strings.ReplaceAll(r.where, " ", ","), bound(0)+" to "+bound(1), periodName(addMonths(a, k*m), addMonths(b, k*m))),
-					Commands: [][]string{{"sheet", "redate", "", s.name, "--months", strconv.Itoa(k * m)}},
-				})
-				return
-			}
 		}
 	default:
 		says = kinds[r.typ] + " " + ops[r.op] + " " + bound(0)

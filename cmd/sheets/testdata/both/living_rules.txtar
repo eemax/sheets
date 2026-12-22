@@ -6,15 +6,38 @@ fixture harbour.xlsx choir.xlsx orchard.xlsx greenhouse.xlsx
 exec sheets sheet copy orchard.xlsx June July
 stdout '^to finish: July has the dates of the sheet it was copied from in its rules \(A2:A30: 2026-06-01 to 2026-06-30\); for 2026-07-01 to 2026-07-31: sheets sheet redate orchard.xlsx July --months 1$'
 cp orchard.xlsx unread.xlsx
+# Dates written later that the check refuses: they are wrong, or the check is.
 stdin july
 exec sheets write unread.xlsx July!A2
-stdout '^to finish: the dates in July!A2:A30 are not of the month its check is for \(2026-06-01 to 2026-06-30\), but of 2026-07-01 to 2026-07-31: sheets sheet redate unread.xlsx July --months 1$'
-finish
+stdout '^to check: July!A2 and 2 more \(2026-07-03\) are not what their check takes \(date 2026-06-01 to 2026-06-30\): '
+! finish
+exec sheets sheet redate unread.xlsx July --months 1
 stdin july
 exec sheets write unread.xlsx July!A2
 ! finish
+! stdout 'to check'
 exec sheets validate unread.xlsx July --list
 cmp stdout july.out
+# A form with one date, and the first line of an empty month: one slip is not
+# a reason to move the check.
+exec sheets set form.xlsx Claim!A2 Date Claim!B2 2026-03-04
+exec sheets validate form.xlsx Claim!B2 date between 2026-03-01 and 2026-03-31 --error 'March only'
+exec sheets set form.xlsx Claim!B2 2026-04-05
+stdout '^to check: Claim!B2 \(2026-04-05\) is not what its check takes \(date 2026-03-01 to 2026-03-31\): '
+! finish
+exec sheets set month.xlsx March!A1 Day
+exec sheets validate month.xlsx March!A2:A40 date between 2026-03-01 and 2026-03-31
+exec sheets set month.xlsx March!A2 2026-04-05
+stdout '^to check: March!A2 '
+! finish
+# Copied and written in one batch: the copy's dates are to move, and one that
+# is of neither month is a slip.
+stdin slip
+exec sheets do greenhouse.xlsx
+stdout '^to finish: April has the dates .* for 2026-04-01 to 2026-04-30: '
+stdout '^to check: April!A8 \(2026-07-20\) '
+! stdout 'to check: April!A2'
+fixture greenhouse.xlsx
 exec sheets sheet redate orchard.xlsx July --months 1
 stdin july
 exec sheets write orchard.xlsx July!A2
@@ -105,6 +128,9 @@ function main(workbook: ExcelScript.Workbook) {
   rows.push([99]);
   workbook.getWorksheet("March").getRange("H2:H6002").setValues(rows);
 }
+-- slip --
+sheet copy March April
+set April!A2 2026-04-02 April!A8 2026-07-20
 -- july --
 2026-07-03	Diesel	70
 2026-07-14	Netting	40

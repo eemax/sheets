@@ -1,0 +1,74 @@
+# Several lists that grow in one batch, or one that grows both ways: what reads
+# them is taken on to all of it by one command.
+fixture ferry.xlsx
+
+# A formula over two lists on two sheets.
+stdin list
+exec sheets write two.xlsx Income!A1
+stdin list
+exec sheets write two.xlsx Costs!A1
+exec sheets set two.xlsx Result!A1 Left Result!B1 '=SUM(Income!B2:B4)-SUM(Costs!B2:B4)' Result!B2 '=SUM(Income!B2:B4)' Result!B3 '=SUM(Costs!B2:B4)/SUM(Costs!B2:B3)'
+cp two.xlsx chart.xlsx
+stdin both
+exec sheets do two.xlsx
+stdout '^to finish: Costs!A5:B5 and Income!A5:B5 are outside the formula of Result!B1 \(up to row 4\): sheets set two.xlsx .Result!B1. .=SUM\(Income!B2:B5\)-SUM\(Costs!B2:B5\).$'
+stdout '^to finish: Income!A5:B5 is outside the formula of Result!B2 '
+stdout '^to finish: Costs!A5:B5 is outside the formula of Result!B3 .*SUM\(Costs!B2:B5\)/SUM\(Costs!B2:B3\)'
+finish
+exec sheets read two.xlsx Result!B1:B1
+stdout '-2'
+
+# A chart of both: each series ends where its own list does.
+exec sheets chart add chart.xlsx Income --type line --x What --y Euro --at Income!D2
+exec sheets chart set chart.xlsx Income!D2 --add Costs!B2:B4
+stdin line
+exec sheets write chart.xlsx Costs!A5
+stdout '^to finish: Costs!A5:B5 is outside the chart at Income!D2 \(it reads Costs!B2:B4\): sheets chart set chart.xlsx .Income!D2. --y .Income!B2:B4. --y .Costs!B2:B5.$'
+finish
+exec sheets chart list chart.xlsx
+stdout 'Income!\$B\$2:\$B\$4, Costs!\$B\$2:\$B\$5'
+
+# A row and a column more, in a formula and in a name.
+stdin block
+exec sheets write grid.xlsx Y!A1
+exec sheets set grid.xlsx All!A1 '=SUM(Y!B2:C5)'
+exec sheets name grid.xlsx Y!B2:C5 Figures
+stdin cross
+exec sheets do grid.xlsx
+stdout '^to finish: .* and .* are outside the formula of All!A1 .*: sheets set grid.xlsx .All!A1. .=SUM\(Y!B2:D6\).$'
+stdout '^to finish: .* and .* are outside the name Figures \(B2:C5\): sheets name grid.xlsx .Y!B2:D6. Figures$'
+finish
+exec sheets read grid.xlsx All!A1:A1
+stdout '96'
+
+# Running totals beside two lists that grow stay as they are.
+stdin running
+exec sheets do two.xlsx
+stdin both2
+exec sheets do two.xlsx
+! stdout 'Result!D'
+
+-- list --
+What	Euro
+a	10
+b	10
+c	10
+-- both --
+set Income!A5 y Income!B5 5
+set Costs!A5 z Costs!B5 7
+-- line --
+z	7
+-- block --
+Who	Jan	Feb
+a	1	10
+b	2	10
+c	3	10
+d	4	10
+-- cross --
+set Y!A6 e Y!B6 5 Y!C6 10
+set Y!D1 Mar Y!D2 6 Y!D3 6 Y!D4 6 Y!D5 6 Y!D6 7
+-- running --
+set Result!D2:D5 '=SUM(Income!B$2:B2)-SUM(Costs!B$2:B2)'
+-- both2 --
+set Income!A6 y Income!B6 5
+set Costs!A6 z Costs!B6 7

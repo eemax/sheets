@@ -89,6 +89,7 @@ type finisher struct {
 	Findings
 	cells map[string]map[[2]int]bool // written, by lower-cased sheet
 	fresh map[string]bool            // the sheets there were not, lower-cased
+	moved map[string]int             // months the dates in the rules of those are to move
 }
 
 // Lines is a saved workbook opened to look for what is unfinished in it.
@@ -174,7 +175,7 @@ func FindUnfinished(before, after *Lines, add Added, features []Feature) (Findin
 		return Findings{}, err
 	}
 	was, now := before.linesBook, after.linesBook
-	f := &finisher{was: was, now: now, add: add, fs: features, cells: map[string]map[[2]int]bool{}, fresh: map[string]bool{}}
+	f := &finisher{was: was, now: now, add: add, fs: features, cells: map[string]map[[2]int]bool{}, fresh: map[string]bool{}, moved: map[string]int{}}
 	for _, c := range add.Cells {
 		k := strings.ToLower(c.Sheet)
 		if f.cells[k] == nil {
