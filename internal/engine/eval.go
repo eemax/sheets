@@ -54,6 +54,7 @@ type Engine struct {
 	busy   map[cellKey]bool
 	parsed map[string]parsed
 	texts  textOrder
+	reads  map[string]*textRead
 	// cycle is set when a circular reference was met.
 	Cycle bool
 }
