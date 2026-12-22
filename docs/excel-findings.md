@@ -69,7 +69,7 @@ command above, proves it.
 
 ## 2. Edits
 
-The 14 bugs `internal/fuzz/known.txt` names, each with the smallest edit that
+The 14 bugs `internal/fuzz/known.txt` named, each with the smallest edit that
 shows it and what desktop Excel did with the same edit
 (`internal/cli/testdata/excel-edits/`: the edit in `cases/`, Excel's result
 beside it; `TestExcelEdits` holds both editors to it). **Expected** is Excel's

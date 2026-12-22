@@ -59,12 +59,14 @@ labelled `repo:sheets`):
 - **The fuzzer's known bugs.** Its last long run (seed 2721491, 20
   minutes, [internal/fuzz/README.md](../internal/fuzz/README.md)) made
   874 findings in 55,712 edits, **156.9 per 10,000, 0 new**, all from
-  bugs `internal/fuzz/known.txt` names. Its 23 bug lines name 14 bugs,
-  each a fix to make: `escape`, `sort-editors`, `map-order`,
-  `script-legacy-dynamic`, `table-header-control`, `spill-overwrites`,
-  `insert-turns-dynamic`, `table-header-renamed`, `replace-loses-kind`,
-  `full-keeps-array-metadata`, `intersection-kept`, `stream-note-prefix`,
-  `sheet-copy-note` and `spill-into-merge`.
+  bugs `internal/fuzz/known.txt` named then, 14 of them. Six are fixed
+  since (2026-12-22): `escape`, `sort-editors`, `map-order`,
+  `table-header-control`, `stream-note-prefix` and `sheet-copy-note`.
+  **Seven are left to fix:** `script-legacy-dynamic`, `spill-overwrites`,
+  `insert-turns-dynamic`, `table-header-renamed`,
+  `full-keeps-array-metadata`, `intersection-kept` and
+  `spill-into-merge`. The eighth it still names, `replace-loses-kind`, is
+  no bug: Excel does the same, so its line is to be dropped.
 - **`check --against`, report-regress f3.1 to f3.5:** the cases where
   pairing two versions by their contents alone guesses wrong (rows
   typed over, cleared or removed at a table's end). Next step: when
