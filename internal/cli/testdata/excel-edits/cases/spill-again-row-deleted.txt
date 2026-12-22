@@ -1,0 +1,16 @@
+# The row that holds nothing but what blocks an array is deleted: the array spills.
+sheet: Data
+A1	"Item"
+B1	"Units"
+A2	"b"
+B2	3
+A3	"c"
+B3	1
+A4	"a"
+B4	2
+D5	"x"
+
+excel: set formula2 of range "D3" of s to "=B2:B4*2"
+excel: delete range (entire row of range "A5" of s) shift shift up
+sheets: ["set","BOOK","Data!D3","=B2:B4*2"]
+sheets: ["rows","delete","BOOK","Data!5"]

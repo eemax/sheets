@@ -243,9 +243,10 @@ func (a *app) checkFile(path string, fix bool) (*checkResult, *xlsx.CheckResult,
 	if cr.Compared+cr.Uncomputable+cr.NotCompared+cr.ReadsUnstored > 0 {
 		res.Compared = &checkCompared{Compared: cr.Compared, Agree: cr.Agreed, Differ: len(cr.Differ), Uncomputable: cr.Uncomputable, OutOfTime: cr.NotCompared, ReadsUnstored: cr.ReadsUnstored}
 	}
-	res.Changes = changeGroups(cr.Changes)
+	res.Changes = append(changeGroups(cr.Changes), restoredChanges(cr.Restored)...)
 	wb := cr.Before
 	own := []checkFinding{}
+	refused := cr.Refused
 	if fix {
 		// What is left once fixed.
 		if cr.Data != nil && !a.dryRun {
@@ -263,6 +264,9 @@ func (a *app) checkFile(path string, fix bool) (*checkResult, *xlsx.CheckResult,
 			a.trackBytes(path, data, cr.Data, a.fixResults(cr.Changes)...)
 		}
 		wb = cr.After
+		if cr.Data != nil {
+			refused = cr.Left
+		}
 	} else {
 		own = append(own, fixable(cr.Changes)...)
 	}
@@ -270,12 +274,61 @@ func (a *app) checkFile(path string, fix bool) (*checkResult, *xlsx.CheckResult,
 		own = append(own, checkFinding{Rule: "fix-failed", Severity: lint.Error,
 			Message: "sheets cannot work out what --fix would store, so the results above are not checked: " + cr.FixError})
 	}
+	own = append(refusedFindings(refused), own...)
 	own = append(own, unknownFindings(cr.Unknown, !fix)...)
 	own = append(own, skippedFindings(cr)...)
 	own = append(own, differFindings(cr.Differ)...)
 	res.Findings = append(own, lintFindings(lint.Check(wb, lint.Options{}))...)
 	sort.SliceStable(res.Findings, func(i, j int) bool { return res.Findings[i].Severity > res.Findings[j].Severity })
 	return res, cr, nil
+}
+
+// maxRefused bounds the refusals listed one by one; a last finding counts
+// the rest.
+const maxRefused = 20
+
+// refusedFindings are what Excel refuses the file for, each with its cell.
+func refusedFindings(rs []xlsx.Refusal) []checkFinding {
+	var out []checkFinding
+	for i, r := range rs {
+		if i == maxRefused {
+			out = append(out, checkFinding{Rule: "will-not-open", Severity: lint.Error, Count: len(rs) - i,
+				Message: fmt.Sprintf("and %d more like these", len(rs)-i)})
+			break
+		}
+		f := checkFinding{Rule: "will-not-open", Severity: lint.Error, Sheet: r.Sheet,
+			Message: "Excel will not open this file: " + r.Why + ". What to do: " + r.Do}
+		if r.Row > 0 {
+			f.Cells, f.Count = []string{grid.CellName(r.Row, r.Col)}, 1
+		} else if _, ref, ok := strings.Cut(r.Where, "!"); ok && r.Sheet != "" {
+			f.Cells, f.Count = []string{ref}, 1
+		} else {
+			f.Message = "Excel will not open this file: " + r.String() + ". What to do: " + r.Do
+		}
+		out = append(out, f)
+	}
+	return out
+}
+
+// restoredChanges are the errors stored as Excel stores them, by sheet.
+func restoredChanges(rs []xlsx.Refusal) []checkChange {
+	var out []checkChange
+	for _, r := range rs {
+		if r.Row == 0 { // the calculation chain, the one that is of no cell
+			out = append(out, checkChange{Change: "restored", Count: 1, Message: "left out the file's list of formula cells, which named one without a formula; Excel makes it again (it would not open the file)"})
+			continue
+		}
+		if n := len(out); n == 0 || out[n-1].Cells == nil || out[n-1].Sheet != r.Sheet {
+			out = append(out, checkChange{Change: "restored", Sheet: r.Sheet})
+		}
+		c := &out[len(out)-1]
+		c.Count++
+		if len(c.Cells) < maxCellsJSON {
+			c.Cells = append(c.Cells, grid.CellName(r.Row, r.Col))
+		}
+		c.Message = fmt.Sprintf("stored %s as Excel does (it would not open the file)", countOf(c.Count, "error"))
+	}
+	return out
 }
 
 // fixResults are the results check --fix stored, dropped or replaced, as

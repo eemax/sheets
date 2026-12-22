@@ -597,8 +597,8 @@ func (p *partLooks) col(col int) int {
 	return 0
 }
 
-// tagAttr reads an attribute of a start tag; name has a space before it.
-func tagAttr(tag []byte, name string) string {
+// tagText reads an attribute of a start tag; name has a space before it.
+func tagText(tag []byte, name string) string {
 	i := bytes.Index(tag, []byte(name+`="`))
 	if i < 0 {
 		return ""
@@ -611,7 +611,7 @@ func tagAttr(tag []byte, name string) string {
 }
 
 func tagNumber(tag []byte, name string) int {
-	n, _ := strconv.Atoi(tagAttr(tag, name))
+	n, _ := strconv.Atoi(tagText(tag, name))
 	return n
 }
 
@@ -662,11 +662,11 @@ func readLooks(r io.Reader, want map[int]bool) (*partLooks, error) {
 		var rl *rowLook
 		if want == nil || want[row] {
 			rl = &rowLook{style: -1}
-			if v := tagAttr(tag, " customFormat"); v == "1" || v == "true" {
+			if v := tagText(tag, " customFormat"); v == "1" || v == "true" {
 				rl.style = tagNumber(tag, " s")
 			}
-			if v := tagAttr(tag, " customHeight"); v == "1" || v == "true" {
-				rl.height = tagAttr(tag, " ht")
+			if v := tagText(tag, " customHeight"); v == "1" || v == "true" {
+				rl.height = tagText(tag, " ht")
 			}
 			if want != nil || rl.style > 0 || rl.height != "" {
 				out.rows[row] = rl
@@ -702,7 +702,7 @@ func readLooks(r io.Reader, want map[int]bool) (*partLooks, error) {
 			}
 			tag := body[:e+1]
 			col++
-			if _, c, ok := grid.ParseCell(tagAttr(tag, " r")); ok {
+			if _, c, ok := grid.ParseCell(tagText(tag, " r")); ok {
 				col = c
 			}
 			rl.cells[col] = tagNumber(tag, " s")

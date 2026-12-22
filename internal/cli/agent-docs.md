@@ -222,8 +222,10 @@ naming a table that does not exist is refused.
   SEQUENCE, ...) are stored as dynamic arrays and spill: the file holds the
   whole result, as Excel saves it, so pandas and other readers see every
   value. Keep the cells below and to the right free: a result that would
-  cover values is #SPILL!, as in Excel, and writing into a spill area gives
-  a warning.
+  cover values is #SPILL!, as in Excel, and what you write into a spill area
+  stays, while the array shows #SPILL!.
+- sheets saves nothing Excel would not open: a command that would says which
+  cell, why and what to do. `check` finds the same in other programs' files.
 - Formulas computing over a range where one value goes
   (`=SUM(IF(A2:A9>5,B2:B9))`, `=MAX(B2:B9-C2:C9)`, `=A2:A9*2`) are stored
   as Excel 365 stores them, as dynamic array formulas, so Excel computes

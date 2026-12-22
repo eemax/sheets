@@ -29,31 +29,6 @@
 # array).
 bug script-legacy-dynamic: script kinds; repro long 702888; detail =IF\(N\("l"\)=0,.*\) is stored as a dynamic array, not a legacy array$; edit \.(insert|delete)\(
 
-# New (long mode, seeds 7, 40016, 61001, 61004 and 341566): a dynamic
-# array's results overwrite what stands in their way, where Excel keeps it
-# and shows #SPILL! at the array. A text typed into them is lost (write
-# 'Data!N2' typing _x0041_ into O3, which the dynamic array in O2, =C2:C3*2,
-# fills: O3 is saved as the array's 18; set 'Data!U3:W5' N/A: U3 holds the
-# array's "R&D!"; or nothing, set 'Model!F6' into the results of F4). And a
-# formula a set types is lost when a cell the same set types after it lays
-# out a dynamic array over it (set 'Calc!E3' '=IF(N("d")=0,SUM(IF(B2:B6>3,
-# B2:B6)))' … 'Calc!E2' '=IF(N("d")=0,B2:B5>3)') or replaces one whose
-# results covered it (set 'Summary!E3' … 'Summary!E2' …, over the array in
-# E2:E3): E3 is saved with no formula. The text and kinds invariants say when
-# the cell is in a dynamic array's results, before or after the edit, and
-# these faces read that. A text is quoted as Go quotes it, so a quote in it
-# reads as \" (seed 402252: write 'Data!T2' typing say "hi" into U3, which the
-# array in U2 fills: U3 holds its "Fig!"); each text in a face takes that.
-# A number typed into an array's results is lost to it the same way, which no
-# invariant judges (only a text typed is read back), but the cell takes the
-# number's format; once the array no longer covers it, sheets drops the cell,
-# format and all, which the reach invariant sees (seed 718113: set 'Data!M3'
-# 1,200 into the array at M2, then set M2 to =SEQUENCE(1,2): M3, shown as
-# #,##0 before, is General now).
-bug spill-overwrites: set,write text; repro long 711157; detail typed the text "(?:[^"\\]|\\.)*", and the cell holds .*, in the results of the dynamic array at [A-Z]+[0-9]+:[A-Z]+[0-9]+$
-bug spill-overwrites: set,write,do kinds; repro long 4001600827; detail : the edit should leave a [a-z ]+ there, and it holds no formula \(it was lost\), in the results of the dynamic array at [A-Z]+[0-9]+:[A-Z]+[0-9]+$
-bug spill-overwrites: set,write,do reach; repro long 71811303084; detail : outside the edit's reach, it held number .* shown as .*, and is shown as General now, in the results of the dynamic array at [A-Z]+[0-9]+:[A-Z]+[0-9]+$
-
 # New (long mode, seeds 61002 and 341566): an edit of rows or columns turns a
 # plain formula that reads no range (or one only through an aggregate) into a
 # dynamic array, where a dynamic array's cell was written over before: set 'Model!C2' to a dynamic array and
@@ -92,12 +67,3 @@ bug replace-loses-kind: replace kinds; repro long 6300201846; detail =IF\(N\("d"
 # this face reads: one more array in the full editor's file, none fewer.)
 bug full-keeps-array-metadata: write,set,do editors; repro long 70255300604; detail ![^!]*dynamic arrays: stream has [^(]*, full has [^(]* \(the full editor's alone: [A-Z]+[0-9]+(:[A-Z]+[0-9]+)?\)$; edit N\("p"\)
 
-# A dynamic array whose results reach a merged range: sheets writes the result
-# of the merged cells into the merge's first cell, and the text the merge held
-# is gone (Excel gives #SPILL!: a merged cell blocks a spill). After
-# `sheets rows delete book.xlsx 'Data!8:8'` on a workbook with a merge over
-# A13:C13 (text "Remarks"), `sheets set book.xlsx 'Data!B10' '=B2:B4*2'` spills
-# over B10:B12, and A12, the merge's, holds 60: the result of B12. Either
-# editor; the finding names the merge's text, which fuzzgen --objects writes
-# ("Remarks"). Found by the reach invariant on pools with merges (fix round 3).
-bug spill-into-merge: set,write,copy,move,do,script reach; repro long 239451800769; detail Data!A[0-9]+: outside the edit's reach, it held text "Remarks", and holds (boolean (true|false)|number .*|text ".*") now$

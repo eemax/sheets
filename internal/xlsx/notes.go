@@ -300,7 +300,7 @@ func retypeErrors(b []byte, cells map[string]bool) []byte {
 		if g == nil {
 			return m
 		}
-		head = typeAttr.ReplaceAll(head, nil)
+		head = vmAttr.ReplaceAll(typeAttr.ReplaceAll(head, nil), nil)
 		out := append([]byte{}, head[:len(head)-1]...)
 		out = append(out, ` t="e"><v>`...)
 		out = append(out, g[1]...)

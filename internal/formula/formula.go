@@ -682,7 +682,7 @@ func Numbers(f string) []float64 {
 // Check finds what makes a formula unreadable to Excel, which offers to
 // repair a file holding one: unclosed quotes or brackets, or an operator
 // with nothing after it. It does not know the functions, so =NOPE(1)
-// passes (Excel answers #NAME?).
+// passes (Excel answers #NAME?), but for what Excel cannot load (Loadable).
 func Check(f string) error {
 	f = strings.TrimPrefix(strings.TrimSpace(f), "=")
 	if strings.TrimSpace(f) == "" {
@@ -742,5 +742,22 @@ func Check(f string) error {
 	if strings.IndexByte("+-*/^&=<>,(:", last) >= 0 {
 		return fmt.Errorf("it ends with %q", string(last))
 	}
+	if err := Loadable(ToFile(f)); err != nil {
+		return notLoadable{err}
+	}
 	return nil
+}
+
+// notLoadable is why Excel cannot load a formula that reads well.
+type notLoadable struct{ error }
+
+func (e notLoadable) Unwrap() error { return e.error }
+
+// Explain says what Check found in a formula, naming the formula.
+func Explain(f string, err error) error {
+	f = strings.TrimPrefix(strings.TrimSpace(f), "=")
+	if e := (notLoadable{}); errors.As(err, &e) {
+		return fmt.Errorf("Excel cannot load =%s: %w", f, e.error)
+	}
+	return fmt.Errorf("=%s is not a valid formula: %w", f, err)
 }

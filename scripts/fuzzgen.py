@@ -685,6 +685,36 @@ def refuse_cases(pool, out):
     rewrite(plain, f"{out}/editors-formula--{base}.xlsx", sheet, lambda x: x.replace("N(&quot;p&quot;)=0,", "N(&quot;p&quot;)=0,+", 1) if "&quot;" in x else x.replace('N("p")=0,', 'N("p")=0,+', 1))
 
 
+def add_chain(path):
+    """Gives a file the list of formula cells Excel writes and neither
+    producer does. Excel refuses a file whose list names a cell without a
+    formula, so an edit that takes one away must see to the list."""
+    tmp = path + ".tmp"
+    with zipfile.ZipFile(path) as zi:
+        parts = {n: zi.read(n) for n in zi.namelist()}
+    book, rels = parts["xl/workbook.xml"].decode(), parts["xl/_rels/workbook.xml.rels"].decode()
+    target = {}
+    for m in re.finditer(r"<Relationship [^>]*>", rels):
+        target[re.search(r'\bId="([^"]+)"', m[0])[1]] = re.search(r'\bTarget="([^"]+)"', m[0])[1]
+    cells = ""
+    for m in re.finditer(r"<sheet [^>]*>", book):
+        part = target[re.search(r'r:id="([^"]+)"', m[0])[1]].removeprefix("/").removeprefix("xl/")
+        i = re.search(r'sheetId="(\d+)"', m[0])[1]
+        for ref in re.findall(r'<c r="([A-Z]+\d+)"[^>/]*><f[ />]', parts.get("xl/" + part, b"").decode()):
+            cells += f'<c r="{ref}" i="{i}"/>'
+    if not cells:
+        return
+    head = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
+    parts["xl/calcChain.xml"] = (head + '<calcChain xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' + cells + "</calcChain>").encode()
+    parts["xl/_rels/workbook.xml.rels"] = rels.replace("</Relationships>", '<Relationship Id="rIdChain" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/calcChain" Target="calcChain.xml"/></Relationships>').encode()
+    types = parts["[Content_Types].xml"].decode()
+    parts["[Content_Types].xml"] = types.replace("</Types>", '<Override PartName="/xl/calcChain.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.calcChain+xml"/></Types>').encode()
+    with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as zo:
+        for n, b in parts.items():
+            zo.writestr(n, b)
+    os.replace(tmp, path)
+
+
 def main():
     for mod in (openpyxl, xlsxwriter):
         have, want = mod.__version__, PINNED[mod.__name__]
@@ -697,6 +727,7 @@ def main():
     ap.add_argument("--pool-only", action="store_true", help="no must-refuse cases (long mode's fresh pools)")
     ap.add_argument("--objects", action="store_true", help="merges, notes, links, hidden rows and columns, a styled header (long mode's pools of runs from seed 2,000,000)")
     ap.add_argument("--notes", action="store_true", help="the notes of --objects alone (the committed pool's)")
+    ap.add_argument("--chains", action="store_true", help="Excel's list of formula cells (calcChain) in half the files, as every workbook with formulas Excel saved has (the committed pool's)")
     ap.add_argument("--panes", action="store_true", help="frozen panes on some sheets (--objects adds them too; the committed pool's)")
     args = ap.parse_args()
     pool = os.path.join(args.out, "pool")
@@ -712,6 +743,8 @@ def main():
             share_formulas(path, plan.shared)
         if producer == "xlsxwriter" and plan.typed_empty:
             type_empty_texts(path)
+        if args.chains and i % 4 < 2:
+            add_chain(path)
         bad = kinds_ok(path)
         if bad:
             raise SystemExit(f"{path}: kinds stored unlike their markers:\n  " + "\n  ".join(bad))

@@ -108,6 +108,30 @@ within 1 part in 10^12 ("close", counted apart); everything else exactly.
   back as they were after each step. The script that turned them off does it, and
   goes on when a call is blocked or the oracle is killed: they are back once
   Excel answers. Were the script killed too, the next run puts them back.
+- **`=(A1,B1)` alone in a cell hangs desktop Excel** when the file is then
+  printed or saved as PDF (2026-12-22): it opens the file, and then answers no
+  call, with no dialog to click. The way out, in the run that did it: hold the
+  desktop's lock, see with `lsof -p <pid>` that only your own files are open in
+  that Excel, stop it by its pid with TERM (never by name), and start it again
+  with `open -g -a "Microsoft Excel"`. If anything else is open in it, ask Max.
+  To learn whether a file opens, open it: no PDF, no save.
+- **`=SUM((1,2))` in a file hangs it too,** as it opens. Typed, it is refused.
+- **Two hangs came with a long run of questions** (2026-12-22, one with no known
+  cause). So ask the desktop little: a workbook of at most 100 formulas at a
+  time, only what decides a rule, and the rest of Excel for the web. Do not kill
+  a script that waits for Excel's answer (`timeout`): it may leave Excel waiting.
+- **Whether Excel takes a formula can be asked by typing it:** `scripts/oracle.sh
+  loads --in <file>` types some five a second, where a file each takes seconds.
+  Typing is stricter than a file. All but a few agreed; a file also takes
+  `=LET(x,1)`, a text above 255 characters, calls 64 and 65 deep and a table
+  there is not. So what is refused when typed is asked in a file (`refusals
+  <text>`) before sheets refuses a new sort of it.
+- **`loads --web` asks Excel for the web,** which agreed on 120 of 120. Graph
+  slows down after a burst: it answers 429 and asks for two minutes' wait, and
+  the budget is one for every run that asks.
+- **AppleScript cuts through the clipboard** (`cut`, then `paste`), which is
+  Max's: `copy range … destination …` does not. What a move does is not
+  recorded for that reason.
 - **An error is not always one a file may store,** nor every formula one it may
   hold: `scripts/oracle/excel/refusals.go` lists what was asked. Found another?
   Add it there, and run `refusals`.

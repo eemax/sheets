@@ -72,15 +72,19 @@ type Editor struct {
 	// legacy are the legacy array formulas where they stand now, by
 	// anchor (see legacyArrays); nil until first needed.
 	legacy map[cellKey]grid.Range
-	// blocked are the dynamic arrays the last recalc found no room for
-	// (see spillResults).
-	blocked map[cellKey]bool
 	// brokenArrays are legacy array formulas a write into their range
 	// broke: their results are not stored.
 	brokenArrays []cellKey
 	// dropped notes, after saving, why a formula got no stored result,
 	// or what its error means.
 	dropped map[cellKey]string
+	// entered numbers the dynamic arrays entered this session, in order, and
+	// inWay notes the cells written into an array's results (see spill.go).
+	entered map[cellKey]int
+	// blocked tells, of the dynamic arrays laid out this session, which show
+	// #SPILL!.
+	blocked map[cellKey]bool
+	inWay   []cellInWay
 	st      *styler // for targeted styling (see styling.go)
 
 	// What new cells take from their neighbours (see looks_full.go): the
@@ -253,7 +257,7 @@ func (e *Editor) EnsureSheet(name string) (string, bool, error) {
 func (e *Editor) Set(sheet string, row, col int, v input.Value) error {
 	if v.Formula != "" {
 		if err := formula.Check(v.Formula); err != nil {
-			return fmt.Errorf("%s: =%s is not a valid formula: %v", grid.FormatRef(sheet, grid.Range{R1: row, C1: col, R2: row, C2: col}), strings.TrimPrefix(v.Formula, "="), err)
+			return fmt.Errorf("%s: %w", grid.FormatRef(sheet, grid.Range{R1: row, C1: col, R2: row, C2: col}), formula.Explain(v.Formula, err))
 		}
 	}
 	if m, ok, err := e.mergedAt(sheet, row, col); err != nil {
@@ -283,7 +287,11 @@ func (e *Editor) Set(sheet string, row, col int, v input.Value) error {
 	if err := e.clearSpill(sheet, row, col); err != nil {
 		return err
 	}
-	e.warnIfInSpill(sheet, row, col, v)
+	if !v.IsEmpty() {
+		if err := e.yieldSpill(sheet, row, col); err != nil {
+			return err
+		}
+	}
 	var err error
 	switch {
 	case v.Formula != "":
@@ -327,6 +335,9 @@ func (e *Editor) setFormula(sheet, cell, text string) error {
 	}
 	if dynamic || e.wasDynamic(sheet, cell) {
 		e.patches.markCell(sheet, cell, dynamic)
+	}
+	if dynamic {
+		e.enteredArray(sheet, cell)
 	}
 	return nil
 }
@@ -374,27 +385,12 @@ func (e *Editor) clearSpill(sheet string, row, col int) error {
 	var err error
 	s.Each(spill, func(r, c int, cell *grid.Cell) {
 		if err == nil && (r != row || c != col) && cell.Formula == "" {
+			e.dropMeta(sheet, r, c)
 			err = e.f.SetCellDefault(sheet, grid.CellName(r, c), "")
 			e.touch(sheet, r, c)
 		}
 	})
 	return err
-}
-
-// warnIfInSpill notes a write into the result area of a dynamic array,
-// which Excel answers with #SPILL!.
-func (e *Editor) warnIfInSpill(sheet string, row, col int, v input.Value) {
-	lay := e.layouts[sheet]
-	if lay == nil || v.IsEmpty() {
-		return
-	}
-	for anchor, spill := range lay.spills {
-		if spill.Contains(row, col) && (anchor[0] != row || anchor[1] != col) {
-			e.warnings = append(e.warnings, fmt.Sprintf("%s is inside the spill range %s of the dynamic array formula in %s; Excel will show #SPILL! there",
-				grid.FormatRef(sheet, grid.Range{R1: row, C1: col, R2: row, C2: col}), spill, grid.CellName(anchor[0], anchor[1])))
-			return
-		}
-	}
 }
 
 // Warnings lists problems noticed while editing that did not stop it.
@@ -594,8 +590,11 @@ func (e *Editor) Evaluate(sheet string, row, col int) (v grid.Cell, note string,
 // recalculate on open, since cached formula results may now be stale.
 func (e *Editor) Save(dryRun bool) error {
 	buf, err := e.Render()
-	if err != nil || dryRun {
+	if err != nil {
 		return err
+	}
+	if dryRun {
+		return wouldSave(e.path, buf, nil)
 	}
 	return writeAtomic(e.path, buf)
 }
@@ -673,7 +672,23 @@ func save(f *excelize.File, path string, pt *patches) error {
 	return writeAtomic(path, buf)
 }
 
-func writeAtomic(path string, buf []byte) error {
+// wouldSave tells what the guard would say to a save, for a dry run.
+func wouldSave(path string, buf []byte, known map[uint32][]byte) error {
+	if held(path) != nil {
+		return nil
+	}
+	before, err := os.ReadFile(path)
+	if err != nil {
+		before = nil
+	}
+	_, err = guard(path, before, buf, known)
+	return err
+}
+
+func writeAtomic(path string, buf []byte) error { return writeKnown(path, buf, nil) }
+
+// writeKnown is writeAtomic with parts of the file for the guard (see guard).
+func writeKnown(path string, buf []byte, known map[uint32][]byte) error {
 	if b := held(path); b != nil {
 		b.data, b.changed = buf, true
 		return nil
@@ -684,6 +699,9 @@ func writeAtomic(path string, buf []byte) error {
 	}
 	before, err := os.ReadFile(path)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	if buf, err = guard(path, before, buf, known); err != nil {
 		return err
 	}
 	tmp, err := os.CreateTemp(dir, ".sheets-*.xlsx")
@@ -722,7 +740,7 @@ func (e *Editor) Close() error { return e.f.Close() }
 // get their prefixes. Its result is laid out over the range when saved.
 func (e *Editor) SetArray(sheet string, rg grid.Range, text string) error {
 	if err := formula.Check(text); err != nil {
-		return fmt.Errorf("%s: =%s is not a valid formula: %v", grid.FormatRef(sheet, rg), text, err)
+		return fmt.Errorf("%s: %w", grid.FormatRef(sheet, rg), formula.Explain(text, err))
 	}
 	if err := e.unshareFormulas(sheet, rg.R1, rg.C1); err != nil {
 		return err

@@ -1021,3 +1021,31 @@ def review_names():
 
 review_book().save(f"{out}/review.xlsx")
 review_names().save(f"{out}/review-names.xlsx")
+# refused.xlsx: what Excel will not open a file for, each written by openpyxl
+# without a word: formulas it cannot load (a cell's, a validation's, a name's)
+# and merged cells that overlap. stored_errors.xlsx: errors newer than the
+# file format, stored as they are, which check --fix can put right.
+from openpyxl.formatting.rule import FormulaRule
+
+wb = openpyxl.Workbook()
+ws = wb.active
+ws.title = "Data"
+for row in ((1, "a"), (2, "b"), (3, "a")):
+    ws.append(row)
+ws["C1"] = '=SUMIF(B1:B3,"a",)'
+ws["C2"] = "=COUNTIF(A1:A3*1,1)"
+ws["C3"] = '=SUMIF(B1:B3,"a",A1:A3)'
+ws.merge_cells("E1:F2")
+ws.merge_cells("F2:G3")
+ws.conditional_formatting.add("A1:A3", FormulaRule(formula=["SUMIF(A1:A3,1,)>0"], font=Font(bold=True)))
+wb.defined_names["Bad"] = DefinedName("Bad", attr_text="1E308*10")
+wb.save(f"{out}/refused.xlsx")
+
+wb = openpyxl.Workbook()
+ws = wb.active
+ws.title = "Data"
+for i, code in enumerate(("#SPILL!", "#CALC!", "#N/A"), 1):
+    ws.cell(i, 1, code).data_type = "e"
+ws["B1"] = "=ISERROR(A1)"
+ws["B2"] = "=ERROR.TYPE(A2)"
+wb.save(f"{out}/stored_errors.xlsx")

@@ -48,7 +48,14 @@ func OpenAuto(path string, data []byte) (*Auto, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Auto{path: path, s: s, data: data}, nil
+	a := &Auto{path: path, s: s, data: data}
+	if s.prefixed() {
+		// <x:row>: the streaming editor reads sheets as Excel writes them.
+		if _, err := a.full(); err != nil {
+			return nil, err
+		}
+	}
+	return a, nil
 }
 
 // Streaming tells whether no edit has needed the full editor so far.

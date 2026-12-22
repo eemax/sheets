@@ -341,7 +341,7 @@ func (rc *reach) cell(o origin) grid.Cell {
 // resultsNote says that a cell was in the results of a dynamic array before
 // the edit, other than its first cell, as spillNote does for the kinds and
 // text invariants: ", in the results of the dynamic array at M2:M3" (a known
-// bug's face reads it: spill-overwrites), "" when it was in none.
+// bug's face read it: spill-overwrites, fixed), "" when it was in none.
 func (rc *reach) resultsNote(o origin) string {
 	for _, g := range rc.member[o] {
 		if g.dynamic {
@@ -1260,13 +1260,6 @@ func (rc *reach) check(after *grid.Workbook, sheets map[string]bool, order []str
 		if g.disturbed && !g.gone {
 			mark(g.sheet, [2]int{g.rg.R1, g.rg.C1})
 		}
-		// One with no room to spill gets some when lines or cells put in on its sheet move
-		// what stood in its way.
-		if s := rc.before.Sheet(g.sheet); g.dynamic && !g.gone && s != nil && slices.ContainsFunc(rc.xforms, func(x xform) bool { return x.sheet == g.sheet }) {
-			if c := s.Get(g.was.R1, g.was.C1); c.Kind == grid.Error && c.Text == "#SPILL!" {
-				mark(g.sheet, [2]int{g.rg.R1, g.rg.C1})
-			}
-		}
 	}
 	// anchored tells whether the formula of an array of the workbook now
 	// (at its first cell) may give another result.
@@ -1405,6 +1398,28 @@ func (rc *reach) check(after *grid.Workbook, sheets map[string]bool, order []str
 	if msg := rc.checkNames(after, display); msg != "" {
 		return msg
 	}
+	// unblocked tells whether a dynamic array that showed #SPILL! before may
+	// have found room: the edit reached, moved or emptied a cell its result
+	// fills now (Excel spills it then; excel-edits, spill-error-unblocked).
+	unblocked := func(t tracked) bool {
+		if b := rc.cell(t.o); b.Kind != grid.Error || b.Text != "#SPILL!" {
+			return false
+		}
+		for _, a := range arrays[t.k] {
+			if a.R1 != t.p[0] || a.C1 != t.p[1] || a.Rows()*a.Cols() == 1 {
+				continue
+			}
+			for _, x := range rc.xforms {
+				if x.kind == 'l' && x.sheet == t.k || x.kind == 'm' && (x.sheet == t.k || x.to == t.k) {
+					return true
+				}
+			}
+			if mayRead(readRange{t.k, grid.Range{R1: a.R1, C1: a.C1 + 1, R2: a.R2, C2: a.C2}}) || mayRead(readRange{t.k, grid.Range{R1: a.R1 + 1, C1: a.C1, R2: a.R2, C2: a.C2}}) {
+				return true
+			}
+		}
+		return false
+	}
 	// Recomputed dependents, to a fixpoint.
 	tablesNow := tablesAt(after)
 	names := usedNames(after.Names, rc.namesBefore())
@@ -1415,7 +1430,7 @@ func (rc *reach) check(after *grid.Workbook, sheets map[string]bool, order []str
 				continue
 			}
 			ins, ok := inputs(get(t.k, t.p).Formula, t.k, rc.inTable(t.o), names, tablesNow...)
-			hit := !ok
+			hit := !ok || unblocked(t)
 			for _, in := range ins {
 				hit = hit || mayRead(in) || slices.ContainsFunc(rc.stirred[in.sheet], func(b grid.Range) bool {
 					return !b.Intersect(in.rg).Empty() && (in.rg.R1 < b.R1 || in.rg.R2 > b.R2)

@@ -58,6 +58,7 @@ type formulaAt struct {
 // noteFresh notes, before a cell is first written in this session,
 // whether it is empty.
 func (e *Editor) noteFresh(sheet string, row, col int) {
+	e.dropMeta(sheet, row, col)
 	k := keyOf(sheet, row, col)
 	if _, seen := e.changed[k]; seen {
 		return
@@ -506,6 +507,8 @@ type calcState struct {
 	// oneCell tells whether a cell anchors a legacy array formula in one
 	// cell, whose result larger than it is unknown (see oneCellNote).
 	oneCell func(sheet string, row, col int) bool
+	// blocked tells whether a formula is a dynamic array showing #SPILL!.
+	blocked func(f *formulaAt) bool
 }
 
 // calcResult is what working out results gives.
@@ -539,21 +542,19 @@ type spilled struct {
 // session can have reached, and the ones whose results were missing or
 // stale when the file was opened, as far as time allows.
 func (e *Editor) recalc() error {
-	if len(e.blocked) > 0 {
-		e.blocked, e.res = nil, nil // what was in their way may be gone
-	}
+	e.spillAgain()
 	res, err := e.results()
 	if err != nil {
 		return err
 	}
 	// Dynamic arrays spill: their results are laid out, then what reads
 	// the cells they fill is worked out again.
-	for pass := 0; pass < 3; pass++ {
+	for pass := 0; pass < 8; pass++ {
 		changed, err := e.spillResults(res)
 		if err != nil {
 			return err
 		}
-		if !changed {
+		if !e.spillAgain() && !changed {
 			break
 		}
 		if res, err = e.results(); err != nil {
@@ -566,7 +567,7 @@ func (e *Editor) recalc() error {
 		return err
 	}
 	e.keepSpills(res)
-	e.warnings = append(e.warnings, res.warnings...)
+	e.warnings = append(append(e.warnings, res.warnings...), e.inWayWarnings(res)...)
 	return nil
 }
 
@@ -589,6 +590,7 @@ func (e *Editor) results() (calcResult, error) {
 	if e.wb != nil {
 		st.date1904 = e.wb.Date1904
 	}
+	st.blocked = e.isBlocked
 	broken := map[cellKey]bool{}
 	for _, k := range e.brokenArrays {
 		broken[k] = true
@@ -612,12 +614,6 @@ func (e *Editor) results() (calcResult, error) {
 	if err != nil {
 		return res, err
 	}
-	for k := range e.blocked {
-		if f := all[k]; f != nil && res.results[k.sheet] != nil {
-			res.results[k.sheet][grid.CellName(k.row, k.col)] = grid.Cell{Kind: grid.Error, Text: engine.ErrSpill}
-			res.dropped[k] = spillNote
-		}
-	}
 	e.res, e.resAt, e.resFormulas = &res, e.edits, all
 	return res, nil
 }
@@ -634,7 +630,7 @@ func (e *Editor) calcFile(list []*formulaAt, rs *resolver, computing map[*formul
 	for _, x := range list {
 		at[keyOf(x.sheet, x.row, x.col)] = x
 	}
-	book := &gridBook{wb: wb, blocked: e.blocked, text: func(sheet string, row, col int, text string) string {
+	book := &gridBook{wb: wb, text: func(sheet string, row, col int, text string) string {
 		if g := at[keyOf(sheet, row, col)]; g != nil {
 			return calcOf(g)
 		}
@@ -789,6 +785,7 @@ func computeResults(st calcState) (calcResult, error) {
 		return f.stored, f.stored.Kind != grid.Empty && !f.pending
 	}, deadline)
 	j.oneCell = st.oneCell
+	j.blocked = st.blocked
 
 	var unsupported, unprefixed []string
 	left := 0
@@ -892,6 +889,10 @@ func computeResults(st calcState) (calcResult, error) {
 			}
 		}
 		if ok && st.dynamic != nil && st.dynamic(f.sheet, f.row, f.col) {
+			if j.blocked != nil && j.blocked(f) {
+				// Its readers get #SPILL!; whether it still is, its result says.
+				eng.Eval(f.sheet, f.row, f.col, calcOf(f))
+			}
 			if a, done := eng.ArrayOf(f.sheet, f.row, f.col); done {
 				if out.arrays == nil {
 					out.arrays = map[cellKey]spilled{}

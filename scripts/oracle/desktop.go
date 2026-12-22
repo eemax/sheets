@@ -28,6 +28,7 @@ func desktop(args []string) error {
 	fs := flag.NewFlagSet("desktop", flag.ExitOnError)
 	out := fs.String("out", "", "folder for the PDFs, the files Excel saved and report.json")
 	wait := fs.Duration("timeout", 40*time.Second, "give up on a file Excel takes longer over")
+	noPDF := fs.Bool("no-pdf", false, "print nothing: the step that hung Excel twice (docs/excel-oracle.md)")
 	paths := parse(fs, args)
 	files, err := workbooks(paths, "*")
 	if err != nil {
@@ -74,6 +75,9 @@ func desktop(args []string) error {
 		}
 		name := strings.TrimSuffix(filepath.Base(f), filepath.Ext(f))
 		pdf := filepath.Join(*out, name+".pdf")
+		if *noPDF {
+			pdf = ""
+		}
 		saved, _, err := d.Edit(name+".xlsx", data, "", pdf)
 		o := openedAs(f, err)
 		if err == nil {

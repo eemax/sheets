@@ -1,0 +1,5 @@
+# What stands in the way of a #SPILL! Excel itself saved is cleared: the array spills.
+book: scripts/oracle/testdata/saved-spill.xlsx
+
+excel: clear contents range "D3" of s
+sheets: ["clear","BOOK","D3"]

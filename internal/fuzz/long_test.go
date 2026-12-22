@@ -545,8 +545,8 @@ bug broken: rows-delete kinds; repro long 700012; detail holds =#REF! # not a co
 // bug's face must not hide a new one (fuzzer-long's audit, f0.1: a dynamic
 // array set in a batch losing its formula sat among 113 known findings). A
 // finding of a bug fixed since (escape, sort-editors, map-order,
-// table-header-control, stream-note-prefix, sheet-copy-note,
-// table-header-renamed) is a new one
+// table-header-control, stream-note-prefix, sheet-copy-note, spill-overwrites,
+// spill-into-merge, table-header-renamed, intersection-kept) is a new one
 // again: no face left may take it.
 func TestKnownFaces(t *testing.T) {
 	text, err := os.ReadFile("known.txt")
@@ -582,22 +582,22 @@ func TestKnownFaces(t *testing.T) {
 		// A script's column delete (seed 366284).
 		{"script", "kinds", `stream editor: sheet1.xml I3: =IF(N("l")=0,SUM(B2:B9*#REF!)) is stored as a dynamic array, not a legacy array`, script(`ws.getRange("I3").setFormula("=IF(N(\"d\")=0,B2:B4*2)");` + "\n" + `ws.getRange("C:C").delete("Left");`), "script-legacy-dynamic"},
 		{"set", "xml", `stream editor: xl/tables/table1.xml: XML syntax error on line 2: illegal character code U+001F`, plain("set"), ""},
-		{"write", "text", `Data!O3: typed the text "_x0041_", and the cell holds number 18, in the results of the dynamic array at O2:O3`, plain("write"), "spill-overwrites"},
-		{"do", "kinds", `Calc!E3: the edit should leave a dynamic array there, and it holds no formula (it was lost), in the results of the dynamic array at E2:E5`, batch("set 'Calc!E3' '=IF(N(\"d\")=0,SUM(IF(B2:B6>3,B2:B6)))' 'Calc!B7' '=IF(N(\"p\")=0,UPPER(A7))' 'Calc!E2' '=IF(N(\"d\")=0,B2:B5>3)'\n"), "spill-overwrites"},
+		{"write", "text", `Data!O3: typed the text "_x0041_", and the cell holds number 18, in the results of the dynamic array at O2:O3`, plain("write"), ""},
+		{"do", "kinds", `Calc!E3: the edit should leave a dynamic array there, and it holds no formula (it was lost), in the results of the dynamic array at E2:E5`, batch("set 'Calc!E3' '=IF(N(\"d\")=0,SUM(IF(B2:B6>3,B2:B6)))' 'Calc!B7' '=IF(N(\"p\")=0,UPPER(A7))' 'Calc!E2' '=IF(N(\"d\")=0,B2:B5>3)'\n"), ""},
 		{"script", "editors", `Q 2026!C3: stream holds nothing, full holds text "Apple"`, Edit{Class: "script", Args: []string{"script", FileArg, "-e", "const ws = workbook.getWorksheet(\"Q 2026\");\nws.getRange(\"C2\").setFormula(\"=IF(N(\\\"d\\\")=0,A2:A4&\\\"!\\\")\");\nws.getRange(\"C2\").copyFrom(\"A1:C4\");\n"}}, ""},
-		{"write", "text", `Model!F6: typed the text "5 > 3 & 2 < 4", and the cell holds nothing, in the results of the dynamic array at F4:F7`, plain("write"), "spill-overwrites"},
-		{"set", "kinds", `Summary!E3: the edit should leave a plain formula there, and it holds no formula (it was lost), in the results of the dynamic array at E2:E3`, Edit{Class: "set", Args: []string{"set", FileArg, "Summary!E3", `=IF(N("p")=0,COUNTIF(B2:B9,">3"))`, "Summary!E2", `=IF(N("p")=0,'A<B'!B2+1)`}}, "spill-overwrites"},
+		{"write", "text", `Model!F6: typed the text "5 > 3 & 2 < 4", and the cell holds nothing, in the results of the dynamic array at F4:F7`, plain("write"), ""},
+		{"set", "kinds", `Summary!E3: the edit should leave a plain formula there, and it holds no formula (it was lost), in the results of the dynamic array at E2:E3`, Edit{Class: "set", Args: []string{"set", FileArg, "Summary!E3", `=IF(N("p")=0,COUNTIF(B2:B9,">3"))`, "Summary!E2", `=IF(N("p")=0,'A<B'!B2+1)`}}, ""},
 		{"rows-insert", "kinds", `stream editor: sheet2.xml C5: =IF(N("p")=0,Data!A2&"!") is stored as a dynamic array, not a plain formula`, plain("rows-insert"), "insert-turns-dynamic"},
 		{"rows-delete", "kinds", `stream editor: sheet3.xml D2: =IF(N("p")=0,IF(A2="","none",A2)) is stored as a dynamic array, not a plain formula`, plain("rows-delete"), "insert-turns-dynamic"},
 		// A range an aggregate reads (seed 548657).
 		{"rows-insert", "kinds", `stream editor: sheet2.xml C2: =IF(N("p")=0,MIN(C2:E2)) is stored as a dynamic array, not a plain formula`, plain("rows-insert"), "insert-turns-dynamic"},
 		{"cols-delete", "kinds", `stream editor: sheet1.xml I2: =IF(N("p")=0,COUNTIF(B2:B9,">3")) is stored as a dynamic array, not a plain formula`, plain("cols-delete"), "insert-turns-dynamic"},
-		{"set", "text", `Data!U3: typed the text "N/A", and the cell holds text "R&D!", in the results of the dynamic array at U2:U4`, plain("set"), "spill-overwrites"},
-		{"set", "reach", `Data!M3: outside the edit's reach, it held number 2 shown as #,##0_);(#,##0), and is shown as General now, in the results of the dynamic array at M2:M3`, plain("set"), "spill-overwrites"},
+		{"set", "text", `Data!U3: typed the text "N/A", and the cell holds text "R&D!", in the results of the dynamic array at U2:U4`, plain("set"), ""},
+		{"set", "reach", `Data!M3: outside the edit's reach, it held number 2 shown as #,##0_);(#,##0), and is shown as General now, in the results of the dynamic array at M2:M3`, plain("set"), ""},
 		{"set", "reach", `Data!M3: outside the edit's reach, it held number 2 shown as #,##0_);(#,##0), and is shown as General now`, plain("set"), ""},
 		{"set", "reach", `Data!M3: outside the edit's reach, it held number 2 shown as General, and is shown as 0.00 now, in the results of the dynamic array at M2:M3`, plain("set"), ""},
 		// A text with a quote in it, quoted as Go quotes it (seed 402252).
-		{"write", "text", `Data!U3: typed the text "say \"hi\"", and the cell holds text "Fig!", in the results of the dynamic array at U2:U4`, plain("write"), "spill-overwrites"},
+		{"write", "text", `Data!U3: typed the text "say \"hi\"", and the cell holds text "Fig!", in the results of the dynamic array at U2:U4`, plain("write"), ""},
 		{"write", "text", `Data!I2: typed the text "say \"_x005F_x0041_\"", and the cell holds text "say \"_x005FA\""`, plain("write"), ""},
 		{"replace", "reach", `Data!E1: outside the edit's reach, it held text "say \"hi\"", and holds text "Column5" now`, plain("replace"), ""},
 		{"replace", "reach", `Data!E1: outside the edit's reach, it held text "1200", and holds text "Column5" now`, plain("replace"), ""},
@@ -631,9 +631,9 @@ func TestKnownFaces(t *testing.T) {
 		{"set", "editors", `Data!the streaming editor's file holds note D1 "check this" "\"check this\" false" "" "", the full editor's does not`, plain("set"), ""},
 		{"rows-insert", "editors", `Data!the full editor's file holds note B4 "check this" "\"check this\" false" "" "", the streaming editor's does not`, plain("rows-insert"), ""},
 		// A dynamic array spilling over a merge replaces the merge's text.
-		{"set", "reach", `Data!A18: outside the edit's reach, it held text "Remarks", and holds boolean false now`, plain("set"), "spill-into-merge"},
-		{"write", "reach", `Data!A17: outside the edit's reach, it held text "Remarks", and holds text "ÅÄÖ 日本語" now`, plain("write"), "spill-into-merge"},
-		{"do", "reach", `Data!A12: outside the edit's reach, it held text "Remarks", and holds number 60 now`, plain("do"), "spill-into-merge"},
+		{"set", "reach", `Data!A18: outside the edit's reach, it held text "Remarks", and holds boolean false now`, plain("set"), ""},
+		{"write", "reach", `Data!A17: outside the edit's reach, it held text "Remarks", and holds text "ÅÄÖ 日本語" now`, plain("write"), ""},
+		{"do", "reach", `Data!A12: outside the edit's reach, it held text "Remarks", and holds number 60 now`, plain("do"), ""},
 		{"set", "reach", `Data!A18: outside the edit's reach, it held text "Apple", and holds boolean false now`, plain("set"), ""},
 		{"set", "reach", `Data!B18: outside the edit's reach, it held text "Remarks", and holds boolean false now`, plain("set"), ""},
 		// A paste over arrays in a batch (a copy line), seed 2394518.

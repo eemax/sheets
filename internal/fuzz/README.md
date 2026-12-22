@@ -444,6 +444,17 @@ They judge files, never a command's output text.
    computed again is the same in both, and changed nothing, so no other
    invariant sees it.
 
+9. **opens:** nothing in a saved file is what Excel was seen to refuse a file
+   for (`xlsx.Refusals`, the guard's own list, asked of the file as it lies).
+10. **spill:** where a dynamic array shows `#SPILL!`, something a person can see
+   stands in its way: a value, a formula, merged cells or the sheet's edge. Its
+   size is the engine's, over the results stored. A cell of empty text is not
+   seen, so one left behind is a finding, and so is a `#SPILL!` that outlived
+   what blocked it. The log counts the arrays judged. Edits at random hardly
+   ever type an array, block it and free it in turn, so some `do` batches do
+   just that (`blockAndFree`), with a value or a merge in the way, and empty
+   texts in half of the arrays.
+
 What edits do to tables and names is part of **reach** (`tables.go`): rows typed
 below a table join it, headers typed beside it add columns, calculated columns
 fill new rows and their formulas move with the lines, formulas over a whole
@@ -665,6 +676,10 @@ There are 40 small workbooks, about 354 KB in all, in `testdata/pool/`:
   header row, a first column, both, or a few rows and columns, 3 with rows only,
   3 with columns only and 11 with both: the pool held none, and every rows or
   columns insert or delete in the default mode ran with no split to move;
+- Excel's **list of formula cells** (`calcChain`) in 20 files (`fuzzgen.py
+  --chains`): every workbook with formulas Excel saved has one, neither producer
+  writes it, and Excel refuses a file whose list names a cell without a formula.
+  The pool held none, and a streamed edit that broke the list went unseen;
 - an Excel table in 19 of the files: over the data (A1:G, 9 files; sheets
   does not move cells into, out of or within a table, so the cells the
   formulas read cannot be moved there), or in a block of its own (W1:Y5,
@@ -685,7 +700,7 @@ results of every type but an error, and the edits add the rest.
 
 To regenerate the pool:
 
-    uv run --with openpyxl==3.1.5 --with xlsxwriter==3.3.1 python scripts/fuzzgen.py --notes --panes internal/fuzz/testdata
+    uv run --with openpyxl==3.1.5 --with xlsxwriter==3.3.1 python scripts/fuzzgen.py --notes --panes --chains internal/fuzz/testdata
 
 - **The versions are pinned:** a newer release may write other bytes, which
   would change every edit each seed makes and need `known.txt` made again.
@@ -755,9 +770,10 @@ sequence's seed (`move kinds 100037`).
   sequences it made in full without making them (fixed), and never fails on
   them.
 - **Fixed on 2026-12-22, their lines gone:** `escape`, `sort-editors`,
-  `map-order`, `table-header-control`, `stream-note-prefix` and
-  `sheet-copy-note`. What this file says of them below is how they were found;
-  their tests are in `internal/xlsx/known_fixes_test.go`. The default mode
+  `map-order`, `table-header-control`, `stream-note-prefix`,
+  `sheet-copy-note`, `spill-overwrites` and `spill-into-merge`. What this file says of them below is how they were found;
+  their tests are in `internal/xlsx/known_fixes_test.go` and, for the last two,
+  the cases of `internal/cli/testdata/excel-edits`. The default mode
   finds nothing now, and `known.txt` names bugs only by long mode's faces.
 
 Findings on the code this was built on (99ba275), 34 in all:

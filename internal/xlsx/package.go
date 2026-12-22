@@ -412,7 +412,16 @@ func serialize(f *excelize.File, pt *patches) ([]byte, error) {
 
 	var out bytes.Buffer
 	zw := zip.NewWriter(&out)
+	chain, chainRels := p.chainPart()
 	for _, zp := range list {
+		if chain != "" {
+			switch strings.ToLower(zp.name) {
+			case chain:
+				continue // Excel makes it again (chain.go)
+			case contentTypes, chainRels:
+				zp.data = withoutChain(zp.data)
+			}
+		}
 		w, err := zw.CreateHeader(&zip.FileHeader{Name: zp.name, Method: zip.Deflate})
 		if err != nil {
 			return nil, err

@@ -31,10 +31,13 @@ import (
 // Save writes the workbook, or with dryRun only works out the outcome.
 func (s *StreamEditor) Save(dryRun bool) error {
 	buf, err := s.Render()
-	if err != nil || dryRun {
+	if err != nil {
 		return err
 	}
-	return writeAtomic(s.path, buf)
+	if dryRun {
+		return wouldSave(s.path, buf, s.texts)
+	}
+	return writeKnown(s.path, buf, s.texts)
 }
 
 // Render works out the file as saved.
@@ -174,6 +177,7 @@ func (s *StreamEditor) render() ([]byte, error) {
 	sums := map[string][32]byte{}
 	customPart, hasCustom := s.customProps()
 
+	s.texts = map[uint32][]byte{}
 	var out bytes.Buffer
 	zw := zip.NewWriter(&out)
 	zw.RegisterCompressor(zip.Deflate, func(w io.Writer) (io.WriteCloser, error) { return flate.NewWriter(w, flate.BestSpeed) })
@@ -185,9 +189,13 @@ func (s *StreamEditor) render() ([]byte, error) {
 		_, err = w.Write(b)
 		return err
 	}
+	chain, chainRels := s.p.chainPart()
 	for _, zf := range s.zr.File {
 		name := zf.Name
 		lower := strings.ToLower(name)
+		if chain != "" && lower == chain {
+			continue // Excel makes it again (chain.go)
+		}
 		if hasCustom && lower == strings.ToLower(customPart) {
 			continue // written last, with the stamp
 		}
@@ -244,13 +252,22 @@ func (s *StreamEditor) render() ([]byte, error) {
 			if err != nil {
 				return nil, err
 			}
-			w, err := zw.CreateHeader(&zip.FileHeader{Name: name, Method: zip.Deflate})
+			fh := &zip.FileHeader{Name: name, Method: zip.Deflate}
+			w, err := zw.CreateHeader(fh)
 			if err != nil {
 				r.Close()
 				return nil, err
 			}
 			h := sha256.New()
-			err = rewriteSheet(r, io.MultiWriter(w, h), job)
+			// What is read and written is kept for the guard, when it is large.
+			var in io.Reader = r
+			to := []io.Writer{w, h}
+			if n := zf.UncompressedSize64; n > 1<<20 && n < 1<<28 {
+				was, now := bytes.NewBuffer(make([]byte, 0, n)), bytes.NewBuffer(make([]byte, 0, n+n/16))
+				in, to = io.TeeReader(r, was), append(to, now)
+				defer func() { s.texts[zf.CRC32], s.texts[fh.CRC32] = was.Bytes(), now.Bytes() }()
+			}
+			err = rewriteSheet(in, io.MultiWriter(to...), job)
 			r.Close()
 			if err != nil {
 				return nil, fmt.Errorf("writing sheet %q: %w", sheet, err)
@@ -277,6 +294,15 @@ func (s *StreamEditor) render() ([]byte, error) {
 			change = addCustomType
 		case !hasCustom && name == "_rels/.rels":
 			change = addCustomRel
+		}
+		if chain != "" && (lower == contentTypes || lower == chainRels) {
+			and := change
+			change = func(b []byte) []byte {
+				if and != nil {
+					b = and(b)
+				}
+				return withoutChain(b)
+			}
 		}
 		if change == nil && !isValue[lower] {
 			if err := copyRaw(zw, zf); err != nil {

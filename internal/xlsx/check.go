@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -64,6 +65,11 @@ type CheckResult struct {
 	// changes nothing).
 	Before, After *grid.Workbook
 	Warnings      []string
+	// Refused is what Excel refuses the file for (see opens.go).
+	// Restored are the errors a fix stores as Excel does.
+	Refused, Restored []Refusal
+	// Left are those the file has with the fix made.
+	Left []Refusal
 	// FixError says why the fix could not be worked out ("" when it
 	// could); nothing comes of it then.
 	FixError string
@@ -150,8 +156,11 @@ func CheckResults(path string, data []byte, opts CheckOptions) (*CheckResult, er
 	if res.Vouched > 0 {
 		compare(before, res, opts.Compare)
 	}
+	if res.Refused, err = Refusals(data); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
 	if res.Missing+res.Stale == 0 {
-		return res, nil
+		return res, res.restoreErrors(data)
 	}
 	if opts.Budget > 0 {
 		defer func(b time.Duration) { recalcBudget = b }(recalcBudget)
@@ -171,7 +180,52 @@ func CheckResults(path string, data []byte, opts CheckOptions) (*CheckResult, er
 		res.Changes, res.Unknown, res.Skipped, res.Confirmed, res.Data, res.After = nil, nil, nil, 0, nil, before
 		res.FixError = err.Error()
 	}
-	return res, nil
+	return res, res.restoreErrors(data)
+}
+
+// restoreErrors has the fix store the errors stored as they are as Excel
+// stores them. What the file holds reads the same.
+func (res *CheckResult) restoreErrors(data []byte) error {
+	if res.Data != nil {
+		data = res.Data
+	}
+	o, err := openPackage(data)
+	if err != nil {
+		return err
+	}
+	seen := map[string]seenPart{}
+	has := o.refusals(seen) // those the file had, and those its results computed now are
+	res.Left = has
+	for _, r := range res.Refused { // the editor that made the fix leaves the list out
+		if r.kind == "chain" && !slices.ContainsFunc(has, func(h Refusal) bool { return h.kind == "chain" }) {
+			res.Restored = append(res.Restored, r)
+		}
+	}
+	if !slices.ContainsFunc(has, Refusal.Fixable) {
+		return nil
+	}
+	fixed, left, err := storeErrors(data, o, has, seen)
+	if err != nil {
+		return err
+	}
+	res.Left = left
+	for i, r := range res.Refused {
+		if !r.Fixable() {
+			continue
+		}
+		at := slices.IndexFunc(left, func(l Refusal) bool { return l.kind == r.kind && l.Where == r.Where })
+		if at < 0 {
+			res.Restored = append(res.Restored, r)
+		} else {
+			res.Refused[i].Do = left[at].Do
+		}
+	}
+	after, err := ReadBytes(fixed)
+	if err != nil {
+		return err
+	}
+	res.Data, res.After = fixed, after
+	return nil
 }
 
 // brokenPromise is a fix that would change what it must not.
@@ -540,6 +594,13 @@ func compare(wb *grid.Workbook, res *CheckResult, budget time.Duration) {
 				ok = false // it reads a date written as text, in the 1904 system
 			}
 			if _, _, _, array := book.ArrayAt(s.Name, r, col); array {
+				if a, done := eng.ArrayOf(s.Name, r, col); done && ok && cell.Kind == grid.Error && cell.Text == engine.ErrSpill && a.Rows*a.Cols > 1 {
+					// Its result, and whether it has room.
+					here := grid.Range{R1: r, C1: col, R2: r, C2: col}
+					if blocked, _ := spillBlocked(s, grid.Range{R1: r, C1: col, R2: r + a.Rows - 1, C2: col + a.Cols - 1}, here, r, col); blocked {
+						v = engine.Value{Kind: engine.Error, Str: engine.ErrSpill}
+					}
+				}
 				eng.Reset() // its array would stand in for the results Excel stored
 			}
 			if !ok || v.Kind == engine.Error && (v.Str == engine.ErrUnsupported || v.Str == engine.ErrCycle) {

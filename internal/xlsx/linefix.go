@@ -378,12 +378,12 @@ func markPlain(b []byte, plain int) ([]byte, bool) {
 			i = len(b)
 		case bytes.HasPrefix(tag, []byte("<row")):
 			col, whole = 0, 0
-			if v := tagAttr(tag, " customFormat"); v == "1" || v == "true" {
+			if v := tagText(tag, " customFormat"); v == "1" || v == "true" {
 				whole = tagNumber(tag, " s")
 			}
 		case bytes.HasPrefix(tag, []byte("<c ")) || bytes.HasPrefix(tag, []byte("<c>")):
 			col++
-			if _, c, ok := grid.ParseCell(tagAttr(tag, " r")); ok {
+			if _, c, ok := grid.ParseCell(tagText(tag, " r")); ok {
 				col = c
 			}
 			if tagNumber(tag, " s") != 0 || whole == 0 && look.col(col) == 0 {

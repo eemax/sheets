@@ -1,0 +1,5 @@
+# The row of what stands in the way of a #SPILL! Excel itself saved is deleted: the array spills.
+book: scripts/oracle/testdata/saved-spill.xlsx
+
+excel: delete range (entire row of range "A3" of s) shift shift up
+sheets: ["rows","delete","BOOK","3"]

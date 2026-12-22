@@ -277,6 +277,11 @@ func (e *Editor) put(sheet string, row, col int, h *taken, text string, what pas
 			return err
 		}
 		delete(e.patches.errorCells[sheet], cell)
+		if text != "" || h.cell.Kind != grid.Empty {
+			if err := e.yieldSpill(sheet, row, col); err != nil {
+				return err
+			}
+		}
 		var err error
 		switch {
 		case text != "" && h.array:
@@ -624,15 +629,17 @@ func (e *Editor) clearFormats(sheet string, r grid.Range) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	var gone []grid.Range
 	for _, m := range ms {
 		mr, err := grid.ParseRange(m.GetStartAxis() + ":" + m.GetEndAxis())
 		if err == nil && !mr.Intersect(r).Empty() {
 			if err := e.f.UnmergeCell(sheet, m.GetStartAxis(), m.GetEndAxis()); err != nil {
 				return nil, err
 			}
-			e.dropMerges()
+			gone = append(gone, mr)
 		}
 	}
+	e.mergesChanged(sheet, gone...)
 	cfs, err := e.CondFormats(sheet)
 	if err != nil {
 		return nil, err
@@ -1005,15 +1012,17 @@ func (e *Editor) unmergeIn(sheet string, r grid.Range) error {
 	if err != nil {
 		return err
 	}
+	var gone []grid.Range
 	for _, m := range ms {
 		mr, err := grid.ParseRange(m.GetStartAxis() + ":" + m.GetEndAxis())
 		if err == nil && within([]grid.Range{mr}, r) {
 			if err := e.f.UnmergeCell(sheet, m.GetStartAxis(), m.GetEndAxis()); err != nil {
 				return err
 			}
-			e.dropMerges()
+			gone = append(gone, mr)
 		}
 	}
+	e.mergesChanged(sheet, gone...)
 	return nil
 }
 

@@ -217,7 +217,7 @@ func (p *pkg) stamped() *stamp {
 }
 
 var (
-	valueElem = regexp.MustCompile(`(?s)<v>.*?</v>|<v\s*/>`)
+	valueElem = regexp.MustCompile(`(?s)<v\s*/>|<v(?:\s[^>]*)?>.*?</v>`)
 	typeAttr  = regexp.MustCompile(`\st="[^"]*"`)
 	formulaEl = regexp.MustCompile(`(?s)<f\b[^>]*/>|<f\b[^>]*>.*?</f>`)
 	arrayType = regexp.MustCompile(`^<f\b[^>]*\st="array"`)
@@ -230,6 +230,7 @@ var (
 func rewriteCells(b []byte, want func(ref string) bool, fn func(cell []byte, ref string) []byte) []byte {
 	var out []byte
 	last, i := 0, 0
+	var place cellCounter
 	for {
 		j := bytes.Index(b[i:], []byte("<c"))
 		if j < 0 {
@@ -255,6 +256,8 @@ func rewriteCells(b []byte, want func(ref string) bool, fn func(cell []byte, ref
 			if z := bytes.IndexByte(tag[a+4:], '"'); z >= 0 {
 				ref = string(tag[a+4 : a+4+z])
 			}
+		} else {
+			ref = place.of(b, start)
 		}
 		close := bytes.Index(b[tagEnd:], []byte("</c>"))
 		if close < 0 {
@@ -274,6 +277,46 @@ func rewriteCells(b []byte, want func(ref string) bool, fn func(cell []byte, ref
 	}
 	return append(out, b[last:]...)
 }
+
+// cellCounter gives the place of cells that do not say theirs: next to the
+// one before, in the row after the one before, as Excel counts them.
+type cellCounter struct{ at, row, col int }
+
+// of is the place of the cell whose tag opens at start, past those asked
+// before.
+func (p *cellCounter) of(b []byte, start int) string {
+	for p.at <= start {
+		k := bytes.IndexByte(b[p.at:], '<')
+		if k < 0 {
+			break
+		}
+		p.at += k
+		e := bytes.IndexByte(b[p.at:], '>')
+		if e < 0 {
+			break
+		}
+		tag := b[p.at : p.at+e+1]
+		p.at += e + 1
+		if len(tag) < 3 {
+			continue
+		}
+		switch at, says := tagAttr(tag, "r"); {
+		case bytes.HasPrefix(tag, []byte("<row")) && (len(tag) == 5 || !isLetter(tag[4])):
+			p.row, p.col = p.row+1, 0
+			if n, err := strconv.Atoi(at); says && err == nil {
+				p.row = n
+			}
+		case tag[1] == 'c' && !isLetter(tag[2]):
+			p.col++
+			if _, c, ok := grid.ParseCell(at); says && ok {
+				p.col = c
+			}
+		}
+	}
+	return grid.CellName(p.row, p.col)
+}
+
+func isLetter(c byte) bool { return c|0x20 >= 'a' && c|0x20 <= 'z' }
 
 // storeResults writes formula results into a worksheet part: res maps a
 // cell to its result, an Empty one meaning none. The other cells of an
@@ -311,7 +354,7 @@ func storeResults(b []byte, res map[string]grid.Cell) []byte {
 		}
 		head := m[:bytes.IndexByte(m, '>')+1]
 		body := m[len(head) : len(m)-len("</c>")]
-		return append(append(typeAttr.ReplaceAll(head, nil), valueElem.ReplaceAll(body, nil)...), "</c>"...)
+		return append(append(vmAttr.ReplaceAll(typeAttr.ReplaceAll(head, nil), nil), valueElem.ReplaceAll(body, nil)...), "</c>"...)
 	})
 }
 
@@ -336,7 +379,7 @@ func storeResult(m []byte, v grid.Cell) ([]byte, *grid.Range) {
 		}
 	}
 	rest := valueElem.ReplaceAll(bytes.Replace(body, f, nil, 1), nil)
-	head = typeAttr.ReplaceAll(head, nil)
+	head = vmAttr.ReplaceAll(typeAttr.ReplaceAll(head, nil), nil)
 	typ, val := "", ""
 	switch v.Kind {
 	case grid.Number:

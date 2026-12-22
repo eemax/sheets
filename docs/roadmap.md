@@ -31,6 +31,7 @@ Wave 2 is revised (2026-11-18, from the review of sheets in
 | WP-10 | Skill and docs for the new position | beyond this run | planned |
 | WP-13 | Fix: render computes what read calls unknown; dates written into narrow columns show ######## | — | planned |
 | WP-07b | Excel check: the pack opened by real Excel | — | done, but for the new features' file and what needs a click ([excel-pack.md](../evals/results/excel-pack.md)) |
+| WP-19 | Excel opens everything sheets saves: a guard on every save, the newer errors stored and read as Excel does, formulas it cannot load refused | — | done ([excel-findings.md](excel-findings.md), part 1) |
 | WP-11 | An Excel oracle: real Excel computing, through Microsoft Graph and on the desktop | — | done ([excel-oracle.md](excel-oracle.md)); its findings are packages to cut ([excel-findings.md](excel-findings.md)) |
 
 **Order of wave 2:** A and E first, in parallel. Then B and C. D builds
@@ -60,13 +61,14 @@ labelled `repo:sheets`):
 - **The fuzzer's known bugs.** Its last long run (seed 2721491, 20
   minutes, [internal/fuzz/README.md](../internal/fuzz/README.md)) made
   874 findings in 55,712 edits, **156.9 per 10,000, 0 new**, all from
-  bugs `internal/fuzz/known.txt` named then, 14 of them. Eight are fixed
+  bugs `internal/fuzz/known.txt` named then, 14 of them. Ten are fixed
   since (2026-12-22): `escape`, `sort-editors`, `map-order`,
   `table-header-control`, `stream-note-prefix`, `sheet-copy-note`,
-  `table-header-renamed` and `intersection-kept`. **Five are left to fix:**
-  `script-legacy-dynamic`, `spill-overwrites`, `insert-turns-dynamic`,
-  `full-keeps-array-metadata` and `spill-into-merge`. The sixth it still names, `replace-loses-kind`, is
-  no bug: Excel does the same, so its line is to be dropped.
+  `spill-overwrites`, `spill-into-merge`, `table-header-renamed` and
+  `intersection-kept`. **Three are left to fix:** `script-legacy-dynamic`,
+  `insert-turns-dynamic` and `full-keeps-array-metadata`. The fourth it still
+  names, `replace-loses-kind`, is no bug: Excel does the same, so its line is to
+  be dropped.
 - **`check --against`, report-regress f3.1 to f3.5:** the cases where
   pairing two versions by their contents alone guesses wrong (rows
   typed over, cleared or removed at a table's end). Next step: when
@@ -85,10 +87,10 @@ labelled `repo:sheets`):
 [excel-findings.md](excel-findings.md) ranks what differs and proposes the
 packages, in this order:
 
-1. **Excel opens everything sheets saves:** three causes left of six, two of them
-   files Excel calls corrupt.
-2. **Edits as Excel makes them:** the 5 left of the fuzzer's 14 bugs, each with
-   Excel's result recorded (8 are fixed; `replace-loses-kind` is no bug).
+1. **Excel opens everything sheets saves:** done (2026-12-22). A guard on every
+   save holds it, and `check` finds what Excel refuses in others' files.
+2. **Edits as Excel makes them:** the 3 left of the fuzzer's 14 bugs, each with
+   Excel's result recorded (10 are fixed; `replace-loses-kind` is no bug).
 3. **The engine's formulas:** done 2026-12-22. Two causes stay, on purpose; the
    corpus has no formula wrong and 394 unknown, of 1,097.
 

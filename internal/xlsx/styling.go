@@ -66,6 +66,9 @@ func (e *Editor) Style(sheet string, r grid.Range, l *Look) (StyleResult, error)
 	if err != nil {
 		return StyleResult{}, err
 	}
+	if l.Merge != nil {
+		e.mergesChanged(sheet, at)
+	}
 	res := StyleResult{Range: grid.FormatRef(sheet, at), Notes: st.Notes()[before:]}
 	// Merges stay through fmt on their own.
 	var kept []string

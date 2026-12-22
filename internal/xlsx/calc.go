@@ -91,6 +91,31 @@ func (c *calc) analyse() {
 	c.j = newJudge(eng, g, rs, ty, pending, plan, func(f *formulaAt) (grid.Cell, bool) {
 		return f.stored, f.stored.Kind != grid.Empty && !f.pending
 	}, time.Now().Add(24*time.Hour))
+	// A dynamic array whose result finds no room shows #SPILL!, and what
+	// reads it reads that.
+	seen := map[*formulaAt]bool{}
+	c.j.blocked = func(f *formulaAt) bool {
+		if b, ok := seen[f]; ok || !f.pending {
+			return b
+		}
+		seen[f] = false // while it is worked out
+		s := c.wb.Sheet(f.sheet)
+		if s == nil || c.j.cycle[f] {
+			return false
+		}
+		if _, legacy := legacyArray(s, f.row, f.col); legacy {
+			return false
+		}
+		_, _, fill, ok := book.ArrayAt(f.sheet, f.row, f.col)
+		if !ok || fill.R1 != f.row || fill.C1 != f.col {
+			return false
+		}
+		eng.Eval(f.sheet, f.row, f.col, calcOf(f))
+		if a, done := eng.ArrayOf(f.sheet, f.row, f.col); done && a.Rows*a.Cols > 1 {
+			seen[f], _ = spillBlocked(s, grid.Range{R1: f.row, C1: f.col, R2: f.row + a.Rows - 1, C2: f.col + a.Cols - 1}, grid.Range(fill), f.row, f.col)
+		}
+		return seen[f]
+	}
 	c.j.oneCell = func(sheet string, row, col int) bool {
 		s := c.wb.Sheet(sheet)
 		if s == nil {

@@ -12,6 +12,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -299,5 +300,89 @@ func Broken(data []byte) string {
 			}
 		}
 	}
+	if why := badChain(z); why != "" {
+		return why
+	}
 	return refusal(data)
+}
+
+// badChain says what is wrong with the list of formula cells (calcChain): it
+// may name cells with a formula and those an array fills, and must name one.
+func badChain(z *zip.Reader) string {
+	decode := func(name string, v any) bool {
+		r, err := z.Open(name)
+		if err != nil {
+			return false
+		}
+		defer r.Close()
+		return xml.NewDecoder(r).Decode(v) == nil
+	}
+	var chain struct {
+		C []struct {
+			R string `xml:"r,attr"`
+			I string `xml:"i,attr"`
+		} `xml:"c"`
+	}
+	if !decode("xl/calcChain.xml", &chain) {
+		return ""
+	}
+	if len(chain.C) == 0 {
+		return "calcChain is empty"
+	}
+	var book struct {
+		Sheets []struct {
+			ID  string `xml:"sheetId,attr"`
+			Rel string `xml:"http://schemas.openxmlformats.org/officeDocument/2006/relationships id,attr"`
+		} `xml:"sheets>sheet"`
+	}
+	var rels struct {
+		R []struct {
+			ID     string `xml:"Id,attr"`
+			Target string `xml:"Target,attr"`
+		} `xml:"Relationship"`
+	}
+	if !decode("xl/workbook.xml", &book) || !decode("xl/_rels/workbook.xml.rels", &rels) {
+		return ""
+	}
+	at := map[string]string{}
+	for _, r := range rels.R {
+		at[r.ID] = path.Join("xl", r.Target)
+		if strings.HasPrefix(r.Target, "/") {
+			at[r.ID] = r.Target[1:]
+		}
+	}
+	formulas := map[string]bool{} // "<sheetId>!<cell>"
+	var arrays []func(id string, row, col int) bool
+	for _, sh := range book.Sheets {
+		var ws struct {
+			C []struct {
+				R string `xml:"r,attr"`
+				F *struct {
+					T   string `xml:"t,attr"`
+					Ref string `xml:"ref,attr"`
+				} `xml:"f"`
+			} `xml:"sheetData>row>c"`
+		}
+		decode(at[sh.Rel], &ws)
+		for _, c := range ws.C {
+			if c.F == nil {
+				continue
+			}
+			formulas[sh.ID+"!"+c.R] = true
+			if rg, err := grid.ParseRange(c.F.Ref); err == nil && (c.F.T == "array" || c.F.T == "dataTable") {
+				arrays = append(arrays, func(id string, row, col int) bool { return id == sh.ID && rg.Contains(row, col) })
+			}
+		}
+	}
+	id := ""
+	for _, c := range chain.C {
+		if c.I != "" {
+			id = c.I
+		}
+		row, col, _ := grid.ParseCell(c.R)
+		if !formulas[id+"!"+c.R] && !slices.ContainsFunc(arrays, func(in func(string, int, int) bool) bool { return in(id, row, col) }) {
+			return "calcChain names " + c.R + " of sheet " + id + ", which holds no formula"
+		}
+	}
+	return ""
 }
