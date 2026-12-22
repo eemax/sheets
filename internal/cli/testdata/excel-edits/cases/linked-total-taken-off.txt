@@ -1,0 +1,7 @@
+# The total row a table came with, taken off: a sparkline of it is left empty, one in it goes, and a shape shows #REF!.
+book: internal/cli/testdata/excel-edits/books/linked.xlsx
+show: tables
+show: linked
+excel: set v to worksheet "V" of wb
+excel: set total of list object 1 of v to false
+sheets: ["table", "total", "BOOK", "Alone", "--off"]

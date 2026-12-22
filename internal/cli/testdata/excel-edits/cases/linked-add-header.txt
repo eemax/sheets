@@ -1,0 +1,12 @@
+# A table made of cells without headers: a header row goes in above them. (Written out for Excel, whose scripts cannot say "no headers": cells put in, named, and a table made.)
+book: internal/cli/testdata/excel-edits/books/linked.xlsx
+show: tables
+show: linked
+excel: set n to worksheet "N" of wb
+excel: insert into range (range "A1:C1" of n) shift shift down
+excel: set value of range "A1" of n to "Column1"
+excel: set value of range "B1" of n to "Column2"
+excel: set value of range "C1" of n to "Column3"
+excel: make new list object at n with properties {range object:range "A1:C6" of n}
+excel: set name of list object 1 of n to "Raw"
+sheets: ["table", "add", "BOOK", "N!A1:C5", "--no-header", "--name", "Raw"]

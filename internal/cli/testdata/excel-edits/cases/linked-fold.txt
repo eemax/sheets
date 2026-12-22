@@ -1,0 +1,8 @@
+# The same, folded only.
+book: internal/cli/testdata/excel-edits/books/linked.xlsx
+show: tables
+show: linked
+excel: set f to worksheet "F" of wb
+excel: group (range "2:5" of f)
+excel: show levels (outline object of f) row levels 1
+sheets: ["rows", "group", "BOOK", "F!2:5", "--fold"]

@@ -1,0 +1,7 @@
+# The same, a column left out of a table.
+book: internal/cli/testdata/excel-edits/books/linked.xlsx
+show: tables
+show: linked
+excel: set t to worksheet "T" of wb
+excel: resize (list object 1 of t) range (range "B1:D6" of t)
+sheets: ["table", "resize", "BOOK", "Sales", "B1:D6"]

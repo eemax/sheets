@@ -1,0 +1,7 @@
+# A table renamed.
+book: internal/cli/testdata/excel-edits/books/linked.xlsx
+show: tables
+show: linked
+excel: set t to worksheet "T" of wb
+excel: set name of list object 1 of t to "Deals"
+sheets: ["table", "rename", "BOOK", "Sales", "Deals"]

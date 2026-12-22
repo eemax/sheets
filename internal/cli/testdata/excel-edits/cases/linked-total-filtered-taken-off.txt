@@ -1,0 +1,9 @@
+# The same, the total row taken off again.
+book: internal/cli/testdata/excel-edits/books/linked.xlsx
+show: tables
+show: linked
+excel: set g to worksheet "G" of wb
+excel: set total of list object 1 of g to true
+excel: set total of list object 1 of g to false
+sheets: ["table", "total", "BOOK", "Full"]
+sheets: ["table", "total", "BOOK", "Full", "--off"]

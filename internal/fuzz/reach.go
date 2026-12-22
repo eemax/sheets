@@ -148,6 +148,8 @@ type reach struct {
 //     sideways, and a reference wholly within those rows follows as for 'l'.
 //     Without cols, a row of cells put in or taken out in columns c1..c2 alone
 //     (a table's total row, a header row it gets): the cells below move;
+//   - 't', the total row (at) of a table resized, which goes n rows down over
+//     empty cells of its columns (c1..c2), those moving up a row;
 //   - 'g', n rows added below the last row of an Excel table (at), whose data
 //     starts at row r1, over columns c1..c2: a range over the whole of one of
 //     its columns, or of several, takes them in, but a running one ($B$2:B9);
@@ -170,12 +172,15 @@ type xform struct {
 	// $B$2:B5).
 	top []grid.Range
 	// still: what is rewritten is a defined name or a validation's formula, which
-	// take in no row a table gets.
+	// take in no row appended to a table, or a rule's of another sheet, which
+	// take in none at all.
 	still bool
 	// loose, of a 'g': a chart's range, or a rule's, that ends at the table's
 	// last row takes the rows in wherever it starts.
 	loose bool
-	// exact, of a 'g': the table was resized, which takes in no rule's cells.
+	// exact, of a 'g': the table was resized, which takes in no rule's cells,
+	// and is taken in by names and by running ranges too, but for those of the
+	// formulas in it (src).
 	exact bool
 }
 
@@ -882,9 +887,36 @@ func (x xform) apply(r fref) fref {
 		}
 	case 'g': // or rows left it (table resize), n below 0
 		if !x.still && r.sheet == x.sheet && r.rng && r.b.r == x.at && min(r.a.c, r.b.c) >= x.c1 && max(r.a.c, r.b.c) <= x.c2 &&
-			(r.a.r <= x.r1 && !(r.a.rAbs && !r.b.rAbs) || x.loose && r.a.r <= x.at) {
+			(r.a.r <= x.r1 && (x.exact || !(r.a.rAbs && !r.b.rAbs)) || x.loose && r.a.r <= x.at) {
 			r.b.r += x.n
 		}
+	case 't': // a resized table's total row, at, n rows down over empty cells
+		if rg := r.span(); r.sheet != x.sheet || r.whole || rg.C1 < x.c1 || rg.C2 > x.c2 {
+			return r
+		}
+		to := x.at + x.n
+		row := func(p int) int {
+			switch {
+			case p == x.at:
+				return to
+			case p > x.at && p <= to:
+				return p - 1
+			}
+			return p
+		}
+		if !r.rng {
+			r.a.r = row(r.a.r)
+			return r
+		}
+		top, end := &r.a.r, &r.b.r
+		if *top > *end {
+			top, end = end, top
+		}
+		if !(*top <= x.at && *end == to) {
+			*end = row(*end)
+		}
+		*top = row(*top)
+		*end = max(*end, *top)
 	case 'u':
 		if !r.a.rAbs {
 			r.a.r -= x.n
@@ -964,10 +996,16 @@ func sameRef(a, b fref) bool {
 // shifted checks a formula outside the reach against what the edit's
 // rewrites (rc.xforms) make of it: its text, but for its references, as
 // before; and each reference where the shifts put it (home and now are the
-// formula's sheet before and now). It returns the formula the shifts give,
-// and false when the formula saved is another.
-func (rc *reach) shifted(before, after, home, now string, name func(k string) string) (string, bool) {
-	return rc.shiftedBy(rc.xforms, before, after, home, now, name)
+// formula's sheet before and now, p its cell now). It returns the formula the
+// shifts give, and false when the formula saved is another.
+func (rc *reach) shifted(before, after, home, now string, p [2]int, name func(k string) string) (string, bool) {
+	xs := slices.Clone(rc.xforms)
+	for i, x := range xs {
+		if x.kind == 'g' && x.sheet == now && x.src.Contains(p[0], p[1]) {
+			xs[i].exact = false
+		}
+	}
+	return rc.shiftedBy(xs, before, after, home, now, name)
 }
 
 // wholeCut tells whether a formula reads whole columns (SUM(E:E)) of a sheet the
@@ -1144,11 +1182,12 @@ func (rc *reach) checkNames(after *grid.Workbook, display func(k string) string)
 		}
 		return n.Name + " (of " + n.Scope + ")"
 	}
-	// A name over a table's column does not take in the rows the table does.
+	// A name over a table's column does not take in rows appended to the table;
+	// those of a table resized it does.
 	since := func(e *name) []xform {
 		var xs []xform
 		for _, x := range rc.xforms[e.since:] {
-			x.still = true
+			x.still = !x.exact
 			xs = append(xs, x)
 		}
 		return xs
@@ -1433,7 +1472,7 @@ func (rc *reach) check(after *grid.Workbook, sheets map[string]bool, order []str
 			return fmt.Sprintf("%s: outside the edit's reach, its formula =%s is rewritten as =%s, other than in its references", name(t.k, t.p), b.Formula, a.Formula)
 		}
 		if len(rc.xforms) > 0 {
-			if want, ok := rc.shifted(b.Formula, a.Formula, t.o.sheet, t.k, display); !ok {
+			if want, ok := rc.shifted(b.Formula, a.Formula, t.o.sheet, t.k, t.p, display); !ok {
 				if a.Formula == b.Formula {
 					return fmt.Sprintf("%s: outside the edit's reach, its formula =%s is left as it was, and the edit's shift of references gives =%s", name(t.k, t.p), b.Formula, want)
 				}

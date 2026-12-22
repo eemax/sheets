@@ -1,0 +1,7 @@
+# A table made a range again.
+book: internal/cli/testdata/excel-edits/books/linked.xlsx
+show: tables
+show: linked
+excel: set t to worksheet "T" of wb
+excel: convert to range (list object 1 of t)
+sheets: ["table", "remove", "BOOK", "Sales"]

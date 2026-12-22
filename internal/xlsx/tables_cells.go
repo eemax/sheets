@@ -157,6 +157,18 @@ func (e *Editor) shiftBand(b band, n int) error {
 			}
 		}
 	}
+	moved := func(r, c int) (int, int, bool) {
+		switch {
+		case c < b.c1 || c > b.c2 || r < b.at:
+		case n > 0:
+			r++
+		case r == b.at:
+			return 0, 0, false
+		default:
+			r--
+		}
+		return r, c, true
+	}
 	err = e.relines(b.sheet, false, nil, rewrite,
 		func(rg grid.Range) bool {
 			if rg.C1 > b.c2 || rg.C2 < b.c1 {
@@ -167,18 +179,7 @@ func (e *Editor) shiftBand(b band, n int) error {
 			}
 			return rg.R1 < b.at && b.at <= rg.R2 || n < 0 && rg.R1 <= b.at && b.at <= rg.R2
 		},
-		func(r, c int) (int, int, bool) {
-			switch {
-			case c < b.c1 || c > b.c2 || r < b.at:
-			case n > 0:
-				r++
-			case r == b.at:
-				return 0, 0, false
-			default:
-				r--
-			}
-			return r, c, true
-		},
+		moved,
 		func() error { return e.slideBand(b, n) })
 	if err != nil {
 		return err
@@ -203,7 +204,13 @@ func (e *Editor) shiftBand(b band, n int) error {
 		return r
 	})
 	e.recordOp(LineOp{Sheet: b.sheet, At: b.at, N: n, C1: b.c1, C2: b.c2})
-	return nil
+	e.moveDrawnBand(b, n)
+	return e.relink(rewrite, func(sheet string, r, c int) (int, int, bool) {
+		if !strings.EqualFold(sheet, b.sheet) {
+			return r, c, true
+		}
+		return moved(r, c)
+	})
 }
 
 // splitRules rewrites what conditional formats, validations and recorded

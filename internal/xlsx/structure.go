@@ -1001,6 +1001,10 @@ func (e *Editor) RenameSheet(from, to string) error {
 		return fmt.Errorf("sheet name %q: %w", to, err)
 	}
 	e.patches.rename(from, to)
+	if v, ok := e.hasDrawings[from]; ok {
+		delete(e.hasDrawings, from)
+		e.hasDrawings[to] = v
+	}
 	if err := e.rewriteCondRecords(func(f, _ string) string { return formula.RenameSheet(f, from, to) }); err != nil {
 		return err
 	}
@@ -1279,8 +1283,17 @@ func (e *Editor) CopySheet(from, to string) ([]string, error) {
 		}
 	}
 	var notes []string
+	if err := e.ownLinks(from, to); err != nil {
+		return nil, err
+	}
 	if e.hasDrawings[from] {
-		notes = append(notes, "charts and pictures are not copied")
+		left, err := e.copyShapes(from, to)
+		if err != nil {
+			return nil, err
+		}
+		if left != "" {
+			notes = append(notes, left)
+		}
 	}
 	var own []string
 	for _, n := range e.namesList() {

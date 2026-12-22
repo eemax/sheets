@@ -1,0 +1,7 @@
+# Sparklines and shapes that show a cell, when a table gets a total row.
+book: internal/cli/testdata/excel-edits/books/linked.xlsx
+show: tables
+show: linked
+excel: set t to worksheet "T" of wb
+excel: set total of list object 1 of t to true
+sheets: ["table", "total", "BOOK", "Sales"]

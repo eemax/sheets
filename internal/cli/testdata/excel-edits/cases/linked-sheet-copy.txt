@@ -1,0 +1,8 @@
+# A sheet copied whose sparklines draw its own cells.
+book: internal/cli/testdata/excel-edits/books/linked.xlsx
+show: tables
+show: linked
+excel: set n to worksheet "N" of wb
+excel: copy worksheet n after n
+excel: set name of worksheet ((entry index of n) + 1) of wb to "N2"
+sheets: ["sheet", "copy", "BOOK", "N", "N2"]

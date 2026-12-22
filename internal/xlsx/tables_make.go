@@ -316,6 +316,14 @@ func (e *Editor) rereads(name string) error {
 			e.mustRecompute(f.sheet, f.row, f.col)
 		}
 	}
+	names := e.namesList()
+	for _, n := range names { // and those that read it through a name
+		if formula.NamesTable(n.text, name) {
+			if _, err := e.recomputeUsers(names, n.name, n.sheet); err != nil {
+				return err
+			}
+		}
+	}
 	return nil
 }
 
@@ -697,11 +705,18 @@ func (e *Editor) totalRow(i int, on, bare bool, res *TableChange) error {
 		if err := e.checkBand(b, "adding a total row to Excel table "+tn.String()); err != nil {
 			return err
 		}
-		if err := e.shiftBand(b, 1); err != nil {
-			return err
+		// Excel moves cells of a filtered table only out of its way.
+		way := !filterCol.Match(t.xml)
+		for c := b.c1; c <= b.c2 && !way; c++ {
+			way = e.contentNow(b.sheet, b.at, c)
 		}
-		if t, tn, err = e.settle(i); err != nil {
-			return err
+		if way {
+			if err := e.shiftBand(b, 1); err != nil {
+				return err
+			}
+			if t, tn, err = e.settle(i); err != nil {
+				return err
+			}
 		}
 		t.totals = 1
 		ref := tn.ref
@@ -837,13 +852,14 @@ func (e *Editor) totalFor(t tableNow, col int) (string, error) {
 		return "", err
 	}
 	sh := s.Sheet(t.sheet)
-	numbers, others := 0, 0
+	numbers, others, unknown := 0, 0, 0
 	for row := t.ref.R1 + t.headers; row <= t.ref.R2; row++ {
 		var c grid.Cell
 		if e.formulaNow(t.sheet, row, col) != "" {
 			v, _, ok := e.Evaluate(t.sheet, row, col)
 			if !ok {
-				continue // unknown: as if it were not there
+				unknown++
+				continue // as if it were not there
 			}
 			c = v
 		} else if sh != nil {
@@ -865,7 +881,7 @@ func (e *Editor) totalFor(t tableNow, col int) (string, error) {
 			}
 		}
 	}
-	if numbers > 0 && others == 0 || numbers+others == 0 {
+	if numbers > 0 && others == 0 || numbers+others == 0 && unknown > 0 {
 		return "sum", nil
 	}
 	return "count", nil
@@ -1304,18 +1320,33 @@ func (e *Editor) ResizeTable(table string, r grid.Range) (TableChange, error) {
 		}
 	}
 	// References over all of a column's rows follow its end, in formulas and
-	// charts.
+	// charts, and those to the total row follow that.
 	if now != was {
 		body := grid.Range{R1: first, C1: t.ref.C1, R2: was, C2: t.ref.C2}
+		total := func(f, home string) string {
+			if t.totals == 0 {
+				return f
+			}
+			return formula.MoveTotal(f, home, t.sheet, t.ref.C1+lo, t.ref.C1+hi, t.ref.R2, r.R2)
+		}
 		grown := func(f, home string) string {
+			f = total(f, home)
 			return formula.GrowRanges(f, home, t.sheet, body.R1, body.R2, now, body.C1, body.C2)
+		}
+		outside := func(f, home string) string {
+			f = total(f, home)
+			return formula.GrowAllRanges(f, home, t.sheet, body.R1, body.R2, now, body.C1, body.C2)
 		}
 		all, err := e.formulasNow()
 		if err != nil {
 			return res, err
 		}
 		for _, f := range all {
-			if text := grown(f.text, f.sheet); text != f.text {
+			grow := outside
+			if strings.EqualFold(f.sheet, t.sheet) && t.ref.Union(r).Contains(f.row, f.col) {
+				grow = grown // a running total reaches its own row
+			}
+			if text := grow(f.text, f.sheet); text != f.text {
 				if err := e.rewriteFormula(f.sheet, f.row, f.col, text); err != nil {
 					return res, err
 				}
@@ -1326,7 +1357,27 @@ func (e *Editor) ResizeTable(table string, r grid.Range) (TableChange, error) {
 				e.regrown[keyOf(f.sheet, f.row, f.col)] = true
 			}
 		}
-		e.patches.rangeRewrites = append(e.patches.rangeRewrites, func(f string) string { return grown(f, "") })
+		e.patches.rangeRewrites = append(e.patches.rangeRewrites, func(f string) string { return outside(f, "") })
+		if err := e.regrow(func(f, home string) string {
+			if home != "" && !strings.EqualFold(home, t.sheet) {
+				return total(f, home)
+			}
+			return outside(f, home)
+		}); err != nil {
+			return res, err
+		}
+		if err := e.relink(outside, func(sheet string, row, col int) (int, int, bool) {
+			if t.totals > 0 && strings.EqualFold(sheet, t.sheet) && col >= t.ref.C1+lo && col <= t.ref.C1+hi {
+				if row == t.ref.R2 {
+					row = r.R2
+				} else if row > t.ref.R2 && row <= r.R2 {
+					row--
+				}
+			}
+			return row, col, true
+		}); err != nil {
+			return res, err
+		}
 		// Its own columns' formulas too, as their cells have them now.
 		own := func(f string) string { return grown(f, t.sheet) }
 		src.xml = tableFormula.ReplaceAllFunc(src.xml, func(m []byte) []byte { return rewriteGroup(tableFormula, m, own) })

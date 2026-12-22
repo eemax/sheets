@@ -146,6 +146,19 @@ result, so it is what a fix should give.
   over a value below it. Excel shifts the cells between the old total row and the
   new one up, so the value ends elsewhere than it stood; sheets refuses, and names
   the cell to move first.
+- **What reads a table's cells** (new, **fixed**; `excel-edits/linked-*`): put a
+  total row in or take it out, give the table another range, or copy its sheet,
+  and in Excel sparklines, shapes that show a cell and names follow as formulas
+  do. A resized table's total row takes what reads it along, by address too
+  (`=B6`), and the cells it passes move up a row; sheets left `=B6` reading an
+  empty cell. A rule or validation on another sheet follows the total row but
+  does not grow with the columns. What is drawn wholly within the table's columns
+  below it moves with the cells; what reaches past them stays. A total row that
+  goes leaves a shape that showed it at `#REF!` and a sparkline of it empty. An
+  empty last column is counted, not summed.
+- **filtered-total-row** stays, on purpose: taking the total row off a table with
+  a filter in use, Excel's script deletes the whole sheet row, with whatever
+  stands beside the table. sheets takes out the table's cells alone.
 - **What AppleScript could not show.** Every edit was made; none needed a
   person's hands. Two caveats: its `replace` goes through the old formula
   language unless told `using formula2`, which these use; and it does not

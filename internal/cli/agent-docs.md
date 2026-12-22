@@ -353,6 +353,9 @@ naming a table that does not exist is refused.
 - `table resize`: new rows get the formula columns' formulas, and what named a
   column left out becomes `#REF!`, which the output lists. A total row is part
   of the range.
+- What reads a table's cells by address follows a total row put in or taken out
+  and a resize: formulas, names, rules, charts, sparklines, and shapes that show
+  a cell. What is drawn below the table moves with the cells there.
 - `table remove` keeps values, results and look: formulas that named the table
   read its cells (`=SUM(Data!$E$2:$E$40)`), and rows its filter hid show.
 - Columns are added and removed with `cols insert` and `cols delete` (below).

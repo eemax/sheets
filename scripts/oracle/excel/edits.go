@@ -29,6 +29,7 @@ type Edit struct {
 	Script   []string   // AppleScript; wb is the workbook, s its first sheet
 	Commands [][]string // sheets' arguments; BOOK stands for the file, and what follows "<" is its input
 	Tables   bool       // the answer tells of its tables' filters, styles, totals and formulas too
+	Linked   bool       // and of its sparklines, the shapes that show a cell, and its hidden rows
 	Repeat   int        // how often to run sheets, whose result may change from run to run
 }
 
@@ -36,7 +37,8 @@ type Edit struct {
 // write them, or =, ~= or {= and a formula) after "sheet: <name>"; "merge:
 // <range>"; "book: <file>" to start from a file of the repo instead; "excel:
 // <AppleScript>"; "sheets: <JSON array of arguments>"; "repeat: <n>"; "show:
-// tables" to have all of its tables compared.
+// tables" to have all of its tables compared, "show: linked" its sparklines,
+// the shapes that show a cell, and its hidden rows.
 func ReadEdit(file, root string) (*Edit, error) {
 	b, err := os.ReadFile(file)
 	if err != nil {
@@ -96,10 +98,14 @@ func ReadEdit(file, root string) (*Edit, error) {
 			}
 			e.Commands = append(e.Commands, args)
 		case "show":
-			if rest != "tables" {
-				return nil, bad("show: takes tables")
+			switch rest {
+			case "tables":
+				e.Tables = true
+			case "linked":
+				e.Linked = true
+			default:
+				return nil, bad("show: takes tables or linked")
 			}
-			e.Tables = true
 		case "repeat":
 			if _, err := fmt.Sscan(rest, &e.Repeat); err != nil {
 				return nil, bad(err)
@@ -197,6 +203,9 @@ func (b *Book) Dump() []string {
 // Shows is what the answer to the edit tells of a workbook.
 func (e *Edit) Shows(b *Book) []string {
 	out := b.Dump()
+	if e.Linked {
+		out = append(out, b.linked()...)
+	}
 	if !e.Tables {
 		return out
 	}

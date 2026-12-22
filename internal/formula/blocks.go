@@ -36,6 +36,71 @@ func DeleteCellsUp(f, home, target string, c1, c2, from, to int) string {
 	return inCols(f, home, target, c1, c2, func(ref string) string { return DeleteLines(ref, target, target, false, from, to) })
 }
 
+// FixedRefs has fn rewrite, one by one, the references of a formula whose rows
+// are fixed ($B$6, $B$2:$B$5): those that say the same for each cell of a rule.
+// fn is given each as a formula's own text would be, with home as its sheet.
+func FixedRefs(f, home string, fn func(ref, home string) string) string {
+	ps := tokenize(f)
+	var out strings.Builder
+	for i := 0; i < len(ps); i++ {
+		p := ps[i]
+		if !p.isRef {
+			out.WriteString(p.text)
+			continue
+		}
+		text, fixed := p.render(), p.rowAbs
+		if i+2 < len(ps) && !ps[i+1].isRef && ps[i+1].text == ":" && ps[i+2].isRef {
+			text, fixed = text+":"+ps[i+2].render(), fixed && ps[i+2].rowAbs
+			i += 2
+		}
+		sheet := home
+		if p.qualified {
+			sheet = p.sheet
+		}
+		if fixed && p.kind == cellRef {
+			text = fn(text, sheet)
+		}
+		out.WriteString(text)
+	}
+	return out.String()
+}
+
+// MoveTotal rewrites a formula for a table's total row that goes from row from
+// down to row to, over empty cells of columns c1..c2 of sheet target, as Excel
+// resizes a table: references to it follow it, and the cells it passes move up
+// a row. A range that held the row and where it goes keeps its end.
+func MoveTotal(f, home, target string, c1, c2, from, to int) string {
+	at := func(row int) int {
+		switch {
+		case row == from:
+			return to
+		case row > from && row <= to:
+			return row - 1
+		}
+		return row
+	}
+	return inCols(f, home, target, c1, c2, func(ref string) string {
+		ps := tokenize(ref)
+		if len(ps) == 1 {
+			ps[0].row = at(ps[0].row)
+			return ps[0].render()
+		}
+		a, b := &ps[0], &ps[2]
+		top, end := min(a.row, b.row), max(a.row, b.row)
+		if a.row > b.row {
+			a, b = b, a
+		}
+		b.row = at(end)
+		if top <= from && end == to {
+			b.row = to
+		}
+		if a.row = at(top); a.row > b.row {
+			b.row = a.row // the total row alone is left of it
+		}
+		return ps[0].render() + ":" + ps[2].render()
+	})
+}
+
 // inRows runs fn over the references to sheet target wholly within rows
 // r1..r2, each as its own text without the sheet.
 func inRows(f, home, target string, r1, r2 int, fn func(ref string) string) string {

@@ -1,0 +1,32 @@
+# A formula that reads a table through a name is computed again when the
+# table's rows change, whether the name says its cells or its column.
+exec sheets write book.xlsx Data!A1 -i rows.csv
+exec sheets table add book.xlsx Data!A1:B4 --name Sales
+exec sheets table resize book.xlsx Sales A1:B3
+exec sheets name book.xlsx Data!B2:B3 Cells
+exec sheets name book.xlsx 'Sales[Units]' Column
+exec sheets set book.xlsx Data!D1 '=SUM(Cells)' Data!D2 '=SUM(Column)' Data!D3 '=SUM(B2:B3)' Data!D4 '=B4'
+exec sheets read book.xlsx Data!D1:D4 --format csv
+cmp stdout before
+exec sheets table resize book.xlsx Sales A1:B4
+exec sheets read book.xlsx Data!D1:D4 --format csv
+cmp stdout after
+exec sheets name book.xlsx --list
+stdout 'Data!\$B\$2:\$B\$4'
+exec sheets check book.xlsx
+stdout 'no problems found'
+-- rows.csv --
+Item,Units
+a,1
+b,2
+c,3
+-- before --
+3
+3
+3
+3
+-- after --
+6
+6
+6
+3

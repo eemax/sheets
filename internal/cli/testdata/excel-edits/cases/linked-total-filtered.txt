@@ -1,0 +1,7 @@
+# The same for a table with rows filtered out.
+book: internal/cli/testdata/excel-edits/books/linked.xlsx
+show: tables
+show: linked
+excel: set f to worksheet "F" of wb
+excel: set total of list object 1 of f to true
+sheets: ["table", "total", "BOOK", "Costs"]

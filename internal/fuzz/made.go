@@ -32,8 +32,9 @@ import (
 //     changes, and of a look only the font, fill and borders the table's style
 //     gave.
 //   - resize names new columns, fills calculated columns in new rows, moves the
-//     total row, gives #REF! for columns left out, and has ranges over all of a
-//     column end where it ends. The cells left out stay as they are.
+//     total row and what reads it, gives #REF! for columns left out, and has
+//     ranges over all of a column end where it ends, those of names, charts and
+//     rules on its sheet too. The cells left out stay as they are.
 //   - total puts its row in or takes it out.
 //   - A sheet copied holds what the sheet did, its formulas naming the copy and
 //     its own tables, which are named as Excel names them.
@@ -696,7 +697,10 @@ func (m *model) tableResize(t *table, r grid.Range) {
 		m.totalCells(t)
 	}
 	if n := r.R2 - was.R2; n != 0 {
-		rc.xforms = append(rc.xforms, xform{kind: 'g', exact: true, sheet: k, r1: was.R1 + 1, at: was.R2 - totals, n: n, c1: was.C1, c2: was.C2})
+		if totals > 0 {
+			rc.xforms = append(rc.xforms, xform{kind: 't', sheet: k, at: was.R2, n: n, c1: max(r.C1, was.C1), c2: min(r.C2, was.C2)})
+		}
+		rc.xforms = append(rc.xforms, xform{kind: 'g', exact: true, sheet: k, r1: was.R1 + 1, at: was.R2 - totals, n: n, c1: was.C1, c2: was.C2, src: was.Union(r)})
 	}
 	var cols []tableCol
 	for c := r.C1; c <= r.C2; c++ {

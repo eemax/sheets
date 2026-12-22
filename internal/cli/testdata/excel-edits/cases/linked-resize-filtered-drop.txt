@@ -1,0 +1,7 @@
+# A filtered table made narrower at its left, its filtered column still in it.
+book: internal/cli/testdata/excel-edits/books/linked.xlsx
+show: tables
+show: linked
+excel: set f to worksheet "F" of wb
+excel: resize (list object 1 of f) range (range "C1:E6" of f)
+sheets: ["table", "resize", "BOOK", "Costs", "C1:E6"]

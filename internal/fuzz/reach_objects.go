@@ -55,6 +55,12 @@ func (rc *reach) place(k string, o object) (string, []object) {
 func (rc *reach) placeBy(k string, o object, i int) []object {
 	x := rc.xforms[i]
 	x.still = o.kind == "validation"
+	if x.exact || x.kind == 't' {
+		// As Excel resizes a table: of a rule over several cells, what is fixed
+		// follows, and only one on the table's sheet takes in more rows.
+		x.still = o.relative && k != x.sheet
+		x.fixed = o.relative && (o.rg.R1 != o.rg.R2 || o.rg.C1 != o.rg.C2)
+	}
 	if k != x.sheet || o.anywhere || x.kind == 'm' {
 		if x.kind == 'g' {
 			x.loose = o.anywhere && !x.exact
@@ -65,6 +71,8 @@ func (rc *reach) placeBy(k string, o object, i int) []object {
 	was := o
 	o.chain = append(o.chain[:len(o.chain):len(o.chain)], x)
 	switch x.kind {
+	case 't':
+		return []object{o}
 	case 'g':
 		if o.cover && !x.exact && o.rg.R2 == x.at && o.rg.C1 >= x.c1 && o.rg.C2 <= x.c2 {
 			o.rg.R2 += x.n

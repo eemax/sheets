@@ -1,0 +1,7 @@
+# A table with rows filtered out gets a total row where cells stand right below it.
+book: internal/cli/testdata/excel-edits/books/linked.xlsx
+show: tables
+show: linked
+excel: set g to worksheet "G" of wb
+excel: set total of list object 1 of g to true
+sheets: ["table", "total", "BOOK", "Full"]

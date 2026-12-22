@@ -515,6 +515,16 @@ func ExtendRanges(f, home, target string, from, to int) string {
 // (=SUM($B$2:B9), filled down): they reach the row of their formula, not
 // the end of the column. home is the sheet holding the formula.
 func GrowRanges(f, home, target string, r1, from, to, c1, c2 int) string {
+	return growRanges(f, home, target, r1, from, to, c1, c2, false)
+}
+
+// GrowAllRanges is GrowRanges with the running ranges too: for a formula that
+// is on no row of the table, whose range is the column's, however it is fixed.
+func GrowAllRanges(f, home, target string, r1, from, to, c1, c2 int) string {
+	return growRanges(f, home, target, r1, from, to, c1, c2, true)
+}
+
+func growRanges(f, home, target string, r1, from, to, c1, c2 int, all bool) string {
 	if !strings.Contains(f, ":") {
 		return f
 	}
@@ -529,7 +539,7 @@ func GrowRanges(f, home, target string, r1, from, to, c1, c2 int) string {
 		if a.qualified {
 			sheet = a.sheet
 		}
-		running := a.rowAbs && !b.rowAbs
+		running := !all && a.rowAbs && !b.rowAbs
 		if strings.EqualFold(sheet, target) && b.row == from && a.row <= r1 && min(a.col, b.col) >= c1 && max(a.col, b.col) <= c2 && !running {
 			b.row = to
 			changed = true

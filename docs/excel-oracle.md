@@ -97,7 +97,9 @@ within 1 part in 10^12 ("close", counted apart); everything else exactly.
   result varies. An edit of a workbook only a person can make (a filter in use)
   starts from one in `excel-edits/books/`: scrub its author and paths first.
   `show: tables` in a case also records the tables, their filters, totals and
-  styles. A pattern asks several: `record-edits 'group-*'`.
+  styles; `show: linked` its sparklines, drawings with the cells they show,
+  filtered columns, hidden rows, names, rules and validations (the book
+  `linked.xlsx` has them around tables). A pattern asks several: `record-edits 'group-*'`.
 
 ## Traps
 

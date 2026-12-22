@@ -1,0 +1,7 @@
+# A table with a total row made longer: what shows the total.
+book: internal/cli/testdata/excel-edits/books/linked.xlsx
+show: tables
+show: linked
+excel: set u to worksheet "U" of wb
+excel: resize (list object 1 of u) range (range "A1:D8" of u)
+sheets: ["table", "resize", "BOOK", "Sums", "A1:D8"]

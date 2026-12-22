@@ -1,0 +1,28 @@
+# The same, three rows longer, and what other cells and ranges around the total row become.
+book: internal/cli/testdata/excel-edits/books/linked.xlsx
+show: tables
+show: linked
+excel: set u to worksheet "U" of wb
+excel: set formula of range "P1" of u to "=B7"
+excel: set formula of range "P2" of u to "=B8"
+excel: set formula of range "P3" of u to "=B9"
+excel: set formula of range "P4" of u to "=SUM(B2:B7)"
+excel: set formula of range "P5" of u to "=SUM(B2:B8)"
+excel: set formula of range "P6" of u to "=SUM(B2:B9)"
+excel: set formula of range "P7" of u to "=SUM(B7:B8)"
+excel: set formula of range "P8" of u to "=SUM(B8:B9)"
+excel: set formula of range "P9" of u to "=SUM(B6:B7)"
+excel: set formula of range "P10" of u to "=SUM(B7:B12)"
+excel: set formula of range "P11" of u to "=SUM(B9:B12)"
+excel: set formula of range "P12" of u to "=SUM(B2:C6)"
+excel: set formula of range "P13" of u to "=SUM(E5:E7)"
+excel: set formula of range "P14" of u to "=SUM(B2:F6)"
+excel: set formula of range "P15" of u to "=SUM($B$2:B5)"
+excel: set formula of range "P16" of u to "=SUM(6:6)"
+excel: set formula of range "P17" of u to "=SUM(B10)"
+excel: set formula of range "P18" of u to "=SUM(B2:B10)"
+excel: set formula of range "P19" of u to "=SUM(B4:B7)"
+excel: set formula of range "P20" of u to "=E6"
+excel: resize (list object 1 of u) range (range "A1:D9" of u)
+sheets: ["set", "BOOK", "U!P1", "=B7", "U!P2", "=B8", "U!P3", "=B9", "U!P4", "=SUM(B2:B7)", "U!P5", "=SUM(B2:B8)", "U!P6", "=SUM(B2:B9)", "U!P7", "=SUM(B7:B8)", "U!P8", "=SUM(B8:B9)", "U!P9", "=SUM(B6:B7)", "U!P10", "=SUM(B7:B12)", "U!P11", "=SUM(B9:B12)", "U!P12", "=SUM(B2:C6)", "U!P13", "=SUM(E5:E7)", "U!P14", "=SUM(B2:F6)", "U!P15", "=SUM($B$2:B5)", "U!P16", "=SUM(6:6)", "U!P17", "=SUM(B10)", "U!P18", "=SUM(B2:B10)", "U!P19", "=SUM(B4:B7)", "U!P20", "=E6"]
+sheets: ["table", "resize", "BOOK", "Sums", "A1:D9"]
