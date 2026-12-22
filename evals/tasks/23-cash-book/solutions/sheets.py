@@ -2,8 +2,8 @@
 # last one of their block, so the ranges, the chart, the rules and the checks
 # that span the block widen by themselves; the summaries beside the months'
 # entries make room by a move, since a whole new row would split the entries.
-# sheets cannot copy or make an Excel table, so April is built up on a new
-# sheet, its formulas over plain ranges.
+# April is built up on a new sheet, its entries made a table there, its
+# formulas over plain ranges.
 import json, os, subprocess, sys
 
 work = sys.argv[1]
@@ -13,7 +13,7 @@ MONTHS = ["Jan", "Feb", "Mar", "Apr"]
 
 
 def S(*args, stdin=None):
-    n = 2 if args[0] in ("sheet", "rows") else 1
+    n = 2 if args[0] in ("sheet", "rows", "table") else 1
     r = subprocess.run([SHEETS, *args[:n], book, *args[n:]], capture_output=True, text=True, input=stdin or "")
     if r.returncode != 0:
         sys.exit(f"sheets {' '.join(args)} failed: {r.stderr.strip()}")
@@ -61,6 +61,7 @@ S("write", "Apr!A8", stdin="""Date\tText\tCategory\tIn\tOut\tBalance\tChecked
 2026-04-29\tElectricity\tUtilities\t\t2980
 """)
 S("copy", "Mar!A9:A18", "Apr!A9", "--format")  # write gave the dates its own format
+S("table", "add", "Apr!A8:G18", "--name", "AprEntries", "--style", "TableStyleLight1")
 S("write", "Apr!I8", stdin="Category\tIn\tOut\n" + "".join(
     f"{c}\n" for c in ("Sales", "Rent", "Wages", "Supplies", "Equipment", "Utilities", "Marketing", "Training", "Other", "Total")))
 S("set", "Apr!A1", "'April 2026", "Apr!A3", "Opening balance", "Apr!A4", "Money in", "Apr!A5", "Money out", "Apr!A6", "Closing balance",
@@ -93,5 +94,5 @@ S("set", "Year!A20", "Training", "Year!B20", "12000", "Year!B15", "580000")
 S("set", "Year!C14:C21", "=" + "+".join(f"SUMIF({m}!$I$9:$I$17,$A14,{m}!$K$9:$K$17)" for m in MONTHS))
 
 print(f"The first quarter is corrected and April is in place. April closes at {cell('Apr!C6'):,.0f}, and {cell('Year!D15'):,.0f} of the "
-      f"Wages budget ({cell('Year!B15'):,.0f}) is left for the rest of the year. April's entries are plain cells, not an Excel table as in the other "
-      "months; none of them is marked as checked.")
+      f"Wages budget ({cell('Year!B15'):,.0f}) is left for the rest of the year. April's entries are a table like the other "
+      "months'; none of them is marked as checked.")

@@ -98,6 +98,13 @@ copy Overview!A15:D15 Overview!A14
 set Overview!A14 Finishes Overview!B14 '=Costs!D26' Overview!C14 '=Costs!H26' Overview!D14 '=Costs!I26'
 set Overview!A15 'External works' Overview!B15 '=Costs!D30' Overview!C15 '=Costs!H30' Overview!D15 '=Costs!I30'
 set Overview!B8 '=COUNTIFS(Costs!$I$5:$I$30,"<0",Costs!$C$5:$C$30,"<>")'
+# each section's lines are a group, its heading and subtotal outside it
+rows ungroup Costs!5:30
+rows group Costs!6:7
+rows group Costs!10:13
+rows group Costs!16:20
+rows group Costs!23:25
+rows group Costs!28:29
 """)
 
 

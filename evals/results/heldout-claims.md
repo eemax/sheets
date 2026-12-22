@@ -280,7 +280,16 @@ an arm did on them. An item may go only if it cannot be graded fairly for any
 arm, and is then named here. How many defects the pilot finds is no reason to
 make a task harder or easier.
 
-Changes made after the pilot: none yet.
+Changes made after the pilot: none. It ran on 23 December 2026 (6 runs, 6
+defects in 228 items, 2.6%), and the failed items read were real defects.
+
+**The two known gaps were closed before the build was pinned.** The build under
+test makes Excel tables and groups rows, so both `sheets-gaps.json` lists are
+empty now, and the two sheets solutions pass every item. This test had named
+the gaps, so on those two items it is not held out in the full sense: the
+features were asked for because of it. They were built by a run told not to
+open tasks 21 to 23, their graders or this page; its transcripts were searched
+for them and show only that order. The results show the two items apart.
 
 ## The spot-check
 
