@@ -149,7 +149,7 @@ func calculatedFormulas(data []byte) []string {
 
 // formulaTable is the table as structured references see it.
 func (t tableNow) formulaTable() formula.Table {
-	return formula.Table{Name: t.name, Sheet: t.sheet, Ref: t.ref, Headers: t.headers, Totals: t.totals, Columns: t.columns}
+	return formula.Table{Name: t.name, Sheet: t.sheet, Ref: t.ref, Headers: t.headers, Totals: t.totals, Columns: namesInFormulas(t.columns)}
 }
 
 // locate follows a range of sheet through the range rewrites: the sheet it
@@ -466,7 +466,7 @@ func (e *Editor) nameColumns(t tableNow, data []byte) ([]byte, error) {
 			continue
 		}
 		if old != "" { // "": a column just added
-			cr.renames[strings.ToLower(old)] = want
+			cr.renames[strings.ToLower(namedInFormulas(old))] = namedInFormulas(want)
 			cr.pairs = append([]string{fmt.Sprintf("%q → %q", old, want)}, cr.pairs...)
 		}
 		newTag := string(tag[:sub[4]]) + attrEscape(want) + string(tag[sub[5]:])
@@ -479,9 +479,21 @@ func (e *Editor) nameColumns(t tableNow, data []byte) ([]byte, error) {
 }
 
 // encodeColumnName writes line breaks and tabs the way Excel stores them
-// in table column names.
+// in table column names, and text that would read as such an escape.
 func encodeColumnName(s string) string {
-	return strings.NewReplacer("\r", "_x000d_", "\n", "_x000a_", "\t", "_x0009_").Replace(s)
+	return strings.NewReplacer("\r", "_x000d_", "\n", "_x000a_", "\t", "_x0009_").Replace(escapeEscapes(s))
+}
+
+// namedInFormulas is a stored column name as formulas write it: text that
+// only looks like an escape is not escaped there.
+func namedInFormulas(s string) string { return strings.ReplaceAll(s, "_x005F_", "_") }
+
+func namesInFormulas(cols []string) []string {
+	out := make([]string, len(cols))
+	for i, c := range cols {
+		out[i] = namedInFormulas(c)
+	}
+	return out
 }
 
 func xmlEscape(s string) []byte {

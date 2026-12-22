@@ -514,7 +514,23 @@ func (j *sheetJob) newCell(r, c int, e *streamCell, st string, res map[int]grid.
 	return b.Bytes()
 }
 
-var ooxmlEscapes = regexp.MustCompile(`_x[0-9A-Fa-f]{4}_`)
+var ooxmlEscapes = regexp.MustCompile(`^_x[0-9A-Fa-f]{4}_`)
+
+// escapeEscapes escapes what would read as an escape, each: in _x005F_x0041_
+// two overlap.
+func escapeEscapes(s string) string {
+	if !strings.Contains(s, "_x") {
+		return s
+	}
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		if s[i] == '_' && ooxmlEscapes.MatchString(s[i:]) {
+			b.WriteString("_x005F")
+		}
+		b.WriteByte(s[i])
+	}
+	return b.String()
+}
 
 // escapeOOXML writes text for a cell: XML-escaped, with what Excel would
 // read as an escape (_x0041_) escaped itself, and control characters,
@@ -524,7 +540,7 @@ func escapeOOXML(s string) []byte { return xmlEscape(ooxmlText(s)) }
 // ooxmlText escapes text as Excel does, before XML escaping (see
 // escapeOOXML).
 func ooxmlText(s string) string {
-	s = ooxmlEscapes.ReplaceAllStringFunc(s, func(m string) string { return "_x005F" + m })
+	s = escapeEscapes(s)
 	if strings.IndexFunc(s, func(r rune) bool { return r < 0x20 && r != '\t' && r != '\n' && r != '\r' }) < 0 {
 		return s
 	}

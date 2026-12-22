@@ -316,6 +316,9 @@ func (l *looks) grow(k string, rg grid.Range, n int, held func(r, c int) bool) {
 			if took, typed := l.took[k][p]; !typed || took != had || l.own[k][p] {
 				break
 			}
+			if up, vs := l.values[k][[2]int{r - 1, c}], l.values[k][p]; len(up) > 0 && len(vs) > 0 && up[len(up)-1].Formula == "" && vs[len(vs)-1].Formula != "" {
+				like = lookOf{look: look{num: like.num}, unsure: like.unsure, family: like.family} // a total
+			}
 			l.took[k][p] = like
 			s.put(r, c, l.under(k, r, c, like))
 		}
@@ -509,8 +512,14 @@ func (l *looks) clear(k string, rg grid.Range) {
 		return
 	}
 	s := l.sheet(k)
-	for r := rg.R1; r <= min(rg.R2, s.r2); r++ {
-		for c := rg.C1; c <= min(rg.C2, s.c2); c++ {
+	if rg.R2 == grid.MaxRows { // whole columns, whole rows: as far as the sheet goes
+		rg.R2 = s.r2
+	}
+	if rg.C2 == grid.MaxCols {
+		rg.C2 = s.c2
+	}
+	for r := rg.R1; r <= rg.R2; r++ {
+		for c := rg.C1; c <= rg.C2; c++ {
 			s.put(r, c, lookOf{})
 		}
 	}

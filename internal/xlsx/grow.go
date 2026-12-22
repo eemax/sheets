@@ -294,13 +294,19 @@ func (e *Editor) handDown(sheet string, r grid.Range, were map[int]int) error {
 		if from == nil {
 			continue
 		}
-		look, had := max(from.took, 0), were[col]
+		look, had, above := max(from.took, 0), were[col], from.v.Formula != ""
 		for row := r.R2 + 1; look != had; row++ {
 			tc := e.typed[keyOf(sheet, row, col)]
-			if tc == nil || max(tc.took, 0) != had || tc.was != 0 {
+			if tc == nil || tc.was != 0 {
 				break
 			}
-			tc.took = look
+			// As inherited has it: a formula under a value takes less.
+			f := tc.v.Formula != ""
+			had, look = e.xfsNow().under(had, f, above), e.xfsNow().under(look, f, above)
+			if max(tc.took, 0) != had {
+				break
+			}
+			above, tc.took = f, look
 			if id, err := e.styleAt(sheet, row, col); err != nil || id != tc.style {
 				if err != nil {
 					return err

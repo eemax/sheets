@@ -110,19 +110,62 @@ func (x *xfs) keyOf(id int, borders bool) string {
 		xf := x.f.Styles.CellXfs.Xf[id]
 		xf.NumFmtID, xf.XfID = nil, nil
 		xf.ApplyNumberFormat, xf.ApplyFont, xf.ApplyFill, xf.ApplyBorder, xf.ApplyAlignment, xf.ApplyProtection = nil, nil, nil, nil, nil, nil
-		for _, p := range []**int{&xf.FontID, &xf.FillID, &xf.BorderID} {
-			if *p == nil {
-				*p = new(int)
-			}
+		// What it says: a file may hold the same font, fill or borders
+		// twice, or borders with no line.
+		b := []byte(x.parts(xf.FontID, xf.FillID, xf.BorderID, borders))
+		xf.FontID, xf.FillID, xf.BorderID, xf.PivotButton = nil, nil, nil, nil
+		if xf.QuotePrefix != nil && !*xf.QuotePrefix {
+			xf.QuotePrefix = nil
 		}
-		if !borders {
-			xf.BorderID = new(int)
+		if xf.Alignment != nil && reflect.ValueOf(*xf.Alignment).IsZero() {
+			xf.Alignment = nil
 		}
-		b, _ := json.Marshal(xf)
+		rest, _ := json.Marshal(xf)
+		b = append(b, rest...)
 		k = x.code(id) + "|" + string(b)
 	}
 	x.keys[at] = k
 	return k
+}
+
+// parts writes what a format's font, fill and, if asked, borders say.
+func (x *xfs) parts(fontID, fillID, borderID *int, borders bool) string {
+	at := func(p *int) int {
+		if p == nil {
+			return 0
+		}
+		return *p
+	}
+	var font, fill, lines []byte
+	if s := x.f.Styles.Fonts; s != nil && at(fontID) < len(s.Font) {
+		font, _ = json.Marshal(s.Font[at(fontID)])
+	}
+	if s := x.f.Styles.Fills; s != nil && at(fillID) < len(s.Fill) {
+		if p := s.Fill[at(fillID)]; p.GradientFill != nil || p.PatternFill != nil && p.PatternFill.PatternType != "" && p.PatternFill.PatternType != "none" {
+			fill, _ = json.Marshal(p)
+		}
+	}
+	if s := x.f.Styles.Borders; borders && s != nil && at(borderID) < len(s.Border) {
+		b := *s.Border[at(borderID)]
+		if b.Left != nil && b.Left.Style == "" {
+			b.Left = nil
+		}
+		if b.Right != nil && b.Right.Style == "" {
+			b.Right = nil
+		}
+		if b.Top != nil && b.Top.Style == "" {
+			b.Top = nil
+		}
+		if b.Bottom != nil && b.Bottom.Style == "" {
+			b.Bottom = nil
+		}
+		if b.Diagonal != nil && b.Diagonal.Style == "" {
+			b.Diagonal, b.DiagonalUp, b.DiagonalDown = nil, false, false
+		}
+		b.Outline = false
+		lines, _ = json.Marshal(b)
+	}
+	return string(font) + string(fill) + string(lines)
 }
 
 // shave is format id with only the borders format with has too, side by

@@ -449,6 +449,23 @@ func (e *Editor) wipe(sheet string, r grid.Range, keep map[[2]int]*taken, what p
 			}
 		}
 	}
+	if what.formats { // and cells that show their column's look, as take does
+		last := r.R2
+		if r.Rows() > 10000 {
+			last = min(last, e.lastRow(sheet))
+		}
+		for col := r.C1; col <= r.C2; col++ {
+			id, err := e.f.GetColStyle(sheet, grid.ColName(col))
+			if err != nil {
+				return err
+			}
+			for row := r.R1; row <= last && id != 0; row++ {
+				if err := visit(row, col); err != nil {
+					return err
+				}
+			}
+		}
+	}
 	if s != nil && what.notes {
 		for _, n := range s.Notes {
 			if !n.Thread {

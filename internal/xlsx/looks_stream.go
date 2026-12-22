@@ -249,7 +249,11 @@ func (s *StreamEditor) inherited(x *xfs, sh *grid.Sheet, pl *partLooks, cur map[
 		if !ok {
 			id = pl.at(r, pos[1])
 		}
-		return above{style: id, blank: c.IsEmpty(), data: rowKind(sh, r, grid.MaxCols) == rowData, formula: c.Formula != ""}, true
+		formula := c.Formula != ""
+		if w := s.edits[k][[2]int{row, pos[1]}]; ok && w != nil { // written before this one
+			formula = w.v.Formula != ""
+		}
+		return above{style: id, blank: c.IsEmpty(), data: rowKind(sh, r, grid.MaxCols) == rowData, formula: formula}, true
 	})
 }
 

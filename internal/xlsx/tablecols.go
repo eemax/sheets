@@ -79,7 +79,7 @@ func (t tableNow) column(name string) int {
 }
 
 func decodeColumnName(s string) string {
-	return strings.NewReplacer("_x000d_", "\r", "_x000a_", "\n", "_x0009_", "\t").Replace(s)
+	return unescapeOOXML(s)
 }
 
 var (
@@ -588,6 +588,12 @@ func (e *Editor) slide(sheet string, r1, r2, at, n int) error {
 			}
 			sorted := reflect.MakeSlice(cells.Type(), 0, len(there))
 			for _, col := range slices.Sorted(maps.Keys(there)) {
+				// excelize finds a cell by its place in the row: no gaps.
+				for gap := sorted.Len() + 1; gap < col; gap++ {
+					blank := reflect.New(cells.Type().Elem()).Elem()
+					blank.FieldByName("R").SetString(grid.CellName(r, gap))
+					sorted = reflect.Append(sorted, blank)
+				}
 				sorted = reflect.Append(sorted, there[col])
 			}
 			out = sorted
