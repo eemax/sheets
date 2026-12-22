@@ -236,6 +236,7 @@ func (l *looks) block(k string, rg grid.Range, totals, at, n int) {
 	if l == nil {
 		return
 	}
+	l.lines++
 	s := l.sheet(k)
 	move := func(p [2]int) ([2]int, bool) {
 		if p[0] < rg.R1 || p[0] > rg.R2 {
