@@ -89,6 +89,12 @@ within 1 part in 10^12 ("close", counted apart); everything else exactly.
 
 ## Traps
 
+- **Desktop Excel is one program for every session on this Mac.** While several
+  runs ask it, take `~/sheets-evals/excel/desktop.lock` with `mkdir` (it fails
+  when taken), write your run's name into it, and remove it right after.
+- **Never put an ask under `timeout`,** nor kill one midway: on 2026-12-22 one was
+  killed, and Excel then answered no call from anyone until it was restarted. The
+  list held `=REPT("",2147483647)` too, the other suspect. Neither was tested.
 - **One formula Excel cannot load spoils the whole case workbook** ("corrupt").
   `check-cases` finds it by halving.
 - **Desktop Excel can open a file for minutes** (whole columns in array

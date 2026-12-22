@@ -21,7 +21,7 @@ func TestMathRules(t *testing.T) {
 		`ROUND(1.5,400)`:                   num(1.5),
 		`ROUND(1.5,1E+10)`:                 errv("?"),
 		`2.225E-308`:                       num(0),
-		`DATE(10000,-1,1)`:                 num(2958405),
+		`DATE(10000,-1,1)`:                 errv(ErrNum),
 		`DATE(1900,1,60)`:                  num(60),
 		`TIME(1,-40000,0)`:                 errv("?"),
 		`SECOND(20001.5/86400)`:            num(21),

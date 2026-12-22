@@ -1,7 +1,7 @@
 # What Excel answers, recorded by scripts/oracle.sh record. Never edit this file by
 # hand: change the list in cases/ and record again (docs/excel-oracle.md). The
 # sum is of everything below it; the tests refuse a file whose sum is wrong.
-sum	1f35507ed8323ee6b4db3bbdc11b6ccb67c83ce34696d5e79e7092063de5e870
+sum	65b85a52a0345336ba499dbc863bbc734bfe8dd1ac3b9018ee16e39f3cc432ae
 desktop	desktop Excel for Mac; 16.118 (build 1214); macOS en_US@rg=sezzzz, separators .,, currency $; 2026-12-22
 web	Excel for the web, through Microsoft Graph; 16.0.20813.42305; en-US; 2026-12-22
 B2	=@D!A1:A8	1
@@ -253,3 +253,12 @@ B2733	~=TOCOL(D!C3,3)	#CALC!
 B2745	~=INDEX(D!A1:B8,3)	#REF!
 B2757	~=INDEX(D!A1:B8,3,)	{4,TRUE}
 B2769	~=INDEX({1,2;3,4},2)	{3,4}
+B2781	=CHOOSEROWS(D!A1:A3,)	#VALUE!
+B2782	=TRANSPOSE(D!A1:A3)&""	#VALUE!
+B2783	=LET(a,0.1+0.2,a-0.3)	5.551115123125783E-17
+B2784	=CHOOSECOLS({1,2,3},1.99999999)	1
+B2785	=TAKE({1;2;3},1.99999999)	1
+B2786	~=SEQUENCE(-0.5)	#VALUE!
+B2798	~=SEQUENCE(0,-1)	#VALUE!
+B2810	~=SEQUENCE(3-1E-9)	{1;2;3}
+B2822	=ROWS(SEQUENCE(1048577))	#VALUE!

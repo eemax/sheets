@@ -1,7 +1,7 @@
 # What Excel answers, recorded by scripts/oracle.sh record. Never edit this file by
 # hand: change the list in cases/ and record again (docs/excel-oracle.md). The
 # sum is of everything below it; the tests refuse a file whose sum is wrong.
-sum	1d40bce0d5996cd0006c995f1a6ec746b5565ea2b575324401e442e1ae805339
+sum	02a5a0dc6c9d74735a71c1e85f85b3c9373afddbd8f31548ac1224333739fc9e
 desktop	desktop Excel for Mac; 16.118 (build 1214); macOS en_US@rg=sezzzz, separators .,, currency $; 2026-12-22
 web	Excel for the web, through Microsoft Graph; 16.0.20813.42305; en-US; 2026-12-22
 B2	=IF(D!O1:O8,"yes","no")	"no"
@@ -218,3 +218,24 @@ B542	=AND(,TRUE)	FALSE
 B543	=AND(D!D1,TRUE)	TRUE
 B544	=AND(IF(TRUE,,1),TRUE)	FALSE
 B545	=ISERROR(MATCH("ﬁ",{"fi"},0))	TRUE
+B546	~=IFS({TRUE;FALSE;TRUE},D!D1:D3,TRUE,5)&"|"	{"0|";"5|";"0|"}
+B558	~=SWITCH({1;2},1,D!D1,2,5)&"|"	{"0|";"5|"}
+B570	~=IF({TRUE,FALSE},D!A1:A2,D!G1:G2)	{3,10;1,20}
+B582	~=IFERROR(VLOOKUP({1;99},D!A1:D8,4,FALSE),"none")&"|"	{"0|";"none|"}
+B594	~=IF({1;1},1/0,2)	{#DIV/0!;#DIV/0!}
+B606	~=IFERROR(1/0,{1,2})	{1,2}
+B618	~=IFNA({#N/A;1},{7,8})	{7,8;1,1}
+B630	=AND("0",TRUE)	TRUE
+B631	=OR("1")	#VALUE!
+B632	=AND("x",D!B2)	#VALUE!
+B633	=AND(D!B2)	#VALUE!
+B634	=OR({"x"})	#VALUE!
+B635	=AND("5",FALSE)	FALSE
+B636	=IF(0.3-0.2-0.1=0,"zero","not")	"not"
+B637	=ISNUMBER(IFERROR(D!D1,"x"))	FALSE
+B638	=OR(,FALSE)	FALSE
+B639	=XOR(,TRUE)	TRUE
+B640	~=ISBLANK(XLOOKUP({1;3},D!A1:A8,D!D1:D8))	{TRUE;TRUE}
+B652	=ISODD(1E+15+1)	TRUE
+B653	=ISODD(9007199254740993)	FALSE
+B654	=IF("1"+0=1,"y","n")	"y"

@@ -396,12 +396,12 @@ func daysIn(y, m int) int {
 // dateSerial is DATE(y, m, d): months and days roll over, years under 1900
 // count from 1900 (DATE(1899,12,31) is in 3799). The month must fall in 1900
 // to 9999 before the days are counted: DATE(1900,0,32) and DATE(9999,13,-5)
-// are #NUM!. A year above 10000 is taken as 10000, which months can bring
-// back into range (DATE(12000,-20,1) is in 9998), a day outside -32768 to
-// 32767 as 32767; a month there is #NUM!.
+// are #NUM!. So is a year from 10000 on, whatever its months (the web takes
+// it as 10000 and lets them bring it back), and a month outside -32768 to
+// 32767; a day there is taken as 32767.
 func dateSerial(y, m, d float64) Value {
-	y, m, d = min(whole(y), 10000), whole(m), whole(d)
-	if y < 0 || m <= math.MinInt16 || m >= math.MaxInt16 {
+	y, m, d = whole(y), whole(m), whole(d)
+	if y < 0 || y >= 10000 || m <= math.MinInt16 || m >= math.MaxInt16 {
 		return errv(ErrNum)
 	}
 	if d < math.MinInt16 || d > math.MaxInt16 {

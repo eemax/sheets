@@ -1,7 +1,7 @@
 # What Excel answers, recorded by scripts/oracle.sh record. Never edit this file by
 # hand: change the list in cases/ and record again (docs/excel-oracle.md). The
 # sum is of everything below it; the tests refuse a file whose sum is wrong.
-sum	6e75e8d234ce3f2e7f27516b931d50615c2537791d33bfd3cb1423f09b336fe7
+sum	f7e28e4c35933cac1c401a52357d95c0d3119f79d170c4fb3a1bcdedc8f52e21
 desktop	desktop Excel for Mac; 16.118 (build 1214); macOS en_US@rg=sezzzz, separators .,, currency $; 2026-12-22
 web	Excel for the web, through Microsoft Graph; 16.0.20813.42305; en-US; 2026-12-22
 B2	=COUNTIF(D!Q1:Q8,D!Q1:Q8)	2
@@ -214,3 +214,7 @@ B329	=COUNTIF(D!S1:S3,">"&0.075)	1
 B330	=COUNTIF(D!S3,">"&(0.1-0.025-2^-56))	0
 B331	=COUNTIF(D!S3,0.075+2^-56)	1
 B332	=SUMIF(D!S1:S3,0.3-0.2)	0.1
+B333	=SUMIF(D!A1:A3,">0")+0.1+0.2-0.3-8	0
+B334	=COUNTIF(D!E1:E8,">co-op")	2
+B335	=COUNTIF(D!E1:E8,">a-z")	7	web 4
+B336	=COUNTIFS(D!B1:B8,)	1

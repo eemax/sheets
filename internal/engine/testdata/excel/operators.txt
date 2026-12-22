@@ -1,7 +1,7 @@
 # What Excel answers, recorded by scripts/oracle.sh record. Never edit this file by
 # hand: change the list in cases/ and record again (docs/excel-oracle.md). The
 # sum is of everything below it; the tests refuse a file whose sum is wrong.
-sum	ecd5f9877245e00c2fef0195711a585e2c9446b40c2e87988cc3ad1eb6e3e65a
+sum	cf4d5a9f3e4ebd97db55d934a3a05a43939ed944ee8736ee2cd96f6e150f51bb
 desktop	desktop Excel for Mac; 16.118 (build 1214); macOS en_US@rg=sezzzz, separators .,, currency $; 2026-12-22
 web	Excel for the web, through Microsoft Graph; 16.0.20813.42305; en-US; 2026-12-22
 B2	=D!A1:A8	1
@@ -294,3 +294,96 @@ B530	=(0.1+0.2)-0.3+D!D1	5.551115123125783E-17
 B531	=COUNTIF(D!H5,"="&(0.05+0.05))	1
 B532	=0.1+0.2>0.3	FALSE
 B533	=Nums D!A2	1
+B534	~=N(OFFSET(D!A1,{0;2;4},0))	{3;4;5}
+B546	~=T(OFFSET(D!E1,{0;1},0))	{"apple";"Banana"}
+B558	=Ten-9.9-0.1	-3.608224830031759E-16
+B559	=-0.1-0.2+0.3	0
+B560	=0.3-0.2-0.1&""	"-2.77555756156289E-17"
+B561	=@D!A1-3.0000000000000001	0
+B562	=1.1-1-0.1%	0.09900000000000009
+B563	="K"=UNICHAR(8490)	TRUE
+B564	="Muller"<"Müller"	TRUE
+B565	="Müller"<"Mueller"	FALSE
+B566	="Müller"<"Muller"	FALSE
+B567	="São Paulo"<"Santos"	FALSE
+B568	="Zoë"<"Zoey"	TRUE
+B569	="a"&UNICHAR(8209)&"b"="a-b"	FALSE
+B570	="a·b"<"ab"	TRUE
+B571	="a—b"<"ab"	TRUE	web FALSE
+B572	="a—b"="a-b"	FALSE
+B573	="naïve"="naive"	FALSE
+B574	="smörgås"<"smorgasbord"	TRUE
+B575	="«a»"<"a"	TRUE
+B576	="µ"="μ"	TRUE	web FALSE
+B577	="½"="1/2"	FALSE
+B578	="¿a"<"a"	TRUE
+B579	="Ä"="ä"	TRUE
+B580	="Å"=UNICHAR(8491)	TRUE
+B581	="É"="E"	FALSE
+B582	="Ñandú"<"Nube"	TRUE
+B583	="ð"<"dz"	TRUE
+B584	="ð"<"e"	TRUE
+B585	="ð"="d"	FALSE
+B586	="þ"<"tb"	FALSE
+B587	="þ"<"tz"	FALSE	web TRUE
+B588	="þ"="th"	FALSE	web TRUE
+B589	="İ"<"i"	FALSE
+B590	="İ"<"j"	TRUE
+B591	="İstanbul"="istanbul"	FALSE
+B592	="ı"<"j"	TRUE
+B593	="ĳ"="ij"	TRUE
+B594	="ŀ"="l"	FALSE
+B595	="ŋ"<"o"	TRUE
+B596	="ə"<"f"	TRUE
+B597	="ΑΒΓ"="αβγ"	TRUE
+B598	="№"="No"	TRUE	web FALSE
+B599	="™"="tm"	TRUE	web FALSE
+B600	="ア"="あ"	TRUE	web FALSE
+B601	="東京"="京都"	FALSE
+B602	="東京"="東京"	TRUE
+B603	="ｱ"="ア"	TRUE	web FALSE
+B604	=MINVERSE(IF(TRUE,,1))	#VALUE!
+B605	=MODE.MULT(1,,1)	#VALUE!
+B606	=MODE.MULT(1,1,)	#VALUE!
+B607	=MULTINOMIAL(,2)	#N/A
+B608	=PERCENTRANK(,3)	#N/A
+B609	=PERCENTRANK.INC({1,2,3},)	#N/A
+B610	=STEYX(,{1,2})	#VALUE!
+B611	=TRIMMEAN(,0.1)	0
+B612	=1E-300/1E+8	0
+B613	=1E-300*1E-8	0
+B614	=1E-160*1E-160*1E+300	0
+B615	=-1E-300/1E+8	0
+B616	="123456789012345678"-123456789012345000	0
+B617	="0.12345678901234567"*1E+17	1.23456789012345E+16
+B618	="1E-310"*1E+300	#VALUE!
+B619	="1 1/2"+0	1.5
+B620	="%10"+0	0.1
+B621	="%10"*2	0.2
+B622	=-"1 1/2"	-1.5
+B623	=("5"&UNICHAR(160))+0	#VALUE!
+B624	=(UNICHAR(160)&"5")+0	#VALUE!
+B625	=("5"&CHAR(9))+0	#VALUE!
+B626	=("10%"&"")+0	0.1
+B627	=("5 "&"")*1	5
+B628	=--"1e3"	1000
+B629	=("1 1/0"&"")+0	#VALUE!
+B630	=("0 1/2"&"")+0	0.5
+B631	=("-1 1/2"&"")+0	-1.5
+B632	=1/3/10000&""	"3.33333333333333E-05"
+B633	=-1E+19&""	"-10000000000000000000"
+B634	=1E+20&""	"1E+20"
+B635	=1.5E-18&""	"1.5E-18"
+B636	=-1/3/100&""	"-0.00333333333333333"
+B637	="Ⅳ"="iv"	TRUE	web FALSE
+B638	="№"<"z"	TRUE
+B639	="ア"<"い"	TRUE
+B640	="ア"="ァ"	TRUE	web FALSE
+B641	="①"="1"	TRUE	web FALSE
+B642	="㎏"="kg"	TRUE
+B643	="…"="..."	TRUE	web FALSE
+B644	="¼"="1/4"	FALSE
+B645	="¼"<"2"	TRUE
+B646	="ﬃ"="ffi"	TRUE
+B647	="ŉ"="'n"	FALSE
+B648	="ǆ"="dž"	TRUE

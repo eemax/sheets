@@ -230,3 +230,9 @@
 =COUNTIF(D!S3,">"&(0.1-0.025-2^-56))
 =COUNTIF(D!S3,0.075+2^-56)
 =SUMIF(D!S1:S3,0.3-0.2)
+
+# Asked with the fixes of 2026-12-22, second round
+=SUMIF(D!A1:A3,">0")+0.1+0.2-0.3-8
+=COUNTIF(D!E1:E8,">co-op")
+=COUNTIF(D!E1:E8,">a-z")
+=COUNTIFS(D!B1:B8,)

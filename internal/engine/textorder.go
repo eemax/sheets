@@ -176,6 +176,23 @@ type textElement struct {
 // sameAs are letters that are others, in every way (ß is ss, ﬁ is fi).
 var sameAs = strings.NewReplacer("ß", "ss", "ﬁ", "fi", "ﬂ", "fl", "ς", "σ", "\u00AD", "")
 
+// expands gives the characters one stands for, "" when it is no such: ae for
+// æ, no for №, tm for ™.
+func expands(r rune) string {
+	switch {
+	case r < utf8.RuneSelf:
+		return ""
+	case r == 'æ':
+		return "ae"
+	case r == 'œ':
+		return "oe"
+	}
+	if k := strings.ToLower(uninorm.NFKD.String(string(r))); utf8.RuneCountInString(k) > 1 {
+		return k
+	}
+	return ""
+}
+
 // strokes are letters both take as another with an accent: "øa"<"oz".
 var strokes = map[rune]rune{'ø': 'o', 'đ': 'd', 'ł': 'l'}
 
@@ -192,10 +209,17 @@ func textElements(s string) []textElement {
 				continue
 			}
 			e.class = classOther
-		case r == 'æ' || r == 'œ' || r == 'ĳ':
-			two := map[rune]string{'æ': "ae", 'œ': "oe", 'ĳ': "ij"}[r]
-			out = append(out, textElement{class: classLatin, r: rune(two[0]), variant: true})
-			e = textElement{class: classLatin, r: rune(two[1]), variant: true}
+		case expands(r) != "":
+			for _, p := range expands(r) {
+				if unicode.Is(unicode.Mn, p) && len(out) > 0 {
+					out[len(out)-1].accents += string(p)
+					continue
+				}
+				out = append(out, textElement{class: classOf(p), r: p, variant: true})
+			}
+			continue
+		case r >= 'ァ' && r <= 'ヶ': // ア is あ to the Mac
+			e.class, e.r, e.variant = classOther, r-('ァ'-'ぁ'), true
 		case strokes[r] != 0:
 			e.class, e.r, e.accents = classLatin, strokes[r], "\u0338"
 		default:
