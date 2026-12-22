@@ -1,0 +1,23 @@
+# The sheet D that every case reads. A column per line, between tabs: its letter, its number
+# format, its values from row 1 down. Then the names: name, its name, what it stands for.
+A	General	3	1	4	1	5	9	2	6
+B	General	10	"apple"	TRUE	blank	"7"	-2.5	FALSE	0
+C	General	1	2	#N/A	4	#DIV/0!	6	"a"	8
+E	General	"apple"	"Banana"	"cherry"	"apple"	"Fig"	""	"grape*"	"a?b"
+F	yyyy-mm-dd	45322	45351	45291	43891	1	59	61	60
+G	General	10	20	30	40	50	60	70	80
+H	General	-5	-1.5	0	1E-10	0.1	2.5	1E+15	1E+300
+I	#,##0.00	-1000	200	300	400	500	100	-50	0
+J	yyyy-mm-dd	45292	45352	45413	45474	45536	45597	45658	45717
+K	General	2	1	1
+L	General	0	3	1
+M	General	1	2	4
+N	@	"1"	"2.5"	"1,234"	"$5"	"10%"	"1e3"	" 8 "	"2024-01-02"
+O	General	TRUE	FALSE	TRUE	TRUE	FALSE	TRUE	FALSE	TRUE
+P	General	2	4	5	4	5	7	8	9
+Q	General	"East"	"West"	"East"	"North"	"West"	"East"	"South"	"North"
+R	yyyy-mm-dd hh:mm:ss	45322.5	45322.99998842592	0.25	0.75	1.5	45291.041666666664	45351.75	2958465
+S	0.00%	0.05	0.1	0.075	0.2	-0.02	0	1	0.333333333333333
+name	Rate	D!$S$1
+name	Nums	D!$A$1:$A$8
+name	Ten	10

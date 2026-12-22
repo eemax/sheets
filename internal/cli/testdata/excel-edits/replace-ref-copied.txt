@@ -1,0 +1,18 @@
+# What desktop Excel does with the edit of this name in cases/, recorded by
+# scripts/oracle.sh record-edits. Never edit this file by hand (docs/excel-oracle.md):
+# the sum is of everything below it.
+sum	9eda17e4a55a2bfc430a5e120964f2ac199841714121b8083bc412431eb23150
+desktop	desktop Excel for Mac; 16.118 (build 1214); macOS en_US@rg=sezzzz, separators .,, currency $; 2026-12-22
+asked	ead9a4f7763026eb
+after
+sheet Data
+A1	"Item"
+B1	"Units"
+A2	"b"
+B2	3
+E2	5	dynamic =SUM(IF(B2:B4>1,B2:B4)) in E2:E2
+A3	"c"
+B3	1
+A4	"a"
+B4	2
+A9	#REF!	plain =PRODUCT(IF(#REF!>1,#REF!))

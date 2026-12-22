@@ -1,0 +1,16 @@
+# The replace of replace-loses-kind on the formula as a copy leaves it: a dynamic array copied so far left that its range is #REF!.
+sheet: Data
+A1	"Item"
+B1	"Units"
+A2	"b"
+B2	3
+E2	~=SUM(IF(B2:B4>1,B2:B4))
+A3	"c"
+B3	1
+A4	"a"
+B4	2
+
+excel: copy range (range "E2" of s) destination (range "A9" of s)
+excel: replace (range "A9:A10" of s) what "SUM(" replacement "PRODUCT(" look at part formula version using formula2
+sheets: ["copy","BOOK","Data!E2","Data!A9"]
+sheets: ["replace","BOOK","SUM(","PRODUCT(","Data!A9:A10","--formulas"]

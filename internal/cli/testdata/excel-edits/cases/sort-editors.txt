@@ -1,0 +1,4 @@
+# Sorting a sheet that holds a formula with no stored result yet (openpyxl wrote it), which the sort does not touch: it is computed, whichever editor sorts.
+book: internal/fuzz/testdata/pool/openpyxl-12.xlsx
+excel: sort range "A2:A4" of worksheet "Q 2026" of wb key1 (range "A2" of worksheet "Q 2026" of wb) order1 sort ascending header header no
+sheets: ["sort","BOOK","Q 2026!A2:A4","A","A"]

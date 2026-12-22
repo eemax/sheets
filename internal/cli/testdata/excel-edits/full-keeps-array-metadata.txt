@@ -1,0 +1,131 @@
+# What desktop Excel does with the edit of this name in cases/, recorded by
+# scripts/oracle.sh record-edits. Never edit this file by hand (docs/excel-oracle.md):
+# the sum is of everything below it.
+sum	aac629b5686be3c03332298b984ab5ea7507c0b3d2144b90a9dfcb1884e8074e
+desktop	desktop Excel for Mac; 16.118 (build 1214); macOS en_US@rg=sezzzz, separators .,, currency $; 2026-12-22
+asked	b148f773b7269fb7
+after
+sheet Data
+A1	"Item"
+B1	"Units"
+C1	"Price"
+D1	"Cost"
+E1	"Date"
+F1	"Flag"
+G1	"Total"
+L1	"Label"
+P1	"Test"
+W1	"Aux1"
+X1	"Aux2"
+Y1	"Aux3"
+A2	"Date"
+C2	86.14
+D2	360
+E2	46097
+F2	FALSE
+G2	0	plain =IF(N("p")=0,B2*C2)
+H2	0	plain =IF(N("p")=0,B2*Rate)
+I2	#VALUE!	plain =IF(N("p")=0,B4:B5*100)
+K2	0	legacy =IF(N("l")=0,B2:B3*2) in K2:K3
+L2	"Date-x"	plain =IF(N("p")=0,A2&"-x")
+P2	FALSE	plain =IF(N("p")=0,ISNUMBER(B2))
+W2	26
+X2	30
+Y2	31
+A3	"it's"
+C3	94.76
+D3	67
+E3	46188
+F3	FALSE
+G3	0	plain =IF(N("p")=0,B3*C3)
+I3	0	plain =IF(N("p")=0,B3:B4*10)
+K3	0
+L3	"it's-x"	plain =IF(N("p")=0,A3&"-x")
+P3	FALSE	plain =IF(N("p")=0,ISNUMBER(B3))
+W3	88
+X3	22
+Y3	88
+A4	"Acme Inc."
+C4	13.46
+D4	195
+E4	46367
+F4	FALSE
+G4	0	plain =IF(N("p")=0,B4*C4)
+J4	1761.95	legacy =IF(N("l")=0,SUM(B2:B10*C2:C10)) in J4:J4
+L4	"Acme Inc.-x"	plain =IF(N("p")=0,A4&"-x")
+P4	FALSE	plain =IF(N("p")=0,ISNUMBER(B4))
+W4	59
+X4	21
+Y4	19
+A5	"say \"hi\""
+B5	5
+C5	7
+D5	116
+E5	46301
+F5	TRUE
+G5	35	plain =IF(N("p")=0,B5*C5)
+L5	"say \"hi\"-x"	plain =IF(N("p")=0,A5&"-x")
+P5	TRUE	plain =IF(N("p")=0,ISNUMBER(B5))
+W5	42
+X5	52
+Y5	80
+A6	"say \"hi\""
+B6	6
+C6	5
+D6	213
+E6	46201
+F6	TRUE
+G6	30	plain =IF(N("p")=0,B6*C6)
+L6	"say \"hi\"-x"	plain =IF(N("p")=0,A6&"-x")
+P6	TRUE	plain =IF(N("p")=0,ISNUMBER(B6))
+A7	"it's"
+B7	3
+C7	6
+D7	338
+E7	46140
+F7	TRUE
+G7	18	plain =IF(N("p")=0,B7*C7)
+L7	"it's-x"	plain =IF(N("p")=0,A7&"-x")
+P7	TRUE	plain =IF(N("p")=0,ISNUMBER(B7))
+A8	"Smith & Sons"
+B8	1
+C8	53.85
+D8	171
+E8	46182
+F8	FALSE
+G8	53.85	plain =IF(N("p")=0,B8*C8)
+L8	"Smith & Sons-x"	plain =IF(N("p")=0,A8&"-x")
+P8	TRUE	plain =IF(N("p")=0,ISNUMBER(B8))
+A9	"Kiwi"
+B9	31
+C9	52.1
+D9	170
+E9	46108
+F9	FALSE
+G9	1615.1	plain =IF(N("p")=0,B9*C9)
+L9	"Kiwi-x"	plain =IF(N("p")=0,A9&"-x")
+P9	TRUE	plain =IF(N("p")=0,ISNUMBER(B9))
+A10	"apple"
+B10	10
+C10	1
+D10	458
+E10	46269
+F10	TRUE
+G10	10	plain =IF(N("p")=0,B10*C10)
+L10	"apple-x"	plain =IF(N("p")=0,A10&"-x")
+P10	TRUE	plain =IF(N("p")=0,ISNUMBER(B10))
+A12	"Total"
+B12	56	plain =IF(N("p")=0,SUM(B2:B10))
+G12	1761.95	plain =IF(N("p")=0,SUM(G2:G10))
+table Block11 W1:Y5 ["Aux1" "Aux2" "Aux3"]
+sheet Q 2026
+A1	"Key"
+B1	"Value"
+A4	"Kiwi"
+B4	2088	plain =IF(N("p")=0,SUM(Data!D2:D10))
+D4	-67	legacy =IF(N("l")=0,MAX(Data!B2:B10-Data!D2:D10)) in D4:D4
+F4	2187	plain =SUM(B2:B6)
+A5	"R&D"
+B5	13
+A6	"Lime"
+B6	86

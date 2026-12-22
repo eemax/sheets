@@ -1,0 +1,9 @@
+# A dynamic array whose results would reach a merged range.
+sheet: Data
+B2	1
+B3	2
+B4	3
+A8	"Remarks"
+merge: A8:C8
+excel: set formula2 of range "B6" of s to "=B2:B4*2"
+sheets: ["set","BOOK","Data!B6","=B2:B4*2"]

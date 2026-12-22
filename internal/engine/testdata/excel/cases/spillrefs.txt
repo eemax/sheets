@@ -1,0 +1,14 @@
+# References to a whole spill (A1#, stored as ANCHORARRAY). B2 is the spill the others read.
+~=SEQUENCE(4,2,10,5)
+=SUM(spillrefs!B2#)
+=ROWS(spillrefs!B2#)
+=COLUMNS(spillrefs!B2#)
+=COUNTIF(spillrefs!B2#,">20")
+=INDEX(spillrefs!B2#,3,2)
+~=spillrefs!B2#*2
+~=TAKE(spillrefs!B2#,2)
+~=TRANSPOSE(spillrefs!B2#)
+=MATCH(30,INDEX(spillrefs!B2#,,1),0)
+=SUM(D!A1#)
+=ISREF(spillrefs!B2#)
+=IFERROR(SUM(D!A1#),"no spill")

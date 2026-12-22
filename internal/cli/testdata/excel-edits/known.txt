@@ -1,0 +1,34 @@
+# The edits sheets does otherwise than desktop Excel today: the finding
+# (docs/excel-findings.md; the names are those of internal/fuzz/known.txt),
+# the scenario, and the editor (SHEETS_STREAM). TestExcelEdits fails on a
+# difference that is not here, and on a line here that no longer differs: a
+# fix removes its lines.
+escape escape always
+escape escape never
+full-keeps-array-metadata full-keeps-array-metadata never
+insert-turns-dynamic insert-turns-dynamic never
+intersection-kept intersection-kept always
+intersection-kept intersection-kept never
+map-order map-order always
+map-order map-order never
+map-order map-order-meet always
+map-order map-order-meet never
+ref-range replace-ref-copied always
+ref-range replace-ref-copied never
+script-legacy-dynamic script-legacy-dynamic always
+script-legacy-dynamic script-legacy-dynamic never
+sheet-copy-note sheet-copy-note never
+sort-editors sort-editors never
+spill-into-merge spill-into-merge always
+spill-into-merge spill-into-merge never
+spill-overwrites spill-overwrites always
+spill-overwrites spill-overwrites never
+spill-overwrites spill-overwrites-formula always
+spill-overwrites spill-overwrites-formula never
+stream-note-prefix stream-note-prefix always
+table-header-control table-header-control always
+table-header-control table-header-control never
+table-header-renamed table-header-renamed always
+table-header-renamed table-header-renamed never
+table-header-renamed table-header-renamed-first always
+table-header-renamed table-header-renamed-first never

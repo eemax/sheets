@@ -1,0 +1,19 @@
+# What Excel answers, recorded by scripts/oracle.sh record. Never edit this file by
+# hand: change the list in cases/ and record again (docs/excel-oracle.md). The
+# sum is of everything below it; the tests refuse a file whose sum is wrong.
+sum	1b9a8be7cad72bb29660287f884d5acfcc28f75c94c4cf46c541b5ef8050f125
+desktop	desktop Excel for Mac; 16.118 (build 1214); macOS en_US@rg=sezzzz, separators .,, currency $; 2026-12-22
+web	Excel for the web, through Microsoft Graph; 16.0.20813.42305; en-US; 2026-12-22
+B2	~=SEQUENCE(4,2,10,5)	{10,15;20,25;30,35;40,45}
+B14	=SUM(spillrefs!B2#)	220
+B15	=ROWS(spillrefs!B2#)	4
+B16	=COLUMNS(spillrefs!B2#)	2
+B17	=COUNTIF(spillrefs!B2#,">20")	5
+B18	=INDEX(spillrefs!B2#,3,2)	35
+B19	~=spillrefs!B2#*2	{20,30;40,50;60,70;80,90}
+B31	~=TAKE(spillrefs!B2#,2)	{10,15;20,25}
+B43	~=TRANSPOSE(spillrefs!B2#)	{10,20,30,40;15,25,35,45}
+B55	=MATCH(30,INDEX(spillrefs!B2#,,1),0)	3
+B56	=SUM(D!A1#)	#REF!
+B57	=ISREF(spillrefs!B2#)	TRUE
+B58	=IFERROR(SUM(D!A1#),"no spill")	"no spill"

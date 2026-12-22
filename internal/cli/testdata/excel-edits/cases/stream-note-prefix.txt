@@ -1,0 +1,4 @@
+# A row inserted below a note, in a workbook openpyxl wrote with a list above it: the note stays.
+book: internal/fuzz/testdata/pool/openpyxl-06.xlsx
+excel: insert into range (range "16:16" of worksheet "Data" of wb) shift shift down
+sheets: ["rows","insert","BOOK","Data!16"]

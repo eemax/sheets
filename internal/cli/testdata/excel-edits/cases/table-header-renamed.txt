@@ -1,0 +1,4 @@
+# A header of an Excel table replaced by the name another column has.
+book: internal/xlsx/testdata/tables.xlsx
+excel: replace (range "A1:C1" of worksheet "Sales" of wb) what "Units" replacement "Price" look at whole formula version using formula2
+sheets: ["replace","BOOK","Units","Price","--exact"]

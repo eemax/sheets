@@ -1,0 +1,7 @@
+# A sheet with a note copied, then the copy edited: both sheets have the note.
+book: internal/xlsx/testdata/rich.xlsx
+excel: copy worksheet (worksheet "Data" of wb) after (worksheet "Data" of wb)
+excel: set name of worksheet 2 of wb to "Backup"
+excel: set value of range "K2" of worksheet "Backup" of wb to "x"
+sheets: ["sheet","copy","BOOK","Data","Backup"]
+sheets: ["set","BOOK","Backup!K2","x"]

@@ -1,0 +1,302 @@
+package excel
+
+import (
+	"archive/zip"
+	"bytes"
+	"crypto/sha256"
+	"encoding/json"
+	"encoding/xml"
+	"fmt"
+	"io"
+	"os"
+	"path"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+
+	"github.com/eemax/sheets/internal/grid"
+)
+
+// Edit is a small workbook and one change to it, written twice: as
+// AppleScript desktop Excel runs, and as sheets commands that ask for the
+// same.
+type Edit struct {
+	Name     string
+	About    []string // the lines that start with #
+	Before   []byte
+	Script   []string   // AppleScript; wb is the workbook, s its first sheet
+	Commands [][]string // sheets' arguments; BOOK stands for the file, and what follows "<" is its input
+	Repeat   int        // how often to run sheets, whose result may change from run to run
+}
+
+// ReadEdit reads a scenario: lines of cells (A1, a tab, a value as answers
+// write them, or =, ~= or {= and a formula) after "sheet: <name>"; "merge:
+// <range>"; "book: <file>" to start from a file of the repo instead; "excel:
+// <AppleScript>"; "sheets: <JSON array of arguments>"; "repeat: <n>".
+func ReadEdit(file, root string) (*Edit, error) {
+	b, err := os.ReadFile(file)
+	if err != nil {
+		return nil, err
+	}
+	e := &Edit{Name: strings.TrimSuffix(filepath.Base(file), ".txt"), Repeat: 1}
+	w := NewWriter()
+	w.Kept = true
+	made := false
+	for i, line := range strings.Split(string(b), "\n") {
+		bad := func(err any) error { return fmt.Errorf("%s:%d: %v", file, i+1, err) }
+		if line == "" {
+			continue
+		}
+		if strings.HasPrefix(line, "#") {
+			e.About = append(e.About, strings.TrimSpace(line[1:]))
+			continue
+		}
+		if at, val, ok := strings.Cut(line, "\t"); ok {
+			r, c, ok := grid.ParseCell(at)
+			if !ok || !made {
+				return nil, bad("want sheet: before a cell, and a cell before the tab")
+			}
+			switch {
+			case strings.HasPrefix(val, "~="):
+				w.Formula(r, c, val[2:], Dynamic)
+			case strings.HasPrefix(val, "{="):
+				w.Formula(r, c, val[2:], Legacy)
+			case strings.HasPrefix(val, "="):
+				w.Formula(r, c, val[1:], Plain)
+			default:
+				v, err := ParseValue(val)
+				if err != nil {
+					return nil, bad(err)
+				}
+				w.Cell(r, c, v, "")
+			}
+			continue
+		}
+		word, rest, _ := strings.Cut(line, ": ")
+		switch word {
+		case "sheet":
+			w.Sheet(rest)
+			made = true
+		case "merge":
+			w.sheets[len(w.sheets)-1].tail = `<mergeCells count="1"><mergeCell ref="` + rest + `"/></mergeCells>`
+		case "book":
+			if e.Before, err = os.ReadFile(filepath.Join(root, rest)); err != nil {
+				return nil, bad(err)
+			}
+		case "excel":
+			e.Script = append(e.Script, rest)
+		case "sheets":
+			var args []string
+			if err := json.Unmarshal([]byte(rest), &args); err != nil {
+				return nil, bad(err)
+			}
+			e.Commands = append(e.Commands, args)
+		case "repeat":
+			if _, err := fmt.Sscan(rest, &e.Repeat); err != nil {
+				return nil, bad(err)
+			}
+		default:
+			return nil, bad("cannot read " + line)
+		}
+	}
+	if made {
+		if e.Before, err = w.Bytes(); err != nil {
+			return nil, err
+		}
+	}
+	if e.Before == nil || len(e.Script) == 0 || len(e.Commands) == 0 {
+		return nil, fmt.Errorf("%s: wants a workbook, excel: and sheets: lines", file)
+	}
+	return e, nil
+}
+
+// ReadEdits reads every scenario in a folder.
+func ReadEdits(dir, root string) ([]*Edit, error) {
+	files, _ := filepath.Glob(filepath.Join(dir, "*.txt"))
+	sort.Strings(files)
+	var out []*Edit
+	for _, f := range files {
+		e, err := ReadEdit(f, root)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, e)
+	}
+	return out, nil
+}
+
+var quoted = regexp.MustCompile(`'([A-Za-z_]+)'!`)
+
+// Dump writes what a workbook holds, a line for each cell with a value or a
+// formula (its kind, and what an array fills), each merge, note and table.
+func (b *Book) Dump() []string {
+	var out []string
+	for _, s := range b.Sheets {
+		out = append(out, "sheet "+s.Name)
+		for _, c := range s.Sorted() {
+			if c.V.Kind == Blank && c.Formula == "" {
+				continue
+			}
+			v := c.V
+			if v.Kind == Number {
+				v, _ = ParseValue(fmt.Sprintf("%.14e", v.Num)) // the digits Excel shows
+			}
+			line := grid.CellName(c.Row, c.Col) + "\t" + v.String()
+			// Excel drops the quotes a sheet's name does not need.
+			f := quoted.ReplaceAllString(c.Formula, "$1!")
+			switch c.Kind {
+			case Plain:
+				line += "\tplain =" + f
+				if c.Marked {
+					line += "\t(marked as a dynamic array's)"
+				}
+			case Legacy, Dynamic:
+				line += fmt.Sprintf("\t%s =%s in %s:%s", c.Kind, f, grid.CellName(c.Fill.R1, c.Fill.C1), grid.CellName(c.Fill.R2, c.Fill.C2))
+			}
+			out = append(out, line)
+		}
+		merges := append([]string{}, s.Merges...)
+		sort.Strings(merges)
+		for _, m := range merges {
+			out = append(out, "merge "+m)
+		}
+		var notes []string
+		for at, t := range s.Notes {
+			notes = append(notes, fmt.Sprintf("note %s %q", at, t))
+		}
+		sort.Strings(notes)
+		out = append(out, notes...)
+		for _, t := range s.Tables {
+			out = append(out, fmt.Sprintf("table %s %s %q", t.Name, t.Ref, t.Columns))
+		}
+	}
+	return out
+}
+
+// EditAnswer is what Excel did with an Edit, as recorded.
+type EditAnswer struct {
+	Source  string
+	Asked   string   // the sum of the scenario it answers: another needs asking again
+	Refused []string // AppleScript lines Excel refused, and what it said
+	After   []string // Dump of the workbook Excel saved
+}
+
+// Sum is the sum of what Excel is asked: the workbook's contents and the
+// lines run.
+func (e *Edit) Sum() string {
+	h := sha256.New()
+	if b, err := ReadBook(e.Before); err == nil {
+		fmt.Fprintln(h, strings.Join(b.Dump(), "\n"))
+	}
+	fmt.Fprintln(h, strings.Join(e.Script, "\n"))
+	return fmt.Sprintf("%x", h.Sum(nil))[:16]
+}
+
+const editHead = `# What desktop Excel does with the edit of this name in cases/, recorded by
+# scripts/oracle.sh record-edits. Never edit this file by hand (docs/excel-oracle.md):
+# the sum is of everything below it.
+`
+
+// Bytes writes a recorded answer.
+func (a *EditAnswer) Bytes() []byte {
+	var b strings.Builder
+	fmt.Fprintf(&b, "desktop\t%s\nasked\t%s\n", a.Source, a.Asked)
+	for _, r := range a.Refused {
+		fmt.Fprintf(&b, "refused\t%s\n", strings.ReplaceAll(r, "\n", " "))
+	}
+	b.WriteString("after\n" + strings.Join(a.After, "\n") + "\n")
+	return []byte(fmt.Sprintf("%ssum\t%x\n%s", editHead, sha256.Sum256([]byte(b.String())), b.String()))
+}
+
+// ParseEditAnswer reads a recorded answer, and refuses one changed by hand.
+func ParseEditAnswer(name string, data []byte) (*EditAnswer, error) {
+	_, rest, ok := strings.Cut(string(data), "\nsum\t")
+	sum, body, ok2 := strings.Cut(rest, "\n")
+	if !ok || !ok2 || fmt.Sprintf("%x", sha256.Sum256([]byte(body))) != sum {
+		return nil, fmt.Errorf("%s: its sum is wrong: it was changed by hand. Record it again (docs/excel-oracle.md)", name)
+	}
+	head, after, ok := strings.Cut(body, "\nafter\n")
+	if !ok {
+		return nil, fmt.Errorf("%s: cannot read it", name)
+	}
+	a := &EditAnswer{After: strings.Split(strings.TrimSuffix(after, "\n"), "\n")}
+	for _, l := range strings.Split(head, "\n") {
+		k, v, _ := strings.Cut(l, "\t")
+		switch k {
+		case "desktop":
+			a.Source = v
+		case "asked":
+			a.Asked = v
+		case "refused":
+			a.Refused = append(a.Refused, v)
+		}
+	}
+	return a, nil
+}
+
+// Do runs an Edit in desktop Excel.
+func (d *Desktop) Do(e *Edit) (*EditAnswer, []byte, error) {
+	var lines strings.Builder
+	lines.WriteString("set s to worksheet 1 of wb\n")
+	for i, l := range e.Script {
+		fmt.Fprintf(&lines, "try\n%s\non error m\nset res to res & \"%d \" & m & linefeed\nend try\n", l, i)
+	}
+	saved, res, err := d.Edit(e.Name+".xlsx", e.Before, lines.String(), "")
+	if err != nil {
+		return nil, nil, err
+	}
+	b, err := ReadBook(saved)
+	if err != nil {
+		return nil, saved, err
+	}
+	a := &EditAnswer{Source: d.Source.String(), Asked: e.Sum(), After: b.Dump()}
+	for _, r := range strings.Split(res, "\n") {
+		if n, msg, ok := strings.Cut(r, " "); ok {
+			i := 0
+			fmt.Sscan(n, &i)
+			a.Refused = append(a.Refused, e.Script[i]+": "+msg)
+		}
+	}
+	return a, saved, nil
+}
+
+// Broken says which XML part of a workbook Excel could not read, or "": one
+// that is not well formed, or uses a prefix it does not declare.
+func Broken(data []byte) string {
+	z, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		return err.Error()
+	}
+	for _, f := range z.File {
+		switch path.Ext(f.Name) {
+		case ".xml", ".rels", ".vml":
+		default:
+			continue
+		}
+		r, err := f.Open()
+		if err != nil {
+			return f.Name + ": " + err.Error()
+		}
+		d, any := xml.NewDecoder(r), false
+		for {
+			t, err := d.Token()
+			if err == io.EOF && any {
+				break
+			}
+			if err != nil {
+				return f.Name + ": " + err.Error()
+			}
+			s, ok := t.(xml.StartElement)
+			if !ok {
+				continue
+			}
+			any = true
+			// The decoder leaves a prefix nothing declares as the namespace.
+			if sp := s.Name.Space; sp != "" && !strings.Contains(sp, ":") {
+				return fmt.Sprintf("%s: the prefix %q is not declared", f.Name, sp)
+			}
+		}
+	}
+	return ""
+}
