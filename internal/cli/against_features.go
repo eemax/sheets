@@ -553,7 +553,12 @@ func compareFeaturesAcross(before, after []xlsx.Feature, renamed, tables map[str
 			byPlace[k] = append(byPlace[k], i)
 		}
 	}
-	edit := func(f, g xlsx.Feature) {
+	edit := func(i, j int) {
+		f, g := before[i], after[j]
+		if lostRefs(g) > lostRefs(f)-f.Broke {
+			broken[i] = g
+			return
+		}
 		changed = append(changed, changedFeature{Kind: f.Kind, Where: grid.QuoteSheet(g.Sheet) + "!" + g.Where, What: g.What, Before: ruleText(f), After: ruleText(g)})
 	}
 	for _, sameType := range []bool{true, false} {
@@ -577,7 +582,7 @@ func compareFeaturesAcross(before, after []xlsx.Feature, renamed, tables map[str
 				if len(here) > closestMax {
 					// Too many on the cells to tell the closest of each: the first.
 					used[j], kept[i] = true, true
-					edit(f, g)
+					edit(i, j)
 					break
 				}
 				pairs = append(pairs, pair{i, j, textApart(ruleText(f), ruleText(g))})
@@ -589,7 +594,7 @@ func compareFeaturesAcross(before, after []xlsx.Feature, renamed, tables map[str
 				continue
 			}
 			used[q.j], kept[q.i] = true, true
-			edit(before[q.i], after[q.j])
+			edit(q.i, q.j)
 		}
 	}
 	if changed == nil {

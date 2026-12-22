@@ -417,16 +417,23 @@ func matchSheets(a, b *grid.Workbook) (matchA map[*grid.Sheet]*grid.Sheet, oneSh
 			return f
 		}
 	}
-	pair(func(f string) string {
+	known := func(f string) string {
 		for sa, sb := range matchA {
 			if !strings.EqualFold(sa.Name, sb.Name) {
 				f = formula.RenameSheet(f, sa.Name, sb.Name)
 			}
 		}
 		return any(old)(f)
-	}, any(now))
+	}
+	pair(known, any(now))
+	// Rows or columns that came or went on another sheet moved what these
+	// read too: the last to pair do so whatever cells they read.
+	bare := func(f string) string { return cellAddress.ReplaceAllString(f, "\u00a7") }
+	pair(func(f string) string { return bare(known(f)) }, func(f string) string { return bare(any(now)(f)) })
 	return matchA, oneSheet
 }
+
+var cellAddress = regexp.MustCompile(`\$?\b[A-Z]{1,3}\$?[0-9]+\b`)
 
 func indexOf(wb *grid.Workbook, s *grid.Sheet) int {
 	for i, x := range wb.Sheets {
