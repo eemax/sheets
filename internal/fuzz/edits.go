@@ -104,7 +104,15 @@ func generateStructure(rng *rand.Rand, wb *grid.Workbook) Edit {
 	cp := *wb
 	cp.Sheets = slices.Clone(wb.Sheets)
 	g := &gen{rng: rng, wb: &cp, stream: streamable(wb), struc: true}
-	return g.edit(g.class(true))
+	e := g.edit(g.class(true))
+	// The bug escape of known.txt (it is older than these sequences) would end
+	// one in ten of them: the others put texts to it.
+	plain := func(s string) string { return strings.ReplaceAll(s, "_x005F_x0041_", "_x0041_") }
+	for i, a := range e.Args {
+		e.Args[i] = plain(a)
+	}
+	e.Stdin = plain(e.Stdin)
+	return e
 }
 
 // generate makes a random edit for a workbook.

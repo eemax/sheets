@@ -37,6 +37,7 @@ type table struct {
 	was    grid.NamedTable // before the edit
 	home   string          // the sheet it was on
 	totals int
+	cut    bool // rows of it deleted
 	cols   []tableCol
 	// nowNames are its columns' names in the file saved (finish).
 	nowNames []string
@@ -118,6 +119,7 @@ func (rc *reach) shiftTables(x xform) {
 			if last := t.rg.R2; x.n == 0 && t.totals > 0 && x.at <= last && last <= x.end {
 				t.totals = 0
 			}
+			t.cut = t.cut || x.n == 0 && x.at <= t.rg.R2 && x.end > t.rg.R1
 			t.rg.R1, t.rg.R2, _ = shiftSpan(t.rg.R1, t.rg.R2, x.at, x.end, x.n)
 			continue
 		}
@@ -706,6 +708,15 @@ func (rc *reach) inTable(o origin) string {
 		}
 	}
 	return ""
+}
+
+// readsCut tells whether a formula reads, by name, a table that lost rows:
+// its text stays, and its value may not.
+func (rc *reach) readsCut(f, own string) bool {
+	return slices.ContainsFunc(structured(f, own), func(g structRef) bool {
+		t := rc.tableOf(g.table)
+		return t != nil && t.cut && !g.thisRow
+	})
 }
 
 func btoi(b bool) int {

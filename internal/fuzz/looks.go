@@ -124,8 +124,8 @@ type looks struct {
 	// took is the look each cell typed so far took from those above it.
 	took  map[string]map[[2]int]lookOf
 	lines int // the edit's commands before this one
-	// values are the values typed, by where they stand.
-	values map[string]map[[2]int]input.Value
+	// values are the values typed, in order, by where they stand.
+	values map[string]map[[2]int][]input.Value
 }
 
 func (l *looks) sheet(k string) *sheetLook {
@@ -280,24 +280,45 @@ func (l *looks) grow(k string, rg grid.Range, n int) {
 		return
 	}
 	s := l.sheet(k)
+	var likes []lookOf
+	for c := rg.C1; c <= rg.C2; c++ {
+		// The row below counts as it was before the edit: a look it took as it
+		// was typed is not its own.
+		below := s.at(rg.R2+n+1, c)
+		if took := l.took[k][[2]int{rg.R2 + n + 1, c}]; took != (lookOf{}) {
+			below = lookOf{}
+		}
+		likes = append(likes, between(s.at(rg.R2, c), below))
+	}
 	for r := rg.R2 + 1; r <= rg.R2+n; r++ {
 		for c := rg.C1; c <= rg.C2; c++ {
-			like := between(s.at(rg.R2, c), s.at(rg.R2+n+1, c))
 			if s.at(rg.R2, c) == (lookOf{}) {
 				continue
 			}
-			if v, ok := l.value(k, r, c); ok {
-				like = typedLook(like, v)
+			s.put(r, c, l.under(k, r, c, likes[c-rg.C1]))
+		}
+	}
+	// The cells typed below those rows, and out of the table, have their look
+	// from them.
+	for c := rg.C1; c <= rg.C2; c++ {
+		had := l.took[k][[2]int{rg.R2 + n, c}]
+		like := likes[c-rg.C1]
+		for r := rg.R2 + n + 1; had != (lookOf{}) && s.at(rg.R2, c) != (lookOf{}); r++ {
+			if took, ok := l.took[k][[2]int{r, c}]; !ok || took != had {
+				break
 			}
-			s.put(r, c, like)
+			l.took[k][[2]int{r, c}] = like
+			s.put(r, c, l.under(k, r, c, like))
 		}
 	}
 }
 
-// value is the value typed in a cell.
-func (l *looks) value(k string, r, c int) (input.Value, bool) {
-	v, ok := l.values[k][[2]int{r, c}]
-	return v, ok
+// under is a look with what was typed in a cell over it.
+func (l *looks) under(k string, r, c int, like lookOf) lookOf {
+	for _, v := range l.values[k][[2]int{r, c}] {
+		like = typedLook(like, v)
+	}
+	return like
 }
 
 // set is a value typed in a cell.
@@ -331,9 +352,9 @@ func (l *looks) set(rc *reach, k string, r, c int, v input.Value) {
 		l.took[k][p] = took
 	}
 	if l.values[k] == nil {
-		l.values[k] = map[[2]int]input.Value{}
+		l.values[k] = map[[2]int][]input.Value{}
 	}
-	l.values[k][p] = v
+	l.values[k][p] = append(l.values[k][p], v)
 	s.put(r, c, typedLook(cur, v))
 }
 
@@ -558,7 +579,7 @@ func (l *looks) copySheet(from, to string) {
 
 // newLooks is the model of the styles, from those of the file before the edit.
 func newLooks(before map[string]*sheetLook) *looks {
-	l := &looks{sheets: map[string]*sheetLook{}, took: map[string]map[[2]int]lookOf{}, values: map[string]map[[2]int]input.Value{}}
+	l := &looks{sheets: map[string]*sheetLook{}, took: map[string]map[[2]int]lookOf{}, values: map[string]map[[2]int][]input.Value{}}
 	for k := range before {
 		l.sheets[k] = before[k]
 		l.copySheet(k, k)

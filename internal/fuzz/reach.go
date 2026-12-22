@@ -1247,6 +1247,9 @@ func (rc *reach) check(after *grid.Workbook, sheets map[string]bool, order []str
 		if strings.Contains(b.Formula, "#REF!") && !strings.Contains(was, "#REF!") {
 			mark(t.k, t.p) // a table column it read is gone
 		}
+		if rc.readsCut(was, rc.inTable(t.o)) {
+			mark(t.k, t.p)
+		}
 		switch {
 		case a.Formula == "":
 			return fmt.Sprintf("%s: outside the edit's reach, it held %s, and holds %s now", name(t.k, t.p), describe(b), describe(a))
