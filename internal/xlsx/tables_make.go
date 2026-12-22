@@ -627,6 +627,12 @@ func openTag(el string) (tag, rest string) {
 // gives them, with SUBTOTAL's number.
 var totalFunctions = map[string]int{"average": 101, "countNums": 102, "count": 103, "max": 104, "min": 105, "stdDev": 107, "sum": 109, "var": 110}
 
+// subtotal is the formula of a total row's function, naming the column as the
+// table's part does.
+func subtotal(n int, table, column string) string {
+	return fmt.Sprintf("SUBTOTAL(%d,%s[%s])", n, table, formula.EscapeColumn(encodeColumnName(column)))
+}
+
 // totalOf is a column's total as its part says: a text or a formula.
 func totalOf(table, column, el string) (label, text string) {
 	tag, _ := openTag(el)
@@ -635,7 +641,7 @@ func totalOf(table, column, el string) (label, text string) {
 	}
 	fn := attrText(tag, "totalsRowFunction")
 	if n := totalFunctions[fn]; n > 0 {
-		return "", fmt.Sprintf("SUBTOTAL(%d,%s[%s])", n, table, formula.EscapeColumn(column))
+		return "", subtotal(n, table, column)
 	}
 	if m := totalFormula.FindString(el); fn == "custom" && m != "" {
 		_, rest := openTag(m)
@@ -776,7 +782,7 @@ func (e *Editor) totalRow(i int, on, bare bool, res *TableChange) error {
 			return el
 		}
 		for fn, n := range totalFunctions {
-			if strings.EqualFold(v.Formula, fmt.Sprintf("SUBTOTAL(%d,%s[%s])", n, tn.name, formula.EscapeColumn(tn.columns[k]))) {
+			if strings.EqualFold(v.Formula, subtotal(n, tn.name, tn.columns[k])) {
 				return setTotal(el, "", fn, "")
 			}
 		}
@@ -956,7 +962,7 @@ func (e *Editor) SetTotals(table string, on bool, fns []ColumnTotal) (TableChang
 			row, col := tn.ref.R2, tn.ref.C1+k
 			v := input.Value{Kind: grid.Empty}
 			if fn != "" {
-				v = input.Value{Formula: fmt.Sprintf("SUBTOTAL(%d,%s[%s])", totalFunctions[fn], tn.name, formula.EscapeColumn(tn.columns[k]))}
+				v = input.Value{Formula: subtotal(totalFunctions[fn], tn.name, tn.columns[k])}
 			}
 			if err := e.Set(tn.sheet, row, col, v); err != nil {
 				return res, err
@@ -1279,19 +1285,21 @@ func (e *Editor) ResizeTable(table string, r grid.Range) (TableChange, error) {
 			}
 		}
 	}
-	// The total row's cells go to where it is now.
+	// The total row's cells go to where it is now; those of columns that leave
+	// stay with them.
 	if t.totals > 0 && r.R2 > t.ref.R2 {
-		b, err := e.take(t.sheet, grid.Range{R1: t.ref.R2, C1: t.ref.C1, R2: t.ref.R2, C2: t.ref.C2})
+		row := grid.Range{R1: t.ref.R2, C1: t.ref.C1 + lo, R2: t.ref.R2, C2: t.ref.C1 + hi}
+		b, err := e.take(t.sheet, row)
 		if err != nil {
 			return res, err
 		}
 		for _, k := range inOrder(b.cells) {
 			h := b.cells[k]
-			if err := e.put(t.sheet, r.R2, t.ref.C1+k[1], h, h.formula, pasteAll); err != nil {
+			if err := e.put(t.sheet, r.R2, row.C1+k[1], h, h.formula, pasteAll); err != nil {
 				return res, err
 			}
 		}
-		if err := e.wipe(t.sheet, grid.Range{R1: t.ref.R2, C1: t.ref.C1, R2: t.ref.R2, C2: t.ref.C2}, nil, pasteWhat{contents: true}); err != nil {
+		if err := e.wipe(t.sheet, row, nil, pasteWhat{contents: true}); err != nil {
 			return res, err
 		}
 	}
@@ -1319,6 +1327,12 @@ func (e *Editor) ResizeTable(table string, r grid.Range) (TableChange, error) {
 			}
 		}
 		e.patches.rangeRewrites = append(e.patches.rangeRewrites, func(f string) string { return grown(f, "") })
+		// Its own columns' formulas too, as their cells have them now.
+		own := func(f string) string { return grown(f, t.sheet) }
+		src.xml = tableFormula.ReplaceAllFunc(src.xml, func(m []byte) []byte { return rewriteGroup(tableFormula, m, own) })
+		for k := range calc {
+			calc[k] = own(calc[k])
+		}
 	}
 	src.from = len(e.patches.rangeRewrites)
 
@@ -1402,7 +1416,7 @@ func (e *Editor) ResizeTable(table string, r grid.Range) (TableChange, error) {
 				own = append(own, grid.CellName(row, c)) // stays, as in Excel
 				continue
 			}
-			if err := e.Set(t.sheet, row, c, input.Value{Formula: formula.Shift(f, row-first, 0)}); err != nil {
+			if err := e.SetLike(t.sheet, row, c, first, input.Value{Formula: formula.Shift(f, row-first, 0)}); err != nil {
 				return res, err
 			}
 			filled++

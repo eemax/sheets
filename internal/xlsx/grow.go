@@ -105,7 +105,8 @@ func typedBelow(h tableHost, sheet string, t tableNow) int {
 		return 0
 	}
 	n := 0
-	for row := t.ref.R2 + 1; row <= grid.MaxRows; row++ {
+	last, _ := roomBeside(h, sheet, t)
+	for row := t.ref.R2 + 1; row <= last; row++ {
 		value := false
 		for col := t.ref.C1; col <= t.ref.C2; col++ {
 			v, ok := h.typedNow(sheet, row, col)
@@ -130,6 +131,21 @@ func typedBelow(h tableHost, sheet string, t tableNow) int {
 	return n
 }
 
+// roomBeside is how far below a table (right of it) no other one is, which may
+// just have been made there: a cell is in one table at most.
+func roomBeside(h tableHost, sheet string, t tableNow) (row, col int) {
+	row, col = grid.MaxRows, grid.MaxCols
+	for _, o := range h.tablesOf(sheet) {
+		if o.ref.R1 > t.ref.R2 && o.ref.C1 <= t.ref.C2 && o.ref.C2 >= t.ref.C1 {
+			row = min(row, o.ref.R1-1)
+		}
+		if o.ref.C1 > t.ref.C2 && o.ref.R1 <= t.ref.R2 && o.ref.R2 >= t.ref.R1 {
+			col = min(col, o.ref.C1-1)
+		}
+	}
+	return row, col
+}
+
 // typedBeside is how many columns right of a table it takes in: headers
 // typed next to its own, over cells that hold nothing the file had.
 func typedBeside(h tableHost, sheet string, t tableNow) int {
@@ -137,7 +153,8 @@ func typedBeside(h tableHost, sheet string, t tableNow) int {
 		return 0
 	}
 	n := 0
-	for col := t.ref.C2 + 1; col <= grid.MaxCols; col++ {
+	_, last := roomBeside(h, sheet, t)
+	for col := t.ref.C2 + 1; col <= last; col++ {
 		v, ok := h.typedNow(sheet, t.ref.R1, col)
 		if !ok || v.Kind != grid.Text || v.Formula != "" || strings.TrimSpace(v.Text) == "" {
 			return n

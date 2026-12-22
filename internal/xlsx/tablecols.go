@@ -513,8 +513,14 @@ func (e *Editor) slide(sheet string, r1, r2, at, n int) error {
 	if err != nil {
 		return err
 	}
-	rows := ws.FieldByName("SheetData").FieldByName("Row")
 	columns, wide := columnStyles(ws)
+	rows := ws.FieldByName("SheetData").FieldByName("Row")
+	if len(columns) > 0 && rows.Len() < r2 {
+		// Rows that hold nothing have looks to move too: excelize makes them.
+		if err := e.f.SetRowVisible(sheet, r2, true); err != nil {
+			return err
+		}
+	}
 	for i := 0; i < rows.Len(); i++ {
 		row := rows.Index(i)
 		r := int(row.FieldByName("R").Int())
