@@ -25,6 +25,9 @@ type tableHost interface {
 	// typedNow is what the session wrote to a cell that was empty.
 	typedNow(sheet string, row, col int) (input.Value, bool)
 	Set(sheet string, row, col int, v input.Value) error
+	// SetLike writes a formula filled down from row from: entered with
+	// Ctrl+Shift+Enter where that one is.
+	SetLike(sheet string, row, col, from int, v input.Value) error
 	note(what string)
 	// typedIn are the cells of a sheet typedNow has.
 	typedIn(sheet string) [][2]int
@@ -68,7 +71,7 @@ func fillCalculated(h tableHost, sheet string, at, n int) error {
 				if h.contentNow(sheet, r, col) {
 					continue
 				}
-				if err := h.Set(sheet, r, col, input.Value{Formula: formula.Shift(text, r-from, 0)}); err != nil {
+				if err := h.SetLike(sheet, r, col, from, input.Value{Formula: formula.Shift(text, r-from, 0)}); err != nil {
 					return err
 				}
 				wrote = true
@@ -187,7 +190,19 @@ func growTables(h tableHost, sheet string, extend func(body grid.Range, n int) e
 // The full editor as a tableHost.
 
 func (e *Editor) tablesOf(sheet string) []tableNow { return e.tablesOn(sheet) }
-func (e *Editor) note(what string)                 { e.did = append(e.did, what) }
+
+// SetLike is Set for a formula filled down from row from: an array formula
+// (entered with Ctrl+Shift+Enter) where that one is.
+func (e *Editor) SetLike(sheet string, row, col, from int, v input.Value) error {
+	rg, legacy := e.legacyArrays()[keyOf(sheet, from, col)]
+	if err := e.Set(sheet, row, col, v); err != nil || !legacy || rg.Rows()*rg.Cols() != 1 {
+		return err
+	}
+	e.patches.markCell(sheet, grid.CellName(row, col), false)
+	return e.SetArray(sheet, grid.Range{R1: row, C1: col, R2: row, C2: col}, v.Formula)
+}
+
+func (e *Editor) note(what string) { e.did = append(e.did, what) }
 
 func (e *Editor) formulaNow(sheet string, row, col int) string {
 	f, err := e.f.GetCellFormula(sheet, grid.CellName(row, col))
@@ -404,7 +419,18 @@ func (s *StreamEditor) qualifyWritten() {
 // The streaming editor as one.
 
 func (s *StreamEditor) tablesOf(sheet string) []tableNow { return s.tablesNow(sheet) }
-func (s *StreamEditor) note(what string)                 { s.did = append(s.did, what) }
+
+// SetLike is Editor.SetLike.
+func (s *StreamEditor) SetLike(sheet string, row, col, from int, v input.Value) error {
+	if r, ok := s.rowThen(sheet, from); ok {
+		if _, legacy := legacyArray(s.wb.Sheet(sheet), r, col); legacy {
+			return errUpgrade // an array, as the full editor writes one
+		}
+	}
+	return s.Set(sheet, row, col, v)
+}
+
+func (s *StreamEditor) note(what string) { s.did = append(s.did, what) }
 
 func (s *StreamEditor) formulaNow(sheet string, row, col int) string {
 	return s.cellNow(sheet, row, col).Formula

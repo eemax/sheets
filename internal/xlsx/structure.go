@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/eemax/sheets/internal/engine"
 	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/xuri/excelize/v2"
@@ -758,7 +759,23 @@ func movedResult(rs *resolver, sheet string, row, col int, text, target string, 
 			onTarget = true
 		}
 	}
-	return d.Position && onTarget
+	return onTarget && (d.Position || intersects(text, d, refs))
+}
+
+// intersects tells whether a formula reads one cell of a range, the one in
+// its own row or column (=B2:B9*10 as Excel stores it for older versions, or
+// through a name): moving either against the other changes which.
+func intersects(text string, d formula.Deps, refs []formula.Ref) bool {
+	for _, r := range refs {
+		if r.Range.Rows() > 1 || r.Range.Cols() > 1 {
+			if len(d.Names) > 0 {
+				return true // where the name stands is not told
+			}
+			array, _ := engine.ArrayUse(formula.ToFile(text))
+			return array
+		}
+	}
+	return false
 }
 
 // forgetPositions drops cell positions recorded at open, which have moved;

@@ -9,8 +9,6 @@
 # -run TestExcelEdits writes the list as it is now.
 full-keeps-array-metadata full-keeps-array-metadata never	"- F4\t2187\tplain =SUM(B2:B6)\n+ F4\t2187\tplain =SUM(B2:B6)\t(marked as a dynamic array's)\n"
 insert-turns-dynamic insert-turns-dynamic never	"- D5\t\"b!\"\tplain =A5&\"!\"\n+ D5\t\"b!\"\tdynamic =A5&\"!\" in D5:D5\n"
-intersection-kept intersection-kept always	"- C3\t2\tplain =Data!B2:B3*2\n+ C3\t6\tplain =Data!B2:B3*2\n"
-intersection-kept intersection-kept never	"- C3\t2\tplain =Data!B2:B3*2\n+ C3\t6\tplain =Data!B2:B3*2\n"
 ref-range replace-ref-copied always	"- A9\t#REF!\tplain =PRODUCT(IF(#REF!>1,#REF!))\n+ A9\t#REF!\tplain =PRODUCT(IF(#REF!:#REF!>1,#REF!:#REF!))\n"
 ref-range replace-ref-copied never	"- A9\t#REF!\tplain =PRODUCT(IF(#REF!>1,#REF!))\n+ A9\t#REF!\tplain =PRODUCT(IF(#REF!:#REF!>1,#REF!:#REF!))\n"
 script-legacy-dynamic script-legacy-dynamic always	"- H2\t12\tlegacy =SUM(B2:B4*2) in H2:H2\n+ H2\t12\tdynamic =SUM(B2:B4*2) in H2:H2\n"

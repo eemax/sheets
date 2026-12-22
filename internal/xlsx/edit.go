@@ -72,6 +72,9 @@ type Editor struct {
 	// legacy are the legacy array formulas where they stand now, by
 	// anchor (see legacyArrays); nil until first needed.
 	legacy map[cellKey]grid.Range
+	// blocked are the dynamic arrays the last recalc found no room for
+	// (see spillResults).
+	blocked map[cellKey]bool
 	// brokenArrays are legacy array formulas a write into their range
 	// broke: their results are not stored.
 	brokenArrays []cellKey

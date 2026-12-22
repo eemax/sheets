@@ -127,8 +127,15 @@ func (e *Editor) lineOwn(sheet string, row int) newLine {
 			}
 			e.styledTo[s.Name] = to
 		}
-		_, _, c, _ := e.then(sheet, row, nl.cols)
-		nl.cols = max(nl.cols, to[r]+nl.cols-c)
+		// The columns inserted since may have put them further right, or
+		// stand there themselves.
+		last := to[r]
+		for _, op := range e.lineOps {
+			if op.Cols && op.N > 0 {
+				last += op.N
+			}
+		}
+		nl.cols = min(max(nl.cols, last), grid.MaxCols)
 	}
 	if rl := e.rowsAsOpened(s.Name)[r]; rl != nil {
 		nl.height, _ = strconv.ParseFloat(rl.height, 64)

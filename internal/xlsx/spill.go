@@ -20,6 +20,8 @@ import (
 // another array's result: the array whose result stands there keeps its
 // cells, and of two laid out together, the first in the workbook's order.
 
+const spillNote = "#SPILL!: the result would cover cells that hold values; clear them"
+
 // maxSpill bounds the results laid out, in cells; a larger one keeps its
 // first cell, and Excel spills it on open.
 const maxSpill = 100_000
@@ -83,8 +85,11 @@ func (e *Editor) spillResults(res calcResult) (bool, error) {
 		}
 		if blocked {
 			want = here
-			res.results[k.sheet][grid.CellName(k.row, k.col)] = grid.Cell{Kind: grid.Error, Text: "#SPILL!"}
-			res.dropped[k] = "#SPILL!: the result would cover cells that hold values; clear them"
+			// What reads it reads #SPILL!, not the first value it would have.
+			if e.blocked == nil {
+				e.blocked = map[cellKey]bool{}
+			}
+			e.blocked[k], e.res, changed = true, nil, true
 		}
 		laid[strings.ToLower(sheet)] = append(laid[strings.ToLower(sheet)], want)
 		// The cells the old result filled and the new one leaves.

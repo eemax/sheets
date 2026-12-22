@@ -27,8 +27,8 @@ taught.
     (p ≈ 9 × 10⁻¹⁹), 78 to 70 under the SpreadsheetBench grading
     (p = 0.029).
 - **Open** (the roadmap's follow-ups, filed in the portal repo as
-  `repo:sheets` issues): B rerun with D's report; the fuzzer's 6 known
-  bugs left (`internal/fuzz/known.txt`; seven were fixed on 2026-12-22, after
+  `repo:sheets` issues): B rerun with D's report; the fuzzer's 5 known
+  bugs left (`internal/fuzz/known.txt`; eight were fixed on 2026-12-22, after
   the last long run's 156.9 findings per 10,000 edits, 0 new); `check --against`'s report-regress f3.1 to f3.5
   (next step: use the session's recorded ops when sheets made the
   edits); the spot-check of the silent-defect rule (fixed in `evals/run.py`, counts regraded) under its landed form. WP-13 is still open.

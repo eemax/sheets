@@ -1,4 +1,4 @@
-Run: structure
+Run: structure, seed 3
 Made up on the looks of rows appended: with write --append a row is of the table
 whatever it holds, so fewer than three rows above it give it their look. Put in:
 an appended row needs three rows alike, as one typed below does.

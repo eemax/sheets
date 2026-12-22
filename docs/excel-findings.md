@@ -83,12 +83,12 @@ result, so it is what a fix should give.
 | map-order-meet | two arrays whose results meet | the later one is `#SPILL!`, alone | **the cells are right now**, but `#SPILL!` is stored as it is: a file Excel refuses (**stored-spill-error**, part 1) |
 | **script-legacy-dynamic** | a script deletes and inserts a column beside a Ctrl+Shift+Enter array | it stays a legacy array | becomes a dynamic array, both editors |
 | **table-header-control** | type U+0001 into a table's header | U+FFFD in its place, in the cell, the table and the formulas (in a plain cell Excel keeps U+0001) | **fixed**: a file Excel opens, where it was corrupt. sheets keeps U+0001, and Excel keeps it when it opens the file: harmless |
-| **spill-overwrites** | type text, or a formula, into a dynamic array's results | what was typed stays; the array shows `#SPILL!` and clears its other cells | the text stays but the array still spills around it; the formula is lost |
+| **spill-overwrites** | type text, or a formula, into a dynamic array's results | what was typed stays; the array shows `#SPILL!` and clears its other cells | the text stays but the array still spills around it, and takes the cell back when it is next computed; the formula is lost. To be fixed after **stored-spill-error**: the `#SPILL!` it would store makes a file Excel refuses |
 | **insert-turns-dynamic** | insert rows above a plain formula typed where a dynamic array stood | it stays plain | the full editor makes it dynamic |
 | **table-header-renamed** | replace a table's header by another column's name | the replaced header takes the name, the **other** column becomes `Price2` | **fixed**: the leftmost of the two keeps the name, the later one gets the number |
 | **replace-loses-kind** | replace in a dynamic array whose references are `#REF!` | **a plain formula: sheets is right** | the same. Not a bug: drop it from the fuzzer's list |
 | **full-keeps-array-metadata** | a plain formula where an array was | plain. Excel opens sheets' file, and stores the formula as plain itself: harmless | the full editor leaves the array's mark on the cell |
-| **intersection-kept** | a script inserts a row above `=Data!B2:B3*2` | reads its new row: 2 | keeps the old row's 6, both editors when nothing else computes it |
+| **intersection-kept** | a script inserts a row above `=Data!B2:B3*2` | reads its new row: 2 | **fixed**: it kept the old row's 6 |
 | **stream-note-prefix** | insert a row below a note | the note stays | **fixed** (part 1) |
 | **sheet-copy-note** | copy a sheet with a note, edit the copy | both sheets have the note | **fixed** (part 1) |
 | **spill-into-merge** | a dynamic array above a merged range | `#SPILL!`; the merge keeps its text | the merge's text is overwritten |
@@ -114,7 +114,7 @@ result, so it is what a fix should give.
     was a formula, below rows that all looked alike. With every other row
     formatted, a typed formula did fill it.
 
-**Proposed package: "edits as Excel makes them".** The 7 left of the 13, with the fuzzer's
+**Proposed package: "edits as Excel makes them".** The 5 left of the 13, with the fuzzer's
 list and `excel-edits/known.txt` shrinking together.
 
 ## 3. Formulas

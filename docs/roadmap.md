@@ -60,13 +60,12 @@ labelled `repo:sheets`):
 - **The fuzzer's known bugs.** Its last long run (seed 2721491, 20
   minutes, [internal/fuzz/README.md](../internal/fuzz/README.md)) made
   874 findings in 55,712 edits, **156.9 per 10,000, 0 new**, all from
-  bugs `internal/fuzz/known.txt` named then, 14 of them. Seven are fixed
+  bugs `internal/fuzz/known.txt` named then, 14 of them. Eight are fixed
   since (2026-12-22): `escape`, `sort-editors`, `map-order`,
-  `table-header-control`, `stream-note-prefix`, `sheet-copy-note` and
-  `table-header-renamed`. **Six are left to fix:**
+  `table-header-control`, `stream-note-prefix`, `sheet-copy-note`,
+  `table-header-renamed` and `intersection-kept`. **Five are left to fix:**
   `script-legacy-dynamic`, `spill-overwrites`, `insert-turns-dynamic`,
-  `full-keeps-array-metadata`, `intersection-kept` and
-  `spill-into-merge`. The seventh it still names, `replace-loses-kind`, is
+  `full-keeps-array-metadata` and `spill-into-merge`. The sixth it still names, `replace-loses-kind`, is
   no bug: Excel does the same, so its line is to be dropped.
 - **`check --against`, report-regress f3.1 to f3.5:** the cases where
   pairing two versions by their contents alone guesses wrong (rows
@@ -88,8 +87,8 @@ packages, in this order:
 
 1. **Excel opens everything sheets saves:** three causes left of six, two of them
    files Excel calls corrupt.
-2. **Edits as Excel makes them:** the 7 left of the fuzzer's 14 bugs, each with
-   Excel's result recorded (6 are fixed; `replace-loses-kind` is no bug).
+2. **Edits as Excel makes them:** the 5 left of the fuzzer's 14 bugs, each with
+   Excel's result recorded (8 are fixed; `replace-loses-kind` is no bug).
 3. **The engine, everyday formulas** (85 cases), then what Excel refuses (75),
    then the rest (120).
 

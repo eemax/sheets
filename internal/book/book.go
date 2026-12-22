@@ -28,6 +28,9 @@ type Editor interface {
 	Created() bool
 	EnsureSheet(name string) (string, bool, error)
 	Set(sheet string, row, col int, v input.Value) error
+	// SetLike is Set for a formula filled down from row from, entered as
+	// that one is (as an array formula, say).
+	SetLike(sheet string, row, col, from int, v input.Value) error
 	Clear(sheet string) error
 	Evaluate(sheet string, row, col int) (v grid.Cell, note string, ok bool)
 

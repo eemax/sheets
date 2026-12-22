@@ -13,6 +13,8 @@ import (
 type gridBook struct {
 	wb   *grid.Workbook
 	text func(sheet string, row, col int, formula string) string
+	// blocked are dynamic arrays that cannot spill: they show #SPILL!.
+	blocked map[cellKey]bool
 }
 
 func (b *gridBook) sheet(name string) *grid.Sheet {
@@ -31,6 +33,9 @@ func (b *gridBook) Cell(sheet string, row, col int) (engine.Value, string) {
 	s := b.sheet(sheet)
 	if s == nil {
 		return engine.Value{}, ""
+	}
+	if len(b.blocked) > 0 && b.blocked[keyOf(sheet, row, col)] {
+		return cellToCalc(grid.Cell{Kind: grid.Error, Text: engine.ErrSpill}), ""
 	}
 	c := s.Get(row, col)
 	f := c.Formula

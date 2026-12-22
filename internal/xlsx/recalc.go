@@ -514,6 +514,9 @@ type spilled struct {
 // session can have reached, and the ones whose results were missing or
 // stale when the file was opened, as far as time allows.
 func (e *Editor) recalc() error {
+	if len(e.blocked) > 0 {
+		e.blocked, e.res = nil, nil // what was in their way may be gone
+	}
 	res, err := e.results()
 	if err != nil {
 		return err
@@ -584,6 +587,12 @@ func (e *Editor) results() (calcResult, error) {
 	if err != nil {
 		return res, err
 	}
+	for k := range e.blocked {
+		if f := all[k]; f != nil && res.results[k.sheet] != nil {
+			res.results[k.sheet][grid.CellName(k.row, k.col)] = grid.Cell{Kind: grid.Error, Text: engine.ErrSpill}
+			res.dropped[k] = spillNote
+		}
+	}
 	e.res, e.resAt, e.resFormulas = &res, e.edits, all
 	return res, nil
 }
@@ -600,7 +609,7 @@ func (e *Editor) calcFile(list []*formulaAt, rs *resolver, computing map[*formul
 	for _, x := range list {
 		at[keyOf(x.sheet, x.row, x.col)] = x
 	}
-	book := &gridBook{wb: wb, text: func(sheet string, row, col int, text string) string {
+	book := &gridBook{wb: wb, blocked: e.blocked, text: func(sheet string, row, col int, text string) string {
 		if g := at[keyOf(sheet, row, col)]; g != nil {
 			return calcOf(g)
 		}

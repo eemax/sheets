@@ -375,7 +375,7 @@ func fillColumns(ed book.Editor, s *grid.Sheet, table *analyze.Region, row0, n, 
 			}
 			text := formula.Shift(base, r-from, 0)
 			text = formula.GrowRanges(text, s.Name, s.Name, table.Body.R1, table.Body.R2, table.Body.R2+n, table.Range.C1, table.Range.C2)
-			if err := ed.Set(s.Name, r, col, input.Value{Formula: text}); err != nil {
+			if err := ed.SetLike(s.Name, r, col, from, input.Value{Formula: text}); err != nil {
 				return nil, nil, err
 			}
 			cells = append(cells, cellRef{s.Name, r, col, spills(text)})

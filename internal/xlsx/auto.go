@@ -137,6 +137,11 @@ func (a *Auto) Set(sheet string, row, col int, v input.Value) error {
 		func(e *Editor) error { return e.Set(sheet, row, col, v) })
 }
 
+func (a *Auto) SetLike(sheet string, row, col, from int, v input.Value) error {
+	return a.try(func(s *StreamEditor) error { return s.SetLike(sheet, row, col, from, v) },
+		func(e *Editor) error { return e.SetLike(sheet, row, col, from, v) })
+}
+
 func (a *Auto) Evaluate(sheet string, row, col int) (grid.Cell, string, bool) {
 	if a.e != nil {
 		return a.e.Evaluate(sheet, row, col)
@@ -155,8 +160,9 @@ func (a *Auto) DeleteRows(sheet string, from, to int) error {
 }
 
 func (a *Auto) ExtendTable(sheet string, body grid.Range, n int) {
-	if a.e == nil && a.s.wroteBelow(sheet, body, n) {
-		// Rows written before the table took them in.
+	if a.e == nil && (a.s.wroteBelow(sheet, body, n) || a.s.anySpills()) {
+		// Rows written before the table took them in, or dynamic arrays,
+		// whose results the full editor lays out.
 		if _, err := a.full(); err != nil {
 			a.warnings = append(a.warnings, "could not extend the table: "+err.Error())
 			return

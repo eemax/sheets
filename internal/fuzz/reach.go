@@ -1385,6 +1385,9 @@ func (rc *reach) check(after *grid.Workbook, sheets map[string]bool, order []str
 		if a.Formula != b.Formula || b.Pending {
 			mark(t.k, t.p)
 		}
+		if t.p != [2]int{t.o.r, t.o.c} && picksCell(b.Formula, rc.namesBefore()) {
+			mark(t.k, t.p) // it moved, and reads the cell in its own row
+		}
 		formulas = append(formulas, t)
 	}
 	// Defined names: kept, or rewritten as the edit's shifts put them.
@@ -1544,4 +1547,25 @@ func numbered(cols []string, j int, was string) bool {
 		n++
 	}
 	return has(cols[:j], was) && cols[j] == was+strconv.Itoa(n)
+}
+
+// pickRE finds a range with an operator beside it (B2:B9*10): what is not an
+// array formula reads one cell of it, the one in its own row or column.
+var pickRE = regexp.MustCompile(`[-+*/&^<>=]\s*` + rangeText + `|` + rangeText + `\s*[-+*/&^<>=]`)
+
+const rangeText = `(?:(?:'(?:[^']|'')+'|[A-Za-z0-9_]+)!)?\$?[A-Z]{1,3}\$?[0-9]+:\$?[A-Z]{1,3}\$?[0-9]+`
+
+// picksCell tells whether a formula has such a range, or a name, which may
+// stand for one.
+func picksCell(f string, names []grid.DefinedName) bool {
+	f = stringsOut(f)
+	if pickRE.MatchString(f) {
+		return true
+	}
+	for _, n := range names {
+		if regexp.MustCompile(`(?i)\b` + regexp.QuoteMeta(n.Name) + `\b`).MatchString(f) {
+			return true
+		}
+	}
+	return false
 }

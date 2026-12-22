@@ -1,4 +1,4 @@
-Run: structure
+Run: structure, seed 3
 Review 1's M2, fixed in 144ee81: a column added to an Excel table, or removed,
 moves the cells right of it in the table's rows alone, and a range that reaches
 past those rows (E1:E8, E:E) stays as it is written while cells it reads come or

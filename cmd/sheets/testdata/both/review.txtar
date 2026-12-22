@@ -111,6 +111,16 @@ cmp t.xlsx review.xlsx
 exec sheets cols insert t.xlsx 'Side_T[New]' '=[@Units]*2+SUM(Arr_T[[Units]:[Top]])'
 stdout 'in 4 rows'
 
+# What reads an array with no room to spill shows its #SPILL!, and an array formula (Ctrl+Shift+Enter) filled down a table stays one.
+cp review.xlsx t.xlsx
+exec sheets set t.xlsx Side!H2 =SUM(G2:G4) Side!G3 5
+exec sheets set t.xlsx Side!G2 '=B2:B4*2'
+stdout 'Side!H2 #SPILL! \(was 5\)'
+cp review.xlsx t.xlsx
+exec sheets rows insert t.xlsx Arr!4
+part t.xlsx xl/worksheets/sheet1.xml
+! stdout ' cm="1"'
+
 # Excel's @ keeps its prefix in the file.
 cp review-names.xlsx t.xlsx
 exec sheets rows insert t.xlsx Names!3

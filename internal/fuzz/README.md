@@ -1720,7 +1720,7 @@ five were made up for the invariants on looks, tables and names:
 
 | mutant | what it breaks | found by (2026-12-22) |
 |---|---|---|
-| `edit-made-twice` | an edit the streaming editor hands over halfway is not undone first: rows go in twice | see below |
+| `edit-made-twice` | an edit the streaming editor hands over halfway is not undone first: rows go in twice | `table-type editors 150007`, at seed 1 |
 | `table-column-stale-sums` | a table's column added or removed leaves the ranges that read past its rows with their old results | `table-col stale 350017`, after 4 s, at seed 3 |
 | `new-rows-no-look` | new rows take no look, in either editor | `long rows-insert looks 700002`, after 2 s |
 | `table-column-id-twice` | a column added to a table takes the id of the last one | `table-col table 150005`, after 3 s |
@@ -1729,14 +1729,8 @@ five were made up for the invariants on looks, tables and names:
 | `five-rows-no-sides` | a cell typed below five rows alike takes none of their side borders | `range-type looks 350028`, after 6 s, at seed 3 |
 
 All but `new-rows-no-look` start with `Run: structure`: the script runs them on the
-structure sequences of the default mode, which alone make such edits. It runs
-seed 1; those marked seed 3 need `SHEETS_FUZZ_SEED=3 scripts/fuzz-mutants.sh OUT
---only NAME`.
-
-`edit-made-twice` is not found by the script today: every edit that shows it fills
-an array formula down a table, and sheets stores that one as a dynamic array
-where the column holds legacy ones, which is a finding without the mutant too.
-With that finding left out by hand it is `table-type editors 150007`, at seed 1.
+structure sequences of the default mode, which alone make such edits, at seed 1
+or at the seed the patch names (`Run: structure, seed 3`).
 
 **4410f38 cannot be put back as it was.** The bug was excelize's: it kept an
 array formula when `put` set a cell empty, and the fix took the formula away
