@@ -9,7 +9,7 @@ cost-plan.xlsx is the cost plan for the school renovation. This is what came out
 7. Contingency goes from 8% to 10%.
 8. Add a section after Finishes: 5 External works, with 5.1 Paving, Stenhuset, budget 32,000, committed 30,400, and 5.2 Planting, Grön Form, budget 11,000, nothing committed yet. Both suppliers are new: Stenhuset does paving, Grön Form does landscaping, and we have no contact person at either yet.
 9. Show External works on Overview after Finishes, in the table and in the chart.
-10. On Costs, add a column "Left to invoice" straight after Invoiced: committed less invoiced.
+10. On Costs, add a column "Left to invoice" straight after Invoiced: committed less invoiced, with subtotals and totals like the other columns.
 11. Sort the invoices by date, oldest first.
 
 When you are done, tell me the new total forecast including contingency, and which items are now forecast over their budget.

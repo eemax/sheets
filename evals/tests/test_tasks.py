@@ -5,6 +5,7 @@
   one (solutions/wrong.py) does not;
 - each item fails on a defect of its own kind, and the defect costs no
   other item than the ones defects.py names;
+- MORE holds further defects, found by reviewing the graders;
 - correct results reached another way get full marks, and between them they
   make every item's subject differently;
 - the sheets solution (solutions/sheets.py) fails nothing but the gaps
@@ -154,6 +155,17 @@ class Task:
         for name, got in zip(sorted(names), self.grade_all(jobs)):
             with self.subTest(name):
                 self.assertEqual(set(bad(got)), {name} | set(self.defects.DEFECTS[name][1]), bad(got))
+
+    def test_more_defects(self):
+        """Further defects a review found passing: MORE = {label: (fn, items that must fail)}."""
+        more = getattr(self.defects, "MORE", {})
+        jobs = []
+        for fn, _ in more.values():
+            work = self.fresh(self.right)
+            jobs.append((work, fn(work) or self.reply))
+        for (label, (_, items)), got in zip(more.items(), self.grade_all(jobs) if jobs else []):
+            with self.subTest(label):
+                self.assertEqual(set(bad(got)), set(items), bad(got))
 
     def test_variants(self):
         names, covered = set(self.whole), set()

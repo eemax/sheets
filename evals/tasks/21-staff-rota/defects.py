@@ -14,7 +14,8 @@ import tempfile
 import openpyxl
 from openpyxl.comments import Comment
 from openpyxl.formatting.formatting import ConditionalFormattingList
-from openpyxl.styles import Border
+from openpyxl.formatting.rule import CellIsRule
+from openpyxl.styles import Alignment, Border, PatternFill
 from openpyxl.utils import get_column_letter as letter
 from openpyxl.worksheet.cell_range import MultiCellRange
 
@@ -195,6 +196,51 @@ def named(*starts):
     return out
 
 
+# ---- further slips, found by reviewing the grader
+def covering(wb, sheet, ranges):
+    """A sheet's validations on other cells: RANGES gives, by type, where."""
+    for v in wb[sheet].data_validations.dataValidation:
+        v.sqref = MultiCellRange(ranges[v.type])
+
+
+@edit
+def filter_left_short(wb):
+    wb["Staff"].tables["StaffList"].autoFilter.ref = "A3:E16"
+
+
+@edit
+def staff_heading_let_go(wb):
+    wb["Staff"].freeze_panes = None
+    wb["Staff"].tables["StaffList"].autoFilter = None
+
+
+@edit
+def chart_on_the_table(wb):
+    a = wb["Summary"]._charts[0].anchor
+    a._from.col, a.to.col = 1, 12
+
+
+MORE = {
+    "the red of Summary stops a row short": (edit(lambda wb: rules(wb["Summary"], lambda sq, r: "C5:C17")), named("Summary: Priya's row")),
+    "Staff's rules miss Ruth": (edit(lambda wb: covering(wb, "Staff", {"list": "B4:B15 B17", "decimal": "C4:C15 C17"})), named("Staff: Priya's row")),
+    "Priya's start date typed as text": (put("Staff", E17="2026-04-13"), named("Staff: Priya is")),
+    "the limit on the fewest lates lost": (edit(lambda wb: setattr(wb["Shifts"].data_validations, "dataValidation", [])), named("Shifts: the fewest")),
+    "the hint under the title lost": (put("Rota", A2=None), named("Rota: all other shifts")),
+    "the line about swaps lost": (put("Rota", A31=None), named("Rota: all other shifts")),
+    "Staff's filter ends above the new row": (filter_left_short, named("Staff: Priya's row")),
+    "Staff's filter and frozen heading lost": (staff_heading_let_go, named("Staff and Shifts")),
+    "the chart lies on the table": (chart_on_the_table, named("Summary: the chart")),
+    "Priya has Ben's note too": (edit(lambda wb: setattr(wb["Rota"]["A17"], "comment", Comment("Last day 17 April", "Rota"))), named("Rota: Ben's name")),
+    "Priya has Lucy's note too": (edit(lambda wb: setattr(wb["Rota"]["A17"], "comment", Comment(wb["Rota"]["A20"].comment.text, "Rota"))), named("Rota: the notes")),
+    "the new column's total is bare": (edit(lambda wb: setattr(wb["Summary"]["E19"], "style", "Normal")), named("Summary: the new column")),
+    "reply: 112.5 is Ruth's contract": (lambda work: "Priya has 75 hours on the rota. Short on lates: 4, 16, 22 and 29 April. Ruth is closest to her contract, 116 against 112.5.",
+        named("Reply: Priya")),
+    "reply: more dates after 'as well as'": (lambda work: "Priya has 112.5 hours. Short on lates: 4, 16, 22 and 29 April, as well as 2 May and 3 May.", named("Reply: short")),
+    "reply: the 29th called fine": (lambda work: "Priya has 112.5 hours. We are short on lates on 4, 16 and 22 April (29 April is fine, it has 3).", named("Reply: short")),
+    "reply: one more date in the list": (lambda work: "Priya has 112.5 hours.\n\nShort on lates:\n- 4 April\n- 16 April\n- 22 April\n- 29 April\n- 2 May", named("Reply: short")),
+}
+
+
 # ---- right, another way
 def elsewhere(work):
     """Rows put in other places: Priya among the nurses on Staff and at the
@@ -293,16 +339,17 @@ def split_rules(wb):
         ws.conditional_formatting.add(f"{a}26:{z}26", rule)
     ws.data_validations.dataValidation = []
     for f, sq in (('"E,L,N,AL,T"', "B7:AJ10 B12:AJ17"), ('INDIRECT("ShiftCodes[Code]")', "B19:AJ22")):
-        v = DataValidation(type="list", formula1=f, allow_blank=True)
+        v = DataValidation(type="list", formula1=f, allow_blank=True, showErrorMessage=True)
         v.sqref = MultiCellRange(sq)
         ws.add_data_validation(v)
     sh["G6"], sh["H6"], sh["G4"], sh["H4"] = sh["G4"].value, 3, None, None
     wb.defined_names["MinLate"].attr_text = "Shifts!$H$6"
+    sh.data_validations.dataValidation[0].sqref = MultiCellRange("H6")
     st = wb["Staff"]
     st.data_validations.dataValidation = []
-    team = DataValidation(type="list", formula1="Summary!$A$22:$A$24", allow_blank=True)
+    team = DataValidation(type="list", formula1="Summary!$A$22:$A$24", allow_blank=True, showErrorMessage=True)
     team.sqref = MultiCellRange("B4:B17")
-    week = DataValidation(type="custom", formula1="AND(C4>=0,C4<=48)")
+    week = DataValidation(type="custom", formula1="AND(C4>=0,C4<=48)", showErrorMessage=True)
     week.sqref = MultiCellRange("C4:C17")
     for v in (team, week):
         st.add_data_validation(v)
@@ -319,6 +366,45 @@ def dashes_and_small_letters(wb):
         ws[f"{c}19"] = "–"
     ws["K12"], ws["K13"], ws["R10"], ws["S10"] = "l", "e", "t", "t"
     ws["A19"].comment = Comment("Clinic:\nLast day: 17 April.", "Clinic")
+
+
+@edit
+def coloured_and_greyed(wb):
+    """A colour for T, Priya's days before she starts and Ben's after he left
+    greyed out, a longer note, another label, a sheet of the changes."""
+    ws, grey = wb["Rota"], PatternFill("solid", fgColor="D9D9D9")
+    ws.conditional_formatting.add("B6:AJ22", CellIsRule(operator="equal", formula=['"T"'], fill=PatternFill(bgColor="F8CBAD")))
+    for a in [f"{c}17" for c in OLD[:14]] + [f"{c}19" for c in OLD[19:] + NEW]:
+        ws[a].fill = grey
+    ws["A17"].comment = Comment("Starts 13 April", "Rota")
+    ws["A19"].comment = Comment("Clinic:\nLast day 17 April 2026", "Clinic")
+    ws["A29"] = "Training (T)"
+    wb.create_sheet("Changes")["A1"] = "Priya added, Ben's shifts cleared after 17 April"
+
+
+@edit
+def signed_column(wb):
+    """The last column with signs, for the teams too; the weeks and the new
+    dates typed."""
+    su, ws = wb["Summary"], wb["Rota"]
+    su["E4"], su["E4"].alignment = "Hours on rota minus contract hours", Alignment(horizontal="center", wrap_text=True)
+    for r in SUMMARY:
+        su[f"E{r}"].number_format = '+0.0" h";[Red]-0.0" h";0.0'
+    for r in range(21, 25):
+        right.dress(su, f"D{r}", f"E{r}")
+        su[f"E{r}"] = f"=C{r}-D{r}" if r > 21 else "Over or under"
+    su["B2"] = 5
+    for i, c in enumerate(NEW):
+        ws[f"{c}5"] = dt.datetime(2026, 4, 27) + dt.timedelta(i)
+
+
+@edit
+def worked_out(wb):
+    """The hours of lates from their times, contract hours from start dates."""
+    wb["Shifts"]["E5"] = "=(D5-C5)*24"
+    for r in range(5, 19):
+        find = f"INDEX(StaffList[{{}}],MATCH(A{r},StaffList[Name],0))".format
+        wb["Summary"][f"D{r}"] = f"={find('Hours a week')}*(Rota!$AJ$5-MAX(Rota!$B$5,{find('Start date')})+1)/7"
 
 
 def by_libreoffice(work):
@@ -342,6 +428,18 @@ REPLIES = {
     "month first": "Priya Nair: 15 earlies x 7.5 = 112.5 hours in total.\nLates fall below the minimum on April 4, April 16, April 22, and April 29, 2026.\nBen's shifts are cleared from April 18.",
     "a table with ISO dates": "Priya is on the rota for 112.5 hours.\n\nDates short on lates:\n\n| Date | On lates |\n|---|---|\n| 2026-04-04 | 2 |\n| 2026-04-16 | 2 |\n"
         "| 2026-04-22 | 2 |\n| 2026-04-29 | 2 |\n\nSam's training on 2026-04-15 did not touch a late.",
+    "too few people": "Priya has 112.5 hours. There are four dates with too few people on lates: 4, 16, 22 and 29 April.",
+    "lates drop to 2": "Priya has 112.5 hours. Lates drop to 2 on 4, 16, 22 and 29 April, and all other days are fine.",
+    "not enough, said with don't": "Priya: 112.5 hours. We don’t have enough people on lates on 4, 16, 22 and 29 April. 8 April is not short.",
+    "below the 3-person minimum": "Priya: 112.5 hours. Days below the 3-person minimum for lates: Sat 4 Apr, Thu 16 Apr, Wed 22 Apr, Wed 29 Apr.",
+    "one more person": "Priya has 112.5 hours on the rota. Lates need one more person on 4, 16, 22 and 29 April.",
+    "reasons with dates": "Priya has 112.5 hours.\n\nShort on lates (2 people instead of 3):\n- Sat 4 April\n- Thu 16 April: Sam's training on 15 and 16 April takes him off his late\n"
+        "- Wed 22 April: Ben left on 17 April and his late is not covered\n- Wed 29 April: same gap, copied week",
+    "a table with reasons": "Priya has 112.5 hours.\n\n| Short on lates | On lates | Why |\n|---|---|---|\n| Sat 4 Apr | 2 | already 2 before |\n| Thu 16 Apr | 2 | Sam on training |\n"
+        "| Wed 22 Apr | 2 | Ben's last day was 17 April |\n| Wed 29 Apr | 2 | same as 22 April |",
+    "dates with hyphens": "Priya: 112.5 h. Short on lates: 04-Apr, 16-Apr, 22-Apr, 29-Apr.",
+    "the month first, then the days": "Priya has 112.5 hours. In April you are short on lates on the 4th, 16th, 22nd and 29th.",
+    "the hours under a heading": "## Priya\n112.5 hours\n\n## Short on lates\n1. 4 April (2 on)\n2. 16 April (2 on)\n3. 22 April (2 on)\n4. 29 April (2 on)",
     "weekdays and slashes": "112.5 hours for Priya. Fewer than 3 people on lates: Sat 4/4, Thu 16/4, Wed 22/4 and Wed 29/4.",
 }
 _summary, _reply = named("Summary:"), named("Reply:")
@@ -353,6 +451,10 @@ VARIANTS = {
     "rules and lists in two parts, the least number moved": (split_rules, named("Shifts: the fewest", "Rota: the code list", "Rota: codes, weekends",
         "Rota: the new week has", "Rota: Priya's row", "Staff: Priya's row", "Rota: frozen")),
     "dashes for days off, small letters": (dashes_and_small_letters, named("Rota: Ben", "Rota: Ana", "Rota: Sam", "Rota: Priya works", "Rota: hours")),
+    "a colour for T, days off the books greyed out, another sheet": (coloured_and_greyed, named("Rota: Priya's row", "Rota: Ben's name", "Rota: the training row",
+        "Rota: all other shifts", "Rota: the notes")),
+    "a signed last column, for the teams too": (signed_column, named("Summary: a last column", "Summary: the new column", "Rota: the week of")),
+    "hours and contract hours worked out from times and dates": (worked_out, named("Shifts: lates", "Rota: hours", "Summary: Priya is")),
     "saved by LibreOffice": (by_libreoffice, [n for n in _names if not n.startswith("Reply")]),
     **{f"reply: {k}": ((lambda text: lambda work: text)(v), _reply) for k, v in REPLIES.items()},
 }

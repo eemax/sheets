@@ -340,12 +340,12 @@ class Book:
 
     def allows(self, sheet, addrs, tries):
         """{address: {value: whether the cell's validation takes it}}; a cell
-        without one takes anything. TRIES are texts, numbers or dates."""
+        without one takes anything, and so does one that raises no alert. TRIES are texts, numbers or dates."""
         asks, out = [], {}
         for a in addrs:
             v = self.validation(sheet, a)
             out[a] = {t: True for t in tries}
-            if v is None:
+            if v is None or v.get("showErrorMessage", "0") not in ("1", "true"):
                 continue
             origin = _bounds(v["sqref"])[1]
             at = lambda f: Translator("=" + self._detable(f).lstrip("="), origin=origin).translate_formula(a)[1:] if f else ""

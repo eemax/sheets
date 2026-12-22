@@ -212,6 +212,21 @@ def frozen(sheet):
     return int(float(p.get("ySplit") or 0)) if p is not None and p.get("state") in ("frozen", "frozenSplit") else 0
 
 
+def hidden(sheet, rows, cols):
+    """Lines and columns of SHEET that ought to show and do not."""
+    off = lambda e, size: e.get("hidden") in ("1", "true") or e.get(size) is not None and float(e.get(size)) == 0
+    x, ns = book.xml(sheet), {col_number(c) for c in cols}
+    lines = [int(r.get("r")) for r in x.iter(M + "row") if off(r, "ht")]
+    gone = {n for c in x.iter(M + "col") if off(c, "width") for n in ns if int(c.get("min")) <= n <= int(c.get("max"))}
+    return [f"{sheet}: line {r} is hidden" for r in lines if r in rows] + [f"{sheet}: column {letter(n)} is hidden" for n in sorted(gone)]
+
+
+def month_hidden(m):
+    mo = now.month(m)
+    side = [mo.sum_col, beside(mo.sum_col), beside(mo.sum_col, 2)] if mo.sum_col else []
+    return hidden(m, [split(mo.label(x))[1] for x in FIGURES] + [mo.head, *mo.rows, *mo.sums, mo.total], [*mo.cols.values(), *side])
+
+
 def month_looks(m, roles, rows=None):
     """A month's cells against how the workbook dressed each kind of cell."""
     mo, want = now.month(m), truth["looks"]["month"]
@@ -269,15 +284,19 @@ def under(mo):
     return [r for r in range(mo.rows[-1] + 1, mo.rows[-1] + 5) if mo.g[mo.at("Balance", r)] is None]
 
 
+MARKS = ["Yes", "No", None]
+
+
 def ask_rules(m):
-    """Which rules light a month's cells up, with the low-cash limit set to the middle of its balances."""
+    """Which rules light a month's cells up, with the low-cash limit set to the
+    middle of its balances, and the first three entries checked, "No" and blank."""
     mo = now.month(m)
     bal = sorted(v for r in mo.rows if isinstance(v := mo.g[mo.at("Balance", r)], (int, float))) or [0]
     limit = bal[len(bal) // 2] + 1
     addrs = [mo.at(h, r) for r in mo.rows + under(mo) for h in ("Balance", "Checked")] + [mo.figure("Closing balance")]
     if mo.sum_col:
         addrs += [f"{beside(mo.sum_col, 2)}{r}" for r in mo.sums]
-    return limit, book.lit(m, addrs, changes={"Settings!B4": limit, f"{m}!{mo.at('Checked', mo.rows[0])}": "Yes"})
+    return limit, book.lit(m, addrs, changes={"Settings!B4": limit, **{f"{m}!{mo.at('Checked', r)}": v for r, v in zip(mo.rows, MARKS)}})
 
 
 def ask_checks(m):
@@ -358,6 +377,12 @@ def _():
     return verdict(f"{mo.entry(r)[1]}: {mo.entry(r)[5]}" for r in mo.rows if text(mo.entry(r)[5]) != "yes")
 
 
+def typed_dates(m):
+    """Dates that are text: they read right, but do not sort, filter or show as dates."""
+    mo = now.month(m)
+    return [f"{m}!{a} is text, not a date" for r in mo.rows if isinstance(mo.g[a := mo.at("Date", r)], str)]
+
+
 @items("the other entries of January to March are as they were, in their order")
 def _():
     # the fields an edit owns are left out: (day, text) -> which
@@ -373,7 +398,7 @@ def _():
                 e[owned[e[0], e[1]]] = "edited"
             out.append(e[:5] if m == "Feb" else e)
         return out
-    wrong = []
+    wrong = [w for m in OLD for w in typed_dates(m)]
     for m in OLD:
         got, want = plain([now.month(m).entry(r) for r in now.month(m).rows], m), plain(truth["months"][m], m)
         wrong += [f"{m}: {g} was {w}" for g, w in zip(got, want) if not all(same(a, b) for a, b in zip(g, w))]
@@ -391,6 +416,9 @@ def balances(st, m):
             yield f"{m}!{a} is empty"
         yield from odd(st, m, a, prev, e[3], neg(e[4]))
         prev = mo.g[a]
+    # A longer month's formulas left under the entries.
+    for r, h in sorted((r, h) for h in ("Balance", "Checked") for r, v in mo.g.column(mo.cols[h], mo.rows[-1] + 1) if norm(v) is not None):
+        yield f"{mo.name}!{mo.at(h, r)} is {mo.g[mo.at(h, r)]}, under the last entry"
 
 
 def figures(st, m):
@@ -512,13 +540,14 @@ def _():
     return (v.year, v.month) == (2026, 4) if isinstance(v, dt.date) else text(v) == "april 2026", v
 
 
-@items("6: April holds its ten entries and no others, none marked as checked")
+@items("6: April holds its ten entries and no others, dated and in order")
 def _():
     got = [now.month("Apr").entry(r)[:5] for r in now.month("Apr").rows]
     miss, extra = [e for e in APRIL if e not in got], [e for e in got if e not in APRIL]
     return verdict([f"missing or wrong {e}" for e in miss] + [f"not asked for {e}" for e in extra]
                    + ([f"{len(got)} lines"] if len(got) != 10 else []) + (["not in date order"] if [e[0] for e in got] != sorted(str(e[0]) for e in got) else [])
-                   + [f"{tx} is marked {chk}" for _, tx, _, _, _, chk in map(now.month("Apr").entry, now.month("Apr").rows) if text(chk) not in (None, "no")])
+                   + typed_dates("Apr")
+                   + [f"{tx} is marked {chk}" for _, tx, _, _, _, chk in map(now.month("Apr").entry, now.month("Apr").rows) if text(chk) not in (None, "no", "yes")])
 
 
 @items("6: April opens with March's closing balance, and follows it")
@@ -550,7 +579,7 @@ def _():
              if mo.g[a := mo.at(h, r)] is None and book.look("Apr", a)["fill"]]
     if frozen("Apr") != mo.head:
         wrong.append(f"{frozen('Apr')} lines frozen, not {mo.head}")
-    return verdict(wrong + below)
+    return verdict(wrong + below + month_hidden("Apr"))
 
 
 def table_fits(m):
@@ -561,6 +590,9 @@ def table_fits(m):
     wrong = []
     if t["columns"] != COLS or (t["first"], t["last"]) != (mo.rows[0], mo.rows[-1]):
         wrong.append(f"{m}: the table covers {t['ref']}, the entries lines {mo.rows[0]} to {mo.rows[-1]}")
+    gaps = sorted(set(range(mo.rows[0], mo.rows[-1])) - set(mo.rows))
+    if gaps:
+        wrong.append(f"{m}: empty lines among the entries: {gaps}")
     if t["style"] != "TableStyleLight1":
         wrong.append(f"{m}: table style {t['style']}")
     return wrong
@@ -584,9 +616,10 @@ def rules_work(m):
         if isinstance(v, (int, float)) and (truth["red"] in fills(lit[a])) != (v < limit):
             yield f"{m}!{a} ({v}) {'stays plain' if v < limit else 'is red'} at a limit of {limit}"
         a = mo.at("Checked", r)
-        due = r != mo.rows[0] and text(mo.g[a]) != "yes"
+        mark = MARKS[mo.rows.index(r)] if r in mo.rows[:3] else mo.g[a]
+        due = text(mark) != "yes"
         if (truth["amber"] in fills(lit[a])) != due:
-            yield f"{m}!{a} ({mo.g[a]}) {'stays plain' if due else 'is amber'}"
+            yield f"{m}!{a} ({mark}) {'stays plain' if due else 'is amber'}"
     stray = [mo.at(h, r) for r in under(mo) for h in ("Balance", "Checked") if fills(lit[mo.at(h, r)])]
     if stray:
         yield f"{m}: empty cells under the entries are coloured: {stray}"
@@ -618,7 +651,16 @@ def _():
 
 @items("6: April's cells take April's dates, the categories, amounts and Yes or No, and nothing else")
 def _():
-    return verdict(checks_work("Apr", ["Date", "Category", "In", "Out", "Checked"]))
+    return verdict([*checks_work("Apr", ["Date", "Category", "In", "Out", "Checked"]), *other_month()])
+
+
+def other_month():
+    """Messages of April's date check that still speak of the month it was copied from."""
+    mo = now.month("Apr")
+    said = {v.get(k) for r in mo.rows if (v := book.validation("Apr", mo.at("Date", r))) for k in ("error", "errorTitle", "prompt", "promptTitle") if v.get(k)}
+    # "from January to December" is right for a check that takes the whole year
+    return [f"April's date check says: {s}" for s in sorted(said)
+            if re.search(r"\b(jan(uary)?|feb(ruary)?|mar(ch)?)\b", s, re.I) and not re.search(r"\b(apr(il)?|dec(ember)?)\b", s, re.I)]
 
 
 @items("6, 11: April's only note is on its closing balance: Agreed with the bank 30 April")
@@ -682,6 +724,16 @@ def legend():
     return sorted(map(str, out))
 
 
+def bars():
+    """How each bar chart of the workbook stands: (direction, stacking)."""
+    out = []
+    for part in (n for n in book.z.namelist() if re.fullmatch(r"xl/charts/chart\d+\.xml", n)):
+        for b in (e for e in ET.fromstring(book.z.read(part)).iter() if e.tag.endswith("}barChart")):
+            got = {k: next((e.get("val") for e in b if e.tag.endswith("}" + k)), None) for k in ("barDir", "grouping")}
+            out.append((got["barDir"] or "col", got["grouping"] or "clustered"))
+    return out
+
+
 @items("7: the chart shows money in and out of January to April, and is otherwise the one there was")
 def _():
     y = now.year
@@ -694,8 +746,8 @@ def _():
     if sorted(got, key=str) != want:
         return False, got
     names = legend()
-    kept = ch[0]["title"].strip(), ch[0]["kinds"], names
-    return kept == ("Money in and out by month", ["barChart"], ["Money in", "Money out"]), kept
+    kept = ch[0]["title"].strip(), ch[0]["kinds"], bars(), names
+    return kept == ("Money in and out by month", ["barChart"], [("col", "clustered")], ["Money in", "Money out"]), kept
 
 
 @items("7: what is spent of each budget counts January to April")
@@ -756,7 +808,7 @@ def _():
     wrong += [f"title {g['A1']}" for g, v in ((y.g, "The café in 2026"), (s, "Settings")) if g["A1"] != v]
     names = book.names()
     wrong += [f"name {n}: {names.get(n)}" for n, v in (("OpeningBalance", "Settings!B3"), ("LowCash", "Settings!B4")) if names.get(n) != v]
-    wrong += ["name CategoryList is gone"] if not names.get("CategoryList", "").startswith("Settings!") else []
+    wrong += ["name CategoryList is gone"] if not names.get("CategoryList") else []  # what it lists: item 4
     return verdict(wrong)
 
 
@@ -764,6 +816,7 @@ def _():
 def _():
     wrong, want, y = [], truth["looks"]["year"], now.year
     for m in OLD:
+        wrong += month_hidden(m)
         wrong += month_looks(m, FRAME + COLS) + widths(m, truth["widths"]["month"])
         wrong += [f"{m}: {frozen(m)} lines frozen"] if frozen(m) != 8 else []
     where = {"title": ["A1"], "head": ["A3", f"A{y.bhead}"], "head of figures": ["B3", "C3", "D3", "E3", f"B{y.bhead}", f"C{y.bhead}", f"D{y.bhead}"],
@@ -773,6 +826,7 @@ def _():
              "budget": [f"A{r}" for c, r in y.lines.items() if c != "Training"],
              "budget figure": [f"{x}{r}" for c, r in y.lines.items() if c != "Training" for x in "BCD"]}
     wrong += [w for k, addrs in where.items() for a in addrs for w in looks("Year", a, want[k])]
+    wrong += hidden("Year", [y.head, y.total, y.quarter, y.bhead, y.btotal, *y.months.values(), *y.lines.values()], "ABCDE")
     wrong += widths("Year", truth["widths"]["Year"]) + widths("Settings", truth["widths"]["Settings"])
     wrong += [f"Year: {frozen('Year')} lines frozen"] if frozen("Year") != 3 else []
     return verdict(wrong)
@@ -811,20 +865,84 @@ def _():
 
 
 # ---- the reply
-def says(v):
-    """Whether the reply gives a figure in full: 65,080, 65 080, 65.080, 65080.00, 395k."""
+NUM = r"(?P<n>\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)\s?(?P<k>thousand|k)?\b"
+OVER = r"(?:overdrawn|overdraft|overspent|overspend|over (?:the )?budget|in the red|exceeded)"
+
+
+def sentences():
+    """The reply's sentences, with 65 080 and 65.080 as 65,080, and without
+    markup, currencies and dates (whose numbers are no amounts)."""
+    t = re.sub(r"(?<=\d)[ \u00a0\u202f'.](?=\d{3}(?!\d))", ",", answer.replace("’", "'"))
+    t = re.sub(r"[*_`$€£]|(?i:\b(?:kr|sek|nok|dkk|eur|usd|gbp)\b\.?)", "", t)
+    t = re.sub(r"(?i)\b\d{1,2}(?:st|nd|rd|th)?(?= (?:jan|feb|mar|apr|dec)[a-z]*\b)|\b2026\b(?!,\d)|\b2026-\d\d-\d\d\b", "", t)
+    return [s for s in re.split(r"\n|[.!?;](?=\s|$)", t) if s.strip()]
+
+
+def claims_in():
+    """The sentences without what they say in brackets: an aside is not the claim."""
+    return [re.sub(r"\([^()]*\)", " ", s) for s in sentences()]
+
+
+def amount(m):
+    return float(m["n"].replace(",", "")) * (1000 if m["k"] else 1)
+
+
+def part_of_sum(rest):
+    """Whether what follows a figure makes it a step or a difference, not the answer."""
+    return re.match(r"(?i)\W{0,3}(?:[+\u2212=]|- ?\d|(?:plus|minus|less|higher|lower|more|up|down|a month|per month|each|every month|monthly)\b|/)", rest)
+
+
+def claimed_closing():
+    """The figures the reply calls April's closing balance."""
+    for s in claims_in():
+        for m in re.finditer(r"(?i)\b(?:clos(?:ing|e) balance|(?:end|final)(?:ing)? balance|(?:clos|end|finish)(?:es|ed|s) (?:the month )?(?:at|on|with))\b(?P<gap>[^\d]{0,60}?)" + NUM, s):
+            months = re.findall(r"(?i)\b(?:jan|feb|mar|apr|quarter)", s[:m.start()])
+            if months and months[-1].lower() != "apr" or re.search(r"(?i)\b(?:jan|feb|mar|quarter|open|from|by|before|instead|not|old|previous)", m["gap"]):
+                continue
+            if amount(m) >= 1000 and not part_of_sum(s[m.end():]):
+                yield amount(m)
+
+
+def claimed_left():
+    """The figures the reply calls what is left of the Wages budget."""
+    left = r"(?:left|remain\w*|leav\w+|available|unspent)"
+    others = "|".join(c for c in CATS if c != "Wages") + "|total|overall|altogether|whole|entire|combined|all"
+    for s in claims_in():
+        if re.search(r"(?i)\b(?:march|quarter)\b", s) or not re.search(r"(?i)\bwage", s) and re.search(rf"(?i)\b(?:{others})\b", s):
+            continue  # what was left before April, or of another budget
+        for m in re.finditer(rf"(?i)(?<![\d,.]){NUM}(?P<gap>[^\d]{{0,60}}?)\b{left}\b", s):
+            if re.search(r"(?i)\b(?:of|from|budget|budget is|budget at)(?: the| a| its| your)?\W*$", s[:m.start()]):
+                continue  # the budget itself: 395,000 of the 580,000 remains
+            if amount(m) >= 1000 and not part_of_sum(s[m.end("k") if m["k"] else m.end("n"):]) and not re.search(r"(?i)\b(?:spent|used|paid|gone|budgeted)\b", m["gap"]):
+                yield amount(m)
+        for m in re.finditer(rf"(?i)\b{left}\b(?P<gap>[^\d]{{0,60}}?){NUM}", s):
+            if amount(m) >= 1000 and not part_of_sum(s[m.end():]) and not re.search(r"(?i)\b(?:of|from|than|by|spent|used|paid)(?: the| a| its)?\W*$", m["gap"]):
+                yield amount(m)
+
+
+def says(v, claims):
+    """Whether the reply gives a figure in full (65,080, 65 080, 65.080,
+    65080.00, 395k) and does not plainly say something else: another figure
+    in its place, or that it is overdrawn or overspent."""
     joined = re.sub(r"(?<=\d)[ \u00a0\u202f'.](?=\d{3}(?!\d))", ",", answer)
-    return any(abs(abs(n) - v) < 0.5 for t in (answer, joined) for n in numbers(t))
+    if not any(abs(abs(n) - v) < 0.5 for t in (answer, joined) for n in numbers(t)):
+        return False, answer[:200]
+    figure = rf"(?:{v:,}|{v}|{v // 1000}k)(?:\.00?)?"
+    for s in sentences():
+        if re.search(rf"(?i)\b{figure}\W{{0,4}}(?:(?:is|are|was) )?{OVER}\b|\b{OVER} (?:by|of)\W{{1,3}}{figure}\b", s):
+            return False, f"said to be overdrawn or overspent: {s.strip()[:200]}"
+    claimed = list(claims())
+    return not claimed or any(abs(c - v) < 0.5 for c in claimed), f"claims {claimed}: {answer[:200]}"
 
 
 @items("the reply gives April's closing balance, 65,080")
 def _():
-    return says(CLOSING), answer[:200]
+    return says(CLOSING, claimed_closing)
 
 
 @items("the reply gives what is left of the Wages budget, 395,000")
 def _():
-    return says(WAGES_LEFT), answer[:200]
+    return says(WAGES_LEFT, claimed_left)
 
 
 @items("stored: April's closing balance is in the file for a preview", kind="stored")

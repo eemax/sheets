@@ -140,11 +140,22 @@ class Summary:
         self.diff = letter(n_of(self.c["Contract hours"]) + 1)
 
 
-def table(sheet, key):
-    """The Excel table on a sheet: ({column: letter}, {first cell: row})."""
+def table_of(sheet, key):
     t = next((t for t in B.tables().values() if t["sheet"] == sheet and key in t["columns"]), None)
     if not t:
         raise AssertionError(f"no Excel table with a {key} column on {sheet}")
+    return t
+
+
+def staff_filter():
+    """The range the filter buttons on Staff work on, the table's or the sheet's."""
+    ws = B.wb["Staff"]
+    return next((t.autoFilter.ref for t in ws.tables.values() if t.autoFilter), None) or ws.auto_filter.ref
+
+
+def table(sheet, key):
+    """The Excel table on a sheet: ({column: letter}, {first cell: row})."""
+    t = table_of(sheet, key)
     c0 = n_of(split(t["ref"].split(":")[0])[0])
     cols = {k: letter(c0 + i) for i, k in enumerate(t["columns"])}
     g, out = B.lo(sheet), {}
@@ -188,16 +199,21 @@ def allows_rota():
 
 def allows_staff():
     cols, rows = table("Staff", "Name")
-    return B.allows("Staff", [f"{cols[k]}{rows[PRIYA]}" for k in ("Team", "Hours a week")], ["Nurses", "Porters", 30, 60])
+    return B.allows("Staff", [f"{cols[k]}{r}" for n, r in rows.items() if n in WANT for k in ("Team", "Hours a week")], ["Nurses", "Porters", 30, 60])
+
+
+def allows_least():
+    sheet, _, a = B.names()["MinLate"].rpartition("!")
+    return B.allows(sheet, [a], [MIN, 11])[a]
 
 
 def lit_summary():
-    r = S.row[PRIYA]
-    c = f"{S.c['Hours on rota']}{r}"
-    return tuple(B.lit("Summary", [c], {f"Summary!{S.c['Contract hours']}{r}": v})[c] for v in (0, 999))
+    """The people's hours when their contract is 0 hours, and when it is 999."""
+    at = [f"{S.c['Hours on rota']}{r}" for r in S.row.values()]
+    return tuple(B.lit("Summary", at, {f"Summary!{S.c['Contract hours']}{r}": v for r in S.row.values()}) for v in (0, 999))
 
 
-ASKS = [lambda: B.probe(edits()), lit_rota, allows_rota, allows_staff, lit_summary]
+ASKS = [lambda: B.probe(edits()), lit_rota, allows_rota, allows_staff, allows_least, lit_summary]
 
 
 def setup():
@@ -251,7 +267,10 @@ def _():
     cols, rows = table("Staff", "Name")
     if PRIYA not in rows:
         return False, f"she is not in the table's rows ({len(rows)} names)"
-    got = [norm(B.lo("Staff")[f"{cols[k]}{rows[PRIYA]}"]) for k in ("Team", "Hours a week", "Leave days", "Start date")]
+    got = [B.lo("Staff")[f"{cols[k]}{rows[PRIYA]}"] for k in ("Team", "Hours a week", "Leave days", "Start date")]
+    if not isinstance(got[-1], dt.datetime):
+        return False, f"her start date is not a date: {got[-1]!r}"
+    got = [norm(v) for v in got]
     return all(same(a, b) for a, b in zip(got, ["Nurses", 30, 20, START])), got
 
 
@@ -263,11 +282,15 @@ def _():
     bad = looks("Staff", [(f"{c}{rows[PRIYA]}", f"{c}{rows[LAST_NURSE]}") for c in cols.values()])
     if person_row(B.lo("Staff"), PRIYA) in table("Staff", "Name")[1].values():
         got = ask(allows_staff)
-        team, week = (got[f"{cols[k]}{rows[PRIYA]}"] for k in ("Team", "Hours a week"))
-        if not team["Nurses"] or team["Porters"]:
-            bad.append("her team is not held to the list of teams")
-        if not week[30] or week[60]:
-            bad.append("her hours a week are not held to the limit")
+        for n in (n for n in WANT if n in rows):  # hers, and that the rules still reach the others
+            team, week = (got[f"{cols[k]}{rows[n]}"] for k in ("Team", "Hours a week"))
+            if not team["Nurses"] or team["Porters"]:
+                bad.append(f"{n}'s team is not held to the list of teams")
+            if not week[30] or week[60]:
+                bad.append(f"{n}'s hours a week are not held to the limit")
+        ref, last = staff_filter(), table_of("Staff", "Name")["last"]
+        if ref and split(ref.split(":")[-1])[1] < last:
+            bad.append(f"the table's filter ends above row {last}: {ref}")
     return verdict(bad)
 
 
@@ -280,6 +303,11 @@ def _():
         got = [norm(g[f"{c}{rows.get(n)}"]) for c in cols.values()][:5]
         if not all(same(a, b) for a, b in zip(got, [n, p["team"], p["weekly"], p["leave"], p["start"]])):
             bad.append(f"Staff, {n}: {got}")
+    pane, first = B.wb["Staff"].freeze_panes, table_of("Staff", "Name")["first"]
+    if not pane or split(pane)[1] != first:
+        bad.append(f"Staff's heading is no longer frozen ({pane})")
+    if not staff_filter():
+        bad.append("the filter buttons on Staff are gone")
     cols, rows = table("Shifts", "Code")
     g = B.lo("Shifts")
     for c, name, start, end, hours, _ in T["shifts"]:
@@ -327,7 +355,10 @@ def _():
     if not ref:
         return False, "the name MinLate is gone"
     sheet, _, a = ref.rpartition("!")
-    return same(B.lo(sheet)[a], MIN), f"{ref} is {B.lo(sheet)[a]}"
+    if not same(B.lo(sheet)[a], MIN):
+        return False, f"{ref} is {B.lo(sheet)[a]}"
+    took = ask(allows_least)
+    return took[MIN] and not took[11], "it takes 3" + (" and 11: its limit of 10 is gone" if took[11] else "") if took[MIN] else "it refuses 3"
 
 
 # ---- Rota: the edits
@@ -351,9 +382,11 @@ def _():
     if PRIYA not in R.row:
         return False, "Priya is not on Rota"
     r, like = R.row[PRIYA], R.row[LAST_NURSE]
-    cs = ["A"] + [R.col[d] for d in R.days] + [R.need("Hours"), R.need("Leave days")]
+    before, days = [d for d in R.days if d < START], [d for d in R.days if d >= START]
+    cs = ["A"] + [R.col[d] for d in days] + [R.need("Hours"), R.need("Leave days")]
     bad = looks("Rota", [(f"{c}{r}", f"{c}{like}") for c in cs])
-    bad += colours([PRIYA], R.days) + held([PRIYA], R.days)
+    bad += looks("Rota", [(f"{R.col[d]}{r}", f"{R.col[d]}{like}") for d in before], ("fill",))  # greyed out until she starts, or not
+    bad += colours([PRIYA], days) + held([PRIYA], R.days)
     return verdict(bad)
 
 
@@ -393,8 +426,13 @@ def _():
 def _():
     if BEN not in R.row:
         return False, "Ben is not on Rota"
-    got = B.notes("Rota").get(f"A{R.row[BEN]}", "")
-    return "last day 17 april" in re.sub(r"[\W_]+", " ", got).lower().replace("17th", "17"), got or "no note on his name"
+    says = lambda text: "last day 17 april" in re.sub(r"[\W_]+", " ", text).lower().replace("17th", "17")
+    notes = B.notes("Rota")
+    got = notes.get(f"A{R.row[BEN]}", "")
+    if not says(got):
+        return False, got or "no note on his name"
+    others = [a for a, text in notes.items() if says(text) and split(a)[1] != R.row[BEN]]
+    return not others, f"it is on {others} too" if others else ""
 
 
 @items("Rota: hours and leave days are right for everyone, and follow the shifts and Shifts' hours")
@@ -565,6 +603,8 @@ def _():
             continue
         bad += [f"{n} on {d}: {codes[n][d] or 'blank'}, was {WANT[n][d] or 'blank'}" for d in OLD
                 if (n, d) not in edited and codes[n][d] != WANT[n][d]]
+    said = " ".join(re.sub(r"\W+", " ", v).lower() for v in R.g.values() if isinstance(v, str))
+    bad += [f"the line '{t}' is gone" for t in ("Pick codes from the Shifts sheet", "agree them with Helen Marsh") if t.lower() not in said]
     return verdict(bad)
 
 
@@ -575,6 +615,7 @@ def _():
         a = f"A{R.row.get(who)}" if who in WAS else f"{R.col[who]}{R.dates}"
         if text not in got.get(a, ""):
             bad.append(f"{who} ({a}): {got.get(a, 'no note')}")
+        bad += [f"{who}'s note is on {b} too" for b, t in got.items() if text in t and b != a]
     return verdict(bad)
 
 
@@ -651,8 +692,10 @@ def _():
     r, like = S.row[PRIYA], S.row[LAST_NURSE]
     bad = looks("Summary", [(f"{c}{r}", f"{c}{like}") for c in ["A", *S.c.values()]])
     over, under = ask(lit_summary)
-    if not over or under:
-        bad.append(f"over contract she is {'red' if over else 'not red'}, under it {'red' if under else 'not red'}")
+    for n, r in S.row.items():  # hers, and that the rule still reaches the others
+        a = f"{S.c['Hours on rota']}{r}"
+        if not over[a] or under[a]:
+            bad.append(f"over contract {n} is {'red' if over[a] else 'not red'}, under it {'red' if under[a] else 'not red'}")
     return verdict(bad)
 
 
@@ -727,7 +770,8 @@ def _():
     if not isinstance(S.g[f"{c}{S.top}"], str):
         bad.append(f"no heading in {c}{S.top}")
     bad += looks("Summary", [(f"{c}{S.top}", f"{like}{S.top}")], ("format", "align"))
-    for r in S.row.values():
+    total = [S.total] if S.total and S.g[f"{c}{S.total}"] is not None else []  # a total there is open; one that is there is dressed
+    for r in [*S.row.values(), *total]:
         bad += looks("Summary", [(f"{c}{r}", f"{like}{r}")], ("format", "align", "color"))
         f = B.look("Summary", f"{c}{r}")["format"]
         if not re.search(r"0\.0", f) or "%" in f:
@@ -751,6 +795,11 @@ def _():
                 bad.append(f"{k}: without rows {sorted(want - got)}, with rows {sorted(got - want)} besides")
     if len(found[0]["series"]) < 2:
         bad.append("the contract hours are gone from it")
+    end = max(r for r, _ in S.g.column("A"))
+    for ch in B.wb["Summary"]._charts:
+        a, z = getattr(ch.anchor, "_from", None), getattr(ch.anchor, "to", None)  # counted from 0
+        if a and a.col < n_of(S.diff) and a.row < end and (not z or z.row >= S.top - 1):
+            bad.append(f"it lies on the table, from {letter(a.col + 1)}{a.row + 1}")
     return verdict(bad)
 
 
@@ -760,14 +809,29 @@ MON = r"(mar|apr|may)(?:ch|il)?\b\.?"
 DAY = r"\d{1,2}(?:st|nd|rd|th)?(?![\d.:]*\d)"
 WD = r"(?:(?:mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?|sun)(?:day)?\.?,?[ ]+)?"
 SEP = r"[ ]*(?:,[ ]*and|,|and|&|\+)[ ]*(?:the[ ]+)?"
-EXPLAINS = (r"\([^)]*\)|\b(?:because|since|after|until|as|now that|following|due to|when|where|copied|copies|repeats|repeating|from|same as|like)\b[^,;.\n]*")
+EXPLAINS = (r"\([^)]*\)|\b(?:because|since|after|until|(?<!well )as(?! well)|now that|following|due to|when|where|copied|copies|repeats|repeating|from|same as|like)\b[^,;.\n]*")
 SHORT = (r"\bshort\b|\bshortages?\b|\bshortfalls?\b|\bunderstaffed\b|\bnot enough\b|\bonly (?:2|two)\b|\b(?:2|two) (?:people |staff )?on lates\b|"
-         r"\b(?:fewer than|less than|under|below) (?:3|three|the (?:new )?minimum)\b")
+         r"\b(?:fewer than|less than|under|below) (?:3|three|the (?:new )?minimum|the (?:new )?(?:minimum of )?(?:3|three)\b[ -]?(?:person|people)?)\b|"
+         r"\btoo few\b(?! hours)|\b(?:do|does|did)(?:n't| not) have enough\b|\b(?:drops?|falls?|down|go) to (?:2|two)\b|\bneeds? one more\b")
+MONTH = MON.replace("(mar", "(?:mar", 1)
+NUM = r"\d{1,2}(?:st|nd|rd|th)?"
+ONE = rf"{WD}(?:the[ ]+)?(?:{NUM}[ ]+(?:of[ ]+)?{MONTH}|{MONTH}[ ]+(?:the[ ]+)?{NUM}\b|2026-\d\d-\d\d\b|\d{{1,2}}/\d{{1,2}}\b)(?:,?[ ]+2026\b)?"
+RUN = rf"(?:(?:{ONE}|{WD}(?:the[ ]+)?{NUM}\b)(?:{SEP}|[ ]*;[ ]*|,?[ ]*(?:and[ ]+)?(?:as well as|also|plus)[ ]+(?:on[ ]+)?))*{ONE}"
+FINE = r"[ ]+(?:now[ ]+|still[ ]+)?{}(?:[ ]+(?:now|still|all|both))?[ ]+(?:fine|ok|okay|covered|not short|no longer short|{})\b"
+# Days a reply calls fine: "29 April is fine", "8 and 15 April are not short".
+CALLED_FINE = rf"(?i){ONE}(?:{FINE.format('is', 'at (?:3|three)')}|[ ]+(?:still[ ]+)?has (?:3|three)\b|[ ]+isn't short\b)|{RUN}(?:{FINE.format('are', 'at (?:3|three)')}|[ ]+(?:still[ ]+)?have (?:3|three)\b|[ ]+aren't short\b)"
+
+
+def plain(text):
+    """A reply without its bold marks, with one kind of space, quote and
+    date: 04-Apr is 04 Apr."""
+    text = text.replace("\u00a0", " ").replace("\u202f", " ").replace("’", "'").replace("**", "").replace("__", "")
+    return re.sub(rf"(?i)\b(\d{{1,2}})-(?={MONTH})", r"\1 ", text)
 
 
 def dates_in(text):
     """The rota's days a text names: 4 April, April 4th, Sat 4 Apr, 4, 16 and
-    22 April, 2026-04-04, 4/4."""
+    22 April, 2026-04-04, 4/4, and the 4th when a month came before."""
     text, out = text.lower().replace(" ", " "), set()
 
     def add(m, d):
@@ -777,12 +841,19 @@ def dates_in(text):
             return
         if v in OLD + NEW:
             out.add(v)
+    taken = set()
     for m in re.finditer(rf"({DAY}(?:{SEP}{WD}{DAY})*)[ ]+(?:of[ ]+)?{MON}", text):
+        taken |= set(range(*m.span()))
         for d in re.findall(r"\d+", m.group(1)):
             add(MONTHS[m.group(2)], int(d))
-    for m in re.finditer(rf"\b{MON}[ ]+(?:the[ ]+)?({DAY}(?:{SEP}{WD}{DAY}(?![ ]+(?:of[ ]+)?{MON.replace('(mar', '(?:mar', 1)}))*)", text):
+    for m in re.finditer(rf"(?<!\d )(?<!\d(?:st|nd|rd|th) )\b{MON}[ ]+(?:the[ ]+)?({DAY}(?:{SEP}{WD}{DAY}(?![ ]+(?:of[ ]+)?{MONTH}))*)", text):
+        taken |= set(range(*m.span()))
         for d in re.findall(r"\d+", m.group(2)):
             add(MONTHS[m.group(1)], int(d))
+    for m in re.finditer(r"\b(\d{1,2})(?:st|nd|rd|th)\b", text):
+        month = re.findall(rf"\b{MON}", text[:m.start()])
+        if m.start() not in taken and month:
+            add(MONTHS[month[-1]], int(m.group(1)))
     for m in re.finditer(r"\b2026-(\d\d)-(\d\d)\b", text):
         add(int(m.group(1)), int(m.group(2)))
     for m in re.finditer(r"(?<![\d/])(\d{1,2})/(\d{1,2})(?:/(?:20)?26)?(?![\d/])", text):
@@ -794,30 +865,57 @@ def dates_in(text):
 def spans(text):
     """Text with the ranges that are not a list of days (30 March to 3 May)
     taken out."""
-    one = rf"{WD}\d{{1,2}}(?:st|nd|rd|th)?(?:[ ]+{MON.replace('(mar', '(?:mar', 1)})?(?:[ ]+2026)?"
+    one = rf"{WD}\d{{1,2}}(?:st|nd|rd|th)?(?:[ ]+{MONTH})?(?:[ ]+2026)?"
     return re.sub(rf"(?i)(?:week of|between[ ]+{one}[ ]+and|{one}[ ]*(?:to|-|–|through|until)[ ]*)[ ]*{one}", " ", text)
+
+
+def opens(unit):
+    """The dates a bullet, a table row or a line starts with, what follows
+    being the reason; None when it starts with something else."""
+    if unit.lstrip().startswith("|"):
+        return next((c for c in unit.split("|") if dates_in(c)), None)
+    m = re.match(rf"(?i)\s*(?:[-*•][ ]+|\d+[.)][ ]+)?({RUN})", unit)
+    return m and m.group(1)
 
 
 def claimed(text):
     """The days a reply says are short on lates, and the ones it names as
     such beyond doubt (an explanation's dates left out)."""
     said, sure, on = set(), set(), False
-    for unit in re.split(r"\n+|(?<=[.!?])\s+(?=[A-Z*])", text.replace("**", "").replace("__", "")):
-        listed = re.match(r"\s*(?:[-*•|]|\d+[.)]\s)", unit) or re.match(rf"(?i)\s*{WD}(?:\d{{1,2}}(?:st|nd|rd|th)?[ ]+{MON}|{MON}[ ]+\d|2026-)", unit)
+    for unit in re.split(r"\n+|(?<=[.!?])\s+(?=[A-Z*])", plain(text)):
+        unit = re.sub(CALLED_FINE, " ", unit)
+        first = opens(unit)
+        listed = first or re.match(r"\s*(?:[-*•|]|\d+[.)]\s)", unit)
         here = re.search(SHORT, unit, re.I) and not re.search(r"(?i)\bcontract\b|no longer short|not short", unit)
         head = re.search(r"(?i)\blates?\b", unit) and unit.rstrip().endswith(":")
         on = bool(here or head or (on and listed) or (on and not unit.strip()))
         if on:
             said |= dates_in(unit)
-            sure |= dates_in(re.sub(EXPLAINS, " ", spans(unit), flags=re.I))
+            sure |= dates_in(first or re.sub(EXPLAINS, " ", spans(unit), flags=re.I))
     return said, sure
+
+
+def about_priya(text):
+    """The parts of a reply that may give Priya's hours: those that name her or
+    no one, unless someone else was named last before them on their line."""
+    others, out = "|".join(n.split()[0] for n in WAS), []
+    for line in plain(text).split("\n"):
+        hers = True
+        for part in re.split(r"[;(]|,\s|[.!?]\s", line):
+            if re.search(r"\bPriya\b", part):
+                hers = True
+            elif re.search(rf"\b(?:{others})\b", part):
+                hers = False
+            if hers:
+                out.append(part)
+    return out
 
 
 @items("Reply: Priya has 112.5 hours on the whole rota")
 def _():
     text = re.sub(r"(\d)\s?½", r"\1.5", reply)
     text = re.sub(r"(?i)\b(\d+)(?: hours?)?(?: and a half| and 30 min\w*| 30 min\w*)", r"\1.5", text)
-    return mentions(text, PRIYA_HOURS, 0.0005), reply[-250:]
+    return any(mentions(part, PRIYA_HOURS, 0.0005) for part in about_priya(text)), reply[-250:]
 
 
 @items("Reply: short on lates on 4, 16, 22 and 29 April, and no other day")

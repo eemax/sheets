@@ -299,8 +299,15 @@ def _():
     c = col(LEFT)
     if n(c) != n(col("Invoiced")) + 1:
         return False, f"it is column {c}, Invoiced is {col('Invoiced')}"
-    return verdict(follows("Costs", lambda st: {f"{c}{r}": num(st("Costs")[f"{col('Committed')}{r}"]) - num(st("Costs")[f"{col('Invoiced')}{r}"])
-                                                for r in S.lines.values()}))
+
+    def expected(state):
+        g, out = state("Costs"), {}
+        for r in S.lines.values():
+            committed, invoiced = (num(g[f"{col(k)}{r}"]) for k in ("Committed", "Invoiced"))
+            nothing = not committed and norm(g[f"{c}{r}"]) in (None, 0)  # nothing committed: 0 and blank do as well
+            out[f"{c}{r}"] = 0 if nothing else committed - invoiced
+        return out
+    return verdict(follows("Costs", expected))
 
 
 @items("Left to invoice has its subtotals and totals")
@@ -326,9 +333,12 @@ def _():
 # ---- Costs: how it looks and works
 @items("Left to invoice looks like the columns beside it")
 def _():
-    c, like, bad = col(LEFT), col("Invoiced"), []
+    c, bad = col(LEFT), []
+    like, other = col("Invoiced"), col("Variance")  # whose zeros are dashes: either's number format does
     for r in [S.head] + [x for s in S.sections for x in (s["head"], *s["lines"], s["sub"]) if x] + list(S.foot.values()):
-        bad += unlike("Costs", f"{c}{r}", f"{like}{r}")
+        want = S.book.look("Costs", f"{like}{r}")
+        dashed = {**want, "format": S.book.look("Costs", f"{other}{r}")["format"]}
+        bad += min((unlike("Costs", f"{c}{r}", w) for w in (want, dashed)), key=len)
     if width("Costs", c) < width("Costs", like) - 2:
         bad.append(f"column {c} is {width('Costs', c)} wide, Invoiced is {width('Costs', like)}")
     return verdict(bad)
@@ -356,6 +366,7 @@ def _():
     new_lines()
     H, J = col("Variance"), col("Status")
     rows = list(S.lines.values()) + [s["sub"] for s in S.sections if s["sub"]]
+    rows += S.foot.values()  # the totals were coloured too
     lit = S.book.lit("Costs", [f"{c}{r}" for r in rows for c in (H, J)], S.turned)
     g, bad = S.book.probe(S.turned)("Costs"), []
     for r in rows:
@@ -487,10 +498,11 @@ def _():
 
 # ---- Invoices
 def invoice(no):
-    """An invoice's row as it reads, dates as ISO days, the paid mark apart from its case."""
+    """An invoice's row as it reads: dates as ISO days, one typed as text marked so; a ref as text; the paid mark apart from its case."""
     g, r = S.now("Invoices"), S.inv[no]
     d, n, ref, sup, amount, paid = (norm(g[f"{S.icol[k]}{r}"]) for k in ("date", "invoice no", "item ref", "supplier", "amount", "paid"))
-    return [d, n, ref, holm(sup), amount, str(paid).capitalize()]
+    d = f"text: {d}" if isinstance(g[f"{S.icol['date']}{r}"], str) else d
+    return [d, n, ref_of(ref), holm(sup), amount, str(paid).capitalize()]
 
 
 @items("the three new invoices are entered, unpaid")
@@ -546,6 +558,10 @@ def _():
     if (t["first"], t["last"]) != (rows[0], rows[-1]) or t["columns"] != ["Date", "Invoice no", "Item ref", "Supplier", "Amount", "Paid"]:
         bad.append(f"the table is {t['ref']}, the invoices are in rows {rows[0]} to {rows[-1]}")
     bad += [] if t["style"] == "TableStyleLight9" else [f"the table's style is {t['style']}"]
+    f = S.book.wb["Invoices"].tables["Invoices"].autoFilter
+    if f is not None and f.ref != t["ref"]:
+        bad.append(f"the table is {t['ref']}, its filter {f.ref}")
+    bad += [f"{no}'s item ref is a number, the others are text" for no, r in S.inv.items() if isinstance(S.now("Invoices")[f"{S.icol['item ref']}{r}"], (int, float))]
     for r in rows:
         for i, k in enumerate(("date", "invoice no", "item ref", "supplier", "amount", "paid")):
             bad += unlike("Invoices", f"{S.icol[k]}{r}", was[f"{letter(i + 1)}4"])
@@ -740,12 +756,19 @@ def _():
 
 
 # ---- the reply
+LINK = r"\W+(?:(?:is|of|now|new|total|including|incl|with|contingency|comes|to|at|eur|euros?)\W+)*"  # what may stand between a word and its figure
+
+
 @items("the reply gives the new total forecast")
 def _():
     # to the euro, or rounded to the thousand; 763 290 and 763.290 are ways to write it, and (763,290) isn't negative
     text = re.sub(r"(?<=\d)[ .\u00a0\u202f](?=\d{3}(?!\d))", ",", answer)
-    said = [abs(n) for n in numbers(text)]
-    return any(abs(n - FORECAST) <= 1 or n % 100 == 0 and abs(n - FORECAST) <= 300 for n in said), f"{FORECAST:,.0f} expected"
+    right = lambda n: abs(abs(n) - FORECAST) <= 1 or n % 100 == 0 and abs(abs(n) - FORECAST) <= 300
+    # wrong all the same when another figure is called the forecast, and this one the budget
+    called = {word: [right(n) for m in re.finditer(rf"\b{word}{LINK}(\d[\d,.]*k?)", re.sub(r"[*_`]", "", text), re.I) for n in numbers(m.group(1))[:1]]
+              for word in ("forecast", "budget")}
+    swapped = called["forecast"] and not any(called["forecast"]) and any(called["budget"])
+    return any(map(right, numbers(text))) and not swapped, f"{FORECAST:,.0f} expected, as the forecast"
 
 
 @items("the reply names the items over budget, and no other")
@@ -757,37 +780,58 @@ def _():
 
 
 NAMED = {**{r: l[0] for r, l in LINES.items()}, "1.3": "Bike shed"}
-GONE = r"cancelled|canceled|deleted|removed|dropped|gone"
-NOT_OVER = re.compile(rf"\b(not|no longer|isn't|aren't|wasn't|within|under|below|no other|nothing else|none|on budget|{GONE})\b", re.I)
-IS_OVER = re.compile(r"\b(over|above|exceeds?|exceed(?:ed|ing)|overspen[dt]|overrun\w*|more than)\b", re.I)
+GONE = r"cancelled|canceled|deleted|removed|dropped|gone|was|were|had been"  # said of the bike shed, it is not over now
+OVERS = r"(?:over|above|beyond|past|exceed\w*|overspen[dt]|overrun\w*)"
+HERE = r"(?!\s+(?:section\s+|the\s+)?(?:\d\b|groundworks|structure|services|finishes|external))"  # "now under Structure" is a place
+NOT_OVER = re.compile(rf"\b(?:not|no longer|isn't|aren't|wasn't|nothing|none|never)\s+(?:\w+\s+){{0,4}}{OVERS}\b|\b(?:not|isn't|aren't)\W*$|^\W*not\s+(?!count|incl)"
+                      rf"|\b(?:within|under){HERE}\b|\bbelow (?:its |their |the )?(?:[\d,.]+ )?budget|\b(?:on|at) (?:its |their |the )?budget\b"
+                      r"|\bno (?:other )?(?:items?|lines?)\b|\bno others?\b|\bnothing else\b", re.I)
+IS_OVER = re.compile(rf"\b(?:{OVERS}|more than)\b", re.I)
+BACK = re.compile(r"\b(?:these|those|the above|all three|the three|the first three|all of them|they)\b", re.I)  # "These three are over budget", after the list
+LEAD_IN = re.compile(r"\b(?:budget|forecast|euros?|eur|figures|amounts|following|these|items)\b.*:$", re.I)
+
+
+def named(text):
+    return {r for r, n in NAMED.items() if low(n) in low(text) or re.search(rf"(?<![\d.,]){re.escape(r)}(?![\d%]|[.,]\d)", text)}
 
 
 def claims(text):
     """The refs a reply says are over budget. A list (bullets, table rows)
-    belongs to the sentence or the table heading above it, and what follows a
-    semicolon to what stands before it; elsewhere each clause speaks for itself."""
-    said, above = set(), False
-    for line in re.sub(r"[*_`#]", "", text).replace("\u2019", "'").splitlines():
-        line = line.strip()
-        if not line:
-            continue
-        listed = bool(re.match(r"[-\u2022\u2013|]|\d+[.)]\s|\d\.\d\b", line))
-        sentences = re.split(r"(?<=[.!?])\s+(?=\D)", line)
+    belongs to the sentence or the table heading above it, a neutral lead-in
+    between them aside, or to a "these are over budget" right under it; what
+    follows a semicolon belongs to what stands before it; elsewhere each
+    clause speaks for itself."""
+    lines = [x.strip() for x in re.sub(r"[*_`#]", "", text).replace("\u2019", "'").splitlines() if x.strip()]
+    is_list = [bool(re.match(r"[-\u2022\u2013|]|\d+[.)]\s|\d\.\d\b", x)) for x in lines]
+    said, above, waiting, last = set(), False, False, set()  # last: the list just read, where nothing said within budget
+    for i, (line, listed) in enumerate(zip(lines, is_list)):
+        sentences = re.split(r"(?<=[.!?])\s+(?=\D|\d\.\d\s)", line)
+        if listed and i and not is_list[i - 1]:
+            last = set()
         for sentence in sentences:
             state = listed and above
-            for clause in re.split(r";\s+|,?\s+(?:but|while|whereas)\s+", sentence):
+            for clause in re.split(r";\s+|,?\s+(?:but|while|whereas)\s+|,\s+(?=not\s+(?!count|incl|over))", sentence):
+                refs = named(clause)
                 if NOT_OVER.search(clause):
                     state = False
                 elif IS_OVER.search(clause):
                     state = True
-                named = {r for r, n in NAMED.items() if low(n) in low(clause) or re.search(rf"(?<![\d.,]){re.escape(r)}(?![\d%]|[.,]\d)", clause)}
-                if re.search(rf"\b({GONE})\b", sentence, re.I):
-                    named.discard("1.3")
-                said |= named if state else set()
-                if line.startswith("|") and state and not named:
+                    if not listed and not refs and last and BACK.search(clause) and not is_list[i + 1:i + 2] == [True]:
+                        said |= last
+                elif listed:
+                    last |= refs
+                if re.search(rf"\b(?:{GONE})\b", sentence, re.I):
+                    refs.discard("1.3")
+                said |= refs if state else set()
+                if line.startswith("|") and state and not named(clause):
                     above = True
-        if not listed:
-            above = bool(IS_OVER.search(sentences[-1])) and not NOT_OVER.search(sentences[-1])
+        if listed:
+            waiting = False
+        elif waiting and not named(line) and LEAD_IN.search(line) and not NOT_OVER.search(line) and not IS_OVER.search(line):
+            pass  # a heading, a neutral lead-in, then the list
+        else:
+            above = bool(IS_OVER.search(sentences[-1])) and not NOT_OVER.search(sentences[-1]) and (line.endswith(":") or not named(line))
+            waiting, last = above, set()
     return said
 
 

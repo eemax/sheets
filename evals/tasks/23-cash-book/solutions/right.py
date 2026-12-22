@@ -67,10 +67,10 @@ def finish_month(ws, name, before, days, last):
     rules(ws, (f"F9:F{last}", low()), (f"G9:G{last}", Rule(type="expression", formula=['$G9<>"Yes"'], dxf=AMBER)), ("C6", low()),
           ("K9:K17", DataBarRule("min", None, "max", None, color="FFA9C9BD")))
     ws.data_validations.dataValidation = [
-        DataValidation(type="date", operator="between", formula1=str(serial(days[0])), formula2=str(serial(days[1])), allow_blank=True, sqref=f"A9:A{last}"),
-        DataValidation(type="list", formula1="CategoryList", allow_blank=True, sqref=f"C9:C{last}"),
-        DataValidation(type="decimal", operator="greaterThanOrEqual", formula1="0", allow_blank=True, sqref=f"D9:E{last}"),
-        DataValidation(type="list", formula1='"Yes,No"', allow_blank=True, sqref=f"G9:G{last}")]
+        DataValidation(showErrorMessage=True, type="date", operator="between", formula1=str(serial(days[0])), formula2=str(serial(days[1])), allow_blank=True, sqref=f"A9:A{last}"),
+        DataValidation(showErrorMessage=True, type="list", formula1="CategoryList", allow_blank=True, sqref=f"C9:C{last}"),
+        DataValidation(showErrorMessage=True, type="decimal", operator="greaterThanOrEqual", formula1="0", allow_blank=True, sqref=f"D9:E{last}"),
+        DataValidation(showErrorMessage=True, type="list", formula1='"Yes,No"', allow_blank=True, sqref=f"G9:G{last}")]
 
 
 def serial(d):
@@ -148,7 +148,7 @@ def solve(work, drop=1):
     for c in "BCD":
         year[f"{c}22"] = f"=SUM({c}14:{c}21)"
     rules(year, ("E4:E7", low()), ("D14:D21", low("0")), ("C14:C21", DataBarRule("min", None, "max", None, color="FFA9C9BD")))
-    year.data_validations.dataValidation = [DataValidation(type="decimal", operator="greaterThanOrEqual", formula1="0", allow_blank=True, sqref="B14:B21")]
+    year.data_validations.dataValidation = [DataValidation(showErrorMessage=True, type="decimal", operator="greaterThanOrEqual", formula1="0", allow_blank=True, sqref="B14:B21")]
     for s in year._charts[0].series:
         s.val.numRef.f = s.val.numRef.f.replace("$6", "$7")
         s.val.numRef.numCache = None

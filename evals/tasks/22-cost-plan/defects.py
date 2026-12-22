@@ -213,6 +213,40 @@ DEFECTS = {
 }
 
 
+def alerts_off(sheet):
+    def change(wb):
+        for v in wb[sheet].data_validations.dataValidation:
+            v.showErrorMessage = False
+    return does(change)
+
+
+OVERSPENT = " Over budget: 1.2 Drainage, 2.3 Windows and 2.4 Acoustic ceilings."
+# Wrong results a review found passing: what is done, and the items that must fail.
+MORE = {
+    "the new invoices' dates are text": (puts("Invoices", A18="2026-05-12", A19="2026-05-13", A21="2026-05-15"), ["the three new invoices are entered, unpaid"]),
+    "the new invoices' refs are numbers": (puts("Invoices", C18=3.5, C19=2.1, C21=4.2), ["the new invoices are in the table and look like the others"]),
+    "the invoices' filter stops at the old rows": (
+        does(lambda wb: setattr(wb["Invoices"].tables["Invoices"].autoFilter, "ref", "A3:F18")), ["the new invoices are in the table and look like the others"]),
+    "an overspend is not coloured in the totals": (
+        does(lambda wb: rerule(wb["Costs"], lambda s: s.replace("I5:I33", "I5:I30"))), ["overspend and status are coloured on every line, the new ones too"]),
+    "the checks on Costs raise no alert": (alerts_off("Costs"), ["supplier and amounts are checked on entry on every line"]),
+    "the checks on Invoices raise no alert": (alerts_off("Invoices"), ["date, supplier, amount and Paid are checked on entry on every invoice"]),
+    "reply: forecast and budget swapped": (
+        says("The new total forecast including contingency is 766,150 (budget 763,290)." + OVERSPENT), ["the reply gives the new total forecast"]),
+    "reply: swapped, in a table": (
+        says("| Total forecast | 766,150 |\n| Total budget | 763,290 |\n\n" + OVERSPENT), ["the reply gives the new total forecast"]),
+    "reply: an item too many in a list": (
+        says("Total forecast 763,290.\n\nOver budget:\n- 1.2 Drainage\n- 2.2 Roof repairs\n- 2.3 Windows\n- 2.4 Acoustic ceilings"),
+        ["the reply names the items over budget, and no other"]),
+    "reply: an item too many, said after the list": (
+        says("Total forecast 763,290.\n\n- 1.2 Drainage\n- 2.3 Windows\n- 2.4 Acoustic ceilings\n- 3.5 Fire alarm\n\nThese four are over budget."),
+        ["the reply names the items over budget, and no other"]),
+    "reply: nothing over": (
+        says("Total forecast 763,290. No items are over budget: Drainage, Windows and Acoustic ceilings are fine."),
+        ["the reply names the items over budget, and no other"]),
+}
+
+
 # ---- the same results made another way
 def other_formulas(wb):
     co, sup, over = wb["Costs"], wb["Suppliers"], wb["Overview"]
@@ -275,7 +309,7 @@ def other_rules(wb):
                               ("F4:F21", dict(type="list", formula1='"No,Yes"'))])):
         ws.data_validations.dataValidation = []
         for sqref, k in checks:
-            v = DataValidation(allow_blank=True, **k)
+            v = DataValidation(allow_blank=True, showErrorMessage=True, **k)
             v.sqref = MultiCellRange(sqref)
             ws.add_data_validation(v)
 
@@ -336,6 +370,15 @@ def other_dress(wb):
     del old
 
 
+def other_left(wb):
+    """Nothing committed leaves nothing to invoice; zeros as dashes, like Variance's."""
+    ws = wb["Costs"]
+    for r in LINES:
+        ws[f"G{r}"] = f'=IF(E{r}="","",E{r}-F{r})' if r % 2 else f"=IF(N(E{r})=0,0,E{r}-F{r})"
+    for r in range(5, 34):
+        ws[f"G{r}"].number_format = ws[f"I{r}"].number_format
+
+
 def chart_from_costs(wb):
     """The chart reads the subtotals on Costs."""
     for s, c in zip(wb["Overview"]._charts[0].series, "DH"):
@@ -374,6 +417,9 @@ REPLY = ["the reply gives the new total forecast", "the reply names the items ov
 VARIANTS = {
     "other formulas": (does(other_formulas), FIGURES),
     "rules split, checks written otherwise": (does(other_rules), RULES),
+    "nothing left where nothing is committed, zeros as dashes": (does(other_left), [
+        "Left to invoice stands after Invoiced, committed less invoiced on every line", "Left to invoice has its subtotals and totals",
+        "Left to invoice looks like the columns beside it"]),
     "entries by formula, suppliers in another order": (does(other_entries), ENTRIES),
     "formats, widths and chart made otherwise": (does(other_dress), LOOKS),
     "the chart on the subtotals of Costs": (does(chart_from_costs), ["the chart shows the five sections, budget and forecast"]),
@@ -389,5 +435,24 @@ VARIANTS = {
     "reply: rounded, by ref": (says("Total forecast with contingency: 763k.\n\nForecast above budget:\n1. 1.2 (+1,700)\n2. 2.3 (+3,300)\n3. 2.4, formerly 4.4 (+2,600)\n\n"
                                     "Painting and 5.2 Planting have nothing committed, so they are forecast at budget."), REPLY),
 }
+LIST = "\n- 1.2 Drainage: +1,700\n- 2.3 Windows: +3,300\n- 2.4 Acoustic ceilings: +2,600"
+VARIANTS |= {f"reply: {label}": (says(text), REPLY) for label, text in {
+    "a list, with where the ceilings are now": "New total forecast: 763,290.\n\nItems over budget:\n- 1.2 Drainage: 1,700 over\n- 2.3 Windows: 3,300 over\n"
+                                               "- 2.4 Acoustic ceilings (now under Structure): 2,600 over",
+    "the bike shed's end first": "New total forecast: 763,290. With the bike shed gone, three items are forecast over budget: 1.2 Drainage, 2.3 Windows and 2.4 Acoustic ceilings.",
+    "the bike shed in the heading": "Total forecast 763,290.\n\nItems over budget (the bike shed was one, but is now cancelled):" + LIST,
+    "none of them new": "Total forecast 763,290. Three items are over budget, none of them new: Drainage, Windows and Acoustic ceilings.",
+    "not counting contingency": "Total forecast 763,290.\n\nItems forecast over budget (not counting contingency):" + LIST,
+    "down from four": "Total forecast 763,290. Three items are over budget, down from four now that the bike shed is deleted: Drainage (1.2), Windows (2.3), Acoustic ceilings (2.4).",
+    "and one exactly on it": "The forecast is \u20ac763,290." + OVERSPENT + " 2.2 Roof repairs is exactly at its budget, not over. Fire alarm is not.",
+    "a list, then what it is": "Total forecast 763,290.\n" + LIST + "\n\nThese three are over budget.",
+    "a heading, a lead-in, a list": "Total forecast 763,290.\n\n## Forecast over budget\n\nForecast against budget, in euro:\n\n- 1.2 Drainage 38,200 / 36,500\n"
+                                    "- 2.3 Windows 81,300 / 78,000\n- 2.4 Acoustic ceilings 33,600 / 31,000",
+    "then what was done": "The total forecast is up from 701,784 to 763,290, against a budget of 766,150.\n\nOver budget: 1.2, 2.3 and 2.4, but not 3.5.\n\nWhat I changed:\n"
+                          "- 3.5 Fire alarm and 5.1 Paving added\n- 1.3 Bike shed deleted\n- 2.4 Acoustic ceilings moved from 4.4",
+    "spaces in the figure": "Total forecast including contingency: 763 290 \u20ac (693 900 before contingency)." + OVERSPENT,
+    "no-break spaces": "Total forecast: \u20ac763\u00a0290, budget 766\u00a0150." + OVERSPENT,
+    "a dot in the figure": "Total forecast: 763.290 EUR." + OVERSPENT,
+}.items()}
 for fn, _ in VARIANTS.values():
     fn.fresh = False  # all run on the right solution's output

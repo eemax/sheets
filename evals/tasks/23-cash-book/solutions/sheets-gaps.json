@@ -1,0 +1,3 @@
+{
+  "3, 6: every month's entries, April's too, are a table that covers each line": "sheets has no way to make an Excel table: `sheet copy` refuses a sheet that holds one, and neither a command nor a script creates one."
+}

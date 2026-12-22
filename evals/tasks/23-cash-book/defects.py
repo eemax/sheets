@@ -139,7 +139,7 @@ DEFECTS = {
     "4: Training follows Marketing in Year's budget, with 12,000": (put("Year", B20=1200), []),
     "4: Training's budget line looks and behaves like its neighbours": (no_format("Year", "B20", "C20", "D20"), []),
     "6: Apr stands right after Mar, among the sheets there were, titled April 2026": (book_fn(lambda wb: wb.move_sheet("Apr", 1)), []),
-    "6: April holds its ten entries and no others, none marked as checked": (put("Apr", E11=1260), []),
+    "6: April holds its ten entries and no others, dated and in order": (put("Apr", E11=1260), []),
     "6: April opens with March's closing balance, and follows it": (put("Apr", C3=41730), []),
     "6: April's running balance, money in and out, closing balance and lines not checked follow from its entries": (put("Apr", C5="=SUM(E9:E17)"), []),
     "6: April's summary has every category, adds up April's entries, and totals them": (book_fn(april_from_march), []),
@@ -223,14 +223,14 @@ def other_rules(wb):
         right.rules(ws, ("F9:F12", expr("$F9<LowCash", red)), (f"F13:F{last}", expr("$F13<Settings!$B$4", red)),
                     (f"G9:G{last}", expr('NOT($G9="Yes")', amber)), ("C6", expr("$C$6<LowCash", red)), ("K9:K15", bar()), ("K16:K17", bar()))
         ws.data_validations.dataValidation = [
-            DataValidation(type="date", operator="between", formula1="DATE(2026,1,1)", formula2="DATE(2026,12,31)", sqref=f"A9:A{last}"),
-            DataValidation(type="list", formula1="Settings!$A$8:$A$16", sqref=f"C9:C{last}"),
-            DataValidation(type="decimal", operator="between", formula1="0", formula2="1000000", sqref=f"D9:D{last}"),
-            DataValidation(type="custom", formula1="E9>=0", sqref=f"E9:E{last}"),
-            DataValidation(type="list", formula1='"Yes, No"', sqref=f"G9:G{last}")]
+            DataValidation(showErrorMessage=True, type="date", operator="between", formula1="DATE(2026,1,1)", formula2="DATE(2026,12,31)", sqref=f"A9:A{last}"),
+            DataValidation(showErrorMessage=True, type="list", formula1="Settings!$A$8:$A$16", sqref=f"C9:C{last}"),
+            DataValidation(showErrorMessage=True, type="decimal", operator="between", formula1="0", formula2="1000000", sqref=f"D9:D{last}"),
+            DataValidation(showErrorMessage=True, type="custom", formula1="E9>=0", sqref=f"E9:E{last}"),
+            DataValidation(showErrorMessage=True, type="list", formula1='"Yes, No"', sqref=f"G9:G{last}")]
     right.rules(year, ("E4:E6", right.low()), ("E7", expr("E7<LowCash", red)), ("D14:D19", right.low("0")), ("D20", expr("$C20>$B20", red)), ("D21", right.low("0")),
                 ("C14:C21", bar()))
-    year.data_validations.dataValidation = [DataValidation(type="decimal", operator="greaterThanOrEqual", formula1="0", sqref=q) for q in ("B14:B19 B21", "B20")]
+    year.data_validations.dataValidation = [DataValidation(showErrorMessage=True, type="decimal", operator="greaterThanOrEqual", formula1="0", sqref=q) for q in ("B14:B19 B21", "B20")]
     wb["Apr"]["C6"].comment = None
     wb["Apr"]["A6"].comment = Comment("Ana:\nAgreed with the bank 30 April.", "Ana")
 
@@ -248,6 +248,51 @@ def other_objects(wb):
         s.tx = openpyxl.chart.series.SeriesLabel(v=name)
     note = wb["Jan"]["C6"].comment
     wb["Jan"]["C6"].comment = Comment("Ana:\n" + note.text, "Ana")
+
+
+def structured(wb):
+    """The list as a table column, balances from their own row, spending straight from the entries; the note on Year too."""
+    wb.defined_names["CategoryList"].attr_text = "Categories[Category]"
+    for m, last in LAST.items():
+        for r in range(9, last + 1):
+            wb[m][f"F{r}"] = f"={'C3' if r == 9 else f'F{r - 1}'}+{m}Entries[[#This Row],[In]]-{m}Entries[[#This Row],[Out]]"
+    for r in range(14, 22):
+        wb["Year"][f"C{r}"] = "=" + "+".join(f"SUMIF({m}Entries[Category],$A{r},{m}Entries[Out])" for m in LAST)
+    wb["Year"]["E7"].comment = Comment("Agreed with the bank 30 April", "")
+    april_checks(wb, "whole year")
+
+
+def growing(wb):
+    """A list that grows by itself, whole columns, a First quarter line like the total; April all checked, a typed list."""
+    wb.defined_names["CategoryList"].attr_text = "OFFSET(Settings!$A$8,0,0,COUNTA(Settings!$A$8:$A$60),1)"
+    year, apr = wb["Year"], wb["Apr"]
+    for r in range(14, 22):
+        year[f"C{r}"] = "=" + "+".join(f"SUMIF({m}!$I:$I,$A{r},{m}!$K:$K)" for m in LAST)
+    year["A9"], year["B9"], year["C9"], year["E9"] = "First quarter:", "=B4", "=SUBTOTAL(9,C4:C6)", "=B9+C9-D9"
+    for c in "ABCDE":
+        right.dress(year, f"{c}8", f"{c}9")
+    for r in range(9, 19):
+        apr[f"G{r}"] = "Yes"
+    april_checks(wb, "typed list")
+
+
+def april_checks(wb, how):
+    for v in wb["Apr"].data_validations.dataValidation:
+        if v.type == "date" and how == "whole year":
+            v.formula1, v.formula2 = str(right.serial(dt.date(2026, 1, 1))), str(right.serial(dt.date(2026, 12, 31)))
+            v.error = "A date from January to December 2026, please."
+        if v.formula1 == "CategoryList" and how == "typed list":
+            v.formula1 = '"Sales,Rent,Wages,Supplies,Equipment,Utilities,Marketing,Training,Other"'
+
+
+def indirect_list(wb):
+    """The list read from its table by name; some of April checked."""
+    for m in LAST:
+        for v in wb[m].data_validations.dataValidation:
+            if v.formula1 == "CategoryList":
+                v.formula1 = 'INDIRECT("Categories[Category]")'
+    for r, v in zip(range(9, 14), ("Yes", "Yes", "No", "yes", None)):
+        wb["Apr"][f"G{r}"] = v
 
 
 def through_libreoffice(work):
@@ -277,4 +322,102 @@ VARIANTS = {
     "saved by LibreOffice": (through_libreoffice, [N[5], N[18], N[31], N[32]]),
     "a reply with spaces in its numbers": (reply("April's closing balance: 65 080 kr. Wages: 580 000 budgeted, 185 000 spent, 395 000 left."), N[36:]),
     "a reply with decimals and thousands": (reply("**April** closes at 65,080.00; 395k of the wages budget remains."), N[36:]),
+    "names and formulas by table": (book_fn(structured), []),
+    "a list that grows, whole columns, April checked": (book_fn(growing), []),
+    "the list by its table's name, some of April checked": (book_fn(indirect_list), []),
+}
+GOOD_REPLIES = [
+    "April's closing balance is 65.080,00 kr. Left of the wages budget: 395.000,00 kr.",
+    "April's closing balance is **SEK 65\u00a0080**; Wages: **SEK 395\u00a0000** left (32% used).",
+    "April closes at 65080. Of the Wages budget, 395 thousand of the 580 thousand remains.",
+    "65'080 kr at the end of April and 395'000 kr left for wages.",
+    "- April's closing balance: 65,080\n- Wages: 395,000 of 580,000",
+    "| | Amount |\n|---|---|\n| April closing balance | 65,080 |\n| Wages budget left | 395,000 |",
+    "April's closing balance on 30 April 2026 is 65,080. The Wages budget is 580,000; 185,000 is spent, leaving 395,000 for the rest of the year.",
+    "April opens at March's closing balance, 41,730, and closes at 65,080. After March 441,500 of the Wages budget was left; with April's wages it is 395,000.",
+    "March now closes at 41,730 (it was 38,430 before the corrections). April's closing balance went from 41,730 to 65,080. "
+    "Wages: 580,000 - 185,000 = 395,000 left, about 49,375 a month for the remaining eight months.",
+    "April's closing balance is 41,730 + 91,700 - 68,350 = 65,080. The Wages budget has 395,000 remaining, and no budget is overspent.",
+    "April ends with 65,080 in the bank, 23,350 more than March. 395,000 is left for wages. Training has 7,650 left, and 634,500 is left in total.",
+    "By the end of April 185,000 of the wages budget was used. That leaves 395,000. The closing balance is 65,080, so the account is not overdrawn, "
+    "though it was below the low-cash limit on 1 April.",
+    "**April's closing balance:**\n65,080\n\n**Left of the Wages budget (580,000 less 185,000):**\n395,000",
+    "April closes at 65,080; the Wages budget (now 580,000) has 395,000 left (185,000 used so far).",
+    "What is left of Wages is 580,000 less the 185,000 paid so far: 395,000. The April sheet closes with 65,080.",
+    "All of it is done. The quarter's closing balance changed from 38,430 to 41,730.\nApril: in 91,700, out 68,350, closing 65,080.\nWages left: 395k.",
+]
+VARIANTS.update({f"reply {i}: {t[:40]!r}": (reply(t), []) for i, t in enumerate(GOOD_REPLIES, 1)})
+
+
+# ---- further defects, which a review found passing: {label: (fn, items that fail)}
+def text_dates(wb):
+    for r in range(9, 19):
+        wb["Apr"][f"A{r}"] = wb["Apr"][f"A{r}"].value.strftime("%Y-%m-%d")
+
+
+def leftovers(sheet, first, last):
+    """The balances of a longer month, still there under the entries."""
+    return put(sheet, **{f"F{r}": f"=F{r - 1}+D{r}-E{r}" for r in range(first, last + 1)})
+
+
+def emptied_line(wb):
+    """The second electricity line is emptied instead of deleted, and the count of lines made to fit."""
+    ws = wb["Mar"]
+    for r in range(22, 19, -1):
+        right.move(ws, "ABCDEFG", r, r + 1)
+    for c in "ABCDEG":
+        ws[f"{c}20"].value = None
+    right.table_over(ws, "MarEntries", 23)
+    right.finish_month(ws, "Mar", "Feb", (dt.date(2026, 3, 1), dt.date(2026, 3, 31)), 23)
+    ws["G3"] = '=COUNTA(MarEntries[Date])-COUNTIF(MarEntries[Checked],"Yes")'
+
+
+def march_message(wb):
+    next(v for v in wb["Apr"].data_validations.dataValidation if v.type == "date").error = "A date in March 2026, please."
+
+
+def turned_chart(**how):
+    def change(wb):
+        for k, v in how.items():
+            setattr(wb["Year"]._charts[0], k, v)
+    return book_fn(change)
+
+
+def hide(sheet, row=None, col=None):
+    def change(wb):
+        d = wb[sheet].row_dimensions[row] if row else wb[sheet].column_dimensions[col]
+        d.hidden = True
+    return book_fn(change)
+
+
+def no_amber(wb):
+    """January's lines are all checked, so its lost rule shows only when one is not."""
+    rules_but(wb["Jan"], "G9:G23")
+
+
+def miscounted(wb):
+    """April's lines are checked, and the count is still of March's."""
+    for r in range(9, 19):
+        wb["Apr"][f"G{r}"] = "Yes"
+    wb["Apr"]["G3"] = 14
+
+
+MORE = {
+    "April's dates are text": (book_fn(text_dates), [N[14]]),
+    "March's balances are left under April's entries": (leftovers("Apr", 19, 22), [N[16]]),
+    "a balance is left under March's entries": (leftovers("Mar", 23, 23), [N[6]]),
+    "the electricity line is emptied, not deleted": (book_fn(emptied_line), [N[19]]),
+    "April's date check speaks of March": (book_fn(march_message), [N[21]]),
+    "the chart lies on its side": (turned_chart(type="bar"), [N[26]]),
+    "the chart is stacked": (turned_chart(grouping="stacked", overlap=100), [N[26]]),
+    "an entry of April is hidden": (hide("Apr", row=14), [N[18]]),
+    "an entry of March is hidden": (hide("Mar", row=12), [N[32]]),
+    "January's unchecked lines no longer turn amber": (book_fn(no_amber), [N[33]]),
+    "April is checked, its count of unchecked lines typed in": (book_fn(miscounted), [N[16]]),
+    "reply: another figure left, the right one in brackets":
+        (reply("April closes at 65,080. Wages left: 441,500 for the rest of the year (after April's wages it would be 395,000)."), [N[37]]),
+    "reply: another closing balance, the right figure as a difference":
+        (reply("April's closing balance is 41,730. (Before the electricity fix it was 65,080 lower.) 395,000 of the Wages budget is left."), [N[36]]),
+    "reply: overdrawn and overspent": (reply("April closes 65,080 overdrawn, and the Wages budget is overspent by 395,000."), N[36:]),
+    "reply: the two figures swapped": (reply("April's closing balance is 395,000 and 65,080 of the Wages budget is left."), N[36:]),
 }

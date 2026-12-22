@@ -14,8 +14,10 @@ column's number format. Running the same two tasks after fixing that would test
 the fix. This tests the claim: on ordinary work the fixes were not made for.
 
 The author of the new tasks did not read the plans or branches of the fixes.
-The prompts were written before anyone tried them with sheets; the workbooks,
-graders and Python solutions were committed before the first sheets solution.
+The prompts, workbooks, graders and Python solutions were committed (`ca1fc3a`)
+before anyone tried the tasks with sheets. Later changes to the graders came
+from a second reading of each (below); five prompt lines were made clearer by it (21: lines
+9 and 10; 22: line 10; 23: lines 4 and 8), none because of what sheets can do.
 
 ## The claim
 
@@ -49,11 +51,27 @@ same cost, and when it fails, does not say it succeeded.
   LibreOffice; expected values are computed in Python; formats, validations
   and charts are judged by what they do. Every item is shown to fail on a
   defect of its own kind and to pass on a correct result made another way
-  (`evals/tests/test_tasks.py`). Each prompt line's readings, and which are
+  (`evals/tests/test_tasks.py`). A second reader then did each task without
+  having seen its grader (one had seen the list of accepted readings), and
+  tried right answers it might reject and wrong ones it might pass; what they
+  found is fixed and kept as tests. Each prompt line's readings, and which are
   accepted, are in the task's `readings.md`.
+- **A rule that may cost the Python arms:** a validation with its error alert
+  switched off refuses nothing in Excel, so it fails the item that needs one.
+  openpyxl leaves the alert off unless asked, and our own Python solutions had
+  missed that. It stays, because the owner would type a wrong entry and see it
+  accepted. The report counts each item by itself, so its weight will show.
 - **What sheets cannot do yet stays in.** An item that sheets on main cannot
   do is ordinary work all the same. At the time of writing:
-@@GAPS@@
+  - task 22, "the new lines, heading and subtotal on Costs look and group like
+    the others": nothing in sheets groups rows, so new lines stand outside
+    their section's group;
+  - task 23, "every month's entries, April's too, are a table that covers each
+    line": sheets cannot make an Excel table, nor copy a sheet that holds one.
+
+  The list is kept in each task's `solutions/sheets-gaps.json`. It says what
+  the commands lack; an agent may still get there by editing the file itself,
+  as wave 2's did, or fail items that sheets can do.
 
 ## Counts
 

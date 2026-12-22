@@ -178,15 +178,16 @@ Tasks 21 to 23 test the same claim on work the fixes after wave 2 were not
 made for. Their graders use `lib/livebook.py`, which asks what a workbook does
 rather than how it is written: change an input in a copy and see whether the
 totals follow (`probe`), which cells a conditional format lights up (`lit`),
-what a cell's validation takes (`allows`). So any correct route passes. Each
+what a cell's validation takes (`allows`; one without `showErrorMessage`, which
+openpyxl leaves off by default, takes anything). So any correct route passes. Each
 task folder also has:
 
 - `readings.md`: each prompt line's possible readings, and which are accepted;
 - `solutions/right.py` (plain Python), `wrong.py` (a quick script that claims
   success) and `sheets.py`, with `sheets-gaps.json` naming the items sheets
   cannot do yet. When a fix closes one, `test_tasks.py` prints it: take it out;
-- `defects.py`: a planted defect for every item, and correct results reached
-  another way.
+- `defects.py`: a planted defect for every item, further ones that reviews of
+  the graders found (`MORE`), and correct results reached another way.
 
 [results/heldout-claims.md](results/heldout-claims.md) is the pre-registration.
 One command starts, resumes, grades and reports it:
