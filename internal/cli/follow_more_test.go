@@ -342,4 +342,20 @@ func TestFollowFewer(t *testing.T) {
 	if out, _ := runCLI("", "check", after, "--against", before); strings.Contains(out, "fewer") {
 		t.Errorf("the same file, and: %s", out)
 	}
+	// A sheet deleted takes its page margins: the sheet is what is told.
+	b := followBook(t, func(f *excelize.File) error { _, err := f.NewSheet("Gone"); return err })
+	parts, order = partsOf(t, mustRead(t, b))
+	for n, x := range parts {
+		if strings.HasPrefix(n, "xl/worksheets/sheet") && !strings.Contains(x, "<pageMargins") {
+			parts[n] = strings.Replace(x, "</worksheet>", `<pageMargins left="0.7" right="0.7" top="0.75" bottom="0.75" header="0.3" footer="0.3"/></worksheet>`, 1)
+		}
+	}
+	writeText(t, before, string(zipOf(t, parts, order)))
+	writeText(t, after, string(mustRead(t, before)))
+	if out, code := runCLI("", "sheet", "delete", after, "Gone"); code != 0 {
+		t.Fatal(out)
+	}
+	if out, _ := runCLI("", "check", after, "--against", before); strings.Contains(out, "fewer") || !strings.Contains(out, "sheet removed: Gone") {
+		t.Errorf("a sheet deleted, and: %s", out)
+	}
 }

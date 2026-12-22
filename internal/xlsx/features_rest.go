@@ -35,6 +35,7 @@ func Rest(data []byte) (map[string]int, error) {
 			if err != nil {
 				return nil, err
 			}
+			out[restSheets]++
 			head, tail := outsideCells(b)
 			countRest(append(append(make([]byte, 0, len(head)+len(tail)), head...), tail...), out)
 		case base == "workbook.xml":
@@ -59,10 +60,20 @@ type Fewer struct {
 	After  int    `json:"after"`
 }
 
-// FewerThan compares two counts of Rest.
+// restSheets counts the sheets, for what every sheet has.
+const (
+	restSheets  = "sheets"
+	restMargins = "page margins"
+)
+
+// FewerThan compares two counts of Rest. Sheets removed are told elsewhere,
+// and take with them the page margins every program writes for a sheet.
 func FewerThan(before, after map[string]int) []Fewer {
 	var out []Fewer
 	for k, n := range before {
+		if k == restSheets || k == restMargins && n-after[k] <= before[restSheets]-after[restSheets] {
+			continue
+		}
 		if after[k] < n {
 			out = append(out, Fewer{What: k, Before: n, After: after[k]})
 		}
@@ -84,7 +95,7 @@ var restElements = map[string]string{
 	"mergeCells": "merged cells", "ignoredErrors": "ignored errors", "cellWatches": "cell watches", "customSheetViews": "custom views",
 	"dataConsolidate": "consolidation sources", "smartTags": "smart tags", "webPublishItems": "web publishing items",
 	"oleObjects": "embedded objects", "sheetProtection": "sheet protection", "sheetCalcPr": "",
-	"sortState": "", "printOptions": "print options", "pageMargins": "page margins", "pageSetup": "page setup",
+	"sortState": "", "printOptions": "print options", "pageMargins": restMargins, "pageSetup": "page setup",
 	"headerFooter": "headers and footers", "picture": "background pictures", "legacyDrawingHF": "header pictures",
 	"drawingHF": "header pictures", "workbookProtection": "workbook protection", "fileSharing": "write protection",
 	"externalReferences": "links to workbooks", "customWorkbookViews": "", "oleSize": "", "webExtensions": "add-in ranges",
