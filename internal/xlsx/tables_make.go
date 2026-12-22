@@ -1234,7 +1234,6 @@ func (e *Editor) ResizeTable(table string, r grid.Range) (TableChange, error) {
 		}
 	}
 	was, now := t.ref.R2-t.totals, r.R2-t.totals // the last data rows
-	calc := t.calculated()
 	if t.totals > 0 {
 		// Excel moves what stands between the total row and its new place up
 		// into the table, a row; sheets has it moved out of the way first.
@@ -1266,6 +1265,7 @@ func (e *Editor) ResizeTable(table string, r grid.Range) (TableChange, error) {
 	if err != nil {
 		return res, err
 	}
+	calc := t.calculated() // #REF! by now for a column that leaves
 	// Cells that leave name the table where they did not have to: [Price]
 	// alone is a column of the table a cell is in.
 	if r.Intersect(t.ref) != t.ref {
