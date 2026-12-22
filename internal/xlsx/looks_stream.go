@@ -142,6 +142,8 @@ func (x *xfs) specLook(pl *partLooks, sp *rowSpec) (cells map[int]int, attrs str
 	for _, c := range rl.columns() {
 		if id := pl.at(sp.src, c); id != 0 {
 			cells[c] = shave(id, c)
+		} else if rl.style > 0 || pl.col(c) != 0 {
+			cells[c] = x.plain()
 		}
 	}
 	if rl.style > 0 {

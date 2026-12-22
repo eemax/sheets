@@ -442,8 +442,8 @@ type partLooks struct {
 // column's.
 func (p *partLooks) at(row, col int) int {
 	if rl := p.rows[row]; rl != nil {
-		if s := rl.cells[col]; s != 0 {
-			return s
+		if s, ok := rl.cells[col]; ok {
+			return s // 0 too: a cell without a style shows none
 		}
 		if rl.style > 0 {
 			return rl.style

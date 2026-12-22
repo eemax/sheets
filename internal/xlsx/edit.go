@@ -157,13 +157,16 @@ func OpenEditor(path string, create bool) (*Editor, error) {
 // openExcelize opens a package with excelize, its conditional formats
 // held aside (see linefix.go).
 func (e *Editor) openExcelize(data []byte) (*excelize.File, error) {
-	which := map[string]bool{}
+	which, styled := map[string]bool{}, map[string]bool{}
 	for name, l := range e.layouts {
+		if l.styled || len(l.rows) > 0 {
+			styled[name] = true
+		}
 		if l.conds {
 			which[name] = true
 		}
 	}
-	stripped, held, err := holdConds(data, which)
+	stripped, held, err := holdConds(data, which, styled)
 	if err != nil {
 		return nil, err
 	}

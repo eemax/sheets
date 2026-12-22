@@ -83,6 +83,23 @@ func (t tableNow) calculated() []string {
 	return out
 }
 
+// partFilter keeps the filter of a table's part off its totals row only: a
+// row put in just above that one is filtered too, as in Excel.
+func (t tableNow) partFilter(data []byte) []byte {
+	return autoFilterEl.ReplaceAllFunc(data, func(m []byte) []byte {
+		g := refAttr.FindSubmatch(m)
+		if g == nil {
+			return m
+		}
+		r, err := grid.ParseRange(string(g[2]))
+		if err != nil || r.R1 != t.ref.R1 || r.R2 >= t.ref.R2-t.totals {
+			return m
+		}
+		r.R2 = t.ref.R2 - t.totals
+		return refAttr.ReplaceAll(m, []byte("${1}"+r.String()+"${3}"))
+	})
+}
+
 // partFormulas are the formulas of a table's part brought up to now.
 func (t tableNow) partFormulas(data []byte) []byte {
 	return calculatedFormula.ReplaceAllFunc(data, func(m []byte) []byte {
@@ -306,7 +323,7 @@ func (e *Editor) fixTables() error {
 		if tn.totals == 0 && t.totals > 0 {
 			data = totalsAttr.ReplaceAll(data, nil)
 		}
-		data = tn.partFormulas(data)
+		data = tn.partFilter(tn.partFormulas(data))
 		if tn.headers > 0 {
 			var err error
 			if data, err = e.nameColumns(tn, data); err != nil {

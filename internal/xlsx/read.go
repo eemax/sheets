@@ -81,6 +81,7 @@ type layout struct {
 	tables []tablePart
 	links  []rawLink // while reading
 	conds  bool      // the sheet has conditional formats
+	styled bool      // a column has a style
 }
 
 // tablePart is an Excel table (Insert › Table) as stored: its part, its
@@ -495,6 +496,9 @@ func (p *pkg) worksheet(name string, sh *grid.Sheet, lay *layout, sst []string, 
 			}
 
 		case "col":
+			if s := attr(se, "style"); s != "" && s != "0" {
+				lay.styled = true
+			}
 			if truthy(attr(se, "hidden")) {
 				lo, err1 := strconv.Atoi(attr(se, "min"))
 				hi, err2 := strconv.Atoi(attr(se, "max"))
