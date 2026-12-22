@@ -20,7 +20,7 @@
   `2026-07-01 13:30` a datetime, `12.5%` a percentage, `$1,200.50` or
   `250 kr` currency, `1,234` a number, `TRUE` a boolean, `=...` a formula.
   Leading zeros (`007`) and digit strings over 15 digits stay text. Prefix
-  with `'` or pass `--raw` to force text.
+  with `'` or pass `--raw` to force text (else the code `2.10` is a number).
 - Only ISO dates are recognised: `07/01/2026` stays text, because it means
   July 1 in the US and January 7 elsewhere. Convert dates to `YYYY-MM-DD`
   before writing.
@@ -64,8 +64,15 @@
 - Formulas are evaluated right away. The output shows a few values, every
   formula error (with the cell), and formulas the calculator cannot
   evaluate. Check it.
+- **`to finish:`** names what an edit left unlike its neighbours, as Excel
+  leaves it too, each with its command: borders, look or
+  rules a new row or column lacks; a total, name, dropdown or chart that stops
+  before it; a copied month's rules with the old month's dates; a value its own
+  cell's validation refuses; a number among codes kept as text. None:
+  nothing was found missing. A batch or script says it once, at its end; `--json`
+  has `change.to_finish`.
 - Every command that changes a file ends with its change report, in under
-  15 lines (before the `next:` line; in `--json`, the field `change`):
+  15 lines (in `--json`, the field `change`):
 
       change: 1 cell written, 3 values moved, 1 new error, 0 new unknowns, 0 features lost, lint +1 error
       moved: Data!D2 6 → 0, Summary!A1 33 → 27, Summary!A2 0.5 → #DIV/0!
@@ -80,39 +87,24 @@
 
   It counts the cells the command wrote; the computed values it did not
   write whose results moved (the first five listed); formulas that show
-  an error they did not show before (a file that stored no result for a
-  formula, as openpyxl's and XlsxWriter's do not, cannot say what it
-  showed before: an error the edit reached is counted and marked
-  `no result stored before`); formulas whose result sheets cannot
+  an error they did not show before (or, marked `no result stored before`,
+  in a file that kept none, as openpyxl's); formulas whose result sheets cannot
   know now (`unknown:`, by reason); charts, validations, conditional
   formats, shapes, pictures, names, tables, sparklines, notes, links,
   filters, slicers, pivot tables, page breaks, protected ranges and
   scenarios lost (`lost:`), one left reading `#REF!` among them; the
-  validations and conditional formats the command replaced on the same
-  cells with another of their kind, a dropdown's items or a bound edited,
-  or the cells a rule reads (a dropdown pointed at another range, a
-  highlight testing another column, a threshold in another cell:
-  `0 features lost (1 changed)`, and a `changed:` line: an edit, not a
+  validations and conditional formats the command changed
+  (`0 features lost (1 changed)`, and a `changed:` line: an edit, not a
   loss); and the lint findings that changed, by rule. A feature that went
   with its cells (`sheets move`, to another sheet too) or with its sheet
   is not lost. A value you did not mean to move, a new error or a feature
   lost is a mistake: fix it, or `sheets undo` (whose own report leaves the
-  cells uncompared and gives the features lost and the lint, the two
-  versions paired as `check --against` pairs them, and a feature found
-  either that way or by the lines it knows moved is not lost, nor a
-  validation or conditional format found by what it is (its kind, type and
-  rule) on another sheet that nothing else pairs with, so undoing a rename,
-  an insert or a move loses no chart and no rule). The results come from what the save computed
-  anyway; the features and lint are read off the file before and after.
-  The lint only when the sheets hold up to 512 KB of XML (about 3,500 rows
-  of four columns): on a larger workbook it says `lint not compared` and
-  `sheets lint` does it. The validations and conditional formats only when
-  there are up to 1,000 of them (one for each cell is tens of thousands):
-  past that the head says `rules not compared` and a line gives their
-  number; the rest (charts, names, tables) is compared as ever. The head
-  line counts every lint finding that rose, even when another went away
-  (`lint +1 error -1 error`). `sheets check --against` gives the whole
-  report.
+  cells uncompared). The lint is compared only when the sheets hold up to
+  512 KB of XML (about 3,500 rows of four columns): on a larger workbook it
+  says `lint not compared` and `sheets lint` does it. The validations and
+  conditional formats only when there are up to 1,000 of them (else
+  `rules not compared`).
+  `sheets check --against` gives the whole report.
 - All Excel functions work, including XLOOKUP, IFS, TEXTJOIN, LET and
   LAMBDA. Functions that return several values (FILTER, UNIQUE, SORT,
   SEQUENCE, ...) are stored as dynamic arrays and spill: the file holds the

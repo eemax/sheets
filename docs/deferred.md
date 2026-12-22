@@ -96,6 +96,12 @@ from here when there is time; the reasons still apply unless noted.
 
 ## Smaller gaps
 
+- `to finish:` looks at the first 4,000 cells written and 1,000 lines across,
+  and lists five things (`--json` all). It reads messages in English only when
+  `sheet redate` moves the month they name. Next to merged cells it speaks only of the
+  stretch without them.
+- `chart set` does not change a chart's type, nor a chart grouped with shapes, nor
+  the newer kinds (waterfall, treemap, …), which it refuses by name.
 - Cells cut to another sheet are not recognised by `check --against`, which
   reports what read them as changed; the report after the move itself does.
 - What Excel does with sparklines, protected ranges and drawings when cells are
@@ -142,10 +148,11 @@ from here when there is time; the reasons still apply unless noted.
 
 ## Range operations and CSV (step 5)
 
-- `copy` and `move` carry conditional formats that `sheets cond` made
-  (from their record); other conditional formats stay where they are, and
-  the command says so. A move within a sheet takes along conditional
-  formats lying wholly inside the moved cells; it cannot split one.
+- `copy` and `move` carry conditional formats and validations, whoever made
+  them. What Excel does with them in a `move` was not asked (AppleScript cuts
+  through the clipboard, a person's).
+- Values already in cells that `copy --format` gives a validation are not held
+  against it; values written are.
 - Moving cells into, out of or within an Excel table is refused (`sort`
   works within one). Excel would rewrite the table's structured
   references as cells move in or out.
@@ -175,8 +182,6 @@ from here when there is time; the reasons still apply unless noted.
   cold, in 0.7 GB: the parsed grid of the whole workbook is held in
   memory. A reader that keeps only the edited sheet's formulas and the
   cells formulas read would bring memory down.
-- When cut and pasted cells land on a conditional format's range, Excel
-  takes the landing cells out of that range; `move` leaves it whole.
 
 ## Evaluation
 

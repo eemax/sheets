@@ -11,6 +11,7 @@
     sheets sheet add book.xlsx Notes --after Sales
     sheets sheet rename book.xlsx Sales 'Sales 2026'
     sheets sheet copy book.xlsx Sales Backup
+    sheets sheet redate book.xlsx April --months 1   # a copied month's rules: dates and messages
     sheets sheet move book.xlsx Summary --first
     sheets sheet hide book.xlsx Backup            # and: show
     sheets sheet delete book.xlsx Old
@@ -44,7 +45,8 @@
   copied or moved whole bring theirs along. Totals by `SUBTOTAL(109, …)`, as in
   a table's total row, leave folded rows out, as in Excel.
 - Inserted rows take the look of the row above, inserted columns that of
-  the column left, as in Excel; so a row inserted just below a header
+  the column left, as in Excel, with only the borders both neighbours
+  share: at a block's edge a `to finish:` line gives the rest. A row inserted just below a header
   looks like the header, and the output says so, with the command that
   gives it the data's look.
 - `cols insert` with `'Table[New column]'` adds a column to an Excel table

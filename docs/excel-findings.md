@@ -195,7 +195,13 @@ result, so it is what a fix should give.
   below the last line, comes out without the lines its neighbours have, and a new
   week of days without the week's edge. Names do not take in a line at a list's
   end; validations and conditional formats that end on the line before do. sheets
-  does the same and says what is left to do (`to finish:`).
+  does the same and says what is left to do (`to finish:`): the borders, and the
+  total (`=SUM(B4:B9)` over a row 10 put in below it), name, dropdown or chart
+  that stops before the new line. Nothing beyond Excel's own is done unasked.
+- **A copied sheet keeps the limits written in its rules,** as in Excel: April's
+  copy of March checks for dates in March. Excel says so only when a person types,
+  not when a program writes. sheets says it at the copy, and of each value written
+  that its own validation refuses; `sheets sheet redate` moves the dates.
 - **filtered-total-row** stays, on purpose: taking the total row off a table with
   a filter in use, Excel's script deletes the whole sheet row, with whatever
   stands beside the table. sheets takes out the table's cells alone.
@@ -407,6 +413,12 @@ Every line of `internal/engine/testdata/excel/known.txt` is one of these.
 | 42 | one workbook (48588) whose formulas read their own column through INDEX | sheets sees a circle, and Excel calculates it: it follows only the cells it comes to read. Its exact rule was not asked, so sheets does not guess it |
 | 11 | FILTERXML (8), and a formula sheets cannot read (3) | not built |
 | 2 | cells of another workbook the file keeps no values of | not blank as far as sheets can tell |
+
+**A number among text codes** (`4.2` typed under `"4.1"`, `"4.3"`) makes a SUMIFS
+that looks for the code `"4.2"` unknown, and that stays: where the decimal sign is
+a point Excel counts the number in, where it is a comma it does not, and the file
+does not say which. The mistake is the number. sheets names it (`to finish:`)
+with the command that keeps it as text, and then the result is known.
 
 **What was answered.** The 24 wrong ones aside, 703 unknown formulas became known:
 

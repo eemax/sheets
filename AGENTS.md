@@ -65,6 +65,12 @@ and CSV files without Excel. Module `github.com/eemax/sheets`.
   (openpyxl writes `<wsDr>`, Excel `<xdr:wsDr>`): `TestFollowPlacesRespelled`. Under
   `SHEETS_STREAM=always` a workbook with a what-if data table still goes to the
   full editor: check that the streaming one ran (`didStream`).
+- **What an edit leaves to finish** (`internal/xlsx/unfinished.go`) is worked out
+  from the file before and after, once per command, batch or script: an editor
+  says nothing of it itself. A line has to be true, rare and come with a command that
+  works as it stands: after a change, `scripts/count-lines.py OLD NEW FOLDER`
+  counts them over real workbooks and runs their commands. In a test script,
+  `finish` runs them and `! finish` wants none.
 - **Excel's own answers** are recorded, and tests hold the engine
   (`internal/engine/testdata/excel`) and both editors
   (`internal/cli/testdata/excel-edits`) to them. Never edit an answer; a

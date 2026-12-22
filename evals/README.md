@@ -172,6 +172,15 @@ where it has no command) and `wrong.py` (openpyxl, which drops the shape
 and the dynamic arrays' metadata and cannot follow a rename). The
 pre-registration of how they are used is `results/wave2-claims.md`.
 
+### The living-workbook tasks (24 and 25)
+
+`evals/living` holds two tasks about going on with a workbook someone made
+(a workshop's parts store, a season's meter readings), written before the fixes
+they measure, and kept apart from `evals/tasks` so that a run of all tasks
+stays the same. To run them, copy both folders into `evals/tasks` of a separate
+copy of the tree. Results:
+[living-workbooks.md](results/living-workbooks.md).
+
 ### The held-out tasks (21 to 23) and the rerun
 
 Tasks 21 to 23 test the same claim on work the fixes after wave 2 were not

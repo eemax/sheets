@@ -48,6 +48,6 @@
   `hideGroupDetails` and `showGroupDetails`. Names: `addNamedItem`,
   `getNamedItem(s)`, a name's `setFormula` and `delete`.
 - Not there: charts, conditional formats and
-  validation (use `chart add`, `cond`, `validate` after the script), and
+  validation (use `chart add` or `set`, `cond`, `validate` after the script), and
   filtering rows by criteria. Positions count from 0, as in Office Scripts.
 - No files or network; `--timeout` (default 1m) stops a runaway loop.

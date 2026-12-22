@@ -3,7 +3,7 @@
     sheets sort book.xlsx Sales Revenue:desc         # a table's data rows, by header names
     sheets sort book.xlsx Sales Region Units:desc    # several keys
     sheets copy book.xlsx Sales!E2 Sales!E3:E200     # fill a formula down
-    sheets copy book.xlsx Model!B2:B20 Model!H2 --values
+    sheets copy book.xlsx Model!B2:B20 Model!H2 --values   # or --format (rules too), --borders
     sheets move book.xlsx Sales!H1:J20 Sales!A30     # cut and paste
     sheets clear book.xlsx Sales!A2:D100             # contents; --format, --notes, --links, --all
     sheets replace book.xlsx 'Acme Inc.' 'Acme Corp' # every sheet, or give a target
