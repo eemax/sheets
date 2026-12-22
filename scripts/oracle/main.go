@@ -27,11 +27,13 @@ const usage = `oracle asks real Excel, and holds sheets to its answers.
   oracle compare --in <dir>                compare the answers kept in a folder (no network)
   oracle product [--out <file>]            compare the recorded cases through sheets' own files (no network)
   oracle record                            record Excel's answers to the case lists, as the tests' fixtures
+  oracle record --from-raw                 write those fixtures again from the answers kept (no network)
   oracle record-edits [<name>]             record what desktop Excel does with the edits in excel-edits/cases
   oracle desktop --out <dir> <files, dirs> open files in desktop Excel: does it open, what it saves, a PDF
   oracle plant                             show that a wrong value, a broken file and a missing prefix are caught
   oracle book <out.xlsx>                   write the case lists' data, to try a finding's formula on (no network)
   oracle check-cases                       find the case formulas Excel will not load (one spoils the workbook)
+  oracle refusals                          ask again what makes Excel call a file damaged (excel/refusals.go)
   oracle clean                             delete uploads a stopped run left behind
 `
 
@@ -43,7 +45,7 @@ func main() {
 		fmt.Fprint(os.Stderr, usage)
 		os.Exit(2)
 	}
-	cmds := map[string]func([]string) error{"ask": ask, "fetch": fetch, "compare": compareKept, "product": product, "record": record, "record-edits": recordEdits, "desktop": desktop, "plant": plant, "check-cases": checkCases, "book": caseBook, "clean": clean}
+	cmds := map[string]func([]string) error{"ask": ask, "fetch": fetch, "compare": compareKept, "product": product, "record": record, "record-edits": recordEdits, "desktop": desktop, "plant": plant, "check-cases": checkCases, "refusals": refusals, "book": caseBook, "clean": clean}
 	f := cmds[os.Args[1]]
 	if f == nil {
 		fmt.Fprint(os.Stderr, usage)

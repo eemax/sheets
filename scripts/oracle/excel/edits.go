@@ -261,8 +261,9 @@ func (d *Desktop) Do(e *Edit) (*EditAnswer, []byte, error) {
 	return a, saved, nil
 }
 
-// Broken says which XML part of a workbook Excel could not read, or "": one
-// that is not well formed, or uses a prefix it does not declare.
+// Broken says why Excel would call a workbook damaged, or "": a part that
+// is not well formed or uses a prefix it does not declare, or what Refusals
+// lists. It knows what Excel was seen to refuse, not all it would.
 func Broken(data []byte) string {
 	z, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
@@ -298,5 +299,5 @@ func Broken(data []byte) string {
 			}
 		}
 	}
-	return ""
+	return refusal(data)
 }

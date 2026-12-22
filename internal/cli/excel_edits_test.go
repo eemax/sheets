@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sort"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -18,7 +20,11 @@ const excelEdits = "testdata/excel-edits"
 // ones (docs/excel-oracle.md): each scenario of testdata/excel-edits/cases
 // is run by both editors and what the file then holds is compared with
 // Excel's, line for line. An edit sheets gets wrong today is in known.txt
-// with its finding; a fix removes the line.
+// with its finding and what sheets does instead: doing something else wrong
+// fails too, and a fix removes the line.
+//
+// ORACLE_KNOWN=<file> writes known.txt as it should be now there; a new
+// difference's finding is "?".
 func TestExcelEdits(t *testing.T) {
 	edits, err := excel.ReadEdits(filepath.Join(excelEdits, "cases"), "../..")
 	if err != nil {
@@ -27,14 +33,32 @@ func TestExcelEdits(t *testing.T) {
 	if len(edits) < 14 {
 		t.Fatalf("%d scenarios, want the 14 bugs' at least", len(edits))
 	}
-	known := map[string]string{} // "<name> <editor>": the finding
+	type today struct{ finding, does string }
+	known := map[string]today{} // by "<name> <editor>"
 	b, err := os.ReadFile(filepath.Join(excelEdits, "known.txt"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, l := range strings.Split(string(b), "\n") {
-		if f := strings.Fields(l); len(f) == 3 && f[0] != "#" {
-			known[f[1]+" "+f[2]] = f[0]
+	var head, now []string
+	for i, l := range strings.Split(strings.TrimSpace(string(b)), "\n") {
+		if strings.HasPrefix(l, "#") {
+			head = append(head, l)
+			continue
+		}
+		key, does, _ := strings.Cut(l, "\t")
+		f := strings.Fields(key)
+		does, err := strconv.Unquote(does)
+		if len(f) != 3 || err != nil {
+			t.Fatalf("known.txt:%d: want a finding, a scenario, an editor, a tab and what sheets does, quoted: %s", i+1, l)
+		}
+		key = f[1] + " " + f[2]
+		if _, twice := known[key]; twice {
+			t.Fatalf("known.txt:%d: %s twice", i+1, key)
+		}
+		known[key] = today{f[0], does}
+		// Checked here, as go test -run may run a few of the edits only.
+		if !slices.ContainsFunc(edits, func(e *excel.Edit) bool { return e.Name == f[1] }) || f[2] != "always" && f[2] != "never" {
+			t.Errorf("known.txt:%d names no edit: %s", i+1, l)
 		}
 	}
 	t.Setenv("SHEETS_CACHE_DIR", t.TempDir())
@@ -61,31 +85,53 @@ func TestExcelEdits(t *testing.T) {
 				for i := 0; i < e.Repeat && diff == ""; i++ {
 					diff = runEdit(t, e, want.After)
 				}
-				switch id := known[key]; {
-				case diff == "" && id != "":
-					t.Errorf("sheets does now what Excel does: remove %q from known.txt", id+" "+key)
-				case diff != "" && id == "":
-					t.Errorf("not what Excel does:\n%s", diff)
-				case diff != "":
-					t.Logf("known, %s:\n%s", id, diff)
+				does := diff
+				if e.Repeat > 1 && diff != "" { // it varies from run to run: what kind of wrong is all that holds
+					does = "wrong cells"
+					if strings.Contains(diff, unopened) {
+						does = "a file Excel does not open"
+					}
 				}
-				delete(known, key)
+				k, listed := known[key]
+				switch {
+				case diff == "" && listed:
+					t.Errorf("sheets does now what Excel does: remove %q from known.txt", k.finding+" "+key)
+				case diff != "" && !listed:
+					t.Errorf("not what Excel does:\n%s", diff)
+				case does != k.does:
+					t.Errorf("%s: still not what Excel does, but no longer what known.txt says either.\nnow:\n%s\nknown.txt:\n%s", k.finding, does, k.does)
+				case diff != "":
+					t.Logf("known, %s:\n%s", k.finding, diff)
+				}
+				if diff != "" {
+					if !listed {
+						k.finding = "?"
+					}
+					now = append(now, fmt.Sprintf("%s %s\t%s", k.finding, key, strconv.Quote(does)))
+				}
 			})
 		}
 	}
-	for k, id := range known {
-		t.Errorf("known.txt names no edit: %s %s", id, k)
+	if out := os.Getenv("ORACLE_KNOWN"); out != "" {
+		sort.Strings(now)
+		if err := os.WriteFile(out, []byte(strings.Join(append(head, now...), "\n")+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 
-// runEdit gives what sheets' file holds that Excel's does not (+), and the
-// other way (-), or "".
+// unopened starts what runEdit says of a file Excel calls damaged.
+const unopened = "! Excel does not open the file: "
+
+// runEdit gives what sheets' file holds that Excel's does not (+), the other
+// way (-), and what sheets refused (!), or "". Refusing an edit is right
+// where Excel, too, leaves the workbook as it was.
 func runEdit(t *testing.T, e *excel.Edit, want []string) string {
 	book := filepath.Join(t.TempDir(), "book.xlsx")
 	if err := os.WriteFile(book, e.Before, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	var said strings.Builder
+	var said, no strings.Builder
 	for _, c := range e.Commands {
 		args := slices.Clone(c)
 		for i := range args {
@@ -99,19 +145,26 @@ func runEdit(t *testing.T, e *excel.Edit, want []string) string {
 		}
 		var out bytes.Buffer
 		if code := Main(args, strings.NewReader(in), &out, &out); code != 0 {
-			fmt.Fprintf(&said, "! %s: %s\n", c[0], out.String())
+			fmt.Fprintf(&no, "! %s: %s\n", c[0], strings.ReplaceAll(strings.TrimSpace(out.String()), book, "BOOK"))
 		}
+	}
+	before, err := excel.ReadBook(e.Before)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(before.Dump(), want) {
+		said.WriteString(no.String())
 	}
 	b, err := os.ReadFile(book)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if bad := excel.Broken(b); bad != "" {
-		return said.String() + "! a part Excel cannot read: " + bad
+		return said.String() + unopened + bad
 	}
 	saved, err := excel.ReadBook(b)
 	if err != nil {
-		return said.String() + "! " + err.Error()
+		return said.String() + unopened + err.Error()
 	}
 	got := saved.Dump()
 	for _, l := range want {

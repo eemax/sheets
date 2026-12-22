@@ -184,43 +184,55 @@ func computed(e *Engine, c *excel.Case) (g excel.Grid, unknown string) {
 	return g, ""
 }
 
-// knownWrong reads known.txt: the cases the engine gets wrong today, each
-// with its finding in docs/excel-findings.md.
-func knownWrong(t testing.TB) map[string]string {
+// wrongToday is a line of known.txt: a case the engine gets wrong today, its
+// finding in docs/excel-findings.md, and what the engine gives.
+type wrongToday struct {
+	finding string
+	gives   excel.Grid
+}
+
+// knownWrong reads known.txt, by the case's formula.
+func knownWrong(t testing.TB) map[string]wrongToday {
 	t.Helper()
 	b, err := os.ReadFile(filepath.Join(excelDir, "known.txt"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	out := map[string]string{}
+	out := map[string]wrongToday{}
 	for i, line := range strings.Split(string(b), "\n") {
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
-		finding, text, ok := strings.Cut(line, "\t")
-		if !ok || finding == "" {
-			t.Fatalf("known.txt:%d: want a finding, a tab and a formula: %s", i+1, line)
+		f := strings.Split(line, "\t")
+		if len(f) != 3 || f[0] == "" {
+			t.Fatalf("known.txt:%d: want a finding, a formula and what sheets gives, tabs between: %s", i+1, line)
 		}
-		if out[text] != "" {
-			t.Fatalf("known.txt:%d: %s twice", i+1, text)
+		gives, err := excel.ParseGrid(f[2])
+		if err != nil {
+			t.Fatalf("known.txt:%d: %v", i+1, err)
 		}
-		out[text] = finding
+		if _, twice := out[f[1]]; twice {
+			t.Fatalf("known.txt:%d: %s twice", i+1, f[1])
+		}
+		out[f[1]] = wrongToday{f[0], gives}
 	}
 	return out
 }
 
 // TestExcelRecorded holds the engine to every recorded answer. Unknown is
-// never wrong; a difference known.txt does not list is; and so is a line of
-// known.txt the engine now gets right, which its fix takes out.
+// never wrong; a difference known.txt does not list is; so is a listed one
+// whose wrong result is now another; and so is a line of known.txt the engine
+// now gets right, which its fix takes out.
 //
-// ORACLE_KNOWN=<file> writes the differences there, for known.txt.
+// ORACLE_KNOWN=<file> writes known.txt as it should be now there; a new
+// difference comes last, its finding "?".
 func TestExcelRecorded(t *testing.T) {
 	b, all := readExcel(t)
 	known := knownWrong(t)
 	e := New(b)
 	agree, unknown, wrong := 0, 0, 0
 	unknownBy, usedBy := map[string]int{}, map[string]int{}
-	var found []string
+	found := map[string]string{} // what the engine gives, by formula
 	for _, a := range all {
 		for i := range a.Cases {
 			c := &a.Cases[i]
@@ -229,7 +241,7 @@ func TestExcelRecorded(t *testing.T) {
 			for _, f := range fns {
 				usedBy[f]++
 			}
-			finding, listed := known[c.Text()]
+			k, listed := known[c.Text()]
 			delete(known, c.Text())
 			switch {
 			case why != "":
@@ -238,24 +250,27 @@ func TestExcelRecorded(t *testing.T) {
 					unknownBy[f]++
 				}
 				if listed {
-					t.Errorf("%s!%s %s is unknown now, not wrong: take its line (%s) out of known.txt", c.Family, c.Cell, c.Text(), finding)
+					t.Errorf("%s!%s %s is unknown now, not wrong: take its line (%s) out of known.txt", c.Family, c.Cell, c.Text(), k.finding)
 				}
 			case excel.CompareGrids(got, c.Want) == excel.Differs:
 				wrong++
-				found = append(found, fmt.Sprintf("?\t%s\t%s\t%s\t%s\t%v", c.Text(), c.Want, got, c.Web, c.Family+"!"+c.Cell))
-				if !listed {
+				found[c.Text()] = got.String()
+				switch {
+				case listed && excel.CompareGrids(got, k.gives) == excel.Differs:
+					t.Errorf("%s!%s %s (%s): got %s, where known.txt says %s; Excel gives %s", c.Family, c.Cell, c.Text(), k.finding, got, k.gives, c.Want)
+				case !listed:
 					t.Errorf("%s!%s %s: got %s, Excel gives %s", c.Family, c.Cell, c.Text(), got, c.Want)
 				}
 			default:
 				agree++
 				if listed {
-					t.Errorf("%s!%s %s agrees with Excel now: take its line (%s) out of known.txt", c.Family, c.Cell, c.Text(), finding)
+					t.Errorf("%s!%s %s agrees with Excel now: take its line (%s) out of known.txt", c.Family, c.Cell, c.Text(), k.finding)
 				}
 			}
 		}
 	}
-	for text, finding := range known {
-		t.Errorf("known.txt lists %s (%s), which is no recorded case", text, finding)
+	for text, k := range known {
+		t.Errorf("known.txt lists %s (%s), which is no recorded case", text, k.finding)
 	}
 	names := make([]string, 0, len(unknownBy))
 	for f := range unknownBy {
@@ -269,9 +284,36 @@ func TestExcelRecorded(t *testing.T) {
 	t.Logf("%d cases: %d agree, %d unknown, %d wrong (known.txt)", agree+unknown+wrong, agree, unknown, wrong)
 	t.Logf("unknown, by function (of the cases calling it): %s", strings.Join(names, ", "))
 	if out := os.Getenv("ORACLE_KNOWN"); out != "" {
-		if err := os.WriteFile(out, []byte(strings.Join(found, "\n")+"\n"), 0o644); err != nil {
-			t.Fatal(err)
+		writeKnown(t, out, found)
+	}
+}
+
+// writeKnown writes known.txt with the engine's results of now.
+func writeKnown(t *testing.T, file string, found map[string]string) {
+	b, err := os.ReadFile(filepath.Join(excelDir, "known.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, line := range strings.Split(strings.TrimSpace(string(b)), "\n") {
+		if line != "" && line[0] != '#' {
+			f := strings.Split(line, "\t")
+			got, ok := found[f[1]]
+			if !ok {
+				continue
+			}
+			line = f[0] + "\t" + f[1] + "\t" + got
+			delete(found, f[1])
 		}
+		out = append(out, line)
+	}
+	var more []string
+	for text, got := range found {
+		more = append(more, "?\t"+text+"\t"+got)
+	}
+	sort.Strings(more)
+	if err := os.WriteFile(file, []byte(strings.Join(append(out, more...), "\n")+"\n"), 0o644); err != nil {
+		t.Fatal(err)
 	}
 }
 

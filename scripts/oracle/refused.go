@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
 	"sync"
@@ -73,4 +74,65 @@ func checkCases([]string) error {
 	}
 	fmt.Printf("%d of %d formulas are ones Excel will not load; %d calls\n", len(bad), len(cases), g.Calls.Load())
 	return fail
+}
+
+// refusals asks both Excels about every line of excel.Refusals, and fails
+// when one no longer says what is written there.
+func refusals([]string) error {
+	g, err := newGraph()
+	if err != nil {
+		return err
+	}
+	web := make([]string, len(excel.Refusals))
+	var wg sync.WaitGroup
+	slots := make(chan bool, 4)
+	for i, r := range excel.Refusals {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			slots <- true
+			defer func() { <-slots }()
+			s, err := g.Open(uploadName(fmt.Sprint("refusal", i)), r.Book())
+			if err == nil {
+				err = s.Close()
+			}
+			web[i] = "opens"
+			if _, no := excel.WillNotOpen(err); no {
+				web[i] = "refused"
+			} else if err != nil {
+				web[i] = err.Error()
+			}
+		}()
+	}
+	d, err := excel.NewDesktop()
+	if err != nil {
+		return err
+	}
+	defer d.Close()
+	wrong := 0
+	for i, r := range excel.Refusals {
+		_, _, err := d.Edit(fmt.Sprintf("refusal%d.xlsx", i), r.Book(), "", "")
+		desk := openedAs("", err).Outcome
+		if errors.Is(err, excel.ErrBlocked) || errors.Is(err, excel.ErrBusy) {
+			wg.Wait()
+			return err
+		}
+		if i == 0 {
+			wg.Wait()
+		}
+		want, note := "opened opens", ""
+		if r.Refused {
+			want = "refused refused"
+		}
+		if desk+" "+web[i] != want {
+			note = "  NOT WHAT refusals.go SAYS"
+			wrong++
+		}
+		fmt.Printf("%-32s desktop %-8s web %s%s\n", r, desk, web[i], note)
+	}
+	fmt.Printf("asked %s, and Excel for the web; %d calls\n", d.Source, g.Calls.Load())
+	if wrong > 0 {
+		return fmt.Errorf("%d answers are not what scripts/oracle/excel/refusals.go says", wrong)
+	}
+	return nil
 }

@@ -30,14 +30,15 @@ func (k FormulaKind) String() string { return [...]string{"constant", "plain", "
 
 // Cell is a cell as a file stores it.
 type Cell struct {
-	Row, Col int
-	V        Value
-	Formula  string // as a person types it: no _xlfn. prefixes
-	Stored   string // as the file stores it
-	Kind     FormulaKind
-	Fill     grid.Range // the cells an array formula fills
-	Format   string     // its number format's code
-	Marked   bool       // it carries a dynamic array's metadata
+	Row, Col    int
+	V           Value
+	Formula     string // as a person types it: no _xlfn. prefixes
+	Stored      string // as the file stores it
+	Kind        FormulaKind
+	Fill        grid.Range // the cells an array formula fills
+	Format      string     // its number format's code
+	StoredError string     // the error its <v> holds, which for a new one is not V
+	Marked      bool       // it carries a dynamic array's metadata
 }
 
 // Sheet is one worksheet of a file, its cells by [row, column].
@@ -435,7 +436,7 @@ func (b *Book) sheet(sh *Sheet, sst []xmlText, formats []string, rich map[string
 			case "b":
 				k.V = Boolean(raw == "1")
 			case "e":
-				k.V = Err(raw)
+				k.V, k.StoredError = Err(raw), raw
 				if code, ok := rich[c.VM]; ok {
 					k.V.Str = code
 				}

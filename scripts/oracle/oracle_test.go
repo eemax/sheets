@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/eemax/sheets/internal/grid"
+	"github.com/eemax/sheets/internal/xlsx"
 	"github.com/eemax/sheets/scripts/oracle/excel"
 )
 
@@ -200,6 +201,17 @@ func TestRecordedAnswersAreExcels(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	data, err := excel.ReadData(filepath.Join(casesDir, "data.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	book, err := excel.CaseBook(data, cases)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := sameAsked(keptDir, book); err != nil {
+		t.Fatal(err)
+	}
 	desk, src, web, err := readRaw(keptDir)
 	if err != nil {
 		t.Fatal(err)
@@ -224,4 +236,50 @@ func TestRecordedAnswersAreExcels(t *testing.T) {
 			t.Errorf("a source without its version, language or date: %+v, %+v", src, web.Source)
 		}
 	}
+}
+
+// TestReadsWhatExcelSaved holds sheets' reader to every value of two workbooks
+// desktop Excel saved. What it reads otherwise today is listed here by its
+// finding (docs/excel-findings.md); a fix removes the lines.
+func TestReadsWhatExcelSaved(t *testing.T) {
+	known := map[string]string{ // what Excel shows, and what sheets reads: read-spill-error
+		"#SPILL!": "#VALUE!",
+		"#CALC!":  "#VALUE!",
+	}
+	cells, seen := 0, map[string]int{}
+	for _, file := range []string{"recorded/desktop.xlsx", "saved-spill.xlsx"} {
+		file = filepath.Join("testdata", file)
+		b, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want, err := excel.ReadBook(b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := xlsx.Read(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, s := range got.Sheets {
+			for _, c := range want.Sheet(s.Name).Sorted() {
+				cells++
+				v := fromGrid(s.Get(c.Row, c.Col))
+				if excel.Compare(v, c.V) != excel.Differs {
+					continue
+				}
+				if says, ok := known[c.V.String()]; ok && says == v.String() {
+					seen[c.V.String()]++
+					continue
+				}
+				t.Errorf("%s!%s: sheets reads %s, Excel shows %s", s.Name, grid.CellName(c.Row, c.Col), v, c.V)
+			}
+		}
+	}
+	for shows := range known {
+		if seen[shows] == 0 {
+			t.Errorf("sheets reads Excel's %s now: take it out of known", shows)
+		}
+	}
+	t.Logf("%d cells, read otherwise: %v", cells, seen)
 }

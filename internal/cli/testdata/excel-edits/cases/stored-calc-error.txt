@@ -1,0 +1,12 @@
+# A FILTER that finds nothing: it shows #CALC!, in a file Excel opens.
+sheet: Data
+A1	"Item"
+B1	"Units"
+A2	"b"
+B2	3
+A3	"c"
+B3	1
+A4	"a"
+B4	2
+excel: set formula2 of range "D2" of s to "=FILTER(B2:B4,B2:B4>9)"
+sheets: ["set","BOOK","Data!D2","=FILTER(B2:B4,B2:B4>9)"]
