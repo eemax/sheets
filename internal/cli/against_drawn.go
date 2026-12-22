@@ -148,6 +148,28 @@ func pairDrawn(before, after []xlsx.Feature, kept, used []bool, nowOf func(xlsx.
 	}
 }
 
+// leftOver tells of a drawing that no longer stands over its cells: the rows
+// and columns added or removed moved them, and it stayed where it was, or went
+// with the rows only or the columns only, as tools that know little of drawings
+// leave it. One put anywhere else was put there, and one told not to move with
+// its cells does as told.
+func leftOver(f, g xlsx.Feature, home string, shift shiftFunc) *changedFeature {
+	if !drawn(f) || f.Fixed || g.Fixed || f.Where == "" {
+		return nil
+	}
+	now := shift(home, f.Where)
+	if now == "" || strings.Contains(now, "#REF!") {
+		return nil
+	}
+	places, at := drawnPlacesOf(f.Where, now), placeKey(g.Where)
+	if at == places[0] || !slices.Contains(places[1:], at) {
+		return nil
+	}
+	return &changedFeature{Kind: g.Kind, Where: grid.QuoteSheet(g.Sheet) + "!" + g.Where, What: g.What,
+		Before: "over " + strings.ToUpper(placeKey(f.Where)),
+		After:  "not over the same cells: rows or columns added or removed put them at " + strings.ToUpper(places[0])}
+}
+
 // drawnAlike tells how alike a drawing of the new version (g) is to one of the
 // old (f), whose data the lines added and removed put at moved.
 func drawnAlike(f, g xlsx.Feature, moved []string) int {

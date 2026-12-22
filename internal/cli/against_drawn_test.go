@@ -87,6 +87,55 @@ func TestLostDrawn(t *testing.T) {
 	}
 }
 
+// A drawing that rows or columns added above or beside left behind is told as
+// changed, with where its cells are now; one that went with them, that was put
+// elsewhere or that holds still by its own setting is not.
+func TestDrawnLeftOver(t *testing.T) {
+	at := func(where string) xlsx.Feature {
+		return xlsx.Feature{Kind: xlsx.FeaturePicture, Sheet: "Data", Where: where, What: "Logo"}
+	}
+	fixed := func(where string) xlsx.Feature {
+		f := at(where)
+		f.Fixed = true
+		return f
+	}
+	one := [][2]int{{1, 1}}
+	row := lineEdit{sheet: "Data", rowsAdded: one}
+	column := lineEdit{sheet: "Data", colsAdded: one}
+	both := lineEdit{sheet: "Data", rowsAdded: one, colsAdded: one}
+	for _, tt := range []struct {
+		name          string
+		before, after xlsx.Feature
+		edit          lineEdit
+		cells         string // where its cells are, when that is told
+	}{
+		{"left, a row above", at("E3"), at("E3"), row, "E4"},
+		{"left, a column beside", at("E3"), at("E3"), column, "F3"},
+		{"left, a row deleted", at("E3"), at("E3"), lineEdit{sheet: "Data", rowsRemoved: one}, "E2"},
+		{"moved with the rows only", at("E3"), at("E4"), both, "F4"},
+		{"moved with the columns only", at("E3"), at("F3"), both, "F4"},
+		{"moved with its cells", at("E3"), at("F4"), both, ""},
+		{"put elsewhere", at("E3"), at("K20"), row, ""},
+		{"rows added below", at("E3"), at("E3"), lineEdit{sheet: "Data", rowsAdded: [][2]int{{9, 9}}}, ""},
+		{"its own row deleted", at("E3"), at("E3"), lineEdit{sheet: "Data", rowsRemoved: [][2]int{{3, 3}}}, ""},
+		{"holds still", fixed("E3"), fixed("E3"), row, ""},
+		{"no cell of its own", fixed(""), fixed(""), row, ""},
+	} {
+		r := &report{anyLines: true, edits: []lineEdit{tt.edit}}
+		lost, changed := compareFeatures([]xlsx.Feature{tt.before}, []xlsx.Feature{tt.after}, nil, nil, r.shiftRef)
+		if len(lost) != 0 {
+			t.Errorf("%s: lost %+v", tt.name, lost)
+		}
+		got := ""
+		if len(changed) == 1 {
+			got = changed[0].After[strings.LastIndex(changed[0].After, " ")+1:]
+		}
+		if got != tt.cells || len(changed) > 1 {
+			t.Errorf("%s: changed %+v, want its cells at %q", tt.name, changed, tt.cells)
+		}
+	}
+}
+
 // A rule on cells that grew at their end, reading these cells: the same rule.
 // One reading others is not.
 func TestRuleGrown(t *testing.T) {

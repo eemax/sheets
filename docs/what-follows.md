@@ -33,7 +33,9 @@ XML; more than one is separated by a space.
 `check --against` compares charts, shapes, pictures, sparklines, validations,
 conditional formats, names, tables, notes, links, filters, slicers, pivot
 tables, page breaks, protected ranges and scenarios: lost, broken or reading
-other cells. It counts, sheet by sheet, what else a file holds and says what
+other cells. A drawing that stayed behind when rows or columns moved the cells
+under it is told as changed, with where its cells are now; not one set to hold
+still, nor one put somewhere else. It counts, sheet by sheet, what else a file holds and says what
 there is less of (`fewer`, `internal/xlsx/features_rest.go`):
 
 - **On a sheet:** merged cells, frozen and split panes, tab colors, hidden and

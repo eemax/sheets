@@ -49,6 +49,8 @@ type Feature struct {
 	Series []string `json:"series,omitempty"`
 	// Labels are the names and categories of a chart's series.
 	Labels []string `json:"-"`
+	// Fixed: a drawing told not to move with the cells under it.
+	Fixed bool `json:"-"`
 	// Broke is how many of its references a replay of the edits left as
 	// #REF! (see check --against), which it did not have as opened.
 	Broke int `json:"-"`
@@ -418,6 +420,7 @@ func (p *pkg) drawn(sheet, drawingPart string) []Feature {
 		shows           string // the cell a shape's text is
 		member, isChart bool
 		depth, at       int
+		fixed           bool // the anchor does not move with cells
 	)
 	where := func() string {
 		if ci, err1 := strconv.Atoi(col); err1 == nil {
@@ -438,6 +441,7 @@ func (p *pkg) drawn(sheet, drawingPart string) []Feature {
 			switch t.Name.Local {
 			case "twoCellAnchor", "oneCellAnchor", "absoluteAnchor":
 				col, row, member = "", "", false
+				fixed = t.Name.Local == "absoluteAnchor" || attr(t, "editAs") == "absolute"
 			case "from":
 				inFrom = true
 			case "col", "row":
@@ -474,16 +478,16 @@ func (p *pkg) drawn(sheet, drawingPart string) []Feature {
 							what += " " + strconv.Quote(c.Title)
 						}
 					}
-					f := Feature{Kind: FeatureChart, Sheet: sheet, Where: w, What: what, Type: c.Type}
+					f := Feature{Kind: FeatureChart, Sheet: sheet, Where: w, What: what, Type: c.Type, Fixed: fixed}
 					for _, sr := range c.Shown().Series {
 						f.Series = append(f.Series, sr.Values)
 						f.Labels = append(f.Labels, sr.Name, sr.Categories)
 					}
 					out = append(out, f)
 				case kind == "pic":
-					out = append(out, Feature{Kind: FeaturePicture, Sheet: sheet, Where: w, What: name})
+					out = append(out, Feature{Kind: FeaturePicture, Sheet: sheet, Where: w, What: name, Fixed: fixed})
 				default:
-					f := Feature{Kind: FeatureShape, Sheet: sheet, Where: w, What: name}
+					f := Feature{Kind: FeatureShape, Sheet: sheet, Where: w, What: name, Fixed: fixed}
 					if shows != "" {
 						f.Series = []string{shows}
 					}

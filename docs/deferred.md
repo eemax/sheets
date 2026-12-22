@@ -120,8 +120,6 @@ from here when there is time; the reasons still apply unless noted.
   `table remove` leaves it naming a table that is gone, and says so.
 - Scripts cannot hide a table's header row, show outline levels by number, or
   delete a table with its cells; each says what to use instead.
-- The streaming editor leaves charts, pictures and shapes where they are when
-  rows go in above them; the full one moves them, as Excel does.
 - `fmt` leaves merged cells alone, and Excel tables keep their own table
   style; `fmt` only sets their number formats and widths.
 - `render` stands other fonts in for Calibri, so widths and wrapping are

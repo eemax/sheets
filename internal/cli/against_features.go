@@ -29,9 +29,10 @@ import (
 // holds on the same cells as one of the old version (where the rows and
 // columns added and removed put them), of the same kind, whose rule is
 // another: an edit of it (a dropdown's items, a bound, a threshold), not a
-// loss.
+// loss. Or a drawing that reads other cells, or no longer stands over its own
+// (leftOver).
 type changedFeature struct {
-	Kind   string `json:"kind"` // validation, conditional_format
+	Kind   string `json:"kind"` // validation, conditional_format, chart, …
 	Where  string `json:"where"`
 	What   string `json:"what,omitempty"` // as it is now
 	Before string `json:"before"`         // its rule, as it was
@@ -444,6 +445,10 @@ func compareFeaturesAcross(before, after []xlsx.Feature, renamed, tables map[str
 			changed = append(changed, ruleReads(f, after[j], home, shift))
 		case c != nil:
 			changed = append(changed, *c)
+		default:
+			if c := leftOver(f, after[j], home, shift); c != nil {
+				changed = append(changed, *c)
+			}
 		}
 	}
 	pairDrawn(before, after, kept, used, nowOf, shift, tg, func(i, j int) { found(i, j, 0) })

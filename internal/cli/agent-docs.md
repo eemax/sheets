@@ -679,7 +679,9 @@ cells. Excel 365 comment threads are listed but cannot be changed.
     no changes (`structure` says `table renamed`);
     Also in `features_changed`: a rule that covers fewer cells or other
     ones than the rows and columns moved account for, and a chart, sparkline
-    or shape that reads other cells;
+    or shape that reads other cells; and a chart, shape or picture that no
+    longer stands over its cells, as a tool that moves the cells and not the
+    drawings leaves it (one set not to move with cells is not told);
   - `fewer`: what else a file holds (merged cells, frozen panes, tab colors,
     hidden and grouped rows and columns, hidden sheets, gridlines, headings
     or zeros turned off, right to left, print areas and titles, page setup,

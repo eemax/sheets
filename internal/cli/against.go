@@ -40,7 +40,8 @@ type againstResult struct {
 	Unexplained  []movedValue   `json:"unexplained"`
 	FeaturesLost []lostFeature  `json:"features_lost"`
 	// FeaturesChanged are validations and conditional formats edited on
-	// the cells they cover: not lost.
+	// the cells they cover, and drawings that read other cells or no longer
+	// stand over theirs: not lost.
 	FeaturesChanged []changedFeature `json:"features_changed"`
 	// Fewer is what neither list looks at (merged cells, protection, macros
 	// and the like), counted: the kinds the new version has less of.
