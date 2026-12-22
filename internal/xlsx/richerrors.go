@@ -183,6 +183,10 @@ func (o *opening) richBook() (*richBook, bool) {
 		for _, r := range o.rels {
 			if r.Type == typ {
 				b, err := o.p.read(r.Target)
+				b, plain := unprefix(b)
+				if !plain {
+					return "", false
+				}
 				k := strings.ToLower(r.Target)
 				rb.parts[k] = b
 				return k, err == nil
@@ -286,13 +290,12 @@ func insertAt(b []byte, at int, s string) []byte {
 // storeErrors gives the errors stored as they are the form Excel gives them.
 // One that has no form seen in Excel is left without a value, when a formula
 // gives it: the file opens, and Excel computes it. The file is as it was when
-// there are none. What is left of has comes back too.
-func storeErrors(data []byte, o *opening, has []Refusal) ([]byte, []Refusal, error) {
-	var left []Refusal
+// there are none. What Excel would refuse the file made for comes back too,
+// as found by looking through it again.
+func storeErrors(data []byte, o *opening, has []Refusal, seen map[string]seenPart) ([]byte, []Refusal, error) {
 	byPart := map[string]map[string]Refusal{}
 	for _, r := range has {
 		if !r.Fixable() {
-			left = append(left, r)
 			continue
 		}
 		k := strings.ToLower(r.part)
@@ -302,7 +305,7 @@ func storeErrors(data []byte, o *opening, has []Refusal) ([]byte, []Refusal, err
 		byPart[k][grid.CellName(r.Row, r.Col)] = r
 	}
 	if len(byPart) == 0 {
-		return data, left, nil
+		return data, has, nil
 	}
 	stamped := o.p.stamped()
 	rb, usable := o.richBook()
@@ -312,13 +315,16 @@ func storeErrors(data []byte, o *opening, has []Refusal) ([]byte, []Refusal, err
 		if err != nil {
 			return nil, nil, err
 		}
+		b, ok := unprefix(b)
+		if !ok {
+			continue
+		}
 		parts[part] = rewriteCells(b, func(ref string) bool { _, ok := cells[ref]; return ok }, func(m []byte, ref string) []byte {
 			vm, ok := 0, false
 			if usable {
 				vm, ok = rb.add(cells[ref].code)
 			}
 			if !ok && !cells[ref].formula {
-				left = append(left, cells[ref])
 				return m
 			}
 			head := m[:bytes.IndexByte(m, '>')+1]
@@ -369,7 +375,20 @@ func storeErrors(data []byte, o *opening, has []Refusal) ([]byte, []Refusal, err
 		}
 	}
 	out, err := o.rezip(parts)
-	return out, left, err
+	if err != nil {
+		return nil, nil, err
+	}
+	made, err := openPackage(out)
+	if err != nil {
+		return nil, nil, err
+	}
+	left := made.refusals(seen)
+	for i := range left {
+		if left[i].Fixable() { // what could be done is done
+			left[i].Do = "enter the cell again"
+		}
+	}
+	return out, left, nil
 }
 
 // register tells the package of parts added to it.
@@ -389,6 +408,8 @@ func (o *opening) register(fresh []string, parts map[string][]byte) error {
 	if err != nil {
 		return err
 	}
+	ct, _ = unprefix(ct)
+	rb, _ = unprefix(rb)
 	for i, k := range fresh {
 		name := partCase(k)
 		a, b := bytes.LastIndex(ct, []byte("</Types>")), bytes.LastIndex(rb, []byte("</Relationships>"))

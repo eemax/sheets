@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -64,10 +65,11 @@ type CheckResult struct {
 	// changes nothing).
 	Before, After *grid.Workbook
 	Warnings      []string
-	// Refused is what Excel refuses the file for (see opens.go); in a fix's
-	// result, what is left of it. Restored are the errors a fix stores as
-	// Excel does.
+	// Refused is what Excel refuses the file for (see opens.go).
+	// Restored are the errors a fix stores as Excel does.
 	Refused, Restored []Refusal
+	// Left are those the file has with the fix made.
+	Left []Refusal
 	// FixError says why the fix could not be worked out ("" when it
 	// could); nothing comes of it then.
 	FixError string
@@ -189,23 +191,27 @@ func (res *CheckResult) restoreErrors(data []byte) error {
 	if err != nil {
 		return err
 	}
-	var fix []Refusal // those the file had, and those its results computed now are
-	for _, r := range o.refusals(map[string]seenPart{}) {
-		if r.Fixable() {
-			fix = append(fix, r)
-		}
-	}
-	for _, r := range res.Refused {
-		if r.Fixable() {
-			res.Restored = append(res.Restored, r)
-		}
-	}
-	if len(fix) == 0 {
+	seen := map[string]seenPart{}
+	has := o.refusals(seen) // those the file had, and those its results computed now are
+	res.Left = has
+	if !slices.ContainsFunc(has, Refusal.Fixable) {
 		return nil
 	}
-	fixed, _, err := storeErrors(data, o, fix)
+	fixed, left, err := storeErrors(data, o, has, seen)
 	if err != nil {
 		return err
+	}
+	res.Left = left
+	for i, r := range res.Refused {
+		if !r.Fixable() {
+			continue
+		}
+		at := slices.IndexFunc(left, func(l Refusal) bool { return l.kind == r.kind && l.Where == r.Where })
+		if at < 0 {
+			res.Restored = append(res.Restored, r)
+		} else {
+			res.Refused[i].Do = left[at].Do
+		}
 	}
 	after, err := ReadBytes(fixed)
 	if err != nil {

@@ -9,7 +9,9 @@ import (
 // typedOnly are formulas Excel does not let a person type and opens in a file
 // (scripts/oracle/excel's Refusals has them too): Loadable lets them by. So
 // it does a text above 255 characters and calls 64 and 65 deep.
-var typedOnly = map[string]bool{"LET(x,1)": true, "LET(x,1,y,2)": true, "Nope[x]": true}
+var typedOnly = map[string]bool{"LET(x,1)": true, "LET(x,1,y,2)": true,
+	"LET(rate,LAMBDA(x,x*2),rate(5))": true, "LET(n,LAMBDA(x,y,x+y),n(1,2))": true, "LAMBDA(rate,rate(5))(LAMBDA(x,x*2))": true, "LET(round,LAMBDA(x,x*2),ROUND(5))": true,
+	"Nope[x]": true}
 
 // TestLoadableIsExcels holds Loadable to every answer of desktop Excel: it
 // refuses nothing Excel took.
@@ -50,7 +52,8 @@ func TestLoadablePasses(t *testing.T) {
 	for _, f := range []string{
 		"NOPE(1,2,3,4,5)", "NOPE(1)", "NOPE()", "MyLambda({1,2},,3)", "_xll.ADDIN.FUNC(1,,{1,2})", "_xlfn.FUTURE.THING(1)",
 		"Sheet1!ROUND(1)", "[1]!ROUND(1)", "Rate*2", "ROUND", "'ROUND(1)'!A1", `"ROUND(1)"`, "Sales[ROUND(1)]", "LET(ROUND,1,ROUND+1)",
-		"_xlfn.LAMBDA(_xlpm.x,_xlpm.x)(1)", "SUM(A1:A3 A2:A5)", "SUMIF(A1:INDEX(A:A,3),1)", "COUNTIF(OFFSET(A1,0,0,3),1)",
+		"_xlfn.LAMBDA(_xlpm.x,_xlpm.x)(1)", "_xlfn.LET(_xlpm.rate,_xlfn.LAMBDA(_xlpm.x,_xlpm.x*2),_xlpm.rate(5))",
+		"SUM(A1:A3 A2:A5)", "SUMIF(A1:INDEX(A:A,3),1)", "COUNTIF(OFFSET(A1,0,0,3),1)",
 		"COUNTIF(Rate,1)", "COUNTIF(T[a],1)", "COUNTIF((A1:A3),1)", "RANK(1,A1:A3)", "SUM(,1)", "IF(A1,,2)",
 		"COUNTIF(IF(TRUE,A1:A3),1)", "COUNTIF(CHOOSE(1,A1:A3,B1:B3),1)", "ROUND(A1,0)", "-1", "+A1", "9.99E+307",
 		"A1 <> 2", "A1< >2", "A1>=-1", "-(A1)", "- - A1", "A1%", "50%*A1", "(A1)(1)", "LAMBDA(x,x)(1,2)", "A1:A3 A2", "(A1,B1)", "A1,B1", "SUM((A1,B1),1)",

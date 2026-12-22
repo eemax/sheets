@@ -265,10 +265,7 @@ func (a *app) checkFile(path string, fix bool) (*checkResult, *xlsx.CheckResult,
 		}
 		wb = cr.After
 		if cr.Data != nil {
-			var err error
-			if refused, err = xlsx.Refusals(cr.Data); err != nil {
-				return nil, nil, err
-			}
+			refused = cr.Left
 		}
 	} else {
 		own = append(own, fixable(cr.Changes)...)

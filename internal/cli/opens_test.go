@@ -350,3 +350,96 @@ func TestOverExcelsSpill(t *testing.T) {
 		}
 	}
 }
+
+// spelled is a workbook written by hand, in a way Excel does not write one:
+// B2 stores a #SPILL!, B1 the formula given, and the name Total what follows.
+func spelled(t *testing.T, how, b1, name string) string {
+	t.Helper()
+	const main = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+	const rels = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+	sheet := `<worksheet xmlns="` + main + `"><sheetData><row r="1"><c r="A1"><v>1</v></c><c r="B1"><f>` + b1 + `</f><v>1</v></c></row>` +
+		`<row r="2"><c r="A2"><v>2</v></c><c r="B2" t="e"><f>A1:A2*2</f><v>#SPILL!</v></c></row></sheetData></worksheet>`
+	book := `<workbook xmlns="` + main + `" xmlns:r="` + rels + `"><sheets><sheet name="S" sheetId="1" r:id="rId1"/></sheets><definedNames><definedName name="Total">` + name + `</definedName></definedNames></workbook>`
+	switch how {
+	case "no addresses":
+		sheet = regexp.MustCompile(` r="[A-Z]*\d+"`).ReplaceAllString(sheet, "")
+	case "a space kept":
+		sheet = strings.ReplaceAll(sheet, "<v>", `<v xml:space="preserve">`)
+	case "a prefix":
+		prefix := func(s string) string {
+			return strings.Replace(regexp.MustCompile(`<(/?)(\w)`).ReplaceAllString(s, "<${1}x:$2"), "xmlns=", "xmlns:x=", 1)
+		}
+		sheet, book = prefix(sheet), prefix(book)
+	}
+	const pkg = "http://schemas.openxmlformats.org/package/2006/"
+	const ct = "application/vnd.openxmlformats-officedocument.spreadsheetml."
+	dir := t.TempDir()
+	t.Setenv("SHEETS_CACHE_DIR", filepath.Join(dir, ".cache"))
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	for _, p := range [][2]string{
+		{"[Content_Types].xml", `<Types xmlns="` + pkg + `content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="` + ct + `sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="` + ct + `worksheet+xml"/></Types>`},
+		{"_rels/.rels", `<Relationships xmlns="` + pkg + `relationships"><Relationship Id="rId1" Type="` + rels + `/officeDocument" Target="xl/workbook.xml"/></Relationships>`},
+		{"xl/workbook.xml", book},
+		{"xl/_rels/workbook.xml.rels", `<Relationships xmlns="` + pkg + `relationships"><Relationship Id="rId1" Type="` + rels + `/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`},
+		{"xl/worksheets/sheet1.xml", sheet},
+	} {
+		w, _ := zw.Create(p[0])
+		io.WriteString(w, p[1])
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "b.xlsx")
+	if err := os.WriteFile(path, buf.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// A file is looked through, mended and edited however another program spells
+// it: cells that do not say where they are, a prefix on every element.
+func TestOtherSpellings(t *testing.T) {
+	for _, how := range []string{"as Excel does", "no addresses", "a space kept", "a prefix"} {
+		for _, stream := range []string{"never", "always"} {
+			t.Run(how+"/"+stream, func(t *testing.T) {
+				t.Setenv("SHEETS_STREAM", stream)
+				bad := spelled(t, how, "ROUND(A1)", "1E308*10")
+				check, _ := runCLI("", "check", bad)
+				for _, want := range []string{"Excel cannot load =ROUND(A1)", "#SPILL! is stored as it is", "name Total: Excel cannot load =1E308*10"} {
+					if !strings.Contains(check, want) {
+						t.Errorf("check does not say %q:\n%s", want, check)
+					}
+				}
+				// The faults were there: an edit elsewhere is not to blame.
+				if out, code := runCLI("", "set", bad, "S!E5", "1"); code != 0 || !strings.Contains(out, "and still will not: S!B1: Excel cannot load =ROUND(A1)") {
+					t.Errorf("an edit elsewhere: exit %d:\n%s", code, out)
+				}
+
+				path := spelled(t, how, "ROUND(A1,0)", "S!$A$1")
+				if out, code := runCLI("", "check", "--fix", path); strings.Contains(out, "will not open") {
+					t.Errorf("check --fix: exit %d:\n%s", code, out)
+				}
+				opens(t, "check --fix", path)
+
+				path = spelled(t, how, "ROUND(A1,0)", "S!$A$1")
+				if out, code := runCLI("", "set", path, "S!E5", "1"); code != 0 || !strings.Contains(out, "Nothing it is known to refuse is left in it") {
+					t.Errorf("an edit: exit %d:\n%s", code, out)
+				}
+				opens(t, "an edit", path)
+			})
+		}
+	}
+}
+
+// Where an error stored as it is cannot be given Excel's form, nothing says
+// that it was: the names without a prefix are another vocabulary's here.
+func TestLeftAsItIs(t *testing.T) {
+	path := spelled(t, "a prefix", "ROUND(A1,0)", "S!$A$1")
+	plant(t, path, "xl/worksheets/sheet1.xml", "xmlns:x=", `xmlns="urn:other" xmlns:x=`)
+	for range 2 {
+		if out, _ := runCLI("", "check", "--fix", path); strings.Contains(out, "restored") || !strings.Contains(out, "will not open this file: #SPILL!") || strings.Contains(out, "What to do: sheets check --fix") {
+			t.Errorf("check --fix:\n%s", out)
+		}
+	}
+}

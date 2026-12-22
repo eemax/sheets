@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"regexp"
 	"sort"
 	"strings"
@@ -386,6 +387,40 @@ func (s *StreamEditor) tablesNow(sheet string) []tableNow {
 		}
 	}
 	return out
+}
+
+// prefixed tells whether a sheet's elements are written with a prefix.
+func (s *StreamEditor) prefixed() bool {
+	for _, zf := range s.zr.File {
+		part := false
+		for _, p := range s.parts {
+			part = part || p == zf.Name
+		}
+		if !part {
+			continue
+		}
+		r, err := zf.Open()
+		if err != nil {
+			continue
+		}
+		head := make([]byte, 4096)
+		n, _ := io.ReadFull(r, head)
+		r.Close()
+		for head = head[:n]; ; {
+			k := bytes.IndexByte(head, '<')
+			if k < 0 || k+1 >= len(head) {
+				break
+			}
+			if head = head[k+1:]; head[0] == '?' || head[0] == '!' {
+				continue
+			}
+			if e := bytes.IndexAny(head, " \t\r\n/>"); e > 0 && bytes.IndexByte(head[:e], ':') > 0 {
+				return true
+			}
+			break
+		}
+	}
+	return false
 }
 
 // anySpills tells whether the workbook holds dynamic arrays.

@@ -48,6 +48,8 @@ var (
 		`MAX(B2:B6-D2:D6)`,
 		// texts and booleans in an array
 		`UPPER(A2:A4)`, `A2:A4&"!"`, `B2:B5>3`,
+		// empty texts in an array: cells of its result that show nothing
+		`IF(B2:B4>3,"",B2:B4)`,
 	)
 	// What set, write and scripts type into a cell. The second half is text
 	// the writers must escape or quote: &, < and > and quotes (XML), spaces at
@@ -209,8 +211,17 @@ func used(s *grid.Sheet) grid.Range {
 // spot picks a cell: often a formula's, else one in or near the used
 // range. A formula is picked by its group first (plain, plain reading a
 // range, legacy array, dynamic array), so the few arrays and range
-// formulas are picked as often as the many filled-down ones.
+// formulas are picked as often as the many filled-down ones. Where the
+// sheet has dynamic arrays, some spots are the cells just past an anchor:
+// typing there blocks the array, and clearing it lets it spill again.
 func (g *gen) spot(s *grid.Sheet) (int, int) {
+	if len(s.Spills) > 0 && g.chance(0.2) {
+		a, by := pick(g, s.Spills), 1+g.rng.IntN(2)
+		if a.C2 > a.C1 {
+			return a.R1, a.C1 + by
+		}
+		return a.R1 + by, a.C1
+	}
 	if g.chance(0.4) {
 		kind := map[[2]int]string{}
 		for _, a := range s.Arrays {
@@ -246,6 +257,56 @@ func (g *gen) spot(s *grid.Sheet) (int, int) {
 	}
 	u := used(s)
 	return 1 + g.rng.IntN(u.R2+2), 1 + g.rng.IntN(u.C2+2)
+}
+
+// blocker picks the first value typed below or beside a dynamic array that
+// shows #SPILL!, half the time there is one: what an edit takes away to let
+// the array spill again.
+func (g *gen) blocker(s *grid.Sheet) (int, int, bool) {
+	var at [][2]int
+	for _, a := range s.Spills {
+		if c := s.Get(a.R1, a.C1); c.Kind != grid.Error || c.Text != "#SPILL!" {
+			continue
+		}
+		for _, by := range [][2]int{{1, 0}, {0, 1}} {
+			for i := 1; i <= 4; i++ {
+				r, c := a.R1+i*by[0], a.C1+i*by[1]
+				if v := s.Get(r, c); v.Formula == "" && v.Kind != grid.Empty && (v.Kind != grid.Text || v.Text != "") {
+					at = append(at, [2]int{r, c})
+					break
+				}
+			}
+		}
+	}
+	if len(at) == 0 || !g.chance(0.5) {
+		return 0, 0, false
+	}
+	p := pick(g, at)
+	return p[0], p[1], true
+}
+
+// blockAndFree is a batch that types a dynamic array beside the data, puts
+// something in its way, and takes that away: the array must spill again.
+// Edits made at random line the three up too rarely to be a test of it.
+func (g *gen) blockAndFree(s *grid.Sheet) string {
+	r, c := 1+g.rng.IntN(4), used(s).C2+1+g.rng.IntN(2)
+	in := r + 1 + g.rng.IntN(2) // the row of what is in the way
+	at := func(r, c int) string { return words.Quote(cell(s, r, c)) }
+	down := pick(g, []string{`B2:B4*2`, `A2:A4&"!"`, `IF(B2:B4>3,"",B2:B4)`, `IF(B2:B4>0,"","")`})
+	lines := []string{
+		"set " + at(r, c) + " " + words.Quote(marked(Dynamic, down)[0]),
+		"set " + at(in, c) + " 5",
+	}
+	switch g.rng.IntN(4) {
+	case 0:
+		lines = append(lines, "rows delete "+words.Quote(fmt.Sprintf("%s!%d:%d", s.Name, in, in)))
+	case 1:
+		// The value moves out of the way.
+		lines = append(lines, "move "+at(in, c)+" "+at(r, c+3))
+	default:
+		lines = append(lines, "clear "+at(in, c))
+	}
+	return strings.Join(lines, "\n") + "\n"
 }
 
 // area picks a range starting at a spot, mostly small.
@@ -411,7 +472,11 @@ func (g *gen) edit(class string) Edit {
 		}
 		e.Args, e.Stdin = []string{"write", FileArg, cell(s, r, c), "--from", "tsv"}, b.String()
 	case "clear":
-		e.Args = []string{"clear", FileArg, ref(s, g.area(s))}
+		rg := g.area(s)
+		if r, c, ok := g.blocker(s); ok {
+			rg = grid.Range{R1: r, C1: c, R2: r, C2: c}
+		}
+		e.Args = []string{"clear", FileArg, ref(s, rg)}
 		if g.chance(0.2) {
 			e.Args = append(e.Args, "--all")
 		}
@@ -471,11 +536,17 @@ func (g *gen) edit(class string) Edit {
 		e.Args = []string{"rows", "insert", FileArg, fmt.Sprintf("%s!%d", s.Name, 1+g.rng.IntN(u.R2+1)), "-n", strconv.Itoa(1 + g.rng.IntN(3))}
 	case "rows-delete":
 		r := 1 + g.rng.IntN(u.R2+1)
+		if at, _, ok := g.blocker(s); ok {
+			r = at
+		}
 		e.Args = []string{"rows", "delete", FileArg, fmt.Sprintf("%s!%d:%d", s.Name, r, r+g.rng.IntN(3))}
 	case "cols-insert":
 		e.Args = []string{"cols", "insert", FileArg, s.Name + "!" + grid.ColName(1+g.rng.IntN(u.C2+1)), "-n", strconv.Itoa(1 + g.rng.IntN(2))}
 	case "cols-delete":
 		c := 1 + g.rng.IntN(u.C2+1)
+		if _, at, ok := g.blocker(s); ok {
+			c = at
+		}
 		e.Args = []string{"cols", "delete", FileArg, s.Name + "!" + grid.ColName(c) + ":" + grid.ColName(c+g.rng.IntN(2))}
 	case "sheet-rename":
 		name := g.newName()
@@ -494,6 +565,10 @@ func (g *gen) edit(class string) Edit {
 		// the sheets its own lines make: a batch that starts by making a
 		// sheet (sheet add or copy, or a set or copy to a new name) goes on
 		// to edit it, in one session.
+		if g.chance(0.15) {
+			e.Args, e.Stdin = []string{"do", FileArg}, g.blockAndFree(s)
+			break
+		}
 		var b strings.Builder
 		cp := *g.wb
 		cp.Sheets = slices.Clone(g.wb.Sheets)

@@ -329,7 +329,10 @@ func (e *Editor) relines(target string, cols bool, rewrite func(f, home string) 
 			dynamic[keyOf(m.sheet, m.row, m.col)] = true
 		}
 		keep = append(keep, m)
-		if e.recompute[keyOf(f.sheet, f.row, f.col)] || movedResult(rs, f.sheet, f.row, f.col, f.text, target, hit) {
+		// Lines that come or go below or right of a blocked array may take
+		// away what blocks it.
+		freed := wasDynamic && strings.EqualFold(f.sheet, target) && e.isBlocked(f) && hit(grid.Range{R1: f.row, C1: f.col, R2: grid.MaxRows, C2: grid.MaxCols})
+		if freed || e.recompute[keyOf(f.sheet, f.row, f.col)] || movedResult(rs, f.sheet, f.row, f.col, f.text, target, hit) {
 			recompute[keyOf(m.sheet, m.row, m.col)] = true
 		}
 	}

@@ -1,0 +1,15 @@
+# Cells in an array's results are merged: the array is blocked.
+sheet: Data
+A1	"Item"
+B1	"Units"
+A2	"b"
+B2	3
+A3	"c"
+B3	1
+A4	"a"
+B4	2
+
+excel: set formula2 of range "D2" of s to "=B2:B4*2"
+excel: merge range "D4:E4" of s
+sheets: ["set","BOOK","Data!D2","=B2:B4*2"]
+sheets: ["style","BOOK","Data!D4:E4","merge"]

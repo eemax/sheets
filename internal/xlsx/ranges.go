@@ -966,6 +966,7 @@ func (e *Editor) unmergeIn(sheet string, r grid.Range) error {
 				return err
 			}
 			e.dropMerges()
+			e.mergesChanged(sheet, mr)
 		}
 	}
 	return nil

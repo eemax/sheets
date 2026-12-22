@@ -237,7 +237,12 @@ func (e *Editor) yieldSpill(sheet string, row, col int) error {
 				if f, err := e.f.GetCellFormula(sheet, cell); err != nil || f != "" {
 					continue
 				}
-				if v, err := e.f.GetCellValue(sheet, cell, excelize.Options{RawCellValue: true}); err != nil || v == "" {
+				// An empty text shows nothing, and is a value in the way all the same.
+				v, err := e.f.GetCellValue(sheet, cell, excelize.Options{RawCellValue: true})
+				if err != nil {
+					return err
+				}
+				if kind, err := e.f.GetCellType(sheet, cell); err != nil || v == "" && kind == excelize.CellTypeUnset {
 					continue
 				}
 				was := grid.Cell{}
@@ -270,23 +275,61 @@ func (e *Editor) yieldSpill(sheet string, row, col int) error {
 	return nil
 }
 
-// spillAgain has the arrays that showed #SPILL! worked out again when the
-// session changed a cell they may reach: cleared, it may be what blocked one.
-func (e *Editor) spillAgain() {
+// spillAgain has the arrays that show #SPILL! worked out again when the
+// session changed a cell they may reach: cleared, or left by another array
+// that shrank, it may be what blocked one. It tells whether there were any
+// not worked out yet. (Lines and merges: see relines and mergesChanged.)
+func (e *Editor) spillAgain() bool {
+	found := false
+	e.eachBlocked("", func(sheet string, a [2]int) {
+		if e.recompute[keyOf(sheet, a[0], a[1])] {
+			return
+		}
+		for k := range e.changed {
+			if strings.EqualFold(k.sheet, sheet) && k.row >= a[0] && k.col >= a[1] && (k.row != a[0] || k.col != a[1]) {
+				e.mustRecompute(sheet, a[0], a[1])
+				found = true
+				return
+			}
+		}
+	})
+	return found
+}
+
+// eachBlocked goes over the dynamic arrays that show #SPILL!, on one sheet or
+// on all, where they stand now.
+func (e *Editor) eachBlocked(only string, fn func(sheet string, at [2]int)) {
+	var now map[cellKey]*formulaAt // costs a pass over the workbook: few files need it
 	for sheet, lay := range e.layouts {
-		s := e.wb.Sheet(sheet)
-		if s == nil || lay == nil {
+		if lay == nil || only != "" && !strings.EqualFold(only, sheet) {
 			continue
 		}
 		for a, rg := range lay.spills {
-			if c := s.At(a[0], a[1]); rg.Rows()*rg.Cols() > 1 || c == nil || c.Kind != grid.Error || c.Text != "#SPILL!" {
+			if rg.Rows()*rg.Cols() > 1 {
 				continue
 			}
-			for k := range e.changed {
-				if strings.EqualFold(k.sheet, sheet) && k.row >= a[0] && k.col >= a[1] && (k.row != a[0] || k.col != a[1]) {
-					e.mustRecompute(sheet, a[0], a[1])
-					break
+			if now == nil {
+				var err error
+				if now, err = e.formulasNow(); err != nil {
+					return
 				}
+			}
+			if f := now[keyOf(sheet, a[0], a[1])]; f != nil && e.isBlocked(f) {
+				fn(sheet, a)
+			}
+		}
+	}
+}
+
+// mergesChanged has the arrays that cells merged or unmerged in r may block,
+// or no longer block, worked out again.
+func (e *Editor) mergesChanged(sheet string, r grid.Range) {
+	mark := func(a [2]int) { e.mustRecompute(sheet, a[0], a[1]) }
+	e.eachBlocked(sheet, func(_ string, a [2]int) { mark(a) })
+	if lay := e.layouts[sheet]; lay != nil {
+		for a, rg := range lay.spills {
+			if !rg.Intersect(r).Empty() {
+				mark(a)
 			}
 		}
 	}

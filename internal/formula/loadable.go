@@ -435,7 +435,14 @@ func rowZero(word string) bool {
 // sigOf is what Excel takes in a call of a function, as a file stores its
 // name: one newer than Excel 2007 stored without its prefix is a name
 // unknown to Excel, which it loads whatever the arguments.
+//
+// A LET's or a LAMBDA's own name passes too, whatever function it is spelled
+// like: Excel does not let a person type LET(rate,LAMBDA(x,x*2),rate(5)), and
+// opens it from a file, where the name has its own prefix.
 func sigOf(word, name string) *callSig {
+	if len(word) > len(xlpm) && strings.EqualFold(word[:len(xlpm)], xlpm) {
+		return nil
+	}
 	s, ok := callSigs()[name]
 	if !ok {
 		name = strings.ToUpper(name)

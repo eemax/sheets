@@ -381,6 +381,16 @@ They judge files, never a command's output text.
    - The other copy's edit runs with the journal off (`SHEETS_UNDO=off`),
      so each journal holds just the change undo takes back.
 
+6. **opens:** nothing in a saved file is what Excel was seen to refuse a file
+   for (`xlsx.Refusals`, the guard's own list, asked of the file as it lies).
+7. **spill:** where a dynamic array shows `#SPILL!`, something a person can see
+   stands in its way: a value, a formula, merged cells or the sheet's edge. Its
+   size is the engine's, over the results stored. A cell of empty text is not
+   seen, so one left behind is a finding, and so is a `#SPILL!` that outlived
+   what blocked it. The log counts the arrays judged. Edits at random hardly
+   ever type an array, block it and free it in turn, so some `do` batches do
+   just that (`blockAndFree`), with empty texts in half of the arrays.
+
 A command that panics is reported as `panic`, since nothing after it can be
 judged, and so is a panic in judging the files it saved. One that does not
 finish is a `hang`, and one that leaves no workbook at its path is `missing`

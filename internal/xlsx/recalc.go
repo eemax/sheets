@@ -518,7 +518,7 @@ func (e *Editor) recalc() error {
 		if err != nil {
 			return err
 		}
-		if !changed {
+		if !e.spillAgain() && !changed {
 			break
 		}
 		if res, err = e.results(); err != nil {

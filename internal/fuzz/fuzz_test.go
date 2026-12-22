@@ -635,7 +635,7 @@ func logCounts(t *testing.T, mode string, res *Result, strict bool) {
 	for _, f := range Results {
 		forms = append(forms, fmt.Sprintf("%s %d", f, res.Saved[f]))
 	}
-	t.Logf("fuzz %s: saved files holding a formula result of each form: %s; %d edits removed a dynamic array and were made again", mode, strings.Join(forms, ", "), res.Repeated)
+	t.Logf("fuzz %s: saved files holding a formula result of each form: %s; %d edits removed a dynamic array and were made again; %d arrays showing #SPILL! judged", mode, strings.Join(forms, ", "), res.Repeated, res.Blocked)
 	streamTotal, takenTotal := 0, 0
 	var by []string
 	for _, c := range Classes {

@@ -75,6 +75,7 @@ var Refusals = []Refusal{
 	{Formula: `LEN("` + strings.Repeat("q", 255) + `")`}, {Formula: `LEN("` + strings.Repeat("q", 256) + `")`},
 	{Formula: nested(64)}, {Formula: nested(65)}, {Formula: nested(66), Refused: true},
 	{Formula: "_xlfn.LET(_xlpm.x,1)"}, {Formula: "_xlfn.LET(_xlpm.x)", Refused: true}, {Formula: "_xlfn.LET(_xlpm.x,1,_xlpm.y,2)"},
+	{Formula: "_xlfn.LET(_xlpm.rate,_xlfn.LAMBDA(_xlpm.x,_xlpm.x*2),_xlpm.rate(5))"}, {Formula: "_xlfn.LET(_xlpm.n,_xlfn.LAMBDA(_xlpm.x,_xlpm.y,_xlpm.x+_xlpm.y),_xlpm.n(1,2))"},
 	{Formula: "_xlfn.LAMBDA()", Refused: true}, {Formula: "_xlfn.MAP(A1:A3)", Refused: true}, {Formula: "_xlfn._xlws.FILTER(A1:A3)", Refused: true},
 }
 

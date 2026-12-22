@@ -69,7 +69,7 @@ and `check` names the same in another program's file (`will-not-open`).
   - an array constant with rows of two lengths, an empty place, or anything but
     constants; and calls 66 deep.
 
-  4,552 formulas were typed into desktop Excel, function by function
+  4,558 formulas were typed into desktop Excel, function by function
   (`internal/formula/testdata/excel_loads.txt`), and some of each sort given to
   both Excels in a file (`scripts/oracle/excel/refusals.go`), where they take a
   little more. Only what was refused is refused: a function sheets does not know
@@ -84,7 +84,9 @@ and `check` names the same in another program's file (`will-not-open`).
 **Not refused, as Excel loads them:** a newer function without its `_xlfn.`
 prefix (it shows `#NAME?`), whatever its arguments; a table there is not; and
 what Excel does not let a person type and opens in a file: `=LET(x,1)`, a text
-above 255 characters, calls 64 and 65 deep.
+above 255 characters, calls 64 and 65 deep, and a `LAMBDA` whose name is also a
+function's (`=LET(rate,LAMBDA(x,x*2),rate(5))`): the name is the workbook's own
+and takes what its `LAMBDA` takes.
 
 **Not asked, and let by:** more than one argument above what a function takes
 (`=ABS(A1,A1)` is refused, `=ABS(A1,A1,A1)` passes: the 419 functions marked
@@ -124,6 +126,7 @@ result, so it is what a fix should give.
 | **intersection-kept** | a script inserts a row above `=Data!B2:B3*2` | reads its new row: 2 | keeps the old row's 6, both editors when nothing else computes it |
 | **stream-note-prefix** | insert a row below a note | the note stays | **fixed** (part 1) |
 | **sheet-copy-note** | copy a sheet with a note, edit the copy | both sheets have the note | **fixed** (part 1) |
+| **spill-stays-blocked** (new) | what blocks an array goes, by a clear, a row or column deleted or inserted, another array shrinking, or an unmerge | it spills again, over results that are empty texts too (`excel-edits/spill-again-*`) | **fixed**; it stayed `#SPILL!`, but for a clear with no empty text in the results |
 | **spill-into-merge** | a dynamic array above a merged range | `#SPILL!`; the merge keeps its text | **fixed**; the merge's text was overwritten |
 
 - **Half of table-header-renamed is right:** Excel does rename the other

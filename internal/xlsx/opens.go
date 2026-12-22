@@ -173,6 +173,7 @@ func (o *opening) refusals(seen map[string]seenPart) []Refusal {
 		if b == nil {
 			return
 		}
+		b, _ = unprefix(b)
 		var list []Refusal
 		if s, ok := seen[key]; ok && len(s.list) == 0 {
 			list = find(differing(b, s.data))
@@ -184,9 +185,11 @@ func (o *opening) refusals(seen map[string]seenPart) []Refusal {
 	}
 	styles, metas := -1, 0
 	if b, err := o.p.read(o.rel("/styles")); err == nil {
+		b, _ = unprefix(b)
 		styles = countIn(b, "cellXfs", "xf")
 	}
 	if b, err := o.p.read(o.rel("/sheetMetadata")); err == nil {
+		b, _ = unprefix(b)
 		metas = max(0, countIn(b, "valueMetadata", "bk"))
 	}
 	names := make([]string, 0, len(o.sheets))
@@ -223,6 +226,41 @@ func (o *opening) refusals(seen map[string]seenPart) []Refusal {
 		return list
 	})
 	return out
+}
+
+// unprefix gives a part whose elements are written with a prefix
+// (<x:worksheet xmlns:x="…">) as Excel writes it, without: what looks through a
+// part, or changes it, reads it so. Another part comes back as it is. ok is
+// false when the part gives names without a prefix a meaning of their own:
+// then this is one to look at, not to store.
+func unprefix(b []byte) (out []byte, ok bool) {
+	for i := 0; ; {
+		k := bytes.IndexByte(b[i:], '<')
+		if k < 0 || i+k+1 >= len(b) {
+			return b, true
+		}
+		i += k
+		if b[i+1] == '?' || b[i+1] == '!' {
+			i++
+			continue
+		}
+		end := bytes.IndexByte(b[i:], '>')
+		if end < 0 {
+			return b, true
+		}
+		root := b[i : i+end+1]
+		name := root[1 : 1+bytes.IndexAny(root[1:], " \t\r\n/>")]
+		p, _, prefixed := bytes.Cut(name, []byte(":"))
+		if !prefixed {
+			return b, true
+		}
+		_, own := tagAttr(root, "xmlns")
+		prefix := string(p) + ":"
+		head := bytes.Replace(root, []byte("xmlns:"+string(p)+"="), []byte("xmlns="), 1)
+		out = append(append(bytes.Clone(b[:i]), head...), b[i+end+1:]...)
+		out = bytes.ReplaceAll(bytes.ReplaceAll(out, []byte("<"+prefix), []byte("<")), []byte("</"+prefix), []byte("</"))
+		return out, !own
+	}
 }
 
 // countIn counts the items of a list element, -1 without one.
@@ -466,11 +504,16 @@ func (s *sheetScan) cell(tag, body []byte) {
 		}
 		return
 	}
-	i := bytes.Index(body, []byte("<v>"))
+	i := bytes.Index(body, []byte("<v"))
 	if i < 0 {
 		return
 	}
-	v := body[i+3:]
+	v := body[i:]
+	e := bytes.IndexByte(v, '>')
+	if e < 0 || v[e-1] == '/' {
+		return
+	}
+	v = v[e+1:]
 	if z := bytes.Index(v, []byte("</v>")); z >= 0 {
 		v = v[:z]
 	}
@@ -626,7 +669,7 @@ func guard(name string, before, after []byte, known map[uint32][]byte) ([]byte, 
 		}
 		return after, nil
 	}
-	fixed, left, err := storeErrors(after, o, has)
+	fixed, left, err := storeErrors(after, o, has, seen)
 	if err != nil {
 		return nil, err
 	}
