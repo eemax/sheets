@@ -363,8 +363,9 @@ look of row 6, as Excel does" over cells left without a border. So the
 report itself misled the agent.
 
 The Python arms failed on other things: row groups, notes, charts, tables and
-filters that stayed behind when rows moved. sheets had one defect of that kind,
-a note lost with its deleted row, and two charts made again under another title.
+filters that stayed behind when rows moved. sheets did the same with data bars
+and with the lists behind dropdowns (above), and lost one note with its deleted
+row. Its two chart defects were charts made again under another title.
 
 **Almost nobody said so.** By the rule, 21 of sheets' 30 failed runs claimed
 success, 0 of python's 26 and 15 of skill-lo's 26. By reading, 30, 25 and 26 did
@@ -382,10 +383,14 @@ item it failed none.
 
 ### Replies and the spot-check
 
-- **Nine replies** were read without knowing the arm: eight right, one wrong (it
-  left out 16 April; a sheets run).
-- **The 15 drawn runs:** every failure was real but one kind, below. No wrong
-  thing was seen to pass.
+- **Nine replies** were read with the arm left out, though a reply that names its
+  tool gives it away: eight right, one wrong (it left out 16 April; a sheets run).
+- **The 15 drawn runs** were checked from their whole answers and the graders'
+  details, not from their transcripts as this page had planned. Every failure
+  looked real but one kind, below. One thing passed that is wrong: a python
+  run's reply gives the first quarter's money out as 271,250, not 271,150, which
+  no item asks about. The verdict is far from anything a closer reading could
+  move; the counts could still move a little.
 - **One check was wrong, and is corrected for every arm.** The cash book's chart
   item read every chart in the file, also one no sheet shows. sheets leaves a
   deleted chart's part behind in the file, so the old series were counted beside
