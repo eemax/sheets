@@ -622,7 +622,7 @@ func binop(op string, x, y Value) Value {
 		if err != nil {
 			return *err
 		}
-		return str(s + t)
+		return cutText(s+t, "&")
 	case "=", "<>", "<", ">", "<=", ">=":
 		if x.Kind == Error {
 			return x

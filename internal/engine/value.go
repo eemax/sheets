@@ -110,7 +110,7 @@ func toNumber(v Value) (float64, *Value) {
 		}
 		return 0, nil
 	case Text:
-		n, ok, dependent := readNumber(v.Str)
+		n, ok, dependent := valueText(v.Str)
 		switch {
 		case dependent:
 			e := languageDependent(v.Str)

@@ -48,10 +48,9 @@ func (c *ctx) collect(a []Value, all, skipErr bool, fn func(x float64)) *Value {
 					}
 					return true
 				}
-				n, ok := textNumber(x.Str)
-				if !ok {
-					e := errv(ErrValue)
-					bad = &e
+				n, err := toNumber(x)
+				if err != nil {
+					bad = err
 					return false
 				}
 				fn(n)

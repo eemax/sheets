@@ -105,7 +105,7 @@ func init() {
 	reg("EXACT", textFn(2, 2, func(c *ctx, s []string, a []Value) Value { return boolean(s[0] == s[1]) }))
 	// A text above 32,767 characters: CONCATENATE cuts it, as & does; CONCAT
 	// and TEXTJOIN give #CALC!; REPT, REPLACE and SUBSTITUTE #VALUE!.
-	reg("CONCATENATE", textFn(1, -1, func(c *ctx, s []string, a []Value) Value { return cutText(strings.Join(s, "")) }))
+	reg("CONCATENATE", textFn(1, -1, func(c *ctx, s []string, a []Value) Value { return cutText(strings.Join(s, ""), "CONCATENATE") }))
 	reg("CONCAT", &fnSpec{min: 1, max: -1, args: []argKind{aRef}, f: func(c *ctx, a []Value) Value {
 		var b strings.Builder
 		var bad *Value
@@ -412,10 +412,10 @@ func init() {
 }
 
 // cutText is a joined text, cut after 32,767 characters.
-func cutText(s string) Value {
+func cutText(s, by string) Value {
 	at, whole := at16(s, maxText)
 	if !whole {
-		return halfPair("CONCATENATE")
+		return halfPair(by)
 	}
 	return str(s[:at])
 }
