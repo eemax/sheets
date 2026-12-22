@@ -56,6 +56,12 @@ func attachTables(pt *patches, p *pkg, list *[]zipPart, byName map[string]int, s
 			byName[zp.name] = i
 		}
 	}
+	if len(pt.newTables) > 0 {
+		// A sheet copied has the original's relationships, its tables' too.
+		for _, part := range sheets {
+			dropStrayTables(*list, byName, part)
+		}
+	}
 	for _, t := range pt.tables {
 		low := strings.ToLower(t.part)
 		if !pt.newTables[low] {
@@ -110,6 +116,28 @@ func attachTables(pt *patches, p *pkg, list *[]zipPart, byName map[string]int, s
 		*list = append(*list, zipPart{t.part, data})
 	}
 	return nil
+}
+
+// dropStrayTables takes the tables a sheet does not list off its
+// relationships.
+func dropStrayTables(list []zipPart, byName map[string]int, sheet string) {
+	ri, ok := byName[path.Join(path.Dir(sheet), "_rels", path.Base(sheet)+".rels")]
+	si, ok2 := byName[sheet]
+	if !ok || !ok2 || !bytes.Contains(list[ri].data, []byte(tableRel+`"`)) {
+		return
+	}
+	lists := map[string]bool{}
+	for _, el := range tablePartEl.FindAll(tablePartsEl.Find(list[si].data), -1) {
+		if g := anyIDAttr.FindSubmatch(el); g != nil {
+			lists[string(g[1])] = true
+		}
+	}
+	list[ri].data = relEl.ReplaceAllFunc(list[ri].data, func(m []byte) []byte {
+		if tagText(m, " Type") == tableRel && !lists[tagText(m, " Id")] {
+			return nil
+		}
+		return m
+	})
 }
 
 // detachTables takes the tables that went out of one sheet and its

@@ -907,14 +907,32 @@ func (e *Editor) CopyRange(from string, src grid.Range, to string, at grid.Range
 			return res, err
 		}
 	}
-	if what.contents && !o.Values {
+	targets, err := dest(src, at)
+	if err != nil {
+		return res, err
+	}
+	var whole []tableNow // tables copied whole: each copy is one of its own
+	if what.contents && what.formats {
+		for _, t := range e.tablesOn(from) {
+			if within([]grid.Range{t.ref}, src) {
+				whole = append(whole, t)
+			}
+		}
+	} else if what.contents && !o.Values {
 		if err := e.checkTableFormulas(b); err != nil {
 			return res, err
 		}
 	}
-	targets, err := dest(src, at)
-	if err != nil {
-		return res, err
+	for _, t := range whole {
+		if oddTable.Match(t.xml) {
+			return res, fmt.Errorf("Excel table %s is filled from a query or an XML map, which a copy would lose; copy --values", t)
+		}
+		for _, d := range targets {
+			r := grid.Range{R1: d.R1 + t.ref.R1 - src.R1, C1: d.C1 + t.ref.C1 - src.C1, R2: d.R1 + t.ref.R2 - src.R1, C2: d.C1 + t.ref.C2 - src.C1}
+			if err := e.checkTableCells(to, r, ""); err != nil {
+				return res, fmt.Errorf("the copy of Excel table %s is a table too: %w", t, err)
+			}
+		}
 	}
 	var dvs []*excelize.DataValidation
 	var recs []Record
@@ -965,6 +983,15 @@ func (e *Editor) CopyRange(from string, src grid.Range, to string, at grid.Range
 	var noRow []string
 	for _, d := range targets {
 		dr, dc := d.R1-src.R1, d.C1-src.C1
+		names := map[string]string{}
+		for _, t := range whole {
+			names[t.name] = e.copyName(t.name)
+			ren := func(f string) string { return formula.RenameTable(formula.Shift(f, dr, dc), t.name, names[t.name]) }
+			if err := e.copyTable(t, names[t.name], to, dr, dc, ren); err != nil {
+				return res, err
+			}
+			res.Notes = append(res.Notes, fmt.Sprintf("Excel table %s was copied whole: the copy is table %s", t.name, names[t.name]))
+		}
 		if what.formats {
 			if err := e.unmergeIn(to, d); err != nil {
 				return res, err
@@ -977,6 +1004,9 @@ func (e *Editor) CopyRange(from string, src grid.Range, to string, at grid.Range
 			h, text := b.cells[k], ""
 			if h.formula != "" && !o.Values {
 				text = tableNames(tables, formula.Shift(h.formula, dr, dc), from, src.R1+k[0], src.C1+k[1], to, d.R1+k[0], d.C1+k[1])
+				for _, t := range whole {
+					text = formula.RenameTable(text, t.name, names[t.name])
+				}
 			}
 			if err := e.put(to, d.R1+k[0], d.C1+k[1], h, text, what); err != nil {
 				return res, err
@@ -1134,7 +1164,7 @@ func (e *Editor) checkTableFormulas(b *block) error {
 			}
 			for _, t := range tables {
 				if strings.EqualFold(t.name, name) && within([]grid.Range{t.ref}, b.r) {
-					return fmt.Errorf("%s holds the whole of Excel table %s, and its formulas name it (%s holds =%s): Excel makes the copy a table of its own, which sheets does not yet; copy the data rows without the header, or copy --values",
+					return fmt.Errorf("%s holds the whole of Excel table %s, and its formulas name it (%s holds =%s): Excel makes the copy a table of its own, which formulas alone cannot be; copy it with its looks, the data rows without the header, or --values",
 						cliRange(b.sheet, b.r), t, grid.CellName(row, col), h.formula)
 				}
 			}

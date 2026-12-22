@@ -1036,6 +1036,9 @@ func (s *StreamEditor) cellFormats(stylesPart, themePart string) (map[string]*ne
 				}
 				s.typed[cellKey{k, pos[0], pos[1]}] = took
 			}
+			if _, ok := x.textUnder(id, e.v, s.wb.Date1904); ok && !s.laysOut {
+				return fail(errUpgrade) // it is text (see Auto.full)
+			}
 			for _, f := range e.fmts {
 				if id, err = x.typed(id, f, sb.numFmt); err != nil {
 					return fail(err)

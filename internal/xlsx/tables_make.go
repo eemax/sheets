@@ -1057,8 +1057,23 @@ func (e *Editor) RemoveTable(table string) (TableChange, error) {
 	if oddTable.Match(t.xml) {
 		return res, fmt.Errorf("Excel table %s is filled from a query or an XML map; turn it into a range in Excel", t)
 	}
-	if err := checkFilter(t, 0, len(t.columns)-1); err != nil {
+	if err := e.unslicedTable(t); err != nil {
 		return res, err
+	}
+	if filterCol.Match(t.xml) {
+		// Its filter goes, and the rows it hid show again.
+		var shown []string
+		for row := t.ref.R1 + t.headers; row <= t.ref.R2-t.totals; row++ {
+			if v, err := e.f.GetRowVisible(t.sheet, row); err == nil && !v {
+				if err := e.f.SetRowVisible(t.sheet, row, true); err != nil {
+					return res, err
+				}
+				shown = append(shown, strconv.Itoa(row))
+			}
+		}
+		if len(shown) > 0 {
+			res.note("its filter went with it, and rows it hid show again: %s", listOf(shown, 10))
+		}
 	}
 	now, err := e.formulasNow()
 	if err != nil {
@@ -1170,20 +1185,14 @@ func (e *Editor) ResizeTable(table string, r grid.Range) (TableChange, error) {
 	}
 	was, now := t.ref.R2-t.totals, r.R2-t.totals // the last data rows
 	calc := t.calculated()
-	for row := was + 1; row <= r.R2; row++ {
-		if t.totals > 0 && row == t.ref.R2 {
-			continue // the total row itself
-		}
-		for c := r.C1; c <= r.C2; c++ {
-			at := c - t.ref.C1
-			total := t.totals > 0 && row == r.R2
-			fills := at >= 0 && at < len(calc) && calc[at] != "" && row <= now
-			if (total || fills) && e.contentNow(t.sheet, row, c) {
-				why := "a formula of a calculated column"
-				if total {
-					why = "the table's total row"
+	if t.totals > 0 {
+		// Excel moves what stands between the total row and its new place up
+		// into the table, a row; sheets has it moved out of the way first.
+		for row := t.ref.R2 + 1; row <= r.R2; row++ {
+			for c := r.C1; c <= r.C2; c++ {
+				if e.contentNow(t.sheet, row, c) {
+					return res, fmt.Errorf("%s holds a value, and the total row moves down past it: move it first (sheets move), or take the total row off, resize, and put it back", grid.FormatRef(t.sheet, grid.Range{R1: row, C1: c, R2: row, C2: c}))
 				}
-				return res, fmt.Errorf("%s holds a value, where %s would go; move it or clear it first", grid.FormatRef(t.sheet, grid.Range{R1: row, C1: c, R2: row, C2: c}), why)
 			}
 		}
 	}
@@ -1263,6 +1272,24 @@ func (e *Editor) ResizeTable(table string, r grid.Range) (TableChange, error) {
 	old := t.ref
 	heads := make([]string, r.Cols())
 	if t.headers > 0 {
+		// Headers left empty beside one that counts count on: Q1, Q2.
+		prev, err := e.f.GetCellValue(t.sheet, grid.CellName(r.R1, old.C2), excelize.Options{RawCellValue: true})
+		if err != nil {
+			return res, err
+		}
+		for c := old.C2 + 1; c <= r.C2; c++ {
+			next := nextInSeries(prev)
+			if e.contentNow(t.sheet, r.R1, c) {
+				if next, err = e.f.GetCellValue(t.sheet, grid.CellName(r.R1, c)); err != nil {
+					return res, err
+				}
+			} else if next == "" {
+				break
+			} else if err := e.Set(t.sheet, r.R1, c, input.Value{Kind: grid.Text, Text: next}); err != nil {
+				return res, err
+			}
+			prev = next
+		}
 		if heads, err = e.headerTexts(t.sheet, grid.Range{R1: r.R1, C1: r.C1, R2: r.R1, C2: r.C2}, func(c int) bool { return c >= old.C1 && c <= old.C2 }, &res); err != nil {
 			return res, err
 		}
@@ -1300,7 +1327,7 @@ func (e *Editor) ResizeTable(table string, r grid.Range) (TableChange, error) {
 	e.edits++
 
 	// New rows of calculated columns.
-	filled := 0
+	filled, own := 0, []string{}
 	for k, f := range calc {
 		c := old.C1 + k
 		if f == "" || c < r.C1 || c > r.C2 {
@@ -1308,6 +1335,10 @@ func (e *Editor) ResizeTable(table string, r grid.Range) (TableChange, error) {
 		}
 		f = formula.FromFile(f)
 		for row := was + 1; row <= now; row++ {
+			if e.contentNow(t.sheet, row, c) && !(t.totals > 0 && row == old.R2) {
+				own = append(own, grid.CellName(row, c)) // stays, as in Excel
+				continue
+			}
 			if err := e.Set(t.sheet, row, c, input.Value{Formula: formula.Shift(f, row-first, 0)}); err != nil {
 				return res, err
 			}
@@ -1317,6 +1348,9 @@ func (e *Editor) ResizeTable(table string, r grid.Range) (TableChange, error) {
 	if filled > 0 {
 		res.note("%s of its calculated columns filled", countOf(filled, "new cell"))
 	}
+	if len(own) > 0 {
+		res.note("%s kept its own value in a calculated column, as in Excel: %s", countOf(len(own), "cell"), listOf(own, 5))
+	}
 	if now < was {
 		res.note("rows %d:%d are out of it, their cells as they were", now+1, was)
 	}
@@ -1325,4 +1359,61 @@ func (e *Editor) ResizeTable(table string, r grid.Range) (TableChange, error) {
 			map[bool]string{true: "its", false: "their"}[len(dropped) == 1], strings.Join(dropped, ", "))
 	}
 	return res, e.told(i, &res)
+}
+
+var countsUp = regexp.MustCompile(`^(.*?)(\d+)$`)
+
+// inSeries are the lists Excel counts on from, a name or its short form.
+var inSeries = [][]string{
+	{"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"},
+	{"January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"},
+	{"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"},
+	{"Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"},
+	{"Q1", "Q2", "Q3", "Q4"},
+}
+
+// nextInSeries is the header Excel gives a new column beside one that counts
+// (Q1, Units2, Jan); "" beside any other.
+func nextInSeries(h string) string {
+	for _, l := range inSeries {
+		for i, n := range l {
+			if strings.EqualFold(n, h) {
+				return l[(i+1)%len(l)]
+			}
+		}
+	}
+	m := countsUp.FindStringSubmatch(h)
+	if m == nil || len(m[2]) > 15 {
+		return ""
+	}
+	n, _ := strconv.Atoi(m[2])
+	return m[1] + fmt.Sprintf("%0*d", len(m[2]), n+1)
+}
+
+var slicerOf = regexp.MustCompile(`<(?:\w+:)?tableSlicerCache\b[^>]*?\stableId="(\d+)"`)
+
+// unslicedTable refuses to take apart, or copy, a table that slicers filter.
+func (e *Editor) unslicedTable(t tableNow) error {
+	if e.data == nil {
+		return nil
+	}
+	p, _, err := openPkg(e.data)
+	if err != nil {
+		return err
+	}
+	for name := range p.files {
+		if !strings.HasPrefix(name, "xl/slicercaches/") {
+			continue
+		}
+		b, err := p.read(name)
+		if err != nil {
+			return err
+		}
+		for _, m := range slicerOf.FindAllSubmatch(b, -1) {
+			if string(m[1]) == strconv.Itoa(tableNumber(t.xml)) {
+				return fmt.Errorf("Excel table %s has slicers, which sheets does not know how to keep right; take them away in Excel first", t)
+			}
+		}
+	}
+	return nil
 }

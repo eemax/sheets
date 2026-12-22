@@ -409,6 +409,12 @@ func (e *Editor) typedLook(sheet string, row, col int, v input.Value, first bool
 		tc = &typedCell{was: own, took: took, beyond: beyond}
 		e.typed[k] = tc
 	}
+	if text, ok := e.xfsNow().textUnder(id, v, e.wb.Date1904); ok {
+		v = text
+		if err := setText(e.f, sheet, cell, v.Text); err != nil {
+			return err
+		}
+	}
 	if id, err = e.xfsNow().typed(id, v.Fmt, e.withNumFmt); err != nil {
 		return err
 	}

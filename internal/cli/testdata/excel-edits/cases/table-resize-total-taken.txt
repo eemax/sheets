@@ -1,0 +1,6 @@
+# A table with a total row made larger, where a value stands in the total row's new place.
+book: internal/cli/testdata/excel-edits/books/tables.xlsx
+show: tables
+excel: set u to worksheet "U" of wb
+excel: resize (list object 1 of u) range (range "A1:C6" of u)
+sheets: ["table", "resize", "BOOK", "Cost", "A1:C6"]

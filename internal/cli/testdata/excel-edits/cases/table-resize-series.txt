@@ -1,0 +1,44 @@
+# New columns beside headers that count: Q1, Jan, Net, x 09, Units2.
+book: internal/cli/testdata/excel-edits/books/bare.xlsx
+show: tables
+excel: set o to worksheet "Other" of wb
+excel: set value of range "A10" of o to "a"
+excel: set value of range "B10" of o to "Q1"
+excel: set value of range "A11" of o to 1
+excel: set lo to make new list object at o with properties {range object:range "A10:B11" of o}
+excel: resize (list object 1 of o) range (range "A10:D11" of o)
+excel: set value of range "A20" of o to "a"
+excel: set value of range "B20" of o to "Jan"
+excel: set value of range "A21" of o to 1
+excel: set lo to make new list object at o with properties {range object:range "A20:B21" of o}
+excel: resize (list object 2 of o) range (range "A20:D21" of o)
+excel: set value of range "A30" of o to "a"
+excel: set value of range "B30" of o to "Net"
+excel: set value of range "A31" of o to 1
+excel: set lo to make new list object at o with properties {range object:range "A30:B31" of o}
+excel: resize (list object 3 of o) range (range "A30:D31" of o)
+excel: set value of range "A40" of o to "a"
+excel: set value of range "B40" of o to "x 09"
+excel: set value of range "A41" of o to 1
+excel: set lo to make new list object at o with properties {range object:range "A40:B41" of o}
+excel: resize (list object 4 of o) range (range "A40:D41" of o)
+excel: set value of range "A50" of o to "a"
+excel: set value of range "B50" of o to "Units2"
+excel: set value of range "A51" of o to 1
+excel: set lo to make new list object at o with properties {range object:range "A50:B51" of o}
+excel: resize (list object 5 of o) range (range "A50:D51" of o)
+sheets: ["write", "BOOK", "Other!A10", "<", "a\t'Q1\n1\n"]
+sheets: ["table", "add", "BOOK", "Other!A10:B11"]
+sheets: ["table", "resize", "BOOK", "Table1", "A10:D11"]
+sheets: ["write", "BOOK", "Other!A20", "<", "a\t'Jan\n1\n"]
+sheets: ["table", "add", "BOOK", "Other!A20:B21"]
+sheets: ["table", "resize", "BOOK", "Table2", "A20:D21"]
+sheets: ["write", "BOOK", "Other!A30", "<", "a\t'Net\n1\n"]
+sheets: ["table", "add", "BOOK", "Other!A30:B31"]
+sheets: ["table", "resize", "BOOK", "Table3", "A30:D31"]
+sheets: ["write", "BOOK", "Other!A40", "<", "a\t'x 09\n1\n"]
+sheets: ["table", "add", "BOOK", "Other!A40:B41"]
+sheets: ["table", "resize", "BOOK", "Table4", "A40:D41"]
+sheets: ["write", "BOOK", "Other!A50", "<", "a\t'Units2\n1\n"]
+sheets: ["table", "add", "BOOK", "Other!A50:B51"]
+sheets: ["table", "resize", "BOOK", "Table5", "A50:D51"]

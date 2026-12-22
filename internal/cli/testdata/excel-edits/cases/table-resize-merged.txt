@@ -1,0 +1,8 @@
+# A table made larger over merged cells.
+book: internal/cli/testdata/excel-edits/books/tables.xlsx
+show: tables
+excel: set t to worksheet "T" of wb
+excel: merge range "E2:E3" of t
+excel: resize (list object 1 of t) range (range "A1:E4" of t)
+sheets: ["style", "BOOK", "T!E2:E3", "merge"]
+sheets: ["table", "resize", "BOOK", "Sales", "A1:E4"]

@@ -1157,8 +1157,13 @@ func (e *Editor) CopySheet(from, to string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	if s := e.wb.Sheet(from); s != nil && len(s.Tables) > 0 {
-		return nil, fmt.Errorf("cannot copy %q: it holds Excel table %q, which cannot be duplicated", from, s.Tables[0].Name)
+	for _, t := range e.tablesOn(from) {
+		if oddTable.Match(t.xml) {
+			return nil, fmt.Errorf("cannot copy %q: its Excel table %s is filled from a query or an XML map, which the copy would lose", from, t)
+		}
+		if err := e.unslicedTable(t); err != nil {
+			return nil, fmt.Errorf("cannot copy %q: %w", from, err)
+		}
 	}
 	if e.wb.Sheet(to) != nil {
 		return nil, fmt.Errorf("sheet %q already exists", to)
@@ -1230,9 +1235,9 @@ func (e *Editor) CopySheet(from, to string) ([]string, error) {
 		notes = append(notes, fmt.Sprintf("names belonging to %s alone are not copied (%s): formulas on %s using them show #NAME?, or read the workbook's name; sheets name --sheet makes them", grid.QuoteSheet(from), firstFew(own), grid.QuoteSheet(to)))
 	}
 	if s := e.wb.Sheet(from); s != nil {
-		cp := *s
-		cp.Name = to
-		e.wb.Sheets = append(e.wb.Sheets, &cp)
+		cp := s.Clone()
+		cp.Name, cp.Tables = to, nil
+		e.wb.Sheets = append(e.wb.Sheets, cp)
 		e.extent[to] = s.Used()
 	}
 	// What its arrays fill is theirs, as on the original: not in their way.
@@ -1243,7 +1248,8 @@ func (e *Editor) CopySheet(from, to string) ([]string, error) {
 		e.layouts[to] = &cp
 	}
 	e.sheetEdit(from, to, true, nil)
-	return notes, nil
+	of, err := e.copySheetTables(from, to)
+	return append(of, notes...), err
 }
 
 // SetVisible hides or shows a sheet.

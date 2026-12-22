@@ -192,7 +192,16 @@ func runEdit(t *testing.T, e *excel.Edit, answer *excel.EditAnswer) string {
 			said.WriteString("+ " + l + "\n")
 		}
 	}
-	if said.Len() == 0 && !slices.Equal(got, want) {
+	// Excel lists a sheet's tables in an order of its own.
+	cells := func(ls []string) (out []string) {
+		for _, l := range ls {
+			if !strings.HasPrefix(l, "table ") && !strings.HasPrefix(l, "in ") {
+				out = append(out, l)
+			}
+		}
+		return out
+	}
+	if said.Len() == 0 && !slices.Equal(cells(got), cells(want)) {
 		return "the same lines in another order"
 	}
 	return said.String()

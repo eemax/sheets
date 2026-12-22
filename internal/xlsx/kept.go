@@ -184,6 +184,19 @@ func (x *xfs) notShown(sheet string, row, col, id int, v input.Value, date1904 b
 	return k, have.Kind == grid.Percent || have.Kind.IsTemporal()
 }
 
+// textUnder is a value typed with a format of its own as a cell formatted as
+// text (@) takes it: as typed, as text. ok is false for any other.
+func (x *xfs) textUnder(id int, v input.Value, date1904 bool) (input.Value, bool) {
+	if v.Kind != grid.Number || v.Fmt.Kind == grid.General || v.Formula != "" || x.code(id) != "@" {
+		return v, false
+	}
+	k := Kept{Typed: v.Fmt, Num: v.Num, Date1904: date1904}
+	if v.Fmt.Kind.IsTemporal() && grid.SerialToTime(v.Num, date1904).Second() != 0 {
+		k.Typed.Decimals = 1
+	}
+	return input.Value{Kind: grid.Text, Text: strings.TrimSpace(engine.FormatNumber(k.Num, AsTyped(k.Typed), date1904))}, true
+}
+
 // noteOwn notes a value written, for the report, where it came with a
 // format of its own.
 func (e *Editor) noteOwn(k cellKey, v input.Value, id int) {

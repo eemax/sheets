@@ -1,0 +1,6 @@
+# A table made narrower: formulas name the columns that left.
+book: internal/cli/testdata/excel-edits/books/tables.xlsx
+show: tables
+excel: set t to worksheet "T" of wb
+excel: resize (list object 1 of t) range (range "A1:B4" of t)
+sheets: ["table", "resize", "BOOK", "Sales", "A1:B4"]

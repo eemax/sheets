@@ -93,6 +93,12 @@ func (a *Auto) full() (*Editor, error) {
 					if err != nil {
 						return nil, err
 					}
+					if text, ok := e.xfsNow().textUnder(id, c.v, e.wb.Date1904); ok {
+						if err := e.Set(sh.Name, pos[0], pos[1], text); err != nil {
+							return nil, err
+						}
+						continue
+					}
 					e.noteOwn(cellKey{sheet, pos[0], pos[1]}, c.v, id)
 				}
 				if c.blank {

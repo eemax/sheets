@@ -79,8 +79,8 @@ func ExpandTables(f, sheet string, row, col int, tables []Table, array bool) (ou
 			at = 0 // the table has no row here, whatever the number
 		}
 		rg, err := tbl.cells(spec, at)
-		if err == errNoRow {
-			b.WriteString("#VALUE!")
+		if err == errNoRow || err == errNoTotals {
+			b.WriteString(map[bool]string{true: "#VALUE!", false: "#REF!"}[err == errNoRow])
 			changed = true
 			continue
 		}
@@ -132,6 +132,9 @@ func (specError) Error() string { return "structured reference not understood" }
 
 // errNoRow is this row (@) of a table asked for where it has none: #VALUE!.
 var errNoRow = errors.New("the table has no data in this row")
+
+// errNoTotals is the total row of a table that shows none: #REF!.
+var errNoTotals = errors.New("the table has no total row")
 
 // parseSpec reads a structured reference specifier ("[Units]", "[@Units]",
 // "[[#Totals],[Units]]", "[[Units]:[Price]]"): its special items, and column
@@ -226,7 +229,7 @@ func (t *Table) cells(spec string, row int) (grid.Range, error) {
 	if len(rows) == 0 {
 		rows = []string{"#Data"}
 	}
-	rg, noRow := grid.Range{R1: -1}, false
+	rg, noRow, noTotals := grid.Range{R1: -1}, false, false
 	add := func(r1, r2 int) {
 		if rg.R1 < 0 {
 			rg.R1, rg.R2 = r1, r2
@@ -250,7 +253,10 @@ func (t *Table) cells(spec string, row int) (grid.Range, error) {
 			add(t.Ref.R1, t.Ref.R1+t.Headers-1)
 		case "#TOTALS":
 			if t.Totals == 0 {
-				return grid.Range{}, specError{}
+				if len(rows) == 1 {
+					noTotals = true
+				}
+				continue // #REF! alone; with others, nothing more
 			}
 			add(t.Ref.R2-t.Totals+1, t.Ref.R2)
 		case "#THIS ROW":
@@ -277,6 +283,9 @@ func (t *Table) cells(spec string, row int) (grid.Range, error) {
 			return grid.Range{}, specError{} // this row goes with no other
 		}
 		return grid.Range{}, errNoRow
+	}
+	if noTotals {
+		return grid.Range{}, errNoTotals
 	}
 	// Specials must make one block: #Headers with #Totals skips the data.
 	if len(rows) == 2 && strings.EqualFold(rows[0], "#Headers") && strings.EqualFold(rows[1], "#Totals") {
