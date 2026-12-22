@@ -363,7 +363,8 @@ func TestAgainstTableColumnFeatures(t *testing.T) {
 		{[]string{"cols", "insert", "T[New]", "--before", "Price"}, "table column added T[New]"},
 		{[]string{"cols", "delete", "T[Units]"}, "table column removed T[Units]"},
 		// The rules on the column went with it, as with a sheet column removed.
-		{[]string{"cols", "delete", "T[Price]"}, "lost validation S!D5:D9; lost conditional_format S!D5:D9; table column removed T[Price]"},
+		// The chart that drew it draws nothing.
+		{[]string{"cols", "delete", "T[Price]"}, "lost validation S!D5:D9; lost conditional_format S!D5:D9; lost chart Sum!F2; table column removed T[Price]"},
 	} {
 		r, got := toldOf(t, edited(t, before, filepath.Join(dir, "a.xlsx"), c.cmd), before)
 		if got != c.want || r.Summary.FeaturesChanged != 0 {

@@ -1,0 +1,129 @@
+# What desktop Excel is asked, each on before.xlsx as Excel saved it: excel: is AppleScript (wb is the workbook), sheets: sheets' own commands (table-grows: on a book that has the table already).
+
+case: rows-insert
+excel: insert into range (range "3:4" of worksheet "Data" of wb) shift shift down
+excel: insert into range (range "3:3" of worksheet "Fil" of wb) shift shift down
+excel: insert into range (range "1:2" of worksheet "P" of wb) shift shift down
+excel: insert into range (range "1:2" of worksheet "Tab" of wb) shift shift down
+sheets: ["rows","insert","BOOK","Data!3","-n","2"]
+sheets: ["rows","insert","BOOK","Fil!3"]
+sheets: ["rows","insert","BOOK","P!1","-n","2"]
+sheets: ["rows","insert","BOOK","Tab!1","-n","2"]
+
+case: rows-delete
+excel: delete range (range "5:5" of worksheet "Data" of wb) shift shift up
+excel: delete range (range "2:2" of worksheet "Fil" of wb) shift shift up
+excel: delete range (range "1:1" of worksheet "P" of wb) shift shift up
+sheets: ["rows","delete","BOOK","Data!5"]
+sheets: ["rows","delete","BOOK","Fil!2"]
+sheets: ["rows","delete","BOOK","P!1"]
+
+case: rows-delete-break
+excel: delete range (range "6:8" of worksheet "Data" of wb) shift shift up
+sheets: ["rows","delete","BOOK","Data!6:8"]
+
+case: cols-insert
+excel: insert into range (range "B:B" of worksheet "Data" of wb) shift shift to right
+excel: insert into range (range "B:B" of worksheet "Fil" of wb) shift shift to right
+excel: insert into range (range "A:A" of worksheet "P" of wb) shift shift to right
+sheets: ["cols","insert","BOOK","Data!B"]
+sheets: ["cols","insert","BOOK","Fil!B"]
+sheets: ["cols","insert","BOOK","P!A"]
+
+case: cols-delete
+excel: delete range (range "C:C" of worksheet "Data" of wb) shift shift to left
+excel: delete range (range "A:A" of worksheet "Fil" of wb) shift shift to left
+sheets: ["cols","delete","BOOK","Data!C"]
+sheets: ["cols","delete","BOOK","Fil!A"]
+
+case: cols-delete-filtered
+excel: delete range (range "B:B" of worksheet "Fil" of wb) shift shift to left
+sheets: ["cols","delete","BOOK","Fil!B"]
+
+case: filter-header
+excel: delete range (range "1:1" of worksheet "Fil" of wb) shift shift up
+sheets: ["rows","delete","BOOK","Fil!1"]
+
+case: sheet-rename
+excel: set name of worksheet "Data" of wb to "Sales Q1"
+sheets: ["sheet","rename","BOOK","Data","Sales Q1"]
+
+case: sheet-delete
+excel: delete worksheet "Data" of wb
+sheets: ["sheet","delete","BOOK","Data","--force"]
+
+case: pivot-through
+excel: insert into range (range "5:5" of worksheet "P" of wb) shift shift down
+excel: delete range (range "5:5" of worksheet "P" of wb) shift shift up
+
+case: ledger-insert-top
+excel: insert into range (range "4:4" of worksheet "Led" of wb) shift shift down
+sheets: ["rows","insert","BOOK","Led!4"]
+
+case: ledger-delete-top
+excel: delete range (range "4:4" of worksheet "Led" of wb) shift shift up
+sheets: ["rows","delete","BOOK","Led!4"]
+
+case: ledger-insert-middle
+excel: insert into range (range "6:6" of worksheet "Led" of wb) shift shift down
+sheets: ["rows","insert","BOOK","Led!6"]
+
+case: name-table-column
+excel: make new named item at wb with properties {name:"Ws", references:"=Tb[W]"}
+sheets: ["name","BOOK","Tb[W]","Ws"]
+
+case: name-into-parameter
+excel: set name of named item "Rate" of wb to "x"
+
+case: slicer-column
+excel: delete range (range "B:B" of worksheet "Tab" of wb) shift shift to left
+
+case: more-data-table
+excel: insert into range (range "14:14" of worksheet "Data" of wb) shift shift down
+excel: delete range (range "14:14" of worksheet "Data" of wb) shift shift up
+excel: insert into range (range "M:M" of worksheet "Data" of wb) shift shift to right
+excel: delete range (range "M13:M14" of worksheet "Data" of wb) shift shift up
+
+case: more-data-table-input
+excel: delete range (range "5:5" of worksheet "Data" of wb) shift shift up
+sheets: ["rows","delete","BOOK","Data!5"]
+
+case: more-rows
+excel: insert into range (range "3:4" of worksheet "Data" of wb) shift shift down
+excel: insert into range (range "3:3" of worksheet "Tab" of wb) shift shift down
+sheets: ["rows","insert","BOOK","Data!3","-n","2"]
+sheets: ["rows","insert","BOOK","Tab!3"]
+
+case: more-cols-delete
+excel: delete range (range "C:C" of worksheet "Data" of wb) shift shift to left
+sheets: ["cols","delete","BOOK","Data!C"]
+
+case: more-sorted-column
+excel: delete range (range "C:C" of worksheet "Tab" of wb) shift shift to left
+excel: delete range (range "C:C" of worksheet "Fil" of wb) shift shift to left
+sheets: ["cols","delete","BOOK","Tab!C"]
+sheets: ["cols","delete","BOOK","Fil!C"]
+
+case: more-table-column
+excel: insert into range (range "C1:C10" of worksheet "Tab" of wb) shift shift to right
+sheets: ["cols","insert","BOOK","Tb[New]","--before","W"]
+
+case: more-table-column-gone
+excel: delete range (range "D1:D10" of worksheet "Tab" of wb) shift shift to left
+sheets: ["cols","delete","BOOK","Tb[X]"]
+
+case: more-sheet-rename
+excel: set name of worksheet "Data" of wb to "Q1 '26"
+sheets: ["sheet","rename","BOOK","Data","Q1 '26"]
+
+case: more-consolidated
+excel: insert into range (range "1:1" of worksheet "Other" of wb) shift shift down
+excel: set name of worksheet "Other" of wb to "Else"
+sheets: ["rows","insert","BOOK","Other!1"]
+sheets: ["sheet","rename","BOOK","Other","Else"]
+
+case: table-grows
+excel: make new list object at worksheet "Data" of wb with properties {range object:range "A1:D10" of worksheet "Data" of wb}
+excel: set value of range "A11" of worksheet "Data" of wb to "r"
+excel: if (get address of range object of list object 1 of worksheet "Data" of wb) does not contain "11" then resize (list object 1 of worksheet "Data" of wb) range (range "A1:D11" of worksheet "Data" of wb)
+sheets: ["set","BOOK","Data!A11","r"]

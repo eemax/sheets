@@ -7,6 +7,7 @@ package diff
 import (
 	"fmt"
 	"hash/fnv"
+	"maps"
 	"math"
 	"regexp"
 	"slices"
@@ -351,27 +352,128 @@ func matchSheets(a, b *grid.Workbook) (matchA map[*grid.Sheet]*grid.Sheet, oneSh
 	}
 	// Renamed sheets: an unmatched old sheet whose rows mostly reappear in
 	// an unmatched new one.
-	for _, sa := range a.Sheets {
-		if matchA[sa] != nil {
-			continue
-		}
-		best, score, samePlace := (*grid.Sheet)(nil), 0.0, false
-		for _, sb := range b.Sheets {
-			if usedB[sb] {
+	likely := func(_, _ *grid.Sheet) bool { return true }
+	pair := func(asA, asB func(string) string) (any bool) {
+		for _, sa := range a.Sheets {
+			if matchA[sa] != nil {
 				continue
 			}
-			if sc := rowOverlap(a, sa, b, sb); sc > score {
-				best, score = sb, sc
-				samePlace = indexOf(a, sa) == indexOf(b, sb)
+			best, score, samePlace := (*grid.Sheet)(nil), 0.0, false
+			for _, sb := range b.Sheets {
+				if usedB[sb] || !likely(sa, sb) {
+					continue
+				}
+				if sc := rowOverlap(side{wb: a, s: sa, rewrite: asA}, side{wb: b, s: sb, rewrite: asB}); sc > score {
+					best, score = sb, sc
+					samePlace = indexOf(a, sa) == indexOf(b, sb)
+				}
+			}
+			// Most rows in common; half will do for a sheet in the same place.
+			if best != nil && (score >= 0.8 || samePlace && score >= 0.5) {
+				matchA[sa] = best
+				usedB[best] = true
+				any = true
 			}
 		}
-		// Most rows in common; half will do for a sheet in the same place.
-		if best != nil && (score >= 0.8 || samePlace && score >= 0.5) {
-			matchA[sa] = best
-			usedB[best] = true
+		return any
+	}
+	left := func() (old, now []string) {
+		for _, s := range a.Sheets {
+			if matchA[s] == nil {
+				old = append(old, s.Name)
+			}
+		}
+		for _, s := range b.Sheets {
+			if !usedB[s] {
+				now = append(now, s.Name)
+			}
+		}
+		return old, now
+	}
+	if old, now := left(); len(old) == 0 || len(now) == 0 {
+		return matchA, oneSheet
+	}
+	pair(nil, nil)
+	// A sheet renamed renames itself in the formulas that read it: those of
+	// another sheet renamed are the same once the sheets known by now have
+	// their new names in them, and then once every sheet still unpaired is
+	// just one of those (two renamed that read each other).
+	for known := true; known; {
+		old, now := left()
+		if len(old) == 0 || len(now) == 0 {
+			return matchA, oneSheet
+		}
+		known = pair(func(f string) string {
+			for sa, sb := range matchA {
+				if !strings.EqualFold(sa.Name, sb.Name) {
+					f = formula.RenameSheet(f, sa.Name, sb.Name)
+				}
+			}
+			return f
+		}, nil)
+	}
+	old, now := left()
+	any := func(names []string) func(string) string {
+		return func(f string) string {
+			for _, n := range names {
+				f = formula.RenameSheet(f, n, "\u00a7")
+			}
+			return f
 		}
 	}
+	known := func(f string) string {
+		for sa, sb := range matchA {
+			if !strings.EqualFold(sa.Name, sb.Name) {
+				f = formula.RenameSheet(f, sa.Name, sb.Name)
+			}
+		}
+		return any(old)(f)
+	}
+	pair(known, any(now))
+	// Rows or columns that came or went on a sheet paired by now moved what
+	// these read of it: then they pair whatever rows (or columns) they read,
+	// when they say the same. A sheet put in another's place has its own text.
+	rows, cols := false, false
+	for sa, sb := range matchA {
+		ua, ub := sa.Used(), sb.Used()
+		rows, cols = rows || ua.R2 != ub.R2, cols || ua.C2 != ub.C2
+	}
+	if !rows && !cols {
+		return matchA, oneSheet
+	}
+	bare := func(f string) string {
+		return cellAddress.ReplaceAllStringFunc(f, func(ref string) string {
+			g := cellAddress.FindStringSubmatch(ref)
+			if cols {
+				g[1] = "\u00a7"
+			}
+			if rows {
+				g[2] = "\u00a7"
+			}
+			return g[1] + g[2]
+		})
+	}
+	likely = sameText
+	pair(func(f string) string { return bare(known(f)) }, func(f string) string { return bare(any(now)(f)) })
 	return matchA, oneSheet
+}
+
+var cellAddress = regexp.MustCompile(`(\$?\b[A-Z]{1,3})(\$?[0-9]+)\b`)
+
+// sameText tells whether two sheets have the same text typed into them, and
+// some of it.
+func sameText(a, b *grid.Sheet) bool {
+	texts := func(s *grid.Sheet) map[string]bool {
+		out := map[string]bool{}
+		s.Each(s.Used(), func(_, _ int, c *grid.Cell) {
+			if c.Formula == "" && c.Kind == grid.Text {
+				out[c.Text] = true
+			}
+		})
+		return out
+	}
+	ta, tb := texts(a), texts(b)
+	return len(ta) > 0 && maps.Equal(ta, tb)
 }
 
 func indexOf(wb *grid.Workbook, s *grid.Sheet) int {
@@ -593,12 +695,13 @@ func alike(A side, ra, ca int, B side, rb, cb int) bool {
 // rowOverlap is the share of rows two sheets have in common, for spotting
 // a renamed sheet. Rows are compared by their contents regardless of
 // column, so a column inserted at the same time does not hide the match.
-func rowOverlap(wa *grid.Workbook, sa *grid.Sheet, wb *grid.Workbook, sb *grid.Sheet) float64 {
-	ua, ub := sa.Used(), sb.Used()
+func rowOverlap(A, B side) float64 {
+	ua, ub := A.s.Used(), B.s.Used()
 	if ua.Empty() || ub.Empty() {
 		return 0
 	}
 	rows := func(x side, u grid.Range) map[uint64]int {
+		x.rewritten = map[[2]int]string{}
 		m := map[uint64]int{}
 		for r := u.R1; r <= u.R2; r++ {
 			var parts []string
@@ -615,7 +718,7 @@ func rowOverlap(wa *grid.Workbook, sa *grid.Sheet, wb *grid.Workbook, sb *grid.S
 		}
 		return m
 	}
-	ma, mb := rows(side{wb: wa, s: sa}, ua), rows(side{wb: wb, s: sb}, ub)
+	ma, mb := rows(A, ua), rows(B, ub)
 	common, na, nb := 0, 0, 0
 	for h, n := range ma {
 		common += min(n, mb[h])

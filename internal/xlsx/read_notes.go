@@ -26,6 +26,9 @@ type sheetParts struct {
 	drawing  string
 	comments string            // the notes part
 	threads  string            // the threadedComments part
+	pivots   []string          // its pivot tables' parts
+	slicers  []string          // its slicers' parts
+	controls map[string]string // control relationship id → its properties' part
 	links    map[string]string // hyperlink relationship id → address
 }
 
@@ -238,6 +241,15 @@ func (p *pkg) sheetParts(sheetPart string) sheetParts {
 			out.comments = r.Target
 		case strings.HasSuffix(r.Type, "/threadedComment"):
 			out.threads = r.Target
+		case strings.HasSuffix(r.Type, "/pivotTable"):
+			out.pivots = append(out.pivots, r.Target)
+		case strings.HasSuffix(r.Type, "/slicer"):
+			out.slicers = append(out.slicers, r.Target)
+		case strings.HasSuffix(r.Type, "/ctrlProp"):
+			if out.controls == nil {
+				out.controls = map[string]string{}
+			}
+			out.controls[r.ID] = r.Target
 		case strings.HasSuffix(r.Type, "/hyperlink"):
 			out.links[r.ID] = r.Target
 		case strings.HasSuffix(r.Type, "/table"):

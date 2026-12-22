@@ -80,6 +80,9 @@ type Editor struct {
 	// brokenArrays are legacy array formulas a write into their range
 	// broke: their results are not stored.
 	brokenArrays []cellKey
+	// whatIfGone are the what-if data tables cleared, by their sheet and
+	// cells as read (see whatIfOn).
+	whatIfGone map[string][]grid.Range
 	// dropped notes, after saving, why a formula got no stored result,
 	// or what its error means.
 	dropped map[cellKey]string
@@ -140,7 +143,7 @@ func OpenEditor(path string, create bool) (*Editor, error) {
 	data, err := readFile(path)
 	if err == nil {
 		// Notes parts named as excelize expects them (see notes_parts.go).
-		data, err = normalizeNotes(withStyles(data))
+		data, err = normalizeNotes(usualSheets(withStyles(data)))
 	}
 	switch {
 	case err == nil:
@@ -152,6 +155,7 @@ func OpenEditor(path string, create bool) (*Editor, error) {
 			return nil, fmt.Errorf("%s: %w", path, err)
 		}
 		e.patches.noteAdvanced(e.wb)
+		e.startFollowing(data)
 		for _, name := range slices.Sorted(maps.Keys(e.layouts)) {
 			l := e.layouts[name]
 			e.hasDrawings[name] = l.drawing
@@ -785,6 +789,10 @@ func (e *Editor) leaveLegacy(sheet string, row, col int) error {
 		return partOfArray(grid.FormatRef(sheet, grid.Range{R1: row, C1: col, R2: row, C2: col})+" lies inside", sheet, rg,
 			"write its first cell, "+grid.CellName(rg.R1, rg.C1)+", or clear the whole of "+rg.String()+" first")
 	}
+	at := grid.Range{R1: row, C1: col, R2: row, C2: col}
+	if rg, ok := e.whatIfIn(sheet, at); ok {
+		return partOfWhatIf(grid.FormatRef(sheet, at)+" lies inside", sheet, rg, "clear the whole of "+rg.String()+" first")
+	}
 	return nil
 }
 
@@ -813,7 +821,7 @@ func (e *Editor) checkArrays(sheet string, r grid.Range, verb string, whole func
 			}
 		}
 	}
-	return nil
+	return e.checkWhatIf(sheet, r, verb)
 }
 
 // dropArrays forgets the legacy array formulas a range takes in whole
@@ -826,6 +834,7 @@ func (e *Editor) dropArrays(sheet string, r grid.Range) {
 			delete(arrays, at)
 		}
 	}
+	e.dropWhatIf(sheet, r)
 }
 
 // cutsArray refuses an insert or delete of rows (or columns) that cuts

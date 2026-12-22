@@ -109,7 +109,9 @@ func (s *StreamEditor) render() ([]byte, error) {
 
 	partSheet := map[string]string{} // part → sheet
 	for name, part := range s.parts {
-		partSheet[part] = name
+		if s.wb.Sheet(name) != nil { // else a chart sheet, which has no cells
+			partSheet[part] = name
+		}
 	}
 	moved := map[string]bool{} // lower-cased sheets whose rows moved
 	for _, op := range s.ops {
@@ -166,6 +168,11 @@ func (s *StreamEditor) render() ([]byte, error) {
 		}
 	}
 
+	homes := map[string]string{}
+	if len(s.ops) > 0 {
+		homes = s.p.partHomes(s.parts)
+	}
+
 	valueParts, err := s.p.valueParts(false)
 	if err != nil {
 		return nil, err
@@ -212,6 +219,7 @@ func (s *StreamEditor) render() ([]byte, error) {
 				}
 			}
 			if rewrite {
+				job.follow = s.follower(sheet)
 				job.rewrite = func(f string) string { return s.rewrite(f, sheet) }
 			}
 			if rowsMoved || s.extends(sheet) {
@@ -295,6 +303,20 @@ func (s *StreamEditor) render() ([]byte, error) {
 		case !hasCustom && name == "_rels/.rels":
 			change = addCustomRel
 		}
+		if len(s.ops) > 0 && followsPart(name) {
+			and, w := change, s.follower(homes[lower])
+			change = func(b []byte) []byte {
+				if lower == liveData {
+					if wb, err := s.p.read(s.wbPath); err == nil {
+						return w.liveCells(b, wb)
+					}
+				}
+				if b = w.part(name, b, true); and != nil {
+					b = and(b)
+				}
+				return b
+			}
+		}
 		if chain != "" && (lower == contentTypes || lower == chainRels) {
 			and := change
 			change = func(b []byte) []byte {
@@ -310,7 +332,11 @@ func (s *StreamEditor) render() ([]byte, error) {
 			}
 			continue
 		}
-		if b, err = s.p.read(name); err != nil {
+		read := s.p.read
+		if change == nil { // copied as it is, and hashed so
+			read = s.p.raw
+		}
+		if b, err = read(name); err != nil {
 			return nil, err
 		}
 		if change != nil {
@@ -664,21 +690,8 @@ func tablePartNow(t tableSource, rewrites []func(string) string) ([]byte, bool) 
 		return nil, false
 	}
 	rewrites = rewrites[t.from:]
-	failed := false
-	data := refAttr.ReplaceAllFunc(t.xml, func(m []byte) []byte {
-		sub := refAttr.FindSubmatch(m)
-		rg, err := grid.ParseRange(string(sub[2]))
-		if err != nil {
-			return m
-		}
-		_, moved, ok := locate(t.sheet, rg, rewrites)
-		if !ok {
-			failed = true
-			return m
-		}
-		return []byte(string(sub[1]) + moved.String() + string(sub[3]))
-	})
-	if failed {
+	data, ok := t.partMoved(rewrites)
+	if !ok {
 		return nil, false
 	}
 	if tn.totals == 0 && t.totals > 0 {
@@ -1115,4 +1128,14 @@ func (s *StreamEditor) filterGone(sheet string, r grid.Range) bool {
 		r = x
 	}
 	return false
+}
+
+// follower brings a sheet's parts, or with "" those of none, up to the rows
+// as they are now.
+func (s *StreamEditor) follower(sheet string) *follower {
+	w := &follower{home: sheet}
+	for _, op := range s.ops {
+		w.add(followStep{refs: op.ranges, cells: func(f string) string { return op.moved(f, "") }, lines: op.kind != 'x'})
+	}
+	return w
 }

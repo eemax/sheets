@@ -78,7 +78,9 @@
   showed before: an error the edit reached is counted and marked
   `no result stored before`); formulas whose result sheets cannot
   know now (`unknown:`, by reason); charts, validations, conditional
-  formats, shapes, pictures, names and tables lost (`lost:`); the
+  formats, shapes, pictures, names, tables, sparklines, notes, links,
+  filters, slicers, pivot tables, page breaks, protected ranges and
+  scenarios lost (`lost:`), one left reading `#REF!` among them; the
   validations and conditional formats the command replaced on the same
   cells with another of their kind, a dropdown's items or a bound edited,
   or the cells a rule reads (a dropdown pointed at another range, a

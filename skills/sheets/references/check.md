@@ -124,8 +124,11 @@
     it as its cause; the cells that read it and hold what they held are
     listed with it (`held` in `--json`), not as unknown;
   - `features_lost`: charts (on a chart sheet too), validations,
-    conditional formats, shapes, pictures, names and tables the old
-    version had (openpyxl drops shapes, a chart grouped with a shape, and
+    conditional formats, shapes, pictures, names, tables, sparklines,
+    notes, links, filters, slicers, pivot tables, page breaks, protected
+    ranges and scenarios the old
+    version had, and ones whose cells were deleted from under them, now
+    reading `#REF!` (openpyxl drops shapes, a chart grouped with a shape, and
     validations in Excel 2010's extension list, such as a list read from
     another sheet). A feature is kept only by one of its kind and identity
     in the new version: a validation or conditional format of the same
@@ -155,6 +158,22 @@
     Excel table renamed (the same columns, on the same sheet) is followed,
     not lost: the formulas that read it by name, which Excel rewrites, are
     no changes (`structure` says `table renamed`);
+    Also in `features_changed`: a rule that covers fewer cells or other
+    ones than the rows and columns moved account for, and a chart, sparkline
+    or shape that reads other cells;
+  - `fewer`: what else a file holds (merged cells, frozen panes, tab colors,
+    hidden and grouped rows and columns, hidden sheets, gridlines, headings
+    or zeros turned off, right to left, print areas and titles, page setup,
+    protection, iterative or manual calculation, macros, a kind sheets has
+    no name for) is counted, not compared. This says what there is less of
+    (`merged cells 3 → 2 (Sales)`), and
+    the head line that there is
+    (`0 features lost (fewer of 1 other kind, below)`); it sets no exit 1,
+    so look whether it was meant. Not looked at: column widths, row
+    heights, zoom, what is selected or scrolled to, page break preview, the
+    window, the theme, the look of cells (fonts, fills, borders), iteration
+    limits, printer settings, phonetic guides, old programs' compatibility
+    settings, document properties;
   - `formats` (in the text and `--json`; it sets no exit 1): new cells
     whose number format is not their column's, a run at a time, and new
     rows that look like the header;

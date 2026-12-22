@@ -386,8 +386,8 @@ func compareFeaturesAcross(before, after []xlsx.Feature, renamed, tables map[str
 			}, true
 		}
 		if pass == 0 {
-			p := moved(f, home)
-			return head + sheet + "\x00" + p, nil, p != ""
+			on, p := movedTo(f, home)
+			return head + on + "\x00" + p, nil, p != ""
 		}
 		return head + sheet + "\x00" + strings.ToLower(f.What), nil, true
 	}
@@ -474,6 +474,58 @@ func compareFeaturesAcross(before, after []xlsx.Feature, renamed, tables map[str
 			}
 		}
 	}
+	// What was found again, compared (see followed).
+	broken := map[int]xlsx.Feature{}
+	var growth *tableGrowth
+	tg := func() *tableGrowth {
+		if growth == nil {
+			growth = newTableGrowth(before, after, tables, nowOf, shift)
+		}
+		return growth
+	}
+	found := func(i, j, pass int) {
+		f := before[i]
+		home, _ := nowOf(f)
+		at := ""
+		if ruled(f) {
+			_, at = movedTo(f, home)
+		}
+		pieces := func() (string, bool) {
+			var out []string
+			n := 0
+			like := func(g xlsx.Feature) bool {
+				return g.Kind == f.Kind && g.Type == f.Type && ruleKey(g.Rule) == ruleKey(f.Rule)
+			}
+			for k, g := range after {
+				if !like(g) {
+					continue
+				}
+				n += cellsOf(rangesIn(g.Where))
+				if k != j && g.Sheet == after[j].Sheet {
+					out = append(out, g.Where)
+				}
+			}
+			for _, b := range before {
+				if like(b) {
+					n -= cellsOf(rangesIn(b.Where))
+				}
+			}
+			return strings.Join(out, " "), n == 0
+		}
+		gone, c := followed(f, after[j], home, at, shift, tg, pieces, across)
+		switch {
+		case gone:
+			broken[i] = after[j]
+		case pass >= 2 && ruled(f):
+			// The same rule reading other cells than the rows and columns
+			// added and removed put it on (a dropdown pointed at another
+			// list, a formula testing another column, a threshold cell
+			// changed): the rule edited.
+			changed = append(changed, ruleReads(f, after[j], home, shift))
+		case c != nil:
+			changed = append(changed, *c)
+		}
+	}
 	for pass := 0; pass < 4; pass++ {
 		if pass == 2 {
 			grew(true)
@@ -486,14 +538,7 @@ func compareFeaturesAcross(before, after []xlsx.Feature, renamed, tables map[str
 			if kept[i] = j >= 0; !kept[i] {
 				continue
 			}
-			if pass >= 2 && ruled(f) {
-				// The same rule reading other cells than the rows and columns
-				// added and removed put it on (a dropdown pointed at another
-				// list, a formula testing another column, a threshold cell
-				// changed): the rule edited.
-				home, _ := nowOf(f)
-				changed = append(changed, ruleReads(f, after[j], home, shift))
-			}
+			found(i, j, pass)
 		}
 	}
 	grew(false)
@@ -508,7 +553,12 @@ func compareFeaturesAcross(before, after []xlsx.Feature, renamed, tables map[str
 			byPlace[k] = append(byPlace[k], i)
 		}
 	}
-	edit := func(f, g xlsx.Feature) {
+	edit := func(i, j int) {
+		f, g := before[i], after[j]
+		if lostRefs(g) > lostRefs(f)-f.Broke {
+			broken[i] = g
+			return
+		}
 		changed = append(changed, changedFeature{Kind: f.Kind, Where: grid.QuoteSheet(g.Sheet) + "!" + g.Where, What: g.What, Before: ruleText(f), After: ruleText(g)})
 	}
 	for _, sameType := range []bool{true, false} {
@@ -532,7 +582,7 @@ func compareFeaturesAcross(before, after []xlsx.Feature, renamed, tables map[str
 				if len(here) > closestMax {
 					// Too many on the cells to tell the closest of each: the first.
 					used[j], kept[i] = true, true
-					edit(f, g)
+					edit(i, j)
 					break
 				}
 				pairs = append(pairs, pair{i, j, textApart(ruleText(f), ruleText(g))})
@@ -544,7 +594,7 @@ func compareFeaturesAcross(before, after []xlsx.Feature, renamed, tables map[str
 				continue
 			}
 			used[q.j], kept[q.i] = true, true
-			edit(before[q.i], after[q.j])
+			edit(q.i, q.j)
 		}
 	}
 	if changed == nil {
@@ -570,8 +620,17 @@ func compareFeaturesAcross(before, after []xlsx.Feature, renamed, tables map[str
 	}
 	var out []lostFeature
 	for i, f := range before {
-		if kept[i] {
+		now, gone := broken[i]
+		if kept[i] && !gone {
 			continue
+		}
+		if home, ok := nowOf(f); !gone && f.WithCells() {
+			if !ok && f.Kind != xlsx.FeatureSparkline && f.Kind != xlsx.FeaturePivot && f.Kind != xlsx.FeatureScenario {
+				continue // went with its sheet, as the cells did
+			}
+			if ok && f.Where != "" && moved(f, home) == "" {
+				continue // with its cells
+			}
 		}
 		where, what := f.Where, f.What // a name of the workbook
 		if f.Sheet != "" {
@@ -584,6 +643,9 @@ func compareFeaturesAcross(before, after []xlsx.Feature, renamed, tables map[str
 			// Which rule it was (its operator and values), where several of a kind
 			// were on the cells.
 			what = strings.TrimSpace(what + ": " + ruleText(f))
+		}
+		if gone {
+			what = strings.TrimSpace(what + " is there, but broken: " + followedText(now))
 		}
 		out = append(out, lostFeature{Kind: f.Kind, Where: where, What: what})
 	}

@@ -20,8 +20,8 @@ import (
 
 // Feature is one thing a workbook carries besides its cells.
 type Feature struct {
-	// Kind is chart, validation, conditional_format, shape, picture, name
-	// or table.
+	// Kind is chart, validation, conditional_format, shape, picture, name,
+	// table, or one of those of features_more.go.
 	Kind string `json:"kind"`
 	// Sheet is the sheet it is on; for a name, the sheet it is scoped to
 	// ("" for the workbook).
@@ -45,8 +45,13 @@ type Feature struct {
 	// it keeps); for a table, its column names, joined by "|".
 	Rule string `json:"rule,omitempty"`
 	// Series are a chart's data, one reference to the values of each
-	// series (Data!$B$2:$B$6).
+	// series (Data!$B$2:$B$6), or what a sparkline draws or a shape shows.
 	Series []string `json:"series,omitempty"`
+	// Labels are the names and categories of a chart's series.
+	Labels []string `json:"-"`
+	// Broke is how many of its references a replay of the edits left as
+	// #REF! (see check --against), which it did not have as opened.
+	Broke int `json:"-"`
 }
 
 // Feature kinds.
@@ -175,12 +180,16 @@ func features(data []byte, maxRules int) ([]Feature, int, error) {
 		if maxRules >= 0 {
 			total += countRules(head) + countRules(tail)
 		}
+		outside := append(append(make([]byte, 0, len(head)+len(tail)), head...), usualPrefixes(startOf(head), tail)...)
 		if maxRules < 0 || total <= maxRules {
-			out = append(out, sheetRules(s.Name, append(append(make([]byte, 0, len(head)+len(tail)), head...), tail...))...)
+			out = append(out, sheetRules(s.Name, outside)...)
 		}
 		parts := p.sheetParts(rel.Target)
+		out = append(out, p.moreFeatures(s.Name, outside, parts)...)
 		if parts.drawing != "" {
-			out = append(out, p.drawn(s.Name, parts.drawing)...)
+			drawn := p.drawn(s.Name, parts.drawing)
+			p.linkControls(drawn, outside, parts)
+			out = append(out, drawn...)
 		}
 		for _, t := range parts.tables {
 			out = append(out, Feature{Kind: FeatureTable, Sheet: s.Name, Where: t.ref.String(), What: t.name, Rule: strings.Join(tableColumns(t.xml), "|")})
@@ -408,6 +417,7 @@ func (p *pkg) drawn(sheet, drawingPart string) []Feature {
 		inFrom          bool
 		in, col, row    string
 		kind, name      string
+		shows           string // the cell a shape's text is
 		member, isChart bool
 		depth, at       int
 	)
@@ -439,6 +449,7 @@ func (p *pkg) drawn(sheet, drawingPart string) []Feature {
 			case "sp", "cxnSp", "pic", "graphicFrame", "contentPart":
 				if !member {
 					member, kind, name, isChart, at = true, t.Name.Local, "", false, depth
+					shows = strings.TrimPrefix(attr(t, "textlink"), "=")
 				}
 			case "cNvPr":
 				if member && name == "" {
@@ -466,13 +477,18 @@ func (p *pkg) drawn(sheet, drawingPart string) []Feature {
 						f.Type = c.Type
 						for _, sr := range c.Shown().Series {
 							f.Series = append(f.Series, sr.Values)
+							f.Labels = append(f.Labels, sr.Name, sr.Categories)
 						}
 					}
 					out = append(out, f)
 				case kind == "pic":
 					out = append(out, Feature{Kind: FeaturePicture, Sheet: sheet, Where: w, What: name})
 				default:
-					out = append(out, Feature{Kind: FeatureShape, Sheet: sheet, Where: w, What: name})
+					f := Feature{Kind: FeatureShape, Sheet: sheet, Where: w, What: name}
+					if shows != "" {
+						f.Series = []string{shows}
+					}
+					out = append(out, f)
 				}
 			}
 			depth--

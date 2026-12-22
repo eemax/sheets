@@ -150,6 +150,12 @@ func RenameClash(f, home, from, to string, mine NameIn) string {
 	}
 	ts := lex(f)
 	bound := parameterUses(ts, to)
+	// A name's own formula has its parameters as the file stores them
+	// (_xlpm.x). Excel tells them from a name x by that; nobody who reads
+	// LET(x,2,x*x) can.
+	for i := range parameterUses(ts, xlpm+to) {
+		bound[i] = true
+	}
 	at := nameUses(ts, home, from, mine)
 	// Between two words that could be columns, a : makes them so.
 	now := slices.Clone(ts)

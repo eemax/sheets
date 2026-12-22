@@ -1,0 +1,55 @@
+# Recorded by scripts/oracle.sh record-follow. Never edit it by hand.
+sum	17c4fe03353ae3fa086fa3c8579eddefaf8291ad3de7b8d6b883f58bac79aa86
+desktop	desktop Excel for Mac; 16.118 (build 1214); macOS en_US@rg=sezzzz, separators .,, currency $; 2026-12-22
+asked	5c1fbdf6a44987098ad4d723923c64b5544bd438caaa79331294a40e0556f0c1
+after
+(workbook) name _xlnm._FilterDatabase Fil!$A$1:$E$10
+(workbook) name Calc _xlfn.LET(_xlpm.x,2,_xlpm.x*Rate)
+(workbook) name Nc Data!$D$5
+(workbook) name Rate Data!$D$3
+(workbook) name Slicer_Region #N/A
+Data protectedRange sqref C7:C8
+Data inputCells r C5
+Data brk id 5
+Data brk id 3
+Data cellWatch r D5
+Data ignoredError sqref D4:E5
+Data sparkline f Data!C3:E3
+Data sparkline sqref G3
+Data sparkline f Data!C5:E5
+Data sparkline sqref G5
+Data formControlPr fmlaLink $D$5
+Data ClientData FmlaLink $D$5
+Data sp textlink $D$5
+Data anchor oneCellAnchor "OneCell" c8,r11
+Data anchor twoCellAnchor "Linked" c8,r1,c10,r7
+Data anchor twoCellAnchor absolute "Fixed" c7,r17,c9,r20
+Data anchor twoCellAnchor "InRow" c12,r4,c14,r4
+Data anchor twoCellAnchor "Tall" c12,r1,c14,r9
+Data anchor twoCellAnchor "Chart 7" c8,r24,c15,r38
+Data anchor twoCellAnchor "Check Box 1" c14,r1,c16,r4
+Data strRef f Data!$D$1
+Data strRef f Data!$A$2:$A$10
+Data numRef f Data!$D$2:$D$10
+Other hyperlink ref A1
+Other hyperlink location Data!C5
+Other sparkline f Data!D2:D10
+Other sparkline sqref B2
+Other formControlPr fmlaLink Data!$D$5
+Other ClientData FmlaLink Data!$D$5
+Other sp textlink Data!$D$5
+Other anchor twoCellAnchor "LinkedAway" c3,r1,c5,r4
+Other anchor twoCellAnchor "Spinner 1" c3,r7,c5,r10
+Fil autoFilter ref A1:E10
+Fil filterColumn colId 2
+P location ref C4:D7
+P worksheetSource ref A1:E10
+P worksheetSource sheet Data
+Led table ref A3:C7
+Led autoFilter ref A3:C7
+Led tableColumn calculatedColumnFormula N(C3)+B4
+Tab table ref A1:D10
+Tab autoFilter ref A1:D10
+Tab anchor twoCellAnchor "Region" c6,r1,c9,r11
+(workbook) tableSlicerCache tableId 2
+(workbook) tableSlicerCache column 2

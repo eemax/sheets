@@ -130,7 +130,12 @@ look like no cell (ABC123, R1C1). Upper and lower case are the same.`,
 
 // nameTarget is what a name is to refer to: cells given as other commands
 // take them, on the name's own sheet when they name none.
+// Cells of an Excel table named by it (Sales[Net]) stay so, as in Excel: the
+// name then goes on meaning the column as the table grows.
 func nameTarget(wb *grid.Workbook, ref, own string) (string, error) {
+	if to, ok := analyze.TableRef(wb, ref); ok {
+		return to, nil
+	}
 	if s := wb.Sheet(own); own != "" && s != nil {
 		if r, err := grid.ParseRange(ref); err == nil {
 			return formula.Reference(s.Name, r), nil
@@ -376,6 +381,10 @@ func renameFeatures(fs []xlsx.Feature, op xlsx.NameOp) []xlsx.Feature {
 			out[i].Series = make([]string, len(f.Series))
 			for k, s := range f.Series {
 				out[i].Series[k] = rename(s, "")
+			}
+			out[i].Labels = make([]string, len(f.Labels))
+			for k, s := range f.Labels {
+				out[i].Labels[k] = rename(s, "")
 			}
 		}
 	}

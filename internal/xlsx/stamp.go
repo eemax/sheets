@@ -249,7 +249,7 @@ func (p *pkg) stamped() *stamp {
 		return nil
 	}
 	if fingerprint(names, func(n string) []byte {
-		b, _ := p.read(n)
+		b, _ := p.raw(n)
 		return b
 	}) != want {
 		return nil
@@ -459,9 +459,13 @@ func storeResult(m []byte, v grid.Cell) ([]byte, *grid.Range) {
 
 var (
 	// With or without a namespace prefix: openpyxl writes none.
-	chartRef   = regexp.MustCompile(`(?s)<(?:\w+:)?(?:numRef|strRef|multiLvlStrRef)>.*?</(?:\w+:)?(?:numRef|strRef|multiLvlStrRef)>`)
-	chartF     = regexp.MustCompile(`(?s)(<(?:\w+:)?f>)(.*?)(</(?:\w+:)?f>)`)
-	chartCache = regexp.MustCompile(`(?s)<(?:\w+:)?(?:numCache|strCache|multiLvlStrCache)\b(?:[^>]*/>|.*?</(?:\w+:)?(?:numCache|strCache|multiLvlStrCache)>)`)
+	// Last, a formula of its own: a newer kind of chart's (chartEx) data.
+	chartRef = regexp.MustCompile(`(?s)<(?:\w+:)?(?:numRef|strRef|multiLvlStrRef|datalabelsRange)>.*?</(?:\w+:)?(?:numRef|strRef|multiLvlStrRef|datalabelsRange)>` +
+		`|<(?:\w+:)?f(?:\s[^>]*)?>[^<]*</(?:\w+:)?f>`)
+	// f, and what Excel 2013 keeps beside it: the cells of a series filtered
+	// out, or of the whole of one filtered in part (c15:sqref).
+	chartF     = regexp.MustCompile(`(<(?:\w+:)?(?:f|sqref)(?:\s[^>]*)?>)([^<]*)(</(?:\w+:)?(?:f|sqref)>)`)
+	chartCache = regexp.MustCompile(`(?s)<(?:\w+:)?(?:numCache|strCache|multiLvlStrCache|dlblRangeCache)\b(?:[^>]*/>|.*?</(?:\w+:)?(?:numCache|strCache|multiLvlStrCache|dlblRangeCache)>)`)
 )
 
 // freshCaches brings a chart's data references up to date: their ranges
@@ -470,26 +474,27 @@ var (
 // rebuilds on open, rather than show old numbers.
 func freshCaches(b []byte, rewrites []func(string) string, touched map[string][][2]int) []byte {
 	return chartRef.ReplaceAllFunc(b, func(m []byte) []byte {
-		g := chartF.FindSubmatch(m)
-		if g == nil {
-			return m
-		}
-		f := html.UnescapeString(string(g[2]))
-		moved := f
-		for _, fn := range rewrites {
-			moved = fn(moved)
-		}
-		stale := moved != f
-		for _, r := range formula.Refs(moved) {
-			for _, cell := range touched[strings.ToLower(r.Sheet)] {
-				if r.Range.Contains(cell[0], cell[1]) {
-					stale = true
+		stale := false
+		m = chartF.ReplaceAllFunc(m, func(el []byte) []byte {
+			g := chartF.FindSubmatch(el)
+			f := html.UnescapeString(string(g[2]))
+			moved := f
+			for _, fn := range rewrites {
+				moved = fn(moved)
+			}
+			for _, r := range formula.Refs(moved) {
+				for _, cell := range touched[strings.ToLower(r.Sheet)] {
+					if r.Range.Contains(cell[0], cell[1]) {
+						stale = true
+					}
 				}
 			}
-		}
-		if moved != f {
-			m = chartF.ReplaceAllLiteral(m, append(append(append([]byte{}, g[1]...), xmlEscape(moved)...), g[3]...))
-		}
+			if moved == f {
+				return el
+			}
+			stale = true
+			return append(append(append([]byte{}, g[1]...), xmlEscape(moved)...), g[3]...)
+		})
 		if stale {
 			m = chartCache.ReplaceAll(m, nil)
 		}

@@ -26,13 +26,16 @@ func (e *Editor) InsertRows(sheet string, at, n int) error {
 	if err := e.cutsArray(sheet, false, at, at-1); err != nil {
 		return err
 	}
+	if err := e.checkLines(sheet, false, at, at, true); err != nil {
+		return err
+	}
 	ins := lineInsert{at: at, n: n}
 	for _, t := range e.tablesOn(sheet) {
 		if t.headers > 0 && at == t.ref.R1+t.headers {
 			ins.top, ins.c1, ins.c2, ins.last = true, t.ref.C1, t.ref.C2, t.ref.R2-t.totals
 		}
 	}
-	err := e.relines(sheet, false, &ins,
+	err := e.relines(sheet, false, true, &ins,
 		func(f, home string) string { return formula.InsertLines(f, home, sheet, false, at, n) },
 		func(rg grid.Range) bool { return rg.R1 < at && at <= rg.R2 },
 		func(r, c int) (int, int, bool) {
@@ -73,6 +76,9 @@ func (e *Editor) DeleteRows(sheet string, from, to int) error {
 		return err
 	}
 	if err := e.cutsArray(sheet, false, from, to); err != nil {
+		return err
+	}
+	if err := e.checkLines(sheet, false, from, to, false); err != nil {
 		return err
 	}
 	hide, err := e.hiddenAfter(sheet, from, to)
@@ -151,7 +157,10 @@ func (e *Editor) InsertCols(sheet string, at, n int) error {
 	if err := e.cutsArray(sheet, true, at, at-1); err != nil {
 		return err
 	}
-	err = e.relines(sheet, true, &lineInsert{cols: true, at: at, n: n},
+	if err := e.checkLines(sheet, true, at, at, true); err != nil {
+		return err
+	}
+	err = e.relines(sheet, true, true, &lineInsert{cols: true, at: at, n: n},
 		func(f, home string) string { return formula.InsertLines(f, home, sheet, true, at, n) },
 		func(rg grid.Range) bool { return rg.C1 < at && at <= rg.C2 },
 		func(r, c int) (int, int, bool) {
@@ -192,6 +201,9 @@ func (e *Editor) DeleteCols(sheet string, from, to int) error {
 		return err
 	}
 	if err := e.cutsArray(sheet, true, from, to); err != nil {
+		return err
+	}
+	if err := e.checkLines(sheet, true, from, to, false); err != nil {
 		return err
 	}
 	for _, t := range tables {
@@ -276,7 +288,7 @@ func splitAfter(split, from, to int, insert bool) int {
 // deleteLines removes rows or columns from..to.
 func (e *Editor) deleteLines(target string, cols bool, from, to int) error {
 	n := to - from + 1
-	return e.relines(target, cols, nil,
+	return e.relines(target, cols, true, nil,
 		func(f, home string) string { return formula.DeleteLines(f, home, target, cols, from, to) },
 		func(rg grid.Range) bool {
 			if cols {
@@ -327,10 +339,12 @@ func (e *Editor) deleteLines(target string, cols bool, from, to int) error {
 // and put back where move says their cell went once op has moved cells,
 // names, merges, conditional formats, validations, filters and tables.
 //
+// whole is whether the lines are whole rows or columns, not cells of a table.
+//
 // hit tells whether a range on the target sheet takes in, or spans, the
 // lines that come or go: the result of a formula reading such a range can
 // change, and is recomputed when saving.
-func (e *Editor) relines(target string, cols bool, ins *lineInsert, rewrite func(f, home string) string, hit func(grid.Range) bool, move func(r, c int) (int, int, bool), op func() error) error {
+func (e *Editor) relines(target string, cols, whole bool, ins *lineInsert, rewrite func(f, home string) string, hit func(grid.Range) bool, move func(r, c int) (int, int, bool), op func() error) error {
 	grown := func(f, home string) string { // see lineInsert.grown
 		f = rewrite(f, home)
 		if ins != nil {
@@ -470,9 +484,11 @@ func (e *Editor) relines(target string, cols bool, ins *lineInsert, rewrite func
 			held[name] = h
 		}
 	}
-	if err := op(); err != nil {
+	step := followStep{refs: func(f string) string { return grown(f, "") }, cells: func(f string) string { return rewrite(f, "") }, lines: whole}
+	if err := e.unseen(target, step, op); err != nil {
 		return err
 	}
+	e.follow(step)
 	e.dropMerges()
 	edit := func(home string) lineEdit {
 		if !strings.EqualFold(home, target) {
@@ -983,7 +999,9 @@ func (e *Editor) RenameSheet(from, to string) error {
 		return err
 	}
 	e.patches.sheetEdits = append(e.patches.sheetEdits, sheetEdit{from: from, to: to})
-	e.patches.rangeRewrites = append(e.patches.rangeRewrites, func(f string) string { return formula.RenameSheet(f, from, to) })
+	renamed := func(f string) string { return formula.RenameSheet(f, from, to) }
+	e.patches.rangeRewrites = append(e.patches.rangeRewrites, renamed)
+	e.follow(followStep{refs: renamed, cells: renamed, renamed: true})
 	e.renameState(from, to)
 	e.rewriteSnapshot(func(f string) string { return formula.RenameSheet(f, from, to) })
 	e.sheetEdit(from, to, false, func(f string) string { return formula.RenameSheet(f, from, to) })
@@ -1093,7 +1111,10 @@ func (e *Editor) DeleteSheet(name string) error {
 	}
 	e.sheetEdit(name, "", false, func(f string) string { return formula.DropSheet(f, name) })
 	e.patches.sheetEdits = append(e.patches.sheetEdits, sheetEdit{from: name})
-	e.patches.rangeRewrites = append(e.patches.rangeRewrites, func(f string) string { return formula.DropSheet(f, name) })
+	dropped := func(f string) string { return formula.DropSheet(f, name) }
+	e.patches.rangeRewrites = append(e.patches.rangeRewrites, dropped)
+	delete(e.patches.follow, name)
+	e.follow(followStep{refs: dropped, cells: dropped})
 	e.rewriteSnapshot(func(f string) string { return formula.DropSheet(f, name) })
 	for i, s := range e.wb.Sheets {
 		if s.Name == name {
@@ -1231,6 +1252,16 @@ func (e *Editor) CopySheet(from, to string) ([]string, error) {
 	if sec := e.patches.conds[from]; sec != nil {
 		e.patches.conds[to] = sec.copy()
 	}
+	if was, ok := e.patches.sorted[from]; ok {
+		e.patches.sorted[to] = was
+	}
+	if w := e.patches.follow[from]; w != nil {
+		// What is copied with the sheet reads the copy, as Excel's does.
+		own := follower{home: w.home, steps: slices.Clone(w.steps)}
+		mine := func(f string) string { return formula.RenameSheet(f, from, to) }
+		own.add(followStep{refs: mine, cells: mine, renamed: true})
+		e.patches.follow[to] = &own
+	}
 	if fns := e.patches.x14Rules[from]; len(fns) > 0 {
 		e.patches.x14Rules[to] = append([]func([]byte) []byte{}, fns...)
 	}
@@ -1328,21 +1359,16 @@ func (e *Editor) SheetList() []string {
 	return out
 }
 
-// headerGone tells whether lines deleted take a filter's header row (or
-// first column, for columns) with them, which excelize answers by dropping
-// the filter: its name goes too. hit tells whether a range on target takes
-// in deleted lines (for one line, whether it is one of them; nothing does
-// when lines are inserted).
+// headerGone tells whether rows deleted take a filter's header row with them,
+// and so the filter (see unseen) and its name. (One whose columns are all
+// deleted has a name for no cells.) hit tells whether a range on target takes
+// in deleted lines; nothing does when lines are inserted.
 func headerGone(ref, target string, hit func(grid.Range) bool, cols bool) bool {
 	sheet, r, ok := parseAbsRef(ref)
 	if !ok || !strings.EqualFold(sheet, target) {
 		return false
 	}
-	head := grid.Range{R1: r.R1, C1: r.C1, R2: r.R1, C2: r.C2}
-	if cols {
-		head = grid.Range{R1: r.R1, C1: r.C1, R2: r.R2, C2: r.C1}
-	}
-	return hit(head)
+	return !cols && hit(grid.Range{R1: r.R1, C1: r.C1, R2: r.R1, C2: r.C2})
 }
 
 // putBack writes a formula an edit of rows or columns moved: a dynamic

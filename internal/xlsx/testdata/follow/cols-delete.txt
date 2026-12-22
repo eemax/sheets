@@ -1,0 +1,53 @@
+# Recorded by scripts/oracle.sh record-follow. Never edit it by hand.
+sum	3e33aa766a2c4fb58fe33526f2e67c050abf33b31ecb309894eac36855c70351
+desktop	desktop Excel for Mac; 16.118 (build 1214); macOS en_US@rg=sezzzz, separators .,, currency $; 2026-12-22
+asked	d409151770bde39d071dbdce805913551d7302f9fca29f469b57f624c5f3902e
+after
+(workbook) name _xlnm._FilterDatabase Fil!$A$1:$C$10
+(workbook) name Calc _xlfn.LET(_xlpm.x,2,_xlpm.x*Rate)
+(workbook) name Nc Data!#REF!
+(workbook) name Rate Data!#REF!
+(workbook) name Slicer_Region #N/A
+Data protectedRange sqref B7:B8
+Data inputCells r B5
+Data brk id 5
+Data cellWatch r C5
+Data ignoredError sqref C4:C5
+Data sparkline f Data!B3:C3
+Data sparkline sqref E3
+Data sparkline f Data!B5:C5
+Data sparkline sqref E5
+Data formControlPr fmlaLink #REF!
+Data ClientData FmlaLink #REF!
+Data sp textlink #REF!
+Data anchor oneCellAnchor "OneCell" c6,r11
+Data anchor twoCellAnchor "Linked" c6,r1,c8,r7
+Data anchor twoCellAnchor absolute "Fixed" c7,r17,c9,r20
+Data anchor twoCellAnchor "InRow" c10,r4,c12,r4
+Data anchor twoCellAnchor "Tall" c10,r1,c12,r9
+Data anchor twoCellAnchor "Chart 7" c6,r24,c13,r38
+Data anchor twoCellAnchor "Check Box 1" c12,r1,c14,r4
+Data strRef f Data!#REF!
+Data strRef f Data!$A$2:$A$10
+Data numRef f Data!#REF!
+Other hyperlink ref A1
+Other hyperlink location Data!C5
+Other sparkline sqref B2
+Other formControlPr fmlaLink Data!#REF!
+Other ClientData FmlaLink Data!#REF!
+Other sp textlink Data!#REF!
+Other anchor twoCellAnchor "LinkedAway" c3,r1,c5,r4
+Other anchor twoCellAnchor "Spinner 1" c3,r7,c5,r10
+Fil autoFilter ref A1:C10
+Fil filterColumn colId 0
+P location ref B4:C7
+P worksheetSource ref A1:C10
+P worksheetSource sheet Data
+Led table ref A3:C7
+Led autoFilter ref A3:C7
+Led tableColumn calculatedColumnFormula N(C3)+B4
+Tab table ref A1:D10
+Tab autoFilter ref A1:D10
+Tab anchor twoCellAnchor "Region" c6,r1,c9,r11
+(workbook) tableSlicerCache tableId 2
+(workbook) tableSlicerCache column 2

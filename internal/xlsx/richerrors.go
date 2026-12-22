@@ -365,7 +365,7 @@ func storeErrors(data []byte, o *opening, has []Refusal, seen map[string]seenPar
 			if b, ok := parts[strings.ToLower(n)]; ok {
 				return b
 			}
-			b, _ := o.p.read(n)
+			b, _ := o.p.raw(n)
 			return b
 		})
 		rels, _ := o.p.rels("_rels/.rels", "")
