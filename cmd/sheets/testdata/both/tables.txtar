@@ -84,6 +84,9 @@ stdout '=SUM\(#REF!\)'
 # A range again: its cells stay, and formulas read them by address.
 exec sheets table remove b.xlsx Sales
 stdout '^Excel table Sales is a range again \(Data!A1:D4\)$'
+stdout 'its cells'' own now$'
+exec sheets style b.xlsx Data!A1 --show
+stdout 'bold color=#FFFFFF fill='
 exec sheets read b.xlsx Data!F1:F3 --formulas
 stdout '=SUM\(Data!\$D\$2:\$D\$4\)'
 stdout '=ROWS\(Data!\$A\$2:\$D\$4\)'
@@ -97,8 +100,11 @@ stdin sales.tsv
 exec sheets write m.xlsx Data
 exec sheets clear m.xlsx Data!A4
 exec sheets style m.xlsx Data!A3:A4 merge
+cp m.xlsx before.xlsx
 exec sheets table add m.xlsx Data!A1:C4 --name M --total --style none
 stdout '^unmerged, as a table.s cells are not merged: A3:A4$'
+exec sheets check m.xlsx --against before.xlsx
+stdout 'Excel table added: M \(Data!A1:C5\)'
 
 
 # Data alone: a header row goes in above it.

@@ -2795,6 +2795,21 @@ func (r *report) align() (diff.Alignment, []*job) {
 			}
 			out.Structure = append(out.Structure, structureEntry{"table renamed", from + " → " + rn[1]})
 		}
+		// One made: of cells that were there, or with a sheet copied.
+		had := map[string]bool{}
+		for _, f := range r.fa {
+			if f.Kind == xlsx.FeatureTable {
+				had[strings.ToLower(f.What)] = true
+			}
+		}
+		for _, rn := range r.tableRenames {
+			had[strings.ToLower(rn[1])] = true
+		}
+		for _, f := range r.fb {
+			if f.Kind == xlsx.FeatureTable && !had[strings.ToLower(f.What)] {
+				out.Structure = append(out.Structure, structureEntry{"Excel table added", f.What + " (" + grid.QuoteSheet(f.Sheet) + "!" + f.Where + ")"})
+			}
+		}
 	}
 	edits := func() []lineEdit {
 		var es []lineEdit
