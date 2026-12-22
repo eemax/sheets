@@ -131,6 +131,14 @@ from here when there is time; the reasons still apply unless noted.
   fill and negative colours; the bars survive as plain gradient bars. This
   is openpyxl's behaviour, noted in case a user reports it.
 
+- **Was it said?** The fuzzer and `scripts/compare-builds.py` hold what an edit
+  does to the file, not what its output says of it. A check of that would compare
+  the cells moved, the lines hidden or shown and the formats changed with what the
+  command names (`cmd/sheets/testdata/both/said.txtar` holds the known cases).
+- **A formula naming a column its table lacks** (`=ROWS(Sales[Gone])`) is
+  reported as unknown by `set` and `write`; Excel refuses to take it.
+  `cols insert 'Sales[New]'` refuses it already.
+
 ## Range operations and CSV (step 5)
 
 - `copy` and `move` carry conditional formats that `sheets cond` made
