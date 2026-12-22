@@ -333,7 +333,8 @@ func splitNotes(data []byte) ([]byte, error) {
 	return out.Bytes(), nil
 }
 
-var overrideEl = regexp.MustCompile(`<Override\b[^>]*\bPartName="/([^"]+)"[^>]*/>`)
+// overrideEl is a part's content type; excelize writes them <Override ...></Override>.
+var overrideEl = regexp.MustCompile(`<Override\b[^>]*\bPartName="/([^"]+)"[^>]*(?:/>|>\s*</Override>)`)
 
 // typeCopies gives parts that are copies of others the types of those.
 func typeCopies(types []byte, copyOf map[string]string) []byte {

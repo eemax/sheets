@@ -153,7 +153,8 @@ They judge files, never a command's output text.
    sheets' own reader keeps them, so a writer that forgot the attribute was
    never noticed. Every worksheet lists its
    rows in order, each once, and the cells of each row in order, each once
-   (`internal/xlsxtest`).
+   (`internal/xlsxtest`). Every part has its content type, and every type its
+   part: Excel tells a part by its type, and no other reader misses one.
 2. **kinds:** every formula keeps its kind: plain, legacy array (entered
    with Ctrl+Shift+Enter) or dynamic array. An array's range must start at
    its cell, and a dynamic array's cell metadata must exist. And every

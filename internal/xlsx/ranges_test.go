@@ -64,9 +64,7 @@ func validPackage(t *testing.T, path string) {
 	must(t, err)
 	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	must(t, err)
-	names := map[string]bool{}
 	for _, f := range zr.File {
-		names[f.Name] = true
 		if strings.HasPrefix(f.Name, "/") {
 			t.Errorf("zip entry %q starts with /", f.Name)
 		}
@@ -88,19 +86,9 @@ func validPackage(t *testing.T, path string) {
 			}
 		}
 	}
-	ct := regexp.MustCompile(`PartName="/([^"]*)"`)
-	for _, f := range zr.File {
-		if f.Name != "[Content_Types].xml" {
-			continue
-		}
-		r, _ := f.Open()
-		b, _ := io.ReadAll(r)
-		r.Close()
-		for _, m := range ct.FindAllSubmatch(b, -1) {
-			if !names[string(m[1])] {
-				t.Errorf("content type for missing part %s", m[1])
-			}
-		}
+	// Each part has its content type, and each type its part.
+	if err := xlsxtest.CheckTypes(data); err != nil {
+		t.Error(err)
 	}
 	// Rows and cells in order, each once, or Excel repairs the file.
 	if err := xlsxtest.CheckOrder(data); err != nil {

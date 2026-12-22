@@ -579,9 +579,17 @@ func TestTableHeaderReadsBackAsTyped(t *testing.T) {
 			// keeps its name: no rename.
 			e = open(path)
 			must(t, e.Set("Sales", 12, 1, input.Value{Kind: grid.Text, Text: "x"}))
+			must(t, e.Set("Sales", 2, 2, input.Value{Kind: grid.Number, Num: 1000}))
 			must(t, e.Save(false))
 			if w := fmt.Sprint(e.(interface{ Warnings() []string }).Warnings()); strings.Contains(w, "renamed") {
 				t.Errorf("%q: renamed again: %s", text, w)
+			}
+			// E2, =SUM(SalesT[Units]) in the file, followed the rename: it
+			// still reads the column.
+			wb, err = Read(path)
+			must(t, err)
+			if c := wb.Sheet("Sales").Get(2, 5); c.Pending || c.Num != 1009 || strings.Contains(c.Formula, "Units") {
+				t.Errorf("%q: the formula over the renamed column is =%s, %v (pending %v), want 1009", text, c.Formula, c.Num, c.Pending)
 			}
 		}
 	})
