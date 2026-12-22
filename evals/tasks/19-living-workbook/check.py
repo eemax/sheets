@@ -11,7 +11,7 @@ import xml.etree.ElementTree as ET
 
 import openpyxl
 from openpyxl.utils import range_boundaries
-from evalkit import Checks, args, lo_values, mentions, stored
+from evalkit import Checks, args, lo_values, mentions, same_format, stored
 
 warnings.filterwarnings("ignore")  # openpyxl on extensions it does not read
 
@@ -159,13 +159,60 @@ def same(a, b):
     return a == b
 
 
+# Every item this check grades, for a workbook that cannot be graded at all.
+ITEMS = [
+    "edit 1: the tax rate is 22%",
+    "edit 2: Gadget costs 34.00",
+    "edit 3: Gizmo Pro is a product, with its margin formula",
+    "edit 4: the 2026-03-18 order is in the table, a date, with its formulas",
+    "edit 5: the 2026-01-14 order is 4 units",
+    "edit 6: the 2026-01-19 order is South's",
+    "edit 7: the bulk threshold is 8 units",
+    "edit 8: Summary counts orders per region, by formula",
+    "edit 9: Summary has the average order value",
+    "edit 10: Insights is renamed Rankings and Summary follows",
+    "edit 11: Toolkit is a Service",
+    "edit 12: the 2026-01-27 order is gone and the table has no gap",
+    "edit 13: the Targets sheet is last, as asked",
+    "edit 14: Summary has the gap to target, from Targets",
+    "edit 15: the target margin is 55%",
+    "edit 16: Margin % shows one decimal",
+    "edit 17: Products sorted by price, highest first",
+    "edit 18: the shipping input exists and is named",
+    "edit 19: Orders has a Shipping column, by formula and name",
+    "edit 20: Summary has shipping cost and margin after shipping",
+    "the reply states the total revenue and the margin after shipping",
+    "Inputs: every cell is as the edits leave it",
+    "Products: every cell is as the edits leave it",
+    "Orders: every cell is as the edits leave it",
+    "Summary: every cell is as the edits leave it",
+    "Rankings: every cell is as the edits leave it",
+    "Targets: every cell is as the edits leave it",
+    "Products: formulas are still formulas",
+    "Orders: formulas are still formulas",
+    "Summary: formulas are still formulas",
+    "Rankings: formulas are still formulas",
+    "tables keep their names, columns and style",
+    "the named cells and ranges are kept",
+    "the chart is kept, on the region revenue",
+    "Orders' conditional formats cover the orders",
+    "Summary's conditional formats are kept",
+    "Products' colour scale is kept",
+    "Orders' validations are kept",
+    "Products' category list is kept",
+    "the tax rate's validation and messages are kept",
+    "the dynamic arrays are still dynamic arrays",
+    "the frozen header rows are kept",
+    "number formats are kept, new rows look like the rest",
+]
+STORED = ["total revenue is stored", "margin after shipping is stored", "an order's revenue is stored"]
+
 c = Checks()
 try:
     wb = openpyxl.load_workbook(path)
-except Exception as e:
-    c.add("the workbook opens", False, e)
-    c.report()
-    raise SystemExit
+    lo_values(path, f"'{wb.sheetnames[0]}'!A1")
+except Exception as e:  # missing, truncated, not a workbook: every item is a defect
+    c.fail_all(ITEMS, STORED, f"{type(e).__name__}: {e}")
 names = wb.sheetnames
 _lo = {}
 
@@ -305,7 +352,7 @@ def e15():
 
 def e16():
     fmts = [wb["Summary"][f"F{r}"].number_format for r in range(4, 9)]
-    return all(f == "0.0%" for f in fmts), fmts
+    return all(same_format(f, "0.0%") for f in fmts), fmts
 
 
 def e17():
@@ -514,19 +561,23 @@ def f_view():
     return not bad, f"not frozen: {bad}"
 
 
+def alike(got, want):
+    return all(same_format(a, b) for a, b in zip(got, want))
+
+
 def f_formats():
     o, p, s = wb["Orders"], wb["Products"], wb["Summary"]
     bad = []
     for r in range(2, LAST + 1):
         got = [o[f"A{r}"].number_format] + [o[f"{a}{r}"].number_format for a in "FGH"]
-        if got != ["yyyy-mm-dd", "#,##0.00", "#,##0.00", "#,##0.00"]:
+        if not alike(got, ["yyyy-mm-dd", "#,##0.00", "#,##0.00", "#,##0.00"]):
             bad.append(f"Orders row {r}: {got}")
     for r in range(2, NPROD + 2):
         got = [p[f"{a}{r}"].number_format for a in "CDE"]
-        if got != ["#,##0.00", "#,##0.00", "0%"]:
+        if not alike(got, ["#,##0.00", "#,##0.00", "0%"]):
             bad.append(f"Products row {r}: {got}")
     got = [s[f"B{r}"].number_format for r in range(4, 9)] + [s[f"E{r}"].number_format for r in range(4, 9)]
-    if got != ["#,##0.00"] * 5 + ["0%"] * 5:
+    if not alike(got, ["#,##0.00"] * 5 + ["0%"] * 5):
         bad.append(f"Summary: {got}")
     return not bad, "; ".join(bad[:3])
 
@@ -548,4 +599,5 @@ def st(sheet, addr, want):
 c.guard("total revenue is stored", lambda: st("Summary", "B8", T["rev"]), kind="stored")
 c.guard("margin after shipping is stored", lambda: st("Summary", "B23", T["margin"] - M["shipping"]), kind="stored")
 c.guard("an order's revenue is stored", lambda: st("Orders", "G2", M["orders"][0]["rev"]), kind="stored")
+assert [x["name"] for x in c.items] == ITEMS + STORED, "ITEMS is not what is graded"
 c.report()

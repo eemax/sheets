@@ -12,7 +12,7 @@ import xml.etree.ElementTree as ET
 
 import openpyxl
 from openpyxl.utils import column_index_from_string, range_boundaries
-from evalkit import Checks, args, lo_values, mentions, stored
+from evalkit import Checks, args, lo_values, mentions, same_format, stored
 
 warnings.filterwarnings("ignore")  # openpyxl on extensions it does not read
 
@@ -75,15 +75,42 @@ def same(a, b):
     return a == b
 
 
+# Every item this check grades, for a workbook that cannot be graded at all.
+ITEMS = [
+    "edit 1: Legal sits between Finance and HR, with its formulas",
+    "edit 2: Engineering's Q3 and Q4 are up 10%",
+    "edit 3: Support is At risk",
+    "edit 4: HR's owner is Lena",
+    "edit 5: Marketing's review is 2026-09-30, a date",
+    "edit 6: the Quarterly average row is under the total, by formula",
+    "the totals and shares cover every department",
+    "the reply states the new total and Engineering's share",
+    "every cell is as the edits leave it",
+    "formulas are still formulas",
+    "the chart is kept and covers every department",
+    "the shape is kept: a rounded rectangle with its text",
+    "the colour scale covers every quarter",
+    "the data bars cover every total",
+    "the share rule (over 25%) covers every row",
+    "the status rule (Over) covers every row",
+    "the review-date rule keeps its formula",
+    "the status dropdown and its prompt are kept",
+    "the amount validation is kept",
+    "the review-date validation is kept",
+    "the owner validation is kept",
+    "the frozen panes are kept",
+    "the note stays on HR's row",
+    "number formats and widths are kept, the new row included",
+]
+STORED = ["the grand total is stored", "Engineering's share is stored"]
+
 c = Checks()
 try:
     wb = openpyxl.load_workbook(path)
     ws = wb["Budget"]
-except Exception as e:
-    c.add("the workbook opens", False, e)
-    c.report()
-    raise SystemExit
-rows_, cols_ = lo_values(path, "Budget!A1:N24")
+    rows_, cols_ = lo_values(path, "Budget!A1:N24")
+except Exception as e:  # missing, truncated, no Budget sheet: every item is a defect
+    c.fail_all(ITEMS, STORED, f"{type(e).__name__}: {e}")
 LO = {f"{col}{r}": v for r, vals in rows_.items() for col, v in zip(cols_, vals)}
 
 
@@ -309,7 +336,7 @@ def f_formats():
     bad = []
     for r in range(4, TOT):
         got = [ws[f"{a}{r}"].number_format for a in "CDEFG"] + [ws[f"H{r}"].number_format, ws[f"J{r}"].number_format]
-        if got != ["#,##0"] * 5 + ["0.0%", "yyyy-mm-dd"]:
+        if not all(same_format(a, b) for a, b in zip(got, ["#,##0"] * 5 + ["0.0%", "yyyy-mm-dd"])):
             bad.append(f"row {r}: {got}")
     widths = [round(ws.column_dimensions[a].width or 0) for a in "ABC"]
     if widths != [17, 11, 12]:
@@ -334,4 +361,5 @@ def st(addr, want):
 
 c.guard("the grand total is stored", lambda: st(f"G{TOT}", GRAND), kind="stored")
 c.guard("Engineering's share is stored", lambda: st(f"H{row_of('Engineering')}", ENG_SHARE), kind="stored")
+assert [x["name"] for x in c.items] == ITEMS + STORED, "ITEMS is not what is graded"
 c.report()
