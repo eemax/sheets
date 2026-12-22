@@ -1136,6 +1136,11 @@ func (e *Editor) RemoveTable(table string) (TableChange, error) {
 	}
 	// The formulas read what they read before: their results stand.
 	e.patches.cellFormulas = rewrite
+	if note, err := e.bakeLook(t); err != nil {
+		return res, err
+	} else if note != "" {
+		res.note("%s", note)
+	}
 	src := e.patches.tables[i]
 	e.patches.tables = slices.Delete(e.patches.tables, i, i+1)
 	if e.patches.goneTables == nil {

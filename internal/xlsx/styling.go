@@ -834,6 +834,9 @@ func (e *Editor) Looks(sheet string, r grid.Range) ([]LookRun, error) {
 			if err != nil {
 				return "", err
 			}
+			if s.Font != nil && s.Font.ColorTheme != nil {
+				s.Font.Color = excelize.ThemeColor(e.f.GetBaseColor("", 0, s.Font.ColorTheme), s.Font.ColorTint)
+			}
 			memo[id] = describeStyle(s, font)
 		}
 		return strings.Join(memo[id], "\x00"), nil

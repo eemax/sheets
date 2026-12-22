@@ -99,8 +99,8 @@ def values(book):
     all = {}
     for s in json.loads(out).get("sheets") or []:
         if s.get("used"):
-            got = run(NEW, "read", str(book), quoted(s["name"]) + "!" + s["used"], "--limit", "100000", "--json", SHEETS_UNDO="off")[1]
-            all[s["name"]] = {**json.loads(got or "{}"), "file": ""}
+            got = run(NEW, "read", str(book), quoted(s["name"]) + "!" + s["used"], "--limit", "100000", "--max-cols", "16384", "--json", SHEETS_UNDO="off")[1]
+            all[s["name"]] = {**json.loads(got or "{}"), "file": "", "next": ""}
     return all
 
 

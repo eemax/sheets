@@ -1,0 +1,822 @@
+# What desktop Excel (16.118 for Mac, 2026-12-22) writes into the cells of a table
+# A1:D6 (columns K, B, C, D) made a range, by its style: a row's four cells, each
+# its font (b: bold, t4+80: theme colour 4 with a tint of 0.8), fill (F:) and borders
+# (L, R, T, B). Asked with every table shown rows striped, with a total row, unless
+# the line says otherwise. Never edit an answer.
+
+plain Light1 1	b t1 F:- T:thin:t1	b t1 F:- T:thin:t1	b t1 F:- T:thin:t1	b t1 F:- T:thin:t1
+plain Light1 2	t1 F:t0-15 T:thin:t1	t1 F:t0-15 T:thin:t1	t1 F:t0-15 T:thin:t1	t1 F:t0-15 T:thin:t1
+plain Light1 3	t1 F:-	t1 F:-	t1 F:-	t1 F:-
+plain Light1 4	t1 F:t0-15	t1 F:t0-15	t1 F:t0-15	t1 F:t0-15
+plain Light1 5	t1 F:-	t1 F:-	t1 F:-	t1 F:-
+plain Light1 6	b t1 F:- T:thin:t1 B:thin:t1	b t1 F:- T:thin:t1 B:thin:t1	b t1 F:- T:thin:t1 B:thin:t1	b t1 F:- T:thin:t1 B:thin:t1
+plain Light2 1	b t4-25 F:- T:thin:t4	b t4-25 F:- T:thin:t4	b t4-25 F:- T:thin:t4	b t4-25 F:- T:thin:t4
+plain Light2 2	t4-25 F:t4+80 T:thin:t4	t4-25 F:t4+80 T:thin:t4	t4-25 F:t4+80 T:thin:t4	t4-25 F:t4+80 T:thin:t4
+plain Light2 3	t4-25 F:-	t4-25 F:-	t4-25 F:-	t4-25 F:-
+plain Light2 4	t4-25 F:t4+80	t4-25 F:t4+80	t4-25 F:t4+80	t4-25 F:t4+80
+plain Light2 5	t4-25 F:-	t4-25 F:-	t4-25 F:-	t4-25 F:-
+plain Light2 6	b t4-25 F:- T:thin:t4 B:thin:t4	b t4-25 F:- T:thin:t4 B:thin:t4	b t4-25 F:- T:thin:t4 B:thin:t4	b t4-25 F:- T:thin:t4 B:thin:t4
+plain Light3 1	b t5-25 F:- T:thin:t5	b t5-25 F:- T:thin:t5	b t5-25 F:- T:thin:t5	b t5-25 F:- T:thin:t5
+plain Light3 2	t5-25 F:t5+80 T:thin:t5	t5-25 F:t5+80 T:thin:t5	t5-25 F:t5+80 T:thin:t5	t5-25 F:t5+80 T:thin:t5
+plain Light3 3	t5-25 F:-	t5-25 F:-	t5-25 F:-	t5-25 F:-
+plain Light3 4	t5-25 F:t5+80	t5-25 F:t5+80	t5-25 F:t5+80	t5-25 F:t5+80
+plain Light3 5	t5-25 F:-	t5-25 F:-	t5-25 F:-	t5-25 F:-
+plain Light3 6	b t5-25 F:- T:thin:t5 B:thin:t5	b t5-25 F:- T:thin:t5 B:thin:t5	b t5-25 F:- T:thin:t5 B:thin:t5	b t5-25 F:- T:thin:t5 B:thin:t5
+plain Light4 1	b t6-25 F:- T:thin:t6	b t6-25 F:- T:thin:t6	b t6-25 F:- T:thin:t6	b t6-25 F:- T:thin:t6
+plain Light4 2	t6-25 F:t6+80 T:thin:t6	t6-25 F:t6+80 T:thin:t6	t6-25 F:t6+80 T:thin:t6	t6-25 F:t6+80 T:thin:t6
+plain Light4 3	t6-25 F:-	t6-25 F:-	t6-25 F:-	t6-25 F:-
+plain Light4 4	t6-25 F:t6+80	t6-25 F:t6+80	t6-25 F:t6+80	t6-25 F:t6+80
+plain Light4 5	t6-25 F:-	t6-25 F:-	t6-25 F:-	t6-25 F:-
+plain Light4 6	b t6-25 F:- T:thin:t6 B:thin:t6	b t6-25 F:- T:thin:t6 B:thin:t6	b t6-25 F:- T:thin:t6 B:thin:t6	b t6-25 F:- T:thin:t6 B:thin:t6
+plain Light5 1	b t7-25 F:- T:thin:t7	b t7-25 F:- T:thin:t7	b t7-25 F:- T:thin:t7	b t7-25 F:- T:thin:t7
+plain Light5 2	t7-25 F:t7+80 T:thin:t7	t7-25 F:t7+80 T:thin:t7	t7-25 F:t7+80 T:thin:t7	t7-25 F:t7+80 T:thin:t7
+plain Light5 3	t7-25 F:-	t7-25 F:-	t7-25 F:-	t7-25 F:-
+plain Light5 4	t7-25 F:t7+80	t7-25 F:t7+80	t7-25 F:t7+80	t7-25 F:t7+80
+plain Light5 5	t7-25 F:-	t7-25 F:-	t7-25 F:-	t7-25 F:-
+plain Light5 6	b t7-25 F:- T:thin:t7 B:thin:t7	b t7-25 F:- T:thin:t7 B:thin:t7	b t7-25 F:- T:thin:t7 B:thin:t7	b t7-25 F:- T:thin:t7 B:thin:t7
+plain Light6 1	b t8-25 F:- T:thin:t8	b t8-25 F:- T:thin:t8	b t8-25 F:- T:thin:t8	b t8-25 F:- T:thin:t8
+plain Light6 2	t8-25 F:t8+80 T:thin:t8	t8-25 F:t8+80 T:thin:t8	t8-25 F:t8+80 T:thin:t8	t8-25 F:t8+80 T:thin:t8
+plain Light6 3	t8-25 F:-	t8-25 F:-	t8-25 F:-	t8-25 F:-
+plain Light6 4	t8-25 F:t8+80	t8-25 F:t8+80	t8-25 F:t8+80	t8-25 F:t8+80
+plain Light6 5	t8-25 F:-	t8-25 F:-	t8-25 F:-	t8-25 F:-
+plain Light6 6	b t8-25 F:- T:thin:t8 B:thin:t8	b t8-25 F:- T:thin:t8 B:thin:t8	b t8-25 F:- T:thin:t8 B:thin:t8	b t8-25 F:- T:thin:t8 B:thin:t8
+plain Light7 1	b t9-25 F:- T:thin:t9	b t9-25 F:- T:thin:t9	b t9-25 F:- T:thin:t9	b t9-25 F:- T:thin:t9
+plain Light7 2	t9-25 F:t9+80 T:thin:t9	t9-25 F:t9+80 T:thin:t9	t9-25 F:t9+80 T:thin:t9	t9-25 F:t9+80 T:thin:t9
+plain Light7 3	t9-25 F:-	t9-25 F:-	t9-25 F:-	t9-25 F:-
+plain Light7 4	t9-25 F:t9+80	t9-25 F:t9+80	t9-25 F:t9+80	t9-25 F:t9+80
+plain Light7 5	t9-25 F:-	t9-25 F:-	t9-25 F:-	t9-25 F:-
+plain Light7 6	b t9-25 F:- T:thin:t9 B:thin:t9	b t9-25 F:- T:thin:t9 B:thin:t9	b t9-25 F:- T:thin:t9 B:thin:t9	b t9-25 F:- T:thin:t9 B:thin:t9
+plain Light8 1	b t0 F:t1 L:thin:t1 T:thin:t1	b t0 F:t1 T:thin:t1	b t0 F:t1 T:thin:t1	b t0 F:t1 R:thin:t1 T:thin:t1
+plain Light8 2	t1 F:- L:thin:t1 T:thin:t1	t1 F:- T:thin:t1	t1 F:- T:thin:t1	t1 F:- R:thin:t1 T:thin:t1
+plain Light8 3	t1 F:- L:thin:t1 T:thin:t1	t1 F:- T:thin:t1	t1 F:- T:thin:t1	t1 F:- R:thin:t1 T:thin:t1
+plain Light8 4	t1 F:- L:thin:t1 T:thin:t1	t1 F:- T:thin:t1	t1 F:- T:thin:t1	t1 F:- R:thin:t1 T:thin:t1
+plain Light8 5	t1 F:- L:thin:t1 T:thin:t1	t1 F:- T:thin:t1	t1 F:- T:thin:t1	t1 F:- R:thin:t1 T:thin:t1
+plain Light8 6	b t1 F:- L:thin:t1 T:double:t1 B:thin:t1	b t1 F:- T:double:t1 B:thin:t1	b t1 F:- T:double:t1 B:thin:t1	b t1 F:- R:thin:t1 T:double:t1 B:thin:t1
+plain Light9 1	b t0 F:t4 L:thin:t4 T:thin:t4	b t0 F:t4 T:thin:t4	b t0 F:t4 T:thin:t4	b t0 F:t4 R:thin:t4 T:thin:t4
+plain Light9 2	t1 F:- L:thin:t4 T:thin:t4	t1 F:- T:thin:t4	t1 F:- T:thin:t4	t1 F:- R:thin:t4 T:thin:t4
+plain Light9 3	t1 F:- L:thin:t4 T:thin:t4	t1 F:- T:thin:t4	t1 F:- T:thin:t4	t1 F:- R:thin:t4 T:thin:t4
+plain Light9 4	t1 F:- L:thin:t4 T:thin:t4	t1 F:- T:thin:t4	t1 F:- T:thin:t4	t1 F:- R:thin:t4 T:thin:t4
+plain Light9 5	t1 F:- L:thin:t4 T:thin:t4	t1 F:- T:thin:t4	t1 F:- T:thin:t4	t1 F:- R:thin:t4 T:thin:t4
+plain Light9 6	b t1 F:- L:thin:t4 T:double:t4 B:thin:t4	b t1 F:- T:double:t4 B:thin:t4	b t1 F:- T:double:t4 B:thin:t4	b t1 F:- R:thin:t4 T:double:t4 B:thin:t4
+plain Light10 1	b t0 F:t5 L:thin:t5 T:thin:t5	b t0 F:t5 T:thin:t5	b t0 F:t5 T:thin:t5	b t0 F:t5 R:thin:t5 T:thin:t5
+plain Light10 2	t1 F:- L:thin:t5 T:thin:t5	t1 F:- T:thin:t5	t1 F:- T:thin:t5	t1 F:- R:thin:t5 T:thin:t5
+plain Light10 3	t1 F:- L:thin:t5 T:thin:t5	t1 F:- T:thin:t5	t1 F:- T:thin:t5	t1 F:- R:thin:t5 T:thin:t5
+plain Light10 4	t1 F:- L:thin:t5 T:thin:t5	t1 F:- T:thin:t5	t1 F:- T:thin:t5	t1 F:- R:thin:t5 T:thin:t5
+plain Light10 5	t1 F:- L:thin:t5 T:thin:t5	t1 F:- T:thin:t5	t1 F:- T:thin:t5	t1 F:- R:thin:t5 T:thin:t5
+plain Light10 6	b t1 F:- L:thin:t5 T:double:t5 B:thin:t5	b t1 F:- T:double:t5 B:thin:t5	b t1 F:- T:double:t5 B:thin:t5	b t1 F:- R:thin:t5 T:double:t5 B:thin:t5
+plain Light11 1	b t0 F:t6 L:thin:t6 T:thin:t6	b t0 F:t6 T:thin:t6	b t0 F:t6 T:thin:t6	b t0 F:t6 R:thin:t6 T:thin:t6
+plain Light11 2	t1 F:- L:thin:t6 T:thin:t6	t1 F:- T:thin:t6	t1 F:- T:thin:t6	t1 F:- R:thin:t6 T:thin:t6
+plain Light11 3	t1 F:- L:thin:t6 T:thin:t6	t1 F:- T:thin:t6	t1 F:- T:thin:t6	t1 F:- R:thin:t6 T:thin:t6
+plain Light11 4	t1 F:- L:thin:t6 T:thin:t6	t1 F:- T:thin:t6	t1 F:- T:thin:t6	t1 F:- R:thin:t6 T:thin:t6
+plain Light11 5	t1 F:- L:thin:t6 T:thin:t6	t1 F:- T:thin:t6	t1 F:- T:thin:t6	t1 F:- R:thin:t6 T:thin:t6
+plain Light11 6	b t1 F:- L:thin:t6 T:double:t6 B:thin:t6	b t1 F:- T:double:t6 B:thin:t6	b t1 F:- T:double:t6 B:thin:t6	b t1 F:- R:thin:t6 T:double:t6 B:thin:t6
+plain Light12 1	b t0 F:t7 L:thin:t7 T:thin:t7	b t0 F:t7 T:thin:t7	b t0 F:t7 T:thin:t7	b t0 F:t7 R:thin:t7 T:thin:t7
+plain Light12 2	t1 F:- L:thin:t7 T:thin:t7	t1 F:- T:thin:t7	t1 F:- T:thin:t7	t1 F:- R:thin:t7 T:thin:t7
+plain Light12 3	t1 F:- L:thin:t7 T:thin:t7	t1 F:- T:thin:t7	t1 F:- T:thin:t7	t1 F:- R:thin:t7 T:thin:t7
+plain Light12 4	t1 F:- L:thin:t7 T:thin:t7	t1 F:- T:thin:t7	t1 F:- T:thin:t7	t1 F:- R:thin:t7 T:thin:t7
+plain Light12 5	t1 F:- L:thin:t7 T:thin:t7	t1 F:- T:thin:t7	t1 F:- T:thin:t7	t1 F:- R:thin:t7 T:thin:t7
+plain Light12 6	b t1 F:- L:thin:t7 T:double:t7 B:thin:t7	b t1 F:- T:double:t7 B:thin:t7	b t1 F:- T:double:t7 B:thin:t7	b t1 F:- R:thin:t7 T:double:t7 B:thin:t7
+plain Light13 1	b t0 F:t8 L:thin:t8 T:thin:t8	b t0 F:t8 T:thin:t8	b t0 F:t8 T:thin:t8	b t0 F:t8 R:thin:t8 T:thin:t8
+plain Light13 2	t1 F:- L:thin:t8 T:thin:t8	t1 F:- T:thin:t8	t1 F:- T:thin:t8	t1 F:- R:thin:t8 T:thin:t8
+plain Light13 3	t1 F:- L:thin:t8 T:thin:t8	t1 F:- T:thin:t8	t1 F:- T:thin:t8	t1 F:- R:thin:t8 T:thin:t8
+plain Light13 4	t1 F:- L:thin:t8 T:thin:t8	t1 F:- T:thin:t8	t1 F:- T:thin:t8	t1 F:- R:thin:t8 T:thin:t8
+plain Light13 5	t1 F:- L:thin:t8 T:thin:t8	t1 F:- T:thin:t8	t1 F:- T:thin:t8	t1 F:- R:thin:t8 T:thin:t8
+plain Light13 6	b t1 F:- L:thin:t8 T:double:t8 B:thin:t8	b t1 F:- T:double:t8 B:thin:t8	b t1 F:- T:double:t8 B:thin:t8	b t1 F:- R:thin:t8 T:double:t8 B:thin:t8
+plain Light14 1	b t0 F:t9 L:thin:t9 T:thin:t9	b t0 F:t9 T:thin:t9	b t0 F:t9 T:thin:t9	b t0 F:t9 R:thin:t9 T:thin:t9
+plain Light14 2	t1 F:- L:thin:t9 T:thin:t9	t1 F:- T:thin:t9	t1 F:- T:thin:t9	t1 F:- R:thin:t9 T:thin:t9
+plain Light14 3	t1 F:- L:thin:t9 T:thin:t9	t1 F:- T:thin:t9	t1 F:- T:thin:t9	t1 F:- R:thin:t9 T:thin:t9
+plain Light14 4	t1 F:- L:thin:t9 T:thin:t9	t1 F:- T:thin:t9	t1 F:- T:thin:t9	t1 F:- R:thin:t9 T:thin:t9
+plain Light14 5	t1 F:- L:thin:t9 T:thin:t9	t1 F:- T:thin:t9	t1 F:- T:thin:t9	t1 F:- R:thin:t9 T:thin:t9
+plain Light14 6	b t1 F:- L:thin:t9 T:double:t9 B:thin:t9	b t1 F:- T:double:t9 B:thin:t9	b t1 F:- T:double:t9 B:thin:t9	b t1 F:- R:thin:t9 T:double:t9 B:thin:t9
+plain Light15 1	b t1 F:- L:thin:t1 T:thin:t1	b t1 F:- L:thin:t1 T:thin:t1	b t1 F:- L:thin:t1 T:thin:t1	b t1 F:- L:thin:t1 R:thin:t1 T:thin:t1
+plain Light15 2	t1 F:t0-15 L:thin:t1 T:medium:t1	t1 F:t0-15 L:thin:t1 T:medium:t1	t1 F:t0-15 L:thin:t1 T:medium:t1	t1 F:t0-15 L:thin:t1 R:thin:t1 T:medium:t1
+plain Light15 3	t1 F:- L:thin:t1 T:thin:t1	t1 F:- L:thin:t1 T:thin:t1	t1 F:- L:thin:t1 T:thin:t1	t1 F:- L:thin:t1 R:thin:t1 T:thin:t1
+plain Light15 4	t1 F:t0-15 L:thin:t1 T:thin:t1	t1 F:t0-15 L:thin:t1 T:thin:t1	t1 F:t0-15 L:thin:t1 T:thin:t1	t1 F:t0-15 L:thin:t1 R:thin:t1 T:thin:t1
+plain Light15 5	t1 F:- L:thin:t1 T:thin:t1	t1 F:- L:thin:t1 T:thin:t1	t1 F:- L:thin:t1 T:thin:t1	t1 F:- L:thin:t1 R:thin:t1 T:thin:t1
+plain Light15 6	b t1 F:- L:thin:t1 T:double:t1 B:thin:t1	b t1 F:- L:thin:t1 T:double:t1 B:thin:t1	b t1 F:- L:thin:t1 T:double:t1 B:thin:t1	b t1 F:- L:thin:t1 R:thin:t1 T:double:t1 B:thin:t1
+plain Light16 1	b t1 F:- L:thin:t4 T:thin:t4	b t1 F:- L:thin:t4 T:thin:t4	b t1 F:- L:thin:t4 T:thin:t4	b t1 F:- L:thin:t4 R:thin:t4 T:thin:t4
+plain Light16 2	t1 F:t4+80 L:thin:t4 T:medium:t4	t1 F:t4+80 L:thin:t4 T:medium:t4	t1 F:t4+80 L:thin:t4 T:medium:t4	t1 F:t4+80 L:thin:t4 R:thin:t4 T:medium:t4
+plain Light16 3	t1 F:- L:thin:t4 T:thin:t4	t1 F:- L:thin:t4 T:thin:t4	t1 F:- L:thin:t4 T:thin:t4	t1 F:- L:thin:t4 R:thin:t4 T:thin:t4
+plain Light16 4	t1 F:t4+80 L:thin:t4 T:thin:t4	t1 F:t4+80 L:thin:t4 T:thin:t4	t1 F:t4+80 L:thin:t4 T:thin:t4	t1 F:t4+80 L:thin:t4 R:thin:t4 T:thin:t4
+plain Light16 5	t1 F:- L:thin:t4 T:thin:t4	t1 F:- L:thin:t4 T:thin:t4	t1 F:- L:thin:t4 T:thin:t4	t1 F:- L:thin:t4 R:thin:t4 T:thin:t4
+plain Light16 6	b t1 F:- L:thin:t4 T:double:t4 B:thin:t4	b t1 F:- L:thin:t4 T:double:t4 B:thin:t4	b t1 F:- L:thin:t4 T:double:t4 B:thin:t4	b t1 F:- L:thin:t4 R:thin:t4 T:double:t4 B:thin:t4
+plain Light17 1	b t1 F:- L:thin:t5 T:thin:t5	b t1 F:- L:thin:t5 T:thin:t5	b t1 F:- L:thin:t5 T:thin:t5	b t1 F:- L:thin:t5 R:thin:t5 T:thin:t5
+plain Light17 2	t1 F:t5+80 L:thin:t5 T:medium:t5	t1 F:t5+80 L:thin:t5 T:medium:t5	t1 F:t5+80 L:thin:t5 T:medium:t5	t1 F:t5+80 L:thin:t5 R:thin:t5 T:medium:t5
+plain Light17 3	t1 F:- L:thin:t5 T:thin:t5	t1 F:- L:thin:t5 T:thin:t5	t1 F:- L:thin:t5 T:thin:t5	t1 F:- L:thin:t5 R:thin:t5 T:thin:t5
+plain Light17 4	t1 F:t5+80 L:thin:t5 T:thin:t5	t1 F:t5+80 L:thin:t5 T:thin:t5	t1 F:t5+80 L:thin:t5 T:thin:t5	t1 F:t5+80 L:thin:t5 R:thin:t5 T:thin:t5
+plain Light17 5	t1 F:- L:thin:t5 T:thin:t5	t1 F:- L:thin:t5 T:thin:t5	t1 F:- L:thin:t5 T:thin:t5	t1 F:- L:thin:t5 R:thin:t5 T:thin:t5
+plain Light17 6	b t1 F:- L:thin:t5 T:double:t5 B:thin:t5	b t1 F:- L:thin:t5 T:double:t5 B:thin:t5	b t1 F:- L:thin:t5 T:double:t5 B:thin:t5	b t1 F:- L:thin:t5 R:thin:t5 T:double:t5 B:thin:t5
+plain Light18 1	b t1 F:- L:thin:t6 T:thin:t6	b t1 F:- L:thin:t6 T:thin:t6	b t1 F:- L:thin:t6 T:thin:t6	b t1 F:- L:thin:t6 R:thin:t6 T:thin:t6
+plain Light18 2	t1 F:t6+80 L:thin:t6 T:medium:t6	t1 F:t6+80 L:thin:t6 T:medium:t6	t1 F:t6+80 L:thin:t6 T:medium:t6	t1 F:t6+80 L:thin:t6 R:thin:t6 T:medium:t6
+plain Light18 3	t1 F:- L:thin:t6 T:thin:t6	t1 F:- L:thin:t6 T:thin:t6	t1 F:- L:thin:t6 T:thin:t6	t1 F:- L:thin:t6 R:thin:t6 T:thin:t6
+plain Light18 4	t1 F:t6+80 L:thin:t6 T:thin:t6	t1 F:t6+80 L:thin:t6 T:thin:t6	t1 F:t6+80 L:thin:t6 T:thin:t6	t1 F:t6+80 L:thin:t6 R:thin:t6 T:thin:t6
+plain Light18 5	t1 F:- L:thin:t6 T:thin:t6	t1 F:- L:thin:t6 T:thin:t6	t1 F:- L:thin:t6 T:thin:t6	t1 F:- L:thin:t6 R:thin:t6 T:thin:t6
+plain Light18 6	b t1 F:- L:thin:t6 T:double:t6 B:thin:t6	b t1 F:- L:thin:t6 T:double:t6 B:thin:t6	b t1 F:- L:thin:t6 T:double:t6 B:thin:t6	b t1 F:- L:thin:t6 R:thin:t6 T:double:t6 B:thin:t6
+plain Light19 1	b t1 F:- L:thin:t7 T:thin:t7	b t1 F:- L:thin:t7 T:thin:t7	b t1 F:- L:thin:t7 T:thin:t7	b t1 F:- L:thin:t7 R:thin:t7 T:thin:t7
+plain Light19 2	t1 F:t7+80 L:thin:t7 T:medium:t7	t1 F:t7+80 L:thin:t7 T:medium:t7	t1 F:t7+80 L:thin:t7 T:medium:t7	t1 F:t7+80 L:thin:t7 R:thin:t7 T:medium:t7
+plain Light19 3	t1 F:- L:thin:t7 T:thin:t7	t1 F:- L:thin:t7 T:thin:t7	t1 F:- L:thin:t7 T:thin:t7	t1 F:- L:thin:t7 R:thin:t7 T:thin:t7
+plain Light19 4	t1 F:t7+80 L:thin:t7 T:thin:t7	t1 F:t7+80 L:thin:t7 T:thin:t7	t1 F:t7+80 L:thin:t7 T:thin:t7	t1 F:t7+80 L:thin:t7 R:thin:t7 T:thin:t7
+plain Light19 5	t1 F:- L:thin:t7 T:thin:t7	t1 F:- L:thin:t7 T:thin:t7	t1 F:- L:thin:t7 T:thin:t7	t1 F:- L:thin:t7 R:thin:t7 T:thin:t7
+plain Light19 6	b t1 F:- L:thin:t7 T:double:t7 B:thin:t7	b t1 F:- L:thin:t7 T:double:t7 B:thin:t7	b t1 F:- L:thin:t7 T:double:t7 B:thin:t7	b t1 F:- L:thin:t7 R:thin:t7 T:double:t7 B:thin:t7
+plain Light20 1	b t1 F:- L:thin:t8 T:thin:t8	b t1 F:- L:thin:t8 T:thin:t8	b t1 F:- L:thin:t8 T:thin:t8	b t1 F:- L:thin:t8 R:thin:t8 T:thin:t8
+plain Light20 2	t1 F:t8+80 L:thin:t8 T:medium:t8	t1 F:t8+80 L:thin:t8 T:medium:t8	t1 F:t8+80 L:thin:t8 T:medium:t8	t1 F:t8+80 L:thin:t8 R:thin:t8 T:medium:t8
+plain Light20 3	t1 F:- L:thin:t8 T:thin:t8	t1 F:- L:thin:t8 T:thin:t8	t1 F:- L:thin:t8 T:thin:t8	t1 F:- L:thin:t8 R:thin:t8 T:thin:t8
+plain Light20 4	t1 F:t8+80 L:thin:t8 T:thin:t8	t1 F:t8+80 L:thin:t8 T:thin:t8	t1 F:t8+80 L:thin:t8 T:thin:t8	t1 F:t8+80 L:thin:t8 R:thin:t8 T:thin:t8
+plain Light20 5	t1 F:- L:thin:t8 T:thin:t8	t1 F:- L:thin:t8 T:thin:t8	t1 F:- L:thin:t8 T:thin:t8	t1 F:- L:thin:t8 R:thin:t8 T:thin:t8
+plain Light20 6	b t1 F:- L:thin:t8 T:double:t8 B:thin:t8	b t1 F:- L:thin:t8 T:double:t8 B:thin:t8	b t1 F:- L:thin:t8 T:double:t8 B:thin:t8	b t1 F:- L:thin:t8 R:thin:t8 T:double:t8 B:thin:t8
+plain Light21 1	b t1 F:- L:thin:t9 T:thin:t9	b t1 F:- L:thin:t9 T:thin:t9	b t1 F:- L:thin:t9 T:thin:t9	b t1 F:- L:thin:t9 R:thin:t9 T:thin:t9
+plain Light21 2	t1 F:t9+80 L:thin:t9 T:medium:t9	t1 F:t9+80 L:thin:t9 T:medium:t9	t1 F:t9+80 L:thin:t9 T:medium:t9	t1 F:t9+80 L:thin:t9 R:thin:t9 T:medium:t9
+plain Light21 3	t1 F:- L:thin:t9 T:thin:t9	t1 F:- L:thin:t9 T:thin:t9	t1 F:- L:thin:t9 T:thin:t9	t1 F:- L:thin:t9 R:thin:t9 T:thin:t9
+plain Light21 4	t1 F:t9+80 L:thin:t9 T:thin:t9	t1 F:t9+80 L:thin:t9 T:thin:t9	t1 F:t9+80 L:thin:t9 T:thin:t9	t1 F:t9+80 L:thin:t9 R:thin:t9 T:thin:t9
+plain Light21 5	t1 F:- L:thin:t9 T:thin:t9	t1 F:- L:thin:t9 T:thin:t9	t1 F:- L:thin:t9 T:thin:t9	t1 F:- L:thin:t9 R:thin:t9 T:thin:t9
+plain Light21 6	b t1 F:- L:thin:t9 T:double:t9 B:thin:t9	b t1 F:- L:thin:t9 T:double:t9 B:thin:t9	b t1 F:- L:thin:t9 T:double:t9 B:thin:t9	b t1 F:- L:thin:t9 R:thin:t9 T:double:t9 B:thin:t9
+plain Medium1 1	b t0 F:t1 L:thin:t1 T:thin:t1	b t0 F:t1 T:thin:t1	b t0 F:t1 T:thin:t1	b t0 F:t1 R:thin:t1 T:thin:t1
+plain Medium1 2	t1 F:t0-15 L:thin:t1 T:thin:t1	t1 F:t0-15 T:thin:t1	t1 F:t0-15 T:thin:t1	t1 F:t0-15 R:thin:t1 T:thin:t1
+plain Medium1 3	t1 F:- L:thin:t1 T:thin:t1	t1 F:- T:thin:t1	t1 F:- T:thin:t1	t1 F:- R:thin:t1 T:thin:t1
+plain Medium1 4	t1 F:t0-15 L:thin:t1 T:thin:t1	t1 F:t0-15 T:thin:t1	t1 F:t0-15 T:thin:t1	t1 F:t0-15 R:thin:t1 T:thin:t1
+plain Medium1 5	t1 F:- L:thin:t1 T:thin:t1	t1 F:- T:thin:t1	t1 F:- T:thin:t1	t1 F:- R:thin:t1 T:thin:t1
+plain Medium1 6	b t1 F:- L:thin:t1 T:double:t1 B:thin:t1	b t1 F:- T:double:t1 B:thin:t1	b t1 F:- T:double:t1 B:thin:t1	b t1 F:- R:thin:t1 T:double:t1 B:thin:t1
+plain Medium2 1	b t0 F:t4 L:thin:t4+40 T:thin:t4+40	b t0 F:t4 T:thin:t4+40	b t0 F:t4 T:thin:t4+40	b t0 F:t4 R:thin:t4+40 T:thin:t4+40
+plain Medium2 2	t1 F:t4+80 L:thin:t4+40 T:thin:t4+40	t1 F:t4+80 T:thin:t4+40	t1 F:t4+80 T:thin:t4+40	t1 F:t4+80 R:thin:t4+40 T:thin:t4+40
+plain Medium2 3	t1 F:- L:thin:t4+40 T:thin:t4+40	t1 F:- T:thin:t4+40	t1 F:- T:thin:t4+40	t1 F:- R:thin:t4+40 T:thin:t4+40
+plain Medium2 4	t1 F:t4+80 L:thin:t4+40 T:thin:t4+40	t1 F:t4+80 T:thin:t4+40	t1 F:t4+80 T:thin:t4+40	t1 F:t4+80 R:thin:t4+40 T:thin:t4+40
+plain Medium2 5	t1 F:- L:thin:t4+40 T:thin:t4+40	t1 F:- T:thin:t4+40	t1 F:- T:thin:t4+40	t1 F:- R:thin:t4+40 T:thin:t4+40
+plain Medium2 6	b t1 F:- L:thin:t4+40 T:double:t4 B:thin:t4+40	b t1 F:- T:double:t4 B:thin:t4+40	b t1 F:- T:double:t4 B:thin:t4+40	b t1 F:- R:thin:t4+40 T:double:t4 B:thin:t4+40
+plain Medium3 1	b t0 F:t5 L:thin:t5+40 T:thin:t5+40	b t0 F:t5 T:thin:t5+40	b t0 F:t5 T:thin:t5+40	b t0 F:t5 R:thin:t5+40 T:thin:t5+40
+plain Medium3 2	t1 F:t5+80 L:thin:t5+40 T:thin:t5+40	t1 F:t5+80 T:thin:t5+40	t1 F:t5+80 T:thin:t5+40	t1 F:t5+80 R:thin:t5+40 T:thin:t5+40
+plain Medium3 3	t1 F:- L:thin:t5+40 T:thin:t5+40	t1 F:- T:thin:t5+40	t1 F:- T:thin:t5+40	t1 F:- R:thin:t5+40 T:thin:t5+40
+plain Medium3 4	t1 F:t5+80 L:thin:t5+40 T:thin:t5+40	t1 F:t5+80 T:thin:t5+40	t1 F:t5+80 T:thin:t5+40	t1 F:t5+80 R:thin:t5+40 T:thin:t5+40
+plain Medium3 5	t1 F:- L:thin:t5+40 T:thin:t5+40	t1 F:- T:thin:t5+40	t1 F:- T:thin:t5+40	t1 F:- R:thin:t5+40 T:thin:t5+40
+plain Medium3 6	b t1 F:- L:thin:t5+40 T:double:t5 B:thin:t5+40	b t1 F:- T:double:t5 B:thin:t5+40	b t1 F:- T:double:t5 B:thin:t5+40	b t1 F:- R:thin:t5+40 T:double:t5 B:thin:t5+40
+plain Medium4 1	b t0 F:t6 L:thin:t6+40 T:thin:t6+40	b t0 F:t6 T:thin:t6+40	b t0 F:t6 T:thin:t6+40	b t0 F:t6 R:thin:t6+40 T:thin:t6+40
+plain Medium4 2	t1 F:t6+80 L:thin:t6+40 T:thin:t6+40	t1 F:t6+80 T:thin:t6+40	t1 F:t6+80 T:thin:t6+40	t1 F:t6+80 R:thin:t6+40 T:thin:t6+40
+plain Medium4 3	t1 F:- L:thin:t6+40 T:thin:t6+40	t1 F:- T:thin:t6+40	t1 F:- T:thin:t6+40	t1 F:- R:thin:t6+40 T:thin:t6+40
+plain Medium4 4	t1 F:t6+80 L:thin:t6+40 T:thin:t6+40	t1 F:t6+80 T:thin:t6+40	t1 F:t6+80 T:thin:t6+40	t1 F:t6+80 R:thin:t6+40 T:thin:t6+40
+plain Medium4 5	t1 F:- L:thin:t6+40 T:thin:t6+40	t1 F:- T:thin:t6+40	t1 F:- T:thin:t6+40	t1 F:- R:thin:t6+40 T:thin:t6+40
+plain Medium4 6	b t1 F:- L:thin:t6+40 T:double:t6 B:thin:t6+40	b t1 F:- T:double:t6 B:thin:t6+40	b t1 F:- T:double:t6 B:thin:t6+40	b t1 F:- R:thin:t6+40 T:double:t6 B:thin:t6+40
+plain Medium5 1	b t0 F:t7 L:thin:t7+40 T:thin:t7+40	b t0 F:t7 T:thin:t7+40	b t0 F:t7 T:thin:t7+40	b t0 F:t7 R:thin:t7+40 T:thin:t7+40
+plain Medium5 2	t1 F:t7+80 L:thin:t7+40 T:thin:t7+40	t1 F:t7+80 T:thin:t7+40	t1 F:t7+80 T:thin:t7+40	t1 F:t7+80 R:thin:t7+40 T:thin:t7+40
+plain Medium5 3	t1 F:- L:thin:t7+40 T:thin:t7+40	t1 F:- T:thin:t7+40	t1 F:- T:thin:t7+40	t1 F:- R:thin:t7+40 T:thin:t7+40
+plain Medium5 4	t1 F:t7+80 L:thin:t7+40 T:thin:t7+40	t1 F:t7+80 T:thin:t7+40	t1 F:t7+80 T:thin:t7+40	t1 F:t7+80 R:thin:t7+40 T:thin:t7+40
+plain Medium5 5	t1 F:- L:thin:t7+40 T:thin:t7+40	t1 F:- T:thin:t7+40	t1 F:- T:thin:t7+40	t1 F:- R:thin:t7+40 T:thin:t7+40
+plain Medium5 6	b t1 F:- L:thin:t7+40 T:double:t7 B:thin:t7+40	b t1 F:- T:double:t7 B:thin:t7+40	b t1 F:- T:double:t7 B:thin:t7+40	b t1 F:- R:thin:t7+40 T:double:t7 B:thin:t7+40
+plain Medium6 1	b t0 F:t8 L:thin:t8+40 T:thin:t8+40	b t0 F:t8 T:thin:t8+40	b t0 F:t8 T:thin:t8+40	b t0 F:t8 R:thin:t8+40 T:thin:t8+40
+plain Medium6 2	t1 F:t8+80 L:thin:t8+40 T:thin:t8+40	t1 F:t8+80 T:thin:t8+40	t1 F:t8+80 T:thin:t8+40	t1 F:t8+80 R:thin:t8+40 T:thin:t8+40
+plain Medium6 3	t1 F:- L:thin:t8+40 T:thin:t8+40	t1 F:- T:thin:t8+40	t1 F:- T:thin:t8+40	t1 F:- R:thin:t8+40 T:thin:t8+40
+plain Medium6 4	t1 F:t8+80 L:thin:t8+40 T:thin:t8+40	t1 F:t8+80 T:thin:t8+40	t1 F:t8+80 T:thin:t8+40	t1 F:t8+80 R:thin:t8+40 T:thin:t8+40
+plain Medium6 5	t1 F:- L:thin:t8+40 T:thin:t8+40	t1 F:- T:thin:t8+40	t1 F:- T:thin:t8+40	t1 F:- R:thin:t8+40 T:thin:t8+40
+plain Medium6 6	b t1 F:- L:thin:t8+40 T:double:t8 B:thin:t8+40	b t1 F:- T:double:t8 B:thin:t8+40	b t1 F:- T:double:t8 B:thin:t8+40	b t1 F:- R:thin:t8+40 T:double:t8 B:thin:t8+40
+plain Medium7 1	b t0 F:t9 L:thin:t9+40 T:thin:t9+40	b t0 F:t9 T:thin:t9+40	b t0 F:t9 T:thin:t9+40	b t0 F:t9 R:thin:t9+40 T:thin:t9+40
+plain Medium7 2	t1 F:t9+80 L:thin:t9+40 T:thin:t9+40	t1 F:t9+80 T:thin:t9+40	t1 F:t9+80 T:thin:t9+40	t1 F:t9+80 R:thin:t9+40 T:thin:t9+40
+plain Medium7 3	t1 F:- L:thin:t9+40 T:thin:t9+40	t1 F:- T:thin:t9+40	t1 F:- T:thin:t9+40	t1 F:- R:thin:t9+40 T:thin:t9+40
+plain Medium7 4	t1 F:t9+80 L:thin:t9+40 T:thin:t9+40	t1 F:t9+80 T:thin:t9+40	t1 F:t9+80 T:thin:t9+40	t1 F:t9+80 R:thin:t9+40 T:thin:t9+40
+plain Medium7 5	t1 F:- L:thin:t9+40 T:thin:t9+40	t1 F:- T:thin:t9+40	t1 F:- T:thin:t9+40	t1 F:- R:thin:t9+40 T:thin:t9+40
+plain Medium7 6	b t1 F:- L:thin:t9+40 T:double:t9 B:thin:t9+40	b t1 F:- T:double:t9 B:thin:t9+40	b t1 F:- T:double:t9 B:thin:t9+40	b t1 F:- R:thin:t9+40 T:double:t9 B:thin:t9+40
+plain Medium8 1	b t0 F:t1	b t0 F:t1 L:thin:t0	b t0 F:t1 L:thin:t0	b t0 F:t1 L:thin:t0
+plain Medium8 2	t1 F:t0-35 T:thick:t0	t1 F:t0-35 L:thin:t0 T:thick:t0	t1 F:t0-35 L:thin:t0 T:thick:t0	t1 F:t0-35 L:thin:t0 T:thick:t0
+plain Medium8 3	t1 F:t0-15 T:thin:t0	t1 F:t0-15 L:thin:t0 T:thin:t0	t1 F:t0-15 L:thin:t0 T:thin:t0	t1 F:t0-15 L:thin:t0 T:thin:t0
+plain Medium8 4	t1 F:t0-35 T:thin:t0	t1 F:t0-35 L:thin:t0 T:thin:t0	t1 F:t0-35 L:thin:t0 T:thin:t0	t1 F:t0-35 L:thin:t0 T:thin:t0
+plain Medium8 5	t1 F:t0-15 T:thin:t0	t1 F:t0-15 L:thin:t0 T:thin:t0	t1 F:t0-15 L:thin:t0 T:thin:t0	t1 F:t0-15 L:thin:t0 T:thin:t0
+plain Medium8 6	b t0 F:t1 T:thick:t0	b t0 F:t1 L:thin:t0 T:thick:t0	b t0 F:t1 L:thin:t0 T:thick:t0	b t0 F:t1 L:thin:t0 T:thick:t0
+plain Medium9 1	b t0 F:t4	b t0 F:t4 L:thin:t0	b t0 F:t4 L:thin:t0	b t0 F:t4 L:thin:t0
+plain Medium9 2	t1 F:t4+60 T:thick:t0	t1 F:t4+60 L:thin:t0 T:thick:t0	t1 F:t4+60 L:thin:t0 T:thick:t0	t1 F:t4+60 L:thin:t0 T:thick:t0
+plain Medium9 3	t1 F:t4+80 T:thin:t0	t1 F:t4+80 L:thin:t0 T:thin:t0	t1 F:t4+80 L:thin:t0 T:thin:t0	t1 F:t4+80 L:thin:t0 T:thin:t0
+plain Medium9 4	t1 F:t4+60 T:thin:t0	t1 F:t4+60 L:thin:t0 T:thin:t0	t1 F:t4+60 L:thin:t0 T:thin:t0	t1 F:t4+60 L:thin:t0 T:thin:t0
+plain Medium9 5	t1 F:t4+80 T:thin:t0	t1 F:t4+80 L:thin:t0 T:thin:t0	t1 F:t4+80 L:thin:t0 T:thin:t0	t1 F:t4+80 L:thin:t0 T:thin:t0
+plain Medium9 6	b t0 F:t4 T:thick:t0	b t0 F:t4 L:thin:t0 T:thick:t0	b t0 F:t4 L:thin:t0 T:thick:t0	b t0 F:t4 L:thin:t0 T:thick:t0
+plain Medium10 1	b t0 F:t5	b t0 F:t5 L:thin:t0	b t0 F:t5 L:thin:t0	b t0 F:t5 L:thin:t0
+plain Medium10 2	t1 F:t5+60 T:thick:t0	t1 F:t5+60 L:thin:t0 T:thick:t0	t1 F:t5+60 L:thin:t0 T:thick:t0	t1 F:t5+60 L:thin:t0 T:thick:t0
+plain Medium10 3	t1 F:t5+80 T:thin:t0	t1 F:t5+80 L:thin:t0 T:thin:t0	t1 F:t5+80 L:thin:t0 T:thin:t0	t1 F:t5+80 L:thin:t0 T:thin:t0
+plain Medium10 4	t1 F:t5+60 T:thin:t0	t1 F:t5+60 L:thin:t0 T:thin:t0	t1 F:t5+60 L:thin:t0 T:thin:t0	t1 F:t5+60 L:thin:t0 T:thin:t0
+plain Medium10 5	t1 F:t5+80 T:thin:t0	t1 F:t5+80 L:thin:t0 T:thin:t0	t1 F:t5+80 L:thin:t0 T:thin:t0	t1 F:t5+80 L:thin:t0 T:thin:t0
+plain Medium10 6	b t0 F:t5 T:thick:t0	b t0 F:t5 L:thin:t0 T:thick:t0	b t0 F:t5 L:thin:t0 T:thick:t0	b t0 F:t5 L:thin:t0 T:thick:t0
+plain Medium11 1	b t0 F:t6	b t0 F:t6 L:thin:t0	b t0 F:t6 L:thin:t0	b t0 F:t6 L:thin:t0
+plain Medium11 2	t1 F:t6+60 T:thick:t0	t1 F:t6+60 L:thin:t0 T:thick:t0	t1 F:t6+60 L:thin:t0 T:thick:t0	t1 F:t6+60 L:thin:t0 T:thick:t0
+plain Medium11 3	t1 F:t6+80 T:thin:t0	t1 F:t6+80 L:thin:t0 T:thin:t0	t1 F:t6+80 L:thin:t0 T:thin:t0	t1 F:t6+80 L:thin:t0 T:thin:t0
+plain Medium11 4	t1 F:t6+60 T:thin:t0	t1 F:t6+60 L:thin:t0 T:thin:t0	t1 F:t6+60 L:thin:t0 T:thin:t0	t1 F:t6+60 L:thin:t0 T:thin:t0
+plain Medium11 5	t1 F:t6+80 T:thin:t0	t1 F:t6+80 L:thin:t0 T:thin:t0	t1 F:t6+80 L:thin:t0 T:thin:t0	t1 F:t6+80 L:thin:t0 T:thin:t0
+plain Medium11 6	b t0 F:t6 T:thick:t0	b t0 F:t6 L:thin:t0 T:thick:t0	b t0 F:t6 L:thin:t0 T:thick:t0	b t0 F:t6 L:thin:t0 T:thick:t0
+plain Medium12 1	b t0 F:t7	b t0 F:t7 L:thin:t0	b t0 F:t7 L:thin:t0	b t0 F:t7 L:thin:t0
+plain Medium12 2	t1 F:t7+60 T:thick:t0	t1 F:t7+60 L:thin:t0 T:thick:t0	t1 F:t7+60 L:thin:t0 T:thick:t0	t1 F:t7+60 L:thin:t0 T:thick:t0
+plain Medium12 3	t1 F:t7+80 T:thin:t0	t1 F:t7+80 L:thin:t0 T:thin:t0	t1 F:t7+80 L:thin:t0 T:thin:t0	t1 F:t7+80 L:thin:t0 T:thin:t0
+plain Medium12 4	t1 F:t7+60 T:thin:t0	t1 F:t7+60 L:thin:t0 T:thin:t0	t1 F:t7+60 L:thin:t0 T:thin:t0	t1 F:t7+60 L:thin:t0 T:thin:t0
+plain Medium12 5	t1 F:t7+80 T:thin:t0	t1 F:t7+80 L:thin:t0 T:thin:t0	t1 F:t7+80 L:thin:t0 T:thin:t0	t1 F:t7+80 L:thin:t0 T:thin:t0
+plain Medium12 6	b t0 F:t7 T:thick:t0	b t0 F:t7 L:thin:t0 T:thick:t0	b t0 F:t7 L:thin:t0 T:thick:t0	b t0 F:t7 L:thin:t0 T:thick:t0
+plain Medium13 1	b t0 F:t8	b t0 F:t8 L:thin:t0	b t0 F:t8 L:thin:t0	b t0 F:t8 L:thin:t0
+plain Medium13 2	t1 F:t8+60 T:thick:t0	t1 F:t8+60 L:thin:t0 T:thick:t0	t1 F:t8+60 L:thin:t0 T:thick:t0	t1 F:t8+60 L:thin:t0 T:thick:t0
+plain Medium13 3	t1 F:t8+80 T:thin:t0	t1 F:t8+80 L:thin:t0 T:thin:t0	t1 F:t8+80 L:thin:t0 T:thin:t0	t1 F:t8+80 L:thin:t0 T:thin:t0
+plain Medium13 4	t1 F:t8+60 T:thin:t0	t1 F:t8+60 L:thin:t0 T:thin:t0	t1 F:t8+60 L:thin:t0 T:thin:t0	t1 F:t8+60 L:thin:t0 T:thin:t0
+plain Medium13 5	t1 F:t8+80 T:thin:t0	t1 F:t8+80 L:thin:t0 T:thin:t0	t1 F:t8+80 L:thin:t0 T:thin:t0	t1 F:t8+80 L:thin:t0 T:thin:t0
+plain Medium13 6	b t0 F:t8 T:thick:t0	b t0 F:t8 L:thin:t0 T:thick:t0	b t0 F:t8 L:thin:t0 T:thick:t0	b t0 F:t8 L:thin:t0 T:thick:t0
+plain Medium14 1	b t0 F:t9	b t0 F:t9 L:thin:t0	b t0 F:t9 L:thin:t0	b t0 F:t9 L:thin:t0
+plain Medium14 2	t1 F:t9+60 T:thick:t0	t1 F:t9+60 L:thin:t0 T:thick:t0	t1 F:t9+60 L:thin:t0 T:thick:t0	t1 F:t9+60 L:thin:t0 T:thick:t0
+plain Medium14 3	t1 F:t9+80 T:thin:t0	t1 F:t9+80 L:thin:t0 T:thin:t0	t1 F:t9+80 L:thin:t0 T:thin:t0	t1 F:t9+80 L:thin:t0 T:thin:t0
+plain Medium14 4	t1 F:t9+60 T:thin:t0	t1 F:t9+60 L:thin:t0 T:thin:t0	t1 F:t9+60 L:thin:t0 T:thin:t0	t1 F:t9+60 L:thin:t0 T:thin:t0
+plain Medium14 5	t1 F:t9+80 T:thin:t0	t1 F:t9+80 L:thin:t0 T:thin:t0	t1 F:t9+80 L:thin:t0 T:thin:t0	t1 F:t9+80 L:thin:t0 T:thin:t0
+plain Medium14 6	b t0 F:t9 T:thick:t0	b t0 F:t9 L:thin:t0 T:thick:t0	b t0 F:t9 L:thin:t0 T:thick:t0	b t0 F:t9 L:thin:t0 T:thick:t0
+plain Medium15 1	b t0 F:t1 L:thin:t1 T:medium:t1	b t0 F:t1 L:thin:t1 T:medium:t1	b t0 F:t1 L:thin:t1 T:medium:t1	b t0 F:t1 L:thin:t1 R:thin:t1 T:medium:t1
+plain Medium15 2	t1 F:t0-15 L:thin:t1 T:medium:t1	t1 F:t0-15 L:thin:t1 T:medium:t1	t1 F:t0-15 L:thin:t1 T:medium:t1	t1 F:t0-15 L:thin:t1 R:thin:t1 T:medium:t1
+plain Medium15 3	t1 F:- L:thin:t1 T:thin:t1	t1 F:- L:thin:t1 T:thin:t1	t1 F:- L:thin:t1 T:thin:t1	t1 F:- L:thin:t1 R:thin:t1 T:thin:t1
+plain Medium15 4	t1 F:t0-15 L:thin:t1 T:thin:t1	t1 F:t0-15 L:thin:t1 T:thin:t1	t1 F:t0-15 L:thin:t1 T:thin:t1	t1 F:t0-15 L:thin:t1 R:thin:t1 T:thin:t1
+plain Medium15 5	t1 F:- L:thin:t1 T:thin:t1	t1 F:- L:thin:t1 T:thin:t1	t1 F:- L:thin:t1 T:thin:t1	t1 F:- L:thin:t1 R:thin:t1 T:thin:t1
+plain Medium15 6	t1 F:- L:thin:t1 T:double:t1 B:medium:t1	t1 F:- L:thin:t1 T:double:t1 B:medium:t1	t1 F:- L:thin:t1 T:double:t1 B:medium:t1	t1 F:- L:thin:t1 R:thin:t1 T:double:t1 B:medium:t1
+plain Medium16 1	b t0 F:t4 T:medium:t1	b t0 F:t4 T:medium:t1	b t0 F:t4 T:medium:t1	b t0 F:t4 T:medium:t1
+plain Medium16 2	t1 F:t0-15 T:medium:t1	t1 F:t0-15 T:medium:t1	t1 F:t0-15 T:medium:t1	t1 F:t0-15 T:medium:t1
+plain Medium16 3	t1 F:-	t1 F:-	t1 F:-	t1 F:-
+plain Medium16 4	t1 F:t0-15	t1 F:t0-15	t1 F:t0-15	t1 F:t0-15
+plain Medium16 5	t1 F:-	t1 F:-	t1 F:-	t1 F:-
+plain Medium16 6	t1 F:- T:double:t1 B:medium:t1	t1 F:- T:double:t1 B:medium:t1	t1 F:- T:double:t1 B:medium:t1	t1 F:- T:double:t1 B:medium:t1
+plain Medium17 1	b t0 F:t5 T:medium:t1	b t0 F:t5 T:medium:t1	b t0 F:t5 T:medium:t1	b t0 F:t5 T:medium:t1
+plain Medium17 2	t1 F:t0-15 T:medium:t1	t1 F:t0-15 T:medium:t1	t1 F:t0-15 T:medium:t1	t1 F:t0-15 T:medium:t1
+plain Medium17 3	t1 F:-	t1 F:-	t1 F:-	t1 F:-
+plain Medium17 4	t1 F:t0-15	t1 F:t0-15	t1 F:t0-15	t1 F:t0-15
+plain Medium17 5	t1 F:-	t1 F:-	t1 F:-	t1 F:-
+plain Medium17 6	t1 F:- T:double:t1 B:medium:t1	t1 F:- T:double:t1 B:medium:t1	t1 F:- T:double:t1 B:medium:t1	t1 F:- T:double:t1 B:medium:t1
+plain Medium18 1	b t0 F:t6 T:medium:t1	b t0 F:t6 T:medium:t1	b t0 F:t6 T:medium:t1	b t0 F:t6 T:medium:t1
+plain Medium18 2	t1 F:t0-15 T:medium:t1	t1 F:t0-15 T:medium:t1	t1 F:t0-15 T:medium:t1	t1 F:t0-15 T:medium:t1
+plain Medium18 3	t1 F:-	t1 F:-	t1 F:-	t1 F:-
+plain Medium18 4	t1 F:t0-15	t1 F:t0-15	t1 F:t0-15	t1 F:t0-15
+plain Medium18 5	t1 F:-	t1 F:-	t1 F:-	t1 F:-
+plain Medium18 6	t1 F:- T:double:t1 B:medium:t1	t1 F:- T:double:t1 B:medium:t1	t1 F:- T:double:t1 B:medium:t1	t1 F:- T:double:t1 B:medium:t1
+plain Medium19 1	b t0 F:t7 T:medium:t1	b t0 F:t7 T:medium:t1	b t0 F:t7 T:medium:t1	b t0 F:t7 T:medium:t1
+plain Medium19 2	t1 F:t0-15 T:medium:t1	t1 F:t0-15 T:medium:t1	t1 F:t0-15 T:medium:t1	t1 F:t0-15 T:medium:t1
+plain Medium19 3	t1 F:-	t1 F:-	t1 F:-	t1 F:-
+plain Medium19 4	t1 F:t0-15	t1 F:t0-15	t1 F:t0-15	t1 F:t0-15
+plain Medium19 5	t1 F:-	t1 F:-	t1 F:-	t1 F:-
+plain Medium19 6	t1 F:- T:double:t1 B:medium:t1	t1 F:- T:double:t1 B:medium:t1	t1 F:- T:double:t1 B:medium:t1	t1 F:- T:double:t1 B:medium:t1
+plain Medium20 1	b t0 F:t8 T:medium:t1	b t0 F:t8 T:medium:t1	b t0 F:t8 T:medium:t1	b t0 F:t8 T:medium:t1
+plain Medium20 2	t1 F:t0-15 T:medium:t1	t1 F:t0-15 T:medium:t1	t1 F:t0-15 T:medium:t1	t1 F:t0-15 T:medium:t1
+plain Medium20 3	t1 F:-	t1 F:-	t1 F:-	t1 F:-
+plain Medium20 4	t1 F:t0-15	t1 F:t0-15	t1 F:t0-15	t1 F:t0-15
+plain Medium20 5	t1 F:-	t1 F:-	t1 F:-	t1 F:-
+plain Medium20 6	t1 F:- T:double:t1 B:medium:t1	t1 F:- T:double:t1 B:medium:t1	t1 F:- T:double:t1 B:medium:t1	t1 F:- T:double:t1 B:medium:t1
+plain Medium21 1	b t0 F:t9 T:medium:t1	b t0 F:t9 T:medium:t1	b t0 F:t9 T:medium:t1	b t0 F:t9 T:medium:t1
+plain Medium21 2	t1 F:t0-15 T:medium:t1	t1 F:t0-15 T:medium:t1	t1 F:t0-15 T:medium:t1	t1 F:t0-15 T:medium:t1
+plain Medium21 3	t1 F:-	t1 F:-	t1 F:-	t1 F:-
+plain Medium21 4	t1 F:t0-15	t1 F:t0-15	t1 F:t0-15	t1 F:t0-15
+plain Medium21 5	t1 F:-	t1 F:-	t1 F:-	t1 F:-
+plain Medium21 6	t1 F:- T:double:t1 B:medium:t1	t1 F:- T:double:t1 B:medium:t1	t1 F:- T:double:t1 B:medium:t1	t1 F:- T:double:t1 B:medium:t1
+plain Medium22 1	b t1 F:t0-15 L:thin:t1 T:thin:t1	b t1 F:t0-15 L:thin:t1 T:thin:t1	b t1 F:t0-15 L:thin:t1 T:thin:t1	b t1 F:t0-15 L:thin:t1 R:thin:t1 T:thin:t1
+plain Medium22 2	t1 F:t0-35 L:thin:t1 T:thin:t1	t1 F:t0-35 L:thin:t1 T:thin:t1	t1 F:t0-35 L:thin:t1 T:thin:t1	t1 F:t0-35 L:thin:t1 R:thin:t1 T:thin:t1
+plain Medium22 3	t1 F:t0-15 L:thin:t1 T:thin:t1	t1 F:t0-15 L:thin:t1 T:thin:t1	t1 F:t0-15 L:thin:t1 T:thin:t1	t1 F:t0-15 L:thin:t1 R:thin:t1 T:thin:t1
+plain Medium22 4	t1 F:t0-35 L:thin:t1 T:thin:t1	t1 F:t0-35 L:thin:t1 T:thin:t1	t1 F:t0-35 L:thin:t1 T:thin:t1	t1 F:t0-35 L:thin:t1 R:thin:t1 T:thin:t1
+plain Medium22 5	t1 F:t0-15 L:thin:t1 T:thin:t1	t1 F:t0-15 L:thin:t1 T:thin:t1	t1 F:t0-15 L:thin:t1 T:thin:t1	t1 F:t0-15 L:thin:t1 R:thin:t1 T:thin:t1
+plain Medium22 6	b t1 F:t0-15 L:thin:t1 T:medium:t1 B:thin:t1	b t1 F:t0-15 L:thin:t1 T:medium:t1 B:thin:t1	b t1 F:t0-15 L:thin:t1 T:medium:t1 B:thin:t1	b t1 F:t0-15 L:thin:t1 R:thin:t1 T:medium:t1 B:thin:t1
+plain Medium23 1	b t1 F:t4+80 L:thin:t4+40 T:thin:t4+40	b t1 F:t4+80 L:thin:t4+40 T:thin:t4+40	b t1 F:t4+80 L:thin:t4+40 T:thin:t4+40	b t1 F:t4+80 L:thin:t4+40 R:thin:t4+40 T:thin:t4+40
+plain Medium23 2	t1 F:t4+60 L:thin:t4+40 T:thin:t4+40	t1 F:t4+60 L:thin:t4+40 T:thin:t4+40	t1 F:t4+60 L:thin:t4+40 T:thin:t4+40	t1 F:t4+60 L:thin:t4+40 R:thin:t4+40 T:thin:t4+40
+plain Medium23 3	t1 F:t4+80 L:thin:t4+40 T:thin:t4+40	t1 F:t4+80 L:thin:t4+40 T:thin:t4+40	t1 F:t4+80 L:thin:t4+40 T:thin:t4+40	t1 F:t4+80 L:thin:t4+40 R:thin:t4+40 T:thin:t4+40
+plain Medium23 4	t1 F:t4+60 L:thin:t4+40 T:thin:t4+40	t1 F:t4+60 L:thin:t4+40 T:thin:t4+40	t1 F:t4+60 L:thin:t4+40 T:thin:t4+40	t1 F:t4+60 L:thin:t4+40 R:thin:t4+40 T:thin:t4+40
+plain Medium23 5	t1 F:t4+80 L:thin:t4+40 T:thin:t4+40	t1 F:t4+80 L:thin:t4+40 T:thin:t4+40	t1 F:t4+80 L:thin:t4+40 T:thin:t4+40	t1 F:t4+80 L:thin:t4+40 R:thin:t4+40 T:thin:t4+40
+plain Medium23 6	b t1 F:t4+80 L:thin:t4+40 T:medium:t4 B:thin:t4+40	b t1 F:t4+80 L:thin:t4+40 T:medium:t4 B:thin:t4+40	b t1 F:t4+80 L:thin:t4+40 T:medium:t4 B:thin:t4+40	b t1 F:t4+80 L:thin:t4+40 R:thin:t4+40 T:medium:t4 B:thin:t4+40
+plain Medium24 1	b t1 F:t5+80 L:thin:t5+40 T:thin:t5+40	b t1 F:t5+80 L:thin:t5+40 T:thin:t5+40	b t1 F:t5+80 L:thin:t5+40 T:thin:t5+40	b t1 F:t5+80 L:thin:t5+40 R:thin:t5+40 T:thin:t5+40
+plain Medium24 2	t1 F:t5+60 L:thin:t5+40 T:thin:t5+40	t1 F:t5+60 L:thin:t5+40 T:thin:t5+40	t1 F:t5+60 L:thin:t5+40 T:thin:t5+40	t1 F:t5+60 L:thin:t5+40 R:thin:t5+40 T:thin:t5+40
+plain Medium24 3	t1 F:t5+80 L:thin:t5+40 T:thin:t5+40	t1 F:t5+80 L:thin:t5+40 T:thin:t5+40	t1 F:t5+80 L:thin:t5+40 T:thin:t5+40	t1 F:t5+80 L:thin:t5+40 R:thin:t5+40 T:thin:t5+40
+plain Medium24 4	t1 F:t5+60 L:thin:t5+40 T:thin:t5+40	t1 F:t5+60 L:thin:t5+40 T:thin:t5+40	t1 F:t5+60 L:thin:t5+40 T:thin:t5+40	t1 F:t5+60 L:thin:t5+40 R:thin:t5+40 T:thin:t5+40
+plain Medium24 5	t1 F:t5+80 L:thin:t5+40 T:thin:t5+40	t1 F:t5+80 L:thin:t5+40 T:thin:t5+40	t1 F:t5+80 L:thin:t5+40 T:thin:t5+40	t1 F:t5+80 L:thin:t5+40 R:thin:t5+40 T:thin:t5+40
+plain Medium24 6	b t1 F:t5+80 L:thin:t5+40 T:medium:t5 B:thin:t5+40	b t1 F:t5+80 L:thin:t5+40 T:medium:t5 B:thin:t5+40	b t1 F:t5+80 L:thin:t5+40 T:medium:t5 B:thin:t5+40	b t1 F:t5+80 L:thin:t5+40 R:thin:t5+40 T:medium:t5 B:thin:t5+40
+plain Medium25 1	b t1 F:t6+80 L:thin:t6+40 T:thin:t6+40	b t1 F:t6+80 L:thin:t6+40 T:thin:t6+40	b t1 F:t6+80 L:thin:t6+40 T:thin:t6+40	b t1 F:t6+80 L:thin:t6+40 R:thin:t6+40 T:thin:t6+40
+plain Medium25 2	t1 F:t6+60 L:thin:t6+40 T:thin:t6+40	t1 F:t6+60 L:thin:t6+40 T:thin:t6+40	t1 F:t6+60 L:thin:t6+40 T:thin:t6+40	t1 F:t6+60 L:thin:t6+40 R:thin:t6+40 T:thin:t6+40
+plain Medium25 3	t1 F:t6+80 L:thin:t6+40 T:thin:t6+40	t1 F:t6+80 L:thin:t6+40 T:thin:t6+40	t1 F:t6+80 L:thin:t6+40 T:thin:t6+40	t1 F:t6+80 L:thin:t6+40 R:thin:t6+40 T:thin:t6+40
+plain Medium25 4	t1 F:t6+60 L:thin:t6+40 T:thin:t6+40	t1 F:t6+60 L:thin:t6+40 T:thin:t6+40	t1 F:t6+60 L:thin:t6+40 T:thin:t6+40	t1 F:t6+60 L:thin:t6+40 R:thin:t6+40 T:thin:t6+40
+plain Medium25 5	t1 F:t6+80 L:thin:t6+40 T:thin:t6+40	t1 F:t6+80 L:thin:t6+40 T:thin:t6+40	t1 F:t6+80 L:thin:t6+40 T:thin:t6+40	t1 F:t6+80 L:thin:t6+40 R:thin:t6+40 T:thin:t6+40
+plain Medium25 6	b t1 F:t6+80 L:thin:t6+40 T:medium:t6 B:thin:t6+40	b t1 F:t6+80 L:thin:t6+40 T:medium:t6 B:thin:t6+40	b t1 F:t6+80 L:thin:t6+40 T:medium:t6 B:thin:t6+40	b t1 F:t6+80 L:thin:t6+40 R:thin:t6+40 T:medium:t6 B:thin:t6+40
+plain Medium26 1	b t1 F:t7+80 L:thin:t7+40 T:thin:t7+40	b t1 F:t7+80 L:thin:t7+40 T:thin:t7+40	b t1 F:t7+80 L:thin:t7+40 T:thin:t7+40	b t1 F:t7+80 L:thin:t7+40 R:thin:t7+40 T:thin:t7+40
+plain Medium26 2	t1 F:t7+60 L:thin:t7+40 T:thin:t7+40	t1 F:t7+60 L:thin:t7+40 T:thin:t7+40	t1 F:t7+60 L:thin:t7+40 T:thin:t7+40	t1 F:t7+60 L:thin:t7+40 R:thin:t7+40 T:thin:t7+40
+plain Medium26 3	t1 F:t7+80 L:thin:t7+40 T:thin:t7+40	t1 F:t7+80 L:thin:t7+40 T:thin:t7+40	t1 F:t7+80 L:thin:t7+40 T:thin:t7+40	t1 F:t7+80 L:thin:t7+40 R:thin:t7+40 T:thin:t7+40
+plain Medium26 4	t1 F:t7+60 L:thin:t7+40 T:thin:t7+40	t1 F:t7+60 L:thin:t7+40 T:thin:t7+40	t1 F:t7+60 L:thin:t7+40 T:thin:t7+40	t1 F:t7+60 L:thin:t7+40 R:thin:t7+40 T:thin:t7+40
+plain Medium26 5	t1 F:t7+80 L:thin:t7+40 T:thin:t7+40	t1 F:t7+80 L:thin:t7+40 T:thin:t7+40	t1 F:t7+80 L:thin:t7+40 T:thin:t7+40	t1 F:t7+80 L:thin:t7+40 R:thin:t7+40 T:thin:t7+40
+plain Medium26 6	b t1 F:t7+80 L:thin:t7+40 T:medium:t7 B:thin:t7+40	b t1 F:t7+80 L:thin:t7+40 T:medium:t7 B:thin:t7+40	b t1 F:t7+80 L:thin:t7+40 T:medium:t7 B:thin:t7+40	b t1 F:t7+80 L:thin:t7+40 R:thin:t7+40 T:medium:t7 B:thin:t7+40
+plain Medium27 1	b t1 F:t8+80 L:thin:t8+40 T:thin:t8+40	b t1 F:t8+80 L:thin:t8+40 T:thin:t8+40	b t1 F:t8+80 L:thin:t8+40 T:thin:t8+40	b t1 F:t8+80 L:thin:t8+40 R:thin:t8+40 T:thin:t8+40
+plain Medium27 2	t1 F:t8+60 L:thin:t8+40 T:thin:t8+40	t1 F:t8+60 L:thin:t8+40 T:thin:t8+40	t1 F:t8+60 L:thin:t8+40 T:thin:t8+40	t1 F:t8+60 L:thin:t8+40 R:thin:t8+40 T:thin:t8+40
+plain Medium27 3	t1 F:t8+80 L:thin:t8+40 T:thin:t8+40	t1 F:t8+80 L:thin:t8+40 T:thin:t8+40	t1 F:t8+80 L:thin:t8+40 T:thin:t8+40	t1 F:t8+80 L:thin:t8+40 R:thin:t8+40 T:thin:t8+40
+plain Medium27 4	t1 F:t8+60 L:thin:t8+40 T:thin:t8+40	t1 F:t8+60 L:thin:t8+40 T:thin:t8+40	t1 F:t8+60 L:thin:t8+40 T:thin:t8+40	t1 F:t8+60 L:thin:t8+40 R:thin:t8+40 T:thin:t8+40
+plain Medium27 5	t1 F:t8+80 L:thin:t8+40 T:thin:t8+40	t1 F:t8+80 L:thin:t8+40 T:thin:t8+40	t1 F:t8+80 L:thin:t8+40 T:thin:t8+40	t1 F:t8+80 L:thin:t8+40 R:thin:t8+40 T:thin:t8+40
+plain Medium27 6	b t1 F:t8+80 L:thin:t8+40 T:medium:t8 B:thin:t8+40	b t1 F:t8+80 L:thin:t8+40 T:medium:t8 B:thin:t8+40	b t1 F:t8+80 L:thin:t8+40 T:medium:t8 B:thin:t8+40	b t1 F:t8+80 L:thin:t8+40 R:thin:t8+40 T:medium:t8 B:thin:t8+40
+plain Medium28 1	b t1 F:t9+80 L:thin:t9+40 T:thin:t9+40	b t1 F:t9+80 L:thin:t9+40 T:thin:t9+40	b t1 F:t9+80 L:thin:t9+40 T:thin:t9+40	b t1 F:t9+80 L:thin:t9+40 R:thin:t9+40 T:thin:t9+40
+plain Medium28 2	t1 F:t9+60 L:thin:t9+40 T:thin:t9+40	t1 F:t9+60 L:thin:t9+40 T:thin:t9+40	t1 F:t9+60 L:thin:t9+40 T:thin:t9+40	t1 F:t9+60 L:thin:t9+40 R:thin:t9+40 T:thin:t9+40
+plain Medium28 3	t1 F:t9+80 L:thin:t9+40 T:thin:t9+40	t1 F:t9+80 L:thin:t9+40 T:thin:t9+40	t1 F:t9+80 L:thin:t9+40 T:thin:t9+40	t1 F:t9+80 L:thin:t9+40 R:thin:t9+40 T:thin:t9+40
+plain Medium28 4	t1 F:t9+60 L:thin:t9+40 T:thin:t9+40	t1 F:t9+60 L:thin:t9+40 T:thin:t9+40	t1 F:t9+60 L:thin:t9+40 T:thin:t9+40	t1 F:t9+60 L:thin:t9+40 R:thin:t9+40 T:thin:t9+40
+plain Medium28 5	t1 F:t9+80 L:thin:t9+40 T:thin:t9+40	t1 F:t9+80 L:thin:t9+40 T:thin:t9+40	t1 F:t9+80 L:thin:t9+40 T:thin:t9+40	t1 F:t9+80 L:thin:t9+40 R:thin:t9+40 T:thin:t9+40
+plain Medium28 6	b t1 F:t9+80 L:thin:t9+40 T:medium:t9 B:thin:t9+40	b t1 F:t9+80 L:thin:t9+40 T:medium:t9 B:thin:t9+40	b t1 F:t9+80 L:thin:t9+40 T:medium:t9 B:thin:t9+40	b t1 F:t9+80 L:thin:t9+40 R:thin:t9+40 T:medium:t9 B:thin:t9+40
+plain Dark1 1	b t0 F:t1	b t0 F:t1	b t0 F:t1	b t0 F:t1
+plain Dark1 2	t0 F:t1+25 T:medium:t0	t0 F:t1+25 T:medium:t0	t0 F:t1+25 T:medium:t0	t0 F:t1+25 T:medium:t0
+plain Dark1 3	t0 F:t1+45	t0 F:t1+45	t0 F:t1+45	t0 F:t1+45
+plain Dark1 4	t0 F:t1+25	t0 F:t1+25	t0 F:t1+25	t0 F:t1+25
+plain Dark1 5	t0 F:t1+45	t0 F:t1+45	t0 F:t1+45	t0 F:t1+45
+plain Dark1 6	b t0 F:t1+15 T:medium:t0	b t0 F:t1+15 T:medium:t0	b t0 F:t1+15 T:medium:t0	b t0 F:t1+15 T:medium:t0
+plain Dark2 1	b t0 F:t1	b t0 F:t1	b t0 F:t1	b t0 F:t1
+plain Dark2 2	t0 F:t4-25 T:medium:t0	t0 F:t4-25 T:medium:t0	t0 F:t4-25 T:medium:t0	t0 F:t4-25 T:medium:t0
+plain Dark2 3	t0 F:t4	t0 F:t4	t0 F:t4	t0 F:t4
+plain Dark2 4	t0 F:t4-25	t0 F:t4-25	t0 F:t4-25	t0 F:t4-25
+plain Dark2 5	t0 F:t4	t0 F:t4	t0 F:t4	t0 F:t4
+plain Dark2 6	b t0 F:t4-50 T:medium:t0	b t0 F:t4-50 T:medium:t0	b t0 F:t4-50 T:medium:t0	b t0 F:t4-50 T:medium:t0
+plain Dark3 1	b t0 F:t1	b t0 F:t1	b t0 F:t1	b t0 F:t1
+plain Dark3 2	t0 F:t5-25 T:medium:t0	t0 F:t5-25 T:medium:t0	t0 F:t5-25 T:medium:t0	t0 F:t5-25 T:medium:t0
+plain Dark3 3	t0 F:t5	t0 F:t5	t0 F:t5	t0 F:t5
+plain Dark3 4	t0 F:t5-25	t0 F:t5-25	t0 F:t5-25	t0 F:t5-25
+plain Dark3 5	t0 F:t5	t0 F:t5	t0 F:t5	t0 F:t5
+plain Dark3 6	b t0 F:t5-50 T:medium:t0	b t0 F:t5-50 T:medium:t0	b t0 F:t5-50 T:medium:t0	b t0 F:t5-50 T:medium:t0
+plain Dark4 1	b t0 F:t1	b t0 F:t1	b t0 F:t1	b t0 F:t1
+plain Dark4 2	t0 F:t6-25 T:medium:t0	t0 F:t6-25 T:medium:t0	t0 F:t6-25 T:medium:t0	t0 F:t6-25 T:medium:t0
+plain Dark4 3	t0 F:t6	t0 F:t6	t0 F:t6	t0 F:t6
+plain Dark4 4	t0 F:t6-25	t0 F:t6-25	t0 F:t6-25	t0 F:t6-25
+plain Dark4 5	t0 F:t6	t0 F:t6	t0 F:t6	t0 F:t6
+plain Dark4 6	b t0 F:t6-50 T:medium:t0	b t0 F:t6-50 T:medium:t0	b t0 F:t6-50 T:medium:t0	b t0 F:t6-50 T:medium:t0
+plain Dark5 1	b t0 F:t1	b t0 F:t1	b t0 F:t1	b t0 F:t1
+plain Dark5 2	t0 F:t7-25 T:medium:t0	t0 F:t7-25 T:medium:t0	t0 F:t7-25 T:medium:t0	t0 F:t7-25 T:medium:t0
+plain Dark5 3	t0 F:t7	t0 F:t7	t0 F:t7	t0 F:t7
+plain Dark5 4	t0 F:t7-25	t0 F:t7-25	t0 F:t7-25	t0 F:t7-25
+plain Dark5 5	t0 F:t7	t0 F:t7	t0 F:t7	t0 F:t7
+plain Dark5 6	b t0 F:t7-50 T:medium:t0	b t0 F:t7-50 T:medium:t0	b t0 F:t7-50 T:medium:t0	b t0 F:t7-50 T:medium:t0
+plain Dark6 1	b t0 F:t1	b t0 F:t1	b t0 F:t1	b t0 F:t1
+plain Dark6 2	t0 F:t8-25 T:medium:t0	t0 F:t8-25 T:medium:t0	t0 F:t8-25 T:medium:t0	t0 F:t8-25 T:medium:t0
+plain Dark6 3	t0 F:t8	t0 F:t8	t0 F:t8	t0 F:t8
+plain Dark6 4	t0 F:t8-25	t0 F:t8-25	t0 F:t8-25	t0 F:t8-25
+plain Dark6 5	t0 F:t8	t0 F:t8	t0 F:t8	t0 F:t8
+plain Dark6 6	b t0 F:t8-50 T:medium:t0	b t0 F:t8-50 T:medium:t0	b t0 F:t8-50 T:medium:t0	b t0 F:t8-50 T:medium:t0
+plain Dark7 1	b t0 F:t1	b t0 F:t1	b t0 F:t1	b t0 F:t1
+plain Dark7 2	t0 F:t9-25 T:medium:t0	t0 F:t9-25 T:medium:t0	t0 F:t9-25 T:medium:t0	t0 F:t9-25 T:medium:t0
+plain Dark7 3	t0 F:t9	t0 F:t9	t0 F:t9	t0 F:t9
+plain Dark7 4	t0 F:t9-25	t0 F:t9-25	t0 F:t9-25	t0 F:t9-25
+plain Dark7 5	t0 F:t9	t0 F:t9	t0 F:t9	t0 F:t9
+plain Dark7 6	b t0 F:t9-50 T:medium:t0	b t0 F:t9-50 T:medium:t0	b t0 F:t9-50 T:medium:t0	b t0 F:t9-50 T:medium:t0
+plain Dark8 1	t0 F:t1	t0 F:t1	t0 F:t1	t0 F:t1
+plain Dark8 2	t1 F:t0-35	t1 F:t0-35	t1 F:t0-35	t1 F:t0-35
+plain Dark8 3	t1 F:t0-15	t1 F:t0-15	t1 F:t0-15	t1 F:t0-15
+plain Dark8 4	t1 F:t0-35	t1 F:t0-35	t1 F:t0-35	t1 F:t0-35
+plain Dark8 5	t1 F:t0-15	t1 F:t0-15	t1 F:t0-15	t1 F:t0-15
+plain Dark8 6	b t1 F:t0-15 T:double:t1	b t1 F:t0-15 T:double:t1	b t1 F:t0-15 T:double:t1	b t1 F:t0-15 T:double:t1
+plain Dark9 1	t0 F:t5	t0 F:t5	t0 F:t5	t0 F:t5
+plain Dark9 2	t1 F:t4+60	t1 F:t4+60	t1 F:t4+60	t1 F:t4+60
+plain Dark9 3	t1 F:t4+80	t1 F:t4+80	t1 F:t4+80	t1 F:t4+80
+plain Dark9 4	t1 F:t4+60	t1 F:t4+60	t1 F:t4+60	t1 F:t4+60
+plain Dark9 5	t1 F:t4+80	t1 F:t4+80	t1 F:t4+80	t1 F:t4+80
+plain Dark9 6	b t1 F:t4+80 T:double:t1	b t1 F:t4+80 T:double:t1	b t1 F:t4+80 T:double:t1	b t1 F:t4+80 T:double:t1
+plain Dark10 1	t0 F:t7	t0 F:t7	t0 F:t7	t0 F:t7
+plain Dark10 2	t1 F:t6+60	t1 F:t6+60	t1 F:t6+60	t1 F:t6+60
+plain Dark10 3	t1 F:t6+80	t1 F:t6+80	t1 F:t6+80	t1 F:t6+80
+plain Dark10 4	t1 F:t6+60	t1 F:t6+60	t1 F:t6+60	t1 F:t6+60
+plain Dark10 5	t1 F:t6+80	t1 F:t6+80	t1 F:t6+80	t1 F:t6+80
+plain Dark10 6	b t1 F:t6+80 T:double:t1	b t1 F:t6+80 T:double:t1	b t1 F:t6+80 T:double:t1	b t1 F:t6+80 T:double:t1
+plain Dark11 1	t0 F:t9	t0 F:t9	t0 F:t9	t0 F:t9
+plain Dark11 2	t1 F:t8+60	t1 F:t8+60	t1 F:t8+60	t1 F:t8+60
+plain Dark11 3	t1 F:t8+80	t1 F:t8+80	t1 F:t8+80	t1 F:t8+80
+plain Dark11 4	t1 F:t8+60	t1 F:t8+60	t1 F:t8+60	t1 F:t8+60
+plain Dark11 5	t1 F:t8+80	t1 F:t8+80	t1 F:t8+80	t1 F:t8+80
+plain Dark11 6	b t1 F:t8+80 T:double:t1	b t1 F:t8+80 T:double:t1	b t1 F:t8+80 T:double:t1	b t1 F:t8+80 T:double:t1
+no-total Light1 1	b t1 F:- T:thin:t1	b t1 F:- T:thin:t1	b t1 F:- T:thin:t1	b t1 F:- T:thin:t1
+no-total Light1 2	t1 F:t0-15 T:thin:t1	t1 F:t0-15 T:thin:t1	t1 F:t0-15 T:thin:t1	t1 F:t0-15 T:thin:t1
+no-total Light1 3	t1 F:-	t1 F:-	t1 F:-	t1 F:-
+no-total Light1 4	t1 F:t0-15	t1 F:t0-15	t1 F:t0-15	t1 F:t0-15
+no-total Light1 5	t1 F:-	t1 F:-	t1 F:-	t1 F:-
+no-total Light1 6	t1 F:t0-15 B:thin:t1	t1 F:t0-15 B:thin:t1	t1 F:t0-15 B:thin:t1	t1 F:t0-15 B:thin:t1
+no-total Light2 1	b t4-25 F:- T:thin:t4	b t4-25 F:- T:thin:t4	b t4-25 F:- T:thin:t4	b t4-25 F:- T:thin:t4
+no-total Light2 2	t4-25 F:t4+80 T:thin:t4	t4-25 F:t4+80 T:thin:t4	t4-25 F:t4+80 T:thin:t4	t4-25 F:t4+80 T:thin:t4
+no-total Light2 3	t4-25 F:-	t4-25 F:-	t4-25 F:-	t4-25 F:-
+no-total Light2 4	t4-25 F:t4+80	t4-25 F:t4+80	t4-25 F:t4+80	t4-25 F:t4+80
+no-total Light2 5	t4-25 F:-	t4-25 F:-	t4-25 F:-	t4-25 F:-
+no-total Light2 6	t4-25 F:t4+80 B:thin:t4	t4-25 F:t4+80 B:thin:t4	t4-25 F:t4+80 B:thin:t4	t4-25 F:t4+80 B:thin:t4
+no-total Light8 1	b t0 F:t1 L:thin:t1 T:thin:t1	b t0 F:t1 T:thin:t1	b t0 F:t1 T:thin:t1	b t0 F:t1 R:thin:t1 T:thin:t1
+no-total Light8 2	t1 F:- L:thin:t1 T:thin:t1	t1 F:- T:thin:t1	t1 F:- T:thin:t1	t1 F:- R:thin:t1 T:thin:t1
+no-total Light8 3	t1 F:- L:thin:t1 T:thin:t1	t1 F:- T:thin:t1	t1 F:- T:thin:t1	t1 F:- R:thin:t1 T:thin:t1
+no-total Light8 4	t1 F:- L:thin:t1 T:thin:t1	t1 F:- T:thin:t1	t1 F:- T:thin:t1	t1 F:- R:thin:t1 T:thin:t1
+no-total Light8 5	t1 F:- L:thin:t1 T:thin:t1	t1 F:- T:thin:t1	t1 F:- T:thin:t1	t1 F:- R:thin:t1 T:thin:t1
+no-total Light8 6	t1 F:- L:thin:t1 T:thin:t1 B:thin:t1	t1 F:- T:thin:t1 B:thin:t1	t1 F:- T:thin:t1 B:thin:t1	t1 F:- R:thin:t1 T:thin:t1 B:thin:t1
+no-total Light9 1	b t0 F:t4 L:thin:t4 T:thin:t4	b t0 F:t4 T:thin:t4	b t0 F:t4 T:thin:t4	b t0 F:t4 R:thin:t4 T:thin:t4
+no-total Light9 2	t1 F:- L:thin:t4 T:thin:t4	t1 F:- T:thin:t4	t1 F:- T:thin:t4	t1 F:- R:thin:t4 T:thin:t4
+no-total Light9 3	t1 F:- L:thin:t4 T:thin:t4	t1 F:- T:thin:t4	t1 F:- T:thin:t4	t1 F:- R:thin:t4 T:thin:t4
+no-total Light9 4	t1 F:- L:thin:t4 T:thin:t4	t1 F:- T:thin:t4	t1 F:- T:thin:t4	t1 F:- R:thin:t4 T:thin:t4
+no-total Light9 5	t1 F:- L:thin:t4 T:thin:t4	t1 F:- T:thin:t4	t1 F:- T:thin:t4	t1 F:- R:thin:t4 T:thin:t4
+no-total Light9 6	t1 F:- L:thin:t4 T:thin:t4 B:thin:t4	t1 F:- T:thin:t4 B:thin:t4	t1 F:- T:thin:t4 B:thin:t4	t1 F:- R:thin:t4 T:thin:t4 B:thin:t4
+no-total Light15 1	b t1 F:- L:thin:t1 T:thin:t1	b t1 F:- L:thin:t1 T:thin:t1	b t1 F:- L:thin:t1 T:thin:t1	b t1 F:- L:thin:t1 R:thin:t1 T:thin:t1
+no-total Light15 2	t1 F:t0-15 L:thin:t1 T:medium:t1	t1 F:t0-15 L:thin:t1 T:medium:t1	t1 F:t0-15 L:thin:t1 T:medium:t1	t1 F:t0-15 L:thin:t1 R:thin:t1 T:medium:t1
+no-total Light15 3	t1 F:- L:thin:t1 T:thin:t1	t1 F:- L:thin:t1 T:thin:t1	t1 F:- L:thin:t1 T:thin:t1	t1 F:- L:thin:t1 R:thin:t1 T:thin:t1
+no-total Light15 4	t1 F:t0-15 L:thin:t1 T:thin:t1	t1 F:t0-15 L:thin:t1 T:thin:t1	t1 F:t0-15 L:thin:t1 T:thin:t1	t1 F:t0-15 L:thin:t1 R:thin:t1 T:thin:t1
+no-total Light15 5	t1 F:- L:thin:t1 T:thin:t1	t1 F:- L:thin:t1 T:thin:t1	t1 F:- L:thin:t1 T:thin:t1	t1 F:- L:thin:t1 R:thin:t1 T:thin:t1
+no-total Light15 6	t1 F:t0-15 L:thin:t1 T:thin:t1 B:thin:t1	t1 F:t0-15 L:thin:t1 T:thin:t1 B:thin:t1	t1 F:t0-15 L:thin:t1 T:thin:t1 B:thin:t1	t1 F:t0-15 L:thin:t1 R:thin:t1 T:thin:t1 B:thin:t1
+no-total Light16 1	b t1 F:- L:thin:t4 T:thin:t4	b t1 F:- L:thin:t4 T:thin:t4	b t1 F:- L:thin:t4 T:thin:t4	b t1 F:- L:thin:t4 R:thin:t4 T:thin:t4
+no-total Light16 2	t1 F:t4+80 L:thin:t4 T:medium:t4	t1 F:t4+80 L:thin:t4 T:medium:t4	t1 F:t4+80 L:thin:t4 T:medium:t4	t1 F:t4+80 L:thin:t4 R:thin:t4 T:medium:t4
+no-total Light16 3	t1 F:- L:thin:t4 T:thin:t4	t1 F:- L:thin:t4 T:thin:t4	t1 F:- L:thin:t4 T:thin:t4	t1 F:- L:thin:t4 R:thin:t4 T:thin:t4
+no-total Light16 4	t1 F:t4+80 L:thin:t4 T:thin:t4	t1 F:t4+80 L:thin:t4 T:thin:t4	t1 F:t4+80 L:thin:t4 T:thin:t4	t1 F:t4+80 L:thin:t4 R:thin:t4 T:thin:t4
+no-total Light16 5	t1 F:- L:thin:t4 T:thin:t4	t1 F:- L:thin:t4 T:thin:t4	t1 F:- L:thin:t4 T:thin:t4	t1 F:- L:thin:t4 R:thin:t4 T:thin:t4
+no-total Light16 6	t1 F:t4+80 L:thin:t4 T:thin:t4 B:thin:t4	t1 F:t4+80 L:thin:t4 T:thin:t4 B:thin:t4	t1 F:t4+80 L:thin:t4 T:thin:t4 B:thin:t4	t1 F:t4+80 L:thin:t4 R:thin:t4 T:thin:t4 B:thin:t4
+no-total Medium1 1	b t0 F:t1 L:thin:t1 T:thin:t1	b t0 F:t1 T:thin:t1	b t0 F:t1 T:thin:t1	b t0 F:t1 R:thin:t1 T:thin:t1
+no-total Medium1 2	t1 F:t0-15 L:thin:t1 T:thin:t1	t1 F:t0-15 T:thin:t1	t1 F:t0-15 T:thin:t1	t1 F:t0-15 R:thin:t1 T:thin:t1
+no-total Medium1 3	t1 F:- L:thin:t1 T:thin:t1	t1 F:- T:thin:t1	t1 F:- T:thin:t1	t1 F:- R:thin:t1 T:thin:t1
+no-total Medium1 4	t1 F:t0-15 L:thin:t1 T:thin:t1	t1 F:t0-15 T:thin:t1	t1 F:t0-15 T:thin:t1	t1 F:t0-15 R:thin:t1 T:thin:t1
+no-total Medium1 5	t1 F:- L:thin:t1 T:thin:t1	t1 F:- T:thin:t1	t1 F:- T:thin:t1	t1 F:- R:thin:t1 T:thin:t1
+no-total Medium1 6	t1 F:t0-15 L:thin:t1 T:thin:t1 B:thin:t1	t1 F:t0-15 T:thin:t1 B:thin:t1	t1 F:t0-15 T:thin:t1 B:thin:t1	t1 F:t0-15 R:thin:t1 T:thin:t1 B:thin:t1
+no-total Medium2 1	b t0 F:t4 L:thin:t4+40 T:thin:t4+40	b t0 F:t4 T:thin:t4+40	b t0 F:t4 T:thin:t4+40	b t0 F:t4 R:thin:t4+40 T:thin:t4+40
+no-total Medium2 2	t1 F:t4+80 L:thin:t4+40 T:thin:t4+40	t1 F:t4+80 T:thin:t4+40	t1 F:t4+80 T:thin:t4+40	t1 F:t4+80 R:thin:t4+40 T:thin:t4+40
+no-total Medium2 3	t1 F:- L:thin:t4+40 T:thin:t4+40	t1 F:- T:thin:t4+40	t1 F:- T:thin:t4+40	t1 F:- R:thin:t4+40 T:thin:t4+40
+no-total Medium2 4	t1 F:t4+80 L:thin:t4+40 T:thin:t4+40	t1 F:t4+80 T:thin:t4+40	t1 F:t4+80 T:thin:t4+40	t1 F:t4+80 R:thin:t4+40 T:thin:t4+40
+no-total Medium2 5	t1 F:- L:thin:t4+40 T:thin:t4+40	t1 F:- T:thin:t4+40	t1 F:- T:thin:t4+40	t1 F:- R:thin:t4+40 T:thin:t4+40
+no-total Medium2 6	t1 F:t4+80 L:thin:t4+40 T:thin:t4+40 B:thin:t4+40	t1 F:t4+80 T:thin:t4+40 B:thin:t4+40	t1 F:t4+80 T:thin:t4+40 B:thin:t4+40	t1 F:t4+80 R:thin:t4+40 T:thin:t4+40 B:thin:t4+40
+no-total Medium8 1	b t0 F:t1	b t0 F:t1 L:thin:t0	b t0 F:t1 L:thin:t0	b t0 F:t1 L:thin:t0
+no-total Medium8 2	t1 F:t0-35 T:thick:t0	t1 F:t0-35 L:thin:t0 T:thick:t0	t1 F:t0-35 L:thin:t0 T:thick:t0	t1 F:t0-35 L:thin:t0 T:thick:t0
+no-total Medium8 3	t1 F:t0-15 T:thin:t0	t1 F:t0-15 L:thin:t0 T:thin:t0	t1 F:t0-15 L:thin:t0 T:thin:t0	t1 F:t0-15 L:thin:t0 T:thin:t0
+no-total Medium8 4	t1 F:t0-35 T:thin:t0	t1 F:t0-35 L:thin:t0 T:thin:t0	t1 F:t0-35 L:thin:t0 T:thin:t0	t1 F:t0-35 L:thin:t0 T:thin:t0
+no-total Medium8 5	t1 F:t0-15 T:thin:t0	t1 F:t0-15 L:thin:t0 T:thin:t0	t1 F:t0-15 L:thin:t0 T:thin:t0	t1 F:t0-15 L:thin:t0 T:thin:t0
+no-total Medium8 6	t1 F:t0-35 T:thin:t0	t1 F:t0-35 L:thin:t0 T:thin:t0	t1 F:t0-35 L:thin:t0 T:thin:t0	t1 F:t0-35 L:thin:t0 T:thin:t0
+no-total Medium9 1	b t0 F:t4	b t0 F:t4 L:thin:t0	b t0 F:t4 L:thin:t0	b t0 F:t4 L:thin:t0
+no-total Medium9 2	t1 F:t4+60 T:thick:t0	t1 F:t4+60 L:thin:t0 T:thick:t0	t1 F:t4+60 L:thin:t0 T:thick:t0	t1 F:t4+60 L:thin:t0 T:thick:t0
+no-total Medium9 3	t1 F:t4+80 T:thin:t0	t1 F:t4+80 L:thin:t0 T:thin:t0	t1 F:t4+80 L:thin:t0 T:thin:t0	t1 F:t4+80 L:thin:t0 T:thin:t0
+no-total Medium9 4	t1 F:t4+60 T:thin:t0	t1 F:t4+60 L:thin:t0 T:thin:t0	t1 F:t4+60 L:thin:t0 T:thin:t0	t1 F:t4+60 L:thin:t0 T:thin:t0
+no-total Medium9 5	t1 F:t4+80 T:thin:t0	t1 F:t4+80 L:thin:t0 T:thin:t0	t1 F:t4+80 L:thin:t0 T:thin:t0	t1 F:t4+80 L:thin:t0 T:thin:t0
+no-total Medium9 6	t1 F:t4+60 T:thin:t0	t1 F:t4+60 L:thin:t0 T:thin:t0	t1 F:t4+60 L:thin:t0 T:thin:t0	t1 F:t4+60 L:thin:t0 T:thin:t0
+no-total Medium15 1	b t0 F:t1 L:thin:t1 T:medium:t1	b t0 F:t1 L:thin:t1 T:medium:t1	b t0 F:t1 L:thin:t1 T:medium:t1	b t0 F:t1 L:thin:t1 R:thin:t1 T:medium:t1
+no-total Medium15 2	t1 F:t0-15 L:thin:t1 T:medium:t1	t1 F:t0-15 L:thin:t1 T:medium:t1	t1 F:t0-15 L:thin:t1 T:medium:t1	t1 F:t0-15 L:thin:t1 R:thin:t1 T:medium:t1
+no-total Medium15 3	t1 F:- L:thin:t1 T:thin:t1	t1 F:- L:thin:t1 T:thin:t1	t1 F:- L:thin:t1 T:thin:t1	t1 F:- L:thin:t1 R:thin:t1 T:thin:t1
+no-total Medium15 4	t1 F:t0-15 L:thin:t1 T:thin:t1	t1 F:t0-15 L:thin:t1 T:thin:t1	t1 F:t0-15 L:thin:t1 T:thin:t1	t1 F:t0-15 L:thin:t1 R:thin:t1 T:thin:t1
+no-total Medium15 5	t1 F:- L:thin:t1 T:thin:t1	t1 F:- L:thin:t1 T:thin:t1	t1 F:- L:thin:t1 T:thin:t1	t1 F:- L:thin:t1 R:thin:t1 T:thin:t1
+no-total Medium15 6	t1 F:t0-15 L:thin:t1 T:thin:t1 B:medium:t1	t1 F:t0-15 L:thin:t1 T:thin:t1 B:medium:t1	t1 F:t0-15 L:thin:t1 T:thin:t1 B:medium:t1	t1 F:t0-15 L:thin:t1 R:thin:t1 T:thin:t1 B:medium:t1
+no-total Medium16 1	b t0 F:t4 T:medium:t1	b t0 F:t4 T:medium:t1	b t0 F:t4 T:medium:t1	b t0 F:t4 T:medium:t1
+no-total Medium16 2	t1 F:t0-15 T:medium:t1	t1 F:t0-15 T:medium:t1	t1 F:t0-15 T:medium:t1	t1 F:t0-15 T:medium:t1
+no-total Medium16 3	t1 F:-	t1 F:-	t1 F:-	t1 F:-
+no-total Medium16 4	t1 F:t0-15	t1 F:t0-15	t1 F:t0-15	t1 F:t0-15
+no-total Medium16 5	t1 F:-	t1 F:-	t1 F:-	t1 F:-
+no-total Medium16 6	t1 F:t0-15 B:medium:t1	t1 F:t0-15 B:medium:t1	t1 F:t0-15 B:medium:t1	t1 F:t0-15 B:medium:t1
+no-total Medium22 1	b t1 F:t0-15 L:thin:t1 T:thin:t1	b t1 F:t0-15 L:thin:t1 T:thin:t1	b t1 F:t0-15 L:thin:t1 T:thin:t1	b t1 F:t0-15 L:thin:t1 R:thin:t1 T:thin:t1
+no-total Medium22 2	t1 F:t0-35 L:thin:t1 T:thin:t1	t1 F:t0-35 L:thin:t1 T:thin:t1	t1 F:t0-35 L:thin:t1 T:thin:t1	t1 F:t0-35 L:thin:t1 R:thin:t1 T:thin:t1
+no-total Medium22 3	t1 F:t0-15 L:thin:t1 T:thin:t1	t1 F:t0-15 L:thin:t1 T:thin:t1	t1 F:t0-15 L:thin:t1 T:thin:t1	t1 F:t0-15 L:thin:t1 R:thin:t1 T:thin:t1
+no-total Medium22 4	t1 F:t0-35 L:thin:t1 T:thin:t1	t1 F:t0-35 L:thin:t1 T:thin:t1	t1 F:t0-35 L:thin:t1 T:thin:t1	t1 F:t0-35 L:thin:t1 R:thin:t1 T:thin:t1
+no-total Medium22 5	t1 F:t0-15 L:thin:t1 T:thin:t1	t1 F:t0-15 L:thin:t1 T:thin:t1	t1 F:t0-15 L:thin:t1 T:thin:t1	t1 F:t0-15 L:thin:t1 R:thin:t1 T:thin:t1
+no-total Medium22 6	t1 F:t0-35 L:thin:t1 T:thin:t1 B:thin:t1	t1 F:t0-35 L:thin:t1 T:thin:t1 B:thin:t1	t1 F:t0-35 L:thin:t1 T:thin:t1 B:thin:t1	t1 F:t0-35 L:thin:t1 R:thin:t1 T:thin:t1 B:thin:t1
+no-total Medium23 1	b t1 F:t4+80 L:thin:t4+40 T:thin:t4+40	b t1 F:t4+80 L:thin:t4+40 T:thin:t4+40	b t1 F:t4+80 L:thin:t4+40 T:thin:t4+40	b t1 F:t4+80 L:thin:t4+40 R:thin:t4+40 T:thin:t4+40
+no-total Medium23 2	t1 F:t4+60 L:thin:t4+40 T:thin:t4+40	t1 F:t4+60 L:thin:t4+40 T:thin:t4+40	t1 F:t4+60 L:thin:t4+40 T:thin:t4+40	t1 F:t4+60 L:thin:t4+40 R:thin:t4+40 T:thin:t4+40
+no-total Medium23 3	t1 F:t4+80 L:thin:t4+40 T:thin:t4+40	t1 F:t4+80 L:thin:t4+40 T:thin:t4+40	t1 F:t4+80 L:thin:t4+40 T:thin:t4+40	t1 F:t4+80 L:thin:t4+40 R:thin:t4+40 T:thin:t4+40
+no-total Medium23 4	t1 F:t4+60 L:thin:t4+40 T:thin:t4+40	t1 F:t4+60 L:thin:t4+40 T:thin:t4+40	t1 F:t4+60 L:thin:t4+40 T:thin:t4+40	t1 F:t4+60 L:thin:t4+40 R:thin:t4+40 T:thin:t4+40
+no-total Medium23 5	t1 F:t4+80 L:thin:t4+40 T:thin:t4+40	t1 F:t4+80 L:thin:t4+40 T:thin:t4+40	t1 F:t4+80 L:thin:t4+40 T:thin:t4+40	t1 F:t4+80 L:thin:t4+40 R:thin:t4+40 T:thin:t4+40
+no-total Medium23 6	t1 F:t4+60 L:thin:t4+40 T:thin:t4+40 B:thin:t4+40	t1 F:t4+60 L:thin:t4+40 T:thin:t4+40 B:thin:t4+40	t1 F:t4+60 L:thin:t4+40 T:thin:t4+40 B:thin:t4+40	t1 F:t4+60 L:thin:t4+40 R:thin:t4+40 T:thin:t4+40 B:thin:t4+40
+no-total Dark1 1	b t0 F:t1	b t0 F:t1	b t0 F:t1	b t0 F:t1
+no-total Dark1 2	t0 F:t1+25 T:medium:t0	t0 F:t1+25 T:medium:t0	t0 F:t1+25 T:medium:t0	t0 F:t1+25 T:medium:t0
+no-total Dark1 3	t0 F:t1+45	t0 F:t1+45	t0 F:t1+45	t0 F:t1+45
+no-total Dark1 4	t0 F:t1+25	t0 F:t1+25	t0 F:t1+25	t0 F:t1+25
+no-total Dark1 5	t0 F:t1+45	t0 F:t1+45	t0 F:t1+45	t0 F:t1+45
+no-total Dark1 6	t0 F:t1+25	t0 F:t1+25	t0 F:t1+25	t0 F:t1+25
+no-total Dark2 1	b t0 F:t1	b t0 F:t1	b t0 F:t1	b t0 F:t1
+no-total Dark2 2	t0 F:t4-25 T:medium:t0	t0 F:t4-25 T:medium:t0	t0 F:t4-25 T:medium:t0	t0 F:t4-25 T:medium:t0
+no-total Dark2 3	t0 F:t4	t0 F:t4	t0 F:t4	t0 F:t4
+no-total Dark2 4	t0 F:t4-25	t0 F:t4-25	t0 F:t4-25	t0 F:t4-25
+no-total Dark2 5	t0 F:t4	t0 F:t4	t0 F:t4	t0 F:t4
+no-total Dark2 6	t0 F:t4-25	t0 F:t4-25	t0 F:t4-25	t0 F:t4-25
+no-total Dark8 1	t0 F:t1	t0 F:t1	t0 F:t1	t0 F:t1
+no-total Dark8 2	t1 F:t0-35	t1 F:t0-35	t1 F:t0-35	t1 F:t0-35
+no-total Dark8 3	t1 F:t0-15	t1 F:t0-15	t1 F:t0-15	t1 F:t0-15
+no-total Dark8 4	t1 F:t0-35	t1 F:t0-35	t1 F:t0-35	t1 F:t0-35
+no-total Dark8 5	t1 F:t0-15	t1 F:t0-15	t1 F:t0-15	t1 F:t0-15
+no-total Dark8 6	t1 F:t0-35	t1 F:t0-35	t1 F:t0-35	t1 F:t0-35
+no-total Dark9 1	t0 F:t5	t0 F:t5	t0 F:t5	t0 F:t5
+no-total Dark9 2	t1 F:t4+60	t1 F:t4+60	t1 F:t4+60	t1 F:t4+60
+no-total Dark9 3	t1 F:t4+80	t1 F:t4+80	t1 F:t4+80	t1 F:t4+80
+no-total Dark9 4	t1 F:t4+60	t1 F:t4+60	t1 F:t4+60	t1 F:t4+60
+no-total Dark9 5	t1 F:t4+80	t1 F:t4+80	t1 F:t4+80	t1 F:t4+80
+no-total Dark9 6	t1 F:t4+60	t1 F:t4+60	t1 F:t4+60	t1 F:t4+60
+no-stripes Light1 1	b t1 F:- T:thin:t1	b t1 F:- T:thin:t1	b t1 F:- T:thin:t1	b t1 F:- T:thin:t1
+no-stripes Light1 2	t1 F:- T:thin:t1	t1 F:- T:thin:t1	t1 F:- T:thin:t1	t1 F:- T:thin:t1
+no-stripes Light1 3	t1 F:-	t1 F:-	t1 F:-	t1 F:-
+no-stripes Light1 4	t1 F:-	t1 F:-	t1 F:-	t1 F:-
+no-stripes Light1 5	t1 F:-	t1 F:-	t1 F:-	t1 F:-
+no-stripes Light1 6	b t1 F:- T:thin:t1 B:thin:t1	b t1 F:- T:thin:t1 B:thin:t1	b t1 F:- T:thin:t1 B:thin:t1	b t1 F:- T:thin:t1 B:thin:t1
+no-stripes Light2 1	b t4-25 F:- T:thin:t4	b t4-25 F:- T:thin:t4	b t4-25 F:- T:thin:t4	b t4-25 F:- T:thin:t4
+no-stripes Light2 2	t4-25 F:- T:thin:t4	t4-25 F:- T:thin:t4	t4-25 F:- T:thin:t4	t4-25 F:- T:thin:t4
+no-stripes Light2 3	t4-25 F:-	t4-25 F:-	t4-25 F:-	t4-25 F:-
+no-stripes Light2 4	t4-25 F:-	t4-25 F:-	t4-25 F:-	t4-25 F:-
+no-stripes Light2 5	t4-25 F:-	t4-25 F:-	t4-25 F:-	t4-25 F:-
+no-stripes Light2 6	b t4-25 F:- T:thin:t4 B:thin:t4	b t4-25 F:- T:thin:t4 B:thin:t4	b t4-25 F:- T:thin:t4 B:thin:t4	b t4-25 F:- T:thin:t4 B:thin:t4
+no-stripes Light8 1	b t0 F:t1 L:thin:t1 T:thin:t1	b t0 F:t1 T:thin:t1	b t0 F:t1 T:thin:t1	b t0 F:t1 R:thin:t1 T:thin:t1
+no-stripes Light8 2	t1 F:- L:thin:t1	t1 F:-	t1 F:-	t1 F:- R:thin:t1
+no-stripes Light8 3	t1 F:- L:thin:t1	t1 F:-	t1 F:-	t1 F:- R:thin:t1
+no-stripes Light8 4	t1 F:- L:thin:t1	t1 F:-	t1 F:-	t1 F:- R:thin:t1
+no-stripes Light8 5	t1 F:- L:thin:t1	t1 F:-	t1 F:-	t1 F:- R:thin:t1
+no-stripes Light8 6	b t1 F:- L:thin:t1 T:double:t1 B:thin:t1	b t1 F:- T:double:t1 B:thin:t1	b t1 F:- T:double:t1 B:thin:t1	b t1 F:- R:thin:t1 T:double:t1 B:thin:t1
+no-stripes Light9 1	b t0 F:t4 L:thin:t4 T:thin:t4	b t0 F:t4 T:thin:t4	b t0 F:t4 T:thin:t4	b t0 F:t4 R:thin:t4 T:thin:t4
+no-stripes Light9 2	t1 F:- L:thin:t4	t1 F:-	t1 F:-	t1 F:- R:thin:t4
+no-stripes Light9 3	t1 F:- L:thin:t4	t1 F:-	t1 F:-	t1 F:- R:thin:t4
+no-stripes Light9 4	t1 F:- L:thin:t4	t1 F:-	t1 F:-	t1 F:- R:thin:t4
+no-stripes Light9 5	t1 F:- L:thin:t4	t1 F:-	t1 F:-	t1 F:- R:thin:t4
+no-stripes Light9 6	b t1 F:- L:thin:t4 T:double:t4 B:thin:t4	b t1 F:- T:double:t4 B:thin:t4	b t1 F:- T:double:t4 B:thin:t4	b t1 F:- R:thin:t4 T:double:t4 B:thin:t4
+no-stripes Light15 1	b t1 F:- L:thin:t1 T:thin:t1	b t1 F:- L:thin:t1 T:thin:t1	b t1 F:- L:thin:t1 T:thin:t1	b t1 F:- L:thin:t1 R:thin:t1 T:thin:t1
+no-stripes Light15 2	t1 F:- L:thin:t1 T:medium:t1	t1 F:- L:thin:t1 T:medium:t1	t1 F:- L:thin:t1 T:medium:t1	t1 F:- L:thin:t1 R:thin:t1 T:medium:t1
+no-stripes Light15 3	t1 F:- L:thin:t1 T:thin:t1	t1 F:- L:thin:t1 T:thin:t1	t1 F:- L:thin:t1 T:thin:t1	t1 F:- L:thin:t1 R:thin:t1 T:thin:t1
+no-stripes Light15 4	t1 F:- L:thin:t1 T:thin:t1	t1 F:- L:thin:t1 T:thin:t1	t1 F:- L:thin:t1 T:thin:t1	t1 F:- L:thin:t1 R:thin:t1 T:thin:t1
+no-stripes Light15 5	t1 F:- L:thin:t1 T:thin:t1	t1 F:- L:thin:t1 T:thin:t1	t1 F:- L:thin:t1 T:thin:t1	t1 F:- L:thin:t1 R:thin:t1 T:thin:t1
+no-stripes Light15 6	b t1 F:- L:thin:t1 T:double:t1 B:thin:t1	b t1 F:- L:thin:t1 T:double:t1 B:thin:t1	b t1 F:- L:thin:t1 T:double:t1 B:thin:t1	b t1 F:- L:thin:t1 R:thin:t1 T:double:t1 B:thin:t1
+no-stripes Light16 1	b t1 F:- L:thin:t4 T:thin:t4	b t1 F:- L:thin:t4 T:thin:t4	b t1 F:- L:thin:t4 T:thin:t4	b t1 F:- L:thin:t4 R:thin:t4 T:thin:t4
+no-stripes Light16 2	t1 F:- L:thin:t4 T:medium:t4	t1 F:- L:thin:t4 T:medium:t4	t1 F:- L:thin:t4 T:medium:t4	t1 F:- L:thin:t4 R:thin:t4 T:medium:t4
+no-stripes Light16 3	t1 F:- L:thin:t4 T:thin:t4	t1 F:- L:thin:t4 T:thin:t4	t1 F:- L:thin:t4 T:thin:t4	t1 F:- L:thin:t4 R:thin:t4 T:thin:t4
+no-stripes Light16 4	t1 F:- L:thin:t4 T:thin:t4	t1 F:- L:thin:t4 T:thin:t4	t1 F:- L:thin:t4 T:thin:t4	t1 F:- L:thin:t4 R:thin:t4 T:thin:t4
+no-stripes Light16 5	t1 F:- L:thin:t4 T:thin:t4	t1 F:- L:thin:t4 T:thin:t4	t1 F:- L:thin:t4 T:thin:t4	t1 F:- L:thin:t4 R:thin:t4 T:thin:t4
+no-stripes Light16 6	b t1 F:- L:thin:t4 T:double:t4 B:thin:t4	b t1 F:- L:thin:t4 T:double:t4 B:thin:t4	b t1 F:- L:thin:t4 T:double:t4 B:thin:t4	b t1 F:- L:thin:t4 R:thin:t4 T:double:t4 B:thin:t4
+no-stripes Medium1 1	b t0 F:t1 L:thin:t1 T:thin:t1	b t0 F:t1 T:thin:t1	b t0 F:t1 T:thin:t1	b t0 F:t1 R:thin:t1 T:thin:t1
+no-stripes Medium1 2	t1 F:- L:thin:t1 T:thin:t1	t1 F:- T:thin:t1	t1 F:- T:thin:t1	t1 F:- R:thin:t1 T:thin:t1
+no-stripes Medium1 3	t1 F:- L:thin:t1 T:thin:t1	t1 F:- T:thin:t1	t1 F:- T:thin:t1	t1 F:- R:thin:t1 T:thin:t1
+no-stripes Medium1 4	t1 F:- L:thin:t1 T:thin:t1	t1 F:- T:thin:t1	t1 F:- T:thin:t1	t1 F:- R:thin:t1 T:thin:t1
+no-stripes Medium1 5	t1 F:- L:thin:t1 T:thin:t1	t1 F:- T:thin:t1	t1 F:- T:thin:t1	t1 F:- R:thin:t1 T:thin:t1
+no-stripes Medium1 6	b t1 F:- L:thin:t1 T:double:t1 B:thin:t1	b t1 F:- T:double:t1 B:thin:t1	b t1 F:- T:double:t1 B:thin:t1	b t1 F:- R:thin:t1 T:double:t1 B:thin:t1
+no-stripes Medium2 1	b t0 F:t4 L:thin:t4+40 T:thin:t4+40	b t0 F:t4 T:thin:t4+40	b t0 F:t4 T:thin:t4+40	b t0 F:t4 R:thin:t4+40 T:thin:t4+40
+no-stripes Medium2 2	t1 F:- L:thin:t4+40 T:thin:t4+40	t1 F:- T:thin:t4+40	t1 F:- T:thin:t4+40	t1 F:- R:thin:t4+40 T:thin:t4+40
+no-stripes Medium2 3	t1 F:- L:thin:t4+40 T:thin:t4+40	t1 F:- T:thin:t4+40	t1 F:- T:thin:t4+40	t1 F:- R:thin:t4+40 T:thin:t4+40
+no-stripes Medium2 4	t1 F:- L:thin:t4+40 T:thin:t4+40	t1 F:- T:thin:t4+40	t1 F:- T:thin:t4+40	t1 F:- R:thin:t4+40 T:thin:t4+40
+no-stripes Medium2 5	t1 F:- L:thin:t4+40 T:thin:t4+40	t1 F:- T:thin:t4+40	t1 F:- T:thin:t4+40	t1 F:- R:thin:t4+40 T:thin:t4+40
+no-stripes Medium2 6	b t1 F:- L:thin:t4+40 T:double:t4 B:thin:t4+40	b t1 F:- T:double:t4 B:thin:t4+40	b t1 F:- T:double:t4 B:thin:t4+40	b t1 F:- R:thin:t4+40 T:double:t4 B:thin:t4+40
+no-stripes Medium8 1	b t0 F:t1	b t0 F:t1 L:thin:t0	b t0 F:t1 L:thin:t0	b t0 F:t1 L:thin:t0
+no-stripes Medium8 2	t1 F:t0-15 T:thick:t0	t1 F:t0-15 L:thin:t0 T:thick:t0	t1 F:t0-15 L:thin:t0 T:thick:t0	t1 F:t0-15 L:thin:t0 T:thick:t0
+no-stripes Medium8 3	t1 F:t0-15 T:thin:t0	t1 F:t0-15 L:thin:t0 T:thin:t0	t1 F:t0-15 L:thin:t0 T:thin:t0	t1 F:t0-15 L:thin:t0 T:thin:t0
+no-stripes Medium8 4	t1 F:t0-15 T:thin:t0	t1 F:t0-15 L:thin:t0 T:thin:t0	t1 F:t0-15 L:thin:t0 T:thin:t0	t1 F:t0-15 L:thin:t0 T:thin:t0
+no-stripes Medium8 5	t1 F:t0-15 T:thin:t0	t1 F:t0-15 L:thin:t0 T:thin:t0	t1 F:t0-15 L:thin:t0 T:thin:t0	t1 F:t0-15 L:thin:t0 T:thin:t0
+no-stripes Medium8 6	b t0 F:t1 T:thick:t0	b t0 F:t1 L:thin:t0 T:thick:t0	b t0 F:t1 L:thin:t0 T:thick:t0	b t0 F:t1 L:thin:t0 T:thick:t0
+no-stripes Medium9 1	b t0 F:t4	b t0 F:t4 L:thin:t0	b t0 F:t4 L:thin:t0	b t0 F:t4 L:thin:t0
+no-stripes Medium9 2	t1 F:t4+80 T:thick:t0	t1 F:t4+80 L:thin:t0 T:thick:t0	t1 F:t4+80 L:thin:t0 T:thick:t0	t1 F:t4+80 L:thin:t0 T:thick:t0
+no-stripes Medium9 3	t1 F:t4+80 T:thin:t0	t1 F:t4+80 L:thin:t0 T:thin:t0	t1 F:t4+80 L:thin:t0 T:thin:t0	t1 F:t4+80 L:thin:t0 T:thin:t0
+no-stripes Medium9 4	t1 F:t4+80 T:thin:t0	t1 F:t4+80 L:thin:t0 T:thin:t0	t1 F:t4+80 L:thin:t0 T:thin:t0	t1 F:t4+80 L:thin:t0 T:thin:t0
+no-stripes Medium9 5	t1 F:t4+80 T:thin:t0	t1 F:t4+80 L:thin:t0 T:thin:t0	t1 F:t4+80 L:thin:t0 T:thin:t0	t1 F:t4+80 L:thin:t0 T:thin:t0
+no-stripes Medium9 6	b t0 F:t4 T:thick:t0	b t0 F:t4 L:thin:t0 T:thick:t0	b t0 F:t4 L:thin:t0 T:thick:t0	b t0 F:t4 L:thin:t0 T:thick:t0
+no-stripes Medium15 1	b t0 F:t1 L:thin:t1 T:medium:t1	b t0 F:t1 L:thin:t1 T:medium:t1	b t0 F:t1 L:thin:t1 T:medium:t1	b t0 F:t1 L:thin:t1 R:thin:t1 T:medium:t1
+no-stripes Medium15 2	t1 F:- L:thin:t1 T:medium:t1	t1 F:- L:thin:t1 T:medium:t1	t1 F:- L:thin:t1 T:medium:t1	t1 F:- L:thin:t1 R:thin:t1 T:medium:t1
+no-stripes Medium15 3	t1 F:- L:thin:t1 T:thin:t1	t1 F:- L:thin:t1 T:thin:t1	t1 F:- L:thin:t1 T:thin:t1	t1 F:- L:thin:t1 R:thin:t1 T:thin:t1
+no-stripes Medium15 4	t1 F:- L:thin:t1 T:thin:t1	t1 F:- L:thin:t1 T:thin:t1	t1 F:- L:thin:t1 T:thin:t1	t1 F:- L:thin:t1 R:thin:t1 T:thin:t1
+no-stripes Medium15 5	t1 F:- L:thin:t1 T:thin:t1	t1 F:- L:thin:t1 T:thin:t1	t1 F:- L:thin:t1 T:thin:t1	t1 F:- L:thin:t1 R:thin:t1 T:thin:t1
+no-stripes Medium15 6	t1 F:- L:thin:t1 T:double:t1 B:medium:t1	t1 F:- L:thin:t1 T:double:t1 B:medium:t1	t1 F:- L:thin:t1 T:double:t1 B:medium:t1	t1 F:- L:thin:t1 R:thin:t1 T:double:t1 B:medium:t1
+no-stripes Medium16 1	b t0 F:t4 T:medium:t1	b t0 F:t4 T:medium:t1	b t0 F:t4 T:medium:t1	b t0 F:t4 T:medium:t1
+no-stripes Medium16 2	t1 F:- T:medium:t1	t1 F:- T:medium:t1	t1 F:- T:medium:t1	t1 F:- T:medium:t1
+no-stripes Medium16 3	t1 F:-	t1 F:-	t1 F:-	t1 F:-
+no-stripes Medium16 4	t1 F:-	t1 F:-	t1 F:-	t1 F:-
+no-stripes Medium16 5	t1 F:-	t1 F:-	t1 F:-	t1 F:-
+no-stripes Medium16 6	t1 F:- T:double:t1 B:medium:t1	t1 F:- T:double:t1 B:medium:t1	t1 F:- T:double:t1 B:medium:t1	t1 F:- T:double:t1 B:medium:t1
+no-stripes Medium22 1	b t1 F:t0-15 L:thin:t1 T:thin:t1	b t1 F:t0-15 L:thin:t1 T:thin:t1	b t1 F:t0-15 L:thin:t1 T:thin:t1	b t1 F:t0-15 L:thin:t1 R:thin:t1 T:thin:t1
+no-stripes Medium22 2	t1 F:t0-15 L:thin:t1 T:thin:t1	t1 F:t0-15 L:thin:t1 T:thin:t1	t1 F:t0-15 L:thin:t1 T:thin:t1	t1 F:t0-15 L:thin:t1 R:thin:t1 T:thin:t1
+no-stripes Medium22 3	t1 F:t0-15 L:thin:t1 T:thin:t1	t1 F:t0-15 L:thin:t1 T:thin:t1	t1 F:t0-15 L:thin:t1 T:thin:t1	t1 F:t0-15 L:thin:t1 R:thin:t1 T:thin:t1
+no-stripes Medium22 4	t1 F:t0-15 L:thin:t1 T:thin:t1	t1 F:t0-15 L:thin:t1 T:thin:t1	t1 F:t0-15 L:thin:t1 T:thin:t1	t1 F:t0-15 L:thin:t1 R:thin:t1 T:thin:t1
+no-stripes Medium22 5	t1 F:t0-15 L:thin:t1 T:thin:t1	t1 F:t0-15 L:thin:t1 T:thin:t1	t1 F:t0-15 L:thin:t1 T:thin:t1	t1 F:t0-15 L:thin:t1 R:thin:t1 T:thin:t1
+no-stripes Medium22 6	b t1 F:t0-15 L:thin:t1 T:medium:t1 B:thin:t1	b t1 F:t0-15 L:thin:t1 T:medium:t1 B:thin:t1	b t1 F:t0-15 L:thin:t1 T:medium:t1 B:thin:t1	b t1 F:t0-15 L:thin:t1 R:thin:t1 T:medium:t1 B:thin:t1
+no-stripes Medium23 1	b t1 F:t4+80 L:thin:t4+40 T:thin:t4+40	b t1 F:t4+80 L:thin:t4+40 T:thin:t4+40	b t1 F:t4+80 L:thin:t4+40 T:thin:t4+40	b t1 F:t4+80 L:thin:t4+40 R:thin:t4+40 T:thin:t4+40
+no-stripes Medium23 2	t1 F:t4+80 L:thin:t4+40 T:thin:t4+40	t1 F:t4+80 L:thin:t4+40 T:thin:t4+40	t1 F:t4+80 L:thin:t4+40 T:thin:t4+40	t1 F:t4+80 L:thin:t4+40 R:thin:t4+40 T:thin:t4+40
+no-stripes Medium23 3	t1 F:t4+80 L:thin:t4+40 T:thin:t4+40	t1 F:t4+80 L:thin:t4+40 T:thin:t4+40	t1 F:t4+80 L:thin:t4+40 T:thin:t4+40	t1 F:t4+80 L:thin:t4+40 R:thin:t4+40 T:thin:t4+40
+no-stripes Medium23 4	t1 F:t4+80 L:thin:t4+40 T:thin:t4+40	t1 F:t4+80 L:thin:t4+40 T:thin:t4+40	t1 F:t4+80 L:thin:t4+40 T:thin:t4+40	t1 F:t4+80 L:thin:t4+40 R:thin:t4+40 T:thin:t4+40
+no-stripes Medium23 5	t1 F:t4+80 L:thin:t4+40 T:thin:t4+40	t1 F:t4+80 L:thin:t4+40 T:thin:t4+40	t1 F:t4+80 L:thin:t4+40 T:thin:t4+40	t1 F:t4+80 L:thin:t4+40 R:thin:t4+40 T:thin:t4+40
+no-stripes Medium23 6	b t1 F:t4+80 L:thin:t4+40 T:medium:t4 B:thin:t4+40	b t1 F:t4+80 L:thin:t4+40 T:medium:t4 B:thin:t4+40	b t1 F:t4+80 L:thin:t4+40 T:medium:t4 B:thin:t4+40	b t1 F:t4+80 L:thin:t4+40 R:thin:t4+40 T:medium:t4 B:thin:t4+40
+no-stripes Dark1 1	b t0 F:t1	b t0 F:t1	b t0 F:t1	b t0 F:t1
+no-stripes Dark1 2	t0 F:t1+45 T:medium:t0	t0 F:t1+45 T:medium:t0	t0 F:t1+45 T:medium:t0	t0 F:t1+45 T:medium:t0
+no-stripes Dark1 3	t0 F:t1+45	t0 F:t1+45	t0 F:t1+45	t0 F:t1+45
+no-stripes Dark1 4	t0 F:t1+45	t0 F:t1+45	t0 F:t1+45	t0 F:t1+45
+no-stripes Dark1 5	t0 F:t1+45	t0 F:t1+45	t0 F:t1+45	t0 F:t1+45
+no-stripes Dark1 6	b t0 F:t1+15 T:medium:t0	b t0 F:t1+15 T:medium:t0	b t0 F:t1+15 T:medium:t0	b t0 F:t1+15 T:medium:t0
+no-stripes Dark2 1	b t0 F:t1	b t0 F:t1	b t0 F:t1	b t0 F:t1
+no-stripes Dark2 2	t0 F:t4 T:medium:t0	t0 F:t4 T:medium:t0	t0 F:t4 T:medium:t0	t0 F:t4 T:medium:t0
+no-stripes Dark2 3	t0 F:t4	t0 F:t4	t0 F:t4	t0 F:t4
+no-stripes Dark2 4	t0 F:t4	t0 F:t4	t0 F:t4	t0 F:t4
+no-stripes Dark2 5	t0 F:t4	t0 F:t4	t0 F:t4	t0 F:t4
+no-stripes Dark2 6	b t0 F:t4-50 T:medium:t0	b t0 F:t4-50 T:medium:t0	b t0 F:t4-50 T:medium:t0	b t0 F:t4-50 T:medium:t0
+no-stripes Dark8 1	t0 F:t1	t0 F:t1	t0 F:t1	t0 F:t1
+no-stripes Dark8 2	t1 F:t0-15	t1 F:t0-15	t1 F:t0-15	t1 F:t0-15
+no-stripes Dark8 3	t1 F:t0-15	t1 F:t0-15	t1 F:t0-15	t1 F:t0-15
+no-stripes Dark8 4	t1 F:t0-15	t1 F:t0-15	t1 F:t0-15	t1 F:t0-15
+no-stripes Dark8 5	t1 F:t0-15	t1 F:t0-15	t1 F:t0-15	t1 F:t0-15
+no-stripes Dark8 6	b t1 F:t0-15 T:double:t1	b t1 F:t0-15 T:double:t1	b t1 F:t0-15 T:double:t1	b t1 F:t0-15 T:double:t1
+no-stripes Dark9 1	t0 F:t5	t0 F:t5	t0 F:t5	t0 F:t5
+no-stripes Dark9 2	t1 F:t4+80	t1 F:t4+80	t1 F:t4+80	t1 F:t4+80
+no-stripes Dark9 3	t1 F:t4+80	t1 F:t4+80	t1 F:t4+80	t1 F:t4+80
+no-stripes Dark9 4	t1 F:t4+80	t1 F:t4+80	t1 F:t4+80	t1 F:t4+80
+no-stripes Dark9 5	t1 F:t4+80	t1 F:t4+80	t1 F:t4+80	t1 F:t4+80
+no-stripes Dark9 6	b t1 F:t4+80 T:double:t1	b t1 F:t4+80 T:double:t1	b t1 F:t4+80 T:double:t1	b t1 F:t4+80 T:double:t1
+own-formats Light1 1	b t1 F:- T:thin:t1	b t1 F:#FF00FF00 T:thin:t1	b #FF0000FF F:- T:thin:t1	b  F:- T:thin:t1
+own-formats Light1 2	t1 F:#FFFFFF00 T:thin:t1	#FFFF0000 F:t0-15 T:thin:t1	b  F:t0-15 T:thin:t1	t1 F:t0-15 T:thin:t1
+own-formats Light1 3	t1 F:-	t1 F:-	t1 F:- T:medium:#FFFF0000	t1 F:-
+own-formats Light1 4	F:t0-15	t1 F:t0-15 T:medium:#FFFF0000	t1 F:t0-15	t1 F:t0-15
+own-formats Light1 5	t1 F:-	t1 F:-	b #FF0000FF F:-	t1 F:-
+own-formats Light1 6	b t1 F:- T:thin:t1 B:thin:t1	b t1 F:- T:thin:t1 B:thin:t1	b t1 F:- T:thin:t1 B:thin:t1	b t1 F:- T:thin:t1 B:thin:t1
+own-formats Medium2 1	b t0 F:t4 L:thin:t4+40 T:thin:t4+40	b t0 F:#FF00FF00 T:thin:t4+40	b #FF0000FF F:t4 T:thin:t4+40	b  F:t4 R:thin:t4+40 T:thin:t4+40
+own-formats Medium2 2	t1 F:#FFFFFF00 L:thin:t4+40 T:thin:t4+40	#FFFF0000 F:t4+80 T:thin:t4+40	b  F:t4+80 T:thin:t4+40	t1 F:t4+80 R:thin:t4+40 T:thin:t4+40
+own-formats Medium2 3	t1 F:- L:thin:t4+40 T:thin:t4+40	t1 F:- T:thin:t4+40	t1 F:- T:medium:#FFFF0000	t1 F:- R:thin:t4+40 T:thin:t4+40
+own-formats Medium2 4	F:t4+80 L:thin:t4+40 T:thin:t4+40	t1 F:t4+80 T:medium:#FFFF0000	t1 F:t4+80 T:thin:t4+40	t1 F:t4+80 R:thin:t4+40 T:thin:t4+40
+own-formats Medium2 5	t1 F:- L:thin:t4+40 T:thin:t4+40	t1 F:- T:thin:t4+40	b #FF0000FF F:- T:thin:t4+40	t1 F:- R:thin:t4+40 T:thin:t4+40
+own-formats Medium2 6	b t1 F:- L:thin:t4+40 T:double:t4 B:thin:t4+40	b t1 F:- T:double:t4 B:thin:t4+40	b t1 F:- T:double:t4 B:thin:t4+40	b t1 F:- R:thin:t4+40 T:double:t4 B:thin:t4+40
+own-formats Medium9 1	b t0 F:t4	b t0 F:#FF00FF00 L:thin:t0	b #FF0000FF F:t4 L:thin:t0	b  F:t4 L:thin:t0
+own-formats Medium9 2	t1 F:#FFFFFF00 T:thick:t0	#FFFF0000 F:t4+60 L:thin:t0 T:thick:t0	b  F:t4+60 L:thin:t0 T:thick:t0	t1 F:t4+60 L:thin:t0 T:thick:t0
+own-formats Medium9 3	t1 F:t4+80 T:thin:t0	t1 F:t4+80 L:thin:t0 T:thin:t0	t1 F:t4+80 L:thin:t0 T:medium:#FFFF0000	t1 F:t4+80 L:thin:t0 T:thin:t0
+own-formats Medium9 4	F:t4+60 T:thin:t0	t1 F:t4+60 L:thin:t0 T:medium:#FFFF0000	t1 F:t4+60 L:thin:t0 T:thin:t0	t1 F:t4+60 L:thin:t0 T:thin:t0
+own-formats Medium9 5	t1 F:t4+80 T:thin:t0	t1 F:t4+80 L:thin:t0 T:thin:t0	b #FF0000FF F:t4+80 L:thin:t0 T:thin:t0	t1 F:t4+80 L:thin:t0 T:thin:t0
+own-formats Medium9 6	b t0 F:t4 T:thick:t0	b t0 F:t4 L:thin:t0 T:thick:t0	b t0 F:t4 L:thin:t0 T:thick:t0	b t0 F:t4 L:thin:t0 T:thick:t0
+own-formats Light9 1	b t0 F:t4 L:thin:t4 T:thin:t4	b t0 F:#FF00FF00 T:thin:t4	b #FF0000FF F:t4 T:thin:t4	b  F:t4 R:thin:t4 T:thin:t4
+own-formats Light9 2	t1 F:#FFFFFF00 L:thin:t4 T:thin:t4	#FFFF0000 F:- T:thin:t4	b  F:- T:thin:t4	t1 F:- R:thin:t4 T:thin:t4
+own-formats Light9 3	t1 F:- L:thin:t4 T:thin:t4	t1 F:- T:thin:t4	t1 F:- T:medium:#FFFF0000	t1 F:- R:thin:t4 T:thin:t4
+own-formats Light9 4	F:- L:thin:t4 T:thin:t4	t1 F:- T:medium:#FFFF0000	t1 F:- T:thin:t4	t1 F:- R:thin:t4 T:thin:t4
+own-formats Light9 5	t1 F:- L:thin:t4 T:thin:t4	t1 F:- T:thin:t4	b #FF0000FF F:- T:thin:t4	t1 F:- R:thin:t4 T:thin:t4
+own-formats Light9 6	b t1 F:- L:thin:t4 T:double:t4 B:thin:t4	b t1 F:- T:double:t4 B:thin:t4	b t1 F:- T:double:t4 B:thin:t4	b t1 F:- R:thin:t4 T:double:t4 B:thin:t4
+first-and-last-column Light1 1	b t1 F:- T:thin:t1	b t1 F:- T:thin:t1	b t1 F:- T:thin:t1	b t1 F:- T:thin:t1
+first-and-last-column Light1 2	b t1 F:t0-15 T:thin:t1	t1 F:t0-15 T:thin:t1	t1 F:t0-15 T:thin:t1	b t1 F:t0-15 T:thin:t1
+first-and-last-column Light1 3	b t1 F:-	t1 F:-	t1 F:-	b t1 F:-
+first-and-last-column Light1 4	b t1 F:t0-15	t1 F:t0-15	t1 F:t0-15	b t1 F:t0-15
+first-and-last-column Light1 5	b t1 F:-	t1 F:-	t1 F:-	b t1 F:-
+first-and-last-column Light1 6	b t1 F:- T:thin:t1 B:thin:t1	b t1 F:- T:thin:t1 B:thin:t1	b t1 F:- T:thin:t1 B:thin:t1	b t1 F:- T:thin:t1 B:thin:t1
+first-and-last-column Light2 1	b t4-25 F:- T:thin:t4	b t4-25 F:- T:thin:t4	b t4-25 F:- T:thin:t4	b t4-25 F:- T:thin:t4
+first-and-last-column Light2 2	b t4-25 F:t4+80 T:thin:t4	t4-25 F:t4+80 T:thin:t4	t4-25 F:t4+80 T:thin:t4	b t4-25 F:t4+80 T:thin:t4
+first-and-last-column Light2 3	b t4-25 F:-	t4-25 F:-	t4-25 F:-	b t4-25 F:-
+first-and-last-column Light2 4	b t4-25 F:t4+80	t4-25 F:t4+80	t4-25 F:t4+80	b t4-25 F:t4+80
+first-and-last-column Light2 5	b t4-25 F:-	t4-25 F:-	t4-25 F:-	b t4-25 F:-
+first-and-last-column Light2 6	b t4-25 F:- T:thin:t4 B:thin:t4	b t4-25 F:- T:thin:t4 B:thin:t4	b t4-25 F:- T:thin:t4 B:thin:t4	b t4-25 F:- T:thin:t4 B:thin:t4
+first-and-last-column Light8 1	b t0 F:t1 L:thin:t1 T:thin:t1	b t0 F:t1 T:thin:t1	b t0 F:t1 T:thin:t1	b t0 F:t1 R:thin:t1 T:thin:t1
+first-and-last-column Light8 2	b t1 F:- L:thin:t1 T:thin:t1	t1 F:- T:thin:t1	t1 F:- T:thin:t1	b t1 F:- R:thin:t1 T:thin:t1
+first-and-last-column Light8 3	b t1 F:- L:thin:t1 T:thin:t1	t1 F:- T:thin:t1	t1 F:- T:thin:t1	b t1 F:- R:thin:t1 T:thin:t1
+first-and-last-column Light8 4	b t1 F:- L:thin:t1 T:thin:t1	t1 F:- T:thin:t1	t1 F:- T:thin:t1	b t1 F:- R:thin:t1 T:thin:t1
+first-and-last-column Light8 5	b t1 F:- L:thin:t1 T:thin:t1	t1 F:- T:thin:t1	t1 F:- T:thin:t1	b t1 F:- R:thin:t1 T:thin:t1
+first-and-last-column Light8 6	b t1 F:- L:thin:t1 T:double:t1 B:thin:t1	b t1 F:- T:double:t1 B:thin:t1	b t1 F:- T:double:t1 B:thin:t1	b t1 F:- R:thin:t1 T:double:t1 B:thin:t1
+first-and-last-column Light9 1	b t0 F:t4 L:thin:t4 T:thin:t4	b t0 F:t4 T:thin:t4	b t0 F:t4 T:thin:t4	b t0 F:t4 R:thin:t4 T:thin:t4
+first-and-last-column Light9 2	b t1 F:- L:thin:t4 T:thin:t4	t1 F:- T:thin:t4	t1 F:- T:thin:t4	b t1 F:- R:thin:t4 T:thin:t4
+first-and-last-column Light9 3	b t1 F:- L:thin:t4 T:thin:t4	t1 F:- T:thin:t4	t1 F:- T:thin:t4	b t1 F:- R:thin:t4 T:thin:t4
+first-and-last-column Light9 4	b t1 F:- L:thin:t4 T:thin:t4	t1 F:- T:thin:t4	t1 F:- T:thin:t4	b t1 F:- R:thin:t4 T:thin:t4
+first-and-last-column Light9 5	b t1 F:- L:thin:t4 T:thin:t4	t1 F:- T:thin:t4	t1 F:- T:thin:t4	b t1 F:- R:thin:t4 T:thin:t4
+first-and-last-column Light9 6	b t1 F:- L:thin:t4 T:double:t4 B:thin:t4	b t1 F:- T:double:t4 B:thin:t4	b t1 F:- T:double:t4 B:thin:t4	b t1 F:- R:thin:t4 T:double:t4 B:thin:t4
+first-and-last-column Light15 1	b t1 F:- L:thin:t1 T:thin:t1	b t1 F:- L:thin:t1 T:thin:t1	b t1 F:- L:thin:t1 T:thin:t1	b t1 F:- L:thin:t1 R:thin:t1 T:thin:t1
+first-and-last-column Light15 2	b t1 F:t0-15 L:thin:t1 T:medium:t1	t1 F:t0-15 L:thin:t1 T:medium:t1	t1 F:t0-15 L:thin:t1 T:medium:t1	b t1 F:t0-15 L:thin:t1 R:thin:t1 T:medium:t1
+first-and-last-column Light15 3	b t1 F:- L:thin:t1 T:thin:t1	t1 F:- L:thin:t1 T:thin:t1	t1 F:- L:thin:t1 T:thin:t1	b t1 F:- L:thin:t1 R:thin:t1 T:thin:t1
+first-and-last-column Light15 4	b t1 F:t0-15 L:thin:t1 T:thin:t1	t1 F:t0-15 L:thin:t1 T:thin:t1	t1 F:t0-15 L:thin:t1 T:thin:t1	b t1 F:t0-15 L:thin:t1 R:thin:t1 T:thin:t1
+first-and-last-column Light15 5	b t1 F:- L:thin:t1 T:thin:t1	t1 F:- L:thin:t1 T:thin:t1	t1 F:- L:thin:t1 T:thin:t1	b t1 F:- L:thin:t1 R:thin:t1 T:thin:t1
+first-and-last-column Light15 6	b t1 F:- L:thin:t1 T:double:t1 B:thin:t1	b t1 F:- L:thin:t1 T:double:t1 B:thin:t1	b t1 F:- L:thin:t1 T:double:t1 B:thin:t1	b t1 F:- L:thin:t1 R:thin:t1 T:double:t1 B:thin:t1
+first-and-last-column Light16 1	b t1 F:- L:thin:t4 T:thin:t4	b t1 F:- L:thin:t4 T:thin:t4	b t1 F:- L:thin:t4 T:thin:t4	b t1 F:- L:thin:t4 R:thin:t4 T:thin:t4
+first-and-last-column Light16 2	b t1 F:t4+80 L:thin:t4 T:medium:t4	t1 F:t4+80 L:thin:t4 T:medium:t4	t1 F:t4+80 L:thin:t4 T:medium:t4	b t1 F:t4+80 L:thin:t4 R:thin:t4 T:medium:t4
+first-and-last-column Light16 3	b t1 F:- L:thin:t4 T:thin:t4	t1 F:- L:thin:t4 T:thin:t4	t1 F:- L:thin:t4 T:thin:t4	b t1 F:- L:thin:t4 R:thin:t4 T:thin:t4
+first-and-last-column Light16 4	b t1 F:t4+80 L:thin:t4 T:thin:t4	t1 F:t4+80 L:thin:t4 T:thin:t4	t1 F:t4+80 L:thin:t4 T:thin:t4	b t1 F:t4+80 L:thin:t4 R:thin:t4 T:thin:t4
+first-and-last-column Light16 5	b t1 F:- L:thin:t4 T:thin:t4	t1 F:- L:thin:t4 T:thin:t4	t1 F:- L:thin:t4 T:thin:t4	b t1 F:- L:thin:t4 R:thin:t4 T:thin:t4
+first-and-last-column Light16 6	b t1 F:- L:thin:t4 T:double:t4 B:thin:t4	b t1 F:- L:thin:t4 T:double:t4 B:thin:t4	b t1 F:- L:thin:t4 T:double:t4 B:thin:t4	b t1 F:- L:thin:t4 R:thin:t4 T:double:t4 B:thin:t4
+first-and-last-column Medium1 1	b t0 F:t1 L:thin:t1 T:thin:t1	b t0 F:t1 T:thin:t1	b t0 F:t1 T:thin:t1	b t0 F:t1 R:thin:t1 T:thin:t1
+first-and-last-column Medium1 2	b t1 F:t0-15 L:thin:t1 T:thin:t1	t1 F:t0-15 T:thin:t1	t1 F:t0-15 T:thin:t1	b t1 F:t0-15 R:thin:t1 T:thin:t1
+first-and-last-column Medium1 3	b t1 F:- L:thin:t1 T:thin:t1	t1 F:- T:thin:t1	t1 F:- T:thin:t1	b t1 F:- R:thin:t1 T:thin:t1
+first-and-last-column Medium1 4	b t1 F:t0-15 L:thin:t1 T:thin:t1	t1 F:t0-15 T:thin:t1	t1 F:t0-15 T:thin:t1	b t1 F:t0-15 R:thin:t1 T:thin:t1
+first-and-last-column Medium1 5	b t1 F:- L:thin:t1 T:thin:t1	t1 F:- T:thin:t1	t1 F:- T:thin:t1	b t1 F:- R:thin:t1 T:thin:t1
+first-and-last-column Medium1 6	b t1 F:- L:thin:t1 T:double:t1 B:thin:t1	b t1 F:- T:double:t1 B:thin:t1	b t1 F:- T:double:t1 B:thin:t1	b t1 F:- R:thin:t1 T:double:t1 B:thin:t1
+first-and-last-column Medium2 1	b t0 F:t4 L:thin:t4+40 T:thin:t4+40	b t0 F:t4 T:thin:t4+40	b t0 F:t4 T:thin:t4+40	b t0 F:t4 R:thin:t4+40 T:thin:t4+40
+first-and-last-column Medium2 2	b t1 F:t4+80 L:thin:t4+40 T:thin:t4+40	t1 F:t4+80 T:thin:t4+40	t1 F:t4+80 T:thin:t4+40	b t1 F:t4+80 R:thin:t4+40 T:thin:t4+40
+first-and-last-column Medium2 3	b t1 F:- L:thin:t4+40 T:thin:t4+40	t1 F:- T:thin:t4+40	t1 F:- T:thin:t4+40	b t1 F:- R:thin:t4+40 T:thin:t4+40
+first-and-last-column Medium2 4	b t1 F:t4+80 L:thin:t4+40 T:thin:t4+40	t1 F:t4+80 T:thin:t4+40	t1 F:t4+80 T:thin:t4+40	b t1 F:t4+80 R:thin:t4+40 T:thin:t4+40
+first-and-last-column Medium2 5	b t1 F:- L:thin:t4+40 T:thin:t4+40	t1 F:- T:thin:t4+40	t1 F:- T:thin:t4+40	b t1 F:- R:thin:t4+40 T:thin:t4+40
+first-and-last-column Medium2 6	b t1 F:- L:thin:t4+40 T:double:t4 B:thin:t4+40	b t1 F:- T:double:t4 B:thin:t4+40	b t1 F:- T:double:t4 B:thin:t4+40	b t1 F:- R:thin:t4+40 T:double:t4 B:thin:t4+40
+first-and-last-column Medium8 1	b t0 F:t1	b t0 F:t1 L:thin:t0	b t0 F:t1 L:thin:t0	b t0 F:t1 L:thin:t0
+first-and-last-column Medium8 2	b t0 F:t1 T:thick:t0	t1 F:t0-35 L:thin:t0 T:thick:t0	t1 F:t0-35 L:thin:t0 T:thick:t0	b t0 F:t1 L:thin:t0 T:thick:t0
+first-and-last-column Medium8 3	b t0 F:t1 T:thin:t0	t1 F:t0-15 L:thin:t0 T:thin:t0	t1 F:t0-15 L:thin:t0 T:thin:t0	b t0 F:t1 L:thin:t0 T:thin:t0
+first-and-last-column Medium8 4	b t0 F:t1 T:thin:t0	t1 F:t0-35 L:thin:t0 T:thin:t0	t1 F:t0-35 L:thin:t0 T:thin:t0	b t0 F:t1 L:thin:t0 T:thin:t0
+first-and-last-column Medium8 5	b t0 F:t1 T:thin:t0	t1 F:t0-15 L:thin:t0 T:thin:t0	t1 F:t0-15 L:thin:t0 T:thin:t0	b t0 F:t1 L:thin:t0 T:thin:t0
+first-and-last-column Medium8 6	b t0 F:t1 T:thick:t0	b t0 F:t1 L:thin:t0 T:thick:t0	b t0 F:t1 L:thin:t0 T:thick:t0	b t0 F:t1 L:thin:t0 T:thick:t0
+first-and-last-column Medium9 1	b t0 F:t4	b t0 F:t4 L:thin:t0	b t0 F:t4 L:thin:t0	b t0 F:t4 L:thin:t0
+first-and-last-column Medium9 2	b t0 F:t4 T:thick:t0	t1 F:t4+60 L:thin:t0 T:thick:t0	t1 F:t4+60 L:thin:t0 T:thick:t0	b t0 F:t4 L:thin:t0 T:thick:t0
+first-and-last-column Medium9 3	b t0 F:t4 T:thin:t0	t1 F:t4+80 L:thin:t0 T:thin:t0	t1 F:t4+80 L:thin:t0 T:thin:t0	b t0 F:t4 L:thin:t0 T:thin:t0
+first-and-last-column Medium9 4	b t0 F:t4 T:thin:t0	t1 F:t4+60 L:thin:t0 T:thin:t0	t1 F:t4+60 L:thin:t0 T:thin:t0	b t0 F:t4 L:thin:t0 T:thin:t0
+first-and-last-column Medium9 5	b t0 F:t4 T:thin:t0	t1 F:t4+80 L:thin:t0 T:thin:t0	t1 F:t4+80 L:thin:t0 T:thin:t0	b t0 F:t4 L:thin:t0 T:thin:t0
+first-and-last-column Medium9 6	b t0 F:t4 T:thick:t0	b t0 F:t4 L:thin:t0 T:thick:t0	b t0 F:t4 L:thin:t0 T:thick:t0	b t0 F:t4 L:thin:t0 T:thick:t0
+first-and-last-column Medium15 1	b t0 F:t1 L:thin:t1 T:medium:t1	b t0 F:t1 L:thin:t1 T:medium:t1	b t0 F:t1 L:thin:t1 T:medium:t1	b t0 F:t1 L:thin:t1 R:thin:t1 T:medium:t1
+first-and-last-column Medium15 2	b t0 F:t1 L:thin:t1 T:medium:t1	t1 F:t0-15 L:thin:t1 T:medium:t1	t1 F:t0-15 L:thin:t1 T:medium:t1	b t0 F:t1 L:thin:t1 R:thin:t1 T:medium:t1
+first-and-last-column Medium15 3	b t0 F:t1 L:thin:t1 T:thin:t1	t1 F:- L:thin:t1 T:thin:t1	t1 F:- L:thin:t1 T:thin:t1	b t0 F:t1 L:thin:t1 R:thin:t1 T:thin:t1
+first-and-last-column Medium15 4	b t0 F:t1 L:thin:t1 T:thin:t1	t1 F:t0-15 L:thin:t1 T:thin:t1	t1 F:t0-15 L:thin:t1 T:thin:t1	b t0 F:t1 L:thin:t1 R:thin:t1 T:thin:t1
+first-and-last-column Medium15 5	b t0 F:t1 L:thin:t1 T:thin:t1	t1 F:- L:thin:t1 T:thin:t1	t1 F:- L:thin:t1 T:thin:t1	b t0 F:t1 L:thin:t1 R:thin:t1 T:thin:t1
+first-and-last-column Medium15 6	b t0 F:t1 L:thin:t1 T:double:t1 B:medium:t1	t1 F:- L:thin:t1 T:double:t1 B:medium:t1	t1 F:- L:thin:t1 T:double:t1 B:medium:t1	b t0 F:t1 L:thin:t1 R:thin:t1 T:double:t1 B:medium:t1
+first-and-last-column Medium16 1	b t0 F:t4 T:medium:t1	b t0 F:t4 T:medium:t1	b t0 F:t4 T:medium:t1	b t0 F:t4 T:medium:t1
+first-and-last-column Medium16 2	b t0 F:t4 T:medium:t1	t1 F:t0-15 T:medium:t1	t1 F:t0-15 T:medium:t1	b t0 F:t4 T:medium:t1
+first-and-last-column Medium16 3	b t0 F:t4	t1 F:-	t1 F:-	b t0 F:t4
+first-and-last-column Medium16 4	b t0 F:t4	t1 F:t0-15	t1 F:t0-15	b t0 F:t4
+first-and-last-column Medium16 5	b t0 F:t4	t1 F:-	t1 F:-	b t0 F:t4
+first-and-last-column Medium16 6	b t0 F:t4 T:double:t1 B:medium:t1	t1 F:- T:double:t1 B:medium:t1	t1 F:- T:double:t1 B:medium:t1	b t0 F:t4 T:double:t1 B:medium:t1
+first-and-last-column Medium22 1	b t1 F:t0-15 L:thin:t1 T:thin:t1	b t1 F:t0-15 L:thin:t1 T:thin:t1	b t1 F:t0-15 L:thin:t1 T:thin:t1	b t1 F:t0-15 L:thin:t1 R:thin:t1 T:thin:t1
+first-and-last-column Medium22 2	b t1 F:t0-35 L:thin:t1 T:thin:t1	t1 F:t0-35 L:thin:t1 T:thin:t1	t1 F:t0-35 L:thin:t1 T:thin:t1	b t1 F:t0-35 L:thin:t1 R:thin:t1 T:thin:t1
+first-and-last-column Medium22 3	b t1 F:t0-15 L:thin:t1 T:thin:t1	t1 F:t0-15 L:thin:t1 T:thin:t1	t1 F:t0-15 L:thin:t1 T:thin:t1	b t1 F:t0-15 L:thin:t1 R:thin:t1 T:thin:t1
+first-and-last-column Medium22 4	b t1 F:t0-35 L:thin:t1 T:thin:t1	t1 F:t0-35 L:thin:t1 T:thin:t1	t1 F:t0-35 L:thin:t1 T:thin:t1	b t1 F:t0-35 L:thin:t1 R:thin:t1 T:thin:t1
+first-and-last-column Medium22 5	b t1 F:t0-15 L:thin:t1 T:thin:t1	t1 F:t0-15 L:thin:t1 T:thin:t1	t1 F:t0-15 L:thin:t1 T:thin:t1	b t1 F:t0-15 L:thin:t1 R:thin:t1 T:thin:t1
+first-and-last-column Medium22 6	b t1 F:t0-15 L:thin:t1 T:medium:t1 B:thin:t1	b t1 F:t0-15 L:thin:t1 T:medium:t1 B:thin:t1	b t1 F:t0-15 L:thin:t1 T:medium:t1 B:thin:t1	b t1 F:t0-15 L:thin:t1 R:thin:t1 T:medium:t1 B:thin:t1
+first-and-last-column Medium23 1	b t1 F:t4+80 L:thin:t4+40 T:thin:t4+40	b t1 F:t4+80 L:thin:t4+40 T:thin:t4+40	b t1 F:t4+80 L:thin:t4+40 T:thin:t4+40	b t1 F:t4+80 L:thin:t4+40 R:thin:t4+40 T:thin:t4+40
+first-and-last-column Medium23 2	b t1 F:t4+60 L:thin:t4+40 T:thin:t4+40	t1 F:t4+60 L:thin:t4+40 T:thin:t4+40	t1 F:t4+60 L:thin:t4+40 T:thin:t4+40	b t1 F:t4+60 L:thin:t4+40 R:thin:t4+40 T:thin:t4+40
+first-and-last-column Medium23 3	b t1 F:t4+80 L:thin:t4+40 T:thin:t4+40	t1 F:t4+80 L:thin:t4+40 T:thin:t4+40	t1 F:t4+80 L:thin:t4+40 T:thin:t4+40	b t1 F:t4+80 L:thin:t4+40 R:thin:t4+40 T:thin:t4+40
+first-and-last-column Medium23 4	b t1 F:t4+60 L:thin:t4+40 T:thin:t4+40	t1 F:t4+60 L:thin:t4+40 T:thin:t4+40	t1 F:t4+60 L:thin:t4+40 T:thin:t4+40	b t1 F:t4+60 L:thin:t4+40 R:thin:t4+40 T:thin:t4+40
+first-and-last-column Medium23 5	b t1 F:t4+80 L:thin:t4+40 T:thin:t4+40	t1 F:t4+80 L:thin:t4+40 T:thin:t4+40	t1 F:t4+80 L:thin:t4+40 T:thin:t4+40	b t1 F:t4+80 L:thin:t4+40 R:thin:t4+40 T:thin:t4+40
+first-and-last-column Medium23 6	b t1 F:t4+80 L:thin:t4+40 T:medium:t4 B:thin:t4+40	b t1 F:t4+80 L:thin:t4+40 T:medium:t4 B:thin:t4+40	b t1 F:t4+80 L:thin:t4+40 T:medium:t4 B:thin:t4+40	b t1 F:t4+80 L:thin:t4+40 R:thin:t4+40 T:medium:t4 B:thin:t4+40
+first-and-last-column Dark1 1	b t0 F:t1	b t0 F:t1 L:medium:t0	b t0 F:t1	b t0 F:t1 L:medium:t0
+first-and-last-column Dark1 2	b t0 F:t1+25 T:medium:t0	t0 F:t1+25 L:medium:t0 T:medium:t0	t0 F:t1+25 T:medium:t0	b t0 F:t1+25 L:medium:t0 T:medium:t0
+first-and-last-column Dark1 3	b t0 F:t1+25	t0 F:t1+45 L:medium:t0	t0 F:t1+45	b t0 F:t1+25 L:medium:t0
+first-and-last-column Dark1 4	b t0 F:t1+25	t0 F:t1+25 L:medium:t0	t0 F:t1+25	b t0 F:t1+25 L:medium:t0
+first-and-last-column Dark1 5	b t0 F:t1+25	t0 F:t1+45 L:medium:t0	t0 F:t1+45	b t0 F:t1+25 L:medium:t0
+first-and-last-column Dark1 6	b t0 F:t1+15 T:medium:t0	b t0 F:t1+15 L:medium:t0 T:medium:t0	b t0 F:t1+15 T:medium:t0	b t0 F:t1+15 L:medium:t0 T:medium:t0
+first-and-last-column Dark2 1	b t0 F:t1	b t0 F:t1 L:medium:t0	b t0 F:t1	b t0 F:t1 L:medium:t0
+first-and-last-column Dark2 2	b t0 F:t4-25 T:medium:t0	t0 F:t4-25 L:medium:t0 T:medium:t0	t0 F:t4-25 T:medium:t0	b t0 F:t4-25 L:medium:t0 T:medium:t0
+first-and-last-column Dark2 3	b t0 F:t4-25	t0 F:t4 L:medium:t0	t0 F:t4	b t0 F:t4-25 L:medium:t0
+first-and-last-column Dark2 4	b t0 F:t4-25	t0 F:t4-25 L:medium:t0	t0 F:t4-25	b t0 F:t4-25 L:medium:t0
+first-and-last-column Dark2 5	b t0 F:t4-25	t0 F:t4 L:medium:t0	t0 F:t4	b t0 F:t4-25 L:medium:t0
+first-and-last-column Dark2 6	b t0 F:t4-50 T:medium:t0	b t0 F:t4-50 L:medium:t0 T:medium:t0	b t0 F:t4-50 T:medium:t0	b t0 F:t4-50 L:medium:t0 T:medium:t0
+first-and-last-column Dark8 1	b t0 F:t1	t0 F:t1	t0 F:t1	b t0 F:t1
+first-and-last-column Dark8 2	b t1 F:t0-35	t1 F:t0-35	t1 F:t0-35	b t1 F:t0-35
+first-and-last-column Dark8 3	b t1 F:t0-15	t1 F:t0-15	t1 F:t0-15	b t1 F:t0-15
+first-and-last-column Dark8 4	b t1 F:t0-35	t1 F:t0-35	t1 F:t0-35	b t1 F:t0-35
+first-and-last-column Dark8 5	b t1 F:t0-15	t1 F:t0-15	t1 F:t0-15	b t1 F:t0-15
+first-and-last-column Dark8 6	b t1 F:t0-15 T:double:t1	b t1 F:t0-15 T:double:t1	b t1 F:t0-15 T:double:t1	b t1 F:t0-15 T:double:t1
+first-and-last-column Dark9 1	b t0 F:t5	t0 F:t5	t0 F:t5	b t0 F:t5
+first-and-last-column Dark9 2	b t1 F:t4+60	t1 F:t4+60	t1 F:t4+60	b t1 F:t4+60
+first-and-last-column Dark9 3	b t1 F:t4+80	t1 F:t4+80	t1 F:t4+80	b t1 F:t4+80
+first-and-last-column Dark9 4	b t1 F:t4+60	t1 F:t4+60	t1 F:t4+60	b t1 F:t4+60
+first-and-last-column Dark9 5	b t1 F:t4+80	t1 F:t4+80	t1 F:t4+80	b t1 F:t4+80
+first-and-last-column Dark9 6	b t1 F:t4+80 T:double:t1	b t1 F:t4+80 T:double:t1	b t1 F:t4+80 T:double:t1	b t1 F:t4+80 T:double:t1
+column-stripes Light1 1	b t1 F:- T:thin:t1	b t1 F:- T:thin:t1	b t1 F:- T:thin:t1	b t1 F:- T:thin:t1
+column-stripes Light1 2	t1 F:t0-15 T:thin:t1	t1 F:- T:thin:t1	t1 F:t0-15 T:thin:t1	t1 F:- T:thin:t1
+column-stripes Light1 3	t1 F:t0-15	t1 F:-	t1 F:t0-15	t1 F:-
+column-stripes Light1 4	t1 F:t0-15	t1 F:-	t1 F:t0-15	t1 F:-
+column-stripes Light1 5	t1 F:t0-15	t1 F:-	t1 F:t0-15	t1 F:-
+column-stripes Light1 6	b t1 F:- T:thin:t1 B:thin:t1	b t1 F:- T:thin:t1 B:thin:t1	b t1 F:- T:thin:t1 B:thin:t1	b t1 F:- T:thin:t1 B:thin:t1
+column-stripes Light2 1	b t4-25 F:- T:thin:t4	b t4-25 F:- T:thin:t4	b t4-25 F:- T:thin:t4	b t4-25 F:- T:thin:t4
+column-stripes Light2 2	t4-25 F:t4+80 T:thin:t4	t4-25 F:- T:thin:t4	t4-25 F:t4+80 T:thin:t4	t4-25 F:- T:thin:t4
+column-stripes Light2 3	t4-25 F:t4+80	t4-25 F:-	t4-25 F:t4+80	t4-25 F:-
+column-stripes Light2 4	t4-25 F:t4+80	t4-25 F:-	t4-25 F:t4+80	t4-25 F:-
+column-stripes Light2 5	t4-25 F:t4+80	t4-25 F:-	t4-25 F:t4+80	t4-25 F:-
+column-stripes Light2 6	b t4-25 F:- T:thin:t4 B:thin:t4	b t4-25 F:- T:thin:t4 B:thin:t4	b t4-25 F:- T:thin:t4 B:thin:t4	b t4-25 F:- T:thin:t4 B:thin:t4
+column-stripes Light8 1	b t0 F:t1 L:thin:t1 T:thin:t1	b t0 F:t1 T:thin:t1	b t0 F:t1 T:thin:t1	b t0 F:t1 R:thin:t1 T:thin:t1
+column-stripes Light8 2	t1 F:- L:thin:t1	t1 F:- L:thin:t1	t1 F:- L:thin:t1	t1 F:- L:thin:t1 R:thin:t1
+column-stripes Light8 3	t1 F:- L:thin:t1	t1 F:- L:thin:t1	t1 F:- L:thin:t1	t1 F:- L:thin:t1 R:thin:t1
+column-stripes Light8 4	t1 F:- L:thin:t1	t1 F:- L:thin:t1	t1 F:- L:thin:t1	t1 F:- L:thin:t1 R:thin:t1
+column-stripes Light8 5	t1 F:- L:thin:t1	t1 F:- L:thin:t1	t1 F:- L:thin:t1	t1 F:- L:thin:t1 R:thin:t1
+column-stripes Light8 6	b t1 F:- L:thin:t1 T:double:t1 B:thin:t1	b t1 F:- T:double:t1 B:thin:t1	b t1 F:- T:double:t1 B:thin:t1	b t1 F:- R:thin:t1 T:double:t1 B:thin:t1
+column-stripes Light9 1	b t0 F:t4 L:thin:t4 T:thin:t4	b t0 F:t4 T:thin:t4	b t0 F:t4 T:thin:t4	b t0 F:t4 R:thin:t4 T:thin:t4
+column-stripes Light9 2	t1 F:- L:thin:t4	t1 F:- L:thin:t4	t1 F:- L:thin:t4	t1 F:- L:thin:t4 R:thin:t4
+column-stripes Light9 3	t1 F:- L:thin:t4	t1 F:- L:thin:t4	t1 F:- L:thin:t4	t1 F:- L:thin:t4 R:thin:t4
+column-stripes Light9 4	t1 F:- L:thin:t4	t1 F:- L:thin:t4	t1 F:- L:thin:t4	t1 F:- L:thin:t4 R:thin:t4
+column-stripes Light9 5	t1 F:- L:thin:t4	t1 F:- L:thin:t4	t1 F:- L:thin:t4	t1 F:- L:thin:t4 R:thin:t4
+column-stripes Light9 6	b t1 F:- L:thin:t4 T:double:t4 B:thin:t4	b t1 F:- T:double:t4 B:thin:t4	b t1 F:- T:double:t4 B:thin:t4	b t1 F:- R:thin:t4 T:double:t4 B:thin:t4
+column-stripes Light15 1	b t1 F:- L:thin:t1 T:thin:t1	b t1 F:- L:thin:t1 T:thin:t1	b t1 F:- L:thin:t1 T:thin:t1	b t1 F:- L:thin:t1 R:thin:t1 T:thin:t1
+column-stripes Light15 2	t1 F:t0-15 L:thin:t1 T:medium:t1	t1 F:- L:thin:t1 T:medium:t1	t1 F:t0-15 L:thin:t1 T:medium:t1	t1 F:- L:thin:t1 R:thin:t1 T:medium:t1
+column-stripes Light15 3	t1 F:t0-15 L:thin:t1 T:thin:t1	t1 F:- L:thin:t1 T:thin:t1	t1 F:t0-15 L:thin:t1 T:thin:t1	t1 F:- L:thin:t1 R:thin:t1 T:thin:t1
+column-stripes Light15 4	t1 F:t0-15 L:thin:t1 T:thin:t1	t1 F:- L:thin:t1 T:thin:t1	t1 F:t0-15 L:thin:t1 T:thin:t1	t1 F:- L:thin:t1 R:thin:t1 T:thin:t1
+column-stripes Light15 5	t1 F:t0-15 L:thin:t1 T:thin:t1	t1 F:- L:thin:t1 T:thin:t1	t1 F:t0-15 L:thin:t1 T:thin:t1	t1 F:- L:thin:t1 R:thin:t1 T:thin:t1
+column-stripes Light15 6	b t1 F:- L:thin:t1 T:double:t1 B:thin:t1	b t1 F:- L:thin:t1 T:double:t1 B:thin:t1	b t1 F:- L:thin:t1 T:double:t1 B:thin:t1	b t1 F:- L:thin:t1 R:thin:t1 T:double:t1 B:thin:t1
+column-stripes Light16 1	b t1 F:- L:thin:t4 T:thin:t4	b t1 F:- L:thin:t4 T:thin:t4	b t1 F:- L:thin:t4 T:thin:t4	b t1 F:- L:thin:t4 R:thin:t4 T:thin:t4
+column-stripes Light16 2	t1 F:t4+80 L:thin:t4 T:medium:t4	t1 F:- L:thin:t4 T:medium:t4	t1 F:t4+80 L:thin:t4 T:medium:t4	t1 F:- L:thin:t4 R:thin:t4 T:medium:t4
+column-stripes Light16 3	t1 F:t4+80 L:thin:t4 T:thin:t4	t1 F:- L:thin:t4 T:thin:t4	t1 F:t4+80 L:thin:t4 T:thin:t4	t1 F:- L:thin:t4 R:thin:t4 T:thin:t4
+column-stripes Light16 4	t1 F:t4+80 L:thin:t4 T:thin:t4	t1 F:- L:thin:t4 T:thin:t4	t1 F:t4+80 L:thin:t4 T:thin:t4	t1 F:- L:thin:t4 R:thin:t4 T:thin:t4
+column-stripes Light16 5	t1 F:t4+80 L:thin:t4 T:thin:t4	t1 F:- L:thin:t4 T:thin:t4	t1 F:t4+80 L:thin:t4 T:thin:t4	t1 F:- L:thin:t4 R:thin:t4 T:thin:t4
+column-stripes Light16 6	b t1 F:- L:thin:t4 T:double:t4 B:thin:t4	b t1 F:- L:thin:t4 T:double:t4 B:thin:t4	b t1 F:- L:thin:t4 T:double:t4 B:thin:t4	b t1 F:- L:thin:t4 R:thin:t4 T:double:t4 B:thin:t4
+column-stripes Medium1 1	b t0 F:t1 L:thin:t1 T:thin:t1	b t0 F:t1 T:thin:t1	b t0 F:t1 T:thin:t1	b t0 F:t1 R:thin:t1 T:thin:t1
+column-stripes Medium1 2	t1 F:t0-15 L:thin:t1 T:thin:t1	t1 F:- T:thin:t1	t1 F:t0-15 T:thin:t1	t1 F:- R:thin:t1 T:thin:t1
+column-stripes Medium1 3	t1 F:t0-15 L:thin:t1 T:thin:t1	t1 F:- T:thin:t1	t1 F:t0-15 T:thin:t1	t1 F:- R:thin:t1 T:thin:t1
+column-stripes Medium1 4	t1 F:t0-15 L:thin:t1 T:thin:t1	t1 F:- T:thin:t1	t1 F:t0-15 T:thin:t1	t1 F:- R:thin:t1 T:thin:t1
+column-stripes Medium1 5	t1 F:t0-15 L:thin:t1 T:thin:t1	t1 F:- T:thin:t1	t1 F:t0-15 T:thin:t1	t1 F:- R:thin:t1 T:thin:t1
+column-stripes Medium1 6	b t1 F:- L:thin:t1 T:double:t1 B:thin:t1	b t1 F:- T:double:t1 B:thin:t1	b t1 F:- T:double:t1 B:thin:t1	b t1 F:- R:thin:t1 T:double:t1 B:thin:t1
+column-stripes Medium2 1	b t0 F:t4 L:thin:t4+40 T:thin:t4+40	b t0 F:t4 T:thin:t4+40	b t0 F:t4 T:thin:t4+40	b t0 F:t4 R:thin:t4+40 T:thin:t4+40
+column-stripes Medium2 2	t1 F:t4+80 L:thin:t4+40 T:thin:t4+40	t1 F:- T:thin:t4+40	t1 F:t4+80 T:thin:t4+40	t1 F:- R:thin:t4+40 T:thin:t4+40
+column-stripes Medium2 3	t1 F:t4+80 L:thin:t4+40 T:thin:t4+40	t1 F:- T:thin:t4+40	t1 F:t4+80 T:thin:t4+40	t1 F:- R:thin:t4+40 T:thin:t4+40
+column-stripes Medium2 4	t1 F:t4+80 L:thin:t4+40 T:thin:t4+40	t1 F:- T:thin:t4+40	t1 F:t4+80 T:thin:t4+40	t1 F:- R:thin:t4+40 T:thin:t4+40
+column-stripes Medium2 5	t1 F:t4+80 L:thin:t4+40 T:thin:t4+40	t1 F:- T:thin:t4+40	t1 F:t4+80 T:thin:t4+40	t1 F:- R:thin:t4+40 T:thin:t4+40
+column-stripes Medium2 6	b t1 F:- L:thin:t4+40 T:double:t4 B:thin:t4+40	b t1 F:- T:double:t4 B:thin:t4+40	b t1 F:- T:double:t4 B:thin:t4+40	b t1 F:- R:thin:t4+40 T:double:t4 B:thin:t4+40
+column-stripes Medium8 1	b t0 F:t1	b t0 F:t1 L:thin:t0	b t0 F:t1 L:thin:t0	b t0 F:t1 L:thin:t0
+column-stripes Medium8 2	t1 F:t0-35 T:thick:t0	t1 F:t0-15 L:thin:t0 T:thick:t0	t1 F:t0-35 L:thin:t0 T:thick:t0	t1 F:t0-15 L:thin:t0 T:thick:t0
+column-stripes Medium8 3	t1 F:t0-35 T:thin:t0	t1 F:t0-15 L:thin:t0 T:thin:t0	t1 F:t0-35 L:thin:t0 T:thin:t0	t1 F:t0-15 L:thin:t0 T:thin:t0
+column-stripes Medium8 4	t1 F:t0-35 T:thin:t0	t1 F:t0-15 L:thin:t0 T:thin:t0	t1 F:t0-35 L:thin:t0 T:thin:t0	t1 F:t0-15 L:thin:t0 T:thin:t0
+column-stripes Medium8 5	t1 F:t0-35 T:thin:t0	t1 F:t0-15 L:thin:t0 T:thin:t0	t1 F:t0-35 L:thin:t0 T:thin:t0	t1 F:t0-15 L:thin:t0 T:thin:t0
+column-stripes Medium8 6	b t0 F:t1 T:thick:t0	b t0 F:t1 L:thin:t0 T:thick:t0	b t0 F:t1 L:thin:t0 T:thick:t0	b t0 F:t1 L:thin:t0 T:thick:t0
+column-stripes Medium9 1	b t0 F:t4	b t0 F:t4 L:thin:t0	b t0 F:t4 L:thin:t0	b t0 F:t4 L:thin:t0
+column-stripes Medium9 2	t1 F:t4+60 T:thick:t0	t1 F:t4+80 L:thin:t0 T:thick:t0	t1 F:t4+60 L:thin:t0 T:thick:t0	t1 F:t4+80 L:thin:t0 T:thick:t0
+column-stripes Medium9 3	t1 F:t4+60 T:thin:t0	t1 F:t4+80 L:thin:t0 T:thin:t0	t1 F:t4+60 L:thin:t0 T:thin:t0	t1 F:t4+80 L:thin:t0 T:thin:t0
+column-stripes Medium9 4	t1 F:t4+60 T:thin:t0	t1 F:t4+80 L:thin:t0 T:thin:t0	t1 F:t4+60 L:thin:t0 T:thin:t0	t1 F:t4+80 L:thin:t0 T:thin:t0
+column-stripes Medium9 5	t1 F:t4+60 T:thin:t0	t1 F:t4+80 L:thin:t0 T:thin:t0	t1 F:t4+60 L:thin:t0 T:thin:t0	t1 F:t4+80 L:thin:t0 T:thin:t0
+column-stripes Medium9 6	b t0 F:t4 T:thick:t0	b t0 F:t4 L:thin:t0 T:thick:t0	b t0 F:t4 L:thin:t0 T:thick:t0	b t0 F:t4 L:thin:t0 T:thick:t0
+column-stripes Medium15 1	b t0 F:t1 L:thin:t1 T:medium:t1	b t0 F:t1 L:thin:t1 T:medium:t1	b t0 F:t1 L:thin:t1 T:medium:t1	b t0 F:t1 L:thin:t1 R:thin:t1 T:medium:t1
+column-stripes Medium15 2	t1 F:t0-15 L:thin:t1 T:medium:t1	t1 F:- L:thin:t1 T:medium:t1	t1 F:t0-15 L:thin:t1 T:medium:t1	t1 F:- L:thin:t1 R:thin:t1 T:medium:t1
+column-stripes Medium15 3	t1 F:t0-15 L:thin:t1 T:thin:t1	t1 F:- L:thin:t1 T:thin:t1	t1 F:t0-15 L:thin:t1 T:thin:t1	t1 F:- L:thin:t1 R:thin:t1 T:thin:t1
+column-stripes Medium15 4	t1 F:t0-15 L:thin:t1 T:thin:t1	t1 F:- L:thin:t1 T:thin:t1	t1 F:t0-15 L:thin:t1 T:thin:t1	t1 F:- L:thin:t1 R:thin:t1 T:thin:t1
+column-stripes Medium15 5	t1 F:t0-15 L:thin:t1 T:thin:t1	t1 F:- L:thin:t1 T:thin:t1	t1 F:t0-15 L:thin:t1 T:thin:t1	t1 F:- L:thin:t1 R:thin:t1 T:thin:t1
+column-stripes Medium15 6	t1 F:- L:thin:t1 T:double:t1 B:medium:t1	t1 F:- L:thin:t1 T:double:t1 B:medium:t1	t1 F:- L:thin:t1 T:double:t1 B:medium:t1	t1 F:- L:thin:t1 R:thin:t1 T:double:t1 B:medium:t1
+column-stripes Medium16 1	b t0 F:t4 T:medium:t1	b t0 F:t4 T:medium:t1	b t0 F:t4 T:medium:t1	b t0 F:t4 T:medium:t1
+column-stripes Medium16 2	t1 F:t0-15 T:medium:t1	t1 F:- T:medium:t1	t1 F:t0-15 T:medium:t1	t1 F:- T:medium:t1
+column-stripes Medium16 3	t1 F:t0-15	t1 F:-	t1 F:t0-15	t1 F:-
+column-stripes Medium16 4	t1 F:t0-15	t1 F:-	t1 F:t0-15	t1 F:-
+column-stripes Medium16 5	t1 F:t0-15	t1 F:-	t1 F:t0-15	t1 F:-
+column-stripes Medium16 6	t1 F:- T:double:t1 B:medium:t1	t1 F:- T:double:t1 B:medium:t1	t1 F:- T:double:t1 B:medium:t1	t1 F:- T:double:t1 B:medium:t1
+column-stripes Medium22 1	b t1 F:t0-15 L:thin:t1 T:thin:t1	b t1 F:t0-15 L:thin:t1 T:thin:t1	b t1 F:t0-15 L:thin:t1 T:thin:t1	b t1 F:t0-15 L:thin:t1 R:thin:t1 T:thin:t1
+column-stripes Medium22 2	t1 F:t0-35 L:thin:t1 T:thin:t1	t1 F:t0-15 L:thin:t1 T:thin:t1	t1 F:t0-35 L:thin:t1 T:thin:t1	t1 F:t0-15 L:thin:t1 R:thin:t1 T:thin:t1
+column-stripes Medium22 3	t1 F:t0-35 L:thin:t1 T:thin:t1	t1 F:t0-15 L:thin:t1 T:thin:t1	t1 F:t0-35 L:thin:t1 T:thin:t1	t1 F:t0-15 L:thin:t1 R:thin:t1 T:thin:t1
+column-stripes Medium22 4	t1 F:t0-35 L:thin:t1 T:thin:t1	t1 F:t0-15 L:thin:t1 T:thin:t1	t1 F:t0-35 L:thin:t1 T:thin:t1	t1 F:t0-15 L:thin:t1 R:thin:t1 T:thin:t1
+column-stripes Medium22 5	t1 F:t0-35 L:thin:t1 T:thin:t1	t1 F:t0-15 L:thin:t1 T:thin:t1	t1 F:t0-35 L:thin:t1 T:thin:t1	t1 F:t0-15 L:thin:t1 R:thin:t1 T:thin:t1
+column-stripes Medium22 6	b t1 F:t0-15 L:thin:t1 T:medium:t1 B:thin:t1	b t1 F:t0-15 L:thin:t1 T:medium:t1 B:thin:t1	b t1 F:t0-15 L:thin:t1 T:medium:t1 B:thin:t1	b t1 F:t0-15 L:thin:t1 R:thin:t1 T:medium:t1 B:thin:t1
+column-stripes Medium23 1	b t1 F:t4+80 L:thin:t4+40 T:thin:t4+40	b t1 F:t4+80 L:thin:t4+40 T:thin:t4+40	b t1 F:t4+80 L:thin:t4+40 T:thin:t4+40	b t1 F:t4+80 L:thin:t4+40 R:thin:t4+40 T:thin:t4+40
+column-stripes Medium23 2	t1 F:t4+60 L:thin:t4+40 T:thin:t4+40	t1 F:t4+80 L:thin:t4+40 T:thin:t4+40	t1 F:t4+60 L:thin:t4+40 T:thin:t4+40	t1 F:t4+80 L:thin:t4+40 R:thin:t4+40 T:thin:t4+40
+column-stripes Medium23 3	t1 F:t4+60 L:thin:t4+40 T:thin:t4+40	t1 F:t4+80 L:thin:t4+40 T:thin:t4+40	t1 F:t4+60 L:thin:t4+40 T:thin:t4+40	t1 F:t4+80 L:thin:t4+40 R:thin:t4+40 T:thin:t4+40
+column-stripes Medium23 4	t1 F:t4+60 L:thin:t4+40 T:thin:t4+40	t1 F:t4+80 L:thin:t4+40 T:thin:t4+40	t1 F:t4+60 L:thin:t4+40 T:thin:t4+40	t1 F:t4+80 L:thin:t4+40 R:thin:t4+40 T:thin:t4+40
+column-stripes Medium23 5	t1 F:t4+60 L:thin:t4+40 T:thin:t4+40	t1 F:t4+80 L:thin:t4+40 T:thin:t4+40	t1 F:t4+60 L:thin:t4+40 T:thin:t4+40	t1 F:t4+80 L:thin:t4+40 R:thin:t4+40 T:thin:t4+40
+column-stripes Medium23 6	b t1 F:t4+80 L:thin:t4+40 T:medium:t4 B:thin:t4+40	b t1 F:t4+80 L:thin:t4+40 T:medium:t4 B:thin:t4+40	b t1 F:t4+80 L:thin:t4+40 T:medium:t4 B:thin:t4+40	b t1 F:t4+80 L:thin:t4+40 R:thin:t4+40 T:medium:t4 B:thin:t4+40
+column-stripes Dark1 1	b t0 F:t1	b t0 F:t1	b t0 F:t1	b t0 F:t1
+column-stripes Dark1 2	t0 F:t1+25 T:medium:t0	t0 F:t1+45 T:medium:t0	t0 F:t1+25 T:medium:t0	t0 F:t1+45 T:medium:t0
+column-stripes Dark1 3	t0 F:t1+25	t0 F:t1+45	t0 F:t1+25	t0 F:t1+45
+column-stripes Dark1 4	t0 F:t1+25	t0 F:t1+45	t0 F:t1+25	t0 F:t1+45
+column-stripes Dark1 5	t0 F:t1+25	t0 F:t1+45	t0 F:t1+25	t0 F:t1+45
+column-stripes Dark1 6	b t0 F:t1+15 T:medium:t0	b t0 F:t1+15 T:medium:t0	b t0 F:t1+15 T:medium:t0	b t0 F:t1+15 T:medium:t0
+column-stripes Dark2 1	b t0 F:t1	b t0 F:t1	b t0 F:t1	b t0 F:t1
+column-stripes Dark2 2	t0 F:t4-25 T:medium:t0	t0 F:t4 T:medium:t0	t0 F:t4-25 T:medium:t0	t0 F:t4 T:medium:t0
+column-stripes Dark2 3	t0 F:t4-25	t0 F:t4	t0 F:t4-25	t0 F:t4
+column-stripes Dark2 4	t0 F:t4-25	t0 F:t4	t0 F:t4-25	t0 F:t4
+column-stripes Dark2 5	t0 F:t4-25	t0 F:t4	t0 F:t4-25	t0 F:t4
+column-stripes Dark2 6	b t0 F:t4-50 T:medium:t0	b t0 F:t4-50 T:medium:t0	b t0 F:t4-50 T:medium:t0	b t0 F:t4-50 T:medium:t0
+column-stripes Dark8 1	t0 F:t1	t0 F:t1	t0 F:t1	t0 F:t1
+column-stripes Dark8 2	t1 F:t0-35	t1 F:t0-15	t1 F:t0-35	t1 F:t0-15
+column-stripes Dark8 3	t1 F:t0-35	t1 F:t0-15	t1 F:t0-35	t1 F:t0-15
+column-stripes Dark8 4	t1 F:t0-35	t1 F:t0-15	t1 F:t0-35	t1 F:t0-15
+column-stripes Dark8 5	t1 F:t0-35	t1 F:t0-15	t1 F:t0-35	t1 F:t0-15
+column-stripes Dark8 6	b t1 F:t0-15 T:double:t1	b t1 F:t0-15 T:double:t1	b t1 F:t0-15 T:double:t1	b t1 F:t0-15 T:double:t1
+column-stripes Dark9 1	t0 F:t5	t0 F:t5	t0 F:t5	t0 F:t5
+column-stripes Dark9 2	t1 F:t4+60	t1 F:t4+80	t1 F:t4+60	t1 F:t4+80
+column-stripes Dark9 3	t1 F:t4+60	t1 F:t4+80	t1 F:t4+60	t1 F:t4+80
+column-stripes Dark9 4	t1 F:t4+60	t1 F:t4+80	t1 F:t4+60	t1 F:t4+80
+column-stripes Dark9 5	t1 F:t4+60	t1 F:t4+80	t1 F:t4+60	t1 F:t4+80
+column-stripes Dark9 6	b t1 F:t4+80 T:double:t1	b t1 F:t4+80 T:double:t1	b t1 F:t4+80 T:double:t1	b t1 F:t4+80 T:double:t1

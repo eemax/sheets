@@ -413,7 +413,11 @@ func lookOf(f *excelize.File, id int) *look {
 		if st.Font.Size > 0 {
 			lk.size = st.Font.Size
 		}
-		if c, ok := hexColor(st.Font.Color); ok {
+		ink := st.Font.Color
+		if st.Font.ColorTheme != nil {
+			ink = excelize.ThemeColor(f.GetBaseColor("", 0, st.Font.ColorTheme), st.Font.ColorTint)
+		}
+		if c, ok := hexColor(ink); ok {
 			lk.ink = c
 		}
 	}
