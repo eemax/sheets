@@ -203,28 +203,45 @@ func (p part) render() string {
 
 // Shift moves every relative reference by (dr, dc), as copying the formula
 // that many rows and columns away would. References pushed off the sheet
-// become #REF!.
+// become #REF!, and so does a range with one end off it.
 func Shift(f string, dr, dc int) string {
 	if dr == 0 && dc == 0 {
 		return f
 	}
-	var b strings.Builder
-	for _, p := range tokenize(f) {
-		if !p.isRef {
-			b.WriteString(p.text)
-			continue
-		}
-		if p.kind != rowRef && !p.colAbs {
+	ps := tokenize(f)
+	for i := range ps {
+		p := &ps[i]
+		if p.isRef && p.kind != rowRef && !p.colAbs {
 			p.col += dc
 		}
-		if p.kind != colRef && !p.rowAbs {
+		if p.isRef && p.kind != colRef && !p.rowAbs {
 			p.row += dr
 		}
-		if p.kind != rowRef && (p.col < 1 || p.col > grid.MaxCols) || p.kind != colRef && (p.row < 1 || p.row > grid.MaxRows) {
+	}
+	return renderOnSheet(ps)
+}
+
+// renderOnSheet writes a formula whose references were moved: one off the
+// sheet is #REF!, as is a range with an end off it (not #REF!:#REF!), as
+// Excel writes them.
+func renderOnSheet(ps []part) string {
+	off := func(p part) bool {
+		return p.kind != rowRef && (p.col < 1 || p.col > grid.MaxCols) || p.kind != colRef && (p.row < 1 || p.row > grid.MaxRows)
+	}
+	var b strings.Builder
+	for i := 0; i < len(ps); i++ {
+		p := ps[i]
+		switch isRange := i+2 < len(ps) && !ps[i+1].isRef && ps[i+1].text == ":" && ps[i+2].isRef; {
+		case !p.isRef:
+			b.WriteString(p.text)
+		case isRange && (off(p) || off(ps[i+2])):
 			b.WriteString("#REF!")
-			continue
+			i += 2
+		case off(p):
+			b.WriteString("#REF!")
+		default:
+			b.WriteString(p.render())
 		}
-		b.WriteString(p.render())
 	}
 	return b.String()
 }
@@ -480,19 +497,7 @@ func InsertLines(f, home, target string, cols bool, at, n int) string {
 	if !changed {
 		return f
 	}
-	var b strings.Builder
-	for _, p := range ps {
-		if p.isRef {
-			if p.col > grid.MaxCols || p.row > grid.MaxRows {
-				b.WriteString("#REF!")
-				continue
-			}
-			b.WriteString(p.render())
-		} else {
-			b.WriteString(p.text)
-		}
-	}
-	return b.String()
+	return renderOnSheet(ps)
 }
 
 // ExtendRanges moves the end of ranges on sheet target that end at row

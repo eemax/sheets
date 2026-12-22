@@ -287,6 +287,7 @@ func (e *Editor) put(sheet string, row, col int, h *taken, text string, what pas
 		case text != "" && h.array:
 			t, ref := excelize.STCellFormulaTypeArray, cell
 			if err = e.f.SetCellFormula(sheet, cell, formula.ToFile(text), excelize.FormulaOpts{Type: &t, Ref: &ref}); err == nil {
+				e.patches.markCell(sheet, cell, false)
 				e.legacyArrays()[keyOf(sheet, row, col)] = grid.Range{R1: row, C1: col, R2: row, C2: col}
 			}
 		case text != "":

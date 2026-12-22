@@ -558,11 +558,13 @@ func TestTableHeaderReadsBackAsTyped(t *testing.T) {
 			wb, err := Read(path)
 			must(t, err)
 			s := wb.Sheet("Sales")
-			if got := s.Get(1, 2).Text; got != text {
-				t.Errorf("typed %q, the header holds %q", text, got)
+			// Excel keeps no control character in a table's header.
+			want := strings.NewReplacer("\x01", "\uFFFD", "\x1f", "\uFFFD").Replace(text)
+			if got := s.Get(1, 2).Text; got != want {
+				t.Errorf("typed %q, the header holds %q, want %q", text, got, want)
 			}
-			if got := s.Tables[0].Columns[1]; got != text {
-				t.Errorf("typed %q, the table's column is %q", text, got)
+			if got := s.Tables[0].Columns[1]; got != want {
+				t.Errorf("typed %q, the table's column is %q, want %q", text, got, want)
 			}
 			data, err := os.ReadFile(path)
 			must(t, err)

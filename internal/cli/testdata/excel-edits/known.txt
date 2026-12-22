@@ -7,11 +7,3 @@
 # not here, on another than is written here, and on a line here that no longer
 # differs: a fix removes its lines. ORACLE_KNOWN=<file> go test ./internal/cli
 # -run TestExcelEdits writes the list as it is now.
-full-keeps-array-metadata full-keeps-array-metadata never	"- F4\t2187\tplain =SUM(B2:B6)\n+ F4\t2187\tplain =SUM(B2:B6)\t(marked as a dynamic array's)\n"
-insert-turns-dynamic insert-turns-dynamic never	"- D5\t\"b!\"\tplain =A5&\"!\"\n+ D5\t\"b!\"\tdynamic =A5&\"!\" in D5:D5\n"
-ref-range replace-ref-copied always	"- A9\t#REF!\tplain =PRODUCT(IF(#REF!>1,#REF!))\n+ A9\t#REF!\tplain =PRODUCT(IF(#REF!:#REF!>1,#REF!:#REF!))\n"
-ref-range replace-ref-copied never	"- A9\t#REF!\tplain =PRODUCT(IF(#REF!>1,#REF!))\n+ A9\t#REF!\tplain =PRODUCT(IF(#REF!:#REF!>1,#REF!:#REF!))\n"
-script-legacy-dynamic script-legacy-dynamic always	"- H2\t12\tlegacy =SUM(B2:B4*2) in H2:H2\n+ H2\t12\tdynamic =SUM(B2:B4*2) in H2:H2\n"
-script-legacy-dynamic script-legacy-dynamic never	"- H2\t12\tlegacy =SUM(B2:B4*2) in H2:H2\n+ H2\t12\tdynamic =SUM(B2:B4*2) in H2:H2\n"
-table-header-control table-header-control always	"- B1\t\"ctl�x\"\n- E2\t14\tplain =SUM(SalesT[ctl�x])\n- B5\t14\tplain =SUBTOTAL(109,SalesT[ctl�x])\n- table SalesT A1:C5 [\"Region\" \"ctl�x\" \"Price\"]\n+ B1\t\"ctl\\x01x\"\n+ E2\t14\tplain =SUM(SalesT[ctl_x0001_x])\n+ B5\t14\tplain =SUBTOTAL(109,SalesT[ctl_x0001_x])\n+ table SalesT A1:C5 [\"Region\" \"ctl\\x01x\" \"Price\"]\n"
-table-header-control table-header-control never	"- B1\t\"ctl�x\"\n- E2\t14\tplain =SUM(SalesT[ctl�x])\n- B5\t14\tplain =SUBTOTAL(109,SalesT[ctl�x])\n- table SalesT A1:C5 [\"Region\" \"ctl�x\" \"Price\"]\n+ B1\t\"ctl\\x01x\"\n+ E2\t14\tplain =SUM(SalesT[ctl_x0001_x])\n+ B5\t14\tplain =SUBTOTAL(109,SalesT[ctl_x0001_x])\n+ table SalesT A1:C5 [\"Region\" \"ctl\\x01x\" \"Price\"]\n"

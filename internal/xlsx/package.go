@@ -101,6 +101,29 @@ func (p *patches) markCell(sheet, cell string, dynamic bool) {
 	delete(del[sheet], cell)
 }
 
+// cellMarks are what is marked of single cells, by sheet.
+func (p *patches) cellMarks() []map[string]map[string]bool {
+	return []map[string]map[string]bool{p.dynamic, p.plain, p.errorCells}
+}
+
+// moveCells has the marks of a sheet's cells follow them where move says
+// their cells went, as the attribute excelize keeps on a cell does.
+func (p *patches) moveCells(sheet string, move func(r, c int) (int, int, bool)) {
+	for _, m := range p.cellMarks() {
+		if len(m[sheet]) == 0 {
+			continue
+		}
+		now := map[string]bool{}
+		for cell := range m[sheet] {
+			row, col, _ := grid.ParseCell(cell)
+			if r, c, ok := move(row, col); ok {
+				now[grid.CellName(r, c)] = true
+			}
+		}
+		m[sheet] = now
+	}
+}
+
 func (p *patches) rename(from, to string) {
 	if v, ok := p.conds[from]; ok {
 		p.conds[to] = v
@@ -123,17 +146,13 @@ func (p *patches) rename(from, to string) {
 			p.threadMoves[i].sheet = to
 		}
 	}
-	if v, ok := p.errorCells[from]; ok {
-		p.errorCells[to] = v
-		delete(p.errorCells, from)
-	}
 	for _, m := range []map[string]bool{p.plainCols, p.noFilter, p.noTabColor} {
 		if v, ok := m[from]; ok {
 			m[to] = v
 			delete(m, from)
 		}
 	}
-	for _, m := range []map[string]map[string]bool{p.dynamic, p.plain} {
+	for _, m := range p.cellMarks() {
 		if v, ok := m[from]; ok {
 			m[to] = v
 			delete(m, from)

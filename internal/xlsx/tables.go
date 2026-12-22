@@ -424,6 +424,7 @@ func (e *Editor) nameColumns(t tableNow, data []byte) ([]byte, error) {
 	// A name two headers have is the leftmost one's, whichever was typed, as
 	// in Excel (internal/cli/testdata/excel-edits/table-header-renamed*).
 	texts, owner := make([]string, len(cols)), map[string]int{}
+	typed := map[int]string{} // headers as typed, where Excel does not keep them so
 	for i := range cols {
 		cell := grid.CellName(t.ref.R1, t.ref.C1+i)
 		text, err := e.f.GetCellValue(t.sheet, cell, excelize.Options{RawCellValue: true})
@@ -432,6 +433,14 @@ func (e *Editor) nameColumns(t tableNow, data []byte) ([]byte, error) {
 		}
 		if f, _ := e.f.GetCellFormula(t.sheet, cell); f != "" {
 			text = "" // header cells hold text, not formulas
+		}
+		if kept := headerText(text); kept != text && !namedSo(data[cols[i][0]:cols[i][1]], text) {
+			if err := setText(e.f, t.sheet, cell, kept); err != nil {
+				return nil, err
+			}
+			e.touch(t.sheet, t.ref.R1, t.ref.C1+i)
+			e.warnings = append(e.warnings, fmt.Sprintf("header %s of Excel table %q held a control character, which Excel does not keep in one; it is now %q, as in Excel", cell, t.name, kept))
+			typed[i], text = text, kept
 		}
 		texts[i] = text
 		k := strings.ToLower(text)
@@ -493,6 +502,9 @@ func (e *Editor) nameColumns(t tableNow, data []byte) ([]byte, error) {
 		if old != "" { // "": a column just added
 			// Formulas name the column as the part does, or as it is typed.
 			cr.renames[strings.ToLower(stored)], cr.renames[strings.ToLower(old)] = want, want
+			if was, ok := typed[i]; ok {
+				cr.renames[strings.ToLower(was)], cr.renames[strings.ToLower(encodeColumnName(was))] = want, want
+			}
 			cr.pairs = append([]string{fmt.Sprintf("%q → %q", old, names[i])}, cr.pairs...)
 		}
 		newTag := string(tag[:sub[4]]) + attrEscape(want) + string(tag[sub[5]:])
@@ -502,6 +514,24 @@ func (e *Editor) nameColumns(t tableNow, data []byte) ([]byte, error) {
 		e.patches.columnRenames = append(e.patches.columnRenames, cr)
 	}
 	return out, nil
+}
+
+// headerText is the text Excel keeps of one typed into a table's header: a
+// control character becomes U+FFFD there (in another cell it stays).
+func headerText(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r < 0x20 && r != '\t' && r != '\n' && r != '\r' {
+			return '\uFFFD'
+		}
+		return r
+	}, s)
+}
+
+// namedSo tells whether a table column (its tag) had a name when opened: a
+// file's own stay as they are, control characters too, as Excel opens them.
+func namedSo(tag []byte, name string) bool {
+	m := nameAttr.FindSubmatch(tag)
+	return m != nil && unescapeOOXML(html.UnescapeString(string(m[2]))) == name
 }
 
 // encodeColumnName writes a table column's name the way Excel stores it:

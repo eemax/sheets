@@ -546,8 +546,9 @@ bug broken: rows-delete kinds; repro long 700012; detail holds =#REF! # not a co
 // array set in a batch losing its formula sat among 113 known findings). A
 // finding of a bug fixed since (escape, sort-editors, map-order,
 // table-header-control, stream-note-prefix, sheet-copy-note, spill-overwrites,
-// spill-into-merge, table-header-renamed, intersection-kept) is a new one
-// again: no face left may take it.
+// spill-into-merge, table-header-renamed, intersection-kept,
+// script-legacy-dynamic, insert-turns-dynamic, full-keeps-array-metadata) is a
+// new one again: no face left may take it.
 func TestKnownFaces(t *testing.T) {
 	text, err := os.ReadFile("known.txt")
 	if err != nil {
@@ -578,20 +579,20 @@ func TestKnownFaces(t *testing.T) {
 		{"script", "editors", `Data!B2: stream holds boolean true, full holds nothing (pending)`, script(`ws.getRange("A2:C9").getSort().apply([{key: 0, ascending: true}]);`), ""},
 		{"copy", "repeat", `stream editor: the same edit on the same bytes saved two different workbooks: Data!M3: the first run holds number 86.06, the repeat holds nothing`, plain("copy"), ""},
 		{"move", "repeat", `full editor: the same edit on the same bytes saved two different workbooks: Data!M3: the first run has =, the repeat has =IF(N("p")=0,IF(B7>1000,1,""))`, plain("move"), ""},
-		{"script", "kinds", `stream editor: sheet1.xml U2: =IF(N("l")=0,UPPER(A2:A4)) is stored as a dynamic array, not a legacy array`, script(`ws.getRange("2:2").insert("Down");`), "script-legacy-dynamic"},
+		{"script", "kinds", `stream editor: sheet1.xml U2: =IF(N("l")=0,UPPER(A2:A4)) is stored as a dynamic array, not a legacy array`, script(`ws.getRange("2:2").insert("Down");`), ""},
 		// A script's column delete (seed 366284).
-		{"script", "kinds", `stream editor: sheet1.xml I3: =IF(N("l")=0,SUM(B2:B9*#REF!)) is stored as a dynamic array, not a legacy array`, script(`ws.getRange("I3").setFormula("=IF(N(\"d\")=0,B2:B4*2)");` + "\n" + `ws.getRange("C:C").delete("Left");`), "script-legacy-dynamic"},
+		{"script", "kinds", `stream editor: sheet1.xml I3: =IF(N("l")=0,SUM(B2:B9*#REF!)) is stored as a dynamic array, not a legacy array`, script(`ws.getRange("I3").setFormula("=IF(N(\"d\")=0,B2:B4*2)");` + "\n" + `ws.getRange("C:C").delete("Left");`), ""},
 		{"set", "xml", `stream editor: xl/tables/table1.xml: XML syntax error on line 2: illegal character code U+001F`, plain("set"), ""},
 		{"write", "text", `Data!O3: typed the text "_x0041_", and the cell holds number 18, in the results of the dynamic array at O2:O3`, plain("write"), ""},
 		{"do", "kinds", `Calc!E3: the edit should leave a dynamic array there, and it holds no formula (it was lost), in the results of the dynamic array at E2:E5`, batch("set 'Calc!E3' '=IF(N(\"d\")=0,SUM(IF(B2:B6>3,B2:B6)))' 'Calc!B7' '=IF(N(\"p\")=0,UPPER(A7))' 'Calc!E2' '=IF(N(\"d\")=0,B2:B5>3)'\n"), ""},
 		{"script", "editors", `Q 2026!C3: stream holds nothing, full holds text "Apple"`, Edit{Class: "script", Args: []string{"script", FileArg, "-e", "const ws = workbook.getWorksheet(\"Q 2026\");\nws.getRange(\"C2\").setFormula(\"=IF(N(\\\"d\\\")=0,A2:A4&\\\"!\\\")\");\nws.getRange(\"C2\").copyFrom(\"A1:C4\");\n"}}, ""},
 		{"write", "text", `Model!F6: typed the text "5 > 3 & 2 < 4", and the cell holds nothing, in the results of the dynamic array at F4:F7`, plain("write"), ""},
 		{"set", "kinds", `Summary!E3: the edit should leave a plain formula there, and it holds no formula (it was lost), in the results of the dynamic array at E2:E3`, Edit{Class: "set", Args: []string{"set", FileArg, "Summary!E3", `=IF(N("p")=0,COUNTIF(B2:B9,">3"))`, "Summary!E2", `=IF(N("p")=0,'A<B'!B2+1)`}}, ""},
-		{"rows-insert", "kinds", `stream editor: sheet2.xml C5: =IF(N("p")=0,Data!A2&"!") is stored as a dynamic array, not a plain formula`, plain("rows-insert"), "insert-turns-dynamic"},
-		{"rows-delete", "kinds", `stream editor: sheet3.xml D2: =IF(N("p")=0,IF(A2="","none",A2)) is stored as a dynamic array, not a plain formula`, plain("rows-delete"), "insert-turns-dynamic"},
+		{"rows-insert", "kinds", `stream editor: sheet2.xml C5: =IF(N("p")=0,Data!A2&"!") is stored as a dynamic array, not a plain formula`, plain("rows-insert"), ""},
+		{"rows-delete", "kinds", `stream editor: sheet3.xml D2: =IF(N("p")=0,IF(A2="","none",A2)) is stored as a dynamic array, not a plain formula`, plain("rows-delete"), ""},
 		// A range an aggregate reads (seed 548657).
-		{"rows-insert", "kinds", `stream editor: sheet2.xml C2: =IF(N("p")=0,MIN(C2:E2)) is stored as a dynamic array, not a plain formula`, plain("rows-insert"), "insert-turns-dynamic"},
-		{"cols-delete", "kinds", `stream editor: sheet1.xml I2: =IF(N("p")=0,COUNTIF(B2:B9,">3")) is stored as a dynamic array, not a plain formula`, plain("cols-delete"), "insert-turns-dynamic"},
+		{"rows-insert", "kinds", `stream editor: sheet2.xml C2: =IF(N("p")=0,MIN(C2:E2)) is stored as a dynamic array, not a plain formula`, plain("rows-insert"), ""},
+		{"cols-delete", "kinds", `stream editor: sheet1.xml I2: =IF(N("p")=0,COUNTIF(B2:B9,">3")) is stored as a dynamic array, not a plain formula`, plain("cols-delete"), ""},
 		{"set", "text", `Data!U3: typed the text "N/A", and the cell holds text "R&D!", in the results of the dynamic array at U2:U4`, plain("set"), ""},
 		{"set", "reach", `Data!M3: outside the edit's reach, it held number 2 shown as #,##0_);(#,##0), and is shown as General now, in the results of the dynamic array at M2:M3`, plain("set"), ""},
 		{"set", "reach", `Data!M3: outside the edit's reach, it held number 2 shown as #,##0_);(#,##0), and is shown as General now`, plain("set"), ""},
@@ -608,15 +609,15 @@ func TestKnownFaces(t *testing.T) {
 		{"script", "editors", `Data!H7: stream has =IF(N("p")=0,IF(#REF!>1000,1,"")), full has =`, script(`ws.getRange("F4").copyFrom("H5:J8");` + "\n" + `ws.getRange("H5").moveTo("F13");`), ""},
 		{"script", "editors", `Data!H6: stream has =, full has =IF(N("p")=0,IF(#REF!>1000,1,""))`, script(`ws.getRange("F4").copyFrom("H5:J8");` + "\n" + `ws.getRange("H5").moveTo("F13");`), ""},
 		{"script", "kinds", `Data!H6: the edit should leave a plain formula there, and it holds no formula (it was lost), in the results of the dynamic array at H5:H7`, script(`ws.getRange("F4").copyFrom("H5:J8");` + "\n" + `ws.getRange("H5").moveTo("F13");`), ""},
-		{"replace", "kinds", `stream editor: sheet1.xml K12: =IF(N("d")=0,PRODUCT(IF(#REF!:#REF!>3,#REF!:#REF!))) is stored as a plain formula, not a dynamic array`, plain("replace"), "replace-loses-kind"},
+		{"replace", "kinds", `stream editor: sheet1.xml K12: =IF(N("d")=0,PRODUCT(IF(#REF!>3,#REF!))) is stored as a plain formula, not a dynamic array`, plain("replace"), "replace-loses-kind"},
 		// A batch or a script holding an insert or a delete (the audit's seed
 		// 664355, fuzzer-long's audit f1.1).
-		{"do", "kinds", `stream editor: sheet3.xml D2: =IF(N("p")=0,OR(E2,C2>250)) is stored as a dynamic array, not a plain formula`, batch("set 'Data 2!E9' '=IF(N(\"p\")=0,IF(B9>1000,1,\"\"))'\ncols insert 'Data 2!A' -n 2\n"), "insert-turns-dynamic"},
-		{"script", "kinds", `stream editor: sheet3.xml D2: =IF(N("p")=0,OR(E2,C2>250)) is stored as a dynamic array, not a plain formula`, script(`ws.getRange("E2").setFormula("=IF(N(\"p\")=0,OR(F2,D2>250))");` + "\n" + `ws.getRange("A:A").delete("Left");`), "insert-turns-dynamic"},
+		{"do", "kinds", `stream editor: sheet3.xml D2: =IF(N("p")=0,OR(E2,C2>250)) is stored as a dynamic array, not a plain formula`, batch("set 'Data 2!E9' '=IF(N(\"p\")=0,IF(B9>1000,1,\"\"))'\ncols insert 'Data 2!A' -n 2\n"), ""},
+		{"script", "kinds", `stream editor: sheet3.xml D2: =IF(N("p")=0,OR(E2,C2>250)) is stored as a dynamic array, not a plain formula`, script(`ws.getRange("E2").setFormula("=IF(N(\"p\")=0,OR(F2,D2>250))");` + "\n" + `ws.getRange("A:A").delete("Left");`), ""},
 		// The full editor keeping a dynamic array's metadata on a plain formula
 		// typed where one stood (seed 702553).
-		{"write", "editors", `Bob's Plan!dynamic arrays: stream has F5, full has F4 F5 (the full editor's alone: F4)`, Edit{Class: "write", Args: []string{"write", FileArg, "Bob's Plan!F4", "--from", "tsv"}, Stdin: "=IF(N(\"p\")=0,SUM(B2:B6))\n"}, "full-keeps-array-metadata"},
-		{"set", "editors", `Data!dynamic arrays: stream has none, full has F7 (the full editor's alone: F7)`, Edit{Class: "set", Args: []string{"set", FileArg, "Data!F7", `=IF(N("p")=0,NOT(F7))`}}, "full-keeps-array-metadata"},
+		{"write", "editors", `Bob's Plan!dynamic arrays: stream has F5, full has F4 F5 (the full editor's alone: F4)`, Edit{Class: "write", Args: []string{"write", FileArg, "Bob's Plan!F4", "--from", "tsv"}, Stdin: "=IF(N(\"p\")=0,SUM(B2:B6))\n"}, ""},
+		{"set", "editors", `Data!dynamic arrays: stream has none, full has F7 (the full editor's alone: F7)`, Edit{Class: "set", Args: []string{"set", FileArg, "Data!F7", `=IF(N("p")=0,NOT(F7))`}}, ""},
 		// Notes (fix round 3): the streaming editor's drawing prefix. A note
 		// lost in a sequence with no sheet copy is no bug of a sheet copy (fix
 		// round 4, f3.1: the first version took every note lost for it, and so

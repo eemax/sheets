@@ -396,6 +396,7 @@ func (e *Editor) relines(target string, cols bool, ins *lineInsert, rewrite func
 		k.row, k.col = r, c
 		return k, ok
 	})
+	e.patches.moveCells(target, move)
 	// Names: excelize shifts them, but cannot parse LET names either; and
 	// it would point names into deleted lines at their neighbours, or at
 	// row 0, which it then refuses (a filter's name, when the rows deleted
@@ -1044,6 +1045,9 @@ func (e *Editor) DeleteSheet(name string) error {
 	}
 	delete(e.extent, name)
 	delete(e.layouts, name)
+	for _, m := range e.patches.cellMarks() {
+		delete(m, name)
+	}
 	e.recordOp(LineOp{Sheet: name, Gone: true})
 	return nil
 }
@@ -1150,6 +1154,11 @@ func (e *Editor) CopySheet(from, to string) ([]string, error) {
 	if attached != nil {
 		if err := attached(to); err != nil {
 			return nil, err
+		}
+	}
+	for _, m := range e.patches.cellMarks() {
+		if m[from] != nil {
+			m[to] = maps.Clone(m[from])
 		}
 	}
 	if order := e.patches.dvOrder[from]; order != nil {

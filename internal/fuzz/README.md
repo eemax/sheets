@@ -771,8 +771,10 @@ sequence's seed (`move kinds 100037`).
   them.
 - **Fixed on 2026-12-22, their lines gone:** `escape`, `sort-editors`,
   `map-order`, `table-header-control`, `stream-note-prefix`,
-  `sheet-copy-note`, `spill-overwrites` and `spill-into-merge`. What this file says of them below is how they were found;
-  their tests are in `internal/xlsx/known_fixes_test.go` and, for the last two,
+  `sheet-copy-note`, `spill-overwrites`, `spill-into-merge`,
+  `script-legacy-dynamic`, `insert-turns-dynamic` and
+  `full-keeps-array-metadata`. What this file says of them below is how they were found;
+  their tests are in `internal/xlsx/known_fixes_test.go` and, for the last five,
   the cases of `internal/cli/testdata/excel-edits`. The default mode
   finds nothing now, and `known.txt` names bugs only by long mode's faces.
 
