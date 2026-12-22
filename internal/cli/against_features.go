@@ -386,8 +386,8 @@ func compareFeaturesAcross(before, after []xlsx.Feature, renamed, tables map[str
 			}, true
 		}
 		if pass == 0 {
-			p := moved(f, home)
-			return head + sheet + "\x00" + p, nil, p != ""
+			on, p := movedTo(f, home)
+			return head + on + "\x00" + p, nil, p != ""
 		}
 		return head + sheet + "\x00" + strings.ToLower(f.What), nil, true
 	}

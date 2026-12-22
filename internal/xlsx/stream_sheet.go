@@ -425,8 +425,6 @@ func (j *sheetJob) cell(cell []byte, startLen, rOrig, rNow, col int, res map[int
 	if f != nil {
 		g := f
 		switch {
-		case bytes.Contains(f, []byte(`t="dataTable"`)):
-			g = j.follow.dataTables(f)
 		case j.expand && sharedF.Match(f):
 			text := j.formulaAt(rNow, col)
 			g = append(append([]byte("<f>"), xmlEscape(formula.ToFile(text))...), "</f>"...)

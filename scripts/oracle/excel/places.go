@@ -121,6 +121,7 @@ var (
 		"conditionalFormatting": "sqref", "dataValidation": "sqref", "hyperlink": "ref location", "mergeCell": "ref",
 		"location": "ref", "worksheetSource": "ref name sheet", "sp": "textlink", "controlPr": "linkedCell listFillRange", "formControlPr": "fmlaLink fmlaRange fmlaGroup fmlaTxbx",
 		"table": "ref", "comment": "ref", "tableSlicerCache": "tableId column", "pivotTable": "tabId name", "cameraTool": "cellRange",
+		"dataRef": "ref sheet name",
 	}
 	placeText = map[string]bool{"sqref": true, "calculatedColumnFormula": true, "totalsRowFormula": true, "FmlaLink": true, "FmlaRange": true, "FmlaGroup": true, "FmlaTxbx": true, "FmlaPict": true, "formula": true, "formula1": true, "formula2": true, "definedName": true}
 )
@@ -149,7 +150,23 @@ func placesIn(home string, b []byte) []string {
 		case xml.StartElement:
 			n := t.Name.Local
 			if n == "sheetData" {
-				d.Skip()
+				for {
+					c, err := d.Token()
+					if err != nil {
+						return out
+					}
+					if e, ok := c.(xml.EndElement); ok && e.Name.Local == n {
+						break
+					}
+					// Of the cells' formulas, what a what-if data table is about.
+					if f, ok := c.(xml.StartElement); ok && f.Name.Local == "f" && attr(f, "t") == "dataTable" {
+						for _, a := range []string{"ref", "r1", "r2", "del1", "del2"} {
+							if v := attr(f, a); v != "" {
+								out = append(out, home+" f "+a+" "+v)
+							}
+						}
+					}
+				}
 				continue
 			}
 			stack, text = append(stack, n), ""

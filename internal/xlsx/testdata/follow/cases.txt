@@ -38,6 +38,7 @@ sheets: ["cols","delete","BOOK","Fil!A"]
 
 case: cols-delete-filtered
 excel: delete range (range "B:B" of worksheet "Fil" of wb) shift shift to left
+sheets: ["cols","delete","BOOK","Fil!B"]
 
 case: filter-header
 excel: delete range (range "1:1" of worksheet "Fil" of wb) shift shift up
@@ -76,3 +77,47 @@ excel: set name of named item "Rate" of wb to "x"
 
 case: slicer-column
 excel: delete range (range "B:B" of worksheet "Tab" of wb) shift shift to left
+
+case: more-data-table
+excel: insert into range (range "14:14" of worksheet "Data" of wb) shift shift down
+excel: delete range (range "14:14" of worksheet "Data" of wb) shift shift up
+excel: insert into range (range "M:M" of worksheet "Data" of wb) shift shift to right
+excel: delete range (range "M13:M14" of worksheet "Data" of wb) shift shift up
+
+case: more-data-table-input
+excel: delete range (range "5:5" of worksheet "Data" of wb) shift shift up
+sheets: ["rows","delete","BOOK","Data!5"]
+
+case: more-rows
+excel: insert into range (range "3:4" of worksheet "Data" of wb) shift shift down
+excel: insert into range (range "3:3" of worksheet "Tab" of wb) shift shift down
+sheets: ["rows","insert","BOOK","Data!3","-n","2"]
+sheets: ["rows","insert","BOOK","Tab!3"]
+
+case: more-cols-delete
+excel: delete range (range "C:C" of worksheet "Data" of wb) shift shift to left
+sheets: ["cols","delete","BOOK","Data!C"]
+
+case: more-sorted-column
+excel: delete range (range "C:C" of worksheet "Tab" of wb) shift shift to left
+excel: delete range (range "C:C" of worksheet "Fil" of wb) shift shift to left
+sheets: ["cols","delete","BOOK","Tab!C"]
+sheets: ["cols","delete","BOOK","Fil!C"]
+
+case: more-table-column
+excel: insert into range (range "C1:C10" of worksheet "Tab" of wb) shift shift to right
+sheets: ["cols","insert","BOOK","Tb[New]","--before","W"]
+
+case: more-table-column-gone
+excel: delete range (range "D1:D10" of worksheet "Tab" of wb) shift shift to left
+sheets: ["cols","delete","BOOK","Tb[X]"]
+
+case: more-sheet-rename
+excel: set name of worksheet "Data" of wb to "Q1 '26"
+sheets: ["sheet","rename","BOOK","Data","Q1 '26"]
+
+case: more-consolidated
+excel: insert into range (range "1:1" of worksheet "Other" of wb) shift shift down
+excel: set name of worksheet "Other" of wb to "Else"
+sheets: ["rows","insert","BOOK","Other!1"]
+sheets: ["sheet","rename","BOOK","Other","Else"]

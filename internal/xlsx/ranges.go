@@ -1217,6 +1217,9 @@ func (e *Editor) MoveRange(from string, src grid.Range, to string, at grid.Range
 			}
 		}
 	}
+	if err := e.checkPivotCells(from, src, to, dst); err != nil {
+		return res, err
+	}
 	if cell, ok := e.threadIn(from, src); ok {
 		return res, fmt.Errorf("%s holds a comment thread (Excel 365) in %s, which sheets cannot move; move it in Excel", grid.FormatRef(from, src), cell)
 	}

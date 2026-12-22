@@ -1,0 +1,89 @@
+# Recorded by scripts/oracle.sh record-follow. Never edit it by hand.
+sum	977b371ff3589b982b728bdd1d20b79a455c890d7f7e90daefdb16f4b201df5c
+desktop	desktop Excel for Mac; 16.118 (build 1214); macOS en_US@rg=sezzzz, separators .,, currency $; 2026-12-22
+asked	ce09c0428328aa87376847ad14ba86fb018db27f3942302fc38527c62efea618
+after
+(workbook) name _xlnm._FilterDatabase Fil!$A$1:$D$10
+(workbook) name Calc _xlfn.LET(_xlpm.x,2,_xlpm.x*Rate)
+(workbook) name Nc 'Q1 ''26'!$C$5
+(workbook) name Rate 'Q1 ''26'!$C$3
+(workbook) name Slicer_Region #N/A
+Q1 '26 f ref L13:M14
+Q1 '26 f r1 B5
+Q1 '26 f r2 C5
+Q1 '26 protectedRange sqref B7:B8
+Q1 '26 inputCells r B5
+Q1 '26 dataRef ref A1:C3
+Q1 '26 dataRef sheet Other
+Q1 '26 mergeCell ref K6:L7
+Q1 '26 conditionalFormatting sqref C6:C9
+Q1 '26 cfRule formula C6>$B$7
+Q1 '26 dataValidation sqref D6:D9
+Q1 '26 dataValidation formula1 $A$6:$A$9
+Q1 '26 hyperlink ref B6
+Q1 '26 hyperlink location Other!A1
+Q1 '26 brk id 5
+Q1 '26 brk id 2
+Q1 '26 cellWatch r C5
+Q1 '26 ignoredError sqref C4:D5
+Q1 '26 formula1 f Other!$A$1:$A$3
+Q1 '26 dataValidation formula1 
+Q1 '26 dataValidation sqref K9
+Q1 '26 sparkline f 'Q1 ''26'!B3:D3
+Q1 '26 sparkline sqref F3
+Q1 '26 sparkline f 'Q1 ''26'!B5:D5
+Q1 '26 sparkline sqref F5
+Q1 '26 ClientData FmlaLink $C$5
+Q1 '26 sp textlink $C$5
+Q1 '26 anchor oneCellAnchor "OneCell" c7,r11
+Q1 '26 anchor twoCellAnchor "Linked" c7,r1,c9,r7
+Q1 '26 anchor twoCellAnchor absolute "Fixed" c7,r17,c9,r20
+Q1 '26 anchor twoCellAnchor "InRow" c11,r4,c13,r4
+Q1 '26 anchor twoCellAnchor "Tall" c11,r1,c13,r9
+Q1 '26 anchor twoCellAnchor "Chart 7" c7,r24,c14,r38
+Q1 '26 anchor twoCellAnchor "Check Box 1" c13,r1,c15,r4
+Q1 '26 strRef f 'Q1 ''26'!$C$1
+Q1 '26 strRef f 'Q1 ''26'!$A$2:$A$10
+Q1 '26 numRef f 'Q1 ''26'!$C$2:$C$10
+Q1 '26 formControlPr fmlaLink $C$5
+Other hyperlink ref A1
+Other hyperlink location Data!C5
+Other cfRule f A1>'Q1 ''26'!$C$5
+Other conditionalFormatting sqref A1:A3
+Other formula1 f 'Q1 ''26'!$A$6:$A$9
+Other dataValidation formula1 
+Other dataValidation sqref A2:A3
+Other formula1 f 'Q1 ''26'!$B$6:$B$9
+Other dataValidation formula1 
+Other dataValidation sqref K2:K3
+Other sparkline f 'Q1 ''26'!C2:C10
+Other sparkline sqref B2
+Other formControlPr fmlaLink 'Q1 ''26'!$C$5
+Other ClientData FmlaLink 'Q1 ''26'!$C$5
+Other sp textlink 'Q1 ''26'!$C$5
+Other anchor twoCellAnchor "LinkedAway" c3,r1,c5,r4
+Other anchor twoCellAnchor "Spinner 1" c3,r7,c5,r10
+Fil autoFilter ref A1:D10
+Fil filterColumn colId 1
+Fil sortState ref A2:D10
+Fil sortCondition ref C2:C10
+P location ref B4:C7
+P worksheetSource ref A1:D10
+P worksheetSource sheet Q1 '26
+Led table ref A3:C7
+Led autoFilter ref A3:C7
+Led tableColumn calculatedColumnFormula N(C3)+B4
+Tab conditionalFormatting sqref L3:L6
+Tab cfRule formula L3>$M$3
+Tab dataValidation sqref M4:M5
+Tab dataValidation formula1 $L$3:$L$6
+Tab ignoredError sqref L3:M4
+Tab sparkline f Tab!L3:M3
+Tab sparkline sqref N3
+Tab table ref A1:D10
+Tab autoFilter ref A1:D10
+Tab sortState ref A2:D10
+Tab sortCondition ref C2:C10
+Tab anchor twoCellAnchor "Region" c6,r1,c9,r11
+(workbook) tableSlicerCache tableId 2
+(workbook) tableSlicerCache column 2

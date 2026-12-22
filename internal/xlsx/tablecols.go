@@ -84,6 +84,7 @@ var (
 	tableCols   = regexp.MustCompile(`(<tableColumns\b[^>]*?\scount=")\d+(")`)
 	filterCol   = regexp.MustCompile(`(?s)<filterColumn\b[^>]*/>|<filterColumn\b[^>]*>.*?</filterColumn>`)
 	filterColID = regexp.MustCompile(`(\scolId=")(\d+)(")`)
+	sortByEl    = element("sortCondition")
 	sortStateEl = regexp.MustCompile(`(?s)<sortState\b[^>]*/>|<sortState\b[^>]*>.*?</sortState>`)
 )
 
@@ -248,6 +249,9 @@ func (e *Editor) DeleteTableColumn(table, name string) (TableColumn, error) {
 	if err := checkFilter(t, at, at); err != nil {
 		return TableColumn{}, err
 	}
+	if err := e.checkSlicers(t, at, at); err != nil {
+		return TableColumn{}, err
+	}
 	col := t.ref.C1 + at
 	moved, err := e.checkShift(t, col, col, false)
 	if err != nil {
@@ -296,6 +300,11 @@ func (e *Editor) checkShift(t tableNow, from, to int, insert bool) (string, erro
 			return "", refuse("they reach into Excel table %s", o)
 		}
 	}
+	for _, p := range e.pivotsOn(t.sheet) {
+		if !p.cells.Intersect(area).Empty() {
+			return "", refuse("they reach into %s", p)
+		}
+	}
 	ms, err := e.f.GetMergeCells(t.sheet)
 	if err != nil {
 		return "", err
@@ -309,6 +318,9 @@ func (e *Editor) checkShift(t tableNow, from, to int, insert bool) (string, erro
 		if !r.Intersect(area).Empty() {
 			return "", refuse("%s holds an array formula (entered with Ctrl+Shift+Enter)", r)
 		}
+	}
+	if r, ok := e.whatIfIn(t.sheet, area); ok {
+		return "", refuse("%s is a what-if data table", r)
 	}
 	spills := e.spillsOn(t.sheet)
 	for _, a := range inOrder(spills) {
@@ -916,6 +928,9 @@ func (e *Editor) tablesAcross(sheet string, from, to int, insert bool) (map[int]
 				return nil, fmt.Errorf("columns %s:%s are all the columns of Excel table %s; a table keeps at least one", grid.ColName(from), grid.ColName(to), t)
 			}
 			if err := checkFilter(t, max(from, t.ref.C1)-t.ref.C1, min(to, t.ref.C2)-t.ref.C1); err != nil {
+				return nil, err
+			}
+			if err := e.checkSlicers(t, max(from, t.ref.C1)-t.ref.C1, min(to, t.ref.C2)-t.ref.C1); err != nil {
 				return nil, err
 			}
 		} else if t.headers == 0 {

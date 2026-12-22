@@ -1,0 +1,89 @@
+# Recorded by scripts/oracle.sh record-follow. Never edit it by hand.
+sum	60352ce8cd52827f882cc546747a77ee4be4d4f1efacf56453e1ea4a7f321af6
+desktop	desktop Excel for Mac; 16.118 (build 1214); macOS en_US@rg=sezzzz, separators .,, currency $; 2026-12-22
+asked	663c62db57f1a499e8a3db925dfcb70784236bc0904c1ab05b4ad252726fa1d3
+after
+(workbook) name _xlnm._FilterDatabase Fil!$A$1:$D$10
+(workbook) name Calc _xlfn.LET(_xlpm.x,2,_xlpm.x*Rate)
+(workbook) name Nc Data!$C$5
+(workbook) name Rate Data!$C$3
+(workbook) name Slicer_Region #N/A
+Data f ref L13:M14
+Data f r1 B5
+Data f r2 C5
+Data protectedRange sqref B7:B8
+Data inputCells r B5
+Data dataRef ref A1:C3
+Data dataRef sheet Other
+Data mergeCell ref K6:L7
+Data conditionalFormatting sqref C6:C9
+Data cfRule formula C6>$B$7
+Data dataValidation sqref D6:D9
+Data dataValidation formula1 $A$6:$A$9
+Data hyperlink ref B6
+Data hyperlink location Other!A1
+Data brk id 5
+Data brk id 2
+Data cellWatch r C5
+Data ignoredError sqref C4:D5
+Data formula1 f Else!$A$2:$A$4
+Data dataValidation formula1 
+Data dataValidation sqref K9
+Data sparkline f Data!B3:D3
+Data sparkline sqref F3
+Data sparkline f Data!B5:D5
+Data sparkline sqref F5
+Data ClientData FmlaLink $C$5
+Data sp textlink $C$5
+Data anchor oneCellAnchor "OneCell" c7,r11
+Data anchor twoCellAnchor "Linked" c7,r1,c9,r7
+Data anchor twoCellAnchor absolute "Fixed" c7,r17,c9,r20
+Data anchor twoCellAnchor "InRow" c11,r4,c13,r4
+Data anchor twoCellAnchor "Tall" c11,r1,c13,r9
+Data anchor twoCellAnchor "Chart 7" c7,r24,c14,r38
+Data anchor twoCellAnchor "Check Box 1" c13,r1,c15,r4
+Data strRef f Data!$C$1
+Data strRef f Data!$A$2:$A$10
+Data numRef f Data!$C$2:$C$10
+Data formControlPr fmlaLink $C$5
+Else hyperlink ref A2
+Else hyperlink location Data!C5
+Else cfRule f A2>Data!$C$5
+Else conditionalFormatting sqref A2:A4
+Else formula1 f Data!$A$6:$A$9
+Else dataValidation formula1 
+Else dataValidation sqref A3:A4
+Else formula1 f Data!$B$6:$B$9
+Else dataValidation formula1 
+Else dataValidation sqref K3:K4
+Else sparkline f Data!C2:C10
+Else sparkline sqref B3
+Else formControlPr fmlaLink Data!$C$5
+Else ClientData FmlaLink Data!$C$5
+Else sp textlink Data!$C$5
+Else anchor twoCellAnchor "LinkedAway" c3,r2,c5,r5
+Else anchor twoCellAnchor "Spinner 1" c3,r8,c5,r11
+Fil autoFilter ref A1:D10
+Fil filterColumn colId 1
+Fil sortState ref A2:D10
+Fil sortCondition ref C2:C10
+P location ref B4:C12
+P worksheetSource ref A1:D10
+P worksheetSource sheet Data
+Led table ref A3:C7
+Led autoFilter ref A3:C7
+Led tableColumn calculatedColumnFormula N(C3)+B4
+Tab conditionalFormatting sqref L3:L6
+Tab cfRule formula L3>$M$3
+Tab dataValidation sqref M4:M5
+Tab dataValidation formula1 $L$3:$L$6
+Tab ignoredError sqref L3:M4
+Tab sparkline f Tab!L3:M3
+Tab sparkline sqref N3
+Tab table ref A1:D10
+Tab autoFilter ref A1:D10
+Tab sortState ref A2:D10
+Tab sortCondition ref C2:C10
+Tab anchor twoCellAnchor "Region" c6,r1,c9,r11
+(workbook) tableSlicerCache tableId 2
+(workbook) tableSlicerCache column 2

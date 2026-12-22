@@ -78,6 +78,9 @@ type Sheet struct {
 	// entered with Ctrl+Shift+Enter, each starting at its formula's cell:
 	// Excel evaluates them as arrays.
 	Arrays []Range
+	// WhatIf are the cells what-if data tables fill (Data > What-If
+	// Analysis > Data Table): Excel changes none of them alone.
+	WhatIf []Range
 	rows   [][]Cell
 	maxCol int
 }

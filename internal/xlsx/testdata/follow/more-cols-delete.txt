@@ -1,0 +1,86 @@
+# Recorded by scripts/oracle.sh record-follow. Never edit it by hand.
+sum	ec95f1279c4f212afe0607dc7e5f0989e0b12a8e8dc2894fa7fb40d1a6e79da4
+desktop	desktop Excel for Mac; 16.118 (build 1214); macOS en_US@rg=sezzzz, separators .,, currency $; 2026-12-22
+asked	415a8837aff6a16612e4a5d5c6eb1710b400977eb98927659354c9e29c6564a3
+after
+(workbook) name _xlnm._FilterDatabase Fil!$A$1:$D$10
+(workbook) name Calc _xlfn.LET(_xlpm.x,2,_xlpm.x*Rate)
+(workbook) name Nc Data!#REF!
+(workbook) name Rate Data!#REF!
+(workbook) name Slicer_Region #N/A
+Data f ref K13:L14
+Data f r1 B5
+Data f r2 C5
+Data f del2 1
+Data protectedRange sqref B7:B8
+Data inputCells r B5
+Data dataRef ref A1:C3
+Data dataRef sheet Other
+Data mergeCell ref J6:K7
+Data dataValidation sqref C6:C9
+Data dataValidation formula1 $A$6:$A$9
+Data hyperlink ref B6
+Data hyperlink location Other!A1
+Data brk id 5
+Data cellWatch r C5
+Data ignoredError sqref C4:C5
+Data formula1 f Other!$A$1:$A$3
+Data dataValidation formula1 
+Data dataValidation sqref J9
+Data sparkline f Data!B3:C3
+Data sparkline sqref E3
+Data sparkline f Data!B5:C5
+Data sparkline sqref E5
+Data ClientData FmlaLink #REF!
+Data sp textlink #REF!
+Data anchor oneCellAnchor "OneCell" c6,r11
+Data anchor twoCellAnchor "Linked" c6,r1,c8,r7
+Data anchor twoCellAnchor absolute "Fixed" c7,r17,c9,r20
+Data anchor twoCellAnchor "InRow" c10,r4,c12,r4
+Data anchor twoCellAnchor "Tall" c10,r1,c12,r9
+Data anchor twoCellAnchor "Chart 7" c6,r24,c13,r38
+Data anchor twoCellAnchor "Check Box 1" c12,r1,c14,r4
+Data strRef f Data!#REF!
+Data strRef f Data!$A$2:$A$10
+Data numRef f Data!#REF!
+Data formControlPr fmlaLink #REF!
+Other hyperlink ref A1
+Other hyperlink location Data!C5
+Other cfRule f A1>Data!#REF!
+Other conditionalFormatting sqref A1:A3
+Other formula1 f Data!$A$6:$A$9
+Other dataValidation formula1 
+Other dataValidation sqref A2:A3
+Other formula1 f Data!$B$6:$B$9
+Other dataValidation formula1 
+Other dataValidation sqref K2:K3
+Other sparkline sqref B2
+Other formControlPr fmlaLink Data!#REF!
+Other ClientData FmlaLink Data!#REF!
+Other sp textlink Data!#REF!
+Other anchor twoCellAnchor "LinkedAway" c3,r1,c5,r4
+Other anchor twoCellAnchor "Spinner 1" c3,r7,c5,r10
+Fil autoFilter ref A1:D10
+Fil filterColumn colId 1
+Fil sortState ref A2:D10
+Fil sortCondition ref C2:C10
+P location ref B4:C7
+P worksheetSource ref A1:C10
+P worksheetSource sheet Data
+Led table ref A3:C7
+Led autoFilter ref A3:C7
+Led tableColumn calculatedColumnFormula N(C3)+B4
+Tab conditionalFormatting sqref L3:L6
+Tab cfRule formula L3>$M$3
+Tab dataValidation sqref M4:M5
+Tab dataValidation formula1 $L$3:$L$6
+Tab ignoredError sqref L3:M4
+Tab sparkline f Tab!L3:M3
+Tab sparkline sqref N3
+Tab table ref A1:D10
+Tab autoFilter ref A1:D10
+Tab sortState ref A2:D10
+Tab sortCondition ref C2:C10
+Tab anchor twoCellAnchor "Region" c6,r1,c9,r11
+(workbook) tableSlicerCache tableId 2
+(workbook) tableSlicerCache column 2

@@ -681,21 +681,8 @@ func tablePartNow(t tableSource, rewrites []func(string) string) ([]byte, bool) 
 		return nil, false
 	}
 	rewrites = rewrites[t.from:]
-	failed := false
-	data := refAttr.ReplaceAllFunc(t.xml, func(m []byte) []byte {
-		sub := refAttr.FindSubmatch(m)
-		rg, err := grid.ParseRange(string(sub[2]))
-		if err != nil {
-			return m
-		}
-		_, moved, ok := locate(t.sheet, rg, rewrites)
-		if !ok {
-			failed = true
-			return m
-		}
-		return []byte(string(sub[1]) + moved.String() + string(sub[3]))
-	})
-	if failed {
+	data, ok := t.partMoved(rewrites)
+	if !ok {
 		return nil, false
 	}
 	if tn.totals == 0 && t.totals > 0 {

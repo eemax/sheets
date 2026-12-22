@@ -1,0 +1,90 @@
+# What names a cell, and what becomes of it
+
+A workbook names cells in many places besides its formulas: a sparkline's data,
+a page break, a check box's linked cell, a chart's anchor. When rows or columns
+come or go, cells are moved, or a sheet is renamed or deleted, each of these has
+to follow, or a file that looks right is wrong. This page lists every one the
+file format has, and what sheets does.
+
+`TestFollowPlaces` (`internal/cli/follow_places_test.go`) reads this table. It
+fails when the format's schema has a place the table leaves out, when a place
+does not do what its row says after any kind of edit in either editor, and when
+the editors learn a kind of edit the test does not try. Where a place goes was
+recorded from desktop Excel (`internal/xlsx/testdata/follow`,
+[excel-oracle.md](excel-oracle.md)).
+
+What becomes of a place:
+
+- **reference**: rewritten as a cell's formula would be. The cells deleted, it
+  says `#REF!`, as in Excel, and `check --against` calls it broken.
+- **with cells**: it stands on cells and goes where they go; deleted with them.
+- **object**: drawn over cells and moved with their rows and columns; one wholly
+  in rows deleted is deleted. "Don't move or size with cells" holds it still.
+- **stays**: left as it was, for the reason given.
+- **remade**: worked out again when saving, from what it is about.
+- **by name**: names a sheet, table, column or name, and follows its renaming.
+
+A place is written `element@attribute`, or `element` for its text, as in the
+XML; more than one is separated by a space.
+
+| Place | What it says | Becomes | Notes |
+|---|---|---|---|
+| `f` | a cell's formula; a sparkline's, chart's or rule's data | reference | A sparkline whose data was deleted is left empty, as in Excel. |
+| `f@ref` | the cells a shared or array formula, or a what-if table, fills | with cells | An edit through an array or a what-if table is refused, as in Excel. |
+| `f@r1` `f@r2` | the input cells of a what-if data table | with cells | One deleted keeps the address it had, marked `del1` or `del2`, as Excel does. |
+| `c@r` | a cell's own address | with cells | |
+| `definedName` | what a name refers to | reference | A table's column (`Sales[Net]`) stays one, so the name grows with the table. |
+| `definedName@localSheetId` | the sheet a name belongs to, by its position | by name | |
+| `mergeCell@ref` | merged cells | with cells | |
+| `hyperlink@ref` | the cells a link is on | with cells | |
+| `hyperlink@location` | the place in the workbook a link goes to | stays | Excel leaves these too, on row edits and when the sheet is renamed. sheets says so when a rename leaves links behind. |
+| `conditionalFormatting@sqref` `sqref` | the cells a rule, a sparkline or a 2010 validation is on | with cells | |
+| `formula` | a conditional format's formula | reference | |
+| `cfvo@val` | the end of a color scale or data bar, as a formula | reference | |
+| `dataValidation@sqref` | the cells a validation is on | with cells | |
+| `formula1` `formula2` | a validation's formulas | reference | |
+| `autoFilter@ref` | a sheet's, table's or custom view's filter | with cells | Goes with its header row; the rows it hid show. |
+| `filterColumn@colId` | the column filtered, counted from the filter's first | with cells | The only one set goes with its column, and its rows show. One of several is refused: which rows then show is Excel's to work out. A table's filtered column is refused. |
+| `sortState@ref` `sortCondition@ref` | how the rows were last sorted | with cells | |
+| `brk@id` | a page break, by the row or column before it | with cells | It belongs to the line after it, and is deleted with that one. |
+| `protectedRange@sqref` | cells a protected sheet lets some people edit | with cells | |
+| `ignoredError@sqref` | cells whose green triangle was dismissed | with cells | |
+| `cellWatch@r` | a cell in the Watch Window | with cells | Its cell deleted, Excel keeps the address, and so does sheets. |
+| `inputCells@r` | a cell a scenario changes | with cells | |
+| `scenarios@sqref` | the result cells of the scenarios | with cells | |
+| `cellSmartTags@r` | a cell with smart tags (Excel 2003 to 2007) | with cells | |
+| `dataRef@ref` | the cells Data > Consolidate last read | stays | Excel keeps the range as it was entered. |
+| `dataRef@sheet` `dataRef@name` | the sheet or name they are on | by name | Not when it says a file too (`r:id`), which Excel writes even for its own workbook: that is left, as in Excel. |
+| `webPublishItem@sourceRef` | cells published as a web page | with cells | Left as they were when deleted. |
+| `controlPr@linkedCell` `controlPr@listFillRange` | the cell and list of an ActiveX control | reference | |
+| `anchor` | where a control is, in its sheet | object | |
+| `twoCellAnchor` `oneCellAnchor` | where a chart, shape, picture, slicer or control is drawn | object | |
+| `sp@textlink` | the cell a shape shows | reference | |
+| `cameraTool@cellRange` | the cells a linked picture shows | reference | |
+| `formControlPr@fmlaLink` `formControlPr@fmlaRange` `formControlPr@fmlaGroup` `formControlPr@fmlaTxbx` | the cells a form control writes to and lists | reference | |
+| `FmlaLink` `FmlaRange` `FmlaGroup` `FmlaTxbx` `FmlaPict` | the same, in the sheet's old drawing (VML) | reference | |
+| `sqref15` | the cells of a chart's filtered-out series (`c15:sqref`) | reference | |
+| `pivotSource` | the pivot table a pivot chart draws, by its sheet | by name | |
+| `comment@ref` `threadedComment@ref` | the cell a note or comment is on | with cells | Cells with a comment thread are not cut and pasted: sheets refuses. |
+| `table@ref` | an Excel table's cells | with cells | |
+| `table@name` `tableColumn@name` | a table's and a column's name | by name | |
+| `calculatedColumnFormula` `totalsRowFormula` | what a table's new rows and its total get | reference | The formula most of the column's rows have by then (a running balance goes on as it was). |
+| `location@ref` | where a pivot table stands | with cells | Rows, columns or cells through one are refused, as in Excel. |
+| `worksheetSource@ref` `rangeSet@ref` | the cells a pivot table reads | with cells | Left as they were when deleted, as in Excel; the pivot table shows its old results until refreshed. |
+| `worksheetSource@sheet` `rangeSet@sheet` | the sheet a pivot table reads | by name | Its sheet deleted, it keeps the name, as in Excel. |
+| `worksheetSource@name` `rangeSet@name` | the table or name a pivot table reads | by name | |
+| `tableSlicerCache@tableId` `tableSlicerCache@column` | the table column a slicer filters | stays | Both are ids, which no edit changes. Deleting that column is refused: Excel deletes the slicer with it. |
+| `nsvFilter@ref` `columnFilter@colId` `sortRule@colId` | a sheet view's own filter and sort | with cells | |
+| `singleXmlCell@r` | a cell mapped to XML | with cells | Left as it was when deleted. |
+| `parameter@cell` | the cell a query's parameter is read from | reference | |
+| `webExtension` | the cells an add-in's content is bound to | reference | |
+| `dimension@ref` | the cells a sheet uses | remade | |
+| `cell@r` `c@ref` | the calculation chain; a cell of another workbook as last read | remade | Excel makes the chain again. A linked workbook's cells are its own, and stay. |
+| `pane@topLeftCell` | the first cell shown below frozen rows | remade | The frozen rows and columns follow. |
+| `sheetView@topLeftCell` `customSheetView@topLeftCell` `selection@activeCell` `selection@sqref` | how far the sheet is scrolled, and what is selected | stays | A place on the screen, not on cells: Excel's stays at the same address too. |
+| `sheetPr@syncRef` | where two windows scroll together | stays | As the selection. |
+| `oleSize@ref` | the part of the workbook shown when embedded in a document | stays | It is a window's size. |
+| `pivotArea@offset` | a part of a pivot table, counted from its own corner | stays | Relative to the pivot table, which moves. |
+| `controlPr@macro` `objectPr@macro` | the macro a button runs | stays | sheets does not read or change VBA, nor the cells its text names. |
+| `tr@r` | a cell a live data feed (RTD) goes to | stays | Excel makes the list again from the formulas. |
+| `raf@ref` `rcft@sheetId` `rfmt@sqref` `rm@source` `rm@destination` `rqt@ref` `rrc@ref` `rcmt@cell` `undo@r` `undo@dr` `oldFormula` `nc@r` `oc@r` | the change history of an old shared workbook | stays | A log of what was, at the addresses it had. |

@@ -9,7 +9,7 @@ import (
 // plainValidations makes ordinary validations of the ones a sheet has in
 // Excel 2010's extension list (where that version put a list read from another
 // sheet), as they are after the edits so far. Every later version writes and
-// reads them as ordinary ones. excelize does not list those of the extension,
+// reads them as ordinary ones. excelize changes only its own,
 // so an edit of the validations themselves, or of cells that take theirs along,
 // would leave them behind.
 func (e *Editor) plainValidations(sheet string) error {

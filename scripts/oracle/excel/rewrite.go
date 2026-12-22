@@ -216,6 +216,9 @@ func Anonymous(data []byte) ([]byte, error) {
 		case "xl/workbook.xml":
 			b = savedAt.ReplaceAll(b, []byte("$1$3"))
 		}
+		if strings.HasSuffix(f.Name, ".rels") {
+			b = ownPath.ReplaceAll(b, []byte("$1$2")) // a consolidation names its file's folder
+		}
 		part, err := w.Create(f.Name)
 		if err != nil {
 			return nil, err
@@ -230,5 +233,6 @@ func Anonymous(data []byte) ([]byte, error) {
 
 var (
 	person  = regexp.MustCompile(`(<(?:dc:creator|cp:lastModifiedBy)>)([^<]*)(<)`)
+	ownPath = regexp.MustCompile(`(Target=")(?:file://)?/(?:Users|private|var)/[^"]*/([^"/]*")`)
 	savedAt = regexp.MustCompile(`(absPath[^>]* url=")([^"]*)(")`)
 )

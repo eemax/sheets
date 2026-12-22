@@ -26,6 +26,9 @@ func (e *Editor) InsertRows(sheet string, at, n int) error {
 	if err := e.cutsArray(sheet, false, at, at-1); err != nil {
 		return err
 	}
+	if err := e.checkLines(sheet, false, at, at, true); err != nil {
+		return err
+	}
 	ins := lineInsert{at: at, n: n}
 	for _, t := range e.tablesOn(sheet) {
 		if t.headers > 0 && at == t.ref.R1+t.headers {
@@ -75,6 +78,9 @@ func (e *Editor) DeleteRows(sheet string, from, to int) error {
 	if err := e.cutsArray(sheet, false, from, to); err != nil {
 		return err
 	}
+	if err := e.checkLines(sheet, false, from, to, false); err != nil {
+		return err
+	}
 	if err := e.deleteLines(sheet, false, from, to); err != nil {
 		return err
 	}
@@ -105,6 +111,9 @@ func (e *Editor) InsertCols(sheet string, at, n int) error {
 		return err
 	}
 	if err := e.cutsArray(sheet, true, at, at-1); err != nil {
+		return err
+	}
+	if err := e.checkLines(sheet, true, at, at, true); err != nil {
 		return err
 	}
 	err = e.relines(sheet, true, true, &lineInsert{cols: true, at: at, n: n},
@@ -148,6 +157,9 @@ func (e *Editor) DeleteCols(sheet string, from, to int) error {
 		return err
 	}
 	if err := e.cutsArray(sheet, true, from, to); err != nil {
+		return err
+	}
+	if err := e.checkLines(sheet, true, from, to, false); err != nil {
 		return err
 	}
 	for _, t := range tables {

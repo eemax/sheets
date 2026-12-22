@@ -78,6 +78,7 @@ type patches struct {
 	// edits, by sheet as now named, and book the parts of no sheet (see
 	// follow.go). nil for a new workbook.
 	follow map[string]*follower
+	sorted map[string]sortedFilter
 	book   follower
 }
 
@@ -110,6 +111,10 @@ func (p *patches) rename(from, to string) {
 	if v, ok := p.follow[from]; ok {
 		delete(p.follow, from)
 		p.follow[to] = v
+	}
+	if v, ok := p.sorted[from]; ok {
+		delete(p.sorted, from)
+		p.sorted[to] = v
 	}
 	if v, ok := p.conds[from]; ok {
 		p.conds[to] = v
@@ -389,6 +394,9 @@ func serialize(f *excelize.File, pt *patches) ([]byte, error) {
 		}
 		if order := pt.dvOrder[sheet]; len(order) > 0 {
 			b = orderValidations(b, order)
+		}
+		if was, ok := pt.sorted[sheet]; ok && !pt.noFilter[sheet] {
+			b = pt.follow[sheet].resorted(b, was)
 		}
 		if w := pt.follow[sheet]; w != nil && len(w.steps) > 0 {
 			b = w.sheet(b)

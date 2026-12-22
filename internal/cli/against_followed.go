@@ -100,7 +100,11 @@ func followed(f, g xlsx.Feature, home, at string, shift shiftFunc, tg func() *ta
 		if all && len(without(rangesIn(g.Where), rangesIn(at))) == 0 || sameCells(piecesOf(f, home, shift), g.Where+" "+others, home, shift) {
 			return false, nil // cells cut out of it, and pasted with their part of it
 		}
-		return false, as("on "+strings.ReplaceAll(f.Where, goneAt, ""), "on "+g.Where)
+		was := strings.ReplaceAll(f.Where, goneAt, "")
+		if was == g.Where { // it stayed, and its cells went
+			return false, as("on cells now at "+shift(home, was), "on "+g.Where)
+		}
+		return false, as("on "+was, "on "+g.Where)
 	}
 	if !readsSame(f.Series, g.Series, home, shift, tg) || !readsSame(f.Labels, g.Labels, home, shift, tg) {
 		if draws(f) && !draws(g) {

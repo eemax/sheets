@@ -157,6 +157,48 @@ func (t tableNow) partFilter(data []byte) []byte {
 	})
 }
 
+// partMoved is a table's part with its ranges moved by rewrites; false when the
+// table is gone. A sort by a column deleted goes with it, as in Excel.
+func (t tableSource) partMoved(rewrites []func(string) string) ([]byte, bool) {
+	moved := func(m []byte) ([]byte, bool) {
+		sub := refAttr.FindSubmatch(m)
+		if sub == nil {
+			return m, true
+		}
+		rg, err := grid.ParseRange(string(sub[2]))
+		if err != nil {
+			return m, true
+		}
+		_, now, ok := locate(t.sheet, rg, rewrites)
+		if !ok {
+			return nil, false
+		}
+		return refAttr.ReplaceAll(m, []byte("${1}"+now.String()+"${3}")), true
+	}
+	data := sortStateEl.ReplaceAllFunc(t.xml, func(el []byte) []byte {
+		el = sortByEl.ReplaceAllFunc(el, func(by []byte) []byte {
+			if _, ok := moved(by); !ok {
+				return nil
+			}
+			return by // moved with the rest, below
+		})
+		if !sortByEl.Match(el) {
+			return nil
+		}
+		return el
+	})
+	whole := true
+	data = refAttr.ReplaceAllFunc(data, func(m []byte) []byte {
+		now, ok := moved(m)
+		if !ok {
+			whole = false
+			return m
+		}
+		return now
+	})
+	return data, whole
+}
+
 // partFormulas are the formulas of a table's part brought up to now.
 func (t tableNow) partFormulas(data []byte) []byte {
 	return calculatedFormula.ReplaceAllFunc(data, func(m []byte) []byte {
@@ -386,22 +428,8 @@ func (e *Editor) fixTables() error {
 		if i, err := e.f.GetSheetIndex(tn.sheet); !ok || err != nil || i < 0 {
 			continue // gone with its sheet; excelize has dropped it
 		}
-		data := t.xml
-		failed := false
-		data = refAttr.ReplaceAllFunc(data, func(m []byte) []byte {
-			sub := refAttr.FindSubmatch(m)
-			rg, err := grid.ParseRange(string(sub[2]))
-			if err != nil {
-				return m
-			}
-			_, moved, ok := locate(t.sheet, rg, e.patches.rangeRewrites[t.from:])
-			if !ok {
-				failed = true
-				return m
-			}
-			return []byte(string(sub[1]) + moved.String() + string(sub[3]))
-		})
-		if failed {
+		data, ok := t.partMoved(e.patches.rangeRewrites[t.from:])
+		if !ok {
 			continue
 		}
 		if tn.totals == 0 && t.totals > 0 {

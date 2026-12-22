@@ -254,7 +254,7 @@ var (
 		{element("ignoredError"), "sqref", false},
 		{element("cellWatch"), "r", true},
 		{inputCellsEl, "r", false},
-		{element("sortCondition"), "ref", false},
+		{sortByEl, "ref", false},
 		{element("cellSmartTags"), "r", false},
 		{element("webPublishItem"), "sourceRef", true},
 	}
@@ -279,7 +279,7 @@ func (w *follower) sheet(b []byte) []byte {
 		}
 	}
 	head, was := w.dataTables(b[:i]), b[i:]
-	now := w.tail(was)
+	now := w.tail(customViews.ReplaceAllFunc(was, w.viewFilters))
 	if len(head) == i && bytes.Equal(now, was) {
 		return append(head, now...)
 	}
@@ -642,9 +642,10 @@ var (
 	viewRule    = element("sortRule")
 )
 
-// source moves the cells a pivot table (or a consolidation) reads, told by a
-// sheet and a range apart. One whose cells or sheet are gone keeps saying
-// what it read, as in Excel.
+// source moves the cells a pivot table reads, told by a sheet and a range
+// apart. One whose cells or sheet are gone keeps saying what it read, as in
+// Excel; and a consolidation's range stays as it was entered, its sheet's
+// name alone following.
 func (w *follower) source(tag []byte) []byte {
 	if bytes.Contains(tag, []byte(" r:id=")) {
 		return tag // in another workbook
@@ -655,7 +656,7 @@ func (w *follower) source(tag []byte) []byte {
 	}
 	ref, ranged := attrOf(tag, "ref")
 	of := &follower{home: sheet, steps: w.steps}
-	if ranged && ref != "" {
+	if ranged && ref != "" && !bytes.Contains(tag, []byte("dataRef")) {
 		if now, ok := of.ranges(ref); ok && now != ref {
 			tag = setAttrOf(tag, "ref", now)
 		}
@@ -807,37 +808,28 @@ func (w *follower) column(el []byte, was, now grid.Range) []byte {
 	return append(setAttrOf(open, "colId", strconv.Itoa(at.C1-now.C1)), el[len(open):]...)
 }
 
-// dataTables moves the input cells of what-if data tables, and the cells
-// they fill.
+// dataTables moves the input cells of what-if data tables. (The cells they
+// fill move as an array formula's do.)
 func (w *follower) dataTables(b []byte) []byte {
 	if w == nil || len(w.steps) == 0 || !bytes.Contains(b, []byte(`"dataTable"`)) {
 		return b
 	}
 	return dataTableF.ReplaceAllFunc(b, func(tag []byte) []byte {
-		for i, a := range []string{"ref", "r1", "r2"} {
+		for i, a := range []string{"r1", "r2"} {
 			ref, ok := attrOf(tag, a)
 			if !ok {
 				continue
 			}
 			if now, ok := w.ranges(ref); ok {
 				tag = setAttrOf(tag, a, now)
-			} else if i > 0 {
+			} else {
 				// Excel's mark for an input cell that was deleted.
-				del := fmt.Sprintf(` del%d="1"`, i)
+				del := fmt.Sprintf(` del%d="1"`, i+1)
 				tag = bytes.Replace(tag, []byte(` t="dataTable"`), []byte(` t="dataTable"`+del), 1)
 			}
 		}
 		return tag
 	})
-}
-
-// openPkgOf reads a package's list of parts.
-func openPkgOf(zr *zip.Reader) *pkg {
-	p := &pkg{files: map[string]*zip.File{}}
-	for _, zf := range zr.File {
-		p.files[strings.ToLower(zf.Name)] = zf
-	}
-	return p
 }
 
 // The full editor.
@@ -853,12 +845,100 @@ func (e *Editor) follow(s followStep) {
 	}
 }
 
-// startFollowing takes note of the sheets as opened.
-func (e *Editor) startFollowing() {
+// startFollowing takes note of the sheets as opened (in data).
+func (e *Editor) startFollowing(data []byte) {
 	e.patches.follow = map[string]*follower{}
+	e.patches.sorted = sortedFilters(data, e.wb)
 	for _, name := range e.f.GetSheetList() {
 		e.patches.follow[name] = &follower{home: name}
 	}
+}
+
+var (
+	customViews = regexp.MustCompile(`(?s)<customSheetViews\b[^>]*>.*?</customSheetViews>`)
+	filterClose = regexp.MustCompile(`(?s)<autoFilter\b([^>]*?)(?:/>|>(.*?)</autoFilter>)`)
+)
+
+// viewFilters moves the filters of a sheet's custom views.
+func (w *follower) viewFilters(views []byte) []byte {
+	return filterEl.ReplaceAllFunc(views, func(el []byte) []byte {
+		open := openTag.Find(el)
+		ref, _ := attrOf(open, "ref")
+		was, err := grid.ParseRange(ref)
+		if err != nil {
+			return el
+		}
+		now, ok := w.place(was)
+		if !ok {
+			return nil
+		}
+		rest := filterColumnEl.ReplaceAllFunc(el[len(open):], func(c []byte) []byte { return w.column(c, was, now) })
+		return append(setAttrOf(open, "ref", now.String()), rest...)
+	})
+}
+
+// sortedFilter is how the rows under a sheet's filter were last sorted, which
+// Excel shows on its buttons and excelize does not keep.
+type sortedFilter struct {
+	ref   grid.Range
+	state []byte
+}
+
+func sortedFilters(data []byte, wb *grid.Workbook) map[string]sortedFilter {
+	out := map[string]sortedFilter{}
+	var p *pkg
+	var parts map[string]string
+	for _, s := range wb.Sheets {
+		if s.Filter.R1 == 0 {
+			continue
+		}
+		if p == nil {
+			zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+			if err != nil {
+				return out
+			}
+			p = &pkg{files: map[string]*zip.File{}}
+			for _, f := range zr.File {
+				p.files[strings.ToLower(f.Name)] = f
+			}
+			if _, _, parts, err = p.workbookParts(); err != nil {
+				return out
+			}
+		}
+		b, err := p.readSized(parts[s.Name])
+		if err != nil {
+			continue
+		}
+		_, tail := outsideCells(b)
+		if el := filterEl.Find(customViews.ReplaceAll(tail, nil)); el != nil {
+			if state := sortStateEl.Find(el); state != nil {
+				out[s.Name] = sortedFilter{s.Filter, bytes.Clone(state)}
+			}
+		}
+	}
+	return out
+}
+
+// resorted puts back how a filter's rows were sorted, when the filter is
+// still the one it was.
+func (w *follower) resorted(b []byte, was sortedFilter) []byte {
+	now, ok := was.ref, true
+	if w != nil {
+		now, ok = w.place(was.ref)
+	}
+	if !ok {
+		return b
+	}
+	done := false
+	return filterClose.ReplaceAllFunc(b, func(el []byte) []byte {
+		g := filterClose.FindSubmatch(el)
+		ref, _ := attrOf(openTag.Find(el), "ref")
+		if done || strings.ReplaceAll(ref, "$", "") != now.String() || bytes.Contains(el, []byte("<sortState")) {
+			return el
+		}
+		done = true
+		return []byte("<autoFilter" + string(g[1]) + ">" + string(g[2]) + string(was.state) + "</autoFilter>")
+	})
 }
 
 // drawingPart finds the drawing of a sheet, in the package as excelize holds
@@ -869,25 +949,9 @@ func (e *Editor) drawingPart(sheet string) string {
 		return ""
 	}
 	id := ws.FieldByName("Drawing").Elem().FieldByName("RID").String()
-	rels := path.Join(path.Dir(part), "_rels", path.Base(part)+".rels")
-	var list []xRel
-	if v, ok := e.f.Relationships.Load(rels); ok && !reflect.ValueOf(v).IsNil() {
-		of := reflect.ValueOf(v).Elem().FieldByName("Relationships")
-		for i := 0; i < of.Len(); i++ {
-			r := of.Index(i)
-			list = append(list, xRel{ID: r.FieldByName("ID").String(), Target: r.FieldByName("Target").String()})
-		}
-	} else if b, ok := e.f.Pkg.Load(rels); ok {
-		var x struct {
-			Rels []xRel `xml:"Relationship"`
-		}
-		if xml.Unmarshal(b.([]byte), &x) == nil {
-			list = x.Rels
-		}
-	}
-	for _, r := range list {
+	for _, r := range e.partRels(part) {
 		if r.ID == id {
-			return strings.TrimPrefix(strings.ReplaceAll(r.Target, "..", "xl"), "/")
+			return r.Target
 		}
 	}
 	return ""
@@ -961,12 +1025,7 @@ func (e *Editor) unseen(sheet string, s followStep, op func() error) error {
 			_, ok = w.line(was.R1, false)
 		}
 		if ok {
-			rows := ws.FieldByName("SheetData").FieldByName("Row")
-			for i := 0; i < rows.Len(); i++ {
-				if r := int(rows.Index(i).FieldByName("R").Int()); r >= now.R1 && r <= now.R2 {
-					rows.Index(i).FieldByName("Hidden").SetBool(false)
-				}
-			}
+			showRows(ws, now, head || now == was)
 		}
 		return nil
 	}
@@ -983,6 +1042,22 @@ func (e *Editor) unseen(sheet string, s followStep, op func() error) error {
 		id.SetInt(int64(at.C1 - now.C1))
 		kept = reflect.Append(kept, c)
 	}
+	if cols.Len() > 0 && kept.Len() == 0 {
+		showRows(ws, now, true)
+	}
 	cols.Set(kept)
 	return nil
+}
+
+// showRows unhides a filter's rows, below its header row if r has it (headed).
+func showRows(ws reflect.Value, r grid.Range, headed bool) {
+	rows := ws.FieldByName("SheetData").FieldByName("Row")
+	if headed {
+		r.R1++
+	}
+	for i := 0; i < rows.Len(); i++ {
+		if n := int(rows.Index(i).FieldByName("R").Int()); n >= r.R1 && n <= r.R2 {
+			rows.Index(i).FieldByName("Hidden").SetBool(false)
+		}
+	}
 }

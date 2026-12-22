@@ -59,6 +59,24 @@ func recordFollow(args []string) error {
 			return err
 		}
 	}
+	more, err := os.ReadFile(filepath.Join(followDir, "more.xlsx"))
+	if !*keep || err != nil {
+		made, err := moreBook(before)
+		if err != nil {
+			return err
+		}
+		os.WriteFile(filepath.Join(*raw, "more-made.xlsx"), made, 0o644)
+		if more, _, err = d.Edit("follow-more.xlsx", made,
+			`consolidate (range "R20" of worksheet "Data" of wb) sources {"Other!R1C1:R3C3"} consolidation function do sum`+"\n", ""); err != nil {
+			return err
+		}
+		if more, err = excel.Anonymous(more); err != nil {
+			return err
+		}
+		if err := os.WriteFile(filepath.Join(followDir, "more.xlsx"), more, 0o644); err != nil {
+			return err
+		}
+	}
 	var failed error
 	for _, block := range strings.Split(string(b), "\n\n") {
 		var name string
@@ -71,6 +89,10 @@ func recordFollow(args []string) error {
 				script = append(script, s)
 			}
 		}
+		start := before
+		if strings.HasPrefix(name, "more-") {
+			start = more
+		}
 		if name == "" || len(only) > 0 && !strings.Contains(" "+strings.Join(only, " ")+" ", " "+name+" ") {
 			continue
 		}
@@ -78,7 +100,7 @@ func recordFollow(args []string) error {
 		for i, l := range script {
 			fmt.Fprintf(&lines, "try\n%s\non error m\nset res to res & \"refused %d: \" & m & linefeed\nend try\n", l, i+1)
 		}
-		saved, res, err := d.Edit("follow-"+name+".xlsx", before, lines.String(), "")
+		saved, res, err := d.Edit("follow-"+name+".xlsx", start, lines.String(), "")
 		if err != nil {
 			failed = errors.Join(failed, fmt.Errorf("%s: %w", name, err))
 			if errors.Is(err, excel.ErrBlocked) {
@@ -196,6 +218,60 @@ func followBook() ([]byte, error) {
 		}
 		return []byte(s)
 	})
+}
+
+// moreBook adds to before.xlsx what excelize does not make: rules that read
+// other cells and sheets, a what-if data table, sorts. (Excel adds a
+// consolidation.) (The
+// table is where TestFollowPlaces tries every place.)
+func moreBook(before []byte) ([]byte, error) {
+	const (
+		x14  = `xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main" xmlns:xm="http://schemas.microsoft.com/office/excel/2006/main"`
+		more = `<ext uri="{CCE6A557-97BC-4b89-ADB6-D9C93CAAB3DF}" ` + x14 + `><x14:dataValidations count="1"><x14:dataValidation type="list" allowBlank="1"><x14:formula1><xm:f>Other!$A$1:$A$3</xm:f></x14:formula1><xm:sqref>K9</xm:sqref></x14:dataValidation></x14:dataValidations></ext>`
+	)
+	var bad error
+	put := func(s *string, before, text string) {
+		if strings.Count(*s, before) != 1 {
+			bad = errors.Join(bad, fmt.Errorf("%d of %s", strings.Count(*s, before), before))
+		}
+		*s = strings.Replace(*s, before, text+before, 1)
+	}
+	edits := map[string]func(s *string){
+		"xl/worksheets/sheet1.xml": func(s *string) {
+			put(s, "</sheetData>", `<row r="13"><c r="L13"><f t="dataTable" ref="L13:M14" dt2D="1" dtr="1" r1="B5" r2="C5"/><v>1</v></c><c r="M13"><v>1</v></c></row><row r="14"><c r="L14"><v>1</v></c><c r="M14"><v>1</v></c></row>`)
+			put(s, "<pageMargins", `<mergeCells count="1"><mergeCell ref="K6:L7"/></mergeCells>`+
+				`<conditionalFormatting sqref="C6:C9"><cfRule type="expression" priority="1"><formula>C6&gt;$B$7</formula></cfRule></conditionalFormatting>`+
+				`<dataValidations count="1"><dataValidation type="list" allowBlank="1" sqref="D6:D9"><formula1>$A$6:$A$9</formula1></dataValidation></dataValidations>`+
+				`<hyperlinks><hyperlink ref="B6" location="Other!A1" display="9"/></hyperlinks>`)
+			put(s, "</extLst>", more)
+		},
+		"xl/worksheets/sheet2.xml": func(s *string) {
+			put(s, "<hyperlinks>", `<conditionalFormatting sqref="A1:A3"><cfRule type="expression" priority="1"><formula>A1&gt;Data!$C$5</formula></cfRule></conditionalFormatting>`+
+				`<dataValidations count="1"><dataValidation type="list" allowBlank="1" sqref="A2:A3"><formula1>Data!$A$6:$A$9</formula1></dataValidation></dataValidations>`)
+			put(s, "</extLst>", strings.ReplaceAll(strings.ReplaceAll(more, "Other!$A$1:$A$3", "Data!$B$6:$B$9"), "K9", "K2:K3"))
+		},
+		"xl/worksheets/sheet3.xml": func(s *string) {
+			put(s, "</autoFilter>", `<sortState ref="A2:D10"><sortCondition ref="C2:C10"/></sortState>`)
+		},
+		"xl/worksheets/sheet6.xml": func(s *string) {
+			put(s, "<pageMargins", `<conditionalFormatting sqref="L3:L6"><cfRule type="expression" priority="1"><formula>L3&gt;$M$3</formula></cfRule></conditionalFormatting>`+
+				`<dataValidations count="1"><dataValidation type="list" allowBlank="1" sqref="M4:M5"><formula1>$L$3:$L$6</formula1></dataValidation></dataValidations>`)
+			put(s, "<drawing", `<ignoredErrors><ignoredError sqref="L3:M4" numberStoredAsText="1"/></ignoredErrors>`)
+			put(s, "</extLst>", `<ext uri="{05C60535-1F16-4fd2-B633-F4F36F0B64E0}" `+x14+`><x14:sparklineGroups><x14:sparklineGroup><x14:sparklines><x14:sparkline><xm:f>Tab!L3:M3</xm:f><xm:sqref>N3</xm:sqref></x14:sparkline></x14:sparklines></x14:sparklineGroup></x14:sparklineGroups></ext>`)
+		},
+		"xl/tables/table2.xml": func(s *string) {
+			put(s, "<tableColumns", `<sortState ref="A2:D10"><sortCondition ref="C2:C10"/></sortState>`)
+		},
+	}
+	out, err := inject(before, func(name string, b []byte) []byte {
+		if fn := edits[name]; fn != nil {
+			s := string(b)
+			fn(&s)
+			return []byte(s)
+		}
+		return b
+	})
+	return out, errors.Join(err, bad)
 }
 
 // inject passes the parts of a package through fn.
