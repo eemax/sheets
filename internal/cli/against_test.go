@@ -514,7 +514,7 @@ func TestRuns(t *testing.T) {
 // TestSameRef checks that a name Excel rewrote for lines added and removed
 // and sheets renamed is the same name, and one that points elsewhere is not.
 func TestSameRef(t *testing.T) {
-	r := &report{renames: [][2]string{{"data", "Facts"}}}
+	r := &report{A: &sideOf{wb: &grid.Workbook{}}, B: &sideOf{wb: &grid.Workbook{}}, renames: [][2]string{{"data", "Facts"}}}
 	r.setEdits([]lineEdit{{sheet: "Summary", rowsAdded: [][2]int{{1, 1}}}, {sheet: "Facts", rowsRemoved: [][2]int{{6, 6}}}})
 	for _, c := range []struct {
 		old, now string

@@ -181,6 +181,15 @@ func (t *Tracer) Formula(sheet string, row, col int) bool {
 	return ok
 }
 
+// Reads gives the cells a formula cell reads, its names and table columns
+// resolved: none when that cannot be told (see Opaque), or it is no formula.
+func (t *Tracer) Reads(sheet string, row, col int) []formula.Ref {
+	if id, ok := t.at[keyOf(sheet, row, col)]; ok {
+		return t.refs[id]
+	}
+	return nil
+}
+
 // Outer gives the call a formula cell is, alone (=SUM(Sales[Units]),
 // =MAX(Units), =COUNT(B2:B9)), with what it is given resolved to references:
 // the columns of Excel tables as the cells they are, defined names as what
