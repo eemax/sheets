@@ -43,6 +43,8 @@ type table struct {
 	// row, so they leave it as it is.
 	inside map[int]bool
 	cols   []tableCol
+	// vague: what it took in as a line of a batch ended is not known.
+	vague bool
 	// nowNames are its columns' names in the file saved (finish).
 	nowNames []string
 }
@@ -55,6 +57,9 @@ type tableCol struct {
 	fresh      bool
 	named      bool
 	since      int // the rewrites before it was made do not touch calc
+	// now is its name as the lines of a batch so far leave it, "" when the
+	// model cannot tell.
+	now string
 }
 
 // name is a defined name as the model expects it after the edit: its
@@ -84,7 +89,7 @@ func (rc *reach) trackTables(wb *grid.Workbook) {
 			for i := range t.Range.Cols() {
 				var c tableCol
 				if i < len(t.Columns) {
-					c.name = t.Columns[i]
+					c.name, c.now = t.Columns[i], t.Columns[i]
 				}
 				if i < len(t.Calculated) {
 					c.calc = t.Calculated[i]
@@ -99,9 +104,9 @@ func (rc *reach) trackTables(wb *grid.Workbook) {
 	}
 }
 
-// shiftSets moves the cells typed, full and filled on a sheet.
+// shiftSets moves the cells typed and filled on a sheet, and what cells hold.
 func (rc *reach) shiftSets(k string, move func(p [2]int) ([2]int, bool)) {
-	for _, set := range []map[string]map[[2]int]bool{rc.typed, rc.full, rc.filled} {
+	for _, set := range []map[string]map[[2]int]bool{rc.typed, rc.filled, rc.doubt} {
 		next := map[[2]int]bool{}
 		for p := range set[k] {
 			if q, ok := move(p); ok {
@@ -110,6 +115,13 @@ func (rc *reach) shiftSets(k string, move func(p [2]int) ([2]int, bool)) {
 		}
 		set[k] = next
 	}
+	next := map[[2]int]content{}
+	for p, c := range rc.now[k] {
+		if q, ok := move(p); ok {
+			next[q] = c
+		}
+	}
+	rc.now[k] = next
 }
 
 // shiftTables moves the tables with lines inserted or deleted, and changes
@@ -164,8 +176,20 @@ func (rc *reach) tableOf(name string) *table {
 	return nil
 }
 
+// rewrites are those of xs, from since on, that rewrite the formulas of its
+// calculated columns.
+func (t *table) rewrites(xs []xform, since int) []xform {
+	var out []xform
+	for i, x := range xs {
+		if i >= since && !t.inside[i] {
+			out = append(out, x)
+		}
+	}
+	return out
+}
+
 func (t *table) column(name string) int {
-	return slices.IndexFunc(t.cols, func(c tableCol) bool { return strings.EqualFold(c.name, name) })
+	return slices.IndexFunc(t.cols, func(c tableCol) bool { return c.now != "" && strings.EqualFold(c.now, name) })
 }
 
 // block adds (n is 1) or removes (0) the column at of a table: the cells of its
@@ -192,7 +216,10 @@ func (rc *reach) block(t *table, at, n int) {
 		list[k] = next
 	}
 	rows := grid.Range{R1: x.r1, C1: 1, R2: x.r2, C2: grid.MaxCols}
-	for _, list := range []map[string][]grid.Range{rc.rects, rc.solid, rc.fresh, rc.vacated} {
+	defer func() {
+		rc.stirred[k] = append(rc.stirred[k], grid.Range{R1: x.r1, C1: at, R2: x.r2, C2: grid.MaxCols})
+	}()
+	for _, list := range []map[string][]grid.Range{rc.rects, rc.solid, rc.fresh, rc.vacated, rc.stirred} {
 		var rects []grid.Range
 		for _, rg := range list[k] {
 			rects = append(rects, without(rg, rows)...)
@@ -226,20 +253,21 @@ func (rc *reach) block(t *table, at, n int) {
 }
 
 // wrote says an edit typed a value (or nothing) in a cell.
-func (rc *reach) wrote(k string, r, c int, empty bool) {
+func (rc *reach) wrote(k string, r, c int, v input.Value) {
 	if rc == nil {
 		return
 	}
 	p := [2]int{r, c}
-	if !empty && !rc.full[k][p] {
+	if blank, sure := rc.blank(k, p); blank && !v.IsEmpty() {
 		put(rc.typed, k, p, true)
+		put(rc.doubt, k, p, !sure)
 	}
-	put(rc.full, k, p, !empty)
+	rc.hold(k, p, contentTyped(v))
 	put(rc.filled, k, p, false)
 }
 
-// unsure says a line of a batch or a script moved, cleared or sorted cells, so
-// what is typed and full is not known (a copy, a move, a sort, a clear).
+// unsure says a statement of a script moved, cleared or sorted cells, so what
+// it typed before may be typed no more.
 func (rc *reach) unsure() {
 	if rc != nil {
 		rc.vague = true
@@ -262,12 +290,12 @@ func (m *model) fillCalc(k string, at, n int) {
 			}
 			for r := at; r < at+n; r++ {
 				p := [2]int{r, t.rg.C1 + i}
-				if m.r.full[k][p] {
+				if _, ok := m.r.now[k][p]; ok {
 					continue
 				}
 				m.put(k, p[0], p[1], true, marker(c.calc))
 				m.r.touch(k, grid.Range{R1: p[0], C1: p[1], R2: p[0], C2: p[1]})
-				put(m.r.full, k, p, true)
+				m.r.hold(k, p, content{formula: c.calc})
 				put(m.r.filled, k, p, true)
 			}
 		}
@@ -328,17 +356,23 @@ func (m *model) tableColumn(w []string) bool {
 		}
 	}
 	c := &t.cols[i]
-	c.name, c.named = col, true
-	m.r.wrote(k, t.rg.R1, at, false)
+	c.name, c.now, c.named = col, col, true
+	m.r.wrote(k, t.rg.R1, at, input.Value{Kind: grid.Text, Text: col})
 	if text == "" {
 		return true
 	}
 	first := t.rg.R1 + 1
+	for _, g := range structured(text, t.was.Name) {
+		if o := m.r.tableOf(g.table); o != nil && slices.ContainsFunc(g.columns, func(n string) bool { return o.column(n) < 0 }) {
+			m.why = "a formula naming a column its table has not: sheets is to refuse it"
+			return true
+		}
+	}
 	c.calc = qualified(text, t.was.Name)
 	for r := first; r <= t.rg.R2-t.totals; r++ {
 		m.put(k, r, at, true, marker(text))
 		m.r.touch(k, grid.Range{R1: r, C1: at, R2: r, C2: at})
-		m.r.wrote(k, r, at, false)
+		m.r.wrote(k, r, at, input.Value{Formula: text})
 		put(m.r.filled, k, [2]int{r, at}, true)
 	}
 	return true
@@ -494,12 +528,20 @@ func eachWord(f string, fn func(at, end int)) {
 	}
 }
 
+// hidden tells whether a sheet (lower case) had a name of its own that hides
+// the workbook's.
+func (rc *reach) hidden(name, home string) bool {
+	return slices.ContainsFunc(rc.before.Names, func(n grid.DefinedName) bool {
+		return strings.EqualFold(n.Name, name) && strings.EqualFold(n.Scope, home) && home != ""
+	})
+}
+
 // usesGone tells whether a formula uses a name the edit deleted.
-func (rc *reach) usesGone(f string) bool {
+func (rc *reach) usesGone(f, home string) bool {
 	hit := false
 	if len(rc.gone) > 0 {
 		eachWord(f, func(i, j int) {
-			hit = hit || slices.ContainsFunc(rc.gone, func(n string) bool { return strings.EqualFold(n, f[i:j]) })
+			hit = hit || slices.ContainsFunc(rc.gone, func(n string) bool { return strings.EqualFold(n, f[i:j]) && !rc.hidden(n, home) })
 		})
 	}
 	return hit
@@ -522,9 +564,14 @@ func (rc *reach) usesNew(f string) bool {
 // name: the names renamed, and the columns of tables, named as their headers
 // are now, or #REF! for one that is gone.
 //
-// own is the table the formula stands in, whose name it may leave out.
-func (rc *reach) reworded(f string, own ...string) string {
+// home is the sheet (lower case) the formula was on: a name of its own there
+// hides the workbook's. own is the table the formula stands in, whose name it
+// may leave out.
+func (rc *reach) reworded(f, home string, own ...string) string {
 	for _, r := range rc.renames {
+		if rc.hidden(r[0], home) {
+			continue
+		}
 		var b strings.Builder
 		at := 0
 		eachWord(f, func(i, j int) {
@@ -750,8 +797,9 @@ func btoi(b bool) int {
 }
 
 // finish lets the tables take in what the edit typed beside and below them,
-// as they do when the workbook is saved. The cells typed are read from the
-// file saved: that they hold what was typed, other invariants say.
+// as they do when the workbook is saved (a batch's lines did it as each
+// ended: settle). The cells typed are read from the file saved: that they hold
+// what was typed, other invariants say.
 func (m *model) finish(got *grid.Workbook) {
 	rc := m.r
 	if rc == nil || rc.done || m.why != "" {
@@ -760,60 +808,12 @@ func (m *model) finish(got *grid.Workbook) {
 	rc.done = true
 	for _, s := range got.Sheets {
 		k := strings.ToLower(s.Name)
-		if len(rc.typed[k]) == 0 {
+		if len(rc.typed[k]) == 0 && !slices.ContainsFunc(rc.tables, func(t *table) bool { return t.vague && t.sheet == k }) {
 			continue
 		}
-		var on []*table
-		for _, t := range rc.tables {
-			if t.sheet == k {
-				on = append(on, t)
-			}
-		}
-		at := func(t *table) *grid.NamedTable {
-			for i := range s.Tables {
-				if strings.EqualFold(s.Tables[i].Name, t.was.Name) {
-					return &s.Tables[i]
-				}
-			}
-			return nil
-		}
-		for _, t := range on {
-			n := rc.beside(s, k, t)
-			for _, o := range on {
-				if o != t && !o.rg.Intersect(grid.Range{R1: t.rg.R1, C1: t.rg.C2 + 1, R2: t.rg.R2, C2: t.rg.C2 + n}).Empty() {
-					n = 0
-				}
-			}
-			if a := at(t); rc.vague && a != nil && a.Range.C2 > t.rg.C2 {
-				n = a.Range.C2 - t.rg.C2
-			} else if rc.vague {
-				n = 0
-			}
-			for range n {
-				t.cols = append(t.cols, tableCol{fresh: true, since: len(rc.xforms)})
-			}
-			t.rg.C2 += n
-		}
-		for _, t := range on {
-			n, sure := rc.below(s, k, t)
-			if a := at(t); (rc.vague || !sure) && a != nil {
-				n = max(0, a.Range.R2-t.rg.R2)
-			}
-			if n == 0 {
-				continue
-			}
-			last := t.rg.R2
-			m.looks.grow(k, t.rg, n, func(r, c int) bool {
-				if len(rc.xforms) > 0 || rc.sheets[k] == nil {
-					return false
-				}
-				cl := rc.sheets[k].Get(r, c)
-				return !cl.IsEmpty()
-			})
-			rc.xforms = append(rc.xforms, xform{kind: 'g', sheet: k, r1: t.rg.R1 + 1, at: last, n: n, c1: t.rg.C1, c2: t.rg.C2})
-			t.rg.R2 += n
-			m.fillCalc(k, last+1, n)
-		}
+		m.takeIn(k, func(r, c int) content { cl := s.Get(r, c); return contentOf(&cl) }, func(row grid.Range) bool {
+			return slices.ContainsFunc(s.Spills, func(a grid.Range) bool { return a.Rows()*a.Cols() > 1 && !a.Intersect(row).Empty() })
+		}, s)
 	}
 	for _, s := range got.Sheets {
 		for _, a := range s.Tables {
@@ -824,43 +824,121 @@ func (m *model) finish(got *grid.Workbook) {
 	}
 }
 
+// takeIn lets the tables of a sheet take in what was typed beside and below
+// them. at is what a cell holds, spills whether a dynamic array may reach a
+// row, and saved the sheet as the edit saved it, nil while a batch goes on:
+// what the model cannot tell it reads there.
+func (m *model) takeIn(k string, at func(r, c int) content, spills func(row grid.Range) bool, saved *grid.Sheet) {
+	rc := m.r
+	var on []*table
+	for _, t := range rc.tables {
+		if t.sheet == k {
+			on = append(on, t)
+		}
+	}
+	file := func(t *table) *grid.NamedTable {
+		if saved != nil {
+			for i := range saved.Tables {
+				if strings.EqualFold(saved.Tables[i].Name, t.was.Name) {
+					return &saved.Tables[i]
+				}
+			}
+		}
+		return nil
+	}
+	for _, t := range on {
+		n, sure := rc.beside(at, k, t)
+		for _, o := range on {
+			if o != t && !o.rg.Intersect(grid.Range{R1: t.rg.R1, C1: t.rg.C2 + 1, R2: t.rg.R2, C2: t.rg.C2 + n}).Empty() {
+				n = 0
+			}
+		}
+		if t.vague || rc.vague || !sure {
+			t.vague = true
+			n = 0
+			if a := file(t); a != nil {
+				n = max(0, a.Range.C2-t.rg.C2)
+			}
+		}
+		for range n {
+			t.cols = append(t.cols, tableCol{fresh: true, since: len(rc.xforms)})
+		}
+		t.rg.C2 += n
+	}
+	for _, t := range on {
+		n, sure := rc.below(at, spills, k, t)
+		if t.vague || rc.vague || !sure {
+			t.vague = true
+			n = 0
+			if a := file(t); a != nil {
+				n = max(0, a.Range.R2-t.rg.R2)
+			}
+		}
+		if n == 0 {
+			continue
+		}
+		last := t.rg.R2
+		m.looks.grow(k, t.rg, n, func(r, c int) bool {
+			had := rc.held(k, [2]int{r, c})
+			return len(rc.xforms) == rc.opened && !had.empty() && !had.unsure
+		})
+		rc.xforms = append(rc.xforms, xform{kind: 'g', sheet: k, r1: t.rg.R1 + 1, at: last, n: n, c1: t.rg.C1, c2: t.rg.C2})
+		t.rg.R2 += n
+		m.fillCalc(k, last+1, n)
+	}
+}
+
 // below is how many rows typed below a table join it; sure is false when a
 // dynamic array lands there (whether it has when the table looks is not
-// known).
-func (rc *reach) below(s *grid.Sheet, k string, t *table) (n int, sure bool) {
-	sure = true
+// known), or a cell's being empty before was not.
+func (rc *reach) below(at func(r, c int) content, spills func(row grid.Range) bool, k string, t *table) (n int, sure bool) {
 	if t.totals > 0 {
 		return 0, true
 	}
 	for r := t.rg.R2 + 1; ; r++ {
 		row := grid.Range{R1: r, C1: t.rg.C1, R2: r, C2: t.rg.C2}
-		value := false
+		value, typed := false, false
+		sure = true
 		for c := t.rg.C1; c <= t.rg.C2; c++ {
 			p := [2]int{r, c}
-			cl := s.Get(r, c)
-			switch {
-			case !rc.typed[k][p]:
-				if rc.full[k][p] {
+			if !rc.typed[k][p] {
+				if had, ok := rc.now[k][p]; ok {
+					return n, !had.unsure && !had.spill || !rc.typedRow(k, row)
+				}
+				continue
+			}
+			typed = true
+			sure = sure && !rc.doubt[k][p]
+			switch cl := at(r, c); {
+			case cl.formula != "":
+				if t.total(cl.formula, k, r) {
 					return n, sure
 				}
-			case cl.Formula != "":
-				if t.total(cl.Formula, k, r) {
-					return n, sure
-				}
-			case !cl.IsEmpty():
+			case !cl.empty():
 				value = true
 			}
 		}
-		for _, a := range s.Spills {
-			if a.Rows()*a.Cols() > 1 && !a.Intersect(row).Empty() {
-				sure = false
-			}
+		if !typed {
+			return n, true
 		}
-		if !value {
+		if spills(row) {
+			return n, false
+		}
+		if !value || !sure {
 			return n, sure
 		}
 		n++
 	}
+}
+
+// typedRow tells whether anything was typed in a row's cells.
+func (rc *reach) typedRow(k string, row grid.Range) bool {
+	for c := row.C1; c <= row.C2; c++ {
+		if rc.typed[k][[2]int{row.R1, c}] {
+			return true
+		}
+	}
+	return false
 }
 
 // total tells whether a formula in row r, below a table, reads one of its
@@ -880,17 +958,22 @@ func (t *table) total(f, k string, r int) bool {
 	return false
 }
 
-// beside is how many headers typed right of a table's add a column.
-func (rc *reach) beside(s *grid.Sheet, k string, t *table) int {
-	n := 0
+// beside is how many headers typed right of a table's add a column; sure is
+// false when a cell's being empty before was not known.
+func (rc *reach) beside(at func(r, c int) content, k string, t *table) (n int, sure bool) {
 	for c := t.rg.C2 + 1; ; c++ {
-		h := s.Get(t.rg.R1, c)
-		if !rc.typed[k][[2]int{t.rg.R1, c}] || h.Formula != "" || h.Kind != grid.Text || strings.TrimSpace(h.Text) == "" {
-			return n
+		p := [2]int{t.rg.R1, c}
+		h := at(t.rg.R1, c)
+		if !rc.typed[k][p] || h.formula != "" || h.kind != grid.Text || strings.TrimSpace(h.text) == "" {
+			return n, true
+		}
+		if rc.doubt[k][p] {
+			return n, false
 		}
 		for r := t.rg.R1 + 1; r <= t.rg.R2; r++ {
-			if p := [2]int{r, c}; rc.full[k][p] && !rc.typed[k][p] {
-				return n
+			p := [2]int{r, c}
+			if had, ok := rc.now[k][p]; rc.doubt[k][p] || ok && !rc.typed[k][p] {
+				return n, !rc.doubt[k][p] && !had.unsure
 			}
 		}
 		n++
@@ -931,10 +1014,21 @@ func (rc *reach) checkFilled(now map[string]*grid.Sheet, arrays map[string][]gri
 						want = append(want, relative(f, r, p[1]))
 					}
 				}
-				if c := t.cols[p[1]-t.rg.C1]; len(want) == 0 && c.fresh {
-					want = append(want, relative(rc.reworded(c.calc, t.was.Name), t.rg.R1+1, p[1]))
+				if c := t.cols[p[1]-t.rg.C1]; c.fresh && c.calc != "" {
+					// A column the edit made: it was given its formula, whatever
+					// a later line typed over it.
+					calc := rc.reworded(c.calc, t.home, t.was.Name)
+					f, _ := rc.shiftedBy(t.rewrites(rc.xforms, c.since), calc, calc, k, k, func(string) string { return s.Name })
+					want = append(want, relative(f, t.rg.R1+1, p[1]))
 				} else if len(want) == 0 {
 					want = append(want, relative(got.Formula, p[0], p[1])) // nothing to hold it against
+				}
+			}
+			for _, b := range rc.blocks[k] {
+				for r := b.R1; r <= b.R2 && b.C1 <= p[1] && p[1] <= b.C2; r++ {
+					if f := s.Get(r, p[1]).Formula; f != "" && !rc.filled[k][[2]int{r, p[1]}] {
+						want = append(want, relative(f, r, p[1]))
+					}
 				}
 			}
 			if f := relative(got.Formula, p[0], p[1]); !slices.Contains(want, f) {
@@ -945,7 +1039,7 @@ func (rc *reach) checkFilled(now map[string]*grid.Sheet, arrays map[string][]gri
 			msg := ""
 			s.Each(rg.Intersect(s.Used()), func(r, c int, cl *grid.Cell) {
 				p := [2]int{r, c}
-				if msg != "" || cl.IsEmpty() || rc.filled[k][p] || rc.hits(k, grid.Range{R1: r, C1: c, R2: r, C2: c}) {
+				if _, held := rc.now[k][p]; msg != "" || cl.IsEmpty() || held || rc.hits(k, grid.Range{R1: r, C1: c, R2: r, C2: c}) {
 					return
 				}
 				for _, t := range rc.tables {
@@ -1026,13 +1120,7 @@ func (rc *reach) checkTables(now map[string]*grid.Sheet, display func(string) st
 			if c.fresh {
 				since = c.since
 			}
-			var xs []xform
-			for i, x := range rc.xforms {
-				if i >= since && !t.inside[i] {
-					xs = append(xs, x)
-				}
-			}
-			if want, ok := rc.shiftedBy(xs, rc.reworded(c.calc, t.was.Name), calc, t.home, t.sheet, display); !ok {
+			if want, ok := rc.shiftedBy(t.rewrites(rc.xforms, since), rc.reworded(c.calc, t.home, t.was.Name), calc, t.home, t.sheet, display); !ok {
 				return bad("it with the column %q calculated by =%s, where the shifts give =%s", a.Columns[j], calc, want)
 			}
 		}

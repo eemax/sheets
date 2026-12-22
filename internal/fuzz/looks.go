@@ -35,8 +35,10 @@ import (
 //     and gives its own (a date's, 1,200's) when not.
 //   - Every other cell keeps its look where the edit puts it.
 //
-// Where the model cannot say (what a sort leaves where, a cell typed by a
-// later line of a batch), the cell is not judged here; the editors invariant
+//   - A row write --append adds below a plain range is of it: see inherited.
+//
+// Where the model cannot say (what a sort leaves where, a cell a script types
+// after it moved lines), the cell is not judged here; the editors invariant
 // holds the two editors' styles against each other for every edit.
 
 // look is how a cell is styled, by what it shows (not by its index).
@@ -123,8 +125,14 @@ type looks struct {
 	// took is the look each cell typed so far took from those above it.
 	took map[string]map[[2]int]lookOf
 	// own are those of them that had a look before.
-	own   map[string]map[[2]int]bool
-	lines int // the edit's commands before this one
+	own map[string]map[[2]int]bool
+	// made are the rows inserted since the edit (or the line of the batch)
+	// began: a cell typed in one keeps the look it was made with. moved are the
+	// sheets whose rows or columns came or went in it.
+	made  map[string]map[int]bool
+	moved map[string]bool
+	// below are the rows write --append adds below a table whose data is of.
+	below, of map[string]grid.Range
 	// values are the values typed, in order, by where they stand.
 	values map[string]map[[2]int][]input.Value
 }
@@ -136,8 +144,15 @@ func (l *looks) sheet(k string) *sheetLook {
 	return l.sheets[k]
 }
 
+// next starts a line of a batch: it opens the workbook the line before it
+// saved, so what that one typed is the file's now. A script's statements are
+// of one session: there, a cell typed after lines moved is judged only in a
+// row the script inserted, or below a cell with no look.
 func (l *looks) next() {
 	if l != nil {
+		l.took, l.own, l.values = map[string]map[[2]int]lookOf{}, map[string]map[[2]int]bool{}, map[string]map[[2]int][]input.Value{}
+		l.made, l.moved = map[string]map[int]bool{}, map[string]bool{}
+		l.below, l.of = map[string]grid.Range{}, map[string]grid.Range{}
 	}
 }
 
@@ -184,7 +199,10 @@ func (l *looks) shift(k string, cols bool, at, end, n int) *sheetLook {
 		return p, ok
 	}
 	s.cells, l.took[k], l.values[k] = moved(s.cells, move), moved(l.took[k], move), moved(l.values[k], move)
-	l.own[k] = moved(l.own[k], move)
+	l.own[k], l.moved[k] = moved(l.own[k], move), true
+	if !cols {
+		l.made[k] = shiftKeys(l.made[k], at, end, n)
+	}
 	if cols {
 		s.cols, s.widths = shiftKeys(s.cols, at, end, n), shiftKeys(s.widths, at, end, n)
 		s.c2 += n
@@ -205,6 +223,9 @@ func (l *looks) insert(k string, cols bool, at, n int) {
 	}
 	lines, sizes, far := s.rows, s.heights, s.c2
 	cell := func(line, c int) (int, int) { return line, c }
+	if !cols {
+		l.make(k, at, n)
+	}
 	if cols {
 		lines, sizes, far = s.cols, s.widths, s.r2
 		cell = func(line, r int) (int, int) { return r, line }
@@ -226,6 +247,19 @@ func (l *looks) insert(k string, cols bool, at, n int) {
 	}
 }
 
+// make says rows were made by the edit, with the look they have.
+func (l *looks) make(k string, at, n int) {
+	if l == nil {
+		return
+	}
+	if l.made[k] == nil {
+		l.made[k] = map[int]bool{}
+	}
+	for r := at; r < at+n; r++ {
+		l.made[k][r] = true
+	}
+}
+
 func (l *looks) delete(k string, cols bool, from, to int) {
 	if l != nil {
 		l.shift(k, cols, from, to, 0)
@@ -238,7 +272,7 @@ func (l *looks) block(k string, rg grid.Range, totals, at, n int) {
 	if l == nil {
 		return
 	}
-	l.lines++
+	l.moved[k] = true
 	s := l.sheet(k)
 	move := func(p [2]int) ([2]int, bool) {
 		if p[0] < rg.R1 || p[0] > rg.R2 {
@@ -301,7 +335,7 @@ func (l *looks) grow(k string, rg grid.Range, n int, held func(r, c int) bool) {
 			if s.at(rg.R2, c) == (lookOf{}) {
 				continue
 			}
-			if _, typed := l.took[k][[2]int{r, c}]; !typed && held(r, c) {
+			if !l.typed(k, [2]int{r, c}) && held(r, c) {
 				continue
 			}
 			s.put(r, c, l.under(k, r, c, likes[c-rg.C1]))
@@ -334,6 +368,12 @@ func (l *looks) under(k string, r, c int, like lookOf) lookOf {
 	return like
 }
 
+// typed tells whether this line of the edit typed a cell that was empty.
+func (l *looks) typed(k string, p [2]int) bool {
+	_, ok := l.took[k][p]
+	return ok
+}
+
 // set is a value typed in a cell.
 func (l *looks) set(rc *reach, k string, r, c int, v input.Value) {
 	if l == nil {
@@ -346,7 +386,7 @@ func (l *looks) set(rc *reach, k string, r, c int, v input.Value) {
 		s.put(r, c, cur)
 		return
 	}
-	if _, again := l.took[k][p]; !again && !rc.full[k][p] {
+	if blank, sure := rc.blank(k, p); blank && !l.typed(k, p) {
 		took := lookOf{}
 		switch {
 		case cur != (lookOf{}):
@@ -354,8 +394,8 @@ func (l *looks) set(rc *reach, k string, r, c int, v input.Value) {
 				l.own[k] = map[[2]int]bool{}
 			}
 			l.own[k][p] = true
-		case l.lines > 0:
-			// What a batch did before: not modelled.
+		case l.made[k][r]:
+		case l.moved[k] || !sure:
 			if r > 1 && s.at(r-1, c) != (lookOf{}) {
 				cur.unsure = true
 			}
@@ -380,57 +420,80 @@ func (l *looks) set(rc *reach, k string, r, c int, v input.Value) {
 // format, font and fill that the last three rows share, or four of the last
 // five with the one right above, and the left and right borders five share; the number format alone when
 // only that is shared so, or for a formula below a cell that holds none.
+//
+// A row write --append adds is of the table, whatever it holds: a formula
+// takes what a value does, fewer rows than three give their look when they
+// all agree, and the borders the last two share are all kept (one row's, all
+// it has).
 func (l *looks) inherited(rc *reach, s *sheetLook, k string, r, c int, formula bool) lookOf {
-	was := rc.sheets[k]
 	above := [2]int{r - 1, c}
-	part := func(o lookOf) lookOf { // a total takes the number format alone
-		up := was != nil && was.Get(r-1, c).Formula != ""
-		if vs := l.values[k][above]; len(vs) > 0 {
-			up = vs[len(vs)-1].Formula != ""
-		}
-		if formula && !up {
-			return lookOf{look: look{num: o.num}, unsure: o.unsure, family: o.family}
-		}
-		return o
-	}
+	added := l.below[k].Contains(r, c)
 	if took, ok := l.took[k][above]; ok {
-		return part(took)
+		if vs := l.values[k][above]; formula && len(vs) > 0 && vs[len(vs)-1].Formula == "" { // a total takes the number format alone
+			return lookOf{look: look{num: took.num}, unsure: took.unsure, family: took.family}
+		}
+		return took
 	}
-	if r == 1 || was == nil || s.at(r-1, c) == (lookOf{}) {
+	if r == 1 || s.at(r-1, c) == (lookOf{}) {
 		return lookOf{}
 	}
-	data := func(r int) bool { // a header's row holds text alone
-		any := false
-		was.Each(grid.Range{R1: r, C1: 1, R2: r, C2: max(1, was.Used().C2)}, func(_, _ int, c *grid.Cell) {
-			any = any || c.Formula != "" || c.Kind == grid.Number || c.Kind == grid.Bool
-		})
-		return any
+	if added && r > l.below[k].R1 {
+		return lookOf{unsure: true} // below a cell this append left empty
+	}
+	far := 1
+	for p := range rc.was[k] {
+		far = max(far, p[1])
+	}
+	data := func(r int) (any, sure bool) { // a header's row holds text alone
+		sure = true
+		for c := 1; c <= far; c++ {
+			h := rc.held(k, [2]int{r, c})
+			if h.data() {
+				return true, true
+			}
+			sure = sure && !h.unsure
+		}
+		return false, sure
 	}
 	var rows []int
 	last := 0 // how many of them there are down from the topmost row of data
 	for u := r - 1; u >= max(1, r-5); u-- {
-		cl := was.Get(u, c)
-		if _, typed := l.took[k][[2]int{u, c}]; typed || cl.IsEmpty() {
+		p := [2]int{u, c}
+		if l.typed(k, p) {
 			break
 		}
+		h := rc.held(k, p)
+		if h.empty() && !(added && u >= l.of[k].R1) {
+			break
+		}
+		of, sure := data(u)
+		if h.empty() || h.unsure || !sure {
+			return lookOf{unsure: true} // an appended row below a blank cell: not settled what it takes
+		}
 		rows = append(rows, u)
-		if data(u) {
+		if of {
 			last = len(rows)
 		}
 	}
 	if last > 0 {
 		rows = rows[:last]
 	}
-	var looks []look
-	var sides [][2]string
+	if len(rows) == 0 {
+		return lookOf{}
+	}
+	var looks, whole []look
 	for _, u := range rows {
 		o := s.at(u, c)
 		if o.unsure || o.family != "" {
 			return lookOf{unsure: true}
 		}
-		sides = append(sides, [2]string{o.border[0], o.border[1]})
+		whole = append(whole, o.look)
 		o.border = [4]string{}
 		looks = append(looks, o.look)
+	}
+	need := 3
+	if added {
+		need = min(need, len(rows))
 	}
 	shared := func(like func(a, b look) bool) bool {
 		run, all := 0, 0
@@ -440,20 +503,29 @@ func (l *looks) inherited(rc *reach, s *sheetLook, k string, r, c int, formula b
 				run += btoi(run == i)
 			}
 		}
-		return run >= 3 || all >= 4
+		return run >= need || all >= 4
 	}
+	value := !formula || added || rc.held(k, above).formula != ""
 	switch {
-	case shared(func(a, b look) bool { return a == b }):
+	case value && shared(func(a, b look) bool { return a == b }):
 		o := looks[0]
-		if five := len(looks) == 5; five {
-			for i := range looks {
-				five = five && looks[i] == looks[0] && sides[i] == sides[0]
+		if added {
+			o.border = whole[0].border
+			for i := range o.border {
+				if len(whole) > 1 && whole[1].border[i] != o.border[i] {
+					o.border[i] = ""
+				}
 			}
-			if five {
-				o.border[0], o.border[1] = sides[0][0], sides[0][1]
-			}
+			return lookOf{look: o}
 		}
-		return part(lookOf{look: o})
+		five := len(whole) == 5
+		for i, w := range whole {
+			five = five && looks[i] == looks[0] && w.border[0] == whole[0].border[0] && w.border[1] == whole[0].border[1]
+		}
+		if five {
+			o.border[0], o.border[1] = whole[0].border[0], whole[0].border[1]
+		}
+		return lookOf{look: o}
 	case shared(func(a, b look) bool { return a.num == b.num }):
 		return lookOf{look: look{num: looks[0].num}}
 	}
@@ -595,10 +667,8 @@ func (l *looks) rename(from, to string) {
 	if l == nil {
 		return
 	}
-	l.sheets[to], l.took[to], l.values[to] = l.sheet(from), l.took[from], l.values[from]
-	delete(l.sheets, from)
-	delete(l.took, from)
-	delete(l.values, from)
+	l.sheets[to] = l.sheet(from)
+	delete(l.sheets, from) // alone on its line: nothing typed goes with it
 }
 
 func (l *looks) copySheet(from, to string) {
@@ -628,7 +698,8 @@ func (l *looks) copySheet(from, to string) {
 
 // newLooks is the model of the styles, from those of the file before the edit.
 func newLooks(before map[string]*sheetLook) *looks {
-	l := &looks{sheets: map[string]*sheetLook{}, took: map[string]map[[2]int]lookOf{}, own: map[string]map[[2]int]bool{}, values: map[string]map[[2]int][]input.Value{}}
+	l := &looks{sheets: map[string]*sheetLook{}}
+	l.next()
 	for k := range before {
 		l.sheets[k] = before[k]
 		l.copySheet(k, k)

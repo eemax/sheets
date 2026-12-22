@@ -47,7 +47,7 @@ func (g *gen) structClass(all bool) string {
 			Name   string
 			Weight int
 		}) bool {
-			return c.Name == "do" || c.Name == "script" || c.Name == "write"
+			return slices.Contains([]string{"do", "script", "write", "append"}, c.Name)
 		})
 	}
 	total := 0
@@ -110,7 +110,7 @@ func (g *gen) structEdit(e *Edit) {
 		}
 		var cols []string
 		for _, c := range t.Columns {
-			if plainColumn.MatchString(c) && strings.TrimSpace(c) == c {
+			if plainColumn.MatchString(c) && strings.TrimSpace(c) == c && !slices.Contains(g.gone, t.Name+"["+c+"]") {
 				cols = append(cols, c)
 			}
 		}
@@ -118,7 +118,9 @@ func (g *gen) structEdit(e *Edit) {
 			cols = []string{"Item"}
 		}
 		if g.chance(0.3) {
-			e.Args = []string{"cols", "delete", FileArg, t.Name + "[" + pick(g, cols) + "]"}
+			col := t.Name + "[" + pick(g, cols) + "]"
+			e.Args = []string{"cols", "delete", FileArg, col}
+			g.gone = append(g.gone, col)
 			return
 		}
 		e.Args = []string{"cols", "insert", FileArg, t.Name + "[" + pick(g, columnNames) + "]"}
@@ -138,6 +140,13 @@ func (g *gen) structEdit(e *Edit) {
 			e.Args = append(e.Args, "--before", t.Columns[0])
 		default:
 			e.Args = append(e.Args, "--before", pick(g, cols))
+		}
+	case "append":
+		g.appendEdit(e)
+	case "range-type":
+		if !g.belowEdit(e) {
+			g.nameEdit(e)
+			e.Class = "name"
 		}
 	case "table-type":
 		s, t := g.pickTable()
@@ -349,12 +358,18 @@ func dress(data []byte, seed uint64) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-// tableFile is a workbook made for the structure sequences: Excel tables with
-// calculated columns as XlsxWriter writes them (testdata/structure/make.py).
-const tableFile = "../structure/xlsxwriter-table.xlsx"
+// Workbooks made for the structure sequences (testdata/structure): tableFile
+// has Excel tables with calculated columns as XlsxWriter writes them (make.py),
+// pastFile a table whose calculated column is an array formula, and one with
+// cells beside it that formulas and a name read by whole columns, or by ranges
+// longer than the table (make_past.py).
+const (
+	tableFile = "../structure/xlsxwriter-table.xlsx"
+	pastFile  = "../structure/openpyxl-past.xlsx"
+)
 
 // structureStart picks a structure sequence's workbook: most often one of the
-// pool with an Excel table, and for one seed in ten tableFile.
+// pool with an Excel table, for one seed in ten tableFile and for one pastFile.
 func structureStart(pool []Workbook, rng *rand.Rand, seed uint64) (Workbook, error) {
 	wb := pool[rng.IntN(len(pool))]
 	for range 6 {
@@ -364,8 +379,11 @@ func structureStart(pool []Workbook, rng *rand.Rand, seed uint64) (Workbook, err
 		}
 		wb = pool[rng.IntN(len(pool))]
 	}
-	if seed%10 == 2 {
+	switch seed % 10 {
+	case 2:
 		wb = Workbook{Name: tableFile}
+	case 7:
+		wb = Workbook{Name: pastFile}
 	}
 	data, err := undressed(pool, wb.Name)
 	if err != nil {
@@ -377,7 +395,7 @@ func structureStart(pool []Workbook, rng *rand.Rand, seed uint64) (Workbook, err
 
 // undressed is a file structure sequences start from, before it is styled.
 func undressed(pool []Workbook, name string) ([]byte, error) {
-	if name == tableFile {
+	if name == tableFile || name == pastFile {
 		return os.ReadFile(filepath.Join("testdata", "pool", name))
 	}
 	for _, w := range pool {

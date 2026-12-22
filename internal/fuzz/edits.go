@@ -28,7 +28,7 @@ var StructClasses = []struct {
 	Name   string
 	Weight int
 }{
-	{"name", 10}, {"table-col", 14}, {"table-type", 14},
+	{"name", 10}, {"table-col", 14}, {"table-type", 14}, {"append", 10}, {"range-type", 10},
 }
 
 // streamBoost multiplies the weight of the classes the streaming editor does
@@ -96,6 +96,7 @@ type gen struct {
 	made   *grid.Sheet    // the sheet the last edit made, until a batch picks it up
 	focus  *grid.Sheet    // the sheet a batch edits: the one it made
 	struc  bool           // the edit is one of a structure sequence (structure.go)
+	gone   []string       // the columns of tables a batch's lines so far deleted (T[Net]): its later lines do not name them
 	batch  bool           // the edit is a line of a do batch: one line, no tab or line break in what it types
 }
 
@@ -415,7 +416,12 @@ func (g *gen) newName() string {
 
 func (g *gen) edit(class string) Edit {
 	e := Edit{Class: class}
-	if class == "name" || class == "table-col" || class == "table-type" {
+	if slices.ContainsFunc(StructClasses, func(c struct {
+		Name   string
+		Weight int
+	}) bool {
+		return c.Name == class
+	}) {
 		g.structEdit(&e)
 		return e
 	}

@@ -6,6 +6,7 @@ import (
 	"io"
 	"math/rand/v2"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -220,11 +221,15 @@ func TestTableParts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	past, err := undressed(nil, pastFile)
+	if err != nil {
+		t.Fatal(err)
+	}
 	judge := func(data []byte) string {
 		_, cells := inspect(data)
 		return checkTableParts(data, cells)
 	}
-	for _, w := range append(loadPool(t), Workbook{tableFile, data}) {
+	for _, w := range append(loadPool(t), Workbook{tableFile, data}, Workbook{pastFile, past}) {
 		if msg := judge(w.Data); msg != "" {
 			t.Errorf("%s: %s", w.Name, msg)
 		}
@@ -304,7 +309,7 @@ func TestStructureEdits(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if (i%10 == 2) != (w.Name == tableFile) {
+		if (i%10 == 2) != (w.Name == tableFile) || (i%10 == 7) != (w.Name == pastFile) {
 			t.Errorf("sequence %d starts from %s", i, w.Name)
 		}
 		wb, err := readBytes(w.Data)
@@ -318,7 +323,8 @@ func TestStructureEdits(t *testing.T) {
 			mo.r = newReach(wb)
 			mo.apply(e)
 			made[e.Class]++
-			if mo.why != "" && !strings.Contains(mo.why, "no column") {
+			unjudged := slices.ContainsFunc([]string{"no column", "naming a column", "is a guess", "is not known"}, func(why string) bool { return strings.Contains(mo.why, why) })
+			if mo.why != "" && !unjudged {
 				t.Errorf("%s: the model cannot read %s: %s", w.Name, e, mo.why)
 			}
 			if strings.Contains(e.String(), "_x005F_x0041_") {
@@ -339,8 +345,10 @@ func TestStructureEdits(t *testing.T) {
 	if err != nil || !bytes.Equal(a, b) {
 		t.Errorf("one seed styles a workbook two ways (%v)", err)
 	}
-	if _, err := os.Stat("testdata/structure/make.py"); err != nil {
-		t.Error(err)
+	for _, name := range []string{"make.py", "make_past.py"} {
+		if _, err := os.Stat("testdata/structure/" + name); err != nil {
+			t.Error(err)
+		}
 	}
 }
 

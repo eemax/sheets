@@ -64,7 +64,8 @@ type Edit struct {
 // verb is the class of an edit that types cells, whatever class it was made
 // for: rows typed below a table are a set or a write (structure.go).
 func (e Edit) verb() string {
-	if e.Class == "table-type" {
+	switch e.Class {
+	case "table-type", "append", "range-type":
 		return e.Args[0]
 	}
 	return e.Class
@@ -377,6 +378,9 @@ func sequence(pool []Workbook, seed uint64, dir string, steps, budget int, log f
 		}
 	}
 	s, err := newSession(dir, wb.Data)
+	if err == nil {
+		s.structural = structural(seed)
+	}
 	if err != nil {
 		return nil, 0, 0, err
 	}
@@ -467,7 +471,7 @@ func Shrink(pool []Workbook, f Finding, dir string) (Finding, error) {
 	}
 	edits := f.Edits
 	same := func(try []Edit) (bool, error) {
-		g, err := replayEdits(wb, try, dir)
+		g, err := replayEdits(wb, try, dir, structural(f.Seed))
 		if err != nil {
 			return false, err
 		}
@@ -545,12 +549,13 @@ type broke struct {
 
 // replayEdits makes the given edits on a workbook and returns the first
 // invariant broken.
-func replayEdits(wb []byte, edits []Edit, dir string) (*broke, error) {
+func replayEdits(wb []byte, edits []Edit, dir string, structural bool) (*broke, error) {
 	s, err := newSession(dir, wb)
 	if err != nil {
 		return nil, err
 	}
 	defer s.close()
+	s.structural = structural
 	var taken []bool
 	for i, e := range edits {
 		out, err := s.step(e, i)
@@ -580,7 +585,13 @@ type session struct {
 	// styles are the streaming copy's (looks.go), read from stylesFor.
 	styles    map[string]*sheetLook
 	stylesFor []byte
-	res       *Result // counts the stored forms saved and the edits repeated, when not nil
+	// structural: the sequence is one of structure.go. off are the results the
+	// streaming copy stores that are not what its formulas come to, read from
+	// offFor.
+	structural bool
+	off        map[string]bool
+	offFor     []byte
+	res        *Result // counts the stored forms saved and the edits repeated, when not nil
 }
 
 func newSession(dir string, data []byte) (*session, error) {
@@ -816,6 +827,11 @@ func (s *session) stepNow(e Edit, i int) (outcome, error) {
 			}
 		}
 	}
+	if s.structural && len(o.broken) == 0 {
+		if msg := s.stale(before[0], after[0]); msg != "" {
+			o.broken = append(o.broken, violation{"stale", msg})
+		}
+	}
 	s.cur = wb
 	if k := u; !bytes.Equal(before[k], after[k]) {
 		v, err := checkUndo(k, s.paths[k], before[k], after[k])
@@ -827,6 +843,42 @@ func (s *session) stepNow(e Edit, i int) (outcome, error) {
 		}
 	}
 	return o, nil
+}
+
+// stale is the first result the streaming copy stores after an edit that is not
+// what its formula comes to on the cells as they are, and was before: what an
+// edit did not compute again. Both editors store the same one (the editors
+// invariant), and a cell that did not change is no change out of its reach: no
+// other invariant sees it. sheets works every formula out from the file alone
+// (sheets check), with nothing of the edit.
+func (s *session) stale(before, after []byte) string {
+	if !fileChecks {
+		return ""
+	}
+	differ := func(data []byte) (map[string]bool, string) {
+		out, first := map[string]bool{}, ""
+		res, err := xlsx.CheckResults("book.xlsx", data, xlsx.CheckOptions{})
+		if err != nil {
+			return out, ""
+		}
+		for _, d := range res.Differ {
+			if strings.HasPrefix(d.Excel.Text, "#") && d.Excel.Kind == grid.Error && marker(d.Formula) == Dynamic {
+				continue // #SPILL!, which the calculator has not
+			}
+			key := masked(d.Formula) + " " + value(d.Excel) + " " + value(d.Calc)
+			if first == "" && !s.off[key] {
+				first = fmt.Sprintf("%s!%s: it stores %s for =%s, which comes to %s", d.Sheet, grid.CellName(d.Row, d.Col), value(d.Excel), d.Formula, value(d.Calc))
+			}
+			out[key] = true
+		}
+		return out, first
+	}
+	if s.off == nil || !bytes.Equal(s.offFor, before) {
+		s.off, _ = differ(before)
+	}
+	off, first := differ(after)
+	s.off, s.offFor = off, after
+	return first
 }
 
 // fileChecks says whether the objects the reader gives no cells for
