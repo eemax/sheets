@@ -76,7 +76,7 @@ reads give computed values, and it saves once, as one undo step.
    written, values moved, new errors and unknowns, features lost, the
    lint. A value you did not mean to move, a new error or a feature lost
    is a mistake: fix it or `sheets undo`. **Run the commands on its
-   `to finish:` lines**; `to check:` is a value to correct.
+   `to finish:` lines**; `to check:` is yours to settle.
 2. Run `sheets check book.xlsx` (`sheets lint` without the results):
    errors, `#REF!`, formulas that break their column's pattern or are
    missing from rows, totals that leave out rows or count a total twice,
