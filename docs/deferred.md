@@ -112,9 +112,8 @@ from here when there is time; the reasons still apply unless noted.
   inserted, and flags a total that reaches past it (`=SUM(B2:B20)` over
   rows 2 to 9) as one that should have grown. Nothing moved; the formula is
   right.
-- `sheet copy` leaves out names that belong to the sheet alone, and says so.
-  Excel copies them. It copies the shapes drawn on the sheet, but not charts,
-  pictures and controls, and says so too.
+- `sheet copy` copies the shapes drawn on the sheet, but not charts, pictures
+  and controls, and says so.
 - Excel tables filled from a query or an XML map, and tables a slicer filters,
   are not resized or made a range: Excel does it.
 - A pivot table keeps a source by name: `table rename` rewrites it, and
