@@ -1423,6 +1423,9 @@ func aggregateFn(c *ctx, a []Value) Value {
 				return errv(ErrValue)
 			}
 		}
+		if fi == 13 && a[2].Kind == Ref && len(a[2].Ref.Areas) > 1 {
+			return errv(ErrNA) // AGGREGATE(13,6,(A1:A8,G1:G3)), whatever they hold
+		}
 		names := []string{"", "AVERAGE", "COUNT", "COUNTA", "MAX", "MIN", "PRODUCT", "STDEV.S", "STDEV.P", "SUM", "VAR.S", "VAR.P", "MEDIAN", "MODE.SNGL"}
 		if fi <= 11 && o <= 3 {
 			return subtotal(c, fi, a[2:], skipErr)
@@ -1462,6 +1465,11 @@ func filterErrors(c *ctx, v Value, skip bool) Value {
 		return v
 	}
 	a := c.toArr(v)
+	if v.Kind == Ref && len(v.Ref.Areas) > 1 {
+		a = &Arr{Cols: 1}
+		c.each(v, func(x Value, _ bool) bool { a.V = append(a.V, x); return true })
+		a.Rows = len(a.V)
+	}
 	out := newArr(a.Rows, a.Cols)
 	for i, x := range a.V {
 		if x.Kind != Error {

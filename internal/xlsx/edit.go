@@ -11,7 +11,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/eemax/sheets/internal/engine"
 	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/eemax/sheets/internal/input"
@@ -283,7 +282,10 @@ func (e *Editor) setFormula(sheet, cell, text string) error {
 	if err := e.f.SetCellDefault(sheet, cell, ""); err != nil {
 		return err
 	}
-	dynamic := dynamicFormula(stored)
+	dynamic := dynamicFormula(stored, sheet, e.definedAs)
+	if !dynamic {
+		stored = formula.WithoutSingle(stored)
+	}
 	var opts []excelize.FormulaOpts
 	if dynamic {
 		t, ref := excelize.STCellFormulaTypeArray, cell
@@ -296,19 +298,6 @@ func (e *Editor) setFormula(sheet, cell, text string) error {
 		e.patches.markCell(sheet, cell, dynamic)
 	}
 	return nil
-}
-
-// dynamicFormula tells whether a formula is stored as a dynamic array
-// formula, as Excel 365 stores it: one returning an array, which spills,
-// or one computing over a range where older Excel reads one cell of it
-// (=SUM(IF(A2:A9>5,B2:B9))), which Excel 365 would otherwise read as
-// theirs.
-func dynamicFormula(stored string) bool {
-	if formula.Spills(stored) {
-		return true
-	}
-	array, _ := engine.ArrayUse(stored)
-	return array
 }
 
 func (e *Editor) wasDynamic(sheet, cell string) bool {

@@ -405,6 +405,10 @@ func ifs(c *ctx, op string, target Value, ranges, crits []Value) Value {
 		if cv.Kind == Error && (cv.Str == ErrUnsupported || cv.Str == ErrCycle) {
 			return criterion{}, &cv
 		}
+		if tooLong(cv) {
+			v := errv(ErrValue) // its operator counts too: "<>" and 254 letters
+			return criterion{}, &v
+		}
 		cr := parseCriterion(c, cv)
 		if cr.why != "" {
 			v := c.fail(unsupported(cr.why))

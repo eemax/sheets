@@ -31,7 +31,7 @@ var future = func() map[string]string {
 		QUARTILE.EXC QUARTILE.INC QUERYSTRING RANDARRAY RANK.AVG RANK.EQ REDUCE
 		REGEXEXTRACT REGEXREPLACE REGEXTEST RRI SCAN SEC SECH SEQUENCE SHEET SHEETS
 		SKEW.P SORTBY STDEV.P STDEV.S SWITCH T.DIST T.DIST.2T T.DIST.RT T.INV T.INV.2T
-		T.TEST TAKE TEXTAFTER TEXTBEFORE TEXTJOIN TEXTSPLIT TOCOL TOROW TRIMRANGE UNICHAR
+		SINGLE ANCHORARRAY T.TEST TAKE TEXTAFTER TEXTBEFORE TEXTJOIN TEXTSPLIT TOCOL TOROW TRIMRANGE UNICHAR
 		UNICODE UNIQUE VALUETOTEXT VAR.P VAR.S VSTACK WEBSERVICE WEIBULL.DIST
 		WORKDAY.INTL WRAPCOLS WRAPROWS XLOOKUP XMATCH XOR Z.TEST`) {
 		m[f] = "_xlfn."
@@ -132,7 +132,7 @@ func bare(w string) string {
 // format stores: future functions get their _xlfn. prefix and LET/LAMBDA
 // parameter names their _xlpm. prefix. Already-prefixed text is kept.
 func ToFile(f string) string {
-	f = spillRefsToFile(f)
+	f = atToFile(spillRefsToFile(f))
 	ts := lex(f)
 	params := lambdaParams(ts)
 	changed := false

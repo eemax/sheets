@@ -243,6 +243,9 @@ func init() {
 			start = whole(start)
 			pat, text := s[0], s[1]
 			if insensitive {
+				if tooLong(a[0]) {
+					return errv(ErrValue)
+				}
 				pat = dropTildes(pat)
 				pat, text = strings.ToLower(pat), strings.ToLower(text)
 			}

@@ -22,3 +22,4 @@ name	Rate	D!$S$1
 name	Nums	D!$A$1:$A$8
 name	Ten	10
 name	Tot	Ten*2
+name	Twice	D!$A$1:$A$8*2

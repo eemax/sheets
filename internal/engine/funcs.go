@@ -175,6 +175,9 @@ func (c *ctx) call(n *node) Value {
 	if c.plain() && !place.within && (n.str == "N" || n.str == "T") && vals[0].Kind == Array && dereferenced(n) {
 		return errv(ErrValue) // see plain.go
 	}
+	if v, done := c.severalAreas(s, n.str, &vals); done {
+		return place.narrowed(s, c.known(v))
+	}
 	if v, done := c.externalCall(n.str, vals, lift); done {
 		return v
 	}

@@ -147,6 +147,9 @@ func init() {
 		if a[1].Kind == Error {
 			return a[1]
 		}
+		if tooLong(x) {
+			return errv(ErrValue)
+		}
 		vals, n, ok := c.lineOf(a[1])
 		if !ok {
 			return errv(ErrNA)
@@ -210,6 +213,9 @@ func init() {
 					approx = b
 				}
 			}
+			if tooLong(x) {
+				return errv(ErrValue)
+			}
 			t := c.toArr(a[1])
 			n := int(whole(idx))
 			width := t.Cols
@@ -268,6 +274,9 @@ func init() {
 		}
 		if a[1].Kind == Error {
 			return a[1]
+		}
+		if tooLong(x) {
+			return errv(ErrValue)
 		}
 		look := c.toArr(a[1])
 		var key, res []Value
@@ -695,8 +704,8 @@ func init() {
 			if err != nil {
 				return *err
 			}
-			r1, r2 := span(rows, int(r), take)
-			c1, c2 := span(cols, int(cc), take)
+			r1, r2 := span(rows, clampInt(r), take)
+			c1, c2 := span(cols, clampInt(cc), take)
 			if r2 <= r1 || c2 <= c1 {
 				return errv(ErrCalc)
 			}
@@ -1363,7 +1372,10 @@ func (c *ctx) indirect(text string, a1 bool) Value {
 	default:
 		return errv(ErrRef)
 	}
-	v := c.eval(n)
+	// The names are the workbook's: LET(x,A1:A3,INDIRECT("x")) is #REF!.
+	at := *c
+	at.locals = nil
+	v := at.eval(n)
 	if v.Kind != Ref {
 		return errv(ErrRef)
 	}
@@ -1456,17 +1468,31 @@ func offset(a []Value) Value {
 		}
 		n[i] = x
 	}
+	for _, x := range n {
+		if !(math.Abs(x) < 1<<31) {
+			return errv(ErrRef) // OFFSET(A2,1E+20,0)
+		}
+	}
 	dr, dc, h, w := int(n[0]), int(n[1]), int(n[2]), int(n[3])
-	if h == 0 || w == 0 {
+	if n[2] == 0 || n[3] == 0 {
 		return errv(ErrRef)
+	}
+	if n[2] < 0 && h == 0 || n[3] < 0 && w == 0 {
+		return unsupported("what OFFSET gives for a height or width between -1 and 0 is not known")
 	}
 	r1, c1 := base.R1+dr, base.C1+dc
 	r2, c2 := r1+h-1, c1+w-1
+	// A height under 1 ends the row above, and the two are taken in order:
+	// OFFSET(A2,0,0,0.5,1) is A1:A2.
 	if h < 0 {
 		r1, r2 = r1+h+1, r1
+	} else if h == 0 {
+		r1, r2 = r2, r1
 	}
 	if w < 0 {
 		c1, c2 = c1+w+1, c1
+	} else if w == 0 {
+		c1, c2 = c2, c1
 	}
 	if r1 < 1 || c1 < 1 || r2 > grid.MaxRows || c2 > grid.MaxCols {
 		return errv(ErrRef)

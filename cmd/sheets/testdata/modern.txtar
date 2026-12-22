@@ -18,12 +18,13 @@ stdout '^5\t\?$'
 
 # A formula computing over a range where one value goes is stored as Excel
 # 365 stores it, a dynamic array formula, so that Excel computes it over
-# the whole range as written; a whole column in the result still means the
-# formula's row, as written for older Excel.
-exec sheets set arrays.xlsx A1 3 A2 1 A3 2 D1 '=SUM(IF(A1:A3>1,A1:A3))' E1 '=A1:A3*2' F1 '=B:B*2'
-stdout 'D1 = 5, Sheet1!E1 = 6 \(spills\), Sheet1!F1 = 0'
-exec sheets read arrays.xlsx D1:F1
-stdout '^1	5	6	0$'
+# the whole range as written. A whole column in the result fills one, which
+# is #SPILL! below row 1; @ gives the cell in the formula's row.
+exec sheets set arrays.xlsx A1 3 A2 1 A3 2 D1 '=SUM(IF(A1:A3>1,A1:A3))' E1 '=A1:A3*2' F1 '=B:B*2' G1 '=@B:B*2'
+stdout 'D1 = 5, Sheet1!E1 = 6 \(spills\), Sheet1!G1 = 0'
+stdout 'not evaluated: Sheet1!F1: its result fills a whole column, which Excel shows as #SPILL! below row 1'
+exec sheets read arrays.xlsx D1:G1
+stdout '^1	5	6	\?	0$'
 xmlorder arrays.xlsx
 
 # A dynamic array is saved as Excel saves it: the cells it spills into

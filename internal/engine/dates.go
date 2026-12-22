@@ -288,7 +288,12 @@ func parseDate(s string) (float64, bool) {
 				if len(parts[1]) == 4 {
 					return civilSerial(nums[1], nums[0], 1)
 				}
-				return civilSerial(time.Now().Year(), nums[0], nums[1])
+				if n, ok := civilSerial(time.Now().Year(), nums[0], nums[1]); ok || len(parts[1]) > 2 {
+					return n, ok
+				}
+				// A day the month does not have is a year: 5/64 is May 1964,
+				// 2/30 February 1930.
+				return civilSerial(fullYear(nums[1], len(parts[1])), nums[0], 1)
 			}
 			return 0, false
 		}

@@ -192,7 +192,7 @@ func (e *Engine) evalOnce(sheet string, row, col int, n *node, array bool, fill 
 			// It fills the sheet, or shows #SPILL!; an array formula over some
 			// cells (entered with Ctrl+Shift+Enter) shows as much as fits.
 			if fill.Rows() < 2 {
-				return c.fail(unsupported("its result fills a whole column")), nil
+				return c.fail(unsupported("its result fills a whole column, which Excel shows as #SPILL! below row 1: give the rows (A2:A100), or @A:A for the cell in the formula's row")), nil
 			}
 			a = c.spread(v)
 			if a = c.lengthened(a, min(fill.Rows(), a.height())); a.tailHas(isSpan) {
@@ -449,6 +449,9 @@ func (c *ctx) name(n *node) Value {
 	// LET(Base,5,Tot) with Tot for Base*2 goes by the workbook's Base.
 	d := *c
 	d.named, d.locals = true, nil
+	// It is an array formula, wherever it is read: with Twice for A1:A8*2,
+	// =SUM(Twice) adds all eight, and =Twice is the first.
+	d.arr = true
 	return d.eval(p)
 }
 

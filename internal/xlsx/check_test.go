@@ -376,7 +376,7 @@ func TestCheckUnlikeExcel(t *testing.T) {
 		3:  `its format "h:mm AM/PM" writes AM/PM`,
 		4:  `the locale tag [$-41D]`,
 		6:  `holds ÅÅÅÅ, not a format code of English (US) Excel`,
-		7:  `an array formula in one cell whose result is 6×2`,
+		7:  `its result fills a whole column`,
 		11: `its criterion "<1/2/2020" holds a date written as text`,
 	}
 	bothEditors(t, func(t *testing.T) {

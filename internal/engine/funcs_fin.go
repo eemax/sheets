@@ -178,7 +178,7 @@ func init() {
 			l := n * math.Log1p(r)
 			return pv*math.Exp(l) + pmt*(1+r*t)*math.Expm1(l)/r + fv
 		}
-		r := newton(f, guess)
+		r := newton(f, guess, excelTries)
 		if r.Kind == Error {
 			return r
 		}
@@ -233,7 +233,7 @@ func init() {
 		if !bothSigns(xs) {
 			return errv(ErrNum)
 		}
-		return newton(f, guess)
+		return newton(f, guess, excelTries)
 	}})
 	reg("MIRR", &fnSpec{min: 3, max: 3, args: []argKind{aArr, aVal, aVal}, f: func(c *ctx, a []Value) Value {
 		xs, err := c.numbers(a[:1], false)
@@ -350,7 +350,7 @@ func init() {
 			}
 			return s
 		}
-		r := newton(f, guess)
+		r := newton(f, guess, 100)
 		if r.Kind == Error {
 			return r
 		}
@@ -442,11 +442,16 @@ func pairs(c *ctx, values, dates Value) ([]float64, []float64, *Value) {
 	return vs, ds, nil
 }
 
+// excelTries is how often Excel tries a rate in RATE and IRR before it gives
+// up: RATE(3,0,-1,1000000) is #NUM!, though 99 is one.
+const excelTries = 20
+
 // newton finds a root of f near guess, as Excel's iterative functions do.
 // Where it finds none and f keeps its sign there is none, #NUM!; else it is
 // unknown whether Excel's own iteration, with its steps, gets there.
-func newton(f func(float64) float64, guess float64) Value {
+func newton(f func(float64) float64, guess float64, tries int) Value {
 	r := guess
+	near := false
 	for i := 0; i < 100; i++ {
 		y := f(r)
 		if math.IsNaN(y) || math.IsInf(y, 0) {
@@ -463,6 +468,9 @@ func newton(f func(float64) float64, guess float64) Value {
 			next = (r - 1) / 2 // half the way to -100%, not past it
 		}
 		step := math.Abs(next - r)
+		if near = near || step <= 1e-7; !near && i >= tries {
+			break
+		}
 		if r = next; step <= 1e-15*math.Max(1, math.Abs(r)) || i > 50 && step <= 1e-11*math.Max(1, math.Abs(r)) {
 			if math.Abs(r) < 1e-14 {
 				r = 0
