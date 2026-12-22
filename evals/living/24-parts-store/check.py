@@ -223,7 +223,7 @@ def red(short):
 @functools.lru_cache(None)
 def takes(sheet, col):
     rows = now.parts if sheet == "Stock" else now.dels
-    tries = {"StockC": [*BAYS, RACK, "Nonsense"], "DeliveriesB": ["1.1", "3.4", "3.5", "9.9"]}.get(sheet + col, [5, 2.5, -1])
+    tries = {"StockC": [*BAYS, RACK, "Nonsense"], "DeliveriesB": ["1.1", "3.4", "3.6", "9.9"]}.get(sheet + col, [5, 2.5, -1])
     return book.allows(sheet, [f"{col}{r}" for r in rows], tries)
 
 
@@ -248,27 +248,27 @@ def setup():
 # ---- the new part
 @items("Stock ends with the new part: its name, bay, count, reorder level and cost")
 def _():
-    g, r = now.g["Stock"], now.part("3.5")
+    g, r = now.g["Stock"], now.part("3.6")
     got = [norm(g[f"{c}{r}"]) for c in "BCDGH"]
     return r == now.parts[-1] and all(map(same, got, ["Brake rotor 160 mm", RACK, 6, 10, 14.5])), (r, got)
 
 
 @items("the codes on Stock and Deliveries are text, the new ones too")
 def _():
-    now.part("3.5"), now.new_dels()
+    now.part("3.6"), now.new_dels()
     return verdict(f"{s}!{a} is the number {now.g[s][a]}" for s, c, rows in (("Stock", "A", now.parts), ("Deliveries", "B", now.dels))
                    for a in (f"{c}{r}" for r in rows) if not isinstance(now.g[s][a], str))
 
 
 @items("the new part is written like the parts above it: number formats, font, alignment, fill")
 def _():
-    r = now.part("3.5")
+    r = now.part("3.6")
     return verdict(w for c in STOCK for w in unlike("Stock", f"{c}{r}", f"{c}{L}", lines=False))
 
 
 @items("Stock's outline closes under the new part, with thin lines inside it")
 def _():
-    r, wrong = now.part("3.5"), []
+    r, wrong = now.part("3.6"), []
     for at, model in ((r, L), (r - 1, L - 1)):
         for c in STOCK:
             got, want = edges(book, "Stock", f"{c}{at}"), edges(was, "Stock", f"{c}{model}")
@@ -278,20 +278,20 @@ def _():
 
 @items("On hand turns red on the new part when it is short, and only then")
 def _():
-    a, want = f"F{now.part('3.5')}", "F8CBAD"
+    a, want = f"F{now.part('3.6')}", "F8CBAD"
     on, no = ([s["fill"] for s in red(x)[a] if isinstance(s, dict)] for x in (True, False))
     return want in on and want not in no, f"short: {on}, enough: {no}"
 
 
 @items("the data bars on Value run over all thirteen parts and not the total")
 def _():
-    now.part("3.5")
+    now.part("3.6")
     return verdict(bars_wrong("Stock", [f"I{r}" for r in now.parts], f"I{now.total}"))
 
 
 @items("the new part's cells take what the parts above take: a bay from the list, whole numbers, no negatives")
 def _():
-    r = now.part("3.5")
+    r = now.part("3.6")
     wrong = [f"C{r} takes any bay"] if takes("Stock", "C")[f"C{r}"]["Nonsense"] else []
     for c, half in (("D", False), ("G", False), ("H", True)):
         got = takes("Stock", c)[f"{c}{r}"]
@@ -304,7 +304,7 @@ def _():
 def _():
     want = {**{b: True for b in [*BAYS, RACK]}, "Nonsense": False}
     # Whether the new part has the dropdown at all is the item above.
-    return verdict(f"{a}: {got}" for a, got in takes("Stock", "C").items() if got != want and code(now.g["Stock"][a.replace("C", "A")]) != "3.5")
+    return verdict(f"{a}: {got}" for a, got in takes("Stock", "C").items() if got != want and code(now.g["Stock"][a.replace("C", "A")]) != "3.6")
 
 
 @items("Bays ends with Brake rack, looked after by Ingrid, on a line like those above")
@@ -321,7 +321,7 @@ def _():
 def _():
     g = now.g["Deliveries"]
     got = sorted([norm(g[f"A{r}"]), code(g[f"B{r}"]), g[f"C{r}"], norm(g[f"D{r}"])] for r in now.new_dels())
-    return got == [["2026-11-24", "1.3", 20, "Nordhub"], ["2026-11-24", "3.5", 12, "Velomark"]], got
+    return got == [["2026-11-24", "1.3", 20, "Nordhub"], ["2026-11-24", "3.6", 12, "Velomark"]], got
 
 
 @items("the new deliveries look like the lines above them")
@@ -329,10 +329,10 @@ def _():
     return verdict(w for r in now.new_dels() for c in "ABCD" for w in unlike("Deliveries", f"{c}{r}", f"{c}12"))
 
 
-@items("the Part dropdown on Deliveries offers 3.5, on the new lines too, and quantities stay whole and above zero")
+@items("the Part dropdown on Deliveries offers 3.6, on the new lines too, and quantities stay whole and above zero")
 def _():
     now.new_dels()
-    wrong = [f"{a}: {got}" for a, got in takes("Deliveries", "B").items() if got != {"1.1": True, "3.4": True, "3.5": True, "9.9": False}]
+    wrong = [f"{a}: {got}" for a, got in takes("Deliveries", "B").items() if got != {"1.1": True, "3.4": True, "3.6": True, "9.9": False}]
     wrong += [f"{a}: {got}" for a, got in takes("Deliveries", "C").items() if got != {5: True, 2.5: False, -1: False}]
     return verdict(wrong)
 
@@ -341,7 +341,7 @@ def _():
 def _():
     def fn(st):
         g, d = st.g["Stock"], st.g["Deliveries"]
-        st.part("3.5"), st.new_dels()
+        st.part("3.6"), st.new_dels()
         for r in st.parts:
             if isinstance(g[f"A{r}"], str):  # a number for a code is the item above, and Excel and LibreOffice match it differently
                 yield from off("Stock", f"E{r}", g[f"E{r}"], sum(num(d[f"C{q}"]) for q in st.dels if code(d[f"B{q}"]) == code(g[f"A{r}"])))
@@ -353,7 +353,7 @@ def _():
 @items("Stock's total follows directly, counts the new part and looks as it did")
 def _():
     def fn(st):
-        st.part("3.5")
+        st.part("3.6")
         if st.total is None:
             raise AssertionError("Stock: no Total right under the parts")
         g = st.g["Stock"]
@@ -475,8 +475,8 @@ def worth():
     """The store's worth, from the inputs there were and the prompt's."""
     s, d = was.lo("Stock"), was.lo("Deliveries")
     count = {s[f"A{r}"]: [s[f"D{r}"], s[f"H{r}"]] for r in range(F, L + 1)}
-    count["3.1"][0], count["3.5"] = 62, [6, 14.5]
-    for c, q in [(d[f"B{r}"], d[f"C{r}"]) for r in range(4, 14)] + [("3.5", 12), ("1.3", 20)]:
+    count["3.1"][0], count["3.6"] = 62, [6, 14.5]
+    for c, q in [(d[f"B{r}"], d[f"C{r}"]) for r in range(4, 14)] + [("3.6", 12), ("1.3", 20)]:
         count[c][0] += q
     return sum(n * cost for n, cost in count.values())
 

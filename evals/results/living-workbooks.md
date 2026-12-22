@@ -3,7 +3,13 @@
 Two tasks of our own (`evals/living`, five changes to a workshop's parts store
 and six to a season's meter readings), five agents each, `claude-sonnet-5-5`,
 the `sheets` arm alone, run on 2026-12-23. The tasks and their graders were
-written before `to finish:` existed. "Before" is commit 32baf43.
+written before `to finish:` existed, four minutes after the first fix of the
+work (f727f96: rules go with a copied cell). "Before" is commit 32baf43.
+
+The parts store's second point was worded anew afterwards, and its part is 3.6,
+no longer 3.5: it had come out close to a point of held-out task 22. These runs had the
+old wording, and none was made since. After them, a value its cell's check
+refuses is said under `to check:`, with no command.
 
 | Build | Whole runs | Parts store, checks of 120 | Meter readings, checks of 135 | Stored results | Failed and claimed done | Cost of 10 runs |
 |---|---|---|---|---|---|---|

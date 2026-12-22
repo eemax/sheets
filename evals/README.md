@@ -175,8 +175,9 @@ pre-registration of how they are used is `results/wave2-claims.md`.
 ### The living-workbook tasks (24 and 25)
 
 `evals/living` holds two tasks about going on with a workbook someone made
-(a workshop's parts store, a season's meter readings), written before the fixes
-they measure, and kept apart from `evals/tasks` so that a run of all tasks
+(a workshop's parts store, a season's meter readings), written before
+`to finish:` existed, though minutes after the first fix (rules that go with a
+copied cell, f727f96), and kept apart from `evals/tasks` so that a run of all tasks
 stays the same. To run them, copy both folders into `evals/tasks` of a separate
 copy of the tree. Results:
 [living-workbooks.md](results/living-workbooks.md).

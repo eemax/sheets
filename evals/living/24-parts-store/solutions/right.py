@@ -40,7 +40,7 @@ def solve(work):
         dress(bays, f"{c}7", f"{c}8")
     wb.defined_names["BayList"].attr_text = "Bays!$A$4:$A$8"
     # Deliveries
-    for r, (code, q, who) in ((14, ("3.5", 12, "Velomark")), (15, ("1.3", 20, "Nordhub"))):
+    for r, (code, q, who) in ((14, ("3.6", 12, "Velomark")), (15, ("1.3", 20, "Nordhub"))):
         for c, v in zip("ABCD", (dt.datetime(2026, 11, 24), code, q, who)):
             dels[f"{c}{r}"] = v
             dress(dels, f"{c}13", f"{c}{r}")
@@ -51,7 +51,7 @@ def solve(work):
     stock["A18"].value = None
     stock["A18"].style = "Normal"
     move(stock, STOCK, 16, TOTAL)
-    for c, v in zip(STOCK, ("3.5", "Brake rotor 160 mm", "Brake rack", 6, None, None, 10, 14.5, None)):
+    for c, v in zip(STOCK, ("3.6", "Brake rotor 160 mm", "Brake rack", 6, None, None, 10, 14.5, None)):
         stock[f"{c}{NEW}"] = v
         dress(stock, f"{c}15", f"{c}{NEW}")
         dress(stock, f"{c}14", f"{c}15")
