@@ -836,7 +836,7 @@ func (s *StreamEditor) cellFormats(stylesPart, themePart string) (map[string]*ne
 	}
 	out := map[string]*newLooks{}
 	s.typed, s.own, s.looks, s.took = map[cellKey]int{}, map[cellKey]int{}, nil, nil
-	s.beyond, s.apart = map[cellKey]ApartKind{}, nil
+	s.beyond, s.apart, s.kept = map[cellKey]ApartKind{}, nil, nil
 	var sb *styleBook
 	fail := func(err error) (map[string]*newLooks, *styleBook, error) {
 		if sb != nil {
@@ -1037,6 +1037,12 @@ func (s *StreamEditor) cellFormats(stylesPart, themePart string) (map[string]*ne
 		for _, a := range apart {
 			as[[2]int{a.Row, a.Col}] = cur[[2]int{a.Row, a.Col}]
 		}
+		codes := map[[2]int]string{}
+		if len(under) > 0 {
+			for pos := range fresh {
+				codes[pos] = x.code(cur[pos])
+			}
+		}
 		for _, st := range under {
 			for _, a := range st.areas {
 				for pos := range fresh {
@@ -1063,9 +1069,21 @@ func (s *StreamEditor) cellFormats(stylesPart, themePart string) (map[string]*ne
 				}
 			}
 		}
+		for pos := range fresh { // see Editor.settleOwn
+			if len(under) > 0 && x.code(cur[pos]) != codes[pos] {
+				if cur[pos], err = x.typedUnder(cur[pos], edits[pos].v.Fmt, sb.numFmt); err != nil {
+					return fail(err)
+				}
+			}
+		}
 		for _, a := range apart {
 			if pos := [2]int{a.Row, a.Col}; x.key(cur[pos]) == x.key(as[pos]) { // else styled otherwise
 				s.apart = append(s.apart, a)
+			}
+		}
+		for _, pos := range order {
+			if a, ok := x.notShown(sh.Name, pos[0], pos[1], cur[pos], edits[pos].v, s.wb.Date1904); ok && !s.laysOut {
+				s.kept = append(s.kept, a)
 			}
 		}
 		for pos := range edits {

@@ -73,6 +73,11 @@ type changeReport struct {
 	// Unlike are the cells typed or appended below a plain range that are
 	// not as Excel leaves what a person types there, by what differs.
 	Unlike []unlikeExcel `json:"unlike_excel,omitempty"`
+	// Kept are the cells that do not show what was typed in them, for the
+	// number format they keep, a run at a time.
+	Kept []keptCells `json:"kept_formats,omitempty"`
+	// MoreKept is how many such cells are not listed.
+	MoreKept int `json:"more_kept_formats,omitempty"`
 }
 
 type changeFormats struct {
@@ -231,13 +236,14 @@ type session struct {
 	order      []string                 // sheet names, in order, for listing
 	apart      map[cellPos]xlsx.Apart   // cells below a plain range not as Excel leaves them
 	looks      map[cellPos]xlsx.NewLook // new cells unlike their column; col 0: a row like its header
+	kept       map[cellPos]xlsx.Kept    // cells that do not show what was typed
 	did        []string
 	parts      int           // the editing sessions taken in
 	names      []xlsx.NameOp // names renamed, in order
 }
 
 func newSession(path string) *session {
-	return &session{path: path, written: map[cellPos]string{}, results: map[cellPos]*resultTrack{}, looks: map[cellPos]xlsx.NewLook{}, apart: map[cellPos]xlsx.Apart{}}
+	return &session{path: path, written: map[cellPos]string{}, results: map[cellPos]*resultTrack{}, looks: map[cellPos]xlsx.NewLook{}, apart: map[cellPos]xlsx.Apart{}, kept: map[cellPos]xlsx.Kept{}}
 }
 
 // batchSession follows a batch (sheets do, sheets script) from the file as
@@ -328,9 +334,21 @@ func (s *session) effects(ef xlsx.Effects) {
 			}
 		}
 		s.apart = apart
+		kept := map[cellPos]xlsx.Kept{}
+		for p, c := range s.kept {
+			if q, name, ok := opMove(op, p, c.Sheet); ok {
+				c.Sheet, c.Row, c.Col = name, q.row, q.col
+				kept[q] = c
+			}
+		}
+		s.kept = kept
 	}
 	for _, c := range ef.Written { // left empty before, and written since
 		delete(s.apart, cellPos{strings.ToLower(c.Sheet), c.Row, c.Col})
+		delete(s.kept, cellPos{strings.ToLower(c.Sheet), c.Row, c.Col})
+	}
+	for _, c := range ef.Kept {
+		s.kept[cellPos{strings.ToLower(c.Sheet), c.Row, c.Col}] = c
 	}
 	for _, a := range ef.Apart {
 		s.apart[cellPos{strings.ToLower(a.Sheet), a.Row, a.Col}] = a
@@ -625,6 +643,7 @@ func (s *session) report() *changeReport {
 	}
 	r.Did = s.tookIn()
 	r.Unlike = groupApart(s.apart, order)
+	r.Kept, r.MoreKept = s.keptFormats(order)
 	before, after := s.compare(r)
 	r.Formats = s.formats(order, before, after)
 	return r
@@ -1069,7 +1088,7 @@ func filledColumns(s string) string {
 // printChange prints the short form: at most 13 lines (the head, what
 // moved, the new errors, three reasons for unknowns and the rest counted,
 // the features lost, those changed, the rules not compared, three lint
-// rules).
+// rules), under what it did by itself and the looks it left.
 func (a *app) printChange(r *changeReport) {
 	if r == nil {
 		return
@@ -1089,6 +1108,7 @@ func (a *app) printChange(r *changeReport) {
 	}
 	a.printUnlike(r.Unlike)
 	a.printFormats(r.Formats)
+	a.printKept(r.Kept, r.MoreKept)
 	head := "change: " + plural(r.Cells, "cell") + " written"
 	if r.ValuesOnly && !r.Uncounted {
 		a.printf("%s (a CSV file holds values only)\n", head)

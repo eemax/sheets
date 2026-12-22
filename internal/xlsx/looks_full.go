@@ -415,6 +415,7 @@ func (e *Editor) typedLook(sheet string, row, col int, v input.Value, first bool
 	if tc != nil {
 		tc.v, tc.fmts, tc.style = v, append(tc.fmts, v.Fmt), id
 	}
+	e.noteOwn(k, v, id)
 	if id == cur {
 		return nil
 	}

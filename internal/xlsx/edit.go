@@ -110,6 +110,11 @@ type Editor struct {
 	looks    []NewLook
 	apart    []Apart
 	unfilled []Apart
+	// ownFmt are the values written that came with a format of their own,
+	// and the style each left its cell; kept, those of them their cell does
+	// not show as typed (see kept.go).
+	ownFmt   map[cellKey]ownValue
+	kept     []Kept
 	rowLooks map[string]map[int]*rowLook
 	styledTo map[string]map[int]int
 
@@ -622,7 +627,11 @@ func (e *Editor) Render() ([]byte, error) {
 	if err := e.qualifyWritten(); err != nil {
 		return nil, err
 	}
+	own := e.stillOwn()
 	if err := e.restyleWritten(); err != nil {
+		return nil, err
+	}
+	if err := e.settleOwn(own); err != nil {
 		return nil, err
 	}
 	if err := e.fixTables(); err != nil {

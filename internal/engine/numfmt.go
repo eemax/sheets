@@ -26,6 +26,47 @@ func FormatNumber(v float64, code string, date1904 bool) string {
 	return r.text
 }
 
+// DateParts are parts of a date and time.
+type DateParts struct{ Year, Month, Day, Hour, Minute, Second bool }
+
+// DatePartsOf tells which parts of a date and time a cell with that format
+// code writes of the number v: none for a code without any. A weekday alone
+// is no day.
+func DatePartsOf(v float64, code string) DateParts {
+	var p DateParts
+	f := parseFormat(code)
+	if f.bad {
+		return p
+	}
+	sec, _, ok := f.section(v)
+	if !ok || sec == nil || !sec.has("De") {
+		return p
+	}
+	minutes := minuteCodes(sec.toks)
+	for i, t := range sec.toks {
+		if t.kind != 'D' && t.kind != 'e' {
+			continue
+		}
+		switch t.ch {
+		case 'y':
+			p.Year = true
+		case 'd':
+			p.Day = p.Day || t.n <= 2
+		case 'h':
+			p.Hour = true
+		case 's':
+			p.Second = true
+		case 'm':
+			if t.kind == 'e' || minutes[i] {
+				p.Minute = true
+			} else {
+				p.Month = true
+			}
+		}
+	}
+	return p
+}
+
 // maxShown is the longest text TEXT and FIXED give; above it, #VALUE!:
 // LEN(TEXT(1,REPT("0",255))) is 255, with 256 it is #VALUE!.
 const maxShown = 255

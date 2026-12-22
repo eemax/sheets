@@ -88,6 +88,9 @@ type Effects struct {
 	// Apart are the cells below a plain range that are not as Excel leaves
 	// what a person types there.
 	Apart []Apart
+	// Kept are the cells written that do not show what was typed, for the
+	// number format they keep.
+	Kept []Kept
 	// Did says what the session did by itself, as Excel would (an Excel
 	// table that took in a row typed below it).
 	Did   []string
@@ -207,6 +210,15 @@ func (e *Editor) remapNotes(move func(cellKey) (cellKey, bool)) {
 		}
 		e.regrown = m
 	}
+	if len(e.ownFmt) > 0 {
+		m := map[cellKey]ownValue{}
+		for k, o := range e.ownFmt {
+			if k2, ok := move(k); ok {
+				m[k2] = o
+			}
+		}
+		e.ownFmt = m
+	}
 	if len(e.blanks) > 0 {
 		m := map[cellKey]bool{}
 		for k := range e.blanks {
@@ -231,7 +243,7 @@ func (e *Editor) remapNotes(move func(cellKey) (cellKey, bool)) {
 func (e *Editor) Effects() []Effects { return []Effects{e.effects()} }
 
 func (e *Editor) effects() Effects {
-	ef := Effects{Written: writtenCells(e.changed, e.spilled, e.regrown), Ops: e.lineOps, Names: e.nameOps, Looks: e.looks, Apart: slices.Concat(e.apart, e.unfilled), Did: append(append([]string{}, e.took...), e.did...)}
+	ef := Effects{Written: writtenCells(e.changed, e.spilled, e.regrown), Ops: e.lineOps, Names: e.nameOps, Looks: e.looks, Apart: slices.Concat(e.apart, e.unfilled), Kept: e.kept, Did: append(append([]string{}, e.took...), e.did...)}
 	if e.res != nil {
 		ef.Results = append(ef.Results, e.res.effects...)
 	}
@@ -248,7 +260,7 @@ func (e *Editor) After() []byte  { return e.out }
 func (s *StreamEditor) Effects() []Effects { return []Effects{s.effects()} }
 
 func (s *StreamEditor) effects() Effects {
-	ef := Effects{Written: writtenCells(s.changed, nil, nil), Looks: s.looks, Apart: slices.Concat(s.apart, s.unfilled), Did: append(append([]string{}, s.took...), s.did...)}
+	ef := Effects{Written: writtenCells(s.changed, nil, nil), Looks: s.looks, Apart: slices.Concat(s.apart, s.unfilled), Kept: s.kept, Did: append(append([]string{}, s.took...), s.did...)}
 	for _, op := range s.ops {
 		switch op.kind {
 		case 'i':
