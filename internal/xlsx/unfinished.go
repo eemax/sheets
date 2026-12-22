@@ -186,7 +186,8 @@ func (l *linesBook) sides(cols bool, id int) lineSides {
 	return s
 }
 
-// before gives a line's number in the file before.
+// before gives a line's number in the file before, and its sheet, where what
+// crosses the line goes by its number now.
 func (f *finisher) before(b *addedBlock, line int) (*sheetLines, int, bool) {
 	row, col := line, b.lo
 	if b.cols {
@@ -197,10 +198,22 @@ func (f *finisher) before(b *addedBlock, line int) (*sheetLines, int, bool) {
 		return nil, 0, false
 	}
 	s := f.was.sheet(sheet)
-	if b.cols {
-		return s, c, s != nil
+	if s == nil {
+		return nil, 0, false
 	}
-	return s, r, s != nil
+	view := *s
+	view.cross = func(row, col int) (int, int, bool) {
+		if b.cols {
+			_, at, _, ok := f.add.Was(b.sheet, row, line)
+			return at, col, ok
+		}
+		_, _, to, ok := f.add.Was(b.sheet, line, col)
+		return row, to, ok
+	}
+	if b.cols {
+		return &view, c, true
+	}
+	return &view, r, true
 }
 
 const linesAcross = 1000 // rows looked at across columns
@@ -267,7 +280,7 @@ func (f *finisher) blocks() []addedBlock {
 			}
 			fresh = append(fresh, c)
 		}
-		for _, r := range freshBlocks(fresh) {
+		for _, r := range freshBlocks(s, fresh) {
 			for r.R1 <= r.R2 && f.emptyRow(s, r) {
 				r.R1++
 			}
@@ -347,8 +360,9 @@ func (f *finisher) there(s *sheetLines, cols bool, line, pos int) bool {
 }
 
 // freshBlocks joins cells into blocks: runs of a row (a cell left out in
-// between is of it), and rows under each other that meet.
-func freshBlocks(cells []AddedCell) []grid.Range {
+// between is of it), and rows under each other that meet. A new row and a new
+// column that cross are two: the column stands beside what was there.
+func freshBlocks(s *sheetLines, cells []AddedCell) []grid.Range {
 	sort.Slice(cells, func(i, j int) bool {
 		a, b := cells[i], cells[j]
 		return a.Row < b.Row || a.Row == b.Row && a.Col < b.Col
@@ -361,11 +375,30 @@ func freshBlocks(cells []AddedCell) []grid.Range {
 		}
 		joined := false
 		for j := len(out) - 1; j >= 0 && j >= len(out)-20; j-- {
-			if out[j].R2 == r.R1-1 && out[j].C1 <= r.C2 && r.C1 <= out[j].C2 {
-				out[j] = out[j].Union(r)
-				joined = true
+			o := out[j]
+			if o.R2 != r.R1-1 || o.C1 > r.C2 || r.C1 > o.C2 {
+				continue
+			}
+			joined = true
+			if r.C1 < o.C1 && !s.cell(o.R2, o.C1-1).blank() || r.C2 > o.C2 && !s.cell(o.R2, o.C2+1).blank() {
+				out[j].R2 = r.R1
+				if r.C1 < o.C1 {
+					out = append(out, grid.Range{R1: r.R1, C1: r.C1, R2: r.R1, C2: o.C1 - 1})
+				}
+				if r.C2 > o.C2 {
+					out = append(out, grid.Range{R1: r.R1, C1: o.C2 + 1, R2: r.R1, C2: r.C2})
+				}
 				break
 			}
+			// One under a row and a column that crossed is of the narrower.
+			best := j
+			for k := j - 1; k >= 0 && k >= j-20; k-- {
+				if p := out[k]; p.R2 == r.R1-1 && p.C1 <= r.C1 && p.C2 >= r.C2 && p.Cols() < out[best].Cols() {
+					best = k
+				}
+			}
+			out[best] = out[best].Union(r)
+			break
 		}
 		if !joined {
 			out = append(out, r)
@@ -591,7 +624,7 @@ func (f *finisher) look(b *addedBlock) {
 		if model < b.from-3 && !b.clear(now, model) {
 			return
 		}
-		if s, k, ok := f.before(b, model); ok && s == was {
+		if s, k, ok := f.before(b, model); ok && s.name == was.name {
 			m = k
 		}
 	}
@@ -605,7 +638,7 @@ func (f *finisher) look(b *addedBlock) {
 	}
 	last := b.from - 1 // where the new lines join on, in both files
 	_, wasLast, _ := f.before(b, last)
-	type gaps struct{ look, first, last, sides, between, any int }
+	type gaps struct{ look, first, last, sides, between, heavy int }
 	var g gaps
 	shown := 0
 	for i := 0; i < n; i++ {
@@ -660,6 +693,8 @@ func (f *finisher) look(b *addedBlock) {
 				g.first++
 			} else if period > 0 && lineWeight[inner] > lineWeight[got] {
 				g.last++
+			} else if period > 0 && lineWeight[inner] < lineWeight[got] {
+				g.heavy++
 			}
 			if i == 0 && period == 0 {
 				got := edge(f.now, now, last)
@@ -702,7 +737,9 @@ func (f *finisher) look(b *addedBlock) {
 		lacks = append(lacks, "the "+names[0]+" border")
 	}
 	what := ""
-	if len(lacks) > 0 {
+	if len(lacks) == 0 && g.heavy > 0 {
+		what = fmt.Sprintf("%s has a heavier line where %s have a light one", b.label(), of)
+	} else if len(lacks) > 0 {
 		what = fmt.Sprintf("%s lacks %s of %s", b.label(), strings.Join(lacks, " and "), of)
 	} else {
 		what = fmt.Sprintf("the line that closed the block still stands between %s and %s", b.name(b.from-1), b.name(b.from))

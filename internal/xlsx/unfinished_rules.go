@@ -444,6 +444,27 @@ func (f *finisher) sayRefused(s *sheetLines, r lineRule, cells []AddedCell, vals
 		more = fmt.Sprintf(" and %d more", len(cells)-1)
 	}
 	u := Unfinished{}
+	// A number written as text (--raw, or into a cell formatted as text).
+	if r.typ != "list" && r.typ != "textLength" && !slices.ContainsFunc(vals, func(v lineCell) bool {
+		_, err := strconv.ParseFloat(v.text, 64)
+		return v.kind != grid.Text || err != nil
+	}) {
+		var cmds [][]string
+		cmd := []string{"set", ""}
+		for i, c := range cells[:min(len(cells), codesListed)] {
+			at := grid.FormatRef(s.name, grid.Range{R1: c.Row, C1: c.Col, R2: c.Row, C2: c.Col})
+			cmd = append(cmd, at, vals[i].text)
+			if s.book.x.code(vals[i].style) == "@" { // what is typed there is text
+				cmds = append(cmds, []string{"style", "", at, "format=General"})
+			}
+		}
+		are := "is text, where its check takes a number"
+		if len(cells) > 1 {
+			are = "are text, where their check takes numbers"
+		}
+		f.out = append(f.out, Unfinished{What: fmt.Sprintf("%s%s (%s) %s", first, more, shows, are), Commands: append(cmds, cmd)})
+		return
+	}
 	bound := func(i int) string {
 		if t, ok := aDay(r.formulas[i], r.typ == "date"); ok {
 			return t.Format(isoDay)

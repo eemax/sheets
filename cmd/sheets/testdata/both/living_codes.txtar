@@ -24,6 +24,13 @@ finish
 exec sheets read orchard.xlsx Rows!A7:A7 --json
 stdout '"2.3"'
 
+# The other way round: a number kept as text where its check takes numbers.
+exec sheets set orchard.xlsx Rows!C3 39 --raw
+stdout '^to finish: Rows!C3 \(39\) is text, where its check takes a number: sheets set orchard.xlsx .Rows!C3. 39$'
+finish
+exec sheets query orchard.xlsx 'SELECT SUM(Trees) FROM Rows'
+stdout '208'
+
 # In a list made here; a code with zeros before it is kept by itself.
 stdin parts
 exec sheets write parts.xlsx Parts!A1 --raw

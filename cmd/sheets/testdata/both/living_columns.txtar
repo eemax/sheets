@@ -23,6 +23,23 @@ finish
 exec sheets style orchard.xlsx Rows!D1:E6 --show
 cmp stdout orchard.out
 
+# A row and a column in one batch, the row put in first: each is named.
+fixture harbour.xlsx
+stdin cross
+exec sheets do harbour.xlsx
+stdout '^to finish: Berths!10 lacks the borders of row 9: '
+stdout '^to finish: Berths!E3:E11 lacks the look and the borders of column C: '
+finish
+exec sheets style harbour.xlsx Berths!D9:E11 --show
+cmp stdout cross.out
+
+-- cross --
+rows insert Berths!10
+set Berths!A10 Dock Berths!B10 9 Berths!C10 950 Berths!D10 900
+set Berths!B11:D11 =SUM(B4:B10)
+set Berths!E3 Left Berths!E4:E10 =C4-D4 Berths!E11 =SUM(E4:E10)
+name Berths!A4:A10 Berth_List
+chart set Berths!G3 --through 10
 -- left --
 Left
 =C4-D4
@@ -63,3 +80,9 @@ Spring!C2:D7  (no style)
 Rows!D1:E1  bold color=#FFFFFF fill=#6D597A
 Rows!D2:D6  format=#,##0.0 border=bottom:dotted:#999999
 Rows!E2:E6  border=bottom:dotted:#999999
+-- cross.out --
+Berths!D9       format=#,##0.00 border=all:thin:#000000
+Berths!E9       format=#,##0.00 border=top:thin:#000000 border=bottom:thin:#000000 border=left:thin:#000000 border=right:medium:#000000
+Berths!D10      format=#,##0.00 border=top:thin:#000000 border=bottom:medium:#000000 border=left:thin:#000000 border=right:thin:#000000
+Berths!E10      format=#,##0.00 border=top:thin:#000000 border=bottom:medium:#000000 border=left:thin:#000000 border=right:medium:#000000
+Berths!D11:E11  bold format=#,##0.00

@@ -71,6 +71,10 @@ type sheetLines struct {
 	rows  map[int]*lineRow
 	final int // the last row there is
 
+	// cross says where a cell stood, for a sheet of the file before read by
+	// places of the one now.
+	cross func(row, col int) (int, int, bool)
+
 	merges     []grid.Range
 	mergesRead bool
 	book       *linesBook
@@ -290,6 +294,12 @@ func (s *sheetLines) content(c *lineCell, typ string, b []byte) {
 
 // cell is a cell with the style it shows.
 func (s *sheetLines) cell(row, col int) lineCell {
+	if s != nil && s.cross != nil {
+		var ok bool
+		if row, col, ok = s.cross(row, col); !ok {
+			return lineCell{}
+		}
+	}
 	r := s.line(row)
 	if c, ok := r.cells[col]; ok {
 		return c
