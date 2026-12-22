@@ -49,6 +49,7 @@ func ReadBytes(data []byte) (*grid.Workbook, error) {
 			if b[0] == 1 {
 				wb.Resolver = &calc{wb: wb}
 			}
+			wb.Linked = linkedIn(data)
 			return wb, nil
 		}
 		cache.Remove(key)
@@ -229,6 +230,7 @@ func parse(data []byte) (wb *grid.Workbook, layouts map[string]*layout, stamped 
 	if pending {
 		wb.Resolver = &calc{wb: wb}
 	}
+	wb.Linked = p.linked()
 	return wb, layouts, stamped, nil
 }
 

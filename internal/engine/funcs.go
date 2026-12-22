@@ -145,6 +145,9 @@ func (c *ctx) call(n *node) Value {
 			return v
 		}
 	}
+	if v, done := c.externalCall(n.str, vals, lift); done {
+		return v
+	}
 	if lift {
 		return c.liftCall(s, n, vals)
 	}
@@ -388,7 +391,7 @@ func init() {
 	}})
 	// ANCHORARRAY(D2), written D2#: the range D2's dynamic array fills.
 	reg("ANCHORARRAY", &fnSpec{min: 1, max: 1, lazy: func(c *ctx, a []*node) Value {
-		v := c.eval(a[0])
+		v := c.own(c.eval(a[0]))
 		if v.Kind != Ref || len(v.Ref.Areas) != 1 {
 			return errv(ErrRef)
 		}

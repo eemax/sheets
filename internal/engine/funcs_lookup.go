@@ -1227,6 +1227,9 @@ func (c *ctx) indirect(text string, a1 bool) Value {
 	if !a1 {
 		return c.r1c1(text)
 	}
+	if strings.Contains(text, "[") {
+		return errv(ErrRef) // a workbook that is not open, by its name
+	}
 	toks, err := lex(closeUp(text))
 	if err != nil || len(toks) < 2 {
 		return errv(ErrRef)

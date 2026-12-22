@@ -422,9 +422,6 @@ func unknownWhy(ed fixEditor, sheet string, r, c int, a grid.Cell) string {
 	if a.Unprefixed {
 		return unprefixedNote(a.Formula)
 	}
-	if formula.DepsOf(a.Formula).External {
-		return linkNote
-	}
 	_, note, _ := ed.Evaluate(sheet, r, c)
 	// Why alone, without when Excel gives it a result (see whenExcel).
 	for _, when := range []string{"; Excel computes it on open", whenLinked} {
@@ -517,8 +514,8 @@ func compare(wb *grid.Workbook, res *CheckResult, budget time.Duration) {
 				return
 			}
 			d := formula.DepsOf(cell.Formula)
-			if d.Volatile || d.External {
-				return // its result changes, or only Excel can update it
+			if d.Volatile || rs.linked(cell.Formula, s.Name) {
+				return // its result changes, or is of a workbook that may have
 			}
 			if time.Now().After(deadline) {
 				res.NotCompared++
