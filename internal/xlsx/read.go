@@ -49,6 +49,7 @@ func ReadBytes(data []byte) (*grid.Workbook, error) {
 			if b[0] == 1 {
 				wb.Resolver = &calc{wb: wb}
 			}
+			wb.Linked = linkedIn(data)
 			return wb, nil
 		}
 		cache.Remove(key)
@@ -102,15 +103,15 @@ type tablePart struct {
 // encrypted with a password.
 var oleMagic = []byte{0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1}
 
-// parse reads a package. stamped reports that its stored formula results,
-// though flagged for recalculation, are vouched for by sheets' stamp.
-func parse(data []byte) (wb *grid.Workbook, layouts map[string]*layout, stamped bool, err error) {
+// parse reads a package. stamped is sheets' stamp where it vouches for the
+// stored formula results though the file is flagged for recalculation.
+func parse(data []byte) (wb *grid.Workbook, layouts map[string]*layout, stamped *stamp, err error) {
 	if bytes.HasPrefix(data, oleMagic) {
-		return nil, nil, false, fmt.Errorf("file is password-protected or in the legacy .xls format; save it as an unencrypted .xlsx")
+		return nil, nil, nil, fmt.Errorf("file is password-protected or in the legacy .xls format; save it as an unencrypted .xlsx")
 	}
 	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
-		return nil, nil, false, fmt.Errorf("not an xlsx file: %w", err)
+		return nil, nil, nil, fmt.Errorf("not an xlsx file: %w", err)
 	}
 	p := &pkg{files: map[string]*zip.File{}}
 	for _, f := range zr.File {
@@ -127,12 +128,12 @@ func parse(data []byte) (wb *grid.Workbook, layouts map[string]*layout, stamped 
 	}
 	var wbx xWorkbook
 	if err := p.decode(wbPath, &wbx); err != nil {
-		return nil, nil, false, fmt.Errorf("reading workbook: %w", err)
+		return nil, nil, nil, fmt.Errorf("reading workbook: %w", err)
 	}
 	wbDir := path.Dir(wbPath)
 	rels, err := p.rels(path.Join(wbDir, "_rels", path.Base(wbPath)+".rels"), wbDir)
 	if err != nil {
-		return nil, nil, false, fmt.Errorf("reading workbook relationships: %w", err)
+		return nil, nil, nil, fmt.Errorf("reading workbook relationships: %w", err)
 	}
 	relByID := map[string]xRel{}
 	var sstPath, stylesPath string
@@ -151,20 +152,20 @@ func parse(data []byte) (wb *grid.Workbook, layouts map[string]*layout, stamped 
 		wb.Date1904 = wbx.Pr.Date1904 == "1" || wbx.Pr.Date1904 == "true"
 	}
 	stale := wbx.Calc != nil && truthy(wbx.Calc.FullCalcOnLoad)
-	if stale && p.stamped() {
-		stale, stamped = false, true
+	if stale {
+		stamped = p.stamped()
 	}
 
 	var sst []string
 	if sstPath != "" {
 		if sst, err = p.sharedStrings(sstPath); err != nil {
-			return nil, nil, false, fmt.Errorf("reading shared strings: %w", err)
+			return nil, nil, nil, fmt.Errorf("reading shared strings: %w", err)
 		}
 	}
 	var xfFmt []uint16 // cell style index → index into wb.Formats
 	if stylesPath != "" {
 		if xfFmt, err = p.styles(stylesPath, wb); err != nil {
-			return nil, nil, false, fmt.Errorf("reading styles: %w", err)
+			return nil, nil, nil, fmt.Errorf("reading styles: %w", err)
 		}
 	}
 
@@ -180,9 +181,15 @@ func parse(data []byte) (wb *grid.Workbook, layouts map[string]*layout, stamped 
 		sh.Hidden = s.State == "hidden" || s.State == "veryHidden"
 		lay := &layout{spills: map[[2]int]grid.Range{}}
 		layouts[s.Name] = lay
-		hasPending, err := p.worksheet(rel.Target, sh, lay, sst, xfFmt, stale)
+		old := func(int, int) bool { return true }
+		if !stale {
+			old = nil
+		} else if stamped != nil {
+			old = stamped.doubts(s.Name)
+		}
+		hasPending, err := p.worksheet(rel.Target, sh, lay, sst, xfFmt, old)
 		if err != nil {
-			return nil, nil, false, fmt.Errorf("reading sheet %q: %w", s.Name, err)
+			return nil, nil, nil, fmt.Errorf("reading sheet %q: %w", s.Name, err)
 		}
 		parts := p.sheetParts(rel.Target)
 		for _, t := range parts.tables {
@@ -230,6 +237,7 @@ func parse(data []byte) (wb *grid.Workbook, layouts map[string]*layout, stamped 
 	if pending {
 		wb.Resolver = &calc{wb: wb}
 	}
+	wb.Linked = p.linked()
 	return wb, layouts, stamped, nil
 }
 
@@ -451,7 +459,7 @@ type sharedFormula struct {
 
 // worksheet streams one sheet's XML into sh. It reports whether any formula
 // value is pending.
-func (p *pkg) worksheet(name string, sh *grid.Sheet, lay *layout, sst []string, xfFmt []uint16, stale bool) (bool, error) {
+func (p *pkg) worksheet(name string, sh *grid.Sheet, lay *layout, sst []string, xfFmt []uint16, stale func(row, col int) bool) (bool, error) {
 	r, err := p.open(name)
 	if err != nil {
 		return false, err
@@ -553,7 +561,7 @@ func (p *pkg) worksheet(name string, sh *grid.Sheet, lay *layout, sst []string, 
 					lay.cells = append(lay.cells, grid.Range{R1: row, C1: col, R2: row, C2: col})
 				}
 			}
-			if c.Formula != "" && stale {
+			if c.Formula != "" && stale != nil && stale(row, col) {
 				c.Pending = true
 			}
 			if c.Pending {

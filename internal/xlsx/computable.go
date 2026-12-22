@@ -20,8 +20,6 @@ func computableDepth(text string, rs *resolver, sheet string, depth int) (bool, 
 	}
 	d := formula.DepsOf(text)
 	switch {
-	case d.External:
-		return false, "it links to another workbook"
 	case d.Multi:
 		return false, "it reads several sheets at once, which the sheets calculator cannot"
 	case len(d.Tables) > 0:

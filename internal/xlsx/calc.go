@@ -85,6 +85,7 @@ func (c *calc) analyse() {
 		}
 		return grid.Cell{}, true
 	})
+	plan.keepLinked(list, rs, nil)
 	eng := engine.New(book)
 	eng.Date1904 = c.wb.Date1904
 	c.j = newJudge(eng, g, rs, ty, pending, plan, func(f *formulaAt) (grid.Cell, bool) {

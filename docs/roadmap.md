@@ -89,8 +89,8 @@ packages, in this order:
    files Excel calls corrupt.
 2. **Edits as Excel makes them:** the 5 left of the fuzzer's 14 bugs, each with
    Excel's result recorded (8 are fixed; `replace-loses-kind` is no bug).
-3. **The engine, everyday formulas** (85 cases), then what Excel refuses (75),
-   then the rest (120).
+3. **The engine's formulas:** done 2026-12-22. Two causes stay, on purpose; the
+   corpus has no formula wrong and 394 unknown, of 1,097.
 
 No longer parked: Excel is installed on the MacBook (Microsoft 365 Business
 Standard, Max's own tenant). What needs a person's click in the pack is still

@@ -23,8 +23,11 @@ func TestDepsOf(t *testing.T) {
 		{f: "LET(x,B2,y,C2,x*y+Tax)", refs: []string{"!B2", "!C2"}, names: []string{"Tax"}},
 		{f: "_xlfn.LET(_xlpm.x,B2,_xlpm.x*2)", refs: []string{"!B2"}},
 		{f: "Double(B2)", refs: []string{"!B2"}, names: []string{"Double"}},
-		{f: "[1]Rates!B2*2", refs: []string{"Rates!B2"}, external: true},
-		{f: "'[Book.xlsx]Rates'!B2+A1", refs: []string{"[Book.xlsx]Rates!B2", "!A1"}, external: true},
+		{f: "[1]Rates!B2*2", external: true},
+		{f: "'[Book.xlsx]Rates'!B2+A1", refs: []string{"!A1"}, external: true},
+		{f: "[1]Rates!$B$2:$B$9*Rate", names: []string{"Rate"}, external: true},
+		{f: "[1]Rates!Euro+[1]!Euro", external: true}, // names of the other workbook
+		{f: "SUM([1]!Sales[Units],[1]!Sales[[#This Row],[Units]],Sales[Price])", tables: []string{"Sales"}, external: true},
 		{f: "SUM(Jan:Dec!B2)", refs: []string{"!JAN1:JAN1048576", "Dec!B2"}, volatile: true}, // volatile covers it
 		{f: "IF(A1,#N/A,#DIV/0!)&#NAME?", refs: []string{"!A1"}},
 		{f: "TRUE+1.5E+3+FALSE", refs: nil},

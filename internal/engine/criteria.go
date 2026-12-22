@@ -11,15 +11,22 @@ import (
 // reads as a number is matched as that number; a blank criterion matches
 // blank cells.
 type criterion struct {
-	op    string // = <> < > <= >=
-	kind  Kind   // Number, Text, Bool, Error, or Empty for "" / "<>"
-	num   float64
-	text  string // folded
-	wild  bool
-	exact Value // a value given as the criterion (not text)
+	op   string // = <> < > <= >=
+	kind Kind   // Number, Text, Bool, Error, or Empty for "" / "<>"
+	num  float64
+	text string // folded
+	wild bool
+	// nothing: "=" alone, which a formula's "" does not meet.
+	nothing bool
+	exact   Value // a value given as the criterion (not text)
 	// unknown, when set, receives a cell's text whose match depends on
 	// Excel's language setting.
 	unknown *string
+	// unordered, when set, receives a cell's text and the criterion's where
+	// Excel's systems order the two apart (">co-op").
+	unordered *[2]string
+	// texts orders text.
+	texts *textOrder
 	// why says why the criterion itself is unknown: a date written as
 	// text, which Excel reads by its language setting.
 	why string
@@ -65,7 +72,8 @@ func parseCriterionOf(v Value) criterion {
 		}
 	}
 	if s == "" {
-		return criterion{op: op, kind: Empty}
+		// "=" finds cells that hold nothing, "" those holding "" too.
+		return criterion{op: op, kind: Empty, nothing: op == "=" && v.Str != ""}
 	}
 	if n, ok := universalNumberOf(strings.TrimSpace(s), false); ok {
 		return criterion{op: op, kind: Number, num: n, text: foldCase(s)}
@@ -106,7 +114,7 @@ func (cr criterion) match(v Value) bool {
 		blank := v.Kind == Empty || v.Kind == Text && v.Str == ""
 		switch cr.op {
 		case "=":
-			return blank
+			return blank && !(cr.nothing && v.Kind == Text)
 		case "<>":
 			return v.Kind != Empty
 		}
@@ -171,7 +179,11 @@ func (cr criterion) match(v Value) bool {
 		}
 		return t != cr.text
 	}
-	return cmpOp(cr.op, strings.Compare(t, cr.text))
+	r, sure := cr.texts.compareText(v.Str, cr.text)
+	if sure != certain && cr.unordered != nil {
+		*cr.unordered = [2]string{v.Str, cr.text}
+	}
+	return cmpOp(cr.op, r)
 }
 
 func cmpOp(op string, r int) bool {
@@ -191,7 +203,9 @@ func cmpOp(op string, r int) bool {
 }
 
 // wildMatch matches text against a pattern with * (any run), ? (one
-// character) and ~ (the next character as itself); both folded.
+// character) and ~ (the next *, ? or ~ as itself; else a ~ like any other,
+// as COUNTIF takes it: MATCH and SEARCH drop it first, see dropTildes).
+// Both are folded.
 func wildMatch(pattern, text string) bool {
 	p, t := []rune(pattern), []rune(text)
 	var match func(i, j int) bool
@@ -218,6 +232,39 @@ func wildMatch(pattern, text string) bool {
 		return r
 	}
 	return match(0, 0)
+}
+
+// dropTildes takes out each ~ that escapes no *, ? or ~: MATCH and SEARCH
+// pass over it, so SEARCH("~b","a~b") is 3, MATCH("a~",{"a","a~"},0) is 1
+// and SEARCH("~","a~b"), for nothing, is 1. COUNTIF does not: "~apple"
+// counts no "apple".
+func dropTildes(pattern string) string {
+	if !strings.Contains(pattern, "~") {
+		return pattern
+	}
+	var b strings.Builder
+	for i := 0; i < len(pattern); i++ {
+		if pattern[i] == '~' {
+			if i+1 == len(pattern) || !strings.ContainsRune("*?~", rune(pattern[i+1])) {
+				continue
+			}
+			b.WriteByte('~')
+			i++
+		}
+		b.WriteByte(pattern[i])
+	}
+	return b.String()
+}
+
+// ifsExact is ifs for the functions that want a target as large as their
+// ranges: SUMIFS(A1:A8,Q1:Q7,"East") is #VALUE!, where SUMIF stretches.
+func ifsExact(c *ctx, op string, target Value, ranges, crits []Value) Value {
+	if target.Kind == Ref && ranges[0].Kind == Ref {
+		if a, b := target.Ref.Areas[0], ranges[0].Ref.Areas[0]; a.Rows() != b.Rows() || a.Cols() != b.Cols() {
+			return errv(ErrValue)
+		}
+	}
+	return ifs(c, op, target, ranges, crits)
 }
 
 // ifs is the engine of the conditional aggregates: op over target's cells
@@ -260,10 +307,14 @@ func ifs(c *ctx, op string, target Value, ranges, crits []Value) Value {
 	rows = min(rows, shape.Rows())
 	run := func(cs []criterion) Value {
 		var unknown string
+		var unordered [2]string
 		for k := range cs {
-			cs[k].unknown = &unknown
+			cs[k].unknown, cs[k].unordered, cs[k].texts = &unknown, &unordered, &c.e.texts
 		}
 		defer func() {
+			if unordered[1] != "" {
+				c.fail(languageOrder(unordered[0], unordered[1]))
+			}
 			if unknown != "" {
 				c.fail(unsupported("it compares " + strconv.Quote(unknown) + " with a number, which depends on Excel's language setting"))
 			}

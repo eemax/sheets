@@ -8,9 +8,9 @@ import (
 	"github.com/eemax/sheets/internal/grid"
 )
 
-// Translations of formulas into forms a calculator without table
-// references or LET can evaluate, with the same result. They are for
-// calculating only; files keep the formulas as written.
+// Translation of formulas into a form a calculator without table references
+// can evaluate, with the same result. It is for calculating only; files keep
+// the formulas as written.
 
 // Table is an Excel table as structured references see it.
 type Table struct {
@@ -26,8 +26,9 @@ type Table struct {
 // (row, col) of sheet with the cells they stand for. ok is false when one
 // cannot be read, or stands for several cells where a plain range would
 // not mean the same (a column used in arithmetic, which Excel 365
-// spills).
-func ExpandTables(f, sheet string, row, col int, tables []Table) (out string, ok bool) {
+// spills). In an array formula (array) it does: both are every cell, as in
+// {=MAX(IF(Sales[Name]=D4,Sales[Date],0))}.
+func ExpandTables(f, sheet string, row, col int, tables []Table, array bool) (out string, ok bool) {
 	find := func(name string) *Table {
 		for i := range tables {
 			if strings.EqualFold(tables[i].Name, name) {
@@ -41,20 +42,21 @@ func ExpandTables(f, sheet string, row, col int, tables []Table) (out string, ok
 	ts := lex(f)
 	for i := 0; i < len(ts); i++ {
 		t := ts[i]
+		if end, other := otherBook(ts, i); other {
+			b.WriteString(join(ts[i : end+1])) // [1]Sheet!A1, [1]!Sales[Units]: another workbook
+			i = end
+			continue
+		}
 		var tbl *Table
 		var spec string
 		switch {
 		case t.word && !t.call && i+1 < len(ts) && strings.HasPrefix(ts[i+1].text, "[") && (i == 0 || ts[i-1].text != "!"):
 			if tbl = find(bare(t.text)); tbl == nil {
-				return f, false // a link to another workbook, or an unknown table
+				return f, false // an unknown table
 			}
 			spec = ts[i+1].text
 			i++
 		case strings.HasPrefix(t.text, "["):
-			if i+2 < len(ts) && ts[i+1].word && ts[i+2].text == "!" {
-				b.WriteString(t.text) // [1]Sheet!A1: another workbook
-				continue
-			}
 			for k := range tables {
 				if strings.EqualFold(tables[k].Sheet, sheet) && tables[k].Ref.Contains(row, col) {
 					tbl = &tables[k]
@@ -74,7 +76,7 @@ func ExpandTables(f, sheet string, row, col int, tables []Table) (out string, ok
 		if err != nil {
 			return f, false
 		}
-		if rg.Rows() > 1 || rg.Cols() > 1 {
+		if !array && (rg.Rows() > 1 || rg.Cols() > 1) {
 			// A range: the same only as a whole argument of a function.
 			prev, next := lastNonSpace(b.String()), ""
 			for k := i + 1; k < len(ts); k++ {
@@ -308,84 +310,4 @@ func specItems(s string) ([]string, error) {
 		}
 	}
 	return out, nil
-}
-
-// InlineLet rewrites LET(name, value, ..., body) as body with each name
-// replaced by its value, innermost LET first. ok is false where that
-// would change the result: a value calling a volatile function (computed
-// once by LET, each time when inlined), or a LAMBDA anywhere.
-func InlineLet(f string) (string, bool) {
-	for _, t := range lex(f) {
-		if n := strings.ToUpper(bare(t.text)); t.call && lambdaFamily[n] && n != "LET" {
-			return f, false
-		}
-	}
-	for range 64 {
-		ts := lex(f)
-		at := -1
-		for i, t := range ts {
-			if t.call && strings.EqualFold(bare(t.text), "LET") {
-				at = i // the last one: nothing after it is an outer LET
-			}
-		}
-		if at < 0 {
-			return f, true
-		}
-		// The innermost: no LET among its arguments, as the last one.
-		args := topLevelArgs(ts, at+1)
-		if len(args) < 3 || len(args)%2 == 0 {
-			return f, false
-		}
-		names := map[string]string{} // upper-cased name → value text
-		for k := 0; k+1 < len(args); k += 2 {
-			if len(args[k]) != 1 || !args[k][0].word {
-				return f, false
-			}
-			value := substitute(args[k+1], names)
-			if d := DepsOf(value); d.Volatile {
-				return f, false
-			}
-			names[strings.ToUpper(bare(args[k][0].text))] = "(" + value + ")"
-		}
-		body := "(" + substitute(args[len(args)-1], names) + ")"
-		// Replace from the LET name to its closing parenthesis.
-		end := closeParen(ts, at+1)
-		if end < 0 {
-			return f, false
-		}
-		f = join(ts[:at]) + body + join(ts[end+1:])
-	}
-	return f, false
-}
-
-// substitute writes tokens with each word naming a LET variable replaced.
-func substitute(ts []token, names map[string]string) string {
-	var b strings.Builder
-	for i, t := range ts {
-		if t.word && !t.call && (i == 0 || ts[i-1].text != "!") && (i+1 >= len(ts) || ts[i+1].text != "!" && !strings.HasPrefix(ts[i+1].text, "[")) {
-			if v, ok := names[strings.ToUpper(bare(t.text))]; ok {
-				b.WriteString(v)
-				continue
-			}
-		}
-		b.WriteString(t.text)
-	}
-	return b.String()
-}
-
-// closeParen returns the index of the parenthesis closing the one at
-// ts[open], or -1.
-func closeParen(ts []token, open int) int {
-	depth := 0
-	for i := open; i < len(ts); i++ {
-		switch ts[i].text {
-		case "(":
-			depth++
-		case ")":
-			if depth--; depth == 0 {
-				return i
-			}
-		}
-	}
-	return -1
 }

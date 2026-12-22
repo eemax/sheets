@@ -40,6 +40,8 @@ type patches struct {
 	results map[string]map[string]grid.Cell
 	// stamp vouches for the stored results (see stamp.go).
 	stamp bool
+	// unsure are the results it does not vouch for (see unsureText).
+	unsure string
 	// touched are the cells whose values changed, by lower-cased sheet;
 	// charts drawing them lose their cached copy of the data.
 	touched map[string][][2]int
@@ -200,7 +202,7 @@ func writeWorkbook(f *excelize.File) (*bytes.Buffer, error) {
 //     which excelize cannot set.
 func serialize(f *excelize.File, pt *patches) ([]byte, error) {
 	if pt != nil && pt.stamp {
-		if err := f.SetCustomProps(excelize.CustomProperty{Name: stampName, Value: "v1 " + stampPlaceholder}); err != nil {
+		if err := f.SetCustomProps(excelize.CustomProperty{Name: stampName, Value: strings.TrimSpace("v1 " + stampPlaceholder + " " + pt.unsure)}); err != nil {
 			return nil, err
 		}
 	}

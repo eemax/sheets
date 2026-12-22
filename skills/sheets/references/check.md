@@ -22,9 +22,9 @@
   - `missing-result` and `stale-result` (errors): results `--fix` would
     store, with an example;
   - `unknown-result` (warning): formulas whose results sheets cannot know,
-    grouped by why (a function the calculator lacks, a link to another
-    workbook, a circular reference, a formula they read); Excel computes
-    them on open;
+    grouped by why (a function the calculator lacks, cells of another
+    workbook the file keeps no values of, a circular reference, a formula
+    they read); Excel computes them on open;
   - `calc-differs` (note): results Excel stored that the sheets
     calculator does not agree with; Excel's are kept;
   - everything `lint` finds, formula errors and missing prefixes included.
@@ -34,8 +34,8 @@
   prefixes, as one change (`undo` takes it back), and lists what it
   changed, then what is left. A result Excel stored is never replaced, and
   nothing but results and prefixes changes; a stale result sheets cannot
-  recompute (a link to another workbook among them) is removed rather
-  than vouched for. An array formula over several cells, entered with
+  recompute is removed rather than vouched for, but for one that reads
+  another workbook: that stays in the file, as unknown. An array formula over several cells, entered with
   Ctrl+Shift+Enter or spilling, gets every cell of its result; one in a
   single cell whose result is larger stays unknown (Excel shows its first
   value, or spills it if it was a dynamic array whose mark openpyxl
@@ -159,7 +159,7 @@
     whose number format is not their column's, a run at a time, and new
     rows that look like the header;
   - `unknown`: values sheets cannot compare, with why (a function the
-    calculator lacks, INDIRECT or OFFSET, a link to another workbook, a
+    calculator lacks, INDIRECT or OFFSET, another workbook's cells, a
     value from outside the workbook such as RTD, WEBSERVICE, STOCKHISTORY
     or the CUBE functions, or a formula reading one of them): never called
     unexplained. Also a value that moved only because one version stores

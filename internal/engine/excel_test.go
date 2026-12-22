@@ -40,9 +40,6 @@ func (b *excelBook) Cell(sheet string, row, col int) (Value, string) {
 			kind = excel.Dynamic
 		}
 		text := excel.Unfold(c.Formula, kind)
-		if t, ok := formula.InlineLet(text); ok && strings.Contains(strings.ToUpper(text), "LET(") {
-			text = t // as sheets gives the engine LET
-		}
 		return Value{}, formula.FromFile(formula.ToFile(text))
 	}
 	return Value{}, ""

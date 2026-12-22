@@ -313,6 +313,9 @@ type Workbook struct {
 	// Resolver computes values of Pending formula cells. Nil when the
 	// format cannot evaluate formulas.
 	Resolver Resolver
+	// Linked gives the values the file keeps of the workbooks its formulas
+	// link to; nil when it links to none.
+	Linked Linked
 	// resolved are the results the file held for cells Value worked out,
 	// where it held one (see AsRead).
 	resolved map[cellAt]Cell
@@ -322,6 +325,17 @@ type Workbook struct {
 type cellAt struct {
 	s        *Sheet
 	row, col int
+}
+
+// Linked are the values a file keeps of other workbooks. book is the number
+// formulas give one: 1 for [1]Sheet!A1.
+type Linked interface {
+	// ExternalCell gives the value kept of a cell; kept is false when there
+	// is none.
+	ExternalCell(book int, sheet string, row, col int) (c Cell, kept bool)
+	// ExternalExtent bounds the cells kept of a sheet; ok is false when the
+	// linked workbook is not known, or has no such sheet.
+	ExternalExtent(book int, sheet string) (rows, cols int, ok bool)
 }
 
 // Resolver evaluates formulas.

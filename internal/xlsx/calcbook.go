@@ -17,6 +17,14 @@ type gridBook struct {
 	blocked map[cellKey]bool
 }
 
+func (b *gridBook) ExternalCell(book int, sheet string, row, col int) (engine.Value, bool) {
+	return keptValues{b.wb.Linked}.ExternalCell(book, sheet, row, col)
+}
+
+func (b *gridBook) ExternalExtent(book int, sheet string) (int, int, bool) {
+	return keptValues{b.wb.Linked}.ExternalExtent(book, sheet)
+}
+
 func (b *gridBook) sheet(name string) *grid.Sheet {
 	if s := b.wb.Sheet(name); s != nil {
 		return s

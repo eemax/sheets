@@ -747,6 +747,9 @@ func (e *Editor) sheetEdit(from, to string, copy bool, rewrite func(string) stri
 func movedResult(rs *resolver, sheet string, row, col int, text, target string, hit func(grid.Range) bool) bool {
 	d := formula.DepsOf(text)
 	refs, ok := rs.ranges(sheet, row, col, d, 0)
+	if !ok && rs.linked(text, sheet) {
+		d, refs, ok = rs.linkedReads(&formulaAt{sheet: sheet, row: row, col: col, text: text})
+	}
 	if !ok {
 		return true
 	}

@@ -82,6 +82,8 @@ within 1 part in 10^12 ("close", counted apart); everything else exactly.
 - **A formula:** a line in `internal/engine/testdata/excel/cases/<family>.txt`
   (`=` plain, `~=` a dynamic array; its data is `data.txt`), then steps 2, 3, 6.
   Every function the engine registers needs a case, or a test fails.
+  A plain formula's row counts: `D!A1:A8` where one value goes is the cell of
+  that row, so list lines 1 to 8 answer otherwise than the rest.
 - **An edit:** a file in `internal/cli/testdata/excel-edits/cases/`, the edit
   written as AppleScript (`excel:`) and as sheets' commands (`sheets:`), then
   `record-edits <name>`. `repeat: 60` runs sheets that often, for an edit whose
@@ -89,6 +91,12 @@ within 1 part in 10^12 ("close", counted apart); everything else exactly.
 
 ## Traps
 
+- **Desktop Excel is one program for every session on this Mac.** While several
+  runs ask it, take `~/sheets-evals/excel/desktop.lock` with `mkdir` (it fails
+  when taken), write your run's name into it, and remove it right after.
+- **Never put an ask under `timeout`,** nor kill one midway: on 2026-12-22 one was
+  killed, and Excel then answered no call from anyone until it was restarted. The
+  list held `=REPT("",2147483647)` too, the other suspect. Neither was tested.
 - **One formula Excel cannot load spoils the whole case workbook** ("corrupt").
   `check-cases` finds it by halving.
 - **Desktop Excel can open a file for minutes** (whole columns in array

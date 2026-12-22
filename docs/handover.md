@@ -38,7 +38,7 @@ taught.
   eval C: the verdict stands
   ([excel-spreadsheetbench.md](../evals/results/excel-spreadsheetbench.md)).
   **Next: its findings** ([excel-findings.md](excel-findings.md)), files Excel
-  calls corrupt first. A fix removes its lines from
+  calls corrupt first; the engine's are done (part 3). A fix removes its lines from
   `internal/engine/testdata/excel/known.txt` or
   `internal/cli/testdata/excel-edits/known.txt`; the tests insist.
 - **Waiting on Max:** the gate.

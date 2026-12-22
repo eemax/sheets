@@ -24,7 +24,7 @@ type Call struct {
 
 // Calls lists the function calls of a formula, outermost first.
 func Calls(text string) ([]Call, error) {
-	n, err := Parse(text)
+	n, err := parseOwn(text)
 	if err != nil {
 		return nil, err
 	}
@@ -50,7 +50,7 @@ func Calls(text string) ([]Call, error) {
 
 // Reference tells whether a formula is a reference alone (=Budget!N9).
 func Reference(text string) (RefArg, bool) {
-	n, err := Parse(text)
+	n, err := parseOwn(text)
 	if err != nil {
 		return RefArg{}, false
 	}
@@ -141,7 +141,7 @@ func refArg(n *node) (RefArg, bool) {
 // only when a function takes them whole: as a result they mean the cell
 // in the formula's row, as written for older Excel.
 func ArrayUse(text string) (array, spills bool) {
-	n, err := Parse(text)
+	n, err := parseOwn(text)
 	if err != nil {
 		return false, false
 	}

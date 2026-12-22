@@ -73,20 +73,18 @@ const (
 
 var errorCodes = []string{ErrNull, ErrDiv0, ErrValue, ErrRef, ErrName, ErrNum, ErrNA, "#GETTING_DATA", ErrSpill, ErrCalc}
 
-func num(n float64) Value { return Value{Kind: Number, Num: n} }
-func str(s string) Value  { return Value{Kind: Text, Str: s} }
+// num is a number; one too large to hold is #NUM!, as everywhere in Excel.
+func num(n float64) Value {
+	if math.IsNaN(n) || math.IsInf(n, 0) {
+		return errv(ErrNum)
+	}
+	return Value{Kind: Number, Num: n}
+}
+func str(s string) Value { return Value{Kind: Text, Str: s} }
 func boolean(b bool) Value {
 	return Value{Kind: Bool, Bool: b}
 }
 func errv(code string) Value { return Value{Kind: Error, Str: code} }
-
-// numOrErr is a number, or #NUM! when it is not finite, as Excel gives.
-func numOrErr(n float64) Value {
-	if math.IsNaN(n) || math.IsInf(n, 0) {
-		return errv(ErrNum)
-	}
-	return num(n)
-}
 
 func newArr(rows, cols int) *Arr { return &Arr{Rows: rows, Cols: cols, V: make([]Value, rows*cols)} }
 
@@ -110,7 +108,7 @@ func toNumber(v Value) (float64, *Value) {
 		}
 		return 0, nil
 	case Text:
-		n, ok, dependent := readNumber(v.Str)
+		n, ok, dependent := valueText(v.Str)
 		switch {
 		case dependent:
 			e := languageDependent(v.Str)
@@ -214,8 +212,8 @@ func plainNumber(t string) (float64, bool) {
 	if strings.Count(mant, ".") > 1 || mant == "." {
 		return 0, false
 	}
-	n, err := strconv.ParseFloat(mant+exp, 64)
-	if err != nil {
+	n, err := typedNumber(mant + exp)
+	if err != nil || n == 0 && strings.Trim(mant, "0.") != "" { // "1E-310" is no number
 		return 0, false
 	}
 	return n, true
@@ -242,62 +240,48 @@ func toText(v Value) (string, *Value) {
 	return "", &e
 }
 
-// NumberText writes a number as Excel's General format does when a
-// formula turns it into text: up to 15 significant digits, no trailing
-// zeros, scientific notation for very large or small magnitudes.
+// NumberText writes a number as Excel does when a formula turns it into
+// text (&, CONCAT, LEN): in its 15 digits, written out while that takes no
+// more than 20 characters, the point counted and the minus not; else with
+// an exponent. 1E-10&"" is 0.0000000001 and 1E+19&"" 10000000000000000000,
+// but 1E+20&"" is 1E+20 and 1/30000&"" 3.33333333333333E-05. A General
+// cell, and TEXT, write 11 characters: GeneralText.
 func NumberText(n float64) string {
-	if n == 0 {
-		return "0"
-	}
 	if math.IsInf(n, 0) || math.IsNaN(n) {
 		return ErrNum
 	}
-	// Round to 15 significant digits first, as Excel stores no more.
-	s := strconv.FormatFloat(n, 'e', 14, 64)
-	mant, expPart, _ := strings.Cut(s, "e")
-	exp, _ := strconv.Atoi(expPart)
-	neg := strings.HasPrefix(mant, "-")
-	mant = strings.TrimPrefix(mant, "-")
-	digits := strings.TrimRight(strings.Replace(mant, ".", "", 1), "0")
-	if digits == "" {
+	d := decimalOf(n)
+	if d.digits == "" {
 		return "0"
 	}
 	sign := ""
-	if neg {
+	if n < 0 {
 		sign = "-"
 	}
-	if exp >= 15 || exp < -9 {
-		m := digits[:1]
-		if len(digits) > 1 {
-			m += "." + digits[1:]
-		}
-		es := "+"
-		if exp < 0 {
-			es, exp = "-", -exp
-		}
-		e := strconv.Itoa(exp)
-		if len(e) < 2 {
-			e = "0" + e
-		}
-		return sign + m + "E" + es + e
+	size := len(d.digits)
+	switch {
+	case d.exp <= 0:
+		size += 2 - d.exp // "0." and the zeros after it
+	case d.exp < size:
+		size++ // the point
+	default:
+		size = d.exp
 	}
-	var b strings.Builder
-	b.WriteString(sign)
-	if exp < 0 {
-		b.WriteString("0.")
-		b.WriteString(strings.Repeat("0", -exp-1))
-		b.WriteString(digits)
-		return b.String()
+	if size > 20 {
+		m := d.digits[:1]
+		if len(d.digits) > 1 {
+			m += "." + d.digits[1:]
+		}
+		return sign + m + exponentText(d.exp-1)
 	}
-	if len(digits) <= exp+1 {
-		b.WriteString(digits)
-		b.WriteString(strings.Repeat("0", exp+1-len(digits)))
-		return b.String()
+	whole, frac := d.round(max(len(d.digits)-d.exp, 0))
+	if whole == "" {
+		whole = "0"
 	}
-	b.WriteString(digits[:exp+1])
-	b.WriteByte('.')
-	b.WriteString(digits[exp+1:])
-	return b.String()
+	if frac != "" {
+		whole += "." + frac
+	}
+	return sign + whole
 }
 
 // toBool coerces a scalar to a logical value.
@@ -326,37 +310,28 @@ func toBool(v Value) (bool, *Value) {
 }
 
 // compare orders two scalars as Excel's comparison operators do: numbers
-// before text before logical values; text without regard to case; a blank
+// before text before logical values; text by the language's order, without
+// regard to case (see compareText, which says how certain that is); a blank
 // equal to 0, "" or FALSE. It returns -1, 0 or 1.
-func compare(a, b Value) int {
+func (o *textOrder) compare(a, b Value) (int, certainty) {
 	if a.Kind == Empty {
 		a = blankLike(b)
 	}
 	if b.Kind == Empty {
 		b = blankLike(a)
 	}
-	ra, rb := typeRank(a.Kind), typeRank(b.Kind)
-	if ra != rb {
-		if ra < rb {
-			return -1
-		}
-		return 1
+	if ra, rb := typeRank(a.Kind), typeRank(b.Kind); ra != rb {
+		return sign(ra - rb), certain
 	}
 	switch a.Kind {
 	case Number:
-		return cmpFloat(a.Num, b.Num)
+		return cmpFloat(a.Num, b.Num), certain
 	case Text:
-		return cmpText(a.Str, b.Str)
+		return o.compareText(a.Str, b.Str)
 	case Bool:
-		switch {
-		case a.Bool == b.Bool:
-			return 0
-		case !a.Bool:
-			return -1
-		}
-		return 1
+		return sign(int(b2f(a.Bool)) - int(b2f(b.Bool))), certain
 	}
-	return 0
+	return 0, certain
 }
 
 // cmpFloat compares numbers as Excel does, to 15 significant digits.
@@ -373,12 +348,9 @@ func cmpFloat(a, b float64) int {
 	return 1
 }
 
-func cmpText(a, b string) int {
-	return strings.Compare(foldCase(a), foldCase(b))
-}
-
-// foldCase folds text for comparison without regard to case.
-func foldCase(s string) string { return strings.ToLower(s) }
+// foldCase folds text for comparison without regard to case. The two small
+// sigmas are one letter: MATCH("Σ",{"ς"},0) is 1.
+func foldCase(s string) string { return strings.ReplaceAll(strings.ToLower(s), "ς", "σ") }
 
 func blankLike(o Value) Value {
 	switch o.Kind {
@@ -461,7 +433,10 @@ func universalNumberOf(t string, count bool) (float64, bool) {
 		}
 	}
 	if digits != "" && strings.Trim(digits, "0123456789") == "" {
-		n, err := strconv.ParseFloat(body, 64)
+		n, err := typedNumber(body)
+		if err == nil && n == 0 && strings.Trim(digits, "0") != "" {
+			return 0, false // "1E-310"
+		}
 		if err == nil {
 			if neg {
 				n = -n

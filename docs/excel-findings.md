@@ -6,19 +6,22 @@ with a formula or a command that shows it and a package that would fix it.
 The tests hold sheets to Excel's answers, with today's differences listed by
 the names on this page. **Six of the edit bugs were fixed the same day** (the
 bugs run, on main): both Excels open what sheets saves for each now, with
-every cell as Excel has it but one, a table header (part 2). Nothing else here is
-fixed yet.
+every cell as Excel has it but one, a table header (part 2). **The formulas were
+fixed the same day too** (the engine run, part 3): of 42 causes, two stay, both
+on purpose.
 
 | Asked | Excel answered | sheets agrees | sheets says unknown | differs |
 |---|---|---|---|---|
-| **2,708 formulas**, all 247 functions the engine has | desktop, and the web | 2,336 (86.3%) | 79 (2.9%) | **293 (10.8%)**, 42 causes |
-| **400 SpreadsheetBench workbooks**, 41,269 formulas | the web | 40,047 (97.0%; one of them close) | 1,097 (2.7%) | **24**: 18 from one cause, `blank-in-arrays`; in the other 6 desktop Excel agrees with sheets |
+| **8,295 formulas**, all 247 functions the engine has | desktop, and the web | 8,034 (96.9%) | 244 (2.9%) | **17 (0.2%)**, 2 causes, documented in part 3 |
+| the first 2,708 of them, before the engine run | | 2,336 (86.3%) | 79 (2.9%) | 293 (10.8%), 42 causes |
+| **400 SpreadsheetBench workbooks**, 41,269 formulas | the web | 40,768 (98.8%; one of them close) | 394 (1.0%) | **6**, in one workbook, where desktop Excel agrees with sheets |
+| the same, before the engine run | | 40,047 (97.0%) | 1,097 (2.7%) | 24: 18 from one cause, `blank-in-arrays`, and those 6 |
 | **31 files of the check pack** | desktop, and the web | every formula Excel computed, but one unknown | 1 | **2 files Excel calls corrupt** |
 | **14 known edit bugs** | desktop | – | – | **13 are bugs, 1 is not**; 6 of the 13 are fixed |
 
-(The corpus's other 101 formulas read the clock or random numbers.) The 2,708
+(The corpus's other 101 formulas read the clock or random numbers.) The listed
 formulas are chosen to be hard: limits, blanks, errors, odd arguments. The
-corpus is what people write: there sheets is wrong in 1 workbook of 400.
+corpus is what people write: there sheets is wrong in no workbook of 400.
 
 - **Sources.** Desktop: Excel for Mac 16.118 (build 1214), macOS language
   en-US, region Sweden, with `.` and `,` as separators and `$`. Web: Excel for
@@ -27,7 +30,7 @@ corpus is what people write: there sheets is wrong in 1 workbook of 400.
   and no Windows Excel was asked.
 - **Same** means: errors as errors, text to the letter, every cell of a spill,
   numbers at the 15 digits Excel shows. Numbers within 1 part in 10^12 count as
-  close (19 through sheets' files, 1 in the corpus).
+  close.
 - **To try a formula below** (some read the lists' data, sheet D), from the
   repo's root:
 
@@ -119,187 +122,136 @@ list and `excel-edits/known.txt` shrinking together.
 
 ## 3. Formulas
 
-293 differences, by cause. Each line is a name in
-`internal/engine/testdata/excel/known.txt`; "Cases" counts its formulas there.
-Unless it says otherwise, each is a bug of sheets'. In the formulas, `~=` is a
-dynamic array and `=` a plain formula, as the case lists write them.
+The first asking (2,708 formulas) found 293 differences of 42 causes. The engine
+run of 2026-12-22 took them one by one and asked 5,587 more formulas: the engine
+as it was got 2,131 of the 8,295 wrong. Every new case is in the lists, but
+only those asked **blind**, before the engine was changed for them, measure
+anything:
 
-### Wrong value or text, in formulas people write
+| Asked blind | Wrong at first asking |
+|---|---|
+| 191 ordinary formulas | 0 (8 unknown) |
+| 169 hard ones, with only the core rules in | 24 |
+| 2,040 made at random, functions, ranges and arrays within each other (`cases/blind.txt`), in five batches of 300 to 450 | 5, 5, 6, 2 and 2 |
 
-| Finding | Cases | What differs | Formula | Excel | sheets |
-|---|---|---|---|---|---|
-| **blank-in-arrays** | 10 | A blank cell sorts last, is a value of its own in UNIQUE, matches only a blank in XLOOKUP and XMATCH, and stays blank through IFERROR; sheets takes it as 0. So a sorted list of a range with empty rows below it starts with 0. This is the corpus's one wrong workbook (1_59884: Sheet1!G2, and 17 cells that follow it), confirmed on desktop | `~=SORT(UNIQUE(D!A1:A12))` | `{1;2;3;4;5;6;9;0}` | `{0;1;2;3;4;5;6;9}` |
-| | | | `~=SORT(D!B1:B8)` | `{-2.5;0;10;"7";"apple";FALSE;TRUE;0}` | `{-2.5;0;0;10;"7";"apple";FALSE;TRUE}` |
-| | | | `=XMATCH(D!D1,D!B1:B8)` | `4` | `8` |
-| | | | `=IFERROR(D!D1,"none")&"\|"` | `"\|"` | `"0\|"` |
-| **omitted-argument** | 17 | An argument left empty after a comma counts as 0 (or FALSE, or "") in Excel; sheets skips it or takes the default | `=AVERAGE(,4)` | `2` | `4` |
-| | | | `=MIN(5,)` | `0` | `5` |
-| | | | `=NPV(0.1,100,,100)` | `166.04057099924864` | `173.55371900826447` |
-| | | | `=LEFT("abc",)` | `""` | `"a"` |
-| **near-zero** | 8 | Excel turns a tiny remainder into 0 only when the subtraction is the formula's last step; in parentheses, or followed by another step, it stays. sheets makes it 0 everywhere | `=(0.1+0.2-0.3)=0` | `FALSE` | `TRUE` |
-| | | | `=(1.1-1-0.1)` | `8.326672684688674E-17` | `0` |
-| **mod** | 9 | MOD: Excel computes n-d*INT(n/d) on the binary numbers, so MOD(6.3,2.1) is not 0; for a number far above its divisor it gives #NUM!, where sheets gives noise | `=MOD(6.3,2.1)` | `2.0999999999999996` | `0` |
-| | | | `=MOD(1E+20,3)` | `#NUM!` | `102400` |
-| **collation** | 9 | Order of text: Excel puts é beside e, ß with ss, and symbols before digits; sheets puts accented letters after z | `="é"<"f"` | `TRUE` | `FALSE` |
-| | | | `="ß"="ss"` | `TRUE` | `FALSE` |
-| | | | `~=SORT({"é";"e";"f";"E";"É";"z"})` | `{"e";"E";"é";"É";"f";"z"}` | `{"e";"E";"f";"z";"é";"É"}` |
-| **rank-ties** | 3 | RANK.AVG gives ties their mean rank; sheets gives the top one, as RANK.EQ does | `=RANK.AVG(5,D!P1:P8)` | `4.5` | `4` |
-| **number-to-text** | 7 | A number joined to text (&, CONCAT, FIXED) has at most 15 digits, written out up to 20 characters; sheets switches to E notation as a General cell does | `=1E-10&""` | `"0.0000000001"` | `"1E-10"` |
-| | | | `=D!H4&"/"&D!H7&"/"&D!H8` | `"0.0000000001/1000000000000000/1E+300"` | `"1E-10/1E+15/1E+300"` |
-| | | | `=TEXT(123456789012345678,"#,##0")` | `"123,456,789,012,345,000"` | `"123,456,789,012,346,000"` |
-| **format-negative** | 5 | TEXT of a negative number with General, or with a fraction, doubles the minus | `=TEXT(-1/3,"General")` | `"-0.333333333"` | `"--0.333333333333333"` |
-| | | | `=TEXT(-1.25,"# ?/?")` | `"-1 1/4"` | `"--1 1/4"` |
-| | | | `~=TEXT(D!H1:H8,"General")` | `{"-5";"-1.5";"0";"1E-10";"0.1";"2.5";"1E+15";"1E+300"}` | `{"--5";"--1.5";"0";"1E-10";"0.1";"2.5";"1E+15";"1E+300"}` |
-| **format-fractions** | 9 | TEXT with fraction formats: a fixed denominator is reduced, and the padding is lost | `=TEXT(1.25,"# ??/16")` | `"1  4/16"` | `"1 1/4"` |
-| | | | `=TEXT(0.3,"# ?/8")` | `" 2/8"` | `"2/7"` |
-| | | | `=TEXT(1.5,"# ?/100")` | `"1 50/100"` | `"1 1/2"` |
-| **text-length** | 8 | Excel counts UTF-16 units: an emoji is 2 characters or more in LEN, LEFT, MID, FIND, SEARCH and REPLACE | `=LEN("😀")` | `2` | `1` |
-| | | | `=FIND("b","😀b")` | `3` | `2` |
+**The random ones are the hard test,** and odder than what people write. The
+engine that had none of the 191 wrong had 241 of them wrong, nearly all plain
+formulas (next heading), so what looked finished was not. Each batch's mistakes
+were fixed before the next was made. The last two had 4 wrong of 891: expect
+about 1 in 200 of such formulas to be wrong still. **A fresh batch after every change to the engine** is the habit to keep;
+its score belongs here. The other 3,187 were asked while the rules were being
+worked out: they show what is held.
 
-### Wrong value, in rarer formulas
+In the formulas, `~=` is a dynamic array and `=` a plain formula.
 
-| Finding | Cases | What differs | Formula | Excel | sheets |
-|---|---|---|---|---|---|
-| **finance-rules** | 12 | DDB with a factor below 1; FV with a type other than 0 or 1; RATE, NPER, MIRR, PV and NPV at their edges; XNPV's limits; XIRR on a first flow of 0 | `=DDB(2400,300,10,0.5)` | `480` | `0` |
-| | | | `=FV(0.05,10,-100,0,2)` | `1320.6787162326273` | `1383.5681789103717` |
-| | | | `=XNPV(0.09,{-100,60,60},{45292,45200,45474})` | `#NUM!` | `18.79390973758195` |
-| **text-options** | 12 | TEXTBEFORE, TEXTAFTER and TEXTSPLIT: match_mode, match_end, pad_with and several delimiters; SUBSTITUTE on overlapping matches | `~=TEXTSPLIT("aXbxc","x",,,1)` | `{"a","b","c"}` | `{"aXb","c"}` |
-| | | | `=TEXTAFTER("a-b-c","-",3,,1)` | `""` | `#N/A` |
-| | | | `=TEXTAFTER("a-b_c",{"_","-"})` | `"b_c"` | `"c"` |
-| | | | `=SUBSTITUTE("aaaa","aa","b",2)` | `"aba"` | `"aab"` |
-| **format-codes** | 15 | TEXT with several points, scaling commas after decimals, [>100] with one section, elapsed hours, rounding up in E notation, and codes Excel refuses | `=TEXT(1234567,"0.0,,")` | `"1.2"` | `"1234567.0"` |
-| | | | `=TEXT(9.999,"0.00E+00")` | `"1.00E+01"` | `"10.00E+00"` |
-| | | | `=TEXT(1234.5,"0.0.0")` | `"1234.5.0"` | `"1234.50"` |
-| **format-empty** | 4 | TEXT with an empty format gives "" (a space gives a space) | `=TEXT(5,"")` | `""` | `"5"` |
-| **digits** | 8 | The 16th and 17th digits: Excel reads a typed number to 15, so ROUND(2.4999999999999996,0) is 2; results below 2.2E-308 are 0 | `=ROUND(2.4999999999999996,0)` | `2` | `3` |
-| | | | `=123456789012345678-123456789012345000` | `0` | `688` |
-| | | | `=MROUND(6.05,0.1)` | `6` | `6.1000000000000005` |
-| **root-of-negative** | 2 | (-8)^(1/3) is -2 in Excel; sheets says #NUM! | `=(-8)^(1/3)` | `-1.9999999999999998` | `#NUM!` |
-| | | | `=POWER(-8,1/3)` | `-1.9999999999999998` | `#NUM!` |
-| **array-constants** | 4 | TRUE and "3" inside {…} are left out by AVERAGEA, VARPA, MAXA and MODE; sheets counts them as it counts cells | `=AVERAGEA({1,TRUE,"3"})` | `0.5` | `0.6666666666666666` |
-| | | | `=MAXA({-1,"5"})` | `-1` | `0` |
-| **array-shape** | 7 | A row against a column spreads both ways; CHOOSE({1,2},…) gives both columns; FREQUENCY has one bin more than its bins; TEXTJOIN takes its delimiters in turn; RANK.AVG with an array | `~=IFERROR(D!C1:C3,{1,2})` | `{1,1;2,2;1,2}` | `{1;2;1}` |
-| | | | `~=CHOOSE({1,2},D!A1:A3,D!G1:G3)` | `{3,10;1,20;4,30}` | `{3,10}` |
-| | | | `~=FREQUENCY(D!A1:A8,D!D1:D2)` | `{0;8}` | `8` |
-| | | | `=TEXTJOIN({"-","+"},TRUE,1,2,3,4)` | `"1-2+3-4"` | `"1-2-3-4"` |
-| **errors-in-arrays** | 4 | UNIQUE keeps each different error; sheets keeps the first and drops the others. SORT puts #DIV/0! before #N/A; sheets leaves them as they came | `~=UNIQUE({#N/A;#N/A;#DIV/0!})` | `{#N/A;#DIV/0!}` | `#N/A` |
-| | | | `~=SORT(D!C1:C8)` | `{1;2;4;6;8;"a";#DIV/0!;#N/A}` | `{1;2;4;6;8;"a";#N/A;#DIV/0!}` |
-| **date-rules** | 5 | DAYS360 from the end of February; ISOWEEKNUM(1); WORKDAY with a negative fraction; NETWORKDAYS.INTL and WORKDAY.INTL with no working day | `=DAYS360("2023-02-28","2024-02-29")` | `359` | `360` |
-| | | | `=ISOWEEKNUM(1)` | `52` | `1` |
-| | | | `=WORKDAY(45292,-1.9)` | `45288` | `45289` |
-| | | | `=NETWORKDAYS.INTL(45292,45322,"1111111")` | `0` | `#VALUE!` |
-| **date-limits** | 4 | DATE counts a year below 1900 from 1900, takes a day above 32767 as 32767, and stops at 9999-12-31 | `=DATE(1899,12,31)` | `693962` | `106783` |
-| | | | `=DATE(2024,1,32768)` | `78058` | `78059` |
-| | | | `=DATE(9999,12,32)` | `#NUM!` | `106784` |
-| **date-text** | 7 | DATEVALUE takes no plain number; "Feb 30" is February 1930; minutes above 59 roll over | `=DATEVALUE("45322")` | `#VALUE!` | `45322` |
-| | | | `=DATEVALUE("Feb 30")` | `10990` | `#VALUE!` |
-| | | | `=TIMEVALUE("0:75")` | `0.052083333333333336` | `#VALUE!` |
-| **time-rounding** | 4 | HOUR, MINUTE and SECOND round to the second together, so 0.999999 is 0:00:00; half a second goes down | `=HOUR(0.999999)` | `0` | `23` |
-| | | | `=SECOND("12:34:56.5")` | `56` | `57` |
-| **quantile-bounds** | 3 | LARGE with k below 1, QUARTILE.INC below 0; PERCENTILE.EXC at its lowest k is a number | `=LARGE(D!A1:A8,0.5)` | `#NUM!` | `9` |
-| | | | `=PERCENTILE.EXC(D!A1:A8,1/9)` | `1` | `#NUM!` |
-| | | | `=QUARTILE.INC(D!G1:G8,-0.5)` | `#NUM!` | `10` |
-| **criteria-blank** | 1 | COUNTIF(range,"=") counts cells that hold nothing, not a formula's "" | `=COUNTIF(D!E1:E8,"=")` | `0` | `1` |
-| **wildcard-tilde** | 3 | Excel drops a ~ that escapes nothing; sheets looks for the ~ itself | `=MATCH("~",{"a","~"},0)` | `#N/A` | `2` |
-| | | | `=SEARCH("~b","a~b")` | `3` | `2` |
-| **lookup-rules** | 3 | INDEX with one number on a two-column range; MATCH -1 on a tie; VLOOKUP looks for the value before it looks at the column | `=INDEX(D!A1:B8,3)` | `#REF!` | `TRUE` |
-| | | | `=MATCH(5,{9,7,5,5,3,1},-1)` | `3` | `4` |
-| | | | `=VLOOKUP(99,D!A1:G8,9,FALSE)` | `#N/A` | `#REF!` |
-| **indirect-r1c1** | 3 | INDIRECT reads R1C1 text badly, and trims spaces Excel does not; ADDRESS(0,0,4,FALSE) is "RC" | `=SUM(INDIRECT("D!C7",FALSE))` | `360` | `#REF!` |
-| | | | `=INDIRECT(" D!A6 ")` | `#REF!` | `9` |
-| | | | `=ADDRESS(0,0,4,FALSE)` | `"RC"` | `#VALUE!` |
-| **text-to-number** | 7 | VALUE("1 1/2"), VALUE("%10"), VALUE("€5"); NUMBERVALUE with two percent signs | `=VALUE("1 1/2")` | `1.5` | `#VALUE!` |
-| | | | `=NUMBERVALUE("10%%",".",",")` | `0.001` | `#VALUE!` |
-| | | | `=VALUE("€5")` | `5` | `#VALUE!` |
-| **text-characters** | 4 | CLEAN takes out U+0081, U+008D and U+009D too; LOWER knows the final sigma; UNICHAR refuses what is no character | `=LOWER("ΑΣ")` | `"ας"` | `"ασ"` |
-| | | | `=UNICHAR(55296)` | `#N/A` | `"�"` |
-| **integer-limits** | 7 | GCD, LCM, SEQUENCE and ROUND beyond their limits; LCM of a blank or text; RANDBETWEEN(1.2,1.9) gives a number | `=GCD(1E+300,2)` | `#NUM!` | `2` |
-| | | | `=LCM(D!B5,3)` | `21` | `3` |
-| | | | `=ISNUMBER(RANDBETWEEN(1.2,1.9))` | `TRUE` | `FALSE` |
-| | | | `~=SEQUENCE(1E+10)` | `#VALUE!` | `#CALC!` |
-| **name-crossing** | – | SUM(Nums D!A2:A3), a name and a range with a space between (their intersection), is 0 through a file; Excel gives 5. Seen by `oracle product` alone: the engine's own test agrees |  |  |  |
-| **crash** | 1 | TOCOL that leaves nothing crashes sheets (index out of range, internal/engine/eval.go:173); Excel gives #CALC! | `~=TOCOL(D!D1:D3,1)` | `#CALC!` | `crash` |
+### Formulas that are no array formulas
 
-### A value where Excel gives an error (or another error)
+What openpyxl and the like write, and what was typed in the Excel of old. There
+a range where one value is wanted is the cell beside the formula, and which
+places want one is a rule of its own for a dozen functions. `plain.go` states
+them all with cases. The ones that bite:
+
+- `=SUMPRODUCT(MAX(LEN(E1:E8)))` is `#VALUE!`, though `=SUMPRODUCT(LEN(E1:E8))`
+  and `=SUMPRODUCT(MAX(A1:A8*2))` work: a function that takes a reference ends
+  what SUMPRODUCT gives the functions within it.
+- `=SUMPRODUCT(IF(A1:A3>2,1,0))` is `#VALUE!`, and `=SUMPRODUCT(IFERROR(A1:A3,0))`
+  is 0: what IF and IFERROR choose by is one value, wherever they stand.
+- `=SUM(VLOOKUP({1;2;4},A1:G8,7,FALSE))` finds the 1 alone.
+- An approximate MATCH, VLOOKUP or LOOKUP in a list out of order gives what
+  Excel's search happens on, blanks and all (`approxIndex`; 453 lists asked, all
+  as it has them).
+- TAKE and DROP of a range give a range: `=COUNTIF(TAKE(A1:A8,3),">1")` counts.
+
+### The rules, by cause
+
+Each is written beside its code, with the cases that show it.
+
+| Cause | What Excel does | Where |
+|---|---|---|
+| **blank-in-arrays** | A blank sorts last, is a value of its own in UNIQUE, matches only a blank in XLOOKUP and XMATCH, and stays blank through IFERROR of one value; IF, IFS, CHOOSE and SWITCH over an array make it 0 | `funcs_lookup.go`, `funcs.go` |
+| **omitted-argument** | Three rules. Most functions: 0, FALSE or "" (`=AVERAGE(,4)` is 2). The newer ones, FIXED, ADDRESS and PRODUCT: the default. The ToolPak's required ones: #N/A. Where an array goes (SUMPRODUCT, CORREL, LOOKUP): #VALUE! | `rules.go`, `omitted` |
+| **near-zero** | 0 only when + or - is the formula's last step, not in parentheses, and the result's binary exponent is 50 or more below the larger term's. SUM does it at its last addition | `eval.go`, `nearZero` |
+| **collation** | By the language's rules, and Windows and the Mac differ: see part 5 | `textorder.go` |
+| **mod** | The exact remainder of the binary numbers; #NUM! from a quotient of about 1.1259E+12 on | `funcs_math.go` |
+| **digits** | A typed number is cut, not rounded, at 15 digits; a product, quotient or typed number below 2.2E-308 is 0. Many whole-number arguments take a number within 2^-22 below a whole one as that one (`=INDEX(A1:A8,2.9999999)`) | `parse.go`, `whole` |
+| **number-to-text** | & and CONCAT write 15 digits out, up to 20 characters; & and CONCATENATE cut at 32,767, others are #VALUE! | `textunits.go` |
+| **format-**…, **text-**… | TEXT by its own rules for sections, minus, fractions, commas and exponents. LEN, MID, FIND, SEARCH and REPLACE count UTF-16 units, LEFT and RIGHT characters | `numfmt.go`, `textunits.go` |
+| **toolpak-arguments** | No TRUE, no text that is no number, and no range where one value goes: #VALUE!. An array works, and so does `+A1:A4` | `rules.go`, `apply` |
+| **criteria-sizes**, **mode-argument** | Ranges of unequal size, and modes outside their list, are #VALUE! | `criteria.go`, `funcs_lookup.go` |
+| **lookup-rules** | XLOOKUP and XMATCH search binary as a list of any order is searched: `=XMATCH(5,{2,4,5,4,5,7,8,9},0,2)` is 5. MATCH and VLOOKUP find text by its letters, XLOOKUP as `=` does (ß is ss) | `funcs_lookup.go`, `xfind` |
+| **wildcard-tilde** | MATCH and SEARCH pass over a ~ that escapes nothing; COUNTIF does not | `criteria.go`, `dropTildes` |
+| **date-**…, **time-rounding** | A moment is rounded to the second first, then split. No year from 10000 on (desktop; the web takes them) | `dates.go` |
+| **name-crossing** | `=SUM(Nums D!A2:A3)`: the space is an operator. Taking it out gave 0, in the fast path for plain sums | `internal/xlsx/stream_calc.go` |
+| the rest | root-of-negative, rank-ties, array-shape, array-constants, errors-in-arrays, pairs-with-text, quantile-bounds, integer-limits, trig-limits, finance-rules, range-to-one-value, indirect-r1c1, criteria-blank, crash: as Excel has them | the cases |
+
+### What stays different, on purpose
+
+Every line of `internal/engine/testdata/excel/known.txt` is one of these.
 
 | Finding | Cases | What differs | Formula | Excel | sheets |
 |---|---|---|---|---|---|
-| **toolpak-arguments** | 27 | The functions from the old Analysis ToolPak (EDATE, EOMONTH, WEEKNUM, WORKDAY, NETWORKDAYS, YEARFRAC, MROUND, QUOTIENT, GCD, ISEVEN…) take no TRUE and no range where one value goes: #VALUE!. So =EDATE(A1:A4,1) does not spill in Excel | `=EDATE(45322,TRUE)` | `#VALUE!` | `45351` |
-| | | | `~=EDATE(D!F1:F4,1)` | `#VALUE!` | `{45351;45380;45322;43922}` |
-| | | | `=MROUND(TRUE,2)` | `#VALUE!` | `2` |
-| **criteria-sizes** | 8 | SUMIFS, AVERAGEIFS, MAXIFS, SORTBY, XLOOKUP with ranges of unequal size are #VALUE! | `=SUMIFS(D!A1:A8,D!Q1:Q7,"East")` | `#VALUE!` | `16` |
-| | | | `=XLOOKUP(20,D!G1:G8,D!A1:A7)` | `#VALUE!` | `1` |
-| | | | `~=SORTBY(D!A1:A8,D!A1:A7)` | `#VALUE!` | `{1;1;2;3;4;5;9;6}` |
-| **mode-argument** | 9 | A mode outside its list (SORT order 0 or 2, TOCOL 4, AGGREGATE option 8, ADDRESS 5) is #VALUE! | `~=SORT(D!A1:A8,1,0)` | `#VALUE!` | `{1;1;2;3;4;5;6;9}` |
-| | | | `=AGGREGATE(9,8,D!A1:A8)` | `#VALUE!` | `31` |
-| | | | `=ADDRESS(2,3,5)` | `#VALUE!` | `"C2"` |
-| **pairs-with-text** | 7 | SUMX2MY2 and its kin with no pair of numbers; MMULT; AND("x",TRUE) is TRUE | `=SUMXMY2("3",1)` | `#DIV/0!` | `0` |
-| | | | `~=MMULT(D!A1:B2,D!K1:K2)` | `#VALUE!` | `{16;#VALUE!}` |
-| | | | `=AND("x",TRUE)` | `TRUE` | `#VALUE!` |
-| **range-to-one-value** | 7 | N, T, TYPE, ISFORMULA on a range: N and T take its first cell, TYPE is 16 | `=N(D!B1:B8)` | `10` | `0` |
-| | | | `=T(D!E1:E8)` | `"apple"` | `#VALUE!` |
-| | | | `=TYPE(D!A1:A8)` | `16` | `64` |
-| **text-limit** | 6 | A text above 32,767 characters: #VALUE!, or cut in CONCATENATE | `=LEN(CONCATENATE(REPT("a",20000),REPT("b",20000)))` | `32767` | `40000` |
-| | | | `=MID("abcdef",2,1E+10)` | `#VALUE!` | `"bcdef"` |
-| **trig-limits** | 6 | SIN, COS and TAN from 2^27 on, ASINH(1E+300): #NUM! | `=SIN(134217728)` | `#NUM!` | `-0.7634032288019807` |
-| **format-dates** | 5 | TEXT of a negative number, or one past 9999-12-31, as a date is #VALUE!; sheets writes ######## | `=TEXT(-1,"yyyy-mm-dd")` | `#VALUE!` | `"########"` |
-| | | | `=TEXT(2958466,"yyyy-mm-dd")` | `#VALUE!` | `"10000-01-01"` |
-
-### Not worth a fix: a documented difference
-
-| Finding | Cases | What differs | Formula | Excel | sheets |
-|---|---|---|---|---|---|
-| **finance-iteration** | 8 | IRR, XIRR and RATE stop iterating at another point: they differ from the 8th to the 12th digit, or by less than 1E-9 around 0 | `=IRR(D!I1:I8)` | `0.14060710295927348` | `0.14060710296616877` |
-| | | | `=XIRR(D!I1:I6,D!J1:J6)` | `1.312109196186066` | `1.3121091960685143` |
-| **mac-characters** | 5 | CHAR and CODE above 127 use the Mac's own character set on a Mac. sheets answers as Excel for the web does. Windows was not asked | `=CHAR(128)` | `"Ä"` | `"€"` |
-| | | | `=CODE("é")` | `142` | `233` |
-
-**Proposed packages.** In this order:
-
-1. **"The engine, everyday formulas"**: the first table, 85 cases, `blank-in-arrays` first.
-   Every one of them stores a wrong value with `check --fix`, which vouches for it.
-2. **"The engine refuses what Excel refuses"**: the third table, 75 cases. Mostly
-   two rules (which functions take ranges and TRUE; sizes that must match).
-3. **"The engine, the rest"**: the second table, 120 cases. Until then, by
-   "unknown over wrong", the cheap step is to answer unknown for them.
-   `crash` belongs in the first package anyone starts.
-
-A fix removes its lines from `known.txt`; the test fails until it does. Each line
-also says what sheets gives today, so a wrong result that becomes another wrong
-one fails too.
+| **finance-iteration** | 12 | IRR, XIRR and RATE stop iterating at another point: they differ from the 8th to the 13th digit, or by less than 1E-9 around 0 | `=IRR(D!I1:I8)` | `0.14060710295927348` | `0.14060710296616877` |
+| **mac-characters** | 5 | CHAR and CODE above 127 use the Mac's own character set on a Mac. sheets answers as Excel for the web does, which runs on Windows | `=CHAR(128)` | `"Ä"` | `"€"` |
 
 ## 4. What sheets says is unknown
 
-79 of the 2,708 cases, and 1,097 formulas of the corpus. Not a difference, but
-what a reader gets no answer for.
+244 of the 8,295 cases, and 394 formulas of the corpus (it was 1,097).
 
-- **In the case lists, by function** (of the cases that call it): TEXT 21 of
-  154, VALUE 10 of 28, COUNTIF 7 of 94, DATEVALUE 7 of 20, DOLLAR 7 of 7, and
-  one or two each in 20 others.
-- **In the corpus, by function** (of its uses, those that only read an unknown
-  included): TEXT 222 of 586, AVERAGEIFS 197 of 224, IF 155 of 13,859, INDEX
-  141 of 8,360, IFERROR 132 of 5,589, VLOOKUP 118 of 1,235, MATCH 102 of 7,387,
-  SUMPRODUCT 82 of 1,460.
-- **OFFSET with several offsets at once** (task 52532): both Excels calculate it;
-  LibreOffice gets it wrong, and sheets says unknown.
+| Corpus formulas | Why | Why it stays |
+|---|---|---|
+| 195 | TEXT with month or day names, and what reads them (5 workbooks) | in the language Excel is set to, which the file does not say |
+| 140 | text read as a number or a date, or compared with one (`"1,200"`, `"5/3/2020"`) | likewise |
+| 42 | one workbook (48588) whose formulas read their own column through INDEX | sheets sees a circle, and Excel calculates it: it follows only the cells it comes to read. Its exact rule was not asked, so sheets does not guess it |
+| 11 | FILTERXML (8), and a formula sheets cannot read (3) | not built |
+| 2 | cells of another workbook the file keeps no values of | not blank as far as sheets can tell |
+| 4 | SUBTOTAL over hidden rows, in a large file | the streaming reader does not see which rows are hidden |
 
-Excel's answers to these are recorded with the rest, so whoever teaches the
-engine one of them has its answer to check against.
+**What was answered.** The 24 wrong ones aside, 703 unknown formulas became known:
+
+- **485 read another workbook,** or a formula that does. Excel keeps in the file the
+  values it last read there, and answers from them with that workbook closed; so
+  does sheets now. All 485 agree with Excel's recalculation and with the result
+  that was stored.
+- **197 read a table of a closed workbook** (56786). Excel's recalculation gives
+  `#REF!`, and sheets does too, but the file holds good numbers. So a stored
+  result that reads another workbook is never replaced, nor called wrong, by
+  `check --fix` or by an edit that does not touch the formula or what it reads
+  (`internal/xlsx/external_test.go`, both editors). In a file that asks Excel to
+  recalculate, it stays in the file and reads as unknown. **Take these as a class of
+  their own:** no one gains from the `#REF!`; without them the unknowns fell
+  from 1,097 to 591.
+- **21** are a table's column in an array formula (13) and OFFSET with several
+  offsets at once (8).
+
+**In the case lists:** TEXT, VALUE, DATEVALUE and DOLLAR where the language
+decides; text whose order the two systems do not share, where the result hangs on
+it; half an emoji; the functions sheets lacks inside a formula; OFFSET with
+several offsets at once, outside SUMIF, SUBTOTAL and the like; TRANSPOSE of an IF
+or an IFERROR in a formula that is no array formula.
 
 ## 5. Excel for the web is not desktop Excel
 
-17 of the 2,708 cases, and one workbook. Desktop's answer is the one the tests
+67 of the 8,295 cases, and one workbook. Desktop's answer is the one the tests
 use; the web's is beside it in the recorded files.
 
-- **Hyphens in text order** (`="co-op"<"coop"`: desktop TRUE, web FALSE), and the
-  order of symbols and accents in SORT and COUNTIF(">a*"): 8 cases.
+- **Text order** is the system's, so sheets works out both and answers where they
+  agree. On Windows a hyphen or an apostrophe is passed over unless nothing else
+  differs (`="co-op"<"coop"`: desktop TRUE, web FALSE). Symbols and some accents
+  stand in another order (å before ä on the Mac). The Mac takes characters for
+  those they stand for: ² for 2, № for No, ア for あ. A formula that meets such a
+  pair is worked out in both orders, and is unknown only where the results differ.
+- **Only an English Excel was asked.** Here `="Öl"<"Zebra"` is TRUE.
+  A Swedish Excel may put å, ä and ö after z, as Swedish does, and sheets answers
+  as the English one: a sorted list of Swedish names is worth a look there.
+- **DATE with a year from 10000 on**, and months that bring it back: #NUM! on
+  desktop, a date on the web.
 - **CHAR and CODE above 127:** the Mac's own character set against Windows'
-  (`=CHAR(128)`: `Ä` on this Mac, `€` on the web): 5 cases.
-- **SIN, COS and TAN near π** (`=SIN(PI())`: 1.2246E-16 against 1.2251E-16): 4 cases.
+  (`=CHAR(128)`: `Ä` on this Mac, `€` on the web).
+- **SIN, COS and TAN near π** (`=SIN(PI())`: 1.2246E-16 against 1.2251E-16).
 - **`COLUMN(IF(…))`** in corpus workbook 1_42354: sheets and desktop agree.
 
-These follow the machine, so another desktop may differ again. For the first
-two, a Windows Excel is worth asking once before sheets follows the Mac.
+These follow the machine, so another desktop may differ again. A Windows Excel
+is worth asking once: what holds for Windows here is what the web says.
 
 ## 6. Smaller things
 
@@ -326,7 +278,7 @@ grade of 270 changes.
 
 ## 8. After the tenant is cancelled
 
-Recorded, and needing no Excel again: the 2,708 answers, the 25 edits, the
+Recorded, and needing no Excel again: the 8,295 answers, the 25 edits, the
 corpus's 400 workbooks and the 270 of eval C (`~/sheets-evals/excel/`).
 
 **Still needs Excel**, for as long as sheets changes:

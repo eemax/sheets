@@ -1,9 +1,9 @@
 # What Excel answers, recorded by scripts/oracle.sh record. Never edit this file by
 # hand: change the list in cases/ and record again (docs/excel-oracle.md). The
 # sum is of everything below it; the tests refuse a file whose sum is wrong.
-sum	ca8bddcf88cf93dd46a91f651c094e2134fc708e3fc9bb7c50684134c660d77e
+sum	98aa672b956204db65ae51c46545cda043a8ce049bceda53d541417bb5816d76
 desktop	desktop Excel for Mac; 16.118 (build 1214); macOS en_US@rg=sezzzz, separators .,, currency $; 2026-12-22
-web	Excel for the web, through Microsoft Graph; 16.0.20813.42305; en-US; 2026-12-22
+web	Excel for the web, through Microsoft Graph; 16.0.20817.42308; en-US; 2026-12-22
 B2	=SIN(D!A1:A8)	0.8414709848078965
 B3	=COS(D!B1:B8)	0.5403023058681398
 B4	=TAN(D!B1:B8)	0
@@ -127,3 +127,9 @@ B253	=RADIANS(D!G1:G8)	#VALUE!
 B254	=RADIANS("90 deg")	#VALUE!
 B255	=RADIANS(1E+300)	1.7453292519943297E+298
 B256	~=RADIANS(D!G1:G8)	{0.17453292519943295;0.3490658503988659;0.5235987755982988;0.6981317007977318;0.8726646259971648;1.0471975511965976;1.2217304763960306;1.3962634015954636}
+B268	=COS(134217728)	#NUM!
+B269	=TAN(-134217728)	#NUM!
+B270	=ASINH(1.4E+154)	#NUM!
+B271	=ASINH(1E+154)	355.291251501643
+B272	=ASINH(-1E-10)	-1.000000082690371E-10
+B273	=ASINH(1E-20)	0

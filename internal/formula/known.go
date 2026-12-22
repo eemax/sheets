@@ -73,9 +73,9 @@ func UnknownFunctions(f string, isName func(string) bool) []string {
 	return out
 }
 
-var lambdaFamily = setOf(`LET LAMBDA MAP REDUCE SCAN BYROW BYCOL MAKEARRAY ISOMITTED`)
+var lambdaFamily = setOf(`LAMBDA MAP REDUCE SCAN BYROW BYCOL MAKEARRAY ISOMITTED`)
 
-// LambdaFamily returns the first LET/LAMBDA-style function a formula uses,
+// LambdaFamily returns the first LAMBDA-style function a formula uses,
 // or "". The sheets calculator evaluates none of them.
 func LambdaFamily(f string) string {
 	for _, t := range lex(f) {

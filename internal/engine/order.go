@@ -38,7 +38,7 @@ var firstSetFns = map[string]bool{"LARGE": true, "SMALL": true, "PERCENTILE": tr
 // for (false: not a reference, or unknown). ok is false when the formula is
 // not one the parser reads, or a name it uses cannot be resolved.
 func OrderReads(text string, name func(sheet, n string) (RefArg, bool)) ([]OrderRead, bool) {
-	n, err := Parse(text)
+	n, err := parseOwn(text)
 	if err != nil {
 		return nil, false
 	}
@@ -235,7 +235,7 @@ func Outer(text string) (Call, bool) { return OuterNamed(text, nil) }
 // (name gives the reference one stands for, false when it is none or is
 // unknown: then the formula is no call over references alone).
 func OuterNamed(text string, name func(sheet, n string) (RefArg, bool)) (Call, bool) {
-	n, err := Parse(text)
+	n, err := parseOwn(text)
 	if err != nil || n.kind != nCall {
 		return Call{}, false
 	}
@@ -262,7 +262,7 @@ func OuterNamed(text string, name func(sheet, n string) (RefArg, bool)) (Call, b
 // What such a call adds up for a row that holds nothing in the ranges is
 // nothing: an empty cell is 0 in a sum, and a product with it.
 func PairedSumNamed(text string, name func(sheet, n string) (RefArg, bool)) (Call, bool) {
-	n, err := Parse(text)
+	n, err := parseOwn(text)
 	if err != nil || n.kind != nCall {
 		return Call{}, false
 	}

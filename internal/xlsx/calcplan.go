@@ -13,25 +13,27 @@ import (
 //     (formula.ExpandTables), with the table's cells.
 //   - A formula it cannot compute even so, whose stored result holds (it
 //     is not being recomputed), is taken at that result: what reads it
-//     can then be computed, from Excel's own answer.
+//     can then be computed, from Excel's own answer. So is one that reads
+//     another workbook, which the engine can only answer from the values
+//     the file keeps of it (see external.go).
 type calcPlan struct {
 	frozen map[*formulaAt]bool
 	// veto are formulas the engine is not to be trusted with here, and
 	// why.
 	veto map[*formulaAt]string
+	// kept are formulas whose result, out of date when the file was opened,
+	// stays where it cannot be known (see keepLinked).
+	kept func(f *formulaAt) bool
 	// native computes aggregates of long ranges incrementally (see
 	// nativeAggregates).
 	native func(j *judge, f *formulaAt) (grid.Cell, bool)
 }
 
+func (p *calcPlan) keeps(f *formulaAt) bool { return p.kept != nil && p.kept(f) }
+
 // calcText is the text the engine is to compute for f.
 func (rs *resolver) calcText(f *formulaAt) string {
 	text := f.text
-	if strings.Contains(strings.ToUpper(text), "LET(") {
-		if t, ok := formula.InlineLet(text); ok {
-			text = t
-		}
-	}
 	if rs.usesTables(text) {
 		if rs.renames != nil {
 			text = rs.renames(text, f.sheet, f.row, f.col)
@@ -40,7 +42,7 @@ func (rs *resolver) calcText(f *formulaAt) string {
 		for i, t := range rs.tables {
 			tables[i] = t.formulaTable()
 		}
-		if t, ok := formula.ExpandTables(text, f.sheet, f.row, f.col, tables); ok {
+		if t, ok := formula.ExpandTables(text, f.sheet, f.row, f.col, tables, rs.arrays[keyOf(f.sheet, f.row, f.col)]); ok {
 			text = t
 		}
 	}
@@ -93,7 +95,7 @@ func newPlan(fs []*formulaAt, rs *resolver, fresh map[*formulaAt]bool) calcPlan 
 			f.calc = rs.calcText(f)
 		}
 		if !fresh[f] && !f.pending && freezable(f.stored) {
-			if ok, _ := computable(f.calc, rs, f.sheet); !ok {
+			if ok, _ := computable(f.calc, rs, f.sheet); !ok || rs.linked(f.calc, f.sheet) {
 				p.frozen[f] = true
 			}
 		}
