@@ -131,6 +131,10 @@ func openStream(path string, data []byte) (*StreamEditor, error) {
 	s := &StreamEditor{path: path, data: data, edits: map[string]map[[2]int]*streamCell{}, expand: map[string]bool{},
 		changed: map[cellKey]string{}, recompute: map[cellKey]bool{}, extent: map[string]grid.Range{}}
 	var err error
+	if data, err = splitNotes(data); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	s.data = data
 	if s.zr, err = zip.NewReader(bytes.NewReader(data), int64(len(data))); err != nil {
 		return nil, fmt.Errorf("%s: not an xlsx file: %w", path, err)
 	}
@@ -388,6 +392,7 @@ func (s *StreamEditor) cellNow(sheet string, row, col int) grid.Cell {
 		return grid.Cell{}
 	}
 	c := sh.Get(r, col)
+	c = s.wb.AsRead(sh, r, col, &c)
 	if c.Formula != "" && len(s.ops) > 0 {
 		c.Formula = s.rewrite(c.Formula, sh.Name)
 	}
@@ -399,23 +404,24 @@ func (s *StreamEditor) formulasNow() map[cellKey]*formulaAt {
 	all := map[cellKey]*formulaAt{}
 	replaced := map[cellKey]*formulaAt{} // formulas an edit replaced
 	for _, sh := range s.wb.Sheets {
-		sh.Each(sh.Used(), func(r, c int, cell *grid.Cell) {
-			if cell.Formula == "" {
+		sh.Each(sh.Used(), func(r, c int, read *grid.Cell) {
+			if read.Formula == "" {
 				return
 			}
+			cell := s.wb.AsRead(sh, r, c, read)
 			now, ok := s.rowNow(sh.Name, r)
 			if !ok {
 				return
 			}
 			if s.edit(sh.Name, now, c) != nil {
-				replaced[keyOf(sh.Name, now, c)] = &formulaAt{pending: cell.Pending, stored: valueOf(*cell), staleRes: staleOf(*cell)}
+				replaced[keyOf(sh.Name, now, c)] = &formulaAt{pending: cell.Pending, stored: valueOf(cell), staleRes: staleOf(cell)}
 				return
 			}
 			text := cell.Formula
 			if len(s.ops) > 0 {
 				text = s.rewrite(text, sh.Name)
 			}
-			all[keyOf(sh.Name, now, c)] = &formulaAt{sheet: sh.Name, row: now, col: c, text: text, pending: cell.Pending, stored: valueOf(*cell), staleRes: staleOf(*cell), unprefixed: cell.Unprefixed}
+			all[keyOf(sh.Name, now, c)] = &formulaAt{sheet: sh.Name, row: now, col: c, text: text, pending: cell.Pending, stored: valueOf(cell), staleRes: staleOf(cell), unprefixed: cell.Unprefixed}
 		})
 	}
 	for _, sh := range s.wb.Sheets {
@@ -714,8 +720,15 @@ func (s *StreamEditor) lines(sheet string, op streamOp) error {
 			recompute[k2] = true
 		}
 	}
+	grows := func(f *formulaAt) bool {
+		if op.kind != 'i' || !op.top {
+			return false // only a row at a table's top makes a formula grow
+		}
+		m := op.moved(f.text, f.sheet)
+		return op.grown(m, f.sheet) != m
+	}
 	for k, f := range before {
-		if s.recompute[k] || op.formula(f.text, f.sheet) != op.moved(f.text, f.sheet) || movedResult(rs, f.sheet, f.row, f.col, f.text, name, hit) {
+		if s.recompute[k] || grows(f) || movedResult(rs, f.sheet, f.row, f.col, f.text, name, hit) {
 			if k2, ok := rekey(k); ok {
 				recompute[k2] = true
 			}

@@ -127,9 +127,10 @@ func (e *Editor) formulasNow() (map[cellKey]*formulaAt, error) {
 		}
 	} else {
 		for _, s := range e.wb.Sheets {
-			s.Each(s.Used(), func(r, c int, cell *grid.Cell) {
-				if cell.Formula != "" {
-					all[keyOf(s.Name, r, c)] = &formulaAt{sheet: s.Name, row: r, col: c, text: cell.Formula, pending: cell.Pending, stored: valueOf(*cell), staleRes: staleOf(*cell), unprefixed: cell.Unprefixed}
+			s.Each(s.Used(), func(r, c int, now *grid.Cell) {
+				if now.Formula != "" {
+					cell := e.wb.AsRead(s, r, c, now)
+					all[keyOf(s.Name, r, c)] = &formulaAt{sheet: s.Name, row: r, col: c, text: cell.Formula, pending: cell.Pending, stored: valueOf(cell), staleRes: staleOf(cell), unprefixed: cell.Unprefixed}
 				}
 			})
 		}

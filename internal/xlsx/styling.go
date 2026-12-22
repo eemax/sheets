@@ -1,8 +1,11 @@
 package xlsx
 
 import (
+	"cmp"
 	"fmt"
+	"maps"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -224,7 +227,7 @@ func (e *Editor) ClearValidation(sheet string, r *grid.Range) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	dvs, err := e.f.GetDataValidations(sheet)
+	dvs, err := e.validationsNow(sheet)
 	if err != nil {
 		return 0, err
 	}
@@ -240,7 +243,102 @@ func (e *Editor) ClearValidation(sheet string, r *grid.Range) (int, error) {
 	if r == nil {
 		return n, e.f.DeleteDataValidation(sheet)
 	}
-	return n, e.f.DeleteDataValidation(sheet, r.String())
+	return n, e.cutValidations(sheet, dvs, *r)
+}
+
+// cutValidations takes the cells of r out of the rules dvs of a sheet.
+// excelize puts the columns of every rule on the sheet in map order as it
+// does, another on each run, and a rule's formulas read from the first cell
+// of its first range: so the order each rule had is noted, for reading them
+// (see validationsNow) and saving them (see orderValidations).
+func (e *Editor) cutValidations(sheet string, dvs []*excelize.DataValidation, r grid.Range) error {
+	if err := e.f.DeleteDataValidation(sheet, r.String()); err != nil {
+		return err
+	}
+	order := e.patches.dvOrder[sheet]
+	if order == nil {
+		order = map[string]string{}
+		e.patches.dvOrder[sheet] = order
+	}
+	for _, dv := range dvs {
+		var left []string
+		for _, x := range sqrefRanges(dv.Sqref) {
+			for _, y := range subtract(x, r) {
+				left = append(left, y.String())
+			}
+		}
+		sqref := strings.Join(left, " ")
+		order[cellsKey(sqref)] = sqref
+	}
+	return nil
+}
+
+// cellsKey is the same for any two lists of ranges over the same cells,
+// neither naming a cell twice.
+func cellsKey(sqref string) string {
+	rs := sqrefRanges(sqref)
+	// Column by column, the runs of rows, joined where they touch.
+	cols := map[int][]grid.Range{}
+	for _, r := range rs {
+		for c := r.C1; c <= r.C2; c++ {
+			cols[c] = append(cols[c], grid.Range{R1: r.R1, C1: c, R2: r.R2, C2: c})
+		}
+	}
+	var b strings.Builder
+	for _, c := range slices.Sorted(maps.Keys(cols)) {
+		runs := cols[c]
+		slices.SortFunc(runs, func(a, b grid.Range) int { return cmp.Compare(a.R1, b.R1) })
+		for i, r := range runs {
+			if i > 0 && r.R1 <= runs[i-1].R2+1 {
+				runs[i].R1, runs[i].R2 = runs[i-1].R1, max(r.R2, runs[i-1].R2)
+				if i < len(runs)-1 {
+					continue
+				}
+			} else if i > 0 {
+				b.WriteString(runs[i-1].String() + " ")
+			}
+			if i == len(runs)-1 {
+				b.WriteString(runs[i].String() + " ")
+			}
+		}
+	}
+	return b.String()
+}
+
+// validationsNow lists a sheet's validations as they stand, each rule's
+// ranges in the order the file gave them.
+func (e *Editor) validationsNow(sheet string) ([]*excelize.DataValidation, error) {
+	dvs, err := e.f.GetDataValidations(sheet)
+	if order := e.patches.dvOrder[sheet]; err == nil && len(order) > 0 {
+		for _, dv := range dvs {
+			if sqref, ok := order[cellsKey(dv.Sqref)]; ok {
+				dv.Sqref = sqref
+			}
+		}
+	}
+	return dvs, err
+}
+
+var (
+	dvTag   = regexp.MustCompile(`(<dataValidation\b[^>]*?\ssqref=")([^"]*)(")`)
+	xmSqref = regexp.MustCompile(`(<xm:sqref>)([^<]*)(</xm:sqref>)`)
+)
+
+// orderValidations gives the validations of a sheet's part, Excel 2010's
+// among them, the order of ranges noted when they were cut.
+func orderValidations(b []byte, order map[string]string) []byte {
+	reorder := func(re *regexp.Regexp) func([]byte) []byte {
+		return func(m []byte) []byte {
+			g := re.FindSubmatch(m)
+			sqref, ok := order[cellsKey(string(g[2]))]
+			if !ok {
+				return m
+			}
+			return slices.Concat(g[1], []byte(sqref), g[3])
+		}
+	}
+	b = dvTag.ReplaceAllFunc(b, reorder(dvTag))
+	return x14DvEl.ReplaceAllFunc(b, func(el []byte) []byte { return xmSqref.ReplaceAllFunc(el, reorder(xmSqref)) })
 }
 
 // ViewOptions are what sheets view changes; nil fields stay as they are.

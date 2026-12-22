@@ -71,15 +71,11 @@ func (e *Editor) tableNamed(name string) (tableNow, int, error) {
 
 func (t tableNow) column(name string) int {
 	for i, c := range t.columns {
-		if strings.EqualFold(decodeColumnName(c), strings.TrimSpace(name)) {
+		if strings.EqualFold(c, strings.TrimSpace(name)) {
 			return i
 		}
 	}
 	return -1
-}
-
-func decodeColumnName(s string) string {
-	return unescapeOOXML(s)
 }
 
 var (
@@ -192,7 +188,7 @@ func (e *Editor) AddTableColumn(table, name, before, text string) (TableColumn, 
 	res.Bare = !looked && !plain
 	if looked {
 		if res.Like = "left of the table"; at > 0 {
-			res.Like = decodeColumnName(t.columns[at-1])
+			res.Like = t.columns[at-1]
 		}
 		id, _ := e.styleAt(t.sheet, last, col-1)
 		res.Code = x.code(id)
@@ -263,7 +259,7 @@ func checkFilter(t tableNow, from, to int) error {
 	for _, el := range filterCol.FindAll(t.xml, -1) {
 		if g := filterColID.FindSubmatch(el); g != nil {
 			if id, _ := strconv.Atoi(string(g[2])); id >= from && id <= to {
-				return fmt.Errorf("Excel table %s is filtered by its column %q; clear that filter first", t, decodeColumnName(t.columns[id]))
+				return fmt.Errorf("Excel table %s is filtered by its column %q; clear that filter first", t, t.columns[id])
 			}
 		}
 	}
@@ -692,7 +688,8 @@ func (e *Editor) worksheet(sheet string) (reflect.Value, error) {
 func (e *Editor) dropColumnRefs(t tableNow, from, to int) error {
 	gone := map[string]bool{}
 	for i := from; i <= to; i++ {
-		gone[strings.ToLower(decodeColumnName(t.columns[i]))] = true
+		// Formulas name the column as it is typed, or as the part does.
+		gone[strings.ToLower(t.columns[i])], gone[strings.ToLower(encodeColumnName(t.columns[i]))] = true, true
 	}
 	drop := func(f string, inside bool) string { return formula.DropTableColumns(f, t.name, inside, gone) }
 	all, err := e.formulasNow()

@@ -123,7 +123,7 @@ func columnNames(data []byte) []string {
 	var out []string
 	for _, tag := range tableColumn.FindAll(data, -1) {
 		if m := nameAttr.FindSubmatch(tag); m != nil {
-			out = append(out, html.UnescapeString(string(m[2])))
+			out = append(out, unescapeOOXML(html.UnescapeString(string(m[2]))))
 		}
 	}
 	return out
@@ -149,7 +149,7 @@ func calculatedFormulas(data []byte) []string {
 
 // formulaTable is the table as structured references see it.
 func (t tableNow) formulaTable() formula.Table {
-	return formula.Table{Name: t.name, Sheet: t.sheet, Ref: t.ref, Headers: t.headers, Totals: t.totals, Columns: namesInFormulas(t.columns)}
+	return formula.Table{Name: t.name, Sheet: t.sheet, Ref: t.ref, Headers: t.headers, Totals: t.totals, Columns: t.columns}
 }
 
 // locate follows a range of sheet through the range rewrites: the sheet it
@@ -472,14 +472,15 @@ func (e *Editor) nameColumns(t tableNow, data []byte) ([]byte, error) {
 		if sub == nil {
 			continue
 		}
-		old := html.UnescapeString(string(tag[sub[4]:sub[5]]))
-		want := encodeColumnName(names[i])
-		if old == want {
+		stored := html.UnescapeString(string(tag[sub[4]:sub[5]]))
+		old, want := unescapeOOXML(stored), encodeColumnName(names[i])
+		if old == names[i] {
 			continue
 		}
 		if old != "" { // "": a column just added
-			cr.renames[strings.ToLower(namedInFormulas(old))] = namedInFormulas(want)
-			cr.pairs = append([]string{fmt.Sprintf("%q → %q", old, want)}, cr.pairs...)
+			// Formulas name the column as the part does, or as it is typed.
+			cr.renames[strings.ToLower(stored)], cr.renames[strings.ToLower(old)] = want, want
+			cr.pairs = append([]string{fmt.Sprintf("%q → %q", old, names[i])}, cr.pairs...)
 		}
 		newTag := string(tag[:sub[4]]) + attrEscape(want) + string(tag[sub[5]:])
 		out = append(out[:cols[i][0]], append([]byte(newTag), out[cols[i][1]:]...)...)
@@ -490,23 +491,11 @@ func (e *Editor) nameColumns(t tableNow, data []byte) ([]byte, error) {
 	return out, nil
 }
 
-// encodeColumnName writes line breaks and tabs the way Excel stores them
-// in table column names, control characters, and text that would read as
-// such an escape.
+// encodeColumnName writes a table column's name the way Excel stores it:
+// line breaks, tabs and control characters, and what would read as one of
+// those escaped, as _xHHHH_.
 func encodeColumnName(s string) string {
-	return strings.NewReplacer("\r", "_x000d_", "\n", "_x000a_", "\t", "_x0009_").Replace(ooxmlText(s))
-}
-
-// namedInFormulas is a stored column name as formulas write it: text that
-// only looks like an escape is not escaped there.
-func namedInFormulas(s string) string { return strings.ReplaceAll(s, "_x005F_", "_") }
-
-func namesInFormulas(cols []string) []string {
-	out := make([]string, len(cols))
-	for i, c := range cols {
-		out[i] = namedInFormulas(c)
-	}
-	return out
+	return escapeChars(s, "_x%04x_", func(r rune) bool { return r < 0x20 || r == 0xFFFE || r == 0xFFFF })
 }
 
 func xmlEscape(s string) []byte {

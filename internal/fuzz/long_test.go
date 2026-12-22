@@ -282,7 +282,7 @@ func byBug(kn *Known, fs []Finding) string {
 }
 
 // replays is how many times a bug's repro is replayed before it is taken
-// for fixed: the map-order bug's editors face shows about one replay in two.
+// for fixed: the map-order bug's editors face (fixed) showed in about one replay in two.
 const replays = 10
 
 // bugsFixed replays each known bug's repro, and lists those it no longer
@@ -302,8 +302,8 @@ func bugsFixed(kn *Known, committed []Workbook, ps *Pools, dir string) (fixed, u
 		}
 		// A bug that comes and goes (map order) is replayed until it shows,
 		// up to replays times, by any of its faces: map-order's script paste
-		// shows its editors face or its kinds face, as the editors' layouts
-		// fall, from one repro.
+		// showed its editors face or its kinds face, as the editors' layouts
+		// fell, from one repro.
 		shows := func(f Finding) bool {
 			g := kn.Bug(f)
 			return b.Shows(f) || g != nil && g.Name == b.Name
@@ -543,7 +543,10 @@ bug broken: rows-delete kinds; repro long 700012; detail holds =#REF! # not a co
 // TestKnownFaces: the bugs known.txt names take the findings of each (as long
 // mode made them, on seeds 7 and 40016), and not those of others: a known
 // bug's face must not hide a new one (fuzzer-long's audit, f0.1: a dynamic
-// array set in a batch losing its formula sat among 113 known findings).
+// array set in a batch losing its formula sat among 113 known findings). A
+// finding of a bug fixed since (escape, sort-editors, map-order,
+// table-header-control, stream-note-prefix, sheet-copy-note) is a new one
+// again: no face left may take it.
 func TestKnownFaces(t *testing.T) {
 	text, err := os.ReadFile("known.txt")
 	if err != nil {
@@ -563,24 +566,24 @@ func TestKnownFaces(t *testing.T) {
 		edit                     Edit
 		want                     string
 	}{
-		{"set", "text", `Data!I2: typed the text "_x005F_x0041_", and the cell holds text "_x005FA"`, plain("set"), "escape"},
-		{"write", "text", `Bob's Plan!F3: typed the text "_x005F_x0041_", and the cell holds text "_x005FA"`, plain("write"), "escape"},
-		{"write", "editors", `Data!L3: stream holds text "_x005F_x0041_-x", full holds text "_x005FA-x"`, plain("write"), "escape"},
-		{"script", "editors", `Data!L2: stream holds text "_X005F_X0041_", full holds text "_X005FA"`, script(`ws.getRange("A2").setValue("_x005F_x0041_");`), "escape"},
-		{"sort", "editors", `Bob's Plan!B2: stream holds number 0, full holds nothing (pending)`, plain("sort"), "sort-editors"},
-		{"sort", "editors", `Data!L2: stream holds text "-x", full holds nothing (pending)`, plain("sort"), "sort-editors"},
-		{"sort", "editors", `Summary!B2: stream holds number 6, full holds nothing`, plain("sort"), "sort-editors"},
-		{"do", "editors", `Calc!B2: stream holds number 7, full holds number 0`, batch("sort 'Calc!A2:A6' A A\n"), "sort-editors"},
-		{"script", "editors", `Data!B2: stream holds boolean true, full holds nothing (pending)`, script(`ws.getRange("A2:C9").getSort().apply([{key: 0, ascending: true}]);`), "sort-editors"},
-		{"copy", "repeat", `stream editor: the same edit on the same bytes saved two different workbooks: Data!M3: the first run holds number 86.06, the repeat holds nothing`, plain("copy"), "map-order"},
-		{"move", "repeat", `full editor: the same edit on the same bytes saved two different workbooks: Data!M3: the first run has =, the repeat has =IF(N("p")=0,IF(B7>1000,1,""))`, plain("move"), "map-order"},
+		{"set", "text", `Data!I2: typed the text "_x005F_x0041_", and the cell holds text "_x005FA"`, plain("set"), ""},
+		{"write", "text", `Bob's Plan!F3: typed the text "_x005F_x0041_", and the cell holds text "_x005FA"`, plain("write"), ""},
+		{"write", "editors", `Data!L3: stream holds text "_x005F_x0041_-x", full holds text "_x005FA-x"`, plain("write"), ""},
+		{"script", "editors", `Data!L2: stream holds text "_X005F_X0041_", full holds text "_X005FA"`, script(`ws.getRange("A2").setValue("_x005F_x0041_");`), ""},
+		{"sort", "editors", `Bob's Plan!B2: stream holds number 0, full holds nothing (pending)`, plain("sort"), ""},
+		{"sort", "editors", `Data!L2: stream holds text "-x", full holds nothing (pending)`, plain("sort"), ""},
+		{"sort", "editors", `Summary!B2: stream holds number 6, full holds nothing`, plain("sort"), ""},
+		{"do", "editors", `Calc!B2: stream holds number 7, full holds number 0`, batch("sort 'Calc!A2:A6' A A\n"), ""},
+		{"script", "editors", `Data!B2: stream holds boolean true, full holds nothing (pending)`, script(`ws.getRange("A2:C9").getSort().apply([{key: 0, ascending: true}]);`), ""},
+		{"copy", "repeat", `stream editor: the same edit on the same bytes saved two different workbooks: Data!M3: the first run holds number 86.06, the repeat holds nothing`, plain("copy"), ""},
+		{"move", "repeat", `full editor: the same edit on the same bytes saved two different workbooks: Data!M3: the first run has =, the repeat has =IF(N("p")=0,IF(B7>1000,1,""))`, plain("move"), ""},
 		{"script", "kinds", `stream editor: sheet1.xml U2: =IF(N("l")=0,UPPER(A2:A4)) is stored as a dynamic array, not a legacy array`, script(`ws.getRange("2:2").insert("Down");`), "script-legacy-dynamic"},
 		// A script's column delete (seed 366284).
 		{"script", "kinds", `stream editor: sheet1.xml I3: =IF(N("l")=0,SUM(B2:B9*#REF!)) is stored as a dynamic array, not a legacy array`, script(`ws.getRange("I3").setFormula("=IF(N(\"d\")=0,B2:B4*2)");` + "\n" + `ws.getRange("C:C").delete("Left");`), "script-legacy-dynamic"},
-		{"set", "xml", `stream editor: xl/tables/table1.xml: XML syntax error on line 2: illegal character code U+001F`, plain("set"), "table-header-control"},
+		{"set", "xml", `stream editor: xl/tables/table1.xml: XML syntax error on line 2: illegal character code U+001F`, plain("set"), ""},
 		{"write", "text", `Data!O3: typed the text "_x0041_", and the cell holds number 18, in the results of the dynamic array at O2:O3`, plain("write"), "spill-overwrites"},
 		{"do", "kinds", `Calc!E3: the edit should leave a dynamic array there, and it holds no formula (it was lost), in the results of the dynamic array at E2:E5`, batch("set 'Calc!E3' '=IF(N(\"d\")=0,SUM(IF(B2:B6>3,B2:B6)))' 'Calc!B7' '=IF(N(\"p\")=0,UPPER(A7))' 'Calc!E2' '=IF(N(\"d\")=0,B2:B5>3)'\n"), "spill-overwrites"},
-		{"script", "editors", `Q 2026!C3: stream holds nothing, full holds text "Apple"`, Edit{Class: "script", Args: []string{"script", FileArg, "-e", "const ws = workbook.getWorksheet(\"Q 2026\");\nws.getRange(\"C2\").setFormula(\"=IF(N(\\\"d\\\")=0,A2:A4&\\\"!\\\")\");\nws.getRange(\"C2\").copyFrom(\"A1:C4\");\n"}}, "map-order"},
+		{"script", "editors", `Q 2026!C3: stream holds nothing, full holds text "Apple"`, Edit{Class: "script", Args: []string{"script", FileArg, "-e", "const ws = workbook.getWorksheet(\"Q 2026\");\nws.getRange(\"C2\").setFormula(\"=IF(N(\\\"d\\\")=0,A2:A4&\\\"!\\\")\");\nws.getRange(\"C2\").copyFrom(\"A1:C4\");\n"}}, ""},
 		{"write", "text", `Model!F6: typed the text "5 > 3 & 2 < 4", and the cell holds nothing, in the results of the dynamic array at F4:F7`, plain("write"), "spill-overwrites"},
 		{"set", "kinds", `Summary!E3: the edit should leave a plain formula there, and it holds no formula (it was lost), in the results of the dynamic array at E2:E3`, Edit{Class: "set", Args: []string{"set", FileArg, "Summary!E3", `=IF(N("p")=0,COUNTIF(B2:B9,">3"))`, "Summary!E2", `=IF(N("p")=0,'A<B'!B2+1)`}}, "spill-overwrites"},
 		{"rows-insert", "kinds", `stream editor: sheet2.xml C5: =IF(N("p")=0,Data!A2&"!") is stored as a dynamic array, not a plain formula`, plain("rows-insert"), "insert-turns-dynamic"},
@@ -594,16 +597,16 @@ func TestKnownFaces(t *testing.T) {
 		{"set", "reach", `Data!M3: outside the edit's reach, it held number 2 shown as General, and is shown as 0.00 now, in the results of the dynamic array at M2:M3`, plain("set"), ""},
 		// A text with a quote in it, quoted as Go quotes it (seed 402252).
 		{"write", "text", `Data!U3: typed the text "say \"hi\"", and the cell holds text "Fig!", in the results of the dynamic array at U2:U4`, plain("write"), "spill-overwrites"},
-		{"write", "text", `Data!I2: typed the text "say \"_x005F_x0041_\"", and the cell holds text "say \"_x005FA\""`, plain("write"), "escape"},
+		{"write", "text", `Data!I2: typed the text "say \"_x005F_x0041_\"", and the cell holds text "say \"_x005FA\""`, plain("write"), ""},
 		{"replace", "reach", `Data!E1: outside the edit's reach, it held text "say \"hi\"", and holds text "Column5" now`, plain("replace"), "table-header-renamed"},
 		{"replace", "reach", `Data!E1: outside the edit's reach, it held text "1200", and holds text "Column5" now`, plain("replace"), "table-header-renamed"},
-		{"script", "editors", `Q 2026!F4: stream holds number 2, full holds text "!"`, Edit{Class: "script", Args: []string{"script", FileArg, "-e", "const ws = workbook.getWorksheet(\"Q 2026\");\nws.getRange(\"E4\").setFormula(\"=IF(N(\\\"d\\\")=0,SEQUENCE(1,2))\");\nws.getRange(\"F2\").setFormula(\"=IF(N(\\\"d\\\")=0,A2:A4&\\\"!\\\")\");\n"}}, "map-order"},
-		{"write", "editors", `R&D 2!E4: stream holds number 2, full holds text ""`, Edit{Class: "write", Args: []string{"write", FileArg, "R&D 2!D2", "--from", "tsv"}, Stdin: "=IF(N(\"p\")=0,OR(F2,D2>250))\t=IF(N(\"d\")=0,A2:A4&\"!\")\n=IF(N(\"d\")=0,SEQUENCE(1,2))\n"}, "map-order"},
+		{"script", "editors", `Q 2026!F4: stream holds number 2, full holds text "!"`, Edit{Class: "script", Args: []string{"script", FileArg, "-e", "const ws = workbook.getWorksheet(\"Q 2026\");\nws.getRange(\"E4\").setFormula(\"=IF(N(\\\"d\\\")=0,SEQUENCE(1,2))\");\nws.getRange(\"F2\").setFormula(\"=IF(N(\\\"d\\\")=0,A2:A4&\\\"!\\\")\");\n"}}, ""},
+		{"write", "editors", `R&D 2!E4: stream holds number 2, full holds text ""`, Edit{Class: "write", Args: []string{"write", FileArg, "R&D 2!D2", "--from", "tsv"}, Stdin: "=IF(N(\"p\")=0,OR(F2,D2>250))\t=IF(N(\"d\")=0,A2:A4&\"!\")\n=IF(N(\"d\")=0,SEQUENCE(1,2))\n"}, ""},
 		// A script's paste over a dynamic array an earlier edit set: a formula
 		// in one editor's file, none in the other's (seed 720212).
-		{"script", "editors", `Data!H7: stream has =IF(N("p")=0,IF(#REF!>1000,1,"")), full has =`, script(`ws.getRange("F4").copyFrom("H5:J8");` + "\n" + `ws.getRange("H5").moveTo("F13");`), "map-order"},
-		{"script", "editors", `Data!H6: stream has =, full has =IF(N("p")=0,IF(#REF!>1000,1,""))`, script(`ws.getRange("F4").copyFrom("H5:J8");` + "\n" + `ws.getRange("H5").moveTo("F13");`), "map-order"},
-		{"script", "kinds", `Data!H6: the edit should leave a plain formula there, and it holds no formula (it was lost), in the results of the dynamic array at H5:H7`, script(`ws.getRange("F4").copyFrom("H5:J8");` + "\n" + `ws.getRange("H5").moveTo("F13");`), "map-order"},
+		{"script", "editors", `Data!H7: stream has =IF(N("p")=0,IF(#REF!>1000,1,"")), full has =`, script(`ws.getRange("F4").copyFrom("H5:J8");` + "\n" + `ws.getRange("H5").moveTo("F13");`), ""},
+		{"script", "editors", `Data!H6: stream has =, full has =IF(N("p")=0,IF(#REF!>1000,1,""))`, script(`ws.getRange("F4").copyFrom("H5:J8");` + "\n" + `ws.getRange("H5").moveTo("F13");`), ""},
+		{"script", "kinds", `Data!H6: the edit should leave a plain formula there, and it holds no formula (it was lost), in the results of the dynamic array at H5:H7`, script(`ws.getRange("F4").copyFrom("H5:J8");` + "\n" + `ws.getRange("H5").moveTo("F13");`), ""},
 		{"replace", "kinds", `stream editor: sheet1.xml K12: =IF(N("d")=0,PRODUCT(IF(#REF!:#REF!>3,#REF!:#REF!))) is stored as a plain formula, not a dynamic array`, plain("replace"), "replace-loses-kind"},
 		// A batch or a script holding an insert or a delete (the audit's seed
 		// 664355, fuzzer-long's audit f1.1).
@@ -621,8 +624,8 @@ func TestKnownFaces(t *testing.T) {
 		// round 4, f3.1: the first version took every note lost for it, and so
 		// a slip that drops the notes a rows or columns edit moves); the cases
 		// with a copy are TestKnownSheetCopyNote's.
-		{"rows-insert", "xml", `stream editor: xl/drawings/commentsDrawing1.vml: <v:shape>: the prefix "x" is not declared`, plain("rows-insert"), "stream-note-prefix"},
-		{"cols-delete", "xml", `stream editor: xl/drawings/commentsDrawing1.vml: <v:shape>: the prefix "v" is not declared`, plain("cols-delete"), "stream-note-prefix"},
+		{"rows-insert", "xml", `stream editor: xl/drawings/commentsDrawing1.vml: <v:shape>: the prefix "x" is not declared`, plain("rows-insert"), ""},
+		{"cols-delete", "xml", `stream editor: xl/drawings/commentsDrawing1.vml: <v:shape>: the prefix "v" is not declared`, plain("cols-delete"), ""},
 		{"rows-insert", "xml", `stream editor: xl/worksheets/sheet1.xml: <row>: the prefix "x" is not declared`, plain("rows-insert"), ""},
 		{"set", "xml", `stream editor: xl/drawings/commentsDrawing1.vml: <v:shape>: the prefix "x" is not declared`, plain("set"), ""},
 		{"clear", "reach", `Data: outside the edit's reach, the note "check this" on C1 is not there as it was: the edit's shifts give the note "check this" on C1, and the sheet holds nothing of its kind`, plain("clear"), ""},
@@ -636,7 +639,7 @@ func TestKnownFaces(t *testing.T) {
 		{"set", "reach", `Data!A18: outside the edit's reach, it held text "Apple", and holds boolean false now`, plain("set"), ""},
 		{"set", "reach", `Data!B18: outside the edit's reach, it held text "Remarks", and holds boolean false now`, plain("set"), ""},
 		// A paste over arrays in a batch (a copy line), seed 2394518.
-		{"do", "editors", `Data!O15: stream holds nothing, full holds text "say \"hi\""`, batch("set 'Data!S6' '=IF(N(\"d\")=0,SUM(IF(B2:B6>3,B2:B6)))'\ncopy 'Data!A2:A3' 'Data!O14'\n"), "map-order"},
+		{"do", "editors", `Data!O15: stream holds nothing, full holds text "say \"hi\""`, batch("set 'Data!S6' '=IF(N(\"d\")=0,SUM(IF(B2:B6>3,B2:B6)))'\ncopy 'Data!A2:A3' 'Data!O14'\n"), ""},
 		{"do", "editors", `Data!O15: stream holds nothing, full holds text "say \"hi\""`, batch("set 'Data!S6' '=IF(N(\"p\")=0,SUM(B2:B6))'\ncopy 'Data!A2:A3' 'Data!O14'\n"), ""},
 		// A note's text changed, or a note made, is another bug.
 		{"set", "reach", `Data: outside the edit's reach, the note "check this" on C1 is not there as it was: the edit's shifts give the note "check this" on C1, and the sheet holds note "other" on C1`, plain("set"), ""},
@@ -695,24 +698,21 @@ func TestKnownFaces(t *testing.T) {
 	}
 }
 
+// sheetCopyNote is the faces known.txt had for the bug sheet-copy-note, fixed
+// since: what `copied` does is tested on them.
+const sheetCopyNote = `bug sheet-copy-note: set,write,clear,copy,move,sort,replace,rows-insert,rows-delete,cols-insert,cols-delete,sheet-rename,sheet-add,sheet-copy,script,do reach; repro long 200003100025; detail ^(?P<sheet>.*?): outside the edit's reach, the note "(?:[^"\\]|\\.)*" on [A-Z]+[0-9]+ is not there as it was: the edit's shifts give the note "(?:[^"\\]|\\.)*" on [A-Z]+[0-9]+, and the sheet holds nothing of its kind$; copied
+bug sheet-copy-note: set,write,clear,copy,move,sort,replace,rows-insert,rows-delete,cols-insert,cols-delete,sheet-rename,sheet-add,sheet-copy,script,do editors; repro long 200003100415; detail ^(?P<sheet>[^!]*)!the (streaming|full) editor's file holds note [A-Z]+[0-9]+ ".*", the (streaming|full) editor's does not$; copied
+`
+
 // TestKnownSheetCopyNote: the bug sheet-copy-note is one of a sheet copied, and
 // takes a note lost only in a sequence where an edit the editors took copied
 // the sheet the finding names, or made it as a copy (fuzzer-long's audit,
 // f3.1: it took every note lost, so the audit's mutation that drops the notes a
 // rows or columns edit moves read as known).
 func TestKnownSheetCopyNote(t *testing.T) {
-	text, err := os.ReadFile("known.txt")
+	kn, err := ReadKnown(sheetCopyNote)
 	if err != nil {
 		t.Fatal(err)
-	}
-	kn, err := ReadKnown(string(text))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, b := range kn.Bugs {
-		if b.Name == "sheet-copy-note" && !b.Copied {
-			t.Errorf("known.txt:%d: the bug sheet-copy-note, %s face, takes a note lost with no sheet copy before it", b.Line, b.Invariant)
-		}
 	}
 	batch := func(lines string) Edit { return Edit{Class: "do", Args: []string{"do", FileArg}, Stdin: lines} }
 	copyOf := func(from, to string) Edit {
@@ -794,7 +794,8 @@ func TestKnownSheetCopyNote(t *testing.T) {
 // (the brief: a fix of a listed bug must not fail the suite until known.txt
 // is edited; and with no uv the committed pool still runs: fuzzer-long's
 // audit, f1.2 and f1.5). It fails only when the repros cannot be replayed at
-// all, or known.txt gives the default tests too few to replay.
+// all. The bugs left all have theirs on long mode's pools, so by default it
+// replays none; TestBugsFixedReported and TestBugReproAnyFace hold the replay.
 func TestBugRepros(t *testing.T) {
 	text, err := os.ReadFile("known.txt")
 	if err != nil {
@@ -807,15 +808,6 @@ func TestBugRepros(t *testing.T) {
 	long := os.Getenv("SHEETS_FUZZ") == "long"
 	pool := loadPool(t)
 	ps := &Pools{Root: repoRoot, Dir: t.TempDir(), Committed: pool}
-	committed := 0
-	for _, b := range kn.Bugs {
-		if !b.Repro.Long {
-			committed++
-		}
-	}
-	if committed < 3 {
-		t.Errorf("only %d bugs have a repro on the committed pool: the default tests replay those", committed)
-	}
 	if !long {
 		kn.Bugs = slices.DeleteFunc(kn.Bugs, func(b Bug) bool { return b.Repro.Long })
 	}
@@ -865,12 +857,14 @@ bug farther: move kinds; repro long 701600; detail x
 }
 
 // TestBugReproAnyFace: a bug line whose repro shows another face of the same
-// bug is not fixed (map-order's script paste shows its editors face or its
-// kinds face, as the editors' layouts fall), and one whose repro shows only
-// another bug's face is.
+// bug is not fixed (map-order's script paste showed its editors face or its
+// kinds face, as the editors' layouts fell), and one whose repro shows only
+// another bug's face is. (The finding is made here: every sort deletes the
+// workbook.)
 func TestBugReproAnyFace(t *testing.T) {
+	afterCommand(t, is("sort"), func(path string) { os.Remove(path) })
 	kn, err := ReadKnown(`bug sorts: sort kinds; repro 100047; detail no face of this
-bug sorts: sort editors; repro 100047; detail : stream holds .+, full holds (nothing( \(pending\))?|number 0)$
+bug sorts: sort missing; repro 100047; detail left no workbook
 bug other: sort repeat; repro 100047; detail no face of this
 `)
 	if err != nil {
@@ -894,7 +888,7 @@ bug other: sort repeat; repro 100047; detail no face of this
 	if raceOn {
 		want = 0
 	}
-	if len(fx) != want || want == 1 && !strings.HasPrefix(fx[0], "other (known.txt:3): its repro, 100047, makes sort editors 100047, which it does not show") {
+	if len(fx) != want || want == 1 && !strings.HasPrefix(fx[0], "other (known.txt:3): its repro, 100047, makes sort missing 100047, which it does not show") {
 		t.Errorf("fixed: %q, want only other's", fx)
 	}
 }

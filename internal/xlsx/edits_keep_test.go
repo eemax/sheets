@@ -136,7 +136,7 @@ func checkTables(t *testing.T, name string, data []byte) {
 					t.Errorf("%s: table %s: column %d repeats id %s or name %q", name, tb.name, i, id, col)
 				}
 				ids[id], names[col] = true, true
-				if head := s.Get(tb.ref.R1, tb.ref.C1+i); tb.headers > 0 && !strings.EqualFold(head.Text, decodeColumnName(columnNames(tb.xml)[i])) {
+				if head := s.Get(tb.ref.R1, tb.ref.C1+i); tb.headers > 0 && !strings.EqualFold(head.Text, columnNames(tb.xml)[i]) {
 					t.Errorf("%s: table %s: column %q under header %q", name, tb.name, columnNames(tb.xml)[i], head.Text)
 				}
 			}

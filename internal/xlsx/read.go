@@ -186,7 +186,7 @@ func parse(data []byte) (wb *grid.Workbook, layouts map[string]*layout, stamped 
 		}
 		parts := p.sheetParts(rel.Target)
 		for _, t := range parts.tables {
-			sh.Tables = append(sh.Tables, grid.NamedTable{Name: t.name, Range: t.ref, Totals: t.totals, Filter: t.filter && t.headers > 0, Columns: namesInFormulas(columnNames(t.xml)), Calculated: calculatedFormulas(t.xml)})
+			sh.Tables = append(sh.Tables, grid.NamedTable{Name: t.name, Range: t.ref, Totals: t.totals, Filter: t.filter && t.headers > 0, Columns: columnNames(t.xml), Calculated: calculatedFormulas(t.xml)})
 		}
 		lay.tables = parts.tables
 		if parts.drawing != "" {
@@ -690,7 +690,7 @@ loop:
 		}
 	case "str":
 		if hasV {
-			c.Kind, c.Text = grid.Text, v
+			c.Kind, c.Text = grid.Text, unescapeOOXML(v)
 		}
 	case "inlineStr":
 		c.Kind, c.Text = grid.Text, unescapeOOXML(inline.String())

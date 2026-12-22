@@ -168,9 +168,9 @@ func (e *Editor) SortRange(sheet string, r grid.Range, keys []SortKey) (SortResu
 	if err := e.wipe(sheet, r, moved, pasteAll); err != nil {
 		return res, err
 	}
-	for k, h := range moved {
+	for _, k := range inOrder(moved) {
+		h, text := moved[k], ""
 		row := r.R1 + k[0]
-		text := ""
 		if h.formula != "" {
 			text = formula.Shift(h.formula, row-(r.R1+perm[k[0]]), 0)
 		}
@@ -242,7 +242,7 @@ func (e *Editor) checkSort(s *grid.Sheet, r grid.Range) error {
 	var pending [][2]int
 	for a, sp := range fills {
 		if sp.Rows()*sp.Cols() == 1 {
-			if c := s.At(a[0], a[1]); c != nil && c.Pending {
+			if c := s.At(a[0], a[1]); c != nil && e.wb.AsRead(s, a[0], a[1], c).Pending {
 				pending = append(pending, a)
 			}
 		}

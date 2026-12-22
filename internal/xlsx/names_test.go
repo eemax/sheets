@@ -100,6 +100,16 @@ func TestRenameNameReaches(t *testing.T) {
 			return strings.Replace(s, "</worksheet>", x14+"</worksheet>", 1)
 		},
 		"xl/charts/chart1.xml": func(s string) string { return strings.Replace(s, "[0]!Steps", "[0]!Tax", 1) },
+		"[Content_Types].xml": func(s string) string {
+			for part, typ := range map[string]string{
+				"ctrlProps/ctrlProp1":               "application/vnd.ms-excel.controlproperties+xml",
+				"pivotCache/pivotCacheDefinition9":  "application/vnd.openxmlformats-officedocument.spreadsheetml.pivotCacheDefinition+xml",
+				"pivotCache/pivotCacheDefinition10": "application/vnd.openxmlformats-officedocument.spreadsheetml.pivotCacheDefinition+xml",
+			} {
+				s = strings.Replace(s, "</Types>", `<Override PartName="/xl/`+part+`.xml" ContentType="`+typ+`"/></Types>`, 1)
+			}
+			return s
+		},
 	}, map[string]string{
 		"xl/ctrlProps/ctrlProp1.xml":               `<formControlPr xmlns="x" objectType="Drop" fmlaLink="Tax" fmlaRange="Tax!$A$1:$A$2"/>`,
 		"xl/pivotCache/pivotCacheDefinition9.xml":  `<pivotCacheDefinition xmlns="x"><cacheSource type="worksheet"><worksheetSource name="Tax"/></cacheSource></pivotCacheDefinition>`,

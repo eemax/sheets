@@ -1,8 +1,11 @@
 package xlsx
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"sort"
 	"strings"
 
@@ -176,7 +179,7 @@ func (e *Editor) take(sheet string, r grid.Range) (*block, error) {
 				return
 			}
 			h := at(row, col)
-			h.cell = *c
+			h.cell = e.wb.AsRead(s, row, col, c)
 			h.formula = c.Formula
 			if _, ok := spills[[2]int{row, col}]; ok && c.Formula != "" {
 				h.dynamic = true
@@ -407,9 +410,28 @@ type pasteWhat struct {
 
 var pasteAll = pasteWhat{contents: true, formats: true, notes: true, links: true}
 
+// inOrder lists cells by row, then column: what is done cell by cell is
+// done in the same order on every run, so the same edit saves the same file.
+func inOrder[V any](cells map[[2]int]V) [][2]int {
+	return slices.SortedFunc(maps.Keys(cells), func(a, b [2]int) int {
+		return cmp.Or(cmp.Compare(a[0], b[0]), cmp.Compare(a[1], b[1]))
+	})
+}
+
 // wipe empties the cells of r that a paste of what would otherwise leave
-// behind: the cells a block does not cover.
+// behind: the cells a block does not cover. The result of a dynamic array
+// in r goes before anything is pasted: gone with its formula, when a cell
+// lands there (see clearSpill), it would take the cells pasted over it too.
 func (e *Editor) wipe(sheet string, r grid.Range, keep map[[2]int]*taken, what pasteWhat) error {
+	if what.contents {
+		for _, a := range inOrder(e.spillsOn(sheet)) {
+			if r.Contains(a[0], a[1]) {
+				if err := e.clearSpill(sheet, a[0], a[1]); err != nil {
+					return err
+				}
+			}
+		}
+	}
 	empty := &taken{}
 	s := e.wb.Sheet(sheet)
 	clear := func(row, col int) error {
@@ -669,7 +691,7 @@ func (e *Editor) dropValidation(sheet string, r grid.Range) error {
 // validationsIn lists the data validation rules over r: each rule's part
 // within r, with its formulas as they read from that part's first cell.
 func (e *Editor) validationsIn(sheet string, r grid.Range) ([]*excelize.DataValidation, error) {
-	dvs, err := e.f.GetDataValidations(sheet)
+	dvs, err := e.validationsNow(sheet)
 	if err != nil {
 		return nil, err
 	}
@@ -935,8 +957,8 @@ func (e *Editor) CopyRange(from string, src grid.Range, to string, at grid.Range
 		if err := e.wipe(to, d, b.cells, what); err != nil {
 			return res, err
 		}
-		for k, h := range b.cells {
-			text := ""
+		for _, k := range inOrder(b.cells) {
+			h, text := b.cells[k], ""
 			if h.formula != "" && !o.Values {
 				text = formula.Shift(h.formula, dr, dc)
 			}
@@ -1300,8 +1322,8 @@ func (e *Editor) MoveRange(from string, src grid.Range, to string, at grid.Range
 	if err := e.wipe(to, dst, b.cells, pasteAll); err != nil {
 		return res, err
 	}
-	for k, h := range b.cells {
-		text := ""
+	for _, k := range inOrder(b.cells) {
+		h, text := b.cells[k], ""
 		if h.formula != "" {
 			text = formula.MoveRefs(h.formula, from, to, m)
 		}

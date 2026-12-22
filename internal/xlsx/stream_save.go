@@ -128,7 +128,7 @@ func (s *StreamEditor) Render() ([]byte, error) {
 					if err != nil {
 						return b
 					}
-					return fitNoteShapes(shiftNoteShapes(b, rowNow), moveComments(cb, rowNow))
+					return fitNoteShapes(shiftNoteShapes(canonicalVML(b), rowNow), moveComments(cb, rowNow))
 				}
 			}
 		}

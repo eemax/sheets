@@ -62,6 +62,9 @@ type patches struct {
 	// neither reads nor moves, in order, by sheet: applied when saving
 	// (see moveX14Validations).
 	x14Rules map[string][]func([]byte) []byte
+	// dvOrder is the order of the ranges of validations cut in the session,
+	// by sheet and by the cells they name (see Editor.cutValidations).
+	dvOrder map[string]map[string]string
 	// errorCells are cells holding an error value as a constant (#N/A
 	// typed in or pasted as a value), by sheet, which excelize cannot
 	// write: it writes them as text, and they are retyped here.
@@ -80,7 +83,7 @@ type chartFix struct {
 type sheetEdit struct{ from, to string }
 
 func newPatches() *patches {
-	return &patches{plainCols: map[string]bool{}, noFilter: map[string]bool{}, dynamic: map[string]map[string]bool{}, plain: map[string]map[string]bool{}, newCharts: map[string]chartFix{}, noTabColor: map[string]bool{}, errorCells: map[string]map[string]bool{}, notesChanged: map[string]bool{}, conds: map[string]*condSection{}, x14Rules: map[string][]func([]byte) []byte{}}
+	return &patches{plainCols: map[string]bool{}, noFilter: map[string]bool{}, dynamic: map[string]map[string]bool{}, plain: map[string]map[string]bool{}, newCharts: map[string]chartFix{}, noTabColor: map[string]bool{}, errorCells: map[string]map[string]bool{}, notesChanged: map[string]bool{}, conds: map[string]*condSection{}, x14Rules: map[string][]func([]byte) []byte{}, dvOrder: map[string]map[string]string{}}
 }
 
 // markCell records whether a cell holds a dynamic array formula.
@@ -104,6 +107,10 @@ func (p *patches) rename(from, to string) {
 	if v, ok := p.x14Rules[from]; ok {
 		p.x14Rules[to] = v
 		delete(p.x14Rules, from)
+	}
+	if v, ok := p.dvOrder[from]; ok {
+		p.dvOrder[to] = v
+		delete(p.dvOrder, from)
 	}
 	if p.notesChanged[from] {
 		p.notesChanged[to] = true
@@ -353,6 +360,9 @@ func serialize(f *excelize.File, pt *patches) ([]byte, error) {
 		}
 		if sec := pt.conds[sheet]; sec != nil && !sec.empty() {
 			b = writeConds(b, sec)
+		}
+		if order := pt.dvOrder[sheet]; len(order) > 0 {
+			b = orderValidations(b, order)
 		}
 		if fns := pt.x14Rules[sheet]; len(fns) > 0 {
 			b = moveX14Validations(b, fns)

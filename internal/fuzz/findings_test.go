@@ -157,7 +157,7 @@ func TestMissingWorkbookIsAFinding(t *testing.T) {
 		if res.Edits != edits {
 			t.Errorf("the run stopped after %d of %d edits", res.Edits, edits)
 		}
-		// The run's other findings are the real ones in known.txt.
+		// The run's other findings, if any, are real ones.
 		var missing []Finding
 		for _, f := range res.Findings {
 			if f.Invariant == "missing" {

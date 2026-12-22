@@ -52,11 +52,11 @@ func TestTextThatReadsAsAnEscape(t *testing.T) {
 		if got := unescapeOOXML(ooxmlText(s)); got != s {
 			t.Errorf("%q reads back as %q", s, got)
 		}
-		if got := decodeColumnName(encodeColumnName(s)); got != s {
+		if got := unescapeOOXML(encodeColumnName(s)); got != s {
 			t.Errorf("column %q reads back as %q", s, got)
 		}
 	}
-	if got := decodeColumnName(encodeColumnName("a\nb\tc")); got != "a\nb\tc" {
+	if got := unescapeOOXML(encodeColumnName("a\nb\tc")); got != "a\nb\tc" {
 		t.Errorf("%q", got)
 	}
 }
