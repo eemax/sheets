@@ -192,9 +192,14 @@ func (m *model) read(k string, rg grid.Range) []placed {
 	return out
 }
 
-// tsvLines are the rows of a table typed into write: a blank line is none.
+// tsvLines are the rows of a table typed into write: a blank line is a row with
+// one empty field, but for those at the end, which are none.
 func tsvLines(stdin string) []string {
-	return slices.DeleteFunc(strings.Split(stdin, "\n"), func(l string) bool { return l == "" })
+	stdin = strings.TrimRight(stdin, "\n")
+	if stdin == "" {
+		return nil
+	}
+	return strings.Split(stdin, "\n")
 }
 
 // bounded is false for a range of whole rows or columns, which the model

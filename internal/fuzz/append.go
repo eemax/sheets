@@ -397,33 +397,8 @@ func (m *model) fillDown(k string, b block, first, n int, given map[[2]int]bool)
 
 // Generated edits.
 
-// What sheets gets wrong today in write --append, found by these edits: they
-// keep away from it until it is fixed, since it would end one sequence in ten.
-// Set one to false to see it.
-const (
-	// The streaming editor drops the results below the first of a dynamic array
-	// that has none sheets vouches for (a file another program wrote).
-	shunPendingArrays = true
-	// A column of formulas the input gives an empty field is filled, and the
-	// cells have no look.
-	shunEmptyFields = true
-)
-
-// pendingArray tells whether the workbook holds a dynamic array whose result is
-// not known.
-func pendingArray(wb *grid.Workbook) bool {
-	return slices.ContainsFunc(wb.Sheets, func(s *grid.Sheet) bool {
-		return slices.ContainsFunc(s.Spills, func(a grid.Range) bool { return a.Rows()*a.Cols() > 1 && s.Get(a.R1, a.C1).Pending })
-	})
-}
-
 // appendEdit adds rows to a sheet's last table, plain or Excel's.
 func (g *gen) appendEdit(e *Edit) {
-	if shunPendingArrays && pendingArray(g.wb) {
-		e.Class = "range-type"
-		g.structEdit(e)
-		return
-	}
 	s, _ := g.pickTable()
 	if s == nil || g.chance(0.5) {
 		s = g.sheet()
@@ -464,12 +439,12 @@ func (g *gen) appendEdit(e *Edit) {
 		var row []string
 		for _, j := range order {
 			v := g.rowValue(last + 1 + i)
-			if fills(j) && !shunEmptyFields && g.chance(0.5) || !fills(j) && g.chance(0.05) {
+			if fills(j) && g.chance(0.5) || !fills(j) && g.chance(0.05) {
 				v = ""
 			}
 			row = append(row, v)
 		}
-		if line := strings.Join(row, "\t"); line != "" { // a blank line is no row
+		if line := strings.Join(row, "\t"); line != "" { // blank lines at the end are no rows
 			lines = append(lines, line)
 		} else {
 			lines = append(lines, "5")
@@ -516,7 +491,7 @@ func (g *gen) belowEdit(e *Edit) bool {
 			}
 			row = append(row, v)
 		}
-		if line := strings.Join(row, "\t"); line != "" { // a blank line is no row
+		if line := strings.Join(row, "\t"); line != "" { // blank lines at the end are no rows
 			b.WriteString(line + "\n")
 		}
 	}

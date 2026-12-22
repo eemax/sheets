@@ -158,6 +158,7 @@ type xform struct {
 	n         int
 	r1, r2    int
 	c1, c2    int
+	fixed     bool // relative references do not follow it (table.rewrites)
 	// top are the data rows of the Excel tables whose first one the rows are
 	// inserted at: rules that start there take them in, and so do ranges over
 	// all of a table's data rows, within its columns (not running ones,
@@ -937,6 +938,22 @@ func (rc *reach) shifted(before, after, home, now string, name func(k string) st
 	return rc.shiftedBy(rc.xforms, before, after, home, now, name)
 }
 
+// wholeCut tells whether a formula reads whole columns (SUM(E:E)) of a sheet the
+// edit deleted rows of: the formula stays as it is, and reads fewer cells.
+func (rc *reach) wholeCut(f, home string) bool {
+	for _, r := range refsOf(f) {
+		if r.sheet == "" {
+			r.sheet = home
+		}
+		if r.whole && slices.ContainsFunc(rc.xforms, func(x xform) bool {
+			return x.kind == 'l' && !x.cols && x.n == 0 && x.sheet == r.sheet
+		}) {
+			return true
+		}
+	}
+	return false
+}
+
 // shiftedBy is shifted, for the rewrites xs: an object's own (see
 // object.chain), or a name's since it was made.
 func (rc *reach) shiftedBy(xs []xform, before, after, home, now string, name func(k string) string) (string, bool) {
@@ -953,7 +970,9 @@ func (rc *reach) shiftedBy(xs []xform, before, after, home, now string, name fun
 			r.sheet = home
 		}
 		for _, x := range xs {
-			r = x.apply(r)
+			if !x.fixed || r.a.rAbs && (!r.rng || r.b.rAbs) {
+				r = x.apply(r)
+			}
 		}
 		b.WriteString(before[at:r.start])
 		at = r.end
@@ -1344,7 +1363,7 @@ func (rc *reach) check(after *grid.Workbook, sheets map[string]bool, order []str
 		if rc.usesNew(was) {
 			mark(t.k, t.p) // it used a name that no cells had, and one has now
 		}
-		if rc.readsCut(was, rc.inTable(t.o)) {
+		if rc.readsCut(was, rc.inTable(t.o)) || rc.wholeCut(was, t.o.sheet) {
 			mark(t.k, t.p)
 		}
 		switch {

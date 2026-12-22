@@ -40,7 +40,8 @@ type table struct {
 	cut    bool // rows of it deleted
 	// inside are the edit's shifts (by their place in reach.xforms) of rows from
 	// its first data row down: a column's calculated formula is written for that
-	// row, so they leave it as it is.
+	// row, so its relative references stay as they are, and the absolute ones
+	// follow their cells.
 	inside map[int]bool
 	cols   []tableCol
 	// vague: what it took in as a line of a batch ended is not known.
@@ -181,7 +182,8 @@ func (rc *reach) tableOf(name string) *table {
 func (t *table) rewrites(xs []xform, since int) []xform {
 	var out []xform
 	for i, x := range xs {
-		if i >= since && !t.inside[i] {
+		if i >= since {
+			x.fixed = t.inside[i]
 			out = append(out, x)
 		}
 	}
@@ -602,10 +604,11 @@ func (rc *reach) reworded(f, home string, own ...string) string {
 				break
 			}
 			if now := t.nowNames; j < len(now) && now[j] != name {
+				to := "[" + controls.ReplaceAllStringFunc(now[j], func(c string) string { return fmt.Sprintf("_x%04X_", c[0]) }) + "]"
 				if was := "[" + name + "]"; strings.Contains(text, was) {
-					text = strings.Replace(text, was, "["+now[j]+"]", 1)
+					text = strings.Replace(text, was, to, 1)
 				} else {
-					text = strings.Replace(text, ","+name, ",["+now[j]+"]", 1)
+					text = strings.Replace(text, ","+name, ","+to, 1)
 				}
 			}
 		}
@@ -613,6 +616,10 @@ func (rc *reach) reworded(f, home string, own ...string) string {
 	}
 	return f
 }
+
+// controls are what a formula names a column by as _x0009_ and the like, as
+// sheets writes them (what Excel writes is not recorded).
+var controls = regexp.MustCompile(`[\x00-\x1f]`)
 
 // structRef is a reference to a table by name: Sales[Price], or
 // Sales[[#This Row],[Price]].

@@ -434,7 +434,7 @@ func (l *looks) inherited(rc *reach, s *sheetLook, k string, r, c int, formula b
 		}
 		return took
 	}
-	if r == 1 || s.at(r-1, c) == (lookOf{}) {
+	if r == 1 || !added && s.at(r-1, c) == (lookOf{}) {
 		return lookOf{}
 	}
 	if added && r > l.below[k].R1 {
@@ -455,6 +455,14 @@ func (l *looks) inherited(rc *reach, s *sheetLook, k string, r, c int, formula b
 		}
 		return false, sure
 	}
+	holdsAny := func(r int) bool {
+		for c := 1; c <= far; c++ {
+			if !rc.held(k, [2]int{r, c}).empty() {
+				return true
+			}
+		}
+		return false
+	}
 	var rows []int
 	last := 0 // how many of them there are down from the topmost row of data
 	for u := r - 1; u >= max(1, r-5); u-- {
@@ -463,12 +471,15 @@ func (l *looks) inherited(rc *reach, s *sheetLook, k string, r, c int, formula b
 			break
 		}
 		h := rc.held(k, p)
-		if h.empty() && !(added && u >= l.of[k].R1) {
+		if h.empty() && !(added && holdsAny(u)) {
 			break
 		}
 		of, sure := data(u)
-		if h.empty() || h.unsure || !sure {
-			return lookOf{unsure: true} // an appended row below a blank cell: not settled what it takes
+		if h.unsure || !sure {
+			return lookOf{unsure: true}
+		}
+		if h.empty() && s.at(u, c) == (lookOf{}) {
+			continue // a row appended reads past a blank cell without a look
 		}
 		rows = append(rows, u)
 		if of {
@@ -478,7 +489,7 @@ func (l *looks) inherited(rc *reach, s *sheetLook, k string, r, c int, formula b
 	if last > 0 {
 		rows = rows[:last]
 	}
-	if len(rows) == 0 {
+	if len(rows) == 0 || s.at(rows[0], c) == (lookOf{}) {
 		return lookOf{}
 	}
 	var looks, whole []look
