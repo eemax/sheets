@@ -216,7 +216,7 @@ func TestReachObjects(t *testing.T) {
 				"Data!A2": "'x", "Data!C2": "2", "Data!D2": "4", "Data!A3": "'x", "Data!C3": "3", "Data!D3": "6", "Data!A4": "'x", "Data!C4": "4", "Data!D4": "8",
 				"Data!A5": "'x", "Data!C5": "5", "Data!D5": "10", "Data!A8": "'Footer"})
 			s := wb.Sheet("Data")
-			s.Tables = []grid.NamedTable{{Name: "Sales1", Range: grid.Range{R1: 1, C1: 1, R2: 5, C2: 4}, Filter: true, Columns: []string{"Item", "Units", "Cost"}}}
+			s.Tables = []grid.NamedTable{{Name: "Sales1", Range: grid.Range{R1: 1, C1: 1, R2: 5, C2: 4}, Filter: true, Columns: []string{"Item", "Column1", "Units", "Cost"}}}
 			s.Merges = []grid.Range{{R1: 8, C1: 1, R2: 8, C2: 4}}
 			s.Notes = []grid.Note{{Row: 3, Col: 3, Author: "Ann", Text: "check"}}
 			s.Links = []grid.Link{{Row: 2, Col: 1, URL: "https://example.com/a"}}

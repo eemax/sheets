@@ -473,6 +473,18 @@ func TestFuzz(t *testing.T) {
 			}
 			t.Logf("sequence %d starts from pool %d: %s", seed, p, GenerateCommand(p, "DIR"))
 		}
+		if to := os.Getenv("SHEETS_FUZZ_BOOK"); to != "" {
+			// The workbook the sequence starts from, a structure sequence's as
+			// the fuzzer styles it.
+			wb, err := Start(files, seed)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(to, wb.Data, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			t.Logf("sequence %d starts from %s, written to %s", seed, wb.Name, to)
+		}
 		f, err := Replay(files, seed, t.TempDir(), 0, func(s string) { t.Log(s) })
 		if err != nil {
 			t.Fatal(err)

@@ -84,6 +84,8 @@ type object struct {
 	// anywhere says where it stands is not judged (a chart's anchor: the
 	// editors disagree, see the README), so it is compared by what it holds.
 	anywhere bool
+	// chain are the edit's rewrites of what it reads, as place followed it.
+	chain []xform
 }
 
 // String is the object as a finding names it.

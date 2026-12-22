@@ -90,6 +90,24 @@ type reach struct {
 	// included) is not: checkFile judges it from the file, since the reader
 	// keeps no empty cell, and a cleared cell is one (f4.2).
 	kept map[string]map[[2]int]origin
+	// What the edit does to Excel tables, to the names of cells, and what it
+	// typed (tables.go).
+	tables []*table
+	names  []*name
+	// renames are the names the edit renamed, in order; gone those it deleted.
+	renames [][2]string
+	gone    []string
+	// typed are the cells that were empty when the edit typed a value in them,
+	// and full the cells holding something now, as the model follows them;
+	// filled are those the edit's own rules fill (a calculated column's in a
+	// new row): each by sheet and where it stands now.
+	typed, full, filled map[string]map[[2]int]bool
+	// vague says a line of a batch or a script sorted, moved or cleared cells:
+	// what is typed and full is then not known cell by cell.
+	vague bool
+	done  bool // finish has run
+	// styled says the model of the styles judges the edit (looks.go).
+	styled bool
 }
 
 // xform is one rewrite of references an edit makes, as Excel makes it:
@@ -103,7 +121,15 @@ type reach struct {
 //     deleted, a reference to a cell in them becoming #REF!, a range wholly
 //     in them too, a range partly in them shrinking, and ends past them moving
 //     back;
-//   - 'r', sheet renamed to.
+//   - 'r', sheet renamed to;
+//   - 'b', a column of an Excel table added before column at (n is 1), or
+//     removed (n is 0, at is end): the cells of rows r1..r2 alone move
+//     sideways, and a reference wholly within those rows follows as for 'l';
+//   - 'g', n rows added below the last row of an Excel table (at), whose data
+//     starts at row r1, over columns c1..c2: a range over the whole of one of
+//     its columns, or of several, takes them in, but a running one ($B$2:B9);
+//   - 'u', the relative rows of a rule's references move n up: the rule now
+//     begins that much higher (stretch).
 type xform struct {
 	kind      byte
 	sheet, to string // lower case
@@ -112,6 +138,14 @@ type xform struct {
 	cols      bool
 	at, end   int
 	n         int
+	r1, r2    int
+	c1, c2    int
+	// top: the rows are inserted at the first data row of an Excel table over
+	// columns c1..c2, whose rules take them in.
+	top bool
+	// loose, of a 'g': a chart's range, or a rule's, that ends at the table's
+	// last row takes the rows in wherever it starts.
+	loose bool
 }
 
 // origin is where a cell stood before the edit: its sheet (lower case) and
@@ -132,13 +166,20 @@ type region struct {
 }
 
 func newReach(wb *grid.Workbook) *reach {
-	rc := &reach{before: wb, sheets: map[string]*grid.Sheet{}, at: map[string]map[[2]int]origin{}, rects: map[string][]grid.Range{}, solid: map[string][]grid.Range{}, fresh: map[string][]grid.Range{}, member: map[origin][]*region{}, copies: map[string]bool{}, vacated: map[string][]grid.Range{}, kept: map[string]map[[2]int]origin{}}
+	rc := &reach{before: wb, sheets: map[string]*grid.Sheet{}, at: map[string]map[[2]int]origin{}, rects: map[string][]grid.Range{}, solid: map[string][]grid.Range{}, fresh: map[string][]grid.Range{}, member: map[origin][]*region{}, copies: map[string]bool{}, vacated: map[string][]grid.Range{}, kept: map[string]map[[2]int]origin{},
+		typed: map[string]map[[2]int]bool{}, full: map[string]map[[2]int]bool{}, filled: map[string]map[[2]int]bool{}}
+	rc.trackTables(wb)
 	for _, s := range wb.Sheets {
 		k := strings.ToLower(s.Name)
 		rc.sheets[k] = s
 		cells := map[[2]int]origin{}
 		if u := s.Used(); u.R2 >= 1 {
-			s.Each(u, func(r, c int, _ *grid.Cell) { cells[[2]int{r, c}] = origin{k, r, c} })
+			s.Each(u, func(r, c int, cl *grid.Cell) {
+				cells[[2]int{r, c}] = origin{k, r, c}
+				if !cl.IsEmpty() {
+					put(rc.full, k, [2]int{r, c}, true)
+				}
+			})
 		}
 		rc.at[k] = cells
 		seen := map[[2]int]bool{}
@@ -337,7 +378,25 @@ func (rc *reach) shift(k string, cols bool, at, to, n int) {
 	if rc == nil {
 		return
 	}
-	rc.xforms = append(rc.xforms, xform{kind: 'l', sheet: k, cols: cols, at: at, end: to, n: n})
+	x := xform{kind: 'l', sheet: k, cols: cols, at: at, end: to, n: n}
+	if n > 0 && !cols {
+		for _, t := range rc.tables {
+			if t.sheet == k && at == t.rg.R1+1 {
+				x.top, x.c1, x.c2 = true, t.rg.C1, t.rg.C2
+			}
+		}
+	}
+	rc.xforms = append(rc.xforms, x)
+	rc.shiftTables(x)
+	rc.shiftSets(k, func(p [2]int) ([2]int, bool) {
+		i := 0
+		if cols {
+			i = 1
+		}
+		q, ok := shiftLine(p[i], at, to, n)
+		p[i] = q
+		return p, ok
+	})
 	i := 0
 	if cols {
 		i = 1
@@ -419,6 +478,15 @@ func (rc *reach) rename(from, to string) {
 	}
 	rc.xforms = append(rc.xforms, xform{kind: 'r', sheet: from, to: to})
 	rc.at[to], rc.rects[to], rc.solid[to], rc.fresh[to], rc.vacated[to], rc.kept[to] = rc.at[from], rc.rects[from], rc.solid[from], rc.fresh[from], rc.vacated[from], rc.kept[from]
+	for _, set := range []map[string]map[[2]int]bool{rc.typed, rc.full, rc.filled} {
+		set[to] = set[from]
+		delete(set, from)
+	}
+	for _, t := range rc.tables {
+		if t.sheet == from {
+			t.sheet = to
+		}
+	}
 	delete(rc.kept, from)
 	delete(rc.at, from)
 	delete(rc.rects, from)
@@ -693,8 +761,23 @@ func (x xform) apply(r fref) fref {
 		case r.sheet == x.to && within(rg, dst):
 			r.bad = true
 		}
-	case 'l':
+	case 'g':
+		if r.sheet == x.sheet && r.rng && r.b.r == x.at && min(r.a.c, r.b.c) >= x.c1 && max(r.a.c, r.b.c) <= x.c2 &&
+			(r.a.r <= x.r1 && !(r.a.rAbs && !r.b.rAbs) || x.loose && r.a.r <= x.at) {
+			r.b.r += x.n
+		}
+	case 'u':
+		if !r.a.rAbs {
+			r.a.r -= x.n
+		}
+		if r.rng && !r.b.rAbs {
+			r.b.r -= x.n
+		}
+	case 'l', 'b':
 		if r.sheet != x.sheet {
+			return r
+		}
+		if rg := r.span(); x.kind == 'b' && (rg.R1 < x.r1 || rg.R2 > x.r2) {
 			return r
 		}
 		line := func(e *refEnd) *int {
@@ -759,6 +842,13 @@ func sameRef(a, b fref) bool {
 // formula's sheet before and now). It returns the formula the shifts give,
 // and false when the formula saved is another.
 func (rc *reach) shifted(before, after, home, now string, name func(k string) string) (string, bool) {
+	return rc.shiftedBy(rc.xforms, before, after, home, now, name)
+}
+
+// shiftedBy is shifted, for the rewrites xs: an object's own (see
+// object.chain), or a name's since it was made.
+func (rc *reach) shiftedBy(xs []xform, before, after, home, now string, name func(k string) string) (string, bool) {
+	before = rc.reworded(before)
 	if masked(before) != masked(after) {
 		return "", false
 	}
@@ -770,7 +860,7 @@ func (rc *reach) shifted(before, after, home, now string, name func(k string) st
 		if r.sheet == "" {
 			r.sheet = home
 		}
-		for _, x := range rc.xforms {
+		for _, x := range xs {
 			r = x.apply(r)
 		}
 		b.WriteString(before[at:r.start])
@@ -835,7 +925,7 @@ type readRange struct {
 // inputs are the ranges a formula on a sheet (lower case) reads, by its
 // references and the defined names it uses. ok is false when it reads
 // something the model cannot place (then any value is expected of it).
-func inputs(f, sheet string, names []usedName) (out []readRange, ok bool) {
+func inputs(f, sheet string, names []usedName, tables ...tableAt) (out []readRange, ok bool) {
 	add := func(text, home string) bool {
 		for _, m := range refRE.FindAllStringSubmatch(text, -1) {
 			at := home
@@ -855,7 +945,8 @@ func inputs(f, sheet string, names []usedName) (out []readRange, ok bool) {
 		return true
 	}
 	text := stringsOut(f)
-	ok = add(text, sheet)
+	ok = add(unstructured(text), sheet)
+	out = append(out, structuredReads(text, tables)...)
 	for _, n := range names {
 		if n.re.MatchString(text) {
 			// A name the edit defined again (rows deleted from its range) gives
@@ -902,26 +993,38 @@ func (rc *reach) checkNames(after *grid.Workbook, display func(k string) string)
 		return n.Name + " (of " + n.Scope + ")"
 	}
 	was := map[[2]string]bool{}
-	for _, n := range rc.before.Names {
+	for _, e := range rc.names {
+		n := e.DefinedName
 		k := key(n)
 		k[1] = follow(k[1])
 		was[k] = true
 		a, ok := now[k]
+		xs := rc.xforms[e.since:]
+		whose := "outside the edit's reach"
+		if e.set {
+			whose = "which the edit sets"
+		} else if e.renamed {
+			whose = "which the edit renames"
+		}
 		switch {
 		case !ok:
-			return fmt.Sprintf("the defined name %s, outside the edit's reach, is gone (it referred to =%s)", scoped(n), n.Ref)
+			return fmt.Sprintf("the defined name %s, %s, is gone (it referred to =%s)", scoped(n), whose, n.Ref)
+		case a.Name != n.Name:
+			return fmt.Sprintf("the defined name %s, %s, is spelled %s now", scoped(n), whose, a.Name)
 		case a.Ref == n.Ref:
-			if len(rc.xforms) == 0 {
+			if len(xs) == 0 {
 				continue
 			}
-		case len(rc.xforms) == 0:
-			return fmt.Sprintf("the defined name %s, outside the edit's reach, referred to =%s, and refers to =%s now, after an edit that moves no cells", scoped(n), n.Ref, a.Ref)
+		case len(xs) == 0 && rc.reworded(n.Ref) == a.Ref:
+			continue
+		case len(xs) == 0:
+			return fmt.Sprintf("the defined name %s, %s, referred to =%s, and refers to =%s now, after an edit that moves no cells", scoped(n), whose, n.Ref, a.Ref)
 		}
-		if want, ok := rc.shifted(n.Ref, a.Ref, strings.ToLower(n.Scope), k[1], display); !ok {
+		if want, ok := rc.shiftedBy(xs, n.Ref, a.Ref, strings.ToLower(n.Scope), k[1], display); !ok {
 			if a.Ref == n.Ref {
-				return fmt.Sprintf("the defined name %s, outside the edit's reach, refers to =%s as it did, and the edit's shift of references gives =%s", scoped(n), n.Ref, want)
+				return fmt.Sprintf("the defined name %s, %s, refers to =%s as it did, and the edit's shift of references gives =%s", scoped(n), whose, n.Ref, want)
 			}
-			return fmt.Sprintf("the defined name %s, outside the edit's reach, referred to =%s, and refers to =%s now, and the edit's shift of references gives =%s", scoped(n), n.Ref, a.Ref, want)
+			return fmt.Sprintf("the defined name %s, %s, referred to =%s, and refers to =%s now, and the edit's shift of references gives =%s", scoped(n), whose, n.Ref, a.Ref, want)
 		}
 	}
 	for _, n := range after.Names {
@@ -1108,6 +1211,18 @@ func (rc *reach) check(after *grid.Workbook, sheets map[string]bool, order []str
 		if b.Formula == "" {
 			continue
 		}
+		was := b.Formula
+		b.Formula = rc.reworded(b.Formula)
+		if rc.usesGone(was) {
+			// A name deleted: Excel gives #NAME? where it was used.
+			if a.Kind != grid.Error {
+				return fmt.Sprintf("%s: its formula =%s uses a name the edit deleted, and it holds %s now, not #NAME?", name(t.k, t.p), a.Formula, value(a))
+			}
+			mark(t.k, t.p)
+		}
+		if strings.Contains(b.Formula, "#REF!") && !strings.Contains(was, "#REF!") {
+			mark(t.k, t.p) // a table column it read is gone
+		}
 		switch {
 		case a.Formula == "":
 			return fmt.Sprintf("%s: outside the edit's reach, it held %s, and holds %s now", name(t.k, t.p), describe(b), describe(a))
@@ -1134,14 +1249,15 @@ func (rc *reach) check(after *grid.Workbook, sheets map[string]bool, order []str
 		return msg
 	}
 	// Recomputed dependents, to a fixpoint.
-	names := usedNames(after.Names, rc.before.Names)
+	tablesNow := tablesAt(after)
+	names := usedNames(after.Names, rc.namesBefore())
 	for changed := true; changed; {
 		changed = false
 		for _, t := range formulas {
 			if may[t.k][t.p] {
 				continue
 			}
-			ins, ok := inputs(get(t.k, t.p).Formula, t.k, names)
+			ins, ok := inputs(get(t.k, t.p).Formula, t.k, names, tablesNow...)
 			hit := !ok
 			for _, in := range ins {
 				hit = hit || mayRead(in)
@@ -1239,6 +1355,12 @@ func (rc *reach) check(after *grid.Workbook, sheets map[string]bool, order []str
 		if msg != "" {
 			return msg
 		}
+	}
+	if msg := rc.checkFilled(now, arrays, name); msg != "" {
+		return msg
+	}
+	if msg := rc.checkTables(now, display); msg != "" {
+		return msg
 	}
 	// What the sheets hold besides cells (objects.go).
 	return rc.checkObjects(now, display)
