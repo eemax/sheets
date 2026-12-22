@@ -96,6 +96,14 @@ func (c oracleCase) edit(ed oracleEditor) error {
 		return ed.InsertRows(c.Sheet, num(1), num(2))
 	case "cols":
 		return ed.InsertCols(c.Sheet, num(1), num(2))
+	case "cutcols":
+		full, ok := ed.(interface {
+			DeleteCols(sheet string, from, to int) error
+		})
+		if !ok {
+			return fmt.Errorf("no columns deleted")
+		}
+		return full.DeleteCols(c.Sheet, num(1), num(1)+num(2)-1)
 	case "append":
 		rows := c.Do[1].([]any)
 		if strings.HasSuffix(c.Sheet, "Total") {

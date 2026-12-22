@@ -823,3 +823,103 @@ with zipfile.ZipFile(f"{out}/names.xlsx", "w", zipfile.ZIP_DEFLATED) as z:
         if n == "xl/charts/chart1.xml":
             b = b.replace(b"'Rates'!$B$3:$B$5", b"[0]!Steps")
         z.writestr(n, b)
+
+# looks.xlsx: what new rows and columns take their look from. Plain and Sales
+# (an Excel table) hold a dark header over prices, margins and dates, Total a
+# total row under them; Rules a second table, a conditional format, a
+# validation and names no edit of the others touches. looks_appended.xlsx is
+# it with 40 rows appended to Plain by openpyxl, without formats.
+from openpyxl.formatting.rule import FormulaRule
+from openpyxl.workbook.defined_name import DefinedName
+from openpyxl.worksheet.formula import ArrayFormula
+
+
+def looks_rows(ws, rows=4, col=1):
+    for j, h in enumerate(["Item", "Price", "Margin", "When"]):
+        c = ws.cell(1, col + j, h)
+        c.font = Font(bold=True, color="FFFFFF")
+        c.fill = PatternFill("solid", fgColor="1F3864")
+    for i in range(rows):
+        for j, v in enumerate([f"item {i + 1}", 10.5 + i, 0.1 + i / 100, datetime.date(2026, 1, i + 1)]):
+            c = ws.cell(2 + i, col + j, v)
+            c.number_format = ["General", "$#,##0.00", "0.0%", "yyyy-mm-dd"][j]
+
+
+def looks_book():
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Plain"
+    looks_rows(ws)
+    ws = wb.create_sheet("Sales")
+    looks_rows(ws)
+    ws.add_table(Table(displayName="Orders", ref="A1:D5", tableStyleInfo=TableStyleInfo(name="TableStyleMedium2", showRowStripes=True)))
+    ws["F1"], ws["F3"], ws["B8"] = "aside", "=SUM(Orders[Price])", "below"
+    ws = wb.create_sheet("Total")
+    looks_rows(ws)
+    ws["A6"], ws["B6"] = "Total", "=SUM(B2:B5)"
+    for c in ws["A6:D6"][0]:
+        c.font = Font(bold=True)
+        c.border = Border(top=Side(style="double"))
+    ws["B6"].number_format = "$#,##0"
+    ws = wb.create_sheet("Rules")
+    for row in [("Key", "Rate"), ("a", 0.1), ("b", 0.2), ("c", 0.3)]:
+        ws.append(row)
+    ws.add_table(Table(displayName="Rates", ref="A1:B4"))
+    ws.conditional_formatting.add("B2:B4", CellIsRule(operator="greaterThan", formula=["0.15"], font=Font(color="FF0000")))
+    dv = DataValidation(type="list", formula1='"a,b,c"')
+    ws.add_data_validation(dv)
+    dv.add("A2:A4")
+    wb.defined_names["TopRate"] = DefinedName("TopRate", attr_text="Rules!$B$4")
+    chart = BarChart()
+    chart.add_data(Reference(ws, min_col=2, min_row=1, max_row=4), titles_from_data=True)
+    ws.add_chart(chart, "D2")
+    return wb
+
+
+wb = looks_book()
+wb.save(f"{out}/looks.xlsx")
+wb = looks_book()
+for i in range(40):
+    wb["Plain"].append([f"more {i + 1}", 48 + i, 0.05, 46054 + i])
+wb.save(f"{out}/looks_appended.xlsx")
+
+# tablecols.xlsx: Excel tables whose columns cannot be added or removed,
+# each on a sheet of its own, named after why; and Fine, where they can,
+# next to rules that split at the table's rows.
+wb = Workbook()
+ws = wb.active
+ws.title = "Fine"
+looks_rows(ws)
+ws.add_table(Table(displayName="FineT", ref="A1:D5"))
+ws["F2"], ws["F8"], ws["H1"] = "=B2*2", "=SUM(C2:C5)", "=SUM(B1:D9)"
+ws["F3"].hyperlink = "https://example.com"
+ws.conditional_formatting.add("C2:C9", CellIsRule(operator="greaterThan", formula=["0.11"], font=Font(color="FF0000")))
+for name in ["Beside", "Merged", "Array", "Rule", "List", "Filtered", "Untitled"]:
+    ws = wb.create_sheet(name)
+    looks_rows(ws)
+    t = Table(displayName=name + "T", ref="A1:D5")
+    if name == "Beside":
+        looks_rows(ws, col=6)
+        ws.add_table(Table(displayName="OtherT", ref="F1:I5"))
+    elif name == "Merged":
+        ws["F4"] = "a merge from row 4 to 8"
+        ws.merge_cells("F4:G8")
+    elif name == "Array":
+        ws["F2"] = ArrayFormula("F2:F7", "=B2:B7*2")
+    elif name == "Rule":
+        ws.conditional_formatting.add("C2:C9", FormulaRule(formula=["$B2>11"], font=Font(color="FF0000")))
+    elif name == "List":
+        dv = DataValidation(type="custom", formula1="B2>0")
+        ws.add_data_validation(dv)
+        dv.add("C1:C9")
+    elif name == "Filtered":
+        t.autoFilter = AutoFilter(ref="A1:D5")
+        t.autoFilter.add_filter_column(1, ["10.5"])
+        for r in (3, 4, 5):
+            ws.row_dimensions[r].hidden = True
+    elif name == "Untitled":
+        t.headerRowCount = 0
+        t.ref = "A2:D5"
+        t._initialise_columns()
+    ws.add_table(t)
+wb.save(f"{out}/tablecols.xlsx")

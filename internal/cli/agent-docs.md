@@ -312,7 +312,7 @@ naming a table that does not exist is refused.
   and lists them. `--force` deletes anyway; those references become #REF!.
 - Excel table column names follow their header cells, as Excel requires:
   changing a header renames the column, and an emptied header becomes
-  `Column3`. Formulas naming the old column (`Sales[Units]`, `[@Units]`)
+  `Column1`. Formulas naming the old column (`Sales[Units]`, `[@Units]`)
   are rewritten to the new name, as Excel does.
 - `write --clear` and `query --into` refuse a sheet holding an Excel
   table.

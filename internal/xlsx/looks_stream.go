@@ -199,19 +199,10 @@ func formatted(edits map[[2]int]*streamCell) bool {
 
 // readLooks reads the looks of rows of a sheet as opened.
 func (s *StreamEditor) readLooks(sheet string, want map[int]bool) (*partLooks, error) {
-	zf := s.p.files[strings.ToLower(s.parts[sheet])]
-	if zf == nil {
-		return &partLooks{rows: map[int]*rowLook{}}, nil
-	}
-	r, err := zf.Open()
-	if err != nil {
-		return nil, err
-	}
-	defer r.Close()
 	if want == nil {
 		want = map[int]bool{}
 	}
-	return readLooks(r, want)
+	return s.p.looks(s.parts[sheet], want)
 }
 
 // inherited is Editor.inherited: cur are the styles so far of the cells

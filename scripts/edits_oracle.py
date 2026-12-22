@@ -4,7 +4,7 @@ and table columns are added: the recordings the Go tests hold sheets to
 (internal/xlsx/testdata/edits, read by TestEditsAsExcel).
 
   python3 scripts/edits_oracle.py make DIR      the workbooks, and cases.json
-  python3 scripts/edits_oracle.py record DIR    asks Excel, through Graph
+  python3 scripts/edits_oracle.py record DIR [BOOK...]    asks Excel, through Graph
 
 record uploads each workbook to a folder of the Microsoft 365 tenant, makes
 its edits through Excel's workbook API, saves what Excel made of it as
@@ -14,6 +14,7 @@ make needs openpyxl.
 
 A case is one edit of one sheet. "do" is what the test does with sheets:
   rows AT N | cols AT N          insert rows, columns
+  cutcols AT N                   delete columns
   append [[v, ...], ...]         rows at the end of the sheet's Excel table
   type CELL V                    a value typed
   tcol add AT NAME [v, ...]      a table column (AT: its place, 0-based)
@@ -160,6 +161,12 @@ def build():
     for i, f in enumerate(["=SUM(tKDel_x[[Price]:[Margin]])", "=SUM(tKDel_x[[Margin]:[When]])", "=SUM(tKDel_x[[Price]:[When]])", "=SUM(tKDel_x[Margin])", "=SUM(KDel!B2:C5)",
                            "=SUM(KDel!C2:D5)", "=SUM(tKDel_x[#All])", "=KDel!D3", "=SUM(tKMid_x[[Price]:[When]])", "=SUM(KMid!B2:D5)", "=SUM(KMid!C8:D10)", "=SUM(KMid!C1:D10)", "=KMid!E3"]):
         ws.cell(i + 1, 1, f)
+    wb = book("headers")
+    for name, do in [("NClear", ("type", "C1", "")), ("NTwice", ("type", "C1", "Price")), ("NCols", ("cols", 3, 1)), ("NTwo", ("cols", 3, 2)),
+                     ("NCut", ("cutcols", 3, 1)), ("NFirst", ("tcol", "add", 0, "Net", ["=[@Price]*2"] * 4))]:
+        ws = table(wb, name)
+        ws["H3"] = "=SUM(t%s_x[Margin])" % name
+        case("headers", name, *do)
     return books, cases
 
 
@@ -177,6 +184,8 @@ def step(case):
     # $select=address, or a whole column's cells come back.
     if do[0] == "rows":
         return "POST", at + "range(address='%d:%d')/insert?$select=address" % (do[1], do[1] + do[2] - 1), {"shift": "Down"}
+    if do[0] == "cutcols":
+        return "POST", at + "range(address='%s:%s')/delete" % (column(do[1]), column(do[1] + do[2] - 1)), {"shift": "Left"}
     if do[0] == "cols":
         return "POST", at + "range(address='%s:%s')/insert?$select=address" % (column(do[1]), column(do[1] + do[2] - 1)), {"shift": "Right"}
     table = "/tables/t%s_x/" % case["sheet"]
@@ -249,14 +258,14 @@ def record(folder):
             gone = ask(own, None, auth, "DELETE")[0]
         return notes + ["%s: %.0f s, upload deleted (%s)" % (book, time.time() - t0, gone)]
 
-    names = sorted({c["book"] for c in cases})
+    names = sorted({c["book"] for c in cases} & set(sys.argv[3:] or [c["book"] for c in cases]))
     with ThreadPoolExecutor(3) as ex:
         for notes in ex.map(one, names):
             print("\n".join(notes), flush=True)
 
 
 def main():
-    if len(sys.argv) != 3 or sys.argv[1] not in ("make", "record"):
+    if len(sys.argv) < 3 or sys.argv[1] not in ("make", "record"):
         sys.exit(__doc__)
     if sys.argv[1] == "record":
         return record(sys.argv[2])

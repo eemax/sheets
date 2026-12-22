@@ -245,6 +245,9 @@ func addTableColumn(ed book.Editor, table, name, before, text string) (string, e
 	if tc.Like != "" {
 		done += fmt.Sprintf("; it took the look of column %s (%s), as Excel does", tc.Like, tc.Code)
 	}
+	if tc.Bare {
+		done += "; it has no look, as in Excel, which takes it from the cells left of it (sheets copy --format gives it another column's)"
+	}
 	if tc.Moved != "" {
 		done += "; the cells right of the table moved right (" + tc.Moved + ")"
 	}

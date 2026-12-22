@@ -32,5 +32,11 @@
   {"book": "tablecols", "sheet": "KMid", "do": ["tcol", "add", 2, "Net", ["=[@Price]*2", "=[@Price]*2", "=[@Price]*2", "=[@Price]*2"]]},
   {"book": "tablecols", "sheet": "KTotal", "do": ["tcol", "add", 5, "Net", [1, 2, 3, 4]]},
   {"book": "tablecols", "sheet": "KDel", "do": ["tcol", "delete", "Margin"]},
-  {"book": "tablecols", "sheet": "KDelTotal", "do": ["tcol", "delete", "When"]}
+  {"book": "tablecols", "sheet": "KDelTotal", "do": ["tcol", "delete", "When"]},
+  {"book": "headers", "sheet": "NClear", "do": ["type", "C1", ""]},
+  {"book": "headers", "sheet": "NTwice", "do": ["type", "C1", "Price"]},
+  {"book": "headers", "sheet": "NCols", "do": ["cols", 3, 1]},
+  {"book": "headers", "sheet": "NTwo", "do": ["cols", 3, 2]},
+  {"book": "headers", "sheet": "NCut", "do": ["cutcols", 3, 1]},
+  {"book": "headers", "sheet": "NFirst", "do": ["tcol", "add", 0, "Net", ["=[@Price]*2", "=[@Price]*2", "=[@Price]*2", "=[@Price]*2"]]}
 ]

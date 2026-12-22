@@ -161,6 +161,10 @@ is added. ` + strings.Replace(targetHelp, "The target is", "<from> is", 1),
 			if err != nil {
 				return err
 			}
+			if p, err := grid.ParseRef(args[2], func(n string) bool { return ed.Workbook().Sheet(n) != nil }); err == nil &&
+				(r.C2 == grid.MaxCols && p.Range.C2 == grid.MaxCols || r.R2 == grid.MaxRows && p.Range.R2 == grid.MaxRows) {
+				at = *p.Range // whole rows onto whole rows fill them all, as in Excel
+			}
 			res, err := ed.CopyRange(from, r, to, at, book.CopyOptions{Values: values, Formats: format})
 			if err != nil {
 				return err

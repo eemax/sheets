@@ -19,16 +19,26 @@ func TestMain(m *testing.M) {
 
 // TestScripts runs the end-to-end scripts in testdata/*.txtar. Run with
 // -update to rewrite expected output after an intended change.
-func TestScripts(t *testing.T) {
+func TestScripts(t *testing.T) { runScripts(t, "testdata", os.Getenv("SHEETS_STREAM")) }
+
+// TestScriptsBothEditors runs those in testdata/both through the streaming
+// editor and through the full one: the same output, for what both work out.
+func TestScriptsBothEditors(t *testing.T) {
+	for editor, stream := range map[string]string{"stream": "always", "full": "never"} {
+		t.Run(editor, func(t *testing.T) { runScripts(t, filepath.Join("testdata", "both"), stream) })
+	}
+}
+
+func runScripts(t *testing.T, dir, stream string) {
 	testscript.Run(t, testscript.Params{
-		Dir:           "testdata",
+		Dir:           dir,
 		UpdateScripts: *update,
 		Setup: func(env *testscript.Env) error {
 			env.Setenv("SHEETS_CACHE_DIR", env.WorkDir+"/.cache")
 			// SHEETS_STREAM=always runs every script through the streaming
 			// editor, as large files are edited.
-			if v := os.Getenv("SHEETS_STREAM"); v != "" {
-				env.Setenv("SHEETS_STREAM", v)
+			if stream != "" {
+				env.Setenv("SHEETS_STREAM", stream)
 			}
 			// Under -race each command is a race-detecting process, which
 			// sleeps a second as it exits (atexit_sleep_ms) for reports from
