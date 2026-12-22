@@ -130,7 +130,8 @@ lists, but not every one was a test. Three groups measure something:
 
 - **191 ordinary formulas, asked blind of the finished engine:** none wrong, 8
   unknown. The engine as it was had 13 of them wrong.
-- **169 hard ones, asked blind with only the core rules in:** 24 wrong, all fixed since.
+- **169 hard ones, asked blind with only the core rules in:** 24 wrong. One is left,
+  a RATE that finance-iteration covers.
 - **The other 1,186** were put to an Excel while the rules were being worked out.
   They show what is held, and measure nothing.
 
