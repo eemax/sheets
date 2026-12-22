@@ -1133,3 +1133,23 @@ with zipfile.ZipFile(buf) as z, zipfile.ZipFile(f"{out}/threed.xlsx", "w", zipfi
     for n in z.namelist():
         data = z.read(n).replace(b"<f>SUM(Jan:Mar!A1)</f><v />", b"<f>SUM(Jan:Mar!A1)</f><v>7</v>")
         to.writestr(n, data.replace(b' fullCalcOnLoad="1"', b""))
+
+# colored-table.xlsx: cells coloured by hand in an Excel table, with colours as
+# openpyxl writes them (00FFFF00), one with a tint, and a line without one.
+from openpyxl.styles.colors import Color
+from openpyxl.worksheet.table import Table, TableStyleInfo
+
+wb = openpyxl.Workbook()
+ws = wb.active
+ws.title = "D"
+for row in [["Item", "Units"], ["a", 1], ["b", 2], ["c", 3]]:
+    ws.append(row)
+ws["B2"].fill = PatternFill("solid", fgColor="FFFF00")
+ws["B3"].fill = PatternFill("solid", fgColor="92D050")
+ws["B4"].font = Font(color="FF0000")
+ws["A3"].border = Border(left=Side("thin"), top=Side("thin", color="00FF00"))
+ws["A4"].fill = PatternFill("solid", fgColor=Color(rgb="FF336699", tint=0.5))
+t = Table(displayName="Sales", ref="A1:B4")
+t.tableStyleInfo = TableStyleInfo(name="TableStyleMedium2", showRowStripes=True)
+ws.add_table(t)
+wb.save(f"{out}/colored-table.xlsx")

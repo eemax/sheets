@@ -854,7 +854,7 @@ func (e *Editor) Looks(sheet string, r grid.Range) ([]LookRun, error) {
 			return "", err
 		}
 		if _, ok := memo[id]; !ok {
-			s, err := e.f.GetStyle(id)
+			s, err := CellStyle(e.f, id)
 			if err != nil {
 				return "", err
 			}

@@ -480,7 +480,7 @@ func (e *Editor) withNumFmt(cur int, code string) (int, error) {
 	if id, ok := e.styles[key]; ok {
 		return id, nil
 	}
-	st, err := e.f.GetStyle(cur)
+	st, err := CellStyle(e.f, cur)
 	if err != nil {
 		return 0, err
 	}

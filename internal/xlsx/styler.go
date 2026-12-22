@@ -222,7 +222,7 @@ func (st *styler) restyle(cur int, l *Look, edges uint8) (int, error) {
 	if id, ok := st.cache[key]; ok {
 		return id, nil
 	}
-	s, err := st.f.GetStyle(cur)
+	s, err := CellStyle(st.f, cur)
 	if err != nil {
 		return 0, err
 	}

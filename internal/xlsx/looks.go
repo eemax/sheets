@@ -56,7 +56,7 @@ func newXfs(f *excelize.File) *xfs {
 
 func (x *xfs) ok(id int) bool {
 	if x.f.Styles == nil {
-		_, _ = x.f.GetStyle(0) // reads the part
+		_, _ = CellStyle(x.f, 0) // reads the part
 	}
 	return x.f.Styles != nil && x.f.Styles.CellXfs != nil && id >= 0 && id < len(x.f.Styles.CellXfs.Xf)
 }

@@ -1,0 +1,17 @@
+# Cells coloured through openpyxl, which writes a colour as 00FFFF00, keep it
+# when their table goes and when their format changes.
+fixture colored-table.xlsx
+cp colored-table.xlsx b.xlsx
+exec sheets table remove b.xlsx Sales
+exec sheets style b.xlsx D!A1:B4 --show
+stdout '^D!B2  fill=#FFFF00 '
+stdout '^D!B3  fill=#92D050 '
+stdout '^D!A4  fill=#8CB2D9 '
+stdout '^D!B4  color=#FF0000 '
+cp colored-table.xlsx c.xlsx
+exec sheets style c.xlsx D!A2:B4 bold
+exec sheets set c.xlsx D!B2 '$5' D!B3 2026-07-01
+exec sheets style c.xlsx D!A1:B4 --show
+stdout '^D!B2 +bold fill=#FFFF00 '
+stdout '^D!B3 +bold fill=#92D050 '
+stdout '^D!B4 +bold color=#FF0000'

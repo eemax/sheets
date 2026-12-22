@@ -449,7 +449,7 @@ func (e *Editor) generalNumFmt(sheet, cell string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	st, err := e.f.GetStyle(id)
+	st, err := CellStyle(e.f, id)
 	if err != nil {
 		return false, err
 	}

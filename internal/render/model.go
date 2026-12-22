@@ -415,7 +415,7 @@ func lookOf(f *excelize.File, id int) *look {
 	if id == 0 {
 		return defaultLook
 	}
-	st, err := f.GetStyle(id)
+	st, err := xlsx.CellStyle(f, id)
 	if err != nil || st == nil {
 		return defaultLook
 	}

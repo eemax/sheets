@@ -156,7 +156,7 @@ func (e *Editor) unlinkLook(sheet string, row, col int) error {
 	if err != nil {
 		return err
 	}
-	s, err := e.f.GetStyle(id)
+	s, err := CellStyle(e.f, id)
 	if err != nil || s.Font == nil || s.Font.Underline != "single" || !strings.EqualFold(strings.TrimPrefix(s.Font.Color, "FF"), linkColor) {
 		return err
 	}
@@ -170,7 +170,7 @@ func fillOf(f *excelize.File, sheet string, row, col int) string {
 	if err != nil {
 		return ""
 	}
-	s, err := f.GetStyle(id)
+	s, err := CellStyle(f, id)
 	if err != nil || s.Fill.Type != "pattern" || s.Fill.Pattern != 1 || len(s.Fill.Color) == 0 {
 		return ""
 	}

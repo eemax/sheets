@@ -75,7 +75,7 @@ func (sb *styleBook) numFmt(cur int, code string) (int, error) {
 	if id, ok := sb.memo[key]; ok {
 		return id, nil
 	}
-	s, err := sb.f.GetStyle(cur)
+	s, err := CellStyle(sb.f, cur)
 	if err != nil {
 		return 0, err
 	}

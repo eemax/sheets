@@ -177,7 +177,7 @@ func (b *tableBake) styleOf(sheet string, row, col int) (int, *excelize.Style, e
 	if s, ok := b.styles[id]; ok {
 		return id, s, nil
 	}
-	s, err := b.e.f.GetStyle(id)
+	s, err := CellStyle(b.e.f, id)
 	if err == nil {
 		b.styles[id] = s
 	}
@@ -208,7 +208,7 @@ func (b *tableBake) laid(id int, l cellBake) (int, error) {
 	if made, ok := b.made[key]; ok {
 		return made, nil
 	}
-	s, err := b.e.f.GetStyle(id) // a copy to change
+	s, err := CellStyle(b.e.f, id) // a copy to change
 	if err != nil {
 		return 0, err
 	}
@@ -288,7 +288,7 @@ func (e *Editor) bakeRows(t tableNow, r1, r2 int) (done bool, note string, err e
 		return false, "its look (" + style + ") went with it, which Excel leaves in the cells (sheets fmt or style gives them one)", nil
 	}
 	b := &tableBake{e: e, accent: accent, styles: map[int]*excelize.Style{}, made: map[bakeKey]int{}}
-	normal, err := e.f.GetStyle(0)
+	normal, err := CellStyle(e.f, 0)
 	if err != nil {
 		return false, "", err
 	}

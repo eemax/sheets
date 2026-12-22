@@ -535,7 +535,7 @@ func (e *Editor) shownAs(sheet, cell string, n float64) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	st, err := e.f.GetStyle(id)
+	st, err := CellStyle(e.f, id)
 	if err != nil {
 		return "", err
 	}
