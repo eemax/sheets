@@ -37,7 +37,7 @@ stdout '^to finish: Attendance!J:M lacks the .*: sheets copy choir.xlsx ''Attend
 # the block above it, and the total, name and chart that begin below it.
 fixture harbour.xlsx
 exec sheets rows insert harbour.xlsx Berths!4
-stdout '^to finish: Berths!4 took the look of the header above it \(Berths!3\), as in Excel, not the data''s: '
+stdout '^to finish: Berths!4 took the look of the header above it \(Berths!3\), as in Excel, not the data''s.*: '
 stdin dock
 exec sheets write harbour.xlsx Berths!A4
 stdout '^to finish: Berths!A4:D4 is outside the totals after it \(from row 5\): sheets set harbour.xlsx ''Berths!B11:D11'' ''=SUM\(B4:B10\)''$'

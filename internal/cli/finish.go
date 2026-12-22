@@ -155,6 +155,7 @@ func (s *session) finishes() bool {
 
 // finish works out what is left to do, and which lines took a look whole.
 func (s *session) finish(r *changeReport, was, now *xlsx.Lines, put xlsx.Added, features []xlsx.Feature) {
+	r.features = features
 	found, err := xlsx.FindUnfinished(was, now, put, features)
 	if err != nil {
 		r.NotLookedAt = []string{"what the change left to finish (" + err.Error() + ")"}
@@ -179,18 +180,28 @@ func (s *session) underHeaders(r *changeReport) {
 	}
 	var out []toFinish
 	for i, h := range r.Formats.HeaderRows {
+		what := fmt.Sprintf("%s took the look of the header above it (%s), as in Excel, not the data's", h.Range, h.Header)
 		// The first data row's line above it is now amid the data.
 		if ref, err := grid.ParseRef(rowsSpec(h.Range), func(string) bool { return false }); err == nil && ref.Range != nil {
 			sheet, rg := ref.Sheet, ref.Range
 			l := xlsx.OpenLines(s.after, []string{sheet})
+			if says, ok := xlsx.RulesOnly(r.features, sheet, rg.R1, rg.R2+1); ok && len(says) > 0 {
+				what += ", and lacks its " + strings.Join(says, " and ")
+				h.Fix += " --rules"
+			}
+			cells, codes := l.OwnCodes(sheet, rg.R1, rg.R2+1)
+			for k, c := range cells {
+				c.R2 = rg.R2
+				h.Fix += fmt.Sprintf(" && sheets style %s %s %s", shellQuote(s.path), shellQuote(grid.FormatRef(sheet, c)), shellQuote("format="+codes[k]))
+			}
 			if l.OutlinedAbove(sheet, rg.R2+1) {
 				rows := func(a, b int) string { return shellQuote(fmt.Sprintf("%s!%d:%d", grid.QuoteSheet(sheet), a, b)) }
 				h.Fix += fmt.Sprintf(" && sheets copy %s %s %s --borders", shellQuote(s.path), rows(rg.R2+2, rg.R2+2), rows(rg.R1+1, rg.R2+1))
-				r.Formats.HeaderRows[i].Fix = h.Fix
 			}
+			r.Formats.HeaderRows[i].Fix = h.Fix
 			l.Close()
 		}
-		out = append(out, toFinish{fmt.Sprintf("%s took the look of the header above it (%s), as in Excel, not the data's", h.Range, h.Header), h.Fix})
+		out = append(out, toFinish{what, h.Fix})
 	}
 	r.ToFinish = append(out, r.ToFinish...)
 }

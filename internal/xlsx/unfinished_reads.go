@@ -128,7 +128,7 @@ func (f *finisher) formulas(blocks []addedBlock) {
 				return
 			}
 			r.key, _ = formula.Pattern(r.now, row, col)
-			r.now = formula.FromFile(r.now)
+			r.now = f.typedSo(s, row, col, formula.FromFile(r.now))
 			k, ok := groups[group]
 			if !ok {
 				k = len(found)
@@ -243,7 +243,9 @@ func (f *finisher) sayApart(found []reader) []reader {
 	for _, r := range found {
 		w := ""
 		if r.block == "" {
-			w = f.breaks(r)
+			if w = f.breaks(r); formula.Loadable(formula.ToFile(r.now)) != nil {
+				w = "which Excel cannot load as it stands"
+			}
 		}
 		if w == "" {
 			left = append(left, r)
@@ -408,6 +410,7 @@ func (f *finisher) reads(blocks []addedBlock) {
 		return missed(ms) + " is outside"
 	}
 	read := map[string]bool{}
+	var grown []grownName
 	for _, fe := range f.fs {
 		if fe.Kind != FeatureName {
 			continue
@@ -429,8 +432,9 @@ func (f *finisher) reads(blocks []addedBlock) {
 			f.Check = append(f.Check, what+", which is written without $: what it reads hangs on the cell that uses it")
 			continue
 		}
-		f.Left = append(f.Left, Unfinished{What: what, Commands: [][]string{cmd}})
+		grown = append(grown, grownName{fe.Where, fe.Sheet, "=" + ChartRef(sheet, now), what, cmd, now.Rows() * now.Cols(), newError(f.now.sheet(sheet), r, now)})
 	}
+	f.sayNames(grown)
 	for _, name := range f.now.names() {
 		sl := f.now.sheet(name)
 		if sl == nil {
@@ -526,6 +530,13 @@ func (f *finisher) reads(blocks []addedBlock) {
 			at += "!" + fe.Where
 			chart = "the chart at " + at
 		}
+		what := fmt.Sprintf("%s %s (it reads %s)", outside(ms), chart, strings.Join(was, ", "))
+		if fe.Grouped || slices.ContainsFunc(f.fs, func(o Feature) bool {
+			return o.Kind == FeatureChart && o.Sheet == fe.Sheet && o.Where == fe.Where && !slices.Equal(o.Series, fe.Series)
+		}) {
+			f.Check = append(f.Check, what+", which is one of several drawings there: give it its data in Excel")
+			continue
+		}
 		if len(ms) == 1 && len(was) == len(values) && (ms[0].b.cols && colsEven || !ms[0].b.cols && rowsEven) {
 			m := ms[0]
 			flag, line := "--through", m.last
@@ -541,7 +552,6 @@ func (f *finisher) reads(blocks []addedBlock) {
 			continue
 		}
 		// Its series end on different lines: each is given its own.
-		what := fmt.Sprintf("%s %s (it reads %s)", outside(ms), chart, strings.Join(was, ", "))
 		if !plain {
 			f.Check = append(f.Check, what+", which has series that are no plain range too: give it its data in Excel")
 			continue

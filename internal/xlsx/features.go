@@ -51,6 +51,8 @@ type Feature struct {
 	Labels []string `json:"-"`
 	// Fixed: a drawing told not to move with the cells under it.
 	Fixed bool `json:"-"`
+	// Grouped: one of a group of drawings, which sheets does not take apart.
+	Grouped bool `json:"-"`
 	// Broke is how many of its references a replay of the edits left as
 	// #REF! (see check --against), which it did not have as opened.
 	Broke int `json:"-"`
@@ -422,6 +424,7 @@ func (p *pkg) drawn(sheet, drawingPart string) []Feature {
 		depth, at       int
 		fixed           bool // the anchor does not move with cells
 	)
+	grouped := false
 	where := func() string {
 		if ci, err1 := strconv.Atoi(col); err1 == nil {
 			if ri, err2 := strconv.Atoi(row); err2 == nil {
@@ -440,8 +443,10 @@ func (p *pkg) drawn(sheet, drawingPart string) []Feature {
 			depth++
 			switch t.Name.Local {
 			case "twoCellAnchor", "oneCellAnchor", "absoluteAnchor":
-				col, row, member = "", "", false
+				col, row, member, grouped = "", "", false, false
 				fixed = t.Name.Local == "absoluteAnchor" || attr(t, "editAs") == "absolute"
+			case "grpSp":
+				grouped = true
 			case "from":
 				inFrom = true
 			case "col", "row":
@@ -478,7 +483,7 @@ func (p *pkg) drawn(sheet, drawingPart string) []Feature {
 							what += " " + strconv.Quote(c.Title)
 						}
 					}
-					f := Feature{Kind: FeatureChart, Sheet: sheet, Where: w, What: what, Type: c.Type, Fixed: fixed}
+					f := Feature{Kind: FeatureChart, Sheet: sheet, Where: w, What: what, Type: c.Type, Fixed: fixed, Grouped: grouped}
 					for _, sr := range c.Shown().Series {
 						f.Series = append(f.Series, sr.Values)
 						f.Labels = append(f.Labels, sr.Name, sr.Categories)

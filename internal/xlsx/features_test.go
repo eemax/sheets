@@ -35,7 +35,7 @@ func TestFeatures(t *testing.T) {
 		{Kind: FeatureValidation, Sheet: "Data", Where: "C2:C6", What: "decimal validation", Type: "decimal", Rule: "greaterThanOrEqual|0"},
 		{Kind: FeatureValidation, Sheet: "Data", Where: "A2:A6", What: "list validation", Type: "list", Rule: "Summary!$D$2:$D$6"},
 		{Kind: FeatureCond, Sheet: "Data", Where: "D2:D6", What: "cell value rule", Type: "cellIs", Rule: "greaterThan|140"},
-		{Kind: FeatureChart, Sheet: "Data", Where: "F2", What: "column chart", Type: "column", Series: []string{"Data!$D$2:$D$6"}, Labels: []string{"", "Data!$A$2:$A$6"}},
+		{Kind: FeatureChart, Sheet: "Data", Where: "F2", What: "column chart", Type: "column", Series: []string{"Data!$D$2:$D$6"}, Labels: []string{"", "Data!$A$2:$A$6"}, Grouped: true},
 		{Kind: FeatureShape, Sheet: "Data", Where: "F2", What: "TextBox 2"},
 		{Kind: FeatureName, Where: "TaxRate", What: "Summary!$B$1"},
 	}

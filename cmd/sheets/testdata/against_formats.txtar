@@ -25,7 +25,7 @@ exec sheets check same.xlsx --against looks.xlsx
 exec sheets rows insert same.xlsx Plain!2 -n 2
 exec sheets set same.xlsx Plain!A2 x Plain!B2 5 Plain!A3 y
 exec sheets check same.xlsx --against looks.xlsx
-stdout '^formats: new Plain!2:3 looks like the header above it \(Plain!1\); for the data''s look: sheets copy same.xlsx ''Plain!4:4'' ''Plain!2:3'' --format$'
+stdout '^formats: new Plain!2:3 looks like the header above it \(Plain!1\); for the data''s look: sheets copy same.xlsx ''Plain!4:4'' ''Plain!2:3'' --look$'
 stdout '^formats: 1 new cell unlike its column:$'
 stdout '^  Plain!B2 +General, column \$#,##0.00$'
 

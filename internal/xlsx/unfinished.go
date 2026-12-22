@@ -1057,6 +1057,7 @@ func (f *finisher) rules(b *addedBlock) {
 		word string
 		on   func(line, p int) bool
 		cond bool
+		bad  bool // Excel cannot load it, and sheets saves no more of it
 	}
 	var rs []rule
 	for _, fe := range f.fs {
@@ -1064,7 +1065,8 @@ func (f *finisher) rules(b *addedBlock) {
 			continue
 		}
 		areas := sqrefRanges(fe.Where)
-		r := rule{cond: fe.Kind == FeatureCond, on: func(line, p int) bool {
+		bad := slices.ContainsFunc(strings.Split(fe.Rule, "|"), func(x string) bool { return formula.Loadable(formula.ToFile(x)) != nil })
+		r := rule{bad: bad, cond: fe.Kind == FeatureCond, on: func(line, p int) bool {
 			row, col := b.cell(line, p)
 			return slices.ContainsFunc(areas, func(r grid.Range) bool { return r.Contains(row, col) })
 		}}
@@ -1114,6 +1116,12 @@ func (f *finisher) rules(b *addedBlock) {
 	if last {
 		if model = b.from - 2; first {
 			f.Check = append(f.Check, fmt.Sprintf("%s is outside the %s of %s, which has rules of its own too: no one line has the list's alone to copy", b.label(), words, b.name(b.from-1)))
+			return
+		}
+	}
+	for p := b.lo; p <= b.hi; p++ {
+		if slices.ContainsFunc(rs, func(r rule) bool { return r.bad && r.on(model, p) }) {
+			f.Check = append(f.Check, fmt.Sprintf("%s is outside the %s of %s, which Excel cannot load as it stands", b.label(), words, b.name(b.from-1)))
 			return
 		}
 	}
@@ -1273,6 +1281,60 @@ func (l *Lines) OutlinedAbove(sheet string, row int) bool {
 		}
 	}
 	return false
+}
+
+// OwnCodes are the cells of a row whose number format is one of their own,
+// unlike those of another row: a run of them by the format the other row has.
+func (l *Lines) OwnCodes(sheet string, row, like int) (cells []grid.Range, codes []string) {
+	if l.err != nil || l.sheet(sheet) == nil {
+		return nil, nil
+	}
+	s := l.sheet(sheet)
+	for _, col := range s.line(like).cols {
+		own, as := l.x.code(s.cell(row, col).style), l.x.code(s.cell(like, col).style)
+		if own == "General" || own == as {
+			continue
+		}
+		if n := len(cells) - 1; n >= 0 && cells[n].C2 == col-1 && codes[n] == as {
+			cells[n].C2 = col
+			continue
+		}
+		cells, codes = append(cells, grid.Range{R1: row, C1: col, R2: row, C2: col}), append(codes, as)
+	}
+	return cells, codes
+}
+
+// RulesOnly are the kinds of rules that the lines from a row down have, and a
+// row above them has not: "dropdown", "conditional format". ok is false where
+// the first of them has one of its own.
+func RulesOnly(features []Feature, sheet string, row, below int) (says []string, ok bool) {
+	ok = true
+	for _, fe := range features {
+		if fe.Kind != FeatureCond && fe.Kind != FeatureValidation || !strings.EqualFold(fe.Sheet, sheet) {
+			continue
+		}
+		areas := sqrefRanges(fe.Where)
+		on := func(row, col int) bool {
+			return slices.ContainsFunc(areas, func(r grid.Range) bool { return r.Contains(row, col) })
+		}
+		for _, r := range areas {
+			if !on(below, r.C1) || on(row, r.C1) {
+				continue
+			}
+			ok = ok && on(below+1, r.C1)
+			word := "conditional format"
+			switch {
+			case fe.Kind == FeatureValidation && fe.Type == "list":
+				word = "dropdown"
+			case fe.Kind == FeatureValidation:
+				word = "check on what is typed"
+			}
+			if !slices.Contains(says, word) {
+				says = append(says, word)
+			}
+		}
+	}
+	return says, ok
 }
 
 // Close lets go of what the workbook holds.

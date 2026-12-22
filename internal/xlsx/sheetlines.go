@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/eemax/sheets/internal/engine"
 	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
 )
@@ -63,6 +64,32 @@ func (s *sheetLines) formulaAt(row, col int) string {
 // ends takes (a row, or with cols a column), each written out for its cell.
 // block is what an array formula entered over several cells covers.
 func (s *sheetLines) eachFormula(ends func(line int, cols bool) bool, fn func(row, col int, f, block string)) {
+	s.walk(func(body []byte) bool { return rangeEnds(body, ends) }, ends, fn)
+}
+
+// eachUse gives the formulas whose text has takes, written out for their cells.
+func (s *sheetLines) eachUse(has func(text []byte) bool, fn func(row, col int, f string)) {
+	s.walk(has, nil, func(row, col int, f, _ string) { fn(row, col, f) })
+}
+
+// isArray tells whether a cell's formula is kept as an array's, a dynamic
+// one's too.
+func (s *sheetLines) isArray(row, col int) bool {
+	at := bytes.Index(s.b, []byte(` r="`+grid.CellName(row, col)+`"`))
+	if at < 0 {
+		return false
+	}
+	b := s.b[at:min(len(s.b), at+400)]
+	if i := bytes.Index(b, []byte("</c>")); i >= 0 {
+		b = b[:i]
+	}
+	i := bytes.Index(b, []byte("<f"))
+	return i >= 0 && tagText(b[i:i+bytes.IndexByte(append(b[i:len(b):len(b)], '>'), '>')], " t") == "array"
+}
+
+// walk gives the formulas whose text wants takes. With ends, one shared goes
+// by where its ranges end in each cell.
+func (s *sheetLines) walk(wants func(body []byte) bool, ends func(line int, cols bool) bool, fn func(row, col int, f, block string)) {
 	type end struct {
 		row, col   int
 		rows, cols bool // they move with the cell
@@ -71,6 +98,7 @@ func (s *sheetLines) eachFormula(ends func(line int, cols bool) bool, fn func(ro
 		f        string
 		row, col int
 		ends     []end
+		wanted   bool
 	}
 	shared := map[string]master{}
 	for at := 0; ; {
@@ -93,7 +121,7 @@ func (s *sheetLines) eachFormula(ends func(line int, cols bool) bool, fn func(ro
 			body = s.b[at : at+n]
 			at += n
 		}
-		if c < 0 || len(tag) > 3 && tag[2] != ' ' && tag[2] != '/' || len(tag) == 3 && !rangeEnds(body, ends) {
+		if c < 0 || len(tag) > 3 && tag[2] != ' ' && tag[2] != '/' || len(tag) == 3 && !wants(body) {
 			continue
 		}
 		here := func() (row, col int, ok bool) {
@@ -109,7 +137,7 @@ func (s *sheetLines) eachFormula(ends func(line int, cols bool) bool, fn func(ro
 			}
 			m, known := shared[id]
 			if len(body) > 0 {
-				m = master{f: html.UnescapeString(string(body)), row: row, col: col}
+				m = master{f: html.UnescapeString(string(body)), row: row, col: col, wanted: ends == nil && wants(body)}
 				formula.MapRanges(m.f, "", func(r formula.CellRange) grid.Range {
 					m.ends = append(m.ends, end{r.R2, r.C2, !r.FixedRow, !r.FixedCol})
 					return r.Range
@@ -118,7 +146,13 @@ func (s *sheetLines) eachFormula(ends func(line int, cols bool) bool, fn func(ro
 			} else if !known {
 				continue
 			}
+			if m.wanted {
+				fn(row, col, formula.Shift(m.f, row-m.row, col-m.col), "")
+			}
 			for _, e := range m.ends {
+				if ends == nil {
+					break
+				}
 				if e.rows {
 					e.row += row - m.row
 				}
@@ -134,11 +168,16 @@ func (s *sheetLines) eachFormula(ends func(line int, cols bool) bool, fn func(ro
 		case "dataTable":
 			continue
 		case "array":
-			if r, err := grid.ParseRange(tagText(tag, " ref")); err == nil && r.Rows()*r.Cols() > 1 {
+			r, err := grid.ParseRange(tagText(tag, " ref"))
+			one := err == nil && r.Rows()*r.Cols() == 1
+			// One cell's, entered as an array: typed anew it would spill.
+			spills := c >= 0 && tagText(s.b[c:c+bytes.IndexByte(s.b[c:], '>')+1], " cm") == "" &&
+				engine.Spills(formula.TableShapes(html.UnescapeString(string(body))))
+			if err == nil && (!one || spills) {
 				block = r.String()
 			}
 		}
-		if !rangeEnds(body, ends) {
+		if !wants(body) {
 			continue
 		}
 		if row, col, ok := here(); ok {

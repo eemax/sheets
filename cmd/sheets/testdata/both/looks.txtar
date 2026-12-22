@@ -100,7 +100,7 @@ cmp looks.xlsx before.xlsx
 
 # JSON says the same.
 exec sheets rows insert looks.xlsx Plain!2 --json
-stdout '"header_rows":\[\{"range":"Plain!2","header":"Plain!1","fix":"sheets copy looks.xlsx ''Plain!3:3'' ''Plain!2:2'' --format"\}\]'
+stdout '"header_rows":\[\{"range":"Plain!2","header":"Plain!1","fix":"sheets copy looks.xlsx ''Plain!3:3'' ''Plain!2:2'' --look"\}\]'
 stdin odd.tsv
 exec sheets write looks.xlsx Plain --append --json
 stdout '"formats":\{"cells":1,"unlike":\[\{"range":"Plain!B7","format":"0%","column_format":"\$#,##0.00"\}\]\}'
@@ -125,7 +125,7 @@ change: 0 cells written, 0 values moved, 0 new errors, 0 new unknowns, 0 feature
 -- head.out --
 inserted 2 rows before Plain!2 (new: Plain!2:3)
 change: 0 cells written, 0 values moved, 0 new errors, 0 new unknowns, 0 features lost, lint as before
-to finish: Plain!2:3 took the look of the header above it (Plain!1), as in Excel, not the data's: sheets copy looks.xlsx 'Plain!4:4' 'Plain!2:3' --format
+to finish: Plain!2:3 took the look of the header above it (Plain!1), as in Excel, not the data's: sheets copy looks.xlsx 'Plain!4:4' 'Plain!2:3' --look
 -- do.out --
 > rows insert Plain!4
 inserted 1 row before Plain!4 (new: Plain!4)

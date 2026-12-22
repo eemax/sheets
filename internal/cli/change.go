@@ -87,8 +87,9 @@ type changeReport struct {
 	// check refuses.
 	ToCheck []string `json:"to_check,omitempty"`
 	// NotLookedAt is what was not searched for things to finish, and why.
-	NotLookedAt []string `json:"not_looked_at,omitempty"`
-	took        []string // lines that took a look whole
+	NotLookedAt []string       `json:"not_looked_at,omitempty"`
+	features    []xlsx.Feature // of the file now
+	took        []string       // lines that took a look whole
 }
 
 type changeFormats struct {
@@ -818,7 +819,7 @@ func groupLooks(looks []xlsx.NewLook, order map[string]int, path string, most in
 		if a.Header {
 			rows, below := lineRange(a.Sheet, a.Row, a.Row+j-i-1, false), a.Row+j-i
 			out.HeaderRows = append(out.HeaderRows, headerRows{rows, lineRange(a.Sheet, a.From, a.From, false),
-				fmt.Sprintf("sheets copy %s %s %s --format", shellQuote(path), shellQuote(fmt.Sprintf("%s!%d:%d", grid.QuoteSheet(a.Sheet), below, below)), shellQuote(rowsSpec(rows)))})
+				fmt.Sprintf("sheets copy %s %s %s --look", shellQuote(path), shellQuote(fmt.Sprintf("%s!%d:%d", grid.QuoteSheet(a.Sheet), below, below)), shellQuote(rowsSpec(rows)))})
 		} else {
 			out.Cells += j - i
 			if len(out.Unlike) < most {
