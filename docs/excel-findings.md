@@ -34,7 +34,7 @@ corpus is what people write: there sheets is wrong in 1 workbook of 400.
 ## 1. Files Excel calls corrupt
 
 The worst kind: a person cannot open what sheets saved without a repair. Both
-Excels refuse each of these.
+Excels refuse each of these, but for one the Mac's opens.
 
 | Finding | Shows it | Excel |
 |---|---|---|
@@ -49,8 +49,8 @@ And one that reads wrong, the other way: sheets shows the `#SPILL!` and
 that metadata.
 
 **Proposed package: "Excel opens everything sheets saves".** All six, and
-first. `scripts/oracle.sh desktop` on the pack and on
-`internal/cli/testdata/excel-edits` files proves it.
+first. `scripts/oracle.sh desktop` on the pack, and on a file made by each
+command above, proves it.
 
 ## 2. Edits
 
