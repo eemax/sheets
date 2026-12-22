@@ -233,6 +233,10 @@ def prepare(out, data, tasks, arms, keep=False):
     return bindir
 
 
+# The longest `sheets check` may take on one workbook, in seconds.
+CHECK_TIMEOUT = 600
+
+
 def derive(out, tasks, arms, bindir):
     """Make the derived arms among arms from their base arm's outputs:
     python+check is python's folder with `sheets check --fix` run on the
@@ -257,8 +261,13 @@ def derive(out, tasks, arms, bindir):
             if os.path.exists(work):
                 env = dict(os.environ, SHEETS_CACHE_DIR=os.path.join(d, ".cache"))
                 for key, extra in (("before", []), ("fix", ["--fix"])):
-                    p = subprocess.run([os.path.join(bindir, "sheets"), "check", "--json", *extra, work],
-                                       capture_output=True, text=True, env=env, timeout=600)
+                    try:
+                        p = subprocess.run([os.path.join(bindir, "sheets"), "check", "--json", *extra, work],
+                                           capture_output=True, text=True, env=env, timeout=CHECK_TIMEOUT)
+                    except subprocess.TimeoutExpired:
+                        # One task's hang is that task's error: the rest is still graded.
+                        report[key], report[key + "_exit"] = {"exit": None, "error": f"sheets check stopped after {CHECK_TIMEOUT} s"}, None
+                        continue
                     try:
                         report[key] = json.loads(p.stdout)
                     except json.JSONDecodeError:
