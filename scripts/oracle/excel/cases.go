@@ -445,7 +445,7 @@ func Unfold(f string, kind FormulaKind) string {
 	return b.String()
 }
 
-var single = regexp.MustCompile(`\bSINGLE\(`)
+var single = regexp.MustCompile(`(?:_xlfn\.)?\bSINGLE\(`)
 
 // toFile gives a formula the names files store functions under.
 func toFile(f string, kind FormulaKind) string {
