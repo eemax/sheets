@@ -20,10 +20,14 @@ const (
 	// offsets: takes OFFSET(A1,,{1,2,3}), several references at once, one by
 	// one.
 	offsets
+	// emptyRefused: where it wants an array, an argument left empty is #VALUE!.
+	emptyRefused
+	// blankRefused: and so is one blank cell: SUMPRODUCT(D1,5) with D1 blank.
+	blankRefused
 )
 
-// omitted is the value of an argument left empty after a comma (given is
-// false where that is #N/A). Excel has three rules:
+// omitted is the value of an argument left empty after a comma, or the error
+// it makes of the call. Excel has three rules:
 //
 //   - An empty argument is a blank: 0, FALSE or "". AVERAGE(,4) is 2,
 //     LEFT("abc",) is "", CEILING(5,) is 0, WEEKDAY(45322,) is #NUM!, as with
@@ -35,16 +39,19 @@ const (
 //     must have: EDATE(45322,) is #N/A. What they can do without takes its
 //     default: YEARFRAC(45292,45657,) is 1.
 //
-// IF, CHOOSE and the like, which return an argument, have their own (see
+// And SUMPRODUCT and MODE, which want arrays, refuse one: SUMPRODUCT(,2) is
+// #VALUE!. IF, CHOOSE and the like, which return an argument, have their own (see
 // branch).
-func (s *fnSpec) omitted(i int) (v Value, given bool) {
+func (s *fnSpec) omitted(i int) Value {
 	switch {
+	case s.rules&emptyRefused != 0 && s.kind(i) != aVal:
+		return errv(ErrValue)
 	case s.rules&toolpak != 0 && i < s.min:
-		return Value{}, false
+		return errv(ErrNA)
 	case s.rules&(emptyIsDefault|toolpak) != 0:
-		return Value{Kind: Empty, Str: missing}, true
+		return Value{Kind: Empty, Str: missing}
 	}
-	return Value{}, true
+	return Value{}
 }
 
 // apply calls the function on single values, once those of the ToolPak have
@@ -91,6 +98,10 @@ func init() {
 		"PRODUCT", "CEILING.MATH", "FLOOR.MATH", "CEILING.PRECISE", "FLOOR.PRECISE", "ISO.CEILING",
 		"NETWORKDAYS.INTL", "WORKDAY.INTL", "ROW", "COLUMN")
 	set(errorsWhole, "VSTACK", "HSTACK", "TOCOL", "TOROW", "TAKE", "DROP", "SORT", "SORTBY", "UNIQUE", "CHOOSECOLS", "CHOOSEROWS")
+	set(emptyRefused|blankRefused, "SUMPRODUCT", "MODE", "MODE.SNGL", "CORREL", "PEARSON", "RSQ", "SLOPE", "INTERCEPT",
+		"COVAR", "COVARIANCE.P", "COVARIANCE.S", "SUMXMY2", "SUMX2PY2", "SUMX2MY2")
+	set(emptyRefused, "FREQUENCY", "IRR", "MIRR", "ROWS", "COLUMNS", "LOOKUP")
+	set(toolpak, "XNPV", "XIRR")
 	set(crossesPlain, "TRANSPOSE")
 	set(offsets, "SUMIF", "SUMIFS", "COUNTIF", "COUNTIFS", "AVERAGEIF", "AVERAGEIFS", "MAXIFS", "MINIFS", "SUBTOTAL", "N", "T")
 	for _, n := range []string{"EDATE", "EOMONTH", "WEEKNUM", "YEARFRAC", "NETWORKDAYS", "WORKDAY", "MROUND", "QUOTIENT", "GCD", "LCM",

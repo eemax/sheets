@@ -180,7 +180,8 @@ var sameAs = strings.NewReplacer("ß", "ss", "ﬁ", "fi", "ﬂ", "fl", "ς", "σ
 var strokes = map[rune]rune{'ø': 'o', 'đ': 'd', 'ł': 'l'}
 
 func textElements(s string) []textElement {
-	s = uninorm.NFD.String(sameAs.Replace(strings.ToLower(s)))
+	// Decomposed first: ToLower makes a plain i of İ, which equals none.
+	s = sameAs.Replace(strings.ToLower(uninorm.NFD.String(s)))
 	out := make([]textElement, 0, len(s))
 	for _, r := range s {
 		e := textElement{r: r}
@@ -191,9 +192,10 @@ func textElements(s string) []textElement {
 				continue
 			}
 			e.class = classOther
-		case r == 'æ' || r == 'œ':
-			out = append(out, textElement{class: classLatin, r: map[rune]rune{'æ': 'a', 'œ': 'o'}[r], variant: true})
-			e = textElement{class: classLatin, r: 'e', variant: true}
+		case r == 'æ' || r == 'œ' || r == 'ĳ':
+			two := map[rune]string{'æ': "ae", 'œ': "oe", 'ĳ': "ij"}[r]
+			out = append(out, textElement{class: classLatin, r: rune(two[0]), variant: true})
+			e = textElement{class: classLatin, r: rune(two[1]), variant: true}
 		case strokes[r] != 0:
 			e.class, e.r, e.accents = classLatin, strokes[r], "\u0338"
 		default:
@@ -203,7 +205,7 @@ func textElements(s string) []textElement {
 				e.variant = true
 			}
 			e.class = classOf(e.r)
-			e.dash = r == '-' || r == '\'' || r == '–'
+			e.dash = strings.ContainsRune(dashes, r)
 		}
 		out = append(out, e)
 	}
@@ -238,7 +240,7 @@ func orderElements(x, y []textElement, windows bool) (int, certainty) {
 	passed := func(e textElement) bool { return windows && e.dash || !windows && e.class == classHidden }
 	i, j := 0, 0
 	accents, sure := 0, certain
-	dashes := 0
+	tie := 0
 	loose := certain // differing once a ² stood against a 2: whether it ends there is not known
 	for {
 		// The hyphens passed over on the way, for a tie.
@@ -249,8 +251,8 @@ func orderElements(x, y []textElement, windows bool) (int, certainty) {
 		for j < len(y) && passed(y[j]) {
 			j++
 		}
-		if windows && dashes == 0 {
-			dashes = orderDashes(x[p:i], y[q:j])
+		if windows && tie == 0 {
+			tie = orderDashes(x[p:i], y[q:j])
 		}
 		if i == len(x) || j == len(y) {
 			break
@@ -291,7 +293,7 @@ func orderElements(x, y []textElement, windows bool) (int, certainty) {
 	if accents != 0 || sure != certain {
 		return nonZero(accents, 0), sure
 	}
-	return dashes, certain
+	return tie, certain
 }
 
 // orderRunes orders two characters of one class.
@@ -299,11 +301,12 @@ func orderRunes(a, b textElement, windows bool) (int, certainty) {
 	r := sign(int(a.r) - int(b.r))
 	switch a.class {
 	case classLatin:
-		if a.r == 'þ' { // a letter after t
-			return sign(2*int('t') + 1 - 2*int(b.r)), certain
-		}
-		if b.r == 'þ' {
-			return sign(2*int(a.r) - 2*int('t') - 1), certain
+		// þ is th on Windows, and a letter after z on the Mac.
+		if a.r == 'þ' || b.r == 'þ' {
+			if min(a.r, b.r) < 't' {
+				return r, certain
+			}
+			return r, uncertain
 		}
 		return r, certain
 	case classDigit, classGreek, classCyrillic:
@@ -339,12 +342,15 @@ func orderAccents(a, b string, windows bool) (int, certainty) {
 	return sign(p - q), certain
 }
 
+// dashes are what Windows passes over, in the order it gives them in a tie.
+const dashes = "'-–—"
+
 // orderDashes orders what Windows passed over at one place: nothing, then
 // an apostrophe, then a hyphen ("ab", "a'b", "a-b").
 func orderDashes(x, y []textElement) int {
 	for i := 0; i < len(x) && i < len(y); i++ {
 		if x[i].r != y[i].r {
-			return sign(strings.IndexRune("'-–", x[i].r) - strings.IndexRune("'-–", y[i].r))
+			return sign(strings.IndexRune(dashes, x[i].r) - strings.IndexRune(dashes, y[i].r))
 		}
 	}
 	return sign(len(x) - len(y))

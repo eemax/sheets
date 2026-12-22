@@ -1,7 +1,7 @@
 # What Excel answers, recorded by scripts/oracle.sh record. Never edit this file by
 # hand: change the list in cases/ and record again (docs/excel-oracle.md). The
 # sum is of everything below it; the tests refuse a file whose sum is wrong.
-sum	a4a7c2f18195d9e23b21112e0ac0fd2d9d3306e9c6089f0daf87c729891757f7
+sum	ec3cee8e752ac0613e9dc29c7da0d2b3f9d384a58af4b8c579b79095c59b0add
 desktop	desktop Excel for Mac; 16.118 (build 1214); macOS en_US@rg=sezzzz, separators .,, currency $; 2026-12-22
 web	Excel for the web, through Microsoft Graph; 16.0.20813.42305; en-US; 2026-12-22
 B2	=CHAR(65)	"A"
@@ -286,3 +286,30 @@ B654	=VALUE("€5")	5
 B655	=VALUE("1/2/2024")	45293
 B656	=VALUE(D!N1:N8)	#VALUE!
 B657	~=VALUE(D!N1:N8)	{1;2.5;1234;5;0.1;1000;8;45293}
+B669	=EXACT("ß","ss")	FALSE
+B670	=UNICODE("é")=233	TRUE
+B671	=FIND("a","ba",)	#VALUE!
+B672	=SEARCH("a","ba",)	#VALUE!
+B673	=FIXED(1234.567,)	"1,234.57"
+B674	=MID("abc",,2)	#VALUE!
+B675	=MID("abc",1,)	""
+B676	=REPT("a",)	""
+B677	=TEXT(,"0.0")	"0.0"
+B678	=CONCAT("a",,"b")	"ab"
+B679	=TEXTJOIN("-",FALSE,"a",,"b")	"a--b"
+B680	=TEXTJOIN("-",,"a",,"b")	"a-b"
+B681	=NUMBERVALUE("5",)	#VALUE!
+B682	=NUMBERVALUE("5",,)	#VALUE!
+B683	=SUBSTITUTE("banana",,"o")	"banana"
+B684	=REPLACE("abc",1,1,)	"bc"
+B685	=LEFT(,2)&"|"	"|"
+B686	=EXACT(,"")	TRUE
+B687	=TEXTSPLIT("a-b",,"-")	"a"
+B688	=TEXTBEFORE("a-b","-",)	"a"
+B689	=TEXTAFTER("a-b-c","-",,,)	"b-c"
+B690	=TEXTJOIN(" ",TRUE,SORT({"!x","""x","#x","$x","%x","&x","'x","(x",")x","*x","+x",",x","-x",".x","/x",":x",";x","<x","=x",">x","?x","@x","[x","\x","]x","^x","_x","`x","{x","|x","}x","~x","0x","9x","ax","zx","€x","£x","§x","°x"},,,TRUE))	"_x -x ,x ;x :x !x ?x .x 'x \"x (x )x [x ]x {x }x §x @x *x /x \\x &x #x %x `x ^x °x +x <x =x >x |x ~x $x £x €x 0x 9x ax zx"	web "!x \"x #x $x %x &x (x )x *x ,x .x /x :x ;x ?x @x [x \\x ]x ^x _x `x {x |x }x ~x £x €x +x <x =x >x §x °x 0x 9x ax 'x -x zx"
+B691	=TEXTJOIN(" ",TRUE,SORT({"a-b","ab","a b","abc","a-c","a'b","ac","a.b","a_b","a1","a–b"},,,TRUE))	"a b a_b a-b a-c a–b a.b a'b a1 ab abc ac"	web "a b a.b a_b a1 ab a'b a-b a–b abc ac a-c"
+B692	=TEXTJOIN(" ",TRUE,SORT({"å","ä","á","à","â","ã","a","æ","ae","ą","ā","b","č","ç","c","ñ","n","ö","ø","o","œ","ß","ss","ü","u","z","ž","ý","y"},,,TRUE))	"a á à â å ä ã ą ā ae æ b c č ç n ñ o ö ø œ ß ss u ü y ý z ž"	web "a á à â ä ā ã å ą æ ae b c č ç n ñ o ö ø œ ß ss u ü y ý z ž"
+B693	=SEARCH("~","a~b")	1
+B694	=SEARCH("~~","a~b")	2
+B695	=SEARCH("*b","aab")	1

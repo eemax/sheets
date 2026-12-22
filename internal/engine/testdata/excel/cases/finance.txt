@@ -132,3 +132,14 @@
 =XNPV(0.09,{100,110},{45292,45658})
 =XNPV(0.09,D!I1:I6,D!J1:J5)
 =XNPV("x",D!I1:I6,D!J1:J6)
+
+# Beside the fixes of 2026-12-22, asked to find their rules.
+=PMT(0.1,10,100,,)
+=PMT(,10,100)
+=IPMT(0.1,1,10,100,,)
+=RATE(10,-100,800,,)
+=FV(0.1,10,-100,,)
+=XNPV(TRUE,{-100,110},{45292,45658})
+=XIRR(D!I1:I6,D!J1:J6,TRUE)
+=EFFECT(TRUE,4)
+=NOMINAL(TRUE,4)

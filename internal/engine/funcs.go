@@ -80,11 +80,9 @@ func (c *ctx) call(n *node) Value {
 	lift := false
 	for i, a := range n.args {
 		if a.kind == nMissing {
-			v, given := s.omitted(i)
-			if !given {
-				return errv(ErrNA)
+			if vals[i] = s.omitted(i); vals[i].Kind == Error {
+				return vals[i]
 			}
-			vals[i] = v
 			continue
 		}
 		if s.rules&offsets != 0 && a.kind == nCall && a.str == "OFFSET" {
@@ -96,6 +94,11 @@ func (c *ctx) call(n *node) Value {
 		switch s.kind(i) {
 		case aArr:
 			if s.rules&crossesPlain != 0 && !c.array {
+				if a.kind == nCall && (a.str == "IF" || a.str == "CHOOSE" || a.str == "IFERROR" || a.str == "IFNA") {
+					// SUM(IF({1;1;1},A1:A3)) reads the range whole, and
+					// SUM(TRANSPOSE(IF({1;1;1},A1:A3))) does not.
+					return c.fail(unsupported("how Excel reads " + a.str + " inside TRANSPOSE in a formula that is no array formula is not known"))
+				}
 				vals[i] = c.child(false).eval(a)
 				if vals[i].Kind == Ref {
 					vals[i] = c.child(false).scalar(vals[i])
@@ -117,6 +120,20 @@ func (c *ctx) call(n *node) Value {
 				vals[i] = v
 			} else {
 				vals[i] = c.scalar(v)
+			}
+		}
+		// What IF leaves out counts as left out: PRODUCT(IF(TRUE,,1),5) is 5,
+		// and SUMPRODUCT(IF(TRUE,,1),5) is #VALUE!.
+		if vals[i].Kind == Empty && (s.rules&emptyRefused != 0 || n.str == "PRODUCT") {
+			if vals[i] = s.omitted(i); vals[i].Kind == Error {
+				return vals[i]
+			}
+		}
+	}
+	if s.rules&blankRefused != 0 {
+		for _, v := range vals {
+			if v.Kind == Ref && !isMulti(v) && c.scalar(v).Kind == Empty {
+				return errv(ErrValue)
 			}
 		}
 	}
@@ -164,7 +181,13 @@ func (c *ctx) liftCall(s *fnSpec, n *node, vals []Value) Value {
 					args[k] = v
 				}
 			}
-			out.V[i*cols+j] = c.known(s.apply(c, args))
+			r := c.known(s.apply(c, args))
+			if n.str == "XLOOKUP" && r.Kind == Ref {
+				// Of each row found, its first cell.
+				a := r.Ref.Areas[0]
+				r = c.cell(r.Ref.Sheet, a.R1, a.C1)
+			}
+			out.V[i*cols+j] = r
 		}
 	}
 	return arrOf(out)
@@ -641,7 +664,7 @@ func ifsArray(c *ctx, a []*node) Value {
 					break
 				}
 			}
-			out.V[i*cols+j] = r
+			out.V[i*cols+j] = blankZero(r)
 		}
 	}
 	return arrOf(out)
@@ -667,7 +690,7 @@ func lazyChoose(c *ctx, a []*node) Value {
 			} else if i := int(n); i < 1 || i >= len(a) {
 				out.V[k] = errv(ErrValue)
 			} else {
-				out.V[k] = pick(choices[i], k/cols, k%cols)
+				out.V[k] = blankZero(pick(choices[i], k/cols, k%cols))
 			}
 		}
 		return arrOf(out)
@@ -766,7 +789,7 @@ func switchArray(c *ctx, a []*node, xv Value) Value {
 					r = pick(other, i, j)
 				}
 			}
-			out.V[i*cols+j] = r
+			out.V[i*cols+j] = blankZero(r)
 		}
 	}
 	return arrOf(out)

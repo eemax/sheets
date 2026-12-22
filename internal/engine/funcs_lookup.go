@@ -2,6 +2,7 @@ package engine
 
 import (
 	"math"
+	"regexp"
 	stdslices "slices"
 	"sort"
 	"strconv"
@@ -1063,13 +1064,35 @@ func (c *ctx) xfind(vals []Value, x Value, a []Value, at int) (int, *Value) {
 		return r == 0
 	}
 	if search == 2 || search == -2 {
-		if mode == 0 {
-			i := c.approxIndex(vals, x, search == -2)
-			if i >= 0 && eq(vals[i]) {
-				return i, nil
+		// On from an equal one it looks for one further left, or, in a falling
+		// list, further right: XMATCH(3,{1,3,3,3,7},0,2) is 2 and
+		// XMATCH(3,{7,3,3,3,1},0,-2) is 4. In a list out of order what is found
+		// depends on where the search looks: XMATCH(5,{2,4,5,4,5,7,8,9},0,2)
+		// is 5, XMATCH(3,{1,"a",3,3,"b",5,7,8},0,2) is 4.
+		lo, hi, found := 0, len(vals)-1, -1
+		for lo <= hi {
+			mid := (lo + hi) / 2
+			r, sure := sortCompare(vals[mid], x, false)
+			if sure != certain {
+				c.fail(languageOrder(vals[mid].Str, x.Str))
 			}
-			return -1, nil
+			if r == 0 && eq(vals[mid]) {
+				found = mid
+			}
+			if search == 2 && r < 0 || search == -2 && r >= 0 {
+				lo = mid + 1
+			} else {
+				hi = mid - 1
+			}
 		}
+		next := lo // the one after where x would stand, or before
+		if (search == 2) == (mode == -1) {
+			next = hi
+		}
+		if found < 0 && mode != 0 && next >= 0 && next < len(vals) {
+			found = next
+		}
+		return found, nil
 	}
 	order := make([]int, len(vals))
 	for i := range order {
@@ -1095,7 +1118,7 @@ func (c *ctx) xfind(vals []Value, x Value, a []Value, at int) (int, *Value) {
 		return mode == -1 && r < 0 || mode == 1 && r > 0
 	}
 	for _, i := range order {
-		if v := vals[i]; v.Kind != Error && before(v, x) && (best < 0 || before(vals[best], v)) {
+		if v := vals[i]; before(v, x) && (best < 0 || before(vals[best], v)) {
 			best = i
 		}
 	}
@@ -1177,6 +1200,22 @@ func xlookup(c *ctx, a []Value) Value {
 	return arrOf(out)
 }
 
+// closeUp takes out the spaces a reference in INDIRECT may have around its
+// colon and after its !: "D! A6" and "D!A1 :A3" read. In a sheet's name in
+// quotes they stay.
+func closeUp(ref string) string {
+	if !strings.Contains(ref, " ") {
+		return ref
+	}
+	parts := strings.Split(ref, "'")
+	for i := 0; i < len(parts); i += 2 {
+		parts[i] = refSpaces.ReplaceAllString(parts[i], "$1$2")
+	}
+	return strings.Join(parts, "'")
+}
+
+var refSpaces = regexp.MustCompile(` *(:) *|(!) +`)
+
 // indirect reads text as a reference: A1 style (Sheet!A1:B2, A:A, 1:1) or
 // R1C1, or a defined name.
 func (c *ctx) indirect(text string, a1 bool) Value {
@@ -1188,7 +1227,7 @@ func (c *ctx) indirect(text string, a1 bool) Value {
 	if !a1 {
 		return c.r1c1(text)
 	}
-	toks, err := lex(text)
+	toks, err := lex(closeUp(text))
 	if err != nil || len(toks) < 2 {
 		return errv(ErrRef)
 	}
