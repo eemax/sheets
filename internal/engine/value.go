@@ -242,62 +242,48 @@ func toText(v Value) (string, *Value) {
 	return "", &e
 }
 
-// NumberText writes a number as Excel's General format does when a
-// formula turns it into text: up to 15 significant digits, no trailing
-// zeros, scientific notation for very large or small magnitudes.
+// NumberText writes a number as Excel does when a formula turns it into
+// text (&, CONCAT, LEN): in its 15 digits, written out while that takes no
+// more than 20 characters, the point counted and the minus not; else with
+// an exponent. 1E-10&"" is 0.0000000001 and 1E+19&"" 10000000000000000000,
+// but 1E+20&"" is 1E+20 and 1/30000&"" 3.33333333333333E-05. A General
+// cell, and TEXT, write 11 characters: GeneralText.
 func NumberText(n float64) string {
-	if n == 0 {
-		return "0"
-	}
 	if math.IsInf(n, 0) || math.IsNaN(n) {
 		return ErrNum
 	}
-	// Round to 15 significant digits first, as Excel stores no more.
-	s := strconv.FormatFloat(n, 'e', 14, 64)
-	mant, expPart, _ := strings.Cut(s, "e")
-	exp, _ := strconv.Atoi(expPart)
-	neg := strings.HasPrefix(mant, "-")
-	mant = strings.TrimPrefix(mant, "-")
-	digits := strings.TrimRight(strings.Replace(mant, ".", "", 1), "0")
-	if digits == "" {
+	d := decimalOf(n)
+	if d.digits == "" {
 		return "0"
 	}
 	sign := ""
-	if neg {
+	if n < 0 {
 		sign = "-"
 	}
-	if exp >= 15 || exp < -9 {
-		m := digits[:1]
-		if len(digits) > 1 {
-			m += "." + digits[1:]
-		}
-		es := "+"
-		if exp < 0 {
-			es, exp = "-", -exp
-		}
-		e := strconv.Itoa(exp)
-		if len(e) < 2 {
-			e = "0" + e
-		}
-		return sign + m + "E" + es + e
+	size := len(d.digits)
+	switch {
+	case d.exp <= 0:
+		size += 2 - d.exp // "0." and the zeros after it
+	case d.exp < size:
+		size++ // the point
+	default:
+		size = d.exp
 	}
-	var b strings.Builder
-	b.WriteString(sign)
-	if exp < 0 {
-		b.WriteString("0.")
-		b.WriteString(strings.Repeat("0", -exp-1))
-		b.WriteString(digits)
-		return b.String()
+	if size > 20 {
+		m := d.digits[:1]
+		if len(d.digits) > 1 {
+			m += "." + d.digits[1:]
+		}
+		return sign + m + exponentText(d.exp-1)
 	}
-	if len(digits) <= exp+1 {
-		b.WriteString(digits)
-		b.WriteString(strings.Repeat("0", exp+1-len(digits)))
-		return b.String()
+	whole, frac := d.round(max(len(d.digits)-d.exp, 0))
+	if whole == "" {
+		whole = "0"
 	}
-	b.WriteString(digits[:exp+1])
-	b.WriteByte('.')
-	b.WriteString(digits[exp+1:])
-	return b.String()
+	if frac != "" {
+		whole += "." + frac
+	}
+	return sign + whole
 }
 
 // toBool coerces a scalar to a logical value.
