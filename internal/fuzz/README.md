@@ -153,7 +153,8 @@ They judge files, never a command's output text.
    sheets' own reader keeps them, so a writer that forgot the attribute was
    never noticed. Every worksheet lists its
    rows in order, each once, and the cells of each row in order, each once
-   (`internal/xlsxtest`).
+   (`internal/xlsxtest`). Every part has its content type, and every type its
+   part: Excel tells a part by its type, and no other reader misses one.
 2. **kinds:** every formula keeps its kind: plain, legacy array (entered
    with Ctrl+Shift+Enter) or dynamic array. An array's range must start at
    its cell, and a dynamic array's cell metadata must exist. And every
@@ -401,9 +402,10 @@ on today's code (see Findings).
 **repeat:** an edit that removes a dynamic array (net of those it adds on
 the sheet) is made again, 20 times
 with each editor, on the bytes it first found, and a workbook that holds
-other cells, formulas or values than the first is a finding. Sheets lays out
-the results of dynamic arrays in map order, so a paste over arrays gives a
-different workbook from one run to the next (see Findings). A finding that
+other cells, formulas or values than the first is a finding. Sheets laid out
+the results of dynamic arrays in map order until 2026-12-22, so a paste over
+arrays gave a different workbook from one run to the next (see Findings; the
+rates below are of that bug). A finding that
 comes and goes would make two runs of one seed differ, so the check must see
 such an edit nearly every time.
 - **How often it misses:** the shrunk paste of `copy repeat 100139` gives
@@ -416,8 +418,10 @@ such an edit nearly every time.
   found it 600 times (`copy repeat 100139`), none printed `no finding`.
 - **Under `-race`** the repeats are 3, not 20: each edit takes ten times as
   long, and a miss only drops a finding that the run lists as stale.
-- **Byte-level differences are not compared:** the order of the shared
-  strings a spill adds varies and means nothing.
+- **Byte-level differences are not compared.** Sheets writes the same bytes
+  each time now (`TestSameEditSameFile`, in `internal/xlsx`): it was the
+  bytes, not this check, that showed a validation's ranges saved in another
+  order on each run.
 - **Only these edits are made again:** all of them would cost a third of the
   run. A paste over one array was missed while only edits that removed two
   or more were repeated (`copy repeat 100164` in an earlier pool: one array
@@ -670,6 +674,11 @@ sequence's seed (`move kinds 100037`).
 - **A fix removes its lines.** A run lists the entries for its seed whose
   sequences it made in full without making them (fixed), and never fails on
   them.
+- **Fixed on 2026-12-22, their lines gone:** `escape`, `sort-editors`,
+  `map-order`, `table-header-control`, `stream-note-prefix` and
+  `sheet-copy-note`. What this file says of them below is how they were found;
+  their tests are in `internal/xlsx/known_fixes_test.go`. The default mode
+  finds nothing now, and `known.txt` names bugs only by long mode's faces.
 
 Findings on the code this was built on (99ba275), 34 in all:
 
@@ -755,7 +764,7 @@ round 4, f3.1): the detail pattern then names the sheet the finding is about
 (`(?P<sheet>…)`), and the finding shows the bug only when an edit of its
 sequence that both editors took copied that sheet, or made it as a copy
 (`sheet copy`, alone or as a line of a batch, the last edit's included; a
-rename after follows the sheet). `sheet-copy-note` is the one: a note lost
+rename after follows the sheet). `sheet-copy-note` was the one: a note lost
 by a `clear`, a rows insert or any other edit in a workbook where no sheet was
 copied is a finding, as is one lost on a sheet no copy touched (the face was
 every note lost before, which read the audit's mutation that drops the notes a

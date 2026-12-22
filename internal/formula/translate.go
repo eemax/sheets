@@ -1,6 +1,7 @@
 package formula
 
 import (
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -212,9 +213,17 @@ func (t *Table) cells(spec string, row int) (grid.Range, error) {
 	return rg, nil
 }
 
+// fileEscape is a character as files escape it.
+var fileEscape = regexp.MustCompile(`_x[0-9A-Fa-f]{4}_`)
+
 func (t *Table) column(name string) (int, bool) {
+	typed := fileEscape.ReplaceAllStringFunc(name, func(m string) string {
+		n, _ := strconv.ParseUint(m[2:6], 16, 16)
+		return string(rune(n))
+	})
 	for i, c := range t.Columns {
-		if strings.EqualFold(c, name) {
+		// A file may name a column with its line breaks as _x000a_.
+		if strings.EqualFold(c, name) || strings.EqualFold(c, typed) {
 			return t.Ref.C1 + i, true
 		}
 	}

@@ -169,7 +169,7 @@ type heldValidations []*excelize.DataValidation
 
 // holdValidations takes a sheet's validations off.
 func (e *Editor) holdValidations(sheet string) (heldValidations, error) {
-	dvs, err := e.f.GetDataValidations(sheet)
+	dvs, err := e.validationsNow(sheet)
 	if err != nil || len(dvs) == 0 {
 		return nil, err
 	}

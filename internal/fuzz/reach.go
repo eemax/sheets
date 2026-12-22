@@ -68,7 +68,7 @@ type reach struct {
 	// regions are the arrays of the workbook before (dynamic, legacy), where
 	// they stand now; member the regions each of their other cells belonged
 	// to (two arrays whose results meet share a cell: Excel shows #SPILL! at
-	// one, and sheets lays them out in map order, so the cell is either's).
+	// one, sheets at the later in the workbook's order, so the cell is either's).
 	regions []*region
 	member  map[origin][]*region
 	// xforms are what the edit does to references, in order: blocks moved,
