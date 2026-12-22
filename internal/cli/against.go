@@ -16,6 +16,7 @@ import (
 	"github.com/eemax/sheets/internal/engine"
 	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
+	"github.com/eemax/sheets/internal/lint"
 	"github.com/eemax/sheets/internal/xlsx"
 )
 
@@ -51,6 +52,8 @@ type againstResult struct {
 	Errors   int            `json:"errors"`
 	Warnings int            `json:"warnings"`
 	Notes    int            `json:"notes"`
+	// Fails says why the command exits 1; empty when it exits 0.
+	Fails []string `json:"fails"`
 	// Receipt is what --receipt wrote.
 	Receipt *receiptInfo `json:"receipt,omitempty"`
 	// sides are the two versions (earlier, then the file checked), and
@@ -2792,6 +2795,21 @@ func (r *report) align() (diff.Alignment, []*job) {
 			}
 			out.Structure = append(out.Structure, structureEntry{"table renamed", from + " → " + rn[1]})
 		}
+		// One made: of cells that were there, or with a sheet copied.
+		had := map[string]bool{}
+		for _, f := range r.fa {
+			if f.Kind == xlsx.FeatureTable {
+				had[strings.ToLower(f.What)] = true
+			}
+		}
+		for _, rn := range r.tableRenames {
+			had[strings.ToLower(rn[1])] = true
+		}
+		for _, f := range r.fb {
+			if f.Kind == xlsx.FeatureTable && !had[strings.ToLower(f.What)] {
+				out.Structure = append(out.Structure, structureEntry{"Excel table added", f.What + " (" + grid.QuoteSheet(f.Sheet) + "!" + f.Where + ")"})
+			}
+		}
 	}
 	edits := func() []lineEdit {
 		var es []lineEdit
@@ -4709,10 +4727,59 @@ func (r *report) unknownSources(tr *xlsx.Tracer) []xlsx.Source {
 	return srcs
 }
 
-// againstFails tells whether --against exits 1: values moved with no
-// cause, features lost.
-func againstFails(r *againstResult) bool {
-	return len(r.Unexplained) > 0 || len(r.FeaturesLost) > 0
+// againstFails says why the command exits 1, a reason each: what the
+// comparison found, and the check's findings as severe as threshold, by
+// rule. The summary counts none of the check's, so without these a report
+// of zeros could exit 1 with its reason far down. Never nil.
+func againstFails(r *againstResult, threshold lint.Severity) []string {
+	out := []string{}
+	if n := len(r.Unexplained); n > 0 {
+		out = append(out, countOf(n, "value")+" moved with nothing upstream changed")
+	}
+	if n := len(r.FeaturesLost); n > 0 {
+		out = append(out, countOf(n, "feature")+" lost")
+	}
+	type rule struct {
+		severity lint.Severity
+		name     string
+	}
+	at := map[rule]int{}
+	var rules []rule
+	var cells []int
+	var first []string // the first finding's cells, and how many
+	var firstN []int
+	for _, f := range r.Findings {
+		if f.Severity < threshold {
+			continue
+		}
+		k := rule{f.Severity, f.Rule}
+		i, ok := at[k]
+		if !ok {
+			i = len(rules)
+			at[k] = i
+			rules, cells, first = append(rules, k), append(cells, 0), append(first, "")
+			firstN = append(firstN, 0)
+		}
+		cells[i] += max(f.Count, len(f.Cells))
+		if first[i] == "" && len(f.Cells) > 0 {
+			first[i], firstN[i] = findingCells(f), max(f.Count, len(f.Cells))
+		}
+	}
+	for i, k := range rules {
+		s := "the check of the file: " + k.severity.String() + " " + k.name
+		if cells[i] > 0 {
+			s += " on " + countOf(cells[i], "cell")
+		}
+		if first[i] != "" {
+			s += " (" + clip(first[i])
+			if cells[i] > firstN[i] {
+				s += " and others"
+			}
+			s += ")"
+		}
+		out = append(out, s)
+	}
+	return out
 }
 
 func (a *app) printAgainst(r *againstResult) {
@@ -4737,6 +4804,9 @@ func (a *app) printAgainst(r *againstResult) {
 		parts = append(parts, countOf(s.MovedRows, "row")+" moved")
 	}
 	a.printf("%s%s\n", head, strings.Join(parts, ", "))
+	if len(r.Fails) > 0 {
+		a.printf("exits 1: %s\n", strings.Join(r.Fails, "; "))
+	}
 	if r.ValuesOnly {
 		a.printf("a CSV file holds values only: formulas, causes and features are not compared\n")
 	}

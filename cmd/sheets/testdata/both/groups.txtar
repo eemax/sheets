@@ -52,6 +52,24 @@ exec sheets script b.xlsx -e 'const s = workbook.getWorksheet("Data"); s.getRang
 exec sheets info b.xlsx
 stdout '9:10'
 
+# A table's total leaves out rows folded away, and a row put in among them
+# opens the group; formulas are computed again each time.
+stdin data.tsv
+exec sheets write t.xlsx Data
+exec sheets table add t.xlsx Data --name T
+exec sheets table total t.xlsx T Units=sum
+exec sheets read t.xlsx Data!B9
+stdout '^9	14$'
+exec sheets rows group t.xlsx Data!2:3 --fold
+stdout '^moved: .*Data!B9 14 → 10'
+exec sheets set t.xlsx Data!B4 5
+stdout '^moved: .*Data!B9 10 → 13'
+exec sheets rows insert t.xlsx Data!3
+exec sheets read t.xlsx Data!B10
+stdout '^10	13$'
+exec sheets rows unfold t.xlsx Data!2:4
+stdout '^moved: .*Data!B10 13 → 17'
+
 -- data.tsv --
 Item	Units	Price
 a	3	1.5

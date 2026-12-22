@@ -67,7 +67,7 @@ To add or remove a table's columns: sheets cols insert|delete BOOK 'Sales[Net]'.
 
 	var o book.TableOptions
 	add := &cobra.Command{
-		Use:   "add <file> <range>",
+		Use:   "add <file> <range> [name]",
 		Short: "Make a range an Excel table; its first row is the header",
 		Long: `Make a range an Excel table, as Insert > Table does. A sheet or one cell of a
 block of data stands for the whole block. The first row is the header, whose
@@ -75,8 +75,14 @@ cells become text, each named; --no-header puts one in above data alone, and
 the cells below it move down a row. Merged cells in the range are unmerged
 and named. A range that overlaps another table, or a name that is taken, is
 refused, as in Excel.`,
-		Args: cobra.ExactArgs(2),
+		Args: cobra.RangeArgs(2, 3),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if len(args) == 3 {
+				if o.Name != "" && o.Name != args[2] {
+					return fmt.Errorf("two names for the table: %s and %s", args[2], o.Name)
+				}
+				o.Name = args[2]
+			}
 			return run(args[0], func(ed book.Editor) (book.TableChange, string, error) {
 				sheet, r, err := tableRange(ed.Workbook(), args[1])
 				if err != nil {

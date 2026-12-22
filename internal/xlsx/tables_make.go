@@ -1429,7 +1429,11 @@ func (e *Editor) ResizeTable(table string, r grid.Range) (TableChange, error) {
 		res.note("%s kept its own value in a calculated column, as in Excel: %s", countOf(len(own), "cell"), listOf(own, 5))
 	}
 	if now < was {
-		res.note("rows %d:%d are out of it, their cells as they were", now+1, was)
+		if was == now+1 {
+			res.note("row %d is out of it, its cells as they were", was)
+		} else {
+			res.note("rows %d:%d are out of it, their cells as they were", now+1, was)
+		}
 	}
 	if len(dropped) > 0 {
 		res.note("%s out of it, %s cells as they were: %s", map[bool]string{true: "a column is", false: countOf(len(dropped), "column") + " are"}[len(dropped) == 1],

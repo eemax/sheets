@@ -106,6 +106,8 @@ instructions, and `sheets agent-docs TOPIC` for a topic.
 | `render <file> [sheet\|range]` | Draws a sheet to PNG (or HTML) with its formatting and charts, for agents that can look |
 | `write <file> [sheet!cell]` | Writes TSV/CSV/JSON from stdin with type inference; `--append` (into the last table, above its total row; matches headers), `--clear` |
 | `set <file> <cell> <value>...` | Sets cells or formulas; a range or a table column (`Sales[Margin]`) fills down with shifted references |
+| `table add\|resize\|rename\|total\|style\|remove` | Makes Excel tables (Insert › Table) of ranges, changes them, and turns them back into ranges, as Excel does |
+| `rows group\|ungroup\|fold\|unfold`, `cols …` | Groups rows and columns (Data › Group), and folds them away |
 | `rows insert\|delete`, `cols insert\|delete` | Insert or delete rows and columns; references follow, and broken ones become `#REF!` and are reported |
 | `sheet add\|rename\|delete\|copy\|move\|hide\|show` | Manage sheets; renaming updates every reference, deleting refuses while it is referenced |
 | `fmt <file>` | Strips formatting and applies the house style, keeping what style, cond and view set; `--preset finance`, `--as COL=type`, `--check`, `--reset` |

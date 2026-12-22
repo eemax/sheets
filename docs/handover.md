@@ -16,6 +16,10 @@ taught.
   evals B and C.
 - **Edits as Excel leaves them** (WP-19, 2026-12-22): looks of new cells,
   `sheets name`, table columns. The roadmap says how it is checked.
+- **Tables and groups** (WP-20, 2026-12-22): `sheets table`, `sheet copy` with
+  tables, `rows|cols group`, typed values under a chosen format, and the last of
+  the fuzzer's known edit bugs. What Excel does with each is in
+  [excel-findings.md](excel-findings.md), part 2.
 - **The gate waits on Max.** The verdicts, from their results files:
   - **B** ([wave2-claims.md](../evals/results/wave2-claims.md)): fail.
     sheets' defect rate is 5/201 (2.5%); the best Python arm, `skill-lo`,
@@ -27,9 +31,7 @@ taught.
     (p ≈ 9 × 10⁻¹⁹), 78 to 70 under the SpreadsheetBench grading
     (p = 0.029).
 - **Open** (the roadmap's follow-ups, filed in the portal repo as
-  `repo:sheets` issues): B rerun with D's report; the fuzzer's 5 known
-  bugs left (`internal/fuzz/known.txt`; eight were fixed on 2026-12-22, after
-  the last long run's 156.9 findings per 10,000 edits, 0 new); `check --against`'s report-regress f3.1 to f3.5
+  `repo:sheets` issues): B rerun with D's report; `check --against`'s report-regress f3.1 to f3.5
   (next step: use the session's recorded ops when sheets made the
   edits); the spot-check of the silent-defect rule (fixed in `evals/run.py`, counts regraded) under its landed form. WP-13 is still open.
 - **The Excel oracle is built** (WP-11, 2026-12-22): `scripts/oracle.sh`
@@ -38,7 +40,7 @@ taught.
   eval C: the verdict stands
   ([excel-spreadsheetbench.md](../evals/results/excel-spreadsheetbench.md)).
   **Its findings** ([excel-findings.md](excel-findings.md)): files Excel calls
-  corrupt (part 1) and the engine's (part 3) are done; the edits come next. A fix
+  corrupt (part 1), the edits (part 2) and the engine's (part 3) are done. A fix
   removes its lines from
   `internal/engine/testdata/excel/known.txt` or
   `internal/cli/testdata/excel-edits/known.txt`; the tests insist.
