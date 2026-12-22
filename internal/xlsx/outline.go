@@ -333,7 +333,7 @@ func (e *Editor) Ungroup(sheet string, cols bool, from, to int) (GroupResult, er
 		}
 	}
 	if !any {
-		return res, fmt.Errorf("%s of %s: no group there", res.Lines, grid.QuoteSheet(sheet))
+		return res, fmt.Errorf("%s %s of %s: no group there", lineWord(cols), res.Lines, grid.QuoteSheet(sheet))
 	}
 	res.Hidden = runsText(cols, hidden)
 	return res, e.regrouped(l, &res, from, to)
@@ -417,7 +417,7 @@ func (e *Editor) Fold(sheet string, cols bool, from, to int, fold bool) (GroupRe
 				return res, fmt.Errorf("%s of %s: hidden, but in no group; sheets view %s --show %s shows them", res.Lines, grid.QuoteSheet(sheet), shellWord(sheet), grid.LineText(cols, from, to))
 			}
 		}
-		return res, fmt.Errorf("%s of %s: no group there; sheets %s group makes one", res.Lines, grid.QuoteSheet(sheet), lineWord(cols))
+		return res, fmt.Errorf("%s %s of %s: no group there; sheets %s group makes one", lineWord(cols), res.Lines, grid.QuoteSheet(sheet), lineWord(cols))
 	}
 	for _, g := range groups {
 		sum := summary(g.From, g.To, before, cols)

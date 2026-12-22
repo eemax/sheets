@@ -49,7 +49,7 @@ stdout '=B5\*C5'
 exec sheets read b.xlsx Data!F1 --formulas
 stdout '=SUM\(B2:B5\)'
 exec sheets table resize b.xlsx Sales A1:D4
-stdout 'note: rows 5:5 are out of it, their cells as they were'
+stdout 'note: row 5 is out of it, its cells as they were'
 stdout 'moved: Data!F3 4 → 3'
 exec sheets clear b.xlsx Data!A5:D5
 
