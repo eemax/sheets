@@ -343,3 +343,29 @@ func TestExcelNoticesAChange(t *testing.T) {
 		t.Errorf("ROUND giving one too many was noticed by %d cases only", noticed)
 	}
 }
+
+// TestExcelFindingsAreExplained: every difference listed as known, of the
+// engine and of the edits, is a finding the page explains.
+func TestExcelFindingsAreExplained(t *testing.T) {
+	page, err := os.ReadFile("../../docs/excel-findings.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, list := range []string{"testdata/excel/known.txt", "../cli/testdata/excel-edits/known.txt"} {
+		b, err := os.ReadFile(list)
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := 0
+		for _, l := range strings.Split(string(b), "\n") {
+			if l == "" || l[0] == '#' {
+				continue
+			}
+			n++
+			if id := strings.Fields(l)[0]; !strings.Contains(string(page), "**"+id+"**") {
+				t.Errorf("%s: %s is not in docs/excel-findings.md", list, id)
+			}
+		}
+		t.Logf("%s: %d lines", list, n)
+	}
+}

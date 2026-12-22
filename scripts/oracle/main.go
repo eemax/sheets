@@ -30,6 +30,7 @@ const usage = `oracle asks real Excel, and holds sheets to its answers.
   oracle record-edits [<name>]             record what desktop Excel does with the edits in excel-edits/cases
   oracle desktop --out <dir> <files, dirs> open files in desktop Excel: does it open, what it saves, a PDF
   oracle plant                             show that a wrong value, a broken file and a missing prefix are caught
+  oracle book <out.xlsx>                   write the case lists' data, to try a finding's formula on (no network)
   oracle check-cases                       find the case formulas Excel will not load (one spoils the workbook)
   oracle clean                             delete uploads a stopped run left behind
 `
@@ -42,7 +43,7 @@ func main() {
 		fmt.Fprint(os.Stderr, usage)
 		os.Exit(2)
 	}
-	cmds := map[string]func([]string) error{"ask": ask, "fetch": fetch, "compare": compareKept, "product": product, "record": record, "record-edits": recordEdits, "desktop": desktop, "plant": plant, "check-cases": checkCases, "clean": clean}
+	cmds := map[string]func([]string) error{"ask": ask, "fetch": fetch, "compare": compareKept, "product": product, "record": record, "record-edits": recordEdits, "desktop": desktop, "plant": plant, "check-cases": checkCases, "book": caseBook, "clean": clean}
 	f := cmds[os.Args[1]]
 	if f == nil {
 		fmt.Fprint(os.Stderr, usage)
@@ -64,6 +65,22 @@ func parse(fs *flag.FlagSet, args []string) []string {
 		}
 		rest, args = append(rest, fs.Arg(0)), fs.Args()[1:]
 	}
+}
+
+// caseBook writes the sheet D the case lists read, for a finding's repro.
+func caseBook(args []string) error {
+	if len(args) != 1 {
+		return errors.New("book takes the file to write")
+	}
+	data, err := excel.ReadData(filepath.Join(casesDir, "data.txt"))
+	if err != nil {
+		return err
+	}
+	b, err := excel.CaseBook(data, nil)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(args[0], b, 0o644)
 }
 
 func ask(args []string) error {

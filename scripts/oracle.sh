@@ -11,7 +11,7 @@ trap 'rm -rf "$bin"' EXIT
 env=${ORACLE_ENV:-$HOME/sheets-evals/excel/tenant.env}
 if [ -f "$env" ]; then set -a; . "$env"; set +a; fi
 case "${1:-}" in
-  compare | product | desktop | "") "$bin/oracle" "$@" ;; # no network: no secret
+  compare | desktop | product | book | "") "$bin/oracle" "$@" ;; # no network: no secret
   record-edits) cd "$root" && "$bin/oracle" "$@" ;;
   record) cd "$root" && sec run ms-graph -- "$bin/oracle" "$@" ;;
   *) sec run ms-graph -- "$bin/oracle" "$@" ;;
