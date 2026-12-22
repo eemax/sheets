@@ -122,7 +122,9 @@ func (s *sheetLook) put(r, c int, l lookOf) {
 type looks struct {
 	sheets map[string]*sheetLook
 	// took is the look each cell typed so far took from those above it.
-	took  map[string]map[[2]int]lookOf
+	took map[string]map[[2]int]lookOf
+	// own are those of them that had a look before.
+	own   map[string]map[[2]int]bool
 	lines int // the edit's commands before this one
 	// values are the values typed, in order, by where they stand.
 	values map[string]map[[2]int][]input.Value
@@ -183,6 +185,7 @@ func (l *looks) shift(k string, cols bool, at, end, n int) *sheetLook {
 		return p, ok
 	}
 	s.cells, l.took[k], l.values[k] = moved(s.cells, move), moved(l.took[k], move), moved(l.values[k], move)
+	l.own[k] = moved(l.own[k], move)
 	if cols {
 		s.cols, s.widths = shiftKeys(s.cols, at, end, n), shiftKeys(s.widths, at, end, n)
 		s.c2 += n
@@ -246,6 +249,7 @@ func (l *looks) block(k string, rg grid.Range, totals, at, n int) {
 		return [2]int{p[0], q}, ok
 	}
 	l.took[k], l.values[k] = moved(l.took[k], move), moved(l.values[k], move)
+	l.own[k] = moved(l.own[k], move)
 	for r := rg.R1; r <= rg.R2; r++ {
 		var row []lookOf
 		for c := at; c <= s.c2+1; c++ {
@@ -275,7 +279,10 @@ func (l *looks) block(k string, rg grid.Range, totals, at, n int) {
 }
 
 // grow is n rows typed below a table that it takes in.
-func (l *looks) grow(k string, rg grid.Range, n int) {
+//
+// held says whether a cell held something before the edit: one of those the
+// edit emptied keeps its look.
+func (l *looks) grow(k string, rg grid.Range, n int, held func(r, c int) bool) {
 	if l == nil {
 		return
 	}
@@ -295,19 +302,23 @@ func (l *looks) grow(k string, rg grid.Range, n int) {
 			if s.at(rg.R2, c) == (lookOf{}) {
 				continue
 			}
+			if _, typed := l.took[k][[2]int{r, c}]; !typed && held(r, c) {
+				continue
+			}
 			s.put(r, c, l.under(k, r, c, likes[c-rg.C1]))
 		}
 	}
 	// The cells typed below those rows, and out of the table, have their look
 	// from them.
 	for c := rg.C1; c <= rg.C2; c++ {
-		had := l.took[k][[2]int{rg.R2 + n, c}]
+		had, ok := l.took[k][[2]int{rg.R2 + n, c}]
 		like := likes[c-rg.C1]
-		for r := rg.R2 + n + 1; had != (lookOf{}) && s.at(rg.R2, c) != (lookOf{}); r++ {
-			if took, ok := l.took[k][[2]int{r, c}]; !ok || took != had {
+		for r := rg.R2 + n + 1; ok && s.at(rg.R2, c) != (lookOf{}); r++ {
+			p := [2]int{r, c}
+			if took, typed := l.took[k][p]; !typed || took != had || l.own[k][p] {
 				break
 			}
-			l.took[k][[2]int{r, c}] = like
+			l.took[k][p] = like
 			s.put(r, c, l.under(k, r, c, like))
 		}
 	}
@@ -337,6 +348,10 @@ func (l *looks) set(rc *reach, k string, r, c int, v input.Value) {
 		took := lookOf{}
 		switch {
 		case cur != (lookOf{}):
+			if l.own[k] == nil {
+				l.own[k] = map[[2]int]bool{}
+			}
+			l.own[k][p] = true
 		case l.lines > 0:
 			// What a batch did before: not modelled.
 			if r > 1 && s.at(r-1, c) != (lookOf{}) {
@@ -579,7 +594,7 @@ func (l *looks) copySheet(from, to string) {
 
 // newLooks is the model of the styles, from those of the file before the edit.
 func newLooks(before map[string]*sheetLook) *looks {
-	l := &looks{sheets: map[string]*sheetLook{}, took: map[string]map[[2]int]lookOf{}, values: map[string]map[[2]int][]input.Value{}}
+	l := &looks{sheets: map[string]*sheetLook{}, took: map[string]map[[2]int]lookOf{}, own: map[string]map[[2]int]bool{}, values: map[string]map[[2]int][]input.Value{}}
 	for k := range before {
 		l.sheets[k] = before[k]
 		l.copySheet(k, k)

@@ -38,6 +38,10 @@ type table struct {
 	home   string          // the sheet it was on
 	totals int
 	cut    bool // rows of it deleted
+	// inside are the edit's shifts (by their place in reach.xforms) of rows from
+	// its first data row down: a column's calculated formula is written for that
+	// row, so they leave it as it is.
+	inside map[int]bool
 	cols   []tableCol
 	// nowNames are its columns' names in the file saved (finish).
 	nowNames []string
@@ -118,6 +122,12 @@ func (rc *reach) shiftTables(x xform) {
 		if !x.cols {
 			if last := t.rg.R2; x.n == 0 && t.totals > 0 && x.at <= last && last <= x.end {
 				t.totals = 0
+			}
+			if x.at > t.rg.R1 {
+				if t.inside == nil {
+					t.inside = map[int]bool{}
+				}
+				t.inside[len(rc.xforms)-1] = true
 			}
 			t.cut = t.cut || x.n == 0 && x.at <= t.rg.R2 && x.end > t.rg.R1
 			t.rg.R1, t.rg.R2, _ = shiftSpan(t.rg.R1, t.rg.R2, x.at, x.end, x.n)
@@ -495,6 +505,19 @@ func (rc *reach) usesGone(f string) bool {
 	return hit
 }
 
+// usesNew tells whether a formula, as it was, used the new name of a renaming.
+func (rc *reach) usesNew(f string) bool {
+	hit := false
+	if len(rc.renames) > 0 {
+		eachWord(f, func(i, j int) {
+			hit = hit || slices.ContainsFunc(rc.renames, func(r [2]string) bool {
+				return strings.EqualFold(r[1], f[i:j]) && !strings.EqualFold(r[0], r[1])
+			})
+		})
+	}
+	return hit
+}
+
 // reworded is a formula before the edit with what the edit rewrites in it by
 // name: the names renamed, and the columns of tables, named as their headers
 // are now, or #REF! for one that is gone.
@@ -780,7 +803,13 @@ func (m *model) finish(got *grid.Workbook) {
 				continue
 			}
 			last := t.rg.R2
-			m.looks.grow(k, t.rg, n)
+			m.looks.grow(k, t.rg, n, func(r, c int) bool {
+				if len(rc.xforms) > 0 || rc.sheets[k] == nil {
+					return false
+				}
+				cl := rc.sheets[k].Get(r, c)
+				return !cl.IsEmpty()
+			})
 			rc.xforms = append(rc.xforms, xform{kind: 'g', sheet: k, r1: t.rg.R1 + 1, at: last, n: n, c1: t.rg.C1, c2: t.rg.C2})
 			t.rg.R2 += n
 			m.fillCalc(k, last+1, n)
@@ -997,7 +1026,13 @@ func (rc *reach) checkTables(now map[string]*grid.Sheet, display func(string) st
 			if c.fresh {
 				since = c.since
 			}
-			if want, ok := rc.shiftedBy(rc.xforms[since:], rc.reworded(c.calc, t.was.Name), calc, t.home, t.sheet, display); !ok {
+			var xs []xform
+			for i, x := range rc.xforms {
+				if i >= since && !t.inside[i] {
+					xs = append(xs, x)
+				}
+			}
+			if want, ok := rc.shiftedBy(xs, rc.reworded(c.calc, t.was.Name), calc, t.home, t.sheet, display); !ok {
 				return bad("it with the column %q calculated by =%s, where the shifts give =%s", a.Columns[j], calc, want)
 			}
 		}
