@@ -145,10 +145,11 @@ func TestStructured(t *testing.T) {
 		{"[[#This Row],Qty]*[[#This Row],[Unit price]]", "Sales", "Sales:Qty:row Sales:Unit price:row"},
 		{"[@Qty]+[@[Unit price]]", "Sales", "Sales:Qty:row Sales:Unit price:row"},
 		{"[[#This Row],Qty]", "", ""},
+		{`N("x")+SUM(Sales[SAY "HI"])`, "", `Sales:SAY "HI"`},
 		{"SUM(Sales[[#Data],[A]:[C]])", "", "Sales:A,C"},
 	} {
 		var got []string
-		for _, g := range structured(tc.f, tc.own) {
+		for _, g := range structured(stringsOut(tc.f), tc.own) {
 			s := g.table + ":" + strings.Join(g.columns, ",")
 			if g.thisRow {
 				s += ":row"

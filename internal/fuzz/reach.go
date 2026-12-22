@@ -1227,8 +1227,20 @@ func usedNames(names, before []grid.DefinedName) []usedName {
 func stringsOut(f string) string {
 	var b strings.Builder
 	str, name := false, false
+	depth, escaped := 0, false // in the brackets of a table's column, whose name may hold quotes
 	for _, r := range f {
 		switch {
+		case depth > 0:
+			switch {
+			case escaped:
+				escaped = false
+			case r == '\'':
+				escaped = true
+			case r == '[':
+				depth++
+			case r == ']':
+				depth--
+			}
 		case str:
 			str = r != '"' // "" inside a string closes and opens it again: the same
 			continue
@@ -1239,6 +1251,8 @@ func stringsOut(f string) string {
 			continue
 		case r == '\'':
 			name = true
+		case r == '[':
+			depth = 1
 		}
 		b.WriteRune(r)
 	}
