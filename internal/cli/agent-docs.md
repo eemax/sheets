@@ -143,12 +143,13 @@ naming a table that does not exist is refused.
   you give for a formula column is kept. The output names the columns it
   filled.
 - New cells take the look of the rows above them, as in Excel: appended
-  rows, and cells typed (`set`, `write`) right below a table or a plain
-  range whose rows look alike. A format your value carries gives
+  rows, and cells typed (`set`, `write`) right below a table, or a plain
+  range whose last three rows (or four of five) look alike. Typed below a
+  plain range they get no borders, and a total its column's number format
+  alone. A format your value carries gives
   way to its column's of the same kind (`2026-07-01` where dates show
   `dd/mm/yyyy`) and wins over another kind (`5%` among amounts). An Excel table takes in a row typed right below it,
-  and a header typed right of it. (What Excel does as a person types below
-  a plain range is not recorded; that rule follows its documentation.)
+  and a header typed right of it.
 - `--clear` empties the sheet first.
 - In formulas, `{r}` stands for the row the value lands on. `=C{r}*D{r}`
   written to row 7 becomes `=C7*D7`. This is the notation `peek` prints,

@@ -36,10 +36,12 @@ HEADS = ["Item", "Price", "Margin", "When", "Calc"]
 def build():
     """The workbooks, by name, and their cases."""
     from openpyxl import Workbook
-    from openpyxl.formatting.rule import CellIsRule
+    from openpyxl.chart import BarChart, Reference
+    from openpyxl.formatting.rule import CellIsRule, FormulaRule
     from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
     from openpyxl.worksheet.datavalidation import DataValidation
     from openpyxl.worksheet.table import Table, TableFormula, TableStyleInfo
+    from openpyxl.workbook.defined_name import DefinedName
 
     thin = Side(style="thin", color="FF000000")
     fill = lambda rgb: PatternFill("solid", fgColor="FF" + rgb)
@@ -174,6 +176,33 @@ def build():
         ws = table(wb, name)
         ws["H3"] = "=SUM(t%s_x[Margin])" % name
         case("headers", name, *do)
+    # A calculated column that reads cells by their address, and a name over a
+    # table's column: the first follows the rows, the second does not grow.
+    wb = book("calc")
+    for name, do in [("FAbove", ("rows", 1, 1)), ("FFirst", ("rows", 2, 1)), ("FMid", ("rows", 4, 1)), ("FCols", ("cols", 1, 1)),
+                     ("FGrow", ("append", [["new", 48, 0.5625, 46000]])), ("FTwo", ("rows", 2, 2))]:
+        ws = table(wb, name)
+        ws.tables["t%s_x" % name].tableColumns[4].calculatedColumnFormula = TableFormula(attr_text="B2*2+$H$1")
+        for r in range(2, 6):
+            ws.cell(r, 5, "=B%d*2+$H$1" % r)
+        ws["H1"] = 1
+        wb.defined_names["n" + name] = DefinedName("n" + name, attr_text="%s!$B$2:$B$5" % name)
+        for i, f in enumerate(["=SUM(n%s)" % name, "=SUM(B2:B5)", "=SUM(B2:B3)", "=SUM(B1:B5)", "=SUM(B2:C5)", "=SUM(B2:B8)", "=SUM(A2:F5)", "=B2",
+                               "=SUM($B$2:$B$5)", "=SUM(B3:B5)", "=SUM(%s!B2:B5)" % name]):
+            ws.cell(8 + i, 10, f)
+        ws.conditional_formatting.add("A2:A5", FormulaRule(formula=["COUNTIF($A$2:$A$5,A2)>1"], font=Font(bold=True)))
+        dv = DataValidation(type="custom", formula1="COUNTIF($A$2:$A$5,A2)=1")
+        ws.add_data_validation(dv)
+        dv.add("A2:A5")
+        chart = BarChart()
+        chart.add_data(Reference(ws, min_col=2, min_row=2, max_row=5))
+        chart.set_categories(Reference(ws, min_col=1, min_row=2, max_row=5))
+        ws.add_chart(chart, "M2")
+        case("calc", name, *do)
+    ws = wb.create_sheet("FElse")
+    for i, name in enumerate(["FFirst", "FTwo", "FMid", "FGrow"]):
+        ws.cell(i + 1, 1, "=SUM(%s!B2:B5)" % name)
+        ws.cell(i + 1, 2, "=SUM(%s!B2:B3)" % name)
     return books, cases
 
 

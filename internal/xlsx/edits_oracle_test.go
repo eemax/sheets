@@ -1,10 +1,15 @@
 package xlsx
 
 import (
+	"archive/zip"
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"html"
+	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"testing"
@@ -226,16 +231,51 @@ func sheetFacts(t *testing.T, path string) map[string]map[string]string {
 				facts["cond "+cf.Range] = cf.Rule
 			}
 		}
-		if dvs, err := validations(f, s.Name); err == nil {
+		if dvs, err := f.GetDataValidations(s.Name); err == nil {
 			for _, dv := range dvs {
-				facts["validation "+dv.Range] = "yes"
+				facts["validation "+dv.Sqref] = dv.Formula1
 			}
 		}
 		for _, tb := range layouts[s.Name].tables {
 			facts["table "+tb.name] = fmt.Sprint(tb.ref, tb.totals, strings.Join(columnNames(tb.xml), ","), strings.Join(calculatedFormulas(tb.xml), ","))
 		}
 	}
+	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, zf := range zr.File {
+		if !strings.HasPrefix(zf.Name, "xl/charts/chart") {
+			continue
+		}
+		for _, m := range regexp.MustCompile(`<(?:c:)?f>([^<]*)</`).FindAllStringSubmatch(zipText(t, zf), -1) {
+			ref := strings.ReplaceAll(html.UnescapeString(m[1]), "'", "") // as openpyxl and Excel quote it
+			sheet, r, _ := strings.Cut(ref, "!")
+			if out[sheet] != nil {
+				out[sheet]["chart "+strings.Split(r, "$")[1]] = r
+			}
+		}
+	}
+	for _, n := range f.GetDefinedName() {
+		if facts := out[strings.TrimPrefix(n.Name, "n")]; facts != nil {
+			facts["name "+n.Name] = strings.ReplaceAll(n.RefersTo, "'", "")
+		}
+	}
 	return out
+}
+
+func zipText(t *testing.T, zf *zip.File) string {
+	t.Helper()
+	r, err := zf.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	b, err := io.ReadAll(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
 }
 
 func readPart(data []byte, sheet string) ([]byte, error) {
@@ -250,6 +290,8 @@ func readPart(data []byte, sheet string) ([]byte, error) {
 var oracleApart = map[string]string{
 	"TAdd E6 formula":    "sheets write fills the calculated column, not the editor (tables_rows.txtar)",
 	"TAdd E7 formula":    "as above",
+	"FGrow E6 formula":   "as above",
+	"FGrow J13 formula":  "Excel's API puts the row in, moving what is below down; sheets writes it where nothing is",
 	"TAddTotal height 6": "added through the API, which gives no height; sheets inserts a row, as Excel's Tab key does",
 	// Excel driven by a program does not extend formats to a value written;
 	// typed in by a person it does, which only its documentation says.

@@ -54,10 +54,15 @@ func (t tableNow) formulaNow(f string) string {
 		return f
 	}
 	first := t.was.ref.R1 + t.was.headers
+	// A cell of the row, for a range of one could grow; any that stayed.
+	where := func(r int) (sheet string, at grid.Range, ok bool) {
+		for c := t.was.ref.C1; c <= t.was.ref.C2 && !ok; c++ {
+			sheet, at, ok = locate(t.was.sheet, grid.Range{R1: r, C1: c, R2: r, C2: c}, t.rewrites)
+		}
+		return sheet, at, ok
+	}
 	for r := first; r <= t.was.ref.R2-t.was.totals; r++ {
-		row := t.was.ref
-		row.R1, row.R2 = r, r
-		sheet, at, ok := locate(t.was.sheet, row, t.rewrites)
+		sheet, at, ok := where(r)
 		if !ok {
 			continue // deleted: the next row has the same formula
 		}

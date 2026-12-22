@@ -56,7 +56,7 @@ func runScripts(t *testing.T, dir, stream string) {
 				for _, name := range args {
 					data, err := os.ReadFile(filepath.Join("..", "..", "internal", "xlsx", "testdata", name))
 					ts.Check(err)
-					ts.Check(os.WriteFile(ts.MkAbs(name), data, 0o644))
+					ts.Check(os.WriteFile(ts.MkAbs(filepath.Base(name)), data, 0o644))
 				}
 			},
 			// xmlorder checks that the workbooks' sheets list rows and

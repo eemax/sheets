@@ -379,7 +379,7 @@ func (e *Editor) typedLook(sheet string, row, col int, v input.Value, first bool
 				took = cur
 			}
 		} else if cur == 0 {
-			if id = e.inherited(sheet, row, col); id != 0 {
+			if id = e.inherited(sheet, row, col, v.Formula != ""); id != 0 {
 				took = id
 			}
 		}
@@ -402,22 +402,20 @@ func (e *Editor) typedLook(sheet string, row, col int, v input.Value, first bool
 }
 
 // inherited is the look a cell just below others takes.
-func (e *Editor) inherited(sheet string, row, col int) int {
+func (e *Editor) inherited(sheet string, row, col int, formula bool) int {
 	if row == 1 {
 		return 0
 	}
 	up := keyOf(sheet, row-1, col)
 	if tc := e.typed[up]; tc != nil {
-		return max(tc.took, 0) // written in this session: as it took
+		// written in this session: as it took
+		return e.xfsNow().under(max(tc.took, 0), formula, tc.v.Formula != "")
 	}
 	if id, err := e.styleAt(sheet, row-1, col); err != nil || id == 0 {
 		return 0
 	}
-	least := 2
-	if a, ok := e.appended[strings.ToLower(sheet)]; ok && a.Contains(row, col) {
-		least = 1
-	}
-	return e.xfsNow().inheritLook(least, func(k int) (above, bool) {
+	a, ok := e.appended[strings.ToLower(sheet)]
+	return e.xfsNow().inheritLook(ok && a.Contains(row, col), formula, func(k int) (above, bool) {
 		if row-k < 1 {
 			return above{}, false
 		}
@@ -430,7 +428,7 @@ func (e *Editor) inherited(sheet string, row, col int) int {
 		}
 		id, err := e.styleAt(sheet, row-k, col)
 		was := s.Get(r, c)
-		return above{style: id, blank: was.IsEmpty(), data: rowKind(s, r, grid.MaxCols) == rowData}, err == nil
+		return above{style: id, blank: was.IsEmpty(), data: rowKind(s, r, grid.MaxCols) == rowData, formula: was.Formula != ""}, err == nil
 	})
 }
 

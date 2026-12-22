@@ -454,9 +454,25 @@ needs it to stay true.
   editors with them; where sheets differs on purpose, `oracleApart` says
   why. Rows inserted below a header were confirmed on desktop Excel
   (`~/sheets-evals/excel/desktop-edits/`).
-- **Not recorded:** what Excel does as a person types below a plain range
-  ("Extend data range formats and formulas"). No program can trigger it;
-  sheets follows Excel's documentation. Settled by one hand-typed test.
+- **Typing below a plain range** ("Extend data range formats and
+  formulas") no program can trigger, so Max typed it by hand in desktop
+  Excel 16.118 on 2026-12-22 (same folder, README part c):
+
+  | Rows above with the look | A value typed takes |
+  |---|---|
+  | 2 | nothing |
+  | the last 3, all 5, all 8, or 4 of the last 5 | number format, font and fill; no borders |
+  | 3 of the last 5, alternating | nothing |
+  | all, but a formula typed | the number format of the cell it reads |
+
+  sheets does the same, with three differences: a formula takes its column's
+  number format, not that of the cell it reads; a row added with `--append`
+  is of the table, so fewer rows do and it keeps their borders; and `set`
+  does not fill a plain range's formula column down, as Excel does with
+  five rows (`--append` does).
+- **References to a table's columns, whole,** when it gets a row at its top
+  or end (book `calc`): formulas, charts and conditional formats grow; names
+  and validations do not.
 - **The fuzzer** covers it: looks of new rows, names, table columns.
 
 ### WP-11 An Excel oracle (waiting on Max)

@@ -1,0 +1,73 @@
+# Typed below a plain range, as a person types in desktop Excel (measured,
+# docs/roadmap.md, WP-19): three rows alike right above, or four of the last
+# five, give their number format, font and fill, without borders.
+stdin three.tsv
+exec sheets write t.xlsx Three
+stdin five.tsv
+exec sheets write t.xlsx Five
+stdin five.tsv
+exec sheets write t.xlsx Gaps
+stdin two.tsv
+exec sheets write t.xlsx Two
+exec sheets style t.xlsx Three!B2:B4 'fill=#E2EFDA' format=0.000 border=all:thin
+exec sheets style t.xlsx Two!B2:B3 'fill=#E2EFDA' format=0.000 border=all:thin
+exec sheets style t.xlsx Five!B2:B3 'fill=#E2EFDA' format=0.000 border=all:thin
+exec sheets style t.xlsx Five!B5:B6 'fill=#E2EFDA' format=0.000 border=all:thin
+exec sheets style t.xlsx Gaps!B2 'fill=#E2EFDA' format=0.000
+exec sheets style t.xlsx Gaps!B4 'fill=#E2EFDA' format=0.000
+exec sheets style t.xlsx Gaps!B6 'fill=#E2EFDA' format=0.000
+cp t.xlsx before.xlsx
+
+exec sheets set t.xlsx Three!A5 new Three!B5 9 Three!B6 10 Two!A4 new Two!B4 9 Five!A7 new Five!B7 9 Gaps!A7 new Gaps!B7 9
+exec sheets style t.xlsx Three!B4:B6 --show
+cmp stdout three.look
+exec sheets style t.xlsx Two!B4 --show
+stdout 'no style'
+exec sheets style t.xlsx Five!B7 --show
+stdout 'fill=#E2EFDA format=0.000$'
+exec sheets style t.xlsx Gaps!B7 --show
+stdout 'no style'
+# The next one, typed later, looks the same: borders are not compared.
+exec sheets set t.xlsx Three!B7 11
+exec sheets style t.xlsx Three!B7 --show
+stdout 'fill=#E2EFDA format=0.000$'
+
+# A formula under values (a total) takes their number format alone; so does
+# one under a value typed with it.
+cp before.xlsx t.xlsx
+exec sheets set t.xlsx Three!B5 '=SUM(B2:B4)'
+exec sheets style t.xlsx Three!B5 --show
+stdout 'Three!B5  format=0.000$'
+cp before.xlsx t.xlsx
+exec sheets set t.xlsx Three!B5 9 Three!B6 '=SUM(B2:B5)'
+exec sheets style t.xlsx Three!B6 --show
+stdout 'Three!B6  format=0.000$'
+
+# A row appended is of the table: any number of rows, and its borders.
+cp before.xlsx t.xlsx
+stdin row.tsv
+exec sheets write t.xlsx Two --append
+exec sheets style t.xlsx Two!B4 --show
+stdout 'fill=#E2EFDA format=0.000 border=all:thin'
+
+-- three.tsv --
+Item	Price
+a	1
+b	2
+c	3
+-- two.tsv --
+Item	Price
+a	1
+b	2
+-- five.tsv --
+Item	Price
+a	1
+b	2
+c	3
+d	4
+e	5
+-- row.tsv --
+new	9
+-- three.look --
+Three!B4     fill=#E2EFDA format=0.000 border=all:thin:#000000
+Three!B5:B6  fill=#E2EFDA format=0.000
