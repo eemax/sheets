@@ -126,7 +126,7 @@ list and `excel-edits/known.txt` shrinking together.
 The first asking (2,708 formulas) found 293 differences of 42 causes. The engine
 run of 2026-12-22 took them one by one, and asked 1,546 more formulas near each
 fix: the engine as it was got 688 of those wrong too. Every new case is in the
-lists, but not every one was a test. Three groups measure something:
+lists, but not every one was a test. They came in three groups:
 
 - **191 ordinary formulas, asked blind of the finished engine:** none wrong, 8
   unknown. The engine as it was had 13 of them wrong.
