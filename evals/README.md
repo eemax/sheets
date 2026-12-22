@@ -108,13 +108,16 @@ run silent.
 | 18-csv-dialect | a price change in a German ERP export (semicolons, decimal commas, Windows-1252, CRLF), kept in its format |
 | 19-living-workbook | twenty ordered edits in one prompt to a workbook of five sheets (two Excel tables, named cells, a chart, conditional formats, validations, cross-sheet formulas, dynamic arrays), graded on the end state |
 | 20-feature-loss | six edits, one of them a row inserted mid-table, to a budget holding a chart, a shape, validations, conditional formats and a note, each feature checked on the end state |
+| 21-staff-rota | ten changes to a clinic's rota (people down, days across, daily counts): a joiner, a leaver, a swap, a new shift code, one more week |
+| 22-cost-plan | eleven changes to a renovation's cost plan (sections with subtotals, invoices feeding them): new, moved and cancelled items, a new section, a supplier renamed, a new column |
+| 23-cash-book | eleven changes to a café's cash book (a sheet per month, balances carried forward): corrections, a new category everywhere, closing April |
 
 Each task folder has `prompt.md` (the request, the same for both arms),
 `setup.py` (writes the inputs, and the true answers to a file the agent
 does not see) and `check.py` (grades the result with `evals/lib/evalkit.py`).
 
 Checks judge values by computing formulas (with `sheets read`, or for the
-claim tasks 19 and 20 with `lo_values`, below), so a correct formula counts
+claim tasks 19 to 23 with LibreOffice, below), so a correct formula counts
 whoever wrote it. A separate kind of check, *stored
 results*, asks whether the file stores formula results, as pandas and
 previews read them; it is reported apart from the task's pass or fail.
@@ -153,6 +156,10 @@ the shape, validations, conditional formats, spills, the note, panes,
 number formats) are read from the package's XML or with openpyxl.
 Stored-result checks keep kind `stored`.
 
+Both checks fail every item when there is no workbook to grade (missing, cut
+short, without its sheet), and compare number formats by what they show
+(`evalkit.same_format`).
+
 Both tasks use only functions LibreOffice computes as Excel does (SUMIFS,
 INDEX, MATCH, COUNTIFS, SUMPRODUCT, AVERAGE, LARGE, and SORT, SORTBY and
 UNIQUE as dynamic arrays whose size does not change), no language-dependent
@@ -164,6 +171,48 @@ Both have `solutions/right.py` (the sheets CLI, with direct package edits
 where it has no command) and `wrong.py` (openpyxl, which drops the shape
 and the dynamic arrays' metadata and cannot follow a rename). The
 pre-registration of how they are used is `results/wave2-claims.md`.
+
+### The held-out tasks (21 to 23) and the rerun
+
+Tasks 21 to 23 test the same claim on work the fixes after wave 2 were not
+made for. Their graders use `lib/livebook.py`, which asks what a workbook does
+rather than how it is written: change an input in a copy and see whether the
+totals follow (`probe`), which cells a conditional format lights up (`lit`),
+what a cell's validation takes (`allows`). So any correct route passes. Each
+task folder also has:
+
+- `readings.md`: each prompt line's possible readings, and which are accepted;
+- `solutions/right.py` (plain Python), `wrong.py` (a quick script that claims
+  success) and `sheets.py`, with `sheets-gaps.json` naming the items sheets
+  cannot do yet. When a fix closes one, `test_tasks.py` prints it: take it out;
+- `defects.py`: a planted defect for every item, and correct results reached
+  another way.
+
+[results/heldout-claims.md](results/heldout-claims.md) is the pre-registration.
+One command starts, resumes, grades and reports it:
+
+```bash
+evals/rerun.py dry-run OUT   # all of it with a stand-in agent, free, about a minute
+evals/rerun.py pilot OUT     # python arm only, 2 runs per new task, never counted
+evals/rerun.py run OUT       # the 108 counted runs; run it again to resume
+evals/rerun.py grade OUT     # grade again, after a grader's fix or with causes.json filled in
+```
+
+`OUT/counted/report.md` has the verdict, whether the sample can decide it, the
+runs that failed each item, and the spot-check's draw. `OUT/counted/causes.json`
+takes each failed item's cause, as read. The sheets build, prompts, setups,
+arms and model are pinned at the first start (`pin.json`), and it needs a clean
+checkout. The agents run on the plan the CLI is logged in to: `rerun.py` drops
+API keys from their environment, and stops if a run reports one.
+
+## Testing the eval code
+
+```bash
+evals/tests/run.sh               # everything, three files at a time (needs uv, Go and LibreOffice)
+evals/tests/run.sh tasks -k 21   # one task's grader
+```
+
+`portal check` runs Go only, so run this after a change under `evals/`.
 
 ## Does the skill trigger?
 
