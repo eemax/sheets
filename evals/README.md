@@ -202,7 +202,8 @@ task folder also has:
 XlsxWriter writes a table column's `[@Name]` as `[[#This Row],Name]`, which
 is malformed and lands in every row added: write `Table[[#This Row],[Name]]`.
 
-[results/heldout-claims.md](results/heldout-claims.md) is the pre-registration.
+[results/heldout-claims.md](results/heldout-claims.md) is the pre-registration, with
+the results below it: sheets failed (23 December 2026), so these tasks are no longer held out.
 One command starts, resumes, grades and reports it:
 
 ```bash

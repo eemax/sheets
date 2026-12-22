@@ -88,6 +88,7 @@ class Livebook(unittest.TestCase):
         ch, = self.b.charts()
         self.assertEqual((ch["title"], ch["kinds"], ch["row"], ch["sheet"]), ("Units", ["lineChart"], 3, "My data"))
         self.assertEqual(ch["series"][0]["vals"], [f"My data!B{r}" for r in range(2, 6)])
+        self.assertIn(ch["part"], self.b.z.namelist())
         self.assertIn("Bo is new", self.b.notes("My data")["A3"])
         self.assertEqual(self.b.tables()["Codes"]["ref"], "A1:A3")
         self.assertEqual(self.b.ref_cells("Codes[Codes]"), ["Lists!A2", "Lists!A3"])

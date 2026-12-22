@@ -410,7 +410,7 @@ class Book:
                                 got[k] = self.ref_cells(f)
                         series.append(got)
                     row = next((int(e.text) for e in anchor.iter() if local(e) == "row"), 0)
-                    out.append(dict(sheet=sheet, row=row, kinds=sorted(local(e) for e in plot if local(e).endswith("Chart")), series=series,
+                    out.append(dict(sheet=sheet, part=rel[ref][1], row=row, kinds=sorted(local(e) for e in plot if local(e).endswith("Chart")), series=series,
                                     title="".join(e.text or "" for e in title.iter() if local(e) in ("t", "v")) if title is not None else ""))
         return out
 
