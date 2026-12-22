@@ -601,7 +601,7 @@ func compare(wb *grid.Workbook, res *CheckResult, budget time.Duration) {
 				if a, done := eng.ArrayOf(s.Name, r, col); done && ok && cell.Kind == grid.Error && cell.Text == engine.ErrSpill && a.Rows*a.Cols > 1 {
 					// Its result, and whether it has room.
 					here := grid.Range{R1: r, C1: col, R2: r, C2: col}
-					if blocked, _ := spillBlocked(s, grid.Range{R1: r, C1: col, R2: r + a.Rows - 1, C2: col + a.Cols - 1}, here, r, col); blocked {
+					if blocked, _ := spillBlocked(s, tablesIn(s), grid.Range{R1: r, C1: col, R2: r + a.Rows - 1, C2: col + a.Cols - 1}, here, r, col); blocked {
 						v = engine.Value{Kind: engine.Error, Str: engine.ErrSpill}
 					}
 				}

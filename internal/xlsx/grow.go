@@ -250,6 +250,7 @@ func (e *Editor) growAll() error {
 			return err
 		}
 		e.unfilled = append(e.unfilled, notFilled(e, sheet)...)
+		e.tookSpills(sheet)
 	}
 	return nil
 }

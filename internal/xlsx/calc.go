@@ -109,7 +109,7 @@ func (c *calc) analyse() {
 		}
 		eng.Eval(f.sheet, f.row, f.col, calcOf(f))
 		if a, done := eng.ArrayOf(f.sheet, f.row, f.col); done && a.Rows*a.Cols > 1 {
-			seen[f], _ = spillBlocked(s, grid.Range{R1: f.row, C1: f.col, R2: f.row + a.Rows - 1, C2: f.col + a.Cols - 1}, grid.Range(fill), f.row, f.col)
+			seen[f], _ = spillBlocked(s, tablesIn(s), grid.Range{R1: f.row, C1: f.col, R2: f.row + a.Rows - 1, C2: f.col + a.Cols - 1}, grid.Range(fill), f.row, f.col)
 		}
 		return seen[f]
 	}
