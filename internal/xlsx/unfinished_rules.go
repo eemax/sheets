@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
 )
 
@@ -72,8 +73,12 @@ var (
 	anyISO   = regexp.MustCompile(`\b\d{4}-\d{2}-\d{2}\b`)
 )
 
+// epoch is how many days a workbook's day 0 is after that of the 1900 date
+// system: 1462 in the 1904 one.
+type epoch int
+
 // aDay reads a rule's bound that is a date written out.
-func aDay(s string, serials bool) (time.Time, bool) {
+func (e epoch) aDay(s string, serials bool) (time.Time, bool) {
 	s = strings.TrimSpace(s)
 	if m := dateLit.FindStringSubmatch(s); m != nil && len(m[0]) == len(s) {
 		y, _ := strconv.Atoi(m[1])
@@ -83,19 +88,23 @@ func aDay(s string, serials bool) (time.Time, bool) {
 	}
 	if serials && serialIt.MatchString(s) {
 		n, _ := strconv.Atoi(s)
-		if aDate(float64(n)) {
-			return dayOf(float64(n)), true
+		if e.aDate(float64(n)) {
+			return e.day(float64(n)), true
 		}
 	}
 	return time.Time{}, false
 }
 
 // aDate tells whether a number is likely meant as a day: 1970 to 2099.
-func aDate(n float64) bool { return n > 25569 && n < 73051 }
+func (e epoch) aDate(n float64) bool { return n+float64(e) > 25569 && n+float64(e) < 73051 }
 
-func dayOf(n float64) time.Time {
-	return time.Date(1899, 12, 30, 0, 0, 0, 0, time.UTC).AddDate(0, 0, int(math.Floor(n)))
+func (e epoch) day(n float64) time.Time {
+	return dayZero.AddDate(0, 0, int(math.Floor(n))+int(e))
 }
+
+func (e epoch) serial(d time.Time) float64 { return d.Sub(dayZero).Hours()/24 - float64(e) }
+
+var dayZero = time.Date(1899, 12, 30, 0, 0, 0, 0, time.UTC)
 
 // addMonths moves a day by whole months: the last of a month to the last.
 func addMonths(d time.Time, n int) time.Time {
@@ -174,7 +183,7 @@ func (f *finisher) fixedDates() {
 		if !l.b.IsZero() {
 			says += " to " + l.b.Format(isoDay)
 		}
-		f.out = append(f.out, Unfinished{
+		f.Left = append(f.Left, Unfinished{
 			What:     fmt.Sprintf("%s has the dates of the sheet it was copied from in its rules (%s: %s%s); for %s", grid.QuoteSheet(name), l.where, says, more, periodName(addMonths(l.a, shift), addMonths(lastOf(l.a, l.b), shift))),
 			Commands: [][]string{{"sheet", "redate", "", name, "--months", strconv.Itoa(shift)}},
 		})
@@ -215,12 +224,12 @@ func (f *finisher) dated(s *sheetLines) []datedRule {
 		d := datedRule{where: where, body: strings.Join(fs, "|")}
 		var days []time.Time
 		for _, x := range fs {
-			if t, ok := aDay(x, serials); ok {
+			if t, ok := s.book.epoch.aDay(x, serials); ok {
 				days = append(days, t)
 				continue
 			}
 			for _, m := range dateLit.FindAllString(x, -1) {
-				if t, ok := aDay(m, false); ok {
+				if t, ok := s.book.epoch.aDay(m, false); ok {
 					days = append(days, t)
 				}
 			}
@@ -261,10 +270,10 @@ func (s *sheetLines) dateCells(where string) bool {
 func (f *finisher) daysIn(s *sheetLines, where string) []time.Time {
 	var out []time.Time
 	for _, r := range sqrefRanges(where) {
-		for row := r.R1; row <= min(r.R2, s.final, r.R1+linesAcross); row++ {
+		for row := r.R1; row <= min(r.R2, s.final); row++ {
 			for col := r.C1; col <= min(r.C2, r.C1+20); col++ {
-				if c := s.cell(row, col); c.kind == grid.Number && aDate(c.num) {
-					out = append(out, dayOf(c.num))
+				if c := s.cell(row, col); c.kind == grid.Number && s.book.epoch.aDate(c.num) {
+					out = append(out, s.book.epoch.day(c.num))
 				}
 			}
 		}
@@ -275,17 +284,16 @@ func (f *finisher) daysIn(s *sheetLines, where string) []time.Time {
 // refused finds cells written that their own validation refuses, which Excel
 // does not look at when a program writes them.
 func (f *finisher) refused() {
-	type bad struct {
-		rule  int
+	type rule struct {
+		lineRule
+		on    []grid.Range
+		takes func(row, col int, v lineCell) (ok, known bool)
 		cells []AddedCell
 		vals  []lineCell
 	}
 	by := map[string][]AddedCell{}
 	var order []string
-	for i, c := range f.add.Cells {
-		if i == maxNewCells {
-			break
-		}
+	for _, c := range f.add.Cells {
 		if by[c.Sheet] == nil {
 			order = append(order, c.Sheet)
 		}
@@ -297,29 +305,33 @@ func (f *finisher) refused() {
 		if s == nil || !bytes.Contains(s.tail, []byte("dataValidation")) {
 			continue
 		}
-		rules := validationsIn(string(s.tail))
-		found := map[int]*bad{}
-		for _, c := range by[name] {
-			v := s.cell(c.Row, c.Col)
-			if v.blank() || v.formula != "" {
-				continue
+		var rules []*rule
+		for _, r := range validationsIn(string(s.tail)) {
+			if r.strict {
+				rules = append(rules, &rule{lineRule: r, on: sqrefRanges(r.where)})
 			}
-			for i, r := range rules {
-				if !r.strict || !slices.ContainsFunc(sqrefRanges(r.where), func(x grid.Range) bool { return x.Contains(c.Row, c.Col) }) {
+		}
+		for _, c := range by[name] {
+			for _, r := range rules {
+				if !slices.ContainsFunc(r.on, func(x grid.Range) bool { return x.Contains(c.Row, c.Col) }) {
 					continue
 				}
-				if ok, known := f.takes(s, r, v); known && !ok {
-					if found[i] == nil {
-						found[i] = &bad{rule: i}
-					}
-					found[i].cells, found[i].vals = append(found[i].cells, c), append(found[i].vals, v)
+				v := s.cell(c.Row, c.Col)
+				if v.blank() || v.formula != "" {
+					break
+				}
+				if r.takes == nil {
+					r.takes = f.taker(s, r.lineRule, r.on[0])
+				}
+				if ok, known := r.takes(c.Row, c.Col, v); known && !ok {
+					r.cells, r.vals = append(r.cells, c), append(r.vals, v)
 				}
 				break
 			}
 		}
-		for i := range rules {
-			if b := found[i]; b != nil {
-				f.sayRefused(s, rules[i], b.cells, b.vals)
+		for _, r := range rules {
+			if len(r.cells) > 0 {
+				f.sayRefused(s, r.lineRule, r.cells, r.vals)
 			}
 		}
 	}
@@ -344,10 +356,10 @@ func (f *finisher) listItems(s *sheetLines, src string) ([]lineCell, bool) {
 	}
 	sheet, r, ok := chartArea(src)
 	from := f.now.sheet(sheet)
-	if !ok || from == nil || r.Rows()*r.Cols() > maxNewCells {
+	if !ok || from == nil || r.Rows() > 1 && r.Cols() > 1 {
 		return nil, false
 	}
-	for row := r.R1; row <= r.R2; row++ {
+	for row := r.R1; row <= min(r.R2, from.final+1); row++ { // one blank stands for all
 		for col := r.C1; col <= r.C2; col++ {
 			out = append(out, from.cell(row, col))
 		}
@@ -355,95 +367,134 @@ func (f *finisher) listItems(s *sheetLines, src string) ([]lineCell, bool) {
 	return out, true
 }
 
-// takes tells whether a rule lets a value in; known is false where that
-// hangs on more than the value.
-func (f *finisher) takes(s *sheetLines, r lineRule, v lineCell) (ok, known bool) {
+// taker tells of values whether a rule lets them in; known is false where
+// that hangs on more than the value. first is where the rule begins, which
+// its relative references are written for.
+func (f *finisher) taker(s *sheetLines, r lineRule, first grid.Range) func(row, col int, v lineCell) (ok, known bool) {
+	unknown := func(int, int, lineCell) (bool, bool) { return false, false }
 	if r.typ == "list" {
 		items, known := f.listItems(s, r.formulas[0])
 		if !known {
-			return false, false
+			return unknown
 		}
 		typed := strings.HasPrefix(r.formulas[0], `"`)
+		texts, folded, nums, any := map[string]bool{}, map[string]bool{}, map[float64]bool{}, false
 		for _, x := range items {
-			if x.blank() && !typed && !r.noBlank {
-				return true, true // a blank in the list lets anything in
+			switch {
+			case x.blank():
+				any = any || !typed && !r.noBlank // a blank in the list lets anything in
+			case x.kind == grid.Number:
+				nums[x.num] = true
+			case x.kind == grid.Text:
+				texts[x.text], folded[strings.ToLower(x.text)] = true, true
 			}
-			if v.kind == grid.Number && (x.kind == grid.Number && x.num == v.num || typed && x.text == strconv.FormatFloat(v.num, 'f', -1, 64)) ||
-				v.kind == grid.Text && x.kind == grid.Text && (x.text == v.text || !typed && strings.EqualFold(x.text, v.text)) {
+		}
+		return func(_, _ int, v lineCell) (ok, known bool) {
+			switch {
+			case any:
 				return true, true
+			case v.kind == grid.Number:
+				return nums[v.num] || typed && texts[num(v.num)], true
+			case v.kind == grid.Text:
+				return texts[v.text] || !typed && folded[strings.ToLower(v.text)], true
 			}
-		}
-		return false, v.kind == grid.Number || v.kind == grid.Text
-	}
-	n := v.num
-	switch r.typ {
-	case "whole", "decimal", "date", "time":
-		if v.kind != grid.Number {
-			return false, v.kind == grid.Text
-		}
-		if r.typ == "whole" && n != math.Trunc(n) {
-			return false, true
-		}
-	case "textLength":
-		if v.kind != grid.Text {
 			return false, false
 		}
-		n = float64(len([]rune(v.text)))
-	default:
+	}
+	// A limit is written out, or is what one cell holds.
+	limit := func(x string) func(row, col int) (float64, bool) {
+		x = strings.TrimSpace(x)
+		if d, ok := s.book.epoch.aDay(x, false); ok {
+			return func(int, int) (float64, bool) { return s.book.epoch.serial(d), true }
+		}
+		if n, err := strconv.ParseFloat(x, 64); err == nil {
+			return func(int, int) (float64, bool) { return n, true }
+		}
+		if refs := formula.Refs(x); len(refs) == 1 && refs[0].Range.Rows() == 1 && refs[0].Range.Cols() == 1 && !strings.ContainsAny(x, "(+*/^&<>=%{ ") && !strings.Contains(x[1:], "-") {
+			return func(row, col int) (float64, bool) {
+				at := formula.Refs(formula.Shift(x, row-first.R1, col-first.C1))
+				if len(at) != 1 {
+					return 0, false
+				}
+				from := s
+				if at[0].Sheet != "" {
+					from = f.now.sheet(at[0].Sheet)
+				}
+				if from == nil {
+					return 0, false
+				}
+				c := from.cell(at[0].Range.R1, at[0].Range.C1)
+				return c.num, c.kind == grid.Number
+			}
+		}
+		return func(int, int) (float64, bool) { return 0, false }
+	}
+	var limits []func(row, col int) (float64, bool)
+	for _, x := range r.formulas[:min(2, len(r.formulas))] {
+		limits = append(limits, limit(x))
+	}
+	two := r.op == "between" || r.op == "notBetween"
+	if two && len(limits) < 2 {
+		return unknown
+	}
+	return func(row, col int, v lineCell) (ok, known bool) {
+		n := v.num
+		switch r.typ {
+		case "whole", "decimal", "date", "time":
+			if v.kind != grid.Number {
+				return false, v.kind == grid.Text
+			}
+			if r.typ == "whole" && n != math.Trunc(n) {
+				return false, true
+			}
+		case "textLength":
+			if v.kind != grid.Text {
+				return false, false
+			}
+			n = float64(len([]rune(v.text)))
+		default:
+			return false, false
+		}
+		a, known := limits[0](row, col)
+		if !known {
+			return false, false
+		}
+		if two {
+			b, known := limits[1](row, col)
+			return (n >= min(a, b) && n <= max(a, b)) == (r.op == "between"), known
+		}
+		switch r.op {
+		case "equal":
+			return n == a, true
+		case "notEqual":
+			return n != a, true
+		case "lessThan":
+			return n < a, true
+		case "lessThanOrEqual":
+			return n <= a, true
+		case "greaterThan":
+			return n > a, true
+		case "greaterThanOrEqual":
+			return n >= a, true
+		}
 		return false, false
 	}
-	var lim [2]float64
-	for i, x := range r.formulas[:min(2, len(r.formulas))] {
-		if d, ok := aDay(x, false); ok {
-			lim[i] = d.Sub(time.Date(1899, 12, 30, 0, 0, 0, 0, time.UTC)).Hours() / 24
-			continue
-		}
-		l, err := strconv.ParseFloat(strings.TrimSpace(x), 64)
-		if err != nil {
-			return false, false
-		}
-		lim[i] = l
-	}
-	switch r.op {
-	case "between", "notBetween":
-		if len(r.formulas) < 2 {
-			return false, false
-		}
-		return (n >= min(lim[0], lim[1]) && n <= max(lim[0], lim[1])) == (r.op == "between"), true
-	case "equal":
-		return n == lim[0], true
-	case "notEqual":
-		return n != lim[0], true
-	case "lessThan":
-		return n < lim[0], true
-	case "lessThanOrEqual":
-		return n <= lim[0], true
-	case "greaterThan":
-		return n > lim[0], true
-	case "greaterThanOrEqual":
-		return n >= lim[0], true
-	}
-	return false, false
 }
 
 func (f *finisher) sayRefused(s *sheetLines, r lineRule, cells []AddedCell, vals []lineCell) {
-	cols := map[int][]int{}
-	for _, c := range cells {
-		cols[c.Col] = append(cols[c.Col], c.Row)
-	}
+	day := s.book.epoch
 	first := grid.FormatRef(s.name, grid.Range{R1: cells[0].Row, C1: cells[0].Col, R2: cells[0].Row, C2: cells[0].Col})
 	shows := vals[0].text
 	if vals[0].kind == grid.Number {
-		shows = strconv.FormatFloat(vals[0].num, 'f', -1, 64)
-		if r.typ == "date" && aDate(vals[0].num) {
-			shows = dayOf(vals[0].num).Format(isoDay)
+		shows = num(vals[0].num)
+		if r.typ == "date" && day.aDate(vals[0].num) {
+			shows = day.day(vals[0].num).Format(isoDay)
 		}
 	}
 	more := ""
 	if len(cells) > 1 {
 		more = fmt.Sprintf(" and %d more", len(cells)-1)
 	}
-	u := Unfinished{}
 	// A number written as text (--raw, or into a cell formatted as text).
 	if r.typ != "list" && r.typ != "textLength" && !slices.ContainsFunc(vals, func(v lineCell) bool {
 		_, err := strconv.ParseFloat(v.text, 64)
@@ -462,22 +513,20 @@ func (f *finisher) sayRefused(s *sheetLines, r lineRule, cells []AddedCell, vals
 		if len(cells) > 1 {
 			are = "are text, where their check takes numbers"
 		}
-		f.out = append(f.out, Unfinished{What: fmt.Sprintf("%s%s (%s) %s", first, more, shows, are), Commands: append(cmds, cmd)})
+		if len(cells) > codesListed {
+			are += fmt.Sprintf("; the first %d", codesListed)
+		}
+		f.Left = append(f.Left, Unfinished{What: fmt.Sprintf("%s%s (%s) %s", first, more, shows, are), Commands: append(cmds, cmd)})
 		return
 	}
 	bound := func(i int) string {
-		if t, ok := aDay(r.formulas[i], r.typ == "date"); ok {
+		if t, ok := day.aDay(r.formulas[i], r.typ == "date"); ok {
 			return t.Format(isoDay)
 		}
 		if n, err := strconv.ParseFloat(r.formulas[i], 64); err == nil && r.typ == "date" && n > 0 && n <= 2958465 {
-			return dayOf(n).Format(isoDay)
+			return day.day(n).Format(isoDay)
 		}
 		return r.formulas[i]
-	}
-	redo := func(rule ...string) {
-		for _, on := range sqrefRanges(r.where) {
-			u.Commands = append(u.Commands, append(append([]string{"validate", "", grid.FormatRef(s.name, on)}, rule...), r.flags()...))
-		}
 	}
 	kinds := map[string]string{"whole": "whole", "decimal": "number", "date": "date", "time": "time", "textLength": "length"}
 	ops := map[string]string{"lessThan": "<", "lessThanOrEqual": "<=", "greaterThan": ">", "greaterThanOrEqual": ">=", "equal": "=", "notEqual": "<>"}
@@ -485,85 +534,49 @@ func (f *finisher) sayRefused(s *sheetLines, r lineRule, cells []AddedCell, vals
 	switch {
 	case r.typ == "list":
 		says = "a list it is not in"
-		if strings.HasPrefix(r.formulas[0], `"`) {
-			items := strings.Trim(r.formulas[0], `"`)
-			for _, v := range vals {
-				x := v.text
-				if v.kind == grid.Number {
-					x = strconv.FormatFloat(v.num, 'f', -1, 64)
-				}
-				if !slices.Contains(strings.Split(items, ","), x) && !strings.Contains(x, ",") {
-					items += "," + x
-				}
-			}
-			redo("list", items)
-		} else {
+		if !strings.HasPrefix(r.formulas[0], `"`) {
 			// The line under the list says it, or the value is a slip.
-			for _, o := range f.out {
+			for _, o := range f.Left {
 				if strings.Contains(o.What, "dropdown of "+grid.QuoteSheet(s.name)+"!") || strings.Contains(o.What, "outside the name "+r.formulas[0]+" ") {
 					return
 				}
 			}
-			u.Commands = [][]string{{"validate", "", grid.QuoteSheet(s.name), "--list"}}
-			says += ", " + r.formulas[0]
 		}
-	case r.op == "between" && len(r.formulas) > 1:
+		says += ", " + r.formulas[0]
+	case (r.op == "between" || r.op == "notBetween") && len(r.formulas) > 1:
 		says = kinds[r.typ] + " " + bound(0) + " to " + bound(1)
-		a, ok1 := aDay(r.formulas[0], true)
-		b, ok2 := aDay(r.formulas[1], true)
-		odd := slices.ContainsFunc(vals, func(v lineCell) bool { return v.kind != grid.Number || r.typ == "date" && !aDate(v.num) })
-		if r.typ == "date" && ok1 && ok2 && !odd {
-			var days []time.Time
-			for _, v := range vals {
-				days = append(days, dayOf(v.num))
-			}
-			if m := spanMonths(a, b); m > 0 {
-				if k, ok := periodOf(a, b, m, days); ok && k != 0 {
-					for _, o := range f.out {
-						if len(o.Commands) > 0 && len(o.Commands[0]) > 3 && o.Commands[0][1] == "redate" && o.Commands[0][3] == s.name {
-							return // said with the sheet's other dates
-						}
-					}
-					u.Commands = [][]string{{"sheet", "redate", "", s.name, "--months", strconv.Itoa(k * m)}}
-					break
-				}
-			}
-			lo, hi := a, b
-			for _, d := range days {
-				if d.Before(lo) {
-					lo = d
-				}
-				if d.After(hi) {
-					hi = d
-				}
-			}
-			redo("date", "between", lo.Format(isoDay), "and", hi.Format(isoDay))
+		if r.op == "notBetween" {
+			says = kinds[r.typ] + " not " + bound(0) + " to " + bound(1)
+		}
+		if r.typ != "date" || r.op != "between" {
 			break
 		}
-		if !odd && r.typ != "time" && r.typ != "date" {
-			lo, _ := strconv.ParseFloat(r.formulas[0], 64)
-			hi, _ := strconv.ParseFloat(r.formulas[1], 64)
-			for _, v := range vals {
-				lo, hi = min(lo, v.num), max(hi, v.num)
-			}
-			if r.typ == "whole" && slices.ContainsFunc(vals, func(v lineCell) bool { return v.num != math.Trunc(v.num) }) {
-				redo("number", "between", num(lo), "and", num(hi))
-			} else {
-				redo(kinds[r.typ], "between", num(lo), "and", num(hi))
+		a, ok1 := day.aDay(r.formulas[0], true)
+		b, ok2 := day.aDay(r.formulas[1], true)
+		if m := spanMonths(a, b); ok1 && ok2 && m > 0 {
+			// Every date under the rule is of one other month: it is the
+			// rule that is of the wrong one.
+			if k, ok := periodOf(a, b, m, f.daysIn(s, r.where)); ok && k != 0 {
+				for _, o := range f.Left {
+					if len(o.Commands) > 0 && len(o.Commands[0]) > 3 && o.Commands[0][1] == "redate" && o.Commands[0][3] == s.name {
+						return // said with the sheet's other dates
+					}
+				}
+				f.Left = append(f.Left, Unfinished{
+					What:     fmt.Sprintf("the dates in %s are not of the month its check is for (%s), but of %s", grid.QuoteSheet(s.name)+"!"+strings.ReplaceAll(r.where, " ", ","), bound(0)+" to "+bound(1), periodName(addMonths(a, k*m), addMonths(b, k*m))),
+					Commands: [][]string{{"sheet", "redate", "", s.name, "--months", strconv.Itoa(k * m)}},
+				})
+				return
 			}
 		}
 	default:
 		says = kinds[r.typ] + " " + ops[r.op] + " " + bound(0)
 	}
-	if len(u.Commands) == 0 {
-		u.Commands = [][]string{{"validate", "", grid.QuoteSheet(s.name), "--list"}}
-	}
-	u.What = fmt.Sprintf("%s%s (%s) is not what its check takes (%s); if it is right, change the check", first, more, shows, says)
+	are, give := "is not what its check takes", "give it a value the check takes, or ask before changing the check"
 	if len(cells) > 1 {
-		u.What = strings.Replace(u.What, "is not what its check takes", "are not what their check takes", 1)
-		u.What = strings.Replace(u.What, "if it is right", "if they are right", 1)
+		are, give = "are not what their check takes", "give them values the check takes, or ask before changing the check"
 	}
-	f.out = append(f.out, u)
+	f.Check = append(f.Check, fmt.Sprintf("%s%s (%s) %s (%s): %s", first, more, shows, are, says, give))
 }
 
 func num(f float64) string { return strconv.FormatFloat(f, 'f', -1, 64) }

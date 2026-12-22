@@ -63,12 +63,12 @@ func Redate(path, sheet string, months int, dryRun bool) (*RedateResult, error) 
 			g := ruleFormulaEl.FindSubmatchIndex(m)
 			text := html.UnescapeString(string(m[g[4]:g[5]]))
 			to := text
-			if d, ok := aDay(text, serials); ok && serialIt.MatchString(strings.TrimSpace(text)) {
-				to = strconv.Itoa(int(day(d).Sub(dayOf(0)).Hours() / 24))
+			if d, ok := l.epoch.aDay(text, serials); ok && serialIt.MatchString(strings.TrimSpace(text)) {
+				to = strconv.Itoa(int(l.epoch.serial(day(d))))
 				was, now, days = append(was, d.Format(isoDay)), append(now, day(d).Format(isoDay)), append(days, d)
 			} else {
 				to = dateLit.ReplaceAllStringFunc(text, func(x string) string {
-					d, ok := aDay(x, false)
+					d, ok := l.epoch.aDay(x, false)
 					if !ok {
 						return x
 					}

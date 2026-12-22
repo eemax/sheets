@@ -1,6 +1,6 @@
 # Rules with the limits of one month on a copy of its sheet, values a cell's
 # own check refuses, and rules that end where new lines begin.
-fixture harbour.xlsx choir.xlsx orchard.xlsx
+fixture harbour.xlsx choir.xlsx orchard.xlsx greenhouse.xlsx
 
 # Dates written as serial numbers.
 exec sheets sheet copy orchard.xlsx June July
@@ -8,7 +8,7 @@ stdout '^to finish: July has the dates of the sheet it was copied from in its ru
 cp orchard.xlsx unread.xlsx
 stdin july
 exec sheets write unread.xlsx July!A2
-stdout '^to finish: July!A2 and 2 more \(2026-07-03\) are not what their check takes \(date 2026-06-01 to 2026-06-30\); if they are right, change the check: sheets sheet redate unread.xlsx July --months 1$'
+stdout '^to finish: the dates in July!A2:A30 are not of the month its check is for \(2026-06-01 to 2026-06-30\), but of 2026-07-01 to 2026-07-31: sheets sheet redate unread.xlsx July --months 1$'
 finish
 stdin july
 exec sheets write unread.xlsx July!A2
@@ -35,12 +35,40 @@ stdin batch
 exec sheets do orchard.xlsx
 ! finish
 
-# A number and a word its check does not take.
-exec sheets set harbour.xlsx Log!D3 14 Log!B4 Quayside
-stdout '^to finish: Log!D3 \(14\) is not what its check takes \(whole 1 to 12\); if it is right, change the check: sheets validate harbour.xlsx .Log!D2:D60. whole between 1 and 14 --error .Whole hours, 1 to 12.$'
-stdout '^to finish: Log!B4 \(Quayside\) is not what its check takes \(a list it is not in, Berth_List\); if it is right, change the check: '
+# A number and a word its check does not take: a slip, or a check out of date,
+# which nothing here can tell. No command that would let the slip in.
+exec sheets set harbour.xlsx Log!D3 140 Log!B4 Quayside
+stdout '^to check: Log!D3 \(140\) is not what its check takes \(whole 1 to 12\): give it a value the check takes, or ask before changing the check$'
+stdout '^to check: Log!B4 \(Quayside\) is not what its check takes \(a list it is not in, Berth_List\): '
+! finish
+exec sheets set harbour.xlsx Log!D3 140 --json
+stdout '"to_check":\["Log!D3 '
 exec sheets set harbour.xlsx Log!D3 4 Log!B4 Slip
 ! finish
+! stdout 'to check'
+# One date of another month among those of the check's own is a slip too.
+exec sheets set orchard.xlsx June!A3 2026-07-02
+stdout '^to check: June!A3 \(2026-07-02\) is not what its check takes \(date 2026-06-01 to 2026-06-30\)'
+! finish
+
+# The 1904 date system, and a limit that is in a cell.
+exec sheets set greenhouse.xlsx March!A7 2026-03-20 March!C7 90
+! stdout 'to check'
+exec sheets set greenhouse.xlsx March!A8 2026-04-01 March!C8 91
+stdout '^to check: March!A8 \(2026-04-01\) is not what its check takes \(date 2026-03-01 to 2026-03-31\)'
+stdout '^to check: March!C8 \(91\) is not what its check takes \(whole 1 to \$F\$1\)'
+fixture greenhouse.xlsx
+exec sheets sheet copy greenhouse.xlsx March April
+stdout '^to finish: April has the dates .*2026-03-01 to 2026-03-31\); for 2026-04-01 to 2026-04-30: '
+finish
+exec sheets validate greenhouse.xlsx April --list
+stdout 'A2:A40  date between 44651 and 44680'
+
+# The last of thousands of values is looked at like the first.
+fixture greenhouse.xlsx
+exec sheets validate greenhouse.xlsx March!H2:H9000 whole between 1 and 9
+exec sheets script greenhouse.xlsx many.ts
+stdout '^to check: March!H6002 \(99\) is not what its check takes'
 
 # Data bars that end on the last row: the row typed below it is outside.
 fixture harbour.xlsx
@@ -70,6 +98,13 @@ part orchard.xlsx xl/worksheets/sheet1.xml
 stdout '<conditionalFormatting sqref="A7:D7"'
 stdout '<dataValidation [^>]*sqref="C2:C7"'
 
+-- many.ts --
+function main(workbook: ExcelScript.Workbook) {
+  const rows: number[][] = [];
+  for (let i = 0; i < 6000; i++) rows.push([5]);
+  rows.push([99]);
+  workbook.getWorksheet("March").getRange("H2:H6002").setValues(rows);
+}
 -- july --
 2026-07-03	Diesel	70
 2026-07-14	Netting	40

@@ -152,3 +152,78 @@ for r, v in enumerate(["Cost", "Netting", "Diesel", "Wages"], 1):
     ws.cell(r, 1, v)
 wb.defined_names["Costs"] = DefinedName("Costs", attr_text="Lists!$A$2:$A$4")
 wb.save(f"{out}/orchard.xlsx")
+
+# ferry.xlsx (openpyxl, which stores no results and no copy of the data in its
+# charts): a filtered list of trips, sums over it beside it and on another
+# sheet, and a chart of columns and a line with an axis of its own.
+wb = Workbook()
+ws = wb.active
+ws.title = "Trips"
+ws.append(["Date", "Boat", "Passengers", "Fare", "Share"])
+for i, (boat, n, fare) in enumerate([("Tern", 40, 12), ("Skua", 25, 15), ("Tern", 38, 12), ("Gannet", 51, 9), ("Skua", 31, 15), ("Tern", 44, 12)]):
+    ws.append([datetime.date(2026, 5, 2 + i), boat, n, fare, f"=C{i + 2}/SUM($C$2:$C$7)"])
+ws["G1"], ws["H1"] = "Most aboard", "=MAX(C2:C7)"
+ws["G2"], ws["H2"] = "First three", "=SUM(C2:C4)"
+ws.auto_filter.ref = "A1:E7"
+s = wb.create_sheet("Board")
+s.append(["Boat", "Passengers", "Trips", "Target"])
+for i, boat in enumerate(["Tern", "Skua", "Gannet"]):
+    s.append([boat, f"=SUMIFS(Trips!$C$2:$C$7,Trips!$B$2:$B$7,A{i + 2})", f"=COUNTIF(Trips!$B$2:$B$7,A{i + 2})", 100 - 20 * i])
+s["A7"], s["B7"] = "Mean fare paid", "=SUMPRODUCT(Trips!C2:C7,Trips!D2:D7)/SUM(Trips!C2:C7)"
+bars = BarChart()
+bars.title = "Aboard"
+bars.add_data(Reference(s, min_col=2, max_col=3, min_row=1, max_row=4), titles_from_data=True)
+bars.set_categories(Reference(s, min_col=1, min_row=2, max_row=4))
+line = LineChart()
+line.add_data(Reference(s, min_col=4, min_row=1, max_row=4), titles_from_data=True)
+line.y_axis.axId = 200
+line.y_axis.crosses = "max"
+bars += line
+s.add_chart(bars, "F2")
+wb.save(f"{out}/ferry.xlsx")
+
+# greenhouse.xlsx (openpyxl, the 1904 date system): a month's watering with
+# limits on what is typed, one of them in a cell, and an outlined list of
+# growers in text only, one with a name that begins like a total's.
+wb = Workbook()
+wb.epoch = datetime.datetime(1904, 1, 1)
+ws = wb.active
+ws.title = "March"
+ws.append(["Day", "Bed", "Litres", None, "Most", 90])
+for i in range(5):
+    ws.append([datetime.date(2026, 3, 2 + i), f"Bed {i % 2 + 1}", 40 + 5 * i])
+day = lambda d: str((d - datetime.date(1904, 1, 1)).days)
+for kind, area, low, high in (("date", "A2:A40", day(datetime.date(2026, 3, 1)), day(datetime.date(2026, 3, 31))), ("whole", "C2:C40", "1", "$F$1")):
+    dv = DataValidation(type=kind, operator="between", formula1=low, formula2=high, showErrorMessage=True)
+    dv.add(area)
+    ws.add_data_validation(dv)
+g = wb.create_sheet("Growers")
+g.append(["Grower", "Town", "Brings"])
+for row in (("Ek", "Lund", "Moss"), ("Alm", "Ystad", "Ferns"), ("Total Gardens", "Lund", "Seed"), ("Source Hill Farm", "Eslöv", "Soil")):
+    g.append(row)
+thin, thick = Side("thin"), Side("medium")
+for r in range(1, 6):
+    for c in range(1, 4):
+        g.cell(r, c).border = Border(left=thick if c == 1 else thin, right=thick if c == 3 else thin, top=thick if r == 1 else thin, bottom=thick if r == 5 else thin)
+        g.cell(r, c).font = Font(bold=r == 1)
+g["C5"].font = Font(italic=True)
+wb.save(f"{out}/greenhouse.xlsx")
+
+# museum.xlsx (XlsxWriter): halls down, months across, a running total under
+# them, and the year on another sheet.
+wb = xlsxwriter.Workbook(f"{out}/museum.xlsx")
+v, y = wb.add_worksheet("Visits"), wb.add_worksheet("Year so far")
+grid = wb.add_format({"border": 1})
+v.write_row(0, 0, ["Hall", "Jan", "Feb", "Mar", "Apr"], grid)
+halls = [("Coins", 120, 90, 143, 160), ("Maps", 80, 75, 91, 88), ("Clocks", 60, 66, 58, 71)]
+for r, row in enumerate(halls):
+    v.write_row(r + 1, 0, row, grid)
+    y.write(r + 1, 0, row[0])
+    y.write_formula(r + 1, 1, f"=SUM(Visits!B{r + 2}:E{r + 2})", None, sum(row[1:]))
+y.write_row(0, 0, ["Hall", "Visits"])
+v.write(5, 0, "So far")
+run = 0
+for c in range(1, 5):
+    run += sum(h[c] for h in halls)
+    v.write_formula(5, c, f"=SUM($B$2:{'ABCDE'[c]}4)", None, run)
+wb.close()

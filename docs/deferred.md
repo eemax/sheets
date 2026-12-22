@@ -96,10 +96,16 @@ from here when there is time; the reasons still apply unless noted.
 
 ## Smaller gaps
 
-- `to finish:` looks at the first 4,000 cells written and 1,000 lines across,
-  and lists twelve things (`--json` all). It reads messages in English only when
+- `to finish:` lists twelve things (`--json` all). It reads messages in English only when
   `sheet redate` moves the month they name. Next to merged cells it speaks only of the
-  stretch without them.
+  stretch without them. A formula counts as stopping short where its range begins with the
+  list and ends on its old last line; a print area that does is not named, as sheets has
+  no command for one.
+- `to check:` judges a value by limits written out or in one cell, and by lists; what a
+  check of one's own formula (custom) takes, it does not work out.
+- `check` and `check --against` do not list what an earlier edit left to finish: only the
+  report of the edit does. Finding it afterwards needs the lines added told from the two
+  files, which `--against` works out for its own report.
 - `chart set` does not change a chart's type, nor a chart grouped with shapes, nor
   the newer kinds (waterfall, treemap, …), which it refuses by name.
 - Cells cut to another sheet are not recognised by `check --against`, which

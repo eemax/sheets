@@ -33,6 +33,19 @@ finish
 exec sheets style harbour.xlsx Berths!D9:E11 --show
 cmp stdout cross.out
 
+# Beside a column formatted from top to bottom of the sheet, the block ends
+# where its cells do.
+fixture orchard.xlsx
+exec sheets style orchard.xlsx Rows!E:E 'fill=#FFF2CC'
+stdin notes
+exec sheets write orchard.xlsx Rows!E1
+stdout '^change: '
+! stdout '1048576'
+
+-- notes --
+Note
+dry
+wet
 -- cross --
 rows insert Berths!10
 set Berths!A10 Dock Berths!B10 9 Berths!C10 950 Berths!D10 900

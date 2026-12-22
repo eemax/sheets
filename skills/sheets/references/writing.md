@@ -66,11 +66,13 @@
   evaluate. Check it.
 - **`to finish:`** names what an edit left unlike its neighbours, as Excel
   leaves it too, each with its command: borders, look or
-  rules a new row or column lacks; a total, name, dropdown or chart that stops
-  before it; a copied month's rules with the old month's dates; a value its own
-  cell's validation refuses; a number among codes kept as text. None:
-  nothing was found missing. A batch or script says it once, at its end; `--json`
-  has `change.to_finish`.
+  rules a new row or column lacks; a formula on any sheet, name, dropdown,
+  filter or chart that stops
+  before it; a copied month's rules with the old dates; a number
+  among codes kept as text. None: nothing was found missing. A batch or
+  script says it once, at its end; `--json` has `change.to_finish`.
+- **`to check:`** names a value its cell's own validation refuses. Correct
+  the value; ask before you change the check.
 - Every command that changes a file ends with its change report, in under
   15 lines (in `--json`, the field `change`):
 

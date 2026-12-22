@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"html"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
@@ -56,10 +58,146 @@ func (s *sheetLines) formulaAt(row, col int) string {
 	return ""
 }
 
+// eachFormula gives the formulas of a sheet with a range that ends on a line
+// ends takes (a row, or with cols a column), each written out for its cell.
+// block is what an array formula entered over several cells covers.
+func (s *sheetLines) eachFormula(ends func(line int, cols bool) bool, fn func(row, col int, f, block string)) {
+	type end struct {
+		row, col   int
+		rows, cols bool // they move with the cell
+	}
+	type master struct {
+		f        string
+		row, col int
+		ends     []end
+	}
+	shared := map[string]master{}
+	for at := 0; ; {
+		i := bytes.Index(s.b[at:], []byte("<f"))
+		if i < 0 {
+			return
+		}
+		at += i
+		close := bytes.IndexByte(s.b[at:], '>')
+		if close < 0 {
+			return
+		}
+		tag, body := s.b[at:at+close+1], []byte(nil)
+		c := bytes.LastIndex(s.b[:at], []byte("<c "))
+		if at += close + 1; tag[len(tag)-2] != '/' {
+			n := bytes.Index(s.b[at:], []byte("</f>"))
+			if n < 0 {
+				return
+			}
+			body = s.b[at : at+n]
+			at += n
+		}
+		if c < 0 || len(tag) > 3 && tag[2] != ' ' && tag[2] != '/' || len(tag) == 3 && !rangeEnds(body, ends) {
+			continue
+		}
+		here := func() (row, col int, ok bool) {
+			row, col, ok = grid.ParseCell(tagText(s.b[c:c+bytes.IndexByte(s.b[c:], '>')+1], " r"))
+			return
+		}
+		block := ""
+		switch id := tagText(tag, " si"); tagText(tag, " t") {
+		case "shared":
+			row, col, ok := here()
+			if !ok {
+				continue
+			}
+			m, known := shared[id]
+			if len(body) > 0 {
+				m = master{f: html.UnescapeString(string(body)), row: row, col: col}
+				formula.MapRanges(m.f, "", func(r formula.CellRange) grid.Range {
+					m.ends = append(m.ends, end{r.R2, r.C2, !r.FixedRow, !r.FixedCol})
+					return r.Range
+				})
+				shared[id] = m
+			} else if !known {
+				continue
+			}
+			for _, e := range m.ends {
+				if e.rows {
+					e.row += row - m.row
+				}
+				if e.cols {
+					e.col += col - m.col
+				}
+				if ends(e.row, false) || ends(e.col, true) {
+					fn(row, col, formula.Shift(m.f, row-m.row, col-m.col), "")
+					break
+				}
+			}
+			continue
+		case "dataTable":
+			continue
+		case "array":
+			if r, err := grid.ParseRange(tagText(tag, " ref")); err == nil && r.Rows()*r.Cols() > 1 {
+				block = r.String()
+			}
+		}
+		if !rangeEnds(body, ends) {
+			continue
+		}
+		if row, col, ok := here(); ok {
+			fn(row, col, html.UnescapeString(string(body)), block)
+		}
+	}
+}
+
+// rangeEnds tells whether a formula as the file has it may hold a range that
+// ends on one of the lines.
+func rangeEnds(b []byte, ends func(line int, cols bool) bool) bool {
+	for {
+		i := bytes.IndexByte(b, ':')
+		if i < 0 {
+			return false
+		}
+		b = b[i+1:]
+		if j := bytes.IndexByte(b, '!'); j > 0 && j < 40 { // A1:Sheet!B2
+			if k := bytes.IndexAny(b, ",() "); k < 0 || j < k {
+				b = b[j+1:]
+			}
+		}
+		k, row, col := 0, 0, 0
+		skip := func() {
+			if k < len(b) && b[k] == '$' {
+				k++
+			}
+		}
+		for skip(); k < len(b) && (b[k]|0x20) >= 'a' && (b[k]|0x20) <= 'z' && col < 1<<20; k++ {
+			col = col*26 + int(b[k]|0x20-'a') + 1
+		}
+		for skip(); k < len(b) && b[k] >= '0' && b[k] <= '9' && row < 1<<24; k++ {
+			row = row*10 + int(b[k]-'0')
+		}
+		if row > 0 && col > 0 && (ends(row, false) || ends(col, true)) {
+			return true
+		}
+	}
+}
+
 type lineRow struct {
 	style int
-	cells map[int]lineCell
+	cols  []int // in order, mostly
+	cells []lineCell
 	last  int
+}
+
+func (r *lineRow) at(col int) (lineCell, bool) {
+	if i := col - 1; i >= 0 && i < len(r.cols) && r.cols[i] == col {
+		return r.cells[i], true
+	}
+	if col > r.last {
+		return lineCell{}, false
+	}
+	for i, c := range r.cols {
+		if c == col {
+			return r.cells[i], true
+		}
+	}
+	return lineCell{}, false
 }
 
 type sheetLines struct {
@@ -70,6 +208,9 @@ type sheetLines struct {
 	tail  []byte // what follows the cells
 	rows  map[int]*lineRow
 	final int // the last row there is
+
+	// The row read last and where it ended: the next is there, mostly.
+	readRow, readEnd int
 
 	// cross says where a cell stood, for a sheet of the file before read by
 	// places of the one now.
@@ -89,6 +230,9 @@ type linesBook struct {
 	sst    []string
 	sstOK  bool
 	close  func()
+	epoch  epoch
+	drawn  map[int]lineSides // by format
+	unread []string          // sheets there are that could not be read so
 }
 
 func readLines(data []byte) (*linesBook, error) {
@@ -100,7 +244,13 @@ func readLines(data []byte) (*linesBook, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &linesBook{p: p, parts: parts, x: sb.x, sheets: map[string]*sheetLines{}, close: sb.close}, nil
+	l := &linesBook{p: p, parts: parts, x: sb.x, sheets: map[string]*sheetLines{}, close: sb.close}
+	if wb, _, _, err := p.workbookParts(); err == nil {
+		if b, err := p.raw(wb); err == nil && date1904El.Match(b) {
+			l.epoch = 1462
+		}
+	}
+	return l, nil
 }
 
 func (l *linesBook) sheet(name string) *sheetLines {
@@ -115,12 +265,16 @@ func (l *linesBook) sheet(name string) *sheetLines {
 		}
 		b, err := l.p.readSized(part)
 		if err != nil {
+			l.unread = append(l.unread, n)
 			return nil
 		}
 		at := bytes.Index(b, []byte("<sheetData"))
 		end := bytes.LastIndex(b, []byte("</sheetData>"))
 		if at < 0 || end < 0 {
-			return nil // empty, or written with a prefix
+			if bytes.Contains(b, []byte(":sheetData>")) {
+				l.unread = append(l.unread, n) // written with a prefix
+			}
+			return nil // or empty
 		}
 		s := &sheetLines{name: n, head: b[:at], b: b[at:end], tail: b[end:], rows: map[int]*lineRow{}, book: l}
 		for _, m := range colEl.FindAll(b[:at], -1) {
@@ -146,6 +300,31 @@ func (s *sheetLines) merged() []grid.Range {
 	return s.merges
 }
 
+// textAt is what the cell a reference names shows, "" where it names more
+// than one line of cells or none.
+func (l *linesBook) textAt(ref string) string {
+	name, r, ok := chartArea(ref)
+	if !ok || r.Rows() > 1 && r.Cols() > 1 {
+		return ""
+	}
+	s := l.sheet(name)
+	if s == nil {
+		return ""
+	}
+	var out []string
+	for row := r.R1; row <= r.R2; row++ {
+		for col := r.C1; col <= r.C2; col++ {
+			switch c := s.cell(row, col); c.kind {
+			case grid.Text:
+				out = append(out, c.text)
+			case grid.Number:
+				out = append(out, num(c.num))
+			}
+		}
+	}
+	return strings.Join(out, " ") // as Excel joins them
+}
+
 func (l *linesBook) strings() []string {
 	if !l.sstOK {
 		l.sstOK = true
@@ -158,8 +337,8 @@ func (l *linesBook) strings() []string {
 	return l.sst
 }
 
+var date1904El = regexp.MustCompile(`<(?:\w+:)?workbookPr\b[^>]*\bdate1904="(?:1|true)"`)
 var lineFormula = regexp.MustCompile(`(?s)<f\b([^>]*?)(?:/>|>(.*?)</f>)`)
-var lineValue = regexp.MustCompile(`(?s)<v[^>]*>(.*?)</v>`)
 var lineText = regexp.MustCompile(`(?s)<t(?:\s[^>]*)?>(.*?)</t>`)
 
 // find gives where a row begins, by halving the part: its rows are in order.
@@ -170,6 +349,20 @@ func (s *sheetLines) find(n int) int {
 	}
 	number := func(at int) int {
 		return tagNumber(s.b[at:at+max(0, bytes.IndexByte(s.b[at:], '>'))+1], " r")
+	}
+	if s.readRow > 0 && n > s.readRow && n <= s.readRow+3 {
+		for at := s.readEnd; ; at++ {
+			i := bytes.Index(s.b[at:], []byte("<row "))
+			if i < 0 {
+				return -1
+			}
+			if at += i; number(at) >= n {
+				if number(at) > n {
+					return -1
+				}
+				return at
+			}
+		}
 	}
 	lo, hi := 0, len(s.b)
 	for hi-lo > 1<<14 {
@@ -204,35 +397,79 @@ func (s *sheetLines) line(n int) *lineRow {
 		return r
 	}
 	r := &lineRow{}
-	s.rows[n] = r
-	i := s.find(n)
-	if i < 0 {
-		return r
+	if i := s.find(n); i >= 0 {
+		var end int
+		if r, end = s.parse(i); end > i {
+			s.readRow, s.readEnd = n, end
+		}
 	}
+	s.rows[n] = r
+	return r
+}
+
+// readAll reads all rows at once, for an edit down much of the sheet.
+func (s *sheetLines) readAll() {
+	type part struct {
+		n []int
+		r []*lineRow
+	}
+	parts := make([]part, max(1, min(runtime.GOMAXPROCS(0), len(s.b)>>20)))
+	var wg sync.WaitGroup
+	for i := range parts {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			size := len(s.b)/len(parts) + 1
+			for at, stop := i*size, min((i+1)*size, len(s.b)); ; {
+				k := bytes.Index(s.b[at:], []byte("<row "))
+				if k < 0 || at+k >= stop {
+					return
+				}
+				at += k
+				n := tagNumber(s.b[at:at+max(0, bytes.IndexByte(s.b[at:], '>'))+1], " r")
+				r, end := s.parse(at)
+				parts[i].n, parts[i].r = append(parts[i].n, n), append(parts[i].r, r)
+				at = max(at+1, end)
+			}
+		}()
+	}
+	wg.Wait()
+	s.rows = make(map[int]*lineRow, s.final)
+	for _, p := range parts {
+		for i, n := range p.n {
+			s.rows[n] = p.r[i]
+		}
+	}
+}
+
+// parse reads the row that begins at i, and tells where it ends.
+func (s *sheetLines) parse(i int) (*lineRow, int) {
+	r := &lineRow{}
 	end := i + bytes.IndexByte(s.b[i:], '>')
 	tag := s.b[i : end+1]
 	if v := tagText(tag, " customFormat"); v == "1" || v == "true" {
 		r.style = tagNumber(tag, " s")
 	}
 	if s.b[end-1] == '/' {
-		return r
+		return r, end
 	}
 	stop := bytes.Index(s.b[end:], []byte("</row>"))
 	if stop < 0 {
-		return r
+		return r, i
 	}
 	body := s.b[end+1 : end+stop]
-	r.cells = map[int]lineCell{}
+	n := bytes.Count(body, []byte("<c "))
+	r.cols, r.cells = make([]int, 0, n), make([]lineCell, 0, n)
 	col := 0
 	for {
 		k := bytes.Index(body, []byte("<c"))
 		if k < 0 {
-			return r
+			break
 		}
 		body = body[k:]
 		e := bytes.IndexByte(body, '>')
 		if e < 0 {
-			return r
+			break
 		}
 		tag := body[:e+1]
 		col++
@@ -244,26 +481,34 @@ func (s *sheetLines) line(n int) *lineRow {
 		if tag[len(tag)-2] != '/' {
 			j := bytes.Index(body, []byte("</c>"))
 			if j < 0 {
-				return r
+				break
 			}
 			s.content(&c, tagText(tag, " t"), body[:j])
 			body = body[j+4:]
 		}
-		r.cells[col] = c
+		r.cols, r.cells = append(r.cols, col), append(r.cells, c)
 		r.last = max(r.last, col)
 	}
+	return r, end + stop
 }
 
 func (s *sheetLines) content(c *lineCell, typ string, b []byte) {
-	if g := lineFormula.FindSubmatch(b); g != nil {
+	if bytes.Contains(b, []byte("<f")) {
+		g := lineFormula.FindSubmatch(b)
+		if g == nil {
+			return
+		}
 		c.shared = attrsOf("<f " + string(g[1]) + ">")["si"]
 		if c.formula = html.UnescapeString(string(g[2])); c.formula == "" {
 			c.formula = "="
 		}
 	}
 	v := ""
-	if g := lineValue.FindSubmatch(b); g != nil {
-		v = html.UnescapeString(string(g[1]))
+	if i := bytes.Index(b, []byte("<v")); i >= 0 {
+		b := b[i:]
+		if from, to := bytes.IndexByte(b, '>')+1, bytes.Index(b, []byte("</v>")); from > 0 && to >= from {
+			v = html.UnescapeString(string(b[from:to]))
+		}
 	}
 	switch typ {
 	case "s":
@@ -301,7 +546,7 @@ func (s *sheetLines) cell(row, col int) lineCell {
 		}
 	}
 	r := s.line(row)
-	if c, ok := r.cells[col]; ok {
+	if c, ok := r.at(col); ok {
 		return c
 	}
 	c := lineCell{style: r.style}

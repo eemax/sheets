@@ -1,6 +1,7 @@
 package xlsx
 
 import (
+	"cmp"
 	"fmt"
 	"regexp"
 	"slices"
@@ -55,6 +56,19 @@ type Unfinished struct {
 	Commands [][]string
 }
 
+// Findings are what an edit left to be finished.
+type Findings struct {
+	Left []Unfinished
+	// Check are things only who asked can settle: a value a cell's own check
+	// refuses is a slip, or the check is out of date.
+	Check []string
+	// Unread says what was not looked at, and why.
+	Unread []string
+	// Took says of the lines put in which took the look of the one before
+	// them.
+	Took []string
+}
+
 // addedBlock is lines new to a block of cells, next to one that was there.
 // Along is what counts the lines (rows, or columns), across what crosses
 // them.
@@ -72,14 +86,10 @@ type finisher struct {
 	was, now *linesBook
 	add      Added
 	fs       []Feature // of the file now
-	out      []Unfinished
-	took     []string
-	cells    map[string]map[[2]int]bool // written, by lower-cased sheet
-	fresh    map[string]bool            // the sheets there were not, lower-cased
+	Findings
+	cells map[string]map[[2]int]bool // written, by lower-cased sheet
+	fresh map[string]bool            // the sheets there were not, lower-cased
 }
-
-// maxNewCells bounds the cells written that are looked at one by one.
-const maxNewCells = 4000
 
 // Lines is a saved workbook opened to look for what is unfinished in it.
 type Lines struct {
@@ -88,8 +98,9 @@ type Lines struct {
 }
 
 // OpenLines opens a workbook, and reads the sheets an edit was on: the slow
-// part on a large one, which can go on beside other work.
-func OpenLines(data []byte, sheets []string) *Lines {
+// part on a large one, which can go on beside other work. long are those an
+// edit was on from top to bottom, or nearly.
+func OpenLines(data []byte, sheets []string, long ...string) *Lines {
 	b, err := readLines(data)
 	if err != nil {
 		return &Lines{err: err}
@@ -100,8 +111,37 @@ func OpenLines(data []byte, sheets []string) *Lines {
 	if len(sheets) > 0 {
 		b.strings()
 	}
+	for _, n := range long {
+		if s := b.sheet(n); s != nil {
+			s.readAll()
+		}
+	}
 	return &Lines{linesBook: b}
 }
+
+// Long are the sheets with a column put in, or cells written on many rows.
+func (a Added) Long() []string {
+	n := map[string]int{}
+	for _, l := range a.Lines {
+		if l.Cols {
+			n[l.Sheet] += manyRows
+		}
+	}
+	for i, c := range a.Cells {
+		if i == 0 || a.Cells[i-1].Row != c.Row {
+			n[c.Sheet]++
+		}
+	}
+	var out []string
+	for name, rows := range n {
+		if rows >= manyRows {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+const manyRows = 5000
 
 // Sheets are the sheets with new lines and cells, as they are called now.
 func (a Added) Sheets() []string {
@@ -120,10 +160,9 @@ func (a Added) Sheets() []string {
 	return out
 }
 
-// FindUnfinished lists what is left to do, and says of the lines put in
-// which took the look of the one before them to the last border. It closes
-// both workbooks.
-func FindUnfinished(before, after *Lines, add Added, features []Feature) (left []Unfinished, took []string, err error) {
+// FindUnfinished lists what is left to do. It closes both workbooks.
+func FindUnfinished(before, after *Lines, add Added, features []Feature) (Findings, error) {
+	var err error
 	for _, l := range []*Lines{before, after} {
 		if l.err != nil {
 			err = l.err
@@ -132,7 +171,7 @@ func FindUnfinished(before, after *Lines, add Added, features []Feature) (left [
 		defer l.close()
 	}
 	if err != nil {
-		return nil, nil, err
+		return Findings{}, err
 	}
 	was, now := before.linesBook, after.linesBook
 	f := &finisher{was: was, now: now, add: add, fs: features, cells: map[string]map[[2]int]bool{}, fresh: map[string]bool{}}
@@ -148,6 +187,7 @@ func FindUnfinished(before, after *Lines, add Added, features []Feature) (left [
 	}
 	f.fixedDates()
 	blocks := f.blocks()
+	whole := slices.Clone(blocks) // what a look is compared over stops at merged cells
 	for i := range blocks {
 		b := &blocks[i]
 		if b.over {
@@ -157,16 +197,19 @@ func FindUnfinished(before, after *Lines, add Added, features []Feature) (left [
 		}
 		f.rules(b)
 		if b.left != nil {
-			f.out = append(f.out, *b.left)
+			f.Left = append(f.Left, *b.left)
 		} else if b.whole {
 			f.says(b)
 		}
 	}
-	f.totals(blocks)
-	f.reads(blocks)
+	f.formulas(whole)
+	f.reads(whole)
 	f.refused()
 	f.codes()
-	return f.out, f.took, nil
+	for _, n := range now.unread {
+		f.Unread = append(f.Unread, grid.QuoteSheet(n)+", whose cells are written in a way sheets does not read here")
+	}
+	return f.Findings, nil
 }
 
 // at reads a cell by line and place across it.
@@ -179,7 +222,14 @@ func at(s *sheetLines, cols bool, line, pos int) lineCell {
 
 // sides gives a format's borders as before, after, low and high of a line.
 func (l *linesBook) sides(cols bool, id int) lineSides {
-	s := l.x.lines(id)
+	s, ok := l.drawn[id]
+	if !ok {
+		s = l.x.lines(id)
+		if l.drawn == nil {
+			l.drawn = map[int]lineSides{}
+		}
+		l.drawn[id] = s
+	}
 	if cols {
 		return lineSides{s[2], s[3], s[0], s[1]}
 	}
@@ -216,8 +266,6 @@ func (f *finisher) before(b *addedBlock, line int) (*sheetLines, int, bool) {
 	return &view, r, true
 }
 
-const linesAcross = 1000 // rows looked at across columns
-
 // blocks finds the lines new to a block.
 func (f *finisher) blocks() []addedBlock {
 	var out []addedBlock
@@ -232,7 +280,7 @@ func (f *finisher) blocks() []addedBlock {
 		// The runs of cells of the line before, each a block of its own.
 		last := s.line(l.From - 1).last
 		if l.Cols {
-			last = min(s.final, linesAcross)
+			last = s.final
 		}
 		for lo := 1; lo <= last; lo++ {
 			if !f.there(s, l.Cols, l.From-1, lo) {
@@ -262,7 +310,6 @@ func (f *finisher) blocks() []addedBlock {
 			continue
 		}
 		var fresh []AddedCell
-		rows := map[int]bool{}
 		for _, c := range bySheet[k] {
 			if slices.ContainsFunc(put[k], func(l AddedLines) bool {
 				return l.Cols && c.Col >= l.From && c.Col <= l.To || !l.Cols && c.Row >= l.From && c.Row <= l.To
@@ -270,10 +317,6 @@ func (f *finisher) blocks() []addedBlock {
 				continue
 			}
 			if sheet, r, col, ok := f.add.Was(s.name, c.Row, c.Col); ok {
-				if len(rows) > maxNewCells {
-					break
-				}
-				rows[c.Row] = true
 				if w := f.was.sheet(sheet); w != nil && !w.cell(r, col).blank() {
 					continue
 				}
@@ -314,7 +357,7 @@ func (f *finisher) lookOver(b *addedBlock) {
 		return
 	}
 	left, lacks := false, false
-	for p := b.lo; p <= b.hi && p < b.lo+linesAcross; p++ {
+	for p := b.lo; p <= b.hi; p++ {
 		show := func(l *linesBook, s *sheetLines, line int) string {
 			id := s.cell(line, p).style
 			return l.x.face(id) + fmt.Sprint(l.x.lines(id))
@@ -411,10 +454,15 @@ func freshBlocks(s *sheetLines, cells []AddedCell) []grid.Range {
 // them hold something, all and beside the block.
 func (f *finisher) run(s *sheetLines, cols bool, line, lo, hi int) (from, to, held, met int) {
 	from, to = lo, hi
+	// The format of a whole column, or row, goes on past the cells there are.
+	end := s.final
+	if !cols {
+		end = max(s.line(line).last, s.line(line-1).last, s.line(line+1).last)
+	}
 	for from > 1 && f.there(s, cols, line, from-1) {
 		from--
 	}
-	for to < lo+linesAcross && f.there(s, cols, line, to+1) {
+	for to < end && f.there(s, cols, line, to+1) {
 		to++
 	}
 	for p := from; p <= to; p++ {
@@ -435,7 +483,7 @@ func (f *finisher) beside(s *sheetLines, r grid.Range) (addedBlock, bool) {
 	fits := func(cols bool) (addedBlock, bool) {
 		b := addedBlock{sheet: s.name, cols: cols, from: r.R1, to: r.R2, lo: r.C1, hi: r.C2}
 		if cols {
-			b.from, b.to, b.lo, b.hi = r.C1, r.C2, r.R1, min(r.R2, r.R1+linesAcross)
+			b.from, b.to, b.lo, b.hi = r.C1, r.C2, r.R1, r.R2
 		}
 		if b.from < 2 {
 			return b, false
@@ -454,31 +502,37 @@ func (f *finisher) beside(s *sheetLines, r grid.Range) (addedBlock, bool) {
 	return b, ok && r.Rows() > 1
 }
 
-var endLabel = regexp.MustCompile(`(?i)^\s*(grand\s+)?(total|totals|totalt|sum|summa|subtotal|sub-total|average|source|note)\b`)
+// endLabel is what a line that closes a block is called, and endStart what it
+// begins with where a formula on it adds up: a supplier may be Total Energies.
+var (
+	endWord  = `(?i)^\s*(?:grand\s+)?(?:total|totals|totalt|sum|summa|subtotal|sub-total|average)`
+	endLabel = regexp.MustCompile(endWord + `\s*(?:\d{4}\s*)?[:.]?\s*$|(?i)^\s*(?:source|sources|note|notes)\s*(?::|$)`)
+	endStart = regexp.MustCompile(endWord + `\b`)
+)
 
 // ends tells whether a line closes a block: a total, or a label for one.
 func ends(s *sheetLines, cols bool, line, lo, hi int) bool {
-	label, sums, held := false, 0, 0
-	for p := lo; p <= hi && p < lo+linesAcross; p++ {
+	label, start, sums, held := false, false, 0, 0
+	for p := lo; p <= hi; p++ {
 		c := at(s, cols, line, p)
 		if c.blank() {
 			continue
 		}
-		if held == 0 && c.kind == grid.Text && c.formula == "" && endLabel.MatchString(c.text) {
-			label = true
+		if held == 0 && c.kind == grid.Text && c.formula == "" {
+			label, start = endLabel.MatchString(c.text), endStart.MatchString(c.text)
 		}
 		held++
 		if c.sums(cols) {
 			sums++
 		}
 	}
-	return label || sums > 0 && 2*sums >= held-1
+	return label || sums > 0 && (start || 2*sums >= held-1)
 }
 
 // textAlone tells whether a line holds text and nothing else.
 func textAlone(s *sheetLines, cols bool, line, lo, hi int) bool {
 	held := false
-	for p := lo; p <= hi && p < lo+linesAcross; p++ {
+	for p := lo; p <= hi; p++ {
 		c := at(s, cols, line, p)
 		if c.formula != "" || c.kind == grid.Number || c.kind == grid.Bool {
 			return false
@@ -489,7 +543,7 @@ func textAlone(s *sheetLines, cols bool, line, lo, hi int) bool {
 }
 
 func blankLine(s *sheetLines, cols bool, line, lo, hi int) bool {
-	for p := lo; p <= hi && p < lo+linesAcross; p++ {
+	for p := lo; p <= hi; p++ {
 		if !at(s, cols, line, p).blank() {
 			return false
 		}
@@ -500,7 +554,7 @@ func blankLine(s *sheetLines, cols bool, line, lo, hi int) bool {
 // body is what a line's look is without what only its place gives it.
 func (l *linesBook) alike(s *sheetLines, cols bool, a, b, lo, hi int, format bool) bool {
 	n, same := 0, 0
-	for p := lo; p <= hi && p < lo+linesAcross; p++ {
+	for p := lo; p <= hi; p++ {
 		x, y := at(s, cols, a, p).style, at(s, cols, b, p).style
 		n++
 		if x == y || l.x.faceKey(x) == l.x.faceKey(y) || !format && l.x.face(x) == l.x.face(y) {
@@ -596,7 +650,10 @@ func (f *finisher) look(b *addedBlock) {
 	prev := m - 1
 	hasPrev := prev >= 1 && !blankLine(was, b.cols, prev, b.lo, b.hi)
 	alike := hasPrev && f.was.alike(was, b.cols, m, prev, b.lo, b.hi, false)
-	head := textAlone(was, b.cols, m, b.lo, b.hi) && !alike && !b.cols
+	// A header is text that looks like nothing above it; the last line of a
+	// list of text has others like each other above.
+	list := hasPrev && prev > 1 && !blankLine(was, b.cols, prev-1, b.lo, b.hi) && textAlone(was, b.cols, prev, b.lo, b.hi) && f.was.alike(was, b.cols, prev, prev-1, b.lo, b.hi, false)
+	head := textAlone(was, b.cols, m, b.lo, b.hi) && !alike && !list && !b.cols
 	if head || ends(was, b.cols, m, b.lo, b.hi) && !b.cols {
 		return
 	}
@@ -641,12 +698,27 @@ func (f *finisher) look(b *addedBlock) {
 	type gaps struct{ look, first, last, sides, between, heavy int }
 	var g gaps
 	shown := 0
+	// Of many lines, one like another before it is not looked at again.
+	seen, above := map[string]bool{}, ""
 	for i := 0; i < n; i++ {
-		if i > 50 && i < n-1 {
-			continue
-		}
 		line := b.from + i
-		for p := b.lo; p <= b.hi && p < b.lo+linesAcross; p++ {
+		if n > 50 {
+			var k strings.Builder
+			for p := b.lo; p <= b.hi; p++ {
+				c := at(now, b.cols, line, p)
+				fmt.Fprint(&k, c.style, c.blank(), ";")
+			}
+			key := above + "|" + k.String()
+			if period > 0 {
+				key += strconv.Itoa(i % period)
+			}
+			above = k.String()
+			if i > 0 && i < n-2 && seen[key] {
+				continue
+			}
+			seen[key] = true
+		}
+		for p := b.lo; p <= b.hi; p++ {
 			c := at(now, b.cols, line, p)
 			w := at(was, b.cols, like(i), p)
 			if !b.whole && c.blank() && w.blank() {
@@ -789,7 +861,7 @@ func (f *finisher) sameLine(was, now *sheetLines, b *addedBlock, wasLine, line, 
 func (f *finisher) says(b *addedBlock) {
 	now := f.now.sheet(b.sheet)
 	whole, plain := true, true
-	for p := b.lo; p <= b.hi && p < b.lo+linesAcross; p++ {
+	for p := b.lo; p <= b.hi; p++ {
 		x, y := at(now, b.cols, b.from-1, p).style, at(now, b.cols, b.from, p).style
 		plain = plain && f.now.x.isPlain(y)
 		if f.now.x.faceKey(x) != f.now.x.faceKey(y) {
@@ -805,8 +877,8 @@ func (f *finisher) says(b *addedBlock) {
 		less = " but for the borders its neighbours do not share"
 	}
 	line := fmt.Sprintf("%s took the look of %s%s, as Excel does", b.label(), b.name(b.from-1), less)
-	if !slices.Contains(f.took, line) {
-		f.took = append(f.took, line)
+	if !slices.Contains(f.Took, line) {
+		f.Took = append(f.Took, line)
 	}
 }
 
@@ -817,7 +889,7 @@ func (f *finisher) codeOf(b *addedBlock, s *sheetLines) string { return f.codeAt
 // divides tells whether the new lines' formulas give another unit than what
 // they read (a share, a price each).
 func (f *finisher) divides(b *addedBlock, s *sheetLines) bool {
-	for p := b.lo; p <= b.hi && p < b.lo+linesAcross; p++ {
+	for p := b.lo; p <= b.hi; p++ {
 		if c := at(s, b.cols, b.from, p); c.formula != "" {
 			return strings.Contains(c.formula, "/")
 		}
@@ -827,7 +899,7 @@ func (f *finisher) divides(b *addedBlock, s *sheetLines) bool {
 
 func (f *finisher) codeAt(b *addedBlock, s *sheetLines, line int) string {
 	n, best := map[string]int{}, ""
-	for p := b.lo; p <= b.hi && p < b.lo+linesAcross; p++ {
+	for p := b.lo; p <= b.hi; p++ {
 		c := at(s, b.cols, line, p)
 		if c.kind != grid.Number && c.formula == "" {
 			continue
@@ -930,7 +1002,7 @@ func (f *finisher) rules(b *addedBlock) {
 			row, col := b.cell(line, p)
 			return slices.ContainsFunc(rs, func(r grid.Range) bool { return r.Contains(row, col) })
 		}
-		for p := b.lo; p <= b.hi && p < b.lo+linesAcross; p++ {
+		for p := b.lo; p <= b.hi; p++ {
 			if !on(b.from-1, p) || !on(b.from-2, p) || on(b.from, p) || at(now, b.cols, b.from, p).blank() {
 				continue
 			}
@@ -964,233 +1036,12 @@ func (f *finisher) rules(b *addedBlock) {
 	}
 }
 
-// totalsWithin is how far below new first rows their total is looked for.
-const totalsWithin = 2000
-
-// totals finds the totals after the new lines that add up to the line before
-// them and no further, or from the line after them.
-func (f *finisher) totals(blocks []addedBlock) {
-	for i := range blocks {
-		b := &blocks[i]
-		now := f.now.sheet(b.sheet)
-		if now == nil || b.from < 3 {
-			continue
-		}
-		last := b.from - 1
-		for l := b.from; l <= b.to && !blankLine(now, b.cols, l, b.lo, b.hi) && !ends(now, b.cols, l, b.lo, b.hi); l++ {
-			last = l
-		}
-		if last < b.from {
-			continue
-		}
-		cmd, n := []string{"set", ""}, 0
-		var run grid.Range // cells whose formula is one, filled along
-		key := ""
-		// New first rows, under the header: the total is at the other end.
-		under := !b.cols && last == b.to && textAlone(now, false, b.from-1, b.lo, b.hi)
-		end := b.to + 2
-		if under {
-			for end = b.to + 1; end <= b.to+totalsWithin && !blankLine(now, false, end, b.lo, b.hi); end++ {
-			}
-		}
-		for l := b.to + 1; l <= end; l++ {
-			for p := b.lo; p <= b.hi && p < b.lo+linesAcross; p++ {
-				if at(now, b.cols, last, p).blank() {
-					continue
-				}
-				row, col := b.cell(l, p)
-				was := now.formulaAt(row, col)
-				refs := formula.Refs(was)
-				if len(refs) != 1 || refs[0].Sheet != "" {
-					continue
-				}
-				from, to, p1, p2 := b.span(refs[0].Range)
-				if from >= to || p1 != p || p2 != p {
-					continue
-				}
-				text := was
-				switch k := last - b.from + 1; {
-				case under && from == b.to+1 && to < l:
-					text = formula.GrowUp(was, now.name, now.name, b.from, k, to-k, p, p)
-				case to == b.from-1:
-					text = formula.InsertLines(was, now.name, now.name, b.cols, b.from-1, k)
-				}
-				if text == was {
-					continue
-				}
-				n++
-				cell := grid.Range{R1: row, C1: col, R2: row, C2: col}
-				k, _ := formula.Pattern(text, row, col)
-				if len(cmd) > 2 && k == key && (row == run.R2 && col == run.C2+1 && run.R1 == run.R2 || col == run.C2 && row == run.R2+1 && run.C1 == run.C2) {
-					run = run.Union(cell)
-					cmd[len(cmd)-2] = grid.FormatRef(now.name, run)
-					continue
-				}
-				run, key = cell, k
-				cmd = append(cmd, grid.FormatRef(now.name, cell), "="+text)
-			}
-		}
-		if n == 0 {
-			continue
-		}
-		are := "is outside the total"
-		if n > 1 {
-			are += "s"
-		}
-		reads := "up to " + b.name(b.from-1)
-		if under {
-			reads = "from " + b.name(b.to+1)
-		}
-		f.out = append(f.out, Unfinished{What: fmt.Sprintf("%s %s after it (%s)", b.ref(b.from, last), are, reads), Commands: [][]string{cmd}})
-	}
-}
-
 // span gives a range by lines and places across them.
 func (b *addedBlock) span(r grid.Range) (from, to, lo, hi int) {
 	if b.cols {
 		return r.C1, r.C2, r.R1, r.R2
 	}
 	return r.R1, r.R2, r.C1, r.C2
-}
-
-// reads finds what reads a list or a table up to its last line and not the
-// new ones after it: names, the lists of dropdowns, charts.
-func (f *finisher) reads(blocks []addedBlock) {
-	type short struct {
-		b    *addedBlock
-		last int
-		head bool // the new lines are before the first
-	}
-	meets := func(sheet string, r grid.Range) (short, bool) {
-		for i := range blocks {
-			b := &blocks[i]
-			if !strings.EqualFold(b.sheet, sheet) {
-				continue
-			}
-			now := f.now.sheet(b.sheet)
-			lo, hi, c1, c2 := r.R1, r.R2, r.C1, r.C2
-			if b.cols {
-				lo, hi, c1, c2 = r.C1, r.C2, r.R1, r.R2
-			}
-			if c1 > b.hi || c2 < b.lo || hi-lo < 1 {
-				continue
-			}
-			last := b.from - 1
-			for l := b.from; l <= b.to && !blankLine(now, b.cols, l, c1, c2) && !ends(now, b.cols, l, b.lo, b.hi); l++ {
-				last = l
-			}
-			if last < b.from {
-				continue
-			}
-			if hi == b.from-1 && !ends(now, b.cols, hi, b.lo, b.hi) {
-				return short{b: b, last: last}, true
-			}
-			if lo == b.to+1 && last == b.to && textAlone(now, b.cols, b.from-1, c1, c2) {
-				return short{b: b, last: b.from, head: true}, true
-			}
-		}
-		return short{}, false
-	}
-	grown := func(r grid.Range, s short) grid.Range {
-		switch {
-		case s.head && s.b.cols:
-			r.C1 = s.last
-		case s.head:
-			r.R1 = s.last
-		case s.b.cols:
-			r.C2 = s.last
-		default:
-			r.R2 = s.last
-		}
-		return r
-	}
-	cells := func(s short) string {
-		if s.head {
-			return s.b.ref(s.b.from, s.b.to)
-		}
-		return s.b.ref(s.b.from, s.last)
-	}
-	read := map[string]bool{}
-	for _, fe := range f.fs {
-		if fe.Kind != FeatureName {
-			continue
-		}
-		sheet, r, ok := chartArea(fe.What)
-		if !ok {
-			continue
-		}
-		s, ok := meets(sheet, r)
-		if !ok {
-			continue
-		}
-		cmd := []string{"name", "", grid.FormatRef(sheet, grown(r, s)), fe.Where}
-		if fe.Sheet != "" {
-			cmd = append(cmd, "--sheet", fe.Sheet)
-		}
-		f.out = append(f.out, Unfinished{What: fmt.Sprintf("%s is outside the name %s (%s)", cells(s), fe.Where, r), Commands: [][]string{cmd}})
-	}
-	for _, name := range f.now.names() {
-		sl := f.now.sheet(name)
-		if sl == nil {
-			continue
-		}
-		for _, v := range validationsIn(string(sl.tail)) {
-			if v.typ != "list" {
-				continue
-			}
-			ref := v.formulas[0]
-			if !strings.Contains(ref, "!") {
-				ref = grid.QuoteSheet(name) + "!" + ref
-			}
-			sheet, r, ok := chartArea(ref)
-			if !ok {
-				continue
-			}
-			s, ok := meets(sheet, r)
-			if !ok || v.x14 && read[v.where] {
-				continue
-			}
-			read[v.where] = true
-			u := Unfinished{What: fmt.Sprintf("%s is outside the list the dropdown of %s reads (%s)", cells(s), grid.QuoteSheet(name)+"!"+strings.ReplaceAll(v.where, " ", ","), grid.FormatRef(sheet, r))}
-			for _, on := range sqrefRanges(v.where) {
-				u.Commands = append(u.Commands, append([]string{"validate", "", grid.FormatRef(name, on), "list", "=" + ChartRef(sheet, grown(r, s))}, v.flags()...))
-			}
-			if len(u.Commands) <= 4 {
-				f.out = append(f.out, u)
-			}
-		}
-	}
-	for _, fe := range f.fs {
-		if fe.Kind != FeatureChart {
-			continue
-		}
-		for _, v := range fe.Series {
-			sheet, r, ok := chartArea(v)
-			if !ok {
-				continue
-			}
-			s, ok := meets(sheet, r)
-			if !ok {
-				continue
-			}
-			at, chart := grid.QuoteSheet(fe.Sheet), "the chart on "+grid.QuoteSheet(fe.Sheet)
-			if !fe.Chartsheet && fe.Where != "" {
-				at += "!" + fe.Where
-				chart = "the chart at " + at
-			}
-			to := strconv.Itoa(s.last)
-			if s.b.cols {
-				to = grid.ColName(s.last)
-			}
-			flag := "--through"
-			if s.head {
-				flag = "--from"
-			}
-			f.out = append(f.out, Unfinished{What: fmt.Sprintf("%s is outside %s (it reads %s)", cells(s), chart, grid.FormatRef(sheet, r)),
-				Commands: [][]string{{"chart", "set", "", at, flag, to}}})
-			break
-		}
-	}
 }
 
 func (l *linesBook) names() []string {
@@ -1205,44 +1056,27 @@ func (l *linesBook) names() []string {
 // codes finds numbers written into a column of codes kept as text (4.1, 4.2,
 // 007), which Excel does not take for the text beside them.
 func (f *finisher) codes() {
+	// A run written down a column stands beside the same cells, all of it.
+	all := slices.Clone(f.add.Cells)
+	slices.SortFunc(all, func(a, b AddedCell) int {
+		return cmp.Or(cmp.Compare(a.Sheet, b.Sheet), cmp.Compare(a.Col, b.Col), cmp.Compare(a.Row, b.Row))
+	})
 	var cs []AddedCell
-	for i, c := range f.add.Cells {
-		if i == maxNewCells {
-			break
+	for i := 0; i < len(all); {
+		n := i + 1
+		for n < len(all) && all[n].Sheet == all[i].Sheet && all[n].Col == all[i].Col && all[n].Row == all[n-1].Row+1 {
+			n++
 		}
-		s := f.now.sheet(c.Sheet)
-		if s == nil {
+		run := all[i:n]
+		i = n
+		s := f.now.sheet(run[0].Sheet)
+		if s == nil || !f.amongCodes(s, run[0], run[len(run)-1]) {
 			continue
 		}
-		v := s.cell(c.Row, c.Col)
-		if v.kind != grid.Number || v.formula != "" {
-			continue
-		}
-		texts, others := 0, 0
-		for _, step := range []int{-1, 1} {
-			blanks := 0
-			for r, n := c.Row+step, 0; r >= 1 && r <= s.final && n < 5 && blanks < 3 && texts+others < 5; r += step {
-				if f.cells[strings.ToLower(c.Sheet)][[2]int{r, c.Col}] {
-					continue
-				}
-				x := s.cell(r, c.Col)
-				switch {
-				case x.blank():
-					blanks++
-					continue
-				case x.kind == grid.Text && x.formula == "" && textCode.MatchString(x.text):
-					texts++
-				case x.kind == grid.Text && x.formula == "" && step < 0 && n > 0:
-					n = 5 // the header
-					continue
-				default:
-					others++
-				}
-				n++
+		for _, c := range run {
+			if v := s.cell(c.Row, c.Col); v.kind == grid.Number && v.formula == "" {
+				cs = append(cs, c)
 			}
-		}
-		if texts >= 3 && others == 0 {
-			cs = append(cs, c)
 		}
 	}
 	if len(cs) > 0 {
@@ -1277,8 +1111,41 @@ func (f *finisher) codes() {
 		if len(cs) > codesListed {
 			rest = fmt.Sprintf("; write them again with --raw, or these %d", codesListed)
 		}
-		f.out = append(f.out, Unfinished{What: fmt.Sprintf("%s%s %s, among codes kept as text, which look-ups do not take for the same%s", strings.Join(where, ", "), more, are, rest), Commands: [][]string{append(cmd, "--raw")}})
+		f.Left = append(f.Left, Unfinished{What: fmt.Sprintf("%s%s %s, among codes kept as text, which look-ups do not take for the same%s", strings.Join(where, ", "), more, are, rest), Commands: [][]string{append(cmd, "--raw")}})
 	}
+}
+
+// amongCodes tells whether the cells above and below a run of a column are
+// codes kept as text.
+func (f *finisher) amongCodes(s *sheetLines, first, last AddedCell) bool {
+	texts, others := 0, 0
+	for _, step := range []int{-1, 1} {
+		from := first
+		if step > 0 {
+			from = last
+		}
+		blanks := 0
+		for r, n := from.Row+step, 0; r >= 1 && r <= s.final && n < 5 && blanks < 3 && texts+others < 5; r += step {
+			if f.cells[strings.ToLower(from.Sheet)][[2]int{r, from.Col}] {
+				continue
+			}
+			x := s.cell(r, from.Col)
+			switch {
+			case x.blank():
+				blanks++
+				continue
+			case x.kind == grid.Text && x.formula == "" && textCode.MatchString(x.text):
+				texts++
+			case x.kind == grid.Text && x.formula == "" && step < 0 && n > 0:
+				n = 5 // the header
+				continue
+			default:
+				others++
+			}
+			n++
+		}
+	}
+	return texts >= 3 && others == 0
 }
 
 // codesListed is how many codes one command writes again.
@@ -1298,7 +1165,7 @@ func (l *Lines) OutlinedAbove(sheet string, row int) bool {
 	if s == nil {
 		return false
 	}
-	for col := range s.line(row).cells {
+	for _, col := range s.line(row).cols {
 		if d := l.x.lines(s.cell(row, col).style); lineWeight[d[0]] > lineWeight[d[1]] && !s.cell(row, col).blank() && !s.cell(row+1, col).blank() {
 			return true
 		}

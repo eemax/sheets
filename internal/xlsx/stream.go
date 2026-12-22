@@ -67,14 +67,14 @@ type streamCell struct {
 // StreamEditor: see above.
 type StreamEditor struct {
 	typedAs typedAs
-	path   string
-	data   []byte
-	zr     *zip.Reader
-	p      *pkg
-	wbPath string
-	parts  map[string]string // sheet name → its part
-	wb     *grid.Workbook    // as opened
-	tables []tableSource     // Excel tables as opened
+	path    string
+	data    []byte
+	zr      *zip.Reader
+	p       *pkg
+	wbPath  string
+	parts   map[string]string // sheet name → its part
+	wb      *grid.Workbook    // as opened
+	tables  []tableSource     // Excel tables as opened
 
 	ops       []streamOp
 	edits     map[string]map[[2]int]*streamCell // lower-cased sheet → cell where it is now → content

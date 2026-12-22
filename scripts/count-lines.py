@@ -5,7 +5,7 @@
 On a copy of each of a sample of FOLDER's .xlsx files it makes everyday edits
 with both builds: a value changed, a row and a column put in amid the largest
 sheet, a row put in before its last, a row appended like the last, a row typed
-below, a column typed beside, a sheet copied. It counts each kind of `to
+below (also with a sheet added that sums the list up), a column typed beside, a sheet copied. It counts each kind of `to
 finish:` line by edit, tells how many edits print more lines than with OLD,
 says after how many the lines' own commands leave nothing more to finish, and
 prints a sample of the lines to read: one that is usually noise should go.
@@ -68,11 +68,13 @@ def edits(book):
             ("over the total", ["write", None, f"{q}{col(c1)}{r2}"], row + "Total\t" + "\t".join(f"=SUM({col(c1+i)}{r1+1}:{col(c1+i)}{r2})" for i in range(1, wide)) + "\n"),
             ("row typed below", ["write", None, f"{q}{col(c1)}{r2 + 1}"], row),
             ("column beside", ["write", None, f"{q}{col(c2 + 1)}{r1}"], side),
+            ("below, summed up", ["write", None, f"{q}{col(c1)}{r2 + 1}"], row),
+            ("column beside, long", ["write", None, f"{q}{col(c2 + 1)}{r1}"], "Extra\n" + "=1/2\n" * (r2 - r1)),
             ("sheet copied", ["sheet", "copy", None, s["name"], "Copy of it"], "")]
 
 
-KINDS = [("look", r" lacks | still stands "), ("rules", r" is outside the (?!name|list|chart)"), ("name", r"outside the name"), ("list", r"outside the list"),
-         ("chart", r"outside the chart"), ("dates", r"has the dates of"), ("refused", r"check takes"), ("codes", r"codes kept as text"), ("header", r"look of the header"), ("total", r"outside the total")]
+KINDS = [("check", r"^to check"), ("unread", r"^not looked"), ("look", r" lacks | still stands "), ("rules", r" is outside the (?!name|list|chart|total|filter|formula|\d)"), ("name", r"outside the name"), ("list", r"outside the list"),
+         ("chart", r"outside the chart"), ("dates", r"has the dates of"), ("refused", r"check takes"), ("codes", r"codes kept as text"), ("header", r"look of the header"), ("total", r"outside the total"), ("formulas", r"outside the (\d+ )?formulas?"), ("filter", r"outside the filter")]
 
 
 def one(book):
@@ -83,10 +85,15 @@ def one(book):
             for which, b in (("old", OLD), ("new", NEW)):
                 d = Path(tmp, which); d.mkdir(exist_ok=True)
                 shutil.copy(book, d / "b.xlsx")
+                if name == "below, summed up":
+                    at = re.match(r"(.*!)([A-Z]+)(\d+)$", cmd[2])
+                    end = int(at[3]) - 1
+                    run(OLD, "write", "b.xlsx", "Summed up!A1", stdin="".join(f"=SUM({at[1]}{at[2]}{f}:{at[2]}{end})\n" for f in (1, end - 1)), cwd=d)
                 code, out[which], _ = run(b, *["b.xlsx" if c is None else c for c in cmd], stdin=stdin, cwd=d)
             if code:
                 continue
             lines = [l for l in out["new"].splitlines() if l.startswith("to finish: ")]
+            aside = [l for l in out["new"].splitlines() if l.startswith(("to check: ", "not looked at: "))]
             left = None
             if lines:
                 left = 0
@@ -97,7 +104,7 @@ def one(book):
                     if p.returncode:
                         lines.append("FAILED " + c + " | " + p.stderr.strip()[:300])
                         break
-            found.append((name, lines, len(out["new"].splitlines()) - len(out["old"].splitlines()), left))
+            found.append((name, lines + aside, len(out["new"].splitlines()) - len(out["old"].splitlines()), left))
     return book, found
 
 

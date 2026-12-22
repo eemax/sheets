@@ -1,0 +1,99 @@
+# Lines put after a list's last: what reads it, wherever it is, stops before
+# them, as in Excel. All of it is said, with one command that takes them in.
+fixture ferry.xlsx museum.xlsx greenhouse.xlsx harbour.xlsx
+
+# Sums by name on another sheet, two ranges in one formula, a share of the
+# whole beside each line, and the filter. What reads part of the list stays.
+stdin trip
+exec sheets write ferry.xlsx Trips!A8
+stdout '^to finish: Trips!A8:E8 is outside the 15 formulas of Board!B2:B4, Board!C2:C4, 3 more \(up to row 7\): sheets set ferry.xlsx '
+stdout '^to finish: Trips!A8:E8 is outside the filter \(A1:E7\): sheets view ferry.xlsx Trips --filter A1:E8$'
+finish
+exec sheets read ferry.xlsx Board!A1:B7 --formulas
+cmp stdout board.out
+exec sheets read ferry.xlsx Trips!E2:H8 --formulas
+cmp stdout trips.out
+exec sheets check ferry.xlsx
+stdout 'no problems found'
+
+# Appended, the formulas elsewhere follow by themselves: the new line's own, and
+# the filter, are said.
+fixture ferry.xlsx
+stdin trip
+exec sheets write ferry.xlsx Trips --append
+stdout '^to finish: Trips!A8:E8 is outside the formula of Trips!E8 '
+finish
+exec sheets read ferry.xlsx Board!B2:B2 --formulas
+stdout 'C\$8'
+part ferry.xlsx xl/worksheets/sheet1.xml
+stdout '<autoFilter ref="[^"]*8"'
+
+# A line amid the list: nothing to say.
+fixture ferry.xlsx
+exec sheets rows insert ferry.xlsx Trips!4
+stdin trip
+exec sheets write ferry.xlsx Trips!A4
+! stdout 'outside'
+
+# A month after the last: the year on another sheet, filled down. A running
+# total reads as far as its own column.
+stdin may
+exec sheets write museum.xlsx Visits!F1
+stdout '^to finish: Visits!F1:F4 is outside the 3 formulas of .Year so far.!B2:B4 \(up to column E\): sheets set museum.xlsx .Year so far!B2:B4. .=SUM\(Visits!B2:F2\).$'
+! stdout 'E6'
+finish
+exec sheets read museum.xlsx 'Year so far!B2:B4' --formulas
+stdout '=SUM\(Visits!B4:F4\)'
+exec sheets check museum.xlsx
+
+# A weighted mean in a total's line, of two ranges.
+exec sheets set harbour.xlsx Berths!B10 '=SUMPRODUCT(B4:B9,C4:C9)/SUM(B4:B9)'
+exec sheets rows insert harbour.xlsx Berths!10
+stdin dock
+exec sheets write harbour.xlsx Berths!A10
+stdout '^to finish: Berths!A10:D10 is outside the totals after it \(up to row 9\): .*SUMPRODUCT\(B4:B10,C4:C10\)/SUM\(B4:B10\)'
+
+# Growers called Total Gardens and Source Hill Farm close no list, and the
+# last line of a list of text is no header.
+stdin grower
+exec sheets write greenhouse.xlsx Growers!A6
+stdout '^to finish: Growers!A6:C6 lacks .* of row 5'
+finish
+exec sheets style greenhouse.xlsx Growers!A6 --show
+stdout 'bottom:medium'
+exec sheets rows insert greenhouse.xlsx Growers!5
+stdin grower
+exec sheets write greenhouse.xlsx Growers!A5
+! finish
+
+-- trip --
+2026-05-08	Skua	29	15	=C8/SUM($C$2:$C$7)
+-- may --
+May
+150
+99
+70
+-- dock --
+Dock	9	950	900
+-- grower --
+Vik	Ystad	Pots
+-- board.out --
+Board!A1:B7
+	A	B
+1	Boat	Passengers
+2	Tern	=SUMIFS(Trips!$C$2:$C$8,Trips!$B$2:$B$8,A2)
+3	Skua	=SUMIFS(Trips!$C$2:$C$8,Trips!$B$2:$B$8,A3)
+4	Gannet	=SUMIFS(Trips!$C$2:$C$8,Trips!$B$2:$B$8,A4)
+5
+6
+7	Mean fare paid	=SUMPRODUCT(Trips!C2:C8,Trips!D2:D8)/SUM(Trips!C2:C8)
+-- trips.out --
+Trips!E2:H8
+	E	F	G	H
+2	=C2/SUM($C$2:$C$8)		First three	=SUM(C2:C4)
+3	=C3/SUM($C$2:$C$8)
+4	=C4/SUM($C$2:$C$8)
+5	=C5/SUM($C$2:$C$8)
+6	=C6/SUM($C$2:$C$8)
+7	=C7/SUM($C$2:$C$8)
+8	=C8/SUM($C$2:$C$8)

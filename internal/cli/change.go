@@ -83,7 +83,12 @@ type changeReport struct {
 	// ToFinish is what the command, or batch, left to be done, each with the
 	// command that does it.
 	ToFinish []toFinish `json:"to_finish,omitempty"`
-	took     []string   // lines that took a look whole
+	// ToCheck are what only who asked can settle: a value its cell's own
+	// check refuses.
+	ToCheck []string `json:"to_check,omitempty"`
+	// NotLookedAt is what was not searched for things to finish, and why.
+	NotLookedAt []string `json:"not_looked_at,omitempty"`
+	took        []string // lines that took a look whole
 }
 
 type changeFormats struct {
@@ -897,14 +902,17 @@ func (s *session) compare(r *changeReport) (before, after *grid.Workbook) {
 	put := s.added()
 	var was, now *xlsx.Lines
 	if s.finishes() {
-		sheets := put.Sheets()
-		run(func() { now = xlsx.OpenLines(s.after, sheets) })
+		sheets, long := put.Sheets(), put.Long()
+		run(func() { now = xlsx.OpenLines(s.after, sheets, long...) })
 		run(func() {
-			before := make([]string, len(sheets))
-			for i, n := range sheets {
-				before[i] = put.Named(n)
+			named := func(names []string) []string {
+				out := make([]string, len(names))
+				for i, n := range names {
+					out[i] = put.Named(n)
+				}
+				return out
 			}
-			was = xlsx.OpenLines(s.before, before)
+			was = xlsx.OpenLines(s.before, named(sheets), named(long)...)
 		})
 	}
 	wg.Wait()

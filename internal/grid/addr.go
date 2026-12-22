@@ -2,6 +2,7 @@ package grid
 
 import (
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 )
@@ -208,6 +209,9 @@ func unquoteSheet(s string) string {
 	return s
 }
 
+// r1c1Name is a sheet name that reads as a reference in Excel's R1C1 notation.
+var r1c1Name = regexp.MustCompile(`^(?i:r\d*|c\d*|r\d*c\d*)$`)
+
 // QuoteSheet returns the sheet name quoted for use in a reference when it
 // contains characters that need quoting.
 func QuoteSheet(name string) string {
@@ -221,7 +225,7 @@ func QuoteSheet(name string) string {
 	if plain {
 		if _, _, ok := ParseCell(name); ok {
 			plain = false
-		} else if name[0] >= '0' && name[0] <= '9' {
+		} else if name[0] >= '0' && name[0] <= '9' || r1c1Name.MatchString(name) {
 			plain = false
 		}
 	}

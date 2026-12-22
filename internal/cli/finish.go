@@ -145,13 +145,14 @@ func (s *session) finishes() bool {
 
 // finish works out what is left to do, and which lines took a look whole.
 func (s *session) finish(r *changeReport, was, now *xlsx.Lines, put xlsx.Added, features []xlsx.Feature) {
-	left, took, err := xlsx.FindUnfinished(was, now, put, features)
+	found, err := xlsx.FindUnfinished(was, now, put, features)
 	if err != nil {
+		r.NotLookedAt = []string{"what the change left to finish (" + err.Error() + ")"}
 		return
 	}
-	r.took = took
+	r.took, r.ToCheck, r.NotLookedAt = found.Took, found.Check, found.Unread
 	seen := map[toFinish]bool{}
-	for _, u := range left {
+	for _, u := range found.Left {
 		f := toFinish{u.What, u.Command(s.path)}
 		if !seen[f] {
 			seen[f] = true
@@ -185,8 +186,18 @@ func (s *session) underHeaders(r *changeReport) {
 }
 
 func (a *app) printFinish(r *changeReport) bool {
-	if r == nil || len(r.ToFinish) == 0 {
+	if r == nil {
 		return false
+	}
+	for _, n := range r.NotLookedAt {
+		a.printf("not looked at: %s\n", n)
+	}
+	for i, c := range r.ToCheck {
+		if i == changeListed && len(r.ToCheck) > changeListed+1 {
+			a.printf("to check: %d more: --json lists them all\n", len(r.ToCheck)-i)
+			break
+		}
+		a.printf("to check: %s\n", c)
 	}
 	if n := len(r.ToFinish) - finishListed; n > 0 {
 		a.printf("to finish: %s more than the %d below: --json lists them all\n", plural(n, "thing"), finishListed)
@@ -194,5 +205,5 @@ func (a *app) printFinish(r *changeReport) bool {
 	for _, f := range r.ToFinish[:min(len(r.ToFinish), finishListed)] {
 		a.printf("to finish: %s: %s\n", f.What, f.Command)
 	}
-	return true
+	return len(r.NotLookedAt)+len(r.ToCheck)+len(r.ToFinish) > 0
 }
