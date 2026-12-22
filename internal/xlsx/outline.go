@@ -97,8 +97,16 @@ func (l *lines) set(n int, st lineState) error {
 	var err error
 	if l.cols {
 		name := grid.ColName(n)
+		_, there := l.at[n]
 		if err = l.e.f.SetColVisible(l.sheet, name, !st.hidden); err == nil {
 			l.index()
+		}
+		if v, ok := l.at[n]; ok && !there {
+			// excelize gives a column it makes a width of its own, as if set by
+			// hand; it has the sheet's still.
+			width := l.usualWidth()
+			v.FieldByName("Width").Set(reflect.ValueOf(&width))
+			v.FieldByName("CustomWidth").SetBool(false)
 		}
 	} else {
 		if err = l.e.f.SetRowVisible(l.sheet, n, !st.hidden); err == nil && !l.at[n].IsValid() {
@@ -116,6 +124,20 @@ func (l *lines) set(n int, st lineState) error {
 	v.FieldByName("Hidden").SetBool(st.hidden)
 	v.FieldByName("Collapsed").SetBool(st.folded)
 	return nil
+}
+
+// usualWidth is the width of a column the sheet says nothing of.
+func (l *lines) usualWidth() float64 {
+	chars := 8.0
+	if pr := l.ws.FieldByName("SheetFormatPr"); !pr.IsNil() {
+		if w := pr.Elem().FieldByName("DefaultColWidth").Float(); w > 0 {
+			return w
+		}
+		if n := pr.Elem().FieldByName("BaseColWidth").Uint(); n > 0 {
+			chars = float64(n)
+		}
+	}
+	return chars + 1.140625 // 64 pixels for 8 characters, as Excel has it
 }
 
 // last is the last line with a state, or 0.
