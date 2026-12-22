@@ -108,7 +108,9 @@ func (e *Editor) InsertCols(sheet string, at, n int) error {
 			}
 			return r, c, true
 		},
-		func() error { return e.f.InsertCols(sheet, grid.ColName(at), n) })
+		func() error {
+			return e.withoutTables(sheet, func() error { return e.f.InsertCols(sheet, grid.ColName(at), n) })
+		})
 	if err != nil {
 		return err
 	}
@@ -249,7 +251,7 @@ func (e *Editor) deleteLines(target string, cols bool, from, to int) error {
 			for i := to; i >= from; i-- {
 				var err error
 				if cols {
-					err = e.f.RemoveCol(target, grid.ColName(i))
+					err = e.withoutTables(target, func() error { return e.f.RemoveCol(target, grid.ColName(i)) })
 				} else {
 					err = e.f.RemoveRow(target, i)
 				}

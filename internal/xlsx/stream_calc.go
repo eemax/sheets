@@ -27,7 +27,7 @@ func (s *StreamEditor) resolver() *resolver {
 	rs := &resolver{names: map[string][]nameDef{}}
 	for _, n := range s.wb.Names {
 		k := strings.ToLower(n.Name)
-		rs.names[k] = append(rs.names[k], nameDef{strings.ToLower(n.Scope), s.rewrite(n.Ref, "")})
+		rs.names[k] = append(rs.names[k], nameDef{strings.ToLower(n.Scope), s.nameNow(n.Ref)})
 	}
 	rs.tables = s.tablesNow("")
 	return rs

@@ -547,6 +547,9 @@ func (e *Editor) ClearRange(sheet string, r grid.Range, w ClearWhat) (RangeResul
 		if err != nil {
 			return res, err
 		}
+		if err := e.setPlain(sheet, r); err != nil {
+			return res, err
+		}
 		res.Notes = append(res.Notes, n...)
 	}
 	return res, nil

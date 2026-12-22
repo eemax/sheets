@@ -646,6 +646,7 @@ func tablePartNow(t tableSource, rewrites []func(string) string) ([]byte, bool) 
 	if tn.totals == 0 && t.totals > 0 {
 		data = totalsAttr.ReplaceAll(data, nil)
 	}
+	data = tn.partFormulas(data)
 	if bytes.Equal(data, t.xml) {
 		return nil, false
 	}

@@ -18,6 +18,7 @@ import (
 // from its column (-1: none), what it holds, the formats of the values
 // written to it, in order, and the style they left it.
 type typedCell struct {
+	was   int // its style before
 	took  int
 	v     input.Value
 	fmts  []grid.Format
@@ -174,10 +175,15 @@ func (e *Editor) lookRows(sheet string, src, at, n, c1, c2 int) error {
 			continue
 		}
 		under := 0
-		if below <= last {
-			if under, err = e.styleAt(sheet, below, col); err != nil {
-				return err
-			}
+		if tc := e.typed[keyOf(sheet, below, col)]; tc != nil {
+			under = tc.was
+		} else if below <= last {
+			under, err = e.styleAt(sheet, below, col)
+		} else {
+			under, err = e.f.GetColStyle(sheet, grid.ColName(col)) // a row the file does not have
+		}
+		if err != nil {
+			return err
 		}
 		if err := e.f.SetCellStyle(sheet, grid.CellName(at, col), grid.CellName(at+n-1, col), x.shave(id, under)); err != nil {
 			return err
@@ -220,6 +226,45 @@ func (e *Editor) lastRow(sheet string) int {
 	return last
 }
 
+// setPlain gives the cells of r no look, where their row or column has one.
+func (e *Editor) setPlain(sheet string, r grid.Range) error {
+	for row := r.R1; row <= min(r.R2, e.lastRow(sheet)); row++ {
+		for col := r.C1; col <= min(r.C2, e.used(sheet).C2); col++ {
+			if id, err := e.styleAt(sheet, row, col); err != nil || id == 0 {
+				if err != nil {
+					return err
+				}
+				continue
+			}
+			cell := grid.CellName(row, col)
+			if err := e.f.SetCellStyle(sheet, cell, cell, e.xfsNow().plain()); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// hasWidth tells whether a column has a width of its own.
+func (e *Editor) hasWidth(sheet string, col int) (bool, error) {
+	ws, err := e.worksheet(sheet)
+	if err != nil {
+		return false, err
+	}
+	cols := ws.FieldByName("Cols")
+	if cols.IsNil() {
+		return false, nil
+	}
+	list := cols.Elem().FieldByName("Col")
+	for i := 0; i < list.Len(); i++ {
+		c := list.Index(i)
+		if col >= int(c.FieldByName("Min").Int()) && col <= int(c.FieldByName("Max").Int()) {
+			return !c.FieldByName("Width").IsNil(), nil
+		}
+	}
+	return false, nil
+}
+
 // lookCols gives columns at..at+n-1 the look and width of the column left
 // of them.
 func (e *Editor) lookCols(sheet string, at, n int) error {
@@ -242,13 +287,13 @@ func (e *Editor) lookCols(sheet string, at, n int) error {
 			return err
 		}
 	}
-	base := 9.140625 // excelize's, for a column without a width
-	if p, err := e.f.GetSheetProps(sheet); err == nil && p.DefaultColWidth != nil && *p.DefaultColWidth > 0 {
-		base = *p.DefaultColWidth
-	}
-	if w, err := e.f.GetColWidth(sheet, left); err != nil {
+	if set, err := e.hasWidth(sheet, at-1); err != nil {
 		return err
-	} else if w != base {
+	} else if set {
+		w, err := e.f.GetColWidth(sheet, left)
+		if err != nil {
+			return err
+		}
 		if err := e.f.SetColWidth(sheet, first, lastCol, w); err != nil {
 			return err
 		}
@@ -322,7 +367,7 @@ func (e *Editor) typedLook(sheet string, row, col int, v input.Value, first bool
 		if e.typed == nil {
 			e.typed = map[cellKey]*typedCell{}
 		}
-		tc = &typedCell{took: took}
+		tc = &typedCell{was: cur, took: took}
 		e.typed[k] = tc
 	}
 	if id, err = e.xfsNow().typed(id, v.Fmt, e.withNumFmt); err != nil {
