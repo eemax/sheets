@@ -1,0 +1,71 @@
+# Codes such as 2.3 and 1.10 kept as text, looked up by SUMIF and COUNTIF from
+# another sheet: no language of Excel takes one for another, so the results
+# are known, and stay stored when the codes' sheet is edited.
+stdin codes.tsv
+exec sheets write t.xlsx Codes --raw
+exec sheets set t.xlsx Codes!B2 5 Codes!B3 7 Codes!B4 1 Codes!B5 9
+exec sheets set t.xlsx Sums!A1 '=SUMIF(Codes!A2:A5,"2.3",Codes!B2:B5)' Sums!A2 '=COUNTIF(Codes!A2:A5,Codes!A2)' Sums!A3 '=SUMIFS(Codes!B2:B5,Codes!A2:A5,"1.10")' Sums!A4 '=SUMIFS(Codes!B2:B5,Codes!A2:A5,"1.2.3")' Sums!A5 '=SUMIFS(Codes!B2:B5,Codes!A2:A5,"<>5.1")' Sums!A6 '=COUNTIF(Codes!A2:A5,"2.4")'
+stdout '0 new unknowns'
+exec sheets check t.xlsx
+stdout ' 0 differ'
+cp t.xlsx before.xlsx
+
+# In a cell that is no code.
+exec sheets set t.xlsx Codes!C2 checked
+stdout ' 0 values moved.* 0 new unknowns'
+exec sheets read t.xlsx Sums!A1:A6
+cmp stdout kept
+exec sheets set t.xlsx Codes!B2 6
+stdout ' 0 new unknowns'
+exec sheets read t.xlsx Sums!A1:A6
+cmp stdout amount
+
+# In one that is.
+cp before.xlsx t.xlsx
+exec sheets set t.xlsx Codes!A3 2.3 --raw
+stdout ' 0 new unknowns'
+exec sheets read t.xlsx Sums!A1:A6
+cmp stdout code
+exec sheets check t.xlsx
+stdout ' 0 differ'
+
+# 2.30 is the code 2.3 to an English Excel, and another text to a French one:
+# what compares the two is not known, the rest is.
+cp before.xlsx t.xlsx
+exec sheets set t.xlsx Codes!A3 2.30 --raw
+stdout ' 2 new unknowns'
+stdout 'it compares "2.30" with "2.3", which depends on Excel''s language setting'
+
+-- codes.tsv --
+Code	Amount	Note
+2.3	x	a
+2.4	x	b
+1.10	x	c
+1.2.3	x	d
+-- kept --
+Sums!A1:A6
+	A
+1	5
+2	1
+3	1
+4	9
+5	22
+6	1
+-- amount --
+Sums!A1:A6
+	A
+1	6
+2	1
+3	1
+4	9
+5	23
+6	1
+-- code --
+Sums!A1:A6
+	A
+1	12
+2	2
+3	1
+4	9
+5	22
+6	0

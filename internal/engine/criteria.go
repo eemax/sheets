@@ -15,37 +15,67 @@ type criterion struct {
 	kind    Kind   // Number, Text, Bool, Error, or Empty for "" / "<>"
 	num     float64
 	text    string // folded
+	raw     string // text as it is, of a number or date
 	wild    bool
 	pattern wild // text as a pattern, where it is one
 	// nothing: "=" alone, which a formula's "" does not meet.
 	nothing bool
 	exact   Value // a value given as the criterion (not text)
-	// unknown, when set, receives a cell's text whose match depends on
-	// Excel's language setting.
-	unknown *string
+	// read is what the languages of Excel make of a criterion that is a
+	// number, or a date written as text.
+	read *textRead
+	// lang gathers what depends on Excel's language setting.
+	lang *languageDoubt
 	// unordered, when set, receives a cell's text and the criterion's where
 	// Excel's systems order the two apart (">co-op").
 	unordered *[2]string
-	// texts orders text.
-	texts *textOrder
-	// why says why the criterion itself is unknown: a date written as
-	// text, which Excel reads by its language setting.
+	// e orders and reads text.
+	e *Engine
+	// why says why the criterion itself is not known: a date written as
+	// text, which Excel reads by its language setting. It has no num; what it
+	// equals in no language, or in all, is known all the same.
 	why string
 	// d1904: the workbook counts dates from 1904, so a date written as
 	// text (2024-01-02) has a serial 1,462 days lower.
 	d1904 bool
 }
 
+// languageDoubt gathers, over the cells one criterion or several meet, what
+// Excel's language setting decides.
+type languageDoubt struct {
+	// unknown is why the result is not known.
+	unknown string
+	// met: a cell holds text that is a number or date in some languages.
+	met bool
+	// apart is a match taken as English has it, of a criterion like "2.3" with
+	// a number. The marks of numbers in a formula's text are taken as English
+	// (">0.5") where nothing in the cells asks what the language is; beside
+	// codes kept as text it is asked, and the result is not known.
+	apart string
+}
+
+func (d *languageDoubt) why() string {
+	if d.unknown == "" && d.met {
+		return d.apart
+	}
+	return d.unknown
+}
+
 // parseCriterion reads a criterion. A date written as text in it reads
 // only as ISO (2020-01-02), which every language of Excel reads alike;
 // written otherwise (1/2/2020, Jan 2 2020) its reading depends on Excel's
-// language setting, and the criterion is unknown.
+// language setting (see textRead).
 func parseCriterion(c *ctx, v Value) criterion {
 	cr := parseCriterionOf(v)
-	if c != nil && c.e.Date1904 {
-		cr.d1904 = true
-		if cr.kind == Number && cr.text != "" && isISODateText(cr.text) {
-			cr.num -= epoch1904
+	cr.d1904 = c.e.Date1904
+	if cr.d1904 && cr.kind == Number && isISODateText(cr.raw) {
+		cr.num -= epoch1904
+	}
+	if cr.kind == Number {
+		if cr.raw == "" {
+			cr.read = readNumeric(cr.num, cr.d1904)
+		} else {
+			cr.read = c.e.readText(cr.raw)
 		}
 	}
 	return cr
@@ -77,17 +107,17 @@ func parseCriterionOf(v Value) criterion {
 		return criterion{op: op, kind: Empty, nothing: op == "=" && v.Str != ""}
 	}
 	if n, ok := universalNumberOf(strings.TrimSpace(s), false); ok {
-		return criterion{op: op, kind: Number, num: n, text: foldCase(s)}
+		return criterion{op: op, kind: Number, num: n, text: foldCase(s), raw: s}
 	}
 	// A month's name alone ("March") is text to match: Excel matches it
 	// with cells holding that text.
 	digits := strings.ContainsAny(s, "0123456789")
 	if digits && (dateText(s) || dayFirstDate(s)) {
-		return criterion{op: op, kind: Text, text: foldCase(s),
+		return criterion{op: op, kind: Number, text: foldCase(s), raw: s,
 			why: "its criterion " + strconv.Quote(v.Str) + " holds a date written as text, which Excel reads by its language setting (write it as a DATE, or as 2020-01-02)"}
 	}
 	if n, ok := textNumberOf(s, false); ok && digits {
-		return criterion{op: op, kind: Number, num: n, text: foldCase(s)}
+		return criterion{op: op, kind: Number, num: n, text: foldCase(s), raw: s}
 	}
 	switch strings.ToUpper(s) {
 	case "TRUE":
@@ -113,7 +143,7 @@ func b2f(b bool) float64 {
 }
 
 // match tests a cell's value.
-func (cr criterion) match(v Value) bool {
+func (cr *criterion) match(v Value) bool {
 	switch cr.kind {
 	case Empty:
 		blank := v.Kind == Empty || v.Kind == Text && v.Str == ""
@@ -125,31 +155,14 @@ func (cr criterion) match(v Value) bool {
 		}
 		return false
 	case Number:
-		var x float64
 		switch v.Kind {
 		case Number:
-			x = v.Num
+			return cr.matchNumber(v.Num)
 		case Text:
-			if cr.op != "=" && cr.op != "<>" {
-				return false // only = and <> read text as a number
-			}
-			n, ok, dependent := readNumberOf(v.Str, false)
-			if dependent && cr.unknown != nil {
-				// Read by Excel's language: whether it matches cannot
-				// be told.
-				*cr.unknown = v.Str
-			}
-			if !ok {
-				return cr.op == "<>"
-			}
-			if cr.d1904 && isISODateText(v.Str) {
-				n -= epoch1904
-			}
-			x = n
-		default:
-			return cr.op == "<>"
+			// Only = and <> read text as a number.
+			return (cr.op == "=" || cr.op == "<>") && cr.matchText(v.Str)
 		}
-		return cmpOp(cr.op, cmpFloat(x, cr.num))
+		return cr.op == "<>"
 	case Bool:
 		if v.Kind != Bool {
 			return cr.op == "<>"
@@ -184,11 +197,77 @@ func (cr criterion) match(v Value) bool {
 		}
 		return t != cr.text
 	}
-	r, sure := cr.texts.compareText(v.Str, cr.text)
+	r, sure := cr.e.texts.compareText(v.Str, cr.text)
 	if sure != certain && cr.unordered != nil {
 		*cr.unordered = [2]string{v.Str, cr.text}
 	}
 	return cmpOp(cr.op, r)
+}
+
+// matchNumber tests a number against a criterion that is a number, or may be.
+func (cr *criterion) matchNumber(x float64) bool {
+	equality := cr.op == "=" || cr.op == "<>"
+	told := cr.lang.apart != ""
+	if cr.why != "" {
+		told = cr.lang.unknown != ""
+	}
+	if equality && !told && !cr.read.certain && cr.read.meetsNumber(x, cr.d1904) {
+		if cr.why != "" {
+			cr.lang.unknown = cr.why
+		} else {
+			cr.lang.apart = "it compares " + NumberText(x) + " with the criterion " + strconv.Quote(cr.raw) + ", which depends on Excel's language setting"
+		}
+	}
+	if cr.why != "" {
+		return cr.op == "<>"
+	}
+	return cmpOp(cr.op, cmpFloat(x, cr.num))
+}
+
+// matchText tests a text against a criterion that is a number, or may be,
+// with = or <>. Text identical to the criterion equals it, however the
+// language reads the two; text that no language reads as equal to it does
+// not; between them the language decides. <> is not the opposite of =:
+// a number differs from every text, "<>2.3" counts the text "2.3" too.
+func (cr *criterion) matchText(s string) bool {
+	r := cr.e.readText(s)
+	if r.dependent {
+		cr.lang.met = true
+	}
+	same := !cr.read.certain && r.text == cr.text
+	if cr.op == "<>" {
+		if same { // one text where the language reads no number in them
+			cr.doubt(s)
+		}
+		return true
+	}
+	switch {
+	case same:
+		return true
+	case r.certain && cr.read.certain:
+		return cmpFloat(r.num, cr.num) == 0
+	case !cr.read.meets(r, cr.d1904):
+		return false
+	case r.dependent || cr.why != "":
+		cr.doubt(s)
+	case cr.lang.apart == "":
+		cr.lang.apart = cr.doubtOf(s)
+	}
+	return r.certain && cr.why == "" && cmpFloat(r.num, cr.num) == 0
+}
+
+func (cr *criterion) doubt(s string) {
+	if cr.lang.unknown = cr.why; cr.why == "" {
+		cr.lang.unknown = cr.doubtOf(s)
+	}
+}
+
+func (cr *criterion) doubtOf(s string) string {
+	with := "a number"
+	if !cr.read.certain {
+		with = strconv.Quote(cr.raw)
+	}
+	return "it compares " + strconv.Quote(s) + " with " + with + ", which depends on Excel's language setting"
 }
 
 func cmpOp(op string, r int) bool {
@@ -372,17 +451,17 @@ func ifs(c *ctx, op string, target Value, ranges, crits []Value) Value {
 	}
 	rows = min(rows, shape.Rows())
 	run := func(cs []criterion) Value {
-		var unknown string
+		var lang languageDoubt
 		var unordered [2]string
 		for k := range cs {
-			cs[k].unknown, cs[k].unordered, cs[k].texts = &unknown, &unordered, &c.e.texts
+			cs[k].lang, cs[k].unordered, cs[k].e = &lang, &unordered, c.e
 		}
 		defer func() {
 			if unordered[1] != "" {
 				c.fail(languageOrder(unordered[0], unordered[1]))
 			}
-			if unknown != "" {
-				c.fail(unsupported("it compares " + strconv.Quote(unknown) + " with a number, which depends on Excel's language setting"))
+			if why := lang.why(); why != "" {
+				c.fail(unsupported(why))
 			}
 		}()
 		var acc []float64
@@ -417,8 +496,8 @@ func ifs(c *ctx, op string, target Value, ranges, crits []Value) Value {
 		// Blank rows past the data match a blank criterion too.
 		if rows < shape.Rows() && op == "count" {
 			blank := true
-			for _, cr := range cs {
-				if !cr.match(Value{}) {
+			for k := range cs {
+				if !cs[k].match(Value{}) {
 					blank = false
 				}
 			}
@@ -476,7 +555,7 @@ func ifs(c *ctx, op string, target Value, ranges, crits []Value) Value {
 			return criterion{}, &v
 		}
 		cr := parseCriterion(c, cv)
-		if cr.why != "" {
+		if cr.why != "" && cr.op != "=" && cr.op != "<>" {
 			v := c.fail(unsupported(cr.why))
 			return criterion{}, &v
 		}
