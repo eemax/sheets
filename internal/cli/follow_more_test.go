@@ -331,7 +331,7 @@ func TestFollowFewer(t *testing.T) {
 		writeText(t, after, string(zipOf(t, now, order)))
 		out, code := runCLI("", "check", after, "--against", before, "--receipt", filepath.Join(dir, "r.md"))
 		said := "fewer (counted, not compared): " + c.says
-		if code != 0 || !strings.Contains(out, " 0 features lost") || !strings.Contains(out, said+"\n") {
+		if code != 0 || !strings.Contains(out, " 0 features lost (fewer of 1 other kind, below)") || !strings.Contains(out, said+"\n") {
 			t.Errorf("exit %d, want %q: %s", code, said, out)
 		}
 		if r := string(mustRead(t, filepath.Join(dir, "r.md"))); strings.Contains(r, "No changes.") || !strings.Contains(r, c.says) {

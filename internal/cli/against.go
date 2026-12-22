@@ -4746,6 +4746,9 @@ func (a *app) printAgainst(r *againstResult) {
 		if s.FeaturesChanged > 0 {
 			lost += " (" + grid.FormatNumber(float64(s.FeaturesChanged)) + " changed)"
 		}
+		if len(r.Fewer) > 0 {
+			lost += " (fewer of " + countOf(len(r.Fewer), "other kind") + ", below)"
+		}
 		parts = append(parts, moved, grid.FormatNumber(float64(s.Unexplained))+" unexplained", lost, grid.FormatNumber(float64(s.Unknown))+" unknown")
 	}
 	if s.MovedRows > 0 {

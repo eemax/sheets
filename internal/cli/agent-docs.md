@@ -609,8 +609,10 @@ cells. Excel 365 comment threads are listed but cannot be changed.
     or shape that reads other cells;
   - `fewer`: everything else a file holds (merged cells, sheet protection,
     page setup, macros, a kind sheets has no name for) is counted, not
-    compared. This says what there is less of (`merged cells 3 → 2`); it
-    sets no exit 1, so look whether it was meant;
+    compared. This says what there is less of (`merged cells 3 → 2`), and
+    the head line that there is
+    (`0 features lost (fewer of 1 other kind, below)`); it sets no exit 1,
+    so look whether it was meant;
   - `formats` (in the text and `--json`; it sets no exit 1): new cells
     whose number format is not their column's, a run at a time, and new
     rows that look like the header;
