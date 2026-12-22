@@ -77,6 +77,19 @@ func edited(t *testing.T, src, dst string, cmds ...[]string) string {
 	return dst
 }
 
+// eachWay pairs each column with the two ways to write a cell of it: sheets set,
+// after which an Excel table right above takes the row in, as in Excel, and
+// another program, after which none does.
+func eachWay(cols ...string) [][2]string {
+	var out [][2]string
+	for _, how := range []string{"set", "program"} {
+		for _, c := range cols {
+			out = append(out, [2]string{c, how})
+		}
+	}
+	return out
+}
+
 // causesResult is what the tests read of check --against's JSON.
 type causesResult struct {
 	Summary         againstSummary   `json:"summary"`
@@ -1160,13 +1173,14 @@ func TestAgainstCausesDeleteSetNeighbour(t *testing.T) {
 		if err := os.WriteFile(before, mustRead(t, filepath.Join("..", "fuzz", "testdata", "pool", c.file+".xlsx")), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		for _, col := range []string{"B", "C", "D"} {
+		for _, w := range eachWay("B", "C", "D") {
+			col, how := w[0], w[1]
 			cell := fmt.Sprintf("Data!%s%d", col, c.row)
-			after := edited(t, before, filepath.Join(dir, "a.xlsx"), []string{"rows", "delete", fmt.Sprintf("Data!%d", c.row)}, []string{"program", cell, "77"})
+			after := edited(t, before, filepath.Join(dir, "a.xlsx"), []string{"rows", "delete", fmt.Sprintf("Data!%d", c.row)}, []string{how, cell, "77"})
 			r, _ := against(t, after, before) // the exit code counts the file's own errors too
 			s := r.Summary
 			if s.Inputs != 1 || s.Formulas != 0 || s.Flagged != 0 || s.Unexplained != 0 || s.FeaturesLost != 0 {
-				t.Errorf("%s: %s: %+v, changed %+v", c.file, cell, s, r.Changed)
+				t.Errorf("%s: %s %s: %+v, changed %+v", c.file, how, cell, s, r.Changed)
 			}
 			var rows []string
 			for _, e := range r.Structure {
@@ -1175,10 +1189,10 @@ func TestAgainstCausesDeleteSetNeighbour(t *testing.T) {
 				}
 			}
 			if want := fmt.Sprintf("row removed Data!%d", c.row); len(rows) != 1 || rows[0] != want {
-				t.Errorf("%s: %s: structure %q, want %q", c.file, cell, rows, want)
+				t.Errorf("%s: %s %s: structure %q, want %q", c.file, how, cell, rows, want)
 			}
 			if len(r.Changed) == 1 && r.Changed[0].Cell != cell {
-				t.Errorf("%s: %s: changed %+v", c.file, cell, r.Changed)
+				t.Errorf("%s: %s %s: changed %+v", c.file, how, cell, r.Changed)
 			}
 		}
 	}
@@ -1211,10 +1225,11 @@ func TestAgainstCausesDeleteSetLast(t *testing.T) {
 			{fmt.Sprint(c.last), c.last, fmt.Sprintf("row removed Data!%d", c.last)},
 			{fmt.Sprintf("%d:%d", c.last-1, c.last), c.last - 1, fmt.Sprintf("rows removed Data!%d:%d", c.last-1, c.last)},
 		} {
-			for _, col := range []string{"B", "C", "D"} {
+			for _, w := range eachWay("B", "C", "D") {
+				col, how := w[0], w[1]
 				cell := fmt.Sprintf("Data!%s%d", col, run.first)
-				name := c.file + ": delete Data!" + run.rows + ", set " + cell
-				after := edited(t, before, filepath.Join(dir, "a.xlsx"), []string{"rows", "delete", "Data!" + run.rows}, []string{"program", cell, "77"})
+				name := c.file + ": delete Data!" + run.rows + ", " + how + " " + cell
+				after := edited(t, before, filepath.Join(dir, "a.xlsx"), []string{"rows", "delete", "Data!" + run.rows}, []string{how, cell, "77"})
 				r, _ := against(t, after, before) // the exit code counts the file's own errors too
 				s := r.Summary
 				if s.Inputs != 1 || s.Formulas != 0 || s.Flagged != 0 || s.Unexplained != 0 || s.FeaturesLost != 0 {

@@ -193,6 +193,17 @@ func (s *Sheet) TableAt(r Range) *NamedTable {
 // NewSheet returns an empty sheet.
 func NewSheet(name string) *Sheet { return &Sheet{Name: name} }
 
+// Clone copies a sheet with its cells, so that setting cells of one leaves
+// the other.
+func (s *Sheet) Clone() *Sheet {
+	c := *s
+	c.rows = make([][]Cell, len(s.rows))
+	for i, r := range s.rows {
+		c.rows[i] = append([]Cell(nil), r...)
+	}
+	return &c
+}
+
 // Set stores a cell, growing the sheet as needed.
 func (s *Sheet) Set(row, col int, c Cell) {
 	for len(s.rows) < row {

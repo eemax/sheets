@@ -1,0 +1,45 @@
+# A column added to an Excel table moves the cells of its rows alone. The
+# totals below it that read past those rows, over a whole column or by a name,
+# stay as written, as in Excel, and read other cells: moved by the edit, not
+# mistakes.
+fixture review.xlsx
+cp review.xlsx t.xlsx
+exec sheets set t.xlsx Side!H1 x
+cp t.xlsx before.xlsx
+exec sheets cols insert t.xlsx 'Side_T[New]'
+exec sheets check t.xlsx --against before.xlsx
+cmp stdout added.out
+
+# One that should have followed and did not still is one.
+exec sheets set t.xlsx Side!B12 '=SUM(D2:D5)'
+exec sheets check t.xlsx --against before.xlsx
+stdout '^  Side!B12  =SUM\(D2:D5\) → =SUM\(D2:D5\)  \(its text is as it was, though a table column added or removed moved what it reads: Excel writes =SUM\(E2:E5\)\)$'
+! stdout 'Side!B9 .*Excel writes'
+
+# Removed again.
+exec sheets undo t.xlsx
+cp t.xlsx added.xlsx
+exec sheets cols delete t.xlsx 'Side_T[New]'
+exec sheets check t.xlsx --against added.xlsx
+cmp stdout removed.out
+exec sheets check t.xlsx --against before.xlsx
+stdout ' 0 inputs changed, 0 formulas changed, 0 computed values moved, 0 unexplained, 0 features lost, 0 unknown$'
+
+-- added.out --
+t.xlsx against before.xlsx: 0 inputs changed, 0 formulas changed, 3 computed values moved (each with its cause), 0 unexplained, 0 features lost, 0 unknown
+moved, each with its cause:
+  Side!B9   20 → 0  table column added: Side_T[New] (Side!C1:C5)
+  Side!B10  20 → 0  table column added: Side_T[New] (Side!C1:C5)
+  Side!B11  20 → 0  table column added: Side_T[New] (Side!C1:C5)
+structure:
+  table column added: Side_T[New] (Side!C1:C5)
+check of t.xlsx: no problems found
+-- removed.out --
+t.xlsx against added.xlsx: 0 inputs changed, 0 formulas changed, 3 computed values moved (each with its cause), 0 unexplained, 0 features lost, 0 unknown
+moved, each with its cause:
+  Side!B9   0 → 20  table column removed: Side_T[New] (Side!C1:C5 in added.xlsx)
+  Side!B10  0 → 20  table column removed: Side_T[New] (Side!C1:C5 in added.xlsx)
+  Side!B11  0 → 20  table column removed: Side_T[New] (Side!C1:C5 in added.xlsx)
+structure:
+  table column removed: Side_T[New] (Side!C1:C5 in added.xlsx)
+check of t.xlsx: no problems found

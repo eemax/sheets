@@ -1,10 +1,14 @@
 package cli
 
 import (
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/xuri/excelize/v2"
 )
 
 // What report-causes' last audit found (f5.1 to f5.3): a row edited in place is
@@ -109,16 +113,17 @@ func TestAgainstRegressDeleteSetLast(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, c := range []struct {
-		name, before, rows, cell string
-		removed                  string // the structure told: "" for none
-		inputs                   int
+		name, before, rows, cell, how string
+		removed                       string // the structure told: "" for none
+		inputs                        int
 	}{
-		{"a total reads it", read, "6", "Data!B6", "row removed Data!6", 1},
-		{"a total reads them", read, "5:6", "Data!B5", "rows removed Data!5:6", 1},
-		{"a name, a table and totals read it", pool, "7", "Data!C7", "row removed Data!7", 1},
-		{"nothing reads it", plain, "6", "Data!B6", "", 3},
+		{"a total reads it", read, "6", "Data!B6", "set", "row removed Data!6", 1},
+		{"a total reads them", read, "5:6", "Data!B5", "set", "rows removed Data!5:6", 1},
+		{"a name, a table and totals read it", pool, "7", "Data!C7", "set", "row removed Data!7", 1},
+		{"a name, a table and totals read it, another program", pool, "7", "Data!C7", "program", "row removed Data!7", 1},
+		{"nothing reads it", plain, "6", "Data!B6", "set", "", 3},
 	} {
-		after := edited(t, c.before, filepath.Join(dir, "a.xlsx"), []string{"rows", "delete", "Data!" + c.rows}, []string{"program", c.cell, "77"})
+		after := edited(t, c.before, filepath.Join(dir, "a.xlsx"), []string{"rows", "delete", "Data!" + c.rows}, []string{c.how, c.cell, "77"})
 		r, _ := against(t, after, c.before) // the exit code counts the pool file's own errors too
 		var lines []string
 		for _, e := range r.Structure {
@@ -538,7 +543,8 @@ func TestAgainstRegressTwoColumnLast(t *testing.T) {
 		{"two columns, edited in place", two, [][]string{{"clear", "Data!A6"}, {"set", "Data!B6", "77"}}, false, 2},
 		{"three columns, two cells set", three, [][]string{{"rows", "delete", "Data!6"}, {"set", "Data!A6", "Zed", "Data!B6", "77"}}, true, 2},
 		{"three columns, one cell cleared", three, [][]string{{"clear", "Data!C6"}, {"set", "Data!A6", "Zed", "Data!B6", "77"}}, false, 3},
-		{"an openpyxl file with a name and a table, deleted and set", totals, [][]string{{"rows", "delete", "Data!6"}, {"program", "Data!B6", "77"}}, true, 1},
+		{"an openpyxl file with a name and a table, deleted and set", totals, [][]string{{"rows", "delete", "Data!6"}, {"set", "Data!B6", "77"}}, true, 1},
+		{"the same, set by another program", totals, [][]string{{"rows", "delete", "Data!6"}, {"program", "Data!B6", "77"}}, true, 1},
 		{"an openpyxl file, edited in place", totals, [][]string{{"clear", "Data!A6"}, {"set", "Data!B6", "77"}}, false, 2},
 	} {
 		after := edited(t, c.before, filepath.Join(dir, "a.xlsx"), c.cmds...)
@@ -667,7 +673,51 @@ func TestAgainstTableGrownBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	after := edited(t, before, filepath.Join(dir, "a.xlsx"), []string{"rows", "delete", "Data!6"}, []string{"set", "Data!B6", "77"})
-	if r, _ := against(t, after, before); r.Summary.Flagged != 0 {
-		t.Errorf("%+v, changed %+v", r.Summary, r.Changed)
+	r, _ := against(t, after, before)
+	if s := r.Summary; s.Inputs != 1 || s.Formulas+s.Flagged+s.Unexplained+s.Unknown+s.FeaturesLost+s.FeaturesChanged != 0 {
+		t.Errorf("%+v, changed %+v", s, r.Changed)
+	}
+}
+
+// The same where nothing but the table, and what reads all of its columns,
+// reads the row: the table took a row in, so all of them are as they were, and
+// the file is the one that clearing the row where it is and typing gives.
+// Neither story is told by it, so each cell changed is told: the two cleared
+// or typed over, and the formula gone with the record. It is no mistake: the
+// rest of the row went with it. A formula cleared alone in the last row, or
+// one in another row, still is one.
+func TestAgainstTableGrownBackUntold(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("SHEETS_CACHE_DIR", filepath.Join(dir, ".cache"))
+	before := filepath.Join(dir, "b.xlsx")
+	f := excelize.NewFile()
+	for i, row := range [][]any{{"Item", "Units", "Twice"}, {"a", 1, nil}, {"b", 2, nil}, {"c", 3, nil}, {"d", 4, nil}} {
+		if err := f.SetSheetRow("Sheet1", fmt.Sprintf("A%d", i+1), &row); err != nil {
+			t.Fatal(err)
+		}
+		if i > 0 {
+			if err := f.SetCellFormula("Sheet1", fmt.Sprintf("C%d", i+1), fmt.Sprintf("B%d*2", i+1)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err := errors.Join(f.AddTable("Sheet1", &excelize.Table{Range: "A1:C5", Name: "T"}), f.SetCellFormula("Sheet1", "F1", "SUM(B2:B5)"), f.SaveAs(before), f.Close()); err != nil {
+		t.Fatal(err)
+	}
+	before = edited(t, before, filepath.Join(dir, "b2.xlsx"), []string{"check", "--fix"})
+	for _, c := range []struct {
+		name                      string
+		cmds                      [][]string
+		inputs, formulas, flagged int
+	}{
+		{"deleted and typed below", [][]string{{"rows", "delete", "Sheet1!5"}, {"set", "Sheet1!B5", "77"}}, 2, 1, 0},
+		{"cleared and typed", [][]string{{"clear", "Sheet1!A5:C5"}, {"set", "Sheet1!B5", "77"}}, 2, 1, 0},
+		{"the formula cleared", [][]string{{"clear", "Sheet1!C5"}}, 0, 1, 1},
+		{"a formula cleared above", [][]string{{"clear", "Sheet1!C4"}}, 0, 1, 1},
+	} {
+		r, code := against(t, edited(t, before, filepath.Join(dir, "a.xlsx"), c.cmds...), before)
+		if s := r.Summary; s.Inputs != c.inputs || s.Formulas != c.formulas || s.Flagged != c.flagged || s.Unexplained+s.Unknown+s.FeaturesLost != 0 || len(r.Structure) != 0 || code != 0 {
+			t.Errorf("%s: exit %d, %+v, structure %+v, changed %+v, unexplained %+v", c.name, code, s, r.Structure, r.Changed, r.Unexplained)
+		}
 	}
 }
