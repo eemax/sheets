@@ -1,0 +1,34 @@
+# A formula naming a table of a deleted sheet becomes #REF!, as one naming
+# its cells does, and a later table of the same name isn't read by it.
+stdin d.tsv
+exec sheets write b.xlsx D!A1
+exec sheets table add b.xlsx D!A1:C3 Sales
+exec sheets set b.xlsx F!A1 '=SUM(Sales[Net])' F!A2 '=SUM(D!C2:C3)'
+exec sheets sheet delete b.xlsx D --force
+exec sheets read b.xlsx F!A1:A2 --formulas
+stdout '^2.*#REF!'
+stdout '^1.*#REF!'
+# So does a name, and the calculated column of another table, which later rows
+# take.
+exec sheets write c.xlsx D!A1 -i d.tsv
+exec sheets table add c.xlsx D!A1:C3 Sales
+exec sheets write c.xlsx E!A1 -i e.tsv
+exec sheets table add c.xlsx E!A1:B3 Plan
+exec sheets cols insert c.xlsx 'Plan[All]' '=[@Goal]/SUM(Sales[Net])'
+exec sheets name c.xlsx 'Sales[Net]' Nets
+exec sheets set c.xlsx E!E1 '=SUM(Nets)'
+exec sheets sheet delete c.xlsx D --force
+exec sheets name c.xlsx --list
+stdout 'Nets.*#REF!'
+exec sheets set c.xlsx E!A4 z
+exec sheets read c.xlsx E!C2:C4 --formulas
+stdout -count=3 'SUM\(#REF!\)'
+! stdout 'Sales'
+-- e.tsv --
+Item	Goal
+x	1
+y	2
+-- d.tsv --
+Item	Qty	Net
+Item 1	1	10
+Item 2	2	20

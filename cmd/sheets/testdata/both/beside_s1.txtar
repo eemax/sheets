@@ -1,0 +1,19 @@
+# Rows appended by the names of an Excel table's columns go to that table,
+# not under the notes that end lower beside it.
+stdin d.tsv
+exec sheets write b.xlsx D!A1
+exec sheets table add b.xlsx D!A1:C5 Sales
+stdin rec.json
+exec sheets write b.xlsx D --append
+exec sheets info b.xlsx
+stdout '^  A1:C6  Excel table'
+-- rec.json --
+[{"Item": "Item 5", "Qty": 5, "Net": 50}]
+-- d.tsv --
+Item	Qty	Net
+Item 1	1	10
+Item 2	2	20
+Item 3	3	30
+Item 4	4	40		Owner	Anna
+				Phone	555
+				Mail	a@b.c

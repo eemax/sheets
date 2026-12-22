@@ -1,0 +1,237 @@
+# What desktop Excel does with the edit of this name in cases/, recorded by
+# scripts/oracle.sh record-edits. Never edit this file by hand (docs/excel-oracle.md):
+# the sum is of everything below it.
+sum	720ac8dc8b37a21e47a4527447db9327500d737ab2af5934977c3d0ee3951437
+desktop	desktop Excel for Mac; 16.118 (build 1214); macOS en_US@rg=sezzzz, separators .,, currency $; 2026-12-23
+asked	fb516138fbc67090
+after
+sheet T
+A1	"Item"
+B1	"Units"
+C1	"Price"
+D1	"Trend"
+A2	"a"
+B2	3
+C2	1.5
+A3	"b"
+B3	1
+C3	2.5
+A4	"c"
+B4	2
+C4	3.5
+A5	"d"
+B5	5
+C5	4.5
+A6	"e"
+B6	4
+C6	5.5
+A9	"below"
+B9	10
+C9	20
+table Sales A1:D6 ["Item" "Units" "Price" "Trend"]
+sheet F
+B1	"Item"
+C1	"Units"
+D1	"Price"
+E1	"Trend"
+B2	"a"
+C2	3
+D2	1.5
+B3	"b"
+C3	1
+D3	2.5
+B4	"c"
+C4	2
+D4	3.5
+B5	"d"
+C5	5
+D5	4.5
+B6	"e"
+C6	4
+D6	5.5
+H7	5
+B9	"below"
+C9	10
+H9	6
+H12	7
+table Costs B1:E6 ["Item" "Units" "Price" "Trend"]
+sheet N
+A1	"a"
+B1	3
+C1	1.5
+A2	"b"
+B2	1
+C2	2.5
+A3	"c"
+B3	2
+C3	3.5
+A4	"d"
+B4	5
+C4	4.5
+A5	"e"
+B5	4
+C5	5.5
+B8	10
+C8	20
+sheet Dash
+H1	8	plain =U!B4
+A9	1
+A10	2
+sheet U
+A1	"Item"
+B1	"Units"
+C1	"Price"
+D1	"Trend"
+N1	8	plain =B4
+A2	"a"
+B2	3
+C2	1.5
+N2	16	plain =SUM(B2:B4)
+A3	"d"
+B3	5
+C3	4.5
+N3	8	plain =SUM(B2:B3)
+A4	"Total"
+B4	8	plain =SUBTOTAL(109,Sums[Units])
+C4	6	plain =SUBTOTAL(109,Sums[Price])
+N4	14	plain =SUM(B4:C4)
+N5	0	plain =B6
+N6	0	plain =B5
+N7	16	plain =SUM(B1:B4)
+N8	13	plain =SUM(B3:B4)
+N9	8	plain =SUM(B4:B6)
+A10	"below"
+B10	7
+N10	15	plain =SUM(B4:B10)
+N11	13	plain =SUM(B3:B4)
+N12	8	plain =$B$4
+N13	0	plain =SUM(B5:B7)
+N14	28	plain =SUM(A1:D4)
+N15	20	plain =SUM(B3:B10)
+N16	23	plain =SUM(B2:B10)
+N17	16	plain =SUM(B2:B6)
+table Sums A1:D4 ["Item" "Units" "Price" "Trend"]
+sheet V
+A1	"Item"
+B1	"Units"
+C1	"Price"
+D1	"Trend"
+A2	"a"
+B2	3
+C2	1.5
+A3	"b"
+B3	1
+C3	2.5
+A4	"c"
+B4	2
+C4	3.5
+A5	"d"
+B5	5
+C5	4.5
+A6	"Total"
+B6	11	plain =SUBTOTAL(109,Alone[Units])
+C6	12	plain =SUBTOTAL(109,Alone[Price])
+B12	7
+table Alone A1:D6 ["Item" "Units" "Price" "Trend"]
+sheet G
+A1	"Item"
+B1	"Units"
+C1	"Price"
+D1	"Trend"
+A2	"a"
+B2	3
+C2	1.5
+A3	"b"
+B3	1
+C3	2.5
+A4	"c"
+B4	2
+C4	3.5
+A5	"d"
+B5	5
+C5	4.5
+A6	"e"
+B6	4
+C6	5.5
+A7	"right below"
+B7	10
+F7	5
+F9	6
+table Full A1:D6 ["Item" "Units" "Price" "Trend"]
+name Name1 is U!$B$2:$B$3
+name Name2 is U!$B$4
+name Name3 is U!$B$2:$B$4
+name Name4 is U!$B$6
+name Name5 is U!$A$1:$D$4
+name Name6 is T!$B$2:$B$6
+name Name7 is T!$B$9
+on Dash: drawn from row 10, column 4 to row 12, column 6, shows F!$C$9
+on Dash: drawn from row 14, column 4 to row 16, column 6, shows N!$B$8
+on Dash: drawn from row 2, column 4 to row 4, column 6, shows T!$B$9
+on Dash: drawn from row 6, column 4 to row 8, column 6, shows T!$B$6
+on Dash: rule over F22 says U!$B$4>1
+on Dash: rule over F23 says SUM(U!$B$2:$B$3)>1
+on Dash: sparkline A1 draws T!B2:B6
+on Dash: sparkline A2 draws T!B9:C9
+on Dash: sparkline A3 draws F!C2:C6
+on Dash: sparkline A4 draws N!B1:B5
+on Dash: validation over F20 says U!$A$2:$A$3
+on Dash: validation over F21 says U!$B$4
+on F: drawn from row 13, column 8 to row 15, column 8
+on F: drawn from row 2, column 9 to row 4, column 11, shows F!$C$9
+on F: rows 3:3 hidden
+on F: sparkline E2 draws F!C2:D2
+on F: sparkline E3 draws F!C3:D3
+on F: sparkline E4 draws F!C4:D4
+on F: sparkline E5 draws F!C5:D5
+on F: sparkline E6 draws F!C6:D6
+on F: sparkline G2 draws F!C2:C6
+on F: sparkline G9 draws F!C9:D9
+on F: table Costs filtered by its column 2
+on G: drawn from row 13, column 6 to row 15, column 6
+on G: drawn from row 2, column 8 to row 4, column 10, shows G!$B$7
+on G: rows 3:3 hidden
+on G: sparkline F2 draws G!B7:C7
+on G: table Full filtered by its column 2
+on N: drawn from row 2, column 7 to row 4, column 9, shows N!$B$8
+on N: drawn from row 6, column 7 to row 8, column 9, shows N!$B$1
+on N: sparkline C9 draws N!B8:C8
+on N: sparkline E1 draws N!B1:C1
+on N: sparkline E2 draws N!B1:B5
+on N: sparkline E8 draws N!B8:C8
+on T: drawn from row 11, column 1 to row 13, column 3, shows T!$B$9
+on T: drawn from row 11, column 3 to row 13, column 7
+on T: drawn from row 15, column 1 to row 17, column 1, oneCell
+on T: drawn from row 19, column 1 to row 24, column 4
+on T: drawn from row 2, column 8 to row 4, column 10, shows T!$B$6
+on T: drawn from row 5, column 2 to row 9, column 2
+on T: drawn from row 5, column 3 to row 9, column 3, oneCell
+on T: drawn from row 6, column 8 to row 8, column 10, shows T!$C$9
+on T: rule over F22 says $B$9>SUM($B$2:$B$6)
+on T: sparkline D2 draws T!B2:C2
+on T: sparkline D3 draws T!B3:C3
+on T: sparkline D4 draws T!B4:C4
+on T: sparkline D5 draws T!B5:C5
+on T: sparkline D6 draws T!B6:C6
+on T: sparkline D9 draws T!B9:C9
+on T: sparkline F2 draws T!B2:B6
+on T: sparkline F3 draws T!B3:B5
+on T: sparkline F4 draws T!B9:C9
+on T: sparkline F9 draws T!B9:C9
+on T: validation over F20 says $A$2:$A$6
+on T: validation over F21 says $B$9
+on U: drawn from row 2, column 8 to row 4, column 10, shows U!$B$4
+on U: drawn from row 6, column 8 to row 8, column 10, shows U!$B$10
+on U: rule over F22 says $B$4>SUM($B$2:$B$3)
+on U: sparkline D4 draws U!B4:C4
+on U: sparkline F2 draws U!B4:C4
+on U: sparkline F3 draws U!B2:B3
+on U: sparkline F4 draws U!B2:B4
+on U: validation over F20 says $A$2:$A$3
+on U: validation over F21 says $B$4
+on V: drawn from row 2, column 8 to row 4, column 10, shows V!$B$6
+on V: drawn from row 6, column 8 to row 8, column 10, shows V!$B$12
+on V: sparkline D6 draws V!B6:C6
+on V: sparkline F2 draws V!B6:C6
+on V: sparkline F3 draws V!B2:B5
+on V: sparkline F4 draws V!B2:B6

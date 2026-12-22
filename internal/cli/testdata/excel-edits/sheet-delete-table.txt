@@ -1,0 +1,34 @@
+# What desktop Excel does with the edit of this name in cases/, recorded by
+# scripts/oracle.sh record-edits. Never edit this file by hand (docs/excel-oracle.md):
+# the sum is of everything below it.
+sum	23f66c8a72c8b771041d989d38f2e5d3b29d0b8d9ecf8084b44b429e72f6dce0
+desktop	desktop Excel for Mac; 16.118 (build 1214); macOS en_US@rg=sezzzz, separators .,, currency $; 2026-12-23
+asked	c70623054812296e
+after
+sheet U
+A1	"Item"
+B1	"Units"
+C1	"Tax"
+E1	4	plain =Cost[[#Totals],[Units]]
+A2	"a"
+B2	3
+C2	6	plain =Cost[[#This Row],[Units]]*2
+E2	4	plain =SUM(Cost[Units])
+A3	"b"
+B3	1
+C3	2	plain =Cost[[#This Row],[Units]]*2
+A4	"Total"
+B4	4	plain =SUBTOTAL(109,Cost[Units])
+A6	"below"
+E6	"beside"
+table Cost A1:C4 ["Item" "Units" "Tax"]
+sheet Other
+A1	#REF!	plain =SUM(#REF!)
+B1	#REF!	plain =SUM(#REF!)
+A2	8	plain =SUM(Cost[Tax])
+B2	#REF!	plain =ROWS(#REF!)
+B3	#REF!	plain =SUM(#REF!)+SUM(Cost[Units])
+B4	#REF!	plain =SUM(#REF!)
+B5	"none"	plain =IFERROR(SUM(#REF!),"none")
+B6	#REF!	plain =COLUMNS(#REF!)
+B7	"Sales[Units]5"	plain ="Sales[Units]"&LEN("Sales")

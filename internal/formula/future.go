@@ -429,3 +429,40 @@ func DropSheet(f, sheet string) string {
 	}
 	return join(out)
 }
+
+// DropTables replaces references to the Excel tables of a deleted sheet with
+// #REF!, whole ones and those to a part (Sales[Net]), as Excel does.
+func DropTables(f string, tables []string) string {
+	for _, name := range tables {
+		if !mayUse(f, name) {
+			continue
+		}
+		ts := lex(f)
+		var bound map[int]bool
+		var out []token
+		changed := false
+		for i := 0; i < len(ts); i++ {
+			if end, other := otherBook(ts, i); other {
+				out = append(out, ts[i:end+1]...)
+				i = end
+				continue
+			}
+			table, spec, end, ok := tableAt(ts, i)
+			if ok && table != "" && strings.EqualFold(table, name) {
+				if spec == "" && bound == nil {
+					bound = parameterUses(ts, name)
+				}
+				if spec != "" || !bound[i] {
+					out = append(out, token{text: "#REF!"})
+					i, changed = end, true
+					continue
+				}
+			}
+			out = append(out, ts[i])
+		}
+		if changed {
+			f = join(out)
+		}
+	}
+	return f
+}

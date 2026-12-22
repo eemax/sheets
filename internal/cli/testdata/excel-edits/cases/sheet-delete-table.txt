@@ -1,0 +1,14 @@
+# A sheet deleted with its table: what named the table, whole or in part, by its cells and among other references.
+book: internal/cli/testdata/excel-edits/books/tables.xlsx
+show: linked
+excel: set o to worksheet "Other" of wb
+excel: set formula2 of range "B1" of o to "=SUM(Sales[[#All],[Units]])"
+excel: set formula2 of range "B2" of o to "=ROWS(Sales)"
+excel: set formula2 of range "B3" of o to "=SUM(Sales[[Units]:[Price]])+SUM(Cost[Units])"
+excel: set formula2 of range "B4" of o to "=SUM(T!B2:B4)"
+excel: set formula2 of range "B5" of o to "=IFERROR(SUM(Sales[Units]),\"none\")"
+excel: set formula2 of range "B6" of o to "=COLUMNS(Sales[#Headers])"
+excel: set formula2 of range "B7" of o to "=\"Sales[Units]\"&LEN(\"Sales\")"
+excel: delete worksheet "T" of wb
+sheets: ["set", "BOOK", "Other!B1", "=SUM(Sales[[#All],[Units]])", "Other!B2", "=ROWS(Sales)", "Other!B3", "=SUM(Sales[[Units]:[Price]])+SUM(Cost[Units])", "Other!B4", "=SUM(T!B2:B4)", "Other!B5", "=IFERROR(SUM(Sales[Units]),\"none\")", "Other!B6", "=COLUMNS(Sales[#Headers])", "Other!B7", "=\"Sales[Units]\"&LEN(\"Sales\")"]
+sheets: ["sheet", "delete", "BOOK", "T", "--force"]

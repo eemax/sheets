@@ -1,0 +1,97 @@
+# Rows put in a table, or taken out, move its own columns alone where something
+# stands beside it.
+
+# Two rows above the total row: the notes stay together, what lies below the
+# table moves, and formulas follow.
+stdin d.tsv
+exec sheets write b.xlsx D!A1
+exec sheets table add b.xlsx D!A1:B5 One
+exec sheets table total b.xlsx One Qty=sum
+exec sheets set b.xlsx D!A9 below D!B9 '=B6*2' D!G1 '=One[[#Totals],[Qty]]' D!G2 '=B9' D!G3 '=SUM(E2:E7)'
+stdin rows.tsv
+exec sheets write b.xlsx One --append
+stdout 'inserted above the total row, whose formulas now cover the new rows; only columns A:B moved, not what stands beside them'
+exec sheets read b.xlsx D!A1:G11 --formulas --format tsv
+cmp stdout added.tsv
+exec sheets read b.xlsx D!G1:G3 --format tsv
+cmp stdout read.tsv
+# Taken out again.
+exec sheets script b.xlsx -e 'workbook.getTable("One").deleteRowsAt(4, 2)'
+stdout '2 rows deleted from One \(its columns A:B alone, not what stands beside them\)'
+exec sheets read b.xlsx D!A6:G9 --formulas --format tsv
+cmp stdout back.tsv
+exec sheets check b.xlsx
+exec sheets undo b.xlsx
+exec sheets read b.xlsx D!A8:B8 --formulas
+stdout 'SUBTOTAL'
+
+# A list below, wider than the table, would be cut: refused, nothing changed.
+stdin cut.tsv
+exec sheets write c.xlsx D!A1
+exec sheets table add c.xlsx D!A1:B4 One
+exec sheets table total c.xlsx One Qty=sum
+exec sheets write c.xlsx D!A8 -i wide.tsv
+cp c.xlsx c0.xlsx
+stdin rows.tsv
+! exec sheets write c.xlsx One --append
+stderr 'would cut through what is in A8:E10, while whole rows would part what stands beside the table; nothing was changed'
+! exec sheets script c.xlsx -e 'workbook.getTable("One").deleteRowsAt(1, 1)'
+stderr 'would cut through what is in A8:E10'
+cmp c.xlsx c0.xlsx
+# With nothing beside the rows that move, whole rows do.
+exec sheets clear c.xlsx D!D1:E5
+stdin rows.tsv
+exec sheets write c.xlsx One --append
+stdout 'whose formulas now cover the new rows$'
+exec sheets read c.xlsx D!A10:E12 --format tsv
+stdout '^Wide	list	of	five	cols$'
+
+# A hidden row in the way is refused.
+stdin d.tsv
+exec sheets write h.xlsx D!A1
+exec sheets table add h.xlsx D!A1:B5 One
+exec sheets rows group h.xlsx D!4 --fold
+! exec sheets script h.xlsx -e 'workbook.getTable("One").deleteRowsAt(0, 1)'
+stderr 'row 4 is hidden: show the rows first'
+-- d.tsv --
+Item	Qty		Owner	Anna
+Item 1	1		Phone	555
+Item 2	2		Mail	a@b.c
+Item 3	3		Bank	10
+Item 4	4		Loan	20
+			Cash	30
+			Card	40
+-- rows.tsv --
+Item 5	5
+Item 6	6
+-- added.tsv --
+Item	Qty		Owner	Anna		=One[[#Totals],[Qty]]
+Item 1	1		Phone	555		=B11
+Item 2	2		Mail	a@b.c		=SUM(E2:E7)
+Item 3	3		Bank	10		
+Item 4	4		Loan	20		
+Item 5	5		Cash	30		
+Item 6	6		Card	40		
+Total	=SUBTOTAL(109,One[Qty])					
+						
+						
+below	=B8*2					
+-- read.tsv --
+21
+42
+655
+-- back.tsv --
+Total	=SUBTOTAL(109,One[Qty])		Cash	30		
+			Card	40		
+						
+below	=B6*2					
+-- cut.tsv --
+Item	Qty		Owner	Anna
+Item 1	1		Phone	555
+Item 2	2		Mail	a@b.c
+Item 3	3		Bank	10
+			Loan	20
+-- wide.tsv --
+Wide	list	of	five	cols
+a	b	c	d	e
+f	g	h	i	j

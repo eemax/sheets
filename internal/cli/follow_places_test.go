@@ -284,6 +284,8 @@ func followEdits() []followEdit {
 			text: func(f, home string) string { return formula.DeleteCells(f, home, "Tab", 1, 10, 4, 4) }},
 		{name: "table total", cmd: []string{"table", "total", "BOOK", "Tb"}, sheet: "Tab", table: "A1:D11",
 			text: func(f, home string) string { return formula.InsertCellsDown(f, home, "Tab", 1, 4, 11, 1) }},
+		{name: "table rows delete", cmd: []string{"script", "BOOK", "-e", "workbook.getTable('Tb').deleteRowsAt(5, 2)"}, sheet: "Tab",
+			text: func(f, home string) string { return formula.DeleteCellsUp(f, home, "Tab", 1, 4, 7, 8) }},
 		{name: "move", cmd: []string{"move", "BOOK", "Data!A6:D9", "Data!A30"}, sheet: "Data", text: block("Data", "Data", grid.Range{R1: 6, C1: 1, R2: 9, C2: 4}, 24, 0)},
 		{name: "move one", cmd: []string{"move", "BOOK", "Data!C5", "Data!P5"}, sheet: "Data", text: block("Data", "Data", grid.Range{R1: 5, C1: 3, R2: 5, C2: 3}, 0, 13)},
 		{name: "move to a sheet", cmd: []string{"move", "BOOK", "Data!C5", "Other!P5"}, sheet: "Data", text: block("Data", "Other", grid.Range{R1: 5, C1: 3, R2: 5, C2: 3}, 0, 13),
@@ -306,6 +308,7 @@ func followEdits() []followEdit {
 var editKinds = map[string]string{
 	"InsertRows": "rows insert", "DeleteRows": "rows delete", "InsertCols": "cols insert", "DeleteCols": "cols delete",
 	"AddTableColumn": "table column insert", "DeleteTableColumn": "table column delete",
+	"InsertTableRows": "- TestExcelEdits", "DeleteTableRows": "table rows delete",
 	"SetTotals": "table total", "ResizeTable": "- TestExcelEdits", "AddTable": "- TestFollowNothingMoved", "RemoveTable": "- TestFollowNothingMoved",
 	"RenameTable": "- TestFollowNothingMoved", "SetTableStyle": "- TestFollowNothingMoved",
 	"Group": "- TestFollowNothingMoved", "Ungroup": "- TestFollowNothingMoved", "Fold": "- TestFollowNothingMoved",

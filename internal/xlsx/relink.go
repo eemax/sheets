@@ -52,8 +52,8 @@ func (e *Editor) rewriteDrawn(part string, fn func([]byte) []byte) {
 	}
 }
 
-// moveDrawnBand moves what is drawn on cells of a band that went down a row (n
-// 1) or up (n -1). As in Excel, only what stands wholly in the band's columns
+// moveDrawnBand moves what is drawn on cells of a band that went down (n rows)
+// or up (-n). As in Excel, only what stands wholly in the band's columns
 // goes along, or is stretched by its end, and not what is set to stay.
 func (e *Editor) moveDrawnBand(b band, n int) {
 	part := e.drawingPart(b.sheet)
@@ -73,7 +73,8 @@ func (e *Editor) moveDrawnBand(b band, n int) {
 		switch {
 		case row < b.at:
 			return el
-		case n < 0 && row == b.at: // on the cells that went: to where they were
+		case n < 0 && row < b.at-n: // on the cells that went: to where they were
+			el = drawnRow.ReplaceAll(el, []byte("${1}"+strconv.Itoa(b.at-1)+"${3}"))
 			return drawnRowOff.ReplaceAll(el, []byte("${1}0${3}"))
 		}
 		return drawnRow.ReplaceAll(el, []byte("${1}"+strconv.Itoa(row-1+n)+"${3}"))
@@ -96,7 +97,7 @@ func (e *Editor) moveDrawnBand(b band, n int) {
 				return el
 			}
 			first, last := num(drawnRow, from)+1, num(drawnRow, to)+1
-			if first < b.at && as == "oneCell" || n < 0 && first == b.at && last == b.at {
+			if first < b.at && as == "oneCell" || n < 0 && first >= b.at && last < b.at-n {
 				return el
 			}
 			el = drawnFrom.ReplaceAllFunc(el, moved)

@@ -95,6 +95,7 @@ func (s *StreamEditor) calcBook(list []*formulaAt, rs *resolver, computing map[*
 	type entry struct {
 		v       grid.Cell
 		formula string // to compute, as the calculator reads it
+		kept    *formulaAt
 	}
 	cells := map[cellKey]entry{}
 	names := map[cellKey]string{}
@@ -229,7 +230,7 @@ func (s *StreamEditor) calcBook(list []*formulaAt, rs *resolver, computing map[*
 						}
 						if !included[g] {
 							plan.frozen[g] = true
-							cells[k], names[k] = entry{v: g.stored}, sheet
+							cells[k], names[k] = entry{v: g.stored, kept: g}, sheet
 						}
 					})
 					covered[ck].add(part[0], part[1])
@@ -247,7 +248,7 @@ func (s *StreamEditor) calcBook(list []*formulaAt, rs *resolver, computing map[*
 		book.sheets[strings.ToLower(sh.Name)] = sh.Name
 	}
 	for k, e := range cells {
-		book.cells[k] = cellEntry{v: e.v, formula: e.formula}
+		book.cells[k] = cellEntry{e.v, e.formula, e.kept}
 	}
 	plan.native = nativeAggregates(s.usedNow, func(j *judge, sheet string, r, c int) (grid.Cell, bool) {
 		k := keyOf(sheet, r, c)
@@ -409,6 +410,7 @@ func (b *cellsBook) arraysIn(sheet string) []grid.Range { return b.arrays(sheet)
 type cellEntry struct {
 	v       grid.Cell
 	formula string
+	kept    *formulaAt // the formula v is the stored result of, not computed again
 }
 
 func (b *cellsBook) Cell(sheet string, row, col int) (engine.Value, string) {
@@ -421,6 +423,15 @@ func (b *cellsBook) Cell(sheet string, row, col int) (engine.Value, string) {
 		return engine.Value{}, e.formula
 	}
 	return cellToCalc(e.v), ""
+}
+
+// KeptFormula is the formula of a cell given as its stored result: SUBTOTAL
+// leaves out those that hold one themselves.
+func (b *cellsBook) KeptFormula(sheet string, row, col int) string {
+	if e := b.cells[keyOf(sheet, row, col)]; e.kept != nil {
+		return calcOf(e.kept)
+	}
+	return ""
 }
 
 func (b *cellsBook) Extent(sheet string) (int, int, bool) {

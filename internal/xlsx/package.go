@@ -116,7 +116,18 @@ type chartFix struct {
 }
 
 // sheetEdit is a renamed sheet, or a deleted one when to is empty.
-type sheetEdit struct{ from, to string }
+type sheetEdit struct {
+	from, to string
+	tables   []string // the Excel tables that went with a deleted sheet
+}
+
+// in is a formula after the edit.
+func (s sheetEdit) in(f string) string {
+	if s.to != "" {
+		return formula.RenameSheet(f, s.from, s.to)
+	}
+	return formula.DropTables(formula.DropSheet(f, s.from), s.tables)
+}
 
 func newPatches() *patches {
 	return &patches{plainCols: map[string]bool{}, noFilter: map[string]bool{}, advanced: map[string]bool{}, dynamic: map[string]map[string]bool{}, plain: map[string]map[string]bool{}, newCharts: map[string]chartFix{}, noTabColor: map[string]bool{}, errorCells: map[string]map[string]bool{}, notesChanged: map[string]bool{}, conds: map[string]*condSection{}, x14Rules: map[string][]func([]byte) []byte{}, dvOrder: map[string]map[string]string{}}
@@ -727,11 +738,7 @@ func applySheetEdits(name string, b []byte, edits []sheetEdit) []byte {
 	}
 	transform := func(f string) string {
 		for _, e := range edits {
-			if e.to != "" {
-				f = formula.RenameSheet(f, e.from, e.to)
-			} else {
-				f = formula.DropSheet(f, e.from)
-			}
+			f = e.in(f)
 		}
 		return f
 	}

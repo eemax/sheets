@@ -324,7 +324,7 @@ func (a *app) queryInto(file, into string, res *query.Result, tables []*query.Ta
 		return nil, fmt.Errorf("--into needs a sheet: --into Summary (replaces that sheet) or --into Summary!A1")
 	}
 	clear := r.Range == nil // a whole sheet: replace its contents
-	w, err := writeRows(ed, file, into, rows, clear && ed.Workbook().Sheet(r.Sheet) != nil, false, true)
+	w, err := writeRows(ed, file, into, rows, clear && ed.Workbook().Sheet(r.Sheet) != nil, false, true, nil)
 	if err != nil {
 		return nil, err
 	}
