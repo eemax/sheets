@@ -109,7 +109,9 @@ func (s *StreamEditor) render() ([]byte, error) {
 
 	partSheet := map[string]string{} // part → sheet
 	for name, part := range s.parts {
-		partSheet[part] = name
+		if s.wb.Sheet(name) != nil { // else a chart sheet, which has no cells
+			partSheet[part] = name
+		}
 	}
 	moved := map[string]bool{} // lower-cased sheets whose rows moved
 	for _, op := range s.ops {
@@ -166,6 +168,11 @@ func (s *StreamEditor) render() ([]byte, error) {
 		}
 	}
 
+	homes := map[string]string{}
+	if len(s.ops) > 0 {
+		homes = s.p.partHomes(s.parts)
+	}
+
 	valueParts, err := s.p.valueParts()
 	if err != nil {
 		return nil, err
@@ -212,6 +219,7 @@ func (s *StreamEditor) render() ([]byte, error) {
 				}
 			}
 			if rewrite {
+				job.follow = s.follower(sheet)
 				job.rewrite = func(f string) string { return s.rewrite(f, sheet) }
 			}
 			if rowsMoved || s.extends(sheet) {
@@ -294,6 +302,15 @@ func (s *StreamEditor) render() ([]byte, error) {
 			change = addCustomType
 		case !hasCustom && name == "_rels/.rels":
 			change = addCustomRel
+		}
+		if len(s.ops) > 0 && followsPart(name) {
+			and, w := change, s.follower(homes[lower])
+			change = func(b []byte) []byte {
+				if b = w.part(name, b, true); and != nil {
+					b = and(b)
+				}
+				return b
+			}
 		}
 		if chain != "" && (lower == contentTypes || lower == chainRels) {
 			and := change
@@ -1115,4 +1132,14 @@ func (s *StreamEditor) filterGone(sheet string, r grid.Range) bool {
 		r = x
 	}
 	return false
+}
+
+// follower brings a sheet's parts, or with "" those of none, up to the rows
+// as they are now.
+func (s *StreamEditor) follower(sheet string) *follower {
+	w := &follower{home: sheet}
+	for _, op := range s.ops {
+		w.add(followStep{refs: op.ranges, cells: func(f string) string { return op.moved(f, "") }, lines: op.kind != 'x'})
+	}
+	return w
 }

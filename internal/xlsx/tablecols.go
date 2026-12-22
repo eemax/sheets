@@ -495,7 +495,7 @@ func (e *Editor) shiftCells(t tableNow, at, n int) error {
 	if n > 0 {
 		ins = &lineInsert{cols: true, at: at, n: 1, r1: r1, r2: r2}
 	}
-	err = e.relines(t.sheet, true, ins, rewrite,
+	err = e.relines(t.sheet, true, false, ins, rewrite,
 		func(rg grid.Range) bool {
 			if rg.R1 > r2 || rg.R2 < r1 {
 				return false
@@ -675,33 +675,40 @@ func columnStyles(ws reflect.Value) (map[int]int, int) {
 // worksheet is a sheet as excelize holds it: found by a dimension set on it
 // for the while.
 func (e *Editor) worksheet(sheet string) (reflect.Value, error) {
+	_, ws, err := e.worksheetPart(sheet)
+	return ws, err
+}
+
+// worksheetPart is worksheet, with the name of its part.
+func (e *Editor) worksheetPart(sheet string) (string, reflect.Value, error) {
 	was, err := e.f.GetSheetDimension(sheet)
 	if err != nil {
-		return reflect.Value{}, err
+		return "", reflect.Value{}, err
 	}
 	const mark = "XFC1048575:XFD1048576"
 	if err := e.f.SetSheetDimension(sheet, mark); err != nil {
-		return reflect.Value{}, err
+		return "", reflect.Value{}, err
 	}
 	var found reflect.Value
-	e.f.Sheet.Range(func(_, v any) bool {
+	part := ""
+	e.f.Sheet.Range(func(k, v any) bool {
 		p := reflect.ValueOf(v)
 		if p.Kind() != reflect.Pointer || p.Elem().Kind() != reflect.Struct {
 			return true
 		}
 		if d := p.Elem().FieldByName("Dimension"); d.IsValid() && !d.IsNil() && d.Elem().FieldByName("Ref").String() == mark {
-			found = p.Elem()
+			found, part = p.Elem(), k.(string)
 			return false
 		}
 		return true
 	})
 	if err := e.f.SetSheetDimension(sheet, was); err != nil {
-		return reflect.Value{}, err
+		return "", reflect.Value{}, err
 	}
 	if !found.IsValid() || !found.FieldByName("SheetData").IsValid() || !found.FieldByName("Hyperlinks").IsValid() {
-		return reflect.Value{}, fmt.Errorf("internal error: sheet %s is not held as expected", grid.QuoteSheet(sheet))
+		return "", reflect.Value{}, fmt.Errorf("internal error: sheet %s is not held as expected", grid.QuoteSheet(sheet))
 	}
-	return found, nil
+	return part, found, nil
 }
 
 // dropColumnRefs turns the references by name to a table's columns

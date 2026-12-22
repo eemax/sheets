@@ -66,6 +66,9 @@ func (c *calc) analyse() {
 		if f := c.at[keyOf(sheet, row, col)]; f != nil {
 			return calcOf(f)
 		}
+		if sheet == "" { // a name's
+			return rs.calcText(&formulaAt{text: text})
+		}
 		return text
 	}}
 	ty := newTyper(c.wb, nil, nil, false, c.at, pending, rs)

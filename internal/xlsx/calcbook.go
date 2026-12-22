@@ -61,6 +61,13 @@ func (b *gridBook) Extent(sheet string) (int, int, bool) {
 }
 
 func (b *gridBook) Name(name, sheet string) (string, bool) {
+	stands := func(n *grid.DefinedName) string {
+		f := strings.TrimPrefix(n.Ref, "=")
+		if b.text != nil {
+			f = b.text("", 0, 0, f) // a table's cells
+		}
+		return f
+	}
 	var global *grid.DefinedName
 	for i := range b.wb.Names {
 		n := &b.wb.Names[i]
@@ -68,14 +75,14 @@ func (b *gridBook) Name(name, sheet string) (string, bool) {
 			continue
 		}
 		if n.Scope != "" && strings.EqualFold(n.Scope, sheet) {
-			return strings.TrimPrefix(n.Ref, "="), true
+			return stands(n), true
 		}
 		if n.Scope == "" {
 			global = n
 		}
 	}
 	if global != nil {
-		return strings.TrimPrefix(global.Ref, "="), true
+		return stands(global), true
 	}
 	return "", false
 }

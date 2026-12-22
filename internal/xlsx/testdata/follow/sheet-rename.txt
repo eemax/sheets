@@ -1,0 +1,55 @@
+# Recorded by scripts/oracle.sh record-follow. Never edit it by hand.
+sum	268a5dd594d26553e426966c68fda75747614be561467a3c6875d6ae929c5b0b
+desktop	desktop Excel for Mac; 16.118 (build 1214); macOS en_US@rg=sezzzz, separators .,, currency $; 2026-12-22
+asked	aaead2ae6357365ad3f010d104d4b72ef7a08438c48774e27f6204812f2cab6e
+after
+(workbook) name _xlnm._FilterDatabase Fil!$A$1:$D$10
+(workbook) name Calc _xlfn.LET(_xlpm.x,2,_xlpm.x*Rate)
+(workbook) name Nc 'Sales Q1'!$C$5
+(workbook) name Rate 'Sales Q1'!$C$3
+(workbook) name Slicer_Region #N/A
+Sales Q1 protectedRange sqref B7:B8
+Sales Q1 inputCells r B5
+Sales Q1 brk id 5
+Sales Q1 brk id 2
+Sales Q1 cellWatch r C5
+Sales Q1 ignoredError sqref C4:D5
+Sales Q1 sparkline f 'Sales Q1'!B3:D3
+Sales Q1 sparkline sqref F3
+Sales Q1 sparkline f 'Sales Q1'!B5:D5
+Sales Q1 sparkline sqref F5
+Sales Q1 formControlPr fmlaLink $C$5
+Sales Q1 ClientData FmlaLink $C$5
+Sales Q1 sp textlink $C$5
+Sales Q1 anchor oneCellAnchor "OneCell" c7,r11
+Sales Q1 anchor twoCellAnchor "Linked" c7,r1,c9,r7
+Sales Q1 anchor twoCellAnchor absolute "Fixed" c7,r17,c9,r20
+Sales Q1 anchor twoCellAnchor "InRow" c11,r4,c13,r4
+Sales Q1 anchor twoCellAnchor "Tall" c11,r1,c13,r9
+Sales Q1 anchor twoCellAnchor "Chart 7" c7,r24,c14,r38
+Sales Q1 anchor twoCellAnchor "Check Box 1" c13,r1,c15,r4
+Sales Q1 strRef f 'Sales Q1'!$C$1
+Sales Q1 strRef f 'Sales Q1'!$A$2:$A$10
+Sales Q1 numRef f 'Sales Q1'!$C$2:$C$10
+Other hyperlink ref A1
+Other hyperlink location Data!C5
+Other sparkline f 'Sales Q1'!C2:C10
+Other sparkline sqref B2
+Other formControlPr fmlaLink 'Sales Q1'!$C$5
+Other ClientData FmlaLink 'Sales Q1'!$C$5
+Other sp textlink 'Sales Q1'!$C$5
+Other anchor twoCellAnchor "LinkedAway" c3,r1,c5,r4
+Other anchor twoCellAnchor "Spinner 1" c3,r7,c5,r10
+Fil autoFilter ref A1:D10
+Fil filterColumn colId 1
+P location ref B4:C7
+P worksheetSource ref A1:D10
+P worksheetSource sheet Sales Q1
+Led table ref A3:C7
+Led autoFilter ref A3:C7
+Led tableColumn calculatedColumnFormula N(C3)+B4
+Tab table ref A1:D10
+Tab autoFilter ref A1:D10
+Tab anchor twoCellAnchor "Region" c6,r1,c9,r11
+(workbook) tableSlicerCache tableId 2
+(workbook) tableSlicerCache column 2

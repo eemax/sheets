@@ -606,7 +606,7 @@ func (e *Editor) usesOf(list []nameNow, n *nameNow) ([]NameUse, error) {
 // Formulas outside cells, by where they stand in a package.
 var (
 	sparklineEl  = regexp.MustCompile(`(?s)<x14:sparkline>.*?</x14:sparkline>`)
-	chartFormula = regexp.MustCompile(`(<(?:[A-Za-z0-9]+:)?f\b[^>]*>)([^<]*)(</)`)
+	chartFormula = regexp.MustCompile(`(<(?:[A-Za-z0-9]+:)?(?:f|sqref)\b[^>]*>)([^<]*)(</)`)
 	shapeText    = regexp.MustCompile(`(\stextlink=")([^"]*)(")`)
 	controlAttr  = regexp.MustCompile(`(\sfmla(?:Link|Range|Group|Txbx|Pict)=")([^"]*)(")`)
 	controlVML   = regexp.MustCompile(`(<x:Fmla(?:Link|Range|Group|Txbx|Pict|Macro)>)([^<]*)(</)`)
@@ -816,23 +816,48 @@ func keepNames(f *excelize.File) func(*excelize.DefinedName) error {
 	}
 }
 
-// moveSheet moves a sheet before another. The names of sheets' own say
-// whose they are by the sheet's position, which excelize leaves as it was:
-// they would become another sheet's, print areas too.
+// moveSheet moves a sheet before another. excelize's own MoveSheet reads
+// every sheet for its selection, which a chart sheet has none of (it
+// panics), and leaves the names of sheets' own as they were: they say whose
+// they are by the sheet's position, and would become another sheet's, print
+// areas too.
 func moveSheet(f *excelize.File, name, before string) error {
 	was := f.GetSheetList()
-	if err := f.MoveSheet(name, before); err != nil {
-		return err
-	}
-	if f.WorkBook == nil || f.WorkBook.DefinedNames == nil {
+	from, to := indexOf(was, name), indexOf(was, before)
+	switch {
+	case from < 0:
+		return excelize.ErrSheetNotExist{SheetName: name}
+	case to < 0:
+		return excelize.ErrSheetNotExist{SheetName: before}
+	case from == to:
 		return nil
 	}
+	sheets := f.WorkBook.Sheets.Sheet
+	moved := sheets[from]
+	sheets = slices.Delete(sheets, from, from+1)
+	if to > from {
+		to--
+	}
+	f.WorkBook.Sheets.Sheet = slices.Insert(sheets, to, moved)
 	now := f.GetSheetList()
-	ds := f.WorkBook.DefinedNames.DefinedName
-	for i := range ds {
-		if id := ds[i].LocalSheetID; id != nil && *id >= 0 && *id < len(was) {
-			at := indexOf(now, was[*id])
-			ds[i].LocalSheetID = &at
+	at := func(i int) int {
+		if i < 0 || i >= len(was) {
+			return i
+		}
+		return indexOf(now, was[i])
+	}
+	if v := f.WorkBook.BookViews; v != nil {
+		for i := range v.WorkBookView {
+			v.WorkBookView[i].ActiveTab = at(v.WorkBookView[i].ActiveTab)
+		}
+	}
+	if f.WorkBook.DefinedNames != nil {
+		ds := f.WorkBook.DefinedNames.DefinedName
+		for i := range ds {
+			if id := ds[i].LocalSheetID; id != nil {
+				to := at(*id)
+				ds[i].LocalSheetID = &to
+			}
 		}
 	}
 	return nil

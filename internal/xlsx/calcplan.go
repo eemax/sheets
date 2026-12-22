@@ -31,7 +31,8 @@ type calcPlan struct {
 
 func (p *calcPlan) keeps(f *formulaAt) bool { return p.kept != nil && p.kept(f) }
 
-// calcText is the text the engine is to compute for f.
+// calcText is the text the engine is to compute for f; what a name stands
+// for (Tb[Net] in one is all the column's cells) when f is on no sheet.
 func (rs *resolver) calcText(f *formulaAt) string {
 	text := f.text
 	if rs.usesTables(text) {
@@ -42,11 +43,20 @@ func (rs *resolver) calcText(f *formulaAt) string {
 		for i, t := range rs.tables {
 			tables[i] = t.formulaTable()
 		}
-		if t, ok := formula.ExpandTables(text, f.sheet, f.row, f.col, tables, rs.arrays[keyOf(f.sheet, f.row, f.col)]); ok {
+		if t, ok := formula.ExpandTables(text, f.sheet, f.row, f.col, tables, f.sheet == "" || rs.arrays[keyOf(f.sheet, f.row, f.col)]); ok {
 			text = t
 		}
 	}
 	return text
+}
+
+// placeNames gives the names that stand for cells of a table those cells.
+func (rs *resolver) placeNames() {
+	for _, defs := range rs.names {
+		for i := range defs {
+			defs[i].text = rs.calcText(&formulaAt{text: defs[i].text})
+		}
+	}
 }
 
 // usesTables tells whether a formula names an Excel table.

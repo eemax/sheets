@@ -44,6 +44,8 @@ type sheetJob struct {
 	// opened, goes (see StreamEditor.filterGone); its rows then show.
 	filterGone func(r grid.Range) bool
 	unhide     *grid.Range // rows, where they are now, a filter that went hid
+	// follow moves what else names cells (see follow.go).
+	follow *follower
 }
 
 func (j *sheetJob) needed() bool {
@@ -304,7 +306,7 @@ func rewriteRows(w *window, out io.Writer, j *sheetJob) error {
 	// Tail: what follows the rows.
 	for w.fill() {
 	}
-	bw.Write(j.rewriteTail(w.buf[w.pos:]))
+	bw.Write(j.rewriteTail(j.follow.tail(w.buf[w.pos:])))
 	return bw.Flush()
 }
 
@@ -423,6 +425,8 @@ func (j *sheetJob) cell(cell []byte, startLen, rOrig, rNow, col int, res map[int
 	if f != nil {
 		g := f
 		switch {
+		case bytes.Contains(f, []byte(`t="dataTable"`)):
+			g = j.follow.dataTables(f)
 		case j.expand && sharedF.Match(f):
 			text := j.formulaAt(rNow, col)
 			g = append(append([]byte("<f>"), xmlEscape(formula.ToFile(text))...), "</f>"...)
@@ -632,16 +636,11 @@ func (j *sheetJob) rewriteTail(t []byte) []byte {
 		return t
 	}
 	// Conditional formats and validations move edit by edit, as the full
-	// editor moves them (see lineEdit); other formulas follow their
-	// references.
-	rewrite := j.rewrite
-	if rewrite == nil {
-		rewrite = func(f string) string { return f }
-	}
+	// editor moves them (see lineEdit); the rest has followed (see follow.go).
 	var out []byte
 	last := 0
 	for _, loc := range ruleEl.FindAllIndex(t, -1) {
-		out = append(out, ruleFormulas(t[last:loc[0]], rewrite)...)
+		out = append(out, t[last:loc[0]]...)
 		el := t[loc[0]:loc[1]]
 		for _, le := range j.rules {
 			if el = le.moveRule(el); el == nil {
@@ -651,7 +650,14 @@ func (j *sheetJob) rewriteTail(t []byte) []byte {
 		out = append(out, el...)
 		last = loc[1]
 	}
-	t = append(out, ruleFormulas(t[last:], rewrite)...)
+	t = append(out, t[last:]...)
+	if len(j.rules) > 0 {
+		var fns []func([]byte) []byte
+		for _, le := range j.rules {
+			fns = append(fns, le.moveRule)
+		}
+		t = moveX14Validations(t, fns)
+	}
 	if j.area == nil {
 		return emptyExtLst.ReplaceAll(x14CondsExt.ReplaceAll(t, nil), nil)
 	}

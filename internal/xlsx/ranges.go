@@ -1254,7 +1254,9 @@ func (e *Editor) MoveRange(from string, src grid.Range, to string, at grid.Range
 			return res, err
 		}
 	}
-	e.patches.rangeRewrites = append(e.patches.rangeRewrites, func(f string) string { return formula.MoveRefs(f, "", "", m) })
+	moved := func(f string) string { return formula.MoveRefs(f, "", "", m) }
+	e.patches.rangeRewrites = append(e.patches.rangeRewrites, moved)
+	e.follow(followStep{refs: moved, cells: moved, moved: true})
 	for home, sec := range e.patches.conds {
 		sec.formulas(func(f string) string { return formula.MoveRefs(f, home, home, m) })
 	}

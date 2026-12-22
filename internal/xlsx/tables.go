@@ -48,33 +48,85 @@ type tableNow struct {
 }
 
 // formulaNow brings a formula of the table's part (a calculated column's),
-// which is written for its first data row, to where the table is now.
+// which is written for its first data row, to where the table is now: the
+// formula most of its rows have by now. One row alone may not have it: in a
+// running balance (N(C3)+B4) the row under one put in still reads the row
+// it read before, and the row under one deleted reads #REF!, while the
+// column goes on as it was, as in Excel.
 func (t tableNow) formulaNow(f string) string {
 	if len(t.rewrites) == 0 || !formula.HasRefs(f) {
 		return f
 	}
-	first := t.was.ref.R1 + t.was.headers
-	// A cell of the row, for a range of one could grow; any that stayed.
-	where := func(r int) (sheet string, at grid.Range, ok bool) {
+	first, last := t.was.ref.R1+t.was.headers, t.was.ref.R2-t.was.totals
+	head := t.ref.R1 + t.headers
+	// What a row's formula has become, written for the first data row.
+	at := func(r int) (string, bool) {
+		var sheet string
+		var now grid.Range
+		ok := false
+		// A cell of the row, for a range of one could grow; any that stayed.
 		for c := t.was.ref.C1; c <= t.was.ref.C2 && !ok; c++ {
-			sheet, at, ok = locate(t.was.sheet, grid.Range{R1: r, C1: c, R2: r, C2: c}, t.rewrites)
+			sheet, now, ok = locate(t.was.sheet, grid.Range{R1: r, C1: c, R2: r, C2: c}, t.rewrites)
 		}
-		return sheet, at, ok
-	}
-	for r := first; r <= t.was.ref.R2-t.was.totals; r++ {
-		sheet, at, ok := where(r)
 		if !ok {
-			continue // deleted: the next row has the same formula
+			return "", false // deleted
 		}
-		had := formula.OnSheet(formula.Shift(f, r-first, 0), t.was.sheet)
-		now := had
+		g := formula.OnSheet(formula.Shift(f, r-first, 0), t.was.sheet)
 		for _, fn := range t.rewrites {
-			now = fn(now)
+			g = fn(g)
 		}
-		if now == had && at.R1 == r && t.ref.R1+t.headers == first {
+		return formula.Shift(formula.OffSheet(g, sheet), head-now.R1, 0), true
+	}
+	same := formula.OffSheet(formula.OnSheet(f, t.was.sheet), t.was.sheet)
+	as := func(g string) string {
+		if g == same {
 			return f
 		}
-		return formula.Shift(formula.OffSheet(now, sheet), t.ref.R1+t.headers-at.R1, 0)
+		return g
+	}
+	mid := (first + last) / 2
+	a, okA := at(first)
+	b, okB := at(mid)
+	c, okC := at(last)
+	if okA && okB && okC && a == b && b == c && last-first >= 2 {
+		return as(a)
+	}
+	// Those at its start, its middle and its end, and where it would go on.
+	var rows []int
+	for _, from := range []int{first, max(first, mid-5), last - 9} {
+		for r := max(first, from); r < from+10 && r <= last; r++ {
+			if len(rows) == 0 || r > rows[len(rows)-1] {
+				rows = append(rows, r)
+			}
+		}
+	}
+	for r := last + 1; r <= last+3; r++ {
+		rows = append(rows, r)
+	}
+	lost := strings.Count(f, "#REF!")
+	votes := map[string]int{}
+	best, broken := "", ""
+	for _, r := range rows {
+		g, ok := at(r)
+		switch {
+		case !ok:
+		case strings.Count(g, "#REF!") > lost:
+			if broken == "" {
+				broken = g
+			}
+		default:
+			// Of two as common, the one the later rows have: rows are added
+			// after those.
+			if votes[g]++; votes[g] >= votes[best] {
+				best = g
+			}
+		}
+	}
+	switch {
+	case best != "":
+		return as(best)
+	case broken != "":
+		return as(broken)
 	}
 	return f
 }
@@ -201,9 +253,11 @@ func (e *Editor) ExtendTable(sheet string, body grid.Range, n int) {
 		e.warnings = append(e.warnings, "could not give the new rows their table's look: "+err.Error())
 	}
 	e.touchHanded(sheet, grid.Range{R1: body.R2 + 1, C1: body.C1, R2: body.R2 + n, C2: body.C2})
-	e.patches.rangeRewrites = append(e.patches.rangeRewrites, func(f string) string {
+	extended := func(f string) string {
 		return formula.ExtendRangesIn(f, "", sheet, body.R2, body.R2+n, body.C1, body.C2)
-	})
+	}
+	e.patches.rangeRewrites = append(e.patches.rangeRewrites, extended)
+	e.follow(followStep{refs: extended, cells: func(f string) string { return f }})
 	// Formulas reading a column of the table whole take in the new rows,
 	// as Excel's references to a table's columns do.
 	if all, err := e.formulasNow(); err == nil {

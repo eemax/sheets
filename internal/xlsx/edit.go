@@ -149,6 +149,7 @@ func OpenEditor(path string, create bool) (*Editor, error) {
 		if e.f, err = e.openExcelize(data); err != nil {
 			return nil, fmt.Errorf("%s: %w", path, err)
 		}
+		e.startFollowing()
 		for _, name := range slices.Sorted(maps.Keys(e.layouts)) {
 			l := e.layouts[name]
 			e.hasDrawings[name] = l.drawing
