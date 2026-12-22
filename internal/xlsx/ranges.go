@@ -862,6 +862,7 @@ func (e *Editor) CopyRange(from string, src grid.Range, to string, at grid.Range
 		return RangeResult{}, err
 	}
 	rows, cols := src.C1 == 1 && src.C2 == grid.MaxCols, src.R1 == 1 && src.R2 == grid.MaxRows
+	given := src
 	src = e.stretch(from, src)
 	// Whole rows onto whole rows fill as many as they are given, over the
 	// columns in use; whole columns the same.
@@ -998,6 +999,13 @@ func (e *Editor) CopyRange(from string, src grid.Range, to string, at grid.Range
 			}
 		}
 	}
+	if what.contents && what.formats {
+		notes, err := e.carryLines(from, given, to, targets, false)
+		if err != nil {
+			return res, err
+		}
+		res.Notes = append(res.Notes, notes...)
+	}
 	all := targets[0]
 	for _, d := range targets[1:] {
 		all = all.Union(d)
@@ -1125,6 +1133,7 @@ func (e *Editor) MoveRange(from string, src grid.Range, to string, at grid.Range
 	if err != nil {
 		return RangeResult{}, err
 	}
+	given := src
 	src = e.stretch(from, src)
 	res := RangeResult{From: grid.FormatRef(from, src)}
 	if !(at.Rows() == 1 && at.Cols() == 1 || at.Rows() == src.Rows() && at.Cols() == src.Cols()) {
@@ -1405,6 +1414,11 @@ func (e *Editor) MoveRange(from string, src grid.Range, to string, at grid.Range
 		}
 	}
 
+	notes, err := e.carryLines(from, given, to, []grid.Range{dst}, true)
+	if err != nil {
+		return res, err
+	}
+	res.Notes = append(res.Notes, notes...)
 	if rewritten > 0 {
 		res.Notes = append(res.Notes, fmt.Sprintf("%s elsewhere now %s the cells where they went", countOf(rewritten, "formula"), map[bool]string{true: "reads", false: "read"}[rewritten == 1]))
 	}

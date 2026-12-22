@@ -17,6 +17,8 @@ type readResult struct {
 	Columns []string  `json:"columns"`
 	Rows    []readRow `json:"rows"`
 	Next    string    `json:"next,omitempty"`
+	// Groups are the groups of rows and columns the range takes in.
+	Groups []groupInfo `json:"groups,omitempty"`
 }
 
 type readRow struct {
@@ -106,7 +108,7 @@ func (a *app) read(file string, wb *grid.Workbook, s *grid.Sheet, rg grid.Range,
 
 	switch o.format {
 	case "json":
-		res := readResult{Sheet: s.Name, Range: shown.String(), Next: next}
+		res := readResult{Sheet: s.Name, Range: shown.String(), Next: next, Groups: groupsOf(s, shown)}
 		for c := shown.C1; c <= shown.C2; c++ {
 			res.Columns = append(res.Columns, grid.ColName(c))
 		}
@@ -149,6 +151,9 @@ func (a *app) read(file string, wb *grid.Workbook, s *grid.Sheet, rg grid.Range,
 	head := grid.FormatRef(s.Name, shown)
 	if shown != rg {
 		head += fmt.Sprintf(" (of %s)", rg.String())
+	}
+	if g := hiddenAndGrouped(nil, nil, groupsOf(s, shown)); len(g) > 0 {
+		head += " · " + strings.Join(g, " · ")
 	}
 	a.printf("%s\n", head)
 	a.printGrid(wb, s, shown, o.formulas, width)

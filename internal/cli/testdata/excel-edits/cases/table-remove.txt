@@ -1,0 +1,6 @@
+# A table made a range again: formulas naming it read its cells.
+book: internal/cli/testdata/excel-edits/books/tables.xlsx
+show: tables
+excel: set t to worksheet "T" of wb
+excel: convert to range (list object 1 of t)
+sheets: ["table", "remove", "BOOK", "Sales"]

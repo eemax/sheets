@@ -1,0 +1,7 @@
+# Columns grouped, and some of them again.
+book: internal/cli/testdata/excel-edits/books/groups.xlsx
+excel: set g to worksheet "G" of wb
+excel: group (range "B:E" of g)
+excel: group (range "C:D" of g)
+sheets: ["cols", "group", "BOOK", "G!B:E"]
+sheets: ["cols", "group", "BOOK", "G!C:D"]

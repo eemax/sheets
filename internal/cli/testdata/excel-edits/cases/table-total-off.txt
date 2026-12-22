@@ -1,0 +1,6 @@
+# A total row taken away.
+book: internal/cli/testdata/excel-edits/books/tables.xlsx
+show: tables
+excel: set u to worksheet "U" of wb
+excel: set total of list object 1 of u to false
+sheets: ["table", "total", "BOOK", "Cost", "--off"]

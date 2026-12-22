@@ -1,0 +1,10 @@
+# Rows sorted whose groups are summed up above.
+book: internal/cli/testdata/excel-edits/books/groups.xlsx
+excel: set g to worksheet "G" of wb
+excel: set summary row of outline object of g to summary above
+excel: group (range "4:5" of g)
+excel: group (range "7:8" of g)
+excel: sort (range "A3:F9" of g) key1 (range "B3" of g) order1 sort descending header header no
+sheets: ["rows", "group", "BOOK", "G!4:5", "--summary", "above"]
+sheets: ["rows", "group", "BOOK", "G!7:8"]
+sheets: ["sort", "BOOK", "G!A3:F9", "B:desc"]

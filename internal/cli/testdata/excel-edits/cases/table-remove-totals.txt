@@ -1,0 +1,6 @@
+# A table with a total row made a range again.
+book: internal/cli/testdata/excel-edits/books/tables.xlsx
+show: tables
+excel: set u to worksheet "U" of wb
+excel: convert to range (list object 1 of u)
+sheets: ["table", "remove", "BOOK", "Cost"]

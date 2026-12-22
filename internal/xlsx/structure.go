@@ -61,6 +61,9 @@ func (e *Editor) InsertRows(sheet string, at, n int) error {
 		return r
 	})
 	e.recordOp(LineOp{Sheet: sheet, At: at, N: n})
+	if err := e.levelLines(sheet, false, at, n); err != nil {
+		return err
+	}
 	if err := e.lookRows(sheet, at-1, at, n, 0, 0); err != nil {
 		return err
 	}
@@ -75,8 +78,17 @@ func (e *Editor) DeleteRows(sheet string, from, to int) error {
 	if err := e.cutsArray(sheet, false, from, to); err != nil {
 		return err
 	}
+	mark, err := e.markAmong(sheet, false, from, to)
+	if err != nil {
+		return err
+	}
 	if err := e.deleteLines(sheet, false, from, to); err != nil {
 		return err
+	}
+	if mark {
+		if err := e.passMark(sheet, false, from); err != nil {
+			return err
+		}
 	}
 	if err := e.movePanes(sheet, false, from, to, false); err != nil {
 		return err
@@ -138,7 +150,10 @@ func (e *Editor) InsertCols(sheet string, at, n int) error {
 	if err := e.tableLines(sheet, at, n, tables); err != nil {
 		return err
 	}
-	return e.lookCols(sheet, at, n)
+	if err := e.lookCols(sheet, at, n); err != nil {
+		return err
+	}
+	return e.levelLines(sheet, true, at, n)
 }
 
 // DeleteCols deletes columns from..to (inclusive).
@@ -155,8 +170,17 @@ func (e *Editor) DeleteCols(sheet string, from, to int) error {
 			return err
 		}
 	}
+	mark, err := e.markAmong(sheet, true, from, to)
+	if err != nil {
+		return err
+	}
 	if err := e.deleteLines(sheet, true, from, to); err != nil {
 		return err
+	}
+	if mark {
+		if err := e.passMark(sheet, true, from); err != nil {
+			return err
+		}
 	}
 	if err := e.movePanes(sheet, true, from, to, false); err != nil {
 		return err

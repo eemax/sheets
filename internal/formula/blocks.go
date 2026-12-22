@@ -24,13 +24,33 @@ func DeleteCells(f, home, target string, r1, r2, from, to int) string {
 	return inRows(f, home, target, r1, r2, func(ref string) string { return DeleteLines(ref, target, target, true, from, to) })
 }
 
+// InsertCellsDown rewrites a formula for n rows of cells put in before row at,
+// in columns c1..c2 of sheet target: the cells below move down.
+func InsertCellsDown(f, home, target string, c1, c2, at, n int) string {
+	return inCols(f, home, target, c1, c2, func(ref string) string { return InsertLines(ref, target, target, false, at, n) })
+}
+
+// DeleteCellsUp rewrites a formula for the cells of rows from..to taken out of
+// columns c1..c2 of sheet target: the cells below move up.
+func DeleteCellsUp(f, home, target string, c1, c2, from, to int) string {
+	return inCols(f, home, target, c1, c2, func(ref string) string { return DeleteLines(ref, target, target, false, from, to) })
+}
+
 // inRows runs fn over the references to sheet target wholly within rows
 // r1..r2, each as its own text without the sheet.
 func inRows(f, home, target string, r1, r2 int, fn func(ref string) string) string {
+	return inBand(f, home, target, func(p part) bool { return p.kind == cellRef && p.row >= r1 && p.row <= r2 }, fn)
+}
+
+// inCols is inRows, for columns c1..c2.
+func inCols(f, home, target string, c1, c2 int, fn func(ref string) string) string {
+	return inBand(f, home, target, func(p part) bool { return p.kind == cellRef && p.col >= c1 && p.col <= c2 }, fn)
+}
+
+func inBand(f, home, target string, within func(part) bool, fn func(ref string) string) string {
 	ps := tokenize(f)
 	var out strings.Builder
 	changed := false
-	within := func(p part) bool { return p.kind == cellRef && p.row >= r1 && p.row <= r2 }
 	for i := 0; i < len(ps); i++ {
 		p := ps[i]
 		if !p.isRef {

@@ -1,0 +1,11 @@
+# Columns deleted in a group, and what sums up a folded one.
+book: internal/cli/testdata/excel-edits/books/groups.xlsx
+excel: set g to worksheet "G" of wb
+excel: group (range "B:E" of g)
+excel: delete range (range "C:C" of g) shift shift to left
+excel: show levels (outline object of g) column levels 1
+excel: delete range (range "E:E" of g) shift shift to left
+sheets: ["cols", "group", "BOOK", "G!B:E"]
+sheets: ["cols", "delete", "BOOK", "G!C"]
+sheets: ["cols", "fold", "BOOK", "G!B:D"]
+sheets: ["cols", "delete", "BOOK", "G!E"]

@@ -1,0 +1,11 @@
+# Rows deleted in a group, and the row that sums up a folded one.
+book: internal/cli/testdata/excel-edits/books/groups.xlsx
+excel: set g to worksheet "G" of wb
+excel: group (range "3:8" of g)
+excel: delete range (range "4:5" of g) shift shift up
+excel: show levels (outline object of g) row levels 1
+excel: delete range (range "7:7" of g) shift shift up
+sheets: ["rows", "group", "BOOK", "G!3:8"]
+sheets: ["rows", "delete", "BOOK", "G!4:5"]
+sheets: ["rows", "fold", "BOOK", "G!3:6"]
+sheets: ["rows", "delete", "BOOK", "G!7"]

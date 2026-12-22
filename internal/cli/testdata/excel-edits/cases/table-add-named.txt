@@ -1,0 +1,7 @@
+# A table made, named and restyled.
+book: internal/cli/testdata/excel-edits/books/bare.xlsx
+show: tables
+excel: make new list object at s with properties {range object:range "A1:E5" of s}
+excel: set name of list object 1 of s to "Orders"
+excel: set table style of list object 1 of s to "TableStyleLight9"
+sheets: ["table", "add", "BOOK", "Data!A1:E5", "--name", "Orders", "--style", "TableStyleLight9"]

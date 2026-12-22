@@ -392,3 +392,39 @@ func (a *Auto) NameUses(name, sheet string) (uses []NameUse, err error) {
 	err = a.on(func(e *Editor) error { uses, err = e.NameUses(name, sheet); return err })
 	return
 }
+func (a *Auto) AddTable(sheet string, r grid.Range, o TableOptions) (res TableChange, err error) {
+	err = a.on(func(e *Editor) error { res, err = e.AddTable(sheet, r, o); return err })
+	return
+}
+func (a *Auto) ResizeTable(table string, r grid.Range) (res TableChange, err error) {
+	err = a.on(func(e *Editor) error { res, err = e.ResizeTable(table, r); return err })
+	return
+}
+func (a *Auto) RenameTable(table, to string) (res TableChange, err error) {
+	err = a.on(func(e *Editor) error { res, err = e.RenameTable(table, to); return err })
+	return
+}
+func (a *Auto) SetTotals(table string, on bool, fns []ColumnTotal) (res TableChange, err error) {
+	err = a.on(func(e *Editor) error { res, err = e.SetTotals(table, on, fns); return err })
+	return
+}
+func (a *Auto) SetTableStyle(table, style string) (res TableChange, err error) {
+	err = a.on(func(e *Editor) error { res, err = e.SetTableStyle(table, style); return err })
+	return
+}
+func (a *Auto) RemoveTable(table string) (res TableChange, err error) {
+	err = a.on(func(e *Editor) error { res, err = e.RemoveTable(table); return err })
+	return
+}
+func (a *Auto) Group(sheet string, cols bool, from, to int, before *bool) (res GroupResult, err error) {
+	err = a.on(func(e *Editor) error { res, err = e.Group(sheet, cols, from, to, before); return err })
+	return
+}
+func (a *Auto) Ungroup(sheet string, cols bool, from, to int) (res GroupResult, err error) {
+	err = a.on(func(e *Editor) error { res, err = e.Ungroup(sheet, cols, from, to); return err })
+	return
+}
+func (a *Auto) Fold(sheet string, cols bool, from, to int, fold bool) (res GroupResult, err error) {
+	err = a.on(func(e *Editor) error { res, err = e.Fold(sheet, cols, from, to, fold); return err })
+	return
+}

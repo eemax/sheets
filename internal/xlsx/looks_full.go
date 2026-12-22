@@ -59,7 +59,7 @@ func (e *Editor) then(sheet string, row, col int) (*grid.Sheet, int, int, bool) 
 		case op.Gone:
 			return nil, 0, 0, false
 		}
-		if op.R2 > 0 && (row < op.R1 || row > op.R2) {
+		if op.R2 > 0 && (row < op.R1 || row > op.R2) || op.C2 > 0 && (col < op.C1 || col > op.C2) {
 			continue
 		}
 		at := &row

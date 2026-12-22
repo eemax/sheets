@@ -1,0 +1,11 @@
+# Rows sorted whose groups nest: each goes with the line that sums it up.
+book: internal/cli/testdata/excel-edits/books/groups.xlsx
+excel: set g to worksheet "G" of wb
+excel: group (range "3:7" of g)
+excel: group (range "3:4" of g)
+excel: group (range "9:10" of g)
+excel: sort (range "A3:F12" of g) key1 (range "B3" of g) order1 sort descending header header no
+sheets: ["rows", "group", "BOOK", "G!3:7"]
+sheets: ["rows", "group", "BOOK", "G!3:4"]
+sheets: ["rows", "group", "BOOK", "G!9:10"]
+sheets: ["sort", "BOOK", "G!A3:F12", "B:desc"]

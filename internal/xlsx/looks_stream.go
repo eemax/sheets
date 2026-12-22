@@ -22,6 +22,15 @@ type rowSpec struct {
 	// c1, c2: only these columns (a table's), without the row's height.
 	// 0: the whole row.
 	c1, c2 int
+	level  int // how deep in groups a row inserted is (see outline.go)
+}
+
+// levelAttr is a new row's level, as its attribute.
+func (sp *rowSpec) levelAttr() string {
+	if sp.level == 0 {
+		return ""
+	}
+	return ` outlineLevel="` + strconv.Itoa(sp.level) + `"`
 }
 
 func (s *StreamEditor) spec(sheet string, row int) *rowSpec {
@@ -66,6 +75,27 @@ func (s *StreamEditor) between(sheet string, up, down int) (*rowSpec, bool) {
 		out.with = append(out.with, r)
 	}
 	return out, true
+}
+
+// levelAt is a row's level in the sheet's groups as it is now, and folded
+// tells whether a row of from..to is marked as summing up a folded one.
+func (s *StreamEditor) levelAt(sheet string, row int) int {
+	if sp := s.spec(sheet, row); sp != nil && sp.c2 == 0 {
+		return sp.level
+	}
+	if r, ok := s.rowThen(sheet, row); ok && r > 0 {
+		return s.wb.Sheet(sheet).Outline.LevelOf(false, r)
+	}
+	return 0
+}
+
+func (s *StreamEditor) folded(sheet string, from, to int) bool {
+	for _, r := range s.wb.Sheet(sheet).Outline.FoldedRows {
+		if now, ok := s.rowNow(sheet, r); ok && now >= from && now <= to {
+			return true
+		}
+	}
+	return false
 }
 
 // moveSpecs moves the rows' looks past a change of rows.

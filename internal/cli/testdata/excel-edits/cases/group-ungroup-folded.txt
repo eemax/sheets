@@ -1,0 +1,8 @@
+# A folded group ungrouped: its rows stay hidden.
+book: internal/cli/testdata/excel-edits/books/groups.xlsx
+excel: set g to worksheet "G" of wb
+excel: group (range "3:8" of g)
+excel: show levels (outline object of g) row levels 1
+excel: ungroup (range "3:8" of g)
+sheets: ["rows", "group", "BOOK", "G!3:8", "--fold"]
+sheets: ["rows", "ungroup", "BOOK", "G!3:8"]

@@ -1,0 +1,359 @@
+package xlsx
+
+import (
+	"fmt"
+	"reflect"
+	"strings"
+
+	"github.com/eemax/sheets/internal/formula"
+	"github.com/eemax/sheets/internal/grid"
+)
+
+// Cells put in or taken out in a table's columns alone, for its total row and
+// a header row it gets: what stands below moves down or up, what stands beside
+// it stays, as Excel does. The sideways twin of shiftCells.
+
+// band is columns c1..c2 of a sheet, from row at on.
+type band struct {
+	sheet      string
+	c1, c2, at int
+	own        string // the table whose cells they are, "" for none
+}
+
+func (b band) area() grid.Range {
+	return grid.Range{R1: b.at, C1: b.c1, R2: grid.MaxRows, C2: b.c2}
+}
+
+// checkBand refuses a move of the cells of a band that cannot be made as
+// Excel would, before anything is changed. what says why they move.
+func (e *Editor) checkBand(b band, what string) error {
+	area := b.area()
+	refuse := func(why string, args ...any) error {
+		return fmt.Errorf("%s moves the cells below it, in columns %s:%s, and %s; nothing was changed", what, grid.ColName(b.c1), grid.ColName(b.c2), fmt.Sprintf(why, args...))
+	}
+	crosses := func(r grid.Range) bool { return !r.Intersect(area).Empty() && !within([]grid.Range{r}, area) }
+	for _, o := range e.tablesOn(b.sheet) {
+		if o.name != b.own && crosses(o.ref) {
+			return refuse("part of Excel table %s stands there", o)
+		}
+	}
+	ms, err := e.f.GetMergeCells(b.sheet)
+	if err != nil {
+		return err
+	}
+	for _, m := range ms {
+		if r, err := grid.ParseRange(m.GetStartAxis() + ":" + m.GetEndAxis()); err == nil && crosses(r) {
+			return refuse("%s is merged across them (unmerge it first: sheets style %s unmerge)", r, cliRange(b.sheet, r))
+		}
+	}
+	for _, r := range e.arraysOn(b.sheet) {
+		if !r.Intersect(area).Empty() {
+			return refuse("%s holds an array formula (entered with Ctrl+Shift+Enter)", r)
+		}
+	}
+	spills := e.spillsOn(b.sheet)
+	for _, a := range inOrder(spills) {
+		if r := spills[a]; !r.Intersect(area).Empty() {
+			return refuse("the dynamic array formula in %s fills %s", grid.CellName(a[0], a[1]), r)
+		}
+	}
+	if s := e.wb.Sheet(b.sheet); s != nil && s.Filter.R1 > 0 && !e.patches.noFilter[b.sheet] && !s.Filter.Intersect(area).Empty() {
+		return refuse("the sheet's filter is over %s", s.Filter)
+	}
+	// A rule over cells that move and cells that stay is split, which is
+	// right only when nothing it says depends on where a cell stands.
+	rule := func(sqref string) (grid.Range, bool) {
+		for _, r := range sqrefRanges(sqref) {
+			if !r.Intersect(area).Empty() && (r.C1 < b.c1 || r.C2 > b.c2) {
+				return r, true
+			}
+		}
+		return grid.Range{}, false
+	}
+	const why = "%s over %s covers cells beside them too, and its formula reads cells by their address: it cannot hold for both"
+	if sec := e.patches.conds[b.sheet]; sec != nil {
+		sec.each(func(el []byte) []byte {
+			withSqref(el, func(sq string) string {
+				if r, ok := rule(sq); ok && err == nil && refersTo(el) {
+					err = refuse(why, "a conditional format", r)
+				}
+				return sq
+			})
+			return el
+		})
+	}
+	for _, rec := range e.Records() {
+		if rec.Kind == "cond" && strings.EqualFold(rec.Sheet, b.sheet) && err == nil {
+			if r, ok := rule(rec.Range().String()); ok {
+				err = refuse("a conditional format over %s, which sheets keeps through fmt, covers cells beside them too (remove it with sheets cond --clear, and add it again after)", r)
+			}
+		}
+	}
+	dvs, dverr := e.f.GetDataValidations(b.sheet)
+	if dverr != nil {
+		return dverr
+	}
+	for _, dv := range dvs {
+		if r, ok := rule(dv.Sqref); ok && err == nil && (formula.HasRelativeRefs(unescapeXML(dv.Formula1)) || formula.HasRelativeRefs(unescapeXML(dv.Formula2))) {
+			err = refuse(why, "a validation", r)
+		}
+	}
+	if err != nil {
+		return err
+	}
+	if part, rerr := e.sheetPart(b.sheet); rerr == nil {
+		for _, el := range x14DvEl.FindAll(part, -1) {
+			withSqref(el, func(sq string) string {
+				if r, ok := rule(sq); ok && err == nil {
+					err = refuse(why, "a validation", r)
+				}
+				return sq
+			})
+		}
+	}
+	return err
+}
+
+// shiftBand puts a row of cells in at the band's first row (n 1), or takes
+// that row of cells out (n -1), with all that refers to them.
+func (e *Editor) shiftBand(b band, n int) error {
+	rewrite := func(f, home string) string { return formula.InsertCellsDown(f, home, b.sheet, b.c1, b.c2, b.at, 1) }
+	if n < 0 {
+		rewrite = func(f, home string) string { return formula.DeleteCellsUp(f, home, b.sheet, b.c1, b.c2, b.at, b.at) }
+	}
+	// Rules reaching past the columns first part into what moves and what
+	// stays.
+	split := func(sq string) string {
+		var out []string
+		for _, part := range strings.Fields(sq) {
+			r, err := grid.ParseRange(strings.ReplaceAll(part, "$", ""))
+			if err != nil || r.R2 < b.at || r.C2 < b.c1 || r.C1 > b.c2 || r.C1 >= b.c1 && r.C2 <= b.c2 {
+				out = append(out, part)
+				continue
+			}
+			if r.C1 < b.c1 {
+				out = append(out, grid.Range{R1: r.R1, C1: r.C1, R2: r.R2, C2: b.c1 - 1}.String())
+			}
+			out = append(out, grid.Range{R1: r.R1, C1: max(r.C1, b.c1), R2: r.R2, C2: min(r.C2, b.c2)}.String())
+			if r.C2 > b.c2 {
+				out = append(out, grid.Range{R1: r.R1, C1: b.c2 + 1, R2: r.R2, C2: r.C2}.String())
+			}
+		}
+		return strings.Join(out, " ")
+	}
+	if err := e.splitRules(b.sheet, split); err != nil {
+		return err
+	}
+	ms, err := e.f.GetMergeCells(b.sheet)
+	if err != nil {
+		return err
+	}
+	var merged []grid.Range
+	for _, m := range ms {
+		if r, err := grid.ParseRange(m.GetStartAxis() + ":" + m.GetEndAxis()); err == nil && within([]grid.Range{r}, b.area()) {
+			merged = append(merged, r)
+			if err := e.f.UnmergeCell(b.sheet, m.GetStartAxis(), m.GetEndAxis()); err != nil {
+				return err
+			}
+		}
+	}
+	err = e.relines(b.sheet, false, nil, rewrite,
+		func(rg grid.Range) bool {
+			if rg.C1 > b.c2 || rg.C2 < b.c1 {
+				return false
+			}
+			if rg.C1 < b.c1 || rg.C2 > b.c2 {
+				return rg.R2 >= b.at // it stays, and cells it reads come or go
+			}
+			return rg.R1 < b.at && b.at <= rg.R2 || n < 0 && rg.R1 <= b.at && b.at <= rg.R2
+		},
+		func(r, c int) (int, int, bool) {
+			switch {
+			case c < b.c1 || c > b.c2 || r < b.at:
+			case n > 0:
+				r++
+			case r == b.at:
+				return 0, 0, false
+			default:
+				r--
+			}
+			return r, c, true
+		},
+		func() error { return e.slideBand(b, n) })
+	if err != nil {
+		return err
+	}
+	for _, r := range merged {
+		if n < 0 && r.R1 <= b.at {
+			if r.R2--; r.R1 == r.R2 && r.C1 == r.C2 || r.R2 < r.R1 {
+				continue
+			}
+		} else {
+			r.R1, r.R2 = r.R1+n, r.R2+n
+		}
+		if err := e.f.MergeCell(b.sheet, grid.CellName(r.R1, r.C1), grid.CellName(r.R2, r.C2)); err != nil {
+			return err
+		}
+	}
+	e.dropMerges()
+	e.shiftExtent(b.sheet, func(r grid.Range) grid.Range {
+		if n > 0 {
+			r.R2++
+		}
+		return r
+	})
+	e.recordOp(LineOp{Sheet: b.sheet, At: b.at, N: n, C1: b.c1, C2: b.c2})
+	return nil
+}
+
+// splitRules rewrites what conditional formats, validations and recorded
+// styling of a sheet cover.
+func (e *Editor) splitRules(sheet string, split func(string) string) error {
+	splitEl := func(el []byte) []byte { return withSqref(el, split) }
+	if sec := e.patches.conds[sheet]; sec != nil {
+		sec.each(splitEl)
+	}
+	e.x14Rule(func(home string) func([]byte) []byte {
+		if !strings.EqualFold(home, sheet) {
+			return nil
+		}
+		return splitEl
+	})
+	held, err := e.holdValidations(sheet)
+	if err != nil {
+		return err
+	}
+	for _, dv := range held {
+		dv.Sqref = split(dv.Sqref)
+	}
+	if err := held.putBack(e, sheet, stay(func(f string) string { return f })); err != nil {
+		return err
+	}
+	for _, rec := range e.Records() {
+		if rec.Kind != "style" || !strings.EqualFold(rec.Sheet, sheet) {
+			continue
+		}
+		var areas []grid.Range
+		for _, a := range rec.Areas {
+			areas = append(areas, sqrefRanges(split(a.String()))...)
+		}
+		if len(areas) != len(rec.Areas) {
+			if err := setAreas(e.f, rec, areas); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// slideBand moves the cells themselves, whole, and the links on them (see
+// slide).
+func (e *Editor) slideBand(b band, n int) error {
+	ws, err := e.worksheet(b.sheet)
+	if err != nil {
+		return err
+	}
+	list := func() reflect.Value { return ws.FieldByName("SheetData").FieldByName("Row") }
+	at := map[int]int{} // row number → place in the list
+	last := 0
+	index := func() {
+		for i := range list().Len() {
+			r := int(list().Index(i).FieldByName("R").Int())
+			at[r] = i
+			if r > last && list().Index(i).FieldByName("C").Len() >= b.c1 {
+				last = r
+			}
+		}
+	}
+	index()
+	// cell is the cell as held, its row's look its own; invalid for none.
+	cell := func(row, col int) (reflect.Value, bool) {
+		i, ok := at[row]
+		if !ok {
+			return reflect.Value{}, false
+		}
+		cells := list().Index(i).FieldByName("C")
+		if col > cells.Len() {
+			return reflect.Value{}, false
+		}
+		return cells.Index(col - 1), true
+	}
+	whole := func(row int) int {
+		if i, ok := at[row]; ok {
+			return int(list().Index(i).FieldByName("S").Int())
+		}
+		return 0
+	}
+	put := func(from, to int) error {
+		for col := b.c1; col <= b.c2; col++ {
+			src, has := cell(from, col)
+			if _, ok := cell(to, col); !ok {
+				if !has {
+					continue
+				}
+				if err := e.f.SetCellDefault(b.sheet, grid.CellName(to, col), ""); err != nil {
+					return err
+				}
+				index()
+				src, has = cell(from, col)
+			}
+			dst, _ := cell(to, col)
+			c := reflect.New(dst.Type()).Elem()
+			style := whole(from)
+			if has {
+				c.Set(src)
+				if s := int(src.FieldByName("S").Int()); s != 0 {
+					style = s
+				}
+			}
+			if style == 0 && whole(to) != 0 {
+				style = e.xfsNow().plain()
+			}
+			if style != 0 && c.FieldByName("S").Int() == 0 {
+				c.FieldByName("S").SetInt(int64(style))
+			}
+			c.FieldByName("R").SetString(grid.CellName(to, col))
+			dst.Set(c)
+		}
+		return nil
+	}
+	if n > 0 {
+		for r := last; r >= b.at; r-- {
+			if err := put(r, r+1); err != nil {
+				return err
+			}
+		}
+		if err := put(0, b.at); err != nil { // row 0 holds nothing
+			return err
+		}
+	} else {
+		for r := b.at; r <= last; r++ {
+			if err := put(r+1, r); err != nil {
+				return err
+			}
+		}
+	}
+	links := ws.FieldByName("Hyperlinks")
+	if links.IsNil() {
+		return nil
+	}
+	refs := links.Elem().FieldByName("Hyperlink")
+	kept := reflect.MakeSlice(refs.Type(), 0, refs.Len())
+	for i := range refs.Len() {
+		ref := refs.Index(i).FieldByName("Ref")
+		text := formula.InsertCellsDown(ref.String(), b.sheet, b.sheet, b.c1, b.c2, b.at, 1)
+		if n < 0 {
+			text = formula.DeleteCellsUp(ref.String(), b.sheet, b.sheet, b.c1, b.c2, b.at, b.at)
+		}
+		if strings.Contains(text, "#REF!") {
+			continue
+		}
+		ref.SetString(text)
+		kept = reflect.Append(kept, refs.Index(i))
+	}
+	refs.Set(kept)
+	if kept.Len() == 0 {
+		links.Set(reflect.Zero(links.Type()))
+	}
+	return nil
+}

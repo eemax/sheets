@@ -1,0 +1,9 @@
+# Part of a group ungrouped.
+book: internal/cli/testdata/excel-edits/books/groups.xlsx
+excel: set g to worksheet "G" of wb
+excel: group (range "3:8" of g)
+excel: group (range "5:6" of g)
+excel: ungroup (range "4:7" of g)
+sheets: ["rows", "group", "BOOK", "G!3:8"]
+sheets: ["rows", "group", "BOOK", "G!5:6"]
+sheets: ["rows", "ungroup", "BOOK", "G!4:7"]

@@ -1,0 +1,11 @@
+# Rows put in at both ends of a folded group summed up above.
+book: internal/cli/testdata/excel-edits/books/groups.xlsx
+excel: set g to worksheet "G" of wb
+excel: set summary row of outline object of g to summary above
+excel: group (range "3:8" of g)
+excel: show levels (outline object of g) row levels 1
+excel: insert into range (range "3:3" of g) shift shift down
+excel: insert into range (range "10:10" of g) shift shift down
+sheets: ["rows", "group", "BOOK", "G!3:8", "--fold", "--summary", "above"]
+sheets: ["rows", "insert", "BOOK", "G!3"]
+sheets: ["rows", "insert", "BOOK", "G!10"]

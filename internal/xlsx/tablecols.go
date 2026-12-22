@@ -457,45 +457,14 @@ func (e *Editor) shiftCells(t tableNow, at, n int) error {
 		}
 		return strings.Join(out, " ")
 	}
-	splitEl := func(el []byte) []byte { return withSqref(el, split) }
-	if sec := e.patches.conds[t.sheet]; sec != nil {
-		sec.each(splitEl)
-	}
-	e.x14Rule(func(home string) func([]byte) []byte {
-		if !strings.EqualFold(home, t.sheet) {
-			return nil
-		}
-		return splitEl
-	})
-	held, err := e.holdValidations(t.sheet)
-	if err != nil {
+	if err := e.splitRules(t.sheet, split); err != nil {
 		return err
-	}
-	for _, dv := range held {
-		dv.Sqref = split(dv.Sqref)
-	}
-	if err := held.putBack(e, t.sheet, stay(func(f string) string { return f })); err != nil {
-		return err
-	}
-	for _, rec := range e.Records() {
-		if rec.Kind != "style" || !strings.EqualFold(rec.Sheet, t.sheet) {
-			continue
-		}
-		var areas []grid.Range
-		for _, a := range rec.Areas {
-			areas = append(areas, sqrefRanges(split(a.String()))...)
-		}
-		if len(areas) != len(rec.Areas) {
-			if err := setAreas(e.f, rec, areas); err != nil {
-				return err
-			}
-		}
 	}
 	var ins *lineInsert
 	if n > 0 {
 		ins = &lineInsert{cols: true, at: at, n: 1, r1: r1, r2: r2}
 	}
-	err = e.relines(t.sheet, true, ins, rewrite,
+	err := e.relines(t.sheet, true, ins, rewrite,
 		func(rg grid.Range) bool {
 			if rg.R1 > r2 || rg.R2 < r1 {
 				return false

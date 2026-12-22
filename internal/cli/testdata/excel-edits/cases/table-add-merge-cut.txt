@@ -1,0 +1,6 @@
+# A table whose range cuts through merged cells.
+book: internal/cli/testdata/excel-edits/books/bare.xlsx
+show: tables
+excel: set mm to worksheet "Merged" of wb
+excel: make new list object at mm with properties {range object:range "A1:B4" of mm}
+sheets: ["table", "add", "BOOK", "Merged!A1:B4"]

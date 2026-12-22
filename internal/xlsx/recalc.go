@@ -1041,7 +1041,7 @@ func (e *Editor) stateNow() (*grid.Workbook, error) {
 		return e.calcWB, nil
 	}
 	var data []byte
-	if len(e.patches.sheetEdits) > 0 || e.patches.renameName != nil {
+	if e.patches.rewrites() {
 		pt := *e.patches
 		pt.stamp, pt.results, pt.touched = false, nil, nil
 		b, err := serialize(e.f, &pt)

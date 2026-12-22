@@ -1,0 +1,91 @@
+# What desktop Excel does with the edit of this name in cases/, recorded by
+# scripts/oracle.sh record-edits. Never edit this file by hand (docs/excel-oracle.md):
+# the sum is of everything below it.
+sum	9467090612bac673d500652b4f2f5832903eaf326b19615ed4c9d717a282c7b3
+desktop	desktop Excel for Mac; 16.118 (build 1214); macOS en_US@rg=sezzzz, separators .,, currency $; 2026-12-22
+asked	aa3e75ff3409ef35
+after
+sheet G
+A1	"r1"
+B1	1
+C1	3
+D1	4
+F1	33	plain =SUM(B3:B8)
+A2	"r2"
+B2	2
+C2	6
+D2	8
+A3	"r3"
+B3	3
+C3	9
+D3	12
+A4	"r4"
+B4	4
+C4	12
+D4	16
+A5	"r5"
+B5	5
+C5	15
+D5	20
+A6	"r6"
+B6	6
+C6	18
+D6	24
+A7	"r7"
+B7	7
+C7	21
+D7	28
+A8	"r8"
+B8	8
+C8	24
+D8	32
+A9	"r9"
+B9	9
+C9	27
+D9	36
+A10	"r10"
+B10	10
+C10	30
+D10	40
+A11	"r11"
+B11	11
+C11	33
+D11	44
+A12	"r12"
+B12	12
+C12	36
+D12	48
+A13	"r13"
+B13	13
+C13	39
+D13	52
+A14	"r14"
+B14	14
+C14	42
+D14	56
+A15	"r15"
+B15	15
+C15	45
+D15	60
+A16	"r16"
+B16	16
+C16	48
+D16	64
+A17	"r17"
+B17	17
+C17	51
+D17	68
+A18	"r18"
+B18	18
+C18	54
+D18	72
+A19	"r19"
+B19	19
+C19	57
+D19	76
+A20	"r20"
+B20	20
+C20	60
+D20	80
+cols B:D level 1 hidden
+cols E:E folded

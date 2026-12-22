@@ -116,7 +116,7 @@ func renameGroup(group string, renames map[string]string) string {
 			if plainColumn(to) {
 				return "[@" + to + "]"
 			}
-			return "[@[" + escapeColumn(to) + "]]"
+			return "[@[" + EscapeColumn(to) + "]]"
 		}
 		return group
 	case strings.HasPrefix(inner, "["):
@@ -125,7 +125,7 @@ func renameGroup(group string, renames map[string]string) string {
 		return group
 	}
 	if to, ok := renames[strings.ToLower(UnescapeColumn(inner))]; ok {
-		return "[" + escapeColumn(to) + "]"
+		return "[" + EscapeColumn(to) + "]"
 	}
 	return group
 }
@@ -144,7 +144,7 @@ func renameItems(s string, renames map[string]string) string {
 			end := bareItem(s, i)
 			item := s[i:end]
 			if to, ok := renames[strings.ToLower(UnescapeColumn(strings.TrimRight(item, " ")))]; ok {
-				item = "[" + escapeColumn(to) + "]"
+				item = "[" + EscapeColumn(to) + "]"
 			}
 			out.WriteString(item)
 			i = end
@@ -158,7 +158,7 @@ func renameItems(s string, renames map[string]string) string {
 		item := s[i:end]
 		if name := item[1 : len(item)-1]; !strings.HasPrefix(name, "#") {
 			if to, ok := renames[strings.ToLower(UnescapeColumn(name))]; ok {
-				item = "[" + escapeColumn(to) + "]"
+				item = "[" + EscapeColumn(to) + "]"
 			}
 		}
 		out.WriteString(item)
@@ -167,8 +167,9 @@ func renameItems(s string, renames map[string]string) string {
 	return out.String()
 }
 
-// Column names in structured references escape [ ] # and ' with a '.
-func escapeColumn(s string) string {
+// EscapeColumn writes a column name as formulas name it, within brackets:
+// structured references escape [ ] # and ' with a '.
+func EscapeColumn(s string) string {
 	return strings.NewReplacer("'", "''", "[", "'[", "]", "']", "#", "'#").Replace(s)
 }
 

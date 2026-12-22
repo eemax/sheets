@@ -1,0 +1,6 @@
+# A table with a total row, over an empty row.
+book: internal/cli/testdata/excel-edits/books/bare.xlsx
+show: tables
+excel: make new list object at s with properties {range object:range "A1:E5" of s}
+excel: set total of list object 1 of s to true
+sheets: ["table", "add", "BOOK", "Data!A1:E5", "--total"]

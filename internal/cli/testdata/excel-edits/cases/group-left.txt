@@ -1,0 +1,7 @@
+# Columns summed up on their left, folded.
+book: internal/cli/testdata/excel-edits/books/groups.xlsx
+excel: set g to worksheet "G" of wb
+excel: set summary column of outline object of g to summary on left
+excel: group (range "D:F" of g)
+excel: show levels (outline object of g) column levels 1
+sheets: ["cols", "group", "BOOK", "G!D:F", "--fold", "--summary", "left"]

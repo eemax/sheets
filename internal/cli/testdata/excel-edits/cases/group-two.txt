@@ -1,0 +1,9 @@
+# Two groups side by side with a row between, the first folded, then the second.
+book: internal/cli/testdata/excel-edits/books/groups.xlsx
+excel: set g to worksheet "G" of wb
+excel: group (range "3:5" of g)
+excel: group (range "7:9" of g)
+excel: set hidden of (entire row of (range "3:5" of g)) to true
+sheets: ["rows", "group", "BOOK", "G!3:5"]
+sheets: ["rows", "group", "BOOK", "G!7:9"]
+sheets: ["rows", "fold", "BOOK", "G!3:5"]

@@ -420,6 +420,10 @@ func (p *pkg) table(part string) (tablePart, bool) {
 	if err != nil {
 		return tablePart{}, false
 	}
+	return readTable(part, data)
+}
+
+func readTable(part string, data []byte) (tablePart, bool) {
 	var t struct {
 		Name        string `xml:"name,attr"`
 		DisplayName string `xml:"displayName,attr"`
@@ -499,6 +503,17 @@ func (p *pkg) worksheet(name string, sh *grid.Sheet, lay *layout, sst []string, 
 			if truthy(attr(se, "hidden")) {
 				sh.HiddenRows = grid.AddRun(sh.HiddenRows, row, row)
 			}
+			if v := attr(se, "outlineLevel"); v != "" {
+				n, _ := strconv.Atoi(v)
+				sh.Outline.Rows = grid.AddLevel(sh.Outline.Rows, row, row, n)
+			}
+			if truthy(attr(se, "collapsed")) {
+				sh.Outline.FoldedRows = append(sh.Outline.FoldedRows, row)
+			}
+
+		case "outlinePr":
+			above, left := attr(se, "summaryBelow"), attr(se, "summaryRight")
+			sh.Outline.Above, sh.Outline.Left = above != "" && !truthy(above), left != "" && !truthy(left)
 
 		case "autoFilter":
 			// The sheet's filter comes before any in custom views.
@@ -510,11 +525,22 @@ func (p *pkg) worksheet(name string, sh *grid.Sheet, lay *layout, sst []string, 
 			if s := attr(se, "style"); s != "" && s != "0" {
 				lay.styled = true
 			}
+			lo, err1 := strconv.Atoi(attr(se, "min"))
+			hi, err2 := strconv.Atoi(attr(se, "max"))
+			if err1 != nil || err2 != nil || lo < 1 || hi < lo {
+				continue
+			}
+			hi = min(hi, grid.MaxCols)
 			if truthy(attr(se, "hidden")) {
-				lo, err1 := strconv.Atoi(attr(se, "min"))
-				hi, err2 := strconv.Atoi(attr(se, "max"))
-				if err1 == nil && err2 == nil && 1 <= lo && lo <= hi {
-					sh.HiddenCols = grid.AddRun(sh.HiddenCols, lo, min(hi, grid.MaxCols))
+				sh.HiddenCols = grid.AddRun(sh.HiddenCols, lo, hi)
+			}
+			if v := attr(se, "outlineLevel"); v != "" {
+				n, _ := strconv.Atoi(v)
+				sh.Outline.Cols = grid.AddLevel(sh.Outline.Cols, lo, hi, n)
+			}
+			if truthy(attr(se, "collapsed")) {
+				for c := lo; c <= hi; c++ {
+					sh.Outline.FoldedCols = append(sh.Outline.FoldedCols, c)
 				}
 			}
 

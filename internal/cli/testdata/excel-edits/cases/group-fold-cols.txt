@@ -1,0 +1,7 @@
+# Columns folded.
+book: internal/cli/testdata/excel-edits/books/groups.xlsx
+excel: set g to worksheet "G" of wb
+excel: group (range "B:E" of g)
+excel: show levels (outline object of g) column levels 1
+sheets: ["cols", "group", "BOOK", "G!B:E"]
+sheets: ["cols", "fold", "BOOK", "G!B:E"]

@@ -1,0 +1,109 @@
+# What desktop Excel does with the edit of this name in cases/, recorded by
+# scripts/oracle.sh record-edits. Never edit this file by hand (docs/excel-oracle.md):
+# the sum is of everything below it.
+sum	cbee9464cb339ec1da2d553ce2521838357de8d929f9bf17a99d320b17068f20
+desktop	desktop Excel for Mac; 16.118 (build 1214); macOS en_US@rg=sezzzz, separators .,, currency $; 2026-12-22
+asked	7e3907f4005541f1
+after
+sheet T
+A1	"Item"
+B1	"Units"
+C1	"Price"
+D1	"Net"
+A2	"a"
+B2	3
+C2	1.5
+D2	4.5	plain =Sales[[#This Row],[Units]]*Sales[[#This Row],[Price]]
+F2	6	plain =SUM(Sales[Units])
+A3	"b"
+B3	1
+C3	2.5
+D3	2.5	plain =Sales[[#This Row],[Units]]*Sales[[#This Row],[Price]]
+F3	2	plain =Sales[[#This Row],[Units]]*2
+A4	"c"
+B4	2
+C4	3.5
+D4	7	plain =Sales[[#This Row],[Units]]*Sales[[#This Row],[Price]]
+F4	13.5	plain =SUM(Sales[[Units]:[Price]])
+F5	4	plain =ROWS(Sales[#All])
+F6	6	plain =SUM(T!B2:B4)
+A7	"below"
+F7	8	plain =COLUMNS(Sales[])+COLUMNS(Sales[#Headers])
+F8	6	plain =SUM(B2:B4)
+table Sales A1:D4 ["Item" "Units" "Price" "Net"]
+sheet T2
+A1	"Item"
+B1	"Units"
+C1	"Price"
+D1	"Net"
+A2	"a"
+B2	3
+C2	1.5
+D2	4.5	plain =Sales4[[#This Row],[Units]]*Sales4[[#This Row],[Price]]
+F2	6	plain =SUM(Sales4[Units])
+A3	"b"
+B3	1
+C3	2.5
+D3	2.5	plain =Sales4[[#This Row],[Units]]*Sales4[[#This Row],[Price]]
+F3	2	plain =Sales4[[#This Row],[Units]]*2
+A4	"c"
+B4	2
+C4	3.5
+D4	7	plain =Sales4[[#This Row],[Units]]*Sales4[[#This Row],[Price]]
+F4	13.5	plain =SUM(Sales4[[Units]:[Price]])
+F5	4	plain =ROWS(Sales4[#All])
+F6	6	plain =SUM('T2'!B2:B4)
+A7	"below"
+F7	8	plain =COLUMNS(Sales4[])+COLUMNS(Sales4[#Headers])
+F8	6	plain =SUM(B2:B4)
+table Sales4 A1:D4 ["Item" "Units" "Price" "Net"]
+sheet T3
+A1	"Item"
+B1	"Units"
+C1	"Price"
+D1	"Net"
+A2	"a"
+B2	3
+C2	1.5
+D2	4.5	plain =Sales45[[#This Row],[Units]]*Sales45[[#This Row],[Price]]
+F2	6	plain =SUM(Sales45[Units])
+A3	"b"
+B3	1
+C3	2.5
+D3	2.5	plain =Sales45[[#This Row],[Units]]*Sales45[[#This Row],[Price]]
+F3	2	plain =Sales45[[#This Row],[Units]]*2
+A4	"c"
+B4	2
+C4	3.5
+D4	7	plain =Sales45[[#This Row],[Units]]*Sales45[[#This Row],[Price]]
+F4	13.5	plain =SUM(Sales45[[Units]:[Price]])
+F5	4	plain =ROWS(Sales45[#All])
+F6	6	plain =SUM('T3'!B2:B4)
+A7	"below"
+F7	8	plain =COLUMNS(Sales45[])+COLUMNS(Sales45[#Headers])
+F8	6	plain =SUM(B2:B4)
+table Sales45 A1:D4 ["Item" "Units" "Price" "Net"]
+sheet U
+A1	"Item"
+B1	"Units"
+C1	"Tax"
+E1	4	plain =Cost[[#Totals],[Units]]
+A2	"a"
+B2	3
+C2	6	plain =Cost[[#This Row],[Units]]*2
+E2	4	plain =SUM(Cost[Units])
+A3	"b"
+B3	1
+C3	2	plain =Cost[[#This Row],[Units]]*2
+A4	"Total"
+B4	4	plain =SUBTOTAL(109,Cost[Units])
+A6	"below"
+E6	"beside"
+table Cost A1:C4 ["Item" "Units" "Tax"]
+sheet Other
+A1	6	plain =SUM(Sales[Units])
+A2	8	plain =SUM(Cost[Tax])
+in Sales: filter A1:D4, style TableStyleMedium2 rowStripes, totals [], filled ["" "" "" "Sales[[#This Row],[Units]]*Sales[[#This Row],[Price]]"]
+in Sales4: filter A1:D4, style TableStyleMedium2 rowStripes, totals [], filled ["" "" "" "Sales4[[#This Row],[Units]]*Sales4[[#This Row],[Price]]"]
+in Sales45: filter A1:D4, style TableStyleMedium2 rowStripes, totals [], filled ["" "" "" "Sales45[[#This Row],[Units]]*Sales45[[#This Row],[Price]]"]
+in Cost: filter A1:C3, style TableStyleMedium2 rowStripes, totals ["Total" "sum" ""], filled ["" "" "Cost[[#This Row],[Units]]*2"]

@@ -1,0 +1,6 @@
+# A table with a total row made smaller and larger.
+book: internal/cli/testdata/excel-edits/books/tables.xlsx
+show: tables
+excel: set u to worksheet "U" of wb
+excel: resize (list object 1 of u) range (range "A1:C3" of u)
+sheets: ["table", "resize", "BOOK", "Cost", "A1:C3"]

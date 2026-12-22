@@ -1,0 +1,11 @@
+# The copy of a sheet with a table copied in turn.
+book: internal/cli/testdata/excel-edits/books/tables.xlsx
+show: tables
+excel: set t to worksheet "T" of wb
+excel: copy worksheet t after t
+excel: set name of worksheet 2 of wb to "T2"
+excel: set v to worksheet "T2" of wb
+excel: copy worksheet v after v
+excel: set name of worksheet 3 of wb to "T3"
+sheets: ["sheet", "copy", "BOOK", "T", "T2"]
+sheets: ["sheet", "copy", "BOOK", "T2", "T3"]

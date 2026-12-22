@@ -73,6 +73,8 @@ type changeReport struct {
 	// Unlike are the cells typed or appended below a plain range that are
 	// not as Excel leaves what a person types there, by what differs.
 	Unlike []unlikeExcel `json:"unlike_excel,omitempty"`
+	// Folded are the cells written in rows or columns folded away.
+	Folded []foldedWrite `json:"folded_away,omitempty"`
 }
 
 type changeFormats struct {
@@ -234,6 +236,7 @@ type session struct {
 	did        []string
 	parts      int           // the editing sessions taken in
 	names      []xlsx.NameOp // names renamed, in order
+	outlined   bool          // a file it changed has groups of rows or columns
 }
 
 func newSession(path string) *session {
@@ -278,6 +281,9 @@ func (s *session) add(ed book.Editor) {
 	}
 	if wb := ed.Workbook(); wb != nil {
 		s.order = wb.SheetNames()
+		for _, sh := range wb.Sheets {
+			s.outlined = s.outlined || len(sh.Outline.Rows)+len(sh.Outline.Cols) > 0
+		}
 	}
 	for _, ef := range t.Effects() {
 		s.effects(ef)
@@ -399,7 +405,7 @@ func opMove(op xlsx.LineOp, p cellPos, sheet string) (cellPos, string, bool) {
 		p.sheet = strings.ToLower(op.Rename)
 		return p, op.Rename, true
 	}
-	if op.R2 > 0 && (p.row < op.R1 || p.row > op.R2) {
+	if op.R2 > 0 && (p.row < op.R1 || p.row > op.R2) || op.C2 > 0 && (p.col < op.C1 || p.col > op.C2) {
 		return p, sheet, true
 	}
 	at := &p.row
@@ -473,7 +479,7 @@ func (s *session) shiftRef(home, ref string) string {
 			sheet, renamed = op.Rename, true
 			continue
 		}
-		if op.R2 > 0 && (rg.R1 < op.R1 || rg.R2 > op.R2) {
+		if op.R2 > 0 && (rg.R1 < op.R1 || rg.R2 > op.R2) || op.C2 > 0 && (rg.C1 < op.C1 || rg.C2 > op.C2) {
 			continue // not wholly in the rows that moved
 		}
 		lo, hi, top := &rg.R1, &rg.R2, grid.MaxRows
@@ -625,6 +631,7 @@ func (s *session) report() *changeReport {
 	}
 	r.Did = s.tookIn()
 	r.Unlike = groupApart(s.apart, order)
+	r.Folded = s.foldedAway(order)
 	before, after := s.compare(r)
 	r.Formats = s.formats(order, before, after)
 	return r
@@ -1089,6 +1096,7 @@ func (a *app) printChange(r *changeReport) {
 	}
 	a.printUnlike(r.Unlike)
 	a.printFormats(r.Formats)
+	a.printFolded(r.Folded)
 	head := "change: " + plural(r.Cells, "cell") + " written"
 	if r.ValuesOnly && !r.Uncounted {
 		a.printf("%s (a CSV file holds values only)\n", head)

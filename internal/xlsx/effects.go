@@ -64,6 +64,9 @@ type LineOp struct {
 	// R1, R2: only the cells in these rows moved (a table's column added or
 	// removed); 0 for whole columns.
 	R1, R2 int
+	// C1, C2: only the cells in these columns moved (a table's total row
+	// added or removed); 0 for whole rows.
+	C1, C2 int
 	// Rename is the sheet's new name, when it was renamed; Gone, it was
 	// deleted.
 	Rename string

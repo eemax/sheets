@@ -1,0 +1,6 @@
+# A table made of one empty cell.
+book: internal/cli/testdata/excel-edits/books/bare.xlsx
+show: tables
+excel: set o to worksheet "Other" of wb
+excel: make new list object at o with properties {range object:range "D4" of o}
+sheets: ["table", "add", "BOOK", "Other!D4"]

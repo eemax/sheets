@@ -1,0 +1,7 @@
+# Grouped columns copied.
+book: internal/cli/testdata/excel-edits/books/groups.xlsx
+excel: set g to worksheet "G" of wb
+excel: group (range "B:C" of g)
+excel: copy range (range "B:C" of g) destination (range "J:K" of g)
+sheets: ["cols", "group", "BOOK", "G!B:C"]
+sheets: ["copy", "BOOK", "G!B:C", "G!J:K"]

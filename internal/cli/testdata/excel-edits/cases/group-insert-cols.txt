@@ -1,0 +1,13 @@
+# Columns put in before, within and right after a group.
+book: internal/cli/testdata/excel-edits/books/groups.xlsx
+excel: set g to worksheet "G" of wb
+excel: group (range "B:C" of g)
+excel: insert into range (range "B:B" of g) shift shift to right
+excel: insert into range (range "D:D" of g) shift shift to right
+excel: insert into range (range "F:F" of g) shift shift to right
+excel: insert into range (range "H:H" of g) shift shift to right
+sheets: ["cols", "group", "BOOK", "G!B:C"]
+sheets: ["cols", "insert", "BOOK", "G!B"]
+sheets: ["cols", "insert", "BOOK", "G!D"]
+sheets: ["cols", "insert", "BOOK", "G!F"]
+sheets: ["cols", "insert", "BOOK", "G!H"]

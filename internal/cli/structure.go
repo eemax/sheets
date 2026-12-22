@@ -104,15 +104,21 @@ func (a *app) linesCmd(cols bool) *cobra.Command {
 	}
 	word := map[bool]string{false: "row", true: "column"}[cols]
 	cmd := &cobra.Command{
-		Use:   unit + " insert|delete <file> <" + word + "s>",
-		Short: "Insert or delete " + word + "s, keeping formulas pointed at the right cells",
+		Use:   unit + " insert|delete|group|ungroup|fold|unfold <file> <" + word + "s>",
+		Short: "Insert, delete, group or fold " + word + "s, keeping formulas pointed at the right cells",
 		Long: fmt.Sprintf(`Insert or delete %[1]ss. References move with the cells, on every sheet:
 formulas, names, merged cells, conditional formats, validations, filters and
 tables. Formulas that pointed into deleted %[1]ss become #REF!, and sheets
 lists them.
 
   sheets %[2]s insert book.xlsx %[3]s -n 2   # two new %[1]ss before %[3]s
-  sheets %[2]s delete book.xlsx %[4]s`, word, unit, example, other),
+  sheets %[2]s delete book.xlsx %[4]s
+
+Group them (Data > Group in Excel), to fold them away and open them again:
+
+  sheets %[2]s group book.xlsx %[4]s         # --fold hides them at once
+  sheets %[2]s fold book.xlsx %[4]s          # unfold shows them
+  sheets %[2]s ungroup book.xlsx %[4]s`, word, unit, example, other),
 	}
 	if cols {
 		cmd.Long += `
@@ -209,6 +215,7 @@ Excel. The formula is filled down, and stays the column's.
 		},
 	}
 	cmd.AddCommand(insert, del)
+	a.groupCmds(cmd, cols, word)
 	return cmd
 }
 

@@ -64,6 +64,8 @@ type Sheet struct {
 	// HiddenRows and HiddenCols are the rows and columns hidden in the
 	// file (filtered out, or hidden by hand), as sorted runs.
 	HiddenRows, HiddenCols []Run
+	// Outline is how rows and columns are grouped.
+	Outline Outline
 	// Filter is the range of the sheet's filter, whose first row shows
 	// the filter buttons; zero when there is none.
 	Filter Range

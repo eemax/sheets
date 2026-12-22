@@ -1,0 +1,13 @@
+# Rows put in before, within and right after a group: each takes the level of the row above.
+book: internal/cli/testdata/excel-edits/books/groups.xlsx
+excel: set g to worksheet "G" of wb
+excel: group (range "3:8" of g)
+excel: insert into range (range "3:3" of g) shift shift down
+excel: insert into range (range "6:7" of g) shift shift down
+excel: insert into range (range "11:11" of g) shift shift down
+excel: insert into range (range "12:12" of g) shift shift down
+sheets: ["rows", "group", "BOOK", "G!3:8"]
+sheets: ["rows", "insert", "BOOK", "G!3"]
+sheets: ["rows", "insert", "BOOK", "G!6", "-n", "2"]
+sheets: ["rows", "insert", "BOOK", "G!11"]
+sheets: ["rows", "insert", "BOOK", "G!12"]

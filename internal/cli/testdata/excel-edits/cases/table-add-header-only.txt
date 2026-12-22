@@ -1,0 +1,6 @@
+# A table made of a header row alone.
+book: internal/cli/testdata/excel-edits/books/bare.xlsx
+show: tables
+excel: set k to worksheet "Kinds" of wb
+excel: make new list object at k with properties {range object:range "A1:C1" of k}
+sheets: ["table", "add", "BOOK", "Kinds!A1:C1"]

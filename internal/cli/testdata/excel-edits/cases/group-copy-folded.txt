@@ -1,0 +1,10 @@
+# Rows of a folded group copied, with its total row and without.
+book: internal/cli/testdata/excel-edits/books/groups.xlsx
+excel: set g to worksheet "G" of wb
+excel: group (range "3:8" of g)
+excel: show levels (outline object of g) row levels 1
+excel: copy range (range "4:5" of g) destination (range "12:13" of g)
+excel: copy range (range "3:9" of g) destination (range "15:21" of g)
+sheets: ["rows", "group", "BOOK", "G!3:8", "--fold"]
+sheets: ["copy", "BOOK", "G!4:5", "G!12:13"]
+sheets: ["copy", "BOOK", "G!3:9", "G!15:21"]

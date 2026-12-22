@@ -1,0 +1,11 @@
+# Rows copied out of a group, a plain row copied into one, and part of a row.
+book: internal/cli/testdata/excel-edits/books/groups.xlsx
+excel: set g to worksheet "G" of wb
+excel: group (range "3:8" of g)
+excel: copy range (range "4:5" of g) destination (range "12:13" of g)
+excel: copy range (range "15:15" of g) destination (range "6:6" of g)
+excel: copy range (range "A4:B4" of g) destination (range "A17" of g)
+sheets: ["rows", "group", "BOOK", "G!3:8"]
+sheets: ["copy", "BOOK", "G!4:5", "G!12:13"]
+sheets: ["copy", "BOOK", "G!15:15", "G!6:6"]
+sheets: ["copy", "BOOK", "G!A4:B4", "G!A17"]

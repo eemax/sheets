@@ -25,6 +25,7 @@ type peekTable struct {
 	TotalRow   int          `json:"total_row_number,omitempty"`
 	HiddenRows []string     `json:"hidden_rows,omitempty"`
 	HiddenCols []string     `json:"hidden_cols,omitempty"`
+	Groups     []groupInfo  `json:"groups,omitempty"`
 	Profile    []peekColumn `json:"profile"`
 	Sample     []readRow    `json:"sample"`
 }
@@ -110,6 +111,7 @@ func profileTable(wb *grid.Workbook, s *grid.Sheet, reg analyze.Region, sample i
 	pt := peekTable{regionInfo: describeRegion(wb, s, reg), TotalRow: reg.TotalRow}
 	pt.HiddenRows = hiddenRuns(s.HiddenRows, reg.Range.R1, reg.Range.R2, strconv.Itoa)
 	pt.HiddenCols = hiddenRuns(s.HiddenCols, reg.Range.C1, reg.Range.C2, grid.ColName)
+	pt.Groups = groupsOf(s, reg.Range)
 	if pt.Kind == "cell" {
 		pt.Kind = "block"
 	}
@@ -259,12 +261,7 @@ func (a *app) printPeek(file string, wb *grid.Workbook, s *grid.Sheet, res peekR
 			rows += fmt.Sprintf(" + total row %d", t.TotalRow)
 		}
 		head = append(head, rows)
-		if len(t.HiddenRows) > 0 {
-			head = append(head, "hidden rows "+listRuns(t.HiddenRows))
-		}
-		if len(t.HiddenCols) > 0 {
-			head = append(head, "hidden columns "+listRuns(t.HiddenCols))
-		}
+		head = append(head, hiddenAndGrouped(t.HiddenRows, t.HiddenCols, t.Groups)...)
 		a.printf("%s\n", strings.Join(head, " · "))
 
 		tw := tabwriter.NewWriter(a.stdout, 0, 0, 2, ' ', 0)

@@ -1,0 +1,9 @@
+# The rows that sum up a folded group above it deleted.
+book: internal/cli/testdata/excel-edits/books/groups.xlsx
+excel: set g to worksheet "G" of wb
+excel: set summary row of outline object of g to summary above
+excel: group (range "3:8" of g)
+excel: show levels (outline object of g) row levels 1
+excel: delete range (range "2:2" of g) shift shift up
+sheets: ["rows", "group", "BOOK", "G!3:8", "--fold", "--summary", "above"]
+sheets: ["rows", "delete", "BOOK", "G!2"]

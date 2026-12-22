@@ -1,0 +1,11 @@
+# A row put in between two levels.
+book: internal/cli/testdata/excel-edits/books/groups.xlsx
+excel: set g to worksheet "G" of wb
+excel: group (range "3:8" of g)
+excel: group (range "5:6" of g)
+excel: insert into range (range "5:5" of g) shift shift down
+excel: insert into range (range "8:8" of g) shift shift down
+sheets: ["rows", "group", "BOOK", "G!3:8"]
+sheets: ["rows", "group", "BOOK", "G!5:6"]
+sheets: ["rows", "insert", "BOOK", "G!5"]
+sheets: ["rows", "insert", "BOOK", "G!8"]

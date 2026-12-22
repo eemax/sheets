@@ -83,7 +83,7 @@ func TestExcelEdits(t *testing.T) {
 				t.Setenv("SHEETS_STREAM", editor)
 				var diff string
 				for i := 0; i < e.Repeat && diff == ""; i++ {
-					diff = runEdit(t, e, want.After)
+					diff = runEdit(t, e, want)
 				}
 				does := diff
 				if e.Repeat > 1 && diff != "" { // it varies from run to run: what kind of wrong is all that holds
@@ -125,8 +125,9 @@ const unopened = "! Excel does not open the file: "
 
 // runEdit gives what sheets' file holds that Excel's does not (+), the other
 // way (-), and what sheets refused (!), or "". Refusing an edit is right
-// where Excel, too, leaves the workbook as it was.
-func runEdit(t *testing.T, e *excel.Edit, want []string) string {
+// where Excel, too, refused it or leaves the workbook as it was.
+func runEdit(t *testing.T, e *excel.Edit, answer *excel.EditAnswer) string {
+	want := answer.After
 	book := filepath.Join(t.TempDir(), "book.xlsx")
 	if err := os.WriteFile(book, e.Before, 0o644); err != nil {
 		t.Fatal(err)
@@ -152,7 +153,7 @@ func runEdit(t *testing.T, e *excel.Edit, want []string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(e.Shows(before), want) {
+	if !slices.Equal(e.Shows(before), want) && len(answer.Refused) == 0 {
 		said.WriteString(no.String())
 	}
 	b, err := os.ReadFile(book)
@@ -167,6 +168,20 @@ func runEdit(t *testing.T, e *excel.Edit, want []string) string {
 		return said.String() + unopened + err.Error()
 	}
 	got := e.Shows(saved)
+	if no.Len() > 0 && bytes.Equal(b, e.Before) {
+		// Refused, and not written: results the book never stored are not
+		// a difference.
+		for i, l := range got {
+			for _, w := range want {
+				if g, x := strings.SplitN(l, "\t", 3), strings.SplitN(w, "\t", 3); len(g) == 3 && len(x) == 3 && g[1] == "blank" && g[0] == x[0] && g[2] == x[2] {
+					got[i] = w
+				}
+			}
+		}
+		if slices.Equal(got, want) {
+			return ""
+		}
+	}
 	for _, l := range want {
 		if !slices.Contains(got, l) {
 			said.WriteString("- " + l + "\n")

@@ -1,0 +1,9 @@
+# A sheet with a folded group copied.
+book: internal/cli/testdata/excel-edits/books/groups.xlsx
+excel: set g to worksheet "G" of wb
+excel: group (range "3:8" of g)
+excel: show levels (outline object of g) row levels 1
+excel: copy worksheet g after g
+excel: set name of worksheet 2 of wb to "G2"
+sheets: ["rows", "group", "BOOK", "G!3:8", "--fold"]
+sheets: ["sheet", "copy", "BOOK", "G", "G2"]

@@ -1,0 +1,10 @@
+# A sheet with two tables Excel named copied.
+book: internal/cli/testdata/excel-edits/books/bare.xlsx
+show: tables
+excel: make new list object at s with properties {range object:range "A1:E5" of s}
+excel: make new list object at s with properties {range object:range "G1:L3" of s}
+excel: copy worksheet s after s
+excel: set name of worksheet 2 of wb to "Data2"
+sheets: ["table", "add", "BOOK", "Data!A1:E5"]
+sheets: ["table", "add", "BOOK", "Data!G1:L3"]
+sheets: ["sheet", "copy", "BOOK", "Data", "Data2"]

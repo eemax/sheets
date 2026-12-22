@@ -752,9 +752,12 @@ func (s *StreamEditor) lines(sheet string, op streamOp) error {
 	var look *rowSpec
 	if op.kind == 'i' {
 		var ok bool
-		if look, ok = s.between(name, op.at-1, op.at); !ok {
+		if look, ok = s.between(name, op.at-1, op.at); !ok || !sh.Outline.Above && s.folded(name, op.at, op.at) {
 			return errUpgrade
 		}
+		look.level = s.levelAt(name, op.at-1)
+	} else if op.kind == 'd' && s.folded(name, op.from, op.to) {
+		return errUpgrade
 	}
 	hit := func(rg grid.Range) bool { return rg.R1 < op.at && op.at <= rg.R2 }
 	if op.kind == 'd' {

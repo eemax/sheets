@@ -30,8 +30,9 @@ type Sheet struct {
 	Name        string         `json:"name"`   // as in the new workbook; the old name when removed
 	Status      string         `json:"status"` // added, removed, changed
 	RenamedFrom string         `json:"renamed_from,omitempty"`
-	Hidden      string         `json:"hidden,omitempty"` // "hidden" or "shown" when that changed
-	Used        string         `json:"used,omitempty"`   // used range of an added or removed sheet
+	Hidden      string         `json:"hidden,omitempty"`  // "hidden" or "shown" when that changed
+	Outline     []string       `json:"outline,omitempty"` // rows and columns grouped, ungrouped, folded, unfolded
+	Used        string         `json:"used,omitempty"`    // used range of an added or removed sheet
 	RowsAdded   []Lines        `json:"rows_added,omitempty"`
 	RowsRemoved []Lines        `json:"rows_removed,omitempty"`
 	ColsAdded   []Lines        `json:"cols_added,omitempty"`
@@ -382,7 +383,7 @@ func indexOf(wb *grid.Workbook, s *grid.Sheet) int {
 }
 
 func (d Sheet) empty() bool {
-	return len(d.RowsAdded)+len(d.RowsRemoved)+len(d.RowsMoved)+len(d.ColsAdded)+len(d.ColsRemoved)+len(d.Cells)+len(d.Formats)+d.MoreCells == 0
+	return len(d.RowsAdded)+len(d.RowsRemoved)+len(d.RowsMoved)+len(d.ColsAdded)+len(d.ColsRemoved)+len(d.Cells)+len(d.Formats)+len(d.Outline)+d.MoreCells == 0
 }
 
 func usedString(s *grid.Sheet) string {
@@ -858,6 +859,7 @@ func sheet(wa *grid.Workbook, sa *grid.Sheet, wb *grid.Workbook, sb *grid.Sheet,
 		}
 	}
 	d.RowsMoved = movedRuns(al.moved)
+	d.Outline = append(outlineChanges(sa, sb, al.rows, false), outlineChanges(sa, sb, al.cols, true)...)
 	sort.SliceStable(d.Formats, func(i, j int) bool {
 		ri, _ := grid.ParseRange(d.Formats[i].Range)
 		rj, _ := grid.ParseRange(d.Formats[j].Range)
@@ -1079,6 +1081,7 @@ func (d Sheet) Summary() string {
 	if n := len(d.Formats); n > 0 {
 		parts = append(parts, plural(n, "number format change"))
 	}
+	parts = append(parts, d.Outline...)
 	if d.RenamedFrom != "" {
 		parts = append([]string{"renamed from " + grid.QuoteSheet(d.RenamedFrom)}, parts...)
 	}

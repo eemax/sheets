@@ -100,6 +100,33 @@ func (c *csvEditor) AddTableColumn(table, name, before, formula string) (TableCo
 func (c *csvEditor) DeleteTableColumn(table, name string) (TableColumn, error) {
 	return TableColumn{}, errCSV(c.path, "Excel tables")
 }
+func (c *csvEditor) AddTable(sheet string, r grid.Range, o TableOptions) (TableChange, error) {
+	return TableChange{}, errCSV(c.path, "Excel tables")
+}
+func (c *csvEditor) ResizeTable(table string, r grid.Range) (TableChange, error) {
+	return TableChange{}, errCSV(c.path, "Excel tables")
+}
+func (c *csvEditor) RenameTable(table, to string) (TableChange, error) {
+	return TableChange{}, errCSV(c.path, "Excel tables")
+}
+func (c *csvEditor) SetTotals(table string, on bool, fns []ColumnTotal) (TableChange, error) {
+	return TableChange{}, errCSV(c.path, "Excel tables")
+}
+func (c *csvEditor) SetTableStyle(table, style string) (TableChange, error) {
+	return TableChange{}, errCSV(c.path, "Excel tables")
+}
+func (c *csvEditor) RemoveTable(table string) (TableChange, error) {
+	return TableChange{}, errCSV(c.path, "Excel tables")
+}
+func (c *csvEditor) Group(sheet string, cols bool, from, to int, before *bool) (GroupResult, error) {
+	return GroupResult{}, errCSV(c.path, "groups of rows or columns")
+}
+func (c *csvEditor) Ungroup(sheet string, cols bool, from, to int) (GroupResult, error) {
+	return GroupResult{}, errCSV(c.path, "groups of rows or columns")
+}
+func (c *csvEditor) Fold(sheet string, cols bool, from, to int, fold bool) (GroupResult, error) {
+	return GroupResult{}, errCSV(c.path, "groups of rows or columns")
+}
 func (c *csvEditor) SetVisible(name string, visible bool) error {
 	return errCSV(c.path, "hidden sheets")
 }

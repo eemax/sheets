@@ -74,6 +74,18 @@ type patches struct {
 	// renameName rewrites a formula on a sheet ("" for a chart's and the
 	// like) for a name renamed; nil when none was (see names.go).
 	renameName func(f, home string) string
+	// newTables and goneTables are the parts of Excel tables made and taken
+	// away, by lower-cased name (see tables_parts.go).
+	newTables, goneTables map[string]bool
+	// cellFormulas rewrites the formulas of cells, by sheet and cell, when
+	// saving: their results stand.
+	cellFormulas func(f, sheet string, row, col int) string
+}
+
+// rewrites tells whether saving changes what formulas say, or the tables they
+// name: excelize alone does not write the workbook as it is.
+func (p *patches) rewrites() bool {
+	return len(p.sheetEdits)+len(p.newTables)+len(p.goneTables) > 0 || p.renameName != nil || p.cellFormulas != nil
 }
 
 // chartFix is what a new chart needs beyond what excelize writes.
@@ -325,6 +337,11 @@ func serialize(f *excelize.File, pt *patches) ([]byte, error) {
 			}
 		}
 	}
+	if len(pt.newTables)+len(pt.goneTables) > 0 {
+		if err := attachTables(pt, p, &list, byName, sheets); err != nil {
+			return nil, err
+		}
+	}
 	for i, zp := range list {
 		if b, ok := pt.tableXML[strings.ToLower(zp.name)]; ok {
 			list[i].data = b
@@ -372,6 +389,9 @@ func serialize(f *excelize.File, pt *patches) ([]byte, error) {
 		b = orderRules(b)
 		if pt.renameName != nil {
 			b = ruleFormulas(b, func(f string) string { return pt.renameName(f, sheet) })
+		}
+		if pt.cellFormulas != nil {
+			b = rewriteCellFormulas(b, func(f string, row, col int) string { return pt.cellFormulas(f, sheet, row, col) })
 		}
 		if dyn, plain := pt.dynamic[sheet], pt.plain[sheet]; len(dyn)+len(plain) > 0 {
 			b = patchCells(b, dyn, plain, cm)

@@ -1,0 +1,7 @@
+# Rows sorted where a group reaches past the range.
+book: internal/cli/testdata/excel-edits/books/groups.xlsx
+excel: set g to worksheet "G" of wb
+excel: group (range "5:9" of g)
+excel: sort (range "A3:F7" of g) key1 (range "B3" of g) order1 sort descending header header no
+sheets: ["rows", "group", "BOOK", "G!5:9"]
+sheets: ["sort", "BOOK", "G!A3:F7", "B:desc"]

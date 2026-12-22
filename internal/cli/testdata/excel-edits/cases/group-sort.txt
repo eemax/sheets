@@ -1,0 +1,7 @@
+# Rows of a group sorted: the levels stay with the lines.
+book: internal/cli/testdata/excel-edits/books/groups.xlsx
+excel: set g to worksheet "G" of wb
+excel: group (range "3:5" of g)
+excel: sort (range "A3:F8" of g) key1 (range "B3" of g) order1 sort descending header header no
+sheets: ["rows", "group", "BOOK", "G!3:5"]
+sheets: ["sort", "BOOK", "G!A3:F8", "B:desc"]

@@ -6,6 +6,7 @@ import (
 	"maps"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/eemax/sheets/internal/formula"
@@ -119,13 +120,13 @@ func (e *Editor) SortRange(sheet string, r grid.Range, keys []SortKey) (SortResu
 		sort.Strings(unknown)
 		return res, fmt.Errorf("cannot sort: the sheets calculator cannot compute %s, so the order is unknown until Excel computes %s", listOf(unknown, 5), map[bool]string{true: "it", false: "them"}[len(unknown) == 1])
 	}
-	perm := make([]int, r.Rows()) // perm[i]: the row (offset) that lands at offset i
-	for i := range perm {
-		perm[i] = i
+	units, outline, err := e.sortUnits(sheet, r)
+	if err != nil {
+		return res, err
 	}
-	sort.SliceStable(perm, func(a, b int) bool {
+	sort.SliceStable(units, func(a, b int) bool {
 		for i, k := range keys {
-			x, y := vals[i][perm[a]], vals[i][perm[b]]
+			x, y := vals[i][units[a].key], vals[i][units[b].key]
 			c := compareSort(x, y)
 			if c == 0 {
 				continue
@@ -137,6 +138,12 @@ func (e *Editor) SortRange(sheet string, r grid.Range, keys []SortKey) (SortResu
 		}
 		return false
 	})
+	perm := make([]int, 0, r.Rows()) // perm[i]: the row (offset) that lands at offset i
+	for _, u := range units {
+		for i := u.from; i <= u.to; i++ {
+			perm = append(perm, i)
+		}
+	}
 	to := make([]int, len(perm)) // to[i]: where the row at offset i goes
 	for i, p := range perm {
 		to[p] = i
@@ -179,6 +186,12 @@ func (e *Editor) SortRange(sheet string, r grid.Range, keys []SortKey) (SortResu
 		}
 		e.carry(keyOf(sheet, row, r.C1+k[1]), h, text)
 	}
+	if outline != nil {
+		if err := outline.reorder(r.R1, perm); err != nil {
+			return res, err
+		}
+		res.Notes = append(res.Notes, "each group went whole, in its order, with the row that sums it up, as in Excel")
+	}
 	// Comment threads follow their rows when saved.
 	e.patches.threadMoves = append(e.patches.threadMoves, threadMove{sheet: sheet, move: func(row, col int) (int, int, bool) {
 		if r.Contains(row, col) {
@@ -187,6 +200,81 @@ func (e *Editor) SortRange(sheet string, r grid.Range, keys []SortKey) (SortResu
 		return row, col, true
 	}})
 	return res, nil
+}
+
+// sortUnit is rows (offsets) that a sort keeps together, and the one whose
+// values place them.
+type sortUnit struct{ from, to, key int }
+
+// sortUnits gives what a sort of the rows of r moves. Rows in a group stay with
+// the row that sums the group up, and go where that one goes; a group whose
+// summary lies outside r is sorted row by row, the levels staying where they
+// are (both as Excel does: group-sort*). The outline is given when levels go
+// with the rows.
+func (e *Editor) sortUnits(sheet string, r grid.Range) ([]sortUnit, *lines, error) {
+	alone := make([]sortUnit, r.Rows())
+	for i := range alone {
+		alone[i] = sortUnit{i, i, i}
+	}
+	l, err := e.linesOf(sheet, false)
+	if err != nil {
+		return nil, nil, err
+	}
+	was := l.states(r.R1, r.R2)
+	base, deep := maxLevel, 0
+	for _, st := range was {
+		base, deep = min(base, st.level), max(deep, st.level)
+	}
+	if deep <= base {
+		return alone, nil, nil
+	}
+	before, err := e.summaryBefore(sheet, false)
+	if err != nil {
+		return nil, nil, err
+	}
+	var out []sortUnit
+	whole, cut := false, false
+	for i := 0; i < len(was); i++ {
+		u := sortUnit{i, i, i}
+		if before {
+			if was[i].level > base {
+				cut = true // the row over the range sums it up
+			} else {
+				for u.to+1 < len(was) && was[u.to+1].level > base {
+					u.to++
+				}
+			}
+		} else {
+			for u.to < len(was) && was[u.to].level > base {
+				u.to++
+			}
+			if u.key = u.to; u.to == len(was) {
+				cut, out = true, append(out, alone[i:]...)
+				break
+			}
+		}
+		whole = whole || u.to > u.from
+		out = append(out, u)
+		i = u.to
+	}
+	switch {
+	case cut && whole:
+		return nil, nil, fmt.Errorf("%s cuts a group of rows apart from the row that sums it up; sort all of the group with that row, or ungroup it (sheets rows ungroup)", grid.FormatRef(sheet, r))
+	case cut:
+		return alone, nil, nil
+	}
+	return out, l, nil
+}
+
+// reorder puts the levels of rows, from row at down, in a new order.
+func (l *lines) reorder(at int, perm []int) error {
+	was := l.states(at, at+len(perm)-1)
+	for i, p := range perm {
+		if err := l.set(at+i, was[p]); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func compareSort(x, y sortValue) int {
@@ -225,6 +313,11 @@ func (e *Editor) checkSort(s *grid.Sheet, r grid.Range) error {
 		}
 	}
 	if len(hidden) > 0 {
+		if row, _ := strconv.Atoi(hidden[0]); s.Outline.LevelOf(false, row) > 0 {
+			if g, ok := s.FoldedAway(row, r.C1); ok {
+				return fmt.Errorf("%s holds rows folded away in the group %s; open it first (sheets rows unfold %s), since a sort would move them among the others", grid.FormatRef(sheet, r), g.Lines(), shellWord(sheet+"!"+g.Lines()))
+			}
+		}
 		return fmt.Errorf("row%s %s %s hidden (by a filter, or by hand); show %s first (sheets view %s --show %s:%s), since a sort would move %s among the others",
 			map[bool]string{true: "", false: "s"}[len(hidden) == 1], listOf(hidden, 5), map[bool]string{true: "is", false: "are"}[len(hidden) == 1],
 			map[bool]string{true: "it", false: "them"}[len(hidden) == 1], shellWord(sheet), hidden[0], hidden[len(hidden)-1], map[bool]string{true: "it", false: "them"}[len(hidden) == 1])

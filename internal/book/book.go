@@ -43,6 +43,24 @@ type Editor interface {
 	AddTableColumn(table, name, before, formula string) (TableColumn, error)
 	DeleteTableColumn(table, name string) (TableColumn, error)
 
+	// AddTable makes an Excel table of a range; the rest change one, by its
+	// name, and RemoveTable turns it back into a range. They work on a
+	// workbook as saved, before anything else is changed.
+	AddTable(sheet string, r grid.Range, o TableOptions) (TableChange, error)
+	ResizeTable(table string, r grid.Range) (TableChange, error)
+	RenameTable(table, to string) (TableChange, error)
+	SetTotals(table string, on bool, fns []ColumnTotal) (TableChange, error)
+	SetTableStyle(table, style string) (TableChange, error)
+	RemoveTable(table string) (TableChange, error)
+
+	// Group puts rows (or columns) in a group, one level deeper than each
+	// is; before, when given, says whether groups are summed up above
+	// (left of) them or below (right). Ungroup takes them one group up,
+	// and Fold hides the groups they are in, or shows them.
+	Group(sheet string, cols bool, from, to int, before *bool) (GroupResult, error)
+	Ungroup(sheet string, cols bool, from, to int) (GroupResult, error)
+	Fold(sheet string, cols bool, from, to int, fold bool) (GroupResult, error)
+
 	AddSheet(name, before, after string) error
 	RenameSheet(from, to string) error
 	DeleteSheet(name string) error
@@ -139,6 +157,11 @@ type (
 	SortResult  = xlsx.SortResult
 	Replacement = xlsx.Replacement
 	TableColumn = xlsx.TableColumn
+	GroupResult = xlsx.GroupResult
+
+	TableOptions = xlsx.TableOptions
+	TableChange  = xlsx.TableChange
+	ColumnTotal  = xlsx.ColumnTotal
 
 	NameChange = xlsx.NameChange
 	NameUse    = xlsx.NameUse

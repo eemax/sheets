@@ -1,0 +1,82 @@
+# What desktop Excel does with the edit of this name in cases/, recorded by
+# scripts/oracle.sh record-edits. Never edit this file by hand (docs/excel-oracle.md):
+# the sum is of everything below it.
+sum	83e31ae78bce8955ff023f7c7ad4b0bd54275df154e9b08083fed8202a66cd8d
+desktop	desktop Excel for Mac; 16.118 (build 1214); macOS en_US@rg=sezzzz, separators .,, currency $; 2026-12-22
+asked	6f202253698f161f
+after
+sheet T
+A1	"Item"
+B1	"Units"
+C1	"Price"
+D1	"Net"
+A2	"a"
+B2	3
+C2	1.5
+D2	4.5	plain =Sales2026[[#This Row],[Units]]*Sales2026[[#This Row],[Price]]
+F2	6	plain =SUM(Sales2026[Units])
+A3	"b"
+B3	1
+C3	2.5
+D3	2.5	plain =Sales2026[[#This Row],[Units]]*Sales2026[[#This Row],[Price]]
+F3	2	plain =Sales2026[[#This Row],[Units]]*2
+A4	"c"
+B4	2
+C4	3.5
+D4	7	plain =Sales2026[[#This Row],[Units]]*Sales2026[[#This Row],[Price]]
+F4	13.5	plain =SUM(Sales2026[[Units]:[Price]])
+F5	4	plain =ROWS(Sales2026[#All])
+F6	6	plain =SUM(T!B2:B4)
+A7	"below"
+F7	8	plain =COLUMNS(Sales2026[])+COLUMNS(Sales2026[#Headers])
+F8	6	plain =SUM(B2:B4)
+table Sales2026 A1:D4 ["Item" "Units" "Price" "Net"]
+sheet T2
+A1	"Item"
+B1	"Units"
+C1	"Price"
+D1	"Net"
+A2	"a"
+B2	3
+C2	1.5
+D2	4.5	plain =Sales20264[[#This Row],[Units]]*Sales20264[[#This Row],[Price]]
+F2	6	plain =SUM(Sales20264[Units])
+A3	"b"
+B3	1
+C3	2.5
+D3	2.5	plain =Sales20264[[#This Row],[Units]]*Sales20264[[#This Row],[Price]]
+F3	2	plain =Sales20264[[#This Row],[Units]]*2
+A4	"c"
+B4	2
+C4	3.5
+D4	7	plain =Sales20264[[#This Row],[Units]]*Sales20264[[#This Row],[Price]]
+F4	13.5	plain =SUM(Sales20264[[Units]:[Price]])
+F5	4	plain =ROWS(Sales20264[#All])
+F6	6	plain =SUM('T2'!B2:B4)
+A7	"below"
+F7	8	plain =COLUMNS(Sales20264[])+COLUMNS(Sales20264[#Headers])
+F8	6	plain =SUM(B2:B4)
+table Sales20264 A1:D4 ["Item" "Units" "Price" "Net"]
+sheet U
+A1	"Item"
+B1	"Units"
+C1	"Tax"
+E1	4	plain =Cost[[#Totals],[Units]]
+A2	"a"
+B2	3
+C2	6	plain =Cost[[#This Row],[Units]]*2
+E2	4	plain =SUM(Cost[Units])
+A3	"b"
+B3	1
+C3	2	plain =Cost[[#This Row],[Units]]*2
+A4	"Total"
+B4	4	plain =SUBTOTAL(109,Cost[Units])
+A6	"below"
+E6	"beside"
+table Cost A1:C4 ["Item" "Units" "Tax"]
+sheet Other
+A1	6	plain =SUM(Sales2026[Units])
+A2	8	plain =SUM(Cost[Tax])
+in Sales2026: filter A1:D4, style TableStyleMedium2 rowStripes, totals [], filled ["" "" "" "Sales2026[[#This Row],[Units]]*Sales2026[[#This Row],[Price]]"]
+in Sales20264: filter A1:D4, style TableStyleMedium2 rowStripes, totals [], filled ["" "" "" "Sales20264[[#This Row],[Units]]*Sales20264[[#This Row],[Price]]"]
+in Cost: filter A1:C3, style TableStyleMedium2 rowStripes, totals ["Total" "sum" ""], filled ["" "" "Cost[[#This Row],[Units]]*2"]

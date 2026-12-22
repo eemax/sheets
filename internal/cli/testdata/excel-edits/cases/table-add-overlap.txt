@@ -1,0 +1,7 @@
+# A table over part of another: refused.
+book: internal/cli/testdata/excel-edits/books/bare.xlsx
+show: tables
+excel: make new list object at s with properties {range object:range "A1:C5" of s}
+excel: make new list object at s with properties {range object:range "C1:E5" of s}
+sheets: ["table", "add", "BOOK", "Data!A1:C5"]
+sheets: ["table", "add", "BOOK", "Data!C1:E5"]

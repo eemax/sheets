@@ -1,0 +1,6 @@
+# A table of part of a filtered range.
+book: internal/cli/testdata/excel-edits/books/bare.xlsx
+show: tables
+excel: set f to worksheet "Filtered" of wb
+excel: make new list object at f with properties {range object:range "A1:B3" of f}
+sheets: ["table", "add", "BOOK", "Filtered!A1:B3"]

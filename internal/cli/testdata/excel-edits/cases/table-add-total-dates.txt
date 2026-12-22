@@ -1,0 +1,7 @@
+# A total row where the last column holds dates.
+book: internal/cli/testdata/excel-edits/books/bare.xlsx
+show: tables
+excel: set k to worksheet "Kinds" of wb
+excel: make new list object at k with properties {range object:range "A1:C4" of k}
+excel: set total of list object 1 of k to true
+sheets: ["table", "add", "BOOK", "Kinds!A1:C4", "--total"]

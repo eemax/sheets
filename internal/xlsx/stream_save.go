@@ -943,6 +943,15 @@ func (s *StreamEditor) cellFormats(stylesPart, themePart string) (map[string]*ne
 				}
 			}
 			s.noteLooks(sh, edits, func(int, int) string { return "General" })
+			rows := map[int]string{}
+			for row, sp := range specs {
+				if a := sp.levelAttr(); a != "" {
+					rows[row] = a
+				}
+			}
+			if len(rows) > 0 {
+				out[k] = &newLooks{rows: rows}
+			}
 			continue
 		}
 		if sb == nil {
@@ -971,6 +980,7 @@ func (s *StreamEditor) cellFormats(stylesPart, themePart string) (map[string]*ne
 			l, ok := looked[sp]
 			if !ok {
 				l.cells, l.attrs = x.specLook(pl, sp)
+				l.attrs += sp.levelAttr()
 				looked[sp] = l
 			}
 			if l.attrs != "" {

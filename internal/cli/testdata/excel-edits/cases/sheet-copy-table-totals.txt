@@ -1,0 +1,7 @@
+# A sheet whose table has a total row copied.
+book: internal/cli/testdata/excel-edits/books/tables.xlsx
+show: tables
+excel: set u to worksheet "U" of wb
+excel: copy worksheet u after u
+excel: set name of worksheet 3 of wb to "U2"
+sheets: ["sheet", "copy", "BOOK", "U", "U2"]
