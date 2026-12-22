@@ -796,7 +796,7 @@ func (e *Editor) place(name, before, after string) error {
 		if err != nil {
 			return err
 		}
-		return e.f.MoveSheet(name, target)
+		return e.moveBefore(name, target)
 	case after != "":
 		target, err := e.sheetName(after)
 		if err != nil {
@@ -810,15 +810,29 @@ func (e *Editor) place(name, before, after string) error {
 			if list[i] == name {
 				return nil
 			}
-			return e.f.MoveSheet(list[i], name)
+			return e.moveBefore(list[i], name)
 		}
 		next := list[i+1]
 		if next == name {
 			return nil
 		}
-		return e.f.MoveSheet(name, next)
+		return e.moveBefore(name, next)
 	}
 	return nil
+}
+
+func (e *Editor) moveBefore(name, target string) error {
+	e.makeViews()
+	return e.f.MoveSheet(name, target)
+}
+
+// makeViews gives every sheet the <sheetViews> some programs leave out:
+// excelize panics without them where it copies or moves a sheet, and makes
+// them when asked for one.
+func (e *Editor) makeViews() {
+	for _, name := range e.f.GetSheetList() {
+		e.f.GetSheetView(name, 0) // a chart's sheet has none to make
+	}
 }
 
 // MoveSheet changes a sheet's position: before or after another sheet, or
@@ -834,7 +848,7 @@ func (e *Editor) MoveSheet(name, before, after string, first, last bool) error {
 		if list[0] == name {
 			return nil
 		}
-		return e.f.MoveSheet(name, list[0])
+		return e.moveBefore(name, list[0])
 	case last:
 		return e.place(name, "", list[len(list)-1])
 	}
@@ -1098,6 +1112,7 @@ func (e *Editor) CopySheet(from, to string) ([]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("sheet name %q: %w", to, err)
 	}
+	e.makeViews()
 	if err := e.f.CopySheet(src, idx); err != nil {
 		return nil, err
 	}

@@ -1374,7 +1374,7 @@ func (c *ctx) indirect(text string, a1 bool) Value {
 	}
 	// The names are the workbook's: LET(x,A1:A3,INDIRECT("x")) is #REF!.
 	at := *c
-	at.locals = nil
+	at.locals, at.ones = nil, nil
 	v := at.eval(n)
 	if v.Kind != Ref {
 		return errv(ErrRef)

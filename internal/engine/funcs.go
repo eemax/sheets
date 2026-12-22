@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"maps"
 	"math"
 	stdslices "slices"
 	"strings"
@@ -137,6 +138,12 @@ func (c *ctx) call(n *node) Value {
 			}
 		default:
 			if s.rules&seeksOne != 0 && c.plain() {
+				if v := c.child(false).eval(a); n.str == "XLOOKUP" && i == 3 && isMulti(v) && v.Kind == Ref && c.within {
+					// TEXTJOIN(",",TRUE,XLOOKUP(9,A1:A8,B1:B8,C1:C3)) is not
+					// #VALUE!; what it is was not asked further.
+					vals[i] = unsupported("a range for XLOOKUP to give where it finds nothing is not supported within a formula that is no array formula")
+					continue
+				}
 				if vals[i] = c.sought(n.str, i, a); isMulti(vals[i]) {
 					lift = true
 				}
@@ -150,7 +157,8 @@ func (c *ctx) call(n *node) Value {
 				}
 			}
 			if !s.noLift && c.lifts(v) {
-				lift = true
+				// XLOOKUP(5,A1:A8,B1:B8,C1:C3) gives one value, or C1:C3.
+				lift = lift || n.str != "XLOOKUP" || i != 3
 				vals[i] = v
 			} else {
 				vals[i] = c.scalar(v)
@@ -164,7 +172,10 @@ func (c *ctx) call(n *node) Value {
 			}
 		}
 	}
-	for _, v := range vals {
+	for i, v := range vals {
+		if n.str == "XLOOKUP" && i == 3 {
+			continue // it counts only where nothing is found
+		}
 		if v.Kind == Error && (v.Str == ErrUnsupported || v.Str == ErrCycle) {
 			return c.fail(v)
 		}
@@ -201,9 +212,10 @@ func (c *ctx) call(n *node) Value {
 		return place.narrowed(s, v)
 	}
 	v := c.known(s.apply(c, vals))
-	if c.array && n.str == "OFFSET" && v.Kind != Error && stdslices.ContainsFunc(n.args[1:], func(a *node) bool { return a.kind != nName && oneArray(a) }) {
-		// SUM(1*OFFSET(A1,SORT(2),0)) is #VALUE!: an array of one counts.
-		return c.fail(unsupported("OFFSET by an array of one value is not supported in an array formula"))
+	if n.str == "OFFSET" && v.Kind != Error && stdslices.ContainsFunc(n.args[1:], c.oneArray) {
+		// SUM(1*OFFSET(A1,SORT(2),0)) is #VALUE!, and in a plain formula
+		// SUMPRODUCT(OFFSET(A1,TAKE({1;2},1),0,2)) is 0: an array of one counts.
+		return c.fail(unsupported("OFFSET by an array of one value is not supported"))
 	}
 	return place.narrowed(s, v)
 }
@@ -701,7 +713,7 @@ func lazyIfError(c *ctx, a []*node, onlyNA bool) Value {
 	if catches(s) {
 		return c.branch(a[1])
 	}
-	if c.array && s.Kind != Error && oneArray(a[0]) && !oneValue(a[1]) && isMulti(c.child(true).eval(a[1])) {
+	if c.array && s.Kind != Error && c.oneArray(a[0]) && !oneValue(a[1]) && isMulti(c.child(true).eval(a[1])) {
 		// An array of one spreads over what stands in for an error, and one
 		// value does not: IFERROR(INDEX({1;2;3},2),G1:G3) is three values.
 		return c.fail(unsupported("whether the first value of IFERROR or IFNA is an array of one is not known"))
@@ -786,34 +798,47 @@ func oneValue(n *node) bool {
 
 // oneArray tells whether a formula that gives one value may give it as an
 // array of one, which spreads over what stands beside it and which OFFSET takes
-// for several offsets: INDEX({1;2;3},2), SORT(2), and what LET names.
-func oneArray(n *node) bool {
+// for several offsets: INDEX({1;2;3},2), SORT(2), {5}.
+func (c *ctx) oneArray(n *node) bool {
 	switch n.kind {
-	case nName, nArray:
-		return true
-	case nRef, nNum, nStr, nBool, nErr, nMissing:
-		return false
+	case nName:
+		return c.ones[strings.ToUpper(n.str)]
+	case nArray:
+		return n.arr.Rows == 1 && n.arr.Cols == 1
 	case nCall:
+		s := fns[n.str]
 		switch n.str {
-		case "SUM", "SUMPRODUCT", "AVERAGE", "COUNT", "COUNTA", "MIN", "MAX", "CONCAT", "TEXTJOIN", "ROWS", "COLUMNS", "AND", "OR",
-			"COUNTIF", "COUNTIFS", "SUMIFS", "AVERAGEIFS", "SUMIF", "AVERAGEIF", "IFNA", "IFERROR":
-			return false
 		case "INDEX", "TAKE", "DROP", "CHOOSEROWS", "CHOOSECOLS", "TOCOL", "TOROW", "EXPAND":
 			return len(n.args) > 0 && n.args[0].kind != nRef // of a range, a cell
 		case "SORT", "SORTBY", "UNIQUE", "FILTER", "SEQUENCE", "TRANSPOSE", "TEXTSPLIT", "HSTACK", "VSTACK", "WRAPROWS", "WRAPCOLS":
 			return true
 		case "XLOOKUP", "XMATCH", "MATCH", "VLOOKUP", "HLOOKUP":
-			return len(n.args) > 0 && oneArray(n.args[0])
+			return len(n.args) > 0 && c.oneArray(n.args[0])
 		case "LET":
-			for i, a := range n.args {
-				if a.kind != nName && (i%2 == 1 || i == len(n.args)-1) && oneArray(a) {
-					return true
-				}
+			d := *c
+			d.ones = maps.Clone(c.ones)
+			for i := 0; i+1 < len(n.args); i += 2 {
+				d.bindOne(n.args[i], n.args[i+1])
 			}
-			return false
+			return len(n.args) > 0 && d.oneArray(n.args[len(n.args)-1])
 		}
+		for i, a := range n.args {
+			if (s == nil || s.kind(i) == aVal) && c.oneArray(a) {
+				return true // elsewhere it is read whole, as SUM reads it
+			}
+		}
+		return false
 	}
-	return stdslices.ContainsFunc(n.args, oneArray)
+	return stdslices.ContainsFunc(n.args, c.oneArray)
+}
+
+// bindOne notes whether what LET names may be an array of one.
+func (c *ctx) bindOne(name, value *node) {
+	one := c.oneArray(value)
+	if c.ones == nil {
+		c.ones = map[string]bool{}
+	}
+	c.ones[strings.ToUpper(name.str)] = one
 }
 
 func lazyIfs(c *ctx, a []*node) Value {
@@ -1028,7 +1053,7 @@ func lazyLet(c *ctx, a []*node) Value {
 		return errv(ErrValue)
 	}
 	d := *c.chosen(false)
-	d.locals = map[string]Value{}
+	d.locals, d.ones = map[string]Value{}, maps.Clone(c.ones)
 	for k, v := range c.locals {
 		d.locals[k] = v
 	}
@@ -1036,6 +1061,7 @@ func lazyLet(c *ctx, a []*node) Value {
 		if a[i].kind != nName {
 			return errv(ErrValue)
 		}
+		d.bindOne(a[i], a[i+1])
 		d.locals[strings.ToUpper(a[i].str)] = d.eval(a[i+1])
 	}
 	return d.eval(a[len(a)-1])

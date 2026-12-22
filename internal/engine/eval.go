@@ -316,6 +316,7 @@ type ctx struct {
 	over     bool // in one that takes a reference, itself where an array is wanted
 	root     *node
 	locals   map[string]Value // LET names
+	ones     map[string]bool  // those that may be arrays of one (see oneArray)
 	// failed holds the first thing met that the engine cannot compute,
 	// shared by the whole formula.
 	failed **Value
@@ -457,7 +458,7 @@ func (c *ctx) name(n *node) Value {
 	// A name's formula knows nothing of LET's names around it:
 	// LET(Base,5,Tot) with Tot for Base*2 goes by the workbook's Base.
 	d := *c
-	d.named, d.locals = true, nil
+	d.named, d.locals, d.ones = true, nil, nil
 	// It is an array formula, wherever it is read: with Twice for A1:A8*2,
 	// =SUM(Twice) adds all eight, and =Twice is the first.
 	d.arr = true

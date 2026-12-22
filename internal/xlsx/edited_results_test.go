@@ -68,3 +68,21 @@ func TestAggregateNested(t *testing.T) {
 	data := linkedParts(t, map[string]string{"C1": "1", "C2": "2", "C3": "=SUBTOTAL(9,C1:C2)", "D1": "=AGGREGATE(14,0,C1:C3,1)", "D2": "=AGGREGATE(12,0,C1:C3)"}, "")
 	bothEditors(t, func(t *testing.T) { wantResults(t, resultsOf(t, fixedBy(t, data)), "D1=2 D2=1.5") })
 }
+
+// A sheet without <sheetViews>, as other programs may write it, is copied.
+func TestCopySheetWithoutViews(t *testing.T) {
+	data := linkedParts(t, map[string]string{"A1": "1", "B1": "=A1*2|2"}, "")
+	e, err := OpenEditorData("a.xlsx", data)
+	must(t, err)
+	defer e.Close()
+	must(t, e.MoveSheet("Rates", "S", "", false, false))
+	_, err = e.CopySheet("S", "S2")
+	must(t, err)
+	out, err := e.Render()
+	must(t, err)
+	wb, err := ReadBytes(out)
+	must(t, err)
+	if s := wb.Sheet("S2"); s == nil || s.Get(1, 2).Num != 2 {
+		t.Error("no copy")
+	}
+}

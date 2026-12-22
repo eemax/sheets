@@ -300,7 +300,7 @@ func (s *storing) call(name string, args []*node, p place) several {
 				i++
 				continue
 			}
-			out = s.kind(args[i], p)
+			out = s.kind(args[i], place{taken: p.taken})
 		}
 		return out
 	case "INDEX":
@@ -352,13 +352,19 @@ func (s *storing) call(name string, args []*node, p place) several {
 	case "XLOOKUP":
 		out := single
 		for i, a := range args {
+			if i == 3 { // given back whole where nothing is found
+				k := s.kind(a, place{taken: true})
+				s.dynamic = s.dynamic || k == listed
+				out = max(out, k)
+				continue
+			}
 			if i != 1 && i != 2 {
 				s.one(a)
 				continue
 			}
 			k := s.kind(a, place{array: true, taken: true})
 			if r, ok := refArg(a); i == 2 && (!ok || r.Area.Rows() > 1 && r.Area.Cols() > 1) {
-				out = k
+				out = max(out, k)
 			}
 		}
 		return out

@@ -75,6 +75,9 @@ func asUnits(s string) string {
 	return b.String()
 }
 
+// tooManyBytes is more than a text of maxText characters can take.
+const tooManyBytes = 4 * maxText
+
 // joined is a text made of parts, or tooLong when it is over the limit.
 func joined(s, tooLong string) Value {
 	if len(s) > maxText && len16(s) > maxText {
