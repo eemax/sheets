@@ -22,6 +22,7 @@ type Value struct {
 	Formula string      // without '='
 	Plain   bool        // a formula copied from a plain one: stored plain, whatever it would be typed
 	Fmt     grid.Format // number format to apply; Kind General means leave as is
+	Typed   string      // a plain number as typed, where it would be written otherwise: 2.10, 007
 }
 
 // IsEmpty reports whether writing v clears the cell.
@@ -72,7 +73,11 @@ func Parse(s string, raw bool) Value {
 				k = grid.Decimal
 			}
 		}
-		return Value{Kind: grid.Number, Num: n, Fmt: grid.Format{Kind: k, Decimals: dec}}
+		v := Value{Kind: grid.Number, Num: n, Fmt: grid.Format{Kind: k, Decimals: dec}}
+		if k == grid.General && t != strconv.FormatFloat(n, 'f', -1, 64) {
+			v.Typed = t
+		}
+		return v
 	}
 	if m := reParenNeg.FindString(t); m != "" {
 		if n, dec, ok := number(t[1 : len(t)-1]); ok {

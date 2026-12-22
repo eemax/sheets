@@ -319,7 +319,7 @@ var editKinds = map[string]string{
 	"Clear": "- TestFollowNothingMoved", "ClearRange": "- TestFollowNothingMoved", "CopyRange": "- TestFollowNothingMoved", "Replace": "- TestFollowNothingMoved",
 	"SetNote": "- TestFollowNothingMoved", "SetLink": "- TestFollowNothingMoved", "Style": "- TestFollowNothingMoved",
 	"Cond": "- TestFollowNothingMoved", "ClearCond": "- TestFollowNothingMoved", "Validate": "- TestFollowNothingMoved", "ClearValidation": "- TestFollowNothingMoved",
-	"AddChart": "- TestFollowNothingMoved", "DeleteChart": "- TestFollowNothingMoved",
+	"AddChart": "- TestFollowNothingMoved",
 	"Unrecord": "- forgets the style sheets gave",
 	"Workbook": "- reads", "Created": "- reads", "Evaluate": "- reads", "References": "- reads", "SheetList": "- reads", "Records": "- reads", "CondFormats": "- reads",
 	"Validations": "- reads", "ViewOf": "- reads", "Looks": "- reads", "NameUses": "- reads", "Warnings": "- reads",

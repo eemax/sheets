@@ -848,7 +848,7 @@ func (s *StreamEditor) cellFormats(stylesPart, themePart string) (map[string]*ne
 		looks[k] = append(looks[k], styled{l, areas})
 	}
 	out := map[string]*newLooks{}
-	s.typed, s.own, s.looks, s.took = map[cellKey]int{}, map[cellKey]int{}, nil, nil
+	s.typed, s.own, s.looks = map[cellKey]int{}, map[cellKey]int{}, nil
 	s.beyond, s.apart, s.kept = map[cellKey]ApartKind{}, nil, nil
 	var sb *styleBook
 	fail := func(err error) (map[string]*newLooks, *styleBook, error) {
@@ -1139,7 +1139,6 @@ func (s *StreamEditor) cellFormats(stylesPart, themePart string) (map[string]*ne
 		}
 		heads := inserted.headed(x)
 		s.looks = append(s.looks, heads...)
-		s.took = append(s.took, inserted.took(heads, func(row int) bool { return strings.Contains(nl.rows[row], " ht=") })...)
 		s.noteLooks(sh, edits, func(row, col int) string { return x.code(cur[[2]int{row, col}]) })
 		sb.changed = sb.changed || x.changed
 	}

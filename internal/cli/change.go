@@ -80,6 +80,10 @@ type changeReport struct {
 	Kept []keptCells `json:"kept_formats,omitempty"`
 	// MoreKept is how many such cells are not listed.
 	MoreKept int `json:"more_kept_formats,omitempty"`
+	// ToFinish is what the command, or batch, left to be done, each with the
+	// command that does it.
+	ToFinish []toFinish `json:"to_finish,omitempty"`
+	took     []string   // lines that took a look whole
 }
 
 type changeFormats struct {
@@ -242,7 +246,8 @@ type session struct {
 	did        []string
 	parts      int           // the editing sessions taken in
 	names      []xlsx.NameOp // names renamed, in order
-	outlined   bool          // a file it changed has groups of rows or columns
+	typed      map[float64]string
+	outlined   bool // a file it changed has groups of rows or columns
 }
 
 func newSession(path string) *session {
@@ -301,6 +306,12 @@ func (s *session) add(ed book.Editor) {
 func (s *session) effects(ef xlsx.Effects) {
 	for _, op := range ef.Names {
 		s.nameRenamed(op)
+	}
+	for n, t := range ef.Typed {
+		if s.typed == nil {
+			s.typed = map[float64]string{}
+		}
+		s.typed[n] = t
 	}
 	for _, op := range ef.Ops {
 		s.ops = append(s.ops, op)
@@ -653,6 +664,7 @@ func (s *session) report() *changeReport {
 	r.Kept, r.MoreKept = s.keptFormats(order)
 	before, after := s.compare(r)
 	r.Formats = s.formats(order, before, after)
+	r.Did = append(slices.DeleteFunc(slices.Clip(r.took), func(string) bool { return false }), r.Did...)
 	return r
 }
 
@@ -885,6 +897,7 @@ func (s *session) compare(r *changeReport) (before, after *grid.Workbook) {
 		})
 	}
 	wg.Wait()
+	s.finish(r, fb)
 	if na > 0 || nb > 0 {
 		// Rules are compared on both sides or on neither.
 		fa, fb = withoutRules(fa), withoutRules(fb)

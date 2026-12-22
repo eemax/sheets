@@ -3,7 +3,6 @@ package xlsx
 import (
 	"archive/zip"
 	"bytes"
-	"fmt"
 	"strconv"
 	"strings"
 
@@ -334,16 +333,6 @@ func (e *Editor) lookCols(sheet string, at, n int) error {
 	}
 	// Cells, in runs of rows alike.
 	from, run := 0, 0
-	looked := own > 0
-	defer func() {
-		if looked {
-			at := grid.QuoteSheet(sheet) + "!" + first
-			if n > 1 {
-				at += ":" + lastCol
-			}
-			e.tookCols = append(e.tookCols, fmt.Sprintf("%s took the look of column %s, as Excel does", at, left))
-		}
-	}()
 	put := func(to int) error {
 		if run == 0 && own == 0 || from == 0 {
 			return nil
@@ -362,7 +351,6 @@ func (e *Editor) lookCols(sheet string, at, n int) error {
 				return err
 			}
 			id = x.shave(id, with)
-			looked = true
 		}
 		if from == 0 || id != run {
 			if err := put(r - 1); err != nil {

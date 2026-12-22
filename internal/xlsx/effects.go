@@ -82,6 +82,8 @@ type LineOp struct {
 
 // Effects is what one session did.
 type Effects struct {
+	// Typed are numbers as typed, where that is not how they are written.
+	Typed map[float64]string
 	Written []EffectCell
 	Results []ResultChange
 	Ops     []LineOp
@@ -246,7 +248,7 @@ func (e *Editor) remapNotes(move func(cellKey) (cellKey, bool)) {
 func (e *Editor) Effects() []Effects { return append(slices.Clone(e.earlier), e.effects()) }
 
 func (e *Editor) effects() Effects {
-	ef := Effects{Written: writtenCells(e.changed, e.spilled, e.regrown), Ops: e.lineOps, Names: e.nameOps, Looks: e.looks, Apart: slices.Concat(e.apart, e.unfilled), Kept: e.kept, Did: append(append([]string{}, e.took...), e.did...)}
+	ef := Effects{Typed: e.typedAs, Written: writtenCells(e.changed, e.spilled, e.regrown), Ops: e.lineOps, Names: e.nameOps, Looks: e.looks, Apart: slices.Concat(e.apart, e.unfilled), Kept: e.kept, Did: e.did}
 	if e.res != nil {
 		ef.Results = append(ef.Results, e.res.effects...)
 	}
@@ -269,7 +271,7 @@ func (e *Editor) After() []byte { return e.out }
 func (s *StreamEditor) Effects() []Effects { return []Effects{s.effects()} }
 
 func (s *StreamEditor) effects() Effects {
-	ef := Effects{Written: writtenCells(s.changed, nil, nil), Looks: s.looks, Apart: slices.Concat(s.apart, s.unfilled), Kept: s.kept, Did: append(append([]string{}, s.took...), s.did...)}
+	ef := Effects{Typed: s.typedAs, Written: writtenCells(s.changed, nil, nil), Looks: s.looks, Apart: slices.Concat(s.apart, s.unfilled), Kept: s.kept, Did: s.did}
 	for _, op := range s.ops {
 		switch op.kind {
 		case 'i':
@@ -352,4 +354,17 @@ func (e *Editor) carry(k cellKey, h *taken, text string) {
 		e.carried = map[cellKey]carryKind{}
 	}
 	e.carried[k] = kind
+}
+
+// typedAs keeps how numbers were typed.
+type typedAs map[float64]string
+
+func (t *typedAs) note(num float64, typed string) {
+	if typed == "" {
+		return
+	}
+	if *t == nil {
+		*t = typedAs{}
+	}
+	(*t)[num] = typed
 }

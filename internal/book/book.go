@@ -73,7 +73,6 @@ type Editor interface {
 	SheetList() []string
 
 	AddChart(spec ChartSpec) error
-	DeleteChart(sheet, cell string) error
 	// ExtendTable grows the charts and Excel table of the table whose data
 	// is body by n rows written right below it.
 	ExtendTable(sheet string, body grid.Range, n int)

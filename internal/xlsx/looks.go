@@ -240,6 +240,20 @@ func (x *xfs) shave(id, with int) int {
 	return out
 }
 
+// bordered is format id with the borders of format like.
+func (x *xfs) bordered(id, like int) int {
+	if !x.ok(id) || !x.ok(like) || x.lines(id) == x.lines(like) {
+		return id
+	}
+	cp := x.f.Styles.CellXfs.Xf[id]
+	b, yes := 0, true
+	if p := x.f.Styles.CellXfs.Xf[like].BorderID; p != nil {
+		b = *p
+	}
+	cp.BorderID, cp.ApplyBorder = &b, &yes
+	return x.add(func() { x.f.Styles.CellXfs.Xf = append(x.f.Styles.CellXfs.Xf, cp) })
+}
+
 // add appends a format, unless one saying the same is there.
 func (x *xfs) add(put func()) int {
 	put()

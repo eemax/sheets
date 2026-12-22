@@ -3,10 +3,8 @@ package xlsx
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"slices"
 	"sort"
-	"strconv"
 	"strings"
 
 	"github.com/eemax/sheets/internal/grid"
@@ -144,42 +142,6 @@ type newRows struct {
 	style  func(row, col int) int
 }
 
-// took says which row each block of new rows took its look from, those that
-// look like a header apart (the report names them).
-func (n newRows) took(headed []NewLook, height func(row int) bool) []string {
-	heads := map[int]bool{}
-	for _, l := range headed {
-		heads[l.Row] = true
-	}
-	var firsts []int
-	for row := range n.rows {
-		if !n.rows[row-1] {
-			firsts = append(firsts, row)
-		}
-	}
-	sort.Ints(firsts)
-	var out []string
-	for _, from := range firsts {
-		to := from
-		for n.rows[to+1] {
-			to++
-		}
-		look := height(from)
-		for col := 1; col <= n.last && !look; col++ {
-			look = n.style(from, col) != 0
-		}
-		if !look || heads[from] || from == 1 {
-			continue
-		}
-		at := grid.QuoteSheet(n.sheet) + "!" + strconv.Itoa(from)
-		if to > from {
-			at += ":" + strconv.Itoa(to)
-		}
-		out = append(out, fmt.Sprintf("%s took the look of row %d, as Excel does", at, from-1))
-	}
-	return out
-}
-
 // headed lists the new rows between a header and data that show the
 // header's font and fill, not the data's. A header is an Excel table's, or
 // text alone over data, or the first row of a block of text whose look the
@@ -241,7 +203,6 @@ func (x *xfs) face(id int) string {
 // newLooks lists what the report says of the full editor's session.
 func (e *Editor) newLooks() []NewLook {
 	var out []NewLook
-	e.took = append([]string{}, e.tookCols...)
 	e.apart = nil
 	x := e.xfsNow()
 	for _, sheet := range e.f.GetSheetList() {
@@ -272,7 +233,6 @@ func (e *Editor) newLooks() []NewLook {
 			rows.style = style
 			heads := rows.headed(x)
 			out = append(out, heads...)
-			e.took = append(e.took, rows.took(heads, func(row int) bool { return e.newRows[keyOf(sheet, row, 0)].height > 0 })...)
 		}
 		n.was = func(row, col int) (*grid.Cell, bool) {
 			s, r, c, ok := e.then(sheet, row, col)

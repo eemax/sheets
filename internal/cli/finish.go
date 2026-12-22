@@ -1,0 +1,170 @@
+package cli
+
+import (
+	"cmp"
+	"slices"
+	"strings"
+
+	"github.com/eemax/sheets/internal/xlsx"
+)
+
+// What the command left to be finished (see xlsx.FindUnfinished), printed
+// after everything else: who reads only the end of the output finds it, with
+// the command that does it. Nothing left, nothing said.
+
+type toFinish struct {
+	What    string `json:"what"`
+	Command string `json:"command"`
+}
+
+// finishListed is how many are printed; one command can open many holes only
+// where many lists end on the same line.
+const finishListed = 5
+
+// added is what the session put in, where it is in the file it left.
+func (s *session) added() xlsx.Added {
+	out := xlsx.Added{Was: s.wasAt, Named: s.wasNamed}
+	for i, op := range s.ops {
+		if op.Move || op.Gone || op.Rename != "" || op.N <= 0 || op.R2 > 0 || op.C2 > 0 {
+			continue
+		}
+		// Each line goes where the later changes put it.
+		last := xlsx.AddedLines{}
+		for n := op.At; n < op.At+op.N; n++ {
+			p, name, ok := cellPos{strings.ToLower(op.Sheet), n, n}, op.Sheet, true
+			if op.Cols {
+				p.row = 1
+			} else {
+				p.col = 1
+			}
+			for _, later := range s.ops[i+1:] {
+				if later.Move || later.Cols != op.Cols && later.Rename == "" && !later.Gone {
+					continue
+				}
+				if p, name, ok = opMove(later, p, name); !ok {
+					break
+				}
+			}
+			if !ok {
+				continue
+			}
+			at := p.row
+			if op.Cols {
+				at = p.col
+			}
+			if last.Sheet == name && last.To == at-1 {
+				last.To = at
+				continue
+			}
+			if last.Sheet != "" {
+				out.Lines = append(out.Lines, last)
+			}
+			last = xlsx.AddedLines{Sheet: name, Cols: op.Cols, From: at, To: at}
+		}
+		if last.Sheet != "" {
+			out.Lines = append(out.Lines, last)
+		}
+	}
+	out.Lines = joinLines(out.Lines)
+	for p, sheet := range s.written {
+		out.Cells = append(out.Cells, xlsx.AddedCell{Sheet: sheet, Row: p.row, Col: p.col})
+	}
+	slices.SortFunc(out.Cells, func(a, b xlsx.AddedCell) int {
+		return cmp.Or(cmp.Compare(a.Sheet, b.Sheet), cmp.Compare(a.Row, b.Row), cmp.Compare(a.Col, b.Col))
+	})
+	out.Typed = s.typed
+	return out
+}
+
+// joinLines joins lines put in next to each other, by one step or several.
+func joinLines(ls []xlsx.AddedLines) []xlsx.AddedLines {
+	slices.SortFunc(ls, func(a, b xlsx.AddedLines) int {
+		side := map[bool]int{true: 1}
+		return cmp.Or(cmp.Compare(a.Sheet, b.Sheet), cmp.Compare(side[a.Cols], side[b.Cols]), cmp.Compare(a.From, b.From))
+	})
+	out := ls[:0]
+	for _, l := range ls {
+		if n := len(out) - 1; n >= 0 && out[n].Sheet == l.Sheet && out[n].Cols == l.Cols && l.From <= out[n].To+1 {
+			out[n].To = max(out[n].To, l.To)
+			continue
+		}
+		out = append(out, l)
+	}
+	return out
+}
+
+// wasNamed is a sheet's name before the session.
+func (s *session) wasNamed(sheet string) string {
+	for i := len(s.ops) - 1; i >= 0; i-- {
+		if op := s.ops[i]; op.Rename != "" && strings.EqualFold(op.Rename, sheet) {
+			sheet = op.Sheet
+		}
+	}
+	return sheet
+}
+
+// wasAt is where a cell of the file the session left stood before it: false
+// for one of a line put in since.
+func (s *session) wasAt(sheet string, row, col int) (string, int, int, bool) {
+	for i := len(s.ops) - 1; i >= 0; i-- {
+		op := s.ops[i]
+		if op.Move || op.Gone {
+			continue
+		}
+		if op.Rename != "" {
+			if strings.EqualFold(op.Rename, sheet) {
+				sheet = op.Sheet
+			}
+			continue
+		}
+		if !strings.EqualFold(op.Sheet, sheet) || op.R2 > 0 && (row < op.R1 || row > op.R2) || op.C2 > 0 && (col < op.C1 || col > op.C2) {
+			continue
+		}
+		at := &row
+		if op.Cols {
+			at = &col
+		}
+		switch {
+		case op.N > 0 && *at >= op.At+op.N:
+			*at -= op.N
+		case op.N > 0 && *at >= op.At:
+			return "", 0, 0, false
+		case op.N < 0 && *at >= op.At:
+			*at -= op.N
+		}
+	}
+	return sheet, row, col, true
+}
+
+// finish works out what is left to do, and which lines took a look whole.
+func (s *session) finish(r *changeReport, features []xlsx.Feature) {
+	if s.uncounted || s.valuesOnly || s.before == nil || s.after == nil || !isXLSX(s.before) || !isXLSX(s.after) {
+		return
+	}
+	left, took, err := xlsx.FindUnfinished(s.before, s.after, s.added(), features)
+	if err != nil {
+		return
+	}
+	r.took = took
+	seen := map[toFinish]bool{}
+	for _, u := range left {
+		f := toFinish{u.What, u.Command(s.path)}
+		if !seen[f] {
+			seen[f] = true
+			r.ToFinish = append(r.ToFinish, f)
+		}
+	}
+}
+
+func (a *app) printFinish(r *changeReport) bool {
+	if r == nil || len(r.ToFinish) == 0 {
+		return false
+	}
+	if n := len(r.ToFinish) - finishListed; n > 0 {
+		a.printf("to finish: %s more than the %d below: --json lists them all\n", plural(n, "thing"), finishListed)
+	}
+	for _, f := range r.ToFinish[:min(len(r.ToFinish), finishListed)] {
+		a.printf("to finish: %s: %s\n", f.What, f.Command)
+	}
+	return true
+}

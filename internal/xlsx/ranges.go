@@ -382,6 +382,17 @@ func (e *Editor) put(sheet string, row, col int, h *taken, text string, what pas
 			}
 		}
 	}
+	if what.borders {
+		cur, err := e.f.GetCellStyle(sheet, cell)
+		if err != nil {
+			return err
+		}
+		if id := e.xfsNow().bordered(cur, h.style); id != cur {
+			if err := e.setCellStyle(sheet, cell, cell, id); err != nil {
+				return err
+			}
+		}
+	}
 	if what.notes {
 		if h.note != nil {
 			c := *h.note
@@ -437,7 +448,7 @@ func (e *Editor) setFormulaAs(sheet, cell, text string, dynamic bool) error {
 // number format when formats are not pasted (Excel's "values and number
 // formats"): a date pasted as a value stays a date.
 type pasteWhat struct {
-	contents, formats, notes, links, numFmt bool
+	contents, formats, notes, links, numFmt, borders bool
 }
 
 var pasteAll = pasteWhat{contents: true, formats: true, notes: true, links: true}
@@ -937,6 +948,7 @@ func dest(src, at grid.Range) ([]grid.Range, error) {
 type CopyOptions struct {
 	Values   bool // values only: a formula gives its result; the target keeps its formats
 	Formats  bool // formats only
+	Borders  bool // borders only: the target keeps the rest of its look
 	Formulas bool // values and formulas, without formats
 }
 
@@ -974,6 +986,8 @@ func (e *Editor) CopyRange(from string, src grid.Range, to string, at grid.Range
 		what = pasteWhat{contents: true, numFmt: true}
 	case o.Formats:
 		what = pasteWhat{formats: true}
+	case o.Borders:
+		what = pasteWhat{borders: true}
 	case o.Formulas:
 		what = pasteWhat{contents: true}
 	}

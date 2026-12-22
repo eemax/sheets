@@ -67,8 +67,12 @@ func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if (err == nil || err == errSilent) && !a.json {
 		a.printChange(a.changeReport())
 	}
-	for _, h := range a.hints {
-		fmt.Fprint(stdout, h)
+	// What is left to finish stands last; a hint of what to look at next
+	// would only hide it.
+	if a.json || err != nil && err != errSilent || !a.printFinish(a.changed) {
+		for _, h := range a.hints {
+			fmt.Fprint(stdout, h)
+		}
 	}
 	if err != nil {
 		if err != errSilent {

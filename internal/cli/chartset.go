@@ -1,0 +1,197 @@
+package cli
+
+import (
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+
+	"github.com/eemax/sheets/internal/book"
+	"github.com/eemax/sheets/internal/grid"
+	"github.com/eemax/sheets/internal/xlsx"
+	"github.com/spf13/cobra"
+)
+
+type chartSetResult struct {
+	File   string     `json:"file"`
+	Chart  string     `json:"chart"`
+	Was    grid.Chart `json:"was"`
+	Now    grid.Chart `json:"now"`
+	Notes  []string   `json:"notes,omitempty"`
+	DryRun bool       `json:"dry_run,omitempty"`
+}
+
+func (a *app) chartSetCmd() *cobra.Command {
+	var title, x, from, through string
+	var y, add, drop []string
+	cmd := &cobra.Command{
+		Use:   "set <file> <Sheet!cell>",
+		Short: "Give a chart other data, series or a title; the rest stays",
+		Long: `Change a chart where it stands: its ranges, its series, its title. Type,
+colours, axes, size and place stay as they are, whoever made it. <Sheet!cell>
+is the cell its top-left corner is on (sheets chart list shows it).
+
+  sheets chart set book.xlsx Sales!H2 --through 14         # the data now runs to row 14
+  sheets chart set book.xlsx Plan!B20 --through N          # or to column N
+  sheets chart set book.xlsx Sales!H2 --add D4:D14         # one series more
+  sheets chart set book.xlsx Sales!H2 --drop Target        # one less
+  sheets chart set book.xlsx Sales!H2 --title 'Sales 2027'
+  sheets chart set book.xlsx Sales!H2 --x A4:A14 --y B4:B14,D4:D14
+
+--through and --from give every range that ends, or begins, with the chart's
+data another last or first line. --y lists the values of all its series: one
+over a column it draws already keeps its look, another takes the place of
+one left out, and one more is made like the last, in a colour of its own.
+A series' name is read from the cell the others have theirs in, the header.
+Ranges without a sheet are on the sheet the chart reads.`,
+		Args: cobra.ExactArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			wb, err := chartBook(args[0])
+			if err != nil {
+				return err
+			}
+			sheet, cell, err := chartPlace(wb, args[1])
+			if err != nil {
+				return err
+			}
+			if cmd.Flags().Changed("title") && strings.TrimSpace(title) == "" {
+				return errors.New("--title is empty: give the text the chart is to have")
+			}
+			ed := xlsx.ChartEdit{Title: title}
+			for _, f := range []struct {
+				name, v string
+				to      *int
+			}{{"from", from, &ed.First}, {"through", through, &ed.Last}} {
+				if f.v == "" {
+					continue
+				}
+				n, err := strconv.Atoi(f.v)
+				cols := false
+				if err != nil {
+					n, cols = grid.ColIndex(strings.ToUpper(f.v))
+					if !cols {
+						return fmt.Errorf("--%s %s: give a row (14) or a column (N)", f.name, f.v)
+					}
+				}
+				if n < 1 || !cols && n > grid.MaxRows {
+					return fmt.Errorf("--%s %s: no such row", f.name, f.v)
+				}
+				if from != "" && through != "" && f.name == "through" && cols != ed.Cols {
+					return errors.New("--from and --through: give two rows or two columns")
+				}
+				*f.to, ed.Cols = n, cols
+			}
+			home := sheet
+			if s := wb.Sheet(sheet); s != nil {
+				for _, c := range s.Charts {
+					if strings.EqualFold(c.Anchor, cell) {
+						for _, sr := range c.Series {
+							if r, err := grid.ParseRef(strings.ReplaceAll(sr.Values, "$", ""), nil); err == nil && r.Sheet != "" {
+								home = r.Sheet
+							}
+						}
+					}
+				}
+			}
+			ref := func(flag, v string) (string, error) {
+				r, err := grid.ParseRef(v, func(n string) bool { return wb.Sheet(n) != nil })
+				if err != nil || r.Range == nil || r.Range.R2 == grid.MaxRows || r.Range.C2 == grid.MaxCols {
+					return "", fmt.Errorf("--%s %s: give its cells, like B4:B14 or Sales!B4:B14", flag, v)
+				}
+				on := home
+				if r.Sheet != "" {
+					on = r.Sheet
+				}
+				s := wb.Sheet(on)
+				if s == nil {
+					return "", fmt.Errorf("--%s %s: sheet %q not found", flag, v, on)
+				}
+				if flag != "x" && r.Range.Rows() > 1 && r.Range.Cols() > 1 {
+					return "", fmt.Errorf("--%s %s: a series is one column or one row; repeat --%s for more", flag, v, flag)
+				}
+				return xlsx.ChartRef(s.Name, *r.Range), nil
+			}
+			if x != "" {
+				if ed.Categories, err = ref("x", x); err != nil {
+					return err
+				}
+			}
+			for _, l := range []struct {
+				flag string
+				in   []string
+				out  *[]string
+			}{{"y", y, &ed.Values}, {"add", add, &ed.Add}} {
+				for _, v := range l.in {
+					r, err := ref(l.flag, v)
+					if err != nil {
+						return err
+					}
+					*l.out = append(*l.out, r)
+				}
+			}
+			for _, d := range drop {
+				if r, err := ref("drop", d); err == nil {
+					d = r
+				}
+				ed.Drop = append(ed.Drop, d)
+			}
+			if ed.Title == "" && ed.First+ed.Last == 0 && ed.Categories == "" && len(ed.Values)+len(ed.Add)+len(ed.Drop) == 0 {
+				return errors.New("nothing to change: give --through, --from, --x, --y, --add, --drop or --title")
+			}
+			res, err := xlsx.SetChart(args[0], sheet, cell, ed, a.dryRun)
+			if err != nil {
+				return err
+			}
+			a.trackBytes(args[0], res.Before, res.After)
+			at := chartRefText(sheet, cell)
+			if a.json {
+				return a.printJSON(chartSetResult{args[0], at, res.Was.Shown(), res.Now.Shown(), res.Notes, a.dryRun})
+			}
+			a.printDryRun()
+			a.printf("%s: %s\n", at, chartLine(res.Now.Shown()))
+			for _, n := range res.Notes {
+				a.printf("note: %s\n", n)
+			}
+			return nil
+		},
+	}
+	f := cmd.Flags()
+	f.StringVar(&through, "through", "", "the last row (14) or column (N) of its data")
+	f.StringVar(&from, "from", "", "the first row or column of its data")
+	f.StringVar(&x, "x", "", "the cells of the categories")
+	f.StringSliceVar(&y, "y", nil, "the cells of every series' values (repeat or separate with commas)")
+	f.StringSliceVar(&add, "add", nil, "the cells of one more series")
+	f.StringSliceVar(&drop, "drop", nil, "a series to leave out, by its name or cells")
+	f.StringVar(&title, "title", "", "the chart's title")
+	return cmd
+}
+
+// chartBook opens a workbook to change a chart in.
+func chartBook(path string) (*grid.Workbook, error) {
+	if err := xlsxOnly(path, "it holds no charts"); err != nil {
+		return nil, err
+	}
+	return book.Open(path)
+}
+
+// chartPlace reads where a chart is: its sheet and the cell it is anchored
+// at, "" for the one chart of a sheet named alone.
+func chartPlace(wb *grid.Workbook, ref string) (sheet, cell string, err error) {
+	r, err := grid.ParseRef(ref, func(n string) bool { return wb.Sheet(n) != nil })
+	switch {
+	case err == nil && r.Sheet != "" && r.Range != nil:
+		return r.Sheet, r.Range.String(), nil
+	case err == nil && r.Sheet != "":
+		return r.Sheet, "", nil
+	case err == nil && r.Range != nil:
+		return "", "", errors.New("give the chart's sheet and anchor cell, like Sales!H2 (sheets chart list shows them)")
+	}
+	return strings.Trim(ref, "'"), "", nil // a chart sheet, which holds no cells
+}
+
+func chartRefText(sheet, cell string) string {
+	if cell == "" {
+		return grid.QuoteSheet(sheet)
+	}
+	return grid.QuoteSheet(sheet) + "!" + cell
+}

@@ -66,6 +66,7 @@ type streamCell struct {
 
 // StreamEditor: see above.
 type StreamEditor struct {
+	typedAs typedAs
 	path   string
 	data   []byte
 	zr     *zip.Reader
@@ -605,6 +606,7 @@ func (s *StreamEditor) usedNow(sheet string) grid.Range {
 
 // Set writes one value, as Editor.Set does.
 func (s *StreamEditor) Set(sheet string, row, col int, v input.Value) error {
+	s.typedAs.note(v.Num, v.Typed)
 	if v.Formula != "" {
 		if err := formula.Check(v.Formula); err != nil {
 			return fmt.Errorf("%s: %w", grid.FormatRef(sheet, grid.Range{R1: row, C1: col, R2: row, C2: col}), formula.Explain(v.Formula, err))

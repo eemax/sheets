@@ -37,13 +37,15 @@ type sheetCharts struct {
 
 func (a *app) chartCmd() *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "chart add|list|delete <file> ...",
-		Short: "Add, list or delete charts",
-		Long: `Add charts in the house style, list the charts in a workbook, or delete one.
+		Use:   "chart add|set|list|delete <file> ...",
+		Short: "Add, change, list or delete charts",
+		Long: `Add charts in the house style, give a chart that is there other data, series
+or a title, list the charts in a workbook, or delete one.
 
   sheets chart add book.xlsx Sales                         # first label column by the number columns
   sheets chart add book.xlsx Sales --x Region --y Revenue --type bar
   sheets chart add book.xlsx Sales --x Date --y Units --type line --at Summary!B2
+  sheets chart set book.xlsx Sales!H2 --through 14        # its data now runs to row 14
   sheets chart list book.xlsx
   sheets chart delete book.xlsx Sales!H2
 
@@ -161,43 +163,32 @@ columns in different units on one axis.`,
 		Short: "Delete the chart anchored at a cell",
 		Args:  cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			ed, err := book.Edit(args[0], false)
+			wb, err := chartBook(args[0])
 			if err != nil {
 				return err
 			}
-			defer ed.Close()
-			r, err := grid.ParseRef(args[1], func(n string) bool { return ed.Workbook().Sheet(n) != nil })
+			sheet, cell, err := chartPlace(wb, args[1])
 			if err != nil {
 				return err
 			}
-			if r.Sheet == "" || r.Range == nil {
-				return fmt.Errorf("give the chart's sheet and anchor cell, like Sales!H2 (sheets chart list shows them)")
-			}
-			cell := r.Range.String()
-			if err := ed.DeleteChart(r.Sheet, cell); err != nil {
+			res, err := xlsx.DeleteChart(args[0], sheet, cell, a.dryRun)
+			if err != nil {
 				return err
 			}
-			if err := ed.Save(a.dryRun); err != nil {
-				return err
-			}
-			a.track(args[0], ed)
+			a.trackBytes(args[0], res.Before, res.After)
 			if a.json {
-				out := map[string]any{"file": args[0], "deleted": grid.QuoteSheet(r.Sheet) + "!" + cell}
+				out := map[string]any{"file": args[0], "deleted": chartRefText(sheet, cell)}
 				if a.dryRun {
 					out["dry_run"] = true
-				}
-				if w := ed.Warnings(); len(w) > 0 {
-					out["warnings"] = w
 				}
 				return a.printJSON(out)
 			}
 			a.printDryRun()
-			a.printf("deleted the chart at %s\n", grid.QuoteSheet(r.Sheet)+"!"+cell)
-			a.printWarnings(ed.Warnings())
+			a.printf("deleted the chart at %s\n", chartRefText(sheet, cell))
 			return nil
 		},
 	}
-	cmd.AddCommand(add, list, del)
+	cmd.AddCommand(add, a.chartSetCmd(), list, del)
 	return cmd
 }
 

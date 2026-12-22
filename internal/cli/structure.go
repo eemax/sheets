@@ -341,8 +341,8 @@ func lineRef(sheet string, a, b int, cols bool) string {
 
 func (a *app) sheetCmd() *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "sheet add|rename|delete|copy|move|hide|show <file> ...",
-		Short: "Add, rename, delete, copy, move, hide or show sheets",
+		Use:   "sheet add|rename|delete|copy|redate|move|hide|show <file> ...",
+		Short: "Add, rename, delete, copy, redate, move, hide or show sheets",
 		Long: `Manage sheets. Renaming updates every reference to the sheet: formulas on
 all sheets, names, conditional formats, validations, chart ranges and pivot
 sources. Deleting refuses while formulas elsewhere still refer to the sheet,
@@ -490,7 +490,7 @@ unless --force (those references then become #REF!, as in Excel).`,
 			},
 		}
 	}
-	cmd.AddCommand(add, rename, del, cp, move, visibility(false), visibility(true))
+	cmd.AddCommand(add, rename, del, cp, a.redateCmd(), move, visibility(false), visibility(true))
 	return cmd
 }
 

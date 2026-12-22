@@ -104,14 +104,13 @@ type Editor struct {
 	xf       *xfs
 	newRows  map[cellKey]newLine
 	typed    map[cellKey]*typedCell
+	typedAs  typedAs
 	appended map[string]grid.Range
 	// settled are the rows new, and handed the cells written, before the
 	// full editor took over.
 	settled  map[cellKey]bool
 	handed   map[cellKey]string
 	did      []string
-	took     []string // which lines new ones took their looks from
-	tookCols []string
 	looks    []NewLook
 	apart    []Apart
 	unfilled []Apart
@@ -278,6 +277,7 @@ func (e *Editor) EnsureSheet(name string) (string, bool, error) {
 // Set writes one value. Typed values (dates, percentages, currency) get the
 // house number format while the rest of the cell's style is kept.
 func (e *Editor) Set(sheet string, row, col int, v input.Value) error {
+	e.typedAs.note(v.Num, v.Typed)
 	if v.Formula != "" {
 		if err := formula.Check(v.Formula); err != nil {
 			return fmt.Errorf("%s: %w", grid.FormatRef(sheet, grid.Range{R1: row, C1: col, R2: row, C2: col}), formula.Explain(v.Formula, err))

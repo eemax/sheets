@@ -174,11 +174,20 @@ func (e *Editor) AddChart(spec ChartSpec) error {
 	}
 
 	before := chartParts(e.f)
-	next := fmt.Sprintf("xl/charts/chart%d.xml", len(before)+1)
-	if before[next] {
-		// excelize names new charts by count and would overwrite this one.
-		return fmt.Errorf("cannot add a chart: the workbook's chart parts are numbered with gaps (%s exists); open and save it in Excel first", next)
+	// excelize names a new chart by how many parts there are, and would write
+	// over one where the numbers have gaps (a chart deleted): parts that stand
+	// in for the missing ones, while it counts, lead it past the last.
+	var stand []string
+	for n := e.countCharts() + 1; before[fmt.Sprintf("xl/charts/chart%d.xml", n)]; n++ {
+		k := fmt.Sprintf("xl/charts/chart-%d", n)
+		e.f.Pkg.Store(k, []byte{})
+		stand = append(stand, k)
 	}
+	defer func() {
+		for _, k := range stand {
+			e.f.Pkg.Delete(k)
+		}
+	}()
 	if err := e.f.AddChart(spec.Sheet, spec.Anchor, ch, combo...); err != nil {
 		return err
 	}
@@ -212,6 +221,18 @@ func barGap(spec ChartSpec) uint {
 	return uint(min(max(gap, 50), 500))
 }
 
+// countCharts counts the chart parts as excelize does.
+func (e *Editor) countCharts() int {
+	n := 0
+	e.f.Pkg.Range(func(k, _ any) bool {
+		if strings.Contains(k.(string), "xl/charts/chart") {
+			n++
+		}
+		return true
+	})
+	return n
+}
+
 // chartParts lists the chart parts in the package.
 func chartParts(f *excelize.File) map[string]bool {
 	out := map[string]bool{}
@@ -222,25 +243,6 @@ func chartParts(f *excelize.File) map[string]bool {
 		return true
 	})
 	return out
-}
-
-// DeleteChart removes the chart anchored at a cell.
-func (e *Editor) DeleteChart(sheet, cell string) error {
-	s := e.wb.Sheet(sheet)
-	if s == nil {
-		return fmt.Errorf("sheet %q not found", sheet)
-	}
-	var anchors []string
-	for _, c := range s.Charts {
-		anchors = append(anchors, c.Anchor)
-		if strings.EqualFold(c.Anchor, cell) {
-			return e.f.DeleteChart(s.Name, c.Anchor)
-		}
-	}
-	if len(anchors) == 0 {
-		return fmt.Errorf("%s has no charts", grid.QuoteSheet(s.Name))
-	}
-	return fmt.Errorf("no chart anchored at %s (charts on %s are at %s)", cell, grid.QuoteSheet(s.Name), strings.Join(anchors, ", "))
 }
 
 // ChartRef renders an absolute, sheet-qualified range for chart series.

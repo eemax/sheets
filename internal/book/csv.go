@@ -147,8 +147,7 @@ func (c *csvEditor) CopyRange(from string, src grid.Range, to string, at grid.Ra
 func (c *csvEditor) SetVisible(name string, visible bool) error {
 	return errCSV(c.path, "hidden sheets")
 }
-func (c *csvEditor) AddChart(spec ChartSpec) error        { return errCSV(c.path, "charts") }
-func (c *csvEditor) DeleteChart(sheet, cell string) error { return errCSV(c.path, "charts") }
+func (c *csvEditor) AddChart(spec ChartSpec) error { return errCSV(c.path, "charts") }
 func (c *csvEditor) Style(sheet string, r grid.Range, l *Look) (StyleResult, error) {
 	return StyleResult{}, errCSV(c.path, "styling")
 }

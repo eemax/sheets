@@ -311,9 +311,6 @@ func (a *Auto) SetVisible(name string, visible bool) error {
 func (a *Auto) AddChart(spec ChartSpec) error {
 	return a.on(func(e *Editor) error { return e.AddChart(spec) })
 }
-func (a *Auto) DeleteChart(sheet, cell string) error {
-	return a.on(func(e *Editor) error { return e.DeleteChart(sheet, cell) })
-}
 func (a *Auto) Style(sheet string, r grid.Range, l *Look) (res StyleResult, err error) {
 	err = a.on(func(e *Editor) error { res, err = e.Style(sheet, r, l); return err })
 	return
