@@ -255,8 +255,8 @@ type Result struct {
 
 // seedMix is the second word of each sequence's random generator, mixed with
 // its seed: the golden ratio's bits, and 797, which was picked so that
-// sequence 100139 is a paste over dynamic arrays that sheets lays out
-// differently from one run to the next (copy repeat 100139 in known.txt).
+// sequence 100139 is a paste over dynamic arrays that sheets laid out
+// differently from one run to the next (the bug map-order, fixed since).
 // That is the sequence wave 2's audit replays hundreds of times, to see
 // whether the repeat check ever misses it. Another mix makes other
 // sequences; the default run's findings in known.txt are then made again.
@@ -887,10 +887,10 @@ func arraysGone(a, b *grid.Workbook) int {
 
 // An edit that removes a dynamic array (one or more: net of those it adds on
 // the sheet) is made again on the bytes it first found, repeats times by each
-// editor. Sheets lays the results of dynamic arrays out in map order
-// (spillResults), so a paste over arrays can give a different workbook from
-// one run to the next (see known.txt), by chance: the shrunk paste of
-// copy repeat 100139 gives one workbook 73% of the time and two others about
+// editor. Sheets laid the results of dynamic arrays out in map order
+// (spillResults; the bug map-order, fixed since), so a paste over arrays gave
+// a different workbook from one run to the next, by chance: the shrunk paste
+// of copy repeat 100139 gave one workbook 73% of the time and two others about
 // 14% each. A finding that came and went would make two runs of one seed
 // differ, so the repeats are enough to see such an edit nearly every time:
 // the chance that all (1+repeats)*2 runs give the common workbook is below
