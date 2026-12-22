@@ -36,7 +36,10 @@ func (e *Editor) InsertRows(sheet string, at, n int) error {
 			}
 			return r, c, true
 		},
-		func() error { return e.f.InsertRows(sheet, at, n) })
+		func() error {
+			e.syncTables()
+			return e.f.InsertRows(sheet, at, n)
+		})
 	if err != nil {
 		return err
 	}
@@ -248,6 +251,9 @@ func (e *Editor) deleteLines(target string, cols bool, from, to int) error {
 			return r, c, true
 		},
 		func() error {
+			if !cols {
+				e.syncTables()
+			}
 			for i := to; i >= from; i-- {
 				var err error
 				if cols {

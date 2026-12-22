@@ -569,12 +569,9 @@ func (e *Editor) slide(sheet string, r1, r2, at, n int) error {
 			for col := first; col <= min(end, grid.MaxCols); col++ {
 				id, own := look(col-n), look(col)
 				c, ok := there[col]
-				if ok && c.FieldByName("S").Int() == 0 {
-					id = 0
-				} else if ok || id == own {
-					continue
-				}
-				if id == own {
+				// (Without a style it is excelize's filling, not a cell of
+				// the file: see markPlain.)
+				if ok && c.FieldByName("S").Int() != 0 || id == own {
 					continue
 				}
 				if id == 0 {
@@ -797,6 +794,21 @@ func (e *Editor) rebase(i, at, n int, name string) error {
 	})
 	t.xml = b
 	return nil
+}
+
+// syncTables gives excelize the tables' parts as they are now: it writes
+// headers where its own copy says they are.
+func (e *Editor) syncTables() {
+	for _, t := range e.patches.tables {
+		if _, held := e.f.Pkg.Load(t.part); !held {
+			continue
+		}
+		if b, ok := tablePartNow(t, e.patches.rangeRewrites); ok {
+			e.f.Pkg.Store(t.part, b)
+		} else {
+			e.f.Pkg.Store(t.part, t.xml)
+		}
+	}
 }
 
 // withoutTables runs an edit of columns with the sheet's Excel tables out of

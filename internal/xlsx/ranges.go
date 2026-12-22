@@ -207,6 +207,19 @@ func (e *Editor) take(sheet string, r grid.Range) (*block, error) {
 			}
 		}
 	}
+	for col := r.C1; col <= r.C2; col++ { // and of those that show their column's
+		id, err := e.f.GetColStyle(sheet, grid.ColName(col))
+		if err != nil {
+			return nil, err
+		}
+		last := r.R2
+		if r.Rows() > 10000 {
+			last = min(last, e.lastRow(sheet))
+		}
+		for row := r.R1; row <= last && id != 0; row++ {
+			styled[[2]int{row - r.R1, col - r.C1}] = true
+		}
+	}
 	for k := range styled {
 		id, err := e.f.GetCellStyle(sheet, grid.CellName(r.R1+k[0], r.C1+k[1]))
 		if err != nil {

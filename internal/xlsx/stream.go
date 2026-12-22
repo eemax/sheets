@@ -779,7 +779,15 @@ func (s *StreamEditor) ExtendTable(sheet string, body grid.Range, n int) {
 		return
 	}
 	s.lookAppended(name, body, n)
-	s.ops = append(s.ops, streamOp{kind: 'x', sheet: name, r1: body.R1, from: body.R2, to: body.R2 + n, c1: body.C1, c2: body.C2})
+	op := streamOp{kind: 'x', sheet: name, r1: body.R1, from: body.R2, to: body.R2 + n, c1: body.C1, c2: body.C2}
+	// A formula that takes in the new rows can change even where they are
+	// empty: MAX(B2:B9-D2:D9) then has a 0 among its values.
+	for _, f := range s.formulasNow() {
+		if op.formula(f.text, f.sheet) != f.text {
+			s.recompute[keyOf(f.sheet, f.row, f.col)] = true
+		}
+	}
+	s.ops = append(s.ops, op)
 }
 
 // References lists the formula cells on other sheets that refer to sheet,

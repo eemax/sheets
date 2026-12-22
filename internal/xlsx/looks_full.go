@@ -185,8 +185,26 @@ func (e *Editor) lookRows(sheet string, src, at, n, c1, c2 int) error {
 		if err != nil {
 			return err
 		}
-		if err := e.f.SetCellStyle(sheet, grid.CellName(at, col), grid.CellName(at+n-1, col), x.shave(id, under)); err != nil {
-			return err
+		id = x.shave(id, under)
+		if whole {
+			if err := e.f.SetCellStyle(sheet, grid.CellName(at, col), grid.CellName(at+n-1, col), id); err != nil {
+				return err
+			}
+			continue
+		}
+		for r := at; r < at+n; r++ {
+			if s, r0, c0, ok := e.then(sheet, r, col); ok && s != nil && e.typed[keyOf(sheet, r, col)] == nil {
+				if was := s.Get(r0, c0); !was.IsEmpty() {
+					continue // a cell of the file's keeps its own
+				}
+			}
+			if tc := e.typed[keyOf(sheet, r, col)]; tc != nil {
+				tc.took = id
+			}
+			cell := grid.CellName(r, col)
+			if err := e.f.SetCellStyle(sheet, cell, cell, id); err != nil {
+				return err
+			}
 		}
 	}
 	if e.newRows == nil {
