@@ -3,11 +3,12 @@ fixture harbour.xlsx choir.xlsx orchard.xlsx
 
 exec sheets set harbour.xlsx Log!C7 2.10 Log!D7 3
 stdout '^to finish: Log!C7 is a number, among codes kept as text, which look-ups do not take for the same: sheets set harbour.xlsx .Log!C7. 2.10 --raw$'
+cp harbour.xlsx number.xlsx
+finish
 # Whether the number is the code depends on Excel's language: unknown, until
 # it is one text among others.
-exec sheets read harbour.xlsx Log!F4:G4
+exec sheets read number.xlsx Log!F4:G4
 stdout '2.10	\?'
-finish
 exec sheets read harbour.xlsx Log!C7:C7 --json
 stdout '"2.10"'
 # The hours the code counts for follow.
