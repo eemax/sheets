@@ -13,6 +13,9 @@ if [ -f "$env" ]; then set -a; . "$env"; set +a; fi
 case "${1:-}" in
   compare | desktop | product | book | "") "$bin/oracle" "$@" ;; # no network: no secret
   record-edits) cd "$root" && "$bin/oracle" "$@" ;;
-  record) cd "$root" && sec run ms-graph -- "$bin/oracle" "$@" ;;
+  record)
+    cd "$root"
+    case " $* " in *" --from-raw "* | *" -from-raw "*) "$bin/oracle" "$@"; exit ;; esac # asks nothing: no secret
+    sec run ms-graph -- "$bin/oracle" "$@" ;;
   *) sec run ms-graph -- "$bin/oracle" "$@" ;;
 esac

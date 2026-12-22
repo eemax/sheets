@@ -1,10 +1,14 @@
 package main
 
 import (
+	"archive/zip"
+	"bytes"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -34,9 +38,15 @@ func rawDir() string {
 // fixtures the tests hold sheets to.
 func record(args []string) error {
 	fs := flag.NewFlagSet("record", flag.ExitOnError)
-	dir := fs.String("raw", filepath.Join(rawDir(), "record-"+time.Now().Format("2006-01-02")), "folder for the raw answers")
+	dir := fs.String("raw", "", "folder for the raw answers (outside the repo; with --from-raw, those kept in it)")
 	again := fs.Bool("from-raw", false, "write the fixtures from raw answers kept before, asking nothing")
 	parse(fs, args)
+	switch {
+	case *dir == "" && *again:
+		*dir = keptDir
+	case *dir == "":
+		*dir = filepath.Join(rawDir(), "record-"+time.Now().Format("2006-01-02"))
+	}
 	data, err := excel.ReadData(filepath.Join(casesDir, "data.txt"))
 	if err != nil {
 		return err
@@ -49,20 +59,16 @@ func record(args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(*dir, 0o755); err != nil {
-		return err
-	}
-	deskFile, deskSource, webFile, caseFile := filepath.Join(*dir, "desktop.xlsx"), filepath.Join(*dir, "desktop.json"), filepath.Join(*dir, "web.json"), filepath.Join(*dir, "cases.xlsx")
+	deskFile, deskSource, webFile, askedFile := filepath.Join(*dir, "desktop.xlsx"), filepath.Join(*dir, "desktop.json"), filepath.Join(*dir, "web.json"), filepath.Join(*dir, askedName)
 	if *again {
-		kept, err := os.ReadFile(caseFile)
-		if err != nil {
+		if err := sameAsked(*dir, book); err != nil {
 			return err
 		}
-		if string(kept) != string(book) {
-			return errors.New("the case lists changed since these raw answers: record again, without --from-raw")
-		}
 	} else {
-		if err := os.WriteFile(caseFile, book, 0o644); err != nil {
+		if err := os.MkdirAll(*dir, 0o755); err != nil {
+			return err
+		}
+		if err := errors.Join(os.WriteFile(filepath.Join(*dir, "cases.xlsx"), book, 0o644), os.WriteFile(askedFile, []byte(askedSum(book)), 0o644)); err != nil {
 			return err
 		}
 		type answer struct {
@@ -118,11 +124,48 @@ func record(args []string) error {
 // fixtures again: they are Excel's, unedited, and this path still works.
 const keptDir = "scripts/oracle/testdata/recorded"
 
+// askedName is the file, beside raw answers, that says what was asked.
+const askedName = "asked.txt"
+
+// askedSum is the sum of a case book's parts, however they are compressed.
+func askedSum(book []byte) string {
+	h := sha256.New()
+	z, err := zip.NewReader(bytes.NewReader(book), int64(len(book)))
+	if err != nil {
+		return "not a workbook\n"
+	}
+	for _, f := range z.File {
+		fmt.Fprintf(h, "%s %d\n", f.Name, f.UncompressedSize64)
+		if r, err := f.Open(); err == nil {
+			io.Copy(h, r)
+			r.Close()
+		}
+	}
+	return fmt.Sprintf("%x\n", h.Sum(nil))
+}
+
+// sameAsked makes sure that raw answers are to the case lists as they are.
+func sameAsked(dir string, book []byte) error {
+	kept, err := os.ReadFile(filepath.Join(dir, askedName))
+	if err != nil {
+		return err
+	}
+	if string(kept) != askedSum(book) {
+		return errors.New("the case lists changed since these raw answers: record again, without --from-raw")
+	}
+	return nil
+}
+
 func keepRaw(dir string) error {
+	if a, err := filepath.Abs(dir); err == nil {
+		if b, err := filepath.Abs(keptDir); err == nil && a == b {
+			return nil // they are the kept ones
+		}
+	}
 	if err := os.MkdirAll(keptDir, 0o755); err != nil {
 		return err
 	}
-	for _, f := range []string{"desktop.xlsx", "desktop.json", "web.json"} {
+	for _, f := range []string{"desktop.xlsx", "desktop.json", "web.json", askedName} {
 		b, err := os.ReadFile(filepath.Join(dir, f))
 		if err == nil && f == "desktop.xlsx" {
 			b, err = excel.Anonymous(b)

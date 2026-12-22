@@ -285,6 +285,9 @@ func fromGrid(c grid.Cell) excel.Value {
 // a formula's own differences first; limit bounds how many (0: all).
 func (c *Comparison) print(w io.Writer, name string, limit int) {
 	parts := []string{fmt.Sprintf("%d agree", c.Counts["agree"]+c.Counts["close"])}
+	if n := c.Counts["close"]; n > 0 {
+		parts[0] += fmt.Sprintf(", of them %d close", n)
+	}
 	add := func(kind, says string) {
 		if n := c.Counts[kind]; n > 0 {
 			parts = append(parts, fmt.Sprintf("%d %s", n, says))
