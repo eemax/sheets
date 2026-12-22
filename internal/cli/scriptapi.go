@@ -1660,11 +1660,11 @@ func (f *jsAutoFilter) Remove() {
 // ---- What sheets leaves to its own commands ----
 
 func (w *jsWorksheet) AddChart(kind string, source goja.Value) {
-	w.s.fail("addChart: charts are made with sheets chart add (in the house style), after the script")
+	w.s.fail("addChart: charts are made with sheets chart add (in the house style), after the script; sheets chart set gives one that is there other data")
 }
 
 func (w *jsWorksheet) GetCharts() goja.Value {
-	w.s.fail("getCharts: list charts with sheets chart list")
+	w.s.fail("getCharts: sheets chart list lists them, and sheets chart set gives one other data, a series or a title")
 	return nil
 }
 
