@@ -11,7 +11,7 @@ exec sheets set orchard.xlsx June!B5 Tools
 # A dropdown that reads the cells themselves, on another sheet.
 stdin more.txt
 exec sheets write choir.xlsx Voices!A6
-stdout '^to finish: Voices!A6:A7 is outside the list the dropdown of Spring!C2:C40 reads \(Voices!A2:A5\): sheets validate choir.xlsx .Spring!C2:C40. list .=Voices!\$A\$2:\$A\$7.$'
+stdout '^to finish: Voices!A6:A7 is outside the list the dropdown of Spring!C2:C40 reads \(Voices!A2:A5\): sheets validate choir.xlsx .Spring!C2:C40. --source .=Voices!\$A\$2:\$A\$7.$'
 finish
 exec sheets set choir.xlsx Spring!C8 Descant
 ! finish

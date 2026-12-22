@@ -129,7 +129,7 @@ func destination(ed book.Editor, fromSheet string, src grid.Range, ref string) (
 }
 
 func (a *app) copyCmd() *cobra.Command {
-	var values, format, borders bool
+	var values, format, borders, look, rules bool
 	cmd := &cobra.Command{
 		Use:   "copy <file> <from> <to>",
 		Short: "Copy cells, as Excel's copy and paste",
@@ -138,7 +138,9 @@ func (a *app) copyCmd() *cobra.Command {
 merged cells, notes, links, data validation, and the styling sheets style
 and cond recorded. --values pastes values only (a formula gives its result,
 with its number format); --format pastes formats only, conditional formats
-and validation with them; --borders pastes the borders alone.
+and validation with them; --borders pastes the borders alone, --look the look
+without the rules (a number format of the target's own stays), --rules the
+rules without the look (added to those there; a cell's own validation stays).
 
   sheets copy book.xlsx Sales!A1:D9 Summary!A1
   sheets copy book.xlsx Sales!E2 Sales!E3:E50     # fill a formula down
@@ -149,7 +151,10 @@ tiles a paste); without a sheet it is on <from>'s sheet. A missing sheet
 is added. ` + strings.Replace(targetHelp, "The target is", "<from> is", 1),
 		Args: cobra.ExactArgs(3),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if err := oneOf(cmd, "values", "format", "borders"); err != nil {
+			if err := oneOf(cmd, "values", "format", "borders", "look"); err != nil {
+				return err
+			}
+			if err := oneOf(cmd, "values", "format", "rules"); err != nil {
 				return err
 			}
 			ed, from, src, err := editTarget(args[0], args[1])
@@ -165,7 +170,7 @@ is added. ` + strings.Replace(targetHelp, "The target is", "<from> is", 1),
 			if err != nil {
 				return err
 			}
-			res, err := ed.CopyRange(from, r, to, at, book.CopyOptions{Values: values, Formats: format, Borders: borders})
+			res, err := ed.CopyRange(from, r, to, at, book.CopyOptions{Values: values, Formats: format, Borders: borders, Look: look, Rules: rules})
 			if err != nil {
 				return err
 			}
@@ -175,8 +180,16 @@ is added. ` + strings.Replace(targetHelp, "The target is", "<from> is", 1),
 				what = " (values)"
 			case format:
 				what = " (formats)"
+			case look && rules:
+				what = " (look and rules)"
+			case borders && rules:
+				what = " (borders and rules)"
 			case borders:
 				what = " (borders)"
+			case look:
+				what = " (look)"
+			case rules:
+				what = " (rules)"
 			}
 			done := fmt.Sprintf("copied %s to %s%s", res.From, res.To, what)
 			if created {
@@ -188,6 +201,8 @@ is added. ` + strings.Replace(targetHelp, "The target is", "<from> is", 1),
 	cmd.Flags().BoolVar(&values, "values", false, "paste values only: formulas give their results")
 	cmd.Flags().BoolVar(&format, "format", false, "paste formats only")
 	cmd.Flags().BoolVar(&borders, "borders", false, "paste borders only")
+	cmd.Flags().BoolVar(&look, "look", false, "paste the look only, no rules")
+	cmd.Flags().BoolVar(&rules, "rules", false, "add the conditional formats and validation only")
 	return cmd
 }
 

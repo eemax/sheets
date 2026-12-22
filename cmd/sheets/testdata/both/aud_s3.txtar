@@ -1,0 +1,4 @@
+fixture aud_dec.xlsx aud_march.xlsx
+exec sheets sheet copy aud_dec.xlsx Dec Jan
+exec sheets sheet redate aud_dec.xlsx Jan --months 1
+! stdout '"From 1 January 2026"'

@@ -606,7 +606,7 @@ func (s *StreamEditor) usedNow(sheet string) grid.Range {
 
 // Set writes one value, as Editor.Set does.
 func (s *StreamEditor) Set(sheet string, row, col int, v input.Value) error {
-	s.typedAs.note(v.Num, v.Typed)
+	s.typedAs.note(sheet, row, col, v.Num, v.Typed)
 	if v.Formula != "" {
 		if err := formula.Check(v.Formula); err != nil {
 			return fmt.Errorf("%s: %w", grid.FormatRef(sheet, grid.Range{R1: row, C1: col, R2: row, C2: col}), formula.Explain(v.Formula, err))
@@ -857,7 +857,7 @@ func (s *StreamEditor) lines(sheet string, op streamOp) error {
 			changed[k2] = v
 		}
 	}
-	s.recompute, s.changed = recompute, changed
+	s.recompute, s.changed, s.typedAs = recompute, changed, s.typedAs.moved(rekey)
 	for k, cells := range s.edits {
 		moved := map[[2]int]*streamCell{}
 		for pos, c := range cells {
@@ -943,7 +943,7 @@ func (s *StreamEditor) ExtendTable(sheet string, body grid.Range, n int) {
 func (s *StreamEditor) References(sheet string) []string {
 	var tables []*regexp.Regexp
 	for _, t := range s.tablesNow(sheet) {
-		tables = append(tables, regexp.MustCompile(`(?i)(^|[^\w.])`+regexp.QuoteMeta(t.name)+`($|[^\w.(])`))
+		tables = append(tables, regexp.MustCompile(`(?i)(^|[^`+formula.NameChars+`])`+regexp.QuoteMeta(t.name)+`($|[^(`+formula.NameChars+`])`))
 	}
 	refers := func(f string) bool {
 		if formula.RefersToSheet(f, sheet) {

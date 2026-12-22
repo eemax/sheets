@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/eemax/sheets/internal/input"
 )
@@ -406,7 +407,7 @@ func (m *model) block(k string, rg grid.Range, at, n int) {
 	m.sheets[k] = next
 }
 
-var tableSpecRE = regexp.MustCompile(`^([A-Za-z_][A-Za-z0-9_.]*)\[([^\[\]]+)\]$`)
+var tableSpecRE = regexp.MustCompile(`^([A-Za-z_\x{80}-\x{10FFFF}][` + formula.NameChars + `]*)\[([^\[\]]+)\]$`)
 
 // tableSpec reads Sales[Net].
 func tableSpec(s string) (table, column string, ok bool) {

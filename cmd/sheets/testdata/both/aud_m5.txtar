@@ -1,0 +1,6 @@
+fixture aud_codes.xlsx
+stdin row
+exec sheets write aud_codes.xlsx S!A7
+stdout 'S!A7. 2\.5 --raw$'
+-- row --
+2.5	x	2.50

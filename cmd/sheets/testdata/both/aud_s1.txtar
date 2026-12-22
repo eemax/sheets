@@ -1,0 +1,6 @@
+fixture aud_arr.xlsx
+exec sheets check --fix aud_arr.xlsx
+exec sheets set aud_arr.xlsx Data!A8 N Data!B8 70
+finish
+exec sheets read aud_arr.xlsx Sum
+! stdout 'VALUE'

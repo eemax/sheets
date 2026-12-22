@@ -1,0 +1,8 @@
+fixture aud_tasks.xlsx
+stdin row
+exec sheets write aud_tasks.xlsx Tasks!A8
+finish
+exec sheets read aud_tasks.xlsx Tasks!C8
+stdout '2026-02-01'
+-- row --
+t6	Bo	2026-02-01	99.5	0702

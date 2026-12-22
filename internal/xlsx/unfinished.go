@@ -31,9 +31,9 @@ type Added struct {
 	Was func(sheet string, row, col int) (string, int, int, bool)
 	// Named is what a sheet was called before.
 	Named func(sheet string) string
-	// Typed are the numbers typed otherwise than they are written out
-	// (2.10, 007).
-	Typed map[float64]string
+	// Typed is how a cell's number was typed (2.10, 007), "" for as it is
+	// written out; false where that is not known.
+	Typed func(sheet string, row, col int, num float64) (string, bool)
 }
 
 // AddedLines are whole rows or columns put in.
@@ -87,9 +87,10 @@ type finisher struct {
 	add      Added
 	fs       []Feature // of the file now
 	Findings
-	cells map[string]map[[2]int]bool // written, by lower-cased sheet
-	fresh map[string]bool            // the sheets there were not, lower-cased
-	moved map[string]int             // months the dates in the rules of those are to move
+	cells   map[string]map[[2]int]bool // written, by lower-cased sheet
+	fresh   map[string]bool            // the sheets there were not, lower-cased
+	moved   map[string]int             // months the dates in the rules of those are to move
+	movedOf map[string]period          // and which dates
 }
 
 // Lines is a saved workbook opened to look for what is unfinished in it.
@@ -175,7 +176,7 @@ func FindUnfinished(before, after *Lines, add Added, features []Feature) (Findin
 		return Findings{}, err
 	}
 	was, now := before.linesBook, after.linesBook
-	f := &finisher{was: was, now: now, add: add, fs: features, cells: map[string]map[[2]int]bool{}, fresh: map[string]bool{}, moved: map[string]int{}}
+	f := &finisher{was: was, now: now, add: add, fs: features, cells: map[string]map[[2]int]bool{}, fresh: map[string]bool{}, moved: map[string]int{}, movedOf: map[string]period{}}
 	for _, c := range add.Cells {
 		k := strings.ToLower(c.Sheet)
 		if f.cells[k] == nil {
@@ -343,6 +344,12 @@ func (f *finisher) blocks() []addedBlock {
 // overTotal turns a total written anew below the one there was into the lines
 // it made room for: the first of them stands where the total did.
 func (f *finisher) overTotal(b *addedBlock, now *sheetLines) {
+	// Where the total had blank cells, the block begins on its line.
+	if was, m, ok := f.before(b, b.from); ok && !b.cols && b.from > 2 && b.to > b.from && ends(was, false, m, b.lo, b.hi) &&
+		!ends(now, false, b.from, b.lo, b.hi) && ends(now, false, b.to, b.lo, b.hi) {
+		b.to, b.over = b.to-1, true
+		return
+	}
 	was, m, ok := f.before(b, b.from-1)
 	if !ok || b.cols || b.from < 3 || !ends(was, false, m, b.lo, b.hi) || ends(now, false, b.from-1, b.lo, b.hi) || !ends(now, false, b.to, b.lo, b.hi) {
 		return
@@ -376,9 +383,18 @@ func (f *finisher) lookOver(b *addedBlock) {
 	u := &Unfinished{What: b.ref(b.from, b.from) + " still has the look of the total that stood there"}
 	if lacks {
 		u.What += ", which " + b.ref(b.to+1, b.to+1) + " lacks"
-		u.Commands = append(u.Commands, []string{"copy", "", b.ref(b.from, b.from), b.ref(b.to+1, b.to+1), "--format"})
+		u.Commands = append(u.Commands, []string{"copy", "", b.ref(b.from, b.from), b.ref(b.to+1, b.to+1), "--look"})
 	}
-	u.Commands = append(u.Commands, []string{"copy", "", b.ref(b.from-1, b.from-1), b.ref(b.from, b.to), "--format"})
+	u.Commands = append(u.Commands, []string{"copy", "", b.ref(b.from-1, b.from-1), b.ref(b.from, b.to), "--look"})
+	// The total's number format goes too, where nothing typed there has one.
+	for p := b.lo; p <= b.hi; p++ {
+		code := f.now.x.code(now.cell(b.from, p).style)
+		if as := f.now.x.code(now.cell(b.from-1, p).style); code != "General" && code != as && code == f.was.x.code(was.cell(m, p).style) {
+			c := *b
+			c.lo, c.hi = p, p
+			u.Commands = append(u.Commands, []string{"style", "", c.ref(b.from, b.from), "format=" + as})
+		}
+	}
 	// What closed the block now closes it after the new lines.
 	for p := b.lo; p <= b.hi && b.from > 3 && !blankLine(was, false, m-2, b.lo, b.hi); p++ {
 		if last, inner := f.was.x.lines(was.cell(m-1, p).style)[1], f.was.x.lines(was.cell(m-2, p).style)[1]; lineWeight[last] > lineWeight[inner] {
@@ -697,6 +713,7 @@ func (f *finisher) look(b *addedBlock) {
 	last := b.from - 1 // where the new lines join on, in both files
 	_, wasLast, _ := f.before(b, last)
 	type gaps struct{ look, first, last, sides, between, heavy int }
+	own := map[int]bool{} // the cells across with a look of their own, which stays
 	var g gaps
 	shown := 0
 	// Of many lines, one like another before it is not looked at again.
@@ -729,6 +746,8 @@ func (f *finisher) look(b *addedBlock) {
 			cs, ws := f.now.sides(b.cols, c.style), f.was.sides(b.cols, w.style)
 			if f.now.x.face(c.style) == f.now.x.face(0) && f.was.x.face(w.style) != f.was.x.face(0) {
 				g.look++
+			} else if face := f.now.x.face(c.style); face != f.now.x.face(0) && face != f.was.x.face(w.style) && b.lo < b.hi {
+				own[p] = true
 			}
 			// Low and high of the line, where the cell next to it may
 			// draw them too.
@@ -822,27 +841,46 @@ func (f *finisher) look(b *addedBlock) {
 		what = fmt.Sprintf("the line that closed the block still stands between %s and %s", b.name(b.from-1), b.name(b.from))
 	}
 	b.left = &Unfinished{What: what}
-	cp := func(from, to string, flag string) []string { return []string{"copy", "", from, to, flag} }
 	add := func(c []string) { b.left.Commands = append(b.left.Commands, c) }
+	// What is copied is what is lacking: the borders, or the look with them.
+	flag := "--borders"
+	if g.look > 0 {
+		flag = "--look"
+	}
+	// Cells with a look of their own are left out of it.
+	put := func(from1, from2, to1, to2 int, flag string) {
+		for lo := b.lo; lo <= b.hi; lo++ {
+			if flag == "--look" && own[lo] {
+				continue
+			}
+			part := *b
+			part.lo, part.hi = lo, lo
+			for part.hi < b.hi && !(flag == "--look" && own[part.hi+1]) {
+				part.hi++
+			}
+			lo = part.hi
+			add([]string{"copy", "", part.ref(from1, from2), part.ref(to1, to2), flag})
+		}
+	}
 	switch {
 	case period > 0:
 		for i := 0; i < n; i += period {
 			k := min(period, n-i)
-			add(cp(b.ref(b.from-period, b.from-period+k-1), b.ref(b.from+i, b.from+i+k-1), "--format"))
+			put(b.from-period, b.from-period+k-1, b.from+i, b.from+i+k-1, flag)
 		}
 	case g.between > 0 && n == 1 && model == b.from-1 && f.was.alike(was, b.cols, m, prev, b.lo, b.hi, true):
 		// Each takes the place of the one before it.
-		add(cp(b.ref(model-1, model), b.ref(model, model+1), "--format"))
+		put(model-1, model, model, model+1, flag)
 	case g.between > 0:
-		add(cp(b.ref(model, model), b.ref(b.from, b.to), "--format"))
+		put(model, model, b.from, b.to, flag)
 		if model != b.from-1 {
-			add(cp(b.ref(b.from-1, b.from-1), b.ref(b.to, b.to), "--borders"))
+			put(b.from-1, b.from-1, b.to, b.to, "--borders")
 		}
-		add(cp(b.ref(b.from-2, b.from-2), b.ref(b.from-1, b.to-1), "--borders"))
+		put(b.from-2, b.from-2, b.from-1, b.to-1, "--borders")
 	default:
-		add(cp(b.ref(model, model), b.ref(b.from, b.to), "--format"))
+		put(model, model, b.from, b.to, flag)
 	}
-	if period == 0 && (model != b.from-1 || !b.whole && b.cols) {
+	if flag == "--look" && period == 0 && (model != b.from-1 || !b.whole && b.cols) {
 		if code := f.codeOf(b, now); code != "" && code != f.codeAt(b, now, model) && (code != "General" || f.divides(b, now)) {
 			lo := b.lo
 			for lo < b.hi && at(now, b.cols, b.from, lo).kind != grid.Number && at(now, b.cols, b.from, lo).formula == "" {
@@ -1015,48 +1053,83 @@ func (f *finisher) rules(b *addedBlock) {
 	if ends(now, b.cols, b.from-1, b.lo, b.hi) {
 		return
 	}
-	var says []string
+	type rule struct {
+		word string
+		on   func(line, p int) bool
+		cond bool
+	}
+	var rs []rule
 	for _, fe := range f.fs {
 		if fe.Kind != FeatureCond && fe.Kind != FeatureValidation || !strings.EqualFold(fe.Sheet, b.sheet) || strings.Contains(fe.Rule, "MOD(ROW()") {
 			continue
 		}
-		rs := sqrefRanges(fe.Where)
-		on := func(line, p int) bool {
+		areas := sqrefRanges(fe.Where)
+		r := rule{cond: fe.Kind == FeatureCond, on: func(line, p int) bool {
 			row, col := b.cell(line, p)
-			return slices.ContainsFunc(rs, func(r grid.Range) bool { return r.Contains(row, col) })
+			return slices.ContainsFunc(areas, func(r grid.Range) bool { return r.Contains(row, col) })
+		}}
+		switch {
+		case r.cond && fe.Type == "dataBar":
+			r.word = "data bars"
+		case r.cond && (fe.Type == "colorScale" || fe.Type == "iconSet"):
+			r.word = fe.What
+		case r.cond:
+			r.word = "conditional format"
+		case fe.Type == "list":
+			r.word = "dropdown"
+		default:
+			r.word = "check on what is typed"
 		}
+		rs = append(rs, r)
+	}
+	// Where a new cell has a check of its own, it keeps it.
+	checked := func(p int) bool {
+		return slices.ContainsFunc(rs, func(r rule) bool { return !r.cond && r.on(b.from, p) })
+	}
+	ends := func(r rule, p int) bool { // on the line before, and not on this one
+		return r.on(b.from-1, p) && !r.on(b.from, p) && (r.cond || !checked(p))
+	}
+	var says []string
+	any, last, first := false, false, false
+	for _, r := range rs {
 		for p := b.lo; p <= b.hi; p++ {
-			if !on(b.from-1, p) || !on(b.from-2, p) || on(b.from, p) || at(now, b.cols, b.from, p).blank() {
+			if !ends(r, p) {
+				first = first || r.on(b.from-2, p) && !r.on(b.from-1, p) && !r.on(b.from, p)
 				continue
 			}
-			w := "check on what is typed"
-			switch {
-			case fe.Kind == FeatureCond && fe.Type == "dataBar":
-				w = "data bars"
-			case fe.Kind == FeatureCond && (fe.Type == "colorScale" || fe.Type == "iconSet"):
-				w = fe.What
-			case fe.Kind == FeatureCond:
-				w = "conditional format"
-			case fe.Type == "list":
-				w = "dropdown"
+			if !r.on(b.from-2, p) {
+				last = true // the last line's alone (its highest, say): not the list's
+				continue
 			}
-			if !slices.Contains(says, w) {
-				says = append(says, w)
+			any = any || !at(now, b.cols, b.from, p).blank()
+			if !slices.Contains(says, r.word) {
+				says = append(says, r.word)
 			}
-			break
 		}
 	}
-	if len(says) == 0 {
+	if !any {
 		return
 	}
-	if b.left != nil {
-		b.left.What += ", and its " + strings.Join(says, " and ")
-		return
+	words, model := strings.Join(says, " and "), b.from-1
+	if last {
+		if model = b.from - 2; first {
+			f.Check = append(f.Check, fmt.Sprintf("%s is outside the %s of %s, which has rules of its own too: no one line has the list's alone to copy", b.label(), words, b.name(b.from-1)))
+			return
+		}
 	}
-	b.left = &Unfinished{
-		What:     fmt.Sprintf("%s is outside the %s of %s", b.label(), strings.Join(says, " and "), b.name(b.from-1)),
-		Commands: [][]string{{"copy", "", b.ref(b.from-1, b.from-1), b.ref(b.from, b.to), "--format"}},
+	from, to := b.ref(model, model), b.ref(b.from, b.to)
+	if b.left == nil {
+		b.left = &Unfinished{What: fmt.Sprintf("%s is outside the %s of %s", b.label(), words, b.name(b.from-1))}
+	} else {
+		b.left.What += ", and its " + words
+		for i, c := range b.left.Commands {
+			if c[0] == "copy" && c[2] == from && c[3] == to {
+				b.left.Commands[i] = append(c, "--rules")
+				return
+			}
+		}
 	}
+	b.left.Commands = append(b.left.Commands, []string{"copy", "", from, to, "--rules"})
 }
 
 // span gives a range by lines and places across them.
@@ -1107,7 +1180,7 @@ func (f *finisher) codes() {
 			a, b := cs[i], cs[j]
 			return a.Sheet < b.Sheet || a.Sheet == b.Sheet && (a.Col < b.Col || a.Col == b.Col && a.Row < b.Row)
 		})
-		cmd := []string{"set", ""}
+		cmd, known := []string{"set", ""}, true
 		var where []string
 		for i, c := range cs {
 			at := grid.FormatRef(c.Sheet, grid.Range{R1: c.Row, C1: c.Col, R2: c.Row, C2: c.Col})
@@ -1116,7 +1189,8 @@ func (f *finisher) codes() {
 			}
 			if i < codesListed {
 				n := f.now.sheet(c.Sheet).cell(c.Row, c.Col).num
-				typed := f.add.Typed[n]
+				typed, ok := f.add.Typed(c.Sheet, c.Row, c.Col, n)
+				known = known && ok
 				if typed == "" {
 					typed = num(n)
 				}
@@ -1134,7 +1208,12 @@ func (f *finisher) codes() {
 		if len(cs) > codesListed {
 			rest = fmt.Sprintf("; write them again with --raw, or these %d", codesListed)
 		}
-		f.Left = append(f.Left, Unfinished{What: fmt.Sprintf("%s%s %s, among codes kept as text, which look-ups do not take for the same%s", strings.Join(where, ", "), more, are, rest), Commands: [][]string{append(cmd, "--raw")}})
+		what := fmt.Sprintf("%s%s %s, among codes kept as text, which look-ups do not take for the same", strings.Join(where, ", "), more, are)
+		if !known {
+			f.Check = append(f.Check, what+": write them again with --raw, as they were typed (2.5 or 2.50)")
+			return
+		}
+		f.Left = append(f.Left, Unfinished{What: what + rest, Commands: [][]string{append(cmd, "--raw")}})
 	}
 }
 

@@ -26,6 +26,11 @@ type condCarry struct {
 	src      grid.Range
 	dst      []grid.Range
 	cut      bool
+	add      bool // the cells it lands on keep the rules they are on
+	// recs are the rules sheets cond made on the source's sheet, before
+	// anything moved: their formulas are rewritten with the cells.
+	recs []Record
+	move formula.Move
 	// fix is what a formula of the source, already as its first copied cell
 	// reads it, says at the first place.
 	fix func(f string) string
@@ -38,10 +43,8 @@ type condCarry struct {
 func (e *Editor) carryConds(was *condSection, c condCarry) error {
 	same := strings.EqualFold(c.from, c.to)
 	recorded := map[string]bool{}
-	for _, rec := range e.Records() {
-		if rec.Kind == "cond" && strings.EqualFold(rec.Sheet, c.from) {
-			recorded[strings.ToLower(rec.Range().String())] = true
-		}
+	for _, rec := range c.recs {
+		recorded[strings.ToLower(rec.Range().String())] = true
 	}
 	isRecorded := func(sq string) bool {
 		rs := sqrefRanges(sq)
@@ -130,7 +133,9 @@ func (e *Editor) carryConds(was *condSection, c condCarry) error {
 	if c.cut {
 		leave(c.from, []grid.Range{c.src})
 	}
-	leave(c.to, c.dst)
+	if !c.add {
+		leave(c.to, c.dst)
+	}
 	if len(puts) == 0 {
 		return nil
 	}
@@ -150,6 +155,9 @@ func (e *Editor) carryConds(was *condSection, c condCarry) error {
 		if at >= 0 {
 			// Only where they touch: bars apart have a scale of their own.
 			rs := sqrefRanges(condSqref((*list)[at]))
+			if !slices.ContainsFunc(p.cells, func(x grid.Range) bool { return len(without(x, rs, true)) > 0 }) {
+				continue // they are on it
+			}
 			if all := joinRanges(append(slices.Clone(rs), p.cells...)); len(all) <= len(rs) {
 				(*list)[at] = withSqref((*list)[at], func(string) string { return sqrefOfRanges(all) })
 				continue
@@ -165,10 +173,7 @@ func (e *Editor) carryConds(was *condSection, c condCarry) error {
 // rule that ends where the copy begins goes on over it.
 func (e *Editor) carryPartConds(c condCarry) error {
 	same := strings.EqualFold(c.from, c.to)
-	for _, rec := range e.Records() {
-		if rec.Kind != "cond" || !strings.EqualFold(rec.Sheet, c.from) {
-			continue
-		}
+	for _, rec := range c.recs {
 		r := rec.Range()
 		part := r.Intersect(c.src)
 		if part.Empty() || part == r {
@@ -176,6 +181,21 @@ func (e *Editor) carryPartConds(c condCarry) error {
 		}
 		args := func(dr, dc int, fix func(string) string) []string {
 			return condFormulas(rec.Args, func(f string) string { return fix(formula.Shift(f, dr, dc)) })
+		}
+		if c.cut {
+			// First what stays, which reads as it did, and what moved where it
+			// went; then what is put down, which may land on it.
+			if _, err := e.ClearCond(c.from, &r); err != nil {
+				return err
+			}
+			for _, left := range subtract(r, c.src) {
+				for _, left := range without(left, c.dst, same) {
+					stay := func(f string) string { return movedIn(f, c.from, left.String(), c.move) }
+					if _, err := e.Cond(c.from, left, args(left.R1-r.R1, left.C1-r.C1, stay)); err != nil {
+						return err
+					}
+				}
+			}
 		}
 		for _, d := range c.dst {
 			to := grid.Range{R1: part.R1 + d.R1 - c.src.R1, C1: part.C1 + d.C1 - c.src.C1, R2: part.R2 + d.R1 - c.src.R1, C2: part.C2 + d.C1 - c.src.C1}
@@ -208,19 +228,56 @@ func (e *Editor) carryPartConds(c condCarry) error {
 				return err
 			}
 		}
-		if !c.cut {
+	}
+	return nil
+}
+
+// pasteOver takes cells pasted over out of the rules sheets cond made there, as
+// Excel does; those that reach into the source are carryPartConds'.
+func (e *Editor) pasteOver(sheet string, dst []grid.Range, src *grid.Range) error {
+	for _, rec := range e.condRecords(sheet) {
+		r := rec.Range()
+		if src != nil && !r.Intersect(*src).Empty() || !overlaps([]grid.Range{r}, dst) {
 			continue
 		}
-		if _, err := e.ClearCond(c.from, &r); err != nil {
+		if _, err := e.ClearCond(sheet, &r); err != nil {
 			return err
 		}
-		for _, left := range subtract(r, c.src) {
-			if _, err := e.Cond(c.from, left, args(left.R1-r.R1, left.C1-r.C1, func(f string) string { return f })); err != nil {
+		for _, left := range without(r, dst, true) {
+			args := condFormulas(rec.Args, func(f string) string { return formula.Shift(f, left.R1-r.R1, left.C1-r.C1) })
+			if _, err := e.Cond(sheet, left, args); err != nil {
 				return err
 			}
 		}
 	}
 	return nil
+}
+
+// condRecords are the rules sheets cond made on a sheet.
+func (e *Editor) condRecords(sheet string) []Record {
+	var out []Record
+	for _, rec := range e.Records() {
+		if rec.Kind == "cond" && strings.EqualFold(rec.Sheet, sheet) {
+			out = append(out, rec)
+		}
+	}
+	return out
+}
+
+// without is a range less those pasted over, when on is true.
+func without(r grid.Range, over []grid.Range, on bool) []grid.Range {
+	left := []grid.Range{r}
+	for _, o := range over {
+		if !on {
+			break
+		}
+		var next []grid.Range
+		for _, x := range left {
+			next = append(next, subtract(x, o)...)
+		}
+		left = next
+	}
+	return left
 }
 
 // condSqref is the ranges of a rule's element, as written.
@@ -306,20 +363,44 @@ func (e *Editor) freshCondIDs() func(el []byte) []byte {
 
 // copyValidations puts the validations of the cells copied on every place they
 // went: those that say what a rule there says already join it, as in Excel.
-// Pasted whole, cells that had none leave the target with none.
-func (e *Editor) copyValidations(sheet string, dvs []*excelize.DataValidation, src grid.Range, dst []grid.Range, whole bool) error {
-	if len(dvs) == 0 && !whole {
+// Pasted whole, cells that had none leave the target with none; with formats
+// alone a cell loses its own only to another; rules alone take none away.
+func (e *Editor) copyValidations(sheet string, dvs []*excelize.DataValidation, src grid.Range, dst []grid.Range, what pasteWhat) error {
+	if len(dvs) == 0 && !what.contents {
 		return nil
 	}
-	for _, d := range dst {
-		if err := e.dropValidation(sheet, d); err != nil {
+	if what.rules {
+		if err := e.plainValidations(sheet); err != nil {
 			return err
+		}
+	}
+	var own []grid.Range // cells whose validation stays
+	for _, d := range dst {
+		switch {
+		case what.contents:
+			if err := e.dropValidation(sheet, d); err != nil {
+				return err
+			}
+		case !what.rules:
+			for _, dv := range dvs {
+				for _, x := range sqrefRanges(dv.Sqref) {
+					x = grid.Range{R1: x.R1 + d.R1 - src.R1, C1: x.C1 + d.C1 - src.C1, R2: x.R2 + d.R1 - src.R1, C2: x.C2 + d.C1 - src.C1}
+					if err := e.dropValidation(sheet, x); err != nil {
+						return err
+					}
+				}
+			}
 		}
 	}
 	if len(dvs) == 0 {
 		return nil
 	}
 	now, err := e.validationsNow(sheet)
+	if err == nil && what.rules {
+		for _, dv := range now {
+			own = append(own, sqrefRanges(dv.Sqref)...)
+		}
+	}
 	if err != nil {
 		return err
 	}
@@ -329,7 +410,7 @@ func (e *Editor) copyValidations(sheet string, dvs []*excelize.DataValidation, s
 		var cells []grid.Range
 		for _, d := range dst {
 			for _, x := range sqrefRanges(dv.Sqref) {
-				cells = append(cells, grid.Range{R1: x.R1 + d.R1 - src.R1, C1: x.C1 + d.C1 - src.C1, R2: x.R2 + d.R1 - src.R1, C2: x.C2 + d.C1 - src.C1})
+				cells = append(cells, without(grid.Range{R1: x.R1 + d.R1 - src.R1, C1: x.C1 + d.C1 - src.C1, R2: x.R2 + d.R1 - src.R1, C2: x.C2 + d.C1 - src.C1}, own, true)...)
 			}
 		}
 		if len(cells) == 0 {

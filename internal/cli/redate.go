@@ -20,8 +20,9 @@ whole months, for a month's or quarter's sheet copied from the one before:
   sheets sheet redate book.xlsx April --months 1     # 1 to 31 March → 1 to 30 April
 
 The last day of a month becomes the last of the other, and a message that
-names the month (in English) names the new one. Cells stay as they
-are, and so do rules that read a cell for their date.`,
+names the month (in English or Swedish) names the new one. Only the rules of
+that month or quarter move: one that names other days (hired since 2020) is
+listed and stays, as do cells, and rules that read a cell for their date.`,
 		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := xlsxOnly(args[0], "it holds no rules"); err != nil {
@@ -40,6 +41,9 @@ are, and so do rules that read a cell for their date.`,
 				if len(res.Messages) > 0 {
 					out["messages"] = res.Messages
 				}
+				if len(res.Left) > 0 {
+					out["rules_left"] = res.Left
+				}
 				if len(res.Says) > 0 {
 					out["messages_left"] = res.Says
 				}
@@ -51,6 +55,9 @@ are, and so do rules that read a cell for their date.`,
 			a.printDryRun()
 			for _, r := range res.Rules {
 				a.printf("%s!%s: %s → %s\n", grid.QuoteSheet(res.Sheet), r.Range, r.Was, r.Now)
+			}
+			for _, r := range res.Left {
+				a.printf("%s!%s: %s stays, not of the dates moved\n", grid.QuoteSheet(res.Sheet), r.Range, r.Was)
 			}
 			for _, r := range res.Messages {
 				a.printf("%s!%s: message %q → %q\n", grid.QuoteSheet(res.Sheet), r.Range, r.Was, r.Now)

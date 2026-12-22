@@ -7,7 +7,7 @@ exec sheets write herbs.xlsx Herbs!A3
 exec sheets style herbs.xlsx Herbs!A4:C7 border=bottom:dotted
 exec sheets style herbs.xlsx Herbs!A8:C8 bold border=top:thin
 exec sheets rows insert herbs.xlsx Herbs!8
-stdout '^to finish: Herbs!8 lacks the bottom border of row 7: sheets copy herbs.xlsx ''Herbs!A7:C7'' ''Herbs!A8:C8'' --format$'
+stdout '^to finish: Herbs!8 lacks the bottom border of row 7: sheets copy herbs.xlsx ''Herbs!A7:C7'' ''Herbs!A8:C8'' --borders$'
 finish
 exec sheets style herbs.xlsx Herbs!A8:C9 --show
 cmp stdout herbs.out

@@ -74,7 +74,17 @@ func (s *session) added() xlsx.Added {
 	slices.SortFunc(out.Cells, func(a, b xlsx.AddedCell) int {
 		return cmp.Or(cmp.Compare(a.Sheet, b.Sheet), cmp.Compare(a.Row, b.Row), cmp.Compare(a.Col, b.Col))
 	})
-	out.Typed = s.typed
+	out.Typed = func(sheet string, row, col int, num float64) (string, bool) {
+		if c, ok := s.typed[cellPos{strings.ToLower(sheet), row, col}]; ok && c.Num == num {
+			return c.Text, true
+		}
+		for p, c := range s.typed { // sorted or moved since: which was it?
+			if p.sheet == "" && c.Num == num {
+				return "", false
+			}
+		}
+		return "", true
+	}
 	return out
 }
 

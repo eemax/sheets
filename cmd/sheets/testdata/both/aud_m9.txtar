@@ -1,0 +1,4 @@
+fixture aud_sv.xlsx
+exec sheets rows insert aud_sv.xlsx Översikt!4
+exec sheets read aud_sv.xlsx S --formulas
+stdout 'B2:B7'

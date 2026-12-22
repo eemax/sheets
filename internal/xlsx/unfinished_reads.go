@@ -2,6 +2,7 @@ package xlsx
 
 import (
 	"fmt"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -222,14 +223,58 @@ func (f *finisher) firstOf(s *sheetLines, b *addedBlock, line int) bool {
 	return line <= 2 || blankLine(s, b.cols, line-1, b.lo, b.hi) || blankLine(s, b.cols, line-2, b.lo, b.hi) || textAlone(s, b.cols, line-1, b.lo, b.hi)
 }
 
+// fixedRef tells whether a reference is written with $ throughout, and so
+// reads the same cells from wherever it is used.
+func fixedRef(ref string) bool { return fixedCells.MatchString(ref[strings.LastIndex(ref, "!")+1:]) }
+
+var fixedCells = regexp.MustCompile(`(?i)^\$[A-Z]+\$\d+(?::\$[A-Z]+\$\d+)?$`)
+
 // formulasListed is how many formulas, filled along where they are one, a
 // command writes.
 const formulasListed = 60
+
+// sayApart names the formulas that would show an error if they took the new
+// lines in (they pair them with a range that did not grow, or the lines hold
+// something the formula cannot take), with no command, and gives the others.
+func (f *finisher) sayApart(found []reader) []reader {
+	left := found[:0:0]
+	why, first := "", ""
+	n := 0
+	for _, r := range found {
+		w := ""
+		if r.block == "" {
+			w = f.breaks(r)
+		}
+		if w == "" {
+			left = append(left, r)
+			continue
+		}
+		if n++; n == 1 {
+			why, first = w, grid.FormatRef(r.sheet, grid.Range{R1: r.row, C1: r.col, R2: r.row, C2: r.col})
+		}
+	}
+	if n > 0 {
+		of := "the formula of " + first
+		if n > 1 {
+			of = fmt.Sprintf("%d formulas (%s, …)", n, first)
+		}
+		are := "is"
+		if len(found[0].misses) > 1 {
+			are = "are"
+		}
+		f.Check = append(f.Check, fmt.Sprintf("%s %s outside %s (%s), %s", missed(found[0].misses), are, of, found[0].misses[0].reads(), why))
+	}
+	return left
+}
 
 // sayReaders names formulas that miss the same lines, with one command.
 func (f *finisher) sayReaders(found []reader) {
 	misses := found[0].misses
 	b, under := misses[0].b, misses[0].head
+	found = f.sayApart(found)
+	if len(found) == 0 {
+		return
+	}
 	cells, reads := missed(misses), misses[0].reads()
 	for _, m := range misses[1:] {
 		if r := m.reads(); !strings.Contains(reads, r) {
@@ -379,7 +424,12 @@ func (f *finisher) reads(blocks []addedBlock) {
 		if fe.Sheet != "" {
 			cmd = append(cmd, "--sheet", fe.Sheet)
 		}
-		f.Left = append(f.Left, Unfinished{What: fmt.Sprintf("%s the name %s (%s)", outside(ms), fe.Where, r), Commands: [][]string{cmd}})
+		what := fmt.Sprintf("%s the name %s (%s)", outside(ms), fe.Where, r)
+		if !fixedRef(fe.What) {
+			f.Check = append(f.Check, what+", which is written without $: what it reads hangs on the cell that uses it")
+			continue
+		}
+		f.Left = append(f.Left, Unfinished{What: what, Commands: [][]string{cmd}})
 	}
 	for _, name := range f.now.names() {
 		sl := f.now.sheet(name)
@@ -404,10 +454,12 @@ func (f *finisher) reads(blocks []addedBlock) {
 			}
 			read[v.where] = true
 			u := Unfinished{What: fmt.Sprintf("%s the list the dropdown of %s reads (%s)", outside(ms), grid.QuoteSheet(name)+"!"+strings.ReplaceAll(v.where, " ", ","), grid.FormatRef(sheet, r))}
-			for _, on := range sqrefRanges(v.where) {
-				u.Commands = append(u.Commands, append([]string{"validate", "", grid.FormatRef(name, on), "list", "=" + ChartRef(sheet, now)}, v.flags()...))
+			if !fixedRef(ref) {
+				f.Check = append(f.Check, u.What+", which is written without $: each of its cells reads another")
+				continue
 			}
-			if len(u.Commands) <= 4 {
+			if on := sqrefRanges(v.where); len(on) > 0 {
+				u.Commands = [][]string{{"validate", "", grid.FormatRef(name, on[0]), "--source", "=" + ChartRef(sheet, now)}}
 				f.Left = append(f.Left, u)
 			}
 		}
@@ -474,7 +526,7 @@ func (f *finisher) reads(blocks []addedBlock) {
 			at += "!" + fe.Where
 			chart = "the chart at " + at
 		}
-		if len(ms) == 1 && (ms[0].b.cols && colsEven || !ms[0].b.cols && rowsEven) {
+		if len(ms) == 1 && len(was) == len(values) && (ms[0].b.cols && colsEven || !ms[0].b.cols && rowsEven) {
 			m := ms[0]
 			flag, line := "--through", m.last
 			if m.head {

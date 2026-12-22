@@ -1,0 +1,7 @@
+fixture aud_warn.xlsx
+exec sheets set aud_warn.xlsx Lists!A6 White
+finish
+part aud_warn.xlsx xl/worksheets/sheet1.xml
+stdout 'errorStyle="warning"'
+stdout 'errorTitle="Kind\?"'
+stdout 'promptTitle="Pick"'

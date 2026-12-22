@@ -55,18 +55,6 @@ func validationsIn(tail string) []lineRule {
 	return out
 }
 
-// flags are what sheets validate needs to keep of a rule.
-func (r lineRule) flags() []string {
-	var out []string
-	if r.prompt != "" {
-		out = append(out, "--prompt", r.prompt)
-	}
-	if r.msg != "" {
-		out = append(out, "--error", r.msg)
-	}
-	return out
-}
-
 var (
 	dateLit  = regexp.MustCompile(`(?i)\bDATE\((\d{4}),\s*(\d{1,2}),\s*(\d{1,2})\)`)
 	serialIt = regexp.MustCompile(`^\d{5}$`)
@@ -137,65 +125,84 @@ func (f *finisher) fixedDates() {
 		if s == nil {
 			continue
 		}
-		type limit struct {
-			where, body string
-			a, b        time.Time
-		}
-		var found []limit
 		others := map[string]string{} // what the sheets that were there say, and which
 		for _, n := range f.was.names() {
 			if w := f.was.sheet(n); w != nil {
-				for _, l := range f.dated(w) {
+				for _, l := range w.dated() {
 					others[l.key()] = n
 				}
 			}
 		}
-		for _, l := range f.dated(s) {
-			// A floor or a ceiling (from 2022 on) is not of one month.
-			if span := l.b.Sub(l.a).Hours() / 24; others[l.key()] != "" && !l.b.IsZero() && span >= 0 && span <= 370 {
-				found = append(found, limit{l.where, l.body, l.a, l.b})
+		// Those of one month (quarter), as Redate finds them: a floor or a
+		// ceiling (from 2022 on), or a check for the whole year, is not. Which
+		// that is, the days in the cells of the sheet copied tell.
+		rules := slices.DeleteFunc(s.dated(), func(l datedRule) bool { return others[l.key()] == "" })
+		says := func(p period) (datedRule, bool) {
+			for _, l := range rules {
+				if len(l.days) == 2 && l.days[0].Equal(p.a) && l.days[1].Equal(p.b) {
+					return l, true
+				}
+			}
+			return datedRule{}, false
+		}
+		all, of := spans(rules), period{}
+		for _, p := range all {
+			l, _ := says(p)
+			in := f.daysIn(f.was.sheet(others[l.key()]), l.where)
+			if len(in) > 0 && !slices.ContainsFunc(in, func(d time.Time) bool { return d.Before(p.a) || d.After(p.b) }) {
+				of = p
+				break
 			}
 		}
-		if len(found) == 0 {
+		if !of.ok {
+			short := slices.DeleteFunc(slices.Clone(all), func(p period) bool { return spanMonths(p.a, p.b) >= 12 })
+			switch {
+			case len(short) == 1:
+				of = short[0]
+			case len(all) == 1:
+				of = all[0]
+			case len(all) > 1:
+				f.Check = append(f.Check, fmt.Sprintf("%s has the dates of the sheet it was copied from in its rules, of more than one span (%s; %s): sheets sheet redate moves them", grid.QuoteSheet(name), periodName(all[0].a, all[0].b), periodName(all[1].a, all[1].b)))
+			}
+		}
+		l, ok := says(of)
+		if !ok {
 			continue
 		}
-		l := found[0]
-		months := spanMonths(l.a, l.b)
+		a, b := of.a, of.b
+		months := spanMonths(a, b)
 		if months == 0 {
 			months = 1
 		}
 		shift := months
-		from := others[datedRule{where: l.where, body: l.body}.key()]
+		from := others[l.key()]
 		if in := f.daysIn(s, l.where); len(in) > 0 && !slices.Equal(in, f.daysIn(f.was.sheet(from), l.where)) {
-			k, ok := periodOf(l.a, l.b, months, in)
+			k, ok := periodOf(a, b, months, in)
 			if ok && k == 0 {
 				continue // it is of the same time
 			}
 			if ok {
 				shift = k * months
 			}
+		} else if months >= 12 && !strings.Contains(from, a.Format("2006")) && !strings.Contains(name, addMonths(a, shift).Format("2006")) {
+			continue // a sheet with a check for the year, not the year's sheet
 		}
-		more := ""
-		if len(found) > 1 {
-			more = fmt.Sprintf(", and %d more such", len(found)-1)
+		// As many as the command moves.
+		of, n, more := periodMoved(s.dated(), shift), 0, ""
+		for _, r := range s.dated() {
+			if !slices.ContainsFunc(r.days, func(d time.Time) bool { return !of.has(d) }) {
+				n++
+			}
 		}
-		says := l.a.Format(isoDay)
-		if !l.b.IsZero() {
-			says += " to " + l.b.Format(isoDay)
+		if n > 1 {
+			more = fmt.Sprintf(", and %d more such", n-1)
 		}
-		f.moved[strings.ToLower(name)] = shift
+		f.moved[strings.ToLower(name)], f.movedOf[strings.ToLower(name)] = shift, of
 		f.Left = append(f.Left, Unfinished{
-			What:     fmt.Sprintf("%s has the dates of the sheet it was copied from in its rules (%s: %s%s); for %s", grid.QuoteSheet(name), l.where, says, more, periodName(addMonths(l.a, shift), addMonths(lastOf(l.a, l.b), shift))),
+			What:     fmt.Sprintf("%s has the dates of the sheet it was copied from in its rules (%s: %s%s); for %s", grid.QuoteSheet(name), l.where, periodName(a, b), more, periodName(addMonths(a, shift), addMonths(b, shift))),
 			Commands: [][]string{{"sheet", "redate", "", name, "--months", strconv.Itoa(shift)}},
 		})
 	}
-}
-
-func lastOf(a, b time.Time) time.Time {
-	if b.IsZero() {
-		return a
-	}
-	return b
 }
 
 func periodName(a, b time.Time) string { return a.Format(isoDay) + " to " + b.Format(isoDay) }
@@ -203,7 +210,7 @@ func periodName(a, b time.Time) string { return a.Format(isoDay) + " to " + b.Fo
 // periodOf is how many periods on from a rule's own all the days are.
 func periodOf(a, b time.Time, months int, days []time.Time) (int, bool) {
 	for _, k := range []int{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, -1, -2, -3, -4, -5, -6} {
-		lo, hi := addMonths(a, k*months), addMonths(lastOf(a, b), k*months)
+		lo, hi := addMonths(a, k*months), addMonths(b, k*months)
 		if !slices.ContainsFunc(days, func(d time.Time) bool { return d.Before(lo) || d.After(hi) }) {
 			return k, true
 		}
@@ -213,13 +220,13 @@ func periodOf(a, b time.Time, months int, days []time.Time) (int, bool) {
 
 type datedRule struct {
 	where, body string
-	a, b        time.Time
+	days        []time.Time
 }
 
 func (d datedRule) key() string { return d.where + "\x00" + d.body }
 
 // dated lists a sheet's rules that name days.
-func (f *finisher) dated(s *sheetLines) []datedRule {
+func (s *sheetLines) dated() []datedRule {
 	var out []datedRule
 	take := func(where string, fs []string, serials bool) {
 		d := datedRule{where: where, body: strings.Join(fs, "|")}
@@ -235,14 +242,9 @@ func (f *finisher) dated(s *sheetLines) []datedRule {
 				}
 			}
 		}
-		if len(days) == 0 {
-			return
+		if d.days = days; len(days) > 0 {
+			out = append(out, d)
 		}
-		d.a = days[0]
-		if len(days) > 1 {
-			d.b = days[1]
-		}
-		out = append(out, d)
 	}
 	for _, r := range validationsIn(string(s.tail)) {
 		take(r.where, r.formulas, r.typ == "date")
@@ -492,7 +494,8 @@ func (f *finisher) sayRefused(s *sheetLines, r lineRule, cells []AddedCell, vals
 		var cs []AddedCell
 		var vs []lineCell
 		for i, v := range vals {
-			if d := day.day(v.num); ok1 && ok2 && v.kind == grid.Number && !d.Before(addMonths(a, n)) && !d.After(addMonths(b, n)) {
+			of := f.movedOf[strings.ToLower(s.name)]
+			if d := day.day(v.num); ok1 && ok2 && of.has(a) && of.has(b) && v.kind == grid.Number && !d.Before(addMonths(a, n)) && !d.After(addMonths(b, n)) {
 				continue
 			}
 			cs, vs = append(cs, cells[i]), append(vs, v)

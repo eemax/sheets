@@ -1074,7 +1074,7 @@ func (e *Editor) References(sheet string) []string {
 	var tables []*regexp.Regexp
 	if s := e.wb.Sheet(sheet); s != nil {
 		for _, t := range s.Tables {
-			tables = append(tables, regexp.MustCompile(`(?i)(^|[^\w.])`+regexp.QuoteMeta(t.Name)+`($|[^\w.(])`))
+			tables = append(tables, regexp.MustCompile(`(?i)(^|[^`+formula.NameChars+`])`+regexp.QuoteMeta(t.Name)+`($|[^(`+formula.NameChars+`])`))
 		}
 	}
 	refers := func(f string) bool {

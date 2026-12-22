@@ -445,8 +445,11 @@ func matchSheets(a, b *grid.Workbook) (matchA map[*grid.Sheet]*grid.Sheet, oneSh
 		return matchA, oneSheet
 	}
 	bare := func(f string) string {
-		return cellAddress.ReplaceAllStringFunc(f, func(ref string) string {
+		return nameOrCell.ReplaceAllStringFunc(f, func(ref string) string {
 			g := cellAddress.FindStringSubmatch(ref)
+			if g == nil {
+				return ref
+			}
 			if cols {
 				g[1] = "\u00a7"
 			}
@@ -461,7 +464,12 @@ func matchSheets(a, b *grid.Workbook) (matchA map[*grid.Sheet]*grid.Sheet, oneSh
 	return matchA, oneSheet
 }
 
-var cellAddress = regexp.MustCompile(`(\$?\b[A-Z]{1,3})(\$?[0-9]+)\b`)
+// nameOrCell is a word of a formula, which may be a cell's address: the A1 in
+// ÅA1 is not one.
+var (
+	nameOrCell  = regexp.MustCompile(`[$` + formula.NameChars + `]+`)
+	cellAddress = regexp.MustCompile(`^(\$?[A-Z]{1,3})(\$?[0-9]+)$`)
+)
 
 // sameText tells whether two sheets have the same text typed into them, and
 // some of it.

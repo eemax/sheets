@@ -1,0 +1,8 @@
+fixture aud_tot.xlsx
+stdin rows
+exec sheets write aud_tot.xlsx Costs!A8
+! stdout 'Costs!A7:F7. .Costs!A8:F9. --format'
+stdout 'look of the total'
+-- rows --
+Item 6	2026-01-20	7	3.5	=C{r}*D{r}	=E{r}/$E$9
+Total		=SUM(C2:C8)		=SUM(E2:E8)	=SUM(F2:F8)

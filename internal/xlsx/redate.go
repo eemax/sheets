@@ -2,6 +2,7 @@ package xlsx
 
 import (
 	"bytes"
+	"cmp"
 	"fmt"
 	"html"
 	"regexp"
@@ -17,7 +18,7 @@ import (
 type Redated struct {
 	Range string `json:"range"`
 	Was   string `json:"was"`
-	Now   string `json:"now"`
+	Now   string `json:"now,omitempty"`
 }
 
 // RedateResult is what Redate did: the file, and the rules.
@@ -27,13 +28,16 @@ type RedateResult struct {
 	Rules         []Redated
 	// Messages of validations that named the month, and what they say now.
 	Messages []Redated
+	// Left are the rules with dates of another time, which stay.
+	Left []Redated
 	// Says are the messages that still name a date or month.
 	Says []string
 }
 
 // Redate moves the days that a sheet's validations and conditional formats
 // have written out by whole months, the last of a month to the last of
-// another: April's sheet, copied from March's, then checks April's dates.
+// another: April's sheet, copied from March's, then checks April's dates. Only
+// rules of the month (quarter) move, not one that names other days.
 // Rules that read a cell, and the cells, stay.
 func Redate(path, sheet string, months int, dryRun bool) (*RedateResult, error) {
 	data, err := readFile(path)
@@ -54,62 +58,72 @@ func Redate(path, sheet string, months int, dryRun bool) (*RedateResult, error) 
 	}
 	res := &RedateResult{Before: data, Sheet: s.name}
 	day := func(d time.Time) time.Time { return addMonths(d, months) }
-	var days []time.Time // of the rule read last
-	// formulas moves the days in a rule's formulas and notes it once.
+	of := periodMoved(s.dated(), months)
+	var days []time.Time // of the rule read last; nil when it stays
+	// formulas moves the days in a rule's formulas and notes it once. A rule
+	// that names a day outside the period (hired since 2020, any day of the
+	// year) is not of it, and stays.
 	formulas := func(el []byte, where string, serials bool) []byte {
-		var was, now []string
+		var was, now, found []string
 		days = nil
-		out := ruleFormulaEl.ReplaceAllFunc(el, func(m []byte) []byte {
+		stays := false
+		move := func(d time.Time) time.Time {
+			n := day(d)
+			stays = stays || !of.has(d)
+			found = append(found, d.Format(isoDay))
+			was, now, days = append(was, d.Format(isoDay)), append(now, n.Format(isoDay)), append(days, d)
+			return n
+		}
+		out := ruleFormulaEl.ReplaceAllFunc(bytes.Clone(el), func(m []byte) []byte {
 			g := ruleFormulaEl.FindSubmatchIndex(m)
 			text := html.UnescapeString(string(m[g[4]:g[5]]))
 			to := text
 			if d, ok := l.epoch.aDay(text, serials); ok && serialIt.MatchString(strings.TrimSpace(text)) {
-				to = strconv.Itoa(int(l.epoch.serial(day(d))))
-				was, now, days = append(was, d.Format(isoDay)), append(now, day(d).Format(isoDay)), append(days, d)
+				to = strconv.Itoa(int(l.epoch.serial(move(d))))
 			} else {
-				to = dateLit.ReplaceAllStringFunc(text, func(x string) string {
-					d, ok := l.epoch.aDay(x, false)
-					if !ok {
-						return x
-					}
-					n := day(d)
-					was, now, days = append(was, d.Format(isoDay)), append(now, n.Format(isoDay)), append(days, d)
-					return fmt.Sprintf("DATE(%d,%d,%d)", n.Year(), n.Month(), n.Day())
-				})
+				to = l.epoch.redate(text, move)
 			}
 			if to == text {
 				return m
 			}
 			return append(append(append([]byte{}, m[:g[4]]...), xmlEscape(to)...), m[g[5]:]...)
 		})
-		if len(was) > 0 {
-			res.Rules = append(res.Rules, Redated{where, strings.Join(was, " to "), strings.Join(now, " to ")})
+		switch {
+		case len(was) == 0:
+			return el
+		case stays:
+			days = nil
+			res.Left = append(res.Left, Redated{Range: where, Was: strings.Join(found, " to ")})
+			return el
 		}
+		res.Rules = append(res.Rules, Redated{where, strings.Join(was, " to "), strings.Join(now, " to ")})
 		return out
 	}
-	tail := validationEl.ReplaceAllFunc(s.tail, func(el []byte) []byte {
+	validation := func(el []byte, where string) []byte {
 		a := attrsOf(string(el[:bytes.IndexByte(el, '>')+1]))
-		n := len(res.Rules)
-		out := formulas(el, a["sqref"], a["type"] == "date")
-		if len(res.Rules) > n {
-			tag := out[:bytes.IndexByte(out, '>')]
-			rest := out[len(tag):]
-			for _, k := range []string{"promptTitle", "prompt", "errorTitle", "error"} {
-				t := html.UnescapeString(a[k])
-				if t == "" {
-					continue
-				}
-				old, to := []byte(" "+k+`="`+a[k]+`"`), redateText(t, days, day)
-				if to != t && bytes.Contains(tag, old) {
-					tag = bytes.Replace(tag, old, []byte(" "+k+`="`+string(xmlEscape(to))+`"`), 1)
-					res.Messages = append(res.Messages, Redated{a["sqref"], t, to})
-				} else if namesTime(t) {
-					res.Says = append(res.Says, t)
-				}
-			}
-			out = slices.Concat(tag, rest)
+		out := formulas(el, where, a["type"] == "date")
+		if days == nil {
+			return out
 		}
-		return out
+		tag := out[:bytes.IndexByte(out, '>')]
+		rest := out[len(tag):]
+		for _, k := range []string{"promptTitle", "prompt", "errorTitle", "error"} {
+			t := html.UnescapeString(a[k])
+			if t == "" {
+				continue
+			}
+			old, to := []byte(" "+k+`="`+a[k]+`"`), redateText(t, days, day)
+			if to != t && bytes.Contains(tag, old) {
+				tag = bytes.Replace(tag, old, []byte(" "+k+`="`+string(xmlEscape(to))+`"`), 1)
+				res.Messages = append(res.Messages, Redated{where, t, to})
+			} else if namesTime(t) {
+				res.Says = append(res.Says, t)
+			}
+		}
+		return slices.Concat(tag, rest)
+	}
+	tail := validationEl.ReplaceAllFunc(s.tail, func(el []byte) []byte {
+		return validation(el, attrsOf(string(el[:bytes.IndexByte(el, '>')+1]))["sqref"])
 	})
 	tail = condTag.ReplaceAllFunc(tail, func(blk []byte) []byte {
 		where := attrsOf(string(blk[:bytes.IndexByte(blk, '>')+1]))["sqref"]
@@ -123,19 +137,12 @@ func Redate(path, sheet string, months int, dryRun bool) (*RedateResult, error) 
 		if sq := x14Sqref.FindSubmatch(el); sq != nil {
 			where = strings.TrimSpace(string(sq[1]))
 		}
-		a := attrsOf(string(el[:bytes.IndexByte(el, '>')+1]))
-		return formulas(el, where, a["type"] == "date")
+		return validation(el, where)
 	})
 	if len(res.Rules) == 0 {
 		return nil, fmt.Errorf("no rule of %s has a date written in it", grid.QuoteSheet(s.name))
 	}
-	part := ""
-	for n, p := range l.parts {
-		if strings.EqualFold(n, s.name) {
-			part = p
-		}
-	}
-	parts := map[string][]byte{strings.ToLower(part): slices.Concat(s.head, s.b, tail)}
+	parts := l.withTail(s, tail)
 	// What sheets keeps of the rules cond made, for fmt to put back.
 	wbPath, _, _, err := l.p.workbookParts()
 	if err != nil {
@@ -158,13 +165,22 @@ func Redate(path, sheet string, months int, dryRun bool) (*RedateResult, error) 
 			continue
 		}
 		end := i + bytes.IndexByte(wb[i:], '>')
-		tag := anyISO.ReplaceAllFunc(wb[i:end], func(m []byte) []byte {
+		tag, stays := wb[i:end], false
+		move := func(d time.Time) time.Time {
+			stays = stays || !of.has(d)
+			return day(d)
+		}
+		tag = anyISO.ReplaceAllFunc(tag, func(m []byte) []byte {
 			d, err := time.Parse(isoDay, string(m))
 			if err != nil {
 				return m
 			}
-			return []byte(day(d).Format(isoDay))
+			return []byte(move(d).Format(isoDay))
 		})
+		tag = []byte(l.epoch.redate(string(tag), move))
+		if stays {
+			continue
+		}
 		wb = append(append(append([]byte{}, wb[:i]...), tag...), wb[end:]...)
 	}
 	parts[strings.ToLower(wbPath)] = wb
@@ -178,37 +194,179 @@ func Redate(path, sheet string, months int, dryRun bool) (*RedateResult, error) 
 	return res, err
 }
 
-var wordOr = regexp.MustCompile(`\d{4}-\d{2}-\d{2}|Q[1-4]\b|[A-Za-z]+|\d+`)
-
-// redateText puts the new dates in a message that names a rule's old ones: a
-// day written out, a month by its English name, a quarter (Q2), a year.
-func redateText(t string, days []time.Time, day func(time.Time) time.Time) string {
-	months, years, quarters := map[string]string{}, map[string]string{}, map[string]string{}
-	quarter := func(d time.Time) string { return "Q" + strconv.Itoa(int(d.Month()+2)/3) }
-	for _, d := range days {
-		n := day(d)
-		years[strconv.Itoa(d.Year())] = strconv.Itoa(n.Year())
-		months[d.Format(isoDay)] = n.Format(isoDay)
-		months[d.Month().String()] = n.Month().String()
-		if len(days) == 2 && spanMonths(days[0], days[1]) == 3 && d.Month()%3 == 1 && n.Month()%3 == 1 {
-			quarters[quarter(d)] = quarter(n)
+// redate moves the days a formula writes out as DATE(2026,3,1).
+func (e epoch) redate(f string, move func(time.Time) time.Time) string {
+	return dateLit.ReplaceAllStringFunc(f, func(x string) string {
+		d, ok := e.aDay(x, false)
+		if !ok {
+			return x
 		}
-		if d.Month() != time.May { // of which the short form is the name
-			months[d.Format("Jan")] = n.Format("Jan")
+		n := move(d)
+		return fmt.Sprintf("DATE(%d,%d,%d)", n.Year(), n.Month(), n.Day())
+	})
+}
+
+// period is the time a sheet's rules are of: its month, or quarter, or year.
+type period struct {
+	a, b time.Time
+	ok   bool
+}
+
+// has tells whether a day a rule names is the period's: one of its days, or
+// the one right before or after it (from the 1st up to the next month's 1st).
+func (p period) has(d time.Time) bool {
+	return p.ok && !d.Before(p.a.AddDate(0, 0, -1)) && !d.After(p.b.AddDate(0, 0, 1))
+}
+
+// spans are the periods a sheet's rules name, from one day to another, the
+// shortest first: whole months, or where no rule has those, any days.
+func spans(ds []datedRule) (out []period) {
+	whole := false
+	for _, d := range ds {
+		if len(d.days) != 2 {
+			continue
+		}
+		p := period{d.days[0], d.days[1], true}
+		if n := p.b.Sub(p.a).Hours() / 24; n < 0 || n > 370 || slices.Contains(out, p) {
+			continue
+		}
+		whole = whole || spanMonths(p.a, p.b) > 0
+		out = append(out, p)
+	}
+	if whole {
+		out = slices.DeleteFunc(out, func(p period) bool { return spanMonths(p.a, p.b) == 0 })
+	}
+	slices.SortStableFunc(out, func(a, b period) int { return cmp.Compare(a.b.Sub(a.a), b.b.Sub(b.a)) })
+	return out
+}
+
+// periodMoved is the period that moving by months is of: the longest that
+// goes into them whole (a quarter by 3, not the month of it a rule marks),
+// or the shortest there is; with no rule from one day to another, the month of
+// the latest day named.
+func periodMoved(ds []datedRule, months int) period {
+	all := spans(ds)
+	for _, p := range slices.Backward(all) {
+		if n := spanMonths(p.a, p.b); n > 0 && months%n == 0 {
+			return p
 		}
 	}
-	return wordOr.ReplaceAllStringFunc(t, func(w string) string {
-		if to, ok := months[w]; ok {
-			return to
+	if len(all) > 0 {
+		return all[0]
+	}
+	last := time.Time{}
+	for _, d := range ds {
+		for _, x := range d.days {
+			if x.After(last) {
+				last = x
+			}
 		}
-		if to, ok := quarters[w]; ok {
-			return to
+	}
+	a := time.Date(last.Year(), last.Month(), 1, 0, 0, 0, 0, time.UTC)
+	return period{a, a.AddDate(0, 1, -1), !last.IsZero()}
+}
+
+var (
+	timeWord  = regexp.MustCompile(`\d{4}-\d{2}-\d{2}|Q[1-4]\b|\pL+|\d+`)
+	monthsSv  = []string{"januari", "februari", "mars", "april", "maj", "juni", "juli", "augusti", "september", "oktober", "november", "december"}
+	numbered  = regexp.MustCompile(`\d\s*[/.:]\s*\d`)
+	betweenOK = regexp.MustCompile(`^(?:st|nd|rd|th)?\s*(?:to|till|and|och|-|–|—|,)?\s*$`)
+)
+
+// monthNames are the ways a month is written: in English, and in Swedish,
+// which writes it small.
+func monthNames(d time.Time) []string {
+	out := []string{d.Month().String(), monthsSv[d.Month()-1], d.Format("Jan")}
+	if d.Month() == time.May { // short, it is the whole name
+		out = out[:2]
+	}
+	return out
+}
+
+// redateText puts the new dates in a message that names a rule's old ones: a
+// day written out, a month by its name, the month's last day beside it, a
+// quarter (Q2), a year. What it cannot place whole stays as it was: a message
+// half moved says a time that is no one's.
+func redateText(t string, days []time.Time, day func(time.Time) time.Time) string {
+	if numbered.MatchString(t) { // 31/3
+		return t
+	}
+	words, clash := map[string]string{}, false
+	put := func(from, to string) {
+		if o, ok := words[from]; ok && o != to {
+			clash = true
 		}
-		if to, ok := years[w]; ok && len(days) == 2 && days[0].Year() == days[1].Year() && day(days[0]).Year() == day(days[1]).Year() {
-			return to
+		words[from] = to
+	}
+	quarter := func(d time.Time) string { return "Q" + strconv.Itoa(int(d.Month()+2)/3) }
+	month := map[string]bool{}   // the words that name one
+	dayNo := map[string]string{} // and the days of it that change
+	for _, d := range days {
+		n := day(d)
+		put(strconv.Itoa(d.Year()), strconv.Itoa(n.Year()))
+		put(d.Format(isoDay), n.Format(isoDay))
+		to := monthNames(n)
+		for i, w := range monthNames(d) {
+			if i == 2 && len(to) < 3 {
+				to = append(to, "May")
+			}
+			put(w, to[i])
+			month[w] = true
 		}
-		return w
-	})
+		if len(days) == 2 && spanMonths(days[0], days[1]) == 3 && d.Month()%3 == 1 && n.Month()%3 == 1 {
+			put(quarter(d), quarter(n))
+		}
+		if a, b := strconv.Itoa(d.Day()), strconv.Itoa(n.Day()); a != b {
+			dayNo[a] = b
+		}
+	}
+	at := timeWord.FindAllStringIndex(t, -1)
+	word := func(i int) string { return t[at[i][0]:at[i][1]] }
+	// beside tells whether a number is a day of a month named next to it, with
+	// other days of it in between: 1 to 31 March, March 1-31.
+	beside := func(i int) bool {
+		for _, step := range []int{-1, 1} {
+			for j := i + step; j >= 0 && j < len(at); j += step {
+				gap := t[at[min(j, j-step)][1]:at[max(j, j-step)][0]]
+				w := word(j)
+				if month[w] && strings.TrimSpace(gap) == "" {
+					return true
+				}
+				n, err := strconv.Atoi(w)
+				if !(err == nil && n <= 31 || betweenOK.MatchString(w)) || !betweenOK.MatchString(gap) {
+					break
+				}
+			}
+		}
+		return false
+	}
+	var out strings.Builder
+	from := 0
+	for i := range at {
+		w := word(i)
+		to, ok := words[w]
+		if n, isDay := dayNo[w]; !ok && isDay {
+			if !beside(i) {
+				return t // a day, or a number of something
+			}
+			if at[i][1] < len(t) && strings.ContainsRune("snrt", rune(t[at[i][1]])) {
+				return t // 31st
+			}
+			to, ok = n, true
+		}
+		if !ok {
+			if namesTime(w) {
+				return t // another time than the rule's
+			}
+			continue
+		}
+		out.WriteString(t[from:at[i][0]] + to)
+		from = at[i][1]
+	}
+	if clash {
+		return t
+	}
+	return out.String() + t[from:]
 }
 
 // namesTime tells whether a text names a year, a day or a month.
@@ -221,7 +379,7 @@ func namesTime(t string) bool {
 			return true
 		}
 		for m := time.January; m <= time.December; m++ {
-			if n := strings.ToLower(m.String()); w == n || w == n[:3] && w != "may" && w != "mar" {
+			if n := strings.ToLower(m.String()); w == n || w == monthsSv[m-1] || w == n[:3] && w != "may" && w != "mar" {
 				return true
 			}
 		}

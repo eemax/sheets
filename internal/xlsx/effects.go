@@ -83,7 +83,7 @@ type LineOp struct {
 // Effects is what one session did.
 type Effects struct {
 	// Typed are numbers as typed, where that is not how they are written.
-	Typed   map[float64]string
+	Typed   []TypedCell
 	Written []EffectCell
 	Results []ResultChange
 	Ops     []LineOp
@@ -197,6 +197,7 @@ func spillEffects(spilled map[cellKey]*spillCell) []ResultChange {
 // remapNotes moves what the session notes of cells where a change of rows,
 // columns or sheets puts them (false: it took them).
 func (e *Editor) remapNotes(move func(cellKey) (cellKey, bool)) {
+	e.typedAs = e.typedAs.moved(move)
 	if len(e.carried) > 0 {
 		m := map[cellKey]carryKind{}
 		for k, kind := range e.carried {
@@ -248,7 +249,7 @@ func (e *Editor) remapNotes(move func(cellKey) (cellKey, bool)) {
 func (e *Editor) Effects() []Effects { return append(slices.Clone(e.earlier), e.effects()) }
 
 func (e *Editor) effects() Effects {
-	ef := Effects{Typed: e.typedAs, Written: writtenCells(e.changed, e.spilled, e.regrown), Ops: e.lineOps, Names: e.nameOps, Looks: e.looks, Apart: slices.Concat(e.apart, e.unfilled), Kept: e.kept, Did: e.did}
+	ef := Effects{Typed: e.typedAs.list(), Written: writtenCells(e.changed, e.spilled, e.regrown), Ops: e.lineOps, Names: e.nameOps, Looks: e.looks, Apart: slices.Concat(e.apart, e.unfilled), Kept: e.kept, Did: e.did}
 	if e.res != nil {
 		ef.Results = append(ef.Results, e.res.effects...)
 	}
@@ -271,7 +272,7 @@ func (e *Editor) After() []byte { return e.out }
 func (s *StreamEditor) Effects() []Effects { return []Effects{s.effects()} }
 
 func (s *StreamEditor) effects() Effects {
-	ef := Effects{Typed: s.typedAs, Written: writtenCells(s.changed, nil, nil), Looks: s.looks, Apart: slices.Concat(s.apart, s.unfilled), Kept: s.kept, Did: s.did}
+	ef := Effects{Typed: s.typedAs.list(), Written: writtenCells(s.changed, nil, nil), Looks: s.looks, Apart: slices.Concat(s.apart, s.unfilled), Kept: s.kept, Did: s.did}
 	for _, op := range s.ops {
 		switch op.kind {
 		case 'i':
@@ -356,15 +357,61 @@ func (e *Editor) carry(k cellKey, h *taken, text string) {
 	e.carried[k] = kind
 }
 
-// typedAs keeps how numbers were typed.
-type typedAs map[float64]string
+// TypedCell is a number typed otherwise than it is written out (2.10, 007),
+// and the cell it was typed in, where that is now; Sheet is "" where that is
+// not known.
+type TypedCell struct {
+	Sheet    string
+	Row, Col int
+	Num      float64
+	Text     string
+}
 
-func (t *typedAs) note(num float64, typed string) {
+// typedAs keeps how numbers were typed, by cell: 2.5 and 2.50 are one number.
+type typedAs map[cellKey]TypedCell
+
+func (t *typedAs) note(sheet string, row, col int, num float64, typed string) {
+	k := keyOf(sheet, row, col)
 	if typed == "" {
+		delete(*t, k)
 		return
 	}
 	if *t == nil {
 		*t = typedAs{}
 	}
-	(*t)[num] = typed
+	(*t)[k] = TypedCell{Num: num, Text: typed}
+}
+
+// lose notes that a cell was pasted over, or sorted: the number typed there may
+// be anywhere now.
+func (t *typedAs) lose(k cellKey) {
+	if c, ok := (*t)[k]; ok {
+		delete(*t, k)
+		(*t)[cellKey{row: len(*t) + 1, col: -len(*t)}] = c
+	}
+}
+
+// moved is t where a change of rows, columns or sheets puts its cells.
+func (t typedAs) moved(move func(cellKey) (cellKey, bool)) typedAs {
+	if len(t) == 0 {
+		return t
+	}
+	out := typedAs{}
+	for k, c := range t {
+		if k.sheet == "" {
+			out[k] = c
+		} else if k2, ok := move(k); ok {
+			out[k2] = c
+		}
+	}
+	return out
+}
+
+func (t typedAs) list() []TypedCell {
+	var out []TypedCell
+	for k, c := range t {
+		c.Sheet, c.Row, c.Col = k.sheet, k.row, k.col
+		out = append(out, c)
+	}
+	return out
 }

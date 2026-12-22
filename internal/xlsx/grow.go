@@ -186,7 +186,7 @@ func totals(f, sheet string, t tableNow, row int) bool {
 			return true
 		}
 	}
-	at := regexp.MustCompile(`(?i)(?:^|[^\w.\\])` + regexp.QuoteMeta(t.name) + `(\[[^@#]|[^\w.(\[]|$)`)
+	at := regexp.MustCompile(`(?i)(?:^|[^\\` + formula.NameChars + `])` + regexp.QuoteMeta(t.name) + `(\[[^@#]|[^(\[` + formula.NameChars + `]|$)`)
 	return at.MatchString(f)
 }
 

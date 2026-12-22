@@ -86,7 +86,7 @@ Ranges without a sheet are on the sheet the chart reads.`,
 				for _, c := range s.Charts {
 					if strings.EqualFold(c.Anchor, cell) {
 						for _, sr := range c.Series {
-							if r, err := grid.ParseRef(strings.ReplaceAll(sr.Values, "$", ""), nil); err == nil && r.Sheet != "" {
+							if r, err := grid.ParseRef(sr.Values, nil); err == nil && r.Sheet != "" {
 								home = r.Sheet
 							}
 						}

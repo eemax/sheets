@@ -9,6 +9,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/eemax/sheets/internal/grid"
 )
@@ -77,13 +79,18 @@ func tokenize(f string) []part {
 			}
 			continue
 		}
-		if !(c == '$' || isAlpha(c) || isDigit(c)) || (i > 0 && (isWordChar(f[i-1]) || f[i-1] == '\\')) {
+		if c > 127 && spaceAt(f, i) > 0 {
+			i += spaceAt(f, i)
+			continue
+		}
+		// A name begins with any letter: Översikt!B2 is a sheet's as Data!B2 is.
+		if !(c == '$' || isAlpha(c) || isDigit(c) || c > 127) || i > 0 && (isWordChar(f[i-1]) && !spaceBefore(f, i) || f[i-1] == '\\') {
 			i++
 			continue
 		}
 		// Scan a whole word (letters, digits, $, _, .) to decide what it is.
 		j := i
-		for j < len(f) && (isWordChar(f[j]) || f[j] == '$' || f[j] == '\\' || f[j] == '?') {
+		for j < len(f) && (isWordChar(f[j]) && spaceAt(f, j) == 0 || f[j] == '$' || f[j] == '\\' || f[j] == '?') {
 			j++ // \ and ? are in names: A1? is one
 		}
 		word := f[i:j]
@@ -140,6 +147,28 @@ func skipQuoted(f string, i int, q byte) int {
 func isAlpha(c byte) bool    { return c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' }
 func isDigit(c byte) bool    { return c >= '0' && c <= '9' }
 func isWordChar(c byte) bool { return isAlpha(c) || isDigit(c) || c == '_' || c == '.' || c > 127 }
+
+// NameChars is, for a regular expression's brackets, what a sheet's or a
+// table's name holds where a formula writes it without quotes: ASCII's letters
+// and digits, _ and ., and every letter past ASCII (Översikt, Продажи, 売上).
+const NameChars = `A-Za-z0-9_.\x{80}-\x{10FFFF}`
+
+// spaceAt is how long the space past ASCII at f[i:] is (a no-break one), 0 for
+// none: it is of no name.
+func spaceAt(f string, i int) int {
+	if f[i] <= 127 {
+		return 0
+	}
+	if r, n := utf8.DecodeRuneInString(f[i:]); unicode.IsSpace(r) {
+		return n
+	}
+	return 0
+}
+
+func spaceBefore(f string, i int) bool {
+	r, _ := utf8.DecodeLastRuneInString(f[:i])
+	return r > 127 && unicode.IsSpace(r)
+}
 
 // parseRef recognises $A$1, A1, $A (column) and $3 (row).
 func parseRef(w string) (part, bool) {

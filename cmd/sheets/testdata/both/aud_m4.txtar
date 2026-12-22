@@ -1,0 +1,6 @@
+fixture aud_march.xlsx
+exec sheets sheet copy aud_march.xlsx March April
+finish
+part aud_march.xlsx xl/worksheets/sheet2.xml
+stdout 'DATE\(2020,1,1\)'
+stdout 'DATE\(2026,1,1\)'

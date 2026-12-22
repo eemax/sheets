@@ -323,6 +323,12 @@ those within the target.`,
 			if list || clear {
 				return cobra.RangeArgs(1, 2)(cmd, args)
 			}
+			if cmd.Flags().Changed("source") {
+				if len(args) != 2 {
+					return errors.New("--source changes the list of the dropdown on <target>, and takes no rule")
+				}
+				return nil
+			}
 			if len(args) < 3 {
 				return errors.New("expected <file> <target> <condition> [property]..., like: sheets cond book.xlsx 'Sales[Margin]' '< 0' color=red")
 			}
@@ -445,7 +451,7 @@ func targetText(sheet string, r *grid.Range) string {
 func (a *app) validateCmd() *cobra.Command {
 	var (
 		list, clear, warn, noBlank bool
-		prompt, message            string
+		prompt, message, source    string
 	)
 	cmd := &cobra.Command{
 		Use:   "validate <file> <target> <rule>...",
@@ -471,11 +477,18 @@ Rules:
 
 Values are numbers, dates (2026-07-01, today), times (17:30) or =formulas.
 A refused value gets --error's message (or Excel's own); --warn lets it in
-after a warning. --list shows a sheet's rules; --clear removes those
+after a warning. --source gives a dropdown another list and keeps the rest of
+it (sheets validate book.xlsx X!B2 --source =Lists!$A$2:$A$12). --list shows a sheet's rules; --clear removes those
 within the target. fmt leaves validation alone.`,
 		Args: func(cmd *cobra.Command, args []string) error {
 			if list || clear {
 				return cobra.RangeArgs(1, 2)(cmd, args)
+			}
+			if cmd.Flags().Changed("source") {
+				if len(args) != 2 {
+					return errors.New("--source changes the list of the dropdown on <target>, and takes no rule")
+				}
+				return nil
 			}
 			if len(args) < 3 {
 				return errors.New("expected <file> <target> <rule>..., like: sheets validate book.xlsx 'Sales[Region]' list North,South")
@@ -492,8 +505,33 @@ within the target. fmt leaves validation alone.`,
 				return err
 			}
 			defer ed.Close()
-			if err := oneOf(cmd, "list", "clear"); err != nil {
+			if err := oneOf(cmd, "list", "clear", "source"); err != nil {
 				return err
+			}
+			if cmd.Flags().Changed("source") {
+				if err := idle(cmd, "with --source, which keeps the rest of the rule", "prompt", "error", "warn", "no-blank"); err != nil {
+					return err
+				}
+				if err := xlsxOnly(args[0], "it holds no rules"); err != nil {
+					return err
+				}
+				on := whole
+				if r != nil {
+					on = *r
+				}
+				res, err := xlsx.SetSource(args[0], sheet, on, source, a.dryRun)
+				if err != nil {
+					return err
+				}
+				a.trackBytes(args[0], res.Before, res.After)
+				if a.json {
+					return a.printJSON(map[string]any{"sheet": sheet, "rules": res.Rules})
+				}
+				a.printDryRun()
+				for _, x := range res.Rules {
+					a.printf("%s!%s: list =%s, was %s\n", grid.QuoteSheet(sheet), strings.ReplaceAll(x.Range, " ", ","), x.Now, x.Was)
+				}
+				return nil
 			}
 			if list || clear {
 				if err := idle(cmd, "with --list or --clear, which add no rule", "prompt", "error", "warn", "no-blank"); err != nil {
@@ -571,6 +609,7 @@ within the target. fmt leaves validation alone.`,
 	f := cmd.Flags()
 	f.BoolVar(&list, "list", false, "list the validation rules of the sheet (within the target, if a range)")
 	f.BoolVar(&clear, "clear", false, "remove the validation rules within the target")
+	f.StringVar(&source, "source", "", "another list for the dropdown there, the rest of it kept")
 	f.StringVar(&prompt, "prompt", "", "a hint shown when a cell is selected")
 	f.StringVar(&message, "error", "", "the message when a value is refused")
 	f.BoolVar(&warn, "warn", false, "warn about a value instead of refusing it")

@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode"
 )
 
 // Spreadsheet limits (xlsx). Other formats are smaller, never larger.
@@ -217,7 +218,7 @@ var r1c1Name = regexp.MustCompile(`^(?i:r\d*|c\d*|r\d*c\d*)$`)
 func QuoteSheet(name string) string {
 	plain := name != ""
 	for _, r := range name {
-		if !(r == '_' || r == '.' || r >= '0' && r <= '9' || r >= 'A' && r <= 'Z' || r >= 'a' && r <= 'z' || r > 127) {
+		if !(r == '_' || r == '.' || r >= '0' && r <= '9' || r >= 'A' && r <= 'Z' || r >= 'a' && r <= 'z' || r > 127 && (unicode.IsLetter(r) || unicode.IsDigit(r) || unicode.IsMark(r))) {
 			plain = false
 			break
 		}

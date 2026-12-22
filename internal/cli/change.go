@@ -251,7 +251,7 @@ type session struct {
 	did        []string
 	parts      int           // the editing sessions taken in
 	names      []xlsx.NameOp // names renamed, in order
-	typed      map[float64]string
+	typed      map[cellPos]xlsx.TypedCell
 	outlined   bool // a file it changed has groups of rows or columns
 }
 
@@ -312,12 +312,6 @@ func (s *session) effects(ef xlsx.Effects) {
 	for _, op := range ef.Names {
 		s.nameRenamed(op)
 	}
-	for n, t := range ef.Typed {
-		if s.typed == nil {
-			s.typed = map[float64]string{}
-		}
-		s.typed[n] = t
-	}
 	for _, op := range ef.Ops {
 		s.ops = append(s.ops, op)
 		written := map[cellPos]string{}
@@ -333,7 +327,15 @@ func (s *session) effects(ef xlsx.Effects) {
 				results[q] = r
 			}
 		}
-		s.written, s.results = written, results
+		typed := map[cellPos]xlsx.TypedCell{}
+		for p, c := range s.typed {
+			if p.sheet == "" {
+				typed[p] = c
+			} else if q, _, ok := opMove(op, p, p.sheet); ok {
+				typed[q] = c
+			}
+		}
+		s.written, s.results, s.typed = written, results, typed
 		looks := map[cellPos]xlsx.NewLook{}
 		for p, l := range s.looks {
 			q, name, ok := opMove(op, p, l.Sheet)
@@ -364,6 +366,15 @@ func (s *session) effects(ef xlsx.Effects) {
 			}
 		}
 		s.kept = kept
+	}
+	for _, c := range ef.Written {
+		delete(s.typed, cellPos{strings.ToLower(c.Sheet), c.Row, c.Col})
+	}
+	for _, c := range ef.Typed {
+		if s.typed == nil {
+			s.typed = map[cellPos]xlsx.TypedCell{}
+		}
+		s.typed[cellPos{c.Sheet, c.Row, c.Col}] = c
 	}
 	for _, c := range ef.Written { // left empty before, and written since
 		delete(s.apart, cellPos{strings.ToLower(c.Sheet), c.Row, c.Col})

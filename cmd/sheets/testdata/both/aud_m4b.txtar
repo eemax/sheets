@@ -1,0 +1,3 @@
+fixture aud_march2.xlsx
+exec sheets sheet copy aud_march2.xlsx March April
+stdout 'redate aud_march2.xlsx April --months 1$'

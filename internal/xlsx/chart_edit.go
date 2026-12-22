@@ -52,7 +52,7 @@ var (
 	serVal     = regexp.MustCompile(`(?s)<(?:\w+:)?(?:val|yVal)>.*?</(?:\w+:)?(?:val|yVal)>`)
 	serNumber  = regexp.MustCompile(`(<(?:\w+:)?(?:idx|order) val=")(\d+)(")`)
 	serOwn     = regexp.MustCompile(`(?s)<(?:\w+:)?dPt>.*?</(?:\w+:)?dPt>|<(?:\w+:)?trendline>.*?</(?:\w+:)?trendline>|<(?:\w+:)?errBars>.*?</(?:\w+:)?errBars>`)
-	serExt     = regexp.MustCompile(`(?s)<(?:\w+:)?extLst>.*</(?:\w+:)?extLst>`)
+	elTag      = regexp.MustCompile(`<(/?)(?:\w+:)?(\w+)\b[^>]*?(/?)>`)
 	rgbColor   = regexp.MustCompile(`(<(?:\w+:)?srgbClr val=")([0-9A-Fa-f]{6})(")`)
 	accent     = regexp.MustCompile(`(<(?:\w+:)?schemeClr val=")accent([1-6])(")`)
 	chartRoot  = regexp.MustCompile(`<((?:\w+:)?)chartSpace\b`)
@@ -442,11 +442,85 @@ func pointAt(el []byte, ref string) []byte {
 
 // chartArea reads a chart's reference: one area on a sheet.
 func chartArea(ref string) (sheet string, r grid.Range, ok bool) {
-	at, err := grid.ParseRef(strings.ReplaceAll(ref, "$", ""), nil)
+	at, err := grid.ParseRef(ref, nil) // a $ in the sheet's name is of it
 	if err != nil || at.Range == nil || at.Sheet == "" || at.Range.R2 == grid.MaxRows || at.Range.C2 == grid.MaxCols {
 		return "", grid.Range{}, false
 	}
 	return at.Sheet, *at.Range, true
+}
+
+// child finds an element right inside another, not one deeper: a series' name
+// is not the text of a label of one of its points. Nil when there is none.
+func child(el []byte, name string) []int {
+	depth, from := 0, 0
+	for _, m := range elTag.FindAllSubmatchIndex(el, -1) {
+		ends, alone := m[2] < m[3], m[6] < m[7]
+		if depth == 1 && !ends && string(el[m[4]:m[5]]) == name {
+			if alone {
+				return m[:2]
+			}
+			from = m[0]
+		}
+		switch {
+		case ends:
+			if depth--; depth == 1 && from > 0 {
+				return []int{from, m[1]}
+			}
+		case !alone:
+			depth++
+		}
+	}
+	return nil
+}
+
+// serName is a series' own name element.
+func serName(ser []byte) []byte {
+	if at := child(ser, "tx"); at != nil {
+		return ser[at[0]:at[1]]
+	}
+	return nil
+}
+
+// inChild rewrites an element right inside another.
+func inChild(el []byte, name string, to func([]byte) []byte) []byte {
+	at := child(el, name)
+	if at == nil {
+		return el
+	}
+	return slices.Concat(el[:at[0]], to(bytes.Clone(el[at[0]:at[1]])), el[at[1]:])
+}
+
+// nameAtCell has a series' name read from a cell.
+func nameAtCell(ser []byte, ref string) []byte {
+	return inChild(ser, "tx", func(tx []byte) []byte {
+		if chartRef.Match(tx) {
+			return pointAt(tx, ref)
+		}
+		c := prefixOf(tx)
+		return []byte(`<` + c + `tx><` + c + `strRef><` + c + `f>` + string(xmlEscape(ref)) + `</` + c + `f></` + c + `strRef></` + c + `tx>`)
+	})
+}
+
+// likeIt is a series to make another from: without what is said of its own
+// points (their colours, labels, a trend, a range of labels).
+func likeIt(ser []byte, number int) []byte {
+	drop := func([]byte) []byte { return nil }
+	ser = inChild(serOwn.ReplaceAll(ser, nil), "extLst", drop)
+	ser = inChild(ser, "dLbls", func(el []byte) []byte {
+		for child(el, "dLbl") != nil {
+			el = inChild(el, "dLbl", drop)
+		}
+		if ext := child(el, "extLst"); ext != nil && bytes.Contains(el[ext[0]:ext[1]], []byte("DataLabelsRange")) {
+			el = inChild(el, "extLst", drop)
+		}
+		return el
+	})
+	for _, k := range []string{"idx", "order"} {
+		ser = inChild(ser, k, func(el []byte) []byte {
+			return serNumber.ReplaceAll(el, []byte("${1}"+strconv.Itoa(number)+"${3}"))
+		})
+	}
+	return ser
 }
 
 func refIn(el []byte) string {
@@ -502,7 +576,7 @@ func stretchChart(b []byte, ed ChartEdit, res *ChartChange) ([]byte, error) {
 	}
 	other := 0
 	b = serEl.ReplaceAllFunc(b, func(ser []byte) []byte {
-		name := serTx.Find(ser)
+		name := serName(ser)
 		return chartRef.ReplaceAllFunc(ser, func(m []byte) []byte {
 			if name != nil && bytes.Contains(name, m) {
 				return m
@@ -561,12 +635,12 @@ func chartSeries(b []byte, ed ChartEdit, res *ChartChange, nameAt func(ref strin
 		if n := nameAt(s.name); n != "" {
 			return n
 		}
-		return cachedText(serTx.Find(s.el))
+		return cachedText(serName(s.el))
 	}
 	var have []series
 	for _, s := range spans {
 		el := b[s[0]:s[1]]
-		have = append(have, series{el: el, name: refIn(serTx.Find(el)), value: refIn(serVal.Find(el))})
+		have = append(have, series{el: el, name: refIn(serName(el)), value: refIn(serVal.Find(el))})
 	}
 	same := func(a, b string) bool { // the same line of cells, however long
 		sa, ra, ok1 := chartArea(a)
@@ -576,8 +650,11 @@ func chartSeries(b []byte, ed ChartEdit, res *ChartChange, nameAt func(ref strin
 	// repoint gives series i other values; its name goes along.
 	repoint := func(i int, ref string) {
 		s := &have[i]
-		if name := movedName(s.name, s.value, ref); name != "" {
-			s.el = serTx.ReplaceAllFunc(s.el, func(m []byte) []byte { return pointAt(m, name) })
+		// A name typed in the chart is the series', as long as it stays on its
+		// line of cells.
+		typed := s.name == "" && same(s.value, ref)
+		if name := movedName(s.name, s.value, ref); name != "" && !typed {
+			s.el = nameAtCell(s.el, name)
 			s.name = name
 		}
 		s.el = alongside(s.el, s.value, ref)
@@ -665,15 +742,14 @@ func chartSeries(b []byte, ed ChartEdit, res *ChartChange, nameAt func(ref strin
 	var more []byte
 	for _, v := range add {
 		m := have[model]
-		el := serExt.ReplaceAll(serOwn.ReplaceAll(m.el, nil), nil)
-		el = serNumber.ReplaceAll(el, []byte("${1}"+strconv.Itoa(number)+"${3}"))
+		el := likeIt(m.el, number)
 		number++
 		el = freshColor(el, all)
 		all = append(all, el...)
 		if name := movedName(m.name, m.value, v); name != "" {
-			el = serTx.ReplaceAllFunc(el, func(t []byte) []byte { return pointAt(t, name) })
-		} else if t := serTx.FindIndex(el); t != nil {
-			el = slices.Concat(el[:t[0]], el[t[1]:])
+			el = nameAtCell(el, name)
+		} else if serName(el) != nil {
+			el = inChild(el, "tx", func([]byte) []byte { return nil })
 			res.Notes = append(res.Notes, "the series over "+v+" has no name: no cell is known to hold it")
 		}
 		el = alongside(el, m.value, v)

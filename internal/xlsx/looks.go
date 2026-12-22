@@ -254,6 +254,21 @@ func (x *xfs) bordered(id, like int) int {
 	return x.add(func() { x.f.Styles.CellXfs.Xf = append(x.f.Styles.CellXfs.Xf, cp) })
 }
 
+// dressed is format id in the look of format like: its font, fill, borders and
+// alignment, and its number format where id has none of its own.
+func (x *xfs) dressed(id, like int) int {
+	if !x.ok(id) || !x.ok(like) || id == like {
+		return id
+	}
+	own, cp := x.f.Styles.CellXfs.Xf[id], x.f.Styles.CellXfs.Xf[like]
+	if x.code(id) != "General" {
+		yes := true
+		cp.NumFmtID, cp.ApplyNumberFormat = own.NumFmtID, &yes
+	}
+	cp.QuotePrefix = own.QuotePrefix
+	return x.add(func() { x.f.Styles.CellXfs.Xf = append(x.f.Styles.CellXfs.Xf, cp) })
+}
+
 // add appends a format, unless one saying the same is there.
 func (x *xfs) add(put func()) int {
 	put()

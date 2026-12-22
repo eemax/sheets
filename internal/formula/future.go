@@ -194,7 +194,7 @@ func Unprefixed(stored string) []string {
 
 // spillRef is a reference with the spill operator, D2# or Sheet1!$D$2#,
 // outside strings (which lex keeps apart).
-var spillRef = regexp.MustCompile(`^((?:'(?:[^']|'')+'|[A-Za-z0-9_.]+)!)?\$?[A-Za-z]{1,3}\$?[0-9]+$`)
+var spillRef = regexp.MustCompile(`^((?:'(?:[^']|'')+'|[` + NameChars + `]+)!)?\$?[A-Za-z]{1,3}\$?[0-9]+$`)
 
 // spillRefsToFile writes D2# as the file format stores it,
 // _xlfn.ANCHORARRAY(D2).
@@ -231,7 +231,7 @@ func spillRefsToFile(f string) string {
 }
 
 // anchorArray is a spill reference as stored: _xlfn.ANCHORARRAY(D2).
-var anchorArray = regexp.MustCompile(`(?i)_xlfn\.ANCHORARRAY\(((?:'(?:[^']|'')+'|[A-Za-z0-9_.]+)?!?\$?[A-Za-z]{1,3}\$?[0-9]+)\)`)
+var anchorArray = regexp.MustCompile(`(?i)_xlfn\.ANCHORARRAY\(((?:'(?:[^']|'')+'|[` + NameChars + `]+)?!?\$?[A-Za-z]{1,3}\$?[0-9]+)\)`)
 
 // FromFile removes storage prefixes so formulas read as typed in Excel.
 func FromFile(f string) string {

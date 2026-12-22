@@ -1,0 +1,4 @@
+fixture aud_march.xlsx
+exec sheets sheet copy aud_march.xlsx March April
+exec sheets sheet redate aud_march.xlsx April --months 1
+! stdout '31 April'

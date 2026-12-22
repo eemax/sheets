@@ -1,0 +1,8 @@
+fixture aud_dvd.xlsx
+stdin row
+exec sheets write aud_dvd.xlsx X!A8
+finish
+exec sheets validate aud_dvd.xlsx X --list
+stdout 'X!C8:C50'
+-- row --
+n	1	2

@@ -1,0 +1,6 @@
+fixture aud_plain.xlsx
+exec sheets cond aud_plain.xlsx A!A2:C10 '=$B2>$C2' fill=yellow
+exec sheets move aud_plain.xlsx A!A2:C4 A!E2
+exec sheets cond aud_plain.xlsx A --list
+stdout 'A!A5:C10 +=\$B5>\$C5'
+stdout 'A!E2:G4 +=\$F2>\$G2'

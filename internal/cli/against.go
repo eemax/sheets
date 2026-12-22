@@ -1137,13 +1137,13 @@ func (r *report) pairAlike(sa, sb *grid.Sheet, rows []diff.Pair, cols [][2]int) 
 
 // boolCalls finds TRUE() and FALSE(), which LibreOffice writes for every
 // TRUE and FALSE typed in a formula (Excel reads them as the same).
-var boolCalls = regexp.MustCompile(`(^|[^A-Z0-9_.])(TRUE|FALSE)\(\)`)
+var boolCalls = regexp.MustCompile(`(^|[^` + formula.NameChars + `])(TRUE|FALSE)\(\)`)
 
 // quotedSheet finds a sheet's name in quotes it needs not (LibreOffice
 // writes 'Data'!B2 as Data!B2); bareSheet tells a name that needs none: not
 // one that reads as a cell or a row and column.
 var (
-	quotedSheet = regexp.MustCompile(`'([A-Za-z_][A-Za-z0-9_.]*)'!`)
+	quotedSheet = regexp.MustCompile(`'([A-Za-z_\x{80}-\x{10FFFF}][` + formula.NameChars + `]*)'!`)
 	cellLike    = regexp.MustCompile(`^(?i)([A-Z]{1,3}[0-9]+|R[0-9]*C[0-9]*|R[0-9]*|C[0-9]*|TRUE|FALSE)$`)
 )
 
@@ -4501,7 +4501,7 @@ func (r *report) followers(tr *xlsx.Tracer, unexplained []int, anchorOf func(can
 }
 
 // positional finds the calls that give where a formula stands.
-var positional = regexp.MustCompile(`(?i)(^|[^A-Z0-9_.])(ROW|COLUMN|CELL|OFFSET|INDIRECT|ADDRESS)\(`)
+var positional = regexp.MustCompile(`(?i)(^|[^` + formula.NameChars + `])(ROW|COLUMN|CELL|OFFSET|INDIRECT|ADDRESS)\(`)
 
 // image gives where lines added and removed put the old cells lo..hi of a
 // dimension (rows, or columns with cols): ok is false when lines were removed

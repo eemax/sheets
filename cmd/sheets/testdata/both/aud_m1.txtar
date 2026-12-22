@@ -1,0 +1,4 @@
+fixture aud_lit.xlsx
+exec sheets chart set aud_lit.xlsx Data!G2 --add C2:C7
+part aud_lit.xlsx xl/charts/chart1.xml
+! stdout '<c:tx><c:numRef>'

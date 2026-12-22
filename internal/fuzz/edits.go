@@ -7,7 +7,9 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 
+	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/eemax/sheets/internal/words"
 )
@@ -78,7 +80,7 @@ var (
 	formulaReplaces = [][2]string{{"SUM(", "PRODUCT("}, {"PRODUCT(", "SUM("}, {"MIN(", "MAX("}, {"MAX(", "MIN("}}
 	// New sheets' names: some need escaping in the workbook's parts
 	// (workbook.xml's attribute, the relationships, the quotes of a formula).
-	newNames = []string{"Copy", "Data 2", "Q 2027", "Old", "Backup", "Plan", "R&D 2", "Bob's", "A<B", `Q1 "draft"`}
+	newNames = []string{"Copy", "Data 2", "Q 2027", "Old", "Backup", "Plan", "R&D 2", "Bob's", "A<B", `Q1 "draft"`, "Översikt", "Åtgärder", "Ünï 2", "Έσοδα", "Продажи", "売上"}
 )
 
 // marked puts each formula in an IF named by its kind's marker.
@@ -358,7 +360,7 @@ func (g *gen) area(s *grid.Sheet) grid.Range {
 }
 
 // The references in a formula's text: an optional sheet, a cell or a range.
-var refRE = regexp.MustCompile(`(?:(?:'((?:[^']|'')+)'|([A-Za-z0-9_]+))!)?\$?([A-Z]{1,3})\$?([0-9]+)(?::\$?([A-Z]{1,3})\$?([0-9]+))?`)
+var refRE = regexp.MustCompile(`(?:(?:'((?:[^']|'')+)'|([` + formula.NameChars + `]+))!)?\$?([A-Z]{1,3})\$?([0-9]+)(?::\$?([A-Z]{1,3})\$?([0-9]+))?`)
 
 // aggregate functions give one value from a range: a formula that has none
 // of them and reads a range is one that gives an array where one value goes.
@@ -432,7 +434,7 @@ func cell(s *grid.Sheet, r, c int) string { return s.Name + "!" + grid.CellName(
 // formulaSheet is how a formula names a sheet.
 func formulaSheet(name string) string {
 	for _, r := range name {
-		if !(r >= 'A' && r <= 'Z' || r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '_') {
+		if !(r >= 'A' && r <= 'Z' || r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '_' || unicode.IsLetter(r)) {
 			return "'" + strings.ReplaceAll(name, "'", "''") + "'"
 		}
 	}
@@ -838,7 +840,7 @@ func sortOK(wb *grid.Workbook, s *grid.Sheet, rg grid.Range) bool {
 	}
 	var nameRE *regexp.Regexp
 	if len(names) > 0 {
-		nameRE = regexp.MustCompile(`(?i)\b(` + strings.Join(names, "|") + `)\b`)
+		nameRE = regexp.MustCompile(`(?i)(?:^|[^` + formula.NameChars + `])(` + strings.Join(names, "|") + `)(?:$|[^` + formula.NameChars + `])`)
 	}
 	ok := true
 	s.Each(rg, func(r, _ int, c *grid.Cell) {

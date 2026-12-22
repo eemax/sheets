@@ -301,6 +301,7 @@ func (e *Editor) put(sheet string, row, col int, h *taken, text string, what pas
 	cell := grid.CellName(row, col)
 	if what.contents {
 		e.noteFresh(sheet, row, col)
+		e.typedAs.lose(keyOf(sheet, row, col))
 		if err := e.clearSpill(sheet, row, col); err != nil {
 			return err
 		}
@@ -393,6 +394,17 @@ func (e *Editor) put(sheet string, row, col int, h *taken, text string, what pas
 			}
 		}
 	}
+	if what.look {
+		cur, err := e.f.GetCellStyle(sheet, cell)
+		if err != nil {
+			return err
+		}
+		if id := e.xfsNow().dressed(cur, h.style); id != cur {
+			if err := e.setCellStyle(sheet, cell, cell, id); err != nil {
+				return err
+			}
+		}
+	}
 	if what.notes {
 		if h.note != nil {
 			c := *h.note
@@ -448,7 +460,7 @@ func (e *Editor) setFormulaAs(sheet, cell, text string, dynamic bool) error {
 // number format when formats are not pasted (Excel's "values and number
 // formats"): a date pasted as a value stays a date.
 type pasteWhat struct {
-	contents, formats, notes, links, numFmt, borders bool
+	contents, formats, notes, links, numFmt, borders, look, rules bool
 }
 
 var pasteAll = pasteWhat{contents: true, formats: true, notes: true, links: true}
@@ -502,7 +514,7 @@ func (e *Editor) wipe(sheet string, r grid.Range, keep map[[2]int]*taken, what p
 	if err != nil {
 		return err
 	}
-	if lay := e.layouts[sheet]; lay != nil && what.formats {
+	if lay := e.layouts[sheet]; lay != nil && (what.formats || what.look) {
 		for _, run := range lay.cells {
 			x := run.Intersect(r)
 			for row := x.R1; row <= x.R2 && !x.Empty(); row++ {
@@ -514,7 +526,7 @@ func (e *Editor) wipe(sheet string, r grid.Range, keep map[[2]int]*taken, what p
 			}
 		}
 	}
-	if what.formats { // and cells that show their column's look, as take does
+	if what.formats || what.look { // and cells that show their column's look, as take does
 		last := r.R2
 		if r.Rows() > 10000 {
 			last = min(last, e.lastRow(sheet))
@@ -950,6 +962,12 @@ type CopyOptions struct {
 	Formats  bool // formats only
 	Borders  bool // borders only: the target keeps the rest of its look
 	Formulas bool // values and formulas, without formats
+	// Look is the look alone (font, fill, borders, and the number format where
+	// the target has none of its own), no rules and no merges.
+	Look bool
+	// Rules are the conditional formats and validation alone: added, a cell
+	// with a validation of its own keeps it.
+	Rules bool
 }
 
 // CopyRange copies cells as Excel's copy and paste does: values and
@@ -986,8 +1004,8 @@ func (e *Editor) CopyRange(from string, src grid.Range, to string, at grid.Range
 		what = pasteWhat{contents: true, numFmt: true}
 	case o.Formats:
 		what = pasteWhat{formats: true}
-	case o.Borders:
-		what = pasteWhat{borders: true}
+	case o.Borders || o.Look || o.Rules:
+		what = pasteWhat{borders: o.Borders, look: o.Look, rules: o.Rules}
 	case o.Formulas:
 		what = pasteWhat{contents: true}
 	}
@@ -1044,11 +1062,15 @@ func (e *Editor) CopyRange(from string, src grid.Range, to string, at grid.Range
 	var dvs []*excelize.DataValidation
 	var recs []Record
 	var conds *condSection // as they were before the copy
-	if what.formats {
+	were := e.condRecords(from)
+	if what.formats || what.rules {
 		if dvs, err = e.validationsIn(from, src); err != nil {
 			return res, err
 		}
 		recs = e.recordsIn(from, src)
+		if what.rules {
+			recs = slices.DeleteFunc(recs, func(r Record) bool { return r.Kind != "cond" })
+		}
 		if sec := e.patches.conds[from]; sec != nil {
 			conds = sec.copy()
 		}
@@ -1078,6 +1100,15 @@ func (e *Editor) CopyRange(from string, src grid.Range, to string, at grid.Range
 	}
 	if err := e.unshareSheet(to); err != nil {
 		return res, err
+	}
+	if what.formats {
+		var own *grid.Range
+		if strings.EqualFold(from, to) {
+			own = &src
+		}
+		if err := e.pasteOver(to, targets, own); err != nil {
+			return res, err
+		}
 	}
 	tables := e.tablesOn(from)
 	var noRow []string
@@ -1135,16 +1166,18 @@ func (e *Editor) CopyRange(from string, src grid.Range, to string, at grid.Range
 			if err := e.unrecordStyle(to, d); err != nil {
 				return res, err
 			}
+		}
+		if what.formats || what.rules {
 			shift := func(f string) string { return formula.Shift(f, dr, dc) }
 			if err := e.placeRecords(to, recs, dr, dc, shift); err != nil {
 				return res, err
 			}
 		}
 	}
-	if what.formats {
+	if what.formats || what.rules {
 		dr, dc := targets[0].R1-src.R1, targets[0].C1-src.C1
-		c := condCarry{from: from, to: to, src: src, dst: targets, fix: func(f string) string { return formula.Shift(f, dr, dc) }}
-		if err := e.copyValidations(to, dvs, src, targets, what.contents); err != nil {
+		c := condCarry{from: from, to: to, src: src, dst: targets, add: what.rules, recs: were, fix: func(f string) string { return formula.Shift(f, dr, dc) }}
+		if err := e.copyValidations(to, dvs, src, targets, what); err != nil {
 			return res, err
 		}
 		if err := e.carryPartConds(c); err != nil {
@@ -1418,6 +1451,14 @@ func (e *Editor) MoveRange(from string, src grid.Range, to string, at grid.Range
 		return res, err
 	}
 
+	var own *grid.Range
+	if same {
+		own = &src
+	}
+	if err := e.pasteOver(to, []grid.Range{dst}, own); err != nil {
+		return res, err
+	}
+
 	// What reads the cells: formulas, names, charts and conditional
 	// formats follow them. Formulas reading a range the move took cells
 	// out of keep reading the same range, as in Excel; say so.
@@ -1503,7 +1544,7 @@ func (e *Editor) MoveRange(from string, src grid.Range, to string, at grid.Range
 			styles = append(styles, rec)
 		}
 	}
-	carry := condCarry{from: from, to: to, src: src, dst: []grid.Range{dst}, cut: true, fix: func(f string) string { return formula.MoveRefs(f, from, to, m) }}
+	carry := condCarry{from: from, to: to, src: src, dst: []grid.Range{dst}, cut: true, recs: e.condRecords(from), move: m, fix: func(f string) string { return formula.MoveRefs(f, from, to, m) }}
 	if err := e.carryConds(condsWere, carry); err != nil {
 		return res, err
 	}

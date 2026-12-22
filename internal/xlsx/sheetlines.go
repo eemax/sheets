@@ -525,9 +525,11 @@ func (s *sheetLines) content(c *lineCell, typ string, b []byte) {
 		}
 		c.kind = grid.Text
 	case "b":
-		c.kind = grid.Bool
+		if c.kind = grid.Bool; v == "1" || v == "true" {
+			c.num = 1
+		}
 	case "e":
-		c.kind = grid.Error
+		c.kind, c.text = grid.Error, v
 	default:
 		if f, err := strconv.ParseFloat(v, 64); err == nil {
 			c.kind, c.num = grid.Number, f

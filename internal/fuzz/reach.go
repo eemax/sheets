@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
 )
 
@@ -1254,7 +1255,7 @@ func usedNames(names, before []grid.DefinedName) []usedName {
 	var out []usedName
 	for _, n := range names {
 		ref, ok := was[[2]string{strings.ToLower(n.Name), strings.ToLower(n.Scope)}]
-		out = append(out, usedName{n, regexp.MustCompile(`(?i)(^|[^A-Za-z0-9_.])` + regexp.QuoteMeta(n.Name) + `($|[^A-Za-z0-9_.(])`), !ok || ref != n.Ref})
+		out = append(out, usedName{n, regexp.MustCompile(`(?i)(^|[^` + formula.NameChars + `])` + regexp.QuoteMeta(n.Name) + `($|[^(` + formula.NameChars + `])`), !ok || ref != n.Ref})
 	}
 	return out
 }
@@ -1676,7 +1677,7 @@ func numbered(cols []string, j int, was string) bool {
 // array formula reads one cell of it, the one in its own row or column.
 var pickRE = regexp.MustCompile(`[-+*/&^<>=]\s*` + rangeText + `|` + rangeText + `\s*[-+*/&^<>=]`)
 
-const rangeText = `(?:(?:'(?:[^']|'')+'|[A-Za-z0-9_]+)!)?\$?[A-Z]{1,3}\$?[0-9]+:\$?[A-Z]{1,3}\$?[0-9]+`
+const rangeText = `(?:(?:'(?:[^']|'')+'|[` + formula.NameChars + `]+)!)?\$?[A-Z]{1,3}\$?[0-9]+:\$?[A-Z]{1,3}\$?[0-9]+`
 
 // picksCell tells whether a formula has such a range, or a name, which may
 // stand for one.
@@ -1686,7 +1687,7 @@ func picksCell(f string, names []grid.DefinedName) bool {
 		return true
 	}
 	for _, n := range names {
-		if regexp.MustCompile(`(?i)\b` + regexp.QuoteMeta(n.Name) + `\b`).MatchString(f) {
+		if regexp.MustCompile(`(?i)(?:^|[^` + formula.NameChars + `])` + regexp.QuoteMeta(n.Name) + `(?:$|[^` + formula.NameChars + `])`).MatchString(f) {
 			return true
 		}
 	}

@@ -1,0 +1,4 @@
+fixture aud_usd.xlsx
+exec sheets chart set aud_usd.xlsx S!F2 --through 5
+exec sheets chart list aud_usd.xlsx
+stdout 'Cost US\$''!\$B\$2:\$B\$5'
