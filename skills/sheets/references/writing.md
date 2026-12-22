@@ -48,9 +48,10 @@
 - **A typed value keeps a format someone chose** (`0.00`, `dd/mm/yyyy`, any
   custom code), as in Excel. `0%`, `h:mm`, `mmm-yy`, scientific, fraction and
   accounting formats give way to another kind of value. Where the kept format
-  hides what you typed, a line says what it shows (`46204.00` for a date) and
-  gives the command that shows it. In a cell formatted as text (`@`), what you
-  type is text.
+  hides or changes what you typed, a line says what it shows (`46204.00` for a
+  date, `500%` for a 5) and gives the command that shows it. In a cell formatted
+  as text (`@`), what you type is text, which sums leave out: give it a number
+  format, then write it again.
 - **Rows folded away:** a line says when an edit wrote to a row nobody sees
   (`folded away: B2 is in the folded Sales!2:3`), with the command that opens it.
 - `--clear` empties the sheet first.

@@ -310,6 +310,14 @@ func (w *jsWorksheet) GetTables() goja.Value {
 	return w.s.array(out)
 }
 
+// GetTable finds a table of the sheet by its name.
+func (w *jsWorksheet) GetTable(name string) goja.Value {
+	if t, ok := w.s.table(name); ok && strings.EqualFold(t.sheet().Name, w.s.sheet(w.ref).Name) {
+		return w.s.vm.ToValue(t)
+	}
+	return goja.Undefined()
+}
+
 func (w *jsWorksheet) GetFreezePanes() *jsFreeze { return &jsFreeze{w} }
 
 // ---- Freeze panes ----

@@ -410,6 +410,7 @@ func (e *Editor) typedLook(sheet string, row, col int, v input.Value, first bool
 		e.typed[k] = tc
 	}
 	if text, ok := e.xfsNow().textUnder(id, v, e.wb.Date1904); ok {
+		e.noteText(sheet, row, col, v, text)
 		v = text
 		if err := setText(e.f, sheet, cell, v.Text); err != nil {
 			return err
@@ -421,7 +422,9 @@ func (e *Editor) typedLook(sheet string, row, col int, v input.Value, first bool
 	if tc != nil {
 		tc.v, tc.fmts, tc.style = v, append(tc.fmts, v.Fmt), id
 	}
-	e.noteOwn(k, v, id)
+	if s := e.wb.Sheet(sheet); s == nil || e.structural || !heldAlready(s.Get(row, col), v) {
+		e.noteOwn(k, v, cur, id)
+	}
 	if id == cur {
 		return nil
 	}

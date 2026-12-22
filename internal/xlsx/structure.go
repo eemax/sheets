@@ -1326,15 +1326,6 @@ func (e *Editor) CopySheet(from, to string) ([]string, error) {
 			notes = append(notes, left)
 		}
 	}
-	var own []string
-	for _, n := range e.namesList() {
-		if strings.EqualFold(n.sheet, from) && !strings.HasPrefix(n.name, "_xlnm.") {
-			own = append(own, n.name)
-		}
-	}
-	if len(own) > 0 {
-		notes = append(notes, fmt.Sprintf("names belonging to %s alone are not copied (%s): formulas on %s using them show #NAME?, or read the workbook's name; sheets name --sheet makes them", grid.QuoteSheet(from), firstFew(own), grid.QuoteSheet(to)))
-	}
 	if s := e.wb.Sheet(from); s != nil {
 		cp := s.Clone()
 		cp.Name, cp.Tables = to, nil
@@ -1349,8 +1340,14 @@ func (e *Editor) CopySheet(from, to string) ([]string, error) {
 		e.layouts[to] = &cp
 	}
 	e.sheetEdit(from, to, true, nil)
-	of, err := e.copySheetTables(from, to)
-	return append(of, notes...), err
+	of, rewrite, err := e.copySheetTables(from, to)
+	if err != nil {
+		return nil, err
+	}
+	if named := e.copyNames(from, to, rewrite); len(named) > 0 {
+		of = append(of, fmt.Sprintf("names that read %s came along as %s's own, reading the copy, as in Excel: %s", grid.QuoteSheet(from), grid.QuoteSheet(to), firstFew(named)))
+	}
+	return append(of, notes...), e.copiedValidations(to, rewrite)
 }
 
 // SetVisible hides or shows a sheet.

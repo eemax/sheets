@@ -212,6 +212,12 @@ func (e *Editor) Validate(sheet string, r grid.Range, rule ValidationRule) (stri
 	if err != nil {
 		return "", err
 	}
+	for _, f := range []*string{&dv.Formula1, &dv.Formula2} { // without the sheet's own name, as Excel writes it
+		was := unescapeXML(*f)
+		if own := formula.OwnSheet(was, sheet); own != was {
+			*f = escapeXML(own)
+		}
+	}
 	// Rules must not overlap: the target leaves the ranges of others.
 	if _, err := e.ClearValidation(sheet, &at); err != nil {
 		return "", err

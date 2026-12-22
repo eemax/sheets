@@ -164,9 +164,10 @@ naming a table that does not exist is refused.
 - **A typed value keeps a format someone chose** (`0.00`, `dd/mm/yyyy`, any
   custom code), as in Excel. `0%`, `h:mm`, `mmm-yy`, scientific, fraction and
   accounting formats give way to another kind of value. Where the kept format
-  hides what you typed, a line says what it shows (`46204.00` for a date) and
-  gives the command that shows it. In a cell formatted as text (`@`), what you
-  type is text.
+  hides or changes what you typed, a line says what it shows (`46204.00` for a
+  date, `500%` for a 5) and gives the command that shows it. In a cell formatted
+  as text (`@`), what you type is text, which sums leave out: give it a number
+  format, then write it again.
 - **Rows folded away:** a line says when an edit wrote to a row nobody sees
   (`folded away: B2 is in the folded Sales!2:3`), with the command that opens it.
 - `--clear` empties the sheet first.
@@ -331,7 +332,7 @@ naming a table that does not exist is refused.
   formula columns filled), `deleteRowsAt`, `getSort`; on an Excel table
   also `addColumn`, a column's `delete`, `setName`, `resize`,
   `setShowTotals`, `setPredefinedTableStyle` and `convertToRange`; a sheet has
-  `addTable(range, hasHeaders)`, a range `group`, `ungroup`,
+  `getTable` and `addTable(range, hasHeaders)`, a range `group`, `ungroup`,
   `hideGroupDetails` and `showGroupDetails`. Names: `addNamedItem`,
   `getNamedItem(s)`, a name's `setFormula` and `delete`.
 - Not there: charts, conditional formats and
@@ -361,6 +362,9 @@ naming a table that does not exist is refused.
 - `table resize`: new rows get the formula columns' formulas, and what named a
   column left out becomes `#REF!`, which the output lists. A total row is part
   of the range.
+- A total row moves the cells below the table down a row (`--off`, up), only in
+  the table's columns, as in Excel. The output names them, and warns where a
+  block beside them stayed: keep a table clear of what is below it.
 - What reads a table's cells by address follows a total row put in or taken out
   and a resize: formulas, names, rules, charts, sparklines, and shapes that show
   a cell. What is drawn below the table moves with the cells there.
@@ -408,7 +412,9 @@ naming a table that does not exist is refused.
 - **Groups** (Data › Group): `rows group` puts rows one level deeper (seven at
   most), `--fold` hides them, `rows fold` and `rows unfold` close and open them.
   The row that sums a group up is the one below it; `--summary above` sets that
-  for the sheet. Rows put in take the level of the row above and show; rows
+  for the sheet. Groups side by side at one level are one group: folding one
+  folds both, and the output names the whole. Unfolding shows rows hidden by hand
+  or a filter too, and names them. Rows put in take the level of the row above and show; rows
   copied or moved whole bring theirs along. Totals by `SUBTOTAL(109, …)`, as in
   a table's total row, leave folded rows out, as in Excel.
 - Inserted rows take the look of the row above, inserted columns that of
@@ -423,7 +429,8 @@ naming a table that does not exist is refused.
   column the table lacks. `Sales!C` moves the whole sheet's columns, and
   the table takes the new one as `Column1`.
 - Renaming a sheet updates every reference to it, including in charts.
-- `sheet copy` does not copy the sheet's own names, and says which. Its Excel
+- `sheet copy` gives the copy names of its own for those that read the sheet, as
+  in Excel, so `=SUM(Vals)` there reads the copy; the output names them. Its Excel
   tables come along under new names, as in Excel (`Sales3`), and the copy's
   formulas read them.
 - `sheet delete` refuses while formulas elsewhere still refer to the sheet,

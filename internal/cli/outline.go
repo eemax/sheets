@@ -73,7 +73,14 @@ is the one %[2]s it; --summary %[3]s puts it %[3]s, for every group of the sheet
 						return g, "", err
 					}
 					g.Notes = append(g.Notes, f.Notes...)
-					done += ", folded" + buttonAt(f, word)
+					done += ", folded"
+					if own := grid.LineText(cols, from, to); len(f.Groups) != 1 || f.Groups[0] != own {
+						done += " with the " + word + "s beside, which make one group of " + strings.Join(f.Groups, ", ")
+						if len(f.Groups) > 1 {
+							done = strings.Replace(done, "one group of", "the groups", 1)
+						}
+					}
+					done += buttonAt(f, word)
 				}
 				return g, done, nil
 			})
@@ -96,7 +103,7 @@ is the one %[2]s it; --summary %[3]s puts it %[3]s, for every group of the sheet
 					done += fmt.Sprintf(" (still in a group, level %d)", g.Level)
 				}
 				if g.Hidden != "" {
-					done += fmt.Sprintf("; %s were folded away and stay hidden, as in Excel (sheets view %s %s --show %s)", g.Hidden, shellQuote(args[0]), shellQuote(grid.QuoteSheet(sheet)), grid.LineText(cols, from, to))
+					done += fmt.Sprintf("; still hidden, as in Excel: %s (sheets view %s %s --show %s)", g.Hidden, shellQuote(args[0]), shellQuote(grid.QuoteSheet(sheet)), grid.LineText(cols, from, to))
 				}
 				return g, done, nil
 			})

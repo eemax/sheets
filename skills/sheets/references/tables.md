@@ -20,6 +20,9 @@
 - `table resize`: new rows get the formula columns' formulas, and what named a
   column left out becomes `#REF!`, which the output lists. A total row is part
   of the range.
+- A total row moves the cells below the table down a row (`--off`, up), only in
+  the table's columns, as in Excel. The output names them, and warns where a
+  block beside them stayed: keep a table clear of what is below it.
 - What reads a table's cells by address follows a total row put in or taken out
   and a resize: formulas, names, rules, charts, sparklines, and shapes that show
   a cell. What is drawn below the table moves with the cells there.

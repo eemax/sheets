@@ -1,0 +1,100 @@
+# What a copy reads is its own: names, dropdowns and tables copied with it.
+exec sheets write c.xlsx Data!A1 -i data.tsv
+exec sheets write c.xlsx Out!A1 -i rates.tsv
+exec sheets name c.xlsx Data!B2:B4 Vals
+exec sheets name c.xlsx Out!B2 Far
+exec sheets set c.xlsx Data!E1 '=SUM(Vals)+Far'
+exec sheets validate c.xlsx Data!F1 list '=Data!$A$2:$A$4'
+exec sheets sheet copy c.xlsx Data March
+stdout 'names that read Data came along as March.s own, reading the copy, as in Excel: Vals'
+! stdout 'Far'
+exec sheets set c.xlsx March!B2 100
+exec sheets read c.xlsx March!E1
+stdout 107
+exec sheets read c.xlsx Data!E1
+stdout 8
+exec sheets validate c.xlsx March --list
+stdout 'March!F1  list =\$A\$2:\$A\$4'
+
+# Two tables copied together: rows added to the copy look up the copy.
+exec sheets write v.xlsx In!A1 -i orders.tsv
+exec sheets write v.xlsx In!E1 -i rates.tsv
+exec sheets table add v.xlsx In!A1:C3 Sales
+exec sheets table add v.xlsx In!E1:F3 Rates
+exec sheets set v.xlsx 'Sales[Net]' '=[@Units]*VLOOKUP([@K],Rates,2,FALSE)'
+exec sheets copy v.xlsx In!A1:F3 Out!A1
+exec sheets table v.xlsx --json
+stdin order.tsv
+exec sheets write v.xlsx Out!A1 --append
+exec sheets read v.xlsx Out!C2:C4 --formulas
+! stdout 'Rates[,)]'
+stdout 'Rates\d'
+
+# A table made cells again: a formula on another sheet asking for its own row
+# reads that row now, and is worked out.
+exec sheets write r.xlsx Data!A1 -i data.tsv
+exec sheets table add r.xlsx Data!A1:B4 Tab
+exec sheets set r.xlsx Data!D3 '=Tab[@U]+1'
+exec sheets copy r.xlsx Data!D3 Out!A3
+exec sheets table remove r.xlsx Tab
+exec sheets read r.xlsx Out!A3
+stdout 3
+exec sheets check r.xlsx
+! stdout 'kept'
+
+# A name as long as Excel takes loses its end for the copy's number.
+exec sheets write n.xlsx Data!A1 -i data.tsv
+exec sheets table add n.xlsx Data!A1:B4 T
+exec sheets table rename n.xlsx T AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+exec sheets sheet copy n.xlsx Data March
+stdout 'its Excel table A+ is A+\d on March'
+
+# A sheet's table, by its name.
+exec sheets script v.xlsx get.js
+stdout 'Sales undefined'
+
+# What a formula of odd rows, or a name over a subtotal, reads is not guessed:
+# unknown where sheets cannot tell, and worked out again as rows hide.
+exec sheets write s.xlsx S!A1 -i numbers.tsv
+exec sheets set s.xlsx T!A1 '=SUMPRODUCT(MOD(ROW(S!A:A),2))' T!A2 '=IFERROR(SUM(FILTER(S!A:A,MOD(ROW(S!A:A),2)=1)),0)'
+exec sheets read s.xlsx T!A1:A2
+! stdout '^[12]	\d'
+exec sheets script s.xlsx names.js
+exec sheets set s.xlsx T!B1 '=Outer'
+exec sheets read s.xlsx T!B1
+stdout 42
+cp s.xlsx byhand.xlsx
+exec sheets view byhand.xlsx S --hide 1:5
+exec sheets read byhand.xlsx T!B1
+stdout 12
+exec sheets rows group s.xlsx S!1:5 --fold
+exec sheets read s.xlsx T!B1
+stdout 12
+-- numbers.tsv --
+1
+2
+3
+4
+5
+6
+-- names.js --
+workbook.addNamedItem("Inner", "=SUBTOTAL(109,S!$A$1:$A$6)");
+workbook.addNamedItem("Outer", "=Inner*2");
+-- data.tsv --
+I	U
+a	1
+b	2
+c	3
+-- rates.tsv --
+K	R
+x	2
+y	3
+-- orders.tsv --
+K	Units	Net
+x	1	0
+y	2	0
+-- order.tsv --
+x	5
+-- get.js --
+const ws = workbook.getWorksheet("In");
+console.log(ws.getTable("sales").getName(), workbook.getWorksheet("Out").getTable("Sales"));

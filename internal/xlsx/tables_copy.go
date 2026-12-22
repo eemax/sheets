@@ -2,10 +2,13 @@ package xlsx
 
 import (
 	"fmt"
+	"maps"
 	"reflect"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf16"
 
 	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
@@ -22,7 +25,13 @@ func (e *Editor) copyName(name string) string {
 		name += "_" // a table M would make M3, a cell
 	}
 	for ; ; n++ {
-		if to := name + strconv.Itoa(n); e.checkTableName(to, -1) == nil {
+		// A name as long as Excel takes loses its end for the number.
+		num := strconv.Itoa(n)
+		base := []rune(name)
+		for len(utf16.Encode(base))+len(num) > 255 {
+			base = base[:len(base)-1]
+		}
+		if to := string(base) + num; e.checkTableName(to, -1) == nil {
 			return to
 		}
 	}
@@ -59,13 +68,13 @@ func (e *Editor) copyTable(t tableNow, name, sheet string, n, m int, rewrite fun
 // copySheetTables gives a sheet just copied tables of its own, and rewrites
 // its formulas for it: they name the copy where they named the sheet or a
 // table on it. The formulas read what they read before, so results stand.
-func (e *Editor) copySheetTables(from, to string) (notes []string, err error) {
+func (e *Editor) copySheetTables(from, to string) (notes []string, rewrite func(string) string, err error) {
 	type pair struct {
 		t  tableNow
 		to string
 	}
 	var ps []pair
-	rewrite := func(f string) string {
+	rewrite = func(f string) string {
 		f = formula.RenameSheet(f, from, to)
 		for _, p := range ps {
 			f = formula.RenameTable(f, p.t.name, p.to)
@@ -76,7 +85,7 @@ func (e *Editor) copySheetTables(from, to string) (notes []string, err error) {
 		name := e.copyName(t.name)
 		ps = append(ps, pair{t, name})
 		if err := e.copyTable(t, name, to, 0, 0, func(f string) string { return f }); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		notes = append(notes, fmt.Sprintf("its Excel table %s is %s on %s", t.name, name, grid.QuoteSheet(to)))
 	}
@@ -86,7 +95,7 @@ func (e *Editor) copySheetTables(from, to string) (notes []string, err error) {
 	}
 	ws, err := e.worksheet(to)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	eachHeldFormula(ws, func(f reflect.Value) {
 		if text := f.String(); text != "" {
@@ -111,7 +120,106 @@ func (e *Editor) copySheetTables(from, to string) (notes []string, err error) {
 		}
 	}
 	e.edits++
-	return notes, nil
+	return notes, rewrite, nil
+}
+
+// copyNames gives a sheet just copied names of its own, as Excel does
+// (excel-edits/sheet-copy-names*): the original's own, and those of the
+// workbook that read the original, themselves or through another name. They
+// read the copy. The names copied are returned, but for those of printing.
+func (e *Editor) copyNames(from, to string, rewrite func(string) string) []string {
+	list := e.namesList()
+	texts := map[int]string{} // by place in the list
+	own := map[string]bool{}
+	for i, n := range list {
+		if strings.EqualFold(n.sheet, from) && n.name != "_xlnm._FilterDatabase" {
+			texts[i], own[strings.ToLower(n.name)] = rewrite(n.text), true
+		}
+	}
+	macro := func(n nameNow) bool {
+		d := e.f.WorkBook.DefinedNames.DefinedName[n.at]
+		return d.Function || d.VbProcedure || d.Xlm
+	}
+	for i, n := range list {
+		if n.sheet == "" && !own[strings.ToLower(n.name)] && !macro(n) {
+			if now := rewrite(n.text); now != n.text {
+				texts[i] = now
+			}
+		}
+	}
+	for more := true; more; {
+		more = false
+		for i, n := range list {
+			if n.sheet != "" || own[strings.ToLower(n.name)] || macro(n) {
+				continue
+			}
+			for k := range texts {
+				if u := list[k]; k != i && u.sheet == "" {
+					was, ok := texts[i]
+					if !ok {
+						was = n.text
+					}
+					if now := formula.RenameName(was, "", u.name, grid.QuoteSheet(to)+"!"+u.name, func(on string) bool { return on == "" }); now != was {
+						texts[i], more = now, true
+					}
+				}
+			}
+		}
+	}
+	at, _ := e.f.GetSheetIndex(to)
+	var named []string
+	for _, i := range slices.Sorted(maps.Keys(texts)) {
+		n := list[i]
+		d := e.f.WorkBook.DefinedNames.DefinedName[n.at]
+		sheet := at
+		d.LocalSheetID, d.Data = &sheet, formula.ToFile(texts[i])
+		e.f.WorkBook.DefinedNames.DefinedName = append(e.f.WorkBook.DefinedNames.DefinedName, d)
+		if !strings.HasPrefix(n.name, "_xlnm.") {
+			named = append(named, n.name)
+		}
+	}
+	if len(texts) > 0 {
+		e.namesChanged()
+	}
+	return named
+}
+
+// copiedValidations has the validations of a sheet just copied read the copy
+// where they read the original.
+func (e *Editor) copiedValidations(sheet string, rewrite func(string) string) error {
+	mine := func(f string) string { return formula.OwnSheet(rewrite(f), sheet) }
+	e.x14Rule(func(home string) func([]byte) []byte {
+		if !strings.EqualFold(home, sheet) {
+			return nil
+		}
+		return func(el []byte) []byte { return ruleFormulas(el, rewrite) }
+	})
+	dvs, err := e.validationsNow(sheet)
+	if err != nil {
+		return err
+	}
+	changes := false
+	for _, dv := range dvs {
+		for _, f := range []string{dv.Formula1, dv.Formula2} {
+			f = unescapeXML(f)
+			changes = changes || mine(f) != f
+		}
+	}
+	if !changes {
+		return nil
+	}
+	held, err := e.holdValidations(sheet)
+	if err != nil {
+		return err
+	}
+	for _, dv := range held {
+		c := *dv
+		c.Formula1, c.Formula2 = escapeXML(mine(unescapeXML(dv.Formula1))), escapeXML(mine(unescapeXML(dv.Formula2)))
+		if err := e.f.AddDataValidation(sheet, &c); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // eachHeldFormula gives fn the text of each cell formula of a sheet as

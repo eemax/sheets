@@ -156,6 +156,24 @@ result, so it is what a fix should give.
   below it moves with the cells; what reaches past them stays. A total row that
   goes leaves a shape that showed it at `#REF!` and a sparkline of it empty. An
   empty last column is counted, not summed.
+- **own-row-past-table** (new) stays, on purpose: a table made a range again
+  while a formula on another sheet asks for its own row (`=Sales[@Units]`) from
+  below the table's rows. Beside the rows, Excel writes the row's cell
+  (`=T!$B3`) and works the formula out, which was `#VALUE!` before; sheets does
+  the same. Past them, Excel writes the whole table as cells that go along with
+  the formula (`=T!$A2:$D4`), which it never read; sheets writes the `#VALUE!`
+  the formula shows.
+- **A sheet's copy has names of its own** (new, **fixed**;
+  `excel-edits/sheet-copy-names*`): each name that reads the sheet, the
+  workbook's or the sheet's own, itself or through another name, is there again
+  as the copy's own and reads the copy. A name that reads other sheets too comes
+  along; one that reads only others, or no cell, does not. So `=SUM(Vals)` on the
+  copy sums the copy's cells; sheets left it reading the original.
+- **Unfolding shows every row of the group,** also one hidden by hand or by a
+  filter that is still set (`excel-edits/group-unfold-*`,
+  `linked-fold-filtered`). sheets does the same, and names the rows.
+- **The count under a column of dates** gets the General format, not the dates'
+  (`excel-edits/table-add-total-dated`).
 - **filtered-total-row** stays, on purpose: taking the total row off a table with
   a filter in use, Excel's script deletes the whole sheet row, with whatever
   stands beside the table. sheets takes out the table's cells alone.

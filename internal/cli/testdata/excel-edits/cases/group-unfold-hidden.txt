@@ -1,0 +1,10 @@
+# A folded group unfolded, one of whose rows was hidden by hand before.
+book: internal/cli/testdata/excel-edits/books/groups.xlsx
+excel: set g to worksheet "G" of wb
+excel: set hidden of entire row of range "A5" of g to true
+excel: group (range "3:8" of g)
+excel: show levels (outline object of g) row levels 1
+excel: show levels (outline object of g) row levels 2
+sheets: ["view", "BOOK", "G", "--hide", "5"]
+sheets: ["rows", "group", "BOOK", "G!3:8", "--fold"]
+sheets: ["rows", "unfold", "BOOK", "G!3:8"]

@@ -268,7 +268,7 @@ var (
 		regexp.MustCompile(`(?s)<x14:sparklineGroups\b[^>]*>\s*</x14:sparklineGroups>`),
 		regexp.MustCompile(`(?s)<ext\b[^>]*>\s*</ext>`),
 	}
-	followedMarks = [][]byte{[]byte("sparkline"), []byte("brk"), []byte("protectedRange"), []byte("ignoredError"), []byte("cellWatch"), []byte("inputCells"),
+	followed = [][]byte{[]byte("sparkline"), []byte("brk"), []byte("protectedRange"), []byte("ignoredError"), []byte("cellWatch"), []byte("inputCells"),
 		[]byte("sort"), []byte("cellSmartTags"), []byte("webPublishItem"), []byte("webExtension"), []byte("dataRef"), []byte("controlPr"), []byte("anchor")}
 )
 
@@ -296,7 +296,7 @@ func (w *follower) tail(t []byte) []byte {
 		return t
 	}
 	any := false
-	for _, k := range followedMarks {
+	for _, k := range followed {
 		any = any || bytes.Contains(t, k)
 	}
 	if !any {

@@ -118,8 +118,10 @@ type Editor struct {
 	// ownFmt are the values written that came with a format of their own,
 	// and the style each left its cell; kept, those of them their cell does
 	// not show as typed (see kept.go).
-	ownFmt   map[cellKey]ownValue
-	kept     []Kept
+	ownFmt map[cellKey]ownValue
+	kept   []Kept
+	// asText are the numbers and dates typed into cells formatted as text.
+	asText   map[cellKey]Kept
 	rowLooks map[string]map[int]*rowLook
 	styledTo map[string]map[int]int
 
@@ -141,6 +143,10 @@ type Editor struct {
 	lineOps []LineOp
 	nameOps []NameOp
 	out     []byte
+	// earlier is what the session did before it settled its edits (see
+	// settleEdits), and opened the file it began with.
+	earlier []Effects
+	opened  *openedFile
 }
 
 // OpenEditor opens path for editing, or starts a new workbook when the file

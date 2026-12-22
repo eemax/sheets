@@ -1,0 +1,11 @@
+# A table made a range again that a formula on another sheet asks for its own row (@), beside the table's rows and past them.
+book: internal/cli/testdata/excel-edits/books/tables.xlsx
+show: tables
+excel: set o to worksheet "Other" of wb
+excel: set formula of range "K3" of o to "=Sales[@Units]+1"
+excel: set formula of range "K90" of o to "=Sales[@Units]+1"
+excel: set formula of range "L3" of o to "=IFERROR(Sales[@Units],-1)"
+excel: set formula of range "L4" of o to "=SUM(Sales[@[Units]:[Price]])"
+excel: convert to range (list object 1 of worksheet "T" of wb)
+sheets: ["set", "BOOK", "Other!K3", "=Sales[@Units]+1", "Other!K90", "=Sales[@Units]+1", "Other!L3", "=IFERROR(Sales[@Units],-1)", "Other!L4", "=SUM(Sales[@[Units]:[Price]])"]
+sheets: ["table", "remove", "BOOK", "Sales"]

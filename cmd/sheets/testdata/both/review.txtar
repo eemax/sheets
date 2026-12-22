@@ -99,7 +99,7 @@ exec sheets name t.xlsx Names!F1 Pick --sheet Names
 stdout 'now means this one, not the workbook.s: the validation Names!C2'
 stdout '1 formula on Names using Pick now reads this one'
 exec sheets sheet copy t.xlsx Names Copy
-stdout 'names belonging to Names alone are not copied \(.*Own'
+stdout 'names that read Names came along as Copy.s own, reading the copy, as in Excel: .*Own'
 
 # A table column's formula names columns there are.
 cp review.xlsx t.xlsx

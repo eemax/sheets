@@ -103,6 +103,7 @@ type StreamEditor struct {
 	appended map[string]grid.Range
 	typed    map[cellKey]int
 	beyond   map[cellKey]ApartKind // of those, what Excel would not have given
+	written  map[cellKey]bool      // values a kept format may hide, at a handover: whether the format was the cell's
 	apart    []Apart
 	unfilled []Apart
 	kept     []Kept          // cells that do not show what was typed (see kept.go)

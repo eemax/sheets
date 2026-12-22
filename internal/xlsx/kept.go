@@ -1,6 +1,7 @@
 package xlsx
 
 import (
+	"regexp"
 	"strings"
 
 	"github.com/eemax/sheets/internal/engine"
@@ -114,6 +115,8 @@ func (x *xfs) typedUnder(cur int, typed grid.Format, with func(cur int, code str
 type ownValue struct {
 	v     input.Value
 	style int
+	// stayed: the number format is the one the cell had.
+	stayed bool
 	// laid is the number format recorded styling left it at a save.
 	laid string
 }
@@ -128,14 +131,25 @@ type Kept struct {
 	Typed    grid.Format
 	Num      float64
 	Date1904 bool
+	// Text is what the cell holds when its format, text (@), made what was
+	// typed one: no number to calculate with.
+	Text string
 }
 
 // Shows is what the cell shows.
-func (k Kept) Shows() string { return engine.FormatNumber(k.Num, k.Code, k.Date1904) }
+func (k Kept) Shows() string {
+	if k.Text != "" {
+		return k.Text
+	}
+	return engine.FormatNumber(k.Num, k.Code, k.Date1904)
+}
 
 // AsTyped is the number format that shows a value whose own format is f as
 // it was typed.
 func AsTyped(f grid.Format) string {
+	if f.Kind == grid.General {
+		return "General"
+	}
 	if f.Kind == grid.DateTime && f.Decimals > 0 {
 		return style.NumFmt(f, false) + ":ss"
 	}
@@ -145,13 +159,24 @@ func AsTyped(f grid.Format) string {
 // notShown tells whether a cell of format id shows something else than v,
 // the value typed in it. A number rounded to its format's decimals is shown,
 // as a plain one is; a percent rounded is not.
-func (x *xfs) notShown(sheet string, row, col, id int, v input.Value, date1904 bool) (Kept, bool) {
+// stayed: the cell had this format before.
+func (x *xfs) notShown(sheet string, row, col, id int, v input.Value, stayed, date1904 bool) (Kept, bool) {
 	k := Kept{Sheet: sheet, Row: row, Col: col, Typed: v.Fmt, Num: v.Num, Date1904: date1904}
-	if v.Kind != grid.Number || v.Fmt.Kind == grid.General {
+	if v.Kind != grid.Number || v.Formula != "" {
 		return k, false
 	}
+	if v.Fmt.Kind == grid.General {
+		h := x.hides(id)
+		if h.how == hidesNothing {
+			return k, false
+		}
+		k.Code = h.code
+		return k, h.how.hides(v.Num, k.Shows())
+	}
 	if k.Code = x.code(id); k.Code == plainCode(style.NumFmt(v.Fmt, false)) {
-		return k, false // its own
+		if v.Fmt.Kind != grid.DateTime || !stayed || grid.SerialToTime(v.Num, date1904).Second() == 0 {
+			return k, false // its own
+		}
 	}
 	day := 0
 	if v.Fmt.Kind.IsTemporal() {
@@ -184,6 +209,73 @@ func (x *xfs) notShown(sheet string, row, col, id int, v input.Value, date1904 b
 	return k, have.Kind == grid.Percent || have.Kind.IsTemporal()
 }
 
+// A hiding is what a number format does to a plain number typed under it.
+type hiding uint8
+
+const (
+	hidesNothing hiding = iota
+	hidesPercent        // 5 as 500%
+	hidesDate           // 5 as 1900-01-05
+	hidesTime           // 5 as 00:00
+	hidesScaled         // 5000 as 5
+	hidesDigits         // nothing, or a word
+)
+
+// hides tells whether what a cell of such a format shows is another number to
+// a reader than the one typed, n. A share up to one is what a percent format
+// is for, a part of a day a time's, and a day's serial a date's.
+func (h hiding) hides(n float64, shows string) bool {
+	switch h {
+	case hidesPercent:
+		return n > 1 || n < -1
+	case hidesDate:
+		return n < 29221 || n >= 73051 // else the serial of a day from 1980 to 2099, as a program writes one
+	case hidesScaled:
+		return n != 0
+	case hidesTime:
+		return n < 0 || n >= 1
+	case hidesDigits:
+		return n != 0 && !strings.ContainsAny(shows, "0123456789")
+	}
+	return false
+}
+
+type hidingCode struct {
+	how  hiding
+	code string
+}
+
+// scaledCode is a number format that leaves out thousands: 0, or 0.0,,"M".
+var scaledCode = regexp.MustCompile(`[0#?],+(?:[^0#?,.]|$)`)
+
+// hides is what format id does to a plain number.
+func (x *xfs) hides(id int) hidingCode {
+	if h, ok := x.hiding[id]; ok {
+		return h
+	}
+	h := hidingCode{code: x.code(id)}
+	switch f := grid.ClassifyFormat(h.code); {
+	case h.code == "General":
+	case f.Kind == grid.Percent:
+		h.how = hidesPercent
+	case f.Kind == grid.Date, f.Kind == grid.DateTime:
+		h.how = hidesDate
+	case f.Kind == grid.Time:
+		if h.how = hidesTime; strings.Contains(h.code, "[") {
+			h.how = hidesNothing // hours counted on: 36:00
+		}
+	case f.Kind == grid.General:
+		h.how = hidesDigits
+	case scaledCode.MatchString(h.code):
+		h.how = hidesScaled
+	}
+	if x.hiding == nil {
+		x.hiding = map[int]hidingCode{}
+	}
+	x.hiding[id] = h
+	return h
+}
+
 // textUnder is a value typed with a format of its own as a cell formatted as
 // text (@) takes it: as typed, as text. ok is false for any other.
 func (x *xfs) textUnder(id int, v input.Value, date1904 bool) (input.Value, bool) {
@@ -198,21 +290,52 @@ func (x *xfs) textUnder(id int, v input.Value, date1904 bool) (input.Value, bool
 }
 
 // noteOwn notes a value written, for the report, where it came with a
-// format of its own.
-func (e *Editor) noteOwn(k cellKey, v input.Value, id int) {
-	if v.Kind != grid.Number || v.Fmt.Kind == grid.General {
+// format of its own or its cell's makes another number of it. was is the
+// format the cell had.
+func (e *Editor) noteOwn(k cellKey, v input.Value, was, id int) {
+	if v.Kind != grid.Number || v.Formula != "" {
 		return // touch dropped what was noted before
+	}
+	x := e.xfsNow()
+	if v.Fmt.Kind == grid.General && x.hides(id).how == hidesNothing {
+		return
 	}
 	if e.ownFmt == nil {
 		e.ownFmt = map[cellKey]ownValue{}
 	}
-	e.ownFmt[k] = ownValue{v: v, style: id}
+	e.ownFmt[k] = ownValue{v: v, style: id, stayed: x.code(was) == x.code(id)}
+}
+
+// heldAlready tells whether a cell held the plain number written to it: a
+// script that writes back what it read changes nothing.
+func heldAlready(was grid.Cell, v input.Value) bool {
+	return v.Fmt.Kind == grid.General && was.Kind == grid.Number && was.Formula == "" && was.Num == v.Num
+}
+
+// noteText notes a number or date typed into a cell formatted as text, which
+// holds it as text.
+func (e *Editor) noteText(sheet string, row, col int, typed, held input.Value) {
+	if e.asText == nil {
+		e.asText = map[cellKey]Kept{}
+	}
+	e.asText[keyOf(sheet, row, col)] = Kept{Sheet: sheet, Row: row, Col: col, Code: "@", Typed: typed.Fmt, Num: typed.Num, Date1904: e.wb.Date1904, Text: held.Text}
 }
 
 // stillOwn are the cells whose number format is as the value typed left it,
 // not one given them since.
 func (e *Editor) stillOwn() []cellKey {
 	var out []cellKey
+	if len(e.typed) > 0 && len(e.Records()) > 0 {
+		// Recorded styling may yet lay a format over a plain number.
+		for k, tc := range e.typed {
+			if _, ok := e.ownFmt[k]; !ok && tc.v.Kind == grid.Number && tc.v.Formula == "" && tc.v.Fmt.Kind == grid.General {
+				if e.ownFmt == nil {
+					e.ownFmt = map[cellKey]ownValue{}
+				}
+				e.ownFmt[k] = ownValue{v: tc.v, style: tc.style}
+			}
+		}
+	}
 	for k, o := range e.ownFmt {
 		if tc := e.typed[k]; tc != nil { // a table may have taken it in, with its look
 			o.style = tc.style
@@ -248,6 +371,7 @@ func (e *Editor) settleOwn(own []cellKey) error {
 		}
 		if x.code(id) != x.code(was) {
 			cur := id
+			o.stayed = true
 			if id, err = x.typedUnder(cur, o.v.Fmt, e.withNumFmt); err != nil {
 				return err
 			}
@@ -260,7 +384,12 @@ func (e *Editor) settleOwn(own []cellKey) error {
 		}
 		o.laid = x.code(id)
 		e.ownFmt[k] = o
-		if a, ok := x.notShown(sheet, k.row, k.col, id, o.v, e.wb.Date1904); ok {
+		if a, ok := x.notShown(sheet, k.row, k.col, id, o.v, o.stayed, e.wb.Date1904); ok {
+			e.kept = append(e.kept, a)
+		}
+	}
+	for k, a := range e.asText {
+		if id, err := e.styleAt(names[k.sheet], k.row, k.col); err == nil && x.code(id) == "@" {
 			e.kept = append(e.kept, a)
 		}
 	}

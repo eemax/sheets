@@ -1,0 +1,97 @@
+# What desktop Excel does with the edit of this name in cases/, recorded by
+# scripts/oracle.sh record-edits. Never edit this file by hand (docs/excel-oracle.md):
+# the sum is of everything below it.
+sum	808f1ad83cfd65a83bbf9182529300074401db8c1d916c804a36cc4b333698f2
+desktop	desktop Excel for Mac; 16.118 (build 1214); macOS en_US@rg=sezzzz, separators .,, currency $; 2026-12-23
+asked	924702b7c8b98bca
+after
+sheet Data
+A1	"Item"
+B1	"Units"
+C1	"Price"
+D1	"When"
+E1	"Net"
+G1	"A"
+I1	"a"
+J1	2026
+K1	46082
+L1	2	plain =1+1
+N1	1
+A2	"a"
+B2	3
+C2	1.5
+D2	46024
+E2	4.5	plain =B2*C2
+G2	2
+H2	2
+I2	2
+J2	2
+K2	2
+L2	2
+N2	2
+A3	"b"
+B3	1
+C3	2.5
+D3	46025
+E3	2.5	plain =B3*C3
+G3	3
+H3	3
+I3	3
+J3	3
+K3	3
+L3	3
+N3	3
+A4	"c"
+B4	2
+C4	3.5
+D4	46026
+E4	7	plain =B4*C4
+A5	"d"
+B5	5
+C5	4.5
+D5	46027
+E5	22.5	plain =B5*C5
+B7	"below"
+G7	"beside"
+A8	5	plain =B5
+sheet Kinds
+A1	"T"
+B1	"N"
+C1	"D"
+K1	"General"
+A2	"x"
+B2	1
+C2	46024
+A3	"y"
+B3	2
+C3	46025
+A4	"Total"
+C4	2	plain =SUBTOTAL(103,Table1[D])
+A5	"z"
+table Table1 A1:C4 ["T" "N" "D"]
+sheet Other
+A1	11	plain =SUM(Data!B2:B5)
+A2	"below"	plain =Data!B7
+A3	"beside"	plain =Data!G7
+sheet Merged
+A1	"a"
+B1	"b"
+C1	"c"
+A2	1
+B2	2
+A3	4
+A4	7
+B4	8
+C4	9
+merge B2:C3
+sheet Filtered
+A1	"a"
+B1	"b"
+C1	"c"
+A2	1
+B2	2
+C2	3
+A3	4
+B3	5
+C3	6
+in Table1: filter A1:C3, style TableStyleMedium9 rowStripes, totals ["Total" "" "count"], filled ["" "" ""]

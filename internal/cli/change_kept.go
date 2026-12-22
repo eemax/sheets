@@ -2,6 +2,7 @@ package cli
 
 import (
 	"cmp"
+	"fmt"
 	"slices"
 	"strings"
 
@@ -17,6 +18,9 @@ type keptCells struct {
 	Shows  string `json:"shows"` // the first of them
 	Format string `json:"format"`
 	Fix    string `json:"fix"` // the command that shows them as typed
+	// Text: they hold what was typed as text, and Fix makes them ready for a
+	// number, to be written again.
+	Text bool `json:"text,omitempty"`
 }
 
 // keptFormats lists the session's, a run at a time, and counts the cells not
@@ -35,11 +39,12 @@ func (s *session) keptFormats(order map[string]int) (out []keptCells, more int) 
 	type like struct {
 		sheet, code, symbol string
 		kind                grid.FormatKind
+		text                bool
 	}
 	by := map[like]map[int][]int{} // column → rows
 	at := map[cellPos]xlsx.Kept{}
 	for _, k := range list {
-		l := like{k.Sheet, k.Code, k.Typed.Symbol, k.Typed.Kind}
+		l := like{k.Sheet, k.Code, k.Typed.Symbol, k.Typed.Kind, k.Text != ""}
 		if by[l] == nil {
 			by[l] = map[int][]int{}
 		}
@@ -75,7 +80,7 @@ func (s *session) keptFormats(order map[string]int) (out []keptCells, more int) 
 		}
 		ref := grid.FormatRef(u.sheet, u.r)
 		out = append(out, keptCells{ref, n, first.Shows(), u.code,
-			"sheets style " + shellQuote(s.path) + " " + shellQuote(ref) + " " + shellQuote("format="+xlsx.AsTyped(own))})
+			"sheets style " + shellQuote(s.path) + " " + shellQuote(ref) + " " + shellQuote("format="+xlsx.AsTyped(own)), u.text})
 	}
 	return out, more
 }
@@ -86,6 +91,15 @@ func (a *app) printKept(ks []keptCells, more int) {
 		shows := k.Shows
 		if strings.TrimSpace(shows) == "" {
 			shows = "nothing"
+		}
+		if k.Text {
+			which, do := " holds "+shows, "is"
+			if k.Cells > 1 {
+				which, do = fmt.Sprintf(" (%s) hold %s and the like", plural(k.Cells, "cell"), shows), "are"
+			}
+			a.printf("%s%s as text, which calculations leave out: %s formatted as text (@), as Excel keeps it (%s, then write %s again)\n",
+				k.Range, which, map[string]string{"is": "it is", "are": "they are"}[do], k.Fix, map[string]string{"is": "it", "are": "them"}[do])
+			continue
 		}
 		if k.Cells == 1 {
 			a.printf("%s shows %s: its format is %s, which Excel keeps (%s shows it as typed)\n", k.Range, shows, k.Format, k.Fix)

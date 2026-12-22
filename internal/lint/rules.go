@@ -365,7 +365,7 @@ func textNumbers(wb *grid.Workbook, s *grid.Sheet, regs []analyze.Region) []Find
 		return nil
 	}
 	return []Finding{{Rule: "number-as-text", Severity: Warning, Sheet: s.Name, Cells: cells, row: first, col: firstCol,
-		Message: fmt.Sprintf("%s between numbers %s stored as text; SUM and sorting ignore them (rewrite them with sheets set)", countOf(len(cells), "value"), map[bool]string{true: "is a number", false: "are numbers"}[len(cells) == 1])}}
+		Message: fmt.Sprintf("%s between numbers %s stored as text; SUM and sorting ignore them (%s)", countOf(len(cells), "value"), map[bool]string{true: "is a number", false: "are numbers"}[len(cells) == 1], asNumbers(wb, s, first, firstCol))}}
 }
 
 // numberText reports whether text reads as a number, not as an identifier

@@ -46,8 +46,8 @@ type sortValue struct {
 // reads another row of the sorted ones by position, or a column outside
 // them in its row) is refused with the reason.
 func (e *Editor) SortRange(sheet string, r grid.Range, keys []SortKey) (SortResult, error) {
-	if !e.fresh() {
-		return SortResult{}, errNotFresh
+	if err := e.asSaved(); err != nil {
+		return SortResult{}, err
 	}
 	sheet, err := e.sheetName(sheet)
 	if err != nil {
@@ -318,7 +318,7 @@ func (e *Editor) checkSort(s *grid.Sheet, r grid.Range) error {
 	}
 	if len(hidden) > 0 {
 		if row, _ := strconv.Atoi(hidden[0]); s.Outline.LevelOf(false, row) > 0 {
-			if g, ok := s.FoldedAway(row, r.C1); ok {
+			if g, ok := s.Folded().Away(row, r.C1); ok {
 				return fmt.Errorf("%s holds rows folded away in the group %s; open it first (sheets rows unfold %s), since a sort would move them among the others", grid.FormatRef(sheet, r), g.Lines(), shellWord(sheet+"!"+g.Lines()))
 			}
 		}

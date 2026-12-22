@@ -1,0 +1,107 @@
+# What an edit changes beside what was asked is said: cells moved, lines hidden
+# or shown, values a kept format changes. Both editors say the same.
+
+# A total row moves the cells below the table, and says so; what stood beside
+# them no longer does.
+stdin sales.tsv
+exec sheets write t.xlsx D!A1
+stdin beside.tsv
+exec sheets write t.xlsx D!A7
+exec sheets table add t.xlsx D!A1:B5 Sales --total
+stdout '^moved, as in Excel: the cells below, D!A7:B9, are now A8:B10$'
+stdout '^warning: C7:D9, beside them, stayed: '
+exec sheets table total t.xlsx Sales --off
+stdout '^moved, as in Excel: the cells below, D!A8:B10, are now A7:B9$'
+! stdout 'warning: '
+exec sheets table total t.xlsx Sales --json
+stdout '"moved":\[\{"from":"D!A7:B9","to":"A8:B10","beside":"C7:D9"\}\]'
+# With nothing below, nothing is said.
+stdin sales.tsv
+exec sheets write alone.xlsx D!A1
+exec sheets table add alone.xlsx D!A1:B5 Sales --total
+! stdout 'moved, as'
+# Two functions for one column are one too many.
+! exec sheets table total alone.xlsx Sales Units=average Units=sum
+stderr 'Units'
+
+# A plain number the kept format makes another of.
+exec sheets write k.xlsx D!A1 -i sales.tsv
+exec sheets style k.xlsx D!F1 format=0%
+exec sheets style k.xlsx D!F2 format=yyyy-mm-dd
+exec sheets style k.xlsx D!F3 'format=;;;'
+exec sheets style k.xlsx D!F4 'format=#,##0,'
+exec sheets style k.xlsx D!G1:G2 format=@
+exec sheets style k.xlsx D!H1 'format=yyyy-mm-dd hh:mm'
+exec sheets set k.xlsx D!F1 5 D!F2 5 D!F3 5
+stdout '^D!F1 shows 500%: its format is 0%, which Excel keeps \(sheets style k.xlsx ''D!F1'' format=General shows it as typed\)$'
+stdout '^D!F2 shows 1900-01-05: '
+stdout '^D!F3 shows nothing: '
+exec sheets set k.xlsx D!F4 5000 D!H1 '2026-07-01 14:30:15'
+stdout '^D!F4 shows 5: '
+stdout '^D!H1 shows 2026-07-01 14:30: .*''format=yyyy-mm-dd hh:mm:ss'' shows it as typed\)$'
+# A share, a day's serial, and what a cell held already say nothing.
+exec sheets set k.xlsx D!F1 0.05 D!F2 46204 D!F3 5
+! stdout 'Excel keeps'
+# Text cells hold a number typed as text, which the way out makes one.
+exec sheets set k.xlsx D!G1 '$1,200' D!G2 2026-07-01
+stdout '^D!G1 holds \$1,200 as text, which calculations leave out: it is formatted as text \(@\), as Excel keeps it '
+stdout '^D!G2 holds 2026-07-01 as text, '
+exec sheets style k.xlsx D!G1 'format=$#,##0'
+exec sheets set k.xlsx D!G1 '$1,200' D!G3 '=SUM(G1:G2)'
+exec sheets read k.xlsx D!G3
+stdout 1200
+
+# Rows folded that were not asked for, and rows shown that a hand had hidden.
+exec sheets write g.xlsx S!A1 -i rows.tsv
+cp g.xlsx rows.xlsx
+exec sheets rows group g.xlsx S!1:2
+exec sheets rows group g.xlsx S!3:4 --fold
+stdout '^grouped S!3:4, folded with the rows beside, which make one group of 1:4 \(its \+ is at row 5\)$'
+cp rows.xlsx g.xlsx
+exec sheets rows group g.xlsx S!3:8
+exec sheets view g.xlsx S --hide 5
+cp g.xlsx folded.xlsx
+exec sheets rows unfold g.xlsx S!3:8
+stdout '^unfolded S!3:8; row 5, hidden by hand or a filter, shows now too, as in Excel$'
+exec sheets rows fold folded.xlsx S!3:8
+stdout 'row 5 was hidden already, by hand or a filter: unfolding shows it too, as in Excel$'
+cp rows.xlsx g.xlsx
+exec sheets rows group g.xlsx S!3:8
+exec sheets view g.xlsx S --hide 5
+exec sheets rows ungroup g.xlsx S!3:8
+stdout '^ungrouped S!3:8; still hidden, as in Excel: 5 '
+# A plain row copied onto a folded one takes it out of the group.
+cp rows.xlsx g.xlsx
+exec sheets rows group g.xlsx S!3:8 --fold
+exec sheets copy g.xlsx S!11:11 S!4:4
+stdout '^note: row 4 of S is no longer grouped or folded as before: whole rows copied bring their own grouping, as in Excel$'
+# Where groups are summed up is a change too.
+cp g.xlsx was.xlsx
+exec sheets rows group g.xlsx S!10:10
+cp g.xlsx was.xlsx
+exec sheets rows ungroup g.xlsx S!10:10
+exec sheets rows group g.xlsx S!10:10 --summary above
+exec sheets diff was.xlsx g.xlsx
+stdout 'groups of rows summed up above now'
+-- sales.tsv --
+Item	Units
+a	1
+b	2
+c	3
+d	4
+-- beside.tsv --
+Region	Sales	Cost	Margin
+x	5	2	3
+y	6	2	4
+-- rows.tsv --
+1	2
+2	2
+3	2
+4	2
+5	2
+6	2
+7	2
+8	2
+9	2
+10	2
+11	2

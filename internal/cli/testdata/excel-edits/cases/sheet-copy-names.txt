@@ -1,0 +1,15 @@
+# A sheet copied that a workbook's name is over, which its formulas and a dropdown read, and whose dropdown names the sheet itself.
+book: internal/cli/testdata/excel-edits/books/bare.xlsx
+show: tables
+show: linked
+excel: make new named item at wb with properties {name:"Vals", references:"=Data!$B$2:$B$5"}
+excel: set formula of range "P1" of s to "=SUM(Vals)"
+excel: add data validation validation of range "Q1" of s type validate list formula1 "=Data!$A$2:$A$5"
+excel: add data validation validation of range "Q2" of s type validate list formula1 "=Vals"
+excel: copy worksheet s after s
+excel: set name of worksheet 2 of wb to "Data2"
+sheets: ["name", "BOOK", "Data!B2:B5", "Vals"]
+sheets: ["set", "BOOK", "Data!P1", "=SUM(Vals)"]
+sheets: ["validate", "BOOK", "Data!Q1", "list", "=Data!$A$2:$A$5"]
+sheets: ["validate", "BOOK", "Data!Q2", "list", "=Vals"]
+sheets: ["sheet", "copy", "BOOK", "Data", "Data2"]

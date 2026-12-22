@@ -43,7 +43,7 @@ func (e *Editor) checkBand(b band, what string) error {
 	}
 	for _, m := range ms {
 		if r, err := grid.ParseRange(m.GetStartAxis() + ":" + m.GetEndAxis()); err == nil && crosses(r) {
-			return refuse("%s is merged across them (unmerge it first: sheets style %s unmerge)", r, cliRange(b.sheet, r))
+			return &CannotDo{refuse("%s is merged across them: unmerge it first", r).Error(), fmt.Sprintf("sheets style %s unmerge", cliRange(b.sheet, r))}
 		}
 	}
 	for _, r := range e.arraysOn(b.sheet) {
@@ -85,7 +85,7 @@ func (e *Editor) checkBand(b band, what string) error {
 	for _, rec := range e.Records() {
 		if rec.Kind == "cond" && strings.EqualFold(rec.Sheet, b.sheet) && err == nil {
 			if r, ok := rule(rec.Range().String()); ok {
-				err = refuse("a conditional format over %s, which sheets keeps through fmt, covers cells beside them too (remove it with sheets cond --clear, and add it again after)", r)
+				err = &CannotDo{refuse("a conditional format over %s, which sheets keeps through fmt, covers cells beside them too: remove it, and add it again after", r).Error(), "sheets cond --clear"}
 			}
 		}
 	}
@@ -112,6 +112,82 @@ func (e *Editor) checkBand(b band, what string) error {
 		}
 	}
 	return err
+}
+
+// shiftSaid is shiftBand, with what it moved in the result: a person sees
+// only the table they asked about.
+func (e *Editor) shiftSaid(b band, n int, res *TableChange) error {
+	first := b.at
+	if n < 0 { // the row that goes
+		first++
+	}
+	last := e.used(b.sheet).R2
+	filled := func(row int) bool {
+		for c := b.c1; c <= b.c2; c++ {
+			if e.contentNow(b.sheet, row, c) {
+				return true
+			}
+		}
+		return false
+	}
+	for ; last >= first && !filled(last); last-- {
+	}
+	for ; first < last && !filled(first); first++ {
+	}
+	if first <= last {
+		from := grid.Range{R1: first, C1: b.c1, R2: last, C2: b.c2}
+		to := grid.Range{R1: first + n, C1: b.c1, R2: last + n, C2: b.c2}
+		res.Moved = append(res.Moved, MovedCells{grid.FormatRef(b.sheet, from), to.String(), e.besideBand(b, from, n, filled)})
+	}
+	return e.shiftBand(b, n)
+}
+
+// besideBand gives the cells that stay beside cells of a band that move by n
+// from the rows of r, where that parts them; none where more of them are
+// together after.
+func (e *Editor) besideBand(b band, r grid.Range, n int, filled func(row int) bool) string {
+	was, now := grid.Range{}, 0
+	rows := 0
+	for row := r.R1; row <= r.R2; row++ {
+		if !filled(row) {
+			continue
+		}
+		if at := e.besideRow(b, row); at.R1 > 0 {
+			if rows++; rows == 1 {
+				was = at
+			} else {
+				was = was.Union(at)
+			}
+		}
+		if e.besideRow(b, row+n).R1 > 0 {
+			now++
+		}
+	}
+	if rows == 0 || now > rows {
+		return ""
+	}
+	return was.String()
+}
+
+// besideRow are the filled cells next to a band in a row, on both its sides.
+func (e *Editor) besideRow(b band, row int) (out grid.Range) {
+	last := e.used(b.sheet).C2
+	for _, side := range []struct{ edge, step int }{{b.c1, -1}, {b.c2, 1}} {
+		end := side.edge
+		for c := side.edge + side.step; c >= 1 && c <= last && e.contentNow(b.sheet, row, c); c += side.step {
+			end = c
+		}
+		if end == side.edge {
+			continue
+		}
+		at := grid.Range{R1: row, C1: min(end, side.edge+side.step), R2: row, C2: max(end, side.edge+side.step)}
+		if out.R1 == 0 {
+			out = at
+		} else {
+			out = out.Union(at)
+		}
+	}
+	return out
 }
 
 // shiftBand puts a row of cells in at the band's first row (n 1), or takes

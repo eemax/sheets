@@ -2,6 +2,7 @@ package xlsx
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"fmt"
 	"html"
@@ -34,18 +35,30 @@ type TableChange struct {
 	Range    string   `json:"range"` // with its sheet
 	Unmerged []string `json:"unmerged,omitempty"`
 	Columns  []string `json:"columns,omitempty"`
-	Notes    []string `json:"notes,omitempty"`
+	// Moved are the cells below the table that made room for a row of it, or
+	// closed up after one, and where they are now.
+	Moved []MovedCells `json:"moved,omitempty"`
+	Notes []string     `json:"notes,omitempty"`
+}
+
+// MovedCells are cells an act moved: From, and To where they are now. Beside
+// are cells of the same rows that stayed, when what moved was part of a wider
+// block: its rows do not line up any more.
+type MovedCells struct {
+	From   string `json:"from"`
+	To     string `json:"to"`
+	Beside string `json:"beside,omitempty"`
 }
 
 func (c *TableChange) note(format string, args ...any) {
 	c.Notes = append(c.Notes, fmt.Sprintf(format, args...))
 }
 
-// tablesFresh refuses a change of tables amid other changes: each works on
+// tablesFresh settles the changes made before one of tables, which works on
 // the workbook as saved.
 func (e *Editor) tablesFresh() error {
 	if !e.fresh() || e.lines != nil || e.patches.renameName != nil || e.patches.cellFormulas != nil {
-		return errNotFresh
+		return e.settleEdits()
 	}
 	return nil
 }
@@ -59,7 +72,7 @@ func (e *Editor) tableIs(name string) (tableNow, int, error) {
 			names = append(names, t.name)
 		}
 		if len(names) == 0 {
-			return t, i, fmt.Errorf("%q is not an Excel table: the workbook has none (sheets table add makes one)", name)
+			return t, i, &CannotDo{fmt.Sprintf("%q is not an Excel table: the workbook has none", name), "sheets table add makes one"}
 		}
 		return t, i, fmt.Errorf("%q is not an Excel table (tables: %s)", name, strings.Join(names, ", "))
 	}
@@ -105,7 +118,7 @@ func (e *Editor) mergesReaching(sheet string, r grid.Range) ([]grid.Range, error
 func (e *Editor) checkTableCells(sheet string, r grid.Range, own string) error {
 	for _, t := range e.tablesOn(sheet) {
 		if t.name != own && !t.ref.Intersect(r).Empty() {
-			return fmt.Errorf("%s overlaps Excel table %s, and a cell belongs to one table at most (sheets table resize %s, or sheets table remove %s)", r, t, t.name, t.name)
+			return &CannotDo{fmt.Sprintf("%s overlaps Excel table %s, and a cell belongs to one table at most", r, t), fmt.Sprintf("sheets table resize %s, or sheets table remove %s", t.name, t.name)}
 		}
 	}
 	for _, a := range e.arraysOn(sheet) {
@@ -116,7 +129,7 @@ func (e *Editor) checkTableCells(sheet string, r grid.Range, own string) error {
 	spills := e.spillsOn(sheet)
 	for _, a := range inOrder(spills) {
 		if sp := spills[a]; sp.Rows()*sp.Cols() > 1 && !sp.Intersect(r).Empty() {
-			return fmt.Errorf("%s takes in the dynamic array formula in %s, which fills %s: no formula spills in an Excel table (copy it with sheets copy --values first)", r, grid.CellName(a[0], a[1]), sp)
+			return &CannotDo{fmt.Sprintf("%s takes in the dynamic array formula in %s, which fills %s: no formula spills in an Excel table; turn it into values first", r, grid.CellName(a[0], a[1]), sp), "sheets copy --values"}
 		}
 	}
 	return nil
@@ -227,21 +240,15 @@ func (e *Editor) AddTable(sheet string, r grid.Range, o TableOptions) (TableChan
 		res.note("the sheet's filter over it is the table's now")
 	}
 	if alone {
-		moved := false
-		for row := r.R2; row <= r.R2+1 && !moved; row++ {
-			for c := r.C1; c <= r.C2; c++ {
-				moved = moved || e.contentNow(sheet, row, c)
-			}
-		}
-		if err := e.shiftBand(band{sheet, r.C1, r.C2, r.R2, ""}, 1); err != nil {
+		if err := e.shiftSaid(band{sheet, r.C1, r.C2, r.R2, ""}, 1, &res); err != nil {
 			return res, err
 		}
-		if moved {
-			res.note("the range was a header alone, and a table needs a row below it: an empty one went in, and the cells below moved down")
+		if len(res.Moved) > 0 {
+			res.note("the range was a header alone, and a table needs a row below it: an empty one went in")
 		}
 	}
 	if o.NoHeader {
-		if err := e.shiftBand(band{sheet, r.C1, r.C2, r.R1, ""}, 1); err != nil {
+		if err := e.shiftSaid(band{sheet, r.C1, r.C2, r.R1, ""}, 1, &res); err != nil {
 			return res, err
 		}
 		for c := r.C1; c <= r.C2; c++ {
@@ -249,7 +256,7 @@ func (e *Editor) AddTable(sheet string, r grid.Range, o TableOptions) (TableChan
 				return res, err
 			}
 		}
-		res.note("a header row went in at %s, and the cells below it moved down", grid.FormatRef(sheet, grid.Range{R1: r.R1, C1: r.C1, R2: r.R1, C2: r.C2}))
+		res.note("a header row went in at %s", grid.FormatRef(sheet, grid.Range{R1: r.R1, C1: r.C1, R2: r.R1, C2: r.C2}))
 		r.R2++
 	}
 	heads, err := e.headerTexts(sheet, grid.Range{R1: r.R1, C1: r.C1, R2: r.R1, C2: r.C2}, nil, &res)
@@ -453,7 +460,7 @@ func (e *Editor) filterFor(sheet string, r grid.Range) (string, error) {
 		return "", nil
 	}
 	if s.Filter != r {
-		return "", fmt.Errorf("the sheet's filter is over %s, which is not the table's range %s; take it off first (sheets view %s --filter off), or make the table of %s", s.Filter, r, cliSheet(sheet), s.Filter)
+		return "", &CannotDo{fmt.Sprintf("the sheet's filter is over %s, which is not the table's range %s: take it off first, or make the table of %s", s.Filter, r, s.Filter), fmt.Sprintf("sheets view %s --filter off", cliSheet(sheet))}
 	}
 	b, err := e.sheetPart(sheet)
 	if err != nil {
@@ -711,7 +718,7 @@ func (e *Editor) totalRow(i int, on, bare bool, res *TableChange) error {
 			way = e.contentNow(b.sheet, b.at, c)
 		}
 		if way {
-			if err := e.shiftBand(b, 1); err != nil {
+			if err := e.shiftSaid(b, 1, res); err != nil {
 				return err
 			}
 			if t, tn, err = e.settle(i); err != nil {
@@ -809,7 +816,7 @@ func (e *Editor) totalRow(i int, on, bare bool, res *TableChange) error {
 	t.totals = 0
 	t.setRef(ref)
 	t.xml = tableRoot.ReplaceAllFunc(t.xml, func(m []byte) []byte { return []byte(setAttr(string(m), "totalsRowCount", "")) })
-	if err := e.shiftBand(b, -1); err != nil {
+	if err := e.shiftSaid(b, -1, res); err != nil {
 		return err
 	}
 	if len(gone) > 0 {
@@ -902,11 +909,20 @@ func (e *Editor) writeTotals(i int) error {
 		}
 		row, col := tn.ref.R2, tn.ref.C1+k
 		if err == nil && (v.Formula != "" || v.Text != "" || e.contentNow(tn.sheet, row, col)) {
-			err = e.Set(tn.sheet, row, col, v)
+			err = e.setTotalCell(tn.sheet, row, col, v, attrText(el[:strings.IndexByte(el, '>')+1], "totalsRowFunction"))
 		}
 		return el
 	})
 	return err
+}
+
+// setTotalCell writes a cell of a total row. A count is no date or price,
+// whatever its column holds: Excel gives it the General format.
+func (e *Editor) setTotalCell(sheet string, row, col int, v input.Value, fn string) error {
+	if err := e.Set(sheet, row, col, v); err != nil || fn != "count" && fn != "countNums" {
+		return err
+	}
+	return e.applyNumFmt(sheet, grid.CellName(row, col), "General")
 }
 
 // TotalFunction reads the name of a total row's function; none is "".
@@ -952,6 +968,9 @@ func (e *Editor) SetTotals(table string, on bool, fns []ColumnTotal) (TableChang
 		if err != nil {
 			return res, err
 		}
+		if was, twice := want[at]; twice && was != fn {
+			return res, fmt.Errorf("column %q is given two functions, %s and %s: a total row has one of each column", t.columns[at], cmp.Or(was, "none"), cmp.Or(fn, "none"))
+		}
 		want[at] = fn
 	}
 	if on == (t.totals > 0) && len(want) == 0 {
@@ -980,7 +999,7 @@ func (e *Editor) SetTotals(table string, on bool, fns []ColumnTotal) (TableChang
 			if fn != "" {
 				v = input.Value{Formula: subtotal(totalFunctions[fn], tn.name, tn.columns[k])}
 			}
-			if err := e.Set(tn.sheet, row, col, v); err != nil {
+			if err := e.setTotalCell(tn.sheet, row, col, v, fn); err != nil {
 				return res, err
 			}
 		}
@@ -1135,8 +1154,22 @@ func (e *Editor) RemoveTable(table string) (TableChange, error) {
 	rewrite := func(f, sheet string, row, col int) string { return formula.TableToCells(f, sheet, row, col, ft) }
 	uses := 0
 	for _, f := range now {
-		if rewrite(f.text, f.sheet, f.row, f.col) != f.text {
-			uses++
+		text := rewrite(f.text, f.sheet, f.row, f.col)
+		if text == f.text {
+			continue
+		}
+		uses++
+		if !strings.EqualFold(f.sheet, t.sheet) && formula.NamesOwnRow(f.text, t.name) {
+			// On another sheet a table's own row (@) is no cell, and #VALUE!;
+			// the cells of that row are, once they are named.
+			if err := e.rewriteFormula(f.sheet, f.row, f.col, text); err != nil {
+				return res, err
+			}
+			e.touch(f.sheet, f.row, f.col)
+			if e.regrown == nil {
+				e.regrown = map[cellKey]bool{}
+			}
+			e.regrown[keyOf(f.sheet, f.row, f.col)] = true
 		}
 	}
 	if text := e.namedAsText(t.name); len(text) > 0 {
@@ -1217,17 +1250,17 @@ func (e *Editor) ResizeTable(table string, r grid.Range) (TableChange, error) {
 	case r.R1 != t.ref.R1:
 		return res, fmt.Errorf("Excel table %s has its header in row %d, and a table keeps it there: give a range that begins at row %d", t, t.ref.R1, t.ref.R1)
 	case r.Intersect(t.ref).Empty():
-		return res, fmt.Errorf("%s shares no cell with Excel table %s: Excel resizes a table over part of itself (sheets table remove, then add, moves it)", r, t)
+		return res, &CannotDo{fmt.Sprintf("%s shares no cell with Excel table %s: Excel resizes a table over part of itself", r, t), "sheets table remove, then add, moves it"}
 	case r.R2-t.totals < first:
 		return res, fmt.Errorf("%s leaves Excel table %s no data row, and a table keeps one", r, t)
 	case t.totals > 0 && r.R2 < t.ref.R2:
-		return res, fmt.Errorf("Excel table %s has a total row, and Excel does not make such a table shorter: take it off (sheets table total %s --off), resize, and put it back", t, t.name)
+		return res, &CannotDo{fmt.Sprintf("Excel table %s has a total row, and Excel does not make such a table shorter: take it off, resize, and put it back", t), fmt.Sprintf("sheets table total %s --off", t.name)}
 	}
 	if err := e.checkTableCells(t.sheet, r, t.name); err != nil {
 		return res, err
 	}
 	if s := e.wb.Sheet(t.sheet); s != nil && s.Filter.R1 > 0 && !e.patches.noFilter[t.sheet] && !s.Filter.Intersect(r).Empty() {
-		return res, fmt.Errorf("the sheet's filter is over %s, which the table would cut into; take it off first (sheets view %s --filter off)", s.Filter, cliSheet(t.sheet))
+		return res, &CannotDo{fmt.Sprintf("the sheet's filter is over %s, which the table would cut into; take it off first", s.Filter), fmt.Sprintf("sheets view %s --filter off", cliSheet(t.sheet))}
 	}
 	merged, err := e.mergesReaching(t.sheet, r)
 	if err != nil {
@@ -1235,7 +1268,7 @@ func (e *Editor) ResizeTable(table string, r grid.Range) (TableChange, error) {
 	}
 	for _, m := range merged {
 		if t.ref.Intersect(m).Empty() {
-			return res, fmt.Errorf("%s is merged, and a table's cells are not; unmerge it first (sheets style %s unmerge)", m, cliRange(t.sheet, m))
+			return res, &CannotDo{fmt.Sprintf("%s is merged, and a table's cells are not; unmerge it first", m), fmt.Sprintf("sheets style %s unmerge", cliRange(t.sheet, m))}
 		}
 	}
 	lo, hi := max(r.C1, t.ref.C1)-t.ref.C1, min(r.C2, t.ref.C2)-t.ref.C1 // the columns that stay
@@ -1256,7 +1289,7 @@ func (e *Editor) ResizeTable(table string, r grid.Range) (TableChange, error) {
 		for row := t.ref.R2 + 1; row <= r.R2; row++ {
 			for c := r.C1; c <= r.C2; c++ {
 				if e.contentNow(t.sheet, row, c) {
-					return res, fmt.Errorf("%s holds a value, and the total row moves down past it: move it first (sheets move), or take the total row off, resize, and put it back", grid.FormatRef(t.sheet, grid.Range{R1: row, C1: c, R2: row, C2: c}))
+					return res, &CannotDo{fmt.Sprintf("%s holds a value, and the total row moves down past it: move it first, or take the total row off, resize, and put it back", grid.FormatRef(t.sheet, grid.Range{R1: row, C1: c, R2: row, C2: c})), "sheets move"}
 				}
 			}
 		}

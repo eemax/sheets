@@ -236,11 +236,28 @@ func TestNotShown(t *testing.T) {
 		{"$5", "#,##0.00 [$kr-41D]", "5.00 kr", `"$"#,##0_);("$"#,##0)`},
 		{"1,234", "0%", "123400%", "#,##0_);(#,##0)"},
 		{"1,234", "yyyy-mm-dd", "1903-05-18", "#,##0_);(#,##0)"},
+		{"2026-07-01 14:30:15", "yyyy-mm-dd hh:mm", "2026-07-01 14:30", "yyyy-mm-dd hh:mm:ss"},
+		// A plain number: another to a reader, not one rounded.
+		{"5", "0%", "500%", "General"},
+		{"0.05", "0%", "", ""},
+		{"1", "0%", "", ""},
+		{"5", "yyyy-mm-dd", "1900-01-05", "General"},
+		{"73051", "yyyy-mm-dd", "2100-01-01", "General"},
+		{"5", "h:mm", "0:00", "General"},
+		{"0.5", "h:mm", "", ""},
+		{"36", "[h]:mm", "", ""},
+		{"5", ";;;", "", "General"},
+		{"5000", "#,##0,", "5", "General"},
+		{"5000", `0.0,"k"`, "5.0k", "General"},
+		{"5000", "#,##0.00", "", ""},
+		{"5.4", "0", "", ""},
+		{"5", "0.00E+00", "", ""},
+		{"5", "@", "", ""},
 	} {
 		f := excelize.NewFile()
 		id, err := f.NewStyle(&excelize.Style{CustomNumFmt: &tc.code})
 		must(t, err)
-		k, ok := newXfs(f).notShown("S", 1, 1, id, input.Parse(tc.typed, false), false)
+		k, ok := newXfs(f).notShown("S", 1, 1, id, input.Parse(tc.typed, false), true, false)
 		if ok != (tc.as != "") || ok && (k.Shows() != tc.shows || AsTyped(k.Typed) != tc.as) {
 			t.Errorf("%s under %s: %v, shows %q, as typed %q; want %q, %q", tc.typed, tc.code, ok, k.Shows(), AsTyped(k.Typed), tc.shows, tc.as)
 		}

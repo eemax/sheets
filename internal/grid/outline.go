@@ -3,6 +3,7 @@ package grid
 import (
 	"fmt"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 )
@@ -156,9 +157,10 @@ func (s *Sheet) Groups(cols bool) []Group {
 			g.Shown = shown
 		}
 	}
+	folded := 0 // to where the folded groups so far reach
 	for i := range out {
-		for j := i - 1; j >= 0 && !out[i].Within; j-- {
-			out[i].Within = out[j].Folded && out[j].Level < out[i].Level && out[j].From <= out[i].From && out[i].To <= out[j].To
+		if out[i].Within = out[i].From <= folded; !out[i].Within && out[i].Folded {
+			folded = out[i].To
 		}
 	}
 	return out
@@ -174,26 +176,43 @@ func firstRun(runs []Run, n int) int {
 	return i
 }
 
-// FoldedAway tells whether a cell cannot be seen as its row or column is in a
-// folded group, and gives that group.
-func (s *Sheet) FoldedAway(row, col int) (Group, bool) {
-	for _, cols := range []bool{false, true} {
-		line, hidden := row, s.RowHidden(row)
-		if cols {
-			line, hidden = col, s.ColHidden(col)
-		}
-		if !hidden || s.Outline.LevelOf(cols, line) == 0 {
-			continue
-		}
-		var in *Group
+// Folded is where a sheet's rows and columns are folded away. It is worked
+// out once, for many cells.
+type Folded struct {
+	s          *Sheet
+	rows, cols []Group // those folded, and in no other that is: apart, in order
+}
+
+// Folded lists where a sheet is folded.
+func (s *Sheet) Folded() *Folded {
+	outer := func(cols bool) (out []Group) {
 		for _, g := range s.Groups(cols) {
-			if g.From <= line && line <= g.To && g.Folded && !g.Within {
-				in = &g
+			if g.Folded && !g.Within {
+				out = append(out, g)
 			}
 		}
-		if in != nil {
-			return *in, true
-		}
+		return out
+	}
+	return &Folded{s, outer(false), outer(true)}
+}
+
+// Away tells whether a cell cannot be seen as its row or column is in a
+// folded group, and gives that group.
+func (f *Folded) Away(row, col int) (Group, bool) {
+	if g, ok := groupAt(f.rows, row); ok && f.s.RowHidden(row) {
+		return g, true
+	}
+	if g, ok := groupAt(f.cols, col); ok && f.s.ColHidden(col) {
+		return g, true
+	}
+	return Group{}, false
+}
+
+// groupAt is the group a line is in, of groups apart and in order.
+func groupAt(gs []Group, line int) (Group, bool) {
+	i := sort.Search(len(gs), func(i int) bool { return gs[i].To >= line })
+	if i < len(gs) && gs[i].From <= line {
+		return gs[i], true
 	}
 	return Group{}, false
 }

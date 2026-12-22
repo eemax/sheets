@@ -61,6 +61,12 @@ To add or remove a table's columns: sheets cols insert|delete BOOK 'Sales[Net]'.
 		for _, n := range ch.Notes {
 			a.printf("note: %s\n", n)
 		}
+		for _, m := range ch.Moved {
+			a.printf("moved, as in Excel: the cells below, %s, are now %s\n", m.From, m.To)
+			if m.Beside != "" {
+				a.printf("warning: %s, beside them, stayed: the rows of that block no longer line up (sheets undo %s takes this back; move the block away first)\n", m.Beside, shellQuote(file))
+			}
+		}
 		a.printWarnings(res.Warnings)
 		return nil
 	}
@@ -72,7 +78,8 @@ To add or remove a table's columns: sheets cols insert|delete BOOK 'Sales[Net]'.
 		Long: `Make a range an Excel table, as Insert > Table does. A sheet or one cell of a
 block of data stands for the whole block. The first row is the header, whose
 cells become text, each named; --no-header puts one in above data alone, and
-the cells below it move down a row. Merged cells in the range are unmerged
+the cells below it move down a row, as they do for a total row, in the table's
+columns alone: what moved is said. Merged cells in the range are unmerged
 and named. A range that overlaps another table, or a name that is taken, is
 refused, as in Excel.`,
 		Args: cobra.RangeArgs(2, 3),

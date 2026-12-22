@@ -30,8 +30,8 @@ func inRange(rgs []grid.Range, row, col int) bool {
 // are not values of their own and are left alone. A plain formula stays plain
 // where its new text is shown for a plain one.
 func (e *Editor) Replace(sheet string, r *grid.Range, fn func(string) (string, bool), formulas bool) ([]Replacement, error) {
-	if !e.fresh() {
-		return nil, errNotFresh
+	if err := e.asSaved(); err != nil {
+		return nil, err
 	}
 	var sheets []*grid.Sheet
 	if sheet == "" {

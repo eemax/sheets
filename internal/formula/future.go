@@ -362,6 +362,28 @@ func RenameSheet(f, from, to string) string {
 	return join(ts)
 }
 
+// OwnSheet leaves out the name of a sheet from references to it, for a formula
+// on that sheet.
+func OwnSheet(f, sheet string) string {
+	if !strings.Contains(f, "!") {
+		return f
+	}
+	ts := lex(f)
+	var out []token
+	for i := 0; i < len(ts); i++ {
+		// After a : the name ends a run of sheets, Jan:Mar!A1.
+		if name, ok := sheetPrefix(ts, i); ok && strings.EqualFold(name, sheet) && (i == 0 || ts[i-1].text != ":") {
+			i++
+			continue
+		}
+		out = append(out, ts[i])
+	}
+	if len(out) == len(ts) {
+		return f
+	}
+	return join(out)
+}
+
 // RefersToSheet reports whether a formula references the named sheet.
 func RefersToSheet(f, sheet string) bool {
 	if !strings.Contains(f, "!") {

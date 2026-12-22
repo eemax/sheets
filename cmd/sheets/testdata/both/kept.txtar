@@ -27,7 +27,7 @@ exec sheets style book.xlsx 'Sales!C2:C4' format=hh:mm
 exec sheets read book.xlsx Sales!C2:C4
 cmp stdout times.read
 cp before.xlsx book.xlsx
-exec sheets set book.xlsx Sales!B2 1,234 Sales!B3 12.345 Sales!C2 2026-07-09 Sales!D2 5% Sales!D3 7 Sales!C4 new
+exec sheets set book.xlsx Sales!B2 1,234 Sales!B3 12.345 Sales!C2 2026-07-09 Sales!D2 5% Sales!D3 0.07 Sales!C4 new
 ! stdout 'Excel keeps'
 exec sheets set book.xlsx Sales!C2 '2026-07-01 14:30:15' Sales!D2 2.5% Sales!B2 '$5'
 stdout '^Sales!B2 shows 5.00: its format is 0.00, .* shows it as typed\)$'

@@ -127,6 +127,26 @@ func TableToCells(f, sheet string, row, col int, t Table) string {
 	return out.String()
 }
 
+// NamesOwnRow tells whether a formula asks an Excel table, by its name, for the
+// row the formula is in: Sales[@Units].
+func NamesOwnRow(f, table string) bool {
+	ts := lex(f)
+	for i := 0; i < len(ts); i++ {
+		if end, other := otherBook(ts, i); other {
+			i = end
+			continue
+		}
+		name, spec, end, ok := tableAt(ts, i)
+		if ok && spec != "" && strings.EqualFold(name, table) {
+			if rows, _, err := parseSpec(spec); err == nil && len(rows) > 0 && strings.EqualFold(rows[0], "#This Row") {
+				return true
+			}
+		}
+		i = max(i, end)
+	}
+	return false
+}
+
 // NamesTable tells whether a formula names an Excel table.
 func NamesTable(f, table string) bool {
 	return RenameTable(f, table, table+"_") != f

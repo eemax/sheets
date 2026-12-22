@@ -1,0 +1,12 @@
+# A sheet copied that a name reads by way of another name.
+book: internal/cli/testdata/excel-edits/books/tables.xlsx
+show: tables
+show: linked
+excel: set t to worksheet "T" of wb
+excel: make new named item at wb with properties {name:"First_Unit", references:"=T!$B$2"}
+excel: make new named item at wb with properties {name:"Twice", references:"=First_Unit*2"}
+excel: set formula2 of range "P1" of t to "=Twice"
+excel: copy worksheet t after t
+excel: set name of worksheet 2 of wb to "T2"
+sheets: ["script", "BOOK", "-e", "function main(w) { w.addNamedItem('First_Unit', '=T!$B$2'); w.addNamedItem('Twice', '=First_Unit*2'); w.getWorksheet('T').getRange('P1').setFormula('=Twice') }"]
+sheets: ["sheet", "copy", "BOOK", "T", "T2"]

@@ -44,7 +44,7 @@
   formula columns filled), `deleteRowsAt`, `getSort`; on an Excel table
   also `addColumn`, a column's `delete`, `setName`, `resize`,
   `setShowTotals`, `setPredefinedTableStyle` and `convertToRange`; a sheet has
-  `addTable(range, hasHeaders)`, a range `group`, `ungroup`,
+  `getTable` and `addTable(range, hasHeaders)`, a range `group`, `ungroup`,
   `hideGroupDetails` and `showGroupDetails`. Names: `addNamedItem`,
   `getNamedItem(s)`, a name's `setFormula` and `delete`.
 - Not there: charts, conditional formats and

@@ -69,7 +69,7 @@ func (a *Auto) full() (*Editor, error) {
 	data := a.s.data
 	if len(a.s.ops) > 0 || len(a.s.changed) > 0 {
 		var err error
-		a.s.laysOut = true
+		a.s.laysOut, a.s.written = true, map[cellKey]bool{}
 		if data, err = a.s.Render(); err != nil {
 			return nil, err
 		}
@@ -88,7 +88,7 @@ func (a *Auto) full() (*Editor, error) {
 		e.blanks = map[cellKey]bool{}
 		for sheet, cells := range a.s.edits {
 			for pos, c := range cells {
-				if sh := e.wb.Sheet(sheet); sh != nil && c.v.Fmt.Kind != grid.General {
+				if sh := e.wb.Sheet(sheet); sh != nil && c.v.Kind == grid.Number {
 					id, err := e.styleAt(sh.Name, pos[0], pos[1])
 					if err != nil {
 						return nil, err
@@ -97,9 +97,15 @@ func (a *Auto) full() (*Editor, error) {
 						if err := e.Set(sh.Name, pos[0], pos[1], text); err != nil {
 							return nil, err
 						}
+						e.noteText(sh.Name, pos[0], pos[1], c.v, text)
 						continue
 					}
-					e.noteOwn(cellKey{sheet, pos[0], pos[1]}, c.v, id)
+					k := cellKey{sheet, pos[0], pos[1]}
+					if stayed, ok := a.s.written[k]; stayed {
+						e.noteOwn(k, c.v, id, id)
+					} else if ok {
+						e.noteOwn(k, c.v, 0, id)
+					}
 				}
 				if c.blank {
 					e.blanks[cellKey{sheet, pos[0], pos[1]}] = true

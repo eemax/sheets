@@ -67,6 +67,12 @@ func outlineChanges(sa, sb *grid.Sheet, steps []step, cols bool) []string {
 		word = "columns "
 	}
 	var say []string
+	if before := [2]bool{sa.Outline.Above, sb.Outline.Above}; !cols && before[0] != before[1] {
+		say = append(say, "groups of rows summed up "+map[bool]string{true: "above", false: "below"}[before[1]]+" now")
+	}
+	if before := [2]bool{sa.Outline.Left, sb.Outline.Left}; cols && before[0] != before[1] {
+		say = append(say, "groups of columns summed up "+map[bool]string{true: "left", false: "right"}[before[1]]+" now")
+	}
 	for i, verb := range []string{"grouped ", "ungrouped ", "folded ", "unfolded "} {
 		for _, r := range runs[i] {
 			say = append(say, verb+word+grid.LineText(cols, r.From, r.To))

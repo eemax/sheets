@@ -48,9 +48,13 @@ func (s *session) foldedAway(order map[string]int) []foldedWrite {
 	})
 	var out []foldedWrite
 	at := map[string]int{}
+	folded := map[string]*grid.Folded{}
 	for _, p := range cells {
 		sh := sheets[p.sheet]
-		g, ok := sh.FoldedAway(p.row, p.col)
+		if folded[p.sheet] == nil {
+			folded[p.sheet] = sh.Folded()
+		}
+		g, ok := folded[p.sheet].Away(p.row, p.col)
 		if !ok {
 			continue
 		}

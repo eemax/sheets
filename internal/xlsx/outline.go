@@ -93,36 +93,77 @@ func (l *lines) set(n int, st lineState) error {
 	if !l.cols && was.hidden != st.hidden {
 		l.e.rowsShown(l.sheet) // SUBTOTAL leaves out rows hidden
 	}
-	// Through excelize first, which makes the line, apart from its neighbours.
-	var err error
-	if l.cols {
-		name := grid.ColName(n)
-		_, there := l.at[n]
-		if err = l.e.f.SetColVisible(l.sheet, name, !st.hidden); err == nil {
-			l.index()
-		}
-		if v, ok := l.at[n]; ok && !there {
-			// excelize gives a column it makes a width of its own, as if set by
-			// hand; it has the sheet's still.
-			width := l.usualWidth()
-			v.FieldByName("Width").Set(reflect.ValueOf(&width))
-			v.FieldByName("CustomWidth").SetBool(false)
-		}
-	} else {
-		if err = l.e.f.SetRowVisible(l.sheet, n, !st.hidden); err == nil && !l.at[n].IsValid() {
-			l.index()
-		}
-	}
-	if err != nil {
+	if err := l.hold(n, n, nil); err != nil {
 		return err
 	}
-	v, ok := l.at[n]
-	if !ok || l.cols && v.FieldByName("Min").Int() != v.FieldByName("Max").Int() {
-		return fmt.Errorf("internal error: %s of %s is not held as expected", grid.LineText(l.cols, n, n), grid.QuoteSheet(l.sheet))
-	}
+	v := l.at[n]
 	v.FieldByName("OutlineLevel").SetUint(uint64(st.level))
 	v.FieldByName("Hidden").SetBool(st.hidden)
 	v.FieldByName("Collapsed").SetBool(st.folded)
+	return nil
+}
+
+// hold makes lines from..to (of them, those want tells) held each on its own,
+// to be changed: excelize makes those the sheet says nothing of, and takes
+// columns held together apart. Told of all it will change, a caller waits for
+// that once, not for each line.
+func (l *lines) hold(from, to int, want func(n int) bool) error {
+	apart := func(n int) bool {
+		v, ok := l.at[n]
+		return ok && (!l.cols || v.FieldByName("Min").Int() == v.FieldByName("Max").Int())
+	}
+	for n := from; n <= to; n++ {
+		if apart(n) || want != nil && !want(n) {
+			continue
+		}
+		end := n
+		for end < to && !apart(end+1) && (want == nil || want(end+1)) {
+			end++
+		}
+		var err error
+		hidden, made := map[int]bool{}, []int(nil)
+		if l.cols {
+			for k := n; k <= end; k++ {
+				if v, ok := l.at[k]; !ok {
+					made = append(made, k)
+				} else if v.FieldByName("Hidden").Bool() {
+					hidden[k] = true
+				}
+			}
+			cols := grid.ColName(n) + ":" + grid.ColName(end)
+			if l.ws.FieldByName("Cols").IsNil() { // the first it holds, it holds together
+				err = l.e.f.SetColVisible(l.sheet, cols, true)
+			}
+			if err == nil {
+				err = l.e.f.SetColVisible(l.sheet, cols, true)
+			}
+		} else {
+			err = l.e.f.SetRowVisible(l.sheet, end, true) // and every row above it
+		}
+		if err != nil {
+			return err
+		}
+		l.index()
+		for k := n; k <= end; k++ {
+			if !apart(k) {
+				return fmt.Errorf("internal error: %s of %s is not held as expected", grid.LineText(l.cols, k, k), grid.QuoteSheet(l.sheet))
+			}
+		}
+		for k := range hidden {
+			l.at[k].FieldByName("Hidden").SetBool(true)
+		}
+		if len(made) > 0 {
+			// excelize gives a column it makes a width of its own, as if set by
+			// hand; it has the sheet's still.
+			width := l.usualWidth()
+			for _, k := range made {
+				own := width
+				l.at[k].FieldByName("Width").Set(reflect.ValueOf(&own))
+				l.at[k].FieldByName("CustomWidth").SetBool(false)
+			}
+		}
+		n = end
+	}
 	return nil
 }
 
@@ -245,6 +286,9 @@ func (e *Editor) Group(sheet string, cols bool, from, to int, before *bool) (Gro
 			return res, err
 		}
 	}
+	if err := l.hold(from, to, nil); err != nil {
+		return res, err
+	}
 	for n := from; n <= to; n++ {
 		st := l.get(n)
 		st.level++
@@ -339,7 +383,11 @@ func (e *Editor) Ungroup(sheet string, cols bool, from, to int) (GroupResult, er
 	}
 	var hidden []grid.Run
 	any := false
-	for n := from; n <= min(to, max(l.last(), from)); n++ {
+	last := min(to, l.last())
+	if err := l.hold(from, last, func(n int) bool { return l.get(n).level > 0 }); err != nil {
+		return res, err
+	}
+	for n := from; n <= last; n++ {
 		st := l.get(n)
 		if st.level == 0 {
 			continue
@@ -359,6 +407,26 @@ func (e *Editor) Ungroup(sheet string, cols bool, from, to int) (GroupResult, er
 	}
 	res.Hidden = runsText(cols, hidden)
 	return res, e.regrouped(l, &res, from, to)
+}
+
+// lineNames is "row 5" or "rows 5, 7:9".
+func lineNames(cols bool, runs []grid.Run) string {
+	word := "row"
+	if cols {
+		word = "column"
+	}
+	if len(runs) != 1 || runs[0].From != runs[0].To {
+		word += "s"
+	}
+	return word + " " + runsText(cols, runs)
+}
+
+// wasWere picks the word for one line, or for more.
+func wasWere(runs []grid.Run, one, more string) string {
+	if len(runs) == 1 && runs[0].From == runs[0].To {
+		return one
+	}
+	return more
 }
 
 func runsText(cols bool, runs []grid.Run) string {
@@ -434,34 +502,54 @@ func (e *Editor) Fold(sheet string, cols bool, from, to int, fold bool) (GroupRe
 	}
 	groups := l.groupsAt(from, to, before)
 	if len(groups) == 0 {
-		for n := from; !fold && n <= min(to, l.last()); n++ {
+		last := min(to, l.last())
+		for n := from; !fold && n <= last; n++ {
 			if l.get(n).hidden {
-				return res, fmt.Errorf("%s of %s: hidden, but in no group; sheets view %s --show %s shows them", res.Lines, grid.QuoteSheet(sheet), shellWord(sheet), grid.LineText(cols, from, to))
+				return res, &CannotDo{fmt.Sprintf("%s of %s: hidden, but in no group", res.Lines, grid.QuoteSheet(sheet)), fmt.Sprintf("sheets view %s --show %s shows them", shellWord(sheet), grid.LineText(cols, from, to))}
 			}
 		}
-		return res, fmt.Errorf("%s %s of %s: no group there; sheets %s group makes one", lineWord(cols), res.Lines, grid.QuoteSheet(sheet), lineWord(cols))
+		return res, &CannotDo{fmt.Sprintf("%s %s of %s: no group there", lineWord(cols), res.Lines, grid.QuoteSheet(sheet)), fmt.Sprintf("sheets %s group makes one", lineWord(cols))}
+	}
+	var apart []grid.Run // lines hidden, though by no fold
+	filtered, marked := false, false
+	if s := e.wb.Sheet(sheet); s != nil && !cols {
+		filtered = s.Filtered()
 	}
 	for _, g := range groups {
+		if err := l.hold(g.From, g.To, nil); err != nil {
+			return res, err
+		}
 		sum := summary(g.From, g.To, before, cols)
-		mark := lineState{}
+		mark, was := lineState{}, false
 		if sum > 0 {
 			mark = l.get(sum)
+			was = mark.folded
 			mark.folded = fold
 			if err := l.set(sum, mark); err != nil {
 				return res, err
 			}
 		}
-		keep := map[int]bool{}
-		if !fold {
+		keep := map[int]bool{} // the lines of groups folded within it
+		all := true
+		for n := g.From; n <= g.To; n++ {
+			st := l.get(n)
+			all = all && st.hidden
+			if st.folded {
+				step := -1
+				if before {
+					step = 1
+				}
+				for k := n + step; k >= g.From && k <= g.To && l.get(k).level > st.level; k += step {
+					keep[k] = true
+				}
+			}
+		}
+		if was = was || all; was { // folded: what hid a line besides, the file does not say
+			marked = true
+		} else {
 			for n := g.From; n <= g.To; n++ {
-				if st := l.get(n); st.folded {
-					step := -1
-					if before {
-						step = 1
-					}
-					for k := n + step; k >= g.From && k <= g.To && l.get(k).level > st.level; k += step {
-						keep[k] = true
-					}
+				if l.get(n).hidden && !keep[n] {
+					apart = grid.AddRun(apart, n, n)
 				}
 			}
 		}
@@ -473,12 +561,21 @@ func (e *Editor) Fold(sheet string, cols bool, from, to int, fold bool) (GroupRe
 			}
 		}
 		res.Groups = append(res.Groups, grid.LineText(cols, g.From, g.To))
-		if len(keep) > 0 {
+		if !fold && len(keep) > 0 {
 			res.Notes = append(res.Notes, "a group within it stays folded")
 		}
 		if sum > 0 {
 			res.Button = grid.LineText(cols, sum, sum)
 		}
+	}
+	switch named := lineNames(cols, apart); {
+	case len(apart) == 0 && !fold && marked && filtered:
+		res.Notes = append(res.Notes, "rows a filter had hidden there show now too, as in Excel, though the filter is still set")
+	case len(apart) == 0:
+	case fold:
+		res.Notes = append(res.Notes, named+wasWere(apart, " was", " were")+" hidden already, by hand or a filter: unfolding shows "+wasWere(apart, "it", "them")+" too, as in Excel")
+	default:
+		res.Notes = append(res.Notes, named+", hidden by hand or a filter, "+wasWere(apart, "shows", "show")+" now too, as in Excel")
 	}
 	e.edits++
 	return res, nil
@@ -501,6 +598,11 @@ func (e *Editor) levelLines(sheet string, cols bool, at, n int) error {
 	level := 0
 	if at > 1 {
 		level = l.get(at - 1).level
+	}
+	if level > 0 {
+		if err := l.hold(at, at+n-1, nil); err != nil {
+			return err
+		}
 	}
 	for k := at; k < at+n; k++ {
 		if err := l.set(k, lineState{level: level}); err != nil {
@@ -638,9 +740,12 @@ func (e *Editor) carryLines(from string, src grid.Range, to string, targets []gr
 			}
 		}
 	}
-	var hidden []grid.Run
+	var hidden, out []grid.Run // out: taken out of a group, or shown
 	for _, d := range targets {
 		at, end := side(d)
+		if err := b.hold(at, end, func(n int) bool { return was[n-at].level > 0 || was[n-at].folded || b.get(n).level > 0 }); err != nil {
+			return nil, err
+		}
 		for i, st := range was {
 			now := b.get(at + i)
 			if st.level == 0 && now.level == 0 && !st.folded {
@@ -648,6 +753,9 @@ func (e *Editor) carryLines(from string, src grid.Range, to string, targets []gr
 			}
 			if err := b.set(at+i, st); err != nil {
 				return nil, err
+			}
+			if now.level > st.level || now.level > 0 && now.hidden && !st.hidden {
+				out = grid.AddRun(out, at+i, at+i)
 			}
 			if st.hidden {
 				hidden = grid.AddRun(hidden, at+i, at+i)
@@ -673,15 +781,20 @@ func (e *Editor) carryLines(from string, src grid.Range, to string, targets []gr
 			return nil, err
 		}
 	}
-	if len(hidden) == 0 {
-		return nil, nil
-	}
+	var notes []string
 	verb := "copied"
 	if move {
 		verb = "moved"
 	}
-	return []string{fmt.Sprintf("%s of %s: hidden, as the lines of the folded group they were %s from (sheets %s unfold %s)",
-		runsText(cols, hidden), grid.QuoteSheet(to), verb, lineWord(cols), shellWord(to+"!"+grid.LineText(cols, hidden[0].From, hidden[0].To)))}, nil
+	if len(out) > 0 {
+		notes = append(notes, fmt.Sprintf("%s of %s %s no longer grouped or folded as before: whole %s %s bring their own grouping, as in Excel",
+			lineNames(cols, out), grid.QuoteSheet(to), wasWere(out, "is", "are"), map[bool]string{true: "columns", false: "rows"}[cols], verb))
+	}
+	if len(hidden) == 0 {
+		return notes, nil
+	}
+	return append(notes, fmt.Sprintf("%s of %s: hidden, as the lines of the folded group they were %s from (sheets %s unfold %s)",
+		runsText(cols, hidden), grid.QuoteSheet(to), verb, lineWord(cols), shellWord(to+"!"+grid.LineText(cols, hidden[0].From, hidden[0].To)))), nil
 }
 
 // lineWord is the command that works on rows, or on columns.

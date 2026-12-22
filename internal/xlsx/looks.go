@@ -46,6 +46,7 @@ type xfs struct {
 	coded   map[string]int
 	keys    map[int]string
 	faces   map[int]string
+	hiding  map[int]hidingCode // what each format does to a plain number (kept.go)
 	changed bool
 }
 

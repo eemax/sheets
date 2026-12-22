@@ -38,7 +38,9 @@
 - **Groups** (Data › Group): `rows group` puts rows one level deeper (seven at
   most), `--fold` hides them, `rows fold` and `rows unfold` close and open them.
   The row that sums a group up is the one below it; `--summary above` sets that
-  for the sheet. Rows put in take the level of the row above and show; rows
+  for the sheet. Groups side by side at one level are one group: folding one
+  folds both, and the output names the whole. Unfolding shows rows hidden by hand
+  or a filter too, and names them. Rows put in take the level of the row above and show; rows
   copied or moved whole bring theirs along. Totals by `SUBTOTAL(109, …)`, as in
   a table's total row, leave folded rows out, as in Excel.
 - Inserted rows take the look of the row above, inserted columns that of
@@ -53,7 +55,8 @@
   column the table lacks. `Sales!C` moves the whole sheet's columns, and
   the table takes the new one as `Column1`.
 - Renaming a sheet updates every reference to it, including in charts.
-- `sheet copy` does not copy the sheet's own names, and says which. Its Excel
+- `sheet copy` gives the copy names of its own for those that read the sheet, as
+  in Excel, so `=SUM(Vals)` there reads the copy; the output names them. Its Excel
   tables come along under new names, as in Excel (`Sales3`), and the copy's
   formulas read them.
 - `sheet delete` refuses while formulas elsewhere still refer to the sheet,

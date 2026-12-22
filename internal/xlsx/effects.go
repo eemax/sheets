@@ -243,7 +243,7 @@ func (e *Editor) remapNotes(move func(cellKey) (cellKey, bool)) {
 }
 
 // Effects is what the session did, as of its last save (or render).
-func (e *Editor) Effects() []Effects { return []Effects{e.effects()} }
+func (e *Editor) Effects() []Effects { return append(slices.Clone(e.earlier), e.effects()) }
 
 func (e *Editor) effects() Effects {
 	ef := Effects{Written: writtenCells(e.changed, e.spilled, e.regrown), Ops: e.lineOps, Names: e.nameOps, Looks: e.looks, Apart: slices.Concat(e.apart, e.unfilled), Kept: e.kept, Did: append(append([]string{}, e.took...), e.did...)}
@@ -256,8 +256,14 @@ func (e *Editor) effects() Effects {
 
 // Before is the file as the session opened it (nil for a new one), and
 // After as its last save or render made it.
-func (e *Editor) Before() []byte { return e.data }
-func (e *Editor) After() []byte  { return e.out }
+func (e *Editor) Before() []byte {
+	if e.opened != nil {
+		return e.opened.data
+	}
+	return e.data
+}
+
+func (e *Editor) After() []byte { return e.out }
 
 // Effects is what the session did, as of its last save (or render).
 func (s *StreamEditor) Effects() []Effects { return []Effects{s.effects()} }
@@ -290,7 +296,7 @@ func (a *Auto) Effects() []Effects {
 		out = append(out, *a.handed)
 	}
 	if a.e != nil {
-		return append(out, a.e.effects())
+		return append(out, a.e.Effects()...)
 	}
 	return append(out, a.s.effects())
 }

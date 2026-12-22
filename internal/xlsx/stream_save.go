@@ -1107,8 +1107,19 @@ func (s *StreamEditor) cellFormats(stylesPart, themePart string) (map[string]*ne
 				s.apart = append(s.apart, a)
 			}
 		}
+		opened := s.openedAt(sh)
 		for _, pos := range order {
-			if a, ok := x.notShown(sh.Name, pos[0], pos[1], cur[pos], edits[pos].v, s.wb.Date1904); ok && !s.laysOut {
+			v := edits[pos].v
+			if v.Fmt.Kind == grid.General && x.hides(cur[pos]).how == hidesNothing {
+				continue
+			}
+			if was, ok := opened(pos[0], pos[1]); ok && heldAlready(*was, v) {
+				continue
+			}
+			stayed := cur[pos] == start[pos] || x.code(cur[pos]) == x.code(start[pos])
+			if s.laysOut { // for the full editor to tell (see Auto.full)
+				s.written[cellKey{k, pos[0], pos[1]}] = stayed
+			} else if a, ok := x.notShown(sh.Name, pos[0], pos[1], cur[pos], v, stayed, s.wb.Date1904); ok {
 				s.kept = append(s.kept, a)
 			}
 		}

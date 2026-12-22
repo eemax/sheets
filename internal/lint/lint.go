@@ -415,6 +415,15 @@ func quoteValue(v string) string {
 	return fmt.Sprintf("%q", grid.Truncate(v, 30))
 }
 
+// asNumbers is how numbers stored as text become numbers: in cells formatted
+// as text, what is written stays one.
+func asNumbers(wb *grid.Workbook, s *grid.Sheet, row, col int) string {
+	if c := s.Get(row, col); wb.FormatOf(&c).Kind == grid.TextFmt {
+		return "their cells are formatted as text: give them a number format with sheets style, then rewrite them with sheets set"
+	}
+	return "rewrite them with sheets set"
+}
+
 // columnValues checks the values of a column: numbers stored as text,
 // text among numbers, stray spaces.
 func columnValues(wb *grid.Workbook, s *grid.Sheet, reg analyze.Region, c analyze.Column) []Finding {
@@ -461,7 +470,7 @@ func columnValues(wb *grid.Workbook, s *grid.Sheet, reg analyze.Region, c analyz
 	// Numbers stored as text matter in a column that is otherwise numbers.
 	if len(asText) > 0 && numbers >= len(asText) {
 		out = append(out, Finding{Rule: "number-as-text", Severity: Warning, Sheet: s.Name, Cells: asText, row: firstText, col: c.Col,
-			Message: fmt.Sprintf("%s in %s %s stored as text; SUM and sorting ignore them (rewrite them with sheets set)", countOf(len(asText), "value"), label, map[bool]string{true: "is a number", false: "are numbers"}[len(asText) == 1])})
+			Message: fmt.Sprintf("%s in %s %s stored as text; SUM and sorting ignore them (%s)", countOf(len(asText), "value"), label, map[bool]string{true: "is a number", false: "are numbers"}[len(asText) == 1], asNumbers(wb, s, firstText, c.Col))})
 	}
 	if len(otherText) > 0 && numbers > 0 && numbers >= 4*len(otherText) {
 		v := s.Get(firstOther, c.Col).Text

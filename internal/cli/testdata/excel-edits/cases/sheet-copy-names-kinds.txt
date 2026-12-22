@@ -1,0 +1,18 @@
+# A sheet copied that names of several kinds are over: the workbook's and its own, of it alone, of it and another sheet, of another alone, and of no cell.
+book: internal/cli/testdata/excel-edits/books/bare.xlsx
+show: tables
+show: linked
+excel: make new named item at wb with properties {name:"Both", references:"=SUM(Data!$B$2:$B$5)+Other!$A$1"}
+excel: make new named item at wb with properties {name:"Far", references:"=Other!$A$1"}
+excel: make new named item at wb with properties {name:"Unread", references:"=Data!$C$2"}
+excel: make new named item at wb with properties {name:"Rate", references:"=0.25"}
+excel: make new named item at s with properties {name:"Mine", references:"=Data!$B$3"}
+excel: set formula2 of range "P1" of s to "=Both+Far+Rate+Mine"
+excel: copy worksheet s after s
+excel: set name of worksheet 2 of wb to "Data2"
+sheets: ["script", "BOOK", "-e", "function main(w) { w.addNamedItem('Both', '=SUM(Data!$B$2:$B$5)+Other!$A$1'); w.addNamedItem('Rate', '=0.25') }"]
+sheets: ["name", "BOOK", "Other!A1", "Far"]
+sheets: ["name", "BOOK", "Data!C2", "Unread"]
+sheets: ["name", "BOOK", "Data!B3", "Mine", "--sheet", "Data"]
+sheets: ["set", "BOOK", "Data!P1", "=Both+Far+Rate+Mine"]
+sheets: ["sheet", "copy", "BOOK", "Data", "Data2"]

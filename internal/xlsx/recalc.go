@@ -85,6 +85,7 @@ func (e *Editor) touch(sheet string, row, col int) {
 	delete(e.regrown, k)
 	delete(e.blanks, k)
 	delete(e.ownFmt, k)
+	delete(e.asText, k)
 	e.edits++
 }
 

@@ -2,7 +2,6 @@ package xlsx
 
 import (
 	"cmp"
-	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -45,9 +44,38 @@ type block struct {
 	merges []grid.Range // merges inside r
 }
 
-// errNotFresh guards the range operations, which read the workbook as
-// opened.
-var errNotFresh = errors.New("internal error: a range operation needs a freshly opened workbook")
+// asSaved has a range operation, which reads the workbook as opened, begin
+// from the changes made before it.
+func (e *Editor) asSaved() error {
+	if e.fresh() {
+		return nil
+	}
+	return e.settleEdits()
+}
+
+// settleEdits makes the changes so far the workbook the editor works on, as if
+// they were saved and it was opened again. What the session did, its report
+// and what undo goes back to stay.
+func (e *Editor) settleEdits() error {
+	data, err := e.Render()
+	if err != nil {
+		return err
+	}
+	now, err := OpenEditorData(e.path, data)
+	if err != nil {
+		return err
+	}
+	now.earlier = append(e.earlier, e.effects())
+	now.warnings = e.warnings
+	now.created = e.created
+	now.opened = &openedFile{e.Before()}
+	was := e.f
+	*e = *now
+	return was.Close()
+}
+
+// openedFile is the file a session began with (nil for a new one).
+type openedFile struct{ data []byte }
 
 func (e *Editor) fresh() bool { return len(e.changed) == 0 && !e.structural && !e.sheetsChanged }
 
@@ -530,8 +558,8 @@ type RangeResult struct {
 // ClearRange empties cells: their contents, formats, notes or links, as
 // asked. Data validation stays, as in Excel.
 func (e *Editor) ClearRange(sheet string, r grid.Range, w ClearWhat) (RangeResult, error) {
-	if !e.fresh() {
-		return RangeResult{}, errNotFresh
+	if err := e.asSaved(); err != nil {
+		return RangeResult{}, err
 	}
 	sheet, err := e.sheetName(sheet)
 	if err != nil {
@@ -917,8 +945,8 @@ type CopyOptions struct {
 // links, data validation, and the recorded styling over them. With
 // Values, formulas paste their results.
 func (e *Editor) CopyRange(from string, src grid.Range, to string, at grid.Range, o CopyOptions) (RangeResult, error) {
-	if !e.fresh() {
-		return RangeResult{}, errNotFresh
+	if err := e.asSaved(); err != nil {
+		return RangeResult{}, err
 	}
 	from, err := e.sheetName(from)
 	if err != nil {
@@ -1049,13 +1077,24 @@ func (e *Editor) CopyRange(from string, src grid.Range, to string, at grid.Range
 	for _, d := range targets {
 		dr, dc := d.R1-src.R1, d.C1-src.C1
 		names := map[string]string{}
+		first := len(e.patches.tables)
 		for _, t := range whole {
 			names[t.name] = e.copyName(t.name)
-			ren := func(f string) string { return formula.RenameTable(formula.Shift(f, dr, dc), t.name, names[t.name]) }
-			if err := e.copyTable(t, names[t.name], to, dr, dc, ren); err != nil {
+			if err := e.copyTable(t, names[t.name], to, dr, dc, func(f string) string { return formula.Shift(f, dr, dc) }); err != nil {
 				return res, err
 			}
 			res.Notes = append(res.Notes, fmt.Sprintf("Excel table %s was copied whole: the copy is table %s", t.name, names[t.name]))
+		}
+		// What was copied together names the copies, a table's own formulas too.
+		renamed := func(f string) string {
+			for _, t := range whole {
+				f = formula.RenameTable(f, t.name, names[t.name])
+			}
+			return f
+		}
+		for i := first; i < len(e.patches.tables); i++ {
+			t := &e.patches.tables[i]
+			t.xml = tableFormula.ReplaceAllFunc(t.xml, func(b []byte) []byte { return rewriteGroup(tableFormula, b, renamed) })
 		}
 		if what.formats {
 			if err := e.unmergeIn(to, d); err != nil {
@@ -1069,9 +1108,7 @@ func (e *Editor) CopyRange(from string, src grid.Range, to string, at grid.Range
 			h, text := b.cells[k], ""
 			if h.formula != "" && !o.Values {
 				text = tableNames(tables, formula.Shift(h.formula, dr, dc), from, src.R1+k[0], src.C1+k[1], to, d.R1+k[0], d.C1+k[1])
-				for _, t := range whole {
-					text = formula.RenameTable(text, t.name, names[t.name])
-				}
+				text = renamed(text)
 			}
 			if err := e.put(to, d.R1+k[0], d.C1+k[1], h, text, what); err != nil {
 				return res, err
@@ -1283,8 +1320,8 @@ func (e *Editor) noRowThere(sheet string, d grid.Range, b *block) []string {
 // recorded styling. References anywhere in the workbook to the moved cells
 // follow them; references to the cells pasted over become #REF!.
 func (e *Editor) MoveRange(from string, src grid.Range, to string, at grid.Range) (RangeResult, error) {
-	if !e.fresh() {
-		return RangeResult{}, errNotFresh
+	if err := e.asSaved(); err != nil {
+		return RangeResult{}, err
 	}
 	from, err := e.sheetName(from)
 	if err != nil {
