@@ -35,6 +35,10 @@ type lineEdit struct {
 	first func(r grid.Range) (row, col int)
 	// rewrite moves the references of a formula held on the sheet.
 	rewrite func(f string) string
+	// grow, when set, then takes a table's new rows into the ranges over
+	// its columns: a conditional format's formulas do as cells' do, a
+	// validation's do not (asked of Excel, 2026-12-22).
+	grow func(f string) string
 	// lift, when set, is how many rows above the cell first gives a range
 	// now begins (see lineInsert), and plain the edit without it, for a
 	// rule whose formulas would then read above the sheet.
@@ -78,16 +82,20 @@ func (le lineEdit) rule(sqref string) (string, func(f string) string, bool) {
 		if up > 0 {
 			f = formula.Shift(f, -up, 0)
 		}
+		if le.grow != nil {
+			f = le.grow(f)
+		}
 		return f
 	}, kept
 }
 
 var (
-	sqrefOf   = regexp.MustCompile(`(\ssqref=")([^"]*)(")`)
-	cfvoVal   = regexp.MustCompile(`(<cfvo\b[^>]*?\sval=")([^"]*)(")`)
-	ruleEl    = regexp.MustCompile(`(?s)<conditionalFormatting\b[^>]*>.*?</conditionalFormatting>|<x14:conditionalFormatting\b[^>]*>.*?</x14:conditionalFormatting>|<dataValidation\b[^>]*/>|<dataValidation\b[^>]*>.*?</dataValidation>`)
-	x14CfList = regexp.MustCompile(`(?s)<x14:conditionalFormattings\b[^>]*>(.*?)</x14:conditionalFormattings>`)
-	x14IDs    = regexp.MustCompile(`(<x14:id>|<x14:cfRule\b[^>]*?\sid=")(\{[0-9A-Fa-f-]+\})`)
+	sqrefOf      = regexp.MustCompile(`(\ssqref=")([^"]*)(")`)
+	cfvoVal      = regexp.MustCompile(`(<cfvo\b[^>]*?\sval=")([^"]*)(")`)
+	ruleEl       = regexp.MustCompile(`(?s)<conditionalFormatting\b[^>]*>.*?</conditionalFormatting>|<x14:conditionalFormatting\b[^>]*>.*?</x14:conditionalFormatting>|<dataValidation\b[^>]*/>|<dataValidation\b[^>]*>.*?</dataValidation>`)
+	x14CfList    = regexp.MustCompile(`(?s)<x14:conditionalFormattings\b[^>]*>(.*?)</x14:conditionalFormattings>`)
+	isValidation = regexp.MustCompile(`^<(?:x14:)?dataValidation\b`)
+	x14IDs       = regexp.MustCompile(`(<x14:id>|<x14:cfRule\b[^>]*?\sid=")(\{[0-9A-Fa-f-]+\})`)
 )
 
 // moveRule moves a conditional format's element (main or Excel 2010's) or
@@ -104,7 +112,11 @@ func (le lineEdit) moveRule(el []byte) []byte {
 }
 
 func (le lineEdit) moved(el []byte) []byte {
-	fix, gone := le.rewrite, false
+	if isValidation.Match(el) {
+		le.grow = nil
+	}
+	var fix func(string) string
+	gone := false
 	el = withSqref(el, func(sq string) string {
 		moved, f, ok := le.rule(sq)
 		fix, gone = f, !ok
@@ -205,6 +217,7 @@ func (e *Editor) holdValidations(sheet string) (heldValidations, error) {
 // putBack adds held validations again, moved by le; a validation whose
 // cells all went is left out.
 func (h heldValidations) putBack(e *Editor, sheet string, le lineEdit) error {
+	le.grow = nil
 	for _, dv := range h {
 		sq, fix, ok := le.rule(dv.Sqref)
 		if ok && le.lift != nil && strings.Contains(fix(unescapeXML(dv.Formula1))+fix(unescapeXML(dv.Formula2)), "#REF!") {

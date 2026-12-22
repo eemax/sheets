@@ -41,11 +41,12 @@ type streamOp struct {
 	// An insert at the first data row of an Excel table (top) has the
 	// table's columns in c1..c2 (see lineInsert).
 	at, n, r1, from, to, c1, c2 int
+	last                        int // the table's last data row, with top
 	top                         bool
 }
 
 func (op streamOp) insert() lineInsert {
-	return lineInsert{at: op.at, n: op.n, top: op.top, c1: op.c1, c2: op.c2}
+	return lineInsert{at: op.at, n: op.n, top: op.top, c1: op.c1, c2: op.c2, last: op.last}
 }
 
 // streamCell is a cell written.
@@ -230,13 +231,11 @@ func (s *StreamEditor) rewrite(f, home string) string {
 	return f
 }
 
-// nameNow is what a name refers to now. A name does not take in rows added
-// to a table, as formulas do (asked of Excel, 2026-12-22).
+// nameNow is what a name refers to now. A name does not take in rows a table
+// gets at its top or end, as formulas do (asked of Excel, 2026-12-22).
 func (s *StreamEditor) nameNow(ref string) string {
 	for _, op := range s.ops {
-		if op.kind != 'x' {
-			ref = op.formula(ref, "")
-		}
+		ref = op.moved(ref, "")
 	}
 	return ref
 }
@@ -247,7 +246,8 @@ func (s *StreamEditor) nameNow(ref string) string {
 func (s *StreamEditor) ruleEdits(sheet string) []lineEdit {
 	var out []lineEdit
 	for _, op := range s.ops {
-		rewrite := func(f string) string { return op.formula(f, sheet) }
+		rewrite := func(f string) string { return op.moved(f, sheet) }
+		grow := func(f string) string { return op.grown(f, sheet) }
 		switch {
 		case op.kind == 'x' && strings.EqualFold(op.sheet, sheet):
 			out = append(out, lineEdit{
@@ -259,8 +259,8 @@ func (s *StreamEditor) ruleEdits(sheet string) []lineEdit {
 				},
 				first:   func(r grid.Range) (int, int) { return r.R1, r.C1 },
 				rewrite: rewrite,
+				grow:    grow,
 			})
-		case op.kind == 'x':
 		case strings.EqualFold(op.sheet, sheet):
 			le := lineEdit{
 				place: func(r grid.Range) (grid.Range, bool) { return s.areaOp(r, op) },
@@ -272,24 +272,40 @@ func (s *StreamEditor) ruleEdits(sheet string) []lineEdit {
 					return row, r.C1
 				},
 				rewrite: rewrite,
+				grow:    grow,
 			}
 			if op.kind == 'i' {
 				le = op.insert().into(le)
 			}
 			out = append(out, le)
 		default:
-			out = append(out, stay(rewrite))
+			le := stay(rewrite)
+			le.grow = grow
+			out = append(out, le)
 		}
 	}
 	return out
 }
 
-func (op streamOp) formula(f, home string) string {
+// formula is a cell's formula after the edit: moved, then grown.
+func (op streamOp) formula(f, home string) string { return op.grown(op.moved(f, home), home) }
+
+// moved is a formula past rows inserted or deleted, as names have it.
+func (op streamOp) moved(f, home string) string {
 	switch op.kind {
 	case 'i':
 		return formula.InsertLines(f, home, op.sheet, false, op.at, op.n)
 	case 'd':
 		return formula.DeleteLines(f, home, op.sheet, false, op.from, op.to)
+	}
+	return f
+}
+
+// grown takes the rows a table got into what reads its columns whole.
+func (op streamOp) grown(f, home string) string {
+	switch op.kind {
+	case 'i':
+		return op.insert().grown(f, home, op.sheet)
 	case 'x':
 		return formula.GrowRanges(f, home, op.sheet, op.r1, op.from, op.to, op.c1, op.c2)
 	}
@@ -330,7 +346,7 @@ func (s *StreamEditor) area(sheet string, r grid.Range, grow bool) (grid.Range, 
 			}
 			continue
 		}
-		text = op.formula(text, sheet)
+		text = op.moved(text, sheet)
 		if strings.Contains(text, "#REF!") {
 			return grid.Range{}, false
 		}
@@ -596,7 +612,7 @@ func (s *StreamEditor) InsertRows(sheet string, at, n int) error {
 	op := streamOp{kind: 'i', at: at, n: n}
 	for _, t := range s.tablesNow(sheet) {
 		if t.headers > 0 && at == t.ref.R1+t.headers {
-			op.top, op.c1, op.c2 = true, t.ref.C1, t.ref.C2
+			op.top, op.c1, op.c2, op.last = true, t.ref.C1, t.ref.C2, t.ref.R2-t.totals
 		}
 	}
 	if err := s.lines(sheet, op); err != nil {
@@ -698,7 +714,7 @@ func (s *StreamEditor) lines(sheet string, op streamOp) error {
 		}
 	}
 	for k, f := range before {
-		if s.recompute[k] || movedResult(rs, f.sheet, f.row, f.col, f.text, name, hit) {
+		if s.recompute[k] || op.formula(f.text, f.sheet) != op.moved(f.text, f.sheet) || movedResult(rs, f.sheet, f.row, f.col, f.text, name, hit) {
 			if k2, ok := rekey(k); ok {
 				recompute[k2] = true
 			}
@@ -756,7 +772,7 @@ func (s *StreamEditor) lines(sheet string, op streamOp) error {
 }
 
 func (s *StreamEditor) areaOp(r grid.Range, op streamOp) (grid.Range, bool) {
-	text := op.formula(r.String(), op.sheet)
+	text := op.moved(r.String(), op.sheet)
 	if strings.Contains(text, "#REF!") {
 		return grid.Range{}, false
 	}

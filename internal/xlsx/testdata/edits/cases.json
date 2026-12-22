@@ -38,5 +38,11 @@
   {"book": "headers", "sheet": "NCols", "do": ["cols", 3, 1]},
   {"book": "headers", "sheet": "NTwo", "do": ["cols", 3, 2]},
   {"book": "headers", "sheet": "NCut", "do": ["cutcols", 3, 1]},
-  {"book": "headers", "sheet": "NFirst", "do": ["tcol", "add", 0, "Net", ["=[@Price]*2", "=[@Price]*2", "=[@Price]*2", "=[@Price]*2"]]}
+  {"book": "headers", "sheet": "NFirst", "do": ["tcol", "add", 0, "Net", ["=[@Price]*2", "=[@Price]*2", "=[@Price]*2", "=[@Price]*2"]]},
+  {"book": "calc", "sheet": "FAbove", "do": ["rows", 1, 1]},
+  {"book": "calc", "sheet": "FFirst", "do": ["rows", 2, 1]},
+  {"book": "calc", "sheet": "FMid", "do": ["rows", 4, 1]},
+  {"book": "calc", "sheet": "FCols", "do": ["cols", 1, 1]},
+  {"book": "calc", "sheet": "FGrow", "do": ["append", [["new", 48, 0.5625, 46000]]]},
+  {"book": "calc", "sheet": "FTwo", "do": ["rows", 2, 2]}
 ]

@@ -223,15 +223,16 @@ func (s *StreamEditor) readLooks(sheet string, want map[int]bool) (*partLooks, e
 
 // inherited is Editor.inherited: cur are the styles so far of the cells
 // written.
-func (s *StreamEditor) inherited(x *xfs, sh *grid.Sheet, pl *partLooks, cur map[[2]int]int, pos [2]int, least int) int {
+func (s *StreamEditor) inherited(x *xfs, sh *grid.Sheet, pl *partLooks, cur map[[2]int]int, pos [2]int, few, formula bool) int {
 	if pos[0] == 1 {
 		return 0
 	}
 	k := strings.ToLower(sh.Name)
 	if took, ok := s.typed[cellKey{k, pos[0] - 1, pos[1]}]; ok {
-		return max(took, 0)
+		c := s.edits[k][[2]int{pos[0] - 1, pos[1]}]
+		return x.under(max(took, 0), formula, c != nil && c.v.Formula != "")
 	}
-	return x.inheritLook(least, func(up int) (above, bool) {
+	return x.inheritLook(few, formula, func(up int) (above, bool) {
 		row := pos[0] - up
 		if row < 1 {
 			return above{}, false
@@ -248,7 +249,7 @@ func (s *StreamEditor) inherited(x *xfs, sh *grid.Sheet, pl *partLooks, cur map[
 		if !ok {
 			id = pl.at(r, pos[1])
 		}
-		return above{style: id, blank: c.IsEmpty(), data: rowKind(sh, r, grid.MaxCols) == rowData}, true
+		return above{style: id, blank: c.IsEmpty(), data: rowKind(sh, r, grid.MaxCols) == rowData, formula: c.Formula != ""}, true
 	})
 }
 

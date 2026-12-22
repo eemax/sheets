@@ -458,10 +458,7 @@ func (s *StreamEditor) rewriteNames(b []byte) []byte {
 		}
 		out := text
 		for _, op := range s.ops {
-			if op.kind == 'x' {
-				continue
-			}
-			out = op.formula(out, "")
+			out = op.moved(out, "")
 		}
 		if strings.HasPrefix(name, "_xlnm.") && strings.Contains(out, "#REF!") && !strings.Contains(text, "#REF!") {
 			return nil // a print area or titles that lost their cells
@@ -496,7 +493,7 @@ func (s *StreamEditor) moveRecord(ref string, open []byte) (string, []byte) {
 			ref = formula.ExtendRangesIn(ref, "", op.sheet, op.from, op.to, op.c1, op.c2)
 		} else {
 			before := ref
-			ref = op.formula(ref, "")
+			ref = op.moved(ref, "")
 			if rec.Kind == "cond" {
 				rec.Args = condFormulas(rec.Args, func(f string) string { return op.formula(f, rec.Sheet) })
 			}
@@ -947,7 +944,7 @@ func (s *StreamEditor) cellFormats(stylesPart, themePart string) (map[string]*ne
 				nl.styles[pos] = strconv.Itoa(id)
 			}
 		}
-		least := s.appended[k]
+		appended := s.appended[k]
 		for _, pos := range order {
 			e := edits[pos]
 			r := then(pos[0])
@@ -968,11 +965,7 @@ func (s *StreamEditor) cellFormats(stylesPart, themePart string) (map[string]*ne
 						took = id
 					}
 				} else if id == 0 {
-					n := 2
-					if least.Contains(pos[0], pos[1]) {
-						n = 1
-					}
-					if id = s.inherited(x, sh, pl, cur, pos, n); id != 0 {
+					if id = s.inherited(x, sh, pl, cur, pos, appended.Contains(pos[0], pos[1]), e.v.Formula != ""); id != 0 {
 						took = id
 					}
 				}

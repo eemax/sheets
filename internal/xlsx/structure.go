@@ -24,7 +24,7 @@ func (e *Editor) InsertRows(sheet string, at, n int) error {
 	ins := lineInsert{at: at, n: n}
 	for _, t := range e.tablesOn(sheet) {
 		if t.headers > 0 && at == t.ref.R1+t.headers {
-			ins.top, ins.c1, ins.c2 = true, t.ref.C1, t.ref.C2
+			ins.top, ins.c1, ins.c2, ins.last = true, t.ref.C1, t.ref.C2, t.ref.R2-t.totals
 		}
 	}
 	err := e.relines(sheet, false, &ins,
@@ -282,6 +282,13 @@ func (e *Editor) deleteLines(target string, cols bool, from, to int) error {
 // lines that come or go: the result of a formula reading such a range can
 // change, and is recomputed when saving.
 func (e *Editor) relines(target string, cols bool, ins *lineInsert, rewrite func(f, home string) string, hit func(grid.Range) bool, move func(r, c int) (int, int, bool), op func() error) error {
+	grown := func(f, home string) string { // see lineInsert.grown
+		f = rewrite(f, home)
+		if ins != nil {
+			f = ins.grown(f, home, target)
+		}
+		return f
+	}
 	rs := e.resolver()
 	spills := map[string]map[[2]int]grid.Range{}
 	for sheet, lay := range e.layouts {
@@ -325,7 +332,7 @@ func (e *Editor) relines(target string, cols bool, ins *lineInsert, rewrite func
 		if err := e.f.SetCellFormula(f.sheet, grid.CellName(f.row, f.col), ""); err != nil {
 			return err
 		}
-		m := formulaAt{sheet: f.sheet, row: f.row, col: f.col, text: rewrite(f.text, f.sheet), pending: f.pending, stored: f.stored, staleRes: f.staleRes, unprefixed: f.unprefixed,
+		m := formulaAt{sheet: f.sheet, row: f.row, col: f.col, text: grown(f.text, f.sheet), pending: f.pending, stored: f.stored, staleRes: f.staleRes, unprefixed: f.unprefixed,
 			written: f.written, prior: f.prior, priorKnown: f.priorKnown, priorBlank: f.priorBlank}
 		rg, isArray := arrays[keyOf(f.sheet, f.row, f.col)]
 		if strings.EqualFold(f.sheet, target) {
@@ -352,7 +359,7 @@ func (e *Editor) relines(target string, cols bool, ins *lineInsert, rewrite func
 			dynamic[keyOf(m.sheet, m.row, m.col)] = true
 		}
 		keep = append(keep, m)
-		if e.recompute[keyOf(f.sheet, f.row, f.col)] || movedResult(rs, f.sheet, f.row, f.col, f.text, target, hit) {
+		if e.recompute[keyOf(f.sheet, f.row, f.col)] || m.text != rewrite(f.text, f.sheet) || movedResult(rs, f.sheet, f.row, f.col, f.text, target, hit) {
 			recompute[keyOf(m.sheet, m.row, m.col)] = true
 		}
 	}
@@ -409,7 +416,11 @@ func (e *Editor) relines(target string, cols bool, ins *lineInsert, rewrite func
 	e.dropMerges()
 	edit := func(home string) lineEdit {
 		if !strings.EqualFold(home, target) {
-			return stay(func(f string) string { return rewrite(f, home) })
+			le := stay(func(f string) string { return rewrite(f, home) })
+			if ins != nil {
+				le.grow = func(f string) string { return ins.grown(f, home, target) }
+			}
+			return le
 		}
 		le := lineEdit{
 			place: func(r grid.Range) (grid.Range, bool) {
@@ -436,6 +447,7 @@ func (e *Editor) relines(target string, cols bool, ins *lineInsert, rewrite func
 			rewrite: func(f string) string { return rewrite(f, target) },
 		}
 		if ins != nil {
+			le.grow = func(f string) string { return ins.grown(f, target, target) }
 			le = ins.into(le)
 		}
 		return le
@@ -462,7 +474,7 @@ func (e *Editor) relines(target string, cols bool, ins *lineInsert, rewrite func
 		return err
 	}
 	// Chart ranges are always sheet-qualified.
-	e.patches.rangeRewrites = append(e.patches.rangeRewrites, func(f string) string { return rewrite(f, "") })
+	e.patches.rangeRewrites = append(e.patches.rangeRewrites, func(f string) string { return grown(f, "") })
 	for _, n := range names {
 		if strings.HasPrefix(n.Name, "_xlnm.") {
 			if n.Name == "_xlnm._FilterDatabase" && headerGone(n.RefersTo, target, hit, cols) {
@@ -481,7 +493,7 @@ func (e *Editor) relines(target string, cols bool, ins *lineInsert, rewrite func
 			switch rec := recs[0]; {
 			case ins != nil && strings.EqualFold(rec.Sheet, target) && (rec.Kind == "style" || rec.Kind == "cond"):
 				if rec.Kind == "cond" {
-					rec.Args = condFormulas(rec.Args, func(f string) string { return rewrite(f, rec.Sheet) })
+					rec.Args = condFormulas(rec.Args, func(f string) string { return grown(f, rec.Sheet) })
 				}
 				ref, args := ins.record(rec, was, rewrite(was, ""))
 				n.RefersTo, n.Comment = ref, Record{Kind: rec.Kind, Args: args}.Text()
@@ -491,7 +503,7 @@ func (e *Editor) relines(target string, cols bool, ins *lineInsert, rewrite func
 				continue
 			case rec.Kind == "cond":
 				// The formulas of a recorded rule follow as the rule's do.
-				n.Comment = Record{Kind: rec.Kind, Args: condFormulas(rec.Args, func(f string) string { return rewrite(f, rec.Sheet) })}.Text()
+				n.Comment = Record{Kind: rec.Kind, Args: condFormulas(rec.Args, func(f string) string { return grown(f, rec.Sheet) })}.Text()
 			case rec.Kind == "view" && !viewMoves(rec.Args):
 				// A freeze moves with the pane (see movePanes); gridlines
 				// and the like are not cells.

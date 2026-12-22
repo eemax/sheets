@@ -30,9 +30,10 @@ import (
 //   - A row added at the end of an Excel table takes its last row's look in
 //     the same way, without its height.
 //   - A cell typed just below a plain range takes the look its column's last
-//     rows share (inheritLook). That is Excel's "Extend data range formats
-//     and formulas", from its documentation: Excel driven by a program does
-//     not do it, so it is not recorded.
+//     rows share, without its borders (inheritLook). That is Excel's "Extend
+//     data range formats and formulas". Excel driven by a program does not do
+//     it: it was measured with rows typed by hand in desktop Excel
+//     (docs/roadmap.md, WP-19, has the table).
 
 // xfs reads and makes cell formats in a workbook's styles. Formats made
 // copy the one they come from whole: only what changes is new.
@@ -91,8 +92,17 @@ func plainCode(c string) string {
 }
 
 // key tells formats apart by what they say, not by their number.
-func (x *xfs) key(id int) string {
-	if k, ok := x.keys[id]; ok {
+func (x *xfs) key(id int) string { return x.keyOf(id, true) }
+
+// faceKey is key without the borders.
+func (x *xfs) faceKey(id int) string { return x.keyOf(id, false) }
+
+func (x *xfs) keyOf(id int, borders bool) string {
+	at := id
+	if !borders {
+		at = -1 - id
+	}
+	if k, ok := x.keys[at]; ok {
 		return k
 	}
 	k := strconv.Itoa(id)
@@ -105,10 +115,13 @@ func (x *xfs) key(id int) string {
 				*p = new(int)
 			}
 		}
+		if !borders {
+			xf.BorderID = new(int)
+		}
 		b, _ := json.Marshal(xf)
 		k = x.code(id) + "|" + string(b)
 	}
-	x.keys[id] = k
+	x.keys[at] = k
 	return k
 }
 
@@ -255,15 +268,18 @@ func (x *xfs) typed(cur int, typed grid.Format, with func(cur int, code string) 
 type above struct {
 	style int
 	// blank: no content, where a block of cells ends. data: its row holds
-	// a number or formula somewhere, as a header's does not.
-	blank, data bool
+	// a number or formula somewhere, as a header's does not. formula: it
+	// holds one itself.
+	blank, data, formula bool
 }
 
-// inheritRows is how far up Excel looks, and inheritMost how many of those
-// rows must agree.
+// inheritRows is how far up Excel looks; inheritRun rows right above a cell
+// must agree, or inheritMost of them all (three rows of five with others in
+// between do not do).
 const (
 	inheritRows = 5
-	inheritMost = 3
+	inheritRun  = 3
+	inheritMost = 4
 )
 
 // column gives the rows of data next to a new cell, nearest first: up to
@@ -287,38 +303,59 @@ func column(at func(k int) (above, bool)) (body []above, headed bool) {
 }
 
 // inheritLook is the format a cell written just below others takes: the
-// one three of the last five rows share, if the row directly above has it
-// (a total row under them has not). Where their looks differ (rows banded
-// by hand) but not their number format, it takes that alone. Under a header
-// with fewer rows, all of them must agree, and there must be least of them:
-// one for a row appended to the table, two for a cell written by itself,
-// which may stand in a column of unlike things (a list of inputs). 0 is
-// none.
-func (x *xfs) inheritLook(least int, at func(k int) (above, bool)) int {
-	body, headed := column(at)
-	need := inheritMost
-	if (headed || least == 1) && len(body) < need {
-		need = max(len(body), least)
-	}
-	if len(body) < need || body[0].style == 0 {
+// one the last three rows share, or four of the last five, the row directly
+// above among them (a total row under them has not); without its borders.
+// Where their looks differ (rows banded by hand) but not their number
+// format, it takes that alone. So does a formula written under values (a
+// total): only one that goes on a column of formulas is of the data. few is
+// for a row appended to the table, which is of the data whatever it holds:
+// fewer rows than three do, when all agree, and it has the borders its last
+// rows share. 0 is none.
+func (x *xfs) inheritLook(few, formula bool, at func(k int) (above, bool)) int {
+	body, _ := column(at)
+	if len(body) == 0 || body[0].style == 0 {
 		return 0
 	}
-	first, looks, codes := body[0].style, 0, 0
-	for _, a := range body {
-		if x.key(a.style) == x.key(first) {
-			looks++
-		}
-		if x.code(a.style) == x.code(first) {
-			codes++
-		}
+	run := inheritRun
+	if few {
+		run = min(run, len(body))
 	}
+	enough := func(same func(id int) bool) bool {
+		n, first := 0, true
+		for i, a := range body {
+			if !same(a.style) {
+				first = false
+				continue
+			}
+			if n++; first && i+1 == run {
+				return true
+			}
+		}
+		return n >= inheritMost
+	}
+	first := body[0].style
 	switch {
-	case looks >= need:
+	case (few || !formula || body[0].formula) && enough(func(id int) bool { return x.faceKey(id) == x.faceKey(first) }):
+		switch {
+		case !few:
+			return x.shave(first, 0)
+		case len(body) > 1:
+			return x.shave(first, body[1].style) // not the line under the table
+		}
 		return first
-	case codes >= need:
+	case enough(func(id int) bool { return x.code(id) == x.code(first) }):
 		return x.coding(first)
 	}
 	return 0
+}
+
+// under is what a cell takes from one written above it in the same session,
+// which took look: a formula under a value its number format alone.
+func (x *xfs) under(look int, formula, underFormula bool) int {
+	if formula && !underFormula && look != 0 {
+		return x.coding(look)
+	}
+	return look
 }
 
 // A lineInsert is lines inserted: what the conditional formats, validations
@@ -327,9 +364,9 @@ type lineInsert struct {
 	cols  bool
 	at, n int
 	// top: at is the first data row of an Excel table over columns c1..c2,
-	// whose rules take in a row inserted there.
-	top    bool
-	c1, c2 int
+	// whose rules take in a row inserted there; last is its last one.
+	top          bool
+	c1, c2, last int
 	// r1, r2: columns inserted in these rows alone (a table's column).
 	r1, r2 int
 }
@@ -350,6 +387,16 @@ func (in lineInsert) stretch(was, now grid.Range) (r grid.Range, lift int) {
 		return now, in.n
 	}
 	return now, 0
+}
+
+// grown takes rows inserted at the first data row of a table into what
+// reads its columns whole: cells' formulas, charts and conditional formats
+// do so in Excel, names and validations do not.
+func (in lineInsert) grown(f, home, sheet string) string {
+	if !in.top {
+		return f
+	}
+	return formula.GrowUp(f, home, sheet, in.at, in.n, in.last, in.c1, in.c2)
 }
 
 // into gives a lineEdit that moves rules past an insert what the insert
