@@ -128,6 +128,8 @@ func opaqueWhy(text string, d formula.Deps) string {
 		return linkNote
 	case d.Multi:
 		return "it reads across several sheets (Jan:Dec!B2), which sheets cannot follow"
+	case d.Between:
+		return "it reads a range between names (Start:End), which sheets cannot follow"
 	case d.Volatile:
 		var fns []string
 		for _, fn := range formula.CalledFunctions(text) {

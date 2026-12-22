@@ -77,6 +77,15 @@ cmp t.xlsx same.xlsx
 exec sheets name t.xlsx --rename Start Begin
 stdout '1 formula updated'
 
+# A range between two names reads the cells between them: right, or not known
+# where only the streaming editor may be used.
+cp review-names.xlsx t.xlsx
+exec sheets rows insert t.xlsx Gap!3
+exec sheets set t.xlsx Gap!B3 25
+stdout 'Names!A2 (90 → 115|\(its references cannot be read off it\))'
+exec sheets check t.xlsx
+stdout ' 0 differ'
+
 # Where a name is only text, or in a rule, is told.
 cp review-names.xlsx t.xlsx
 exec sheets name t.xlsx --rename Pick Pock

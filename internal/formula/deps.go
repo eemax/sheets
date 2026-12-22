@@ -18,13 +18,17 @@ type Deps struct {
 	Tables []string
 	// Volatile marks a result that can change while its references do
 	// not, or whose references cannot be read off the formula: NOW,
-	// RAND, INDIRECT, OFFSET, references spanning several sheets.
+	// RAND, INDIRECT, OFFSET, references spanning several sheets, a range
+	// between two names (Start:End).
 	Volatile bool
 	// External marks links to other workbooks, whose stored results only
 	// Excel can bring up to date.
 	External bool
 	// Multi marks references across several sheets (Jan:Dec!B2).
 	Multi bool
+	// Between marks a range from or to a name (Start:End): the cells
+	// between are read too.
+	Between bool
 	// Position marks a result that depends on where cells are (ROW,
 	// COLUMN, ...), which inserting or deleting rows or columns changes.
 	Position bool
@@ -101,6 +105,9 @@ func DepsOf(f string) Deps {
 					continue
 				}
 				d.addName(w, seen)
+				if text(i+1) == ":" || text(i-1) == ":" || text(i-1) == "!" && text(i-3) == ":" {
+					d.Volatile, d.Between = true, true // Start:End
+				}
 				if text(i-1) == "!" {
 					if sheet, ok := qualifiedBy(ts, i-2); ok && sheet != "" {
 						d.Scoped = append(d.Scoped, ScopedName{sheet, bare(w)})
