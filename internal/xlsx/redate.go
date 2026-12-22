@@ -172,23 +172,30 @@ func Redate(path, sheet string, months int, dryRun bool) (*RedateResult, error) 
 	return res, err
 }
 
-var wordOr = regexp.MustCompile(`\d{4}-\d{2}-\d{2}|[A-Za-z]+|\d+`)
+var wordOr = regexp.MustCompile(`\d{4}-\d{2}-\d{2}|Q[1-4]\b|[A-Za-z]+|\d+`)
 
 // redateText puts the new dates in a message that names a rule's old ones: a
-// day written out, a month by its English name, a year beside a month.
+// day written out, a month by its English name, a quarter (Q2), a year.
 func redateText(t string, days []time.Time, day func(time.Time) time.Time) string {
-	months, years := map[string]string{}, map[string]string{}
+	months, years, quarters := map[string]string{}, map[string]string{}, map[string]string{}
+	quarter := func(d time.Time) string { return "Q" + strconv.Itoa(int(d.Month()+2)/3) }
 	for _, d := range days {
 		n := day(d)
 		years[strconv.Itoa(d.Year())] = strconv.Itoa(n.Year())
 		months[d.Format(isoDay)] = n.Format(isoDay)
 		months[d.Month().String()] = n.Month().String()
+		if len(days) == 2 && spanMonths(days[0], days[1]) == 3 && d.Month()%3 == 1 && n.Month()%3 == 1 {
+			quarters[quarter(d)] = quarter(n)
+		}
 		if d.Month() != time.May { // of which the short form is the name
 			months[d.Format("Jan")] = n.Format("Jan")
 		}
 	}
 	return wordOr.ReplaceAllStringFunc(t, func(w string) string {
 		if to, ok := months[w]; ok {
+			return to
+		}
+		if to, ok := quarters[w]; ok {
 			return to
 		}
 		if to, ok := years[w]; ok && len(days) == 2 && days[0].Year() == days[1].Year() && day(days[0]).Year() == day(days[1]).Year() {

@@ -198,8 +198,7 @@ naming a table that does not exist is refused.
   A line before it says what look inserted rows and columns took, and from
   where. New cells that look like their column are not named; `formats:`
   lines name new cells whose number format is not their
-  column's, and new rows that look like the header, with the command that
-  gives them the data's look.
+  column's.
 
   It counts the cells the command wrote; the computed values it did not
   write whose results moved (the first five listed); formulas that show

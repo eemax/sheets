@@ -35,9 +35,9 @@ stdout '^  Gap!B10  0%, column \$#,##0\.00$'
 # Below a header over text, of a plain range or an Excel table, too.
 cp review.xlsx t.xlsx
 exec sheets rows insert t.xlsx Texts!2
-stdout '^formats: Texts!2 took the look of the header above it \(Texts!1\)'
+stdout '^to finish: Texts!2 took the look of the header above it \(Texts!1\)'
 exec sheets rows insert t.xlsx TextT!2
-stdout '^formats: TextT!2 took the look of the header above it \(TextT!1\)'
+stdout '^to finish: TextT!2 took the look of the header above it \(TextT!1\)'
 exec sheets rows insert t.xlsx Texts!4
 ! stdout '^formats:'
 

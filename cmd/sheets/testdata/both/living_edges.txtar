@@ -27,6 +27,27 @@ finish
 exec sheets style choir.xlsx Attendance!F2:M8 --show
 cmp stdout choir-look.out
 
+# Put in before a total, a month after the others closes with its line too.
+fixture choir.xlsx
+exec sheets set choir.xlsx Attendance!J3:J7 '=COUNTIF(B3:I3,"x")'
+exec sheets cols insert choir.xlsx Attendance!J -n 4
+stdout '^to finish: Attendance!J:M lacks the .*: sheets copy choir.xlsx ''Attendance!F2:I8'' ''Attendance!J2:M8'' --format$'
+
+# A first row, right under the header: the data's look, the line that closes
+# the block above it, and the total, name and chart that begin below it.
+fixture harbour.xlsx
+exec sheets rows insert harbour.xlsx Berths!4
+stdout '^to finish: Berths!4 took the look of the header above it \(Berths!3\), as in Excel, not the data''s: '
+stdin dock
+exec sheets write harbour.xlsx Berths!A4
+stdout '^to finish: Berths!A4:D4 is outside the totals after it \(from row 5\): sheets set harbour.xlsx ''Berths!B11:D11'' ''=SUM\(B4:B10\)''$'
+finish
+exec sheets style harbour.xlsx Berths!A3:D6 --show
+cmp stdout harbour-first.out
+exec sheets info harbour.xlsx
+stdout 'Berths!\$D\$4:\$D\$10'
+stdout 'Berth_List=Berths!\$A\$4:\$A\$10'
+
 # A dotted line under each row, and nothing at the sides.
 stdin row
 exec sheets write orchard.xlsx Rows!A7
@@ -82,3 +103,14 @@ Attendance!M8     bold border=top:medium:#333333 border=right:medium:#333333
 -- orchard-look.out --
 Rows!A5:C7  border=bottom:dotted:#999999
 Rows!D5:D7  format=#,##0.0 border=bottom:dotted:#999999
+-- harbour-first.out --
+Berths!A3     bold color=#FFFFFF fill=#264653 align=left
+Berths!B3:D3  bold color=#FFFFFF fill=#264653 align=right
+Berths!A4     border=top:medium:#000000 border=bottom:thin:#000000 border=left:medium:#000000 border=right:thin:#000000
+Berths!B4     border=top:medium:#000000 border=bottom:thin:#000000 border=left:thin:#000000 border=right:thin:#000000
+Berths!C4     format=#,##0.00 border=top:medium:#000000 border=bottom:thin:#000000 border=left:thin:#000000 border=right:thin:#000000
+Berths!D4     format=#,##0.00 border=top:medium:#000000 border=bottom:thin:#000000 border=left:thin:#000000 border=right:medium:#000000
+Berths!A5:A6  border=top:thin:#000000 border=bottom:thin:#000000 border=left:medium:#000000 border=right:thin:#000000
+Berths!B5:B6  border=all:thin:#000000
+Berths!C5:C6  format=#,##0.00 border=all:thin:#000000
+Berths!D5:D6  format=#,##0.00 border=top:thin:#000000 border=bottom:thin:#000000 border=left:thin:#000000 border=right:medium:#000000

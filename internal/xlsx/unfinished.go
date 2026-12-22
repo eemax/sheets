@@ -598,7 +598,7 @@ func (f *finisher) look(b *addedBlock) {
 				}
 				if got := edge(f.now, now, line); want != "" && got == "" {
 					g.last++
-				} else if lineWeight[want] > lineWeight[got] && period == 0 && f.sameLine(was, now, b, wasLast, last, p) {
+				} else if lineWeight[want] > lineWeight[got] && (period > 0 || f.sameLine(was, now, b, wasLast, last, p)) {
 					g.last++
 				}
 			} else if got := edge(f.now, now, line); inner != "" && got == "" {
@@ -872,8 +872,11 @@ func (f *finisher) rules(b *addedBlock) {
 	}
 }
 
+// totalsWithin is how far below new first rows their total is looked for.
+const totalsWithin = 2000
+
 // totals finds the totals after the new lines that add up to the line before
-// them and no further.
+// them and no further, or from the line after them.
 func (f *finisher) totals(blocks []addedBlock) {
 	for i := range blocks {
 		b := &blocks[i]
@@ -891,7 +894,14 @@ func (f *finisher) totals(blocks []addedBlock) {
 		cmd, n := []string{"set", ""}, 0
 		var run grid.Range // cells whose formula is one, filled along
 		key := ""
-		for l := b.to + 1; l <= b.to+2; l++ {
+		// New first rows, under the header: the total is at the other end.
+		under := !b.cols && last == b.to && textAlone(now, false, b.from-1, b.lo, b.hi)
+		end := b.to + 2
+		if under {
+			for end = b.to + 1; end <= b.to+totalsWithin && !blankLine(now, false, end, b.lo, b.hi); end++ {
+			}
+		}
+		for l := b.to + 1; l <= end; l++ {
 			for p := b.lo; p <= b.hi && p < b.lo+linesAcross; p++ {
 				if at(now, b.cols, last, p).blank() {
 					continue
@@ -902,10 +912,17 @@ func (f *finisher) totals(blocks []addedBlock) {
 				if len(refs) != 1 || refs[0].Sheet != "" {
 					continue
 				}
-				if from, to, p1, p2 := b.span(refs[0].Range); to != b.from-1 || from >= to || p1 != p || p2 != p {
+				from, to, p1, p2 := b.span(refs[0].Range)
+				if from >= to || p1 != p || p2 != p {
 					continue
 				}
-				text := formula.InsertLines(was, now.name, now.name, b.cols, b.from-1, last-b.from+1)
+				text := was
+				switch k := last - b.from + 1; {
+				case under && from == b.to+1 && to < l:
+					text = formula.GrowUp(was, now.name, now.name, b.from, k, to-k, p, p)
+				case to == b.from-1:
+					text = formula.InsertLines(was, now.name, now.name, b.cols, b.from-1, k)
+				}
 				if text == was {
 					continue
 				}
@@ -928,7 +945,11 @@ func (f *finisher) totals(blocks []addedBlock) {
 		if n > 1 {
 			are += "s"
 		}
-		f.out = append(f.out, Unfinished{What: fmt.Sprintf("%s %s after it (up to %s)", b.ref(b.from, last), are, b.name(b.from-1)), Commands: [][]string{cmd}})
+		reads := "up to " + b.name(b.from-1)
+		if under {
+			reads = "from " + b.name(b.to+1)
+		}
+		f.out = append(f.out, Unfinished{What: fmt.Sprintf("%s %s after it (%s)", b.ref(b.from, last), are, reads), Commands: [][]string{cmd}})
 	}
 }
 
@@ -972,7 +993,7 @@ func (f *finisher) reads(blocks []addedBlock) {
 			if hi == b.from-1 && !ends(now, b.cols, hi, b.lo, b.hi) {
 				return short{b: b, last: last}, true
 			}
-			if lo == b.to+1 && b.whole && last == b.to && textAlone(now, b.cols, b.from-1, c1, c2) {
+			if lo == b.to+1 && last == b.to && textAlone(now, b.cols, b.from-1, c1, c2) {
 				return short{b: b, last: b.from, head: true}, true
 			}
 		}
@@ -1178,6 +1199,31 @@ const codesListed = 40
 var textCode = regexp.MustCompile(`^\s*\d[\d.\-/]*\s*$`)
 
 var plainRef = regexp.MustCompile(`^'([\pL\pN][\pL\pN _.&()+#-]*)'!(\$?[A-Z]{1,3}\$?\d+(?::\$?[A-Z]{1,3}\$?\d+)?)$`)
+
+// OutlinedAbove tells whether a row's cells are closed by a heavier line above
+// than below, as the first row of an outlined block is.
+func (l *Lines) OutlinedAbove(sheet string, row int) bool {
+	if l.err != nil {
+		return false
+	}
+	s := l.sheet(sheet)
+	if s == nil {
+		return false
+	}
+	for col := range s.line(row).cells {
+		if d := l.x.lines(s.cell(row, col).style); lineWeight[d[0]] > lineWeight[d[1]] && !s.cell(row, col).blank() && !s.cell(row+1, col).blank() {
+			return true
+		}
+	}
+	return false
+}
+
+// Close lets go of what the workbook holds.
+func (l *Lines) Close() {
+	if l.err == nil {
+		l.close()
+	}
+}
 
 // Line is an unfinished thing as printed, for the file as the command named
 // it.

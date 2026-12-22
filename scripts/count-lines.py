@@ -71,7 +71,7 @@ def edits(book):
 
 
 KINDS = [("look", r" lacks | still stands "), ("rules", r" is outside the (?!name|list|chart)"), ("name", r"outside the name"), ("list", r"outside the list"),
-         ("chart", r"outside the chart"), ("dates", r"has the dates of"), ("refused", r"check takes"), ("codes", r"codes kept as text")]
+         ("chart", r"outside the chart"), ("dates", r"has the dates of"), ("refused", r"check takes"), ("codes", r"codes kept as text"), ("header", r"look of the header"), ("total", r"outside the total")]
 
 
 def one(book):

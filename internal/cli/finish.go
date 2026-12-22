@@ -2,9 +2,11 @@ package cli
 
 import (
 	"cmp"
+	"fmt"
 	"slices"
 	"strings"
 
+	"github.com/eemax/sheets/internal/grid"
 	"github.com/eemax/sheets/internal/xlsx"
 )
 
@@ -156,6 +158,30 @@ func (s *session) finish(r *changeReport, was, now *xlsx.Lines, put xlsx.Added, 
 			r.ToFinish = append(r.ToFinish, f)
 		}
 	}
+}
+
+// underHeaders puts new rows that took the header's look, being right below
+// it, with what is to finish.
+func (s *session) underHeaders(r *changeReport) {
+	if r.Formats == nil {
+		return
+	}
+	var out []toFinish
+	for i, h := range r.Formats.HeaderRows {
+		// The first data row's line above it is now amid the data.
+		if ref, err := grid.ParseRef(rowsSpec(h.Range), func(string) bool { return false }); err == nil && ref.Range != nil {
+			sheet, rg := ref.Sheet, ref.Range
+			l := xlsx.OpenLines(s.after, []string{sheet})
+			if l.OutlinedAbove(sheet, rg.R2+1) {
+				rows := func(a, b int) string { return shellQuote(fmt.Sprintf("%s!%d:%d", grid.QuoteSheet(sheet), a, b)) }
+				h.Fix += fmt.Sprintf(" && sheets copy %s %s %s --borders", shellQuote(s.path), rows(rg.R2+2, rg.R2+2), rows(rg.R1+1, rg.R2+1))
+				r.Formats.HeaderRows[i].Fix = h.Fix
+			}
+			l.Close()
+		}
+		out = append(out, toFinish{fmt.Sprintf("%s took the look of the header above it (%s), as in Excel, not the data's", h.Range, h.Header), h.Fix})
+	}
+	r.ToFinish = append(out, r.ToFinish...)
 }
 
 func (a *app) printFinish(r *changeReport) bool {

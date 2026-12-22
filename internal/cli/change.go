@@ -664,6 +664,7 @@ func (s *session) report() *changeReport {
 	r.Kept, r.MoreKept = s.keptFormats(order)
 	before, after := s.compare(r)
 	r.Formats = s.formats(order, before, after)
+	s.underHeaders(r)
 	r.Did = append(slices.DeleteFunc(slices.Clip(r.took), func(string) bool { return false }), r.Did...)
 	return r
 }
@@ -836,9 +837,6 @@ func itsColumn(cells int) string {
 func (a *app) printFormats(f *changeFormats) {
 	if f == nil {
 		return
-	}
-	for _, h := range f.HeaderRows {
-		a.printf("formats: %s took the look of the header above it (%s), as in Excel; for the data's look: %s\n", h.Range, h.Header, h.Fix)
 	}
 	if f.MoreHeaderRows > 0 {
 		a.printf("formats: and %s like the header above\n", plural(f.MoreHeaderRows, "more place"))

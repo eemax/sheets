@@ -18,7 +18,7 @@ exec sheets copy looks.xlsx Plain!4:4 Plain!2:3 --format
 exec sheets style looks.xlsx Plain!A3:D3 --show
 cmp stdout data3.look
 exec sheets rows insert looks.xlsx Sales!2
-stdout '^formats: Sales!2 took the look of the header above it \(Sales!1\)'
+stdout '^to finish: Sales!2 took the look of the header above it \(Sales!1\)'
 # A batch that gives them the data's look says nothing.
 exec sheets do looks.xlsx 'rows insert Total!2' 'copy Total!3:3 Total!2:2 --format' 'set Total!B2 5'
 ! stdout formats:
@@ -92,7 +92,7 @@ cmp looks.xlsx before.xlsx
 exec sheets script looks.xlsx looks.ts
 stdout '^\$#,##0.00 0.0%$'
 stdout '^\$48.00 56.3%$'
-stdout '^formats: Sales!2 took the look of the header above it \(Sales!1\)'
+stdout '^to finish: Sales!2 took the look of the header above it \(Sales!1\)'
 exec sheets style looks.xlsx Plain!A4:D4 --show
 cmp stdout mid.look
 exec sheets undo looks.xlsx
@@ -124,8 +124,8 @@ Plain!4 took the look of row 3, as Excel does
 change: 0 cells written, 0 values moved, 0 new errors, 0 new unknowns, 0 features lost, lint as before
 -- head.out --
 inserted 2 rows before Plain!2 (new: Plain!2:3)
-formats: Plain!2:3 took the look of the header above it (Plain!1), as in Excel; for the data's look: sheets copy looks.xlsx 'Plain!4:4' 'Plain!2:3' --format
 change: 0 cells written, 0 values moved, 0 new errors, 0 new unknowns, 0 features lost, lint as before
+to finish: Plain!2:3 took the look of the header above it (Plain!1), as in Excel, not the data's: sheets copy looks.xlsx 'Plain!4:4' 'Plain!2:3' --format
 -- do.out --
 > rows insert Plain!4
 inserted 1 row before Plain!4 (new: Plain!4)
