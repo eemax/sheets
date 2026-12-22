@@ -1,0 +1,186 @@
+# sheets name: cells and ranges named, renamed, listed and unnamed by
+# Excel's rules, with the formulas following.
+stdin data.tsv
+exec sheets write book.xlsx Sales
+exec sheets set book.xlsx Rates!B2 0.25 Rates!B3 0.5 Rates!C1 '=Tax_Rate*2'
+exec sheets read book.xlsx Rates!C1
+stdout '#NAME\?'
+
+# A formula reading a name not made yet becomes a value.
+exec sheets name book.xlsx Rates!B2 Tax_Rate
+stdout '^Tax_Rate = Rates!\$B\$2$'
+exec sheets read book.xlsx Rates!C1
+stdout '^1	0.5$'
+
+# Table references resolve; a name that exists moves, saying from where.
+exec sheets name book.xlsx 'Sales[Price]' Prices
+stdout '^Prices = Sales!\$B\$2:\$B\$4$'
+exec sheets name book.xlsx Rates!B3 TAX_RATE
+stdout '^Tax_Rate = Rates!\$B\$3 \(was Rates!\$B\$2\)$'
+exec sheets read book.xlsx Rates!C1
+stdout '^1	1$'
+exec sheets undo book.xlsx
+exec sheets read book.xlsx Rates!C1
+stdout '^1	0.5$'
+
+exec sheets name book.xlsx --list
+cmp stdout list.txt
+exec sheets name book.xlsx --list --json
+stdout '"name": ?"Tax_Rate"'
+stdout '"refers_to": ?"Rates!\$B\$2"'
+
+# A dry run saves nothing.
+exec sheets --dry-run name book.xlsx --rename Prices P
+stdout 'dry run'
+exec sheets name book.xlsx --list
+cmp stdout list.txt
+
+# What Excel refuses is refused, with a name it takes.
+! exec sheets name book.xlsx Rates!B2 ABC123
+stderr '"ABC123" cannot be a name in Excel: it is a cell; ABC_123 would do'
+! exec sheets name book.xlsx Rates!B2 'Tax Rate'
+stderr 'Tax_Rate would do'
+! exec sheets name book.xlsx --rename Prices R1C1
+stderr 'R1C1 style'
+! exec sheets name book.xlsx Rates!B2 _sheets.x
+stderr 'sheets'' own record'
+! exec sheets name book.xlsx Rates!B2 _xlnm.Print_Area
+stderr 'Excel keeps names'
+! exec sheets name book.xlsx --rename Prices tax_rate
+stderr 'exists already'
+! exec sheets name book.xlsx --rename Nope X_
+stderr 'Nope'
+! exec sheets name book.xlsx Rates Whole
+stderr 'whole sheet'
+
+# Deleting refuses while in use.
+! exec sheets name book.xlsx --delete Tax_Rate
+stderr 'Tax_Rate is still used in 1 place: Rates!C1; fix those first or pass --force'
+exec sheets name book.xlsx --delete Prices
+stdout 'deleted the name Prices \(Sales!\$B\$2:\$B\$4\); undo with'
+stdout 'lost: name Prices'
+exec sheets name book.xlsx --delete Tax_Rate --force
+stdout 'still used in 1 place: Rates!C1'
+exec sheets read book.xlsx Rates!C1
+stdout '#NAME\?'
+exec sheets name book.xlsx --list
+stdout '^no names$'
+
+# A rename follows through everything of a file openpyxl wrote, keeping
+# each formula's kind, and is no feature lost.
+fixture names.xlsx
+! exec sheets check names.xlsx --fix
+cp names.xlsx before.xlsx
+exec sheets name names.xlsx --rename tax VAT
+stdout '^renamed Tax to VAT \(10 formulas, 1 name, 1 table, 1 conditional format and 2 validations updated\)$'
+stdout 'note: INDIRECT still names Tax as text, which no rename follows: Plan!A4'
+stdout '0 features lost'
+stdout 'moved: Plan!A4 0.25 → 0'
+part names.xlsx xl/worksheets/sheet1.xml
+stdout '<f t="shared" ref="D3:D5" si="0">B3\*VAT</f>'
+stdout '<f t="shared" si="0"/?>'
+stdout 'Rate\+RATE\(1,-2,1\)'
+part names.xlsx xl/worksheets/sheet3.xml
+stdout '<f t="array" ref="B1:B3">Steps\*VAT</f>'
+stdout 'Rates!VAT\*Tax!A1'
+stdout '_xlpm.Tax,2,_xlpm.Tax\*3\)\+VAT'
+stdout 'VAT&amp;(&#34;|")Tax(&#34;|")'
+stdout '<formula>\$A1&gt;VAT</formula>'
+stdout '<formula1>VAT</formula1>'
+stdout '<xm:f>Rates!\$B\$3\+VAT</xm:f>'
+part names.xlsx xl/tables/table1.xml
+stdout '\[Units\]\]\*VAT'
+part names.xlsx xl/workbook.xml
+stdout 'comment="VAT, as of 2026" name="VAT"'
+stdout 'hidden="true" name="Net">1-VAT<'
+exec sheets name names.xlsx --rename Steps Stages
+stdout '1 formula and 1 chart updated'
+part names.xlsx xl/charts/chart1.xml
+stdout '\[0\]!Stages'
+! exec sheets check names.xlsx --against before.xlsx
+stdout '0 features lost'
+# A table has the name already.
+! exec sheets name names.xlsx Rates!B2 orders
+stderr 'table'
+
+# A sheet's own name hides the workbook's there, and is renamed alone.
+fixture names.xlsx
+exec sheets name names.xlsx Rates!B3 Tax --sheet Rates
+stdout '^Tax = Rates!\$B\$3 \(sheet Rates only\)$'
+stdout 'not the workbook''s'
+exec sheets read names.xlsx Rates!D3:D3
+stdout '^3	1$'
+exec sheets read names.xlsx Sales!C2
+stdout '^2	2.5$'
+exec sheets name names.xlsx --rename Tax Own --sheet Rates
+exec sheets read names.xlsx Rates!D3 --formulas
+stdout '=B3\*Own'
+exec sheets read names.xlsx Plan!A1:A2 --formulas
+stdout '=Rates!Own\*Tax!A1'
+stdout '=Tax&"Tax"'
+exec sheets set names.xlsx Rates!E1 =Tax
+! exec sheets name names.xlsx --rename Tax Own
+stderr 'has its own Own'
+exec sheets name names.xlsx --list --sheet Rates
+stdout 'Rate = Rates!\$B\$2 \(sheet Rates only\)'
+! stdout 'Steps'
+
+# In a batch: one undo step.
+fixture names.xlsx
+cp names.xlsx before.xlsx
+stdin batch.txt
+exec sheets do names.xlsx
+stdout '0 features lost'
+exec sheets read names.xlsx Plan!A5
+stdout '^5	4$'
+exec sheets read names.xlsx Plan!A1 --formulas
+stdout '=Levy&"Tax"'
+exec sheets undo names.xlsx
+cmp names.xlsx before.xlsx
+
+# From a script.
+exec sheets script names.xlsx names.ts
+stdout '^0.5 =Rates!\$B\$2 Workbook$'
+stdout '^0.2 =0.1$'
+stdout '^=Rates!\$B\$3:\$B\$5 Worksheet 6$'
+stdout '^gone$'
+stdout 'AB_12 would do'
+
+# CSV files hold no names.
+! exec sheets name data.csv A1 Tax
+stderr 'names'
+! exec sheets name data.csv --list
+stderr 'names'
+
+-- data.tsv --
+Item	Price
+a	1
+b	2
+c	3
+-- data.csv --
+Item,Price
+a,1
+-- list.txt --
+Tax_Rate = Rates!$B$2
+Prices = Sales!$B$2:$B$4
+-- batch.txt --
+name Rates!B4 Later
+name --rename Tax Levy
+rows insert Rates!1
+name --rename Later Soon
+name --rename Soon Later
+-- names.ts --
+function main(workbook: ExcelScript.Workbook) {
+  const ws = workbook.getWorksheet("Rates")!;
+  ws.getRange("F2").setFormula("=Disc*2");
+  const a = workbook.addNamedItem("Disc", ws.getRange("B2"), "discount");
+  console.log(ws.getRange("F2").getValue(), a.getFormula(), a.getScope());
+  a.setFormula("=0.1");
+  console.log(ws.getRange("F2").getValue(), a.getFormula());
+  const b = ws.addNamedItem("Disc", "=Rates!B3:B5");
+  ws.getRange("F3").setFormula("=SUM(Disc)");
+  console.log(b.getFormula(), b.getScope(), ws.getRange("F3").getValue());
+  b.delete();
+  if (!ws.getNamedItem("Disc")) console.log("gone");
+  try { workbook.addNamedItem("AB12", "=1"); } catch (e) { console.log(String(e)); }
+}

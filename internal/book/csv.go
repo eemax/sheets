@@ -122,6 +122,19 @@ func (c *csvEditor) SetLink(sheet string, row, col int, l *grid.Link, text strin
 	return errCSV(c.path, "hyperlinks")
 }
 
+func (c *csvEditor) SetName(name, sheet, ref, comment string) (NameChange, error) {
+	return NameChange{}, errCSV(c.path, "names")
+}
+func (c *csvEditor) RenameName(name, sheet, to string) (NameChange, error) {
+	return NameChange{}, errCSV(c.path, "names")
+}
+func (c *csvEditor) DeleteName(name, sheet string) (NameChange, error) {
+	return NameChange{}, errCSV(c.path, "names")
+}
+func (c *csvEditor) NameUses(name, sheet string) ([]NameUse, error) {
+	return nil, errCSV(c.path, "names")
+}
+
 // Save writes the sheet's values in the file's dialect. A formula is
 // saved as its result: a CSV file holds no formulas.
 func (c *csvEditor) Save(dryRun bool) error {

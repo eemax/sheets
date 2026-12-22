@@ -77,14 +77,14 @@ func tokenize(f string) []part {
 			}
 			continue
 		}
-		if !(c == '$' || isAlpha(c) || isDigit(c)) || (i > 0 && isWordChar(f[i-1])) {
+		if !(c == '$' || isAlpha(c) || isDigit(c)) || (i > 0 && (isWordChar(f[i-1]) || f[i-1] == '\\')) {
 			i++
 			continue
 		}
 		// Scan a whole word (letters, digits, $, _, .) to decide what it is.
 		j := i
-		for j < len(f) && (isWordChar(f[j]) || f[j] == '$') {
-			j++
+		for j < len(f) && (isWordChar(f[j]) || f[j] == '$' || f[j] == '\\' || f[j] == '?') {
+			j++ // \ and ? are in names: A1? is one
 		}
 		word := f[i:j]
 		next := byte(0)

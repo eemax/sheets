@@ -66,6 +66,9 @@ type patches struct {
 	// typed in or pasted as a value), by sheet, which excelize cannot
 	// write: it writes them as text, and they are retyped here.
 	errorCells map[string]map[string]bool
+	// renameName rewrites a formula on a sheet ("" for a chart's and the
+	// like) for a name renamed; nil when none was (see names.go).
+	renameName func(f, home string) string
 }
 
 // chartFix is what a new chart needs beyond what excelize writes.
@@ -331,6 +334,7 @@ func serialize(f *excelize.File, pt *patches) ([]byte, error) {
 		}
 		sheet, ok := partOf[zp.name]
 		if !ok {
+			list[i].data = pt.renameNameElsewhere(zp.name, list[i].data)
 			continue
 		}
 		b := zp.data
@@ -354,6 +358,9 @@ func serialize(f *excelize.File, pt *patches) ([]byte, error) {
 			b = moveX14Validations(b, fns)
 		}
 		b = orderRules(b)
+		if pt.renameName != nil {
+			b = ruleFormulas(b, func(f string) string { return pt.renameName(f, sheet) })
+		}
 		if dyn, plain := pt.dynamic[sheet], pt.plain[sheet]; len(dyn)+len(plain) > 0 {
 			b = patchCells(b, dyn, plain, cm)
 		}

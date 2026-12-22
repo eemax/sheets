@@ -355,3 +355,19 @@ func (a *Auto) DeleteTableColumn(table, name string) (res TableColumn, err error
 	err = a.on(func(e *Editor) error { res, err = e.DeleteTableColumn(table, name); return err })
 	return
 }
+func (a *Auto) SetName(name, sheet, ref, comment string) (ch NameChange, err error) {
+	err = a.on(func(e *Editor) error { ch, err = e.SetName(name, sheet, ref, comment); return err })
+	return
+}
+func (a *Auto) RenameName(name, sheet, to string) (ch NameChange, err error) {
+	err = a.on(func(e *Editor) error { ch, err = e.RenameName(name, sheet, to); return err })
+	return
+}
+func (a *Auto) DeleteName(name, sheet string) (ch NameChange, err error) {
+	err = a.on(func(e *Editor) error { ch, err = e.DeleteName(name, sheet); return err })
+	return
+}
+func (a *Auto) NameUses(name, sheet string) (uses []NameUse, err error) {
+	err = a.on(func(e *Editor) error { uses, err = e.NameUses(name, sheet); return err })
+	return
+}

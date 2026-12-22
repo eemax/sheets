@@ -86,8 +86,12 @@ type Effects struct {
 	Looks []NewLook
 	// Did says what the session did by itself, as Excel would (an Excel
 	// table that took in a row typed below it).
-	Did []string
+	Did   []string
+	Names []NameOp
 }
+
+// NameOp is a name renamed: a sheet's own, or the workbook's (Sheet "").
+type NameOp struct{ Sheet, From, To string }
 
 // sameResult tells whether two results are the same, numbers to Excel's 15
 // significant digits (the digits past them are where two calculators
@@ -214,7 +218,7 @@ func (e *Editor) remapNotes(move func(cellKey) (cellKey, bool)) {
 func (e *Editor) Effects() []Effects { return []Effects{e.effects()} }
 
 func (e *Editor) effects() Effects {
-	ef := Effects{Written: writtenCells(e.changed, e.spilled, e.regrown), Ops: e.lineOps, Looks: e.looks, Did: append(append([]string{}, e.took...), e.did...)}
+	ef := Effects{Written: writtenCells(e.changed, e.spilled, e.regrown), Ops: e.lineOps, Names: e.nameOps, Looks: e.looks, Did: append(append([]string{}, e.took...), e.did...)}
 	if e.res != nil {
 		ef.Results = append(ef.Results, e.res.effects...)
 	}

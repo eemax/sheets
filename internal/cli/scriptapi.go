@@ -109,18 +109,19 @@ func (w *jsWorkbook) GetTables() goja.Value {
 }
 
 func (w *jsWorkbook) GetNamedItem(name string) goja.Value {
+	found := goja.Undefined()
 	for _, n := range w.s.state().Names {
-		if strings.EqualFold(n.Name, name) && !strings.HasPrefix(n.Name, "_") {
-			return w.s.vm.ToValue(&jsNamedItem{w.s, n})
+		if strings.EqualFold(n.Name, name) && (n.Scope == "" || goja.IsUndefined(found)) {
+			found = w.s.vm.ToValue(&jsNamedItem{w.s, n}) // the workbook's before a sheet's own
 		}
 	}
-	return goja.Undefined()
+	return found
 }
 
 func (w *jsWorkbook) GetNamedItems() goja.Value {
 	var out []any
 	for _, n := range w.s.state().Names {
-		if !strings.HasPrefix(n.Name, "_") {
+		if !strings.HasPrefix(n.Name, "_xl") {
 			out = append(out, &jsNamedItem{w.s, n})
 		}
 	}

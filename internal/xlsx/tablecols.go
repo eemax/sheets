@@ -12,7 +12,6 @@ import (
 	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/eemax/sheets/internal/input"
-	"github.com/xuri/excelize/v2"
 )
 
 // Columns of an Excel table added and removed, as Excel does it from the
@@ -626,18 +625,10 @@ func (e *Editor) dropColumnRefs(t tableNow, from, to int) error {
 			e.regrown[keyOf(f.sheet, f.row, f.col)] = true
 		}
 	}
-	for _, n := range e.f.GetDefinedName() {
-		if strings.HasPrefix(n.Name, recordPrefix) {
-			continue
-		}
-		if text := drop(n.RefersTo, false); text != n.RefersTo {
-			if err := e.f.DeleteDefinedName(&excelize.DefinedName{Name: n.Name, Scope: n.Scope}); err != nil {
-				return err
-			}
-			n.RefersTo = text
-			if err := e.f.SetDefinedName(&n); err != nil {
-				return err
-			}
+	for _, n := range e.namesList() {
+		if text := drop(n.text, false); text != n.text {
+			e.f.WorkBook.DefinedNames.DefinedName[n.at].Data = text
+			defer e.namesChanged()
 		}
 	}
 	for i := range e.patches.tables {
