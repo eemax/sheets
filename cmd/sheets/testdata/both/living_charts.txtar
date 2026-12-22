@@ -70,6 +70,41 @@ exec unzip -l orchard.xlsx
 ! stdout 'chart'
 exec sheets check orchard.xlsx
 
+# A chart of columns and a line, as openpyxl writes it: no copy of the names in
+# it, which are read from the cells. Left without its line, it is a column
+# chart, not one lost, and the line's axis goes too.
+fixture ferry.xlsx
+cp ferry.xlsx was.xlsx
+exec sheets chart set ferry.xlsx Board!F2 --drop Target
+stdout '^Board!F2: column "Aboard" · 2 series'
+stdout ' 0 features lost \(1 changed\)'
+part ferry.xlsx xl/charts/chart1.xml
+! stdout 'lineChart'
+! stdout 'axId val="200"'
+stdout 'axId val="100"'
+! exec sheets check ferry.xlsx --against was.xlsx
+stdout ' 0 features lost'
+cp was.xlsx ferry.xlsx
+exec sheets chart set ferry.xlsx Board!F2 --drop Passengers --drop Trips
+stdout '^Board!F2: line "Aboard" · 1 series'
+part ferry.xlsx xl/charts/chart1.xml
+! stdout 'barChart'
+! stdout '(axId|crossAx) val="100"'
+stdout '<crossAx val="200"'
+! exec sheets chart set ferry.xlsx Board!F2 --drop Fares
+stderr 'no series Fares \(series: Target\)'
+# A new column's name, never saved in the chart.
+exec sheets set ferry.xlsx Board!E1 Crew Board!E2 3 Board!E3 2 Board!E4 4
+exec sheets chart set ferry.xlsx Board!F2 --add E2:E4
+exec sheets chart set ferry.xlsx Board!F2 --drop crew
+stdout '1 series'
+# Fewer values take the categories beside them along.
+cp was.xlsx ferry.xlsx
+exec sheets chart set ferry.xlsx Board!F2 --y B2:B3,C2:C3
+part ferry.xlsx xl/charts/chart1.xml
+stdout 'Board!\$A\$2:\$A\$3<'
+! stdout '\$A\$4'
+
 -- dock --
 Dock	9	950	900
 -- row --

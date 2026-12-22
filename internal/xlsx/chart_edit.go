@@ -64,6 +64,10 @@ var (
 	runEl      = regexp.MustCompile(`(?s)<(?:\w+:)?r>.*?</(?:\w+:)?r>`)
 	runTextEl  = regexp.MustCompile(`(?s)(<(?:\w+:)?t(?:\s[^>]*)?>).*?(</(?:\w+:)?t>)`)
 	legendEl   = regexp.MustCompile(`<(?:\w+:)?legend\b`)
+	plotGroup  = regexp.MustCompile(`(?s)<(?:\w+:)?\w+Chart>.*?</(?:\w+:)?\w+Chart>`)
+	plotAxis   = regexp.MustCompile(`(?s)<(?:\w+:)?(?:cat|val|date|ser)Ax>.*?</(?:\w+:)?(?:cat|val|date|ser)Ax>`)
+	axisID     = regexp.MustCompile(`<(?:\w+:)?axId val="([^"]*)"`)
+	crossID    = regexp.MustCompile(`(<(?:\w+:)?crossAx val=")([^"]*)(")`)
 	pieGroup   = regexp.MustCompile(`<(?:\w+:)?(?:pie|pie3D|ofPie)Chart>`)
 )
 
@@ -346,7 +350,18 @@ func SetChart(path, sheet, cell string, ed ChartEdit, dryRun bool) (*ChartChange
 		return nil, fmt.Errorf("the chart is of a kind newer than Excel 2016's others (waterfall, treemap, funnel, …), which sheets does not change")
 	}
 	res := &ChartChange{Before: data, Was: p.chart(part)}
-	if b, err = editChart(b, ed, res); err != nil {
+	// A series' name is what its cell holds; its copy in the chart may be
+	// missing, or of another time.
+	name := func(string) string { return "" }
+	if len(ed.Drop) > 0 {
+		l, err := readLines(data)
+		if err != nil {
+			return nil, err
+		}
+		defer l.close()
+		name = l.textAt
+	}
+	if b, err = editChart(b, ed, res, name); err != nil {
 		return nil, err
 	}
 	if res.After, err = p.saveParts(path, data, map[string][]byte{strings.ToLower(part): b}, dryRun); err != nil {
@@ -360,7 +375,7 @@ func SetChart(path, sheet, cell string, ed ChartEdit, dryRun bool) (*ChartChange
 	return res, nil
 }
 
-func editChart(b []byte, ed ChartEdit, res *ChartChange) ([]byte, error) {
+func editChart(b []byte, ed ChartEdit, res *ChartChange, name func(ref string) string) ([]byte, error) {
 	var err error
 	if ed.First > 0 || ed.Last > 0 {
 		if b, err = stretchChart(b, ed, res); err != nil {
@@ -368,7 +383,7 @@ func editChart(b []byte, ed ChartEdit, res *ChartChange) ([]byte, error) {
 		}
 	}
 	if len(ed.Values)+len(ed.Add)+len(ed.Drop) > 0 {
-		if b, err = chartSeries(b, ed, res); err != nil {
+		if b, err = chartSeries(b, ed, res, name); err != nil {
 			return nil, err
 		}
 	}
@@ -532,7 +547,7 @@ func stretchChart(b []byte, ed ChartEdit, res *ChartChange) ([]byte, error) {
 // chartSeries sets which series a chart has. One that stays, or takes the
 // place of another, keeps how it looks; one more looks like the last, in a
 // colour of its own.
-func chartSeries(b []byte, ed ChartEdit, res *ChartChange) ([]byte, error) {
+func chartSeries(b []byte, ed ChartEdit, res *ChartChange, nameAt func(ref string) string) ([]byte, error) {
 	spans := serEl.FindAllIndex(b, -1)
 	if len(spans) == 0 {
 		return nil, fmt.Errorf("the chart has no series to change")
@@ -541,6 +556,12 @@ func chartSeries(b []byte, ed ChartEdit, res *ChartChange) ([]byte, error) {
 		el          []byte
 		name, value string
 		gone        bool
+	}
+	shown := func(s series) string {
+		if n := nameAt(s.name); n != "" {
+			return n
+		}
+		return cachedText(serTx.Find(s.el))
 	}
 	var have []series
 	for _, s := range spans {
@@ -559,20 +580,21 @@ func chartSeries(b []byte, ed ChartEdit, res *ChartChange) ([]byte, error) {
 			s.el = serTx.ReplaceAllFunc(s.el, func(m []byte) []byte { return pointAt(m, name) })
 			s.name = name
 		}
+		s.el = alongside(s.el, s.value, ref)
 		s.el = serVal.ReplaceAllFunc(s.el, func(m []byte) []byte { return pointAt(m, ref) })
 		s.value = ref
 	}
 	for _, d := range ed.Drop {
 		found := false
 		for i := range have {
-			if shown := cachedText(serTx.Find(have[i].el)); strings.EqualFold(shown, d) && shown != "" || sameRef(have[i].value, d) || sameRef(have[i].name, d) || same(have[i].value, d) {
+			if n := shown(have[i]); strings.EqualFold(n, d) && n != "" || sameRef(have[i].value, d) || sameRef(have[i].name, d) || same(have[i].value, d) {
 				have[i].gone, found = true, true
 			}
 		}
 		if !found {
 			var names []string
 			for _, s := range have {
-				n := cachedText(serTx.Find(s.el))
+				n := shown(s)
 				if n == "" {
 					n = s.value
 				}
@@ -654,6 +676,7 @@ func chartSeries(b []byte, ed ChartEdit, res *ChartChange) ([]byte, error) {
 			el = slices.Concat(el[:t[0]], el[t[1]:])
 			res.Notes = append(res.Notes, "the series over "+v+" has no name: no cell is known to hold it")
 		}
+		el = alongside(el, m.value, v)
 		el = serVal.ReplaceAllFunc(el, func(t []byte) []byte { return pointAt(t, v) })
 		more = append(more, el...)
 	}
@@ -669,7 +692,7 @@ func chartSeries(b []byte, ed ChartEdit, res *ChartChange) ([]byte, error) {
 			out = append(out, more...)
 		}
 	}
-	out = append(out, b[at:]...)
+	out = dropEmptyGroups(append(out, b[at:]...))
 	if left+len(add) > 1 && len(spans) == 1 && !legendEl.Match(out) {
 		if end := plotEnd.FindIndex(out); end != nil {
 			c := prefixOf(out[plotStart.FindIndex(out)[0]:])
@@ -678,6 +701,73 @@ func chartSeries(b []byte, ed ChartEdit, res *ChartChange) ([]byte, error) {
 		}
 	}
 	return out, nil
+}
+
+// alongside gives a series' categories the lines its values are to have,
+// where they had the lines of the old ones.
+func alongside(el []byte, was, ref string) []byte {
+	_, w, ok1 := chartArea(was)
+	_, r, ok2 := chartArea(ref)
+	return serCat.ReplaceAllFunc(el, func(m []byte) []byte {
+		sheet, c, ok := chartArea(refIn(m))
+		switch {
+		case !ok || !ok1 || !ok2:
+			return m
+		case w.C1 == w.C2 && r.C1 == r.C2 && c.R1 == w.R1 && c.R2 == w.R2 && (r.R1 != w.R1 || r.R2 != w.R2):
+			c.R1, c.R2 = r.R1, r.R2
+		case w.R1 == w.R2 && r.R1 == r.R2 && c.C1 == w.C1 && c.C2 == w.C2 && (r.C1 != w.C1 || r.C2 != w.C2):
+			c.C1, c.C2 = r.C1, r.C2
+		default:
+			return m
+		}
+		return pointAt(m, ChartRef(sheet, c))
+	})
+}
+
+// dropEmptyGroups takes out the kinds of a chart (its line, of columns and a
+// line) left without a series, and the axes only they had.
+func dropEmptyGroups(b []byte) []byte {
+	gone, ids := false, map[string]bool{}
+	var pairs [][]string // the axes of each kind left
+	b = plotGroup.ReplaceAllFunc(b, func(g []byte) []byte {
+		if !serEl.Match(g) {
+			gone = true
+			return nil
+		}
+		var p []string
+		for _, m := range axisID.FindAllSubmatch(g, -1) {
+			p = append(p, string(m[1]))
+			ids[string(m[1])] = true
+		}
+		pairs = append(pairs, p)
+		return g
+	})
+	if !gone {
+		return b
+	}
+	return plotAxis.ReplaceAllFunc(b, func(ax []byte) []byte {
+		id := ""
+		if m := axisID.FindSubmatch(ax); m != nil {
+			id = string(m[1])
+		}
+		if !ids[id] {
+			return nil
+		}
+		return crossID.ReplaceAllFunc(ax, func(m []byte) []byte {
+			g := crossID.FindSubmatch(m)
+			if ids[string(g[2])] {
+				return m
+			}
+			for _, p := range pairs {
+				for _, other := range p {
+					if other != id && slices.Contains(p, id) {
+						return slices.Concat(g[1], []byte(other), g[3])
+					}
+				}
+			}
+			return m
+		})
+	})
 }
 
 func sameRef(a, b string) bool {

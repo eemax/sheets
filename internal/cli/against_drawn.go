@@ -146,6 +146,32 @@ func pairDrawn(before, after []xlsx.Feature, kept, used []bool, nowOf func(xlsx.
 			}
 		}
 	}
+	// A chart of several kinds (columns and a line) that lost all series of
+	// one, or gained another, is the one that was, at its place.
+	for i, f := range before {
+		home, ok := nowOf(f)
+		if kept[i] || !ok || !drawn(f) || f.Kind != xlsx.FeatureChart {
+			continue
+		}
+		at := placeKey(shift(home, f.Where))
+		for j, g := range after {
+			if !used[j] && drawn(g) && g.Kind == f.Kind && strings.EqualFold(g.Sheet, home) && placeKey(g.Where) == at && partOf(f.Type, g.Type) {
+				used[j], kept[i] = true, true
+				pair(i, j)
+				break
+			}
+		}
+	}
+}
+
+// partOf tells whether all kinds of one chart (column+line) are among the
+// other's.
+func partOf(a, b string) bool {
+	x, y := strings.Split(a, "+"), strings.Split(b, "+")
+	if len(x) > len(y) {
+		x, y = y, x
+	}
+	return a != "" && b != "" && !slices.ContainsFunc(x, func(k string) bool { return !slices.Contains(y, k) })
 }
 
 // leftOver tells of a drawing that no longer stands over its cells: the rows
