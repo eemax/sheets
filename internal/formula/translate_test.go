@@ -29,9 +29,13 @@ func TestExpandTables(t *testing.T) {
 		{"COUNTA(Sales[#All])", 1, 9, "Summary", "COUNTA(Data!$A$1:$D$6)", true, false},
 		{"ROWS(Sales)", 1, 9, "Summary", "ROWS(Data!$A$2:$D$5)", true, false},
 		{"VLOOKUP(\"North\",Sales[#Data],2,0)", 1, 9, "Summary", "VLOOKUP(\"North\",Data!$A$2:$D$5,2,0)", true, false},
-		{"[@Units]", 3, 9, "Data", "", false, false},             // outside the table: no table to mean
-		{"Sales[Units]*2", 1, 9, "Summary", "", false, false},    // a column in arithmetic: Excel spills it
-		{"[@Units]", 1, 2, "Data", "", false, false},             // the header row has no this-row data
+		{"[@Units]", 3, 9, "Data", "", false, false},          // outside the table: no table to mean
+		{"Sales[Units]*2", 1, 9, "Summary", "", false, false}, // a column in arithmetic: Excel spills it
+		{"[@Units]", 1, 2, "Data", "#VALUE!", true, false},    // the header row has no this-row data
+		{"Sales[@Units]*2", 9, 8, "Data", "#VALUE!*2", true, false},
+		{"Sales[[#This Row],[Units]]+A3", 3, 4, "Summary", "#VALUE!+A3", true, false}, // a row of its number, but on another sheet
+		{"SUM(Sales[@])", 6, 9, "Data", "SUM(#VALUE!)", true, false},                  // beside the totals
+		{"Sales[@Nope]", 9, 8, "Data", "", false, false},
 		{"SUM(Other[Units])", 1, 9, "Summary", "", false, false}, // no such table
 		{"SUM(Sales[Nope])", 1, 9, "Summary", "", false, false},
 		{"SUM(IF(Sales[Region]=A2,Sales[Units]*2,0))", 1, 9, "Summary", "SUM(IF(Data!$A$2:$A$5=A2,Data!$B$2:$B$5*2,0))", true, true}, // every cell, as the column

@@ -182,7 +182,8 @@ func TestAgainstCausesSortTable(t *testing.T) {
 	if got := causes(r)["Sum!A1"]; got != "input Data!B3" {
 		t.Errorf("Sum!A1 (=SUM(Sales[Units])): cause %q, want input Data!B3 (%+v)", got, r.Moved)
 	}
-	if code != 0 {
+	// 1: Sum!A2 asks for this row of the table from another sheet, #VALUE!.
+	if code != 1 || len(r.Unexplained)+len(r.Unknown) != 0 {
 		t.Errorf("exit %d", code)
 	}
 }

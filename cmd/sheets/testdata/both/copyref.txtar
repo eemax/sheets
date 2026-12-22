@@ -1,0 +1,97 @@
+# A formula that names an Excel table goes to a place outside the table as
+# desktop Excel copies it: its text as it was, but for the table's name written
+# out where it was implied. This row (@) of a table that has none there is
+# #VALUE!.
+fixture calccol.xlsx table_xlsxwriter.xlsx review.xlsx
+cp calccol.xlsx before.xlsx
+
+# Beside the table: in rows of it.
+exec sheets copy calccol.xlsx Data!F2:F4 Data!J2
+stdout '^copied Data!F2:F4 to Data!J2:J4$'
+! stdout '#VALUE!'
+exec sheets read calccol.xlsx Data!J2:J4 --formulas
+cmp stdout beside
+exec sheets read calccol.xlsx Data!J2:J4
+stdout '^2	10$'
+stdout '^3	26$'
+stdout '^4	36$'
+
+# Below it, and on another sheet.
+exec sheets copy calccol.xlsx Data!F2 Data!J9
+stdout '#VALUE! in J9, as in Excel: the formula asks for this row \(@\) of an Excel table that has no data in that row of sheet Data$'
+exec sheets copy calccol.xlsx Data!F2:F3 New!F2
+stdout '#VALUE! in F2, F3, as in Excel'
+exec sheets read calccol.xlsx New!F2:F3 --formulas
+stdout '^2	=SUM\(Sales\[\[#This Row\],\[Q1\]:\[Q4\]\]\)$'
+exec sheets read calccol.xlsx New!F2:F3
+stdout '^2	#VALUE!$'
+stdout '^3	#VALUE!$'
+
+# Columns do not shift, under a paste; plain references beside them do.
+exec sheets set calccol.xlsx Data!H8 '=SUM(Sales[[Q1]:[Q2]])+B2+$B$2+ROWS(Sales[#All])'
+exec sheets copy calccol.xlsx Data!H8 Data!I9
+exec sheets read calccol.xlsx Data!I9 --formulas
+stdout '=SUM\(Sales\[\[Q1\]:\[Q2\]\]\)\+C3\+\$B\$2\+ROWS\(Sales\[#All\]\)'
+
+# The rows without the header: cells like any other, still reading Sales.
+exec sheets copy calccol.xlsx Data!A2:F3 Data!M2
+exec sheets read calccol.xlsx Data!R2:R3 --formulas
+stdout '^3	=SUM\(Sales\[\[#This Row\],\[Q1\]:\[Q4\]\]\)$'
+
+# An edit then reaches the copies.
+exec sheets set calccol.xlsx Data!B2 11
+exec sheets read calccol.xlsx Data!J2:J9
+stdout '^2	20$'
+stdout '^9	#VALUE!$'
+exec sheets rows insert calccol.xlsx Data!1 -n 2
+exec sheets read calccol.xlsx Data!J4:J11
+stdout '^4	20$'
+stdout '^11	#VALUE!$'
+! exec sheets check calccol.xlsx
+stdout ' 0 missing, 0 stale'
+stdout ' 0 differ'
+
+# The whole table: Excel makes the copy another table, which its formulas name.
+cp before.xlsx calccol.xlsx
+! exec sheets copy calccol.xlsx Data!A1:F4 Data!A20
+stderr 'holds the whole of Excel table "Sales" \(A1:F4\), and its formulas name it \(F2 holds =SUM\(.*\)\): Excel makes the copy a table of its own, which sheets does not yet; copy the data rows without the header, or copy --values$'
+! exec sheets copy calccol.xlsx Data!A:F New!A1
+stderr 'holds the whole of Excel table "Sales"'
+exec sheets copy calccol.xlsx Data!A1:F4 Data!A20 --values
+
+# By a script.
+cp before.xlsx calccol.xlsx
+exec sheets script calccol.xlsx copy.js
+exec sheets read calccol.xlsx Data!J3 --formulas
+stdout '=SUM\(Sales\[\[#This Row\],\[Q1\]:\[Q4\]\]\)'
+
+# A formula stored without the table's name (as XlsxWriter writes them) gets it
+# outside the table, in another table too, and stays as it is within it.
+exec sheets copy table_xlsxwriter.xlsx S!E4 S!J5
+exec sheets read table_xlsxwriter.xlsx S!J5 --formulas
+stdout '=T\[\[#This Row\],Qty\]\*T\[\[#This Row\],Price\]'
+exec sheets read table_xlsxwriter.xlsx S!J5
+stdout '12'
+exec sheets copy table_xlsxwriter.xlsx S!E4 S!E5
+exec sheets read table_xlsxwriter.xlsx S!E5 --formulas
+stdout '=\[\[#This Row\],Qty\]\*\[\[#This Row\],Price\]'
+
+# Into another table, the first is still the one named.
+exec sheets set review.xlsx Arr!C2 '=[@Units]*2'
+exec sheets copy review.xlsx Arr!C2 Side!B3
+exec sheets read review.xlsx Side!B3 --formulas
+stdout '=Arr_T\[\[#This Row\],\[Units\]\]\*2'
+exec sheets read review.xlsx Side!B3
+stdout '#VALUE!'
+
+-- beside --
+Data!J2:J4
+	J
+2	=SUM(Sales[[#This Row],[Q1]:[Q4]])
+3	=SUM(Sales[[#This Row],[Q1]:[Q4]])
+4	=SUBTOTAL(109,Sales[Total])
+-- copy.js --
+function main(workbook) {
+  const s = workbook.getWorksheet("Data");
+  s.getRange("J3").copyFrom("F2");
+}
