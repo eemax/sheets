@@ -1260,9 +1260,9 @@ func (rc *reach) check(after *grid.Workbook, sheets map[string]bool, order []str
 		if g.disturbed && !g.gone {
 			mark(g.sheet, [2]int{g.rg.R1, g.rg.C1})
 		}
-		// One with no room to spill gets some when lines or cells put in move
+		// One with no room to spill gets some when lines or cells put in on its sheet move
 		// what stood in its way.
-		if s := rc.before.Sheet(g.sheet); g.dynamic && !g.gone && len(rc.xforms) > 0 && s != nil {
+		if s := rc.before.Sheet(g.sheet); g.dynamic && !g.gone && s != nil && slices.ContainsFunc(rc.xforms, func(x xform) bool { return x.sheet == g.sheet }) {
 			if c := s.Get(g.was.R1, g.was.C1); c.Kind == grid.Error && c.Text == "#SPILL!" {
 				mark(g.sheet, [2]int{g.rg.R1, g.rg.C1})
 			}
