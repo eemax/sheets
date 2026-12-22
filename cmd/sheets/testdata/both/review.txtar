@@ -19,7 +19,7 @@ stdout '\$#,##0\.00'
 # rows above, like any other.
 cp review.xlsx t.xlsx
 exec sheets clear t.xlsx Bare!A8:A11
-exec sheets set t.xlsx Bare!A8 9 Bare!B8 90
+exec sheets set t.xlsx Bare!A8 46008 Bare!B8 90
 ! stdout '^formats:'
 exec sheets style t.xlsx Bare!A8 --show
 stdout 'yyyy-mm-dd'

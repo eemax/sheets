@@ -981,7 +981,7 @@ def review_book():
     ws.append(["Day", "Cost"])
     ws.column_dimensions["A"].number_format = "0.00"
     for r in range(2, 8):
-        ws.append([r, r * 10])
+        ws.append([46000 + r, r * 10])
         ws.cell(r, 1).number_format = "yyyy-mm-dd"
     for r in range(8, 12):
         ws.cell(r, 1, "to clear")
