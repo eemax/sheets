@@ -192,14 +192,15 @@ func jsonOutput(b []byte) json.RawMessage {
 // printed.
 func (a *app) runStep(file string, st step) ([]byte, error) {
 	var out bytes.Buffer
-	in := &app{stdin: bytes.NewReader(st.input), stdout: &out, stderr: &out, json: a.json, batch: true, session: a.session}
+	data := &heard{r: bytes.NewReader(st.input)}
+	in := &app{stdin: data, stdout: &out, stderr: &out, json: a.json, batch: true, session: a.session}
 	defer func() { a.filled = append(a.filled, in.filled...) }()
 	if st.from != "" {
-		data, err := os.ReadFile(st.from)
+		b, err := os.ReadFile(st.from)
 		if err != nil {
 			return nil, err
 		}
-		in.stdin = bytes.NewReader(data)
+		data.r = bytes.NewReader(b)
 	}
 	root := in.root()
 	in.json = a.json // root() bound the flag, at its default
@@ -229,6 +230,13 @@ func (a *app) runStep(file string, st step) ([]byte, error) {
 	root.SetOut(&out)
 	root.SetErr(&out)
 	err = root.Execute()
+	if (err == nil || err == errSilent) && !data.read && (st.input != nil || st.from != "") {
+		mark := "<<"
+		if st.from != "" {
+			mark = "< " + st.from
+		}
+		return out.Bytes(), fmt.Errorf("the data given with %s was not used: only write reads it, and not beside -i", mark)
+	}
 	return out.Bytes(), err
 }
 

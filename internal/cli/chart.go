@@ -1,8 +1,10 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -76,6 +78,9 @@ columns in different units on one axis.`,
 				return err
 			}
 			defer ed.Close()
+			if cmd.Flags().Changed("title") && strings.TrimSpace(title) == "" {
+				return errors.New("--title is empty: every chart has a title; leave the flag out for the columns' names")
+			}
 			spec, res, err := chartSpec(ed.Workbook(), args[1], x, y, typ, stacked, title, at, size)
 			if err != nil {
 				return err
@@ -287,6 +292,9 @@ func chartSpec(wb *grid.Workbook, source, x string, y []string, typ string, stac
 			if !numeric(t.Columns[i]) {
 				return spec, nil, fmt.Errorf("--y %s holds %s, not numbers", t.Columns[i].Name, t.Columns[i].Kind)
 			}
+			if slices.Contains(ys, i) {
+				return spec, nil, fmt.Errorf("--y names %s twice: a series drawn over itself does not show", t.Columns[i].Name)
+			}
 			ys = append(ys, i)
 		}
 	} else {
@@ -375,6 +383,9 @@ func chartSpec(wb *grid.Workbook, source, x string, y []string, typ string, stac
 				return spec, nil, fmt.Errorf("--at %s: sheet %q not found", at, r.Sheet)
 			}
 			placeSheet = ps.Name
+		}
+		if r.Range.Rows() > 1 || r.Range.Cols() > 1 {
+			return spec, nil, fmt.Errorf("--at %s: give one cell, the chart's top left (%s); --size sets how large it is", at, grid.CellName(r.Range.R1, r.Range.C1))
 		}
 		anchor = r.Range.String()
 	} else {

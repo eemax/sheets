@@ -36,8 +36,20 @@ func (c ValidationRule) dataValidation(r grid.Range) (*excelize.DataValidation, 
 	switch kind {
 	case "list":
 		items := rest
-		if len(items) == 1 && strings.Contains(items[0], ",") {
-			items = strings.Split(items[0], ",")
+		if len(rest) != 1 || !strings.HasPrefix(rest[0], "=") {
+			// Split at every comma, as Excel does: "North, South" typed
+			// without quotes comes as two words, the first with its comma.
+			items = nil
+			for _, it := range strings.Split(strings.Join(rest, ","), ",") {
+				if it = strings.TrimSpace(it); it != "" {
+					items = append(items, it)
+				}
+			}
+		}
+		for _, it := range items {
+			if len(items) > 1 && strings.HasPrefix(it, "=") {
+				return nil, fmt.Errorf("list: %s is a formula among choices: give the choices, or one range that holds them", it)
+			}
 		}
 		if len(items) == 0 {
 			return nil, fmt.Errorf("list: give the choices (list North,South,East) or where they are (list =Lists!$A$2:$A$9)")
@@ -51,7 +63,6 @@ func (c ValidationRule) dataValidation(r grid.Range) (*excelize.DataValidation, 
 			break
 		}
 		for i, it := range items {
-			items[i] = strings.TrimSpace(it)
 			if strings.Contains(items[i], `"`) {
 				return nil, fmt.Errorf("list: choice %q holds a double quote, which a list cannot; put the choices in cells and give their range", it)
 			}
@@ -85,6 +96,9 @@ func (c ValidationRule) dataValidation(r grid.Range) (*excelize.DataValidation, 
 	case "any":
 		if c.Prompt == "" {
 			return nil, fmt.Errorf("any accepts every value; it only makes sense with --prompt")
+		}
+		if c.Message != "" || c.Warn || c.NoBlank {
+			return nil, fmt.Errorf("any accepts every value, so there is nothing to refuse or warn of: leave out --error, --warn and --no-blank")
 		}
 	default:
 		return nil, fmt.Errorf("%q is not a rule: give one of %s", ws[0], validateHelp)

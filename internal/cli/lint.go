@@ -43,6 +43,12 @@ is stricter, --fail-on never only reports.`,
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if rules {
+				if len(args) > 0 {
+					return fmt.Errorf("--rules lists the checks and runs none: leave it out to check %s", args[0])
+				}
+				if err := idle(cmd, "with --rules, which checks no file", "sheet", "fail-on"); err != nil {
+					return err
+				}
 				tw := tabwriter.NewWriter(a.stdout, 0, 0, 2, ' ', 0)
 				for _, r := range lint.Rules {
 					fmt.Fprintf(tw, "%s\t%s\t%s\n", r.Name, r.Severity, r.What)

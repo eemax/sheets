@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/eemax/sheets/internal/analyze"
@@ -103,7 +105,7 @@ its result cannot be cleared alone. An Excel table keeps its header row.`,
 
 // destination reads where a copy or move goes: a cell or range, on the
 // source's sheet unless it names another (created when missing).
-func destination(ed book.Editor, fromSheet, ref string) (string, grid.Range, bool, error) {
+func destination(ed book.Editor, fromSheet string, src grid.Range, ref string) (string, grid.Range, bool, error) {
 	wb := ed.Workbook()
 	p, err := grid.ParseRef(ref, func(n string) bool { return wb.Sheet(n) != nil })
 	if err != nil {
@@ -112,10 +114,11 @@ func destination(ed book.Editor, fromSheet, ref string) (string, grid.Range, boo
 	if p.Range == nil {
 		return "", grid.Range{}, false, fmt.Errorf("%q: give the cell to go to, like Sheet!B2", ref)
 	}
-	if p.Range.R2 == grid.MaxRows || p.Range.C2 == grid.MaxCols {
-		r := *p.Range
-		r.R2, r.C2 = min(r.R2, r.R1), min(r.C2, r.C1)
-		p.Range = &r
+	// Whole rows or columns take whole ones, and at their full size; for a
+	// part of them, which of their cells is meant is not said.
+	if down, across := p.Range.R2 == grid.MaxRows, p.Range.C2 == grid.MaxCols; down && src.R2 < grid.MaxRows || across && src.C2 < grid.MaxCols {
+		return "", grid.Range{}, false, fmt.Errorf("%s is whole %s, and %s is not: give the cell to go to (%s), or a range to fill",
+			ref, map[bool]string{true: "columns", false: "rows"}[down], src, grid.CellName(p.Range.R1, p.Range.C1))
 	}
 	sheet := p.Sheet
 	if sheet == "" {
@@ -157,13 +160,9 @@ is added. ` + strings.Replace(targetHelp, "The target is", "<from> is", 1),
 			if src != nil {
 				r = *src
 			}
-			to, at, created, err := destination(ed, from, args[2])
+			to, at, created, err := destination(ed, from, r, args[2])
 			if err != nil {
 				return err
-			}
-			if p, err := grid.ParseRef(args[2], func(n string) bool { return ed.Workbook().Sheet(n) != nil }); err == nil &&
-				(r.C2 == grid.MaxCols && p.Range.C2 == grid.MaxCols || r.R2 == grid.MaxRows && p.Range.R2 == grid.MaxRows) {
-				at = *p.Range // whole rows onto whole rows fill them all, as in Excel
 			}
 			res, err := ed.CopyRange(from, r, to, at, book.CopyOptions{Values: values, Formats: format})
 			if err != nil {
@@ -216,9 +215,15 @@ sheets rows/cols insert and delete; to reorder rows, sheets sort.`,
 			if src != nil {
 				r = *src
 			}
-			to, at, created, err := destination(ed, from, args[2])
+			to, at, created, err := destination(ed, from, r, args[2])
 			if err != nil {
 				return err
+			}
+			if down, across := at.R2 == grid.MaxRows, at.C2 == grid.MaxCols; down || across {
+				if down && at.Cols() != r.Cols() || across && at.Rows() != r.Rows() {
+					return fmt.Errorf("%s is not as many %s as %s: give the first cell to move to (%s)", args[2], map[bool]string{true: "columns", false: "rows"}[down], args[1], grid.CellName(at.R1, at.C1))
+				}
+				at.R2, at.C2 = at.R1, at.C1
 			}
 			res, err := ed.MoveRange(from, r, to, at)
 			if err != nil {
@@ -312,6 +317,9 @@ rows are listed, since they now read whatever row is there.`,
 				}
 				if err != nil {
 					return err
+				}
+				if slices.ContainsFunc(keys, func(k book.SortKey) bool { return k.Col == col && k.Desc != desc }) {
+					return fmt.Errorf("%q: column %s is given already, the other way round, and would sort by that alone; give each column once", k, grid.ColName(col))
 				}
 				keys = append(keys, book.SortKey{Col: col, Desc: desc})
 				by = append(by, label+map[bool]string{true: " descending", false: ""}[desc])
@@ -488,6 +496,9 @@ replaces in formula text instead (=SUM(B2:B9)).
   sheets replace book.xlsx 'Sheet1!' 'Data!' --formulas`,
 		Args: cobra.RangeArgs(3, 4),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := atLeast(cmd, 0, "limit"); err != nil {
+				return err
+			}
 			fn, err := replacer(args[1], args[2], useRegex, exact, caseSens)
 			if err != nil {
 				return err
@@ -577,6 +588,25 @@ func numberedGroups(s string) string {
 	return b.String()
 }
 
+// unknownGroup finds a group a replacement names and the expression lacks,
+// which Go replaces with nothing. The replacement names groups as ${1};
+// a bare $name is Go's too.
+func unknownGroup(re *regexp.Regexp, with string) string {
+	for _, m := range groupRef.FindAllStringSubmatch(with, -1) {
+		name := m[1] + m[2]
+		if name == "" { // $$
+			continue
+		}
+		if n, err := strconv.Atoi(name); err == nil && n <= re.NumSubexp() || err != nil && re.SubexpIndex(name) >= 0 {
+			continue
+		}
+		return name
+	}
+	return ""
+}
+
+var groupRef = regexp.MustCompile(`\$(?:\$|\{(\w+)\}|(\w+))`)
+
 // replacer builds the function replace runs over each value.
 func replacer(find, with string, useRegex, exact, caseSens bool) (func(string) (string, bool), error) {
 	if find == "" {
@@ -588,12 +618,16 @@ func replacer(find, with string, useRegex, exact, caseSens bool) (func(string) (
 		with = strings.ReplaceAll(with, "$", "$$")
 	} else {
 		// Checked as given, so an error shows the pattern as written.
-		if _, err := regexp.Compile(find); err != nil {
+		re, err := regexp.Compile(find)
+		if err != nil {
 			return nil, fmt.Errorf("--regex %q: %v", find, err)
 		}
 		// $1 is group 1 whatever follows, as in most tools; Go alone would
 		// read $1TH as a group named 1TH.
 		with = numberedGroups(with)
+		if g := unknownGroup(re, with); g != "" {
+			return nil, fmt.Errorf("<with> uses $%s, and --regex %q has no such group (%s): put parentheses around the part meant, or write $$ for a dollar sign", g, find, plural(re.NumSubexp(), "group"))
+		}
 	}
 	if exact {
 		pattern = "^(?:" + pattern + ")$"

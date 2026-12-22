@@ -28,6 +28,12 @@ func TestShift(t *testing.T) {
 		{"A1*1E5", 1, 0, "A2*1E5"},
 		{"A1-1", -1, 0, "#REF!-1"},
 		{"TaxRate*A1", 1, 0, "TaxRate*A2"},
+		// A range with an end off the sheet is one #REF!, as in Excel.
+		{"SUM(B2:C4)", 0, -1, "SUM(A2:B4)"},
+		{"SUM(B2:C4)+B9", 0, -2, "SUM(#REF!)+#REF!"},
+		{"SUM(IF(B2:B4>1,$B2:B4))", 0, -2, "SUM(IF(#REF!>1,#REF!))"},
+		{"SUM(B:C)*SUM(2:3)", -2, -2, "SUM(#REF!)*SUM(#REF!)"},
+		{"SUM(A1048570:A1048576)", 1, 0, "SUM(#REF!)"},
 	}
 	for _, tt := range tests {
 		if got := Shift(tt.f, tt.dr, tt.dc); got != tt.want {
@@ -141,6 +147,7 @@ func TestInsertLines(t *testing.T) {
 		{"B4", "Other", "B4"},
 		{"SUM(3:4)", "Data", "SUM(5:6)"},
 		{"LET(x,B4,x*2)", "Data", "LET(x,B6,x*2)"},
+		{"SUM(B1:B1048576)", "Data", "SUM(#REF!)"},
 	}
 	for _, tt := range tests {
 		if got := InsertLines(tt.f, tt.home, "Data", false, 3, 2); got != tt.want {

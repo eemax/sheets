@@ -220,6 +220,9 @@ func mentioned(q, name string) bool {
 // Run executes one SQL statement against the tables. At most limit rows are
 // returned (all when limit <= 0); More counts the rest.
 func Run(wb *grid.Workbook, tables []*Table, q string, limit int) (*Result, error) {
+	if several(q) {
+		return nil, errors.New("the SQL holds more than one statement, and only one result can be given: run them one by one, or join them (WITH ..., UNION ALL)")
+	}
 	db, err := sql.Open("sqlite", ":memory:")
 	if err != nil {
 		return nil, err
@@ -267,6 +270,40 @@ func Run(wb *grid.Workbook, tables []*Table, q string, limit int) (*Result, erro
 		return nil, explain(err, q, tables)
 	}
 	return res, nil
+}
+
+// several tells whether SQL holds more than one statement: something after
+// a semicolon that is no comment, the semicolon being in no quotes.
+func several(q string) bool {
+	ended := false
+	for i := 0; i < len(q); i++ {
+		end := ""
+		switch c := q[i]; {
+		case strings.HasPrefix(q[i:], "--"):
+			end = "\n"
+		case strings.HasPrefix(q[i:], "/*"):
+			end = "*/"
+		case c == ';':
+			ended = true
+			continue
+		case strings.IndexByte(" \t\r\n", c) >= 0:
+			continue
+		case ended:
+			return true
+		case c == '\'' || c == '"' || c == '`':
+			end = string(c) // a doubled quote ends one and opens the next
+		case c == '[':
+			end = "]"
+		default:
+			continue
+		}
+		n := strings.Index(q[min(i+len(end), len(q)):], end)
+		if n < 0 {
+			return false
+		}
+		i += len(end) + n + len(end) - 1
+	}
+	return false
 }
 
 func load(db *sql.DB, wb *grid.Workbook, t *Table) error {

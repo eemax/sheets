@@ -1,0 +1,159 @@
+# What a command is given and cannot use it refuses, saying why.
+exec sheets write b.xlsx Sales!A1 -i in.tsv --from tsv
+cp b.xlsx old.xlsx
+
+# Data for a command that reads none, or beside -i.
+! exec sheets do b.xlsx -f heredoc.txt
+stderr 'the data given with << was not used'
+! exec sheets do b.xlsx 'note Sales!A2 hi < two.csv'
+stderr 'the data given with < two.csv was not used'
+! exec sheets do b.xlsx 'write Sales!A9 -i two.csv < two.csv'
+stderr 'not beside -i'
+exec sheets do b.xlsx 'write Sales!A9 < two.csv'
+exec sheets undo b.xlsx
+
+# query
+! exec sheets query b.xlsx 'SELECT 1' --schema
+stderr '--schema lists the tables and runs no SQL'
+! exec sheets query b.xlsx --into New
+stderr '--into does nothing without SQL'
+! exec sheets query b.xlsx 'SELECT 1' --into New -n 3 --format csv
+stderr '--limit and --format do nothing with --into'
+! exec sheets query b.xlsx 'SELECT 1; SELECT 2'
+stderr 'more than one statement'
+exec sheets query b.xlsx 'SELECT '';'' AS "a;b" /* ; */ ; -- done'
+stdout 'a;b'
+! exec sheets query b.xlsx 'SELECT 1' --table 'Z=Sales!A1:B3' --table 'z=Sales!A1:C3'
+stderr 'given twice'
+! exec sheets --json query b.xlsx 'SELECT 1' --format csv
+stderr 'ask for two forms'
+
+# Reading
+! exec sheets --json read b.xlsx Sales --format csv
+stderr 'ask for two forms'
+! exec sheets read b.xlsx Sales --full --width 3
+stderr '--width does nothing with --full'
+! exec sheets read b.xlsx Sales --format tsv --width 3
+stderr '--width does nothing here'
+! exec sheets read b.xlsx Sales -n -4
+stderr '--limit -4: give 0 or more'
+exec sheets --json do b.xlsx 'read Sales --format csv'
+! exec sheets find b.xlsx ''
+stderr '<text> is empty'
+! exec sheets peek b.xlsx --sample -1
+! exec sheets diff b.xlsx old.xlsx --since 2
+stderr '--since does nothing with two files'
+! exec sheets diff b.xlsx --since 0
+stderr 'give 1 or more'
+! exec sheets lint b.xlsx --rules
+stderr 'leave it out to check b.xlsx'
+! exec sheets lint --rules --sheet Sales
+stderr '--sheet does nothing with --rules'
+exec sheets lint --rules
+
+# Writing other files
+! exec sheets convert two.csv x.xlsx --sheet Foo
+stderr '--sheet does nothing here'
+! exec sheets render b.xlsx Sales -o r.html --format png
+stderr 'the drawing is png'
+! exec sheets render b.xlsx Sales -o r.jpg
+! exec sheets render b.xlsx Sales -o r.html --scale 3
+stderr '--scale does nothing with an HTML page'
+exec sheets render b.xlsx Sales -o r.png --dry-run
+stdout 'would draw Sales to r.png; nothing was written'
+! exists r.png r.html r.jpg
+! exec sheets check b.xlsx --against old.xlsx --receipt r.md --dry-run
+stderr '--dry-run writes none'
+! exists r.md
+
+# Flags that go with something else
+! exec sheets fmt b.xlsx --list-presets
+stderr 'leave it out to format b.xlsx'
+! exec sheets fmt b.xlsx --as Units=percent:€
+stderr 'only currency takes a symbol'
+! exec sheets note b.xlsx Sales!A2 '' --author Ann
+stderr '--author does nothing with empty text'
+! exec sheets link b.xlsx Sales!A2 '' --tip x
+stderr '--tip does nothing with an empty address'
+! exec sheets undo b.xlsx --list --force
+stderr '--force does nothing with --list'
+! exec sheets style b.xlsx Sales!A1 --list --show
+stderr '--list and --show do different things'
+! exec sheets style b.xlsx Sales!A1 --unrecord 1
+stderr 'leave out "Sales!A1"'
+! exec sheets cond b.xlsx Sales --list --clear
+stderr '--list and --clear do different things'
+! exec sheets validate b.xlsx Sales --clear --warn
+stderr '--warn does nothing with --list or --clear'
+! exec sheets sheet add b.xlsx New --before Sales --after Sales
+stderr 'two places'
+! exec sheets sheet move b.xlsx Sales --before sales
+stderr 'before or after itself'
+! exec sheets chart add b.xlsx Sales --y Units --at Sales!H2:K9
+stderr 'give one cell, the chart''s top left \(H2\)'
+! exec sheets chart add b.xlsx Sales --y Units --type pie --stacked
+stderr 'stacks nothing'
+! exec sheets chart add b.xlsx Sales --y Units,Units
+stderr 'names Units twice'
+! exec sheets replace b.xlsx 'n(o)' '$2' --regex
+stderr 'uses \$2'
+exec sheets replace b.xlsx 'n(o)' '$1$$' --regex
+stdout 'North → o\$rth'
+
+# CSV files hold no formatting
+! exec sheets clear two.csv A1 --format
+stderr 'holds values only'
+! exec sheets copy two.csv A1 C1 --format
+stderr 'holds values only'
+
+# Scripts
+! exec sheets script b.xlsx -e 'workbook.getWorksheet("Sales")' --arg 1
+stderr 'it defines none'
+exec sheets script b.xlsx -e 'const w = workbook.getWorksheet("Sales"); w.copy("Beginning"); w.copy("After", w); w.copy("End").activate(); console.log(workbook.getWorksheets().map(x => x.getName()).join("|"), workbook.getActiveWorksheet().getName())'
+stdout '^Sales \(2\)\|Sales\|Sales \(3\)\|Sales \(4\) Sales \(4\)$'
+exec sheets view b.xlsx 'Sales (4)'
+stdout 'active'
+! exec sheets script b.xlsx -e 'workbook.getWorksheet("Sales").copy("Before")'
+stderr 'give the worksheet to place the copy before'
+exec sheets script b.xlsx -e 'const w = workbook.getWorksheet("Sales"); w.getRange("A1").getFormat().getFont().setBold(true); w.getRange("F1").copyFrom("A1:B2", ExcelScript.RangeCopyType.formulas)'
+exec sheets style b.xlsx Sales!F1 --show
+stdout 'no style'
+exec sheets script b.xlsx -e 'workbook.getWorksheet("Sales").getRange("H1:H2").setHyperlink({address: "https://a.example", textToDisplay: "x"})'
+exec sheets link b.xlsx Sales --list
+stdout 'Sales!H1\tx'
+stdout 'Sales!H2\tx'
+! exec sheets script b.xlsx -e 'workbook.getWorksheet("Sales").getRange("H1").setHyperlink({url: "https://a.example"})'
+stderr 'there is no url to give'
+exec sheets script old.xlsx -e 'workbook.getTable("Sales").getSort().apply([{key: 1}], false, "PinYin")'
+exec sheets read old.xlsx Sales!A2:B4
+stdout '^2\tEast\t2$'
+! exec sheets script old.xlsx -e 'workbook.getTable("Sales").getSort().apply([{key: 1}], true)'
+stderr 'without regard to case'
+! exec sheets script old.xlsx -e 'workbook.getTable("Sales").getSort().apply([{key: "Units"}])'
+stderr 'key is Units: give a whole number'
+! exec sheets script old.xlsx -e 'workbook.getTable("Sales").getSort().apply([{key: 1, sortOn: "CellColor"}])'
+stderr 'not by colours'
+! exec sheets script old.xlsx -e 'workbook.getTable("Sales").deleteRowsAt(0, 0)'
+stderr 'give a count of 1 or more'
+! exec sheets script old.xlsx -e 'workbook.getWorksheet("Sales").setVisibility("VeryHidden")'
+stderr 'Visible or Hidden'
+! exec sheets script old.xlsx -e 'workbook.getWorksheet("Sales").getRange("A1").getFormat().getFont().setUnderline("Double")'
+stderr 'Single underline'
+exec sheets script old.xlsx -e 'const f = workbook.getWorksheet("Sales").getRange("A1:B2").getFormat(); f.autofitRows(); const b = f.getRangeBorder("InsideVertical"); b.setStyle("DashDot")'
+stdout 'autofitRows did nothing'
+exec sheets style old.xlsx Sales!A1:B2 --show
+stdout 'A1:A2 +border=right:dashDot:#000000$'
+! exec sheets script old.xlsx -e 'workbook.addWorksheet("X"); workbook.getWorksheet("Sales").getAutoFilter().apply(workbook.getWorksheet("X").getRange("A1:B3"))'
+stderr 'on another sheet'
+
+-- heredoc.txt --
+set Sales!A9 5 <<END
+foo
+END
+-- in.tsv --
+Region	Units	Price
+North	5	2.5
+South	7	3
+East	2	4
+-- two.csv --
+1,2

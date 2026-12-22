@@ -52,6 +52,12 @@ Types: integer, decimal, currency[:symbol], percent, date, datetime, time, text.
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if list {
+				if len(args) > 0 {
+					return fmt.Errorf("--list-presets lists the presets and formats nothing: leave it out to format %s", args[0])
+				}
+				if err := idle(cmd, "with --list-presets, which formats nothing", "preset", "check", "sheet", "as", "reset"); err != nil {
+					return err
+				}
 				for _, p := range style.Presets {
 					a.printf("%s\t%s\n", p.Name, p.Description)
 				}
@@ -154,6 +160,9 @@ func parseOverride(s string) (book.Override, error) {
 	k, ok := grid.ParseFormatKind(kind)
 	if !ok || k == grid.General {
 		return o, fmt.Errorf("--as %q: unknown type %q (integer, decimal, currency[:symbol], percent, date, datetime, time, text)", s, kind)
+	}
+	if sym != "" && k != grid.Currency {
+		return o, fmt.Errorf("--as %q: only currency takes a symbol, like currency:€", s)
 	}
 	o.Format = grid.Format{Kind: k, Symbol: sym}
 	return o, nil

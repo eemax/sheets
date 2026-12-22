@@ -49,6 +49,22 @@ Values are shown plainly: ISO dates, percentages with %, numbers without
 thousands separators. --formulas shows formulas instead of their values.`,
 		Args: cobra.RangeArgs(1, 2),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := a.jsonForm(cmd, o.format); err != nil {
+				return err
+			}
+			if err := atLeast(cmd, 0, "limit", "max-cols", "width"); err != nil {
+				return err
+			}
+			if o.full {
+				if err := idle(cmd, "with --full, which cuts nothing", "width"); err != nil {
+					return err
+				}
+			}
+			if o.format != "grid" || a.json && !a.batch {
+				if err := idle(cmd, "here: only the grid cuts values, the other forms give them whole", "width"); err != nil {
+					return err
+				}
+			}
 			wb, err := open(args[0])
 			if err != nil {
 				return err

@@ -34,7 +34,7 @@ type Look struct {
 
 // A Border sets the lines of some sides of each cell.
 type Border struct {
-	Sides string // all, outline, inner, top, bottom, left, right, none
+	Sides string // all, outline, inner, horizontal and vertical (inner lines one way), top, bottom, left, right, none
 	Style int    // excelize line style; 0 removes the line
 	Color string // RRGGBB
 }
@@ -241,6 +241,50 @@ func ParseLook(ws []string) (Look, error) {
 	return l, nil
 }
 
+// CheckLook refuses properties of which some would do nothing: one given
+// twice, or decimals where the format shows none. It is for properties as
+// typed; ones a file recorded are taken as they are.
+func CheckLook(ws []string) error {
+	seen := map[string]string{}
+	kind, decimals := "", ""
+	for _, w := range ws {
+		key, val, _ := strings.Cut(strings.ToLower(strings.TrimSpace(w)), "=")
+		if _, flag := lookFlags[key]; flag {
+			key = strings.TrimPrefix(strings.TrimPrefix(key, "no"), "un")
+			if key == "derline" { // underline itself
+				key = "underline"
+			}
+		}
+		switch key {
+		case "border":
+			sides, _, styled := strings.Cut(val, ":")
+			for _, side := range strings.Split(sides, "+") {
+				if side == "none" && (styled || sides != "none") {
+					return fmt.Errorf("%s: none takes every line away, so nothing goes with it; the sides are top, bottom, left, right, all, outline and inner, and one line is taken away with its style, like border=top:none", w)
+				}
+			}
+			key += "=" + sides
+		case "format":
+			kind, _, _ = strings.Cut(val, ":")
+		case "decimals":
+			decimals = val
+		}
+		if was, ok := seen[key]; ok {
+			return fmt.Errorf("%s and %s set the same thing: give one", was, w)
+		}
+		seen[key] = w
+	}
+	if k, ok := grid.ParseFormatKind(kind); ok && decimals != "" && strings.Trim(decimals, "0") != "" {
+		switch k {
+		case grid.Integer:
+			return fmt.Errorf("format=%s shows no decimals, so decimals=%s does nothing: use format=decimal", kind, decimals)
+		case grid.Date, grid.DateTime, grid.TextFmt:
+			return fmt.Errorf("format=%s has no decimals: leave out decimals=%s", kind, decimals)
+		}
+	}
+	return nil
+}
+
 const (
 	lookHelp = "bold, italic, underline, strike, wrap, merge, unmerge, reset, or font=, size=, color=, fill=, format=, decimals=, align=, valign=, indent=, rotate=, border=, width=, height="
 	kindHelp = "integer, decimal, currency[:symbol], percent, date, datetime, time, text, general"
@@ -298,7 +342,8 @@ func parseVAlign(v string) (string, error) {
 	return "", fmt.Errorf("valign=%s: expected top, middle or bottom", v)
 }
 
-var borderStyles = map[string]int{"none": 0, "thin": 1, "medium": 2, "dashed": 3, "dotted": 4, "thick": 5, "double": 6, "hair": 7}
+var borderStyles = map[string]int{"none": 0, "thin": 1, "medium": 2, "dashed": 3, "dotted": 4, "thick": 5, "double": 6, "hair": 7,
+	"mediumdashed": 8, "dashdot": 9, "mediumdashdot": 10, "dashdotdot": 11, "mediumdashdotdot": 12, "slantdashdot": 13}
 
 // parseBorders reads SIDES[:STYLE][:COLOR], sides joined with +
 // (top+bottom), style thin by default, colour black.
@@ -311,7 +356,7 @@ func parseBorders(v string) ([]Border, error) {
 	if len(parts) > 1 {
 		s, ok := borderStyles[strings.ToLower(parts[1])]
 		if !ok {
-			return nil, fmt.Errorf("border=%s: line style %q is not one of thin, medium, thick, double, dashed, dotted, hair, none", v, parts[1])
+			return nil, fmt.Errorf("border=%s: line style %q is not one of thin, medium, thick, double, dashed, dotted, dashdot, dashdotdot, slantdashdot, mediumdashed, mediumdashdot, mediumdashdotdot, hair, none", v, parts[1])
 		}
 		b.Style = s
 	}
@@ -328,11 +373,11 @@ func parseBorders(v string) ([]Border, error) {
 		case "none":
 			b.Style = 0
 			side = "all"
-		case "all", "outline", "inner", "top", "bottom", "left", "right":
+		case "all", "outline", "inner", "horizontal", "vertical", "top", "bottom", "left", "right":
 		case "box":
 			side = "outline"
 		default:
-			return nil, fmt.Errorf("border=%s: side %q is not one of all, outline, inner, top, bottom, left, right, none", v, side)
+			return nil, fmt.Errorf("border=%s: side %q is not one of all, outline, inner, horizontal, vertical, top, bottom, left, right, none", v, side)
 		}
 		x := b
 		x.Sides = side

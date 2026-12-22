@@ -287,6 +287,7 @@ func (e *Editor) put(sheet string, row, col int, h *taken, text string, what pas
 		case text != "" && h.array:
 			t, ref := excelize.STCellFormulaTypeArray, cell
 			if err = e.f.SetCellFormula(sheet, cell, formula.ToFile(text), excelize.FormulaOpts{Type: &t, Ref: &ref}); err == nil {
+				e.patches.markCell(sheet, cell, false)
 				e.legacyArrays()[keyOf(sheet, row, col)] = grid.Range{R1: row, C1: col, R2: row, C2: col}
 			}
 		case text != "":
@@ -841,8 +842,9 @@ func dest(src, at grid.Range) ([]grid.Range, error) {
 
 // CopyOptions say what a copy takes.
 type CopyOptions struct {
-	Values  bool // values only: a formula gives its result; the target keeps its formats
-	Formats bool // formats only
+	Values   bool // values only: a formula gives its result; the target keeps its formats
+	Formats  bool // formats only
+	Formulas bool // values and formulas, without formats
 }
 
 // CopyRange copies cells as Excel's copy and paste does: values and
@@ -879,6 +881,8 @@ func (e *Editor) CopyRange(from string, src grid.Range, to string, at grid.Range
 		what = pasteWhat{contents: true, numFmt: true}
 	case o.Formats:
 		what = pasteWhat{formats: true}
+	case o.Formulas:
+		what = pasteWhat{contents: true}
 	}
 	if what.contents && !o.Values {
 		if err := e.checkSpills(from, src, "copy"); err != nil {

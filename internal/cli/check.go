@@ -138,6 +138,9 @@ show (a validation, a shape lost) it says in words.
 			if receipt != "" && against == "" {
 				return fmt.Errorf("--receipt writes what --against reports: give --against before.xlsx too")
 			}
+			if receipt != "" && a.dryRun {
+				return fmt.Errorf("--receipt writes files, and --dry-run writes none: leave out one of them (--against alone changes nothing)")
+			}
 			if against != "" && fix {
 				return fmt.Errorf("--against reports and changes nothing: run sheets check --fix on its own")
 			}

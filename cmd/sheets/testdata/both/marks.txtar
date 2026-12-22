@@ -1,0 +1,35 @@
+# What marks a cell (a dynamic array's metadata, an error value's type) goes
+# where the cell goes in one session, and goes with what is written over it.
+exec sheets write t.xlsx Data!A1 -i in.tsv --from tsv
+exec sheets do t.xlsx -f batch
+part t.xlsx xl/worksheets/sheet1.xml
+stdout '<c r="E4"[^>]*cm="1"[^>]*><f t="array" ref="E4">SUM\(IF\(B4:B6&gt;1,B4:B6\)\)</f>'
+! stdout '<c r="E2"[^>]*cm='
+! stdout '<c r="F4"[^>]*cm='
+stdout '<c r="F4"[^>]*>(<f>A4&amp;"!"</f>|<f>A4&amp;&#34;!&#34;</f>)'
+# A copy of the sheet made in the same session holds an array too.
+part t.xlsx xl/worksheets/sheet2.xml
+stdout '<c r="E4"[^>]*cm="1"[^>]*><f t="array" ref="E4">'
+! stdout '<c r="F4"[^>]*cm='
+
+# An array written over leaves its cell a plain one, whatever comes after.
+exec sheets set t.xlsx Data!H2 '=B4:B6*2' Data!H2 5
+part t.xlsx xl/worksheets/sheet1.xml
+! stdout '<c r="H2"[^>]*cm='
+
+# An error value pasted stays one through rows inserted after.
+exec sheets set t.xlsx Data!J1 '=NA()'
+exec sheets script t.xlsx -e 'const ws = workbook.getWorksheet("Data"); ws.getRange("K1").copyFrom("J1", ExcelScript.RangeCopyType.values); ws.getRange("1:2").insert(ExcelScript.InsertShiftDirection.down)'
+part t.xlsx xl/worksheets/sheet1.xml
+stdout '<c r="K3"[^>]* t="e"[^>]*><v>#N/A</v>'
+
+-- in.tsv --
+Item	Units
+b	3
+c	1
+a	2
+-- batch --
+set Data!E2 '=SUM(IF(B2:B4>1,B2:B4))' Data!F2 '=B2:B4>1'
+set Data!F2 '=A2&"!"'
+rows insert Data!2 -n 2
+sheet copy Data Copy

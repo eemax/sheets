@@ -66,7 +66,15 @@ those).
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if list {
+				if err := idle(cmd, "with --list, which changes nothing", "author"); err != nil {
+					return err
+				}
 				return a.listNotes(args)
+			}
+			if args[2] == "" {
+				if err := idle(cmd, "with empty text, which removes the note", "author"); err != nil {
+					return err
+				}
 			}
 			ed, err := book.Edit(args[0], false)
 			if err != nil {
@@ -171,7 +179,15 @@ links of the workbook or a target.
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if list {
+				if err := idle(cmd, "with --list, which changes nothing", "text", "tip"); err != nil {
+					return err
+				}
 				return a.listLinks(args)
+			}
+			if strings.TrimSpace(args[2]) == "" {
+				if err := idle(cmd, "with an empty address, which removes the link", "text", "tip"); err != nil {
+					return err
+				}
 			}
 			ed, err := book.Edit(args[0], false)
 			if err != nil {

@@ -2,6 +2,7 @@ package cli
 
 import (
 	"encoding/csv"
+	"errors"
 	"fmt"
 	"io"
 	"regexp"
@@ -54,15 +55,24 @@ sheet held); --into Sheet!C5 writes it at that cell. Result columns named
 like a source column keep its number format.`,
 		Args: cobra.RangeArgs(1, 2),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := a.queryFlags(cmd, args, format, into, schema); err != nil {
+				return err
+			}
 			wb, err := open(args[0])
 			if err != nil {
 				return err
 			}
 			var extras []query.Extra
+			taken := map[string]bool{}
 			for _, e := range extra {
 				x, err := parseExtra(wb, e)
 				if err != nil {
 					return err
+				}
+				if k := strings.ToLower(x.Name); taken[k] {
+					return fmt.Errorf("--table %s is given twice: give each table a name of its own", x.Name)
+				} else {
+					taken[k] = true
 				}
 				extras = append(extras, x)
 			}
@@ -106,6 +116,27 @@ like a source column keep its number format.`,
 	f.StringArrayVar(&extra, "table", nil, "define a table: name=Sheet!A1:D20 (first row is the header)")
 	f.BoolVar(&schema, "schema", false, "list tables and columns")
 	return cmd
+}
+
+// queryFlags refuses what a query would leave aside.
+func (a *app) queryFlags(cmd *cobra.Command, args []string, format, into string, schema bool) error {
+	if schema && len(args) > 1 {
+		return errors.New("--schema lists the tables and runs no SQL: leave out one of them")
+	}
+	if len(args) == 1 {
+		if err := idle(cmd, "without SQL, which lists the tables", "into", "limit", "format"); err != nil {
+			return err
+		}
+	}
+	if into != "" {
+		if err := idle(cmd, "with --into, which writes every row to the sheet (LIMIT in the SQL takes fewer)", "limit", "format"); err != nil {
+			return err
+		}
+	}
+	if err := atLeast(cmd, 0, "limit"); err != nil {
+		return err
+	}
+	return a.jsonForm(cmd, format)
 }
 
 func parseExtra(wb *grid.Workbook, spec string) (query.Extra, error) {

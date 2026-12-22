@@ -112,6 +112,7 @@ tables. Formulas that pointed into deleted %[1]ss become #REF!, and sheets
 lists them.
 
   sheets %[2]s insert book.xlsx %[3]s -n 2   # two new %[1]ss before %[3]s
+  sheets %[2]s insert book.xlsx %[4]s   # as many as the range has, before its first
   sheets %[2]s delete book.xlsx %[4]s
 
 Group them (Data > Group in Excel), to fold them away and open them again:
@@ -155,8 +156,11 @@ Excel. The formula is filled down, and stays the column's.
 				return errors.New("-n must be at least 1")
 			}
 			return a.edit(args[0], false, func(ed book.Editor, res *structResult) error {
-				sheet, at, _, err := lineSpec(ed.Workbook(), args[1], cols)
+				sheet, at, to, err := lineSpec(ed.Workbook(), args[1], cols)
 				if err != nil {
+					return err
+				}
+				if count, err = insertCount(sheet, at, to, count, cmd.Flags().Changed("count"), cols); err != nil {
 					return err
 				}
 				if cols {
@@ -219,6 +223,28 @@ Excel. The formula is filled down, and stays the column's.
 	return cmd
 }
 
+// insertCount is how many lines an insert adds: as many as the range has,
+// as in Excel with those lines selected, or n before a single line.
+func insertCount(sheet string, from, to, n int, given, cols bool) (int, error) {
+	size := to - from + 1
+	if size == 1 || given && n == size {
+		return n, nil
+	}
+	if given {
+		return 0, fmt.Errorf("%s is %d lines, and -n says %d: give the range alone (%s), or the first line and the count (%s -n %d)",
+			lineRef(sheet, from, to, cols), size, n, lineRef(sheet, from, to, cols), lineRef(sheet, from, from, cols), n)
+	}
+	return size, nil
+}
+
+// oneColumn refuses a range of a table's columns where one is meant.
+func oneColumn(table, name string) error {
+	if strings.Contains(name, "]:[") || strings.Contains(name, "],[") {
+		return fmt.Errorf("%s[%s] is more than one column: give one, like '%s[Net]', and run it for each", table, name, table)
+	}
+	return nil
+}
+
 // tableColumnSpec reads Table[Column]: the column as Excel writes it, its
 // special characters escaped or not.
 func tableColumnSpec(spec string) (table, column string, ok bool) {
@@ -230,6 +256,9 @@ func tableColumnSpec(spec string) (table, column string, ok bool) {
 }
 
 func (a *app) addTableColumn(file, table, name, before, text string) error {
+	if err := oneColumn(table, name); err != nil {
+		return err
+	}
 	return a.edit(file, false, func(ed book.Editor, res *structResult) (err error) {
 		res.Done, err = addTableColumn(ed, table, name, before, text)
 		return err
@@ -262,6 +291,9 @@ func addTableColumn(ed book.Editor, table, name, before, text string) (string, e
 }
 
 func (a *app) deleteTableColumn(file, table, name string) error {
+	if err := oneColumn(table, name); err != nil {
+		return err
+	}
 	return a.edit(file, false, func(ed book.Editor, res *structResult) error {
 		done, n, err := deleteTableColumn(ed, table, name)
 		if err != nil {
@@ -324,6 +356,9 @@ unless --force (those references then become #REF!, as in Excel).`,
 		Args:  cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return a.edit(args[0], true, func(ed book.Editor, res *structResult) error {
+				if before != "" && after != "" {
+					return errors.New("--before and --after are two places: give one")
+				}
 				if err := ed.AddSheet(args[1], before, after); err != nil {
 					return err
 				}
@@ -417,6 +452,9 @@ unless --force (those references then become #REF!, as in Excel).`,
 			if n != 1 {
 				return errors.New("give exactly one of --before, --after, --first, --last")
 			}
+			if strings.EqualFold(before+after, args[1]) {
+				return fmt.Errorf("%s cannot go before or after itself: name another sheet", grid.QuoteSheet(args[1]))
+			}
 			return a.edit(args[0], false, func(ed book.Editor, res *structResult) error {
 				if err := ed.MoveSheet(args[1], before, after, first, last); err != nil {
 					return err
@@ -470,6 +508,9 @@ when the file was changed by something else since, unless --force.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if list {
+				if err := idle(cmd, "with --list, which restores nothing", "force"); err != nil {
+					return err
+				}
 				entries, err := undo.List(args[0])
 				if err != nil {
 					return err

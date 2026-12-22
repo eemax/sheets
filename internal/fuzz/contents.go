@@ -223,7 +223,7 @@ func (t *table) rename(rc *reach) {
 		case now.unsure || now.formula != "" || now.kind != grid.Text:
 			c.now = ""
 		default:
-			c.now = now.text
+			c.now = headerText(now.text)
 		}
 		if low := strings.ToLower(c.now); seen[low] {
 			c.now = ""
@@ -231,6 +231,17 @@ func (t *table) rename(rc *reach) {
 			seen[low] = true
 		}
 	}
+}
+
+// headerText is the text Excel keeps of one typed into a table's header
+// (internal/cli/testdata/excel-edits/table-header-control.txt).
+func headerText(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r < 0x20 && r != '\t' && r != '\n' && r != '\r' {
+			return '\uFFFD'
+		}
+		return r
+	}, s)
 }
 
 // blank tells whether a cell held nothing as the edit came to it; sure is false

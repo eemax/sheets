@@ -1041,6 +1041,9 @@ func checkTyped(e Edit, wb, before *grid.Workbook) string {
 			header = header || k.r == t.Range.R1 && k.c >= t.Range.C1 && k.c <= t.Range.C2 // a table names its columns after its header: it may change the text
 		}
 		if header {
+			if got := s.Get(k.r, k.c); headerText(got.Text) != got.Text {
+				return fmt.Sprintf("%s!%s: typed the text %q in a table's header, and it holds %q: Excel keeps no control character there", k.sheet, grid.CellName(k.r, k.c), text, got.Text)
+			}
 			continue
 		}
 		if got := s.Get(k.r, k.c); got.Kind != grid.Text || got.Formula != "" || got.Text != text {

@@ -63,6 +63,9 @@ encoding and line breaks; formatting needs .xlsx.`,
 			var out []byte
 			switch kind {
 			case "xlsx":
+				if err := idle(cmd, "here: it is about writing a CSV file, and "+to+" is a workbook", "sheet", "delimiter", "bom"); err != nil {
+					return err
+				}
 				if wb.Format == "xlsx" {
 					return fmt.Errorf("%s is already an xlsx workbook; copy it instead", from)
 				}

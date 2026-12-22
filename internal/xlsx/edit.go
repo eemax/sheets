@@ -113,6 +113,8 @@ type Editor struct {
 	rowLooks map[string]map[int]*rowLook
 	styledTo map[string]map[int]int
 
+	// shown is what View changed of what sheets hide and filter.
+	shown map[string]*shown
 	// edits counts the session's changes to contents; res are the results
 	// worked out as of resAt changes, and calcWB the workbook they were
 	// worked out in.
@@ -381,6 +383,9 @@ func (e *Editor) wasDynamic(sheet, cell string) bool {
 // anchor cell is overwritten; otherwise the spilled values would stay
 // behind as constants.
 func (e *Editor) clearSpill(sheet string, row, col int) error {
+	if cell := grid.CellName(row, col); e.patches.dynamic[sheet][cell] {
+		e.patches.markCell(sheet, cell, false) // entered this session
+	}
 	lay := e.layouts[sheet]
 	if lay == nil {
 		return nil
@@ -529,6 +534,9 @@ func (e *Editor) Clear(sheet string) error {
 	}
 	e.dropMerges()
 	e.extent[sheet] = grid.Range{R1: 1, C1: 1}
+	for cell := range e.patches.dynamic[sheet] {
+		e.patches.markCell(sheet, cell, false)
+	}
 	if lay := e.layouts[sheet]; lay != nil {
 		for anchor := range lay.spills {
 			e.patches.markCell(sheet, grid.CellName(anchor[0], anchor[1]), false)
@@ -761,6 +769,7 @@ func (e *Editor) SetArray(sheet string, rg grid.Range, text string) error {
 	if err := e.f.SetCellFormula(sheet, cell, formula.ToFile(text), excelize.FormulaOpts{Type: &t, Ref: &ref}); err != nil {
 		return err
 	}
+	e.patches.markCell(sheet, cell, false)
 	e.legacyArrays()[keyOf(sheet, rg.R1, rg.C1)] = rg
 	e.touch(sheet, rg.R1, rg.C1)
 	return nil
