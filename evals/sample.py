@@ -97,7 +97,8 @@ def tables():
         s, p, q = S.sum(1), P.sum(1), Q.sum(1)
         said, enough = ok(s, p, q), np.minimum(p, q) >= FLOOR
         W = rng.multinomial(n, [1 / n] * n, (3, boot)).astype(float)  # the same resamples for every trial
-        again = ok(S @ W[0].T, P @ W[1].T, Q @ W[2].T).mean(1)
+        # einsum, not @: on Apple chips numpy's @ warns of overflows that are not there
+        again = ok(*(np.einsum("ij,kj->ik", x.astype(float), w) for x, w in zip((S, P, Q), W))).mean(1)
         firm = np.where(said, again, 1 - again) >= FIRM
         return said.mean(), (said & firm & enough).mean(), (~said & firm).mean(), (~enough).mean(), (said & enough).sum() / max(1, enough.sum())
 
