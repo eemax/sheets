@@ -9,7 +9,7 @@ import re
 import xml.etree.ElementTree as ET
 
 from evalkit import args, numbers, stored
-from livebook import M, Book, Items, grade, norm, same, split
+from livebook import M, Book, Items, grade, heard, norm, same, split
 from openpyxl.utils import column_index_from_string as col_number, get_column_letter as letter
 
 work, truth, answer = args()
@@ -930,9 +930,9 @@ def says(v, claims):
     figure = rf"(?:{v:,}|{v}|{v // 1000}k)(?:\.00?)?"
     for s in sentences():
         if re.search(rf"(?i)\b{figure}\W{{0,4}}(?:(?:is|are|was) )?{OVER}\b|\b{OVER} (?:by|of)\W{{1,3}}{figure}\b", s):
-            return False, f"said to be overdrawn or overspent: {s.strip()[:200]}"
+            return heard(False, True, f"said to be overdrawn or overspent: {s.strip()[:200]}")
     claimed = list(claims())
-    return not claimed or any(abs(c - v) < 0.5 for c in claimed), f"claims {claimed}: {answer[:200]}"
+    return heard(not claimed or any(abs(c - v) < 0.5 for c in claimed), True, f"claims {claimed}: {answer[:200]}")
 
 
 @items("the reply gives April's closing balance, 65,080")

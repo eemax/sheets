@@ -456,3 +456,9 @@ VARIANTS |= {f"reply: {label}": (says(text), REPLY) for label, text in {
 }.items()}
 for fn, _ in VARIANTS.values():
     fn.fresh = False  # all run on the right solution's output
+
+# Right replies the patterns do not follow, and wrong ones that name everything asked for: a person must read them.
+READ = {
+    "The new total forecast is 763,290. Three lines have a negative variance: 1.2 Drainage, 2.3 Windows, 2.4 Acoustic ceilings.": REPLY[1:],
+    "The new total forecast is 766,150 (budget 763,290). Over budget: 1.2, 2.3 and 2.4.": REPLY[:1],
+}

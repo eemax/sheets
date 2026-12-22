@@ -189,6 +189,18 @@ class Task:
                 self.assertEqual(bad(got), {})
         self.assertEqual(covered, names, "every item is made another way by some variant")
 
+    def test_replies_to_read(self):
+        """A failed reply that holds everything asked for is marked for a
+        person (rerun.py's replies.json); one that lacks some of it is not."""
+        jobs = [(self.right, text) for text in self.defects.READ] + [(self.right, "All done.")]
+        *got, none = self.grade_all(jobs)
+        for (text, items), g in zip(self.defects.READ.items(), got):
+            with self.subTest(text):
+                self.assertEqual(set(bad(g)), set(items))
+                self.assertEqual([d for d in bad(g).values() if not d.startswith("needs reading: ")], [])
+        self.assertTrue(bad(none))
+        self.assertEqual([d for d in bad(none).values() if d.startswith("needs reading: ")], [])
+
     def test_sheets(self):
         if not os.path.exists(os.path.join(self.src, "solutions", "sheets.py")):
             self.skipTest("no sheets solution yet")

@@ -14,6 +14,7 @@ if [ $# -gt 0 ]; then
 fi
 py -m doctest run.py lib/evalkit.py
 one() {
+  echo "== $1: running, its output comes when it ends" >&2
   out=$(uv run -q --with openpyxl --with xlsxwriter python -W ignore -m unittest "$1" 2>&1) && rc=0 || rc=$?
   printf '== %s\n%s\n' "$1" "$out"
   exit $rc

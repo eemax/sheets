@@ -34,6 +34,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import threading
 import time
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -159,9 +160,47 @@ def soffice_dir():
     return os.path.dirname(found)
 
 
+class Stopped(Exception):
+    """The run was stopped with its runner: nothing it did is kept."""
+
+
+_AGENTS, _AGENTS_LOCK, _STOPPING = set(), threading.Lock(), threading.Event()
+
+
+def stop_agents():
+    """Stop the agents this process started, each with its tools, and start
+    no more. Only processes it started itself and has not yet seen end."""
+    _STOPPING.set()
+    for p in list(_AGENTS):
+        if p.returncode is None:
+            try:
+                os.killpg(p.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+
+
+def started_at(pid):
+    """When a process started, as ps says it; "" when there is none."""
+    return subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True, env=dict(os.environ, LC_ALL="C")).stdout.strip()
+
+
+def alive(d):
+    """The process group of an agent still at work in the run folder d, left
+    by a runner that was killed; None when there is none. Reads only."""
+    try:
+        with open(os.path.join(d, "agent.json")) as f:
+            a = json.load(f)
+        os.killpg(a["pgid"], 0)  # signal 0 asks whether it exists
+    except (OSError, ValueError, KeyError):
+        return None
+    # A leader that started at another time is another program with the same number.
+    return a["pgid"] if started_at(a["pgid"]) in ("", a["started"]) else None
+
+
 def run_agent(d, arm, bindir, model, budget, *, timeout_min=TIMEOUT_MIN):
     """Run one agent with the Claude Code CLI; returns its metrics. The
-    agent and its tools are stopped after TIMEOUT_MIN minutes."""
+    agent and its tools are stopped after TIMEOUT_MIN minutes. While it works,
+    agent.json in D names its process group. Raises Stopped after stop_agents."""
     timeout = timeout_min * 60
     work = os.path.join(d, "work")
     env = dict(os.environ)
@@ -195,14 +234,27 @@ def run_agent(d, arm, bindir, model, budget, *, timeout_min=TIMEOUT_MIN):
     # No stdin: a command that reads it ends at once instead of waiting.
     # An agent whose tool hangs is stopped, with the tool, after timeout_min
     # minutes and counts as an error.
-    p = subprocess.Popen(cmd, cwd=work, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                         stderr=subprocess.PIPE, text=True, start_new_session=True)
+    with _AGENTS_LOCK:
+        if _STOPPING.is_set():
+            raise Stopped
+        p = subprocess.Popen(cmd, cwd=work, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                             stderr=subprocess.PIPE, text=True, start_new_session=True)
+        _AGENTS.add(p)
+    if _STOPPING.is_set():  # asked between the check and the start
+        stop_agents()
+    mark = os.path.join(d, "agent.json")
+    with open(mark, "w") as f:
+        json.dump({"pgid": p.pid, "started": started_at(p.pid)}, f)
     try:
         stdout, stderr = p.communicate(timeout=timeout)
     except subprocess.TimeoutExpired:
         os.killpg(p.pid, signal.SIGKILL)
         stdout, stderr = p.communicate()
         stderr += f"\nstopped after {timeout} s"
+    _AGENTS.discard(p)
+    os.unlink(mark)
+    if _STOPPING.is_set():
+        raise Stopped
     res = subprocess.CompletedProcess(cmd, p.returncode, stdout, stderr)
     # The transcript, kept to see what each agent did; its last event is the
     # result.

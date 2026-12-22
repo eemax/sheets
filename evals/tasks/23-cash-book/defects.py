@@ -421,3 +421,9 @@ MORE = {
     "reply: overdrawn and overspent": (reply("April closes 65,080 overdrawn, and the Wages budget is overspent by 395,000."), N[36:]),
     "reply: the two figures swapped": (reply("April's closing balance is 395,000 and 65,080 of the Wages budget is left."), N[36:]),
 }
+
+# Wrong replies that hold the right figures (a right one may be worded so too): a person must read them.
+READ = {
+    "April's closing balance is 395,000 and 65,080 of the Wages budget is left.": N[36:],
+    "April closes 65,080 overdrawn. 395,000 of the Wages budget is left.": N[36:37],
+}

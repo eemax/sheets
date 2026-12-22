@@ -187,7 +187,7 @@ task folder also has:
   success) and `sheets.py`, with `sheets-gaps.json` naming the items sheets
   cannot do yet. When a fix closes one, `test_tasks.py` prints it: take it out;
 - `defects.py`: a planted defect for every item, further ones that reviews of
-  the graders found (`MORE`), and correct results reached another way.
+  the graders found (`MORE`), replies a person must read (`READ`), and correct results reached another way.
 
 XlsxWriter writes a table column's `[@Name]` as `[[#This Row],Name]`, which
 is malformed and lands in every row added: write `Table[[#This Row],[Name]]`.
@@ -204,10 +204,14 @@ evals/rerun.py grade OUT     # grade again, after a grader's fix or with causes.
 
 `OUT/counted/report.md` has the verdict, whether the sample can decide it, the
 runs that failed each item, and the spot-check's draw. `OUT/counted/causes.json`
-takes each failed item's cause, as read. The sheets build, prompts, setups,
+takes each failed item's cause, as read. `OUT/counted/replies.json`, when there
+is one, holds failed replies that name everything asked for: judge each, then
+`grade`. There is no verdict before that, or before every run is graded. The sheets build, prompts, setups,
 arms and model are pinned at the first start (`pin.json`), and it needs a clean
 checkout. The agents run on the plan the CLI is logged in to: `rerun.py` drops
-API keys from their environment, and stops if a run reports one.
+API keys from their environment, and stops if a run reports one. To stop it,
+press Ctrl-C or send its process TERM: its agents stop with it. After a KILL
+they work on, and a resume is refused until they have ended.
 
 ## Testing the eval code
 

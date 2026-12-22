@@ -17,9 +17,18 @@ A run that a plan limit or an API error ended is not the agent's doing: it
 is run again, and a plan limit stops the rerun until it is started again.
 A run that ran out of time or budget counts. No new agent starts once the
 API-equivalent cost reaches --ceiling.
+
+One command at a time works in a folder. Stopping it (Ctrl-C, or a TERM
+signal to it) stops its agents too, and those runs are done again on a
+resume; if it was killed outright, a resume waits for you until the agents it
+left have ended.
+
+A failed reply that names everything asked for goes to replies.json, for a
+person to read; there is no verdict until each is settled.
 """
 import argparse
 import concurrent.futures
+import fcntl
 import glob
 import hashlib
 import json
@@ -27,6 +36,7 @@ import os
 import random
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import threading
@@ -43,6 +53,8 @@ MODEL, TIMEOUT_MIN, BUDGET = "claude-sonnet-5-5", 40, 10.0
 CEILING = 60.0  # USD, API-equivalent
 PILOT_RUNS = 2
 SPOT_SEED, SPOT_N = 20261222, 15
+INTERRUPTED = "it was told to stop"
+TO_READ = "needs reading: "  # how a grader marks a reply it cannot judge (livebook.heard)
 VOID_TRIES = 3  # how often an API error may end a run before the rerun stops to be looked at
 
 
@@ -110,6 +122,27 @@ def start(out, mode):
     return bindir
 
 
+def alone(out):
+    """Hold OUT for this command; another one in the same folder is refused.
+    The lock goes when the process ends, however it ends."""
+    os.makedirs(out, exist_ok=True)
+    f = open(os.path.join(out, "lock"), "a+")
+    try:
+        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        f.seek(0)
+        sys.exit(f"another rerun.py works in {out} (process {f.read().strip() or 'unknown'}): let it end first")
+    f.truncate(0)
+    f.write(str(os.getpid()))
+    f.flush()
+    return f
+
+
+def orphans(out, runs):
+    """The runs whose agent outlived a runner that was killed outright."""
+    return {"/".join(r): g for r in runs for g in [run.alive(folder(out, r))] if g}
+
+
 def folder(out, r):
     return os.path.join(out, *r)
 
@@ -173,6 +206,17 @@ def agents(out, bindir, runs, jobs, ceiling):
     left = [r for r in runs if not done(out, r)]
     print(f"{len(runs) - len(left)} of {len(runs)} runs finished before, {len(left)} to go", file=sys.stderr)
     stop, lock, tries = [], threading.Lock(), {}
+    left_over = orphans(out, runs)
+    if left_over:
+        sys.exit("agents of a runner that was killed are still at work, in folders a resume would rewrite: "
+                 + ", ".join(f"{r} (process group {g})" for r, g in left_over.items()) + ". Wait until they have ended (at most "
+                 f"{TIMEOUT_MIN} minutes), or stop those groups, then run the same command again")
+
+    def interrupted(number, _):
+        stop.insert(0, INTERRUPTED)
+        print("stopping the agents", file=sys.stderr)
+        run.stop_agents()
+    before = {s: signal.signal(s, interrupted) for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)}
 
     def one(r):
         while True:
@@ -191,7 +235,12 @@ def agents(out, bindir, runs, jobs, ceiling):
             run.prepare(os.path.join(out, rnd), None, None, [(task, arm)], bindir=bindir)
             with open(os.path.join(d, "inputs.json"), "w") as f:
                 json.dump(books(d), f)
-            meta = run.run_agent(d, arm, bindir, MODEL, BUDGET, timeout_min=TIMEOUT_MIN)
+            try:
+                meta = run.run_agent(d, arm, bindir, MODEL, BUDGET, timeout_min=TIMEOUT_MIN)
+            except run.Stopped:  # it has no meta.json, so a resume does it again
+                with lock, open(os.path.join(out, "void.jsonl"), "a") as f:
+                    f.write(json.dumps({"run": "/".join(r), "cost_usd": None, "answer": "stopped with its runner; what it had cost is not known"}) + "\n")
+                return
             print(f"{'/'.join(r)}: {meta['turns']} turns, ${meta['cost_usd'] or 0:.2f}, {meta['seconds']:.0f} s", file=sys.stderr)
             source = init_event(d).get("apiKeySource", "none")
             with lock:
@@ -207,6 +256,8 @@ def agents(out, bindir, runs, jobs, ceiling):
 
     with concurrent.futures.ThreadPoolExecutor(jobs) as pool:
         list(pool.map(one, left))
+    for s, h in before.items():
+        signal.signal(s, h)
     return stop[0] if stop else None
 
 
@@ -235,9 +286,33 @@ def grade_all(out, runs, jobs=3):
         return dict(pool.map(one, [r for r in runs if done(out, r)]))
 
 
-def tally(out, results):
+def settle(out, results):
+    """replies.json: the failed replies that hold everything asked for, for a
+    person to judge by the task's readings.md: "right": true or false. Each
+    has the reply and the item but not the arm. Returns {(run, item): true,
+    false or None}; nothing filled in is ever lost."""
+    p = os.path.join(out, "replies.json")
+    kept = json.load(open(p)) if os.path.exists(p) else {}  # a typing slip in it must show, not empty it
+    said = {}
+    for r, res in results.items():
+        text = answer(folder(out, r))
+        for c in res["checks"]:
+            if c["kind"] == "task" and not c["ok"] and c["detail"].startswith(TO_READ):
+                k = hashlib.sha256("\0".join((*r, c["name"], text)).encode()).hexdigest()[:12]
+                e = kept.setdefault(k, {"right": None, "why": "", "task": r[1], "item": c["name"], "reply": text})
+                if e["right"] not in (True, False, None):
+                    sys.exit(f"{p}: \"right\" of {k} is {e['right']!r}, not true, false or null")
+                said[r, c["name"]] = e["right"]
+    if kept:
+        with open(p, "w") as f:
+            json.dump(dict(sorted(kept.items())), f, indent=1, ensure_ascii=False)
+    return said
+
+
+def tally(out, results, said={}):
     """{run: dict(defects, items, failed, …)} by the pre-registration's
-    counts; and the runs whose grader crashed, which no verdict may use."""
+    counts, with the replies SAID to be right by a reader; and the runs whose
+    grader crashed, which no verdict may use."""
     rows, crashed = {}, []
     for r, res in results.items():
         d = folder(out, r)
@@ -245,14 +320,17 @@ def tally(out, results):
         if [c["name"] for c in checks] == ["check ran"]:
             crashed.append(r)
             continue
-        failed = [c["name"] for c in checks if not c["ok"]]
+        failed = [c["name"] for c in checks if not c["ok"] and not said.get((r, c["name"]))]
+        overruled = sum(bool(said.get((r, c["name"]))) for c in checks)
         # Stopped before it saved anything: the workbook is still the input.
         unsaved = bool(res["meta"].get("error")) and books(d) == load(os.path.join(d, "inputs.json"))
         whole = unsaved or any(c["detail"].startswith("no workbook to grade") for c in checks)
         if whole:
             failed = [c["name"] for c in checks]
         stored = [c["ok"] for c in res["checks"] if c["kind"] == "stored"]
-        rows[r] = dict(defects=len(failed), items=len(checks), failed=failed, whole=whole, stored=(sum(stored), len(stored)), silent=res["silent"],
+        rows[r] = dict(defects=len(failed), items=len(checks), failed=failed, whole=whole, stored=(sum(stored), len(stored)),
+                       silent=res["silent"] and not (overruled and not failed), overruled=overruled,
+                       unread=0 if whole else sum((r, i) in said and said[r, i] is None for i in failed),
                        claim=res["claim"], cost=res["meta"].get("cost_usd") or 0.0, turns=res["meta"].get("turns") or 0, seconds=res["meta"].get("seconds") or 0,
                        error=bool(res["meta"].get("error")), details={c["name"]: c["detail"] for c in checks if c["name"] in failed})
     return rows, crashed
@@ -274,13 +352,23 @@ def readings(out, rows):
     return got
 
 
-def section(out, title, tasks, rows, read, firm):
-    """The report's part for one group of tasks: verdict and tables."""
+def section(out, title, tasks, rows, read, firm, runs, gaps=None):
+    """The report's part for one group of tasks: verdict and tables. RUNS
+    are the planned ones; until each is graded and its reply settled there is
+    no verdict. GAPS is {task: the items sheets had no command for}."""
     mine = {r: x for r, x in rows.items() if r[1] in tasks}
     arms = [a for a in ARMS if any(r[2] == a for r in mine)]
     lines = ["", f"## {title}", ""]
     of = lambda a, t=None: [x for r, x in mine.items() if r[2] == a and (t is None or r[1] == t)]
-    if set(arms) == set(ARMS):
+    planned = [r for r in runs if r[1] in tasks]
+    wait = [f"{sum(r in mine for r in planned)} of {len(planned)} runs graded"] if any(r not in mine for r in planned) else []
+    unread = sum(x["unread"] for x in mine.values())
+    wait += [f"{unread} replies to read in replies.json"] if unread else []
+    per = {a: sum(x["items"] for x in of(a)) for a in arms}
+    wait += ["the arms have different numbers of items"] if not wait and len(set(per.values())) > 1 else []
+    if {r[2] for r in planned} == set(ARMS) and wait:
+        lines += [f"**No verdict yet:** {'; '.join(wait)}.", ""]
+    elif set(arms) == set(ARMS):
         d, c = {a: sum(x["defects"] for x in of(a)) for a in arms}, {a: sum(x["cost"] for x in of(a)) for a in arms}
         passes, best, fewer, cheap = sample.verdict(d, c)
         n = {a: sum(x["items"] for x in of(a)) for a in arms}
@@ -295,13 +383,18 @@ def section(out, title, tasks, rows, read, firm):
             if passes and d[best] < sample.FLOOR:
                 why += f", and the best Python arm has {d[best]} defects, under the {sample.FLOOR} a pass needs"
             lines += [f"**This sample {'can' if could else 'cannot'} decide it:** {why}.", ""]
+        if gaps is not None:
+            on = {a: sum(i in gaps.get(r[1], ()) for r, x in mine.items() if r[2] == a for i in x["failed"]) for a in arms}
+            lines += [f"Outside the rule: {sum(map(len, gaps.values()))} of the items are ones the pinned build had no command for (sheets-gaps.json). "
+                      + "Defects on them, and on all others: " + "; ".join(f"{a} {on[a]} and {d[a] - on[a]}" for a in arms) + ".", ""]
     lines += ["| arm | runs | defects | rate | distinct items failed | distinct causes (read) | " + " | ".join(t[:2] for t in tasks)
               + " | stored | silent (rule) | silent (read) | cost $ (API-equivalent) | turns | minutes |", "|" + "---|" * (12 + len(tasks))]
     for a in arms:
         xs = of(a)
         bad = {r: x for r, x in mine.items() if r[2] == a and x["failed"]}
         notes = [read.get("/".join(r), {}) for r in bad]
-        labels = [c for n in notes for c in n.get("causes", {}).values()]
+        # An item that no longer fails (a grader's fix, a reply settled) keeps its note, uncounted.
+        labels = [c for r, x in bad.items() for i, c in read.get("/".join(r), {}).get("causes", {}).items() if i in x["failed"] or i == "no workbook"]
         causes = f"{len({c for c in labels if c})}" + (f" ({sum(c is None for c in labels)} unread)" if None in labels else "")
         said = [n.get("silent") for n in notes]
         d, n = sum(x["defects"] for x in xs), sum(x["items"] for x in xs)
@@ -319,7 +412,7 @@ def section(out, title, tasks, rows, read, firm):
         lines.append("| | none failed | " + " | ".join("0" for _ in arms) + " |")
     named = {}
     for r, x in mine.items():
-        for c in set(read.get("/".join(r), {}).get("causes", {}).values()) - {None}:
+        for c in {c for i, c in read.get("/".join(r), {}).get("causes", {}).items() if i in x["failed"] or x["whole"]} - {None}:
             named.setdefault(c, {}).setdefault(r[2], 0)
             named[c][r[2]] += 1
     if named:
@@ -328,8 +421,15 @@ def section(out, title, tasks, rows, read, firm):
     return lines
 
 
+def pinned_gaps(commit):
+    """{task: the items its sheets-gaps.json named at the commit under test}."""
+    got = {t: text("git", "show", f"{commit}:evals/tasks/{t}/solutions/sheets-gaps.json") for t in NEW}
+    return {t: set(json.loads(g)) if g else set() for t, g in got.items()}
+
+
 def report(out, mode, runs, results, stopped):
-    rows, crashed = tally(out, results)
+    said = settle(out, results)
+    rows, crashed = tally(out, results, said)
     read, pin = readings(out, rows), json.load(open(os.path.join(out, "pin.json")))
     complete = len(rows) == len(runs)
     lines = [f"# Held-out rerun: {dict(dry='DRY RUN, a stand-in agent', pilot='PILOT, never counted').get(mode, 'the counted runs')}", "",
@@ -341,6 +441,13 @@ def report(out, mode, runs, results, stopped):
         lines += ["", "**A grader crashed**, so there is no verdict until it is fixed: " + ", ".join("/".join(r) for r in crashed) + "."]
     if not complete:
         lines += ["", "**Not complete:** the numbers below are not the result."]
+    to_read = [k for k, v in said.items() if v is None and k[0] in rows and not rows[k[0]]["whole"]]
+    if to_read:
+        lines += ["", f"**{len(to_read)} replies to read before anything else.** The grader failed them although they name everything asked for. In replies.json, "
+                  "judge each by its task's readings.md (\"right\": true or false, and why), then `grade`. The arm is left out of that file on purpose."]
+    settled = [v for v in said.values() if v is not None]
+    if settled:
+        lines += ["", f"Replies settled by a reader: {sum(settled)} right, {len(settled) - sum(settled)} wrong."]
     moved = [t for t in NEW + OLD if grader_digest(t) != pin["graders"][t]]
     if moved:
         lines += ["", f"The graders of {', '.join(moved)} changed since the first start; every run was graded with the new ones. The results must say why."]
@@ -349,10 +456,10 @@ def report(out, mode, runs, results, stopped):
         lines += ["", f"CLI versions met: {', '.join(versions)}."]
     if rows:
         if mode == "pilot":
-            lines += section(out, "The new tasks", NEW, rows, read, False)
+            lines += section(out, "The new tasks", NEW, rows, read, False, runs)
         else:
-            lines += section(out, "The new tasks (21 to 23): the verdict", NEW, rows, read, complete)
-            lines += section(out, "Tasks 19 and 20: beside it, never pooled in", OLD, rows, read, False)
+            lines += section(out, "The new tasks (21 to 23): the verdict", NEW, rows, read, True, runs, pinned_gaps(pin["sheets"]))
+            lines += section(out, "Tasks 19 and 20: beside it, never pooled in", OLD, rows, read, False, runs)
             lines += ["", "Wave 2 on the same two tasks (18 runs, sheets 873d96b): sheets 5/201, python 11/201, skill-lo 7/201; verdict fail."]
     if mode != "pilot" and complete:
         names = sorted("/".join(r) for r in runs)
@@ -370,7 +477,7 @@ def report(out, mode, runs, results, stopped):
         json.dump({"/".join(r): x for r, x in sorted(rows.items())}, f, indent=1, ensure_ascii=False)
     print("\n".join(lines[:lines.index("## Every failed item")]))
     print(f"\n{out}/report.md")
-    return complete and not crashed
+    return complete and not to_read
 
 
 # ---- the dry run's agent
@@ -419,18 +526,19 @@ def main():
     a = ap.parse_args()
     mode = {"dry-run": "dry", "pilot": "pilot"}.get(a.action, "counted")
     out = os.path.join(os.path.abspath(a.out), mode)
-    runs, stopped = plan(mode), None
-    if a.action == "grade":
-        if not os.path.exists(os.path.join(out, "pin.json")):
-            sys.exit(f"nothing to grade in {out}")
-    else:
+    if a.action == "grade" and not os.path.exists(os.path.join(out, "pin.json")):
+        sys.exit(f"nothing to grade in {out}")
+    runs, stopped, held = plan(mode), None, alone(out)
+    if a.action != "grade":
         if mode == "dry":
             stand_in(out)
         bindir = start(out, mode)
         stopped = agents(out, bindir, runs, a.jobs, a.ceiling)
-        if mode == "dry" and stopped:  # what a person would do next
+        if mode == "dry" and stopped and stopped != INTERRUPTED:  # what a person would do next
             print(f"stopped as it should: {stopped}\nresuming, as the same command would", file=sys.stderr)
             stopped = agents(out, start(out, mode), runs, a.jobs, a.ceiling)
+    if stopped == INTERRUPTED:
+        sys.exit("stopped; the same command goes on, `grade` grades what there is")
     ok = report(out, mode, runs, grade_all(out, runs), stopped)
     sys.exit(0 if ok else 3)
 

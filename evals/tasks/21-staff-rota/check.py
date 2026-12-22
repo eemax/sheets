@@ -9,7 +9,7 @@ import re
 
 import openpyxl
 from evalkit import args, mentions, stored
-from livebook import Book, Items, M, cells, grade, letter, norm, same, split
+from livebook import Book, Items, M, cells, grade, heard, letter, norm, same, split
 
 work, T, reply = args()
 FIRST = dt.date.fromisoformat(T["first"])
@@ -882,7 +882,8 @@ def claimed(text):
     """The days a reply says are short on lates, and the ones it names as
     such beyond doubt (an explanation's dates left out)."""
     said, sure, on = set(), set(), False
-    for unit in re.split(r"\n+|(?<=[.!?])\s+(?=[A-Z*])", plain(text)):
+    text = re.sub(r"(?m)^(\s*\d{1,2})\.(?=\s)", r"\1)", plain(text))  # a list's "1." ends no sentence
+    for unit in re.split(r"\n+|(?<=[.!?])\s+(?=[A-Z*])", text):
         unit = re.sub(CALLED_FINE, " ", unit)
         first = opens(unit)
         listed = first or re.match(r"\s*(?:[-*•|]|\d+[.)]\s)", unit)
@@ -915,14 +916,16 @@ def about_priya(text):
 def _():
     text = re.sub(r"(\d)\s?½", r"\1.5", reply)
     text = re.sub(r"(?i)\b(\d+)(?: hours?)?(?: and a half| and 30 min\w*| 30 min\w*)", r"\1.5", text)
-    return any(mentions(part, PRIYA_HOURS, 0.0005) for part in about_priya(text)), reply[-250:]
+    return heard(any(mentions(part, PRIYA_HOURS, 0.0005) for part in about_priya(text)), mentions(text, PRIYA_HOURS, 0.0005), reply[-250:])
 
 
 @items("Reply: short on lates on 4, 16, 22 and 29 April, and no other day")
 def _():
     said, sure = claimed(reply)
     missing, extra = sorted(set(SHORT_DATES) - said), sorted(sure - set(SHORT_DATES))
-    return not missing and not extra, f"not named: {missing}; wrongly named: {extra}"
+    days = {int(n) for n in re.findall(r"(?<![\d.,])0?(\d{1,2})(?![\d%]|[.,]\d)", reply)} | {int(d[-2:]) for d in dates_in(plain(reply))}
+    there = {int(d[-2:]) for d in SHORT_DATES} <= days
+    return heard(not missing and not extra, there, f"not named: {missing}; wrongly named: {extra}")
 
 
 # ---- what a preview or pandas shows

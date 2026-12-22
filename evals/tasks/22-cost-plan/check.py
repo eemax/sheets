@@ -11,7 +11,7 @@ import re
 import types
 
 from evalkit import args, numbers, stored
-from livebook import Book, Items, cells, grade, letter, norm, same, split
+from livebook import Book, Items, cells, grade, heard, letter, norm, same, split
 
 work, truth, answer = args()
 path = f"{work}/cost-plan.xlsx"
@@ -768,7 +768,8 @@ def _():
     called = {word: [right(n) for m in re.finditer(rf"\b{word}{LINK}(\d[\d,.]*k?)", re.sub(r"[*_`]", "", text), re.I) for n in numbers(m.group(1))[:1]]
               for word in ("forecast", "budget")}
     swapped = called["forecast"] and not any(called["forecast"]) and any(called["budget"])
-    return any(map(right, numbers(text))) and not swapped, f"{FORECAST:,.0f} expected, as the forecast"
+    there = any(map(right, numbers(text)))
+    return heard(there and not swapped, there, f"{FORECAST:,.0f} expected, as the forecast")
 
 
 @items("the reply names the items over budget, and no other")
@@ -776,7 +777,7 @@ def _():
     said = claims(answer)
     missing = [f"{r} {LINES[r][0]}" for r in OVER if r not in said]
     extra = [r for r in said if r not in OVER]
-    return not missing and not extra, f"missing {missing}, wrong {extra}"
+    return heard(not missing and not extra, set(OVER) <= named(answer), f"missing {missing}, wrong {extra}")
 
 
 NAMED = {**{r: l[0] for r, l in LINES.items()}, "1.3": "Bike shed"}

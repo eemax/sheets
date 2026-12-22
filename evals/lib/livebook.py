@@ -516,6 +516,13 @@ class Items:
         return add
 
 
+def heard(ok, all_there, detail):
+    """A reply item's result. Reading prose by pattern misses some right
+    wordings, so a failed reply that does hold everything asked for is marked
+    for a person to read; rerun.py gives no verdict until they have."""
+    return ok, detail if ok or not all_there else f"needs reading: {detail}"
+
+
 def grade(items, setup):
     """Run SETUP (it opens the workbook), then every item, and print the
     result. When SETUP fails there is no workbook to grade: every item fails."""

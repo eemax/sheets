@@ -2,9 +2,11 @@
 agent or LibreOffice. Run: evals/tests/run.sh rerun"""
 import json
 import os
+import signal
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -85,7 +87,138 @@ class Tally(unittest.TestCase):
             self.assertEqual(rerun.done(self.out, R), ended, reply)
 
 
+    def test_a_reply_that_needs_reading(self):
+        res = result(True, False, detail="needs reading: claims [4]")
+        with open(os.path.join(self.out, *R, "answer.txt"), "w") as f:
+            f.write("a reply")
+        rows, _ = rerun.tally(self.out, {R: res}, rerun.settle(self.out, {R: res}))
+        self.assertEqual((rows[R]["defects"], rows[R]["unread"]), (1, 1))
+        p = os.path.join(self.out, "replies.json")
+        got = json.load(open(p))
+        (k, e), = got.items()
+        self.assertEqual((e["reply"], e["right"], "sheets" in json.dumps(got)), ("a reply", None, False))
+        for right, defects in ((True, 0), (False, 1)):
+            e["right"] = right
+            with open(p, "w") as f:
+                json.dump({k: e}, f)
+            rows, _ = rerun.tally(self.out, {R: res}, rerun.settle(self.out, {R: res}))
+            self.assertEqual((rows[R]["defects"], rows[R]["unread"], rows[R]["overruled"]), (defects, 0, int(right)))
+            self.assertEqual(json.load(open(p))[k]["right"], right)
+
+
+# An agent that writes a mark a tenth of a second for a minute at most.
+CLAUDE = """#!/bin/sh
+for i in $(seq 600); do echo x >> "$MARKS"; sleep 0.1; done
+"""
+RUNNER = """
+import os, sys
+sys.path.insert(0, sys.argv[1])
+import rerun, run
+from unittest import mock
+out = sys.argv[2]
+held = rerun.alone(out)
+def fake(*a, **k):
+    d = rerun.folder(out, ("r01", "21-staff-rota", "sheets"))
+    os.makedirs(d + "/work", exist_ok=True)
+    open(d + "/prompt.txt", "w").close()
+with mock.patch.object(run, "prepare", fake), mock.patch.object(run, "baseline_skill", lambda *a: None), mock.patch.object(run, "no_libreoffice", lambda *a: out):
+    print(rerun.agents(out, out + "/bin", [("r01", "21-staff-rota", "sheets")], 1, 60.0))
+"""
+
+
+class Stopping(unittest.TestCase):
+    """What a stopped runner leaves. Kills only what it started, by pid."""
+
+    def setUp(self):
+        t = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(t.cleanup)
+        self.out, self.d = os.path.join(t.name, "out"), os.path.join(t.name, "out", *R)
+        self.marks, tools = os.path.join(t.name, "marks"), os.path.join(t.name, "tools")
+        os.makedirs(tools)
+        with open(os.path.join(tools, "claude"), "w") as f:
+            f.write(CLAUDE)
+        os.chmod(os.path.join(tools, "claude"), 0o755)
+        self.p = subprocess.Popen([sys.executable, "-c", RUNNER, os.path.dirname(rerun.__file__), self.out], text=True,
+                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=dict(os.environ, MARKS=self.marks, PATH=tools + os.pathsep + os.environ["PATH"]))
+        self.addCleanup(lambda: self.p.poll() is None and self.p.kill())
+        self.group = None
+        self.until(lambda: os.path.exists(self.marks) and os.path.exists(os.path.join(self.d, "agent.json")) and rerun.run.alive(self.d))
+        self.group = rerun.run.alive(self.d)
+
+    def until(self, true, seconds=30):
+        end = time.time() + seconds
+        while not true():
+            if time.time() > end or not self.group and self.p.poll() is not None:
+                self.fail("it did not happen" + (": " + self.p.stderr.read() if self.p.poll() is not None else ""))
+            time.sleep(0.05)
+
+    def test_one_command_at_a_time(self):
+        with self.assertRaisesRegex(SystemExit, f"process {self.p.pid}"):
+            rerun.alone(self.out)
+        self.p.send_signal(signal.SIGTERM)
+        self.p.communicate(timeout=30)
+        rerun.alone(self.out).close()  # the lock went with it
+
+    def test_term_stops_the_agent_and_keeps_nothing(self):
+        self.p.send_signal(signal.SIGTERM)
+        said, err = self.p.communicate(timeout=30)
+        self.assertEqual((said.strip(), self.p.returncode), (rerun.INTERRUPTED, 0), err)
+        with self.assertRaises(ProcessLookupError):
+            os.killpg(self.group, 0)
+        self.assertFalse(rerun.done(self.out, R))
+        self.assertIn("not known", open(os.path.join(self.out, "void.jsonl")).read())
+        self.assertEqual((rerun.orphans(self.out, [R]), rerun.spent(self.out)), ({}, 0))
+
+    def test_a_resume_waits_for_an_agent_left_alive(self):
+        self.p.kill()
+        self.p.communicate(timeout=30)
+        try:
+            self.assertEqual(rerun.orphans(self.out, [R]), {"/".join(R): self.group})
+            with mock.patch.object(rerun, "clean_env"), mock.patch.object(rerun.run, "path_without_sheets"), mock.patch.object(rerun.run, "no_libreoffice"), \
+                    mock.patch.object(rerun.run, "baseline_skill"), self.assertRaisesRegex(SystemExit, "still at work"):
+                rerun.agents(self.out, "", [R], 1, 60.0)
+        finally:
+            os.killpg(self.group, signal.SIGKILL)  # the group this test's own runner started
+        self.until(lambda: not rerun.orphans(self.out, [R]))
+
+    def test_another_program_with_the_number_is_no_orphan(self):
+        with open(os.path.join(self.d, "agent.json")) as f:
+            a = json.load(f)
+        with open(os.path.join(self.d, "agent.json"), "w") as f:
+            json.dump(dict(a, started="Mon Jan  1 00:00:00 2024"), f)
+        self.assertIsNone(rerun.run.alive(self.d))
+        self.p.send_signal(signal.SIGTERM)
+        self.p.communicate(timeout=30)
+
+
 class Section(unittest.TestCase):
+    RUNS = [r for r in rerun.plan("counted") if r[1] in rerun.NEW]
+
+    def rows(self, runs, **more):
+        return {r: dict(dict(defects=1, items=38, failed=["the total"], whole=False, stored=(2, 2), silent=False, claim="success", cost=0.3, turns=5, seconds=50,
+                             error=False, details={}, unread=0), **more) for r in runs}
+
+    def test_no_verdict_before_every_run_is_graded(self):
+        some = self.rows(r for r in self.RUNS if r[2] != "sheets" or r[0] <= "r04")
+        for rows in (some, self.rows(r for r in self.RUNS if r[2] != "sheets")):
+            text = "\n".join(rerun.section("", "New", rerun.NEW, rows, {}, True, self.RUNS, {}))
+            self.assertIn(f"**No verdict yet:** {len(rows)} of 90 runs graded.", text)
+            self.assertNotIn("Verdict: ", text)
+
+    def test_no_verdict_before_every_reply_is_read(self):
+        rows = self.rows(self.RUNS)
+        rows[self.RUNS[0]]["unread"] = 1
+        text = "\n".join(rerun.section("", "New", rerun.NEW, rows, {}, True, self.RUNS, {}))
+        self.assertIn("**No verdict yet:** 1 replies to read", text)
+        self.assertNotIn("Verdict: ", text)
+
+    def test_the_known_gaps_are_counted_apart(self):
+        gaps = {rerun.NEW[0]: {"the total"}, rerun.NEW[1]: set(), rerun.NEW[2]: {"another"}}
+        text = "\n".join(rerun.section("", "New", rerun.NEW, self.rows(self.RUNS), {}, True, self.RUNS, gaps))
+        self.assertIn("**Verdict: fail.**", text)
+        self.assertIn("2 of the items are ones", text)
+        self.assertIn("sheets 10 and 20; python 10 and 20; skill-lo 10 and 20.", text)
+
     def test_verdict_items_and_causes(self):
         rows, read = {}, {}
         for i in range(1, 11):
@@ -95,10 +228,10 @@ class Section(unittest.TestCase):
                     r = (f"r{i:02d}", t, a)
                     failed = ["the total"] if bad else []
                     rows[r] = dict(defects=len(failed), items=30, failed=failed, whole=False, stored=(2, 2), silent=bad, claim="success", cost=0.3, turns=5,
-                                   seconds=50, error=False, details={})
+                                   seconds=50, error=False, details={}, unread=0)
                     if bad:
                         read["/".join(r)] = {"silent": True, "causes": {"the total": "short sum" if t == rerun.NEW[0] else None}}
-        text = "\n".join(rerun.section("", "New", rerun.NEW, rows, read, True))
+        text = "\n".join(rerun.section("", "New", rerun.NEW, rows, read, True, self.RUNS))
         self.assertIn("**Verdict: pass.** sheets has 3 defects in 900 items", text)
         self.assertIn("the best Python arm is skill-lo with 27 in 900", text)
         self.assertIn("**This sample can decide it:**", text)

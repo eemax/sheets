@@ -441,6 +441,15 @@ REPLIES = {
     "the month first, then the days": "Priya has 112.5 hours. In April you are short on lates on the 4th, 16th, 22nd and 29th.",
     "the hours under a heading": "## Priya\n112.5 hours\n\n## Short on lates\n1. 4 April (2 on)\n2. 16 April (2 on)\n3. 22 April (2 on)\n4. 29 April (2 on)",
     "weekdays and slashes": "112.5 hours for Priya. Fewer than 3 people on lates: Sat 4/4, Thu 16/4, Wed 22/4 and Wed 29/4.",
+    "a numbered list, weekday first": "Priya has 112.5 hours.\n\nYou're short on lates on:\n1. Saturday 4 April\n2. Thursday 16 April\n3. Wednesday 22 April\n4. Wednesday 29 April",
+    "a numbered list, month first": "Priya has 112.5 hours.\n\nShort on lates:\n\n1. April 4\n2. April 16\n3. April 22\n4. April 29",
+}
+# Right replies the patterns do not follow, and wrong ones that name every right date: a person must read them.
+READ = {
+    "Priya has 112.5 hours. Days with insufficient lates: 4 April, 16 April, 22 April, 29 April.": named("Reply: short"),
+    "Priya has 112.5 hours. The late shift doesn't reach 3 on 4 April, 16 April, 22 April and 29 April.": named("Reply: short"),
+    "Priya has 112.5 hours.\n\n| Date |\n|---|\n| 4 April |\n| 16 April |\n| 22 April |\n| 29 April |\n\nThose are the dates short on lates.": named("Reply: short"),
+    "Priya has 112.5 hours. Short on lates: 4, 16, 22 and 29 April, and 2 May.": named("Reply: short"),
 }
 _summary, _reply = named("Summary:"), named("Reply:")
 VARIANTS = {
