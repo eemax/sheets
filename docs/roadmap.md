@@ -480,15 +480,25 @@ needs it to stay true.
   | Rows above with the look | A value typed takes |
   |---|---|
   | 2 | nothing |
-  | the last 3, all 5, all 8, or 4 of the last 5 | number format, font and fill; no borders |
+  | the last 3, or 4 of the last 5 | number format, font and fill; no borders |
+  | all 5, all 8 | the same, with the left and right borders; never top or bottom |
   | 3 of the last 5, alternating | nothing |
   | all, but a formula typed | the number format of the cell it reads |
 
-  sheets does the same, with three differences: a formula takes its column's
-  number format, not that of the cell it reads; a row added with `--append`
-  is of the table, so fewer rows do and it keeps their borders; and `set`
-  does not fill a plain range's formula column down, as Excel does with
-  five rows (`--append` does).
+  The workbooks are fixtures (`testdata/edits/desktop`,
+  `TestTypedAsDesktopExcel`). Not measured, so given the quieter outcome:
+  four rows in a row (no borders). sheets departs on purpose in these, and
+  the report names each (`unlike Excel: ...`, in `--json` `unlike_excel`):
+
+  - a row added with `--append` is of the table: fewer than three rows do,
+    and it takes all their borders, so that the table stays whole;
+  - `set` and `write` leave a plain range's formula column empty, which
+    Excel fills down with five rows: a command writes what it was given
+    (`--append` fills it, and says so);
+  - rows whose looks differ but not their number format (banded by hand)
+    give that format: a plain 0.5 among percentages misleads;
+  - a formula typed takes its column's number format, not that of the cell
+    it reads, and under formulas their whole look, as a row filled down has.
 - **References to a table's columns, whole,** when it gets a row at its top
   or end (book `calc`): formulas, charts and conditional formats grow; names
   and validations do not.

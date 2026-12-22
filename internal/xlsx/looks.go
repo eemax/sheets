@@ -30,7 +30,8 @@ import (
 //   - A row added at the end of an Excel table takes its last row's look in
 //     the same way, without its height.
 //   - A cell typed just below a plain range takes the look its column's last
-//     rows share, without its borders (inheritLook). That is Excel's "Extend
+//     rows share, without its borders; under five rows alike with the left
+//     and right ones (inheritLook). That is Excel's "Extend
 //     data range formats and formulas". Excel driven by a program does not do
 //     it: it was measured with rows typed by hand in desktop Excel
 //     (docs/roadmap.md, WP-19, has the table).
@@ -168,6 +169,9 @@ func (x *xfs) parts(fontID, fillID, borderID *int, borders bool) string {
 	return string(font) + string(fill) + string(lines)
 }
 
+// noEnds, given shave as with, leaves the left and right borders alone.
+const noEnds = -1
+
 // shave is format id with only the borders format with has too, side by
 // side.
 func (x *xfs) shave(id, with int) int {
@@ -184,7 +188,10 @@ func (x *xfs) shave(id, with int) int {
 	if xf.BorderID != nil && *xf.BorderID > 0 && borders != nil && *xf.BorderID < len(borders.Border) {
 		mine := *borders.Border[*xf.BorderID]
 		theirs := *borders.Border[0]
-		if x.ok(with) {
+		if with == noEnds {
+			theirs = mine
+			theirs.Top, theirs.Bottom = nil, nil
+		} else if x.ok(with) {
 			if b := x.f.Styles.CellXfs.Xf[with].BorderID; b != nil && *b < len(borders.Border) {
 				theirs = *borders.Border[*b]
 			}
@@ -347,23 +354,25 @@ func column(at func(k int) (above, bool)) (body []above, headed bool) {
 
 // inheritLook is the format a cell written just below others takes: the
 // one the last three rows share, or four of the last five, the row directly
-// above among them (a total row under them has not); without its borders.
+// above among them (a total row under them has not); without its borders, but
+// for the left and right ones five rows share.
 // Where their looks differ (rows banded by hand) but not their number
 // format, it takes that alone. So does a formula written under values (a
 // total): only one that goes on a column of formulas is of the data. few is
 // for a row appended to the table, which is of the data whatever it holds:
 // fewer rows than three do, when all agree, and it has the borders its last
-// rows share. 0 is none.
-func (x *xfs) inheritLook(few, formula bool, at func(k int) (above, bool)) int {
+// rows share. 0 is none. beyond says what of it Excel would not give.
+func (x *xfs) inheritLook(few, formula bool, at func(k int) (above, bool)) (look int, beyond ApartKind) {
 	body, _ := column(at)
 	if len(body) == 0 || body[0].style == 0 {
-		return 0
+		return 0, ""
 	}
 	run := inheritRun
 	if few {
 		run = min(run, len(body))
 	}
-	enough := func(same func(id int) bool) bool {
+	// enough tells whether run rows right above, or four of five, are alike.
+	enough := func(run int, same func(id int) bool) bool {
 		n, first := 0, true
 		for i, a := range body {
 			if !same(a.style) {
@@ -377,19 +386,43 @@ func (x *xfs) inheritLook(few, formula bool, at func(k int) (above, bool)) int {
 		return n >= inheritMost
 	}
 	first := body[0].style
-	switch {
-	case (few || !formula || body[0].formula) && enough(func(id int) bool { return x.faceKey(id) == x.faceKey(first) }):
-		switch {
-		case !few:
-			return x.shave(first, 0)
-		case len(body) > 1:
-			return x.shave(first, body[1].style) // not the line under the table
-		}
-		return first
-	case enough(func(id int) bool { return x.code(id) == x.code(first) }):
-		return x.coding(first)
+	face := func(id int) bool { return x.faceKey(id) == x.faceKey(first) }
+	code := func(id int) bool { return x.code(id) == x.code(first) }
+	five := len(body) == inheritRows
+	for _, a := range body {
+		five = five && face(a.style) && x.sides(a.style) == x.sides(first)
 	}
-	return 0
+	switch {
+	case (few || !formula || body[0].formula) && enough(run, face):
+		look = first
+		switch {
+		case !few && five:
+			look = x.shave(first, noEnds)
+		case !few:
+			look = x.shave(first, 0)
+		case len(body) > 1:
+			look = x.shave(first, body[1].style) // not the line under the table
+		}
+		sides, ends := x.lined(look)
+		switch {
+		case x.isPlain(look):
+		case formula && !(few && body[0].formula): // typed, not filled down
+			if !x.bare(look) || sides || ends {
+				beyond = ApartFormula
+			}
+		case !enough(inheritRun, face):
+			beyond = ApartFew
+		case ends || sides && !five:
+			beyond = ApartBorders
+		}
+		return look, beyond
+	case enough(run, code):
+		if look = x.coding(first); look != 0 && !formula {
+			beyond = ApartCode
+		}
+		return look, beyond
+	}
+	return 0, ""
 }
 
 // under is what a cell takes from one written above it in the same session,
@@ -399,6 +432,14 @@ func (x *xfs) under(look int, formula, underFormula bool) int {
 		return x.coding(look)
 	}
 	return look
+}
+
+// underApart is what is beyond Excel in what under gives.
+func underApart(beyond ApartKind, formula, underFormula bool) ApartKind {
+	if formula && !underFormula {
+		return ""
+	}
+	return beyond
 }
 
 // A lineInsert is lines inserted: what the conditional formats, validations

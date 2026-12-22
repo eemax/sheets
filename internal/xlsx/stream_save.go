@@ -43,6 +43,8 @@ func (s *StreamEditor) Render() ([]byte, error) {
 			return nil, err
 		}
 		s.qualifyWritten()
+	} else {
+		s.unfilled = nil
 	}
 	res, err := computeResults(s.calcState())
 	if err != nil {
@@ -773,10 +775,6 @@ func (s *StreamEditor) cellFormats(stylesPart, themePart string) (map[string]*ne
 	if err != nil {
 		recs = nil
 	}
-	type styled struct {
-		look  Look
-		areas []grid.Range
-	}
 	looks := map[string][]styled{} // lower-cased sheet → recorded looks, where they are now
 	for _, rec := range recs {
 		if rec.Kind != "style" {
@@ -797,6 +795,7 @@ func (s *StreamEditor) cellFormats(stylesPart, themePart string) (map[string]*ne
 	}
 	out := map[string]*newLooks{}
 	s.typed, s.own, s.looks, s.took = map[cellKey]int{}, map[cellKey]int{}, nil, nil
+	s.beyond, s.apart = map[cellKey]ApartKind{}, nil
 	var sb *styleBook
 	fail := func(err error) (map[string]*newLooks, *styleBook, error) {
 		if sb != nil {
@@ -945,6 +944,7 @@ func (s *StreamEditor) cellFormats(stylesPart, themePart string) (map[string]*ne
 			}
 		}
 		appended := s.appended[k]
+		var apart []Apart
 		for _, pos := range order {
 			e := edits[pos]
 			r := then(pos[0])
@@ -966,8 +966,15 @@ func (s *StreamEditor) cellFormats(stylesPart, themePart string) (map[string]*ne
 						took = id
 					}
 				} else if id == 0 {
-					if id = s.inherited(x, sh, pl, cur, pos, appended.Contains(pos[0], pos[1]), e.v.Formula != ""); id != 0 {
+					var beyond ApartKind
+					if id, beyond = s.inherited(x, sh, pl, cur, pos, appended.Contains(pos[0], pos[1]), e.v.Formula != ""); id != 0 {
 						took = id
+						if beyond != "" {
+							s.beyond[cellKey{k, pos[0], pos[1]}] = beyond
+						}
+						if a, ok := x.lookApart(sh.Name, pos[0], pos[1], id, beyond, e.v.Formula, s.wb, s.openedAt(sh)); ok && !s.laysOut {
+							apart = append(apart, a)
+						}
 					}
 				}
 				s.typed[cellKey{k, pos[0], pos[1]}] = took
@@ -978,6 +985,10 @@ func (s *StreamEditor) cellFormats(stylesPart, themePart string) (map[string]*ne
 				}
 			}
 			cur[pos] = id
+		}
+		as := map[[2]int]int{} // the looks before recorded styling is laid over
+		for _, a := range apart {
+			as[[2]int{a.Row, a.Col}] = cur[[2]int{a.Row, a.Col}]
 		}
 		for _, st := range under {
 			for _, a := range st.areas {
@@ -1003,6 +1014,11 @@ func (s *StreamEditor) cellFormats(stylesPart, themePart string) (map[string]*ne
 						return fail(err)
 					}
 				}
+			}
+		}
+		for _, a := range apart {
+			if pos := [2]int{a.Row, a.Col}; x.key(cur[pos]) == x.key(as[pos]) { // else styled otherwise
+				s.apart = append(s.apart, a)
 			}
 		}
 		for pos := range edits {

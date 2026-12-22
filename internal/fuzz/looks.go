@@ -28,8 +28,9 @@ import (
 //   - A row a table takes in takes the look of its last row, as a row inserted
 //     would.
 //   - A cell typed below others, empty and with no look, takes theirs without
-//     the borders, when the last three rows of its column agree or four of the
-//     last five do (a header is not counted); see inherited.
+//     the borders (but the left and right ones five rows share), when the last
+//     three rows of its column agree or four of the last five do (a header is
+//     not counted); see inherited.
 //   - A value typed keeps its cell's number format when that is of its kind,
 //     and gives its own (a date's, 1,200's) when not.
 //   - Every other cell keeps its look where the edit puts it.
@@ -376,8 +377,8 @@ func (l *looks) set(rc *reach, k string, r, c int, v input.Value) {
 
 // inherited is the look a cell typed below others takes from them, a formula
 // or a value (measured in desktop Excel, docs/roadmap.md, WP-19): the number
-// format, font and fill, never the borders, that the last three rows share, or
-// four of the last five with the one right above; the number format alone when
+// format, font and fill that the last three rows share, or four of the last
+// five with the one right above, and the left and right borders five share; the number format alone when
 // only that is shared so, or for a formula below a cell that holds none.
 func (l *looks) inherited(rc *reach, s *sheetLook, k string, r, c int, formula bool) lookOf {
 	was := rc.sheets[k]
@@ -421,11 +422,13 @@ func (l *looks) inherited(rc *reach, s *sheetLook, k string, r, c int, formula b
 		rows = rows[:last]
 	}
 	var looks []look
+	var sides [][2]string
 	for _, u := range rows {
 		o := s.at(u, c)
 		if o.unsure || o.family != "" {
 			return lookOf{unsure: true}
 		}
+		sides = append(sides, [2]string{o.border[0], o.border[1]})
 		o.border = [4]string{}
 		looks = append(looks, o.look)
 	}
@@ -441,7 +444,16 @@ func (l *looks) inherited(rc *reach, s *sheetLook, k string, r, c int, formula b
 	}
 	switch {
 	case shared(func(a, b look) bool { return a == b }):
-		return part(lookOf{look: looks[0]})
+		o := looks[0]
+		if five := len(looks) == 5; five {
+			for i := range looks {
+				five = five && looks[i] == looks[0] && sides[i] == sides[0]
+			}
+			if five {
+				o.border[0], o.border[1] = sides[0][0], sides[0][1]
+			}
+		}
+		return part(lookOf{look: o})
 	case shared(func(a, b look) bool { return a.num == b.num }):
 		return lookOf{look: look{num: looks[0].num}}
 	}

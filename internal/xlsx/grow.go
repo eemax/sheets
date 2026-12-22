@@ -26,6 +26,8 @@ type tableHost interface {
 	typedNow(sheet string, row, col int) (input.Value, bool)
 	Set(sheet string, row, col int, v input.Value) error
 	note(what string)
+	// typedIn are the cells of a sheet typedNow has.
+	typedIn(sheet string) [][2]int
 }
 
 // fillCalculated writes the formulas of a table's calculated columns into
@@ -212,6 +214,7 @@ func (e *Editor) typedNow(sheet string, row, col int) (input.Value, bool) {
 
 // growAll lets every Excel table the session typed next to take that in.
 func (e *Editor) growAll() error {
+	e.unfilled = nil
 	near := map[string]bool{}
 	for k := range e.typed {
 		near[k.sheet] = true
@@ -227,6 +230,7 @@ func (e *Editor) growAll() error {
 		if err != nil {
 			return err
 		}
+		e.unfilled = append(e.unfilled, notFilled(e, sheet)...)
 	}
 	return nil
 }
@@ -421,6 +425,7 @@ func (s *StreamEditor) typedNow(sheet string, row, col int) (input.Value, bool) 
 // growAll is Editor.growAll; errUpgrade where a table takes in a column, or
 // a row below one written in this session.
 func (s *StreamEditor) growAll() error {
+	s.unfilled = nil
 	for _, sh := range s.wb.Sheets {
 		if len(s.edits[strings.ToLower(sh.Name)]) == 0 {
 			continue
@@ -454,6 +459,7 @@ func (s *StreamEditor) growAll() error {
 		if err != nil {
 			return err
 		}
+		s.unfilled = append(s.unfilled, notFilled(s, sh.Name)...)
 	}
 	return nil
 }

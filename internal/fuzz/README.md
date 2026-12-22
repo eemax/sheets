@@ -418,7 +418,7 @@ They judge files, never a command's output text.
    code: a row or column inserted takes the look and size of the one before it,
    with a border side only where the one after has it too; a row a table takes
    in, and a column added to a table, do as well; a cell typed below others
-   takes, without borders, the look the last three of them share, or four of
+   takes, without borders (but the sides five rows share), the look the last three of them share, or four of
    the last five; a value typed gives its number format when the
    cell's is of another kind; every other cell keeps its look. The editors
    invariant holds the two editors' looks against each other too.

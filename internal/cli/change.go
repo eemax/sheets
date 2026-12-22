@@ -70,6 +70,9 @@ type changeReport struct {
 	// Formats are the new cells whose number format is not their column's,
 	// and the new rows that look like a header.
 	Formats *changeFormats `json:"formats,omitempty"`
+	// Unlike are the cells typed or appended below a plain range that are
+	// not as Excel leaves what a person types there, by what differs.
+	Unlike []unlikeExcel `json:"unlike_excel,omitempty"`
 }
 
 type changeFormats struct {
@@ -224,6 +227,7 @@ type session struct {
 	results    map[cellPos]*resultTrack
 	ops        []xlsx.LineOp
 	order      []string                 // sheet names, in order, for listing
+	apart      map[cellPos]xlsx.Apart   // cells below a plain range not as Excel leaves them
 	looks      map[cellPos]xlsx.NewLook // new cells unlike their column; col 0: a row like its header
 	did        []string
 	parts      int           // the editing sessions taken in
@@ -231,7 +235,7 @@ type session struct {
 }
 
 func newSession(path string) *session {
-	return &session{path: path, written: map[cellPos]string{}, results: map[cellPos]*resultTrack{}, looks: map[cellPos]xlsx.NewLook{}}
+	return &session{path: path, written: map[cellPos]string{}, results: map[cellPos]*resultTrack{}, looks: map[cellPos]xlsx.NewLook{}, apart: map[cellPos]xlsx.Apart{}}
 }
 
 // batchSession follows a batch (sheets do, sheets script) from the file as
@@ -314,6 +318,20 @@ func (s *session) effects(ef xlsx.Effects) {
 			}
 		}
 		s.looks = looks
+		apart := map[cellPos]xlsx.Apart{}
+		for p, a := range s.apart {
+			if q, name, ok := opMove(op, p, a.Sheet); ok {
+				a.Sheet, a.Row, a.Col = name, q.row, q.col
+				apart[q] = a
+			}
+		}
+		s.apart = apart
+	}
+	for _, c := range ef.Written { // left empty before, and written since
+		delete(s.apart, cellPos{strings.ToLower(c.Sheet), c.Row, c.Col})
+	}
+	for _, a := range ef.Apart {
+		s.apart[cellPos{strings.ToLower(a.Sheet), a.Row, a.Col}] = a
 	}
 	s.parts++
 	s.did = append(s.did, ef.Did...)
@@ -605,6 +623,7 @@ func (s *session) report() *changeReport {
 	}
 	r.Did = s.did
 	r.Formats = s.formats(order)
+	r.Unlike = groupApart(s.apart, order)
 	s.compare(r)
 	return r
 }
@@ -969,6 +988,7 @@ func (a *app) printChange(r *changeReport) {
 		}
 		a.printf("%s\n", d)
 	}
+	a.printUnlike(r.Unlike)
 	a.printFormats(r.Formats)
 	head := "change: " + plural(r.Cells, "cell") + " written"
 	if r.ValuesOnly && !r.Uncounted {

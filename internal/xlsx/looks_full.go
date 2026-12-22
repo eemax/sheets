@@ -23,6 +23,8 @@ type typedCell struct {
 	v     input.Value
 	fmts  []grid.Format
 	style int
+	// beyond is what of the look it took Excel would not give.
+	beyond ApartKind
 }
 
 // newLine is a row or column the session inserted, or added to an Excel
@@ -379,20 +381,20 @@ func (e *Editor) typedLook(sheet string, row, col int, v input.Value, first bool
 	id := cur
 	tc := e.typed[k]
 	if tc == nil && first && e.wasEmpty[k] && !v.IsEmpty() {
-		took := -1
+		took, beyond := -1, ApartKind("")
 		if _, ok := e.newRows[keyOf(sheet, row, 0)]; ok || e.settled[keyOf(sheet, row, 0)] {
 			if cur != 0 {
 				took = cur
 			}
 		} else if cur == 0 {
-			if id = e.inherited(sheet, row, col, v.Formula != ""); id != 0 {
+			if id, beyond = e.inherited(sheet, row, col, v.Formula != ""); id != 0 {
 				took = id
 			}
 		}
 		if e.typed == nil {
 			e.typed = map[cellKey]*typedCell{}
 		}
-		tc = &typedCell{was: cur, took: took}
+		tc = &typedCell{was: cur, took: took, beyond: beyond}
 		e.typed[k] = tc
 	}
 	if id, err = e.xfsNow().typed(id, v.Fmt, e.withNumFmt); err != nil {
@@ -407,18 +409,19 @@ func (e *Editor) typedLook(sheet string, row, col int, v input.Value, first bool
 	return e.f.SetCellStyle(sheet, cell, cell, id)
 }
 
-// inherited is the look a cell just below others takes.
-func (e *Editor) inherited(sheet string, row, col int, formula bool) int {
+// inherited is the look a cell just below others takes, and what of it
+// Excel would not give.
+func (e *Editor) inherited(sheet string, row, col int, formula bool) (int, ApartKind) {
 	if row == 1 {
-		return 0
+		return 0, ""
 	}
 	up := keyOf(sheet, row-1, col)
 	if tc := e.typed[up]; tc != nil {
 		// written in this session: as it took
-		return e.xfsNow().under(max(tc.took, 0), formula, tc.v.Formula != "")
+		return e.xfsNow().under(max(tc.took, 0), formula, tc.v.Formula != ""), underApart(tc.beyond, formula, tc.v.Formula != "")
 	}
 	if id, err := e.styleAt(sheet, row-1, col); err != nil || id == 0 {
-		return 0
+		return 0, ""
 	}
 	a, ok := e.appended[strings.ToLower(sheet)]
 	return e.xfsNow().inheritLook(ok && a.Contains(row, col), formula, func(k int) (above, bool) {

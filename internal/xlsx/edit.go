@@ -98,6 +98,8 @@ type Editor struct {
 	took     []string // which lines new ones took their looks from
 	tookCols []string
 	looks    []NewLook
+	apart    []Apart
+	unfilled []Apart
 	rowLooks map[string]map[int]*rowLook
 	styledTo map[string]map[int]int
 

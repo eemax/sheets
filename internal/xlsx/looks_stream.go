@@ -223,14 +223,15 @@ func (s *StreamEditor) readLooks(sheet string, want map[int]bool) (*partLooks, e
 
 // inherited is Editor.inherited: cur are the styles so far of the cells
 // written.
-func (s *StreamEditor) inherited(x *xfs, sh *grid.Sheet, pl *partLooks, cur map[[2]int]int, pos [2]int, few, formula bool) int {
+func (s *StreamEditor) inherited(x *xfs, sh *grid.Sheet, pl *partLooks, cur map[[2]int]int, pos [2]int, few, formula bool) (int, ApartKind) {
 	if pos[0] == 1 {
-		return 0
+		return 0, ""
 	}
 	k := strings.ToLower(sh.Name)
 	if took, ok := s.typed[cellKey{k, pos[0] - 1, pos[1]}]; ok {
 		c := s.edits[k][[2]int{pos[0] - 1, pos[1]}]
-		return x.under(max(took, 0), formula, c != nil && c.v.Formula != "")
+		above := c != nil && c.v.Formula != ""
+		return x.under(max(took, 0), formula, above), underApart(s.beyond[cellKey{k, pos[0] - 1, pos[1]}], formula, above)
 	}
 	return x.inheritLook(few, formula, func(up int) (above, bool) {
 		row := pos[0] - up
@@ -278,7 +279,7 @@ func (s *StreamEditor) typedCells(e *Editor) map[cellKey]*typedCell {
 	out := map[cellKey]*typedCell{}
 	for k, took := range s.typed {
 		if c := s.edits[k.sheet][[2]int{k.row, k.col}]; c != nil {
-			tc := &typedCell{was: s.own[k], took: took, v: c.v, fmts: c.fmts}
+			tc := &typedCell{was: s.own[k], took: took, v: c.v, fmts: c.fmts, beyond: s.beyond[k]}
 			if sh := e.wb.Sheet(k.sheet); sh != nil {
 				tc.style, _ = e.styleAt(sh.Name, k.row, k.col)
 			}
@@ -300,7 +301,18 @@ func (s *StreamEditor) noteLooks(sh *grid.Sheet, edits map[[2]int]*streamCell, c
 			n.cells[pos] = true
 		}
 	}
-	n.was = func(row, col int) (*grid.Cell, bool) {
+	n.was = s.openedAt(sh)
+	n.data = func(row int) bool {
+		r, ok := s.rowThen(sh.Name, row)
+		return ok && rowKind(sh, r, grid.MaxCols) == rowData
+	}
+	n.text = func(row, col int) bool { return textIn(s.res, sh.Name, row, col, edits[[2]int{row, col}].v) }
+	s.looks = append(s.looks, n.unlike(s.wb)...)
+}
+
+// openedAt is a cell as the sheet was opened, by where it is now.
+func (s *StreamEditor) openedAt(sh *grid.Sheet) func(row, col int) (*grid.Cell, bool) {
+	return func(row, col int) (*grid.Cell, bool) {
 		r, ok := s.rowThen(sh.Name, row)
 		if !ok {
 			return nil, false
@@ -308,10 +320,10 @@ func (s *StreamEditor) noteLooks(sh *grid.Sheet, edits map[[2]int]*streamCell, c
 		c := sh.Get(r, col)
 		return &c, true
 	}
-	n.data = func(row int) bool {
-		r, ok := s.rowThen(sh.Name, row)
-		return ok && rowKind(sh, r, grid.MaxCols) == rowData
-	}
-	n.text = func(row, col int) bool { return textIn(s.res, sh.Name, row, col, edits[[2]int{row, col}].v) }
-	s.looks = append(s.looks, n.unlike(s.wb)...)
+}
+
+// styled is recorded styling, and the cells of a sheet it is over now.
+type styled struct {
+	look  Look
+	areas []grid.Range
 }

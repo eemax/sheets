@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -224,6 +225,7 @@ func (x *xfs) face(id int) string {
 func (e *Editor) newLooks() []NewLook {
 	var out []NewLook
 	e.took = append([]string{}, e.tookCols...)
+	e.apart = nil
 	x := e.xfsNow()
 	for _, sheet := range e.f.GetSheetList() {
 		k := strings.ToLower(sheet)
@@ -270,6 +272,17 @@ func (e *Editor) newLooks() []NewLook {
 		n.code = func(row, col int) string { return x.code(style(row, col)) }
 		n.text = func(row, col int) bool { return textIn(e.res, sheet, row, col, e.typed[keyOf(sheet, row, col)].v) }
 		out = append(out, n.unlike(e.wb)...)
+		tables := e.tablesOn(sheet)
+		for pos := range n.cells {
+			tc := e.typed[keyOf(sheet, pos[0], pos[1])]
+			inTable := slices.ContainsFunc(tables, func(t tableNow) bool { return t.ref.Contains(pos[0], pos[1]) })
+			if _, inserted := e.newRows[keyOf(sheet, pos[0], 0)]; inserted || inTable || tc.took <= 0 || tc.was != 0 || x.key(style(pos[0], pos[1])) != x.key(tc.style) {
+				continue // or styled otherwise since
+			}
+			if a, ok := x.lookApart(sheet, pos[0], pos[1], tc.took, tc.beyond, tc.v.Formula, e.wb, n.was); ok {
+				e.apart = append(e.apart, a)
+			}
+		}
 	}
 	return out
 }
