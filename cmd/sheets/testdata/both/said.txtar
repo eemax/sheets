@@ -15,6 +15,20 @@ stdout '^moved, as in Excel: the cells below, D!A8:B10, are now A7:B9$'
 ! stdout 'warning: '
 exec sheets table total t.xlsx Sales --json
 stdout '"moved":\[\{"from":"D!A7:B9","to":"A8:B10","beside":"C7:D9"\}\]'
+# A script says it too, and a header row or a first row put in.
+stdin sales.tsv
+exec sheets write s.xlsx D!A1
+stdin beside.tsv
+exec sheets write s.xlsx D!A7
+cp s.xlsx h.xlsx
+cp s.xlsx o.xlsx
+exec sheets script s.xlsx -e 'workbook.getWorksheet("D").addTable("A1:B5", true).setShowTotals(true)'
+stdout 'moved, as in Excel: the cells below, D!A7:B9, are now A8:B10'
+stdout 'C7:D9, beside them, stayed: .*sheets undo s.xlsx'
+exec sheets script h.xlsx -e 'workbook.getWorksheet("D").addTable("A2:B4", false)'
+stdout 'moved, as in Excel: the cells below, D!A2:B9, are now A3:B10'
+exec sheets script o.xlsx -e 'workbook.getWorksheet("D").addTable("A1:B1", true)'
+stdout 'moved, as in Excel: the cells below, D!A2:B9, are now A3:B10'
 # With nothing below, nothing is said.
 stdin sales.tsv
 exec sheets write alone.xlsx D!A1
@@ -39,6 +53,12 @@ stdout '^D!F3 shows nothing: '
 exec sheets set k.xlsx D!F4 5000 D!H1 '2026-07-01 14:30:15'
 stdout '^D!F4 shows 5: '
 stdout '^D!H1 shows 2026-07-01 14:30: .*''format=yyyy-mm-dd hh:mm:ss'' shows it as typed\)$'
+# Hours counted on take 5 as days; a day and a half is 36:00.
+exec sheets style k.xlsx D!H2 'format=[h]:mm'
+exec sheets set k.xlsx D!H2 5
+stdout '^D!H2 shows 120:00: '
+exec sheets set k.xlsx D!H2 1.5
+! stdout 'Excel keeps'
 # A share, a day's serial, and what a cell held already say nothing.
 exec sheets set k.xlsx D!F1 0.05 D!F2 46204 D!F3 5
 ! stdout 'Excel keeps'
@@ -57,6 +77,11 @@ cp g.xlsx rows.xlsx
 exec sheets rows group g.xlsx S!1:2
 exec sheets rows group g.xlsx S!3:4 --fold
 stdout '^grouped S!3:4, folded with the rows beside, which make one group of 1:4 \(its \+ is at row 5\)$'
+cp rows.xlsx g.xlsx
+exec sheets rows group g.xlsx S!1:2
+exec sheets script g.xlsx -e 'const r = workbook.getWorksheet("S").getRange("3:4"); r.group(ExcelScript.GroupOption.byRows); r.hideGroupDetails(ExcelScript.GroupOption.byRows)'
+stdout 'grouped rows 3:4'
+stdout 'folded rows 1:4, the whole group at 3:4'
 cp rows.xlsx g.xlsx
 exec sheets rows group g.xlsx S!3:8
 exec sheets view g.xlsx S --hide 5

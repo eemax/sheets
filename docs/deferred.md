@@ -135,6 +135,10 @@ from here when there is time; the reasons still apply unless noted.
 - **A formula naming a column its table lacks** (`=ROWS(Sales[Gone])`) is
   reported as unknown by `set` and `write`; Excel refuses to take it.
   `cols insert 'Sales[New]'` refuses it already.
+- **`write --append` leaves empty rows at a table's end** when anything lies
+  below the table or beside those rows (a value in A9 under a table A1:B5 with
+  data to row 3: the new row goes to row 6). With nothing there it fills them
+  first. The fuzzer's model of an append has to change with it.
 
 ## Range operations and CSV (step 5)
 

@@ -56,15 +56,16 @@ To add or remove a table's columns: sheets cols insert|delete BOOK 'Sales[Net]'.
 		a.printDryRun()
 		a.printf("%s\n", done)
 		if len(ch.Unmerged) > 0 {
-			a.printf("unmerged, as a table's cells are not merged: %s\n", strings.Join(ch.Unmerged, ", "))
+			a.printf("%s\n", unmergedText(ch.Unmerged))
 		}
 		for _, n := range ch.Notes {
 			a.printf("note: %s\n", n)
 		}
 		for _, m := range ch.Moved {
-			a.printf("moved, as in Excel: the cells below, %s, are now %s\n", m.From, m.To)
-			if m.Beside != "" {
-				a.printf("warning: %s, beside them, stayed: the rows of that block no longer line up (sheets undo %s takes this back; move the block away first)\n", m.Beside, shellQuote(file))
+			moved, beside := movedText(m, file)
+			a.printf("%s\n", moved)
+			if beside != "" {
+				a.printf("warning: %s\n", beside)
 			}
 		}
 		a.printWarnings(res.Warnings)
@@ -273,4 +274,19 @@ func blockOf(reg analyze.Region) grid.Range {
 		r.R1 = reg.HeaderRow
 	}
 	return r
+}
+
+// movedText says what cells an act on a table moved, and warns of those of
+// their rows that stayed.
+func movedText(m book.MovedCells, file string) (moved, beside string) {
+	moved = fmt.Sprintf("moved, as in Excel: the cells below, %s, are now %s", m.From, m.To)
+	if m.Beside != "" {
+		beside = fmt.Sprintf("%s, beside them, stayed: the rows of that block no longer line up (sheets undo %s takes this back; move the block away first)", m.Beside, shellQuote(file))
+	}
+	return moved, beside
+}
+
+// unmergedText names the merged cells an act on a table took apart.
+func unmergedText(cells []string) string {
+	return "unmerged, as a table's cells are not merged: " + strings.Join(cells, ", ")
 }

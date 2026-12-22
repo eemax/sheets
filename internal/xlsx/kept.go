@@ -1,6 +1,7 @@
 package xlsx
 
 import (
+	"math"
 	"regexp"
 	"strings"
 
@@ -217,13 +218,15 @@ const (
 	hidesPercent        // 5 as 500%
 	hidesDate           // 5 as 1900-01-05
 	hidesTime           // 5 as 00:00
+	hidesHours          // 5 as 120:00
 	hidesScaled         // 5000 as 5
 	hidesDigits         // nothing, or a word
 )
 
 // hides tells whether what a cell of such a format shows is another number to
 // a reader than the one typed, n. A share up to one is what a percent format
-// is for, a part of a day a time's, and a day's serial a date's.
+// is for, a part of a day a time's, and a day's serial a date's. Under hours
+// counted on (1.5 as 36:00), a whole number is hours typed as days.
 func (h hiding) hides(n float64, shows string) bool {
 	switch h {
 	case hidesPercent:
@@ -234,6 +237,8 @@ func (h hiding) hides(n float64, shows string) bool {
 		return n != 0
 	case hidesTime:
 		return n < 0 || n >= 1
+	case hidesHours:
+		return n != 0 && n == math.Trunc(n)
 	case hidesDigits:
 		return n != 0 && !strings.ContainsAny(shows, "0123456789")
 	}
@@ -262,7 +267,7 @@ func (x *xfs) hides(id int) hidingCode {
 		h.how = hidesDate
 	case f.Kind == grid.Time:
 		if h.how = hidesTime; strings.Contains(h.code, "[") {
-			h.how = hidesNothing // hours counted on: 36:00
+			h.how = hidesHours // counted on: 36:00
 		}
 	case f.Kind == grid.General:
 		h.how = hidesDigits

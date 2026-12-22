@@ -26,9 +26,6 @@ func (w *jsWorksheet) AddTable(address goja.Value, hasHeaders goja.Value) *jsTab
 	area, name := rg.bounded(), w.s.sheetName(rg.sheet)
 	ch, err := w.s.rangeEditor().AddTable(name, area, book.TableOptions{NoHeader: isGiven(hasHeaders) && !hasHeaders.ToBoolean()})
 	w.s.changedTable(ch, "made "+ch.Range+" Excel table "+ch.Table, err)
-	if len(ch.Unmerged) > 0 {
-		w.s.warnings = append(w.s.warnings, "unmerged, as a table's cells are not merged: "+strings.Join(ch.Unmerged, ", "))
-	}
 	return &jsTable{s: w.s, name: ch.Table, excel: true}
 }
 
@@ -37,6 +34,16 @@ func (s *scriptSession) changedTable(ch book.TableChange, done string, err error
 	s.must(err)
 	s.done = append(s.done, done)
 	s.warnings = append(s.warnings, ch.Notes...)
+	if len(ch.Unmerged) > 0 {
+		s.warnings = append(s.warnings, unmergedText(ch.Unmerged))
+	}
+	for _, m := range ch.Moved {
+		moved, beside := movedText(m, s.file)
+		s.done = append(s.done, moved)
+		if beside != "" {
+			s.warnings = append(s.warnings, beside)
+		}
+	}
 }
 
 // own fails for a table of a sheet that is no Excel table.
@@ -139,11 +146,21 @@ func (r *jsRange) grouped(what, did string, by goja.Value, fn func(ed book.Edito
 	sheet, cols, from, to := r.grouping(by, what)
 	g, err := fn(r.s.rangeEditor(), sheet, cols, from, to)
 	r.s.must(err)
-	word := "rows "
+	word := "row"
 	if cols {
-		word = "columns "
+		word = "column"
 	}
-	r.s.done = append(r.s.done, did+" "+word+grid.LineText(cols, from, to))
+	done := did + " " + word + "s " + grid.LineText(cols, from, to)
+	if at := strings.Join(g.Groups, ", "); at != "" && at != g.Lines {
+		done = did + " " + word + "s " + at + ", the whole group at " + g.Lines
+		if len(g.Groups) > 1 {
+			done = did + " " + word + "s " + at + ", the groups at " + g.Lines
+		}
+	}
+	r.s.done = append(r.s.done, done)
+	if g.Hidden != "" {
+		r.s.warnings = append(r.s.warnings, "still hidden, as in Excel: "+g.Hidden)
+	}
 	r.s.warnings = append(r.s.warnings, g.Notes...)
 }
 

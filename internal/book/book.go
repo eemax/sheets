@@ -158,6 +158,7 @@ type (
 	Replacement = xlsx.Replacement
 	TableColumn = xlsx.TableColumn
 	GroupResult = xlsx.GroupResult
+	MovedCells  = xlsx.MovedCells
 
 	TableOptions = xlsx.TableOptions
 	TableChange  = xlsx.TableChange
