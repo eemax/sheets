@@ -28,13 +28,15 @@ type Edit struct {
 	Before   []byte
 	Script   []string   // AppleScript; wb is the workbook, s its first sheet
 	Commands [][]string // sheets' arguments; BOOK stands for the file, and what follows "<" is its input
+	Tables   bool       // the answer tells of its tables' filters, styles, totals and formulas too
 	Repeat   int        // how often to run sheets, whose result may change from run to run
 }
 
 // ReadEdit reads a scenario: lines of cells (A1, a tab, a value as answers
 // write them, or =, ~= or {= and a formula) after "sheet: <name>"; "merge:
 // <range>"; "book: <file>" to start from a file of the repo instead; "excel:
-// <AppleScript>"; "sheets: <JSON array of arguments>"; "repeat: <n>".
+// <AppleScript>"; "sheets: <JSON array of arguments>"; "repeat: <n>"; "show:
+// tables" to have all of its tables compared.
 func ReadEdit(file, root string) (*Edit, error) {
 	b, err := os.ReadFile(file)
 	if err != nil {
@@ -93,6 +95,11 @@ func ReadEdit(file, root string) (*Edit, error) {
 				return nil, bad(err)
 			}
 			e.Commands = append(e.Commands, args)
+		case "show":
+			if rest != "tables" {
+				return nil, bad("show: takes tables")
+			}
+			e.Tables = true
 		case "repeat":
 			if _, err := fmt.Sscan(rest, &e.Repeat); err != nil {
 				return nil, bad(err)
@@ -170,6 +177,32 @@ func (b *Book) Dump() []string {
 		out = append(out, notes...)
 		for _, t := range s.Tables {
 			out = append(out, fmt.Sprintf("table %s %s %q", t.Name, t.Ref, t.Columns))
+		}
+		// Hidden lines are told of on a sheet with an outline, which hides them.
+		if slices.ContainsFunc(s.Lines, func(l Line) bool { return l.Level > 0 || l.Folded }) {
+			for _, l := range s.Lines {
+				out = append(out, l.String())
+			}
+			if s.Above {
+				out = append(out, "summary rows above")
+			}
+			if s.Left {
+				out = append(out, "summary columns left")
+			}
+		}
+	}
+	return out
+}
+
+// Shows is what the answer to the edit tells of a workbook.
+func (e *Edit) Shows(b *Book) []string {
+	out := b.Dump()
+	if !e.Tables {
+		return out
+	}
+	for _, s := range b.Sheets {
+		for _, t := range s.Tables {
+			out = append(out, fmt.Sprintf("in %s: filter %s, style %s, totals %q, filled %q", t.Name, t.Filter, t.Style, t.Totals, t.Filled))
 		}
 	}
 	return out
@@ -251,7 +284,7 @@ func (d *Desktop) Do(e *Edit) (*EditAnswer, []byte, error) {
 	if err != nil {
 		return nil, saved, err
 	}
-	a := &EditAnswer{Source: d.Source.String(), Asked: e.Sum(), After: b.Dump()}
+	a := &EditAnswer{Source: d.Source.String(), Asked: e.Sum(), After: e.Shows(b)}
 	for _, r := range strings.Split(res, "\n") {
 		if n, msg, ok := strings.Cut(r, " "); ok {
 			i := 0

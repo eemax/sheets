@@ -32,7 +32,7 @@ func recordEdits(args []string) error {
 	defer d.Close()
 	n := 0
 	for _, e := range edits {
-		if len(only) > 0 && only[0] != e.Name {
+		if !asked(only, e.Name) {
 			continue
 		}
 		a, saved, err := d.Do(e)
@@ -51,4 +51,15 @@ func recordEdits(args []string) error {
 	}
 	fmt.Printf("%d edits recorded, asked %s\n", n, d.Source)
 	return nil
+}
+
+// asked tells whether an edit is among those named, by name or by a pattern
+// (table-*); all are, when none is.
+func asked(only []string, name string) bool {
+	for _, p := range only {
+		if ok, _ := filepath.Match(p, name); ok {
+			return true
+		}
+	}
+	return len(only) == 0
 }

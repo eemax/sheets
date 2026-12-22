@@ -152,7 +152,7 @@ func runEdit(t *testing.T, e *excel.Edit, want []string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(before.Dump(), want) {
+	if !slices.Equal(e.Shows(before), want) {
 		said.WriteString(no.String())
 	}
 	b, err := os.ReadFile(book)
@@ -166,7 +166,7 @@ func runEdit(t *testing.T, e *excel.Edit, want []string) string {
 	if err != nil {
 		return said.String() + unopened + err.Error()
 	}
-	got := saved.Dump()
+	got := e.Shows(saved)
 	for _, l := range want {
 		if !slices.Contains(got, l) {
 			said.WriteString("- " + l + "\n")

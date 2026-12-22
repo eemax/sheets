@@ -48,6 +48,10 @@ type Sheet struct {
 	Merges []string
 	Notes  map[string]string
 	Tables []Table
+	// Lines are its grouped, folded and hidden rows and columns, in order.
+	Lines []Line
+	// Above and Left: the line that sums up a group is above it, left of it.
+	Above, Left bool
 	// Extra is how far (rows, columns) results may lie in cells the file does
 	// not have: what Excel said it used.
 	Extra [2]int
@@ -59,6 +63,51 @@ type Sheet struct {
 type Table struct {
 	Name, Ref string
 	Columns   []string
+	Filter    string   // the cells its filter buttons cover
+	Style     string   // with what of it is on: firstColumn, lastColumn, rowStripes, columnStripes
+	Totals    []string // what its total row holds, by column; nil with none
+	Filled    []string // the formula of each calculated column
+}
+
+// Line is a run of rows or columns alike: their outline level, whether they
+// are hidden, and whether they carry the mark of a folded group beside them.
+type Line struct {
+	Cols           bool
+	From, To       int
+	Level          int
+	Hidden, Folded bool
+}
+
+func (l Line) String() string {
+	s := fmt.Sprintf("rows %d:%d", l.From, l.To)
+	if l.Cols {
+		s = fmt.Sprintf("cols %s:%s", grid.ColName(l.From), grid.ColName(l.To))
+	}
+	if l.Level > 0 {
+		s += fmt.Sprintf(" level %d", l.Level)
+	}
+	if l.Hidden {
+		s += " hidden"
+	}
+	if l.Folded {
+		s += " folded"
+	}
+	return s
+}
+
+// addLine adds lines from..to, to the run before when they are like it.
+func (s *Sheet) addLine(l Line) {
+	if l.Level == 0 && !l.Hidden && !l.Folded {
+		return
+	}
+	if n := len(s.Lines); n > 0 {
+		last := s.Lines[n-1]
+		if last.To+1 == l.From && last.Cols == l.Cols && last.Level == l.Level && last.Hidden == l.Hidden && last.Folded == l.Folded {
+			s.Lines[n-1].To = l.To
+			return
+		}
+	}
+	s.Lines = append(s.Lines, l)
 }
 
 // Book is a workbook file, read as it is stored.
@@ -384,10 +433,25 @@ func (b *Book) sheet(sh *Sheet, sst []xmlText, formats []string, rich map[string
 		V  *string  `xml:"v"`
 		IS *xmlText `xml:"is"`
 	}
+	type outline struct {
+		Level  int  `xml:"outlineLevel,attr"`
+		Hidden bool `xml:"hidden,attr"`
+		Folded bool `xml:"collapsed,attr"`
+	}
 	var x struct {
+		Pr struct {
+			Below *bool `xml:"summaryBelow,attr"`
+			Right *bool `xml:"summaryRight,attr"`
+		} `xml:"sheetPr>outlinePr"`
+		Cols []struct {
+			Min int `xml:"min,attr"`
+			Max int `xml:"max,attr"`
+			outline
+		} `xml:"cols>col"`
 		Rows []struct {
 			R int       `xml:"r,attr"`
 			C []xmlCell `xml:"c"`
+			outline
 		} `xml:"sheetData>row"`
 		Merges []struct {
 			Ref string `xml:"ref,attr"`
@@ -399,6 +463,10 @@ func (b *Book) sheet(sh *Sheet, sst []xmlText, formats []string, rich map[string
 	for _, m := range x.Merges {
 		sh.Merges = append(sh.Merges, m.Ref)
 	}
+	sh.Above, sh.Left = x.Pr.Below != nil && !*x.Pr.Below, x.Pr.Right != nil && !*x.Pr.Right
+	for _, c := range x.Cols {
+		sh.addLine(Line{Cols: true, From: c.Min, To: c.Max, Level: c.Level, Hidden: c.Hidden, Folded: c.Folded})
+	}
 	shared := map[string]*Cell{}
 	row := 0
 	for _, r := range x.Rows {
@@ -406,6 +474,7 @@ func (b *Book) sheet(sh *Sheet, sst []xmlText, formats []string, rich map[string
 		if r.R > 0 {
 			row = r.R
 		}
+		sh.addLine(Line{From: row, To: row, Level: r.Level, Hidden: r.Hidden, Folded: r.Folded})
 		col := 0
 		for _, c := range r.C {
 			col++
@@ -491,18 +560,48 @@ func (b *Book) sheet(sh *Sheet, sst []xmlText, formats []string, rich map[string
 	}
 	for _, p := range parts["table"] {
 		var t struct {
-			Name string `xml:"displayName,attr"`
-			Ref  string `xml:"ref,attr"`
+			Name   string `xml:"displayName,attr"`
+			Ref    string `xml:"ref,attr"`
+			Rows   int    `xml:"totalsRowCount,attr"`
+			Filter struct {
+				Ref string `xml:"ref,attr"`
+			} `xml:"autoFilter"`
+			Style *struct {
+				Name  string `xml:"name,attr"`
+				First bool   `xml:"showFirstColumn,attr"`
+				Last  bool   `xml:"showLastColumn,attr"`
+				Rows  bool   `xml:"showRowStripes,attr"`
+				Cols  bool   `xml:"showColumnStripes,attr"`
+			} `xml:"tableStyleInfo"`
 			Cols []struct {
-				Name string `xml:"name,attr"`
+				Name  string `xml:"name,attr"`
+				Func  string `xml:"totalsRowFunction,attr"`
+				Label string `xml:"totalsRowLabel,attr"`
+				Total string `xml:"totalsRowFormula"`
+				Fill  string `xml:"calculatedColumnFormula"`
 			} `xml:"tableColumns>tableColumn"`
 		}
 		if err := xml.Unmarshal(b.files[p], &t); err != nil {
 			return err
 		}
-		tb := Table{Name: t.Name, Ref: t.Ref}
+		tb := Table{Name: t.Name, Ref: t.Ref, Filter: t.Filter.Ref}
+		if s := t.Style; s != nil {
+			tb.Style = s.Name
+			for _, on := range []struct {
+				yes  bool
+				what string
+			}{{s.First, "firstColumn"}, {s.Last, "lastColumn"}, {s.Rows, "rowStripes"}, {s.Cols, "columnStripes"}} {
+				if on.yes {
+					tb.Style += " " + on.what
+				}
+			}
+		}
 		for _, c := range t.Cols {
 			tb.Columns = append(tb.Columns, unescape(c.Name))
+			tb.Filled = append(tb.Filled, formula.FromFile(c.Fill))
+			if t.Rows > 0 {
+				tb.Totals = append(tb.Totals, strings.TrimSpace(c.Label+" "+c.Func+" "+formula.FromFile(c.Total)))
+			}
 		}
 		sh.Tables = append(sh.Tables, tb)
 	}
