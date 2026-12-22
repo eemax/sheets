@@ -76,7 +76,10 @@ func (t tableNow) formulaNow(f string) string {
 		for _, fn := range t.rewrites {
 			g = fn(g)
 		}
-		return formula.Shift(formula.OffSheet(g, sheet), head-now.R1, 0), true
+		// The rows of another sheet it reads did not move with the table's: the
+		// first data row reads the one it did, whichever row it is by now
+		// (excel-edits/table-insert-first-elsewhere).
+		return formula.ShiftRows(formula.OffSheet(g, sheet), head-now.R1, first-r), true
 	}
 	same := formula.OffSheet(formula.OnSheet(f, t.was.sheet), t.was.sheet)
 	as := func(g string) string {
@@ -92,7 +95,7 @@ func (t tableNow) formulaNow(f string) string {
 	if okA && okB && okC && a == b && b == c && last-first >= 2 {
 		return as(a)
 	}
-	// Those at its start, its middle and its end, and where it would go on.
+	// Those at its start, its middle and its end.
 	var rows []int
 	for _, from := range []int{first, max(first, mid-5), last - 9} {
 		for r := max(first, from); r < from+10 && r <= last; r++ {
@@ -101,13 +104,10 @@ func (t tableNow) formulaNow(f string) string {
 			}
 		}
 	}
-	for r := last + 1; r <= last+3; r++ {
-		rows = append(rows, r)
-	}
 	lost := strings.Count(f, "#REF!")
 	votes := map[string]int{}
 	best, broken := "", ""
-	for _, r := range rows {
+	vote := func(r int) {
 		g, ok := at(r)
 		switch {
 		case !ok:
@@ -122,6 +122,15 @@ func (t tableNow) formulaNow(f string) string {
 				best = g
 			}
 		}
+	}
+	for _, r := range rows {
+		vote(r)
+	}
+	if len(votes) == 1 && broken == "" {
+		return as(best) // whatever is below: a table of one row has no more of it
+	}
+	for r := last + 1; r <= last+3; r++ { // where it would go on
+		vote(r)
 	}
 	switch {
 	case best != "":

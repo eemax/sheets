@@ -1,0 +1,18 @@
+# A row put in above a table's first data row, where a column's formula reads its row of another sheet; and then one added at its end.
+book: internal/cli/testdata/excel-edits/books/bare.xlsx
+show: tables
+excel: set k to worksheet "Kinds" of wb
+excel: clear contents range "A5" of k
+excel: set formula of range "C2" of k to "=Data!B2*2"
+excel: set formula of range "C3" of k to "=Data!B3*2"
+excel: set number format of range "C2:C3" of k to "General"
+excel: make new list object at k with properties {range object:range "A1:C3" of k}
+excel: insert into range (range "2:2" of k) shift shift down
+excel: set t to list object 1 of k
+excel: make new list row at t
+sheets: ["clear", "BOOK", "Kinds!A5"]
+sheets: ["set", "BOOK", "Kinds!C2", "=Data!B2*2", "Kinds!C3", "=Data!B3*2"]
+sheets: ["table", "add", "BOOK", "Kinds!A1:C3"]
+sheets: ["rows", "insert", "BOOK", "Kinds!2"]
+sheets: ["move", "BOOK", "Kinds!A5", "Kinds!A6"]
+sheets: ["table", "resize", "BOOK", "Table1", "A1:C5"]

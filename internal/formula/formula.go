@@ -221,6 +221,34 @@ func Shift(f string, dr, dc int) string {
 	return renderOnSheet(ps)
 }
 
+// ShiftRows is Shift by rows alone, by one number for the references to the
+// formula's own sheet, which name none, and by another for those that do.
+func ShiftRows(f string, own, other int) string {
+	if own == 0 && other == 0 {
+		return f
+	}
+	ps := tokenize(f)
+	elsewhere := false
+	for i := range ps {
+		p := &ps[i]
+		if !p.isRef || p.kind == colRef {
+			continue
+		}
+		if end := i >= 2 && ps[i-1].text == ":" && ps[i-2].isRef; !end { // of Data!A1:B2
+			elsewhere = p.qualified
+		}
+		if p.rowAbs {
+			continue
+		}
+		if elsewhere {
+			p.row += other
+		} else {
+			p.row += own
+		}
+	}
+	return renderOnSheet(ps)
+}
+
 // renderOnSheet writes a formula whose references were moved: one off the
 // sheet is #REF!, as is a range with an end off it (not #REF!:#REF!), as
 // Excel writes them.

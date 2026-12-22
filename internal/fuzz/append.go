@@ -315,13 +315,28 @@ func (m *model) appendRows(k string, lines []string) {
 			m.insertRows(k, inserted, n)
 			first = inserted
 		} else if b.excel != nil {
-			m.looks.grow(k, b.rg, n, func(r, c int) bool { return false })
+			if over := first + n - 1 - body.R2; over > 0 {
+				m.looks.grow(k, b.rg, over, func(r, c int) bool { return false })
+			}
 			m.looks.make(k, first, n)
 		}
 		// A chart's and a rule's ranges, and formulas over a whole column.
-		rc.xforms = append(rc.xforms, xform{kind: 'g', sheet: k, r1: body.R1, at: body.R2, n: n, c1: b.rg.C1, c2: b.rg.C2})
+		grow := func(at, n int) {
+			rc.xforms = append(rc.xforms, xform{kind: 'g', sheet: k, r1: body.R1, at: at, n: n, c1: b.rg.C1, c2: b.rg.C2})
+		}
+		over := n
+		if first <= body.R2 { // it ends in empty rows, which these fill first
+			if over = max(0, first+n-1-body.R2); over > 0 {
+				grow(body.R2, over)
+			}
+			if first > body.R1 {
+				grow(first-1, n)
+			}
+		} else {
+			grow(body.R2, n)
+		}
 		if b.excel != nil && !b.total {
-			b.excel.rg.R2 += n
+			b.excel.rg.R2 += over
 		}
 		if m.looks != nil {
 			m.looks.below[k] = grid.Range{R1: first, C1: b.rg.C1, R2: first + n - 1, C2: b.rg.C2}
@@ -337,6 +352,13 @@ func (m *model) appendRows(k string, lines []string) {
 	}
 	if b != nil {
 		m.fillDown(k, *b, first, n, given)
+		if m.looks != nil { // rows the table had, empty: what look they took from it is not modelled
+			for r := first; r <= min(first+n-1, b.body().R2); r++ {
+				for c := b.rg.C1; c <= b.rg.C2; c++ {
+					m.looks.sheet(k).put(r, c, lookOf{unsure: true})
+				}
+			}
+		}
 	}
 }
 

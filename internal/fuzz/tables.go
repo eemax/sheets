@@ -1086,7 +1086,13 @@ func (rc *reach) checkFilled(now map[string]*grid.Sheet, arrays map[string][]gri
 						want = append(want, relative(f, r, p[1]))
 					}
 				}
-				if c := t.cols[p[1]-t.rg.C1]; c.fresh && c.calc != "" {
+				i := p[1] - t.rg.C1
+				if saved := s.TableAt(t.rg); saved != nil && i < len(saved.Calculated) && saved.Calculated[i] != "" {
+					// The table's own, held to be right by itself: written for its
+					// first row, it goes on from there, whatever the others read now.
+					want = append(want, relative(saved.Calculated[i], t.rg.R1+1, p[1]))
+				}
+				if c := t.cols[i]; c.fresh && c.calc != "" {
 					// A column the edit made: it was given its formula, whatever
 					// a later line typed over it.
 					calc := rc.rewordedAs(c.calc, t.home, true, t.was.Name)

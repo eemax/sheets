@@ -1,0 +1,56 @@
+# Rows appended to a table that ends in empty rows fill those, and it grows by
+# what they lack: one made of a header alone has one.
+stdin header.tsv
+exec sheets write h.xlsx D!A1
+exec sheets table add h.xlsx D!A1:B1 Sales
+stdin one.tsv
+exec sheets write h.xlsx D --append
+exec sheets info h.xlsx
+stdout '^  A1:B2  Excel table'
+stdin one.tsv
+exec sheets write h.xlsx D --append
+exec sheets info h.xlsx
+stdout '^  A1:B3  Excel table'
+
+stdin two.tsv
+exec sheets write t.xlsx D!A1
+exec sheets table add t.xlsx D!A1:B3 Sales
+exec sheets set t.xlsx F!A1 '=SUM(Sales[Units])' F!A2 '=SUM(D!B2:B3)' F!A3 '=SUM(D!B2:B5)'
+exec sheets table resize t.xlsx Sales A1:B5
+cp t.xlsx blank.xlsx
+stdin one.tsv
+exec sheets write t.xlsx D --append
+exec sheets info t.xlsx
+stdout '^  A1:B5  Excel table'
+exec sheets read t.xlsx F!A1:A3
+cmp stdout five
+stdin three.tsv
+exec sheets write blank.xlsx D --append
+exec sheets info blank.xlsx
+stdout '^  A1:B6  Excel table'
+exec sheets read blank.xlsx F!A1:A3
+cmp stdout six
+-- header.tsv --
+Item	Units
+-- one.tsv --
+x	10
+-- two.tsv --
+Item	Units
+a	1
+b	2
+-- three.tsv --
+x	10
+y	20
+z	30
+-- five --
+F!A1:A3
+	A
+1	13
+2	13
+3	13
+-- six --
+F!A1:A3
+	A
+1	63
+2	63
+3	63

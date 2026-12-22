@@ -50,14 +50,18 @@ func fillCalculated(h tableHost, sheet string, at, n int) error {
 			// As the nearest row holding it has it: a row may override it.
 			key, _ := formula.Pattern(calc, first, col)
 			text, from := calc, first
+			like := 0 // a row whose formula says how the column's are stored
 			look := func(r int) bool {
 				f := h.formulaNow(sheet, r, col)
 				if f == "" {
 					return false
 				}
+				if like == 0 {
+					like = r
+				}
 				k, _ := formula.Pattern(f, r, col)
 				if k == key {
-					text, from = f, r
+					text, from, like = f, r, r
 				}
 				return k == key
 			}
@@ -66,12 +70,15 @@ func fillCalculated(h tableHost, sheet string, at, n int) error {
 					break
 				}
 			}
+			if like == 0 {
+				like = from
+			}
 			wrote := false
 			for r := at; r < at+n; r++ {
 				if h.contentNow(sheet, r, col) {
 					continue
 				}
-				if err := h.SetLike(sheet, r, col, from, input.Value{Formula: formula.Shift(text, r-from, 0)}); err != nil {
+				if err := h.SetLike(sheet, r, col, like, input.Value{Formula: formula.Shift(text, r-from, 0)}); err != nil {
 					return err
 				}
 				wrote = true

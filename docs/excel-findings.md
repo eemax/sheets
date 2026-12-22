@@ -174,6 +174,11 @@ result, so it is what a fix should give.
   `linked-fold-filtered`). sheets does the same, and names the rows.
 - **The count under a column of dates** gets the General format, not the dates'
   (`excel-edits/table-add-total-dated`).
+- **A table column's formula goes on from its first row** (new, **fixed**;
+  `excel-edits/table-insert-first-elsewhere`): with `=Data!B2*2` in its first data
+  row, a row put in above that one reads `Data!B2` too, the old ones read what they
+  did, and a fourth row reads `Data!B5`. sheets gave the new first row `Data!B1`,
+  and in a table of one row moved the formula when a row below it was deleted.
 - **filtered-total-row** stays, on purpose: taking the total row off a table with
   a filter in use, Excel's script deletes the whole sheet row, with whatever
   stands beside the table. sheets takes out the table's cells alone.

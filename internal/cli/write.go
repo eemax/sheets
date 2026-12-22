@@ -256,7 +256,18 @@ func writeRows(ed book.Editor, file, ref string, rows [][]input.Value, clear, ap
 			if table != nil {
 				// Its charts and Excel table take in the new rows; after
 				// the insertion, which moves what lay below.
-				ed.ExtendTable(sheet, table.Body, len(rows))
+				body, n := table.Body, len(rows)
+				if row0 <= body.R2 {
+					// It ends in empty rows, which these fill: it grows by those
+					// they lack, and what ends with the rows filled by all.
+					if over := row0 + n - 1 - body.R2; over > 0 {
+						ed.ExtendTable(sheet, body, over)
+					}
+					body.R2 = row0 - 1
+				}
+				if body.R2 >= body.R1 {
+					ed.ExtendTable(sheet, body, n)
+				}
 			}
 			if anchor != nil {
 				if anchor.R1 > row0 {
