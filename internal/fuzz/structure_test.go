@@ -216,14 +216,22 @@ func TestLooks(t *testing.T) {
 			}
 		})
 	}
-	// A date typed where amounts show takes a date's format, and an amount
-	// typed over that keeps it; a plain number keeps any.
-	cur := lookOf{look: look{num: `$#,##0.00`}}
-	if got := typedLook(cur, input.Parse("12.5", false)); got != cur {
-		t.Errorf("12.5 typed under %s is %+v", cur.num, got)
-	}
-	if got := typedLook(cur, input.Parse("2026-07-01", false)); got.family != "date" {
-		t.Errorf("a date typed under %s is %+v", cur.num, got)
+	// A format someone chose keeps a date typed over it, one Excel hands out
+	// itself gives way to it; a plain number keeps any.
+	for _, tc := range []struct{ num, typed, family string }{
+		{"$#,##0.00", "12.5", ""}, {"$#,##0.00", "2026-07-01", ""}, {"0.00", "$5", ""}, {"yyyy-mm-dd", "14:30", ""}, {"yyyy-mm-dd", "5%", ""},
+		{"mm-dd-yy", "2026-07-01 14:30", ""}, {"mm-dd-yy", "14:30", "date"}, {"0%", "2026-07-01", "date"}, {"0%", "1,234", ""},
+		{"$#,##0_);($#,##0)", "$5", ""}, {accounting[3], "$5", "currency"}, {"", "$5", "currency"},
+		{"0.00", "5%", "percent"}, // held back
+	} {
+		cur := lookOf{look: look{num: tc.num}}
+		want := cur
+		if tc.family != "" {
+			want = lookOf{family: tc.family}
+		}
+		if got := typedLook(cur, input.Parse(tc.typed, false)); got != want {
+			t.Errorf("%s typed under %s is %+v, want %+v", tc.typed, tc.num, got, want)
+		}
 	}
 }
 

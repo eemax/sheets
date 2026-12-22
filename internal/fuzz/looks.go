@@ -31,8 +31,9 @@ import (
 //     the borders (but the left and right ones five rows share), when the last
 //     three rows of its column agree or four of the last five do (a header is
 //     not counted); see inherited.
-//   - A value typed keeps its cell's number format when that is of its kind,
-//     and gives its own (a date's, 1,200's) when not.
+//   - A value typed keeps its cell's number format when someone chose that, or
+//     it is of its kind, and gives its own (a date's, 1,200's) when not: see
+//     typedLook.
 //   - Every other cell keeps its look where the edit puts it.
 //
 //   - A row write --append adds below a plain range is of it: see inherited.
@@ -547,23 +548,66 @@ func (l *looks) inherited(rc *reach, s *sheetLook, k string, r, c int, formula b
 	return lookOf{}
 }
 
-// typedLook is the look of a cell once v is typed in it.
+// typedLook is the look of a cell once v is typed in it: General takes the
+// value's own number format; one Excel hands out itself gives way to a value of
+// another kind, and never to a plain number; any other stays (asked of desktop
+// Excel and Excel for the web, internal/xlsx/testdata/typed_formats.txt).
+// Save that a percent over a number or an amount becomes one in sheets, till
+// it is known what Excel does when a person types it.
 func typedLook(cur lookOf, v input.Value) lookOf {
 	f := map[grid.FormatKind]string{grid.Integer: "number", grid.Decimal: "number", grid.Percent: "percent", grid.Date: "date", grid.DateTime: "date",
 		grid.Time: "date", grid.Currency: "currency"}[v.Fmt.Kind]
-	if f == "" {
+	if f == "" || cur.unsure {
 		return cur
 	}
+	own := cur
+	own.num, own.family = "", f
 	have := cur.family
-	if have == "" {
-		have = family(cur.num)
-	}
-	if have == f || f == "number" && have == "currency" {
+	switch {
+	case have == "currency" || have == "percent":
+		// A value's own, typed before: a format Excel hands out or not, by its
+		// decimals and symbol.
+		if f != "number" && f != have {
+			cur.unsure = true
+		} else if f == "currency" {
+			cur.unsure = true // of another currency, perhaps
+		}
 		return cur
+	case have != "":
+	case cur.num == "":
+		return own
+	default:
+		have = family(cur.num)
+		if keeps, ok := handedOut[cur.num]; ok {
+			kind := f
+			if v.Fmt.Kind == grid.Time {
+				kind = "time"
+			}
+			if f == "number" || kind == keeps && (f != "currency" || v.Fmt.Symbol == "$") {
+				return cur
+			}
+			return own
+		}
 	}
-	cur.num, cur.family = "", f
+	if f == "percent" && (have == "number" || have == "currency") {
+		return own
+	}
 	return cur
 }
+
+// handedOut are the number formats Excel hands out itself, as readStyles writes
+// them, and the kind of value each keeps ("": plain numbers alone).
+var handedOut = map[string]string{
+	"$#,##0_);($#,##0)": "currency", "$#,##0_);[Red]($#,##0)": "currency", "$#,##0.00_);($#,##0.00)": "currency", "$#,##0.00_);[Red]($#,##0.00)": "currency",
+	"0%": "percent", "0.00%": "percent", "0.00E+00": "", "##0.0E+0": "", "# ?/?": "", "# ??/??": "",
+	"mm-dd-yy": "date", "d-mmm-yy": "date", "d-mmm": "date", "mmm-yy": "date", "m/d/yy h:mm": "date",
+	"h:mm AM/PM": "time", "h:mm:ss AM/PM": "time", "h:mm": "time", "h:mm:ss": "time", "mm:ss": "time", "[h]:mm:ss": "time", "mmss.0": "time", "mm:ss.0": "time",
+	accounting[0]: "", accounting[1]: "", accounting[2]: "", accounting[3]: "",
+}
+
+// accounting are ids 41 to 44.
+var accounting = [4]string{`_(* #,##0_);_(* (#,##0);_(* "-"_);_(@_)`, `_($* #,##0_);_($* (#,##0);_($* "-"_);_(@_)`,
+	`_(* #,##0.00_);_(* (#,##0.00);_(* "-"??_);_(@_)`, `_($* #,##0.00_);_($* (#,##0.00);_($* "-"??_);_(@_)`}
 
 // family is the kind of thing a number format shows: "" (General), number,
 // currency, percent, date, text.
@@ -836,7 +880,9 @@ func (e *element) child(name string) *element {
 func isOn(v string) bool { return v == "1" || v == "true" }
 
 // builtinCodes are the number formats Excel knows by number.
-var builtinCodes = map[int]string{0: "", 1: "0", 2: "0.00", 3: "#,##0", 4: "#,##0.00", 9: "0%", 10: "0.00%", 11: "0.00E+00", 12: "# ?/?", 13: "# ??/??",
+var builtinCodes = map[int]string{0: "", 1: "0", 2: "0.00", 3: "#,##0", 4: "#,##0.00",
+	5: "$#,##0_);($#,##0)", 6: "$#,##0_);[Red]($#,##0)", 7: "$#,##0.00_);($#,##0.00)", 8: "$#,##0.00_);[Red]($#,##0.00)",
+	41: accounting[0], 42: accounting[1], 43: accounting[2], 44: accounting[3], 9: "0%", 10: "0.00%", 11: "0.00E+00", 12: "# ?/?", 13: "# ??/??",
 	14: "mm-dd-yy", 15: "d-mmm-yy", 16: "d-mmm", 17: "mmm-yy", 18: "h:mm AM/PM", 19: "h:mm:ss AM/PM", 20: "h:mm", 21: "h:mm:ss", 22: "m/d/yy h:mm",
 	37: "#,##0 ;(#,##0)", 38: "#,##0 ;[Red](#,##0)", 39: "#,##0.00;(#,##0.00)", 40: "#,##0.00;[Red](#,##0.00)", 45: "mm:ss", 46: "[h]:mm:ss", 47: "mmss.0", 48: "##0.0E+0", 49: "@"}
 

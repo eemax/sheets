@@ -105,6 +105,7 @@ type StreamEditor struct {
 	beyond   map[cellKey]ApartKind // of those, what Excel would not have given
 	apart    []Apart
 	unfilled []Apart
+	kept     []Kept          // cells that do not show what was typed (see kept.go)
 	own      map[cellKey]int // of those, the style the file gave it
 	wrote    int
 	// ungrown undoes what growAll did, for a save the full editor takes over.

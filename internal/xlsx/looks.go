@@ -35,6 +35,8 @@ import (
 //     data range formats and formulas". Excel driven by a program does not do
 //     it: it was measured with rows typed by hand in desktop Excel
 //     (docs/roadmap.md, WP-19, has the table).
+//   - A value typed over a number format keeps it, or gives its own: see
+//     kept.go.
 
 // xfs reads and makes cell formats in a workbook's styles. Formats made
 // copy the one they come from whole: only what changes is new.
@@ -60,24 +62,29 @@ func (x *xfs) ok(id int) bool {
 
 // code is a format's number format code, "General" for none.
 func (x *xfs) code(id int) string {
+	_, c := x.numFmt(id)
+	return plainCode(c)
+}
+
+// numFmt is a format's number format: its id, and its code as the file has
+// it ("" for General).
+func (x *xfs) numFmt(id int) (int, string) {
 	if !x.ok(id) || x.f.Styles.CellXfs.Xf[id].NumFmtID == nil {
-		return "General"
+		return 0, ""
 	}
 	n := *x.f.Styles.CellXfs.Xf[id].NumFmtID
 	if n == 0 {
-		return "General"
+		return 0, ""
 	}
 	if nf := x.f.Styles.NumFmts; nf != nil {
 		for _, c := range nf.NumFmt {
 			if c.NumFmtID == n {
-				return plainCode(c.FormatCode)
+				return n, c.FormatCode
 			}
 		}
 	}
-	if c, ok := grid.BuiltinFormatCode(n); ok {
-		return plainCode(c)
-	}
-	return "General"
+	c, _ := grid.BuiltinFormatCode(n)
+	return n, c
 }
 
 // plainCode drops the backslashes Excel writes before characters that need
@@ -285,30 +292,11 @@ func (x *xfs) coding(like int) int {
 	return id
 }
 
-// carries tells whether a typed value's own format gives way to the
-// format its cell has, as in Excel, because it is of the same kind: a date
-// typed where dates show dd/mm/yyyy shows so, and 1,234 where amounts show
-// $ too. A format of another kind (5% where amounts show $) is given.
-func carries(cell string, typed grid.Format) bool {
-	have := grid.ClassifyFormat(cell)
-	switch typed.Kind {
-	case grid.General:
-		return true
-	case grid.Integer, grid.Decimal:
-		return have.Kind == grid.Integer || have.Kind == grid.Decimal || have.Kind == grid.Currency
-	case grid.Date:
-		return have.Kind == grid.Date || have.Kind == grid.DateTime
-	case grid.Currency:
-		return have.Kind == grid.Currency && (typed.Symbol == "" || strings.Contains(cell, strings.TrimSpace(typed.Symbol)))
-	}
-	return have.Kind == typed.Kind
-}
-
 // typed is the format a cell takes with a typed value whose own format is
 // typed: the cell's (cur), or cur with the value's number format. date1904
 // and the like do not matter here.
 func (x *xfs) typed(cur int, typed grid.Format, with func(cur int, code string) (int, error)) (int, error) {
-	if typed.Kind == grid.General || carries(x.code(cur), typed) {
+	if x.keeps(cur, typed) {
 		return cur, nil
 	}
 	return with(cur, style.NumFmt(typed, false))

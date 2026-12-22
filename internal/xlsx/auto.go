@@ -88,6 +88,13 @@ func (a *Auto) full() (*Editor, error) {
 		e.blanks = map[cellKey]bool{}
 		for sheet, cells := range a.s.edits {
 			for pos, c := range cells {
+				if sh := e.wb.Sheet(sheet); sh != nil && c.v.Fmt.Kind != grid.General {
+					id, err := e.styleAt(sh.Name, pos[0], pos[1])
+					if err != nil {
+						return nil, err
+					}
+					e.noteOwn(cellKey{sheet, pos[0], pos[1]}, c.v, id)
+				}
 				if c.blank {
 					e.blanks[cellKey{sheet, pos[0], pos[1]}] = true
 				}

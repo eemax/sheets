@@ -1,0 +1,121 @@
+# A value typed over a number format someone chose keeps it, as Excel does,
+# and the report says so where that hides what was typed, with the command
+# that shows it (the rules and Excel's answers: internal/xlsx/kept.go).
+stdin sales.tsv
+exec sheets write book.xlsx Sales
+exec sheets style book.xlsx Sales!B2:B6 format=0.00
+exec sheets style book.xlsx Sales!C2:C6 format=dd/mm/yyyy
+exec sheets style book.xlsx Sales!D2:D6 format=0%
+cp book.xlsx before.xlsx
+
+exec sheets set book.xlsx Sales!B4 2026-07-01
+stdout '^Sales!B4 shows 46204.00: its format is 0.00, which Excel keeps \(sheets style book.xlsx ''Sales!B4'' format=yyyy-mm-dd shows it as typed\)$'
+exec sheets style book.xlsx Sales!B4 --show
+stdout 'format=0.00$'
+# The command does what is said of it.
+exec sheets style book.xlsx 'Sales!B4' format=yyyy-mm-dd
+! stdout 'Excel keeps'
+exec sheets read book.xlsx Sales!B4
+stdout '^4	2026-07-01$'
+
+# A run is one line, with a count; what is shown as typed has none.
+cp before.xlsx book.xlsx
+stdin times.tsv
+exec sheets write book.xlsx Sales!C2
+stdout '^Sales!C2:C4 \(3 cells\) show 00/01/1900 and the like: their format is dd/mm/yyyy, which Excel keeps \(sheets style book.xlsx ''Sales!C2:C4'' format=hh:mm shows them as typed\)$'
+exec sheets style book.xlsx 'Sales!C2:C4' format=hh:mm
+exec sheets read book.xlsx Sales!C2:C4
+cmp stdout times.read
+cp before.xlsx book.xlsx
+exec sheets set book.xlsx Sales!B2 1,234 Sales!B3 12.345 Sales!C2 2026-07-09 Sales!D2 5% Sales!D3 7 Sales!C4 new
+! stdout 'Excel keeps'
+exec sheets set book.xlsx Sales!C2 '2026-07-01 14:30:15' Sales!D2 2.5% Sales!B2 '$5'
+stdout '^Sales!B2 shows 5.00: its format is 0.00, .* shows it as typed\)$'
+stdout '^Sales!C2 shows 01/07/2026: .*''format=yyyy-mm-dd hh:mm:ss'' shows it as typed\)$'
+stdout '^Sales!D2 shows 3%: .* format=0.0% shows it as typed\)$'
+
+# A format Excel hands out itself gives way: 0%, though stored as a custom
+# code.
+exec sheets set book.xlsx Sales!D4 2026-07-01 Sales!D5 14:30
+! stdout 'Excel keeps'
+exec sheets read book.xlsx Sales!D4:D5
+stdout '^4	2026-07-01$'
+stdout '^5	14:30$'
+# Held back: a percent over a number someone chose is still a percent.
+exec sheets set book.xlsx Sales!B5 5%
+! stdout 'Excel keeps'
+exec sheets read book.xlsx Sales!B5
+stdout '^5	5%$'
+
+# In a row appended under styling the workbook records, that stays.
+cp before.xlsx book.xlsx
+stdin percent.tsv
+exec sheets write book.xlsx Sales --append
+stdout '^Sales!B7 shows 0.05: its format is 0.00, which Excel keeps \(.* format=0% shows it as typed\)$'
+
+# Appended rows, a script, a batch and replace say the same.
+cp before.xlsx book.xlsx
+stdin row.tsv
+exec sheets write book.xlsx Sales --append
+stdout '^Sales!B7 shows 46204.00: its format is 0.00, which Excel keeps'
+stdout '^Sales!C7 shows 00/01/1900: its format is dd/mm/yyyy, which Excel keeps'
+exec sheets read book.xlsx Sales!D7
+stdout '^7	2026-07-01$'
+cp before.xlsx book.xlsx
+exec sheets script book.xlsx script.js
+stdout '^Sales!B4 shows 46204.00: '
+stdout '^Sales!B5 shows 0.60: '
+! stdout '^Sales!B[67] shows'
+cp before.xlsx book.xlsx
+stdin batch
+exec sheets do book.xlsx
+stdout '^Sales!B4 shows 46204.00: '
+! stdout '^Sales!B[567] shows'
+cp before.xlsx book.xlsx
+exec sheets replace book.xlsx 1.5 2026-07-01 --json
+stdout '"kept_formats":\[\{"range":"Sales!B2","cells":1,"shows":"46204.00","format":"0.00","fix":"sheets style book.xlsx ''Sales!B2'' format=yyyy-mm-dd"\}\]'
+
+# Five runs, and the rest counted.
+cp before.xlsx book.xlsx
+exec sheets style book.xlsx Sales!F1:F20 format=0.00
+exec sheets set book.xlsx Sales!F1 '$5' Sales!F3 '$5' Sales!F5 '$5' Sales!F7 '$5' Sales!F9 '$5' Sales!F11 '$5' Sales!F12 '$6'
+stdout '^Sales!F9 shows 5.00: '
+! stdout '^Sales!F11 shows'
+stdout '^and 2 more cells showing something else than was typed, for the format kept$'
+
+-- sales.tsv --
+Item	Price	Day	Share
+a	1.5	2026-07-01	1%
+b	2.5	2026-07-02	2%
+c	3.5	2026-07-03	3%
+d	4.5	2026-07-04	4%
+e	5.5	2026-07-05	5%
+-- times.tsv --
+14:30
+15:30
+16:30
+-- times.read --
+Sales!C2:C4
+	C
+2	14:30
+3	15:30
+4	16:30
+-- row.tsv --
+f	2026-07-01	14:30	2026-07-01
+-- percent.tsv --
+f	5%
+-- script.js --
+const w = workbook.getWorksheet("Sales");
+w.getRange("B3:B4").setValues([["2026-07-01"], ["14:30"]]);
+w.getRange("B5").setValue("2026-07-01");
+w.getRange("B5").setNumberFormat("0.000");
+w.getRange("B6").setValue("2026-07-01");
+w.getRange("B6").setValue(3);
+w.getRange("2:2").insert("Down");
+-- batch --
+set Sales!B3 2026-07-01
+set Sales!B4 2026-07-01
+set Sales!B5 2026-07-01
+rows insert Sales!2
+style Sales!B5 format=yyyy-mm-dd
+set Sales!B6 4
