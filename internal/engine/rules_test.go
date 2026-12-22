@@ -186,7 +186,7 @@ func TestSearchPastBlanks(t *testing.T) {
 			}
 		}
 		e := New(newBook(nil))
-		if got := (&ctx{e: e}).approxIndex(vals, num(c.x)) + 1; got != c.at {
+		if got := (&ctx{e: e}).approxIndex(vals, len(vals), num(c.x)) + 1; got != c.at {
 			t.Errorf("MATCH(%v,{%s}): got %d, want %d", c.x, c.list, got, c.at)
 		}
 	}

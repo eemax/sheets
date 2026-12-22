@@ -12,7 +12,7 @@ env=${ORACLE_ENV:-$HOME/sheets-evals/excel/tenant.env}
 if [ -f "$env" ]; then set -a; . "$env"; set +a; fi
 case "${1:-}" in
   compare | desktop | product | book | "") "$bin/oracle" "$@" ;; # no network: no secret
-  record-edits) cd "$root" && "$bin/oracle" "$@" ;;
+  record-edits | record-typed) cd "$root" && "$bin/oracle" "$@" ;;
   record)
     cd "$root"
     case " $* " in *" --from-raw "* | *" -from-raw "*) "$bin/oracle" "$@"; exit ;; esac # asks nothing: no secret

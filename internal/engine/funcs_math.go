@@ -462,9 +462,9 @@ func init() {
 			if c.blankCell(a[0]) || c.blankCell(a[1]) {
 				return errv(ErrValue)
 			}
-			x, y := c.toArr(a[0]), c.toArr(a[1])
-			if len(x.V) != len(y.V) {
-				return errv(ErrNA)
+			x, y, bad := c.twoArrays(a)
+			if bad != nil {
+				return *bad
 			}
 			var xs, ys []float64
 			for i := range x.V {
@@ -564,34 +564,49 @@ func init() {
 	}})
 
 	reg("SUMPRODUCT", &fnSpec{min: 1, max: -1, args: []argKind{aArr}, f: func(c *ctx, a []Value) Value {
-		arrs := make([]*Arr, len(a))
-		for i, v := range a {
+		for _, v := range a {
 			if v.Kind == Error {
 				return v
 			}
 			if c.blankCell(v) {
 				return errv(ErrValue)
 			}
-			arrs[i] = c.toArr(v)
-			if arrs[i].Rows != arrs[0].Rows || arrs[i].Cols != arrs[0].Cols {
+		}
+		arrs, full := c.sideBySide(a)
+		for i := range arrs {
+			if arrs[i] == nil || arrs[i].height() != arrs[0].height() || arrs[i].Rows != arrs[0].Rows || arrs[i].Cols != arrs[0].Cols {
 				return errv(ErrValue)
 			}
 		}
-		total := 0.0
+		total, whole := 0.0, true
 		for k := range arrs[0].V {
-			p := 1.0
+			p, spanned := num(1), false
 			for _, ar := range arrs {
 				x := ar.V[k]
-				switch x.Kind {
-				case Error:
+				switch {
+				case isSpan(x):
+					spanned = true
+					p = c.spanOp("*", p, x)
+				case x.Kind == Error:
 					return x
-				case Number:
-					p *= x.Num
+				case x.Kind != Number:
+					x = num(0)
+					fallthrough
+				case isSpan(p):
+					p = c.spanOp("*", p, x)
 				default:
-					p = 0
+					p.Num *= x.Num
 				}
 			}
-			total += p
+			whole = whole && p.Num == math.Trunc(p.Num)
+			if full != 0 && k >= len(arrs[0].V)-arrs[0].Cols && p.Num != 0 {
+				// The last row, a million times over.
+				if spanned && isSpan(p) || !whole {
+					return c.unfollowed()
+				}
+				p.Num *= float64(full - arrs[0].Rows + 1)
+			}
+			total += p.Num
 		}
 		return num(flush(total))
 	}})
@@ -600,9 +615,9 @@ func init() {
 			if c.blankCell(a[0]) || c.blankCell(a[1]) {
 				return errv(ErrValue)
 			}
-			x, y := c.toArr(a[0]), c.toArr(a[1])
-			if len(x.V) != len(y.V) {
-				return errv(ErrNA)
+			x, y, bad := c.twoArrays(a)
+			if bad != nil {
+				return *bad
 			}
 			// The first array's errors come before the second's.
 			for _, arr := range []*Arr{x, y} {
@@ -1172,6 +1187,24 @@ func flush(x float64) float64 {
 // SUMXMY2(1,D1) against SUMXMY2(A1:A3,D1:D3).
 func (c *ctx) blankCell(v Value) bool {
 	return v.Kind == Ref && !isMulti(v) && c.scalar(v).Kind == Empty
+}
+
+// twoArrays reads the arrays of a function of pairs, of the same length. A
+// whole column's tail without a number in both is no pair.
+func (c *ctx) twoArrays(a []Value) (x, y *Arr, bad *Value) {
+	arrs, full := c.sideBySide(a[:2])
+	if x, y = arrs[0], arrs[1]; y == nil || x.height()*x.Cols != y.height()*y.Cols {
+		e := errv(ErrNA)
+		return nil, nil, &e
+	}
+	if full == 0 {
+		return x, y, nil
+	}
+	if x.Rows != y.Rows || x.tailHas(isSpan) || y.tailHas(isSpan) || x.tailHas(isNumber) && y.tailHas(isNumber) {
+		e := c.unfollowed()
+		return nil, nil, &e
+	}
+	return x.solid(), y.solid(), nil
 }
 
 // maxWhole is 2^53, the largest number GCD and LCM take or give.

@@ -150,21 +150,20 @@ func (e *Engine) evalCell(sheet string, row, col int, text string) Value {
 			array, fill = true, f
 		}
 	}
-	_ = fill
 	// A cell this one reads is worked out for both systems, whatever this
 	// one was being worked out for when it asked.
 	defer func(s textSystem) { e.texts.system = s }(e.texts.system)
 	e.texts.system = bothSystems
-	v, a := e.evalOnce(sheet, row, col, n, array)
+	v, a := e.evalOnce(sheet, row, col, n, array, fill)
 	if byTextOrder(v) {
 		// Two texts met that Excel's systems order apart. That matters
 		// only if the result does: worked out in the one order and in the
 		// other, it is known where both give the same.
 		e.texts.system = macSystem
-		v1, a1 := e.evalOnce(sheet, row, col, n, array)
+		v1, a1 := e.evalOnce(sheet, row, col, n, array, fill)
 		if !unknownValue(v1) {
 			e.texts.system = windowsSystem
-			if v2, a2 := e.evalOnce(sheet, row, col, n, array); sameValue(v1, v2) && sameArr(a1, a2) {
+			if v2, a2 := e.evalOnce(sheet, row, col, n, array, fill); sameValue(v1, v2) && sameArr(a1, a2) {
 				v, a = v1, a1
 			}
 		}
@@ -177,9 +176,9 @@ func (e *Engine) evalCell(sheet string, row, col int, text string) Value {
 
 // evalOnce computes a formula, texts ordered as e.texts says: its value, and
 // an array formula's whole result.
-func (e *Engine) evalOnce(sheet string, row, col int, n *node, array bool) (Value, *Arr) {
+func (e *Engine) evalOnce(sheet string, row, col int, n *node, array bool, fill Area) (Value, *Arr) {
 	var failed *Value
-	c := &ctx{e: e, sheet: sheet, row: row, col: col, arr: array, array: array, root: n, failed: &failed}
+	c := &ctx{e: e, sheet: sheet, row: row, col: col, arr: array, array: array, root: n, failed: &failed, whole: &wholeEnd{rows: -1}}
 	v := c.eval(n)
 	if failed != nil {
 		return *failed, nil
@@ -189,6 +188,18 @@ func (e *Engine) evalOnce(sheet string, row, col int, n *node, array bool) (Valu
 	}
 	if array {
 		a := c.toArr(v)
+		if a.Full != 0 || c.wholeRef(v) {
+			// It fills the sheet, or shows #SPILL!; an array formula over some
+			// cells (entered with Ctrl+Shift+Enter) shows as much as fits.
+			if fill.Rows() < 2 {
+				return c.fail(unsupported("its result fills a whole column")), nil
+			}
+			a = c.spread(v)
+			if a = c.lengthened(a, min(fill.Rows(), a.height())); a.tailHas(isSpan) {
+				c.unfollowed()
+			}
+			a = a.solid()
+		}
 		if refs(a) {
 			// Elements that are references (INDEX over an array) show the
 			// values they refer to.
@@ -289,6 +300,7 @@ type ctx struct {
 	row, col int
 	arr      bool
 	array    bool // the formula itself is an array formula, wherever in it we are
+	whole    *wholeEnd
 	named    bool // in a name's formula, which Excel evaluates in its own way
 	direct   bool // the argument itself of a function that takes a reference (see plain.go)
 	within   bool // somewhere in the arguments of one, or of IF and its like
@@ -321,7 +333,7 @@ func (c *ctx) eval(n *node) Value {
 		if v := c.evalNode(n); v.Kind != Ref {
 			return v
 		} else if c.lifts(v) {
-			return arrOf(c.toArr(v))
+			return arrOf(c.spread(v))
 		} else {
 			return c.scalar(v)
 		}
@@ -382,7 +394,7 @@ func (c *ctx) evalNode(n *node) Value {
 		}
 		a, b := c.operand(n.args[0]), c.operand(n.args[1])
 		if n == c.root && !n.paren && (n.str == "+" || n.str == "-") {
-			return c.lift2(a, b, func(x, y Value) Value { return c.known(lastSum(n.str, x, y)) })
+			return c.lift2(a, b, func(x, y Value) Value { return c.known(c.lastSum(n.str, x, y)) })
 		}
 		return c.binary(n.str, a, b)
 	case nUnion:
@@ -433,8 +445,10 @@ func (c *ctx) name(n *node) Value {
 	if err != nil {
 		return c.fail(unsupported("the name " + n.str + " " + err.Error()))
 	}
+	// A name's formula knows nothing of LET's names around it:
+	// LET(Base,5,Tot) with Tot for Base*2 goes by the workbook's Base.
 	d := *c
-	d.named = true
+	d.named, d.locals = true, nil
 	return d.eval(p)
 }
 
@@ -448,7 +462,7 @@ func (c *ctx) bounded(sheet string, a Area) Area {
 	}
 	// Whole columns and rows stop at the sheet's last cell.
 	if a.R2 == grid.MaxRows && rows < a.R2 {
-		a.R2 = max(rows, a.R1-1)
+		a.R2 = max(c.lastRow(sheet), a.R1-1)
 	}
 	if a.C2 == grid.MaxCols && cols < a.C2 {
 		a.C2 = max(cols, a.C1-1)
@@ -493,6 +507,9 @@ func (c *ctx) scalar(v Value) Value {
 	case Array:
 		if len(v.Arr.V) == 0 {
 			return errv(ErrValue)
+		}
+		if isSpan(v.Arr.V[0]) {
+			return c.unfollowed()
 		}
 		if c.arr && len(v.Arr.V) > 1 {
 			return c.fail(unsupported(collapsed))
@@ -610,12 +627,14 @@ func (c *ctx) each(v Value, fn func(x Value, fromRef bool) bool) {
 
 func (c *ctx) lift1(v Value, fn func(Value) Value) Value {
 	if c.lifts(v) {
-		a := c.toArr(v)
+		a := c.spread(v)
 		out := newArr(a.Rows, a.Cols)
 		for i, x := range a.V {
-			out.V[i] = fn(x)
+			if out.V[i] = unfollowedSpan; !isSpan(x) {
+				out.V[i] = fn(x)
+			}
 		}
-		return arrOf(out)
+		return arrOf(tailed(out, a.Full))
 	}
 	v = c.scalar(v)
 	if v.Kind == Error {
@@ -638,7 +657,8 @@ func (c *ctx) lift2(a, b Value, fn func(x, y Value) Value) Value {
 		}
 	}
 	if c.lifts(a) || c.lifts(b) {
-		x, y := c.toArr(a), c.toArr(b)
+		x, y := c.spread(a), c.spread(b)
+		full := c.align(&x, &y)
 		rows, cols := max(x.Rows, y.Rows), max(x.Cols, y.Cols)
 		out := newArr(rows, cols)
 		for i := 0; i < rows; i++ {
@@ -646,7 +666,7 @@ func (c *ctx) lift2(a, b Value, fn func(x, y Value) Value) Value {
 				out.V[i*cols+j] = fn(pick(x, i, j), pick(y, i, j))
 			}
 		}
-		return arrOf(out)
+		return arrOf(tailed(out, full))
 	}
 	return fn(c.scalar(a), c.scalar(b))
 }
@@ -670,6 +690,9 @@ func (c *ctx) binary(op string, a, b Value) Value {
 }
 
 func (c *ctx) binop(op string, x, y Value) Value {
+	if isSpan(x) || isSpan(y) {
+		return c.spanOp(op, x, y)
+	}
 	switch op {
 	case "&":
 		if x.Kind == Error {
@@ -742,7 +765,10 @@ func (c *ctx) binop(op string, x, y Value) Value {
 // a tiny remainder into 0 (see nearZero): =0.1+0.2-0.3 is 0. It does so
 // nowhere else, not even in parentheses: =(0.1+0.2-0.3), =0.1+0.2-0.3=0 and
 // =ABS(0.1+0.2-0.3) all see 5.55E-17.
-func lastSum(op string, x, y Value) Value {
+func (c *ctx) lastSum(op string, x, y Value) Value {
+	if isSpan(x) || isSpan(y) {
+		return c.spanOp(op, x, y)
+	}
 	p, err := toNumber(x)
 	if err != nil {
 		return *err
