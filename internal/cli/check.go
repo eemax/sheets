@@ -115,7 +115,7 @@ upstream changed (unexplained); features lost (charts, validations,
 conditional formats, shapes, pictures, names, tables); values sheets cannot
 compare (unknown); then the check of the file. Rows moved, as by a sort,
 are moved rows, not changes. It exits 1 on values unexplained, features
-lost, or the check's errors. Text lists a few of each; --json all.
+lost, or the check's errors, and its second line says which. Text lists a few of each; --json all.
 
 --receipt out.md writes that report for a person, in Markdown: what to
 look at first, each section's entries (the first 25), and before and after
@@ -163,6 +163,7 @@ show (a validation, a shape lost) it says in words.
 					return err
 				}
 				r.Errors, r.Warnings, r.Notes = res.Errors, res.Warnings, res.Notes
+				r.Fails = againstFails(r, threshold)
 				if receipt != "" {
 					if r.Receipt, err = a.writeReceipt(receipt, r); err != nil {
 						return err
@@ -178,7 +179,7 @@ show (a validation, a shape lost) it says in words.
 						a.printReceipt(r.Receipt)
 					}
 				}
-				if fail || againstFails(r) {
+				if len(r.Fails) > 0 {
 					return errSilent
 				}
 				return nil

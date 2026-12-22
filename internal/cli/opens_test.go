@@ -552,13 +552,29 @@ func TestCalcChainExcelsBooks(t *testing.T) {
 		{"rows", []string{"rows", "insert", "@", "AboveTotal!4"}},        // a plain range
 		{"rows", []string{"write", "@", "Mid", "--append"}},
 		{"cols", []string{"cols", "insert", "@", "CEnd!E"}},
+		// Formulas that spill, stretch or read whole columns, taken in and
+		// taken away; rows a filter hides; and a sheet moved.
+		{"calc", []string{"set", "@", "FMid!L20", "=B2:B4*2", "FMid!P20", "=SUM(L20#)", "FMid!Q20", "=SUMIF(A:A,\"i2\",B1)"}},
+		{"calc", do("set FMid!L20 =B2:B4*2", "set FMid!P20 '=SUM(L20:L22)'", "clear FMid!L20:L22")},
+		{"calc", do("set FMid!L20 =@B:B", "set FMid!L20 5", "rows delete FMid!2")},
+		{"filtered", []string{"rows", "delete", "@", "Filtered!1"}},
+		{"filtered", []string{"rows", "delete", "@", "Filtered!2:4"}},
+		{"filtered", []string{"view", "@", "Filtered", "--show", "3"}},
+		{"filtered", []string{"set", "@", "Table!B9", "1280"}},
+		{"filtered", []string{"clear", "@", "Sums!A1:C3"}},
+		{"filtered", []string{"sheet", "move", "@", "Sums", "--first"}},
+		{"filtered", []string{"sheet", "delete", "@", "Table", "--force"}},
 	} {
 		for _, stream := range []string{"never", "always"} {
 			t.Run(stream+"/"+c.book+" "+strings.Join(c.args, " "), func(t *testing.T) {
 				dir := t.TempDir()
 				t.Setenv("SHEETS_STREAM", stream)
 				t.Setenv("SHEETS_CACHE_DIR", filepath.Join(dir, ".cache"))
-				before, err := os.ReadFile("../xlsx/testdata/edits/" + c.book + "-excel.xlsx")
+				from := "../xlsx/testdata/edits/" + c.book + "-excel.xlsx"
+				if c.book == "filtered" {
+					from = "testdata/excel-edits/books/filtered.xlsx"
+				}
+				before, err := os.ReadFile(from)
 				if err != nil {
 					t.Fatal(err)
 				}

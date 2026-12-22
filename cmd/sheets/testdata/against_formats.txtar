@@ -34,6 +34,7 @@ a	1	0.5	2026-02-03
 b	2	0.6	2026-02-04
 -- appended.out --
 looks_appended.xlsx against looks.xlsx: 0 inputs changed, 0 formulas changed, 0 computed values moved, 0 unexplained, 0 features lost, 0 unknown
+exits 1: the check of the file: error missing-result on 2 cells (Sales!F3 and others)
 formats: 120 new cells unlike their column:
   Plain!B6:B45  General, column $#,##0.00
   Plain!C6:C45  General, column 0.0%

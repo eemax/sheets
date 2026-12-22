@@ -100,6 +100,7 @@ type causesResult struct {
 	FeaturesChanged []changedFeature `json:"features_changed"`
 	Unknown         []unknownValue   `json:"unknown"`
 	Structure       []structureEntry `json:"structure"`
+	Fails           []string         `json:"fails"`
 }
 
 // against runs check --against and reads its JSON.
@@ -1523,6 +1524,13 @@ func TestAgainstCausesSortRunsFast(t *testing.T) {
 	sort := []string{"sort", fmt.Sprintf("Data!A1:D%d", rows+1), "Units:desc"}
 	after := edited(t, before, filepath.Join(dir, "a.xlsx"), sort)
 	plainAfter := edited(t, plain, filepath.Join(dir, "pa.xlsx"), sort)
+	// An edit on a loaded machine can run out of its time for results and
+	// leave some out, which the check rightly reports: store them first.
+	for _, f := range []string{before, after} {
+		if out, code := runCLI("", "check", f, "--fix"); code != 0 {
+			t.Fatalf("check --fix: %s", out)
+		}
+	}
 	var r causesResult
 	var code int
 	if bar == 0 {
@@ -1546,7 +1554,7 @@ func TestAgainstCausesSortRunsFast(t *testing.T) {
 		ratio = float64(took) / float64(max(base, time.Millisecond))
 	}
 	if code != 0 || len(r.Unexplained) != 0 || r.Summary.MovedRows < rows*9/10 {
-		t.Errorf("exit %d, %+v, unexplained %+v", code, r.Summary, r.Unexplained)
+		t.Errorf("exit %d for %q, %+v, unexplained %+v", code, r.Fails, r.Summary, r.Unexplained)
 	}
 	if bar == 0 {
 		return
@@ -1554,6 +1562,40 @@ func TestAgainstCausesSortRunsFast(t *testing.T) {
 	t.Logf("%d rows sorted: %d lookups over them %s, none %s: %.1f times", rows, lookups, took.Round(time.Millisecond), base.Round(time.Millisecond), ratio)
 	if ratio > bar {
 		t.Errorf("check --against after a sort of %d rows with %d lookups over them took %s, %.1f times the %s of the same sort without them (bar %.0f times)", rows, lookups, took.Round(time.Millisecond), ratio, base.Round(time.Millisecond), bar)
+	}
+}
+
+// Exit 1 names its reason at the top: a result missing from the file is an
+// error of its check, which the summary's counts leave at zero.
+func TestAgainstSaysWhyItFails(t *testing.T) {
+	dir, before := causesFixture(t)
+	after := filepath.Join(dir, "a.xlsx")
+	f, err := excelize.OpenFile(before)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Written by a program that stores no results.
+	if err := f.SetCellFormula("Data", "H1", "1+1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.SaveAs(after); err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+	want := "the check of the file: error missing-result on 1 cell (Data!H1)"
+	r, code := against(t, after, before)
+	if code != 1 || len(r.Fails) != 1 || r.Fails[0] != want {
+		t.Errorf("exit %d for %q, want 1 for %q", code, r.Fails, want)
+	}
+	out, code := runCLI("", "check", after, "--against", before)
+	if lines := strings.SplitN(out, "\n", 3); code != 1 || len(lines) < 2 || lines[1] != "exits 1: "+want {
+		t.Errorf("exit %d: %s", code, out)
+	}
+	if out, code := runCLI("", "check", after, "--against", before, "--fail-on", "never"); code != 0 || strings.Contains(out, "exits 1") {
+		t.Errorf("--fail-on never: exit %d: %s", code, out)
+	}
+	if r, code := against(t, before, before); code != 0 || r.Fails == nil || len(r.Fails) != 0 {
+		t.Errorf("no change: exit %d for %q", code, r.Fails)
 	}
 }
 
