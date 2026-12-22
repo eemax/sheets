@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/eemax/sheets/internal/xlsx"
 )
@@ -295,4 +296,21 @@ func without(a, b []grid.Range) []grid.Range {
 		}
 	}
 	return left
+}
+
+// tables are the Excel tables of a version, as structured references see them.
+func (s *sideOf) tables() []formula.Table {
+	if s.tabs == nil {
+		s.tabs = []formula.Table{}
+		for _, sh := range s.wb.Sheets {
+			for _, t := range sh.Tables {
+				f := formula.Table{Name: t.Name, Sheet: sh.Name, Ref: t.Range, Totals: t.Totals, Columns: t.Columns}
+				if len(t.Columns) > 0 && strings.EqualFold(sh.Get(t.Range.R1, t.Range.C1).Text, t.Columns[0]) {
+					f.Headers = 1 // it shows its header row
+				}
+				s.tabs = append(s.tabs, f)
+			}
+		}
+	}
+	return s.tabs
 }

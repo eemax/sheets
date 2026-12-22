@@ -217,3 +217,72 @@ func TestFollowRarePlaces(t *testing.T) {
 		}
 	}
 }
+
+// A name renamed is renamed wherever it is used, in both editors.
+func TestFollowNameRenamed(t *testing.T) {
+	parts, order := partsOf(t, rareBook(t))
+	for _, p := range rarePlaces {
+		if p.part == "" && p.key != "controlPr@listFillRange" {
+			continue
+		}
+		by := "Nc"
+		switch p.key {
+		case "cellSmartTags@r", "webPublishItem@sourceRef", "scenarios@sqref", "singleXmlCell@r", "nsvFilter@ref":
+			continue // cells only
+		case "sqref15":
+			by = "[0]!Nc"
+		case "rangeSet@ref":
+			parts[p.part] = strings.Replace(parts[p.part], `<rangeSet ref="A5:D10" sheet="Data"/>`, `<rangeSet name="Nc"/>`, 1)
+			continue
+		}
+		part := p.part
+		if part == "" {
+			part = "xl/worksheets/sheet1.xml"
+		}
+		at := regexp.MustCompile(p.at).FindStringSubmatchIndex(parts[part])
+		if at == nil {
+			t.Fatalf("no %s", p.key)
+		}
+		parts[part] = parts[part][:at[2]] + by + parts[part][at[3]:]
+	}
+	sheet := parts["xl/worksheets/sheet1.xml"]
+	sheet = strings.Replace(sheet, `<formula>C6&gt;$B$7</formula>`, `<formula>C6&gt;Nc</formula>`, 1)
+	sheet = strings.Replace(sheet, `<xm:f>Data!B3:D3</xm:f>`, `<xm:f>Nc</xm:f>`, 1)
+	sheet = regexp.MustCompile(`<dataRef [^>]*>`).ReplaceAllString(sheet, `<dataRef name="Nc"/>`)
+	parts["xl/worksheets/sheet1.xml"] = strings.Replace(sheet, `<formula1>$A$6:$A$9</formula1>`, `<formula1>Nc</formula1>`, 1)
+	parts["xl/drawings/drawing1.xml"] = strings.Replace(parts["xl/drawings/drawing1.xml"], `textlink="$C$5"`, `textlink="Nc"`, 1)
+	named := regexp.MustCompile(`\bNc\b`)
+	count := func(re *regexp.Regexp, parts map[string]string) (n int) {
+		for name, s := range parts {
+			if strings.HasPrefix(name, "xl/") {
+				n += len(re.FindAllString(s, -1))
+			}
+		}
+		return n
+	}
+	uses := count(named, parts)
+	if uses < 18 {
+		t.Fatalf("only %d uses of the name", uses)
+	}
+	t.Setenv("SHEETS_UNDO", "off")
+	for _, ed := range []string{"always", "never"} {
+		t.Setenv("SHEETS_STREAM", ed)
+		p := filepath.Join(t.TempDir(), "book.xlsx")
+		writeText(t, p, string(zipOf(t, parts, order)))
+		if said, code := runCLI("", "name", p, "--rename", "Nc", "Limit"); code != 0 {
+			t.Fatal(said)
+		}
+		now, _ := partsOf(t, mustRead(t, p))
+		for name, s := range now {
+			if strings.HasPrefix(name, "docProps/") {
+				continue // a list for people, which Excel makes again
+			}
+			for _, at := range named.FindAllStringIndex(s, -1) {
+				t.Errorf("%s: %s still says …%s…", ed, name, s[max(0, at[0]-40):min(len(s), at[1]+10)])
+			}
+		}
+		if n := count(regexp.MustCompile(`\bLimit\b`), now); n != uses {
+			t.Errorf("%s: %d uses of it, and %d now", ed, uses, n)
+		}
+	}
+}

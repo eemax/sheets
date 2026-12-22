@@ -29,7 +29,7 @@ XML; more than one is separated by a space.
 
 | Place | What it says | Becomes | Notes |
 |---|---|---|---|
-| `f` | a cell's formula; a sparkline's, chart's or rule's data | reference | A sparkline whose data was deleted is left empty, as in Excel. |
+| `f` | a cell's formula; a sparkline's, chart's or rule's data | reference | Over a table's rows, it takes in those the table gets. A sparkline whose data was deleted is left empty, as in Excel. |
 | `f@ref` | the cells a shared or array formula, or a what-if table, fills | with cells | An edit through an array or a what-if table is refused, as in Excel. |
 | `f@r1` `f@r2` | the input cells of a what-if data table | with cells | One deleted keeps the address it had, marked `del1` or `del2`, as Excel does. |
 | `c@r` | a cell's own address | with cells | |
@@ -70,7 +70,7 @@ XML; more than one is separated by a space.
 | `table@name` `tableColumn@name` | a table's and a column's name | by name | |
 | `calculatedColumnFormula` `totalsRowFormula` | what a table's new rows and its total get | reference | The formula most of the column's rows have by then (a running balance goes on as it was). |
 | `location@ref` | where a pivot table stands | with cells | Rows, columns or cells through one are refused, as in Excel. |
-| `worksheetSource@ref` `rangeSet@ref` | the cells a pivot table reads | with cells | Left as they were when deleted, as in Excel; the pivot table shows its old results until refreshed. |
+| `worksheetSource@ref` `rangeSet@ref` | the cells a pivot table reads | with cells | Over a table's rows, it takes in those the table gets, as in Excel. Left as they were when deleted, as in Excel; the pivot table shows its old results until refreshed. |
 | `worksheetSource@sheet` `rangeSet@sheet` | the sheet a pivot table reads | by name | Its sheet deleted, it keeps the name, as in Excel. |
 | `worksheetSource@name` `rangeSet@name` | the table or name a pivot table reads | by name | |
 | `tableSlicerCache@tableId` `tableSlicerCache@column` | the table column a slicer filters | stays | Both are ids, which no edit changes. Deleting that column is refused: Excel deletes the slicer with it. |

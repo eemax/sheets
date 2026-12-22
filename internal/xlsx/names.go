@@ -610,7 +610,9 @@ var (
 	shapeText    = regexp.MustCompile(`(\stextlink=")([^"]*)(")`)
 	controlAttr  = regexp.MustCompile(`(\sfmla(?:Link|Range|Group|Txbx|Pict)=")([^"]*)(")`)
 	controlVML   = regexp.MustCompile(`(<x:Fmla(?:Link|Range|Group|Txbx|Pict|Macro)>)([^<]*)(</)`)
-	pivotSource  = regexp.MustCompile(`<worksheetSource\b[^>]*>`)
+	pivotSource  = regexp.MustCompile(`<(?:worksheetSource|rangeSet)\b[^>]*>`)
+	controlCells = regexp.MustCompile(`(\s(?:linkedCell|listFillRange|cf)=")([^"]*)(")`)
+	consolidated = regexp.MustCompile(`<(?:\w+:)?dataRef\b[^>]*>`)
 	sheetAttr    = regexp.MustCompile(`\ssheet="([^"]*)"`)
 )
 
@@ -630,8 +632,29 @@ func elsewhere(part string) (kind string, re *regexp.Regexp) {
 		return "form control", controlAttr
 	case strings.HasPrefix(low, "xl/pivotcache/") && strings.Contains(low, "definition") && strings.HasSuffix(low, ".xml"):
 		return "pivot table", pivotSource
+	case low == "xl/connections.xml":
+		return "query parameter", paramCell
 	}
 	return "", nil
+}
+
+// eachControl gives fn what the controls of a sheet (ActiveX) are linked to
+// and list, and the name a consolidation reads, and writes what it makes of
+// them; tail is what follows the sheet's rows.
+func eachControl(tail []byte, fn func(kind, f string) string) []byte {
+	tail = controlTag.ReplaceAllFunc(tail, func(tag []byte) []byte {
+		return controlCells.ReplaceAllFunc(tag, func(m []byte) []byte {
+			return rewriteGroup(controlCells, m, func(f string) string { return fn("control", f) })
+		})
+	})
+	return consolidated.ReplaceAllFunc(tail, func(tag []byte) []byte {
+		if bytes.Contains(tag, []byte(" r:id=")) {
+			return tag // in another workbook
+		}
+		return nameAttr.ReplaceAllFunc(tag, func(m []byte) []byte {
+			return rewriteGroup(nameAttr, m, func(f string) string { return fn("consolidation", f) })
+		})
+	})
 }
 
 // eachOther calls fn with every formula outside cells and names, as the
@@ -694,6 +717,7 @@ func (e *Editor) eachOther(fn func(kind, where, home, text string)) {
 				ruleFormulas(el, func(f string) string { fn(kind, where, name, f); return f })
 			}
 		}
+		eachControl(b, func(kind, f string) string { fn(kind, "on "+grid.QuoteSheet(name), name, f); return f })
 	}
 	for _, zf := range zr.File {
 		kind, re := elsewhere(zf.Name)
@@ -720,6 +744,11 @@ func (e *Editor) eachOther(fn func(kind, where, home, text string)) {
 		}
 		for _, g := range re.FindAllSubmatch(b, -1) {
 			fn(kind, "("+zf.Name+")", "", html.UnescapeString(string(g[2])))
+		}
+		if re == shapeText {
+			for _, g := range cameraRange.FindAllSubmatch(b, -1) {
+				fn("linked picture", "("+zf.Name+")", "", html.UnescapeString(string(g[2])))
+			}
 		}
 	}
 }
@@ -779,9 +808,15 @@ func (p *patches) renameNameElsewhere(part string, b []byte) []byte {
 	case pivotSource:
 		return eachPivotSource(b, p.renameName)
 	}
-	return re.ReplaceAllFunc(b, func(m []byte) []byte {
+	b = re.ReplaceAllFunc(b, func(m []byte) []byte {
 		return rewriteGroup(re, m, func(f string) string { return p.renameName(f, "") })
 	})
+	if re == shapeText {
+		b = cameraRange.ReplaceAllFunc(b, func(m []byte) []byte {
+			return rewriteGroup(cameraRange, m, func(f string) string { return p.renameName(f, "") })
+		})
+	}
+	return b
 }
 
 // keepNames returns what sets a name again that was taken off, as it was:

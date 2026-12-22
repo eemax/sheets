@@ -1192,6 +1192,9 @@ func (e *Editor) CopySheet(from, to string) ([]string, error) {
 	if sec := e.patches.conds[from]; sec != nil {
 		e.patches.conds[to] = sec.copy()
 	}
+	if was, ok := e.patches.sorted[from]; ok {
+		e.patches.sorted[to] = was
+	}
 	if w := e.patches.follow[from]; w != nil {
 		// What is copied with the sheet reads the copy, as Excel's does.
 		own := follower{home: w.home, steps: slices.Clone(w.steps)}

@@ -670,7 +670,13 @@ func (w *follower) source(tag []byte) []byte {
 		return tag
 	}
 	ref, ranged := attrOf(tag, "ref")
-	of := &follower{home: sheet, steps: w.steps}
+	of := &follower{home: sheet}
+	for _, s := range w.steps {
+		if !s.moved {
+			s.cells = s.refs // over a table's rows, it takes in those the table gets
+		}
+		of.add(s)
+	}
 	if ranged && ref != "" && !bytes.Contains(tag, []byte("dataRef")) {
 		if now, ok := of.ranges(ref); ok && now != ref {
 			tag = setAttrOf(tag, "ref", now)

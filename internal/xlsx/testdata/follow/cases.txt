@@ -121,3 +121,8 @@ excel: insert into range (range "1:1" of worksheet "Other" of wb) shift shift do
 excel: set name of worksheet "Other" of wb to "Else"
 sheets: ["rows","insert","BOOK","Other!1"]
 sheets: ["sheet","rename","BOOK","Other","Else"]
+
+case: table-grows
+excel: make new list object at worksheet "Data" of wb with properties {range object:range "A1:D10" of worksheet "Data" of wb}
+excel: set value of range "A11" of worksheet "Data" of wb to "r"
+excel: if (get address of range object of list object 1 of worksheet "Data" of wb) does not contain "11" then resize (list object 1 of worksheet "Data" of wb) range (range "A1:D11" of worksheet "Data" of wb)

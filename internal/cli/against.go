@@ -317,6 +317,7 @@ func (x arrays) anchor(s *grid.Sheet, row, col int) (int, int, bool) {
 // sideOf is one version: its file, workbook as fixed (results sheets can
 // compute stored), and why results are unknown.
 type sideOf struct {
+	tabs   []formula.Table // see tables
 	path   string
 	data   []byte
 	wb     *grid.Workbook
@@ -4508,22 +4509,28 @@ func (e lineEdit) image(lo, hi int, cols bool) (int, int, bool) {
 // each cell as the cell it was (it moved along with it), each range as the
 // lines added and removed put it, and none by the place it stands in (a ROW,
 // a range read where one value goes, a formula that reads the rows around
-// it). What it reads is as it was, so what moved it is no work of the move:
-// a value of it that is not what it was is some other change's, or none.
-// False when that cannot be told: a name, a table, cells cut and pasted, or
+// it); a table's column or row by the cells it stands for. What it reads is as
+// it was, so what moved it is no work of the move: a value of it that is not
+// what it was is some other change's, or none.
+// False when that cannot be told: a name, cells cut and pasted, or
 // what it reads not paired.
 func (r *report) readsAsBefore(c candidate) bool {
 	s := c.shift
 	home := r.B.wb.Sheet(c.at.Sheet)
-	if r.anyCut || home == nil || positional.MatchString(s.now) {
+	if r.anyCut || home == nil {
+		return false
+	}
+	textWas, okTables := formula.ExpandTables(s.old, s.sheet, s.row, s.col, r.A.tables(), false)
+	text, okNow := formula.ExpandTables(s.now, c.at.Sheet, c.at.Row, c.at.Col, r.B.tables(), false)
+	if !okTables || !okNow || positional.MatchString(text) {
 		return false
 	}
 	if _, _, array := r.arrays.anchor(home, c.at.Row, c.at.Col); array {
 		return false // a result of an array formula: it reads rows besides its own
 	}
 	none := func(string, string) (engine.RefArg, bool) { return engine.RefArg{}, false }
-	was, okWas := engine.OrderReads(s.old, none)
-	now, okNow := engine.OrderReads(s.now, none)
+	was, okWas := engine.OrderReads(textWas, none)
+	now, okNow := engine.OrderReads(text, none)
 	if !okWas || !okNow || len(was) != len(now) {
 		return false
 	}

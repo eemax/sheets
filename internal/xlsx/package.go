@@ -410,6 +410,9 @@ func serialize(f *excelize.File, pt *patches) ([]byte, error) {
 		b = orderRules(b)
 		if pt.renameName != nil {
 			b = ruleFormulas(b, func(f string) string { return pt.renameName(f, sheet) })
+			if i := bytes.LastIndex(b, []byte("sheetData>")); i >= 0 {
+				b = append(b[:i:i], eachControl(b[i:], func(_, f string) string { return pt.renameName(f, sheet) })...)
+			}
 		}
 		if dyn, plain := pt.dynamic[sheet], pt.plain[sheet]; len(dyn)+len(plain) > 0 {
 			b = patchCells(b, dyn, plain, cm)
