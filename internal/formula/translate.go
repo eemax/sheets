@@ -8,9 +8,9 @@ import (
 	"github.com/eemax/sheets/internal/grid"
 )
 
-// Translations of formulas into forms a calculator without table
-// references or LET can evaluate, with the same result. They are for
-// calculating only; files keep the formulas as written.
+// Translation of formulas into a form a calculator without table references
+// can evaluate, with the same result. It is for calculating only; files keep
+// the formulas as written.
 
 // Table is an Excel table as structured references see it.
 type Table struct {
@@ -252,84 +252,4 @@ func specItems(s string) ([]string, error) {
 		}
 	}
 	return out, nil
-}
-
-// InlineLet rewrites LET(name, value, ..., body) as body with each name
-// replaced by its value, innermost LET first. ok is false where that
-// would change the result: a value calling a volatile function (computed
-// once by LET, each time when inlined), or a LAMBDA anywhere.
-func InlineLet(f string) (string, bool) {
-	for _, t := range lex(f) {
-		if n := strings.ToUpper(bare(t.text)); t.call && lambdaFamily[n] && n != "LET" {
-			return f, false
-		}
-	}
-	for range 64 {
-		ts := lex(f)
-		at := -1
-		for i, t := range ts {
-			if t.call && strings.EqualFold(bare(t.text), "LET") {
-				at = i // the last one: nothing after it is an outer LET
-			}
-		}
-		if at < 0 {
-			return f, true
-		}
-		// The innermost: no LET among its arguments, as the last one.
-		args := topLevelArgs(ts, at+1)
-		if len(args) < 3 || len(args)%2 == 0 {
-			return f, false
-		}
-		names := map[string]string{} // upper-cased name → value text
-		for k := 0; k+1 < len(args); k += 2 {
-			if len(args[k]) != 1 || !args[k][0].word {
-				return f, false
-			}
-			value := substitute(args[k+1], names)
-			if d := DepsOf(value); d.Volatile {
-				return f, false
-			}
-			names[strings.ToUpper(bare(args[k][0].text))] = "(" + value + ")"
-		}
-		body := "(" + substitute(args[len(args)-1], names) + ")"
-		// Replace from the LET name to its closing parenthesis.
-		end := closeParen(ts, at+1)
-		if end < 0 {
-			return f, false
-		}
-		f = join(ts[:at]) + body + join(ts[end+1:])
-	}
-	return f, false
-}
-
-// substitute writes tokens with each word naming a LET variable replaced.
-func substitute(ts []token, names map[string]string) string {
-	var b strings.Builder
-	for i, t := range ts {
-		if t.word && !t.call && (i == 0 || ts[i-1].text != "!") && (i+1 >= len(ts) || ts[i+1].text != "!" && !strings.HasPrefix(ts[i+1].text, "[")) {
-			if v, ok := names[strings.ToUpper(bare(t.text))]; ok {
-				b.WriteString(v)
-				continue
-			}
-		}
-		b.WriteString(t.text)
-	}
-	return b.String()
-}
-
-// closeParen returns the index of the parenthesis closing the one at
-// ts[open], or -1.
-func closeParen(ts []token, open int) int {
-	depth := 0
-	for i := open; i < len(ts); i++ {
-		switch ts[i].text {
-		case "(":
-			depth++
-		case ")":
-			if depth--; depth == 0 {
-				return i
-			}
-		}
-	}
-	return -1
 }

@@ -42,24 +42,3 @@ func TestExpandTables(t *testing.T) {
 		}
 	}
 }
-
-func TestInlineLet(t *testing.T) {
-	for _, tt := range []struct {
-		f, want string
-		ok      bool
-	}{
-		{"LET(x,2,x*3)", "((2)*3)", true},
-		{"LET(x,A1,y,x+1,x*y)", "((A1)*((A1)+1))", true},
-		{"1+LET(a,B2,LET(b,a*2,b+a))", "1+((((B2)*2)+(B2)))", true},
-		{"LET(x,1,LET(x,2,x))", "(((2)))", true}, // the inner x shadows the outer
-		{"LET(r,RAND(),r-r)", "", false},
-		{"LET(f,LAMBDA(n,n*2),f(3))", "", false},
-		{"SUM(A1:A3)", "SUM(A1:A3)", true},
-		{`LET(x,"x",x&Sheet1!x)`, `(("x")&Sheet1!x)`, true}, // a reference after ! is not the name
-	} {
-		got, ok := InlineLet(tt.f)
-		if ok != tt.ok || ok && got != tt.want {
-			t.Errorf("InlineLet(%q) = %q %v, want %q %v", tt.f, got, ok, tt.want, tt.ok)
-		}
-	}
-}

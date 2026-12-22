@@ -2,7 +2,7 @@ package engine
 
 // How Excel reads arguments, where a group of functions shares a rule.
 
-type argRules uint8
+type argRules uint16
 
 const (
 	// emptyIsDefault: an argument left empty after a comma takes the
@@ -22,6 +22,14 @@ const (
 	offsets
 	// emptyRefused: where it wants an array, an argument left empty is #VALUE!.
 	emptyRefused
+	// Rules of formulas that are no array formulas: see plain.go.
+	oneGiven     // gives one value where one is wanted (IF)
+	spreads      // gives a range whole where one value is wanted (IFS)
+	seeksOne     // looks for one value, whatever it is given (VLOOKUP)
+	oneValueSlot // takes one value, though it can tell an array (TYPE)
+	criteria     // takes one value in a place where an array is several
+	// wantsTable: its table must be a reference or an array.
+	wantsTable
 )
 
 // omitted is the value of an argument left empty after a comma, or the error
@@ -101,6 +109,12 @@ func init() {
 	set(emptyRefused, "FREQUENCY", "IRR", "MIRR", "ROWS", "COLUMNS", "LOOKUP")
 	set(toolpak, "XNPV", "XIRR")
 	set(crossesPlain, "TRANSPOSE")
+	set(oneGiven, "IF", "CHOOSE", "LET", "INDEX")
+	set(seeksOne, "VLOOKUP", "HLOOKUP", "XLOOKUP", "INDEX")
+	set(spreads, "IFS", "SWITCH", "TAKE", "DROP")
+	set(criteria, "COUNTIF", "COUNTIFS", "SUMIF", "SUMIFS", "AVERAGEIF", "AVERAGEIFS", "MAXIFS", "MINIFS",
+		"TEXTSPLIT", "TEXTBEFORE", "TEXTAFTER", "OFFSET")
+	set(wantsTable, "VLOOKUP", "HLOOKUP", "MATCH")
 	set(offsets, "SUMIF", "SUMIFS", "COUNTIF", "COUNTIFS", "AVERAGEIF", "AVERAGEIFS", "MAXIFS", "MINIFS", "SUBTOTAL", "N", "T")
 	for _, n := range []string{"EDATE", "EOMONTH", "WEEKNUM", "YEARFRAC", "NETWORKDAYS", "WORKDAY", "MROUND", "QUOTIENT", "GCD", "LCM",
 		"ISEVEN", "ISODD", "SQRTPI", "EFFECT", "NOMINAL", "RANDBETWEEN"} {

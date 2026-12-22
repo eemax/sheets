@@ -2,6 +2,7 @@ package engine
 
 import (
 	"math"
+	stdslices "slices"
 	"strings"
 
 	"github.com/eemax/sheets/internal/formula"
@@ -74,10 +75,15 @@ func (c *ctx) call(n *node) Value {
 		return errv(ErrValue)
 	}
 	if s.lazy != nil {
-		return s.lazy(c, n.args)
+		return c.narrowed(s, s.lazy(c, n.args))
+	}
+	place := c // where the result goes
+	if c.over && n.str != "ROW" && n.str != "COLUMN" {
+		c = c.at(false, false) // see plain.go
 	}
 	vals := make([]Value, len(n.args))
 	lift := false
+	listed := false // the first is an array, if of one value
 	for i, a := range n.args {
 		if a.kind == nMissing {
 			if vals[i] = s.omitted(i); vals[i].Kind == Error {
@@ -99,17 +105,45 @@ func (c *ctx) call(n *node) Value {
 					// SUM(TRANSPOSE(IF({1;1;1},A1:A3))) does not.
 					return c.fail(unsupported("how Excel reads " + a.str + " inside TRANSPOSE in a formula that is no array formula is not known"))
 				}
-				vals[i] = c.child(false).eval(a)
-				if vals[i].Kind == Ref {
-					vals[i] = c.child(false).scalar(vals[i])
+				d := c.at(false, false)
+				if vals[i] = d.eval(a); vals[i].Kind == Ref {
+					vals[i] = d.scalar(vals[i])
 				}
 				continue
 			}
 			vals[i] = c.child(true).eval(a)
 		case aRef:
-			vals[i] = c.eval(a)
+			if s.rules&oneValueSlot != 0 || s.rules&criteria != 0 && isCriterion(n.str, i) {
+				vals[i] = c.criterion(n.str, a)
+			} else {
+				vals[i] = c.taken(n.str, a).eval(a)
+			}
+			if s.rules&wantsTable != 0 {
+				if v, bad := c.noTable(vals[i], a); bad {
+					if vals[0].Kind == Error {
+						return vals[0]
+					}
+					if vals[0].Kind == Array && v.Kind == Error && v.Str != ErrUnsupported {
+						out := newArr(vals[0].Arr.Rows, vals[0].Arr.Cols)
+						for k, x := range vals[0].Arr.V {
+							if out.V[k] = v; x.Kind == Error {
+								out.V[k] = x
+							}
+						}
+						return arrOf(out)
+					}
+					return v
+				}
+			}
 		default:
-			v := c.eval(a)
+			if s.rules&seeksOne != 0 && c.plain() {
+				if vals[i] = c.sought(n.str, i, a); isMulti(vals[i]) {
+					lift = true
+				}
+				continue
+			}
+			v := c.operand(a)
+			listed = listed || i == 0 && v.Kind == Array
 			if s.packed&(1<<i) != 0 && v.Kind == Ref {
 				if isMulti(v) {
 					return errv(ErrValue) // =EDATE(A1:A4,1): see toolpak
@@ -138,13 +172,29 @@ func (c *ctx) call(n *node) Value {
 			return v
 		}
 	}
+	if c.plain() && !place.within && (n.str == "N" || n.str == "T") && vals[0].Kind == Array && dereferenced(n) {
+		return errv(ErrValue) // see plain.go
+	}
 	if v, done := c.externalCall(n.str, vals, lift); done {
 		return v
 	}
-	if lift {
-		return c.liftCall(s, n, vals)
+	if lift && c.plain() && (n.str == "TAKE" || n.str == "DROP") {
+		return c.fail(unsupported("how " + n.str + " reads several sizes in a formula that is no array formula is not known"))
 	}
-	return c.known(s.apply(c, vals))
+	if lift && (n.str == "VLOOKUP" || n.str == "HLOOKUP") {
+		if v, one := c.columns(s, vals, listed, n.str == "VLOOKUP"); one {
+			return c.known(v)
+		}
+		lift = c.lifts(vals[0]) || c.lifts(vals[2]) || len(vals) > 3 && c.lifts(vals[3])
+	}
+	if lift {
+		v := c.liftCall(s, n, vals)
+		if s.rules&seeksOne != 0 && c.plain() && !v.Arr.has(func(x Value) bool { return x.Kind != Error || x.Str != ErrNA }) {
+			v = errv(ErrNA) // not found, so no columns either: COLUMNS(VLOOKUP(99,A1:G8,{1,7},FALSE))
+		}
+		return place.narrowed(s, v)
+	}
+	return place.narrowed(s, c.known(s.apply(c, vals)))
 }
 
 // known passes a function's result on, noting it when it is unknown.
@@ -178,10 +228,16 @@ func (c *ctx) liftCall(s *fnSpec, n *node, vals []Value) Value {
 				}
 			}
 			r := c.known(s.apply(c, args))
-			if n.str == "XLOOKUP" && r.Kind == Ref {
+			if r.Kind == Array && len(r.Arr.V) > 0 {
+				r = r.Arr.V[0] // an array in an array is its first value
+			}
+			if r.Kind == Ref && (n.str == "XLOOKUP" || n.str == "TAKE" || n.str == "DROP" || n.str == "INDEX" && !c.plain()) {
 				// Of each row found, its first cell.
 				a := r.Ref.Areas[0]
 				r = c.cell(r.Ref.Sheet, a.R1, a.C1)
+			}
+			if n.str == "INDEX" && c.plain() && r.Kind == Ref {
+				r = c.child(false).scalar(r)
 			}
 			out.V[i*cols+j] = r
 		}
@@ -366,7 +422,7 @@ func init() {
 	}))
 	// TYPE of a range is 64 in an array formula. In a plain one the range
 	// is the cell beside the formula, or #VALUE!, whose type is 16.
-	reg("TYPE", &fnSpec{min: 1, max: 1, noLift: true, args: []argKind{aRef}, f: func(c *ctx, a []Value) Value {
+	reg("TYPE", &fnSpec{min: 1, max: 1, noLift: true, args: []argKind{aRef}, rules: oneValueSlot, f: func(c *ctx, a []Value) Value {
 		v := a[0]
 		if c.lifts(v) && (v.Kind == Array || len(v.Ref.Areas) == 1) {
 			return num(64)
@@ -405,8 +461,8 @@ func init() {
 	}})
 	reg("ROW", &fnSpec{min: 0, max: 1, args: []argKind{aRef}, f: func(c *ctx, a []Value) Value { return rowCol(c, a, true) }})
 	reg("COLUMN", &fnSpec{min: 0, max: 1, args: []argKind{aRef}, f: func(c *ctx, a []Value) Value { return rowCol(c, a, false) }})
-	reg("ROWS", &fnSpec{min: 1, max: 1, args: []argKind{aRef}, f: func(c *ctx, a []Value) Value { return dims(c, a[0], true) }})
-	reg("COLUMNS", &fnSpec{min: 1, max: 1, args: []argKind{aRef}, f: func(c *ctx, a []Value) Value { return dims(c, a[0], false) }})
+	reg("ROWS", &fnSpec{min: 1, max: 1, args: []argKind{aArr}, f: func(c *ctx, a []Value) Value { return dims(c, a[0], true) }})
+	reg("COLUMNS", &fnSpec{min: 1, max: 1, args: []argKind{aArr}, f: func(c *ctx, a []Value) Value { return dims(c, a[0], false) }})
 }
 
 func parity(v Value, want int) Value {
@@ -501,17 +557,17 @@ func dims(c *ctx, v Value, rows bool) Value {
 }
 
 func lazyIf(c *ctx, a []*node) Value {
-	cond := c.eval(a[0])
+	cond := c.tested(a[0])
 	if c.lifts(cond) {
 		ca := c.toArr(cond)
-		var ta, fa *Arr
+		var ta, fa choice
 		rows, cols := ca.Rows, ca.Cols
 		if len(a) > 1 {
-			ta = c.toArr(c.branch(a[1]))
+			ta = c.choice(a[1], false)
 			rows, cols = max(rows, ta.Rows), max(cols, ta.Cols)
 		}
 		if len(a) > 2 {
-			fa = c.toArr(c.branch(a[2]))
+			fa = c.choice(a[2], false)
 			rows, cols = max(rows, fa.Rows), max(cols, fa.Cols)
 		}
 		out := newArr(rows, cols)
@@ -525,13 +581,13 @@ func lazyIf(c *ctx, a []*node) Value {
 					r = *err
 				} else if b {
 					r = num(0)
-					if ta != nil {
-						r = pick(ta, i, j)
+					if ta.Arr != nil {
+						r = ta.pick(c, i, j)
 					}
 				} else {
 					r = boolean(false)
-					if fa != nil {
-						r = pick(fa, i, j)
+					if fa.Arr != nil {
+						r = fa.pick(c, i, j)
 					}
 				}
 				out.V[i*cols+j] = blankZero(r) // =IF({1;0},D1:D2)&"|" is "0|" for a blank
@@ -566,30 +622,36 @@ func (c *ctx) branch(n *node) Value {
 	if n.kind == nMissing {
 		return Value{}
 	}
-	return c.eval(n)
+	return c.chosen(false).eval(n)
 }
 
 func (c *ctx) branchZero(n *node) Value {
 	if n.kind == nMissing {
 		return num(0)
 	}
-	return c.eval(n)
+	return c.chosen(true).eval(n)
 }
 
 func lazyIfError(c *ctx, a []*node, onlyNA bool) Value {
-	v := c.eval(a[0])
+	v := c.tested(a[0])
 	catches := func(x Value) bool {
 		return x.Kind == Error && x.Str != ErrUnsupported && x.Str != ErrCycle && (!onlyNA || x.Str == ErrNA)
 	}
+	if c.plain() && !c.arr {
+		if v = c.scalar(v); catches(v) { // one value: see plain.go
+			v = c.scalar(c.branch(a[1]))
+		}
+		return v
+	}
 	if c.lifts(v) {
 		// Both spread: IFERROR(C1:C3,{1,2}) has two columns.
-		va, alt := c.toArr(v), c.toArr(c.branch(a[1]))
+		va, alt := c.toArr(v), c.choice(a[1], false)
 		rows, cols := max(va.Rows, alt.Rows), max(va.Cols, alt.Cols)
 		out := newArr(rows, cols)
 		for i := range out.V {
 			x := pick(va, i/cols, i%cols)
 			if catches(x) {
-				x = pick(alt, i/cols, i%cols)
+				x = alt.pick(c, i/cols, i%cols)
 			}
 			out.V[i] = blankZero(x)
 		}
@@ -602,12 +664,87 @@ func lazyIfError(c *ctx, a []*node, onlyNA bool) Value {
 	return s // a blank stays one: IFERROR(D1,"none")&"|" is "|"
 }
 
+// choice is an argument a function gives back for some elements of an array:
+// IFERROR's second, the values of IF, IFS, CHOOSE and SWITCH. All are worked
+// out, since the largest gives the result its size; one that cannot be known
+// counts only where an element takes it, if at least its size is.
+type choice struct {
+	*Arr
+	failed *Value
+}
+
+func (c *ctx) choice(n *node, zero bool) choice {
+	d, ch := *c.chosen(zero), choice{}
+	d.failed = &ch.failed
+	v := Value{}
+	if zero {
+		v = d.branchZero(n)
+	} else {
+		v = d.branch(n)
+	}
+	if v.Kind == Ref && c.plain() && !d.direct {
+		v = d.scalar(v)
+	}
+	ch.Arr = d.toArr(v)
+	if ch.failed != nil {
+		if !oneValue(n) {
+			c.fail(*ch.failed)
+		}
+		ch.Arr = newArr(1, 1)
+	}
+	return choice{ch.Arr, ch.failed}
+}
+
+func (ch choice) pick(c *ctx, i, j int) Value {
+	if ch.failed != nil {
+		return c.fail(*ch.failed)
+	}
+	return pick(ch.Arr, i, j)
+}
+
+// oneValue tells whether a formula is sure to give a single value, whatever
+// that is.
+func oneValue(n *node) bool {
+	args := n.args
+	switch n.kind {
+	case nNum, nStr, nBool, nErr, nMissing:
+		return true
+	case nRef:
+		return n.area.R1 == n.area.R2 && n.area.C1 == n.area.C2
+	case nUnary, nPercent:
+	case nBinary:
+		if n.str == ":" || n.str == " " {
+			return false
+		}
+	case nCall:
+		s := fns[n.str]
+		switch n.str {
+		case "SUM", "SUMPRODUCT", "AVERAGE", "COUNT", "COUNTA", "MIN", "MAX", "CONCAT", "MATCH", "VLOOKUP", "HLOOKUP":
+			// Their ranges they reduce to one value.
+			args = nil
+			for i, a := range n.args {
+				if s.kind(i) == aVal {
+					args = append(args, a)
+				}
+			}
+		case "INDEX", "SEQUENCE", "TEXTSPLIT", "INDIRECT", "OFFSET", "LET", "ANCHORARRAY", "HSTACK", "VSTACK", "CHOOSECOLS", "CHOOSEROWS", "FREQUENCY":
+			return false
+		}
+		if s == nil {
+			return false
+		}
+	default:
+		return false
+	}
+	return !stdslices.ContainsFunc(args, func(a *node) bool { return !oneValue(a) })
+}
+
 func lazyIfs(c *ctx, a []*node) Value {
 	if len(a)%2 != 0 {
 		return errv(ErrValue)
 	}
 	for i := 0; i < len(a); i += 2 {
-		v := c.eval(a[i])
+		v := c.tested(a[i])
 		if c.lifts(v) {
 			// Over an array, condition by condition for each element,
 			// as Excel lifts IFS.
@@ -631,12 +768,12 @@ func lazyIfs(c *ctx, a []*node) Value {
 // ifsArray is IFS where a condition is an array: each element takes the
 // value of the first condition true there.
 func ifsArray(c *ctx, a []*node) Value {
-	conds, vals := make([]*Arr, len(a)/2), make([]*Arr, len(a)/2)
+	conds, vals := make([]*Arr, len(a)/2), make([]choice, len(a)/2)
 	rows, cols := 1, 1
 	for k := range conds {
-		conds[k] = c.toArr(c.eval(a[2*k]))
-		vals[k] = c.toArr(c.branchZero(a[2*k+1]))
-		for _, x := range []*Arr{conds[k], vals[k]} {
+		conds[k] = c.toArr(c.tested(a[2*k]))
+		vals[k] = c.choice(a[2*k+1], true)
+		for _, x := range []*Arr{conds[k], vals[k].Arr} {
 			rows, cols = max(rows, x.Rows), max(cols, x.Cols)
 		}
 	}
@@ -656,7 +793,7 @@ func ifsArray(c *ctx, a []*node) Value {
 					break
 				}
 				if b {
-					r = pick(vals[k], i, j)
+					r = vals[k].pick(c, i, j)
 					break
 				}
 			}
@@ -667,15 +804,15 @@ func ifsArray(c *ctx, a []*node) Value {
 }
 
 func lazyChoose(c *ctx, a []*node) Value {
-	iv := c.eval(a[0])
+	iv := c.tested(a[0])
 	if c.lifts(iv) {
 		// Every choice spreads with the index: CHOOSE({1,2},A1:A3,G1:G3)
 		// is the two columns side by side.
 		ia := c.toArr(iv)
 		rows, cols := ia.Rows, ia.Cols
-		choices := make([]*Arr, len(a))
+		choices := make([]choice, len(a))
 		for i := range a[1:] {
-			choices[i+1] = c.toArr(c.branch(a[i+1]))
+			choices[i+1] = c.choice(a[i+1], false)
 			rows, cols = max(rows, choices[i+1].Rows), max(cols, choices[i+1].Cols)
 		}
 		out := newArr(rows, cols)
@@ -686,7 +823,7 @@ func lazyChoose(c *ctx, a []*node) Value {
 			} else if i := int(n); i < 1 || i >= len(a) {
 				out.V[k] = errv(ErrValue)
 			} else {
-				out.V[k] = blankZero(pick(choices[i], k/cols, k%cols))
+				out.V[k] = blankZero(choices[i].pick(c, k/cols, k%cols))
 			}
 		}
 		return arrOf(out)
@@ -703,7 +840,7 @@ func lazyChoose(c *ctx, a []*node) Value {
 }
 
 func lazySwitch(c *ctx, a []*node) Value {
-	xv := c.eval(a[0])
+	xv := c.tested(a[0])
 	if c.lifts(xv) {
 		return switchArray(c, a, xv)
 	}
@@ -713,7 +850,7 @@ func lazySwitch(c *ctx, a []*node) Value {
 	}
 	rest := a[1:]
 	for len(rest) >= 2 {
-		vv := c.eval(rest[0])
+		vv := c.tested(rest[0])
 		if c.lifts(vv) {
 			return switchArray(c, a, xv)
 		}
@@ -721,7 +858,7 @@ func lazySwitch(c *ctx, a []*node) Value {
 		if v.Kind == Error {
 			return v
 		}
-		switch r, sure := compare(x, v); {
+		switch r, sure := c.e.texts.compare(x, v); {
 		case sure == uncertain:
 			return c.fail(languageOrder(x.Str, v.Str))
 		case r == 0:
@@ -740,20 +877,21 @@ func lazySwitch(c *ctx, a []*node) Value {
 func switchArray(c *ctx, a []*node, xv Value) Value {
 	xa := c.toArr(xv)
 	rows, cols := xa.Rows, xa.Cols
-	var cases, results []*Arr
-	var other *Arr
+	var cases []*Arr
+	var results []choice
+	var other choice
 	rest := a[1:]
 	for len(rest) >= 2 {
-		cases = append(cases, c.toArr(c.eval(rest[0])))
-		results = append(results, c.toArr(c.branchZero(rest[1])))
+		cases = append(cases, c.toArr(c.tested(rest[0])))
+		results = append(results, c.choice(rest[1], true))
 		rest = rest[2:]
 	}
 	if len(rest) == 1 {
-		other = c.toArr(c.branchZero(rest[0]))
+		other = c.choice(rest[0], true)
 		rows, cols = max(rows, other.Rows), max(cols, other.Cols)
 	}
 	for k := range cases {
-		for _, x := range []*Arr{cases[k], results[k]} {
+		for _, x := range []*Arr{cases[k], results[k].Arr} {
 			rows, cols = max(rows, x.Rows), max(cols, x.Cols)
 		}
 	}
@@ -772,17 +910,17 @@ func switchArray(c *ctx, a []*node, xv Value) Value {
 						r, matched = v, true
 						break
 					}
-					same, sure := compare(x, v)
+					same, sure := c.e.texts.compare(x, v)
 					if sure == uncertain {
 						c.fail(languageOrder(x.Str, v.Str))
 					}
 					if same == 0 {
-						r, matched = pick(results[k], i, j), true
+						r, matched = results[k].pick(c, i, j), true
 						break
 					}
 				}
-				if !matched && other != nil {
-					r = pick(other, i, j)
+				if !matched && other.Arr != nil {
+					r = other.pick(c, i, j)
 				}
 			}
 			out.V[i*cols+j] = blankZero(r)
@@ -795,7 +933,7 @@ func lazyLet(c *ctx, a []*node) Value {
 	if len(a)%2 == 0 {
 		return errv(ErrValue)
 	}
-	d := *c
+	d := *c.chosen(false)
 	d.locals = map[string]Value{}
 	for k, v := range c.locals {
 		d.locals[k] = v

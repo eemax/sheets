@@ -123,7 +123,7 @@ func init() {
 		for _, x := range xs {
 			s += x * x
 		}
-		return numOrErr(flush(s))
+		return num(flush(s))
 	}))
 	reg("PRODUCT", aggregate(false, func(xs []float64) Value {
 		if len(xs) == 0 {
@@ -133,7 +133,7 @@ func init() {
 		for _, x := range xs {
 			p *= x
 		}
-		return numOrErr(flush(p))
+		return num(flush(p))
 	}))
 	avg := func(xs []float64) Value {
 		if len(xs) == 0 {
@@ -211,7 +211,7 @@ func init() {
 		}
 		return num(best)
 	}
-	reg("MODE MODE.SNGL", &fnSpec{min: 1, max: -1, args: []argKind{aRef}, f: func(c *ctx, a []Value) Value {
+	reg("MODE MODE.SNGL", &fnSpec{min: 1, max: -1, args: []argKind{aArr}, f: func(c *ctx, a []Value) Value {
 		// Only numbers count, also among values given directly, where the
 		// other aggregates read TRUE and "1": MODE("1",1,2) is #N/A,
 		// MODE("a",1,1) is 1.
@@ -269,7 +269,7 @@ func init() {
 		for _, x := range xs {
 			s += (x - m) * (x - m)
 		}
-		return numOrErr(flush(s))
+		return num(flush(s))
 	}))
 	reg("GEOMEAN", aggregate(false, func(xs []float64) Value {
 		if len(xs) == 0 {
@@ -631,7 +631,7 @@ func init() {
 					s += f(x.V[i].Num, y.V[i].Num)
 				}
 			}
-			return numOrErr(flush(s))
+			return num(flush(s))
 		}}
 	}
 	reg("SUMX2MY2", sumx(func(x, y float64) float64 { return x*x - y*y }))
@@ -669,7 +669,7 @@ func init() {
 				for k := 0; k < x.Cols; k++ {
 					s += x.At(i, k).Num * y.At(k, j).Num
 				}
-				out.V[i*y.Cols+j] = numOrErr(s)
+				out.V[i*y.Cols+j] = num(s)
 			}
 		}
 		return arrOf(out)
@@ -725,7 +725,14 @@ func init() {
 		if err != nil {
 			return *err
 		}
-		return subtotal(c, int(whole(f))%100, a[1:], false)
+		// 1 to 11, and 101 to 111 without the rows hidden by hand.
+		k := int(max(min(whole(f), 1000), -1))
+		if k > 100 {
+			k -= 100
+		} else if k > 11 {
+			k = 0
+		}
+		return subtotal(c, k, a[1:], false)
 	}})
 	reg("AGGREGATE", &fnSpec{min: 3, max: -1, args: []argKind{aVal, aVal, aArr, aArr}, f: aggregateFn})
 
@@ -809,7 +816,7 @@ func init() {
 		if q-n >= 0.5-5e-15 {
 			n++
 		}
-		return numOrErr(n * m)
+		return num(n * m)
 	}))
 	reg("CEILING", fn2(1, 1, func(x, s float64) Value {
 		if s == 0 {
@@ -868,7 +875,7 @@ func init() {
 		}
 		return num(math.Sqrt(x * math.Pi))
 	}))
-	reg("EXP", fn1(func(x float64) Value { return numOrErr(math.Exp(x)) }))
+	reg("EXP", fn1(func(x float64) Value { return num(math.Exp(x)) }))
 	reg("LN", fn1(func(x float64) Value {
 		if x <= 0 {
 			return errv(ErrNum)
@@ -915,33 +922,38 @@ func init() {
 		return num(r)
 	}))
 	reg("FACT", fn1(func(x float64) Value {
-		if x < 0 {
+		if x < 0 || whole(x) > 170 {
 			return errv(ErrNum)
 		}
 		r := 1.0
 		for i := 2.0; i <= whole(x); i++ {
 			r *= i
 		}
-		return numOrErr(r)
+		return num(r)
 	}))
 	reg("COMBIN", fn2(2, 0, func(n, k float64) Value {
 		n, k = math.Trunc(n), math.Trunc(k)
-		if n < 0 || k < 0 || k > n {
+		if n < 0 || k < 0 || k > n || n >= math.MaxInt32 { // =COMBIN(2147483647,2) is #NUM!
 			return errv(ErrNum)
 		}
 		r := 1.0
-		for i := 0.0; i < k; i++ {
-			r = r * (n - i) / (i + 1)
+		k = min(k, n-k)
+		for i := 0.0; i < k && !math.IsInf(r, 0); i++ {
+			if s := r * (n - i); !math.IsInf(s, 0) {
+				r = s / (i + 1)
+			} else {
+				r = r / (i + 1) * (n - i) // COMBIN(1029,514) is 1.43E+308
+			}
 		}
 		return num(math.Round(r))
 	}))
 	reg("PERMUT", fn2(2, 0, func(n, k float64) Value {
 		n, k = math.Trunc(n), math.Trunc(k)
-		if n < 0 || k < 0 || k > n {
+		if n < 0 || k < 0 || k > n || n >= math.MaxInt32 { // =COMBIN(2147483647,2) is #NUM!
 			return errv(ErrNum)
 		}
 		r := 1.0
-		for i := 0.0; i < k; i++ {
+		for i := 0.0; i < k && !math.IsInf(r, 0); i++ {
 			r *= n - i
 		}
 		return num(r)
@@ -974,7 +986,7 @@ func init() {
 	reg("DEGREES", fn1(func(x float64) Value { return num(x * 180 / math.Pi) }))
 	reg("RADIANS", fn1(func(x float64) Value { return num(x * math.Pi / 180) }))
 	for name, f := range map[string]func(float64) float64{"ATAN": math.Atan, "SINH": math.Sinh, "COSH": math.Cosh, "TANH": math.Tanh} {
-		reg(name, fn1(func(x float64) Value { return numOrErr(f(x)) }))
+		reg(name, fn1(func(x float64) Value { return num(f(x)) }))
 	}
 	// SIN, COS and TAN take angles below 2^27: SIN(134217727) is a number,
 	// SIN(134217728) #NUM!.
@@ -983,7 +995,7 @@ func init() {
 			if math.Abs(x) >= 1<<27 {
 				return errv(ErrNum)
 			}
-			return numOrErr(f(x))
+			return num(f(x))
 		}))
 	}
 	// ASINH is the plain formula, with its loss of digits near 0
@@ -992,7 +1004,7 @@ func init() {
 	reg("ASINH", fn1(func(x float64) Value {
 		m := math.Abs(x)
 		r := math.Log(m + math.Sqrt(float64(m*m)+1))
-		return numOrErr(math.Copysign(r, x))
+		return num(math.Copysign(r, x))
 	}))
 	reg("ASIN", fn1(func(x float64) Value {
 		if x < -1 || x > 1 {
@@ -1098,7 +1110,7 @@ func roundTo(x, digits float64, mode int) Value {
 	case d < -308:
 		return num(0)
 	}
-	return numOrErr(roundDigits(x, int(d), mode))
+	return num(roundDigits(x, int(d), mode))
 }
 
 // excelMod is MOD: n-d*INT(n/d) on the binary numbers, exactly, with no
@@ -1139,9 +1151,9 @@ func excelPow(p, q float64) Value {
 		if n != math.Trunc(n) || math.Mod(n, 2) == 0 || math.Abs(n) >= math.MaxInt32 {
 			return errv(ErrNum)
 		}
-		return numOrErr(-flush(math.Pow(-p, q)))
+		return num(-flush(math.Pow(-p, q)))
 	}
-	return numOrErr(flush(math.Pow(p, q)))
+	return num(flush(math.Pow(p, q)))
 }
 
 // flush makes a result too small for a full-precision number (below

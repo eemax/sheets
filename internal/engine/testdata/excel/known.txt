@@ -17,6 +17,8 @@ finance-iteration	=XIRR(D!I1:I6,D!J1:J6)	1.3121091960685143
 finance-iteration	=XIRR({-100,50},{45292,45658})	-0.49905218039388194
 finance-iteration	=XIRR({-100,60,60},{45292,45658,45474})	0.2781589443172142
 finance-iteration	=XIRR({-100,110},{"2024-01-01","2025-01-01"})	0.09971358593414135
+finance-iteration	=XIRR({-100;60;60}*1,{45658;45700;45800})	1.1041367326097489
+finance-iteration	=XIRR({-100;60;60},{45658;45700;45800})	1.1041367326097489
 
 mac-characters	=CHAR(255)	"ÿ"
 mac-characters	=CHAR(128)	"€"

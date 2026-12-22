@@ -49,36 +49,46 @@ func (c *ctx) order(a, b Value) int {
 		}
 		return 0
 	}
-	r, sure := compare(a, b)
+	r, sure := c.e.texts.compare(a, b)
 	if sure != certain {
 		c.fail(languageOrder(a.Str, b.Str))
 	}
 	return r
 }
 
-// approxIndex finds, as Excel's binary search does on sorted values, the
-// last position whose value is <= x (asc) or >= x (descending), among
-// values of x's type; errors and other types are passed over. -1 when
-// there is none.
-func (c *ctx) approxIndex(vals []Value, x Value, desc bool) int {
+// approxIndex is the binary search of MATCH, VLOOKUP, HLOOKUP and LOOKUP: the
+// last position whose value is <= x where the values are sorted, and in a list
+// out of order whatever Excel's search meets, -1 for none. It looks at the
+// middle of all the values. From one of another type or an error it goes on
+// to the next of x's type; where that is larger, all that stands before it is
+// still searched. At an equal one it stops, at the last of a run of them:
+// MATCH(2,{3,3,3,"z",1,"z",2,1,1,"a",1},1) is 7, MATCH(5,{TRUE;6;5;1;3},1) is 3,
+// MATCH(2,{4,1,7,1,"m",5,1,#N/A,4,"z"},1) is #N/A.
+func (c *ctx) approxIndex(vals []Value, x Value) int {
 	if x.Kind == Empty {
 		x = num(0)
 	}
-	var idx []int
-	for i, v := range vals {
-		if v.Kind == x.Kind {
-			idx = append(idx, i)
-		}
-	}
-	lo, hi, found := 0, len(idx)-1, -1
+	lo, hi, found := 0, len(vals)-1, -1
 	for lo <= hi {
 		mid := (lo + hi) / 2
-		r := c.order(vals[idx[mid]], x)
-		if !desc && r <= 0 || desc && r >= 0 {
-			found = idx[mid]
-			lo = mid + 1
-		} else {
+		at := mid
+		for at <= hi && vals[at].Kind != x.Kind {
+			at++
+		}
+		if at > hi {
 			hi = mid - 1
+			continue
+		}
+		switch r := c.order(vals[at], x); {
+		case r == 0:
+			for at+1 < len(vals) && vals[at+1].Kind == x.Kind && c.order(vals[at+1], x) == 0 {
+				at++
+			}
+			return at
+		case r < 0:
+			found, lo = at, at+1
+		default:
+			hi = at - 1
 		}
 	}
 	return found
@@ -152,7 +162,7 @@ func init() {
 			}
 			return errv(ErrNA)
 		case typ > 0:
-			if i := c.approxIndex(vals, x, false); i >= 0 {
+			if i := c.approxIndex(vals, x); i >= 0 {
 				return num(float64(i + 1))
 			}
 		default:
@@ -207,7 +217,7 @@ func init() {
 			}
 			pos := -1
 			if approx {
-				pos = c.approxIndex(key, x, false)
+				pos = c.approxIndex(key, x)
 			} else {
 				for i, v := range key {
 					if lookupEq(x, v, true) {
@@ -264,7 +274,7 @@ func init() {
 				res = append(res, look.At(i, look.Cols-1))
 			}
 		}
-		i := c.approxIndex(key, x, false)
+		i := c.approxIndex(key, x)
 		if i < 0 {
 			return errv(ErrNA)
 		}
@@ -450,6 +460,13 @@ func init() {
 		// so is each error, and a number to its last bit. Texts are the same
 		// as = finds them.
 		items, n := slices(x, byCol)
+		if v := a[0]; v.Kind == Ref && !byCol && len(v.Ref.Areas) == 1 {
+			// The rest of a whole column is blank, one more value, which is
+			// there more than once: ROWS(UNIQUE(A:A)) counts it.
+			for i := x.Rows; i < min(v.Ref.Areas[0].Rows(), x.Rows+2); i++ {
+				items = append(items, make([]Value, n))
+			}
+		}
 		maybe := map[string]string{}
 		keyOf := func(vs []Value) string {
 			var b, m strings.Builder
@@ -625,9 +642,9 @@ func init() {
 	}})
 	takeDrop := func(take bool) *fnSpec {
 		return &fnSpec{min: 2, max: 3, args: []argKind{aArr, aVal, aVal}, f: func(c *ctx, a []Value) Value {
-			x := c.toArr(a[0])
+			rows, cols := shapeOf(a[0])
 			// Left out: TAKE keeps every row or column, DROP drops none.
-			defRows, defCols := float64(x.Rows), float64(x.Cols)
+			defRows, defCols := float64(rows), float64(cols)
 			if !take {
 				defRows, defCols = 0, 0
 			}
@@ -639,11 +656,17 @@ func init() {
 			if err != nil {
 				return *err
 			}
-			r1, r2 := span(x.Rows, int(r), take)
-			c1, c2 := span(x.Cols, int(cc), take)
+			r1, r2 := span(rows, int(r), take)
+			c1, c2 := span(cols, int(cc), take)
 			if r2 <= r1 || c2 <= c1 {
 				return errv(ErrCalc)
 			}
+			if a[0].Kind == Ref && len(a[0].Ref.Areas) == 1 {
+				// Of a range a range: COUNTIF(TAKE(A1:A8,3),">1") reads it.
+				ar := a[0].Ref.Areas[0]
+				return Value{Kind: Ref, Ref: &RefV{Sheet: a[0].Ref.Sheet, Areas: []Area{{ar.R1 + r1, ar.C1 + c1, ar.R1 + r2 - 1, ar.C1 + c2 - 1}}}}
+			}
+			x := c.toArr(a[0])
 			out := newArr(r2-r1, c2-c1)
 			for i := r1; i < r2; i++ {
 				for j := c1; j < c2; j++ {
@@ -656,11 +679,24 @@ func init() {
 	reg("TAKE", takeDrop(true))
 	reg("DROP", takeDrop(false))
 	chooseLines := func(cols bool) *fnSpec {
-		return &fnSpec{min: 2, max: -1, args: []argKind{aArr, aVal}, f: func(c *ctx, a []Value) Value {
+		return &fnSpec{min: 2, max: -1, args: []argKind{aArr, aRef}, f: func(c *ctx, a []Value) Value {
 			x := c.toArr(a[0])
 			items, n := slices(x, cols)
 			var keep [][]Value
-			for _, v := range a[1:] {
+			var which []Value
+			for _, v := range a[1:] { // each may be several: CHOOSEROWS(A1:B9,{3,1},9)
+				if v.Kind != Array {
+					if !c.lifts(v) {
+						v = c.scalar(v)
+					}
+					v = arrOf(c.toArr(v))
+				}
+				if v.Arr.Rows > 1 && v.Arr.Cols > 1 {
+					return errv(ErrValue)
+				}
+				which = append(which, v.Arr.V...)
+			}
+			for _, v := range which {
 				k, err := toNumber(v)
 				if err != nil {
 					return *err
@@ -860,7 +896,7 @@ func (c *ctx) sorted(items [][]Value, n int, byCol bool, keys []sortKey) Value {
 			if p >= len(k.vals) || q >= len(k.vals) {
 				continue
 			}
-			if r, _ := sortCompare(k.vals[p], k.vals[q], k.order < 0); r != 0 {
+			if r, _ := c.e.texts.sortCompare(k.vals[p], k.vals[q], k.order < 0); r != 0 {
 				return r, k
 			}
 		}
@@ -884,7 +920,7 @@ func (c *ctx) sorted(items [][]Value, n int, byCol bool, keys []sortKey) Value {
 			if p >= len(k.vals) || q >= len(k.vals) {
 				break
 			}
-			r, sure := sortCompare(k.vals[p], k.vals[q], k.order < 0)
+			r, sure := c.e.texts.sortCompare(k.vals[p], k.vals[q], k.order < 0)
 			if sure != certain {
 				return c.fail(languageOrder(k.vals[p].Str, k.vals[q].Str))
 			}
@@ -903,7 +939,7 @@ func (c *ctx) sorted(items [][]Value, n int, byCol bool, keys []sortKey) Value {
 // sortCompare orders values as SORT does: numbers (to the last bit), text,
 // logical values, errors by their number (#NULL!, #DIV/0!, #VALUE!, #REF!,
 // #NAME?, #NUM!, #N/A), all of that turned around when down, then blanks.
-func sortCompare(a, b Value, down bool) (r int, sure certainty) {
+func (o *textOrder) sortCompare(a, b Value, down bool) (r int, sure certainty) {
 	if a.Kind == Empty || b.Kind == Empty {
 		return sign(int(b2f(a.Kind == Empty)) - int(b2f(b.Kind == Empty))), certain
 	}
@@ -920,7 +956,7 @@ func sortCompare(a, b Value, down bool) (r int, sure certainty) {
 			r = 1
 		}
 	default:
-		r, sure = compare(a, b)
+		r, sure = o.compare(a, b)
 	}
 	if down {
 		r = -r
@@ -1004,10 +1040,10 @@ func indexFn(c *ctx, a []Value) Value {
 		return Value{Kind: Ref, Ref: &RefV{Sheet: v.Ref.Sheet, Areas: []Area{out}}}
 	}
 	x := c.toArr(v)
-	if hasRow && !hasCol && x.Rows == 1 && x.Cols > 1 {
+	along := hasRow && !hasCol && x.Rows == 1
+	if along {
 		r, col = 1, r
-	}
-	if !hasCol && x.Cols == 1 {
+	} else if !hasCol && x.Cols == 1 {
 		col = 1
 	}
 	if r > x.Rows || col > x.Cols {
@@ -1015,7 +1051,15 @@ func indexFn(c *ctx, a []Value) Value {
 	}
 	switch {
 	case r > 0 && col > 0:
-		return x.At(r-1, col-1)
+		// Of two or more in a column by the row alone, an array of one, of which SUM and
+		// COUNT skip a text or a logical value: =SUM(INDEX({TRUE;FALSE},1)) is
+		// 0, =SUM(INDEX({TRUE;FALSE},1,1)) and =SUM(INDEX({TRUE,FALSE},1)) are 1.
+		if hasCol || along {
+			return x.At(r-1, col-1)
+		}
+		out := newArr(1, 1)
+		out.V[0] = x.At(r-1, col-1)
+		return arrOf(out)
 	case r > 0:
 		out := newArr(1, x.Cols)
 		copy(out.V, x.V[(r-1)*x.Cols:r*x.Cols])
@@ -1067,7 +1111,7 @@ func (c *ctx) xfind(vals []Value, x Value, a []Value, at int) (int, *Value) {
 		case mode == 2:
 			return lookupEq(x, v, true)
 		}
-		r, sure := compareText(x.Str, v.Str)
+		r, sure := c.e.texts.compareText(x.Str, v.Str)
 		if sure == uncertain {
 			c.fail(languageOrder(x.Str, v.Str))
 		}
@@ -1082,7 +1126,7 @@ func (c *ctx) xfind(vals []Value, x Value, a []Value, at int) (int, *Value) {
 		lo, hi, found := 0, len(vals)-1, -1
 		for lo <= hi {
 			mid := (lo + hi) / 2
-			r, sure := sortCompare(vals[mid], x, false)
+			r, sure := c.e.texts.sortCompare(vals[mid], x, false)
 			if sure != certain {
 				c.fail(languageOrder(vals[mid].Str, x.Str))
 			}
@@ -1121,7 +1165,7 @@ func (c *ctx) xfind(vals []Value, x Value, a []Value, at int) (int, *Value) {
 	}
 	best := -1
 	before := func(p, q Value) bool { // p comes before q in the direction looked in
-		r, sure := sortCompare(p, q, false)
+		r, sure := c.e.texts.sortCompare(p, q, false)
 		if sure != certain {
 			c.fail(languageOrder(p.Str, q.Str))
 		}
@@ -1381,7 +1425,9 @@ func (c *ctx) offsets(n *node) Value {
 	args := make([]Value, len(n.args))
 	rows, cols, several := 1, 1, false
 	for i, a := range n.args {
-		args[i] = c.eval(a)
+		if args[i] = c.taken("OFFSET", a).eval(a); i > 0 {
+			args[i] = c.operand(a)
+		}
 		if i > 0 && c.lifts(args[i]) {
 			args[i] = arrOf(c.toArr(args[i]))
 			rows, cols, several = max(rows, args[i].Arr.Rows), max(cols, args[i].Arr.Cols), true

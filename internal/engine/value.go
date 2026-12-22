@@ -73,20 +73,18 @@ const (
 
 var errorCodes = []string{ErrNull, ErrDiv0, ErrValue, ErrRef, ErrName, ErrNum, ErrNA, "#GETTING_DATA", ErrSpill, ErrCalc}
 
-func num(n float64) Value { return Value{Kind: Number, Num: n} }
-func str(s string) Value  { return Value{Kind: Text, Str: s} }
+// num is a number; one too large to hold is #NUM!, as everywhere in Excel.
+func num(n float64) Value {
+	if math.IsNaN(n) || math.IsInf(n, 0) {
+		return errv(ErrNum)
+	}
+	return Value{Kind: Number, Num: n}
+}
+func str(s string) Value { return Value{Kind: Text, Str: s} }
 func boolean(b bool) Value {
 	return Value{Kind: Bool, Bool: b}
 }
 func errv(code string) Value { return Value{Kind: Error, Str: code} }
-
-// numOrErr is a number, or #NUM! when it is not finite, as Excel gives.
-func numOrErr(n float64) Value {
-	if math.IsNaN(n) || math.IsInf(n, 0) {
-		return errv(ErrNum)
-	}
-	return num(n)
-}
 
 func newArr(rows, cols int) *Arr { return &Arr{Rows: rows, Cols: cols, V: make([]Value, rows*cols)} }
 
@@ -315,7 +313,7 @@ func toBool(v Value) (bool, *Value) {
 // before text before logical values; text by the language's order, without
 // regard to case (see compareText, which says how certain that is); a blank
 // equal to 0, "" or FALSE. It returns -1, 0 or 1.
-func compare(a, b Value) (int, certainty) {
+func (o *textOrder) compare(a, b Value) (int, certainty) {
 	if a.Kind == Empty {
 		a = blankLike(b)
 	}
@@ -329,7 +327,7 @@ func compare(a, b Value) (int, certainty) {
 	case Number:
 		return cmpFloat(a.Num, b.Num), certain
 	case Text:
-		return compareText(a.Str, b.Str)
+		return o.compareText(a.Str, b.Str)
 	case Bool:
 		return sign(int(b2f(a.Bool)) - int(b2f(b.Bool))), certain
 	}

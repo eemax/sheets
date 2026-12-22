@@ -505,7 +505,16 @@ func numberValue(text, dec, group string) Value {
 	if t = minus + t; t != strings.TrimSpace(t) || strings.HasSuffix(t, "%") {
 		return bad
 	}
+	// Its separators are given, so only a date or a time in the text hangs on
+	// the language: NUMBERVALUE("1 1/2"), its space dropped, is 2 November or
+	// 11 February.
 	n, ok := textNumber(t)
+	if _, date := parseDateTimeOf(t); date || !ok {
+		var dependent bool
+		if n, ok, dependent = readNumber(t); dependent {
+			return languageDependent(text)
+		}
+	}
 	if !ok {
 		return bad
 	}

@@ -101,13 +101,13 @@ func init() {
 		if x[1] == 0 {
 			return errv(ErrNum)
 		}
-		return numOrErr(pmtOf(x[0], x[1], x[2], x[3], payType(x[4])))
+		return num(pmtOf(x[0], x[1], x[2], x[3], payType(x[4])))
 	}))
 	reg("FV", fin(3, 5, []float64{0, 0}, func(x []float64) Value {
 		if x[0] == -1 && x[1] <= 0 {
 			return excelPow(0, x[1]) // FV(-1,0,100) is #NUM!, FV(-1,-1,100) #DIV/0!
 		}
-		return numOrErr(fvOf(x[0], x[1], x[2], x[3], payType(x[4])))
+		return num(fvOf(x[0], x[1], x[2], x[3], payType(x[4])))
 	}))
 	reg("PV", fin(3, 5, []float64{0, 0}, func(x []float64) Value {
 		r, n, pmt, fv, t := x[0], x[1], x[2], x[3], payType(x[4])
@@ -122,7 +122,7 @@ func init() {
 		if g == 0 {
 			return errv(ErrDiv0) // PV(-1,10,100)
 		}
-		return numOrErr(-(fv + pmt*(1+r*t)*(g-1)/r) / g)
+		return num(-(fv + pmt*(1+r*t)*(g-1)/r) / g)
 	}))
 	reg("NPER", fin(3, 5, []float64{0, 0}, func(x []float64) Value {
 		r, pmt, pv, fv, t := x[0], x[1], x[2], x[3], payType(x[4])
@@ -140,21 +140,21 @@ func init() {
 		if !(v > 0) {
 			return errv(ErrNum)
 		}
-		return numOrErr(math.Log(v) / math.Log(1+r))
+		return num(math.Log(v) / math.Log(1+r))
 	}))
 	reg("IPMT", fin(4, 6, []float64{0, 0}, func(x []float64) Value {
 		r, per, n, pv, fv, t := x[0], x[1], x[2], x[3], x[4], payType(x[5])
 		if per < 1 || per > n {
 			return errv(ErrNum)
 		}
-		return numOrErr(ipmtOf(r, per, n, pv, fv, t))
+		return num(ipmtOf(r, per, n, pv, fv, t))
 	}))
 	reg("PPMT", fin(4, 6, []float64{0, 0}, func(x []float64) Value {
 		r, per, n, pv, fv, t := x[0], x[1], x[2], x[3], x[4], payType(x[5])
 		if per < 1 || per > n {
 			return errv(ErrNum)
 		}
-		return numOrErr(pmtOf(r, n, pv, fv, t) - ipmtOf(r, per, n, pv, fv, t))
+		return num(pmtOf(r, n, pv, fv, t) - ipmtOf(r, per, n, pv, fv, t))
 	}))
 	reg("RATE", fin(3, 6, []float64{0, 0, 0.1}, func(x []float64) Value {
 		n, pmt, pv, fv, t, guess := x[0], x[1], x[2], x[3], payType(x[4]), x[5]
@@ -209,7 +209,7 @@ func init() {
 			}
 			s += x / g
 		}
-		return numOrErr(s)
+		return num(s)
 	}})
 	reg("IRR", &fnSpec{min: 1, max: 2, args: []argKind{aArr, aVal}, f: func(c *ctx, a []Value) Value {
 		xs, err := c.numbers(a[:1], false)
@@ -275,7 +275,7 @@ func init() {
 		}
 		return num(g.Num - 1)
 	}})
-	reg("XNPV", &fnSpec{min: 3, max: 3, args: []argKind{aVal, aArr, aArr}, f: func(c *ctx, a []Value) Value {
+	reg("XNPV", &fnSpec{min: 3, max: 3, args: []argKind{aVal, aRef, aRef}, f: func(c *ctx, a []Value) Value {
 		r, err := toNumber(a[0])
 		if err != nil {
 			return *err
@@ -314,9 +314,9 @@ func init() {
 		for i := range vs {
 			s += vs[i] / math.Pow(1+r, (ds[i]-ds[0])/365)
 		}
-		return numOrErr(s)
+		return num(s)
 	}})
-	reg("XIRR", &fnSpec{min: 2, max: 3, args: []argKind{aArr, aArr, aVal}, f: func(c *ctx, a []Value) Value {
+	reg("XIRR", &fnSpec{min: 2, max: 3, args: []argKind{aRef, aRef, aVal}, f: func(c *ctx, a []Value) Value {
 		vs, ds, bad := pairs(c, a[0], a[1])
 		if bad != nil {
 			return *bad

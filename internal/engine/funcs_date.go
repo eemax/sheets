@@ -474,16 +474,25 @@ func weekendMask(a []Value, i int) (string, *Value) {
 func holidays(c *ctx, v Value) (map[float64]bool, *Value) {
 	h := map[float64]bool{}
 	var bad *Value
+	no := func(v Value) bool { bad = &v; return false }
 	c.each(v, func(x Value, _ bool) bool {
 		switch x.Kind {
 		case Number:
 			h[math.Floor(x.Num)+c.shift()] = true
 		case Error:
-			bad = &x
-			return false
+			return no(x)
 		case Text:
-			if n, ok := parseDateTimeOf(strings.TrimSpace(x.Str)); ok {
+			// "25/12/2024" is a date in some languages, and #VALUE! in others.
+			n, ok, dependent := readNumberOf(x.Str, false)
+			switch _, date := parseDateTimeOf(x.Str); {
+			case dependent:
+				return no(languageDependent(x.Str))
+			case !ok:
+				return no(errv(ErrValue))
+			case date:
 				h[math.Floor(n)] = true
+			default:
+				h[math.Floor(n)+c.shift()] = true
 			}
 		}
 		return true

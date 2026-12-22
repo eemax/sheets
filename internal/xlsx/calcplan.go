@@ -21,19 +21,19 @@ type calcPlan struct {
 	// veto are formulas the engine is not to be trusted with here, and
 	// why.
 	veto map[*formulaAt]string
+	// kept are formulas whose result, out of date when the file was opened,
+	// stays where it cannot be known (see keepLinked).
+	kept func(f *formulaAt) bool
 	// native computes aggregates of long ranges incrementally (see
 	// nativeAggregates).
 	native func(j *judge, f *formulaAt) (grid.Cell, bool)
 }
 
+func (p *calcPlan) keeps(f *formulaAt) bool { return p.kept != nil && p.kept(f) }
+
 // calcText is the text the engine is to compute for f.
 func (rs *resolver) calcText(f *formulaAt) string {
 	text := f.text
-	if strings.Contains(strings.ToUpper(text), "LET(") {
-		if t, ok := formula.InlineLet(text); ok {
-			text = t
-		}
-	}
 	if rs.usesTables(text) {
 		if rs.renames != nil {
 			text = rs.renames(text, f.sheet, f.row, f.col)

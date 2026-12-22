@@ -74,8 +74,40 @@ func weights(symbols string) (w [utf8.RuneSelf]uint8) {
 	return w
 }
 
+// textSystem is whose order texts are compared in.
+type textSystem uint8
+
+const (
+	bothSystems   textSystem = iota // only what the two agree on is certain
+	macSystem                       // one of them alone, for a formula worked
+	windowsSystem                   // out once in each: see evalCell
+)
+
+// textOrder orders texts for an engine. It keeps what the characters of the
+// texts it took apart are: a lookup compares its one text with thousands, and
+// a sort each with many.
+type textOrder struct {
+	system   textSystem
+	elements map[string][]textElement
+}
+
+func (o *textOrder) split(s string) []textElement {
+	if o == nil {
+		return textElements(s)
+	}
+	e, ok := o.elements[s]
+	if !ok {
+		if o.elements == nil || len(o.elements) >= 1<<16 {
+			o.elements = map[string][]textElement{}
+		}
+		e = textElements(s)
+		o.elements[s] = e
+	}
+	return e
+}
+
 // compareText orders two texts: -1, 0 or 1, and how much of it is certain.
-func compareText(a, b string) (int, certainty) {
+func (o *textOrder) compareText(a, b string) (int, certainty) {
 	// Plain ASCII, nearly always: the first letter that differs decides,
 	// unless a character is met whose weight the systems do not share.
 	for i := 0; ; i++ {
@@ -86,25 +118,31 @@ func compareText(a, b string) (int, certainty) {
 			if b[i] < utf8.RuneSelf && winWeight[b[i]] != 0 {
 				return -1, certain
 			}
-			return compareTextFully(a, b)
+			return o.compareTextFully(a, b)
 		case i == len(b):
 			if a[i] < utf8.RuneSelf && winWeight[a[i]] != 0 {
 				return 1, certain
 			}
-			return compareTextFully(a, b)
+			return o.compareTextFully(a, b)
 		}
 		x, y := a[i], b[i]
 		if x == y {
 			continue
 		}
 		if x >= utf8.RuneSelf || y >= utf8.RuneSelf || winWeight[x] == 0 || winWeight[y] == 0 {
-			return compareTextFully(a, b)
+			return o.compareTextFully(a, b)
 		}
 		if winWeight[x] == winWeight[y] {
 			continue
 		}
 		win, mac := sign(int(winWeight[x])-int(winWeight[y])), sign(int(macWeight[x])-int(macWeight[y]))
 		if win != mac {
+			if o != nil && o.system == windowsSystem {
+				return win, certain
+			}
+			if o != nil && o.system == macSystem {
+				return mac, certain
+			}
 			return mac, differing
 		}
 		return mac, certain
@@ -121,11 +159,14 @@ func sign(n int) int {
 	return 0
 }
 
-func compareTextFully(a, b string) (int, certainty) {
+func (o *textOrder) compareTextFully(a, b string) (int, certainty) {
 	if a == b {
 		return 0, certain
 	}
-	x, y := textElements(a), textElements(b)
+	x, y := o.split(a), o.split(b)
+	if o != nil && o.system != bothSystems {
+		return orderElements(x, y, o.system == windowsSystem)
+	}
 	mac, sureM := orderElements(x, y, false)
 	win, sureW := orderElements(x, y, true)
 	switch {
@@ -408,8 +449,17 @@ func textKeys(s string) (sure, maybe string) {
 
 // languageOrder is the unknown value where the systems order text apart.
 func languageOrder(a, b string) Value {
-	return unsupported("it depends on the order of " + quoteShort(a) + " and " + quoteShort(b) + ", which Excel on Windows and on the Mac sort differently")
+	return unsupported("it depends on the order of " + quoteShort(a) + " and " + quoteShort(b) + ", which Excel on Windows and on the Mac sort differently").marked()
 }
+
+// marked notes on an unknown value that only the order of texts makes it so.
+func (v Value) marked() Value {
+	v.Arr.V = append(v.Arr.V, boolean(true))
+	return v
+}
+
+// byTextOrder tells whether a value is one that languageOrder made.
+func byTextOrder(v Value) bool { return unknownValue(v) && v.Arr != nil && len(v.Arr.V) > 1 }
 
 func quoteShort(s string) string {
 	if r := []rune(s); len(r) > 30 {

@@ -230,7 +230,7 @@ func parseFormat(code string) *format {
 			add(fmtTok{kind: 'E', ch: byte(rs[i+1])})
 			i++
 		case unicode.IsLetter(ch):
-			if f.why == "" {
+			if f.why == "" && ch|0x20 != 'x' {
 				f.why = "holds " + string(ch) + ", not a format code of English (US) Excel"
 			}
 			add(fmtTok{kind: 'l', lit: string(ch)})
@@ -1346,6 +1346,9 @@ func sectionLanguage(sec string) string {
 			j := i
 			for j < len(rs) && unicode.IsLetter(rs[j]) {
 				j++
+			}
+			if j == i+1 && ch|0x20 == 'x' {
+				continue // "0.0x", as finance writes multiples: no language's code
 			}
 			return "holds " + string(rs[i:j]) + ", not a format code of English (US) Excel: a code of another language's Excel"
 		}

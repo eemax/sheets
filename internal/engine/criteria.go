@@ -25,6 +25,8 @@ type criterion struct {
 	// unordered, when set, receives a cell's text and the criterion's where
 	// Excel's systems order the two apart (">co-op").
 	unordered *[2]string
+	// texts orders text.
+	texts *textOrder
 	// why says why the criterion itself is unknown: a date written as
 	// text, which Excel reads by its language setting.
 	why string
@@ -177,7 +179,7 @@ func (cr criterion) match(v Value) bool {
 		}
 		return t != cr.text
 	}
-	r, sure := compareText(v.Str, cr.text)
+	r, sure := cr.texts.compareText(v.Str, cr.text)
 	if sure != certain && cr.unordered != nil {
 		*cr.unordered = [2]string{v.Str, cr.text}
 	}
@@ -307,7 +309,7 @@ func ifs(c *ctx, op string, target Value, ranges, crits []Value) Value {
 		var unknown string
 		var unordered [2]string
 		for k := range cs {
-			cs[k].unknown, cs[k].unordered = &unknown, &unordered
+			cs[k].unknown, cs[k].unordered, cs[k].texts = &unknown, &unordered, &c.e.texts
 		}
 		defer func() {
 			if unordered[1] != "" {
