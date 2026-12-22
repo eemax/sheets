@@ -2,7 +2,10 @@ package formula
 
 import (
 	"regexp"
+	"slices"
 	"strings"
+
+	"github.com/eemax/sheets/internal/grid"
 )
 
 // A table column added or removed moves cells sideways in the table's rows
@@ -135,6 +138,11 @@ func namesColumn(group string, names map[string]bool) bool {
 	return false
 }
 
+// HasRefs tells whether a formula refers to a cell by its address.
+func HasRefs(f string) bool {
+	return slices.ContainsFunc(tokenize(f), func(p part) bool { return p.isRef })
+}
+
 // HasRelativeRefs tells whether a formula refers to a cell by an address
 // that moves as the formula is copied.
 func HasRelativeRefs(f string) bool {
@@ -233,4 +241,39 @@ func AsTyped(f, table string) string {
 		f = strings.Replace(f, table+m, short, 1)
 	}
 	return f
+}
+
+// OnSheet names the sheet in a formula's references that name none.
+func OnSheet(f, sheet string) string {
+	var b strings.Builder
+	ps := tokenize(f)
+	for i, p := range ps {
+		if !p.isRef {
+			b.WriteString(p.text)
+			continue
+		}
+		end := i >= 2 && ps[i-1].text == ":" && ps[i-2].isRef // of A1:B2
+		if !p.qualified && !end {
+			b.WriteString(grid.QuoteSheet(sheet) + "!")
+		}
+		b.WriteString(p.render())
+	}
+	return b.String()
+}
+
+// OffSheet undoes OnSheet.
+func OffSheet(f, sheet string) string {
+	var b strings.Builder
+	ps := tokenize(f)
+	for i, p := range ps {
+		switch {
+		case p.isRef:
+			b.WriteString(p.render())
+		case i+1 < len(ps) && ps[i+1].isRef:
+			b.WriteString(strings.TrimSuffix(p.text, grid.QuoteSheet(sheet)+"!"))
+		default:
+			b.WriteString(p.text)
+		}
+	}
+	return b.String()
 }

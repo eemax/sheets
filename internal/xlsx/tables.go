@@ -41,6 +41,59 @@ type tableNow struct {
 	totals  int // 0 once its totals row is deleted
 	columns []string
 	xml     []byte // its part as opened
+
+	// was and rewrites are what it comes from (see formulasNow).
+	was      tableSource
+	rewrites []func(string) string
+}
+
+// formulaNow brings a formula of the table's part (a calculated column's),
+// which is written for its first data row, to where the table is now.
+func (t tableNow) formulaNow(f string) string {
+	if len(t.rewrites) == 0 || !formula.HasRefs(f) {
+		return f
+	}
+	first := t.was.ref.R1 + t.was.headers
+	for r := first; r <= t.was.ref.R2-t.was.totals; r++ {
+		row := t.was.ref
+		row.R1, row.R2 = r, r
+		sheet, at, ok := locate(t.was.sheet, row, t.rewrites)
+		if !ok {
+			continue // deleted: the next row has the same formula
+		}
+		had := formula.OnSheet(formula.Shift(f, r-first, 0), t.was.sheet)
+		now := had
+		for _, fn := range t.rewrites {
+			now = fn(now)
+		}
+		if now == had && at.R1 == r && t.ref.R1+t.headers == first {
+			return f
+		}
+		return formula.Shift(formula.OffSheet(now, sheet), t.ref.R1+t.headers-at.R1, 0)
+	}
+	return f
+}
+
+// calculated are the formulas of its calculated columns, as they are now.
+func (t tableNow) calculated() []string {
+	out := calculatedFormulas(t.xml)
+	for i, f := range out {
+		out[i] = t.formulaNow(f)
+	}
+	return out
+}
+
+// partFormulas are the formulas of a table's part brought up to now.
+func (t tableNow) partFormulas(data []byte) []byte {
+	return calculatedFormula.ReplaceAllFunc(data, func(m []byte) []byte {
+		g := calculatedFormula.FindSubmatch(m)
+		text := html.UnescapeString(string(g[1]))
+		out := t.formulaNow(text)
+		if out == text {
+			return m
+		}
+		return bytes.Replace(m, append(append([]byte(">"), g[1]...), "</"...), append(append([]byte(">"), xmlEscape(out)...), "</"...), 1)
+	})
 }
 
 // columnNames reads the column names of a table part, in order.
@@ -106,7 +159,7 @@ func (t tableSource) now(rewrites []func(string) string) (tableNow, bool) {
 	if !ok {
 		return tableNow{}, false
 	}
-	tn := tableNow{name: t.name, sheet: sheet, ref: ref, headers: t.headers, columns: columnNames(t.xml), xml: t.xml}
+	tn := tableNow{name: t.name, sheet: sheet, ref: ref, headers: t.headers, columns: columnNames(t.xml), xml: t.xml, was: t, rewrites: rewrites}
 	if t.totals > 0 {
 		totals := t.ref
 		totals.R1 = totals.R2 - t.totals + 1
@@ -253,6 +306,7 @@ func (e *Editor) fixTables() error {
 		if tn.totals == 0 && t.totals > 0 {
 			data = totalsAttr.ReplaceAll(data, nil)
 		}
+		data = tn.partFormulas(data)
 		if tn.headers > 0 {
 			var err error
 			if data, err = e.nameColumns(tn, data); err != nil {

@@ -37,7 +37,7 @@ func fillCalculated(h tableHost, sheet string, at, n int) error {
 			continue
 		}
 		var filled []string
-		for i, calc := range calculatedFormulas(t.xml) {
+		for i, calc := range t.calculated() {
 			col := t.ref.C1 + i
 			if calc == "" || col > t.ref.C2 {
 				continue
@@ -248,6 +248,9 @@ func (e *Editor) takeRows(sheet string, body grid.Range, n int) error {
 		}
 	}
 	e.ExtendTable(sheet, body, n)
+	if err := e.handDown(sheet, r); err != nil {
+		return err
+	}
 	for row := r.R1; row <= r.R2; row++ {
 		for col := r.C1; col <= r.C2; col++ {
 			tc := e.typed[keyOf(sheet, row, col)]
@@ -269,6 +272,48 @@ func (e *Editor) takeRows(sheet string, body grid.Range, n int) error {
 				}
 			}
 			tc.style = id
+			if err := e.f.SetCellStyle(sheet, cell, cell, id); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// handDown gives the cells typed below rows r, which a table just took in,
+// the look those rows have now, where they had it from them.
+func (e *Editor) handDown(sheet string, r grid.Range) error {
+	for col := r.C1; col <= r.C2; col++ {
+		from := e.typed[keyOf(sheet, r.R2, col)]
+		if from == nil {
+			continue
+		}
+		look, err := e.styleAt(sheet, r.R2, col)
+		if err != nil {
+			return err
+		}
+		had := from.took
+		from.took = look
+		for row := r.R2 + 1; look != had && had > 0; row++ {
+			tc := e.typed[keyOf(sheet, row, col)]
+			if tc == nil || tc.took != had || tc.was != 0 {
+				break
+			}
+			tc.took = look
+			if id, err := e.styleAt(sheet, row, col); err != nil || id != tc.style {
+				if err != nil {
+					return err
+				}
+				continue // styled since
+			}
+			id := look
+			for _, f := range tc.fmts {
+				if id, err = e.xfsNow().typed(id, f, e.withNumFmt); err != nil {
+					return err
+				}
+			}
+			tc.style = id
+			cell := grid.CellName(row, col)
 			if err := e.f.SetCellStyle(sheet, cell, cell, id); err != nil {
 				return err
 			}
@@ -317,7 +362,7 @@ func (e *Editor) qualifyWritten() error {
 // the file has it: without the table's name in XlsxWriter's files, which
 // Excel reads. A row filled in then stays like the others.
 func (t tableNow) asColumn(f string, row, col int) bool {
-	calc := calculatedFormulas(t.xml)
+	calc := t.calculated()
 	i := col - t.ref.C1
 	if i < 0 || i >= len(calc) || calc[i] == "" || strings.Contains(f, "[@") {
 		return false

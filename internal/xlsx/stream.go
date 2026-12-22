@@ -230,6 +230,17 @@ func (s *StreamEditor) rewrite(f, home string) string {
 	return f
 }
 
+// nameNow is what a name refers to now. A name does not take in rows added
+// to a table, as formulas do (asked of Excel, 2026-12-22).
+func (s *StreamEditor) nameNow(ref string) string {
+	for _, op := range s.ops {
+		if op.kind != 'x' {
+			ref = op.formula(ref, "")
+		}
+	}
+	return ref
+}
+
 // ruleEdits are the edits, in order, that move the conditional formats and
 // validations of a sheet: its own rows', and other sheets' for the
 // formulas reading them.
@@ -812,7 +823,7 @@ func (s *StreamEditor) References(sheet string) []string {
 		refs = append(refs, grid.FormatRef(f.sheet, grid.Range{R1: f.row, C1: f.col, R2: f.row, C2: f.col}))
 	}
 	for _, n := range s.wb.Names {
-		if refers(s.rewrite(n.Ref, "")) {
+		if refers(s.nameNow(n.Ref)) {
 			refs = append(refs, "name "+n.Name)
 		}
 	}

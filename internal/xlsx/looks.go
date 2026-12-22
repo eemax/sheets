@@ -185,6 +185,23 @@ func (x *xfs) add(put func()) int {
 	return last
 }
 
+// plain is the default format under a number of its own: a cell excelize
+// holds with format 0 takes its row's or column's on.
+func (x *xfs) plain() int {
+	if !x.ok(0) {
+		return 0
+	}
+	cx := x.f.Styles.CellXfs
+	for i, xf := range cx.Xf[1:] {
+		if reflect.DeepEqual(xf, cx.Xf[0]) {
+			return i + 1
+		}
+	}
+	cx.Xf = append(cx.Xf, cx.Xf[0])
+	cx.Count, x.changed = len(cx.Xf), true
+	return len(cx.Xf) - 1
+}
+
 // coding is the default format with number format like's.
 func (x *xfs) coding(like int) int {
 	k := x.code(like)

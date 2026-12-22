@@ -176,6 +176,11 @@ func (e *Editor) AddTableColumn(table, name, before, text string) (TableColumn, 
 		if err := e.f.SetCellStyle(t.sheet, cell, cell, id); err != nil {
 			return TableColumn{}, err
 		}
+		if id == 0 {
+			if err := e.setPlain(t.sheet, grid.Range{R1: r, C1: col, R2: r, C2: col}); err != nil {
+				return TableColumn{}, err
+			}
+		}
 	}
 	res := TableColumn{Table: t.name, Range: grid.FormatRef(t.sheet, t.ref), Moved: moved,
 		Column: grid.FormatRef(t.sheet, grid.Range{R1: t.ref.R1, C1: col, R2: t.ref.R2, C2: col})}
@@ -721,6 +726,24 @@ func (e *Editor) rebase(i, at, n int, name string) error {
 	})
 	t.xml = b
 	return nil
+}
+
+// withoutTables runs an edit of columns with the sheet's Excel tables out of
+// excelize's sight: it writes headers of its own (Column1), beside the table
+// when its first column goes, where sheets keeps the tables itself.
+func (e *Editor) withoutTables(sheet string, op func() error) error {
+	ws, err := e.worksheet(sheet)
+	if err != nil {
+		return err
+	}
+	parts := ws.FieldByName("TableParts")
+	if parts.IsNil() {
+		return op()
+	}
+	was := reflect.ValueOf(parts.Interface())
+	parts.SetZero()
+	defer parts.Set(was)
+	return op()
 }
 
 // calculated makes a table column a calculated one.
