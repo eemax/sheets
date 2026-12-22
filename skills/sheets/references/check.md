@@ -227,7 +227,8 @@
   findings too, with counts, and cuts long values and formulas at 120
   characters; `--json` lists everything, whole (each moved value with
   `cell`, `before`, `after` and `cause`). It exits 1 when a value is
-  unexplained, a feature is lost, or the check finds errors. On a CSV file
+  unexplained, a feature is lost, or the check finds errors, and says which
+  in its second line (`exits 1: …`; `fails` in `--json`). On a CSV file
   it compares values only. On 150,000 rows it takes about 4 to 6 seconds
   (15,000 rows changed, or all of them sorted), and about 9 when openpyxl
   left one version without results. It compares the cells there are, not
