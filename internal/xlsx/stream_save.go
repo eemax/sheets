@@ -150,7 +150,7 @@ func (s *StreamEditor) Render() ([]byte, error) {
 		}
 	}
 
-	valueParts, err := s.p.valueParts()
+	valueParts, err := s.p.valueParts(false)
 	if err != nil {
 		return nil, err
 	}
@@ -751,7 +751,7 @@ var (
 // setStamp writes the results stamp into the custom properties, with the
 // results it does not vouch for.
 func setStamp(b []byte, stamp, unsure string) []byte {
-	stamp = string(xmlEscape(strings.TrimSpace("v1 " + stamp + " " + unsure)))
+	stamp = string(xmlEscape(strings.TrimSpace(stampNow + stamp + " " + unsure)))
 	if stampProp.Match(b) {
 		return stampProp.ReplaceAll(b, []byte("${1}"+strings.ReplaceAll(stamp, "$", "$$")+"${2}"))
 	}

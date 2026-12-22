@@ -10,9 +10,10 @@ everything known that made Excel call a file corrupt (part 1), and the formulas
 
 | Asked | Excel answered | sheets agrees | sheets says unknown | differs |
 |---|---|---|---|---|
-| **8,295 formulas**, all 247 functions the engine has | desktop, and the web | 8,034 (96.9%) | 244 (2.9%) | **17 (0.2%)**, 2 causes, documented in part 3 |
+| **9,469 formulas**, all 247 functions the engine has | desktop, and the web | 9,053 (95.6%) | 396 (4.2%) | **20 (0.2%)**, 2 causes, documented in part 3 |
 | the first 2,708 of them, before the engine run | | 2,336 (86.3%) | 79 (2.9%) | 293 (10.8%), 42 causes |
-| **400 SpreadsheetBench workbooks**, 41,269 formulas | the web | 40,768 (98.8%; one of them close) | 394 (1.0%) | **6**, in one workbook, where desktop Excel agrees with sheets |
+| **9,398 of them typed** with `set`, in both editors | desktop | 8,967 as Excel, kept the same way too | 404 | 27: those 20, and 7 whose result hangs on the row they stand in |
+| **400 SpreadsheetBench workbooks**, 41,269 formulas | the web | 40,772 (98.8%; one of them close) | 390 (0.9%) | **6**, in one workbook, where desktop Excel agrees with sheets |
 | the same, before the engine run | | 40,047 (97.0%) | 1,097 (2.7%) | 24: 18 from one cause, `blank-in-arrays`, and those 6 |
 | **31 files of the check pack** | desktop, and the web | every formula Excel computed, but one unknown | 1 | 2 files Excel called corrupt, which it opens now |
 | **14 known edit bugs** | desktop | – | – | **13 are bugs, 1 is not**; 8 of the 13 are fixed |
@@ -166,7 +167,9 @@ list and `excel-edits/known.txt` shrinking together.
 
 The first asking (2,708 formulas) found 293 differences of 42 causes. The engine
 run of 2026-12-22 took them one by one and asked 5,587 more formulas: the engine
-as it was got 2,131 of the 8,295 wrong. Every new case is in the lists, but
+as it was got 2,131 of the 8,295 wrong. An audit then found more of what an edit
+stores, and 1,174 formulas were asked for it: whole columns, unions, hidden rows,
+wildcards, and a sixth blind batch. Every new case is in the lists, but
 only those asked **blind**, before the engine was changed for them, measure
 anything:
 
@@ -174,14 +177,14 @@ anything:
 |---|---|
 | 191 ordinary formulas | 0 (8 unknown) |
 | 169 hard ones, with only the core rules in | 24 |
-| 2,040 made at random, functions, ranges and arrays within each other (`cases/blind.txt`), in five batches of 300 to 450 | 5, 5, 6, 2 and 2 |
+| 2,416 made at random, functions, ranges and arrays within each other (`cases/blind.txt`), in six batches of 300 to 450 | 5, 5, 6, 2, 2 and 2 |
 
 **The random ones are the hard test,** and odder than what people write. The
 engine that had none of the 191 wrong had 241 of them wrong, nearly all plain
 formulas (next heading), so what looked finished was not. Each batch's mistakes
-were fixed before the next was made. The last two had 4 wrong of 891: expect
+were fixed before the next was made. The last three had 6 wrong of 1,267: expect
 about 1 in 200 of such formulas to be wrong still. **A fresh batch after every change to the engine** is the habit to keep;
-its score belongs here. The other 3,187 were asked while the rules were being
+its score belongs here. The others were asked while the rules were being
 worked out: they show what is held.
 
 In the formulas, `~=` is a dynamic array and `=` a plain formula.
@@ -203,6 +206,36 @@ them all with cases. The ones that bite:
   Excel's search happens on, blanks and all (`approxIndex`; 453 lists asked, all
   as it has them).
 - TAKE and DROP of a range give a range: `=COUNTIF(TAKE(A1:A8,3),">1")` counts.
+
+### Typed formulas, plain or dynamic
+
+Excel 365 stores what is typed as a **dynamic array** where several values can
+reach the result, or stand where one value is wanted, and plain where not. It
+goes by the text alone: `=SUMPRODUCT((A1:A8>5)*B1:B8)` is stored as a dynamic
+array though it gives one number, and `=SUM(A1:A8)` plain. Every listed formula
+was typed into desktop Excel (`scripts/oracle.sh record-typed`), and sheets
+stores all but these the same way (`internal/engine/stored.go`,
+`TestTypedAsExcel`, both editors):
+
+- **IFS and SWITCH of single values** Excel always stores as a dynamic array.
+  sheets stores them plain: same result, and a cell that older programs read.
+- **`A1:A1`**, one cell written as a range, likewise.
+- Six formulas sheets stores as a dynamic array and Excel plain. The result is
+  the same.
+
+`internal/xlsx/testdata/excel-typed-known.txt` lists them, each with why.
+
+### Hidden rows
+
+- **SUBTOTAL 101 to 111, and AGGREGATE with option 1, 3, 5 or 7,** leave out
+  hidden rows, also those of height 0. Hidden columns do not matter.
+- **SUBTOTAL 1 to 11 leave out every hidden row of the sheet while a filter is
+  in use there,** the sheet's own or a table's: also rows hidden by hand, and rows
+  outside the filter. Under filter buttons with nothing chosen they count all.
+- **AGGREGATE with an even option** counts them always.
+- **Subtotals within the range** are passed over: a cell whose formula calls
+  SUBTOTAL or AGGREGATE anywhere, by functions 1 to 19, with options 0 to 3.
+- Deleting a filter's header row takes the filter away and shows what it hid.
 
 ### The rules, by cause
 
@@ -232,12 +265,12 @@ Every line of `internal/engine/testdata/excel/known.txt` is one of these.
 
 | Finding | Cases | What differs | Formula | Excel | sheets |
 |---|---|---|---|---|---|
-| **finance-iteration** | 12 | IRR, XIRR and RATE stop iterating at another point: they differ from the 8th to the 13th digit, or by less than 1E-9 around 0 | `=IRR(D!I1:I8)` | `0.14060710295927348` | `0.14060710296616877` |
+| **finance-iteration** | 15 | IRR, XIRR and RATE stop iterating at another point: they differ from the 8th to the 13th digit, or by less than 1E-9 around 0 | `=IRR(D!I1:I8)` | `0.14060710295927348` | `0.14060710296616877` |
 | **mac-characters** | 5 | CHAR and CODE above 127 use the Mac's own character set on a Mac. sheets answers as Excel for the web does, which runs on Windows | `=CHAR(128)` | `"Ä"` | `"€"` |
 
 ## 4. What sheets says is unknown
 
-244 of the 8,295 cases, and 394 formulas of the corpus (it was 1,097).
+396 of the 9,469 cases, and 390 formulas of the corpus (it was 1,097).
 
 | Corpus formulas | Why | Why it stays |
 |---|---|---|
@@ -246,7 +279,6 @@ Every line of `internal/engine/testdata/excel/known.txt` is one of these.
 | 42 | one workbook (48588) whose formulas read their own column through INDEX | sheets sees a circle, and Excel calculates it: it follows only the cells it comes to read. Its exact rule was not asked, so sheets does not guess it |
 | 11 | FILTERXML (8), and a formula sheets cannot read (3) | not built |
 | 2 | cells of another workbook the file keeps no values of | not blank as far as sheets can tell |
-| 4 | SUBTOTAL over hidden rows, in a large file | the streaming reader does not see which rows are hidden |
 
 **What was answered.** The 24 wrong ones aside, 703 unknown formulas became known:
 
@@ -271,9 +303,43 @@ it; half an emoji; the functions sheets lacks inside a formula; OFFSET with
 several offsets at once, outside SUMIF, SUBTOTAL and the like; TRANSPOSE of an IF
 or an IFERROR in a formula that is no array formula.
 
+**Unknown on purpose where sheets once answered, and rightly** (22 of the cases).
+Each kind got others wrong:
+
+- **Whole columns in a few shapes** (8): `=SUM(TAKE(A:A*2,3))`, and DROP,
+  CHOOSECOLS, HSTACK, TRANSPOSE, XOR and ROW over `A:A` worked out. An array of
+  a whole column goes on past the last filled row: `=SUM(--(A:A=""))` counts the
+  empty rows too, and sheets left them out. It follows them now, or says unknown.
+- **OFFSET by an array of one value** (9): `=OFFSET(D!A1,TAKE({1;2},1),0,2,1)`.
+  Excel gives a reference inside an array there, which some functions take and
+  others do not.
+- **RATE over twenty tries** (3): `=RATE(360,-1000,100000)`. Whether Excel finds
+  one depends on its iteration.
+- **`TEXT(0,"0_;;;mmm")`** (2): `_` and `*` take the next character with them, so
+  the format has a month in it, in Excel's language.
+
+### What an edit stores
+
+The engine being right is not enough: a result must also be worked out again when
+something it reads changes. What a formula reads and does not name as such is
+followed now, in both editors (`internal/xlsx/beyond.go`, `kept_links_test.go`):
+
+- **A range that stretches:** `=SUMIF(A1:A9,1,B1)` adds up B1:B9, and LOOKUP goes
+  on past a result range that is too short.
+- **Sheets at once:** `=SUM('Jan 1:Mar 2'!A1)`. A quoted one was taken for a
+  sheet of that name, so its result stayed when a cell it reads changed. sheets
+  does not compute them: the result goes when one does, and stays when none does.
+- **Cells an array formula fills** stand for that formula: `=SUM(E1:E2)` over
+  the results of an array kept its old sum.
+- **A result kept though out of date** (another workbook's table) is unknown to
+  all that read it, by INDIRECT and OFFSET too, and stays in the file whatever
+  else sheets cannot compute in it.
+- **The stamp** by which sheets knows its own results covers tables and the values
+  kept of other workbooks.
+
 ## 5. Excel for the web is not desktop Excel
 
-67 of the 8,295 cases, and one workbook. Desktop's answer is the one the tests
+67 of the first 8,295 cases, and one workbook. Desktop's answer is the one the tests
 use; the web's is beside it in the recorded files.
 
 - **Text order** is the system's, so sheets works out both and answers where they
@@ -320,7 +386,8 @@ grade of 270 changes.
 
 ## 8. After the tenant is cancelled
 
-Recorded, and needing no Excel again: the 8,295 answers, the 25 edits, the
+Recorded, and needing no Excel again: the 9,469 answers, the 9,398 typed
+formulas, the edits, the
 corpus's 400 workbooks and the 270 of eval C (`~/sheets-evals/excel/`).
 
 **Still needs Excel**, for as long as sheets changes:
@@ -328,7 +395,7 @@ corpus's 400 workbooks and the 270 of eval C (`~/sheets-evals/excel/`).
 - **Does a file sheets saves open?** No recording answers that for tomorrow's
   files. Run the pack through Excel before a release.
 - **A new function, or a new case,** has no answer until it is asked.
-- **What an edit does** that is not among the 25.
+- **What an edit does** that is not among those recorded.
 - **What was never asked:** Excel on Windows; another language or region (this
   Mac's shows `.` and `$`; TEXT, VALUE, DOLLAR and DATEVALUE depend on it).
 - **What needs a click:** the pack's dialogs, hovers and refusals, listed in

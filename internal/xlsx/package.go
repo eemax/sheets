@@ -217,7 +217,7 @@ func (p *patches) keepsFilterMode(sheet string, choice bool) bool {
 //     which excelize cannot set.
 func serialize(f *excelize.File, pt *patches) ([]byte, error) {
 	if pt != nil && pt.stamp {
-		if err := f.SetCustomProps(excelize.CustomProperty{Name: stampName, Value: strings.TrimSpace("v1 " + stampPlaceholder + " " + pt.unsure)}); err != nil {
+		if err := f.SetCustomProps(excelize.CustomProperty{Name: stampName, Value: strings.TrimSpace(stampNow + stampPlaceholder + " " + pt.unsure)}); err != nil {
 			return nil, err
 		}
 	}
@@ -400,7 +400,7 @@ func serialize(f *excelize.File, pt *patches) ([]byte, error) {
 	}
 
 	if pt.stamp {
-		names, err := p.valueParts()
+		names, err := p.valueParts(false)
 		if err != nil {
 			return nil, err
 		}

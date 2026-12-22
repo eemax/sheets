@@ -284,12 +284,13 @@ func valueDeps(text string) formula.Deps {
 	return d
 }
 
-// valueReads is what a formula reads the values of. whole is false when it may read more than that,
-// which only computing it tells.
+// valueReads is what a formula reads the values of. whole is false when it
+// may read more than that, which only computing it tells. Of a volatile
+// formula nothing is said: =IF(A1="",TODAY(),B1) in B1 refers to itself, and
+// Excel shows the date.
 func (rs *resolver) valueReads(f *formulaAt) (refs []formula.Ref, whole bool) {
 	text := calcOf(f)
 	d := valueDeps(text)
-	d.Volatile = d.Volatile && !followed(text)
 	_, loose, ok := rs.beyond(f.sheet, f.row, f.col, d, 0)
 	if loose || !ok {
 		d.Stretches = nil // more than it reads: it would seem to read itself

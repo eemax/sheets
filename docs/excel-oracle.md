@@ -16,6 +16,7 @@ Once a month's subscription is bought, about 20 minutes, and 15 more for eval C
 | 2 | `scripts/oracle.sh check-cases` (only after changing the case lists) | 15 s | 52, more for each bad formula |
 | 3 | `scripts/oracle.sh record` | 17 s | 34 |
 | 4 | `scripts/oracle.sh record-edits` | 1.5 min | 0 |
+| 4b | `scripts/oracle.sh record-typed` (`--new`: only the formulas not typed yet) | 15 min | 0 |
 | 5 | `scripts/oracle.sh refusals` | 1.5 min | 123 |
 | 6 | `go test ./scripts/oracle/... ./internal/engine ./internal/cli -run 'Excel\|Record\|Plant'` | 20 s | 0 |
 | 7 | `scripts/excel-check.sh /tmp/pack && scripts/oracle.sh desktop --out <dir> /tmp/pack` | 3 min | 0 |
@@ -69,6 +70,12 @@ Once a month's subscription is bought, about 20 minutes, and 15 more for eval C
 - `desktop --out <dir> <files>`: does Excel open each without a repair, what it
   saves, and a PDF. A good and a broken file go first and last: were either
   judged wrongly, nothing it says counts.
+- `record-typed`: types every listed formula into desktop Excel, and keeps how
+  Excel stored it (plain or as a dynamic array) and what it showed, in
+  `internal/xlsx/testdata/excel-typed.txt`. `TestTypedAsExcel` types them all in
+  both editors and holds them to it; what differs on purpose is in
+  `excel-typed-known.txt`, each line with why. It types 250 at a time, and
+  lets go of Excel in between.
 - `book <out.xlsx>`: the lists' data sheet, to try a finding's formula on.
 
 **A comparison is made twice:** with every stored result taken out, so that
@@ -80,14 +87,15 @@ within 1 part in 10^12 ("close", counted apart); everything else exactly.
 ## Adding a case or an edit
 
 - **A formula:** a line in `internal/engine/testdata/excel/cases/<family>.txt`
-  (`=` plain, `~=` a dynamic array; its data is `data.txt`), then steps 2, 3, 6.
+  (`=` plain, `~=` a dynamic array; its data is `data.txt`), then steps 2, 3, 4b (`--new`) and 6.
   Every function the engine registers needs a case, or a test fails.
   A plain formula's row counts: `D!A1:A8` where one value goes is the cell of
   that row, so list lines 1 to 8 answer otherwise than the rest.
 - **An edit:** a file in `internal/cli/testdata/excel-edits/cases/`, the edit
   written as AppleScript (`excel:`) and as sheets' commands (`sheets:`), then
   `record-edits <name>`. `repeat: 60` runs sheets that often, for an edit whose
-  result varies.
+  result varies. An edit of a workbook only a person can make (a filter in use)
+  starts from one in `excel-edits/books/`: scrub its author and paths first.
 
 ## Traps
 

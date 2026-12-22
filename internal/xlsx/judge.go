@@ -47,11 +47,12 @@ type judge struct {
 	// other formulas then read there; nil where none is told.
 	blocked func(f *formulaAt) bool
 
-	evals  map[*formulaAt]*judged
-	asking map[*formulaAt]bool // being computed by doubt
-	out    []int8              // per node: 0 not asked, 1 reads another workbook, 2 does not (see outside)
-	state  []int8              // per node: 0 not seen, 1 holds, 2 does not, 3 working
-	why    []string            // per node that does not hold: why
+	evals   map[*formulaAt]*judged
+	asking  map[*formulaAt]bool // being computed by doubt
+	statics []*string           // per formula: what static says
+	out     []int8              // per node: 0 not asked, 1 reads another workbook, 2 does not (see outside)
+	state   []int8              // per node: 0 not seen, 1 holds, 2 does not, 3 working
+	why     []string            // per node that does not hold: why
 }
 
 // judged is the engine's answer for a formula: a value, or err with a
@@ -103,7 +104,7 @@ func newJudge(eng *engine.Engine, g *cycleGraph, rs *resolver, ty *typer, fresh 
 // hold and yet be read where the graph has no edge for it (INDIRECT). The
 // engine is then told so itself, and what reads f is unknown too.
 func (j *judge) mayDoubt(f *formulaAt) bool {
-	return j.g.loose || j.veto[f] != "" || j.plan.keeps(f)
+	return j.g.loose || j.veto[f] != "" || j.plan.keeps(f) && j.rs.linked(calcOf(f), f.sheet)
 }
 
 // doubt says why the engine's answer for f does not hold, by itself: what f
@@ -266,6 +267,17 @@ func (j *judge) static(v int) string {
 	if v >= j.g.n {
 		return ""
 	}
+	if j.statics == nil {
+		j.statics = make([]*string, j.g.n)
+	}
+	if j.statics[v] == nil {
+		why := j.staticOf(v)
+		j.statics[v] = &why
+	}
+	return *j.statics[v]
+}
+
+func (j *judge) staticOf(v int) string {
 	f := j.g.fs[v]
 	if j.cycle[f] {
 		return "circular reference: Excel cannot compute it"
@@ -317,14 +329,14 @@ func (j *judge) check(v int) string {
 // disagrees says how the engine's answer for f differs from the result Excel
 // stored for it, or the one kept though out of date; "" when it does not.
 func (j *judge) disagrees(f *formulaAt, v grid.Cell) string {
-	volatile := formula.DepsOf(f.text).Volatile
-	if !volatile && j.plan.keeps(f) && !agreesCell(v, f.staleRes) && j.rs.linked(calcOf(f), f.sheet) {
+	volatile := func() bool { return formula.DepsOf(f.text).Volatile }
+	if j.plan.keeps(f) && !agreesCell(v, f.staleRes) && j.rs.linked(calcOf(f), f.sheet) && !volatile() {
 		return "it reads another workbook, and its result, " + show(f.staleRes) + ", is not what the values this file keeps of that workbook give, " + show(v)
 	}
-	if j.fresh[f] || volatile {
+	if j.fresh[f] {
 		return ""
 	}
-	if want, ok := j.stored(f); ok && !agreesCell(v, want) {
+	if want, ok := j.stored(f); ok && !agreesCell(v, want) && !volatile() {
 		return "the sheets calculator gets " + show(v) + " where Excel stored " + show(want)
 	}
 	return ""

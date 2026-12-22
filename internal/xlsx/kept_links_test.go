@@ -3,6 +3,7 @@ package xlsx
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -212,5 +213,25 @@ func TestStampTables(t *testing.T) {
 		if c := wb.Sheet("S").Get(3, 2); !c.Pending {
 			t.Errorf("B3 = %g vouched for, though the table has no such column", c.Num)
 		}
+	})
+}
+
+// A file an earlier sheets saved is still vouched for, by what its stamp covers.
+func TestEarlyStamp(t *testing.T) {
+	data := linkedParts(t, map[string]string{"A1": "2", "B3": "=[1]Rates!A1+1"}, "")
+	bothEditors(t, func(t *testing.T) {
+		out := editedBy(t, data, elsewhere)
+		o, err := openPackage(out)
+		must(t, err)
+		p := o.p
+		names, err := p.valueParts(true)
+		must(t, err)
+		early := fingerprint(names, func(n string) []byte { b, _ := p.read(n); return b })
+		out = patchZip(t, out, "docProps/custom.xml", func(x string) string {
+			return regexp.MustCompile(stampNow+"[0-9a-f]{64}").ReplaceAllString(x, "v1 "+early)
+		})
+		wantResults(t, resultsOf(t, out), "B3=8")
+		out = patchZip(t, out, "xl/worksheets/sheet2.xml", func(x string) string { return strings.Replace(x, "<v>5</v>", "<v>6</v>", 1) })
+		wantResults(t, resultsOf(t, out), "B3=?")
 	})
 }
