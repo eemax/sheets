@@ -15,25 +15,36 @@ Once a month's subscription is bought, about 20 minutes, nearly all waiting:
 | 2 | `scripts/oracle.sh check-cases` (only after changing the case lists) | 15 s | 52, more for each bad formula |
 | 3 | `scripts/oracle.sh record` | 17 s | 34 |
 | 4 | `scripts/oracle.sh record-edits` | 1.5 min | 0 |
-| 5 | `go test ./scripts/oracle/... ./internal/engine ./internal/cli -run 'Excel\|Record\|Plant'` | 20 s | 0 |
-| 6 | `scripts/excel-check.sh /tmp/pack && scripts/oracle.sh desktop --out <dir> /tmp/pack` | 3 min | 0 |
-| 7 | `uv run --with openpyxl python evals/excel_pack.py <dir>` | 10 s | 0 |
-| 8 | `scripts/oracle.sh fetch --out <dir> --match '*golden*.xlsx' ~/sheets-evals/data/ssb` | 10 min | 3,600 |
-| 9 | `scripts/oracle.sh compare --in <dir>` | 1.5 min | 0 |
-| 10 | `scripts/oracle.sh clean` | 2 s | 2 |
+| 5 | `scripts/oracle.sh refusals` | 1.5 min | 123 |
+| 6 | `go test ./scripts/oracle/... ./internal/engine ./internal/cli -run 'Excel\|Record\|Plant'` | 20 s | 0 |
+| 7 | `scripts/excel-check.sh /tmp/pack && scripts/oracle.sh desktop --out <dir> /tmp/pack` | 3 min | 0 |
+| 8 | `uv run --with openpyxl python evals/excel_pack.py <dir>` | 10 s | 0 |
+| 9 | `scripts/oracle.sh fetch --out <dir> --match '*golden*.xlsx' ~/sheets-evals/data/ssb` | 10 min | 3,600 |
+| 10 | `scripts/oracle.sh compare --in <dir>` | 1.5 min | 0 |
+| 11 | `scripts/oracle.sh fetch --out <answers> --match workbook.xlsx ~/sheets-evals/wave2/c` | 7 min | 2,439 |
+| 12 | `uv run --with openpyxl python evals/excel_grade.py ~/sheets-evals/wave2/c --data ~/sheets-evals/data/ssb/spreadsheetbench_verified_400 --answers <step 11's dir> --golden <step 9's dir>` | 1.5 min | 0 |
+| 13 | `scripts/oracle.sh desktop --timeout 10m --out <dir> ~/sheets-evals/wave2/c/45896/python-hint/work/workbook.xlsx` | SLOWTIME | 0 |
+| 14 | `scripts/oracle.sh clean` | 2 s | 2 |
 
 - **Step 1 first, always.** It plants a wrong value, a broken file and a missing
   prefix, and fails unless Excel gives each away.
-- **Step 5 shows what changed.** A new difference is not in `known.txt`: explain
+- **Step 6 shows what changed.** A new difference is not in `known.txt`: explain
   it in the findings page, then list it. A line that no longer differs is to be
-  removed. Commit the recorded files as they come (`git diff` shows what Excel
+  removed. `ORACLE_KNOWN=<file>` with `go test` writes the whole list as it is now
+  (its head says how). Commit the recorded files as they come (`git diff` shows what Excel
   now says otherwise); they carry a sum, and a test makes them again from the raw
   answers in `scripts/oracle/testdata/recorded`, so an edit by hand fails.
+- **Steps 11 to 13 grade eval C again** (SpreadsheetBench, 270 workbooks). Step
+  13 is the one the web never answers: Excel shows nothing for minutes, then its
+  answers are to be compared with the golden file's by eye. Leave these out when
+  only sheets changed: eval C's workbooks are kept, and so are Excel's answers.
+- **The fixtures again, from the answers kept,** without a network or a secret:
+  `scripts/oracle.sh record --from-raw`.
 - **Keep raw output** in `~/sheets-evals/excel/`, where `record` puts its own.
 
 ## Setting up
 
-- **For Graph (steps 1 to 3, 8, 10):** Microsoft 365 Business Standard, one
+- **For Graph (steps 1 to 3, 5, 9, 11, 12, 14):** Microsoft 365 Business Standard, one
   user, one month, on the tenant it had before: the app `sheets-oracle` and its
   permission (Files.ReadWrite.All, application) stay with the tenant. If it was
   deleted: a new tenant, an app with that permission and admin consent, and its
@@ -45,7 +56,7 @@ Once a month's subscription is bought, about 20 minutes, nearly all waiting:
   `~/sheets-evals/excel/tenant.env` holds `ORACLE_TENANT`, `ORACLE_CLIENT` and
   `ORACLE_USER` (whose OneDrive takes the uploads, in `sheets-oracle/oracle`).
   `ORACLE_ENV` names another file.
-- **For desktop Excel (steps 3, 4, 6):** Excel for Mac, signed in, with no
+- **For desktop Excel (steps 3 to 5, 7, 13):** Excel for Mac, signed in, with no
   workbook open. macOS asks once whether the terminal may control it: allow it.
 
 ## The commands
@@ -68,11 +79,12 @@ within 1 part in 10^12 ("close", counted apart); everything else exactly.
 ## Adding a case or an edit
 
 - **A formula:** a line in `internal/engine/testdata/excel/cases/<family>.txt`
-  (`=` plain, `~=` a dynamic array; its data is `data.txt`), then steps 2, 3, 5.
+  (`=` plain, `~=` a dynamic array; its data is `data.txt`), then steps 2, 3, 6.
   Every function the engine registers needs a case, or a test fails.
 - **An edit:** a file in `internal/cli/testdata/excel-edits/cases/`, the edit
   written as AppleScript (`excel:`) and as sheets' commands (`sheets:`), then
-  `record-edits <name>`.
+  `record-edits <name>`. `repeat: 60` runs sheets that often, for an edit whose
+  result varies.
 
 ## Traps
 
@@ -82,6 +94,14 @@ within 1 part in 10^12 ("close", counted apart); everything else exactly.
   formulas). `desktop` gives up on it after 40 s and says blocked, while Excel
   goes on: wait until it is done, and close the workbook. Nothing else is asked
   meanwhile.
+  `--timeout 10m` waits longer.
+- **Excel's alerts** are off while the oracle opens, edits and closes a file, and
+  back as they were after each step. The script that turned them off does it, and
+  goes on when a call is blocked or the oracle is killed: they are back once
+  Excel answers. Were the script killed too, the next run puts them back.
+- **An error is not always one a file may store,** nor every formula one it may
+  hold: `scripts/oracle/excel/refusals.go` lists what was asked. Found another?
+  Add it there, and run `refusals`.
 - **A file outside Excel's own container** makes macOS ask for access, which
   blocks every later call. The oracle copies files in and out.
 - **AppleScript's `replace`** and `formula` use the old formula language: write

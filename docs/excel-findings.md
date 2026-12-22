@@ -38,15 +38,24 @@ Excels refuse each of these, but for one the Mac's opens.
 
 | Finding | Shows it | Excel |
 |---|---|---|
-| **stored-spill-error** | `sheets set f.xlsx 'D!Z1' '=D!A1:A3*2' 'D!Z2' x` (any `#SPILL!` or `#CALC!` sheets stores; pack files 20 and 20b) | refuses. Excel itself stores `#VALUE!` in the cell, with the real error in rich value metadata. The same file with `#VALUE!`, or with no value, opens |
+| **stored-spill-error** | `sheets set f.xlsx 'D!Z1' '=D!A1:A3*2' 'D!Z2' x` (any `#SPILL!` or `#CALC!` sheets stores; pack files 20 and 20b) | refuses. Excel itself stores `#VALUE!` in the cell, with the real error in rich value metadata. The same file with `#VALUE!`, or with no value, opens; with Excel's metadata behind a stored `#SPILL!` it does not |
 | **sheet-copy-note** | `sheets sheet copy` of a sheet with a note, then any edit, by the full editor: the copy's comments part is written empty | refuses. The fuzzer's list says "loses the note": it is worse |
 | **table-header-control** | `sheets set t.xlsx 'Sales!B1' $'ctl\x01x'` on an Excel table's header | refuses. Excel stores the character as `_x0001_` in the table's part |
 | **stream-note-prefix** | `sheets rows insert` below a note openpyxl wrote, by the streaming editor | the web refuses; the Mac's Excel opens it and keeps the note |
-| **unloadable-formula** | `sheets set f.xlsx 'D!Z1' '=1E308*10'`; also `=SUMIF(A2:A3,"East",)` and `=SORTBY(B2:B3,A2:A3,,B2:B3)` | refuses the whole workbook. sheets stores them without a word, and `check` does not name them. Excel takes no number above 9.99E+307 in a formula, and no empty third argument in these two |
+| **unloadable-formula** | `sheets set f.xlsx 'D!Z1' '=1E308*10'`; also `=SUMIF(A2:A3,"East",)` and `=SORTBY(B2:B3,A2:A3,,B2:B3)` | refuses the whole workbook. sheets stores them without a word, and `check` does not name them. Excel takes no number above 9.99E+307 in a formula, and no empty third argument in these two or AVERAGEIF. Asked by AppleScript to enter each of the three, Excel leaves the cell as it was |
+
+**What Excel takes** was asked piece by piece, and both Excels agree
+(`scripts/oracle/excel/refusals.go`; `scripts/oracle.sh refusals` asks again).
+A cell may store the seven old errors, `#GETTING_DATA` and `#BUSY!`; it refuses
+a file for `#SPILL!`, `#CALC!`, `#FIELD!`, `#BLOCKED!`, `#CONNECT!`,
+`#UNKNOWN!`, `#PYTHON!`, `#EXTERNAL!`, `#TIMEOUT!` and any word that is no error.
+The tests hold every finding of this part: `TestExcelEdits` refuses a file with
+one of these in it, as Excel does. It knows what Excel was seen to refuse, not
+all it would.
 
 And one that reads wrong, the other way: sheets shows the `#SPILL!` and
 `#CALC!` Excel stores as `#VALUE!` (**read-spill-error**), since it does not read
-that metadata.
+that metadata (`TestReadsWhatExcelSaved`).
 
 **Proposed package: "Excel opens everything sheets saves".** All six, and
 first. `scripts/oracle.sh desktop` on the pack, and on a file made by each
@@ -86,8 +95,19 @@ result, so it is what a fix should give.
 - **What AppleScript could not show.** Every edit was made; none needed a
   person's hands. Two caveats: its `replace` goes through the old formula
   language unless told `using formula2`, which these use; and it does not
-  trigger what typing does (a new row taking its neighbours' format), as
-  `~/sheets-evals/excel/desktop-edits/README.md` says.
+  trigger what typing does to the format of a new row.
+- **What typing does below a plain range** was therefore measured by hand: Max
+  typed in desktop Excel on 2026-12-22 (sections (c) and "The rest of it" of
+  `~/sheets-evals/excel/desktop-edits/README.md`; no test holds it).
+  - **The look:** a typed text or number takes the column's number format, font
+    and fill, never its borders, below 3, 5 or 8 rows that look alike, and where
+    four of the last five do. Below 2 rows, or where only every other one of the
+    last five has it, it takes nothing.
+  - **A typed formula** takes only the number format of the cell it reads.
+  - **A formula column beside it** was filled down with 5 and 8 rows above, not
+    with 2 or 3 (4 was not asked), whatever the look; and not when what was typed
+    was a formula, below rows that all looked alike. With every other row
+    formatted, a typed formula did fill it.
 
 **Proposed package: "edits as Excel makes them".** The 13, with the fuzzer's
 list and `excel-edits/known.txt` shrinking together.
@@ -239,7 +259,9 @@ dynamic array and `=` a plain formula, as the case lists write them.
    "unknown over wrong", the cheap step is to answer unknown for them.
    `crash` belongs in the first package anyone starts.
 
-A fix removes its lines from `known.txt`; the test fails until it does.
+A fix removes its lines from `known.txt`; the test fails until it does. Each line
+also says what sheets gives today, so a wrong result that becomes another wrong
+one fails too.
 
 ## 4. What sheets says is unknown
 
@@ -299,7 +321,7 @@ grade of 270 changes.
 
 ## 8. After the tenant is cancelled
 
-Recorded, and needing no Excel again: the 2,708 answers, the 20 edits, the
+Recorded, and needing no Excel again: the 2,708 answers, the 25 edits, the
 corpus's 400 workbooks and the 270 of eval C (`~/sheets-evals/excel/`).
 
 **Still needs Excel**, for as long as sheets changes:
@@ -307,7 +329,7 @@ corpus's 400 workbooks and the 270 of eval C (`~/sheets-evals/excel/`).
 - **Does a file sheets saves open?** No recording answers that for tomorrow's
   files. Run the pack through Excel before a release.
 - **A new function, or a new case,** has no answer until it is asked.
-- **What an edit does** that is not among the 20.
+- **What an edit does** that is not among the 25.
 - **What was never asked:** Excel on Windows; another language or region (this
   Mac's shows `.` and `$`; TEXT, VALUE, DOLLAR and DATEVALUE depend on it).
 - **What needs a click:** the pack's dialogs, hovers and refusals, listed in
