@@ -320,9 +320,9 @@ func (e *Editor) nameColumns(t tableNow, data []byte) ([]byte, error) {
 	if len(cols) != t.ref.Cols() {
 		return data, nil // not the shape sheets knows; leave it be
 	}
-	seen := map[string]bool{}
-	names := make([]string, len(cols))
-	for i := range cols {
+	// A name belongs to the column that had it; else to the first with it.
+	texts, owner := make([]string, len(cols)), map[string]int{}
+	for i, at := range cols {
 		cell := grid.CellName(t.ref.R1, t.ref.C1+i)
 		text, err := e.f.GetCellValue(t.sheet, cell, excelize.Options{RawCellValue: true})
 		if err != nil {
@@ -331,15 +331,31 @@ func (e *Editor) nameColumns(t tableNow, data []byte) ([]byte, error) {
 		if f, _ := e.f.GetCellFormula(t.sheet, cell); f != "" {
 			text = "" // header cells hold text, not formulas
 		}
+		texts[i] = text
+		k := strings.ToLower(text)
+		had := nameAttr.FindSubmatch(data[at[0]:at[1]])
+		if _, taken := owner[k]; !taken || had != nil && strings.EqualFold(html.UnescapeString(string(had[2])), encodeColumnName(text)) {
+			owner[k] = i
+		}
+	}
+	names := make([]string, len(cols))
+	for i := range cols {
+		cell, text := grid.CellName(t.ref.R1, t.ref.C1+i), texts[i]
 		switch typ, _ := e.f.GetCellType(t.sheet, cell); {
-		case text == "" || seen[strings.ToLower(text)]:
-			// As Excel names them: by position, kept unique.
-			n := i + 1
-			for seen[strings.ToLower("Column"+strconv.Itoa(n))] {
-				n++
+		case text == "" || owner[strings.ToLower(text)] != i:
+			// As Excel names them: Column1, or the first number free; a
+			// repeated name with a number, Price2.
+			was, base, n := text, text, 2
+			if text == "" {
+				base, n = "Column", 1
 			}
-			was := text
-			text = "Column" + strconv.Itoa(n)
+			for ; ; n++ {
+				text = base + strconv.Itoa(n)
+				if _, taken := owner[strings.ToLower(text)]; !taken {
+					break
+				}
+			}
+			owner[strings.ToLower(text)] = i
 			if err := setText(e.f, t.sheet, cell, text); err != nil {
 				return nil, err
 			}
@@ -356,7 +372,6 @@ func (e *Editor) nameColumns(t tableNow, data []byte) ([]byte, error) {
 			}
 			e.touch(t.sheet, t.ref.R1, t.ref.C1+i)
 		}
-		seen[strings.ToLower(text)] = true
 		names[i] = text
 	}
 

@@ -5,7 +5,9 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -141,8 +143,8 @@ func openStream(path string, data []byte) (*StreamEditor, error) {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	s.wb.Path = path
-	for name, part := range s.parts {
-		for _, t := range s.p.sheetParts(part).tables {
+	for _, name := range slices.Sorted(maps.Keys(s.parts)) {
+		for _, t := range s.p.sheetParts(s.parts[name]).tables {
 			s.tables = append(s.tables, tableSource{sheet: name, tablePart: t})
 		}
 	}

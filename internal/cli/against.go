@@ -45,9 +45,12 @@ type againstResult struct {
 	Findings        []checkFinding   `json:"findings"`
 	MovedRows       []movedRows      `json:"moved_rows"`
 	Structure       []structureEntry `json:"structure"`
-	Errors          int              `json:"errors"`
-	Warnings        int              `json:"warnings"`
-	Notes           int              `json:"notes"`
+	// Formats are the new cells whose number format is not their column's,
+	// and new rows that look like the header.
+	Formats  *changeFormats `json:"formats,omitempty"`
+	Errors   int            `json:"errors"`
+	Warnings int            `json:"warnings"`
+	Notes    int            `json:"notes"`
 	// Receipt is what --receipt wrote.
 	Receipt *receiptInfo `json:"receipt,omitempty"`
 	// sides are the two versions (earlier, then the file checked), and
@@ -67,6 +70,8 @@ type againstSummary struct {
 	FeaturesChanged int `json:"features_changed"`
 	Unknown         int `json:"unknown"`
 	MovedRows       int `json:"moved_rows"`
+	// NewUnlike are new cells whose number format is not their column's.
+	NewUnlike int `json:"new_cells_unlike_column"`
 }
 
 // changedCell is an input or formula that changed.
@@ -414,6 +419,14 @@ func (a *app) against(path, before string, res *checkResult, cr *xlsx.CheckResul
 		}
 	}
 	r.compare()
+	if !out.ValuesOnly {
+		if out.Formats, err = r.formats(); err != nil {
+			return nil, err
+		}
+		if out.Formats != nil {
+			out.Summary.NewUnlike = out.Formats.Cells
+		}
+	}
 	rangeReads = r.reads
 	out.sides, out.renamed = [2]*sideOf{A, B}, r.renamed
 	if !out.ValuesOnly {
@@ -436,6 +449,53 @@ func (a *app) against(path, before string, res *checkResult, cr *xlsx.CheckResul
 		s.MovedRows += m.Rows
 	}
 	return out, nil
+}
+
+// formats lists what is new in the sheets both versions have, and looks
+// unlike what is around it.
+func (r *report) formats() (*changeFormats, error) {
+	var looks []xlsx.NewLook
+	order := map[string]int{}
+	for i, sb := range r.B.wb.Sheets {
+		order[strings.ToLower(sb.Name)] = i
+	}
+	for _, sa := range r.A.wb.Sheets {
+		m := r.lines[strings.ToLower(sa.Name)]
+		if m == nil {
+			continue
+		}
+		sb := r.B.wb.Sheet(m.sheet)
+		if sb == nil || sb.Used().Empty() {
+			continue
+		}
+		u := sb.Used()
+		held := make([][]uint64, u.R2+1) // the cells of sb that sa held, a bit for each
+		rows := make([]bool, u.R2+1)
+		sa.Each(sa.Used(), func(row, col int, c *grid.Cell) {
+			if c.IsEmpty() {
+				return
+			}
+			to, at := m.rowOf(row, col), m.col[col]
+			if m.pastedAt(row, col) {
+				at = col + m.pasteDC
+			}
+			if to < 1 || to > u.R2 || at < 1 || at > u.C2 {
+				return
+			}
+			rows[to] = true
+			if held[to] == nil {
+				held[to] = make([]uint64, u.C2/64+1)
+			}
+			held[to][at/64] |= 1 << (at % 64)
+		})
+		had := func(row, col int) bool { return held[row] != nil && held[row][col/64]&(1<<(col%64)) != 0 }
+		more, err := xlsx.LooksAgainst(r.B.data, r.B.wb, sb, had, func(row int) bool { return rows[row] })
+		if err != nil {
+			return nil, err
+		}
+		looks = append(looks, more...)
+	}
+	return groupLooks(looks, order, r.B.path, againstListed), nil
 }
 
 // rangeReads is how many cells the last check --against read one by one to
@@ -4585,6 +4645,24 @@ func (a *app) printAgainst(r *againstResult) {
 			a.printf("  %s  %s  (%s)\n", withWas(c.Cell, c.Was), change(c.Before, c.After), clipNote(c.Flag))
 		}
 		more(len(flagged))
+	}
+	if f := r.Formats; f != nil {
+		for _, h := range f.HeaderRows {
+			a.printf("formats: new %s looks like the header above it (%s); for the data's look: %s\n", h.Range, h.Header, h.Fix)
+		}
+		if f.Cells > 0 {
+			a.printf("formats: %s unlike %s:\n", countOf(f.Cells, "new cell"), itsColumn(f.Cells))
+			tw := a.table()
+			listed := 0
+			for _, u := range f.Unlike {
+				tw.row("  "+u.Range, u.Has+", column "+u.Column)
+				listed += u.n
+			}
+			tw.Flush()
+			if f.Cells > listed {
+				a.printf("  … %s more\n", grid.FormatNumber(float64(f.Cells-listed)))
+			}
+		}
 	}
 	if section("changed", len(plain)) {
 		tw := a.table()

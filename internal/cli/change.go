@@ -619,12 +619,12 @@ func (s *session) formats(order map[string]int) *changeFormats {
 			looks = now
 		}
 	}
-	return groupLooks(looks, order, s.path)
+	return groupLooks(looks, order, s.path, changeListed)
 }
 
 // groupLooks lists looks a run of a column (or of rows) at a time: nil for
 // none.
-func groupLooks(looks []xlsx.NewLook, order map[string]int, path string) *changeFormats {
+func groupLooks(looks []xlsx.NewLook, order map[string]int, path string, most int) *changeFormats {
 	if len(looks) == 0 {
 		return nil
 	}
@@ -655,13 +655,13 @@ func groupLooks(looks []xlsx.NewLook, order map[string]int, path string) *change
 				fmt.Sprintf("sheets copy %s %s %s --format", shellQuote(path), shellQuote(fmt.Sprintf("%s!%d:%d", grid.QuoteSheet(a.Sheet), below, below)), shellQuote(rowsSpec(rows)))})
 		} else {
 			out.Cells += j - i
-			if len(out.Unlike) < changeListed {
+			if len(out.Unlike) < most {
 				out.Unlike = append(out.Unlike, unlikeCells{grid.FormatRef(a.Sheet, grid.Range{R1: a.Row, C1: a.Col, R2: a.Row + j - i - 1, C2: a.Col}), a.Has, a.Want, j - i})
 			}
 		}
 		i = j
 	}
-	out.HeaderRows = out.HeaderRows[:min(len(out.HeaderRows), changeListed)]
+	out.HeaderRows = out.HeaderRows[:min(len(out.HeaderRows), most)]
 	return out
 }
 
@@ -672,6 +672,13 @@ func rowsSpec(rows string) string {
 		row = sheet
 	}
 	return rows[:strings.LastIndex(rows, "!")+1] + sheet + ":" + row
+}
+
+func itsColumn(cells int) string {
+	if cells == 1 {
+		return "its column"
+	}
+	return "their column"
 }
 
 // printFormats prints them: one line for rows, one for cells.
@@ -691,7 +698,7 @@ func (a *app) printFormats(f *changeFormats) {
 		parts = append(parts, fmt.Sprintf("%s %s, column %s", u.Range, u.Has, u.Column))
 		listed += u.n
 	}
-	a.printf("formats: %s unlike %s: %s%s\n", plural(f.Cells, "new cell"), map[bool]string{true: "its column", false: "their column"}[f.Cells == 1],
+	a.printf("formats: %s unlike %s: %s%s\n", plural(f.Cells, "new cell"), itsColumn(f.Cells),
 		strings.Join(parts, "; "), more(f.Cells, listed))
 }
 

@@ -1,0 +1,182 @@
+# New rows, columns and cells look as Excel gives them (recorded in
+# internal/xlsx/testdata/edits), whichever editor and command makes them.
+fixture looks.xlsx
+cp looks.xlsx before.xlsx
+
+# In the middle of a plain range: the look of the row above.
+exec sheets rows insert looks.xlsx Plain!4:4
+cmp stdout mid.out
+exec sheets style looks.xlsx Plain!A4:D4 --show
+cmp stdout mid.look
+
+# Just below the header: the header's look, which the report names, with the
+# command that gives the data's.
+cp before.xlsx looks.xlsx
+exec sheets rows insert looks.xlsx Plain!2 -n 2
+cmp stdout head.out
+exec sheets copy looks.xlsx Plain!4:4 Plain!2:3 --format
+exec sheets style looks.xlsx Plain!A3:D3 --show
+cmp stdout data3.look
+exec sheets rows insert looks.xlsx Sales!2
+stdout '^formats: Sales!2 took the look of the header above it \(Sales!1\)'
+# A batch that gives them the data's look says nothing.
+exec sheets do looks.xlsx 'rows insert Total!2' 'copy Total!3:3 Total!2:2 --format' 'set Total!B2 5'
+! stdout formats:
+
+# Above a total row: the look of the last data row, not the total's.
+cp before.xlsx looks.xlsx
+exec sheets rows insert looks.xlsx Total!6
+exec sheets style looks.xlsx Total!A6:D6 --show
+cmp stdout total.look
+
+# Inside an Excel table, and a whole column: the column left of it.
+exec sheets rows insert looks.xlsx Sales!4
+exec sheets style looks.xlsx Sales!A4:D4 --show
+cmp stdout sales.look
+exec sheets cols insert looks.xlsx Plain!C
+stdout '^Plain!C took the look of column B, as Excel does$'
+exec sheets style looks.xlsx Plain!C1:C3 --show
+cmp stdout col.look
+
+# Appended to a plain range and to an Excel table: the column's look; a value
+# that comes with a format of another kind keeps its own, and is named.
+cp before.xlsx looks.xlsx
+stdin row.tsv
+exec sheets write looks.xlsx Plain --append
+! stdout formats:
+exec sheets style looks.xlsx Plain!A6:D6 --show
+cmp stdout plain6.look
+stdin row.tsv
+exec sheets write looks.xlsx Sales --append
+! stdout formats:
+exec sheets style looks.xlsx Sales!A6:D6 --show
+cmp stdout sales6.look
+stdin odd.tsv
+exec sheets write looks.xlsx Plain --append
+stdout '^formats: 1 new cell unlike its column: Plain!B7 0%, column \$#,##0.00$'
+stdin row.tsv
+exec sheets write looks.xlsx Total --append
+exec sheets style looks.xlsx Total!A6:D6 --show
+cmp stdout total.look
+
+# Typed below: the same, and an Excel table takes the row in.
+cp before.xlsx looks.xlsx
+exec sheets set looks.xlsx Plain!A6 typed Plain!B6 48 Plain!C6 0.5625 Plain!D6 2026-02-03
+! stdout formats:
+exec sheets read looks.xlsx Plain!A6:D6
+cmp stdout typed.read
+exec sheets style looks.xlsx Plain!A6:D6 --show
+cmp stdout plain6.look
+exec sheets set looks.xlsx Sales!A6 typed Sales!B6 48 Sales!C6 0.5625 Sales!D6 2026-02-03
+stdout '^Excel table Orders took in the row below it, as in Excel: it is now A1:D6$'
+exec sheets style looks.xlsx Sales!A6:D6 --show
+cmp stdout sales6.look
+exec sheets read looks.xlsx Sales!F3
+stdout '^3	96$'
+# A header typed beside it adds a column.
+exec sheets set looks.xlsx Sales!E1 Net Sales!E2 '=[@Price]*2'
+stdout '^Excel table Orders took in the column right of it, as in Excel: it is now A1:E6$'
+part looks.xlsx xl/worksheets/sheet2.xml
+stdout '<f>Orders\[\[#This Row\],\[Price\]\]\*2</f>'
+
+# The same through do, and through a script: one undo step each.
+cp before.xlsx looks.xlsx
+exec sheets do looks.xlsx 'rows insert Plain!4' 'set Plain!A4 new Plain!B4 48 Plain!C4 0.5625' 'rows insert Sales!4' 'set Sales!A7 typed Sales!B7 48'
+cmp stdout do.out
+exec sheets style looks.xlsx Plain!A4:D4 --show
+cmp stdout mid.look
+exec sheets style looks.xlsx Sales!B7 --show
+stdout '^Sales!B7  ''format=\$#,##0.00''$'
+exec sheets undo looks.xlsx
+cmp looks.xlsx before.xlsx
+exec sheets script looks.xlsx looks.ts
+stdout '^\$#,##0.00 0.0%$'
+stdout '^\$48.00 56.3%$'
+stdout '^formats: Sales!2 took the look of the header above it \(Sales!1\)'
+exec sheets style looks.xlsx Plain!A4:D4 --show
+cmp stdout mid.look
+exec sheets undo looks.xlsx
+cmp looks.xlsx before.xlsx
+
+# JSON says the same.
+exec sheets rows insert looks.xlsx Plain!2 --json
+stdout '"header_rows":\[\{"range":"Plain!2","header":"Plain!1","fix":"sheets copy looks.xlsx ''Plain!3:3'' ''Plain!2:2'' --format"\}\]'
+stdin odd.tsv
+exec sheets write looks.xlsx Plain --append --json
+stdout '"formats":\{"cells":1,"unlike":\[\{"range":"Plain!B7","format":"0%","column_format":"\$#,##0.00"\}\]\}'
+
+-- row.tsv --
+new	48	0.5625	2026-02-03
+-- odd.tsv --
+odd	48%	0.5625	2026-02-03
+-- looks.ts --
+function main(workbook: ExcelScript.Workbook) {
+  const ws = workbook.getWorksheet("Plain")!;
+  ws.getRange("4:4").insert("Down");
+  ws.getRange("A4:C4").setValues([["new", 48, 0.5625]]);
+  console.log(ws.getRange("B4").getNumberFormat(), ws.getRange("C4").getNumberFormat());
+  console.log(ws.getRange("B4").getText(), ws.getRange("C4").getText());
+  workbook.getWorksheet("Sales")!.getRange("2:2").insert("Down");
+}
+-- mid.out --
+inserted 1 row before Plain!4 (new: Plain!4)
+Plain!4 took the look of row 3, as Excel does
+change: 0 cells written, 0 values moved, 0 new errors, 0 new unknowns, 0 features lost, lint as before
+-- head.out --
+inserted 2 rows before Plain!2 (new: Plain!2:3)
+formats: Plain!2:3 took the look of the header above it (Plain!1), as in Excel; for the data's look: sheets copy looks.xlsx 'Plain!4:4' 'Plain!2:3' --format
+change: 0 cells written, 0 values moved, 0 new errors, 0 new unknowns, 0 features lost, lint as before
+-- do.out --
+> rows insert Plain!4
+inserted 1 row before Plain!4 (new: Plain!4)
+> set Plain!A4 new Plain!B4 48 Plain!C4 0.5625
+Plain!A4 ← new
+Plain!B4 ← 48
+Plain!C4 ← 0.5625
+> rows insert Sales!4
+inserted 1 row before Sales!4 (new: Sales!4)
+> set Sales!A7 typed Sales!B7 48
+Sales!A7 ← typed
+Sales!B7 ← 48
+saved looks.xlsx: 4 commands, one undo step
+Plain!4 took the look of row 3, as Excel does
+Sales!4 took the look of row 3, as Excel does
+Excel table Orders took in the row below it, as in Excel: it is now A1:D7
+change: 5 cells written, 0 values moved, 0 new errors, 0 new unknowns, 0 features lost, lint as before
+-- mid.look --
+Plain!A4  (no style)
+Plain!B4  'format=$#,##0.00'
+Plain!C4  format=0.0%
+Plain!D4  format=yyyy-mm-dd
+-- data3.look --
+Plain!A3  (no style)
+Plain!B3  'format=$#,##0.00'
+Plain!C3  format=0.0%
+Plain!D3  format=yyyy-mm-dd
+-- total.look --
+Total!A6  (no style)
+Total!B6  'format=$#,##0.00'
+Total!C6  format=0.0%
+Total!D6  format=yyyy-mm-dd
+-- sales.look --
+Sales!A4  (no style)
+Sales!B4  'format=$#,##0.00'
+Sales!C4  format=0.0%
+Sales!D4  format=yyyy-mm-dd
+-- col.look --
+Plain!C1     bold color=#FFFFFF fill=#1F3864
+Plain!C2:C3  'format=$#,##0.00'
+-- plain6.look --
+Plain!A6  (no style)
+Plain!B6  'format=$#,##0.00'
+Plain!C6  format=0.0%
+Plain!D6  format=yyyy-mm-dd
+-- sales6.look --
+Sales!A6  (no style)
+Sales!B6  'format=$#,##0.00'
+Sales!C6  format=0.0%
+Sales!D6  format=yyyy-mm-dd
+-- typed.read --
+Plain!A6:D6
+	A	B	C	D
+6	typed	48	56.25%	2026-02-03

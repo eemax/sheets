@@ -149,6 +149,9 @@
     Excel table renamed (the same columns, on the same sheet) is followed,
     not lost: the formulas that read it by name, which Excel rewrites, are
     no changes (`structure` says `table renamed`);
+  - `formats` (in the text and `--json`; it sets no exit 1): new cells
+    whose number format is not their column's, a run at a time, and new
+    rows that look like the header;
   - `unknown`: values sheets cannot compare, with why (a function the
     calculator lacks, INDIRECT or OFFSET, a link to another workbook, a
     value from outside the workbook such as RTD, WEBSERVICE, STOCKHISTORY

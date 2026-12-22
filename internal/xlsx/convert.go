@@ -2,6 +2,8 @@ package xlsx
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/eemax/sheets/internal/style"
@@ -124,7 +126,8 @@ func OpenEditorData(path string, data []byte) (*Editor, error) {
 	if e.f, err = e.openExcelize(data); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
-	for name, l := range e.layouts {
+	for _, name := range slices.Sorted(maps.Keys(e.layouts)) {
+		l := e.layouts[name]
 		e.hasDrawings[name] = l.drawing
 		for _, t := range l.tables {
 			e.patches.tables = append(e.patches.tables, tableSource{sheet: name, tablePart: t})

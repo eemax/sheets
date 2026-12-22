@@ -14,6 +14,8 @@ taught.
   each edit, the Markdown receipt, `sheets diff` as git's diff driver),
   E (the fuzzer: `SHEETS_FUZZ=long`, `scripts/fuzz-mutants.sh`), and the
   evals B and C.
+- **Edits as Excel leaves them** (WP-19, 2026-12-22): looks of new cells,
+  `sheets name`, table columns. The roadmap says how it is checked.
 - **The gate waits on Max.** The verdicts, from their results files:
   - **B** ([wave2-claims.md](../evals/results/wave2-claims.md)): fail.
     sheets' defect rate is 5/201 (2.5%); the best Python arm, `skill-lo`,

@@ -790,7 +790,16 @@ func (e *Editor) CopyRange(from string, src grid.Range, to string, at grid.Range
 	if err != nil {
 		return RangeResult{}, err
 	}
+	rows, cols := src.C1 == 1 && src.C2 == grid.MaxCols, src.R1 == 1 && src.R2 == grid.MaxRows
 	src = e.stretch(from, src)
+	// Whole rows onto whole rows fill as many as they are given, over the
+	// columns in use; whole columns the same.
+	if rows && !cols && at.C1 == 1 && at.C2 == grid.MaxCols {
+		at.C1, at.C2 = src.C1, src.C2
+	}
+	if cols && !rows && at.R1 == 1 && at.R2 == grid.MaxRows {
+		at.R1, at.R2 = src.R1, src.R2
+	}
 	res := RangeResult{From: grid.FormatRef(from, src)}
 	what := pasteAll
 	switch {

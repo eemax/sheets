@@ -285,11 +285,15 @@ func (e *Editor) qualifyWritten() error {
 		if len(ts) == 0 {
 			continue
 		}
-		k := strings.ToLower(sheet)
-		for c := range e.changed {
-			if c.sheet != k {
-				continue
+		var written []cellKey
+		for _, cells := range []map[cellKey]string{e.changed, e.handed} {
+			for c := range cells {
+				if c.sheet == strings.ToLower(sheet) {
+					written = append(written, c)
+				}
 			}
+		}
+		for _, c := range written {
 			for _, t := range ts {
 				if !t.ref.Contains(c.row, c.col) {
 					continue

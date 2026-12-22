@@ -47,6 +47,11 @@ and CSV files without Excel. Module `github.com/eemax/sheets`.
   `portal check full` (all three above, `-race` on everything) before a
   build reports. Each records a pass on the code, so no other role reruns
   it (`.portal-checks.yaml`, `scripts/check.sh`).
+- **A test for both editors** goes in `cmd/sheets/testdata/both`: each
+  script there runs with the streaming editor and with the full one.
+- **How Excel edits** (looks of new rows, tables growing) is recorded in
+  `internal/xlsx/testdata/edits` by `scripts/edits_oracle.py`. To ask
+  Excel something new, add a case there rather than guess.
 - **The agent guide** is `internal/cli/agent-docs.md`. The skill
   (`skills/sheets`) is generated from it with
   `go run ./cmd/sheets skill --install --dir skills`, and a test fails

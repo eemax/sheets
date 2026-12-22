@@ -2,6 +2,7 @@ package xlsx
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sort"
 	"strconv"
@@ -295,17 +296,7 @@ func RecheckLooks(data []byte, looks []NewLook) ([]NewLook, error) {
 	if err != nil {
 		return nil, err
 	}
-	stylesPart := ""
-	for name := range p.files {
-		if strings.HasSuffix(name, "/styles.xml") {
-			stylesPart = name
-		}
-	}
-	styles, err := p.read(stylesPart)
-	if err != nil {
-		return nil, err
-	}
-	sb, err := newStyleBook(styles, nil)
+	sb, err := p.styleBook()
 	if err != nil {
 		return nil, err
 	}
@@ -322,16 +313,7 @@ func RecheckLooks(data []byte, looks []NewLook) ([]NewLook, error) {
 	}
 	read := map[string]*partLooks{}
 	for sheet, want := range wants {
-		zf := p.files[strings.ToLower(parts[sheet])]
-		if zf == nil {
-			continue
-		}
-		r, err := zf.Open()
-		if err != nil {
-			return nil, err
-		}
-		pl, err := readLooks(r, want)
-		r.Close()
+		pl, err := p.looks(parts[sheet], want)
 		if err != nil {
 			return nil, err
 		}
@@ -358,6 +340,119 @@ func RecheckLooks(data []byte, looks []NewLook) ([]NewLook, error) {
 		}
 	}
 	return out, nil
+}
+
+// LooksAgainst lists the new cells of a sheet whose number format is not
+// their column's, and its new rows that look like the header, given what of
+// it an earlier version had too: had tells whether a cell now in a place
+// held something then, and row whether a row was there. data is the file.
+func LooksAgainst(data []byte, wb *grid.Workbook, s *grid.Sheet, had func(row, col int) bool, row func(row int) bool) ([]NewLook, error) {
+	n := newCells{sheet: s.Name, cells: map[[2]int]bool{}}
+	fresh := map[int]bool{} // new rows holding something
+	s.Each(s.Used(), func(r, c int, cell *grid.Cell) {
+		if cell.IsEmpty() || had(r, c) {
+			return
+		}
+		n.cells[[2]int{r, c}] = true
+		if !row(r) {
+			fresh[r] = true
+		}
+	})
+	if len(n.cells) == 0 {
+		return nil, nil
+	}
+	n.was = func(r, c int) (*grid.Cell, bool) {
+		if fresh[r] {
+			return nil, false
+		}
+		cell := s.Get(r, c)
+		return &cell, true
+	}
+	kinds := map[int]int{}
+	kind := func(r int) int {
+		k, ok := kinds[r]
+		if !ok {
+			k = rowKind(s, r, grid.MaxCols)
+			kinds[r] = k
+		}
+		return k
+	}
+	n.data = func(r int) bool { return kind(r) == rowData }
+	n.code = func(r, c int) string { cell := s.Get(r, c); return plainCode(wb.FormatOf(&cell).Code) }
+	n.text = func(r, c int) bool {
+		cell := s.Get(r, c)
+		return cell.Kind != grid.Number && cell.Kind != grid.Bool && (cell.Formula == "" || cell.Kind != grid.Empty)
+	}
+	out := n.unlike(wb)
+
+	// The new rows right below a header; their styles are read for these
+	// alone.
+	rows := newRows{sheet: s.Name, rows: map[int]bool{}, last: s.Used().C2, kind: kind}
+	rows.header = func(r int) bool {
+		for _, t := range s.Tables {
+			if t.Range.R1 == r {
+				return true
+			}
+		}
+		return false
+	}
+	want := map[int]bool{}
+	for r := range fresh {
+		if fresh[r-1] || r == 1 || !rows.header(r-1) && kind(r-1) != rowText {
+			continue
+		}
+		want[r-1] = true
+		for ; fresh[r]; r++ {
+			rows.rows[r], want[r] = true, true
+		}
+		want[r] = true
+	}
+	if len(want) == 0 {
+		return out, nil
+	}
+	p, parts, err := openPkg(data)
+	if err != nil {
+		return nil, err
+	}
+	sb, err := p.styleBook()
+	if err != nil {
+		return nil, err
+	}
+	defer sb.close()
+	pl, err := p.looks(parts[s.Name], want)
+	if err != nil {
+		return nil, err
+	}
+	rows.style = pl.at
+	return append(out, rows.headed(sb.x)...), nil
+}
+
+// styleBook opens a package's styles, for reading.
+func (p *pkg) styleBook() (*styleBook, error) {
+	for name := range p.files {
+		if strings.HasSuffix(name, "/styles.xml") {
+			styles, err := p.read(name)
+			if err != nil {
+				return nil, err
+			}
+			return newStyleBook(styles, nil)
+		}
+	}
+	return nil, errors.New("the workbook has no styles")
+}
+
+// looks reads the looks of rows of a sheet's part.
+func (p *pkg) looks(part string, want map[int]bool) (*partLooks, error) {
+	zf := p.files[strings.ToLower(part)]
+	if zf == nil {
+		return &partLooks{rows: map[int]*rowLook{}}, nil
+	}
+	r, err := zf.Open()
+	if err != nil {
+		return nil, err
+	}
+	defer r.Close()
+	return readLooks(r, want)
 }
 
 // textIn tells whether a cell written shows text, or nothing.

@@ -4,8 +4,10 @@ import (
 	"errors"
 	"fmt"
 	"html"
+	"maps"
 	"reflect"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -32,6 +34,7 @@ type TableColumn struct {
 	Filled int    // rows given the formula
 	Like   string // the column whose look it took, "" for none, and its
 	Code   string // number format
+	Bare   bool   // it has no look, where the column after it has one
 	Moved  string // the cells beside the table that moved, "" for none
 }
 
@@ -144,32 +147,29 @@ func (e *Editor) AddTableColumn(table, name, before, text string) (TableColumn, 
 	if err := e.shiftCells(t, col, 1); err != nil {
 		return TableColumn{}, err
 	}
-	// The table's part, then the column's cells: the look of the column
-	// left of it (the first one's, at the front), its total cell none.
+	// The table's part, then the column's cells: the look of the cells left
+	// of it, in the table or not, as cells put in take; its total cell none.
 	if err := e.rebase(i, at, 1, name); err != nil {
 		return TableColumn{}, err
 	}
 	t.ref.C2++
-	like := col - 1
-	if at == 0 {
-		like = col + 1
-	}
 	x := e.xfsNow()
 	last := t.ref.R2 - t.totals
-	looked := false
+	looked, plain := false, true
 	for r := t.ref.R1; r <= last; r++ {
-		id, err := e.styleAt(t.sheet, r, like)
-		if err != nil {
-			return TableColumn{}, err
+		id := 0
+		if col > 1 {
+			if id, err = e.styleAt(t.sheet, r, col-1); err != nil {
+				return TableColumn{}, err
+			}
 		}
-		for _, side := range []int{col - 1, col + 1} {
-			with := 0
-			if side >= 1 && side <= grid.MaxCols {
-				if with, err = e.styleAt(t.sheet, r, side); err != nil {
-					return TableColumn{}, err
-				}
+		if col < grid.MaxCols {
+			with, err := e.styleAt(t.sheet, r, col+1)
+			if err != nil {
+				return TableColumn{}, err
 			}
 			id = x.shave(id, with)
+			plain = plain && (id != 0 || with == 0)
 		}
 		looked = looked || id != 0 && r > t.ref.R1
 		cell := grid.CellName(r, col)
@@ -179,9 +179,12 @@ func (e *Editor) AddTableColumn(table, name, before, text string) (TableColumn, 
 	}
 	res := TableColumn{Table: t.name, Range: grid.FormatRef(t.sheet, t.ref), Moved: moved,
 		Column: grid.FormatRef(t.sheet, grid.Range{R1: t.ref.R1, C1: col, R2: t.ref.R2, C2: col})}
+	res.Bare = !looked && !plain
 	if looked {
-		res.Like = decodeColumnName(t.columns[max(at-1, 0)])
-		id, _ := e.styleAt(t.sheet, last, like)
+		if res.Like = "left of the table"; at > 0 {
+			res.Like = decodeColumnName(t.columns[at-1])
+		}
+		id, _ := e.styleAt(t.sheet, last, col-1)
 		res.Code = x.code(id)
 	}
 	if err := e.Set(t.sheet, t.ref.R1, col, input.Value{Kind: grid.Text, Text: name}); err != nil {
@@ -660,18 +663,22 @@ func (e *Editor) rebase(i, at, n int, name string) error {
 		return fmt.Errorf("internal error: Excel table %s lost its place", t.name)
 	}
 	cols := len(tn.columns) + n
-	grow := tn.ref.C1 + cols - 1 - tn.ref.C2 // a column at its end is not in its range yet
+	lead := 0 // columns put before its first one moved it: it takes them in
+	if n > 0 && at == 0 {
+		lead = n
+	}
+	grow := tn.ref.C1 - lead + cols - 1 - tn.ref.C2 // a column at its end is not in its range yet
 	t.sheet, t.ref, t.totals, t.from = tn.sheet, tn.ref, tn.totals, len(e.patches.rangeRewrites)
-	if grow != 0 {
+	if grow != 0 || lead != 0 {
 		end := t.ref.C2
-		t.ref.C2 += grow
+		t.ref.C1, t.ref.C2 = t.ref.C1-lead, t.ref.C2+grow
 		t.xml = refAttr.ReplaceAllFunc(t.xml, func(m []byte) []byte {
 			g := refAttr.FindSubmatch(m)
 			r, err := grid.ParseRange(string(g[2]))
 			if err != nil || r.C2 != end || r.C1 != tn.ref.C1 {
 				return m
 			}
-			r.C2 += grow
+			r.C1, r.C2 = r.C1-lead, r.C2+grow
 			return []byte(string(g[1]) + r.String() + string(g[3]))
 		})
 	}
@@ -733,7 +740,8 @@ func (e *Editor) calculated(i, at int, text string) error {
 // were inserted into (n > 0 before column at) or deleted from (n < 0, from
 // at on), once the cells have moved. were are the tables before.
 func (e *Editor) tableLines(sheet string, at, n int, were map[int]tableNow) error {
-	for i, t := range were {
+	for _, i := range slices.Sorted(maps.Keys(were)) {
+		t := were[i]
 		first, count := at-t.ref.C1, n
 		if n < 0 {
 			lo, hi := max(at, t.ref.C1), min(at-n-1, t.ref.C2)
