@@ -131,7 +131,7 @@ func OpenEditor(path string, create bool) (*Editor, error) {
 	data, err := readFile(path)
 	if err == nil {
 		// Notes parts named as excelize expects them (see notes_parts.go).
-		data, err = normalizeNotes(data)
+		data, err = normalizeNotes(withStyles(data))
 	}
 	switch {
 	case err == nil:

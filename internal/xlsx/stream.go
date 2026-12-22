@@ -136,7 +136,7 @@ func openStream(path string, data []byte) (*StreamEditor, error) {
 	s := &StreamEditor{path: path, data: data, edits: map[string]map[[2]int]*streamCell{}, expand: map[string]bool{},
 		changed: map[cellKey]string{}, recompute: map[cellKey]bool{}, extent: map[string]grid.Range{}}
 	var err error
-	if data, err = splitNotes(data); err != nil {
+	if data, err = splitNotes(withStyles(data)); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	s.data = data
