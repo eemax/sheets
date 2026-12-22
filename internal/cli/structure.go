@@ -8,7 +8,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/eemax/sheets/internal/analyze"
 	"github.com/eemax/sheets/internal/book"
+	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/eemax/sheets/internal/undo"
 	"github.com/spf13/cobra"
@@ -112,12 +114,37 @@ lists them.
   sheets %[2]s insert book.xlsx %[3]s -n 2   # two new %[1]ss before %[3]s
   sheets %[2]s delete book.xlsx %[4]s`, word, unit, example, other),
 	}
+	if cols {
+		cmd.Long += `
+
+In an Excel table, name the column instead: only the table's rows move, as in
+Excel. The formula is filled down, and stays the column's.
+
+  sheets cols insert book.xlsx 'Sales[Net]' '=[@Price]-[@Cost]' --before Margin
+  sheets cols delete book.xlsx 'Sales[Net]'`
+	}
 	var count int
+	var before string
 	insert := &cobra.Command{
 		Use:   "insert <file> <" + word + ">",
 		Short: "Insert empty " + word + "s before the given one",
 		Args:  cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if table, name, ok := tableColumnSpec(args[1]); ok && cols {
+				if cmd.Flags().Changed("count") {
+					return errors.New("-n goes with sheet columns; a table's columns are added one by one, each with its name")
+				}
+				text := ""
+				if len(args) == 3 {
+					if text = strings.TrimSpace(args[2]); !strings.HasPrefix(text, "=") {
+						return fmt.Errorf("%q is not a formula: it begins with =, like '=[@Price]*2'", args[2])
+					}
+				}
+				return a.addTableColumn(args[0], table, name, before, text)
+			}
+			if len(args) == 3 || before != "" {
+				return errors.New("a formula and --before go with a column of an Excel table: sheets cols insert <file> 'Sales[Net]' '=[@Price]*2' --before Margin")
+			}
 			if count < 1 {
 				return errors.New("-n must be at least 1")
 			}
@@ -140,11 +167,20 @@ lists them.
 		},
 	}
 	insert.Flags().IntVarP(&count, "count", "n", 1, "how many "+word+"s")
+	if cols {
+		insert.Use = "insert <file> <column | 'Table[New column]' ['=formula']>"
+		insert.Short = "Insert empty columns before the given one, or a column into an Excel table"
+		insert.Args = cobra.RangeArgs(2, 3)
+		insert.Flags().StringVar(&before, "before", "", "the table's column to put the new one before (default: at the end)")
+	}
 	del := &cobra.Command{
 		Use:   "delete <file> <" + word + "s>",
 		Short: "Delete " + word + "s",
 		Args:  cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if table, name, ok := tableColumnSpec(args[1]); ok && cols {
+				return a.deleteTableColumn(args[0], table, name)
+			}
 			return a.edit(args[0], false, func(ed book.Editor, res *structResult) error {
 				wb := ed.Workbook()
 				sheet, from, to, err := lineSpec(wb, args[1], cols)
@@ -174,6 +210,76 @@ lists them.
 	}
 	cmd.AddCommand(insert, del)
 	return cmd
+}
+
+// tableColumnSpec reads Table[Column]: the column as Excel writes it, its
+// special characters escaped or not.
+func tableColumnSpec(spec string) (table, column string, ok bool) {
+	table, rest, ok := strings.Cut(spec, "[")
+	if !ok || !strings.HasSuffix(rest, "]") {
+		return "", "", false
+	}
+	return strings.Trim(strings.TrimSpace(table), "'"), formula.UnescapeColumn(strings.TrimSuffix(rest, "]")), true
+}
+
+func (a *app) addTableColumn(file, table, name, before, text string) error {
+	return a.edit(file, false, func(ed book.Editor, res *structResult) (err error) {
+		res.Done, err = addTableColumn(ed, table, name, before, text)
+		return err
+	})
+}
+
+func addTableColumn(ed book.Editor, table, name, before, text string) (string, error) {
+	f, err := sheetTableRefs(ed.Workbook(), strings.TrimPrefix(text, "="))
+	if err != nil {
+		return "", err
+	}
+	tc, err := ed.AddTableColumn(table, name, before, f)
+	if err != nil {
+		return "", err
+	}
+	done := fmt.Sprintf("added column %s to Excel table %s (%s)", name, tc.Table, tc.Column)
+	if tc.Filled > 0 {
+		done += fmt.Sprintf(", filled =%s in %s", strings.TrimPrefix(text, "="), plural(tc.Filled, "row"))
+	}
+	if tc.Like != "" {
+		done += fmt.Sprintf("; it took the look of column %s (%s), as Excel does", tc.Like, tc.Code)
+	}
+	if tc.Moved != "" {
+		done += "; the cells right of the table moved right (" + tc.Moved + ")"
+	}
+	return done, nil
+}
+
+func (a *app) deleteTableColumn(file, table, name string) error {
+	return a.edit(file, false, func(ed book.Editor, res *structResult) error {
+		done, n, err := deleteTableColumn(ed, table, name)
+		if err != nil {
+			return err
+		}
+		res.Done, res.Removed = done, n
+		if !a.dryRun && !undo.Disabled() {
+			res.Done += "; undo with: sheets undo " + shellQuote(file)
+		}
+		return nil
+	})
+}
+
+func deleteTableColumn(ed book.Editor, table, name string) (string, int, error) {
+	wb := ed.Workbook()
+	tc, err := ed.DeleteTableColumn(table, name)
+	if err != nil {
+		return "", 0, err
+	}
+	n := 0
+	if sheet, rg, err := analyze.Resolve(wb, tc.Column); err == nil && rg != nil {
+		wb.Sheet(sheet).Each(*rg, func(int, int, *grid.Cell) { n++ })
+	}
+	done := fmt.Sprintf("deleted column %s of Excel table %s (%s, %s)", name, tc.Table, tc.Column, plural(n, "value"))
+	if tc.Moved != "" {
+		done += "; the cells right of the table moved left (" + tc.Moved + ")"
+	}
+	return done, n, nil
 }
 
 func lineRef(sheet string, a, b int, cols bool) string {

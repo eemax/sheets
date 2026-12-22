@@ -12,7 +12,6 @@ import (
 	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/eemax/sheets/internal/input"
-	"github.com/eemax/sheets/internal/style"
 )
 
 // A StreamEditor edits a large workbook without loading its sheets into
@@ -37,13 +36,25 @@ type streamOp struct {
 	// insert: n rows before at. delete: rows from..to. extend: ranges
 	// within columns c1..c2 ending at row from now end at row to (in
 	// formulas, those starting at the table's first data row r1 or above).
+	// An insert at the first data row of an Excel table (top) has the
+	// table's columns in c1..c2 (see lineInsert).
 	at, n, r1, from, to, c1, c2 int
+	top                         bool
+}
+
+func (op streamOp) insert() lineInsert {
+	return lineInsert{at: op.at, n: op.n, top: op.top, c1: op.c1, c2: op.c2}
 }
 
 // streamCell is a cell written.
 type streamCell struct {
-	v      input.Value
-	numFmt string // number format to give it; "" keeps its own
+	v input.Value
+	// fmts are the formats of the values written to it, in order; fresh
+	// says it was empty and the first of them was a value; seq orders the
+	// cells as they were first written.
+	fmts  []grid.Format
+	fresh bool
+	seq   int
 }
 
 // StreamEditor: see above.
@@ -73,6 +84,17 @@ type StreamEditor struct {
 	// used range, by lower-cased sheet, as of a count of ops.
 	merges map[string]mergesAt
 	used   map[string]mergesAt
+	// What new cells take from their neighbours (see looks_stream.go):
+	// the new rows, by lower-cased sheet; the block a table was last
+	// extended over; and, after saving, the look each cell took from its
+	// column (-1: none).
+	did      []string
+	looks    []NewLook // for the change report, after saving
+	took     []string
+	specs    map[string]map[int]*rowSpec
+	appended map[string]grid.Range
+	typed    map[cellKey]int
+	wrote    int
 }
 
 type mergesAt struct {
@@ -121,7 +143,7 @@ func openStream(path string, data []byte) (*StreamEditor, error) {
 	s.wb.Path = path
 	for name, part := range s.parts {
 		for _, t := range s.p.sheetParts(part).tables {
-			s.tables = append(s.tables, tableSource{name, t})
+			s.tables = append(s.tables, tableSource{sheet: name, tablePart: t})
 		}
 	}
 	return s, nil
@@ -227,7 +249,7 @@ func (s *StreamEditor) ruleEdits(sheet string) []lineEdit {
 			})
 		case op.kind == 'x':
 		case strings.EqualFold(op.sheet, sheet):
-			out = append(out, lineEdit{
+			le := lineEdit{
 				place: func(r grid.Range) (grid.Range, bool) { return s.areaOp(r, op) },
 				first: func(r grid.Range) (int, int) {
 					row := r.R1
@@ -237,7 +259,11 @@ func (s *StreamEditor) ruleEdits(sheet string) []lineEdit {
 					return row, r.C1
 				},
 				rewrite: rewrite,
-			})
+			}
+			if op.kind == 'i' {
+				le = op.insert().into(le)
+			}
+			out = append(out, le)
 		default:
 			out = append(out, stay(rewrite))
 		}
@@ -295,9 +321,15 @@ func (s *StreamEditor) area(sheet string, r grid.Range, grow bool) (grid.Range, 
 		if strings.Contains(text, "#REF!") {
 			return grid.Range{}, false
 		}
+		was := r
 		var err error
 		if r, err = grid.ParseRange(text); err != nil {
 			return grid.Range{}, false
+		}
+		if grow && op.kind == 'i' && was.R1 != was.R2 {
+			if m, lift := op.insert().stretch(was, r); lift == 0 {
+				r, text = m, m.String()
+			}
 		}
 	}
 	return r, true
@@ -528,15 +560,16 @@ func (s *StreamEditor) Set(sheet string, row, col int, v input.Value) error {
 	if s.wb.Date1904 && (v.Fmt.Kind == grid.Date || v.Fmt.Kind == grid.DateTime) {
 		v.Num -= 1462
 	}
-	c := &streamCell{v: v}
 	k := strings.ToLower(name)
-	if v.Fmt.Kind != grid.General {
-		c.numFmt = style.NumFmt(v.Fmt, false)
-	} else if prev := s.edits[k][[2]int{row, col}]; prev != nil {
-		// A cell keeps the number format an earlier write gave it, as
-		// its style does.
-		c.numFmt = prev.numFmt
+	s.wrote++
+	c := &streamCell{v: v, seq: s.wrote}
+	if prev := s.edits[k][[2]int{row, col}]; prev != nil {
+		c.fmts, c.fresh, c.seq = prev.fmts, prev.fresh, prev.seq
+	} else if !v.IsEmpty() {
+		was := s.cellNow(name, row, col)
+		c.fresh = was.IsEmpty()
 	}
+	c.fmts = append(c.fmts, v.Fmt)
 	if s.edits[k] == nil {
 		s.edits[k] = map[[2]int]*streamCell{}
 	}
@@ -547,7 +580,16 @@ func (s *StreamEditor) Set(sheet string, row, col int, v input.Value) error {
 
 // InsertRows inserts n empty rows before row at.
 func (s *StreamEditor) InsertRows(sheet string, at, n int) error {
-	return s.lines(sheet, streamOp{kind: 'i', at: at, n: n})
+	op := streamOp{kind: 'i', at: at, n: n}
+	for _, t := range s.tablesNow(sheet) {
+		if t.headers > 0 && at == t.ref.R1+t.headers {
+			op.top, op.c1, op.c2 = true, t.ref.C1, t.ref.C2
+		}
+	}
+	if err := s.lines(sheet, op); err != nil {
+		return err
+	}
+	return fillCalculated(s, sheet, at, n)
 }
 
 // DeleteRows deletes rows from..to (inclusive).
@@ -585,6 +627,18 @@ func (s *StreamEditor) lines(sheet string, op streamOp) error {
 	if len(sh.Spills) > 0 {
 		return errUpgrade
 	}
+	if len(s.edits[strings.ToLower(name)]) > 0 {
+		// New rows take the looks of the rows next to them as they are
+		// now, and those of cells written are worked out when saving.
+		return errUpgrade
+	}
+	var look *rowSpec
+	if op.kind == 'i' {
+		var ok bool
+		if look, ok = s.between(name, op.at-1, op.at); !ok {
+			return errUpgrade
+		}
+	}
 	hit := func(rg grid.Range) bool { return rg.R1 < op.at && op.at <= rg.R2 }
 	if op.kind == 'd' {
 		hit = func(rg grid.Range) bool { return rg.R1 <= op.to && rg.R2 >= op.from }
@@ -607,6 +661,13 @@ func (s *StreamEditor) lines(sheet string, op streamOp) error {
 			}
 		}
 		return r, c, true
+	}
+	s.moveSpecs(name, move)
+	delete(s.appended, strings.ToLower(name))
+	if op.kind == 'i' {
+		for r := op.at; r < op.at+op.n; r++ {
+			s.setSpec(name, r, look)
+		}
 	}
 	// What the session tracks moves with its rows.
 	rekey := func(k cellKey) (cellKey, bool) {
@@ -704,6 +765,7 @@ func (s *StreamEditor) ExtendTable(sheet string, body grid.Range, n int) {
 	if err != nil {
 		return
 	}
+	s.lookAppended(name, body, n)
 	s.ops = append(s.ops, streamOp{kind: 'x', sheet: name, r1: body.R1, from: body.R2, to: body.R2 + n, c1: body.C1, c2: body.C2})
 }
 

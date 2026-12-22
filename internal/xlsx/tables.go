@@ -27,6 +27,9 @@ import (
 type tableSource struct {
 	sheet string
 	tablePart
+	// from counts the range rewrites its range and part follow already
+	// (see Editor.rebase).
+	from int
 }
 
 // tableNow is where a table stands after the edits so far.
@@ -37,6 +40,7 @@ type tableNow struct {
 	headers int
 	totals  int // 0 once its totals row is deleted
 	columns []string
+	xml     []byte // its part as opened
 }
 
 // columnNames reads the column names of a table part, in order.
@@ -97,11 +101,12 @@ func locate(sheet string, rg grid.Range, rewrites []func(string) string) (string
 
 // now locates the table after the rewrites.
 func (t tableSource) now(rewrites []func(string) string) (tableNow, bool) {
+	rewrites = rewrites[min(t.from, len(rewrites)):]
 	sheet, ref, ok := locate(t.sheet, t.ref, rewrites)
 	if !ok {
 		return tableNow{}, false
 	}
-	tn := tableNow{name: t.name, sheet: sheet, ref: ref, headers: t.headers, columns: columnNames(t.xml)}
+	tn := tableNow{name: t.name, sheet: sheet, ref: ref, headers: t.headers, columns: columnNames(t.xml), xml: t.xml}
 	if t.totals > 0 {
 		totals := t.ref
 		totals.R1 = totals.R2 - t.totals + 1
@@ -117,6 +122,9 @@ func (t tableSource) now(rewrites []func(string) string) (tableNow, bool) {
 // columns that end at its last row grow by n. Call it after inserting the
 // rows, when there was something below to move.
 func (e *Editor) ExtendTable(sheet string, body grid.Range, n int) {
+	if err := e.lookAppended(sheet, body, n); err != nil {
+		e.warnings = append(e.warnings, "could not give the new rows their table's look: "+err.Error())
+	}
 	e.patches.rangeRewrites = append(e.patches.rangeRewrites, func(f string) string {
 		return formula.ExtendRangesIn(f, "", sheet, body.R2, body.R2+n, body.C1, body.C2)
 	})
@@ -162,6 +170,11 @@ func (e *Editor) tablesOn(sheet string) []tableNow {
 	return out
 }
 
+// holds tells whether a cell is in the table's data rows.
+func (t tableNow) holds(row, col int) bool {
+	return col >= t.ref.C1 && col <= t.ref.C2 && row >= t.ref.R1+t.headers && row <= t.ref.R2-t.totals
+}
+
 func (t tableNow) String() string { return fmt.Sprintf("%q (%s)", t.name, t.ref) }
 
 // checkTableRows refuses deleting rows a table cannot do without: its
@@ -174,21 +187,6 @@ func (e *Editor) checkTableRows(sheet string, from, to int) error {
 		first, last := t.ref.R1+t.headers, t.ref.R2-t.totals
 		if first <= last && from <= first && to >= last {
 			return fmt.Errorf("rows %d:%d are all the data rows of Excel table %s; a table keeps at least one", first, last, t)
-		}
-	}
-	return nil
-}
-
-// checkTableCols refuses adding or removing columns inside a table: its
-// columns are named parts of it, which sheets does not add or remove.
-func (e *Editor) checkTableCols(sheet string, from, to int, insert bool) error {
-	for _, t := range e.tablesOn(sheet) {
-		if insert && from > t.ref.C1 && from <= t.ref.C2 {
-			return fmt.Errorf("column %s is inside Excel table %s; sheets cannot add table columns (insert at %s or %s, outside it)",
-				grid.ColName(from), t, grid.ColName(t.ref.C1), grid.ColName(t.ref.C2+1))
-		}
-		if !insert && from <= t.ref.C2 && to >= t.ref.C1 {
-			return fmt.Errorf("columns %s:%s overlap Excel table %s; sheets cannot remove table columns", grid.ColName(from), grid.ColName(to), t)
 		}
 	}
 	return nil
@@ -242,7 +240,7 @@ func (e *Editor) fixTables() error {
 			if err != nil {
 				return m
 			}
-			_, moved, ok := locate(t.sheet, rg, e.patches.rangeRewrites)
+			_, moved, ok := locate(t.sheet, rg, e.patches.rangeRewrites[t.from:])
 			if !ok {
 				failed = true
 				return m
@@ -376,8 +374,10 @@ func (e *Editor) nameColumns(t tableNow, data []byte) ([]byte, error) {
 		if old == want {
 			continue
 		}
-		cr.renames[strings.ToLower(old)] = want
-		cr.pairs = append([]string{fmt.Sprintf("%q → %q", old, want)}, cr.pairs...)
+		if old != "" { // "": a column just added
+			cr.renames[strings.ToLower(old)] = want
+			cr.pairs = append([]string{fmt.Sprintf("%q → %q", old, want)}, cr.pairs...)
+		}
 		newTag := string(tag[:sub[4]]) + attrEscape(want) + string(tag[sub[5]:])
 		out = append(out[:cols[i][0]], append([]byte(newTag), out[cols[i][1]:]...)...)
 	}

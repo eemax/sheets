@@ -35,6 +35,10 @@ type Editor interface {
 	DeleteRows(sheet string, from, to int) error
 	InsertCols(sheet string, at, n int) error
 	DeleteCols(sheet string, from, to int) error
+	// AddTableColumn adds a column to an Excel table, before another (""
+	// at its end), its formula filled down; DeleteTableColumn removes one.
+	AddTableColumn(table, name, before, formula string) (TableColumn, error)
+	DeleteTableColumn(table, name string) (TableColumn, error)
 
 	AddSheet(name, before, after string) error
 	RenameSheet(from, to string) error
@@ -122,6 +126,7 @@ type (
 	SortKey     = xlsx.SortKey
 	SortResult  = xlsx.SortResult
 	Replacement = xlsx.Replacement
+	TableColumn = xlsx.TableColumn
 )
 
 // ParseLook reads style properties (see xlsx.ParseLook).

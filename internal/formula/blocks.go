@@ -1,0 +1,228 @@
+package formula
+
+import (
+	"regexp"
+	"strings"
+)
+
+// A table column added or removed moves cells sideways in the table's rows
+// alone. References follow as Excel's do: those wholly within the rows, as
+// if whole columns came or went; others stay.
+
+// InsertCells rewrites a formula for n columns of cells put in before
+// column at, in rows r1..r2 of sheet target.
+func InsertCells(f, home, target string, r1, r2, at, n int) string {
+	return inRows(f, home, target, r1, r2, func(ref string) string { return InsertLines(ref, target, target, true, at, n) })
+}
+
+// DeleteCells rewrites a formula for the cells of columns from..to taken
+// out of rows r1..r2 of sheet target.
+func DeleteCells(f, home, target string, r1, r2, from, to int) string {
+	return inRows(f, home, target, r1, r2, func(ref string) string { return DeleteLines(ref, target, target, true, from, to) })
+}
+
+// inRows runs fn over the references to sheet target wholly within rows
+// r1..r2, each as its own text without the sheet.
+func inRows(f, home, target string, r1, r2 int, fn func(ref string) string) string {
+	ps := tokenize(f)
+	var out strings.Builder
+	changed := false
+	within := func(p part) bool { return p.kind == cellRef && p.row >= r1 && p.row <= r2 }
+	for i := 0; i < len(ps); i++ {
+		p := ps[i]
+		if !p.isRef {
+			out.WriteString(p.text)
+			continue
+		}
+		text, ok := p.render(), within(p)
+		if i+2 < len(ps) && !ps[i+1].isRef && ps[i+1].text == ":" && ps[i+2].isRef {
+			text, ok = text+":"+ps[i+2].render(), ok && within(ps[i+2])
+			i += 2
+		}
+		sheet := home
+		if p.qualified {
+			sheet = p.sheet
+		}
+		if ok && strings.EqualFold(sheet, target) {
+			if now := fn(text); now != text {
+				text, changed = now, true
+			}
+		}
+		out.WriteString(text)
+	}
+	if !changed {
+		return f
+	}
+	return out.String()
+}
+
+// DropTableColumns rewrites structured references to columns of an Excel
+// table that are gone (lower-cased names) to #REF!, as Excel does: one
+// column (Sales[Units], [@Units]), or a span one of whose ends it was
+// (Sales[[Units]:[Price]]); a span it was in the middle of stays. inTable
+// is as in RenameTableColumns.
+func DropTableColumns(f, table string, inTable bool, gone map[string]bool) string {
+	var out strings.Builder
+	changed := false
+	for i := 0; i < len(f); {
+		switch ch := f[i]; ch {
+		case '"', '\'':
+			j := closeQuote(f, i)
+			out.WriteString(f[i:j])
+			i = j
+		case '[':
+			end := closeBracket(f, i)
+			if end < 0 {
+				out.WriteString(f[i:])
+				i = len(f)
+				continue
+			}
+			j := i
+			for j > 0 && identByte(f[j-1]) {
+				j--
+			}
+			mine := j < i && strings.EqualFold(f[j:i], table) ||
+				j == i && inTable && (end == len(f) || !identByte(f[end]) && f[end] != '\'' && f[end] != '!')
+			if mine && namesColumn(f[i:end], gone) {
+				text := out.String()
+				out.Reset()
+				out.WriteString(text[:len(text)-(i-j)] + "#REF!")
+				changed = true
+			} else {
+				out.WriteString(f[i:end])
+			}
+			i = end
+		default:
+			out.WriteByte(ch)
+			i++
+		}
+	}
+	if !changed {
+		return f
+	}
+	return out.String()
+}
+
+// namesColumn tells whether a bracketed specifier names one of the columns.
+func namesColumn(group string, names map[string]bool) bool {
+	inner := strings.TrimSpace(group[1 : len(group)-1])
+	inner = strings.TrimPrefix(inner, "@")
+	if !strings.HasPrefix(inner, "[") {
+		return !strings.HasPrefix(inner, "#") && names[strings.ToLower(UnescapeColumn(inner))]
+	}
+	for i := 0; i < len(inner); {
+		if inner[i] != '[' {
+			i++
+			continue
+		}
+		end := closeBracket(inner, i)
+		if end < 0 {
+			return false
+		}
+		if name := inner[i+1 : end-1]; !strings.HasPrefix(name, "#") && names[strings.ToLower(UnescapeColumn(name))] {
+			return true
+		}
+		i = end
+	}
+	return false
+}
+
+// HasRelativeRefs tells whether a formula refers to a cell by an address
+// that moves as the formula is copied.
+func HasRelativeRefs(f string) bool {
+	for _, p := range tokenize(f) {
+		if p.isRef && (p.kind != rowRef && !p.colAbs || p.kind != colRef && !p.rowAbs) {
+			return true
+		}
+	}
+	return false
+}
+
+// thisRowToFile writes the @ of structured references as the file stores
+// it: Sales[@Price] is Sales[[#This Row],[Price]]. Excel does not open a
+// file holding the short form. A reference without its table is left: only
+// the cell it is in says which table (QualifyTable).
+func thisRowToFile(f string) string {
+	if !strings.Contains(f, "[@") {
+		return f
+	}
+	var out strings.Builder
+	for i := 0; i < len(f); {
+		switch ch := f[i]; ch {
+		case '"', '\'':
+			j := closeQuote(f, i)
+			out.WriteString(f[i:j])
+			i = j
+		case '[':
+			end := closeBracket(f, i)
+			if end < 0 {
+				out.WriteString(f[i:])
+				return out.String()
+			}
+			group := f[i:end]
+			if inner, ok := strings.CutPrefix(group[1:len(group)-1], "@"); ok && i > 0 && identByte(f[i-1]) {
+				switch inner = strings.TrimSpace(inner); {
+				case inner == "":
+					group = "[#This Row]"
+				case strings.HasPrefix(inner, "["):
+					group = "[[#This Row]," + inner + "]"
+				default:
+					group = "[[#This Row],[" + inner + "]]"
+				}
+			}
+			out.WriteString(group)
+			i = end
+		default:
+			out.WriteByte(ch)
+			i++
+		}
+	}
+	return out.String()
+}
+
+// QualifyTable names the table in structured references that leave it out,
+// and spells out their @, as Excel stores them: [@Price] is
+// Sales[[#This Row],[Price]] in the file.
+func QualifyTable(f, table string) string {
+	var out strings.Builder
+	for i := 0; i < len(f); {
+		switch ch := f[i]; ch {
+		case '"', '\'':
+			j := closeQuote(f, i)
+			out.WriteString(f[i:j])
+			i = j
+		case '[':
+			end := closeBracket(f, i)
+			if end < 0 {
+				out.WriteString(f[i:])
+				return thisRowToFile(out.String())
+			}
+			bare := i == 0 || !identByte(f[i-1])
+			if bare && (end == len(f) || !identByte(f[end]) && f[end] != '\'' && f[end] != '!') {
+				out.WriteString(table)
+			}
+			out.WriteString(f[i:end])
+			i = end
+		default:
+			out.WriteByte(ch)
+			i++
+		}
+	}
+	return thisRowToFile(out.String())
+}
+
+var thisRow = regexp.MustCompile(`(?i)\[\[#This Row\],(\[(?:[^\[\]']|'.)*\](?::\[(?:[^\[\]']|'.)*\])?)\]`)
+
+// AsTyped shows a formula of a cell in an Excel table as it is typed there:
+// [@Price] for Sales[[#This Row],[Price]].
+func AsTyped(f, table string) string {
+	for _, m := range thisRow.FindAllString(f, -1) {
+		cols := thisRow.FindStringSubmatch(m)[1]
+		short := "[@" + cols + "]"
+		if name := cols[1 : len(cols)-1]; plainColumn(name) {
+			short = "[@" + name + "]"
+		}
+		f = strings.Replace(f, table+m, short, 1)
+	}
+	return f
+}

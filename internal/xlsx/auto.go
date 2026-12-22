@@ -74,6 +74,16 @@ func (a *Auto) full() (*Editor, error) {
 	if err != nil {
 		return nil, err
 	}
+	if a.handed != nil {
+		// What the streaming part wrote is still this session's.
+		e.appended, e.handed = a.s.appended, a.s.changed
+		e.typed, e.settled = a.s.typedCells(e), map[cellKey]bool{}
+		for sheet, rows := range a.s.specs {
+			for r := range rows {
+				e.settled[cellKey{sheet, r, 0}] = true
+			}
+		}
+	}
 	a.e, a.s = e, nil
 	return e, nil
 }
@@ -145,6 +155,13 @@ func (a *Auto) DeleteRows(sheet string, from, to int) error {
 }
 
 func (a *Auto) ExtendTable(sheet string, body grid.Range, n int) {
+	if a.e == nil && a.s.wroteBelow(sheet, body, n) {
+		// Rows written before the table took them in.
+		if _, err := a.full(); err != nil {
+			a.warnings = append(a.warnings, "could not extend the table: "+err.Error())
+			return
+		}
+	}
 	if a.e != nil {
 		a.e.ExtendTable(sheet, body, n)
 		return
@@ -328,4 +345,13 @@ func (a *Auto) SetLink(sheet string, row, col int, l *grid.Link, text string) er
 
 func (a *Auto) SetArray(sheet string, rg grid.Range, text string) error {
 	return a.on(func(e *Editor) error { return e.SetArray(sheet, rg, text) })
+}
+
+func (a *Auto) AddTableColumn(table, name, before, text string) (res TableColumn, err error) {
+	err = a.on(func(e *Editor) error { res, err = e.AddTableColumn(table, name, before, text); return err })
+	return
+}
+func (a *Auto) DeleteTableColumn(table, name string) (res TableColumn, err error) {
+	err = a.on(func(e *Editor) error { res, err = e.DeleteTableColumn(table, name); return err })
+	return
 }

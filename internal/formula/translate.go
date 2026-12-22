@@ -135,7 +135,7 @@ func (t *Table) cells(spec string, row int) (grid.Range, error) {
 				}
 				cols = items
 			} else {
-				cols = []string{unescapeColumn(rest)}
+				cols = []string{UnescapeColumn(rest)}
 			}
 		}
 	case strings.HasPrefix(inner, "["):
@@ -155,7 +155,7 @@ func (t *Table) cells(spec string, row int) (grid.Range, error) {
 	case inner == "":
 		rows = []string{"#Data"}
 	default:
-		cols = []string{unescapeColumn(inner)}
+		cols = []string{UnescapeColumn(inner)}
 	}
 	if len(rows) == 0 {
 		rows = []string{"#Data"}
@@ -232,7 +232,7 @@ func specItems(s string) ([]string, error) {
 			if end < 0 {
 				return nil, specError{}
 			}
-			out = append(out, unescapeColumn(s[i+1:end-1]))
+			out = append(out, UnescapeColumn(s[i+1:end-1]))
 			i = end
 		case ',', ':', ' ':
 			i++

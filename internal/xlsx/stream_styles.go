@@ -16,6 +16,7 @@ import (
 type styleBook struct {
 	f       *excelize.File
 	st      *styler
+	x       *xfs
 	memo    map[string]int
 	changed bool
 }
@@ -64,7 +65,7 @@ func newStyleBook(styles, theme []byte) (*styleBook, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &styleBook{f: f, st: newStyler(f), memo: map[string]int{}}, nil
+	return &styleBook{f: f, st: newStyler(f), x: newXfs(f), memo: map[string]int{}}, nil
 }
 
 // numFmt is cell format cur with number format code, as applyNumFmt makes

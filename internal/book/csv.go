@@ -94,6 +94,12 @@ func (c *csvEditor) CopySheet(from, to string) ([]string, error) {
 func (c *csvEditor) MoveSheet(name, before, after string, first, last bool) error {
 	return errCSV(c.path, "more sheets")
 }
+func (c *csvEditor) AddTableColumn(table, name, before, formula string) (TableColumn, error) {
+	return TableColumn{}, errCSV(c.path, "Excel tables")
+}
+func (c *csvEditor) DeleteTableColumn(table, name string) (TableColumn, error) {
+	return TableColumn{}, errCSV(c.path, "Excel tables")
+}
 func (c *csvEditor) SetVisible(name string, visible bool) error {
 	return errCSV(c.path, "hidden sheets")
 }

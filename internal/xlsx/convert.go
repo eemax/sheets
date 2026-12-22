@@ -127,7 +127,7 @@ func OpenEditorData(path string, data []byte) (*Editor, error) {
 	for name, l := range e.layouts {
 		e.hasDrawings[name] = l.drawing
 		for _, t := range l.tables {
-			e.patches.tables = append(e.patches.tables, tableSource{name, t})
+			e.patches.tables = append(e.patches.tables, tableSource{sheet: name, tablePart: t})
 		}
 	}
 	return e, nil

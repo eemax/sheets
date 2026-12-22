@@ -34,6 +34,11 @@ type lineEdit struct {
 	first func(r grid.Range) (row, col int)
 	// rewrite moves the references of a formula held on the sheet.
 	rewrite func(f string) string
+	// lift, when set, is how many rows above the cell first gives a range
+	// now begins (see lineInsert), and plain the edit without it, for a
+	// rule whose formulas would then read above the sheet.
+	lift  func(r grid.Range) int
+	plain *lineEdit
 }
 
 // rule moves a rule's ranges (an sqref), and gives what moves its
@@ -44,7 +49,7 @@ type lineEdit struct {
 func (le lineEdit) rule(sqref string) (string, func(f string) string, bool) {
 	var out []string
 	var anchor *grid.Range
-	dr, dc, kept := 0, 0, false
+	dr, dc, up, kept := 0, 0, 0, false
 	for _, part := range strings.Fields(sqref) {
 		r, err := grid.ParseRange(strings.ReplaceAll(part, "$", ""))
 		if err != nil {
@@ -61,10 +66,19 @@ func (le lineEdit) rule(sqref string) (string, func(f string) string, bool) {
 		if !kept {
 			row, col := le.first(r)
 			dr, dc, kept = row-anchor.R1, col-anchor.C1, true
+			if le.lift != nil {
+				up = le.lift(r)
+			}
 		}
 		out = append(out, m.String())
 	}
-	return strings.Join(out, " "), func(f string) string { return le.rewrite(formula.Shift(f, dr, dc)) }, kept
+	return strings.Join(out, " "), func(f string) string {
+		f = le.rewrite(formula.Shift(f, dr, dc))
+		if up > 0 {
+			f = formula.Shift(f, -up, 0)
+		}
+		return f
+	}, kept
 }
 
 var (
@@ -78,6 +92,17 @@ var (
 // moveRule moves a conditional format's element (main or Excel 2010's) or
 // a validation's with a lineEdit; nil when its cells all went.
 func (le lineEdit) moveRule(el []byte) []byte {
+	if le.lift != nil {
+		out := le.moved(el)
+		if bytes.Count(out, []byte("#REF!")) > bytes.Count(el, []byte("#REF!")) {
+			return le.plain.moved(el)
+		}
+		return out
+	}
+	return le.moved(el)
+}
+
+func (le lineEdit) moved(el []byte) []byte {
 	fix, gone := le.rewrite, false
 	el = withSqref(el, func(sq string) string {
 		moved, f, ok := le.rule(sq)
@@ -181,6 +206,9 @@ func (e *Editor) holdValidations(sheet string) (heldValidations, error) {
 func (h heldValidations) putBack(e *Editor, sheet string, le lineEdit) error {
 	for _, dv := range h {
 		sq, fix, ok := le.rule(dv.Sqref)
+		if ok && le.lift != nil && strings.Contains(fix(unescapeXML(dv.Formula1))+fix(unescapeXML(dv.Formula2)), "#REF!") {
+			sq, fix, ok = le.plain.rule(dv.Sqref)
+		}
 		if !ok {
 			continue
 		}

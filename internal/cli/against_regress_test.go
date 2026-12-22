@@ -118,7 +118,7 @@ func TestAgainstRegressDeleteSetLast(t *testing.T) {
 		{"a name, a table and totals read it", pool, "7", "Data!C7", "row removed Data!7", 1},
 		{"nothing reads it", plain, "6", "Data!B6", "", 3},
 	} {
-		after := edited(t, c.before, filepath.Join(dir, "a.xlsx"), []string{"rows", "delete", "Data!" + c.rows}, []string{"set", c.cell, "77"})
+		after := edited(t, c.before, filepath.Join(dir, "a.xlsx"), []string{"rows", "delete", "Data!" + c.rows}, []string{"program", c.cell, "77"})
 		r, _ := against(t, after, c.before) // the exit code counts the pool file's own errors too
 		var lines []string
 		for _, e := range r.Structure {
@@ -538,7 +538,7 @@ func TestAgainstRegressTwoColumnLast(t *testing.T) {
 		{"two columns, edited in place", two, [][]string{{"clear", "Data!A6"}, {"set", "Data!B6", "77"}}, false, 2},
 		{"three columns, two cells set", three, [][]string{{"rows", "delete", "Data!6"}, {"set", "Data!A6", "Zed", "Data!B6", "77"}}, true, 2},
 		{"three columns, one cell cleared", three, [][]string{{"clear", "Data!C6"}, {"set", "Data!A6", "Zed", "Data!B6", "77"}}, false, 3},
-		{"an openpyxl file with a name and a table, deleted and set", totals, [][]string{{"rows", "delete", "Data!6"}, {"set", "Data!B6", "77"}}, true, 1},
+		{"an openpyxl file with a name and a table, deleted and set", totals, [][]string{{"rows", "delete", "Data!6"}, {"program", "Data!B6", "77"}}, true, 1},
 		{"an openpyxl file, edited in place", totals, [][]string{{"clear", "Data!A6"}, {"set", "Data!B6", "77"}}, false, 2},
 	} {
 		after := edited(t, c.before, filepath.Join(dir, "a.xlsx"), c.cmds...)
@@ -652,5 +652,22 @@ func TestAgainstRegressClearedBeside(t *testing.T) {
 				t.Errorf("%s: %s %q, want %q", c.name, cell, got[cell], want)
 			}
 		}
+	}
+}
+
+// The last row of an Excel table deleted, and a value typed right below it
+// with sheets set: the table takes the row in, and what read all of its
+// column reads it again, as in Excel. The formula whose text is as it was is
+// no mistake.
+func TestAgainstTableGrownBack(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("SHEETS_CACHE_DIR", filepath.Join(dir, ".cache"))
+	before := filepath.Join(dir, "b.xlsx")
+	if err := os.WriteFile(before, mustRead(t, filepath.Join("..", "fuzz", "testdata", "pool", "xlsxwriter-09.xlsx")), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	after := edited(t, before, filepath.Join(dir, "a.xlsx"), []string{"rows", "delete", "Data!6"}, []string{"set", "Data!B6", "77"})
+	if r, _ := against(t, after, before); r.Summary.Flagged != 0 {
+		t.Errorf("%+v, changed %+v", r.Summary, r.Changed)
 	}
 }

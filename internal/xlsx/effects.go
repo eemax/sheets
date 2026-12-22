@@ -60,6 +60,9 @@ type LineOp struct {
 	// -N lines were deleted from At.
 	Cols  bool
 	At, N int
+	// R1, R2: only the cells in these rows moved (a table's column added or
+	// removed); 0 for whole columns.
+	R1, R2 int
 	// Rename is the sheet's new name, when it was renamed; Gone, it was
 	// deleted.
 	Rename string
@@ -78,6 +81,12 @@ type Effects struct {
 	Written []EffectCell
 	Results []ResultChange
 	Ops     []LineOp
+	// Looks are new cells and rows whose look departs from what is around
+	// them.
+	Looks []NewLook
+	// Did says what the session did by itself, as Excel would (an Excel
+	// table that took in a row typed below it).
+	Did []string
 }
 
 // sameResult tells whether two results are the same, numbers to Excel's 15
@@ -205,7 +214,7 @@ func (e *Editor) remapNotes(move func(cellKey) (cellKey, bool)) {
 func (e *Editor) Effects() []Effects { return []Effects{e.effects()} }
 
 func (e *Editor) effects() Effects {
-	ef := Effects{Written: writtenCells(e.changed, e.spilled, e.regrown), Ops: e.lineOps}
+	ef := Effects{Written: writtenCells(e.changed, e.spilled, e.regrown), Ops: e.lineOps, Looks: e.looks, Did: append(append([]string{}, e.took...), e.did...)}
 	if e.res != nil {
 		ef.Results = append(ef.Results, e.res.effects...)
 	}
@@ -222,7 +231,7 @@ func (e *Editor) After() []byte  { return e.out }
 func (s *StreamEditor) Effects() []Effects { return []Effects{s.effects()} }
 
 func (s *StreamEditor) effects() Effects {
-	ef := Effects{Written: writtenCells(s.changed, nil, nil)}
+	ef := Effects{Written: writtenCells(s.changed, nil, nil), Looks: s.looks, Did: append(append([]string{}, s.took...), s.did...)}
 	for _, op := range s.ops {
 		switch op.kind {
 		case 'i':

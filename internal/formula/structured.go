@@ -106,7 +106,7 @@ func renameGroup(group string, renames map[string]string) string {
 	case strings.HasPrefix(inner, "@["):
 		return "[@" + renameItems(inner[1:], renames) + "]"
 	case strings.HasPrefix(inner, "@"):
-		if to, ok := renames[strings.ToLower(unescapeColumn(inner[1:]))]; ok {
+		if to, ok := renames[strings.ToLower(UnescapeColumn(inner[1:]))]; ok {
 			if plainColumn(to) {
 				return "[@" + to + "]"
 			}
@@ -118,7 +118,7 @@ func renameGroup(group string, renames map[string]string) string {
 	case strings.HasPrefix(inner, "#"):
 		return group
 	}
-	if to, ok := renames[strings.ToLower(unescapeColumn(inner))]; ok {
+	if to, ok := renames[strings.ToLower(UnescapeColumn(inner))]; ok {
 		return "[" + escapeColumn(to) + "]"
 	}
 	return group
@@ -141,7 +141,7 @@ func renameItems(s string, renames map[string]string) string {
 		}
 		item := s[i:end]
 		if name := item[1 : len(item)-1]; !strings.HasPrefix(name, "#") {
-			if to, ok := renames[strings.ToLower(unescapeColumn(name))]; ok {
+			if to, ok := renames[strings.ToLower(UnescapeColumn(name))]; ok {
 				item = "[" + escapeColumn(to) + "]"
 			}
 		}
@@ -156,7 +156,7 @@ func escapeColumn(s string) string {
 	return strings.NewReplacer("'", "''", "[", "'[", "]", "']", "#", "'#").Replace(s)
 }
 
-func unescapeColumn(s string) string {
+func UnescapeColumn(s string) string {
 	var b strings.Builder
 	for i := 0; i < len(s); i++ {
 		if s[i] == '\'' && i+1 < len(s) {

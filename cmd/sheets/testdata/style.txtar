@@ -36,7 +36,7 @@ stdout '^Budget!A2:A4  list Rent,Staff,IT,Travel  prompt "Pick an item"$'
 stdin more.tsv
 exec sheets write budget.xlsx Budget --append
 exec sheets style budget.xlsx Budget!B5:D6 --show
-stdout '^Budget!B5:D6  ''format="\$"#,##0_\);\("\$"#,##0\)''$'
+stdout '^Budget!B5:D6  ''format="\$"#,##0_\);\("\$"#,##0\)'' border=all:thin:#D1D5DB$'
 exec sheets cond budget.xlsx Budget --list
 stdout 'Budget!D2:D6  < 0  \(kept by fmt\)'
 exec sheets validate budget.xlsx Budget --list

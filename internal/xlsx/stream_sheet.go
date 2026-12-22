@@ -21,6 +21,7 @@ type sheetJob struct {
 	sheet   string
 	edits   map[[2]int]*streamCell // cells written, where they are now
 	styles  map[[2]int]string      // the style each written cell takes, where it changes
+	rows    map[int]string         // attributes of new rows (style, height)
 	results map[string]grid.Cell   // formula results to store, by cell (now)
 	expand  bool                   // write filled-down formulas out each with its formula
 	// formulaAt is a cell's formula now, for writing filled-down ones out.
@@ -45,7 +46,7 @@ type sheetJob struct {
 }
 
 func (j *sheetJob) needed() bool {
-	return len(j.edits) > 0 || len(j.results) > 0 || j.expand || j.rewrite != nil || j.rowNow != nil || j.dimension != nil
+	return len(j.edits) > 0 || len(j.rows) > 0 || len(j.results) > 0 || j.expand || j.rewrite != nil || j.rowNow != nil || j.dimension != nil
 }
 
 // window reads a part through a buffer it can look back into.
@@ -56,6 +57,8 @@ type window struct {
 	eof bool
 	err error // a read that failed before the end
 }
+
+func newWindow(r io.Reader) *window { return &window{r: bufio.NewReaderSize(r, 1<<20)} }
 
 // fill reads on, straight into the buffer; false at the end of the part.
 func (w *window) fill() bool {
@@ -129,7 +132,7 @@ var (
 // rewriteSheet passes a worksheet part through, row by row, making the
 // job's changes.
 func rewriteSheet(r io.Reader, out io.Writer, j *sheetJob) error {
-	w := &window{r: bufio.NewReaderSize(r, 1<<20)}
+	w := newWindow(r)
 	if err := rewriteRows(w, out, j); err != nil {
 		if w.err != nil {
 			return w.err // the cause of what looked unclosed
@@ -180,6 +183,11 @@ func rewriteRows(w *window, out io.Writer, j *sheetJob) error {
 		}
 		byRow[pos[0]][pos[1]] = c
 	}
+	for r := range j.rows {
+		if byRow[r] == nil {
+			editRows = append(editRows, r)
+		}
+	}
 	sort.Ints(editRows)
 	results := map[int]map[int]grid.Cell{}
 	for ref, v := range j.results {
@@ -196,7 +204,7 @@ func rewriteRows(w *window, out io.Writer, j *sheetJob) error {
 	next := 0              // into editRows
 	lastRow := 0
 	newRow := func(r int) {
-		bw.WriteString(`<row r="` + strconv.Itoa(r) + `">`)
+		bw.WriteString(`<row r="` + strconv.Itoa(r) + `"` + j.rows[r] + `>`)
 		var cs []int
 		for c := range byRow[r] {
 			cs = append(cs, c)
@@ -204,7 +212,7 @@ func rewriteRows(w *window, out io.Writer, j *sheetJob) error {
 		sort.Ints(cs)
 		for _, c := range cs {
 			st := j.styles[[2]int{r, c}]
-			if st == "" {
+			if st == "" && !strings.Contains(j.rows[r], " s=") {
 				st = styleOfCol(cols, c)
 			}
 			bw.Write(j.newCell(r, c, byRow[r][c], st, results[r]))

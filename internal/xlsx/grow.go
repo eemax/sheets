@@ -1,0 +1,382 @@
+package xlsx
+
+import (
+	"fmt"
+	"regexp"
+	"strings"
+
+	"github.com/eemax/sheets/internal/formula"
+	"github.com/eemax/sheets/internal/grid"
+	"github.com/eemax/sheets/internal/input"
+	"github.com/xuri/excelize/v2"
+)
+
+// What an Excel table does by itself as it gets rows: its calculated
+// columns are filled in, and it takes in a row typed right below it (Excel's
+// "Include new rows and columns in table"). Both editors decide it here.
+
+// A tableHost is an editor as those rules see it.
+type tableHost interface {
+	tablesOf(sheet string) []tableNow
+	// formulaNow is a cell's formula as it stands, contentNow whether the
+	// cell holds anything.
+	formulaNow(sheet string, row, col int) string
+	contentNow(sheet string, row, col int) bool
+	// typedNow is what the session wrote to a cell that was empty.
+	typedNow(sheet string, row, col int) (input.Value, bool)
+	Set(sheet string, row, col int, v input.Value) error
+	note(what string)
+}
+
+// fillCalculated writes the formulas of a table's calculated columns into
+// its rows at..at+n-1, where they hold nothing, as Excel does.
+func fillCalculated(h tableHost, sheet string, at, n int) error {
+	for _, t := range h.tablesOf(sheet) {
+		first, last := t.ref.R1+t.headers, t.ref.R2-t.totals
+		if at < first || at+n-1 > last {
+			continue
+		}
+		var filled []string
+		for i, calc := range calculatedFormulas(t.xml) {
+			col := t.ref.C1 + i
+			if calc == "" || col > t.ref.C2 {
+				continue
+			}
+			// As the nearest row holding it has it: a row may override it.
+			key, _ := formula.Pattern(calc, first, col)
+			text, from := calc, first
+			look := func(r int) bool {
+				f := h.formulaNow(sheet, r, col)
+				if f == "" {
+					return false
+				}
+				k, _ := formula.Pattern(f, r, col)
+				if k == key {
+					text, from = f, r
+				}
+				return k == key
+			}
+			for d := 1; d <= 1000; d++ {
+				if at-d >= first && look(at-d) || at+n-1+d <= last && look(at+n-1+d) {
+					break
+				}
+			}
+			wrote := false
+			for r := at; r < at+n; r++ {
+				if h.contentNow(sheet, r, col) {
+					continue
+				}
+				if err := h.Set(sheet, r, col, input.Value{Formula: formula.Shift(text, r-from, 0)}); err != nil {
+					return err
+				}
+				wrote = true
+			}
+			if wrote {
+				_, shown := formula.Pattern(text, from, col)
+				filled = append(filled, grid.ColName(col)+" ="+formula.AsTyped(shown, t.name))
+			}
+		}
+		if len(filled) > 0 {
+			h.note(fmt.Sprintf("filled the calculated %s of Excel table %s in the new %s, as Excel does: %s",
+				plural(len(filled), "column"), t.name, plural(n, "row"), strings.Join(filled, ", ")))
+		}
+	}
+	return nil
+}
+
+func plural(n int, word string) string {
+	if n == 1 {
+		return word
+	}
+	return word + "s"
+}
+
+// typedBelow is how many rows typed right below a table it takes in: rows
+// that were empty across its columns and now hold a value. A formula alone
+// does not make a row of it, as in Excel; nor, unlike Excel, does a total
+// (a formula over one of its columns), which nobody means as a row of data.
+func typedBelow(h tableHost, sheet string, t tableNow) int {
+	if t.totals > 0 {
+		return 0
+	}
+	n := 0
+	for row := t.ref.R2 + 1; row <= grid.MaxRows; row++ {
+		value := false
+		for col := t.ref.C1; col <= t.ref.C2; col++ {
+			v, ok := h.typedNow(sheet, row, col)
+			switch {
+			case !ok:
+				if h.contentNow(sheet, row, col) {
+					return n
+				}
+			case v.Formula != "":
+				if totals(v.Formula, sheet, t, row) {
+					return n
+				}
+			case !v.IsEmpty():
+				value = true
+			}
+		}
+		if !value {
+			return n
+		}
+		n++
+	}
+	return n
+}
+
+// typedBeside is how many columns right of a table it takes in: headers
+// typed next to its own, over cells that hold nothing the file had.
+func typedBeside(h tableHost, sheet string, t tableNow) int {
+	if t.headers == 0 {
+		return 0
+	}
+	n := 0
+	for col := t.ref.C2 + 1; col <= grid.MaxCols; col++ {
+		v, ok := h.typedNow(sheet, t.ref.R1, col)
+		if !ok || v.Kind != grid.Text || v.Formula != "" || strings.TrimSpace(v.Text) == "" {
+			return n
+		}
+		for row := t.ref.R1 + 1; row <= t.ref.R2; row++ {
+			if _, mine := h.typedNow(sheet, row, col); !mine && h.contentNow(sheet, row, col) {
+				return n
+			}
+		}
+		n++
+	}
+	return n
+}
+
+// totals tells whether a formula in a row below a table reads one of its
+// columns whole.
+func totals(f, sheet string, t tableNow, row int) bool {
+	first := t.ref.R1 + t.headers
+	for _, u := range formula.RefUses(f) {
+		if (u.Sheet == "" || strings.EqualFold(u.Sheet, sheet)) && u.Range.R1 <= first && u.Range.R2 >= t.ref.R2 && u.Range.R2 < row &&
+			u.Range.C1 >= t.ref.C1 && u.Range.C2 <= t.ref.C2 {
+			return true
+		}
+	}
+	at := regexp.MustCompile(`(?i)(?:^|[^\w.\\])` + regexp.QuoteMeta(t.name) + `(\[[^@#]|[^\w.(\[]|$)`)
+	return at.MatchString(f)
+}
+
+// growTables lets a sheet's Excel tables take in the rows typed below them.
+func growTables(h tableHost, sheet string, extend func(body grid.Range, n int) error) error {
+	for _, t := range h.tablesOf(sheet) {
+		n := typedBelow(h, sheet, t)
+		if n == 0 {
+			continue
+		}
+		body := t.ref
+		body.R1 += t.headers
+		if err := extend(body, n); err != nil {
+			return err
+		}
+		t.ref.R2 += n
+		h.note(fmt.Sprintf("Excel table %s took in the %s below it, as in Excel: it is now %s", t.name, map[bool]string{true: "row", false: countOf(n, "row")}[n == 1], t.ref))
+		if err := fillCalculated(h, sheet, t.ref.R2-n+1, n); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// The full editor as a tableHost.
+
+func (e *Editor) tablesOf(sheet string) []tableNow { return e.tablesOn(sheet) }
+func (e *Editor) note(what string)                 { e.did = append(e.did, what) }
+
+func (e *Editor) formulaNow(sheet string, row, col int) string {
+	f, err := e.f.GetCellFormula(sheet, grid.CellName(row, col))
+	if err != nil {
+		return ""
+	}
+	return formula.FromFile(f)
+}
+
+func (e *Editor) contentNow(sheet string, row, col int) bool {
+	if e.formulaNow(sheet, row, col) != "" {
+		return true
+	}
+	v, err := e.f.GetCellValue(sheet, grid.CellName(row, col), excelize.Options{RawCellValue: true})
+	return err == nil && v != ""
+}
+
+func (e *Editor) typedNow(sheet string, row, col int) (input.Value, bool) {
+	if tc := e.typed[keyOf(sheet, row, col)]; tc != nil {
+		return tc.v, true
+	}
+	return input.Value{}, false
+}
+
+// growAll lets every Excel table the session typed next to take that in.
+func (e *Editor) growAll() error {
+	near := map[string]bool{}
+	for k := range e.typed {
+		near[k.sheet] = true
+	}
+	for _, sheet := range e.f.GetSheetList() {
+		if !near[strings.ToLower(sheet)] {
+			continue
+		}
+		if err := e.growBeside(sheet); err != nil {
+			return err
+		}
+		err := growTables(e, sheet, func(body grid.Range, n int) error { return e.takeRows(sheet, body, n) })
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// takeRows makes n rows typed below a table's body rows of it: they take
+// its look, under the formats of the values typed.
+func (e *Editor) takeRows(sheet string, body grid.Range, n int) error {
+	r := grid.Range{R1: body.R2 + 1, C1: body.C1, R2: body.R2 + n, C2: body.C2}
+	kept := map[string]int{} // cells styled since they were typed
+	for row := r.R1; row <= r.R2; row++ {
+		for col := r.C1; col <= r.C2; col++ {
+			id, err := e.styleAt(sheet, row, col)
+			if err != nil {
+				return err
+			}
+			if tc := e.typed[keyOf(sheet, row, col)]; tc != nil && id != tc.style {
+				kept[grid.CellName(row, col)] = id
+			}
+		}
+	}
+	e.ExtendTable(sheet, body, n)
+	for row := r.R1; row <= r.R2; row++ {
+		for col := r.C1; col <= r.C2; col++ {
+			tc := e.typed[keyOf(sheet, row, col)]
+			if tc == nil {
+				continue
+			}
+			cell := grid.CellName(row, col)
+			id, ok := kept[cell]
+			if !ok {
+				cur, err := e.styleAt(sheet, row, col)
+				if err != nil {
+					return err
+				}
+				id = cur
+				for _, f := range tc.fmts {
+					if id, err = e.xfsNow().typed(id, f, e.withNumFmt); err != nil {
+						return err
+					}
+				}
+			}
+			tc.style = id
+			if err := e.f.SetCellStyle(sheet, cell, cell, id); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// qualifyWritten names the table in the references of formulas written in an
+// Excel table that leave it out ([@Price]): the file has to.
+func (e *Editor) qualifyWritten() error {
+	for _, sheet := range e.f.GetSheetList() {
+		ts := e.tablesOn(sheet)
+		if len(ts) == 0 {
+			continue
+		}
+		k := strings.ToLower(sheet)
+		for c := range e.changed {
+			if c.sheet != k {
+				continue
+			}
+			for _, t := range ts {
+				if !t.ref.Contains(c.row, c.col) {
+					continue
+				}
+				f := e.formulaNow(sheet, c.row, c.col)
+				if !strings.Contains(f, "[") {
+					continue
+				}
+				if now := formula.QualifyTable(f, t.name); now != f {
+					if err := e.rewriteFormula(sheet, c.row, c.col, now); err != nil {
+						return err
+					}
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// qualifyWritten is Editor.qualifyWritten.
+func (s *StreamEditor) qualifyWritten() {
+	for k, cells := range s.edits {
+		sh := s.wb.Sheet(k)
+		if sh == nil {
+			continue
+		}
+		for _, t := range s.tablesNow(sh.Name) {
+			for pos, c := range cells {
+				if strings.Contains(c.v.Formula, "[") && t.ref.Contains(pos[0], pos[1]) {
+					c.v.Formula = formula.QualifyTable(c.v.Formula, t.name)
+				}
+			}
+		}
+	}
+}
+
+// The streaming editor as one.
+
+func (s *StreamEditor) tablesOf(sheet string) []tableNow { return s.tablesNow(sheet) }
+func (s *StreamEditor) note(what string)                 { s.did = append(s.did, what) }
+
+func (s *StreamEditor) formulaNow(sheet string, row, col int) string {
+	return s.cellNow(sheet, row, col).Formula
+}
+
+func (s *StreamEditor) contentNow(sheet string, row, col int) bool {
+	c := s.cellNow(sheet, row, col)
+	return !c.IsEmpty()
+}
+
+func (s *StreamEditor) typedNow(sheet string, row, col int) (input.Value, bool) {
+	if c := s.edit(sheet, row, col); c != nil && c.fresh {
+		return c.v, true
+	}
+	return input.Value{}, false
+}
+
+// growAll is Editor.growAll; errUpgrade where a table takes in a column.
+func (s *StreamEditor) growAll() error {
+	for _, sh := range s.wb.Sheets {
+		if len(s.edits[strings.ToLower(sh.Name)]) == 0 {
+			continue
+		}
+		for _, t := range s.tablesNow(sh.Name) {
+			if typedBeside(s, sh.Name, t) > 0 {
+				return errUpgrade
+			}
+		}
+		err := growTables(s, sh.Name, func(body grid.Range, n int) error {
+			s.ExtendTable(sh.Name, body, n)
+			op := s.ops[len(s.ops)-1]
+			for k, cells := range s.edits {
+				home := k
+				if h := s.wb.Sheet(k); h != nil {
+					home = h.Name
+				}
+				for _, c := range cells {
+					if c.v.Formula != "" {
+						c.v.Formula = op.formula(c.v.Formula, home)
+					}
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}

@@ -62,6 +62,36 @@ type changeReport struct {
 	// side); the other features were.
 	RulesNotCompared int         `json:"rules_not_compared,omitempty"`
 	Lint             *changeLint `json:"lint,omitempty"`
+	// Did says what the command did by itself, as Excel would: an Excel
+	// table that took in a row typed below it, calculated columns filled.
+	Did []string `json:"as_excel,omitempty"`
+	// Formats are the new cells whose number format is not their column's,
+	// and the new rows that look like a header.
+	Formats *changeFormats `json:"formats,omitempty"`
+}
+
+type changeFormats struct {
+	Cells int `json:"cells,omitempty"`
+	// Unlike lists them, a run of a column at a time.
+	Unlike []unlikeCells `json:"unlike,omitempty"`
+	// HeaderRows are new rows that took the header's look, being right
+	// below it.
+	HeaderRows []headerRows `json:"header_rows,omitempty"`
+}
+
+// unlikeCells are new cells of a column showing the format Has, where the
+// column's shows Column.
+type unlikeCells struct {
+	Range  string `json:"range"`
+	Has    string `json:"format"`
+	Column string `json:"column_format"`
+	n      int
+}
+
+type headerRows struct {
+	Range  string `json:"range"`
+	Header string `json:"header"`
+	Fix    string `json:"fix"` // the command giving them the data's look
 }
 
 // MarshalJSON leaves the counts out of an undo's report.
@@ -191,11 +221,14 @@ type session struct {
 	written    map[cellPos]string // sheet as spelled
 	results    map[cellPos]*resultTrack
 	ops        []xlsx.LineOp
-	order      []string // sheet names, in order, for listing
+	order      []string                 // sheet names, in order, for listing
+	looks      map[cellPos]xlsx.NewLook // new cells unlike their column; col 0: a row like its header
+	did        []string
+	parts      int // the editing sessions taken in
 }
 
 func newSession(path string) *session {
-	return &session{path: path, written: map[cellPos]string{}, results: map[cellPos]*resultTrack{}}
+	return &session{path: path, written: map[cellPos]string{}, results: map[cellPos]*resultTrack{}, looks: map[cellPos]xlsx.NewLook{}}
 }
 
 // batchSession follows a batch (sheets do, sheets script) from the file as
@@ -261,6 +294,25 @@ func (s *session) effects(ef xlsx.Effects) {
 			}
 		}
 		s.written, s.results = written, results
+		looks := map[cellPos]xlsx.NewLook{}
+		for p, l := range s.looks {
+			q, name, ok := opMove(op, p, l.Sheet)
+			if l.Header && ok {
+				var head cellPos
+				head, _, ok = opMove(op, cellPos{p.sheet, l.From, 0}, l.Sheet)
+				l.From = head.row
+			}
+			if ok {
+				l.Sheet, l.Row, l.Col = name, q.row, q.col
+				looks[q] = l
+			}
+		}
+		s.looks = looks
+	}
+	s.parts++
+	s.did = append(s.did, ef.Did...)
+	for _, l := range ef.Looks {
+		s.looks[cellPos{strings.ToLower(l.Sheet), l.Row, l.Col}] = l
 	}
 	mine := map[cellPos]bool{}
 	for _, rc := range ef.Results {
@@ -320,6 +372,9 @@ func opMove(op xlsx.LineOp, p cellPos, sheet string) (cellPos, string, bool) {
 	case op.Rename != "":
 		p.sheet = strings.ToLower(op.Rename)
 		return p, op.Rename, true
+	}
+	if op.R2 > 0 && (p.row < op.R1 || p.row > op.R2) {
+		return p, sheet, true
 	}
 	at := &p.row
 	if op.Cols {
@@ -391,6 +446,9 @@ func (s *session) shiftRef(home, ref string) string {
 		case op.Rename != "":
 			sheet, renamed = op.Rename, true
 			continue
+		}
+		if op.R2 > 0 && (rg.R1 < op.R1 || rg.R2 > op.R2) {
+			continue // not wholly in the rows that moved
 		}
 		lo, hi, top := &rg.R1, &rg.R2, grid.MaxRows
 		if op.Cols {
@@ -539,8 +597,98 @@ func (s *session) report() *changeReport {
 	for _, w := range whyOrder {
 		r.UnknownList = append(r.UnknownList, *whys[w])
 	}
+	r.Did = s.did
+	r.Formats = s.formats(order)
 	s.compare(r)
 	return r
+}
+
+// formats groups what the session noted of new cells' looks.
+func (s *session) formats(order map[string]int) *changeFormats {
+	var looks []xlsx.NewLook
+	for _, l := range s.looks {
+		looks = append(looks, l)
+	}
+	if s.parts > 1 {
+		// A later step may have formatted them.
+		if now, err := xlsx.RecheckLooks(s.after, looks); err == nil {
+			looks = now
+		}
+	}
+	return groupLooks(looks, order, s.path)
+}
+
+// groupLooks lists looks a run of a column (or of rows) at a time: nil for
+// none.
+func groupLooks(looks []xlsx.NewLook, order map[string]int, path string) *changeFormats {
+	if len(looks) == 0 {
+		return nil
+	}
+	sort.Slice(looks, func(i, j int) bool {
+		a, b := looks[i], looks[j]
+		if a.Sheet != b.Sheet {
+			return order[strings.ToLower(a.Sheet)] < order[strings.ToLower(b.Sheet)]
+		}
+		if a.Col != b.Col {
+			return a.Col < b.Col
+		}
+		return a.Row < b.Row
+	})
+	out := &changeFormats{}
+	for i := 0; i < len(looks); {
+		a, j := looks[i], i+1
+		for j < len(looks) {
+			b := looks[j]
+			b.Row -= j - i
+			if b != a {
+				break
+			}
+			j++
+		}
+		if a.Header {
+			rows, below := lineRange(a.Sheet, a.Row, a.Row+j-i-1, false), a.Row+j-i
+			out.HeaderRows = append(out.HeaderRows, headerRows{rows, lineRange(a.Sheet, a.From, a.From, false),
+				fmt.Sprintf("sheets copy %s %s %s --format", shellQuote(path), shellQuote(fmt.Sprintf("%s!%d:%d", grid.QuoteSheet(a.Sheet), below, below)), shellQuote(rowsSpec(rows)))})
+		} else {
+			out.Cells += j - i
+			if len(out.Unlike) < changeListed {
+				out.Unlike = append(out.Unlike, unlikeCells{grid.FormatRef(a.Sheet, grid.Range{R1: a.Row, C1: a.Col, R2: a.Row + j - i - 1, C2: a.Col}), a.Has, a.Want, j - i})
+			}
+		}
+		i = j
+	}
+	out.HeaderRows = out.HeaderRows[:min(len(out.HeaderRows), changeListed)]
+	return out
+}
+
+// rowsSpec is a reference to one row as the commands read a range: 2:2.
+func rowsSpec(rows string) string {
+	sheet, row, _ := strings.Cut(rows[strings.LastIndex(rows, "!")+1:], ":")
+	if row == "" {
+		row = sheet
+	}
+	return rows[:strings.LastIndex(rows, "!")+1] + sheet + ":" + row
+}
+
+// printFormats prints them: one line for rows, one for cells.
+func (a *app) printFormats(f *changeFormats) {
+	if f == nil {
+		return
+	}
+	for _, h := range f.HeaderRows {
+		a.printf("formats: %s took the look of the header above it (%s), as in Excel; for the data's look: %s\n", h.Range, h.Header, h.Fix)
+	}
+	if f.Cells == 0 {
+		return
+	}
+	var parts []string
+	listed := 0
+	for _, u := range f.Unlike {
+		parts = append(parts, fmt.Sprintf("%s %s, column %s", u.Range, u.Has, u.Column))
+		listed += u.n
+	}
+	a.printf("formats: %s unlike %s: %s%s\n", plural(f.Cells, "new cell"), map[bool]string{true: "its column", false: "their column"}[f.Cells == 1],
+		strings.Join(parts, "; "), more(f.Cells, listed))
 }
 
 // compare reads the features lost and the lint off the file before and
@@ -781,6 +929,14 @@ func (a *app) printChange(r *changeReport) {
 	if r == nil {
 		return
 	}
+	for i, d := range r.Did {
+		if i == changeListed {
+			a.printf("as Excel does: %d more like these\n", len(r.Did)-i)
+			break
+		}
+		a.printf("%s\n", d)
+	}
+	a.printFormats(r.Formats)
 	head := "change: " + plural(r.Cells, "cell") + " written"
 	if r.ValuesOnly && !r.Uncounted {
 		a.printf("%s (a CSV file holds values only)\n", head)

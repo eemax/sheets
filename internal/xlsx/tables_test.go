@@ -63,11 +63,10 @@ func TestTablesFollowRows(t *testing.T) {
 	// What a table cannot do without is refused.
 	e, _ := OpenEditor(path, false)
 	for what, err := range map[string]error{
-		"header row":      e.DeleteRows("Sales", 1, 1),
-		"all data rows":   e.DeleteRows("Sales", 2, 5),
-		"column inside":   e.InsertCols("Sales", 2, 1),
-		"columns overlap": e.DeleteCols("Sales", 3, 4),
-		"clear":           e.Clear("Sales"),
+		"header row":    e.DeleteRows("Sales", 1, 1),
+		"all data rows": e.DeleteRows("Sales", 2, 5),
+		"every column":  e.DeleteCols("Sales", 1, 4),
+		"clear":         e.Clear("Sales"),
 	} {
 		if err == nil || !strings.Contains(err.Error(), "SalesT") {
 			t.Errorf("%s: err = %v", what, err)

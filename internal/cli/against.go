@@ -3692,7 +3692,45 @@ func (r *report) rewrites(old, home string) []string {
 // usual slip of a script that inserts rows without rewriting formulas).
 func (r *report) stale(old, home string) (string, bool) {
 	f, ok := r.replay(old, home, true)
-	return f, ok && folded(f) != folded(old)
+	return f, ok && folded(f) != folded(old) && !r.regrown(f, old, home)
+}
+
+// regrown tells whether a formula left as it was differs from what the lines
+// removed make of it (want) only in ranges over whole columns of an Excel
+// table that has as many rows again: a row typed right below the table was
+// taken in, and Excel grew what read all of the column.
+func (r *report) regrown(want, now, home string) bool {
+	a, b := formula.RefUses(want), formula.RefUses(now)
+	if len(a) != len(b) {
+		return false
+	}
+	grew := false
+	for i, u := range b {
+		if u.Range == a[i].Range {
+			continue
+		}
+		sheet := u.Sheet
+		if sheet == "" {
+			sheet = home
+		}
+		s := r.B.wb.Sheet(sheet)
+		if s == nil {
+			return false
+		}
+		in := false
+		for _, t := range s.Tables {
+			body := t.Range
+			body.R1++ // its header
+			body.R2 -= t.Totals
+			in = in || u.Range.R1 >= body.R1 && u.Range.R2 == body.R2 && u.Range.C1 >= body.C1 && u.Range.C2 <= body.C2 &&
+				a[i].Range.R1 == body.R1 && a[i].Range.R2 < body.R2 && a[i].Range.C1 == u.Range.C1 && a[i].Range.C2 == u.Range.C2
+		}
+		if !in {
+			return false
+		}
+		grew = true
+	}
+	return grew
 }
 
 // staleWhy says what moved what a stale formula reads: lines added or

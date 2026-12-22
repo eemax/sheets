@@ -9,11 +9,13 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/eemax/sheets/internal/xlsx"
+	"github.com/xuri/excelize/v2"
 )
 
 // What check --against gives as the cause of a value that moved: the cause
@@ -45,6 +47,23 @@ func edited(t *testing.T, src, dst string, cmds ...[]string) string {
 		t.Fatal(err)
 	}
 	for _, c := range cmds {
+		if c[0] == "program" {
+			// Set by another program: no Excel table takes the cell in.
+			f, err := excelize.OpenFile(dst)
+			if err != nil {
+				t.Fatal(err)
+			}
+			sheet, cell, _ := strings.Cut(c[1], "!")
+			n, _ := strconv.ParseFloat(c[2], 64)
+			if err := f.SetCellValue(sheet, cell, n); err != nil {
+				t.Fatal(err)
+			}
+			if err := f.Save(); err != nil {
+				t.Fatal(err)
+			}
+			f.Close()
+			continue
+		}
 		n := 1
 		switch c[0] {
 		case "rows", "cols", "sheet", "chart":
@@ -1122,7 +1141,7 @@ func TestAgainstCausesDeleteSetNeighbour(t *testing.T) {
 		}
 		for _, col := range []string{"B", "C", "D"} {
 			cell := fmt.Sprintf("Data!%s%d", col, c.row)
-			after := edited(t, before, filepath.Join(dir, "a.xlsx"), []string{"rows", "delete", fmt.Sprintf("Data!%d", c.row)}, []string{"set", cell, "77"})
+			after := edited(t, before, filepath.Join(dir, "a.xlsx"), []string{"rows", "delete", fmt.Sprintf("Data!%d", c.row)}, []string{"program", cell, "77"})
 			r, _ := against(t, after, before) // the exit code counts the file's own errors too
 			s := r.Summary
 			if s.Inputs != 1 || s.Formulas != 0 || s.Flagged != 0 || s.Unexplained != 0 || s.FeaturesLost != 0 {
@@ -1174,7 +1193,7 @@ func TestAgainstCausesDeleteSetLast(t *testing.T) {
 			for _, col := range []string{"B", "C", "D"} {
 				cell := fmt.Sprintf("Data!%s%d", col, run.first)
 				name := c.file + ": delete Data!" + run.rows + ", set " + cell
-				after := edited(t, before, filepath.Join(dir, "a.xlsx"), []string{"rows", "delete", "Data!" + run.rows}, []string{"set", cell, "77"})
+				after := edited(t, before, filepath.Join(dir, "a.xlsx"), []string{"rows", "delete", "Data!" + run.rows}, []string{"program", cell, "77"})
 				r, _ := against(t, after, before) // the exit code counts the file's own errors too
 				s := r.Summary
 				if s.Inputs != 1 || s.Formulas != 0 || s.Flagged != 0 || s.Unexplained != 0 || s.FeaturesLost != 0 {

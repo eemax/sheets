@@ -132,7 +132,7 @@ func bare(w string) string {
 // format stores: future functions get their _xlfn. prefix and LET/LAMBDA
 // parameter names their _xlpm. prefix. Already-prefixed text is kept.
 func ToFile(f string) string {
-	f = spillRefsToFile(f)
+	f = thisRowToFile(spillRefsToFile(f))
 	ts := lex(f)
 	params := lambdaParams(ts)
 	changed := false

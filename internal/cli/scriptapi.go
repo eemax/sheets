@@ -1114,6 +1114,70 @@ func (t *jsTable) DeleteRowsAt(index, count int) {
 	t.s.done = append(t.s.done, fmt.Sprintf("%s deleted from %s", plural(count, "row"), t.name))
 }
 
+// AddColumn adds a column at index (-1 or omitted: the end). values are its
+// cells: with its header first, or its data alone when name gives that.
+func (t *jsTable) AddColumn(index goja.Value, values goja.Value, name goja.Value) *jsTableColumn {
+	given := func(v goja.Value) bool { return v != nil && !goja.IsUndefined(v) && !goja.IsNull(v) }
+	if !t.excel {
+		t.s.fail("addColumn: %s is a plain range, not an Excel table; insert the sheet's column (getRange(\"C:C\").insert(\"Right\"))", t.name)
+	}
+	cols := t.columns()
+	at, before := len(cols), ""
+	if given(index) && index.ToInteger() != -1 {
+		if at = int(index.ToInteger()); at < 0 || at > len(cols) {
+			t.s.fail("addColumn at %d: the table has %d columns", at, len(cols))
+		}
+	}
+	if at < len(cols) {
+		before = cols[at].name
+	}
+	var cells []goja.Value
+	if given(values) {
+		obj, ok := values.(*goja.Object)
+		if !ok || obj.ClassName() != "Array" {
+			t.s.fail("addColumn: values is an array, one value per row")
+		}
+		cells = t.part("#All").list(obj)
+	}
+	header, rows := "", t.GetRowCount()
+	if given(name) {
+		header = name.String()
+	}
+	if len(cells) == rows+1 {
+		if header == "" {
+			header = cells[0].String()
+		}
+		cells = cells[1:]
+	}
+	if len(cells) > 0 && len(cells) != rows {
+		t.s.fail("addColumn: %d values; the table has %d rows (and a header first, unless name gives it)", len(cells), rows)
+	}
+	if header == "" {
+		header = fmt.Sprintf("Column%d", at+1)
+	}
+	// One formula in every row makes a calculated column.
+	text := ""
+	for i, c := range cells {
+		v, _ := t.s.input(c)
+		if v.Formula == "" || i > 0 && c.String() != cells[0].String() || !strings.Contains(v.Formula, "[") {
+			text = ""
+			break
+		}
+		text = v.Formula
+	}
+	done, err := addTableColumn(t.s.editor(), t.name, header, before, text)
+	t.s.must(err)
+	t.s.done = append(t.s.done, done)
+	col := &jsTableColumn{t, at, header}
+	if text == "" {
+		body := col.GetRangeBetweenHeaderAndTotal()
+		for i, c := range cells {
+			body.GetCell(i, 0).SetValue(c)
+		}
+	}
+	return col
+}
+
 type jsTableColumn struct {
 	t     *jsTable
 	index int
@@ -1123,6 +1187,17 @@ type jsTableColumn struct {
 func (c *jsTableColumn) ToJSON() string  { return c.name }
 func (c *jsTableColumn) GetName() string { return c.name }
 func (c *jsTableColumn) GetIndex() int   { return c.index }
+
+// Delete removes the column from its table, as cols delete does.
+func (c *jsTableColumn) Delete() {
+	if !c.t.excel {
+		c.t.s.fail("delete: %s is a plain range, not an Excel table; delete the sheet's column (getRange().getEntireColumn().delete(\"Left\"))", c.t.name)
+	}
+	done, _, err := deleteTableColumn(c.t.s.editor(), c.t.name, c.name)
+	c.t.s.must(err)
+	c.t.s.done = append(c.t.s.done, done)
+}
+
 func (c *jsTableColumn) column(r *jsRange) *jsRange {
 	return r.sub(grid.Range{R1: r.r.R1, C1: r.r.C1 + c.index, R2: r.r.R2, C2: r.r.C1 + c.index})
 }

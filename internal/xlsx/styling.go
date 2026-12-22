@@ -731,6 +731,9 @@ func describeStyle(s *excelize.Style, defaultFont string) []string {
 		if len(c) > 6 {
 			c = c[len(c)-6:]
 		}
+		if c == "" {
+			c = "000000" // a line without a colour: Excel's automatic one
+		}
 		return "#" + c
 	}
 	if f := s.Font; f != nil {

@@ -21,7 +21,13 @@ func (e *Editor) InsertRows(sheet string, at, n int) error {
 	if err := e.cutsArray(sheet, false, at, at-1); err != nil {
 		return err
 	}
-	err := e.relines(sheet, false,
+	ins := lineInsert{at: at, n: n}
+	for _, t := range e.tablesOn(sheet) {
+		if t.headers > 0 && at == t.ref.R1+t.headers {
+			ins.top, ins.c1, ins.c2 = true, t.ref.C1, t.ref.C2
+		}
+	}
+	err := e.relines(sheet, false, &ins,
 		func(f, home string) string { return formula.InsertLines(f, home, sheet, false, at, n) },
 		func(rg grid.Range) bool { return rg.R1 < at && at <= rg.R2 },
 		func(r, c int) (int, int, bool) {
@@ -47,7 +53,10 @@ func (e *Editor) InsertRows(sheet string, at, n int) error {
 		return r
 	})
 	e.recordOp(LineOp{Sheet: sheet, At: at, N: n})
-	return nil
+	if err := e.lookRows(sheet, at-1, at, n, 0, 0); err != nil {
+		return err
+	}
+	return fillCalculated(e, sheet, at, n)
 }
 
 // DeleteRows deletes rows from..to (inclusive).
@@ -83,13 +92,14 @@ func (e *Editor) DeleteRows(sheet string, from, to int) error {
 
 // InsertCols inserts n empty columns before column at.
 func (e *Editor) InsertCols(sheet string, at, n int) error {
-	if err := e.checkTableCols(sheet, at, at, true); err != nil {
+	tables, err := e.tablesAcross(sheet, at, at, true)
+	if err != nil {
 		return err
 	}
 	if err := e.cutsArray(sheet, true, at, at-1); err != nil {
 		return err
 	}
-	err := e.relines(sheet, true,
+	err = e.relines(sheet, true, &lineInsert{cols: true, at: at, n: n},
 		func(f, home string) string { return formula.InsertLines(f, home, sheet, true, at, n) },
 		func(rg grid.Range) bool { return rg.C1 < at && at <= rg.C2 },
 		func(r, c int) (int, int, bool) {
@@ -115,16 +125,25 @@ func (e *Editor) InsertCols(sheet string, at, n int) error {
 		return r
 	})
 	e.recordOp(LineOp{Sheet: sheet, Cols: true, At: at, N: n})
-	return nil
+	if err := e.tableLines(sheet, at, n, tables); err != nil {
+		return err
+	}
+	return e.lookCols(sheet, at, n)
 }
 
 // DeleteCols deletes columns from..to (inclusive).
 func (e *Editor) DeleteCols(sheet string, from, to int) error {
-	if err := e.checkTableCols(sheet, from, to, false); err != nil {
+	tables, err := e.tablesAcross(sheet, from, to, false)
+	if err != nil {
 		return err
 	}
 	if err := e.cutsArray(sheet, true, from, to); err != nil {
 		return err
+	}
+	for _, t := range tables {
+		if err := e.dropColumnRefs(t, max(from, t.ref.C1)-t.ref.C1, min(to, t.ref.C2)-t.ref.C1); err != nil {
+			return err
+		}
 	}
 	if err := e.deleteLines(sheet, true, from, to); err != nil {
 		return err
@@ -145,7 +164,7 @@ func (e *Editor) DeleteCols(sheet string, from, to int) error {
 		return r
 	})
 	e.recordOp(LineOp{Sheet: sheet, Cols: true, At: from, N: -n})
-	return nil
+	return e.tableLines(sheet, from, -n, tables)
 }
 
 // movePanes keeps frozen rows and columns frozen across lines from..to
@@ -203,7 +222,7 @@ func splitAfter(split, from, to int, insert bool) int {
 // deleteLines removes rows or columns from..to.
 func (e *Editor) deleteLines(target string, cols bool, from, to int) error {
 	n := to - from + 1
-	return e.relines(target, cols,
+	return e.relines(target, cols, nil,
 		func(f, home string) string { return formula.DeleteLines(f, home, target, cols, from, to) },
 		func(rg grid.Range) bool {
 			if cols {
@@ -254,7 +273,7 @@ func (e *Editor) deleteLines(target string, cols bool, from, to int) error {
 // hit tells whether a range on the target sheet takes in, or spans, the
 // lines that come or go: the result of a formula reading such a range can
 // change, and is recomputed when saving.
-func (e *Editor) relines(target string, cols bool, rewrite func(f, home string) string, hit func(grid.Range) bool, move func(r, c int) (int, int, bool), op func() error) error {
+func (e *Editor) relines(target string, cols bool, ins *lineInsert, rewrite func(f, home string) string, hit func(grid.Range) bool, move func(r, c int) (int, int, bool), op func() error) error {
 	rs := e.resolver()
 	spills := map[string]map[[2]int]grid.Range{}
 	for sheet, lay := range e.layouts {
@@ -383,7 +402,7 @@ func (e *Editor) relines(target string, cols bool, rewrite func(f, home string) 
 		if !strings.EqualFold(home, target) {
 			return stay(func(f string) string { return rewrite(f, home) })
 		}
-		return lineEdit{
+		le := lineEdit{
 			place: func(r grid.Range) (grid.Range, bool) {
 				text := rewrite(r.String(), target)
 				if strings.Contains(text, "#REF!") {
@@ -407,6 +426,10 @@ func (e *Editor) relines(target string, cols bool, rewrite func(f, home string) 
 			},
 			rewrite: func(f string) string { return rewrite(f, target) },
 		}
+		if ins != nil {
+			le = ins.into(le)
+		}
+		return le
 	}
 	for name, h := range held {
 		// Their formulas name sheets as excelize holds them, renamed when
@@ -444,8 +467,19 @@ func (e *Editor) relines(target string, cols bool, rewrite func(f, home string) 
 			}
 			continue
 		}
+		was := n.RefersTo
 		if recs, _ := recordsOf([]excelize.DefinedName{n}, func(string) bool { return true }); len(recs) == 1 {
 			switch rec := recs[0]; {
+			case ins != nil && strings.EqualFold(rec.Sheet, target) && (rec.Kind == "style" || rec.Kind == "cond"):
+				if rec.Kind == "cond" {
+					rec.Args = condFormulas(rec.Args, func(f string) string { return rewrite(f, rec.Sheet) })
+				}
+				ref, args := ins.record(rec, was, rewrite(was, ""))
+				n.RefersTo, n.Comment = ref, Record{Kind: rec.Kind, Args: args}.Text()
+				if err := e.f.SetDefinedName(&n); err != nil {
+					return err
+				}
+				continue
 			case rec.Kind == "cond":
 				// The formulas of a recorded rule follow as the rule's do.
 				n.Comment = Record{Kind: rec.Kind, Args: condFormulas(rec.Args, func(f string) string { return rewrite(f, rec.Sheet) })}.Text()
@@ -486,6 +520,7 @@ func (e *Editor) relines(target string, cols bool, rewrite func(f, home string) 
 		k.row, k.col = r, c
 		return k, ok
 	})
+	e.moveLooks(target, cols, move)
 	e.structural = true
 	e.edits++
 	e.forgetPositions()
@@ -756,10 +791,13 @@ func (e *Editor) place(name, before, after string) error {
 		list := e.f.GetSheetList()
 		i := indexOf(list, target)
 		if i == len(list)-1 {
-			// MoveSheet places before its target: move the last sheet
-			// before ours instead.
+			// MoveSheet places before its target: ours goes before the
+			// last sheet, and that one before ours.
 			if list[i] == name {
 				return nil
+			}
+			if err := e.f.MoveSheet(name, list[i]); err != nil {
+				return err
 			}
 			return e.f.MoveSheet(list[i], name)
 		}
