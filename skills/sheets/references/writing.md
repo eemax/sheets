@@ -43,10 +43,16 @@
   range whose last three rows (or four of five) look alike. Typed below a
   plain range they get side borders at most, and a total its column's number
   format alone. Where that is not as Excel does it, the output says so
-  (`unlike Excel: Data!C7 left empty, where typing fills down =B{r}*2`). A format your value carries gives
-  way to its column's of the same kind (`2026-07-01` where dates show
-  `dd/mm/yyyy`) and wins over another kind (`5%` among amounts). An Excel table takes in a row typed right below it,
+  (`unlike Excel: Data!C7 left empty, where typing fills down =B{r}*2`). An Excel table takes in a row typed right below it,
   and a header typed right of it.
+- **A typed value keeps a format someone chose** (`0.00`, `dd/mm/yyyy`, any
+  custom code), as in Excel. `0%`, `h:mm`, `mmm-yy`, scientific, fraction and
+  accounting formats give way to another kind of value. Where the kept format
+  hides what you typed, a line says what it shows (`46204.00` for a date) and
+  gives the command that shows it. In a cell formatted as text (`@`), what you
+  type is text.
+- **Rows folded away:** a line says when an edit wrote to a row nobody sees
+  (`folded away: B2 is in the folded Sales!2:3`), with the command that opens it.
 - `--clear` empties the sheet first.
 - In formulas, `{r}` stands for the row the value lands on. `=C{r}*D{r}`
   written to row 7 becomes `=C7*D7`. This is the notation `peek` prints,

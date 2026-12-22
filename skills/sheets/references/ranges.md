@@ -10,7 +10,8 @@
     sheets replace book.xlsx 'N/A' '' Sales --exact  # empties those cells
 
 - These behave as in Excel. `copy` shifts relative references (A2 becomes
-  A12 ten rows down); `--values` pastes results: a cell without a number
+  A12 ten rows down), and one naming a table keeps naming it (`[@Units]` off the
+  table's rows is `#VALUE!`). A whole Excel table copied is a table of its own; `--values` pastes results: a cell without a number
   format takes the source's (a date stays a date), one with a format keeps
   it, as with Paste Values.
   `move` keeps moved formulas reading the same cells, and formulas, names

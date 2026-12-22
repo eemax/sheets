@@ -1,6 +1,9 @@
 package xlsx
 
 import (
+	"archive/zip"
+	"bytes"
+	"os"
 	"regexp"
 	"strings"
 	"testing"
@@ -180,5 +183,82 @@ func TestReferencesThroughTables(t *testing.T) {
 	e, _ := OpenEditor(path, false)
 	if refs := strings.Join(e.References("Sales"), ", "); refs != "Report!A1, Report!B1" {
 		t.Errorf("references = %s", refs)
+	}
+}
+
+// A pivot table that reads a table by its name follows a rename, and is told
+// of when the table goes.
+func TestPivotOfATable(t *testing.T) {
+	book := func() string {
+		path := fixture(t, "tables.xlsx")
+		rewriteParts(t, path, func(name string, b []byte) []byte {
+			if name == "xl/workbook.xml.rels" || name == "xl/_rels/workbook.xml.rels" {
+				return []byte(strings.Replace(string(b), "</Relationships>", `<Relationship Id="rId99" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/pivotCacheDefinition" Target="pivotCache/pivotCacheDefinition1.xml"/></Relationships>`, 1))
+			}
+			return b
+		})
+		addPart(t, path, "xl/pivotCache/pivotCacheDefinition1.xml", `<pivotCacheDefinition xmlns="x"><cacheSource type="worksheet"><worksheetSource name="`+firstTable(t, path)+`"/></cacheSource></pivotCacheDefinition>`)
+		return path
+	}
+	path := book()
+	name := firstTable(t, path)
+	edit(t, path, func(e *Editor) error { _, err := e.RenameTable(name, "Orders"); return err })
+	if x := sheetXML(t, path, "xl/pivotCache/pivotCacheDefinition1.xml"); !strings.Contains(x, `name="Orders"`) {
+		t.Errorf("renamed, the pivot table reads %s", x)
+	}
+	path = book()
+	edit(t, path, func(e *Editor) error {
+		res, err := e.RemoveTable(name)
+		if notes := strings.Join(res.Notes, "\n"); !strings.Contains(notes, "a pivot table read from "+name) {
+			t.Errorf("removed: %q", notes)
+		}
+		return err
+	})
+}
+
+func firstTable(t *testing.T, path string) string {
+	t.Helper()
+	wb, err := Read(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range wb.Sheets {
+		for _, tb := range s.Tables {
+			return tb.Name
+		}
+	}
+	t.Fatal("no table")
+	return ""
+}
+
+func addPart(t *testing.T, path, name, text string) {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	zw := zip.NewWriter(&out)
+	for _, zf := range zr.File {
+		if err := zw.Copy(zf); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w, err := zw.Create(name)
+	if err == nil {
+		_, err = w.Write([]byte(text))
+	}
+	if err == nil {
+		err = zw.Close()
+	}
+	if err == nil {
+		err = os.WriteFile(path, out.Bytes(), 0o644)
+	}
+	if err != nil {
+		t.Fatal(err)
 	}
 }

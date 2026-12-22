@@ -12,8 +12,9 @@
 - Two-row headers (Q1 over Units and Revenue, Q2 over Units and Revenue)
   name columns `Q1 / Units`, `Q1 / Revenue`, ...; `peek` says
   `header rows 2-3`. Use those names in `--as`, `query` and `--append`.
-- `info` and `peek` flag hidden rows and columns (`hidden rows 5:9`). Their
-  cells are still read and counted; a filter in Excel may be hiding them.
+- `info`, `peek` and `read` flag hidden rows and columns (`hidden rows 5:9`)
+  and groups (`grouped rows 5:9 (folded)`). Their cells are still read and
+  counted; a filter in Excel may be hiding them.
 - In `peek`, formulas are shown once per column as a pattern, with `{r}` for
   the current row: `=D{r}-E{r}` means every row computes D minus E. A column
   listing several patterns has inconsistent formulas, which is worth checking.
@@ -45,7 +46,9 @@
   in other languages, so a formula computing with it is left to Excel.
   So is `TEXT` with month or day names (`mmmm`, `ddd`), `AM/PM`, a locale
   tag other than `[$-409]`, or another language's codes (`ÅÅÅÅ`), and a
-  criterion holding a date as text (`"<1/2/2020"`). Write numbers and ISO
+  criterion holding a date as text (`"<1/2/2020"`). A code kept as text (`2.3`,
+  `1.10`) works as a criterion; keep such a column all text, as `2.30` against
+  `2.3`, or against a number, depends on the language. Write numbers and ISO
   dates as values, and the calculator computes. Nor is a result that
   hangs on how Windows and the Mac order text, where they differ: which
   of `co-op` and `coop` sorts first (`e-mail` before `fax` is known).

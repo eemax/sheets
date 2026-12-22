@@ -19,8 +19,9 @@ command.
 - Two-row headers (Q1 over Units and Revenue, Q2 over Units and Revenue)
   name columns `Q1 / Units`, `Q1 / Revenue`, ...; `peek` says
   `header rows 2-3`. Use those names in `--as`, `query` and `--append`.
-- `info` and `peek` flag hidden rows and columns (`hidden rows 5:9`). Their
-  cells are still read and counted; a filter in Excel may be hiding them.
+- `info`, `peek` and `read` flag hidden rows and columns (`hidden rows 5:9`)
+  and groups (`grouped rows 5:9 (folded)`). Their cells are still read and
+  counted; a filter in Excel may be hiding them.
 - In `peek`, formulas are shown once per column as a pattern, with `{r}` for
   the current row: `=D{r}-E{r}` means every row computes D minus E. A column
   listing several patterns has inconsistent formulas, which is worth checking.
@@ -52,7 +53,9 @@ command.
   in other languages, so a formula computing with it is left to Excel.
   So is `TEXT` with month or day names (`mmmm`, `ddd`), `AM/PM`, a locale
   tag other than `[$-409]`, or another language's codes (`ÅÅÅÅ`), and a
-  criterion holding a date as text (`"<1/2/2020"`). Write numbers and ISO
+  criterion holding a date as text (`"<1/2/2020"`). A code kept as text (`2.3`,
+  `1.10`) works as a criterion; keep such a column all text, as `2.30` against
+  `2.3`, or against a number, depends on the language. Write numbers and ISO
   dates as values, and the calculator computes. Nor is a result that
   hangs on how Windows and the Mac order text, where they differ: which
   of `co-op` and `coop` sorts first (`e-mail` before `fax` is known).
@@ -156,10 +159,16 @@ naming a table that does not exist is refused.
   range whose last three rows (or four of five) look alike. Typed below a
   plain range they get side borders at most, and a total its column's number
   format alone. Where that is not as Excel does it, the output says so
-  (`unlike Excel: Data!C7 left empty, where typing fills down =B{r}*2`). A format your value carries gives
-  way to its column's of the same kind (`2026-07-01` where dates show
-  `dd/mm/yyyy`) and wins over another kind (`5%` among amounts). An Excel table takes in a row typed right below it,
+  (`unlike Excel: Data!C7 left empty, where typing fills down =B{r}*2`). An Excel table takes in a row typed right below it,
   and a header typed right of it.
+- **A typed value keeps a format someone chose** (`0.00`, `dd/mm/yyyy`, any
+  custom code), as in Excel. `0%`, `h:mm`, `mmm-yy`, scientific, fraction and
+  accounting formats give way to another kind of value. Where the kept format
+  hides what you typed, a line says what it shows (`46204.00` for a date) and
+  gives the command that shows it. In a cell formatted as text (`@`), what you
+  type is text.
+- **Rows folded away:** a line says when an edit wrote to a row nobody sees
+  (`folded away: B2 is in the folded Sales!2:3`), with the command that opens it.
 - `--clear` empties the sheet first.
 - In formulas, `{r}` stands for the row the value lands on. `=C{r}*D{r}`
   written to row 7 becomes `=C7*D7`. This is the notation `peek` prints,
@@ -312,21 +321,52 @@ naming a table that does not exist is refused.
   `getRangeBetweenHeaderAndTotal`, `getColumns`, `getColumnByName`,
   `addRows` (at the end, as `write --append`: above the total row,
   formula columns filled), `deleteRowsAt`, `getSort`; on an Excel table
-  also `addColumn` and a column's `delete`. Names: `addNamedItem`,
+  also `addColumn`, a column's `delete`, `setName`, `resize`,
+  `setShowTotals`, `setPredefinedTableStyle` and `convertToRange`; a sheet has
+  `addTable(range, hasHeaders)`, a range `group`, `ungroup`,
+  `hideGroupDetails` and `showGroupDetails`. Names: `addNamedItem`,
   `getNamedItem(s)`, a name's `setFormula` and `delete`.
-- Not there: creating Excel tables, charts, conditional formats and
+- Not there: charts, conditional formats and
   validation (use `chart add`, `cond`, `validate` after the script), and
   filtering rows by criteria. Positions count from 0, as in Office Scripts.
 - No files or network; `--timeout` (default 1m) stops a runaway loop.
 
+## Excel tables
+
+    sheets table add book.xlsx 'Data!A1:E40' --name Sales --total
+    sheets table resize book.xlsx Sales A1:F60    # the header stays where it is
+    sheets table total book.xlsx Sales Units=average Net=sum   # --off takes it away
+    sheets table rename book.xlsx Sales Orders    # formulas naming it follow
+    sheets table style book.xlsx Sales medium9    # or none
+    sheets table remove book.xlsx Sales           # a range again: its cells stay
+
+- An Excel table (Insert › Table) has a name for formulas (`=SUM(Sales[Net])`),
+  grows with what is typed below it, and fills its formula columns down. `fmt`
+  gives a range the house style instead; make a table when asked for one, or
+  when formulas are to read it by name.
+- `table add` takes a range, or a sheet or one cell for the whole block. The
+  first row is the header; `--no-header` puts one in. Header cells become text,
+  each its own (`Column1`, `Price2`), and the output names what it changed.
+  Merged cells in the range are unmerged, as in Excel, and each is named.
+- Refused, as in Excel, with the reason: a range over part of another table, a
+  name that is taken or could be a cell (`T1`), a table with no data row left.
+- `table resize`: new rows get the formula columns' formulas, and what named a
+  column left out becomes `#REF!`, which the output lists. A total row is part
+  of the range.
+- `table remove` keeps values, results and look: formulas that named the table
+  read its cells (`=SUM(Data!$E$2:$E$40)`), and rows its filter hid show.
+- Columns are added and removed with `cols insert` and `cols delete` (below).
+
 ## Rows, columns and sheets
 
     sheets rows insert book.xlsx Sales!5 -n 3     # three empty rows before row 5
+    sheets rows insert book.xlsx Sales!5:7        # the same
     sheets rows delete book.xlsx Sales!5:9
     sheets cols insert book.xlsx Sales!C
     sheets cols delete book.xlsx Sales!C:D
     sheets cols insert book.xlsx 'Sales[Net]' '=[@Price]*(1-[@Discount])' --before Margin
     sheets cols delete book.xlsx 'Sales[Net]'     # a column of an Excel table
+    sheets rows group book.xlsx Sales!5:9 --fold  # also: ungroup, fold, unfold; and cols
     sheets sheet add book.xlsx Notes --after Sales
     sheets sheet rename book.xlsx Sales 'Sales 2026'
     sheets sheet copy book.xlsx Sales Backup
@@ -345,6 +385,12 @@ naming a table that does not exist is refused.
   cells too. Deleting an Excel table's header row or all of its data rows
   is refused with the reason. Deleting its totals row leaves a table
   without one.
+- **Groups** (Data › Group): `rows group` puts rows one level deeper (seven at
+  most), `--fold` hides them, `rows fold` and `rows unfold` close and open them.
+  The row that sums a group up is the one below it; `--summary above` sets that
+  for the sheet. Rows put in take the level of the row above and show; rows
+  copied or moved whole bring theirs along. Totals by `SUBTOTAL(109, …)`, as in
+  a table's total row, leave folded rows out, as in Excel.
 - Inserted rows take the look of the row above, inserted columns that of
   the column left, as in Excel; so a row inserted just below a header
   looks like the header, and the output says so, with the command that
@@ -357,7 +403,9 @@ naming a table that does not exist is refused.
   column the table lacks. `Sales!C` moves the whole sheet's columns, and
   the table takes the new one as `Column1`.
 - Renaming a sheet updates every reference to it, including in charts.
-- `sheet copy` does not copy the sheet's own names, and says which.
+- `sheet copy` does not copy the sheet's own names, and says which. Its Excel
+  tables come along under new names, as in Excel (`Sales3`), and the copy's
+  formulas read them.
 - `sheet delete` refuses while formulas elsewhere still refer to the sheet,
   and lists them. `--force` deletes anyway; those references become #REF!.
 - `sheets name book.xlsx Rates!B2 Tax_Rate` names a cell or range, for
@@ -371,7 +419,7 @@ naming a table that does not exist is refused.
   `Column1`. Formulas naming the old column (`Sales[Units]`, `[@Units]`)
   are rewritten to the new name, as Excel does.
 - `write --clear` and `query --into` refuse a sheet holding an Excel
-  table.
+  table (`table remove` first).
 
 ## Moving data: clear, copy, move, sort, replace
 
@@ -385,7 +433,8 @@ naming a table that does not exist is refused.
     sheets replace book.xlsx 'N/A' '' Sales --exact  # empties those cells
 
 - These behave as in Excel. `copy` shifts relative references (A2 becomes
-  A12 ten rows down); `--values` pastes results: a cell without a number
+  A12 ten rows down), and one naming a table keeps naming it (`[@Units]` off the
+  table's rows is `#VALUE!`). A whole Excel table copied is a table of its own; `--values` pastes results: a cell without a number
   format takes the source's (a date stays a date), one with a format keeps
   it, as with Paste Values.
   `move` keeps moved formulas reading the same cells, and formulas, names
@@ -794,8 +843,9 @@ TYPE is one of integer, decimal, currency[:symbol], percent, date,
 datetime, time or text. The choice is saved in the file's number formats,
 so later runs keep it.
 
-Excel tables (Insert › Table) keep their own table style. `fmt` only sets
-their number formats and column widths, and says so in a note.
+Excel tables (Insert › Table) keep their own table style (`sheets table style`
+changes it). `fmt` only sets their number formats and column widths, and says so
+in a note.
 
 Two-row headers are styled as one header: the group labels (Q1, Q2) are
 centred across the columns they group.

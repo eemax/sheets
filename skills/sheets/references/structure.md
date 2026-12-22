@@ -1,11 +1,13 @@
 # Rows, columns and sheets
 
     sheets rows insert book.xlsx Sales!5 -n 3     # three empty rows before row 5
+    sheets rows insert book.xlsx Sales!5:7        # the same
     sheets rows delete book.xlsx Sales!5:9
     sheets cols insert book.xlsx Sales!C
     sheets cols delete book.xlsx Sales!C:D
     sheets cols insert book.xlsx 'Sales[Net]' '=[@Price]*(1-[@Discount])' --before Margin
     sheets cols delete book.xlsx 'Sales[Net]'     # a column of an Excel table
+    sheets rows group book.xlsx Sales!5:9 --fold  # also: ungroup, fold, unfold; and cols
     sheets sheet add book.xlsx Notes --after Sales
     sheets sheet rename book.xlsx Sales 'Sales 2026'
     sheets sheet copy book.xlsx Sales Backup
@@ -24,6 +26,12 @@
   cells too. Deleting an Excel table's header row or all of its data rows
   is refused with the reason. Deleting its totals row leaves a table
   without one.
+- **Groups** (Data › Group): `rows group` puts rows one level deeper (seven at
+  most), `--fold` hides them, `rows fold` and `rows unfold` close and open them.
+  The row that sums a group up is the one below it; `--summary above` sets that
+  for the sheet. Rows put in take the level of the row above and show; rows
+  copied or moved whole bring theirs along. Totals by `SUBTOTAL(109, …)`, as in
+  a table's total row, leave folded rows out, as in Excel.
 - Inserted rows take the look of the row above, inserted columns that of
   the column left, as in Excel; so a row inserted just below a header
   looks like the header, and the output says so, with the command that
@@ -36,7 +44,9 @@
   column the table lacks. `Sales!C` moves the whole sheet's columns, and
   the table takes the new one as `Column1`.
 - Renaming a sheet updates every reference to it, including in charts.
-- `sheet copy` does not copy the sheet's own names, and says which.
+- `sheet copy` does not copy the sheet's own names, and says which. Its Excel
+  tables come along under new names, as in Excel (`Sales3`), and the copy's
+  formulas read them.
 - `sheet delete` refuses while formulas elsewhere still refer to the sheet,
   and lists them. `--force` deletes anyway; those references become #REF!.
 - `sheets name book.xlsx Rates!B2 Tax_Rate` names a cell or range, for
@@ -50,4 +60,4 @@
   `Column1`. Formulas naming the old column (`Sales[Units]`, `[@Units]`)
   are rewritten to the new name, as Excel does.
 - `write --clear` and `query --into` refuse a sheet holding an Excel
-  table.
+  table (`table remove` first).

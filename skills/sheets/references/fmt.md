@@ -23,8 +23,9 @@ TYPE is one of integer, decimal, currency[:symbol], percent, date,
 datetime, time or text. The choice is saved in the file's number formats,
 so later runs keep it.
 
-Excel tables (Insert › Table) keep their own table style. `fmt` only sets
-their number formats and column widths, and says so in a note.
+Excel tables (Insert › Table) keep their own table style (`sheets table style`
+changes it). `fmt` only sets their number formats and column widths, and says so
+in a note.
 
 Two-row headers are styled as one header: the group labels (Q1, Q2) are
 centred across the columns they group.

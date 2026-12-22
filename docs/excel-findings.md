@@ -4,7 +4,7 @@ Measured on 2026-12-22 with the Excel oracle ([excel-oracle.md](excel-oracle.md)
 says how to run it again). This page lists every difference found, by harm,
 with a formula or a command that shows it and a package that would fix it.
 The tests hold sheets to Excel's answers, with today's differences listed by
-the names on this page. **Fixed the same day:** eight of the edit bugs (part 2),
+the names on this page. **Fixed the same day:** the edit bugs (part 2),
 everything known that made Excel call a file corrupt (part 1), and the formulas
 (part 3): of 42 causes, two stay, both on purpose.
 
@@ -16,7 +16,7 @@ everything known that made Excel call a file corrupt (part 1), and the formulas
 | **400 SpreadsheetBench workbooks**, 41,269 formulas | the web | 40,772 (98.8%; one of them close) | 390 (0.9%) | **6**, in one workbook, where desktop Excel agrees with sheets |
 | the same, before the engine run | | 40,047 (97.0%) | 1,097 (2.7%) | 24: 18 from one cause, `blank-in-arrays`, and those 6 |
 | **31 files of the check pack** | desktop, and the web | every formula Excel computed, but one unknown | 1 | 2 files Excel called corrupt, which it opens now |
-| **14 known edit bugs** | desktop | – | – | **13 are bugs, 1 is not**; 8 of the 13 are fixed |
+| **14 known edit bugs** | desktop | – | – | **13 are bugs, 1 is not**; all 13 are fixed |
 
 (The corpus's other 101 formulas read the clock or random numbers.) The listed
 formulas are chosen to be hard: limits, blanks, errors, odd arguments. The
@@ -124,13 +124,13 @@ result, so it is what a fix should give.
 | **sort-editors** | sort beside a formula with no stored result | the formula is computed | **fixed**; the full editor left it without one |
 | **map-order** | paste over a dynamic array and its results | every cell pasted is there | **fixed**; cells went missing at random |
 | map-order-meet | two arrays whose results meet | the later one is `#SPILL!`, alone | **fixed**. Which is later: the one entered later, wherever it stands |
-| **script-legacy-dynamic** | a script deletes and inserts a column beside a Ctrl+Shift+Enter array | it stays a legacy array | becomes a dynamic array, both editors |
-| **table-header-control** | type U+0001 into a table's header | U+FFFD in its place, in the cell, the table and the formulas (in a plain cell Excel keeps U+0001) | **fixed**: a file Excel opens, where it was corrupt. sheets keeps U+0001, and Excel keeps it when it opens the file: harmless |
+| **script-legacy-dynamic** | a script deletes and inserts a column beside a Ctrl+Shift+Enter array | it stays a legacy array | **fixed**, in both editors; it became a dynamic array |
+| **table-header-control** | type U+0001 into a table's header | U+FFFD in its place, in the cell, the table and the formulas (in a plain cell Excel keeps U+0001) | **fixed**: U+FFFD, as Excel has it; it was a corrupt file, then a kept U+0001 |
 | **spill-overwrites** | type text, or a formula, into a dynamic array's results | what was typed stays; the array shows `#SPILL!` and clears its other cells | **fixed**; the text stayed but the array still spilled around it, and the formula was lost |
-| **insert-turns-dynamic** | insert rows above a plain formula typed where a dynamic array stood | it stays plain | the full editor makes it dynamic |
+| **insert-turns-dynamic** | insert rows above a plain formula typed where a dynamic array stood | it stays plain | **fixed**; the full editor made it dynamic |
 | **table-header-renamed** | replace a table's header by another column's name | the replaced header takes the name, the **other** column becomes `Price2` | **fixed**: the leftmost of the two keeps the name, the later one gets the number |
-| **replace-loses-kind** | replace in a dynamic array whose references are `#REF!` | **a plain formula: sheets is right** | the same. Not a bug: drop it from the fuzzer's list |
-| **full-keeps-array-metadata** | a plain formula where an array was | plain. Excel opens sheets' file, and stores the formula as plain itself: harmless | the full editor leaves the array's mark on the cell |
+| **replace-loses-kind** | replace in a dynamic array whose references are `#REF!` | **a plain formula: sheets is right** | the same, and no bug |
+| **full-keeps-array-metadata** | a plain formula where an array was | plain. Excel opens sheets' file, and stores the formula as plain itself: harmless | **fixed**; the full editor left the array's mark on the cell |
 | **intersection-kept** | a script inserts a row above `=Data!B2:B3*2` | reads its new row: 2 | **fixed**: it kept the old row's 6 |
 | **streaming-offset** | a cell changed in a large file, which `=SUMPRODUCT(SUBTOTAL(3,OFFSET(A2,ROW(A2:A9)-2,0))*B2:B9)` reads | computed | no result: the streaming editor does not follow OFFSET; the full one computes it |
 | **stream-note-prefix** | insert a row below a note | the note stays | **fixed** (part 1) |
@@ -140,8 +140,12 @@ result, so it is what a fix should give.
 
 - **table-header-renamed:** Excel does rename the other column, so the
   fuzzer's reach rule takes that now, with that name only.
-- **ref-range** (new): copied off the sheet's edge, a range becomes `#REF!` in
-  Excel, and `#REF!:#REF!` in sheets.
+- **ref-range** (new, **fixed**): copied off the sheet's edge, a range becomes
+  `#REF!` in Excel; sheets wrote `#REF!:#REF!`.
+- **resize-past-cells** stays, on purpose: a table with a total row made longer
+  over a value below it. Excel shifts the cells between the old total row and the
+  new one up, so the value ends elsewhere than it stood; sheets refuses, and names
+  the cell to move first.
 - **What AppleScript could not show.** Every edit was made; none needed a
   person's hands. Two caveats: its `replace` goes through the old formula
   language unless told `using formula2`, which these use; and it does not
@@ -159,8 +163,41 @@ result, so it is what a fix should give.
     was a formula, below rows that all looked alike. With every other row
     formatted, a typed formula did fill it.
 
-**Proposed package: "edits as Excel makes them".** The 5 left of the 13, with the fuzzer's
-list and `excel-edits/known.txt` shrinking together.
+### Tables and groups
+
+`sheets table`, `sheet copy` of a sheet with a table, and `rows|cols group` were
+built on 80 edits asked of desktop Excel first (`excel-edits/cases/table-*`,
+`sheet-copy-table*`, `group-*`, `hidden-rows-*`). What is easy to get wrong:
+
+- **Making a table** unmerges the cells in its range, makes its headers texts, and
+  names empty ones (`Column1`) and repeated ones (`Price2`). A range of a header
+  alone gets a row put in below it. A header added beside one that counts goes on
+  counting (`Q1`, `Q2`).
+- **A copied table's name** is the old one with a number: how many tables the
+  workbook then has, plus one (`Sales3` in a book of one), or the next free one.
+- **Resizing** never moves the header. New rows get the calculated columns'
+  formulas; what named a dropped column becomes `#REF!`.
+- **Made a range again,** a table's formulas read its cells, its filter goes and
+  the rows it hid show. Its look goes into the cells, under what each has of its
+  own: the 60 styles are 18 patterns
+  (`internal/xlsx/testdata/table-looks.txt`, `TestTableLooks`). sheets writes the
+  colours of fills and borders as they are, not as the theme's, and leaves out
+  (and says so) a style someone made, striped columns, a table with no header, and
+  a dark style whose first or last column stands out.
+- **A row put in** takes the group level of the row above it and shows, in a
+  folded group too, which then counts as folded no longer.
+- **A folded group** changes totals: SUBTOTAL 101 to 111, which every table's
+  total row uses, leaves its rows out (part 3).
+
+### Typed over a format
+
+Excel keeps a number format someone chose (`0.00`, `dd/mm/yyyy`, a custom code)
+whatever is typed, and lets go of one that typing gives (`0%`, `h:mm`, `mmm-yy`,
+scientific, fractions, accounting) for another kind of value. The cases are in
+`internal/xlsx/testdata/typed_formats.txt`. AppleScript sets a value as typing
+does, as far as could be checked. Where it may not (a percentage, a currency or a
+time over a chosen format of another kind) sheets keeps what it did, the value's
+own format, until someone has typed them by hand.
 
 ## 3. Formulas
 

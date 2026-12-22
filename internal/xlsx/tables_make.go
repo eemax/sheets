@@ -1109,6 +1109,15 @@ func (e *Editor) RemoveTable(table string) (TableChange, error) {
 	if text := e.namedAsText(t.name); len(text) > 0 {
 		res.note("INDIRECT still names %s as text, and gives #REF! now: %s", t.name, firstFew(text))
 	}
+	var left []string
+	e.eachOther(func(kind, where, _, f string) {
+		if kind == "pivot table" && strings.EqualFold(strings.TrimSpace(f), t.name) {
+			left = append(left, where)
+		}
+	})
+	if len(left) > 0 {
+		res.note("%s read from %s by name, and cannot be refreshed until given another source: Change Data Source in Excel", map[bool]string{true: "a pivot table", false: fmt.Sprintf("%d pivot tables", len(left))}[len(left) == 1], t.name)
+	}
 	for _, n := range e.namesList() {
 		if text := rewrite(n.text, n.sheet, 0, 0); text != n.text {
 			e.f.WorkBook.DefinedNames.DefinedName[n.at].Data = text

@@ -39,6 +39,8 @@ Each output ends with a `next:` line suggesting what to run next.
     sheets set book.xlsx 'Sales[Margin]' '=E{r}/D{r}'    # then its data rows; {r} is the row
     sheets rows delete book.xlsx 'Sales!5:9'             # also: rows insert, cols, sheet
     sheets cols insert book.xlsx 'Orders[Net]' '=[@Price]*2' # a column of an Excel table
+    sheets table add book.xlsx 'Data!A1:E40' --name Orders # an Excel table; also: resize, total, remove
+    sheets rows group book.xlsx 'Sales!5:9' --fold       # also: ungroup, fold, unfold; and cols
     sheets name book.xlsx Rates!B2 Tax_Rate              # also: --rename, --delete, --list
     sheets sort book.xlsx Sales Revenue:desc             # also: copy, move, clear, replace
     sheets fmt book.xlsx                                 # the house style
@@ -121,6 +123,9 @@ reads give computed values, and it saves once, as one undo step.
 - New rows, columns and cells take the look of their neighbours, as in
   Excel. A `formats:` line names those unlike their column, or a row put
   under a header that looks like it, with the command that fixes it.
+- A cell keeps a number format someone chose, whatever is typed in it, as in
+  Excel. A line names a cell whose format hides what you wrote, or a row that
+  is folded away.
 - In formulas, `Sales[Revenue]` naming a sheet's table is written as its
   range, since Excel knows only Excel tables by name.
 - `fmt` replaces the look of a whole sheet with the house style, keeping
@@ -149,7 +154,8 @@ Before a task, read its part of the guide:
 | Writing data and formulas, input formats, `--append` | [references/writing.md](references/writing.md) |
 | Batches (`do`) | [references/do.md](references/do.md) |
 | Scripts in TypeScript or JavaScript (Office Scripts) | [references/script.md](references/script.md) |
-| Inserting or deleting rows, columns and sheets; names | [references/structure.md](references/structure.md) |
+| Making and changing Excel tables | [references/tables.md](references/tables.md) |
+| Inserting, deleting or grouping rows and columns; sheets; names | [references/structure.md](references/structure.md) |
 | Clearing, copying, moving, sorting, find and replace | [references/ranges.md](references/ranges.md) |
 | Notes and hyperlinks | [references/notes.md](references/notes.md) |
 | CSV and TSV files, converting | [references/csv.md](references/csv.md) |

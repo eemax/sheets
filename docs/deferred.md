@@ -106,9 +106,14 @@ from here when there is time; the reasons still apply unless noted.
   right.
 - `sheet copy` leaves out names that belong to the sheet alone, and says so.
   Excel copies them.
-- `sheet copy` refuses a sheet holding an Excel table. Table names must be
-  unique, so the copy needs a new name (Excel picks one) and every
-  structured reference on the copied sheet must be renamed with it.
+- Excel tables filled from a query or an XML map, and tables a slicer filters,
+  are not resized or made a range: Excel does it.
+- A pivot table keeps a source by name: `table rename` rewrites it, and
+  `table remove` leaves it naming a table that is gone, and says so.
+- Scripts cannot hide a table's header row, show outline levels by number, or
+  delete a table with its cells; each says what to use instead.
+- The streaming editor leaves charts, pictures and shapes where they are when
+  rows go in above them; the full one moves them, as Excel does.
 - `fmt` leaves merged cells alone, and Excel tables keep their own table
   style; `fmt` only sets their number formats and widths.
 - `render` stands other fonts in for Calibri, so widths and wrapping are

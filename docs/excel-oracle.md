@@ -96,6 +96,8 @@ within 1 part in 10^12 ("close", counted apart); everything else exactly.
   `record-edits <name>`. `repeat: 60` runs sheets that often, for an edit whose
   result varies. An edit of a workbook only a person can make (a filter in use)
   starts from one in `excel-edits/books/`: scrub its author and paths first.
+  `show: tables` in a case also records the tables, their filters, totals and
+  styles. A pattern asks several: `record-edits 'group-*'`.
 
 ## Traps
 
@@ -137,6 +139,11 @@ within 1 part in 10^12 ("close", counted apart); everything else exactly.
 - **`loads --web` asks Excel for the web,** which agreed on 120 of 120. Graph
   slows down after a burst: it answers 429 and asks for two minutes' wait, and
   the budget is one for every run that asks.
+- **AppleScript's words for tables have holes.** A variable named `m` breaks a
+  script (`mm` does not); `set totals calculation` is ignored without an error,
+  so type the SUBTOTAL formula; `has headers:header no` is a syntax error.
+- **`group` and `show levels`** go to `outline object of` a sheet, and
+  `show levels … row levels 1` folds the outermost groups alone.
 - **AppleScript cuts through the clipboard** (`cut`, then `paste`), which is
   Max's: `copy range … destination …` does not. What a move does is not
   recorded for that reason.
