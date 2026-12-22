@@ -1,5 +1,0 @@
-# The #SPILL! Excel itself saved is moved to where it has room.
-book: scripts/oracle/testdata/saved-spill.xlsx
-
-excel: cut range range "D2" of s destination range "F2" of s
-sheets: ["move","BOOK","D2","F2"]

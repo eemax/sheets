@@ -294,3 +294,59 @@ func TestEditUnopenable(t *testing.T) {
 		}
 	}
 }
+
+// What an edit does to a #SPILL! Excel itself saved, in both editors, where
+// desktop Excel's own answer is not recorded (excel-edits has set, clear,
+// copy and a row deleted; Excel cuts through the clipboard alone). The old
+// formula used to stand under what was written over it.
+func TestOverExcelsSpill(t *testing.T) {
+	src, err := os.ReadFile("../../scripts/oracle/testdata/saved-spill.xlsx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, stream := range []string{"never", "always"} {
+		for name, c := range map[string]struct {
+			args []string
+			want string // Data!D1:F4, as read prints it
+			code int
+		}{
+			"a cell moved over it":       {[]string{"move", "@", "B1", "D2"}, "2|Units||;3|x||", 0},
+			"moved to where it has room": {[]string{"move", "@", "D2", "F2"}, "2|||6;3|x||2;4|||4", 0},
+			"its formula replaced":       {[]string{"replace", "@", "B2:B4", "B3:B4", "--formulas"}, "2|#SPILL!||;3|x||", 0},
+			"its error replaced":         {[]string{"replace", "@", "#SPILL!", "5"}, "2|#SPILL!||;3|x||", 0},
+			"its row sorted":             {[]string{"sort", "@", "A1:D4", "Item"}, "2|#SPILL!||;3|x||", 1},
+			"its value copied":           {[]string{"copy", "@", "D2", "F2", "--values"}, "2|#SPILL!||#SPILL!;3|x||", 0},
+			"its row deleted":            {[]string{"rows", "delete", "@", "2"}, "2|x||", 0},
+			"written over by write":      {[]string{"write", "@", "D2"}, "2|7||;3|x||", 0},
+		} {
+			t.Run(stream+"/"+name, func(t *testing.T) {
+				t.Setenv("SHEETS_STREAM", stream)
+				dir := t.TempDir()
+				t.Setenv("SHEETS_CACHE_DIR", filepath.Join(dir, ".cache"))
+				path := filepath.Join(dir, "b.xlsx")
+				if err := os.WriteFile(path, src, 0o644); err != nil {
+					t.Fatal(err)
+				}
+				if out, code := runCLI("7\n", at(c.args, path)...); code != c.code {
+					t.Fatalf("exit %d: %s", code, out)
+				}
+				opens(t, name, path)
+				out, _ := runCLI("", "read", path, "D1:F4")
+				var got []string
+				for _, l := range strings.Split(out, "\n") {
+					if f := strings.Split(l, "\t"); len(f) > 1 && f[0] != "" {
+						for len(f) < 4 {
+							f = append(f, "")
+						}
+						if strings.Join(f[1:], "") != "" {
+							got = append(got, strings.Join(f, "|"))
+						}
+					}
+				}
+				if s := strings.Join(got, ";"); s != c.want {
+					t.Errorf("holds %s, want %s", s, c.want)
+				}
+			})
+		}
+	}
+}

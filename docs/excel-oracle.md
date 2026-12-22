@@ -100,6 +100,22 @@ within 1 part in 10^12 ("close", counted apart); everything else exactly.
   back as they were after each step. The script that turned them off does it, and
   goes on when a call is blocked or the oracle is killed: they are back once
   Excel answers. Were the script killed too, the next run puts them back.
+- **`=(A1,B1)` alone in a cell hangs desktop Excel** when the file is then
+  printed or saved as PDF (2026-12-22): it opens the file, and then answers no
+  call, with no dialog to click. The way out, in the run that did it: hold the
+  desktop's lock, see with `lsof -p <pid>` that only your own files are open in
+  that Excel, stop it by its pid with TERM (never by name), and start it again
+  with `open -g -a "Microsoft Excel"`. If anything else is open in it, ask Max.
+  To learn whether a file opens, open it: no PDF, no save.
+- **Whether Excel takes a formula can be asked by typing it** (`set formula2` of
+  a cell of a scratch workbook, then `has formula`): some five a second, where a
+  file each takes seconds. It agreed with opening a file on 65 of 66 formulas;
+  the one other was `=LET(x,1)`, which Excel opens in a file and does not let
+  you type. So a formula refused when typed is asked again in a file before
+  sheets refuses to store it on a class of its own.
+- **AppleScript cuts through the clipboard** (`cut`, then `paste`), which is
+  Max's: `copy range … destination …` does not. What a move does is not
+  recorded for that reason.
 - **An error is not always one a file may store,** nor every formula one it may
   hold: `scripts/oracle/excel/refusals.go` lists what was asked. Found another?
   Add it there, and run `refusals`.

@@ -4,17 +4,15 @@ Measured on 2026-12-22 with the Excel oracle ([excel-oracle.md](excel-oracle.md)
 says how to run it again). This page lists every difference found, by harm,
 with a formula or a command that shows it and a package that would fix it.
 The tests hold sheets to Excel's answers, with today's differences listed by
-the names on this page. **Six of the edit bugs were fixed the same day** (the
-bugs run, on main): both Excels open what sheets saves for each now, with
-every cell as Excel has it but one, a table header (part 2). Nothing else here is
-fixed yet.
+the names on this page. **Fixed the same day:** eight of the edit bugs (part 2),
+and everything known that made Excel call a file corrupt (part 1).
 
 | Asked | Excel answered | sheets agrees | sheets says unknown | differs |
 |---|---|---|---|---|
 | **2,708 formulas**, all 247 functions the engine has | desktop, and the web | 2,336 (86.3%) | 79 (2.9%) | **293 (10.8%)**, 42 causes |
 | **400 SpreadsheetBench workbooks**, 41,269 formulas | the web | 40,047 (97.0%; one of them close) | 1,097 (2.7%) | **24**: 18 from one cause, `blank-in-arrays`; in the other 6 desktop Excel agrees with sheets |
-| **31 files of the check pack** | desktop, and the web | every formula Excel computed, but one unknown | 1 | **2 files Excel calls corrupt** |
-| **14 known edit bugs** | desktop | – | – | **13 are bugs, 1 is not**; 6 of the 13 are fixed |
+| **31 files of the check pack** | desktop, and the web | every formula Excel computed, but one unknown | 1 | 2 files Excel called corrupt, which it opens now |
+| **14 known edit bugs** | desktop | – | – | **13 are bugs, 1 is not**; 8 of the 13 are fixed |
 
 (The corpus's other 101 formulas read the clock or random numbers.) The 2,708
 formulas are chosen to be hard: limits, blanks, errors, odd arguments. The
@@ -36,36 +34,54 @@ corpus is what people write: there sheets is wrong in 1 workbook of 400.
 
 ## 1. Files Excel calls corrupt
 
-The worst kind: a person cannot open what sheets saved without a repair. Two are
-left, and both Excels refuse each.
+The worst kind: a person cannot open what sheets saved without a repair. **None
+is known to be left** (2026-12-22): every save passes a guard
+(`internal/xlsx/opens.go`) that looks through the file for everything below,
+and `check` names the same in another program's file (`will-not-open`).
 
-| Finding | Shows it | Excel |
+| Finding | It was | Now |
 |---|---|---|
-| **stored-spill-error** | `sheets set f.xlsx 'D!Z1' '=D!A1:A3*2' 'D!Z2' x` (any `#SPILL!` or `#CALC!` sheets stores; two arrays whose results meet; pack files 20 and 20b) | refuses. Excel itself stores `#VALUE!` in the cell, with the real error in rich value metadata. The same file with `#VALUE!`, or with no value, opens; with Excel's metadata behind a stored `#SPILL!` it does not |
-| **unloadable-formula** | `sheets set f.xlsx 'D!Z1' '=1E308*10'`; also `=SUMIF(A2:A3,"East",)` and `=SORTBY(B2:B3,A2:A3,,B2:B3)` | refuses the whole workbook. sheets stores them without a word, and `check` does not name them. Excel takes no number above 9.99E+307 in a formula, and no empty third argument in these two or AVERAGEIF. Asked by AppleScript to enter each of the three, Excel leaves the cell as it was |
+| **stored-spill-error** | `#SPILL!`, `#CALC!` and the other newer errors stored as they are | **fixed**: stored as Excel stores them, `#VALUE!` in the cell and the error beside it in rich value metadata. `check --fix` does it to a file another program wrote |
+| **read-spill-error** | the `#SPILL!` and `#CALC!` Excel saved read as `#VALUE!` | **fixed**: read as what they are, by every command and by the formulas over them (`=ERROR.TYPE(D2)` is 9). `=D2` over a blocked array gave the array's first value, and gives `#SPILL!` now |
+| **unloadable-formula** | formulas Excel does not load, stored without a word | **fixed**: refused as they are typed, with the reason: `ROUND takes 2 arguments, not 1` |
+| **a silent loss** (new) | `sheets set f.xlsx D2 5` over a `#SPILL!` Excel itself had saved: the command said `D2 ← 5`, and the file kept the old formula | **fixed**, in both editors, for `set`, `write`, `clear`, `copy`, `move`, `replace` and a row deleted (`excel-edits/spill-error-*`, `TestOverExcelsSpill`). The library keeps a cell's formula when the cell has value metadata |
 
-**What Excel takes** was asked piece by piece, and both Excels agree
-(`scripts/oracle/excel/refusals.go`; `scripts/oracle.sh refusals` asks again).
-A cell may store the seven old errors, `#GETTING_DATA` and `#BUSY!`; it refuses
-a file for `#SPILL!`, `#CALC!`, `#FIELD!`, `#BLOCKED!`, `#CONNECT!`,
-`#UNKNOWN!`, `#PYTHON!`, `#EXTERNAL!`, `#TIMEOUT!` and any word that is no error.
-The tests hold every finding of this part: `TestExcelEdits` refuses a file with
-one of these in it, as Excel does. It knows what Excel was seen to refuse, not
-all it would.
+**What Excel refuses a file for,** as far as it was asked:
 
-And one that reads wrong, the other way: sheets shows the `#SPILL!` and
-`#CALC!` Excel stores as `#VALUE!` (**read-spill-error**), since it does not read
-that metadata (`TestReadsWhatExcelSaved`).
+- **An error stored as it is** other than the seven old ones, `#GETTING_DATA`
+  and `#BUSY!`. In the metadata, Excel shows type 8 as `#SPILL!`, 9 `#CONNECT!`,
+  10 `#BLOCKED!`, 11 `#UNKNOWN!`, 12 `#FIELD!`, 13 `#CALC!` and 19 `#TIMEOUT!`.
+  It shows 14 as `#CALC!` and 18 as `#UNKNOWN!` too, and refuses 7 and 17: a
+  cell with one of those keeps Excel's own metadata, and reads as the `#VALUE!`
+  stored. `#PYTHON!` was not seen: sheets stores no value for it.
+- **A formula it cannot load**, in a cell, a name, a conditional format or a
+  validation: a wrong count of arguments (`=ROUND(1)`); a constant, an array or a
+  calculation where only cells go (`=COUNTIF(A1:A3*1,1)`); an empty argument in
+  some places (`=SUMIF(A1:A3,1,)`); a number of 1E+308 or more; `#SPILL!`,
+  `#CALC!`, `#FIELD!` or `#BUSY!` written in it; an array constant with rows of
+  two lengths, an empty place, or anything but constants. What it takes was asked
+  function by function (LOADS formulas,
+  `internal/formula/testdata/excel_loads.txt`), and only what it refused is
+  refused: a function sheets does not know always passes.
+- **The sheet itself:** rows or cells out of order or stored twice; merged cells
+  that overlap; a style or a value metadata index the workbook does not have; a
+  text above 32,767 characters; a boolean that is neither 0 nor 1; a number that
+  is none (`NaN`); a table named like a cell.
+- **It opens** a name given twice, a merge of one cell, a name `T1`, a
+  validation list above 255 characters, and stale value metadata on a number.
 
-**Fixed on main, and opened by both Excels since:** **sheet-copy-note** (the
-copy's comments part was written empty), **table-header-control** (U+0001 stood
-bare in the table's part; `_x0001_`, as sheets writes it now, opens and is kept)
-and **stream-note-prefix** (a prefix left undeclared, which only the web
-refused).
+**Not refused, as Excel loads them:** a newer function without its `_xlfn.`
+prefix (it shows `#NAME?`), whatever its arguments; and `=LET(x,1)`, which Excel
+does not let a person type.
 
-**Proposed package: "Excel opens everything sheets saves".** The three left, and
-first. `scripts/oracle.sh desktop` on the pack, and on a file made by each
-command above, proves it.
+`scripts/oracle/excel/refusals.go` keeps what both Excels were asked
+(`scripts/oracle.sh refusals` asks again). It holds what Excel was seen to
+refuse, not all it would.
+
+**Fixed before:** **sheet-copy-note** (the copy's comments part was written
+empty), **table-header-control** (U+0001 stood bare in the table's part;
+`_x0001_`, as sheets writes it now, opens and is kept) and
+**stream-note-prefix** (a prefix left undeclared, which only the web refused).
 
 ## 2. Edits
 
@@ -80,10 +96,10 @@ result, so it is what a fix should give.
 | **escape** | type `_x005F_x0041_` | the cell holds that text, and formulas read it so | **fixed**; stored `_x005FA` |
 | **sort-editors** | sort beside a formula with no stored result | the formula is computed | **fixed**; the full editor left it without one |
 | **map-order** | paste over a dynamic array and its results | every cell pasted is there | **fixed**; cells went missing at random |
-| map-order-meet | two arrays whose results meet | the later one is `#SPILL!`, alone | **the cells are right now**, but `#SPILL!` is stored as it is: a file Excel refuses (**stored-spill-error**, part 1) |
+| map-order-meet | two arrays whose results meet | the later one is `#SPILL!`, alone | **fixed**. Which is later: the one entered later, wherever it stands |
 | **script-legacy-dynamic** | a script deletes and inserts a column beside a Ctrl+Shift+Enter array | it stays a legacy array | becomes a dynamic array, both editors |
 | **table-header-control** | type U+0001 into a table's header | U+FFFD in its place, in the cell, the table and the formulas (in a plain cell Excel keeps U+0001) | **fixed**: a file Excel opens, where it was corrupt. sheets keeps U+0001, and Excel keeps it when it opens the file: harmless |
-| **spill-overwrites** | type text, or a formula, into a dynamic array's results | what was typed stays; the array shows `#SPILL!` and clears its other cells | the text stays but the array still spills around it; the formula is lost |
+| **spill-overwrites** | type text, or a formula, into a dynamic array's results | what was typed stays; the array shows `#SPILL!` and clears its other cells | **fixed**; the text stayed but the array still spilled around it, and the formula was lost |
 | **insert-turns-dynamic** | insert rows above a plain formula typed where a dynamic array stood | it stays plain | the full editor makes it dynamic |
 | **table-header-renamed** | replace a table's header by another column's name | the replaced header takes the name, the **other** column becomes `Price2` | the other column becomes `Column3` |
 | **replace-loses-kind** | replace in a dynamic array whose references are `#REF!` | **a plain formula: sheets is right** | the same. Not a bug: drop it from the fuzzer's list |
@@ -91,7 +107,7 @@ result, so it is what a fix should give.
 | **intersection-kept** | a script inserts a row above `=Data!B2:B3*2` | reads its new row: 2 | keeps the old row's 6, both editors when nothing else computes it |
 | **stream-note-prefix** | insert a row below a note | the note stays | **fixed** (part 1) |
 | **sheet-copy-note** | copy a sheet with a note, edit the copy | both sheets have the note | **fixed** (part 1) |
-| **spill-into-merge** | a dynamic array above a merged range | `#SPILL!`; the merge keeps its text | the merge's text is overwritten |
+| **spill-into-merge** | a dynamic array above a merged range | `#SPILL!`; the merge keeps its text | **fixed**; the merge's text was overwritten |
 
 - **Half of table-header-renamed is right:** Excel does rename the other
   column, so the fuzzer's reach rule is too strict there. Only the name is
@@ -115,7 +131,7 @@ result, so it is what a fix should give.
     was a formula, below rows that all looked alike. With every other row
     formatted, a typed formula did fill it.
 
-**Proposed package: "edits as Excel makes them".** The 7 left of the 13, with the fuzzer's
+**Proposed package: "edits as Excel makes them".** The 5 left of the 13, with the fuzzer's
 list and `excel-edits/known.txt` shrinking together.
 
 ## 3. Formulas
