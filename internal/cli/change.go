@@ -5,6 +5,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -935,6 +937,17 @@ func (a *app) trackBytes(path string, before, after []byte, results ...xlsx.Resu
 	a.changed = nil
 }
 
+var filledColumn = regexp.MustCompile(`(?:^|, )([A-Z]{1,3}) =`)
+
+// filledColumns are the columns of "D =[@Price]*2, F =B{r}": "D F".
+func filledColumns(s string) string {
+	var cols []string
+	for _, m := range filledColumn.FindAllStringSubmatch(s, -1) {
+		cols = append(cols, m[1])
+	}
+	return strings.Join(cols, " ")
+}
+
 // printChange prints the short form: at most 13 lines (the head, what
 // moved, the new errors, three reasons for unknowns and the rest counted,
 // the features lost, those changed, the rules not compared, three lint
@@ -943,9 +956,15 @@ func (a *app) printChange(r *changeReport) {
 	if r == nil {
 		return
 	}
-	for i, d := range r.Did {
+	did := r.Did
+	if len(a.filled) > 0 { // printWrite said it
+		did = slices.DeleteFunc(slices.Clone(did), func(d string) bool {
+			return strings.HasPrefix(d, "filled the calculated") && slices.Contains(a.filled, filledColumns(d[strings.Index(d, ": ")+2:]))
+		})
+	}
+	for i, d := range did {
 		if i == changeListed {
-			a.printf("as Excel does: %d more like these\n", len(r.Did)-i)
+			a.printf("as Excel does: %d more like these\n", len(did)-i)
 			break
 		}
 		a.printf("%s\n", d)

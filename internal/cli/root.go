@@ -43,6 +43,8 @@ type app struct {
 	changed *changeReport
 	// hints wait for the change report, which comes before them.
 	hints []string
+	// filled are the columns each write said it filled in new rows.
+	filled []string
 }
 
 // Main runs the CLI and returns the process exit code.

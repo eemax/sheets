@@ -129,9 +129,19 @@ func renameGroup(group string, renames map[string]string) string {
 func renameItems(s string, renames map[string]string) string {
 	var out strings.Builder
 	for i := 0; i < len(s); {
-		if s[i] != '[' {
+		if strings.IndexByte(",: ", s[i]) >= 0 {
 			out.WriteByte(s[i])
 			i++
+			continue
+		}
+		if s[i] != '[' {
+			end := bareItem(s, i)
+			item := s[i:end]
+			if to, ok := renames[strings.ToLower(UnescapeColumn(strings.TrimRight(item, " ")))]; ok {
+				item = "[" + escapeColumn(to) + "]"
+			}
+			out.WriteString(item)
+			i = end
 			continue
 		}
 		end := closeBracket(s, i)

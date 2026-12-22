@@ -1,0 +1,36 @@
+# A table as XlsxWriter writes one ([@Qty] as [[#This Row],Qty], without the
+# table's name) is computed, filled and edited like Excel's own.
+fixture table_xlsxwriter.xlsx
+cp table_xlsxwriter.xlsx w.xlsx
+exec sheets read w.xlsx S!B3:H7
+
+# A row added is written as the rows above it.
+stdin row.tsv
+exec sheets write w.xlsx S --append
+! stdout lint:
+! stdout 'filled the calculated'
+exec sheets read w.xlsx S!E6:E7 --formulas
+cmp stdout filled
+exec sheets read w.xlsx S!B7:H8
+stdout '^8	Total	16		100$'
+
+# Columns added, renamed and deleted: its formulas follow.
+exec sheets cols insert w.xlsx 'T[Tax]' '=[@Amt]*0.1' --before Amt
+stdout 'moved the|moved right|added column Tax'
+exec sheets read w.xlsx S!E4:F4
+stdout '0.2	2'
+exec sheets set w.xlsx S!C3 Units
+exec sheets read w.xlsx S!F4:F8 --formulas
+stdout '\[\[#This Row\],\[Units\]\]\*\[\[#This Row\],Price\]'
+exec sheets cols delete w.xlsx 'T[Units]'
+stdout '#REF!'
+exec sheets read w.xlsx S!E4 --formulas
+stdout '=#REF!\*'
+
+-- row.tsv --
+d	7	8
+-- filled --
+S!E6:E7
+	E
+6	=[[#This Row],Qty]*[[#This Row],Price]
+7	=[[#This Row],Qty]*[[#This Row],Price]

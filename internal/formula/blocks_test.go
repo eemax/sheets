@@ -34,6 +34,7 @@ func TestDropTableColumns(t *testing.T) {
 		{"T[[#This Row],[Price]]*T[[#This Row],[Margin]]", "T[[#This Row],[Price]]*#REF!", ""}, {"SUM(Other[Margin])", "", ""},
 		{"[@Margin]*2", "#REF!*2", "in"}, {"[@Margin]*2", "", ""}, {"SUM(T[#All])", "", ""}, {"\"T[Margin]\"&T[a']b]", "\"T[Margin]\"&#REF!", ""},
 		{"XT[Margin]", "", ""}, {"[@[Margin]]", "#REF!", "in"},
+		{"[[#This Row],Margin]*[[#This Row],Price]", "#REF!*[[#This Row],Price]", "in"},
 	} {
 		want := c[1]
 		if want == "" {

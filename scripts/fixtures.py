@@ -923,3 +923,18 @@ for name in ["Beside", "Merged", "Array", "Rule", "List", "Filtered", "Untitled"
         t._initialise_columns()
     ws.add_table(t)
 wb.save(f"{out}/tablecols.xlsx")
+
+# table_xlsxwriter.xlsx: an Excel table as XlsxWriter writes one: [@Qty] as
+# [[#This Row],Qty], without the table's name, which Excel reads (asked
+# through Graph, 2026-12-22: Amt is 2, 12, 30, its total 44).
+xw = xlsxwriter.Workbook(f"{out}/table_xlsxwriter.xlsx")
+ws = xw.add_worksheet("S")
+m = xw.add_format({"num_format": "#,##0.0", "bg_color": "#FFEECC", "border": 1})
+ws.add_table("B3:E7", {"name": "T", "total_row": True, "data": [["a", 1, 2], ["b", 3, 4], ["c", 5, 6]], "columns": [
+    {"header": "Item", "total_string": "Total"}, {"header": "Qty", "format": m, "total_function": "sum"}, {"header": "Price", "format": m},
+    {"header": "Amt", "formula": "=[@Qty]*[@Price]", "format": m, "total_function": "sum"}]})
+ws.write("H1", "=SUM(T[Amt])")
+ws.conditional_format("C4:C6", {"type": "data_bar"})
+ws.data_validation("D4:D6", {"validate": "decimal", "criteria": ">", "value": 0})
+xw.define_name("Qties", "=S!$C$4:$C$6")
+xw.close()

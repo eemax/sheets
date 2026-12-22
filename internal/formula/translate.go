@@ -221,6 +221,18 @@ func (t *Table) column(name string) (int, bool) {
 	return 0, false
 }
 
+// bareItem returns the index after a column name without brackets of its own
+// among the items of a specifier: XlsxWriter writes [@Units] as
+// [[#This Row],Units], which Excel reads.
+func bareItem(s string, i int) int {
+	for ; i < len(s) && s[i] != ',' && s[i] != ':' && s[i] != '['; i++ {
+		if s[i] == '\'' {
+			i++
+		}
+	}
+	return min(i, len(s))
+}
+
 // specItems splits "[#Data],[Units]" or "[Units]:[Price]" into its items,
 // unescaped.
 func specItems(s string) ([]string, error) {
@@ -237,7 +249,9 @@ func specItems(s string) ([]string, error) {
 		case ',', ':', ' ':
 			i++
 		default:
-			return nil, specError{}
+			end := bareItem(s, i)
+			out = append(out, UnescapeColumn(strings.TrimRight(s[i:end], " ")))
+			i = end
 		}
 	}
 	return out, nil

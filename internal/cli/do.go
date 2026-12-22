@@ -193,6 +193,7 @@ func jsonOutput(b []byte) json.RawMessage {
 func (a *app) runStep(file string, st step) ([]byte, error) {
 	var out bytes.Buffer
 	in := &app{stdin: bytes.NewReader(st.input), stdout: &out, stderr: &out, json: a.json, batch: true, session: a.session}
+	defer func() { a.filled = append(a.filled, in.filled...) }()
 	if st.from != "" {
 		data, err := os.ReadFile(st.from)
 		if err != nil {
