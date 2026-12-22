@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/eemax/sheets/internal/grid"
@@ -445,6 +446,10 @@ func (m *model) nameCommand(w []string) {
 		}
 		ref := grid.QuoteSheet(m.names[k]) + "!" + absolute(rg)
 		e := &name{DefinedName: grid.DefinedName{Name: args[1], Ref: ref, Scope: sheet}, since: len(m.r.xforms), set: true}
+		if sheet == "" {
+			// Deleted earlier in the same batch, it is there again.
+			m.r.gone = slices.DeleteFunc(m.r.gone, func(n string) bool { return strings.EqualFold(n, args[1]) })
+		}
 		if i = find(args[1]); i >= 0 {
 			e.Name, e.was = m.r.names[i].Name, m.r.names[i].was // it moves, and keeps its spelling
 			m.r.names[i] = e
@@ -614,11 +619,15 @@ func (rc *reach) rewordedAs(f, home string, typed bool, own ...string) string {
 				break
 			}
 			if now := t.nowNames; j < len(now) && now[j] != name {
-				to := "[" + controls.ReplaceAllStringFunc(now[j], func(c string) string { return fmt.Sprintf("_x%04X_", c[0]) }) + "]"
-				if was := "[" + name + "]"; strings.Contains(text, was) {
+				to := "[" + escapedColumn(now[j]) + "]"
+				raw := name
+				if !strings.Contains(text, raw) {
+					raw = escapedColumn(name)
+				}
+				if was := "[" + raw + "]"; strings.Contains(text, was) {
 					text = strings.Replace(text, was, to, 1)
 				} else {
-					text = strings.Replace(text, ","+name, ","+to, 1)
+					text = strings.Replace(text, ","+raw, ","+to, 1)
 				}
 			}
 		}
@@ -627,9 +636,26 @@ func (rc *reach) rewordedAs(f, home string, typed bool, own ...string) string {
 	return f
 }
 
-// controls are what a formula names a column by as _x0009_ and the like, as
-// sheets writes them (what Excel writes is not recorded).
-var controls = regexp.MustCompile(`[\x00-\x1f]`)
+// escapedColumn is a column's name as a formula in the file has it: a control
+// character as _x0009_, as sheets writes it (what Excel writes is not
+// recorded), and the first underscore of what would read as such an escape as
+// _x005F_ (_x0041_ alone would name the column A). unescapedColumn undoes it.
+func escapedColumn(name string) string {
+	name = escapes.ReplaceAllString(name, "_x005F$0")
+	return controls.ReplaceAllStringFunc(name, func(c string) string { return fmt.Sprintf("_x%04X_", c[0]) })
+}
+
+func unescapedColumn(name string) string {
+	return escapes.ReplaceAllStringFunc(name, func(e string) string {
+		n, _ := strconv.ParseUint(e[2:6], 16, 32)
+		return string(rune(n))
+	})
+}
+
+var (
+	controls = regexp.MustCompile(`[\x00-\x1f]`)
+	escapes  = regexp.MustCompile(`_x[0-9A-Fa-f]{4}_`)
+)
 
 // structRef is a reference to a table by name: Sales[Price], or
 // Sales[[#This Row],[Price]].
@@ -684,7 +710,7 @@ func structured(f string, own ...string) []structRef {
 			case strings.EqualFold(item, "#This Row"):
 				r.thisRow = true
 			case item != "" && item[0] != '#':
-				r.columns = append(r.columns, item)
+				r.columns = append(r.columns, unescapedColumn(item))
 			}
 		}
 		out = append(out, r)
