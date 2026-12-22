@@ -253,6 +253,10 @@ func finalScalar(v Value) Value {
 	return v
 }
 
+// Unknown is a value the engine is told (Override) nobody knows, and why:
+// what reads it is unknown too.
+func Unknown(why string) Value { return unsupported(why) }
+
 func unsupported(why string) Value { return Value{Kind: Error, Str: ErrUnsupported}.withWhy(why) }
 
 func (v Value) withWhy(why string) Value {
@@ -280,7 +284,9 @@ func (e *Engine) cellValue(sheet string, row, col int) Value {
 	}
 	if ab, ok := e.book.(ArrayBook); ok {
 		if ar, ac, fill, ok := ab.ArrayAt(sheet, row, col); ok && (ar != row || ac != col) {
-			e.Compute(sheet, ar, ac)
+			if v := e.Compute(sheet, ar, ac); unknownValue(v) || v.Kind == Error && v.Str == ErrCycle {
+				return v
+			}
 			if a := e.arrays[key(sheet, ar, ac)]; a != nil {
 				// As Excel fills an array formula's range: a single row
 				// or column repeats, and #N/A lies beyond the result.

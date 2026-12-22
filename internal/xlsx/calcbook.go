@@ -103,6 +103,18 @@ func (b *gridBook) ArrayAt(sheet string, row, col int) (int, int, engine.Area, b
 	return 0, 0, engine.Area{}, false
 }
 
+func (b *gridBook) arraysIn(sheet string) []grid.Range {
+	if s := b.sheet(sheet); s != nil {
+		return s.Arrays
+	}
+	return nil
+}
+
+// arraysBook is a calculation workbook that lists a sheet's array formulas.
+type arraysBook interface {
+	arraysIn(sheet string) []grid.Range
+}
+
 // cellToCalc is a cell's value for the engine.
 func cellToCalc(c grid.Cell) engine.Value {
 	switch c.Kind {

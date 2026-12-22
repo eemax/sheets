@@ -102,7 +102,7 @@ func (s *stamp) doubts(sheet string) func(row, col int) bool {
 		if strings.HasPrefix(name, "'") {
 			name = strings.ReplaceAll(name[1:len(name)-1], "''", "'")
 		}
-		if rg, err := grid.ParseRange(m[2]); err == nil && strings.EqualFold(name, sheet) {
+		if rg, err := grid.ParseRange(m[2]); err == nil && strings.ToLower(name) == strings.ToLower(sheet) {
 			rgs = append(rgs, rg)
 		}
 	}
@@ -122,7 +122,8 @@ func (s *stamp) doubts(sheet string) func(row, col int) bool {
 var stampPlaceholder = strings.Repeat("0", 64)
 
 // valueParts lists the parts formula results depend on: the workbook (its
-// names), the worksheets and the shared strings.
+// names), the worksheets and their tables, the shared strings, and the values
+// kept of other workbooks.
 func (p *pkg) valueParts() ([]string, error) {
 	wbPath, relsPath, sheets, err := p.workbookParts()
 	if err != nil {
@@ -131,10 +132,17 @@ func (p *pkg) valueParts() ([]string, error) {
 	names := []string{wbPath}
 	for _, part := range sheets {
 		names = append(names, part)
+		if rels, err := p.rels(pathDir(part)+"/_rels/"+part[strings.LastIndex(part, "/")+1:]+".rels", pathDir(part)); err == nil {
+			for _, r := range rels {
+				if strings.HasSuffix(r.Type, "/table") {
+					names = append(names, r.Target)
+				}
+			}
+		}
 	}
 	if rels, err := p.rels(relsPath, pathDir(wbPath)); err == nil {
 		for _, r := range rels {
-			if strings.HasSuffix(r.Type, "/sharedStrings") {
+			if strings.HasSuffix(r.Type, "/sharedStrings") || strings.HasSuffix(r.Type, "/externalLink") {
 				names = append(names, r.Target)
 			}
 		}

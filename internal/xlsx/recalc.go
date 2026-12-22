@@ -304,6 +304,8 @@ type resolver struct {
 	renames func(text, sheet string, row, col int) string
 	arrays  map[cellKey]bool // cells anchoring array formulas, where there are tables
 	links   linkNames        // which names lead to another workbook (see external.go)
+	sheets  []string         // in order, for references across several (Jan:Mar!B2)
+	moved   bool             // rows, columns or sheets changed: such references may take in others now
 }
 
 type nameDef struct {
@@ -313,6 +315,7 @@ type nameDef struct {
 
 func (e *Editor) resolver() *resolver {
 	rs := &resolver{names: map[string][]nameDef{}}
+	rs.sheets = e.f.GetSheetList()
 	for _, n := range e.f.GetDefinedName() {
 		if strings.HasPrefix(n.Name, "_xlnm.") {
 			continue
@@ -366,7 +369,7 @@ func (e *Editor) resolver() *resolver {
 
 // wbResolver is the resolver of a workbook as read.
 func wbResolver(wb *grid.Workbook) *resolver {
-	rs := &resolver{names: map[string][]nameDef{}}
+	rs := &resolver{names: map[string][]nameDef{}, sheets: wb.SheetNames()}
 	for _, n := range wb.Names {
 		k := strings.ToLower(n.Name)
 		rs.names[k] = append(rs.names[k], nameDef{strings.ToLower(n.Scope), n.Ref})
@@ -445,6 +448,11 @@ func (rs *resolver) ranges(sheet string, row, col int, d formula.Deps, depth int
 		}
 		out = append(out, sub...)
 	}
+	more, _, ok := rs.beyond(sheet, row, col, d, depth)
+	if !ok {
+		return nil, false
+	}
+	out = append(out, more...)
 	if len(d.Tables) > 0 {
 		// Structured references are read once translated into the cells
 		// they stand for (see calcText); one that is not cannot be told.
@@ -672,6 +680,7 @@ func (st calcState) wrote(k cellKey) bool {
 func computeResults(st calcState) (calcResult, error) {
 	out := calcResult{results: map[string]map[string]grid.Cell{}, dropped: map[cellKey]string{}}
 	all, rs := st.formulas, st.rs
+	rs.moved = st.edited
 
 	// The formulas to recompute: those written or moved by an edit, and
 	// everything that reads what changed, transitively.
@@ -800,9 +809,8 @@ func computeResults(st calcState) (calcResult, error) {
 	eng.Date1904 = st.date1904
 	ty := st.typer(all, computing, rs)
 	deadline := time.Now().Add(recalcBudget)
-	j := newJudge(eng, newCycleGraph(list, func(f *formulaAt) ([]formula.Ref, bool) {
-		return rs.ranges(f.sheet, f.row, f.col, valueDeps(calcOf(f)), 0)
-	}), rs, ty, computing, plan, func(f *formulaAt) (grid.Cell, bool) {
+	arrays := book.(arraysBook).arraysIn
+	j := newJudge(eng, newCycleGraph(list, rs.valueReads, arrays), rs, ty, computing, plan, func(f *formulaAt) (grid.Cell, bool) {
 		return f.stored, f.stored.Kind != grid.Empty && !f.pending
 	}, deadline)
 	j.oneCell = st.oneCell
@@ -823,23 +831,7 @@ func computeResults(st calcState) (calcResult, error) {
 		written := st.wrote(key)
 		ok, why := j.holds(f)
 		links := rs.linked(calcOf(f), f.sheet)
-		if !ok && plan.keeps(f) && strings.Contains(why, "another workbook") {
-			// It reads one, or reads a formula that does. Its result stays,
-			// and is not vouched for.
-			if out.unsure == nil {
-				out.unsure = map[cellKey]bool{}
-			}
-			out.unsure[key], out.dropped[key] = true, why
-			// Where the edit took the formulas off and put them back (rows,
-			// columns), or the library drops the result (an empty text), it
-			// is stored again.
-			if v := f.staleRes; st.restore || st.unshared[key] || v.Kind == grid.Text && v.Text == "" {
-				v.Computed = true // as stored: an array keeps the rest of its result
-				store(f, v)
-			}
-			continue
-		}
-		if links && !ok && strings.Contains(why, "another workbook") {
+		if links && !ok && !plan.keeps(f) && strings.Contains(why, "another workbook") {
 			// The file does not keep what it reads there. A result that this
 			// change reached goes: what reads it would be computed from it.
 			store(f, grid.Cell{})
@@ -915,6 +907,22 @@ func computeResults(st calcState) (calcResult, error) {
 				}
 				out.arrays[key] = spilled{f.sheet, a}
 			}
+		}
+		if !ok && plan.keeps(f) && j.outside(f) && !(why == arrayNotFilled && st.deferArrays) {
+			// It reads another workbook, or a formula that does, whatever else
+			// is unknown of it. Its result stays, and is not vouched for.
+			if out.unsure == nil {
+				out.unsure = map[cellKey]bool{}
+			}
+			out.unsure[key], out.dropped[key] = true, why
+			// Where the edit took the formulas off and put them back (rows,
+			// columns), or the library drops the result (an empty text), it
+			// is stored again.
+			if v := f.staleRes; st.restore || st.unshared[key] || v.Kind == grid.Text && v.Text == "" {
+				v.Computed = true // as stored: an array keeps the rest of its result
+				store(f, v)
+			}
+			continue
 		}
 		if !ok {
 			// No stored result rather than a wrong or stale one.

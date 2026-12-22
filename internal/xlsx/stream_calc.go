@@ -24,7 +24,7 @@ const crossCheck = 16
 
 // resolver turns names and tables into ranges, as they are now.
 func (s *StreamEditor) resolver() *resolver {
-	rs := &resolver{names: map[string][]nameDef{}}
+	rs := &resolver{names: map[string][]nameDef{}, sheets: s.wb.SheetNames()}
 	for _, n := range s.wb.Names {
 		k := strings.ToLower(n.Name)
 		rs.names[k] = append(rs.names[k], nameDef{strings.ToLower(n.Scope), s.rewrite(n.Ref, "")})
@@ -113,6 +113,7 @@ func (s *StreamEditor) calcBook(list []*formulaAt, rs *resolver, computing map[*
 	covered := map[colKey]*rowSpans{}
 	checked := map[colKey]int{}
 	var queue []*formulaAt
+	arrays := map[string]*arrayIndex{} // by lower-cased sheet
 	include := func(f *formulaAt) {
 		if included[f] {
 			return
@@ -182,6 +183,9 @@ func (s *StreamEditor) calcBook(list []*formulaAt, rs *resolver, computing map[*
 				continue
 			}
 			lower := strings.ToLower(sheet)
+			if arrays[lower] == nil {
+				arrays[lower] = newArrayIndex(s.arraysNow(sheet))
+			}
 			reads[f] = append(reads[f], sheetRange{lower, rg})
 			// A sample of the stored results read, spread over each
 			// column, is computed again and checked (see crossCheck).
@@ -196,6 +200,12 @@ func (s *StreamEditor) calcBook(list []*formulaAt, rs *resolver, computing map[*
 						k := cellKey{lower, r, c}
 						if v.Formula == "" {
 							cells[k], names[k] = entry{v: v}, sheet
+							// Part of an array formula's result: that formula's.
+							if a, ok := arrays[lower].at(r, c); ok {
+								if g := at[cellKey{lower, a.R1, a.C1}]; g != nil && (computing[g] || g.pending) {
+									include(g)
+								}
+							}
 							return
 						}
 						g := at[k]
@@ -385,6 +395,8 @@ func (s *StreamEditor) arraysNow(sheet string) []grid.Range {
 	}
 	return out
 }
+
+func (b *cellsBook) arraysIn(sheet string) []grid.Range { return b.arrays(sheet) }
 
 type cellEntry struct {
 	v       grid.Cell
@@ -601,7 +613,12 @@ func nativeAggregates(usedNow func(sheet string) grid.Range, value func(j *judge
 			if sc == nil || sc.r2 > rg.R2 {
 				sc = &aggScan{r2: rg.R1 - 1}
 			}
-			if !sc.extend(rg, func(r, c int) (grid.Cell, bool) { return value(j, sheet, r, c) }) {
+			if !sc.extend(rg, func(r, c int) (grid.Cell, bool) {
+				if j != nil && j.g.filled(sheet, r, c) {
+					return grid.Cell{}, false // the engine works out the array
+				}
+				return value(j, sheet, r, c)
+			}) {
 				delete(scans, k) // read in part: of no use to the next
 				return grid.Cell{}, false
 			}
