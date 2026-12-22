@@ -295,7 +295,7 @@ func (rs *resolver) reads(text, sheet string, depth int, is func(string) bool) b
 func (rs *resolver) linkedReads(f *formulaAt) (formula.Deps, []formula.Ref, bool) {
 	text := rs.calcText(f)
 	d := formula.DepsOf(text)
-	d.Volatile = d.Volatile && !followed(text)
+	d.Volatile = d.Volatile && !volatileFollowed(text)
 	refs, ok := rs.ranges(f.sheet, f.row, f.col, d, 0)
 	if !ok {
 		refs, ok = rs.tableRanges(f, d)
@@ -303,9 +303,9 @@ func (rs *resolver) linkedReads(f *formulaAt) (formula.Deps, []formula.Ref, bool
 	return d, refs, ok
 }
 
-// followed tells whether what a volatile formula reads can still be read off
+// volatileFollowed tells whether what a volatile formula reads can still be read off
 // it: it changes with the time or by chance alone (TODAY, RAND).
-func followed(text string) bool {
+func volatileFollowed(text string) bool {
 	for _, fn := range formula.CalledFunctions(text) {
 		if unfollowed[fn] || fn == "GETPIVOTDATA" {
 			return false
