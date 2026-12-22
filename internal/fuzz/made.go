@@ -50,8 +50,8 @@ var MadeClasses = []struct {
 	Name   string
 	Weight int
 }{
-	{"table-add", 26}, {"table-resize", 18}, {"table-rename", 10}, {"table-total", 16}, {"table-remove", 9},
-	{"group", 20}, {"ungroup", 7}, {"fold", 9}, {"unfold", 7},
+	{"table-add", 26}, {"table-resize", 18}, {"table-rename", 14}, {"table-total", 16}, {"table-remove", 9},
+	{"group", 6}, {"ungroup", 22}, {"fold", 14}, {"unfold", 18},
 }
 
 func isMade(class string) bool {
@@ -871,7 +871,7 @@ func (rc *reach) checkCopy(now map[string]*grid.Sheet, display func(string) stri
 		}
 		used[b.Name] = true
 		if !slices.Equal(a.Columns, b.Columns) || a.Totals != b.Totals || a.Filter != b.Filter || a.Style != b.Style {
-			return fmt.Sprintf("%s: a copy, and its table %s has the columns %q, totals %d and style %q; %s has %q, %d and %q", to.Name, b.Name, b.Columns, b.Totals, b.Style, a.Name, a.Columns, a.Totals, a.Style)
+			return fmt.Sprintf("%s: a copy, and its table %s has the columns %q, totals %d, filter %v and style %q; %s has %q, %d, %v and %q", to.Name, b.Name, b.Columns, b.Totals, b.Filter, b.Style, a.Name, a.Columns, a.Totals, a.Filter, a.Style)
 		}
 		names[strings.ToLower(a.Name)] = b.Name
 	}

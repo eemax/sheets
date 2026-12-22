@@ -291,3 +291,32 @@ func TestResizeGrowsCalculated(t *testing.T) {
 		t.Errorf("the column's formula: %s", x)
 	}
 }
+
+// Rows a resize puts in do not name a column it leaves out: their formula says
+// #REF! there, as the rows above do.
+func TestResizeDropsColumnAndGrows(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "b.xlsx")
+	f := excelize.NewFile()
+	defer f.Close()
+	for i, row := range [][]any{{"Qty", "Price", "Net"}, {1, 2}, {3, 4}} {
+		if err := f.SetSheetRow("Sheet1", "A"+string(rune('1'+i)), &row); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := f.SaveAs(path); err != nil {
+		t.Fatal(err)
+	}
+	edit(t, path, func(e *Editor) error {
+		_, err := e.AddTable("Sheet1", grid.Range{R1: 1, C1: 1, R2: 3, C2: 2}, TableOptions{Name: "T"})
+		return err
+	})
+	edit(t, path, func(e *Editor) error { _, err := e.AddTableColumn("T", "Sum", "", "=[@Qty]*[@Price]"); return err })
+	edit(t, path, func(e *Editor) error {
+		_, err := e.ResizeTable("T", grid.Range{R1: 1, C1: 2, R2: 5, C2: 3})
+		return err
+	})
+	x := sheetXML(t, path, "xl/worksheets/sheet1.xml")
+	if strings.Contains(x, "Qty]") || strings.Count(x, "<f>#REF!*T[[#This Row],[Price]]</f>") != 4 {
+		t.Errorf("the rows of the column do not agree: %s", x)
+	}
+}

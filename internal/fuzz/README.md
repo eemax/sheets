@@ -176,7 +176,7 @@ Long mode makes them alone, with `SHEETS_FUZZ_PART=structure`.
 
 ### The sequences that make tables and groups
 
-The default run makes 400 edits more, in a third process: what is done to an
+The default run makes 600 edits more, in a third process: what is done to an
 Excel table as a whole, to groups of rows and columns, and to copies of a sheet
 that holds a table (`made.go`, `outline.go`). They are the sequences whose number
 is 70,000 or more (seeds 170000, 170001, ...): structure sequences, on the same

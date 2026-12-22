@@ -161,7 +161,7 @@ func TestReachObjects(t *testing.T) {
 					c.Set(r, cc, s.Get(r, cc))
 				}
 			}
-			c.Tables = []grid.NamedTable{{Name: "Sales2", Range: s.Tables[0].Range, Columns: s.Tables[0].Columns}}
+			c.Tables = []grid.NamedTable{{Name: "Sales13", Range: s.Tables[0].Range, Columns: s.Tables[0].Columns, Filter: s.Tables[0].Filter}}
 			c.Merges = s.Merges
 			wb.Sheets = append(wb.Sheets, c)
 			return wb
@@ -173,7 +173,7 @@ func TestReachObjects(t *testing.T) {
 			wb := objBook(2)
 			wb.Sheet("Data").Tables[0].Range.R2 = 5
 			return wb
-		}, wantErr: "the table Sales1 at A1:C7 is not there as it was: the edit's shifts give the table Sales1 at A1:C7, and the sheet holds table Sales1 at A1:C5"},
+		}, wantErr: "the table Sales1 at A1:C5 is not there as it was: the edit's shifts give the table Sales1 at A1:C7, and the sheet holds table Sales1 at A1:C5"},
 		{name: "rows inserted: a merge left where it was", edit: edit("rows", "insert", "Data!3", "-n", "2"), after: func() *grid.Workbook {
 			wb := objBook(2)
 			wb.Sheet("Data").Merges[0].R1, wb.Sheet("Data").Merges[0].R2 = 8, 8
