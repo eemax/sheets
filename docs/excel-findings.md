@@ -8,12 +8,12 @@ today's differences listed by the names on this page.
 
 | Asked | Excel answered | sheets agrees | sheets says unknown | differs |
 |---|---|---|---|---|
-| **2,706 formulas**, all 247 functions the engine has | desktop, and the web | 2,335 (86.3%) | 79 (2.9%) | **292 (10.8%)**, 42 causes |
-| **400 SpreadsheetBench workbooks**, 41,269 formulas | the web | 40,047 (97.0%; one of them close) | 1,097 (2.7%) | **24, one cause of sheets'** (18 of them; in the other 6 desktop Excel agrees with sheets) |
+| **2,708 formulas**, all 247 functions the engine has | desktop, and the web | 2,336 (86.3%) | 79 (2.9%) | **293 (10.8%)**, 42 causes |
+| **400 SpreadsheetBench workbooks**, 41,269 formulas | the web | 40,047 (97.0%; one of them close) | 1,097 (2.7%) | **24**: 18 from one cause, `blank-in-arrays`; in the other 6 desktop Excel agrees with sheets |
 | **31 files of the check pack** | desktop, and the web | every formula Excel computed, but one unknown | 1 | **2 files Excel calls corrupt** |
 | **14 known edit bugs** | desktop | – | – | **13 are bugs, 1 is not** |
 
-(The corpus's other 101 formulas read the clock or random numbers.) The 2,706
+(The corpus's other 101 formulas read the clock or random numbers.) The 2,708
 formulas are chosen to be hard: limits, blanks, errors, odd arguments. The
 corpus is what people write: there sheets is wrong in 1 workbook of 400.
 
@@ -94,7 +94,7 @@ list and `excel-edits/known.txt` shrinking together.
 
 ## 3. Formulas
 
-292 differences, by cause. Each line is a name in
+293 differences, by cause. Each line is a name in
 `internal/engine/testdata/excel/known.txt`; "Cases" counts its formulas there.
 Unless it says otherwise, each is a bug of sheets'. In the formulas, `~=` is a
 dynamic array and `=` a plain formula, as the case lists write them.
@@ -103,6 +103,10 @@ dynamic array and `=` a plain formula, as the case lists write them.
 
 | Finding | Cases | What differs | Formula | Excel | sheets |
 |---|---|---|---|---|---|
+| **blank-in-arrays** | 10 | A blank cell sorts last, is a value of its own in UNIQUE, matches only a blank in XLOOKUP and XMATCH, and stays blank through IFERROR; sheets takes it as 0. So a sorted list of a range with empty rows below it starts with 0. This is the corpus's one wrong workbook (1_59884: Sheet1!G2, and 17 cells that follow it), confirmed on desktop | `~=SORT(UNIQUE(D!A1:A12))` | `{1;2;3;4;5;6;9;0}` | `{0;1;2;3;4;5;6;9}` |
+| | | | `~=SORT(D!B1:B8)` | `{-2.5;0;10;"7";"apple";FALSE;TRUE;0}` | `{-2.5;0;0;10;"7";"apple";FALSE;TRUE}` |
+| | | | `=XMATCH(D!D1,D!B1:B8)` | `4` | `8` |
+| | | | `=IFERROR(D!D1,"none")&"\|"` | `"\|"` | `"0\|"` |
 | **omitted-argument** | 17 | An argument left empty after a comma counts as 0 (or FALSE, or "") in Excel; sheets skips it or takes the default | `=AVERAGE(,4)` | `2` | `4` |
 | | | | `=MIN(5,)` | `0` | `5` |
 | | | | `=NPV(0.1,100,,100)` | `166.04057099924864` | `173.55371900826447` |
@@ -114,9 +118,6 @@ dynamic array and `=` a plain formula, as the case lists write them.
 | **collation** | 9 | Order of text: Excel puts é beside e, ß with ss, and symbols before digits; sheets puts accented letters after z | `="é"<"f"` | `TRUE` | `FALSE` |
 | | | | `="ß"="ss"` | `TRUE` | `FALSE` |
 | | | | `~=SORT({"é";"e";"f";"E";"É";"z"})` | `{"e";"E";"é";"É";"f";"z"}` | `{"e";"E";"f";"z";"é";"É"}` |
-| **blank-in-arrays** | 9 | A blank cell sorts last, is a value of its own in UNIQUE, matches only a blank in XLOOKUP and XMATCH, and stays blank through IFERROR; sheets takes it as 0 | `~=SORT(D!B1:B8)` | `{-2.5;0;10;"7";"apple";FALSE;TRUE;0}` | `{-2.5;0;0;10;"7";"apple";FALSE;TRUE}` |
-| | | | `=XMATCH(D!D1,D!B1:B8)` | `4` | `8` |
-| | | | `=IFERROR(D!D1,"none")&"\|"` | `"\|"` | `"0\|"` |
 | **rank-ties** | 3 | RANK.AVG gives ties their mean rank; sheets gives the top one, as RANK.EQ does | `=RANK.AVG(5,D!P1:P8)` | `4.5` | `4` |
 | **number-to-text** | 7 | A number joined to text (&, CONCAT, FIXED) has at most 15 digits, written out up to 20 characters; sheets switches to E notation as a General cell does | `=1E-10&""` | `"0.0000000001"` | `"1E-10"` |
 | | | | `=D!H4&"/"&D!H7&"/"&D!H8` | `"0.0000000001/1000000000000000/1E+300"` | `"1E-10/1E+15/1E+300"` |
@@ -129,7 +130,6 @@ dynamic array and `=` a plain formula, as the case lists write them.
 | | | | `=TEXT(1.5,"# ?/100")` | `"1 50/100"` | `"1 1/2"` |
 | **text-length** | 8 | Excel counts UTF-16 units: an emoji is 2 characters or more in LEN, LEFT, MID, FIND, SEARCH and REPLACE | `=LEN("😀")` | `2` | `1` |
 | | | | `=FIND("b","😀b")` | `3` | `2` |
-| **if-array** | – | IF({1,0},array,array): sheets does not spread both branches over the condition's two columns the way Excel does. Found in the corpus (1_59884, Sheet1!G2: Excel 1, sheets 0; 17 more cells follow it), confirmed on desktop; no small case yet |  |  |  |
 
 ### Wrong value, in rarer formulas
 
@@ -228,9 +228,10 @@ dynamic array and `=` a plain formula, as the case lists write them.
 | | | | `=XIRR(D!I1:I6,D!J1:J6)` | `1.312109196186066` | `1.3121091960685143` |
 | **mac-characters** | 5 | CHAR and CODE above 127 use the Mac's own character set on a Mac. sheets answers as Excel for the web does. Windows was not asked | `=CHAR(128)` | `"Ä"` | `"€"` |
 | | | | `=CODE("é")` | `142` | `233` |
+
 **Proposed packages.** In this order:
 
-1. **"The engine, everyday formulas"**: the first table, 84 cases and the corpus's one.
+1. **"The engine, everyday formulas"**: the first table, 85 cases, `blank-in-arrays` first.
    Every one of them stores a wrong value with `check --fix`, which vouches for it.
 2. **"The engine refuses what Excel refuses"**: the third table, 75 cases. Mostly
    two rules (which functions take ranges and TRUE; sizes that must match).
@@ -242,7 +243,7 @@ A fix removes its lines from `known.txt`; the test fails until it does.
 
 ## 4. What sheets says is unknown
 
-79 of the 2,706 cases, and 1,097 formulas of the corpus. Not a difference, but
+79 of the 2,708 cases, and 1,097 formulas of the corpus. Not a difference, but
 what a reader gets no answer for.
 
 - **In the case lists, by function** (of the cases that call it): TEXT 21 of
@@ -260,7 +261,7 @@ engine one of them has its answer to check against.
 
 ## 5. Excel for the web is not desktop Excel
 
-17 of the 2,706 cases, and one workbook. Desktop's answer is the one the tests
+17 of the 2,708 cases, and one workbook. Desktop's answer is the one the tests
 use; the web's is beside it in the recorded files.
 
 - **Hyphens in text order** (`="co-op"<"coop"`: desktop TRUE, web FALSE), and the
@@ -298,7 +299,7 @@ grade of 270 changes.
 
 ## 8. After the tenant is cancelled
 
-Recorded, and needing no Excel again: the 2,706 answers, the 20 edits, the
+Recorded, and needing no Excel again: the 2,708 answers, the 20 edits, the
 corpus's 400 workbooks and the 270 of eval C (`~/sheets-evals/excel/`).
 
 **Still needs Excel**, for as long as sheets changes:
