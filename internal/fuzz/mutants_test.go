@@ -24,8 +24,8 @@ func TestMutantsApply(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(patches) != 8 {
-		t.Errorf("%d mutants, want the 7 of wave 1's audit and new-rows-no-look: %v", len(patches), patches)
+	if len(patches) != 10 {
+		t.Errorf("%d mutants, want the 7 of wave 1's audit and three on looks, tables and names: %v", len(patches), patches)
 	}
 	for _, p := range patches {
 		name := strings.TrimSuffix(filepath.Base(p), ".patch")

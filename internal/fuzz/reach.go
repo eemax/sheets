@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -1239,7 +1240,11 @@ func (rc *reach) check(after *grid.Workbook, sheets map[string]bool, order []str
 		b.Formula = rc.reworded(b.Formula, rc.inTable(t.o))
 		if rc.usesGone(was) {
 			// A name deleted: Excel gives #NAME? where it was used.
-			if a.Kind != grid.Error {
+			// One that reads its own cell is circular first, with no result.
+			own := slices.ContainsFunc(refsOf(a.Formula), func(r fref) bool {
+				return !r.bad && (r.sheet == "" || r.sheet == t.k) && r.span().Contains(t.p[0], t.p[1])
+			})
+			if a.Kind != grid.Error && !(own && a.Pending) {
 				return fmt.Sprintf("%s: its formula =%s uses a name the edit deleted, and it holds %s now, not #NAME?", name(t.k, t.p), a.Formula, value(a))
 			}
 			mark(t.k, t.p)

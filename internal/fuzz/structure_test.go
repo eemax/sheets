@@ -1,0 +1,340 @@
+package fuzz
+
+import (
+	"archive/zip"
+	"bytes"
+	"io"
+	"math/rand/v2"
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/eemax/sheets/internal/grid"
+	"github.com/eemax/sheets/internal/input"
+)
+
+// tableBook is a workbook with the table Sales at A1:C3 (Item, Price, Amount,
+// which is calculated) and what else is said, as reachBook says it.
+func tableBook(cells map[string]string, rg string, columns []string, calc string, extra ...string) *grid.Workbook {
+	wb := reachBook(cells, extra...)
+	r, _ := grid.ParseRange(rg)
+	calcs := make([]string, len(columns))
+	for i, c := range columns {
+		if c == "Amount" {
+			calcs[i] = calc
+		}
+	}
+	s := wb.Sheet("Data")
+	s.Tables = append(s.Tables, grid.NamedTable{Name: "Sales", Range: r, Columns: columns, Calculated: calcs})
+	return wb
+}
+
+// TestTables: the model of what edits do to tables and names passes what
+// Excel does, and refuses what it does not.
+func TestTables(t *testing.T) {
+	type m = map[string]string
+	with := func(extra m) m {
+		out := m{"Data!A1": "'Item", "Data!B1": "'Price", "Data!C1": "'Amount", "Data!A2": "'a", "Data!B2": "2", "Data!C2": "=B2*2|4", "Data!A3": "'b", "Data!B3": "3", "Data!C3": "=B3*2|6"}
+		for k, v := range extra {
+			if v == "" {
+				delete(out, k)
+			} else {
+				out[k] = v
+			}
+		}
+		return out
+	}
+	set := func(args ...string) Edit { return Edit{Class: "set", Args: append([]string{"set", FileArg}, args...)} }
+	cols := []string{"Item", "Price", "Amount"}
+	name := func(args ...string) Edit {
+		return Edit{Class: "name", Args: append([]string{"name", FileArg}, args...)}
+	}
+	for _, tc := range []struct {
+		name          string
+		before, after m
+		rg            string // the table after; A1:C3 before
+		cols          []string
+		calc          string // the calculated formula after
+		names, now    []string
+		edit          Edit
+		wantErr       string
+	}{
+		{name: "a row typed below joins", before: with(m{"Data!E1": "=SUM(B2:B3)|5"}), edit: set("Data!A4", "c", "Data!B4", "4"), rg: "A1:C4",
+			after: with(m{"Data!A4": "'c", "Data!B4": "4", "Data!C4": "=B4*2|8", "Data!E1": "=SUM(B2:B4)|9"})},
+		{name: "a row typed below is left out", before: with(nil), edit: set("Data!A4", "c"), after: with(m{"Data!A4": "'c"}), wantErr: "Data!C4"},
+		{name: "its calculated column is not filled", before: with(nil), edit: set("Data!A4", "c"), rg: "A1:C4", after: with(m{"Data!A4": "'c"}), wantErr: "Data!C4"},
+		{name: "a calculated column filled with another row's", before: with(nil), edit: set("Data!A4", "c"), rg: "A1:C4",
+			after: with(m{"Data!A4": "'c", "Data!C4": "=B3*2|6"}), wantErr: "Data!C4"},
+		{name: "a total below does not join", before: with(nil), edit: set("Data!B4", "=SUM(B2:B3)"), after: with(m{"Data!B4": "=SUM(B2:B3)|5"})},
+		{name: "a name does not grow", before: with(nil), names: []string{"Prices=Data!$B$2:$B$3"}, now: []string{"Prices=Data!$B$2:$B$4"},
+			edit: set("Data!A4", "c"), rg: "A1:C4", after: with(m{"Data!A4": "'c", "Data!C4": "=B4*2|0"}), wantErr: "the defined name Prices"},
+		{name: "a header typed beside joins", before: with(nil), edit: set("Data!D1", "Net"), rg: "A1:D3", cols: []string{"Item", "Price", "Amount", "Net"},
+			after: with(m{"Data!D1": "'Net"})},
+		{name: "a column deleted", before: with(m{"Data!E2": "=SUM(Sales[Price])|5", "Data!F1": "7"}), edit: Edit{Class: "table-col", Args: []string{"cols", "delete", FileArg, "Sales[Price]"}},
+			rg: "A1:B3", cols: []string{"Item", "Amount"}, calc: "#REF!*2",
+			after: m{"Data!A1": "'Item", "Data!B1": "'Amount", "Data!A2": "'a", "Data!B2": "=#REF!*2|0", "Data!A3": "'b", "Data!B3": "=#REF!*2|0", "Data!D2": "=SUM(#REF!)|0", "Data!E1": "7"}},
+		{name: "a column deleted, a cell beside left", before: with(m{"Data!F1": "7"}), edit: Edit{Class: "table-col", Args: []string{"cols", "delete", FileArg, "Sales[Price]"}},
+			rg: "A1:B3", cols: []string{"Item", "Amount"}, calc: "#REF!*2",
+			after: m{"Data!A1": "'Item", "Data!B1": "'Amount", "Data!A2": "'a", "Data!B2": "=#REF!*2|0", "Data!A3": "'b", "Data!B3": "=#REF!*2|0", "Data!F1": "7"}, wantErr: "Data!E1"},
+		{name: "a stale calculated formula", before: with(nil), edit: Edit{Class: "rows-insert", Args: []string{"rows", "insert", FileArg, "Data!1"}}, rg: "A2:C4", calc: "B2*2",
+			after: m{"Data!A2": "'Item", "Data!B2": "'Price", "Data!C2": "'Amount", "Data!A3": "'a", "Data!B3": "2", "Data!C3": "=B3*2|4", "Data!A4": "'b", "Data!B4": "3", "Data!C4": "=B4*2|6"}, wantErr: "calculated by"},
+		{name: "a name renamed", before: with(m{"Data!E1": "=MAX(Rate)|2"}), names: []string{"Rate=Data!$B$2"}, now: []string{"Tax=Data!$B$2"},
+			edit: name("--rename", "Rate", "Tax"), after: with(m{"Data!E1": "=MAX(Tax)|2"})},
+		{name: "a name renamed, a formula left", before: with(m{"Data!E1": "=MAX(Rate)|2"}), names: []string{"Rate=Data!$B$2"}, now: []string{"Tax=Data!$B$2"},
+			edit: name("--rename", "Rate", "Tax"), after: with(m{"Data!E1": "=MAX(Rate)|2"}), wantErr: "Data!E1"},
+		{name: "a name renamed, a value changed", before: with(m{"Data!E1": "=MAX(Rate)|2"}), names: []string{"Rate=Data!$B$2"}, now: []string{"Tax=Data!$B$2"},
+			edit: name("--rename", "Rate", "Tax"), after: with(m{"Data!E1": "=MAX(Tax)|3"}), wantErr: "Data!E1"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			before := tableBook(tc.before, "A1:C3", cols, "B2*2", tc.names...)
+			rg, now, names, calc := tc.rg, tc.cols, tc.now, tc.calc
+			if rg == "" {
+				rg = "A1:C3"
+			}
+			if now == nil {
+				now = cols
+			}
+			if names == nil {
+				names = tc.names
+			}
+			if calc == "" {
+				calc = "B2*2"
+			}
+			after := tableBook(tc.after, rg, now, calc, names...)
+			mo := newModel(before)
+			mo.r = newReach(before)
+			mo.apply(tc.edit)
+			if mo.why != "" {
+				t.Fatalf("the model cannot read the edit: %s", mo.why)
+			}
+			got := mo.check(after)
+			if got == "" {
+				got = mo.reached(after)
+			}
+			if tc.wantErr == "" && got != "" || tc.wantErr != "" && !strings.Contains(got, tc.wantErr) {
+				t.Errorf("the model says %q, want it to say %q", got, tc.wantErr)
+			}
+		})
+	}
+}
+
+// TestStructured: references by name, as Excel and XlsxWriter write them.
+func TestStructured(t *testing.T) {
+	for _, tc := range []struct{ f, own, want string }{
+		{"SUM(Sales[Price])", "", "Sales:Price"},
+		{"Sales[[#This Row],[Unit price]]*2", "", "Sales:Unit price:row"},
+		{"[[#This Row],Qty]*[[#This Row],[Unit price]]", "Sales", "Sales:Qty:row Sales:Unit price:row"},
+		{"[@Qty]+[@[Unit price]]", "Sales", "Sales:Qty:row Sales:Unit price:row"},
+		{"[[#This Row],Qty]", "", ""},
+		{"SUM(Sales[[#Data],[A]:[C]])", "", "Sales:A,C"},
+	} {
+		var got []string
+		for _, g := range structured(tc.f, tc.own) {
+			s := g.table + ":" + strings.Join(g.columns, ",")
+			if g.thisRow {
+				s += ":row"
+			}
+			got = append(got, s)
+		}
+		if s := strings.Join(got, " "); s != tc.want {
+			t.Errorf("structured(%q) in %q = %q, want %q", tc.f, tc.own, s, tc.want)
+		}
+	}
+	if got := refsOf("SUM(T[Q1])+B2"); len(got) != 1 || got[0].span().String() != "B2" {
+		t.Errorf("a column named Q1 reads as a cell: %v", got)
+	}
+}
+
+// TestLooks: the model of styles gives new lines and cells their neighbours'
+// look, and refuses files that do not.
+func TestLooks(t *testing.T) {
+	money := look{num: "0.00", font: "b", border: [4]string{0: "thin", 3: "thin"}}
+	between := look{num: "0.00", font: "b", border: [4]string{0: "thin"}} // the row below has no bottom border
+	other := look{num: "0.00", border: [4]string{0: "thin"}}
+	book := func(put map[[2]int]look, cols map[int]look, widths map[int]string) map[string]*sheetLook {
+		s := newSheetLook()
+		for p, l := range put {
+			s.put(p[0], p[1], lookOf{look: l})
+		}
+		for c, l := range cols {
+			s.cols[c] = lookOf{look: l}
+		}
+		s.c2 = max(s.c2, 3)
+		for c, w := range widths {
+			s.widths[c] = w
+		}
+		return map[string]*sheetLook{"data": s}
+	}
+	before := func() map[string]*sheetLook {
+		return book(map[[2]int]look{{2, 1}: money, {3, 1}: other}, nil, map[int]string{1: "20.00"})
+	}
+	names := map[string]string{"data": "Data"}
+	for _, tc := range []struct {
+		name string
+		edit func(l *looks)
+		got  map[string]*sheetLook
+		want string
+	}{
+		{"a row takes the look above it, with the borders both rows have", func(l *looks) { l.insert("data", false, 3, 1) },
+			book(map[[2]int]look{{2, 1}: money, {3, 1}: between, {4, 1}: other}, nil, map[int]string{1: "20.00"}), ""},
+		{"a row left plain", func(l *looks) { l.insert("data", false, 3, 1) },
+			book(map[[2]int]look{{2, 1}: money, {4, 1}: other}, nil, map[int]string{1: "20.00"}), "Data!A3"},
+		{"a row with a border of one row alone", func(l *looks) { l.insert("data", false, 3, 1) },
+			book(map[[2]int]look{{2, 1}: money, {3, 1}: money, {4, 1}: other}, nil, map[int]string{1: "20.00"}), "Data!A3"},
+		{"a column takes the width before it", func(l *looks) { l.insert("data", true, 2, 1) },
+			book(map[[2]int]look{{2, 1}: money, {3, 1}: other, {2, 2}: {num: "0.00", font: "b"}, {3, 2}: {num: "0.00"}}, nil, map[int]string{1: "20.00", 2: "20.00"}), ""},
+		{"a column without it", func(l *looks) { l.insert("data", true, 2, 1) },
+			book(map[[2]int]look{{2, 1}: money, {3, 1}: other, {2, 2}: {num: "0.00", font: "b"}, {3, 2}: {num: "0.00"}}, nil, map[int]string{1: "20.00"}), "column B"},
+		{"a cell elsewhere loses its look", func(l *looks) {},
+			book(map[[2]int]look{{2, 1}: money}, nil, map[int]string{1: "20.00"}), "Data!A3"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			l := newLooks(before())
+			tc.edit(l)
+			got := l.check(tc.got, names)
+			if tc.want == "" && got != "" || tc.want != "" && !strings.Contains(got, tc.want) {
+				t.Errorf("the model says %q, want it to say %q", got, tc.want)
+			}
+		})
+	}
+	// A date typed where amounts show takes a date's format, and an amount
+	// typed over that keeps it; a plain number keeps any.
+	cur := lookOf{look: look{num: `$#,##0.00`}}
+	if got := typedLook(cur, input.Parse("12.5", false)); got != cur {
+		t.Errorf("12.5 typed under %s is %+v", cur.num, got)
+	}
+	if got := typedLook(cur, input.Parse("2026-07-01", false)); got.family != "date" {
+		t.Errorf("a date typed under %s is %+v", cur.num, got)
+	}
+}
+
+// TestTableParts: the table invariant passes the files of the pool, and
+// refuses each thing Excel repairs.
+func TestTableParts(t *testing.T) {
+	data, err := undressed(nil, tableFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	judge := func(data []byte) string {
+		_, cells := inspect(data)
+		return checkTableParts(data, cells)
+	}
+	for _, w := range append(loadPool(t), Workbook{tableFile, data}) {
+		if msg := judge(w.Data); msg != "" {
+			t.Errorf("%s: %s", w.Name, msg)
+		}
+	}
+	const part, sheet = "xl/tables/table1.xml", "xl/worksheets/sheet1.xml"
+	for _, tc := range []struct{ name, part, old, new, want string }{
+		{"the count", part, `count="5"`, `count="4"`, `count="4"`},
+		{"a column lost", part, `<tableColumn id="2" name="Qty"/>`, "", "lists 4"},
+		{"an id twice", part, `id="3" name`, `id="2" name`, `the id "2"`},
+		{"a name twice, in another case", part, `name="Qty"`, `name="ITEM"`, "there twice"},
+		{"a header of another name", part, `name="Item"`, `name="Thing"`, "holds \"Item\""},
+		{"the filter short", part, `<autoFilter ref="B2:F6"`, `<autoFilter ref="B2:F5"`, "its filter"},
+		{"the filter wide", part, `<autoFilter ref="B2:F6"`, `<autoFilter ref="B2:G6"`, "its filter"},
+		{"a formula of a column that is not there", part, "[[#This Row],Qty]*", "[[#This Row],Gone]*", `the column "Gone"`},
+		{"a cell of a table that is not there", sheet, "Orders[Amount]", "Older[Amount]", "the table Older"},
+		{"a formula dead where the cells' are not", part, "[[#This Row],Qty]*", "#REF!*", "none of its 4 formulas"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			bad := rezip(t, data, func(name, text string) string {
+				if name != tc.part {
+					return text
+				}
+				if !strings.Contains(text, tc.old) {
+					t.Fatalf("%s has no %s", name, tc.old)
+				}
+				return strings.Replace(text, tc.old, tc.new, 1)
+			})
+			if msg := judge(bad); !strings.Contains(msg, tc.want) {
+				t.Errorf("says %q, want it to say %q", msg, tc.want)
+			}
+		})
+	}
+}
+
+// rezip is a package with its parts changed.
+func rezip(t *testing.T, data []byte, change func(name, text string) string) []byte {
+	t.Helper()
+	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	zw := zip.NewWriter(&out)
+	for _, zf := range zr.File {
+		r, err := zf.Open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := io.ReadAll(r)
+		r.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		w, err := zw.Create(zf.Name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		io.WriteString(w, change(zf.Name, string(b)))
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return out.Bytes()
+}
+
+// TestStructureEdits: the edits of the structure sequences are ones the model
+// reads, of each class, and a seed styles a workbook the same each time.
+func TestStructureEdits(t *testing.T) {
+	pool := loadPool(t)
+	made := map[string]int{}
+	draws := 40
+	if raceOn {
+		draws = 8
+	}
+	for i := range uint64(20) {
+		w, err := Start(pool, SequenceSeed(1, StructureFrom+int(i)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if (i%10 == 2) != (w.Name == tableFile) {
+			t.Errorf("sequence %d starts from %s", i, w.Name)
+		}
+		wb, err := readBytes(w.Data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rng := rand.New(rand.NewPCG(i, 43))
+		for range draws {
+			e := generateStructure(rng, wb)
+			mo := newModel(wb)
+			mo.r = newReach(wb)
+			mo.apply(e)
+			made[e.Class]++
+			if mo.why != "" && !strings.Contains(mo.why, "no column") {
+				t.Errorf("%s: the model cannot read %s: %s", w.Name, e, mo.why)
+			}
+			if strings.Contains(e.String(), "_x005F_x0041_") {
+				t.Errorf("%s types what known.txt's bug escape loses", e)
+			}
+		}
+	}
+	for _, c := range StructClasses {
+		if made[c.Name] < 10*draws/40 {
+			t.Errorf("%d edits of the class %s", made[c.Name], c.Name)
+		}
+	}
+	a, err := dress(pool[0].Data, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := dress(pool[0].Data, 5)
+	if err != nil || !bytes.Equal(a, b) {
+		t.Errorf("one seed styles a workbook two ways (%v)", err)
+	}
+	if _, err := os.Stat("testdata/structure/make.py"); err != nil {
+		t.Error(err)
+	}
+}
