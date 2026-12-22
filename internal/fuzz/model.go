@@ -278,6 +278,7 @@ func (m *model) command(w []string, stdin string) {
 			case "--all":
 				all = true
 			case "--format": // no formula goes; an array the merges blocked may spill
+				m.looks.clear(k, rg)
 				m.r.touch(k, rg)
 				return
 			case "--notes", "--links":
