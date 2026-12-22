@@ -81,7 +81,7 @@ func TestSingle(t *testing.T) {
 		if got != want[0] {
 			t.Errorf("ToFile(%s) = %s, want %s", typed, got, want[0])
 		}
-		if plain := WithoutSingle(got); plain != want[1] {
+		if plain := WithoutSingle(got, nil); plain != want[1] {
 			t.Errorf("WithoutSingle(%s) = %s, want %s", got, plain, want[1])
 		}
 		if back := ToFile(FromFile(got)); back != got {

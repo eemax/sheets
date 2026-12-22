@@ -267,8 +267,7 @@ func (e *Editor) put(sheet string, row, col int, h *taken, text string, what pas
 		var err error
 		switch {
 		case text != "" && h.array:
-			t, ref := excelize.STCellFormulaTypeArray, cell
-			if err = e.f.SetCellFormula(sheet, cell, formula.ToFile(text), excelize.FormulaOpts{Type: &t, Ref: &ref}); err == nil {
+			if err = e.f.SetCellFormula(sheet, cell, formula.ToFile(text), arrayOver(cell)...); err == nil {
 				e.legacyArrays()[keyOf(sheet, row, col)] = grid.Range{R1: row, C1: col, R2: row, C2: col}
 			}
 		case text != "":
@@ -371,8 +370,7 @@ func (e *Editor) setFormulaAs(sheet, cell, text string, dynamic bool) error {
 	if err := e.f.SetCellDefault(sheet, cell, ""); err != nil {
 		return err
 	}
-	t, ref := excelize.STCellFormulaTypeArray, cell
-	if err := e.f.SetCellFormula(sheet, cell, formula.ToFile(text), excelize.FormulaOpts{Type: &t, Ref: &ref}); err != nil {
+	if err := e.f.SetCellFormula(sheet, cell, formula.ToFile(text), arrayOver(cell)...); err != nil {
 		return err
 	}
 	e.patches.markCell(sheet, cell, true)

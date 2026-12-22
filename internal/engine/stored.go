@@ -40,6 +40,19 @@ func StoredDynamic(text string, define func(name string) (string, bool)) (dynami
 	return s.kind(n, place{}) != single || s.dynamic, true
 }
 
+// NeededSingles tells of each @ (SINGLE) of a formula, from the left, whether
+// a plain formula needs it: =SUM(@A2:A9) does, for SUM takes the range, and
+// =@A2:A9*2 does not.
+func NeededSingles(text string) []bool {
+	n, err := Parse(text)
+	if err != nil {
+		return nil
+	}
+	s := storing{}
+	s.kind(n, place{})
+	return s.singles
+}
+
 // Spills tells whether a formula typed into a cell can give several values,
 // which spill into the cells below and beside it. What the text does not say
 // (a name, INDIRECT, INDEX at a computed place) is taken for one value.
@@ -53,8 +66,9 @@ func Spills(text string) bool {
 }
 
 type storing struct {
-	likely  bool // what may be several values, and mostly is one, is one
-	dynamic bool // several values stand where one is wanted
+	singles []bool // of each @, from the left: whether it stands where several values may
+	likely  bool   // what may be several values, and mostly is one, is one
+	dynamic bool   // several values stand where one is wanted
 	names   []storedName
 	define  func(name string) (string, bool)
 }
@@ -202,6 +216,7 @@ func (s *storing) kind(n *node, p place) several {
 func (s *storing) call(name string, args []*node, p place) several {
 	switch name {
 	case "SINGLE":
+		s.singles = append(s.singles, p.taken)
 		for _, a := range args {
 			s.kind(a, place{taken: true})
 		}

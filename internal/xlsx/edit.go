@@ -284,12 +284,11 @@ func (e *Editor) setFormula(sheet, cell, text string) error {
 	}
 	dynamic := dynamicFormula(stored, sheet, e.definedAs)
 	if !dynamic {
-		stored = formula.WithoutSingle(stored)
+		stored = withoutAt(stored)
 	}
 	var opts []excelize.FormulaOpts
 	if dynamic {
-		t, ref := excelize.STCellFormulaTypeArray, cell
-		opts = append(opts, excelize.FormulaOpts{Type: &t, Ref: &ref})
+		opts = arrayOver(cell)
 	}
 	if err := e.f.SetCellFormula(sheet, cell, stored, opts...); err != nil {
 		return err
@@ -690,8 +689,7 @@ func (e *Editor) SetArray(sheet string, rg grid.Range, text string) error {
 	}
 	cell := grid.CellName(rg.R1, rg.C1)
 	e.noteFresh(sheet, rg.R1, rg.C1)
-	t, ref := excelize.STCellFormulaTypeArray, rg.String()
-	if err := e.f.SetCellFormula(sheet, cell, formula.ToFile(text), excelize.FormulaOpts{Type: &t, Ref: &ref}); err != nil {
+	if err := e.f.SetCellFormula(sheet, cell, formula.ToFile(text), arrayOver(rg.String())...); err != nil {
 		return err
 	}
 	e.legacyArrays()[keyOf(sheet, rg.R1, rg.C1)] = rg
@@ -830,8 +828,7 @@ func (e *Editor) rewriteFormula(sheet string, row, col int, text string) error {
 		if err := e.f.SetCellDefault(sheet, cell, ""); err != nil {
 			return err
 		}
-		t, ref := excelize.STCellFormulaTypeArray, rg.String()
-		return e.f.SetCellFormula(sheet, cell, formula.ToFile(text), excelize.FormulaOpts{Type: &t, Ref: &ref})
+		return e.f.SetCellFormula(sheet, cell, formula.ToFile(text), arrayOver(rg.String())...)
 	}
 	if lay := e.layouts[sheet]; lay != nil {
 		if sp, ok := lay.spills[[2]int{row, col}]; ok {
@@ -841,8 +838,7 @@ func (e *Editor) rewriteFormula(sheet string, row, col int, text string) error {
 			if err := e.f.SetCellDefault(sheet, cell, ""); err != nil {
 				return err
 			}
-			t, ref := excelize.STCellFormulaTypeArray, sp.String()
-			if err := e.f.SetCellFormula(sheet, cell, formula.ToFile(text), excelize.FormulaOpts{Type: &t, Ref: &ref}); err != nil {
+			if err := e.f.SetCellFormula(sheet, cell, formula.ToFile(text), arrayOver(sp.String())...); err != nil {
 				return err
 			}
 			e.patches.markCell(sheet, cell, true)

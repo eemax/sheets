@@ -470,8 +470,7 @@ func (e *Editor) relines(target string, cols bool, rewrite func(f, home string) 
 	for _, m := range keep {
 		cell := grid.CellName(m.row, m.col)
 		if rg, ok := moved[keyOf(m.sheet, m.row, m.col)]; ok {
-			t, ref := excelize.STCellFormulaTypeArray, rg.String()
-			if err := e.f.SetCellFormula(m.sheet, cell, formula.ToFile(m.text), excelize.FormulaOpts{Type: &t, Ref: &ref}); err != nil {
+			if err := e.f.SetCellFormula(m.sheet, cell, formula.ToFile(m.text), arrayOver(rg.String())...); err != nil {
 				return err
 			}
 			continue
@@ -554,8 +553,7 @@ func (e *Editor) moveSpills(before map[string]map[[2]int]grid.Range, target stri
 			if f == "" {
 				continue
 			}
-			t, ref := excelize.STCellFormulaTypeArray, now.String()
-			if err := e.f.SetCellFormula(sheet, cell, f, excelize.FormulaOpts{Type: &t, Ref: &ref}); err != nil {
+			if err := e.f.SetCellFormula(sheet, cell, f, arrayOver(now.String())...); err != nil {
 				return err
 			}
 		}

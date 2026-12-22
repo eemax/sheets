@@ -5,6 +5,7 @@ import (
 
 	"github.com/eemax/sheets/internal/engine"
 	"github.com/eemax/sheets/internal/formula"
+	"github.com/xuri/excelize/v2"
 )
 
 // definedAs gives what a workbook name stands for as seen from a sheet.
@@ -56,4 +57,22 @@ func (s *StreamEditor) definedAs(name, sheet string) (string, bool) {
 		}
 	}
 	return text, found
+}
+
+// withoutAt takes the @ a person typed off a plain formula, but where it
+// changes what the formula reads: =SUM(@A2:A9).
+func withoutAt(stored string) string {
+	if !strings.Contains(stored, "SINGLE") {
+		return stored
+	}
+	return formula.WithoutSingle(stored, engine.NeededSingles(formula.TableShapes(stored)))
+}
+
+// arrayOver makes a formula an array formula over ref. The two are given
+// apart: together, excelize works out what each cell of ref would compute,
+// which sheets has no use for, and fails where the formula is a name that
+// stands for no range (=Twice, for Data!A1:A8*2).
+func arrayOver(ref string) []excelize.FormulaOpts {
+	t := excelize.STCellFormulaTypeArray
+	return []excelize.FormulaOpts{{Type: &t}, {Ref: &ref}}
 }

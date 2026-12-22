@@ -103,13 +103,17 @@ type delimiters struct {
 }
 
 // delimitersOf reads the argument, a value or an array. A range of several
-// cells with nothing in one is refused, as Excel does.
+// cells with nothing in one is refused, as Excel does but in an array formula,
+// where TEXTAFTER("a-b",E1:E8) finds the "" of E6.
 func delimitersOf(c *ctx, v Value) (d delimiters, bad *Value) {
 	many := v.Kind == Ref && isMulti(v)
 	c.each(v, func(x Value, _ bool) bool {
 		s, err := toText(x)
-		if err == nil && s == "" && many {
+		if err == nil && s == "" && many && (!c.array || x.Kind == Empty) {
 			e := errv(ErrValue)
+			if c.array {
+				e = c.fail(unsupported("whether a blank cell counts among several delimiters in an array formula is not known"))
+			}
 			err = &e
 		}
 		if err != nil {

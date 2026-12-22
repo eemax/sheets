@@ -500,7 +500,7 @@ func (s *StreamEditor) Set(sheet string, row, col int, v input.Value) error {
 			return errUpgrade // a dynamic array: cell metadata
 		}
 		if formula.HasAt(v.Formula) {
-			v.Formula = formula.FromFile(formula.WithoutSingle(stored))
+			v.Formula = formula.FromFile(withoutAt(stored))
 		}
 	}
 	name, err := s.sheetName(sheet)

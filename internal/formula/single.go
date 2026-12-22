@@ -91,8 +91,13 @@ func operandEnd(ts []token, i int) int {
 	return end
 }
 
-// WithoutSingle takes SINGLE off a formula, as a plain one has it.
-func WithoutSingle(f string) string {
+// WithoutSingle takes SINGLE off a formula, as a plain one has it, but for
+// those that are needed: one for each, from the left.
+func WithoutSingle(f string, needed []bool) string {
+	return withoutSingle(f, &needed)
+}
+
+func withoutSingle(f string, needed *[]bool) string {
 	if !strings.Contains(strings.ToUpper(f), "SINGLE") {
 		return f
 	}
@@ -107,7 +112,13 @@ func WithoutSingle(f string) string {
 		if end == 0 {
 			return f
 		}
-		b.WriteString(WithoutSingle(join(ts[i+2 : end-1])))
+		keep := len(*needed) > 0 && (*needed)[0]
+		*needed = (*needed)[min(1, len(*needed)):]
+		inner := withoutSingle(join(ts[i+2:end-1]), needed)
+		if keep {
+			inner = ts[i].text + "(" + inner + ")"
+		}
+		b.WriteString(inner)
 		i = end - 1
 	}
 	return b.String()

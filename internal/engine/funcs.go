@@ -200,7 +200,12 @@ func (c *ctx) call(n *node) Value {
 		}
 		return place.narrowed(s, v)
 	}
-	return place.narrowed(s, c.known(s.apply(c, vals)))
+	v := c.known(s.apply(c, vals))
+	if c.array && n.str == "OFFSET" && v.Kind != Error && stdslices.ContainsFunc(n.args[1:], func(a *node) bool { return a.kind != nName && oneArray(a) }) {
+		// SUM(1*OFFSET(A1,SORT(2),0)) is #VALUE!: an array of one counts.
+		return c.fail(unsupported("OFFSET by an array of one value is not supported in an array formula"))
+	}
+	return place.narrowed(s, v)
 }
 
 // known passes a function's result on, noting it when it is unknown.
@@ -373,6 +378,11 @@ func init() {
 			return errv(ErrValue)
 		}
 		ar := a[0].Ref.Areas[0]
+		if c.arr && len(a[0].Ref.Areas) > 1 && a[0].Ref.Areas[0] != (Area{R1: ar.R1, C1: ar.C1, R2: ar.R1, C2: ar.C1}) {
+			// Excel answers {FALSE;FALSE;FALSE} for (A1:A3,G1:G3): of which
+			// area is not known.
+			return c.fail(unsupported("ISFORMULA of several areas in an array formula is not supported"))
+		}
 		has := func(r, col int) Value {
 			_, f := c.e.book.Cell(a[0].Ref.Sheet, r, col)
 			return boolean(f != "")
@@ -691,6 +701,11 @@ func lazyIfError(c *ctx, a []*node, onlyNA bool) Value {
 	if catches(s) {
 		return c.branch(a[1])
 	}
+	if c.array && s.Kind != Error && oneArray(a[0]) && !oneValue(a[1]) && isMulti(c.child(true).eval(a[1])) {
+		// An array of one spreads over what stands in for an error, and one
+		// value does not: IFERROR(INDEX({1;2;3},2),G1:G3) is three values.
+		return c.fail(unsupported("whether the first value of IFERROR or IFNA is an array of one is not known"))
+	}
 	return s // a blank stays one: IFERROR(D1,"none")&"|" is "|"
 }
 
@@ -767,6 +782,38 @@ func oneValue(n *node) bool {
 		return false
 	}
 	return !stdslices.ContainsFunc(args, func(a *node) bool { return !oneValue(a) })
+}
+
+// oneArray tells whether a formula that gives one value may give it as an
+// array of one, which spreads over what stands beside it and which OFFSET takes
+// for several offsets: INDEX({1;2;3},2), SORT(2), and what LET names.
+func oneArray(n *node) bool {
+	switch n.kind {
+	case nName, nArray:
+		return true
+	case nRef, nNum, nStr, nBool, nErr, nMissing:
+		return false
+	case nCall:
+		switch n.str {
+		case "SUM", "SUMPRODUCT", "AVERAGE", "COUNT", "COUNTA", "MIN", "MAX", "CONCAT", "TEXTJOIN", "ROWS", "COLUMNS", "AND", "OR",
+			"COUNTIF", "COUNTIFS", "SUMIFS", "AVERAGEIFS", "SUMIF", "AVERAGEIF", "IFNA", "IFERROR":
+			return false
+		case "INDEX", "TAKE", "DROP", "CHOOSEROWS", "CHOOSECOLS", "TOCOL", "TOROW", "EXPAND":
+			return len(n.args) > 0 && n.args[0].kind != nRef // of a range, a cell
+		case "SORT", "SORTBY", "UNIQUE", "FILTER", "SEQUENCE", "TRANSPOSE", "TEXTSPLIT", "HSTACK", "VSTACK", "WRAPROWS", "WRAPCOLS":
+			return true
+		case "XLOOKUP", "XMATCH", "MATCH", "VLOOKUP", "HLOOKUP":
+			return len(n.args) > 0 && oneArray(n.args[0])
+		case "LET":
+			for i, a := range n.args {
+				if a.kind != nName && (i%2 == 1 || i == len(n.args)-1) && oneArray(a) {
+					return true
+				}
+			}
+			return false
+		}
+	}
+	return stdslices.ContainsFunc(n.args, oneArray)
 }
 
 func lazyIfs(c *ctx, a []*node) Value {

@@ -1,0 +1,62 @@
+# Formulas TestTypedAsExcel lets differ from what Excel did when they were typed
+# (excel-typed.txt), each with why. The result is Excel's all the same, but for
+# place and iteration.
+#
+# choice     IFS and SWITCH of single values, which Excel always stores as a
+#            dynamic array. Stored plain the result is the same, and the cell
+#            stays one the streaming editor and older programs read.
+# text       One cell written as a range or an array function's cell (A1:A1),
+#            which Excel stores as a dynamic array by its look. Same result.
+# cautious   Stored as a dynamic array here, plain in Excel. Same result, or
+#            none here.
+# place      The result depends on the row it is typed in, another in Excel's
+#            workbook than in the test's.
+# iteration  Another last digit, as finance-iteration in the engine's known.txt.
+choice	=IFERROR(IFS(XLOOKUP(5,D!A1:A8,D!G1:G8,0),ROWS({1;2;3}),TRUE,ABS(D!A2)),"e")
+choice	=IFS("TRUE",1,TRUE,2)
+choice	=IFS(D!A1>3,"high",D!A1>1,"mid",TRUE,"low")
+choice	=IFS(D!A1>3,D!G1,TRUE,D!G2)*2
+choice	=IFS(D!A1>5,"big",D!A1>2,"middle",TRUE,"small")
+choice	=IFS(D!C3,1,TRUE,2)
+choice	=IFS(D!D1,1,TRUE,D!D2)
+choice	=IFS(FALSE,1)
+choice	=IFS(TRUE,)&"|"
+choice	=IFS(TRUE,1,1/0,2)
+choice	=IFS(TRUE,1,D!C3,2)
+choice	=IFS(TRUE,1,TRUE,1/0)
+choice	=IFS(TRUE,D!A2)
+choice	=IFS(TRUE,D!D1)&"|"
+choice	=ROW(IFS(TRUE,D!A2))
+choice	=SWITCH("2",2,"number","text")
+choice	=SWITCH("WEST","West",1,2)
+choice	=SWITCH(,0,"zero","other")
+choice	=SWITCH(1,1,,2)
+choice	=SWITCH(1,1,,2)&"|"
+choice	=SWITCH(1,1/0,"a",1,"b")
+choice	=SWITCH(2,1,5,)&"|"
+choice	=SWITCH(9,1,"a")
+choice	=SWITCH(D!A1,1,"a",3,"b")
+choice	=SWITCH(D!A1,1,"one",3,"three","other")
+choice	=SWITCH(D!C3,1,"a","other")
+choice	=SWITCH(D!D1,0,"zero","","empty","other")
+choice	=SWITCH(REPT("a",256),REPT("a",256),1,2)
+choice	=SWITCH(TRUE,D!A1>5,"big",D!A1>2,"middle","small")
+text	=D!A1:A1
+text	=D!A1:A1*2
+text	=D!A1:B3 D!B2:B2
+text	=INDEX(D!A1:A8,1E+20)
+text	=TYPE(D!A1:A1)
+text	=XLOOKUP(3,(D!A1:A3,D!G1:G3),D!G1:G3)
+cautious	=SUMPRODUCT(1*AND(N(IF(1,{1;2;3}))))
+cautious	=SUMPRODUCT(1*ISNUMBER(COUNTIF(D!A1:A8,N(IF(1,{1;2;3})))))
+cautious	=SUMPRODUCT(1*ISNUMBER(N(IF(1,{1;2;3}))))
+cautious	=SUMPRODUCT(1*N(IF(1,{TRUE;FALSE;TRUE})))
+cautious	=SUMPRODUCT(ABS((D!A1:A3,D!G1:G3)))
+cautious	=SUMPRODUCT(OFFSET(D!A1,N(IF(1,{0;1;2})),0))
+place	=@D!A1:A200+D!A1:A3
+place	=@D!A1:A8
+place	=@D!D1:D200
+place	=ROW()
+place	=ROW()-1
+place	=SUM(@D!A1:A1000,1)
+iteration	=XIRR(IFERROR({-100;60;60},0),{45658;45700;45800})

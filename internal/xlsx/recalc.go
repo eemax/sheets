@@ -344,6 +344,13 @@ func (e *Editor) resolver() *resolver {
 				rs.arrays[k] = !written
 			}
 		}
+		for sheet, cells := range e.patches.dynamic {
+			for cell, dynamic := range cells {
+				if row, col, ok := grid.ParseCell(cell); ok && dynamic {
+					rs.arrays[keyOf(sheet, row, col)] = true // written as one this session
+				}
+			}
+		}
 	}
 	if len(e.patches.columnRenames) > 0 {
 		rs.renames = func(text, sheet string, row, col int) string {
