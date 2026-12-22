@@ -907,6 +907,11 @@ func (e *Editor) CopyRange(from string, src grid.Range, to string, at grid.Range
 			return res, err
 		}
 	}
+	if what.contents && !o.Values {
+		if err := e.checkTableFormulas(b); err != nil {
+			return res, err
+		}
+	}
 	targets, err := dest(src, at)
 	if err != nil {
 		return res, err
@@ -945,9 +950,6 @@ func (e *Editor) CopyRange(from string, src grid.Range, to string, at grid.Range
 				return res, err
 			}
 			e.dropArrays(to, d)
-			if err := e.checkTableFormulas(b, from, to, d); err != nil {
-				return res, err
-			}
 		}
 		if _, err := e.checkMerges(to, d); err != nil {
 			return res, err
@@ -959,6 +961,8 @@ func (e *Editor) CopyRange(from string, src grid.Range, to string, at grid.Range
 	if err := e.unshareSheet(to); err != nil {
 		return res, err
 	}
+	tables := e.tablesOn(from)
+	var noRow []string
 	for _, d := range targets {
 		dr, dc := d.R1-src.R1, d.C1-src.C1
 		if what.formats {
@@ -972,13 +976,16 @@ func (e *Editor) CopyRange(from string, src grid.Range, to string, at grid.Range
 		for _, k := range inOrder(b.cells) {
 			h, text := b.cells[k], ""
 			if h.formula != "" && !o.Values {
-				text = formula.Shift(h.formula, dr, dc)
+				text = tableNames(tables, formula.Shift(h.formula, dr, dc), from, src.R1+k[0], src.C1+k[1], to, d.R1+k[0], d.C1+k[1])
 			}
 			if err := e.put(to, d.R1+k[0], d.C1+k[1], h, text, what); err != nil {
 				return res, err
 			}
 		}
 		res.Cells += len(b.cells)
+		if what.contents && !o.Values {
+			noRow = append(noRow, e.noRowThere(to, d, b)...)
+		}
 		if what.formats {
 			for _, m := range b.merges {
 				if err := e.f.MergeCell(to, grid.CellName(m.R1+dr, m.C1+dc), grid.CellName(m.R2+dr, m.C2+dc)); err != nil {
@@ -1009,6 +1016,9 @@ func (e *Editor) CopyRange(from string, src grid.Range, to string, at grid.Range
 			return res, err
 		}
 		res.Notes = append(res.Notes, notes...)
+	}
+	if len(noRow) > 0 {
+		res.Notes = append(res.Notes, fmt.Sprintf("#VALUE! in %s, as in Excel: the formula asks for this row (@) of an Excel table that has no data in that row of sheet %s", listOf(noRow, 5), to))
 	}
 	all := targets[0]
 	for _, d := range targets[1:] {
@@ -1096,28 +1106,80 @@ func (e *Editor) valuesOf(b *block) error {
 	return nil
 }
 
-// checkTableFormulas refuses pasting formulas that use table references
-// (Sales[@Units]) outside their table, where they would mean something
-// else.
-func (e *Editor) checkTableFormulas(b *block, from, to string, d grid.Range) error {
-	tables := e.tablesOn(to)
-	for k, h := range b.cells {
-		if h.formula == "" || !strings.Contains(h.formula, "[") || len(formula.DepsOf(h.formula).Tables) == 0 {
+// checkTableFormulas refuses to copy formulas that name an Excel table where
+// what Excel would write is not the text they have: with the whole of a table
+// goes a new table, under a name of Excel's choosing, which its formulas then
+// name.
+func (e *Editor) checkTableFormulas(b *block) error {
+	tables := e.tablesOn(b.sheet)
+	for _, k := range inOrder(b.cells) {
+		h := b.cells[k]
+		if h.formula == "" {
 			continue
 		}
-		row, col := d.R1+k[0], d.C1+k[1]
-		inside := false
+		row, col := b.r.R1+k[0], b.r.C1+k[1]
+		var own string // the table the cell is in
 		for _, t := range tables {
 			if t.ref.Contains(row, col) {
-				inside = true
+				own = t.name
 			}
 		}
-		if !inside || !strings.EqualFold(from, to) {
-			return fmt.Errorf("%s holds =%s, which uses table references and would land outside its table at %s; copy --values, or copy within the table",
-				grid.FormatRef(from, grid.Range{R1: b.r.R1 + k[0], C1: b.r.C1 + k[1], R2: b.r.R1 + k[0], C2: b.r.C1 + k[1]}), h.formula, grid.CellName(row, col))
+		d := formula.DepsOf(h.formula)
+		// A table's name alone (=ROWS(Sales)) is among the names.
+		for _, name := range append(d.Tables, d.Names...) {
+			if name == "" {
+				if name = own; own == "" {
+					return fmt.Errorf("%s holds =%s, whose table reference names no table and stands in none; name the table first, or copy --values", cliRange(b.sheet, grid.Range{R1: row, C1: col, R2: row, C2: col}), h.formula)
+				}
+			}
+			for _, t := range tables {
+				if strings.EqualFold(t.name, name) && within([]grid.Range{t.ref}, b.r) {
+					return fmt.Errorf("%s holds the whole of Excel table %s, and its formulas name it (%s holds =%s): Excel makes the copy a table of its own, which sheets does not yet; copy the data rows without the header, or copy --values",
+						cliRange(b.sheet, b.r), t, grid.CellName(row, col), h.formula)
+				}
+			}
 		}
 	}
 	return nil
+}
+
+// tableNames writes the table's name into the references of a copied formula
+// that leave it out ([@Price]), as Excel does: they mean the table the cell
+// is copied from (from, row, col) wherever they land. Within that table they
+// stay as they are.
+func tableNames(tables []tableNow, text, from string, row, col int, to string, toRow, toCol int) string {
+	if !strings.Contains(text, "[") {
+		return text
+	}
+	for _, t := range tables {
+		if t.ref.Contains(row, col) && !(strings.EqualFold(from, to) && t.ref.Contains(toRow, toCol)) {
+			return formula.QualifyTable(text, t.name)
+		}
+	}
+	return text
+}
+
+// noRowThere lists the cells a copy to d gives a formula that asks for this
+// row of a table (@) where the table has none: #VALUE!, as in Excel.
+func (e *Editor) noRowThere(sheet string, d grid.Range, b *block) []string {
+	var tables []formula.Table
+	var out []string
+	for _, k := range inOrder(b.cells) {
+		if !strings.Contains(b.cells[k].formula, "[") {
+			continue
+		}
+		if tables == nil {
+			for _, t := range e.allTables() {
+				tables = append(tables, t.formulaTable())
+			}
+		}
+		cell := grid.CellName(d.R1+k[0], d.C1+k[1])
+		f := e.formulaNow(sheet, d.R1+k[0], d.C1+k[1])
+		if now, ok := formula.ExpandTables(f, sheet, d.R1+k[0], d.C1+k[1], tables, true); ok && strings.Count(now, "#VALUE!") > strings.Count(f, "#VALUE!") {
+			out = append(out, cell)
+		}
+	}
+	return out
 }
 
 // MoveRange moves cells as Excel's cut and paste does. Everything the

@@ -1,0 +1,31 @@
+# Charts and rules are followed through a row added at the end of what they
+# read and lines put in above, together: check --against calls none lost, but
+# one that went.
+fixture drawn.xlsx
+cp drawn.xlsx before.xlsx
+stdin row.tsv
+exec sheets write drawn.xlsx Data --append
+! stdout lost:
+exec sheets check drawn.xlsx --against before.xlsx
+stdout ' 0 features lost'
+exec sheets rows insert drawn.xlsx Data!1
+! stdout lost:
+exec sheets check drawn.xlsx --against before.xlsx
+stdout ' 0 features lost'
+exec sheets cols insert drawn.xlsx Data!A
+! stdout lost:
+exec sheets check drawn.xlsx --against before.xlsx
+stdout ' 0 features lost'
+exec sheets rows delete drawn.xlsx Data!5
+exec sheets check drawn.xlsx --against before.xlsx
+stdout ' 0 features lost'
+
+# Its data gone with a row, the chart of rows is still there.
+cp before.xlsx drawn.xlsx
+exec sheets rows delete drawn.xlsx Data!2
+! stdout lost:
+exec sheets check drawn.xlsx --against before.xlsx
+stdout ' 0 features lost'
+
+-- row.tsv --
+z	9	8

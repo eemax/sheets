@@ -1,6 +1,7 @@
 package formula
 
 import (
+	"errors"
 	"regexp"
 	"strconv"
 	"strings"
@@ -27,7 +28,8 @@ type Table struct {
 // cannot be read, or stands for several cells where a plain range would
 // not mean the same (a column used in arithmetic, which Excel 365
 // spills). In an array formula (array) it does: both are every cell, as in
-// {=MAX(IF(Sales[Name]=D4,Sales[Date],0))}.
+// {=MAX(IF(Sales[Name]=D4,Sales[Date],0))}. This row of a table (@) in a
+// row it has no data in, or on another sheet, is #VALUE!, as in Excel.
 func ExpandTables(f, sheet string, row, col int, tables []Table, array bool) (out string, ok bool) {
 	find := func(name string) *Table {
 		for i := range tables {
@@ -72,7 +74,16 @@ func ExpandTables(f, sheet string, row, col int, tables []Table, array bool) (ou
 			b.WriteString(t.text)
 			continue
 		}
-		rg, err := tbl.cells(spec, row)
+		at := row
+		if !strings.EqualFold(tbl.Sheet, sheet) {
+			at = 0 // the table has no row here, whatever the number
+		}
+		rg, err := tbl.cells(spec, at)
+		if err == errNoRow {
+			b.WriteString("#VALUE!")
+			changed = true
+			continue
+		}
 		if err != nil {
 			return f, false
 		}
@@ -118,6 +129,9 @@ func absRef(sheet string, rg grid.Range) string {
 type specError struct{}
 
 func (specError) Error() string { return "structured reference not understood" }
+
+// errNoRow is this row (@) of a table asked for where it has none: #VALUE!.
+var errNoRow = errors.New("the table has no data in this row")
 
 // parseSpec reads a structured reference specifier ("[Units]", "[@Units]",
 // "[[#Totals],[Units]]", "[[Units]:[Price]]"): its special items, and column
@@ -202,7 +216,7 @@ func Unknown(f, own string, tables []Table) (table, column string) {
 }
 
 // cells reads a structured reference specifier (see parseSpec) into the
-// cells it means for a formula on row.
+// cells it means for a formula on row (0: none of its rows).
 func (t *Table) cells(spec string, row int) (grid.Range, error) {
 	first, last := t.Ref.R1+t.Headers, t.Ref.R2-t.Totals
 	rows, cols, err := parseSpec(spec)
@@ -212,7 +226,7 @@ func (t *Table) cells(spec string, row int) (grid.Range, error) {
 	if len(rows) == 0 {
 		rows = []string{"#Data"}
 	}
-	rg := grid.Range{R1: -1}
+	rg, noRow := grid.Range{R1: -1}, false
 	add := func(r1, r2 int) {
 		if rg.R1 < 0 {
 			rg.R1, rg.R2 = r1, r2
@@ -241,7 +255,8 @@ func (t *Table) cells(spec string, row int) (grid.Range, error) {
 			add(t.Ref.R2-t.Totals+1, t.Ref.R2)
 		case "#THIS ROW":
 			if row < first || row > last {
-				return grid.Range{}, specError{} // #VALUE! in Excel
+				noRow = true
+				continue
 			}
 			add(row, row)
 		default:
@@ -256,6 +271,12 @@ func (t *Table) cells(spec string, row int) (grid.Range, error) {
 			return grid.Range{}, specError{}
 		}
 		rg.C1, rg.C2 = min(c1, c2), max(c1, c2)
+	}
+	if noRow {
+		if len(rows) > 1 {
+			return grid.Range{}, specError{} // this row goes with no other
+		}
+		return grid.Range{}, errNoRow
 	}
 	// Specials must make one block: #Headers with #Totals skips the data.
 	if len(rows) == 2 && strings.EqualFold(rows[0], "#Headers") && strings.EqualFold(rows[1], "#Totals") {

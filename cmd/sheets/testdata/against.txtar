@@ -532,20 +532,21 @@ stdout ', 0 features lost, '
 
 # An Excel table renamed (same range, same columns) is followed: the formulas
 # reading it by name, which Excel rewrites for the rename, are no changes and
-# the table is not lost.
+# the table is not lost. (check fails for what both versions show: Sum!A2 asks for
+# this row of the table from another sheet, #VALUE! in Excel.)
 fixture against_table.xlsx against_table_renamed.xlsx
 cp against_table.xlsx tbl.xlsx
 cp against_table_renamed.xlsx tbl2.xlsx
-exec sheets check --fix tbl.xlsx
-exec sheets check --fix tbl2.xlsx
-exec sheets check tbl2.xlsx --against tbl.xlsx
+! exec sheets check --fix tbl.xlsx
+! exec sheets check --fix tbl2.xlsx
+! exec sheets check tbl2.xlsx --against tbl.xlsx
 stdout '^tbl2.xlsx against tbl.xlsx: 0 inputs changed, 0 formulas changed, 0 computed values moved, 0 unexplained, 0 features lost, 0 unknown$'
 stdout '^  table renamed: Sales → Sales2$'
-exec sheets --json check tbl2.xlsx --against tbl.xlsx
+! exec sheets --json check tbl2.xlsx --against tbl.xlsx
 stdout '"features_lost":\[\],'
 stdout '"structure":\[\{"change":"table renamed","where":"Sales → Sales2"\}\]'
 # A table of the same name left as it was is nothing; one gone is lost.
-exec sheets check tbl.xlsx --against tbl.xlsx
+! exec sheets check tbl.xlsx --against tbl.xlsx
 stdout ', 0 features lost, '
 ! exec sheets check against_openpyxl.xlsx --against against_table.xlsx
 stdout '^  table  Data!A1:B3  Sales$'

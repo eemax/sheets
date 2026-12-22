@@ -389,11 +389,9 @@ func condWhat(typ string) string {
 // drawn lists the charts, shapes and pictures a sheet's drawing holds,
 // each by the cell its top-left corner is anchored to.
 func (p *pkg) drawn(sheet, drawingPart string) []Feature {
-	charts := map[string]grid.Chart{}
+	charts := map[string][]grid.Chart{} // several may start in one cell
 	for _, c := range p.charts(drawingPart) {
-		if _, seen := charts[c.Anchor]; !seen {
-			charts[c.Anchor] = c
-		}
+		charts[c.Anchor] = append(charts[c.Anchor], c)
 	}
 	r, err := p.open(drawingPart)
 	if err != nil {
@@ -454,19 +452,20 @@ func (p *pkg) drawn(sheet, drawingPart string) []Feature {
 				member = false
 				switch w := where(); {
 				case isChart:
+					var c grid.Chart
+					if here := charts[w]; len(here) > 0 {
+						c, charts[w] = here[0], here[1:]
+					}
 					what := "chart"
-					if c, ok := charts[w]; ok && c.Type != "" {
+					if c.Type != "" {
 						what = c.Type + " chart"
 						if c.Title != "" {
 							what += " " + strconv.Quote(c.Title)
 						}
 					}
-					f := Feature{Kind: FeatureChart, Sheet: sheet, Where: w, What: what}
-					if c, ok := charts[w]; ok {
-						f.Type = c.Type
-						for _, sr := range c.Shown().Series {
-							f.Series = append(f.Series, sr.Values)
-						}
+					f := Feature{Kind: FeatureChart, Sheet: sheet, Where: w, What: what, Type: c.Type}
+					for _, sr := range c.Shown().Series {
+						f.Series = append(f.Series, sr.Values)
 					}
 					out = append(out, f)
 				case kind == "pic":
