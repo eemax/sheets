@@ -236,7 +236,7 @@ func TestSpreadUnless(t *testing.T) {
 // A chart on a chart sheet (a sheet that is one chart, with no anchor) is a
 // feature of that sheet; deleting the sheet takes it away.
 func TestFeaturesChartsheet(t *testing.T) {
-	want := []Feature{{Kind: FeatureChart, Sheet: "Chart1", What: "bar chart", Chartsheet: true, Type: "bar", Series: []string{"Data!$A$1:$A$3"}, Labels: []string{"", ""}}}
+	want := []Feature{{Kind: FeatureChart, Sheet: "Chart1", What: "bar chart", Chartsheet: true, Fixed: true, Type: "bar", Series: []string{"Data!$A$1:$A$3"}, Labels: []string{"", ""}}}
 	if got := featuresOf(t, "against_chartsheet.xlsx"); !reflect.DeepEqual(got, want) {
 		t.Errorf("against_chartsheet.xlsx:\n got %+v\nwant %+v", got, want)
 	}
