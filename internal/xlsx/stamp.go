@@ -247,7 +247,7 @@ func storeResult(m []byte, v grid.Cell) ([]byte, *grid.Range) {
 			val = strconv.FormatFloat(v.Num, 'g', -1, 64)
 		}
 	case grid.Text:
-		typ, val = "str", v.Text
+		typ, val = "str", ooxmlText(v.Text)
 	case grid.Bool:
 		typ, val = "b", "0"
 		if v.Bool {

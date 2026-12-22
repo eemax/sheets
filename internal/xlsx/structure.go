@@ -1,9 +1,13 @@
 package xlsx
 
 import (
+	"archive/zip"
+	"bytes"
 	"fmt"
 	"maps"
+	"path"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -953,6 +957,80 @@ func (e *Editor) DeleteSheet(name string) error {
 	return nil
 }
 
+// attachedTo reads what is attached to a sheet about to be copied (its
+// relationships, notes, drawings of notes and comment threads) and returns
+// what attaches it to the copy, notes parts as copies of its own: excelize
+// lets both sheets keep the one part, so an edit of one's notes would be the
+// other's too, or be lost. nil when nothing is attached to any sheet.
+func (e *Editor) attachedTo(from string) (func(to string) error, error) {
+	some := false
+	see := func(k, _ any) bool {
+		some = some || strings.HasPrefix(k.(string), "xl/worksheets/_rels/")
+		return !some
+	}
+	e.f.Pkg.Range(see)
+	e.f.Relationships.Range(see)
+	if !some {
+		return nil, nil
+	}
+	// Written out, the package holds the session's notes too.
+	buf, err := writeWorkbook(e.f)
+	if err != nil {
+		return nil, err
+	}
+	zr, err := zip.NewReader(bytes.NewReader(buf.Bytes()), int64(buf.Len()))
+	if err != nil {
+		return nil, err
+	}
+	p := &pkg{files: map[string]*zip.File{}}
+	comments := 0
+	for _, zf := range zr.File {
+		p.files[strings.ToLower(zf.Name)] = zf
+		if strings.HasPrefix(zf.Name, "xl/comments") {
+			comments++
+		}
+	}
+	_, _, sheets, err := p.workbookParts()
+	if err != nil {
+		return nil, err
+	}
+	part := sheets[from]
+	rels, err := p.read(path.Join(path.Dir(part), "_rels", path.Base(part)+".rels"))
+	if err != nil {
+		return nil, nil // nothing attached to this one
+	}
+	sheetXML, err := p.read(part)
+	if err != nil {
+		return nil, err
+	}
+	// Numbered as excelize numbers the next sheet's notes (see
+	// notes_parts.go).
+	rels, parts, copyOf := ownNotes(part, sheetXML, rels, func(string) bool { return false }, func(name string) ([]byte, bool) {
+		b, err := p.read(name)
+		return b, err == nil
+	}, comments+1)
+	return func(to string) error {
+		for id, name := range e.f.GetSheetMap() {
+			if name == to {
+				e.f.Pkg.Store(fmt.Sprintf("xl/worksheets/_rels/sheet%d.xml.rels", id), rels)
+			}
+		}
+		for _, zp := range parts {
+			e.f.Pkg.Store(zp.name, zp.data)
+		}
+		for _, name := range slices.Sorted(maps.Keys(copyOf)) {
+			for _, o := range e.f.ContentTypes.Overrides {
+				if strings.EqualFold(o.PartName, "/"+copyOf[name]) {
+					o.PartName = "/" + name
+					e.f.ContentTypes.Overrides = append(e.f.ContentTypes.Overrides, o)
+					break
+				}
+			}
+		}
+		return nil
+	}, nil
+}
+
 // CopySheet duplicates a sheet's cells and formatting under a new name,
 // placed right after the original.
 func (e *Editor) CopySheet(from, to string) ([]string, error) {
@@ -967,12 +1045,33 @@ func (e *Editor) CopySheet(from, to string) ([]string, error) {
 		return nil, fmt.Errorf("sheet %q already exists", to)
 	}
 	src, _ := e.f.GetSheetIndex(from)
+	attached, err := e.attachedTo(from)
+	if err != nil {
+		return nil, err
+	}
 	idx, err := e.f.NewSheet(to)
 	if err != nil {
 		return nil, fmt.Errorf("sheet name %q: %w", to, err)
 	}
 	if err := e.f.CopySheet(src, idx); err != nil {
 		return nil, err
+	}
+	if attached != nil {
+		if err := attached(to); err != nil {
+			return nil, err
+		}
+	}
+	if order := e.patches.dvOrder[from]; order != nil {
+		e.patches.dvOrder[to] = maps.Clone(order)
+	}
+	if e.patches.notesChanged[from] {
+		e.patches.notesChanged[to] = true
+	}
+	for _, m := range e.patches.threadMoves {
+		if strings.EqualFold(m.sheet, from) {
+			m.sheet = to
+			e.patches.threadMoves = append(e.patches.threadMoves, m)
+		}
 	}
 	if err := e.place(to, "", from); err != nil {
 		return nil, err

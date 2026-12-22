@@ -686,7 +686,7 @@ loop:
 		}
 	case "str":
 		if hasV {
-			c.Kind, c.Text = grid.Text, v
+			c.Kind, c.Text = grid.Text, unescapeOOXML(v)
 		}
 	case "inlineStr":
 		c.Kind, c.Text = grid.Text, unescapeOOXML(inline.String())

@@ -87,6 +87,9 @@ func inspect(data []byte) ([]violation, []formulaCell) {
 	if err := xlsxtest.CheckOrder(data); err != nil {
 		return []violation{{"xml", err.Error()}}, nil
 	}
+	if err := xlsxtest.CheckTypes(data); err != nil {
+		return []violation{{"xml", err.Error()}}, nil
+	}
 	for _, zf := range zr.File {
 		if strings.HasPrefix(zf.Name, "xl/worksheets/") && path.Ext(zf.Name) == ".xml" || zf.Name == "xl/sharedStrings.xml" {
 			if err := checkSpace(zf); err != nil {

@@ -1,6 +1,11 @@
 package xlsx
 
 import (
+	"cmp"
+	"maps"
+	"slices"
+	"strings"
+
 	"github.com/eemax/sheets/internal/engine"
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/xuri/excelize/v2"
@@ -11,7 +16,9 @@ import (
 // range covers its result, and the other cells of that range hold their
 // values. So every reader of the file (pandas, LibreOffice, previews) sees
 // the whole result, not its first cell alone. A result that would land on
-// other cells is #SPILL!, as in Excel.
+// other cells is #SPILL!, as in Excel, and so is one that would land on
+// another array's result: the array whose result stands there keeps its
+// cells, and of two laid out together, the first in the workbook's order.
 
 // maxSpill bounds the results laid out, in cells; a larger one keeps its
 // first cell, and Excel spills it on open.
@@ -29,7 +36,14 @@ func (e *Editor) spillResults(res calcResult) (bool, error) {
 		return false, err
 	}
 	changed := false
-	for k, sp := range res.arrays {
+	// In the workbook's order, so the same edit lays them out the same way
+	// on every run.
+	keys := slices.SortedFunc(maps.Keys(res.arrays), func(a, b cellKey) int {
+		return cmp.Or(cmp.Compare(e.sheetIndex(res.arrays[a].sheet), e.sheetIndex(res.arrays[b].sheet)), cmp.Compare(a.row, b.row), cmp.Compare(a.col, b.col))
+	})
+	laid := map[string][]grid.Range{} // by lower-cased sheet, those laid out in this pass
+	for _, k := range keys {
+		sp := res.arrays[k]
 		a := sp.arr
 		if a == nil || a.Rows*a.Cols > maxSpill {
 			continue
@@ -64,12 +78,15 @@ func (e *Editor) spillResults(res calcResult) (bool, error) {
 				}
 				blocked = true // another value in the way
 			})
+			// What this pass laid out is not in s yet.
+			blocked = blocked || overlaps(laid[strings.ToLower(sheet)], []grid.Range{want})
 		}
 		if blocked {
 			want = here
 			res.results[k.sheet][grid.CellName(k.row, k.col)] = grid.Cell{Kind: grid.Error, Text: "#SPILL!"}
 			res.dropped[k] = "#SPILL!: the result would cover cells that hold values; clear them"
 		}
+		laid[strings.ToLower(sheet)] = append(laid[strings.ToLower(sheet)], want)
 		// The cells the old result filled and the new one leaves.
 		var clearErr error
 		s.Each(old, func(r, c int, cell *grid.Cell) {
