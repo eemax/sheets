@@ -4,8 +4,10 @@ import (
 	"errors"
 	"fmt"
 	"html"
+	"maps"
 	"reflect"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -738,7 +740,8 @@ func (e *Editor) calculated(i, at int, text string) error {
 // were inserted into (n > 0 before column at) or deleted from (n < 0, from
 // at on), once the cells have moved. were are the tables before.
 func (e *Editor) tableLines(sheet string, at, n int, were map[int]tableNow) error {
-	for i, t := range were {
+	for _, i := range slices.Sorted(maps.Keys(were)) {
+		t := were[i]
 		first, count := at-t.ref.C1, n
 		if n < 0 {
 			lo, hi := max(at, t.ref.C1), min(at-n-1, t.ref.C2)

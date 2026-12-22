@@ -41,7 +41,9 @@
   (`Sales`, `Sales_2`): `getRange`, `getHeaderRowRange`,
   `getRangeBetweenHeaderAndTotal`, `getColumns`, `getColumnByName`,
   `addRows` (at the end, as `write --append`: above the total row,
-  formula columns filled), `deleteRowsAt`, `getSort`.
+  formula columns filled), `deleteRowsAt`, `getSort`; on an Excel table
+  also `addColumn` and a column's `delete`. Names: `addNamedItem`,
+  `getNamedItem(s)`, a name's `setFormula` and `delete`.
 - Not there: creating Excel tables, charts, conditional formats and
   validation (use `chart add`, `cond`, `validate` after the script), and
   filtering rows by criteria. Positions count from 0, as in Office Scripts.

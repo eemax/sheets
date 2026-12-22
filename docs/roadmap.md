@@ -23,6 +23,7 @@ Wave 2 is revised (2026-11-18, from the review of sheets in
 | WP-02 | C: does `check --fix` beat a one-line prefix hint? (cheap) | 2 (C) | done |
 | WP-03 + WP-09 | D: the change report (merged): `check --against`, the short form after each edit, a Markdown receipt | 2 (D) | done |
 | WP-17 | E: the fuzzer | 2 (E) | done |
+| WP-19 | Edits leave the workbook as Excel would: new rows, columns and cells take their neighbours' look; `sheets name`; columns of an Excel table added and removed | — | done |
 | Gate | After B and C: Max reviews their verdicts (below) | 2 | waiting on Max |
 | WP-05 | `explain` and `trace` | after the gate | planned |
 | WP-04 | Expectations the workbook carries | after the gate | planned |
@@ -440,6 +441,23 @@ needs it to stay true.
   - it runs in `portal check full` and keeps it under 135 s on the
     MacBook (101 s today);
   - findings go to the portal repo as issues labelled `repo:sheets`.
+
+### WP-19 Edits as Excel leaves them
+
+- **Goal:** a workbook edited by sheets looks and works as if edited in
+  Excel, new rows included.
+- **The rules** are in `internal/xlsx/looks.go`, `grow.go` and
+  `tablecols.go`. Both editors use the same ones.
+- **What Excel does is recorded,** through Graph: `scripts/edits_oracle.py`
+  makes the books, has Excel edit them and stores its answers in
+  `internal/xlsx/testdata/edits/`. `TestEditsAsExcel` compares both
+  editors with them; where sheets differs on purpose, `oracleApart` says
+  why. Rows inserted below a header were confirmed on desktop Excel
+  (`~/sheets-evals/excel/desktop-edits/`).
+- **Not recorded:** what Excel does as a person types below a plain range
+  ("Extend data range formats and formulas"). No program can trigger it;
+  sheets follows Excel's documentation. Settled by one hand-typed test.
+- **The fuzzer** covers it: looks of new rows, names, table columns.
 
 ### WP-11 An Excel oracle (waiting on Max)
 

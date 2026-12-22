@@ -38,6 +38,13 @@
   rows hold one formula filled down. Give only the input columns; a value
   you give for a formula column is kept. The output names the columns it
   filled.
+- New cells take the look of the rows above them, as in Excel: appended
+  rows, and cells typed (`set`, `write`) right below a table or a plain
+  range whose rows look alike. A format your value carries gives
+  way to its column's of the same kind (`2026-07-01` where dates show
+  `dd/mm/yyyy`) and wins over another kind (`5%` among amounts). An Excel table takes in a row typed right below it,
+  and a header typed right of it. (What Excel does as a person types below
+  a plain range is not recorded; that rule follows its documentation.)
 - `--clear` empties the sheet first.
 - In formulas, `{r}` stands for the row the value lands on. `=C{r}*D{r}`
   written to row 7 becomes `=C7*D7`. This is the notation `peek` prints,
@@ -55,6 +62,11 @@
       moved: Data!D2 6 → 0, Summary!A1 33 → 27, Summary!A2 0.5 → #DIV/0!
       new errors: Summary!A2 #DIV/0! (was 0.5)
       lint: error-value 0 → 1: Summary!A2: 1 cell shows #DIV/0!
+
+  A line before it says what look new cells took, and from where;
+  `formats:` lines name new cells whose number format is not their
+  column's, and new rows that look like the header, with the command that
+  gives them the data's look.
 
   It counts the cells the command wrote; the computed values it did not
   write whose results moved (the first five listed); formulas that show

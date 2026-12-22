@@ -8,7 +8,7 @@ the time. The copy is used only for exactly the same file contents.
 Writing values, inserting and deleting rows, and appending to a table
 rewrite only the sheets they change, so they stay quick on large files:
 about a second for one cell of a 200,000-row sheet (three the first time
-the file is read). Other edits (styling,
+the file is read). Other edits (styling, names,
 columns, sheets, copy, move, sort), and listing styling (`cond --list`,
 `style --show`, `view`), load the whole workbook, which takes several
 seconds at that size. Put a large file's styling into one `do` batch.
