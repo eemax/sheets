@@ -1,0 +1,175 @@
+# Functions that take and give arrays.
+# First, plain formulas where a range meets one cell.
+=@D!A1:A8
+=@D!G:G
+=@Nums
+=UNIQUE(D!Q1:Q8)
+=SORT(D!A1:A8)
+=TRANSPOSE(D!A1:A3)
+=FILTER(D!G1:G8,D!A1:A8>4)
+
+# SINGLE, written @
+=@D!A1:G1
+=@D!D1:D200
+=@INDEX(D!A1:A8,0)
+~=@D!A1:A8
+~=@D!A1:A200+D!A1:A3
+~=SUM(@D!A1:A1000,1)
+
+# CHOOSECOLS, CHOOSEROWS
+~=CHOOSECOLS(D!A1:C3,-1)
+~=CHOOSECOLS(D!A1:C3,{3,1})
+~=CHOOSECOLS(D!A1:C3,0)
+~=CHOOSECOLS(D!A1:C3,1.9)
+~=CHOOSEROWS(D!A1:C8,1,-1)
+~=CHOOSEROWS(D!A1:C8,-9)
+~=CHOOSEROWS(D!A1:C8,{4;5})
+~=CHOOSEROWS(D!G1:G8,SEQUENCE(3,,8,-2))
+=SUM(CHOOSEROWS(D!A1:A8,1,2,3))
+
+# TAKE, DROP
+~=TAKE(D!A1:C8,-2)
+~=TAKE(D!A1:C8,2,-1)
+~=TAKE(D!A1:C8,99)
+~=TAKE(D!A1:C8,0)
+~=TAKE(SORT(D!A1:A8,,-1),3)
+~=DROP(D!A1:C8,-6)
+~=DROP(D!A1:C8,5,-1)
+~=DROP(D!A1:C8,8)
+~=DROP(D!A1:C8,-99)
+~=DROP({1,2,3;4,5,6},1,1)
+
+# FILTER
+~=FILTER(D!A1:C8,D!A1:A8>4)
+~=FILTER(D!A1:A8,D!A1:A8>100)
+~=FILTER(D!A1:A8,D!A1:A8>100,)
+~=FILTER(D!A1:A8,D!A1:A8>100,{"no","rows"})
+~=FILTER(D!G1:G8,D!O1:O8)
+~=FILTER(D!G1:G8,D!C1:C8>3)
+~=FILTER(D!G1:G8,D!E1:E8)
+~=FILTER(D!G1:G8,D!A1:A7>1)
+~=FILTER(D!A1:C3,{TRUE,FALSE,TRUE;TRUE,TRUE,TRUE;TRUE,TRUE,TRUE})
+~=FILTER(5,TRUE)
+~=FILTER(D!B1:B8,D!B1:B8="")
+~=FILTER(D!B1:B8,D!B1:B8<>"")
+~=FILTER(D!B1:B8,D!B1:B8=0)
+~=FILTER(D!G1:G3,{"TRUE";"FALSE";"TRUE"})
+~=FILTER(FILTER(D!A1:G8,D!A1:A8>2),{1,0,0,0,1,0,1})
+
+# HSTACK, VSTACK
+~=HSTACK(D!A1:A3,D!G1:G2)
+~=HSTACK(D!A1:A3,"x")
+~=HSTACK(D!D1:D2,D!B3:B4)
+~=HSTACK(D!A1:A3,D!C1:C3,{TRUE;FALSE;TRUE})
+~=HSTACK({1,2},{3;4})
+~=VSTACK(D!A1:A3,D!G1:G2)
+~=VSTACK(D!A1:B2,"x")
+~=VSTACK(D!B4,D!D1,"")
+~=VSTACK(D!C3:C5,#REF!)
+=ROWS(VSTACK(D!A1:A8,D!A1:C8))
+
+# SEQUENCE
+~=SEQUENCE(3,1,10,-2.5)
+~=SEQUENCE(,3)
+~=SEQUENCE(2,2,,)
+~=SEQUENCE(0)
+~=SEQUENCE(2.9,1.9)
+~=SEQUENCE(3,,0.1,0.1)
+~=SEQUENCE(D!D1)
+~=SEQUENCE(1E+10)
+~=DATE(2024,SEQUENCE(4),1)
+
+# SORT
+~=SORT(D!B1:B8)
+~=SORT(D!B1:B8,1,-1)
+~=SORT(D!C1:C8)
+~=SORT(D!C1:C8,,-1)
+~=SORT(D!E1:E8)
+~=SORT(D!N1:N8)
+~=SORT(D!P1:Q8,{2,1},{1,-1})
+~=SORT(D!A1:G3,3,1,TRUE)
+~=SORT(D!A1:B8,0)
+~=SORT(D!A1:A8,1,0)
+~=SORT(D!A1:A8,1,2)
+~=SORT({"é";"e";"f";"E";"É";"z"})
+~=SORT({"co-op";"coop";"co op";"CO-OP";"con"})
+~=SORT({"a10";"a2";"A1";"a-1";"a_1";"a 1"})
+~=SORT({"ö";"o";"z";"ä";"a";"å";"ß";"ss"})
+~=SORT({"b";"B";"a";"A";"b"})
+~=SORT({"-a";"a";"'a";"b";"_b";"1";"#"})
+~=SORT({TRUE;"z";3;FALSE;"a";-1;"10"})
+~=SORT({#N/A;2;#DIV/0!;1;"a"})
+~=SORT({3,1,2},,,TRUE)
+
+# SORTBY
+~=SORTBY(D!G1:G8,D!A1:A8,-1)
+~=SORTBY(D!A1:A8,D!A1:A7)
+~=SORTBY(D!A1:A8,D!A1:A8,0)
+~=SORTBY(D!A1:A8,D!G1:H8)
+~=SORTBY(D!G1:G8,D!B1:B8)
+~=SORTBY({"a";"b";"c"},{2;2;1},-1)
+
+# TOCOL, TOROW
+~=TOCOL(D!A1:C3)
+~=TOCOL(D!B3:D5,1)
+~=TOCOL(D!B3:D5,2)
+~=TOCOL(D!B3:D5,0,TRUE)
+~=TOCOL(D!B3:D5,4)
+~=TOCOL(D!D1:D3,1)
+~=TOCOL(5)
+~=TOCOL(1/(D!Q1:Q8="East")*D!G1:G8,3)
+~=TOROW(D!A1:C3)
+~=TOROW(D!B1:D5,3)
+~=TOROW(D!C3:C5,2)
+~=TOROW(D!C1:C5,1,"x")
+=SUM(TOROW(D!A1:A8))
+
+# TRANSPOSE
+~=TRANSPOSE(D!A1:C3)
+~=TRANSPOSE(D!B1:B5)
+~=TRANSPOSE({1,2,3;4,5,6})
+~=TRANSPOSE(D!C3)
+~=TRANSPOSE(D!D1:D3)
+
+# UNIQUE
+~=UNIQUE(D!A1:A8)
+~=UNIQUE(D!A1:A8,,TRUE)
+~=UNIQUE(D!E1:E8)
+~=UNIQUE(D!E1:E8,FALSE,TRUE)
+~=UNIQUE(D!B1:B8)
+~=UNIQUE(D!C1:C8)
+~=UNIQUE({"a";"A";"b";"B";"a "})
+~=UNIQUE({1,2,1,3},TRUE,TRUE)
+~=UNIQUE({1;"1";TRUE;"TRUE"})
+~=UNIQUE({"e";"é";"E"})
+~=UNIQUE({#N/A;#N/A;#DIV/0!})
+~=UNIQUE({0.3;0.30000000000000004;0.1})
+~=UNIQUE(VSTACK(0.1+0.2,0.3))
+~=UNIQUE(HSTACK(D!Q1:Q8,D!P1:P8>4))
+~=UNIQUE(D!A1:A8,"x")
+~=UNIQUE(VSTACK(D!D1,0,""))
+
+# LET
+=LET(x,5,y,x+1,x*y)
+=LET(x,1/0,5)
+=LET(x,D!D1,x)
+=LET(x,D!D1,x&"|")
+=LET(x,1,LET(x,2,x)+x)
+~=LET(vals,D!A1:A8,FILTER(vals,vals>AVERAGE(vals)))
+~=LET(q,UNIQUE(D!Q1:Q8),HSTACK(q,SUMIFS(D!G1:G8,D!Q1:Q8,q)))
+~=LET(q,SORT(UNIQUE(D!Q1:Q8)),VSTACK(HSTACK("Region","Sum"),HSTACK(q,SUMIF(D!Q1:Q8,q,D!G1:G8)),HSTACK("Total",SUM(D!G1:G8))))
+
+# Combinations
+~=SORT(UNIQUE(FILTER(D!Q1:Q8,D!G1:G8>20)),,-1)
+~=TAKE(SORT(HSTACK(D!Q1:Q8,D!G1:G8),2,-1),3)
+~=CHOOSECOLS(FILTER(D!A1:G8,D!A1:A8>3),1,7)
+~=IFERROR(HSTACK(D!A1:A3,D!G1:G2),"")
+~=DROP(SORT(VSTACK(D!A1:A3,D!K1:K3)),1)
+=TEXTJOIN(",",TRUE,SORT(UNIQUE(D!E1:E8)))
+
+# A list with blank rows below it, sorted: the way people write it (corpus 1_59884).
+~=SORT(UNIQUE(D!A1:A12))
+~=IF({1,0},D!A1:A8,D!G1:G8)
+# Not in the engine: it should say unknown.
+~=WRAPROWS(D!A1:A8,3)
+~=EXPAND(D!A1:A2,3,2,"-")

@@ -1,0 +1,12 @@
+# SUMIF with an empty third argument, which Excel does not take: nothing is entered.
+sheet: Data
+A1	"Item"
+B1	"Units"
+A2	"b"
+B2	3
+A3	"c"
+B3	1
+A4	"a"
+B4	2
+excel: set formula2 of range "D2" of s to "=SUMIF(A2:A4,\"b\",)"
+sheets: ["set","BOOK","Data!D2","=SUMIF(A2:A4,\"b\",)"]

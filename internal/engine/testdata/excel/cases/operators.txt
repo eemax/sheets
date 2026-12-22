@@ -1,0 +1,179 @@
+# Operators, literals, coercion and references, with a wrapper at most.
+# First, plain ranges: the row they stand on (implicit intersection).
+=D!A1:A8
+=D!A1:A8&D!E1:E8
+=D!B:B
+=D!G1:G8>D!A1:A8
+=Nums+1
+=-D!A1:A8
+=D!A1:G1
+=D!A1:B8
+
+# Precedence
+=-2^-2
+=5%%
+=2^50%
+="a"&1+2
+=1&2="12"
+=1=1=1
+=--5
+=-D!A1^2
+
+# Coercion of what is written directly
+=" 8 "*1
+="1,234"+0
+="$5"*2
+="10%"*1
+="50%%"*1
+="(5)"+0
+="-"+0
+=""+0
+="2024-01-02"+0
+="1900-01-01"+0
+="25:00"+0
+="0x10"+0
+="TRUE"+0
+=TRUE&FALSE
+=-TRUE
+=-"3"
+=+"3"
+=+"abc"
+="3"%
+
+# Coercion of what a cell holds
+=D!B3+1
+=D!D1+1
+=D!D1
+=D!D1&""
+=D!B4
+=-D!D1
+=D!E6+1
+=D!F2-D!F1
+~=D!N1:N8*1
+~=-D!B1:B8
+~=D!B1:B8+0
+~=D!B1:B8&"|"
+~=D!C1:C8*2
+~=D!B1:B4
+
+# Comparisons across types
+="a">1E+300
+=TRUE>"z"
+=TRUE="TRUE"
+=D!D1=0
+=D!D1=""
+=D!D1=FALSE
+=D!D1<"a"
+=D!D1<TRUE
+=""=0
+=D!E6=D!D1
+=D!B5>1000
+=45322="2024-01-31"
+~=D!B1:B8>0
+~=D!B1:B8=""
+~=D!B1:B8<"b"
+
+# Comparisons of text
+="apple"="APPLE"
+="a"<"B"
+="Z"<"a"
+="e"="é"
+="e"<"é"
+="é"<"f"
+="z"<"ö"
+="co-op"<"coop"
+="co-op"="coop"
+="a-b"<"ab"
+="a-c"<"ab"
+="a_b"<"ab"
+="a1"<"a10"
+="a10"<"a2"
+="ß"="ss"
+="a"="a "
+="a"<"a "
+="_"<"1"
+="a"<=""
+
+# Comparisons of numbers
+=(0.1+0.2)=0.3
+=1.1-1=0.1
+=1000000000000001=1000000000000002
+=D!A1<>3
+=D!A1>=3.0000000000000001
+
+# Numbers as text
+=0.1+0.2&""
+=1E+21&""
+=1E-10&""
+=0.00001&""
+=0.000012345678901234&""
+=1234567890123456789&""
+=-0&""
+=0*-1&""
+=1E+300&""
+=1.10&""
+=D!F1&""
+=D!R2&""
+=D!H4&"/"&D!H7&"/"&D!H8
+
+# Near zero, and very large and small
+=(1.1-1-0.1)
+=1.1-1-0.1+0
+=1-0.9-0.1
+=(43.1-43.2)+1
+=1E-308/1E+10
+=123456789012345678
+=1234567890123456789012345678901234567890
+=123456789012345678-123456789012345000
+
+# Powers and division
+=9E307*10
+=1/0
+=-9E307*10
+=2^1023*2
+=0/0
+=4^0.5
+=-1^0.5
+=D!A1/D!B2
+
+# Errors
+=#N/A+#DIV/0!
+=#DIV/0!+#N/A
+=1/0+"abc"
+="abc"+1/0
+=#N/A&"x"
+=D!C3+D!C5
+=D!C5+D!C3
+=D!C5>D!C3
+=NOSUCHNAME+1
+~=D!C1:C5+D!C5
+
+# References: unions, intersections, names
+=D!A1:C3 D!B2:D5
+=D!A1:B3 D!B2:B2
+=D!A1:A3 D!B1:B3
+=SUM(D!A1:B8 D!A2:G3)
+=(D!A1,D!A2)
+=COUNT((D!A1:A3,D!G1:G3))
+=SUM(D!A1:A3:D!A5)
+=Rate
+=rate+TEN
+=Ten%
+=SUM(Nums D!A2:A3)
+=Nums D!A4:B4
+~=Nums*Rate
+~=Nums=1
+=D!A1:INDEX(Nums,1)
+
+# Arrays
+={1,2,3}
+~={1,2,3}+{10;20}
+~={1;2;3}*{1,2;3,4}
+~={"a",TRUE,#N/A,-1.5}&""
+~=-{1,"2","x",TRUE}
+~=2^{0,1,2,-1}
+~=D!A1:A3+D!G1:G3
+~=D!A1:A2+D!G1:G3
+~=D!D1:D3
+~=D!D1:D3&""
+~=D!A1:C1=D!A1:A3

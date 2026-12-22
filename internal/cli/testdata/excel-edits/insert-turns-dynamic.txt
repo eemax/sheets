@@ -1,0 +1,17 @@
+# What desktop Excel does with the edit of this name in cases/, recorded by
+# scripts/oracle.sh record-edits. Never edit this file by hand (docs/excel-oracle.md):
+# the sum is of everything below it.
+sum	eb3b5365cc3be79f78a68a6fcb714856401bc599dfc78b7ae14422e08036f452
+desktop	desktop Excel for Mac; 16.118 (build 1214); macOS en_US@rg=sezzzz, separators .,, currency $; 2026-12-22
+asked	575a1a355e42cea8
+after
+sheet Data
+A1	"Item"
+B1	"Units"
+A5	"b"
+B5	3
+D5	"b!"	plain =A5&"!"
+A6	"c"
+B6	1
+A7	"a"
+B7	2

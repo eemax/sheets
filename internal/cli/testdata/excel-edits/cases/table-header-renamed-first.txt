@@ -1,0 +1,4 @@
+# The same, the header replaced standing after the one whose name it takes.
+book: internal/xlsx/testdata/tables.xlsx
+excel: replace (range "A1:C1" of worksheet "Sales" of wb) what "Price" replacement "Units" look at whole formula version using formula2
+sheets: ["replace","BOOK","Price","Units","--exact"]

@@ -1,0 +1,13 @@
+# A plain formula that reads one cell of a range, by its own row, moved a row down by a script's insert: it reads the next cell.
+sheet: Calc
+A1	"x"
+C2	=Data!B2:B3*2
+sheet: Data
+A1	"Item"
+B1	"Units"
+B2	3
+B3	1
+excel: set formula of range "H7" of s to "=NOT(F7)"
+excel: insert into range (range "1:1" of s) shift shift down
+sheets: ["check","BOOK","--fix"]
+sheets: ["script","BOOK","-e","const ws = workbook.getWorksheet('Calc'); ws.getRange('H7').setFormula('=NOT(F7)'); ws.getRange('1:1').insert(ExcelScript.InsertShiftDirection.down)"]

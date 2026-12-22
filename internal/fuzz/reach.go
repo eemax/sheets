@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/eemax/sheets/internal/grid"
@@ -1322,6 +1323,9 @@ func (rc *reach) check(after *grid.Workbook, sheets map[string]bool, order []str
 		for _, g := range rc.member[t.o] {
 			recomputed = recomputed || g.disturbed || g.gone || may[g.sheet][[2]int{g.rg.R1, g.rg.C1}]
 		}
+		if !recomputed && numberedHeader(now[t.k], t.p, b, a) {
+			continue // the look of a header is the looks invariant's
+		}
 		if !recomputed && (b.Formula == "" && a.Formula != "" || !sameValue(a, b)) {
 			why := ""
 			if b.Formula != "" {
@@ -1411,4 +1415,33 @@ func (rc *reach) check(after *grid.Workbook, sheets map[string]bool, order []str
 	}
 	// What the sheets hold besides cells (objects.go).
 	return rc.checkObjects(now, display)
+}
+
+// numberedHeader reports whether a table's header at p, b before an edit and
+// a after it, is numbered as Excel does it (see numbered).
+func numberedHeader(s *grid.Sheet, p [2]int, b, a grid.Cell) bool {
+	if s == nil || b.Kind != grid.Text || a.Kind != grid.Text || b.Formula != "" || a.Formula != "" {
+		return false
+	}
+	for _, t := range s.Tables {
+		if j := p[1] - t.Range.C1; t.Range.R1 == p[0] && j >= 0 && j < len(t.Columns) {
+			return a.Text == t.Columns[j] && numbered(t.Columns, j, b.Text)
+		}
+	}
+	return false
+}
+
+// numbered reports whether column j of a table, was before, gave its name to
+// one left of it and took the first number free, as Excel has it: of Price
+// and Price the second is Price2
+// (internal/cli/testdata/excel-edits/table-header-renamed.txt).
+func numbered(cols []string, j int, was string) bool {
+	has := func(cols []string, name string) bool {
+		return slices.ContainsFunc(cols, func(c string) bool { return strings.EqualFold(c, name) })
+	}
+	others, n := slices.Delete(slices.Clone(cols), j, j+1), 2
+	for has(others, was+strconv.Itoa(n)) {
+		n++
+	}
+	return has(cols[:j], was) && cols[j] == was+strconv.Itoa(n)
 }

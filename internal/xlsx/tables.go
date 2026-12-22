@@ -408,9 +408,10 @@ func (e *Editor) nameColumns(t tableNow, data []byte) ([]byte, error) {
 	if len(cols) != t.ref.Cols() {
 		return data, nil // not the shape sheets knows; leave it be
 	}
-	// A name belongs to the column that had it; else to the first with it.
+	// A name two headers have is the leftmost one's, whichever was typed, as
+	// in Excel (internal/cli/testdata/excel-edits/table-header-renamed*).
 	texts, owner := make([]string, len(cols)), map[string]int{}
-	for i, at := range cols {
+	for i := range cols {
 		cell := grid.CellName(t.ref.R1, t.ref.C1+i)
 		text, err := e.f.GetCellValue(t.sheet, cell, excelize.Options{RawCellValue: true})
 		if err != nil {
@@ -421,8 +422,7 @@ func (e *Editor) nameColumns(t tableNow, data []byte) ([]byte, error) {
 		}
 		texts[i] = text
 		k := strings.ToLower(text)
-		had := nameAttr.FindSubmatch(data[at[0]:at[1]])
-		if _, taken := owner[k]; !taken || had != nil && strings.EqualFold(html.UnescapeString(string(had[2])), encodeColumnName(text)) {
+		if _, taken := owner[k]; !taken {
 			owner[k] = i
 		}
 	}

@@ -74,14 +74,6 @@ bug spill-overwrites: set,write,do reach; repro long 71811303084; detail : outsi
 bug insert-turns-dynamic: rows-insert,rows-delete,cols-insert,cols-delete kinds; repro long 6100201614; detail =IF\(N\("p"\)=0,([^:(]|\([^():]*\)|(SUM|MIN|MAX|COUNTIF|AVERAGE)\([^()]*\))*\) is stored as a dynamic array, not a plain formula$
 bug insert-turns-dynamic: do,script kinds; repro long 66435500849; detail =IF\(N\("p"\)=0,([^:(]|\([^():]*\)|(SUM|MIN|MAX|COUNTIF|AVERAGE)\([^()]*\))*\) is stored as a dynamic array, not a plain formula$; edit (?m)^(rows|cols) (insert|delete) |\.(insert|delete)\(
 
-# New (long mode, seed 341566): a replace that gives an Excel table's header
-# the name of another column renames that other column: replace Date 1,200,
-# then replace Item 1,200 Data, and E1 ("1200", the first) is saved as
-# "Column5", outside the replace's reach. (Excel keeps a table's column
-# names apart by numbering the header just typed; the other column keeps its
-# name. To confirm with the Excel oracle, WP-11.)
-bug table-header-renamed: replace reach; repro long 34156604779; detail : outside the edit's reach, it held text "(?:[^"\\]|\\.)*", and holds text "Column[0-9]+" now$
-
 # New (long mode, seed 63002): replace in formulas writes a dynamic array back
 # as a plain formula when its references are #REF!: copy 'Data!N2' 'Data!K12'
 # moves =SUM(IF(B2:B6>3,B2:B6)) three columns left of column B (#REF!:#REF!),

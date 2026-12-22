@@ -1,0 +1,16 @@
+# A column deleted and one inserted by a script, which move a legacy (Ctrl+Shift+Enter) array and the dynamic array beside it left and back: each keeps its kind.
+sheet: Data
+A1	"Item"
+B1	"Units"
+A2	"b"
+B2	3
+H2	{=SUM(B2:B4*2)
+I2	~=B2:B4*2
+A3	"c"
+B3	1
+A4	"a"
+B4	2
+
+excel: delete range (range "C:C" of s) shift shift to left
+excel: insert into range (range "F:F" of s) shift shift to right
+sheets: ["script","BOOK","-e","const ws = workbook.getWorksheet('Data'); ws.getRange('C:C').delete(ExcelScript.DeleteShiftDirection.left); ws.getRange('F:F').insert(ExcelScript.InsertShiftDirection.right)"]

@@ -1009,7 +1009,7 @@ func (rc *reach) checkTables(now map[string]*grid.Sheet, display func(string) st
 			case typed: // it follows its header, which the table invariant judges
 			case c.fresh && !c.named && !ownName.MatchString(a.Columns[j]):
 				return bad("it with the new column named %q, not Column and a number", a.Columns[j])
-			case (!c.fresh || c.named) && a.Columns[j] != c.name:
+			case (!c.fresh || c.named) && a.Columns[j] != c.name && !numbered(a.Columns, j, c.name):
 				return bad("it with the column %q named %q", c.name, a.Columns[j])
 			}
 			calc := ""

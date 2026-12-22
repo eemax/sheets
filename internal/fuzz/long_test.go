@@ -545,7 +545,8 @@ bug broken: rows-delete kinds; repro long 700012; detail holds =#REF! # not a co
 // bug's face must not hide a new one (fuzzer-long's audit, f0.1: a dynamic
 // array set in a batch losing its formula sat among 113 known findings). A
 // finding of a bug fixed since (escape, sort-editors, map-order,
-// table-header-control, stream-note-prefix, sheet-copy-note) is a new one
+// table-header-control, stream-note-prefix, sheet-copy-note,
+// table-header-renamed) is a new one
 // again: no face left may take it.
 func TestKnownFaces(t *testing.T) {
 	text, err := os.ReadFile("known.txt")
@@ -598,8 +599,8 @@ func TestKnownFaces(t *testing.T) {
 		// A text with a quote in it, quoted as Go quotes it (seed 402252).
 		{"write", "text", `Data!U3: typed the text "say \"hi\"", and the cell holds text "Fig!", in the results of the dynamic array at U2:U4`, plain("write"), "spill-overwrites"},
 		{"write", "text", `Data!I2: typed the text "say \"_x005F_x0041_\"", and the cell holds text "say \"_x005FA\""`, plain("write"), ""},
-		{"replace", "reach", `Data!E1: outside the edit's reach, it held text "say \"hi\"", and holds text "Column5" now`, plain("replace"), "table-header-renamed"},
-		{"replace", "reach", `Data!E1: outside the edit's reach, it held text "1200", and holds text "Column5" now`, plain("replace"), "table-header-renamed"},
+		{"replace", "reach", `Data!E1: outside the edit's reach, it held text "say \"hi\"", and holds text "Column5" now`, plain("replace"), ""},
+		{"replace", "reach", `Data!E1: outside the edit's reach, it held text "1200", and holds text "Column5" now`, plain("replace"), ""},
 		{"script", "editors", `Q 2026!F4: stream holds number 2, full holds text "!"`, Edit{Class: "script", Args: []string{"script", FileArg, "-e", "const ws = workbook.getWorksheet(\"Q 2026\");\nws.getRange(\"E4\").setFormula(\"=IF(N(\\\"d\\\")=0,SEQUENCE(1,2))\");\nws.getRange(\"F2\").setFormula(\"=IF(N(\\\"d\\\")=0,A2:A4&\\\"!\\\")\");\n"}}, ""},
 		{"write", "editors", `R&D 2!E4: stream holds number 2, full holds text ""`, Edit{Class: "write", Args: []string{"write", FileArg, "R&D 2!D2", "--from", "tsv"}, Stdin: "=IF(N(\"p\")=0,OR(F2,D2>250))\t=IF(N(\"d\")=0,A2:A4&\"!\")\n=IF(N(\"d\")=0,SEQUENCE(1,2))\n"}, ""},
 		// A script's paste over a dynamic array an earlier edit set: a formula

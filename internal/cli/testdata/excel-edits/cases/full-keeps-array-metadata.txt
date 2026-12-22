@@ -1,0 +1,9 @@
+# A plain formula written where a dynamic array, written over with a number, had been moved to by inserted rows: it is plain.
+book: internal/fuzz/testdata/pool/openpyxl-12.xlsx
+excel: set formula2 of range "F2" of worksheet "Q 2026" of wb to "=MAX(B2:B6-D2:D6)"
+excel: set value of range "F2" of worksheet "Q 2026" of wb to 1200
+excel: insert into range (range "2:3" of worksheet "Q 2026" of wb) shift shift down
+excel: set formula of range "F4" of worksheet "Q 2026" of wb to "=SUM(B2:B6)"
+sheets: ["set","BOOK","Q 2026!F2","=MAX(B2:B6-D2:D6)","Q 2026!F2","1,200"]
+sheets: ["script","BOOK","-e","workbook.getWorksheet('Q 2026').getRange('2:3').insert('Down')"]
+sheets: ["write","BOOK","Q 2026!F4","--from","tsv","<","=SUM(B2:B6)\n"]

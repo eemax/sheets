@@ -1,0 +1,14 @@
+# The other control: the same formula, only another cell edited. It says whether the replace or the saving made it plain.
+sheet: Data
+A1	"Item"
+B1	"Units"
+A2	"b"
+B2	3
+D2	~=SUM(IF(#REF!>3,#REF!))
+A3	"c"
+B3	1
+A4	"a"
+B4	2
+
+excel: set value of range "H9" of s to 1
+sheets: ["set","BOOK","Data!H9","1"]

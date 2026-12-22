@@ -1,0 +1,6 @@
+# A text typed that holds two escape-like sequences sharing an underscore.
+sheet: Data
+A1	"old"
+B1	=A1&"-x"
+excel: set value of range "A1" of s to "_x005F_x0041_"
+sheets: ["set","BOOK","Data!A1","_x005F_x0041_"]

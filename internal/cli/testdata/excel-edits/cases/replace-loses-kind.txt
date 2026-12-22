@@ -1,0 +1,14 @@
+# A replace in the text of a dynamic array whose references are #REF!: Excel stores what is left, which reads no range, as a plain formula.
+sheet: Data
+A1	"Item"
+B1	"Units"
+A2	"b"
+B2	3
+D2	~=SUM(IF(#REF!>3,#REF!))
+A3	"c"
+B3	1
+A4	"a"
+B4	2
+
+excel: replace (range "D2" of s) what "SUM(" replacement "PRODUCT(" look at part formula version using formula2
+sheets: ["replace","BOOK","SUM(","PRODUCT(","--formulas"]

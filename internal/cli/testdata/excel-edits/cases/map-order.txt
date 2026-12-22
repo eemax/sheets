@@ -1,0 +1,16 @@
+# A paste over a dynamic array and all its results: the cells pasted are there, every time.
+sheet: Data
+A1	"Item"
+B1	"Units"
+A2	"b"
+B2	3
+A3	"c"
+B3	1
+A4	"a"
+B4	2
+
+excel: set formula2 of range "D2" of s to "=UPPER(A2:A4)"
+excel: copy range (range "B2:B4" of s) destination (range "D2" of s)
+sheets: ["set","BOOK","Data!D2","=UPPER(A2:A4)"]
+sheets: ["copy","BOOK","Data!B2:B4","Data!D2"]
+repeat: 60

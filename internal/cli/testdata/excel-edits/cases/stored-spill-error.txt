@@ -1,0 +1,13 @@
+# A dynamic array entered above a cell in its way: it shows #SPILL!, in a file Excel opens.
+sheet: Data
+A1	"Item"
+B1	"Units"
+A2	"b"
+B2	3
+A3	"c"
+B3	1
+D3	"x"
+A4	"a"
+B4	2
+excel: set formula2 of range "D2" of s to "=B2:B4*2"
+sheets: ["set","BOOK","Data!D2","=B2:B4*2"]

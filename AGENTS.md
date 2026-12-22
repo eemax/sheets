@@ -52,6 +52,14 @@ and CSV files without Excel. Module `github.com/eemax/sheets`.
 - **How Excel edits** (looks of new rows, tables growing) is recorded in
   `internal/xlsx/testdata/edits` by `scripts/edits_oracle.py`. To ask
   Excel something new, add a case there rather than guess.
+- **Excel's own answers** are recorded, and tests hold the engine
+  (`internal/engine/testdata/excel`) and both editors
+  (`internal/cli/testdata/excel-edits`) to them. Never edit an answer; a
+  fix removes its lines from the `known.txt` beside them, which also says what
+  sheets gives today (`ORACLE_KNOWN=<file>` rewrites it). To ask Excel
+  something: `scripts/oracle.sh` ([docs/excel-oracle.md](docs/excel-oracle.md),
+  with its traps). Its differences: [docs/excel-findings.md](docs/excel-findings.md).
+- **The repo is public:** the oracle's tenant ids stay outside it.
 - **The agent guide** is `internal/cli/agent-docs.md`. The skill
   (`skills/sheets`) is generated from it with
   `go run ./cmd/sheets skill --install --dir skills`, and a test fails
@@ -77,10 +85,12 @@ and CSV files without Excel. Module `github.com/eemax/sheets`.
 
   On sheets people made, `fmt` replaces their look with this style rather
   than tidying it.
-- **The Excel oracle uses a Microsoft 365 Business Basic tenant of Max's
-  own,** through Graph's workbook API (Max, 2026-11-03). It does not use
-  a personal plan, which the API doesn't support, or his New Wave Group
-  work account. Work that needs Excel installed is parked.
+- **The Excel oracle uses a Microsoft 365 tenant of Max's own** (Max,
+  2026-11-03), Business Standard since 2026-12: Graph's workbook API, and
+  desktop Excel. Not a personal plan, which the API doesn't support, nor
+  his New Wave Group work account.
+- **Desktop Excel is the specification** where it and Excel for the web
+  differ (Max, 2026-12-22).
 - **Breaking changes are fine.** sheets has no external users to keep
   compatible with yet.
 - **Anthropic's xlsx skill is Apache 2.0** since 2026-11-06
