@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/eemax/sheets/scripts/oracle/excel"
 )
@@ -26,6 +27,7 @@ type Opened struct {
 func desktop(args []string) error {
 	fs := flag.NewFlagSet("desktop", flag.ExitOnError)
 	out := fs.String("out", "", "folder for the PDFs, the files Excel saved and report.json")
+	wait := fs.Duration("timeout", 40*time.Second, "give up on a file Excel takes longer over")
 	paths := parse(fs, args)
 	files, err := workbooks(paths, "*")
 	if err != nil {
@@ -42,6 +44,7 @@ func desktop(args []string) error {
 		return err
 	}
 	defer d.Close()
+	d.Timeout = *wait
 	report := struct {
 		Source   excel.Source `json:"source"`
 		Controls []Opened     `json:"controls"`
