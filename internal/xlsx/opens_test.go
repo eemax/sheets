@@ -1,9 +1,12 @@
 package xlsx
 
 import (
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -80,4 +83,37 @@ func cellFormulas(s *grid.Sheet) []cellFormula {
 		}
 	})
 	return out
+}
+
+// A large sheet is looked through in parts side by side: they find what one
+// pass does, in its order, a row out of order between two parts included.
+func TestScanInParts(t *testing.T) {
+	var b strings.Builder
+	b.WriteString(`<worksheet><sheetData>`)
+	const rows = 60000
+	for r := 1; r <= rows; r++ {
+		n, f := r, "A1*2"
+		if r == rows/2 || r == rows-3 {
+			n = 5
+		}
+		if r%9999 == 0 {
+			f = "ROUND(1)"
+		}
+		fmt.Fprintf(&b, `<row r="%d" spans="1:3"><c r="A%d"><v>1</v></c><c r="B%d" s="0"><f>%s</f><v>2</v></c><c r="C%d" t="inlineStr"><is><t>a text that takes room</t></is></c></row>`, n, n, n, f, n)
+	}
+	b.WriteString(`</sheetData><mergeCells count="2"><mergeCell ref="D1:E2"/><mergeCell ref="E2:F3"/></mergeCells></worksheet>`)
+	if b.Len() < 5<<20 {
+		t.Fatal("too small to be split")
+	}
+	look := func() []Refusal {
+		s := &sheetScan{sheet: "S", styles: 1}
+		s.scan([]byte(b.String()))
+		return s.out
+	}
+	split := look()
+	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1))
+	whole := look()
+	if len(whole) < 9 || !reflect.DeepEqual(split, whole) {
+		t.Errorf("in parts: %v\nwhole: %v", split, whole)
+	}
 }

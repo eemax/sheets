@@ -107,12 +107,20 @@ within 1 part in 10^12 ("close", counted apart); everything else exactly.
   that Excel, stop it by its pid with TERM (never by name), and start it again
   with `open -g -a "Microsoft Excel"`. If anything else is open in it, ask Max.
   To learn whether a file opens, open it: no PDF, no save.
-- **Whether Excel takes a formula can be asked by typing it** (`set formula2` of
-  a cell of a scratch workbook, then `has formula`): some five a second, where a
-  file each takes seconds. It agreed with opening a file on 65 of 66 formulas;
-  the one other was `=LET(x,1)`, which Excel opens in a file and does not let
-  you type. So a formula refused when typed is asked again in a file before
-  sheets refuses to store it on a class of its own.
+- **`=SUM((1,2))` in a file hangs it too,** as it opens. Typed, it is refused.
+- **Two hangs came with a long run of questions** (2026-12-22, one with no known
+  cause). So ask the desktop little: a workbook of at most 100 formulas at a
+  time, only what decides a rule, and the rest of Excel for the web. Do not kill
+  a script that waits for Excel's answer (`timeout`): it may leave Excel waiting.
+- **Whether Excel takes a formula can be asked by typing it:** `scripts/oracle.sh
+  loads --in <file>` types some five a second, where a file each takes seconds.
+  Typing is stricter than a file. All but a few agreed; a file also takes
+  `=LET(x,1)`, a text above 255 characters, calls 64 and 65 deep and a table
+  there is not. So what is refused when typed is asked in a file (`refusals
+  <text>`) before sheets refuses a new sort of it.
+- **`loads --web` asks Excel for the web,** which agreed on 120 of 120. Graph
+  slows down after a burst: it answers 429 and asks for two minutes' wait, and
+  the budget is one for every run that asks.
 - **AppleScript cuts through the clipboard** (`cut`, then `paste`), which is
   Max's: `copy range … destination …` does not. What a move does is not
   recorded for that reason.

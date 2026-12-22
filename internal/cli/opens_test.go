@@ -86,7 +86,7 @@ func TestEverySaveOpens(t *testing.T) {
 		for _, c := range contents {
 			ways := map[string]edit{
 				"set":    e("set", "@", "Data!E2", c.text),
-				"write":  in(`"`+strings.ReplaceAll(c.text, `"`, `""`)+"\"\n", "write", "@", "Data!E2"),
+				"write":  in(`"`+strings.ReplaceAll(c.text, `"`, `""`)+"\",1\n", "write", "@", "Data!E2"), // the 1 makes it CSV
 				"do":     in("set Data!H1 1\nset Data!E2 '"+strings.ReplaceAll(c.text, "'", `'\''`)+"'\n", "do", "@"),
 				"script": in("", "script", "@", "-e", "workbook.getWorksheet('Data').getRange('E2').setValue("+js(c.text)+")"),
 			}

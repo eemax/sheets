@@ -55,14 +55,24 @@ and `check` names the same in another program's file (`will-not-open`).
   cell with one of those keeps Excel's own metadata, and reads as the `#VALUE!`
   stored. `#PYTHON!` was not seen: sheets stores no value for it.
 - **A formula it cannot load**, in a cell, a name, a conditional format or a
-  validation: a wrong count of arguments (`=ROUND(1)`); a constant, an array or a
-  calculation where only cells go (`=COUNTIF(A1:A3*1,1)`); an empty argument in
-  some places (`=SUMIF(A1:A3,1,)`); a number of 1E+308 or more; `#SPILL!`,
-  `#CALC!`, `#FIELD!` or `#BUSY!` written in it; an array constant with rows of
-  two lengths, an empty place, or anything but constants. What it takes was asked
-  function by function (LOADS formulas,
-  `internal/formula/testdata/excel_loads.txt`), and only what it refused is
-  refused: a function sheets does not know always passes.
+  validation:
+  - a wrong count of arguments (`=ROUND(1)`, `=ABS(A1,A1)`);
+  - a constant, an array, a calculation or a function's value where only cells
+    go (`=COUNTIF(A1:A3*1,1)`, `=COUNTIF(INT(A1:A3),1)`; it takes `IF`, `INDEX`
+    and the others that can give cells);
+  - an empty argument in some places (`=SUMIF(A1:A3,1,)`);
+  - two values with nothing between them, or an operator with nothing beside it
+    (`=A1 1`, `=A1=>2`, `=SUM(A1:)`), a parenthesis not closed, `=$A$0`;
+  - a number of 1E+308 or more, and an error newer than Excel's file format
+    (`=IF(A1=#SPILL!,1,2)`);
+  - an array constant with rows of two lengths, an empty place, or anything but
+    constants; and calls 66 deep.
+
+  4,524 formulas were typed into desktop Excel, function by function
+  (`internal/formula/testdata/excel_loads.txt`), and some of each sort given to
+  both Excels in a file (`scripts/oracle/excel/refusals.go`), where they take a
+  little more. Only what was refused is refused: a function sheets does not know
+  always passes.
 - **The sheet itself:** rows or cells out of order or stored twice; merged cells
   that overlap; a style or a value metadata index the workbook does not have; a
   text above 32,767 characters; a boolean that is neither 0 nor 1; a number that
@@ -71,8 +81,14 @@ and `check` names the same in another program's file (`will-not-open`).
   validation list above 255 characters, and stale value metadata on a number.
 
 **Not refused, as Excel loads them:** a newer function without its `_xlfn.`
-prefix (it shows `#NAME?`), whatever its arguments; and `=LET(x,1)`, which Excel
-does not let a person type.
+prefix (it shows `#NAME?`), whatever its arguments; a table there is not; and
+what Excel does not let a person type and opens in a file: `=LET(x,1)`, a text
+above 255 characters, calls 64 and 65 deep.
+
+**Not asked, and let by:** more than one argument above what a function takes
+(`=ABS(A1,A1)` is refused, `=ABS(A1,A1,A1)` passes: the 419 functions marked
+`+` in `internal/formula/excel_calls.txt`); what stands in the ninth argument
+and later; formulas above 8,192 characters.
 
 `scripts/oracle/excel/refusals.go` keeps what both Excels were asked
 (`scripts/oracle.sh refusals` asks again). It holds what Excel was seen to

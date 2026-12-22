@@ -36,9 +36,9 @@ func (s *StreamEditor) Save(dryRun bool) error {
 		return err
 	}
 	if dryRun {
-		return wouldSave(s.path, buf)
+		return wouldSave(s.path, buf, s.texts)
 	}
-	return writeAtomic(s.path, buf)
+	return writeKnown(s.path, buf, s.texts)
 }
 
 // Render works out the file as saved.
@@ -161,6 +161,7 @@ func (s *StreamEditor) Render() ([]byte, error) {
 	sums := map[string][32]byte{}
 	customPart, hasCustom := s.customProps()
 
+	s.texts = map[uint32][]byte{}
 	var out bytes.Buffer
 	zw := zip.NewWriter(&out)
 	zw.RegisterCompressor(zip.Deflate, func(w io.Writer) (io.WriteCloser, error) { return flate.NewWriter(w, flate.BestSpeed) })
@@ -222,13 +223,22 @@ func (s *StreamEditor) Render() ([]byte, error) {
 			if err != nil {
 				return nil, err
 			}
-			w, err := zw.CreateHeader(&zip.FileHeader{Name: name, Method: zip.Deflate})
+			fh := &zip.FileHeader{Name: name, Method: zip.Deflate}
+			w, err := zw.CreateHeader(fh)
 			if err != nil {
 				r.Close()
 				return nil, err
 			}
 			h := sha256.New()
-			err = rewriteSheet(r, io.MultiWriter(w, h), job)
+			// What is read and written is kept for the guard, when it is large.
+			var in io.Reader = r
+			to := []io.Writer{w, h}
+			if n := zf.UncompressedSize64; n > 1<<20 && n < 1<<28 {
+				was, now := bytes.NewBuffer(make([]byte, 0, n)), bytes.NewBuffer(make([]byte, 0, n+n/16))
+				in, to = io.TeeReader(r, was), append(to, now)
+				defer func() { s.texts[zf.CRC32], s.texts[fh.CRC32] = was.Bytes(), now.Bytes() }()
+			}
+			err = rewriteSheet(in, io.MultiWriter(to...), job)
 			r.Close()
 			if err != nil {
 				return nil, fmt.Errorf("writing sheet %q: %w", sheet, err)

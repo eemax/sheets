@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
+	"strings"
 	"sync"
 
 	"github.com/eemax/sheets/scripts/oracle/excel"
@@ -78,15 +80,19 @@ func checkCases([]string) error {
 
 // refusals asks both Excels about every line of excel.Refusals, and fails
 // when one no longer says what is written there.
-func refusals([]string) error {
+// With words, only the lines that hold one of them.
+func refusals(words []string) error {
+	list := slices.DeleteFunc(slices.Clone(excel.Refusals), func(r excel.Refusal) bool {
+		return len(words) > 0 && !slices.ContainsFunc(words, func(w string) bool { return strings.Contains(r.String(), w) })
+	})
 	g, err := newGraph()
 	if err != nil {
 		return err
 	}
-	web := make([]string, len(excel.Refusals))
+	web := make([]string, len(list))
 	var wg sync.WaitGroup
 	slots := make(chan bool, 4)
-	for i, r := range excel.Refusals {
+	for i, r := range list {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -110,7 +116,7 @@ func refusals([]string) error {
 	}
 	defer d.Close()
 	wrong := 0
-	for i, r := range excel.Refusals {
+	for i, r := range list {
 		_, _, err := d.Edit(fmt.Sprintf("refusal%d.xlsx", i), r.Book(), "", "")
 		desk := openedAs("", err).Outcome
 		if errors.Is(err, excel.ErrBlocked) || errors.Is(err, excel.ErrBusy) {
@@ -128,7 +134,7 @@ func refusals([]string) error {
 			note = "  NOT WHAT refusals.go SAYS"
 			wrong++
 		}
-		fmt.Printf("%-32s desktop %-8s web %s%s\n", r, desk, web[i], note)
+		fmt.Printf("%-32.60s desktop %-8s web %s%s\n", r, desk, web[i], note)
 	}
 	fmt.Printf("asked %s, and Excel for the web; %d calls\n", d.Source, g.Calls.Load())
 	if wrong > 0 {

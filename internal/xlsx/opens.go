@@ -9,9 +9,11 @@ import (
 	"html"
 	"path"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"unicode/utf16"
 
 	"github.com/eemax/sheets/internal/formula"
@@ -56,6 +58,7 @@ type opening struct {
 	wbPath string
 	rels   []xRel // the workbook's
 	early  map[string]chan []byte
+	known  map[uint32][]byte // parts at hand, by CRC
 }
 
 // inflate is a part's content, nil when it cannot be read.
@@ -84,6 +87,9 @@ func (o *opening) readEarly(other *opening) {
 		}
 	}
 	if big == nil || big.UncompressedSize64 < 1<<20 {
+		return
+	}
+	if o.known[big.CRC32] != nil {
 		return
 	}
 	c := make(chan []byte, 1)
@@ -155,7 +161,11 @@ func (o *opening) refusals(seen map[string]seenPart) []Refusal {
 			return
 		}
 		var b []byte
-		if early, ok := o.early[key]; ok {
+		if known := o.known[f.CRC32]; uint64(len(known)) == f.UncompressedSize64 {
+			b = known
+		}
+		if b != nil {
+		} else if early, ok := o.early[key]; ok {
 			b = <-early
 		} else {
 			b = inflate(f)
@@ -247,6 +257,8 @@ type sheetScan struct {
 	sheet, part   string
 	styles, metas int
 	row, col      int
+	first, last   int // rows seen: the first, and the furthest
+	end           int // where it stopped
 	out           []Refusal
 }
 
@@ -286,7 +298,53 @@ func (s *sheetScan) scan(b []byte) {
 	if i < 0 {
 		return
 	}
-	last := 0
+	// The rows of a large sheet, in parts side by side.
+	cuts := []int{i}
+	if n := min(runtime.GOMAXPROCS(0), 8); len(b) > 4<<20 {
+		for k := 1; k < n; k++ {
+			at := i + (len(b)-i)/n*k
+			j := bytes.Index(b[at:min(len(b), at+1<<20)], []byte("<row "))
+			if j < 0 || at+j <= cuts[len(cuts)-1] {
+				break
+			}
+			// A row that does not say its number is counted from the first.
+			at += j
+			if e := bytes.IndexByte(b[at:], '>'); e < 0 || !bytes.Contains(b[at:at+e], []byte(` r="`)) {
+				break
+			}
+			cuts = append(cuts, at)
+		}
+	}
+	parts := make([]*sheetScan, len(cuts))
+	var wg sync.WaitGroup
+	for k := range cuts {
+		to := len(b)
+		if k+1 < len(cuts) {
+			to = cuts[k+1]
+		}
+		parts[k] = &sheetScan{sheet: s.sheet, part: s.part, styles: s.styles, metas: s.metas}
+		wg.Go(func() { parts[k].rows(b[:to], cuts[k]) })
+	}
+	wg.Wait()
+	last, end := 0, len(b)
+	for _, p := range parts {
+		if p.first > 0 && p.first < last {
+			p.add(outOfOrder(p.first, last))
+		}
+		s.out = append(s.out, p.out...)
+		last, end = max(last, p.last), p.end
+	}
+	s.tail(b[min(end, len(b)):])
+}
+
+func outOfOrder(row, last int) Refusal {
+	return Refusal{Where: fmt.Sprintf("%d:%d", row, row), kind: "order",
+		Why: fmt.Sprintf("row %d is stored after row %d", row, last), Do: "write the rows in order"}
+}
+
+// rows looks through b's rows from i on.
+func (s *sheetScan) rows(b []byte, i int) {
+	defer func() { s.end = i }()
 	for i < len(b) {
 		k := bytes.IndexByte(b[i:], '<')
 		if k < 0 || i+k+4 >= len(b) {
@@ -309,11 +367,13 @@ func (s *sheetScan) scan(b []byte) {
 			if v, ok := tagAttr(tag, "r"); ok {
 				s.row, _ = strconv.Atoi(v)
 			}
-			if s.row < last {
-				s.add(Refusal{Where: fmt.Sprintf("%d:%d", s.row, s.row), kind: "order",
-					Why: fmt.Sprintf("row %d is stored after row %d", s.row, last), Do: "write the rows in order"})
+			if s.row < s.last {
+				s.add(outOfOrder(s.row, s.last))
 			}
-			last = max(last, s.row)
+			if s.first == 0 {
+				s.first = s.row
+			}
+			s.last = max(s.last, s.row)
 		case tag[1] == 'c' && (tag[2] == ' ' || tag[2] == '>' || tag[2] == '/' || tag[2] == '\n'):
 			var body []byte
 			if tag[len(tag)-2] != '/' {
@@ -327,7 +387,6 @@ func (s *sheetScan) scan(b []byte) {
 			s.cell(tag, body)
 		}
 	}
-	s.tail(b[min(i, len(b)):])
 }
 
 func (s *sheetScan) cell(tag, body []byte) {
@@ -537,15 +596,20 @@ var Opening func(path, note string)
 // (nil for a new file). An error stored as it is gets the form Excel gives
 // it. What else Excel refuses, and the file did not hold before, stops the
 // save, and the file stays as it was.
-func guard(name string, before, after []byte) ([]byte, error) {
+//
+// known are parts of either whose content the caller has at hand, by their
+// CRC: a sheet of 150,000 rows takes longer to inflate than to look through.
+func guard(name string, before, after []byte, known map[uint32][]byte) ([]byte, error) {
 	o, err := openPackage(after)
 	if err != nil {
 		return after, nil // no workbook: not for this to say
 	}
+	o.known = known
 	var had []Refusal
 	var was *opening
 	if before != nil {
 		if was, err = openPackage(before); err == nil {
+			was.known = known
 			was.readEarly(o)
 		} else {
 			was = nil

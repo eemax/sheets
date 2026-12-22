@@ -573,7 +573,7 @@ func (e *Editor) Save(dryRun bool) error {
 		return err
 	}
 	if dryRun {
-		return wouldSave(e.path, buf)
+		return wouldSave(e.path, buf, nil)
 	}
 	return writeAtomic(e.path, buf)
 }
@@ -645,7 +645,7 @@ func save(f *excelize.File, path string, pt *patches) error {
 }
 
 // wouldSave tells what the guard would say to a save, for a dry run.
-func wouldSave(path string, buf []byte) error {
+func wouldSave(path string, buf []byte, known map[uint32][]byte) error {
 	if held(path) != nil {
 		return nil
 	}
@@ -653,11 +653,14 @@ func wouldSave(path string, buf []byte) error {
 	if err != nil {
 		before = nil
 	}
-	_, err = guard(path, before, buf)
+	_, err = guard(path, before, buf, known)
 	return err
 }
 
-func writeAtomic(path string, buf []byte) error {
+func writeAtomic(path string, buf []byte) error { return writeKnown(path, buf, nil) }
+
+// writeKnown is writeAtomic with parts of the file for the guard (see guard).
+func writeKnown(path string, buf []byte, known map[uint32][]byte) error {
 	if b := held(path); b != nil {
 		b.data, b.changed = buf, true
 		return nil
@@ -670,7 +673,7 @@ func writeAtomic(path string, buf []byte) error {
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	if buf, err = guard(path, before, buf); err != nil {
+	if buf, err = guard(path, before, buf, known); err != nil {
 		return err
 	}
 	tmp, err := os.CreateTemp(dir, ".sheets-*.xlsx")

@@ -33,8 +33,8 @@ const usage = `oracle asks real Excel, and holds sheets to its answers.
   oracle plant                             show that a wrong value, a broken file and a missing prefix are caught
   oracle book <out.xlsx>                   write the case lists' data, to try a finding's formula on (no network)
   oracle check-cases                       find the case formulas Excel will not load (one spoils the workbook)
-  oracle refusals                          ask again what makes Excel call a file damaged (excel/refusals.go)
-  oracle loads [<function> ...]            type the formulas of excel_loads.txt again: which does Excel not take
+  oracle refusals [<text> ...]             ask again what makes Excel call a file damaged (excel/refusals.go)
+  oracle loads [--web] [<function> ...]    type the formulas of excel_loads.txt again: which does Excel not take
   oracle clean                             delete uploads a stopped run left behind
 `
 

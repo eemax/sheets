@@ -28,6 +28,12 @@ type callSig struct {
 	min, max int
 	// step: counts from min on go up by this (SUMIFS: 3, 5, 7).
 	step int
+	// more: max+1 was refused, and more than that not asked: they pass.
+	more bool
+	// not are the counts between that it refuses (SORTBY: 4, 6, 8), as bits.
+	not uint32
+	// value: it never gives cells, so its call cannot stand where they must.
+	value bool
 	// bad holds, by kind of argument and position (from 0), the number of
 	// arguments from which Excel refuses that kind there (0: it takes it).
 	bad [argExpr + 1][8]uint8
@@ -41,6 +47,7 @@ const (
 	argConst         // 1, "a", TRUE
 	argArray         // {1,2}
 	argExpr          // computed with an operator: A1:A3*2
+	argValue         // the call of a function that never gives cells: ABS(A1)
 	argOther         // a reference, a call, a name: anything else
 )
 
@@ -55,14 +62,24 @@ var callSigs = sync.OnceValue(func() map[string]*callSig {
 		}
 		s := &callSig{step: 1}
 		s.min, _ = strconv.Atoi(f[1])
-		s.max, _ = strconv.Atoi(f[2])
+		s.more = strings.HasSuffix(f[2], "+")
+		s.max, _ = strconv.Atoi(strings.TrimSuffix(f[2], "+"))
 		for _, x := range f[3:] {
 			k, v, _ := strings.Cut(x, ":")
 			if k == "step" {
 				s.step, _ = strconv.Atoi(v)
 				continue
 			}
+			if k == "value" {
+				s.value = true
+				continue
+			}
 			for _, p := range strings.Split(v, ",") {
+				if k == "not" {
+					n, _ := strconv.Atoi(p)
+					s.not |= 1 << n
+					continue
+				}
 				at, from, _ := strings.Cut(p, "/")
 				i, _ := strconv.Atoi(at)
 				n, _ := strconv.Atoi(from)
@@ -83,10 +100,27 @@ type call struct {
 	n     int      // the arguments before this one
 	kind  argKind  // the argument being read
 	sign  bool     // it began with a + or -
+	value bool     // it began with the call of a function that gives a value
 	kinds [8]argKind
+	// last is what the argument's text ended with so far: a constant, or
+	// cells, a name or a call, and argEmpty where an operand is due.
+	last argKind
+}
+
+// operand notes one, and says whether it may follow what came before: two
+// constants, or a constant and cells, need an operator between them. Two
+// that are cells may meet at a blank, and a name has many forms: they pass.
+func (c *call) operand(k argKind) error {
+	was := c.last
+	c.last = k
+	if was != argEmpty && (was != argOther || k != argOther) {
+		return errors.New("two values follow each other with no operator or comma between them")
+	}
+	return nil
 }
 
 func (c *call) other() {
+	c.value = false
 	if c.kind != argExpr {
 		c.kind = argOther
 	}
@@ -112,14 +146,19 @@ func (c *call) operator() {
 
 // end closes the argument being read.
 func (c *call) end() {
-	if c.sign && c.kind == argEmpty {
+	switch {
+	case c.sign && c.kind == argOther:
+		c.kind = argExpr // -A1:A3
+	case c.sign && c.kind == argEmpty:
 		c.kind = argOther
+	case c.value && c.kind == argOther:
+		c.kind = argValue
 	}
 	if c.n < len(c.kinds) {
 		c.kinds[c.n] = c.kind
 	}
 	c.n++
-	c.kind, c.sign = argEmpty, false
+	c.kind, c.sign, c.value, c.last = argEmpty, false, false, argEmpty
 }
 
 // Loadable says why Excel cannot load a formula in the form files store
@@ -130,15 +169,28 @@ func Loadable(stored string) error {
 	var few [12]call
 	open := append(few[:0], call{})
 	top := func() *call { return &open[len(open)-1] }
+	var wrong error // the first operand out of place
+	other := func() {
+		if err := top().operand(argOther); err != nil && wrong == nil {
+			wrong = err
+		}
+		top().other()
+	}
+	constant := func(k argKind) {
+		if err := top().operand(argConst); err != nil && wrong == nil {
+			wrong = err
+		}
+		top().constant(k)
+	}
 	for i := 0; i < len(f); {
 		c := f[i]
 		switch {
 		case c == '"':
 			i = skipQuoted(f, i, c)
-			top().constant(argConst)
+			constant(argConst)
 		case c == '\'':
 			i = skipQuoted(f, i, c)
-			top().other()
+			other()
 		case c == '[':
 			for depth := 0; i < len(f); i++ {
 				if f[i] == '\'' {
@@ -152,14 +204,14 @@ func Loadable(stored string) error {
 					}
 				}
 			}
-			top().other()
+			other()
 		case c == '{':
 			j, err := arrayConstant(f, i)
 			if err != nil {
 				return err
 			}
 			i = j
-			top().constant(argArray)
+			constant(argArray)
 		case c == '#':
 			j := i + 1
 			for j < len(f) && (f[j] >= 'A' && f[j] <= 'Z' || f[j] >= 'a' && f[j] <= 'z' || f[j] == '_' || f[j] == '/' || f[j] == '0') {
@@ -172,7 +224,7 @@ func Loadable(stored string) error {
 				return err
 			}
 			i = j
-			top().other()
+			other()
 		case isWordChar(c) || c == '$' || c == '\\':
 			j := i
 			for j < len(f) && (isWordChar(f[j]) || f[j] == '$' || f[j] == '\\') {
@@ -192,6 +244,9 @@ func Loadable(stored string) error {
 			sheet := i > 0 && f[i-1] == '!'
 			ranged := next == ':' || i > 0 && f[i-1] == ':'
 			i = j
+			if rowZero(word) {
+				return fmt.Errorf("%s: there is no row 0", word)
+			}
 			switch {
 			case next == '(':
 				name := bare(word)
@@ -199,46 +254,66 @@ func Loadable(stored string) error {
 				if !sheet {
 					x.sig = sigOf(word, name)
 				}
-				top().other()
+				first := top().kind == argEmpty
+				other()
+				top().value = first && x.sig != nil && x.sig.value
 				open = append(open, x)
+				if len(open) > maxNested && nested(open) > maxNested {
+					return fmt.Errorf("its calls stand more than %d deep in each other", maxNested)
+				}
 				i++
 			case next == '!' || sheet || ranged:
-				top().other()
+				other()
 			case c >= '0' && c <= '9' || c == '.':
 				if err := loadableNumber(word); err != nil {
 					return err
 				}
-				top().constant(argConst)
+				constant(argConst)
 			case strings.EqualFold(word, "TRUE") || strings.EqualFold(word, "FALSE"):
-				top().constant(argConst)
+				constant(argConst)
 			default:
-				top().other()
+				other()
 			}
 		case c == '(':
-			open = append(open, call{})
+			var x call
+			if top().last == argOther && f[i-1] == ')' {
+				x.name = "()" // calls what stands before it: LAMBDA(x,x)(1)
+			}
+			open = append(open, x)
 			i++
 		case c == ')':
 			i++
 			if len(open) == 1 {
-				return nil // Check's to say
+				return errors.New("it closes a parenthesis that none opens")
 			}
 			x := *top()
 			open = open[:len(open)-1]
+			if err := x.unfinished(); err != nil {
+				return err
+			}
 			if x.name == "" {
 				// A parenthesis is what stands in it.
+				if err := x.union(); err != nil {
+					return err
+				}
 				kind := x.kind
+				if x.sign && kind == argOther && x.n == 0 {
+					kind = argExpr
+				}
 				if x.n > 0 || x.sign && kind == argEmpty {
 					kind = argOther
 				}
 				switch kind {
 				case argExpr:
-					if top().kind == argEmpty {
+					first := top().kind == argEmpty
+					other()
+					if first {
 						top().kind = argExpr
 					}
 				case argConst, argArray:
-					top().constant(kind)
+					constant(kind)
 				default:
-					top().other()
+					other()
 				}
 				continue
 			}
@@ -252,19 +327,105 @@ func Loadable(stored string) error {
 				return err
 			}
 		case c == ',':
+			if err := top().unfinished(); err != nil {
+				return err
+			}
+			if top().name == "" {
+				if err := top().union(); err != nil {
+					return err
+				}
+			}
 			top().end()
 			i++
 		case strings.IndexByte("+-*/^&=<>", c) >= 0:
+			if i++; c == '<' || c == '>' {
+				j := i
+				for j < len(f) && f[j] == ' ' {
+					j++
+				}
+				if j < len(f) && (f[j] == '=' || c == '<' && f[j] == '>') {
+					i = j + 1
+				}
+			}
+			if top().last == argEmpty && c != '+' && c != '-' && wrong == nil {
+				wrong = fmt.Errorf("nothing stands before the operator %c", c)
+			}
 			top().operator()
+			top().last = argEmpty
+		case c == '%':
+			if top().kind != argEmpty {
+				top().kind = argExpr
+			}
 			i++
 		case c == ':':
 			top().other()
+			top().last = argEmpty
 			i++
-		default: // blanks, %, @, !, ;
+		case c == '!':
+			top().last = argEmpty
+			i++
+		default: // blanks, @, !, ;
 			i++
 		}
 	}
+	if wrong != nil {
+		return wrong
+	}
+	if len(open) > 1 {
+		return errors.New("a parenthesis is not closed")
+	}
+	if err := top().unfinished(); err != nil {
+		return err
+	}
+	return top().union()
+}
+
+// unfinished refuses an argument that ends where an operand is due.
+func (c *call) unfinished() error {
+	if c.last == argEmpty && (c.kind != argEmpty || c.sign) {
+		return errors.New("nothing stands after its last operator")
+	}
 	return nil
+}
+
+// union refuses a comma outside a call between constants: it joins cells.
+func (c *call) union() error {
+	if c.n > 0 && (c.kind == argConst || c.kinds[0] == argConst) {
+		return errors.New("a comma outside a function's parentheses joins cells, not values")
+	}
+	return nil
+}
+
+// maxNested is how deep calls may stand in each other in a file: Excel
+// opened 65 of ABS and refused 66. A plain parenthesis was not asked, and is not
+// counted.
+const maxNested = 65
+
+func nested(open []call) int {
+	n := 0
+	for i := range open {
+		if open[i].name != "" {
+			n++
+		}
+	}
+	return n
+}
+
+// rowZero finds $A$0: with a dollar sign it can be no name, and there is no
+// such row.
+func rowZero(word string) bool {
+	col := strings.TrimPrefix(strings.TrimRight(word, "0"), "$")
+	dollar := strings.HasSuffix(col, "$") || word[0] == '$'
+	col = strings.TrimSuffix(col, "$")
+	if !dollar || word[len(word)-1] != '0' || len(col) == 0 || len(col) > 3 {
+		return false
+	}
+	for i := range len(col) {
+		if c := col[i] | 0x20; c < 'a' || c > 'z' {
+			return false
+		}
+	}
+	return true
 }
 
 // sigOf is what Excel takes in a call of a function, as a file stores its
@@ -288,12 +449,17 @@ var ordinals = [8]string{"first", "second", "third", "fourth", "fifth", "sixth",
 
 func (c *call) check() error {
 	s, name := c.sig, strings.ToUpper(c.name)
-	if c.n < s.min || c.n > s.max || (c.n-s.min)%s.step != 0 {
+	over := c.n > s.max && (!s.more || c.n == s.max+1)
+	if c.n < s.min || over || (c.n-s.min)%s.step != 0 || c.n < 32 && s.not>>c.n&1 != 0 {
 		return fmt.Errorf("%s takes %s, not %d", name, s.counts(), c.n)
 	}
 	for i := 0; i < min(c.n, len(c.kinds)); i++ {
 		k := c.kinds[i]
-		if k == argOther || s.bad[k][i] == 0 || c.n < int(s.bad[k][i]) {
+		if k == argOther {
+			continue
+		}
+		at := s.bad[min(k, argExpr)][i] // a value is one, calculated or given by a call
+		if at == 0 || c.n < int(at) {
 			continue
 		}
 		what := "a constant"
@@ -304,6 +470,8 @@ func (c *call) check() error {
 			what = "an array"
 		case argExpr:
 			what = "the result of a calculation"
+		case argValue:
+			what = "what a function calculates"
 		}
 		return fmt.Errorf("%s's %s argument must be cells (a reference), not %s", name, ordinals[i], what)
 	}
@@ -318,6 +486,14 @@ func (s *callSig) counts() string {
 		return fmt.Sprintf("%d arguments", n)
 	}
 	switch {
+	case s.not != 0:
+		var ns []string
+		for n := s.min; s.not>>n != 0; n++ {
+			if s.not>>n&1 == 0 {
+				ns = append(ns, strconv.Itoa(n))
+			}
+		}
+		return strings.Join(ns[:len(ns)-1], ", ") + " or " + ns[len(ns)-1] + " arguments"
 	case s.max == 0:
 		return "no arguments"
 	case s.min == s.max:
@@ -334,8 +510,11 @@ func (s *callSig) counts() string {
 
 // loadableNumber refuses a number Excel's formulas cannot hold.
 func loadableNumber(s string) error {
-	if len(s) < 5 {
+	if len(s) < 4 {
 		return nil
+	}
+	if strings.Count(s, ".") > 1 {
+		return fmt.Errorf("%s is not a number", s)
 	}
 	if n, err := strconv.ParseFloat(s, 64); n >= 1e308 || math.IsInf(n, 0) && errors.Is(err, strconv.ErrRange) {
 		return fmt.Errorf("the number %s is above 9.99999999999999E+307, the largest a formula can hold", s)
@@ -347,7 +526,7 @@ func loadableNumber(s string) error {
 // into a formula: Excel has no way to store them there.
 func errorInFormula(s string) error {
 	switch strings.ToUpper(s) {
-	case "#SPILL!", "#CALC!", "#FIELD!", "#BUSY!":
+	case "#SPILL!", "#CALC!", "#FIELD!", "#BUSY!", "#BLOCKED!", "#CONNECT!", "#EXTERNAL!", "#PYTHON!", "#TIMEOUT!", "#UNKNOWN!":
 		return fmt.Errorf("%s cannot be written into a formula: test for it with ISERROR or ERROR.TYPE", strings.ToUpper(s))
 	}
 	return nil
@@ -374,7 +553,7 @@ func arrayConstant(f string, i int) (int, error) {
 	for i++; i < len(f); {
 		c := f[i]
 		switch {
-		case c == '"':
+		case c == '"' && !has:
 			i, has = skipQuoted(f, i, c), true
 			continue
 		case c == '}', c == ';', c == ',':

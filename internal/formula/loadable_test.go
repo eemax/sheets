@@ -6,12 +6,10 @@ import (
 	"testing"
 )
 
-// passed are the formulas Excel was seen to refuse that Loadable lets by:
-// letting one by is a miss, refusing a good one is worse.
-var passed = map[string]string{}
-
-// typedOnly are formulas Excel does not let a person type and opens in a file.
-var typedOnly = map[string]bool{"LET(x,1)": true}
+// typedOnly are formulas Excel does not let a person type and opens in a file
+// (scripts/oracle/excel's Refusals has them too): Loadable lets them by. So
+// it does a text above 255 characters and calls 64 and 65 deep.
+var typedOnly = map[string]bool{"LET(x,1)": true, "LET(x,1,y,2)": true, "Nope[x]": true}
 
 // TestLoadableIsExcels holds Loadable to every answer of desktop Excel: it
 // refuses nothing Excel took.
@@ -31,11 +29,11 @@ func TestLoadableIsExcels(t *testing.T) {
 		switch {
 		case answer == "kept" && err != nil:
 			t.Errorf("Excel takes =%s, and it is refused: %v", f, err)
-		case answer == "refused" && err == nil && Check(f) == nil && passed[f] == "" && !typedOnly[f]:
+		case answer == "refused" && err == nil && Check(f) == nil && !typedOnly[f] && len(f) < 250:
 			t.Errorf("Excel does not take =%s, and it passes", f)
 		case answer == "refused" && err != nil:
 			refused++
-			if passed[f] != "" {
+			if typedOnly[f] {
 				t.Errorf("=%s is refused now: take it off the list", f)
 			}
 		}
@@ -50,11 +48,15 @@ func TestLoadableIsExcels(t *testing.T) {
 // workbook's own name is given is not sheets' to judge.
 func TestLoadablePasses(t *testing.T) {
 	for _, f := range []string{
-		"NOPE(1,2,3,4,5)", "NOPE()", "MyLambda({1,2},,3)", "_xll.ADDIN.FUNC(1,,{1,2})", "_xlfn.FUTURE.THING(1)",
+		"NOPE(1,2,3,4,5)", "NOPE(1)", "NOPE()", "MyLambda({1,2},,3)", "_xll.ADDIN.FUNC(1,,{1,2})", "_xlfn.FUTURE.THING(1)",
 		"Sheet1!ROUND(1)", "[1]!ROUND(1)", "Rate*2", "ROUND", "'ROUND(1)'!A1", `"ROUND(1)"`, "Sales[ROUND(1)]", "LET(ROUND,1,ROUND+1)",
 		"_xlfn.LAMBDA(_xlpm.x,_xlpm.x)(1)", "SUM(A1:A3 A2:A5)", "SUMIF(A1:INDEX(A:A,3),1)", "COUNTIF(OFFSET(A1,0,0,3),1)",
 		"COUNTIF(Rate,1)", "COUNTIF(T[a],1)", "COUNTIF((A1:A3),1)", "RANK(1,A1:A3)", "SUM(,1)", "IF(A1,,2)",
 		"COUNTIF(IF(TRUE,A1:A3),1)", "COUNTIF(CHOOSE(1,A1:A3,B1:B3),1)", "ROUND(A1,0)", "-1", "+A1", "9.99E+307",
+		"A1 <> 2", "A1< >2", "A1>=-1", "-(A1)", "- - A1", "A1%", "50%*A1", "(A1)(1)", "LAMBDA(x,x)(1,2)", "A1:A3 A2", "(A1,B1)", "A1,B1", "SUM((A1,B1),1)",
+		"1:3", "$1:$3 A:A", "Sheet1!1:3", "'1 2'!A1", "2026!A1", "Jan:Mar!A1", "[1]Sheet1!$A$1", "Sheet1!#REF!", "#REF!A1", "A1#", "@A1", "SINGLE(A1)", "{1,-2;+3,TRUE}",
+		"INDEX(A:A,1):INDEX(A:A,3)", "A1:INDEX(A:A,3)", "COUNTIF(INDEX(A:A,1):A3,1)", "COUNTIF((A1),1)", "COUNTIF(ABS,1)", "COUNTIF(XLOOKUP(1,A1:A3,B1:B3),1)",
+		"SUM(1,\n 2)", "T[[#This Row],[a b]]*2", "T[a] T[b]", "\"a\"&\"b\"", "Rate Rate2", "SUMIFS(A:A,B:B,-1,C:C,\">\"&1)", "IFERROR(,)", "A0", "$AB$10", "A$100", "NAME_0", "1E-5+2E+3",
 	} {
 		if err := Loadable(f); err != nil {
 			t.Errorf("=%s: %v", f, err)
@@ -64,16 +66,25 @@ func TestLoadablePasses(t *testing.T) {
 
 func TestLoadableSaysWhy(t *testing.T) {
 	for f, want := range map[string]string{
-		`SUMIF(A2:A4,"b",)`:         "SUMIF's third argument is empty, which Excel does not take there: give it, or leave out its comma",
-		"ROUND(B2)":                 "ROUND takes 2 arguments, not 1",
-		"COUNTIF(B2:B4*1,2)":        "COUNTIF's first argument must be cells (a reference), not the result of a calculation",
-		"COUNTIF({1,2},2)":          "COUNTIF's first argument must be cells (a reference), not an array",
-		"1E308*10":                  "the number 1E308 is above 9.99999999999999E+307, the largest a formula can hold",
-		"IF(A1=#SPILL!,1,2)":        "#SPILL! cannot be written into a formula: test for it with ISERROR or ERROR.TYPE",
-		"SUM({1,2;3})":              "{1,2;3}: the rows of an array constant must be of one length",
-		"SUM(A1,ROUND(MAX(1,2)))":   "ROUND takes 2 arguments, not 1",
-		"_xlfn.XLOOKUP(1,A1:A3)":    "XLOOKUP takes 3 to 6 arguments, not 2",
-		"SUMIFS(A1:A3,B1:B3,1,C:C)": "SUMIFS takes 3, 5, 7 or more arguments, two at a time, not 4",
+		`SUMIF(A2:A4,"b",)`:               "SUMIF's third argument is empty, which Excel does not take there: give it, or leave out its comma",
+		"ROUND(B2)":                       "ROUND takes 2 arguments, not 1",
+		"COUNTIF(B2:B4*1,2)":              "COUNTIF's first argument must be cells (a reference), not the result of a calculation",
+		"COUNTIF({1,2},2)":                "COUNTIF's first argument must be cells (a reference), not an array",
+		"1E308*10":                        "the number 1E308 is above 9.99999999999999E+307, the largest a formula can hold",
+		"IF(A1=#SPILL!,1,2)":              "#SPILL! cannot be written into a formula: test for it with ISERROR or ERROR.TYPE",
+		"SUM({1,2;3})":                    "{1,2;3}: the rows of an array constant must be of one length",
+		"SUM(A1,ROUND(MAX(1,2)))":         "ROUND takes 2 arguments, not 1",
+		"_xlfn.XLOOKUP(1,A1:A3)":          "XLOOKUP takes 3 to 6 arguments, not 2",
+		"COUNTIF(INT(A1:A3),1)":           "COUNTIF's first argument must be cells (a reference), not what a function calculates",
+		"A1=>2":                           "nothing stands before the operator >",
+		"A1 2":                            "two values follow each other with no operator or comma between them",
+		"SUM(A1*)":                        "nothing stands after its last operator",
+		"ABS(A1,A2)":                      "ABS takes 1 argument, not 2",
+		"_xlfn.SORTBY(A1:A3,B1:B3,1,C:C)": "SORTBY takes 2, 3, 5 or 7 arguments, not 4",
+		"SUM(1,":                          "a parenthesis is not closed",
+		"SUM(1))":                         "it closes a parenthesis that none opens",
+		"SUM((1,2))":                      "a comma outside a function's parentheses joins cells, not values",
+		"SUMIFS(A1:A3,B1:B3,1,C:C)":       "SUMIFS takes 3, 5, 7 or more arguments, two at a time, not 4",
 	} {
 		err := Loadable(f)
 		if err == nil || err.Error() != want {

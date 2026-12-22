@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
 )
 
@@ -57,7 +58,27 @@ var Refusals = []Refusal{
 	{Formula: "SUMIF(A1:A3,1,)", Refused: true}, {Formula: "AVERAGEIF(A1:A3,1,)", Refused: true},
 	{Formula: "SORTBY(A1:A3,A1:A3,)"}, {Formula: "SORTBY(A1:A3,A1:A3,1)"},
 	{Formula: "SORTBY(A1:A3,A1:A3,,A1:A3)", Refused: true},
+
+	// The rest of what excel_loads.txt (package formula) was asked by typing,
+	// a few of each sort in a file, where Excel takes a little more: a longer
+	// text, a LET with an even count, a table there is not. Not here:
+	// =SUM((1,2)), refused when typed, which hangs desktop Excel in a file.
+	{Formula: "ABS(A1,A1)", Refused: true}, {Formula: "ABS()", Refused: true}, {Formula: "ROUND(A1)", Refused: true}, {Formula: "RAND(1)", Refused: true},
+	{Formula: "SUMIFS(A1:A3,A1:A3,1,A1:A3)", Refused: true}, {Formula: "NOPE(1,,2)"}, {Formula: "Nope[x]"},
+	{Formula: "COUNTIF(A1:A3*1,1)", Refused: true}, {Formula: "COUNTIF({1,2},1)", Refused: true}, {Formula: "COUNTIF(-A1:A3,1)", Refused: true},
+	{Formula: "COUNTIF(INT(A1:A3),1)", Refused: true}, {Formula: "COUNTIF(IF(1,A1:A3*1),1)"}, {Formula: "RANK(1,{1,2})", Refused: true},
+	{Formula: "1 2", Refused: true}, {Formula: "A1 1", Refused: true}, {Formula: "1=>2", Refused: true}, {Formula: "1+*2", Refused: true},
+	{Formula: "1++1"}, {Formula: "1,2", Refused: true}, {Formula: "SUM(1;2)", Refused: true},
+	{Formula: "1.5.2", Refused: true}, {Formula: "$A$0", Refused: true}, {Formula: "SUM(A1:)", Refused: true}, {Formula: `"a"'b'`, Refused: true},
+	{Formula: "SUM({1,2;3})", Refused: true}, {Formula: `{"a" "b"}`, Refused: true}, {Formula: "SUM({1,A1})", Refused: true},
+	{Formula: "IF(A1=#SPILL!,1,2)", Refused: true}, {Formula: "IF(A1=#BLOCKED!,1,2)", Refused: true},
+	{Formula: `LEN("` + strings.Repeat("q", 255) + `")`}, {Formula: `LEN("` + strings.Repeat("q", 256) + `")`},
+	{Formula: nested(64)}, {Formula: nested(65)}, {Formula: nested(66), Refused: true},
+	{Formula: "_xlfn.LET(_xlpm.x,1)"}, {Formula: "_xlfn.LET(_xlpm.x)", Refused: true}, {Formula: "_xlfn.LET(_xlpm.x,1,_xlpm.y,2)"},
+	{Formula: "_xlfn.LAMBDA()", Refused: true}, {Formula: "_xlfn.MAP(A1:A3)", Refused: true}, {Formula: "_xlfn._xlws.FILTER(A1:A3)", Refused: true},
 }
+
+func nested(n int) string { return strings.Repeat("ABS(", n) + "1" + strings.Repeat(")", n) }
 
 // storedErrors are the errors a cell's <v> may hold: any other, and Excel
 // calls the file damaged, whatever metadata the cell has (asked with
@@ -90,8 +111,10 @@ var (
 	pickyCall  = regexp.MustCompile(`(?i)(?:^|[^\w.])(SUMIF|AVERAGEIF|SORTBY)\(`)
 )
 
-// unloadable says why Excel cannot load a formula, for the ways seen.
+// unloadable says why Excel cannot load a formula, for the ways seen: by
+// checks of its own for the first ones found, then by sheets' rule.
 func unloadable(f string) string {
+	stored := f
 	f = quotedText.ReplaceAllStringFunc(f, func(s string) string { return strings.Repeat("_", len(s)) })
 	for _, m := range numberText.FindAllStringSubmatch(f, -1) {
 		if n, _ := strconv.ParseFloat(m[1], 64); n >= 1e308 || math.IsInf(n, 0) {
@@ -103,6 +126,9 @@ func unloadable(f string) string {
 		if len(args) > 2 && args[2] == "" && (name != "SORTBY" || len(args) > 3) {
 			return name + "'s third argument is empty"
 		}
+	}
+	if err := formula.Loadable(formula.ToFile(stored)); err != nil {
+		return err.Error()
 	}
 	return ""
 }
