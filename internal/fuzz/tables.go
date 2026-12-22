@@ -159,7 +159,7 @@ func (t *table) column(name string) int {
 // block adds (n is 1) or removes (0) the column at of a table: the cells of its
 // rows move sideways, with all that refers to them.
 func (rc *reach) block(t *table, at, n int) {
-	x := xform{kind: 'b', sheet: t.sheet, at: at, end: at, n: n, r1: t.rg.R1, r2: t.rg.R2}
+	x := xform{kind: 'b', cols: true, sheet: t.sheet, at: at, end: at, n: n, r1: t.rg.R1, r2: t.rg.R2}
 	rc.xforms = append(rc.xforms, x)
 	k := t.sheet
 	move := func(p [2]int) ([2]int, bool) {

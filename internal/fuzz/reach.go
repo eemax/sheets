@@ -655,6 +655,19 @@ func refsOf(f string) []fref {
 			i = j + 1
 			continue
 		}
+		if c == '[' { // a table's column by name: Aux1 there is no cell
+			for d := 0; i < len(f); i++ {
+				if f[i] == '[' {
+					d++
+				} else if f[i] == ']' {
+					if d--; d == 0 {
+						break
+					}
+				}
+			}
+			i++
+			continue
+		}
 		if i > 0 && wordByte(f[i-1]) || !(c == '\'' || c == '$' || c == '#' || wordByte(c)) {
 			i++
 			continue
@@ -992,6 +1005,17 @@ func (rc *reach) checkNames(after *grid.Workbook, display func(k string) string)
 		}
 		return n.Name + " (of " + n.Scope + ")"
 	}
+	// A name over a table's column does not take in the rows the table does
+	// (sheets' choice; not recorded from Excel).
+	since := func(e *name) []xform {
+		var xs []xform
+		for _, x := range rc.xforms[e.since:] {
+			if x.kind != 'g' {
+				xs = append(xs, x)
+			}
+		}
+		return xs
+	}
 	was := map[[2]string]bool{}
 	for _, e := range rc.names {
 		n := e.DefinedName
@@ -999,7 +1023,7 @@ func (rc *reach) checkNames(after *grid.Workbook, display func(k string) string)
 		k[1] = follow(k[1])
 		was[k] = true
 		a, ok := now[k]
-		xs := rc.xforms[e.since:]
+		xs := since(e)
 		whose := "outside the edit's reach"
 		if e.set {
 			whose = "which the edit sets"

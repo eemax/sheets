@@ -24,9 +24,8 @@ import (
 //   - A row (column) inserted takes the look of the line before it, and its
 //     height (width); of the borders, each side only where the line after the
 //     insert has the same one.
-//   - A column added to an Excel table takes the look of the one left of it
-//     (right, at its front), its borders where both its neighbours have them;
-//     its cell in a totals row takes none.
+//   - A column added to an Excel table takes the look of the cells left of it, in
+//     the table or not, by the same rule; its cell in a totals row takes none.
 //   - A row a table takes in takes the look of its last row, as a row inserted
 //     would.
 //   - A cell typed below others, empty and with no look, takes the look three
@@ -260,18 +259,11 @@ func (l *looks) block(k string, rg grid.Range, totals, at, n int) {
 		for i, v := range row {
 			s.put(r, at+1+i, v)
 		}
-		like, side := lookOf{}, []lookOf{s.at(r, at+1)}
+		like := lookOf{} // nothing left of it
 		if at > 1 {
-			side = append(side, s.at(r, at-1))
-		} else {
-			side = append(side, lookOf{})
-		}
-		if at == rg.C1 {
-			like = s.at(r, at+1)
-		} else {
 			like = s.at(r, at-1)
 		}
-		if like = between(like, side...); r > rg.R2-totals {
+		if like = between(like, s.at(r, at+1)); r > rg.R2-totals {
 			like = lookOf{}
 		}
 		if r == rg.R1 && like == (lookOf{}) && r > 1 {
