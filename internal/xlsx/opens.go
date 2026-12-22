@@ -55,6 +55,40 @@ type opening struct {
 	sheets map[string]string // name → part
 	wbPath string
 	rels   []xRel // the workbook's
+	early  map[string]chan []byte
+}
+
+// inflate is a part's content, nil when it cannot be read.
+func inflate(f *zip.File) []byte {
+	r, err := f.Open()
+	if err != nil {
+		return nil
+	}
+	defer r.Close()
+	// Its size is the file's word: room for it, within reason.
+	buf := bytes.NewBuffer(make([]byte, 0, min(f.UncompressedSize64, 1<<28)+bytes.MinRead))
+	if _, err := buf.ReadFrom(r); err != nil {
+		return nil
+	}
+	return buf.Bytes()
+}
+
+// readEarly starts to read the largest sheet that is not the same in another
+// version of the file, while that one is looked through.
+func (o *opening) readEarly(other *opening) {
+	var big *zip.File
+	for _, part := range o.sheets {
+		f, g := o.file(part), other.file(part)
+		if f != nil && (g == nil || f.CRC32 != g.CRC32) && (big == nil || f.UncompressedSize64 > big.UncompressedSize64) {
+			big = f
+		}
+	}
+	if big == nil || big.UncompressedSize64 < 1<<20 {
+		return
+	}
+	c := make(chan []byte, 1)
+	o.early = map[string]chan []byte{strings.ToLower(big.Name): c}
+	go func() { c <- inflate(big) }()
 }
 
 func openPackage(data []byte) (*opening, error) {
@@ -95,6 +129,7 @@ type seenPart struct {
 	size uint64
 	ctx  string
 	list []Refusal
+	data []byte // a sheet, for differing
 }
 
 // Refusals lists what Excel would refuse a file for, as far as it was seen
@@ -119,12 +154,22 @@ func (o *opening) refusals(seen map[string]seenPart) []Refusal {
 			out = append(out, s.list...)
 			return
 		}
-		b, err := o.p.read(part)
-		if err != nil {
+		var b []byte
+		if early, ok := o.early[key]; ok {
+			b = <-early
+		} else {
+			b = inflate(f)
+		}
+		if b == nil {
 			return
 		}
-		list := find(b)
-		seen[key] = seenPart{f.CRC32, f.UncompressedSize64, ctx, list}
+		var list []Refusal
+		if s, ok := seen[key]; ok && len(s.list) == 0 {
+			list = find(differing(b, s.data))
+		} else {
+			list = find(b)
+		}
+		seen[key] = seenPart{f.CRC32, f.UncompressedSize64, ctx, list, b}
 		out = append(out, list...)
 	}
 	styles, metas := -1, 0
@@ -324,7 +369,7 @@ func (s *sheetScan) cell(tag, body []byte) {
 			vm = string(v)
 		}
 	}
-	if n, _ := strconv.Atoi(vm); n > s.metas {
+	if vm != "" && !inList(vm, s.metas) {
 		s.add(Refusal{Row: s.row, Col: s.col, kind: "metadata", Why: "its value metadata, " + vm + ", is not in the workbook", Do: "remove the vm attribute, or enter the cell again"})
 	}
 	if len(body) == 0 {
@@ -397,6 +442,12 @@ func (s *sheetScan) cell(tag, body []byte) {
 			break
 		}
 	}
+}
+
+// inList tells whether an index from 1 stands in a list of n (0: none).
+func inList(v string, n int) bool {
+	i, err := strconv.Atoi(v)
+	return err != nil || i <= n
 }
 
 const maxCellText = 32767
@@ -491,14 +542,20 @@ func guard(name string, before, after []byte) ([]byte, error) {
 	if err != nil {
 		return after, nil // no workbook: not for this to say
 	}
-	seen := map[string]seenPart{}
 	var had []Refusal
+	var was *opening
 	if before != nil {
-		if b, err := openPackage(before); err == nil {
-			had = b.refusals(seen)
+		if was, err = openPackage(before); err == nil {
+			was.readEarly(o)
+		} else {
+			was = nil
 		}
 	}
+	seen := map[string]seenPart{}
 	has := o.refusals(seen)
+	if was != nil {
+		had = was.refusals(seen)
+	}
 	if len(has) == 0 {
 		if len(had) > 0 && Opening != nil {
 			Opening(name, "Excel would not open this file before this change: "+had[0].String()+". Nothing it is known to refuse is left in it")
@@ -562,6 +619,52 @@ func newRefusals(had, has []Refusal) []Refusal {
 		out = append(out, append(fresh, same...)[:n]...)
 	}
 	return out
+}
+
+// differing is a sheet without the rows another version of it, in which
+// Excel refuses nothing, has too: what is refused in it is in the rest. A
+// whole row is kept on each side, for its order. The sheet is given back as it
+// is when it is not written plainly.
+func differing(b, other []byte) []byte {
+	from := bytes.Index(b, []byte("<sheetData>"))
+	to := bytes.Index(b, []byte("</sheetData>"))
+	if from < 0 || to < 0 {
+		return b
+	}
+	from += len("<sheetData>")
+	lo, n := 0, min(len(b), len(other))
+	for lo+4096 <= n && bytes.Equal(b[lo:lo+4096], other[lo:lo+4096]) {
+		lo += 4096
+	}
+	hi := 0 // from the end
+	for hi+4096 <= n-lo && bytes.Equal(b[len(b)-hi-4096:len(b)-hi], other[len(other)-hi-4096:len(other)-hi]) {
+		hi += 4096
+	}
+	start, end := from, to
+	if lo > from {
+		if i := bytes.LastIndex(b[from:min(lo, to)], []byte("<row ")); i > 0 {
+			if i = bytes.LastIndex(b[from:from+i], []byte("<row ")); i > 0 {
+				start = from + i
+			}
+		}
+	}
+	if at := len(b) - hi; at < to {
+		if i := bytes.Index(b[max(at, start):to], []byte("</row>")); i >= 0 {
+			i += max(at, start) + len("</row>")
+			if j := bytes.Index(b[i:to], []byte("</row>")); j >= 0 {
+				end = i + j + len("</row>")
+			}
+		}
+	}
+	if start >= end || start == from && end == to {
+		return b
+	}
+	// Rows that do not say their number are counted from the first.
+	if head := b[start:min(len(b), start+200)]; !bytes.Contains(head[:max(0, bytes.IndexByte(head, '>'))], []byte(` r="`)) {
+		return b
+	}
+	out := make([]byte, 0, from+end-start+len(b)-to)
+	return append(append(append(out, b[:from]...), b[start:end]...), b[to:]...)
 }
 
 // rezip writes a package again with some parts changed or added; the rest
