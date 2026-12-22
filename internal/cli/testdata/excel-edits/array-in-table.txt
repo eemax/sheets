@@ -1,0 +1,25 @@
+# What desktop Excel does with the edit of this name in cases/, recorded by
+# scripts/oracle.sh record-edits. Never edit this file by hand (docs/excel-oracle.md):
+# the sum is of everything below it.
+sum	8036c6885dab0f81810f758ab43fed007ca1f89c42e298f9159ecbeece96ab78
+desktop	desktop Excel for Mac; 16.118 (build 1214); macOS en_US@rg=sezzzz, separators .,, currency $; 2026-12-22
+asked	20247ebbf586c13e
+after
+sheet Sales
+A1	"Region"
+B1	"Units"
+C1	"Price"
+A2	"North"
+B2	5
+C2	#SPILL!	dynamic =B2:B3*2 in C2:C2
+E2	21	plain =SUM(SalesT[Units])
+A3	"South"
+B3	14	dynamic =SUM(C3:C4*2) in B3:B3
+C3	3
+A4	"East"
+B4	2
+C4	4
+A5	"Total"
+B5	21	plain =SUBTOTAL(109,SalesT[Units])
+A8	"Source: CRM"
+table SalesT A1:C5 ["Region" "Units" "Price"]

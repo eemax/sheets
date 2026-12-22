@@ -6,6 +6,7 @@ Excel tables, styling from another tool. Regenerate with:
     uv run --with openpyxl --with xlsxwriter python scripts/fixtures.py internal/xlsx/testdata
 """
 import datetime
+import io
 import sys
 
 from openpyxl import Workbook
@@ -1049,3 +1050,47 @@ for i, code in enumerate(("#SPILL!", "#CALC!", "#N/A"), 1):
 ws["B1"] = "=ISERROR(A1)"
 ws["B2"] = "=ERROR.TYPE(A2)"
 wb.save(f"{out}/stored_errors.xlsx")
+
+# meant.xlsx: what a result hangs on besides the cells its formula names:
+# rows an advanced filter hides (filterMode, and no autoFilter), a row of no
+# height, sheets between two others, names of names, and plain formulas as
+# programs write them for older Excel, which take one cell of a range.
+wb = openpyxl.Workbook()
+ws = wb.active
+ws.title = "Adv"
+for r, row in enumerate([["Item", "Units"], ["a", 11], ["b", 20], ["c", 30], ["d", 40]], 1):
+    for c, v in enumerate(row, 1):
+        ws.cell(r, c, v)
+ws.row_dimensions[3].hidden = True
+ws.sheet_properties.filterMode = True
+ws["C9"] = "=SUBTOTAL(9,B2:B5)"
+ws = wb.create_sheet("Low")
+for r, v in enumerate([10, 20, 30, 40], 2):
+    ws.cell(r, 1, v)
+ws.row_dimensions[3].height = 1  # 0 in the file, below
+ws["C1"] = "=SUBTOTAL(109,A2:A5)"
+ws["C2"] = "=suby+1"
+wb.defined_names["subx"] = DefinedName("subx", attr_text="SUBTOTAL(109,Low!$A$2:$A$5)")
+wb.defined_names["suby"] = DefinedName("suby", attr_text="subx*2")
+for name, v in [("Jan", 1), ("Feb", 2), ("Mar", 4)]:
+    wb.create_sheet(name)["A1"] = v
+ws = wb.create_sheet("T")
+ws["B1"] = "=SUM(Jan:Mar!A1)"
+ws = wb.create_sheet("Data")
+for r, row in enumerate([["Item", "Units", "Price", "Net"], ["b", 3], ["c", 1], ["a", 2]], 1):
+    for c, v in enumerate(row, 1):
+        ws.cell(r, c, v)
+    if r > 1:
+        ws.cell(r, 3, "=VLOOKUP(A:A,Prices!A:B,2,FALSE)")
+        ws.cell(r, 4, f"=C{r}*B{r}")
+ws["F1"] = "=SUM(D2:D4)"
+ws["F2"] = "=SUM(IFERROR(B2:B4,0))"
+ws = wb.create_sheet("Prices")
+for r, row in enumerate([["a", 5], ["b", 7], ["c", 9]], 1):
+    for c, v in enumerate(row, 1):
+        ws.cell(r, c, v)
+buf = io.BytesIO()
+wb.save(buf)
+with zipfile.ZipFile(buf) as z, zipfile.ZipFile(f"{out}/meant.xlsx", "w", zipfile.ZIP_DEFLATED) as to:
+    for n in z.namelist():
+        to.writestr(n, z.read(n).replace(b'ht="1" customHeight', b'ht="0" customHeight'))

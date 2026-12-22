@@ -293,7 +293,7 @@ func (rs *resolver) valueReads(f *formulaAt) (refs []formula.Ref, whole bool) {
 	d := valueDeps(text)
 	_, loose, ok := rs.beyond(f.sheet, f.row, f.col, d, 0)
 	if loose || !ok {
-		d.Stretches = nil // more than it reads: it would seem to read itself
+		d.Stretches, d.Joins = nil, nil // more than it reads: it would seem to read itself
 	}
 	refs, whole = rs.ranges(f.sheet, f.row, f.col, d, 0)
 	return refs, whole && ok && !loose

@@ -1,0 +1,83 @@
+# What a result hangs on besides the cells its formula names, and what a
+# plain formula takes of a range, in both editors.
+fixture meant.xlsx tables.xlsx
+exec sheets check --fix meant.xlsx
+stdout 'Data!F2 .*1 formula like =SUM\(IFERROR\(@B2:B4,0\)\) reads one cell of a range.* where Excel shows @'
+! stdout 'suby'
+
+# Rows an advanced filter hides (no autoFilter in the file) stay out of
+# SUBTOTAL, and the sheet stays filtered.
+cp meant.xlsx t.xlsx
+exec sheets set t.xlsx Adv!B2 12
+exec sheets read t.xlsx Adv!C9
+stdout '^9	82$'
+part t.xlsx xl/worksheets/sheet1.xml
+stdout 'filterMode="(1|true)"'
+exec sheets set t.xlsx Adv!B2 13
+exec sheets read t.xlsx Adv!C9
+stdout '^9	83$'
+
+# A row given a height is shown: SUBTOTAL(109) takes it in, through a name of
+# a name too.
+cp meant.xlsx t.xlsx
+exec sheets read t.xlsx Low!C1:C2
+stdout '^1	80$'
+stdout '^2	161$'
+exec sheets style t.xlsx Low!3:3 height=20
+exec sheets read t.xlsx Low!C1:C2
+stdout '^1	100$'
+stdout '^2	201$'
+
+# A sheet moved out from between two others leaves the total over them
+# unknown, in the same batch and after.
+cp meant.xlsx t.xlsx
+exec sheets set t.xlsx T!C9 1
+exec sheets do t.xlsx 'sheet move Feb --last' 'set T!C9 2'
+exec sheets read t.xlsx T!B1
+stdout '^1	\?$'
+
+# A plain formula is shown with the @ Excel shows, and what is read can be
+# written back: it stays plain, and its results stay.
+cp meant.xlsx t.xlsx
+exec sheets read t.xlsx Data!C2:F2 --formulas
+stdout '=VLOOKUP\(@A:A,Prices!A:B,2,FALSE\)'
+stdout '=SUM\(IFERROR\(@B2:B4,0\)\)'
+exec sheets find t.xlsx 'VLOOKUP(@A:A' --formulas
+stdout '^3 matches$'
+exec sheets replace t.xlsx FALSE 0 --formulas
+stdout ' 0 values moved, 0 new errors, 0 new unknowns'
+exec sheets script t.xlsx -e 'const r = workbook.getWorksheet("Data").getRange("A1:F4"); r.setFormulas(r.getFormulas())'
+stdout ' 0 values moved, 0 new errors, 0 new unknowns'
+exec sheets read t.xlsx Data
+stdout '^2	b	3	7	21		3$'
+stdout '^1	Item	Units	Price	Net		40$'
+part t.xlsx xl/worksheets/sheet7.xml
+stdout '>VLOOKUP\(A:A,Prices!A:B,2,0\)<'
+! stdout 'SINGLE|t="array"'
+exec sheets diff meant.xlsx t.xlsx
+stdout '=VLOOKUP\(@A:A,Prices!A:B,2,FALSE\) → =VLOOKUP\(@A:A,Prices!A:B,2,0\)'
+# A row appended takes the formula as it is, not as if typed.
+stdin row.tsv
+exec sheets write t.xlsx Data --append
+exec sheets read t.xlsx Data!A5:D5 --formulas
+stdout '=VLOOKUP\(@A:A,Prices!A:B,2,0\)'
+exec sheets read t.xlsx Data!A5:D5
+stdout '^5	c	4	9	36$'
+# Typed without the @ it is another formula, and diff says so.
+cp meant.xlsx t.xlsx
+exec sheets set t.xlsx Data!F2 =SUM(IFERROR(B2:B4,0))
+exec sheets read t.xlsx Data!F2
+stdout '^2	6$'
+exec sheets diff meant.xlsx t.xlsx
+stdout 'F2  =SUM\(IFERROR\(@B2:B4,0\)\) → =SUM\(IFERROR\(B2:B4,0\)\)'
+
+# A dynamic array does not spill inside an Excel table.
+exec sheets set tables.xlsx Sales!C2 =B2:B3*2
+exec sheets read tables.xlsx Sales!C2:C3
+stdout '^2	#SPILL!$'
+stdout '^3	3$'
+! exec sheets cols insert tables.xlsx 'SalesT[Net]' '=B2:B4*2'
+stderr 'cannot spill inside an Excel table'
+
+-- row.tsv --
+c	4

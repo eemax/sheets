@@ -3,6 +3,7 @@ package xlsx
 import (
 	"fmt"
 
+	"github.com/eemax/sheets/internal/engine"
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/eemax/sheets/internal/input"
 )
@@ -16,7 +17,8 @@ type Replacement struct {
 
 // Replace runs fn over the cells of a sheet (r limits it; every sheet when
 // sheet is ""), as Excel's Replace does: each value as it reads (ISO dates,
-// 12%), and with formulas set, each formula's text (=SUM(B2:B9)). Where fn
+// 12%), and with formulas set, each formula's text as
+// Excel shows it (=SUM(B2:B9), =@B2:B9*2). Where fn
 // changes the text, the cell is set to it as typed input, so "12" becomes a
 // number; a value that comes to start with = stays text, unless formulas
 // are being replaced. Formulas' results and the results of dynamic arrays
@@ -76,7 +78,7 @@ func (e *Editor) Replace(sheet string, r *grid.Range, fn func(string) (string, b
 				if !formulas {
 					return
 				}
-				old = "=" + c.Formula
+				old = "=" + engine.Shown(e.wb, s, row, col)
 			case ghost(spills, row, col):
 				return
 			default:

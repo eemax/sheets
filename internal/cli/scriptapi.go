@@ -432,7 +432,8 @@ func (r *jsRange) GetValue() any {
 
 func (r *jsRange) formulaOf(c *grid.Cell, row, col int) any {
 	if c != nil && c.Formula != "" {
-		return "=" + c.Formula
+		wb := r.s.state()
+		return "=" + engine.Shown(wb, r.s.sheet(r.sheet), row, col)
 	}
 	return r.value(c, row, col)
 }

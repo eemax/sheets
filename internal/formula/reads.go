@@ -45,6 +45,8 @@ func cutSpans(ts []token) (rest []token, spans []Span, outside bool) {
 			if f, l, two := strings.Cut(unquoteSheet(t), ":"); two && !strings.Contains(t, "[") {
 				first, last, at = f, l, i+1
 			}
+		case ts[i].word && i > 0 && ts[i-1].text == "!":
+			// D!A1:D!B2, one range.
 		case (ts[i].word && !ts[i].call || strings.HasPrefix(t, "'")) && i+3 < len(ts) && ts[i+1].text == ":" && ts[i+3].text == "!" &&
 			(ts[i+2].word || strings.HasPrefix(ts[i+2].text, "'")) && !strings.Contains(t, "$"):
 			first, last, at = unquoteSheet(t), unquoteSheet(ts[i+2].text), i+3
@@ -180,4 +182,105 @@ func argOf(arg, ts []token, params map[string]bool) Arg {
 	}
 	a.Alone = len(a.Refs)+len(a.Names) == 1 && pureRef(arg)
 	return a
+}
+
+// Join is a range by what its ends may refer to. It is all of what holds them
+// where Exact, and else lies in it.
+type Join struct {
+	Arg
+	Exact bool
+}
+
+// joins lists the ranges of a formula that are not read as one reference:
+// those an end of which is worked out (a call, something in parentheses, a
+// name LET gives, the cells a formula spills to), and A1 : B2 and D!A1:D!B2.
+func joins(ts []token, params map[string]bool) []Join {
+	blank := func(i int) bool { return strings.TrimSpace(ts[i].text) == "" }
+	var out []Join
+	done := -1 // the last token of the range before
+	for i, t := range ts {
+		if t.text != ":" || i <= done {
+			continue
+		}
+		// Back over what stands before it, and on over A1:B2:C3.
+		worked, apart, from := false, false, i
+		end := func(k int) { // a word at one of its ends
+			worked = worked || ts[k].call || params[strings.ToUpper(bare(ts[k].text))]
+		}
+		k := i - 1
+		for k >= 0 && blank(k) {
+			apart = true
+			k--
+		}
+		switch {
+		case k < 0:
+			continue
+		case ts[k].text == ")" || ts[k].text == "#":
+			worked = true
+			if ts[k].text == "#" {
+				k--
+			}
+			if k >= 0 && ts[k].text == ")" {
+				for depth := 0; k >= 0; k-- {
+					if ts[k].text == ")" {
+						depth++
+					} else if ts[k].text == "(" {
+						if depth--; depth == 0 {
+							break
+						}
+					}
+				}
+				if k > 0 && ts[k-1].call {
+					k--
+				}
+			}
+		case ts[k].word:
+			end(k)
+		}
+		if from = max(k, 0); from > 1 && ts[from-1].text == "!" {
+			from -= 2
+		}
+		to := i
+		for to < len(ts) && ts[to].text == ":" {
+			for to++; to < len(ts) && blank(to); {
+				apart = true
+				to++
+			}
+			if to+2 < len(ts) && ts[to+1].text == "!" {
+				apart = true
+				to += 2
+			}
+			if to >= len(ts) {
+				break
+			}
+			if ts[to].word {
+				end(to)
+			}
+			if open := to; ts[open].text == "(" || ts[open].call {
+				worked = true
+				for depth := 0; to < len(ts); to++ {
+					if ts[to].text == "(" {
+						depth++
+					} else if ts[to].text == ")" {
+						if depth--; depth == 0 {
+							break
+						}
+					}
+				}
+			}
+			for to++; to < len(ts) && blank(to); {
+				to++
+			}
+			if to < len(ts) && ts[to].text == "#" {
+				worked = true
+				to++
+			}
+		}
+		done = to - 1
+		if worked || apart {
+			a := argOf(ts[from:min(to, len(ts))], ts, params)
+			out = append(out, Join{a, !worked && len(a.Names) == 0})
+		}
+	}
+	return out
 }

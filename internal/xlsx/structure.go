@@ -828,8 +828,9 @@ func intersects(text string, d formula.Deps, refs []formula.Ref) bool {
 			if len(d.Names) > 0 {
 				return true // where the name stands is not told
 			}
-			array, _ := engine.ArrayUse(formula.ToFile(text))
-			return array
+			text = formula.TableShapes(formula.ToFile(text))
+			dynamic, ok := engine.StoredDynamic(text, nil)
+			return dynamic || !ok || strings.Contains(strings.ToUpper(text), "SINGLE(")
 		}
 	}
 	return false
@@ -911,6 +912,8 @@ func (e *Editor) place(name, before, after string) error {
 
 func (e *Editor) moveBefore(name, target string) error {
 	e.makeViews()
+	e.sheetsChanged = true // what Jan:Mar!B2 reads, by which sheets stand between
+	e.edits++
 	return moveSheet(e.f, name, target)
 }
 

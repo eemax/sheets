@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/eemax/sheets/internal/engine"
 	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
 )
@@ -108,7 +109,7 @@ func profileColumn(wb *grid.Workbook, s *grid.Sheet, body grid.Range, out *Colum
 				group.Range.R2 = row
 			} else {
 				closeGroup()
-				group = &FormulaGroup{Range: grid.Range{R1: row, C1: out.Col, R2: row, C2: out.Col}, Pattern: disp}
+				group = &FormulaGroup{Range: grid.Range{R1: row, C1: out.Col, R2: row, C2: out.Col}, Pattern: shownPattern(wb, s, row, out.Col, disp)}
 				groupKey = key
 			}
 		} else {
@@ -253,4 +254,15 @@ func mix(total, nums, texts, bools int) string {
 		}
 	}
 	return strings.Join(parts, ", ")
+}
+
+// shownPattern is a formula's pattern with the @ Excel shows; disp is the
+// one without.
+func shownPattern(wb *grid.Workbook, s *grid.Sheet, row, col int, disp string) string {
+	text := engine.Shown(wb, s, row, col)
+	if text == s.At(row, col).Formula {
+		return disp
+	}
+	_, disp = formula.Pattern(text, row, col)
+	return disp
 }

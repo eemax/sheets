@@ -117,8 +117,14 @@
   over a range or an array where one value goes
   (`=SUM(IF(A2:A9>5,B2:B9))`, `=SUM(VLOOKUP({1;2},A1:B9,2,FALSE))`,
   `=A2:A9*2`) as a dynamic array formula, so Excel computes it whole; no
-  Ctrl+Shift+Enter needed. `=A2:A9*2` spills. For the cell in the
+  Ctrl+Shift+Enter needed. `=A2:A9*2` spills, but not inside an Excel
+  table (`#SPILL!`): give one result per row there. For the cell in the
   formula's own row alone, write `@`: `=@A2:A9*2`.
+- Formulas are shown as Excel shows them, with that `@` where one that a
+  program wrote for older Excel takes one cell of a range:
+  `=VLOOKUP(@A:A,D:E,2,0)`. Keep the `@` when you write such a formula
+  back; `replace --formulas` and a script's `getFormulas` do. Without it
+  the formula takes the whole range, and spills.
 - A result that fills a whole column (`=B:B*2`) is #SPILL! in Excel below
   row 1, and stored as unknown: give the rows (`=B2:B99*2`), or `=@B:B*2`.
   Whole columns that end in one value (`=SUM(B:B*2)`) are computed, but

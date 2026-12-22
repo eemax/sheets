@@ -157,7 +157,7 @@ func (e *Engine) extent(sheet string) (rows, cols int, ok bool) {
 		return e.book.Extent(sheet)
 	}
 	rows, cols, why := e.externalSheet(sheet)
-	return min(rows+1, grid.MaxRows), min(cols+1, grid.MaxCols), why == ""
+	return min(rows+1, maxRows), min(cols+1, grid.MaxCols), why == ""
 }
 
 func (e *Engine) externalCell(sheet string, row, col int) Value {

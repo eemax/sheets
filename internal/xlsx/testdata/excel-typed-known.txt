@@ -11,6 +11,9 @@
 #            none here.
 # place      The result depends on the row it is typed in, another in Excel's
 #            workbook than in the test's.
+# A result that is not Excel's stands after the formula (row: the one it is typed
+# in), and no other passes.
+#
 # iteration  Another last digit, as finance-iteration in the engine's known.txt.
 choice	=IFERROR(IFS(XLOOKUP(5,D!A1:A8,D!G1:G8,0),ROWS({1;2;3}),TRUE,ABS(D!A2)),"e")
 choice	=IFS("TRUE",1,TRUE,2)
@@ -53,10 +56,10 @@ cautious	=SUMPRODUCT(1*ISNUMBER(N(IF(1,{1;2;3}))))
 cautious	=SUMPRODUCT(1*N(IF(1,{TRUE;FALSE;TRUE})))
 cautious	=SUMPRODUCT(ABS((D!A1:A3,D!G1:G3)))
 cautious	=SUMPRODUCT(OFFSET(D!A1,N(IF(1,{0;1;2})),0))
-place	=@D!A1:A200+D!A1:A3
-place	=@D!A1:A8
-place	=@D!D1:D200
-place	=ROW()
-place	=ROW()-1
-place	=SUM(@D!A1:A1000,1)
-iteration	=XIRR(IFERROR({-100;60;60},0),{45658;45700;45800})
+place	=@D!A1:A200+D!A1:A3	{#VALUE!;#VALUE!;#VALUE!}
+place	=@D!A1:A8	#VALUE!
+place	=@D!D1:D200	#VALUE!
+place	=ROW()	row
+place	=ROW()-1	row-1
+place	=SUM(@D!A1:A1000,1)	#VALUE!
+iteration	=XIRR(IFERROR({-100;60;60},0),{45658;45700;45800})	1.1041367326097489

@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/eemax/sheets/internal/engine"
 	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/eemax/sheets/internal/input"
@@ -195,6 +196,9 @@ func (e *Editor) tablesOf(sheet string) []tableNow { return e.tablesOn(sheet) }
 // (entered with Ctrl+Shift+Enter) where that one is.
 func (e *Editor) SetLike(sheet string, row, col, from int, v input.Value) error {
 	rg, legacy := e.legacyArrays()[keyOf(sheet, from, col)]
+	if cell := grid.CellName(from, col); !legacy && e.formulaNow(sheet, from, col) != "" && !e.wasDynamic(sheet, cell) {
+		v.Formula = e.asPlain(v.Formula, sheet)
+	}
 	if err := e.Set(sheet, row, col, v); err != nil || !legacy || rg.Rows()*rg.Cols() != 1 {
 		return err
 	}
@@ -426,6 +430,9 @@ func (s *StreamEditor) SetLike(sheet string, row, col, from int, v input.Value) 
 		if _, legacy := legacyArray(s.wb.Sheet(sheet), r, col); legacy {
 			return errUpgrade // an array, as the full editor writes one
 		}
+	}
+	if c := s.cellNow(sheet, from, col); c.Formula != "" && !s.spilling(sheet, from, col) {
+		v.Formula = engine.WithAt(v.Formula, s.wb.Defined(sheet))
 	}
 	return s.Set(sheet, row, col, v)
 }

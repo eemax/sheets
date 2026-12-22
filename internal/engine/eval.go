@@ -195,6 +195,9 @@ func (e *Engine) evalOnce(sheet string, row, col int, n *node, array bool, fill 
 	if unknownValue(v) {
 		return v, nil
 	}
+	if strays(v) {
+		return c.unfollowed(), nil
+	}
 	if array {
 		a := c.toArr(v)
 		if a.Full != 0 || c.wholeRef(v) {
@@ -483,7 +486,7 @@ func (c *ctx) bounded(sheet string, a Area) Area {
 		return Area{1, 1, 0, 0}
 	}
 	// Whole columns and rows stop at the sheet's last cell.
-	if a.R2 == grid.MaxRows && rows < a.R2 {
+	if a.R2 == maxRows && a.R1 < a.R2 && rows < a.R2 {
 		a.R2 = max(c.lastRow(sheet), a.R1-1)
 	}
 	if a.C2 == grid.MaxCols && cols < a.C2 {
@@ -561,9 +564,8 @@ func (c *ctx) toArr(v Value) *Arr {
 		ar := c.bounded(r.Sheet, r.Areas[0])
 		rows, cols := ar.Rows(), ar.Cols()
 		if rows <= 0 || cols <= 0 {
-			// A whole column of an empty sheet: one blank.
-			a := newArr(1, 1)
-			return a
+			// Past the last cell filled: one row of blanks.
+			return newArr(1, max(cols, 1))
 		}
 		a := newArr(rows, cols)
 		for i := 0; i < rows; i++ {
@@ -584,7 +586,7 @@ func (c *ctx) toArr(v Value) *Arr {
 // normal formula it gives the cell in the formula's row or column).
 func (c *ctx) lifts(v Value) bool {
 	if v.Kind == Array {
-		return v.Arr.Rows*v.Arr.Cols != 1
+		return !v.Arr.one()
 	}
 	return c.arr && isMulti(v)
 }
@@ -605,7 +607,7 @@ func (c *ctx) intersects(v Value) bool {
 func isMulti(v Value) bool {
 	switch v.Kind {
 	case Array:
-		return v.Arr.Rows*v.Arr.Cols != 1
+		return !v.Arr.one()
 	case Ref:
 		if len(v.Ref.Areas) != 1 {
 			return true
@@ -680,7 +682,10 @@ func (c *ctx) lift2(a, b Value, fn func(x, y Value) Value) Value {
 	}
 	if c.lifts(a) || c.lifts(b) {
 		x, y := c.spread(a), c.spread(b)
-		full := c.align(&x, &y)
+		full, ok := c.align(&x, &y)
+		if !ok {
+			return c.unfollowed()
+		}
 		rows, cols := max(x.Rows, y.Rows), max(x.Cols, y.Cols)
 		out := newArr(rows, cols)
 		for i := 0; i < rows; i++ {

@@ -69,6 +69,9 @@ func (e *Editor) Style(sheet string, r grid.Range, l *Look) (StyleResult, error)
 	if l.Merge != nil {
 		e.mergesChanged(sheet, at)
 	}
+	if l.Height > 0 {
+		e.rowsShown(sheet) // a row of no height was a hidden one
+	}
 	res := StyleResult{Range: grid.FormatRef(sheet, at), Notes: st.Notes()[before:]}
 	// Merges stay through fmt on their own.
 	var kept []string

@@ -377,10 +377,11 @@ func TestDependencies(t *testing.T) {
 	}
 }
 
-func TestArrayUse(t *testing.T) {
+func TestReadsOneOf(t *testing.T) {
 	for _, c := range []struct {
-		f             string
-		array, spills bool
+		f      string
+		reads  bool // one cell of several
+		spills bool // typed, as Excel 365 has it
 	}{
 		{"SUM(IF(A1:A3>1,A1:A3))", true, false},
 		{"SUM(A1:A3*B1:B3)", true, false},
@@ -392,7 +393,7 @@ func TestArrayUse(t *testing.T) {
 		{"A1:A3*2", true, true},
 		{"A1:A3", true, true},
 		{"IF(A1:A3>1,\"y\",\"n\")", true, true},
-		{"B:B*2", false, false}, // the cell in the formula's row, as written for older Excel
+		{"B:B*2", false, true}, // the cell in the formula's row, as written for older Excel
 		{"SUMPRODUCT((A1:A3>1)*B1:B3)", false, false},
 		{"SUM(A1:A3)/COUNT(B1:B3)", false, false},
 		{"INDEX(A1:A10,MATCH(5,B1:B10,0))", false, false},
@@ -410,14 +411,14 @@ func TestArrayUse(t *testing.T) {
 		{"ABS(A1:A9)", true, true},
 		{"SUM((A1:A9))", false, false},
 		{"NETWORKDAYS(A1,B1,H1:H9)", false, false},
-		{"NETWORKDAYS(A1:A3,B1)", true, true},
-		{"VLOOKUP(A2:A4,D:E,2,FALSE)", true, true},
+		{"NETWORKDAYS(A1:A3,B1)", false, false},
+		{"VLOOKUP(A2:A4,D:E,2,FALSE)", true, false},
 		{"COUNTIF(A:A,B2:B4)", true, true},
 		{"SUMIF(A:A,B2:B4,C:C)", true, true},
 		{"SUMIFS(C:C,A:A,B2:B4)", true, true},
 		{"COUNTIFS(A:A,\"x\",B:B,C2:C4)", true, true},
 		{"SUM(COUNTIF(A:A,B2:B4))", true, false},
-		{"INDEX(A:A,B2:B4)", true, true},
+		{"INDEX(A:A,B2:B4)", true, false},
 		{"D2#*2", true, true},
 		{`SMALL(IF(INDEX($T$2:$T$600,,MATCH("x",$T$1:$V$1,0))=CB2,ROW($T$2:$T$600)),1)`, true, false},
 		{"INDEX(A2:C9,3,2)*2", false, false},
@@ -426,13 +427,15 @@ func TestArrayUse(t *testing.T) {
 		{"OFFSET(A1,1,1)*2", false, false},
 		{"INDEX(A2:B2,1)*2", false, false},
 		{"INDEX(A2:A9,0)*2", true, true},
-		{"INDEX(A2:C9,2)*2", true, true},
+		{"INDEX(A2:C9,2)*2", false, false},
 		{"COUNTA(D2#)", false, false},
 		{"SUM(D2#*2)", true, false},
+		{"SUM(IFERROR(B2:B6,0))", true, false},
+		{"SUM(--MID(A1,ROW(INDIRECT(\"1:4\")),1))", true, false},
 	} {
-		array, spills := ArrayUse(c.f)
-		if array != c.array || spills != c.spills {
-			t.Errorf("ArrayUse(%s) = %v, %v; want %v, %v", c.f, array, spills, c.array, c.spills)
+		reads, spills := ReadsOneOf(c.f, nil), Spills(c.f)
+		if reads != c.reads || spills != c.spills {
+			t.Errorf("%s: %v, %v; want %v, %v", c.f, reads, spills, c.reads, c.spills)
 		}
 	}
 }

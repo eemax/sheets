@@ -1,0 +1,69 @@
+# What desktop Excel does with the edit of this name in cases/, recorded by
+# scripts/oracle.sh record-edits. Never edit this file by hand (docs/excel-oracle.md):
+# the sum is of everything below it.
+sum	16774f7349dacff22d5e323d7da6b6821f57654daa84cf39082415aa1929e917
+desktop	desktop Excel for Mac; 16.118 (build 1214); macOS en_US@rg=sezzzz, separators .,, currency $; 2026-12-22
+asked	ae17197d4f8e1e12
+after
+sheet Data
+A1	"Item"
+B1	"Units"
+A2	"b"
+B2	3
+A3	"c"
+B3	1
+A4	"a"
+B4	2
+A5	"e"
+B5	5
+A6	"d"
+B6	4
+sheet Calc
+C1	#VALUE!	plain =Data!B2:B6*2
+E1	"=@Data!B2:B6*2"
+C2	3	plain =SUM(IFERROR(Data!B2:B6,0))
+E2	"=SUM(IFERROR(@Data!B2:B6,0))"
+C3	0	plain =SUM(IF(Data!B2:B6>2,Data!B2:B6))
+E3	"=SUM(IF(@Data!B2:B6>2,Data!B2:B6))"
+C4	2	plain =SUM(IF(TRUE,Data!B2:B6)*1)
+E4	"=SUM(@IF(TRUE,Data!B2:B6)*1)"
+C5	5	plain =VLOOKUP(Data!A:A,Data!A1:B6,2,FALSE)
+E5	"=VLOOKUP(@Data!A:A,Data!A1:B6,2,FALSE)"
+C6	4	plain =INDEX(Data!A2:B6,0,2)
+E6	"=@INDEX(Data!A2:B6,0,2)"
+C7	#REF!	plain =INDEX(Data!A2:B6,2)
+E7	"=INDEX(Data!A2:B6,2)"
+C8	2	plain =ROW(Data!A2:A6)
+E8	"=@ROW(Data!A2:A6)"
+C9	2	plain =SUM(ROW(Data!A2:A6))
+E9	"=SUM(@ROW(Data!A2:A6))"
+C10	#VALUE!	plain =IF(Data!B2>1,Data!A2:A6,Data!B2:B6)
+E10	"=@IF(Data!B2>1,Data!A2:A6,Data!B2:B6)"
+C11	#VALUE!	plain =SUM(ABS(Data!B2:B6))
+E11	"=SUM(ABS(@Data!B2:B6))"
+C12	#VALUE!	plain =-(Data!B2:B6)
+E12	"=-(@Data!B2:B6)"
+C13	#VALUE!	plain =Data!B2:INDEX(Data!B:B,6)*2
+E13	"=@Data!B2:INDEX(Data!B:B,6)*2"
+C14	#VALUE!	plain =CHOOSE(1,Data!B2:B6)
+E14	"=@CHOOSE(1,Data!B2:B6)"
+C15	0	plain =SUM(COUNTIF(Data!A2:A6,Data!A2:A6))
+E15	"=SUM(COUNTIF(Data!A2:A6,@Data!A2:A6))"
+C16	#VALUE!	plain =LEN(Data!A2:A6)&"@"
+E16	"=LEN(@Data!A2:A6)&\"@\""
+C17	#VALUE!	plain =INDEX(Data!B2:B6,Data!B2:B6)
+E17	"=@INDEX(Data!B2:B6,@Data!B2:B6)"
+C18	#VALUE!	plain =SUMPRODUCT(IF(Data!B2:B6>2,1,0))
+E18	"=SUMPRODUCT(IF(@Data!B2:B6>2,1,0))"
+C19	3	plain =SUM(1*{1,2})
+E19	"=SUM(1*{1,2})"
+C20	#VALUE!	plain =TRANSPOSE(Data!A2:A6)
+E20	"=@TRANSPOSE(@Data!A2:A6)"
+C21	5	plain =SUM(LARGE(Data!B2:B6,ROW(Data!A1:A3)))
+E21	"=SUM(LARGE(Data!B2:B6,@ROW(Data!A1:A3)))"
+C22	3	plain =N(Data!B2:B6)
+E22	"=N(Data!B2:B6)"
+C23	1	plain =INDEX(Data!B:B,Data!B2)
+E23	"=@INDEX(Data!B:B,Data!B2)"
+C24	#VALUE!	plain =SUM(INDEX(Data!A2:B6,0,2)*2)
+E24	"=SUM(@INDEX(Data!A2:B6,0,2)*2)"

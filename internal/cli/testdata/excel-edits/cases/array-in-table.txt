@@ -1,0 +1,6 @@
+# Dynamic arrays typed within an Excel table do not spill: one down a column of it, and one beside it that would run into it.
+book: internal/xlsx/testdata/tables.xlsx
+excel: set formula2 of range "C2" of worksheet "Sales" of wb to "=B2:B3*2"
+excel: set formula2 of range "B3" of worksheet "Sales" of wb to "=SUM(C3:C4*2)"
+sheets: ["set","BOOK","Sales!C2","=B2:B3*2"]
+sheets: ["set","BOOK","Sales!B3","=SUM(C3:C4*2)"]

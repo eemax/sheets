@@ -259,7 +259,8 @@
   the rows it totals (double counting), a line reading another line than
   its label names (Summary "Marketing" reading the Events row), numbers
   stored as text, references to Excel tables that do not exist, formulas
-  over ranges stored for older Excel (which shows them with `@`), and
+  that take one cell of a range where all may be meant (shown with `@`,
+  as programs that write files for older Excel leave them), and
   functions stored without the prefix Excel needs (openpyxl leaves it
   off; Excel shows `#NAME?`). It exits 1 on errors
   (`--fail-on warning|never` to change that). Run it before handing a

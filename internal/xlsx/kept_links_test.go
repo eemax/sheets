@@ -221,17 +221,54 @@ func TestEarlyStamp(t *testing.T) {
 	data := linkedParts(t, map[string]string{"A1": "2", "B3": "=[1]Rates!A1+1"}, "")
 	bothEditors(t, func(t *testing.T) {
 		out := editedBy(t, data, awayFrom)
-		o, err := openPackage(out)
-		must(t, err)
-		p := o.p
-		names, err := p.valueParts(true)
-		must(t, err)
-		early := fingerprint(names, func(n string) []byte { b, _ := p.read(n); return b })
-		out = patchZip(t, out, "docProps/custom.xml", func(x string) string {
-			return regexp.MustCompile(stampNow+"[0-9a-f]{64}").ReplaceAllString(x, "v1 "+early)
-		})
+		out = stampedEarly(t, out)
 		wantResults(t, resultsOf(t, out), "B3=8")
 		out = patchZip(t, out, "xl/worksheets/sheet2.xml", func(x string) string { return strings.Replace(x, "<v>5</v>", "<v>6</v>", 1) })
 		wantResults(t, resultsOf(t, out), "B3=?")
+	})
+}
+
+// stampedEarly gives a file sheets saved the stamp the first ones had.
+func stampedEarly(t *testing.T, data []byte) []byte {
+	t.Helper()
+	o, err := openPackage(data)
+	must(t, err)
+	names, err := o.p.valueParts(true)
+	must(t, err)
+	early := fingerprint(names, func(n string) []byte { b, _ := o.p.read(n); return b })
+	return patchZip(t, data, "docProps/custom.xml", func(x string) string {
+		return regexp.MustCompile(stampNow+"[0-9a-f]{64}").ReplaceAllString(x, "v1 "+early)
+	})
+}
+
+// What the sheets of the first stamps stored for a SUBTOTAL over hidden rows
+// is not vouched for: it is computed again, alone or through a name.
+func TestEarlyStampHiddenRows(t *testing.T) {
+	data, err := os.ReadFile("testdata/meant.xlsx")
+	must(t, err)
+	bothEditors(t, func(t *testing.T) {
+		out := editedBy(t, data, func(e fixEditor) error { return e.Set("Low", 3, 1, input.Parse("20", false)) })
+		wrong := patchZip(t, out, "xl/worksheets/sheet2.xml", func(x string) string {
+			if !strings.Contains(x, "<v>80</v>") || !strings.Contains(x, "<v>161</v>") {
+				t.Fatalf("not the results to spoil: %s", x)
+			}
+			return strings.Replace(strings.Replace(x, "<v>80</v>", "<v>100</v>", 1), "<v>161</v>", "<v>201</v>", 1)
+		})
+		early := stampedEarly(t, wrong)
+		wb, err := ReadBytes(early)
+		must(t, err)
+		s := wb.Sheet("Low")
+		for r, want := range map[int]float64{1: 80, 2: 161} {
+			if got := wb.Value(s, r, 3); got.Num != want || got.Pending {
+				t.Errorf("C%d reads %v (pending %v), want %v", r, got.Num, got.Pending, want)
+			}
+		}
+		out = editedBy(t, early, func(e fixEditor) error { return e.Set("Prices", 9, 9, input.Parse("1", false)) })
+		part, err := readPart(out, "Low")
+		must(t, err)
+		b := string(part)
+		if !strings.Contains(b, "<v>80</v>") || !strings.Contains(b, "<v>161</v>") {
+			t.Errorf("an edit elsewhere keeps the early results: %s", b)
+		}
 	})
 }

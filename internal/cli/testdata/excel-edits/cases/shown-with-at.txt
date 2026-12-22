@@ -1,0 +1,65 @@
+# What Excel shows for plain formulas that take one value of a range, as a program that writes files for older Excel leaves them: with an @.
+sheet: Data
+A1	"Item"
+B1	"Units"
+A2	"b"
+B2	3
+A3	"c"
+B3	1
+A4	"a"
+B4	2
+A5	"e"
+B5	5
+A6	"d"
+B6	4
+sheet: Calc
+C1	=Data!B2:B6*2
+C2	=SUM(IFERROR(Data!B2:B6,0))
+C3	=SUM(IF(Data!B2:B6>2,Data!B2:B6))
+C4	=SUM(IF(TRUE,Data!B2:B6)*1)
+C5	=VLOOKUP(Data!A:A,Data!A1:B6,2,FALSE)
+C6	=INDEX(Data!A2:B6,0,2)
+C7	=INDEX(Data!A2:B6,2)
+C8	=ROW(Data!A2:A6)
+C9	=SUM(ROW(Data!A2:A6))
+C10	=IF(Data!B2>1,Data!A2:A6,Data!B2:B6)
+C11	=SUM(ABS(Data!B2:B6))
+C12	=-(Data!B2:B6)
+C13	=Data!B2:INDEX(Data!B:B,6)*2
+C14	=CHOOSE(1,Data!B2:B6)
+C15	=SUM(COUNTIF(Data!A2:A6,Data!A2:A6))
+C16	=LEN(Data!A2:A6)&"@"
+C17	=INDEX(Data!B2:B6,Data!B2:B6)
+C18	=SUMPRODUCT(IF(Data!B2:B6>2,1,0))
+C19	=SUM(1*{1,2})
+C20	=TRANSPOSE(Data!A2:A6)
+C21	=SUM(LARGE(Data!B2:B6,ROW(Data!A1:A3)))
+C22	=N(Data!B2:B6)
+C23	=INDEX(Data!B:B,Data!B2)
+C24	=SUM(INDEX(Data!A2:B6,0,2)*2)
+
+excel: set value of range "E1" of worksheet "Calc" of wb to "'" & (get formula2 of range "C1" of worksheet "Calc" of wb)
+excel: set value of range "E2" of worksheet "Calc" of wb to "'" & (get formula2 of range "C2" of worksheet "Calc" of wb)
+excel: set value of range "E3" of worksheet "Calc" of wb to "'" & (get formula2 of range "C3" of worksheet "Calc" of wb)
+excel: set value of range "E4" of worksheet "Calc" of wb to "'" & (get formula2 of range "C4" of worksheet "Calc" of wb)
+excel: set value of range "E5" of worksheet "Calc" of wb to "'" & (get formula2 of range "C5" of worksheet "Calc" of wb)
+excel: set value of range "E6" of worksheet "Calc" of wb to "'" & (get formula2 of range "C6" of worksheet "Calc" of wb)
+excel: set value of range "E7" of worksheet "Calc" of wb to "'" & (get formula2 of range "C7" of worksheet "Calc" of wb)
+excel: set value of range "E8" of worksheet "Calc" of wb to "'" & (get formula2 of range "C8" of worksheet "Calc" of wb)
+excel: set value of range "E9" of worksheet "Calc" of wb to "'" & (get formula2 of range "C9" of worksheet "Calc" of wb)
+excel: set value of range "E10" of worksheet "Calc" of wb to "'" & (get formula2 of range "C10" of worksheet "Calc" of wb)
+excel: set value of range "E11" of worksheet "Calc" of wb to "'" & (get formula2 of range "C11" of worksheet "Calc" of wb)
+excel: set value of range "E12" of worksheet "Calc" of wb to "'" & (get formula2 of range "C12" of worksheet "Calc" of wb)
+excel: set value of range "E13" of worksheet "Calc" of wb to "'" & (get formula2 of range "C13" of worksheet "Calc" of wb)
+excel: set value of range "E14" of worksheet "Calc" of wb to "'" & (get formula2 of range "C14" of worksheet "Calc" of wb)
+excel: set value of range "E15" of worksheet "Calc" of wb to "'" & (get formula2 of range "C15" of worksheet "Calc" of wb)
+excel: set value of range "E16" of worksheet "Calc" of wb to "'" & (get formula2 of range "C16" of worksheet "Calc" of wb)
+excel: set value of range "E17" of worksheet "Calc" of wb to "'" & (get formula2 of range "C17" of worksheet "Calc" of wb)
+excel: set value of range "E18" of worksheet "Calc" of wb to "'" & (get formula2 of range "C18" of worksheet "Calc" of wb)
+excel: set value of range "E19" of worksheet "Calc" of wb to "'" & (get formula2 of range "C19" of worksheet "Calc" of wb)
+excel: set value of range "E20" of worksheet "Calc" of wb to "'" & (get formula2 of range "C20" of worksheet "Calc" of wb)
+excel: set value of range "E21" of worksheet "Calc" of wb to "'" & (get formula2 of range "C21" of worksheet "Calc" of wb)
+excel: set value of range "E22" of worksheet "Calc" of wb to "'" & (get formula2 of range "C22" of worksheet "Calc" of wb)
+excel: set value of range "E23" of worksheet "Calc" of wb to "'" & (get formula2 of range "C23" of worksheet "Calc" of wb)
+excel: set value of range "E24" of worksheet "Calc" of wb to "'" & (get formula2 of range "C24" of worksheet "Calc" of wb)
+sheets: ["script","BOOK","-e","const ws = workbook.getWorksheet('Calc'); for (let i = 1; i <= 24; i++) ws.getRange('E' + i).setValue(\"'\" + ws.getRange('C' + i).getFormula())"]

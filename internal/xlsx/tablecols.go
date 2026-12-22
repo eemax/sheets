@@ -130,7 +130,7 @@ func (e *Editor) AddTableColumn(table, name, before, text string) (TableColumn, 
 			return TableColumn{}, fmt.Errorf("=%s is not a valid formula: %v", text, err)
 		}
 		stored := formula.ToFile(text)
-		if array, _ := engine.ArrayUse(stored); array || formula.Spills(stored) {
+		if engine.Spills(formula.TableShapes(stored)) || formula.Spills(stored) {
 			return TableColumn{}, fmt.Errorf("=%s gives an array, which cannot spill inside an Excel table; use a formula with one result per row", text)
 		}
 		var tables, was []formula.Table

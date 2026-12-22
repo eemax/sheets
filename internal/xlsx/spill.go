@@ -155,6 +155,9 @@ func spillBlocked(s *grid.Sheet, want, old grid.Range, row, col int) (blocked, m
 	if want.R2 > grid.MaxRows || want.C2 > grid.MaxCols {
 		return true, false
 	}
+	if want.Rows()*want.Cols() > 1 && slices.ContainsFunc(s.Tables, func(t grid.NamedTable) bool { return !t.Range.Intersect(want).Empty() }) {
+		return true, false // nothing spills in an Excel table
+	}
 	s.Each(want, func(r, c int, cell *grid.Cell) {
 		if r == row && c == col || cell.IsEmpty() || old.Contains(r, c) && cell.Formula == "" {
 			return

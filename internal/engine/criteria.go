@@ -460,10 +460,22 @@ func ifs(c *ctx, op string, target Value, ranges, crits []Value) Value {
 	for _, cv := range crits {
 		var a *Arr
 		if c.lifts(cv) {
-			a = c.toArr(cv)
-			rr, cc = max(rr, a.Rows), max(cc, a.Cols)
+			a = c.spread(cv)
 		}
 		arrs = append(arrs, a)
+	}
+	ends := make([]**Arr, len(arrs))
+	for i := range arrs {
+		ends[i] = &arrs[i]
+	}
+	full, ok := c.align(ends...)
+	if !ok {
+		return c.unfollowed()
+	}
+	for _, a := range arrs {
+		if a != nil {
+			rr, cc = max(rr, a.Rows), max(cc, a.Cols)
+		}
 	}
 	// An error is a criterion like any value: COUNTIF(A:A,#N/A) counts
 	// the cells holding #N/A.
@@ -482,7 +494,7 @@ func ifs(c *ctx, op string, target Value, ranges, crits []Value) Value {
 		}
 		return cr, nil
 	}
-	if rr == 1 && cc == 1 {
+	if rr == 1 && cc == 1 && full == 0 {
 		cs := make([]criterion, len(crits))
 		for k, cv := range crits {
 			cr, err := known(c.scalar(cv))
@@ -512,5 +524,5 @@ func ifs(c *ctx, op string, target Value, ranges, crits []Value) Value {
 			out.V[i*cc+j] = run(cs)
 		}
 	}
-	return arrOf(out)
+	return arrOf(tailed(out, full))
 }

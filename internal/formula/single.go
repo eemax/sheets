@@ -137,3 +137,27 @@ func HasAt(f string) bool {
 	}
 	return false
 }
+
+// ShowAt writes each SINGLE(A2:A9) as the @A2:A9 Excel shows for it.
+func ShowAt(f string) string {
+	if !strings.Contains(strings.ToUpper(f), "SINGLE(") {
+		return f
+	}
+	ts := lex(f)
+	var b strings.Builder
+	for i := 0; i < len(ts); i++ {
+		if ts[i].call && strings.EqualFold(bare(ts[i].text), "SINGLE") {
+			if end := operandEnd(ts, i); end > i+3 {
+				inner := ShowAt(join(ts[i+2 : end-1]))
+				if in := lex(inner); operandEnd(in, 0) != len(in) || in[0].text == "@" {
+					inner = "(" + inner + ")"
+				}
+				b.WriteString("@" + inner)
+				i = end - 1
+				continue
+			}
+		}
+		b.WriteString(ts[i].text)
+	}
+	return b.String()
+}

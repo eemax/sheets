@@ -9,10 +9,12 @@ import (
 	"hash/fnv"
 	"math"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 
+	"github.com/eemax/sheets/internal/engine"
 	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
 )
@@ -967,9 +969,15 @@ func repr(x side, row, col int) string {
 		return ""
 	}
 	if c.Formula != "" {
-		return "=" + c.Formula
+		return "=" + engine.Shown(x.wb, x.s, row, col)
 	}
 	return value(x, row, col)
+}
+
+// inArray tells whether a cell is in the range of an array formula: the same
+// text gives other values there than in a plain one.
+func (x side) inArray(row, col int) bool {
+	return slices.ContainsFunc(x.s.Arrays, func(a grid.Range) bool { return a.Contains(row, col) })
 }
 
 func value(x side, row, col int) string {
@@ -1022,13 +1030,13 @@ func compare(A side, ra, ca int, B side, rb, cb int) (Change, string, string, bo
 	case x.Formula != "":
 		ka, _ := formula.Pattern(x.Formula, ra, ca)
 		kb, _ := formula.Pattern(y.Formula, rb, cb)
-		if ka != kb {
-			ch.Old, ch.New = "="+x.Formula, "="+y.Formula
+		if ka != kb || A.inArray(ra, ca) != B.inArray(rb, cb) && repr(A, ra, ca) != repr(B, rb, cb) {
+			ch.Old, ch.New = repr(A, ra, ca), repr(B, rb, cb)
 			return ch, fa, fb, true
 		}
 		va, vb := value(A, ra, ca), value(B, rb, cb)
 		if va != vb && va != "?" && vb != "?" && !sameNumber(A, ra, ca, B, rb, cb) {
-			ch.Old, ch.New, ch.Note = va, vb, "result of ="+y.Formula
+			ch.Old, ch.New, ch.Note = va, vb, "result of "+repr(B, rb, cb)
 			return ch, fa, fb, true
 		}
 		return ch, fa, fb, false

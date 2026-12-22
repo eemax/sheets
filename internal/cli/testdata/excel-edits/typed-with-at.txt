@@ -1,0 +1,47 @@
+# What desktop Excel does with the edit of this name in cases/, recorded by
+# scripts/oracle.sh record-edits. Never edit this file by hand (docs/excel-oracle.md):
+# the sum is of everything below it.
+sum	bea336442d64e89cad8b54fe93e8bd0474a3c59f482e319e3919b94a404cb0f3
+desktop	desktop Excel for Mac; 16.118 (build 1214); macOS en_US@rg=sezzzz, separators .,, currency $; 2026-12-22
+asked	7177201247ce925a
+after
+sheet Data
+A1	"Item"
+B1	"Units"
+A2	"b"
+B2	3
+H2	3	plain =SUM(IFERROR(B2:B4,0))
+A3	"c"
+B3	1
+H3	0	plain =SUM(IF(B2:B4>2,B2:B4))
+A4	"a"
+B4	2
+H4	2	plain =SUM(IF(TRUE,SINGLE(B2:B4)))
+H5	1	plain =SUM(IFNA(1,SINGLE(B2:B4)))
+H6	#VALUE!	plain =SUM(IF(TRUE,SINGLE(B2:B4))*1)
+H7	#VALUE!	plain =INDEX(A2:B4,0,2)
+H8	#VALUE!	plain =SUM(INDEX(A2:B4,0,2)*2)
+H9	2	plain =ROW(A2:A4)
+H10	0	plain =SUMPRODUCT(IFERROR(B2:B4,0))
+H11	#VALUE!	plain =SUM(CHOOSE(1,SINGLE(B2:B4)))
+H12	#VALUE!	plain =SUM(CHOOSE(B2:B4,1,2,3))
+H13	1	plain =ROWS(IFERROR(B2:B4,0))
+H14	3	plain =SUM(LARGE(B2:B4,ROW(A1:A3)))
+H15	#VALUE!	plain =IF(TRUE,SINGLE(B2:B4))
+H16	1	plain =IFERROR(1,SINGLE(B2:B4))
+H17	#VALUE!	plain =LET(x,SINGLE(B2:B4),x)
+H18	#VALUE!	dynamic =SWITCH(1,1,SINGLE(B2:B4)) in H18:H18
+H19	#VALUE!	plain =SUM(SINGLE(INDEX(A2:B4,0,2)))
+H20	#VALUE!	plain =VLOOKUP(A2:A4,A2:B4,2,FALSE)
+H21	#VALUE!	plain =ROW(SINGLE(A2:A4))
+H22	#VALUE!	plain =SUM(TRANSPOSE(B2:B4))
+H23	#VALUE!	plain =SUM(SINGLE(IF(TRUE,B2:B4)))
+H24	2	plain =SUM(ROW(A2:A4))
+H25	#VALUE!	plain =N(SINGLE(B2:B4))
+H26	#VALUE!	plain =SUM(SINGLE(TRANSPOSE(SINGLE(B2:B4))))
+H27	#VALUE!	dynamic =IFS(TRUE,SINGLE(B2:B4)) in H27:H27
+H28	#VALUE!	plain =SUM(IFS(TRUE,SINGLE(B2:B4)))
+H29	#VALUE!	plain =SUM(LET(x,SINGLE(B2:B4),x))
+H30	2	plain =SUM(IF(TRUE,ROW(A2:A4)))
+H31	#VALUE!	plain =SUM(OFFSET(SINGLE(B2:B4),0,0))
+H32	#VALUE!	plain =TRANSPOSE(B2:B4)

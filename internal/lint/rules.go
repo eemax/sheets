@@ -22,14 +22,18 @@ type formulaCell struct {
 	row, col   int
 	text       string
 	unprefixed bool // see grid.Cell.Unprefixed
+	wb         *grid.Workbook
 }
+
+// shown is the formula as Excel shows it.
+func (f formulaCell) shown() string { return engine.Shown(f.wb, f.sheet, f.row, f.col) }
 
 func allFormulas(wb *grid.Workbook) []formulaCell {
 	var out []formulaCell
 	for _, s := range wb.Sheets {
 		s.Each(s.Used(), func(r, c int, cell *grid.Cell) {
 			if cell.Formula != "" {
-				out = append(out, formulaCell{s, r, c, cell.Formula, cell.Unprefixed})
+				out = append(out, formulaCell{s, r, c, cell.Formula, cell.Unprefixed, wb})
 			}
 		})
 	}
@@ -139,7 +143,7 @@ func doubleCounts(wb *grid.Workbook, formulas []formulaCell, only func(*grid.She
 			what = fmt.Sprintf("%s (%s), totals of rows", strings.Join(hits[:min(len(hits), 4)], ", "), map[bool]string{true: "and more", false: "each"}[len(hits) > 4])
 		}
 		out = append(out, Finding{Rule: "double-count", Severity: Warning, Sheet: f.sheet.Name, Cells: []string{ref(f.row, f.col)}, row: f.row, col: f.col,
-			Message: fmt.Sprintf("=%s adds %s it already adds: double counting", f.text, what)})
+			Message: fmt.Sprintf("=%s adds %s it already adds: double counting", f.shown(), what)})
 	}
 	return out
 }
@@ -320,7 +324,7 @@ func unknownTables(wb *grid.Workbook, formulas []formulaCell, only func(*grid.Sh
 				continue
 			}
 			out = append(out, Finding{Rule: "unknown-table", Severity: Error, Sheet: f.sheet.Name, Cells: []string{ref(f.row, f.col)}, row: f.row, col: f.col,
-				Message: fmt.Sprintf("=%s %s; Excel cannot compute it: write the range instead", f.text, why)})
+				Message: fmt.Sprintf("=%s %s; Excel cannot compute it: write the range instead", f.shown(), why)})
 			break
 		}
 	}
@@ -386,7 +390,7 @@ func legacyArrays(formulas []formulaCell, only func(*grid.Sheet) bool) []Finding
 		if !only(f.sheet) || inArray(f.sheet, f.row, f.col) {
 			continue
 		}
-		if array, _ := engine.ArrayUse(f.text); !array {
+		if !engine.ReadsOneOf(formula.TableShapes(formula.ToFile(f.text)), f.wb.Defined(f.sheet.Name)) {
 			continue
 		}
 		if bySheet[f.sheet] == nil {
@@ -398,10 +402,10 @@ func legacyArrays(formulas []formulaCell, only func(*grid.Sheet) bool) []Finding
 	var out []Finding
 	for _, s := range order {
 		f, cells := first[s], bySheet[s]
+		them := map[bool]string{true: "it", false: "them"}[len(cells) == 1]
 		out = append(out, Finding{Rule: "implicit-intersection", Severity: Warning, Sheet: s.Name, Cells: cells, row: f.row, col: f.col,
-			Message: fmt.Sprintf("%s like =%s %s over a range where one value goes, but %s stored for older Excel, which reads one cell of it (Excel 365 shows @); set %s again with sheets set to store %s as Excel 365 does",
-				countOf(len(cells), "formula"), f.text, map[bool]string{true: "computes", false: "compute"}[len(cells) == 1], map[bool]string{true: "is", false: "are"}[len(cells) == 1],
-				map[bool]string{true: "it", false: "them"}[len(cells) == 1], map[bool]string{true: "it", false: "them"}[len(cells) == 1])})
+			Message: fmt.Sprintf("%s like =%s %s one cell of a range, the one in %s own row or column, where Excel shows @: a program that writes files for older Excel left %s so. If that is meant, leave %s; if all of the range is, set %s again with sheets set, without the @",
+				countOf(len(cells), "formula"), strings.TrimPrefix(f.shown(), "="), map[bool]string{true: "reads", false: "read"}[len(cells) == 1], map[bool]string{true: "its", false: "their"}[len(cells) == 1], them, them, them)})
 	}
 	return out
 }

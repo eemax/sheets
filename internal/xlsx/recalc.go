@@ -393,18 +393,23 @@ func wbResolver(wb *grid.Workbook) *resolver {
 }
 
 // subtotals tells whether a formula leaves hidden rows out: by SUBTOTAL or
-// AGGREGATE, its own or a name's.
+// AGGREGATE, its own or that of a name it uses, however deep.
 func (rs *resolver) subtotals(f *formulaAt) bool {
-	calls := func(text string) bool {
-		up := strings.ToUpper(text)
-		return (strings.Contains(up, "SUBTOTAL") || strings.Contains(up, "AGGREGATE")) && hasFn(text, "SUBTOTAL", "AGGREGATE")
-	}
-	if calls(calcOf(f)) {
+	return rs.subtotalsIn(calcOf(f), map[string]bool{})
+}
+
+func (rs *resolver) subtotalsIn(text string, seen map[string]bool) bool {
+	up := strings.ToUpper(text)
+	if (strings.Contains(up, "SUBTOTAL") || strings.Contains(up, "AGGREGATE")) && hasFn(text, "SUBTOTAL", "AGGREGATE") {
 		return true
 	}
-	for _, n := range formula.DepsOf(calcOf(f)).Names {
+	if len(rs.names) == 0 || seen[text] {
+		return false
+	}
+	seen[text] = true
+	for _, n := range formula.DepsOf(text).Names {
 		for _, d := range rs.names[strings.ToLower(n)] {
-			if calls(d.text) {
+			if rs.subtotalsIn(d.text, seen) {
 				return true
 			}
 		}
@@ -1113,28 +1118,66 @@ func (e *Editor) stateNow() (*grid.Workbook, error) {
 	return wb, nil
 }
 
-// EvalAt computes a formula as if it stood in a cell, over the workbook as
-// it stands, without writing it. ok is false when the calculator cannot;
+// EvalAt computes a formula as if it were typed into a cell, over the
+// workbook as it stands, without writing it: its value, with those it spills
+// into the cells below and beside it. ok is false when the calculator cannot;
 // why says why.
-func (e *Editor) EvalAt(sheet string, row, col int, text string) (v grid.Cell, why string, ok bool) {
+func (e *Editor) EvalAt(sheet string, row, col int, text string) (v [][]grid.Cell, why string, ok bool) {
 	wb, err := e.stateNow()
 	if err != nil {
-		return grid.Cell{}, err.Error(), false
+		return nil, err.Error(), false
 	}
 	rs := wbResolver(wb)
-	book := &gridBook{wb: wb, text: func(sheet string, row, col int, f string) string {
+	stored := formula.ToFile(text)
+	book := &atBook{gridBook: &gridBook{wb: wb, text: func(sheet string, row, col int, f string) string {
 		return rs.calcText(&formulaAt{sheet: sheet, row: row, col: col, text: f})
-	}}
+	}}, sheet: sheet, row: row, col: col, array: dynamicFormula(stored, sheet, e.definedAs)}
+	if !book.array {
+		stored = withoutAt(stored)
+	}
 	eng := engine.New(book)
 	if e.wb != nil {
 		eng.Date1904 = e.wb.Date1904
 	}
-	text = rs.calcText(&formulaAt{sheet: sheet, row: row, col: col, text: text})
+	text = rs.calcText(&formulaAt{sheet: sheet, row: row, col: col, text: formula.FromFile(stored)})
 	r := judgedOf(eng.Eval(sheet, row, col, text))
 	if r.err != nil {
-		return grid.Cell{}, r.note, false
+		return nil, r.note, false
 	}
-	return r.v, "", true
+	a, spills := eng.ArrayOf(sheet, row, col)
+	if !book.array || !spills || a.Rows*a.Cols == 1 {
+		return [][]grid.Cell{{r.v}}, "", true
+	}
+	v = make([][]grid.Cell, a.Rows)
+	for i := range v {
+		for j := range a.Cols {
+			x := judgedOf(a.At(i, j))
+			if x.err != nil {
+				return nil, x.note, false
+			}
+			if x.v.Kind == grid.Empty {
+				x.v = grid.Cell{Kind: grid.Number}
+			}
+			v[i] = append(v[i], x.v)
+		}
+	}
+	return v, "", true
+}
+
+// atBook is a workbook with a formula typed into a cell, as a dynamic array
+// or not.
+type atBook struct {
+	*gridBook
+	sheet    string
+	row, col int
+	array    bool
+}
+
+func (b *atBook) ArrayAt(sheet string, row, col int) (int, int, engine.Area, bool) {
+	if row == b.row && col == b.col && strings.EqualFold(sheet, b.sheet) {
+		return row, col, engine.Area{R1: row, C1: col, R2: row, C2: col}, b.array
+	}
+	return b.gridBook.ArrayAt(sheet, row, col)
 }
 
 // keepEmptyText stores again the empty-text results (=IF(A1>0,A1,"")) of

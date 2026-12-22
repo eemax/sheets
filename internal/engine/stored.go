@@ -3,6 +3,8 @@ package engine
 import (
 	"math"
 	"strings"
+
+	"github.com/eemax/sheets/internal/grid"
 )
 
 // How Excel 365 stores a formula typed into a cell: as a plain formula, or as
@@ -65,12 +67,36 @@ func Spills(text string) bool {
 	return s.kind(n, place{}) != single
 }
 
+// ReadsOneOf tells whether a formula stored as a plain one, as programs that
+// write files for older Excel store them, reads one cell of a range, or one
+// value of an array, where all may have been meant: =SUM(IF(A2:A9>5,B2:B9)),
+// =A2:A9*2. Excel 365
+// shows such a formula with an @. A whole column as the result, or where it is
+// found by one value (=A:A*2, =VLOOKUP(A:A,D:E,2,0)), means the cell in the
+// formula's row, as written for older Excel, and does not count.
+func ReadsOneOf(text string, define func(name string) (string, bool)) bool {
+	n, err := Parse(text)
+	if err != nil || n.kind == nUnion {
+		return false
+	}
+	s := storing{likely: true, define: define}
+	s.narrow(n, s.kind(n, place{}))
+	return s.narrowed
+}
+
 type storing struct {
-	singles []bool // of each @, from the left: whether it stands where several values may
-	likely  bool   // what may be several values, and mostly is one, is one
-	dynamic bool   // several values stand where one is wanted
-	names   []storedName
-	define  func(name string) (string, bool)
+	// What a plain formula makes of several values, for ReadsOneOf: whether
+	// all are read here by operators, and by functions of one value, and
+	// within how many functions that take several (see plain.go).
+	ops, fns bool
+	within   int
+	narrowed bool   // one cell of a range is read
+	singles  []bool // of each @, from the left: whether it stands where several values may
+	likely   bool   // what may be several values, and mostly is one, is one
+	dynamic  bool   // several values stand where one is wanted
+	spot     *node  // the first such place, the innermost of those around it
+	names    []storedName
+	define   func(name string) (string, bool)
 }
 
 // storedName is a name LET gives.
@@ -83,16 +109,94 @@ type storedName struct {
 type place struct {
 	array bool // directly in an argument that takes an array (SUMPRODUCT's)
 	taken bool // in one that takes a reference or an array
+	at    bool // directly behind an @
+	kept  bool // directly behind one the file keeps
 }
 
 // one reads a part of which one value is wanted.
 // It gives an array where there are several: a result for each.
 func (s *storing) one(n *node) several {
-	if s.kind(n, place{}) == single {
+	k := s.kind(n, place{})
+	if s.narrow(n, k); k == single {
 		return single
 	}
-	s.dynamic = true
+	s.wants(n)
 	return listed
+}
+
+// wants notes a part that gives several values where one is wanted.
+func (s *storing) wants(n *node) {
+	s.dynamic = true
+	if s.spot == nil {
+		s.spot = n
+	}
+}
+
+// narrow notes a range of which a plain formula reads one cell.
+func (s *storing) narrow(n *node, k several) {
+	if k == single || s.ops {
+		return
+	}
+	if k == listed {
+		// An array goes through element by element, but not what these give.
+		s.narrowed = s.narrowed || n.kind == nName && s.gives(n.name()) || n.kind == nCall && (given(n) || firstOnly[strings.ToUpper(bareName(n.str))])
+		return
+	}
+	if n.kind == nName && s.define != nil {
+		if text, ok := s.define(n.name()); ok {
+			if p, err := Parse(text); err == nil {
+				n = p
+			}
+		}
+	}
+	if r, ok := refArg(n); ok && s.within == 0 && (r.Area.R1 == 1 && r.Area.R2 == maxRows || r.Area.C1 == 1 && r.Area.C2 == grid.MaxCols) {
+		return
+	}
+	s.narrowed = true
+}
+
+// gives tells whether a name, of LET or of the workbook, gives several values,
+// as far as its formula says.
+func (s *storing) gives(name string) bool {
+	for _, n := range s.names {
+		if strings.EqualFold(n.name, name) {
+			return true
+		}
+	}
+	if s.define == nil {
+		return true
+	}
+	text, ok := s.define(name)
+	if !ok {
+		return true
+	}
+	n, err := Parse(text)
+	if err != nil {
+		return true
+	}
+	of := storing{likely: true, define: func(string) (string, bool) { return "0", true }}
+	return of.kind(n, place{}) != single
+}
+
+// firstOnly are the functions that give a plain formula the first of several
+// values where one is wanted.
+var firstOnly = map[string]bool{"IF": true, "CHOOSE": true, "INDEX": true, "LET": true, "IFERROR": true, "IFNA": true}
+
+// in reads a part of a formula where a plain one reads all of several values,
+// or not.
+func (s *storing) in(ops, fns bool, within int, read func()) {
+	was := *s
+	s.ops, s.fns, s.within = ops, fns, s.within+within
+	read()
+	s.ops, s.fns, s.within = was.ops, was.fns, was.within
+}
+
+// name is a name as written, with the sheet before it: Rates!Tax.
+func (n *node) name() string {
+	if n.sheet != "" {
+		return n.sheet + "!" + n.str
+	}
+	return n.str
 }
 
 // named is what a name of the workbook gives: one value where it stands for
@@ -179,7 +283,7 @@ func (s *storing) kind(n *node, p place) several {
 				return s.names[i].kind
 			}
 		}
-		return s.named(n.str)
+		return s.named(n.name())
 	case nUnary, nPercent:
 		if n.args[0].kind != nUnion { // =-(A1,A2) is #VALUE!
 			return s.one(n.args[0])
@@ -208,7 +312,11 @@ func (s *storing) kind(n *node, p place) several {
 		}
 		return out
 	case nCall:
-		return s.call(strings.ToUpper(bareName(n.str)), n.args, p)
+		k := s.call(strings.ToUpper(bareName(n.str)), n.args, p)
+		if s.dynamic && s.spot == nil {
+			s.spot = n // ROW(A2:A9)
+		}
+		return k
 	}
 	return single
 }
@@ -216,9 +324,9 @@ func (s *storing) kind(n *node, p place) several {
 func (s *storing) call(name string, args []*node, p place) several {
 	switch name {
 	case "SINGLE":
-		s.singles = append(s.singles, p.taken)
+		s.singles = append(s.singles, p.taken && !(len(args) == 1 && isRow(args[0])))
 		for _, a := range args {
-			s.kind(a, place{taken: true})
+			s.kind(a, place{taken: true, at: true, kept: p.taken})
 		}
 		return single
 	case "ANCHORARRAY":
@@ -263,15 +371,23 @@ func (s *storing) call(name string, args []*node, p place) several {
 				by = i == 0 || i%2 == 1 && i < len(args)-1
 			}
 			if !by {
-				out = max(out, s.kind(a, place{taken: p.taken}))
+				s.in(false, false, 0, func() { out = max(out, s.kind(a, place{taken: p.taken || isSingle(a)})) })
+				if isSingle(a) && (name == "IFS" || name == "SWITCH") {
+					out = listed // =IFS(TRUE,@A2:A9) is a dynamic array of one value
+				}
 				continue
 			}
-			switch s.kind(a, place{taken: p.taken}) {
+			var k several
+			s.in(false, false, 0, func() {
+				k = s.kind(a, place{taken: p.taken && !isSingle(a)})
+				s.narrow(a, k)
+			})
+			switch k {
 			case ranged:
-				s.dynamic = true
+				s.wants(a)
 			case listed:
 				if !p.taken || !given(a) {
-					s.dynamic = true
+					s.wants(a)
 				}
 				out = listed
 			}
@@ -283,16 +399,23 @@ func (s *storing) call(name string, args []*node, p place) several {
 	case "IFERROR", "IFNA":
 		out := single
 		for i, a := range args {
-			k := s.kind(a, place{taken: p.taken})
+			var k several
+			s.in(false, false, 0, func() {
+				// =SUM(IFERROR(@A2:A9,0)) says no more than without its @.
+				k = s.kind(a, place{taken: i == 1 && isSingle(a) || p.taken && !isSingle(a)})
+				s.narrow(a, k)
+			})
 			if k != single && !(p.array && (i == 1 || given(a))) {
-				s.dynamic = true
+				s.wants(a)
 			}
 			out = max(out, k)
 		}
 		return out
 	case "LET":
 		had := len(s.names)
-		defer func() { s.names = s.names[:had] }()
+		ops, fns := s.ops, s.fns
+		s.ops, s.fns = false, false
+		defer func() { s.names, s.ops, s.fns = s.names[:had], ops, fns }()
 		out := single
 		for i := 0; i < len(args); i++ {
 			if i+1 < len(args) && args[i].kind == nName {
@@ -312,7 +435,7 @@ func (s *storing) call(name string, args []*node, p place) several {
 		}
 		one := 0
 		for i, a := range args[min(1, len(args)):] {
-			s.one(a)
+			s.in(s.ops, s.ops, 0, func() { s.one(a) })
 			if i < 2 || a.kind == nMissing {
 				continue
 			}
@@ -329,23 +452,28 @@ func (s *storing) call(name string, args []*node, p place) several {
 	case "ROW", "COLUMN":
 		out := single
 		for _, a := range args {
-			if s.kind(a, place{taken: true}) != single {
+			k := s.kind(a, place{taken: true})
+			if a.kind == nCall && strings.EqualFold(a.str, "INDIRECT") {
+				k = ranged // ROW(INDIRECT("1:9")) counts
+			}
+			if k != single {
 				out = listed
-				s.dynamic = s.dynamic || !p.array
+				s.narrowed = s.narrowed || s.within > 0 && !s.ops
+				s.dynamic = s.dynamic || !p.array && !p.at
 			}
 		}
 		return out
 	case "N", "T":
 		for _, a := range args {
 			if s.kind(a, place{taken: true}) == listed && (!p.array || a.kind == nArray) {
-				s.dynamic = true
+				s.wants(a)
 			}
 		}
 		return single
 	case "TYPE":
 		for _, a := range args {
 			if s.kind(a, place{taken: true}) != single && !given(a) && a.kind != nUnion {
-				s.dynamic = true
+				s.wants(a)
 			}
 		}
 		return single
@@ -354,15 +482,18 @@ func (s *storing) call(name string, args []*node, p place) several {
 		for i, a := range args {
 			if i == 3 { // given back whole where nothing is found
 				k := s.kind(a, place{taken: true})
-				s.dynamic = s.dynamic || k == listed
+				if k == listed {
+					s.wants(a)
+				}
 				out = max(out, k)
 				continue
 			}
 			if i != 1 && i != 2 {
-				s.one(a)
+				s.in(false, false, 0, func() { s.one(a) })
 				continue
 			}
-			k := s.kind(a, place{array: true, taken: true})
+			var k several
+			s.in(true, true, 1, func() { k = s.kind(a, place{array: true, taken: true}) })
 			if r, ok := refArg(a); i == 2 && (!ok || r.Area.Rows() > 1 && r.Area.Cols() > 1) {
 				out = max(out, k)
 			}
@@ -373,23 +504,28 @@ func (s *storing) call(name string, args []*node, p place) several {
 		for i, a := range args {
 			switch i {
 			case 1:
-				s.kind(a, place{taken: true})
+				s.in(s.ops, false, 1, func() { s.kind(a, place{taken: true}) })
 			case 2: // several columns
-				if s.kind(a, place{taken: true}) != single {
-					out = listed
-					s.dynamic = s.dynamic || !p.array
+				if k := s.kind(a, place{taken: true}); k != single {
+					s.narrow(a, k)
+					if out = listed; !p.array {
+						s.wants(a)
+					}
 				}
 			default:
-				s.one(a)
+				s.in(false, false, 0, func() { s.one(a) })
 			}
 		}
 		return out
 	case "TRANSPOSE":
 		// It was for array formulas alone.
 		for _, a := range args {
-			if s.kind(a, place{array: true, taken: true}) != single && !given(a) {
-				s.dynamic = true
-			}
+			s.in(false, false, 1, func() {
+				if k := s.kind(a, place{array: true, taken: p.kept || !isSingle(a)}); k != single && !given(a) {
+					s.narrow(a, k)
+					s.wants(a)
+				}
+			})
 		}
 		return listed
 	case "ISREF":
@@ -413,21 +549,25 @@ func (s *storing) call(name string, args []*node, p place) several {
 		switch {
 		case oneAsked[name] && strings.HasPrefix(name, "TEXT") && isCriterion(name, i), i > 0 && (name == "CHOOSEROWS" || name == "CHOOSECOLS"):
 			// Several delimiters or columns are taken as they are written out.
-			if s.kind(a, place{taken: true}) != single && !given(a) {
-				s.dynamic = true
+			if k := s.kind(a, place{taken: true}); k != single && !given(a) {
+				s.wants(a)
+				s.in(false, false, 1, func() { s.narrow(a, ranged) })
 			}
 		case k == aArr:
-			s.kind(a, place{array: true, taken: true})
+			s.in(true, true, 1, func() { s.kind(a, place{array: true, taken: true}) })
 		case k == aRef:
-			if s.kind(a, place{taken: true}) == listed && cells[name] {
-				s.dynamic = true
-			}
+			s.in(s.ops, false, 1, func() {
+				if s.kind(a, place{taken: true}) == listed && cells[name] {
+					s.wants(a)
+				}
+			})
 		case analysis[name]:
 			if s.kind(a, place{taken: true}) == listed {
-				s.dynamic, out = true, listed
+				s.wants(a)
+				out = listed
 			}
 		default:
-			out = max(out, s.one(a))
+			s.in(s.fns, s.fns, 0, func() { out = max(out, s.one(a)) })
 		}
 	}
 	if arrays[name] {
@@ -439,6 +579,13 @@ func (s *storing) call(name string, args []*node, p place) several {
 // oneAsked are the functions whose criteria are one value each.
 var oneAsked = map[string]bool{"COUNTIF": true, "SUMIF": true, "AVERAGEIF": true, "COUNTIFS": true, "SUMIFS": true,
 	"AVERAGEIFS": true, "MAXIFS": true, "MINIFS": true, "TEXTBEFORE": true, "TEXTAFTER": true, "TEXTSPLIT": true}
+
+// isSingle tells whether a part of a formula is one behind an @.
+func isSingle(n *node) bool { return n.kind == nCall && strings.EqualFold(bareName(n.str), "SINGLE") }
+
+// isRow tells whether a part is ROW or COLUMN, which give a plain formula one
+// value whatever takes it.
+func isRow(n *node) bool { return n.kind == nCall && (n.str == "ROW" || n.str == "COLUMN") }
 
 // given tells whether a part of a formula is an array whatever stands around
 // it: one written out, or what a function that gives arrays gives.
@@ -458,9 +605,10 @@ func (s *storing) index(args []*node) several {
 	if len(args) == 0 {
 		return single
 	}
-	of := s.kind(args[0], place{array: true, taken: true})
+	of := single
+	s.in(true, true, 1, func() { of = s.kind(args[0], place{array: true, taken: true}) })
 	for _, a := range args[1:] {
-		s.one(a)
+		s.in(false, false, 0, func() { s.one(a) })
 	}
 	if of == single {
 		return single

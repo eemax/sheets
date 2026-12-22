@@ -8,10 +8,11 @@ import (
 )
 
 // beyond lists what a formula reads that is not written in it as such: the
-// cells on each sheet of a reference across several (Jan:Mar!B2), and those
-// a range given too short stretches to (SUMIF(A1:A9,1,B1) adds up B1:B9).
+// cells on each sheet of a reference across several (Jan:Mar!B2), those of a
+// range with an end worked out (A1:INDEX(C:C,9)), and those a range given too short stretches to (SUMIF(A1:A9,1,B1) adds up B1:B9).
 // loose is true when that is more than it can read: where the range that
-// stretches is worked out (INDEX, IF), it starts somewhere in the cells named.
+// stretches is worked out (INDEX, IF), it starts somewhere in the cells named, and
+// a range with an end worked out ends there.
 func (rs *resolver) beyond(sheet string, row, col int, d formula.Deps, depth int) (out []formula.Ref, loose, ok bool) {
 	for _, sp := range d.Spans {
 		first, last := rs.sheetAt(sp.First), rs.sheetAt(sp.Last)
@@ -22,10 +23,28 @@ func (rs *resolver) beyond(sheet string, row, col int, d formula.Deps, depth int
 			out = append(out, formula.Ref{Sheet: rs.sheets[i], Range: sp.Range})
 		}
 	}
-	for _, s := range d.Stretches {
-		arg := func(a formula.Arg) ([]formula.Ref, bool) {
-			return rs.ranges(sheet, row, col, formula.Deps{Refs: a.Refs, Names: a.Names, Scoped: a.Scoped}, depth+1)
+	arg := func(a formula.Arg) ([]formula.Ref, bool) {
+		return rs.ranges(sheet, row, col, formula.Deps{Refs: a.Refs, Names: a.Names, Scoped: a.Scoped}, depth+1)
+	}
+	for _, j := range d.Joins {
+		// A1:INDEX(C:C,9) lies within what holds all its ends may refer to.
+		refs, ok := arg(j.Arg)
+		if !ok {
+			return nil, false, false
 		}
+		loose = loose || !j.Exact
+		boxes := map[string]int{} // by lower-cased sheet: the place in out
+		for _, r := range refs {
+			k := strings.ToLower(r.Sheet)
+			if i, ok := boxes[k]; ok {
+				out[i].Range = out[i].Range.Union(r.Range)
+				continue
+			}
+			boxes[k] = len(out)
+			out = append(out, r)
+		}
+	}
+	for _, s := range d.Stretches {
 		like, ok1 := arg(s.Like)
 		read, ok2 := arg(s.Read)
 		if !ok1 || !ok2 {

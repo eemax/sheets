@@ -3609,7 +3609,7 @@ func (r *report) cell(sa *grid.Sheet, ra, ca int, sb *grid.Sheet, rb, cb int) {
 		return
 	case fa != fb && (fa || fb) && !(ka && kb):
 		// A formula added or removed.
-		c := changedCell{Cell: here, Was: was, Kind: "formula", Before: repr(x, va), After: repr(y, vb)}
+		c := changedCell{Cell: here, Was: was, Kind: "formula", Before: repr(x, va, A.wb, sa, ra, ca), After: repr(y, vb, B.wb, sb, rb, cb)}
 		if fa {
 			c.Before = "=" + r.formulaAt(sa.Name, ra, ca, x.Formula)
 		}
@@ -3710,9 +3710,9 @@ func calcValue(wb *grid.Workbook, stored *grid.Cell, calc grid.Cell) valueOf {
 }
 
 // repr shows a cell: its formula, or its value.
-func repr(c *grid.Cell, v valueOf) string {
-	if c != nil && c.Formula != "" {
-		return "=" + c.Formula
+func repr(x *grid.Cell, v valueOf, wb *grid.Workbook, s *grid.Sheet, row, col int) string {
+	if x != nil && x.Formula != "" {
+		return "=" + engine.Shown(wb, s, row, col)
 	}
 	return v.text
 }

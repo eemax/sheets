@@ -574,7 +574,10 @@ func init() {
 				return errv(ErrValue)
 			}
 		}
-		arrs, full := c.sideBySide(a)
+		arrs, full, ok := c.sideBySide(a)
+		if !ok {
+			return c.unfollowed()
+		}
 		for i := range arrs {
 			if arrs[i] == nil || arrs[i].height() != arrs[0].height() || arrs[i].Rows != arrs[0].Rows || arrs[i].Cols != arrs[0].Cols {
 				return errv(ErrValue)
@@ -600,10 +603,13 @@ func init() {
 					p.Num *= x.Num
 				}
 			}
+			if isSpan(p) || spanned && p.Kind != Number {
+				return c.unfollowed()
+			}
 			whole = whole && p.Num == math.Trunc(p.Num)
 			if full != 0 && k >= len(arrs[0].V)-arrs[0].Cols && p.Num != 0 {
 				// The last row, a million times over.
-				if spanned && isSpan(p) || !whole {
+				if !whole {
 					return c.unfollowed()
 				}
 				p.Num *= float64(full - arrs[0].Rows + 1)
@@ -1196,15 +1202,19 @@ func (c *ctx) blankCell(v Value) bool {
 // twoArrays reads the arrays of a function of pairs, of the same length. A
 // whole column's tail without a number in both is no pair.
 func (c *ctx) twoArrays(a []Value) (x, y *Arr, bad *Value) {
-	arrs, full := c.sideBySide(a[:2])
+	arrs, full, ok := c.sideBySide(a[:2])
+	if !ok {
+		e := c.unfollowed()
+		return nil, nil, &e
+	}
 	if x, y = arrs[0], arrs[1]; y == nil || x.height()*x.Cols != y.height()*y.Cols {
 		e := errv(ErrNA)
 		return nil, nil, &e
 	}
-	if full == 0 {
+	if full == 0 && x.Full == 0 && y.Full == 0 {
 		return x, y, nil
 	}
-	if x.Rows != y.Rows || x.tailHas(isSpan) || y.tailHas(isSpan) || x.tailHas(isNumber) && y.tailHas(isNumber) {
+	if full == 0 || x.Rows != y.Rows || x.tailHas(isSpan) || y.tailHas(isSpan) || x.tailHas(isNumber) && y.tailHas(isNumber) {
 		e := c.unfollowed()
 		return nil, nil, &e
 	}

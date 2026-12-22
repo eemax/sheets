@@ -35,6 +35,7 @@ const stampNow = "v2 "
 // stamp is a stamp that matches its file.
 type stamp struct {
 	unsure string // the results it does not vouch for, as unsureText writes them
+	early  bool   // one of the first ("v1 ")
 }
 
 // unsureRef is one range of unsureText: Sheet1!C4:C200, 'My data'!B2.
@@ -122,6 +123,28 @@ func (s *stamp) doubts(sheet string) func(row, col int) bool {
 		}
 		return false
 	}
+}
+
+// doubtHidden marks as out of date what the sheets of the first stamps got
+// wrong and vouched for: SUBTOTAL and AGGREGATE where rows are hidden, by
+// themselves or through a name. It tells whether there are any.
+func doubtHidden(wb *grid.Workbook) bool {
+	hidden := false
+	for _, s := range wb.Sheets {
+		hidden = hidden || len(s.HiddenRows) > 0
+	}
+	if !hidden {
+		return false
+	}
+	rs, any := wbResolver(wb), false
+	for _, s := range wb.Sheets {
+		s.Each(s.Used(), func(row, col int, c *grid.Cell) {
+			if c.Formula != "" && !c.Pending && rs.subtotals(&formulaAt{sheet: s.Name, row: row, col: col, text: c.Formula}) {
+				c.Pending, any = true, true
+			}
+		})
+	}
+	return any
 }
 
 var stampPlaceholder = strings.Repeat("0", 64)
@@ -231,7 +254,7 @@ func (p *pkg) stamped() *stamp {
 	}) != want {
 		return nil
 	}
-	return &stamp{unsure: unsure}
+	return &stamp{unsure: unsure, early: early}
 }
 
 var (

@@ -1,0 +1,43 @@
+# Formulas typed with an @: where it goes without saying in a plain formula, and where it is stored.
+sheet: Data
+A1	"Item"
+B1	"Units"
+A2	"b"
+B2	3
+A3	"c"
+B3	1
+A4	"a"
+B4	2
+
+excel: set formula2 of range "H2" of s to "=SUM(IFERROR(@B2:B4,0))"
+excel: set formula2 of range "H3" of s to "=SUM(IF(@B2:B4>2,B2:B4))"
+excel: set formula2 of range "H4" of s to "=SUM(IF(TRUE,@B2:B4))"
+excel: set formula2 of range "H5" of s to "=SUM(IFNA(1,@B2:B4))"
+excel: set formula2 of range "H6" of s to "=SUM(IF(TRUE,@B2:B4)*1)"
+excel: set formula2 of range "H7" of s to "=@INDEX(A2:B4,0,2)"
+excel: set formula2 of range "H8" of s to "=SUM(@INDEX(A2:B4,0,2)*2)"
+excel: set formula2 of range "H9" of s to "=@ROW(A2:A4)"
+excel: set formula2 of range "H10" of s to "=SUMPRODUCT(IFERROR(@B2:B4,0))"
+excel: set formula2 of range "H11" of s to "=SUM(CHOOSE(1,@B2:B4))"
+excel: set formula2 of range "H12" of s to "=SUM(CHOOSE(@B2:B4,1,2,3))"
+excel: set formula2 of range "H13" of s to "=ROWS(IFERROR(@B2:B4,0))"
+excel: set formula2 of range "H14" of s to "=SUM(LARGE(B2:B4,@ROW(A1:A3)))"
+excel: set formula2 of range "H15" of s to "=IF(TRUE,@B2:B4)"
+excel: set formula2 of range "H16" of s to "=IFERROR(1,@B2:B4)"
+excel: set formula2 of range "H17" of s to "=LET(x,@B2:B4,x)"
+excel: set formula2 of range "H18" of s to "=SWITCH(1,1,@B2:B4)"
+excel: set formula2 of range "H19" of s to "=SUM(@INDEX(A2:B4,0,2))"
+excel: set formula2 of range "H20" of s to "=VLOOKUP(@A2:A4,A2:B4,2,FALSE)"
+excel: set formula2 of range "H21" of s to "=ROW(@A2:A4)"
+excel: set formula2 of range "H22" of s to "=SUM(TRANSPOSE(@B2:B4))"
+excel: set formula2 of range "H23" of s to "=SUM(@IF(TRUE,B2:B4))"
+excel: set formula2 of range "H24" of s to "=SUM(@ROW(A2:A4))"
+excel: set formula2 of range "H25" of s to "=N(@B2:B4)"
+excel: set formula2 of range "H26" of s to "=SUM(@TRANSPOSE(@B2:B4))"
+excel: set formula2 of range "H27" of s to "=IFS(TRUE,@B2:B4)"
+excel: set formula2 of range "H28" of s to "=SUM(IFS(TRUE,@B2:B4))"
+excel: set formula2 of range "H29" of s to "=SUM(LET(x,@B2:B4,x))"
+excel: set formula2 of range "H30" of s to "=SUM(IF(TRUE,@ROW(A2:A4)))"
+excel: set formula2 of range "H31" of s to "=SUM(OFFSET(@B2:B4,0,0))"
+excel: set formula2 of range "H32" of s to "=@TRANSPOSE(@B2:B4)"
+sheets: ["set","BOOK","Data!H2","=SUM(IFERROR(@B2:B4,0))","Data!H3","=SUM(IF(@B2:B4>2,B2:B4))","Data!H4","=SUM(IF(TRUE,@B2:B4))","Data!H5","=SUM(IFNA(1,@B2:B4))","Data!H6","=SUM(IF(TRUE,@B2:B4)*1)","Data!H7","=@INDEX(A2:B4,0,2)","Data!H8","=SUM(@INDEX(A2:B4,0,2)*2)","Data!H9","=@ROW(A2:A4)","Data!H10","=SUMPRODUCT(IFERROR(@B2:B4,0))","Data!H11","=SUM(CHOOSE(1,@B2:B4))","Data!H12","=SUM(CHOOSE(@B2:B4,1,2,3))","Data!H13","=ROWS(IFERROR(@B2:B4,0))","Data!H14","=SUM(LARGE(B2:B4,@ROW(A1:A3)))","Data!H15","=IF(TRUE,@B2:B4)","Data!H16","=IFERROR(1,@B2:B4)","Data!H17","=LET(x,@B2:B4,x)","Data!H18","=SWITCH(1,1,@B2:B4)","Data!H19","=SUM(@INDEX(A2:B4,0,2))","Data!H20","=VLOOKUP(@A2:A4,A2:B4,2,FALSE)","Data!H21","=ROW(@A2:A4)","Data!H22","=SUM(TRANSPOSE(@B2:B4))","Data!H23","=SUM(@IF(TRUE,B2:B4))","Data!H24","=SUM(@ROW(A2:A4))","Data!H25","=N(@B2:B4)","Data!H26","=SUM(@TRANSPOSE(@B2:B4))","Data!H27","=IFS(TRUE,@B2:B4)","Data!H28","=SUM(IFS(TRUE,@B2:B4))","Data!H29","=SUM(LET(x,@B2:B4,x))","Data!H30","=SUM(IF(TRUE,@ROW(A2:A4)))","Data!H31","=SUM(OFFSET(@B2:B4,0,0))","Data!H32","=@TRANSPOSE(@B2:B4)"]

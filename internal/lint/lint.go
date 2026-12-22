@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/eemax/sheets/internal/analyze"
+	"github.com/eemax/sheets/internal/engine"
 	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/eemax/sheets/internal/input"
@@ -293,7 +294,7 @@ func table(wb *grid.Workbook, s *grid.Sheet, reg analyze.Region) []Finding {
 	}
 
 	for _, c := range cols {
-		out = append(out, columnFormulas(s, reg, c)...)
+		out = append(out, columnFormulas(wb, s, reg, c)...)
 		out = append(out, columnValues(wb, s, reg, c)...)
 	}
 	out = append(out, totals(s, reg)...)
@@ -301,7 +302,7 @@ func table(wb *grid.Workbook, s *grid.Sheet, reg analyze.Region) []Finding {
 }
 
 // columnFormulas finds cells that break the dominant formula of a column.
-func columnFormulas(s *grid.Sheet, reg analyze.Region, c analyze.Column) []Finding {
+func columnFormulas(wb *grid.Workbook, s *grid.Sheet, reg analyze.Region, c analyze.Column) []Finding {
 	type pat struct {
 		display string
 		n       int
@@ -318,6 +319,7 @@ func columnFormulas(s *grid.Sheet, reg analyze.Region, c analyze.Column) []Findi
 		formulas++
 		key, disp := formula.Pattern(cell.Formula, r, c.Col)
 		if pats[key] == nil {
+			_, disp = formula.Pattern(engine.Shown(wb, s, r, c.Col), r, c.Col)
 			pats[key] = &pat{display: disp, text: cell.Formula, row: r}
 		}
 		pats[key].n++
@@ -363,7 +365,7 @@ func columnFormulas(s *grid.Sheet, reg analyze.Region, c analyze.Column) []Findi
 		}
 		if key, _ := formula.Pattern(cell.Formula, r, c.Col); key != domKey {
 			out = append(out, Finding{Rule: "inconsistent-formula", Severity: Warning, Sheet: s.Name, Cells: []string{ref(r, c.Col)}, row: r, col: c.Col,
-				Message: fmt.Sprintf("=%s breaks the column pattern =%s", cell.Formula, dom.display)})
+				Message: fmt.Sprintf("=%s breaks the column pattern =%s", engine.Shown(wb, s, r, c.Col), dom.display)})
 		}
 	}
 	// Formulas missing from a few rows; a column computing for some rows

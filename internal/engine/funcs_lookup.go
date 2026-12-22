@@ -104,6 +104,18 @@ func (c *ctx) approxIndex(vals []Value, n int, x Value) int {
 	return found
 }
 
+// approxOver is approxIndex over the first column of v. The search looks at the
+// middle of all the values, and whether Excel counts the blanks past the last
+// cell filled of a whole column was not asked: a list in order gives one
+// answer, and one out of order is unknown where it hangs on that.
+func (c *ctx) approxOver(v Value, vals []Value, n int, x Value) int {
+	i := c.approxIndex(vals, n, x)
+	if c.wholeRef(v) && i != c.approxIndex(append(vals[:len(vals):len(vals)], Value{}), v.Ref.Areas[0].Rows(), x) {
+		c.fail(unsupported("it searches a whole column that is not in order; a range with an end is computed"))
+	}
+	return i
+}
+
 // matchDown is MATCH's search with -1: from the first value on, it stops at
 // the first equal one or before the first smaller one, whatever follows.
 // MATCH(5,{9,7,5,5,3,1},-1) is 3, MATCH(5,{9,3,7,5},-1) is 1.
@@ -132,7 +144,7 @@ func (c *ctx) matchDown(vals []Value, x Value) int {
 // two-dimensional one.
 func (c *ctx) lineOf(v Value) (vals []Value, n int, ok bool) {
 	a := c.toArr(v)
-	if a.Rows != 1 && a.Cols != 1 || a.Full != 0 && a.Cols != 1 {
+	if rows, cols := shapeOf(v); rows != 1 && cols != 1 {
 		return nil, 0, false
 	}
 	return a.V, max(len(a.V), a.Full), true
@@ -175,7 +187,7 @@ func init() {
 			}
 			return errv(ErrNA)
 		case typ > 0:
-			if i := c.approxIndex(vals, n, x); i >= 0 {
+			if i := c.approxOver(a[1], vals, n, x); i >= 0 {
 				return num(float64(i + 1))
 			}
 		default:
@@ -239,7 +251,7 @@ func init() {
 			}
 			pos := -1
 			if approx {
-				pos = min(c.approxIndex(key, length, x), len(key)-1)
+				pos = min(c.approxOver(a[1], key, length, x), len(key)-1)
 			} else {
 				for i, v := range key {
 					if lookupEq(x, v, true) {
@@ -294,7 +306,7 @@ func init() {
 				return c.unfollowed()
 			}
 			tail = r.Full != 0
-		} else if look.Cols > look.height() {
+		} else if r, cols := shapeOf(a[1]); cols > r {
 			// The array form: search the first row, return from the last.
 			for j := 0; j < look.Cols; j++ {
 				key = append(key, look.At(0, j))
@@ -310,7 +322,7 @@ func init() {
 		if n = max(n, len(key)); look.Full == 0 {
 			n = len(key)
 		}
-		i := c.approxIndex(key, n, x)
+		i := c.approxOver(a[1], key, n, x)
 		if i < 0 {
 			return errv(ErrNA)
 		}
@@ -399,7 +411,7 @@ func init() {
 		// A relative row or column of R1C1 counts from the formula's cell,
 		// so it may be 0 or less: ADDRESS(-1,2,3,FALSE) is "R[-1]C2".
 		relRow, relCol := !a1 && absNum >= 3, !a1 && (absNum == 2 || absNum == 4)
-		if r < 1 && !relRow || col < 1 && !relCol || r > grid.MaxRows || col > grid.MaxCols || r <= -grid.MaxRows || col <= -grid.MaxCols {
+		if r < 1 && !relRow || col < 1 && !relCol || r > float64(maxRows) || col > grid.MaxCols || r <= -float64(maxRows) || col <= -grid.MaxCols {
 			return errv(ErrValue)
 		}
 		ri, ci := int(whole(r)), int(whole(col))
@@ -472,7 +484,7 @@ func init() {
 		// (columns as well, though it has fewer): SEQUENCE(1E+10) and
 		// SEQUENCE(-0.5) are #VALUE!. Below 1 there is nothing: #CALC!.
 		r, cols = whole(r), whole(cols)
-		if r < 0 || cols < 0 || r >= grid.MaxRows+1 || cols >= grid.MaxRows+1 {
+		if r < 0 || cols < 0 || r >= float64(maxRows)+1 || cols >= float64(maxRows)+1 {
 			return errv(ErrValue)
 		}
 		ri, ci := int(r), int(cols)
@@ -502,13 +514,6 @@ func init() {
 		// so is each error, and a number to its last bit. Texts are the same
 		// as = finds them.
 		items, n := slices(x, byCol)
-		if v := a[0]; v.Kind == Ref && !byCol && len(v.Ref.Areas) == 1 {
-			// The rest of a whole column is blank, one more value, which is
-			// there more than once: ROWS(UNIQUE(A:A)) counts it.
-			for i := x.Rows; i < min(v.Ref.Areas[0].Rows(), x.Rows+2); i++ {
-				items = append(items, make([]Value, n))
-			}
-		}
 		maybe := map[string]string{}
 		keyOf := func(vs []Value) string {
 			var b, m strings.Builder
@@ -606,7 +611,16 @@ func init() {
 			}
 			keys = append(keys, key)
 		}
-		return c.sorted(items, n, byCol, keys)
+		v := c.sorted(items, n, byCol, keys)
+		if x.Full != 0 && v.Kind != Error {
+			// The blank rows past the last one filled stay at the end.
+			filled := func(y Value) bool { return y.Kind != Empty }
+			if byCol || x.tailHas(filled) || v.Arr.tailHas(filled) {
+				return c.unfollowed()
+			}
+			return arrOf(tailed(v.Arr, x.Full))
+		}
+		return v
 	}})
 	reg("SORTBY", &fnSpec{min: 2, max: -1, args: []argKind{aArr, aArr}, f: func(c *ctx, a []Value) Value {
 		x := c.toArr(a[0])
@@ -648,7 +662,10 @@ func init() {
 		if a[1].Kind == Error {
 			return a[1]
 		}
-		both, full := c.sideBySide(a[:2])
+		both, full, ok := c.sideBySide(a[:2])
+		if !ok {
+			return c.unfollowed()
+		}
 		x, inc := both[0], both[1]
 		if full != 0 && inc.Cols != 1 {
 			return c.unfollowed()
@@ -656,8 +673,8 @@ func init() {
 		// A column of tests keeps rows; a row of tests keeps columns.
 		var byCol bool
 		switch {
-		case inc.Cols == 1 && inc.Rows == x.Rows:
-		case inc.Rows == 1 && inc.Cols == x.Cols:
+		case inc.Cols == 1 && inc.height() == x.height():
+		case inc.height() == 1 && inc.Cols == x.Cols:
 			byCol = true
 		default:
 			return errv(ErrValue)
@@ -665,11 +682,11 @@ func init() {
 		items, n := slices(x, byCol)
 		var keep [][]Value
 		for i, it := range items {
-			v := inc.V[i]
+			v := c.noSpan(inc.V[i])
 			if v.Kind == Error {
 				return v
 			}
-			b, err := toBool(c.noSpan(v))
+			b, err := toBool(v)
 			if err != nil {
 				return *err
 			}
@@ -686,7 +703,11 @@ func init() {
 			}
 			return errv(ErrCalc)
 		}
-		return arrOf(unslices(keep, n, byCol))
+		out := unslices(keep, n, byCol)
+		if byCol && x.Full != 0 {
+			out = tailed(out, x.Full)
+		}
+		return arrOf(out)
 	}})
 	takeDrop := func(take bool) *fnSpec {
 		return &fnSpec{min: 2, max: 3, args: []argKind{aArr, aVal, aVal}, f: func(c *ctx, a []Value) Value {
@@ -1088,7 +1109,7 @@ func indexFn(c *ctx, a []Value) Value {
 		return Value{Kind: Ref, Ref: &RefV{Sheet: v.Ref.Sheet, Areas: []Area{out}}}
 	}
 	x := c.toArr(v)
-	along := hasRow && !hasCol && x.Rows == 1
+	along := hasRow && !hasCol && x.height() == 1
 	if along {
 		r, col = 1, r
 	} else if !hasCol && x.Cols == 1 {
@@ -1244,7 +1265,7 @@ func xlookup(c *ctx, a []Value) Value {
 		return a[2]
 	}
 	look := c.toArr(a[1])
-	if look.Rows != 1 && look.Cols != 1 {
+	if look.height() != 1 && look.Cols != 1 {
 		return errv(ErrValue)
 	}
 	// The two must be as long as each other: XLOOKUP(20,G1:G8,A1:A7) is
@@ -1411,14 +1432,14 @@ func (c *ctx) r1c1(text string) Value {
 		return n, s[k:], err == nil && n >= 1 && n <= limit
 	}
 	parse := func(s string) (Area, bool) {
-		a := Area{1, 1, grid.MaxRows, grid.MaxCols}
+		a := Area{1, 1, maxRows, grid.MaxCols}
 		s = strings.ToUpper(s)
 		if s == "" {
 			return a, false
 		}
 		ok := true
 		if s[0] == 'R' {
-			if a.R1, s, ok = part(s[1:], c.row, grid.MaxRows); !ok {
+			if a.R1, s, ok = part(s[1:], c.row, maxRows); !ok {
 				return a, false
 			}
 			a.R2 = a.R1
@@ -1429,7 +1450,7 @@ func (c *ctx) r1c1(text string) Value {
 			}
 			a.C2 = a.C1
 		}
-		return a, s == "" && a != Area{1, 1, grid.MaxRows, grid.MaxCols}
+		return a, s == "" && a != Area{1, 1, maxRows, grid.MaxCols}
 	}
 	from, to, two := strings.Cut(ref, ":")
 	a, ok := parse(from)
@@ -1494,7 +1515,7 @@ func offset(a []Value) Value {
 	} else if w == 0 {
 		c1, c2 = c2, c1
 	}
-	if r1 < 1 || c1 < 1 || r2 > grid.MaxRows || c2 > grid.MaxCols {
+	if r1 < 1 || c1 < 1 || r2 > maxRows || c2 > grid.MaxCols {
 		return errv(ErrRef)
 	}
 	return Value{Kind: Ref, Ref: &RefV{Sheet: a[0].Ref.Sheet, Areas: []Area{{r1, c1, r2, c2}}}}
@@ -1516,7 +1537,9 @@ func (c *ctx) offsets(n *node) Value {
 			args[i] = c.operand(a)
 		}
 		if i > 0 && c.lifts(args[i]) {
-			args[i] = arrOf(c.toArr(args[i]))
+			if args[i] = arrOf(c.spread(args[i])); args[i].Arr.Full != 0 {
+				return c.unfollowed() // a reference for each of a million rows
+			}
 			rows, cols, several = max(rows, args[i].Arr.Rows), max(cols, args[i].Arr.Cols), true
 		}
 	}

@@ -408,3 +408,42 @@ func TestExcelFindingsAreExplained(t *testing.T) {
 		t.Logf("%s: %d lines", list, n)
 	}
 }
+
+// A plain formula that ReadsOneOf says reads its ranges whole gives what it
+// gives as a dynamic array: lint finds all that a program meant otherwise.
+func TestReadsOneOfFindsAll(t *testing.T) {
+	b, all := readExcel(t)
+	// What the text does not say: how large INDIRECT or INDEX at a computed
+	// place is. TYPE tells an array from a cell whatever is read.
+	untold := func(text string) bool {
+		return strings.Contains(text, "TYPE(") || strings.HasPrefix(text, "INDIRECT(") || strings.Contains(text, "#,") ||
+			strings.Contains(text, "INDEX(") || strings.Contains(text, "#)") ||
+			text == "SUMPRODUCT(MAX(LARGE(D!A1:A3*1,1)))" // the array LARGE takes, for one of it
+	}
+	alike, apart := 0, 0
+	for _, a := range all {
+		for i := range a.Cases {
+			text := formula.FromFile(formula.ToFile(a.Cases[i].Formula))
+			reads := ReadsOneOf(text, func(name string) (string, bool) { return b.Name(name, "") })
+			plain, array := New(b).Eval("T", 5, 30, text), New(oneArray{b}).Eval("T", 5, 30, text)
+			if unknownValue(plain) || unknownValue(array) || strings.Contains(text, "{") || untold(text) {
+				continue
+			}
+			if same := sameValue(plain, array); same && reads {
+				alike++
+			} else if !same && !reads {
+				if apart++; apart <= 60 {
+					t.Errorf("=%s: %s plain, %s as an array, and not found", text, inWords(plain), inWords(array))
+				}
+			}
+		}
+	}
+	t.Logf("%d found that give the same either way", alike)
+}
+
+// oneArray has the formula computed as a dynamic array.
+type oneArray struct{ *excelBook }
+
+func (b oneArray) ArrayAt(sheet string, row, col int) (int, int, Area, bool) {
+	return row, col, Area{row, col, row, col}, sheet == "T"
+}

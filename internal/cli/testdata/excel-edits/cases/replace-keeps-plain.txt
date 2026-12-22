@@ -1,0 +1,27 @@
+# A replace in the text of plain formulas that take the row's value of a whole column: they stay plain.
+sheet: Data
+A1	"Item"
+B1	"Units"
+A2	"b"
+B2	3
+D2	=VLOOKUP(A:A,Prices!A:B,2,FALSE)
+E2	=D2*B2
+A3	"c"
+B3	1
+D3	=VLOOKUP(A:A,Prices!A:B,2,FALSE)
+E3	=D3*B3
+A4	"a"
+B4	2
+D4	=VLOOKUP(A:A,Prices!A:B,2,FALSE)
+E4	=D4*B4
+E5	=SUM(E2:E4)
+sheet: Prices
+A1	"a"
+B1	5
+A2	"b"
+B2	7
+A3	"c"
+B3	9
+
+excel: replace (range "D2:D4" of s) what "FALSE" replacement "0" look at part formula version using formula2
+sheets: ["replace","BOOK","FALSE","0","--formulas"]
