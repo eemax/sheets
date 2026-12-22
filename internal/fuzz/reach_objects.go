@@ -2,6 +2,7 @@ package fuzz
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -18,43 +19,129 @@ func (rc *reach) follow(k string) string {
 	return k
 }
 
-// place follows an object through the edit's shifts of lines: the sheet it is
-// on and where it stands now; false when the lines it stood on were deleted.
-func (rc *reach) place(k string, o object) (string, object, bool) {
-	for _, x := range rc.xforms {
-		switch x.kind {
-		case 'r':
+// place follows an object through the edit's shifts: the sheet it is on and
+// where it stands now; none when the lines it stood on were deleted, and
+// several when a table's column cuts the cells of a rule (cover).
+func (rc *reach) place(k string, o object) (string, []object) {
+	os := []object{o}
+	for i, x := range rc.xforms {
+		if x.kind == 'r' {
 			if k == x.sheet {
 				k = x.to
 			}
-		case 'l':
-			if k != x.sheet || o.anywhere {
-				continue
+			for j := range os {
+				os[j].chain = append(os[j].chain, x)
 			}
-			lo, hi := &o.rg.R1, &o.rg.R2
-			limit := grid.MaxRows
-			if x.cols {
-				lo, hi, limit = &o.rg.C1, &o.rg.C2, grid.MaxCols
+			continue
+		}
+		var next []object
+		for _, o := range os {
+			next = append(next, rc.placeBy(k, o, i)...)
+		}
+		os = next
+	}
+	return k, os
+}
+
+// placeBy is where the edit's i-th rewrite puts an object on sheet k.
+//
+// A validation or a conditional format goes on over new lines as Excel has
+// it: one that ends at the line before them takes them in, and so does one
+// that starts at the first data row of an Excel table and stands within its
+// columns, for rows inserted there: it then begins at the first of them, and
+// its formulas read as many rows higher (unless they would read above the
+// sheet: then it stays under them). Rows a table takes in below it are taken
+// in by the rules that end at its last row, within its columns.
+func (rc *reach) placeBy(k string, o object, i int) []object {
+	x := rc.xforms[i]
+	if k != x.sheet || o.anywhere || x.kind == 'm' {
+		if x.kind == 'g' {
+			x.loose = o.anywhere
+		}
+		o.chain = append(o.chain[:len(o.chain):len(o.chain)], x)
+		return []object{o}
+	}
+	was := o
+	o.chain = append(o.chain[:len(o.chain):len(o.chain)], x)
+	switch x.kind {
+	case 'g':
+		if o.cover && o.rg.R2 == x.at && o.rg.C1 >= x.c1 && o.rg.C2 <= x.c2 {
+			o.rg.R2 += x.n
+		}
+		return []object{o}
+	case 'b':
+		if o.rg.R2 < x.r1 || o.rg.R1 > x.r2 || o.rg.C2 < x.at-1 {
+			return []object{o}
+		}
+		if o.cover && o.rg.C2 >= x.at && (o.rg.R1 < x.r1 || o.rg.R2 > x.r2) {
+			// Cut into what moves and what stays.
+			var out []object
+			for _, part := range without(o.rg, grid.Range{R1: x.r1, C1: 1, R2: x.r2, C2: grid.MaxCols}) {
+				p := o
+				p.rg = part
+				out = append(out, p)
 			}
-			if o.cell {
-				q, ok := shiftLine(*lo, x.at, x.end, x.n)
-				if !ok {
-					return k, o, false
-				}
-				*lo, *hi = q, q
-				continue
-			}
-			a, b, ok := shiftSpan(*lo, *hi, x.at, x.end, x.n)
-			if !ok {
-				return k, o, false
-			}
-			if o.relative && x.n == 0 && x.at <= *lo && *lo <= x.end {
-				o.skipRefs = true
-			}
-			*lo, *hi = a, min(b, limit)
+			in := was
+			in.rg.R1, in.rg.R2 = max(o.rg.R1, x.r1), min(o.rg.R2, x.r2)
+			return append(out, rc.placeBy(k, in, i)...)
+		}
+		if o.rg.R1 < x.r1 || o.rg.R2 > x.r2 {
+			return []object{o} // it reaches over other rows: it stays
 		}
 	}
-	return k, o, true
+	cols := x.cols || x.kind == 'b'
+	lo, hi := &o.rg.R1, &o.rg.R2
+	limit := grid.MaxRows
+	if cols {
+		lo, hi, limit = &o.rg.C1, &o.rg.C2, grid.MaxCols
+	}
+	if o.cell {
+		q, ok := shiftLine(*lo, x.at, x.end, x.n)
+		if !ok {
+			return nil
+		}
+		*lo, *hi = q, q
+		return []object{o}
+	}
+	a, b, ok := shiftSpan(*lo, *hi, x.at, x.end, x.n)
+	if !ok {
+		return nil
+	}
+	if o.relative && x.n == 0 && x.at <= *lo && *lo <= x.end {
+		o.skipRefs = true
+	}
+	lifted := false
+	if o.cover && x.n > 0 {
+		switch {
+		case *hi == x.at-1:
+			b += x.n
+		case x.top && *lo == x.at && o.rg.C1 >= x.c1 && o.rg.C2 <= x.c2 && !readsAbove(o, k, x.n):
+			a -= x.n
+			lifted = true
+		}
+	}
+	*lo, *hi = a, min(b, limit)
+	if lifted {
+		o.chain = append(o.chain, xform{kind: 'u', n: x.n})
+	}
+	return []object{o}
+}
+
+// readsAbove tells whether what an object reads, moved n rows up, would be
+// above the sheet.
+func readsAbove(o object, home string, n int) bool {
+	for _, r := range refsOf(o.refs) {
+		if r.sheet == "" {
+			r.sheet = home
+		}
+		for _, x := range o.chain {
+			r = x.apply(r)
+		}
+		if !r.bad && (!r.a.rAbs && r.a.r <= n || r.rng && !r.b.rAbs && r.b.r <= n) {
+			return true
+		}
+	}
+	return false
 }
 
 // hits tells whether the cells an edit reaches (not the lines it inserts) lie
@@ -70,11 +157,11 @@ func (rc *reach) hits(k string, rg grid.Range) bool {
 
 // sameRefs tells whether what an object read before reads, after the edit's
 // shifts, what it does now (see shifted).
-func (rc *reach) sameRefs(before, after, home, now string, display func(string) string) (string, bool) {
-	if before == "" && after == "" {
+func (rc *reach) sameRefs(o object, after, home, now string, display func(string) string) (string, bool) {
+	if o.refs == "" && after == "" {
 		return "", true
 	}
-	return rc.shifted(before, after, home, now, display)
+	return rc.shiftedBy(o.chain, o.refs, after, home, now, display)
 }
 
 // judgeObjects judges the objects of the workbook before the edit (by sheet,
@@ -98,17 +185,19 @@ func (rc *reach) judgeObjects(before, after map[string][]object, exists func(k s
 	sort.Strings(keys)
 	for _, k0 := range keys {
 		for _, o := range before[k0] {
-			k, p, ok := rc.place(k0, o)
-			switch {
-			case !ok, rc.copies[k], !exists(k):
-				continue
-			case o.vanishes && p.rg.R1 == p.rg.R2 && p.rg.C1 == p.rg.C2 && !(o.rg.R1 == o.rg.R2 && o.rg.C1 == o.rg.C2):
-				continue // cut to one cell: it goes (Excel keeps no merge of one cell)
-			case o.free && rc.hits(k, p.rg):
-				reached[k] = append(reached[k], p.rg)
-				continue // the edit reaches it: it may change it
+			k, ps := rc.place(k0, o)
+			for _, p := range ps {
+				switch {
+				case rc.copies[k], !exists(k):
+					continue
+				case o.vanishes && p.rg.R1 == p.rg.R2 && p.rg.C1 == p.rg.C2 && !(o.rg.R1 == o.rg.R2 && o.rg.C1 == o.rg.C2):
+					continue // cut to one cell: it goes (Excel keeps no merge of one cell)
+				case o.free && rc.hits(k, p.rg):
+					reached[k] = append(reached[k], p.rg)
+					continue // the edit reaches it: it may change it
+				}
+				expected[k] = append(expected[k], want{k0, p})
 			}
-			expected[k] = append(expected[k], want{k0, p})
 		}
 	}
 	var ks []string
@@ -164,7 +253,7 @@ func (rc *reach) judgeObjects(before, after map[string][]object, exists func(k s
 				if a.soft != w.o.soft && !rc.hits(k, grid.Range{R1: w.o.rg.R1, C1: w.o.rg.C1, R2: w.o.rg.R1, C2: w.o.rg.C2}) {
 					continue
 				}
-				if _, ok := rc.sameRefs(w.o.refs, a.refs, w.from, k, display); !ok && !w.o.skipRefs {
+				if _, ok := rc.sameRefs(w.o, a.refs, w.from, k, display); !ok && !w.o.skipRefs {
 					continue
 				}
 				used[i], found = true, true
@@ -193,7 +282,7 @@ func (rc *reach) judgeObjects(before, after map[string][]object, exists func(k s
 			}
 			gives := w.o.String()
 			if w.o.refs != "" {
-				if g, _ := rc.sameRefs(w.o.refs, w.o.refs, w.from, k, display); g != "" {
+				if g, _ := rc.sameRefs(w.o, w.o.refs, w.from, k, display); g != "" {
 					gives += " reading " + strings.ReplaceAll(g, "\n", "; ")
 				}
 			}
@@ -212,7 +301,7 @@ func (rc *reach) judgeObjects(before, after map[string][]object, exists func(k s
 					if g.o.kind != a.kind || g.o.fixed != a.fixed {
 						continue
 					}
-					if _, ok := rc.sameRefs(g.o.refs, a.refs, g.from, k, display); ok || g.o.skipRefs {
+					if _, ok := rc.sameRefs(g.o, a.refs, g.from, k, display); ok || g.o.skipRefs {
 						in = g
 						break
 					}
@@ -232,7 +321,7 @@ func (rc *reach) judgeObjects(before, after map[string][]object, exists func(k s
 				name := strings.TrimSpace(g.o.kind + " " + g.o.label)
 				reads := ""
 				if g.o.refs != "" {
-					if want, _ := rc.sameRefs(g.o.refs, g.o.refs, g.from, k, display); want != "" {
+					if want, _ := rc.sameRefs(g.o, g.o.refs, g.from, k, display); want != "" {
 						reads = " reading " + want
 					}
 				}
@@ -393,11 +482,15 @@ func (rc *reach) judgeHidden(k0 string, was []grid.Run, k string, now []grid.Run
 // visibility.
 func (rc *reach) checkObjects(now map[string]*grid.Sheet, display func(string) string) string {
 	before, after := map[string][]object{}, map[string][]object{}
+	// The tables are judged on their own (checkTables).
+	rest := func(s *grid.Sheet) []object {
+		return slices.DeleteFunc(gridObjects(s), func(o object) bool { return o.kind == "table" })
+	}
 	for k, s := range rc.sheets {
-		before[k] = gridObjects(s)
+		before[k] = rest(s)
 	}
 	for k, s := range now {
-		after[k] = gridObjects(s)
+		after[k] = rest(s)
 	}
 	exists := func(k string) bool { return now[k] != nil }
 	if msg := rc.judgeObjects(before, after, exists, display); msg != "" {
@@ -517,7 +610,11 @@ func (rc *reach) checkFile(after *grid.Workbook, before, afterObjs *fileObjects,
 	if msg := rc.judgePanes(before.panes, afterObjs.panes, exists, display); msg != "" {
 		return msg
 	}
-	// The look of each cell outside the reach, where it stands now.
+	// The look of each cell outside the reach, where it stands now, when the
+	// model of the styles does not judge every cell's (looks.go).
+	if rc.styled {
+		order = nil
+	}
 	for _, k := range order {
 		var ps [][2]int
 		for p := range rc.at[k] {

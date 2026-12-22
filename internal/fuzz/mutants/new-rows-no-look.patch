@@ -1,0 +1,29 @@
+The rows an edit makes (inserted, appended to a table) take the look of the
+row above them (number format, font, fill, the borders both neighbours
+have). Taken out in both editors, so that they agree: lookRows returns at once, and the
+streaming editor's between hands such rows to it, and it gives them no look.
+
+--- a/internal/xlsx/looks_full.go
++++ b/internal/xlsx/looks_full.go
+@@ -141,6 +141,9 @@ func (e *Editor) styleAt(sheet string, row, col int) (int, error) {
+ // lookRows gives rows at..at+n-1, over columns c1..c2 (all, when c2 is 0),
+ // the look of row src, between it and the row below them.
+ func (e *Editor) lookRows(sheet string, src, at, n, c1, c2 int) error {
++	if n > 0 {
++		return nil
++	}
+ 	whole := c2 == 0
+ 	own := newLine{}
+ 	last := e.lastRow(sheet)
+--- a/internal/xlsx/looks_stream.go
++++ b/internal/xlsx/looks_stream.go
+@@ -43,6 +43,9 @@ func (s *StreamEditor) setSpec(sheet string, row int, sp *rowSpec) {
+ // it is now: up's, with the borders both have. false when the full editor
+ // has to work it out.
+ func (s *StreamEditor) between(sheet string, up, down int) (*rowSpec, bool) {
++	if up > 0 {
++		return nil, false
++	}
+ 	out := &rowSpec{}
+ 	if up >= 1 {
+ 		if sp := s.spec(sheet, up); sp != nil {
