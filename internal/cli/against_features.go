@@ -13,8 +13,9 @@ import (
 // What check --against calls a feature lost. A feature of the old version
 // is kept when the new one has one of its kind and its identity: a
 // validation or conditional format with the same type and formula, a chart
-// of the same type at the same place or on the same data, a shape or picture
-// in the same place or by the same name, a name or table by its name. Never
+// of the same type at the same place or on the same data, perhaps grown at its
+// end, a shape or picture in the same place or by the same name (pairDrawn), a
+// name or table by its name. Never
 // one of its kind alone: another validation, another chart on the sheet is
 // no reason to say nothing of the one that is gone. Where a feature was is
 // where the rows and columns added and removed since put it. A validation
@@ -217,37 +218,6 @@ func compareFeaturesAcross(before, after []xlsx.Feature, renamed, tables map[str
 		}
 		return sheet, placeKey(strings.Join(out, " "))
 	}
-	moved := func(f xlsx.Feature, home string) string {
-		_, p := movedTo(f, home)
-		return p
-	}
-	seriesMoved := func(f xlsx.Feature, home string) []string {
-		out := make([]string, len(f.Series))
-		for i, s := range f.Series {
-			if m := shift(home, s); !strings.Contains(m, "#REF!") {
-				out[i] = refKey(m)
-			}
-		}
-		return out
-	}
-	// samePlace: the feature is where the lines added and removed put it (where
-	// it was, when none were).
-	samePlace := func(f, g xlsx.Feature, home string) bool {
-		p := moved(f, home)
-		return p != "" && p == placeKey(g.Where)
-	}
-	sameSeries := func(f, g xlsx.Feature, home string) bool {
-		if len(f.Series) == 0 || len(f.Series) != len(g.Series) {
-			return false
-		}
-		then := seriesMoved(f, home)
-		for i, s := range g.Series {
-			if refKey(f.Series[i]) != refKey(s) && then[i] != refKey(s) {
-				return false
-			}
-		}
-		return true
-	}
 	// A feature of the new version is found by a key of what it must have
 	// in common with the old one (its kind, sheet, type, rule and, on the
 	// first pass, place), so each old feature costs one lookup, not a scan
@@ -308,7 +278,7 @@ func compareFeaturesAcross(before, after []xlsx.Feature, renamed, tables map[str
 	ruled := func(k xlsx.Feature) bool { return k.Kind == xlsx.FeatureValidation || k.Kind == xlsx.FeatureCond }
 	// afterKey is the key of a feature of the new version.
 	afterKey := func(g xlsx.Feature, pass int) string {
-		if pass < 2 && !ruled(g) || pass == 3 && ruled(g) {
+		if drawn(g) || pass < 2 && !ruled(g) || pass == 3 && ruled(g) {
 			return "" // only rules are told by the cells they read, and an edit stays where it was
 		}
 		sheet, strict := strings.ToLower(g.Sheet), pass < 2
@@ -333,19 +303,13 @@ func compareFeaturesAcross(before, after []xlsx.Feature, renamed, tables map[str
 				k += "\x00" + placeKey(g.Where)
 			}
 			return k
-		case g.Kind == xlsx.FeatureChart:
-			return head + sheet + "\x00" + typeKey(g.Type)
 		}
-		if pass == 0 {
-			return head + sheet + "\x00" + placeKey(g.Where)
-		}
-		return head + sheet + "\x00" + strings.ToLower(g.What)
+		return ""
 	}
-	// beforeKey is the key an old feature looks for, and what else must hold
-	// of the one it finds (nil: nothing).
-	beforeKey := func(f xlsx.Feature, home string, pass int) (string, func(xlsx.Feature) bool, bool) {
-		if pass < 2 && !ruled(f) || pass == 3 && ruled(f) {
-			return "", nil, false
+	// beforeKey is the key an old feature looks for.
+	beforeKey := func(f xlsx.Feature, home string, pass int) (string, bool) {
+		if drawn(f) || pass < 2 && !ruled(f) || pass == 3 && ruled(f) {
+			return "", false
 		}
 		sheet, strict := strings.ToLower(home), pass < 2
 		pass %= 2
@@ -357,39 +321,28 @@ func compareFeaturesAcross(before, after []xlsx.Feature, renamed, tables map[str
 		switch {
 		case f.Kind == xlsx.FeatureName:
 			// By its name, in the scope it had.
-			return head + sheet + "\x00" + strings.ToLower(f.Where), nil, pass == 0
+			return head + sheet + "\x00" + strings.ToLower(f.Where), pass == 0
 		case f.Kind == xlsx.FeatureTable:
 			name := f.What
 			if to, ok := tables[strings.ToLower(f.What)]; ok {
 				name = to
 			}
-			return head + sheet + "\x00" + strings.ToLower(name), nil, pass == 0
+			return head + sheet + "\x00" + strings.ToLower(name), pass == 0
 		case f.Chartsheet:
 			// A chart sheet is no worksheet, so a rename of it is not
 			// followed: its chart is the one chart sheet left of its type.
 			if pass == 0 {
-				return head + sheet + "\x00" + typeKey(f.Type), nil, true
+				return head + sheet + "\x00" + typeKey(f.Type), true
 			}
-			return head + typeKey(f.Type), nil, true
+			return head + typeKey(f.Type), true
 		case f.Kind == xlsx.FeatureValidation || f.Kind == xlsx.FeatureCond:
 			if pass == 0 {
 				on, p := movedTo(f, home)
-				return head + on + "\x00" + typeKey(f.Type) + "\x00" + ruleKey(f.Rule) + reads + "\x00" + p, nil, p != ""
+				return head + on + "\x00" + typeKey(f.Type) + "\x00" + ruleKey(f.Rule) + reads + "\x00" + p, p != ""
 			}
-			return head + sheet + "\x00" + typeKey(f.Type) + "\x00" + ruleKey(f.Rule) + reads, nil, true
-		case f.Kind == xlsx.FeatureChart:
-			return head + sheet + "\x00" + typeKey(f.Type), func(g xlsx.Feature) bool {
-				if pass == 0 {
-					return samePlace(f, g, home)
-				}
-				return sameSeries(f, g, home)
-			}, true
+			return head + sheet + "\x00" + typeKey(f.Type) + "\x00" + ruleKey(f.Rule) + reads, true
 		}
-		if pass == 0 {
-			p := moved(f, home)
-			return head + sheet + "\x00" + p, nil, p != ""
-		}
-		return head + sheet + "\x00" + strings.ToLower(f.What), nil, true
+		return "", false
 	}
 	// match finds the feature of the new version an old one is (-1: none).
 	match := func(f xlsx.Feature, pass int) int {
@@ -397,7 +350,7 @@ func compareFeaturesAcross(before, after []xlsx.Feature, renamed, tables map[str
 		if !ok {
 			return -1
 		}
-		key, pred, ok := beforeKey(f, home, pass)
+		key, ok := beforeKey(f, home, pass)
 		if !ok {
 			return -1
 		}
@@ -424,7 +377,7 @@ func compareFeaturesAcross(before, after []xlsx.Feature, renamed, tables map[str
 			bk.head++
 		}
 		for _, i := range bk.idx[bk.head:] {
-			if used[i] || pred != nil && !pred(after[i]) {
+			if used[i] {
 				continue
 			}
 			used[i] = true
@@ -433,27 +386,26 @@ func compareFeaturesAcross(before, after []xlsx.Feature, renamed, tables map[str
 		return -1
 	}
 	kept := make([]bool, len(before))
+	tg := newTableGrowth(before, after, tables, nowOf, shift)
+	pairDrawn(before, after, kept, used, nowOf, shift, tg)
 	var changed []changedFeature
-	// What reads a table's columns whole grew with the table (tableGrowth):
-	// the rules after those found as they were, before one is taken for
-	// edited; the charts last.
-	grew := func(rules bool) {
-		var tg *tableGrowth
-		left := map[string][]int{}
+	// What covers rows added at its end grew (ruleGrown), and what reads a
+	// table's columns whole grew with the table (tableGrowth): the rules after
+	// those found as they were, before one is taken for edited.
+	grew := func() {
+		kind := func(f xlsx.Feature, sheet string) string {
+			return f.Kind + "\x00" + strings.ToLower(sheet) + "\x00" + typeKey(f.Type) + "\x00" + ruleKey(f.Rule)
+		}
+		var left map[string][]int
 		for i, f := range before {
 			home, ok := nowOf(f)
-			if kept[i] || !ok || ruled(f) != rules || !rules && f.Kind != xlsx.FeatureChart {
+			if kept[i] || !ok || !ruled(f) {
 				continue
 			}
-			kind := func(f xlsx.Feature, sheet string) string {
-				return f.Kind + "\x00" + strings.ToLower(sheet) + "\x00" + typeKey(f.Type) + "\x00" + ruleKey(f.Rule)
-			}
-			if tg == nil {
-				if tg = newTableGrowth(before, after, tables, nowOf, shift); len(tg.was) == 0 {
-					return
-				}
+			if left == nil {
+				left = map[string][]int{}
 				for j, g := range after {
-					if !used[j] && g.Kind != xlsx.FeatureName && g.Kind != xlsx.FeatureTable {
+					if !used[j] && ruled(g) {
 						k := kind(g, g.Sheet)
 						left[k] = append(left[k], j)
 					}
@@ -464,7 +416,7 @@ func compareFeaturesAcross(before, after []xlsx.Feature, renamed, tables map[str
 				if used[j] {
 					continue
 				}
-				if tg.feature(f, after[j], home) {
+				if ruleGrown(f, after[j], home, shift) || len(tg.was) > 0 && tg.feature(f, after[j], home) {
 					used[j], kept[i] = true, true
 					break
 				}
@@ -476,7 +428,7 @@ func compareFeaturesAcross(before, after []xlsx.Feature, renamed, tables map[str
 	}
 	for pass := 0; pass < 4; pass++ {
 		if pass == 2 {
-			grew(true)
+			grew()
 		}
 		for i, f := range before {
 			if kept[i] {
@@ -496,7 +448,6 @@ func compareFeaturesAcross(before, after []xlsx.Feature, renamed, tables map[str
 			}
 		}
 	}
-	grew(false)
 	// A rule not kept whose cells hold another of its kind now was edited:
 	// changed, the other of its type first, and of those the one whose text is
 	// the closest to its own (of two highlights on the same cells, one cleared
@@ -622,13 +573,14 @@ func newTableGrowth(before, after []xlsx.Feature, tables map[string]string, nowO
 		if to, ok := tables[name]; ok {
 			name = strings.ToLower(to)
 		}
-		// Grown over what the lines removed left of it: a table that lost two rows
-		// and took one in grew by one.
-		left := rg.Rows()
-		if s, err := grid.ParseRange(strings.ReplaceAll(shift(home, f.Where), "$", "")); err == nil {
+		// Grown over what the lines left of its rows, the header aside: a table
+		// that lost two rows and took one in grew by one, at its top too.
+		left, data := rg.Rows()-1, rg
+		data.R1 = min(rg.R1+1, rg.R2)
+		if s, err := grid.ParseRange(strings.ReplaceAll(shift(home, data.String()), "$", "")); err == nil {
 			left = min(left, s.Rows())
 		}
-		if t, ok := tg.now[name]; ok && t.sheet == strings.ToLower(home) && t.rg.Rows() > left {
+		if t, ok := tg.now[name]; ok && t.sheet == strings.ToLower(home) && t.rg.Rows()-1 > left {
 			tg.was[name] = tablePlace{t.sheet, rg}
 		}
 	}
@@ -666,12 +618,7 @@ func (tg *tableGrowth) feature(f, g xlsx.Feature, home string) bool {
 			up = b.R1 - a.R1
 		}
 	}
-	refs := func(rule string) []string {
-		var out []string
-		scanRule(rule, true, func(ref string) string { out = append(out, ref); return "" }, func(string) string { return "" })
-		return out
-	}
-	a, b := refs(f.Rule), refs(g.Rule)
+	a, b := ruleRefs(f.Rule), ruleRefs(g.Rule)
 	if len(a) != len(b) {
 		return false
 	}

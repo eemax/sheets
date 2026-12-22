@@ -1049,3 +1049,27 @@ for i, code in enumerate(("#SPILL!", "#CALC!", "#N/A"), 1):
 ws["B1"] = "=ISERROR(A1)"
 ws["B2"] = "=ERROR.TYPE(A2)"
 wb.save(f"{out}/stored_errors.xlsx")
+
+# drawn.xlsx: openpyxl's charts, two on one sheet of the same type, a line
+# under the other, one of rows, and one on another sheet than its data; and
+# rules on the data, one comparing each cell with all of them.
+wb = openpyxl.Workbook()
+ws = wb.active
+ws.title = "Data"
+ws.append(["Month", "Units", "Price"])
+for i in range(6):
+    ws.append([f"m{i}", i * 37 % 11 + i, i * 5 + 1])
+other = wb.create_sheet("Charts")
+for sheet, at, col in ((ws, "E3", 2), (ws, "E4", 3), (other, "B2", 2)):
+    chart = BarChart()
+    chart.add_data(Reference(ws, min_col=col, min_row=2, max_row=7))
+    sheet.add_chart(chart, at)
+chart = BarChart()
+for row in (2, 3):
+    chart.add_data(Reference(ws, min_col=2, max_col=3, min_row=row), from_rows=True)
+ws.add_chart(chart, "E30")
+dv = DataValidation(type="whole", operator="between", formula1="0", formula2="100")
+dv.add("B2:B7")
+ws.add_data_validation(dv)
+ws.conditional_formatting.add("B2:B7", FormulaRule(formula=["B2>AVERAGE($B$2:$B$7)"], font=Font(bold=True)))
+wb.save(f"{out}/drawn.xlsx")
