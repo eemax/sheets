@@ -524,7 +524,7 @@ func (te *tableEdits) add(r *report, edits []tableEdit, sb *grid.Sheet, now grid
 			}
 		}
 		stay := ev.of(make1(rest, false), edits[0])
-		stay.rows = ev.aligned(as)
+		stay.rows, stay.added, stay.removed = ev.aligned(as), as.added, as.removed
 		// What is beside it: moved with the edit, or where it was.
 		switch t, n := ev.compare(as, stay); {
 		case n > 3*t:
@@ -636,6 +636,24 @@ func (v *evidence) aligned(st *story) map[int]int {
 	return st.rows
 }
 
+// since makes what else moved the sheet's cells on a formula of a story: the
+// rows added and removed, the columns left of the table, a new name.
+func (v *evidence) since(st *story, f, home string) string {
+	v.aligned(st)
+	if len(st.added)+len(st.removed) > 0 {
+		f = shiftLines(f, home, st.s.Name, false, runs(st.removed), runs(st.added))
+	}
+	if v.dc > 0 {
+		f = formula.InsertLines(f, home, st.s.Name, true, 1, v.dc)
+	} else if v.dc < 0 {
+		f = formula.DeleteLines(f, home, st.s.Name, true, 1, -v.dc)
+	}
+	if !strings.EqualFold(st.s.Name, v.sb.Name) {
+		f = formula.RenameSheet(f, st.s.Name, v.sb.Name)
+	}
+	return f
+}
+
 // compare counts the cells, but the table's, that are where one story puts
 // them and not where the other does.
 func (v *evidence) compare(a, b *story) (int, int) {
@@ -661,7 +679,20 @@ func (v *evidence) compare(a, b *story) (int, int) {
 					return
 				}
 			}
-			if y := v.sb.At(rows[row], col+v.dc); y != nil && !y.IsEmpty() && same(x, y) {
+			y := v.sb.At(rows[row], col+v.dc)
+			if y == nil || y.IsEmpty() {
+				return
+			}
+			// A formula also shows the columns and rows that came or went
+			// beside: without them, =SUM(D1:D8) that stayed, and is
+			// =SUM(E1:E8) for a column put in at A, looks like one that
+			// followed the table's.
+			if x.Formula != "" && y.Formula != "" {
+				z := *x
+				z.Formula = v.since(a, x.Formula, a.s.Name)
+				x = &z
+			}
+			if same(x, y) {
 				n++
 			}
 		})
@@ -677,22 +708,7 @@ func (v *evidence) compare(a, b *story) (int, int) {
 func (v *evidence) references(as *story, edits []tableEdit) (bool, bool) {
 	r := v.r
 	table, whole, rewrote := false, false, false
-	v.aligned(as)
-	removed, added := runs(as.removed), runs(as.added)
-	// since makes what else moved the sheet's cells on a reference: the rows
-	// added and removed, the columns left of the table, a new name.
-	since := func(f, home string) string {
-		f = shiftLines(f, home, as.s.Name, false, removed, added)
-		if v.dc > 0 {
-			f = formula.InsertLines(f, home, as.s.Name, true, 1, v.dc)
-		} else if v.dc < 0 {
-			f = formula.DeleteLines(f, home, as.s.Name, true, 1, -v.dc)
-		}
-		if !strings.EqualFold(as.s.Name, v.sb.Name) {
-			f = formula.RenameSheet(f, as.s.Name, v.sb.Name)
-		}
-		return f
-	}
+	since := func(f, home string) string { return v.since(as, f, home) }
 	weigh := func(old, home, inTable, now string) {
 		t, w := old, old
 		for i := range edits {

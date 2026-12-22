@@ -25,6 +25,52 @@ cmp stdout removed.out
 exec sheets check t.xlsx --against before.xlsx
 stdout ' 0 inputs changed, 0 formulas changed, 0 computed values moved, 0 unexplained, 0 features lost, 0 unknown$'
 
+# A sheet column put in left of the table too, before it or after, shifts the
+# totals as well: it hides neither edit.
+cp before.xlsx left.xlsx
+exec sheets cols insert left.xlsx 'Side_T[New]'
+exec sheets cols insert left.xlsx Side!A
+exec sheets check left.xlsx --against before.xlsx
+cmp stdout left.out
+cp before.xlsx left.xlsx
+exec sheets cols insert left.xlsx Side!A
+exec sheets cols insert left.xlsx 'Side_T[New]'
+exec sheets check left.xlsx --against before.xlsx
+cmp stdout left.out
+
+# With a row above as well.
+exec sheets rows insert left.xlsx Side!1
+exec sheets check left.xlsx --against before.xlsx
+stdout ' 0 unexplained,'
+stdout '^  table column added: Side_T\[New\] \(Side!D2:D6\)$'
+
+# A whole sheet column through the table, with one at its left, is still told
+# for what it is.
+cp before.xlsx left.xlsx
+exec sheets cols insert left.xlsx Side!C
+exec sheets cols insert left.xlsx Side!A
+exec sheets check left.xlsx --against before.xlsx
+! stdout 'table column'
+
+# A table column gone and a sheet column put in: a total they move there and
+# back is as it was, and no mistake.
+cp before.xlsx left.xlsx
+exec sheets cols delete left.xlsx 'Side_T[Units]'
+exec sheets cols insert left.xlsx Side!A
+exec sheets check left.xlsx --against before.xlsx
+stdout ' 0 formulas changed, 3 computed values moved \(each with its cause\), 0 unexplained'
+! stdout flagged
+
+-- left.out --
+left.xlsx against before.xlsx: 0 inputs changed, 0 formulas changed, 3 computed values moved (each with its cause), 0 unexplained, 0 features lost, 0 unknown
+moved, each with its cause:
+  Side!C9 (was B9)    20 → 0  table column added: Side_T[New] (Side!D1:D5)
+  Side!C10 (was B10)  20 → 0  table column added: Side_T[New] (Side!D1:D5)
+  Side!C11 (was B11)  20 → 0  table column added: Side_T[New] (Side!D1:D5)
+structure:
+  column added: Side!A
+  table column added: Side_T[New] (Side!D1:D5)
+check of left.xlsx: no problems found
 -- added.out --
 t.xlsx against before.xlsx: 0 inputs changed, 0 formulas changed, 3 computed values moved (each with its cause), 0 unexplained, 0 features lost, 0 unknown
 moved, each with its cause:

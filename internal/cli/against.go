@@ -2669,7 +2669,7 @@ func (r *report) compare() {
 			}
 		case strings.EqualFold(wasRef[key], n.Ref) && !strings.EqualFold(o.Ref, n.Ref):
 			// As it was, though a table column added or removed moved the cells.
-			if want := r.replayed(o.Ref, ""); !r.asTaken(wasRef[key], "", "") {
+			if want := r.replayed(o.Ref, ""); !strings.EqualFold(want, n.Ref) && !r.asTaken(wasRef[key], "", "") {
 				out.Structure = append(out.Structure, structureEntry{"name not rewritten", n.Name + " = " + n.Ref + ": its reference is as it was, though " + tableMoved + " it refers to: Excel writes " + want})
 				using(n.Name, "name "+n.Name+" not rewritten (Excel writes "+want+")")
 			}
@@ -3549,7 +3549,11 @@ func (r *report) cell(sa *grid.Sheet, ra, ca int, sb *grid.Sheet, rb, cb int) {
 				if r.asTaken(old, sa.Name, in) {
 					break
 				}
-				if want := r.replayed(x.Formula, sb.Name); !r.regrown(want, old, sb.Name) && !r.cur.movedAt(ra, ca) {
+				want := r.replayed(x.Formula, sb.Name)
+				if folded(want) == folded(old) {
+					break // moved one way by the table, and back by what else came or went
+				}
+				if !r.regrown(want, old, sb.Name) && !r.cur.movedAt(ra, ca) {
 					changed(changedCell{Cell: here, Was: was, Kind: "formula", Before: "=" + old, After: "=" + y.Formula,
 						Flag: "its text is as it was, though " + tableMoved + " it reads: Excel writes =" + want})
 					return

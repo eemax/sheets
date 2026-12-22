@@ -120,7 +120,7 @@ func (r changeReport) MarshalJSON() ([]byte, error) {
 
 type changeValue struct {
 	Cell   string `json:"cell"`
-	Before string `json:"before"` // "" when the formula was written (or had no result)
+	Before string `json:"before"` // "" when the formula was written, had no result, or one the file marks as out of date
 	After  string `json:"after"`
 	// NoResultBefore: the formula stored no result before, so whether it
 	// showed this error already is not known.
@@ -803,7 +803,7 @@ func (a *app) printFormats(f *changeFormats) {
 		a.printf("formats: %s took the look of the header above it (%s), as in Excel; for the data's look: %s\n", h.Range, h.Header, h.Fix)
 	}
 	if f.MoreHeaderRows > 0 {
-		a.printf("formats: and %s more like the header above\n", plural(f.MoreHeaderRows, "new row or block of rows"))
+		a.printf("formats: and %s like the header above\n", plural(f.MoreHeaderRows, "more place"))
 	}
 	if f.Cells == 0 {
 		return
@@ -1112,10 +1112,16 @@ func (a *app) printChange(r *changeReport) {
 	a.printf("%s\n", head)
 	if len(r.MovedList) > 0 {
 		var parts []string
+		unsaid := ""
 		for _, v := range r.MovedList {
+			if v.Before == "" {
+				parts = append(parts, v.Cell+" → "+v.After)
+				unsaid = "; no value before the arrow: the file marks its old result as out of date"
+				continue
+			}
 			parts = append(parts, fmt.Sprintf("%s %s → %s", v.Cell, v.Before, v.After))
 		}
-		a.printf("moved: %s%s\n", strings.Join(parts, ", "), more(r.Moved, len(r.MovedList)))
+		a.printf("moved: %s%s%s\n", strings.Join(parts, ", "), more(r.Moved, len(r.MovedList)), unsaid)
 	}
 	if len(r.ErrorList) > 0 {
 		var parts []string

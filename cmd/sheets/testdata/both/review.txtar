@@ -127,5 +127,34 @@ exec sheets rows insert t.xlsx Names!3
 part t.xlsx xl/worksheets/sheet5.xml
 stdout '>_xlfn\.SINGLE\(Gap!B2:B3\)<'
 
+
+# More new rows under headers than are listed (review 2: N2).
+fixture looks.xlsx
+cp looks.xlsx many.xlsx
+stdin many.do
+exec sheets do many.xlsx
+stdout '^formats: and 2 more places like the header above$'
+
+# A result the file marks as out of date has no value before (review 2: N4).
+fixture table_xlsxwriter.xlsx
+cp table_xlsxwriter.xlsx stale.xlsx
+exec sheets set stale.xlsx S!C4 9
+stdout '^moved: S!H1 → 60, S!E4 → 18, S!C7 → 17, S!E7 → 60; no value before the arrow: the file marks its old result as out of date$'
+
 -- rows.tsv --
 i10	70
+-- many.do --
+sheet copy Plain P1
+sheet copy Plain P2
+sheet copy Plain P3
+sheet copy Plain P4
+sheet copy Plain P5
+sheet copy Plain P6
+sheet copy Plain P7
+rows insert P1!2
+rows insert P2!2
+rows insert P3!2
+rows insert P4!2
+rows insert P5!2
+rows insert P6!2
+rows insert P7!2
