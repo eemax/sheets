@@ -8,6 +8,7 @@ import (
 	"text/tabwriter"
 
 	"github.com/eemax/sheets/internal/analyze"
+	"github.com/eemax/sheets/internal/engine"
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/spf13/cobra"
 )
@@ -63,7 +64,10 @@ regular expression, --formulas searches formula text too.`,
 			for _, s := range sheets {
 				regions := analyze.Regions(wb, s)
 				s.Each(s.Used(), func(row, col int, raw *grid.Cell) {
-					formula := raw.Formula
+					formula := ""
+					if fx && raw.Formula != "" {
+						formula = engine.Shown(wb, s, row, col)
+					}
 					c := wb.Value(s, row, col)
 					v := grid.Display(c, wb.FormatOf(c), wb.Date1904)
 					if !match(v) && !(fx && formula != "" && match("="+formula)) {

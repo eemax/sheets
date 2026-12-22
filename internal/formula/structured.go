@@ -198,12 +198,25 @@ func plainColumn(s string) bool {
 // that says no more than its size, for what goes by size alone: A1 for one
 // cell (Sales[@Units]), A1:A2 for several (Sales[Units]).
 func TableShapes(f string) string {
+	out, _ := TableShapesFrom(f)
+	return out
+}
+
+// TableShapesFrom is TableShapes with where in f what stands at a place of
+// the result comes from.
+func TableShapesFrom(f string) (string, func(int) int) {
 	if !strings.Contains(f, "[") {
-		return f
+		return f, func(i int) int { return i }
 	}
 	ts := lex(f)
 	var b strings.Builder
+	var places [][2]int // of each part, in the result and in f
+	read, in := 0, 0
 	for i := 0; i < len(ts); i++ {
+		for ; read < i; read++ {
+			in += len(ts[read].text)
+		}
+		places = append(places, [2]int{b.Len(), in})
 		if end, other := otherBook(ts, i); other {
 			if strings.HasPrefix(ts[end].text, "[") && end > i+1 {
 				b.WriteString(shapeOf(ts[end].text))
@@ -223,7 +236,13 @@ func TableShapes(f string) string {
 			b.WriteString(ts[i].text)
 		}
 	}
-	return b.String()
+	return b.String(), func(i int) int {
+		k := len(places) - 1
+		for k > 0 && places[k][0] > i {
+			k--
+		}
+		return places[k][1]
+	}
 }
 
 // shapeOf is one cell for a row and a column named, else several.

@@ -93,7 +93,7 @@ packages, in this order:
 2. **Edits as Excel makes them:** done 2026-12-22, all 13 bugs of the fuzzer's
    list, each held to Excel's recorded result; the 14th was no bug.
 3. **The engine's formulas:** done 2026-12-22. Two causes stay, on purpose; the
-   corpus has no formula wrong and 394 unknown, of 1,097.
+   corpus has no formula wrong and 390 unknown, of 1,097.
 
 No longer parked: Excel is installed on the MacBook (Microsoft 365 Business
 Standard, Max's own tenant). What needs a person's click in the pack is still

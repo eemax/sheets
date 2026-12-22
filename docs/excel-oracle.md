@@ -114,6 +114,9 @@ within 1 part in 10^12 ("close", counted apart); everything else exactly.
 - **Desktop Excel is one program for every session on this Mac.** While several
   runs ask it, take `~/sheets-evals/excel/desktop.lock` with `mkdir` (it fails
   when taken), write your run's name into it, and remove it right after.
+  `record-typed` takes it itself, batch by batch: hold it around that one and it
+  waits for you, twenty minutes long. The others (`record`, `record-edits`,
+  `desktop`, `loads`, `refusals`) do not.
 - **Never put an ask under `timeout`,** nor kill one midway: on 2026-12-22 one was
   killed, and Excel then answered no call from anyone until it was restarted. The
   list held `=REPT("",2147483647)` too, the other suspect. Neither was tested.

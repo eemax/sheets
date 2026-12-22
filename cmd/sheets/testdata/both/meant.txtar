@@ -1,156 +1,95 @@
-# An edit does what the range given to it says, or says why it does not:
-# nothing given is left aside in silence.
-exec sheets write base.xlsx Sales!A1 -i in.tsv --from tsv
+# What a result hangs on besides the cells its formula names, and what a
+# plain formula takes of a range, in both editors.
+fixture meant.xlsx tables.xlsx
+exec sheets check --fix meant.xlsx
+stdout 'Data!F2 .*1 formula like =SUM\(IFERROR\(@B2:B4,0\)\) reads one cell of a range.* where Excel shows @'
+! stdout 'suby'
 
-# As many rows and columns as the range has, before its first, as in Excel.
-cp base.xlsx b.xlsx
-exec sheets rows insert b.xlsx Sales!3:5
-stdout 'inserted 3 rows before Sales!3 \(new: Sales!3:5\)'
-exec sheets cols insert b.xlsx Sales!B:C
-stdout 'inserted 2 columns before Sales!B \(new: Sales!B:C\)'
-exec sheets read b.xlsx Sales!A6:E6
-stdout '^6\tSouth\t\t\t7\t3$'
-exec sheets rows insert b.xlsx Sales!100:102
-stdout 'inserted 3 rows before Sales!100'
-exec sheets rows insert b.xlsx Sales!3:5 -n 3
-stdout 'inserted 3 rows'
-exec sheets rows insert b.xlsx Sales!3 -n 2
-stdout 'inserted 2 rows before Sales!3 '
-! exec sheets rows insert b.xlsx Sales!3:5 -n 2
-stderr '3 lines, and -n says 2: give the range alone \(Sales!3:5\), or the first line and the count \(Sales!3 -n 2\)'
-! exec sheets cols insert b.xlsx Sales!B:C -n 1
-stderr 'Sales!B -n 1'
-exec sheets do b.xlsx 'rows insert Sales!2:3' 'cols insert B:D'
-stdout 'inserted 2 rows'
-stdout 'inserted 3 columns'
-! exec sheets cols insert b.xlsx 'T[[Net]:[Gross]]'
-stderr 'more than one column'
+# Rows an advanced filter hides (no autoFilter in the file) stay out of
+# SUBTOTAL, and the sheet stays filtered.
+cp meant.xlsx t.xlsx
+exec sheets set t.xlsx Adv!B2 12
+exec sheets read t.xlsx Adv!C9
+stdout '^9	82$'
+part t.xlsx xl/worksheets/sheet1.xml
+stdout 'filterMode="(1|true)"'
+exec sheets set t.xlsx Adv!B2 13
+exec sheets read t.xlsx Adv!C9
+stdout '^9	83$'
 
-# A block goes to a cell, or to a range of its size.
-cp base.xlsx b.xlsx
-stdin two.csv
-! exec sheets write b.xlsx Sales!F1:H9
-stderr 'Sales!F1:H9 is 9 rows × 3 cols, but there are 1 row × 2 cols to write: give the first cell \(F1\), or the range they fill \(F1:G1\)'
-stdin two.csv
-! exec sheets write b.xlsx Sales!F:H
-stderr 'Sales!F:H is 3 cols wide'
-stdin two.csv
-exec sheets write b.xlsx Sales!F1:G1
-stdin two.csv
-exec sheets write b.xlsx Sales!F:G
-stdout 'to Sales!F1:G1'
-! exec sheets query b.xlsx 'SELECT Region FROM Sales' --into New!B2:C3
-stderr 'New!B2:C3 is 2 rows × 2 cols, but there are 4 rows × 1 col'
+# A row given a height is shown: SUBTOTAL(109) takes it in, through a name of
+# a name too.
+cp meant.xlsx t.xlsx
+exec sheets read t.xlsx Low!C1:C2
+stdout '^1	80$'
+stdout '^2	161$'
+exec sheets style t.xlsx Low!3:3 height=20
+exec sheets read t.xlsx Low!C1:C2
+stdout '^1	100$'
+stdout '^2	201$'
 
-# An append finds its rows itself.
-cp base.xlsx b.xlsx
-stdin row.csv
-! exec sheets write b.xlsx Sales!A9 --append
-stderr 'Sales!A9: --append writes below the last used row, in row 5'
-stdin row.csv
-! exec sheets write b.xlsx Sales!A2:C2 --append
-stderr 'Sales!A2:C2: --append writes below the last used row, in row 5'
-stdin rows.csv
-! exec sheets write b.xlsx Sales!A5:C5 --append
-stderr 'Sales!A5:C5 is 1 row × 3 cols, but there are 2 rows × 3 cols'
-stdin named.csv
-! exec sheets write b.xlsx Sales!C1 --append
-stderr 'names columns from B on'
-stdin row.csv
-exec sheets write b.xlsx Sales!A1 --append
-stdout 'to Sales!A5:C5'
+# A sheet moved out from between two others leaves the total over them
+# unknown, in the same batch and after.
+cp meant.xlsx t.xlsx
+exec sheets set t.xlsx T!C9 1
+exec sheets do t.xlsx 'sheet move Feb --last' 'set T!C9 2'
+exec sheets read t.xlsx T!B1
+stdout '^1	\?$'
 
-# A sheet or file made by a set is told of.
-exec sheets set b.xlsx Slaes!A1 5 Sales!H1 6
-stdout 'Slaes!A1 ← 5 \(new sheet\)'
-stdout 'Sales!H1 ← 6$'
-exec sheets set new.xlsx A1 5
-stdout 'Sheet1!A1 ← 5 \(new file\)'
+# A plain formula is shown with the @ Excel shows, and what is read can be
+# written back: it stays plain, and its results stay.
+cp meant.xlsx t.xlsx
+exec sheets read t.xlsx Data!C2:F2 --formulas
+stdout '=VLOOKUP\(@A:A,Prices!A:B,2,FALSE\)'
+stdout '=SUM\(IFERROR\(@B2:B4,0\)\)'
+exec sheets find t.xlsx 'VLOOKUP(@A:A' --formulas
+stdout '^3 matches$'
+exec sheets replace t.xlsx FALSE 0 --formulas
+stdout ' 0 values moved, 0 new errors, 0 new unknowns'
+exec sheets script t.xlsx -e 'const r = workbook.getWorksheet("Data").getRange("A1:F4"); r.setFormulas(r.getFormulas())'
+stdout ' 0 values moved, 0 new errors, 0 new unknowns'
+exec sheets read t.xlsx Data
+stdout '^2	b	3	7	21		3$'
+stdout '^1	Item	Units	Price	Net		40$'
+part t.xlsx xl/worksheets/sheet7.xml
+stdout '>VLOOKUP\(A:A,Prices!A:B,2,0\)<'
+! stdout 'SINGLE|t="array"'
+exec sheets diff meant.xlsx t.xlsx
+stdout '=VLOOKUP\(@A:A,Prices!A:B,2,FALSE\) → =VLOOKUP\(@A:A,Prices!A:B,2,0\)'
+# So does one over an array written out, which typed would read all of it.
+exec sheets script t.xlsx -e 'const c = workbook.getWorksheet("Data").getRange("F3"); c.setFormula(c.getFormula())'
+stdout ' 0 values moved, 0 new errors, 0 new unknowns'
+exec sheets replace t.xlsx 'IFERROR(VLOOKUP' 'IFNA(VLOOKUP' --formulas
+stdout ' 0 values moved, 0 new errors, 0 new unknowns'
+exec sheets read t.xlsx Data!F3
+stdout '^3	7$'
+part t.xlsx xl/worksheets/sheet7.xml
+! stdout 't="array"'
+exec sheets set t.xlsx Data!F3 '=SUM(IFNA(VLOOKUP({"b";"c"},Prices!A1:B3,2,FALSE),0))'
+exec sheets read t.xlsx Data!F3
+stdout '^3	16$'
+# A row appended takes the formula as it is, not as if typed.
+stdin row.tsv
+exec sheets write t.xlsx Data --append
+exec sheets read t.xlsx Data!A5:D5 --formulas
+stdout '=VLOOKUP\(@A:A,Prices!A:B,2,0\)'
+exec sheets read t.xlsx Data!A5:D5
+stdout '^5	c	4	9	36$'
+# Typed without the @ it is another formula, and diff says so.
+cp meant.xlsx t.xlsx
+exec sheets set t.xlsx Data!F2 =SUM(IFERROR(B2:B4,0))
+exec sheets read t.xlsx Data!F2
+stdout '^2	6$'
+exec sheets diff meant.xlsx t.xlsx
+stdout 'F2  =SUM\(IFERROR\(@B2:B4,0\)\) → =SUM\(IFERROR\(B2:B4,0\)\)'
 
-# Whole rows and columns take whole ones.
-cp base.xlsx b.xlsx
-! exec sheets copy b.xlsx Sales!A1 Sales!F:F
-stderr 'Sales!F:F is whole columns, and A1 is not: give the cell to go to \(F1\)'
-! exec sheets move b.xlsx Sales!A1:B2 Sales!9:9
-stderr 'whole rows'
-! exec sheets move b.xlsx Sales!A:B Sales!F:F
-stderr 'Sales!F:F is not as many columns as Sales!A:B'
-exec sheets move b.xlsx Sales!A:B Sales!F:G
-stdout 'moved Sales!A1:B4 to Sales!F1:G4'
+# A dynamic array does not spill inside an Excel table.
+exec sheets set tables.xlsx Sales!C2 =B2:B3*2
+exec sheets read tables.xlsx Sales!C2:C3
+stdout '^2	#SPILL!$'
+stdout '^3	3$'
+! exec sheets cols insert tables.xlsx 'SalesT[Net]' '=B2:B4*2'
+stderr 'cannot spill inside an Excel table'
 
-# A sort takes each column one way.
-cp base.xlsx b.xlsx
-! exec sheets sort b.xlsx Sales Units Units:desc
-stderr 'column B is given already, the other way round'
-
-# view tells how the sheet is after the change, and filters what is used.
-exec sheets view b.xlsx Sales --hide C:D --hide 3
-stdout 'hidden rows 3, hidden columns C:D'
-exec sheets view b.xlsx Sales --show D
-stdout 'hidden columns C($|,)'
-! exec sheets view b.xlsx Sales --hide C:D --show D
-stderr '--hide and --show both name column D'
-exec sheets view b.xlsx Sales --filter A:B
-stdout 'filter A1:B4'
-exec sheets view b.xlsx Sales
-stdout 'filter A1:B4'
-part b.xlsx xl/worksheets/sheet1.xml
-stdout '<autoFilter ref="\$A\$1:\$B\$4"'
-exec sheets view b.xlsx Sales --filter off
-stdout 'lost: filter Sales'
-! stdout ', filter'
-! exec sheets view b.xlsx Sales --filter B2
-stderr 'a filter takes the header row and the rows under it'
-
-# Style: no property that does nothing.
-! exec sheets style b.xlsx Sales!A1 bold nobold
-stderr 'bold and nobold set the same thing'
-! exec sheets style b.xlsx Sales!A1 color=red color=blue
-stderr 'color=red and color=blue set the same thing'
-! exec sheets style b.xlsx Sales!A1 format=integer decimals=2
-stderr 'use format=decimal'
-! exec sheets style b.xlsx Sales!A1 border=none+top:thin
-stderr 'none takes every line away'
-! exec sheets style b.xlsx Sales!A1 merge
-stderr 'one cell: merge joins the cells of a range'
-! exec sheets cond b.xlsx Sales!B2:B4 '< 0' fill=red fill=blue
-stderr 'set the same thing'
-exec sheets style b.xlsx Sales!A1:B3 border=horizontal
-exec sheets style b.xlsx Sales!A1:B3 --show
-stdout 'A1:B1 +border=bottom:thin:#000000$'
-stdout 'A2:B2 +border=top:thin:#000000 border=bottom:thin:#000000$'
-stdout 'A3:B3 +border=top:thin:#000000$'
-
-# A listing keeps to its range, every area of a rule counted.
-exec sheets style b.xlsx Sales!C3 bold
-exec sheets style b.xlsx Sales!C:C --list
-stdout 'bold'
-! stdout 'border'
-exec sheets validate b.xlsx Sales!B2:B4 whole '>= 0'
-exec sheets validate b.xlsx Sales!C2:C4 --list
-stdout 'no validation rules'
-exec sheets validate b.xlsx Sales!B3 --list
-stdout 'whole >= 0'
-
-# Choices with a space after the comma, unquoted, are two, not three.
-exec sheets validate b.xlsx Sales!A2 list North, South
-exec sheets validate b.xlsx Sales!A2 --list
-stdout 'list North,South$'
-! exec sheets validate b.xlsx Sales!A2 any --prompt hint --warn
-stderr 'nothing to refuse or warn of'
-
--- in.tsv --
-Region	Units	Price
-North	5	2.5
-South	7	3
-East	2	4
--- two.csv --
-1,2
--- row.csv --
-West,9,1
--- rows.csv --
-West,9,1
-Far,9,1
--- named.csv --
-Units
-3
+-- row.tsv --
+c	4

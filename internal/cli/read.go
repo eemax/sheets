@@ -7,6 +7,7 @@ import (
 	"strings"
 	"text/tabwriter"
 
+	"github.com/eemax/sheets/internal/engine"
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/spf13/cobra"
 )
@@ -226,7 +227,7 @@ func cellText(wb *grid.Workbook, s *grid.Sheet, row, col int, formulas bool, wid
 	}
 	var t string
 	if formulas && c.Formula != "" {
-		t = "=" + c.Formula
+		t = "=" + engine.Shown(wb, s, row, col)
 	} else {
 		c = wb.Value(s, row, col)
 		if c.Pending {
@@ -248,7 +249,7 @@ func jsonValue(wb *grid.Workbook, s *grid.Sheet, row, col int, formulas bool) an
 		return nil
 	}
 	if formulas && c.Formula != "" {
-		return "=" + c.Formula
+		return "=" + engine.Shown(wb, s, row, col)
 	}
 	c = wb.Value(s, row, col)
 	switch c.Kind {

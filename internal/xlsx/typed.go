@@ -27,6 +27,9 @@ func dynamicFormula(stored, sheet string, names definedAs) bool {
 // definedAs reads the names as they are now.
 func (e *Editor) definedAs(name, sheet string) (string, bool) {
 	text, found := "", false
+	if i := strings.LastIndex(name, "!"); i >= 0 {
+		sheet, name = name[:i], name[i+1:] // Rates!Tax
+	}
 	for _, n := range e.f.GetDefinedName() {
 		if !strings.EqualFold(n.Name, name) {
 			continue
@@ -43,20 +46,7 @@ func (e *Editor) definedAs(name, sheet string) (string, bool) {
 }
 
 func (s *StreamEditor) definedAs(name, sheet string) (string, bool) {
-	text, found := "", false
-	for _, n := range s.wb.Names {
-		if !strings.EqualFold(n.Name, name) {
-			continue
-		}
-		own := strings.EqualFold(n.Scope, sheet)
-		if own || !found && n.Scope == "" {
-			text, found = strings.TrimPrefix(n.Ref, "="), true
-		}
-		if own {
-			break
-		}
-	}
-	return text, found
+	return s.wb.Defined(sheet)(name)
 }
 
 // withoutAt takes the @ a person typed off a plain formula, but where it

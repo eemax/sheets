@@ -312,7 +312,7 @@ func (e *Editor) Set(sheet string, row, col int, v input.Value) error {
 	var err error
 	switch {
 	case v.Formula != "":
-		err = e.setFormula(sheet, cell, v.Formula)
+		err = e.setFormula(sheet, cell, v.Formula, v.Plain)
 	case v.Kind == grid.Empty:
 		err = e.f.SetCellDefault(sheet, cell, "")
 	case v.Kind == grid.Text:
@@ -341,14 +341,14 @@ func (e *Editor) Set(sheet string, row, col int, v input.Value) error {
 
 // setFormula stores a formula as Excel expects it: newer functions get their
 // _xlfn. prefix, and formulas returning arrays become dynamic array
-// formulas that spill.
-func (e *Editor) setFormula(sheet, cell, text string) error {
+// formulas that spill, but a copy of a plain one.
+func (e *Editor) setFormula(sheet, cell, text string, plain bool) error {
 	stored := formula.ToFile(text)
 	// Clear first: excelize keeps a stale cached value otherwise.
 	if err := e.f.SetCellDefault(sheet, cell, ""); err != nil {
 		return err
 	}
-	dynamic := dynamicFormula(stored, sheet, e.definedAs)
+	dynamic := !plain && dynamicFormula(stored, sheet, e.definedAs)
 	if !dynamic {
 		stored = withoutAt(stored)
 	}

@@ -322,6 +322,30 @@ type DefinedName struct {
 	Scope string // sheet name for sheet-local names, empty for global
 }
 
+// Defined gives a function that tells what a name stands for as seen from a
+// sheet, without its =: the sheet's own before the workbook's.
+func (wb *Workbook) Defined(sheet string) func(name string) (string, bool) {
+	return func(name string) (string, bool) {
+		text, found, sheet := "", false, sheet
+		if i := strings.LastIndex(name, "!"); i >= 0 {
+			sheet, name = name[:i], name[i+1:] // Rates!Tax
+		}
+		for _, n := range wb.Names {
+			if !strings.EqualFold(n.Name, name) {
+				continue
+			}
+			own := n.Scope != "" && strings.EqualFold(n.Scope, sheet)
+			if own || !found && n.Scope == "" {
+				text, found = strings.TrimPrefix(n.Ref, "="), true
+			}
+			if own {
+				break
+			}
+		}
+		return text, found
+	}
+}
+
 // Workbook is a whole file.
 type Workbook struct {
 	Path     string

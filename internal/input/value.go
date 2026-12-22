@@ -20,6 +20,7 @@ type Value struct {
 	Num     float64
 	Bool    bool
 	Formula string      // without '='
+	Plain   bool        // a formula copied from a plain one: stored plain, whatever it would be typed
 	Fmt     grid.Format // number format to apply; Kind General means leave as is
 }
 

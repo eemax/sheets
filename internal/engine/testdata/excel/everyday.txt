@@ -1,9 +1,9 @@
 # What Excel answers, recorded by scripts/oracle.sh record. Never edit this file by
 # hand: change the list in cases/ and record again (docs/excel-oracle.md). The
 # sum is of everything below it; the tests refuse a file whose sum is wrong.
-sum	983c1586bc447ae139c16516f8cc5dbec1ee7cb65d5fe19e9cf1e7e1bce63fe2
-desktop	desktop Excel for Mac; 16.118 (build 1214); macOS en_US@rg=sezzzz, separators .,, currency $; 2026-12-22
-web	Excel for the web, through Microsoft Graph; 16.0.20817.42308; en-US; 2026-12-22
+sum	0f27acda1979a9bb0ac1956d971da9ff68eb4d6af8b1ac7aa38af2664e62da12
+desktop	desktop Excel for Mac; 16.118 (build 1214); macOS en_US@rg=sezzzz, separators .,, currency $; 2026-12-23
+web	Excel for the web, through Microsoft Graph; 16.0.20817.42308; en-US; 2026-12-23
 B2	=INDEX(D!G1:G8,MATCH("cherry",D!E1:E8,0))	30
 B3	=INDEX(D!G1:G8,MATCH(D!A2,D!A1:A8,0))	20
 B4	=INDEX(D!A1:G8,MATCH(5,D!A1:A8,0),7)	50

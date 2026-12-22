@@ -1,0 +1,30 @@
+# What desktop Excel does with the edit of this name in cases/, recorded by
+# scripts/oracle.sh record-edits. Never edit this file by hand (docs/excel-oracle.md):
+# the sum is of everything below it.
+sum	cba28812624e4d3748c9be9e13e724f7a7257b6b81f0892f27ded95d811100e8
+desktop	desktop Excel for Mac; 16.118 (build 1214); macOS en_US@rg=sezzzz, separators .,, currency $; 2026-12-22
+asked	861695aaf9ca1ad4
+after
+sheet Data
+A1	"Item"
+B1	"Units"
+A2	"b"
+B2	3
+D2	7	plain =VLOOKUP(A:A,Prices!A:B,2,0)
+E2	21	plain =D2*B2
+A3	"c"
+B3	1
+D3	9	plain =VLOOKUP(A:A,Prices!A:B,2,0)
+E3	9	plain =D3*B3
+A4	"a"
+B4	2
+D4	5	plain =VLOOKUP(A:A,Prices!A:B,2,0)
+E4	10	plain =D4*B4
+E5	40	plain =SUM(E2:E4)
+sheet Prices
+A1	"a"
+B1	5
+A2	"b"
+B2	7
+A3	"c"
+B3	9

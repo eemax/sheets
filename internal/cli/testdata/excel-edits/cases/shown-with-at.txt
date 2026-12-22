@@ -1,0 +1,97 @@
+# What Excel shows for plain formulas that take one value of a range, as a program that writes files for older Excel leaves them: with an @.
+sheet: Data
+A1	"Item"
+B1	"Units"
+A2	"b"
+B2	3
+A3	"c"
+B3	1
+A4	"a"
+B4	2
+A5	"e"
+B5	5
+A6	"d"
+B6	4
+sheet: Calc
+C1	=Data!B2:B6*2
+C2	=SUM(IFERROR(Data!B2:B6,0))
+C3	=SUM(IF(Data!B2:B6>2,Data!B2:B6))
+C4	=SUM(IF(TRUE,Data!B2:B6)*1)
+C5	=VLOOKUP(Data!A:A,Data!A1:B6,2,FALSE)
+C6	=INDEX(Data!A2:B6,0,2)
+C7	=INDEX(Data!A2:B6,2)
+C8	=ROW(Data!A2:A6)
+C9	=SUM(ROW(Data!A2:A6))
+C10	=IF(Data!B2>1,Data!A2:A6,Data!B2:B6)
+C11	=SUM(ABS(Data!B2:B6))
+C12	=-(Data!B2:B6)
+C13	=Data!B2:INDEX(Data!B:B,6)*2
+C14	=CHOOSE(1,Data!B2:B6)
+C15	=SUM(COUNTIF(Data!A2:A6,Data!A2:A6))
+C16	=LEN(Data!A2:A6)&"@"
+C17	=INDEX(Data!B2:B6,Data!B2:B6)
+C18	=SUMPRODUCT(IF(Data!B2:B6>2,1,0))
+C19	=SUM(1*{1,2})
+C20	=TRANSPOSE(Data!A2:A6)
+C21	=SUM(LARGE(Data!B2:B6,ROW(Data!A1:A3)))
+C22	=N(Data!B2:B6)
+C23	=INDEX(Data!B:B,Data!B2)
+C24	=SUM(INDEX(Data!A2:B6,0,2)*2)
+C25	=SMALL(INDEX((Data!B2:B6>2)*1,0),1)
+C26	=SUM(INDEX(Data!B2:B6*2,0))
+C27	=MATCH(1,INDEX((Data!A2:A6="a")*1,0),0)
+C28	=LOOKUP(2,1/(Data!B2:B6>2),Data!B2:B6)
+C29	=SUMPRODUCT(ABS(Data!B2:B6))
+C30	=SUMPRODUCT(MAX(ABS(Data!B2:B6)))
+C31	=SUMPRODUCT(MAX(Data!B2:B6*2))
+C32	=INDEX(Data!B2:B6*2,2)
+C33	=IFERROR(INDEX(Data!A2:A6,SMALL(INDEX((Data!B2:B6<>3)*1E+300+(ROW(Data!B2:B6)-1),0),1)),0)
+C34	=SUM(IF(1,INDEX(Data!B2:B6*2,0)))
+C35	=SUMPRODUCT(LEN(Data!A2:A6)*ROW(Data!A2:A6))
+C36	=INDEX(Data!B2:B6*2,0)
+C37	=_xlfn.XLOOKUP("a",Data!A2:A6&"",Data!B2:B6)
+C38	=ROWS(Data!B2:B6*2)
+C39	=SUMPRODUCT(VLOOKUP(Data!A2:A6,Data!A2:B6,2,FALSE))
+C40	=SUMPRODUCT(SUMIF(Data!A2:A6,Data!A2:A6,Data!B2:B6))
+
+excel: set value of range "E1" of worksheet "Calc" of wb to "'" & (get formula2 of range "C1" of worksheet "Calc" of wb)
+excel: set value of range "E2" of worksheet "Calc" of wb to "'" & (get formula2 of range "C2" of worksheet "Calc" of wb)
+excel: set value of range "E3" of worksheet "Calc" of wb to "'" & (get formula2 of range "C3" of worksheet "Calc" of wb)
+excel: set value of range "E4" of worksheet "Calc" of wb to "'" & (get formula2 of range "C4" of worksheet "Calc" of wb)
+excel: set value of range "E5" of worksheet "Calc" of wb to "'" & (get formula2 of range "C5" of worksheet "Calc" of wb)
+excel: set value of range "E6" of worksheet "Calc" of wb to "'" & (get formula2 of range "C6" of worksheet "Calc" of wb)
+excel: set value of range "E7" of worksheet "Calc" of wb to "'" & (get formula2 of range "C7" of worksheet "Calc" of wb)
+excel: set value of range "E8" of worksheet "Calc" of wb to "'" & (get formula2 of range "C8" of worksheet "Calc" of wb)
+excel: set value of range "E9" of worksheet "Calc" of wb to "'" & (get formula2 of range "C9" of worksheet "Calc" of wb)
+excel: set value of range "E10" of worksheet "Calc" of wb to "'" & (get formula2 of range "C10" of worksheet "Calc" of wb)
+excel: set value of range "E11" of worksheet "Calc" of wb to "'" & (get formula2 of range "C11" of worksheet "Calc" of wb)
+excel: set value of range "E12" of worksheet "Calc" of wb to "'" & (get formula2 of range "C12" of worksheet "Calc" of wb)
+excel: set value of range "E13" of worksheet "Calc" of wb to "'" & (get formula2 of range "C13" of worksheet "Calc" of wb)
+excel: set value of range "E14" of worksheet "Calc" of wb to "'" & (get formula2 of range "C14" of worksheet "Calc" of wb)
+excel: set value of range "E15" of worksheet "Calc" of wb to "'" & (get formula2 of range "C15" of worksheet "Calc" of wb)
+excel: set value of range "E16" of worksheet "Calc" of wb to "'" & (get formula2 of range "C16" of worksheet "Calc" of wb)
+excel: set value of range "E17" of worksheet "Calc" of wb to "'" & (get formula2 of range "C17" of worksheet "Calc" of wb)
+excel: set value of range "E18" of worksheet "Calc" of wb to "'" & (get formula2 of range "C18" of worksheet "Calc" of wb)
+excel: set value of range "E19" of worksheet "Calc" of wb to "'" & (get formula2 of range "C19" of worksheet "Calc" of wb)
+excel: set value of range "E20" of worksheet "Calc" of wb to "'" & (get formula2 of range "C20" of worksheet "Calc" of wb)
+excel: set value of range "E21" of worksheet "Calc" of wb to "'" & (get formula2 of range "C21" of worksheet "Calc" of wb)
+excel: set value of range "E22" of worksheet "Calc" of wb to "'" & (get formula2 of range "C22" of worksheet "Calc" of wb)
+excel: set value of range "E23" of worksheet "Calc" of wb to "'" & (get formula2 of range "C23" of worksheet "Calc" of wb)
+excel: set value of range "E24" of worksheet "Calc" of wb to "'" & (get formula2 of range "C24" of worksheet "Calc" of wb)
+excel: set value of range "E25" of worksheet "Calc" of wb to "'" & (get formula2 of range "C25" of worksheet "Calc" of wb)
+excel: set value of range "E26" of worksheet "Calc" of wb to "'" & (get formula2 of range "C26" of worksheet "Calc" of wb)
+excel: set value of range "E27" of worksheet "Calc" of wb to "'" & (get formula2 of range "C27" of worksheet "Calc" of wb)
+excel: set value of range "E28" of worksheet "Calc" of wb to "'" & (get formula2 of range "C28" of worksheet "Calc" of wb)
+excel: set value of range "E29" of worksheet "Calc" of wb to "'" & (get formula2 of range "C29" of worksheet "Calc" of wb)
+excel: set value of range "E30" of worksheet "Calc" of wb to "'" & (get formula2 of range "C30" of worksheet "Calc" of wb)
+excel: set value of range "E31" of worksheet "Calc" of wb to "'" & (get formula2 of range "C31" of worksheet "Calc" of wb)
+excel: set value of range "E32" of worksheet "Calc" of wb to "'" & (get formula2 of range "C32" of worksheet "Calc" of wb)
+excel: set value of range "E33" of worksheet "Calc" of wb to "'" & (get formula2 of range "C33" of worksheet "Calc" of wb)
+excel: set value of range "E34" of worksheet "Calc" of wb to "'" & (get formula2 of range "C34" of worksheet "Calc" of wb)
+excel: set value of range "E35" of worksheet "Calc" of wb to "'" & (get formula2 of range "C35" of worksheet "Calc" of wb)
+excel: set value of range "E36" of worksheet "Calc" of wb to "'" & (get formula2 of range "C36" of worksheet "Calc" of wb)
+excel: set value of range "E37" of worksheet "Calc" of wb to "'" & (get formula2 of range "C37" of worksheet "Calc" of wb)
+excel: set value of range "E38" of worksheet "Calc" of wb to "'" & (get formula2 of range "C38" of worksheet "Calc" of wb)
+excel: set value of range "E39" of worksheet "Calc" of wb to "'" & (get formula2 of range "C39" of worksheet "Calc" of wb)
+excel: set value of range "E40" of worksheet "Calc" of wb to "'" & (get formula2 of range "C40" of worksheet "Calc" of wb)
+sheets: ["script","BOOK","-e","const ws = workbook.getWorksheet('Calc'); for (let i = 1; i <= 40; i++) ws.getRange('E' + i).setValue(\"'\" + ws.getRange('C' + i).getFormula())"]

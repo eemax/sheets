@@ -3,6 +3,8 @@ package engine
 import (
 	"strconv"
 	"strings"
+
+	"github.com/eemax/sheets/internal/grid"
 )
 
 // A criterion of COUNTIF, SUMIF and the *IFS functions: "<5", ">=1/1/2024",
@@ -440,16 +442,18 @@ func ifs(c *ctx, op string, target Value, ranges, crits []Value) Value {
 	}
 	// Only the cells up to the last filled row of any range can match
 	// anything but a blank criterion; past it every range is blank.
-	rows := 0
+	// The same goes for columns, and a range stretched past the sheet's edge
+	// has no cells there.
+	rows, cols := 0, 0
 	for _, r := range append(append([]Value{}, ranges...), target) {
 		if r.Kind != Ref {
 			continue
 		}
 		a := r.Ref.Areas[0]
-		b := c.bounded(r.Ref.Sheet, Area{a.R1, a.C1, a.R1 + shape.Rows() - 1, a.C1 + shape.Cols() - 1})
-		rows = max(rows, b.R2-a.R1+1)
+		b := c.bounded(r.Ref.Sheet, Area{a.R1, a.C1, min(a.R1+shape.Rows()-1, maxRows), min(a.C1+shape.Cols()-1, grid.MaxCols)})
+		rows, cols = max(rows, b.R2-a.R1+1), max(cols, b.C2-a.C1+1)
 	}
-	rows = min(rows, shape.Rows())
+	rows, cols = min(rows, shape.Rows()), min(cols, shape.Cols())
 	run := func(cs []criterion) Value {
 		var lang languageDoubt
 		var unordered [2]string
@@ -467,7 +471,7 @@ func ifs(c *ctx, op string, target Value, ranges, crits []Value) Value {
 		var acc []float64
 		count := 0
 		for i := 0; i < rows; i++ {
-			for j := 0; j < shape.Cols(); j++ {
+			for j := 0; j < cols; j++ {
 				ok := true
 				for k, r := range ranges {
 					a := r.Ref.Areas[0]
@@ -484,6 +488,9 @@ func ifs(c *ctx, op string, target Value, ranges, crits []Value) Value {
 					continue
 				}
 				a := target.Ref.Areas[0]
+				if a.R1+i > maxRows || a.C1+j > grid.MaxCols {
+					continue // stretched past the sheet's edge
+				}
 				v := c.cell(target.Ref.Sheet, a.R1+i, a.C1+j)
 				switch v.Kind {
 				case Error:
@@ -494,7 +501,7 @@ func ifs(c *ctx, op string, target Value, ranges, crits []Value) Value {
 			}
 		}
 		// Blank rows past the data match a blank criterion too.
-		if rows < shape.Rows() && op == "count" {
+		if (rows < shape.Rows() || cols < shape.Cols()) && op == "count" {
 			blank := true
 			for k := range cs {
 				if !cs[k].match(Value{}) {
@@ -502,7 +509,7 @@ func ifs(c *ctx, op string, target Value, ranges, crits []Value) Value {
 				}
 			}
 			if blank {
-				count += (shape.Rows() - rows) * shape.Cols()
+				count += shape.Rows()*shape.Cols() - rows*cols
 			}
 		}
 		switch op {
@@ -539,10 +546,22 @@ func ifs(c *ctx, op string, target Value, ranges, crits []Value) Value {
 	for _, cv := range crits {
 		var a *Arr
 		if c.lifts(cv) {
-			a = c.toArr(cv)
-			rr, cc = max(rr, a.Rows), max(cc, a.Cols)
+			a = c.spread(cv)
 		}
 		arrs = append(arrs, a)
+	}
+	ends := make([]**Arr, len(arrs))
+	for i := range arrs {
+		ends[i] = &arrs[i]
+	}
+	full, ok := c.align(ends...)
+	if !ok {
+		return c.unfollowed()
+	}
+	for _, a := range arrs {
+		if a != nil {
+			rr, cc = max(rr, a.Rows), max(cc, a.Cols)
+		}
 	}
 	// An error is a criterion like any value: COUNTIF(A:A,#N/A) counts
 	// the cells holding #N/A.
@@ -561,7 +580,7 @@ func ifs(c *ctx, op string, target Value, ranges, crits []Value) Value {
 		}
 		return cr, nil
 	}
-	if rr == 1 && cc == 1 {
+	if rr == 1 && cc == 1 && full == 0 {
 		cs := make([]criterion, len(crits))
 		for k, cv := range crits {
 			cr, err := known(c.scalar(cv))
@@ -591,5 +610,5 @@ func ifs(c *ctx, op string, target Value, ranges, crits []Value) Value {
 			out.V[i*cc+j] = run(cs)
 		}
 	}
-	return arrOf(out)
+	return arrOf(tailed(out, full))
 }

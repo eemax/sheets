@@ -1,9 +1,9 @@
 # What Excel answers, recorded by scripts/oracle.sh record. Never edit this file by
 # hand: change the list in cases/ and record again (docs/excel-oracle.md). The
 # sum is of everything below it; the tests refuse a file whose sum is wrong.
-sum	f244b90639cb0a78f913064d9912876deee1332e5f81fea9b7de53b6f206132f
-desktop	desktop Excel for Mac; 16.118 (build 1214); macOS en_US@rg=sezzzz, separators .,, currency $; 2026-12-22
-web	Excel for the web, through Microsoft Graph; 16.0.20817.42308; en-US; 2026-12-22
+sum	21260942c663162301ccdfb191b3be60b6c3b03e9027bb5b2c4874f737f538ca
+desktop	desktop Excel for Mac; 16.118 (build 1214); macOS en_US@rg=sezzzz, separators .,, currency $; 2026-12-23
+web	Excel for the web, through Microsoft Graph; 16.0.20817.42308; en-US; 2026-12-23
 B2	=IFERROR(IFERROR(LET(x,D!O1:O3,x+1),{0;1;0}),"e")	1
 B3	=MAX(SUM(ROUND({TRUE;FALSE;TRUE},0)+ISNUMBER({TRUE;FALSE;TRUE})))	2
 B4	=MAX(INDEX(D!A2,IF(1,D!G1:G3,{1;#N/A;3})))	#VALUE!

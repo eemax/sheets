@@ -2,8 +2,8 @@
 # recorded by scripts/oracle.sh record-typed: how it stores it (plain, or as a
 # dynamic array; constant: it refused it), the formula, and what it shows. Never edit
 # this file by hand (docs/excel-oracle.md): the sum is of everything below it.
-sum	19d99392e4de167d1a95168d029028315cd2c207f766a8595ca3d34a8f32ecbc
-desktop	desktop Excel for Mac; 16.118 (build 1214); macOS en_US@rg=sezzzz, separators .,, currency $; 2026-12-22
+sum	9af1b9f8fb2ab8b5d0edce901b3698230f2aedff8c4e5cc0e8f1082bacaee162
+desktop	desktop Excel for Mac; 16.118 (build 1214); macOS en_US@rg=sezzzz, separators .,, currency $; 2026-12-23
 plain	=SUM((D!A1:A3,D!G1:G3))	68
 dynamic	=TAKE((D!A1:A3,D!G1:G3),2)	#VALUE!
 dynamic	=DROP((D!A1:A3,D!G1:G3),1)	#VALUE!
@@ -9402,3 +9402,20 @@ plain	=MATCH(5,D!A:A,1)	5
 plain	=MATCH(3,D!A:A)	4
 plain	=LOOKUP(5,D!A:A,D!G:G)	50
 plain	=VLOOKUP(5,D!A:G,7)	50
+plain	=SUMIF(D!A:A,1,D!G2)	80
+plain	=SUMIF(D!1:1048576,1,D!E5)	59.5
+plain	=SUMIF(D!1:1048576,1,D!B2)	61
+plain	=SUMIF(D!A1:A8,">0",D!G1048570)	0
+plain	=AVERAGEIF(D!A:A,">4",D!G3)	75
+plain	=SUM(TAKE(SORT(D!A:A,,-1),3))	20
+dynamic	=TAKE(SORT(D!A:A,,-1),3)	{9;6;5}
+dynamic	=TAKE(SORT(D!A:A),-2)	{0;0}
+plain	=SUM(DROP(SORT(D!A:A),3))	27
+plain	=ROWS(DROP(SORT(D!A:A),3))	1.048573E+06
+dynamic	=SUM(TAKE(D!A:A*1,5))	14
+plain	=SUM(TAKE(SORT(D!A:G,1,-1),3,1))	20
+plain	=AVERAGE(TAKE(SORT(D!A:A),9))	3.875
+plain	=COUNTA(TAKE(SORT(D!A:A),-3))	3
+plain	=SUM(TAKE(UNIQUE(D!A:A),2))	4
+dynamic	=SUM(INDEX(SORT(D!A:A,,-1),{1;2;3}))	20
+plain	=SUMIF(D!1:1048576,"apple",D!E5)	559

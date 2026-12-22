@@ -9,7 +9,7 @@ cp arrays_rows.xlsx batch.xlsx
 
 exec sheets rows insert arrays_rows.xlsx Sheet!1 -n 2
 exec sheets read arrays_rows.xlsx Sheet!A3:D6 --formulas
-stdout '^3	=B3:B4\*100	1	=B3\+100	=SUM\(B3:B3\*2\)$'
+stdout '^3	=@B3:B4\*100	1	=B3\+100	=SUM\(B3:B3\*2\)$'
 stdout '^4		2	keep me	=SUM\(B4:B4\*2\)$'
 stdout '^5		3	=B3:B4\*3	=SUM\(B5:B5\*2\)$'
 exec sheets set arrays_rows.xlsx Sheet!B3 50

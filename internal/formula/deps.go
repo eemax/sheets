@@ -29,6 +29,9 @@ type Deps struct {
 	Spans []Span
 	// Stretches are the calls that read past the end of a range given.
 	Stretches []Stretch
+	// Joins are the ranges with an end that is worked out (A1:INDEX(C:C,9)),
+	// each with what its ends may refer to: the cells between are read too.
+	Joins []Join
 	// Between marks a range from or to a name (Start:End): the cells
 	// between are read too.
 	Between bool
@@ -59,6 +62,9 @@ func DepsOf(f string) Deps {
 	params := lambdaParams(ts)
 	if strings.Contains(f, "(") {
 		d.Stretches = stretches(ts, params)
+	}
+	if strings.Contains(f, ":") {
+		d.Joins = joins(ts, params)
 	}
 	text := func(i int) string {
 		if i < 0 || i >= len(ts) {

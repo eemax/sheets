@@ -126,6 +126,7 @@ func OpenEditorData(path string, data []byte) (*Editor, error) {
 	if e.f, err = e.openExcelize(data); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
+	e.patches.noteAdvanced(e.wb)
 	e.startFollowing(data)
 	for _, name := range slices.Sorted(maps.Keys(e.layouts)) {
 		l := e.layouts[name]

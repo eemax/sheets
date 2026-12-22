@@ -1,0 +1,31 @@
+# set on a CSV computes a formula as Excel does when it is typed: several
+# values where one is wanted, one with @, and those that spill.
+cp data.csv a.csv
+exec sheets set a.csv D2 '=SUM(IFERROR(B2:B4,0))' D3 '=@B2:B4*2' D4 '=SUM(IFNA(B2:B4,0))'
+cmp a.csv sums.csv
+cp data.csv a.csv
+exec sheets set a.csv D2 '=B2:B4*2'
+cmp a.csv spilled.csv
+cp data.csv a.csv
+exec sheets set a.csv C4 full C2 '=B2:B4*2' D2 '=1/0'
+cmp a.csv blocked.csv
+-- data.csv --
+k,v
+a,10
+b,20
+c,30
+-- sums.csv --
+k,v,,
+a,10,,60
+b,20,,40
+c,30,,60
+-- spilled.csv --
+k,v,,
+a,10,,20
+b,20,,40
+c,30,,60
+-- blocked.csv --
+k,v,,
+a,10,#SPILL!,#DIV/0!
+b,20,,
+c,30,full,

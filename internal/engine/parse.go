@@ -44,6 +44,7 @@ type node struct {
 	args  []*node // operands or arguments
 	plus  bool    // behind a +, which changes nothing but makes a range its values: EDATE(+A1:A4,1)
 	paren bool    // written in parentheses, which matters to a last + or - (see lastSum)
+	at    int     // where it starts in the text, from 1
 }
 
 // ErrSyntax is returned for text that is not a formula the parser reads.
@@ -78,6 +79,7 @@ type token struct {
 	sheet string
 	area  Area
 	spill bool // a reference with the spill operator: D2#
+	at    int  // where it starts in the text, from 1
 }
 
 // Parse reads a formula.
@@ -101,8 +103,15 @@ func Parse(text string) (*node, error) {
 
 func lex(s string) ([]token, error) {
 	var out []token
-	i := 0
+	i, start, placed := 0, 0, 0
+	place := func() {
+		for ; placed < len(out); placed++ {
+			out[placed].at = start + 1
+		}
+		start = i
+	}
 	for i < len(s) {
+		place()
 		c := s[i]
 		switch {
 		case c == ' ' || c == '\n' || c == '\r' || c == '\t' || c == 0xA0:
@@ -173,7 +182,7 @@ func lex(s string) ([]token, error) {
 				out = append(out, token{kind: tOp, text: string(c)})
 				i++
 			}
-		case strings.IndexByte("+-*/^&=%:", c) >= 0:
+		case strings.IndexByte("+-*/^&=%:@", c) >= 0:
 			out = append(out, token{kind: tOp, text: string(c)})
 			i++
 		case c == '\'':
@@ -299,6 +308,7 @@ func lex(s string) ([]token, error) {
 			i = j
 		}
 	}
+	place()
 	return append(out, token{kind: tEOF}), nil
 }
 
@@ -408,7 +418,7 @@ func refAt(s string) (token, int, bool) {
 	ca, na, ok := colAt(s)
 	if ok && na < len(s) && s[na] == ':' {
 		if cb, nb, ok := colAt(s[na+1:]); ok {
-			return token{kind: tRef, area: norm(Area{1, ca, grid.MaxRows, cb})}, na + 1 + nb, true
+			return token{kind: tRef, area: norm(Area{1, ca, maxRows, cb})}, na + 1 + nb, true
 		}
 	}
 	return token{}, 0, false
@@ -490,7 +500,7 @@ func rowAt(s string) (row, n int, ok bool) {
 		return 0, 0, false
 	}
 	r, err := strconv.Atoi(s[i:j])
-	if err != nil || r < 1 || r > grid.MaxRows {
+	if err != nil || r < 1 || r > maxRows {
 		return 0, 0, false
 	}
 	return r, j, true
@@ -565,11 +575,20 @@ func (p *parser) expr(minPower int) (*node, error) {
 		if err != nil {
 			return nil, err
 		}
-		left = &node{kind: nBinary, str: op, args: []*node{left, right}}
+		left = &node{kind: nBinary, str: op, args: []*node{left, right}, at: left.at}
 	}
 }
 
 func (p *parser) prefix() (*node, error) {
+	at := p.peek().at
+	n, err := p.operand()
+	if err == nil && n.at == 0 {
+		n.at = at
+	}
+	return n, err
+}
+
+func (p *parser) operand() (*node, error) {
 	t := p.next()
 	switch t.kind {
 	case tNum:
@@ -602,6 +621,12 @@ func (p *parser) prefix() (*node, error) {
 				return x, nil
 			}
 			return &node{kind: nUnary, str: "-", args: []*node{x}}, nil
+		case "@": // one value of the reference behind it
+			x, err := p.expr(85)
+			if err != nil {
+				return nil, err
+			}
+			return &node{kind: nCall, str: "SINGLE", args: []*node{x}}, nil
 		}
 		return nil, ErrSyntax
 	case tFunc:

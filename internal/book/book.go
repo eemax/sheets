@@ -18,9 +18,9 @@ import (
 // formula written to it is a way to compute the values it stores.
 type ValuesOnly interface {
 	HoldsValues() bool
-	// EvalAt computes a formula as if it stood in a cell, over the file as
-	// it stands.
-	EvalAt(sheet string, row, col int, text string) (v grid.Cell, why string, ok bool)
+	// EvalAt computes a formula as if it were typed into a cell, over the
+	// file as it stands: its value, and those it spills beside it.
+	EvalAt(sheet string, row, col int, text string) (v [][]grid.Cell, why string, ok bool)
 }
 
 type Editor interface {

@@ -475,7 +475,16 @@ func (r *jsRange) GetValue() any {
 
 func (r *jsRange) formulaOf(c *grid.Cell, row, col int) any {
 	if c != nil && c.Formula != "" {
-		return "=" + c.Formula
+		wb := r.s.state()
+		sh := r.s.sheet(r.sheet)
+		text := engine.Shown(wb, sh, row, col)
+		if !slices.ContainsFunc(sh.Arrays, func(a grid.Range) bool { return a.Contains(row, col) }) {
+			if r.s.plain == nil {
+				r.s.plain = map[cellKey]string{}
+			}
+			r.s.plain[cellKey{strings.ToLower(sh.Name), row, col}] = text
+		}
+		return "=" + text
 	}
 	return r.value(c, row, col)
 }
@@ -634,6 +643,9 @@ func (s *scriptSession) input(v goja.Value) (input.Value, bool) {
 // put writes one cell.
 func (r *jsRange) put(ed book.Editor, row, col int, v input.Value) {
 	if v.Formula != "" {
+		// What was read there is written back as it was.
+		text, read := r.s.plain[cellKey{strings.ToLower(r.sheet.name), row, col}]
+		v.Plain = read && text == v.Formula
 		v.Formula = formula.FillRow(v.Formula, row)
 		f, err := sheetTableRefs(r.s.state0(), v.Formula)
 		r.s.must(err)

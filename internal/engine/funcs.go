@@ -60,7 +60,17 @@ func Has(name string) bool {
 	return ok
 }
 
+// call is a function's result. A span it leaves where one value is read goes
+// no further, whichever function it is.
 func (c *ctx) call(n *node) Value {
+	v := c.called(n)
+	if c.whole != nil && c.whole.spans && strays(v) {
+		return c.unfollowed()
+	}
+	return v
+}
+
+func (c *ctx) called(n *node) Value {
 	s := fns[n.str]
 	if s == nil {
 		switch {
@@ -239,7 +249,10 @@ func (c *ctx) liftCall(s *fnSpec, n *node, vals []Value) Value {
 			arrs[i] = c.spread(v)
 		}
 	}
-	full := c.align(ends...)
+	full, ok := c.align(ends...)
+	if !ok {
+		return c.unfollowed()
+	}
 	for _, a := range arrs {
 		if a != nil {
 			rows, cols = max(rows, a.Rows), max(cols, a.Cols)
@@ -557,6 +570,7 @@ func rowCol(c *ctx, a []Value, row bool) Value {
 			// From the last filled row on, a span.
 			rows := max(c.lastRow(v.Ref.Sheet)+2-ar.R1, 1)
 			out = tailed(newArr(rows, 1), n)
+			c.whole.spans = true
 			out.V[rows-1] = span2(float64(ar.R1+rows-1), float64(ar.R2))
 			n = rows - 1
 		} else if row {
@@ -611,7 +625,10 @@ func lazyIf(c *ctx, a []*node) Value {
 		if len(a) > 2 {
 			fa = c.choice(a[2], false)
 		}
-		full := c.align(&ca, &ta.Arr, &fa.Arr)
+		full, ok := c.align(&ca, &ta.Arr, &fa.Arr)
+		if !ok {
+			return c.unfollowed()
+		}
 		rows, cols := ca.Rows, ca.Cols
 		for _, x := range []*Arr{ta.Arr, fa.Arr} {
 			if x != nil {
@@ -694,7 +711,10 @@ func lazyIfError(c *ctx, a []*node, onlyNA bool) Value {
 	if c.lifts(v) {
 		// Both spread: IFERROR(C1:C3,{1,2}) has two columns.
 		va, alt := c.spread(v), c.choice(a[1], false)
-		full := c.align(&va, &alt.Arr)
+		full, ok := c.align(&va, &alt.Arr)
+		if !ok {
+			return c.unfollowed()
+		}
 		rows, cols := max(va.Rows, alt.Rows), max(va.Cols, alt.Cols)
 		out := newArr(rows, cols)
 		for i := range out.V {
@@ -878,7 +898,10 @@ func ifsArray(c *ctx, a []*node) Value {
 		vals[k] = c.choice(a[2*k+1], true)
 		ends = append(ends, &conds[k], &vals[k].Arr)
 	}
-	full := c.align(ends...)
+	full, ok := c.align(ends...)
+	if !ok {
+		return c.unfollowed()
+	}
 	for k := range conds {
 		for _, x := range []*Arr{conds[k], vals[k].Arr} {
 			rows, cols = max(rows, x.Rows), max(cols, x.Cols)
@@ -922,7 +945,10 @@ func lazyChoose(c *ctx, a []*node) Value {
 			choices[i+1] = c.choice(a[i+1], false)
 			ends = append(ends, &choices[i+1].Arr)
 		}
-		full := c.align(ends...)
+		full, ok := c.align(ends...)
+		if !ok {
+			return c.unfollowed()
+		}
 		rows, cols := ia.Rows, ia.Cols
 		for i := range a[1:] {
 			rows, cols = max(rows, choices[i+1].Rows), max(cols, choices[i+1].Cols)
@@ -1004,7 +1030,10 @@ func switchArray(c *ctx, a []*node, xv Value) Value {
 	for k := range cases {
 		ends = append(ends, &cases[k], &results[k].Arr)
 	}
-	full := c.align(ends...)
+	full, ok := c.align(ends...)
+	if !ok {
+		return c.unfollowed()
+	}
 	rows, cols := xa.Rows, xa.Cols
 	if other.Arr != nil {
 		rows, cols = max(rows, other.Rows), max(cols, other.Cols)

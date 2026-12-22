@@ -609,7 +609,7 @@ func (s *StreamEditor) Set(sheet string, row, col int, v input.Value) error {
 			return fmt.Errorf("%s: %w", grid.FormatRef(sheet, grid.Range{R1: row, C1: col, R2: row, C2: col}), formula.Explain(v.Formula, err))
 		}
 		stored := formula.ToFile(v.Formula)
-		if dynamicFormula(stored, sheet, s.definedAs) {
+		if !v.Plain && dynamicFormula(stored, sheet, s.definedAs) {
 			return errUpgrade // a dynamic array: cell metadata
 		}
 		if formula.HasAt(v.Formula) {

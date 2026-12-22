@@ -3,10 +3,12 @@ package xlsx
 import (
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/eemax/sheets/internal/formula"
+	"github.com/eemax/sheets/internal/grid"
 	"github.com/eemax/sheets/internal/input"
 	"github.com/eemax/sheets/scripts/oracle/excel"
 	"github.com/xuri/excelize/v2"
@@ -28,20 +30,32 @@ func typedBook(t testing.TB) []byte {
 	return b
 }
 
-// formulasIn lists the formulas of a file with a finding on every line.
-func formulasIn(t testing.TB, file string) map[string]string {
+// listed is a line of a list of formulas: what is said of one, and what
+// sheets gives for it, "" where the list does not say.
+type listed struct{ why, gives string }
+
+// formulasIn lists the formulas of a file: why, the formula, and what sheets
+// gives, tabs between.
+func formulasIn(t testing.TB, file string) map[string]listed {
 	t.Helper()
 	b, err := os.ReadFile(file)
 	if err != nil {
 		t.Fatal(err)
 	}
-	out := map[string]string{}
+	out := map[string]listed{}
 	for _, l := range strings.Split(string(b), "\n") {
 		if f := strings.Split(l, "\t"); len(f) > 1 && !strings.HasPrefix(l, "#") {
-			out[strings.TrimLeft(f[1], "~=")] = f[0]
+			out[strings.TrimLeft(f[1], "~=")] = listed{f[0], strings.Join(f[2:], "\t")}
 		}
 	}
 	return out
+}
+
+// asListed tells whether a result is what a list says sheets gives, in a row.
+func (l listed) asListed(got excel.Grid, row int) bool {
+	gives := strings.NewReplacer("row-1", fmt.Sprint(row-1), "row", fmt.Sprint(row)).Replace(l.gives)
+	g, err := excel.ParseGrid(gives)
+	return err == nil && l.gives != "" && excel.CompareGrids(got, g) != excel.Differs
 }
 
 // TestTypedAsExcel types every formula of the recorded cases, and holds both
@@ -59,6 +73,24 @@ func TestTypedAsExcel(t *testing.T) {
 	book := typedBook(t)
 	known := formulasIn(t, casesDir+"known.txt")
 	apart := formulasIn(t, "testdata/excel-typed-known.txt")
+	unknown := formulasIn(t, "testdata/excel-typed-unknown.txt")
+	// holds compares a result with what Excel shows, or what the lists say.
+	holds := func(t *testing.T, x excel.Typed, row int, shows excel.Grid) string {
+		if excel.CompareGrids(shows, x.Shows) != excel.Differs {
+			return "as Excel"
+		}
+		l, ok := apart[x.Formula]
+		if !ok || l.gives == "" {
+			l, ok = known[x.Formula]
+		}
+		switch {
+		case !ok:
+			t.Errorf("=%s: %s, Excel shows %s", x.Formula, shows, x.Shows)
+		case !l.asListed(shows, row):
+			t.Errorf("=%s (%s): %s, where the list of what is known to differ says %s", x.Formula, l.why, shows, l.gives)
+		}
+		return "known to differ"
+	}
 	names := map[string]string{"rate": "D!$S$1", "nums": "D!$A$1:$A$8", "ten": "10", "tot": "Ten*2", "twice": "D!$A$1:$A$8*2"}
 	define := func(name, _ string) (string, bool) { d, ok := names[strings.ToLower(name)]; return d, ok }
 	var plain, all []excel.Typed
@@ -71,9 +103,41 @@ func TestTypedAsExcel(t *testing.T) {
 			plain = append(plain, x)
 		}
 	}
+	// A CSV file keeps the value alone, worked out before it is written.
+	t.Run("as a value", func(t *testing.T) {
+		t.Parallel()
+		e, err := OpenEditorData("t.xlsx", book)
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := map[string]int{}
+		for i, x := range all {
+			row, col := excel.TypedCell(i + 1)
+			v, why, ok := e.EvalAt("T", row, col, "="+x.Formula)
+			if !ok {
+				if n["unknown"]++; unknown[x.Formula].why == "" {
+					t.Errorf("=%s has no value: %s", x.Formula, why)
+				}
+				continue
+			}
+			shows := make(excel.Grid, len(v))
+			for r := range v {
+				for _, c := range v[r] {
+					shows[r] = append(shows[r], shownCell(c))
+				}
+			}
+			n[holds(t, x, row, shows)]++
+		}
+		t.Log(len(all), n)
+	})
 	type editor interface {
 		Set(sheet string, row, col int, v input.Value) error
 		Render() ([]byte, error)
+		Evaluate(sheet string, row, col int) (grid.Cell, string, bool)
+	}
+	// ORACLE_KNOWN=<file> writes the list of those unknown as it is now.
+	if file := os.Getenv("ORACLE_KNOWN"); file != "" {
+		defer func() { writeUnknown(t, file, all, book) }()
 	}
 	// The streaming editor takes the plain ones alone, and hands over at the
 	// first dynamic array.
@@ -118,32 +182,73 @@ func TestTypedAsExcel(t *testing.T) {
 				}
 				n[fmt.Sprintf("%s in Excel, %s here", x.Kind, cell.Kind)]++
 				met[x.Formula] = met[x.Formula] || cell.Kind != x.Kind
-				if cell.Kind != x.Kind && apart[x.Formula] == "" {
+				if cell.Kind != x.Kind && apart[x.Formula].why == "" {
 					t.Errorf("=%s is stored %s, Excel stores it %s", x.Formula, cell.Kind, x.Kind)
 				}
+				_, listed := unknown[x.Formula]
 				if cell.V.Kind == excel.Blank {
-					n["unknown"]++
-					continue
-				}
-				shows := s.Result(row, col)
-				if m := excel.CompareGrids(shows, x.Shows); m == excel.Differs {
-					if known[x.Formula] == "" && apart[x.Formula] == "" {
-						t.Errorf("=%s: %s, Excel shows %s", x.Formula, shows, x.Shows)
+					if n["unknown"]++; !listed {
+						_, why, _ := e.Evaluate("T", row, col)
+						if c.name == "streaming" && strings.Contains(why, "which a streaming edit does not read") {
+							continue // the full editor does
+						}
+						t.Errorf("=%s has no result, and is not in excel-typed-unknown.txt: %s", x.Formula, why)
 					}
-					met[x.Formula] = true
-					n["known to differ"]++
 					continue
 				}
-				n["as Excel"]++
+				if listed && c.name == "full" {
+					t.Errorf("=%s has a result now: take its line out of excel-typed-unknown.txt", x.Formula)
+				}
+				how := holds(t, x, row, s.Result(row, col))
+				met[x.Formula] = met[x.Formula] || how != "as Excel"
+				n[how]++
 			}
 			t.Log(len(c.of), n)
-			for f, why := range apart {
+			for f, l := range apart {
 				if c.name == "full" && !met[f] {
-					t.Errorf("=%s (%s) is as in Excel now: take its line out of excel-typed-known.txt", f, why)
+					t.Errorf("=%s (%s) is as in Excel now: take its line out of excel-typed-known.txt", f, l.why)
 				}
 			}
 		})
 	}
+}
+
+func shownCell(c grid.Cell) excel.Value {
+	switch c.Kind {
+	case grid.Text:
+		return excel.Str(c.Text)
+	case grid.Bool:
+		return excel.Boolean(c.Bool)
+	case grid.Error:
+		return excel.Err(c.Text)
+	}
+	return excel.Num(c.Num)
+}
+
+// writeUnknown writes the list of the formulas without a result, each with why.
+func writeUnknown(t *testing.T, file string, all []excel.Typed, book []byte) {
+	e, err := OpenEditorData("t.xlsx", book)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, x := range all {
+		row, col := excel.TypedCell(i + 1)
+		must(t, e.Set("T", row, col, input.Value{Formula: "=" + x.Formula}))
+	}
+	var lines []string
+	for i, x := range all {
+		row, col := excel.TypedCell(i + 1)
+		if _, why, ok := e.Evaluate("T", row, col); !ok {
+			lines = append(lines, why+"\t="+x.Formula)
+		}
+	}
+	slices.Sort(lines)
+	head := `# The recorded formulas (excel-typed.txt) that get no result when typed, each
+# with why. TestTypedAsExcel fails on one that is not here, and on a line here
+# that has a result now. ORACLE_KNOWN=<file> go test ./internal/xlsx -run
+# TestTypedAsExcel writes the list as it is now.
+`
+	must(t, os.WriteFile(file, []byte(head+strings.Join(lines, "\n")+"\n"), 0o644))
 }
 
 // Names and table columns are what they stand for: a formula over several of

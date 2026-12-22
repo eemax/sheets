@@ -393,7 +393,7 @@ func (e *Editor) put(sheet string, row, col int, h *taken, text string, what pas
 // it was one, though its text alone may not show it (=A1:A5).
 func (e *Editor) setFormulaAs(sheet, cell, text string, dynamic bool) error {
 	if !dynamic || dynamicFormula(formula.ToFile(text), sheet, e.definedAs) {
-		return e.setFormula(sheet, cell, text)
+		return e.setFormula(sheet, cell, text, false)
 	}
 	if err := e.f.SetCellDefault(sheet, cell, ""); err != nil {
 		return err

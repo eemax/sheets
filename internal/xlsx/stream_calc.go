@@ -238,7 +238,11 @@ func (s *StreamEditor) calcBook(list []*formulaAt, rs *resolver, computing map[*
 		}
 	}
 
-	book := &cellsBook{keptValues: keptValues{s.wb.Linked}, cells: map[cellKey]cellEntry{}, sheets: map[string]string{}, used: s.usedNow, rs: rs, arrays: s.arraysNow, hidden: s.hiddenNow, filtered: s.filtered}
+	book := &cellsBook{keptValues: keptValues{s.wb.Linked}, cells: map[cellKey]cellEntry{}, sheets: map[string]string{}, used: s.usedNow, rs: rs, arrays: s.arraysNow, hidden: s.hiddenNow, filtered: s.filtered,
+		read: func(sheet string, row, col int) bool {
+			sp := covered[colKey{sheet, col}]
+			return sp != nil && sp.has(row) || !s.usedNow(sheet).Contains(row, col)
+		}}
 	for _, sh := range s.wb.Sheets {
 		book.sheets[strings.ToLower(sh.Name)] = sh.Name
 	}
@@ -267,6 +271,9 @@ func (s *StreamEditor) calcBook(list []*formulaAt, rs *resolver, computing map[*
 // calcBook): values, and the formulas being computed.
 type cellsBook struct {
 	keptValues
+	// read tells whether a cell was read from the file: what none of the
+	// formulas was seen to read is not known to be blank.
+	read   func(sheet string, row, col int) bool
 	cells  map[cellKey]cellEntry
 	sheets map[string]string // lower-cased name to name
 	used   func(sheet string) grid.Range
@@ -405,7 +412,11 @@ type cellEntry struct {
 }
 
 func (b *cellsBook) Cell(sheet string, row, col int) (engine.Value, string) {
-	e := b.cells[keyOf(sheet, row, col)]
+	k := keyOf(sheet, row, col)
+	e, ok := b.cells[k]
+	if !ok && b.read != nil && !b.read(k.sheet, row, col) {
+		return engine.Unknown("it reads " + grid.FormatRef(sheet, grid.Range{R1: row, C1: col, R2: row, C2: col}) + ", which a streaming edit did not see it would"), ""
+	}
 	if e.formula != "" {
 		return engine.Value{}, e.formula
 	}
@@ -451,6 +462,12 @@ func (sp *rowSpans) missing(r1, r2 int) [][2]int {
 		out = append(out, [2]int{at, r2})
 	}
 	return out
+}
+
+// has tells whether a row was read.
+func (sp *rowSpans) has(row int) bool {
+	i := sort.Search(len(sp.spans), func(i int) bool { return sp.spans[i][1] >= row })
+	return i < len(sp.spans) && sp.spans[i][0] <= row
 }
 
 // add marks rows r1..r2 read.

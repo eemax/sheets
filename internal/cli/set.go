@@ -27,6 +27,20 @@ type setCell struct {
 	New   string `json:"created,omitempty"` // "file" or "sheet", when the cell made it
 }
 
+// spillsOver tells whether values spilled from a cell would meet others, for
+// which Excel shows #SPILL!.
+func spillsOver(s *grid.Sheet, row, col int, v [][]grid.Cell, taken map[[2]int]bool) bool {
+	for i, line := range v {
+		for j := range line {
+			at := [2]int{row + i, col + j}
+			if (i > 0 || j > 0) && (taken[at] || at[0] > grid.MaxRows || at[1] > grid.MaxCols || s != nil && s.Get(at[0], at[1]).Kind != grid.Empty) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func (a *app) setCmd() *cobra.Command {
 	var raw bool
 	cmd := &cobra.Command{
@@ -122,6 +136,10 @@ The file and sheet are created when missing. An empty value clears a cell.`,
 			var computed []string
 			if valuesOnly {
 				var unknown []string
+				taken := map[[2]int]bool{} // cells written, and those spilled into
+				for _, w := range writes {
+					taken[[2]int{w.row, w.col}] = true
+				}
 				for k, w := range writes {
 					if w.v.Formula == "" {
 						continue
@@ -131,7 +149,23 @@ The file and sheet are created when missing. An empty value clears a cell.`,
 						unknown = append(unknown, fmt.Sprintf("%s (%s)", grid.CellName(w.row, w.col), why))
 						continue
 					}
-					writes[k].v = input.Value{Kind: v.Kind, Num: v.Num, Text: v.Text, Bool: v.Bool}
+					if spillsOver(ed.Workbook().Sheet(w.sheet), w.row, w.col, v, taken) {
+						v = [][]grid.Cell{{{Kind: grid.Error, Text: "#SPILL!"}}}
+					}
+					for i, line := range v {
+						for j, x := range line {
+							value := input.Value{Kind: x.Kind, Num: x.Num, Text: x.Text, Bool: x.Bool}
+							if x.Kind == grid.Error {
+								value.Kind = grid.Text // as the file holds it
+							}
+							if i == 0 && j == 0 {
+								writes[k].v = value
+								continue
+							}
+							taken[[2]int{w.row + i, w.col + j}] = true
+							writes = append(writes, write{w.sheet, w.row + i, w.col + j, value})
+						}
+					}
 					computed = append(computed, grid.CellName(w.row, w.col))
 				}
 				if len(unknown) > 0 {

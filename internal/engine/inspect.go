@@ -2,8 +2,6 @@ package engine
 
 import (
 	"strings"
-
-	"github.com/eemax/sheets/internal/grid"
 )
 
 // What a formula's text says, for checks that read formulas (lint) rather
@@ -129,93 +127,4 @@ func refArg(n *node) (RefArg, bool) {
 		})}, true
 	}
 	return RefArg{}, false
-}
-
-// ArrayUse tells whether a formula reads a range of several cells where
-// one value goes (in arithmetic, a comparison, or an argument that takes
-// one value), outside the functions that take arrays: =SUM(IF(A2:A9>5,
-// B2:B9)). Excel 365 computes such a formula over the whole range; older
-// Excel, and Excel 365 reading a formula stored as theirs, over one cell
-// of it. spills tells whether the array reaches the result (=A2:A9*2),
-// rather than a function taking it whole. Whole columns and rows count
-// only when a function takes them whole: as a result they mean the cell
-// in the formula's row, as written for older Excel.
-func ArrayUse(text string) (array, spills bool) {
-	n, err := parseOwn(text)
-	if err != nil {
-		return false, false
-	}
-	var walk func(n *node, arr, taken, value bool)
-	found := func(a Area, arr, taken, value bool) {
-		if !value || arr || a.Rows()*a.Cols() < 2 {
-			return
-		}
-		if taken {
-			array = true
-		} else if a.R1 > 1 || a.R2 < grid.MaxRows {
-			if a.C1 > 1 || a.C2 < grid.MaxCols {
-				array, spills = true, true
-			}
-		}
-	}
-	walk = func(n *node, arr, taken, value bool) {
-		switch n.kind {
-		case nRef:
-			found(n.area, arr, taken, value)
-		case nBinary:
-			if n.str == ":" || n.str == " " {
-				if r, ok := refArg(n); ok {
-					found(r.Area, arr, taken, value)
-				}
-				return
-			}
-			for _, a := range n.args {
-				walk(a, arr, taken, true)
-			}
-		case nUnary, nPercent:
-			walk(n.args[0], arr, taken, true)
-		case nCall:
-			name := strings.ToUpper(bareName(n.str))
-			if r, ok := rangeResult(name, n.args); ok {
-				found(r, arr, taken, value)
-			}
-			for i, a := range n.args {
-				switch name {
-				case "SINGLE":
-					// @A2:A9 asks for one cell.
-				case "ANCHORARRAY":
-					// D2#: the cells a dynamic array fills, a range.
-					found(Area{R1: 1, C1: 1, R2: 2, C2: 1}, arr, taken, value)
-				case "IF", "CHOOSE":
-					walk(a, arr, taken, value || i == 0)
-				case "IFS":
-					walk(a, arr, taken, value || i%2 == 0)
-				case "IFERROR", "IFNA", "LET", "SWITCH":
-					walk(a, arr, taken, value || name == "SWITCH" && i == 0)
-				case "COUNTIF", "SUMIF", "AVERAGEIF", "COUNTIFS", "SUMIFS", "AVERAGEIFS", "MAXIFS", "MINIFS":
-					// A range of criteria asks for a count or sum each.
-					crit := i == 1 && strings.HasSuffix(name, "IF") ||
-						name == "COUNTIFS" && i%2 == 1 || name != "COUNTIFS" && strings.HasSuffix(name, "IFS") && i > 0 && i%2 == 0
-					walk(a, arr, taken || !crit, crit)
-				default:
-					s := fns[name]
-					switch {
-					case s == nil:
-					case s.kind(i) == aArr:
-						walk(a, true, true, false)
-					case s.kind(i) == aRef:
-						walk(a, arr, true, false)
-					default:
-						walk(a, arr, taken, true)
-					}
-				}
-			}
-		default:
-			for _, a := range n.args {
-				walk(a, arr, taken, false)
-			}
-		}
-	}
-	walk(n, false, false, true)
-	return array, spills
 }

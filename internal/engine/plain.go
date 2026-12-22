@@ -175,7 +175,7 @@ func (c *ctx) narrowed(s *fnSpec, v Value) Value {
 	case s.rules&oneGiven != 0:
 		return c.first(v)
 	case s.rules&spreads != 0 && v.Kind == Ref && isMulti(v) && c.plain() && c.within && !c.arr && !c.direct:
-		return arrOf(c.toArr(v))
+		return arrOf(c.spread(v))
 	}
 	return v
 }
@@ -196,7 +196,7 @@ func (c *ctx) sought(name string, i int, n *node) Value {
 		// and SUM the first alone.
 		d = c.child(c.arr)
 		if v := d.eval(n); d.arr && d.lifts(v) {
-			return arrOf(d.toArr(v))
+			return arrOf(d.spread(v))
 		} else {
 			return d.scalar(v)
 		}

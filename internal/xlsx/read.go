@@ -249,6 +249,9 @@ func parse(data []byte) (wb *grid.Workbook, layouts map[string]*layout, stamped 
 		}
 		wb.Names = append(wb.Names, dn)
 	}
+	if stamped != nil && stamped.early && doubtHidden(wb) {
+		pending = true
+	}
 	if pending {
 		wb.Resolver = &calc{wb: wb}
 	}

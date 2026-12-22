@@ -26,13 +26,19 @@ func checkOpens(data []byte) []violation {
 
 // checkSpills is the invariant spill: where a dynamic array shows #SPILL!,
 // something a person can see stands in its way: a value, a formula, merged
-// cells or the sheet's edge. An array whose size the engine cannot tell is
+// cells, an Excel table or the sheet's edge; and none fills cells of a table. An array whose size the engine cannot tell is
 // not judged. It counts the arrays judged.
 func checkSpills(wb *grid.Workbook) (judged int, out []violation) {
 	var eng *engine.Engine
 	for _, s := range wb.Sheets {
 		for _, sp := range s.Spills {
 			at := s.At(sp.R1, sp.C1)
+			inTable := func(rg grid.Range) bool {
+				return slices.ContainsFunc(s.Tables, func(t grid.NamedTable) bool { return !t.Range.Intersect(rg).Empty() })
+			}
+			if sp.Rows()*sp.Cols() > 1 && inTable(sp) && at != nil {
+				out = append(out, violation{"spill", fmt.Sprintf("%s: =%s fills cells of an Excel table, where Excel shows #SPILL!", grid.FormatRef(s.Name, sp), at.Formula)})
+			}
 			if sp.Rows()*sp.Cols() != 1 || at == nil || at.Kind != grid.Error || at.Text != engine.ErrSpill || at.Pending {
 				continue
 			}
@@ -57,7 +63,7 @@ func checkSpills(wb *grid.Workbook) (judged int, out []violation) {
 			judged++
 			want := grid.Range{R1: sp.R1, C1: sp.C1, R2: sp.R1 + a.Rows - 1, C2: sp.C1 + a.Cols - 1}
 			blocked := want.R2 > grid.MaxRows || want.C2 > grid.MaxCols ||
-				a.Rows*a.Cols > 1 && slices.ContainsFunc(s.Merges, func(m grid.Range) bool { return !m.Intersect(want).Empty() })
+				a.Rows*a.Cols > 1 && (inTable(want) || slices.ContainsFunc(s.Merges, func(m grid.Range) bool { return !m.Intersect(want).Empty() }))
 			s.Each(want, func(r, c int, cell *grid.Cell) {
 				if (r != sp.R1 || c != sp.C1) && (cell.Formula != "" || cell.Kind != grid.Text || cell.Text != "") {
 					blocked = true

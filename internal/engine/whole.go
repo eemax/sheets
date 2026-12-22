@@ -2,6 +2,8 @@ package engine
 
 import (
 	"math"
+	stdslices "slices"
+	"strings"
 
 	"github.com/eemax/sheets/internal/grid"
 )
@@ -27,6 +29,10 @@ import (
 // A function that takes the array whole then needs to know what a tail means
 // to it (settle). Where that is not worked out, the formula is unknown.
 
+// maxRows is how many rows a sheet has: fewer in the test that holds what is
+// made of a tail to the same formula computed row by row.
+var maxRows = grid.MaxRows
+
 // errSpan marks a span: a number that differs from row to row of a tail,
 // between Num and Arr.V[0].Num. NaN for a value not followed.
 const errSpan = "#SPAN"
@@ -40,6 +46,22 @@ func span2(lo, hi float64) Value {
 var unfollowedSpan = Value{Kind: Error, Str: errSpan, Num: math.NaN()}
 
 func isSpan(v Value) bool { return v.Kind == Error && v.Str == errSpan }
+
+// strays tells whether a value holds a span that is not one of a tail's: it
+// would be read as one number, or shown as the error it is not.
+func strays(v Value) bool {
+	switch {
+	case isSpan(v):
+		return true
+	case v.Kind != Array:
+		return false
+	}
+	rows := v.Arr.V
+	if v.Arr.Full != 0 {
+		rows = rows[:(v.Arr.Rows-1)*v.Arr.Cols]
+	}
+	return stdslices.ContainsFunc(rows, isSpan)
+}
 
 func (v Value) bounds() (lo, hi float64, ok bool) {
 	switch {
@@ -145,8 +167,12 @@ func (c *ctx) noSpan(v Value) Value {
 	return v
 }
 
-// wholeEnd is where the formula's whole columns end, worked out once.
-type wholeEnd struct{ rows int }
+// wholeEnd is where the formula's whole columns end, worked out once, and
+// whether it holds spans.
+type wholeEnd struct {
+	rows  int
+	spans bool
+}
 
 // lastRow is the last filled row of the sheets of which the formula reads
 // whole columns, so that all it reads are as long as each other.
@@ -163,7 +189,7 @@ func (c *ctx) lastRow(sheet string) int {
 }
 
 func (c *ctx) lastRows(n *node, sheet string, depth int) {
-	if n.kind == nRef && n.area.R2 == grid.MaxRows && !isExternal(n.sheet) {
+	if n.kind == nRef && n.area.R2 == maxRows && !isExternal(n.sheet) {
 		if n.sheet != "" {
 			sheet = n.sheet
 		}
@@ -190,7 +216,7 @@ func (c *ctx) wholeRef(v Value) bool {
 		return false
 	}
 	a := v.Ref.Areas[0]
-	return a.R2 == grid.MaxRows && c.lastRow(v.Ref.Sheet)+1 < grid.MaxRows
+	return a.R2 == maxRows && a.Rows() > 1 && c.lastRow(v.Ref.Sheet)+1 < maxRows
 }
 
 // spread reads a value to go through element by element: as toArr, but a whole
@@ -220,8 +246,8 @@ func (c *ctx) spread(v Value) *Arr {
 
 // align makes the arrays an operator goes through at once end alike, where
 // some have a tail, and gives how many rows the result truly has: 0 where none
-// has one.
-func (c *ctx) align(arrs ...**Arr) int {
+// has one. ok is false where they do not end alike, and the formula is unknown.
+func (c *ctx) align(arrs ...**Arr) (rowsTrue int, ok bool) {
 	full, rows := 0, 0
 	for _, a := range arrs {
 		if *a == nil {
@@ -235,20 +261,20 @@ func (c *ctx) align(arrs ...**Arr) int {
 		case full != 0 && (*a).Full != full:
 			// A2:A1048576 beside A:A: one row more at the very end.
 			c.unfollowed()
-			return 0
+			return 0, false
 		default:
 			full, rows = (*a).Full, max(rows, (*a).Rows)
 		}
 	}
 	if full == 0 {
-		return 0
+		return 0, true
 	}
 	for _, a := range arrs {
 		if *a != nil && (*a).Full != 0 {
 			*a = c.lengthened(*a, min(rows, full))
 		}
 	}
-	return full
+	return full, true
 }
 
 // lengthened repeats an array's last row, down to rows of them.
@@ -270,11 +296,14 @@ func (c *ctx) lengthened(a *Arr, rows int) *Arr {
 
 // tailed marks an array made over a tail.
 func tailed(a *Arr, full int) *Arr {
-	if a.Full = full; full == a.Rows {
+	if a.Full = full; full <= a.Rows {
 		a.Full = 0
 	}
 	return a
 }
+
+// one tells whether an array is of one value.
+func (a *Arr) one() bool { return a.Rows*a.Cols == 1 && a.Full == 0 }
 
 // last is an array's last row.
 func (a *Arr) last() []Value { return a.V[(a.Rows-1)*a.Cols:] }
@@ -324,11 +353,33 @@ var numeric = map[string]bool{"SUMSQ": true, "PRODUCT": true, "AVERAGE": true, "
 	"AVEDEV": true, "DEVSQ": true, "GEOMEAN": true, "HARMEAN": true, "LARGE": true, "SMALL": true, "SUM": true, "NPV": true, "IRR": true, "MIRR": true,
 	"PERCENTILE": true, "PERCENTILE.INC": true, "PERCENTILE.EXC": true, "QUARTILE": true, "QUARTILE.INC": true, "QUARTILE.EXC": true, "FREQUENCY": true}
 
+// blankless are the functions that take a whole column as the reference it is
+// and may stop at the last cell filled: they pass over the blanks past it, or
+// count them themselves. To any other the column is an array with a tail.
+var blankless = map[string]bool{}
+
+func init() {
+	for f := range numeric {
+		blankless[f] = true
+	}
+	for _, f := range strings.Fields(`MAX MIN MAXA MINA AVERAGEA VARA VARPA STDEVA STDEVPA COUNT COUNTA COUNTBLANK AND OR XOR
+		MATCH XMATCH LOOKUP VLOOKUP HLOOKUP XLOOKUP INDEX ROW COLUMN ROWS COLUMNS OFFSET TAKE DROP ISREF ISFORMULA N T TYPE
+		COUNTIF SUMIF AVERAGEIF COUNTIFS SUMIFS AVERAGEIFS MAXIFS MINIFS SUBTOTAL AGGREGATE
+		RANK RANK.EQ RANK.AVG PERCENTRANK PERCENTRANK.INC PERCENTRANK.EXC GCD LCM CONCAT
+		NETWORKDAYS NETWORKDAYS.INTL WORKDAY WORKDAY.INTL SINGLE`) {
+		blankless[f] = true
+	}
+}
+
 // settle makes of the arrays with a tail that a function takes whole arrays
 // without one, of which it gives the same. done is true where v is the result
 // already. The functions that read tails themselves are left to it.
 func (c *ctx) settle(s *fnSpec, name string, vals []Value) (v Value, done bool) {
 	for i, x := range vals {
+		if c.wholeRef(x) && s.kind(i) != aVal && !blankless[name] {
+			x = arrOf(c.spread(x))
+			vals[i] = x
+		}
 		if x.Kind != Array || x.Arr.Full == 0 || s.kind(i) == aVal && !s.noLift {
 			continue
 		}
@@ -338,13 +389,16 @@ func (c *ctx) settle(s *fnSpec, name string, vals []Value) (v Value, done bool) 
 			return c.unfollowed(), true
 		}
 		switch name {
-		case "ROWS", "COLUMNS", "TYPE", "INDEX", "MATCH", "XMATCH", "XLOOKUP", "LOOKUP", "VLOOKUP", "SUMPRODUCT", "FILTER", "N", "T", "ISREF",
+		case "ROWS", "COLUMNS", "TYPE", "INDEX", "MATCH", "XMATCH", "XLOOKUP", "LOOKUP", "VLOOKUP", "SUMPRODUCT", "FILTER", "SORT", "TAKE", "DROP", "COUNTIF", "SUMIF", "AVERAGEIF", "COUNTIFS", "SUMIFS", "AVERAGEIFS", "MAXIFS", "MINIFS", "N", "T", "ISREF",
 			"CORREL", "PEARSON", "RSQ", "SLOPE", "INTERCEPT", "FORECAST", "FORECAST.LINEAR", "COVAR", "COVARIANCE.P", "COVARIANCE.S", "SUMXMY2", "SUMX2MY2", "SUMX2PY2":
 			continue // see there
 		case "MAX", "MIN", "MAXA", "MINA", "AND", "OR":
 			vals[i] = arrOf(a.solid()) // once says as much as a million times
 			continue
 		case "UNIQUE":
+			if v, ok := opt(vals, 1); ok && (v.Kind != Bool || v.Bool) {
+				return c.unfollowed(), true // of its columns, as long as they were
+			}
 			vals[i] = arrOf(c.lengthened(a, a.Rows+1).solid()) // there more than once
 			continue
 		case "COUNT", "COUNTA":
@@ -368,6 +422,11 @@ func (c *ctx) settle(s *fnSpec, name string, vals []Value) (v Value, done bool) 
 				r.Num += n
 			}
 			return r, true
+		case "TOCOL", "TOROW":
+			if n, ok := opt(vals, 1); ok && (n.Kind == Number && (n.Num == 1 || n.Num == 3)) && !a.tailHas(func(y Value) bool { return y.Kind != Empty }) {
+				vals[i] = arrOf(a.cut()) // blanks left out
+				continue
+			}
 		case "CONCAT", "TEXTJOIN":
 			skips := name == "CONCAT"
 			if name == "TEXTJOIN" {
@@ -376,7 +435,7 @@ func (c *ctx) settle(s *fnSpec, name string, vals []Value) (v Value, done bool) 
 			if skips && !a.tailHas(func(y Value) bool { return y.Kind != Empty && (y.Kind != Text || y.Str != "") }) {
 				vals[i] = arrOf(a.cut())
 			} else {
-				vals[i] = arrOf(c.lengthened(a, a.Rows+maxText+1).solid()) // too long, as it is with them all
+				vals[i] = arrOf(c.lengthened(a, min(a.Full, a.Rows+maxText+1)).solid()) // too long, as it is with them all
 			}
 			continue
 		case "AGGREGATE":
@@ -476,27 +535,28 @@ func (c *ctx) tallEnough(a *Arr, k Value) Value {
 }
 
 // sideBySide reads the arrays of a function that goes through them side by side
-// (SUMPRODUCT, CORREL): as toArr, but where one is a whole column computed
-// with, all end alike, with a tail; full is 0 where none has one.
-func (c *ctx) sideBySide(vals []Value) (arrs []*Arr, full int) {
+// (SUMPRODUCT, CORREL): as toArr, but where one is a whole column, all end alike, with a tail; full is 0 where none has one. ok is false
+// where they do not, and the formula is unknown.
+func (c *ctx) sideBySide(vals []Value) (arrs []*Arr, full int, ok bool) {
 	tail := false
 	for _, v := range vals {
-		tail = tail || v.Kind == Array && v.Arr.Full != 0
+		tail = tail || v.Kind == Array && v.Arr.Full != 0 || c.wholeRef(v)
 	}
 	if !tail {
 		for _, v := range vals {
 			arrs = append(arrs, c.toArr(v))
 		}
-		return arrs, 0
+		return arrs, 0, true
 	}
 	at := make([]**Arr, len(vals))
 	arrs = make([]*Arr, len(vals))
 	for i, v := range vals {
 		arrs[i] = c.spread(v)
 		if arrs[i].height() != arrs[0].height() {
-			return arrs, 0 // of unequal length: the function's own error
+			return arrs, 0, true // of unequal length: the function's own error
 		}
 		at[i] = &arrs[i]
 	}
-	return arrs, c.align(at...)
+	full, ok = c.align(at...)
+	return arrs, full, ok
 }

@@ -1,0 +1,11 @@
+# A range with an end worked out: the cells between are read when it is typed,
+# and it is computed again when one of them changes.
+exec sheets do k.xlsx 'set S!A1 1 S!B3 30 S!C3 5'
+exec sheets set k.xlsx S!E1 '=SUM(A1:INDEX(C1:C3,3))' S!E2 '=SUM(A1:INDEX(C:C,3))' S!E3 '=SUM(A1:XLOOKUP(5,C1:C3,C1:C3))' S!E4 '=SUM(INDEX(A:A,1):INDEX(C:C,3))' S!E5 '=SUM(A1:IF(A1=1,C3,B2))' S!E6 '=SUM(S!A1:S!C3)' S!E7 '=LET(end_,C3,SUM(A1:end_))'
+exec sheets read k.xlsx S!E1:E7 --json
+stdout -count=7 '\b36\b'
+exec sheets set k.xlsx S!B3 100
+exec sheets read k.xlsx S!E1:E7 --json
+stdout -count=7 '\b106\b'
+exec sheets check k.xlsx
+stdout 'no problems'

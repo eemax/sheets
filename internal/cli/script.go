@@ -210,9 +210,10 @@ func compileScript(name, src string) (string, error) {
 // saves them (into the batch's copy in memory) and reads the result, so
 // formulas show what saving stores.
 type scriptSession struct {
-	a    *app
-	file string
-	vm   *goja.Runtime
+	plain map[cellKey]string // the plain formulas read, as they were shown
+	a     *app
+	file  string
+	vm    *goja.Runtime
 
 	ed     book.Editor    // open while there are writes to save
 	wb     *grid.Workbook // what reads see; nil when writes came since

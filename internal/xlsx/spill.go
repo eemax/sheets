@@ -73,7 +73,7 @@ func (e *Editor) spillResults(res calcResult) (bool, error) {
 			old = here
 		}
 		want := grid.Range{R1: k.row, C1: k.col, R2: k.row + a.Rows - 1, C2: k.col + a.Cols - 1}
-		blocked, merged := spillBlocked(s, want, old, k.row, k.col)
+		blocked, merged := spillBlocked(s, e.tableRanges(sheet), want, old, k.row, k.col)
 		// What this pass laid out is not in s yet.
 		if !blocked && overlaps(laid[strings.ToLower(sheet)], []grid.Range{want}) {
 			blocked = true
@@ -150,10 +150,13 @@ func (e *Editor) spillResults(res calcResult) (bool, error) {
 
 // spillBlocked tells whether a dynamic array's result finds no room: the
 // sheet ends, a value stands in its way (but what its own result filled
-// before, old), or, merged, only merged cells.
-func spillBlocked(s *grid.Sheet, want, old grid.Range, row, col int) (blocked, merged bool) {
+// before, old), an Excel table, or, merged, only merged cells.
+func spillBlocked(s *grid.Sheet, tables []grid.Range, want, old grid.Range, row, col int) (blocked, merged bool) {
 	if want.R2 > grid.MaxRows || want.C2 > grid.MaxCols {
 		return true, false
+	}
+	if want.Rows()*want.Cols() > 1 && overlaps(tables, []grid.Range{want}) {
+		return true, false // nothing spills in an Excel table
 	}
 	s.Each(want, func(r, c int, cell *grid.Cell) {
 		if r == row && c == col || cell.IsEmpty() || old.Contains(r, c) && cell.Formula == "" {
@@ -163,6 +166,40 @@ func spillBlocked(s *grid.Sheet, want, old grid.Range, row, col int) (blocked, m
 	})
 	merged = !blocked && want.Rows()*want.Cols() > 1 && overlaps(s.Merges, []grid.Range{want})
 	return blocked || merged, merged
+}
+
+// tablesIn are the ranges of a sheet's Excel tables.
+func tablesIn(s *grid.Sheet) []grid.Range {
+	out := make([]grid.Range, len(s.Tables))
+	for i, t := range s.Tables {
+		out[i] = t.Range
+	}
+	return out
+}
+
+// tableRanges is tablesIn as the tables are now, with the rows and columns
+// this session's typing had them take in.
+func (e *Editor) tableRanges(sheet string) []grid.Range {
+	var out []grid.Range
+	for _, t := range e.tablesOn(sheet) {
+		out = append(out, t.ref)
+	}
+	return out
+}
+
+// tookSpills has the dynamic arrays whose cells a table of the sheet took in
+// worked out again: they have no room there.
+func (e *Editor) tookSpills(sheet string) {
+	lay := e.layouts[sheet]
+	if lay == nil || len(lay.spills) == 0 {
+		return
+	}
+	tables := e.tableRanges(sheet)
+	for a, rg := range lay.spills {
+		if rg.Rows()*rg.Cols() > 1 && overlaps(tables, []grid.Range{rg}) {
+			e.mustRecompute(sheet, a[0], a[1])
+		}
+	}
 }
 
 // moveArrays has what is known of the dynamic arrays by where they stand
