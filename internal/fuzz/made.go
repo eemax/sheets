@@ -50,8 +50,8 @@ var MadeClasses = []struct {
 	Name   string
 	Weight int
 }{
-	{"table-add", 26}, {"table-resize", 18}, {"table-rename", 10}, {"table-total", 16}, {"table-remove", 9},
-	{"group", 20}, {"ungroup", 7}, {"fold", 9}, {"unfold", 7},
+	{"table-add", 26}, {"table-resize", 18}, {"table-rename", 14}, {"table-total", 16}, {"table-remove", 9},
+	{"group", 6}, {"ungroup", 22}, {"fold", 14}, {"unfold", 18},
 }
 
 func isMade(class string) bool {

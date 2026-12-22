@@ -39,7 +39,7 @@ const (
 	// cannot share one.
 	structEdits = 400
 	// So do those of tables made and lines grouped (made.go).
-	madeEdits = 400
+	madeEdits = 600
 	// Both editors must take at least this many edits of each of StructClasses.
 	minStruct = 10
 	// New findings past this many are printed unshrunk.
