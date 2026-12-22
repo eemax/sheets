@@ -446,7 +446,18 @@ func (p *pkg) table(part string) (tablePart, bool) {
 }
 
 // read returns a part's bytes.
+// read reads a part. Its tags end at their first > (plainTags), so what is
+// hashed is read raw.
 func (p *pkg) read(name string) ([]byte, error) {
+	b, err := p.raw(name)
+	if low := strings.ToLower(name); err == nil && (strings.HasSuffix(low, ".xml") || strings.HasSuffix(low, ".rels") || strings.HasSuffix(low, ".vml")) {
+		b = plainTags(b)
+	}
+	return b, err
+}
+
+// raw reads a part as the file has it.
+func (p *pkg) raw(name string) ([]byte, error) {
 	r, err := p.open(name)
 	if err != nil {
 		return nil, err

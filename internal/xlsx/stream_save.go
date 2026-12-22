@@ -332,7 +332,11 @@ func (s *StreamEditor) render() ([]byte, error) {
 			}
 			continue
 		}
-		if b, err = s.p.read(name); err != nil {
+		read := s.p.read
+		if change == nil { // copied as it is, and hashed so
+			read = s.p.raw
+		}
+		if b, err = read(name); err != nil {
 			return nil, err
 		}
 		if change != nil {

@@ -162,15 +162,18 @@
     ones than the rows and columns moved account for, and a chart, sparkline
     or shape that reads other cells;
   - `fewer`: what else a file holds (merged cells, frozen panes, tab colors,
-    hidden and grouped rows and columns, hidden sheets, gridlines turned
-    off, sheet protection, page setup, macros, a kind sheets has no name
-    for) is counted, not compared. This says what there is less of
+    hidden and grouped rows and columns, hidden sheets, gridlines, headings
+    or zeros turned off, right to left, print areas and titles, page setup,
+    protection, iterative or manual calculation, macros, a kind sheets has
+    no name for) is counted, not compared. This says what there is less of
     (`merged cells 3 → 2 (Sales)`), and
     the head line that there is
     (`0 features lost (fewer of 1 other kind, below)`); it sets no exit 1,
     so look whether it was meant. Not looked at: column widths, row
-    heights, zoom, what is selected, the theme, printer settings, document
-    properties, and the look of cells (fonts, fills, borders);
+    heights, zoom, what is selected or scrolled to, page break preview, the
+    window, the theme, the look of cells (fonts, fills, borders), iteration
+    limits, printer settings, phonetic guides, old programs' compatibility
+    settings, document properties;
   - `formats` (in the text and `--json`; it sets no exit 1): new cells
     whose number format is not their column's, a run at a time, and new
     rows that look like the header;

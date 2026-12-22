@@ -208,7 +208,7 @@ func (p *pkg) stamped() *stamp {
 		return nil
 	}
 	if fingerprint(names, func(n string) []byte {
-		b, _ := p.read(n)
+		b, _ := p.raw(n)
 		return b
 	}) != want {
 		return nil

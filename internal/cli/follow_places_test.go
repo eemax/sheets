@@ -600,6 +600,31 @@ func TestFollowPlacesRespelled(t *testing.T) {
 	followPlaces(t, respelled(t, placesBook(t)))
 }
 
+// Nor does it matter that a quoted value holds a bare >, which XML allows, or
+// that a comment holds a tag.
+func TestFollowPlacesBareTags(t *testing.T) {
+	parts, order := partsOf(t, respelled(t, placesBook(t)))
+	tag, cells := regexp.MustCompile(`<([A-Za-z][\w:]*) `), regexp.MustCompile(`</sheetData>|<sheetData/>`)
+	n := 0
+	for name, s := range parts {
+		if !strings.HasPrefix(name, "xl/") || !strings.HasSuffix(name, ".xml") || name == "xl/styles.xml" || name == "xl/sharedStrings.xml" {
+			continue
+		}
+		at := strings.Index(s, "?>") + 2 // outside the cells
+		if end := cells.FindStringIndex(s); end != nil {
+			at = end[1]
+			s = s[:at] + "<!-- <old> \"note -->" + s[at:]
+			at += len("<!-- <old> \"note -->")
+		}
+		parts[name] = s[:at] + tag.ReplaceAllString(s[at:], `<$1 z="a > b" `)
+		n++
+	}
+	if n < 10 {
+		t.Fatalf("%d parts", n)
+	}
+	followPlaces(t, zipOf(t, parts, order))
+}
+
 func respelled(t *testing.T, data []byte) []byte {
 	t.Helper()
 	parts, order := partsOf(t, data)

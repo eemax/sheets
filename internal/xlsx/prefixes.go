@@ -18,15 +18,19 @@ var sheetNames = map[string]string{
 }
 
 var (
-	anyTag     = regexp.MustCompile(`<[^>?!][^>]*>`)
+	// anyTag is a tag, or a comment, CDATA or instruction, which holds none. A
+	// quoted value may hold a bare >.
+	anyTag     = regexp.MustCompile(`<!--(?s:.*?)-->|<!\[CDATA\[(?s:.*?)\]\]>|<\?(?s:.*?)\?>|<[^<>?!"'](?:[^<>"']|"[^"]*"|'[^']*')*>`)
 	nsDeclared = regexp.MustCompile(`\sxmlns(?::([\w.-]+))?\s*=\s*(?:"([^"]*)"|'([^']*)')`)
 )
 
 // usualPrefixes gives what of a sheet is outside its cells (root is the
 // sheet's own start tag, when b does not hold it) with those elements named as
 // Excel names them. It adds the declarations that takes and removes none, so
-// what else uses the old prefix still may.
+// what else uses the old prefix still may. What it cannot read, elements that
+// do not close one another, it gives back as it was.
 func usualPrefixes(root, b []byte) []byte {
+	b = plainTags(b)
 	unusual := func(b []byte) bool {
 		for uri, usual := range sheetNames {
 			if !bytes.Contains(b, []byte(uri)) {
@@ -63,18 +67,25 @@ func usualPrefixes(root, b []byte) []byte {
 		base = declare(base, root)
 	}
 	type element struct {
-		in   scope
-		name string // as written now
+		in        scope
+		was, name string // as the file has it, and as written now
 	}
 	var open []element
-	return anyTag.ReplaceAllFunc(b, func(tag []byte) []byte {
-		if tag[1] == '/' {
-			if len(open) == 0 {
+	broken := false
+	out := anyTag.ReplaceAllFunc(b, func(tag []byte) []byte {
+		switch tag[1] {
+		case '!', '?':
+			return tag
+		case '/':
+			if len(open) == 0 { // of the sheet, begun before b
 				return tag
 			}
-			name := open[len(open)-1].name
+			last := open[len(open)-1]
+			if string(bytes.TrimSpace(tag[2:len(tag)-1])) != last.was {
+				broken = true
+			}
 			open = open[:len(open)-1]
-			return []byte("</" + name + ">")
+			return []byte("</" + last.name + ">")
 		}
 		in := base
 		if len(open) > 0 {
@@ -108,17 +119,90 @@ func usualPrefixes(root, b []byte) []byte {
 			tag = append([]byte("<"+name+decl), tag[1+len(was):]...)
 		}
 		if !bytes.HasSuffix(tag, []byte("/>")) {
-			open = append(open, element{in, name})
+			open = append(open, element{in, was, name})
 		}
 		return tag
 	})
+	if broken || len(open) > 0 {
+		return b
+	}
+	return out
+}
+
+// plainTags writes a bare > within a quoted value of a tag as &gt;, as Excel
+// does, so that a tag ends at its first >, which is how tags are looked for.
+// What it cannot read it gives back as it was, as it does what has none.
+func plainTags(b []byte) []byte {
+	if bytes.HasPrefix(b, []byte("\xff\xfe")) || bytes.HasPrefix(b, []byte("\xfe\xff")) { // UTF-16
+		return b
+	}
+	var out []byte
+	done := 0
+	for i := 0; ; {
+		lt := bytes.IndexByte(b[i:], '<')
+		if lt < 0 || i+lt+1 >= len(b) {
+			break
+		}
+		i += lt
+		skipped := false
+		for _, s := range [][2]string{{"<!--", "-->"}, {"<![CDATA[", "]]>"}, {"<?", "?>"}} {
+			if b[i+1] != s[0][1] || !bytes.HasPrefix(b[i:], []byte(s[0])) {
+				continue
+			}
+			end := bytes.Index(b[i+len(s[0]):], []byte(s[1]))
+			if end < 0 {
+				return b
+			}
+			i, skipped = i+len(s[0])+end+len(s[1]), true
+			break
+		}
+		if skipped {
+			continue
+		}
+		quote := byte(0)
+		for i++; i < len(b); i++ {
+			switch c := b[i]; {
+			case c == '<':
+				return b
+			case quote == 0 && (c == '"' || c == '\''):
+				quote = c
+			case c == quote:
+				quote = 0
+			case c == '>' && quote != 0:
+				out = append(append(out, b[done:i]...), "&gt;"...)
+				done = i + 1
+			}
+			if quote == 0 && b[i] == '>' {
+				break
+			}
+		}
+		if i >= len(b) {
+			return b
+		}
+	}
+	if done == 0 {
+		return b
+	}
+	return append(out, b[done:]...)
 }
 
 // startOf is a part's first element's start tag.
-func startOf(b []byte) []byte { return anyTag.Find(b) }
+func startOf(b []byte) []byte {
+	for len(b) > 0 {
+		at := anyTag.FindIndex(b)
+		if at == nil {
+			break
+		}
+		if c := b[at[0]+1]; c != '!' && c != '?' {
+			return b[at[0]:at[1]]
+		}
+		b = b[at[1]:]
+	}
+	return nil
+}
 
-// usualSheets gives a package with the sheets named so (usualPrefixes): the
-// package itself when they are.
+// usualSheets gives a package with the sheets named so (usualPrefixes) and the
+// tags of the other parts plain (plainTags): the package itself when they are.
 func usualSheets(data []byte) []byte {
 	p, sheets, err := openPkg(data)
 	if err != nil {
@@ -133,6 +217,20 @@ func usualSheets(data []byte) []byte {
 		head, tail := outsideCells(b)
 		if now := usualPrefixes(startOf(head), tail); !bytes.Equal(now, tail) {
 			changed[strings.ToLower(part)] = append(bytes.Clone(b[:len(b)-len(tail)]), now...)
+		}
+	}
+	isSheet := map[string]bool{}
+	for _, part := range sheets {
+		isSheet[strings.ToLower(strings.TrimPrefix(part, "/"))] = true
+	}
+	for name := range p.files {
+		if isSheet[name] || !strings.HasSuffix(name, ".xml") || name == "xl/sharedstrings.xml" {
+			continue
+		}
+		if b, err := p.raw(name); err == nil {
+			if now := plainTags(b); !bytes.Equal(now, b) {
+				changed[name] = now
+			}
 		}
 	}
 	if len(changed) == 0 {

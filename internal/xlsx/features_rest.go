@@ -49,6 +49,7 @@ func Rest(data []byte) (map[string]map[string]int, error) {
 			}
 			b, _ = unprefix(b)
 			countRest(b, out[""])
+			countPrinted(b, out)
 			for _, tag := range sheetEl.FindAll(b, -1) {
 				name, _ := tagAttr(tag, "name")
 				if state, _ := tagAttr(tag, "state"); state != "" && state != "visible" && out[html.UnescapeString(name)] != nil {
@@ -64,7 +65,47 @@ func Rest(data []byte) (map[string]map[string]int, error) {
 	return out, nil
 }
 
+// countPrinted counts the names Excel keeps for itself: what of a sheet is
+// printed, and on every page (its filter's is told with the filter). One whose
+// cells are all gone is none.
+func countPrinted(book []byte, out map[string]map[string]int) {
+	var x struct {
+		Sheets []struct {
+			Name string `xml:"name,attr"`
+		} `xml:"sheets>sheet"`
+		Names []struct {
+			Name  string `xml:"name,attr"`
+			Sheet string `xml:"localSheetId,attr"`
+			Ref   string `xml:",chardata"`
+		} `xml:"definedNames>definedName"`
+	}
+	if xml.Unmarshal(book, &x) != nil {
+		return
+	}
+	for _, n := range x.Names {
+		if len(n.Name) < 6 || !strings.EqualFold(n.Name[:6], "_xlnm.") || strings.EqualFold(n.Name, "_xlnm._FilterDatabase") {
+			continue
+		}
+		if ref := strings.TrimSpace(n.Ref); ref == "" || strings.Contains(ref, "#REF!") && !cellsLeft.MatchString(ref) {
+			continue
+		}
+		what := strings.ToLower(strings.ReplaceAll(n.Name[6:], "_", " "))
+		switch what {
+		case "print area":
+			what = "print areas"
+		case "criteria", "extract":
+			what = "advanced filter ranges"
+		}
+		on := ""
+		if i, err := strconv.Atoi(n.Sheet); err == nil && i >= 0 && i < len(x.Sheets) && out[x.Sheets[i].Name] != nil {
+			on = x.Sheets[i].Name
+		}
+		out[on][what]++
+	}
+}
+
 var (
+	cellsLeft    = regexp.MustCompile(`!\$?[A-Za-z0-9]`)
 	rowTag       = regexp.MustCompile(`<row\b[^>]*>`)
 	hiddenLine   = regexp.MustCompile(`\shidden="(?:1|true)"`)
 	outlinedLine = regexp.MustCompile(`\soutlineLevel="[1-9]"`)
@@ -86,13 +127,20 @@ func countRows(cells []byte, out map[string]int) {
 }
 
 // countDeep counts what is within an element that is not counted itself: how
-// a sheet is seen, and its columns.
+// a sheet is seen and printed, its columns, locks, and how the workbook
+// calculates. A setting written out as Excel takes it anyway is not one.
 func countDeep(t xml.StartElement, out map[string]int) {
 	at := map[string]string{}
 	for _, a := range t.Attr {
 		at[a.Name.Local] = a.Value
 	}
 	on := func(name string) bool { return at[name] == "1" || at[name] == "true" }
+	off := func(name string) bool { return at[name] == "0" || at[name] == "false" }
+	count := func(is bool, what string) {
+		if is {
+			out[what]++
+		}
+	}
 	switch t.Name.Local {
 	case "pane":
 		if strings.HasPrefix(at["state"], "frozen") {
@@ -101,15 +149,40 @@ func countDeep(t xml.StartElement, out map[string]int) {
 			out["split panes"]++
 		}
 	case "sheetView":
-		if v, ok := at["showGridLines"]; ok && (v == "0" || v == "false") {
-			out["gridlines turned off"]++
-		}
+		count(off("showGridLines"), "gridlines turned off")
+		count(off("showRowColHeaders"), "headings turned off")
+		count(off("showZeros"), "zeros hidden")
+		count(off("showOutlineSymbols"), "outline symbols hidden")
+		count(on("rightToLeft"), "right-to-left sheets")
+		count(on("showFormulas"), "formulas shown")
 	case "tabColor":
 		out["tab colors"]++
+	case "outlinePr":
+		count(off("summaryBelow"), "summary rows above")
+		count(off("summaryRight"), "summary columns on the left")
 	case "pageSetUpPr":
-		if on("fitToPage") {
-			out["fit to page"]++
+		count(on("fitToPage"), "fit to page")
+	case "sheetFormatPr":
+		count(on("zeroHeight"), "rows hidden by default")
+	case "sheetProtection":
+		count(on("sheet") || on("content"), "sheet protection")
+	case "workbookProtection":
+		count(on("lockStructure") || on("lockWindows") || on("lockRevision"), "workbook protection")
+	case "printOptions":
+		for _, k := range []string{"horizontalCentered", "verticalCentered", "headings", "gridLines"} {
+			count(on(k), "print options")
 		}
+	case "pageSetup":
+		for k, usual := range pageUsual {
+			v := at[k]
+			count(v != "" && !slices.Contains(usual, v), "page setup settings")
+		}
+	case "calcPr":
+		count(on("iterate"), "iterative calculation")
+		count(at["calcMode"] == "manual" || at["calcMode"] == "autoNoTable", "manual calculation")
+		count(off("fullPrecision"), "precision as displayed")
+	case "workbookPr":
+		count(on("date1904"), "1904 dates")
 	case "col":
 		from, _ := strconv.Atoi(at["min"])
 		to, _ := strconv.Atoi(at["max"])
@@ -122,8 +195,17 @@ func countDeep(t xml.StartElement, out map[string]int) {
 	}
 }
 
-// restDeep are the elements of a sheet that countDeep looks into.
-var restDeep = map[string]bool{"sheetViews": true, "sheetPr": true, "cols": true}
+// pageUsual are the settings of a page, with what Excel takes when one is not
+// there. The rest is the printer's.
+var pageUsual = map[string][]string{
+	"paperSize": {"1"}, "scale": {"100"}, "fitToWidth": {"1"}, "fitToHeight": {"1"}, "orientation": {"default", "portrait"}, "pageOrder": {"downThenOver"},
+	"firstPageNumber": {"1"}, "useFirstPageNumber": {"0", "false"}, "blackAndWhite": {"0", "false"}, "draft": {"0", "false"}, "cellComments": {"none"}, "errors": {"displayed"},
+}
+
+// restDeep are the elements of a sheet and of the workbook that countDeep
+// looks into.
+var restDeep = map[string]bool{"sheetViews": true, "sheetPr": true, "cols": true, "sheetFormatPr": true, "sheetProtection": true, "printOptions": true, "pageSetup": true,
+	"workbookProtection": true, "calcPr": true, "workbookPr": true}
 
 // Fewer lists what after has less of than before, as Rest counts them.
 type Fewer struct {
@@ -170,8 +252,7 @@ func FewerThan(before, after map[string]map[string]int, now func(sheet string) (
 
 // restElements names the children of a sheet and of the workbook that are
 // counted; "" is one Features compares, one of restDeep, or one left out, which
-// docs/what-follows.md and the guide name: the size of columns and rows, what is
-// selected, the zoom, and what the program that wrote the file says of itself.
+// docs/what-follows.md and the guide name.
 var restElements = map[string]string{
 	"dimension": "", "sheetViews": "", "sheetFormatPr": "", "cols": "", "sheetData": "", "phoneticPr": "", "sheetPr": "",
 	"conditionalFormatting": "", "dataValidations": "", "hyperlinks": "", "autoFilter": "", "drawing": "", "legacyDrawing": "drawings of notes and controls",
@@ -181,12 +262,12 @@ var restElements = map[string]string{
 	"fileRecoveryPr": "", "absPath": "", "calcFeatures": "", "slicerCaches": "", "revisionPtr": "", "xcalcf": "",
 	"mergeCells": "merged cells", "ignoredErrors": "ignored errors", "cellWatches": "cell watches", "customSheetViews": "custom views",
 	"dataConsolidate": "consolidation sources", "smartTags": "smart tags", "webPublishItems": "web publishing items",
-	"oleObjects": "embedded objects", "sheetProtection": "sheet protection", "sheetCalcPr": "",
-	"sortState": "", "printOptions": "print options", "pageMargins": "page margins", "pageSetup": "page setup",
-	"headerFooter": "headers and footers", "picture": "background pictures", "legacyDrawingHF": "header pictures",
-	"drawingHF": "header pictures", "workbookProtection": "workbook protection", "fileSharing": "write protection",
-	"externalReferences": "links to workbooks", "customWorkbookViews": "", "oleSize": "", "webExtensions": "add-in ranges",
-	"timelineRefs": "timelines", "timelineCacheRefs": "", "functionGroups": "", "webPublishing": "", "webPublishObjects": "web publishing items",
+	"oleObjects": "embedded objects", "sheetCalcPr": "",
+	"sortState": "recorded sorts", "pageMargins": "page margins",
+	"headerFooter": "", "picture": "background pictures", "legacyDrawingHF": "header pictures",
+	"drawingHF": "header pictures", "fileSharing": "write protection",
+	"externalReferences": "links to workbooks", "customWorkbookViews": "custom workbook views", "oleSize": "ranges shown when embedded", "webExtensions": "add-in ranges",
+	"timelineRefs": "timelines", "timelineCacheRefs": "", "functionGroups": "function groups", "webPublishing": "web publishing settings", "webPublishObjects": "web publishing items",
 	"dataModel": "data models",
 }
 
@@ -206,6 +287,10 @@ func countRest(b []byte, out map[string]int) {
 			return
 		}
 		switch t := t.(type) {
+		case xml.CharData: // a header or footer without a text is none
+			if n := len(open); n == 3 && open[1] == "headerFooter" && len(bytes.TrimSpace(t)) > 0 {
+				out["headers and footers"]++
+			}
 		case xml.EndElement:
 			if len(open) > 0 {
 				open = open[:len(open)-1]

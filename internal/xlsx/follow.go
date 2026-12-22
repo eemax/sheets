@@ -736,6 +736,7 @@ func (w *follower) part(name string, b []byte, drawn bool) []byte {
 	if w == nil || len(w.steps) == 0 {
 		return b
 	}
+	b = plainTags(b)
 	low := strings.ToLower(name)
 	each := func(re *regexp.Regexp) {
 		b = re.ReplaceAllFunc(b, func(m []byte) []byte { return rewriteGroup(re, m, w.formula) })

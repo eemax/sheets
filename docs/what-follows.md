@@ -6,8 +6,8 @@ come or go, cells are moved, or a sheet is renamed or deleted, each of these has
 to follow, or a file that looks right is wrong. This page lists every one the
 file format has, and what sheets does.
 
-`TestFollowPlaces` (`internal/cli/follow_places_test.go`) reads this table. It
-and its neighbours fail when the format's schema has a place the table leaves
+`TestFollowPlaces` (`internal/cli/follow_places_test.go`) reads this table. It,
+`TestFollowRarePlaces`, `TestFollowTableWhole` and `TestFollowEveryEdit` fail when the format's schema has a place the table leaves
 out, when no test tries a place (a row may name the test that holds it, which
 has to be there), when a place does not do what its row says after any kind of
 edit in either editor, also in a file that writes its namespaces with other
@@ -33,15 +33,31 @@ XML; more than one is separated by a space.
 `check --against` compares charts, shapes, pictures, sparklines, validations,
 conditional formats, names, tables, notes, links, filters, slicers, pivot
 tables, page breaks, protected ranges and scenarios: lost, broken or reading
-other cells. It counts, sheet by sheet, what else it holds (merged cells, frozen panes, tab
-colors, hidden and grouped rows and columns, hidden sheets, gridlines turned
-off, page setup and fit to page, ignored errors, cell watches, consolidation,
-protection, macros, kinds it has no name for) and says what there is less of
-(`fewer`, `internal/xlsx/features_rest.go`). It does not look at the width of
-columns and the height of rows, the zoom, what is selected, scrolled to or in
-which view a sheet is shown, the theme, printer settings, or the document's
-properties (its author, say); nor does it say when a cell's font, fill or border
-changed.
+other cells. It counts, sheet by sheet, what else a file holds and says what
+there is less of (`fewer`, `internal/xlsx/features_rest.go`):
+
+- **On a sheet:** merged cells, frozen and split panes, tab colors, hidden and
+  grouped rows and columns, hidden sheets, ignored errors, recorded sorts,
+  consolidation, and protection that is on.
+- **How it is shown:** gridlines, headings, zeros or outline symbols turned off,
+  formulas shown, right to left.
+- **How it prints:** print areas and titles, page setup, print options, fit to
+  page, headers and footers.
+- **For the workbook:** a lock of its structure, iterative and manual
+  calculation, precision as displayed, 1904 dates, cell watches, macros, and
+  kinds it has no name for.
+
+A count tells that something is gone, not that it changed (a print area made
+smaller, another paper size). What it does not look at at all:
+
+- the width of columns and the height of rows;
+- the zoom, what is selected or scrolled to, page break preview, and the
+  workbook's window;
+- the theme, and a cell's font, fill and border;
+- how often and how finely iterative calculation runs;
+- printer settings (resolution, copies), phonetic guides, and compatibility
+  settings of old programs;
+- the document's properties (its author, say).
 
 | Place | What it says | Becomes | Notes |
 |---|---|---|---|

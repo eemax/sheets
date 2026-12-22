@@ -462,3 +462,65 @@ func TestFollowFewerLooks(t *testing.T) {
 		}
 	}
 }
+
+// What is on in one version and off in the other is told, also when the
+// element that held it is still there (openpyxl writes an empty lock).
+func TestFollowFewerSettings(t *testing.T) {
+	b := followBook(t, func(*excelize.File) error { return nil })
+	parts, order := partsOf(t, mustRead(t, b))
+	const sheet, book = "xl/worksheets/sheet1.xml", "xl/workbook.xml"
+	root := regexp.MustCompile(`<worksheet[^>]*>`)
+	view := func(attr string) string {
+		return `<sheetViews><sheetView` + attr + ` workbookViewId="0"/></sheetViews>`
+	}
+	views := regexp.MustCompile(`<sheetViews>.*</sheetViews>`)
+	t.Setenv("SHEETS_UNDO", "off")
+	dir := t.TempDir()
+	was, now := filepath.Join(dir, "was.xlsx"), filepath.Join(dir, "now.xlsx")
+	for _, c := range []struct{ at, was, now, says string }{
+		{"names", `<definedName name="_xlnm.Print_Area" localSheetId="0">Data!$A$1:$B$5</definedName>`, "", "print areas 1 → 0 (Data)"},
+		{"names", `<definedName name="_xlnm.Print_Titles" localSheetId="0">Data!$1:$1</definedName>`, "", "print titles 1 → 0 (Data)"},
+		{"names", `<definedName name="_xlnm.Print_Area" localSheetId="0">Data!$A$1:$B$5</definedName>`, `<definedName name="_xlnm.Print_Area" localSheetId="0">Data!#REF!</definedName>`, "print areas 1 → 0 (Data)"},
+		{"names", `<definedName name="_xlnm.Print_Titles" localSheetId="0">Data!$A:$A,Data!$1:$1</definedName>`, `<definedName name="_xlnm.Print_Titles" localSheetId="0">Data!$A:$A,Data!#REF!</definedName>`, ""},
+		{"book", `<workbookProtection lockStructure="1"/>`, `<workbookProtection/>`, "workbook protection 1 → 0"},
+		{"book", `<workbookProtection/>`, "", ""},
+		{"calc", `<calcPr calcId="1" iterate="1"/>`, `<calcPr calcId="1"/>`, "iterative calculation 1 → 0"},
+		{"calc", `<calcPr calcMode="manual"/>`, "", "manual calculation 1 → 0"},
+		{"calc", `<calcPr fullPrecision="0"/>`, "", "precision as displayed 1 → 0"},
+		{"view", view(` rightToLeft="1"`), view(""), "right-to-left sheets 1 → 0 (Data)"},
+		{"view", view(` showZeros="0"`), view(""), "zeros hidden 1 → 0 (Data)"},
+		{"view", view(` showRowColHeaders="0"`), view(""), "headings turned off 1 → 0 (Data)"},
+		{"view", view(` showFormulas="1"`), view(""), "formulas shown 1 → 0 (Data)"},
+		{"view", view(` showZeros="1" rightToLeft="0"`), view(""), ""},
+		{"tail", `<sheetProtection sheet="1"/>`, `<sheetProtection/>`, "sheet protection 1 → 0 (Data)"},
+		{"tail", `<printOptions horizontalCentered="1"/>`, `<printOptions/>`, "print options 1 → 0 (Data)"},
+		{"tail", `<pageSetup orientation="landscape" paperSize="9"/>`, `<pageSetup paperSize="9"/>`, "page setup settings 2 → 1 (Data)"},
+		{"tail", `<pageSetup orientation="portrait" scale="100"/>`, "", ""},
+		{"tail", `<headerFooter><oddHeader>&amp;CHi</oddHeader><oddFooter/></headerFooter>`, `<headerFooter><oddHeader/><oddFooter/></headerFooter>`, "headers and footers 1 → 0 (Data)"},
+	} {
+		with := func(s string) string {
+			out := maps.Clone(parts)
+			switch c.at {
+			case "names":
+				out[book] = strings.Replace(out[book], "</sheets>", "</sheets><definedNames>"+s+"</definedNames>", 1)
+			case "calc":
+				out[book] = regexp.MustCompile(`<calcPr[^>]*>(?:</calcPr>)?`).ReplaceAllString(out[book], "")
+				out[book] = strings.Replace(out[book], "</sheets>", "</sheets>"+s, 1)
+			case "book":
+				out[book] = strings.Replace(out[book], "<sheets>", s+"<sheets>", 1)
+			case "tail":
+				out[sheet] = strings.Replace(out[sheet], "</sheetData>", "</sheetData>"+s, 1)
+			case "view":
+				out[sheet] = views.ReplaceAllString(out[sheet], "")
+				out[sheet] = strings.Replace(out[sheet], root.FindString(out[sheet]), root.FindString(out[sheet])+s, 1)
+			}
+			return string(zipOf(t, out, order))
+		}
+		writeText(t, was, with(c.was))
+		writeText(t, now, with(c.now))
+		out, _ := runCLI("", "check", now, "--against", was)
+		if c.says == "" && strings.Contains(out, "fewer") || !strings.Contains(out, " 0 features lost") || c.says != "" && !strings.Contains(out, "compared): "+c.says+"\n") {
+			t.Errorf("%s, want %q: %s", c.was, c.says, out)
+		}
+	}
+}
