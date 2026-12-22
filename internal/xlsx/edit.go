@@ -94,6 +94,7 @@ type Editor struct {
 	// renamed, and out the file as last rendered, for the change report
 	// (see effects.go).
 	lineOps []LineOp
+	nameOps []NameOp
 	out     []byte
 }
 

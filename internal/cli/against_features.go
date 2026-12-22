@@ -192,6 +192,7 @@ func compareFeaturesAcross(before, after []xlsx.Feature, renamed, tables map[str
 		}
 		return to, true
 	}
+	before = followNames(before, after, renamed, nowOf, shift)
 	// movedTo gives the sheet (lower-cased) and places a feature of the old
 	// version is on now, by the rows and columns added and removed, and the
 	// cells cut and pasted, perhaps to another sheet ("" when they took it).

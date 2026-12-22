@@ -82,6 +82,15 @@ type Editor interface {
 	// SetLink puts a hyperlink on a cell; nil removes it.
 	SetLink(sheet string, row, col int, l *grid.Link, text string) error
 
+	// SetName names what ref says (Rates!$B$2), or points the name there at
+	// it; sheet makes it that sheet's own ("": the workbook's).
+	SetName(name, sheet, ref, comment string) (NameChange, error)
+	// RenameName renames a name and its uses, on a workbook as opened.
+	RenameName(name, sheet, to string) (NameChange, error)
+	DeleteName(name, sheet string) (NameChange, error)
+	// NameUses lists what uses a name.
+	NameUses(name, sheet string) ([]NameUse, error)
+
 	// Save writes the file; with dryRun it only works out the outcome.
 	Save(dryRun bool) error
 	Close() error
@@ -122,6 +131,9 @@ type (
 	SortKey     = xlsx.SortKey
 	SortResult  = xlsx.SortResult
 	Replacement = xlsx.Replacement
+
+	NameChange = xlsx.NameChange
+	NameUse    = xlsx.NameUse
 )
 
 // ParseLook reads style properties (see xlsx.ParseLook).

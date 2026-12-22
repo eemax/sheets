@@ -80,24 +80,15 @@ func lex(f string) []token {
 			out = append(out, token{text: f[i:j]})
 			i = j
 		case c == '[':
-			j, depth := i, 0
-			for j < len(f) {
-				if f[j] == '[' {
-					depth++
-				} else if f[j] == ']' {
-					depth--
-					if depth == 0 {
-						j++
-						break
-					}
-				}
-				j++
+			j := closeBracket(f, i) // past brackets escaped in it: ['[kg']]
+			if j < 0 {
+				j = len(f)
 			}
 			out = append(out, token{text: f[i:j]})
 			i = j
 		case isWordChar(c) || c == '$' || c == '\\':
 			j := i
-			for j < len(f) && (isWordChar(f[j]) || f[j] == '$' || f[j] == '\\') {
+			for j < len(f) && (isWordChar(f[j]) || f[j] == '$' || f[j] == '\\' || f[j] == '?') {
 				j++
 			}
 			out = append(out, token{text: f[i:j], word: true, call: j < len(f) && f[j] == '('})

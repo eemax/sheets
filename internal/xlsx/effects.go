@@ -78,7 +78,11 @@ type Effects struct {
 	Written []EffectCell
 	Results []ResultChange
 	Ops     []LineOp
+	Names   []NameOp
 }
+
+// NameOp is a name renamed: a sheet's own, or the workbook's (Sheet "").
+type NameOp struct{ Sheet, From, To string }
 
 // sameResult tells whether two results are the same, numbers to Excel's 15
 // significant digits (the digits past them are where two calculators
@@ -205,7 +209,7 @@ func (e *Editor) remapNotes(move func(cellKey) (cellKey, bool)) {
 func (e *Editor) Effects() []Effects { return []Effects{e.effects()} }
 
 func (e *Editor) effects() Effects {
-	ef := Effects{Written: writtenCells(e.changed, e.spilled, e.regrown), Ops: e.lineOps}
+	ef := Effects{Written: writtenCells(e.changed, e.spilled, e.regrown), Ops: e.lineOps, Names: e.nameOps}
 	if e.res != nil {
 		ef.Results = append(ef.Results, e.res.effects...)
 	}

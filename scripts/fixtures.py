@@ -755,3 +755,71 @@ total["A3"] = "=SUM(Units)"
 total["A4"] = "=MAX(Units)"
 total["A5"] = "=COUNT(Sales[Units])"
 wb.save(f"{out}/against_totals.xlsx")
+
+# names.xlsx: a name (Tax, with a comment) used in every place a name can
+# be: plain, shared, legacy array and dynamic array formulas, a table's
+# calculated column, another name (hidden), conditional formats and
+# validations (Excel 2010's too), a chart and a print area; beside words
+# spelled the same that are not it: text, the sheet 'Tax', LET's parameter,
+# the function RATE beside a name Rate of sheet Rates's own, and INDIRECT.
+import re
+import zipfile
+
+from openpyxl.chart import Series
+from openpyxl.formatting.rule import FormulaRule
+from openpyxl.worksheet.formula import ArrayFormula
+
+wb = openpyxl.Workbook()
+ws = wb.active
+ws.title = "Rates"
+for row in (("Kind", "Rate"), ("Tax", 0.25), (None, 1), (None, 2), (None, 3)):
+    ws.append(row)
+ws["F1"] = "=Rate+RATE(1,-2,1)"
+sales = wb.create_sheet("Sales")
+for row in (("Item", "Units", "Gross"), ("a", 10, "=B2*Tax"), ("b", 20, "=B3*tax"), ("c", 30, "=B4*TAX")):
+    sales.append(row)
+t = Table(displayName="Orders", ref="A1:C4")
+t._initialise_columns()
+for c, h in zip(t.tableColumns, ("Item", "Units", "Gross")):
+    c.name = h
+t.tableColumns[2].calculatedColumnFormula = TableFormula(attr_text="Orders[[#This Row],[Units]]*Tax")
+sales.add_table(t)
+plan = wb.create_sheet("Plan")
+plan["A1"] = '=Tax&"Tax"'
+plan["A2"] = "=Rates!Tax*Tax!A1"
+plan["A3"] = "=_xlfn.LET(_xlpm.Tax,2,_xlpm.Tax*3)+Tax"
+plan["A4"] = '=IFERROR(INDIRECT("Tax"),0)'
+plan["A5"] = "=Later*2"
+plan["B1"] = ArrayFormula("B1:B3", "=Steps*Tax")
+plan.conditional_formatting.add("A1:A5", FormulaRule(formula=["$A1>Tax"], fill=PatternFill("solid", bgColor="FF0000")))
+dv = DataValidation(type="decimal", operator="lessThan", formula1="Tax")
+dv.add("H1:H5")
+plan.add_data_validation(dv)
+chart = BarChart()
+chart.series.append(Series(Reference(ws, min_col=2, min_row=3, max_row=5), title="steps"))
+plan.add_chart(chart, "K2")
+wb.create_sheet("Tax")["A1"] = 3
+wb.defined_names["Tax"] = DefinedName("Tax", attr_text="Rates!$B$2", comment="VAT, as of 2026")
+wb.defined_names["Steps"] = DefinedName("Steps", attr_text="Rates!$B$3:$B$5")
+wb.defined_names["Net"] = DefinedName("Net", attr_text="1-Tax", hidden=True)
+ws.defined_names["Rate"] = DefinedName("Rate", attr_text="Rates!$B$2")
+wb.save(f"{out}/names.xlsx")
+x14 = "http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"
+xm = "http://schemas.microsoft.com/office/excel/2006/main"
+with zipfile.ZipFile(f"{out}/names.xlsx") as z:
+    parts = {n: z.read(n) for n in z.namelist()}
+with zipfile.ZipFile(f"{out}/names.xlsx", "w", zipfile.ZIP_DEFLATED) as z:
+    for n, b in parts.items():
+        if n == "xl/worksheets/sheet1.xml":  # D3:D5 shared, with results
+            for r in range(3, 6):
+                f = '<f t="shared" ref="D3:D5" si="0">B3*Tax</f>' if r == 3 else '<f t="shared" si="0"/>'
+                cell = f'<c r="D{r}">{f}<v>{(r - 2) / 4}</v></c>'
+                b = re.sub(rf'(<row r="{r}".*?)(</row>)', rf"\1{cell}\2", b.decode(), count=1, flags=re.S).encode()
+        if n == "xl/worksheets/sheet3.xml":  # a validation of Excel 2010's
+            b = b.replace(b"</worksheet>", (
+                f'<extLst><ext uri="{{CCE6A557-97BC-4b89-ADB6-D9C93CAAB3DF}}" xmlns:x14="{x14}"><x14:dataValidations xmlns:xm="{xm}" count="1">'
+                '<x14:dataValidation type="decimal" operator="greaterThan"><x14:formula1><xm:f>Rates!$B$3+Tax</xm:f></x14:formula1>'
+                "<xm:sqref>J1:J5</xm:sqref></x14:dataValidation></x14:dataValidations></ext></extLst></worksheet>").encode())
+        if n == "xl/charts/chart1.xml":
+            b = b.replace(b"'Rates'!$B$3:$B$5", b"[0]!Steps")
+        z.writestr(n, b)

@@ -353,6 +353,7 @@ func (e *Editor) relines(target string, cols bool, rewrite func(f, home string) 
 	// moved. A filter goes with its header row (excelize drops it), and so
 	// does its name; serialize hides the name again (see hideRecords).
 	var names []excelize.DefinedName
+	putName := keepNames(e.f)
 	for _, n := range e.f.GetDefinedName() {
 		names = append(names, n)
 		if err := e.f.DeleteDefinedName(&excelize.DefinedName{Name: n.Name, Scope: n.Scope}); err != nil {
@@ -438,7 +439,7 @@ func (e *Editor) relines(target string, cols bool, rewrite func(f, home string) 
 			}
 			if moved := rewrite(n.RefersTo, ""); !strings.Contains(moved, "#REF!") {
 				n.RefersTo = moved
-				if err := e.f.SetDefinedName(&n); err != nil {
+				if err := putName(&n); err != nil {
 					return err
 				}
 			}
@@ -452,14 +453,14 @@ func (e *Editor) relines(target string, cols bool, rewrite func(f, home string) 
 			case rec.Kind == "view" && !viewMoves(rec.Args):
 				// A freeze moves with the pane (see movePanes); gridlines
 				// and the like are not cells.
-				if err := e.f.SetDefinedName(&n); err != nil {
+				if err := putName(&n); err != nil {
 					return err
 				}
 				continue
 			}
 		}
 		n.RefersTo = rewrite(n.RefersTo, "")
-		if err := e.f.SetDefinedName(&n); err != nil {
+		if err := putName(&n); err != nil {
 			return err
 		}
 	}
@@ -747,7 +748,7 @@ func (e *Editor) place(name, before, after string) error {
 		if err != nil {
 			return err
 		}
-		return e.f.MoveSheet(name, target)
+		return moveSheet(e.f, name, target)
 	case after != "":
 		target, err := e.sheetName(after)
 		if err != nil {
@@ -761,13 +762,13 @@ func (e *Editor) place(name, before, after string) error {
 			if list[i] == name {
 				return nil
 			}
-			return e.f.MoveSheet(list[i], name)
+			return moveSheet(e.f, list[i], name)
 		}
 		next := list[i+1]
 		if next == name {
 			return nil
 		}
-		return e.f.MoveSheet(name, next)
+		return moveSheet(e.f, name, next)
 	}
 	return nil
 }
@@ -785,7 +786,7 @@ func (e *Editor) MoveSheet(name, before, after string, first, last bool) error {
 		if list[0] == name {
 			return nil
 		}
-		return e.f.MoveSheet(name, list[0])
+		return moveSheet(e.f, name, list[0])
 	case last:
 		return e.place(name, "", list[len(list)-1])
 	}

@@ -191,7 +191,8 @@ type session struct {
 	written    map[cellPos]string // sheet as spelled
 	results    map[cellPos]*resultTrack
 	ops        []xlsx.LineOp
-	order      []string // sheet names, in order, for listing
+	names      []xlsx.NameOp // names renamed, in order
+	order      []string      // sheet names, in order, for listing
 }
 
 func newSession(path string) *session {
@@ -245,6 +246,9 @@ func (s *session) add(ed book.Editor) {
 // effects takes in one part of a session: its moves of rows, columns and
 // sheets carry what earlier parts found to where it is now.
 func (s *session) effects(ef xlsx.Effects) {
+	for _, op := range ef.Names {
+		s.nameRenamed(op)
+	}
 	for _, op := range ef.Ops {
 		s.ops = append(s.ops, op)
 		written := map[cellPos]string{}
@@ -587,6 +591,9 @@ func (s *session) compare(r *changeReport) {
 		r.RulesNotCompared = max(na, nb)
 	}
 	if len(fa) > 0 {
+		for _, op := range s.names {
+			fa = renameFeatures(fa, op)
+		}
 		lost, changed := compareFeaturesAcross(fa, fb, s.renamed(), nil, s.shiftRef, s.uncounted)
 		if s.uncounted && len(lost) > 0 {
 			// An undo: what the edit it undid renamed or moved (a sheet, the

@@ -1155,6 +1155,7 @@ func (e *Editor) MoveRange(from string, src grid.Range, to string, at grid.Range
 			rewritten++
 		}
 	}
+	putName := keepNames(e.f)
 	for _, n := range e.f.GetDefinedName() {
 		if strings.HasPrefix(n.Name, "_xlnm.") || strings.HasPrefix(n.Name, recordPrefix) {
 			continue
@@ -1167,7 +1168,7 @@ func (e *Editor) MoveRange(from string, src grid.Range, to string, at grid.Range
 			return res, err
 		}
 		n.RefersTo = ref
-		if err := e.f.SetDefinedName(&n); err != nil {
+		if err := putName(&n); err != nil {
 			return res, err
 		}
 	}

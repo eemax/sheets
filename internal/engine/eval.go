@@ -354,6 +354,12 @@ func (c *ctx) name(n *node) Value {
 	if err != nil {
 		return c.fail(unsupported("the name " + n.str + " " + err.Error()))
 	}
+	if n.sheet != "" {
+		// Its own words are read on the sheet it was looked up on.
+		d := *c
+		d.sheet, d.locals = n.sheet, nil
+		return d.eval(p)
+	}
 	return c.eval(p)
 }
 
