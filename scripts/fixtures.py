@@ -11,7 +11,7 @@ import sys
 from openpyxl import Workbook
 from openpyxl.chart import BarChart, Reference
 from openpyxl.comments import Comment
-from openpyxl.formatting.rule import CellIsRule
+from openpyxl.formatting.rule import CellIsRule, FormulaRule
 from openpyxl.styles import Border, Font, PatternFill, Side
 from openpyxl.worksheet.datavalidation import DataValidation
 from openpyxl.worksheet.filters import AutoFilter
@@ -982,4 +982,29 @@ def review_book():
     return wb
 
 
+# Names in what a rename reaches, and what it cannot.
+def review_names():
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Gap"
+    for r in range(1, 10):
+        ws.append([f"i{r}", r * 10])
+    for name in ("Low", "Mid", "Q2"):
+        wb.create_sheet(name)["A1"] = 1
+    ws = wb.create_sheet("Names")
+    for r, f in enumerate(["=SUM(Low:Q2!A1)", "=SUM(Start:Def)", "=COUNTA(Pick)", "=Low*2", "=_xlfn.SINGLE(Gap!B2:B3)", "=Own+1"], 1):
+        ws[f"A{r}"] = f
+    ws["F1"] = 7
+    for name, ref in [("Low", "Gap!$B$2"), ("Start", "Gap!$B$2"), ("Def", "Gap!$B$4"), ("Pick", "Gap!$A$2:$A$5")]:
+        wb.defined_names[name] = DefinedName(name, attr_text=ref)
+    ws.defined_names["Own"] = DefinedName("Own", attr_text="Names!$F$1")
+    for cell, f in [("C1", 'INDIRECT("Pick")'), ("C2", "Pick")]:
+        dv = DataValidation(type="list", formula1=f)
+        dv.add(cell)
+        ws.add_data_validation(dv)
+    ws.conditional_formatting.add("D1:D4", FormulaRule(formula=['COUNTA(INDIRECT("Pick"))>2'], font=Font(bold=True)))
+    return wb
+
+
 review_book().save(f"{out}/review.xlsx")
+review_names().save(f"{out}/review-names.xlsx")

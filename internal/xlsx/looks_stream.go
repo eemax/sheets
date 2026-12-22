@@ -254,7 +254,8 @@ func (s *StreamEditor) inherited(x *xfs, sh *grid.Sheet, pl *partLooks, cur map[
 		if w := s.edits[k][[2]int{row, pos[1]}]; ok && w != nil { // written before this one
 			formula = w.v.Formula != ""
 		}
-		return above{style: id, blank: c.IsEmpty(), data: rowKind(sh, r, grid.MaxCols) == rowData, formula: formula}, true
+		kind := rowKind(sh, r, grid.MaxCols)
+		return above{style: id, blank: c.IsEmpty(), data: kind == rowData, empty: kind == rowEmptyKind, formula: formula}, true
 	})
 }
 
@@ -302,9 +303,12 @@ func (s *StreamEditor) noteLooks(sh *grid.Sheet, edits map[[2]int]*streamCell, c
 		}
 	}
 	n.was = s.openedAt(sh)
-	n.data = func(row int) bool {
+	n.kind = func(row int) int {
 		r, ok := s.rowThen(sh.Name, row)
-		return ok && rowKind(sh, r, grid.MaxCols) == rowData
+		if !ok {
+			return rowEmptyKind
+		}
+		return rowKind(sh, r, grid.MaxCols)
 	}
 	n.text = func(row, col int) bool { return textIn(s.res, sh.Name, row, col, edits[[2]int{row, col}].v) }
 	s.looks = append(s.looks, n.unlike(s.wb)...)

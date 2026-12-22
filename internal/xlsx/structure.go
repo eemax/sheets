@@ -1155,6 +1155,15 @@ func (e *Editor) CopySheet(from, to string) ([]string, error) {
 	if e.hasDrawings[from] {
 		notes = append(notes, "charts and pictures are not copied")
 	}
+	var own []string
+	for _, n := range e.namesList() {
+		if strings.EqualFold(n.sheet, from) && !strings.HasPrefix(n.name, "_xlnm.") {
+			own = append(own, n.name)
+		}
+	}
+	if len(own) > 0 {
+		notes = append(notes, fmt.Sprintf("names belonging to %s alone are not copied (%s): formulas on %s using them show #NAME?, or read the workbook's name; sheets name --sheet makes them", grid.QuoteSheet(from), firstFew(own), grid.QuoteSheet(to)))
+	}
 	if s := e.wb.Sheet(from); s != nil {
 		cp := *s
 		cp.Name = to

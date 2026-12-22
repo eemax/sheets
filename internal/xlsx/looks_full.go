@@ -437,7 +437,8 @@ func (e *Editor) inherited(sheet string, row, col int, formula bool) (int, Apart
 		}
 		id, err := e.styleAt(sheet, row-k, col)
 		was := s.Get(r, c)
-		return above{style: id, blank: was.IsEmpty(), data: rowKind(s, r, grid.MaxCols) == rowData, formula: e.formulaNow(sheet, row-k, col) != ""}, err == nil
+		kind := rowKind(s, r, grid.MaxCols)
+		return above{style: id, blank: was.IsEmpty(), data: kind == rowData, empty: kind == rowEmptyKind, formula: e.formulaNow(sheet, row-k, col) != ""}, err == nil
 	})
 }
 

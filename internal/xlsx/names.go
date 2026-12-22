@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"html"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -283,6 +284,15 @@ func (e *Editor) SetName(name, sheet, ref, comment string) (NameChange, error) {
 					n++
 				}
 			}
+			var rules []string
+			e.eachOther(func(kind, where, home, text string) {
+				if at := "the " + kind + " " + where; formula.UsesName(text, home, name, meansName(list, name, sheet)) && !slices.Contains(rules, at) {
+					rules = append(rules, at)
+				}
+			})
+			if len(rules) > 0 {
+				ch.Notes = append(ch.Notes, fmt.Sprintf("what else uses %s on %s now means this one, not the workbook's: %s", name, grid.QuoteSheet(sheet), firstFew(rules)))
+			}
 			if n > 0 {
 				ch.Notes = append(ch.Notes, fmt.Sprintf("%s on %s using %s now %s this one, not the workbook's", countOf(n, "formula"), grid.QuoteSheet(sheet), name, map[bool]string{true: "reads", false: "read"}[n == 1]))
 			}
@@ -340,10 +350,14 @@ func (e *Editor) DeleteName(name, sheet string) (NameChange, error) {
 	if _, err := e.recomputeUsers(list, name, sheet); err != nil {
 		return NameChange{}, err
 	}
+	var notes []string
+	if text := e.namedAsText(n.name); len(text) > 0 {
+		notes = append(notes, fmt.Sprintf("INDIRECT still names %s as text, and gives #REF! without it: %s", n.name, firstFew(text)))
+	}
 	ds := &e.f.WorkBook.DefinedNames.DefinedName
 	*ds = append((*ds)[:n.at], (*ds)[n.at+1:]...)
 	e.namesChanged()
-	ch := NameChange{Name: n.name, Sheet: n.sheet, Was: n.text}
+	ch := NameChange{Name: n.name, Sheet: n.sheet, Was: n.text, Notes: notes}
 	if sheet != "" && findName(list, name, "") != nil {
 		ch.Notes = append(ch.Notes, fmt.Sprintf("the workbook has a name %s too, which %s sees now", n.name, grid.QuoteSheet(n.sheet)))
 	}
@@ -479,7 +493,23 @@ func sortFormulas(fs []*formulaAt, order func(string) int) {
 // unfollowed notes what Excel leaves as it was when a name is renamed: the
 // name inside text (INDIRECT("Rate")), and links to it.
 func (e *Editor) unfollowed(name, sheet string) []string {
-	var text, links []string
+	var links, out []string
+	for _, u := range e.linksTo(name, sheet) {
+		links = append(links, u.Where)
+	}
+	if text := e.namedAsText(name); len(text) > 0 {
+		out = append(out, fmt.Sprintf("INDIRECT still names %s as text, which no rename follows: %s", name, firstFew(text)))
+	}
+	if len(links) > 0 {
+		out = append(out, fmt.Sprintf("hyperlinks still point to %s, as Excel leaves them: %s (sheets link sets them)", name, firstFew(links)))
+	}
+	return out
+}
+
+// namedAsText lists where INDIRECT has a name in quotes: in cells, rules,
+// charts and other names.
+func (e *Editor) namedAsText(name string) []string {
+	var text []string
 	quoted := `"` + strings.ToLower(name) + `"`
 	for _, s := range e.wb.Sheets {
 		s.Each(s.Used(), func(r, c int, cell *grid.Cell) {
@@ -488,23 +518,25 @@ func (e *Editor) unfollowed(name, sheet string) []string {
 			}
 		})
 	}
-	for _, u := range e.linksTo(name, sheet) {
-		links = append(links, u.Where)
-	}
-	few := func(at []string) string {
-		if len(at) > 5 {
-			at = append(at[:5:5], fmt.Sprintf("and %d more", len(at)-5))
+	e.eachOther(func(kind, where, _, f string) {
+		at := "the " + kind + " " + where
+		if kind != "table" && strings.Contains(strings.ToLower(f), quoted) && hasFn(f, "INDIRECT") && !slices.Contains(text, at) {
+			text = append(text, at)
 		}
-		return strings.Join(at, ", ")
+	})
+	for _, n := range e.namesList() {
+		if strings.Contains(strings.ToLower(n.text), quoted) && hasFn(n.text, "INDIRECT") {
+			text = append(text, "the name "+n.name)
+		}
 	}
-	var out []string
-	if len(text) > 0 {
-		out = append(out, fmt.Sprintf("INDIRECT still names %s as text, which no rename follows: %s", name, few(text)))
+	return text
+}
+
+func firstFew(at []string) string {
+	if len(at) > 5 {
+		at = append(at[:5:5], fmt.Sprintf("and %d more", len(at)-5))
 	}
-	if len(links) > 0 {
-		out = append(out, fmt.Sprintf("hyperlinks still point to %s, as Excel leaves them: %s (sheets link sets them)", name, few(links)))
-	}
-	return out
+	return strings.Join(at, ", ")
 }
 
 // linksTo lists the hyperlinks pointing to a name.

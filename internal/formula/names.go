@@ -3,6 +3,7 @@ package formula
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -149,7 +150,27 @@ func RenameClash(f, home, from, to string, mine NameIn) string {
 	}
 	ts := lex(f)
 	bound := parameterUses(ts, to)
-	for _, i := range nameUses(ts, home, from, mine) {
+	at := nameUses(ts, home, from, mine)
+	// Between two words that could be columns, a : makes them so.
+	now := slices.Clone(ts)
+	for _, i := range at {
+		now[i].text = to
+	}
+	column := func(i int) bool {
+		if i < 0 || i >= len(now) || !now[i].word {
+			return false
+		}
+		p, ok := parseRef(now[i].text)
+		return ok && p.kind == colRef
+	}
+	for _, i := range at {
+		for _, d := range []int{1, -1} {
+			if j := i + d; j >= 0 && j < len(now) && now[j].text == ":" && column(i) && column(j+d) {
+				return "Excel would read " + now[min(i, j+d)].text + ":" + now[max(i, j+d)].text + " there as columns"
+			}
+		}
+	}
+	for _, i := range at {
 		switch {
 		case ts[i].call && IsFunction(to):
 			return strings.ToUpper(to) + " is a function"
@@ -207,6 +228,9 @@ func nameUses(ts []token, home, name string, mine NameIn) []int {
 		}
 		if next := text(i + 1); next == "!" || strings.HasPrefix(next, "[") {
 			continue // a sheet, or a table
+		}
+		if text(i+1) == ":" && i+2 < len(ts) && (ts[i+2].word || strings.HasPrefix(ts[i+2].text, "'")) && text(i+3) == "!" && text(i-1) != "!" {
+			continue // the first sheet of Jan:Mar!A1
 		}
 		if text(i-1) == "!" {
 			if sheet, ok := qualifiedBy(ts, i-2); ok && mine(sheet) {

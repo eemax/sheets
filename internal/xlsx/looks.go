@@ -318,9 +318,9 @@ func (x *xfs) typed(cur int, typed grid.Format, with func(cur int, code string) 
 type above struct {
 	style int
 	// blank: no content, where a block of cells ends. data: its row holds
-	// a number or formula somewhere, as a header's does not. formula: it
-	// holds one itself.
-	blank, data, formula bool
+	// a number or formula somewhere, as a header's does not. empty: its row
+	// holds nothing. formula: it holds one itself.
+	blank, data, empty, formula bool
 }
 
 // inheritRows is how far up Excel looks; inheritRun rows right above a cell
@@ -333,12 +333,17 @@ const (
 )
 
 // column gives the rows of data next to a new cell, nearest first: up to
-// five, a header left out; headed says there was one.
-func column(at func(k int) (above, bool)) (body []above, headed bool) {
+// five, a header left out; headed says there was one. For a row appended
+// (few), a blank cell in a row with others is the column's too: with the look it
+// has, or passed over when it has none.
+func column(few bool, at func(k int) (above, bool)) (body []above, headed bool) {
 	for k := 1; k <= inheritRows; k++ {
 		a, ok := at(k)
-		if !ok || a.blank {
+		if !ok || a.blank && (!few || a.empty) {
 			break
+		}
+		if a.blank && a.style == 0 {
+			continue
 		}
 		body = append(body, a)
 	}
@@ -363,7 +368,7 @@ func column(at func(k int) (above, bool)) (body []above, headed bool) {
 // fewer rows than three do, when all agree, and it has the borders its last
 // rows share. 0 is none. beyond says what of it Excel would not give.
 func (x *xfs) inheritLook(few, formula bool, at func(k int) (above, bool)) (look int, beyond ApartKind) {
-	body, _ := column(at)
+	body, _ := column(few, at)
 	if len(body) == 0 || body[0].style == 0 {
 		return 0, ""
 	}

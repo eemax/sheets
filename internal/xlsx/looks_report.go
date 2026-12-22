@@ -36,8 +36,8 @@ type newCells struct {
 	// was is a cell as the workbook was opened, by where it is now; false
 	// where there was none.
 	was func(row, col int) (*grid.Cell, bool)
-	// data tells whether a row held data when opened.
-	data func(row int) bool
+	// kind is what a row held when opened (see rowKind).
+	kind func(row int) int
 	// code is a new cell's number format, and text whether it shows text.
 	code func(row, col int) string
 	text func(row, col int) bool
@@ -84,10 +84,14 @@ func (n newCells) unlike(wb *grid.Workbook) []NewLook {
 	return out
 }
 
+// blankRun is how many blank cells in a row a column may have and go on.
+const blankRun = 10
+
 // columnCode is the number format most of the cells of data next to a run
 // of new ones have, going up or down; false when they have none in common.
 func (n newCells) columnCode(wb *grid.Workbook, row, step, col int) (string, bool) {
 	var codes []string
+	blanks := 0
 	for steps := 0; len(codes) < inheritRows && steps < 1000; steps++ {
 		row += step
 		if row < 1 {
@@ -100,9 +104,17 @@ func (n newCells) columnCode(wb *grid.Workbook, row, step, col int) (string, boo
 		if !ok {
 			continue // a new row
 		}
-		if c.IsEmpty() || !n.data(row) {
-			break
+		kind := n.kind(row)
+		if kind == rowEmptyKind || kind == rowText && !c.IsEmpty() {
+			break // the end, or a header
 		}
+		if c.IsEmpty() { // a value left out, where other columns go on
+			if blanks++; blanks > blankRun {
+				break
+			}
+			continue
+		}
+		blanks = 0
 		if c.Formula == "" && c.Kind == grid.Text {
 			continue // a dash among the numbers
 		}
@@ -128,7 +140,7 @@ type newRows struct {
 	last  int          // the last column
 	// kind is what a row of the workbook as opened held (see rowKind).
 	kind   func(row int) int
-	header func(row int) bool // an Excel table's
+	header func(row int) bool // an Excel table's; its rows below are data, text too
 	style  func(row, col int) int
 }
 
@@ -168,8 +180,10 @@ func (n newRows) took(headed []NewLook, height func(row int) bool) []string {
 	return out
 }
 
-// headed lists the new rows between a header (text alone, or an Excel
-// table's) and data that show the header's font and fill, not the data's.
+// headed lists the new rows between a header and data that show the
+// header's font and fill, not the data's. A header is an Excel table's, or
+// text alone over data, or the first row of a block of text whose look the
+// next row does not have.
 func (n newRows) headed(x *xfs) []NewLook {
 	var out []NewLook
 	for row := range n.rows {
@@ -180,7 +194,10 @@ func (n newRows) headed(x *xfs) []NewLook {
 		for n.rows[down] {
 			down++
 		}
-		if up < 1 || n.kind(down) != rowData || !n.header(up) && n.kind(up) != rowText {
+		if up < 1 || n.kind(down) == rowEmptyKind {
+			continue
+		}
+		if !n.header(up) && (n.kind(up) != rowText || n.kind(down) == rowText && n.kind(up-1) != rowEmptyKind) {
 			continue
 		}
 		like, differ := true, false
@@ -265,9 +282,12 @@ func (e *Editor) newLooks() []NewLook {
 			was := s.Get(r, c)
 			return &was, true
 		}
-		n.data = func(row int) bool {
+		n.kind = func(row int) int {
 			s, r, _, ok := e.then(sheet, row, 1)
-			return ok && rowKind(s, r, grid.MaxCols) == rowData
+			if !ok {
+				return rowEmptyKind
+			}
+			return rowKind(s, r, grid.MaxCols)
 		}
 		n.code = func(row, col int) string { return x.code(style(row, col)) }
 		n.text = func(row, col int) bool { return textIn(e.res, sheet, row, col, e.typed[keyOf(sheet, row, col)].v) }
@@ -390,7 +410,7 @@ func LooksAgainst(data []byte, wb *grid.Workbook, s *grid.Sheet, had func(row, c
 		}
 		return k
 	}
-	n.data = func(r int) bool { return kind(r) == rowData }
+	n.kind = kind
 	n.code = func(r, c int) string { cell := s.Get(r, c); return plainCode(wb.FormatOf(&cell).Code) }
 	n.text = func(r, c int) bool {
 		cell := s.Get(r, c)

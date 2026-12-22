@@ -92,6 +92,29 @@ func TestRenameClash(t *testing.T) {
 	if RenameClash("Twice(2)", "S", "Twice", "SUM", all) == "" {
 		t.Error("a function would take the call")
 	}
+	// Two names around a : that would read as columns.
+	for _, c := range []struct {
+		f, from, to string
+		bad         bool
+	}{
+		{"SUM(Start:Def)", "Start", "Abc", true},
+		{"SUM(Def:Start)", "Start", "Abc", true},
+		{"SUM(Start:Start)", "Start", "Abc", true},
+		{"SUM(Start:Finish)", "Start", "Abc", false},
+		{"SUM(Start:B7)", "Start", "Abc", false},
+		{"SUM(Start:Def)", "Start", "Begin", false},
+		{"SUM(Start,Def)", "Start", "Abc", false},
+	} {
+		if why := RenameClash(c.f, "S", c.from, c.to, all); (why != "") != c.bad {
+			t.Errorf("%s: %s to %s: %q", c.f, c.from, c.to, why)
+		}
+	}
+	// The first sheet of a range over sheets is no name.
+	for _, f := range []string{"SUM(Low:Q2!A1)", "SUM(Low:'Q 2'!A1)"} {
+		if got := RenameName(f, "S", "Low", "High", all); got != f {
+			t.Errorf("%s became %s", f, got)
+		}
+	}
 	if why := RenameClash("LET(x,Tax,x)+Tax", "S", "Tax", "x", all); why != "" {
 		t.Errorf("the name is only used outside the parameter: %s", why)
 	}
@@ -102,6 +125,27 @@ func TestNamesNotCells(t *testing.T) {
 	for _, f := range []string{`\A1*2`, "A1?*2"} {
 		if refs := Unfixed(f); len(refs) > 0 {
 			t.Errorf("%s: read as cells %v", f, refs)
+		}
+	}
+}
+
+func TestUnknown(t *testing.T) {
+	ts := []Table{{Name: "Sales", Columns: []string{"Units", "Unit Price", "A#"}}, {Name: "Rates", Columns: []string{"Tax"}}}
+	for f, want := range map[string][2]string{
+		"[@Units]*[@[Unit Price]]":          {},
+		"SUM(Sales[units])+SUM(Rates[Tax])": {},
+		"Sales[[#Totals],[Units]]*[@[A'#]]": {},
+		"SUM(Sales[[Units]:[Unit Price]])":  {},
+		"SUM(Sales[#Data])+ROWS(Sales[])":   {},
+		"\"[@Nope]\"&[@Units]":              {},
+		"[1]Sheet1!A1+[@Units]":             {},
+		"[@Nope]*2":                         {"Sales", "Nope"},
+		"SUM(Sales[[Units]:[Gone]])":        {"Sales", "Gone"},
+		"SUM(Rates[Units])":                 {"Rates", "Units"},
+		"SUM(Lost[Units])":                  {"Lost", ""},
+	} {
+		if a, b := Unknown(f, "Sales", ts); a != want[0] || b != want[1] {
+			t.Errorf("%s: %q %q, want %q", f, a, b, want)
 		}
 	}
 }
