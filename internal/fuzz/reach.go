@@ -377,6 +377,29 @@ func shiftLine(p, at, to, n int) (int, bool) {
 	return p, true
 }
 
+// grownAndCut tells whether a batch grew a table, and the ranges over it, and
+// deleted rows of a range a formula reads: the two can leave its text as it was,
+// B2:B14, over other cells.
+func (rc *reach) grownAndCut(f, home string) bool {
+	return slices.ContainsFunc(refsOf(f), func(r fref) bool {
+		if r.bad {
+			return false
+		}
+		if r.sheet == "" {
+			r.sheet = home
+		}
+		grown, cut := false, false
+		for _, x := range rc.xforms {
+			if x.sheet != r.sheet || x.cols {
+				continue
+			}
+			grown = grown || x.kind == 'g'
+			cut = cut || x.kind == 'l' && x.n == 0 && x.at <= r.span().R2 && x.end >= r.span().R1
+		}
+		return grown && cut
+	})
+}
+
 // shiftSpan is where the lines lo..hi go; false when all are deleted.
 func shiftSpan(lo, hi, at, to, n int) (int, int, bool) {
 	if n > 0 {
@@ -1386,7 +1409,7 @@ func (rc *reach) check(after *grid.Workbook, sheets map[string]bool, order []str
 				return fmt.Sprintf("%s: outside the edit's reach, its formula =%s is rewritten as =%s, and the edit's shift of references gives =%s", name(t.k, t.p), b.Formula, a.Formula, want)
 			}
 		}
-		if a.Formula != b.Formula || b.Pending {
+		if a.Formula != b.Formula || b.Pending || rc.grownAndCut(b.Formula, t.o.sheet) {
 			mark(t.k, t.p)
 		}
 		if t.p != [2]int{t.o.r, t.o.c} && picksCell(b.Formula, rc.namesBefore()) {
