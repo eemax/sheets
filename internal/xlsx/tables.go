@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"html"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -415,15 +416,52 @@ func (p *patches) renameNotes() []string {
 	return out
 }
 
+// headerNames gives a table's columns names, from what its headers say: an
+// empty one is Column1, or the first number free; of a name two have, the
+// leftmost keeps it, whichever was typed, and the next is Price2, as in Excel
+// (internal/cli/testdata/excel-edits/table-header-renamed*).
+func headerNames(texts []string) []string {
+	owner := map[string]int{}
+	for i, text := range texts {
+		if _, taken := owner[strings.ToLower(text)]; !taken {
+			owner[strings.ToLower(text)] = i
+		}
+	}
+	names := slices.Clone(texts)
+	for i, text := range texts {
+		if text != "" && owner[strings.ToLower(text)] == i {
+			continue
+		}
+		base, n := text, 2
+		if text == "" {
+			base, n = "Column", 1
+		}
+		for ; ; n++ {
+			names[i] = base + strconv.Itoa(n)
+			if _, taken := owner[strings.ToLower(names[i])]; !taken {
+				break
+			}
+		}
+		owner[strings.ToLower(names[i])] = i
+	}
+	return names
+}
+
+func headerNamed(cell, table, was, now string) string {
+	why := "was empty"
+	if was != "" {
+		why = fmt.Sprintf("repeated %q", was)
+	}
+	return fmt.Sprintf("header %s of Excel table %q %s; it is now %q, as Excel would name it", cell, table, why, now)
+}
+
 // nameColumns sets each table column's name to its header cell's text.
 func (e *Editor) nameColumns(t tableNow, data []byte) ([]byte, error) {
 	cols := tableColumn.FindAllIndex(data, -1)
 	if len(cols) != t.ref.Cols() {
 		return data, nil // not the shape sheets knows; leave it be
 	}
-	// A name two headers have is the leftmost one's, whichever was typed, as
-	// in Excel (internal/cli/testdata/excel-edits/table-header-renamed*).
-	texts, owner := make([]string, len(cols)), map[string]int{}
+	texts := make([]string, len(cols))
 	typed := map[int]string{} // headers as typed, where Excel does not keep them so
 	for i := range cols {
 		cell := grid.CellName(t.ref.R1, t.ref.C1+i)
@@ -443,38 +481,17 @@ func (e *Editor) nameColumns(t tableNow, data []byte) ([]byte, error) {
 			typed[i], text = text, kept
 		}
 		texts[i] = text
-		k := strings.ToLower(text)
-		if _, taken := owner[k]; !taken {
-			owner[k] = i
-		}
 	}
-	names := make([]string, len(cols))
-	for i := range cols {
-		cell, text := grid.CellName(t.ref.R1, t.ref.C1+i), texts[i]
+	names := headerNames(texts)
+	for i, text := range names {
+		cell := grid.CellName(t.ref.R1, t.ref.C1+i)
 		switch typ, _ := e.f.GetCellType(t.sheet, cell); {
-		case text == "" || owner[strings.ToLower(text)] != i:
-			// As Excel names them: Column1, or the first number free; a
-			// repeated name with a number, Price2.
-			was, base, n := text, text, 2
-			if text == "" {
-				base, n = "Column", 1
-			}
-			for ; ; n++ {
-				text = base + strconv.Itoa(n)
-				if _, taken := owner[strings.ToLower(text)]; !taken {
-					break
-				}
-			}
-			owner[strings.ToLower(text)] = i
+		case text != texts[i]:
 			if err := setText(e.f, t.sheet, cell, text); err != nil {
 				return nil, err
 			}
 			e.touch(t.sheet, t.ref.R1, t.ref.C1+i)
-			why := "was empty"
-			if was != "" {
-				why = fmt.Sprintf("repeated %q", was)
-			}
-			e.warnings = append(e.warnings, fmt.Sprintf("header %s of Excel table %q %s; it is now %q, as Excel would name it", cell, t.name, why, text))
+			e.warnings = append(e.warnings, headerNamed(cell, t.name, texts[i], text))
 		case typ != excelize.CellTypeSharedString && typ != excelize.CellTypeInlineString:
 			// A number or date as a header: Excel keeps header cells as text.
 			if err := setText(e.f, t.sheet, cell, text); err != nil {
@@ -482,7 +499,6 @@ func (e *Editor) nameColumns(t tableNow, data []byte) ([]byte, error) {
 			}
 			e.touch(t.sheet, t.ref.R1, t.ref.C1+i)
 		}
-		names[i] = text
 	}
 
 	// Rebuild from the end so earlier offsets stay valid.

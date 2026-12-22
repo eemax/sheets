@@ -256,6 +256,17 @@ func (e *Editor) AddTable(sheet string, r grid.Range, o TableOptions) (TableChan
 	if err != nil {
 		return res, err
 	}
+	// Named now, not when saving: the total row's formula names its column.
+	for i, name := range headerNames(heads) {
+		if name == heads[i] {
+			continue
+		}
+		if err := e.Set(sheet, r.R1, r.C1+i, input.Value{Kind: grid.Text, Text: name}); err != nil {
+			return res, err
+		}
+		e.warnings = append(e.warnings, headerNamed(grid.CellName(r.R1, r.C1+i), o.Name, heads[i], name))
+		heads[i] = name
+	}
 	calc, err := e.filledAlike(sheet, r)
 	if err != nil {
 		return res, err
@@ -1248,6 +1259,25 @@ func (e *Editor) ResizeTable(table string, r grid.Range) (TableChange, error) {
 	src, t, err := e.settle(i)
 	if err != nil {
 		return res, err
+	}
+	// Cells that leave name the table where they did not have to: [Price]
+	// alone is a column of the table a cell is in.
+	if r.Intersect(t.ref) != t.ref {
+		all, err := e.formulasNow()
+		if err != nil {
+			return res, err
+		}
+		for _, f := range all {
+			if !strings.EqualFold(f.sheet, t.sheet) || !t.ref.Contains(f.row, f.col) || r.Contains(f.row, f.col) {
+				continue
+			}
+			if text := formula.QualifyTable(f.text, t.name); text != f.text {
+				if err := e.rewriteFormula(f.sheet, f.row, f.col, text); err != nil {
+					return res, err
+				}
+				e.touch(f.sheet, f.row, f.col)
+			}
+		}
 	}
 	// The total row's cells go to where it is now.
 	if t.totals > 0 && r.R2 > t.ref.R2 {
