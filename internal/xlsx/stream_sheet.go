@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
@@ -506,8 +507,6 @@ func (j *sheetJob) newCell(r, c int, e *streamCell, st string, res map[int]grid.
 	return b.Bytes()
 }
 
-var ooxmlEscapes = regexp.MustCompile(`_x[0-9A-Fa-f]{4}_`)
-
 // escapeOOXML writes text for a cell: XML-escaped, with what Excel would
 // read as an escape (_x0041_) escaped itself, and control characters,
 // which XML cannot hold, as Excel writes them.
@@ -516,20 +515,40 @@ func escapeOOXML(s string) []byte { return xmlEscape(ooxmlText(s)) }
 // ooxmlText escapes text as Excel does, before XML escaping (see
 // escapeOOXML).
 func ooxmlText(s string) string {
-	s = ooxmlEscapes.ReplaceAllStringFunc(s, func(m string) string { return "_x005F" + m })
-	if strings.IndexFunc(s, func(r rune) bool { return r < 0x20 && r != '\t' && r != '\n' && r != '\r' }) < 0 {
+	return escapeChars(s, "_x%04X_", func(r rune) bool {
+		return r < 0x20 && r != '\t' && r != '\n' && r != '\r' || r == 0xFFFE || r == 0xFFFF
+	})
+}
+
+// escapeChars writes the characters of s that escaped picks as format
+// (_xHHHH_), and
+// the underscore of each _xHHHH_ a reader would find in the outcome as
+// _x005F_. Two of those can share an underscore (_x005F_x0041_), and an
+// escaped character can complete one (_x0041 and a control character).
+func escapeChars(s, format string, escaped func(rune) bool) string {
+	if !strings.Contains(s, "_x") && strings.IndexFunc(s, escaped) < 0 {
 		return s
 	}
 	var b strings.Builder
-	for _, r := range s {
-		if r < 0x20 && r != '\t' && r != '\n' && r != '\r' {
-			fmt.Fprintf(&b, "_x%04X_", r)
-			continue
+	for i, r := range s {
+		switch {
+		case escaped(r):
+			fmt.Fprintf(&b, format, r)
+		case r == '_' && ooxmlEscape.MatchString(s[i:]):
+			rest := s[i+len("_x0000"):]
+			if next, _ := utf8.DecodeRuneInString(rest); next == '_' || rest != "" && escaped(next) {
+				b.WriteString("_x005F")
+			}
+			b.WriteRune(r)
+		default:
+			b.WriteRune(r)
 		}
-		b.WriteRune(r)
 	}
 	return b.String()
 }
+
+// ooxmlEscape is the start of an escape, less its last underscore.
+var ooxmlEscape = regexp.MustCompile(`^_x[0-9A-Fa-f]{4}`)
 
 // setText writes text to a cell through excelize, which keeps text in the
 // shared strings as given: Excel would read _x0041_ in it as an escape

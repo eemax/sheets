@@ -302,6 +302,15 @@ type Workbook struct {
 	// Resolver computes values of Pending formula cells. Nil when the
 	// format cannot evaluate formulas.
 	Resolver Resolver
+	// resolved are the results the file held for cells Value worked out,
+	// where it held one (see AsRead).
+	resolved map[cellAt]Cell
+}
+
+// cellAt is a cell of a sheet as read.
+type cellAt struct {
+	s        *Sheet
+	row, col int
 }
 
 // Resolver evaluates formulas.
@@ -367,9 +376,29 @@ func (w *Workbook) Value(s *Sheet, row, col int) *Cell {
 	if err != nil {
 		return c
 	}
+	if c.Kind != Empty {
+		if w.resolved == nil {
+			w.resolved = map[cellAt]Cell{}
+		}
+		w.resolved[cellAt{s, row, col}] = Cell{Kind: c.Kind, Text: c.Text, Num: c.Num, Bool: c.Bool}
+	}
 	c.Pending = false
 	c.Kind, c.Text, c.Num, c.Bool = v.Kind, v.Text, v.Num, v.Bool
 	return c
+}
+
+// AsRead is cell c of a sheet as the file holds it. A formula whose value
+// Value worked out is Pending again, with the result the file held, if any:
+// an editor that took the value for a stored one would never store it, and
+// what a command happened to look at would decide what it saves.
+func (w *Workbook) AsRead(s *Sheet, row, col int, c *Cell) Cell {
+	out := *c
+	if out.Computed && !out.Pending && out.Formula != "" {
+		was := w.resolved[cellAt{s, row, col}]
+		out.Kind, out.Text, out.Num, out.Bool = was.Kind, was.Text, was.Num, was.Bool
+		out.Pending, out.Computed = true, false
+	}
+	return out
 }
 
 // ResolveRange resolves all pending formulas in a range.
