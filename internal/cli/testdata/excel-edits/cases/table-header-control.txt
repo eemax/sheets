@@ -1,0 +1,4 @@
+# A control character typed into an Excel table's header.
+book: internal/xlsx/testdata/tables.xlsx
+excel: set value of range "B1" of worksheet "Sales" of wb to "ctl" & (character id 1) & "x"
+sheets: ["set","BOOK","Sales!B1","ctl\u0001x"]

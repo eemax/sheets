@@ -1,0 +1,16 @@
+# In one command, a formula typed into a dynamic array's results and the array typed again: the formula stays, and blocks the array.
+sheet: Data
+A1	"Item"
+B1	"Units"
+A2	"b"
+B2	3
+A3	"c"
+B3	1
+A4	"a"
+B4	2
+
+excel: set formula2 of range "D2" of s to "=B2:B4*2"
+excel: set formula of range "D3" of s to "=1+1"
+excel: set formula2 of range "D2" of s to "=B2:B4*3"
+sheets: ["set","BOOK","Data!D2","=B2:B4*2"]
+sheets: ["set","BOOK","Data!D3","=1+1","Data!D2","=B2:B4*3"]

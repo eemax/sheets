@@ -29,8 +29,8 @@ Wave 2 is revised (2026-11-18, from the review of sheets in
 | WP-06 | `what-if`: folded into `set --dry-run --show`, later | later | folded |
 | WP-10 | Skill and docs for the new position | beyond this run | planned |
 | WP-13 | Fix: render computes what read calls unknown; dates written into narrow columns show ######## | — | planned |
-| WP-07b | Excel check: the new features; then Max opens the pack in Excel | — | parked |
-| WP-11 | An Excel oracle: real Excel computing, through Microsoft Graph | — | waiting on Max (Business Basic tenant) |
+| WP-07b | Excel check: the pack opened by real Excel | — | done, but for the new features' file and what needs a click ([excel-pack.md](../evals/results/excel-pack.md)) |
+| WP-11 | An Excel oracle: real Excel computing, through Microsoft Graph and on the desktop | — | done ([excel-oracle.md](excel-oracle.md)); its findings are packages to cut ([excel-findings.md](excel-findings.md)) |
 
 **Order of wave 2:** A and E first, in parallel. Then B and C. D builds
 meanwhile. The gate comes after B and C.
@@ -59,12 +59,14 @@ labelled `repo:sheets`):
 - **The fuzzer's known bugs.** Its last long run (seed 2721491, 20
   minutes, [internal/fuzz/README.md](../internal/fuzz/README.md)) made
   874 findings in 55,712 edits, **156.9 per 10,000, 0 new**, all from
-  bugs `internal/fuzz/known.txt` names. Its 23 bug lines name 14 bugs,
-  each a fix to make: `escape`, `sort-editors`, `map-order`,
-  `script-legacy-dynamic`, `table-header-control`, `spill-overwrites`,
-  `insert-turns-dynamic`, `table-header-renamed`, `replace-loses-kind`,
-  `full-keeps-array-metadata`, `intersection-kept`, `stream-note-prefix`,
-  `sheet-copy-note` and `spill-into-merge`.
+  bugs `internal/fuzz/known.txt` named then, 14 of them. Six are fixed
+  since (2026-12-22): `escape`, `sort-editors`, `map-order`,
+  `table-header-control`, `stream-note-prefix` and `sheet-copy-note`.
+  **Seven are left to fix:** `script-legacy-dynamic`, `spill-overwrites`,
+  `insert-turns-dynamic`, `table-header-renamed`,
+  `full-keeps-array-metadata`, `intersection-kept` and
+  `spill-into-merge`. The eighth it still names, `replace-loses-kind`, is
+  no bug: Excel does the same, so its line is to be dropped.
 - **`check --against`, report-regress f3.1 to f3.5:** the cases where
   pairing two versions by their contents alone guesses wrong (rows
   typed over, cleared or removed at a table's end). Next step: when
@@ -78,8 +80,21 @@ labelled `repo:sheets`):
   change-receipt); what is left of History in Horizon 2 is receipts on
   pull requests and `check` as a CI step.
 
-**Parked (Max, 2026-11-03):** whatever needs Excel installed. That's
-WP-07b, and Max opening the Excel check pack.
+**The Excel oracle (2026-12-22)** asked real Excel for 2,708 formulas over all
+247 functions, 400 corpus workbooks, the check pack and the 14 edit bugs.
+[excel-findings.md](excel-findings.md) ranks what differs and proposes the
+packages, in this order:
+
+1. **Excel opens everything sheets saves:** three causes left of six, two of them
+   files Excel calls corrupt.
+2. **Edits as Excel makes them:** the 7 left of the fuzzer's 14 bugs, each with
+   Excel's result recorded (6 are fixed; `replace-loses-kind` is no bug).
+3. **The engine, everyday formulas** (85 cases), then what Excel refuses (75),
+   then the rest (120).
+
+No longer parked: Excel is installed on the MacBook (Microsoft 365 Business
+Standard, Max's own tenant). What needs a person's click in the pack is still
+Max's, if he wants it.
 
 **Gate after wave 2.** B's and C's verdicts, the two numbered tests in the
 vision's kill criterion, are reported to Max. They are reported, not used
@@ -262,6 +277,10 @@ was for. Not in wave 2.
 
 ### WP-07b Excel check: the new features
 
+**Mostly done (2026-12-22):** both Excels opened the pack, and its facts and its
+looks are marked in [excel-pack.md](../evals/results/excel-pack.md): 29 of 31 files
+open. Not done: a pack file after `check --fix` and a receipt. As planned:
+
 - **Goal:** the pack gains a file after `check --fix`, expectations and
   receipts. Max then opens the whole pack in Excel, and his findings
   become packages.
@@ -441,7 +460,12 @@ needs it to stay true.
     MacBook (101 s today);
   - findings go to the portal repo as issues labelled `repo:sheets`.
 
-### WP-11 An Excel oracle (waiting on Max)
+### WP-11 An Excel oracle (done, 2026-12-22)
+
+**Built** as `scripts/oracle.sh`, with desktop Excel beside Graph; the tests hold
+the engine and both editors to its recorded answers offline. How to run it, and
+refresh it in a month's subscription: [excel-oracle.md](excel-oracle.md). The tenant
+became a Business Standard one, which has desktop Excel too. As planned:
 
 - **Goal:** test sheets against Excel itself, not LibreOffice. Microsoft
   Graph's workbook API opens a file in Excel for the web, recalculates it

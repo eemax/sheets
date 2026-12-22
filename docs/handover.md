@@ -1,4 +1,4 @@
-# Handover (2026-11-20)
+# Handover (2026-12-22)
 
 For the next session. Read [AGENTS.md](../AGENTS.md),
 [vision.md](vision.md) and [roadmap.md](roadmap.md) first. This note
@@ -25,13 +25,21 @@ taught.
     (p ≈ 9 × 10⁻¹⁹), 78 to 70 under the SpreadsheetBench grading
     (p = 0.029).
 - **Open** (the roadmap's follow-ups, filed in the portal repo as
-  `repo:sheets` issues): B rerun with D's report; the fuzzer's 14 known
-  bugs (`internal/fuzz/known.txt`; last long run 156.9 findings per
-  10,000 edits, 0 new); `check --against`'s report-regress f3.1 to f3.5
+  `repo:sheets` issues): B rerun with D's report; the fuzzer's 7 known
+  bugs left (`internal/fuzz/known.txt`; six were fixed on 2026-12-22, after
+  the last long run's 156.9 findings per 10,000 edits, 0 new); `check --against`'s report-regress f3.1 to f3.5
   (next step: use the session's recorded ops when sheets made the
   edits); the spot-check of the silent-defect rule (fixed in `evals/run.py`, counts regraded) under its landed form. WP-13 is still open.
-- **Waiting on Max:** the gate, and WP-11, the Excel oracle (a Business
-  Basic tenant). WP-07b stays parked.
+- **The Excel oracle is built** (WP-11, 2026-12-22): `scripts/oracle.sh`
+  ([excel-oracle.md](excel-oracle.md)). It opened the check pack too, which is
+  most of WP-07b ([excel-pack.md](../evals/results/excel-pack.md)), and regraded
+  eval C: the verdict stands
+  ([excel-spreadsheetbench.md](../evals/results/excel-spreadsheetbench.md)).
+  **Next: its findings** ([excel-findings.md](excel-findings.md)), files Excel
+  calls corrupt first. A fix removes its lines from
+  `internal/engine/testdata/excel/known.txt` or
+  `internal/cli/testdata/excel-edits/known.txt`; the tests insist.
+- **Waiting on Max:** the gate.
 
 ## Data
 
@@ -43,6 +51,7 @@ taught.
   - The fuzzer's runs: `~/sheets-evals/wave2/fuzz/`; the mutant runs:
     `~/sheets-evals/wave2/fuzz-mutants-final/`.
   - The review: `~/sheets-evals/fable-review/`.
+  - Excel's raw answers: `~/sheets-evals/excel/`.
   - Wave 1: `~/sheets-evals/wp01/` (corpus scripts), `wp16/` (comparisons)
     and `wave1-audit/` (repro files; `bin/` holds the formula-kind
     checker).

@@ -1,0 +1,18 @@
+# A plain formula written where a dynamic array stood, then rows inserted above it: it stays plain.
+sheet: Data
+A1	"Item"
+B1	"Units"
+A2	"b"
+B2	3
+A3	"c"
+B3	1
+A4	"a"
+B4	2
+
+excel: set formula2 of range "D2" of s to "=B2:B4>1"
+excel: set value of range "D2" of s to 5
+excel: set formula of range "D2" of s to "=A2&\"!\""
+excel: insert into range (range "2:4" of s) shift shift down
+sheets: ["set","BOOK","Data!D2","=B2:B4>1","Data!D2","5"]
+sheets: ["set","BOOK","Data!D2","=A2&\"!\""]
+sheets: ["rows","insert","BOOK","Data!2","-n","3"]
