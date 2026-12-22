@@ -12,7 +12,7 @@ everything known that made Excel call a file corrupt (part 1), and the formulas
 |---|---|---|---|---|
 | **9,469 formulas**, all 247 functions the engine has | desktop, and the web | 9,053 (95.6%) | 396 (4.2%) | **20 (0.2%)**, 2 causes, documented in part 3 |
 | the first 2,708 of them, before the engine run | | 2,336 (86.3%) | 79 (2.9%) | 293 (10.8%), 42 causes |
-| **9,398 of them typed** with `set`, in both editors | desktop | 8,967 as Excel, kept the same way too | 404 | 27: those 20, and 7 whose result hangs on the row they stand in |
+| **9,398 of them typed** with `set`, in both editors | desktop | 8,967 as Excel, kept the same way too | 404 | 27: those 20, 6 whose result hangs on the row they stand in, and one last digit |
 | **400 SpreadsheetBench workbooks**, 41,269 formulas | the web | 40,772 (98.8%; one of them close) | 390 (0.9%) | **6**, in one workbook, where desktop Excel agrees with sheets |
 | the same, before the engine run | | 40,047 (97.0%) | 1,097 (2.7%) | 24: 18 from one cause, `blank-in-arrays`, and those 6 |
 | **31 files of the check pack** | desktop, and the web | every formula Excel computed, but one unknown | 1 | 2 files Excel called corrupt, which it opens now |

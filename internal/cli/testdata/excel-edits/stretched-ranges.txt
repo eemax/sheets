@@ -1,0 +1,42 @@
+# What desktop Excel does with the edit of this name in cases/, recorded by
+# scripts/oracle.sh record-edits. Never edit this file by hand (docs/excel-oracle.md):
+# the sum is of everything below it.
+sum	40eac42a96a39375d8762a1b737840d71bb436161a905ee7f4fa9286330da976
+desktop	desktop Excel for Mac; 16.118 (build 1214); macOS en_US@rg=sezzzz, separators .,, currency $; 2026-12-22
+asked	70216bda2a719e04
+after
+sheet Data
+A1	1
+B1	10
+C1	5
+A2	2
+B2	20
+C2	6
+A3	1
+B3	100
+C3	7
+F20	110	plain =SUMIF(A1:A3,1,B1)
+G20	55	plain =AVERAGEIF(A1:A3,1,B1)
+H20	110	plain =SUMIF(A1:A3,1,B1:B2)
+J20	20	dynamic =B1:B3*2 in J20:J22
+K20	260	plain =SUM(J20:J22)
+F21	110	plain =SUMIF(A1:A3,1,INDEX(B1:C1,1,1))
+G21	110	plain =SUMIF(A1:A3,1,IF(A1=1,B1,C1))
+H21	203	plain =SUMIF(A1:A3,1,Other!A1)
+J21	40
+K21	201	plain =J22+1
+F22	100	plain =LOOKUP(9,A1:A3,B1:B2)
+G22	100	plain =LOOKUP(9,{1,2,3},B1:B2)
+H22	100	plain =LOOKUP(2,1/(A1:A3=1),B1:B2)
+J22	200
+K22	200	plain =INDEX(J20:J22,3)
+F23	100	plain =SUMIF(B1:C3,7,A1)
+G23	0	plain =SUMIF(A2:A4,"",B2)
+H23	110	plain =SUMIF(A1:A3,1,B1:C9)
+F24	110	plain =LET(r,A1:A3,s,B1,SUMIF(r,1,s))
+G24	530	plain =SUM(F20:F24)
+H24	110	plain =IFERROR(INDIRECT("F20"),0)
+sheet Other
+A1	3
+A2	4
+A3	200	plain =Data!B3*2
