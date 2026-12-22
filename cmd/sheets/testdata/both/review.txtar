@@ -141,6 +141,16 @@ cp table_xlsxwriter.xlsx stale.xlsx
 exec sheets set stale.xlsx S!C4 9
 stdout '^moved: S!H1 → 60, S!E4 → 18, S!C7 → 17, S!E7 → 60; no value before the arrow: the file marks its old result as out of date$'
 
+# A copied sheet's arrays keep all their results, also when the copy is the
+# first to compute them: XlsxWriter stores 0 for G1:G2, =SEQUENCE(2).
+fixture kinds_xlsxwriter.xlsx
+cp kinds_xlsxwriter.xlsx copied.xlsx
+exec sheets sheet copy copied.xlsx S Two
+stdout 'Two!G2 0 → 2'
+exec sheets read copied.xlsx Two!G1:G2
+stdout '^1\t1$'
+stdout '^2\t2$'
+
 -- rows.tsv --
 i10	70
 -- many.do --

@@ -1202,6 +1202,13 @@ func (e *Editor) CopySheet(from, to string) ([]string, error) {
 		e.wb.Sheets = append(e.wb.Sheets, &cp)
 		e.extent[to] = s.Used()
 	}
+	// What its arrays fill is theirs, as on the original: not in their way.
+	if l := e.layouts[from]; l != nil {
+		cp := *l
+		cp.spills = maps.Clone(l.spills)
+		cp.drawing = false
+		e.layouts[to] = &cp
+	}
 	e.sheetEdit(from, to, true, nil)
 	return notes, nil
 }
