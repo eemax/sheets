@@ -470,7 +470,10 @@ var aggregate = regexp.MustCompile(`^(?i)(SUM|COUNT|COUNTA|AVERAGE|MIN|MAX)\((.+
 
 // aggregateOf reads a formula that is an aggregate of references alone.
 func aggregateOf(text string) (string, []formula.RefUse, bool) {
-	text = dropSpaces(text)
+	text, plain := dropSpaces(text)
+	if !plain {
+		return "", nil, false
+	}
 	m := aggregate.FindStringSubmatch(text)
 	if m == nil || strings.Contains(text, "[") { // [1]Sheet!A1: not in this workbook
 		return "", nil, false
@@ -488,11 +491,13 @@ func aggregateOf(text string) (string, []formula.RefUse, bool) {
 }
 
 // dropSpaces drops the spaces of a formula outside quoted sheet names and
-// strings.
-func dropSpaces(s string) string {
+// strings. plain is false when one of them is an operator: Nums D!A2:A3 is
+// the cells the two share, and no name NumsD.
+func dropSpaces(s string) (out string, plain bool) {
 	if !strings.Contains(s, " ") {
-		return s
+		return s, true
 	}
+	plain = true
 	var b strings.Builder
 	var quote byte
 	for i := 0; i < len(s); i++ {
@@ -505,11 +510,15 @@ func dropSpaces(s string) string {
 		case c == '\'' || c == '"':
 			quote = c
 		case c == ' ':
+			next := strings.TrimLeft(s[i:], " ")
+			if i > 0 && s[i-1] != ' ' && next != "" && !strings.ContainsRune("=(,:!", rune(s[i-1])) && !strings.ContainsRune("),:!(", rune(next[0])) {
+				plain = false
+			}
 			continue
 		}
 		b.WriteByte(c)
 	}
-	return b.String()
+	return b.String(), plain
 }
 
 // nativeAggregates computes aggregates of references straight from the
