@@ -206,7 +206,7 @@ func (s *StreamEditor) calcBook(list []*formulaAt, rs *resolver, computing map[*
 						// the formulas the calculator can compute (it takes
 						// the others at their results anyway).
 						if checked[ck] < crossCheck && (r-used.R1)%step == 0 {
-							if ok, _ := computable(calcOf(g), rs, g.sheet); ok {
+							if ok, _ := computable(calcOf(g), rs, g.sheet); ok && !rs.linked(calcOf(g), g.sheet) {
 								checked[ck]++
 								include(g)
 								return
@@ -223,7 +223,7 @@ func (s *StreamEditor) calcBook(list []*formulaAt, rs *resolver, computing map[*
 		}
 	}
 
-	book := &cellsBook{cells: map[cellKey]cellEntry{}, sheets: map[string]string{}, used: s.usedNow, rs: rs, arrays: s.arraysNow}
+	book := &cellsBook{keptValues: keptValues{s.wb.Linked}, cells: map[cellKey]cellEntry{}, sheets: map[string]string{}, used: s.usedNow, rs: rs, arrays: s.arraysNow}
 	for _, sh := range s.wb.Sheets {
 		book.sheets[strings.ToLower(sh.Name)] = sh.Name
 	}
@@ -251,6 +251,7 @@ func (s *StreamEditor) calcBook(list []*formulaAt, rs *resolver, computing map[*
 // cellsBook is a calculation workbook of the cells formulas read (see
 // calcBook): values, and the formulas being computed.
 type cellsBook struct {
+	keptValues
 	cells  map[cellKey]cellEntry
 	sheets map[string]string // lower-cased name to name
 	used   func(sheet string) grid.Range
@@ -463,7 +464,7 @@ var aggregate = regexp.MustCompile(`^(?i)(SUM|COUNT|COUNTA|AVERAGE|MIN|MAX)\((.+
 func aggregateOf(text string) (string, []formula.RefUse, bool) {
 	text = dropSpaces(text)
 	m := aggregate.FindStringSubmatch(text)
-	if m == nil {
+	if m == nil || strings.Contains(text, "[") { // [1]Sheet!A1: not in this workbook
 		return "", nil, false
 	}
 	uses := formula.RefUses(m[2])

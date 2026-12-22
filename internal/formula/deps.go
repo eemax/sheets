@@ -54,13 +54,14 @@ func DepsOf(f string) Deps {
 			skip = errorLiteral(ts, i)
 			continue
 		}
+		if end, ok := otherBook(ts, i); ok {
+			d.External = true
+			skip = end
+			continue
+		}
 		switch {
-		case strings.HasPrefix(t.text, "'") && strings.Contains(t.text, "["):
-			d.External = true // '[Book.xlsx]Sheet'!A1: another workbook
 		case strings.HasPrefix(t.text, "["):
 			switch {
-			case i+2 < len(ts) && ts[i+1].word && ts[i+2].text == "!":
-				d.External = true // [1]Sheet!A1: another workbook
 			case i > 0 && ts[i-1].word:
 				d.Tables = append(d.Tables, bare(ts[i-1].text))
 			default:

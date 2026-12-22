@@ -300,6 +300,7 @@ type resolver struct {
 	// renames gives a formula the names of table columns renamed after
 	// their headers this session, which it takes when saved (nil: none).
 	renames func(text, sheet string, row, col int) string
+	links   linkNames // which names lead to another workbook (see external.go)
 }
 
 type nameDef struct {
@@ -403,7 +404,7 @@ func (rs *resolver) ranges(sheet string, row, col int, d formula.Deps, depth int
 // tableRanges is what a formula's table references can read: the whole of
 // each table; ok is false when that cannot be told either.
 func (rs *resolver) tableRanges(f *formulaAt, d formula.Deps) ([]formula.Ref, bool) {
-	if len(d.Tables) == 0 || d.Volatile || d.External {
+	if len(d.Tables) == 0 || d.Volatile {
 		return nil, false
 	}
 	plain := d
@@ -645,6 +646,9 @@ func computeResults(st calcState) (calcResult, error) {
 			id := len(x.ids)
 			x.ids = append(x.ids, f)
 			refs, ok := deps(f)
+			if !ok && !f.pending && f.stored.Kind != grid.Empty && rs.linked(calcOf(f), f.sheet) {
+				_, refs, ok = rs.linkedReads(f)
+			}
 			if !ok {
 				// A table reference not translated: it may read anything
 				// in its table, nothing more.
@@ -730,6 +734,7 @@ func computeResults(st calcState) (calcResult, error) {
 	if err != nil {
 		return out, err
 	}
+	plan.keepTables(list, rs, must)
 	eng := engine.New(book)
 	eng.Date1904 = st.date1904
 	ty := st.typer(all, computing, rs)
@@ -750,38 +755,35 @@ func computeResults(st calcState) (calcResult, error) {
 		}
 		out.results[s][grid.CellName(f.row, f.col)] = v
 	}
-	var linked []string
+	var linked, kept []string
 	for i, f := range append(first, then...) {
 		ref := grid.FormatRef(f.sheet, grid.Range{R1: f.row, C1: f.col, R2: f.row, C2: f.col})
-		if formula.DepsOf(f.text).External {
-			// Only Excel can update a link to another workbook. A result
-			// out of date when opened, or that this change reached, goes:
-			// the stamp would vouch for it, and what reads it would be
-			// computed from it.
+		key := keyOf(f.sheet, f.row, f.col)
+		written := st.wrote(key)
+		ok, why := j.holds(f)
+		links := rs.linked(calcOf(f), f.sheet)
+		if links && !ok && strings.Contains(why, "another workbook") {
+			// The file does not keep what it reads there. A result out of
+			// date when opened, or that this change reached, goes: the stamp
+			// would vouch for it, and what reads it would be computed from it.
+			store(f, grid.Cell{})
+			out.dropped[key] = why
 			if i < len(first) {
 				linked = append(linked, ref)
-			}
-			if f.pending || i < len(first) {
-				store(f, grid.Cell{})
-				out.dropped[keyOf(f.sheet, f.row, f.col)] = linkNote
-			}
-			if i < len(first) {
-				written := st.wrote(keyOf(f.sheet, f.row, f.col))
-				if rc, keep := effectOf(f, written, st.carried[keyOf(f.sheet, f.row, f.col)], true, grid.Cell{}, false, linkNote); keep {
+				if rc, keep := effectOf(f, written, st.carried[key], true, grid.Cell{}, false, why); keep {
 					out.effects = append(out.effects, rc)
 				}
 			}
 			continue
 		}
-		key := keyOf(f.sheet, f.row, f.col)
-		written := st.wrote(key)
-		ok, why := j.holds(f)
 		var v grid.Cell
 		if ok {
 			r := j.result(f)
 			v = r.v
 			if r.note != "" {
 				out.dropped[key] = r.note
+			} else if links && v.Kind == grid.Error && v.Text == "#REF!" && rs.linkedTable(calcOf(f), f.sheet) {
+				out.dropped[key] = tableNote
 			}
 			if v.Kind == grid.Empty {
 				// A formula shows a value; none means the calculator lost
@@ -861,6 +863,9 @@ func computeResults(st calcState) (calcResult, error) {
 			continue
 		}
 		store(f, v)
+		if links && i < len(first) {
+			kept = append(kept, ref)
+		}
 		if rc, keep := effectOf(f, written, st.carried[key], i < len(first), v, true, ""); keep {
 			out.effects = append(out.effects, rc)
 		}
@@ -934,6 +939,9 @@ func computeResults(st calcState) (calcResult, error) {
 			countOf(len(linked), "formula"), map[bool]string{true: "links", false: "link"}[len(linked) == 1],
 			map[bool]string{true: "it has", false: "they have"}[len(linked) == 1],
 			strings.Join(linked[:min(len(linked), 5)], ", ")))
+	}
+	if len(kept) > 0 {
+		out.warnings = append(out.warnings, keptWarning(kept))
 	}
 	if left > 0 {
 		out.warnings = append(out.warnings, fmt.Sprintf("stopped computing formula results after %s; %s that this change reaches %s no stored result until Excel computes them",

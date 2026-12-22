@@ -41,20 +41,21 @@ func ExpandTables(f, sheet string, row, col int, tables []Table) (out string, ok
 	ts := lex(f)
 	for i := 0; i < len(ts); i++ {
 		t := ts[i]
+		if end, other := otherBook(ts, i); other {
+			b.WriteString(join(ts[i : end+1])) // [1]Sheet!A1, [1]!Sales[Units]: another workbook
+			i = end
+			continue
+		}
 		var tbl *Table
 		var spec string
 		switch {
 		case t.word && !t.call && i+1 < len(ts) && strings.HasPrefix(ts[i+1].text, "[") && (i == 0 || ts[i-1].text != "!"):
 			if tbl = find(bare(t.text)); tbl == nil {
-				return f, false // a link to another workbook, or an unknown table
+				return f, false // an unknown table
 			}
 			spec = ts[i+1].text
 			i++
 		case strings.HasPrefix(t.text, "["):
-			if i+2 < len(ts) && ts[i+1].word && ts[i+2].text == "!" {
-				b.WriteString(t.text) // [1]Sheet!A1: another workbook
-				continue
-			}
 			for k := range tables {
 				if strings.EqualFold(tables[k].Sheet, sheet) && tables[k].Ref.Contains(row, col) {
 					tbl = &tables[k]

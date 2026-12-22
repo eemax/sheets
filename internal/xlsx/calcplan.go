@@ -13,7 +13,9 @@ import (
 //     (formula.ExpandTables), with the table's cells.
 //   - A formula it cannot compute even so, whose stored result holds (it
 //     is not being recomputed), is taken at that result: what reads it
-//     can then be computed, from Excel's own answer.
+//     can then be computed, from Excel's own answer. So is one that reads
+//     another workbook, which the engine can only answer from the values
+//     the file keeps of it (see external.go).
 type calcPlan struct {
 	frozen map[*formulaAt]bool
 	// veto are formulas the engine is not to be trusted with here, and
@@ -93,7 +95,7 @@ func newPlan(fs []*formulaAt, rs *resolver, fresh map[*formulaAt]bool) calcPlan 
 			f.calc = rs.calcText(f)
 		}
 		if !fresh[f] && !f.pending && freezable(f.stored) {
-			if ok, _ := computable(f.calc, rs, f.sheet); !ok {
+			if ok, _ := computable(f.calc, rs, f.sheet); !ok || rs.linked(f.calc, f.sheet) {
 				p.frozen[f] = true
 			}
 		}

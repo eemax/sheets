@@ -209,7 +209,12 @@ func lex(s string) ([]token, error) {
 			if len(out) > 0 && out[len(out)-1].kind == tName {
 				return nil, errStructured
 			}
-			return nil, errExternal
+			t, n, err := externalAt(s[i:])
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, t)
+			i += n
 		case c >= '0' && c <= '9' || c == '.':
 			// A row range (1:3) or a number.
 			if t, n, ok := rowRange(s[i:]); ok {
@@ -324,7 +329,7 @@ func startsOperand(s string) bool {
 		return false
 	}
 	c := s[0]
-	if c == '(' || c == '\'' || c == '$' {
+	if c == '(' || c == '\'' || c == '$' || c == '[' {
 		return true
 	}
 	r, _ := utf8.DecodeRuneInString(s)
@@ -344,8 +349,8 @@ func errorAt(s string) (string, bool) {
 // refAfterSheet reads the reference after Sheet!: a cell, an area, whole
 // columns or rows. A sheet range (Sheet1:Sheet3!A1) is not supported.
 func refAfterSheet(sheet, s string) (token, int, error) {
-	if strings.HasPrefix(sheet, "[") {
-		return token{}, 0, errExternal // '[1]May 2021'!A1
+	if strings.Contains(sheet, "[") && !isExternal(sheet) {
+		return token{}, 0, errExternal // '[Book.xlsx]May 2021'!A1: files number the workbook
 	}
 	if strings.Contains(sheet, ":") {
 		return token{}, 0, errors.New("reads several sheets at once")
@@ -370,6 +375,9 @@ func refAfterSheet(sheet, s string) (token, int, error) {
 			continue
 		}
 		break
+	}
+	if j > 0 && isExternal(sheet) {
+		return token{}, 0, errExternalName
 	}
 	if j > 0 {
 		return token{kind: tName, text: s[:j], sheet: sheet}, j, nil

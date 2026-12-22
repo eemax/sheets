@@ -202,6 +202,9 @@ func (v Value) Why() string {
 // cellValue is what a reference to a cell reads: a constant, or a
 // formula's result, computed when needed.
 func (e *Engine) cellValue(sheet string, row, col int) Value {
+	if isExternal(sheet) {
+		return e.externalCell(sheet, row, col)
+	}
 	v, text := e.book.Cell(sheet, row, col)
 	if text != "" {
 		return e.Compute(sheet, row, col)
@@ -276,6 +279,10 @@ func (c *ctx) eval(n *node) Value {
 		sheet := n.sheet
 		if sheet == "" {
 			sheet = c.sheet
+		} else if isExternal(sheet) {
+			if _, _, why := c.e.externalSheet(sheet); why != "" {
+				return c.fail(unsupported(why))
+			}
 		} else if _, _, ok := c.e.book.Extent(sheet); !ok {
 			return errv(ErrRef)
 		}
@@ -301,16 +308,16 @@ func (c *ctx) eval(n *node) Value {
 	case nBinary:
 		switch n.str {
 		case ":":
-			return c.rangeOp(c.eval(n.args[0]), c.eval(n.args[1]))
+			return c.rangeOp(c.own(c.eval(n.args[0])), c.own(c.eval(n.args[1])))
 		case " ":
-			return c.intersect(c.eval(n.args[0]), c.eval(n.args[1]))
+			return c.intersect(c.own(c.eval(n.args[0])), c.own(c.eval(n.args[1])))
 		}
 		return c.binary(n.str, c.eval(n.args[0]), c.eval(n.args[1]))
 	case nUnion:
 		var areas []Area
 		sheet := ""
 		for _, a := range n.args {
-			v := c.eval(a)
+			v := c.own(c.eval(a))
 			if v.Kind == Error {
 				return v
 			}
@@ -361,7 +368,7 @@ func (c *ctx) name(n *node) Value {
 
 // bounded is an area clipped to its sheet's cells.
 func (c *ctx) bounded(sheet string, a Area) Area {
-	rows, cols, ok := c.e.book.Extent(sheet)
+	rows, cols, ok := c.e.extent(sheet)
 	if !ok {
 		return Area{1, 1, 0, 0}
 	}
@@ -371,6 +378,10 @@ func (c *ctx) bounded(sheet string, a Area) Area {
 	}
 	if a.C2 == grid.MaxCols && cols < a.C2 {
 		a.C2 = max(cols, a.C1-1)
+	}
+	if isExternal(sheet) {
+		// Past the last value kept is not blank, but not known.
+		a.R2, a.C2 = max(a.R2, a.R1), max(a.C2, a.C1)
 	}
 	return a
 }

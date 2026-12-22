@@ -139,7 +139,7 @@ func within(r, outer grid.Range) bool {
 // external tells whether the qualified reference at ps[i] names a sheet of
 // another workbook: [1]Sheet!A1 or '[Book.xlsx]Sheet'!A1.
 func external(ps []part, i int) bool {
-	if strings.HasPrefix(ps[i].sheet, "[") {
+	if strings.Contains(ps[i].sheet, "[") {
 		return true
 	}
 	if i == 0 || ps[i-1].isRef {
