@@ -42,6 +42,8 @@ type node struct {
 	sheet string // nRef: "" for the formula's own sheet
 	area  Area
 	args  []*node // operands or arguments
+	plus  bool    // behind a +, which changes nothing but makes a range its values: EDATE(+A1:A4,1)
+	paren bool    // written in parentheses, which matters to a last + or - (see lastSum)
 }
 
 // ErrSyntax is returned for text that is not a formula the parser reads.
@@ -582,6 +584,7 @@ func (p *parser) prefix() (*node, error) {
 				return nil, err
 			}
 			if t.text == "+" {
+				x.plus = true
 				return x, nil
 			}
 			return &node{kind: nUnary, str: "-", args: []*node{x}}, nil
@@ -609,6 +612,7 @@ func (p *parser) prefix() (*node, error) {
 		if len(items) > 1 {
 			return &node{kind: nUnion, args: items}, nil
 		}
+		first.paren = true
 		return first, nil
 	case tLBrace:
 		return p.arrayConst()

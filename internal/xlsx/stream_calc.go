@@ -522,6 +522,9 @@ func nativeAggregates(usedNow func(sheet string) grid.Range, value func(j *judge
 		if !ok {
 			return grid.Cell{}, false
 		}
+		if len(uses) > 1 && (fn == "SUM" || fn == "AVERAGE") {
+			return grid.Cell{}, false // one running sum, through them all: the engine's
+		}
 		var total aggScan
 		for _, u := range uses {
 			sheet := u.Sheet
@@ -552,6 +555,7 @@ func nativeAggregates(usedNow func(sheet string) grid.Range, value func(j *judge
 type aggScan struct {
 	r2        int
 	sum       float64
+	was, last float64 // the sum before its last number, and that number
 	low, high float64
 	n, filled int        // numbers; cells holding anything
 	err       *grid.Cell // the first error, in reading order
@@ -579,6 +583,7 @@ func (sc *aggScan) extend(rg grid.Range, value func(r, c int) (grid.Cell, bool))
 				if sc.n == 0 || v.Num > sc.high {
 					sc.high = v.Num
 				}
+				sc.was, sc.last = sc.sum, v.Num
 				sc.sum += v.Num
 				sc.n++
 				sc.filled++
@@ -605,6 +610,7 @@ func (sc *aggScan) add(o *aggScan, fn string) {
 		}
 	}
 	sc.sum += o.sum
+	sc.was, sc.last = o.was, o.last // of the one range a sum is given
 	sc.n += o.n
 	sc.filled += o.filled
 }
@@ -615,9 +621,10 @@ func (sc *aggScan) result(fn string) (grid.Cell, bool) {
 	if sc.err != nil && fn != "COUNT" && fn != "COUNTA" {
 		return *sc.err, true
 	}
+	sum := engine.NearZero(sc.was, sc.last) // SUM(A1:A3) of 0.1, 0.2 and -0.3 is 0
 	switch fn {
 	case "SUM":
-		return grid.Cell{Kind: grid.Number, Num: sc.sum}, true
+		return grid.Cell{Kind: grid.Number, Num: sum}, true
 	case "COUNT":
 		return grid.Cell{Kind: grid.Number, Num: float64(sc.n)}, true
 	case "COUNTA":
@@ -626,7 +633,7 @@ func (sc *aggScan) result(fn string) (grid.Cell, bool) {
 		if sc.n == 0 {
 			return grid.Cell{Kind: grid.Error, Text: "#DIV/0!"}, true
 		}
-		return grid.Cell{Kind: grid.Number, Num: sc.sum / float64(sc.n)}, true
+		return grid.Cell{Kind: grid.Number, Num: sum / float64(sc.n)}, true
 	case "MIN":
 		return grid.Cell{Kind: grid.Number, Num: sc.low}, true
 	case "MAX":

@@ -53,8 +53,8 @@ func (c *ctx) collect(a []Value, all, skipErr bool, fn func(x float64)) *Value {
 				}
 				fn(n)
 			case Empty:
-				if !fromRef && !all {
-					fn(0)
+				if !fromRef {
+					fn(0) // an argument left empty: AVERAGE(,4) is 2
 				}
 			}
 			return true
@@ -82,10 +82,16 @@ func aggregate(all bool, f func(xs []float64) Value) *fnSpec {
 	}}
 }
 
+// sum adds up as SUM does: the last addition alone turns a tiny remainder
+// into 0 (see nearZero): SUM(0.1,0.2,-0.3) is 0, and
+// SUM(0.1,0.2,-0.3,1E-17) is 6.55E-17.
 func sum(xs []float64) float64 {
 	s := 0.0
-	for _, x := range xs {
-		s = addRound(s, x)
+	for i, x := range xs {
+		if i == len(xs)-1 {
+			return nearZero(s, x)
+		}
+		s += x
 	}
 	return s
 }
@@ -258,7 +264,7 @@ func init() {
 				switch x.Kind {
 				case Number:
 					n++
-				case Bool:
+				case Bool, Empty: // COUNT(,) is 2
 					if !fromRef {
 						n++
 					}
@@ -281,7 +287,9 @@ func init() {
 				continue
 			}
 			c.each(v, func(x Value, fromRef bool) bool {
-				if x.Kind != Empty || !fromRef {
+				// An array's blanks count, a range's do not:
+				// COUNTA(TOCOL(D1:D3)) is 3.
+				if x.Kind != Empty || !fromRef || v.Kind == Array {
 					n++
 				}
 				return true
@@ -640,7 +648,7 @@ func init() {
 				ranges = append(ranges, rest[i])
 				crits = append(crits, rest[i+1])
 			}
-			return ifs(c, op, target, ranges, crits)
+			return ifsExact(c, op, target, ranges, crits)
 		}}
 	}
 	// Criteria ranges alternate with criteria: aRef, aVal, aRef, aVal...
@@ -1034,7 +1042,28 @@ func subtotal(c *ctx, f int, refs []Value, skipErr bool) Value {
 	if f < 1 || f > 11 {
 		return errv(ErrValue)
 	}
+	if f == 3 {
+		dropBlanks(vals)
+	}
 	return fns[names[f]].f(c, vals)
+}
+
+// dropBlanks takes the blanks out of ranges read as arrays, for COUNTA,
+// which counts an array's and no range's.
+func dropBlanks(vals []Value) {
+	for _, v := range vals {
+		if v.Kind != Array {
+			continue
+		}
+		full := Arr{Rows: 1}
+		for _, x := range v.Arr.V {
+			if x.Kind != Empty {
+				full.V = append(full.V, x)
+			}
+		}
+		full.Cols = len(full.V)
+		*v.Arr = full
+	}
 }
 
 func aggregateFn(c *ctx, a []Value) Value {
@@ -1057,6 +1086,9 @@ func aggregateFn(c *ctx, a []Value) Value {
 		var vals []Value
 		for _, v := range a[2:] {
 			vals = append(vals, filterErrors(c, v, skipErr))
+		}
+		if fi == 3 {
+			dropBlanks(vals)
 		}
 		return fns[names[fi]].f(c, vals)
 	}

@@ -149,7 +149,7 @@ func (e *Engine) evalCell(sheet string, row, col int, text string) Value {
 		}
 	}
 	var failed *Value
-	c := &ctx{e: e, sheet: sheet, row: row, col: col, arr: array, failed: &failed}
+	c := &ctx{e: e, sheet: sheet, row: row, col: col, arr: array, array: array, root: n, failed: &failed}
 	v := c.eval(n)
 	if failed != nil {
 		return *failed
@@ -236,6 +236,8 @@ type ctx struct {
 	sheet    string
 	row, col int
 	arr      bool
+	array    bool // the formula itself is an array formula, wherever in it we are
+	root     *node
 	locals   map[string]Value // LET names
 	// failed holds the first thing met that the engine cannot compute,
 	// shared by the whole formula.
@@ -259,6 +261,19 @@ func (c *ctx) child(arr bool) *ctx {
 }
 
 func (c *ctx) eval(n *node) Value {
+	if n.plus {
+		if v := c.evalNode(n); v.Kind != Ref {
+			return v
+		} else if c.lifts(v) {
+			return arrOf(c.toArr(v))
+		} else {
+			return c.scalar(v)
+		}
+	}
+	return c.evalNode(n)
+}
+
+func (c *ctx) evalNode(n *node) Value {
 	switch n.kind {
 	case nNum:
 		return num(n.num)
@@ -305,7 +320,11 @@ func (c *ctx) eval(n *node) Value {
 		case " ":
 			return c.intersect(c.eval(n.args[0]), c.eval(n.args[1]))
 		}
-		return c.binary(n.str, c.eval(n.args[0]), c.eval(n.args[1]))
+		a, b := c.eval(n.args[0]), c.eval(n.args[1])
+		if n == c.root && !n.paren && (n.str == "+" || n.str == "-") {
+			return c.lift2(a, b, func(x, y Value) Value { return c.known(lastSum(n.str, x, y)) })
+		}
+		return c.binary(n.str, a, b)
 	case nUnion:
 		var areas []Area
 		sheet := ""
@@ -600,7 +619,10 @@ func binop(op string, x, y Value) Value {
 		if y.Kind == Error {
 			return y
 		}
-		r := compare(x, y)
+		r, sure := compare(x, y)
+		if sure == uncertain || sure == differing && op != "=" && op != "<>" {
+			return languageOrder(x.Str, y.Str)
+		}
 		switch op {
 		case "=":
 			return boolean(r == 0)
@@ -625,9 +647,9 @@ func binop(op string, x, y Value) Value {
 	}
 	switch op {
 	case "+":
-		return numOrErr(addRound(p, q))
+		return numOrErr(p + q)
 	case "-":
-		return numOrErr(addRound(p, -q))
+		return numOrErr(p - q)
 	case "*":
 		return numOrErr(p * q)
 	case "/":
@@ -651,11 +673,39 @@ func binop(op string, x, y Value) Value {
 	return errv(ErrValue)
 }
 
-// addRound adds as Excel does: a sum that comes within 15 significant
-// digits of zero relative to its terms is zero (0.1+0.2-0.3 is 0).
-func addRound(p, q float64) float64 {
+// lastSum is a + or - that is the last step of a formula, where Excel turns
+// a tiny remainder into 0 (see nearZero): =0.1+0.2-0.3 is 0. It does so
+// nowhere else, not even in parentheses: =(0.1+0.2-0.3), =0.1+0.2-0.3=0 and
+// =ABS(0.1+0.2-0.3) all see 5.55E-17.
+func lastSum(op string, x, y Value) Value {
+	p, err := toNumber(x)
+	if err != nil {
+		return *err
+	}
+	q, err := toNumber(y)
+	if err != nil {
+		return *err
+	}
+	if op == "-" {
+		q = -q
+	}
+	return numOrErr(nearZero(p, q))
+}
+
+// NearZero is nearZero, for a sum added up elsewhere: its last step.
+func NearZero(p, q float64) float64 { return nearZero(p, q) }
+
+// nearZero adds, and gives 0 for a sum that lost nearly all of its terms'
+// digits: one whose binary exponent is 50 or more below that of the larger
+// term. =1-(1-2^-50) is 0 and =1-(1-2^-49) is 1.78E-15; =1000-(1000-2^-41)
+// is 0 and =1000-(1000-2^-40) is 9.09E-13, at less than 1E-15 of 1000: the
+// bar is in binary, not a share of the terms.
+func nearZero(p, q float64) float64 {
 	s := p + q
-	if s != 0 && math.Abs(s) < math.Max(math.Abs(p), math.Abs(q))*1e-15 {
+	if s == 0 || math.IsInf(s, 0) || math.IsNaN(s) {
+		return s
+	}
+	if math.Ilogb(s) <= math.Ilogb(math.Max(math.Abs(p), math.Abs(q)))-50 {
 		return 0
 	}
 	return s

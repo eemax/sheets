@@ -326,37 +326,28 @@ func toBool(v Value) (bool, *Value) {
 }
 
 // compare orders two scalars as Excel's comparison operators do: numbers
-// before text before logical values; text without regard to case; a blank
+// before text before logical values; text by the language's order, without
+// regard to case (see compareText, which says how certain that is); a blank
 // equal to 0, "" or FALSE. It returns -1, 0 or 1.
-func compare(a, b Value) int {
+func compare(a, b Value) (int, certainty) {
 	if a.Kind == Empty {
 		a = blankLike(b)
 	}
 	if b.Kind == Empty {
 		b = blankLike(a)
 	}
-	ra, rb := typeRank(a.Kind), typeRank(b.Kind)
-	if ra != rb {
-		if ra < rb {
-			return -1
-		}
-		return 1
+	if ra, rb := typeRank(a.Kind), typeRank(b.Kind); ra != rb {
+		return sign(ra - rb), certain
 	}
 	switch a.Kind {
 	case Number:
-		return cmpFloat(a.Num, b.Num)
+		return cmpFloat(a.Num, b.Num), certain
 	case Text:
-		return cmpText(a.Str, b.Str)
+		return compareText(a.Str, b.Str)
 	case Bool:
-		switch {
-		case a.Bool == b.Bool:
-			return 0
-		case !a.Bool:
-			return -1
-		}
-		return 1
+		return sign(int(b2f(a.Bool)) - int(b2f(b.Bool))), certain
 	}
-	return 0
+	return 0, certain
 }
 
 // cmpFloat compares numbers as Excel does, to 15 significant digits.
@@ -373,12 +364,9 @@ func cmpFloat(a, b float64) int {
 	return 1
 }
 
-func cmpText(a, b string) int {
-	return strings.Compare(foldCase(a), foldCase(b))
-}
-
-// foldCase folds text for comparison without regard to case.
-func foldCase(s string) string { return strings.ToLower(s) }
+// foldCase folds text for comparison without regard to case. The two small
+// sigmas are one letter: MATCH("Σ",{"ς"},0) is 1.
+func foldCase(s string) string { return strings.ReplaceAll(strings.ToLower(s), "ς", "σ") }
 
 func blankLike(o Value) Value {
 	switch o.Kind {

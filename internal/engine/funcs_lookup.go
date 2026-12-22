@@ -1,6 +1,8 @@
 package engine
 
 import (
+	"math"
+	stdslices "slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -8,8 +10,10 @@ import (
 	"github.com/eemax/sheets/internal/grid"
 )
 
-// lookupEq tells whether a value matches a lookup value exactly: same
-// type, text without regard to case and with wildcards when wild.
+// lookupEq tells whether a value matches a lookup value exactly, as MATCH,
+// VLOOKUP and HLOOKUP do: same type, a number to the last bit
+// (MATCH(0.1+0.2,{0.3},0) is #N/A, though =0.1+0.2=0.3 is TRUE), text without
+// regard to case and with wildcards when wild.
 func lookupEq(x, v Value, wild bool) bool {
 	if x.Kind == Empty {
 		x = num(0)
@@ -20,22 +24,42 @@ func lookupEq(x, v Value, wild bool) bool {
 			return false
 		}
 		if wild && strings.ContainsAny(x.Str, "*?~") {
-			return wildMatch(foldCase(x.Str), foldCase(v.Str))
+			return wildMatch(dropTildes(foldCase(x.Str)), foldCase(v.Str))
 		}
 		return foldCase(x.Str) == foldCase(v.Str)
 	case Number:
-		return v.Kind == Number && cmpFloat(x.Num, v.Num) == 0
+		return v.Kind == Number && x.Num == v.Num
 	case Bool:
 		return v.Kind == Bool && x.Bool == v.Bool
 	}
 	return false
 }
 
+// order orders two values of a lookup or a sort: numbers to the last bit,
+// others as compare does. Where Excel's systems order two texts apart the
+// formula is unknown.
+func (c *ctx) order(a, b Value) int {
+	if a.Kind == Number && b.Kind == Number {
+		switch {
+		case a.Num < b.Num:
+			return -1
+		case a.Num > b.Num:
+			return 1
+		}
+		return 0
+	}
+	r, sure := compare(a, b)
+	if sure != certain {
+		c.fail(languageOrder(a.Str, b.Str))
+	}
+	return r
+}
+
 // approxIndex finds, as Excel's binary search does on sorted values, the
 // last position whose value is <= x (asc) or >= x (descending), among
 // values of x's type; errors and other types are passed over. -1 when
 // there is none.
-func approxIndex(vals []Value, x Value, desc bool) int {
+func (c *ctx) approxIndex(vals []Value, x Value, desc bool) int {
 	if x.Kind == Empty {
 		x = num(0)
 	}
@@ -48,12 +72,36 @@ func approxIndex(vals []Value, x Value, desc bool) int {
 	lo, hi, found := 0, len(idx)-1, -1
 	for lo <= hi {
 		mid := (lo + hi) / 2
-		r := compare(vals[idx[mid]], x)
+		r := c.order(vals[idx[mid]], x)
 		if !desc && r <= 0 || desc && r >= 0 {
 			found = idx[mid]
 			lo = mid + 1
 		} else {
 			hi = mid - 1
+		}
+	}
+	return found
+}
+
+// matchDown is MATCH's search with -1: from the first value on, it stops at
+// the first equal one or before the first smaller one, whatever follows.
+// MATCH(5,{9,7,5,5,3,1},-1) is 3, MATCH(5,{9,3,7,5},-1) is 1.
+func (c *ctx) matchDown(vals []Value, x Value) int {
+	if x.Kind == Empty {
+		x = num(0)
+	}
+	found := -1
+	for i, v := range vals {
+		if v.Kind != x.Kind {
+			continue
+		}
+		r := c.order(v, x)
+		if r < 0 {
+			break
+		}
+		found = i
+		if r == 0 {
+			break
 		}
 	}
 	return found
@@ -103,11 +151,11 @@ func init() {
 			}
 			return errv(ErrNA)
 		case typ > 0:
-			if i := approxIndex(vals, x, false); i >= 0 {
+			if i := c.approxIndex(vals, x, false); i >= 0 {
 				return num(float64(i + 1))
 			}
 		default:
-			if i := approxIndex(vals, x, true); i >= 0 {
+			if i := c.matchDown(vals, x); i >= 0 {
 				return num(float64(i + 1))
 			}
 		}
@@ -144,12 +192,6 @@ func init() {
 			if !vertical {
 				width = t.Rows
 			}
-			if n < 1 {
-				return errv(ErrValue)
-			}
-			if n > width {
-				return errv(ErrRef)
-			}
 			length := t.Rows
 			if !vertical {
 				length = t.Cols
@@ -164,7 +206,7 @@ func init() {
 			}
 			pos := -1
 			if approx {
-				pos = approxIndex(key, x, false)
+				pos = c.approxIndex(key, x, false)
 			} else {
 				for i, v := range key {
 					if lookupEq(x, v, true) {
@@ -173,8 +215,15 @@ func init() {
 					}
 				}
 			}
-			if pos < 0 {
+			// The value is looked for before the column is looked at:
+			// VLOOKUP(99,A1:G8,9,FALSE) is #N/A where 99 is not found.
+			switch {
+			case pos < 0:
 				return errv(ErrNA)
+			case n < 1:
+				return errv(ErrValue)
+			case n > width:
+				return errv(ErrRef)
 			}
 			if vertical {
 				return t.At(pos, n-1)
@@ -214,12 +263,21 @@ func init() {
 				res = append(res, look.At(i, look.Cols-1))
 			}
 		}
-		i := approxIndex(key, x, false)
+		i := c.approxIndex(key, x, false)
 		if i < 0 {
 			return errv(ErrNA)
 		}
 		if i >= len(res) {
-			return errv(ErrNA)
+			// The result range goes on past its end, along its line:
+			// LOOKUP(9,P1:P8,A1:A7) can give A8.
+			if r := a[2]; r.Kind == Ref && len(r.Ref.Areas) == 1 && len(res) > 1 {
+				if ar := r.Ref.Areas[0]; ar.C1 == ar.C2 {
+					return c.cell(r.Ref.Sheet, ar.R1+i, ar.C1)
+				} else if ar.R1 == ar.R2 {
+					return c.cell(r.Ref.Sheet, ar.R1, ar.C1+i)
+				}
+			}
+			return unsupported("LOOKUP's result is past the end of its result range")
 		}
 		return res[i]
 	}})
@@ -233,67 +291,25 @@ func init() {
 		if !ok {
 			return errv(ErrValue)
 		}
-		mode, err := numArg(a, 2, 0)
-		if err != nil {
-			return *err
+		i, bad := c.xfind(vals, x, a, 2)
+		if bad != nil {
+			return *bad
 		}
-		search, err := numArg(a, 3, 1)
-		if err != nil {
-			return *err
-		}
-		i := xfind(vals, x, int(mode), int(search))
 		if i < 0 {
 			return errv(ErrNA)
 		}
 		return num(float64(i + 1))
 	}})
 	reg("OFFSET", &fnSpec{min: 3, max: 5, args: []argKind{aRef, aRef, aRef, aRef, aRef}, f: func(c *ctx, a []Value) Value {
-		if a[0].Kind == Error {
-			return a[0]
-		}
-		if a[0].Kind != Ref {
-			return errv(ErrValue)
-		}
 		for i := 1; i < len(a); i++ {
 			if c.lifts(a[i]) {
-				return c.fail(unsupported("OFFSET with several offsets at once gives several references, which the sheets calculator does not follow"))
+				return c.fail(unsupported("OFFSET with several offsets at once gives several references, which the sheets calculator follows in SUMIF, SUBTOTAL and the like alone"))
 			}
 			if !isMissing(a[i]) {
 				a[i] = c.scalar(a[i])
 			}
 		}
-		base := a[0].Ref.Areas[0]
-		dr, err := toNumber(a[1])
-		if err != nil {
-			return *err
-		}
-		dc, err := toNumber(a[2])
-		if err != nil {
-			return *err
-		}
-		h, err := numArg(a, 3, float64(base.Rows()))
-		if err != nil {
-			return *err
-		}
-		w, err := numArg(a, 4, float64(base.Cols()))
-		if err != nil {
-			return *err
-		}
-		if int(h) == 0 || int(w) == 0 {
-			return errv(ErrRef)
-		}
-		r1, c1 := base.R1+int(dr), base.C1+int(dc)
-		r2, c2 := r1+int(h)-1, c1+int(w)-1
-		if int(h) < 0 {
-			r1, r2 = r1+int(h)+1, r1
-		}
-		if int(w) < 0 {
-			c1, c2 = c1+int(w)+1, c1
-		}
-		if r1 < 1 || c1 < 1 || r2 > grid.MaxRows || c2 > grid.MaxCols {
-			return errv(ErrRef)
-		}
-		return Value{Kind: Ref, Ref: &RefV{Sheet: a[0].Ref.Sheet, Areas: []Area{{r1, c1, r2, c2}}}}
+		return offset(a)
 	}})
 	reg("INDIRECT", &fnSpec{min: 1, max: 2, f: func(c *ctx, a []Value) Value {
 		text, err := toText(a[0])
@@ -304,7 +320,7 @@ func init() {
 		if err != nil {
 			return *err
 		}
-		return c.indirect(strings.TrimSpace(text), a1)
+		return c.indirect(text, a1)
 	}})
 	reg("ADDRESS", &fnSpec{min: 2, max: 5, f: func(c *ctx, a []Value) Value {
 		r, err := toNumber(a[0])
@@ -323,10 +339,17 @@ func init() {
 		if err != nil {
 			return *err
 		}
-		ri, ci := int(r), int(col)
-		if ri < 1 || ci < 1 || ri > grid.MaxRows || ci > grid.MaxCols {
+		// 1 to 4, and no other: ADDRESS(2,3,5) is #VALUE!.
+		if absNum = math.Floor(absNum); absNum < 1 || absNum > 4 {
 			return errv(ErrValue)
 		}
+		// A relative row or column of R1C1 counts from the formula's cell,
+		// so it may be 0 or less: ADDRESS(-1,2,3,FALSE) is "R[-1]C2".
+		relRow, relCol := !a1 && absNum >= 3, !a1 && (absNum == 2 || absNum == 4)
+		if r < 1 && !relRow || col < 1 && !relCol || r > grid.MaxRows || col > grid.MaxCols || r <= -grid.MaxRows || col <= -grid.MaxCols {
+			return errv(ErrValue)
+		}
+		ri, ci := int(r), int(col)
 		var s string
 		ab := int(absNum)
 		if a1 {
@@ -342,14 +365,16 @@ func init() {
 				s = cs + rs
 			}
 		} else {
-			rs, cs := "R"+strconv.Itoa(ri), "C"+strconv.Itoa(ci)
-			if ab == 2 || ab == 4 {
-				cs = "C[" + strconv.Itoa(ci) + "]"
+			part := func(letter string, n int, relative bool) string {
+				switch {
+				case !relative:
+					return letter + strconv.Itoa(n)
+				case n == 0:
+					return letter
+				}
+				return letter + "[" + strconv.Itoa(n) + "]"
 			}
-			if ab == 3 || ab == 4 {
-				rs = "R[" + strconv.Itoa(ri) + "]"
-			}
-			s = rs + cs
+			s = part("R", ri, relRow) + part("C", ci, relCol)
 		}
 		if sheet, ok := opt(a, 4); ok {
 			name, err := toText(sheet)
@@ -368,13 +393,13 @@ func init() {
 		out := newArr(x.Cols, x.Rows)
 		for i := 0; i < x.Rows; i++ {
 			for j := 0; j < x.Cols; j++ {
-				out.V[j*x.Rows+i] = blankZero(x.At(i, j))
+				out.V[j*x.Rows+i] = x.At(i, j)
 			}
 		}
 		return arrOf(out)
 	}})
 	reg("SEQUENCE", &fnSpec{min: 1, max: 4, f: func(c *ctx, a []Value) Value {
-		r, err := toNumber(a[0])
+		r, err := numArg(a, 0, 1)
 		if err != nil {
 			return *err
 		}
@@ -410,19 +435,39 @@ func init() {
 		if err != nil {
 			return *err
 		}
-		for i, v := range x.V {
-			x.V[i] = blankZero(v)
-		}
+		// A blank is a value of its own, beside 0 and "" (it shows as 0), and
+		// so is each error, and a number to its last bit. Texts are the same
+		// as = finds them.
 		items, n := slices(x, byCol)
+		maybe := map[string]string{}
 		keyOf := func(vs []Value) string {
-			var b strings.Builder
+			var b, m strings.Builder
 			for _, v := range vs {
-				b.WriteString(strconv.Itoa(int(v.Kind)))
-				t, _ := toText(v)
-				b.WriteString(foldCase(t))
+				b.WriteByte(byte(v.Kind))
+				m.WriteByte(byte(v.Kind))
+				switch v.Kind {
+				case Number:
+					t := strconv.FormatFloat(v.Num+0, 'g', -1, 64)
+					b.WriteString(t)
+					m.WriteString(t)
+				case Text:
+					k, l := textKeys(v.Str)
+					b.WriteString(k)
+					m.WriteString(l)
+				default:
+					t, _ := toText(v)
+					b.WriteString(t + v.Str)
+					m.WriteString(t + v.Str)
+				}
 				b.WriteByte(0)
+				m.WriteByte(0)
 			}
-			return b.String()
+			k := b.String()
+			if was, ok := maybe[m.String()]; ok && was != k {
+				c.fail(unsupported("whether two of its texts are the same depends on the system Excel runs on"))
+			}
+			maybe[m.String()] = k
+			return k
 		}
 		count := map[string]int{}
 		for _, it := range items {
@@ -443,77 +488,88 @@ func init() {
 		}
 		return arrOf(unslices(keep, n, byCol))
 	}})
-	reg("SORT", &fnSpec{min: 1, max: 4, args: []argKind{aArr, aVal, aVal, aVal}, f: func(c *ctx, a []Value) Value {
+	reg("SORT", &fnSpec{min: 1, max: 4, args: []argKind{aArr, aArr, aArr, aVal}, f: func(c *ctx, a []Value) Value {
 		x := c.toArr(a[0])
-		idx, err := numArg(a, 1, 1)
-		if err != nil {
-			return *err
-		}
-		order, err := numArg(a, 2, 1)
-		if err != nil {
-			return *err
-		}
 		byCol, err := boolArg(a, 3, false)
 		if err != nil {
 			return *err
 		}
-		items, n := slices(x, byCol)
-		k := int(idx) - 1
-		if k < 0 || k >= n {
+		// SORT(A1:B8,{2,1},{1,-1}): several keys; one order serves all.
+		list := func(i int) ([]float64, *Value) {
+			v, ok := opt(a, i)
+			if !ok {
+				return []float64{1}, nil
+			}
+			var out []float64
+			for _, y := range c.toArr(v).V {
+				n, err := toNumber(y)
+				if err != nil {
+					return nil, err
+				}
+				out = append(out, math.Floor(n))
+			}
+			return out, nil
+		}
+		idx, err := list(1)
+		if err != nil {
+			return *err
+		}
+		orders, err := list(2)
+		if err != nil {
+			return *err
+		}
+		if len(orders) != 1 && len(orders) != len(idx) {
 			return errv(ErrValue)
 		}
-		sort.SliceStable(items, func(i, j int) bool {
-			r := sortCompare(items[i][k], items[j][k])
-			if order < 0 {
-				return r > 0
+		items, n := slices(x, byCol)
+		var keys []sortKey
+		for i, k := range idx {
+			key := sortKey{order: orders[0]}
+			if len(orders) > 1 {
+				key.order = orders[i]
 			}
-			return r < 0
-		})
-		return arrOf(unslices(items, n, byCol))
-	}})
-	reg("SORTBY", &fnSpec{min: 2, max: -1, args: []argKind{aArr, aArr, aVal}, f: func(c *ctx, a []Value) Value {
-		x := c.toArr(a[0])
-		type key struct {
-			vals  []Value
-			order float64
+			if k < 1 || k > float64(n) {
+				return errv(ErrValue)
+			}
+			for _, it := range items {
+				key.vals = append(key.vals, it[int(k)-1])
+			}
+			keys = append(keys, key)
 		}
-		var keys []key
+		return c.sorted(items, n, byCol, keys)
+	}})
+	reg("SORTBY", &fnSpec{min: 2, max: -1, args: []argKind{aArr, aArr}, f: func(c *ctx, a []Value) Value {
+		x := c.toArr(a[0])
+		// Each key is a column as long as the rows it sorts, or a row that
+		// sorts the columns; any other shape is #VALUE!.
+		rows, cols := shapeOf(a[0])
+		var keys []sortKey
+		byCol := false
 		for i := 1; i < len(a); i += 2 {
-			by := c.toArr(a[i])
-			order := 1.0
-			if i+1 < len(a) {
-				o, err := toNumber(c.scalar(a[i+1]))
+			if a[i].Kind == Error {
+				return a[i]
+			}
+			r, cc := shapeOf(a[i])
+			across := r == 1 && cc == cols && !(cc == 1 && r == rows)
+			if !across && (cc != 1 || r != rows) || i > 1 && across != byCol {
+				return errv(ErrValue)
+			}
+			byCol = across
+			key := sortKey{vals: c.toArr(a[i]).V, order: 1}
+			if o, ok := opt(a, i+1); ok {
+				if isMulti(o) {
+					return unsupported("SORTBY with several orders for one key is not supported by the sheets calculator")
+				}
+				n, err := toNumber(c.scalar(o))
 				if err != nil {
 					return *err
 				}
-				order = o
+				key.order = math.Floor(n)
 			}
-			keys = append(keys, key{by.V, order})
+			keys = append(keys, key)
 		}
-		rows := make([]int, x.Rows)
-		for i := range rows {
-			rows[i] = i
-		}
-		sort.SliceStable(rows, func(p, q int) bool {
-			for _, k := range keys {
-				if rows[p] >= len(k.vals) || rows[q] >= len(k.vals) {
-					continue
-				}
-				r := sortCompare(k.vals[rows[p]], k.vals[rows[q]])
-				if r != 0 {
-					if k.order < 0 {
-						return r > 0
-					}
-					return r < 0
-				}
-			}
-			return false
-		})
-		out := newArr(x.Rows, x.Cols)
-		for i, r := range rows {
-			copy(out.V[i*x.Cols:(i+1)*x.Cols], x.V[r*x.Cols:(r+1)*x.Cols])
-		}
-		return arrOf(out)
+		items, n := slices(x, byCol)
+		return c.sorted(items, n, byCol, keys)
 	}})
 	reg("FILTER", &fnSpec{min: 2, max: 3, args: []argKind{aArr, aArr, aVal}, f: func(c *ctx, a []Value) Value {
 		if a[0].Kind == Error {
@@ -664,6 +720,10 @@ func init() {
 			if err != nil {
 				return *err
 			}
+			// Its flags are 0 to 3: TOCOL(B3:D5,4) is #VALUE!.
+			if ignore = math.Floor(ignore); ignore < 0 || ignore > 3 {
+				return errv(ErrValue)
+			}
 			var vals []Value
 			add := func(v Value) {
 				switch {
@@ -682,6 +742,9 @@ func init() {
 				for _, v := range x.V {
 					add(v)
 				}
+			}
+			if len(vals) == 0 {
+				return errv(ErrCalc)
 			}
 			var out *Arr
 			if col {
@@ -754,35 +817,104 @@ func unslices(items [][]Value, n int, byCol bool) *Arr {
 	return out
 }
 
-// sortCompare orders values as SORT does: numbers, text, logical values,
-// errors, then blanks last.
-func sortCompare(a, b Value) int {
-	a, b = blankZero(a), blankZero(b)
-	ra, rb := sortRank(a), sortRank(b)
-	if ra != rb {
-		if ra < rb {
-			return -1
-		}
-		return 1
+// shapeOf is how many rows and columns a value has, a whole column all of
+// its sheet's.
+func shapeOf(v Value) (rows, cols int) {
+	switch v.Kind {
+	case Array:
+		return v.Arr.Rows, v.Arr.Cols
+	case Ref:
+		return v.Ref.Areas[0].Rows(), v.Ref.Areas[0].Cols()
 	}
-	if a.Kind == Empty || a.Kind == Error {
-		return 0
-	}
-	return compare(a, b)
+	return 1, 1
 }
 
-func sortRank(v Value) int {
-	switch v.Kind {
-	case Number:
-		return 0
-	case Text:
-		return 1
-	case Bool:
-		return 2
-	case Error:
-		return 3
+// sortKey is one key of a sort: its value for each item, and 1 or -1.
+type sortKey struct {
+	vals  []Value
+	order float64
+}
+
+// sorted sorts the rows, or columns, of an array by its keys. A blank comes
+// last whichever the order: SORT(B1:B8,1,-1) ends with it.
+func (c *ctx) sorted(items [][]Value, n int, byCol bool, keys []sortKey) Value {
+	for _, k := range keys {
+		if k.order != 1 && k.order != -1 {
+			return errv(ErrValue) // SORT(A1:A8,1,0), SORT(A1:A8,1,2)
+		}
 	}
-	return 4
+	cmp := func(p, q int) (int, *sortKey) {
+		for i := range keys {
+			k := &keys[i]
+			if p >= len(k.vals) || q >= len(k.vals) {
+				continue
+			}
+			if r, _ := sortCompare(k.vals[p], k.vals[q], k.order < 0); r != 0 {
+				return r, k
+			}
+		}
+		return 0, nil
+	}
+	order := make([]int, len(items))
+	for i := range order {
+		order[i] = i
+	}
+	sort.SliceStable(order, func(i, j int) bool {
+		r, _ := cmp(order[i], order[j])
+		return r < 0
+	})
+	// Where the systems order texts apart, some two that ended up side by
+	// side stand the other way round in one of them. So these alone say
+	// whether the order is known: {"co-op","apple","well-known"} is.
+	for i := 1; i < len(order); i++ {
+		p, q := order[i-1], order[i]
+		for j := range keys {
+			k := &keys[j]
+			if p >= len(k.vals) || q >= len(k.vals) {
+				break
+			}
+			r, sure := sortCompare(k.vals[p], k.vals[q], k.order < 0)
+			if sure != certain {
+				return c.fail(languageOrder(k.vals[p].Str, k.vals[q].Str))
+			}
+			if r != 0 {
+				break
+			}
+		}
+	}
+	out := make([][]Value, len(items))
+	for i, k := range order {
+		out[i] = items[k]
+	}
+	return arrOf(unslices(out, n, byCol))
+}
+
+// sortCompare orders values as SORT does: numbers (to the last bit), text,
+// logical values, errors by their number (#NULL!, #DIV/0!, #VALUE!, #REF!,
+// #NAME?, #NUM!, #N/A), all of that turned around when down, then blanks.
+func sortCompare(a, b Value, down bool) (r int, sure certainty) {
+	if a.Kind == Empty || b.Kind == Empty {
+		return sign(int(b2f(a.Kind == Empty)) - int(b2f(b.Kind == Empty))), certain
+	}
+	ra, rb := typeRank(a.Kind), typeRank(b.Kind)
+	switch {
+	case ra != rb:
+		r = sign(ra - rb)
+	case a.Kind == Error:
+		r = sign(stdslices.Index(errorCodes, a.Str) - stdslices.Index(errorCodes, b.Str))
+	case a.Kind == Number:
+		if a.Num < b.Num {
+			r = -1
+		} else if a.Num > b.Num {
+			r = 1
+		}
+	default:
+		r, sure = compare(a, b)
+	}
+	if down {
+		r = -r
+	}
+	return r, sure
 }
 
 // indexFn is INDEX(array, row, col, area): a reference into a reference,
@@ -832,6 +964,11 @@ func indexFn(c *ctx, a []Value) Value {
 		}
 		ar := v.Ref.Areas[areaN-1]
 		rows, cols := ar.Rows(), ar.Cols()
+		// INDEX(A1:B8,3), one number for a range of rows and columns, is
+		// #REF!; INDEX(A1:B8,3,) is the row, and so is INDEX({1,2;3,4},2).
+		if len(a) == 2 && rows > 1 && cols > 1 {
+			return errv(ErrRef)
+		}
 		// One index into a single row or column runs along it.
 		if hasRow && !hasCol && rows == 1 && cols > 1 {
 			r, col = 1, r
@@ -882,17 +1019,56 @@ func indexFn(c *ctx, a []Value) Value {
 	return arrOf(x)
 }
 
-// xfind is XLOOKUP's and XMATCH's search: mode 0 exact, -1 exact or next
-// smaller, 1 exact or next larger, 2 wildcards; search 1 from the first,
-// -1 from the last, 2 and -2 binary.
-func xfind(vals []Value, x Value, mode, search int) int {
+// xfind is XLOOKUP's and XMATCH's search, its two modes the arguments from
+// at: 0 exact, -1 exact or next smaller, 1 exact or next larger, 2 wildcards,
+// 3 a regular expression; then 1 from the first, -1 from the last, 2 and -2
+// binary. Any other is #VALUE!, and so are wildcards searched binary. It
+// gives -1 for none.
+//
+// Unlike MATCH it finds text as = does (ß is ss), and a blank is a value that
+// matches a blank alone: XMATCH(D1,B1:B8) with D1 blank passes over a 0. The
+// next smaller or larger is in SORT's order, across types, a blank last:
+// XMATCH("a",{1,2,TRUE},-1) is 2.
+func (c *ctx) xfind(vals []Value, x Value, a []Value, at int) (int, *Value) {
+	m, err := numArg(a, at, 0)
+	if err != nil {
+		return 0, err
+	}
+	s, err := numArg(a, at+1, 1)
+	if err != nil {
+		return 0, err
+	}
+	mode, search := int(math.Floor(m)), int(math.Floor(s))
+	if mode < -1 || mode > 3 || search < -2 || search > 2 || search == 0 || mode >= 2 && (search == 2 || search == -2) {
+		e := errv(ErrValue)
+		return 0, &e
+	}
+	if mode == 3 && x.Kind == Text {
+		e := unsupported("it looks for a regular expression, which the sheets calculator cannot")
+		return 0, &e
+	}
+	eq := func(v Value) bool {
+		switch {
+		case x.Kind == Empty || v.Kind == Empty:
+			return x.Kind == v.Kind
+		case x.Kind != Text || v.Kind != Text:
+			return lookupEq(x, v, false)
+		case mode == 2:
+			return lookupEq(x, v, true)
+		}
+		r, sure := compareText(x.Str, v.Str)
+		if sure == uncertain {
+			c.fail(languageOrder(x.Str, v.Str))
+		}
+		return r == 0
+	}
 	if search == 2 || search == -2 {
-		if mode == 0 || mode == 2 {
-			i := approxIndex(vals, x, search == -2)
-			if i >= 0 && lookupEq(x, vals[i], false) {
-				return i
+		if mode == 0 {
+			i := c.approxIndex(vals, x, search == -2)
+			if i >= 0 && eq(vals[i]) {
+				return i, nil
 			}
-			return -1
+			return -1, nil
 		}
 	}
 	order := make([]int, len(vals))
@@ -900,31 +1076,30 @@ func xfind(vals []Value, x Value, mode, search int) int {
 		order[i] = i
 	}
 	if search == -1 {
-		for i, j := 0, len(order)-1; i < j; i, j = i+1, j-1 {
-			order[i], order[j] = order[j], order[i]
-		}
+		stdslices.Reverse(order)
 	}
 	for _, i := range order {
-		if lookupEq(x, vals[i], mode == 2) {
-			return i
+		if eq(vals[i]) {
+			return i, nil
 		}
 	}
-	if mode == -1 || mode == 1 {
-		best := -1
-		for _, i := range order {
-			v := vals[i]
-			if v.Kind != x.Kind || v.Kind == Empty {
-				continue
-			}
-			r := compare(v, x)
-			if mode == -1 && r < 0 && (best < 0 || compare(v, vals[best]) > 0) ||
-				mode == 1 && r > 0 && (best < 0 || compare(v, vals[best]) < 0) {
-				best = i
-			}
-		}
-		return best
+	if mode != -1 && mode != 1 {
+		return -1, nil
 	}
-	return -1
+	best := -1
+	before := func(p, q Value) bool { // p comes before q in the direction looked in
+		r, sure := sortCompare(p, q, false)
+		if sure != certain {
+			c.fail(languageOrder(p.Str, q.Str))
+		}
+		return mode == -1 && r < 0 || mode == 1 && r > 0
+	}
+	for _, i := range order {
+		if v := vals[i]; v.Kind != Error && before(v, x) && (best < 0 || before(vals[best], v)) {
+			best = i
+		}
+	}
+	return best, nil
 }
 
 func xlookup(c *ctx, a []Value) Value {
@@ -942,22 +1117,24 @@ func xlookup(c *ctx, a []Value) Value {
 	if look.Rows != 1 && look.Cols != 1 {
 		return errv(ErrValue)
 	}
-	mode, err := numArg(a, 4, 0)
-	if err != nil {
-		return *err
+	// The two must be as long as each other: XLOOKUP(20,G1:G8,A1:A7) is
+	// #VALUE!, found or not.
+	rows, cols := shapeOf(a[1])
+	retRows, retCols := shapeOf(a[2])
+	vertical := cols == 1 && rows == retRows
+	if !vertical && (rows != 1 || cols != retCols) {
+		return errv(ErrValue)
 	}
-	search, err := numArg(a, 5, 1)
-	if err != nil {
-		return *err
+	i, bad := c.xfind(look.V, x, a, 4)
+	if bad != nil {
+		return *bad
 	}
-	i := xfind(look.V, x, int(mode), int(search))
 	if i < 0 {
 		if v, ok := opt(a, 3); ok {
 			return v
 		}
 		return errv(ErrNA)
 	}
-	vertical := look.Cols == 1 && look.Rows > 1 || look.Rows == 1 && look.Cols == 1
 	ret := a[2]
 	if ret.Kind == Ref && len(ret.Ref.Areas) == 1 {
 		ar := ret.Ref.Areas[0]
@@ -1003,7 +1180,9 @@ func xlookup(c *ctx, a []Value) Value {
 // indirect reads text as a reference: A1 style (Sheet!A1:B2, A:A, 1:1) or
 // R1C1, or a defined name.
 func (c *ctx) indirect(text string, a1 bool) Value {
-	if text == "" {
+	// Spaces may follow and not lead: INDIRECT("A6 ") reads, INDIRECT(" A6")
+	// is #REF!.
+	if text == "" || text[0] == ' ' {
 		return errv(ErrRef)
 	}
 	if !a1 {
@@ -1034,49 +1213,144 @@ func (c *ctx) indirect(text string, a1 bool) Value {
 	return v
 }
 
+// r1c1 reads text as a reference written R1C1: R6C1, R[-1]C, a whole row or
+// column (C7, R1:R2), or a name.
 func (c *ctx) r1c1(text string) Value {
-	sheet := c.sheet
+	text = strings.TrimRight(text, " ")
+	sheet, ref := c.sheet, text
 	if i := strings.LastIndexByte(text, '!'); i >= 0 {
-		sheet = strings.Trim(text[:i], "'")
-		text = text[i+1:]
+		sheet, ref = text[:i], text[i+1:]
+		if strings.HasPrefix(sheet, "'") {
+			sheet = strings.ReplaceAll(strings.Trim(sheet, "'"), "''", "'")
+		}
 	}
-	parse := func(s string) (int, int, bool) {
+	// part reads the number after R or C: none is the formula's own.
+	part := func(s string, base, limit int) (n int, rest string, ok bool) {
+		if strings.HasPrefix(s, "[") {
+			in, rest, closed := strings.Cut(s[1:], "]")
+			n, err := strconv.Atoi(in)
+			return base + n, rest, closed && err == nil && base+n >= 1 && base+n <= limit
+		}
+		k := 0
+		for k < len(s) && s[k] >= '0' && s[k] <= '9' {
+			k++
+		}
+		if k == 0 {
+			return base, s, true
+		}
+		n, err := strconv.Atoi(s[:k])
+		return n, s[k:], err == nil && n >= 1 && n <= limit
+	}
+	parse := func(s string) (Area, bool) {
+		a := Area{1, 1, grid.MaxRows, grid.MaxCols}
 		s = strings.ToUpper(s)
-		if !strings.HasPrefix(s, "R") {
-			return 0, 0, false
+		if s == "" {
+			return a, false
 		}
-		k := strings.IndexByte(s, 'C')
-		if k < 0 {
-			return 0, 0, false
-		}
-		rel := func(part string, base int) (int, bool) {
-			if part == "" {
-				return base, true
+		ok := true
+		if s[0] == 'R' {
+			if a.R1, s, ok = part(s[1:], c.row, grid.MaxRows); !ok {
+				return a, false
 			}
-			if strings.HasPrefix(part, "[") && strings.HasSuffix(part, "]") {
-				n, err := strconv.Atoi(part[1 : len(part)-1])
-				return base + n, err == nil
-			}
-			n, err := strconv.Atoi(part)
-			return n, err == nil
+			a.R2 = a.R1
 		}
-		r, ok1 := rel(s[1:k], c.row)
-		col, ok2 := rel(s[k+1:], c.col)
-		return r, col, ok1 && ok2
+		if s != "" && s[0] == 'C' {
+			if a.C1, s, ok = part(s[1:], c.col, grid.MaxCols); !ok {
+				return a, false
+			}
+			a.C2 = a.C1
+		}
+		return a, s == "" && a != Area{1, 1, grid.MaxRows, grid.MaxCols}
 	}
-	parts := strings.Split(text, ":")
-	r1, c1, ok := parse(parts[0])
+	from, to, two := strings.Cut(ref, ":")
+	a, ok := parse(from)
+	b := a
+	if ok && two {
+		b, ok = parse(to)
+	}
 	if !ok {
-		return errv(ErrRef)
-	}
-	r2, c2 := r1, c1
-	if len(parts) == 2 {
-		if r2, c2, ok = parse(parts[1]); !ok {
-			return errv(ErrRef)
+		if ref == text { // a name
+			if v := c.name(&node{kind: nName, str: text}); v.Kind == Ref {
+				return v
+			}
 		}
+		return errv(ErrRef)
 	}
 	if _, _, ok := c.e.book.Extent(sheet); !ok {
 		return errv(ErrRef)
 	}
-	return Value{Kind: Ref, Ref: &RefV{Sheet: sheet, Areas: []Area{norm(Area{r1, c1, r2, c2})}}}
+	return Value{Kind: Ref, Ref: &RefV{Sheet: sheet, Areas: []Area{{min(a.R1, b.R1), min(a.C1, b.C1), max(a.R2, b.R2), max(a.C2, b.C2)}}}}
+}
+
+// offset is OFFSET, its arguments single values.
+func offset(a []Value) Value {
+	if a[0].Kind == Error {
+		return a[0]
+	}
+	if a[0].Kind != Ref {
+		return errv(ErrValue)
+	}
+	base := a[0].Ref.Areas[0]
+	var n [4]float64
+	for i, def := range []float64{0, 0, float64(base.Rows()), float64(base.Cols())} {
+		x, err := numArg(a, i+1, def)
+		if err != nil {
+			return *err
+		}
+		n[i] = x
+	}
+	dr, dc, h, w := int(n[0]), int(n[1]), int(n[2]), int(n[3])
+	if h == 0 || w == 0 {
+		return errv(ErrRef)
+	}
+	r1, c1 := base.R1+dr, base.C1+dc
+	r2, c2 := r1+h-1, c1+w-1
+	if h < 0 {
+		r1, r2 = r1+h+1, r1
+	}
+	if w < 0 {
+		c1, c2 = c1+w+1, c1
+	}
+	if r1 < 1 || c1 < 1 || r2 > grid.MaxRows || c2 > grid.MaxCols {
+		return errv(ErrRef)
+	}
+	return Value{Kind: Ref, Ref: &RefV{Sheet: a[0].Ref.Sheet, Areas: []Area{{r1, c1, r2, c2}}}}
+}
+
+// offsets is an OFFSET whose offsets are arrays, given straight to a function
+// that takes references: an array of references, one for each, which the
+// function then takes one by one (SUBTOTAL(9,OFFSET(A1,{0,1,2},)) gives three
+// results). Anything else is OFFSET's usual result.
+func (c *ctx) offsets(n *node) Value {
+	s := fns["OFFSET"]
+	if len(n.args) < s.min || len(n.args) > s.max {
+		return errv(ErrValue)
+	}
+	args := make([]Value, len(n.args))
+	rows, cols, several := 1, 1, false
+	for i, a := range n.args {
+		args[i] = c.eval(a)
+		if i > 0 && c.lifts(args[i]) {
+			args[i] = arrOf(c.toArr(args[i]))
+			rows, cols, several = max(rows, args[i].Arr.Rows), max(cols, args[i].Arr.Cols), true
+		}
+	}
+	if !several {
+		return s.f(c, args)
+	}
+	out := newArr(rows, cols)
+	for k := range out.V {
+		one := make([]Value, len(args))
+		for i, v := range args {
+			switch {
+			case i > 0 && v.Kind == Array:
+				v = pick(v.Arr, k/cols, k%cols)
+			case i > 0 && !isMissing(v):
+				v = c.scalar(v)
+			}
+			one[i] = v
+		}
+		out.V[k] = offset(one)
+	}
+	return arrOf(out)
 }

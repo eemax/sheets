@@ -30,6 +30,8 @@ type fnSpec struct {
 	f        func(c *ctx, a []Value) Value
 	lazy     func(c *ctx, a []*node) Value // gets the argument nodes instead
 	noLift   bool                          // takes arrays in aVal places itself
+	rules    argRules                      // how Excel reads its arguments, where that is not the usual (see rules.go)
+	packed   uint8                         // toolpak: the arguments it is strict about, a bit each
 }
 
 func (s *fnSpec) kind(i int) argKind {
@@ -77,13 +79,39 @@ func (c *ctx) call(n *node) Value {
 	vals := make([]Value, len(n.args))
 	lift := false
 	for i, a := range n.args {
+		if a.kind == nMissing {
+			v, given := s.omitted(i)
+			if !given {
+				return errv(ErrNA)
+			}
+			vals[i] = v
+			continue
+		}
+		if s.rules&offsets != 0 && a.kind == nCall && a.str == "OFFSET" {
+			if v := c.offsets(a); v.Kind == Array {
+				vals[i], lift = v, true
+				continue
+			}
+		}
 		switch s.kind(i) {
 		case aArr:
+			if s.rules&crossesPlain != 0 && !c.array {
+				vals[i] = c.child(false).eval(a)
+				if vals[i].Kind == Ref {
+					vals[i] = c.child(false).scalar(vals[i])
+				}
+				continue
+			}
 			vals[i] = c.child(true).eval(a)
 		case aRef:
 			vals[i] = c.eval(a)
 		default:
 			v := c.eval(a)
+			if s.packed&(1<<i) != 0 && v.Kind == Ref {
+				if isMulti(v) {
+					return errv(ErrValue) // =EDATE(A1:A4,1): see toolpak
+				}
+			}
 			if !s.noLift && c.lifts(v) {
 				lift = true
 				vals[i] = v
@@ -96,11 +124,14 @@ func (c *ctx) call(n *node) Value {
 		if v.Kind == Error && (v.Str == ErrUnsupported || v.Str == ErrCycle) {
 			return c.fail(v)
 		}
+		if v.Kind == Error && s.rules&errorsWhole != 0 {
+			return v
+		}
 	}
 	if lift {
 		return c.liftCall(s, n, vals)
 	}
-	return c.known(s.f(c, vals))
+	return c.known(s.apply(c, vals))
 }
 
 // known passes a function's result on, noting it when it is unknown.
@@ -117,7 +148,7 @@ func (c *ctx) liftCall(s *fnSpec, n *node, vals []Value) Value {
 	arrs := make([]*Arr, len(vals))
 	rows, cols := 1, 1
 	for i, v := range vals {
-		if s.kind(i) == aVal && c.lifts(v) {
+		if s.kind(i) == aVal && c.lifts(v) || v.Kind == Array && s.rules&offsets != 0 && refs(v.Arr) {
 			arrs[i] = c.toArr(v)
 			rows, cols = max(rows, arrs[i].Rows), max(cols, arrs[i].Cols)
 		}
@@ -133,7 +164,7 @@ func (c *ctx) liftCall(s *fnSpec, n *node, vals []Value) Value {
 					args[k] = v
 				}
 			}
-			out.V[i*cols+j] = c.known(s.f(c, args))
+			out.V[i*cols+j] = c.known(s.apply(c, args))
 		}
 	}
 	return arrOf(out)
@@ -251,8 +282,19 @@ func init() {
 			return errv(ErrValue)
 		}
 		ar := a[0].Ref.Areas[0]
-		_, f := c.e.book.Cell(a[0].Ref.Sheet, ar.R1, ar.C1)
-		return boolean(f != "")
+		has := func(r, col int) Value {
+			_, f := c.e.book.Cell(a[0].Ref.Sheet, r, col)
+			return boolean(f != "")
+		}
+		if c.arr && len(a[0].Ref.Areas) == 1 && isMulti(a[0]) {
+			ar = c.bounded(a[0].Ref.Sheet, ar)
+			out := newArr(max(ar.Rows(), 0), max(ar.Cols(), 0))
+			for i := range out.V {
+				out.V[i] = has(ar.R1+i/out.Cols, ar.C1+i%out.Cols)
+			}
+			return arrOf(out)
+		}
+		return has(ar.R1, ar.C1)
 	}})
 	reg("ERROR.TYPE", &fnSpec{min: 1, max: 1, f: func(c *ctx, a []Value) Value {
 		if a[0].Kind != Error {
@@ -268,30 +310,49 @@ func init() {
 		}
 		return errv(ErrNA)
 	}})
-	reg("N", &fnSpec{min: 1, max: 1, f: func(c *ctx, a []Value) Value {
-		switch v := a[0]; v.Kind {
+	// N and T of a range take its first cell, in a formula of any kind:
+	// N(B1:B8) is N(B1). An array they go through.
+	first := func(f func(v Value) Value) *fnSpec {
+		return &fnSpec{min: 1, max: 1, args: []argKind{aRef}, f: func(c *ctx, a []Value) Value {
+			v := a[0]
+			switch v.Kind {
+			case Ref:
+				ar := v.Ref.Areas[0]
+				return f(c.cell(v.Ref.Sheet, ar.R1, ar.C1))
+			case Array:
+				out := newArr(v.Arr.Rows, v.Arr.Cols)
+				for i, x := range v.Arr.V {
+					out.V[i] = f(x)
+				}
+				return arrOf(out)
+			}
+			return f(v)
+		}}
+	}
+	reg("N", first(func(v Value) Value {
+		switch v.Kind {
 		case Number, Error:
 			return v
 		case Bool:
-			if v.Bool {
-				return num(1)
-			}
+			return num(b2f(v.Bool))
 		}
 		return num(0)
-	}})
-	reg("T", &fnSpec{min: 1, max: 1, f: func(c *ctx, a []Value) Value {
-		switch v := a[0]; v.Kind {
+	}))
+	reg("T", first(func(v Value) Value {
+		switch v.Kind {
 		case Text, Error:
 			return v
 		}
 		return str("")
-	}})
+	}))
+	// TYPE of a range is 64 in an array formula. In a plain one the range
+	// is the cell beside the formula, or #VALUE!, whose type is 16.
 	reg("TYPE", &fnSpec{min: 1, max: 1, noLift: true, args: []argKind{aRef}, f: func(c *ctx, a []Value) Value {
 		v := a[0]
-		if isMulti(v) {
+		if c.lifts(v) && (v.Kind == Array || len(v.Ref.Areas) == 1) {
 			return num(64)
 		}
-		v = c.scalar(v)
+		v = c.child(false).scalar(v)
 		switch v.Kind {
 		case Text:
 			return num(2)
@@ -454,7 +515,7 @@ func lazyIf(c *ctx, a []*node) Value {
 						r = pick(fa, i, j)
 					}
 				}
-				out.V[i*cols+j] = r
+				out.V[i*cols+j] = blankZero(r) // =IF({1;0},D1:D2)&"|" is "0|" for a blank
 			}
 		}
 		return arrOf(out)
@@ -479,9 +540,17 @@ func lazyIf(c *ctx, a []*node) Value {
 	return c.branch(a[2])
 }
 
-// branch evaluates an argument that a function returns as is: left out,
-// it is 0 (IF(A1,,1)).
+// branch evaluates an argument that a function returns as is. One left out
+// is a blank (IF(TRUE,,1)&"|" is "|", and it shows as 0), but in IFS and
+// SWITCH it is 0 (IFS(TRUE,)&"|" is "0|"): see branchZero.
 func (c *ctx) branch(n *node) Value {
+	if n.kind == nMissing {
+		return Value{}
+	}
+	return c.eval(n)
+}
+
+func (c *ctx) branchZero(n *node) Value {
 	if n.kind == nMissing {
 		return num(0)
 	}
@@ -494,18 +563,16 @@ func lazyIfError(c *ctx, a []*node, onlyNA bool) Value {
 		return x.Kind == Error && x.Str != ErrUnsupported && x.Str != ErrCycle && (!onlyNA || x.Str == ErrNA)
 	}
 	if c.lifts(v) {
-		va := c.toArr(v)
-		var alt *Arr
-		out := newArr(va.Rows, va.Cols)
-		for i, x := range va.V {
+		// Both spread: IFERROR(C1:C3,{1,2}) has two columns.
+		va, alt := c.toArr(v), c.toArr(c.branch(a[1]))
+		rows, cols := max(va.Rows, alt.Rows), max(va.Cols, alt.Cols)
+		out := newArr(rows, cols)
+		for i := range out.V {
+			x := pick(va, i/cols, i%cols)
 			if catches(x) {
-				if alt == nil {
-					alt = c.toArr(c.branch(a[1]))
-				}
-				out.V[i] = pick(alt, i/va.Cols, i%va.Cols)
-			} else {
-				out.V[i] = x
+				x = pick(alt, i/cols, i%cols)
 			}
+			out.V[i] = blankZero(x)
 		}
 		return arrOf(out)
 	}
@@ -513,10 +580,7 @@ func lazyIfError(c *ctx, a []*node, onlyNA bool) Value {
 	if catches(s) {
 		return c.branch(a[1])
 	}
-	if s.Kind == Empty {
-		return num(0)
-	}
-	return s
+	return s // a blank stays one: IFERROR(D1,"none")&"|" is "|"
 }
 
 func lazyIfs(c *ctx, a []*node) Value {
@@ -539,7 +603,7 @@ func lazyIfs(c *ctx, a []*node) Value {
 			return *err
 		}
 		if b {
-			return c.branch(a[i+1])
+			return c.branchZero(a[i+1])
 		}
 	}
 	return errv(ErrNA)
@@ -552,7 +616,7 @@ func ifsArray(c *ctx, a []*node) Value {
 	rows, cols := 1, 1
 	for k := range conds {
 		conds[k] = c.toArr(c.eval(a[2*k]))
-		vals[k] = c.toArr(c.branch(a[2*k+1]))
+		vals[k] = c.toArr(c.branchZero(a[2*k+1]))
 		for _, x := range []*Arr{conds[k], vals[k]} {
 			rows, cols = max(rows, x.Rows), max(cols, x.Cols)
 		}
@@ -586,24 +650,25 @@ func ifsArray(c *ctx, a []*node) Value {
 func lazyChoose(c *ctx, a []*node) Value {
 	iv := c.eval(a[0])
 	if c.lifts(iv) {
+		// Every choice spreads with the index: CHOOSE({1,2},A1:A3,G1:G3)
+		// is the two columns side by side.
 		ia := c.toArr(iv)
-		out := newArr(ia.Rows, ia.Cols)
-		cache := map[int]*Arr{}
-		for k, x := range ia.V {
-			n, err := toNumber(x)
+		rows, cols := ia.Rows, ia.Cols
+		choices := make([]*Arr, len(a))
+		for i := range a[1:] {
+			choices[i+1] = c.toArr(c.branch(a[i+1]))
+			rows, cols = max(rows, choices[i+1].Rows), max(cols, choices[i+1].Cols)
+		}
+		out := newArr(rows, cols)
+		for k := range out.V {
+			n, err := toNumber(pick(ia, k/cols, k%cols))
 			if err != nil {
 				out.V[k] = *err
-				continue
-			}
-			i := int(n)
-			if i < 1 || i >= len(a) {
+			} else if i := int(n); i < 1 || i >= len(a) {
 				out.V[k] = errv(ErrValue)
-				continue
+			} else {
+				out.V[k] = pick(choices[i], k/cols, k%cols)
 			}
-			if cache[i] == nil {
-				cache[i] = c.toArr(c.branch(a[i]))
-			}
-			out.V[k] = pick(cache[i], k/ia.Cols, k%ia.Cols)
 		}
 		return arrOf(out)
 	}
@@ -637,13 +702,16 @@ func lazySwitch(c *ctx, a []*node) Value {
 		if v.Kind == Error {
 			return v
 		}
-		if compare(x, v) == 0 {
-			return c.branch(rest[1])
+		switch r, sure := compare(x, v); {
+		case sure == uncertain:
+			return c.fail(languageOrder(x.Str, v.Str))
+		case r == 0:
+			return c.branchZero(rest[1])
 		}
 		rest = rest[2:]
 	}
 	if len(rest) == 1 {
-		return c.branch(rest[0])
+		return c.branchZero(rest[0])
 	}
 	return errv(ErrNA)
 }
@@ -658,11 +726,11 @@ func switchArray(c *ctx, a []*node, xv Value) Value {
 	rest := a[1:]
 	for len(rest) >= 2 {
 		cases = append(cases, c.toArr(c.eval(rest[0])))
-		results = append(results, c.toArr(c.branch(rest[1])))
+		results = append(results, c.toArr(c.branchZero(rest[1])))
 		rest = rest[2:]
 	}
 	if len(rest) == 1 {
-		other = c.toArr(c.branch(rest[0]))
+		other = c.toArr(c.branchZero(rest[0]))
 		rows, cols = max(rows, other.Rows), max(cols, other.Cols)
 	}
 	for k := range cases {
@@ -685,7 +753,11 @@ func switchArray(c *ctx, a []*node, xv Value) Value {
 						r, matched = v, true
 						break
 					}
-					if compare(x, v) == 0 {
+					same, sure := compare(x, v)
+					if sure == uncertain {
+						c.fail(languageOrder(x.Str, v.Str))
+					}
+					if same == 0 {
 						r, matched = pick(results[k], i, j), true
 						break
 					}
@@ -743,10 +815,11 @@ func logic(c *ctx, a []Value, op string) Value {
 				if fromRef {
 					return true
 				}
+				// AND("x",TRUE) is TRUE: a text that says neither is
+				// passed over, given directly too.
 				t, err := toBool(x)
 				if err != nil {
-					bad = err
-					return false
+					return true
 				}
 				b = t
 			default:
