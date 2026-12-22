@@ -12,6 +12,7 @@ import random
 
 ROUNDS = {"new": 10, "old": 3}  # runs per arm and task
 FIRM = 0.8                      # the share of resamples that must agree with the verdict
+GAP_TASKS = 2                   # new tasks with one item sheets has no command for (solutions/sheets-gaps.json)
 FLOOR = 10                      # defects the best Python arm needs before a pass can be firm
 # Wave 2's defects per run (results/wave2-claims.md): tasks 19 and 20, three runs each.
 WAVE2 = {"sheets": [1, 1, 1, 1, 0, 1], "python": [2, 1, 0, 0, 6, 2], "skill-lo": [0, 0, 0, 4, 3, 0]}
@@ -118,6 +119,31 @@ def tables():
     for scale in (0.1, 0.25, 0.5, 1, 2):
         eq, quarter = run(1.0, n, k, scale), run(0.25, n, k, scale)
         print(f"| {scale} | {mean['skill-lo'] * scale * n:.0f} | {pct(eq[3])} | {pct(eq[0])} | {pct(eq[4]) if eq[3] < 0.995 else 'n/a'} | {pct(quarter[0])} |")
+    def with_gaps(ratio, share, scale, trials=2000, boot=300):
+        """The same, when an item of GAP_TASKS tasks fails in SHARE of
+        sheets' runs, beside its other defects (as uneven as the Python
+        arms'). Resampled within each task, as the report does."""
+        m = ROUNDS["new"]
+        S = draw(mean["skill-lo"] * scale * ratio, k, (trials, n))
+        S[:, :GAP_TASKS * m] += rng.random((trials, GAP_TASKS * m)) < share
+        P, Q = draw(mean["python"] * scale, k, (trials, n)), draw(mean["skill-lo"] * scale, k, (trials, n))
+        s, p, q = S.sum(1), P.sum(1), Q.sum(1)
+        said, enough = 2 * s <= np.minimum(p, q), np.minimum(p, q) >= FLOOR
+        W = [np.concatenate([rng.multinomial(m, [1 / m] * m, boot) for _ in range(3)], axis=1).astype(float) for _ in range(3)]
+        s, p, q = (np.einsum("ij,kj->ik", x.astype(float), w) for x, w in zip((S, P, Q), W))
+        again = (2 * s <= np.minimum(p, q)).mean(1)
+        firm = np.where(said, again, 1 - again) >= FIRM
+        return said.mean(), (said & firm & enough).mean(), (~said & firm).mean()
+
+    print(f"\nWith the known gaps counted in: {GAP_TASKS} items sheets has no command for, each failing in some share of its {ROUNDS['new']} runs "
+          f"(at {n} runs per arm; passes / firm passes / firm fails):\n")
+    shares = (0, 0.25, 0.5, 1)
+    print("| defects per run, against wave 2's | other defects, against the best Python arm's | " + " | ".join(f"gaps fail {pct(x)} ({GAP_TASKS * ROUNDS['new'] * x:.0f} defects)" for x in shares)
+          + " |\n|---|---|" + "---|" * len(shares))
+    for scale in (1, 2):
+        for ratio in (0, 0.1, 0.25, 0.5):
+            print(f"| {scale} | {ratio:.2f} | " + " | ".join(" / ".join(map(pct, with_gaps(ratio, x, scale))) for x in shares) + " |")
+
     per = {a: c / 6 for a, c in WAVE2_COST.items()}
     old, new = 2 * ROUNDS["old"], n
     print(f"\nAgents: {3 * new} on the new tasks, {3 * old} on the old, {3 * (new + old)} in all. At wave 2's API-equivalent cost per run "

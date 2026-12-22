@@ -71,7 +71,8 @@ same cost, and when it fails, does not say it succeeded.
 
   The list is kept in each task's `solutions/sheets-gaps.json`. It says what
   the commands lack; an agent may still get there by editing the file itself,
-  as wave 2's did, or fail items that sheets can do.
+  as wave 2's did, or fail items that sheets can do. What these two items do
+  to the chance of a pass is worked out under "What the known gaps do".
 
 ## Counts
 
@@ -91,6 +92,14 @@ As in wave 2:
   counted by `run.claim`'s rule and again by reading every failed run's
   answer, both reported. They are not part of the bar.
 
+**Replies a person reads.** Six items, two in each new task, judge what a
+reply says, by patterns, and some right wordings slip through them. When a
+failed reply names every figure, date or line asked for, the grader marks it
+"needs reading". `replies.json` lists those without the arm, and someone
+judges each by its task's `readings.md`: right, and the item passes, or wrong,
+and it is a defect. There is no verdict until each is settled. The report says
+how many were settled each way.
+
 New, beside the rate and not in the rule:
 
 - **Per item:** how many runs of each arm failed each item.
@@ -99,6 +108,8 @@ New, beside the rate and not in the rule:
   `causes.json`, the same words for the same cause; the report counts the
   distinct ones, and the distinct items failed, next to the defect rate. The
   rule still counts defects, as in wave 2.
+- **The known gaps:** how many of each arm's defects are on the items named in
+  `sheets-gaps.json` at the pinned commit, and how many on all others.
 
 A run that a plan limit or an API error ended is not the agent's doing: it is
 thrown away and run again, whatever it had done, and its cost is kept apart
@@ -118,6 +129,14 @@ sheets too. The result is mechanical: a verdict, not an argument.
 Tasks 19 and 20 are reported in their own section, by the same rule and beside
 wave 2's numbers. They show whether the fixes worked. They are never pooled
 with the new tasks and cannot change the verdict.
+
+A verdict needs every planned run graded and every reply settled. Until then
+the report says "no verdict yet" and how much is missing.
+
+**What a fail caused mostly by the known gaps means.** It is still a fail: the
+claim is about ordinary work, and making a table or grouping rows is that. But
+it would say "sheets lacks two features", not "sheets damages workbooks". The
+line on the known gaps shows which it was, and the results must say so.
 
 ## Whether the sample can decide
 
@@ -170,7 +189,7 @@ assumptions: sheets' own defects as uneven as the Python arms', or even.
 | 1.00 | 30 (planned) | 1 to 3% | 0% | 88 to 96% | 4 to 12% |
 | 1.00 | 60 | 0% | 0% | 97 to 100% | 0 to 3% |
 
-What it says:
+What it says, **leaving the known gaps aside**:
 
 - **At wave 2's rates (0.71) the planned sample fails sheets firmly in about
   six runs of ten**, and wrongly passes it in 13 to 17%.
@@ -193,6 +212,38 @@ The new tasks may be easier or harder than wave 2's:
 | 1 | 35 | 0% | 3% | 3% | 94% |
 | 2 | 70 | 0% | 2% | 2% | 96% |
 
+### What the known gaps do
+
+The tables above take sheets' defects as a share of the Python arms', and so
+leave out what this document already knows: two items sheets has no command
+for. At ten runs each they can add up to 20 defects, against about 35 expected
+from the best Python arm, where the bar would be about 17. Each cell: passes /
+firm passes / firm fails, at the planned 30 runs per arm.
+
+| defects per run, against wave 2's | other defects, against the best Python arm's | gaps fail 0% (0 defects) | gaps fail 25% (5 defects) | gaps fail 50% (10 defects) | gaps fail 100% (20 defects) |
+|---|---|---|---|---|---|
+| 1 | 0.00 | 100% / 100% / 0% | 100% / 99% / 0% | 95% / 76% / 1% | 25% / 3% / 53% |
+| 1 | 0.10 | 100% / 99% / 0% | 97% / 82% / 1% | 75% / 43% / 9% | 9% / 1% / 76% |
+| 1 | 0.25 | 95% / 80% / 1% | 74% / 42% / 9% | 42% / 12% / 32% | 2% / 0% / 94% |
+| 1 | 0.50 | 50% / 21% / 23% | 24% / 5% / 50% | 6% / 0% / 78% | 0% / 0% / 100% |
+| 2 | 0.00 | 100% / 100% / 0% | 100% / 100% / 0% | 100% / 100% / 0% | 98% / 90% / 0% |
+| 2 | 0.10 | 100% / 100% / 0% | 100% / 98% / 0% | 98% / 92% / 0% | 84% / 52% / 5% |
+| 2 | 0.25 | 96% / 85% / 0% | 90% / 69% / 2% | 78% / 47% / 7% | 38% / 12% / 36% |
+| 2 | 0.50 | 50% / 19% / 23% | 33% / 10% / 39% | 18% / 4% / 60% | 4% / 0% / 85% |
+
+- **If agents never find a way around the two gaps, sheets most likely fails**,
+  even with no other defect: it passes 25% of the time, firmly in 3%, at wave
+  2's defect rates. With a tenth of Python's other defects, 9%.
+- If they find one half the time, a sheets with no other defects passes 95%.
+  In wave 2, agents did edit the file by hand where a command was missing; how
+  often they will here is not known.
+- If the new tasks give Python twice wave 2's defects, the two gaps alone
+  would not decide it (98%).
+- So **closing either gap before the build is pinned changes the odds more
+  than any number of extra runs.** That is allowed: the build is whatever is
+  committed when the counted runs start. Its `sheets-gaps.json` must then be
+  brought up to date first (`test_tasks.py` prints an item that is closed).
+
 The simulation draws runs as if they were independent. A tool that lacks one
 feature fails the same item in every run, so more runs make the verdict on
 *these tasks* surer, not on all work. That is why there are three tasks, and
@@ -200,7 +251,9 @@ why causes are counted.
 
 ## Cost and time
 
-90 on the new tasks, 18 on the old, 108 in all. At wave 2's API-equivalent cost per run (sheets $0.21, python $0.17, skill-lo $0.31): $25; at 1.6 times that for longer new tasks: $37. I expect $25 to $40. The ceiling is $60: no agent starts past it. The runs count against
+90 on the new tasks, 18 on the old, 108 in all. At wave 2's API-equivalent cost per run (sheets $0.21, python $0.17, skill-lo $0.31): $25; at 1.6 times that for longer new tasks: $37. I expect $25 to $40. The ceiling is $60: no agent starts past it.
+It may be raised to finish the 108 runs, never to add any; a sample cut short
+by it has no verdict. The runs count against
 the plan's weekly limit, which was 88% used during wave 2's; a limit stops the
 rerun, and the same command goes on after the reset.
 
