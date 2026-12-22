@@ -518,3 +518,79 @@ func TestCalcChain(t *testing.T) {
 		})
 	}
 }
+
+// TestCalcChainExcelsBooks: the edits that add, move or take away formula cells
+// as Excel does (new rows and columns with their formulas, tables that grow,
+// table columns, names), on workbooks Excel saved, which list their formula
+// cells: the list goes, Excel opens what is saved, and undo gives it back.
+func TestCalcChainExcelsBooks(t *testing.T) {
+	const part = "xl/calcChain.xml"
+	js := func(s string) []string { return []string{"script", "@", "-e", s} }
+	do := func(lines ...string) []string { return append([]string{"do", "@"}, lines...) }
+	for _, c := range []struct {
+		book string
+		args []string
+	}{
+		{"calc", []string{"rows", "insert", "@", "FMid!3", "-n", "2"}}, // in a table, whose formulas fill in
+		{"calc", []string{"rows", "insert", "@", "FMid!2"}},            // its first row
+		{"calc", []string{"rows", "delete", "@", "FMid!3"}},
+		{"calc", []string{"cols", "insert", "@", "FMid!B"}},
+		{"calc", []string{"cols", "delete", "@", "FMid!E"}}, // the calculated column
+		{"calc", []string{"set", "@", "FMid!A7", "new"}},    // the table grows by a row
+		{"calc", []string{"write", "@", "FMid", "--append"}},
+		{"calc", []string{"cols", "insert", "@", "tFMid_x[Net]", "=[@Price]*2"}},
+		{"calc", []string{"cols", "delete", "@", "tFMid_x[Calc]"}},
+		{"calc", []string{"name", "@", "nFMid", "--rename", "Prices"}},
+		{"calc", []string{"name", "@", "nFMid", "--delete", "--force"}},
+		{"calc", []string{"name", "@", "FMid!B2", "Rate"}},
+		{"rows", []string{"sheet", "copy", "@", "AboveTotal", "Two"}},
+		{"calc", do("rows insert FMid!3", "set FMid!A8 new", "cols insert 'tFMid_x[Net]' '=[@Price]*2'", "cols delete 'tFMid_x[Calc]'", "name FMid!B2 Rate")},
+		{"calc", js("let s=workbook.getWorksheet('FMid');s.getRange('3:3').insert(ExcelScript.InsertShiftDirection.down);s.getRange('A8').setValue('new')")},
+		{"tablecols", []string{"cols", "insert", "@", "tKMid_x[New]", "=[@Price]+1", "--before", "Net"}},
+		{"tablecols", []string{"cols", "delete", "@", "tKTotal_x[Net]"}}, // with its total
+		{"tablecols", []string{"set", "@", "KMid!G1", "More"}},           // a header beside it
+		{"rows", []string{"rows", "insert", "@", "AboveTotal!4"}},        // a plain range
+		{"rows", []string{"write", "@", "Mid", "--append"}},
+		{"cols", []string{"cols", "insert", "@", "CEnd!E"}},
+	} {
+		for _, stream := range []string{"never", "always"} {
+			t.Run(stream+"/"+c.book+" "+strings.Join(c.args, " "), func(t *testing.T) {
+				dir := t.TempDir()
+				t.Setenv("SHEETS_STREAM", stream)
+				t.Setenv("SHEETS_CACHE_DIR", filepath.Join(dir, ".cache"))
+				before, err := os.ReadFile("../xlsx/testdata/edits/" + c.book + "-excel.xlsx")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !bytes.Contains(before, []byte(part)) {
+					t.Fatal("the workbook lists no formula cells")
+				}
+				path := filepath.Join(dir, "book.xlsx")
+				if err := os.WriteFile(path, before, 0o644); err != nil {
+					t.Fatal(err)
+				}
+				out, code := runCLI("new\t7\n", at(c.args, path)...)
+				if code != 0 {
+					t.Fatalf("exit %d:\n%s", code, out)
+				}
+				after, _ := os.ReadFile(path)
+				if bytes.Equal(before, after) {
+					t.Fatalf("nothing changed:\n%s", out)
+				}
+				opens(t, "the edit", path)
+				if bytes.Contains(after, []byte(part)) {
+					t.Error("the edit kept the list")
+				}
+				if out, _ := runCLI("", "check", path); !strings.Contains(out, " 0 stale") || !strings.Contains(out, " 0 differ") {
+					t.Errorf("check:\n%s", out)
+				}
+				if out, code := runCLI("", "undo", path); code != 0 {
+					t.Errorf("undo: exit %d:\n%s", code, out)
+				}
+				if back, _ := os.ReadFile(path); !bytes.Equal(before, back) {
+					t.Error("undo does not give the file back")
+				}
+			})
+		}
+	}
+}
