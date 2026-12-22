@@ -21,7 +21,7 @@ stdout '"features_lost":\[\{"kind":"validation","where":"Data!A2:A6","what":"lis
 stdout '\{"cell":"Summary!B3","before":"630","after":"660","cause":"input Data!B2","note":"computed by sheets: the file stores no result"\}'
 stdout '"rule":"missing-result","severity":"error"'
 stdout '"unexplained":\[\],'
-stdout '"summary":\{"inputs_changed":1,"formulas_changed":0,"flagged":0,"moved":8,"unexplained":0,"features_lost":3,"features_changed":0,"unknown":0,"moved_rows":0\}'
+stdout '"summary":\{"inputs_changed":1,"formulas_changed":0,"flagged":0,"moved":8,"unexplained":0,"features_lost":3,"features_changed":0,"unknown":0,"moved_rows":0,"new_cells_unlike_column":0\}'
 
 # One row's formula broken: flagged, as unlike the rows around it; what it
 # moves is explained by it.
