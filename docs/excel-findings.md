@@ -346,12 +346,15 @@ followed now, in both editors (`internal/xlsx/beyond.go`, `kept_links_test.go`):
 
 A program that writes files for older Excel stores `=VLOOKUP(A:A,D:E,2,0)` as a
 plain formula, which takes one cell of A:A. Excel shows `=VLOOKUP(@A:A,D:E,2,0)`,
-and stores that text, typed, as it was. sheets shows and stores the same: 24 plain
+and stores that text, typed, as it was. sheets shows and stores the same: 40 plain
 formulas as desktop Excel shows them, and 31 typed with an `@`
-(`excel-edits/shown-with-at`, `typed-with-at`). Of 60,066 plain formulas in 890
-workbooks, 1,829 are shown with one, and all but 7 are stored, typed as shown,
-as they were; those 7 compute over an array written out (`{"a","b"}`), for which
-there is no `@` (`TestShownTypesBack`).
+(`excel-edits/shown-with-at`, `typed-with-at`). One that takes its range whole
+though it is plain has no `@`: `=SUMPRODUCT(ABS(A2:A9))`, `=LOOKUP(2,1/(A2:A9>2),B2:B9)`.
+Of 60,066 plain formulas in 890 workbooks, 1,490 are shown with one, and each,
+typed as shown, is stored as it was, or as a dynamic array that gives the same
+(`TestShownTypesBack`). What is left: a plain formula over an array written out
+(`=SUM(1*VLOOKUP({2;1},A1:B9,2,FALSE))`) looks up the first value alone, there is no
+`@` to say so, and typed again it looks up both, in Excel too.
 
 In an Excel table no array spills: `=B2:B3*2` typed there is `#SPILL!`
 (`excel-edits/array-in-table`).

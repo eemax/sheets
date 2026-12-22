@@ -66,9 +66,3 @@ func arrayOver(ref string) []excelize.FormulaOpts {
 	t := excelize.STCellFormulaTypeArray
 	return []excelize.FormulaOpts{{Type: &t}, {Ref: &ref}}
 }
-
-// asPlain is the text that, typed, stores a formula as the plain one it is
-// elsewhere: with the @ Excel shows.
-func (e *Editor) asPlain(text, sheet string) string {
-	return engine.WithAt(text, func(name string) (string, bool) { return e.definedAs(name, sheet) })
-}

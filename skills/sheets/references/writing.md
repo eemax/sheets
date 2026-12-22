@@ -124,7 +124,7 @@
   program wrote for older Excel takes one cell of a range:
   `=VLOOKUP(@A:A,D:E,2,0)`. Keep the `@` when you write such a formula
   back; `replace --formulas` and a script's `getFormulas` do. Without it
-  the formula takes the whole range, and spills.
+  the formula takes the whole range, and may spill.
 - A result that fills a whole column (`=B:B*2`) is #SPILL! in Excel below
   row 1, and stored as unknown: give the rows (`=B2:B99*2`), or `=@B:B*2`.
   Whole columns that end in one value (`=SUM(B:B*2)`) are computed, but

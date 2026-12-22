@@ -5,7 +5,6 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/eemax/sheets/internal/engine"
 	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/eemax/sheets/internal/input"
@@ -193,12 +192,11 @@ func growTables(h tableHost, sheet string, extend func(body grid.Range, n int) e
 func (e *Editor) tablesOf(sheet string) []tableNow { return e.tablesOn(sheet) }
 
 // SetLike is Set for a formula filled down from row from: an array formula
-// (entered with Ctrl+Shift+Enter) where that one is.
+// (entered with Ctrl+Shift+Enter) where that one is, and a plain one where that
+// one is plain.
 func (e *Editor) SetLike(sheet string, row, col, from int, v input.Value) error {
 	rg, legacy := e.legacyArrays()[keyOf(sheet, from, col)]
-	if cell := grid.CellName(from, col); !legacy && e.formulaNow(sheet, from, col) != "" && !e.wasDynamic(sheet, cell) {
-		v.Formula = e.asPlain(v.Formula, sheet)
-	}
+	v.Plain = !legacy && e.formulaNow(sheet, from, col) != "" && !e.wasDynamic(sheet, grid.CellName(from, col))
 	if err := e.Set(sheet, row, col, v); err != nil || !legacy || rg.Rows()*rg.Cols() != 1 {
 		return err
 	}
@@ -432,9 +430,7 @@ func (s *StreamEditor) SetLike(sheet string, row, col, from int, v input.Value) 
 			return errUpgrade // an array, as the full editor writes one
 		}
 	}
-	if c := s.cellNow(sheet, from, col); c.Formula != "" && !s.spilling(sheet, from, col) {
-		v.Formula = engine.WithAt(v.Formula, s.wb.Defined(sheet))
-	}
+	v.Plain = s.cellNow(sheet, from, col).Formula != "" && !s.spilling(sheet, from, col)
 	return s.Set(sheet, row, col, v)
 }
 

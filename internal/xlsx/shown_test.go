@@ -9,10 +9,11 @@ import (
 	"github.com/eemax/sheets/internal/engine"
 	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
+	"github.com/eemax/sheets/internal/input"
 )
 
 // Every formula of the test workbooks, typed as it is shown, is stored as it
-// was: replace, scripts and agents write back what they read. SHEETS_CORPUS
+// was, or as a dynamic array that gives the same: replace, scripts and agents write back what they read. SHEETS_CORPUS
 // names more folders of workbooks to try.
 func TestShownTypesBack(t *testing.T) {
 	files, _ := filepath.Glob("testdata/*.xlsx")
@@ -22,7 +23,7 @@ func TestShownTypesBack(t *testing.T) {
 		more, _ := filepath.Glob(filepath.Join(dir, "*.xlsx"))
 		files = append(files, more...)
 	}
-	plain, at, apart := 0, 0, 0
+	plain, at, whole, apart := 0, 0, 0, 0
 	for _, f := range files {
 		wb, err := Read(f)
 		if err != nil {
@@ -51,8 +52,9 @@ func TestShownTypesBack(t *testing.T) {
 				if !dynamicFormula(typed, s.Name, names) && withoutAt(typed) == withoutAt(was) {
 					return
 				}
-				if strings.Contains(was, "{") {
-					return // over an array written out there is no @, and Excel makes it a dynamic array too
+				if !engine.ReadsOneOf(formula.TableShapes(typed), wb.Defined(s.Name)) {
+					whole++
+					return // it takes its ranges whole, plain or not: Excel makes it a dynamic array too
 				}
 				if apart++; apart <= 20 {
 					t.Logf("%s %s!%s: =%s is shown as =%s, which is stored as =%s (dynamic: %v)", filepath.Base(f), s.Name, grid.CellName(row, col), was, text, typed, dynamicFormula(typed, s.Name, names))
@@ -60,8 +62,30 @@ func TestShownTypesBack(t *testing.T) {
 			})
 		}
 	}
-	t.Logf("%d plain formulas of %d files, %d shown with an @, %d not stored as they were", plain, len(files), at, apart)
+	t.Logf("%d plain formulas of %d files, %d shown with an @, %d stored as dynamic arrays that give the same, %d not stored as they were", plain, len(files), at, whole, apart)
 	if apart > 0 {
 		t.Fail()
 	}
+}
+
+// A formula filled down from a plain one is plain, as Excel copies it, though
+// typed it would be a dynamic array.
+func TestFilledStaysPlain(t *testing.T) {
+	data := linkedParts(t, map[string]string{"A1": "1", "A2": "2", "B1": "=SUMPRODUCT(ABS(A1:A2))", "C1": "=A1:A2*2"}, "")
+	bothEditors(t, func(t *testing.T) {
+		out := editedBy(t, data, func(e fixEditor) error {
+			l := e.(interface {
+				SetLike(sheet string, row, col, from int, v input.Value) error
+			})
+			if err := l.SetLike("S", 2, 2, 1, input.Parse("=SUMPRODUCT(ABS(A2:A3))", false)); err != nil {
+				return err
+			}
+			return l.SetLike("S", 2, 3, 1, input.Parse("=A2:A3*2", false))
+		})
+		part, err := readPart(out, "S")
+		must(t, err)
+		if s := string(part); strings.Contains(s, `t="array"`) || !strings.Contains(s, "SUMPRODUCT(ABS(A2:A3))") || !strings.Contains(s, "A2:A3*2") {
+			t.Errorf("not filled down as plain formulas: %s", s)
+		}
+	})
 }

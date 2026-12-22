@@ -1,9 +1,9 @@
 # What desktop Excel does with the edit of this name in cases/, recorded by
 # scripts/oracle.sh record-edits. Never edit this file by hand (docs/excel-oracle.md):
 # the sum is of everything below it.
-sum	16774f7349dacff22d5e323d7da6b6821f57654daa84cf39082415aa1929e917
+sum	b2c77f1ba566222b04061621833c8663b84132d786c27fac4cd71beec4cc0a40
 desktop	desktop Excel for Mac; 16.118 (build 1214); macOS en_US@rg=sezzzz, separators .,, currency $; 2026-12-22
-asked	ae17197d4f8e1e12
+asked	621e3dbd9d15b8e0
 after
 sheet Data
 A1	"Item"
@@ -67,3 +67,35 @@ C23	1	plain =INDEX(Data!B:B,Data!B2)
 E23	"=@INDEX(Data!B:B,Data!B2)"
 C24	#VALUE!	plain =SUM(INDEX(Data!A2:B6,0,2)*2)
 E24	"=SUM(@INDEX(Data!A2:B6,0,2)*2)"
+C25	0	plain =SMALL(INDEX((Data!B2:B6>2)*1,0),1)
+E25	"=SMALL(INDEX((Data!B2:B6>2)*1,0),1)"
+C26	30	plain =SUM(INDEX(Data!B2:B6*2,0))
+E26	"=SUM(INDEX(Data!B2:B6*2,0))"
+C27	3	plain =MATCH(1,INDEX((Data!A2:A6="a")*1,0),0)
+E27	"=MATCH(1,INDEX((Data!A2:A6=\"a\")*1,0),0)"
+C28	4	plain =LOOKUP(2,1/(Data!B2:B6>2),Data!B2:B6)
+E28	"=LOOKUP(2,1/(Data!B2:B6>2),Data!B2:B6)"
+C29	15	plain =SUMPRODUCT(ABS(Data!B2:B6))
+E29	"=SUMPRODUCT(ABS(Data!B2:B6))"
+C30	#VALUE!	plain =SUMPRODUCT(MAX(ABS(Data!B2:B6)))
+E30	"=SUMPRODUCT(MAX(ABS(@Data!B2:B6)))"
+C31	10	plain =SUMPRODUCT(MAX(Data!B2:B6*2))
+E31	"=SUMPRODUCT(MAX(Data!B2:B6*2))"
+C32	2	plain =INDEX(Data!B2:B6*2,2)
+E32	"=@INDEX(Data!B2:B6*2,2)"
+C33	"b"	plain =IFERROR(INDEX(Data!A2:A6,SMALL(INDEX((Data!B2:B6<>3)*1E+300+(ROW(Data!B2:B6)-1),0),1)),0)
+E33	"=IFERROR(@INDEX(Data!A2:A6,SMALL(INDEX((Data!B2:B6<>3)*1E+300+(ROW(Data!B2:B6)-1),0),1)),0)"
+C34	30	plain =SUM(IF(1,INDEX(Data!B2:B6*2,0)))
+E34	"=SUM(IF(1,INDEX(Data!B2:B6*2,0)))"
+C35	20	plain =SUMPRODUCT(LEN(Data!A2:A6)*ROW(Data!A2:A6))
+E35	"=SUMPRODUCT(LEN(Data!A2:A6)*ROW(Data!A2:A6))"
+C36	6	plain =INDEX(Data!B2:B6*2,0)
+E36	"=@INDEX(Data!B2:B6*2,0)"
+C37	2	plain =XLOOKUP("a",Data!A2:A6&"",Data!B2:B6)
+E37	"=@XLOOKUP(\"a\",Data!A2:A6&\"\",Data!B2:B6)"
+C38	5	plain =ROWS(Data!B2:B6*2)
+E38	"=ROWS(Data!B2:B6*2)"
+C39	#VALUE!	plain =SUMPRODUCT(VLOOKUP(Data!A2:A6,Data!A2:B6,2,FALSE))
+E39	"=SUMPRODUCT(VLOOKUP(@Data!A2:A6,Data!A2:B6,2,FALSE))"
+C40	15	plain =SUMPRODUCT(SUMIF(Data!A2:A6,Data!A2:A6,Data!B2:B6))
+E40	"=SUMPRODUCT(SUMIF(Data!A2:A6,Data!A2:A6,Data!B2:B6))"

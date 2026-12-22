@@ -10,7 +10,8 @@ import (
 // Excel 365 shows a plain formula with an @ wherever it takes one value of
 // several, though the file has none: =VLOOKUP(A:A,D:E,2,0) from a program
 // that writes files for older Excel reads =VLOOKUP(@A:A,D:E,2,0). Typed so,
-// it is stored as it was; typed without, as a dynamic array.
+// it is stored as it was; typed without, as a dynamic array. Typed as shown, a
+// formula always gives what it gave.
 
 // Shown is a cell's formula as Excel shows it, without its =: "" where the
 // cell has none.
@@ -27,11 +28,11 @@ func Shown(wb *grid.Workbook, s *grid.Sheet, row, col int) string {
 	return WithAt(c.Formula, wb.Defined(s.Name))
 }
 
-// WithAt is the text of a plain formula with the @ Excel shows. Where no @
-// says what the formula does (=SUM(ABS(IF({1;2},A2:A9)))), it is as it was.
+// WithAt is the text of a plain formula with the @ Excel shows. A
+// range the formula takes whole, as in =SUMPRODUCT(ABS(A2:A9)), has none.
 func WithAt(text string, define func(name string) (string, bool)) string {
 	shown := formula.ShowAt(text)
-	was := formula.ToFile(text)
+	bare := func(text string) string { return formula.WithoutSingle(formula.ToFile(text), nil) }
 	if !mayStore(text) {
 		return shown
 	}
@@ -43,10 +44,8 @@ func WithAt(text string, define func(name string) (string, bool)) string {
 			return shown
 		}
 		s := storing{define: define}
-		if k := s.kind(n, place{}); k == single && !s.dynamic {
+		if s.show(n, s.kind(n, place{})); s.spot == nil {
 			break
-		} else if s.spot == nil {
-			s.spot = n
 		}
 		at := from(s.spot.at - 1)
 		if strings.HasPrefix(now[at:], "@") {
@@ -54,11 +53,8 @@ func WithAt(text string, define func(name string) (string, bool)) string {
 		}
 		now = now[:at] + "@" + now[at:]
 	}
-	stored := formula.ToFile(now)
-	if now != shown {
-		if stored = formula.WithoutSingle(stored, NeededSingles(formula.TableShapes(stored))); stored != was {
-			return shown
-		}
+	if now != shown && bare(now) != bare(text) {
+		return shown
 	}
 	return now
 }
