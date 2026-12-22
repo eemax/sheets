@@ -108,11 +108,12 @@ def prompt_for(task, arm, work, bindir):
             "When you are done, end with your answer (or a short summary of what you changed).")
 
 
-def prepare(out, only, arms, runs=None):
+def prepare(out, only, arms, runs=None, bindir=None):
     """Write each run's folder afresh: its inputs and its prompt. RUNS,
     when given, are the (task, arm) pairs to prepare instead of every task
-    and arm."""
-    bindir = sheets_bin(out)
+    and arm. BINDIR holds a sheets already built (rerun.py pins one for all
+    its rounds)."""
+    bindir = bindir or sheets_bin(out)
     for task, arm in runs if runs is not None else [(t, a) for t in tasks(only) for a in arms]:
         d = os.path.join(out, task, arm)
         work = os.path.join(d, "work")
