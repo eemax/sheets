@@ -481,3 +481,60 @@ func TestArrayOverTable(t *testing.T) {
 		wantResults(t, resultsOf(t, saved), "B1=10 B3=11 B4=?")
 	})
 }
+
+// The results that stay are still there after the edits that change merges,
+// tables, names and sheets, and in a file the guard repairs on the way (D20
+// holds an error stored as it is), with the stamp still leaving them out.
+func TestStaleLinksOpens(t *testing.T) {
+	cells := map[string]string{"D20": "=SEQUENCE(2)|#SPILL!"}
+	for ref, v := range linkedCells {
+		cells[ref] = v
+	}
+	kept := map[string]float64{"B2": 100, "B4": 101, "B6": 42, "B10": 1, "B12": 42, "B13": 100, "B15": 9, "B18": 47}
+	data := linkedParts(t, cells, ` fullCalcOnLoad="1"`)
+	area := grid.Range{R1: 2, C1: 6, R2: 2, C2: 7}
+	look := func(w string) func(*Editor) error {
+		return func(e *Editor) error {
+			l, err := ParseLook([]string{w})
+			if err == nil {
+				_, err = e.Style("S", area, &l)
+			}
+			return err
+		}
+	}
+	for _, tt := range []struct {
+		name string
+		edit func(*Editor) error
+	}{
+		{"merge", look("merge")},
+		{"formats cleared", func(e *Editor) error {
+			if err := look("merge")(e); err != nil {
+				return err
+			}
+			_, err := e.ClearRange("S", area, ClearWhat{Formats: true})
+			return err
+		}},
+		{"a table's header", func(e *Editor) error { return e.Set("Rates", 1, 3, input.Parse("Antal", false)) }},
+		{"a sheet renamed", func(e *Editor) error { return e.RenameSheet("Rates", "Kurser") }},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			e, err := OpenEditorData("l.xlsx", data)
+			must(t, err)
+			defer e.Close()
+			must(t, tt.edit(e))
+			now, err := e.Render()
+			must(t, err)
+			if rs, err := Refusals(now); err != nil || len(rs) > 0 {
+				t.Errorf("Excel would not open it: %v %v", rs, err)
+			}
+			wb, err := ReadBytes(now)
+			must(t, err)
+			for ref, want := range kept {
+				r, c, _ := grid.ParseCell(ref)
+				if v := wb.Sheet("S").Get(r, c); !v.Pending || v.Kind != grid.Number || v.Num != want {
+					t.Errorf("%s holds %+v, want %g, not vouched for", ref, v, want)
+				}
+			}
+		})
+	}
+}

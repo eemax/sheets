@@ -1,12 +1,16 @@
 package excel
 
 import (
+	"archive/zip"
+	"bytes"
 	"fmt"
+	"io"
 	"math"
 	"regexp"
 	"strconv"
 	"strings"
 
+	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
 )
 
@@ -15,12 +19,16 @@ import (
 type Refusal struct {
 	Error   string // a result stored as an error, <c t="e"><v>…</v></c>
 	Formula string // or a formula
+	Chain   string // or the cells calcChain lists, where B1 alone holds a formula
 	Refused bool
 }
 
 func (r Refusal) String() string {
 	if r.Error != "" {
 		return "a stored " + r.Error
+	}
+	if r.Chain != "" {
+		return "calcChain of " + r.Chain
 	}
 	return "=" + r.Formula
 }
@@ -32,6 +40,8 @@ func (r Refusal) Book() []byte {
 	w.Cell(1, 1, Num(1), "")
 	if r.Error != "" {
 		w.Cell(1, 2, Value{Kind: Error, Str: r.Error}, "")
+	} else if r.Chain != "" {
+		w.Formula(1, 2, "A1+1", Plain)
 	} else {
 		kind := Plain
 		if strings.HasPrefix(r.Formula, "SORTBY") {
@@ -40,11 +50,60 @@ func (r Refusal) Book() []byte {
 		w.Formula(1, 2, r.Formula, kind)
 	}
 	b, _ := w.Bytes()
+	if r.Chain != "" {
+		b = withChain(b, strings.Fields(strings.Replace(r.Chain, "nothing", "", 1)))
+	}
 	return b
+}
+
+// withChain adds a calcChain part that lists cells of the first sheet.
+func withChain(b []byte, cells []string) []byte {
+	const head = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` + "\n"
+	zr, err := zip.NewReader(bytes.NewReader(b), int64(len(b)))
+	if err != nil {
+		panic(err)
+	}
+	var out bytes.Buffer
+	zw := zip.NewWriter(&out)
+	put := func(name, text string) {
+		if w, err := zw.Create(name); err != nil {
+			panic(err)
+		} else if _, err := io.WriteString(w, text); err != nil {
+			panic(err)
+		}
+	}
+	for _, f := range zr.File {
+		r, err := f.Open()
+		if err != nil {
+			panic(err)
+		}
+		part, err := io.ReadAll(r)
+		if err != nil {
+			panic(err)
+		}
+		text := string(part)
+		switch f.Name {
+		case "[Content_Types].xml":
+			text = strings.Replace(text, "</Types>", `<Override PartName="/xl/calcChain.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.calcChain+xml"/></Types>`, 1)
+		case "xl/_rels/workbook.xml.rels":
+			text = strings.Replace(text, "</Relationships>", `<Relationship Id="rIdChain" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/calcChain" Target="calcChain.xml"/></Relationships>`, 1)
+		}
+		put(f.Name, text)
+	}
+	list := ""
+	for _, c := range cells {
+		list += `<c r="` + c + `" i="1"/>`
+	}
+	put("xl/calcChain.xml", head+`<calcChain xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">`+list+`</calcChain>`)
+	if err := zw.Close(); err != nil {
+		panic(err)
+	}
+	return out.Bytes()
 }
 
 // Refusals are the answers of both Excels.
 var Refusals = []Refusal{
+	{Chain: "B1"}, {Chain: "B1 B1"}, {Chain: "B1 A1", Refused: true}, {Chain: "B1 Z9", Refused: true}, {Chain: "nothing", Refused: true},
 	{Error: "#NULL!"}, {Error: "#DIV/0!"}, {Error: "#VALUE!"}, {Error: "#REF!"}, {Error: "#NAME?"}, {Error: "#NUM!"}, {Error: "#N/A"},
 	{Error: "#GETTING_DATA"},
 	{Error: "#SPILL!", Refused: true}, {Error: "#CALC!", Refused: true}, {Error: "#FIELD!", Refused: true},
@@ -57,7 +116,28 @@ var Refusals = []Refusal{
 	{Formula: "SUMIF(A1:A3,1,)", Refused: true}, {Formula: "AVERAGEIF(A1:A3,1,)", Refused: true},
 	{Formula: "SORTBY(A1:A3,A1:A3,)"}, {Formula: "SORTBY(A1:A3,A1:A3,1)"},
 	{Formula: "SORTBY(A1:A3,A1:A3,,A1:A3)", Refused: true},
+
+	// The rest of what excel_loads.txt (package formula) was asked by typing,
+	// a few of each sort in a file, where Excel takes a little more: a longer
+	// text, a LET with an even count, a table there is not. Not here:
+	// =SUM((1,2)), refused when typed, which hangs desktop Excel in a file.
+	{Formula: "ABS(A1,A1)", Refused: true}, {Formula: "ABS()", Refused: true}, {Formula: "ROUND(A1)", Refused: true}, {Formula: "RAND(1)", Refused: true},
+	{Formula: "SUMIFS(A1:A3,A1:A3,1,A1:A3)", Refused: true}, {Formula: "NOPE(1,,2)"}, {Formula: "Nope[x]"},
+	{Formula: "COUNTIF(A1:A3*1,1)", Refused: true}, {Formula: "COUNTIF({1,2},1)", Refused: true}, {Formula: "COUNTIF(-A1:A3,1)", Refused: true},
+	{Formula: "COUNTIF(INT(A1:A3),1)", Refused: true}, {Formula: "COUNTIF(IF(1,A1:A3*1),1)"}, {Formula: "RANK(1,{1,2})", Refused: true},
+	{Formula: "1 2", Refused: true}, {Formula: "A1 1", Refused: true}, {Formula: "1=>2", Refused: true}, {Formula: "1+*2", Refused: true},
+	{Formula: "1++1"}, {Formula: "1,2", Refused: true}, {Formula: "SUM(1;2)", Refused: true},
+	{Formula: "1.5.2", Refused: true}, {Formula: "$A$0", Refused: true}, {Formula: "SUM(A1:)", Refused: true}, {Formula: `"a"'b'`, Refused: true},
+	{Formula: "SUM({1,2;3})", Refused: true}, {Formula: `{"a" "b"}`, Refused: true}, {Formula: "SUM({1,A1})", Refused: true},
+	{Formula: "IF(A1=#SPILL!,1,2)", Refused: true}, {Formula: "IF(A1=#BLOCKED!,1,2)", Refused: true},
+	{Formula: `LEN("` + strings.Repeat("q", 255) + `")`}, {Formula: `LEN("` + strings.Repeat("q", 256) + `")`},
+	{Formula: nested(64)}, {Formula: nested(65)}, {Formula: nested(66), Refused: true},
+	{Formula: "_xlfn.LET(_xlpm.x,1)"}, {Formula: "_xlfn.LET(_xlpm.x)", Refused: true}, {Formula: "_xlfn.LET(_xlpm.x,1,_xlpm.y,2)"},
+	{Formula: "_xlfn.LET(_xlpm.rate,_xlfn.LAMBDA(_xlpm.x,_xlpm.x*2),_xlpm.rate(5))"}, {Formula: "_xlfn.LET(_xlpm.n,_xlfn.LAMBDA(_xlpm.x,_xlpm.y,_xlpm.x+_xlpm.y),_xlpm.n(1,2))"},
+	{Formula: "_xlfn.LAMBDA()", Refused: true}, {Formula: "_xlfn.MAP(A1:A3)", Refused: true}, {Formula: "_xlfn._xlws.FILTER(A1:A3)", Refused: true},
 }
+
+func nested(n int) string { return strings.Repeat("ABS(", n) + "1" + strings.Repeat(")", n) }
 
 // storedErrors are the errors a cell's <v> may hold: any other, and Excel
 // calls the file damaged, whatever metadata the cell has (asked with
@@ -90,8 +170,10 @@ var (
 	pickyCall  = regexp.MustCompile(`(?i)(?:^|[^\w.])(SUMIF|AVERAGEIF|SORTBY)\(`)
 )
 
-// unloadable says why Excel cannot load a formula, for the ways seen.
+// unloadable says why Excel cannot load a formula, for the ways seen: by
+// checks of its own for the first ones found, then by sheets' rule.
 func unloadable(f string) string {
+	stored := f
 	f = quotedText.ReplaceAllStringFunc(f, func(s string) string { return strings.Repeat("_", len(s)) })
 	for _, m := range numberText.FindAllStringSubmatch(f, -1) {
 		if n, _ := strconv.ParseFloat(m[1], 64); n >= 1e308 || math.IsInf(n, 0) {
@@ -103,6 +185,9 @@ func unloadable(f string) string {
 		if len(args) > 2 && args[2] == "" && (name != "SORTBY" || len(args) > 3) {
 			return name + "'s third argument is empty"
 		}
+	}
+	if err := formula.Loadable(formula.ToFile(stored)); err != nil {
+		return err.Error()
 	}
 	return ""
 }

@@ -1,0 +1,16 @@
+# Rows inserted between an array and what blocks it make room: the array spills.
+sheet: Data
+A1	"Item"
+B1	"Units"
+A2	"b"
+B2	3
+A3	"c"
+B3	1
+A4	"a"
+B4	2
+D4	"x"
+
+excel: set formula2 of range "D2" of s to "=SEQUENCE(3)"
+excel: insert into range (entire row of range "A3:A4" of s) shift shift down
+sheets: ["set","BOOK","Data!D2","=SEQUENCE(3)"]
+sheets: ["rows","insert","BOOK","Data!3","-n","2"]

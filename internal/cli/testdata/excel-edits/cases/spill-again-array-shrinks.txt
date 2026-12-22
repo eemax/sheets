@@ -1,0 +1,18 @@
+# An array that blocks another shrinks: the other spills.
+sheet: Data
+A1	"Item"
+B1	"Units"
+H1	3
+A2	"b"
+B2	3
+A3	"c"
+B3	1
+A4	"a"
+B4	2
+
+excel: set formula2 of range "G2" of s to "=SEQUENCE(H1)"
+excel: set formula2 of range "F3" of s to "=SEQUENCE(1,2)*10"
+excel: set value of range "H1" of s to 1
+sheets: ["set","BOOK","Data!G2","=SEQUENCE(H1)"]
+sheets: ["set","BOOK","Data!F3","=SEQUENCE(1,2)*10"]
+sheets: ["set","BOOK","Data!H1","1"]

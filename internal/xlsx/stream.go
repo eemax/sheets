@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"regexp"
 	"sort"
 	"strings"
@@ -64,8 +65,9 @@ type StreamEditor struct {
 	recompute map[cellKey]bool
 	extent    map[string]grid.Range // used range by lower-cased sheet, where edits grew it
 	warnings  []string
-	res       *calcResult // after saving
-	out       []byte      // the file as last rendered
+	res       *calcResult       // after saving
+	out       []byte            // the file as last rendered
+	texts     map[uint32][]byte // its large sheets, before and after, by CRC: the guard's
 	// laysOut lets Render go on where a legacy array over several cells
 	// is to be computed, which needs the full editor (see Auto.full).
 	laysOut bool
@@ -387,6 +389,40 @@ func (s *StreamEditor) tablesNow(sheet string) []tableNow {
 	return out
 }
 
+// prefixed tells whether a sheet's elements are written with a prefix.
+func (s *StreamEditor) prefixed() bool {
+	for _, zf := range s.zr.File {
+		part := false
+		for _, p := range s.parts {
+			part = part || p == zf.Name
+		}
+		if !part {
+			continue
+		}
+		r, err := zf.Open()
+		if err != nil {
+			continue
+		}
+		head := make([]byte, 4096)
+		n, _ := io.ReadFull(r, head)
+		r.Close()
+		for head = head[:n]; ; {
+			k := bytes.IndexByte(head, '<')
+			if k < 0 || k+1 >= len(head) {
+				break
+			}
+			if head = head[k+1:]; head[0] == '?' || head[0] == '!' {
+				continue
+			}
+			if e := bytes.IndexAny(head, " \t\r\n/>"); e > 0 && bytes.IndexByte(head[:e], ':') > 0 {
+				return true
+			}
+			break
+		}
+	}
+	return false
+}
+
 // anySpills tells whether the workbook holds dynamic arrays.
 func (s *StreamEditor) anySpills() bool {
 	for _, sh := range s.wb.Sheets {
@@ -493,7 +529,7 @@ func (s *StreamEditor) usedNow(sheet string) grid.Range {
 func (s *StreamEditor) Set(sheet string, row, col int, v input.Value) error {
 	if v.Formula != "" {
 		if err := formula.Check(v.Formula); err != nil {
-			return fmt.Errorf("%s: =%s is not a valid formula: %v", grid.FormatRef(sheet, grid.Range{R1: row, C1: col, R2: row, C2: col}), strings.TrimPrefix(v.Formula, "="), err)
+			return fmt.Errorf("%s: %w", grid.FormatRef(sheet, grid.Range{R1: row, C1: col, R2: row, C2: col}), formula.Explain(v.Formula, err))
 		}
 		stored := formula.ToFile(v.Formula)
 		if dynamicFormula(stored, sheet, s.definedAs) {
@@ -502,6 +538,9 @@ func (s *StreamEditor) Set(sheet string, row, col int, v input.Value) error {
 		if formula.HasAt(v.Formula) {
 			v.Formula = formula.FromFile(withoutAt(stored))
 		}
+	}
+	if err := checkText(v.Text); err != nil {
+		return fmt.Errorf("%s: %w", grid.FormatRef(sheet, grid.Range{R1: row, C1: col, R2: row, C2: col}), err)
 	}
 	name, err := s.sheetName(sheet)
 	if err != nil {

@@ -43,6 +43,9 @@ type judge struct {
 	// oneCell tells whether a cell anchors a legacy array formula in one
 	// cell (see oneCellNote); nil where none is told.
 	oneCell func(sheet string, row, col int) bool
+	// blocked tells whether a dynamic array shows #SPILL!, which is what
+	// other formulas then read there; nil where none is told.
+	blocked func(f *formulaAt) bool
 
 	evals  map[*formulaAt]*judged
 	asking map[*formulaAt]bool // being computed by doubt
@@ -77,6 +80,9 @@ func newJudge(eng *engine.Engine, g *cycleGraph, rs *resolver, ty *typer, fresh 
 		}
 		if j.frozen[f] {
 			return cellToCalc(f.stored), true
+		}
+		if j.blocked != nil && j.blocked(f) {
+			return engine.Value{Kind: engine.Error, Str: engine.ErrSpill}, true
 		}
 		if !j.asking[f] && j.mayDoubt(f) {
 			if why := j.doubt(f); why != "" {

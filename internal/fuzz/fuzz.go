@@ -233,7 +233,8 @@ type Result struct {
 	// Saved counts the files the editors saved (an edit, two editors) that
 	// hold a formula result of each stored form, and a shared formula (see
 	// Results): the forms the invariants were put to.
-	Saved map[string]int
+	Saved   map[string]int
+	Blocked int // arrays showing #SPILL! judged by what stands in their way (checkSpills)
 	// Repeated counts the edits that removed a dynamic array and were made
 	// again, by each editor, on the bytes they first found (see repeatFrom).
 	Repeated int
@@ -730,6 +731,9 @@ func (s *session) stepNow(e Edit, i int) (outcome, error) {
 	}
 	for k, ed := range editors {
 		vs, cells := inspect(after[k])
+		if len(vs) == 0 {
+			vs = checkOpens(after[k])
+		}
 		for _, v := range vs {
 			v.detail = ed.name + " editor: " + v.detail
 			o.broken = append(o.broken, v)
@@ -739,6 +743,11 @@ func (s *session) stepNow(e Edit, i int) (outcome, error) {
 	if d != "" {
 		o.broken = append(o.broken, violation{"editors", d})
 	} else if wb != nil {
+		n, vs := checkSpills(wb)
+		if s.res != nil {
+			s.res.Blocked += n
+		}
+		o.broken = append(o.broken, vs...)
 		// Where the formulas went: the model of kinds, followed through the edit.
 		m := newModel(prev)
 		m.r = newReach(prev)

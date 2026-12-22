@@ -4,9 +4,12 @@
 both Excels, against the pack's CHECKLIST.md. Desktop Excel for Mac 16.118 (build
 1214), en-US with region Sweden; Excel for the web 16.0.20813.42305, en-US.
 
-- **29 of 31 open without a repair, in both Excels. 20 and 20b do not:** each
-  stores a `#SPILL!`, which Excel calls a damaged file (**stored-spill-error** in
-  [excel-findings.md](../../docs/excel-findings.md)).
+- **All 31 open without a repair, in both Excels.** On the first run 20 and 20b
+  did not: each stored a `#SPILL!` as it was (**stored-spill-error** in
+  [excel-findings.md](../../docs/excel-findings.md)). Fixed, the pack was built
+  and opened again the same day, with four files of the newer errors, two from
+  each editor: 35 of 35 open, and every formula is Excel's own answer but the one
+  below.
 - **Controls:** a good workbook opened and one with overlapping merges was
   refused, before and after the pack.
 - **Values:** Excel's answer to every formula is sheets' own, but for one sheets
@@ -42,8 +45,8 @@ fact):
 | 17b-thread | opened | 2 of 2 |  |
 | 18-from-csv | opened | 2 of 3 | the two-line comment wraps: [None], not [True] |
 | 19-rules | opened | 5 of 5 |  |
-| 20-dynamic-arrays | **refused** (it would ask to repair) | – | opening |
-| 20b-dynamic-arrays-streamed | **refused** (it would ask to repair) | – | opening |
+| 20-dynamic-arrays | opened | – |  |
+| 20b-dynamic-arrays-streamed | opened | – |  |
 | 20c-spill-on-new-sheet | opened | 2 of 2 |  |
 | 21-spill-refs | opened | 4 of 4 |  |
 | 22-shared-sort | opened | 5 of 5 |  |
@@ -53,7 +56,7 @@ fact):
 | 24b-unprefixed-reentered | opened | 1 of 1 |  |
 | 25-array-formulas | opened | 5 of 5 |  |
 
-124 facts pass and 3 fail, opening each file counted as one.
+126 facts pass and 1 fails, opening each file counted as one.
 
 **Typed by script** (a value set or a formula entered again, then read back;
 `pack/typed.sh`): 20c, 21, 25 and 24 do exactly what the checklist says when a
@@ -71,7 +74,7 @@ Each file's PDF, as desktop Excel prints it, looked at against the checklist.
 | 12, 14 | **pass.** The data bars' axis is red in 12's print and black in 14's; both files say red |
 | 13, 17b | **pass** for what prints; the rules and the thread are facts above |
 | 18 | **fail:** the two-line comment shows on one line (**csv-wrap**) |
-| 20, 20b | **fail:** they do not open |
+| 20, 20b | **pass:** J2 is `#SPILL!`, and the other arrays spill |
 | 23 | **the checklist is wrong here:** Summary!B3 shows 2026-07-01, not ########; this Mac's column is just wide enough |
 
 ## Not checked

@@ -1,0 +1,12 @@
+# Formulas that read a #SPILL! Excel itself saved, and its spill range.
+book: scripts/oracle/testdata/saved-spill.xlsx
+
+excel: set formula2 of range "F1" of s to "=D2"
+excel: set formula2 of range "F2" of s to "=ISERROR(D2)"
+excel: set formula2 of range "F3" of s to "=ERROR.TYPE(D2)"
+excel: set formula2 of range "F4" of s to "=SUM(D2:D3)"
+excel: set formula2 of range "F5" of s to "=IFERROR(D2,\"none\")"
+excel: set formula2 of range "F6" of s to "=COUNT(D2:D4)"
+excel: set formula2 of range "F7" of s to "=SUM(D2#)"
+excel: set formula2 of range "F8" of s to "=ISREF(D2#)"
+sheets: ["set","BOOK","F1","=D2","F2","=ISERROR(D2)","F3","=ERROR.TYPE(D2)","F4","=SUM(D2:D3)","F5","=IFERROR(D2,\"none\")","F6","=COUNT(D2:D4)","F7","=SUM(D2#)","F8","=ISREF(D2#)"]

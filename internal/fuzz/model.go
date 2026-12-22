@@ -57,7 +57,7 @@ type model struct {
 // dynamic array, other than its first cell, of a workbook after an edit or
 // of one before it (by sheet): ", in the results of the dynamic array at
 // E2:E5". A typed text or a formula lost there was taken by the array (the
-// bug spill-overwrites in known.txt, whose face reads this).
+// bug spill-overwrites, fixed, whose face read this).
 func spillNote(sheet string, r, c int, after *grid.Workbook, before map[string][]grid.Range) string {
 	var rs []grid.Range
 	for _, s := range after.Sheets {
@@ -253,14 +253,16 @@ func (m *model) command(w []string, stdin string) {
 		}
 		// Without --all a clear takes the values and formulas and leaves the
 		// formatting, notes, links and merges (the Delete key): they are not in
-		// its reach (f4.2). --format, --notes and --links clear those instead,
-		// and are not modelled.
+		// its reach (f4.2). --notes and --links are not modelled.
 		all := false
 		for _, a := range w[2:] {
 			switch a {
 			case "--all":
 				all = true
-			case "--format", "--notes", "--links":
+			case "--format": // no formula goes; an array the merges blocked may spill
+				m.r.touch(k, rg)
+				return
+			case "--notes", "--links":
 				fail("clear %s: not modelled", a)
 				return
 			}
@@ -271,6 +273,17 @@ func (m *model) command(w []string, stdin string) {
 		} else {
 			m.r.touchContents(k, rg, false)
 		}
+	case "style": // likewise
+		if len(w) < 2 {
+			fail("style: %v", w)
+			return
+		}
+		k, rg, err := m.target(w[1], "")
+		if err != nil {
+			fail("style %s: %v", w[1], err)
+			return
+		}
+		m.r.touch(k, rg)
 	case "copy", "move":
 		if len(w) < 3 {
 			fail("%s: %v", w[0], w)

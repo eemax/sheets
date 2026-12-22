@@ -34,7 +34,8 @@ const usage = `oracle asks real Excel, and holds sheets to its answers.
   oracle plant                             show that a wrong value, a broken file and a missing prefix are caught
   oracle book <out.xlsx>                   write the case lists' data, to try a finding's formula on (no network)
   oracle check-cases                       find the case formulas Excel will not load (one spoils the workbook)
-  oracle refusals                          ask again what makes Excel call a file damaged (excel/refusals.go)
+  oracle refusals [<text> ...]             ask again what makes Excel call a file damaged (excel/refusals.go)
+  oracle loads [--web] [<function> ...]    type the formulas of excel_loads.txt again: which does Excel not take
   oracle clean                             delete uploads a stopped run left behind
 `
 
@@ -46,7 +47,7 @@ func main() {
 		fmt.Fprint(os.Stderr, usage)
 		os.Exit(2)
 	}
-	cmds := map[string]func([]string) error{"ask": ask, "fetch": fetch, "compare": compareKept, "product": product, "record": record, "record-edits": recordEdits, "record-typed": recordTyped, "desktop": desktop, "plant": plant, "check-cases": checkCases, "refusals": refusals, "book": caseBook, "clean": clean}
+	cmds := map[string]func([]string) error{"ask": ask, "fetch": fetch, "compare": compareKept, "product": product, "record": record, "record-edits": recordEdits, "record-typed": recordTyped, "desktop": desktop, "plant": plant, "check-cases": checkCases, "refusals": refusals, "loads": loads, "book": caseBook, "clean": clean}
 	f := cmds[os.Args[1]]
 	if f == nil {
 		fmt.Fprint(os.Stderr, usage)
