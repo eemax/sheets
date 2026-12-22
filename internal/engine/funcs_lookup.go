@@ -416,9 +416,19 @@ func init() {
 		if err != nil {
 			return *err
 		}
+		// Neither side goes below 0 or past 1,048,576, the grid's rows
+		// (columns as well, though it has fewer): SEQUENCE(1E+10) and
+		// SEQUENCE(-0.5) are #VALUE!. Below 1 there is nothing: #CALC!.
+		r, cols = whole(r), whole(cols)
+		if r < 0 || cols < 0 || r >= grid.MaxRows+1 || cols >= grid.MaxRows+1 {
+			return errv(ErrValue)
+		}
 		ri, ci := int(r), int(cols)
-		if ri < 1 || ci < 1 || ri*ci > 1<<22 {
+		if ri < 1 || ci < 1 {
 			return errv(ErrCalc)
+		}
+		if ri*ci > 1<<22 {
+			return unsupported("SEQUENCE makes more values than the sheets calculator holds")
 		}
 		out := newArr(ri, ci)
 		for i := range out.V {
