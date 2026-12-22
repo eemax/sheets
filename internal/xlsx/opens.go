@@ -43,7 +43,9 @@ type Refusal struct {
 
 // Fixable tells whether the file can be given another form of the same
 // content, which Excel opens.
-func (r Refusal) Fixable() bool { return r.code != "" && (r.formula || errorTypes[r.code] != 0) }
+func (r Refusal) Fixable() bool {
+	return r.kind == "chain" || r.code != "" && (r.formula || errorTypes[r.code] != 0)
+}
 
 func (r Refusal) String() string { return r.Where + ": " + r.Why }
 
@@ -59,6 +61,8 @@ type opening struct {
 	rels   []xRel // the workbook's
 	early  map[string]chan []byte
 	known  map[uint32][]byte // parts at hand, by CRC
+	// noChain passes the calculation chain by: it takes a look at every cell.
+	noChain bool
 }
 
 // inflate is a part's content, nil when it cannot be read.
@@ -225,6 +229,14 @@ func (o *opening) refusals(seen map[string]seenPart) []Refusal {
 		}
 		return list
 	})
+	if !o.noChain {
+		out = append(out, o.chain(func(part string) []byte {
+			if f := o.file(part); f != nil {
+				return seen[strings.ToLower(f.Name)].data
+			}
+			return nil
+		})...)
+	}
 	return out
 }
 
@@ -653,6 +665,9 @@ func guard(name string, before, after []byte, known map[uint32][]byte) ([]byte, 
 	if before != nil {
 		if was, err = openPackage(before); err == nil {
 			was.known = known
+			// It is left out of what is saved, right or wrong. Saying that it
+			// was wrong takes a fifth longer, so a large file goes without.
+			was.noChain = o.rel(chainRel) == "" && len(before) > 1<<20
 			was.readEarly(o)
 		} else {
 			was = nil
@@ -791,6 +806,9 @@ func (o *opening) rezip(parts map[string][]byte) ([]byte, error) {
 		k := strings.ToLower(f.Name)
 		if b, ok := parts[k]; ok {
 			done[k] = true
+			if b == nil {
+				continue // left out
+			}
 			if err := put(f.Name, b); err != nil {
 				return nil, err
 			}

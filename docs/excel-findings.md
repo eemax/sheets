@@ -47,6 +47,7 @@ and `check` names the same in another program's file (`will-not-open`).
 | **stored-spill-error** | `#SPILL!`, `#CALC!` and the other newer errors stored as they are | **fixed**: stored as Excel stores them, `#VALUE!` in the cell and the error beside it in rich value metadata. `check --fix` does it to a file another program wrote |
 | **read-spill-error** | the `#SPILL!` and `#CALC!` Excel saved read as `#VALUE!` | **fixed**: read as what they are, by every command and by the formulas over them (`=ERROR.TYPE(D2)` is 9). `=D2` over a blocked array gave the array's first value, and gives `#SPILL!` now |
 | **unloadable-formula** | formulas Excel does not load, stored without a word | **fixed**: refused as they are typed, with the reason: `ROUND takes 2 arguments, not 1` |
+| **stale-calc-chain** (new) | every workbook with formulas that Excel saved lists the cells holding them (`calcChain`). A streamed `set` over a formula, or a row inserted or deleted, kept the old list: "corrupt", on 4 of 4 real files of that kind | **fixed**: an edit leaves the list out, in both editors, and Excel makes it again (`TestCalcChain`). Not seen before because openpyxl and XlsxWriter write no list; half the fuzzer's files hold one now |
 | **a silent loss** (new) | `sheets set f.xlsx D2 5` over a `#SPILL!` Excel itself had saved: the command said `D2 ← 5`, and the file kept the old formula | **fixed**, in both editors, for `set`, `write`, `clear`, `copy`, `move`, `replace` and a row deleted (`excel-edits/spill-error-*`, `TestOverExcelsSpill`). The library keeps a cell's formula when the cell has value metadata |
 
 **What Excel refuses a file for,** as far as it was asked:
@@ -81,6 +82,9 @@ and `check` names the same in another program's file (`will-not-open`).
   that overlap; a style or a value metadata index the workbook does not have; a
   text above 32,767 characters; a boolean that is neither 0 nor 1; a number that
   is none (`NaN`); a table named like a cell.
+- **The list of formula cells** (`calcChain`): one that names a cell with no
+  formula and in no array's results, or a sheet that is not there, or is empty.
+  One that is short, says a cell twice, or is missing is taken.
 - **It opens** a name given twice, a merge of one cell, a name `T1`, a
   validation list above 255 characters, and stale value metadata on a number.
 

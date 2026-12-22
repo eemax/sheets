@@ -196,6 +196,11 @@ func (res *CheckResult) restoreErrors(data []byte) error {
 	seen := map[string]seenPart{}
 	has := o.refusals(seen) // those the file had, and those its results computed now are
 	res.Left = has
+	for _, r := range res.Refused { // the editor that made the fix leaves the list out
+		if r.kind == "chain" && !slices.ContainsFunc(has, func(h Refusal) bool { return h.kind == "chain" }) {
+			res.Restored = append(res.Restored, r)
+		}
+	}
 	if !slices.ContainsFunc(has, Refusal.Fixable) {
 		return nil
 	}

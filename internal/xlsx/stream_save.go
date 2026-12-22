@@ -173,9 +173,13 @@ func (s *StreamEditor) Render() ([]byte, error) {
 		_, err = w.Write(b)
 		return err
 	}
+	chain, chainRels := s.p.chainPart()
 	for _, zf := range s.zr.File {
 		name := zf.Name
 		lower := strings.ToLower(name)
+		if chain != "" && lower == chain {
+			continue // Excel makes it again (chain.go)
+		}
 		if hasCustom && lower == strings.ToLower(customPart) {
 			continue // written last, with the stamp
 		}
@@ -265,6 +269,15 @@ func (s *StreamEditor) Render() ([]byte, error) {
 			change = addCustomType
 		case !hasCustom && name == "_rels/.rels":
 			change = addCustomRel
+		}
+		if chain != "" && (lower == contentTypes || lower == chainRels) {
+			and := change
+			change = func(b []byte) []byte {
+				if and != nil {
+					b = and(b)
+				}
+				return withoutChain(b)
+			}
 		}
 		if change == nil && !isValue[lower] {
 			if err := copyRaw(zw, zf); err != nil {

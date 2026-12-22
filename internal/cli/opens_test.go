@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -441,5 +442,79 @@ func TestLeftAsItIs(t *testing.T) {
 		if out, _ := runCLI("", "check", "--fix", path); strings.Contains(out, "restored") || !strings.Contains(out, "will not open this file: #SPILL!") || strings.Contains(out, "What to do: sheets check --fix") {
 			t.Errorf("check --fix:\n%s", out)
 		}
+	}
+}
+
+// TestCalcChain: Excel lists the cells that hold formulas in every workbook it
+// saves (calcChain), and refuses the file when one of them holds none. An edit
+// that takes a formula away, or moves one, leaves the list out, in both
+// editors; the list another program broke is named by check, and left out by
+// its fix; and undo gives the file back with its list.
+func TestCalcChain(t *testing.T) {
+	const part = "xl/calcChain.xml"
+	book := func(t *testing.T, cells string) string {
+		t.Helper()
+		r := excel.Refusal{Chain: cells}
+		dir := t.TempDir()
+		t.Setenv("SHEETS_CACHE_DIR", filepath.Join(dir, ".cache"))
+		path := filepath.Join(dir, "book.xlsx")
+		if err := os.WriteFile(path, r.Book(), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	has := func(t *testing.T, path string) bool {
+		t.Helper()
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return bytes.Contains(data, []byte(part))
+	}
+	for _, stream := range []string{"never", "always"} {
+		t.Run(stream, func(t *testing.T) {
+			t.Setenv("SHEETS_STREAM", stream)
+			for _, args := range [][]string{
+				{"set", "BOOK", "S!B1", "5"}, {"set", "BOOK", "S!D9", "5"}, {"clear", "BOOK", "S!B1"},
+				{"rows", "insert", "BOOK", "S!1"}, {"rows", "delete", "BOOK", "S!1"}, {"cols", "insert", "BOOK", "S!A"},
+				{"move", "BOOK", "S!B1", "S!D4"}, {"write", "BOOK", "S!B1", "--from", "tsv"}, {"style", "BOOK", "S!B1", "bold"},
+			} {
+				path := book(t, "B1")
+				before, _ := os.ReadFile(path)
+				cmd := slices.Clone(args)
+				cmd[slices.Index(cmd, "BOOK")] = path
+				if out, code := runCLI("7\n", cmd...); code != 0 {
+					t.Errorf("%v: exit %d:\n%s", args, code, out)
+				}
+				opens(t, strings.Join(args, " "), path)
+				if has(t, path) {
+					t.Errorf("%v kept the list", args)
+				}
+				if out, code := runCLI("", "undo", path); code != 0 {
+					t.Errorf("undo of %v: exit %d:\n%s", args, code, out)
+				}
+				if after, _ := os.ReadFile(path); !bytes.Equal(before, after) {
+					t.Errorf("undo of %v does not give the file back", args)
+				}
+			}
+			for _, cells := range []string{"B1 A1", "B1 Z9", "nothing"} {
+				path := book(t, cells)
+				if out, _ := runCLI("", "check", path); !strings.Contains(out, "will not open this file") || !strings.Contains(out, "calcChain") {
+					t.Errorf("check of a list of %s:\n%s", cells, out)
+				}
+				if out, _ := runCLI("", "check", "--fix", path); !strings.Contains(out, "left out the file's list of formula cells") {
+					t.Errorf("check --fix of a list of %s:\n%s", cells, out)
+				}
+				opens(t, "check --fix", path)
+				path = book(t, cells)
+				if out, code := runCLI("", "set", path, "S!D9", "5"); code != 0 || !strings.Contains(out, "Excel would not open this file before this change") {
+					t.Errorf("an edit of a list of %s: exit %d:\n%s", cells, code, out)
+				}
+				opens(t, "an edit", path)
+			}
+			if out, _ := runCLI("", "check", book(t, "B1 B1")); strings.Contains(out, "will not open") {
+				t.Errorf("a list Excel takes:\n%s", out)
+			}
+		})
 	}
 }

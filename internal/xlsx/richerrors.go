@@ -290,11 +290,16 @@ func insertAt(b []byte, at int, s string) []byte {
 // storeErrors gives the errors stored as they are the form Excel gives them.
 // One that has no form seen in Excel is left without a value, when a formula
 // gives it: the file opens, and Excel computes it. The file is as it was when
-// there are none. What Excel would refuse the file made for comes back too,
+// there are none. A calculation chain that is wrong is left out. What Excel would refuse the file made for comes back too,
 // as found by looking through it again.
 func storeErrors(data []byte, o *opening, has []Refusal, seen map[string]seenPart) ([]byte, []Refusal, error) {
 	byPart := map[string]map[string]Refusal{}
+	chain := false
 	for _, r := range has {
+		if r.kind == "chain" {
+			chain = true
+			continue
+		}
 		if !r.Fixable() {
 			continue
 		}
@@ -304,7 +309,7 @@ func storeErrors(data []byte, o *opening, has []Refusal, seen map[string]seenPar
 		}
 		byPart[k][grid.CellName(r.Row, r.Col)] = r
 	}
-	if len(byPart) == 0 {
+	if len(byPart) == 0 && !chain {
 		return data, has, nil
 	}
 	stamped := o.p.stamped()
@@ -374,6 +379,20 @@ func storeErrors(data []byte, o *opening, has []Refusal, seen map[string]seenPar
 			}
 		}
 	}
+	if chain {
+		part, rels := o.p.chainPart()
+		for _, k := range []string{contentTypes, rels} {
+			b := parts[k]
+			if b == nil {
+				var err error
+				if b, err = o.p.read(k); err != nil {
+					return nil, nil, err
+				}
+			}
+			parts[k] = withoutChain(b)
+		}
+		parts[part] = nil
+	}
 	out, err := o.rezip(parts)
 	if err != nil {
 		return nil, nil, err
@@ -391,16 +410,17 @@ func storeErrors(data []byte, o *opening, has []Refusal, seen map[string]seenPar
 	return out, left, nil
 }
 
+const contentTypes = "[content_types].xml"
+
 // register tells the package of parts added to it.
 func (o *opening) register(fresh []string, parts map[string][]byte) error {
 	if len(fresh) == 0 {
 		return nil
 	}
 	about := map[string][2]string{metadataPart: {metadataType, metadataCT}, richValuePart: {richValueType, richValueCT}, richShapePart: {richShapeType, richShapeCT}}
-	const types = "[content_types].xml"
 	dir := path.Dir(o.wbPath)
 	rels := strings.ToLower(path.Join(dir, "_rels", path.Base(o.wbPath)+".rels"))
-	ct, err := o.p.read(types)
+	ct, err := o.p.read(contentTypes)
 	if err != nil {
 		return err
 	}
@@ -419,7 +439,7 @@ func (o *opening) register(fresh []string, parts map[string][]byte) error {
 		ct = insertAt(ct, a, `<Override PartName="/`+name+`" ContentType="`+about[k][1]+`"/>`)
 		rb = insertAt(rb, b, fmt.Sprintf(`<Relationship Id="rIdSheetsRich%d" Type="%s" Target="/%s"/>`, i+1, about[k][0], name))
 	}
-	parts[types], parts[rels] = ct, rb
+	parts[contentTypes], parts[rels] = ct, rb
 	return nil
 }
 

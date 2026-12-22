@@ -314,7 +314,11 @@ func refusedFindings(rs []xlsx.Refusal) []checkFinding {
 func restoredChanges(rs []xlsx.Refusal) []checkChange {
 	var out []checkChange
 	for _, r := range rs {
-		if n := len(out); n == 0 || out[n-1].Sheet != r.Sheet {
+		if r.Row == 0 { // the calculation chain, the one that is of no cell
+			out = append(out, checkChange{Change: "restored", Count: 1, Message: "left out the file's list of formula cells, which named one without a formula; Excel makes it again (it would not open the file)"})
+			continue
+		}
+		if n := len(out); n == 0 || out[n-1].Cells == nil || out[n-1].Sheet != r.Sheet {
 			out = append(out, checkChange{Change: "restored", Sheet: r.Sheet})
 		}
 		c := &out[len(out)-1]

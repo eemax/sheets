@@ -253,14 +253,16 @@ func (m *model) command(w []string, stdin string) {
 		}
 		// Without --all a clear takes the values and formulas and leaves the
 		// formatting, notes, links and merges (the Delete key): they are not in
-		// its reach (f4.2). --format, --notes and --links clear those instead,
-		// and are not modelled.
+		// its reach (f4.2). --notes and --links are not modelled.
 		all := false
 		for _, a := range w[2:] {
 			switch a {
 			case "--all":
 				all = true
-			case "--format", "--notes", "--links":
+			case "--format": // no formula goes; an array the merges blocked may spill
+				m.r.touch(k, rg)
+				return
+			case "--notes", "--links":
 				fail("clear %s: not modelled", a)
 				return
 			}
@@ -271,6 +273,17 @@ func (m *model) command(w []string, stdin string) {
 		} else {
 			m.r.touchContents(k, rg, false)
 		}
+	case "style": // likewise
+		if len(w) < 2 {
+			fail("style: %v", w)
+			return
+		}
+		k, rg, err := m.target(w[1], "")
+		if err != nil {
+			fail("style %s: %v", w[1], err)
+			return
+		}
+		m.r.touch(k, rg)
 	case "copy", "move":
 		if len(w) < 3 {
 			fail("%s: %v", w[0], w)

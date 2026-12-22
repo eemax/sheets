@@ -1,7 +1,10 @@
 package excel
 
 import (
+	"archive/zip"
+	"bytes"
 	"fmt"
+	"io"
 	"math"
 	"regexp"
 	"strconv"
@@ -16,12 +19,16 @@ import (
 type Refusal struct {
 	Error   string // a result stored as an error, <c t="e"><v>…</v></c>
 	Formula string // or a formula
+	Chain   string // or the cells calcChain lists, where B1 alone holds a formula
 	Refused bool
 }
 
 func (r Refusal) String() string {
 	if r.Error != "" {
 		return "a stored " + r.Error
+	}
+	if r.Chain != "" {
+		return "calcChain of " + r.Chain
 	}
 	return "=" + r.Formula
 }
@@ -33,6 +40,8 @@ func (r Refusal) Book() []byte {
 	w.Cell(1, 1, Num(1), "")
 	if r.Error != "" {
 		w.Cell(1, 2, Value{Kind: Error, Str: r.Error}, "")
+	} else if r.Chain != "" {
+		w.Formula(1, 2, "A1+1", Plain)
 	} else {
 		kind := Plain
 		if strings.HasPrefix(r.Formula, "SORTBY") {
@@ -41,11 +50,60 @@ func (r Refusal) Book() []byte {
 		w.Formula(1, 2, r.Formula, kind)
 	}
 	b, _ := w.Bytes()
+	if r.Chain != "" {
+		b = withChain(b, strings.Fields(strings.Replace(r.Chain, "nothing", "", 1)))
+	}
 	return b
+}
+
+// withChain adds a calcChain part that lists cells of the first sheet.
+func withChain(b []byte, cells []string) []byte {
+	const head = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` + "\n"
+	zr, err := zip.NewReader(bytes.NewReader(b), int64(len(b)))
+	if err != nil {
+		panic(err)
+	}
+	var out bytes.Buffer
+	zw := zip.NewWriter(&out)
+	put := func(name, text string) {
+		if w, err := zw.Create(name); err != nil {
+			panic(err)
+		} else if _, err := io.WriteString(w, text); err != nil {
+			panic(err)
+		}
+	}
+	for _, f := range zr.File {
+		r, err := f.Open()
+		if err != nil {
+			panic(err)
+		}
+		part, err := io.ReadAll(r)
+		if err != nil {
+			panic(err)
+		}
+		text := string(part)
+		switch f.Name {
+		case "[Content_Types].xml":
+			text = strings.Replace(text, "</Types>", `<Override PartName="/xl/calcChain.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.calcChain+xml"/></Types>`, 1)
+		case "xl/_rels/workbook.xml.rels":
+			text = strings.Replace(text, "</Relationships>", `<Relationship Id="rIdChain" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/calcChain" Target="calcChain.xml"/></Relationships>`, 1)
+		}
+		put(f.Name, text)
+	}
+	list := ""
+	for _, c := range cells {
+		list += `<c r="` + c + `" i="1"/>`
+	}
+	put("xl/calcChain.xml", head+`<calcChain xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">`+list+`</calcChain>`)
+	if err := zw.Close(); err != nil {
+		panic(err)
+	}
+	return out.Bytes()
 }
 
 // Refusals are the answers of both Excels.
 var Refusals = []Refusal{
+	{Chain: "B1"}, {Chain: "B1 B1"}, {Chain: "B1 A1", Refused: true}, {Chain: "B1 Z9", Refused: true}, {Chain: "nothing", Refused: true},
 	{Error: "#NULL!"}, {Error: "#DIV/0!"}, {Error: "#VALUE!"}, {Error: "#REF!"}, {Error: "#NAME?"}, {Error: "#NUM!"}, {Error: "#N/A"},
 	{Error: "#GETTING_DATA"},
 	{Error: "#SPILL!", Refused: true}, {Error: "#CALC!", Refused: true}, {Error: "#FIELD!", Refused: true},

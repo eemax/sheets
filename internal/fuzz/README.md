@@ -596,6 +596,10 @@ There are 40 small workbooks, about 354 KB in all, in `testdata/pool/`:
   header row, a first column, both, or a few rows and columns, 3 with rows only,
   3 with columns only and 11 with both: the pool held none, and every rows or
   columns insert or delete in the default mode ran with no split to move;
+- Excel's **list of formula cells** (`calcChain`) in 20 files (`fuzzgen.py
+  --chains`): every workbook with formulas Excel saved has one, neither producer
+  writes it, and Excel refuses a file whose list names a cell without a formula.
+  The pool held none, and a streamed edit that broke the list went unseen;
 - an Excel table in 19 of the files: over the data (A1:G, 9 files; sheets
   does not move cells into, out of or within a table, so the cells the
   formulas read cannot be moved there), or in a block of its own (W1:Y5,
@@ -616,7 +620,7 @@ results of every type but an error, and the edits add the rest.
 
 To regenerate the pool:
 
-    uv run --with openpyxl==3.1.5 --with xlsxwriter==3.3.1 python scripts/fuzzgen.py --notes --panes internal/fuzz/testdata
+    uv run --with openpyxl==3.1.5 --with xlsxwriter==3.3.1 python scripts/fuzzgen.py --notes --panes --chains internal/fuzz/testdata
 
 - **The versions are pinned:** a newer release may write other bytes, which
   would change every edit each seed makes and need `known.txt` made again.
