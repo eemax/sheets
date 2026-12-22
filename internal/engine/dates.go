@@ -55,8 +55,9 @@ func (c *ctx) dateOut(v Value) Value {
 
 // serialOf gives the serial of a civil date.
 func serialOf(y, m, d int) float64 {
-	t := time.Date(y, time.Month(m), d, 0, 0, 0, 0, time.UTC)
-	days := math.Floor(t.Sub(time.Date(1899, 12, 31, 0, 0, 0, 0, time.UTC)).Hours()/24 + 0.5)
+	// In seconds: a time.Duration ends 292 years on, in 2192.
+	t := time.Date(y, time.Month(m), d, 0, 0, 0, 0, time.UTC).Unix()
+	days := float64((t - time.Date(1899, 12, 31, 0, 0, 0, 0, time.UTC).Unix()) / 86400)
 	if days >= 60 { // on or after 1 March 1900, past the phantom 29 February
 		days++
 	}
@@ -79,15 +80,27 @@ func civilDate(serial float64) (y, m, d int) {
 	return t.Year(), int(t.Month()), t.Day()
 }
 
-// timeOf gives the time of day of a serial: hour, minute, second, rounded
-// to the second as Excel shows it.
-func timeOf(serial float64) (h, mi, s int) {
-	frac := serial - math.Floor(serial)
-	secs := int(math.Floor(frac*86400 + 0.5))
-	if secs >= 86400 {
-		secs = 86399
+// instant rounds a serial to the second, as YEAR, MONTH, DAY, WEEKDAY,
+// HOUR, MINUTE and SECOND do together: 45322.999999 is midnight of the next
+// day, and HOUR(0.999999) is 0. Excel adds half a second and cuts hours,
+// minutes and seconds off one after the other, each on the binary number;
+// which way an exact half goes hangs on that order (SECOND(1.5/86400) is 2,
+// SECOND(2.5/86400) is 2 too).
+func instant(serial float64) (day float64, h, mi, s int) {
+	x := serial + 0.5/86400
+	day = math.Floor(x)
+	part := func(unit float64) int {
+		n := math.Floor(unit)
+		x = unit - n
+		return int(n)
 	}
-	return secs / 3600, secs / 60 % 60, secs % 60
+	x -= day
+	// Each product is rounded before its whole part goes (no fused
+	// multiply-add).
+	h = part(float64(x * 24))
+	mi = part(float64(x * 60))
+	s = part(float64(x * 60))
+	return day, h, mi, s
 }
 
 // epoch1904 is the days from the 1900 date system's day 0 to the 1904
@@ -138,6 +151,7 @@ func parseDateTimeOf(s string) (float64, bool) {
 	if t == "" {
 		return 0, false
 	}
+	t = strings.ReplaceAll(strings.ReplaceAll(t, " :", ":"), ": ", ":") // "1 : 30"
 	// A time part: the last field holding a colon, with an optional AM/PM.
 	fields := strings.Fields(t)
 	var timeVal float64
@@ -172,51 +186,68 @@ func parseDateTimeOf(s string) (float64, bool) {
 	return d + timeVal, true
 }
 
+// parseTime reads h:mm, h:mm:ss, or mm:ss.f (a decimal point in the second
+// of two parts makes it seconds: "1:30.5" is a minute and a half). One part
+// may run over, and only one: "0:75" is 1:15, "25:00" a day and an hour,
+// "25:75" no time. With AM or PM none may, and the hour is at most 12
+// ("0:30 PM" is 12:30). A last part may be missing ("1:"). Seconds count to
+// the millisecond.
 func parseTime(s, ampm string) (float64, bool) {
 	parts := strings.Split(s, ":")
-	if len(parts) > 3 {
+	if n := len(parts); n > 1 && parts[n-1] == "" && ampm == "" {
+		parts = parts[:n-1]
+		if len(parts) == 1 {
+			parts = append(parts, "0")
+		}
+	}
+	if len(parts) > 3 || len(parts) == 1 && ampm == "" {
 		return 0, false
 	}
 	var vals [3]float64
 	for i, p := range parts {
-		if p == "" {
+		whole, _, point := strings.Cut(p, ".")
+		if point && (i == 0 || i < len(parts)-1) {
+			return 0, false
+		}
+		// At most four digits, and no three that start with a 0.
+		if whole == "" || len(whole) > 4 || len(whole) == 3 && whole[0] == '0' {
 			return 0, false
 		}
 		v, err := strconv.ParseFloat(p, 64)
 		if err != nil || v < 0 {
 			return 0, false
 		}
-		if i < 2 && strings.Contains(p, ".") {
-			return 0, false
-		}
 		vals[i] = v
 	}
 	h, m, sec := vals[0], vals[1], vals[2]
-	if len(parts) == 1 && ampm == "" {
+	if len(parts) == 2 && strings.Contains(parts[1], ".") {
+		h, m, sec = 0, h, m
+	}
+	over := 0
+	if h >= 24 {
+		over++
+	}
+	if m >= 60 {
+		over++
+	}
+	if sec >= 60 {
+		over++
+	}
+	if over > 1 {
 		return 0, false
 	}
-	if m >= 60 || sec >= 60 {
-		return 0, false
-	}
-	switch ampm {
-	case "AM", "A":
-		if h > 12 || h == 0 {
+	if ampm != "" {
+		if h > 12 || over > 0 {
 			return 0, false
 		}
 		if h == 12 {
 			h = 0
 		}
-	case "PM", "P":
-		if h > 12 || h == 0 {
-			return 0, false
-		}
-		if h != 12 {
+		if ampm[0] == 'P' {
 			h += 12
 		}
 	}
-	if h >= 10000 {
-		return 0, false
-	}
+	sec = math.Floor(sec*1000+0.5) / 1000
 	return (h*3600 + m*60 + sec) / 86400, true
 }
 
@@ -315,7 +346,12 @@ func wordDate(fields []string) (float64, bool) {
 		if len(rest[0]) == 4 || nums[0] > 31 { // January 2024
 			return civilSerial(fullYear(nums[0], len(rest[0])), m, 1)
 		}
-		return civilSerial(time.Now().Year(), m, nums[0])
+		if n, ok := civilSerial(time.Now().Year(), m, nums[0]); ok || mi > 0 {
+			return n, ok
+		}
+		// A day the month does not have this year is a year instead: Feb 30
+		// is February 1930. (30 Feb is no date.)
+		return civilSerial(fullYear(nums[0], len(rest[0])), m, 1)
 	case 2:
 		d, y := nums[0], nums[1]
 		dl, yl := len(rest[0]), len(rest[1])
@@ -358,24 +394,32 @@ func daysIn(y, m int) int {
 }
 
 // dateSerial is DATE(y, m, d): months and days roll over, years under 1900
-// count from 1900.
+// count from 1900 (DATE(1899,12,31) is in 3799). The month must fall in 1900
+// to 9999 before the days are counted: DATE(1900,0,32) and DATE(9999,13,-5)
+// are #NUM!. A year above 10000 is taken as 10000, which months can bring
+// back into range (DATE(12000,-20,1) is in 9998), a day outside -32768 to
+// 32767 as 32767; a month there is #NUM!.
 func dateSerial(y, m, d float64) Value {
-	yi, mi, di := int(math.Floor(y)), int(math.Floor(m)), int(math.Floor(d))
-	if yi < 0 || yi >= 10000 {
+	y, m, d = min(whole(y), 10000), whole(m), whole(d)
+	if y < 0 || m <= math.MinInt16 || m >= math.MaxInt16 {
 		return errv(ErrNum)
 	}
+	if d < math.MinInt16 || d > math.MaxInt16 {
+		d = math.MaxInt16
+	}
+	yi := int(y)
 	if yi < 1900 {
 		yi += 1900
 	}
 	// Months roll into years, days into months: serials count on evenly
 	// from the first of a month (the phantom 29 February included).
-	total := yi*12 + mi - 1
+	total := yi*12 + int(m) - 1
 	yi = floorDiv(total, 12)
-	mi = total - yi*12 + 1
+	mi := total - yi*12 + 1
 	if yi < 1900 || yi > 9999 {
 		return errv(ErrNum)
 	}
-	s := serialOf(yi, mi, 1) + float64(di-1)
+	s := serialOf(yi, mi, 1) + d - 1
 	if s < 0 || s >= 2958466 {
 		return errv(ErrNum)
 	}

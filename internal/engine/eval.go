@@ -636,17 +636,7 @@ func binop(op string, x, y Value) Value {
 		}
 		return numOrErr(p / q)
 	case "^":
-		if p == 0 && q == 0 {
-			return errv(ErrNum)
-		}
-		if p == 0 && q < 0 {
-			return errv(ErrDiv0)
-		}
-		r := math.Pow(p, q)
-		if math.IsNaN(r) {
-			return errv(ErrNum)
-		}
-		return numOrErr(r)
+		return excelPow(p, q)
 	}
 	return errv(ErrValue)
 }

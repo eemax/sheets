@@ -233,7 +233,7 @@ func lex(s string) ([]token, error) {
 					j = k
 				}
 			}
-			n, err := strconv.ParseFloat(s[i:j], 64)
+			n, err := typedNumber(s[i:j])
 			if err != nil {
 				return nil, ErrSyntax
 			}
@@ -700,4 +700,27 @@ func (p *parser) arrayConst() (*node, error) {
 			return nil, ErrSyntax
 		}
 	}
+}
+
+// typedNumber reads a number as Excel reads one typed or in a file's
+// formula: its first 15 digits, the rest cut off rather than rounded
+// (ROUND(2.4999999999999996,0) is 2, 123456789012345678 is
+// 123456789012345000), and 0 when it is too small for a number of full
+// precision (1E-308).
+func typedNumber(s string) (float64, error) {
+	b := []byte(s)
+	digits := 0
+	for i, c := range b {
+		if c == 'e' || c == 'E' {
+			break
+		}
+		if c < '0' || c > '9' || digits == 0 && c == '0' {
+			continue // a sign, the point, or a zero in front
+		}
+		if digits++; digits > 15 {
+			b[i] = '0'
+		}
+	}
+	n, err := strconv.ParseFloat(string(b), 64)
+	return flush(n), err
 }

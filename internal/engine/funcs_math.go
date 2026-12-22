@@ -13,13 +13,16 @@ import (
 // blanks are skipped); typed directly, logical values and text that reads
 // as a number count too, other text is #VALUE!. With all, text and
 // logical values in references count as well (as 0 and 1), as the A
-// functions do. Errors stop it, unless skipErr.
+// functions do (STDEVA(D1:D8)); those take only the numbers of an array,
+// though: MAXA({-1,"5"}) is -1, VARPA({1,TRUE,"a"}) is 0. Errors stop it,
+// unless skipErr.
 func (c *ctx) collect(a []Value, all, skipErr bool, fn func(x float64)) *Value {
 	var bad *Value
 	for _, v := range a {
 		if isMissing(v) {
 			continue
 		}
+		all := all && v.Kind != Array
 		c.each(v, func(x Value, fromRef bool) bool {
 			switch x.Kind {
 			case Number:
@@ -115,7 +118,7 @@ func init() {
 		for _, x := range xs {
 			s += x * x
 		}
-		return num(s)
+		return numOrErr(flush(s))
 	}))
 	reg("PRODUCT", aggregate(false, func(xs []float64) Value {
 		if len(xs) == 0 {
@@ -125,7 +128,7 @@ func init() {
 		for _, x := range xs {
 			p *= x
 		}
-		return numOrErr(p)
+		return numOrErr(flush(p))
 	}))
 	avg := func(xs []float64) Value {
 		if len(xs) == 0 {
@@ -134,7 +137,24 @@ func init() {
 		return num(mean(xs))
 	}
 	reg("AVERAGE", aggregate(false, avg))
-	reg("AVERAGEA", aggregate(true, avg))
+	// AVERAGEA counts an array's texts as 0, alone of the A functions, but
+	// not its logical values: AVERAGEA({1,"3"}) is 0.5, AVERAGEA({1,TRUE}) 1.
+	reg("AVERAGEA", &fnSpec{min: 1, max: -1, args: []argKind{aRef}, f: func(c *ctx, a []Value) Value {
+		xs, err := c.numbers(a, true)
+		if err != nil {
+			return *err
+		}
+		for _, v := range a {
+			if v.Kind == Array {
+				for _, x := range v.Arr.V {
+					if x.Kind == Text {
+						xs = append(xs, 0)
+					}
+				}
+			}
+		}
+		return avg(xs)
+	}})
 	extreme := func(isMax bool) func(xs []float64) Value {
 		return func(xs []float64) Value {
 			if len(xs) == 0 {
@@ -163,9 +183,12 @@ func init() {
 		if n%2 == 1 {
 			return num(s[n/2])
 		}
-		return num((s[n/2-1] + s[n/2]) / 2)
+		if m := s[n/2-1] + s[n/2]; !math.IsInf(m, 0) {
+			return num(m / 2)
+		}
+		return num(s[n/2-1]/2 + s[n/2]/2) // MEDIAN(9E+307,9E+307)
 	}))
-	reg("MODE MODE.SNGL", aggregate(false, func(xs []float64) Value {
+	mode := func(xs []float64) Value {
 		best, count := 0.0, 1
 		for i, x := range xs {
 			n := 0
@@ -182,7 +205,26 @@ func init() {
 			return errv(ErrNA)
 		}
 		return num(best)
-	}))
+	}
+	reg("MODE MODE.SNGL", &fnSpec{min: 1, max: -1, args: []argKind{aRef}, f: func(c *ctx, a []Value) Value {
+		// Only numbers count, also among values given directly, where the
+		// other aggregates read TRUE and "1": MODE("1",1,2) is #N/A,
+		// MODE("a",1,1) is 1.
+		var kept []Value
+		for _, v := range a {
+			switch {
+			case isMissing(v):
+				return errv(ErrValue)
+			case v.Kind != Text && v.Kind != Bool:
+				kept = append(kept, v)
+			}
+		}
+		xs, err := c.numbers(kept, false)
+		if err != nil {
+			return *err
+		}
+		return mode(xs)
+	}})
 	reg("VAR VAR.S", aggregate(false, func(xs []float64) Value { return variance(xs, true) }))
 	reg("VARP VAR.P", aggregate(false, func(xs []float64) Value { return variance(xs, false) }))
 	reg("VARA", aggregate(true, func(xs []float64) Value { return variance(xs, true) }))
@@ -220,7 +262,7 @@ func init() {
 		for _, x := range xs {
 			s += (x - m) * (x - m)
 		}
-		return num(s)
+		return numOrErr(flush(s))
 	}))
 	reg("GEOMEAN", aggregate(false, func(xs []float64) Value {
 		if len(xs) == 0 {
@@ -237,7 +279,7 @@ func init() {
 	}))
 	reg("HARMEAN", aggregate(false, func(xs []float64) Value {
 		if len(xs) == 0 {
-			return errv(ErrNum)
+			return errv(ErrNA) // GEOMEAN of no numbers is #NUM!
 		}
 		s := 0.0
 		for _, x := range xs {
@@ -320,9 +362,15 @@ func init() {
 			if err != nil {
 				return *err
 			}
-			ki := int(math.Ceil(k))
-			if ki < 1 || ki > len(xs) {
+			// k runs from 1 to the count, and a fraction goes to the smaller
+			// number: LARGE(x,1.5) is the second largest, SMALL(x,1.5) the
+			// smallest, LARGE(x,0.5) #NUM!.
+			if !(k >= 1 && k <= float64(len(xs))) {
 				return errv(ErrNum)
+			}
+			ki := int(k)
+			if largest {
+				ki = int(math.Ceil(k))
 			}
 			s := append([]float64(nil), xs...)
 			sort.Float64s(s)
@@ -334,33 +382,45 @@ func init() {
 	}
 	reg("LARGE", kth(true))
 	reg("SMALL", kth(false))
-	reg("RANK RANK.EQ RANK.AVG", &fnSpec{min: 2, max: 3, args: []argKind{aVal, aRef, aVal}, f: func(c *ctx, a []Value) Value {
-		x, err := toNumber(a[0])
-		if err != nil {
-			return *err
-		}
-		xs, err := c.numbers(a[1:2], false)
-		if err != nil {
-			return *err
-		}
-		asc, err := numArg(a, 2, 0)
-		if err != nil {
-			return *err
-		}
-		before, same := 0, 0
-		for _, y := range xs {
-			switch {
-			case y == x:
-				same++
-			case asc == 0 && y > x || asc != 0 && y < x:
-				before++
+	rank := func(mean bool) *fnSpec {
+		return &fnSpec{min: 2, max: 3, args: []argKind{aVal, aRef, aVal}, f: func(c *ctx, a []Value) Value {
+			x, err := toNumber(a[0])
+			if err != nil {
+				return *err
 			}
-		}
-		if same == 0 {
-			return errv(ErrNA)
-		}
-		return num(float64(before + 1))
-	}})
+			xs, err := c.numbers(a[1:2], false)
+			if err != nil {
+				return *err
+			}
+			if order, ok := opt(a, 2); ok && order.Kind == Text {
+				return errv(ErrValue) // RANK(4,x,"1") too
+			}
+			asc, err := numArg(a, 2, 0)
+			if err != nil {
+				return *err
+			}
+			before, same := 0, 0
+			for _, y := range xs {
+				switch {
+				case y == x:
+					same++
+				case asc == 0 && y > x || asc != 0 && y < x:
+					before++
+				}
+			}
+			if same == 0 {
+				return errv(ErrNA)
+			}
+			if mean {
+				// Ties share the mean of the ranks they take: the numbers 4, 4
+				// after three larger ones rank 4.5 each.
+				return num(float64(before+1) + float64(same-1)/2)
+			}
+			return num(float64(before + 1))
+		}}
+	}
+	reg("RANK RANK.EQ", rank(false))
+	reg("RANK.AVG", rank(true))
 	pct := func(exclusive bool, quart bool) *fnSpec {
 		return &fnSpec{min: 2, max: 2, args: []argKind{aRef, aVal}, f: func(c *ctx, a []Value) Value {
 			xs, err := c.numbers(a[:1], false)
@@ -372,6 +432,9 @@ func init() {
 				return *err
 			}
 			if quart {
+				if k < 0 { // QUARTILE(x,-0.5) is not QUARTILE(x,0)
+					return errv(ErrNum)
+				}
 				k = math.Trunc(k)
 				if k < 0 || k > 4 || exclusive && (k <= 0 || k >= 4) {
 					return errv(ErrNum)
@@ -387,6 +450,9 @@ func init() {
 	reg("QUARTILE.EXC", pct(true, true))
 	paired := func(f func(xs, ys []float64) Value) *fnSpec {
 		return &fnSpec{min: 2, max: 2, args: []argKind{aArr, aArr}, f: func(c *ctx, a []Value) Value {
+			if c.blankCell(a[0]) || c.blankCell(a[1]) {
+				return errv(ErrValue)
+			}
 			x, y := c.toArr(a[0]), c.toArr(a[1])
 			if len(x.V) != len(y.V) {
 				return errv(ErrNA)
@@ -494,6 +560,9 @@ func init() {
 			if v.Kind == Error {
 				return v
 			}
+			if c.blankCell(v) {
+				return errv(ErrValue)
+			}
 			arrs[i] = c.toArr(v)
 			if arrs[i].Rows != arrs[0].Rows || arrs[i].Cols != arrs[0].Cols {
 				return errv(ErrValue)
@@ -515,13 +584,37 @@ func init() {
 			}
 			total += p
 		}
-		return num(total)
+		return num(flush(total))
 	}})
 	sumx := func(f func(x, y float64) float64) *fnSpec {
 		return &fnSpec{min: 2, max: 2, args: []argKind{aArr, aArr}, f: func(c *ctx, a []Value) Value {
+			if c.blankCell(a[0]) || c.blankCell(a[1]) {
+				return errv(ErrValue)
+			}
 			x, y := c.toArr(a[0]), c.toArr(a[1])
 			if len(x.V) != len(y.V) {
 				return errv(ErrNA)
+			}
+			// The first array's errors come before the second's.
+			for _, arr := range []*Arr{x, y} {
+				for _, v := range arr.V {
+					if v.Kind == Error {
+						return v
+					}
+				}
+			}
+			// An array without a number is #DIV/0!: SUMXMY2("3",1). Two with
+			// numbers that never meet are 0: SUMXMY2({1,"a"},{"b",2}).
+			for _, arr := range []*Arr{x, y} {
+				numbers := 0
+				for _, v := range arr.V {
+					if v.Kind == Number {
+						numbers++
+					}
+				}
+				if numbers == 0 {
+					return errv(ErrDiv0)
+				}
 			}
 			s := 0.0
 			for i := range x.V {
@@ -529,14 +622,34 @@ func init() {
 					s += f(x.V[i].Num, y.V[i].Num)
 				}
 			}
-			return num(s)
+			return numOrErr(flush(s))
 		}}
 	}
 	reg("SUMX2MY2", sumx(func(x, y float64) float64 { return x*x - y*y }))
 	reg("SUMX2PY2", sumx(func(x, y float64) float64 { return x*x + y*y }))
 	reg("SUMXMY2", sumx(func(x, y float64) float64 { return (x - y) * (x - y) }))
 	reg("MMULT", &fnSpec{min: 2, max: 2, args: []argKind{aArr, aArr}, f: func(c *ctx, a []Value) Value {
+		// Anything but numbers, a blank included, makes the whole product
+		// an error: MMULT({1,2;3,4},{1,"a";2,3}) is one #VALUE!. An error
+		// value given directly comes first, then the first array's first
+		// error or text, then the second's.
+		for _, v := range a {
+			if v.Kind == Error {
+				return v
+			}
+		}
 		x, y := c.toArr(a[0]), c.toArr(a[1])
+		for _, arr := range []*Arr{x, y} {
+			for _, v := range arr.V {
+				switch v.Kind {
+				case Number:
+				case Error:
+					return v
+				default:
+					return errv(ErrValue)
+				}
+			}
+		}
 		if x.Cols != y.Rows {
 			return errv(ErrValue)
 		}
@@ -545,15 +658,9 @@ func init() {
 			for j := 0; j < y.Cols; j++ {
 				s := 0.0
 				for k := 0; k < x.Cols; k++ {
-					p, q := x.At(i, k), y.At(k, j)
-					if p.Kind != Number || q.Kind != Number {
-						out.V[i*y.Cols+j] = errv(ErrValue)
-						goto next
-					}
-					s += p.Num * q.Num
+					s += x.At(i, k).Num * y.At(k, j).Num
 				}
-				out.V[i*y.Cols+j] = num(s)
-			next:
+				out.V[i*y.Cols+j] = numOrErr(s)
 			}
 		}
 		return arrOf(out)
@@ -563,9 +670,21 @@ func init() {
 		if err != nil {
 			return *err
 		}
-		bins, err := c.numbers(a[1:], false)
-		if err != nil {
-			return *err
+		// Bins are the numbers alone: text, blanks and even errors in them
+		// are passed over. With none left there is one bin, 0:
+		// FREQUENCY({-1,0,1},D1:D2) of blanks is {2;1}.
+		if a[1].Kind == Error {
+			return a[1]
+		}
+		var bins []float64
+		c.each(a[1], func(x Value, _ bool) bool {
+			if x.Kind == Number {
+				bins = append(bins, x.Num)
+			}
+			return true
+		})
+		if len(bins) == 0 {
+			bins = []float64{0}
 		}
 		order := make([]int, len(bins))
 		for i := range order {
@@ -597,7 +716,7 @@ func init() {
 		if err != nil {
 			return *err
 		}
-		return subtotal(c, int(f)%100, a[1:], false)
+		return subtotal(c, int(whole(f))%100, a[1:], false)
 	}})
 	reg("AGGREGATE", &fnSpec{min: 3, max: -1, args: []argKind{aVal, aVal, aArr, aArr}, f: aggregateFn})
 
@@ -662,10 +781,10 @@ func init() {
 		return num(0)
 	}))
 	reg("INT", fn1(func(x float64) Value { return num(math.Floor(roundSig(x, 15))) }))
-	reg("TRUNC", fn2(1, 0, func(x, d float64) Value { return num(roundDigits(x, int(d), -1)) }))
-	reg("ROUND", fn2(2, 0, func(x, d float64) Value { return num(roundDigits(x, int(d), 0)) }))
-	reg("ROUNDUP", fn2(2, 0, func(x, d float64) Value { return num(roundDigits(x, int(d), 1)) }))
-	reg("ROUNDDOWN", fn2(2, 0, func(x, d float64) Value { return num(roundDigits(x, int(d), -1)) }))
+	reg("TRUNC", fn2(1, 0, func(x, d float64) Value { return roundTo(x, d, -1) }))
+	reg("ROUND", fn2(2, 0, func(x, d float64) Value { return roundTo(x, d, 0) }))
+	reg("ROUNDUP", fn2(2, 0, func(x, d float64) Value { return roundTo(x, d, 1) }))
+	reg("ROUNDDOWN", fn2(2, 0, func(x, d float64) Value { return roundTo(x, d, -1) }))
 	reg("MROUND", fn2(2, 0, func(x, m float64) Value {
 		if m == 0 {
 			return num(0)
@@ -673,7 +792,15 @@ func init() {
 		if x*m < 0 {
 			return errv(ErrNum)
 		}
-		return num(roundDigits(x/m, 0, 0) * m)
+		// Half a multiple rounds up, with 5E-15 to spare for a quotient that
+		// falls short of it: MROUND(1.15,0.1) is 1.2 (11.499999999999998),
+		// MROUND(6.05,0.1) 6 (60.49999999999999).
+		q := x / m
+		n := math.Floor(q)
+		if q-n >= 0.5-5e-15 {
+			n++
+		}
+		return numOrErr(n * m)
 	}))
 	reg("CEILING", fn2(1, 1, func(x, s float64) Value {
 		if s == 0 {
@@ -712,23 +839,14 @@ func init() {
 		}
 		return num(math.Floor(roundSig(x/s, 15)) * s)
 	}))
-	reg("MOD", fn2(2, 0, func(x, d float64) Value {
-		if d == 0 {
-			return errv(ErrDiv0)
-		}
-		r := x - d*math.Floor(roundSig(x/d, 15))
-		if math.Abs(r) < 1e-15*math.Max(1, math.Abs(x)) {
-			r = 0
-		}
-		return num(r)
-	}))
+	reg("MOD", fn2(2, 0, excelMod))
 	reg("QUOTIENT", fn2(2, 0, func(x, d float64) Value {
 		if d == 0 {
 			return errv(ErrDiv0)
 		}
 		return num(math.Trunc(x / d))
 	}))
-	reg("POWER", fn2(2, 0, func(x, y float64) Value { return binop("^", num(x), num(y)) }))
+	reg("POWER", fn2(2, 0, excelPow))
 	reg("SQRT", fn1(func(x float64) Value {
 		if x < 0 {
 			return errv(ErrNum)
@@ -766,10 +884,11 @@ func init() {
 	reg("PI", &fnSpec{min: 0, max: 0, f: func(*ctx, []Value) Value { return num(math.Pi) }})
 	reg("RAND", &fnSpec{min: 0, max: 0, f: func(*ctx, []Value) Value { return num(rand.Float64()) }})
 	reg("RANDBETWEEN", fn2(2, 0, func(lo, hi float64) Value {
-		lo, hi = math.Ceil(lo), math.Floor(hi)
 		if lo > hi {
 			return errv(ErrNum)
 		}
+		// Between two whole numbers, the one above: RANDBETWEEN(1.2,1.9) is 2.
+		lo, hi = math.Ceil(lo), math.Max(math.Ceil(lo), math.Floor(hi))
 		return num(lo + math.Floor(rand.Float64()*(hi-lo+1)))
 	}))
 	reg("EVEN", fn1(func(x float64) Value {
@@ -791,7 +910,7 @@ func init() {
 			return errv(ErrNum)
 		}
 		r := 1.0
-		for i := 2.0; i <= math.Trunc(x); i++ {
+		for i := 2.0; i <= whole(x); i++ {
 			r *= i
 		}
 		return numOrErr(r)
@@ -824,37 +943,48 @@ func init() {
 		}
 		return a
 	}
-	reg("GCD", aggregate(false, func(xs []float64) Value {
+	reg("GCD", divisors(func(xs []float64) Value {
 		g := 0.0
 		for _, x := range xs {
-			if x < 0 {
-				return errv(ErrNum)
-			}
-			g = gcd(g, math.Trunc(x))
+			g = gcd(g, x)
 		}
 		return num(g)
 	}))
-	reg("LCM", aggregate(false, func(xs []float64) Value {
+	reg("LCM", divisors(func(xs []float64) Value {
 		l := 1.0
 		for _, x := range xs {
-			x = math.Trunc(x)
-			if x < 0 {
-				return errv(ErrNum)
-			}
 			if x == 0 {
 				return num(0)
 			}
-			l = l * x / gcd(l, x)
+			if l = l / gcd(l, x) * x; l > maxWhole {
+				return errv(ErrNum)
+			}
 		}
 		return num(l)
 	}))
 	reg("DEGREES", fn1(func(x float64) Value { return num(x * 180 / math.Pi) }))
 	reg("RADIANS", fn1(func(x float64) Value { return num(x * math.Pi / 180) }))
-	for name, f := range map[string]func(float64) float64{"SIN": math.Sin, "COS": math.Cos, "TAN": math.Tan, "ATAN": math.Atan,
-		"SINH": math.Sinh, "COSH": math.Cosh, "TANH": math.Tanh, "ASINH": math.Asinh} {
-		f := f
+	for name, f := range map[string]func(float64) float64{"ATAN": math.Atan, "SINH": math.Sinh, "COSH": math.Cosh, "TANH": math.Tanh} {
 		reg(name, fn1(func(x float64) Value { return numOrErr(f(x)) }))
 	}
+	// SIN, COS and TAN take angles below 2^27: SIN(134217727) is a number,
+	// SIN(134217728) #NUM!.
+	for name, f := range map[string]func(float64) float64{"SIN": math.Sin, "COS": math.Cos, "TAN": math.Tan} {
+		reg(name, fn1(func(x float64) Value {
+			if math.Abs(x) >= 1<<27 {
+				return errv(ErrNum)
+			}
+			return numOrErr(f(x))
+		}))
+	}
+	// ASINH is the plain formula, with its loss of digits near 0
+	// (ASINH(1E-10) is 1.00000008269037E-10) and its overflow from the
+	// square on (ASINH(1.4E+154) is #NUM!).
+	reg("ASINH", fn1(func(x float64) Value {
+		m := math.Abs(x)
+		r := math.Log(m + math.Sqrt(float64(m*m)+1))
+		return numOrErr(math.Copysign(r, x))
+	}))
 	reg("ASIN", fn1(func(x float64) Value {
 		if x < -1 || x > 1 {
 			return errv(ErrNum)
@@ -899,7 +1029,12 @@ func roundDigits(x float64, d int, mode int) float64 {
 		return x
 	}
 	if d > 15 {
-		d = 15
+		// Past the 15th significant digit there is nothing left to round:
+		// ROUND(1/3,20) is ROUND(1/3,15), but ROUND(1.23456E-18,20) is
+		// 1.23E-18.
+		if f := roundSig(x, 15); d > 308 || math.Floor(math.Log10(math.Abs(f)))+float64(d) >= 14 {
+			return f
+		}
 	}
 	scale := math.Pow(10, float64(abs(d)))
 	var f float64
@@ -924,6 +1059,153 @@ func roundDigits(x float64, d int, mode int) float64 {
 		return v
 	}
 	return r * scale
+}
+
+// whole rounds down the whole-number arguments of DATE, TIME, WEEKDAY,
+// FACT, SUBTOTAL, AGGREGATE and SEQUENCE (LEFT, CHAR and ADDRESS too, but
+// not MID, REPT, COMBIN, ROUNDUP or the old ToolPak's functions), where
+// Excel takes a number within 2^-22 below a whole one for that one:
+// DATE(2024,1,1.9999999) is the 2nd, DATE(2024,1,1.999999) the 1st.
+func whole(x float64) float64 { return math.Floor(x + 0x1p-22) }
+
+// roundTo is ROUND, ROUNDUP, ROUNDDOWN and TRUNC (roundDigits' modes) with
+// their limits on the digits: far above the number's own size, rounding
+// gives 0, and rounding up overflows: ROUND(1.5,-400) is 0,
+// ROUNDUP(1.5,-309) #NUM!.
+func roundTo(x, digits float64, mode int) Value {
+	d := math.Trunc(digits)
+	if mode == 0 {
+		// As in whole, for ROUND alone: ROUND(1.2345,1.999999999) is 1.23.
+		d = math.Copysign(whole(math.Abs(digits)), digits)
+	}
+	switch {
+	case x == 0:
+		return num(0)
+	case d >= math.MaxInt32:
+		// ROUND(1.5,2147483647) is 0, ROUNDUP(1.5,1E+10) is 1.5.
+		return unsupported("it rounds to more digits than Excel can count")
+	case d < -308 && mode == 1:
+		return errv(ErrNum)
+	case d < -308:
+		return num(0)
+	}
+	return numOrErr(roundDigits(x, int(d), mode))
+}
+
+// excelMod is MOD: n-d*INT(n/d) on the binary numbers, exactly, with no
+// care for the digits a person typed: MOD(6.3,2.1) is 2.0999999999999996,
+// MOD(1,0.1) 0.09999999999999995. Where the remainder's sign turns it over
+// and the divisor swallows it, it is 0: MOD(-3,1E+17). A quotient of
+// 1.1259E+12 or more is #NUM!: MOD(1125900000000,1).
+func excelMod(n, d float64) Value {
+	if d == 0 {
+		return errv(ErrDiv0)
+	}
+	if math.Abs(n/d) >= 1.1259e12 {
+		return errv(ErrNum)
+	}
+	r := math.Mod(n, d)
+	if r != 0 && (r < 0) != (d < 0) {
+		if r += d; r == d {
+			r = 0
+		}
+	}
+	return num(r + 0) // no -0
+}
+
+// excelPow is p^q, and POWER. A negative number has an odd root where the
+// exponent is 1 over a whole number to 15 digits: (-8)^(1/3) is -2 and
+// (-8)^(-1/3) is -0.5, while (-8)^(2/3), (-1)^0.33333333 and even roots
+// are #NUM!. To a whole power it goes below 2^32-1.
+func excelPow(p, q float64) Value {
+	switch {
+	case p == 0 && q == 0:
+		return errv(ErrNum)
+	case p == 0 && q < 0:
+		return errv(ErrDiv0)
+	case p < 0 && q == math.Trunc(q) && math.Abs(q) >= math.MaxUint32:
+		return errv(ErrNum)
+	case p < 0 && q != math.Trunc(q):
+		n := roundSig(1/q, 15)
+		if n != math.Trunc(n) || math.Mod(n, 2) == 0 || math.Abs(n) >= math.MaxInt32 {
+			return errv(ErrNum)
+		}
+		return numOrErr(-flush(math.Pow(-p, q)))
+	}
+	return numOrErr(flush(math.Pow(p, q)))
+}
+
+// flush makes a result too small for a full-precision number (below
+// 2.2250738585072014E-308) 0, as Excel's arithmetic does: 1E-300/1E+8 and
+// 2^-1023 are 0. EXP(-710) keeps its digits.
+func flush(x float64) float64 {
+	if math.Abs(x) < 0x1p-1022 {
+		return 0
+	}
+	return x
+}
+
+// blankCell tells whether an argument that takes an array is a reference
+// to one blank cell, which the functions of paired arrays and SUMPRODUCT
+// refuse (#VALUE!), though they pass over the blanks of a range:
+// SUMXMY2(1,D1) against SUMXMY2(A1:A3,D1:D3).
+func (c *ctx) blankCell(v Value) bool {
+	return v.Kind == Ref && !isMulti(v) && c.scalar(v).Kind == Empty
+}
+
+// maxWhole is 2^53, the largest number GCD and LCM take or give.
+const maxWhole = 1 << 53
+
+// divisors makes GCD or LCM of a function of whole numbers. Unlike the
+// aggregates these read text in cells (LCM(B5,3) with "7" in B5 is 21; text
+// that is no number is #VALUE!) and take a range's blanks as 0
+// (LCM(A1:A2,D1:D2) is 0). A blank cell given alone is left out, but
+// something must remain: LCM(D1,3) is 3, LCM(D1) #VALUE!. Logical values
+// are #VALUE!, an argument left empty is #N/A.
+func divisors(f func(xs []float64) Value) *fnSpec {
+	return &fnSpec{min: 1, max: -1, args: []argKind{aRef}, f: func(c *ctx, a []Value) Value {
+		var xs []float64
+		var bad *Value
+		for _, v := range a {
+			if isMissing(v) {
+				return errv(ErrNA)
+			}
+			if c.blankCell(v) {
+				continue
+			}
+			if v.Kind == Ref {
+				// The cells a whole column has past the sheet's last one.
+				for _, area := range v.Ref.Areas {
+					if b := c.bounded(v.Ref.Sheet, area); b != area {
+						xs = append(xs, 0)
+					}
+				}
+			}
+			c.each(v, func(x Value, _ bool) bool {
+				n, err := toNumber(x)
+				if err == nil && x.Kind == Bool {
+					e := errv(ErrValue)
+					err = &e
+				}
+				if err == nil && (n < 0 || n > maxWhole) {
+					e := errv(ErrNum)
+					err = &e
+				}
+				if bad = err; bad != nil {
+					return false
+				}
+				xs = append(xs, math.Trunc(n))
+				return true
+			})
+			if bad != nil {
+				return *bad
+			}
+		}
+		if len(xs) == 0 {
+			return errv(ErrValue)
+		}
+		return f(xs)
+	}}
 }
 
 func abs(n int) int {
@@ -973,7 +1255,10 @@ func percentile(xs []float64, k float64, exclusive bool) Value {
 	sort.Float64s(s)
 	var pos float64
 	if exclusive {
-		pos = k*(n+1) - 1
+		// The bounds are 1/(n+1) and n/(n+1) themselves, so the product is
+		// rounded before the subtraction (no fused multiply-add):
+		// PERCENTILE.EXC(x,1/9) of 8 numbers is the smallest.
+		pos = float64(k*(n+1)) - 1
 		if pos < 0 || pos > n-1 {
 			return errv(ErrNum)
 		}
@@ -1046,10 +1331,23 @@ func aggregateFn(c *ctx, a []Value) Value {
 	if err != nil {
 		return *err
 	}
+	f, opt = whole(f), whole(opt)
+	if !(opt >= 0 && opt < 8) || f < 0 {
+		return errv(ErrValue) // AGGREGATE(9,8,x), AGGREGATE(9,-0.5,x)
+	}
 	o := int(opt)
 	skipErr := o == 2 || o == 3 || o == 6 || o == 7
 	fi := int(f)
 	if fi >= 1 && fi <= 13 {
+		// These take references only: AGGREGATE(9,6,A1:A8*1) is #VALUE!.
+		for _, v := range a[2:] {
+			if v.Kind == Error {
+				return v
+			}
+			if v.Kind != Ref {
+				return errv(ErrValue)
+			}
+		}
 		names := []string{"", "AVERAGE", "COUNT", "COUNTA", "MAX", "MIN", "PRODUCT", "STDEV.S", "STDEV.P", "SUM", "VAR.S", "VAR.P", "MEDIAN", "MODE.SNGL"}
 		if fi <= 11 && o <= 3 {
 			return subtotal(c, fi, a[2:], skipErr)
@@ -1062,6 +1360,9 @@ func aggregateFn(c *ctx, a []Value) Value {
 	}
 	if fi < 14 || fi > 19 || len(a) < 4 {
 		return errv(ErrValue)
+	}
+	if a[2].Kind == Error {
+		return a[2]
 	}
 	data := filterErrors(c, a[2], skipErr)
 	k := c.scalar(a[3])
