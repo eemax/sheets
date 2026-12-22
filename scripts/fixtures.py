@@ -11,7 +11,7 @@ import sys
 from openpyxl import Workbook
 from openpyxl.chart import BarChart, Reference
 from openpyxl.comments import Comment
-from openpyxl.formatting.rule import CellIsRule
+from openpyxl.formatting.rule import CellIsRule, FormulaRule
 from openpyxl.styles import Border, Font, PatternFill, Side
 from openpyxl.worksheet.datavalidation import DataValidation
 from openpyxl.worksheet.filters import AutoFilter
@@ -756,6 +756,271 @@ total["A4"] = "=MAX(Units)"
 total["A5"] = "=COUNT(Sales[Units])"
 wb.save(f"{out}/against_totals.xlsx")
 
+# names.xlsx: a name (Tax, with a comment) used in every place a name can
+# be: plain, shared, legacy array and dynamic array formulas, a table's
+# calculated column, another name (hidden), conditional formats and
+# validations (Excel 2010's too), a chart and a print area; beside words
+# spelled the same that are not it: text, the sheet 'Tax', LET's parameter,
+# the function RATE beside a name Rate of sheet Rates's own, and INDIRECT.
+import re
+import zipfile
+
+from openpyxl.chart import Series
+from openpyxl.formatting.rule import FormulaRule
+from openpyxl.worksheet.formula import ArrayFormula
+
+wb = openpyxl.Workbook()
+ws = wb.active
+ws.title = "Rates"
+for row in (("Kind", "Rate"), ("Tax", 0.25), (None, 1), (None, 2), (None, 3)):
+    ws.append(row)
+ws["F1"] = "=Rate+RATE(1,-2,1)"
+sales = wb.create_sheet("Sales")
+for row in (("Item", "Units", "Gross"), ("a", 10, "=B2*Tax"), ("b", 20, "=B3*tax"), ("c", 30, "=B4*TAX")):
+    sales.append(row)
+t = Table(displayName="Orders", ref="A1:C4")
+t._initialise_columns()
+for c, h in zip(t.tableColumns, ("Item", "Units", "Gross")):
+    c.name = h
+t.tableColumns[2].calculatedColumnFormula = TableFormula(attr_text="Orders[[#This Row],[Units]]*Tax")
+sales.add_table(t)
+plan = wb.create_sheet("Plan")
+plan["A1"] = '=Tax&"Tax"'
+plan["A2"] = "=Rates!Tax*Tax!A1"
+plan["A3"] = "=_xlfn.LET(_xlpm.Tax,2,_xlpm.Tax*3)+Tax"
+plan["A4"] = '=IFERROR(INDIRECT("Tax"),0)'
+plan["A5"] = "=Later*2"
+plan["B1"] = ArrayFormula("B1:B3", "=Steps*Tax")
+plan.conditional_formatting.add("A1:A5", FormulaRule(formula=["$A1>Tax"], fill=PatternFill("solid", bgColor="FF0000")))
+dv = DataValidation(type="decimal", operator="lessThan", formula1="Tax")
+dv.add("H1:H5")
+plan.add_data_validation(dv)
+chart = BarChart()
+chart.series.append(Series(Reference(ws, min_col=2, min_row=3, max_row=5), title="steps"))
+plan.add_chart(chart, "K2")
+wb.create_sheet("Tax")["A1"] = 3
+wb.defined_names["Tax"] = DefinedName("Tax", attr_text="Rates!$B$2", comment="VAT, as of 2026")
+wb.defined_names["Steps"] = DefinedName("Steps", attr_text="Rates!$B$3:$B$5")
+wb.defined_names["Net"] = DefinedName("Net", attr_text="1-Tax", hidden=True)
+ws.defined_names["Rate"] = DefinedName("Rate", attr_text="Rates!$B$2")
+wb.save(f"{out}/names.xlsx")
+x14 = "http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"
+xm = "http://schemas.microsoft.com/office/excel/2006/main"
+with zipfile.ZipFile(f"{out}/names.xlsx") as z:
+    parts = {n: z.read(n) for n in z.namelist()}
+with zipfile.ZipFile(f"{out}/names.xlsx", "w", zipfile.ZIP_DEFLATED) as z:
+    for n, b in parts.items():
+        if n == "xl/worksheets/sheet1.xml":  # D3:D5 shared, with results
+            for r in range(3, 6):
+                f = '<f t="shared" ref="D3:D5" si="0">B3*Tax</f>' if r == 3 else '<f t="shared" si="0"/>'
+                cell = f'<c r="D{r}">{f}<v>{(r - 2) / 4}</v></c>'
+                b = re.sub(rf'(<row r="{r}".*?)(</row>)', rf"\1{cell}\2", b.decode(), count=1, flags=re.S).encode()
+        if n == "xl/worksheets/sheet3.xml":  # a validation of Excel 2010's
+            b = b.replace(b"</worksheet>", (
+                f'<extLst><ext uri="{{CCE6A557-97BC-4b89-ADB6-D9C93CAAB3DF}}" xmlns:x14="{x14}"><x14:dataValidations xmlns:xm="{xm}" count="1">'
+                '<x14:dataValidation type="decimal" operator="greaterThan"><x14:formula1><xm:f>Rates!$B$3+Tax</xm:f></x14:formula1>'
+                "<xm:sqref>J1:J5</xm:sqref></x14:dataValidation></x14:dataValidations></ext></extLst></worksheet>").encode())
+        if n == "xl/charts/chart1.xml":
+            b = b.replace(b"'Rates'!$B$3:$B$5", b"[0]!Steps")
+        z.writestr(n, b)
+
+# looks.xlsx: what new rows and columns take their look from. Plain and Sales
+# (an Excel table) hold a dark header over prices, margins and dates, Total a
+# total row under them; Rules a second table, a conditional format, a
+# validation and names no edit of the others touches. looks_appended.xlsx is
+# it with 40 rows appended to Plain by openpyxl, without formats.
+from openpyxl.formatting.rule import FormulaRule
+from openpyxl.workbook.defined_name import DefinedName
+from openpyxl.worksheet.formula import ArrayFormula
+
+
+def looks_rows(ws, rows=4, col=1):
+    for j, h in enumerate(["Item", "Price", "Margin", "When"]):
+        c = ws.cell(1, col + j, h)
+        c.font = Font(bold=True, color="FFFFFF")
+        c.fill = PatternFill("solid", fgColor="1F3864")
+    for i in range(rows):
+        for j, v in enumerate([f"item {i + 1}", 10.5 + i, 0.1 + i / 100, datetime.date(2026, 1, i + 1)]):
+            c = ws.cell(2 + i, col + j, v)
+            c.number_format = ["General", "$#,##0.00", "0.0%", "yyyy-mm-dd"][j]
+
+
+def looks_book():
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Plain"
+    looks_rows(ws)
+    ws = wb.create_sheet("Sales")
+    looks_rows(ws)
+    ws.add_table(Table(displayName="Orders", ref="A1:D5", tableStyleInfo=TableStyleInfo(name="TableStyleMedium2", showRowStripes=True)))
+    ws["F1"], ws["F3"], ws["B8"] = "aside", "=SUM(Orders[Price])", "below"
+    ws = wb.create_sheet("Total")
+    looks_rows(ws)
+    ws["A6"], ws["B6"] = "Total", "=SUM(B2:B5)"
+    for c in ws["A6:D6"][0]:
+        c.font = Font(bold=True)
+        c.border = Border(top=Side(style="double"))
+    ws["B6"].number_format = "$#,##0"
+    ws = wb.create_sheet("Rules")
+    for row in [("Key", "Rate"), ("a", 0.1), ("b", 0.2), ("c", 0.3)]:
+        ws.append(row)
+    ws.add_table(Table(displayName="Rates", ref="A1:B4"))
+    ws.conditional_formatting.add("B2:B4", CellIsRule(operator="greaterThan", formula=["0.15"], font=Font(color="FF0000")))
+    dv = DataValidation(type="list", formula1='"a,b,c"')
+    ws.add_data_validation(dv)
+    dv.add("A2:A4")
+    wb.defined_names["TopRate"] = DefinedName("TopRate", attr_text="Rules!$B$4")
+    chart = BarChart()
+    chart.add_data(Reference(ws, min_col=2, min_row=1, max_row=4), titles_from_data=True)
+    ws.add_chart(chart, "D2")
+    return wb
+
+
+wb = looks_book()
+wb.save(f"{out}/looks.xlsx")
+wb = looks_book()
+for i in range(40):
+    wb["Plain"].append([f"more {i + 1}", 48 + i, 0.05, 46054 + i])
+wb.save(f"{out}/looks_appended.xlsx")
+
+# tablecols.xlsx: Excel tables whose columns cannot be added or removed,
+# each on a sheet of its own, named after why; and Fine, where they can,
+# next to rules that split at the table's rows.
+wb = Workbook()
+ws = wb.active
+ws.title = "Fine"
+looks_rows(ws)
+ws.add_table(Table(displayName="FineT", ref="A1:D5"))
+ws["F2"], ws["F8"], ws["H1"] = "=B2*2", "=SUM(C2:C5)", "=SUM(B1:D9)"
+ws["F3"].hyperlink = "https://example.com"
+ws.conditional_formatting.add("C2:C9", CellIsRule(operator="greaterThan", formula=["0.11"], font=Font(color="FF0000")))
+for name in ["Beside", "Merged", "Array", "Rule", "List", "Filtered", "Untitled"]:
+    ws = wb.create_sheet(name)
+    looks_rows(ws)
+    t = Table(displayName=name + "T", ref="A1:D5")
+    if name == "Beside":
+        looks_rows(ws, col=6)
+        ws.add_table(Table(displayName="OtherT", ref="F1:I5"))
+    elif name == "Merged":
+        ws["F4"] = "a merge from row 4 to 8"
+        ws.merge_cells("F4:G8")
+    elif name == "Array":
+        ws["F2"] = ArrayFormula("F2:F7", "=B2:B7*2")
+    elif name == "Rule":
+        ws.conditional_formatting.add("C2:C9", FormulaRule(formula=["$B2>11"], font=Font(color="FF0000")))
+    elif name == "List":
+        dv = DataValidation(type="custom", formula1="B2>0")
+        ws.add_data_validation(dv)
+        dv.add("C1:C9")
+    elif name == "Filtered":
+        t.autoFilter = AutoFilter(ref="A1:D5")
+        t.autoFilter.add_filter_column(1, ["10.5"])
+        for r in (3, 4, 5):
+            ws.row_dimensions[r].hidden = True
+    elif name == "Untitled":
+        t.headerRowCount = 0
+        t.ref = "A2:D5"
+        t._initialise_columns()
+    ws.add_table(t)
+wb.save(f"{out}/tablecols.xlsx")
+
+# table_xlsxwriter.xlsx: an Excel table as XlsxWriter writes one: [@Qty] as
+# [[#This Row],Qty], without the table's name, which Excel reads (asked
+# through Graph, 2026-12-22: Amt is 2, 12, 30, its total 44).
+xw = xlsxwriter.Workbook(f"{out}/table_xlsxwriter.xlsx")
+ws = xw.add_worksheet("S")
+m = xw.add_format({"num_format": "#,##0.0", "bg_color": "#FFEECC", "border": 1})
+ws.add_table("B3:E7", {"name": "T", "total_row": True, "data": [["a", 1, 2], ["b", 3, 4], ["c", 5, 6]], "columns": [
+    {"header": "Item", "total_string": "Total"}, {"header": "Qty", "format": m, "total_function": "sum"}, {"header": "Price", "format": m},
+    {"header": "Amt", "formula": "=[@Qty]*[@Price]", "format": m, "total_function": "sum"}]})
+ws.write("H1", "=SUM(T[Amt])")
+ws.conditional_format("C4:C6", {"type": "data_bar"})
+ws.data_validation("D4:D6", {"validate": "decimal", "criteria": ">", "value": 0})
+xw.define_name("Qties", "=S!$C$4:$C$6")
+xw.close()
+
+# review.xlsx, by sheet: Arr is a table whose calculated column is an array
+# formula, with a cell below; Side a table with costs beside it, and totals
+# that read past the table's rows. Gap is a formatted column whose last cell
+# is blank. Texts and TextT have a styled header over text alone, a plain
+# range and an Excel table.
+def review_book():
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Arr"
+    ws.append(["Item", "Units", "Top"])
+    for r in range(2, 7):
+        ws.append(["x" if r % 2 else "y", r])
+        ws[f"C{r}"] = ArrayFormula(f"C{r}", f"=MAX(IF($A$2:$A$6=A{r},$B$2:$B$6))")
+    ws["A9"] = "below"
+    t = Table(displayName="Arr_T", ref="A1:C6")
+    t._initialise_columns()
+    for col, name in zip(t.tableColumns, ["Item", "Units", "Top"]):
+        col.name = name
+    t.tableColumns[2].calculatedColumnFormula = TableFormula(array=True, attr_text="MAX(IF($A$2:$A$6=A2,$B$2:$B$6))")
+    ws.add_table(t)
+    ws = wb.create_sheet("Side")
+    ws.append(["Item", "Units", None, "Cost"])
+    for r in range(2, 6):
+        ws.append([f"i{r}", r, None, 5])
+    for r, f in enumerate(["=SUM(D1:D8)", "=SUM(Side!D:D)", "=SUM(Tot)", "=SUM(D2:D5)"], 9):
+        ws[f"B{r}"] = f
+    wb.defined_names["Tot"] = DefinedName("Tot", attr_text="Side!$D$1:$D$20")
+    ws.add_table(Table(displayName="Side_T", ref="A1:B5"))
+    ws = wb.create_sheet("Gap")
+    ws.append(["Item", "Cost"])
+    for r in range(2, 10):
+        ws.append([f"i{r}", r * 10 if r < 9 else None])
+        ws.cell(r, 2).number_format = "$#,##0.00"
+    ws = wb.create_sheet("Holes")  # the last row has a value where the one above has none
+    ws.append(["Item", "Cost"])
+    for r in range(2, 10):
+        ws.append([None if r == 8 else f"i{r}", None if r == 9 else r * 10])
+        ws.cell(r, 2).number_format = "$#,##0.00"
+    ws = wb.create_sheet("Bare")  # a styled column, with cells below the data that have none
+    ws.append(["Day", "Cost"])
+    ws.column_dimensions["A"].number_format = "0.00"
+    for r in range(2, 8):
+        ws.append([46000 + r, r * 10])
+        ws.cell(r, 1).number_format = "yyyy-mm-dd"
+    for r in range(8, 12):
+        ws.cell(r, 1, "to clear")
+    for name in ("Texts", "TextT"):
+        ws = wb.create_sheet(name)
+        for row in (["Name", "City"], ["Ann", "Oslo"], ["Bo", "Umea"], ["Cy", "Lund"]):
+            ws.append(row)
+        for c in ws[1]:
+            c.fill, c.font = PatternFill("solid", fgColor="FF203040"), Font(bold=True, color="FFFFFFFF")
+    ws.add_table(Table(displayName="Text_T", ref="A1:B4"))
+    return wb
+
+
+# Names in what a rename reaches, and what it cannot.
+def review_names():
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Gap"
+    for r in range(1, 10):
+        ws.append([f"i{r}", r * 10])
+    for name in ("Low", "Mid", "Q2"):
+        wb.create_sheet(name)["A1"] = 1
+    ws = wb.create_sheet("Names")
+    for r, f in enumerate(["=SUM(Low:Q2!A1)", "=SUM(Start:Def)", "=COUNTA(Pick)", "=Low*2", "=_xlfn.SINGLE(Gap!B2:B3)", "=Own+1"], 1):
+        ws[f"A{r}"] = f
+    ws["F1"] = 7
+    for name, ref in [("Low", "Gap!$B$2"), ("Start", "Gap!$B$2"), ("Def", "Gap!$B$4"), ("Pick", "Gap!$A$2:$A$5")]:
+        wb.defined_names[name] = DefinedName(name, attr_text=ref)
+    ws.defined_names["Own"] = DefinedName("Own", attr_text="Names!$F$1")
+    for cell, f in [("C1", 'INDIRECT("Pick")'), ("C2", "Pick")]:
+        dv = DataValidation(type="list", formula1=f)
+        dv.add(cell)
+        ws.add_data_validation(dv)
+    ws.conditional_formatting.add("D1:D4", FormulaRule(formula=['COUNTA(INDIRECT("Pick"))>2'], font=Font(bold=True)))
+    return wb
+
+
+review_book().save(f"{out}/review.xlsx")
+review_names().save(f"{out}/review-names.xlsx")
 # refused.xlsx: what Excel will not open a file for, each written by openpyxl
 # without a word: formulas it cannot load (a cell's, a validation's, a name's)
 # and merged cells that overlap. stored_errors.xlsx: errors newer than the

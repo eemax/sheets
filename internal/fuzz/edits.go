@@ -22,6 +22,15 @@ var Classes = []struct {
 	{"sheet-rename", 3}, {"sheet-copy", 3}, {"sheet-add", 2}, {"do", 6}, {"script", 6},
 }
 
+// StructClasses are the edit classes of the sequences on tables, names and
+// styled workbooks (structure.go).
+var StructClasses = []struct {
+	Name   string
+	Weight int
+}{
+	{"name", 10}, {"table-col", 14}, {"table-type", 14}, {"append", 10}, {"range-type", 10},
+}
+
 // streamBoost multiplies the weight of the classes the streaming editor does
 // itself (see streamable) while the workbook is one it can take them on: the
 // other classes are full-editor code in both copies.
@@ -88,7 +97,25 @@ type gen struct {
 	fresh  bool           // the edit makes a new sheet (set, copy)
 	made   *grid.Sheet    // the sheet the last edit made, until a batch picks it up
 	focus  *grid.Sheet    // the sheet a batch edits: the one it made
+	struc  bool           // the edit is one of a structure sequence (structure.go)
+	gone   []string       // the columns of tables a batch's lines so far deleted (T[Net]): its later lines do not name them
 	batch  bool           // the edit is a line of a do batch: one line, no tab or line break in what it types
+}
+
+// generateStructure makes an edit of a structure sequence.
+func generateStructure(rng *rand.Rand, wb *grid.Workbook) Edit {
+	cp := *wb
+	cp.Sheets = slices.Clone(wb.Sheets)
+	g := &gen{rng: rng, wb: &cp, stream: streamable(wb), struc: true}
+	e := g.edit(g.class(true))
+	// The bug escape of known.txt (it is older than these sequences) would end
+	// one in ten of them: the others put texts to it.
+	plain := func(s string) string { return strings.ReplaceAll(s, "_x005F_x0041_", "_x0041_") }
+	for i, a := range e.Args {
+		e.Args[i] = plain(a)
+	}
+	e.Stdin = plain(e.Stdin)
+	return e
 }
 
 // generate makes a random edit for a workbook.
@@ -129,6 +156,9 @@ func (g *gen) weight(name string, w int) int {
 }
 
 func (g *gen) class(all bool) string {
+	if g.struc {
+		return g.structClass(all)
+	}
 	skip := func(name string) bool { return !all && (name == "do" || name == "script" || name == "write") }
 	total := 0
 	for _, c := range Classes {
@@ -421,6 +451,11 @@ func (g *gen) text(odd bool) string {
 // with the formula, its relative references shifted, as Excel does.
 func (g *gen) value(row int, odd bool) string {
 	var v string
+	if g.struc && g.chance(0.15) {
+		if f := g.nameFormula(row); f != "" {
+			return f
+		}
+	}
 	switch n := g.rng.IntN(10); {
 	case n < 4:
 		v = g.text(odd)
@@ -446,6 +481,15 @@ func (g *gen) newName() string {
 
 func (g *gen) edit(class string) Edit {
 	e := Edit{Class: class}
+	if slices.ContainsFunc(StructClasses, func(c struct {
+		Name   string
+		Weight int
+	}) bool {
+		return c.Name == class
+	}) {
+		g.structEdit(&e)
+		return e
+	}
 	s := g.sheet()
 	u := used(s)
 	switch class {
@@ -576,7 +620,7 @@ func (g *gen) edit(class string) Edit {
 		var b strings.Builder
 		cp := *g.wb
 		cp.Sheets = slices.Clone(g.wb.Sheets)
-		bg := &gen{rng: g.rng, wb: &cp, stream: g.stream, batch: true}
+		bg := &gen{rng: g.rng, wb: &cp, stream: g.stream, batch: true, struc: g.struc}
 		for i := range 2 + g.rng.IntN(3) {
 			var sub Edit
 			if i == 0 && bg.chance(0.5) {
@@ -884,7 +928,7 @@ func escapeKinds(s string) []string {
 // are no formulas.
 func typed(e Edit) []string {
 	var texts []string
-	switch e.Class {
+	switch e.verb() {
 	case "set":
 		for i := 3; i < len(e.Args); i += 2 {
 			texts = append(texts, e.Args[i])

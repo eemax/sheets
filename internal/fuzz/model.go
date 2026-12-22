@@ -3,6 +3,7 @@ package fuzz
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -51,6 +52,8 @@ type model struct {
 	// spills are the dynamic arrays before the edit, by sheet: a formula
 	// lost in their results says so (spillNote).
 	spills map[string][]grid.Range
+	// looks is the model of the cells' styles (looks.go), when it is followed.
+	looks *looks
 }
 
 // spillNote says that a cell of a sheet (lower case) is in the results of a
@@ -189,6 +192,16 @@ func (m *model) read(k string, rg grid.Range) []placed {
 	return out
 }
 
+// tsvLines are the rows of a table typed into write: a blank line is a row with
+// one empty field, but for those at the end, which are none.
+func tsvLines(stdin string) []string {
+	stdin = strings.TrimRight(stdin, "\n")
+	if stdin == "" {
+		return nil
+	}
+	return strings.Split(stdin, "\n")
+}
+
 // bounded is false for a range of whole rows or columns, which the model
 // does not unroll.
 func bounded(rg grid.Range) bool { return rg.R2 < grid.MaxRows && rg.C2 < grid.MaxCols }
@@ -215,6 +228,8 @@ func (m *model) command(w []string, stdin string) {
 			v := input.Parse(w[i+1], false)
 			for r := rg.R1; r <= rg.R2; r++ {
 				for c := rg.C1; c <= rg.C2; c++ {
+					m.looks.set(m.r, k, r, c, v)
+					m.r.wrote(k, r, c, v)
 					m.put(k, r, c, v.Formula != "", marker(v.Formula))
 				}
 			}
@@ -229,15 +244,18 @@ func (m *model) command(w []string, stdin string) {
 			fail("write %s: %v", w[1], err)
 			return
 		}
-		rows := strings.Split(strings.TrimSuffix(stdin, "\n"), "\n")
+		rows := tsvLines(stdin)
+		if slices.Contains(w, "--append") {
+			m.appendRows(k, rows)
+			return
+		}
 		for i, line := range rows {
 			fields := strings.Split(line, "\t")
 			m.r.touch(k, grid.Range{R1: rg.R1 + i, C1: rg.C1, R2: rg.R1 + i, C2: rg.C1 + len(fields) - 1})
 			for j, text := range fields {
-				if text == "" {
-					continue
-				}
-				v := input.Parse(text, false)
+				v := input.Parse(text, false) // an empty field empties its cell
+				m.looks.set(m.r, k, rg.R1+i, rg.C1+j, v)
+				m.r.wrote(k, rg.R1+i, rg.C1+j, v)
 				m.put(k, rg.R1+i, rg.C1+j, v.Formula != "", marker(v.Formula))
 			}
 		}
@@ -260,6 +278,7 @@ func (m *model) command(w []string, stdin string) {
 			case "--all":
 				all = true
 			case "--format": // no formula goes; an array the merges blocked may spill
+				m.looks.clear(k, rg)
 				m.r.touch(k, rg)
 				return
 			case "--notes", "--links":
@@ -268,7 +287,9 @@ func (m *model) command(w []string, stdin string) {
 			}
 		}
 		m.clearRect(k, rg)
+		m.r.emptied(k, rg)
 		if all {
+			m.looks.clear(k, rg)
 			m.r.touch(k, rg)
 		} else {
 			m.r.touchContents(k, rg, false)
@@ -328,6 +349,8 @@ func (m *model) command(w []string, stdin string) {
 			m.r.move(src, dst, from, to.R1-from.R1, to.C1-from.C1) // what reads the cells follows them
 		}
 		landed := grid.Range{R1: to.R1, C1: to.C1, R2: to.R1 + from.Rows() - 1, C2: to.C1 + from.Cols() - 1}
+		m.r.pasted(src, from, dst, landed, w[0] == "move", values)
+		m.looks.copy(src, from, dst, landed, w[0] == "move", values)
 		if values {
 			// Paste values: the cells take values and number formats; the
 			// target's notes, links and merges stay (f4.2).
@@ -346,6 +369,8 @@ func (m *model) command(w []string, stdin string) {
 			// the whole sheet, where the table may stand after a batch's
 			// other lines).
 			m.sort(k)
+			m.r.shuffled(k, whole)
+			m.looks.lose(k, whole)
 			m.r.touch(k, whole)
 			return
 		}
@@ -363,12 +388,17 @@ func (m *model) command(w []string, stdin string) {
 		}
 		k := m.ensure(name)
 		m.sort(k)
+		m.r.shuffled(k, rg)
+		m.looks.lose(k, rg)
 		m.r.touch(k, rg)
 	case "replace":
 		m.replace(w[1:])
 	case "rows", "cols":
 		if len(w) < 3 {
 			fail("%s: %v", w[0], w)
+			return
+		}
+		if m.tableColumn(w) {
 			return
 		}
 		n := 1
@@ -385,10 +415,16 @@ func (m *model) command(w []string, stdin string) {
 		k := strings.ToLower(name)
 		switch w[1] {
 		case "insert":
-			m.shift(k, w[0] == "cols", from, 0, n)
-			m.r.shift(k, w[0] == "cols", from, 0, n)
+			if w[0] == "rows" {
+				m.insertRows(k, from, n)
+				return
+			}
+			m.shift(k, true, from, 0, n)
+			m.looks.insert(k, true, from, n)
+			m.r.shift(k, true, from, 0, n)
 		case "delete":
 			m.shift(k, w[0] == "cols", from, to, 0)
+			m.looks.delete(k, w[0] == "cols", from, to)
 			m.r.shift(k, w[0] == "cols", from, to, 0)
 		default:
 			fail("%s %s", w[0], w[1])
@@ -415,6 +451,7 @@ func (m *model) command(w []string, stdin string) {
 				return // the same name in other letters
 			}
 			m.r.rename(from, k)
+			m.looks.rename(from, k)
 			// What the model knows of the sheet goes with its name: its
 			// formulas, its name, whether it was sorted, and whether the model
 			// lost it (a sheet sorted, edited and renamed was judged by
@@ -441,10 +478,13 @@ func (m *model) command(w []string, stdin string) {
 			}
 			m.sorted[k] = m.sorted[from]
 			m.lost[k] = m.lost[from]
-			m.r.copied(k) // the copy is all new, its names too
+			m.looks.copySheet(from, k)
+			m.r.copied(from, k) // the copy is all new, its names too
 		default:
 			fail("sheet %s", w[1])
 		}
+	case "name":
+		m.nameCommand(w)
 	default:
 		fail("no rule for %s", w[0])
 	}
@@ -542,7 +582,25 @@ func (m *model) replace(w []string) {
 		scope = []string{strings.ToLower(args[2])}
 	}
 	for _, k := range scope {
-		m.r.touchCells(k, func(o origin) bool {
+		// What an earlier line of a batch typed or moved here: it may be
+		// found too.
+		for p, c := range m.r.now[k] {
+			if _, there := m.r.at[k][p]; !there && (c.formula == "" || formulas) {
+				m.r.reread(k, p)
+				m.looks.lose(k, grid.Range{R1: p[0], C1: p[1], R2: p[0], C2: p[1]})
+			}
+		}
+		m.r.touchCells(k, func(o origin) (hit bool) {
+			defer func() {
+				if hit {
+					m.looks.loseCell(m.r, k, o)
+					for p, q := range m.r.at[k] {
+						if q == o {
+							m.r.reread(k, p)
+						}
+					}
+				}
+			}()
 			c := m.r.cell(o)
 			if c.Formula != "" {
 				// A formula is matched by its text with --formulas, and left
@@ -644,10 +702,13 @@ func (m *model) script(code string) {
 		}
 		if sm := scriptSort.FindStringSubmatch(line); sm != nil {
 			m.sort(k)
+			m.r.unsure()
 			rg, err := grid.ParseRange(unq(sm[1]))
 			if err != nil {
 				rg = whole
 			}
+			m.r.shuffled(k, rg)
+			m.looks.lose(k, rg)
 			m.r.touch(k, rg)
 			continue
 		}
@@ -667,13 +728,22 @@ func (m *model) script(code string) {
 		}
 		switch sm[2] {
 		case "setValue":
+			v := scriptValue(sm[3])
+			m.looks.set(m.r, k, rg.R1, rg.C1, v)
+			m.r.wrote(k, rg.R1, rg.C1, v)
 			m.put(k, rg.R1, rg.C1, false, "")
 			m.r.touch(k, grid.Range{R1: rg.R1, C1: rg.C1, R2: rg.R1, C2: rg.C1})
 		case "setFormula":
+			v := input.Value{Formula: strings.TrimPrefix(arg, "=")}
+			m.looks.set(m.r, k, rg.R1, rg.C1, v)
+			m.r.wrote(k, rg.R1, rg.C1, v)
 			m.put(k, rg.R1, rg.C1, true, marker(arg))
 			m.r.touch(k, grid.Range{R1: rg.R1, C1: rg.C1, R2: rg.R1, C2: rg.C1})
 		case "clear":
 			m.clearRect(k, rg)
+			m.r.unsure()
+			m.r.emptied(k, rg)
+			m.looks.clear(k, rg)
 			m.r.touch(k, rg)
 		case "copyFrom", "moveTo":
 			from, to := rg, rg
@@ -692,6 +762,10 @@ func (m *model) script(code string) {
 				}
 			}
 			cells := m.read(k, from)
+			m.r.unsure()
+			landed := grid.Range{R1: to.R1, C1: to.C1, R2: to.R1 + from.Rows() - 1, C2: to.C1 + from.Cols() - 1}
+			m.r.pasted(k, from, k, landed, sm[2] == "moveTo", false)
+			m.looks.copy(k, from, k, landed, sm[2] == "moveTo", false)
 			if sm[2] == "moveTo" {
 				m.clearRect(k, from)
 				m.r.touch(k, from)
@@ -710,15 +784,29 @@ func (m *model) script(code string) {
 			}
 			if sm[2] == "insert" {
 				m.shift(k, cols, from, 0, to-from+1)
+				m.looks.insert(k, cols, from, to-from+1)
 				m.r.shift(k, cols, from, 0, to-from+1)
+				if !cols {
+					m.fillCalc(k, from, to-from+1)
+				}
 			} else {
 				m.shift(k, cols, from, to, 0)
+				m.looks.delete(k, cols, from, to)
 				m.r.shift(k, cols, from, to, 0)
 			}
 		default:
 			m.why = "script: " + line
 		}
 	}
+}
+
+// scriptValue is what a script's setValue types: a number, or a text.
+func scriptValue(arg string) input.Value {
+	if a := scriptArg.FindStringSubmatch(arg); a != nil {
+		s, _ := strconv.Unquote(arg)
+		return input.Parse(s, false)
+	}
+	return input.Parse(arg, false)
 }
 
 // apply applies an edit.
@@ -734,7 +822,14 @@ func (m *model) apply(e Edit) {
 				m.why = "do: " + err.Error()
 				return
 			}
+			if m.r != nil && slices.ContainsFunc(m.r.tables, func(t *table) bool { return t.vague }) {
+				m.why = "do: a line follows one after which what a table took in is not known"
+				return
+			}
+			m.r.begin()
+			m.looks.next()
 			m.command(w, "")
+			m.settle()
 		}
 	case "script":
 		m.script(e.Args[len(e.Args)-1])
@@ -755,6 +850,7 @@ func (m *model) check(got *grid.Workbook) string {
 	if m.why != "" {
 		return ""
 	}
+	m.finish(got) // what tables take in, when the workbook is saved
 	have := newModel(got)
 	got0 := got
 	var keys []string
@@ -900,7 +996,7 @@ func checkTyped(e Edit, wb, before *grid.Workbook) string {
 		want[k] = v.Text
 	}
 	isSheet := func(n string) bool { return wb.Sheet(n) != nil }
-	switch e.Class {
+	switch e.verb() {
 	case "set":
 		for i := 2; i+1 < len(e.Args); i += 2 {
 			p, err := grid.ParseRef(e.Args[i], isSheet)
@@ -921,7 +1017,7 @@ func checkTyped(e Edit, wb, before *grid.Workbook) string {
 		if err != nil || p.Sheet == "" || p.Range == nil {
 			return ""
 		}
-		for i, line := range strings.Split(strings.TrimSuffix(e.Stdin, "\n"), "\n") {
+		for i, line := range tsvLines(e.Stdin) {
 			for j, text := range strings.Split(line, "\t") {
 				if text != "" {
 					put(spot{p.Sheet, p.Range.R1 + i, p.Range.C1 + j}, text)

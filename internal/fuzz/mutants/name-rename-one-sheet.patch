@@ -1,0 +1,21 @@
+Run: structure
+A name renamed is followed by the formulas of the workbook's first sheet
+alone: those of the others keep the old name, and Excel shows #NAME? there.
+
+--- a/internal/xlsx/names.go
++++ b/internal/xlsx/names.go
+@@ -388,7 +388,13 @@ func (e *Editor) RenameName(name, sheet, to string) (NameChange, error) {
+ 		}
+ 	}
+ 
+-	rewrite := func(f, home string) string { return formula.RenameName(f, home, name, to, mine) }
++	first := e.f.GetSheetList()[0]
++	rewrite := func(f, home string) string {
++		if !strings.EqualFold(home, first) {
++			return f
++		}
++		return formula.RenameName(f, home, name, to, mine)
++	}
+ 	ds := e.f.WorkBook.DefinedNames.DefinedName
+ 	for _, d := range list {
+ 		// Another name's text, a print area's too.

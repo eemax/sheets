@@ -6,14 +6,15 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
 	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/eemax/sheets/internal/input"
-	"github.com/eemax/sheets/internal/style"
 )
 
 // A StreamEditor edits a large workbook without loading its sheets into
@@ -38,13 +39,29 @@ type streamOp struct {
 	// insert: n rows before at. delete: rows from..to. extend: ranges
 	// within columns c1..c2 ending at row from now end at row to (in
 	// formulas, those starting at the table's first data row r1 or above).
+	// An insert at the first data row of an Excel table (top) has the
+	// table's columns in c1..c2 (see lineInsert).
 	at, n, r1, from, to, c1, c2 int
+	last                        int // the table's last data row, with top
+	top                         bool
+}
+
+func (op streamOp) insert() lineInsert {
+	return lineInsert{at: op.at, n: op.n, top: op.top, c1: op.c1, c2: op.c2, last: op.last}
 }
 
 // streamCell is a cell written.
 type streamCell struct {
-	v      input.Value
-	numFmt string // number format to give it; "" keeps its own
+	v input.Value
+	// fmts are the formats of the values written to it, in order; fresh
+	// says it was empty and the first of them was a value; seq orders the
+	// cells as they were first written.
+	fmts  []grid.Format
+	fresh bool
+	// blank says it was empty and has only been left so: the first value
+	// written to it is still its first.
+	blank bool
+	seq   int
 }
 
 // StreamEditor: see above.
@@ -75,6 +92,23 @@ type StreamEditor struct {
 	// used range, by lower-cased sheet, as of a count of ops.
 	merges map[string]mergesAt
 	used   map[string]mergesAt
+	// What new cells take from their neighbours (see looks_stream.go):
+	// the new rows, by lower-cased sheet; the block a table was last
+	// extended over; and, after saving, the look each cell took from its
+	// column (-1: none).
+	did      []string
+	looks    []NewLook // for the change report, after saving
+	took     []string
+	specs    map[string]map[int]*rowSpec
+	appended map[string]grid.Range
+	typed    map[cellKey]int
+	beyond   map[cellKey]ApartKind // of those, what Excel would not have given
+	apart    []Apart
+	unfilled []Apart
+	own      map[cellKey]int // of those, the style the file gave it
+	wrote    int
+	// ungrown undoes what growAll did, for a save the full editor takes over.
+	ungrown func()
 }
 
 type mergesAt struct {
@@ -107,7 +141,7 @@ func openStream(path string, data []byte) (*StreamEditor, error) {
 	s := &StreamEditor{path: path, data: data, edits: map[string]map[[2]int]*streamCell{}, expand: map[string]bool{},
 		changed: map[cellKey]string{}, recompute: map[cellKey]bool{}, extent: map[string]grid.Range{}}
 	var err error
-	if data, err = splitNotes(data); err != nil {
+	if data, err = splitNotes(withStyles(data)); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	s.data = data
@@ -125,9 +159,9 @@ func openStream(path string, data []byte) (*StreamEditor, error) {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	s.wb.Path = path
-	for name, part := range s.parts {
-		for _, t := range s.p.sheetParts(part).tables {
-			s.tables = append(s.tables, tableSource{name, t})
+	for _, name := range slices.Sorted(maps.Keys(s.parts)) {
+		for _, t := range s.p.sheetParts(s.parts[name]).tables {
+			s.tables = append(s.tables, tableSource{sheet: name, tablePart: t})
 		}
 	}
 	return s, nil
@@ -212,13 +246,23 @@ func (s *StreamEditor) rewrite(f, home string) string {
 	return f
 }
 
+// nameNow is what a name refers to now. A name does not take in rows a table
+// gets at its top or end, as formulas do (asked of Excel, 2026-12-22).
+func (s *StreamEditor) nameNow(ref string) string {
+	for _, op := range s.ops {
+		ref = op.moved(ref, "")
+	}
+	return ref
+}
+
 // ruleEdits are the edits, in order, that move the conditional formats and
 // validations of a sheet: its own rows', and other sheets' for the
 // formulas reading them.
 func (s *StreamEditor) ruleEdits(sheet string) []lineEdit {
 	var out []lineEdit
 	for _, op := range s.ops {
-		rewrite := func(f string) string { return op.formula(f, sheet) }
+		rewrite := func(f string) string { return op.moved(f, sheet) }
+		grow := func(f string) string { return op.grown(f, sheet) }
 		switch {
 		case op.kind == 'x' && strings.EqualFold(op.sheet, sheet):
 			out = append(out, lineEdit{
@@ -230,10 +274,10 @@ func (s *StreamEditor) ruleEdits(sheet string) []lineEdit {
 				},
 				first:   func(r grid.Range) (int, int) { return r.R1, r.C1 },
 				rewrite: rewrite,
+				grow:    grow,
 			})
-		case op.kind == 'x':
 		case strings.EqualFold(op.sheet, sheet):
-			out = append(out, lineEdit{
+			le := lineEdit{
 				place: func(r grid.Range) (grid.Range, bool) { return s.areaOp(r, op) },
 				first: func(r grid.Range) (int, int) {
 					row := r.R1
@@ -243,20 +287,40 @@ func (s *StreamEditor) ruleEdits(sheet string) []lineEdit {
 					return row, r.C1
 				},
 				rewrite: rewrite,
-			})
+				grow:    grow,
+			}
+			if op.kind == 'i' {
+				le = op.insert().into(le)
+			}
+			out = append(out, le)
 		default:
-			out = append(out, stay(rewrite))
+			le := stay(rewrite)
+			le.grow = grow
+			out = append(out, le)
 		}
 	}
 	return out
 }
 
-func (op streamOp) formula(f, home string) string {
+// formula is a cell's formula after the edit: moved, then grown.
+func (op streamOp) formula(f, home string) string { return op.grown(op.moved(f, home), home) }
+
+// moved is a formula past rows inserted or deleted, as names have it.
+func (op streamOp) moved(f, home string) string {
 	switch op.kind {
 	case 'i':
 		return formula.InsertLines(f, home, op.sheet, false, op.at, op.n)
 	case 'd':
 		return formula.DeleteLines(f, home, op.sheet, false, op.from, op.to)
+	}
+	return f
+}
+
+// grown takes the rows a table got into what reads its columns whole.
+func (op streamOp) grown(f, home string) string {
+	switch op.kind {
+	case 'i':
+		return op.insert().grown(f, home, op.sheet)
 	case 'x':
 		return formula.GrowRanges(f, home, op.sheet, op.r1, op.from, op.to, op.c1, op.c2)
 	}
@@ -297,13 +361,19 @@ func (s *StreamEditor) area(sheet string, r grid.Range, grow bool) (grid.Range, 
 			}
 			continue
 		}
-		text = op.formula(text, sheet)
+		text = op.moved(text, sheet)
 		if strings.Contains(text, "#REF!") {
 			return grid.Range{}, false
 		}
+		was := r
 		var err error
 		if r, err = grid.ParseRange(text); err != nil {
 			return grid.Range{}, false
+		}
+		if grow && op.kind == 'i' && was.R1 != was.R2 {
+			if m, lift := op.insert().stretch(was, r); lift == 0 {
+				r, text = m, m.String()
+			}
 		}
 	}
 	return r, true
@@ -577,15 +647,18 @@ func (s *StreamEditor) Set(sheet string, row, col int, v input.Value) error {
 	if s.wb.Date1904 && (v.Fmt.Kind == grid.Date || v.Fmt.Kind == grid.DateTime) {
 		v.Num -= 1462
 	}
-	c := &streamCell{v: v}
 	k := strings.ToLower(name)
-	if v.Fmt.Kind != grid.General {
-		c.numFmt = style.NumFmt(v.Fmt, false)
-	} else if prev := s.edits[k][[2]int{row, col}]; prev != nil {
-		// A cell keeps the number format an earlier write gave it, as
-		// its style does.
-		c.numFmt = prev.numFmt
+	s.wrote++
+	c := &streamCell{v: v, seq: s.wrote}
+	if prev := s.edits[k][[2]int{row, col}]; prev != nil && prev.blank {
+		c.blank, c.fresh = v.IsEmpty(), !v.IsEmpty()
+	} else if prev != nil {
+		c.fmts, c.fresh, c.seq = prev.fmts, prev.fresh, prev.seq
+	} else {
+		was := s.cellNow(name, row, col)
+		c.blank, c.fresh = was.IsEmpty() && v.IsEmpty(), was.IsEmpty() && !v.IsEmpty()
 	}
+	c.fmts = append(c.fmts, v.Fmt)
 	if s.edits[k] == nil {
 		s.edits[k] = map[[2]int]*streamCell{}
 	}
@@ -596,7 +669,48 @@ func (s *StreamEditor) Set(sheet string, row, col int, v input.Value) error {
 
 // InsertRows inserts n empty rows before row at.
 func (s *StreamEditor) InsertRows(sheet string, at, n int) error {
-	return s.lines(sheet, streamOp{kind: 'i', at: at, n: n})
+	op := streamOp{kind: 'i', at: at, n: n}
+	for _, t := range s.tablesNow(sheet) {
+		if t.headers > 0 && at == t.ref.R1+t.headers {
+			op.top, op.c1, op.c2, op.last = true, t.ref.C1, t.ref.C2, t.ref.R2-t.totals
+		}
+	}
+	back := s.checkpoint()
+	err := s.lines(sheet, op)
+	if err == nil {
+		err = fillCalculated(s, sheet, at, n)
+	}
+	if err != nil {
+		back()
+	}
+	return err
+}
+
+// checkpoint notes the session as it is; back puts it back so. An edit of
+// several parts that fails, or that the full editor is to make instead
+// (errUpgrade), must leave nothing of itself: the full editor makes all of
+// it again.
+func (s *StreamEditor) checkpoint() (back func()) {
+	was := *s
+	was.ops, was.warnings, was.did = slices.Clone(s.ops), slices.Clone(s.warnings), slices.Clone(s.did)
+	was.expand, was.changed, was.recompute = maps.Clone(s.expand), maps.Clone(s.changed), maps.Clone(s.recompute)
+	was.extent, was.appended = maps.Clone(s.extent), maps.Clone(s.appended)
+	was.edits = make(map[string]map[[2]int]*streamCell, len(s.edits))
+	for k, cells := range s.edits {
+		m := make(map[[2]int]*streamCell, len(cells))
+		for pos, c := range cells {
+			cp := *c
+			cp.fmts = slices.Clone(c.fmts)
+			m[pos] = &cp
+		}
+		was.edits[k] = m
+	}
+	was.specs = maps.Clone(s.specs)
+	for k, rows := range was.specs {
+		was.specs[k] = maps.Clone(rows)
+	}
+	was.merges, was.used = nil, nil // worked out again
+	return func() { *s = was }
 }
 
 // DeleteRows deletes rows from..to (inclusive).
@@ -634,6 +748,18 @@ func (s *StreamEditor) lines(sheet string, op streamOp) error {
 	if len(sh.Spills) > 0 {
 		return errUpgrade
 	}
+	if len(s.edits[strings.ToLower(name)]) > 0 {
+		// New rows take the looks of the rows next to them as they are
+		// now, and those of cells written are worked out when saving.
+		return errUpgrade
+	}
+	var look *rowSpec
+	if op.kind == 'i' {
+		var ok bool
+		if look, ok = s.between(name, op.at-1, op.at); !ok {
+			return errUpgrade
+		}
+	}
 	hit := func(rg grid.Range) bool { return rg.R1 < op.at && op.at <= rg.R2 }
 	if op.kind == 'd' {
 		hit = func(rg grid.Range) bool { return rg.R1 <= op.to && rg.R2 >= op.from }
@@ -657,6 +783,13 @@ func (s *StreamEditor) lines(sheet string, op streamOp) error {
 		}
 		return r, c, true
 	}
+	s.moveSpecs(name, move)
+	delete(s.appended, strings.ToLower(name))
+	if op.kind == 'i' {
+		for r := op.at; r < op.at+op.n; r++ {
+			s.setSpec(name, r, look)
+		}
+	}
 	// What the session tracks moves with its rows.
 	rekey := func(k cellKey) (cellKey, bool) {
 		if k.sheet != strings.ToLower(name) {
@@ -672,8 +805,15 @@ func (s *StreamEditor) lines(sheet string, op streamOp) error {
 			recompute[k2] = true
 		}
 	}
+	grows := func(f *formulaAt) bool {
+		if op.kind != 'i' || !op.top {
+			return false // only a row at a table's top makes a formula grow
+		}
+		m := op.moved(f.text, f.sheet)
+		return op.grown(m, f.sheet) != m
+	}
 	for k, f := range before {
-		if s.recompute[k] || movedResult(rs, f.sheet, f.row, f.col, f.text, name, hit) {
+		if s.recompute[k] || grows(f) || movedResult(rs, f.sheet, f.row, f.col, f.text, name, hit) {
 			if k2, ok := rekey(k); ok {
 				recompute[k2] = true
 			}
@@ -731,7 +871,7 @@ func (s *StreamEditor) lines(sheet string, op streamOp) error {
 }
 
 func (s *StreamEditor) areaOp(r grid.Range, op streamOp) (grid.Range, bool) {
-	text := op.formula(r.String(), op.sheet)
+	text := op.moved(r.String(), op.sheet)
 	if strings.Contains(text, "#REF!") {
 		return grid.Range{}, false
 	}
@@ -753,7 +893,16 @@ func (s *StreamEditor) ExtendTable(sheet string, body grid.Range, n int) {
 	if err != nil {
 		return
 	}
-	s.ops = append(s.ops, streamOp{kind: 'x', sheet: name, r1: body.R1, from: body.R2, to: body.R2 + n, c1: body.C1, c2: body.C2})
+	s.lookAppended(name, body, n)
+	op := streamOp{kind: 'x', sheet: name, r1: body.R1, from: body.R2, to: body.R2 + n, c1: body.C1, c2: body.C2}
+	// A formula that takes in the new rows can change even where they are
+	// empty: MAX(B2:B9-D2:D9) then has a 0 among its values.
+	for _, f := range s.formulasNow() {
+		if op.formula(f.text, f.sheet) != f.text {
+			s.recompute[keyOf(f.sheet, f.row, f.col)] = true
+		}
+	}
+	s.ops = append(s.ops, op)
 }
 
 // References lists the formula cells on other sheets that refer to sheet,
@@ -797,7 +946,7 @@ func (s *StreamEditor) References(sheet string) []string {
 		refs = append(refs, grid.FormatRef(f.sheet, grid.Range{R1: f.row, C1: f.col, R2: f.row, C2: f.col}))
 	}
 	for _, n := range s.wb.Names {
-		if refers(s.rewrite(n.Ref, "")) {
+		if refers(s.nameNow(n.Ref)) {
 			refs = append(refs, "name "+n.Name)
 		}
 	}

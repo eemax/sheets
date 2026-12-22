@@ -35,7 +35,7 @@ func RenameTableColumns(f, table string, inTable bool, renames map[string]string
 			group := f[i:end]
 			var mine bool
 			if j < i {
-				mine = strings.EqualFold(f[j:i], table)
+				mine = strings.EqualFold(f[j:i], table) && !otherTable(f, j)
 			} else {
 				// Unqualified: this table's, unless it names a workbook.
 				mine = inTable && (end == len(f) || !identByte(f[end]) && f[end] != '\'' && f[end] != '!')
@@ -56,6 +56,12 @@ func RenameTableColumns(f, table string, inTable bool, renames map[string]string
 		return f
 	}
 	return out.String()
+}
+
+// otherTable tells whether the table named at f[at:] is another workbook's:
+// [1]!Sales[Units], 'Book.xlsx'!Sales[Units]. [0]! is this workbook.
+func otherTable(f string, at int) bool {
+	return at > 0 && f[at-1] == '!' && !strings.HasSuffix(f[:at], "[0]!")
 }
 
 // closeQuote returns the index after the quoted text starting at i; a
@@ -106,7 +112,7 @@ func renameGroup(group string, renames map[string]string) string {
 	case strings.HasPrefix(inner, "@["):
 		return "[@" + renameItems(inner[1:], renames) + "]"
 	case strings.HasPrefix(inner, "@"):
-		if to, ok := renames[strings.ToLower(unescapeColumn(inner[1:]))]; ok {
+		if to, ok := renames[strings.ToLower(UnescapeColumn(inner[1:]))]; ok {
 			if plainColumn(to) {
 				return "[@" + to + "]"
 			}
@@ -118,7 +124,7 @@ func renameGroup(group string, renames map[string]string) string {
 	case strings.HasPrefix(inner, "#"):
 		return group
 	}
-	if to, ok := renames[strings.ToLower(unescapeColumn(inner))]; ok {
+	if to, ok := renames[strings.ToLower(UnescapeColumn(inner))]; ok {
 		return "[" + escapeColumn(to) + "]"
 	}
 	return group
@@ -129,9 +135,19 @@ func renameGroup(group string, renames map[string]string) string {
 func renameItems(s string, renames map[string]string) string {
 	var out strings.Builder
 	for i := 0; i < len(s); {
-		if s[i] != '[' {
+		if strings.IndexByte(",: ", s[i]) >= 0 {
 			out.WriteByte(s[i])
 			i++
+			continue
+		}
+		if s[i] != '[' {
+			end := bareItem(s, i)
+			item := s[i:end]
+			if to, ok := renames[strings.ToLower(UnescapeColumn(strings.TrimRight(item, " ")))]; ok {
+				item = "[" + escapeColumn(to) + "]"
+			}
+			out.WriteString(item)
+			i = end
 			continue
 		}
 		end := closeBracket(s, i)
@@ -141,7 +157,7 @@ func renameItems(s string, renames map[string]string) string {
 		}
 		item := s[i:end]
 		if name := item[1 : len(item)-1]; !strings.HasPrefix(name, "#") {
-			if to, ok := renames[strings.ToLower(unescapeColumn(name))]; ok {
+			if to, ok := renames[strings.ToLower(UnescapeColumn(name))]; ok {
 				item = "[" + escapeColumn(to) + "]"
 			}
 		}
@@ -156,7 +172,7 @@ func escapeColumn(s string) string {
 	return strings.NewReplacer("'", "''", "[", "'[", "]", "']", "#", "'#").Replace(s)
 }
 
-func unescapeColumn(s string) string {
+func UnescapeColumn(s string) string {
 	var b strings.Builder
 	for i := 0; i < len(s); i++ {
 		if s[i] == '\'' && i+1 < len(s) {

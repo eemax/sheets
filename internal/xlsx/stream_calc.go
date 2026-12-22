@@ -27,7 +27,7 @@ func (s *StreamEditor) resolver() *resolver {
 	rs := &resolver{names: map[string][]nameDef{}, sheets: s.wb.SheetNames()}
 	for _, n := range s.wb.Names {
 		k := strings.ToLower(n.Name)
-		rs.names[k] = append(rs.names[k], nameDef{strings.ToLower(n.Scope), s.rewrite(n.Ref, "")})
+		rs.names[k] = append(rs.names[k], nameDef{strings.ToLower(n.Scope), s.nameNow(n.Ref)})
 	}
 	rs.tables = s.tablesNow("")
 	if len(rs.tables) > 0 {
@@ -163,7 +163,7 @@ func (s *StreamEditor) calcBook(list []*formulaAt, rs *resolver, computing map[*
 		if !ok {
 			refs, ok = rs.tableRanges(f, d)
 		}
-		if !ok || d.Multi {
+		if !ok || d.Multi || d.Between {
 			plan.veto[f] = "its references cannot be read off it"
 			continue
 		}

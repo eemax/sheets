@@ -81,6 +81,24 @@ func (a *Auto) full() (*Editor, error) {
 	if err != nil {
 		return nil, err
 	}
+	if a.handed != nil {
+		// What the streaming part wrote is still this session's.
+		e.appended, e.handed = a.s.appended, a.s.changed
+		e.typed, e.settled = a.s.typedCells(e), map[cellKey]bool{}
+		e.blanks = map[cellKey]bool{}
+		for sheet, cells := range a.s.edits {
+			for pos, c := range cells {
+				if c.blank {
+					e.blanks[cellKey{sheet, pos[0], pos[1]}] = true
+				}
+			}
+		}
+		for sheet, rows := range a.s.specs {
+			for r := range rows {
+				e.settled[cellKey{sheet, r, 0}] = true
+			}
+		}
+	}
 	a.e, a.s = e, nil
 	return e, nil
 }
@@ -134,6 +152,11 @@ func (a *Auto) Set(sheet string, row, col int, v input.Value) error {
 		func(e *Editor) error { return e.Set(sheet, row, col, v) })
 }
 
+func (a *Auto) SetLike(sheet string, row, col, from int, v input.Value) error {
+	return a.try(func(s *StreamEditor) error { return s.SetLike(sheet, row, col, from, v) },
+		func(e *Editor) error { return e.SetLike(sheet, row, col, from, v) })
+}
+
 func (a *Auto) Evaluate(sheet string, row, col int) (grid.Cell, string, bool) {
 	if a.e != nil {
 		return a.e.Evaluate(sheet, row, col)
@@ -152,6 +175,14 @@ func (a *Auto) DeleteRows(sheet string, from, to int) error {
 }
 
 func (a *Auto) ExtendTable(sheet string, body grid.Range, n int) {
+	if a.e == nil && (a.s.wroteBelow(sheet, body, n) || a.s.anySpills()) {
+		// Rows written before the table took them in, or dynamic arrays,
+		// whose results the full editor lays out.
+		if _, err := a.full(); err != nil {
+			a.warnings = append(a.warnings, "could not extend the table: "+err.Error())
+			return
+		}
+	}
 	if a.e != nil {
 		a.e.ExtendTable(sheet, body, n)
 		return
@@ -335,4 +366,29 @@ func (a *Auto) SetLink(sheet string, row, col int, l *grid.Link, text string) er
 
 func (a *Auto) SetArray(sheet string, rg grid.Range, text string) error {
 	return a.on(func(e *Editor) error { return e.SetArray(sheet, rg, text) })
+}
+
+func (a *Auto) AddTableColumn(table, name, before, text string) (res TableColumn, err error) {
+	err = a.on(func(e *Editor) error { res, err = e.AddTableColumn(table, name, before, text); return err })
+	return
+}
+func (a *Auto) DeleteTableColumn(table, name string) (res TableColumn, err error) {
+	err = a.on(func(e *Editor) error { res, err = e.DeleteTableColumn(table, name); return err })
+	return
+}
+func (a *Auto) SetName(name, sheet, ref, comment string) (ch NameChange, err error) {
+	err = a.on(func(e *Editor) error { ch, err = e.SetName(name, sheet, ref, comment); return err })
+	return
+}
+func (a *Auto) RenameName(name, sheet, to string) (ch NameChange, err error) {
+	err = a.on(func(e *Editor) error { ch, err = e.RenameName(name, sheet, to); return err })
+	return
+}
+func (a *Auto) DeleteName(name, sheet string) (ch NameChange, err error) {
+	err = a.on(func(e *Editor) error { ch, err = e.DeleteName(name, sheet); return err })
+	return
+}
+func (a *Auto) NameUses(name, sheet string) (uses []NameUse, err error) {
+	err = a.on(func(e *Editor) error { uses, err = e.NameUses(name, sheet); return err })
+	return
 }

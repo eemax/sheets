@@ -546,7 +546,7 @@ bug broken: rows-delete kinds; repro long 700012; detail holds =#REF! # not a co
 // array set in a batch losing its formula sat among 113 known findings). A
 // finding of a bug fixed since (escape, sort-editors, map-order,
 // table-header-control, stream-note-prefix, sheet-copy-note, spill-overwrites,
-// spill-into-merge) is a new one
+// spill-into-merge, table-header-renamed, intersection-kept) is a new one
 // again: no face left may take it.
 func TestKnownFaces(t *testing.T) {
 	text, err := os.ReadFile("known.txt")
@@ -599,8 +599,8 @@ func TestKnownFaces(t *testing.T) {
 		// A text with a quote in it, quoted as Go quotes it (seed 402252).
 		{"write", "text", `Data!U3: typed the text "say \"hi\"", and the cell holds text "Fig!", in the results of the dynamic array at U2:U4`, plain("write"), ""},
 		{"write", "text", `Data!I2: typed the text "say \"_x005F_x0041_\"", and the cell holds text "say \"_x005FA\""`, plain("write"), ""},
-		{"replace", "reach", `Data!E1: outside the edit's reach, it held text "say \"hi\"", and holds text "Column5" now`, plain("replace"), "table-header-renamed"},
-		{"replace", "reach", `Data!E1: outside the edit's reach, it held text "1200", and holds text "Column5" now`, plain("replace"), "table-header-renamed"},
+		{"replace", "reach", `Data!E1: outside the edit's reach, it held text "say \"hi\"", and holds text "Column5" now`, plain("replace"), ""},
+		{"replace", "reach", `Data!E1: outside the edit's reach, it held text "1200", and holds text "Column5" now`, plain("replace"), ""},
 		{"script", "editors", `Q 2026!F4: stream holds number 2, full holds text "!"`, Edit{Class: "script", Args: []string{"script", FileArg, "-e", "const ws = workbook.getWorksheet(\"Q 2026\");\nws.getRange(\"E4\").setFormula(\"=IF(N(\\\"d\\\")=0,SEQUENCE(1,2))\");\nws.getRange(\"F2\").setFormula(\"=IF(N(\\\"d\\\")=0,A2:A4&\\\"!\\\")\");\n"}}, ""},
 		{"write", "editors", `R&D 2!E4: stream holds number 2, full holds text ""`, Edit{Class: "write", Args: []string{"write", FileArg, "R&D 2!D2", "--from", "tsv"}, Stdin: "=IF(N(\"p\")=0,OR(F2,D2>250))\t=IF(N(\"d\")=0,A2:A4&\"!\")\n=IF(N(\"d\")=0,SEQUENCE(1,2))\n"}, ""},
 		// A script's paste over a dynamic array an earlier edit set: a formula
@@ -617,9 +617,6 @@ func TestKnownFaces(t *testing.T) {
 		// typed where one stood (seed 702553).
 		{"write", "editors", `Bob's Plan!dynamic arrays: stream has F5, full has F4 F5 (the full editor's alone: F4)`, Edit{Class: "write", Args: []string{"write", FileArg, "Bob's Plan!F4", "--from", "tsv"}, Stdin: "=IF(N(\"p\")=0,SUM(B2:B6))\n"}, "full-keeps-array-metadata"},
 		{"set", "editors", `Data!dynamic arrays: stream has none, full has F7 (the full editor's alone: F7)`, Edit{Class: "set", Args: []string{"set", FileArg, "Data!F7", `=IF(N("p")=0,NOT(F7))`}}, "full-keeps-array-metadata"},
-		// A formula read by its row, moved by a script's insert (seed 915488).
-		{"script", "editors", `R&D!C3 (=IF(N("p")=0,'Data'!C2:C3*2)): stream holds number 6, full holds number 0.58`, script(`ws.getRange("H7").setFormula("=IF(N(\"p\")=0,NOT(F7))");` + "\n" + `ws.getRange("1:1").insert("Down");`), "intersection-kept"},
-		{"script", "editors", `Notes!C1 (=IF(N("p")=0,'Data'!C2:C3*10)): stream holds number 637.4, full holds error "#VALUE!"`, script(`ws.getRange("1:1").delete("Up");`), "intersection-kept"},
 		// Notes (fix round 3): the streaming editor's drawing prefix. A note
 		// lost in a sequence with no sheet copy is no bug of a sheet copy (fix
 		// round 4, f3.1: the first version took every note lost for it, and so

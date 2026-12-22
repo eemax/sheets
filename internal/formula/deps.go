@@ -10,13 +10,15 @@ type Deps struct {
 	// called like a function): not functions, references, LET or LAMBDA
 	// parameters, or booleans.
 	Names []string
+	// Scoped are those of Names looked up on a sheet named (Data!Rate).
+	Scoped []ScopedName
 	// Tables are the Excel tables named in structured references
 	// (Sales[Units]); "" stands for a bare [Units], which inside a table
 	// means that table.
 	Tables []string
 	// Volatile marks a result that can change while its references do
 	// not, or whose references cannot be read off the formula: NOW,
-	// RAND, INDIRECT, OFFSET.
+	// RAND, INDIRECT, OFFSET, a range between two names (Start:End).
 	Volatile bool
 	// External marks links to other workbooks, whose stored results only
 	// Excel can bring up to date.
@@ -27,10 +29,16 @@ type Deps struct {
 	Spans []Span
 	// Stretches are the calls that read past the end of a range given.
 	Stretches []Stretch
+	// Between marks a range from or to a name (Start:End): the cells
+	// between are read too.
+	Between bool
 	// Position marks a result that depends on where cells are (ROW,
 	// COLUMN, ...), which inserting or deleting rows or columns changes.
 	Position bool
 }
+
+// ScopedName is a name as looked up on a sheet.
+type ScopedName struct{ Sheet, Name string }
 
 var (
 	volatileFns = setOf(`NOW TODAY RAND RANDBETWEEN RANDARRAY INDIRECT OFFSET CELL INFO GETPIVOTDATA`)
@@ -109,6 +117,14 @@ func DepsOf(f string) Deps {
 					continue
 				}
 				d.addName(w, seen)
+				if text(i+1) == ":" || text(i-1) == ":" || text(i-1) == "!" && text(i-3) == ":" {
+					d.Volatile, d.Between = true, true // Start:End
+				}
+				if text(i-1) == "!" {
+					if sheet, ok := qualifiedBy(ts, i-2); ok && sheet != "" {
+						d.Scoped = append(d.Scoped, ScopedName{sheet, bare(w)})
+					}
+				}
 			}
 		}
 	}

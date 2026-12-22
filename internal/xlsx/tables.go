@@ -27,6 +27,9 @@ import (
 type tableSource struct {
 	sheet string
 	tablePart
+	// from counts the range rewrites its range and part follow already
+	// (see Editor.rebase).
+	from int
 }
 
 // tableNow is where a table stands after the edits so far.
@@ -37,6 +40,82 @@ type tableNow struct {
 	headers int
 	totals  int // 0 once its totals row is deleted
 	columns []string
+	xml     []byte // its part as opened
+
+	// was and rewrites are what it comes from (see formulasNow).
+	was      tableSource
+	rewrites []func(string) string
+}
+
+// formulaNow brings a formula of the table's part (a calculated column's),
+// which is written for its first data row, to where the table is now.
+func (t tableNow) formulaNow(f string) string {
+	if len(t.rewrites) == 0 || !formula.HasRefs(f) {
+		return f
+	}
+	first := t.was.ref.R1 + t.was.headers
+	// A cell of the row, for a range of one could grow; any that stayed.
+	where := func(r int) (sheet string, at grid.Range, ok bool) {
+		for c := t.was.ref.C1; c <= t.was.ref.C2 && !ok; c++ {
+			sheet, at, ok = locate(t.was.sheet, grid.Range{R1: r, C1: c, R2: r, C2: c}, t.rewrites)
+		}
+		return sheet, at, ok
+	}
+	for r := first; r <= t.was.ref.R2-t.was.totals; r++ {
+		sheet, at, ok := where(r)
+		if !ok {
+			continue // deleted: the next row has the same formula
+		}
+		had := formula.OnSheet(formula.Shift(f, r-first, 0), t.was.sheet)
+		now := had
+		for _, fn := range t.rewrites {
+			now = fn(now)
+		}
+		if now == had && at.R1 == r && t.ref.R1+t.headers == first {
+			return f
+		}
+		return formula.Shift(formula.OffSheet(now, sheet), t.ref.R1+t.headers-at.R1, 0)
+	}
+	return f
+}
+
+// calculated are the formulas of its calculated columns, as they are now.
+func (t tableNow) calculated() []string {
+	out := calculatedFormulas(t.xml)
+	for i, f := range out {
+		out[i] = t.formulaNow(f)
+	}
+	return out
+}
+
+// partFilter keeps the filter of a table's part off its totals row only: a
+// row put in just above that one is filtered too, as in Excel.
+func (t tableNow) partFilter(data []byte) []byte {
+	return autoFilterEl.ReplaceAllFunc(data, func(m []byte) []byte {
+		g := refAttr.FindSubmatch(m)
+		if g == nil {
+			return m
+		}
+		r, err := grid.ParseRange(string(g[2]))
+		if err != nil || r.R1 != t.ref.R1 || r.R2 >= t.ref.R2-t.totals {
+			return m
+		}
+		r.R2 = t.ref.R2 - t.totals
+		return refAttr.ReplaceAll(m, []byte("${1}"+r.String()+"${3}"))
+	})
+}
+
+// partFormulas are the formulas of a table's part brought up to now.
+func (t tableNow) partFormulas(data []byte) []byte {
+	return calculatedFormula.ReplaceAllFunc(data, func(m []byte) []byte {
+		g := calculatedFormula.FindSubmatch(m)
+		text := html.UnescapeString(string(g[1]))
+		out := t.formulaNow(text)
+		if out == text {
+			return m
+		}
+		return bytes.Replace(m, append(append([]byte(">"), g[1]...), "</"...), append(append([]byte(">"), xmlEscape(out)...), "</"...), 1)
+	})
 }
 
 // columnNames reads the column names of a table part, in order.
@@ -97,11 +176,12 @@ func locate(sheet string, rg grid.Range, rewrites []func(string) string) (string
 
 // now locates the table after the rewrites.
 func (t tableSource) now(rewrites []func(string) string) (tableNow, bool) {
+	rewrites = rewrites[min(t.from, len(rewrites)):]
 	sheet, ref, ok := locate(t.sheet, t.ref, rewrites)
 	if !ok {
 		return tableNow{}, false
 	}
-	tn := tableNow{name: t.name, sheet: sheet, ref: ref, headers: t.headers, columns: columnNames(t.xml)}
+	tn := tableNow{name: t.name, sheet: sheet, ref: ref, headers: t.headers, columns: columnNames(t.xml), xml: t.xml, was: t, rewrites: rewrites}
 	if t.totals > 0 {
 		totals := t.ref
 		totals.R1 = totals.R2 - t.totals + 1
@@ -117,6 +197,10 @@ func (t tableSource) now(rewrites []func(string) string) (tableNow, bool) {
 // columns that end at its last row grow by n. Call it after inserting the
 // rows, when there was something below to move.
 func (e *Editor) ExtendTable(sheet string, body grid.Range, n int) {
+	if err := e.lookAppended(sheet, body, n); err != nil {
+		e.warnings = append(e.warnings, "could not give the new rows their table's look: "+err.Error())
+	}
+	e.touchHanded(sheet, grid.Range{R1: body.R2 + 1, C1: body.C1, R2: body.R2 + n, C2: body.C2})
 	e.patches.rangeRewrites = append(e.patches.rangeRewrites, func(f string) string {
 		return formula.ExtendRangesIn(f, "", sheet, body.R2, body.R2+n, body.C1, body.C2)
 	})
@@ -151,6 +235,17 @@ func (e *Editor) ExtendTable(sheet string, body grid.Range, n int) {
 	}
 }
 
+// touchHanded takes the cells of r that the streaming editor wrote before
+// handing over as written now, as an Excel table takes them in: only from
+// then on does what reads the table read them.
+func (e *Editor) touchHanded(sheet string, r grid.Range) {
+	for k, name := range e.handed {
+		if k.sheet == strings.ToLower(sheet) && r.Contains(k.row, k.col) {
+			e.touch(name, k.row, k.col)
+		}
+	}
+}
+
 // tablesOn lists the Excel tables on a sheet where they stand now.
 func (e *Editor) tablesOn(sheet string) []tableNow {
 	var out []tableNow
@@ -160,6 +255,22 @@ func (e *Editor) tablesOn(sheet string) []tableNow {
 		}
 	}
 	return out
+}
+
+// allTables lists the workbook's tables as they are now.
+func (e *Editor) allTables() []tableNow {
+	var out []tableNow
+	for _, t := range e.patches.tables {
+		if tn, ok := t.now(e.patches.rangeRewrites); ok {
+			out = append(out, tn)
+		}
+	}
+	return out
+}
+
+// holds tells whether a cell is in the table's data rows.
+func (t tableNow) holds(row, col int) bool {
+	return col >= t.ref.C1 && col <= t.ref.C2 && row >= t.ref.R1+t.headers && row <= t.ref.R2-t.totals
 }
 
 func (t tableNow) String() string { return fmt.Sprintf("%q (%s)", t.name, t.ref) }
@@ -179,22 +290,9 @@ func (e *Editor) checkTableRows(sheet string, from, to int) error {
 	return nil
 }
 
-// checkTableCols refuses adding or removing columns inside a table: its
-// columns are named parts of it, which sheets does not add or remove.
-func (e *Editor) checkTableCols(sheet string, from, to int, insert bool) error {
-	for _, t := range e.tablesOn(sheet) {
-		if insert && from > t.ref.C1 && from <= t.ref.C2 {
-			return fmt.Errorf("column %s is inside Excel table %s; sheets cannot add table columns (insert at %s or %s, outside it)",
-				grid.ColName(from), t, grid.ColName(t.ref.C1), grid.ColName(t.ref.C2+1))
-		}
-		if !insert && from <= t.ref.C2 && to >= t.ref.C1 {
-			return fmt.Errorf("columns %s:%s overlap Excel table %s; sheets cannot remove table columns", grid.ColName(from), grid.ColName(to), t)
-		}
-	}
-	return nil
-}
-
 var (
+	tableRoot   = regexp.MustCompile(`<table\b[^>]*>`)
+	displayAttr = regexp.MustCompile(`\sdisplayName="([^"]*)"`)
 	refAttr     = regexp.MustCompile(`(\sref=")([^"]*)(")`)
 	totalsAttr  = regexp.MustCompile(`\stotalsRowCount="\d+"`)
 	tableColumn = regexp.MustCompile(`<tableColumn\b[^>]*>`)
@@ -242,7 +340,7 @@ func (e *Editor) fixTables() error {
 			if err != nil {
 				return m
 			}
-			_, moved, ok := locate(t.sheet, rg, e.patches.rangeRewrites)
+			_, moved, ok := locate(t.sheet, rg, e.patches.rangeRewrites[t.from:])
 			if !ok {
 				failed = true
 				return m
@@ -255,6 +353,7 @@ func (e *Editor) fixTables() error {
 		if tn.totals == 0 && t.totals > 0 {
 			data = totalsAttr.ReplaceAll(data, nil)
 		}
+		data = tn.partFilter(tn.partFormulas(data))
 		if tn.headers > 0 {
 			var err error
 			if data, err = e.nameColumns(tn, data); err != nil {
@@ -322,8 +421,9 @@ func (e *Editor) nameColumns(t tableNow, data []byte) ([]byte, error) {
 	if len(cols) != t.ref.Cols() {
 		return data, nil // not the shape sheets knows; leave it be
 	}
-	seen := map[string]bool{}
-	names := make([]string, len(cols))
+	// A name two headers have is the leftmost one's, whichever was typed, as
+	// in Excel (internal/cli/testdata/excel-edits/table-header-renamed*).
+	texts, owner := make([]string, len(cols)), map[string]int{}
 	for i := range cols {
 		cell := grid.CellName(t.ref.R1, t.ref.C1+i)
 		text, err := e.f.GetCellValue(t.sheet, cell, excelize.Options{RawCellValue: true})
@@ -333,15 +433,30 @@ func (e *Editor) nameColumns(t tableNow, data []byte) ([]byte, error) {
 		if f, _ := e.f.GetCellFormula(t.sheet, cell); f != "" {
 			text = "" // header cells hold text, not formulas
 		}
+		texts[i] = text
+		k := strings.ToLower(text)
+		if _, taken := owner[k]; !taken {
+			owner[k] = i
+		}
+	}
+	names := make([]string, len(cols))
+	for i := range cols {
+		cell, text := grid.CellName(t.ref.R1, t.ref.C1+i), texts[i]
 		switch typ, _ := e.f.GetCellType(t.sheet, cell); {
-		case text == "" || seen[strings.ToLower(text)]:
-			// As Excel names them: by position, kept unique.
-			n := i + 1
-			for seen[strings.ToLower("Column"+strconv.Itoa(n))] {
-				n++
+		case text == "" || owner[strings.ToLower(text)] != i:
+			// As Excel names them: Column1, or the first number free; a
+			// repeated name with a number, Price2.
+			was, base, n := text, text, 2
+			if text == "" {
+				base, n = "Column", 1
 			}
-			was := text
-			text = "Column" + strconv.Itoa(n)
+			for ; ; n++ {
+				text = base + strconv.Itoa(n)
+				if _, taken := owner[strings.ToLower(text)]; !taken {
+					break
+				}
+			}
+			owner[strings.ToLower(text)] = i
 			if err := setText(e.f, t.sheet, cell, text); err != nil {
 				return nil, err
 			}
@@ -358,7 +473,6 @@ func (e *Editor) nameColumns(t tableNow, data []byte) ([]byte, error) {
 			}
 			e.touch(t.sheet, t.ref.R1, t.ref.C1+i)
 		}
-		seen[strings.ToLower(text)] = true
 		names[i] = text
 	}
 
@@ -376,9 +490,11 @@ func (e *Editor) nameColumns(t tableNow, data []byte) ([]byte, error) {
 		if old == names[i] {
 			continue
 		}
-		// Formulas name the column as the part does, or as it is typed.
-		cr.renames[strings.ToLower(stored)], cr.renames[strings.ToLower(old)] = want, want
-		cr.pairs = append([]string{fmt.Sprintf("%q → %q", old, names[i])}, cr.pairs...)
+		if old != "" { // "": a column just added
+			// Formulas name the column as the part does, or as it is typed.
+			cr.renames[strings.ToLower(stored)], cr.renames[strings.ToLower(old)] = want, want
+			cr.pairs = append([]string{fmt.Sprintf("%q → %q", old, names[i])}, cr.pairs...)
+		}
 		newTag := string(tag[:sub[4]]) + attrEscape(want) + string(tag[sub[5]:])
 		out = append(out[:cols[i][0]], append([]byte(newTag), out[cols[i][1]:]...)...)
 	}
@@ -403,4 +519,30 @@ func xmlEscape(s string) []byte {
 
 func attrEscape(s string) string {
 	return strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", `"`, "&quot;").Replace(s)
+}
+
+// TableRanges is where the Excel tables of a workbook stand, by name in
+// lower case.
+func TableRanges(data []byte) (map[string]string, error) {
+	p, _, err := openPkg(data)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]string{}
+	for name := range p.files {
+		if !strings.HasPrefix(name, "xl/tables/") || !strings.HasSuffix(name, ".xml") {
+			continue
+		}
+		b, err := p.read(name)
+		if err != nil {
+			return nil, err
+		}
+		if el := tableRoot.Find(b); el != nil {
+			n, r := displayAttr.FindSubmatch(el), refAttr.FindSubmatch(el)
+			if n != nil && r != nil {
+				out[strings.ToLower(html.UnescapeString(string(n[1])))] = string(r[2])
+			}
+		}
+	}
+	return out, nil
 }

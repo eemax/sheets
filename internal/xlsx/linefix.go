@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"html"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -34,6 +35,15 @@ type lineEdit struct {
 	first func(r grid.Range) (row, col int)
 	// rewrite moves the references of a formula held on the sheet.
 	rewrite func(f string) string
+	// grow, when set, then takes a table's new rows into the ranges over
+	// its columns: a conditional format's formulas do as cells' do, a
+	// validation's do not (asked of Excel, 2026-12-22).
+	grow func(f string) string
+	// lift, when set, is how many rows above the cell first gives a range
+	// now begins (see lineInsert), and plain the edit without it, for a
+	// rule whose formulas would then read above the sheet.
+	lift  func(r grid.Range) int
+	plain *lineEdit
 }
 
 // rule moves a rule's ranges (an sqref), and gives what moves its
@@ -44,7 +54,7 @@ type lineEdit struct {
 func (le lineEdit) rule(sqref string) (string, func(f string) string, bool) {
 	var out []string
 	var anchor *grid.Range
-	dr, dc, kept := 0, 0, false
+	dr, dc, up, kept := 0, 0, 0, false
 	for _, part := range strings.Fields(sqref) {
 		r, err := grid.ParseRange(strings.ReplaceAll(part, "$", ""))
 		if err != nil {
@@ -61,24 +71,52 @@ func (le lineEdit) rule(sqref string) (string, func(f string) string, bool) {
 		if !kept {
 			row, col := le.first(r)
 			dr, dc, kept = row-anchor.R1, col-anchor.C1, true
+			if le.lift != nil {
+				up = le.lift(r)
+			}
 		}
 		out = append(out, m.String())
 	}
-	return strings.Join(out, " "), func(f string) string { return le.rewrite(formula.Shift(f, dr, dc)) }, kept
+	return strings.Join(out, " "), func(f string) string {
+		f = le.rewrite(formula.Shift(f, dr, dc))
+		if up > 0 {
+			f = formula.Shift(f, -up, 0)
+		}
+		if le.grow != nil {
+			f = le.grow(f)
+		}
+		return f
+	}, kept
 }
 
 var (
-	sqrefOf   = regexp.MustCompile(`(\ssqref=")([^"]*)(")`)
-	cfvoVal   = regexp.MustCompile(`(<cfvo\b[^>]*?\sval=")([^"]*)(")`)
-	ruleEl    = regexp.MustCompile(`(?s)<conditionalFormatting\b[^>]*>.*?</conditionalFormatting>|<x14:conditionalFormatting\b[^>]*>.*?</x14:conditionalFormatting>|<dataValidation\b[^>]*/>|<dataValidation\b[^>]*>.*?</dataValidation>`)
-	x14CfList = regexp.MustCompile(`(?s)<x14:conditionalFormattings\b[^>]*>(.*?)</x14:conditionalFormattings>`)
-	x14IDs    = regexp.MustCompile(`(<x14:id>|<x14:cfRule\b[^>]*?\sid=")(\{[0-9A-Fa-f-]+\})`)
+	sqrefOf      = regexp.MustCompile(`(\ssqref=")([^"]*)(")`)
+	cfvoVal      = regexp.MustCompile(`(<cfvo\b[^>]*?\sval=")([^"]*)(")`)
+	ruleEl       = regexp.MustCompile(`(?s)<conditionalFormatting\b[^>]*>.*?</conditionalFormatting>|<x14:conditionalFormatting\b[^>]*>.*?</x14:conditionalFormatting>|<dataValidation\b[^>]*/>|<dataValidation\b[^>]*>.*?</dataValidation>`)
+	x14CfList    = regexp.MustCompile(`(?s)<x14:conditionalFormattings\b[^>]*>(.*?)</x14:conditionalFormattings>`)
+	isValidation = regexp.MustCompile(`^<(?:x14:)?dataValidation\b`)
+	x14IDs       = regexp.MustCompile(`(<x14:id>|<x14:cfRule\b[^>]*?\sid=")(\{[0-9A-Fa-f-]+\})`)
 )
 
 // moveRule moves a conditional format's element (main or Excel 2010's) or
 // a validation's with a lineEdit; nil when its cells all went.
 func (le lineEdit) moveRule(el []byte) []byte {
-	fix, gone := le.rewrite, false
+	if le.lift != nil {
+		out := le.moved(el)
+		if bytes.Count(out, []byte("#REF!")) > bytes.Count(el, []byte("#REF!")) {
+			return le.plain.moved(el)
+		}
+		return out
+	}
+	return le.moved(el)
+}
+
+func (le lineEdit) moved(el []byte) []byte {
+	if isValidation.Match(el) {
+		le.grow = nil
+	}
+	var fix func(string) string
+	gone := false
 	el = withSqref(el, func(sq string) string {
 		moved, f, ok := le.rule(sq)
 		fix, gone = f, !ok
@@ -179,8 +217,12 @@ func (e *Editor) holdValidations(sheet string) (heldValidations, error) {
 // putBack adds held validations again, moved by le; a validation whose
 // cells all went is left out.
 func (h heldValidations) putBack(e *Editor, sheet string, le lineEdit) error {
+	le.grow = nil
 	for _, dv := range h {
 		sq, fix, ok := le.rule(dv.Sqref)
+		if ok && le.lift != nil && strings.Contains(fix(unescapeXML(dv.Formula1))+fix(unescapeXML(dv.Formula2)), "#REF!") {
+			sq, fix, ok = le.plain.rule(dv.Sqref)
+		}
 		if !ok {
 			continue
 		}
@@ -209,9 +251,9 @@ type condSection struct {
 // holdConds takes the conditional formats out of the given sheets of a
 // package, for excelize to open it without them, and returns them by sheet
 // name.
-func holdConds(data []byte, which map[string]bool) ([]byte, map[string]*condSection, error) {
+func holdConds(data []byte, which, styled map[string]bool) ([]byte, map[string]*condSection, error) {
 	held := map[string]*condSection{}
-	if len(which) == 0 {
+	if len(which) == 0 && len(styled) == 0 {
 		return data, held, nil
 	}
 	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
@@ -227,22 +269,30 @@ func holdConds(data []byte, which map[string]bool) ([]byte, map[string]*condSect
 		return data, held, nil
 	}
 	stripped := map[string][]byte{}
+	styles, plain := p.withPlain()
 	for name, part := range sheets {
-		if !which[name] {
+		if !which[name] && !styled[name] {
 			continue
 		}
 		b, err := p.read(part)
-		if err != nil || !bytes.Contains(b, []byte("conditionalFormatting")) {
+		if err != nil {
 			continue
 		}
-		sec, rest := condsIn(b)
-		if sec.empty() {
-			continue
+		if which[name] && bytes.Contains(b, []byte("conditionalFormatting")) {
+			if sec, rest := condsIn(b); !sec.empty() {
+				held[name] = sec
+				b = rest
+				stripped[strings.ToLower(part)] = b
+			}
 		}
-		held[name] = sec
-		stripped[strings.ToLower(part)] = rest
+		if styled[name] && plain > 0 {
+			if marked, ok := markPlain(b, plain); ok {
+				stripped[strings.ToLower(part)] = marked
+				stripped["xl/styles.xml"] = styles
+			}
+		}
 	}
-	if len(held) == 0 {
+	if len(stripped) == 0 {
 		return data, held, nil
 	}
 	var out bytes.Buffer
@@ -267,6 +317,91 @@ func holdConds(data []byte, which map[string]bool) ([]byte, map[string]*condSect
 		return nil, nil, err
 	}
 	return out.Bytes(), held, nil
+}
+
+var (
+	cellXfsEl = regexp.MustCompile(`(?s)<cellXfs\b[^>]*>(.*?)</cellXfs>`)
+	xfEl      = regexp.MustCompile(`(?s)^\s*(<xf\b[^>]*/>|<xf\b[^>]*>.*?</xf>)`)
+	xfStart   = regexp.MustCompile(`<xf\b`)
+	xfsCount  = regexp.MustCompile(`^(<cellXfs\b[^>]*\scount=")\d+(")`)
+)
+
+// withPlain is the styles part with its default format once more at the
+// end, and the number of that one; 0 when it cannot be told.
+func (p *pkg) withPlain() ([]byte, int) {
+	b, err := p.read("xl/styles.xml")
+	if err != nil {
+		return nil, 0
+	}
+	at := cellXfsEl.FindSubmatchIndex(b)
+	if at == nil {
+		return nil, 0
+	}
+	list := b[at[2]:at[3]]
+	first := xfEl.FindSubmatch(list)
+	if first == nil {
+		return nil, 0
+	}
+	n := len(xfStart.FindAll(list, -1))
+	el := xfsCount.ReplaceAll(b[at[0]:at[3]], []byte("${1}"+strconv.Itoa(n+1)+"${2}"))
+	return slices.Concat(b[:at[0]], el, first[1], b[at[3]:]), n
+}
+
+// markPlain gives the cells without a style, in columns or rows that have
+// one, format plain. In the file such a cell shows none; excelize would have
+// it take its row's or column's.
+func markPlain(b []byte, plain int) ([]byte, bool) {
+	at := bytes.Index(b, []byte("<sheetData"))
+	if at < 0 {
+		return nil, false
+	}
+	look := &partLooks{}
+	for _, m := range colEl.FindAll(b[:at], -1) {
+		look.cols = append(look.cols, colLook{tagNumber(m, " min"), tagNumber(m, " max"), tagNumber(m, " style")})
+	}
+	mark := []byte(` s="` + strconv.Itoa(plain) + `"`)
+	var out []byte
+	from, col, whole := 0, 0, 0
+	for i := at; ; {
+		k := bytes.IndexByte(b[i:], '<')
+		if k < 0 {
+			break
+		}
+		i += k
+		end := bytes.IndexByte(b[i:], '>')
+		if end < 0 {
+			break
+		}
+		tag := b[i : i+end+1]
+		switch {
+		case bytes.HasPrefix(tag, []byte("</sheetData")):
+			i = len(b)
+		case bytes.HasPrefix(tag, []byte("<row")):
+			col, whole = 0, 0
+			if v := tagText(tag, " customFormat"); v == "1" || v == "true" {
+				whole = tagNumber(tag, " s")
+			}
+		case bytes.HasPrefix(tag, []byte("<c ")) || bytes.HasPrefix(tag, []byte("<c>")):
+			col++
+			if _, c, ok := grid.ParseCell(tagText(tag, " r")); ok {
+				col = c
+			}
+			if tagNumber(tag, " s") != 0 || whole == 0 && look.col(col) == 0 {
+				break
+			}
+			out = append(append(append(out, b[from:i]...), "<c"...), mark...)
+			out = append(out, bytes.Replace(tag[2:], []byte(` s="0"`), nil, 1)...)
+			from = i + len(tag)
+		}
+		if i == len(b) {
+			break
+		}
+		i += len(tag)
+	}
+	if from == 0 {
+		return nil, false
+	}
+	return append(out, b[from:]...), true
 }
 
 // condsIn takes the conditional formats out of a sheet part.

@@ -128,6 +128,8 @@ func opaqueWhy(text string, d formula.Deps) string {
 		return linkNote
 	case d.Multi:
 		return "it reads across several sheets (Jan:Dec!B2), which sheets cannot follow"
+	case d.Between:
+		return "it reads a range between names (Start:End), which sheets cannot follow"
 	case d.Volatile:
 		var fns []string
 		for _, fn := range formula.CalledFunctions(text) {
@@ -179,6 +181,15 @@ func (t *Tracer) Opaque(sheet string, row, col int) string {
 func (t *Tracer) Formula(sheet string, row, col int) bool {
 	_, ok := t.at[keyOf(sheet, row, col)]
 	return ok
+}
+
+// Reads gives the cells a formula cell reads, its names and table columns
+// resolved: none when that cannot be told (see Opaque), or it is no formula.
+func (t *Tracer) Reads(sheet string, row, col int) []formula.Ref {
+	if id, ok := t.at[keyOf(sheet, row, col)]; ok {
+		return t.refs[id]
+	}
+	return nil
 }
 
 // Outer gives the call a formula cell is, alone (=SUM(Sales[Units]),

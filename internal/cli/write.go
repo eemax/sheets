@@ -375,7 +375,7 @@ func fillColumns(ed book.Editor, s *grid.Sheet, table *analyze.Region, row0, n, 
 			}
 			text := formula.Shift(base, r-from, 0)
 			text = formula.GrowRanges(text, s.Name, s.Name, table.Body.R1, table.Body.R2, table.Body.R2+n, table.Range.C1, table.Range.C2)
-			if err := ed.Set(s.Name, r, col, input.Value{Formula: text}); err != nil {
+			if err := ed.SetLike(s.Name, r, col, from, input.Value{Formula: text}); err != nil {
 				return nil, nil, err
 			}
 			cells = append(cells, cellRef{s.Name, r, col, spills(text)})
@@ -544,6 +544,7 @@ func (a *app) printWrite(res *writeResult) {
 		a.printf("%s\n", res.Note)
 	}
 	if len(res.Filled) > 0 {
+		a.filled = append(a.filled, filledColumns(strings.Join(res.Filled, ", ")))
 		a.printf("filled formula columns in the new rows, as Excel does: %s\n", strings.Join(res.Filled, ", "))
 	}
 	if len(res.Types) > 0 {

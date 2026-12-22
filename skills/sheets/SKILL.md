@@ -38,6 +38,8 @@ Each output ends with a `next:` line suggesting what to run next.
     sheets set book.xlsx Sales!F1 Margin                 # a new column's header,
     sheets set book.xlsx 'Sales[Margin]' '=E{r}/D{r}'    # then its data rows; {r} is the row
     sheets rows delete book.xlsx 'Sales!5:9'             # also: rows insert, cols, sheet
+    sheets cols insert book.xlsx 'Orders[Net]' '=[@Price]*2' # a column of an Excel table
+    sheets name book.xlsx Rates!B2 Tax_Rate              # also: --rename, --delete, --list
     sheets sort book.xlsx Sales Revenue:desc             # also: copy, move, clear, replace
     sheets fmt book.xlsx                                 # the house style
     sheets style book.xlsx 'Sales[Revenue]' format=currency decimals=0
@@ -116,6 +118,9 @@ reads give computed values, and it saves once, as one undo step.
 - `--append` adds rows above a total row, whose sums then take them in,
   and fills the table's formula columns in the new rows: give only the
   input columns, and do not add the new rows to the totals yourself.
+- New rows, columns and cells take the look of their neighbours, as in
+  Excel. A `formats:` line names those unlike their column, or a row put
+  under a header that looks like it, with the command that fixes it.
 - In formulas, `Sales[Revenue]` naming a sheet's table is written as its
   range, since Excel knows only Excel tables by name.
 - `fmt` replaces the look of a whole sheet with the house style, keeping
@@ -144,7 +149,7 @@ Before a task, read its part of the guide:
 | Writing data and formulas, input formats, `--append` | [references/writing.md](references/writing.md) |
 | Batches (`do`) | [references/do.md](references/do.md) |
 | Scripts in TypeScript or JavaScript (Office Scripts) | [references/script.md](references/script.md) |
-| Inserting or deleting rows, columns and sheets | [references/structure.md](references/structure.md) |
+| Inserting or deleting rows, columns and sheets; names | [references/structure.md](references/structure.md) |
 | Clearing, copying, moving, sorting, find and replace | [references/ranges.md](references/ranges.md) |
 | Notes and hyperlinks | [references/notes.md](references/notes.md) |
 | CSV and TSV files, converting | [references/csv.md](references/csv.md) |

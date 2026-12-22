@@ -1,0 +1,69 @@
+# Where a cell below a plain range is not as Excel leaves what a person types
+# there, the report names it, whatever the way it was written; else it is
+# quiet.
+stdin five.tsv
+exec sheets write t.xlsx Five
+exec sheets style t.xlsx Five!B2:C6 format=0.00 border=all:thin
+stdin two.tsv
+exec sheets write t.xlsx Two
+exec sheets style t.xlsx Two!B2:B3 format=0.00
+cp t.xlsx before.xlsx
+
+# A formula column Excel fills down.
+exec sheets set t.xlsx Five!A7 f Five!B7 6
+stdout '^unlike Excel: Five!C7 left empty, where typing fills down =B\{r\}\*2$'
+cp before.xlsx t.xlsx
+stdin rows.tsv
+exec sheets write t.xlsx Five!A7
+stdout '^unlike Excel: Five!C7:C8 left empty'
+cp before.xlsx t.xlsx
+exec sheets script t.xlsx -e 'workbook.getWorksheet("Five").getRange("B7").setValue(6)'
+stdout '^unlike Excel: Five!C7 left empty'
+cp before.xlsx t.xlsx
+stdin batch
+exec sheets do t.xlsx
+stdout '^unlike Excel: Five!C8 left empty'
+
+# Filled in by a later step, there is nothing to say.
+cp before.xlsx t.xlsx
+stdin filled
+exec sheets do t.xlsx
+! stdout 'left empty'
+
+# Rows appended.
+cp before.xlsx t.xlsx
+stdin rows.tsv
+exec sheets write t.xlsx Five --append
+stdout '^unlike Excel: Five!B7:C8 took all the borders of the rows above$'
+! stdout 'left empty'
+stdin rows.tsv
+exec sheets write t.xlsx Two --append
+stdout '^unlike Excel: Two!B4:B5 took the look of the rows above, too few for Excel to follow$'
+
+# As Excel has it, or not below a range: quiet.
+cp before.xlsx t.xlsx
+exec sheets set t.xlsx Five!B7 '=B6+1' Two!B4 3 Two!F9 1
+! stdout 'unlike Excel'
+exec sheets set t.xlsx Five!B3 8
+! stdout 'unlike Excel'
+
+-- five.tsv --
+Item	Price	Twice
+a	1	=B2*2
+b	2	=B3*2
+c	3	=B4*2
+d	4	=B5*2
+e	5	=B6*2
+-- two.tsv --
+Item	Price
+a	1
+b	2
+-- rows.tsv --
+f	6
+g	7
+-- batch --
+set Five!B7 6
+rows insert Five!3
+-- filled --
+set Five!B7 6
+set Five!C7 =B7*2

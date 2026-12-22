@@ -2,6 +2,8 @@ package xlsx
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/eemax/sheets/internal/style"
@@ -114,7 +116,7 @@ func FromWorkbook(wb *grid.Workbook) ([]byte, error) {
 func OpenEditorData(path string, data []byte) (*Editor, error) {
 	e := &Editor{path: path, styles: map[string]int{}, unshare: map[string]bool{}, extent: map[string]grid.Range{}, patches: newPatches(), hasDrawings: map[string]bool{}}
 	var err error
-	if data, err = normalizeNotes(data); err != nil {
+	if data, err = normalizeNotes(withStyles(data)); err != nil {
 		return nil, err
 	}
 	e.data = data
@@ -124,10 +126,11 @@ func OpenEditorData(path string, data []byte) (*Editor, error) {
 	if e.f, err = e.openExcelize(data); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
-	for name, l := range e.layouts {
+	for _, name := range slices.Sorted(maps.Keys(e.layouts)) {
+		l := e.layouts[name]
 		e.hasDrawings[name] = l.drawing
 		for _, t := range l.tables {
-			e.patches.tables = append(e.patches.tables, tableSource{name, t})
+			e.patches.tables = append(e.patches.tables, tableSource{sheet: name, tablePart: t})
 		}
 	}
 	return e, nil

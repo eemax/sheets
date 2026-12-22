@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/xuri/excelize/v2"
 )
@@ -607,24 +608,32 @@ func (e *Editor) restyleWritten() error {
 // below it.
 func (e *Editor) growRecords(sheet string, body grid.Range, n int) error {
 	for _, rec := range e.Records() {
-		if !strings.EqualFold(rec.Sheet, sheet) {
+		if !strings.EqualFold(rec.Sheet, sheet) && rec.Kind != "cond" {
 			continue
 		}
 		areas, grew := append([]grid.Range{}, rec.Areas...), false
 		for i, r := range areas {
-			if r.R2 == body.R2 && r.C1 >= body.C1 && r.C2 <= body.C2 {
+			if strings.EqualFold(rec.Sheet, sheet) && r.R2 == body.R2 && r.C1 >= body.C1 && r.C2 <= body.C2 {
 				areas[i].R2 += n
 				grew = true
 			}
 		}
-		if grew {
+		changed := false
+		if rec.Kind == "cond" { // its formulas, as the rule's below
+			rec.Args = condFormulas(rec.Args, func(f string) string {
+				g := formula.GrowRanges(f, rec.Sheet, sheet, body.R1, body.R2, body.R2+n, body.C1, body.C2)
+				changed = changed || g != f
+				return g
+			})
+		}
+		if grew || changed {
 			if err := setAreas(e.f, rec, areas); err != nil {
 				return err
 			}
 		}
 	}
 	// Conditional formats and validations over the table's last row
-	// reach the new ones; their formulas stay.
+	// reach the new ones.
 	grow := lineEdit{
 		place: func(r grid.Range) (grid.Range, bool) {
 			if r.R2 == body.R2 && r.C1 >= body.C1 && r.C2 <= body.C2 {
@@ -635,8 +644,15 @@ func (e *Editor) growRecords(sheet string, body grid.Range, n int) error {
 		first:   func(r grid.Range) (int, int) { return r.R1, r.C1 },
 		rewrite: func(f string) string { return f },
 	}
-	if sec := e.patches.conds[sheet]; sec != nil {
-		sec.each(grow.moveRule)
+	for home, sec := range e.patches.conds {
+		le := stay(grow.rewrite)
+		if strings.EqualFold(home, sheet) {
+			le = grow
+		}
+		le.grow = func(f string) string {
+			return formula.GrowRanges(f, home, sheet, body.R1, body.R2, body.R2+n, body.C1, body.C2)
+		}
+		sec.each(le.moveRule)
 	}
 	held, err := e.holdValidations(sheet)
 	if err != nil {
@@ -834,6 +850,9 @@ func describeStyle(s *excelize.Style, defaultFont string) []string {
 		c = strings.ToUpper(strings.TrimPrefix(c, "#"))
 		if len(c) > 6 {
 			c = c[len(c)-6:]
+		}
+		if c == "" {
+			c = "000000" // a line without a colour: Excel's automatic one
 		}
 		return "#" + c
 	}

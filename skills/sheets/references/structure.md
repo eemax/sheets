@@ -4,6 +4,8 @@
     sheets rows delete book.xlsx Sales!5:9
     sheets cols insert book.xlsx Sales!C
     sheets cols delete book.xlsx Sales!C:D
+    sheets cols insert book.xlsx 'Sales[Net]' '=[@Price]*(1-[@Discount])' --before Margin
+    sheets cols delete book.xlsx 'Sales[Net]'     # a column of an Excel table
     sheets sheet add book.xlsx Notes --after Sales
     sheets sheet rename book.xlsx Sales 'Sales 2026'
     sheets sheet copy book.xlsx Sales Backup
@@ -19,15 +21,33 @@
   cell of its range (`=$D2=1` over A2:F50). Deleting that first row keeps
   the formula reading each cell's own row, as Excel does.
 - Chart data ranges and Excel tables (Insert › Table) move with their
-  cells too. Deleting an Excel table's header row or all of its data rows,
-  and inserting or deleting columns inside it, are refused with the
-  reason. Deleting its totals row leaves a table without one.
+  cells too. Deleting an Excel table's header row or all of its data rows
+  is refused with the reason. Deleting its totals row leaves a table
+  without one.
+- Inserted rows take the look of the row above, inserted columns that of
+  the column left, as in Excel; so a row inserted just below a header
+  looks like the header, and the output says so, with the command that
+  gives it the data's look.
+- `cols insert` with `'Table[New column]'` adds a column to an Excel table
+  (at its end, or `--before` a column), its formula filled down and in
+  every row added later. Only the cells in the table's rows move, as in
+  Excel. It is refused, and nothing changed, where that would cut another
+  table, a merge, an array or a rule in two, or where the formula names a
+  column the table lacks. `Sales!C` moves the whole sheet's columns, and
+  the table takes the new one as `Column1`.
 - Renaming a sheet updates every reference to it, including in charts.
+- `sheet copy` does not copy the sheet's own names, and says which.
 - `sheet delete` refuses while formulas elsewhere still refer to the sheet,
   and lists them. `--force` deletes anyway; those references become #REF!.
+- `sheets name book.xlsx Rates!B2 Tax_Rate` names a cell or range, for
+  formulas to use (`=[@Price]*Tax_Rate`); a name that exists moves there.
+  `--rename Tax_Rate VAT` changes every formula, rule, chart and name that
+  uses it, but not text (`INDIRECT("Tax_Rate")`), which it lists.
+  `--delete VAT` refuses while it is used; `--force` leaves `#NAME?`.
+  `--list` shows all names; `--sheet Sales` is for a sheet's own.
 - Excel table column names follow their header cells, as Excel requires:
   changing a header renames the column, and an emptied header becomes
-  `Column3`. Formulas naming the old column (`Sales[Units]`, `[@Units]`)
+  `Column1`. Formulas naming the old column (`Sales[Units]`, `[@Units]`)
   are rewritten to the new name, as Excel does.
 - `write --clear` and `query --into` refuse a sheet holding an Excel
   table.

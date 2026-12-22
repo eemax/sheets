@@ -208,8 +208,8 @@ func TestReach(t *testing.T) {
 			after: m{"Data!A1": "1", "Data!C1": "1"}},
 		{name: "rows insert", before: m{"Data!A1": "1", "Data!A2": "2", "Data!A3": "3"}, edit: edit("rows", "insert", "Data!2", "-n", "2"),
 			after: m{"Data!A1": "1", "Data!A4": "2", "Data!A5": "3"}},
-		{name: "rows insert, and the rows inserted filled", before: m{"Data!A1": "1", "Data!A2": "2"}, edit: edit("rows", "insert", "Data!2"),
-			after: m{"Data!A1": "1", "Data!B2": "=1|1", "Data!A3": "2"}},
+		{name: "rows insert, and a value made in the rows inserted", before: m{"Data!A1": "1", "Data!A2": "2"}, edit: edit("rows", "insert", "Data!2"),
+			after: m{"Data!A1": "1", "Data!B2": "=1|1", "Data!A3": "2"}, wantErr: "Data!B2: the edit inserted it, and it holds =1"},
 		{name: "rows insert leaves a row behind", before: m{"Data!A1": "1", "Data!A2": "2", "Data!A3": "3"}, edit: edit("rows", "insert", "Data!2", "-n", "2"),
 			after: m{"Data!A1": "1", "Data!A4": "2", "Data!A3": "3"}, wantErr: "Data!A5: outside the edit's reach, it held number 3, and holds nothing now"},
 		{name: "rows delete, and the references", before: m{"Data!A1": "1", "Data!A2": "2", "Data!A3": "3", "Data!B9": "=SUM(A1:A3)|6", "Data!C9": "=A2|2"}, edit: edit("rows", "delete", "Data!2"),
@@ -395,7 +395,7 @@ func TestRefToken(t *testing.T) {
 			t.Errorf("stringsOut(%s) = %s, want %s", tc.in, got, tc.want)
 		}
 	}
-	if ins, ok := inputs(`IF(N("p")=0,'Q1 "draft"'!B9*2)`, "summary", nil); !ok || len(ins) != 1 || ins[0].sheet != `q1 "draft"` || ins[0].rg.String() != "B9" {
+	if ins, ok := inputs(`IF(N("p")=0,'Q1 "draft"'!B9*2)`, "summary", "", nil); !ok || len(ins) != 1 || ins[0].sheet != `q1 "draft"` || ins[0].rg.String() != "B9" {
 		t.Errorf("the reference to a sheet with quotes in its name: %v %v", ins, ok)
 	}
 	if masked("B3*2") == masked("B3*3") || masked("SUM(B2:B4)") == masked("MAX(B2:B4)") {

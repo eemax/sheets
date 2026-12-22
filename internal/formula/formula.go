@@ -77,14 +77,14 @@ func tokenize(f string) []part {
 			}
 			continue
 		}
-		if !(c == '$' || isAlpha(c) || isDigit(c)) || (i > 0 && isWordChar(f[i-1])) {
+		if !(c == '$' || isAlpha(c) || isDigit(c)) || (i > 0 && (isWordChar(f[i-1]) || f[i-1] == '\\')) {
 			i++
 			continue
 		}
 		// Scan a whole word (letters, digits, $, _, .) to decide what it is.
 		j := i
-		for j < len(f) && (isWordChar(f[j]) || f[j] == '$') {
-			j++
+		for j < len(f) && (isWordChar(f[j]) || f[j] == '$' || f[j] == '\\' || f[j] == '?') {
+			j++ // \ and ? are in names: A1? is one
 		}
 		word := f[i:j]
 		next := byte(0)
@@ -94,6 +94,10 @@ func tokenize(f string) []part {
 		if next == '(' || next == '!' {
 			if next == '!' {
 				sheet = word
+				if i > 0 && f[i-1] == ']' {
+					// [1]Rates is another workbook's, not the Rates of this.
+					sheet = f[max(strings.LastIndexByte(f[:i], '['), 0):i] + word
+				}
 			}
 			i = j // function name or sheet name
 			continue
@@ -523,6 +527,46 @@ func GrowRanges(f, home, target string, r1, from, to, c1, c2 int) string {
 		running := a.rowAbs && !b.rowAbs
 		if strings.EqualFold(sheet, target) && b.row == from && a.row <= r1 && min(a.col, b.col) >= c1 && max(a.col, b.col) <= c2 && !running {
 			b.row = to
+			changed = true
+		}
+		i += 2
+	}
+	if !changed {
+		return f
+	}
+	var out strings.Builder
+	for _, p := range ps {
+		if p.isRef {
+			out.WriteString(p.render())
+		} else {
+			out.WriteString(p.text)
+		}
+	}
+	return out.String()
+}
+
+// GrowUp takes n rows inserted at a table's first data row, at, into the
+// ranges on sheet target over all of its data rows (at..last, before the
+// insert) and only its columns c1..c2: a formula InsertLines moved past them
+// reads them too, as Excel has it. Other ranges move as with any insert.
+func GrowUp(f, home, target string, at, n, last, c1, c2 int) string {
+	if !strings.Contains(f, ":") {
+		return f
+	}
+	ps := tokenize(f)
+	changed := false
+	for i := 0; i+2 < len(ps); i++ {
+		a, sep, b := &ps[i], ps[i+1], &ps[i+2]
+		if !a.isRef || sep.isRef || sep.text != ":" || !b.isRef || a.kind != cellRef || b.kind != cellRef {
+			continue
+		}
+		sheet := home
+		if a.qualified {
+			sheet = a.sheet
+		}
+		running := a.rowAbs && !b.rowAbs
+		if strings.EqualFold(sheet, target) && a.row == at+n && b.row == last+n && min(a.col, b.col) >= c1 && max(a.col, b.col) <= c2 && !running {
+			a.row = at
 			changed = true
 		}
 		i += 2

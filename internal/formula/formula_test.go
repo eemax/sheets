@@ -210,6 +210,25 @@ func TestCheck(t *testing.T) {
 	}
 }
 
+func TestGrowUp(t *testing.T) {
+	// One row inserted at row 2 of a table over A1:C4, asked of Excel.
+	for _, c := range []struct{ in, want string }{
+		{"SUM(Sales!B2:B4)", "SUM(Sales!B2:B5)"},
+		{"SUM(Sales!$B$2:$C$4)", "SUM(Sales!$B$2:$C$5)"},
+		{"SUM(Sales!B2:B3)", "SUM(Sales!B3:B4)"},     // part of the column
+		{"SUM(Sales!B2:B9)", "SUM(Sales!B3:B10)"},    // past its end
+		{"SUM(Sales!B2:D4)", "SUM(Sales!B3:D5)"},     // past its columns
+		{"SUM(Sales!B1:B4)", "SUM(Sales!B1:B5)"},     // from the header
+		{"SUM(Sales!$B$2:B4)", "SUM(Sales!$B$3:B5)"}, // running
+		{"SUM(B2:B4)", "SUM(B2:B4)"},                 // another sheet
+		{"Sales!B2", "Sales!B3"},
+	} {
+		if got := GrowUp(InsertLines(c.in, "Summary", "Sales", false, 2, 1), "Summary", "Sales", 2, 1, 4, 1, 3); got != c.want {
+			t.Errorf("%s: %s, want %s", c.in, got, c.want)
+		}
+	}
+}
+
 func TestGrowRanges(t *testing.T) {
 	for _, c := range []struct{ in, want string }{
 		{"SUM(Sales!$B$2:$B$4)", "SUM(Sales!$B$2:$B$6)"},

@@ -262,7 +262,7 @@ func lex(s string) ([]token, error) {
 			j := i + size
 			for j < len(s) {
 				r, size := utf8.DecodeRuneInString(s[j:])
-				if unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_' || r == '.' || r == '\\' || r == '$' || r == '?' {
+				if nameRune(r) || r == '$' {
 					j += size
 					continue
 				}
@@ -306,6 +306,12 @@ var (
 	errExternal   = errors.New("links to another workbook")
 	errStructured = errors.New("uses a table reference the engine cannot place")
 )
+
+// nameRune tells whether a name goes on with r: names hold letters, digits,
+// _ . \ and ?, and outside ASCII some symbols too (a€b).
+func nameRune(r rune) bool {
+	return unicode.IsLetter(r) || unicode.IsDigit(r) || strings.ContainsRune(`_.\?`, r) || r > 127 && r != utf8.RuneError && !unicode.IsSpace(r)
+}
 
 // bareName drops the prefixes files carry for newer functions (_xlfn.)
 // and LAMBDA parameters (_xlpm.).
@@ -372,7 +378,7 @@ func refAfterSheet(sheet, s string) (token, int, error) {
 	j := 0
 	for j < len(s) {
 		r, size := utf8.DecodeRuneInString(s[j:])
-		if unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_' || r == '.' || r == '\\' {
+		if nameRune(r) {
 			j += size
 			continue
 		}

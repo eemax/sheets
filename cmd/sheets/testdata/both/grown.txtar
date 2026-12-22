@@ -1,0 +1,49 @@
+# What reads a table's columns whole when the table gets a row at its top or
+# its end, as recorded from Excel (internal/xlsx/testdata/edits, calc):
+# formulas, charts and conditional formats take it in; names and validations
+# do not. Nothing of it counts as lost.
+fixture edits/calc.xlsx
+cp calc.xlsx before.xlsx
+
+exec sheets rows insert calc.xlsx FFirst!2
+stdout ' 0 features lost'
+stdout 'E =B\{r\}\*2\+\$H\$1$'
+exec sheets read calc.xlsx FFirst!J9:J19 --formulas
+cmp stdout first.read
+part calc.xlsx xl/worksheets/sheet2.xml
+stdout 'COUNTIF\(\$A\$2:\$A\$6,A2\)&gt;1'
+stdout 'COUNTIF\(\$A\$3:\$A\$6,A2\)=1'
+exec sheets check calc.xlsx --against before.xlsx
+stdout ' 0 unexplained, 0 features lost, 0 unknown'
+
+cp before.xlsx calc.xlsx
+exec sheets set calc.xlsx FGrow!A6 new FGrow!B6 48
+stdout ' 0 features lost'
+exec sheets read calc.xlsx FGrow!J8:J10 --formulas
+cmp stdout grow.read
+exec sheets name calc.xlsx --list
+stdout 'nFGrow .*\$B\$2:\$B\$5'
+part calc.xlsx xl/worksheets/sheet5.xml
+stdout 'COUNTIF\(\$A\$2:\$A\$6,A2\)&gt;1'
+stdout 'COUNTIF\(\$A\$2:\$A\$5,A2\)=1'
+
+-- first.read --
+FFirst!J9:J19
+	J
+9	=SUM(nFFirst)
+10	=SUM(B2:B6)
+11	=SUM(B3:B4)
+12	=SUM(B1:B6)
+13	=SUM(B2:C6)
+14	=SUM(B3:B9)
+15	=SUM(A3:F6)
+16	=B3
+17	=SUM($B$2:$B$6)
+18	=SUM(B4:B6)
+19	=SUM(FFirst!B2:B6)
+-- grow.read --
+FGrow!J8:J10
+	J
+8	=SUM(nFGrow)
+9	=SUM(B2:B6)
+10	=SUM(B2:B3)

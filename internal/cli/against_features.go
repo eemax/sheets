@@ -192,6 +192,7 @@ func compareFeaturesAcross(before, after []xlsx.Feature, renamed, tables map[str
 		}
 		return to, true
 	}
+	before = followNames(before, after, renamed, nowOf, shift)
 	// movedTo gives the sheet (lower-cased) and places a feature of the old
 	// version is on now, by the rows and columns added and removed, and the
 	// cells cut and pasted, perhaps to another sheet ("" when they took it).
@@ -433,7 +434,50 @@ func compareFeaturesAcross(before, after []xlsx.Feature, renamed, tables map[str
 	}
 	kept := make([]bool, len(before))
 	var changed []changedFeature
+	// What reads a table's columns whole grew with the table (tableGrowth):
+	// the rules after those found as they were, before one is taken for
+	// edited; the charts last.
+	grew := func(rules bool) {
+		var tg *tableGrowth
+		left := map[string][]int{}
+		for i, f := range before {
+			home, ok := nowOf(f)
+			if kept[i] || !ok || ruled(f) != rules || !rules && f.Kind != xlsx.FeatureChart {
+				continue
+			}
+			kind := func(f xlsx.Feature, sheet string) string {
+				return f.Kind + "\x00" + strings.ToLower(sheet) + "\x00" + typeKey(f.Type) + "\x00" + ruleKey(f.Rule)
+			}
+			if tg == nil {
+				if tg = newTableGrowth(before, after, tables, nowOf, shift); len(tg.was) == 0 {
+					return
+				}
+				for j, g := range after {
+					if !used[j] && g.Kind != xlsx.FeatureName && g.Kind != xlsx.FeatureTable {
+						k := kind(g, g.Sheet)
+						left[k] = append(left[k], j)
+					}
+				}
+			}
+			tried := 0
+			for _, j := range left[kind(f, home)] {
+				if used[j] {
+					continue
+				}
+				if tg.feature(f, after[j], home) {
+					used[j], kept[i] = true, true
+					break
+				}
+				if tried++; tried > closestMax {
+					break
+				}
+			}
+		}
+	}
 	for pass := 0; pass < 4; pass++ {
+		if pass == 2 {
+			grew(true)
+		}
 		for i, f := range before {
 			if kept[i] {
 				continue
@@ -452,6 +496,7 @@ func compareFeaturesAcross(before, after []xlsx.Feature, renamed, tables map[str
 			}
 		}
 	}
+	grew(false)
 	// A rule not kept whose cells hold another of its kind now was edited:
 	// changed, the other of its type first, and of those the one whose text is
 	// the closest to its own (of two highlights on the same cells, one cleared
@@ -546,6 +591,144 @@ func compareFeaturesAcross(before, after []xlsx.Feature, renamed, tables map[str
 		out = []lostFeature{}
 	}
 	return out, changed
+}
+
+// tableGrowth knows the Excel tables of both versions: what covers a table's
+// columns whole takes in the rows it gets, at its top or its end.
+type tableGrowth struct {
+	was, now map[string]tablePlace // by the sheet's name now and the table's, lower-cased
+	shift    shiftFunc
+}
+
+type tablePlace struct {
+	sheet string
+	rg    grid.Range
+}
+
+func newTableGrowth(before, after []xlsx.Feature, tables map[string]string, nowOf func(xlsx.Feature) (string, bool), shift shiftFunc) *tableGrowth {
+	tg := &tableGrowth{map[string]tablePlace{}, map[string]tablePlace{}, shift}
+	for _, g := range after {
+		if rg, err := grid.ParseRange(g.Where); err == nil && g.Kind == xlsx.FeatureTable {
+			tg.now[strings.ToLower(g.What)] = tablePlace{strings.ToLower(g.Sheet), rg}
+		}
+	}
+	for _, f := range before {
+		home, ok := nowOf(f)
+		rg, err := grid.ParseRange(f.Where)
+		if f.Kind != xlsx.FeatureTable || !ok || err != nil {
+			continue
+		}
+		name := strings.ToLower(f.What)
+		if to, ok := tables[name]; ok {
+			name = strings.ToLower(to)
+		}
+		// Grown over what the lines removed left of it: a table that lost two rows
+		// and took one in grew by one.
+		left := rg.Rows()
+		if s, err := grid.ParseRange(strings.ReplaceAll(shift(home, f.Where), "$", "")); err == nil {
+			left = min(left, s.Rows())
+		}
+		if t, ok := tg.now[name]; ok && t.sheet == strings.ToLower(home) && t.rg.Rows() > left {
+			tg.was[name] = tablePlace{t.sheet, rg}
+		}
+	}
+	return tg
+}
+
+// feature tells whether g is feature f of the old version (its rule's text or
+// type compared before) with all it covers and reads where the lines added
+// and removed put it, or grown with a table.
+func (tg *tableGrowth) feature(f, g xlsx.Feature, home string) bool {
+	if f.Kind == xlsx.FeatureChart {
+		if len(f.Series) == 0 || len(f.Series) != len(g.Series) {
+			return false
+		}
+		for i := range f.Series {
+			if !tg.ref(f.Series[i], g.Series[i], home, 0) {
+				return false
+			}
+		}
+		return true
+	}
+	from, to := strings.Fields(f.Where), strings.Fields(g.Where)
+	if len(from) == 0 || len(from) != len(to) {
+		return false
+	}
+	for i := range from {
+		if !tg.ref(from[i], to[i], home, 0) {
+			return false
+		}
+	}
+	// Its formulas are written for its first cell: how far up that went.
+	up := 0
+	if a, err := grid.ParseRange(tg.shift(home, from[0])); err == nil {
+		if b, err := grid.ParseRange(to[0]); err == nil {
+			up = b.R1 - a.R1
+		}
+	}
+	refs := func(rule string) []string {
+		var out []string
+		scanRule(rule, true, func(ref string) string { out = append(out, ref); return "" }, func(string) string { return "" })
+		return out
+	}
+	a, b := refs(f.Rule), refs(g.Rule)
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if dollars(a[i]) != dollars(b[i]) || !tg.ref(a[i], b[i], home, up) {
+			return false
+		}
+	}
+	return true
+}
+
+// ref tells whether now is reference old where the lines put it, its relative
+// rows up further on, or grown over the rows its table got.
+func (tg *tableGrowth) ref(old, now, home string, up int) bool {
+	split := func(ref string) (string, string) {
+		if i := strings.LastIndex(ref, "!"); i >= 0 {
+			return strings.ToLower(strings.ReplaceAll(strings.Trim(ref[:i], "'"), "''", "'")), ref[i+1:]
+		}
+		return strings.ToLower(home), ref
+	}
+	moved := tg.shift(home, old)
+	onMoved, m := split(moved)
+	onNow, n := split(now)
+	_, o := split(old)
+	if moved == "" || onMoved != onNow {
+		return false
+	}
+	a, err1 := grid.ParseRange(strings.ReplaceAll(m, "$", ""))
+	b, err2 := grid.ParseRange(strings.ReplaceAll(n, "$", ""))
+	was, err3 := grid.ParseRange(strings.ReplaceAll(o, "$", ""))
+	if err1 != nil || err2 != nil || err3 != nil {
+		return refKey(m) == refKey(n)
+	}
+	first, last, isRange := strings.Cut(o, ":")
+	if !isRange {
+		last = first
+	}
+	if c := cellPart.FindStringSubmatch(first); c != nil && c[3] == "" {
+		a.R1 += up
+	}
+	if c := cellPart.FindStringSubmatch(last); c != nil && c[3] == "" {
+		a.R2 += up
+	}
+	if a == b {
+		return true
+	}
+	if a.C1 != b.C1 || a.C2 != b.C2 {
+		return false
+	}
+	for name, t := range tg.was {
+		to := tg.now[name]
+		if t.sheet == onNow && was.R1 == t.rg.R1+1 && was.R2 >= t.rg.R2-1 && was.R2 <= t.rg.R2 && was.C1 >= t.rg.C1 && was.C2 <= t.rg.C2 &&
+			(b.R1 == a.R1 || b.R1 == to.rg.R1+1) && (b.R2 == a.R2 || b.R2 == to.rg.R2-(t.rg.R2-was.R2)) {
+			return true
+		}
+	}
+	return false
 }
 
 // closestMax is how many rules of one kind on the same cells compareFeatures

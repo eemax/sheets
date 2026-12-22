@@ -5,16 +5,16 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
-	"strconv"
 	"strings"
 
 	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/eemax/sheets/internal/input"
-	"github.com/eemax/sheets/internal/style"
 	"github.com/xuri/excelize/v2"
 )
 
@@ -55,6 +55,9 @@ type Editor struct {
 	// it (where they are now), which recorded styling reaches (see
 	// restyleWritten).
 	wasEmpty map[cellKey]bool
+	// blanks are those of them only left empty so far: the first value
+	// written to one is still its first (see typedLook).
+	blanks map[cellKey]bool
 	// carried are formulas a sort or a move put where they stand that
 	// showed an error (or had no result) where they came from: a problem
 	// already there, not a new one. spilled are the cells a dynamic array's result fills or
@@ -89,6 +92,29 @@ type Editor struct {
 	inWay   []cellInWay
 	st      *styler // for targeted styling (see styling.go)
 
+	// What new cells take from their neighbours (see looks_full.go): the
+	// rows inserted or added to an Excel table; the cells first written
+	// this session that were empty; the block a table was last extended
+	// over, by lower-cased sheet; and what was read of the rows as opened.
+	// notes are what Excel does by itself that the session did, and
+	// looks what the change report says of new cells, after saving.
+	xf       *xfs
+	newRows  map[cellKey]newLine
+	typed    map[cellKey]*typedCell
+	appended map[string]grid.Range
+	// settled are the rows new, and handed the cells written, before the
+	// full editor took over.
+	settled  map[cellKey]bool
+	handed   map[cellKey]string
+	did      []string
+	took     []string // which lines new ones took their looks from
+	tookCols []string
+	looks    []NewLook
+	apart    []Apart
+	unfilled []Apart
+	rowLooks map[string]map[int]*rowLook
+	styledTo map[string]map[int]int
+
 	// edits counts the session's changes to contents; res are the results
 	// worked out as of resAt changes, and calcWB the workbook they were
 	// worked out in.
@@ -103,6 +129,7 @@ type Editor struct {
 	// renamed, and out the file as last rendered, for the change report
 	// (see effects.go).
 	lineOps []LineOp
+	nameOps []NameOp
 	out     []byte
 }
 
@@ -113,7 +140,7 @@ func OpenEditor(path string, create bool) (*Editor, error) {
 	data, err := readFile(path)
 	if err == nil {
 		// Notes parts named as excelize expects them (see notes_parts.go).
-		data, err = normalizeNotes(data)
+		data, err = normalizeNotes(withStyles(data))
 	}
 	switch {
 	case err == nil:
@@ -125,10 +152,11 @@ func OpenEditor(path string, create bool) (*Editor, error) {
 			return nil, fmt.Errorf("%s: %w", path, err)
 		}
 		e.patches.noteAdvanced(e.wb)
-		for name, l := range e.layouts {
+		for _, name := range slices.Sorted(maps.Keys(e.layouts)) {
+			l := e.layouts[name]
 			e.hasDrawings[name] = l.drawing
 			for _, t := range l.tables {
-				e.patches.tables = append(e.patches.tables, tableSource{name, t})
+				e.patches.tables = append(e.patches.tables, tableSource{sheet: name, tablePart: t})
 			}
 		}
 	case errors.Is(err, fs.ErrNotExist) && create:
@@ -144,13 +172,16 @@ func OpenEditor(path string, create bool) (*Editor, error) {
 // openExcelize opens a package with excelize, its conditional formats
 // held aside (see linefix.go).
 func (e *Editor) openExcelize(data []byte) (*excelize.File, error) {
-	which := map[string]bool{}
+	which, styled := map[string]bool{}, map[string]bool{}
 	for name, l := range e.layouts {
+		if l.styled || len(l.rows) > 0 {
+			styled[name] = true
+		}
 		if l.conds {
 			which[name] = true
 		}
 	}
-	stripped, held, err := holdConds(data, which)
+	stripped, held, err := holdConds(data, which, styled)
 	if err != nil {
 		return nil, err
 	}
@@ -250,6 +281,11 @@ func (e *Editor) Set(sheet string, row, col int, v input.Value) error {
 		return err
 	}
 	cell := grid.CellName(row, col)
+	k := keyOf(sheet, row, col)
+	_, seen := e.changed[k]
+	if _, ok := e.handed[k]; ok {
+		seen = true
+	}
 	e.noteFresh(sheet, row, col)
 	if e.wb.Date1904 && (v.Fmt.Kind == grid.Date || v.Fmt.Kind == grid.DateTime) {
 		v.Num -= 1462 // days between the 1900 and 1904 epochs
@@ -278,14 +314,18 @@ func (e *Editor) Set(sheet string, row, col int, v input.Value) error {
 	if err != nil {
 		return fmt.Errorf("%s: %w", grid.FormatRef(sheet, grid.Range{R1: row, C1: col, R2: row, C2: col}), err)
 	}
+	first := !seen || e.blanks[k]
 	e.touch(sheet, row, col)
+	if v.IsEmpty() && first && e.wasEmpty[k] {
+		if e.blanks == nil {
+			e.blanks = map[cellKey]bool{}
+		}
+		e.blanks[k] = true
+	}
 	if !v.IsEmpty() {
 		e.grow(sheet, grid.Range{R1: row, C1: col, R2: row, C2: col})
 	}
-	if v.Fmt.Kind == grid.General {
-		return nil
-	}
-	return e.applyNumFmt(sheet, cell, style.NumFmt(v.Fmt, false))
+	return e.typedLook(sheet, row, col, v, first)
 }
 
 // setFormula stores a formula as Excel expects it: newer functions get their
@@ -376,23 +416,11 @@ func (e *Editor) applyNumFmt(sheet, cell, code string) error {
 	if err != nil {
 		return err
 	}
-	key := strconv.Itoa(cur) + "|" + code
-	id, ok := e.styles[key]
-	if !ok {
-		st, err := e.f.GetStyle(cur)
-		if err != nil {
-			return err
-		}
-		st.NumFmt = 0
-		st.DecimalPlaces = nil
-		st.CustomNumFmt = &code
-		normalizeFill(st)
-		if id, err = e.f.NewStyle(st); err != nil {
-			return fmt.Errorf("%s: keeping its style while setting the number format: %w", cell, err)
-		}
-		e.styles[key] = id
+	id, err := e.withNumFmt(cur, code)
+	if err != nil {
+		return fmt.Errorf("%s: keeping its style while setting the number format: %w", cell, err)
 	}
-	return e.f.SetCellStyle(sheet, cell, cell, id)
+	return e.setCellStyle(sheet, cell, cell, id)
 }
 
 // generalNumFmt tells whether a cell shows numbers in the General format.
@@ -580,6 +608,12 @@ func (e *Editor) Render() ([]byte, error) {
 	if err := e.f.SetCalcProps(&excelize.CalcPropsOptions{FullCalcOnLoad: &on}); err != nil {
 		return nil, err
 	}
+	if err := e.growAll(); err != nil {
+		return nil, err
+	}
+	if err := e.qualifyWritten(); err != nil {
+		return nil, err
+	}
 	if err := e.restyleWritten(); err != nil {
 		return nil, err
 	}
@@ -589,6 +623,7 @@ func (e *Editor) Render() ([]byte, error) {
 	if err := e.recalc(); err != nil {
 		return nil, err
 	}
+	e.looks = e.newLooks()
 	// excelize does not maintain <dimension>; some readers trust it. Set
 	// after the results, which can fill the cells an array spills into.
 	for sheet, ext := range e.extent {

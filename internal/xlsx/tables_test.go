@@ -63,11 +63,10 @@ func TestTablesFollowRows(t *testing.T) {
 	// What a table cannot do without is refused.
 	e, _ := OpenEditor(path, false)
 	for what, err := range map[string]error{
-		"header row":      e.DeleteRows("Sales", 1, 1),
-		"all data rows":   e.DeleteRows("Sales", 2, 5),
-		"column inside":   e.InsertCols("Sales", 2, 1),
-		"columns overlap": e.DeleteCols("Sales", 3, 4),
-		"clear":           e.Clear("Sales"),
+		"header row":    e.DeleteRows("Sales", 1, 1),
+		"all data rows": e.DeleteRows("Sales", 2, 5),
+		"every column":  e.DeleteCols("Sales", 1, 4),
+		"clear":         e.Clear("Sales"),
 	} {
 		if err == nil || !strings.Contains(err.Error(), "SalesT") {
 			t.Errorf("%s: err = %v", what, err)
@@ -98,7 +97,7 @@ func TestTableColumnNames(t *testing.T) {
 		return e.Set("Sales", 1, 3, input.Value{})
 	})
 	x := sheetXML(t, path, "xl/tables/table1.xml")
-	if !strings.Contains(x, `name="Region"`) || !strings.Contains(x, `name="Qty"`) || !strings.Contains(x, `name="Column3"`) {
+	if !strings.Contains(x, `name="Region"`) || !strings.Contains(x, `name="Qty"`) || !strings.Contains(x, `name="Column1"`) {
 		t.Errorf("columns: %s", x)
 	}
 	if !strings.Contains(x, `<tableStyleInfo name="TableStyleMedium2"`) {
@@ -106,13 +105,13 @@ func TestTableColumnNames(t *testing.T) {
 	}
 	f, _ := excelize.OpenFile(path)
 	defer f.Close()
-	if v, _ := f.GetCellValue("Sales", "C1"); v != "Column3" {
+	if v, _ := f.GetCellValue("Sales", "C1"); v != "Column1" {
 		t.Errorf("C1 = %q", v)
 	}
 	// The totals row and E2 name SalesT[Units]: they follow the rename.
 	w := strings.Join(e.Warnings(), "\n")
-	if !strings.Contains(w, `columns of Excel table "SalesT" renamed after their headers: "Units" → "Qty", "Price" → "Column3"; formulas naming them now use the new names`) ||
-		!strings.Contains(w, `header C1 of Excel table "SalesT" was empty; it is now "Column3"`) {
+	if !strings.Contains(w, `columns of Excel table "SalesT" renamed after their headers: "Units" → "Qty", "Price" → "Column1"; formulas naming them now use the new names`) ||
+		!strings.Contains(w, `header C1 of Excel table "SalesT" was empty; it is now "Column1"`) {
 		t.Errorf("warnings: %s", w)
 	}
 	for cell, want := range map[string]string{"B5": "SUBTOTAL(109,SalesT[Qty])", "E2": "SUM(SalesT[Qty])"} {

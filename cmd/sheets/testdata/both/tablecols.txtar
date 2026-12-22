@@ -1,0 +1,181 @@
+# Columns of an Excel table added and removed, as Excel's table menu does:
+# only the cells in the table's rows move.
+fixture looks.xlsx tablecols.xlsx
+cp looks.xlsx before.xlsx
+cp tablecols.xlsx refuse.xlsx
+
+# Before a column, with a formula filled down.
+exec sheets cols insert looks.xlsx 'Orders[Net]' '=[@Price]*(1-[@Margin])' --before Margin
+cmp stdout add.out
+exec sheets read looks.xlsx Sales
+cmp stdout add.read
+exec sheets style looks.xlsx Sales!C1:C5 --show
+stdout '^Sales!C2:C5  ''format=\$#,##0.00''$'
+part looks.xlsx xl/tables/table1.xml
+stdout 'ref="A1:E5"'
+stdout '<tableColumns count="5">'
+stdout '<tableColumn id="5" name="Net"><calculatedColumnFormula>Orders\[\[#This Row\],\[Price\]\]\*\(1-Orders\[\[#This Row\],\[Margin\]\]\)</calculatedColumnFormula></tableColumn><tableColumn id="3" name="Margin"'
+part looks.xlsx xl/worksheets/sheet2.xml
+stdout '<f>Orders\[\[#This Row\],\[Price\]\]\*\(1-Orders\[\[#This Row\],\[Margin\]\]\)</f>'
+# What the edit has nothing to do with is as it was.
+exec sheets check looks.xlsx --against before.xlsx
+stdout ' 0 flagged| 0 features lost'
+! stdout flagged:
+
+# A new row fills the new column.
+stdin row.tsv
+exec sheets write looks.xlsx Sales --append
+exec sheets read looks.xlsx Sales!A6:E6 --formulas
+stdout 'Orders\[\[#This Row\],\[Price\]\]'
+
+# At the end, without a formula; by the sheet's name; and removed again.
+cp before.xlsx looks.xlsx
+exec sheets cols insert looks.xlsx 'Sales[Note]'
+stdout '^added column Note to Excel table Orders \(Sales!E1:E5\); it took the look of column When \(yyyy-mm-dd\), as Excel does; the cells right of the table moved right \(Sales!E1:F5\)$'
+exec sheets cols delete looks.xlsx 'Sales[Note]'
+stdout '^deleted column Note of Excel table Orders \(Sales!E1:E5, 1 value\); the cells right of the table moved left \(Sales!F1:G5\); undo with: '
+exec sheets check looks.xlsx --against before.xlsx
+stdout '^looks.xlsx against before.xlsx: 0 inputs changed, 0 formulas changed, 0 computed values moved, 0 unexplained, 0 features lost, 0 unknown$'
+
+# A column formulas read: #REF!, as in Excel, and each is named.
+exec sheets cols delete looks.xlsx 'Orders[Price]'
+stdout 'warning: 1 formula now contains #REF! .*Sales!E3'
+stdout 'new errors: Sales!E3 #REF!'
+exec sheets undo looks.xlsx
+exec sheets undo looks.xlsx
+exec sheets undo looks.xlsx
+cmp looks.xlsx before.xlsx
+
+# A whole sheet column through a table changes the table's columns too.
+exec sheets cols insert looks.xlsx Sales!C
+part looks.xlsx xl/tables/table1.xml
+stdout '<tableColumns count="5">'
+stdout 'name="Column1"'
+exec sheets cols delete looks.xlsx Sales!C:D
+part looks.xlsx xl/tables/table1.xml
+stdout '<tableColumns count="3">'
+! stdout 'Margin'
+
+# By do and by script; one undo step.
+cp before.xlsx looks.xlsx
+exec sheets do looks.xlsx 'cols insert ''Orders[Net]'' ''=[@Price]*2''' 'cols delete ''Orders[When]''' 'set Sales!A6 typed Sales!B6 3'
+stdout 'it is now A1:D6'
+stdout 'filled the calculated column of Excel table Orders in the new row, as Excel does: D =\[@Price\]\*2'
+exec sheets read looks.xlsx Sales!A1:F6
+cmp stdout do.read
+exec sheets undo looks.xlsx
+cmp looks.xlsx before.xlsx
+exec sheets script looks.xlsx cols.ts
+stdout '^Sales!C1:C5 Item,Price,Net,Margin,When,Qty$'
+stdout '^Item,Price,Net,Margin,Qty 21 4$'
+stdout 'plain range'
+exec sheets undo looks.xlsx
+cmp looks.xlsx before.xlsx
+
+# What cannot be moved right is refused, with the reason, and the file is
+# left as it was.
+! exec sheets cols insert refuse.xlsx 'BesideT[New]'
+stderr 'they reach into Excel table "OtherT" \(F1:I5\); nothing was changed'
+! exec sheets cols delete refuse.xlsx 'BesideT[Price]'
+stderr 'they reach into Excel table "OtherT" \(F1:I5\); nothing was changed'
+! exec sheets cols insert refuse.xlsx 'MergedT[New]'
+stderr 'F4:G8 is merged'
+! exec sheets cols delete refuse.xlsx 'MergedT[Price]'
+stderr 'F4:G8 is merged'
+! exec sheets cols insert refuse.xlsx 'ArrayT[New]'
+stderr 'F2:F7 holds an array formula'
+! exec sheets cols delete refuse.xlsx 'ArrayT[Price]'
+stderr 'F2:F7 holds an array formula'
+! exec sheets cols insert refuse.xlsx 'RuleT[New]' --before Margin
+stderr 'a conditional format over C2:C9 covers cells above or below the table too'
+! exec sheets cols delete refuse.xlsx 'RuleT[Price]'
+stderr 'a conditional format over C2:C9'
+! exec sheets cols insert refuse.xlsx 'ListT[New]' --before Item
+stderr 'a validation over C1:C9'
+! exec sheets cols delete refuse.xlsx 'ListT[Price]'
+stderr 'a validation over C1:C9'
+! exec sheets cols delete refuse.xlsx 'FilteredT[Price]'
+stderr 'is filtered by its column "Price"; clear that filter first'
+! exec sheets cols insert refuse.xlsx 'UntitledT[New]'
+stderr 'shows no header row'
+! exec sheets cols insert refuse.xlsx 'FineT[price]'
+stderr 'already has a column "Price"'
+! exec sheets cols insert refuse.xlsx 'FineT[New]' '=SEQUENCE(3)'
+stderr 'cannot spill inside an Excel table'
+! exec sheets cols insert refuse.xlsx 'FineT[New]' '=SUM(('
+stderr 'not a valid formula'
+! exec sheets cols insert refuse.xlsx 'FineT[New]' '5'
+stderr 'begins with ='
+! exec sheets cols insert refuse.xlsx 'FineT[New]' --before Nope
+stderr 'has no column "Nope" \(columns: Item, Price, Margin, When\)'
+! exec sheets cols insert refuse.xlsx 'Nope[New]'
+stderr 'not an Excel table'
+! exec sheets cols insert refuse.xlsx Fine!B '=1'
+stderr 'go with a column of an Excel table'
+cmp refuse.xlsx tablecols.xlsx
+# A spill beside the table, whole or crossing.
+exec sheets set refuse.xlsx Fine!J2 '=SEQUENCE(6)'
+cp refuse.xlsx spill.xlsx
+! exec sheets cols insert refuse.xlsx 'FineT[New]'
+stderr 'the dynamic array formula in J2 fills J2:J7'
+! exec sheets cols delete refuse.xlsx 'FineT[Price]'
+stderr 'the dynamic array formula in J2 fills J2:J7'
+cmp refuse.xlsx spill.xlsx
+# A batch that meets a refusal saves nothing.
+! exec sheets do refuse.xlsx 'set Fine!A2 x' 'cols insert ''MergedT[New]'''
+cmp refuse.xlsx spill.xlsx
+
+# A rule over the table's rows and more, that reads no cell by its address,
+# is split where the cells part.
+cp tablecols.xlsx fine.xlsx
+exec sheets cols insert fine.xlsx 'FineT[New]' --before Margin
+exec sheets cond fine.xlsx Fine --list
+stdout 'C6:C9'
+stdout 'D2:D5'
+
+# Not in a CSV file, nor a plain range.
+! exec sheets cols insert data.csv 'data[New]'
+stderr 'values only'
+! exec sheets cols insert looks.xlsx 'Plain[New]'
+stderr 'not an Excel table \(tables: Rates, Orders; for a plain range, insert or delete the sheet''s column: Sheet!C\)'
+
+-- data.csv --
+a,b
+1,2
+-- row.tsv --
+new	48		0.5	2026-02-03
+-- cols.ts --
+function main(workbook: ExcelScript.Workbook) {
+  const t = workbook.getTable("Orders")!;
+  const names = () => t.getColumns().map(c => c.getName()).join(",");
+  const net = t.addColumn(2, ["Net", "=[@Price]*2", "=[@Price]*2", "=[@Price]*2", "=[@Price]*2"]);
+  t.addColumn(-1, [1, 2, 3, 4], "Qty");
+  console.log(net.getRange().getAddress(), names());
+  t.getColumnByName("When")!.delete();
+  const s = workbook.getWorksheet("Sales")!;
+  console.log(names(), s.getRange("C2").getValue(), s.getRange("E5").getValue());
+  try { workbook.getTable("Plain")!.addColumn(-1); } catch (e) { console.log(String(e)); }
+}
+-- add.out --
+added column Net to Excel table Orders (Sales!C1:C5), filled =[@Price]*(1-[@Margin]) in 4 rows; it took the look of column Price ($#,##0.00), as Excel does; the cells right of the table moved right (Sales!E1:F5)
+change: 5 cells written, 0 values moved, 0 new errors, 0 new unknowns, 0 features lost, lint as before
+-- add.read --
+Sales!A1:G8
+	A	B	C	D	E	F	G
+1	Item	Price	Net	Margin	When		aside
+2	item 1	10.5	9.45	10%	2026-01-01
+3	item 2	11.5	10.235	11%	2026-01-02		48
+4	item 3	12.5	11	12%	2026-01-03
+5	item 4	13.5	11.745	13%	2026-01-04
+6
+7
+8		below
+-- do.read --
+Sales!A1:F6
+	A	B	C	D	E	F
+1	Item	Price	Margin	Net		aside
+2	item 1	10.5	10%	1900-01-21
+3	item 2	11.5	11%	1900-01-23		51
+4	item 3	12.5	12%	1900-01-25
+5	item 4	13.5	13%	1900-01-27
+6	typed	3		1900-01-06

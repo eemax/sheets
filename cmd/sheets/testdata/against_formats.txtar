@@ -1,0 +1,45 @@
+# check --against names new cells whose number format is not their column's,
+# a run at a time, and new rows that look like the header.
+fixture looks.xlsx looks_appended.xlsx
+
+# (The files hold formulas without results, which check counts as errors.)
+# 40 rows openpyxl appended, without formats.
+! exec sheets check looks_appended.xlsx --against looks.xlsx
+cmp stdout appended.out
+! exec sheets check looks_appended.xlsx --against looks.xlsx --json
+stdout '"new_cells_unlike_column":120'
+stdout '"range":"Plain!B6:B45","format":"General","column_format":"\$#,##0.00"'
+
+# Quiet when they match, however they came, and on the file itself.
+cp looks.xlsx same.xlsx
+stdin rows.tsv
+exec sheets write same.xlsx Plain --append
+exec sheets rows insert same.xlsx Sales!3
+exec sheets set same.xlsx Sales!A3 new Sales!B3 4
+exec sheets check same.xlsx --against looks.xlsx
+! stdout formats:
+! exec sheets check looks.xlsx --against looks.xlsx
+! stdout formats:
+
+# A header's look.
+exec sheets rows insert same.xlsx Plain!2 -n 2
+exec sheets set same.xlsx Plain!A2 x Plain!B2 5 Plain!A3 y
+exec sheets check same.xlsx --against looks.xlsx
+stdout '^formats: new Plain!2:3 looks like the header above it \(Plain!1\); for the data''s look: sheets copy same.xlsx ''Plain!4:4'' ''Plain!2:3'' --format$'
+stdout '^formats: 1 new cell unlike its column:$'
+stdout '^  Plain!B2 +General, column \$#,##0.00$'
+
+-- rows.tsv --
+a	1	0.5	2026-02-03
+b	2	0.6	2026-02-04
+-- appended.out --
+looks_appended.xlsx against looks.xlsx: 0 inputs changed, 0 formulas changed, 0 computed values moved, 0 unexplained, 0 features lost, 0 unknown
+formats: 120 new cells unlike their column:
+  Plain!B6:B45  General, column $#,##0.00
+  Plain!C6:C45  General, column 0.0%
+  Plain!D6:D45  General, column yyyy-mm-dd
+structure:
+  rows added: Plain!6:45
+check of looks_appended.xlsx: 2 errors, 0 warnings, 0 notes
+error  Sales!F3  1 formula has no stored result, so pandas, openpyxl and previews read a blank; sheets computes it (F3 = 48): sheets check --fix stores it
+error  Total!B6  1 formula has no stored result, so pandas, openpyxl and previews read a blank; sheets computes it (B6 = 48): sheets check --fix stores it

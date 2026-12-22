@@ -1,0 +1,16 @@
+Run: structure, seed 3
+Made up on the looks of rows appended: with write --append a row is of the table
+whatever it holds, so fewer than three rows above it give it their look. Put in:
+an appended row needs three rows alike, as one typed below does.
+
+--- a/internal/xlsx/looks.go
++++ b/internal/xlsx/looks.go
+@@ -374,7 +374,7 @@
+ 	}
+ 	run := inheritRun
+ 	if few {
+-		run = min(run, len(body))
++		run = max(run, inheritRun)
+ 	}
+ 	// enough tells whether run rows right above, or four of five, are alike.
+ 	enough := func(run int, same func(id int) bool) bool {

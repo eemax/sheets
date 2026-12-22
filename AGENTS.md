@@ -47,6 +47,14 @@ and CSV files without Excel. Module `github.com/eemax/sheets`.
   `portal check full` (all three above, `-race` on everything) before a
   build reports. Each records a pass on the code, so no other role reruns
   it (`.portal-checks.yaml`, `scripts/check.sh`).
+- **A test for both editors** goes in `cmd/sheets/testdata/both`: each
+  script there runs with the streaming editor and with the full one.
+- **Old build against new:** `scripts/compare-builds.py OLD NEW FOLDER` edits
+  real workbooks with both, and with both editors (200 books take about a
+  minute).
+- **How Excel edits** (looks of new rows, tables growing) is recorded in
+  `internal/xlsx/testdata/edits` by `scripts/edits_oracle.py`. To ask
+  Excel something new, add a case there rather than guess.
 - **Excel's own answers** are recorded, and tests hold the engine
   (`internal/engine/testdata/excel`) and both editors
   (`internal/cli/testdata/excel-edits`) to them. Never edit an answer; a

@@ -28,9 +28,10 @@ type Stretch struct {
 
 // Arg is what an argument may refer to.
 type Arg struct {
-	Refs  []Ref
-	Names []string
-	Alone bool // it is a reference or a name, and nothing else
+	Refs   []Ref
+	Names  []string
+	Scoped []ScopedName // those of Names looked up on a sheet named
+	Alone  bool         // it is a reference or a name, and nothing else
 }
 
 // cutSpans takes the references across several sheets out of a formula. One that
@@ -170,6 +171,11 @@ func argOf(arg, ts []token, params map[string]bool) Arg {
 		if u := strings.ToUpper(bare(t.text)); u != "TRUE" && u != "FALSE" && !seen[u] {
 			seen[u] = true
 			a.Names = append(a.Names, bare(t.text))
+			if i > 1 && arg[i-1].text == "!" {
+				if sheet, ok := qualifiedBy(arg, i-2); ok && sheet != "" {
+					a.Scoped = append(a.Scoped, ScopedName{sheet, bare(t.text)})
+				}
+			}
 		}
 	}
 	a.Alone = len(a.Refs)+len(a.Names) == 1 && pureRef(arg)

@@ -83,6 +83,7 @@ func (e *Editor) touch(sheet string, row, col int) {
 	e.changed[k] = sheet
 	delete(e.spilled, k) // written, whatever else it was
 	delete(e.regrown, k)
+	delete(e.blanks, k)
 	e.edits++
 }
 
@@ -422,6 +423,17 @@ func (rs *resolver) ranges(sheet string, row, col int, d formula.Deps, depth int
 			r.Sheet = sheet
 		}
 		out = append(out, r)
+	}
+	for _, n := range d.Scoped {
+		// Data!Rate: the name as sheet Data sees it, whatever Rate is here.
+		if strings.EqualFold(n.Sheet, sheet) {
+			continue
+		}
+		sub, ok := rs.ranges(n.Sheet, row, col, formula.Deps{Names: []string{n.Name}}, depth+1)
+		if !ok {
+			return nil, false
+		}
+		out = append(out, sub...)
 	}
 	for _, n := range d.Names {
 		defs := rs.names[strings.ToLower(n)]
@@ -1074,7 +1086,7 @@ func (e *Editor) stateNow() (*grid.Workbook, error) {
 		return e.calcWB, nil
 	}
 	var data []byte
-	if len(e.patches.sheetEdits) > 0 {
+	if len(e.patches.sheetEdits) > 0 || e.patches.renameName != nil {
 		pt := *e.patches
 		pt.stamp, pt.results, pt.touched = false, nil, nil
 		b, err := serialize(e.f, &pt)

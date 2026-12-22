@@ -210,6 +210,19 @@ func (e *Editor) take(sheet string, r grid.Range) (*block, error) {
 			}
 		}
 	}
+	for col := r.C1; col <= r.C2; col++ { // and of those that show their column's
+		id, err := e.f.GetColStyle(sheet, grid.ColName(col))
+		if err != nil {
+			return nil, err
+		}
+		last := r.R2
+		if r.Rows() > 10000 {
+			last = min(last, e.lastRow(sheet))
+		}
+		for row := r.R1; row <= last && id != 0; row++ {
+			styled[[2]int{row - r.R1, col - r.C1}] = true
+		}
+	}
 	for k := range styled {
 		id, err := e.f.GetCellStyle(sheet, grid.CellName(r.R1+k[0], r.C1+k[1]))
 		if err != nil {
@@ -327,8 +340,17 @@ func (e *Editor) put(sheet string, row, col int, h *taken, text string, what pas
 		}
 	}
 	if what.formats {
-		if err := e.f.SetCellStyle(sheet, cell, cell, h.style); err != nil {
+		if err := e.setCellStyle(sheet, cell, cell, h.style); err != nil {
 			return err
+		}
+		if h.style == 0 {
+			if id, err := e.f.GetCellStyle(sheet, cell); err != nil {
+				return err
+			} else if id != 0 { // its column's
+				if err := e.setCellStyle(sheet, cell, cell, e.xfsNow().plain()); err != nil {
+					return err
+				}
+			}
 		}
 	}
 	if what.notes {
@@ -452,6 +474,23 @@ func (e *Editor) wipe(sheet string, r grid.Range, keep map[[2]int]*taken, what p
 			}
 		}
 	}
+	if what.formats { // and cells that show their column's look, as take does
+		last := r.R2
+		if r.Rows() > 10000 {
+			last = min(last, e.lastRow(sheet))
+		}
+		for col := r.C1; col <= r.C2; col++ {
+			id, err := e.f.GetColStyle(sheet, grid.ColName(col))
+			if err != nil {
+				return err
+			}
+			for row := r.R1; row <= last && id != 0; row++ {
+				if err := visit(row, col); err != nil {
+					return err
+				}
+			}
+		}
+	}
 	if s != nil && what.notes {
 		for _, n := range s.Notes {
 			if !n.Thread {
@@ -570,6 +609,9 @@ func (e *Editor) ClearRange(sheet string, r grid.Range, w ClearWhat) (RangeResul
 	if w.Formats {
 		n, err := e.clearFormats(sheet, r)
 		if err != nil {
+			return res, err
+		}
+		if err := e.setPlain(sheet, r); err != nil {
 			return res, err
 		}
 		res.Notes = append(res.Notes, n...)
@@ -817,7 +859,16 @@ func (e *Editor) CopyRange(from string, src grid.Range, to string, at grid.Range
 	if err != nil {
 		return RangeResult{}, err
 	}
+	rows, cols := src.C1 == 1 && src.C2 == grid.MaxCols, src.R1 == 1 && src.R2 == grid.MaxRows
 	src = e.stretch(from, src)
+	// Whole rows onto whole rows fill as many as they are given, over the
+	// columns in use; whole columns the same.
+	if rows && !cols && at.C1 == 1 && at.C2 == grid.MaxCols {
+		at.C1, at.C2 = src.C1, src.C2
+	}
+	if cols && !rows && at.R1 == 1 && at.R2 == grid.MaxRows {
+		at.R1, at.R2 = src.R1, src.R2
+	}
 	res := RangeResult{From: grid.FormatRef(from, src)}
 	what := pasteAll
 	switch {
@@ -1184,6 +1235,7 @@ func (e *Editor) MoveRange(from string, src grid.Range, to string, at grid.Range
 			rewritten++
 		}
 	}
+	putName := keepNames(e.f)
 	for _, n := range e.f.GetDefinedName() {
 		if strings.HasPrefix(n.Name, "_xlnm.") || strings.HasPrefix(n.Name, recordPrefix) {
 			continue
@@ -1196,7 +1248,7 @@ func (e *Editor) MoveRange(from string, src grid.Range, to string, at grid.Range
 			return res, err
 		}
 		n.RefersTo = ref
-		if err := e.f.SetDefinedName(&n); err != nil {
+		if err := putName(&n); err != nil {
 			return res, err
 		}
 	}

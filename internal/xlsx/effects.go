@@ -2,6 +2,7 @@ package xlsx
 
 import (
 	"math"
+	"slices"
 
 	"github.com/eemax/sheets/internal/grid"
 )
@@ -60,6 +61,9 @@ type LineOp struct {
 	// -N lines were deleted from At.
 	Cols  bool
 	At, N int
+	// R1, R2: only the cells in these rows moved (a table's column added or
+	// removed); 0 for whole columns.
+	R1, R2 int
 	// Rename is the sheet's new name, when it was renamed; Gone, it was
 	// deleted.
 	Rename string
@@ -78,7 +82,20 @@ type Effects struct {
 	Written []EffectCell
 	Results []ResultChange
 	Ops     []LineOp
+	// Looks are new cells and rows whose look departs from what is around
+	// them.
+	Looks []NewLook
+	// Apart are the cells below a plain range that are not as Excel leaves
+	// what a person types there.
+	Apart []Apart
+	// Did says what the session did by itself, as Excel would (an Excel
+	// table that took in a row typed below it).
+	Did   []string
+	Names []NameOp
 }
+
+// NameOp is a name renamed: a sheet's own, or the workbook's (Sheet "").
+type NameOp struct{ Sheet, From, To string }
 
 // sameResult tells whether two results are the same, numbers to Excel's 15
 // significant digits (the digits past them are where two calculators
@@ -190,6 +207,15 @@ func (e *Editor) remapNotes(move func(cellKey) (cellKey, bool)) {
 		}
 		e.regrown = m
 	}
+	if len(e.blanks) > 0 {
+		m := map[cellKey]bool{}
+		for k := range e.blanks {
+			if k2, ok := move(k); ok {
+				m[k2] = true
+			}
+		}
+		e.blanks = m
+	}
 	if len(e.spilled) > 0 {
 		m := map[cellKey]*spillCell{}
 		for k, c := range e.spilled {
@@ -205,7 +231,7 @@ func (e *Editor) remapNotes(move func(cellKey) (cellKey, bool)) {
 func (e *Editor) Effects() []Effects { return []Effects{e.effects()} }
 
 func (e *Editor) effects() Effects {
-	ef := Effects{Written: writtenCells(e.changed, e.spilled, e.regrown), Ops: e.lineOps}
+	ef := Effects{Written: writtenCells(e.changed, e.spilled, e.regrown), Ops: e.lineOps, Names: e.nameOps, Looks: e.looks, Apart: slices.Concat(e.apart, e.unfilled), Did: append(append([]string{}, e.took...), e.did...)}
 	if e.res != nil {
 		ef.Results = append(ef.Results, e.res.effects...)
 	}
@@ -222,7 +248,7 @@ func (e *Editor) After() []byte  { return e.out }
 func (s *StreamEditor) Effects() []Effects { return []Effects{s.effects()} }
 
 func (s *StreamEditor) effects() Effects {
-	ef := Effects{Written: writtenCells(s.changed, nil, nil)}
+	ef := Effects{Written: writtenCells(s.changed, nil, nil), Looks: s.looks, Apart: slices.Concat(s.apart, s.unfilled), Did: append(append([]string{}, s.took...), s.did...)}
 	for _, op := range s.ops {
 		switch op.kind {
 		case 'i':

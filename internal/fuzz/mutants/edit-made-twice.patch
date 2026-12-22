@@ -1,0 +1,32 @@
+Run: structure
+Review 1's M1, fixed in 144ee81: an edit of several parts (rows inserted, then
+the table's calculated column filled in them; rows a table took in as the file is
+saved) that the streaming editor hands to the full one halfway, for an array
+formula to fill down, must leave nothing of itself. Put back: what was done is not
+undone, and the full editor makes the edit once more, so twice as many rows go
+in.
+
+--- a/internal/xlsx/stream.go
++++ b/internal/xlsx/stream.go
+@@ -632,9 +632,7 @@
+ 	if err == nil {
+ 		err = fillCalculated(s, sheet, at, n)
+ 	}
+-	if err != nil {
+-		back()
+-	}
++	_ = back
+ 	return err
+ }
+ 
+--- a/internal/xlsx/stream_save.go
++++ b/internal/xlsx/stream_save.go
+@@ -41,7 +41,7 @@
+ func (s *StreamEditor) Render() ([]byte, error) {
+ 	out, err := s.render()
+ 	if errors.Is(err, errUpgrade) && s.ungrown != nil {
+-		s.ungrown()
++		_ = s.ungrown
+ 	}
+ 	s.ungrown = nil
+ 	return out, err

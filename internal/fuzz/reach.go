@@ -2,9 +2,12 @@ package fuzz
 
 import (
 	"fmt"
+	"maps"
 	"math"
 	"regexp"
+	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/eemax/sheets/internal/grid"
@@ -90,6 +93,39 @@ type reach struct {
 	// included) is not: checkFile judges it from the file, since the reader
 	// keeps no empty cell, and a cleared cell is one (f4.2).
 	kept map[string]map[[2]int]origin
+	// What the edit does to Excel tables, to the names of cells, and what it
+	// typed (tables.go).
+	tables []*table
+	names  []*name
+	// renames are the names the edit renamed, in order; gone those it deleted.
+	renames [][2]string
+	gone    []string
+	// typed are the cells that were empty when the edit typed a value in them,
+	// and filled those the edit's own rules fill (a calculated column's in a
+	// new row): each by sheet and where it stands now.
+	// doubt are those typed where the model did not know the cell was empty.
+	typed, filled, doubt map[string]map[[2]int]bool
+	// now is what the cells hold, and was what they held when the line of the
+	// batch began (the edit, when it is none); arrays the cells of dynamic
+	// arrays then (contents.go). lines is how many lines of the batch have
+	// begun, and opened how many of xforms were there when this one did.
+	now, was map[string]map[[2]int]content
+	arrays   map[string][][2]int
+	lines    int
+	opened   int
+	// blocks are the plain ranges write --append filled a formula column of,
+	// their rows before: the column's other rows say what it is filled with.
+	blocks map[string][]grid.Range
+	// stirred are the cells a table's column added or removed moved sideways,
+	// where they stand now: a range over them and over rows above or below the
+	// table's stays where it is, and reads other cells than it did.
+	stirred map[string][]grid.Range
+	// vague says a statement of a script sorted, moved or cleared cells: which
+	// of those it typed are of a table is then not known.
+	vague bool
+	done  bool // finish has run
+	// styled says the model of the styles judges the edit (looks.go).
+	styled bool
 }
 
 // xform is one rewrite of references an edit makes, as Excel makes it:
@@ -103,7 +139,15 @@ type reach struct {
 //     deleted, a reference to a cell in them becoming #REF!, a range wholly
 //     in them too, a range partly in them shrinking, and ends past them moving
 //     back;
-//   - 'r', sheet renamed to.
+//   - 'r', sheet renamed to;
+//   - 'b', a column of an Excel table added before column at (n is 1), or
+//     removed (n is 0, at is end): the cells of rows r1..r2 alone move
+//     sideways, and a reference wholly within those rows follows as for 'l';
+//   - 'g', n rows added below the last row of an Excel table (at), whose data
+//     starts at row r1, over columns c1..c2: a range over the whole of one of
+//     its columns, or of several, takes them in, but a running one ($B$2:B9);
+//   - 'u', the relative rows of a rule's references move n up: the rule now
+//     begins that much higher (stretch).
 type xform struct {
 	kind      byte
 	sheet, to string // lower case
@@ -112,6 +156,20 @@ type xform struct {
 	cols      bool
 	at, end   int
 	n         int
+	r1, r2    int
+	c1, c2    int
+	fixed     bool // relative references do not follow it (table.rewrites)
+	// top are the data rows of the Excel tables whose first one the rows are
+	// inserted at: rules that start there take them in, and so do ranges over
+	// all of a table's data rows, within its columns (not running ones,
+	// $B$2:B5).
+	top []grid.Range
+	// still: what is rewritten is a defined name or a validation's formula, which
+	// take in no row a table gets.
+	still bool
+	// loose, of a 'g': a chart's range, or a rule's, that ends at the table's
+	// last row takes the rows in wherever it starts.
+	loose bool
 }
 
 // origin is where a cell stood before the edit: its sheet (lower case) and
@@ -132,13 +190,21 @@ type region struct {
 }
 
 func newReach(wb *grid.Workbook) *reach {
-	rc := &reach{before: wb, sheets: map[string]*grid.Sheet{}, at: map[string]map[[2]int]origin{}, rects: map[string][]grid.Range{}, solid: map[string][]grid.Range{}, fresh: map[string][]grid.Range{}, member: map[origin][]*region{}, copies: map[string]bool{}, vacated: map[string][]grid.Range{}, kept: map[string]map[[2]int]origin{}}
+	rc := &reach{before: wb, sheets: map[string]*grid.Sheet{}, at: map[string]map[[2]int]origin{}, rects: map[string][]grid.Range{}, solid: map[string][]grid.Range{}, fresh: map[string][]grid.Range{}, member: map[origin][]*region{}, copies: map[string]bool{}, vacated: map[string][]grid.Range{}, kept: map[string]map[[2]int]origin{},
+		typed: map[string]map[[2]int]bool{}, filled: map[string]map[[2]int]bool{}, doubt: map[string]map[[2]int]bool{},
+		now: map[string]map[[2]int]content{}, arrays: map[string][][2]int{}, blocks: map[string][]grid.Range{}, stirred: map[string][]grid.Range{}}
+	rc.trackTables(wb)
 	for _, s := range wb.Sheets {
 		k := strings.ToLower(s.Name)
 		rc.sheets[k] = s
 		cells := map[[2]int]origin{}
 		if u := s.Used(); u.R2 >= 1 {
-			s.Each(u, func(r, c int, _ *grid.Cell) { cells[[2]int{r, c}] = origin{k, r, c} })
+			s.Each(u, func(r, c int, cl *grid.Cell) {
+				cells[[2]int{r, c}] = origin{k, r, c}
+				if !cl.IsEmpty() {
+					rc.hold(k, [2]int{r, c}, contentOf(cl))
+				}
+			})
 		}
 		rc.at[k] = cells
 		seen := map[[2]int]bool{}
@@ -153,10 +219,18 @@ func newReach(wb *grid.Workbook) *reach {
 				for c := a.C1; c <= a.C2; c++ {
 					if r != a.R1 || c != a.C1 {
 						rc.member[origin{k, r, c}] = append(rc.member[origin{k, r, c}], g)
+						if h, ok := rc.now[k][[2]int{r, c}]; ok && g.dynamic {
+							h.spill = true
+							rc.now[k][[2]int{r, c}] = h
+						}
 					}
 				}
 			}
 		}
+	}
+	rc.was = maps.Clone(rc.now)
+	for k, cells := range rc.was {
+		rc.was[k] = maps.Clone(cells)
 	}
 	return rc
 }
@@ -303,6 +377,29 @@ func shiftLine(p, at, to, n int) (int, bool) {
 	return p, true
 }
 
+// grownAndCut tells whether a batch grew a table, and the ranges over it, and
+// deleted rows of a range a formula reads: the two can leave its text as it was,
+// B2:B14, over other cells.
+func (rc *reach) grownAndCut(f, home string) bool {
+	return slices.ContainsFunc(refsOf(f), func(r fref) bool {
+		if r.bad {
+			return false
+		}
+		if r.sheet == "" {
+			r.sheet = home
+		}
+		grown, cut := false, false
+		for _, x := range rc.xforms {
+			if x.sheet != r.sheet || x.cols {
+				continue
+			}
+			grown = grown || x.kind == 'g'
+			cut = cut || x.kind == 'l' && x.n == 0 && x.at <= r.span().R2 && x.end >= r.span().R1
+		}
+		return grown && cut
+	})
+}
+
 // shiftSpan is where the lines lo..hi go; false when all are deleted.
 func shiftSpan(lo, hi, at, to, n int) (int, int, bool) {
 	if n > 0 {
@@ -337,7 +434,25 @@ func (rc *reach) shift(k string, cols bool, at, to, n int) {
 	if rc == nil {
 		return
 	}
-	rc.xforms = append(rc.xforms, xform{kind: 'l', sheet: k, cols: cols, at: at, end: to, n: n})
+	x := xform{kind: 'l', sheet: k, cols: cols, at: at, end: to, n: n}
+	if n > 0 && !cols {
+		for _, t := range rc.tables {
+			if t.sheet == k && at == t.rg.R1+1 {
+				x.top = append(x.top, grid.Range{R1: at, C1: t.rg.C1, R2: t.rg.R2 - t.totals, C2: t.rg.C2})
+			}
+		}
+	}
+	rc.xforms = append(rc.xforms, x)
+	rc.shiftTables(x)
+	rc.shiftSets(k, func(p [2]int) ([2]int, bool) {
+		i := 0
+		if cols {
+			i = 1
+		}
+		q, ok := shiftLine(p[i], at, to, n)
+		p[i] = q
+		return p, ok
+	})
 	i := 0
 	if cols {
 		i = 1
@@ -375,7 +490,7 @@ func (rc *reach) shift(k string, cols bool, at, to, n int) {
 		}
 		return rg, ok
 	}
-	for _, list := range []map[string][]grid.Range{rc.rects, rc.solid, rc.fresh, rc.vacated} {
+	for _, list := range []map[string][]grid.Range{rc.rects, rc.solid, rc.fresh, rc.vacated, rc.blocks, rc.stirred} {
 		var rects []grid.Range
 		for _, rg := range list[k] {
 			if g, ok := span(rg); ok {
@@ -419,6 +534,20 @@ func (rc *reach) rename(from, to string) {
 	}
 	rc.xforms = append(rc.xforms, xform{kind: 'r', sheet: from, to: to})
 	rc.at[to], rc.rects[to], rc.solid[to], rc.fresh[to], rc.vacated[to], rc.kept[to] = rc.at[from], rc.rects[from], rc.solid[from], rc.fresh[from], rc.vacated[from], rc.kept[from]
+	for _, set := range []map[string]map[[2]int]bool{rc.typed, rc.filled, rc.doubt} {
+		set[to] = set[from]
+		delete(set, from)
+	}
+	rc.now[to], rc.was[to], rc.arrays[to], rc.blocks[to], rc.stirred[to] = rc.now[from], rc.was[from], rc.arrays[from], rc.blocks[from], rc.stirred[from]
+	delete(rc.now, from)
+	delete(rc.was, from)
+	delete(rc.blocks, from)
+	delete(rc.stirred, from)
+	for _, t := range rc.tables {
+		if t.sheet == from {
+			t.sheet = to
+		}
+	}
 	delete(rc.kept, from)
 	delete(rc.at, from)
 	delete(rc.rects, from)
@@ -436,12 +565,13 @@ func (rc *reach) rename(from, to string) {
 	}
 }
 
-// copied says the edit made a sheet (lower case) as a copy of another: all of
+// copied says the edit made a sheet, k (lower case), as a copy of another: all of
 // it is in the reach, and names scoped to it may be new.
-func (rc *reach) copied(k string) {
+func (rc *reach) copied(from, k string) {
 	if rc == nil {
 		return
 	}
+	rc.now[k] = maps.Clone(rc.now[from])
 	rc.copies[k] = true
 	rc.touch(k, whole)
 }
@@ -512,7 +642,36 @@ type fref struct {
 	sheet      string
 	a, b       refEnd
 	rng, bad   bool
+	whole      bool // whole columns (E:E): rows 1 to the last
 	start, end int
+}
+
+// text is the reference as a formula has it, without its sheet.
+func (r fref) text() string {
+	switch {
+	case r.whole:
+		return strings.TrimRight(r.a.String(), "$0123456789") + ":" + strings.TrimRight(r.b.String(), "$0123456789")
+	case r.rng:
+		return r.a.String() + ":" + r.b.String()
+	}
+	return r.a.String()
+}
+
+var wholeRE = regexp.MustCompile(`^(\$?)([A-Za-z]{1,3}):(\$?)([A-Za-z]{1,3})`)
+
+// columnsAt reads whole columns (E:E, $E:$F) at f[i:], and where they end.
+func columnsAt(f string, i int) (a, b refEnd, end int, ok bool) {
+	m := wholeRE.FindStringSubmatch(f[i:])
+	if m == nil {
+		return a, b, i, false
+	}
+	end = i + len(m[0])
+	c1, ok1 := grid.ColIndex(strings.ToUpper(m[2]))
+	c2, ok2 := grid.ColIndex(strings.ToUpper(m[4]))
+	if !ok1 || !ok2 || end < len(f) && (wordByte(f[end]) || f[end] == '(' || f[end] == '!' || f[end] == '[' || f[end] == '$') {
+		return a, b, i, false
+	}
+	return refEnd{1, c1, true, m[1] != ""}, refEnd{grid.MaxRows, c2, true, m[3] != ""}, end, true
 }
 
 // wordByte tells whether a byte may be part of a name, a function or a sheet
@@ -587,6 +746,19 @@ func refsOf(f string) []fref {
 			i = j + 1
 			continue
 		}
+		if c == '[' { // a table's column by name: Aux1 there is no cell
+			for d := 0; i < len(f); i++ {
+				if f[i] == '[' {
+					d++
+				} else if f[i] == ']' {
+					if d--; d == 0 {
+						break
+					}
+				}
+			}
+			i++
+			continue
+		}
 		if i > 0 && wordByte(f[i-1]) || !(c == '\'' || c == '$' || c == '#' || wordByte(c)) {
 			i++
 			continue
@@ -622,6 +794,12 @@ func refsOf(f string) []fref {
 		}
 		if strings.HasPrefix(f[j:], "#REF!") {
 			r.bad, r.end = true, j+5
+			out = append(out, r)
+			i = r.end
+			continue
+		}
+		if a, b, k, ok := columnsAt(f, j); ok {
+			r.a, r.b, r.end, r.rng, r.whole = a, b, k, true, true
 			out = append(out, r)
 			i = r.end
 			continue
@@ -693,8 +871,23 @@ func (x xform) apply(r fref) fref {
 		case r.sheet == x.to && within(rg, dst):
 			r.bad = true
 		}
-	case 'l':
-		if r.sheet != x.sheet {
+	case 'g':
+		if !x.still && r.sheet == x.sheet && r.rng && r.b.r == x.at && min(r.a.c, r.b.c) >= x.c1 && max(r.a.c, r.b.c) <= x.c2 &&
+			(r.a.r <= x.r1 && !(r.a.rAbs && !r.b.rAbs) || x.loose && r.a.r <= x.at) {
+			r.b.r += x.n
+		}
+	case 'u':
+		if !r.a.rAbs {
+			r.a.r -= x.n
+		}
+		if r.rng && !r.b.rAbs {
+			r.b.r -= x.n
+		}
+	case 'l', 'b':
+		if r.sheet != x.sheet || r.whole && !x.cols {
+			return r
+		}
+		if rg := r.span(); x.kind == 'b' && (rg.R1 < x.r1 || rg.R2 > x.r2) {
 			return r
 		}
 		line := func(e *refEnd) *int {
@@ -712,6 +905,12 @@ func (x xform) apply(r fref) fref {
 			limit = grid.MaxCols
 		}
 		if x.n > 0 {
+			for _, t := range x.top {
+				if rg := r.span(); !x.still && r.rng && r.a.r == t.R1 && r.b.r == t.R2 && rg.C1 >= t.C1 && rg.C2 <= t.C2 && !(r.a.rAbs && !r.b.rAbs) {
+					r.b.r += x.n
+					return r
+				}
+			}
 			for _, p := range ends {
 				if *p >= x.at {
 					*p += x.n
@@ -750,7 +949,7 @@ func sameRef(a, b fref) bool {
 	if a.bad || b.bad {
 		return a.bad == b.bad
 	}
-	return a.sheet == b.sheet && a.rng == b.rng && a.a == b.a && (!a.rng || a.b == b.b)
+	return a.sheet == b.sheet && a.rng == b.rng && a.whole == b.whole && a.a == b.a && (!a.rng || a.b == b.b)
 }
 
 // shifted checks a formula outside the reach against what the edit's
@@ -759,6 +958,33 @@ func sameRef(a, b fref) bool {
 // formula's sheet before and now). It returns the formula the shifts give,
 // and false when the formula saved is another.
 func (rc *reach) shifted(before, after, home, now string, name func(k string) string) (string, bool) {
+	return rc.shiftedBy(rc.xforms, before, after, home, now, name)
+}
+
+// wholeCut tells whether a formula reads whole columns (SUM(E:E)) of a sheet the
+// edit deleted rows of: the formula stays as it is, and reads fewer cells.
+func (rc *reach) wholeCut(f, home string) bool {
+	for _, r := range refsOf(f) {
+		if r.sheet == "" {
+			r.sheet = home
+		}
+		if r.whole && slices.ContainsFunc(rc.xforms, func(x xform) bool {
+			return x.kind == 'l' && !x.cols && x.n == 0 && x.sheet == r.sheet
+		}) {
+			return true
+		}
+	}
+	return false
+}
+
+// shiftedBy is shifted, for the rewrites xs: an object's own (see
+// object.chain), or a name's since it was made.
+func (rc *reach) shiftedBy(xs []xform, before, after, home, now string, name func(k string) string) (string, bool) {
+	return rc.shiftedAs(xs, rc.reworded(before, home), after, home, now, name)
+}
+
+// shiftedAs is shiftedBy for a formula reworded already.
+func (rc *reach) shiftedAs(xs []xform, before, after, home, now string, name func(k string) string) (string, bool) {
 	if masked(before) != masked(after) {
 		return "", false
 	}
@@ -770,8 +996,10 @@ func (rc *reach) shifted(before, after, home, now string, name func(k string) st
 		if r.sheet == "" {
 			r.sheet = home
 		}
-		for _, x := range rc.xforms {
-			r = x.apply(r)
+		for _, x := range xs {
+			if !x.fixed || r.a.rAbs && (!r.rng || r.b.rAbs) {
+				r = x.apply(r)
+			}
 		}
 		b.WriteString(before[at:r.start])
 		at = r.end
@@ -781,10 +1009,7 @@ func (rc *reach) shifted(before, after, home, now string, name func(k string) st
 			if r.sheet != now || bs[i].sheet != "" {
 				b.WriteString(grid.QuoteSheet(name(r.sheet)) + "!")
 			}
-			b.WriteString(r.a.String())
-			if r.rng {
-				b.WriteString(":" + r.b.String())
-			}
+			b.WriteString(r.text())
 		}
 		if ok {
 			got := as[i]
@@ -833,9 +1058,9 @@ type readRange struct {
 }
 
 // inputs are the ranges a formula on a sheet (lower case) reads, by its
-// references and the defined names it uses. ok is false when it reads
+// references and the defined names it uses; own is the table it stands in. ok is false when it reads
 // something the model cannot place (then any value is expected of it).
-func inputs(f, sheet string, names []usedName) (out []readRange, ok bool) {
+func inputs(f, sheet, own string, names []usedName, tables ...tableAt) (out []readRange, ok bool) {
 	add := func(text, home string) bool {
 		for _, m := range refRE.FindAllStringSubmatch(text, -1) {
 			at := home
@@ -852,10 +1077,19 @@ func inputs(f, sheet string, names []usedName) (out []readRange, ok bool) {
 			}
 			out = append(out, readRange{at, rg})
 		}
+		for _, r := range refsOf(text) {
+			if r.whole {
+				if r.sheet == "" {
+					r.sheet = home
+				}
+				out = append(out, readRange{r.sheet, r.span()})
+			}
+		}
 		return true
 	}
 	text := stringsOut(f)
-	ok = add(text, sheet)
+	ok = add(unstructured(text, own), sheet)
+	out = append(out, structuredReads(text, own, tables)...)
 	for _, n := range names {
 		if n.re.MatchString(text) {
 			// A name the edit defined again (rows deleted from its range) gives
@@ -901,27 +1135,48 @@ func (rc *reach) checkNames(after *grid.Workbook, display func(k string) string)
 		}
 		return n.Name + " (of " + n.Scope + ")"
 	}
+	// A name over a table's column does not take in the rows the table does.
+	since := func(e *name) []xform {
+		var xs []xform
+		for _, x := range rc.xforms[e.since:] {
+			x.still = true
+			xs = append(xs, x)
+		}
+		return xs
+	}
 	was := map[[2]string]bool{}
-	for _, n := range rc.before.Names {
+	for _, e := range rc.names {
+		n := e.DefinedName
 		k := key(n)
 		k[1] = follow(k[1])
 		was[k] = true
 		a, ok := now[k]
+		xs := since(e)
+		whose := "outside the edit's reach"
+		if e.set {
+			whose = "which the edit sets"
+		} else if e.renamed {
+			whose = "which the edit renames"
+		}
 		switch {
 		case !ok:
-			return fmt.Sprintf("the defined name %s, outside the edit's reach, is gone (it referred to =%s)", scoped(n), n.Ref)
+			return fmt.Sprintf("the defined name %s, %s, is gone (it referred to =%s)", scoped(n), whose, n.Ref)
+		case a.Name != n.Name:
+			return fmt.Sprintf("the defined name %s, %s, is spelled %s now", scoped(n), whose, a.Name)
 		case a.Ref == n.Ref:
-			if len(rc.xforms) == 0 {
+			if len(xs) == 0 {
 				continue
 			}
-		case len(rc.xforms) == 0:
-			return fmt.Sprintf("the defined name %s, outside the edit's reach, referred to =%s, and refers to =%s now, after an edit that moves no cells", scoped(n), n.Ref, a.Ref)
+		case len(xs) == 0 && rc.reworded(n.Ref, "") == a.Ref:
+			continue
+		case len(xs) == 0:
+			return fmt.Sprintf("the defined name %s, %s, referred to =%s, and refers to =%s now, after an edit that moves no cells", scoped(n), whose, n.Ref, a.Ref)
 		}
-		if want, ok := rc.shifted(n.Ref, a.Ref, strings.ToLower(n.Scope), k[1], display); !ok {
+		if want, ok := rc.shiftedBy(xs, n.Ref, a.Ref, strings.ToLower(n.Scope), k[1], display); !ok {
 			if a.Ref == n.Ref {
-				return fmt.Sprintf("the defined name %s, outside the edit's reach, refers to =%s as it did, and the edit's shift of references gives =%s", scoped(n), n.Ref, want)
+				return fmt.Sprintf("the defined name %s, %s, refers to =%s as it did, and the edit's shift of references gives =%s", scoped(n), whose, n.Ref, want)
 			}
-			return fmt.Sprintf("the defined name %s, outside the edit's reach, referred to =%s, and refers to =%s now, and the edit's shift of references gives =%s", scoped(n), n.Ref, a.Ref, want)
+			return fmt.Sprintf("the defined name %s, %s, referred to =%s, and refers to =%s now, and the edit's shift of references gives =%s", scoped(n), whose, n.Ref, a.Ref, want)
 		}
 	}
 	for _, n := range after.Names {
@@ -1108,6 +1363,36 @@ func (rc *reach) check(after *grid.Workbook, sheets map[string]bool, order []str
 		if b.Formula == "" {
 			continue
 		}
+		was := b.Formula
+		b.Formula = rc.reworded(b.Formula, t.o.sheet, rc.inTable(t.o))
+		if rc.usesGone(was, t.o.sheet) {
+			// A name deleted: Excel gives #NAME? where it was used.
+			// One that reads its own cell is circular first, with no result, and
+			// so is one that reads such a cell.
+			own := slices.ContainsFunc(refsOf(a.Formula), func(r fref) bool {
+				if r.sheet == "" {
+					r.sheet = t.k
+				}
+				none := false
+				if s := now[r.sheet]; s != nil && !r.bad {
+					s.Each(r.span().Intersect(s.Used()), func(_, _ int, c *grid.Cell) { none = none || c.Formula != "" && c.Pending })
+				}
+				return none || !r.bad && r.sheet == t.k && r.span().Contains(t.p[0], t.p[1])
+			})
+			if a.Kind != grid.Error && !(own && a.Pending) {
+				return fmt.Sprintf("%s: its formula =%s uses a name the edit deleted, and it holds %s now, not #NAME?", name(t.k, t.p), a.Formula, value(a))
+			}
+			mark(t.k, t.p)
+		}
+		if strings.Contains(b.Formula, "#REF!") && !strings.Contains(was, "#REF!") {
+			mark(t.k, t.p) // a table column it read is gone
+		}
+		if rc.usesNew(was) {
+			mark(t.k, t.p) // it used a name that no cells had, and one has now
+		}
+		if rc.readsCut(was, rc.inTable(t.o)) || rc.wholeCut(was, t.o.sheet) {
+			mark(t.k, t.p)
+		}
 		switch {
 		case a.Formula == "":
 			return fmt.Sprintf("%s: outside the edit's reach, it held %s, and holds %s now", name(t.k, t.p), describe(b), describe(a))
@@ -1124,8 +1409,11 @@ func (rc *reach) check(after *grid.Workbook, sheets map[string]bool, order []str
 				return fmt.Sprintf("%s: outside the edit's reach, its formula =%s is rewritten as =%s, and the edit's shift of references gives =%s", name(t.k, t.p), b.Formula, a.Formula, want)
 			}
 		}
-		if a.Formula != b.Formula || b.Pending {
+		if a.Formula != b.Formula || b.Pending || rc.grownAndCut(b.Formula, t.o.sheet) {
 			mark(t.k, t.p)
+		}
+		if t.p != [2]int{t.o.r, t.o.c} && picksCell(b.Formula, rc.namesBefore()) {
+			mark(t.k, t.p) // it moved, and reads the cell in its own row
 		}
 		formulas = append(formulas, t)
 	}
@@ -1156,17 +1444,20 @@ func (rc *reach) check(after *grid.Workbook, sheets map[string]bool, order []str
 		return false
 	}
 	// Recomputed dependents, to a fixpoint.
-	names := usedNames(after.Names, rc.before.Names)
+	tablesNow := tablesAt(after)
+	names := usedNames(after.Names, rc.namesBefore())
 	for changed := true; changed; {
 		changed = false
 		for _, t := range formulas {
 			if may[t.k][t.p] {
 				continue
 			}
-			ins, ok := inputs(get(t.k, t.p).Formula, t.k, names)
+			ins, ok := inputs(get(t.k, t.p).Formula, t.k, rc.inTable(t.o), names, tablesNow...)
 			hit := !ok || unblocked(t)
 			for _, in := range ins {
-				hit = hit || mayRead(in)
+				hit = hit || mayRead(in) || slices.ContainsFunc(rc.stirred[in.sheet], func(b grid.Range) bool {
+					return !b.Intersect(in.rg).Empty() && (in.rg.R1 < b.R1 || in.rg.R2 > b.R2)
+				})
 			}
 			if hit && mark(t.k, t.p) {
 				changed = true
@@ -1184,12 +1475,18 @@ func (rc *reach) check(after *grid.Workbook, sheets map[string]bool, order []str
 		for _, g := range rc.member[t.o] {
 			recomputed = recomputed || g.disturbed || g.gone || may[g.sheet][[2]int{g.rg.R1, g.rg.C1}]
 		}
+		if !recomputed && numberedHeader(now[t.k], t.p, b, a) {
+			continue // the look of a header is the looks invariant's
+		}
 		if !recomputed && (b.Formula == "" && a.Formula != "" || !sameValue(a, b)) {
 			why := ""
 			if b.Formula != "" {
 				why = ", and nothing it reads may have changed"
 			}
 			return fmt.Sprintf("%s: outside the edit's reach, it held %s, and holds %s now%s%s", name(t.k, t.p), describe(b), describe(a), why, rc.resultsNote(t.o))
+		}
+		if rc.styled && a.IsEmpty() {
+			continue // the reader gives no format for it: the looks invariant judges it
 		}
 		if fb, fa := rc.before.FormatOf(&b), after.FormatOf(&a); !sameFormat(fb, fa) {
 			return fmt.Sprintf("%s: outside the edit's reach, it held %s shown as %s, and is shown as %s now%s", name(t.k, t.p), describe(b), formatName(fb), formatName(fa), rc.resultsNote(t.o))
@@ -1262,6 +1559,62 @@ func (rc *reach) check(after *grid.Workbook, sheets map[string]bool, order []str
 			return msg
 		}
 	}
+	if msg := rc.checkFilled(now, arrays, name); msg != "" {
+		return msg
+	}
+	if msg := rc.checkTables(now, display); msg != "" {
+		return msg
+	}
 	// What the sheets hold besides cells (objects.go).
 	return rc.checkObjects(now, display)
+}
+
+// numberedHeader reports whether a table's header at p, b before an edit and
+// a after it, is numbered as Excel does it (see numbered).
+func numberedHeader(s *grid.Sheet, p [2]int, b, a grid.Cell) bool {
+	if s == nil || b.Kind != grid.Text || a.Kind != grid.Text || b.Formula != "" || a.Formula != "" {
+		return false
+	}
+	for _, t := range s.Tables {
+		if j := p[1] - t.Range.C1; t.Range.R1 == p[0] && j >= 0 && j < len(t.Columns) {
+			return a.Text == t.Columns[j] && numbered(t.Columns, j, b.Text)
+		}
+	}
+	return false
+}
+
+// numbered reports whether column j of a table, was before, gave its name to
+// one left of it and took the first number free, as Excel has it: of Price
+// and Price the second is Price2
+// (internal/cli/testdata/excel-edits/table-header-renamed.txt).
+func numbered(cols []string, j int, was string) bool {
+	has := func(cols []string, name string) bool {
+		return slices.ContainsFunc(cols, func(c string) bool { return strings.EqualFold(c, name) })
+	}
+	others, n := slices.Delete(slices.Clone(cols), j, j+1), 2
+	for has(others, was+strconv.Itoa(n)) {
+		n++
+	}
+	return has(cols[:j], was) && cols[j] == was+strconv.Itoa(n)
+}
+
+// pickRE finds a range with an operator beside it (B2:B9*10): what is not an
+// array formula reads one cell of it, the one in its own row or column.
+var pickRE = regexp.MustCompile(`[-+*/&^<>=]\s*` + rangeText + `|` + rangeText + `\s*[-+*/&^<>=]`)
+
+const rangeText = `(?:(?:'(?:[^']|'')+'|[A-Za-z0-9_]+)!)?\$?[A-Z]{1,3}\$?[0-9]+:\$?[A-Z]{1,3}\$?[0-9]+`
+
+// picksCell tells whether a formula has such a range, or a name, which may
+// stand for one.
+func picksCell(f string, names []grid.DefinedName) bool {
+	f = stringsOut(f)
+	if pickRE.MatchString(f) {
+		return true
+	}
+	for _, n := range names {
+		if regexp.MustCompile(`(?i)\b` + regexp.QuoteMeta(n.Name) + `\b`).MatchString(f) {
+			return true
+		}
+	}
+	return false
 }

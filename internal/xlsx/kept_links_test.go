@@ -39,7 +39,7 @@ func fixedBy(t *testing.T, data []byte) []byte {
 	return data
 }
 
-func elsewhere(e fixEditor) error { return e.Set("S", 33, 1, input.Parse("1", false)) }
+func awayFrom(e fixEditor) error { return e.Set("S", 33, 1, input.Parse("1", false)) }
 
 // A formula typed in is computed over the whole array or range.
 func TestTypedArrays(t *testing.T) {
@@ -70,7 +70,7 @@ func TestReadersOfKept(t *testing.T) {
 	})
 	bothEditors(t, func(t *testing.T) {
 		wantResults(t, resultsOf(t, fixedBy(t, data)), "B2=? B6=? C1=? C2=? C3=? C4=? C5=? E1=? F1=? F2=?")
-		wantResults(t, resultsOf(t, editedBy(t, data, elsewhere)), "C1=? C2=? C3=? C4=? C5=? F1=? F2=?")
+		wantResults(t, resultsOf(t, editedBy(t, data, awayFrom)), "C1=? C2=? C3=? C4=? C5=? F1=? F2=?")
 	})
 }
 
@@ -83,11 +83,11 @@ func TestStretchedSumif(t *testing.T) {
 	})
 }
 
-// An edit elsewhere keeps good results that read another workbook.
+// An edit awayFrom keeps good results that read another workbook.
 func TestLinkedSheetsAtOnce(t *testing.T) {
 	data := linkedParts(t, map[string]string{"A1": "2", "B1": "=SUM([1]Jan:Mar!A1)|100", "B2": "=B1+1|101", "B3": "=SUM([1]!Sales[Units])+SUM(S:Rates!A9)|42"}, "")
 	bothEditors(t, func(t *testing.T) {
-		wantResults(t, resultsOf(t, editedBy(t, data, elsewhere)), "B1=100 B2=101 B3=42")
+		wantResults(t, resultsOf(t, editedBy(t, data, awayFrom)), "B1=100 B2=101 B3=42")
 	})
 }
 
@@ -109,7 +109,7 @@ func TestStampSheetName(t *testing.T) {
 func TestStampLinks(t *testing.T) {
 	data := linkedParts(t, map[string]string{"A1": "2", "B3": "=[1]Rates!A1+1"}, "")
 	bothEditors(t, func(t *testing.T) {
-		out := editedBy(t, data, elsewhere)
+		out := editedBy(t, data, awayFrom)
 		out = patchZip(t, out, "xl/externalLinks/externalLink2.xml", func(x string) string { return strings.Replace(x, "<v>7</v>", "<v>70</v>", 1) })
 		wb, err := ReadBytes(out)
 		must(t, err)
@@ -205,7 +205,7 @@ func TestReadersOfArrays(t *testing.T) {
 func TestStampTables(t *testing.T) {
 	data := linkedParts(t, map[string]string{"A1": "2", "B3": "=SUM(Sales[Units])"}, "")
 	bothEditors(t, func(t *testing.T) {
-		out := editedBy(t, data, elsewhere)
+		out := editedBy(t, data, awayFrom)
 		wantResults(t, resultsOf(t, out), "B3=5")
 		out = patchZip(t, out, "xl/tables/table1.xml", func(x string) string { return strings.Replace(x, `name="Units"`, `name="Price"`, 1) })
 		wb, err := ReadBytes(out)
@@ -220,7 +220,7 @@ func TestStampTables(t *testing.T) {
 func TestEarlyStamp(t *testing.T) {
 	data := linkedParts(t, map[string]string{"A1": "2", "B3": "=[1]Rates!A1+1"}, "")
 	bothEditors(t, func(t *testing.T) {
-		out := editedBy(t, data, elsewhere)
+		out := editedBy(t, data, awayFrom)
 		o, err := openPackage(out)
 		must(t, err)
 		p := o.p

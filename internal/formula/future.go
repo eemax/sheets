@@ -30,8 +30,8 @@ var future = func() map[string]string {
 		PERCENTOF PERCENTRANK.EXC PERCENTRANK.INC PERMUTATIONA PHI PIVOTBY POISSON.DIST
 		QUARTILE.EXC QUARTILE.INC QUERYSTRING RANDARRAY RANK.AVG RANK.EQ REDUCE
 		REGEXEXTRACT REGEXREPLACE REGEXTEST RRI SCAN SEC SECH SEQUENCE SHEET SHEETS
-		SKEW.P SORTBY STDEV.P STDEV.S SWITCH T.DIST T.DIST.2T T.DIST.RT T.INV T.INV.2T
-		SINGLE ANCHORARRAY T.TEST TAKE TEXTAFTER TEXTBEFORE TEXTJOIN TEXTSPLIT TOCOL TOROW TRIMRANGE UNICHAR
+		SINGLE ANCHORARRAY SKEW.P SORTBY STDEV.P STDEV.S SWITCH T.DIST T.DIST.2T T.DIST.RT T.INV T.INV.2T
+		T.TEST TAKE TEXTAFTER TEXTBEFORE TEXTJOIN TEXTSPLIT TOCOL TOROW TRIMRANGE UNICHAR
 		UNICODE UNIQUE VALUETOTEXT VAR.P VAR.S VSTACK WEBSERVICE WEIBULL.DIST
 		WORKDAY.INTL WRAPCOLS WRAPROWS XLOOKUP XMATCH XOR Z.TEST`) {
 		m[f] = "_xlfn."
@@ -80,24 +80,15 @@ func lex(f string) []token {
 			out = append(out, token{text: f[i:j]})
 			i = j
 		case c == '[':
-			j, depth := i, 0
-			for j < len(f) {
-				if f[j] == '[' {
-					depth++
-				} else if f[j] == ']' {
-					depth--
-					if depth == 0 {
-						j++
-						break
-					}
-				}
-				j++
+			j := closeBracket(f, i) // past brackets escaped in it: ['[kg']]
+			if j < 0 {
+				j = len(f)
 			}
 			out = append(out, token{text: f[i:j]})
 			i = j
 		case isWordChar(c) || c == '$' || c == '\\':
 			j := i
-			for j < len(f) && (isWordChar(f[j]) || f[j] == '$' || f[j] == '\\') {
+			for j < len(f) && (isWordChar(f[j]) || f[j] == '$' || f[j] == '\\' || f[j] == '?') {
 				j++
 			}
 			out = append(out, token{text: f[i:j], word: true, call: j < len(f) && f[j] == '('})
@@ -132,7 +123,7 @@ func bare(w string) string {
 // format stores: future functions get their _xlfn. prefix and LET/LAMBDA
 // parameter names their _xlpm. prefix. Already-prefixed text is kept.
 func ToFile(f string) string {
-	f = atToFile(spillRefsToFile(f))
+	f = atToFile(thisRowToFile(spillRefsToFile(f)))
 	ts := lex(f)
 	params := lambdaParams(ts)
 	changed := false

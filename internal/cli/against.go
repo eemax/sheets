@@ -45,9 +45,12 @@ type againstResult struct {
 	Findings        []checkFinding   `json:"findings"`
 	MovedRows       []movedRows      `json:"moved_rows"`
 	Structure       []structureEntry `json:"structure"`
-	Errors          int              `json:"errors"`
-	Warnings        int              `json:"warnings"`
-	Notes           int              `json:"notes"`
+	// Formats are the new cells whose number format is not their column's,
+	// and new rows that look like the header.
+	Formats  *changeFormats `json:"formats,omitempty"`
+	Errors   int            `json:"errors"`
+	Warnings int            `json:"warnings"`
+	Notes    int            `json:"notes"`
 	// Receipt is what --receipt wrote.
 	Receipt *receiptInfo `json:"receipt,omitempty"`
 	// sides are the two versions (earlier, then the file checked), and
@@ -67,6 +70,8 @@ type againstSummary struct {
 	FeaturesChanged int `json:"features_changed"`
 	Unknown         int `json:"unknown"`
 	MovedRows       int `json:"moved_rows"`
+	// NewUnlike are new cells whose number format is not their column's.
+	NewUnlike int `json:"new_cells_unlike_column"`
 }
 
 // changedCell is an input or formula that changed.
@@ -413,11 +418,23 @@ func (a *app) against(path, before string, res *checkResult, cr *xlsx.CheckResul
 			return nil, fmt.Errorf("%s: %w", path, err)
 		}
 	}
+	r.tableColumns()
 	r.compare()
+	if !out.ValuesOnly {
+		if out.Formats, err = r.formats(); err != nil {
+			return nil, err
+		}
+		if out.Formats != nil {
+			out.Summary.NewUnlike = out.Formats.Cells
+		}
+	}
 	rangeReads = r.reads
 	out.sides, out.renamed = [2]*sideOf{A, B}, r.renamed
 	if !out.ValuesOnly {
 		out.FeaturesLost, out.FeaturesChanged = compareFeatures(r.fa, r.fb, r.renamed, r.tables, r.shiftRef)
+		if r.te != nil {
+			r.te.asBefore(r.fa, out.FeaturesLost, out.FeaturesChanged)
+		}
 	}
 	s := &out.Summary
 	for _, c := range out.Changed {
@@ -436,6 +453,53 @@ func (a *app) against(path, before string, res *checkResult, cr *xlsx.CheckResul
 		s.MovedRows += m.Rows
 	}
 	return out, nil
+}
+
+// formats lists what is new in the sheets both versions have, and looks
+// unlike what is around it.
+func (r *report) formats() (*changeFormats, error) {
+	var looks []xlsx.NewLook
+	order := map[string]int{}
+	for i, sb := range r.B.wb.Sheets {
+		order[strings.ToLower(sb.Name)] = i
+	}
+	for _, sa := range r.A.wb.Sheets {
+		m := r.lines[strings.ToLower(sa.Name)]
+		if m == nil {
+			continue
+		}
+		sb := r.B.wb.Sheet(m.sheet)
+		if sb == nil || sb.Used().Empty() {
+			continue
+		}
+		u := sb.Used()
+		held := make([][]uint64, u.R2+1) // the cells of sb that sa held, a bit for each
+		rows := make([]bool, u.R2+1)
+		sa.Each(sa.Used(), func(row, col int, c *grid.Cell) {
+			if c.IsEmpty() {
+				return
+			}
+			to, at := m.rowOf(row, col), m.col[col]
+			if m.pastedAt(row, col) {
+				at = col + m.pasteDC
+			}
+			if to < 1 || to > u.R2 || at < 1 || at > u.C2 {
+				return
+			}
+			rows[to] = true
+			if held[to] == nil {
+				held[to] = make([]uint64, u.C2/64+1)
+			}
+			held[to][at/64] |= 1 << (at % 64)
+		})
+		had := func(row, col int) bool { return held[row] != nil && held[row][col/64]&(1<<(col%64)) != 0 }
+		more, err := xlsx.LooksAgainst(r.B.data, r.B.wb, sb, had, func(row int) bool { return rows[row] })
+		if err != nil {
+			return nil, err
+		}
+		looks = append(looks, more...)
+	}
+	return groupLooks(looks, order, r.B.path, againstListed), nil
 }
 
 // rangeReads is how many cells the last check --against read one by one to
@@ -525,6 +589,9 @@ type report struct {
 	// by the lines (readsMovedBy).
 	moved    rowsIndex
 	addReach map[addedLines]rowsIndex
+	// te are the columns added to Excel tables and removed from them, which A
+	// and fa have made (tableColumns); nil for none.
+	te *tableEdits
 }
 
 // rowsIndex is cells of a workbook by sheet (lower-cased) and column, their
@@ -665,6 +732,8 @@ type lineMap struct {
 	moved map[int]bool
 	// blocks are columns whose rows a sort moved on its own.
 	blocks []blockMap
+	// replaced is job.replaced.
+	replaced int
 	// pasted are the old rows cut and pasted (job.pasted), in the columns
 	// pasteC1 to pasteC2 (0 for whole rows).
 	pasted           map[int]bool
@@ -754,6 +823,8 @@ type candidate struct {
 	// before and no longer does (a spill that shrank): what moved it moved
 	// the cell.
 	via *xlsx.At
+	// old is where it was in the old version (report.A).
+	old xlsx.At
 	// cause is the cell's own change, when it is a formula changed.
 	cause string
 	// shift is a formula that a sort or lines added or removed moved, or
@@ -770,6 +841,7 @@ type heldValue struct {
 	old         string
 	was         string // as given for a changed place, else empty
 	value, calc valueOf
+	from        xlsx.At // where it was, in report.A
 }
 
 // shiftOf is where a formula was, and its text before and now.
@@ -1621,6 +1693,11 @@ type job struct {
 	// numbered before): taken as removed, though cells cleared where they were
 	// look the same.
 	typed, typedOld, cleared []int
+	// replaced is an Excel table's last row (as numbered before) whose every
+	// value is another or gone: cleared and typed over, or deleted and a new one
+	// typed below the table, which took it in. The files are the same, and
+	// the formulas gone with the old record are no slip in a column of them.
+	replaced int
 	// blanked is the row removed that a sort left cleared where it is (see
 	// clearedSorted): the old row, and the new one it was cleared in. It is
 	// outside rows, which the rows moved are told from, and compared with them.
@@ -1723,7 +1800,13 @@ func (r *report) prepare(p diff.SheetPair) *job {
 	// there is one.
 	typed, typedFrom := map[int]bool{}, map[int]bool{}
 	p.Rows = pairReplaced(p.Rows, func(o, n int, last bool) bool {
-		if !last || r.notTyped[strings.ToLower(sa.Name)] || len(p.Blocks) > 0 {
+		if !last || len(p.Blocks) > 0 {
+			return false
+		}
+		if r.notTyped[strings.ToLower(sa.Name)] {
+			if r.typedOver(j, o, n) && slices.ContainsFunc(sb.Tables, func(t grid.NamedTable) bool { return n == t.Range.R2 && n > t.Range.R1 }) {
+				j.replaced = o
+			}
 			return false
 		}
 		if r.typedOver(j, o, n) {
@@ -2009,7 +2092,10 @@ func (r *report) typedRemoved(j *job, jobs []*job) (bool, bool) {
 	}
 	// What may tell: each one's old text, the sheet it is on as now named (""
 	// for a name), and what the new version holds in its place.
-	type probe struct{ text, home, now string }
+	type probe struct {
+		text, home, now string
+		table           bool // an Excel table's range
+	}
 	var probes []probe
 	type movedBlock struct{ cols, rows map[int]bool }
 	type placed struct {
@@ -2074,7 +2160,7 @@ func (r *report) typedRemoved(j *job, jobs []*job) (bool, bool) {
 		}
 		c, d := r.A.wb.Sheet(at.Sheet).At(at.Row, at.Col), pl.sb.At(pl.row[at.Row], pl.col[at.Col])
 		if c != nil && c.Formula != "" && d != nil && d.Formula != "" {
-			probes = append(probes, probe{c.Formula, pl.sb.Name, d.Formula})
+			probes = append(probes, probe{text: c.Formula, home: pl.sb.Name, now: d.Formula})
 		}
 	}
 	names := map[string]string{}
@@ -2083,7 +2169,7 @@ func (r *report) typedRemoved(j *job, jobs []*job) (bool, bool) {
 	}
 	for _, n := range r.A.wb.Names {
 		if now, ok := names[strings.ToLower(r.renamed[strings.ToLower(n.Scope)]+"!"+n.Name)]; ok {
-			probes = append(probes, probe{n.Ref, "", now})
+			probes = append(probes, probe{text: n.Ref, now: now})
 		}
 	}
 	for _, f := range r.fa {
@@ -2096,7 +2182,7 @@ func (r *report) typedRemoved(j *job, jobs []*job) (bool, bool) {
 		}
 		for _, g := range r.fb {
 			if g.Kind == xlsx.FeatureTable && strings.ToLower(g.What) == name {
-				probes = append(probes, probe{f.Where, r.renamed[strings.ToLower(f.Sheet)], g.Where})
+				probes = append(probes, probe{f.Where, r.renamed[strings.ToLower(f.Sheet)], g.Where, true})
 			}
 		}
 	}
@@ -2136,7 +2222,7 @@ func (r *report) typedRemoved(j *job, jobs []*job) (bool, bool) {
 		}
 		for i, f := range both[0] {
 			for s, ref := range f.Series {
-				probes = append(probes, probe{ref, home, both[1][i].Series[s]})
+				probes = append(probes, probe{text: ref, home: home, now: both[1][i].Series[s]})
 			}
 		}
 	}
@@ -2156,10 +2242,24 @@ func (r *report) typedRemoved(j *job, jobs []*job) (bool, bool) {
 		case ifRemoved[i]:
 			shown++
 		case ifKept:
+			// An Excel table takes back a row typed right below it, and what
+			// reads all of a column of it follows: as they were before, they
+			// tell neither story.
+			if len(j.typed) > 0 && (p.table && r.tookIn(j, p.now) || r.regrown(ifRemoved[i], p.now, p.home)) {
+				continue
+			}
 			return false, true
 		}
 	}
 	return shown > 0, false
+}
+
+// tookIn tells whether an Excel table's range (as now) ends in the rows of a
+// job with cells typed in where others were removed: typed right below it, they
+// are taken in.
+func (r *report) tookIn(j *job, where string) bool {
+	rg, err := grid.ParseRange(strings.ReplaceAll(where, "$", ""))
+	return err == nil && rg.R1 < slices.Min(j.typed) && slices.Contains(j.typed, rg.R2)
 }
 
 // edit gives the lines a job added and removed, with the span of the rows
@@ -2394,12 +2494,15 @@ func (r *report) compare() {
 			removals = append(removals, r.record(jobs[i])...)
 		}
 	}
+	if r.te != nil {
+		out.Structure = append(out.Structure, r.te.structure()...)
+	}
 	r.lines = map[string]*lineMap{}
 	for _, j := range jobs {
 		if j == nil {
 			continue
 		}
-		m := &lineMap{sheet: j.sb.Name, row: map[int]int{}, col: map[int]int{}, moved: map[int]bool{}, pasted: map[int]bool{},
+		m := &lineMap{replaced: j.replaced, sheet: j.sb.Name, row: map[int]int{}, col: map[int]int{}, moved: map[int]bool{}, pasted: map[int]bool{},
 			pasteC1: j.pasteC1, pasteC2: j.pasteC2, pasteDC: j.pasteDC}
 		if j.cells != nil {
 			m.cells = j.cells.src
@@ -2535,8 +2638,13 @@ func (r *report) compare() {
 	r.cells = len(r.sources)
 	// Names added, changed or removed: the formulas using them follow.
 	old := map[string]grid.DefinedName{}
-	for _, n := range A.wb.Names {
-		old[strings.ToLower(r.renamed[strings.ToLower(n.Scope)]+"!"+n.Name)] = n
+	wasRef := map[string]string{} // as the old version has them (A has the table column edits made)
+	for i, n := range A.wb.Names {
+		key := strings.ToLower(r.renamed[strings.ToLower(n.Scope)] + "!" + n.Name)
+		old[key], wasRef[key] = n, n.Ref
+		if r.te != nil {
+			wasRef[key] = r.te.orig.wb.Names[i].Ref
+		}
 	}
 	seen := map[string]bool{}
 	using := func(name, label string) {
@@ -2554,6 +2662,17 @@ func (r *report) compare() {
 		case !ok:
 			out.Structure = append(out.Structure, structureEntry{"name added", n.Name + " = " + n.Ref})
 			using(n.Name, "name "+n.Name+" added")
+		case r.asWhole(wasRef[key], o.Ref, n.Ref, "", "", "") != "":
+			out.Structure = append(out.Structure, structureEntry{"name perhaps not right", n.Name + " = " + r.asWhole(wasRef[key], o.Ref, n.Ref, "", "", "")})
+			if !strings.EqualFold(wasRef[key], n.Ref) && !r.sameRef(o.Ref, n.Ref) {
+				using(n.Name, "name "+n.Name+" changed")
+			}
+		case strings.EqualFold(wasRef[key], n.Ref) && !strings.EqualFold(o.Ref, n.Ref):
+			// As it was, though a table column added or removed moved the cells.
+			if want := r.replayed(o.Ref, ""); !strings.EqualFold(want, n.Ref) && !r.asTaken(wasRef[key], "", "") {
+				out.Structure = append(out.Structure, structureEntry{"name not rewritten", n.Name + " = " + n.Ref + ": its reference is as it was, though " + tableMoved + " it refers to: Excel writes " + want})
+				using(n.Name, "name "+n.Name+" not rewritten (Excel writes "+want+")")
+			}
 		case strings.EqualFold(o.Ref, n.Ref):
 			// As it was, though what it refers to moved: a tool that adds
 			// or removes rows without rewriting names (openpyxl's
@@ -2564,14 +2683,14 @@ func (r *report) compare() {
 				using(n.Name, "name "+n.Name+" not rewritten (Excel writes "+want+")")
 			}
 		case !r.sameRef(o.Ref, n.Ref):
-			out.Structure = append(out.Structure, structureEntry{"name changed", n.Name + ": " + o.Ref + " → " + n.Ref})
+			out.Structure = append(out.Structure, structureEntry{"name changed", n.Name + ": " + wasRef[key] + " → " + n.Ref})
 			using(n.Name, "name "+n.Name+" changed")
 		}
 	}
 	for _, n := range A.wb.Names {
 		if !seen[strings.ToLower(r.renamed[strings.ToLower(n.Scope)]+"!"+n.Name)] {
 			// Excel leaves the formulas using it as they were, now #NAME?.
-			out.Structure = append(out.Structure, structureEntry{"name removed", n.Name + " = " + n.Ref})
+			out.Structure = append(out.Structure, structureEntry{"name removed", n.Name + " = " + wasRef[strings.ToLower(r.renamed[strings.ToLower(n.Scope)]+"!"+n.Name)]})
 			using(n.Name, "name "+n.Name+" removed")
 		}
 	}
@@ -2608,6 +2727,7 @@ func (r *report) compare() {
 	for _, name := range r.removedSheets {
 		touching(name, [][2]int{{1, grid.MaxRows}}, false, func(int) string { return "sheet removed: " + grid.QuoteSheet(name) })
 	}
+	r.tableCauses()
 	ats := make([]xlsx.At, 0, len(r.formulaSrc))
 	for at := range r.formulaSrc {
 		ats = append(ats, at)
@@ -2626,7 +2746,17 @@ func (r *report) compare() {
 func (r *report) align() (diff.Alignment, []*job) {
 	A, B, out := r.A, r.B, r.out
 	opts := diff.Options{Moves: true, LostRefs: true, ColumnShifts: true, Dates: true, Spills: true, Ranges: true}
-	al := diff.Align(A.wb, B.wb, opts)
+	now := *B.wb
+	if r.te != nil {
+		// The columns added to tables are told as they are, not cell by cell.
+		now.Sheets = slices.Clone(now.Sheets)
+		for i, s := range now.Sheets {
+			if m := r.te.mask[s]; m != nil {
+				now.Sheets[i] = m
+			}
+		}
+	}
+	al := diff.Align(A.wb, &now, opts)
 	r.renamed = map[string]string{}
 	jobs := make([]*job, len(al.Sheets)) // nil for a sheet added or removed
 	for i, p := range al.Sheets {
@@ -2770,8 +2900,12 @@ func alignedFeatures(before, after []byte, fa, fb []xlsx.Feature, across bool) (
 		return nil, nil, false
 	}
 	r := &report{out: &againstResult{}, A: &sideOf{wb: wa}, B: &sideOf{wb: wb}, arrays: arrays{}, fa: fa, fb: fb}
+	r.tableColumns()
 	r.align()
-	lost, changed := compareFeaturesAcross(fa, fb, r.renamed, r.tables, r.shiftRef, across)
+	lost, changed := compareFeaturesAcross(r.fa, fb, r.renamed, r.tables, r.shiftRef, across)
+	if r.te != nil {
+		r.te.asBefore(r.fa, lost, changed)
+	}
 	return lost, changed, true
 }
 
@@ -3321,7 +3455,7 @@ func (r *report) sameRef(old, now string) bool {
 		return true
 	}
 	f, ok := r.replay(old, "", false)
-	return ok && strings.EqualFold(f, now)
+	return ok && (strings.EqualFold(f, now) || r.regrew(old, f, now, "", ""))
 }
 
 // cell compares one cell in its two versions.
@@ -3336,10 +3470,15 @@ func (r *report) cell(sa *grid.Sheet, ra, ca int, sb *grid.Sheet, rb, cb int) {
 	// A CSV file's one sheet is named after the file: the same sheet.
 	renamed := !strings.EqualFold(sa.Name, sb.Name) && !(out.ValuesOnly && len(A.wb.Sheets) == 1 && len(B.wb.Sheets) == 1)
 	was := ""
-	if ra != rb || ca != cb || renamed {
-		was = grid.CellName(ra, ca)
+	from := xlsx.At{Sheet: sa.Name, Row: ra, Col: ca}
+	col := ca // in the old version as it is (sa may have table column edits made)
+	if r.te != nil {
+		col = r.te.origin(sa.Name, ra, ca)
+	}
+	if col > 0 && (ra != rb || col != cb || renamed) {
+		was = grid.CellName(ra, col)
 		if renamed {
-			was = cellAt(sa.Name, ra, ca)
+			was = cellAt(sa.Name, ra, col)
 		}
 	}
 	va, vb := value(A.wb, sa, ra, ca), value(B.wb, sb, rb, cb)
@@ -3381,7 +3520,7 @@ func (r *report) cell(sa *grid.Sheet, ra, ca int, sb *grid.Sheet, rb, cb int) {
 		case !va.known || !vb.known:
 			out.Unknown = append(out.Unknown, unknownValue{Cell: here, Was: was, Before: va.text, After: vb.text, Why: unknownWhy()})
 		case xe || !sameResults(va, vb):
-			r.candidates = append(r.candidates, candidate{at: at, before: va, after: vb, was: was, note: note(), cause: "formula " + here})
+			r.candidates = append(r.candidates, candidate{at: at, old: from, before: va, after: vb, was: was, note: note(), cause: "formula " + here})
 		default:
 			// It holds the value it held: what follows it did not move for it.
 			r.holding(at, sb, rb, cb)
@@ -3399,6 +3538,28 @@ func (r *report) cell(sa *grid.Sheet, ra, ca int, sb *grid.Sheet, rb, cb int) {
 		}
 		return
 	case fa && fb:
+		if r.te != nil {
+			old, in := r.formulaAt(sa.Name, ra, ca, x.Formula), tableOf(sa, ra, ca)
+			if why := r.asWhole(old, x.Formula, y.Formula, sa.Name, sb.Name, in); why != "" {
+				// Right for one of two edits, and which it was is not known.
+				out.Unknown = append(out.Unknown, unknownValue{Cell: here, Was: was, Before: va.text, After: vb.text, Why: why})
+				break
+			}
+			if folded(old) != folded(x.Formula) && folded(old) == folded(y.Formula) {
+				if r.asTaken(old, sa.Name, in) {
+					break
+				}
+				want := r.replayed(x.Formula, sb.Name)
+				if folded(want) == folded(old) {
+					break // moved one way by the table, and back by what else came or went
+				}
+				if !r.regrown(want, old, sb.Name) && !r.cur.movedAt(ra, ca) {
+					changed(changedCell{Cell: here, Was: was, Kind: "formula", Before: "=" + old, After: "=" + y.Formula,
+						Flag: "its text is as it was, though " + tableMoved + " it reads: Excel writes =" + want})
+					return
+				}
+			}
+		}
 		if folded(x.Formula) == folded(y.Formula) {
 			// The same text: the formula is as it was, whatever rows were
 			// moved around it, unless rows or columns added or removed (or a
@@ -3417,15 +3578,22 @@ func (r *report) cell(sa *grid.Sheet, ra, ca int, sb *grid.Sheet, rb, cb int) {
 		}
 		pa, _ := formula.Pattern(folded(x.Formula), ra, ca)
 		pb, _ := formula.Pattern(folded(y.Formula), rb, cb)
-		if pa != pb && !r.adjusted(folded(x.Formula), sb.Name, folded(y.Formula), rb, cb) {
-			c := changedCell{Cell: here, Was: was, Kind: "formula", Before: "=" + x.Formula, After: "=" + y.Formula}
+		grew := func() bool {
+			f, ok := r.replay(x.Formula, sb.Name, false)
+			return ok && r.regrew(x.Formula, f, y.Formula, sa.Name, sb.Name)
+		}
+		if pa != pb && !r.adjusted(folded(x.Formula), sb.Name, folded(y.Formula), rb, cb) && !grew() {
+			old := r.formulaAt(sa.Name, ra, ca, x.Formula)
+			c := changedCell{Cell: here, Was: was, Kind: "formula", Before: "=" + old, After: "=" + y.Formula}
 			// The rows around it keep what Excel would have written for the
 			// old formula, columns inserted or deleted included.
 			want := pa
 			if f, ok := r.replay(folded(x.Formula), sb.Name, false); ok {
 				want, _ = formula.Pattern(folded(f), rb, cb)
 			}
-			c.Flag = brokenRow(sb, rb, cb, want, pb)
+			if c.Flag = r.overwritten(old, x.Formula, y.Formula, sa.Name, sb.Name, tableOf(sa, ra, ca)); c.Flag == "" {
+				c.Flag = brokenRow(sb, rb, cb, want, pb)
+			}
 			changed(c)
 			return
 		}
@@ -3439,7 +3607,10 @@ func (r *report) cell(sa *grid.Sheet, ra, ca int, sb *grid.Sheet, rb, cb int) {
 	case fa != fb && (fa || fb) && !(ka && kb):
 		// A formula added or removed.
 		c := changedCell{Cell: here, Was: was, Kind: "formula", Before: repr(x, va), After: repr(y, vb)}
-		if fa && !kb {
+		if fa {
+			c.Before = "=" + r.formulaAt(sa.Name, ra, ca, x.Formula)
+		}
+		if fa && !kb && !(ye && ra == r.cur.replaced) {
 			pa, _ := formula.Pattern(folded(x.Formula), ra, ca)
 			c.Flag = brokenRow(sb, rb, cb, pa, "")
 		}
@@ -3463,7 +3634,7 @@ func (r *report) cell(sa *grid.Sheet, ra, ca int, sb *grid.Sheet, rb, cb int) {
 			if d, ok := B.differ[strings.ToLower(here)]; ok {
 				// It holds what it held, a result the sheets calculator
 				// disagrees with: out of date, if what it reads changed.
-				r.held = append(r.held, heldValue{at: at, was: was, old: strings.ToLower(cellAt(sa.Name, ra, ca)), value: va, calc: calcValue(B.wb, y, d.Calc)})
+				r.held = append(r.held, heldValue{at: at, from: from, was: was, old: strings.ToLower(cellAt(sa.Name, ra, ca)), value: va, calc: calcValue(B.wb, y, d.Calc)})
 				return
 			}
 		}
@@ -3484,7 +3655,7 @@ func (r *report) cell(sa *grid.Sheet, ra, ca int, sb *grid.Sheet, rb, cb int) {
 		r.unknownWhy = append(r.unknownWhy, here+", whose value sheets cannot know ("+why+")")
 		return
 	}
-	r.candidates = append(r.candidates, candidate{at: at, before: va, after: vb, was: was, note: note(), via: via, shift: shift})
+	r.candidates = append(r.candidates, candidate{at: at, old: from, before: va, after: vb, was: was, note: note(), via: via, shift: shift})
 }
 
 // holding notes that a formula of the new version holds the value it held
@@ -3692,7 +3863,75 @@ func (r *report) rewrites(old, home string) []string {
 // usual slip of a script that inserts rows without rewriting formulas).
 func (r *report) stale(old, home string) (string, bool) {
 	f, ok := r.replay(old, home, true)
-	return f, ok && folded(f) != folded(old)
+	return f, ok && folded(f) != folded(old) && !r.regrown(f, old, home)
+}
+
+// regrown tells whether a formula left as it was differs from what the lines
+// removed make of it (want) only in ranges over whole columns of an Excel
+// table that has as many rows again: a row typed right below the table was
+// taken in, and Excel grew what read all of the column.
+func (r *report) regrown(want, now, home string) bool {
+	a, b := formula.RefUses(want), formula.RefUses(now)
+	if len(a) != len(b) {
+		return false
+	}
+	grew := false
+	for i, u := range b {
+		if u.Range == a[i].Range {
+			continue
+		}
+		sheet := u.Sheet
+		if sheet == "" {
+			sheet = home
+		}
+		s := r.B.wb.Sheet(sheet)
+		if s == nil {
+			return false
+		}
+		in := false
+		for _, t := range s.Tables {
+			body := t.Range
+			body.R1++ // its header
+			body.R2 -= t.Totals
+			in = in || u.Range.R1 >= body.R1 && u.Range.R2 == body.R2 && u.Range.C1 >= body.C1 && u.Range.C2 <= body.C2 &&
+				a[i].Range.R1 == body.R1 && a[i].Range.R2 < body.R2 && a[i].Range.C1 == u.Range.C1 && a[i].Range.C2 == u.Range.C2
+		}
+		if !in {
+			return false
+		}
+		grew = true
+	}
+	return grew
+}
+
+// regrew tells whether a reference rewritten (now) is what the lines removed
+// make of the old one (want) but for ranges that read all of a column of an
+// Excel table before, and do again: rows typed right below the table were taken
+// in, fewer than were removed. was and home are its sheet before and now.
+func (r *report) regrew(old, want, now, was, home string) bool {
+	if ruleKey(want) != ruleKey(now) || !r.regrown(want, now, home) {
+		return false
+	}
+	a, b, c := formula.RefUses(old), formula.RefUses(want), formula.RefUses(now)
+	if len(a) != len(c) {
+		return false
+	}
+	for i, u := range a {
+		if b[i].Range == c[i].Range {
+			continue
+		}
+		sheet := u.Sheet
+		if sheet == "" {
+			sheet = was
+		}
+		s := r.A.wb.Sheet(sheet)
+		if s == nil || !slices.ContainsFunc(s.Tables, func(t grid.NamedTable) bool {
+			return u.Range.R1 == t.Range.R1+1 && u.Range.R2 == t.Range.R2-t.Totals && u.Range.C1 >= t.Range.C1 && u.Range.C2 <= t.Range.C2
+		}) {
+			return false
+		}
+	}
+	return true
 }
 
 // staleWhy says what moved what a stale formula reads: lines added or
@@ -3715,6 +3954,9 @@ func (r *report) staleWhy(old, home string) string {
 	}
 	return strings.Join(why, ", and ")
 }
+
+// tableMoved says why a reference should have followed a table's column edit.
+const tableMoved = "a table column added or removed moved what"
 
 // brokenRow flags one row of a formula column changed unlike the rows
 // around it, which keep its old pattern: now is its new pattern ("" for a
@@ -4547,6 +4789,24 @@ func (a *app) printAgainst(r *againstResult) {
 			a.printf("  %s  %s  (%s)\n", withWas(c.Cell, c.Was), change(c.Before, c.After), clipNote(c.Flag))
 		}
 		more(len(flagged))
+	}
+	if f := r.Formats; f != nil {
+		for _, h := range f.HeaderRows {
+			a.printf("formats: new %s looks like the header above it (%s); for the data's look: %s\n", h.Range, h.Header, h.Fix)
+		}
+		if f.Cells > 0 {
+			a.printf("formats: %s unlike %s:\n", countOf(f.Cells, "new cell"), itsColumn(f.Cells))
+			tw := a.table()
+			listed := 0
+			for _, u := range f.Unlike {
+				tw.row("  "+u.Range, u.Has+", column "+u.Column)
+				listed += u.n
+			}
+			tw.Flush()
+			if f.Cells > listed {
+				a.printf("  … %s more\n", grid.FormatNumber(float64(f.Cells-listed)))
+			}
+		}
 	}
 	if section("changed", len(plain)) {
 		tw := a.table()

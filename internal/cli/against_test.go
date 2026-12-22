@@ -53,7 +53,7 @@ func TestLostFeatures(t *testing.T) {
 		chart("Data", "G2", "Data!$D$2:$D$6"), // moved
 		rule(xlsx.FeatureCond, "New", "A1:A3", "formula rule", "expression", "$A1>5"), // its sheet renamed
 		f(xlsx.FeatureName, "", "rate", "Data!$B$1"),
-		f(xlsx.FeatureName, "", "Other", "Data!$B$2"), // a name is matched by name
+		f(xlsx.FeatureName, "", "Other", "Data!$B$3"), // of other cells: not Gone renamed
 		f(xlsx.FeatureTable, "Data", "A1:D7", "Sales"),
 	}
 	got := lostFeatures(before, after, map[string]string{"data": "Data", "old": "New", "removed": ""}, nil, nil)
@@ -64,6 +64,23 @@ func TestLostFeatures(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("lost\n got %+v\nwant %+v", got, want)
+	}
+	// A name gone where a new one has its cells was renamed, and the rule using
+	// it follows; not when the new version had that name all along, or the
+	// name was another sheet's own.
+	names := func(sheet, name, inRule string) []xlsx.Feature {
+		return []xlsx.Feature{f(xlsx.FeatureName, sheet, name, "Data!$B$2"), rule(xlsx.FeatureCond, "Data", "A1:A3", "formula rule", "expression", "$A1>"+inRule)}
+	}
+	sheets := map[string]string{"data": "Data", "own": "Own"}
+	if got := lostFeatures(names("", "Tax", "Tax"), names("", "VAT", "VAT"), sheets, nil, nil); len(got) != 0 {
+		t.Errorf("a name renamed: lost %+v", got)
+	}
+	both := append(names("", "Tax", "5"), f(xlsx.FeatureName, "", "VAT", "Data!$B$2"))
+	if got := lostFeatures(both, names("", "VAT", "5"), sheets, nil, nil); len(got) != 1 || got[0].Where != "Tax" {
+		t.Errorf("one of two names for the same cells gone: lost %+v", got)
+	}
+	if got := lostFeatures(names("Own", "Tax", "5"), names("", "VAT", "5"), sheets, nil, nil); len(got) != 1 {
+		t.Errorf("a sheet's own name gone: lost %+v", got)
 	}
 	if got := lostFeatures(nil, after, nil, nil, nil); got == nil || len(got) != 0 {
 		t.Errorf("nothing before: %+v", got)
@@ -497,7 +514,7 @@ func TestRuns(t *testing.T) {
 // TestSameRef checks that a name Excel rewrote for lines added and removed
 // and sheets renamed is the same name, and one that points elsewhere is not.
 func TestSameRef(t *testing.T) {
-	r := &report{renames: [][2]string{{"data", "Facts"}}}
+	r := &report{A: &sideOf{wb: &grid.Workbook{}}, B: &sideOf{wb: &grid.Workbook{}}, renames: [][2]string{{"data", "Facts"}}}
 	r.setEdits([]lineEdit{{sheet: "Summary", rowsAdded: [][2]int{{1, 1}}}, {sheet: "Facts", rowsRemoved: [][2]int{{6, 6}}}})
 	for _, c := range []struct {
 		old, now string

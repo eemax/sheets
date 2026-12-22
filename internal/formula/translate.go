@@ -119,32 +119,27 @@ type specError struct{}
 
 func (specError) Error() string { return "structured reference not understood" }
 
-// cells reads a structured reference specifier ("[Units]", "[@Units]",
-// "[[#Totals],[Units]]", "[[Units]:[Price]]") into the cells it means for a
-// formula on row.
-func (t *Table) cells(spec string, row int) (grid.Range, error) {
+// parseSpec reads a structured reference specifier ("[Units]", "[@Units]",
+// "[[#Totals],[Units]]", "[[Units]:[Price]]"): its special items, and column
+// names, one or a span of two.
+func parseSpec(spec string) (rows, cols []string, err error) {
 	inner := spec[1 : len(spec)-1]
-	first, last := t.Ref.R1+t.Headers, t.Ref.R2-t.Totals
-	var rows []string // special items
-	var cols []string // column names, one or a span of two
 	switch {
 	case strings.HasPrefix(inner, "@"):
 		rows = []string{"#This Row"}
 		if rest := inner[1:]; rest != "" {
 			if strings.HasPrefix(rest, "[") {
-				items, err := specItems(rest)
-				if err != nil {
-					return grid.Range{}, err
+				if cols, err = specItems(rest); err != nil {
+					return nil, nil, err
 				}
-				cols = items
 			} else {
-				cols = []string{unescapeColumn(rest)}
+				cols = []string{UnescapeColumn(rest)}
 			}
 		}
 	case strings.HasPrefix(inner, "["):
 		items, err := specItems(inner)
 		if err != nil {
-			return grid.Range{}, err
+			return nil, nil, err
 		}
 		for _, it := range items {
 			if strings.HasPrefix(it, "#") {
@@ -158,7 +153,61 @@ func (t *Table) cells(spec string, row int) (grid.Range, error) {
 	case inner == "":
 		rows = []string{"#Data"}
 	default:
-		cols = []string{unescapeColumn(inner)}
+		cols = []string{UnescapeColumn(inner)}
+	}
+	return rows, cols, nil
+}
+
+// Unknown is the first Excel table, or column of one, that a formula names
+// and tables do not have; "" when there is none. own is the table the
+// formula stands in, whose name it may leave out ([@Price]).
+func Unknown(f, own string, tables []Table) (table, column string) {
+	ts := lex(f)
+	for i := 0; i < len(ts); i++ {
+		if end, other := otherBook(ts, i); other {
+			i = end
+			continue
+		}
+		t := ts[i]
+		if !strings.HasPrefix(t.text, "[") {
+			continue
+		}
+		name := own
+		if i > 0 && ts[i-1].word && !ts[i-1].call {
+			if i > 1 && ts[i-2].text == "!" {
+				continue // another workbook's
+			}
+			name = bare(ts[i-1].text)
+		}
+		at := -1
+		for k := range tables {
+			if strings.EqualFold(tables[k].Name, name) {
+				at = k
+			}
+		}
+		if at < 0 {
+			return name, ""
+		}
+		_, cols, err := parseSpec(t.text)
+		if err != nil {
+			continue
+		}
+		for _, c := range cols {
+			if _, ok := tables[at].column(c); !ok {
+				return tables[at].Name, c
+			}
+		}
+	}
+	return "", ""
+}
+
+// cells reads a structured reference specifier (see parseSpec) into the
+// cells it means for a formula on row.
+func (t *Table) cells(spec string, row int) (grid.Range, error) {
+	first, last := t.Ref.R1+t.Headers, t.Ref.R2-t.Totals
+	rows, cols, err := parseSpec(spec)
+	if err != nil {
+		return grid.Range{}, err
 	}
 	if len(rows) == 0 {
 		rows = []string{"#Data"}
@@ -232,6 +281,18 @@ func (t *Table) column(name string) (int, bool) {
 	return 0, false
 }
 
+// bareItem returns the index after a column name without brackets of its own
+// among the items of a specifier: XlsxWriter writes [@Units] as
+// [[#This Row],Units], which Excel reads.
+func bareItem(s string, i int) int {
+	for ; i < len(s) && s[i] != ',' && s[i] != ':' && s[i] != '['; i++ {
+		if s[i] == '\'' {
+			i++
+		}
+	}
+	return min(i, len(s))
+}
+
 // specItems splits "[#Data],[Units]" or "[Units]:[Price]" into its items,
 // unescaped.
 func specItems(s string) ([]string, error) {
@@ -243,12 +304,14 @@ func specItems(s string) ([]string, error) {
 			if end < 0 {
 				return nil, specError{}
 			}
-			out = append(out, unescapeColumn(s[i+1:end-1]))
+			out = append(out, UnescapeColumn(s[i+1:end-1]))
 			i = end
 		case ',', ':', ' ':
 			i++
 		default:
-			return nil, specError{}
+			end := bareItem(s, i)
+			out = append(out, UnescapeColumn(strings.TrimRight(s[i:end], " ")))
+			i = end
 		}
 	}
 	return out, nil

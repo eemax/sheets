@@ -1,0 +1,41 @@
+# An edit is made once, whichever editor ends up making it: a table whose
+# calculated column is an array formula needs the full one halfway.
+fixture review.xlsx
+cp review.xlsx t.xlsx
+exec sheets rows insert t.xlsx Arr!4
+stdout 'inserted 1 row before Arr!4 \(new: Arr!4\)'
+stdout 'C =MAX\(IF\(\$A\$2:\$A\$7=A\{r\}'
+exec sheets read t.xlsx Arr!A9:A11
+cmp stdout below
+cp review.xlsx t.xlsx
+exec sheets set t.xlsx Arr!A7 z Arr!B7 9
+stdout -count=1 'took in the row below it'
+stdout 'filled the calculated column'
+exec sheets read t.xlsx Arr!C7 --formulas
+stdout '=MAX\(IF\(\$A\$2:\$A\$7=A7,\$B\$2:\$B\$7\)\)'
+
+# A column added to a table or removed moves the cells beside it: totals that
+# read past the table's rows stay as they are written, as in Excel, and what
+# they come to now is stored and told.
+cp review.xlsx t.xlsx
+exec sheets set t.xlsx Side!H1 x
+exec sheets cols insert t.xlsx 'Side_T[New]'
+stdout '3 values moved'
+stdout '^moved: Side!B9 20 → 0, Side!B10 20 → 0, Side!B11 20 → 0$'
+exec sheets read t.xlsx Side!B9:B12 --formulas
+stdout 'SUM\(D1:D8\)'
+stdout 'SUM\(Side!D:D\)'
+stdout 'SUM\(E2:E5\)'
+exec sheets check t.xlsx
+stdout ' 0 differ'
+exec sheets cols delete t.xlsx 'Side_T[New]'
+stdout '3 values moved'
+exec sheets check t.xlsx
+stdout ' 0 differ'
+
+-- below --
+Arr!A9:A11
+	A
+9
+10	below
+11

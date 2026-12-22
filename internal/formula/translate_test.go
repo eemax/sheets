@@ -20,6 +20,8 @@ func TestExpandTables(t *testing.T) {
 	}{
 		{"SUM(Sales[Units])", 1, 9, "Summary", "SUM(Data!$B$2:$B$5)", true, false},
 		{"SUBTOTAL(109,[Units])", 6, 2, "Data", "SUBTOTAL(109,Data!$B$2:$B$5)", true, false},
+		{"[[#This Row],Units]*[[#This Row],Unit price]", 3, 4, "Data", "Data!$B$3*Data!$C$3", true, false}, // XlsxWriter's [@Units]
+		{"[[#This Row],Nope]", 3, 4, "Data", "", false, false},
 		{"[@Units]*[@[Unit price]]", 3, 4, "Data", "Data!$B$3*Data!$C$3", true, false},
 		{"Sales[[#This Row],[Units]]*2", 4, 4, "Data", "Data!$B$4*2", true, false},
 		{"SUM(Sales[[Units]:[Unit price]])", 1, 9, "Summary", "SUM(Data!$B$2:$C$5)", true, false},

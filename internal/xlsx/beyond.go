@@ -24,7 +24,7 @@ func (rs *resolver) beyond(sheet string, row, col int, d formula.Deps, depth int
 	}
 	for _, s := range d.Stretches {
 		arg := func(a formula.Arg) ([]formula.Ref, bool) {
-			return rs.ranges(sheet, row, col, formula.Deps{Refs: a.Refs, Names: a.Names}, depth+1)
+			return rs.ranges(sheet, row, col, formula.Deps{Refs: a.Refs, Names: a.Names, Scoped: a.Scoped}, depth+1)
 		}
 		like, ok1 := arg(s.Like)
 		read, ok2 := arg(s.Read)

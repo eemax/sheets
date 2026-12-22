@@ -151,6 +151,15 @@ naming a table that does not exist is refused.
   rows hold one formula filled down. Give only the input columns; a value
   you give for a formula column is kept. The output names the columns it
   filled.
+- New cells take the look of the rows above them, as in Excel: appended
+  rows, and cells typed (`set`, `write`) right below a table, or a plain
+  range whose last three rows (or four of five) look alike. Typed below a
+  plain range they get side borders at most, and a total its column's number
+  format alone. Where that is not as Excel does it, the output says so
+  (`unlike Excel: Data!C7 left empty, where typing fills down =B{r}*2`). A format your value carries gives
+  way to its column's of the same kind (`2026-07-01` where dates show
+  `dd/mm/yyyy`) and wins over another kind (`5%` among amounts). An Excel table takes in a row typed right below it,
+  and a header typed right of it.
 - `--clear` empties the sheet first.
 - In formulas, `{r}` stands for the row the value lands on. `=C{r}*D{r}`
   written to row 7 becomes `=C7*D7`. This is the notation `peek` prints,
@@ -168,6 +177,12 @@ naming a table that does not exist is refused.
       moved: Data!D2 6 → 0, Summary!A1 33 → 27, Summary!A2 0.5 → #DIV/0!
       new errors: Summary!A2 #DIV/0! (was 0.5)
       lint: error-value 0 → 1: Summary!A2: 1 cell shows #DIV/0!
+
+  A line before it says what look inserted rows and columns took, and from
+  where. New cells that look like their column are not named; `formats:`
+  lines name new cells whose number format is not their
+  column's, and new rows that look like the header, with the command that
+  gives them the data's look.
 
   It counts the cells the command wrote; the computed values it did not
   write whose results moved (the first five listed); formulas that show
@@ -296,7 +311,9 @@ naming a table that does not exist is refused.
   (`Sales`, `Sales_2`): `getRange`, `getHeaderRowRange`,
   `getRangeBetweenHeaderAndTotal`, `getColumns`, `getColumnByName`,
   `addRows` (at the end, as `write --append`: above the total row,
-  formula columns filled), `deleteRowsAt`, `getSort`.
+  formula columns filled), `deleteRowsAt`, `getSort`; on an Excel table
+  also `addColumn` and a column's `delete`. Names: `addNamedItem`,
+  `getNamedItem(s)`, a name's `setFormula` and `delete`.
 - Not there: creating Excel tables, charts, conditional formats and
   validation (use `chart add`, `cond`, `validate` after the script), and
   filtering rows by criteria. Positions count from 0, as in Office Scripts.
@@ -308,6 +325,8 @@ naming a table that does not exist is refused.
     sheets rows delete book.xlsx Sales!5:9
     sheets cols insert book.xlsx Sales!C
     sheets cols delete book.xlsx Sales!C:D
+    sheets cols insert book.xlsx 'Sales[Net]' '=[@Price]*(1-[@Discount])' --before Margin
+    sheets cols delete book.xlsx 'Sales[Net]'     # a column of an Excel table
     sheets sheet add book.xlsx Notes --after Sales
     sheets sheet rename book.xlsx Sales 'Sales 2026'
     sheets sheet copy book.xlsx Sales Backup
@@ -323,15 +342,33 @@ naming a table that does not exist is refused.
   cell of its range (`=$D2=1` over A2:F50). Deleting that first row keeps
   the formula reading each cell's own row, as Excel does.
 - Chart data ranges and Excel tables (Insert › Table) move with their
-  cells too. Deleting an Excel table's header row or all of its data rows,
-  and inserting or deleting columns inside it, are refused with the
-  reason. Deleting its totals row leaves a table without one.
+  cells too. Deleting an Excel table's header row or all of its data rows
+  is refused with the reason. Deleting its totals row leaves a table
+  without one.
+- Inserted rows take the look of the row above, inserted columns that of
+  the column left, as in Excel; so a row inserted just below a header
+  looks like the header, and the output says so, with the command that
+  gives it the data's look.
+- `cols insert` with `'Table[New column]'` adds a column to an Excel table
+  (at its end, or `--before` a column), its formula filled down and in
+  every row added later. Only the cells in the table's rows move, as in
+  Excel. It is refused, and nothing changed, where that would cut another
+  table, a merge, an array or a rule in two, or where the formula names a
+  column the table lacks. `Sales!C` moves the whole sheet's columns, and
+  the table takes the new one as `Column1`.
 - Renaming a sheet updates every reference to it, including in charts.
+- `sheet copy` does not copy the sheet's own names, and says which.
 - `sheet delete` refuses while formulas elsewhere still refer to the sheet,
   and lists them. `--force` deletes anyway; those references become #REF!.
+- `sheets name book.xlsx Rates!B2 Tax_Rate` names a cell or range, for
+  formulas to use (`=[@Price]*Tax_Rate`); a name that exists moves there.
+  `--rename Tax_Rate VAT` changes every formula, rule, chart and name that
+  uses it, but not text (`INDIRECT("Tax_Rate")`), which it lists.
+  `--delete VAT` refuses while it is used; `--force` leaves `#NAME?`.
+  `--list` shows all names; `--sheet Sales` is for a sheet's own.
 - Excel table column names follow their header cells, as Excel requires:
   changing a header renames the column, and an emptied header becomes
-  `Column3`. Formulas naming the old column (`Sales[Units]`, `[@Units]`)
+  `Column1`. Formulas naming the old column (`Sales[Units]`, `[@Units]`)
   are rewritten to the new name, as Excel does.
 - `write --clear` and `query --into` refuse a sheet holding an Excel
   table.
@@ -465,7 +502,13 @@ cells. Excel 365 comment threads are listed but cannot be changed.
     pasted elsewhere (openpyxl's `move_range`), with what Excel would have
     written. A defined name left as it was in the same way is flagged in
     `structure` (`name not rewritten`, with what Excel writes), and the
-    values it moved name it as their cause. Inputs compare exactly: a
+    values it moved name it as their cause. A column added to an Excel table
+    or removed from it (`table column added: Sales[Net] (Data!C1:C9)`) moves
+    the cells of the table's rows alone, so a total longer than the table or
+    over whole columns is right as it was, though it reads other cells now:
+    it is not flagged, and names the edit as its cause. Where nothing tells
+    whether it was the whole sheet column, the references the two rewrite
+    unlike are `unknown`, with what Excel would write. Inputs compare exactly: a
     barcode, an order number or an amount in the millions changed in its
     last digit is a change, in a CSV file too; computed results compare to
     Excel's 15 digits;
@@ -555,6 +598,9 @@ cells. Excel 365 comment threads are listed but cannot be changed.
     Excel table renamed (the same columns, on the same sheet) is followed,
     not lost: the formulas that read it by name, which Excel rewrites, are
     no changes (`structure` says `table renamed`);
+  - `formats` (in the text and `--json`; it sets no exit 1): new cells
+    whose number format is not their column's, a run at a time, and new
+    rows that look like the header;
   - `unknown`: values sheets cannot compare, with why (a function the
     calculator lacks, INDIRECT or OFFSET, another workbook's cells, a
     value from outside the workbook such as RTD, WEBSERVICE, STOCKHISTORY
@@ -821,7 +867,7 @@ the time. The copy is used only for exactly the same file contents.
 Writing values, inserting and deleting rows, and appending to a table
 rewrite only the sheets they change, so they stay quick on large files:
 about a second for one cell of a 200,000-row sheet (three the first time
-the file is read). Other edits (styling,
+the file is read). Other edits (styling, names,
 columns, sheets, copy, move, sort), and listing styling (`cond --list`,
 `style --show`, `view`), load the whole workbook, which takes several
 seconds at that size. Put a large file's styling into one `do` batch.

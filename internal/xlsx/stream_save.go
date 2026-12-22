@@ -2,12 +2,11 @@ package xlsx
 
 import (
 	"archive/zip"
-	"bufio"
 	"bytes"
 	"compress/flate"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/xml"
+	"errors"
 	"fmt"
 	"html"
 	"io"
@@ -43,6 +42,23 @@ func (s *StreamEditor) Save(dryRun bool) error {
 
 // Render works out the file as saved.
 func (s *StreamEditor) Render() ([]byte, error) {
+	out, err := s.render()
+	if errors.Is(err, errUpgrade) && s.ungrown != nil {
+		s.ungrown()
+	}
+	s.ungrown = nil
+	return out, err
+}
+
+func (s *StreamEditor) render() ([]byte, error) {
+	if !s.laysOut { // else the full editor takes over, and does it
+		if err := s.growAll(); err != nil {
+			return nil, err
+		}
+		s.qualifyWritten()
+	} else {
+		s.unfilled = nil
+	}
 	res, err := computeResults(s.calcState())
 	if err != nil {
 		return nil, err
@@ -185,7 +201,16 @@ func (s *StreamEditor) Render() ([]byte, error) {
 		}
 		if sheet, ok := partSheet[name]; ok {
 			k := strings.ToLower(sheet)
-			job := &sheetJob{sheet: sheet, edits: s.edits[k], styles: newStyle[k], results: s.res.results[k], expand: s.expand[k]}
+			job := &sheetJob{sheet: sheet, edits: s.edits[k], results: s.res.results[k], expand: s.expand[k]}
+			if nl := newStyle[k]; nl != nil {
+				job.styles, job.rows = nl.styles, nl.rows
+				if len(nl.cells) > 0 {
+					for pos, c := range s.edits[k] {
+						nl.cells[pos] = c
+					}
+					job.edits = nl.cells
+				}
+			}
 			if rewrite {
 				job.rewrite = func(f string) string { return s.rewrite(f, sheet) }
 			}
@@ -459,6 +484,13 @@ func (s *StreamEditor) rewriteNames(b []byte) []byte {
 				return append(append(append([]byte{}, g[1]...), xmlEscape(ref)...), g[4]...)
 			}
 		}
+		if strings.HasPrefix(name, recordPrefix) {
+			ref, open := s.moveRecord(text, g[1])
+			if ref == text && bytes.Equal(open, g[1]) {
+				return m
+			}
+			return append(append(append([]byte{}, open...), xmlEscape(ref)...), g[4]...)
+		}
 		if name == "_xlnm._FilterDatabase" {
 			// A filter goes with its header row, and so does its name.
 			if sheet, r, ok := parseAbsRef(text); ok && s.filterGone(sheet, r) {
@@ -467,52 +499,58 @@ func (s *StreamEditor) rewriteNames(b []byte) []byte {
 		}
 		out := text
 		for _, op := range s.ops {
-			if op.kind == 'x' {
-				if strings.HasPrefix(name, recordPrefix) {
-					out = formula.ExtendRangesIn(out, "", op.sheet, op.from, op.to, op.c1, op.c2)
-				}
-				continue
-			}
-			out = op.formula(out, "")
+			out = op.moved(out, "")
 		}
 		if strings.HasPrefix(name, "_xlnm.") && strings.Contains(out, "#REF!") && !strings.Contains(text, "#REF!") {
 			return nil // a print area or titles that lost their cells
 		}
-		open := g[1]
-		if strings.HasPrefix(name, recordPrefix) {
-			open = s.rewriteRecordRule(open, text)
-		}
-		if out == text && bytes.Equal(open, g[1]) {
+		if out == text {
 			return m
 		}
-		return append(append(append([]byte{}, open...), xmlEscape(out)...), g[4]...)
+		return append(append(append([]byte{}, g[1]...), xmlEscape(out)...), g[4]...)
 	})
 }
 
 var commentAttr = regexp.MustCompile(`(\scomment=")([^"]*)(")`)
 
-// rewriteRecordRule brings the formulas of a recorded conditional format
-// (in its name's comment) up to the rows as they are now, as relines does
-// for the full editor.
-func (s *StreamEditor) rewriteRecordRule(open []byte, ref string) []byte {
-	sheet, _, ok := parseAreas(ref)
-	if !ok {
-		return open
+// moveRecord brings a record of styling or of a conditional format (its
+// ranges, and its name's opening tag, whose comment holds the rule) up to
+// the rows as they are now, as relines and growRecords do for the full
+// editor.
+func (s *StreamEditor) moveRecord(ref string, open []byte) (string, []byte) {
+	rec := Record{}
+	if sheet, _, ok := parseAreas(ref); ok {
+		rec.Sheet = sheet
 	}
-	return commentAttr.ReplaceAllFunc(open, func(a []byte) []byte {
-		g := commentAttr.FindSubmatch(a)
-		ws, err := words.Texts(html.UnescapeString(string(g[2])))
-		if err != nil || len(ws) == 0 || ws[0] != "cond" {
-			return a
+	c := commentAttr.FindSubmatchIndex(open)
+	if c != nil {
+		if ws, err := words.Texts(html.UnescapeString(string(open[c[4]:c[5]]))); err == nil && len(ws) > 0 {
+			rec.Kind, rec.Args = ws[0], ws[1:]
 		}
-		args := condFormulas(ws[1:], func(f string) string {
-			for _, op := range s.ops {
-				f = op.formula(f, sheet)
+	}
+	was := Record{Kind: rec.Kind, Args: rec.Args}.Text()
+	for _, op := range s.ops {
+		if op.kind == 'x' {
+			ref = formula.ExtendRangesIn(ref, "", op.sheet, op.from, op.to, op.c1, op.c2)
+		} else {
+			before := ref
+			ref = op.moved(ref, "")
+			if rec.Kind == "cond" {
+				rec.Args = condFormulas(rec.Args, func(f string) string { return op.formula(f, rec.Sheet) })
 			}
-			return f
-		})
-		return []byte(string(g[1]) + attrEscape(Record{Kind: "cond", Args: args}.Text()) + string(g[3]))
-	})
+			if op.kind == 'i' && strings.EqualFold(op.sheet, rec.Sheet) {
+				ref, rec.Args = op.insert().record(rec, before, ref)
+			}
+			continue
+		}
+		if rec.Kind == "cond" {
+			rec.Args = condFormulas(rec.Args, func(f string) string { return op.formula(f, rec.Sheet) })
+		}
+	}
+	if now := (Record{Kind: rec.Kind, Args: rec.Args}).Text(); c != nil && now != was {
+		open = append(append(append([]byte{}, open[:c[4]]...), attrEscape(now)...), open[c[5]:]...)
+	}
+	return ref, open
 }
 
 var calcPrEl = regexp.MustCompile(`<calcPr\b[^>]*?(/>|>)`)
@@ -625,6 +663,7 @@ func tablePartNow(t tableSource, rewrites []func(string) string) ([]byte, bool) 
 	if !ok {
 		return nil, false
 	}
+	rewrites = rewrites[t.from:]
 	failed := false
 	data := refAttr.ReplaceAllFunc(t.xml, func(m []byte) []byte {
 		sub := refAttr.FindSubmatch(m)
@@ -645,6 +684,7 @@ func tablePartNow(t tableSource, rewrites []func(string) string) ([]byte, bool) 
 	if tn.totals == 0 && t.totals > 0 {
 		data = totalsAttr.ReplaceAll(data, nil)
 	}
+	data = tn.partFilter(tn.partFormulas(data))
 	if bytes.Equal(data, t.xml) {
 		return nil, false
 	}
@@ -767,103 +807,14 @@ func setStamp(b []byte, stamp, unsure string) []byte {
 	return bytes.Replace(b, []byte("/>"), []byte(">"+prop), 1) // <Properties .../>
 }
 
-// stylesOf reads the style of each of the given cells of a sheet (where
-// they are now) from the sheet as opened: the cell's own, else its row's,
-// else its column's.
-func (s *StreamEditor) stylesOf(sheet string, cells map[[2]int]bool) (map[[2]int]int, error) {
-	want := map[[2]int][2]int{} // as opened → now
-	rows := map[int]bool{}
-	for pos := range cells {
-		if r, ok := s.rowThen(sheet, pos[0]); ok {
-			want[[2]int{r, pos[1]}] = pos
-			rows[r] = true
-		}
-	}
-	out := map[[2]int]int{}
-	zf := s.p.files[strings.ToLower(s.parts[sheet])]
-	if zf == nil {
-		return out, nil
-	}
-	r, err := zf.Open()
-	if err != nil {
-		return nil, err
-	}
-	defer r.Close()
-	dec := xml.NewDecoder(bufio.NewReaderSize(r, 1<<20))
-	rowStyle := map[int]int{}
-	var cols [][3]int // min, max, style
-	row := 0
-	for {
-		tok, err := dec.RawToken()
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			return nil, err
-		}
-		se, ok := tok.(xml.StartElement)
-		if !ok {
-			continue
-		}
-		switch se.Name.Local {
-		case "col":
-			lo, _ := strconv.Atoi(attr(se, "min"))
-			hi, _ := strconv.Atoi(attr(se, "max"))
-			st, _ := strconv.Atoi(attr(se, "style"))
-			cols = append(cols, [3]int{lo, hi, st})
-		case "row":
-			if v := attr(se, "r"); v != "" {
-				row, _ = strconv.Atoi(v)
-			} else {
-				row++
-			}
-			if rows[row] && truthy(attr(se, "customFormat")) {
-				st, _ := strconv.Atoi(attr(se, "s"))
-				rowStyle[row] = st
-			}
-		case "c":
-			if !rows[row] {
-				continue
-			}
-			rr, cc, ok := grid.ParseCell(attr(se, "r"))
-			if !ok {
-				continue
-			}
-			if now, ok := want[[2]int{rr, cc}]; ok {
-				st, _ := strconv.Atoi(attr(se, "s"))
-				out[now] = st
-			}
-		}
-	}
-	for then, now := range want {
-		if _, ok := out[now]; ok {
-			continue
-		}
-		if st, ok := rowStyle[then[0]]; ok {
-			out[now] = st
-			continue
-		}
-		for _, c := range cols {
-			if then[1] >= c[0] && then[1] <= c[1] {
-				out[now] = c[2]
-			}
-		}
-	}
-	return out, nil
-}
-
 // cellFormats works out the format of each written cell that changes: the
 // number formats cells are given, then the recorded styling over written
 // cells that were empty, in the record's order. The style book is nil when
 // no format changes.
-func (s *StreamEditor) cellFormats(stylesPart, themePart string) (map[string]map[[2]int]string, *styleBook, error) {
+func (s *StreamEditor) cellFormats(stylesPart, themePart string) (map[string]*newLooks, *styleBook, error) {
 	recs, _, err := rawRecords(s.data)
 	if err != nil {
 		recs = nil
-	}
-	type styled struct {
-		look  Look
-		areas []grid.Range
 	}
 	looks := map[string][]styled{} // lower-cased sheet → recorded looks, where they are now
 	for _, rec := range recs {
@@ -883,30 +834,84 @@ func (s *StreamEditor) cellFormats(stylesPart, themePart string) (map[string]map
 		k := strings.ToLower(rec.Sheet)
 		looks[k] = append(looks[k], styled{l, areas})
 	}
-	out := map[string]map[[2]int]string{}
+	out := map[string]*newLooks{}
+	s.typed, s.own, s.looks, s.took = map[cellKey]int{}, map[cellKey]int{}, nil, nil
+	s.beyond, s.apart = map[cellKey]ApartKind{}, nil
 	var sb *styleBook
+	fail := func(err error) (map[string]*newLooks, *styleBook, error) {
+		if sb != nil {
+			sb.close()
+		}
+		return nil, nil, err
+	}
 	for _, sh := range s.wb.Sheets {
 		k := strings.ToLower(sh.Name)
-		edits := s.edits[k]
-		if len(edits) == 0 {
+		edits, specs := s.edits[k], s.specs[k]
+		if len(edits)+len(specs) == 0 {
 			continue
 		}
-		// Cells written that were empty, and cells given a number format.
+		// Cells written that were empty (recorded styling reaches them),
+		// and the rows as opened whose looks are asked for.
 		fresh := map[[2]int]bool{}
-		need := map[[2]int]bool{}
-		for pos, e := range edits {
-			if e.numFmt != "" {
-				need[pos] = true
+		want := map[int]bool{}
+		order := make([][2]int, 0, len(edits))
+		then := func(row int) int {
+			if r, ok := s.rowThen(sh.Name, row); ok {
+				return r
 			}
-			if e.v.IsEmpty() {
+			return 0
+		}
+		for pos, e := range edits {
+			order = append(order, pos)
+			r := then(pos[0])
+			if r > 0 {
+				want[r] = true
+			}
+			if !e.v.IsEmpty() {
+				was := grid.Cell{}
+				if r > 0 {
+					was = sh.Get(r, pos[1])
+				}
+				if was.IsEmpty() {
+					fresh[pos] = true
+				}
+			}
+			if !e.fresh || specs[pos[0]] != nil {
 				continue
 			}
-			was := grid.Cell{}
-			if r, ok := s.rowThen(sh.Name, pos[0]); ok {
-				was = sh.Get(r, pos[1])
+			for up := 1; up <= inheritRows; up++ {
+				r := then(pos[0] - up)
+				if r == 0 {
+					break
+				}
+				// As xfs.inheritLook goes up: past a cell left out, for a
+				// row appended.
+				if c := sh.Get(r, pos[1]); c.IsEmpty() && (!s.appended[k].Contains(pos[0], pos[1]) || rowKind(sh, r, grid.MaxCols) == rowEmptyKind) {
+					break
+				}
+				want[r] = true
 			}
-			if was.IsEmpty() {
-				fresh[pos] = true
+		}
+		sort.Slice(order, func(i, j int) bool { return edits[order[i]].seq < edits[order[j]].seq })
+		for _, sp := range specs {
+			for _, r := range append([]int{sp.src}, sp.with...) {
+				if r > 0 {
+					want[r] = true
+				}
+			}
+		}
+		inserted := newRows{sheet: sh.Name, rows: map[int]bool{}, last: s.usedNow(sh.Name).C2, header: headerOf(s.tablesNow(sh.Name)),
+			kind: func(row int) int { return rowKind(sh, then(row), grid.MaxCols) }}
+		for row, sp := range specs {
+			if sp.c2 == 0 {
+				inserted.rows[row] = true
+			}
+		}
+		for row := range inserted.rows {
+			for _, by := range []int{row - 1, row + 1} {
+				if r := then(by); r > 0 {
+					want[r] = true
+				}
 			}
 		}
 		used := s.usedNow(sh.Name)
@@ -918,7 +923,7 @@ func (s *StreamEditor) cellFormats(stylesPart, themePart string) (map[string]map
 				st.areas[i] = a
 				for pos := range fresh {
 					if a.Contains(pos[0], pos[1]) {
-						need[pos], reaches = true, true
+						reaches = true
 					}
 				}
 			}
@@ -926,7 +931,18 @@ func (s *StreamEditor) cellFormats(stylesPart, themePart string) (map[string]map
 				under = append(under, st)
 			}
 		}
-		if len(need) == 0 {
+		pl, err := s.readLooks(sh.Name, want)
+		if err != nil {
+			return fail(err)
+		}
+		if pl.plain(want) && len(under) == 0 && !formatted(edits) {
+			// Nothing to take, and nothing given.
+			for pos, e := range edits {
+				if e.fresh {
+					s.typed[cellKey{k, pos[0], pos[1]}] = -1
+				}
+			}
+			s.noteLooks(sh, edits, func(int, int) string { return "General" })
 			continue
 		}
 		if sb == nil {
@@ -942,22 +958,84 @@ func (s *StreamEditor) cellFormats(stylesPart, themePart string) (map[string]map
 				return nil, nil, err
 			}
 		}
-		cur, err := s.stylesOf(sh.Name, need)
-		if err != nil {
-			sb.close()
-			return nil, nil, err
+		x := sb.x
+		nl := &newLooks{styles: map[[2]int]string{}, cells: map[[2]int]*streamCell{}, rows: map[int]string{}}
+		out[k] = nl
+		cur, start := map[[2]int]int{}, map[[2]int]int{}
+		type settled struct {
+			cells map[int]int
+			attrs string
 		}
-		start := map[[2]int]int{}
-		for pos := range need {
-			start[pos] = cur[pos]
+		looked := map[*rowSpec]settled{}
+		for row, sp := range specs {
+			l, ok := looked[sp]
+			if !ok {
+				l.cells, l.attrs = x.specLook(pl, sp)
+				looked[sp] = l
+			}
+			if l.attrs != "" {
+				nl.rows[row] = l.attrs
+			}
+			r := then(row)
+			for c, id := range l.cells {
+				if was := sh.Get(r, c); r > 0 && !was.IsEmpty() {
+					continue
+				}
+				pos := [2]int{row, c}
+				if e := edits[pos]; e == nil {
+					nl.cells[pos] = &streamCell{}
+				}
+				cur[pos] = id
+				nl.styles[pos] = strconv.Itoa(id)
+			}
 		}
-		for pos, e := range edits {
-			if e.numFmt != "" {
-				if cur[pos], err = sb.numFmt(cur[pos], e.numFmt); err != nil {
-					sb.close()
-					return nil, nil, err
+		appended := s.appended[k]
+		var apart []Apart
+		for _, pos := range order {
+			e := edits[pos]
+			r := then(pos[0])
+			id, ok := cur[pos]
+			if !ok {
+				switch {
+				case specs[pos[0]] != nil && r == 0:
+					id = pl.col(pos[1])
+				default:
+					id = pl.at(r, pos[1])
 				}
 			}
+			start[pos] = id
+			if e.fresh {
+				took := -1
+				if s.own[cellKey{k, pos[0], pos[1]}] = id; x.isPlain(id) { // said so, under a column that has a look
+					s.own[cellKey{k, pos[0], pos[1]}] = 0
+				}
+				if specs[pos[0]] != nil {
+					if id != 0 && (ok || r == 0) { // else its own, as the file had it
+						took = id
+					}
+				} else if x.isPlain(id) {
+					if look, beyond := s.inherited(x, sh, pl, cur, pos, appended.Contains(pos[0], pos[1]), e.v.Formula != ""); look != 0 {
+						id, took = look, look
+						if beyond != "" {
+							s.beyond[cellKey{k, pos[0], pos[1]}] = beyond
+						}
+						if a, ok := x.lookApart(sh.Name, pos[0], pos[1], id, beyond, e.v.Formula, s.wb, s.openedAt(sh)); ok && !s.laysOut {
+							apart = append(apart, a)
+						}
+					}
+				}
+				s.typed[cellKey{k, pos[0], pos[1]}] = took
+			}
+			for _, f := range e.fmts {
+				if id, err = x.typed(id, f, sb.numFmt); err != nil {
+					return fail(err)
+				}
+			}
+			cur[pos] = id
+		}
+		as := map[[2]int]int{} // the looks before recorded styling is laid over
+		for _, a := range apart {
+			as[[2]int{a.Row, a.Col}] = cur[[2]int{a.Row, a.Col}]
 		}
 		for _, st := range under {
 			for _, a := range st.areas {
@@ -980,19 +1058,35 @@ func (s *StreamEditor) cellFormats(stylesPart, themePart string) (map[string]map
 					}
 					l := st.look
 					if cur[pos], err = sb.look(cur[pos], &l, edges); err != nil {
-						sb.close()
-						return nil, nil, err
+						return fail(err)
 					}
 				}
 			}
 		}
-		m := map[[2]int]string{}
-		for pos := range need {
-			if cur[pos] != start[pos] {
-				m[pos] = strconv.Itoa(cur[pos])
+		for _, a := range apart {
+			if pos := [2]int{a.Row, a.Col}; x.key(cur[pos]) == x.key(as[pos]) { // else styled otherwise
+				s.apart = append(s.apart, a)
 			}
 		}
-		out[k] = m
+		for pos := range edits {
+			if cur[pos] != start[pos] {
+				nl.styles[pos] = strconv.Itoa(cur[pos])
+			}
+		}
+		inserted.style = func(row, col int) int {
+			if id, ok := cur[[2]int{row, col}]; ok {
+				return id
+			}
+			if r := then(row); r > 0 {
+				return pl.at(r, col)
+			}
+			return pl.col(col)
+		}
+		heads := inserted.headed(x)
+		s.looks = append(s.looks, heads...)
+		s.took = append(s.took, inserted.took(heads, func(row int) bool { return strings.Contains(nl.rows[row], " ht=") })...)
+		s.noteLooks(sh, edits, func(row, col int) string { return x.code(cur[[2]int{row, col}]) })
+		sb.changed = sb.changed || x.changed
 	}
 	return out, sb, nil
 }

@@ -1,6 +1,7 @@
 #!/bin/bash
 # scripts/fuzz-mutants.sh OUT [--only NAME]: checks the fuzzer finds each of
-# wave 1's bugs, put back into sheets (internal/fuzz/mutants/NAME.patch).
+# wave 1's bugs, put back into sheets, and three made up on looks, tables and
+# names (internal/fuzz/mutants/NAME.patch).
 #
 # It copies the working tree as it is (tracked and untracked files, ignored
 # ones left out: uncommitted work included; never HEAD, a branch or a
@@ -20,6 +21,12 @@
 # network for openpyxl and XlsxWriter), each mutant runs the default mode on
 # the committed pool instead (seed 1, at most 2,000 edits, with the same stop
 # and the same base), and the logs say so.
+#
+# A patch whose text starts with "Run: structure" is one only the edits of
+# Excel tables and names find: it runs the default mode's structure sequences
+# (SHEETS_FUZZ_PART=structure, seed 1 or the one it names, "Run: structure, seed 3",
+# 400 edits, the committed pool), with the
+# same stop and the same base.
 #
 #   SHEETS_FUZZ_MUTANT_SEED   the seed (default 7)
 #   SHEETS_FUZZ_MUTANT_TIME   the cap (default 4m)
@@ -100,7 +107,14 @@ for patch in "$mutants"/*.patch; do
     missed=$((missed + 1))
     continue
   fi
-  if [ $mode = long ]; then
+  part="" structure_seed=1
+  case "$(head -1 "$patch")" in
+    "Run: structure") part=structure ;;
+    "Run: structure, seed "*) part=structure structure_seed=$(head -1 "$patch" | tr -dc 0-9) ;;
+  esac
+  if [ -n "$part" ]; then
+    echo "run: SHEETS_FUZZ_PART=structure SHEETS_FUZZ_SEED=$structure_seed SHEETS_FUZZ_UNTIL=new SHEETS_FUZZ_BASE=BASE go test ./internal/fuzz -run 'TestFuzz\$' -count=1 -v" >> "$log"
+  elif [ $mode = long ]; then
     echo "run: SHEETS_FUZZ=long SHEETS_FUZZ_SEED=$seed SHEETS_FUZZ_TIME=$cap SHEETS_FUZZ_UNTIL=new SHEETS_FUZZ_BASE=BASE go test ./internal/fuzz -run 'TestFuzz\$' -count=1 -v" >> "$log"
   else
     echo "run: SHEETS_FUZZ_UNTIL=new SHEETS_FUZZ_BASE=BASE go test ./internal/fuzz -run 'TestFuzz\$' -count=1 -v (default mode: uv could not make pools)" >> "$log"
@@ -109,7 +123,10 @@ for patch in "$mutants"/*.patch; do
   echo >> "$log"
   start=$(date +%s)
   set +e
-  if [ $mode = long ]; then
+  if [ -n "$part" ]; then
+    (cd "$dir" && SHEETS_FUZZ_PART=structure SHEETS_FUZZ_SEED=$structure_seed SHEETS_FUZZ_UNTIL=new SHEETS_FUZZ_BASE="$base" \
+      go test ./internal/fuzz -run 'TestFuzz$' -count=1 -v -timeout 20m) >> "$log" 2>&1
+  elif [ $mode = long ]; then
     (cd "$dir" && SHEETS_FUZZ=long SHEETS_FUZZ_SEED=$seed SHEETS_FUZZ_TIME=$cap SHEETS_FUZZ_UNTIL=new SHEETS_FUZZ_BASE="$base" \
       go test ./internal/fuzz -run 'TestFuzz$' -count=1 -v -timeout 20m) >> "$log" 2>&1
   else

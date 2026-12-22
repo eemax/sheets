@@ -61,6 +61,16 @@ type Edit struct {
 	Stdin string
 }
 
+// verb is the class of an edit that types cells, whatever class it was made
+// for: rows typed below a table are a set or a write (structure.go).
+func (e Edit) verb() string {
+	switch e.Class {
+	case "table-type", "append", "range-type":
+		return e.Args[0]
+	}
+	return e.Class
+}
+
 // String renders the edit as a shell command on book.xlsx.
 func (e Edit) String() string {
 	args := make([]string, len(e.Args))
@@ -149,6 +159,9 @@ func (f Finding) Report() string {
 	} else {
 		fmt.Fprintf(&b, "  workbook: %s of the pool `%s` makes in DIR/pool (copy it to book.xlsx)\n", f.Workbook, GenerateCommand(f.Pool, "DIR"))
 	}
+	if structural(f.Seed) {
+		fmt.Fprintf(&b, "  styled first by the fuzzer (dress, seed %d): the replay with SHEETS_FUZZ_BOOK=book.xlsx writes it\n", f.Seed)
+	}
 	for i, e := range f.Edits {
 		fmt.Fprintf(&b, "  %d. %s\n", i+1, strings.ReplaceAll(e.String(), "\n", "\n     "))
 	}
@@ -189,8 +202,11 @@ type Options struct {
 	Edits int           // stop after this many edits
 	Time  time.Duration // stop once this much time has passed (0: no cap)...
 	Min   int           // ...and at least this many edits are made
-	Steps int           // the most edits in a sequence (default 12)
-	Dir   string        // scratch directory
+	// From is the index of the run's first sequence (StructureFrom: the
+	// structure sequences alone, structure.go).
+	From  int
+	Steps int    // the most edits in a sequence (default 12)
+	Dir   string // scratch directory
 	// Pools gives the pool sequence i starts from (long mode: a fresh one for
 	// each round of sequences); nil: the pool Run is given, for every one.
 	Pools func(i int) (Pool, error)
@@ -270,7 +286,7 @@ func SequenceSeed(run uint64, i int) uint64 { return run*100000 + uint64(i) }
 func Run(pool []Workbook, o Options) (*Result, error) {
 	start := time.Now()
 	r := &Result{Saved: map[string]int{}, Taken: map[string]int{}, Streamed: map[string]int{}, Made: map[string]int{}, Escaped: map[string]int{}}
-	for i := 0; r.Edits < o.Edits; i++ {
+	for i := o.From; r.Edits < o.Edits; i++ {
 		if o.Time > 0 && r.Edits >= o.Min && time.Since(start) > o.Time {
 			r.Capped = true
 			break
@@ -345,7 +361,16 @@ func Replay(pool []Workbook, seed uint64, dir string, steps int, log func(string
 // made no finding.
 func sequence(pool []Workbook, seed uint64, dir string, steps, budget int, log func(string), res *Result, sample func(workbook string, data []byte)) (f *Finding, made, applied int, err error) {
 	rng := rand.New(rand.NewPCG(seed, seed^seedMix))
-	wb := pool[rng.IntN(len(pool))]
+	var wb Workbook
+	makes := makeEdit
+	if structural(seed) {
+		if wb, err = structureStart(pool, rng, seed); err != nil {
+			return nil, 0, 0, fmt.Errorf("styling %s: %w", wb.Name, err)
+		}
+		makes = generateStructure
+	} else {
+		wb = pool[rng.IntN(len(pool))]
+	}
 	n := 1 + rng.IntN(steps)
 	if n > budget {
 		n = budget
@@ -354,6 +379,9 @@ func sequence(pool []Workbook, seed uint64, dir string, steps, budget int, log f
 		}
 	}
 	s, err := newSession(dir, wb.Data)
+	if err == nil {
+		s.structural = structural(seed)
+	}
 	if err != nil {
 		return nil, 0, 0, err
 	}
@@ -362,7 +390,7 @@ func sequence(pool []Workbook, seed uint64, dir string, steps, budget int, log f
 	var edits []Edit
 	var taken []bool
 	for i := 0; i < n; i++ {
-		e, v, err := s.generate(rng)
+		e, v, err := s.generate(rng, makes)
 		if err != nil {
 			return nil, made, applied, err
 		}
@@ -406,6 +434,15 @@ func sequence(pool []Workbook, seed uint64, dir string, steps, budget int, log f
 	return nil, made, applied, nil
 }
 
+// Start is the workbook a sequence starts from.
+func Start(pool []Workbook, seed uint64) (Workbook, error) {
+	rng := rand.New(rand.NewPCG(seed, seed^seedMix))
+	if structural(seed) {
+		return structureStart(pool, rng, seed)
+	}
+	return pool[rng.IntN(len(pool))], nil
+}
+
 // Shrink removes the edits a finding does not need, one at a time, keeping
 // each removal after which the last edit still breaks the same invariant.
 //
@@ -421,12 +458,21 @@ func Shrink(pool []Workbook, f Finding, dir string) (Finding, error) {
 			wb = w.Data
 		}
 	}
+	if structural(f.Seed) {
+		data, err := undressed(pool, f.Workbook)
+		if err != nil {
+			return f, err
+		}
+		if wb, err = dress(data, f.Seed); err != nil {
+			return f, err
+		}
+	}
 	if wb == nil {
 		return f, fmt.Errorf("workbook %s not in the pool", f.Workbook)
 	}
 	edits := f.Edits
 	same := func(try []Edit) (bool, error) {
-		g, err := replayEdits(wb, try, dir)
+		g, err := replayEdits(wb, try, dir, structural(f.Seed))
 		if err != nil {
 			return false, err
 		}
@@ -504,12 +550,13 @@ type broke struct {
 
 // replayEdits makes the given edits on a workbook and returns the first
 // invariant broken.
-func replayEdits(wb []byte, edits []Edit, dir string) (*broke, error) {
+func replayEdits(wb []byte, edits []Edit, dir string, structural bool) (*broke, error) {
 	s, err := newSession(dir, wb)
 	if err != nil {
 		return nil, err
 	}
 	defer s.close()
+	s.structural = structural
 	var taken []bool
 	for i, e := range edits {
 		out, err := s.step(e, i)
@@ -536,7 +583,16 @@ type session struct {
 	// copy (file objects), read from objsFor: the next edit's before.
 	objs    *fileObjects
 	objsFor []byte
-	res     *Result // counts the stored forms saved and the edits repeated, when not nil
+	// styles are the streaming copy's (looks.go), read from stylesFor.
+	styles    map[string]*sheetLook
+	stylesFor []byte
+	// structural: the sequence is one of structure.go. off are the results the
+	// streaming copy stores that are not what its formulas come to, read from
+	// offFor.
+	structural bool
+	off        map[string]bool
+	offFor     []byte
+	res        *Result // counts the stored forms saved and the edits repeated, when not nil
 }
 
 func newSession(dir string, data []byte) (*session, error) {
@@ -571,7 +627,7 @@ var (
 // the reader on the file it reads, is returned as a violation of the
 // invariant panic: the workbook the last edit saved cannot be edited, and the
 // finding is that edit's (see sequence).
-func (s *session) generate(rng *rand.Rand) (e Edit, v *violation, err error) {
+func (s *session) generate(rng *rand.Rand, makes func(*rand.Rand, *grid.Workbook) Edit) (e Edit, v *violation, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			v = &violation{"panic", fmt.Sprintf("making the next edit, on the workbook as the last edit saved it: %v\n%s", p, debug.Stack())}
@@ -586,7 +642,7 @@ func (s *session) generate(rng *rand.Rand) (e Edit, v *violation, err error) {
 			return Edit{}, nil, fmt.Errorf("the workbook does not read: %w", err)
 		}
 	}
-	return makeEdit(rng, s.cur), nil, nil
+	return makes(rng, s.cur), nil, nil
 }
 
 type violation struct{ invariant, detail string }
@@ -729,8 +785,10 @@ func (s *session) stepNow(e Edit, i int) (outcome, error) {
 			return o, nil
 		}
 	}
+	var formulas [2][]formulaCell
 	for k, ed := range editors {
 		vs, cells := inspect(after[k])
+		formulas[k] = cells
 		if len(vs) == 0 {
 			vs = checkOpens(after[k])
 		}
@@ -751,6 +809,10 @@ func (s *session) stepNow(e Edit, i int) (outcome, error) {
 		// Where the formulas went: the model of kinds, followed through the edit.
 		m := newModel(prev)
 		m.r = newReach(prev)
+		was, styled := s.looksBefore(before[0])
+		if styled {
+			m.looks, m.r.styled = newLooks(was), true
+		}
 		m.apply(e)
 		if msg := m.check(wb); msg != "" {
 			o.broken = append(o.broken, violation{"kinds", msg})
@@ -763,6 +825,20 @@ func (s *session) stepNow(e Edit, i int) (outcome, error) {
 			o.broken = append(o.broken, violation{"reach", msg})
 		} else if msg := s.editorsFile(wb, after); msg != "" {
 			o.broken = append(o.broken, violation{"editors", msg})
+		} else if inv, msg := s.checkLooks(m, wb, after, styled); msg != "" {
+			o.broken = append(o.broken, violation{inv, msg})
+		}
+	}
+	for k, ed := range editors {
+		if len(o.broken) == 0 {
+			if msg := checkTableParts(after[k], formulas[k]); msg != "" {
+				o.broken = append(o.broken, violation{"table", ed.name + " editor: " + msg})
+			}
+		}
+	}
+	if s.structural && len(o.broken) == 0 {
+		if msg := s.stale(before[0], after[0]); msg != "" {
+			o.broken = append(o.broken, violation{"stale", msg})
 		}
 	}
 	s.cur = wb
@@ -776,6 +852,42 @@ func (s *session) stepNow(e Edit, i int) (outcome, error) {
 		}
 	}
 	return o, nil
+}
+
+// stale is the first result the streaming copy stores after an edit that is not
+// what its formula comes to on the cells as they are, and was before: what an
+// edit did not compute again. Both editors store the same one (the editors
+// invariant), and a cell that did not change is no change out of its reach: no
+// other invariant sees it. sheets works every formula out from the file alone
+// (sheets check), with nothing of the edit.
+func (s *session) stale(before, after []byte) string {
+	if !fileChecks {
+		return ""
+	}
+	differ := func(data []byte) (map[string]bool, string) {
+		out, first := map[string]bool{}, ""
+		res, err := xlsx.CheckResults("book.xlsx", data, xlsx.CheckOptions{})
+		if err != nil {
+			return out, ""
+		}
+		for _, d := range res.Differ {
+			if strings.HasPrefix(d.Excel.Text, "#") && d.Excel.Kind == grid.Error && marker(d.Formula) == Dynamic {
+				continue // #SPILL!, which the calculator has not
+			}
+			key := masked(d.Formula) + " " + value(d.Excel) + " " + value(d.Calc)
+			if first == "" && !s.off[key] {
+				first = fmt.Sprintf("%s!%s: it stores %s for =%s, which comes to %s", d.Sheet, grid.CellName(d.Row, d.Col), value(d.Excel), d.Formula, value(d.Calc))
+			}
+			out[key] = true
+		}
+		return out, first
+	}
+	if s.off == nil || !bytes.Equal(s.offFor, before) {
+		s.off, _ = differ(before)
+	}
+	off, first := differ(after)
+	s.off, s.offFor = off, after
+	return first
 }
 
 // fileChecks says whether the objects the reader gives no cells for
@@ -806,6 +918,50 @@ func (s *session) reachedFile(m *model, prev, wb *grid.Workbook, before, after [
 	}
 	s.objs, s.objsFor = a, after
 	return m.reachedFile(wb, b, a) // "" when the model cannot read the edit
+}
+
+// looksBefore are the styles of the streaming copy before an edit; false when
+// they are not read (fileChecks).
+func (s *session) looksBefore(data []byte) (map[string]*sheetLook, bool) {
+	if !fileChecks {
+		return nil, false
+	}
+	if s.styles == nil || !bytes.Equal(s.stylesFor, data) {
+		var err error
+		if s.styles, err = readLooks(data); err != nil {
+			return nil, false
+		}
+		s.stylesFor = data
+	}
+	return s.styles, true
+}
+
+// checkLooks holds the two editors' styles against each other, for every edit,
+// and then against the model's (looks.go).
+func (s *session) checkLooks(m *model, wb *grid.Workbook, after [2][]byte, styled bool) (invariant, detail string) {
+	if !styled {
+		return "", ""
+	}
+	a, err := readLooks(after[0])
+	if err != nil {
+		return "looks", "the streaming editor's file: " + err.Error()
+	}
+	b, err := readLooks(after[1])
+	if err != nil {
+		return "looks", "the full editor's file: " + err.Error()
+	}
+	s.styles, s.stylesFor = a, after[0]
+	names := map[string]string{}
+	for _, sh := range wb.Sheets {
+		names[strings.ToLower(sh.Name)] = sh.Name
+	}
+	if d := compareLooks(a, b, func(k string) string { return names[k] }); d != "" {
+		return "editors", d
+	}
+	if m.why != "" {
+		return "", ""
+	}
+	return "looks", m.looks.check(a, names)
 }
 
 // editorsFile compares the validations, conditional formats and looks of the
@@ -843,7 +999,7 @@ func (s *session) editorsFile(wb *grid.Workbook, after [2][]byte) string {
 // not what the editor reported (that is the count in README.md): a set or
 // rows edit inside a do batch or a script is not counted.
 func streamed(e Edit, wb *grid.Workbook) bool {
-	switch e.Class {
+	switch e.verb() {
 	case "set", "write":
 		if strings.Contains(e.Stdin, `N("d")`) {
 			return false
@@ -853,13 +1009,13 @@ func streamed(e Edit, wb *grid.Workbook) bool {
 				return false
 			}
 			// A cell to write: a sheet that is new needs the full editor.
-			if e.Class == "write" && i == 0 || e.Class == "set" && i%2 == 0 {
+			if e.verb() == "write" && i == 0 || e.verb() == "set" && i%2 == 0 {
 				p, err := grid.ParseRef(a, func(n string) bool { return wb.Sheet(n) != nil })
 				if err != nil || p.Sheet != "" && wb.Sheet(p.Sheet) == nil {
 					return false
 				}
 			}
-			if e.Class == "write" {
+			if e.verb() == "write" {
 				break
 			}
 		}

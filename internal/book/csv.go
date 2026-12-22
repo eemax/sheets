@@ -94,6 +94,12 @@ func (c *csvEditor) CopySheet(from, to string) ([]string, error) {
 func (c *csvEditor) MoveSheet(name, before, after string, first, last bool) error {
 	return errCSV(c.path, "more sheets")
 }
+func (c *csvEditor) AddTableColumn(table, name, before, formula string) (TableColumn, error) {
+	return TableColumn{}, errCSV(c.path, "Excel tables")
+}
+func (c *csvEditor) DeleteTableColumn(table, name string) (TableColumn, error) {
+	return TableColumn{}, errCSV(c.path, "Excel tables")
+}
 func (c *csvEditor) SetVisible(name string, visible bool) error {
 	return errCSV(c.path, "hidden sheets")
 }
@@ -114,6 +120,19 @@ func (c *csvEditor) SetNote(sheet string, row, col int, text, author string) err
 }
 func (c *csvEditor) SetLink(sheet string, row, col int, l *grid.Link, text string) error {
 	return errCSV(c.path, "hyperlinks")
+}
+
+func (c *csvEditor) SetName(name, sheet, ref, comment string) (NameChange, error) {
+	return NameChange{}, errCSV(c.path, "names")
+}
+func (c *csvEditor) RenameName(name, sheet, to string) (NameChange, error) {
+	return NameChange{}, errCSV(c.path, "names")
+}
+func (c *csvEditor) DeleteName(name, sheet string) (NameChange, error) {
+	return NameChange{}, errCSV(c.path, "names")
+}
+func (c *csvEditor) NameUses(name, sheet string) ([]NameUse, error) {
+	return nil, errCSV(c.path, "names")
 }
 
 // Save writes the sheet's values in the file's dialect. A formula is

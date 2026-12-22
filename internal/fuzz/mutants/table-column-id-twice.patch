@@ -1,0 +1,16 @@
+Run: structure
+A column added to an Excel table takes the id of the last one, not the next
+that is free: Excel repairs the file. Every value and formula is right, so
+only the parts say it (the table invariant).
+
+--- a/internal/xlsx/tablecols.go
++++ b/internal/xlsx/tablecols.go
+@@ -770,7 +770,7 @@ func (e *Editor) rebase(i, at, n int, name string) error {
+ 		}
+ 		var add string
+ 		for k := 0; k < n; k++ {
+-			add += fmt.Sprintf(`<tableColumn id="%d" name="%s"/>`, id+k+1, attrEscape(encodeColumnName(name)))
++			add += fmt.Sprintf(`<tableColumn id="%d" name="%s"/>`, id+k, attrEscape(encodeColumnName(name)))
+ 		}
+ 		pos := els[len(els)-1][1]
+ 		if at < len(els) {

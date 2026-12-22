@@ -23,6 +23,7 @@ Wave 2 is revised (2026-11-18, from the review of sheets in
 | WP-02 | C: does `check --fix` beat a one-line prefix hint? (cheap) | 2 (C) | done |
 | WP-03 + WP-09 | D: the change report (merged): `check --against`, the short form after each edit, a Markdown receipt | 2 (D) | done |
 | WP-17 | E: the fuzzer | 2 (E) | done |
+| WP-19 | Edits leave the workbook as Excel would: new rows, columns and cells take their neighbours' look; `sheets name`; columns of an Excel table added and removed | — | done |
 | Gate | After B and C: Max reviews their verdicts (below) | 2 | waiting on Max |
 | WP-05 | `explain` and `trace` | after the gate | planned |
 | WP-04 | Expectations the workbook carries | after the gate | planned |
@@ -60,13 +61,12 @@ labelled `repo:sheets`):
 - **The fuzzer's known bugs.** Its last long run (seed 2721491, 20
   minutes, [internal/fuzz/README.md](../internal/fuzz/README.md)) made
   874 findings in 55,712 edits, **156.9 per 10,000, 0 new**, all from
-  bugs `internal/fuzz/known.txt` named then, 14 of them. Six are fixed
+  bugs `internal/fuzz/known.txt` named then, 14 of them. Ten are fixed
   since (2026-12-22): `escape`, `sort-editors`, `map-order`,
-  `table-header-control`, `stream-note-prefix` and `sheet-copy-note`; then
-  `spill-overwrites` and `spill-into-merge`, with "Excel opens everything
-  sheets saves". **Five are left to fix:** `script-legacy-dynamic`,
-  `insert-turns-dynamic`, `table-header-renamed`,
-  `full-keeps-array-metadata` and `intersection-kept`. The sixth it still
+  `table-header-control`, `stream-note-prefix`, `sheet-copy-note`,
+  `spill-overwrites`, `spill-into-merge`, `table-header-renamed` and
+  `intersection-kept`. **Three are left to fix:** `script-legacy-dynamic`,
+  `insert-turns-dynamic` and `full-keeps-array-metadata`. The fourth it still
   names, `replace-loses-kind`, is no bug: Excel does the same, so its line is to
   be dropped.
 - **`check --against`, report-regress f3.1 to f3.5:** the cases where
@@ -89,8 +89,8 @@ packages, in this order:
 
 1. **Excel opens everything sheets saves:** done (2026-12-22). A guard on every
    save holds it, and `check` finds what Excel refuses in others' files.
-2. **Edits as Excel makes them:** the 5 left of the fuzzer's 14 bugs, each with
-   Excel's result recorded (8 are fixed; `replace-loses-kind` is no bug).
+2. **Edits as Excel makes them:** the 3 left of the fuzzer's 14 bugs, each with
+   Excel's result recorded (10 are fixed; `replace-loses-kind` is no bug).
 3. **The engine's formulas:** done 2026-12-22. Two causes stay, on purpose; the
    corpus has no formula wrong and 394 unknown, of 1,097.
 
@@ -461,6 +461,52 @@ needs it to stay true.
   - it runs in `portal check full` and keeps it under 135 s on the
     MacBook (101 s today);
   - findings go to the portal repo as issues labelled `repo:sheets`.
+
+### WP-19 Edits as Excel leaves them
+
+- **Goal:** a workbook edited by sheets looks and works as if edited in
+  Excel, new rows included.
+- **The rules** are in `internal/xlsx/looks.go`, `grow.go` and
+  `tablecols.go`. Both editors use the same ones.
+- **What Excel does is recorded,** through Graph: `scripts/edits_oracle.py`
+  makes the books, has Excel edit them and stores its answers in
+  `internal/xlsx/testdata/edits/`. `TestEditsAsExcel` compares both
+  editors with them; where sheets differs on purpose, `oracleApart` says
+  why. Rows inserted below a header were confirmed on desktop Excel
+  (`~/sheets-evals/excel/desktop-edits/`).
+- **Typing below a plain range** ("Extend data range formats and
+  formulas") no program can trigger, so Max typed it by hand in desktop
+  Excel 16.118 on 2026-12-22 (same folder, README part c):
+
+  | Rows above with the look | A value typed takes |
+  |---|---|
+  | 2 | nothing |
+  | the last 3, or 4 of the last 5 | number format, font and fill; no borders |
+  | all 5, all 8 | the same, with the left and right borders; never top or bottom |
+  | 3 of the last 5, alternating | nothing |
+  | all, but a formula typed | the number format of the cell it reads |
+
+  The workbooks are fixtures (`testdata/edits/desktop`,
+  `TestTypedAsDesktopExcel`). Not measured, so given the quieter outcome:
+  four rows in a row (no borders). sheets departs on purpose in these, and
+  the report names each (`unlike Excel: ...`, in `--json` `unlike_excel`):
+
+  - a row added with `--append` is of the table: fewer than three rows do,
+    and it takes all their borders, so that the table stays whole;
+  - `set` and `write` leave a plain range's formula column empty, which
+    Excel fills down with five rows: a command writes what it was given
+    (`--append` fills it, and says so);
+  - rows whose looks differ but not their number format (banded by hand)
+    give that format: a plain 0.5 among percentages misleads;
+  - a formula typed takes its column's number format, not that of the cell
+    it reads, and under formulas their whole look, as a row filled down has.
+- **References to a table's columns, whole,** when it gets a row at its top
+  or end (book `calc`): formulas, charts and conditional formats grow; names
+  and validations do not.
+- **The fuzzer** covers it: looks of new rows, names, table columns.
+- **On real workbooks:** `scripts/compare-builds.py OLD NEW FOLDER` makes the
+  same edits with two builds, and with both editors, and lists where they
+  differ. Run it on `~/sheets-evals/data/ssb` after a change to an edit.
 
 ### WP-11 An Excel oracle (done, 2026-12-22)
 

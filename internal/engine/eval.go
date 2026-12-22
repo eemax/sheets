@@ -468,6 +468,9 @@ func (c *ctx) name(n *node) Value {
 	// It is an array formula, wherever it is read: with Twice for A1:A8*2,
 	// =SUM(Twice) adds all eight, and =Twice is the first.
 	d.arr = true
+	if n.sheet != "" {
+		d.sheet = n.sheet // its own words are read on the sheet it was looked up on
+	}
 	return d.eval(p)
 }
 

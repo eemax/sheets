@@ -59,7 +59,13 @@
     pasted elsewhere (openpyxl's `move_range`), with what Excel would have
     written. A defined name left as it was in the same way is flagged in
     `structure` (`name not rewritten`, with what Excel writes), and the
-    values it moved name it as their cause. Inputs compare exactly: a
+    values it moved name it as their cause. A column added to an Excel table
+    or removed from it (`table column added: Sales[Net] (Data!C1:C9)`) moves
+    the cells of the table's rows alone, so a total longer than the table or
+    over whole columns is right as it was, though it reads other cells now:
+    it is not flagged, and names the edit as its cause. Where nothing tells
+    whether it was the whole sheet column, the references the two rewrite
+    unlike are `unknown`, with what Excel would write. Inputs compare exactly: a
     barcode, an order number or an amount in the millions changed in its
     last digit is a change, in a CSV file too; computed results compare to
     Excel's 15 digits;
@@ -149,6 +155,9 @@
     Excel table renamed (the same columns, on the same sheet) is followed,
     not lost: the formulas that read it by name, which Excel rewrites, are
     no changes (`structure` says `table renamed`);
+  - `formats` (in the text and `--json`; it sets no exit 1): new cells
+    whose number format is not their column's, a run at a time, and new
+    rows that look like the header;
   - `unknown`: values sheets cannot compare, with why (a function the
     calculator lacks, INDIRECT or OFFSET, another workbook's cells, a
     value from outside the workbook such as RTD, WEBSERVICE, STOCKHISTORY
