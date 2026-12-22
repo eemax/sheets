@@ -1,0 +1,366 @@
+package xlsx
+
+import (
+	"bytes"
+	"cmp"
+	"fmt"
+	"reflect"
+	"slices"
+	"strings"
+
+	"github.com/eemax/sheets/internal/formula"
+	"github.com/eemax/sheets/internal/grid"
+	"github.com/xuri/excelize/v2"
+)
+
+// Conditional formats go with the cells they are on when those are copied or
+// moved, whoever made them, as Excel's do (asked with copies:
+// testdata/excel-edits/cases/cond-copy*). The cells pasted over leave the
+// rules that were on them, a rule reading the same after the copy takes the
+// new cells in (bars, a fixed limit), and one that reads other cells there
+// stands beside the old one, written for its first cell.
+
+// condCarry is one copy or move of cells, for the conditional formats.
+type condCarry struct {
+	from, to string
+	src      grid.Range
+	dst      []grid.Range
+	cut      bool
+	// fix is what a formula of the source, already as its first copied cell
+	// reads it, says at the first place.
+	fix func(f string) string
+}
+
+// carryConds takes a sheet's conditional formats along. was is the source
+// sheet's as it was before anything of it moved. Those sheets cond recorded
+// and lying whole in the source are left to placeRecords, fmt's banding to
+// fmt.
+func (e *Editor) carryConds(was *condSection, c condCarry) error {
+	same := strings.EqualFold(c.from, c.to)
+	recorded := map[string]bool{}
+	for _, rec := range e.Records() {
+		if rec.Kind == "cond" && strings.EqualFold(rec.Sheet, c.from) {
+			recorded[strings.ToLower(rec.Range().String())] = true
+		}
+	}
+	isRecorded := func(sq string) bool {
+		rs := sqrefRanges(sq)
+		return len(rs) == 1 && recorded[strings.ToLower(rs[0].String())]
+	}
+	leftAlone := func(el []byte, sq string) bool { return bandRule.Match(el) || isRecorded(sq) }
+
+	// What each rule of the source puts down, before the cells it lands on
+	// leave the rules there.
+	type put struct {
+		el    []byte
+		cells []grid.Range
+		ext   bool
+	}
+	var puts []put
+	if was != nil {
+		for i, list := range [][][]byte{was.blocks, was.ext} {
+			for _, el := range list {
+				sq := condSqref(el)
+				rs := sqrefRanges(sq)
+				if len(rs) == 0 || leftAlone(el, sq) {
+					continue
+				}
+				var taken []grid.Range
+				for _, r := range rs {
+					if x := r.Intersect(c.src); !x.Empty() {
+						taken = append(taken, x)
+					}
+				}
+				if len(taken) == 0 {
+					continue
+				}
+				var cells []grid.Range
+				for _, d := range c.dst {
+					for _, x := range taken {
+						cells = append(cells, grid.Range{R1: x.R1 + d.R1 - c.src.R1, C1: x.C1 + d.C1 - c.src.C1, R2: x.R2 + d.R1 - c.src.R1, C2: x.C2 + d.C1 - c.src.C1})
+					}
+				}
+				// The first of the cells put down is the first taken.
+				q, at := topLeft(taken), topLeft(rs)
+				el = ruleFormulas(bytes.Clone(el), func(f string) string { return c.fix(formula.Shift(f, q[0]-at[0], q[1]-at[1])) })
+				puts = append(puts, put{withSqref(el, func(string) string { return sqrefOfRanges(cells) }), cells, i == 1})
+			}
+		}
+	}
+
+	// The cells pasted over, and those cut, leave the rules they were on.
+	leave := func(sheet string, gone []grid.Range) {
+		sec := e.patches.conds[sheet]
+		if sec == nil {
+			return
+		}
+		own := map[string]bool{}
+		for _, rec := range e.Records() {
+			if rec.Kind == "cond" && strings.EqualFold(rec.Sheet, sheet) {
+				own[strings.ToLower(rec.Range().String())] = true
+			}
+		}
+		sec.each(func(el []byte) []byte {
+			sq := condSqref(el)
+			rs := sqrefRanges(sq)
+			if len(rs) == 0 || !overlaps(rs, gone) || bandRule.Match(el) || len(rs) == 1 && own[strings.ToLower(rs[0].String())] {
+				return el
+			}
+			left := rs
+			for _, g := range gone {
+				var next []grid.Range
+				for _, r := range left {
+					next = append(next, subtract(r, g)...)
+				}
+				left = next
+			}
+			if len(left) == 0 {
+				return nil
+			}
+			slices.SortFunc(left, func(a, b grid.Range) int { return cmp.Or(a.R1-b.R1, a.C1-b.C1) })
+			was, now := topLeft(rs), topLeft(left)
+			dr, dc := now[0]-was[0], now[1]-was[1]
+			el = withSqref(el, func(string) string { return sqrefOfRanges(left) })
+			if dr != 0 || dc != 0 {
+				el = ruleFormulas(el, func(f string) string { return formula.Shift(f, dr, dc) })
+			}
+			return el
+		})
+	}
+	if c.cut {
+		leave(c.from, []grid.Range{c.src})
+	}
+	leave(c.to, c.dst)
+	if len(puts) == 0 {
+		return nil
+	}
+
+	sec := e.condsOf(c.to)
+	ids := e.freshCondIDs()
+	for _, p := range puts {
+		list := &sec.blocks
+		if p.ext {
+			list = &sec.ext
+		}
+		body := ruleBody(p.el)
+		at := -1
+		if same {
+			at = slices.IndexFunc(*list, func(el []byte) bool { return bytes.Equal(ruleBody(el), body) })
+		}
+		if at >= 0 {
+			// Only where they touch: bars apart have a scale of their own.
+			rs := sqrefRanges(condSqref((*list)[at]))
+			if all := joinRanges(append(slices.Clone(rs), p.cells...)); len(all) <= len(rs) {
+				(*list)[at] = withSqref((*list)[at], func(string) string { return sqrefOfRanges(all) })
+				continue
+			}
+		}
+		*list = append(*list, ids(withSqref(p.el, func(string) string { return sqrefOfRanges(joinRanges(p.cells)) })))
+	}
+	return nil
+}
+
+// carryPartConds takes along the rules sheets cond made that lie only partly
+// in the source, and their records: each place gets a rule of its own, or a
+// rule that ends where the copy begins goes on over it.
+func (e *Editor) carryPartConds(c condCarry) error {
+	same := strings.EqualFold(c.from, c.to)
+	for _, rec := range e.Records() {
+		if rec.Kind != "cond" || !strings.EqualFold(rec.Sheet, c.from) {
+			continue
+		}
+		r := rec.Range()
+		part := r.Intersect(c.src)
+		if part.Empty() || part == r {
+			continue
+		}
+		args := func(dr, dc int, fix func(string) string) []string {
+			return condFormulas(rec.Args, func(f string) string { return fix(formula.Shift(f, dr, dc)) })
+		}
+		for _, d := range c.dst {
+			to := grid.Range{R1: part.R1 + d.R1 - c.src.R1, C1: part.C1 + d.C1 - c.src.C1, R2: part.R2 + d.R1 - c.src.R1, C2: part.C2 + d.C1 - c.src.C1}
+			if same && !c.cut {
+				if within([]grid.Range{to}, r) {
+					continue
+				}
+				if j := joinRanges([]grid.Range{r, to}); len(j) == 1 && j[0].R1 == r.R1 && j[0].C1 == r.C1 {
+					was := r.String()
+					e.condsOf(c.from).each(func(el []byte) []byte {
+						return withSqref(el, func(sq string) string {
+							if strings.EqualFold(sq, was) {
+								return j[0].String()
+							}
+							return sq
+						})
+					})
+					if err := setAreas(e.f, rec, j); err != nil {
+						return err
+					}
+					r = j[0]
+					continue
+				}
+			}
+			fix := func(f string) string { return formula.Shift(f, to.R1-part.R1, to.C1-part.C1) }
+			if c.cut {
+				fix = c.fix
+			}
+			if _, err := e.Cond(c.to, to, args(part.R1-r.R1, part.C1-r.C1, fix)); err != nil {
+				return err
+			}
+		}
+		if !c.cut {
+			continue
+		}
+		if _, err := e.ClearCond(c.from, &r); err != nil {
+			return err
+		}
+		for _, left := range subtract(r, c.src) {
+			if _, err := e.Cond(c.from, left, args(left.R1-r.R1, left.C1-r.C1, func(f string) string { return f })); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// condSqref is the ranges of a rule's element, as written.
+func condSqref(el []byte) string {
+	out := ""
+	withSqref(el, func(sq string) string { out = sq; return sq })
+	return out
+}
+
+func sqrefOfRanges(rs []grid.Range) string {
+	parts := make([]string, len(rs))
+	for i, r := range rs {
+		parts[i] = r.String()
+	}
+	return strings.Join(parts, " ")
+}
+
+// ruleBody is a rule's element without its ranges: two alike say the same,
+// read from the same cell or from any.
+func ruleBody(el []byte) []byte {
+	return withSqref(bytes.Clone(el), func(string) string { return "" })
+}
+
+// topLeft is the cell a rule's formulas are written for: the top row and left
+// column of all its ranges, whichever Excel lists first (it wrote
+// "A3:C3 A5:C6 A4 C4 A2 C2" with a formula for A2: cond-copy-over).
+func topLeft(rs []grid.Range) [2]int {
+	at := [2]int{rs[0].R1, rs[0].C1}
+	for _, r := range rs[1:] {
+		at[0], at[1] = min(at[0], r.R1), min(at[1], r.C1)
+	}
+	return at
+}
+
+// joinRanges joins ranges that stand side by side into one. The first keeps
+// its top-left cell, which a rule's formulas are written for.
+func joinRanges(rs []grid.Range) []grid.Range {
+	out := slices.Clone(rs)
+	for again := true; again; {
+		again = false
+		for i := 0; i < len(out) && !again; i++ {
+			for j := i + 1; j < len(out) && !again; j++ {
+				a, b := out[i], out[j]
+				u := a.Union(b)
+				whole := within([]grid.Range{b}, a) || within([]grid.Range{a}, b) ||
+					a.C1 == b.C1 && a.C2 == b.C2 && a.R1 <= b.R2+1 && b.R1 <= a.R2+1 ||
+					a.R1 == b.R1 && a.R2 == b.R2 && a.C1 <= b.C2+1 && b.C1 <= a.C2+1
+				if whole && (i > 0 || u.R1 == a.R1 && u.C1 == a.C1) {
+					out[i], again = u, true
+					out = slices.Delete(out, j, j+1)
+				}
+			}
+		}
+	}
+	return out
+}
+
+// freshCondIDs gives copies of Excel 2010's rules ids of their own: a rule's
+// main part and its other one name each other by them.
+func (e *Editor) freshCondIDs() func(el []byte) []byte {
+	used, ids, next := map[string]bool{}, map[string]string{}, 0
+	for _, sec := range e.patches.conds {
+		for _, el := range slices.Concat(sec.blocks, sec.ext) {
+			for _, m := range x14IDs.FindAllSubmatch(el, -1) {
+				used[strings.ToUpper(string(m[2]))] = true
+			}
+		}
+	}
+	return func(el []byte) []byte {
+		return x14IDs.ReplaceAllFunc(el, func(m []byte) []byte {
+			g := x14IDs.FindSubmatch(m)
+			id := strings.ToUpper(string(g[2]))
+			for ids[id] == "" {
+				next++
+				if fresh := fmt.Sprintf("{5EE75000-0000-4000-9000-%012X}", next); !used[fresh] {
+					ids[id], used[fresh] = fresh, true
+				}
+			}
+			return append(append([]byte{}, g[1]...), ids[id]...)
+		})
+	}
+}
+
+// copyValidations puts the validations of the cells copied on every place they
+// went: those that say what a rule there says already join it, as in Excel.
+// Pasted whole, cells that had none leave the target with none.
+func (e *Editor) copyValidations(sheet string, dvs []*excelize.DataValidation, src grid.Range, dst []grid.Range, whole bool) error {
+	if len(dvs) == 0 && !whole {
+		return nil
+	}
+	for _, d := range dst {
+		if err := e.dropValidation(sheet, d); err != nil {
+			return err
+		}
+	}
+	if len(dvs) == 0 {
+		return nil
+	}
+	now, err := e.validationsNow(sheet)
+	if err != nil {
+		return err
+	}
+	dr, dc := dst[0].R1-src.R1, dst[0].C1-src.C1
+	joined := false
+	for _, dv := range dvs {
+		var cells []grid.Range
+		for _, d := range dst {
+			for _, x := range sqrefRanges(dv.Sqref) {
+				cells = append(cells, grid.Range{R1: x.R1 + d.R1 - src.R1, C1: x.C1 + d.C1 - src.C1, R2: x.R2 + d.R1 - src.R1, C2: x.C2 + d.C1 - src.C1})
+			}
+		}
+		if len(cells) == 0 {
+			continue
+		}
+		c := *dv
+		c.Formula1 = escapeXML(formula.Shift(unescapeXML(dv.Formula1), dr, dc))
+		c.Formula2 = escapeXML(formula.Shift(unescapeXML(dv.Formula2), dr, dc))
+		says := func(d excelize.DataValidation) excelize.DataValidation { d.Sqref = ""; return d }
+		if i := slices.IndexFunc(now, func(o *excelize.DataValidation) bool { return reflect.DeepEqual(says(*o), says(c)) }); i >= 0 {
+			now[i].Sqref, joined = sqrefOfRanges(joinRanges(append(sqrefRanges(now[i].Sqref), cells...))), true
+			continue
+		}
+		c.Sqref = sqrefOfRanges(joinRanges(cells))
+		now = append(now, &c)
+		if !joined {
+			if err := e.f.AddDataValidation(sheet, &c); err != nil {
+				return err
+			}
+		}
+	}
+	if !joined {
+		return nil
+	}
+	if err := e.f.DeleteDataValidation(sheet); err != nil {
+		return err
+	}
+	for _, dv := range now {
+		if err := e.f.AddDataValidation(sheet, dv); err != nil {
+			return err
+		}
+	}
+	return nil
+}

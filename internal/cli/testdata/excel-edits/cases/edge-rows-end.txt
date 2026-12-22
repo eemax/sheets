@@ -1,0 +1,7 @@
+# Rows put in below everything, and in the middle of a box.
+book: internal/cli/testdata/excel-edits/books/edges.xlsx
+show: looks
+excel: insert into range (range "4:4" of worksheet "Box" of wb) shift shift down
+excel: insert into range (range "5:5" of worksheet "Weeks" of wb) shift shift down
+sheets: ["rows", "insert", "BOOK", "Box!4"]
+sheets: ["rows", "insert", "BOOK", "Weeks!5"]

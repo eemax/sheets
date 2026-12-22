@@ -179,6 +179,23 @@ result, so it is what a fix should give.
   row, a row put in above that one reads `Data!B2` too, the old ones read what they
   did, and a fourth row reads `Data!B5`. sheets gave the new first row `Data!B1`,
   and in a table of one row moved the formula when a row below it was deleted.
+- **Rules go with what is copied** (new, **fixed**; `excel-edits/cond-copy*`):
+  whoever made it, a conditional format goes along with a copied cell
+  (`copy`, `copy --format`), and so with a line copied below a list. Where the
+  copy touches the cells the rule was on and says the same there (data bars, a
+  fixed limit) the two are one rule; a rule that reads its own row, or a copy
+  that stands apart, is a rule of its own. A cell without a rule, copied onto one,
+  takes its place out of it. sheets carried only the rules `sheets cond` had
+  made. `move` does the same from what is known of Excel; that was not asked.
+- **range-order** stays: after such a copy the ranges of a rule are listed in
+  another order than Excel lists them; they are the same cells.
+- **What a line put in at an edge looks like** (`excel-edits/edge-*`): Excel gives
+  a new row or column the look of the line before it, less each border the line
+  after it does not share. So a row between the last line and its total, or
+  below the last line, comes out without the lines its neighbours have, and a new
+  week of days without the week's edge. Names do not take in a line at a list's
+  end; validations and conditional formats that end on the line before do. sheets
+  does the same and says what is left to do (`to finish:`).
 - **filtered-total-row** stays, on purpose: taking the total row off a table with
   a filter in use, Excel's script deletes the whole sheet row, with whatever
   stands beside the table. sheets takes out the table's cells alone.

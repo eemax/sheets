@@ -1,0 +1,119 @@
+# What desktop Excel does with the edit of this name in cases/, recorded by
+# scripts/oracle.sh record-edits. Never edit this file by hand (docs/excel-oracle.md):
+# the sum is of everything below it.
+sum	4a79b32238025043f00b3bfbb9d05c77cd2ad457d15731c7cf2a17787a4a1cc8
+desktop	desktop Excel for Mac; 16.118 (build 1214); macOS en_US@rg=sezzzz, separators .,, currency $; 2026-12-23
+asked	4df96715ffb4f447
+after
+sheet Dotted
+A1	"Plot"
+B1	"Seeds"
+C1	"Water"
+A2	"p2"
+B2	2
+C2	4
+A3	"p3"
+B3	3
+C3	6
+A4	"p4"
+B4	4
+C4	8
+A5	"p5"
+B5	5
+C5	10
+A6	"Total"
+B6	14	plain =SUM(B2:B5)
+C6	28	plain =SUM(C2:C5)
+sheet Box
+A1	"Tool"
+B1	"Count"
+C1	"Lent"
+A2	"t2"
+B2	2
+C2	1
+A3	"t3"
+B3	3
+C3	2
+A4	"t4"
+B4	4
+C4	3
+A5	"t5"
+B5	5
+C5	4
+A6	"t6"
+B6	6
+C6	5
+A7	"Total"
+B7	20	plain =SUM(B2:B6)
+C7	15	plain =SUM(C2:C6)
+sheet Weeks
+A1	"Who"
+B1	"d1"
+C1	"d2"
+D1	"d3"
+E1	"d4"
+F1	"d5"
+G1	"d6"
+H1	"Sum"
+A2	"n2"
+B2	2
+C2	3
+D2	4
+E2	5
+F2	6
+G2	7
+H2	27	plain =SUM(B2:G2)
+A3	"n3"
+B3	2
+C3	3
+D3	4
+E3	5
+F3	6
+G3	7
+H3	27	plain =SUM(B3:G3)
+A4	"n4"
+B4	2
+C4	3
+D4	4
+E4	5
+F4	6
+G4	7
+H4	27	plain =SUM(B4:G4)
+sheet Rules
+A1	"Kind"
+B1	"Size"
+C1	"Note"
+A2	"y"
+B2	2
+C2	"n2"
+A3	"x"
+B3	3
+C3	"n3"
+A4	"y"
+B4	4
+C4	"n4"
+A5	"x"
+B5	5
+C5	"n5"
+A6	"y"
+B6	6
+C6	"n6"
+A10	"z"
+B10	9
+A11	"z"
+B11	10
+A12	"z"
+B12	11
+sheet Lists
+A1	"Kinds"
+A2	"x"
+A3	"y"
+A4	"z"
+A5	"w"
+name Kinds is Lists!$A$2:$A$4
+on Lists: validation over C2:C6 says $A$2:$A$4
+on Rules: rule over A2:C7 says $A2="x"
+on Rules: rule over B10:B12 says 9
+on Rules: rule over B2:B7 says 
+on Rules: validation over A2:A7 says Kinds
+on Rules: validation over B2:B7 says 0

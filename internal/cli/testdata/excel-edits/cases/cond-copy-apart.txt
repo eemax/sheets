@@ -1,0 +1,8 @@
+# Part of what a rule is on copied away, and to another sheet.
+book: internal/cli/testdata/excel-edits/books/edges.xlsx
+show: linked
+excel: set r to worksheet "Rules" of wb
+excel: copy range (range "A3:C4" of r) destination (range "E20" of r)
+excel: copy range (range "A3:C3" of r) destination (range "E2" of worksheet "Lists" of wb)
+sheets: ["copy", "BOOK", "Rules!A3:C4", "Rules!E20"]
+sheets: ["copy", "BOOK", "Rules!A3:C3", "Lists!E2"]

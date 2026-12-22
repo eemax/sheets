@@ -1,0 +1,8 @@
+# A cell without a rule copied onto cells with one, and one rule onto another.
+book: internal/cli/testdata/excel-edits/books/edges.xlsx
+show: linked
+excel: set r to worksheet "Rules" of wb
+excel: copy range (range "E1" of r) destination (range "B4" of r)
+excel: copy range (range "B10" of r) destination (range "B2" of r)
+sheets: ["copy", "BOOK", "Rules!E1", "Rules!B4"]
+sheets: ["copy", "BOOK", "Rules!B10", "Rules!B2"]

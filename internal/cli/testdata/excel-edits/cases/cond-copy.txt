@@ -1,0 +1,6 @@
+# A line copied just below what conditional formats are on: they take it in.
+book: internal/cli/testdata/excel-edits/books/edges.xlsx
+show: linked
+excel: set r to worksheet "Rules" of wb
+excel: copy range (range "A6:C6" of r) destination (range "A7" of r)
+sheets: ["copy", "BOOK", "Rules!A6:C6", "Rules!A7"]

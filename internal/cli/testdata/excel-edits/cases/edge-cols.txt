@@ -1,0 +1,7 @@
+# Three days more, after a week's thick line and before the sum.
+book: internal/cli/testdata/excel-edits/books/edges.xlsx
+show: looks
+excel: insert into range (range "H:J" of worksheet "Weeks" of wb) shift shift to right
+excel: insert into range (range "D:D" of worksheet "Box" of wb) shift shift to right
+sheets: ["cols", "insert", "BOOK", "Weeks!H", "-n", "3"]
+sheets: ["cols", "insert", "BOOK", "Box!D"]

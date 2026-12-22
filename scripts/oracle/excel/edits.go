@@ -30,6 +30,7 @@ type Edit struct {
 	Commands [][]string // sheets' arguments; BOOK stands for the file, and what follows "<" is its input
 	Tables   bool       // the answer tells of its tables' filters, styles, totals and formulas too
 	Linked   bool       // and of its sparklines, the shapes that show a cell, and its hidden rows
+	Looks    bool       // and of its cells' borders
 	Repeat   int        // how often to run sheets, whose result may change from run to run
 }
 
@@ -38,7 +39,8 @@ type Edit struct {
 // <range>"; "book: <file>" to start from a file of the repo instead; "excel:
 // <AppleScript>"; "sheets: <JSON array of arguments>"; "repeat: <n>"; "show:
 // tables" to have all of its tables compared, "show: linked" its sparklines,
-// the shapes that show a cell, and its hidden rows.
+// the shapes that show a cell, and its hidden rows, "show: looks" its cells'
+// borders.
 func ReadEdit(file, root string) (*Edit, error) {
 	b, err := os.ReadFile(file)
 	if err != nil {
@@ -103,8 +105,10 @@ func ReadEdit(file, root string) (*Edit, error) {
 				e.Tables = true
 			case "linked":
 				e.Linked = true
+			case "looks":
+				e.Looks = true
 			default:
-				return nil, bad("show: takes tables or linked")
+				return nil, bad("show: takes tables, linked or looks")
 			}
 		case "repeat":
 			if _, err := fmt.Sscan(rest, &e.Repeat); err != nil {
@@ -205,6 +209,9 @@ func (e *Edit) Shows(b *Book) []string {
 	out := b.Dump()
 	if e.Linked {
 		out = append(out, b.linked()...)
+	}
+	if e.Looks {
+		out = append(out, b.looks()...)
 	}
 	if !e.Tables {
 		return out

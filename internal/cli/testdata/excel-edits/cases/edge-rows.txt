@@ -1,0 +1,9 @@
+# Rows put in between a block's last line and its total: which borders they take.
+book: internal/cli/testdata/excel-edits/books/edges.xlsx
+show: looks
+excel: insert into range (range "6:6" of worksheet "Dotted" of wb) shift shift down
+excel: insert into range (range "7:7" of worksheet "Box" of wb) shift shift down
+excel: insert into range (range "4:5" of worksheet "Weeks" of wb) shift shift down
+sheets: ["rows", "insert", "BOOK", "Dotted!6"]
+sheets: ["rows", "insert", "BOOK", "Box!7"]
+sheets: ["rows", "insert", "BOOK", "Weeks!4", "-n", "2"]

@@ -1,0 +1,168 @@
+# What desktop Excel does with the edit of this name in cases/, recorded by
+# scripts/oracle.sh record-edits. Never edit this file by hand (docs/excel-oracle.md):
+# the sum is of everything below it.
+sum	ab3218107f9d5538c2dd4e7c763910c748f966b81ea3bbaf4324ee8592009b75
+desktop	desktop Excel for Mac; 16.118 (build 1214); macOS en_US@rg=sezzzz, separators .,, currency $; 2026-12-23
+asked	879e2fa6bd5a7983
+after
+sheet Dotted
+A1	"Plot"
+B1	"Seeds"
+C1	"Water"
+A2	"p2"
+B2	2
+C2	4
+A3	"p3"
+B3	3
+C3	6
+A4	"p4"
+B4	4
+C4	8
+A5	"p5"
+B5	5
+C5	10
+A6	"Total"
+B6	14	plain =SUM(B2:B5)
+C6	28	plain =SUM(C2:C5)
+sheet Box
+A1	"Tool"
+B1	"Count"
+C1	"Lent"
+A2	"t2"
+B2	2
+C2	1
+A3	"t3"
+B3	3
+C3	2
+A5	"t4"
+B5	4
+C5	3
+A6	"t5"
+B6	5
+C6	4
+A7	"t6"
+B7	6
+C7	5
+A8	"Total"
+B8	20	plain =SUM(B2:B7)
+C8	15	plain =SUM(C2:C7)
+sheet Weeks
+A1	"Who"
+B1	"d1"
+C1	"d2"
+D1	"d3"
+E1	"d4"
+F1	"d5"
+G1	"d6"
+H1	"Sum"
+A2	"n2"
+B2	2
+C2	3
+D2	4
+E2	5
+F2	6
+G2	7
+H2	27	plain =SUM(B2:G2)
+A3	"n3"
+B3	2
+C3	3
+D3	4
+E3	5
+F3	6
+G3	7
+H3	27	plain =SUM(B3:G3)
+A4	"n4"
+B4	2
+C4	3
+D4	4
+E4	5
+F4	6
+G4	7
+H4	27	plain =SUM(B4:G4)
+sheet Rules
+A1	"Kind"
+B1	"Size"
+C1	"Note"
+A2	"y"
+B2	2
+C2	"n2"
+A3	"x"
+B3	3
+C3	"n3"
+A4	"y"
+B4	4
+C4	"n4"
+A5	"x"
+B5	5
+C5	"n5"
+A6	"y"
+B6	6
+C6	"n6"
+A9	"z"
+B9	9
+A10	"z"
+B10	10
+A11	"z"
+B11	11
+sheet Lists
+A1	"Kinds"
+A2	"x"
+A3	"y"
+A4	"z"
+on Dotted: A2 has lines bottom dotted
+on Dotted: B2 has lines bottom dotted
+on Dotted: C2 has lines bottom dotted
+on Dotted: A3 has lines bottom dotted
+on Dotted: B3 has lines bottom dotted
+on Dotted: C3 has lines bottom dotted
+on Dotted: A4 has lines bottom dotted
+on Dotted: B4 has lines bottom dotted
+on Dotted: C4 has lines bottom dotted
+on Dotted: A5 has lines bottom dotted
+on Dotted: B5 has lines bottom dotted
+on Dotted: C5 has lines bottom dotted
+on Dotted: A6 has lines top thin
+on Dotted: B6 has lines top thin
+on Dotted: C6 has lines top thin
+on Box: A2 has lines left medium, right thin, top medium, bottom thin
+on Box: B2 has lines left thin, right thin, top medium, bottom thin
+on Box: C2 has lines left thin, right medium, top medium, bottom thin
+on Box: A3 has lines left medium, right thin, top thin, bottom thin
+on Box: B3 has lines left thin, right thin, top thin, bottom thin
+on Box: C3 has lines left thin, right medium, top thin, bottom thin
+on Box: A4 has lines left medium, right thin, top thin, bottom thin
+on Box: B4 has lines left thin, right thin, top thin, bottom thin
+on Box: C4 has lines left thin, right medium, top thin, bottom thin
+on Box: A5 has lines left medium, right thin, top thin, bottom thin
+on Box: B5 has lines left thin, right thin, top thin, bottom thin
+on Box: C5 has lines left thin, right medium, top thin, bottom thin
+on Box: A6 has lines left medium, right thin, top thin, bottom thin
+on Box: B6 has lines left thin, right thin, top thin, bottom thin
+on Box: C6 has lines left thin, right medium, top thin, bottom thin
+on Box: A7 has lines left medium, right thin, top thin, bottom medium
+on Box: B7 has lines left thin, right thin, top thin, bottom medium
+on Box: C7 has lines left thin, right medium, top thin, bottom medium
+on Weeks: A2 has lines left thin, right medium, bottom thin
+on Weeks: B2 has lines left thin, right thin, bottom thin
+on Weeks: C2 has lines left thin, right thin, bottom thin
+on Weeks: D2 has lines left thin, right medium, bottom thin
+on Weeks: E2 has lines left thin, right thin, bottom thin
+on Weeks: F2 has lines left thin, right thin, bottom thin
+on Weeks: G2 has lines left thin, right medium, bottom thin
+on Weeks: H2 has lines left thin, right thin, bottom thin
+on Weeks: A3 has lines left thin, right medium, bottom thin
+on Weeks: B3 has lines left thin, right thin, bottom thin
+on Weeks: C3 has lines left thin, right thin, bottom thin
+on Weeks: D3 has lines left thin, right medium, bottom thin
+on Weeks: E3 has lines left thin, right thin, bottom thin
+on Weeks: F3 has lines left thin, right thin, bottom thin
+on Weeks: G3 has lines left thin, right medium, bottom thin
+on Weeks: H3 has lines left thin, right thin, bottom thin
+on Weeks: A4 has lines left thin, right medium, bottom thin
+on Weeks: B4 has lines left thin, right thin, bottom thin
+on Weeks: C4 has lines left thin, right thin, bottom thin
+on Weeks: D4 has lines left thin, right medium, bottom thin
+on Weeks: E4 has lines left thin, right thin, bottom thin
+on Weeks: F4 has lines left thin, right thin, bottom thin
+on Weeks: G4 has lines left thin, right medium, bottom thin
+on Weeks: H4 has lines left thin, right thin, bottom thin

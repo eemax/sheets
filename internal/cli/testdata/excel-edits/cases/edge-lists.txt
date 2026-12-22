@@ -1,0 +1,9 @@
+# A row put in right after what a name and a dropdown read, and a value typed there.
+book: internal/cli/testdata/excel-edits/books/edges.xlsx
+show: linked
+excel: insert into range (range "5:5" of worksheet "Lists" of wb) shift shift down
+excel: set value of range "A5" of worksheet "Lists" of wb to "w"
+excel: insert into range (range "7:7" of worksheet "Rules" of wb) shift shift down
+sheets: ["rows", "insert", "BOOK", "Lists!5"]
+sheets: ["set", "BOOK", "Lists!A5", "w"]
+sheets: ["rows", "insert", "BOOK", "Rules!7"]
