@@ -172,7 +172,7 @@ func parseRule(ws []string, r grid.Range) (rule, error) {
 		}
 		f = strings.TrimPrefix(strings.TrimSpace(f), "=")
 		if err := formula.Check(f); err != nil {
-			return rule{}, fmt.Errorf("=%s is not a valid formula: %v", f, err)
+			return rule{}, formula.Explain(f, err)
 		}
 		formulaRule(formula.ToFile(f))
 	case w == "scale":
@@ -282,7 +282,7 @@ func valueExpr(v string) (string, error) {
 	if strings.HasPrefix(v, "=") {
 		f := strings.TrimPrefix(v, "=")
 		if err := formula.Check(f); err != nil {
-			return "", fmt.Errorf("%s is not a valid formula: %v", v, err)
+			return "", formula.Explain(v, err)
 		}
 		return formula.ToFile(f), nil
 	}

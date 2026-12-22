@@ -212,7 +212,7 @@ func storeResults(b []byte, res map[string]grid.Cell) []byte {
 		}
 		head := m[:bytes.IndexByte(m, '>')+1]
 		body := m[len(head) : len(m)-len("</c>")]
-		return append(append(typeAttr.ReplaceAll(head, nil), valueElem.ReplaceAll(body, nil)...), "</c>"...)
+		return append(append(vmAttr.ReplaceAll(typeAttr.ReplaceAll(head, nil), nil), valueElem.ReplaceAll(body, nil)...), "</c>"...)
 	})
 }
 
@@ -237,7 +237,7 @@ func storeResult(m []byte, v grid.Cell) ([]byte, *grid.Range) {
 		}
 	}
 	rest := valueElem.ReplaceAll(bytes.Replace(body, f, nil, 1), nil)
-	head = typeAttr.ReplaceAll(head, nil)
+	head = vmAttr.ReplaceAll(typeAttr.ReplaceAll(head, nil), nil)
 	typ, val := "", ""
 	switch v.Kind {
 	case grid.Number:

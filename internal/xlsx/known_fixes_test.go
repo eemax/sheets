@@ -394,7 +394,7 @@ func TestSameEditSameFile(t *testing.T) {
 				return err
 			}
 			return e.Set("Data", 10, 5, input.Value{Formula: `A2:A4&"!"`})
-		}, "D12:F12", "#SPILL!=SEQUENCE(1,3)|Lime!|"},
+		}, "D12:F12", "1=SEQUENCE(1,3)|2|3"},
 		{"a paste into a validation", func(e bothEditor) error {
 			_, err := e.CopyRange("Data", rng("A9"), "Data", rng("B4"), CopyOptions{})
 			return err

@@ -79,7 +79,7 @@ func (c ValidationRule) dataValidation(r grid.Range) (*excelize.DataValidation, 
 		}
 		f := strings.TrimPrefix(strings.TrimSpace(rest[0]), "=")
 		if err := formula.Check(f); err != nil {
-			return nil, fmt.Errorf("=%s is not a valid formula: %v", f, err)
+			return nil, formula.Explain(f, err)
 		}
 		dv.Type, dv.Formula1 = "custom", string(xmlEscape(formula.ToFile(f)))
 	case "any":
@@ -123,7 +123,7 @@ func parseBounds(kind string, ws []string) (excelize.DataValidationOperator, str
 		case strings.HasPrefix(s, "="):
 			f := strings.TrimPrefix(s, "=")
 			if err := formula.Check(f); err != nil {
-				return "", fmt.Errorf("%s is not a valid formula: %v", s, err)
+				return "", formula.Explain(s, err)
 			}
 			return formula.ToFile(f), nil
 		case kind == "date":

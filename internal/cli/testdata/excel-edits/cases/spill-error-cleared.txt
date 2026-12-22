@@ -1,0 +1,5 @@
+# The #SPILL! Excel itself saved is cleared, and the text that was in its way stays.
+book: scripts/oracle/testdata/saved-spill.xlsx
+
+excel: clear contents range "D2" of s
+sheets: ["clear","BOOK","D2"]

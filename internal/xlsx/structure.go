@@ -350,6 +350,14 @@ func (e *Editor) relines(target string, cols bool, rewrite func(f, home string) 
 			fresh[k] = true
 		}
 	}
+	e.moveArrays(func(k cellKey) (cellKey, bool) {
+		if k.sheet != strings.ToLower(target) {
+			return k, true
+		}
+		r, c, ok := move(k.row, k.col)
+		k.row, k.col = r, c
+		return k, ok
+	})
 	// Names: excelize shifts them, but cannot parse LET names either; and
 	// it would point names into deleted lines at their neighbours, or at
 	// row 0, which it then refuses (a filter's name, when the rows deleted
@@ -674,6 +682,7 @@ func (e *Editor) sheetEdit(from, to string, copy bool, rewrite func(string) stri
 		}
 	}
 	e.wasEmpty = wasEmpty
+	e.moveArrays(move)
 	e.remapNotes(move)
 	recompute := map[cellKey]bool{}
 	for k := range e.recompute {

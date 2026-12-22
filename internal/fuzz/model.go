@@ -57,7 +57,7 @@ type model struct {
 // dynamic array, other than its first cell, of a workbook after an edit or
 // of one before it (by sheet): ", in the results of the dynamic array at
 // E2:E5". A typed text or a formula lost there was taken by the array (the
-// bug spill-overwrites in known.txt, whose face reads this).
+// bug spill-overwrites, fixed, whose face read this).
 func spillNote(sheet string, r, c int, after *grid.Workbook, before map[string][]grid.Range) string {
 	var rs []grid.Range
 	for _, s := range after.Sheets {

@@ -32,8 +32,11 @@ import (
 // Save writes the workbook, or with dryRun only works out the outcome.
 func (s *StreamEditor) Save(dryRun bool) error {
 	buf, err := s.Render()
-	if err != nil || dryRun {
+	if err != nil {
 		return err
+	}
+	if dryRun {
+		return wouldSave(s.path, buf)
 	}
 	return writeAtomic(s.path, buf)
 }

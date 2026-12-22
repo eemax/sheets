@@ -460,7 +460,7 @@ func (j *sheetJob) cell(cell []byte, startLen, rOrig, rNow, col int, res map[int
 					return cell
 				}
 				body := cell[startLen : len(cell)-len("</c>")]
-				return append(append(typeAttr.ReplaceAll(head, nil), valueElem.ReplaceAll(body, nil)...), "</c>"...)
+				return append(append(vmAttr.ReplaceAll(typeAttr.ReplaceAll(head, nil), nil), valueElem.ReplaceAll(body, nil)...), "</c>"...)
 			}
 		}
 	}
@@ -562,6 +562,9 @@ var ooxmlEscape = regexp.MustCompile(`^_x[0-9A-Fa-f]{4}`)
 // is in upper case).
 func setText(f *excelize.File, sheet, cell, text string) error {
 	escaped := ooxmlText(text)
+	if err := checkText(escaped); err != nil {
+		return err // excelize would cut it
+	}
 	if err := f.SetCellStr(sheet, cell, escaped); err != nil || escaped == text {
 		return err
 	}

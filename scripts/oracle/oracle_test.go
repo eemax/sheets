@@ -242,9 +242,7 @@ func TestRecordedAnswersAreExcels(t *testing.T) {
 // desktop Excel saved. What it reads otherwise today is listed here by its
 // finding (docs/excel-findings.md); a fix removes the lines.
 func TestReadsWhatExcelSaved(t *testing.T) {
-	known := map[string]string{ // what Excel shows, and what sheets reads: read-spill-error
-		"#SPILL!": "#VALUE!",
-		"#CALC!":  "#VALUE!",
+	known := map[string]string{ // what Excel shows, and what sheets reads
 	}
 	cells, seen := 0, map[string]int{}
 	for _, file := range []string{"recorded/desktop.xlsx", "saved-spill.xlsx"} {

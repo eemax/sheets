@@ -16,9 +16,11 @@ import (
 // range covers its result, and the other cells of that range hold their
 // values. So every reader of the file (pandas, LibreOffice, previews) sees
 // the whole result, not its first cell alone. A result that would land on
-// other cells is #SPILL!, as in Excel, and so is one that would land on
-// another array's result: the array whose result stands there keeps its
-// cells, and of two laid out together, the first in the workbook's order.
+// other cells or on merged ones is #SPILL!, as in Excel, and so is one that
+// would land on another array's result: the array whose result stands there
+// keeps its cells, and of two laid out together, the one entered first. What
+// is written into an array's result stays, and the array gives way: it shows
+// #SPILL! alone until that cell is cleared (see yieldSpill).
 
 // maxSpill bounds the results laid out, in cells; a larger one keeps its
 // first cell, and Excel spills it on open.
@@ -36,10 +38,11 @@ func (e *Editor) spillResults(res calcResult) (bool, error) {
 		return false, err
 	}
 	changed := false
-	// In the workbook's order, so the same edit lays them out the same way
+	// Those entered this session after the others, as they were entered; the
+	// rest in the workbook's order, so the same edit lays them out the same way
 	// on every run.
 	keys := slices.SortedFunc(maps.Keys(res.arrays), func(a, b cellKey) int {
-		return cmp.Or(cmp.Compare(e.sheetIndex(res.arrays[a].sheet), e.sheetIndex(res.arrays[b].sheet)), cmp.Compare(a.row, b.row), cmp.Compare(a.col, b.col))
+		return cmp.Or(cmp.Compare(e.entered[a], e.entered[b]), cmp.Compare(e.sheetIndex(res.arrays[a].sheet), e.sheetIndex(res.arrays[b].sheet)), cmp.Compare(a.row, b.row), cmp.Compare(a.col, b.col))
 	})
 	laid := map[string][]grid.Range{} // by lower-cased sheet, those laid out in this pass
 	for _, k := range keys {
@@ -70,21 +73,27 @@ func (e *Editor) spillResults(res calcResult) (bool, error) {
 			old = here
 		}
 		want := grid.Range{R1: k.row, C1: k.col, R2: k.row + a.Rows - 1, C2: k.col + a.Cols - 1}
-		blocked := want.R2 > grid.MaxRows || want.C2 > grid.MaxCols
-		if !blocked {
-			s.Each(want, func(r, c int, cell *grid.Cell) {
-				if r == k.row && c == k.col || cell.IsEmpty() || old.Contains(r, c) && cell.Formula == "" {
-					return
-				}
-				blocked = true // another value in the way
-			})
-			// What this pass laid out is not in s yet.
-			blocked = blocked || overlaps(laid[strings.ToLower(sheet)], []grid.Range{want})
+		blocked, merged := spillBlocked(s, want, old, k.row, k.col)
+		// What this pass laid out is not in s yet.
+		if !blocked && overlaps(laid[strings.ToLower(sheet)], []grid.Range{want}) {
+			blocked = true
 		}
 		if blocked {
 			want = here
 			res.results[k.sheet][grid.CellName(k.row, k.col)] = grid.Cell{Kind: grid.Error, Text: "#SPILL!"}
 			res.dropped[k] = "#SPILL!: the result would cover cells that hold values; clear them"
+			if merged {
+				res.dropped[k] = "#SPILL!: the result would cover merged cells; unmerge them"
+			}
+		}
+		if f := e.resFormulas[k]; f == nil || e.isBlocked(f) != blocked {
+			// What reads it gets #SPILL!, or its result, from now on.
+			if e.blocked == nil {
+				e.blocked = map[cellKey]bool{}
+			}
+			e.blocked[k] = blocked
+			e.edits++
+			changed = true
 		}
 		laid[strings.ToLower(sheet)] = append(laid[strings.ToLower(sheet)], want)
 		// The cells the old result filled and the new one leaves.
@@ -140,6 +149,162 @@ func (e *Editor) spillResults(res calcResult) (bool, error) {
 	return changed, nil
 }
 
+// spillBlocked tells whether a dynamic array's result finds no room: the
+// sheet ends, a value stands in its way (but what its own result filled
+// before, old), or, merged, only merged cells.
+func spillBlocked(s *grid.Sheet, want, old grid.Range, row, col int) (blocked, merged bool) {
+	if want.R2 > grid.MaxRows || want.C2 > grid.MaxCols {
+		return true, false
+	}
+	s.Each(want, func(r, c int, cell *grid.Cell) {
+		if r == row && c == col || cell.IsEmpty() || old.Contains(r, c) && cell.Formula == "" {
+			return
+		}
+		blocked = true
+	})
+	merged = !blocked && want.Rows()*want.Cols() > 1 && overlaps(s.Merges, []grid.Range{want})
+	return blocked || merged, merged
+}
+
+// moveArrays has what is known of the dynamic arrays by where they stand
+// follow an edit of rows, columns or sheets.
+func (e *Editor) moveArrays(move func(cellKey) (cellKey, bool)) {
+	entered, blocked := map[cellKey]int{}, map[cellKey]bool{}
+	for k, n := range e.entered {
+		if to, ok := move(k); ok {
+			entered[to] = n
+		}
+	}
+	for k, b := range e.blocked {
+		if to, ok := move(k); ok {
+			blocked[to] = b
+		}
+	}
+	e.entered, e.blocked = entered, blocked
+}
+
+// isBlocked tells whether a dynamic array shows #SPILL!: as this session laid
+// it out, or as the file has it.
+func (e *Editor) isBlocked(f *formulaAt) bool {
+	if b, known := e.blocked[keyOf(f.sheet, f.row, f.col)]; known {
+		return b
+	}
+	return f.stored.Kind == grid.Error && f.stored.Text == engine.ErrSpill && e.wasDynamic(f.sheet, grid.CellName(f.row, f.col))
+}
+
+// cellInWay is a cell written into the result of a dynamic array.
+type cellInWay struct {
+	sheet  string
+	cell   string
+	anchor cellKey
+	at     string
+}
+
+// enteredArray notes a dynamic array entered, for which of two is first.
+func (e *Editor) enteredArray(sheet, cell string) {
+	if e.entered == nil {
+		e.entered = map[cellKey]int{}
+	}
+	row, col, _ := grid.ParseCell(cell)
+	k := keyOf(sheet, row, col)
+	delete(e.entered, k)
+	n := 0
+	for _, i := range e.entered {
+		n = max(n, i)
+	}
+	e.entered[k] = n + 1
+}
+
+// yieldSpill makes the dynamic array whose result fills a cell give way to
+// what is about to be written there, as Excel does: its other cells are
+// emptied, and it is computed again, alone in its cell. What was written then
+// blocks it (#SPILL!), unless its result no longer reaches that far.
+func (e *Editor) yieldSpill(sheet string, row, col int) error {
+	lay := e.layouts[sheet]
+	if lay == nil {
+		return nil
+	}
+	for a, rg := range lay.spills {
+		if !rg.Contains(row, col) || a[0] == row && a[1] == col {
+			continue
+		}
+		for r := rg.R1; r <= rg.R2; r++ {
+			for c := rg.C1; c <= rg.C2; c++ {
+				if r == a[0] && c == a[1] || r == row && c == col {
+					continue
+				}
+				cell := grid.CellName(r, c)
+				if f, err := e.f.GetCellFormula(sheet, cell); err != nil || f != "" {
+					continue
+				}
+				if v, err := e.f.GetCellValue(sheet, cell, excelize.Options{RawCellValue: true}); err != nil || v == "" {
+					continue
+				}
+				was := grid.Cell{}
+				if s := e.wb.Sheet(sheet); s != nil {
+					was = s.Get(r, c)
+				}
+				if err := e.putValue(sheet, r, c, grid.Cell{}); err != nil {
+					return err
+				}
+				e.touchSpill(sheet, r, c, was, grid.Cell{})
+			}
+		}
+		at := grid.CellName(a[0], a[1])
+		f, err := e.f.GetCellFormula(sheet, at)
+		if err != nil {
+			return err
+		}
+		if f != "" {
+			t := excelize.STCellFormulaTypeArray
+			if err := e.f.SetCellFormula(sheet, at, f, excelize.FormulaOpts{Type: &t, Ref: &at}); err != nil {
+				return err
+			}
+		}
+		lay.spills[a] = grid.Range{R1: a[0], C1: a[1], R2: a[0], C2: a[1]}
+		e.mustRecompute(sheet, a[0], a[1])
+		e.edits++
+		e.inWay = append(e.inWay, cellInWay{sheet, grid.CellName(row, col), keyOf(sheet, a[0], a[1]), at})
+		return nil // arrays' results do not meet
+	}
+	return nil
+}
+
+// spillAgain has the arrays that showed #SPILL! worked out again when the
+// session changed a cell they may reach: cleared, it may be what blocked one.
+func (e *Editor) spillAgain() {
+	for sheet, lay := range e.layouts {
+		s := e.wb.Sheet(sheet)
+		if s == nil || lay == nil {
+			continue
+		}
+		for a, rg := range lay.spills {
+			if c := s.At(a[0], a[1]); rg.Rows()*rg.Cols() > 1 || c == nil || c.Kind != grid.Error || c.Text != "#SPILL!" {
+				continue
+			}
+			for k := range e.changed {
+				if strings.EqualFold(k.sheet, sheet) && k.row >= a[0] && k.col >= a[1] && (k.row != a[0] || k.col != a[1]) {
+					e.mustRecompute(sheet, a[0], a[1])
+					break
+				}
+			}
+		}
+	}
+}
+
+// inWayWarnings says which cells written stopped an array's result.
+func (e *Editor) inWayWarnings(res calcResult) []string {
+	var out []string
+	for _, w := range e.inWay {
+		if v, ok := res.results[w.anchor.sheet][w.at]; ok && v.Kind == grid.Error && v.Text == "#SPILL!" {
+			ref := grid.QuoteSheet(w.sheet) + "!"
+			out = append(out, ref+w.cell+" is in the way of the dynamic array in "+ref+w.at+", which shows #SPILL! now; clear "+ref+w.cell+" and it spills again")
+		}
+	}
+	e.inWay = nil
+	return out
+}
+
 // keepSpills adds the values of the spill ranges to the results stored,
 // so that saving keeps them in the range of their formula.
 func (e *Editor) keepSpills(res calcResult) {
@@ -175,6 +340,7 @@ func spillValue(v engine.Value) grid.Cell {
 func (e *Editor) putValue(sheet string, row, col int, v grid.Cell) error {
 	cell := grid.CellName(row, col)
 	delete(e.patches.errorCells[sheet], cell)
+	e.dropMeta(sheet, row, col)
 	switch v.Kind {
 	case grid.Number:
 		return e.f.SetCellFloat(sheet, cell, v.Num, -1, 64)

@@ -1,0 +1,607 @@
+package xlsx
+
+import (
+	"archive/zip"
+	"bytes"
+	"cmp"
+	"encoding/xml"
+	"fmt"
+	"html"
+	"path"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"unicode/utf16"
+
+	"github.com/eemax/sheets/internal/formula"
+	"github.com/eemax/sheets/internal/grid"
+)
+
+// Excel refuses a whole workbook for one thing in it: a formula it cannot
+// load, an error stored in a form it does not know, a cell out of order.
+// Refusals finds what desktop Excel was seen to refuse (docs/excel-findings.md,
+// part 1; scripts/oracle/excel/refusals.go), in any program's file, and
+// guard, which every save passes (writeAtomic), keeps sheets from adding any
+// of it, whatever command made the file.
+
+// Refusal is something in a file Excel refuses the file for.
+type Refusal struct {
+	Sheet    string `json:"sheet,omitempty"`
+	Row, Col int    `json:"-"` // 0: not a cell
+	Where    string `json:"where"`
+	Why      string `json:"why"`
+	Do       string `json:"do"`
+	kind     string // of refusal, and what it is about: how two versions of a file compare
+	what     string
+	part     string
+	code     string // an error stored as it is
+	formula  bool   // the cell holds a formula
+}
+
+// Fixable tells whether the file can be given another form of the same
+// content, which Excel opens.
+func (r Refusal) Fixable() bool { return r.code != "" && (r.formula || errorTypes[r.code] != 0) }
+
+func (r Refusal) String() string { return r.Where + ": " + r.Why }
+
+// classicErrors are the errors Excel stores as they are.
+var classicErrors = map[string]bool{"#NULL!": true, "#DIV/0!": true, "#VALUE!": true, "#REF!": true, "#NAME?": true, "#NUM!": true, "#N/A": true, "#GETTING_DATA": true, "#BUSY!": true}
+
+// opening is a package looked through for what Excel refuses.
+type opening struct {
+	p      *pkg
+	zr     *zip.Reader
+	sheets map[string]string // name → part
+	wbPath string
+	rels   []xRel // the workbook's
+}
+
+func openPackage(data []byte) (*opening, error) {
+	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		return nil, err
+	}
+	o := &opening{zr: zr, p: &pkg{files: map[string]*zip.File{}}}
+	for _, f := range zr.File {
+		o.p.files[strings.ToLower(f.Name)] = f
+	}
+	var relsPath string
+	if o.wbPath, relsPath, o.sheets, err = o.p.workbookParts(); err != nil {
+		return nil, err
+	}
+	o.rels, err = o.p.rels(relsPath, path.Dir(o.wbPath))
+	return o, err
+}
+
+// rel is the workbook's part of a relationship type, by the type's end.
+func (o *opening) rel(suffix string) string {
+	for _, r := range o.rels {
+		if strings.HasSuffix(r.Type, suffix) {
+			return r.Target
+		}
+	}
+	return ""
+}
+
+func (o *opening) file(part string) *zip.File {
+	return o.p.files[strings.ToLower(strings.TrimPrefix(part, "/"))]
+}
+
+// seenPart is what was found in a part of another version of the file, which
+// a part the same to the byte need not be read again for.
+type seenPart struct {
+	crc  uint32
+	size uint64
+	ctx  string
+	list []Refusal
+}
+
+// Refusals lists what Excel would refuse a file for, as far as it was seen
+// to: an empty list is no promise that it opens.
+func Refusals(data []byte) ([]Refusal, error) {
+	o, err := openPackage(data)
+	if err != nil {
+		return nil, err
+	}
+	return o.refusals(map[string]seenPart{}), nil
+}
+
+func (o *opening) refusals(seen map[string]seenPart) []Refusal {
+	var out []Refusal
+	each := func(part, ctx string, find func([]byte) []Refusal) {
+		f := o.file(part)
+		if f == nil {
+			return
+		}
+		key := strings.ToLower(f.Name)
+		if s, ok := seen[key]; ok && s.crc == f.CRC32 && s.size == f.UncompressedSize64 && s.ctx == ctx {
+			out = append(out, s.list...)
+			return
+		}
+		b, err := o.p.read(part)
+		if err != nil {
+			return
+		}
+		list := find(b)
+		seen[key] = seenPart{f.CRC32, f.UncompressedSize64, ctx, list}
+		out = append(out, list...)
+	}
+	styles, metas := -1, 0
+	if b, err := o.p.read(o.rel("/styles")); err == nil {
+		styles = countIn(b, "cellXfs", "xf")
+	}
+	if b, err := o.p.read(o.rel("/sheetMetadata")); err == nil {
+		metas = max(0, countIn(b, "valueMetadata", "bk"))
+	}
+	names := make([]string, 0, len(o.sheets))
+	for n := range o.sheets {
+		names = append(names, n)
+	}
+	slices.Sort(names)
+	for _, name := range names {
+		part := o.sheets[name]
+		each(part, fmt.Sprint(name, styles, metas), func(b []byte) []Refusal {
+			s := &sheetScan{sheet: name, part: part, styles: styles, metas: metas}
+			s.scan(b)
+			return s.out
+		})
+		for _, t := range o.p.sheetParts(part).tables {
+			each(t.part, name, func([]byte) []Refusal {
+				if _, _, cell := grid.ParseCell(t.name); !cell {
+					return nil
+				}
+				return []Refusal{{Sheet: name, Where: "table " + t.name, kind: "table", what: t.name, part: t.part,
+					Why: "a table's name cannot read as a cell's address", Do: "rename the table"}}
+			})
+		}
+	}
+	each(o.wbPath, "", func(b []byte) []Refusal {
+		var list []Refusal
+		for _, m := range definedNameEl.FindAllSubmatch(b, -1) {
+			name, text := html.UnescapeString(string(m[2])), html.UnescapeString(string(m[3]))
+			if err := formula.Loadable(text); err != nil {
+				list = append(list, Refusal{Where: "name " + name, kind: "formula", what: text, part: o.wbPath,
+					Why: "Excel cannot load =" + brief(text) + ": " + err.Error(), Do: "define the name again or delete it"})
+			}
+		}
+		return list
+	})
+	return out
+}
+
+// countIn counts the items of a list element, -1 without one.
+func countIn(b []byte, list, item string) int {
+	i := bytes.Index(b, []byte("<"+list))
+	if i < 0 {
+		return -1
+	}
+	b = b[i:]
+	if j := bytes.Index(b, []byte("</"+list)); j >= 0 {
+		b = b[:j]
+	} else {
+		return 0
+	}
+	n := 0
+	for _, end := range []string{" ", ">", "/"} {
+		n += bytes.Count(b, []byte("<"+item+end))
+	}
+	return n
+}
+
+func brief(f string) string {
+	if r := []rune(f); len(r) > 60 {
+		return string(r[:57]) + "..."
+	}
+	return f
+}
+
+// sheetScan looks through a worksheet part once, without decoding the XML:
+// it runs on every save.
+type sheetScan struct {
+	sheet, part   string
+	styles, metas int
+	row, col      int
+	out           []Refusal
+}
+
+func (s *sheetScan) add(r Refusal) {
+	r.Sheet, r.part = s.sheet, s.part
+	if r.Row > 0 {
+		r.Where = grid.FormatRef(s.sheet, grid.Range{R1: r.Row, C1: r.Col, R2: r.Row, C2: r.Col})
+	} else if r.Where != "" {
+		r.Where = grid.QuoteSheet(s.sheet) + "!" + r.Where
+	} else {
+		r.Where = "sheet " + s.sheet
+	}
+	s.out = append(s.out, r)
+}
+
+func tagAttr(tag []byte, name string) (string, bool) {
+	for i := 0; ; {
+		j := bytes.Index(tag[i:], []byte(name))
+		if j < 0 {
+			return "", false
+		}
+		i += j + len(name)
+		if tag[i-len(name)-1] != ' ' && tag[i-len(name)-1] != '\n' && tag[i-len(name)-1] != '\t' || i+1 >= len(tag) || tag[i] != '=' {
+			continue
+		}
+		q := tag[i+1]
+		k := bytes.IndexByte(tag[i+2:], q)
+		if k < 0 {
+			return "", false
+		}
+		return string(tag[i+2 : i+2+k]), true
+	}
+}
+
+func (s *sheetScan) scan(b []byte) {
+	i := bytes.Index(b, []byte("<sheetData"))
+	if i < 0 {
+		return
+	}
+	last := 0
+	for i < len(b) {
+		k := bytes.IndexByte(b[i:], '<')
+		if k < 0 || i+k+4 >= len(b) {
+			break
+		}
+		i += k
+		t := b[i:]
+		if t[1] == '/' && bytes.HasPrefix(t, []byte("</sheetData")) {
+			break
+		}
+		e := bytes.IndexByte(t, '>')
+		if e < 0 {
+			return
+		}
+		tag := t[:e+1]
+		i += e + 1
+		switch {
+		case bytes.HasPrefix(tag, []byte("<row")):
+			s.row, s.col = s.row+1, 0
+			if v, ok := tagAttr(tag, "r"); ok {
+				s.row, _ = strconv.Atoi(v)
+			}
+			if s.row < last {
+				s.add(Refusal{Where: fmt.Sprintf("%d:%d", s.row, s.row), kind: "order",
+					Why: fmt.Sprintf("row %d is stored after row %d", s.row, last), Do: "write the rows in order"})
+			}
+			last = max(last, s.row)
+		case tag[1] == 'c' && (tag[2] == ' ' || tag[2] == '>' || tag[2] == '/' || tag[2] == '\n'):
+			var body []byte
+			if tag[len(tag)-2] != '/' {
+				z := bytes.Index(b[i:], []byte("</c>"))
+				if z < 0 {
+					return
+				}
+				body = b[i : i+z]
+				i += z + 4
+			}
+			s.cell(tag, body)
+		}
+	}
+	s.tail(b[min(i, len(b)):])
+}
+
+func (s *sheetScan) cell(tag, body []byte) {
+	before := s.col
+	s.col++
+	var typ, vm string
+	// The attributes, in one pass.
+	for i := 2; i < len(tag); {
+		for i < len(tag) && (tag[i] == ' ' || tag[i] == '\n' || tag[i] == '\t' || tag[i] == '\r') {
+			i++
+		}
+		q := bytes.IndexByte(tag[i:], '=')
+		if q < 0 || i+q+2 > len(tag) {
+			break
+		}
+		name := tag[i : i+q]
+		i += q + 1
+		end := bytes.IndexByte(tag[i+1:], tag[i])
+		if end < 0 {
+			break
+		}
+		v := tag[i+1 : i+1+end]
+		i += end + 2
+		switch string(name) {
+		case "r":
+			if r, c, ok := grid.ParseCell(string(v)); ok {
+				if r == s.row && c <= before {
+					s.add(Refusal{Row: r, Col: c, kind: "order", Why: "the cell is stored twice, or after one to its right", Do: "write each row's cells once, in order"})
+				}
+				s.col = c
+			}
+		case "s":
+			if n, err := strconv.Atoi(string(v)); s.styles >= 0 && (err != nil || n >= s.styles) {
+				s.add(Refusal{Row: s.row, Col: s.col, kind: "style", what: string(v), Why: "its style, " + string(v) + ", is not in the workbook", Do: "give the cell a style the workbook has"})
+			}
+		case "t":
+			typ = string(v)
+		case "vm":
+			vm = string(v)
+		}
+	}
+	if n, _ := strconv.Atoi(vm); n > s.metas {
+		s.add(Refusal{Row: s.row, Col: s.col, kind: "metadata", Why: "its value metadata, " + vm + ", is not in the workbook", Do: "remove the vm attribute, or enter the cell again"})
+	}
+	if len(body) == 0 {
+		return
+	}
+	var f []byte
+	if i := bytes.Index(body, []byte("<f")); i >= 0 {
+		if e := bytes.IndexByte(body[i:], '>'); e > 0 && body[i+e-1] != '/' {
+			f = body[i+e+1:]
+			if z := bytes.Index(f, []byte("</f>")); z >= 0 {
+				f = f[:z]
+			}
+		}
+	}
+	if len(f) > 0 {
+		text := string(f)
+		if bytes.IndexByte(f, '&') >= 0 {
+			text = html.UnescapeString(text)
+		}
+		if err := formula.Loadable(text); err != nil {
+			s.add(Refusal{Row: s.row, Col: s.col, kind: "formula", what: text, formula: true,
+				Why: "Excel cannot load =" + brief(formula.FromFile(text)) + ": " + err.Error(), Do: "enter another formula there, or clear the cell"})
+		}
+	}
+	if typ == "inlineStr" {
+		if len(body) > maxCellText {
+			var is struct {
+				T []string `xml:"t"`
+				R []string `xml:"r>t"`
+			}
+			xml.Unmarshal([]byte("<is>"+string(bytes.TrimSuffix(bytes.TrimPrefix(body, []byte("<is>")), []byte("</is>")))+"</is>"), &is)
+			if n := len(utf16.Encode([]rune(unescapeOOXML(strings.Join(append(is.T, is.R...), ""))))); n > maxCellText {
+				s.add(Refusal{Row: s.row, Col: s.col, kind: "text", Why: fmt.Sprintf("its text has %d characters, above the 32,767 a cell can hold", n), Do: "shorten it, or split it over cells"})
+			}
+		}
+		return
+	}
+	i := bytes.Index(body, []byte("<v>"))
+	if i < 0 {
+		return
+	}
+	v := body[i+3:]
+	if z := bytes.Index(v, []byte("</v>")); z >= 0 {
+		v = v[:z]
+	}
+	v = bytes.TrimSpace(v)
+	bad := func(kind, why, do string) {
+		s.add(Refusal{Row: s.row, Col: s.col, kind: kind, what: string(v), Why: why, Do: do})
+	}
+	switch typ {
+	case "e":
+		if code := string(v); code != "" && !classicErrors[code] {
+			s.add(Refusal{Row: s.row, Col: s.col, kind: "error", what: code, code: code, formula: bytes.Contains(body, []byte("<f")),
+				Why: code + " is stored as it is, where Excel stores #VALUE! and keeps the error beside it",
+				Do:  "sheets check --fix, which stores it as Excel does"})
+			if r := &s.out[len(s.out)-1]; !r.Fixable() {
+				r.Do = "enter the cell again"
+			}
+		}
+	case "b":
+		if x := string(v); x != "" && x != "0" && x != "1" && x != "true" && x != "false" {
+			bad("value", "it stores the boolean "+brief(x)+", which is neither 0 nor 1", "enter TRUE or FALSE")
+		}
+	case "", "n":
+		for _, c := range v {
+			if c >= '0' && c <= '9' || c == '.' || c == '-' || c == '+' || c == 'E' || c == 'e' {
+				continue
+			}
+			bad("value", "it stores the number "+brief(string(v))+", which is none", "enter a number, or text as text")
+			break
+		}
+	}
+}
+
+const maxCellText = 32767
+
+// checkText refuses a text longer than a cell can hold.
+func checkText(s string) error {
+	if len(s) <= maxCellText {
+		return nil
+	}
+	if n := len(utf16.Encode([]rune(s))); n > maxCellText {
+		return fmt.Errorf("the text has %s characters, above the 32,767 a cell can hold: shorten it, or split it over cells", grid.FormatNumber(float64(n)))
+	}
+	return nil
+}
+
+var ruleFormula = regexp.MustCompile(`<(formula|formula1|formula2)>([^<]*)</`)
+
+// tail looks through what follows the cells: merges, conditional formats
+// and validations.
+func (s *sheetScan) tail(b []byte) {
+	var ms []grid.Range
+	for i := 0; ; {
+		j := bytes.Index(b[i:], []byte("<mergeCell "))
+		if j < 0 {
+			break
+		}
+		i += j + 10
+		e := bytes.IndexByte(b[i:], '>')
+		if e < 0 {
+			break
+		}
+		if v, ok := tagAttr(b[i:i+e], "ref"); ok {
+			if r, err := grid.ParseRange(v); err == nil {
+				ms = append(ms, r)
+			}
+		}
+	}
+	slices.SortFunc(ms, func(x, y grid.Range) int { return cmp.Or(cmp.Compare(x.R1, y.R1), cmp.Compare(x.C1, y.C1)) })
+	var open []grid.Range
+	for _, m := range ms {
+		open = slices.DeleteFunc(open, func(o grid.Range) bool { return o.R2 < m.R1 })
+		for _, o := range open {
+			if o.C1 <= m.C2 && m.C1 <= o.C2 {
+				s.add(Refusal{Where: m.String(), kind: "merge", what: m.String(), Why: "the merged cells " + o.String() + " and " + m.String() + " overlap", Do: "unmerge one of them"})
+				break
+			}
+		}
+		open = append(open, m)
+	}
+	for i := 0; ; {
+		j := bytes.Index(b[i:], []byte("<formula"))
+		if j < 0 {
+			return
+		}
+		i += j
+		m := ruleFormula.FindSubmatch(b[i:min(len(b), i+40000)])
+		at := i
+		i += 8
+		if m == nil {
+			continue
+		}
+		text := html.UnescapeString(string(m[2]))
+		err := formula.Loadable(text)
+		if err == nil || bytes.HasPrefix(b[at:], m[0]) == false {
+			continue
+		}
+		kind, el := "conditional format", "<conditionalFormatting"
+		if string(m[1]) != "formula" {
+			kind, el = "validation", "<dataValidation "
+		}
+		where := ""
+		if k := bytes.LastIndex(b[:at], []byte(el)); k >= 0 {
+			if e := bytes.IndexByte(b[k:], '>'); e > 0 {
+				where, _ = tagAttr(b[k:k+e], "sqref")
+			}
+		}
+		s.add(Refusal{Where: where, kind: "formula", what: text,
+			Why: "Excel cannot load the " + kind + "'s formula =" + brief(formula.FromFile(text)) + ": " + err.Error(), Do: "write the " + kind + " again, or clear it"})
+	}
+}
+
+// Opening, when set, is told what a save did about what Excel refuses in a
+// file that held some of it before. The CLI warns with it.
+var Opening func(path, note string)
+
+// guard passes a file on its way to disk, before being what stands there
+// (nil for a new file). An error stored as it is gets the form Excel gives
+// it. What else Excel refuses, and the file did not hold before, stops the
+// save, and the file stays as it was.
+func guard(name string, before, after []byte) ([]byte, error) {
+	o, err := openPackage(after)
+	if err != nil {
+		return after, nil // no workbook: not for this to say
+	}
+	seen := map[string]seenPart{}
+	var had []Refusal
+	if before != nil {
+		if b, err := openPackage(before); err == nil {
+			had = b.refusals(seen)
+		}
+	}
+	has := o.refusals(seen)
+	if len(has) == 0 {
+		if len(had) > 0 && Opening != nil {
+			Opening(name, "Excel would not open this file before this change: "+had[0].String()+". Nothing it is known to refuse is left in it")
+		}
+		return after, nil
+	}
+	fixed, left, err := storeErrors(after, o, has)
+	if err != nil {
+		return nil, err
+	}
+	if added := newRefusals(had, left); len(added) > 0 {
+		r := added[0]
+		more := ""
+		if len(added) > 1 {
+			more = fmt.Sprintf(" (and %d more)", len(added)-1)
+		}
+		return nil, fmt.Errorf("Excel would not open the file this would save: %s%s. Nothing was saved, and the file is as it was. What to do: %s", r, more, r.Do)
+	}
+	if len(had) > 0 && Opening != nil {
+		if len(left) > 0 {
+			Opening(name, fmt.Sprintf("Excel would not open this file before this change, and still will not: %s. What to do: %s%s", left[0], left[0].Do,
+				map[bool]string{true: fmt.Sprintf(" (and %d more: sheets check lists them)", len(left)-1)}[len(left) > 1]))
+		} else {
+			Opening(name, "Excel would not open this file before this change: "+had[0].String()+". Nothing it is known to refuse is left in it")
+		}
+	}
+	return fixed, nil
+}
+
+// newRefusals lists the refusals a change added: more of a kind than there
+// were, those not there before first.
+func newRefusals(had, has []Refusal) []Refusal {
+	count, was := map[string]int{}, map[string]int{}
+	for _, r := range had {
+		count[r.kind]++
+		was[r.kind+"\x00"+r.what]++
+	}
+	byKind := map[string][]Refusal{}
+	var kinds []string
+	for _, r := range has {
+		if byKind[r.kind] == nil {
+			kinds = append(kinds, r.kind)
+		}
+		byKind[r.kind] = append(byKind[r.kind], r)
+	}
+	var out []Refusal
+	for _, k := range kinds {
+		n := len(byKind[k]) - count[k]
+		if n <= 0 {
+			continue
+		}
+		var fresh, same []Refusal
+		for _, r := range byKind[k] {
+			if id := k + "\x00" + r.what; was[id] > 0 {
+				was[id]--
+				same = append(same, r)
+			} else {
+				fresh = append(fresh, r)
+			}
+		}
+		out = append(out, append(fresh, same...)[:n]...)
+	}
+	return out
+}
+
+// rezip writes a package again with some parts changed or added; the rest
+// are copied as they are.
+func (o *opening) rezip(parts map[string][]byte) ([]byte, error) {
+	var out bytes.Buffer
+	zw := zip.NewWriter(&out)
+	put := func(name string, b []byte) error {
+		w, err := zw.CreateHeader(&zip.FileHeader{Name: name, Method: zip.Deflate})
+		if err == nil {
+			_, err = w.Write(b)
+		}
+		return err
+	}
+	done := map[string]bool{}
+	for _, f := range o.zr.File {
+		k := strings.ToLower(f.Name)
+		if b, ok := parts[k]; ok {
+			done[k] = true
+			if err := put(f.Name, b); err != nil {
+				return nil, err
+			}
+		} else if err := copyRaw(zw, f); err != nil {
+			return nil, err
+		}
+	}
+	var add []string
+	for k := range parts {
+		if !done[k] {
+			add = append(add, k)
+		}
+	}
+	slices.Sort(add)
+	for _, k := range add {
+		if err := put(partCase(k), parts[k]); err != nil {
+			return nil, err
+		}
+	}
+	if err := zw.Close(); err != nil {
+		return nil, err
+	}
+	return out.Bytes(), nil
+}

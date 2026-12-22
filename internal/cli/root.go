@@ -55,6 +55,7 @@ func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			fmt.Fprintf(stderr, "warning: could not record undo history: %v\n", err)
 		}
 	}
+	xlsx.Opening = func(_, note string) { fmt.Fprintln(stderr, "warning:", note) }
 	root := a.root()
 	root.SetArgs(negatives(root, args))
 	root.SetIn(stdin)

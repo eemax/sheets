@@ -1,0 +1,5 @@
+# An edit elsewhere leaves a #SPILL! Excel itself saved as it is.
+book: scripts/oracle/testdata/saved-spill.xlsx
+
+excel: set value of range "F1" of s to "note"
+sheets: ["set","BOOK","F1","note"]

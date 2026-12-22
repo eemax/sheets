@@ -493,11 +493,14 @@ func (s *StreamEditor) usedNow(sheet string) grid.Range {
 func (s *StreamEditor) Set(sheet string, row, col int, v input.Value) error {
 	if v.Formula != "" {
 		if err := formula.Check(v.Formula); err != nil {
-			return fmt.Errorf("%s: =%s is not a valid formula: %v", grid.FormatRef(sheet, grid.Range{R1: row, C1: col, R2: row, C2: col}), strings.TrimPrefix(v.Formula, "="), err)
+			return fmt.Errorf("%s: %w", grid.FormatRef(sheet, grid.Range{R1: row, C1: col, R2: row, C2: col}), formula.Explain(v.Formula, err))
 		}
 		if dynamicFormula(formula.ToFile(v.Formula)) {
 			return errUpgrade // a dynamic array: cell metadata
 		}
+	}
+	if err := checkText(v.Text); err != nil {
+		return fmt.Errorf("%s: %w", grid.FormatRef(sheet, grid.Range{R1: row, C1: col, R2: row, C2: col}), err)
 	}
 	name, err := s.sheetName(sheet)
 	if err != nil {

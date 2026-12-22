@@ -264,6 +264,11 @@ func (e *Editor) put(sheet string, row, col int, h *taken, text string, what pas
 			return err
 		}
 		delete(e.patches.errorCells[sheet], cell)
+		if text != "" || h.cell.Kind != grid.Empty {
+			if err := e.yieldSpill(sheet, row, col); err != nil {
+				return err
+			}
+		}
 		var err error
 		switch {
 		case text != "" && h.array:

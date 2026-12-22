@@ -81,6 +81,8 @@ type layout struct {
 	tables []tablePart
 	links  []rawLink // while reading
 	conds  bool      // the sheet has conditional formats
+	// valueMeta: a cell carries value metadata (see richerrors.go).
+	valueMeta bool
 }
 
 // tablePart is an Excel table (Insert › Table) as stored: its part, its
@@ -167,6 +169,7 @@ func parse(data []byte) (wb *grid.Workbook, layouts map[string]*layout, stamped 
 		}
 	}
 
+	rich := p.richErrorsOf(rels)
 	pending := false
 	layouts = map[string]*layout{}
 	var people map[string]string // who wrote comment threads, read when needed
@@ -179,7 +182,7 @@ func parse(data []byte) (wb *grid.Workbook, layouts map[string]*layout, stamped 
 		sh.Hidden = s.State == "hidden" || s.State == "veryHidden"
 		lay := &layout{spills: map[[2]int]grid.Range{}}
 		layouts[s.Name] = lay
-		hasPending, err := p.worksheet(rel.Target, sh, lay, sst, xfFmt, stale)
+		hasPending, err := p.worksheet(rel.Target, sh, lay, sst, xfFmt, rich, stale)
 		if err != nil {
 			return nil, nil, false, fmt.Errorf("reading sheet %q: %w", s.Name, err)
 		}
@@ -450,7 +453,7 @@ type sharedFormula struct {
 
 // worksheet streams one sheet's XML into sh. It reports whether any formula
 // value is pending.
-func (p *pkg) worksheet(name string, sh *grid.Sheet, lay *layout, sst []string, xfFmt []uint16, stale bool) (bool, error) {
+func (p *pkg) worksheet(name string, sh *grid.Sheet, lay *layout, sst []string, xfFmt []uint16, rich map[int]string, stale bool) (bool, error) {
 	r, err := p.open(name)
 	if err != nil {
 		return false, err
@@ -506,7 +509,7 @@ func (p *pkg) worksheet(name string, sh *grid.Sheet, lay *layout, sst []string, 
 		case "c":
 			col++
 			var typ, style string
-			dynamic := false
+			dynamic, vm := false, 0
 			for _, a := range se.Attr {
 				switch a.Name.Local {
 				case "r":
@@ -519,11 +522,19 @@ func (p *pkg) worksheet(name string, sh *grid.Sheet, lay *layout, sst []string, 
 					style = a.Value
 				case "cm":
 					dynamic = a.Value != "" && a.Value != "0"
+				case "vm":
+					vm, _ = strconv.Atoi(a.Value)
 				}
 			}
 			c, arrayRef, err := readCell(dec, typ, sst, shared, row, col)
 			if err != nil {
 				return false, err
+			}
+			if vm > 0 {
+				lay.valueMeta = true
+				if code := rich[vm]; code != "" && c.Kind == grid.Error && c.Text == "#VALUE!" {
+					c.Text = code
+				}
 			}
 			if dynamic && c.Formula != "" {
 				spill := grid.Range{R1: row, C1: col, R2: row, C2: col}

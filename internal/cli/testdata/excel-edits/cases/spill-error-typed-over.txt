@@ -1,0 +1,5 @@
+# A number typed over a #SPILL! Excel itself saved: the array is gone.
+book: scripts/oracle/testdata/saved-spill.xlsx
+
+excel: set value of range "D2" of s to 5
+sheets: ["set","BOOK","D2","5"]

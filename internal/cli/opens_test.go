@@ -1,0 +1,296 @@
+package cli
+
+import (
+	"archive/zip"
+	"bytes"
+	"io"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/eemax/sheets/internal/xlsx"
+	"github.com/eemax/sheets/scripts/oracle/excel"
+)
+
+// Every file sheets saves opens in Excel (docs/excel-findings.md, part 1).
+
+// opensBook writes Data!A1:C4, with a formula, and a sheet Other.
+func opensBook(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	t.Setenv("SHEETS_CACHE_DIR", filepath.Join(dir, ".cache"))
+	path := filepath.Join(dir, "b.xlsx")
+	if out, code := runCLI("Name\tQty\tTwice\nb\t2\t=B2*2\nc\t3\t=SUMIF(A2:A4,\"c\",B2:B4)\na\t4\t=B4*2\n", "write", path, "Data!A1"); code != 0 {
+		t.Fatal(out)
+	}
+	if out, code := runCLI("", "sheet", "add", path, "Other"); code != 0 {
+		t.Fatal(out)
+	}
+	return path
+}
+
+// opens fails when a file holds what Excel refuses, by sheets' own rules and
+// by the oracle's, which were written apart.
+func opens(t *testing.T, about, path string) {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rs, err := xlsx.Refusals(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rs) > 0 {
+		t.Errorf("%s: saved a file Excel refuses: %v", about, rs)
+	}
+	if why := excel.Broken(data); why != "" {
+		t.Errorf("%s: saved a file Excel refuses: %s", about, why)
+	}
+}
+
+// TestEverySaveOpens has each command that can bring content into a file
+// bring each kind Excel refuses. It either stores it in a form Excel opens,
+// or stops, says where and why, and leaves the file as it was.
+func TestEverySaveOpens(t *testing.T) {
+	long := strings.Repeat("x", 32768)
+	type edit struct {
+		stdin string
+		args  []string
+	}
+	e := func(args ...string) edit { return edit{"", args} }
+	in := func(stdin string, args ...string) edit { return edit{stdin, args} }
+	// stored are contents a cell takes: each comes in by every way to write one.
+	type content struct {
+		name, text string
+		stops      bool
+	}
+	contents := []content{
+		{"a number no formula holds", "=1E308*10", true},
+		{"an empty third argument", `=SUMIF(A2:A4,"b",)`, true},
+		{"a calculation where cells go", `=COUNTIF(B2:B4*1,2)`, true},
+		{"a wrong count of arguments", `=ROUND(B2)`, true},
+		{"a newer error in a formula", `=IF(B2=#SPILL!,1,2)`, true},
+		{"an array of uneven rows", `=SUM({1,2;3})`, true},
+		{"a text too long", long, true},
+		{"#SPILL!", "=B2:B4*2", false}, // blocked by the text below it
+		{"#CALC!", "=FILTER(B2:B4,B2:B4>9)", false},
+		{"#CALC! under a formula", "=ERROR.TYPE(FILTER(B2:B4,B2:B4>9))", false},
+		{"#CALC! passed on", "=@FILTER(B2:B4,B2:B4>9)+1", false},
+		{"#SPILL! as text", "#SPILL!", false},
+	}
+	js := func(s string) string { return "`" + s + "`" }
+	for _, stream := range []string{"never", "always"} {
+		for _, c := range contents {
+			ways := map[string]edit{
+				"set":    e("set", "@", "Data!E2", c.text),
+				"write":  in(`"`+strings.ReplaceAll(c.text, `"`, `""`)+"\"\n", "write", "@", "Data!E2"),
+				"do":     in("set Data!H1 1\nset Data!E2 '"+strings.ReplaceAll(c.text, "'", `'\''`)+"'\n", "do", "@"),
+				"script": in("", "script", "@", "-e", "workbook.getWorksheet('Data').getRange('E2').setValue("+js(c.text)+")"),
+			}
+			for way, ed := range ways {
+				t.Run(stream+"/"+c.name+"/"+way, func(t *testing.T) {
+					t.Setenv("SHEETS_STREAM", stream)
+					path := opensBook(t)
+					if c.name == "#SPILL!" {
+						runCLI("", "set", path, "Data!E3", "in the way")
+					}
+					before, _ := os.ReadFile(path)
+					out, code := runCLI(ed.stdin, at(ed.args, path)...)
+					after, _ := os.ReadFile(path)
+					opens(t, way, path)
+					if stopped := code != 0 && bytes.Equal(before, after); stopped != c.stops {
+						t.Fatalf("exit %d, file changed %v:\n%.400s", code, !bytes.Equal(before, after), out)
+					}
+					if c.stops && !(strings.Contains(out, "E2") && strings.Contains(out, "Excel cannot load") || strings.Contains(out, "above the 32,767")) {
+						t.Errorf("does not say where and why:\n%.400s", out)
+					}
+				})
+			}
+		}
+		// The commands that make a formula, a rule or a place of their own.
+		for name, ed := range map[string]edit{
+			"replace in formulas":  e("replace", "@", ",B2:B4)", ",)", "Data", "--formulas"),
+			"replace values":       e("replace", "@", "b", "=1E308*1", "Data!A2"),
+			"cond formula":         e("cond", "@", "Data!A2:A4", "=SUMIF(A2:A4,1,)>0", "bold"),
+			"cond compare":         e("cond", "@", "Data!A2:A4", "> =1E308*10", "bold"),
+			"validate formula":     e("validate", "@", "Data!A2:A4", "formula", "=1E308*10>A2"),
+			"validate list":        e("validate", "@", "Data!A2:A4", "list", "=OFFSET(1,1,1)"),
+			"validate whole":       e("validate", "@", "Data!A2:A4", "whole", ">= =1E308*10"),
+			"link text":            e("link", "@", "Data!E2", "https://example.com", "--text", long),
+			"script formula":       e("script", "@", "-e", "workbook.getWorksheet('Data').getRange('E2').setFormula('=ROUND(1)')"),
+			"script merge":         e("script", "@", "-e", "let s=workbook.getWorksheet('Data');s.getRange('E1:F2').merge();s.getRange('F2:G3').merge()"),
+			"script name":          e("script", "@", "-e", "workbook.addNamedItem('Bad','=1E308*10')"),
+			"sort":                 e("sort", "@", "Data!A1:C4", "Name"),
+			"fmt":                  e("fmt", "@"),
+			"copy":                 e("copy", "@", "Data!A1:C4", "Other!B2"),
+			"move":                 e("move", "@", "Data!A1:C4", "Other!B2"),
+			"rows delete":          e("rows", "delete", "@", "Data!2"),
+			"cols delete":          e("cols", "delete", "@", "Data!B"),
+			"sheet copy":           e("sheet", "copy", "@", "Data", "Copy"),
+			"sheet delete":         e("sheet", "delete", "@", "Other"),
+			"append at an odd row": in("z\t9\n", "write", "@", "Data!A1", "--append"),
+		} {
+			t.Run(stream+"/"+name, func(t *testing.T) {
+				t.Setenv("SHEETS_STREAM", stream)
+				path := opensBook(t)
+				before, _ := os.ReadFile(path)
+				out, code := runCLI(ed.stdin, at(ed.args, path)...)
+				after, _ := os.ReadFile(path)
+				opens(t, name, path)
+				if code != 0 && !bytes.Equal(before, after) {
+					t.Errorf("exit %d, and the file changed:\n%s", code, out)
+				}
+				t.Logf("exit %d: %.200s", code, out)
+			})
+		}
+		// Errors stored by commands that move or copy cells which hold them.
+		for name, args := range map[string][]string{
+			"copy": {"copy", "@", "Data!E2", "Other!B2"}, "copy values": {"copy", "@", "Data!E2", "Other!B2", "--values"},
+			"move": {"move", "@", "Data!E2", "Other!B2"}, "sheet copy": {"sheet", "copy", "@", "Data", "Copy"},
+			"rows insert": {"rows", "insert", "@", "Data!1"}, "cols delete": {"cols", "delete", "@", "Data!A"},
+			"sort": {"sort", "@", "Data!A1:E4", "Name"}, "fmt": {"fmt", "@"}, "note": {"note", "@", "Data!E2", "hm"},
+		} {
+			t.Run(stream+"/#CALC! through "+name, func(t *testing.T) {
+				t.Setenv("SHEETS_STREAM", stream)
+				path := opensBook(t)
+				if out, code := runCLI("", "set", path, "Data!E1", "Big", "Data!E2", "=@FILTER(B2:B4,B2:B4>9)"); code != 0 {
+					t.Fatal(out)
+				}
+				before, _ := os.ReadFile(path)
+				out, code := runCLI("", at(args, path)...)
+				if after, _ := os.ReadFile(path); code != 0 && !bytes.Equal(before, after) {
+					t.Fatalf("exit %d, and the file changed:\n%s", code, out)
+				}
+				opens(t, name, path)
+			})
+		}
+	}
+}
+
+// at puts a path where @ stands.
+func at(args []string, path string) []string {
+	out := append([]string{}, args...)
+	for i, a := range out {
+		if a == "@" {
+			out[i] = path
+		}
+	}
+	return out
+}
+
+// plant rewrites a part of a workbook as another program might have.
+func plant(t *testing.T, path, part, old, with string) {
+	t.Helper()
+	zr, err := zip.OpenReader(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer zr.Close()
+	var buf bytes.Buffer
+	zw, found := zip.NewWriter(&buf), false
+	for _, f := range zr.File {
+		rc, _ := f.Open()
+		b, _ := io.ReadAll(rc)
+		rc.Close()
+		if f.Name == part {
+			if loc := regexp.MustCompile(old).FindSubmatchIndex(b); loc != nil {
+				found = true
+				b = append(regexp.MustCompile(old).Expand(append([]byte{}, b[:loc[0]]...), []byte(with), b, loc), b[loc[1]:]...)
+			}
+		}
+		w, _ := zw.Create(f.Name)
+		w.Write(b)
+	}
+	if !found {
+		t.Fatalf("%s has no %s", part, old)
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, buf.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// refusedKinds puts each kind of content Excel refuses into opensBook's file.
+var refusedKinds = map[string][3]string{
+	"formula":    {"xl/worksheets/sheet1.xml", `(<f>)B2\*2`, "${1}1E308*10"},
+	"error":      {"xl/worksheets/sheet1.xml", `<c r="C2"[^>]*><f>B2\*2</f><v>4</v>`, `<c r="C2" t="e"><f>B2*2</f><v>#NOPE!</v>`},
+	"boolean":    {"xl/worksheets/sheet1.xml", `<c r="B2"([^>]*)><v>2</v>`, `<c r="B2" t="b"><v>2</v>`},
+	"number":     {"xl/worksheets/sheet1.xml", `<c r="B2"([^>]*)><v>2</v>`, `<c r="B2"><v>NaN</v>`},
+	"text":       {"xl/worksheets/sheet1.xml", `<c r="B2"([^>]*)><v>2</v>`, `<c r="B2" t="inlineStr"><is><t>` + strings.Repeat("x", 32768) + `</t></is>`},
+	"style":      {"xl/worksheets/sheet1.xml", `<c r="B2"`, `<c r="B2" s="999"`},
+	"metadata":   {"xl/worksheets/sheet1.xml", `<c r="B2"`, `<c r="B2" vm="7"`},
+	"cell twice": {"xl/worksheets/sheet1.xml", `(<c r="B2"[^>]*><v>2</v></c>)`, "$1$1"},
+	"rows":       {"xl/worksheets/sheet1.xml", `(<row r="2".*?</row>)(<row r="3".*?</row>)`, "$2$1"},
+	"merges":     {"xl/worksheets/sheet1.xml", `</sheetData>`, `</sheetData><mergeCells count="2"><mergeCell ref="E1:F2"/><mergeCell ref="F2:G3"/></mergeCells>`},
+	"name":       {"xl/workbook.xml", `</sheets>`, `</sheets><definedNames><definedName name="Bad">1E308*10</definedName></definedNames>`},
+}
+
+// TestGuard: whatever way a refused file is made, saving it stops, unless
+// the error in it has a form Excel opens; the file on disk stays.
+func TestGuard(t *testing.T) {
+	for kind, how := range refusedKinds {
+		t.Run(kind, func(t *testing.T) {
+			path := opensBook(t)
+			was, _ := os.ReadFile(path)
+			bad := path + ".bad"
+			os.WriteFile(bad, was, 0o644)
+			plant(t, bad, how[0], how[1], how[2])
+			data, _ := os.ReadFile(bad)
+			if rs, err := xlsx.Refusals(data); err != nil || len(rs) == 0 {
+				t.Fatalf("not found refused: %v %v", rs, err)
+			}
+			err := xlsx.SaveData(path, data)
+			now, _ := os.ReadFile(path)
+			if kind == "error" {
+				if err != nil {
+					t.Fatal(err)
+				}
+				opens(t, kind, path)
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), "the file is as it was. What to do: ") {
+				t.Errorf("the save says: %v", err)
+			}
+			if !bytes.Equal(was, now) {
+				t.Error("the file changed")
+			}
+		})
+	}
+}
+
+// A file that did not open before stays editable: the save goes through,
+// and a warning names what Excel still refuses. Once nothing it is known to
+// refuse is left, the warning says so, and check finds nothing either.
+func TestEditUnopenable(t *testing.T) {
+	for _, stream := range []string{"never", "always"} {
+		t.Setenv("SHEETS_STREAM", stream)
+		path := opensBook(t)
+		how := refusedKinds["formula"]
+		plant(t, path, how[0], how[1], how[2])
+		check, _ := runCLI("", "check", path, "--json")
+		if !strings.Contains(check, `"rule":"will-not-open","severity":"error","sheet":"Data","cells":["C2"]`) {
+			t.Errorf("%s: check does not name it:\n%s", stream, check)
+		}
+		out, code := runCLI("", "set", path, "Data!H9", "1")
+		if code != 0 || !strings.Contains(out, "warning: Excel would not open this file before this change, and still will not: Data!C2: Excel cannot load =1E308*10") {
+			t.Errorf("%s: an edit elsewhere: exit %d:\n%s", stream, code, out)
+		}
+		// One more of the kind is this edit's.
+		if out, code := runCLI("", "copy", path, "Data!C2", "Data!H2"); code == 0 || !strings.Contains(out, "Nothing was saved") {
+			t.Errorf("%s: a copy of it: exit %d:\n%s", stream, code, out)
+		}
+		out, code = runCLI("", "set", path, "Data!C2", "=B2*2")
+		if code != 0 || !strings.Contains(out, "Nothing it is known to refuse is left in it") {
+			t.Errorf("%s: the repair: exit %d:\n%s", stream, code, out)
+		}
+		opens(t, stream, path)
+		if out, _ := runCLI("", "check", path); strings.Contains(out, "will not open") {
+			t.Errorf("%s: check still finds:\n%s", stream, out)
+		}
+	}
+}

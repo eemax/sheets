@@ -1,0 +1,5 @@
+# A cell copied over a #SPILL! Excel itself saved.
+book: scripts/oracle/testdata/saved-spill.xlsx
+
+excel: copy range range "B2" of s destination range "D2" of s
+sheets: ["copy","BOOK","B2","D2"]

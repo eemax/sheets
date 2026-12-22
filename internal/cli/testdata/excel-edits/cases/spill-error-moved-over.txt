@@ -1,0 +1,5 @@
+# A cell moved over a #SPILL! Excel itself saved.
+book: scripts/oracle/testdata/saved-spill.xlsx
+
+excel: cut range range "B1" of s destination range "D2" of s
+sheets: ["move","BOOK","B1","D2"]

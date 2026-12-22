@@ -81,7 +81,7 @@ func Format(path string, opts FormatOptions) (*FormatResult, error) {
 	}
 	res.Before, res.After = data, buf
 	if opts.DryRun {
-		return res, nil
+		return res, wouldSave(path, buf)
 	}
 	return res, writeAtomic(path, buf)
 }
