@@ -59,6 +59,9 @@ func (e *Editor) Style(sheet string, r grid.Range, l *Look) (StyleResult, error)
 		return StyleResult{}, err
 	}
 	at := clip(r, e.used(sheet))
+	if l.Merge != nil && *l.Merge && at.Rows() == 1 && at.Cols() == 1 {
+		return StyleResult{}, fmt.Errorf("%s is one cell: merge joins the cells of a range", grid.FormatRef(sheet, at))
+	}
 	st := e.styler()
 	before := len(st.Notes())
 	err = st.apply(sheet, at, l, nil)
@@ -420,19 +423,30 @@ func (e *Editor) View(sheet string, o ViewOptions) error {
 		if err := setVisible(f, sheet, r, false); err != nil {
 			return err
 		}
+		e.shows(sheet).lines(r, true)
 	}
 	for _, r := range o.Show {
 		if err := setVisible(f, sheet, r, true); err != nil {
 			return err
 		}
+		e.shows(sheet).lines(r, false)
 	}
 	if o.Filter != nil || o.NoFilter {
 		rec := Record{Kind: "view", Sheet: sheet, Areas: []grid.Range{{R1: 1, C1: 1, R2: 1, C2: 1}}, Args: []string{"nofilter"}}
 		if o.Filter != nil {
+			at := clip(*o.Filter, e.used(sheet)) // whole columns as far as they are used
+			if at.Empty() || at.Rows() == 1 && at.Cols() == 1 {
+				return fmt.Errorf("%s: a filter takes the header row and the rows under it, like A1:F200", o.Filter)
+			}
+			o.Filter = &at
 			rec.Areas, rec.Args = []grid.Range{*o.Filter}, []string{"filter"}
 		}
 		if err := e.filter(sheet, o.Filter); err != nil {
 			return err
+		}
+		e.shows(sheet).filter = grid.Range{}
+		if o.Filter != nil {
+			e.shows(sheet).filter = *o.Filter
 		}
 		if _, err := addRecord(f, rec); err != nil {
 			return err
@@ -509,6 +523,57 @@ func (e *Editor) filter(sheet string, at *grid.Range) error {
 	return f.SetSheetProps(sheet, &props)
 }
 
+// shown is what a sheet hides and filters now: as opened, and as View has
+// changed it since.
+type shown struct {
+	rows, cols []grid.Run
+	filter     grid.Range
+}
+
+func (e *Editor) shows(sheet string) *shown {
+	v := e.shown[sheet]
+	if v == nil {
+		v = &shown{}
+		if s := e.wb.Sheet(sheet); s != nil {
+			v.rows, v.cols, v.filter = slices.Clone(s.HiddenRows), slices.Clone(s.HiddenCols), s.Filter
+		}
+		if e.shown == nil {
+			e.shown = map[string]*shown{}
+		}
+		e.shown[sheet] = v
+	}
+	return v
+}
+
+// lines hides or shows whole rows or columns.
+func (v *shown) lines(r grid.Range, hide bool) {
+	runs, at := &v.rows, grid.Run{From: r.R1, To: r.R2}
+	if r.R1 == 1 && r.R2 == grid.MaxRows {
+		runs, at = &v.cols, grid.Run{From: r.C1, To: r.C2}
+	}
+	var out []grid.Run
+	for _, h := range *runs {
+		switch {
+		case h.To < at.From-1 || h.From > at.To+1:
+			out = append(out, h)
+		case hide: // one run with those it meets
+			at.From, at.To = min(at.From, h.From), max(at.To, h.To)
+		default:
+			if h.From < at.From {
+				out = append(out, grid.Run{From: h.From, To: min(h.To, at.From-1)})
+			}
+			if h.To > at.To {
+				out = append(out, grid.Run{From: max(h.From, at.To+1), To: h.To})
+			}
+		}
+	}
+	if hide {
+		out = append(out, at)
+	}
+	slices.SortFunc(out, func(a, b grid.Run) int { return a.From - b.From })
+	*runs = out
+}
+
 // ViewOf reports how a sheet shows.
 func (e *Editor) ViewOf(sheet string) (ViewState, error) {
 	sheet, err := e.sheetName(sheet)
@@ -532,16 +597,15 @@ func (e *Editor) ViewOf(sheet string) (ViewState, error) {
 			v.Zoom = int(*so.ZoomScale)
 		}
 	}
-	if s := e.wb.Sheet(sheet); s != nil {
-		for _, h := range s.HiddenRows {
-			v.HiddenRows = append(v.HiddenRows, runText(h, strconv.Itoa))
-		}
-		for _, h := range s.HiddenCols {
-			v.HiddenCols = append(v.HiddenCols, runText(h, grid.ColName))
-		}
-		if s.Filter.R1 > 0 && !e.patches.noFilter[sheet] {
-			v.Filter = s.Filter.String()
-		}
+	s := e.shows(sheet)
+	for _, h := range s.rows {
+		v.HiddenRows = append(v.HiddenRows, runText(h, strconv.Itoa))
+	}
+	for _, h := range s.cols {
+		v.HiddenCols = append(v.HiddenCols, runText(h, grid.ColName))
+	}
+	if s.filter.R1 > 0 && !e.patches.noFilter[sheet] {
+		v.Filter = s.filter.String()
 	}
 	if idx, err := f.GetSheetIndex(sheet); err == nil {
 		v.Active = idx == f.GetActiveSheetIndex()

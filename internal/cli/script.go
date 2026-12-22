@@ -227,6 +227,7 @@ type scriptSession struct {
 	unknown  map[string]bool  // cells read whose value is unknown
 	recent   map[cellKey]bool // formulas the open editor wrote
 	styled   map[string]bool  // ranges styled
+	active   *sheetRef        // the sheet activated, if one was
 }
 
 // sheetRef names a sheet for the objects standing for it, through renames.
@@ -365,6 +366,9 @@ func (s *scriptSession) run(name, js string, args []string, timeout time.Duratio
 	}
 	fn, ok := goja.AssertFunction(main)
 	if !ok {
+		if len(args) > 0 {
+			return nil, errors.New("--arg goes to the script's main, and it defines none (function main(workbook, arg) { ... })")
+		}
 		return nil, nil // plain code, run already
 	}
 	params := []goja.Value{vm.Get("workbook")}

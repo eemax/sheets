@@ -100,6 +100,23 @@ func (c *csvEditor) AddTableColumn(table, name, before, formula string) (TableCo
 func (c *csvEditor) DeleteTableColumn(table, name string) (TableColumn, error) {
 	return TableColumn{}, errCSV(c.path, "Excel tables")
 }
+
+// ClearRange clears values; formats, notes and links a CSV file has none of.
+func (c *csvEditor) ClearRange(sheet string, r grid.Range, w ClearWhat) (RangeResult, error) {
+	if !w.Contents {
+		return RangeResult{}, errCSV(c.path, "formatting, notes or links")
+	}
+	return c.Editor.ClearRange(sheet, r, w)
+}
+
+// CopyRange copies values.
+func (c *csvEditor) CopyRange(from string, src grid.Range, to string, at grid.Range, o CopyOptions) (RangeResult, error) {
+	if o.Formats {
+		return RangeResult{}, errCSV(c.path, "formatting")
+	}
+	return c.Editor.CopyRange(from, src, to, at, o)
+}
+
 func (c *csvEditor) SetVisible(name string, visible bool) error {
 	return errCSV(c.path, "hidden sheets")
 }

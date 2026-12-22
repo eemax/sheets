@@ -6,6 +6,7 @@ import (
 	"io"
 	"math"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 
@@ -67,7 +68,10 @@ In formulas, {r} stands for the row the value lands on, so the patterns
 
 --append writes below the last used row. When the first input row matches
 the sheet's header names, columns are matched by name and that row is
-skipped.`,
+skipped.
+
+A range instead of a cell must be the size of the block (whole columns, its
+width).`,
 		Args: cobra.RangeArgs(1, 2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			var r io.Reader = a.stdin
@@ -172,6 +176,9 @@ func writeRows(ed book.Editor, file, ref string, rows [][]input.Value, clear, ap
 	for i := range cols {
 		cols[i] = col0 + i
 	}
+	if err := fits(sheet, anchor, len(rows), width); err != nil && !appendRows {
+		return nil, err
+	}
 	skipped := 0                         // input rows consumed as a header
 	var totals func() ([]cellRef, error) // extends a total row over appended rows
 	var appendTo *analyze.Region         // the table rows are appended to
@@ -199,6 +206,9 @@ func writeRows(ed book.Editor, file, ref string, rows [][]input.Value, clear, ap
 				return nil, err
 			} else if ok && header {
 				cols = mapped
+				if first := slices.Min(mapped); anchor != nil && anchor.C1 > 1 && anchor.C1 != first {
+					return nil, fmt.Errorf("%s: the input's header names columns from %s on: leave out the cell, or the header row", grid.FormatRef(sheet, *anchor), grid.ColName(first))
+				}
 				rows = rows[1:]
 				skipped = 1
 				if len(rows) == 0 {
@@ -247,6 +257,19 @@ func writeRows(ed book.Editor, file, ref string, rows [][]input.Value, clear, ap
 				// Its charts and Excel table take in the new rows; after
 				// the insertion, which moves what lay below.
 				ed.ExtendTable(sheet, table.Body, len(rows))
+			}
+			if anchor != nil {
+				if anchor.R1 > row0 {
+					return nil, fmt.Errorf("%s: --append writes below the last used row, in row %d: give the sheet alone to append there, or leave out --append to write at %s",
+						grid.FormatRef(sheet, *anchor), row0, grid.CellName(anchor.R1, anchor.C1))
+				}
+				if err := fits(sheet, anchor, len(rows), width); err != nil {
+					return nil, err
+				}
+				if anchor.R1 != row0 && anchor.R2 < grid.MaxRows && anchor.Rows()*anchor.Cols() > 1 {
+					return nil, fmt.Errorf("%s: --append writes below the last used row, in row %d: give the sheet, or the column to start in (%s)",
+						grid.FormatRef(sheet, *anchor), row0, grid.FormatRef(sheet, grid.Range{R1: 1, C1: anchor.C1, R2: 1, C2: anchor.C1}))
+				}
 			}
 		}
 	}

@@ -61,6 +61,9 @@ filled, the value range or the distinct values, and formula patterns
 written with {r} for the current row (D{r}-E{r}). A few sample rows follow.`,
 		Args: cobra.RangeArgs(1, 2),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := atLeast(cmd, 0, "sample"); err != nil {
+				return err
+			}
 			wb, err := open(args[0])
 			if err != nil {
 				return err

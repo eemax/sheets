@@ -71,6 +71,8 @@ func (e *Editor) AddChart(spec ChartSpec) error {
 		return fmt.Errorf("stacked lines read as separate trends but are not; use a stacked area")
 	case spec.Type == "scatter" && spec.Stacked:
 		return fmt.Errorf("a scatter plot cannot be stacked")
+	case spec.Type == "pie" && spec.Stacked:
+		return fmt.Errorf("a pie shows one series, and stacks nothing")
 	}
 	types := map[string][2]excelize.ChartType{
 		"column":  {excelize.Col, excelize.ColStacked},

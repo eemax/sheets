@@ -353,6 +353,13 @@ func (b Border) sidesAt(edges uint8) []string {
 			}
 		}
 		return out
+	case "horizontal", "vertical":
+		for i, side := range all {
+			if edges&bits[i] == 0 && (side == "top" || side == "bottom") == (b.Sides == "horizontal") {
+				out = append(out, side)
+			}
+		}
+		return out
 	}
 	return []string{b.Sides}
 }

@@ -3,6 +3,7 @@ package cli
 import (
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -47,7 +48,12 @@ func (w *jsWorkbook) GetWorksheets() goja.Value {
 	return w.s.array(out)
 }
 
-func (w *jsWorkbook) GetActiveWorksheet() *jsWorksheet { return w.GetFirstWorksheet(true) }
+func (w *jsWorkbook) GetActiveWorksheet() *jsWorksheet {
+	if w.s.active != nil && w.s.hasSheet(w.s.active.name) {
+		return &jsWorksheet{w.s, w.s.active}
+	}
+	return w.GetFirstWorksheet(true)
+}
 
 func (w *jsWorkbook) GetFirstWorksheet(visibleOnly bool) *jsWorksheet {
 	wb := w.s.state()
@@ -190,7 +196,15 @@ func (w *jsWorksheet) Delete() {
 	w.s.done = append(w.s.done, "sheet "+name+" deleted")
 }
 
-func (w *jsWorksheet) Activate() {}
+// Activate makes the sheet the one Excel opens on.
+func (w *jsWorksheet) Activate() {
+	if w.s.sheet(w.ref).Hidden {
+		w.s.fail("activate: the worksheet %q is hidden; setVisibility(\"Visible\") first", w.ref.name)
+	}
+	w.s.must(w.s.editor().View(w.s.sheetName(w.ref), book.ViewOptions{Active: true}))
+	w.s.active = w.ref
+	w.s.done = append(w.s.done, "sheet "+w.ref.name+" active")
+}
 
 func (w *jsWorksheet) GetVisibility() string {
 	if w.s.sheet(w.ref).Hidden {
@@ -200,12 +214,33 @@ func (w *jsWorksheet) GetVisibility() string {
 }
 
 func (w *jsWorksheet) SetVisibility(v string) {
+	show := strings.EqualFold(v, "Visible")
+	if !show && !strings.EqualFold(v, "Hidden") {
+		w.s.fail("setVisibility(%q): sheets makes a worksheet Visible or Hidden", v)
+	}
 	name := w.s.sheetName(w.ref)
-	w.s.must(w.s.editor().SetVisible(name, strings.EqualFold(v, "Visible")))
+	w.s.must(w.s.editor().SetVisible(name, show))
 }
 
 func (w *jsWorksheet) Copy(position string, relativeTo *jsWorksheet) *jsWorksheet {
 	name := w.s.sheetName(w.ref)
+	near := ""
+	if relativeTo != nil {
+		near = w.s.sheetName(relativeTo.ref)
+	}
+	place := strings.ToLower(position)
+	switch place {
+	case "before", "after":
+		if near == "" {
+			w.s.fail("copy(%q): give the worksheet to place the copy %s", position, place)
+		}
+	case "", "none", "beginning", "end":
+		if near != "" {
+			w.s.fail("copy(%q): a worksheet to place the copy by goes with Before or After", position)
+		}
+	default:
+		w.s.fail("copy(%q): the position is None, Before, After, Beginning or End", position)
+	}
 	to := name + " (2)"
 	for n := 3; w.s.hasSheet(to); n++ {
 		to = fmt.Sprintf("%s (%d)", name, n)
@@ -215,6 +250,14 @@ func (w *jsWorksheet) Copy(position string, relativeTo *jsWorksheet) *jsWorkshee
 	// set just before goes with its mark and its result.
 	notes, err := w.s.rangeEditor().CopySheet(name, to)
 	w.s.must(err)
+	switch place {
+	case "before":
+		w.s.must(w.s.editor().MoveSheet(to, near, "", false, false))
+	case "after":
+		w.s.must(w.s.editor().MoveSheet(to, "", near, false, false))
+	case "beginning", "end":
+		w.s.must(w.s.editor().MoveSheet(to, "", "", place == "beginning", place == "end"))
+	}
 	w.s.warnings = append(w.s.warnings, notes...)
 	w.s.done = append(w.s.done, fmt.Sprintf("sheet %s copied to %s", name, to))
 	return &jsWorksheet{w.s, w.s.ref(to)}
@@ -756,13 +799,15 @@ func (r *jsRange) CopyFrom(source goja.Value, copyType string, skipBlanks, trans
 	}
 	o := book.CopyOptions{}
 	switch strings.ToLower(copyType) {
-	case "", "all", "formulas":
+	case "", "all":
+	case "formulas":
+		o.Formulas = true
 	case "values":
 		o.Values = true
 	case "formats":
 		o.Formats = true
 	default:
-		r.s.fail("copyFrom: copy type %q is not supported (all, values, formats)", copyType)
+		r.s.fail("copyFrom: copy type %q is not supported (all, formulas, values, formats)", copyType)
 	}
 	from, to, area := r.s.sheetName(src.sheet), r.s.sheetName(r.sheet), src.bounded()
 	res, err := r.s.rangeEditor().CopyRange(from, area, to, r.r, o)
@@ -811,12 +856,20 @@ func (r *jsRange) SetHyperlink(v goja.Value) {
 		}
 		return x.String()
 	}
-	l := &grid.Link{URL: get("address"), Tooltip: get("screenTip")}
-	if sub := get("documentReference"); sub != "" && l.URL == "" {
-		l.Location = sub
+	r.s.keys(o, "setHyperlink", "address", "documentReference", "screenTip", "textToDisplay")
+	l := grid.Link{URL: get("address"), Location: get("documentReference"), Tooltip: get("screenTip")}
+	if (l.URL == "") == (l.Location == "") {
+		r.s.fail("setHyperlink: give address (a web page, a mail or a file) or documentReference (a place in the workbook), one of the two")
 	}
+	rg := r.writable("setHyperlink")
 	name := r.s.sheetName(r.sheet)
-	r.s.must(r.s.editor().SetLink(name, r.r.R1, r.r.C1, l, get("textToDisplay")))
+	ed := r.s.editor()
+	for row := rg.R1; row <= rg.R2; row++ {
+		for col := rg.C1; col <= rg.C2; col++ {
+			at := l
+			r.s.must(ed.SetLink(name, row, col, &at, get("textToDisplay")))
+		}
+	}
 }
 
 // ---- Formats ----
@@ -844,7 +897,9 @@ func (f *jsFormat) SetColumnWidth(points float64) {
 }
 func (f *jsFormat) SetRowHeight(points float64) { f.rg.style(fmt.Sprintf("height=%g", points)) }
 func (f *jsFormat) AutofitColumns()             { f.rg.style("width=auto") }
-func (f *jsFormat) AutofitRows()                {}
+func (f *jsFormat) AutofitRows() {
+	f.rg.s.warnOnce("autofitRows did nothing: sheets works out no row heights, and Excel fits a row itself until a height is set for it (setRowHeight)")
+}
 
 type jsFont struct{ rg *jsRange }
 
@@ -852,7 +907,11 @@ func (f *jsFont) SetBold(b bool)          { f.rg.style(fmt.Sprintf("bold=%v", b)
 func (f *jsFont) SetItalic(b bool)        { f.rg.style(fmt.Sprintf("italic=%v", b)) }
 func (f *jsFont) SetStrikethrough(b bool) { f.rg.style(fmt.Sprintf("strike=%v", b)) }
 func (f *jsFont) SetUnderline(u string) {
-	f.rg.style(fmt.Sprintf("underline=%v", !strings.EqualFold(u, "None")))
+	on := strings.EqualFold(u, "Single")
+	if !on && !strings.EqualFold(u, "None") {
+		f.rg.s.fail("setUnderline(%q): sheets draws a Single underline, or None", u)
+	}
+	f.rg.style(fmt.Sprintf("underline=%v", on))
 }
 func (f *jsFont) SetColor(c string) { f.rg.style("color=" + c) }
 func (f *jsFont) SetSize(n float64) { f.rg.style(fmt.Sprintf("size=%g", n)) }
@@ -871,9 +930,23 @@ type jsSort struct {
 }
 
 // Apply sorts the range (or the table's data rows) by fields, each
-// {key: column index within the range, ascending?: bool}.
-func (s *jsSort) Apply(fields goja.Value, matchCase, hasHeaders bool, orientation string) {
+// {key: column index within the range, ascending?: bool}. The third
+// argument is hasHeaders for a range, and the method for a table, whose
+// header is known.
+func (s *jsSort) Apply(fields goja.Value, matchCase bool, third goja.Value, orientation, method string) {
 	ss := s.rg.s
+	hasHeaders := s.table == nil && third != nil && third.ToBoolean()
+	if s.table != nil && isGiven(third) {
+		if m, ok := third.Export().(string); ok {
+			method = m
+		}
+	}
+	if matchCase {
+		ss.fail("sort.apply: sheets sorts text without regard to case (matchCase false)")
+	}
+	if strings.EqualFold(method, "StrokeCount") {
+		ss.fail("sort.apply: sorting by stroke count is not supported")
+	}
 	if strings.EqualFold(orientation, "Columns") {
 		ss.fail("sort: sheets sorts rows, not columns")
 	}
@@ -895,16 +968,28 @@ func (s *jsSort) Apply(fields goja.Value, matchCase, hasHeaders bool, orientatio
 		if !ok {
 			ss.fail("sort.apply: each field is {key, ascending}")
 		}
+		ss.keys(fo, "sort.apply", "key", "ascending", "color", "dataOption", "icon", "sortOn", "subField")
+		if on := fo.Get("sortOn"); isGiven(on) && !strings.EqualFold(on.String(), "Value") || isGiven(fo.Get("color")) || isGiven(fo.Get("icon")) {
+			ss.fail("sort.apply: sheets sorts by values, not by colours or icons")
+		}
+		if as := fo.Get("dataOption"); isGiven(as) && !strings.EqualFold(as.String(), "Normal") || isGiven(fo.Get("subField")) {
+			ss.fail("sort.apply: sheets sorts values as they are: numbers, then text; dataOption and subField are not supported")
+		}
 		key := fo.Get("key")
 		if key == nil || goja.IsUndefined(key) {
 			ss.fail("sort.apply: a field needs its key, the column's index in the range")
 		}
-		col := area.C1 + int(key.ToInteger())
+		n := ss.whole(key, "sort.apply: key")
+		col := area.C1 + n
 		if col < area.C1 || col > area.C2 {
-			ss.fail("sort.apply: key %d is outside the range's %d columns", key.ToInteger(), area.Cols())
+			ss.fail("sort.apply: key %d is outside the range's %d columns", n, area.Cols())
 		}
 		asc := fo.Get("ascending")
-		keys = append(keys, book.SortKey{Col: col, Desc: asc != nil && !goja.IsUndefined(asc) && !asc.ToBoolean()})
+		desc := isGiven(asc) && !asc.ToBoolean()
+		if slices.ContainsFunc(keys, func(k book.SortKey) bool { return k.Col == col && k.Desc != desc }) {
+			ss.fail("sort.apply: key %d is given both ways; give each column once", n)
+		}
+		keys = append(keys, book.SortKey{Col: col, Desc: desc})
 	}
 	name := ss.sheetName(rg.sheet)
 	res, err := ss.rangeEditor().SortRange(name, area, keys)
@@ -1051,7 +1136,7 @@ func (t *jsTable) AddRow(index goja.Value, values goja.Value) {
 // above its total row, filling its formula columns.
 func (t *jsTable) AddRows(index goja.Value, values goja.Value) {
 	if index != nil && !goja.IsUndefined(index) && !goja.IsNull(index) {
-		if n := index.ToInteger(); n != -1 && int(n) != t.GetRowCount() {
+		if n := t.s.whole(index, "addRows: the index"); n != -1 && n != t.GetRowCount() {
 			t.s.fail("addRows at %d: sheets adds rows at a table's end (index -1 or omitted)", n)
 		}
 	}
@@ -1101,10 +1186,14 @@ func (t *jsTable) AddRows(index goja.Value, values goja.Value) {
 	t.s.done = append(t.s.done, note)
 }
 
-// DeleteRowsAt deletes count rows of the table's data from index.
-func (t *jsTable) DeleteRowsAt(index, count int) {
-	if count < 1 {
-		count = 1
+// DeleteRowsAt deletes count rows of the table's data from index; one,
+// without a count.
+func (t *jsTable) DeleteRowsAt(index int, howMany goja.Value) {
+	count := 1
+	if isGiven(howMany) {
+		if count = t.s.whole(howMany, "deleteRowsAt: the count"); count < 1 {
+			t.s.fail("deleteRowsAt(%d, %d): give a count of 1 or more", index, count)
+		}
 	}
 	body := t.part("#Data").r
 	if index < 0 || index+count > body.Rows() {
@@ -1118,14 +1207,13 @@ func (t *jsTable) DeleteRowsAt(index, count int) {
 // AddColumn adds a column at index (-1 or omitted: the end). values are its
 // cells: with its header first, or its data alone when name gives that.
 func (t *jsTable) AddColumn(index goja.Value, values goja.Value, name goja.Value) *jsTableColumn {
-	given := func(v goja.Value) bool { return v != nil && !goja.IsUndefined(v) && !goja.IsNull(v) }
 	if !t.excel {
 		t.s.fail("addColumn: %s is a plain range, not an Excel table; insert the sheet's column (getRange(\"C:C\").insert(\"Right\"))", t.name)
 	}
 	cols := t.columns()
 	at, before := len(cols), ""
-	if given(index) && index.ToInteger() != -1 {
-		if at = int(index.ToInteger()); at < 0 || at > len(cols) {
+	if isGiven(index) && t.s.whole(index, "addColumn: the index") != -1 {
+		if at = t.s.whole(index, "addColumn: the index"); at < 0 || at > len(cols) {
 			t.s.fail("addColumn at %d: the table has %d columns", at, len(cols))
 		}
 	}
@@ -1133,7 +1221,7 @@ func (t *jsTable) AddColumn(index goja.Value, values goja.Value, name goja.Value
 		before = cols[at].name
 	}
 	var cells []goja.Value
-	if given(values) {
+	if isGiven(values) {
 		obj, ok := values.(*goja.Object)
 		if !ok || obj.ClassName() != "Array" {
 			t.s.fail("addColumn: values is an array, one value per row")
@@ -1141,7 +1229,7 @@ func (t *jsTable) AddColumn(index goja.Value, values goja.Value, name goja.Value
 		cells = t.part("#All").list(obj)
 	}
 	header, rows := "", t.GetRowCount()
-	if given(name) {
+	if isGiven(name) {
 		header = name.String()
 	}
 	if len(cells) == rows+1 {
@@ -1256,6 +1344,35 @@ func (s *scriptSession) tables() []*jsTable {
 	return out
 }
 
+// isGiven tells an argument from one left out.
+func isGiven(v goja.Value) bool { return v != nil && !goja.IsUndefined(v) && !goja.IsNull(v) }
+
+// whole reads a count or a position: text or a fraction, which JavaScript
+// would round to some other one, fails.
+func (s *scriptSession) whole(v goja.Value, what string) int {
+	if n, ok := v.Export().(int64); ok {
+		return int(n)
+	}
+	s.fail("%s is %s: give a whole number", what, v.String())
+	return 0
+}
+
+// keys fails on a property of an argument that nothing reads.
+func (s *scriptSession) keys(o *goja.Object, what string, known ...string) {
+	for _, k := range o.Keys() {
+		if !slices.Contains(known, k) && isGiven(o.Get(k)) {
+			s.fail("%s: there is no %s to give (%s)", what, k, strings.Join(known, ", "))
+		}
+	}
+}
+
+// warnOnce adds a warning, unless it is there.
+func (s *scriptSession) warnOnce(w string) {
+	if !slices.Contains(s.warnings, w) {
+		s.warnings = append(s.warnings, w)
+	}
+}
+
 // lineSpan names rows or columns: "row 4", "rows 4:9", "columns B:C".
 func lineSpan(word string, a, b int, name func(int) string) string {
 	if a == b {
@@ -1347,7 +1464,7 @@ type jsBorder struct {
 
 func (f *jsFormat) GetRangeBorder(index string) *jsBorder {
 	side, ok := map[string]string{"edgetop": "top", "edgebottom": "bottom", "edgeleft": "left", "edgeright": "right",
-		"insidehorizontal": "inner", "insidevertical": "inner"}[strings.ToLower(index)]
+		"insidehorizontal": "horizontal", "insidevertical": "vertical"}[strings.ToLower(index)]
 	if !ok {
 		f.rg.s.fail("getRangeBorder(%q): sheets draws the edges (edgeTop, edgeBottom, edgeLeft, edgeRight) and inside lines, not diagonals", index)
 	}
@@ -1355,19 +1472,22 @@ func (f *jsFormat) GetRangeBorder(index string) *jsBorder {
 }
 
 func (b *jsBorder) apply() {
-	line := map[string]string{"hairline": "hair", "thin": "thin", "medium": "medium", "thick": "thick"}[strings.ToLower(b.weight)]
-	switch strings.ToLower(b.style) {
-	case "none":
-		line = "none"
-	case "double":
-		line = "double"
-	case "dash", "dashdot", "dashdotdot", "slantdashdot":
-		line = "dashed"
-	case "dot":
-		line = "dotted"
+	style, weight := strings.ToLower(b.style), strings.ToLower(b.weight)
+	line := ""
+	switch style {
+	case "none", "double": // of one weight
+		line = style
+	case "slantdashdot":
+		line = style
+	default:
+		line = map[string]string{
+			"continuous hairline": "hair", "continuous thin": "thin", "continuous medium": "medium", "continuous thick": "thick",
+			"dash thin": "dashed", "dash medium": "mediumdashed", "dashdot thin": "dashdot", "dashdot medium": "mediumdashdot",
+			"dashdotdot thin": "dashdotdot", "dashdotdot medium": "mediumdashdotdot", "dot thin": "dotted",
+		}[style+" "+weight]
 	}
 	if line == "" {
-		line = "thin"
+		b.rg.s.fail("border: Excel has no %s line of weight %s (Continuous: Hairline, Thin, Medium, Thick; Dash, DashDot, DashDotDot: Thin, Medium; Dot: Thin; Double, SlantDashDot, None)", b.style, b.weight)
 	}
 	b.rg.style(fmt.Sprintf("border=%s:%s:%s", b.side, line, b.color))
 }
@@ -1398,7 +1518,7 @@ func (r *jsRange) RemoveDuplicates(columns goja.Value, includesHeader bool) *jsR
 	var keys []int
 	if o, ok := columns.(*goja.Object); ok && o.ClassName() == "Array" {
 		for _, v := range r.list(o) {
-			k := int(v.ToInteger())
+			k := r.s.whole(v, "removeDuplicates: a column")
 			if k < 0 || k >= area.Cols() {
 				r.s.fail("removeDuplicates: column %d is outside the range's %d columns", k, area.Cols())
 			}
@@ -1452,6 +1572,7 @@ func (r *jsRange) RemoveDuplicates(columns goja.Value, includesHeader bool) *jsR
 func (r *jsRange) Find(text string, criteria goja.Value) goja.Value {
 	var complete, matchCase, backwards bool
 	if o, ok := criteria.(*goja.Object); ok {
+		r.s.keys(o, "find", "completeMatch", "matchCase", "searchDirection")
 		get := func(k string) goja.Value { return o.Get(k) }
 		complete = get("completeMatch") != nil && get("completeMatch").ToBoolean()
 		matchCase = get("matchCase") != nil && get("matchCase").ToBoolean()
@@ -1503,6 +1624,9 @@ func (f *jsAutoFilter) Apply(rng goja.Value, column goja.Value, criteria goja.Va
 		f.w.s.fail("autoFilter.apply: sheets puts filter buttons on a table; hiding rows by criteria is not supported (filter the values in the script instead)")
 	}
 	rg := f.w.s.rangeArg(rng, f.w.GetRange("A1"))
+	if !strings.EqualFold(rg.sheet.name, f.w.ref.name) {
+		f.w.s.fail("autoFilter.apply: %s is on another sheet than this filter, which is %s's; use that sheet's getAutoFilter()", rg.GetAddress(), f.w.ref.name)
+	}
 	area := rg.bounded()
 	name := f.w.s.sheetName(f.w.ref)
 	f.w.s.must(f.w.s.editor().View(name, book.ViewOptions{Filter: &area}))

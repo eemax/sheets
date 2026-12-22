@@ -113,6 +113,8 @@ type Editor struct {
 	rowLooks map[string]map[int]*rowLook
 	styledTo map[string]map[int]int
 
+	// shown is what View changed of what sheets hide and filter.
+	shown map[string]*shown
 	// edits counts the session's changes to contents; res are the results
 	// worked out as of resAt changes, and calcWB the workbook they were
 	// worked out in.

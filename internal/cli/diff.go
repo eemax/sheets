@@ -54,6 +54,17 @@ with --ext-diff). Set it up once in a repository:
 			return cobra.RangeArgs(1, 2)(cmd, args)
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := atLeast(cmd, 1, "since"); err != nil {
+				return err
+			}
+			if err := atLeast(cmd, 0, "limit"); err != nil {
+				return err
+			}
+			if len(args) == 2 {
+				if err := idle(cmd, "with two files, which are compared as they are", "since"); err != nil {
+					return err
+				}
+			}
 			var oldWB, newWB *grid.Workbook
 			res := diffResult{}
 			var head string

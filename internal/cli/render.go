@@ -65,14 +65,29 @@ output says so).`,
 			if explicit {
 				opts.Range = &rg
 			}
+			ext := strings.ToLower(filepath.Ext(out))
+			if ext == ".htm" {
+				ext = ".html"
+			}
 			if format == "" {
 				format = "png"
-				if strings.EqualFold(filepath.Ext(out), ".html") {
+				if ext == ".html" {
 					format = "html"
 				}
 			}
 			if format != "png" && format != "html" {
 				return fmt.Errorf("unknown --format %q (png or html)", format)
+			}
+			if ext != "" && ext != "."+format {
+				return fmt.Errorf("-o %s: the drawing is %s, not what that name says; name it .%s (render makes .png and .html)", out, format, format)
+			}
+			if format == "html" {
+				if err := idle(cmd, "with an HTML page, which has no pixels of its own", "scale"); err != nil {
+					return err
+				}
+			}
+			if err := atLeast(cmd, 1, "max-rows", "max-cols"); err != nil {
+				return err
 			}
 			if out == "" {
 				base := strings.TrimSuffix(args[0], filepath.Ext(args[0]))
@@ -80,6 +95,13 @@ output says so).`,
 			}
 			if scale < 1 || scale > 4 {
 				return errors.New("--scale must be between 1 and 4")
+			}
+			if a.dryRun {
+				if a.json {
+					return a.printJSON(map[string]any{"file": out, "sheet": s.Name, "dry_run": true})
+				}
+				a.printf("dry run: would draw %s to %s; nothing was written\n", grid.QuoteSheet(s.Name), out)
+				return nil
 			}
 			tmp := out + ".tmp"
 			fh, err := os.Create(tmp)

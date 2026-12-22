@@ -24,6 +24,7 @@ type setCell struct {
 	Ref   string `json:"ref"`
 	Input string `json:"input"`
 	Cells int    `json:"cells"`
+	New   string `json:"created,omitempty"` // "file" or "sheet", when the cell made it
 }
 
 func (a *app) setCmd() *cobra.Command {
@@ -74,12 +75,19 @@ The file and sheet are created when missing. An empty value clears a cell.`,
 			for i := 1; i < len(args); i += 2 {
 				var sheet string
 				var rg *grid.Range
+				made := ""
 				if strings.Contains(args[i], "[") {
 					// A table reference: the cells it names (Sales[Margin],
 					// that column's data rows).
 					sheet, rg, err = analyze.Resolve(ed.Workbook(), args[i])
 				} else {
-					sheet, _, rg, err = sheetFor(ed, args[i])
+					var created bool
+					if sheet, created, rg, err = sheetFor(ed, args[i]); created {
+						made = "sheet"
+					}
+					if ed.Created() && i == 1 {
+						made = "file"
+					}
 				}
 				if err != nil {
 					return err
@@ -109,7 +117,7 @@ The file and sheet are created when missing. An empty value clears a cell.`,
 						writes = append(writes, write{sheet, r, c, cv})
 					}
 				}
-				res.Cells = append(res.Cells, setCell{Ref: grid.FormatRef(sheet, *rg), Input: args[i+1], Cells: rg.Rows() * rg.Cols()})
+				res.Cells = append(res.Cells, setCell{Ref: grid.FormatRef(sheet, *rg), Input: args[i+1], Cells: rg.Rows() * rg.Cols(), New: made})
 			}
 			var computed []string
 			if valuesOnly {
@@ -158,6 +166,9 @@ The file and sheet are created when missing. An empty value clears a cell.`,
 				line := fmt.Sprintf("%s ← %s", c.Ref, c.Input)
 				if c.Cells > 1 {
 					line += fmt.Sprintf(" (%d cells)", c.Cells)
+				}
+				if c.New != "" {
+					line += " (new " + c.New + ")"
 				}
 				a.printf("%s\n", line)
 			}

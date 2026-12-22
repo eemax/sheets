@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"regexp"
 	"strings"
@@ -36,6 +37,12 @@ text, ignoring case. --exact matches whole values, --regex takes a Go
 regular expression, --formulas searches formula text too.`,
 		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if args[1] == "" {
+				return errors.New("<text> is empty, which every cell matches: give what to find (sheets read or peek shows what is there)")
+			}
+			if err := atLeast(cmd, 0, "limit"); err != nil {
+				return err
+			}
 			wb, err := open(args[0])
 			if err != nil {
 				return err

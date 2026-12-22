@@ -147,6 +147,9 @@ type (
 // ParseLook reads style properties (see xlsx.ParseLook).
 func ParseLook(ws []string) (Look, error) { return xlsx.ParseLook(ws) }
 
+// CheckLook refuses properties of which some would do nothing.
+func CheckLook(ws []string) error { return xlsx.CheckLook(ws) }
+
 // ParseColor reads a colour: #RRGGBB or a name.
 func ParseColor(s string) (string, error) { return xlsx.ParseColor(s) }
 

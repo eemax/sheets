@@ -3,6 +3,7 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -10,6 +11,7 @@ import (
 	"github.com/eemax/sheets/internal/book"
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/eemax/sheets/internal/words"
+	"github.com/eemax/sheets/internal/xlsx"
 	"github.com/spf13/cobra"
 )
 
@@ -73,9 +75,9 @@ Properties:
                                          datetime, time, text, general
   format='0.0"x"'                        or an Excel number format code
   align=left|center|right|center-across  valign=top|middle|bottom  indent=N  rotate=-90..90
-  border=SIDES[:STYLE][:COLOR]           sides all, outline, inner, top, bottom, left,
-                                         right, none (top+bottom); style thin, medium,
-                                         thick, double, dashed, dotted
+  border=SIDES[:STYLE][:COLOR]           sides all, outline, inner, horizontal, vertical,
+                                         top, bottom, left, right, none (top+bottom);
+                                         style thin, medium, thick, double, dashed, dotted
   width=N|auto (columns) height=N (rows)
   merge unmerge                          prefer align=center-across over merge
   reset                                  clear the look (number formats stay)
@@ -104,6 +106,12 @@ entries (the styling stays until fmt runs again); fmt --reset clears it.
 			return nil
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := oneOf(cmd, "list", "show", "unrecord"); err != nil {
+				return err
+			}
+			if len(unrecord) > 0 && len(args) > 1 {
+				return fmt.Errorf("--unrecord takes entries by number, whatever cells they are on: leave out %q", args[1])
+			}
 			if list || len(unrecord) > 0 {
 				return a.records(args, list, unrecord)
 			}
@@ -112,6 +120,9 @@ entries (the styling stays until fmt runs again); fmt --reset clears it.
 			}
 			look, err := book.ParseLook(args[2:])
 			if err != nil {
+				return err
+			}
+			if err := book.CheckLook(args[2:]); err != nil {
 				return err
 			}
 			ed, sheet, r, err := editTarget(args[0], args[1])
@@ -170,7 +181,7 @@ entries (the styling stays until fmt runs again); fmt --reset clears it.
 			return nil
 		},
 	}
-	cmd.Flags().BoolVar(&list, "list", false, "list the recorded styling (of a sheet, if given)")
+	cmd.Flags().BoolVar(&list, "list", false, "list the recorded styling (of a sheet or range, if given)")
 	cmd.Flags().BoolVar(&show, "show", false, "show how the target's cells look, as style properties")
 	cmd.Flags().StringSliceVar(&unrecord, "unrecord", nil, "remove entries of the record by number (see --list)")
 	return cmd
@@ -237,16 +248,21 @@ func (a *app) records(args []string, list bool, unrecord []string) error {
 		return nil
 	}
 	sheet := ""
+	var in *grid.Range
 	if len(args) > 1 {
-		s, _, err := analyze.Resolve(ed.Workbook(), args[1])
+		s, r, err := analyze.Resolve(ed.Workbook(), args[1])
 		if err != nil {
 			return err
 		}
-		sheet = s
+		sheet, in = s, r
 	}
 	var recs []book.Record
 	for _, r := range ed.Records() {
-		if sheet == "" || strings.EqualFold(r.Sheet, sheet) {
+		if sheet != "" && !strings.EqualFold(r.Sheet, sheet) {
+			continue
+		}
+		// A view's setting is the sheet's, not some cells'.
+		if in == nil || r.Kind != "view" && slices.ContainsFunc(r.Areas, func(a grid.Range) bool { return !a.Intersect(*in).Empty() }) {
 			recs = append(recs, r)
 		}
 	}
@@ -322,6 +338,9 @@ those within the target.`,
 				return err
 			}
 			defer ed.Close()
+			if err := oneOf(cmd, "list", "clear"); err != nil {
+				return err
+			}
 			switch {
 			case list:
 				cfs, err := ed.CondFormats(sheet)
@@ -331,7 +350,7 @@ those within the target.`,
 				if r != nil {
 					var in []book.CondFormat
 					for _, c := range cfs {
-						if rr, err := grid.ParseRange(strings.Fields(c.Range)[0]); err == nil && !rr.Intersect(*r).Empty() {
+						if reaches(c.Range, *r) {
 							in = append(in, c)
 						}
 					}
@@ -379,6 +398,15 @@ those within the target.`,
 			if r == nil {
 				return fmt.Errorf("%q is a sheet; give the cells, like %s!B2:B100 or '%s[Column]'", args[1], sheet, sheet)
 			}
+			var look []string
+			for _, w := range args[3:] {
+				if xlsx.IsLookWord(w) {
+					look = append(look, w)
+				}
+			}
+			if err := book.CheckLook(look); err != nil {
+				return err
+			}
 			at, err := ed.Cond(sheet, *r, args[2:])
 			if err != nil {
 				return err
@@ -397,6 +425,14 @@ those within the target.`,
 	cmd.Flags().BoolVar(&list, "list", false, "list the conditional formats of the sheet (within the target, if a range)")
 	cmd.Flags().BoolVar(&clear, "clear", false, "remove the conditional formats within the target")
 	return cmd
+}
+
+// reaches tells whether a rule's cells, ranges with spaces between, touch r.
+func reaches(cells string, r grid.Range) bool {
+	return slices.ContainsFunc(strings.Fields(cells), func(c string) bool {
+		at, err := grid.ParseRange(c)
+		return err == nil && !at.Intersect(r).Empty()
+	})
 }
 
 func targetText(sheet string, r *grid.Range) string {
@@ -456,11 +492,22 @@ within the target. fmt leaves validation alone.`,
 				return err
 			}
 			defer ed.Close()
+			if err := oneOf(cmd, "list", "clear"); err != nil {
+				return err
+			}
+			if list || clear {
+				if err := idle(cmd, "with --list or --clear, which add no rule", "prompt", "error", "warn", "no-blank"); err != nil {
+					return err
+				}
+			}
 			switch {
 			case list:
 				vs, err := ed.Validations(sheet)
 				if err != nil {
 					return err
+				}
+				if r != nil {
+					vs = slices.DeleteFunc(vs, func(v book.Validation) bool { return !reaches(v.Range, *r) })
 				}
 				if a.json {
 					if vs == nil {
@@ -522,7 +569,7 @@ within the target. fmt leaves validation alone.`,
 		},
 	}
 	f := cmd.Flags()
-	f.BoolVar(&list, "list", false, "list the validation rules of the sheet")
+	f.BoolVar(&list, "list", false, "list the validation rules of the sheet (within the target, if a range)")
 	f.BoolVar(&clear, "clear", false, "remove the validation rules within the target")
 	f.StringVar(&prompt, "prompt", "", "a hint shown when a cell is selected")
 	f.StringVar(&message, "error", "", "the message when a value is refused")
@@ -611,6 +658,11 @@ header and sets gridlines and filters itself; it keeps what view sets.`,
 				if err != nil {
 					return fmt.Errorf("--show %s: %v", s, err)
 				}
+				for _, h := range o.Hide {
+					if x := h.Intersect(l); !x.Empty() && (h.R2 == grid.MaxRows) == (l.R2 == grid.MaxRows) {
+						return fmt.Errorf("--hide and --show both name %s: give each line to one of them", lineSpanOf(x))
+					}
+				}
 				o.Show, changed = append(o.Show, l), true
 			}
 			if fl.Changed("filter") {
@@ -698,6 +750,14 @@ func lines(v string) (grid.Range, error) {
 		return grid.Range{}, errors.New("expected rows (5 or 5:9) or columns (C or C:E)")
 	}
 	return r, nil
+}
+
+// lineSpanOf names whole rows or columns as --hide takes them.
+func lineSpanOf(r grid.Range) string {
+	if r.R2 == grid.MaxRows {
+		return lineSpan("column", r.C1, r.C2, grid.ColName)
+	}
+	return lineSpan("row", r.R1, r.R2, strconv.Itoa)
 }
 
 func viewText(v book.ViewState) string {
