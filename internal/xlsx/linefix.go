@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"html"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -237,9 +238,9 @@ type condSection struct {
 // holdConds takes the conditional formats out of the given sheets of a
 // package, for excelize to open it without them, and returns them by sheet
 // name.
-func holdConds(data []byte, which map[string]bool) ([]byte, map[string]*condSection, error) {
+func holdConds(data []byte, which, styled map[string]bool) ([]byte, map[string]*condSection, error) {
 	held := map[string]*condSection{}
-	if len(which) == 0 {
+	if len(which) == 0 && len(styled) == 0 {
 		return data, held, nil
 	}
 	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
@@ -255,22 +256,30 @@ func holdConds(data []byte, which map[string]bool) ([]byte, map[string]*condSect
 		return data, held, nil
 	}
 	stripped := map[string][]byte{}
+	styles, plain := p.withPlain()
 	for name, part := range sheets {
-		if !which[name] {
+		if !which[name] && !styled[name] {
 			continue
 		}
 		b, err := p.read(part)
-		if err != nil || !bytes.Contains(b, []byte("conditionalFormatting")) {
+		if err != nil {
 			continue
 		}
-		sec, rest := condsIn(b)
-		if sec.empty() {
-			continue
+		if which[name] && bytes.Contains(b, []byte("conditionalFormatting")) {
+			if sec, rest := condsIn(b); !sec.empty() {
+				held[name] = sec
+				b = rest
+				stripped[strings.ToLower(part)] = b
+			}
 		}
-		held[name] = sec
-		stripped[strings.ToLower(part)] = rest
+		if styled[name] && plain > 0 {
+			if marked, ok := markPlain(b, plain); ok {
+				stripped[strings.ToLower(part)] = marked
+				stripped["xl/styles.xml"] = styles
+			}
+		}
 	}
-	if len(held) == 0 {
+	if len(stripped) == 0 {
 		return data, held, nil
 	}
 	var out bytes.Buffer
@@ -295,6 +304,91 @@ func holdConds(data []byte, which map[string]bool) ([]byte, map[string]*condSect
 		return nil, nil, err
 	}
 	return out.Bytes(), held, nil
+}
+
+var (
+	cellXfsEl = regexp.MustCompile(`(?s)<cellXfs\b[^>]*>(.*?)</cellXfs>`)
+	xfEl      = regexp.MustCompile(`(?s)^\s*(<xf\b[^>]*/>|<xf\b[^>]*>.*?</xf>)`)
+	xfStart   = regexp.MustCompile(`<xf\b`)
+	xfsCount  = regexp.MustCompile(`^(<cellXfs\b[^>]*\scount=")\d+(")`)
+)
+
+// withPlain is the styles part with its default format once more at the
+// end, and the number of that one; 0 when it cannot be told.
+func (p *pkg) withPlain() ([]byte, int) {
+	b, err := p.read("xl/styles.xml")
+	if err != nil {
+		return nil, 0
+	}
+	at := cellXfsEl.FindSubmatchIndex(b)
+	if at == nil {
+		return nil, 0
+	}
+	list := b[at[2]:at[3]]
+	first := xfEl.FindSubmatch(list)
+	if first == nil {
+		return nil, 0
+	}
+	n := len(xfStart.FindAll(list, -1))
+	el := xfsCount.ReplaceAll(b[at[0]:at[3]], []byte("${1}"+strconv.Itoa(n+1)+"${2}"))
+	return slices.Concat(b[:at[0]], el, first[1], b[at[3]:]), n
+}
+
+// markPlain gives the cells without a style, in columns or rows that have
+// one, format plain. In the file such a cell shows none; excelize would have
+// it take its row's or column's.
+func markPlain(b []byte, plain int) ([]byte, bool) {
+	at := bytes.Index(b, []byte("<sheetData"))
+	if at < 0 {
+		return nil, false
+	}
+	look := &partLooks{}
+	for _, m := range colEl.FindAll(b[:at], -1) {
+		look.cols = append(look.cols, colLook{tagNumber(m, " min"), tagNumber(m, " max"), tagNumber(m, " style")})
+	}
+	mark := []byte(` s="` + strconv.Itoa(plain) + `"`)
+	var out []byte
+	from, col, whole := 0, 0, 0
+	for i := at; ; {
+		k := bytes.IndexByte(b[i:], '<')
+		if k < 0 {
+			break
+		}
+		i += k
+		end := bytes.IndexByte(b[i:], '>')
+		if end < 0 {
+			break
+		}
+		tag := b[i : i+end+1]
+		switch {
+		case bytes.HasPrefix(tag, []byte("</sheetData")):
+			i = len(b)
+		case bytes.HasPrefix(tag, []byte("<row")):
+			col, whole = 0, 0
+			if v := tagAttr(tag, " customFormat"); v == "1" || v == "true" {
+				whole = tagNumber(tag, " s")
+			}
+		case bytes.HasPrefix(tag, []byte("<c ")) || bytes.HasPrefix(tag, []byte("<c>")):
+			col++
+			if _, c, ok := grid.ParseCell(tagAttr(tag, " r")); ok {
+				col = c
+			}
+			if tagNumber(tag, " s") != 0 || whole == 0 && look.col(col) == 0 {
+				break
+			}
+			out = append(append(append(out, b[from:i]...), "<c"...), mark...)
+			out = append(out, bytes.Replace(tag[2:], []byte(` s="0"`), nil, 1)...)
+			from = i + len(tag)
+		}
+		if i == len(b) {
+			break
+		}
+		i += len(tag)
+	}
+	if from == 0 {
+		return nil, false
+	}
+	return append(out, b[from:]...), true
 }
 
 // condsIn takes the conditional formats out of a sheet part.

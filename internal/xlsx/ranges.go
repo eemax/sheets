@@ -323,6 +323,15 @@ func (e *Editor) put(sheet string, row, col int, h *taken, text string, what pas
 		if err := e.f.SetCellStyle(sheet, cell, cell, h.style); err != nil {
 			return err
 		}
+		if h.style == 0 {
+			if id, err := e.f.GetCellStyle(sheet, cell); err != nil {
+				return err
+			} else if id != 0 { // its column's
+				if err := e.f.SetCellStyle(sheet, cell, cell, e.xfsNow().plain()); err != nil {
+					return err
+				}
+			}
+		}
 	}
 	if what.notes {
 		if h.note != nil {
