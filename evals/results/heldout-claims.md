@@ -402,3 +402,22 @@ item it failed none.
 
 The causes are being fixed. These three tasks are no longer held out: run again,
 they can show that a fix works, never how sheets compares. That needs new tasks.
+
+### The same tasks once the causes were fixed (2026-12-23)
+
+Tasks 21 to 23, the `sheets` arm alone, five runs each on build 6963344, the
+same model: **22 mistakes in 570 checks (3.9%)**, against 9.1% above, 4 of 15
+runs whole, $5.80. It says that the fixes work on what they were made for, and
+nothing of how sheets compares.
+
+What was left, by its cause:
+
+- **sheets, now fixed** (tested on other workbooks, `living_lines.txtar`; not
+  run with agents since): a row put in above a total was not said to lack the
+  dotted line of the others, as the total's own line hides that; and weeks that
+  open with a heavier line were not seen as weeks, so the command named for a
+  new week copied one day seven times.
+- **sheets, left:** new rows are not said to lack the outline level of the
+  groups they are modelled on.
+- **The agent's own:** a cell copied along a row with its week line, columns
+  after the ones it copied left bare, a date misread twice (15 for 16 April).

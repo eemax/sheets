@@ -257,6 +257,33 @@ func (p *pkg) stamped() *stamp {
 	return &stamp{unsure: unsure, early: early}
 }
 
+// restamp renews the stamp for a package whose parts change and whose results
+// still hold: parts, by lower-cased name, gets the properties that carry it.
+func (p *pkg) restamp(parts map[string][]byte, unsure string) error {
+	names, err := p.valueParts(false)
+	if err != nil {
+		return err
+	}
+	stamp := fingerprint(names, func(n string) []byte {
+		if b, ok := parts[strings.ToLower(n)]; ok {
+			return b
+		}
+		b, _ := p.raw(n)
+		return b
+	})
+	rels, _ := p.rels("_rels/.rels", "")
+	for _, r := range rels {
+		if strings.HasSuffix(r.Type, "/custom-properties") {
+			b, err := p.read(r.Target)
+			if err != nil {
+				return err
+			}
+			parts[strings.ToLower(r.Target)] = setStamp(b, stamp, unsure)
+		}
+	}
+	return nil
+}
+
 var (
 	valueElem = regexp.MustCompile(`(?s)<v\s*/>|<v(?:\s[^>]*)?>.*?</v>`)
 	typeAttr  = regexp.MustCompile(`\st="[^"]*"`)

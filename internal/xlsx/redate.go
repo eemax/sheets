@@ -168,6 +168,12 @@ func Redate(path, sheet string, months int, dryRun bool) (*RedateResult, error) 
 		wb = append(append(append([]byte{}, wb[:i]...), tag...), wb[end:]...)
 	}
 	parts[strings.ToLower(wbPath)] = wb
+	// A rule's dates change no result: what the stamp vouched for still holds.
+	if st := l.p.stamped(); st != nil && !st.early {
+		if err := l.p.restamp(parts, st.unsure); err != nil {
+			return nil, err
+		}
+	}
 	res.After, err = l.p.saveParts(path, data, parts, dryRun)
 	return res, err
 }

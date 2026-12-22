@@ -101,6 +101,9 @@ from here when there is time; the reasons still apply unless noted.
   stretch without them. A formula counts as stopping short where its range begins with the
   list and ends on its old last line; a print area that does is not named, as sheets has
   no command for one.
+- `to finish:` does not say that new rows lack the outline level (`rows group`) of the
+  rows they are modelled on, nor that a new column with its first few rows filled lacks a
+  look (it needs most of the column).
 - `to check:` judges a value by limits written out or in one cell, and by lists; what a
   check of one's own formula (custom) takes, it does not work out.
 - `check` and `check --against` do not list what an earlier edit left to finish: only the

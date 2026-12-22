@@ -1,0 +1,46 @@
+# Lines that every row or week has, where they are easy to miss.
+
+# A dotted line under every row, and a total whose own line hides the last
+# one's: the new row is said to lack it.
+stdin herbs
+exec sheets write herbs.xlsx Herbs!A3
+exec sheets style herbs.xlsx Herbs!A4:C7 border=bottom:dotted
+exec sheets style herbs.xlsx Herbs!A8:C8 bold border=top:thin
+exec sheets rows insert herbs.xlsx Herbs!8
+stdout '^to finish: Herbs!8 lacks the bottom border of row 7: sheets copy herbs.xlsx ''Herbs!A7:C7'' ''Herbs!A8:C8'' --format$'
+finish
+exec sheets style herbs.xlsx Herbs!A8:C9 --show
+cmp stdout herbs.out
+# A row between two others has the line, from the one above it: nothing to say.
+exec sheets rows insert herbs.xlsx Herbs!6
+! stdout 'to finish'
+
+# Weeks that open with a heavier line, the days after it alike: the week
+# before is the one to copy, not its last day.
+stdin tides
+exec sheets write tides.xlsx Tides!A1
+exec sheets style tides.xlsx Tides!B1:O3 border=all:thin
+exec sheets style tides.xlsx Tides!B1:B3 border=left:medium
+exec sheets style tides.xlsx Tides!I1:I3 border=left:medium
+exec sheets cols insert tides.xlsx Tides!P -n 7
+stdout '^to finish: Tides!P:V lacks the borders of the columns before it: '
+finish
+exec sheets style tides.xlsx Tides!P2 --show
+stdout 'border=left:medium'
+exec sheets style tides.xlsx Tides!Q2 --show
+! stdout medium
+
+-- herbs --
+Bed	Plants	Water
+Mint	10	2
+Sage	11	3
+Dill	12	4
+Thyme	13	5
+Total	=SUM(B4:B7)	=SUM(C4:C7)
+-- tides --
+Pier	1	2	3	4	5	6	7	8	9	10	11	12	13	14	Sum
+North	4	5	6	7	8	9	1	2	3	4	5	6	7	8	=SUM(B2:O2)
+South	3	4	5	6	7	8	9	1	2	3	4	5	6	7	=SUM(B3:O3)
+-- herbs.out --
+Herbs!A8:C8  border=bottom:dotted:#000000
+Herbs!A9:C9  bold border=top:thin:#000000

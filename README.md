@@ -49,6 +49,17 @@ nearly all of them. sheets is the only one that leaves its files with
 formula results stored (45 of 45, against 0–4), so pandas and previews
 read values instead of blanks.
 
+**Carrying a living workbook on: not better than Python.** On three tasks
+written to be hard and held back until the end (add rows, columns and a new
+month to a workbook in use; 10 runs of each), sheets made 104 mistakes in
+1,140 checks, against 56 for plain Python and 54 for Anthropic's skill, at the
+same cost. Most were in the finishing: a new row's borders, a copied sheet's
+date limits, a dropdown short of what was added. An edit now ends by naming
+what it left unfinished, with the command for it; that has not been compared
+with Python on new tasks yet
+([the test](evals/results/heldout-claims.md),
+[what changed](evals/results/living-workbooks.md)).
+
 See [evals/results](evals/results).
 
 ## Install

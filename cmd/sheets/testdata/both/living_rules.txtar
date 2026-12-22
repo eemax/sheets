@@ -38,10 +38,17 @@ stdout '^to finish: April has the dates .* for 2026-04-01 to 2026-04-30: '
 stdout '^to check: April!A8 \(2026-07-20\) '
 ! stdout 'to check: April!A2'
 fixture greenhouse.xlsx
+cp orchard.xlsx sums.xlsx
 exec sheets sheet redate orchard.xlsx July --months 1
 stdin july
 exec sheets write orchard.xlsx July!A2
 ! finish
+
+# A rule's dates change no result: those stored are still vouched for.
+exec sheets set sums.xlsx July!Z1 =1+1
+exec sheets sheet redate sums.xlsx July --months 1
+exec sheets check sums.xlsx
+stdout ' 0 missing, 0 stale$'
 
 # Dates written as DATE(), a quarter, in a check and in a conditional format.
 exec sheets sheet copy choir.xlsx Spring Summer

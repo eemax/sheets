@@ -761,6 +761,10 @@ func (f *finisher) look(b *addedBlock) {
 					g.last++
 				} else if lineWeight[want] > lineWeight[got] && (period > 0 || f.sameLine(was, now, b, wasLast, last, p)) {
 					g.last++
+				} else if period == 0 && alike && !b.cols && cs[1] == "" && ws[1] != "" && ws[1] == f.was.sides(b.cols, at(was, b.cols, wasLast-1, p).style)[1] && lineWeight[got] > lineWeight[ws[1]] {
+					// Every row has the line, this one not: a total's own heavier
+					// line hides it, until a row comes in between.
+					g.last++
 				}
 			} else if got := edge(f.now, now, line); inner != "" && got == "" {
 				g.first++
@@ -941,9 +945,19 @@ func (f *finisher) columnLike(b *addedBlock, s *sheetLines) int {
 }
 
 // period is how many lines the look of a block goes round in, over the lines
-// up to m (days in weeks, each week closed by a heavier line): 0 when it
+// up to m (days in weeks, each week opened or closed by a heavier line): 0 when it
 // does not.
 func (f *finisher) period(s *sheetLines, b *addedBlock, m int) int {
+	if p := f.rounds(s, b, m, false); p > 0 {
+		return p
+	}
+	return f.rounds(s, b, m, true)
+}
+
+// rounds is period by each line's own look and what follows it, or with
+// opens, by the line drawn before it too: a week may open with the heavier
+// line, whichever of the two cells has it.
+func (f *finisher) rounds(s *sheetLines, b *addedBlock, m int, opens bool) int {
 	sig := map[int]string{}
 	of := func(line int) string {
 		if k, ok := sig[line]; ok {
@@ -957,12 +971,19 @@ func (f *finisher) period(s *sheetLines, b *addedBlock, m int) int {
 		for p := b.lo; p <= b.hi && p < b.lo+60; p++ {
 			st := at(s, b.cols, line, p).style
 			sd := f.was.sides(b.cols, st)
+			if opens {
+				open := sd[0]
+				if line > 1 {
+					open = heavier(open, f.was.sides(b.cols, at(s, b.cols, line-1, p).style)[1])
+				}
+				k.WriteString(open + "|")
+			}
 			k.WriteString(f.was.x.face(st) + "|" + sd[1] + "|" + sd[2] + "|" + sd[3] + ";")
 		}
 		sig[line] = k.String()
 		return sig[line]
 	}
-	if of(m) == of(m-1) && of(m) == of(m-2) {
+	if !opens && of(m) == of(m-1) && of(m) == of(m-2) {
 		return 0
 	}
 	for p := 2; p <= 31; p++ {
@@ -978,7 +999,8 @@ func (f *finisher) period(s *sheetLines, b *addedBlock, m int) int {
 				return p
 			}
 		}
-		return 0
+		// All alike so far back: a week that opens with its heavier line
+		// ends on days that are.
 	}
 	return 0
 }

@@ -410,13 +410,13 @@ s set 24b-unprefixed-reentered.xlsx \
 
 # 25. Formulas that compute over a range where one value goes, stored as
 #     dynamic arrays so Excel computes them as written (older Excel needed
-#     Ctrl+Shift+Enter); a whole column (G2) still means the formula's row.
+#     Ctrl+Shift+Enter); a whole column with an @ (G2) means the formula's row.
 s set 25-array-formulas.xlsx \
   A1 Qty A2 3 A3 1 A4 2 B1 Price B2 10 B3 20 B4 30 \
   D1 'Sum of Qty>1' D2 '=SUM(IF(A2:A4>1,A2:A4))' \
   E1 'Qty doubled' E2 '=A2:A4*2' \
   F1 'Prices>15' F2 '=SUM(--(INDEX(A2:B4,,2)>15))' \
-  G1 'Whole column' G2 '=B:B*2' \
+  G1 'Whole column' G2 '=@B:B*2' \
   H1 'SUMPRODUCT' H2 '=SUMPRODUCT((A2:A4>1)*B2:B4)' \
   I1 'Max price, Qty<3' I2 '=MAX(IF(A2:A4<3,B2:B4))' \
   J1 'Is first Qty' J2 '=INDEX(A2:B4,,1)=A2'

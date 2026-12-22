@@ -357,26 +357,8 @@ func storeErrors(data []byte, o *opening, has []Refusal, seen map[string]seenPar
 		}
 	}
 	if stamped != nil {
-		names, err := o.p.valueParts(false)
-		if err != nil {
+		if err := o.p.restamp(parts, stamped.unsure); err != nil {
 			return nil, nil, err
-		}
-		stamp := fingerprint(names, func(n string) []byte {
-			if b, ok := parts[strings.ToLower(n)]; ok {
-				return b
-			}
-			b, _ := o.p.raw(n)
-			return b
-		})
-		rels, _ := o.p.rels("_rels/.rels", "")
-		for _, r := range rels {
-			if strings.HasSuffix(r.Type, "/custom-properties") {
-				b, err := o.p.read(r.Target)
-				if err != nil {
-					return nil, nil, err
-				}
-				parts[strings.ToLower(r.Target)] = setStamp(b, stamp, stamped.unsure)
-			}
 		}
 	}
 	if chain {

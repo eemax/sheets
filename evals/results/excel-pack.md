@@ -17,6 +17,12 @@ both Excels, against the pack's CHECKLIST.md. Desktop Excel for Mac 16.118 (buil
 - **The Mac asked nothing of anyone:** Excel's alerts were off, so a file it would
   offer to repair is refused instead.
 
+- **Again on 2026-12-23,** in desktop Excel only, built after `to finish:`: the
+  31 and five workbooks edited with the new commands all open, and every formula
+  is Excel's own answer but the LET in 03, still unknown to sheets. One item had aged: 25's `=B:B*2` is stored as typed
+  since whole columns are computed, and Excel gives an error for it, as sheets
+  warns. The item now has `=@B:B*2`.
+
 ## What facts settle
 
 Read from the files desktop Excel saved (`evals/excel_pack.py`, which lists each
