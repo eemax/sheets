@@ -34,8 +34,8 @@
   prefixes, as one change (`undo` takes it back), and lists what it
   changed, then what is left. A result Excel stored is never replaced, and
   nothing but results and prefixes changes; a stale result sheets cannot
-  recompute (one reading another workbook's table among them) is removed rather
-  than vouched for. An array formula over several cells, entered with
+  recompute is removed rather than vouched for, but for one that reads
+  another workbook: that stays in the file, as unknown. An array formula over several cells, entered with
   Ctrl+Shift+Enter or spilling, gets every cell of its result; one in a
   single cell whose result is larger stays unknown (Excel shows its first
   value, or spills it if it was a dynamic array whose mark openpyxl

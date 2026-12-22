@@ -53,7 +53,9 @@
 - A formula reading another workbook (`[1]Rates!B2`) is computed as Excel
   does with that workbook closed: from the values this file keeps of it.
   Its tables are `#REF!` then. A result Excel stored stays, whatever the
-  kept values say, until an edit touches the formula or what it reads.
+  kept values say, until an edit touches the formula or what it reads. In
+  a file that asks Excel to recalculate it may be out of date, so there it
+  stays in the file and reads as `?`.
 - A report laid out in sections under one header (a heading row such as
   `West`, its lines, a subtotal; then `North`, ...) reads as one table:
   `info` lists the sections, and `query` and `lint` take in all of them.

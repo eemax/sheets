@@ -12,7 +12,7 @@ on purpose.
 
 | Asked | Excel answered | sheets agrees | sheets says unknown | differs |
 |---|---|---|---|---|
-| **4,254 formulas**, all 247 functions the engine has | desktop, and the web | 4,066 (95.6%) | 173 (4.1%) | **15 (0.4%)**, 2 causes, documented in part 3 |
+| **8,295 formulas**, all 247 functions the engine has | desktop, and the web | 8,034 (96.9%) | 244 (2.9%) | **17 (0.2%)**, 2 causes, documented in part 3 |
 | the first 2,708 of them, before the engine run | | 2,336 (86.3%) | 79 (2.9%) | 293 (10.8%), 42 causes |
 | **400 SpreadsheetBench workbooks**, 41,269 formulas | the web | 40,768 (98.8%; one of them close) | 394 (1.0%) | **6**, in one workbook, where desktop Excel agrees with sheets |
 | the same, before the engine run | | 40,047 (97.0%) | 1,097 (2.7%) | 24: 18 from one cause, `blank-in-arrays`, and those 6 |
@@ -124,18 +124,44 @@ list and `excel-edits/known.txt` shrinking together.
 ## 3. Formulas
 
 The first asking (2,708 formulas) found 293 differences of 42 causes. The engine
-run of 2026-12-22 took them one by one, and asked 1,546 more formulas near each
-fix: the engine as it was got 688 of those wrong too. Every new case is in the
-lists, but not every one was a test. They came in three groups:
+run of 2026-12-22 took them one by one and asked 5,587 more formulas: the engine
+as it was got 2,131 of the 8,295 wrong. Every new case is in the lists, but
+only those asked **blind**, before the engine was changed for them, measure
+anything:
 
-- **191 ordinary formulas, asked blind of the finished engine:** none wrong, 8
-  unknown. The engine as it was had 13 of them wrong.
-- **169 hard ones, asked blind with only the core rules in:** 24 wrong. One is left,
-  a RATE that finance-iteration covers.
-- **The other 1,186** were put to an Excel while the rules were being worked out.
-  They show what is held, and measure nothing.
+| Asked blind | Wrong at first asking |
+|---|---|
+| 191 ordinary formulas | 0 (8 unknown) |
+| 169 hard ones, with only the core rules in | 24 |
+| 2,040 made at random, functions, ranges and arrays within each other (`cases/blind.txt`), in five batches of 300 to 450 | 5, 5, 6, 2 and 2 |
+
+**The random ones are the hard test,** and odder than what people write. The
+engine that had none of the 191 wrong had 241 of them wrong, nearly all plain
+formulas (next heading), so what looked finished was not. Each batch's mistakes
+were fixed before the next was made. The last two had 4 wrong of 891: expect
+about 1 in 200 of such formulas to be wrong still. **A fresh batch after every change to the engine** is the habit to keep;
+its score belongs here. The other 3,187 were asked while the rules were being
+worked out: they show what is held.
 
 In the formulas, `~=` is a dynamic array and `=` a plain formula.
+
+### Formulas that are no array formulas
+
+What openpyxl and the like write, and what was typed in the Excel of old. There
+a range where one value is wanted is the cell beside the formula, and which
+places want one is a rule of its own for a dozen functions. `plain.go` states
+them all with cases. The ones that bite:
+
+- `=SUMPRODUCT(MAX(LEN(E1:E8)))` is `#VALUE!`, though `=SUMPRODUCT(LEN(E1:E8))`
+  and `=SUMPRODUCT(MAX(A1:A8*2))` work: a function that takes a reference ends
+  what SUMPRODUCT gives the functions within it.
+- `=SUMPRODUCT(IF(A1:A3>2,1,0))` is `#VALUE!`, and `=SUMPRODUCT(IFERROR(A1:A3,0))`
+  is 0: what IF and IFERROR choose by is one value, wherever they stand.
+- `=SUM(VLOOKUP({1;2;4},A1:G8,7,FALSE))` finds the 1 alone.
+- An approximate MATCH, VLOOKUP or LOOKUP in a list out of order gives what
+  Excel's search happens on, blanks and all (`approxIndex`; 453 lists asked, all
+  as it has them).
+- TAKE and DROP of a range give a range: `=COUNTIF(TAKE(A1:A8,3),">1")` counts.
 
 ### The rules, by cause
 
@@ -165,12 +191,12 @@ Every line of `internal/engine/testdata/excel/known.txt` is one of these.
 
 | Finding | Cases | What differs | Formula | Excel | sheets |
 |---|---|---|---|---|---|
-| **finance-iteration** | 10 | IRR, XIRR and RATE stop iterating at another point: they differ from the 8th to the 13th digit, or by less than 1E-9 around 0 | `=IRR(D!I1:I8)` | `0.14060710295927348` | `0.14060710296616877` |
+| **finance-iteration** | 12 | IRR, XIRR and RATE stop iterating at another point: they differ from the 8th to the 13th digit, or by less than 1E-9 around 0 | `=IRR(D!I1:I8)` | `0.14060710295927348` | `0.14060710296616877` |
 | **mac-characters** | 5 | CHAR and CODE above 127 use the Mac's own character set on a Mac. sheets answers as Excel for the web does, which runs on Windows | `=CHAR(128)` | `"Ä"` | `"€"` |
 
 ## 4. What sheets says is unknown
 
-173 of the 4,254 cases, and 394 formulas of the corpus (it was 1,097).
+244 of the 8,295 cases, and 394 formulas of the corpus (it was 1,097).
 
 | Corpus formulas | Why | Why it stays |
 |---|---|---|
@@ -191,27 +217,33 @@ Every line of `internal/engine/testdata/excel/known.txt` is one of these.
   `#REF!`, and sheets does too, but the file holds good numbers. So a stored
   result that reads another workbook is never replaced, nor called wrong, by
   `check --fix` or by an edit that does not touch the formula or what it reads
-  (`internal/xlsx/external_test.go`, both editors). **Take these as a class of
+  (`internal/xlsx/external_test.go`, both editors). In a file that asks Excel to
+  recalculate, it stays in the file and reads as unknown. **Take these as a class of
   their own:** no one gains from the `#REF!`; without them the unknowns fell
   from 1,097 to 591.
 - **21** are a table's column in an array formula (13) and OFFSET with several
   offsets at once (8).
 
 **In the case lists:** TEXT, VALUE, DATEVALUE and DOLLAR where the language
-decides; text whose order the two systems do not share; half an emoji; the
-functions sheets lacks inside a formula.
+decides; text whose order the two systems do not share, where the result hangs on
+it; half an emoji; the functions sheets lacks inside a formula; OFFSET with
+several offsets at once, outside SUMIF, SUBTOTAL and the like; TRANSPOSE of an IF
+or an IFERROR in a formula that is no array formula.
 
 ## 5. Excel for the web is not desktop Excel
 
-67 of the 4,254 cases, and one workbook. Desktop's answer is the one the tests
+67 of the 8,295 cases, and one workbook. Desktop's answer is the one the tests
 use; the web's is beside it in the recorded files.
 
 - **Text order** is the system's, so sheets works out both and answers where they
   agree. On Windows a hyphen or an apostrophe is passed over unless nothing else
   differs (`="co-op"<"coop"`: desktop TRUE, web FALSE). Symbols and some accents
   stand in another order (å before ä on the Mac). The Mac takes characters for
-  those they stand for: ² for 2, № for No, ア for あ. A list with hyphenated words
-  stays known unless two that stand beside each other hang on it.
+  those they stand for: ² for 2, № for No, ア for あ. A formula that meets such a
+  pair is worked out in both orders, and is unknown only where the results differ.
+- **Only an English Excel was asked.** Here `="Öl"<"Zebra"` is TRUE.
+  A Swedish Excel may put å, ä and ö after z, as Swedish does, and sheets answers
+  as the English one: a sorted list of Swedish names is worth a look there.
 - **DATE with a year from 10000 on**, and months that bring it back: #NUM! on
   desktop, a date on the web.
 - **CHAR and CODE above 127:** the Mac's own character set against Windows'
@@ -247,7 +279,7 @@ grade of 270 changes.
 
 ## 8. After the tenant is cancelled
 
-Recorded, and needing no Excel again: the 4,254 answers, the 25 edits, the
+Recorded, and needing no Excel again: the 8,295 answers, the 25 edits, the
 corpus's 400 workbooks and the 270 of eval C (`~/sheets-evals/excel/`).
 
 **Still needs Excel**, for as long as sheets changes:

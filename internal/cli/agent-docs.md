@@ -60,7 +60,9 @@ command.
 - A formula reading another workbook (`[1]Rates!B2`) is computed as Excel
   does with that workbook closed: from the values this file keeps of it.
   Its tables are `#REF!` then. A result Excel stored stays, whatever the
-  kept values say, until an edit touches the formula or what it reads.
+  kept values say, until an edit touches the formula or what it reads. In
+  a file that asks Excel to recalculate it may be out of date, so there it
+  stays in the file and reads as `?`.
 - A report laid out in sections under one header (a heading row such as
   `West`, its lines, a subtotal; then `North`, ...) reads as one table:
   `info` lists the sections, and `query` and `lint` take in all of them.
@@ -428,8 +430,8 @@ cells. Excel 365 comment threads are listed but cannot be changed.
   prefixes, as one change (`undo` takes it back), and lists what it
   changed, then what is left. A result Excel stored is never replaced, and
   nothing but results and prefixes changes; a stale result sheets cannot
-  recompute (one reading another workbook's table among them) is removed rather
-  than vouched for. An array formula over several cells, entered with
+  recompute is removed rather than vouched for, but for one that reads
+  another workbook: that stays in the file, as unknown. An array formula over several cells, entered with
   Ctrl+Shift+Enter or spilling, gets every cell of its result; one in a
   single cell whose result is larger stays unknown (Excel shows its first
   value, or spills it if it was a dynamic array whose mark openpyxl

@@ -82,6 +82,8 @@ within 1 part in 10^12 ("close", counted apart); everything else exactly.
 - **A formula:** a line in `internal/engine/testdata/excel/cases/<family>.txt`
   (`=` plain, `~=` a dynamic array; its data is `data.txt`), then steps 2, 3, 6.
   Every function the engine registers needs a case, or a test fails.
+  A plain formula's row counts: `D!A1:A8` where one value goes is the cell of
+  that row, so list lines 1 to 8 answer otherwise than the rest.
 - **An edit:** a file in `internal/cli/testdata/excel-edits/cases/`, the edit
   written as AppleScript (`excel:`) and as sheets' commands (`sheets:`), then
   `record-edits <name>`. `repeat: 60` runs sheets that often, for an edit whose
