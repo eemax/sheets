@@ -398,6 +398,10 @@ func (m *model) command(w []string, stdin string) {
 			fail("%s: %v", w[0], w)
 			return
 		}
+		if slices.Contains(outlineVerbs, w[1]) {
+			m.outline(w)
+			return
+		}
 		if m.tableColumn(w) {
 			return
 		}
@@ -480,11 +484,20 @@ func (m *model) command(w []string, stdin string) {
 			m.lost[k] = m.lost[from]
 			m.looks.copySheet(from, k)
 			m.r.copied(from, k) // the copy is all new, its names too
+			if m.r != nil {
+				for _, t := range m.r.tables {
+					if t.sheet == k {
+						m.tables[strings.ToLower(t.name)] = k
+					}
+				}
+			}
 		default:
 			fail("sheet %s", w[1])
 		}
 	case "name":
 		m.nameCommand(w)
+	case "table":
+		m.tableCommand(w)
 	default:
 		fail("no rule for %s", w[0])
 	}
@@ -644,6 +657,7 @@ func (m *model) reachedFile(got *grid.Workbook, before, after *fileObjects) stri
 // sort: the rows move, and where is not modelled.
 func (m *model) sort(k string) {
 	m.touch(k)
+	m.looks.sorted(k)
 	m.sorted[k] = true
 }
 
@@ -896,6 +910,8 @@ func (m *model) check(got *grid.Workbook) string {
 			wmk, wok := want[c]
 			gmk, gok := got[c]
 			switch {
+			case m.r != nil && m.r.open[k][c]:
+				// A total row's cell: checkMade judges it.
 			case wok && !gok && tableHeader(got0, k, c):
 				// A table's header is text: sheets names the column after a
 				// formula typed there, as Excel does, and keeps no formula.

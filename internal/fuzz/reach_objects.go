@@ -57,7 +57,7 @@ func (rc *reach) placeBy(k string, o object, i int) []object {
 	x.still = o.kind == "validation"
 	if k != x.sheet || o.anywhere || x.kind == 'm' {
 		if x.kind == 'g' {
-			x.loose = o.anywhere
+			x.loose = o.anywhere && !x.exact
 		}
 		o.chain = append(o.chain[:len(o.chain):len(o.chain)], x)
 		return []object{o}
@@ -66,11 +66,32 @@ func (rc *reach) placeBy(k string, o object, i int) []object {
 	o.chain = append(o.chain[:len(o.chain):len(o.chain)], x)
 	switch x.kind {
 	case 'g':
-		if o.cover && o.rg.R2 == x.at && o.rg.C1 >= x.c1 && o.rg.C2 <= x.c2 {
+		if o.cover && !x.exact && o.rg.R2 == x.at && o.rg.C1 >= x.c1 && o.rg.C2 <= x.c2 {
 			o.rg.R2 += x.n
 		}
 		return []object{o}
 	case 'b':
+		if !x.cols {
+			if o.rg.C2 < x.c1 || o.rg.C1 > x.c2 || o.rg.R2 < x.at-1 {
+				return []object{o}
+			}
+			if o.rg.C1 >= x.c1 && o.rg.C2 <= x.c2 {
+				break
+			}
+			if !o.cover || o.rg.R2 < x.at {
+				return []object{o} // it reaches over other columns: it stays
+			}
+			// Cut into what moves and what stays.
+			var out []object
+			for _, part := range without(o.rg, grid.Range{R1: 1, C1: x.c1, R2: grid.MaxRows, C2: x.c2}) {
+				p := o
+				p.rg = part
+				out = append(out, p)
+			}
+			in := was
+			in.rg.C1, in.rg.C2 = max(o.rg.C1, x.c1), min(o.rg.C2, x.c2)
+			return append(out, rc.placeBy(k, in, i)...)
+		}
 		if o.rg.R2 < x.r1 || o.rg.R1 > x.r2 || o.rg.C2 < x.at-1 {
 			return []object{o}
 		}
@@ -90,7 +111,7 @@ func (rc *reach) placeBy(k string, o object, i int) []object {
 			return []object{o} // it reaches over other rows: it stays
 		}
 	}
-	cols := x.cols || x.kind == 'b'
+	cols := x.cols
 	lo, hi := &o.rg.R1, &o.rg.R2
 	limit := grid.MaxRows
 	if cols {
@@ -115,7 +136,9 @@ func (rc *reach) placeBy(k string, o object, i int) []object {
 	if o.cover && x.n > 0 {
 		switch {
 		case *hi == x.at-1:
-			b += x.n
+			if x.kind != 'b' || x.cols {
+				b += x.n
+			} // a table's total row put in below: Excel was not asked, and sheets leaves the rule
 		case slices.ContainsFunc(x.top, func(t grid.Range) bool { return *lo == t.R1 && o.rg.C1 >= t.C1 && o.rg.C2 <= t.C2 }) && !readsAbove(o, k, x.n):
 			a -= x.n
 			lifted = true
@@ -191,6 +214,8 @@ func (rc *reach) judgeObjects(before, after map[string][]object, exists func(k s
 				switch {
 				case rc.copies[k], !exists(k):
 					continue
+				case o.kind == "merge" && overlaps(rc.unmerged[k], p.rg), o.kind == "filter" && rc.tookFilter[k]:
+					continue // the table made there unmerged it, or has the filter now
 				case o.vanishes && p.rg.R1 == p.rg.R2 && p.rg.C1 == p.rg.C2 && !(o.rg.R1 == o.rg.R2 && o.rg.C1 == o.rg.C2):
 					continue // cut to one cell: it goes (Excel keeps no merge of one cell)
 				case o.free && rc.hits(k, p.rg):
@@ -509,6 +534,9 @@ func (rc *reach) checkObjects(now map[string]*grid.Sheet, display func(string) s
 			continue
 		}
 		for _, cols := range []bool{false, true} {
+			if rc.styled || rc.folded[k] {
+				continue // the lines are followed with the looks (outline.go)
+			}
 			was, nowRuns := s.HiddenRows, n.HiddenRows
 			if cols {
 				was, nowRuns = s.HiddenCols, n.HiddenCols

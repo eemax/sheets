@@ -38,6 +38,8 @@ const (
 	// process of their own: the edits set the process's environment, so two runs
 	// cannot share one.
 	structEdits = 400
+	// So do those of tables made and lines grouped (made.go).
+	madeEdits = 400
 	// Both editors must take at least this many edits of each of StructClasses.
 	minStruct = 10
 	// New findings past this many are printed unshrunk.
@@ -542,8 +544,11 @@ func TestFuzz(t *testing.T) {
 		// known.txt lists none of their seeds: a bug it names is known by its
 		// face, as in long mode.
 		isKnown = func(f Finding) bool { return kn.Bug(f) != nil }
+	case "made":
+		o.From, o.Edits, mode = MadeFrom, madeEdits, "made"
+		isKnown = func(f Finding) bool { return kn.Bug(f) != nil }
 	default:
-		t.Fatalf("SHEETS_FUZZ_PART=%q: want plain or structure", part)
+		t.Fatalf("SHEETS_FUZZ_PART=%q: want plain, structure or made", part)
 	}
 	if o.Stop != nil {
 		mode += " (SHEETS_FUZZ_UNTIL)"
@@ -566,7 +571,8 @@ func TestFuzz(t *testing.T) {
 	}
 	custom := strings.Contains(mode, "(")
 	if part == "" && !custom && !raceOn {
-		defer besides(t)()
+		defer besides(t, "structure")()
+		defer besides(t, "made")()
 	}
 	res, err := Run(pool, o)
 	if err != nil {
@@ -588,9 +594,13 @@ func TestFuzz(t *testing.T) {
 	if res.Hung {
 		return // the run stopped at the edit that hung: the counts below are no judge
 	}
-	if part == "structure" {
+	if part == "structure" || part == "made" {
 		var by []string
-		for _, c := range StructClasses {
+		classes := StructClasses
+		if part == "made" {
+			classes = MadeClasses
+		}
+		for _, c := range classes {
 			by = append(by, fmt.Sprintf("%s %d of %d", c.Name, res.Taken[c.Name], res.Made[c.Name]))
 			if !custom && !raceOn && res.Taken[c.Name] < minStruct {
 				t.Errorf("both editors took %d edits of the class %s, want %d", res.Taken[c.Name], c.Name, minStruct)
@@ -621,16 +631,16 @@ func TestFuzz(t *testing.T) {
 	}
 }
 
-// besides starts the structure sequences in a process of their own, and
-// returns what waits for them and fails the test with their findings.
-func besides(t *testing.T) func() {
+// besides starts the sequences of a part (structure, made) in a process of
+// their own, and returns what waits for them and fails the test with their findings.
+func besides(t *testing.T, part string) func() {
 	t.Helper()
 	bin, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
 	cmd := exec.Command(bin, "-test.run", "^TestFuzz$", "-test.count=1", "-test.v")
-	cmd.Env = append(os.Environ(), "SHEETS_FUZZ_PART=structure")
+	cmd.Env = append(os.Environ(), "SHEETS_FUZZ_PART="+part)
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
 	if err := cmd.Start(); err != nil {
@@ -639,11 +649,11 @@ func besides(t *testing.T) func() {
 	return func() {
 		t.Helper()
 		if err := cmd.Wait(); err != nil {
-			t.Errorf("the structure sequences (alone: SHEETS_FUZZ_PART=structure): %v\n%s", err, out.String())
+			t.Errorf("the %[1]s sequences (alone: SHEETS_FUZZ_PART=%[1]s): %[2]v\n%[3]s", part, err, out.String())
 			return
 		}
 		for _, l := range strings.Split(out.String(), "\n") {
-			if strings.Contains(l, "fuzz structure: ") {
+			if strings.Contains(l, "fuzz "+part+": ") {
 				t.Log(strings.TrimSpace(l))
 			}
 		}

@@ -278,10 +278,10 @@ func parseBug(s string) (Bug, error) {
 // command that panicked or a panic in judging the files it saved, after which
 // nothing can be judged, and missing an edit that left no workbook at its path.
 // A hang (an edit that did not finish) is never known: it ends the run.
-var Invariants = []string{"xml", "kinds", "reach", "opens", "spill", "text", "editors", "undo", "repeat", "panic", "missing", "looks", "table", "stale"}
+var Invariants = []string{"xml", "kinds", "reach", "opens", "spill", "text", "editors", "undo", "repeat", "panic", "missing", "looks", "table", "stale", "check"}
 
 func knownClass(name string) bool {
-	for _, c := range append(Classes[:len(Classes):len(Classes)], StructClasses...) {
+	for _, c := range slices.Concat(Classes, StructClasses, MadeClasses) {
 		if c.Name == name {
 			return true
 		}

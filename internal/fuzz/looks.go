@@ -74,11 +74,25 @@ type lookOf struct {
 	look
 	unsure bool
 	family string
+	// baked: a table's style may have given it a font, a fill and borders where
+	// it has none of its own.
+	baked bool
 }
 
 func (w lookOf) allows(l look) bool {
 	if w.unsure {
 		return true
+	}
+	if w.baked {
+		if w.fill == "" {
+			l.fill = ""
+		}
+		for i, own := range w.border {
+			if own == "" {
+				l.border[i] = ""
+			}
+		}
+		l.font = w.font
 	}
 	if w.family != "" {
 		if family(l.num) != w.family {
@@ -99,10 +113,11 @@ type sheetLook struct {
 	heights map[int]string
 	widths  map[int]string
 	r2, c2  int
+	outline [2]outline // of the rows, and of the columns (outline.go)
 }
 
 func newSheetLook() *sheetLook {
-	return &sheetLook{cells: map[[2]int]lookOf{}, rows: map[int]lookOf{}, cols: map[int]lookOf{}, heights: map[int]string{}, widths: map[int]string{}}
+	return &sheetLook{cells: map[[2]int]lookOf{}, rows: map[int]lookOf{}, cols: map[int]lookOf{}, heights: map[int]string{}, widths: map[int]string{}, outline: [2]outline{{lines: map[int]lineAt{}}, {lines: map[int]lineAt{}}}}
 }
 
 func (s *sheetLook) at(r, c int) lookOf {
@@ -219,6 +234,7 @@ func (l *looks) insert(k string, cols bool, at, n int) {
 		return
 	}
 	s := l.shift(k, cols, at, 0, n)
+	s.outline[btoi(cols)].insert(at, n)
 	if at == 1 {
 		return // nothing before it: no look
 	}
@@ -263,7 +279,9 @@ func (l *looks) make(k string, at, n int) {
 
 func (l *looks) delete(k string, cols bool, from, to int) {
 	if l != nil {
-		l.shift(k, cols, from, to, 0)
+		pass := l.sheet(k).outline[btoi(cols)].passes(from, to)
+		s := l.shift(k, cols, from, to, 0)
+		s.outline[btoi(cols)].delete(from, to, pass)
 	}
 }
 
@@ -709,6 +727,18 @@ func (l *looks) lose(k string, rg grid.Range) {
 	}
 }
 
+// unsay is lose, for cells that may be past the last one with a look.
+func (l *looks) unsay(k string, rg grid.Range) {
+	if l == nil {
+		return
+	}
+	for r := rg.R1; r <= rg.R2; r++ {
+		for c := rg.C1; c <= rg.C2; c++ {
+			l.sheet(k).put(r, c, lookOf{unsure: true})
+		}
+	}
+}
+
 // loseCell is lose, for the cell that stood at o (a replace may read its value
 // anew, with its number format).
 func (l *looks) loseCell(rc *reach, k string, o origin) {
@@ -752,6 +782,7 @@ func (l *looks) copySheet(from, to string) {
 		cp.widths[p] = v
 	}
 	cp.r2, cp.c2 = s.r2, s.c2
+	cp.outline = [2]outline{s.outline[0].clone(), s.outline[1].clone()}
 	l.sheets[to] = cp
 }
 
@@ -795,6 +826,11 @@ func (l *looks) check(got map[string]*sheetLook, names map[string]string) string
 		}
 		if msg := sizes("column", "width", w.widths, g.widths, grid.ColName); msg != "" {
 			return names[k] + ": " + msg
+		}
+		for i := range w.outline {
+			if msg := w.outline[i].differs(g.outline[i], i == 1); msg != "" {
+				return names[k] + ": " + msg
+			}
 		}
 	}
 	return ""
@@ -842,6 +878,11 @@ func compareLooks(stream, full map[string]*sheetLook, name func(string) string) 
 		}
 		if msg := sizes("column", "width", b.widths, a.widths, grid.ColName); msg != "" {
 			return name(k) + ": in the streaming editor's file, by the full editor's, " + msg
+		}
+		for i := range a.outline {
+			if msg := b.outline[i].differs(a.outline[i], i == 1); msg != "" {
+				return name(k) + ": in the streaming editor's file, by the full editor's, " + msg
+			}
 		}
 	}
 	return ""
@@ -1091,6 +1132,8 @@ func readSheetLook(r io.Reader, styles []look) (*sheetLook, error) {
 			}
 		case xml.StartElement:
 			switch t.Name.Local {
+			case "outlinePr":
+				s.outline[0].before, s.outline[1].before = isOff(attr(t, "summaryBelow")), isOff(attr(t, "summaryRight"))
 			case "col":
 				lo, _ := strconv.Atoi(attr(t, "min"))
 				hi, _ := strconv.Atoi(attr(t, "max"))
@@ -1099,6 +1142,7 @@ func readSheetLook(r io.Reader, styles []look) (*sheetLook, error) {
 					l = style("0")
 				}
 				for c := lo; c <= min(hi, lo+200); c++ {
+					s.outline[1].read(c, t)
 					if l != (lookOf{}) {
 						s.cols[c] = l
 					}
@@ -1112,6 +1156,7 @@ func readSheetLook(r io.Reader, styles []look) (*sheetLook, error) {
 					row = n
 				}
 				col = 0
+				s.outline[0].read(row, t)
 				if isOn(attr(t, "customFormat")) {
 					s.rows[row] = style(attr(t, "s"))
 				}

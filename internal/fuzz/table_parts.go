@@ -310,6 +310,9 @@ func checkHeaders(files map[string]*zip.File, tables []tablePart) string {
 
 func flatLines(s string) string { return strings.ReplaceAll(s, "\r\n", "\n") }
 
+// namelessRE finds a reference to the row's own cell with no table's name.
+var namelessRE = regexp.MustCompile(`(?i)(^|[^\p{L}\p{N}_.\\])\[(\[#This Row\]|@)`)
+
 // checkTableFormulas judges the references by name, and the columns' formulas
 // beside their cells'.
 func checkTableFormulas(tables []tablePart, cells []formulaCell) string {
@@ -324,6 +327,9 @@ func checkTableFormulas(tables []tablePart, cells []formulaCell) string {
 	names := func(f, own string) string {
 		if !strings.Contains(f, "[") {
 			return ""
+		}
+		if own == "" && namelessRE.MatchString(stringsOut(f)) {
+			return "a table's column with no table's name, in a cell of no table"
 		}
 		for _, g := range structured(stringsOut(f), own) {
 			i := slices.IndexFunc(tables, func(t tablePart) bool { return strings.EqualFold(t.name, g.table) })

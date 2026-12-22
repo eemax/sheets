@@ -172,7 +172,38 @@ so every older seed, which known.txt lists, makes the edits it always made.
   by its face, as in long mode. They do not type `_x005F_x0041_`, which the bug
   `escape` loses; the older sequences do.
 
-Long mode does not make them.
+Long mode makes them alone, with `SHEETS_FUZZ_PART=structure`.
+
+### The sequences that make tables and groups
+
+The default run makes 400 edits more, in a third process: what is done to an
+Excel table as a whole, to groups of rows and columns, and to copies of a sheet
+that holds a table (`made.go`, `outline.go`). They are the sequences whose number
+is 70,000 or more (seeds 170000, 170001, ...): structure sequences, on the same
+styled workbooks, with these classes among the others, so the seeds below them
+make the edits they always made. Alone: `SHEETS_FUZZ_PART=made`, in long mode too.
+
+- **Nine classes are theirs:** `table-add` (a block of the sheet, a part of one,
+  or any cells; `--name`, `--total`, `--no-header`, `--style`), `table-resize`,
+  `table-rename`, `table-total` (on with functions or without, `--off`),
+  `table-remove`, and `group`, `ungroup`, `fold` and `unfold` (`rows` or `cols`,
+  `--fold`, `--summary`). Some names and ranges are ones Excel refuses. Sheet copies
+  are most often of a sheet with a table, three batches in ten make a table and
+  go on with it, and what is typed names tables by `[#All]`, `[#Headers]`,
+  `[#Totals]` and `[#Data]` too. The test fails when both editors take fewer than
+  10 of a class.
+- **What each may change** is the comment at the top of `made.go`, and
+  of `outline.go` for groups, as desktop Excel did it (`table-*`, `group-*` and
+  `sheet-copy-table*` in `internal/cli/testdata/excel-edits`). A row that a header or
+  a total puts in moves the cells of the table's own columns.
+- **The outline is judged after every edit**, of every sequence: each line's
+  level, whether it is hidden, and the mark of a folded group.
+- **Not judged:** which block a sheet's name alone stands for (`table add Data`),
+  the look of a total row and of a row put in, where a sort takes grouped rows,
+  and where the marks of folded groups go when `--summary` changes sides. Excel
+  was not asked whether a validation that ends at a table's last row takes in a
+  total row put below it: sheets leaves it, and the model says so. `table style`
+  and tables made by a script are not generated.
 
 ## The invariants
 
@@ -444,9 +475,14 @@ They judge files, never a command's output text.
    computed again is the same in both, and changed nothing, so no other
    invariant sees it.
 
-9. **opens:** nothing in a saved file is what Excel was seen to refuse a file
+9. **check:** after an edit of the classes of `made.go`, `sheets check` finds
+   no more errors of any rule than before. Error values and `#REF!` may come of
+   the ones that take away what a formula names (a resize, a total taken off) or
+   hide what a total counts, as in Excel; of a rename, a removal or a group they
+   may not.
+10. **opens:** nothing in a saved file is what Excel was seen to refuse a file
    for (`xlsx.Refusals`, the guard's own list, asked of the file as it lies).
-10. **spill:** where a dynamic array shows `#SPILL!`, something a person can see
+11. **spill:** where a dynamic array shows `#SPILL!`, something a person can see
    stands in its way: a value, a formula, merged cells or the sheet's edge. Its
    size is the engine's, over the results stored. A cell of empty text is not
    seen, so one left behind is a finding, and so is a `#SPILL!` that outlived

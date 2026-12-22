@@ -368,6 +368,9 @@ func sequence(pool []Workbook, seed uint64, dir string, steps, budget int, log f
 			return nil, 0, 0, fmt.Errorf("styling %s: %w", wb.Name, err)
 		}
 		makes = generateStructure
+		if making(seed) {
+			makes = generateMade
+		}
 	} else {
 		wb = pool[rng.IntN(len(pool))]
 	}
@@ -839,6 +842,11 @@ func (s *session) stepNow(e Edit, i int) (outcome, error) {
 	if s.structural && len(o.broken) == 0 {
 		if msg := s.stale(before[0], after[0]); msg != "" {
 			o.broken = append(o.broken, violation{"stale", msg})
+		}
+	}
+	if len(o.broken) == 0 {
+		if msg := s.checked(e, before[0], after[0]); msg != "" {
+			o.broken = append(o.broken, violation{"check", msg})
 		}
 	}
 	s.cur = wb

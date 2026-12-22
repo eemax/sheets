@@ -42,6 +42,9 @@ var structWeights = []struct {
 
 func (g *gen) structClass(all bool) string {
 	list := slices.Concat(StructClasses, structWeights)
+	if g.makes {
+		list = slices.Concat(MadeClasses, StructClasses, structWeights, moreCopies)
+	}
 	if !all {
 		list = slices.DeleteFunc(list, func(c struct {
 			Name   string

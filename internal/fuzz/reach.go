@@ -126,6 +126,9 @@ type reach struct {
 	done  bool // finish has run
 	// styled says the model of the styles judges the edit (looks.go).
 	styled bool
+	// What the edit does to tables as a whole, and to the lines it folds
+	// (made.go).
+	made
 }
 
 // xform is one rewrite of references an edit makes, as Excel makes it:
@@ -142,7 +145,9 @@ type reach struct {
 //   - 'r', sheet renamed to;
 //   - 'b', a column of an Excel table added before column at (n is 1), or
 //     removed (n is 0, at is end): the cells of rows r1..r2 alone move
-//     sideways, and a reference wholly within those rows follows as for 'l';
+//     sideways, and a reference wholly within those rows follows as for 'l'.
+//     Without cols, a row of cells put in or taken out in columns c1..c2 alone
+//     (a table's total row, a header row it gets): the cells below move;
 //   - 'g', n rows added below the last row of an Excel table (at), whose data
 //     starts at row r1, over columns c1..c2: a range over the whole of one of
 //     its columns, or of several, takes them in, but a running one ($B$2:B9);
@@ -170,6 +175,8 @@ type xform struct {
 	// loose, of a 'g': a chart's range, or a rule's, that ends at the table's
 	// last row takes the rows in wherever it starts.
 	loose bool
+	// exact, of a 'g': the table was resized, which takes in no rule's cells.
+	exact bool
 }
 
 // origin is where a cell stood before the edit: its sheet (lower case) and
@@ -191,7 +198,7 @@ type region struct {
 
 func newReach(wb *grid.Workbook) *reach {
 	rc := &reach{before: wb, sheets: map[string]*grid.Sheet{}, at: map[string]map[[2]int]origin{}, rects: map[string][]grid.Range{}, solid: map[string][]grid.Range{}, fresh: map[string][]grid.Range{}, member: map[origin][]*region{}, copies: map[string]bool{}, vacated: map[string][]grid.Range{}, kept: map[string]map[[2]int]origin{},
-		typed: map[string]map[[2]int]bool{}, filled: map[string]map[[2]int]bool{}, doubt: map[string]map[[2]int]bool{},
+		made: newMade(), typed: map[string]map[[2]int]bool{}, filled: map[string]map[[2]int]bool{}, doubt: map[string]map[[2]int]bool{},
 		now: map[string]map[[2]int]content{}, arrays: map[string][][2]int{}, blocks: map[string][]grid.Range{}, stirred: map[string][]grid.Range{}}
 	rc.trackTables(wb)
 	for _, s := range wb.Sheets {
@@ -490,7 +497,7 @@ func (rc *reach) shift(k string, cols bool, at, to, n int) {
 		}
 		return rg, ok
 	}
-	for _, list := range []map[string][]grid.Range{rc.rects, rc.solid, rc.fresh, rc.vacated, rc.blocks, rc.stirred} {
+	for _, list := range []map[string][]grid.Range{rc.rects, rc.solid, rc.fresh, rc.vacated, rc.blocks, rc.stirred, rc.unmerged} {
 		var rects []grid.Range
 		for _, rg := range list[k] {
 			if g, ok := span(rg); ok {
@@ -534,7 +541,8 @@ func (rc *reach) rename(from, to string) {
 	}
 	rc.xforms = append(rc.xforms, xform{kind: 'r', sheet: from, to: to})
 	rc.at[to], rc.rects[to], rc.solid[to], rc.fresh[to], rc.vacated[to], rc.kept[to] = rc.at[from], rc.rects[from], rc.solid[from], rc.fresh[from], rc.vacated[from], rc.kept[from]
-	for _, set := range []map[string]map[[2]int]bool{rc.typed, rc.filled, rc.doubt} {
+	rc.made.rename(from, to)
+	for _, set := range []map[string]map[[2]int]bool{rc.typed, rc.filled, rc.doubt, rc.open} {
 		set[to] = set[from]
 		delete(set, from)
 	}
@@ -574,6 +582,7 @@ func (rc *reach) copied(from, k string) {
 	rc.now[k] = maps.Clone(rc.now[from])
 	rc.copies[k] = true
 	rc.touch(k, whole)
+	rc.copyTables(from, k)
 }
 
 // vacate says the cells of a range of a sheet (lower case, as it stands now)
@@ -871,7 +880,7 @@ func (x xform) apply(r fref) fref {
 		case r.sheet == x.to && within(rg, dst):
 			r.bad = true
 		}
-	case 'g':
+	case 'g': // or rows left it (table resize), n below 0
 		if !x.still && r.sheet == x.sheet && r.rng && r.b.r == x.at && min(r.a.c, r.b.c) >= x.c1 && max(r.a.c, r.b.c) <= x.c2 &&
 			(r.a.r <= x.r1 && !(r.a.rAbs && !r.b.rAbs) || x.loose && r.a.r <= x.at) {
 			r.b.r += x.n
@@ -887,7 +896,7 @@ func (x xform) apply(r fref) fref {
 		if r.sheet != x.sheet || r.whole && !x.cols {
 			return r
 		}
-		if rg := r.span(); x.kind == 'b' && (rg.R1 < x.r1 || rg.R2 > x.r2) {
+		if rg := r.span(); x.kind == 'b' && (x.cols && (rg.R1 < x.r1 || rg.R2 > x.r2) || !x.cols && (rg.C1 < x.c1 || rg.C2 > x.c2)) {
 			return r
 		}
 		line := func(e *refEnd) *int {
@@ -1364,7 +1373,15 @@ func (rc *reach) check(after *grid.Workbook, sheets map[string]bool, order []str
 			continue
 		}
 		was := b.Formula
+		rc.row = t.o.r
+		if own := rc.tableOf(rc.inTable(t.o)); own != nil && own.resized && !(own.sheet == t.k && own.rg.Contains(t.p[0], t.p[1])) {
+			rc.left = own
+		}
 		b.Formula = rc.reworded(b.Formula, t.o.sheet, rc.inTable(t.o))
+		rc.left = nil
+		if rc.usesNewTable(was) {
+			mark(t.k, t.p) // it named a table that was not there, and is now
+		}
 		if rc.usesGone(was, t.o.sheet) {
 			// A name deleted: Excel gives #NAME? where it was used.
 			// One that reads its own cell is circular first, with no result, and
@@ -1452,10 +1469,11 @@ func (rc *reach) check(after *grid.Workbook, sheets map[string]bool, order []str
 			if may[t.k][t.p] {
 				continue
 			}
-			ins, ok := inputs(get(t.k, t.p).Formula, t.k, rc.inTable(t.o), names, tablesNow...)
+			f := get(t.k, t.p).Formula
+			ins, ok := inputs(f, t.k, rc.ownNow(t.o), names, tablesNow...)
 			hit := !ok || unblocked(t)
 			for _, in := range ins {
-				hit = hit || mayRead(in) || slices.ContainsFunc(rc.stirred[in.sheet], func(b grid.Range) bool {
+				hit = hit || mayRead(in) || rc.folded[in.sheet] && leavesHidden.MatchString(f) || rc.readsBeside(in) || slices.ContainsFunc(rc.stirred[in.sheet], func(b grid.Range) bool {
 					return !b.Intersect(in.rg).Empty() && (in.rg.R1 < b.R1 || in.rg.R2 > b.R2)
 				})
 			}
@@ -1563,6 +1581,9 @@ func (rc *reach) check(after *grid.Workbook, sheets map[string]bool, order []str
 		return msg
 	}
 	if msg := rc.checkTables(now, display); msg != "" {
+		return msg
+	}
+	if msg := rc.checkMade(now, display); msg != "" {
 		return msg
 	}
 	// What the sheets hold besides cells (objects.go).

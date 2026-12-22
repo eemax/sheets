@@ -97,6 +97,7 @@ type gen struct {
 	fresh  bool           // the edit makes a new sheet (set, copy)
 	made   *grid.Sheet    // the sheet the last edit made, until a batch picks it up
 	focus  *grid.Sheet    // the sheet a batch edits: the one it made
+	makes  bool           // the edit is one of the sequences of made.go
 	struc  bool           // the edit is one of a structure sequence (structure.go)
 	gone   []string       // the columns of tables a batch's lines so far deleted (T[Net]): its later lines do not name them
 	batch  bool           // the edit is a line of a do batch: one line, no tab or line break in what it types
@@ -106,7 +107,10 @@ type gen struct {
 func generateStructure(rng *rand.Rand, wb *grid.Workbook) Edit {
 	cp := *wb
 	cp.Sheets = slices.Clone(wb.Sheets)
-	g := &gen{rng: rng, wb: &cp, stream: streamable(wb), struc: true}
+	return generateFrom(&gen{rng: rng, wb: &cp, stream: streamable(wb), struc: true})
+}
+
+func generateFrom(g *gen) Edit {
 	e := g.edit(g.class(true))
 	// The bug escape of known.txt (it is older than these sequences) would end
 	// one in ten of them: the others put texts to it.
@@ -451,6 +455,11 @@ func (g *gen) text(odd bool) string {
 // with the formula, its relative references shifted, as Excel does.
 func (g *gen) value(row int, odd bool) string {
 	var v string
+	if g.makes && g.chance(0.2) {
+		if f := g.tableFormula(row); f != "" {
+			return f
+		}
+	}
 	if g.struc && g.chance(0.15) {
 		if f := g.nameFormula(row); f != "" {
 			return f
@@ -481,6 +490,10 @@ func (g *gen) newName() string {
 
 func (g *gen) edit(class string) Edit {
 	e := Edit{Class: class}
+	if isMade(class) {
+		g.madeEdit(&e)
+		return e
+	}
 	if slices.ContainsFunc(StructClasses, func(c struct {
 		Name   string
 		Weight int
@@ -601,6 +614,9 @@ func (g *gen) edit(class string) Edit {
 		e.Args = []string{"sheet", "rename", FileArg, s.Name, name}
 		g.renamed(s, name)
 	case "sheet-copy":
+		if t, _ := g.tableSheet(); t != nil {
+			s = t
+		}
 		name := g.newName()
 		e.Args = []string{"sheet", "copy", FileArg, s.Name, name}
 		g.addSheet(name, s)
@@ -613,6 +629,10 @@ func (g *gen) edit(class string) Edit {
 		// the sheets its own lines make: a batch that starts by making a
 		// sheet (sheet add or copy, or a set or copy to a new name) goes on
 		// to edit it, in one session.
+		if g.makes && g.chance(0.3) {
+			e.Args, e.Stdin = []string{"do", FileArg}, g.makeAndUse()
+			break
+		}
 		if g.chance(0.15) {
 			e.Args, e.Stdin = []string{"do", FileArg}, g.blockAndFree(s)
 			break
@@ -620,7 +640,7 @@ func (g *gen) edit(class string) Edit {
 		var b strings.Builder
 		cp := *g.wb
 		cp.Sheets = slices.Clone(g.wb.Sheets)
-		bg := &gen{rng: g.rng, wb: &cp, stream: g.stream, batch: true, struc: g.struc}
+		bg := &gen{rng: g.rng, wb: &cp, stream: g.stream, batch: true, struc: g.struc, makes: g.makes}
 		for i := range 2 + g.rng.IntN(3) {
 			var sub Edit
 			if i == 0 && bg.chance(0.5) {

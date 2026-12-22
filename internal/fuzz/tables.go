@@ -33,12 +33,16 @@ import (
 
 // table is an Excel table as the model follows it.
 type table struct {
-	sheet  string // lower case, as named now
-	rg     grid.Range
-	was    grid.NamedTable // before the edit
-	home   string          // the sheet it was on
-	totals int
-	cut    bool // rows of it deleted
+	name string // as the edit leaves it
+	// fresh: the edit made it. resized: what it covers was changed, and with it
+	// what a formula naming it reads.
+	fresh, resized bool
+	sheet          string // lower case, as named now
+	rg             grid.Range
+	was            grid.NamedTable // before the edit
+	home           string          // the sheet it was on
+	totals         int
+	cut            bool // rows of it deleted
 	// inside are the edit's shifts (by their place in reach.xforms) of rows from
 	// its first data row down: a column's calculated formula is written for that
 	// row, so its relative references stay as they are, and the absolute ones
@@ -62,6 +66,9 @@ type tableCol struct {
 	// now is its name as the lines of a batch so far leave it, "" when the
 	// model cannot tell.
 	now string
+	// free: its name, or its formula, is not known (a header that was no text;
+	// a formula shifted before the table was made).
+	free, calcFree bool
 }
 
 // name is a defined name as the model expects it after the edit: its
@@ -87,7 +94,7 @@ func put(set map[string]map[[2]int]bool, k string, p [2]int, on bool) {
 func (rc *reach) trackTables(wb *grid.Workbook) {
 	for _, s := range wb.Sheets {
 		for _, t := range s.Tables {
-			n := &table{sheet: strings.ToLower(s.Name), home: strings.ToLower(s.Name), rg: t.Range, was: t, totals: t.Totals}
+			n := &table{name: t.Name, sheet: strings.ToLower(s.Name), home: strings.ToLower(s.Name), rg: t.Range, was: t, totals: t.Totals}
 			for i := range t.Range.Cols() {
 				var c tableCol
 				if i < len(t.Columns) {
@@ -108,7 +115,7 @@ func (rc *reach) trackTables(wb *grid.Workbook) {
 
 // shiftSets moves the cells typed and filled on a sheet, and what cells hold.
 func (rc *reach) shiftSets(k string, move func(p [2]int) ([2]int, bool)) {
-	for _, set := range []map[string]map[[2]int]bool{rc.typed, rc.filled, rc.doubt} {
+	for _, set := range []map[string]map[[2]int]bool{rc.typed, rc.filled, rc.doubt, rc.open} {
 		next := map[[2]int]bool{}
 		for p := range set[k] {
 			if q, ok := move(p); ok {
@@ -165,17 +172,18 @@ func (t *table) shiftCols(at, end, n, since int) {
 	t.rg.C1, t.rg.C2, _ = shiftSpan(t.rg.C1, t.rg.C2, at, end, n)
 }
 
-// tableOf is the table an edit names, by its name.
+// tableOf is the table a formula from before the edit names, by its name then
+// (tableNow: one a command names, by the name it has now).
 func (rc *reach) tableOf(name string) *table {
 	if rc == nil {
 		return nil
 	}
-	for _, t := range rc.tables {
-		if strings.EqualFold(t.was.Name, name) {
+	for _, t := range slices.Concat(rc.tables, rc.goneTables) {
+		if !t.fresh && strings.EqualFold(t.was.Name, name) {
 			return t
 		}
 	}
-	return nil
+	return rc.tableNow(name)
 }
 
 // rewrites are those of xs, from since on, that rewrite the formulas of its
@@ -222,7 +230,7 @@ func (rc *reach) block(t *table, at, n int) {
 	defer func() {
 		rc.stirred[k] = append(rc.stirred[k], grid.Range{R1: x.r1, C1: at, R2: x.r2, C2: grid.MaxCols})
 	}()
-	for _, list := range []map[string][]grid.Range{rc.rects, rc.solid, rc.fresh, rc.vacated, rc.stirred} {
+	for _, list := range []map[string][]grid.Range{rc.rects, rc.solid, rc.fresh, rc.vacated, rc.stirred, rc.unmerged} {
 		var rects []grid.Range
 		for _, rg := range list[k] {
 			rects = append(rects, without(rg, rows)...)
@@ -316,7 +324,7 @@ func (m *model) tableColumn(w []string) bool {
 		m.why = "a table's column, without the model of the reach"
 		return true
 	}
-	t := m.r.tableOf(tname)
+	t := m.r.tableNow(tname)
 	if t == nil {
 		m.why = "no table " + tname
 		return true
@@ -365,13 +373,13 @@ func (m *model) tableColumn(w []string) bool {
 		return true
 	}
 	first := t.rg.R1 + 1
-	for _, g := range structured(text, t.was.Name) {
-		if o := m.r.tableOf(g.table); o != nil && slices.ContainsFunc(g.columns, func(n string) bool { return o.column(n) < 0 }) {
+	for _, g := range structured(text, t.name) {
+		if o := m.r.tableNow(g.table); o != nil && slices.ContainsFunc(g.columns, func(n string) bool { return o.column(n) < 0 }) {
 			m.why = "a formula naming a column its table has not: sheets is to refuse it"
 			return true
 		}
 	}
-	c.calc = qualified(text, t.was.Name)
+	c.calc = qualified(text, t.name)
 	for r := first; r <= t.rg.R2-t.totals; r++ {
 		m.put(k, r, at, true, marker(text))
 		m.r.touch(k, grid.Range{R1: r, C1: at, R2: r, C2: at})
@@ -605,6 +613,11 @@ func (rc *reach) rewordedAs(f, home string, typed bool, own ...string) string {
 			continue
 		}
 		text := f[g.start:g.end]
+		if !g.bare && !strings.EqualFold(t.name, g.table) && strings.EqualFold(t.was.Name, g.table) {
+			text = t.name + text[len(g.table):]
+		} else if g.bare && t == rc.left {
+			text = t.name + text // a cell a resize left out has to name it now
+		}
 		for _, name := range g.columns {
 			i := slices.IndexFunc(t.was.Columns, func(c string) bool { return strings.EqualFold(c, name) })
 			if i < 0 {
@@ -630,6 +643,9 @@ func (rc *reach) rewordedAs(f, home string, typed bool, own ...string) string {
 					text = strings.Replace(text, ","+raw, ","+to, 1)
 				}
 			}
+		}
+		if text != "#REF!" && slices.Contains(rc.goneTables, t) {
+			text = rc.inCells(t, g)
 		}
 		f = f[:g.start] + text + f[g.end:]
 	}
@@ -662,31 +678,39 @@ var (
 type structRef struct {
 	table      string
 	columns    []string
+	item       string // #all, #headers, #totals or #data, "" for none
 	thisRow    bool
+	bare       bool // it names no table
 	start, end int
 }
 
 // structuredRE finds references by name; one with no table's name ([@Price],
 // [[#This Row],Qty] as XlsxWriter writes it, [Qty]) is the table's its cell
 // is in.
-var structuredRE = regexp.MustCompile(`([A-Za-z_][A-Za-z0-9_.]*)?\[((?:[^\[\]]|\[[^\[\]]*\])*)\]`)
+var structuredRE = regexp.MustCompile(`([\p{L}_][\p{L}\p{N}_.]*)?\[((?:[^\[\]]|\[[^\[\]]*\])*)\]`)
+
+var quotedMark = regexp.MustCompile(`'[\[\]#'@]`)
 
 // structured reads the references by table and column of a formula (the forms
 // the fuzzer types, and the file holds). own is the table its cell is in:
 // without it, a reference that names no table is left out.
 func structured(f string, own ...string) []structRef {
 	var out []structRef
-	for _, m := range structuredRE.FindAllStringSubmatchIndex(f, -1) {
+	// A column's own brackets, # and ' are written with a ' before them: they are
+	// put out of the way, and back.
+	hidden := quotedMark.ReplaceAllStringFunc(f, func(m string) string { return "\x01" + string(rune(2+strings.IndexByte("[]#'@", m[1]))) })
+	shown := strings.NewReplacer("\x01\x02", "[", "\x01\x03", "]", "\x01\x04", "#", "\x01\x05", "'", "\x01\x06", "@")
+	for _, m := range structuredRE.FindAllStringSubmatchIndex(hidden, -1) {
 		r := structRef{start: m[0], end: m[1]}
 		switch {
 		case m[2] >= 0:
 			r.table = f[m[2]:m[3]]
 		case len(own) > 0 && own[0] != "":
-			r.table = own[0]
+			r.table, r.bare = own[0], true
 		default:
 			continue
 		}
-		inner := f[m[4]:m[5]]
+		inner := hidden[m[4]:m[5]]
 		if strings.HasPrefix(inner, "@") {
 			r.thisRow, inner = true, inner[1:]
 		}
@@ -710,7 +734,9 @@ func structured(f string, own ...string) []structRef {
 			case strings.EqualFold(item, "#This Row"):
 				r.thisRow = true
 			case item != "" && item[0] != '#':
-				r.columns = append(r.columns, unescapedColumn(item))
+				r.columns = append(r.columns, unescapedColumn(shown.Replace(item)))
+			case item != "":
+				r.item = strings.ToLower(item)
 			}
 		}
 		out = append(out, r)
@@ -756,6 +782,9 @@ func structuredReads(f, own string, tables []tableAt) []readRange {
 		for _, t := range tables {
 			if !strings.EqualFold(t.Name, g.table) {
 				continue
+			}
+			if g.item != "" && g.item != "#data" || len(g.columns) == 0 {
+				out = append(out, readRange{t.sheet, t.Range})
 			}
 			for _, c := range g.columns {
 				if i := slices.IndexFunc(t.Columns, func(n string) bool { return strings.EqualFold(n, c) }); i >= 0 {
@@ -828,7 +857,7 @@ func (rc *reach) inTable(o origin) string {
 func (rc *reach) readsCut(f, own string) bool {
 	return slices.ContainsFunc(structured(f, own), func(g structRef) bool {
 		t := rc.tableOf(g.table)
-		return t != nil && t.cut && !g.thisRow
+		return t != nil && (t.cut && !g.thisRow || t.resized)
 	})
 }
 
@@ -860,7 +889,7 @@ func (m *model) finish(got *grid.Workbook) {
 	}
 	for _, s := range got.Sheets {
 		for _, a := range s.Tables {
-			if t := rc.tableOf(a.Name); t != nil {
+			if t := rc.tableNow(a.Name); t != nil {
 				t.nowNames = a.Columns
 			}
 		}
@@ -882,7 +911,7 @@ func (m *model) takeIn(k string, at func(r, c int) content, spills func(row grid
 	file := func(t *table) *grid.NamedTable {
 		if saved != nil {
 			for i := range saved.Tables {
-				if strings.EqualFold(saved.Tables[i].Name, t.was.Name) {
+				if strings.EqualFold(saved.Tables[i].Name, t.name) {
 					return &saved.Tables[i]
 				}
 			}
@@ -994,7 +1023,7 @@ func (t *table) total(f, k string, r int) bool {
 		}
 	}
 	for _, g := range structured(f) {
-		if strings.EqualFold(g.table, t.was.Name) && !g.thisRow {
+		if strings.EqualFold(g.table, t.name) && !g.thisRow && (g.item == "" || len(g.columns) > 0) {
 			return true
 		}
 	}
@@ -1113,16 +1142,16 @@ func (rc *reach) checkTables(now map[string]*grid.Sheet, display func(string) st
 	seen := map[string]bool{}
 	for _, t := range rc.tables {
 		s := now[t.sheet]
-		seen[strings.ToLower(t.was.Name)] = true
+		seen[strings.ToLower(t.name)] = true
 		if s == nil || rc.copies[t.sheet] {
 			continue
 		}
-		was := fmt.Sprintf("table %s at %s", t.was.Name, t.rg)
-		gives := fmt.Sprintf("table %s at %s", t.was.Name, t.rg)
+		was := fmt.Sprintf("table %s at %s", t.was.Name, t.was.Range)
+		gives := fmt.Sprintf("table %s at %s", t.name, t.rg)
 		bad := func(f string, a ...any) string {
 			return fmt.Sprintf("%s: outside the edit's reach, the %s is not there as it was: the edit's shifts give the %s, and the sheet holds %s", display(t.sheet), was, gives, fmt.Sprintf(f, a...))
 		}
-		i := slices.IndexFunc(s.Tables, func(a grid.NamedTable) bool { return a.Name == t.was.Name })
+		i := slices.IndexFunc(s.Tables, func(a grid.NamedTable) bool { return a.Name == t.name })
 		if i < 0 {
 			for _, a := range s.Tables {
 				if a.Range == t.rg {
@@ -1143,7 +1172,7 @@ func (rc *reach) checkTables(now map[string]*grid.Sheet, display func(string) st
 		for j, c := range t.cols {
 			at := grid.Range{R1: t.rg.R1, C1: t.rg.C1 + j, R2: t.rg.R1, C2: t.rg.C1 + j}
 			switch typed := rc.hits(t.sheet, at); {
-			case typed: // it follows its header, which the table invariant judges
+			case typed, c.free: // it follows its header, which the table invariant judges
 			case c.fresh && !c.named && !ownName.MatchString(a.Columns[j]):
 				return bad("it with the new column named %q, not Column and a number", a.Columns[j])
 			case (!c.fresh || c.named) && a.Columns[j] != c.name && !numbered(a.Columns, j, c.name):
@@ -1156,7 +1185,7 @@ func (rc *reach) checkTables(now map[string]*grid.Sheet, display func(string) st
 			if (c.calc == "") != (calc == "") {
 				return bad("it with the column %q calculated by %q, not %q", a.Columns[j], calc, c.calc)
 			}
-			if c.calc == "" {
+			if c.calc == "" || c.calcFree {
 				continue
 			}
 			since := 0
