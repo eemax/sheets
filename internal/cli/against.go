@@ -3756,10 +3756,12 @@ func (r *report) renamedIn(f string) string {
 // shiftRef gives a reference of the old version as the rows and columns added
 // and removed move it (lostFeatures): "" when they removed it.
 func (r *report) shiftRef(home, ref string) string {
-	if !r.anyLines {
-		return ref
+	ref = r.renamedIn(ref)
+	g := ref
+	if r.anyLines {
+		g = r.lined(ref, home, false, "")
 	}
-	g := r.lined(r.renamedIn(ref), home, false, "")
+	g = r.cutIn(g, home, "")
 	if strings.Contains(g, "#REF!") {
 		return ""
 	}
@@ -4768,7 +4770,7 @@ func (a *app) printAgainst(r *againstResult) {
 		tw.Flush()
 		more(len(r.FeaturesLost))
 	}
-	if section("features changed: rules edited on the cells they cover (not lost)", len(r.FeaturesChanged)) {
+	if section("features changed (not lost)", len(r.FeaturesChanged)) {
 		tw := a.table()
 		for _, f := range r.FeaturesChanged[:min(len(r.FeaturesChanged), againstListed)] {
 			tw.row("  "+f.Kind, clip(f.Where), change(f.Before, f.After))

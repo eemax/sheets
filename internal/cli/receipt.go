@@ -350,7 +350,7 @@ func (a *app) writeReceipt(path string, r *againstResult) (*receiptInfo, error) 
 		more(n)
 	}
 	if n := len(r.FeaturesChanged); n > 0 {
-		w("## Features changed: rules edited on the cells they cover (not lost)\n\n| Kind | Where | Before | After |\n|---|---|---|---|\n")
+		w("## Features changed (not lost)\n\n| Kind | Where | Before | After |\n|---|---|---|---|\n")
 		for _, f := range r.FeaturesChanged[:min(n, receiptListed)] {
 			w("| %s | %s | %s | %s |\n", mdText(strings.ReplaceAll(f.Kind, "_", " ")), mdCode(clip(f.Where)), mdCode(clip(f.Before)), mdCode(clip(f.After)))
 		}

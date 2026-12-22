@@ -230,6 +230,9 @@ func (e *Editor) ClearValidation(sheet string, r *grid.Range) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	if err := e.plainValidations(sheet); err != nil {
+		return 0, err
+	}
 	dvs, err := e.validationsNow(sheet)
 	if err != nil {
 		return 0, err

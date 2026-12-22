@@ -382,6 +382,10 @@ func renameFeatures(fs []xlsx.Feature, op xlsx.NameOp) []xlsx.Feature {
 			for k, s := range f.Series {
 				out[i].Series[k] = rename(s, "")
 			}
+			out[i].Labels = make([]string, len(f.Labels))
+			for k, s := range f.Labels {
+				out[i].Labels[k] = rename(s, "")
+			}
 		}
 	}
 	return out
