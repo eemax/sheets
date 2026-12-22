@@ -377,7 +377,7 @@ func (e *Editor) lookCols(sheet string, at, n int) error {
 // typedLook gives a cell the style it takes as a value is written to it: its
 // own; when it had none and was empty, its column's (see xfs.inheritLook);
 // with the value's number format, when that is of another kind. first says
-// the session had not written it.
+// the session had not written a value to it.
 func (e *Editor) typedLook(sheet string, row, col int, v input.Value, first bool) error {
 	cell := grid.CellName(row, col)
 	k := keyOf(sheet, row, col)

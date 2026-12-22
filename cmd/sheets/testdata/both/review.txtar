@@ -151,6 +151,38 @@ exec sheets read copied.xlsx Two!G1:G2
 stdout '^1\t1$'
 stdout '^2\t2$'
 
+# A row appended with a blank where a formula column fills in: the formula
+# looks as those above it, also when a later cell (a dynamic array) hands the
+# row to the full editor halfway. So does a value typed after a blank.
+stdin gap.tsv
+exec sheets write gap.xlsx S
+exec sheets style gap.xlsx S!B2:B5 'fill=#E2EFDA' format=0.000
+cp gap.xlsx gap2.xlsx
+cp gap.xlsx gap3.xlsx
+stdin gaprow.tsv
+exec sheets write gap.xlsx S --append
+stdout 'filled formula columns in the new rows'
+! stdout 'unlike (its|their) column'
+exec sheets style gap.xlsx S!B6 --show
+stdout 'fill=#E2EFDA format=0.000$'
+stdin gaparray.tsv
+exec sheets write gap2.xlsx S --append
+exec sheets style gap2.xlsx S!B6 --show
+stdout 'fill=#E2EFDA format=0.000$'
+exec sheets script gap3.xlsx -e 'let s=workbook.getWorksheet("S");s.getRange("B6").setValue("");s.getRange("B6").setValue(7)'
+exec sheets style gap3.xlsx S!B6 --show
+stdout 'fill=#E2EFDA format=0.000$'
+
+-- gap.tsv --
+Qty	Twice	Note
+1	=A2*2	a
+2	=A3*2	b
+3	=A4*2	c
+4	=A5*2	d
+-- gaprow.tsv --
+5		e
+-- gaparray.tsv --
+5		=SORT(A2:A3)
 -- rows.tsv --
 i10	70
 -- many.do --

@@ -207,6 +207,15 @@ func (e *Editor) remapNotes(move func(cellKey) (cellKey, bool)) {
 		}
 		e.regrown = m
 	}
+	if len(e.blanks) > 0 {
+		m := map[cellKey]bool{}
+		for k := range e.blanks {
+			if k2, ok := move(k); ok {
+				m[k2] = true
+			}
+		}
+		e.blanks = m
+	}
 	if len(e.spilled) > 0 {
 		m := map[cellKey]*spillCell{}
 		for k, c := range e.spilled {

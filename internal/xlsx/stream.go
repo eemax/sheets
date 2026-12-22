@@ -58,6 +58,9 @@ type streamCell struct {
 	// cells as they were first written.
 	fmts  []grid.Format
 	fresh bool
+	// blank says it was empty and has only been left so: the first value
+	// written to it is still its first.
+	blank bool
 	seq   int
 }
 
@@ -643,11 +646,13 @@ func (s *StreamEditor) Set(sheet string, row, col int, v input.Value) error {
 	k := strings.ToLower(name)
 	s.wrote++
 	c := &streamCell{v: v, seq: s.wrote}
-	if prev := s.edits[k][[2]int{row, col}]; prev != nil {
+	if prev := s.edits[k][[2]int{row, col}]; prev != nil && prev.blank {
+		c.blank, c.fresh = v.IsEmpty(), !v.IsEmpty()
+	} else if prev != nil {
 		c.fmts, c.fresh, c.seq = prev.fmts, prev.fresh, prev.seq
-	} else if !v.IsEmpty() {
+	} else {
 		was := s.cellNow(name, row, col)
-		c.fresh = was.IsEmpty()
+		c.blank, c.fresh = was.IsEmpty() && v.IsEmpty(), was.IsEmpty() && !v.IsEmpty()
 	}
 	c.fmts = append(c.fmts, v.Fmt)
 	if s.edits[k] == nil {

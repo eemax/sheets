@@ -53,6 +53,9 @@ type Editor struct {
 	// it (where they are now), which recorded styling reaches (see
 	// restyleWritten).
 	wasEmpty map[cellKey]bool
+	// blanks are those of them only left empty so far: the first value
+	// written to one is still its first (see typedLook).
+	blanks map[cellKey]bool
 	// carried are formulas a sort or a move put where they stand that
 	// showed an error (or had no result) where they came from: a problem
 	// already there, not a new one. spilled are the cells a dynamic array's result fills or
@@ -308,11 +311,18 @@ func (e *Editor) Set(sheet string, row, col int, v input.Value) error {
 	if err != nil {
 		return fmt.Errorf("%s: %w", grid.FormatRef(sheet, grid.Range{R1: row, C1: col, R2: row, C2: col}), err)
 	}
+	first := !seen || e.blanks[k]
 	e.touch(sheet, row, col)
+	if v.IsEmpty() && first && e.wasEmpty[k] {
+		if e.blanks == nil {
+			e.blanks = map[cellKey]bool{}
+		}
+		e.blanks[k] = true
+	}
 	if !v.IsEmpty() {
 		e.grow(sheet, grid.Range{R1: row, C1: col, R2: row, C2: col})
 	}
-	return e.typedLook(sheet, row, col, v, !seen)
+	return e.typedLook(sheet, row, col, v, first)
 }
 
 // setFormula stores a formula as Excel expects it: newer functions get their

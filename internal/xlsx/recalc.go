@@ -81,6 +81,7 @@ func (e *Editor) touch(sheet string, row, col int) {
 	e.changed[k] = sheet
 	delete(e.spilled, k) // written, whatever else it was
 	delete(e.regrown, k)
+	delete(e.blanks, k)
 	e.edits++
 }
 

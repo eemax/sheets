@@ -85,6 +85,14 @@ func (a *Auto) full() (*Editor, error) {
 		// What the streaming part wrote is still this session's.
 		e.appended, e.handed = a.s.appended, a.s.changed
 		e.typed, e.settled = a.s.typedCells(e), map[cellKey]bool{}
+		e.blanks = map[cellKey]bool{}
+		for sheet, cells := range a.s.edits {
+			for pos, c := range cells {
+				if c.blank {
+					e.blanks[cellKey{sheet, pos[0], pos[1]}] = true
+				}
+			}
+		}
 		for sheet, rows := range a.s.specs {
 			for r := range rows {
 				e.settled[cellKey{sheet, r, 0}] = true
