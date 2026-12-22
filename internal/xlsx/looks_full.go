@@ -379,6 +379,10 @@ func (e *Editor) typedLook(sheet string, row, col int, v input.Value, first bool
 		return err
 	}
 	id := cur
+	own := cur
+	if e.xfsNow().isPlain(cur) { // said so, under a column that has a look
+		own = 0
+	}
 	tc := e.typed[k]
 	if tc == nil && first && e.wasEmpty[k] && !v.IsEmpty() {
 		took, beyond := -1, ApartKind("")
@@ -386,15 +390,16 @@ func (e *Editor) typedLook(sheet string, row, col int, v input.Value, first bool
 			if cur != 0 {
 				took = cur
 			}
-		} else if cur == 0 {
-			if id, beyond = e.inherited(sheet, row, col, v.Formula != ""); id != 0 {
-				took = id
+		} else if own == 0 {
+			var look int
+			if look, beyond = e.inherited(sheet, row, col, v.Formula != ""); look != 0 {
+				id, took = look, look
 			}
 		}
 		if e.typed == nil {
 			e.typed = map[cellKey]*typedCell{}
 		}
-		tc = &typedCell{was: cur, took: took, beyond: beyond}
+		tc = &typedCell{was: own, took: took, beyond: beyond}
 		e.typed[k] = tc
 	}
 	if id, err = e.xfsNow().typed(id, v.Fmt, e.withNumFmt); err != nil {
@@ -420,11 +425,12 @@ func (e *Editor) inherited(sheet string, row, col int, formula bool) (int, Apart
 		// written in this session: as it took
 		return e.xfsNow().under(max(tc.took, 0), formula, tc.v.Formula != ""), underApart(tc.beyond, formula, tc.v.Formula != "")
 	}
-	if id, err := e.styleAt(sheet, row-1, col); err != nil || id == 0 {
+	a, ok := e.appended[strings.ToLower(sheet)]
+	few := ok && a.Contains(row, col)
+	if id, err := e.styleAt(sheet, row-1, col); err != nil || !few && e.xfsNow().isPlain(id) {
 		return 0, ""
 	}
-	a, ok := e.appended[strings.ToLower(sheet)]
-	return e.xfsNow().inheritLook(ok && a.Contains(row, col), formula, func(k int) (above, bool) {
+	return e.xfsNow().inheritLook(few, formula, func(k int) (above, bool) {
 		if row-k < 1 {
 			return above{}, false
 		}

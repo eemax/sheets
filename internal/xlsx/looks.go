@@ -369,7 +369,7 @@ func column(few bool, at func(k int) (above, bool)) (body []above, headed bool) 
 // rows share. 0 is none. beyond says what of it Excel would not give.
 func (x *xfs) inheritLook(few, formula bool, at func(k int) (above, bool)) (look int, beyond ApartKind) {
 	body, _ := column(few, at)
-	if len(body) == 0 || body[0].style == 0 {
+	if len(body) == 0 || x.isPlain(body[0].style) {
 		return 0, ""
 	}
 	run := inheritRun

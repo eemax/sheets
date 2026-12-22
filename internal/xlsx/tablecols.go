@@ -310,7 +310,9 @@ func (e *Editor) checkShift(t tableNow, from, to int, insert bool) (string, erro
 			return "", refuse("%s holds an array formula (entered with Ctrl+Shift+Enter)", r)
 		}
 	}
-	for a, r := range e.spillsOn(t.sheet) {
+	spills := e.spillsOn(t.sheet)
+	for _, a := range inOrder(spills) {
+		r := spills[a]
 		if !r.Intersect(area).Empty() {
 			return "", refuse("the dynamic array formula in %s fills %s", grid.CellName(a[0], a[1]), r)
 		}

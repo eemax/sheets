@@ -972,6 +972,19 @@ def review_book():
     for r in range(2, 10):
         ws.append([f"i{r}", r * 10 if r < 9 else None])
         ws.cell(r, 2).number_format = "$#,##0.00"
+    ws = wb.create_sheet("Holes")  # the last row has a value where the one above has none
+    ws.append(["Item", "Cost"])
+    for r in range(2, 10):
+        ws.append([None if r == 8 else f"i{r}", None if r == 9 else r * 10])
+        ws.cell(r, 2).number_format = "$#,##0.00"
+    ws = wb.create_sheet("Bare")  # a styled column, with cells below the data that have none
+    ws.append(["Day", "Cost"])
+    ws.column_dimensions["A"].number_format = "0.00"
+    for r in range(2, 8):
+        ws.append([r, r * 10])
+        ws.cell(r, 1).number_format = "yyyy-mm-dd"
+    for r in range(8, 12):
+        ws.cell(r, 1, "to clear")
     for name in ("Texts", "TextT"):
         ws = wb.create_sheet(name)
         for row in (["Name", "City"], ["Ann", "Oslo"], ["Bo", "Umea"], ["Cy", "Lund"]):

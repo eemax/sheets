@@ -850,7 +850,12 @@ func (s *StreamEditor) cellFormats(stylesPart, themePart string) (map[string]*ne
 			}
 			for up := 1; up <= inheritRows; up++ {
 				r := then(pos[0] - up)
-				if c := sh.Get(r, pos[1]); r == 0 || c.IsEmpty() {
+				if r == 0 {
+					break
+				}
+				// As xfs.inheritLook goes up: past a cell left out, for a
+				// row appended.
+				if c := sh.Get(r, pos[1]); c.IsEmpty() && (!s.appended[k].Contains(pos[0], pos[1]) || rowKind(sh, r, grid.MaxCols) == rowEmptyKind) {
 					break
 				}
 				want[r] = true
@@ -970,15 +975,16 @@ func (s *StreamEditor) cellFormats(stylesPart, themePart string) (map[string]*ne
 			start[pos] = id
 			if e.fresh {
 				took := -1
-				s.own[cellKey{k, pos[0], pos[1]}] = id
+				if s.own[cellKey{k, pos[0], pos[1]}] = id; x.isPlain(id) { // said so, under a column that has a look
+					s.own[cellKey{k, pos[0], pos[1]}] = 0
+				}
 				if specs[pos[0]] != nil {
 					if id != 0 && (ok || r == 0) { // else its own, as the file had it
 						took = id
 					}
-				} else if id == 0 {
-					var beyond ApartKind
-					if id, beyond = s.inherited(x, sh, pl, cur, pos, appended.Contains(pos[0], pos[1]), e.v.Formula != ""); id != 0 {
-						took = id
+				} else if x.isPlain(id) {
+					if look, beyond := s.inherited(x, sh, pl, cur, pos, appended.Contains(pos[0], pos[1]), e.v.Formula != ""); look != 0 {
+						id, took = look, look
 						if beyond != "" {
 							s.beyond[cellKey{k, pos[0], pos[1]}] = beyond
 						}
