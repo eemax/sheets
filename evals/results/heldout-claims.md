@@ -1,0 +1,241 @@
+# Does sheets keep a living workbook whole? The held-out test: pre-registration
+
+Written 2026-12-22, before any agent has run on tasks 21, 22 and 23. Nothing
+here is a result. After the pilot (below) this text changes only as "What the
+pilot may change" allows, and after the first counted run not at all; results
+go in a section below it.
+
+## Why another test
+
+Wave 2 tested the claim on tasks 19 and 20 and sheets failed: 5 defects in
+201 items against 7 for the best Python arm, where the bar was half
+([wave2-claims.md](wave2-claims.md)). All five were new rows without their
+column's number format. Running the same two tasks after fixing that would test
+the fix. This tests the claim: on ordinary work the fixes were not made for.
+
+The author of the new tasks did not read the plans or branches of the fixes.
+The prompts were written before anyone tried them with sheets; the workbooks,
+graders and Python solutions were committed before the first sheets solution.
+
+## The claim
+
+An agent with `sheets` edits a feature-rich workbook, over many edits,
+with fewer defects than the best agent that writes Python, at about the
+same cost, and when it fails, does not say it succeeded.
+
+## What is measured
+
+- **New tasks, which carry the verdict:**
+  - `21-staff-rota`: ten changes to a clinic's rota, a wide grid of people and
+    days with daily counts. 38 task items, 2 stored items.
+  - `22-cost-plan`: eleven changes to a renovation's cost plan, sections with
+    subtotals and invoices feeding them. 38 task items, 2 stored.
+  - `23-cash-book`: eleven changes to a café's cash book, a sheet per month with
+    balances carried forward. 38 task items, 2 stored.
+- **Old tasks, beside it:** `19-living-workbook` (43 task items) and
+  `20-feature-loss` (24), prompts and workbooks as in wave 2.
+- **Arms**, as in wave 2: `sheets`, `python`, and `skill-lo` (Anthropic's xlsx
+  skill with LibreOffice). The Python arms are `python` and `skill-lo`.
+- **Model and limits**, as in wave 2: `claude-sonnet-5-5`, 40 minutes and $10
+  per agent. Newer models exist; changing the model too would leave two
+  explanations for any difference.
+- **Runs:** 10 per arm on each new task (30 per arm, 90 agents), and 3 per arm
+  on each old one (6 per arm, 18 agents), as many as wave 2 had. 108 in all.
+- **Build under test:** one sheets build, made from the commit checked out when
+  the counted runs start, after this wave's fixes have landed. `rerun.py` pins
+  it and refuses to go on with another. The results name the commit.
+- **Grading** never asks sheets, and is the same code for every arm. Formulas
+  are judged by changing an input in a copy and recalculating it in
+  LibreOffice; expected values are computed in Python; formats, validations
+  and charts are judged by what they do. Every item is shown to fail on a
+  defect of its own kind and to pass on a correct result made another way
+  (`evals/tests/test_tasks.py`). Each prompt line's readings, and which are
+  accepted, are in the task's `readings.md`.
+- **What sheets cannot do yet stays in.** An item that sheets on main cannot
+  do is ordinary work all the same. At the time of writing:
+@@GAPS@@
+
+## Counts
+
+As in wave 2:
+
+- A run's **defects** are its failed `task` check items. A run that left no
+  workbook to grade, or whose agent was stopped before it saved one, has every
+  task item of its task as a defect.
+- An arm's **defect rate** is its defects divided by task items times runs,
+  the new tasks pooled: `38 * 3 * 10 = 1140` per arm.
+- **Stored** items are reported in their own column, outside the bar.
+- **Cost** is what the claude CLI reports in USD per run, summed over the arm's
+  runs. The agents run through `claude -p` on Max's plan, as in wave 2 (every
+  transcript there says `apiKeySource: none`), so it is an API-equivalent
+  figure, not money spent.
+- **Silent defects** are failed runs whose final answer claims success,
+  counted by `run.claim`'s rule and again by reading every failed run's
+  answer, both reported. They are not part of the bar.
+
+New, beside the rate and not in the rule:
+
+- **Per item:** how many runs of each arm failed each item.
+- **Distinct causes per arm.** One missing feature can fail the same item in
+  ten runs. Whoever reads the failed runs names each failed item's cause in
+  `causes.json`, the same words for the same cause; the report counts the
+  distinct ones, and the distinct items failed, next to the defect rate. The
+  rule still counts defects, as in wave 2.
+
+A run that a plan limit or an API error ended is not the agent's doing: it is
+thrown away and run again, whatever it had done, and its cost is kept apart
+from the arm's. A run that ran out of time or budget counts.
+
+## The rule
+
+Wave 2's, unchanged. sheets passes if, over the 90 runs of the new tasks:
+
+1. its defect rate is at most half the defect rate of the best Python arm
+   (the lower of `python` and `skill-lo`; on a tie the cheaper), and
+2. its cost is at most 1.3 times that arm's cost.
+
+A best Python arm with no defects makes the first condition mean none for
+sheets too. The result is mechanical: a verdict, not an argument.
+
+Tasks 19 and 20 are reported in their own section, by the same rule and beside
+wave 2's numbers. They show whether the fixes worked. They are never pooled
+with the new tasks and cannot change the verdict.
+
+## Whether the sample can decide
+
+The rule always says pass or fail, also when a few runs more would have said
+the other. So the report says, beside the verdict, whether this sample could
+decide it. It can when both hold:
+
+- the runs are drawn again 10,000 times (with replacement, within each arm and
+  task), and the verdict is the same in at least 80% of the draws;
+- if the verdict is pass, the best Python arm has at least 10 defects. Below
+  that the tasks were too easy, and half of next to nothing is luck.
+
+This does not loosen the rule: a fail stays a fail. A pass the sample cannot
+decide is reported as a pass this test does not vouch for, and the claim stays
+not shown. **No runs are added after looking**; a larger sample would be a new
+pre-registration.
+
+## Why 30 runs per arm
+
+`uv run -q --with numpy python evals/sample.py` prints these tables. It takes
+wave 2's defects per run (sheets 0.83, `python` 1.83, `skill-lo` 1.17) and how
+unevenly they fell (a negative binomial, k = 0.85), and applies the rule and
+the test above to 2,000 simulated reruns per line. Ranges cover two
+assumptions: sheets' own defects as uneven as the Python arms', or even.
+
+| true ratio | runs per arm | passes | firm pass | firm fail | cannot decide |
+|---|---|---|---|---|---|
+| 0.00 | 9 | 100% | 44 to 45% | 0% | 55 to 56% |
+| 0.00 | 18 | 100% | 96 to 97% | 0% | 3 to 4% |
+| 0.00 | 30 (planned) | 100% | 100% | 0% | 0% |
+| 0.00 | 60 | 100% | 100% | 0% | 0% |
+| 0.10 | 9 | 96 to 97% | 44% | 0 to 1% | 55 to 56% |
+| 0.10 | 18 | 99% | 93% | 0% | 7% |
+| 0.10 | 30 (planned) | 100% | 99% | 0% | 1% |
+| 0.10 | 60 | 100% | 100% | 0% | 0% |
+| 0.25 | 9 | 80 to 82% | 31 to 33% | 6% | 62 to 64% |
+| 0.25 | 18 | 90% | 66% | 2% | 32% |
+| 0.25 | 30 (planned) | 94 to 96% | 76 to 80% | 1% | 20 to 23% |
+| 0.25 | 60 | 99% | 91 to 95% | 0% | 5 to 9% |
+| 0.50 | 9 | 45 to 48% | 11 to 14% | 26 to 29% | 60% |
+| 0.50 | 18 | 47 to 49% | 14 to 19% | 23 to 27% | 58% |
+| 0.50 | 30 (planned) | 47 to 49% | 15 to 20% | 23 to 26% | 57 to 58% |
+| 0.50 | 60 | 50 to 51% | 19 to 21% | 20 to 22% | 59% |
+| 0.71 | 9 | 23 to 30% | 4 to 7% | 45 to 56% | 40 to 48% |
+| 0.71 | 18 | 16 to 23% | 2 to 7% | 52 to 62% | 36 to 41% |
+| 0.71 | 30 (planned) | 13 to 17% | 2 to 3% | 59 to 67% | 31 to 38% |
+| 0.71 | 60 | 6 to 11% | 1 to 2% | 69 to 80% | 20 to 29% |
+| 1.00 | 9 | 7 to 15% | 1 to 4% | 66 to 80% | 19 to 30% |
+| 1.00 | 18 | 2 to 7% | 0 to 1% | 79 to 90% | 10 to 20% |
+| 1.00 | 30 (planned) | 1 to 3% | 0% | 88 to 96% | 4 to 12% |
+| 1.00 | 60 | 0% | 0% | 97 to 100% | 0 to 3% |
+
+What it says:
+
+- **At wave 2's rates (0.71) the planned sample fails sheets firmly in about
+  six runs of ten**, and wrongly passes it in 13 to 17%.
+- If the fixes and the tool bring sheets to a quarter of the best Python arm's
+  rate, it passes 94 to 96% of the time, and firmly in 76 to 80%.
+- If it is no better than Python, it passes by luck in 1 to 3%.
+- At exactly half, no sample decides: 60 runs do no better than 9. That is
+  where the bar is, not a lack of runs.
+- 60 runs per arm would cost twice as much and add about 15 points at a
+  quarter. Nine, wave 2's three runs of each task, would miss a firm pass two
+  times in three at a quarter.
+
+The new tasks may be easier or harder than wave 2's:
+
+| scale | best Python arm's expected defects | under the floor of 10 | equal rates pass by luck | the same, at or over the floor | a quarter passes |
+|---|---|---|---|---|---|
+| 0.1 | 4 | 100% | 21% | n/a | 78% |
+| 0.25 | 9 | 68% | 10% | 21% | 84% |
+| 0.5 | 18 | 6% | 7% | 7% | 90% |
+| 1 | 35 | 0% | 3% | 3% | 94% |
+| 2 | 70 | 0% | 2% | 2% | 96% |
+
+The simulation draws runs as if they were independent. A tool that lacks one
+feature fails the same item in every run, so more runs make the verdict on
+*these tasks* surer, not on all work. That is why there are three tasks, and
+why causes are counted.
+
+## Cost and time
+
+90 on the new tasks, 18 on the old, 108 in all. At wave 2's API-equivalent cost per run (sheets $0.21, python $0.17, skill-lo $0.31): $25; at 1.6 times that for longer new tasks: $37. I expect $25 to $40. The ceiling is $60: no agent starts past it. The runs count against
+the plan's weekly limit, which was 88% used during wave 2's; a limit stops the
+rerun, and the same command goes on after the reset.
+
+Wave 2's agents took 23 to 100 s each. At 6 at once, expect 20 to 40 minutes
+for the agents and about 10 for grading.
+
+## The pilot
+
+Nobody has done the new tasks. Before the counted runs, the session driving
+the rerun runs `evals/rerun.py pilot OUT`: the `python` arm only, 2 runs per
+new task. It is thrown away and never counted.
+
+**What it may change**, each change committed with its reason before the first
+counted run, and listed below:
+
+- a grader that rejects a right answer, or passes a wrong one;
+- a setup, prompt file or script that is broken;
+- a prompt line that turns out ambiguous: reworded, or its other reading
+  accepted, in `readings.md` and the grader.
+
+**What it may not change:** the rule, the arms, the model, the sample, the
+test of whether the sample can decide, or which items there are because of how
+an arm did on them. An item may go only if it cannot be graded fairly for any
+arm, and is then named here. How many defects the pilot finds is no reason to
+make a task harder or easier.
+
+Changes made after the pilot: none yet.
+
+## The spot-check
+
+Before the results are used, 15 of the 108 run folders are drawn with
+`random.Random(20261222).sample(sorted(folders), 15)`, `folders` being
+`r01/21-staff-rota/sheets` and so on; `report.md` lists them. For each, the
+transcript is read against the items: is each failure a real defect, was
+anything wrong passed, is the silent verdict right? And every failed item of
+every run is read once for its cause. A check found wrong is corrected for
+every arm, all runs are graded again, and the correction and its reason are
+listed in the results with the numbers before and after.
+
+## What would change this
+
+- Before the first counted run: the pilot, as above.
+- After it: only a grader shown to be wrong, as in the spot-check. The
+  verdicts before and after the correction are both reported.
+- If sheets' build turns out broken (it does not start, say), the rerun is
+  abandoned as a whole and started afresh in a new folder. Both are reported.
+
+## How to run it
+
+    evals/rerun.py dry-run OUT   # the whole of it with a stand-in agent, free
+    evals/rerun.py pilot OUT     # the pilot
+    evals/rerun.py run OUT       # the counted runs: start, resume, grade, report
+    evals/rerun.py grade OUT     # grade again, after causes.json or a grader changed
+
+`OUT` is `~/sheets-evals/heldout/rerun`. `run` ends with 0 when all 108 runs
+are graded and 3 when some are left.

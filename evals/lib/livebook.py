@@ -126,6 +126,19 @@ class Book:
             for p in made.values():
                 os.unlink(p)
 
+    def rehearse(self, asks):
+        """Run the questions once against nothing, to learn which changed
+        copies they need, then make all the copies in one LibreOffice start."""
+        wanted, real = [], self.probe
+        self.probe = lambda changes: (wanted.append(changes), lambda sheet: _Grid())[1]
+        for ask in asks:
+            try:
+                ask()
+            except Exception:
+                pass  # its own item will say what is wrong
+        self.probe = real
+        self.warm(wanted)
+
     def _changed(self, changes):
         """A copy of the workbook with CHANGES made; its path."""
         wb = openpyxl.load_workbook(self.path)
