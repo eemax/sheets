@@ -212,6 +212,45 @@ does, as far as could be checked. Where it may not (a percentage, a currency or 
 time over a chosen format of another kind) sheets keeps what it did, the value's
 own format, until someone has typed them by hand.
 
+### What names a cell follows it
+
+Asked of desktop Excel on 2026-12-22 (`internal/xlsx/testdata/follow`: the edits
+in `cases.txt`, each answer beside it), and what sheets does now in both
+editors. The whole list, place by place, is [what-follows.md](what-follows.md).
+
+| The edit | Excel | sheets |
+|---|---|---|
+| rows or columns put in or deleted | sparklines, scenarios' inputs, protected ranges, ignored errors, cell watches, page breaks, links of shapes and controls, anchors, a filter with its columns, a pivot table's place and source follow | the same |
+| the cells a shape or control is linked to deleted | it says `#REF!` | the same |
+| a sparkline's data deleted | the sparkline stays, empty | the same |
+| rows above a page break deleted | the break belongs to the line after it, and goes with that | the same |
+| a drawing whose rows are all deleted | goes with them, unless it does not move with cells | the same |
+| the column a filter is set on deleted, or its header row | the filter goes, and the rows it hid show | the same, and says so |
+| a table takes in a row | a chart, a sparkline and a pivot table's source (a range too, not only the table's name) take it in | the same |
+| the cell a link in the workbook goes to moves, or its sheet is renamed | the link keeps its address | the same, and says so |
+| the cells live data (RTD) goes to move | not asked: Excel lists them again from the formulas | they follow |
+| the sheet a pivot table reads deleted | its source keeps the name | the same |
+| rows through a pivot table or a what-if data table | refused | refused |
+| the input cell of a data table deleted | the table is marked so (`del1`), its address kept | the same |
+| two rows above a what-if data table | the table loses its first row | **differs, on purpose:** the table moves whole |
+| the table column a slicer is on deleted | the slicer goes | **refused** |
+| a name renamed to one a LET or LAMBDA uses for its own | allowed | **refused:** the formula would mean something else |
+| a calculated column of a running balance (`=N(C3)+B4`), a row put in | the column's formula stays as most rows have it | the same |
+| the column a table was sorted by deleted | that sort condition goes, others stay | the same |
+| a consolidation's source | the range stays as it was entered; the sheet's name follows | the same |
+
+The test that holds sheets to these answers passes over three lines:
+
+- **The end of a pivot table's place.** Excel refreshed the pivot table as it
+  opened the recorded file, and filled `B4:C12` or `B4:C7` by its data; sheets
+  refreshes nothing. Where it begins is compared.
+- **The what-if data table** two rows went in above, as in the table.
+- **Ignored errors where a table was made** (`table-grows`): Excel dropped them
+  making it. sheets did not make that table; growing it is what is compared.
+
+Cuts were not asked (AppleScript cuts through the clipboard): what sheets leaves
+behind when cells are cut from under a drawing or a sparkline, it says.
+
 ## 3. Formulas
 
 The first asking (2,708 formulas) found 293 differences of 42 causes. The engine

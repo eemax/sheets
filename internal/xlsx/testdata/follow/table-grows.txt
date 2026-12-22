@@ -1,0 +1,56 @@
+# Recorded by scripts/oracle.sh record-follow. Never edit it by hand.
+sum	3a9d9c70716dbc7d0452b8f72d9df9b052451701eebbeaa2f4a7d9c9059ed702
+desktop	desktop Excel for Mac; 16.118 (build 1214); macOS en_US@rg=sezzzz, separators .,, currency $; 2026-12-22
+asked	63097a58090e87e4be091f3924b891d464990b01c4e32e17f9e674f875d1cf77
+after
+(workbook) name _xlnm._FilterDatabase Fil!$A$1:$D$10
+(workbook) name Calc _xlfn.LET(_xlpm.x,2,_xlpm.x*Rate)
+(workbook) name Nc Data!$C$5
+(workbook) name Rate Data!$C$3
+(workbook) name Slicer_Region #N/A
+Data protectedRange sqref B7:B8
+Data inputCells r B5
+Data brk id 5
+Data brk id 2
+Data cellWatch r C5
+Data sparkline f Data!B3:D3
+Data sparkline sqref F3
+Data sparkline f Data!B5:D5
+Data sparkline sqref F5
+Data formControlPr fmlaLink $C$5
+Data ClientData FmlaLink $C$5
+Data sp textlink $C$5
+Data anchor oneCellAnchor "OneCell" c7,r11
+Data anchor twoCellAnchor "Linked" c7,r1,c9,r7
+Data anchor twoCellAnchor absolute "Fixed" c7,r17,c9,r20
+Data anchor twoCellAnchor "InRow" c11,r4,c13,r4
+Data anchor twoCellAnchor "Tall" c11,r1,c13,r9
+Data anchor twoCellAnchor "Chart 7" c7,r24,c14,r38
+Data anchor twoCellAnchor "Check Box 1" c13,r1,c15,r4
+Data strRef f Data!$C$1
+Data strRef f Data!$A$2:$A$11
+Data numRef f Data!$C$2:$C$11
+Data table ref A1:D11
+Data autoFilter ref A1:D11
+Other hyperlink ref A1
+Other hyperlink location Data!C5
+Other sparkline f Data!C2:C11
+Other sparkline sqref B2
+Other formControlPr fmlaLink Data!$C$5
+Other ClientData FmlaLink Data!$C$5
+Other sp textlink Data!$C$5
+Other anchor twoCellAnchor "LinkedAway" c3,r1,c5,r4
+Other anchor twoCellAnchor "Spinner 1" c3,r7,c5,r10
+Fil autoFilter ref A1:D10
+Fil filterColumn colId 1
+P location ref B4:C12
+P worksheetSource ref A1:D11
+P worksheetSource sheet Data
+Led table ref A3:C7
+Led autoFilter ref A3:C7
+Led tableColumn calculatedColumnFormula N(C3)+B4
+Tab table ref A1:D10
+Tab autoFilter ref A1:D10
+Tab anchor twoCellAnchor "Region" c6,r1,c9,r11
+(workbook) tableSlicerCache tableId 2
+(workbook) tableSlicerCache column 2

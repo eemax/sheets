@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
 )
 
@@ -57,6 +58,53 @@ func structured(ref string) (name, inner string, ok bool) {
 		name = strings.ReplaceAll(name[1:len(name)-1], "''", "'")
 	}
 	return name, ref[i+1 : len(ref)-1], true
+}
+
+// TableRef is a reference to an Excel table by name (Sales[Net]) as a formula
+// writes it, for what is to go on meaning the table's cells as it grows;
+// false for anything else, a sheet's plain table too.
+func TableRef(wb *grid.Workbook, ref string) (string, bool) {
+	name, inner, ok := structured(strings.TrimSpace(ref))
+	if !ok || wb.Sheet(ref) != nil {
+		return "", false
+	}
+	for _, s := range wb.Sheets {
+		for _, t := range s.Tables {
+			if !strings.EqualFold(t.Name, name) {
+				continue
+			}
+			a, err := findTable(wb, name, inner)
+			if err != nil {
+				return "", false
+			}
+			items, err := splitItems(inner)
+			if err != nil {
+				return "", false
+			}
+			if _, err := a.cells(inner); err != nil {
+				return "", false
+			}
+			as := func(col string) string {
+				if i, err := a.col(col); err == nil && !strings.HasPrefix(col, "#") {
+					col = formula.EscapeColumn(t.Columns[i-a.c1])
+				}
+				return col
+			}
+			if len(items) == 1 && items[0].to == "" {
+				return t.Name + "[" + as(items[0].from) + "]", true
+			}
+			var out []string
+			for _, it := range items {
+				p := "[" + as(it.from) + "]"
+				if it.to != "" {
+					p += ":[" + as(it.to) + "]"
+				}
+				out = append(out, p)
+			}
+			return t.Name + "[" + strings.Join(out, ",") + "]", true
+		}
+	}
+	return "", false
 }
 
 // tableArea is a table's rows and columns.

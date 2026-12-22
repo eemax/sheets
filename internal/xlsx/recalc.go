@@ -367,6 +367,7 @@ func (e *Editor) resolver() *resolver {
 			})
 		}
 	}
+	rs.placeNames()
 	return rs
 }
 
@@ -390,6 +391,7 @@ func wbResolver(wb *grid.Workbook) *resolver {
 			rs.arrays[keyOf(s.Name, a.R1, a.C1)] = true
 		}
 	}
+	rs.placeNames()
 	return rs
 }
 
@@ -673,6 +675,9 @@ func (e *Editor) calcFile(list []*formulaAt, rs *resolver, computing map[*formul
 	book := &gridBook{wb: wb, text: func(sheet string, row, col int, text string) string {
 		if g := at[keyOf(sheet, row, col)]; g != nil {
 			return calcOf(g)
+		}
+		if sheet == "" { // a name's
+			return rs.calcText(&formulaAt{text: text})
 		}
 		return text
 	}}

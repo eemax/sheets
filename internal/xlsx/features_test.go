@@ -35,7 +35,7 @@ func TestFeatures(t *testing.T) {
 		{Kind: FeatureValidation, Sheet: "Data", Where: "C2:C6", What: "decimal validation", Type: "decimal", Rule: "greaterThanOrEqual|0"},
 		{Kind: FeatureValidation, Sheet: "Data", Where: "A2:A6", What: "list validation", Type: "list", Rule: "Summary!$D$2:$D$6"},
 		{Kind: FeatureCond, Sheet: "Data", Where: "D2:D6", What: "cell value rule", Type: "cellIs", Rule: "greaterThan|140"},
-		{Kind: FeatureChart, Sheet: "Data", Where: "F2", What: "column chart", Type: "column", Series: []string{"Data!$D$2:$D$6"}},
+		{Kind: FeatureChart, Sheet: "Data", Where: "F2", What: "column chart", Type: "column", Series: []string{"Data!$D$2:$D$6"}, Labels: []string{"", "Data!$A$2:$A$6"}},
 		{Kind: FeatureShape, Sheet: "Data", Where: "F2", What: "TextBox 2"},
 		{Kind: FeatureName, Where: "TaxRate", What: "Summary!$B$1"},
 	}
@@ -236,7 +236,7 @@ func TestSpreadUnless(t *testing.T) {
 // A chart on a chart sheet (a sheet that is one chart, with no anchor) is a
 // feature of that sheet; deleting the sheet takes it away.
 func TestFeaturesChartsheet(t *testing.T) {
-	want := []Feature{{Kind: FeatureChart, Sheet: "Chart1", What: "bar chart", Chartsheet: true, Type: "bar", Series: []string{"Data!$A$1:$A$3"}}}
+	want := []Feature{{Kind: FeatureChart, Sheet: "Chart1", What: "bar chart", Chartsheet: true, Type: "bar", Series: []string{"Data!$A$1:$A$3"}, Labels: []string{"", ""}}}
 	if got := featuresOf(t, "against_chartsheet.xlsx"); !reflect.DeepEqual(got, want) {
 		t.Errorf("against_chartsheet.xlsx:\n got %+v\nwant %+v", got, want)
 	}

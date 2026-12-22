@@ -80,6 +80,10 @@ func (e *Editor) SortRange(sheet string, r grid.Range, keys []SortKey) (SortResu
 		}
 	}
 
+	if rg, ok := e.whatIfIn(sheet, r); ok {
+		return res, partOfWhatIf(grid.FormatRef(sheet, r)+" takes in cells of", sheet, rg, "sort the cells around it")
+	}
+
 	// The order.
 	coll := collate.New(language.Und, collate.IgnoreCase, collate.IgnoreWidth)
 	var buf collate.Buffer

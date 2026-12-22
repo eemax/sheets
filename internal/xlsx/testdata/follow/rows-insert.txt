@@ -1,0 +1,55 @@
+# Recorded by scripts/oracle.sh record-follow. Never edit it by hand.
+sum	acba18faf3ff289d2c3c25f1d71f8c0d2fadbf9268a5f1aac5db1a2633e43d92
+desktop	desktop Excel for Mac; 16.118 (build 1214); macOS en_US@rg=sezzzz, separators .,, currency $; 2026-12-22
+asked	5fabe13ddd368319404ffe61c1da778c6ef9fb4572ba96e9b7c5770b5a8f9fdc
+after
+(workbook) name _xlnm._FilterDatabase Fil!$A$1:$D$11
+(workbook) name Calc _xlfn.LET(_xlpm.x,2,_xlpm.x*Rate)
+(workbook) name Nc Data!$C$7
+(workbook) name Rate Data!$C$5
+(workbook) name Slicer_Region #N/A
+Data protectedRange sqref B9:B10
+Data inputCells r B7
+Data brk id 7
+Data brk id 2
+Data cellWatch r C7
+Data ignoredError sqref C6:D7
+Data sparkline f Data!B5:D5
+Data sparkline sqref F5
+Data sparkline f Data!B7:D7
+Data sparkline sqref F7
+Data formControlPr fmlaLink $C$7
+Data ClientData FmlaLink $C$7
+Data sp textlink $C$7
+Data anchor oneCellAnchor "OneCell" c7,r13
+Data anchor twoCellAnchor "Linked" c7,r1,c9,r9
+Data anchor twoCellAnchor absolute "Fixed" c7,r17,c9,r20
+Data anchor twoCellAnchor "InRow" c11,r6,c13,r6
+Data anchor twoCellAnchor "Tall" c11,r1,c13,r11
+Data anchor twoCellAnchor "Chart 7" c7,r26,c14,r40
+Data anchor twoCellAnchor "Check Box 1" c13,r1,c15,r6
+Data strRef f Data!$C$1
+Data strRef f Data!$A$2:$A$12
+Data numRef f Data!$C$2:$C$12
+Other hyperlink ref A1
+Other hyperlink location Data!C5
+Other sparkline f Data!C2:C12
+Other sparkline sqref B2
+Other formControlPr fmlaLink Data!$C$7
+Other ClientData FmlaLink Data!$C$7
+Other sp textlink Data!$C$7
+Other anchor twoCellAnchor "LinkedAway" c3,r1,c5,r4
+Other anchor twoCellAnchor "Spinner 1" c3,r7,c5,r10
+Fil autoFilter ref A1:D11
+Fil filterColumn colId 1
+P location ref B6:C14
+P worksheetSource ref A1:D12
+P worksheetSource sheet Data
+Led table ref A3:C7
+Led autoFilter ref A3:C7
+Led tableColumn calculatedColumnFormula N(C3)+B4
+Tab table ref A3:D12
+Tab autoFilter ref A3:D12
+Tab anchor twoCellAnchor "Region" c6,r3,c9,r13
+(workbook) tableSlicerCache tableId 2
+(workbook) tableSlicerCache column 2

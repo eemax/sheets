@@ -233,6 +233,9 @@ func (e *Editor) ClearValidation(sheet string, r *grid.Range) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	if err := e.plainValidations(sheet); err != nil {
+		return 0, err
+	}
 	dvs, err := e.validationsNow(sheet)
 	if err != nil {
 		return 0, err
@@ -315,6 +318,18 @@ func cellsKey(sqref string) string {
 // ranges in the order the file gave them.
 func (e *Editor) validationsNow(sheet string) ([]*excelize.DataValidation, error) {
 	dvs, err := e.f.GetDataValidations(sheet)
+	if err != nil {
+		return nil, err
+	}
+	// excelize lists those of Excel 2010's extension after them: they stay
+	// where they are (see x14Rule), and written again here would be there twice.
+	if _, ws, perr := e.worksheetPart(sheet); perr == nil {
+		n := 0
+		if own := ws.FieldByName("DataValidations"); !own.IsNil() {
+			n = own.Elem().FieldByName("DataValidation").Len()
+		}
+		dvs = dvs[:min(n, len(dvs))]
+	}
 	if order := e.patches.dvOrder[sheet]; err == nil && len(order) > 0 {
 		for _, dv := range dvs {
 			if sqref, ok := order[cellsKey(dv.Sqref)]; ok {

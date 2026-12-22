@@ -697,6 +697,9 @@ func (e *Editor) dropValidation(sheet string, r grid.Range) error {
 // validationsIn lists the data validation rules over r: each rule's part
 // within r, with its formulas as they read from that part's first cell.
 func (e *Editor) validationsIn(sheet string, r grid.Range) ([]*excelize.DataValidation, error) {
+	if err := e.plainValidations(sheet); err != nil {
+		return nil, err
+	}
 	dvs, err := e.validationsNow(sheet)
 	if err != nil {
 		return nil, err
@@ -730,6 +733,70 @@ func (e *Editor) validationsIn(sheet string, r grid.Range) ([]*excelize.DataVali
 		out = append(out, &c)
 	}
 	return out, nil
+}
+
+// moveValidationRefs has the validations of every sheet read cells cut and
+// pasted where they went, as Excel does.
+func (e *Editor) moveValidationRefs(m formula.Move) error {
+	for _, sheet := range e.f.GetSheetList() {
+		dvs, err := e.validationsNow(sheet)
+		if err != nil {
+			continue // a chart sheet
+		}
+		changed := false
+		for _, dv := range dvs {
+			for _, f := range []*string{&dv.Formula1, &dv.Formula2} {
+				was := unescapeXML(*f)
+				if now := movedIn(was, sheet, dv.Sqref, m); now != was {
+					*f, changed = escapeXML(now), true
+				}
+			}
+		}
+		if !changed {
+			continue
+		}
+		if err := e.f.DeleteDataValidation(sheet); err != nil {
+			return err
+		}
+		for _, dv := range dvs {
+			if err := e.f.AddDataValidation(sheet, dv); err != nil {
+				return err
+			}
+		}
+	}
+	e.x14Rule(func(home string) func([]byte) []byte {
+		return func(el []byte) []byte { return movedRule(el, home, m) }
+	})
+	return nil
+}
+
+// movedRule rewrites the formulas of a rule's element, a conditional format's
+// or a validation's, for cells cut and pasted.
+func movedRule(el []byte, home string, m formula.Move) []byte {
+	sqref := ""
+	withSqref(el, func(sq string) string { sqref = sq; return sq })
+	return ruleFormulas(el, func(f string) string { return movedIn(f, home, sqref, m) })
+}
+
+// movedIn rewrites a rule's formula, written for the first of the cells it is
+// on, for cells cut and pasted. When only some of the cells read what moved,
+// one formula cannot say so, and it stays as it was.
+func movedIn(f, home, sqref string, m formula.Move) string {
+	now := formula.MoveRefs(f, home, home, m)
+	rs := sqrefRanges(sqref)
+	if now == f || len(rs) == 0 {
+		return now
+	}
+	at := rs[0]
+	for _, r := range rs {
+		for _, c := range [][2]int{{r.R1, r.C1}, {r.R2, r.C2}} {
+			dr, dc := c[0]-at.R1, c[1]-at.C1
+			if there := formula.MoveRefs(formula.Shift(f, dr, dc), home, home, m); formula.Shift(there, -dr, -dc) != now {
+				return f
+			}
+		}
+	}
+	return now
 }
 
 // placeValidations adds rules read by validationsIn at another place: each
@@ -1253,6 +1320,9 @@ func (e *Editor) MoveRange(from string, src grid.Range, to string, at grid.Range
 			}
 		}
 	}
+	if err := e.checkPivotCells(from, src, to, dst); err != nil {
+		return res, err
+	}
 	if cell, ok := e.threadIn(from, src); ok {
 		return res, fmt.Errorf("%s holds a comment thread (Excel 365) in %s, which sheets cannot move; move it in Excel", grid.FormatRef(from, src), cell)
 	}
@@ -1357,9 +1427,11 @@ func (e *Editor) MoveRange(from string, src grid.Range, to string, at grid.Range
 			return res, err
 		}
 	}
-	e.patches.rangeRewrites = append(e.patches.rangeRewrites, func(f string) string { return formula.MoveRefs(f, "", "", m) })
+	moved := func(f string) string { return formula.MoveRefs(f, "", "", m) }
+	e.patches.rangeRewrites = append(e.patches.rangeRewrites, moved)
+	e.follow(followStep{refs: moved, cells: moved, moved: true})
 	for home, sec := range e.patches.conds {
-		sec.formulas(func(f string) string { return formula.MoveRefs(f, home, home, m) })
+		sec.each(func(el []byte) []byte { return movedRule(el, home, m) })
 	}
 
 	// Formats that belong to ranges: validation, recorded styling and
@@ -1469,6 +1541,11 @@ func (e *Editor) MoveRange(from string, src grid.Range, to string, at grid.Range
 		if err := e.dropValidation(to, dst); err != nil {
 			return res, err
 		}
+	}
+	if err := e.moveValidationRefs(m); err != nil {
+		return res, err
+	}
+	if len(dvs) > 0 {
 		if err := e.placeValidations(to, dvs, m.DR, m.DC, fix); err != nil {
 			return res, err
 		}

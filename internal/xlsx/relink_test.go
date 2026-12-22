@@ -11,27 +11,6 @@ import (
 
 const linksBook = "../cli/testdata/excel-edits/books/linked.xlsx"
 
-// What form controls read follows too: they are not in the workbook Excel was
-// asked about (excel-edits, linked-*).
-func TestRelinkControls(t *testing.T) {
-	down := func(f string) string { return formula.InsertCellsDown(f, "", "T", 1, 4, 7, 1) }
-	up := func(f string) string { return formula.DeleteCellsUp(f, "", "T", 1, 4, 9, 9) }
-	for _, c := range []struct {
-		part, in, want string
-		fn             func(string) string
-	}{
-		{"xl/ctrlProps/ctrlProp1.xml", `<formControlPr fmlaLink="T!$B$9" fmlaRange="T!$A$2:$A$6"/>`, `<formControlPr fmlaLink="T!$B$10" fmlaRange="T!$A$2:$A$6"/>`, down},
-		{"xl/drawings/vmlDrawing1.vml", `<x:FmlaLink>T!$B$9</x:FmlaLink>`, `<x:FmlaLink>T!$B$10</x:FmlaLink>`, down},
-		{"xl/drawings/drawing1.xml", `<xdr:sp textlink="T!$B$9">`, `<xdr:sp textlink="T!#REF!">`, up},
-		{"xl/drawings/drawing1.xml", `<xdr:sp textlink="'A &amp; B'!$B$9">`, `<xdr:sp textlink="'A &amp; B'!$B$9">`, up},
-		{"xl/charts/chart1.xml", `<c:f>T!$B$9</c:f>`, `<c:f>T!$B$9</c:f>`, down}, // charts follow when saving
-	} {
-		if got := string(relinkShapes(c.part, []byte(c.in), c.fn)); got != c.want {
-			t.Errorf("%s: %s gives %s, want %s", c.part, c.in, got, c.want)
-		}
-	}
-}
-
 // A sheet renamed and then copied in one go: the copy's sparklines and shapes
 // read the copy, and what is drawn from a part of its own is said to be left.
 func TestCopyRenamedLinks(t *testing.T) {

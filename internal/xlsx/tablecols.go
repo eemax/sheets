@@ -85,6 +85,7 @@ var (
 	tableCols   = regexp.MustCompile(`(<tableColumns\b[^>]*?\scount=")\d+(")`)
 	filterCol   = regexp.MustCompile(`(?s)<filterColumn\b[^>]*/>|<filterColumn\b[^>]*>.*?</filterColumn>`)
 	filterColID = regexp.MustCompile(`(\scolId=")(\d+)(")`)
+	sortByEl    = element("sortCondition")
 	sortStateEl = regexp.MustCompile(`(?s)<sortState\b[^>]*/>|<sortState\b[^>]*>.*?</sortState>`)
 )
 
@@ -250,6 +251,9 @@ func (e *Editor) DeleteTableColumn(table, name string) (TableColumn, error) {
 	if err := checkFilter(t, at, at); err != nil {
 		return TableColumn{}, err
 	}
+	if err := e.checkSlicers(t, at, at); err != nil {
+		return TableColumn{}, err
+	}
 	col := t.ref.C1 + at
 	moved, err := e.checkShift(t, col, col, false)
 	if err != nil {
@@ -298,6 +302,11 @@ func (e *Editor) checkShift(t tableNow, from, to int, insert bool) (string, erro
 			return "", refuse("they reach into Excel table %s", o)
 		}
 	}
+	for _, p := range e.pivotsOn(t.sheet) {
+		if !p.cells.Intersect(area).Empty() {
+			return "", refuse("they reach into %s", p)
+		}
+	}
 	ms, err := e.f.GetMergeCells(t.sheet)
 	if err != nil {
 		return "", err
@@ -311,6 +320,9 @@ func (e *Editor) checkShift(t tableNow, from, to int, insert bool) (string, erro
 		if !r.Intersect(area).Empty() {
 			return "", refuse("%s holds an array formula (entered with Ctrl+Shift+Enter)", r)
 		}
+	}
+	if r, ok := e.whatIfIn(t.sheet, area); ok {
+		return "", refuse("%s is a what-if data table", r)
 	}
 	spills := e.spillsOn(t.sheet)
 	for _, a := range inOrder(spills) {
@@ -466,7 +478,7 @@ func (e *Editor) shiftCells(t tableNow, at, n int) error {
 	if n > 0 {
 		ins = &lineInsert{cols: true, at: at, n: 1, r1: r1, r2: r2}
 	}
-	err := e.relines(t.sheet, true, ins, rewrite,
+	err := e.relines(t.sheet, true, false, ins, rewrite,
 		func(rg grid.Range) bool {
 			if rg.R1 > r2 || rg.R2 < r1 {
 				return false
@@ -652,33 +664,40 @@ func columnStyles(ws reflect.Value) (map[int]int, int) {
 // worksheet is a sheet as excelize holds it: found by a dimension set on it
 // for the while.
 func (e *Editor) worksheet(sheet string) (reflect.Value, error) {
+	_, ws, err := e.worksheetPart(sheet)
+	return ws, err
+}
+
+// worksheetPart is worksheet, with the name of its part.
+func (e *Editor) worksheetPart(sheet string) (string, reflect.Value, error) {
 	was, err := e.f.GetSheetDimension(sheet)
 	if err != nil {
-		return reflect.Value{}, err
+		return "", reflect.Value{}, err
 	}
 	const mark = "XFC1048575:XFD1048576"
 	if err := e.f.SetSheetDimension(sheet, mark); err != nil {
-		return reflect.Value{}, err
+		return "", reflect.Value{}, err
 	}
 	var found reflect.Value
-	e.f.Sheet.Range(func(_, v any) bool {
+	part := ""
+	e.f.Sheet.Range(func(k, v any) bool {
 		p := reflect.ValueOf(v)
 		if p.Kind() != reflect.Pointer || p.Elem().Kind() != reflect.Struct {
 			return true
 		}
 		if d := p.Elem().FieldByName("Dimension"); d.IsValid() && !d.IsNil() && d.Elem().FieldByName("Ref").String() == mark {
-			found = p.Elem()
+			found, part = p.Elem(), k.(string)
 			return false
 		}
 		return true
 	})
 	if err := e.f.SetSheetDimension(sheet, was); err != nil {
-		return reflect.Value{}, err
+		return "", reflect.Value{}, err
 	}
 	if !found.IsValid() || !found.FieldByName("SheetData").IsValid() || !found.FieldByName("Hyperlinks").IsValid() {
-		return reflect.Value{}, fmt.Errorf("internal error: sheet %s is not held as expected", grid.QuoteSheet(sheet))
+		return "", reflect.Value{}, fmt.Errorf("internal error: sheet %s is not held as expected", grid.QuoteSheet(sheet))
 	}
-	return found, nil
+	return part, found, nil
 }
 
 // dropColumnRefs turns the references by name to a table's columns
@@ -886,6 +905,9 @@ func (e *Editor) tablesAcross(sheet string, from, to int, insert bool) (map[int]
 				return nil, fmt.Errorf("columns %s:%s are all the columns of Excel table %s; a table keeps at least one", grid.ColName(from), grid.ColName(to), t)
 			}
 			if err := checkFilter(t, max(from, t.ref.C1)-t.ref.C1, min(to, t.ref.C2)-t.ref.C1); err != nil {
+				return nil, err
+			}
+			if err := e.checkSlicers(t, max(from, t.ref.C1)-t.ref.C1, min(to, t.ref.C2)-t.ref.C1); err != nil {
 				return nil, err
 			}
 		} else if t.headers == 0 {

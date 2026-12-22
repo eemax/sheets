@@ -200,7 +200,9 @@ naming a table that does not exist is refused.
   showed before: an error the edit reached is counted and marked
   `no result stored before`); formulas whose result sheets cannot
   know now (`unknown:`, by reason); charts, validations, conditional
-  formats, shapes, pictures, names and tables lost (`lost:`); the
+  formats, shapes, pictures, names, tables, sparklines, notes, links,
+  filters, slicers, pivot tables, page breaks, protected ranges and
+  scenarios lost (`lost:`), one left reading `#REF!` among them; the
   validations and conditional formats the command replaced on the same
   cells with another of their kind, a dropdown's items or a bound edited,
   or the cells a rule reads (a dropdown pointed at another range, a
@@ -378,9 +380,18 @@ naming a table that does not exist is refused.
     sheets sheet delete book.xlsx Old
 
 - References follow the cells, on every sheet: formulas, names, merged
-  cells, conditional formats, validations, filters and tables. A formula
-  that pointed into deleted rows or columns becomes #REF!, as in Excel, and
-  the output lists those formulas.
+  cells, conditional formats, validations, filters and tables, and what else
+  names a cell: sparklines, charts, the cell a check box or a shape is
+  linked to, page breaks, protected ranges, scenarios, pivot tables' sources
+  and places. A formula that pointed into deleted rows or columns becomes
+  #REF!, as in Excel, and the output lists those formulas.
+- What stays where it was, as in Excel, the output says: a link to a place
+  in the workbook (`Data!C5`) keeps its address when that cell moves or its
+  sheet is renamed (`sheets link` sets it anew). Deleting a filter's header
+  row or the column it is set on takes the filter off and shows its rows.
+- Refused, with the reason: rows or columns put in or deleted through a
+  pivot table or a what-if data table (Excel refuses too; delete all of it,
+  or none), and deleting the table column a slicer is on.
 - A conditional format's or validation's formula is written for the first
   cell of its range (`=$D2=1` over A2:F50). Deleting that first row keeps
   the formula reading each cell's own row, as Excel does.
@@ -619,8 +630,11 @@ cells. Excel 365 comment threads are listed but cannot be changed.
     it as its cause; the cells that read it and hold what they held are
     listed with it (`held` in `--json`), not as unknown;
   - `features_lost`: charts (on a chart sheet too), validations,
-    conditional formats, shapes, pictures, names and tables the old
-    version had (openpyxl drops shapes, a chart grouped with a shape, and
+    conditional formats, shapes, pictures, names, tables, sparklines,
+    notes, links, filters, slicers, pivot tables, page breaks, protected
+    ranges and scenarios the old
+    version had, and ones whose cells were deleted from under them, now
+    reading `#REF!` (openpyxl drops shapes, a chart grouped with a shape, and
     validations in Excel 2010's extension list, such as a list read from
     another sheet). A feature is kept only by one of its kind and identity
     in the new version: a validation or conditional format of the same
@@ -650,6 +664,22 @@ cells. Excel 365 comment threads are listed but cannot be changed.
     Excel table renamed (the same columns, on the same sheet) is followed,
     not lost: the formulas that read it by name, which Excel rewrites, are
     no changes (`structure` says `table renamed`);
+    Also in `features_changed`: a rule that covers fewer cells or other
+    ones than the rows and columns moved account for, and a chart, sparkline
+    or shape that reads other cells;
+  - `fewer`: what else a file holds (merged cells, frozen panes, tab colors,
+    hidden and grouped rows and columns, hidden sheets, gridlines, headings
+    or zeros turned off, right to left, print areas and titles, page setup,
+    protection, iterative or manual calculation, macros, a kind sheets has
+    no name for) is counted, not compared. This says what there is less of
+    (`merged cells 3 → 2 (Sales)`), and
+    the head line that there is
+    (`0 features lost (fewer of 1 other kind, below)`); it sets no exit 1,
+    so look whether it was meant. Not looked at: column widths, row
+    heights, zoom, what is selected or scrolled to, page break preview, the
+    window, the theme, the look of cells (fonts, fills, borders), iteration
+    limits, printer settings, phonetic guides, old programs' compatibility
+    settings, document properties;
   - `formats` (in the text and `--json`; it sets no exit 1): new cells
     whose number format is not their column's, a run at a time, and new
     rows that look like the header;

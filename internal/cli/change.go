@@ -906,6 +906,7 @@ func (s *session) compare(r *changeReport) (before, after *grid.Workbook) {
 				lost, changed = foundByEither(lost, changed, l, c)
 			}
 		}
+		r.Did = append(slices.Clip(r.Did), s.leftBehind(fa, fb)...)
 		r.FeaturesLost = len(lost)
 		r.FeaturesLostList = lost[:min(len(lost), changeListed)]
 		if len(changed) > 0 {

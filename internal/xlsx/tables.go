@@ -49,33 +49,85 @@ type tableNow struct {
 }
 
 // formulaNow brings a formula of the table's part (a calculated column's),
-// which is written for its first data row, to where the table is now.
+// which is written for its first data row, to where the table is now: the
+// formula most of its rows have by now. One row alone may not have it: in a
+// running balance (N(C3)+B4) the row under one put in still reads the row
+// it read before, and the row under one deleted reads #REF!, while the
+// column goes on as it was, as in Excel.
 func (t tableNow) formulaNow(f string) string {
 	if len(t.rewrites) == 0 || !formula.HasRefs(f) {
 		return f
 	}
-	first := t.was.ref.R1 + t.was.headers
-	// A cell of the row, for a range of one could grow; any that stayed.
-	where := func(r int) (sheet string, at grid.Range, ok bool) {
+	first, last := t.was.ref.R1+t.was.headers, t.was.ref.R2-t.was.totals
+	head := t.ref.R1 + t.headers
+	// What a row's formula has become, written for the first data row.
+	at := func(r int) (string, bool) {
+		var sheet string
+		var now grid.Range
+		ok := false
+		// A cell of the row, for a range of one could grow; any that stayed.
 		for c := t.was.ref.C1; c <= t.was.ref.C2 && !ok; c++ {
-			sheet, at, ok = locate(t.was.sheet, grid.Range{R1: r, C1: c, R2: r, C2: c}, t.rewrites)
+			sheet, now, ok = locate(t.was.sheet, grid.Range{R1: r, C1: c, R2: r, C2: c}, t.rewrites)
 		}
-		return sheet, at, ok
-	}
-	for r := first; r <= t.was.ref.R2-t.was.totals; r++ {
-		sheet, at, ok := where(r)
 		if !ok {
-			continue // deleted: the next row has the same formula
+			return "", false // deleted
 		}
-		had := formula.OnSheet(formula.Shift(f, r-first, 0), t.was.sheet)
-		now := had
+		g := formula.OnSheet(formula.Shift(f, r-first, 0), t.was.sheet)
 		for _, fn := range t.rewrites {
-			now = fn(now)
+			g = fn(g)
 		}
-		if now == had && at.R1 == r && t.ref.R1+t.headers == first {
+		return formula.Shift(formula.OffSheet(g, sheet), head-now.R1, 0), true
+	}
+	same := formula.OffSheet(formula.OnSheet(f, t.was.sheet), t.was.sheet)
+	as := func(g string) string {
+		if g == same {
 			return f
 		}
-		return formula.Shift(formula.OffSheet(now, sheet), t.ref.R1+t.headers-at.R1, 0)
+		return g
+	}
+	mid := (first + last) / 2
+	a, okA := at(first)
+	b, okB := at(mid)
+	c, okC := at(last)
+	if okA && okB && okC && a == b && b == c && last-first >= 2 {
+		return as(a)
+	}
+	// Those at its start, its middle and its end, and where it would go on.
+	var rows []int
+	for _, from := range []int{first, max(first, mid-5), last - 9} {
+		for r := max(first, from); r < from+10 && r <= last; r++ {
+			if len(rows) == 0 || r > rows[len(rows)-1] {
+				rows = append(rows, r)
+			}
+		}
+	}
+	for r := last + 1; r <= last+3; r++ {
+		rows = append(rows, r)
+	}
+	lost := strings.Count(f, "#REF!")
+	votes := map[string]int{}
+	best, broken := "", ""
+	for _, r := range rows {
+		g, ok := at(r)
+		switch {
+		case !ok:
+		case strings.Count(g, "#REF!") > lost:
+			if broken == "" {
+				broken = g
+			}
+		default:
+			// Of two as common, the one the later rows have: rows are added
+			// after those.
+			if votes[g]++; votes[g] >= votes[best] {
+				best = g
+			}
+		}
+	}
+	switch {
+	case best != "":
+		return as(best)
+	case broken != "":
+		return as(broken)
 	}
 	return f
 }
@@ -106,8 +158,65 @@ func (t tableNow) partFilter(data []byte) []byte {
 	})
 }
 
+// partMoved is a table's part with its ranges moved by rewrites; false when the
+// table is gone. A sort by a column deleted goes with it, as in Excel.
+func (t tableSource) partMoved(rewrites []func(string) string) ([]byte, bool) {
+	moved := func(m []byte) ([]byte, bool) {
+		sub := refAttr.FindSubmatch(m)
+		if sub == nil {
+			return m, true
+		}
+		rg, err := grid.ParseRange(string(sub[2]))
+		if err != nil {
+			return m, true
+		}
+		_, now, ok := locate(t.sheet, rg, rewrites)
+		if !ok {
+			return nil, false
+		}
+		return refAttr.ReplaceAll(m, []byte("${1}"+now.String()+"${3}")), true
+	}
+	data := sortStateEl.ReplaceAllFunc(t.xml, func(el []byte) []byte {
+		el = sortByEl.ReplaceAllFunc(el, func(by []byte) []byte {
+			if _, ok := moved(by); !ok {
+				return nil
+			}
+			return by // moved with the rest, below
+		})
+		if !sortByEl.Match(el) {
+			return nil
+		}
+		return el
+	})
+	whole := true
+	data = refAttr.ReplaceAllFunc(data, func(m []byte) []byte {
+		now, ok := moved(m)
+		if !ok {
+			whole = false
+			return m
+		}
+		return now
+	})
+	return data, whole
+}
+
 // partFormulas are the formulas of a table's part brought up to now.
 func (t tableNow) partFormulas(data []byte) []byte {
+	// A total's formula, kept while the table shows no totals too, reads what a
+	// cell's does.
+	data = totalsFormula.ReplaceAllFunc(data, func(m []byte) []byte {
+		return rewriteGroup(totalsFormula, m, func(f string) string {
+			same := formula.OffSheet(formula.OnSheet(f, t.was.sheet), t.was.sheet)
+			g := formula.OnSheet(f, t.was.sheet)
+			for _, fn := range t.rewrites {
+				g = fn(g)
+			}
+			if g = formula.OffSheet(g, t.sheet); g == same {
+				return f
+			}
+			return g
+		})
+	})
 	return calculatedFormula.ReplaceAllFunc(data, func(m []byte) []byte {
 		g := calculatedFormula.FindSubmatch(m)
 		text := html.UnescapeString(string(g[1]))
@@ -202,9 +311,11 @@ func (e *Editor) ExtendTable(sheet string, body grid.Range, n int) {
 		e.warnings = append(e.warnings, "could not give the new rows their table's look: "+err.Error())
 	}
 	e.touchHanded(sheet, grid.Range{R1: body.R2 + 1, C1: body.C1, R2: body.R2 + n, C2: body.C2})
-	e.patches.rangeRewrites = append(e.patches.rangeRewrites, func(f string) string {
+	extended := func(f string) string {
 		return formula.ExtendRangesIn(f, "", sheet, body.R2, body.R2+n, body.C1, body.C2)
-	})
+	}
+	e.patches.rangeRewrites = append(e.patches.rangeRewrites, extended)
+	e.follow(followStep{refs: extended, cells: func(f string) string { return f }})
 	// Formulas reading a column of the table whole take in the new rows,
 	// as Excel's references to a table's columns do.
 	if all, err := e.formulasNow(); err == nil {
@@ -302,7 +413,8 @@ var (
 	calculatedFormula = regexp.MustCompile(`(?s)<calculatedColumnFormula\b[^>]*>([^<]*)</calculatedColumnFormula>`)
 	nameAttr          = regexp.MustCompile(`(\sname=")([^"]*)(")`)
 	// Formulas a table part keeps: of calculated columns and totals.
-	tableFormula = regexp.MustCompile(`(<(?:calculatedColumnFormula|totalsRowFormula)\b[^>]*>)([^<]*)(</[a-zA-Z]+>)`)
+	totalsFormula = regexp.MustCompile(`(<totalsRowFormula\b[^>]*>)([^<]*)(</totalsRowFormula>)`)
+	tableFormula  = regexp.MustCompile(`(<(?:calculatedColumnFormula|totalsRowFormula)\b[^>]*>)([^<]*)(</[a-zA-Z]+>)`)
 )
 
 // renameColumnsIn applies the column renames to the cell formulas of a
@@ -333,22 +445,8 @@ func (e *Editor) fixTables() error {
 		if i, err := e.f.GetSheetIndex(tn.sheet); !ok || err != nil || i < 0 {
 			continue // gone with its sheet; excelize has dropped it
 		}
-		data := t.xml
-		failed := false
-		data = refAttr.ReplaceAllFunc(data, func(m []byte) []byte {
-			sub := refAttr.FindSubmatch(m)
-			rg, err := grid.ParseRange(string(sub[2]))
-			if err != nil {
-				return m
-			}
-			_, moved, ok := locate(t.sheet, rg, e.patches.rangeRewrites[t.from:])
-			if !ok {
-				failed = true
-				return m
-			}
-			return []byte(string(sub[1]) + moved.String() + string(sub[3]))
-		})
-		if failed {
+		data, ok := t.partMoved(e.patches.rangeRewrites[t.from:])
+		if !ok {
 			continue
 		}
 		if tn.totals == 0 && t.totals > 0 {

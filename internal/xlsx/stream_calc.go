@@ -38,6 +38,7 @@ func (s *StreamEditor) resolver() *resolver {
 			}
 		}
 	}
+	rs.placeNames()
 	return rs
 }
 

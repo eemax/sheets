@@ -116,7 +116,7 @@ func FromWorkbook(wb *grid.Workbook) ([]byte, error) {
 func OpenEditorData(path string, data []byte) (*Editor, error) {
 	e := &Editor{path: path, styles: map[string]int{}, unshare: map[string]bool{}, extent: map[string]grid.Range{}, patches: newPatches(), hasDrawings: map[string]bool{}}
 	var err error
-	if data, err = normalizeNotes(withStyles(data)); err != nil {
+	if data, err = normalizeNotes(usualSheets(withStyles(data))); err != nil {
 		return nil, err
 	}
 	e.data = data
@@ -126,6 +126,7 @@ func OpenEditorData(path string, data []byte) (*Editor, error) {
 	if e.f, err = e.openExcelize(data); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
+	e.startFollowing(data)
 	for _, name := range slices.Sorted(maps.Keys(e.layouts)) {
 		l := e.layouts[name]
 		e.hasDrawings[name] = l.drawing

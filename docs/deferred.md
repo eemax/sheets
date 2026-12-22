@@ -96,7 +96,15 @@ from here when there is time; the reasons still apply unless noted.
 
 ## Smaller gaps
 
-- Pivot table sources follow sheet renames only, not row or column edits.
+- Cells cut to another sheet are not recognised by `check --against`, which
+  reports what read them as changed; the report after the move itself does.
+- What Excel does with sparklines, protected ranges and drawings when cells are
+  cut is not recorded: AppleScript cuts through the clipboard, a person's.
+- Rows go through a pivot table or a what-if data table only whole, as in
+  Excel. Deleting the table column a slicer is on is refused; Excel deletes the
+  slicer.
+- `sheet copy` leaves the copy's controls sharing one part with the first
+  sheet's. Excel opens it.
 - `write` and `set` keep a typed error code (`#N/A`) as text; Excel makes
   it an error value. Errors already in a file stay errors when copied,
   moved or sorted.
@@ -158,9 +166,6 @@ from here when there is time; the reasons still apply unless noted.
   cold, in 0.7 GB: the parsed grid of the whole workbook is held in
   memory. A reader that keeps only the edited sheet's formulas and the
   cells formulas read would bring memory down.
-- Excel 2010 data validations (`x14:dataValidation`, written for lists on
-  another sheet by Excel 2010) keep their ranges when rows move, in both
-  editors. Modern Excel writes ordinary validations, which do move.
 - When cut and pasted cells land on a conditional format's range, Excel
   takes the landing cells out of that range; `move` leaves it whole.
 

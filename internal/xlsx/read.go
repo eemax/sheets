@@ -468,7 +468,18 @@ func readTable(part string, data []byte) (tablePart, bool) {
 }
 
 // read returns a part's bytes.
+// read reads a part. Its tags end at their first > (plainTags), so what is
+// hashed is read raw.
 func (p *pkg) read(name string) ([]byte, error) {
+	b, err := p.raw(name)
+	if low := strings.ToLower(name); err == nil && (strings.HasSuffix(low, ".xml") || strings.HasSuffix(low, ".rels") || strings.HasSuffix(low, ".vml")) {
+		b = plainTags(b)
+	}
+	return b, err
+}
+
+// raw reads a part as the file has it.
+func (p *pkg) raw(name string) ([]byte, error) {
 	r, err := p.open(name)
 	if err != nil {
 		return nil, err
@@ -591,7 +602,7 @@ func (p *pkg) worksheet(name string, sh *grid.Sheet, lay *layout, sst []string, 
 					vm, _ = strconv.Atoi(a.Value)
 				}
 			}
-			c, arrayRef, err := readCell(dec, typ, sst, shared, row, col)
+			c, arrayRef, whatIf, err := readCell(dec, typ, sst, shared, row, col)
 			if err != nil {
 				return false, err
 			}
@@ -607,6 +618,9 @@ func (p *pkg) worksheet(name string, sh *grid.Sheet, lay *layout, sst []string, 
 					spill = rg
 				}
 				lay.spills[[2]int{row, col}] = spill
+			}
+			if rg, err := grid.ParseRange(whatIf); err == nil && whatIf != "" {
+				sh.WhatIf = append(sh.WhatIf, rg)
 			}
 			if arrayRef != "" && c.Formula != "" {
 				if rg, err := grid.ParseRange(arrayRef); err == nil && rg.R1 == row && rg.C1 == col {
@@ -678,8 +692,8 @@ func attr(se xml.StartElement, name string) string {
 
 // readCell consumes the children of a <c> element.
 // It also returns the ref of an array formula (the range a dynamic array
-// spills into).
-func readCell(dec *xml.Decoder, typ string, sst []string, shared map[string]sharedFormula, row, col int) (grid.Cell, string, error) {
+// spills into), and that of a what-if data table.
+func readCell(dec *xml.Decoder, typ string, sst []string, shared map[string]sharedFormula, row, col int) (grid.Cell, string, string, error) {
 	var (
 		c        grid.Cell
 		v        string
@@ -698,7 +712,7 @@ loop:
 	for {
 		tok, err := dec.RawToken()
 		if err != nil {
-			return c, "", err
+			return c, "", "", err
 		}
 		switch t := tok.(type) {
 		case xml.StartElement:
@@ -788,10 +802,13 @@ loop:
 	if c.Formula != "" && !hasV || c.Unprefixed {
 		c.Pending = true
 	}
-	if fType != "array" {
-		fRef = ""
+	switch fType {
+	case "array":
+		return c, fRef, "", nil
+	case "dataTable":
+		return c, "", fRef, nil
 	}
-	return c, fRef, nil
+	return c, "", "", nil
 }
 
 // truthy reads an xsd:boolean attribute.

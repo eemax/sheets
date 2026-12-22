@@ -294,6 +294,13 @@ func (e *tableEdit) features(fs []xlsx.Feature) []xlsx.Feature {
 	for i := range out {
 		f := &out[i]
 		on := strings.EqualFold(f.Sheet, e.sheet)
+		was := lostRefs(*f)
+		for _, reads := range []*[]string{&f.Series, &f.Labels} {
+			*reads = slices.Clone(*reads)
+			for k, ref := range *reads {
+				(*reads)[k] = e.text(ref, f.Sheet, "", false)
+			}
+		}
 		switch f.Kind {
 		case xlsx.FeatureTable:
 			if rg, err := grid.ParseRange(f.Where); on && err == nil {
@@ -304,8 +311,11 @@ func (e *tableEdit) features(fs []xlsx.Feature) []xlsx.Feature {
 				}
 				f.Where = rg.String()
 			}
-		case xlsx.FeatureValidation, xlsx.FeatureCond:
+		case xlsx.FeatureName, xlsx.FeatureChart, xlsx.FeatureShape, xlsx.FeaturePicture, xlsx.FeatureBreak, xlsx.FeatureSlicer:
+			// Cells moved within a sheet leave these where they are.
+		default:
 			f.Rule = scanRule(f.Rule, false, func(ref string) string { return e.text(ref, f.Sheet, "", false) }, func(t string) string { return t })
+			f.Broke += max(0, lostRefs(*f)-was)
 			if !on || strings.HasPrefix(f.Where, goneAt) {
 				continue
 			}
@@ -320,12 +330,9 @@ func (e *tableEdit) features(fs []xlsx.Feature) []xlsx.Feature {
 				continue
 			}
 			f.Where = strings.Join(where, " ")
-		case xlsx.FeatureChart:
-			f.Series = slices.Clone(f.Series)
-			for k := range f.Series {
-				f.Series[k] = e.text(f.Series[k], f.Sheet, "", false)
-			}
+			continue
 		}
+		f.Broke += max(0, lostRefs(*f)-was)
 	}
 	return out
 }

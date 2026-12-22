@@ -32,7 +32,8 @@ Wave 2 is revised (2026-11-18, from the review of sheets in
 | WP-13 | Fix: render computes what read calls unknown; dates written into narrow columns show ######## | — | planned |
 | WP-07b | Excel check: the pack opened by real Excel | — | done, but for the new features' file and what needs a click ([excel-pack.md](../evals/results/excel-pack.md)) |
 | WP-19 | Excel opens everything sheets saves: a guard on every save, the newer errors stored and read as Excel does, formulas it cannot load refused | — | done ([excel-findings.md](excel-findings.md), part 1) |
-| WP-20 | Tables and groups: `sheets table` makes, resizes, renames, totals and undoes Excel tables; `sheet copy` takes them along; rows and columns grouped and folded; a typed value keeps a chosen number format | — | done ([excel-findings.md](excel-findings.md), part 2) |
+| WP-20 | Everything that points at a cell follows it: every place in the format listed ([what-follows.md](what-follows.md)) and held by a test, for every edit in both editors; `check --against` says what broke, changed or is fewer | — | done |
+| WP-21 | Tables and groups: `sheets table` makes, resizes, renames, totals and undoes Excel tables; `sheet copy` takes them along; rows and columns grouped and folded; a typed value keeps a chosen number format | — | done ([excel-findings.md](excel-findings.md), part 2) |
 | WP-11 | An Excel oracle: real Excel computing, through Microsoft Graph and on the desktop | — | done ([excel-oracle.md](excel-oracle.md)); its findings are packages to cut ([excel-findings.md](excel-findings.md)) |
 
 **Order of wave 2:** A and E first, in parallel. Then B and C. D builds

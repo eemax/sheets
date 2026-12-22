@@ -97,7 +97,8 @@ stdout 'filter A1:B4'
 part b.xlsx xl/worksheets/sheet1.xml
 stdout '<autoFilter ref="\$A\$1:\$B\$4"'
 exec sheets view b.xlsx Sales --filter off
-! stdout 'filter'
+stdout 'lost: filter Sales'
+! stdout ', filter'
 ! exec sheets view b.xlsx Sales --filter B2
 stderr 'a filter takes the header row and the rows under it'
 

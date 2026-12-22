@@ -60,11 +60,12 @@ func TestLostDrawn(t *testing.T) {
 		// Its neighbour covers the same cells and more, as it would grown.
 		{"two on the same cells, the shorter gone", fs(units, chart("Data", "E20", "Data!$B$2:$B$12")),
 			fs(chart("Data", "E21", "Data!$B$3:$B$13")), top, "E3"},
-		{"edited where it is, its neighbour gone", fs(units, price), fs(chart("Data", "E3", "Data!$C$2:$C$7")), lineEdit{}, "E4"},
+		{"one gone, its neighbour moved to its place", fs(units, price), fs(chart("Data", "E3", "Data!$C$2:$C$7")), lineEdit{}, "E3"},
+		{"edited where it is", fs(units, price), fs(units, chart("Data", "E4", "Data!$D$2:$D$7")), lineEdit{}, ""},
 
 		{"a row deleted", fs(units, price), fs(chart("Data", "E3", "Data!$B$2:$B$6"), chart("Data", "E4", "Data!$C$2:$C$6")), rows(runs([2]int{2, 2}), nil), ""},
 		{"a row deleted, one chart with it", fs(units, price), fs(chart("Data", "E4", "Data!$C$2:$C$6")), rows(runs([2]int{2, 2}), nil), "E3"},
-		{"all its data deleted", fs(chart("Data", "E30", "Data!$B$2:$C$2")), fs(chart("Data", "E30", "Data!#REF!")), rows(runs([2]int{2, 2}), nil), ""},
+		{"all its data deleted", fs(chart("Data", "E30", "Data!$B$2:$C$2")), fs(chart("Data", "E30", "Data!#REF!")), rows(runs([2]int{2, 2}), nil), "E30"}, // there, but broken
 
 		{"a table grown at its top", fs(table("A1:B7"), units, price), fs(table("A1:B8"), chart("Data", "E3", "Data!$B$2:$B$8"), chart("Data", "E4", "Data!$C$3:$C$8")),
 			rows(nil, runs([2]int{2, 2})), ""},

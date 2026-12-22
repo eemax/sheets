@@ -606,11 +606,13 @@ func (e *Editor) usesOf(list []nameNow, n *nameNow) ([]NameUse, error) {
 // Formulas outside cells, by where they stand in a package.
 var (
 	sparklineEl  = regexp.MustCompile(`(?s)<x14:sparkline>.*?</x14:sparkline>`)
-	chartFormula = regexp.MustCompile(`(<(?:[A-Za-z0-9]+:)?f\b[^>]*>)([^<]*)(</)`)
+	chartFormula = regexp.MustCompile(`(<(?:[A-Za-z0-9]+:)?(?:f|sqref)\b[^>]*>)([^<]*)(</)`)
 	shapeText    = regexp.MustCompile(`(\stextlink=")([^"]*)(")`)
 	controlAttr  = regexp.MustCompile(`(\sfmla(?:Link|Range|Group|Txbx|Pict)=")([^"]*)(")`)
 	controlVML   = regexp.MustCompile(`(<x:Fmla(?:Link|Range|Group|Txbx|Pict|Macro)>)([^<]*)(</)`)
-	pivotSource  = regexp.MustCompile(`<worksheetSource\b[^>]*>`)
+	pivotSource  = regexp.MustCompile(`<(?:\w+:)?(?:worksheetSource|rangeSet)\b[^>]*>`)
+	controlCells = regexp.MustCompile(`(\s(?:linkedCell|listFillRange|cf)=")([^"]*)(")`)
+	consolidated = regexp.MustCompile(`<(?:\w+:)?dataRef\b[^>]*>`)
 	sheetAttr    = regexp.MustCompile(`\ssheet="([^"]*)"`)
 )
 
@@ -630,8 +632,29 @@ func elsewhere(part string) (kind string, re *regexp.Regexp) {
 		return "form control", controlAttr
 	case strings.HasPrefix(low, "xl/pivotcache/") && strings.Contains(low, "definition") && strings.HasSuffix(low, ".xml"):
 		return "pivot table", pivotSource
+	case low == "xl/connections.xml":
+		return "query parameter", paramCell
 	}
 	return "", nil
+}
+
+// eachControl gives fn what the controls of a sheet (ActiveX) are linked to
+// and list, and the name a consolidation reads, and writes what it makes of
+// them; tail is what follows the sheet's rows.
+func eachControl(tail []byte, fn func(kind, f string) string) []byte {
+	tail = controlTag.ReplaceAllFunc(tail, func(tag []byte) []byte {
+		return controlCells.ReplaceAllFunc(tag, func(m []byte) []byte {
+			return rewriteGroup(controlCells, m, func(f string) string { return fn("control", f) })
+		})
+	})
+	return consolidated.ReplaceAllFunc(tail, func(tag []byte) []byte {
+		if bytes.Contains(tag, []byte(" r:id=")) {
+			return tag // in another workbook
+		}
+		return nameAttr.ReplaceAllFunc(tag, func(m []byte) []byte {
+			return rewriteGroup(nameAttr, m, func(f string) string { return fn("consolidation", f) })
+		})
+	})
 }
 
 // eachOther calls fn with every formula outside cells and names, as the
@@ -694,6 +717,7 @@ func (e *Editor) eachOther(fn func(kind, where, home, text string)) {
 				ruleFormulas(el, func(f string) string { fn(kind, where, name, f); return f })
 			}
 		}
+		eachControl(b, func(kind, f string) string { fn(kind, "on "+grid.QuoteSheet(name), name, f); return f })
 	}
 	for _, zf := range zr.File {
 		kind, re := elsewhere(zf.Name)
@@ -720,6 +744,11 @@ func (e *Editor) eachOther(fn func(kind, where, home, text string)) {
 		}
 		for _, g := range re.FindAllSubmatch(b, -1) {
 			fn(kind, "("+zf.Name+")", "", html.UnescapeString(string(g[2])))
+		}
+		if re == shapeText {
+			for _, g := range cameraRange.FindAllSubmatch(b, -1) {
+				fn("linked picture", "("+zf.Name+")", "", html.UnescapeString(string(g[2])))
+			}
 		}
 	}
 }
@@ -779,9 +808,15 @@ func (p *patches) renameNameElsewhere(part string, b []byte) []byte {
 	case pivotSource:
 		return eachPivotSource(b, p.renameName)
 	}
-	return re.ReplaceAllFunc(b, func(m []byte) []byte {
+	b = re.ReplaceAllFunc(b, func(m []byte) []byte {
 		return rewriteGroup(re, m, func(f string) string { return p.renameName(f, "") })
 	})
+	if re == shapeText {
+		b = cameraRange.ReplaceAllFunc(b, func(m []byte) []byte {
+			return rewriteGroup(cameraRange, m, func(f string) string { return p.renameName(f, "") })
+		})
+	}
+	return b
 }
 
 // keepNames returns what sets a name again that was taken off, as it was:
@@ -816,23 +851,48 @@ func keepNames(f *excelize.File) func(*excelize.DefinedName) error {
 	}
 }
 
-// moveSheet moves a sheet before another. The names of sheets' own say
-// whose they are by the sheet's position, which excelize leaves as it was:
-// they would become another sheet's, print areas too.
+// moveSheet moves a sheet before another. excelize's own MoveSheet reads
+// every sheet for its selection, which a chart sheet has none of (it
+// panics), and leaves the names of sheets' own as they were: they say whose
+// they are by the sheet's position, and would become another sheet's, print
+// areas too.
 func moveSheet(f *excelize.File, name, before string) error {
 	was := f.GetSheetList()
-	if err := f.MoveSheet(name, before); err != nil {
-		return err
-	}
-	if f.WorkBook == nil || f.WorkBook.DefinedNames == nil {
+	from, to := indexOf(was, name), indexOf(was, before)
+	switch {
+	case from < 0:
+		return excelize.ErrSheetNotExist{SheetName: name}
+	case to < 0:
+		return excelize.ErrSheetNotExist{SheetName: before}
+	case from == to:
 		return nil
 	}
+	sheets := f.WorkBook.Sheets.Sheet
+	moved := sheets[from]
+	sheets = slices.Delete(sheets, from, from+1)
+	if to > from {
+		to--
+	}
+	f.WorkBook.Sheets.Sheet = slices.Insert(sheets, to, moved)
 	now := f.GetSheetList()
-	ds := f.WorkBook.DefinedNames.DefinedName
-	for i := range ds {
-		if id := ds[i].LocalSheetID; id != nil && *id >= 0 && *id < len(was) {
-			at := indexOf(now, was[*id])
-			ds[i].LocalSheetID = &at
+	at := func(i int) int {
+		if i < 0 || i >= len(was) {
+			return i
+		}
+		return indexOf(now, was[i])
+	}
+	if v := f.WorkBook.BookViews; v != nil {
+		for i := range v.WorkBookView {
+			v.WorkBookView[i].ActiveTab = at(v.WorkBookView[i].ActiveTab)
+		}
+	}
+	if f.WorkBook.DefinedNames != nil {
+		ds := f.WorkBook.DefinedNames.DefinedName
+		for i := range ds {
+			if id := ds[i].LocalSheetID; id != nil {
+				to := at(*id)
+				ds[i].LocalSheetID = &to
+			}
 		}
 	}
 	return nil

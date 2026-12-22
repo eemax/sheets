@@ -83,12 +83,31 @@ type patches struct {
 	// cellFormulas rewrites the formulas of cells, by sheet and cell, when
 	// saving: their results stand.
 	cellFormulas func(f, sheet string, row, col int) string
+	// follow brings what names cells outside the grid up to the session's
+	// edits, by sheet as now named, and book the parts of no sheet (see
+	// follow.go). nil for a new workbook.
+	follow map[string]*follower
+	sorted map[string]sortedFilter
+	// opened is the file as opened, for what excelize does not keep of it.
+	opened []byte
+	book   follower
 }
 
 // rewrites tells whether saving changes what formulas say, or the tables they
 // name: excelize alone does not write the workbook as it is.
 func (p *patches) rewrites() bool {
 	return len(p.sheetEdits)+len(p.newTables)+len(p.goneTables) > 0 || p.renameName != nil || p.cellFormulas != nil
+}
+
+// follows tells whether anything an edit did has parts to follow it: a sheet
+// copied has steps of its own.
+func (p *patches) follows() bool {
+	for _, w := range p.follow {
+		if len(w.steps) > 0 {
+			return true
+		}
+	}
+	return len(p.book.steps) > 0
 }
 
 // chartFix is what a new chart needs beyond what excelize writes.
@@ -140,6 +159,14 @@ func (p *patches) moveCells(sheet string, move func(r, c int) (int, int, bool)) 
 }
 
 func (p *patches) rename(from, to string) {
+	if v, ok := p.follow[from]; ok {
+		delete(p.follow, from)
+		p.follow[to] = v
+	}
+	if v, ok := p.sorted[from]; ok {
+		delete(p.sorted, from)
+		p.sorted[to] = v
+	}
 	if v, ok := p.conds[from]; ok {
 		p.conds[to] = v
 		delete(p.conds, from)
@@ -309,6 +336,22 @@ func serialize(f *excelize.File, pt *patches) ([]byte, error) {
 			list[i].data = applySheetEdits(zp.name, zp.data, pt.sheetEdits)
 		}
 	}
+	pt.asOpened(list, wbPath)
+	if pt.follows() {
+		homes := p.partHomes(sheets)
+		for i, zp := range list {
+			if _, sheet := partOf[zp.name]; sheet || !followsPart(zp.name) {
+				continue
+			}
+			w := &pt.book
+			if home, ok := homes[strings.ToLower(zp.name)]; ok {
+				if w = pt.follow[home]; w == nil {
+					continue // of a sheet made in this session
+				}
+			}
+			list[i].data = w.part(zp.name, zp.data, false)
+		}
+	}
 	for i, zp := range list {
 		if !strings.HasPrefix(zp.name, "xl/charts/chart") || !strings.HasSuffix(zp.name, ".xml") {
 			continue
@@ -420,12 +463,22 @@ func serialize(f *excelize.File, pt *patches) ([]byte, error) {
 		if order := pt.dvOrder[sheet]; len(order) > 0 {
 			b = orderValidations(b, order)
 		}
+		if was, ok := pt.sorted[sheet]; ok && !pt.noFilter[sheet] {
+			b = pt.follow[sheet].resorted(b, was)
+		}
+		b = pt.wholeTags(b, sheet)
+		if w := pt.follow[sheet]; w != nil && len(w.steps) > 0 {
+			b = w.sheet(b)
+		}
 		if fns := pt.x14Rules[sheet]; len(fns) > 0 {
 			b = moveX14Validations(b, fns)
 		}
 		b = orderRules(b)
 		if pt.renameName != nil {
 			b = ruleFormulas(b, func(f string) string { return pt.renameName(f, sheet) })
+			if i := bytes.LastIndex(b, []byte("sheetData>")); i >= 0 {
+				b = append(b[:i:i], eachControl(b[i:], func(_, f string) string { return pt.renameName(f, sheet) })...)
+			}
 		}
 		if pt.cellFormulas != nil {
 			b = rewriteCellFormulas(b, func(f string, row, col int) string { return pt.cellFormulas(f, sheet, row, col) })
@@ -659,21 +712,17 @@ func patchCells(b []byte, dynamic, plain map[string]bool, cm string) []byte {
 	})
 }
 
-var (
-	formulaText = regexp.MustCompile(`(<(?:f|formula|formula1|formula2|c:f|definedName)\b[^>]*>)([^<]*)(</[a-zA-Z:0-9]+>)`)
-	sourceSheet = regexp.MustCompile(`(<worksheetSource\b[^>]*\bsheet=")([^"]*)(")`)
-)
+var formulaText = regexp.MustCompile(`(<(?:f|formula|formula1|formula2|c:f|definedName)\b[^>]*>)([^<]*)(</[a-zA-Z:0-9]+>)`)
 
 // applySheetEdits rewrites sheet references inside formula-bearing parts:
-// cell formulas, conditional formats and validations in worksheets, chart
-// series, pivot sources and (for deleted sheets) names.
+// cell formulas, conditional formats and validations in worksheets, and (for
+// deleted sheets) names.
 func applySheetEdits(name string, b []byte, edits []sheetEdit) []byte {
 	// Charts are left to rangeRewrites, which hold renames and deletions
 	// in order with the other changes to chart ranges.
 	isSheet := strings.HasPrefix(name, "xl/worksheets/") && strings.HasSuffix(name, ".xml")
-	isPivot := strings.HasPrefix(name, "xl/pivotCache/") && strings.HasSuffix(name, ".xml")
 	isBook := name == "xl/workbook.xml"
-	if !isSheet && !isPivot && !isBook {
+	if !isSheet && !isBook {
 		return b
 	}
 	transform := func(f string) string {
@@ -687,19 +736,6 @@ func applySheetEdits(name string, b []byte, edits []sheetEdit) []byte {
 		return f
 	}
 	b = rewriteFormulas(b, transform)
-	if isPivot {
-		b = sourceSheet.ReplaceAllFunc(b, func(m []byte) []byte {
-			g := sourceSheet.FindSubmatch(m)
-			for _, e := range edits {
-				if e.to != "" && strings.EqualFold(html.UnescapeString(string(g[2])), e.from) {
-					var esc bytes.Buffer
-					xml.EscapeText(&esc, []byte(e.to))
-					return append(append(append([]byte{}, g[1]...), esc.Bytes()...), g[3]...)
-				}
-			}
-			return m
-		})
-	}
 	return b
 }
 

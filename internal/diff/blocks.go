@@ -1,6 +1,10 @@
 package diff
 
-import "github.com/eemax/sheets/internal/grid"
+import (
+	"strconv"
+
+	"github.com/eemax/sheets/internal/grid"
+)
 
 // Rows that moved on their own in some columns: a sort of a table with other
 // cells past an empty column beside it (a note, a lookup list, a formula
@@ -140,7 +144,26 @@ func alignBlocks(A, B side, opts Options, full sheetAlign) sheetAlign {
 	var blocks []blockAlign
 	var still [][2]int        // the columns the rest of the sheet pairs by
 	var movingCols [][][2]int // those of each block that moved, and of each split
-	split := false            // a table's rows split: some of its columns sorted
+	// The rows only one version has of each of those (0-based), which the
+	// rest of the sheet, the same in every row there, cannot tell: a row
+	// deleted and the others sorted is that row removed, not the last one.
+	var gone, come []map[int]bool
+	only := func(bl blockAlign) {
+		g, c := map[int]bool{}, map[int]bool{}
+		for _, st := range bl.rows {
+			switch {
+			case st.b < 0:
+				g[st.a] = true
+			case st.a < 0:
+				c[st.b] = true
+			}
+		}
+		if len(g) == len(c) {
+			g, c = nil, nil // rows changed past recognition, none fewer
+		}
+		gone, come = append(gone, g), append(come, c)
+	}
+	split := false // a table's rows split: some of its columns sorted
 	for _, cols := range groups {
 		var runs [][][2]int
 		var flags []bool
@@ -160,6 +183,7 @@ func alignBlocks(A, B side, opts Options, full sheetAlign) sheetAlign {
 			if bl, ok := movesIn(cols); ok {
 				blocks = append(blocks, bl)
 				movingCols = append(movingCols, cols)
+				only(bl)
 				continue
 			}
 		case len(full.moved) > 0:
@@ -184,6 +208,9 @@ func alignBlocks(A, B side, opts Options, full sheetAlign) sheetAlign {
 		}
 		still = append(still, stay...)
 		movingCols = append(movingCols, sorted...)
+		for range sorted {
+			only(blockAlign{})
+		}
 		split = true
 	}
 	if len(blocks) == 0 && !split {
@@ -201,7 +228,7 @@ func alignBlocks(A, B side, opts Options, full sheetAlign) sheetAlign {
 		}
 		return false
 	}
-	sig := func(x side, rows, pick int) []uint64 {
+	sig := func(x side, rows, pick int, alone []map[int]bool) []uint64 {
 		out := make([]uint64, rows)
 		parts := make([]string, len(still)+len(movingCols))
 		for r := 1; r <= rows; r++ {
@@ -210,12 +237,15 @@ func alignBlocks(A, B side, opts Options, full sheetAlign) sheetAlign {
 			}
 			for k, cols := range movingCols {
 				parts[len(still)+k] = map[bool]string{true: "filled"}[filled(x, r, cols, pick)]
+				if alone[k][r-1] {
+					parts[len(still)+k] = "alone" + strconv.Itoa(pick)
+				}
 			}
 			out[r-1] = hash(parts...)
 		}
 		return out
 	}
-	sa, sb := sig(A, ra, 0), sig(B, rb, 1)
+	sa, sb := sig(A, ra, 0, gone), sig(B, rb, 1, come)
 	similar := func(i, j int) bool {
 		same, used := 0, 0
 		for _, p := range still {

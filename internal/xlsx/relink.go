@@ -14,121 +14,22 @@ import (
 	"github.com/eemax/sheets/internal/words"
 )
 
-// What reads cells from outside them goes along when a table's own acts (a
-// total row, a header put in, another range) or a sheet's copy move them:
-// sparklines, the shapes and form controls that show a cell, and what is
-// drawn below the table. What desktop Excel does is recorded in
-// internal/cli/testdata/excel-edits (linked-*).
+// What a table's own acts (a total row, a header put in, another range) and a
+// sheet's copy do to what follow.go does not know of: what is drawn below the
+// table, the shapes a copy takes along, and the rules that grow with a table.
+// What desktop Excel does is recorded in internal/cli/testdata/excel-edits
+// (linked-*).
 
 var (
-	sparkGroupEl  = regexp.MustCompile(`(?s)<x14:sparklineGroup\b[^>]*>.*?</x14:sparklineGroup>`)
-	sparkGroupsEl = regexp.MustCompile(`(?s)<x14:sparklineGroups\b[^>]*>\s*</x14:sparklineGroups>`)
-	emptyExt      = regexp.MustCompile(`(?s)<ext\b[^>]*>\s*</ext>`)
-	lostSpark     = regexp.MustCompile(`<xm:f>[^<]*#REF![^<]*</xm:f>`)
-	drawnEl       = regexp.MustCompile(`(?s)<((?:\w+:)?)(?:two|one)CellAnchor\b.*?</(?:\w+:)?(?:two|one)CellAnchor>`)
-	drawnAs       = regexp.MustCompile(`^<[^>]*\seditAs="([^"]*)"`)
-	drawnFrom     = regexp.MustCompile(`(?s)<(?:\w+:)?from>.*?</(?:\w+:)?from>`)
-	drawnTo       = regexp.MustCompile(`(?s)<(?:\w+:)?to>.*?</(?:\w+:)?to>`)
-	drawnRow      = regexp.MustCompile(`(<(?:\w+:)?row>)\s*(\d+)\s*(</)`)
-	drawnCol      = regexp.MustCompile(`(<(?:\w+:)?col>)\s*(\d+)\s*(</)`)
-	drawnRowOff   = regexp.MustCompile(`(<(?:\w+:)?rowOff>)\s*(-?\d+)\s*(</)`)
-	drawnColOff   = regexp.MustCompile(`(<(?:\w+:)?colOff>)\s*(-?\d+)\s*(</)`)
+	drawnEl     = regexp.MustCompile(`(?s)<((?:\w+:)?)(?:two|one)CellAnchor\b.*?</(?:\w+:)?(?:two|one)CellAnchor>`)
+	drawnAs     = regexp.MustCompile(`^<[^>]*\seditAs="([^"]*)"`)
+	drawnFrom   = regexp.MustCompile(`(?s)<(?:\w+:)?from>.*?</(?:\w+:)?from>`)
+	drawnTo     = regexp.MustCompile(`(?s)<(?:\w+:)?to>.*?</(?:\w+:)?to>`)
+	drawnRow    = regexp.MustCompile(`(<(?:\w+:)?row>)\s*(\d+)\s*(</)`)
+	drawnCol    = regexp.MustCompile(`(<(?:\w+:)?col>)\s*(\d+)\s*(</)`)
+	drawnRowOff = regexp.MustCompile(`(<(?:\w+:)?rowOff>)\s*(-?\d+)\s*(</)`)
+	drawnColOff = regexp.MustCompile(`(<(?:\w+:)?colOff>)\s*(-?\d+)\s*(</)`)
 )
-
-// relink rewrites what every sheet's sparklines draw and shapes show, and
-// moves the sparklines with their cells. refs rewrites a formula by the sheet
-// it is on ("" where it always says one); cells says where a cell of a sheet
-// went, false for one that is gone.
-func (e *Editor) relink(refs func(f, home string) string, cells func(sheet string, row, col int) (int, int, bool)) error {
-	for _, name := range e.f.GetSheetList() {
-		if b, err := e.sheetPart(name); err != nil || !bytes.Contains(b, []byte("sparkline")) {
-			continue
-		}
-		if err := e.relinkSparklines(name, refs, cells); err != nil {
-			return err
-		}
-	}
-	var parts []string
-	e.f.Pkg.Range(func(k, _ any) bool {
-		parts = append(parts, k.(string))
-		return true
-	})
-	for _, part := range parts {
-		e.rewriteDrawn(part, func(b []byte) []byte { return relinkShapes(part, b, func(f string) string { return refs(f, "") }) })
-	}
-	return nil
-}
-
-// relinkSparklines is relink for the sparklines of one sheet.
-func (e *Editor) relinkSparklines(sheet string, refs func(f, home string) string, cells func(sheet string, row, col int) (int, int, bool)) error {
-	ws, err := e.worksheet(sheet)
-	if err != nil {
-		return err
-	}
-	list := ws.FieldByName("ExtLst")
-	if !list.IsValid() || list.IsNil() {
-		return nil
-	}
-	ext := list.Elem().FieldByName("Ext")
-	was := ext.String()
-	text := sparkGroupEl.ReplaceAllFunc([]byte(was), func(group []byte) []byte {
-		left := 0
-		group = sparklineEl.ReplaceAllFunc(group, func(el []byte) []byte {
-			gone := false
-			el = withSqref(el, func(sq string) string {
-				row, col, ok := grid.ParseCell(sq)
-				if !ok {
-					return sq
-				}
-				if row, col, ok = cells(sheet, row, col); !ok {
-					gone = true
-					return sq
-				}
-				return grid.CellName(row, col)
-			})
-			if gone {
-				return nil
-			}
-			left++
-			return el
-		})
-		if left == 0 {
-			return nil
-		}
-		group = xmF.ReplaceAllFunc(group, func(m []byte) []byte {
-			return rewriteGroup(xmF, m, func(f string) string { return refs(f, sheet) })
-		})
-		return lostSpark.ReplaceAll(group, nil) // empty, as Excel leaves it
-	})
-	if string(text) == was {
-		return nil
-	}
-	text = emptyExt.ReplaceAll(sparkGroupsEl.ReplaceAll(text, nil), nil)
-	if len(bytes.TrimSpace(text)) == 0 {
-		list.Set(reflect.Zero(list.Type()))
-		return nil
-	}
-	ext.SetString(string(text))
-	return nil
-}
-
-// relinkShapes rewrites the cells that the shapes and form controls of a part
-// show; any other part stays as it is.
-func relinkShapes(part string, b []byte, refs func(string) string) []byte {
-	kind, re := elsewhere(part)
-	if kind != "shape" && kind != "form control" {
-		return b
-	}
-	return re.ReplaceAllFunc(b, func(m []byte) []byte {
-		return rewriteGroup(re, m, func(f string) string {
-			now := refs(f)
-			if i := strings.LastIndex(f, "!"); i >= 0 && now == "#REF!" {
-				return f[:i+1] + now // as Excel writes a cell that is gone
-			}
-			return now
-		})
-	})
-}
 
 // rewriteDrawn rewrites a drawing or a control's part.
 func (e *Editor) rewriteDrawn(part string, fn func([]byte) []byte) {
@@ -155,7 +56,7 @@ func (e *Editor) rewriteDrawn(part string, fn func([]byte) []byte) {
 // 1) or up (n -1). As in Excel, only what stands wholly in the band's columns
 // goes along, or is stretched by its end, and not what is set to stay.
 func (e *Editor) moveDrawnBand(b band, n int) {
-	part := e.drawingOf(b.sheet)
+	part := e.drawingPart(b.sheet)
 	if part == "" {
 		return
 	}
@@ -204,57 +105,7 @@ func (e *Editor) moveDrawnBand(b band, n int) {
 	})
 }
 
-// drawingOf is the part of a sheet's drawing, "" for none.
-func (e *Editor) drawingOf(sheet string) string {
-	of := func(dir string, rels []byte, id string) string {
-		for _, el := range relEl.FindAll(rels, -1) {
-			if t := tagText(el, " Target"); strings.HasSuffix(tagText(el, " Type"), "/drawing") && (id == "" || tagText(el, " Id") == id) {
-				if strings.HasPrefix(t, "/") {
-					return t[1:]
-				}
-				return path.Join(dir, t)
-			}
-		}
-		return ""
-	}
-	if p, parts, err := openPkg(e.data); err == nil {
-		if part := parts[e.savedName(sheet)]; part != "" {
-			b, err := p.read(part)
-			if err != nil {
-				return ""
-			}
-			m := drawingEl.FindSubmatch(b)
-			if m == nil {
-				return ""
-			}
-			rels, err := p.read(path.Join(path.Dir(part), "_rels", path.Base(part)+".rels"))
-			if err != nil {
-				return ""
-			}
-			return of(path.Dir(part), rels, string(m[1]))
-		}
-	}
-	// A sheet copied in this session.
-	if v, ok := e.f.Pkg.Load(e.newSheetRels(sheet)); ok {
-		b, _ := v.([]byte)
-		return of("xl/worksheets", b, "")
-	}
-	return ""
-}
-
-// newSheetRels is the part of the relationships of a sheet made in this
-// session.
-func (e *Editor) newSheetRels(sheet string) string {
-	for id, name := range e.f.GetSheetMap() {
-		if name == sheet {
-			return "xl/worksheets/_rels/sheet" + strconv.Itoa(id) + ".xml.rels"
-		}
-	}
-	return ""
-}
-
 var (
-	drawingEl  = regexp.MustCompile(`<drawing\b[^>]*\s\w+:id="([^"]*)"`)
 	drawnLinks = regexp.MustCompile(`\sr:\w+="|<(?:\w+:)?(?:pic|graphicFrame|AlternateContent)\b`)
 	drawnShape = regexp.MustCompile(`<(?:\w+:)?(?:sp|cxnSp|grpSp)\b`)
 )
@@ -264,10 +115,14 @@ var (
 // part of its own (a chart, a picture, a control).
 func (e *Editor) copyShapes(from, to string) (left string, err error) {
 	const charts = "charts and pictures are not copied"
+	own, ws, err := e.worksheetPart(to)
+	if err != nil {
+		return "", err
+	}
 	// The original's drawing is not the copy's.
-	rels := e.newSheetRels(to)
+	rels := path.Join(path.Dir(own), "_rels", path.Base(own)+".rels")
 	held, ok := e.f.Pkg.Load(rels)
-	part := e.drawingOf(from)
+	part := e.drawingPart(from)
 	if !ok || part == "" {
 		return charts, nil
 	}
@@ -277,7 +132,6 @@ func (e *Editor) copyShapes(from, to string) (left string, err error) {
 		return charts, nil
 	}
 	n, shapes := 0, 0
-	was := e.savedName(from)
 	drawn := drawnEl.ReplaceAllFunc(v.([]byte), func(el []byte) []byte {
 		if !drawnLinks.Match(el) {
 			n++
@@ -312,7 +166,9 @@ func (e *Editor) copyShapes(from, to string) (left string, err error) {
 			break
 		}
 	}
-	e.f.Pkg.Store(name, relinkShapes(name, drawn, func(f string) string { return formula.RenameSheet(f, was, to) }))
+	// The cells they show become its own as it is saved, with all else it says
+	// (patches.follow).
+	e.f.Pkg.Store(name, drawn)
 	e.f.Pkg.Store(rels, beforeEnd(list, "Relationships", `<Relationship Id="`+id+`" Type="`+docRelNS+`/drawing" Target="../drawings/`+path.Base(name)+`"/>`))
 	for _, o := range e.f.ContentTypes.Overrides {
 		if strings.EqualFold(o.PartName, "/"+part) {
@@ -320,10 +176,6 @@ func (e *Editor) copyShapes(from, to string) (left string, err error) {
 			e.f.ContentTypes.Overrides = append(e.f.ContentTypes.Overrides, o)
 			break
 		}
-	}
-	ws, err := e.worksheet(to)
-	if err != nil {
-		return "", err
 	}
 	f := ws.FieldByName("Drawing")
 	d := reflect.New(f.Type().Elem())
@@ -409,22 +261,4 @@ func (e *Editor) regrow(refs func(f, home string) string) error {
 	}
 	e.x14Rule(rule)
 	return nil
-}
-
-// savedName is the name a sheet has in the workbook as it was opened, which
-// the text of its parts goes by until it is saved.
-func (e *Editor) savedName(sheet string) string {
-	for i := len(e.patches.sheetEdits) - 1; i >= 0; i-- {
-		if ed := e.patches.sheetEdits[i]; ed.to != "" && strings.EqualFold(ed.to, sheet) {
-			sheet = ed.from
-		}
-	}
-	return sheet
-}
-
-// ownLinks has what was copied with a sheet read the copy, as Excel's does.
-func (e *Editor) ownLinks(from, to string) error {
-	was := e.savedName(from)
-	return e.relinkSparklines(to, func(f, _ string) string { return formula.RenameSheet(f, was, to) },
-		func(_ string, row, col int) (int, int, bool) { return row, col, true })
 }

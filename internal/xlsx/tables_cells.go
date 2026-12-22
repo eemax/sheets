@@ -169,7 +169,7 @@ func (e *Editor) shiftBand(b band, n int) error {
 		}
 		return r, c, true
 	}
-	err = e.relines(b.sheet, false, nil, rewrite,
+	err = e.relines(b.sheet, false, false, nil, rewrite,
 		func(rg grid.Range) bool {
 			if rg.C1 > b.c2 || rg.C2 < b.c1 {
 				return false
@@ -205,12 +205,7 @@ func (e *Editor) shiftBand(b band, n int) error {
 	})
 	e.recordOp(LineOp{Sheet: b.sheet, At: b.at, N: n, C1: b.c1, C2: b.c2})
 	e.moveDrawnBand(b, n)
-	return e.relink(rewrite, func(sheet string, r, c int) (int, int, bool) {
-		if !strings.EqualFold(sheet, b.sheet) {
-			return r, c, true
-		}
-		return moved(r, c)
-	})
+	return nil
 }
 
 // splitRules rewrites what conditional formats, validations and recorded

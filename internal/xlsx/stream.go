@@ -538,6 +538,12 @@ func (s *StreamEditor) anyLegacy() bool {
 	return false
 }
 
+// anyWhatIf tells whether the workbook holds a what-if data table. Rows are
+// not moved here then, so its cells are where they were read.
+func (s *StreamEditor) anyWhatIf() bool {
+	return slices.ContainsFunc(s.wb.Sheets, func(sh *grid.Sheet) bool { return len(sh.WhatIf) > 0 })
+}
+
 // spilling tells whether a cell is a dynamic array formula's, or holds
 // part of its result: those need the full editor.
 func (s *StreamEditor) spilling(sheet string, row, col int) bool {
@@ -626,6 +632,11 @@ func (s *StreamEditor) Set(sheet string, row, col int, v input.Value) error {
 	for _, a := range s.legacyNow(name) {
 		if a.Contains(row, col) {
 			return errUpgrade // part of an array: the full editor refuses it
+		}
+	}
+	for _, a := range s.wb.Sheet(name).WhatIf {
+		if a.Contains(row, col) {
+			return errUpgrade // part of a what-if data table: refused too
 		}
 	}
 	if s.spilling(name, row, col) || s.anySpills() {
@@ -740,8 +751,19 @@ func (s *StreamEditor) lines(sheet string, op streamOp) error {
 		return err
 	}
 	op.sheet = name
-	if s.anySpills() || s.anyLegacy() {
+	if s.anySpills() || s.anyLegacy() || s.anyWhatIf() {
 		return errUpgrade // arrays whose results move: the full editor
+	}
+	for _, part := range s.p.sheetParts(s.parts[name]).pivots {
+		if b, err := s.p.read(part); err == nil {
+			from, to := op.at, op.at
+			if op.kind == 'd' {
+				from, to = op.from, op.to
+			}
+			if p, ok := pivotIn(b, name, s.follower(name)); ok && crosses(p.cells, false, from, to, op.kind == 'i') {
+				return errUpgrade // the full editor refuses it
+			}
+		}
 	}
 	sh := s.wb.Sheet(name)
 	// Dynamic arrays on the sheet: their results would need moving cell

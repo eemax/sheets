@@ -391,7 +391,7 @@ func tableNumber(xml []byte) int {
 
 // tableStyleName is the style a table's part names, "" for none.
 func tableStyleName(xml []byte) string {
-	tag, _ := openTag(string(styleInfoEl.Find(xml)) + ">")
+	tag, _ := splitTag(string(styleInfoEl.Find(xml)) + ">")
 	return attrText(tag, "name")
 }
 
@@ -625,8 +625,8 @@ func (t *tableSource) eachColumn(fn func(i int, el string) string) {
 	})
 }
 
-// openTag splits an element into its start tag and the rest.
-func openTag(el string) (tag, rest string) {
+// splitTag splits an element into its start tag and the rest.
+func splitTag(el string) (tag, rest string) {
 	end := strings.IndexByte(el, '>') + 1
 	return el[:end], el[end:]
 }
@@ -643,7 +643,7 @@ func subtotal(n int, table, column string) string {
 
 // totalOf is a column's total as its part says: a text or a formula.
 func totalOf(table, column, el string) (label, text string) {
-	tag, _ := openTag(el)
+	tag, _ := splitTag(el)
 	if l := attrText(tag, "totalsRowLabel"); l != "" {
 		return l, ""
 	}
@@ -652,7 +652,7 @@ func totalOf(table, column, el string) (label, text string) {
 		return "", subtotal(n, table, column)
 	}
 	if m := totalFormula.FindString(el); fn == "custom" && m != "" {
-		_, rest := openTag(m)
+		_, rest := splitTag(m)
 		return "", html.UnescapeString(strings.TrimSuffix(rest, "</totalsRowFormula>"))
 	}
 	return "", ""
@@ -666,7 +666,7 @@ func attrText(tag, name string) string {
 // of the list or custom with its formula; "" for none.
 func setTotal(el, label, fn, custom string) string {
 	el = totalFormula.ReplaceAllString(el, "")
-	tag, rest := openTag(el)
+	tag, rest := splitTag(el)
 	tag = setAttr(setAttr(tag, "totalsRowLabel", label), "totalsRowFunction", fn)
 	if custom == "" {
 		return tag + rest
@@ -1011,7 +1011,7 @@ func (e *Editor) SetTableStyle(table, style string) (TableChange, error) {
 	}
 	if styleInfoEl.Match(t.xml) {
 		t.xml = styleInfoEl.ReplaceAllFunc(t.xml, func(m []byte) []byte {
-			tag, rest := openTag(string(m))
+			tag, rest := splitTag(string(m))
 			return []byte(setAttr(tag, "name", name) + rest)
 		})
 	} else {
@@ -1366,18 +1366,22 @@ func (e *Editor) ResizeTable(table string, r grid.Range) (TableChange, error) {
 		}); err != nil {
 			return res, err
 		}
-		if err := e.relink(outside, func(sheet string, row, col int) (int, int, bool) {
-			if t.totals > 0 && strings.EqualFold(sheet, t.sheet) && col >= t.ref.C1+lo && col <= t.ref.C1+hi {
-				if row == t.ref.R2 {
-					row = r.R2
-				} else if row > t.ref.R2 && row <= r.R2 {
-					row--
-				}
+		// The cells of the total row went down, and those it passed up a row.
+		cells := func(f string) string {
+			sheet, at, ok := splitRef(f)
+			rg, err := grid.ParseRange(strings.ReplaceAll(at, "$", ""))
+			if t.totals == 0 || !ok || err != nil || !strings.EqualFold(sheet, t.sheet) || rg.C1 < t.ref.C1+lo || rg.C2 > t.ref.C1+hi || rg.R1 != rg.R2 {
+				return f
 			}
-			return row, col, true
-		}); err != nil {
-			return res, err
+			switch row := rg.R1; {
+			case row == t.ref.R2:
+				rg.R1, rg.R2 = r.R2, r.R2
+			case row > t.ref.R2 && row <= r.R2:
+				rg.R1, rg.R2 = row-1, row-1
+			}
+			return grid.FormatRef(sheet, rg)
 		}
+		e.follow(followStep{refs: func(f string) string { return outside(f, "") }, cells: cells})
 		// Its own columns' formulas too, as their cells have them now.
 		own := func(f string) string { return grown(f, t.sheet) }
 		src.xml = tableFormula.ReplaceAllFunc(src.xml, func(m []byte) []byte { return rewriteGroup(tableFormula, m, own) })

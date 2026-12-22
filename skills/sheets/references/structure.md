@@ -16,9 +16,18 @@
     sheets sheet delete book.xlsx Old
 
 - References follow the cells, on every sheet: formulas, names, merged
-  cells, conditional formats, validations, filters and tables. A formula
-  that pointed into deleted rows or columns becomes #REF!, as in Excel, and
-  the output lists those formulas.
+  cells, conditional formats, validations, filters and tables, and what else
+  names a cell: sparklines, charts, the cell a check box or a shape is
+  linked to, page breaks, protected ranges, scenarios, pivot tables' sources
+  and places. A formula that pointed into deleted rows or columns becomes
+  #REF!, as in Excel, and the output lists those formulas.
+- What stays where it was, as in Excel, the output says: a link to a place
+  in the workbook (`Data!C5`) keeps its address when that cell moves or its
+  sheet is renamed (`sheets link` sets it anew). Deleting a filter's header
+  row or the column it is set on takes the filter off and shows its rows.
+- Refused, with the reason: rows or columns put in or deleted through a
+  pivot table or a what-if data table (Excel refuses too; delete all of it,
+  or none), and deleting the table column a slicer is on.
 - A conditional format's or validation's formula is written for the first
   cell of its range (`=$D2=1` over A2:F50). Deleting that first row keeps
   the formula reading each cell's own row, as Excel does.

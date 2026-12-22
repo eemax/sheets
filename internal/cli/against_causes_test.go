@@ -780,6 +780,10 @@ func TestAgainstCausesRuleFirstCell(t *testing.T) {
 			// list) had all its cells in the column: gone with it, as Excel
 			// drops it, and lost.
 			lost = nil
+			// The chart is drawn without the names it had there.
+			if len(r.FeaturesChanged) == 1 && strings.HasSuffix(r.FeaturesChanged[0].After, "by Data!#REF!") {
+				r.FeaturesChanged = nil
+			}
 		}
 		if len(lost) != 0 || len(r.FeaturesChanged) != 0 {
 			t.Errorf("%s: lost %+v, changed %+v", c.name, r.FeaturesLost, r.FeaturesChanged)
@@ -925,7 +929,7 @@ func changedOK(t *testing.T, name, after, before string) {
 		t.Errorf("%s: %+v", name, f)
 	}
 	text, _ := runCLI("", "check", after, "--against", before)
-	if !strings.Contains(text, "0 features lost (1 changed)") || !strings.Contains(text, "\nfeatures changed: rules edited on the cells they cover (not lost):\n") {
+	if !strings.Contains(text, "0 features lost (1 changed)") || !strings.Contains(text, "\nfeatures changed (not lost):\n") {
 		t.Errorf("%s: text:\n%s", name, text)
 	}
 }

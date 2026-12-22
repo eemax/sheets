@@ -1,0 +1,31 @@
+# Recorded by scripts/oracle.sh record-follow. Never edit it by hand.
+sum	e8355cb831d952d314cd061d804033d57cfa5d799dade9862ba3c6bbc4780f6d
+desktop	desktop Excel for Mac; 16.118 (build 1214); macOS en_US@rg=sezzzz, separators .,, currency $; 2026-12-22
+asked	b578f8f3ada74938c67cb9d3e5c9b0e6efbb0d2bcdc0845c89f22dca4fb01d6a
+after
+(workbook) name _xlnm._FilterDatabase Fil!$A$1:$D$10
+(workbook) name Calc _xlfn.LET(_xlpm.x,2,_xlpm.x*Rate)
+(workbook) name Nc #REF!
+(workbook) name Rate #REF!
+(workbook) name Slicer_Region #N/A
+Other hyperlink ref A1
+Other hyperlink location Data!C5
+Other sparkline sqref B2
+Other formControlPr fmlaLink #REF!
+Other ClientData FmlaLink #REF!
+Other sp textlink #REF!
+Other anchor twoCellAnchor "LinkedAway" c3,r1,c5,r4
+Other anchor twoCellAnchor "Spinner 1" c3,r7,c5,r10
+Fil autoFilter ref A1:D10
+Fil filterColumn colId 1
+P location ref B4:C7
+P worksheetSource ref A1:D10
+P worksheetSource sheet Data
+Led table ref A3:C7
+Led autoFilter ref A3:C7
+Led tableColumn calculatedColumnFormula N(C3)+B4
+Tab table ref A1:D10
+Tab autoFilter ref A1:D10
+Tab anchor twoCellAnchor "Region" c6,r1,c9,r11
+(workbook) tableSlicerCache tableId 2
+(workbook) tableSlicerCache column 2

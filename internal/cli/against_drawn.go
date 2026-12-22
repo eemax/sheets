@@ -27,14 +27,14 @@ const (
 
 // drawnSteps are the pairs to make, in order: at the place the lines put it,
 // at the places a tool that moves drawings with the rows only, the columns
-// only or neither leaves it, with other data at the first of these (a chart
-// edited where it is), and anywhere on the sheet.
+// only or neither leaves it, anywhere on the sheet, and last with other data at
+// the first place: a chart edited where it is, which is reported as changed.
 var drawnSteps = func() (out []drawnStep) {
 	for place := range drawnPlaces {
 		out = append(out, drawnStep{place, drawnExact}, drawnStep{place, drawnSame}, drawnStep{place, drawnGrown})
 	}
-	return append(out, drawnStep{0, drawnOther},
-		drawnStep{drawnPlaces, drawnExact}, drawnStep{drawnPlaces, drawnSame}, drawnStep{drawnPlaces, drawnGrown})
+	return append(out, drawnStep{drawnPlaces, drawnExact}, drawnStep{drawnPlaces, drawnSame}, drawnStep{drawnPlaces, drawnGrown},
+		drawnStep{0, drawnOther})
 }()
 
 type drawnStep struct{ place, alike int }
@@ -43,9 +43,9 @@ type drawnStep struct{ place, alike int }
 // that place looks anywhere on the sheet.
 const drawnPlaces = 4
 
-// placesOf gives those places of a drawing that was at was and that the lines
+// drawnPlacesOf gives those places of a drawing that was at was and that the lines
 // put at moved ("" when they took its place).
-func placesOf(was, moved string) [drawnPlaces]string {
+func drawnPlacesOf(was, moved string) [drawnPlaces]string {
 	out := [drawnPlaces]string{placeKey(moved), "", "", placeKey(was)}
 	a, err1 := grid.ParseRange(placeKey(was))
 	b, err2 := grid.ParseRange(placeKey(moved))
@@ -65,8 +65,8 @@ func drawn(f xlsx.Feature) bool {
 }
 
 // pairDrawn marks as kept and used the drawings of the old version the new
-// one has. tg knows the Excel tables that grew.
-func pairDrawn(before, after []xlsx.Feature, kept, used []bool, nowOf func(xlsx.Feature) (string, bool), shift shiftFunc, tg *tableGrowth) {
+// one has, and tells pair of each. tg knows the Excel tables that grew.
+func pairDrawn(before, after []xlsx.Feature, kept, used []bool, nowOf func(xlsx.Feature) (string, bool), shift shiftFunc, tg func() *tableGrowth, pair func(i, j int)) {
 	key := func(f xlsx.Feature, sheet string) string {
 		return f.Kind + "\x00" + strings.ToLower(sheet) + "\x00" + typeKey(f.Type)
 	}
@@ -102,7 +102,7 @@ func pairDrawn(before, after []xlsx.Feature, kept, used []bool, nowOf func(xlsx.
 		if strings.Contains(at, "#REF!") {
 			at = ""
 		}
-		o.place = placesOf(f.Where, at)
+		o.place = drawnPlacesOf(f.Where, at)
 		for k, s := range f.Series {
 			if m := shift(home, s); !strings.Contains(m, "#REF!") {
 				o.series[k] = refKey(m)
@@ -135,11 +135,12 @@ func pairDrawn(before, after []xlsx.Feature, kept, used []bool, nowOf func(xlsx.
 				if step.alike != drawnOther {
 					alike = drawnAlike(f, after[j], o.series)
 				}
-				if alike == drawnOther && step.alike == drawnGrown && f.Kind == xlsx.FeatureChart && len(tg.was) > 0 && tg.feature(f, after[j], o.home) {
+				if alike == drawnOther && step.alike == drawnGrown && f.Kind == xlsx.FeatureChart && len(tg().was) > 0 && tg().feature(f, after[j], o.home) {
 					alike = drawnGrown
 				}
 				if alike == step.alike {
 					used[j], kept[o.i] = true, true
+					pair(o.i, j)
 					break
 				}
 			}

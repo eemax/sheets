@@ -42,10 +42,13 @@ type againstResult struct {
 	// FeaturesChanged are validations and conditional formats edited on
 	// the cells they cover: not lost.
 	FeaturesChanged []changedFeature `json:"features_changed"`
-	Unknown         []unknownValue   `json:"unknown"`
-	Findings        []checkFinding   `json:"findings"`
-	MovedRows       []movedRows      `json:"moved_rows"`
-	Structure       []structureEntry `json:"structure"`
+	// Fewer is what neither list looks at (merged cells, protection, macros
+	// and the like), counted: the kinds the new version has less of.
+	Fewer     []xlsx.Fewer     `json:"fewer,omitempty"`
+	Unknown   []unknownValue   `json:"unknown"`
+	Findings  []checkFinding   `json:"findings"`
+	MovedRows []movedRows      `json:"moved_rows"`
+	Structure []structureEntry `json:"structure"`
 	// Formats are the new cells whose number format is not their column's,
 	// and new rows that look like the header.
 	Formats  *changeFormats `json:"formats,omitempty"`
@@ -320,6 +323,7 @@ func (x arrays) anchor(s *grid.Sheet, row, col int) (int, int, bool) {
 // sideOf is one version: its file, workbook as fixed (results sheets can
 // compute stored), and why results are unknown.
 type sideOf struct {
+	tabs   []formula.Table // see tables
 	path   string
 	data   []byte
 	wb     *grid.Workbook
@@ -437,6 +441,9 @@ func (a *app) against(path, before string, res *checkResult, cr *xlsx.CheckResul
 		out.FeaturesLost, out.FeaturesChanged = compareFeatures(r.fa, r.fb, r.renamed, r.tables, r.shiftRef)
 		if r.te != nil {
 			r.te.asBefore(r.fa, out.FeaturesLost, out.FeaturesChanged)
+		}
+		if out.Fewer, err = fewerOf(A.data, B.data, r.renamed); err != nil {
+			return nil, err
 		}
 	}
 	s := &out.Summary
@@ -3774,10 +3781,12 @@ func (r *report) renamedIn(f string) string {
 // shiftRef gives a reference of the old version as the rows and columns added
 // and removed move it (lostFeatures): "" when they removed it.
 func (r *report) shiftRef(home, ref string) string {
-	if !r.anyLines {
-		return ref
+	ref = r.renamedIn(ref)
+	g := ref
+	if r.anyLines {
+		g = r.lined(ref, home, false, "")
 	}
-	g := r.lined(r.renamedIn(ref), home, false, "")
+	g = r.cutIn(g, home, "")
 	if strings.Contains(g, "#REF!") {
 		return ""
 	}
@@ -4524,22 +4533,28 @@ func (e lineEdit) image(lo, hi int, cols bool) (int, int, bool) {
 // each cell as the cell it was (it moved along with it), each range as the
 // lines added and removed put it, and none by the place it stands in (a ROW,
 // a range read where one value goes, a formula that reads the rows around
-// it). What it reads is as it was, so what moved it is no work of the move:
-// a value of it that is not what it was is some other change's, or none.
-// False when that cannot be told: a name, a table, cells cut and pasted, or
+// it); a table's column or row by the cells it stands for. What it reads is as
+// it was, so what moved it is no work of the move: a value of it that is not
+// what it was is some other change's, or none.
+// False when that cannot be told: a name, cells cut and pasted, or
 // what it reads not paired.
 func (r *report) readsAsBefore(c candidate) bool {
 	s := c.shift
 	home := r.B.wb.Sheet(c.at.Sheet)
-	if r.anyCut || home == nil || positional.MatchString(s.now) {
+	if r.anyCut || home == nil {
+		return false
+	}
+	textWas, okTables := formula.ExpandTables(s.old, s.sheet, s.row, s.col, r.A.tables(), false)
+	text, okNow := formula.ExpandTables(s.now, c.at.Sheet, c.at.Row, c.at.Col, r.B.tables(), false)
+	if !okTables || !okNow || positional.MatchString(text) {
 		return false
 	}
 	if _, _, array := r.arrays.anchor(home, c.at.Row, c.at.Col); array {
 		return false // a result of an array formula: it reads rows besides its own
 	}
 	none := func(string, string) (engine.RefArg, bool) { return engine.RefArg{}, false }
-	was, okWas := engine.OrderReads(s.old, none)
-	now, okNow := engine.OrderReads(s.now, none)
+	was, okWas := engine.OrderReads(textWas, none)
+	now, okNow := engine.OrderReads(text, none)
 	if !okWas || !okNow || len(was) != len(now) {
 		return false
 	}
@@ -4798,6 +4813,9 @@ func (a *app) printAgainst(r *againstResult) {
 		if s.FeaturesChanged > 0 {
 			lost += " (" + grid.FormatNumber(float64(s.FeaturesChanged)) + " changed)"
 		}
+		if len(r.Fewer) > 0 && s.FeaturesLost == 0 {
+			lost += " (fewer of " + countOf(len(r.Fewer), "other kind") + ", below)"
+		}
 		parts = append(parts, moved, grid.FormatNumber(float64(s.Unexplained))+" unexplained", lost, grid.FormatNumber(float64(s.Unknown))+" unknown")
 	}
 	if s.MovedRows > 0 {
@@ -4838,13 +4856,16 @@ func (a *app) printAgainst(r *againstResult) {
 		tw.Flush()
 		more(len(r.FeaturesLost))
 	}
-	if section("features changed: rules edited on the cells they cover (not lost)", len(r.FeaturesChanged)) {
+	if section("features changed (not lost)", len(r.FeaturesChanged)) {
 		tw := a.table()
 		for _, f := range r.FeaturesChanged[:min(len(r.FeaturesChanged), againstListed)] {
 			tw.row("  "+f.Kind, clip(f.Where), change(f.Before, f.After))
 		}
 		tw.Flush()
 		more(len(r.FeaturesChanged))
+	}
+	if len(r.Fewer) > 0 {
+		a.printf("fewer (counted, not compared): %s\n", fewerText(r.Fewer))
 	}
 	var flagged, plain []changedCell
 	for _, c := range r.Changed {
