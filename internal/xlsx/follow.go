@@ -469,10 +469,10 @@ const (
 )
 
 var (
-	drawnAnchor  = regexp.MustCompile(`(?s)<xdr:(?:twoCell|oneCell)Anchor\b[^>]*>.*?</xdr:(?:twoCell|oneCell)Anchor>`)
-	alternate    = regexp.MustCompile(`(?s)<mc:AlternateContent\b[^>]*>\s*<mc:Choice\b[^>]*>\s*</mc:Choice>\s*(?:<mc:Fallback\s*/>|<mc:Fallback\s*>\s*</mc:Fallback>)?\s*</mc:AlternateContent>`)
-	cornerEl     = regexp.MustCompile(`(?s)<(?:xdr:)?(from|to)>.*?</(?:xdr:)?(?:from|to)>`)
-	cornerNumber = regexp.MustCompile(`(<(?:\w+:)?(col|colOff|row|rowOff)>)\s*(-?\d+)\s*(</)`)
+	drawnAnchor  = regexp.MustCompile(`(?s)<(?:\w+:)?(?:twoCell|oneCell)Anchor\b[^>]*>.*?</(?:\w+:)?(?:twoCell|oneCell)Anchor>`)
+	alternate    = regexp.MustCompile(`(?s)<(?:\w+:)?AlternateContent\b[^>]*>\s*<(?:\w+:)?Choice\b[^>]*>\s*</(?:\w+:)?Choice>\s*(?:<(?:\w+:)?Fallback\b[^>]*/>|<(?:\w+:)?Fallback\b[^>]*>\s*</(?:\w+:)?Fallback>)?\s*</(?:\w+:)?AlternateContent>`)
+	cornerEl     = regexp.MustCompile(`(?s)<(?:\w+:)?(from|to)\b[^>]*>.*?</(?:\w+:)?(?:from|to)>`)
+	cornerNumber = regexp.MustCompile(`(<(?:\w+:)?(col|colOff|row|rowOff)\b[^>]*>)\s*(-?\d+)\s*(</)`)
 	cameraRange  = regexp.MustCompile(`(\scellRange=")([^"]*)(")`)
 )
 
@@ -647,11 +647,11 @@ func (w *follower) controls(b []byte) []byte {
 
 var (
 	dataRefTag  = regexp.MustCompile(`<(?:\w+:)?dataRef\b[^>]*>`)
-	sourceTag   = regexp.MustCompile(`<(?:worksheetSource|rangeSet)\b[^>]*>`)
-	locationTag = regexp.MustCompile(`<location\b[^>]*>`)
-	paramCell   = regexp.MustCompile(`(<parameter\b[^>]*?\scell=")([^"]*)(")`)
-	pivotOf     = regexp.MustCompile(`(?s)(<c:pivotSource>\s*<c:name>)([^<]*)(</c:name>)`)
-	xmlCellTag  = regexp.MustCompile(`<singleXmlCell\b[^>]*>`)
+	sourceTag   = regexp.MustCompile(`<(?:\w+:)?(?:worksheetSource|rangeSet)\b[^>]*>`)
+	locationTag = regexp.MustCompile(`<(?:\w+:)?location\b[^>]*>`)
+	paramCell   = regexp.MustCompile(`(<(?:\w+:)?parameter\b[^>]*?\scell=")([^"]*)(")`)
+	pivotOf     = regexp.MustCompile(`(?s)(<(?:\w+:)?pivotSource\b[^>]*>\s*<(?:\w+:)?name>)([^<]*)(</(?:\w+:)?name>)`)
+	xmlCellTag  = regexp.MustCompile(`<(?:\w+:)?singleXmlCell\b[^>]*>`)
 	viewFilter  = element("nsvFilter")
 	viewColumn  = element("columnFilter")
 	viewRule    = element("sortRule")
@@ -726,7 +726,7 @@ func followsPart(name string) bool {
 	low := strings.ToLower(name)
 	_, re := elsewhere(name)
 	return re != nil || strings.HasPrefix(low, "xl/pivottables/") || low == "xl/connections.xml" ||
-		strings.HasPrefix(low, "xl/namedsheetviews/") || strings.HasPrefix(low, "xl/tables/tablesinglecells")
+		low == liveData || strings.HasPrefix(low, "xl/namedsheetviews/") || strings.HasPrefix(low, "xl/tables/tablesinglecells")
 }
 
 // part brings a part that is no sheet, table or note up to date. drawn is
@@ -800,6 +800,90 @@ func (w *follower) part(name string, b []byte, drawn bool) []byte {
 		})
 	}
 	return b
+}
+
+// liveData is the part that lists the cells live data (RTD) goes to.
+const liveData = "xl/volatiledependencies.xml"
+
+var (
+	liveCell  = element("tr")
+	liveEmpty = []*regexp.Regexp{ // a topic, a server and a kind with no cells left
+		regexp.MustCompile(`(?s)<((?:\w+:)?)tp\b[^>]*>(?:\s*<(?:\w+:)?(?:v|stp)\b[^>]*>[^<]*</(?:\w+:)?(?:v|stp)>|\s*<(?:\w+:)?(?:v|stp)\b[^>]*/>)*\s*</(?:\w+:)?tp>`),
+		regexp.MustCompile(`<(?:\w+:)?main\b[^>]*>\s*</(?:\w+:)?main>`),
+		regexp.MustCompile(`<(?:\w+:)?volType\b[^>]*>\s*</(?:\w+:)?volType>`),
+	}
+)
+
+// liveCells moves the cells live data goes to, each told by its sheet's id in
+// the workbook (wb is its part as opened). One deleted keeps its address:
+// Excel makes the list again. Those of a sheet deleted go with it.
+func (w *follower) liveCells(b, wb []byte) []byte {
+	names := map[string]string{}
+	wb, _ = unprefix(wb)
+	for _, m := range sheetEl.FindAll(wb, -1) {
+		id, _ := tagAttr(m, "sheetId")
+		name, _ := tagAttr(m, "name")
+		names[id] = html.UnescapeString(name)
+	}
+	gone := false
+	b = liveCell.ReplaceAllFunc(b, func(tag []byte) []byte {
+		id, _ := attrOf(tag, "s")
+		ref, ok := attrOf(tag, "r")
+		if !ok || names[id] == "" {
+			return tag
+		}
+		of := &follower{home: names[id], steps: w.steps}
+		if now, ok := of.ranges(ref); ok {
+			return setAttrOf(tag, "r", now)
+		}
+		if _, ok := of.place(grid.Range{R1: 1, C1: 1, R2: grid.MaxRows, C2: grid.MaxCols}); !ok {
+			gone = true
+			return nil
+		}
+		return tag
+	})
+	if gone {
+		for _, re := range liveEmpty {
+			b = re.ReplaceAll(b, nil)
+		}
+	}
+	return b
+}
+
+// oleSize is the part of a workbook shown when embedded in a document.
+var oleSize = regexp.MustCompile(`<oleSize\b[^>]*?(?:/>|>\s*</oleSize>)`)
+
+// asOpened puts back what excelize loses or does its own way of the workbook's
+// parts: how much of it shows when embedded, and the cells of live data.
+func (pt *patches) asOpened(list []zipPart, wbPath string) {
+	var p *pkg
+	for i, zp := range list {
+		live := strings.ToLower(zp.name) == liveData
+		if !live && (zp.name != wbPath || !oleSize.Match(zp.data)) || pt.opened == nil {
+			continue
+		}
+		if p == nil {
+			var err error
+			if p, _, err = openPkg(pt.opened); err != nil {
+				return
+			}
+		}
+		was, _, _, err := p.workbookParts()
+		if err != nil {
+			return
+		}
+		wb, err := p.read(was)
+		if err != nil {
+			return
+		}
+		if live {
+			if b, err := p.read(zp.name); err == nil {
+				list[i].data = pt.book.liveCells(b, wb)
+			}
+		} else if el := oleSize.Find(wb); el != nil {
+			list[i].data = oleSize.ReplaceAllLiteral(zp.data, el)
+		}
+	}
 }
 
 // pivotName follows the sheet in the name a pivot chart knows its table by

@@ -318,10 +318,10 @@ func TestFollowFewer(t *testing.T) {
 	parts[sheet] = strings.Replace(parts[sheet], "</extLst>", `<ext uri="{new}"><n:newThings xmlns:n="urn:new"><n:one/></n:newThings></ext></extLst>`, 1)
 	writeText(t, before, string(zipOf(t, parts, order)))
 	for _, c := range []struct{ drop, says string }{
-		{`<cellWatches>.*?</cellWatches>`, "cell watches 1 → 0"},
-		{`<dataConsolidate.*?</dataConsolidate>`, "consolidation sources 1 → 0"},
-		{`<pageMargins[^>]*/>`, "page margins 6 → 5"},
-		{`<n:newThings.*?</n:newThings>`, "newThings 1 → 0"},
+		{`<cellWatches>.*?</cellWatches>`, "cell watches 1 → 0 (Data)"},
+		{`<dataConsolidate.*?</dataConsolidate>`, "consolidation sources 1 → 0 (Data)"},
+		{`<pageMargins[^>]*/>`, "page margins 1 → 0 (Data)"},
+		{`<n:newThings.*?</n:newThings>`, "newThings 1 → 0 (Data)"},
 	} {
 		now := maps.Clone(parts)
 		now[sheet] = regexp.MustCompile(`(?s)`+c.drop).ReplaceAllString(parts[sheet], "")
@@ -357,5 +357,108 @@ func TestFollowFewer(t *testing.T) {
 	}
 	if out, _ := runCLI("", "check", after, "--against", before); strings.Contains(out, "fewer") || !strings.Contains(out, "sheet removed: Gone") {
 		t.Errorf("a sheet deleted, and: %s", out)
+	}
+}
+
+// A sheet's own name stays its own when the sheets change places, one goes or
+// is renamed; the file tells the sheet by its place among them.
+func TestFollowLocalNames(t *testing.T) {
+	b := followBook(t, func(f *excelize.File) error {
+		for _, s := range []string{"Mid", "Own"} {
+			if _, err := f.NewSheet(s); err != nil {
+				return err
+			}
+		}
+		return f.SetDefinedName(&excelize.DefinedName{Name: "Rate", RefersTo: "Data!$B$3", Scope: "Own"})
+	})
+	for _, c := range []struct {
+		cmd  []string
+		want string
+	}{
+		{[]string{"sheet", "move", "BOOK", "Own", "--first"}, `localSheetId="0"`},
+		{[]string{"sheet", "delete", "BOOK", "Mid"}, `localSheetId="1"`},
+		{[]string{"sheet", "rename", "BOOK", "Own", "Mine"}, `localSheetId="2"`},
+		{[]string{"rows", "insert", "BOOK", "Data!2"}, `Data!$B$4<`},
+	} {
+		bothEditors(t, mustRead(t, b), [][]string{c.cmd}, func(t *testing.T, _ string, parts map[string]string) {
+			if got := regexp.MustCompile(`<definedName [^>]*name="Rate"[^>]*>[^<]*<`).FindString(parts["xl/workbook.xml"]); !strings.Contains(got, c.want) || !strings.Contains(got, "localSheetId") {
+				t.Errorf("%v: want %s in %s", c.cmd, c.want, got)
+			}
+		})
+	}
+}
+
+// The cells a sheet says it uses are those it uses after the edit.
+func TestFollowRemade(t *testing.T) {
+	b := followBook(t, func(f *excelize.File) error { return f.SetSheetDimension("Data", "A1:D10") })
+	for want, cmd := range map[string][]string{
+		"A1:D12": {"rows", "insert", "BOOK", "Data!3", "-n", "2"},
+		"A1:D8":  {"rows", "delete", "BOOK", "Data!3:4"},
+		"A1:E10": {"cols", "insert", "BOOK", "Data!B"},
+		"A1:F10": {"set", "BOOK", "Data!F3", "1"},
+	} {
+		bothEditors(t, mustRead(t, b), [][]string{cmd}, func(t *testing.T, _ string, parts map[string]string) {
+			if got := regexp.MustCompile(`<dimension [^>]*>`).FindString(parts["xl/worksheets/sheet1.xml"]); !strings.Contains(got, `"`+want+`"`) {
+				t.Errorf("%v: want %s, got %s", cmd, want, got)
+			}
+		})
+	}
+}
+
+// How a sheet is laid out to be read and printed is counted too: each of these
+// taken off is told, and none of a sheet deleted or renamed.
+func TestFollowFewerLooks(t *testing.T) {
+	b := followBook(t, func(f *excelize.File) error {
+		on, off, color := true, false, "FF0000"
+		if _, err := f.NewSheet("Other"); err != nil {
+			return err
+		}
+		for _, s := range []string{"Data", "Other"} {
+			for _, err := range []error{
+				f.SetPanes(s, &excelize.Panes{Freeze: true, YSplit: 1, TopLeftCell: "A2", ActivePane: "bottomLeft"}),
+				f.SetSheetProps(s, &excelize.SheetPropsOptions{TabColorRGB: &color, FitToPage: &on}),
+				f.SetSheetView(s, 0, &excelize.ViewOptions{ShowGridLines: &off}),
+				f.SetRowOutlineLevel(s, 4, 1), f.SetRowVisible(s, 6, false),
+				f.SetColOutlineLevel(s, "C", 1), f.SetColVisible(s, "F:G", false),
+			} {
+				if err != nil {
+					return err
+				}
+			}
+		}
+		return f.SetSheetVisible("Other", false)
+	})
+	parts, order := partsOf(t, mustRead(t, b))
+	t.Setenv("SHEETS_UNDO", "off")
+	p := filepath.Join(t.TempDir(), "after.xlsx")
+	for _, c := range []struct{ part, re, to, says string }{
+		{"xl/worksheets/sheet1.xml", `<pane [^>]*(?:/>|></pane>)`, "", "frozen panes 1 → 0 (Data)"},
+		{"xl/worksheets/sheet1.xml", `<tabColor [^>]*(?:/>|></tabColor>)`, "", "tab colors 1 → 0 (Data)"},
+		{"xl/worksheets/sheet1.xml", ` fitToPage="[^"]*"`, "", "fit to page 1 → 0 (Data)"},
+		{"xl/worksheets/sheet1.xml", ` showGridLines="[^"]*"`, "", "gridlines turned off 1 → 0 (Data)"},
+		{"xl/worksheets/sheet1.xml", `(<row [^>]*) outlineLevel="1"`, "$1", "grouped rows 1 → 0 (Data)"},
+		{"xl/worksheets/sheet1.xml", `(<row [^>]*) hidden="[^"]*"`, "$1", "hidden rows 1 → 0 (Data)"},
+		{"xl/worksheets/sheet1.xml", `(<col [^>]*) outlineLevel="1"`, "$1", "grouped columns 1 → 0 (Data)"},
+		{"xl/worksheets/sheet1.xml", `(<col [^>]*) hidden="[^"]*"`, "$1", "hidden columns 2 → 0 (Data)"},
+		{"xl/workbook.xml", ` state="hidden"`, "", "hidden sheets 1 → 0 (Other)"},
+	} {
+		now := maps.Clone(parts)
+		if now[c.part] = regexp.MustCompile(c.re).ReplaceAllString(parts[c.part], c.to); now[c.part] == parts[c.part] {
+			t.Fatalf("nothing like %s in %s", c.re, parts[c.part])
+		}
+		writeText(t, p, string(zipOf(t, now, order)))
+		out, _ := runCLI("", "check", p, "--against", b)
+		if !strings.Contains(out, " 0 features lost (fewer of 1 other kind, below)") || !strings.Contains(out, "compared): "+c.says+"\n") {
+			t.Errorf("want %q: %s", c.says, out)
+		}
+	}
+	for _, cmd := range [][]string{{"sheet", "delete", p, "Other"}, {"sheet", "rename", p, "Data", "New"}} {
+		writeText(t, p, string(mustRead(t, b)))
+		if out, code := runCLI("", cmd...); code != 0 {
+			t.Fatal(out)
+		}
+		if out, _ := runCLI("", "check", p, "--against", b); strings.Contains(out, "fewer") {
+			t.Errorf("%v, and: %s", cmd, out)
+		}
 	}
 }

@@ -439,7 +439,7 @@ func (a *app) against(path, before string, res *checkResult, cr *xlsx.CheckResul
 		if r.te != nil {
 			r.te.asBefore(r.fa, out.FeaturesLost, out.FeaturesChanged)
 		}
-		if out.Fewer, err = fewerOf(A.data, B.data); err != nil {
+		if out.Fewer, err = fewerOf(A.data, B.data, r.renamed); err != nil {
 			return nil, err
 		}
 	}

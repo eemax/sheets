@@ -7,6 +7,7 @@ package diff
 import (
 	"fmt"
 	"hash/fnv"
+	"maps"
 	"math"
 	"regexp"
 	"sort"
@@ -349,6 +350,7 @@ func matchSheets(a, b *grid.Workbook) (matchA map[*grid.Sheet]*grid.Sheet, oneSh
 	}
 	// Renamed sheets: an unmatched old sheet whose rows mostly reappear in
 	// an unmatched new one.
+	likely := func(_, _ *grid.Sheet) bool { return true }
 	pair := func(asA, asB func(string) string) (any bool) {
 		for _, sa := range a.Sheets {
 			if matchA[sa] != nil {
@@ -356,7 +358,7 @@ func matchSheets(a, b *grid.Workbook) (matchA map[*grid.Sheet]*grid.Sheet, oneSh
 			}
 			best, score, samePlace := (*grid.Sheet)(nil), 0.0, false
 			for _, sb := range b.Sheets {
-				if usedB[sb] {
+				if usedB[sb] || !likely(sa, sb) {
 					continue
 				}
 				if sc := rowOverlap(side{wb: a, s: sa, rewrite: asA}, side{wb: b, s: sb, rewrite: asB}); sc > score {
@@ -426,14 +428,51 @@ func matchSheets(a, b *grid.Workbook) (matchA map[*grid.Sheet]*grid.Sheet, oneSh
 		return any(old)(f)
 	}
 	pair(known, any(now))
-	// Rows or columns that came or went on another sheet moved what these
-	// read too: the last to pair do so whatever cells they read.
-	bare := func(f string) string { return cellAddress.ReplaceAllString(f, "\u00a7") }
+	// Rows or columns that came or went on a sheet paired by now moved what
+	// these read of it: then they pair whatever rows (or columns) they read,
+	// when they say the same. A sheet put in another's place has its own text.
+	rows, cols := false, false
+	for sa, sb := range matchA {
+		ua, ub := sa.Used(), sb.Used()
+		rows, cols = rows || ua.R2 != ub.R2, cols || ua.C2 != ub.C2
+	}
+	if !rows && !cols {
+		return matchA, oneSheet
+	}
+	bare := func(f string) string {
+		return cellAddress.ReplaceAllStringFunc(f, func(ref string) string {
+			g := cellAddress.FindStringSubmatch(ref)
+			if cols {
+				g[1] = "\u00a7"
+			}
+			if rows {
+				g[2] = "\u00a7"
+			}
+			return g[1] + g[2]
+		})
+	}
+	likely = sameText
 	pair(func(f string) string { return bare(known(f)) }, func(f string) string { return bare(any(now)(f)) })
 	return matchA, oneSheet
 }
 
-var cellAddress = regexp.MustCompile(`\$?\b[A-Z]{1,3}\$?[0-9]+\b`)
+var cellAddress = regexp.MustCompile(`(\$?\b[A-Z]{1,3})(\$?[0-9]+)\b`)
+
+// sameText tells whether two sheets have the same text typed into them, and
+// some of it.
+func sameText(a, b *grid.Sheet) bool {
+	texts := func(s *grid.Sheet) map[string]bool {
+		out := map[string]bool{}
+		s.Each(s.Used(), func(_, _ int, c *grid.Cell) {
+			if c.Formula == "" && c.Kind == grid.Text {
+				out[c.Text] = true
+			}
+		})
+		return out
+	}
+	ta, tb := texts(a), texts(b)
+	return len(ta) > 0 && maps.Equal(ta, tb)
+}
 
 func indexOf(wb *grid.Workbook, s *grid.Sheet) int {
 	for i, x := range wb.Sheets {

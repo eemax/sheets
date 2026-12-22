@@ -115,7 +115,8 @@ upstream changed (unexplained); features lost (charts, validations,
 conditional formats, shapes, pictures, names, tables, sparklines, notes,
 links, filters, slicers, pivot tables, page breaks, protected ranges,
 scenarios), or left reading #REF!; what else there is less of (merged
-cells, protection, macros and the like are counted, not compared); values
+cells, frozen panes, protection, macros and the like are counted, not
+compared); values
 sheets cannot compare (unknown); then the check of the file. Rows moved, as by a sort,
 are moved rows, not changes. It exits 1 on values unexplained, features
 lost, or the check's errors. Text lists a few of each; --json all.

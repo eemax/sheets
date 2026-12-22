@@ -1,90 +1,177 @@
 package xlsx
 
 import (
-	"archive/zip"
 	"bytes"
 	"encoding/xml"
+	"html"
+	"maps"
 	"path"
+	"regexp"
 	"slices"
-	"sort"
+	"strconv"
 	"strings"
 )
 
 // Rest counts what a workbook holds that Features does not list, by what it
-// is: merged cells, protection, print settings, macros. Told from two
-// versions, it shows what one has less of, so that a report on features never
-// passes over a kind it does not compare. What it has no name for is counted
-// under the name the file gives it.
-func Rest(data []byte) (map[string]int, error) {
-	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+// is: merged cells, protection, frozen panes, macros. It counts them for each
+// sheet, by its name, and for the workbook itself (""). Told from two versions,
+// it shows what one has less of, so that a report on features never passes over
+// a kind it does not compare. What it has no name for is counted under the name
+// the file gives it.
+func Rest(data []byte) (map[string]map[string]int, error) {
+	p, sheets, err := openPkg(data)
 	if err != nil {
 		return nil, err
 	}
-	p := &pkg{files: map[string]*zip.File{}}
-	for _, f := range zr.File {
-		p.files[strings.ToLower(f.Name)] = f
+	out := map[string]map[string]int{"": {}}
+	partOf := map[string]bool{}
+	for name, part := range sheets {
+		b, err := p.readSized(part)
+		if err != nil {
+			return nil, err
+		}
+		b, _ = unprefix(b)
+		partOf[strings.ToLower(part)] = true
+		out[name] = map[string]int{}
+		head, tail := outsideCells(b)
+		countRest(append(append(make([]byte, 0, len(head)+len(tail)), head...), tail...), out[name])
+		countRows(b[len(head):len(b)-len(tail)], out[name])
 	}
-	out := map[string]int{}
 	for name := range p.files {
-		if strings.HasSuffix(name, "/") {
+		if strings.HasSuffix(name, "/") || partOf[name] {
 			continue
 		}
 		switch dir, base := path.Dir(name), path.Base(name); {
-		case strings.HasSuffix(dir, "worksheets") || strings.HasSuffix(dir, "chartsheets"):
-			b, err := p.readSized(name)
-			if err != nil {
-				return nil, err
-			}
-			out[restSheets]++
-			head, tail := outsideCells(b)
-			countRest(append(append(make([]byte, 0, len(head)+len(tail)), head...), tail...), out)
 		case base == "workbook.xml":
 			b, err := p.read(name)
 			if err != nil {
 				return nil, err
 			}
-			countRest(b, out)
+			b, _ = unprefix(b)
+			countRest(b, out[""])
+			for _, tag := range sheetEl.FindAll(b, -1) {
+				name, _ := tagAttr(tag, "name")
+				if state, _ := tagAttr(tag, "state"); state != "" && state != "visible" && out[html.UnescapeString(name)] != nil {
+					out[html.UnescapeString(name)]["hidden sheets"]++
+				}
+			}
 		default:
 			if kind := restPart(dir, base); kind != "" {
-				out[kind]++
+				out[""][kind]++
 			}
 		}
 	}
 	return out, nil
 }
 
-// Fewer lists what after has less of than before, as Rest counts them.
-type Fewer struct {
-	What   string `json:"what"`
-	Before int    `json:"before"`
-	After  int    `json:"after"`
-}
-
-// restSheets counts the sheets, for what every sheet has.
-const (
-	restSheets  = "sheets"
-	restMargins = "page margins"
+var (
+	rowTag       = regexp.MustCompile(`<row\b[^>]*>`)
+	hiddenLine   = regexp.MustCompile(`\shidden="(?:1|true)"`)
+	outlinedLine = regexp.MustCompile(`\soutlineLevel="[1-9]"`)
 )
 
-// FewerThan compares two counts of Rest. Sheets removed are told elsewhere,
-// and take with them the page margins every program writes for a sheet.
-func FewerThan(before, after map[string]int) []Fewer {
-	var out []Fewer
-	for k, n := range before {
-		if k == restSheets || k == restMargins && n-after[k] <= before[restSheets]-after[restSheets] {
-			continue
+// countRows counts the rows of a sheet hidden and grouped.
+func countRows(cells []byte, out map[string]int) {
+	if !bytes.Contains(cells, []byte("hidden=")) && !bytes.Contains(cells, []byte("outlineLevel=")) {
+		return
+	}
+	for _, tag := range rowTag.FindAll(cells, -1) {
+		if hiddenLine.Match(tag) {
+			out["hidden rows"]++
 		}
-		if after[k] < n {
-			out = append(out, Fewer{What: k, Before: n, After: after[k]})
+		if outlinedLine.Match(tag) {
+			out["grouped rows"]++
 		}
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].What < out[j].What })
+}
+
+// countDeep counts what is within an element that is not counted itself: how
+// a sheet is seen, and its columns.
+func countDeep(t xml.StartElement, out map[string]int) {
+	at := map[string]string{}
+	for _, a := range t.Attr {
+		at[a.Name.Local] = a.Value
+	}
+	on := func(name string) bool { return at[name] == "1" || at[name] == "true" }
+	switch t.Name.Local {
+	case "pane":
+		if strings.HasPrefix(at["state"], "frozen") {
+			out["frozen panes"]++
+		} else {
+			out["split panes"]++
+		}
+	case "sheetView":
+		if v, ok := at["showGridLines"]; ok && (v == "0" || v == "false") {
+			out["gridlines turned off"]++
+		}
+	case "tabColor":
+		out["tab colors"]++
+	case "pageSetUpPr":
+		if on("fitToPage") {
+			out["fit to page"]++
+		}
+	case "col":
+		from, _ := strconv.Atoi(at["min"])
+		to, _ := strconv.Atoi(at["max"])
+		if on("hidden") {
+			out["hidden columns"] += to - from + 1
+		}
+		if at["outlineLevel"] != "" && at["outlineLevel"] != "0" {
+			out["grouped columns"] += to - from + 1
+		}
+	}
+}
+
+// restDeep are the elements of a sheet that countDeep looks into.
+var restDeep = map[string]bool{"sheetViews": true, "sheetPr": true, "cols": true}
+
+// Fewer lists what after has less of than before, as Rest counts them.
+type Fewer struct {
+	What   string   `json:"what"`
+	Before int      `json:"before"`
+	After  int      `json:"after"`
+	Sheets []string `json:"sheets,omitempty"` // as named after
+}
+
+// FewerThan compares two counts of Rest. now gives a sheet's name after, false
+// for one removed: that is told elsewhere, and what was on it went with it.
+func FewerThan(before, after map[string]map[string]int, now func(sheet string) (string, bool)) []Fewer {
+	kinds := map[string]*Fewer{}
+	for _, sheet := range slices.Sorted(maps.Keys(before)) {
+		as := ""
+		if sheet != "" {
+			var ok bool
+			if as, ok = now(sheet); !ok {
+				continue
+			}
+		}
+		for k, n := range before[sheet] {
+			has := after[as][k]
+			if has >= n {
+				continue
+			}
+			f := kinds[k]
+			if f == nil {
+				f = &Fewer{What: k}
+				kinds[k] = f
+			}
+			f.Before, f.After = f.Before+n, f.After+has
+			if as != "" {
+				f.Sheets = append(f.Sheets, as)
+			}
+		}
+	}
+	var out []Fewer
+	for _, k := range slices.Sorted(maps.Keys(kinds)) {
+		out = append(out, *kinds[k])
+	}
 	return out
 }
 
 // restElements names the children of a sheet and of the workbook that are
-// counted; "" is one Features compares, or that says nothing a person made
-// (what is selected, which version of Excel wrote it).
+// counted; "" is one Features compares, one of restDeep, or one left out, which
+// docs/what-follows.md and the guide name: the size of columns and rows, what is
+// selected, the zoom, and what the program that wrote the file says of itself.
 var restElements = map[string]string{
 	"dimension": "", "sheetViews": "", "sheetFormatPr": "", "cols": "", "sheetData": "", "phoneticPr": "", "sheetPr": "",
 	"conditionalFormatting": "", "dataValidations": "", "hyperlinks": "", "autoFilter": "", "drawing": "", "legacyDrawing": "drawings of notes and controls",
@@ -95,7 +182,7 @@ var restElements = map[string]string{
 	"mergeCells": "merged cells", "ignoredErrors": "ignored errors", "cellWatches": "cell watches", "customSheetViews": "custom views",
 	"dataConsolidate": "consolidation sources", "smartTags": "smart tags", "webPublishItems": "web publishing items",
 	"oleObjects": "embedded objects", "sheetProtection": "sheet protection", "sheetCalcPr": "",
-	"sortState": "", "printOptions": "print options", "pageMargins": restMargins, "pageSetup": "page setup",
+	"sortState": "", "printOptions": "print options", "pageMargins": "page margins", "pageSetup": "page setup",
 	"headerFooter": "headers and footers", "picture": "background pictures", "legacyDrawingHF": "header pictures",
 	"drawingHF": "header pictures", "workbookProtection": "workbook protection", "fileSharing": "write protection",
 	"externalReferences": "links to workbooks", "customWorkbookViews": "", "oleSize": "", "webExtensions": "add-in ranges",
@@ -138,6 +225,10 @@ func countRest(b []byte, out map[string]int) {
 			if len(in) == 0 || open[len(open)-1] != in[len(in)-1] {
 				continue
 			}
+			if restDeep[in[0]] {
+				countDeep(t, out)
+				continue
+			}
 			kind, known := restElements[in[0]]
 			if !known {
 				kind = in[0]
@@ -175,7 +266,7 @@ func restPart(dir, base string) string {
 		return ""
 	}
 	switch top := strings.SplitN(dir, "/", 3)[1]; top {
-	case "drawings", "charts", "media", "tables", "pivottables", "pivotcache", "slicers", "slicercaches", "ctrlprops", "activex",
+	case "worksheets", "chartsheets", "drawings", "charts", "media", "tables", "pivottables", "pivotcache", "slicers", "slicercaches", "ctrlprops", "activex",
 		"theme", "printersettings", "persons", "externallinks", "diagrams", "ink", "richdata", "timelinecaches", "timelines", "comments":
 		return ""
 	case "embeddings":

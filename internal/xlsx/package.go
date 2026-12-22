@@ -276,6 +276,7 @@ func serialize(f *excelize.File, pt *patches) ([]byte, error) {
 			list[i].data = applySheetEdits(zp.name, zp.data, pt.sheetEdits)
 		}
 	}
+	pt.asOpened(list, wbPath)
 	if len(pt.book.steps) > 0 {
 		homes := p.partHomes(sheets)
 		for i, zp := range list {

@@ -176,6 +176,7 @@ editors. The whole list, place by place, is [what-follows.md](what-follows.md).
 | the column a filter is set on deleted, or its header row | the filter goes, and the rows it hid show | the same, and says so |
 | a table takes in a row | a chart, a sparkline and a pivot table's source (a range too, not only the table's name) take it in | the same |
 | the cell a link in the workbook goes to moves, or its sheet is renamed | the link keeps its address | the same, and says so |
+| the cells live data (RTD) goes to move | not asked: Excel lists them again from the formulas | they follow |
 | the sheet a pivot table reads deleted | its source keeps the name | the same |
 | rows through a pivot table or a what-if data table | refused | refused |
 | the input cell of a data table deleted | the table is marked so (`del1`), its address kept | the same |
@@ -185,6 +186,15 @@ editors. The whole list, place by place, is [what-follows.md](what-follows.md).
 | a calculated column of a running balance (`=N(C3)+B4`), a row put in | the column's formula stays as most rows have it | the same |
 | the column a table was sorted by deleted | that sort condition goes, others stay | the same |
 | a consolidation's source | the range stays as it was entered; the sheet's name follows | the same |
+
+The test that holds sheets to these answers passes over three lines:
+
+- **The end of a pivot table's place.** Excel refreshed the pivot table as it
+  opened the recorded file, and filled `B4:C12` or `B4:C7` by its data; sheets
+  refreshes nothing. Where it begins is compared.
+- **The what-if data table** two rows went in above, as in the table.
+- **Ignored errors where a table was made** (`table-grows`): Excel dropped them
+  making it. sheets did not make that table; growing it is what is compared.
 
 Cuts were not asked (AppleScript cuts through the clipboard): what sheets leaves
 behind when cells are cut from under a drawing or a sparkline, it says.

@@ -4,6 +4,7 @@ import (
 	"maps"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -257,4 +258,40 @@ func replaceIn(t *testing.T, parts map[string]string, part, re string) map[strin
 		t.Fatalf("%s holds nothing like %s", part, re)
 	}
 	return now
+}
+
+// A sheet replaced by another laid out like it, reading other columns, is one
+// removed and one added; not even when rows came to what they read.
+func TestFollowAgainstReplaced(t *testing.T) {
+	book := func(name, title string, cols [2]string, rows int) string {
+		return followBook(t, func(f *excelize.File) error {
+			if _, err := f.NewSheet(name); err != nil {
+				return err
+			}
+			if err := f.SetCellValue(name, "A1", title); err != nil {
+				return err
+			}
+			for r := 2; r <= 9; r++ {
+				at := strconv.Itoa(r)
+				if err := f.SetCellFormula(name, "A"+at, "Data!"+cols[0]+at); err != nil {
+					return err
+				}
+				if err := f.SetCellFormula(name, "B"+at, "Data!"+cols[1]+at+"*2"); err != nil {
+					return err
+				}
+			}
+			if rows > 0 {
+				return f.SetCellValue("Data", "A"+strconv.Itoa(10+rows), "more")
+			}
+			return nil
+		})
+	}
+	b := book("Costs", "What it costs", [2]string{"A", "B"}, 0)
+	for rows := range 2 {
+		p := book("Sales", "What it sells", [2]string{"C", "D"}, rows)
+		out, _ := runCLI("", "check", p, "--against", b)
+		if !strings.Contains(out, "sheet removed: Costs") || !strings.Contains(out, "sheet added: Sales") || strings.Contains(out, "renamed") {
+			t.Errorf("%d rows more: %s", rows, out)
+		}
+	}
 }

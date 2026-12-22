@@ -393,10 +393,8 @@ differences stay plain numbers.
 - Charts, pivot tables and images are kept. What names a cell in
   them follows every edit; the whole list, with the few places that stay and
   why, is [docs/what-follows.md](docs/what-follows.md).
-- Columns cannot be inserted into or deleted from an Excel table.
-- Inserted rows and columns are not formatted like their neighbours, as
-  Excel does; `fmt` styles them. Conditional formats and banding reach
-  them.
+- Rows go in and out of an Excel table with `rows`, columns with
+  `cols insert 'Table[New]'` and `cols delete 'Table[Units]'`.
 - `render` approximates Excel: other fonts stand in for Calibri, and
   conditional formats other than banding and Excel table styles are not
   drawn.

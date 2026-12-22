@@ -201,6 +201,21 @@ func (t tableSource) partMoved(rewrites []func(string) string) ([]byte, bool) {
 
 // partFormulas are the formulas of a table's part brought up to now.
 func (t tableNow) partFormulas(data []byte) []byte {
+	// A total's formula, kept while the table shows no totals too, reads what a
+	// cell's does.
+	data = totalsFormula.ReplaceAllFunc(data, func(m []byte) []byte {
+		return rewriteGroup(totalsFormula, m, func(f string) string {
+			same := formula.OffSheet(formula.OnSheet(f, t.was.sheet), t.was.sheet)
+			g := formula.OnSheet(f, t.was.sheet)
+			for _, fn := range t.rewrites {
+				g = fn(g)
+			}
+			if g = formula.OffSheet(g, t.sheet); g == same {
+				return f
+			}
+			return g
+		})
+	})
 	return calculatedFormula.ReplaceAllFunc(data, func(m []byte) []byte {
 		g := calculatedFormula.FindSubmatch(m)
 		text := html.UnescapeString(string(g[1]))
@@ -397,7 +412,8 @@ var (
 	calculatedFormula = regexp.MustCompile(`(?s)<calculatedColumnFormula\b[^>]*>([^<]*)</calculatedColumnFormula>`)
 	nameAttr          = regexp.MustCompile(`(\sname=")([^"]*)(")`)
 	// Formulas a table part keeps: of calculated columns and totals.
-	tableFormula = regexp.MustCompile(`(<(?:calculatedColumnFormula|totalsRowFormula)\b[^>]*>)([^<]*)(</[a-zA-Z]+>)`)
+	totalsFormula = regexp.MustCompile(`(<totalsRowFormula\b[^>]*>)([^<]*)(</totalsRowFormula>)`)
+	tableFormula  = regexp.MustCompile(`(<(?:calculatedColumnFormula|totalsRowFormula)\b[^>]*>)([^<]*)(</[a-zA-Z]+>)`)
 )
 
 // renameColumnsIn applies the column renames to the cell formulas of a

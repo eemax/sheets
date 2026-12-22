@@ -26,7 +26,8 @@ var placeName = regexp.MustCompile("`([^`]+)`")
 // placeRow is a row of the table.
 type placeRow struct {
 	becomes string
-	keeps   bool // left as it was when its cells are deleted
+	keeps   bool     // left as it was when its cells are deleted
+	held    []string // the tests its note says hold it
 }
 
 func placeTable(t *testing.T) map[string]placeRow {
@@ -41,6 +42,9 @@ func placeTable(t *testing.T) map[string]placeRow {
 			t.Fatalf("a row of four columns: %s", l)
 		}
 		row := placeRow{becomes: strings.TrimSpace(c[2]), keeps: regexp.MustCompile(`(?i)left as (it|they) w|keeps the`).MatchString(c[3])}
+		for _, m := range regexp.MustCompile("`(Test\\w+)`").FindAllStringSubmatch(c[3], -1) {
+			row.held = append(row.held, m[1])
+		}
 		switch row.becomes {
 		case "reference", "with cells", "object", "by name", "remade":
 		case "stays":
@@ -76,7 +80,42 @@ func TestFollowTableWhole(t *testing.T) {
 	if n < 90 {
 		t.Errorf("only %d places read", n)
 	}
+
+	// And each is tried, or its row names the test that holds it.
+	tried := map[string]bool{}
+	for _, p := range placesOf(t, placesBook(t), placesSheets) {
+		tried[p.key], tried[p.readsKey] = true, true
+	}
+	for _, p := range slices.Concat(rarePlaces, otherPlaces) {
+		tried[p.key] = true
+	}
+	tests := testNames(t)
+	for k, row := range table {
+		if !tried[k] && len(row.held) == 0 {
+			t.Errorf("%s: nothing tries it: add it to the places of follow_rare_test.go, or name in its row the test that holds it", k)
+		}
+		for _, h := range row.held {
+			if !tests[h] {
+				t.Errorf("%s: there is no %s", k, h)
+			}
+		}
+	}
 }
+
+// testNames are the tests of sheets' packages.
+func testNames(t *testing.T) map[string]bool {
+	t.Helper()
+	tests := map[string]bool{}
+	files, _ := filepath.Glob(filepath.Join("..", "*", "*_test.go"))
+	for _, f := range files {
+		for _, m := range regexp.MustCompile(`(?m)^func (Test\w+)\(`).FindAllSubmatch(mustRead(t, f), -1) {
+			tests[string(m[1])] = true
+		}
+	}
+	return tests
+}
+
+var placesSheets = []string{"Data", "Other", "Fil", "P", "Led", "Tab"}
 
 // placesBook is a workbook with every place Excel for Mac takes, as Excel
 // saved it (scripts/oracle/follow.go).
@@ -269,12 +308,13 @@ var editKinds = map[string]string{
 	"CopySheet":   "- TestFollowCopiedSheet",
 	"ExtendTable": "- TestFollowGrownTable",
 	"RenameName":  "- TestFollowNameRenamed",
-	"SetName":     "- cells stay where they are", "DeleteName": "- cells stay where they are",
+	"SetName":     "- TestFollowNothingMoved", "DeleteName": "- TestFollowNothingMoved",
 	"SetLike": "- as Set", "EnsureSheet": "- as AddSheet",
-	"Clear": "- cells stay where they are", "ClearRange": "- cells stay where they are", "CopyRange": "- cells stay where they are", "Replace": "- cells stay where they are",
-	"SetNote": "- cells stay where they are", "SetLink": "- cells stay where they are",
-	"Style": "- looks", "Unrecord": "- looks", "Cond": "- looks", "ClearCond": "- looks", "Validate": "- cells stay where they are", "ClearValidation": "- cells stay where they are",
-	"AddChart": "- drawn where the sheet is now", "DeleteChart": "- cells stay where they are",
+	"Clear": "- TestFollowNothingMoved", "ClearRange": "- TestFollowNothingMoved", "CopyRange": "- TestFollowNothingMoved", "Replace": "- TestFollowNothingMoved",
+	"SetNote": "- TestFollowNothingMoved", "SetLink": "- TestFollowNothingMoved", "Style": "- TestFollowNothingMoved",
+	"Cond": "- TestFollowNothingMoved", "ClearCond": "- TestFollowNothingMoved", "Validate": "- TestFollowNothingMoved", "ClearValidation": "- TestFollowNothingMoved",
+	"AddChart": "- TestFollowNothingMoved", "DeleteChart": "- TestFollowNothingMoved",
+	"Unrecord": "- forgets the style sheets gave",
 	"Workbook": "- reads", "Created": "- reads", "Evaluate": "- reads", "References": "- reads", "SheetList": "- reads", "Records": "- reads", "CondFormats": "- reads",
 	"Validations": "- reads", "ViewOf": "- reads", "Looks": "- reads", "NameUses": "- reads", "Warnings": "- reads",
 	"Save": "- writes the edits", "Close": "- ends the session",
@@ -286,6 +326,8 @@ func TestFollowEveryEdit(t *testing.T) {
 	for _, e := range followEdits() {
 		names[e.name] = true
 	}
+	tests := testNames(t)
+	reasons := []string{"- reads", "- as Set", "- as AddSheet", "- writes the edits", "- ends the session", "- forgets the style sheets gave"}
 	ed := reflect.TypeFor[book.Editor]()
 	for i := range ed.NumMethod() {
 		m := ed.Method(i).Name
@@ -295,6 +337,50 @@ func TestFollowEveryEdit(t *testing.T) {
 			t.Errorf("the editors can %s: add it to followEdits with what it does to a reference, or say in editKinds why no cell moves", m)
 		case !strings.HasPrefix(how, "- ") && !names[how]:
 			t.Errorf("%s: no edit called %q", m, how)
+		case strings.HasPrefix(how, "- Test") && !tests[how[2:]]:
+			t.Errorf("%s: there is no %s", m, how[2:])
+		case strings.HasPrefix(how, "- ") && !strings.HasPrefix(how, "- Test") && !slices.Contains(reasons, how):
+			t.Errorf("%s: %q is no reason: try it, in followEdits or in a test named here", m, how)
+		}
+	}
+}
+
+// An edit that moves no cell leaves every place there was as it was.
+func TestFollowNothingMoved(t *testing.T) {
+	src := streamed(t, placesBook(t))
+	was := placesOf(t, src, placesSheets)
+	for _, cmds := range [][][]string{
+		{{"set", "BOOK", "Data!Z50", "abc"}, {"copy", "BOOK", "Data!Z50", "Data!Z52"}, {"replace", "BOOK", "abc", "abd", "Data!Z50:Z52"},
+			{"clear", "BOOK", "Data!Z50"}, {"clear", "BOOK", "Data!Z52", "--all"}},
+		{{"name", "BOOK", "Data!Z50", "Far"}, {"name", "BOOK", "Far", "--delete"}},
+		{{"note", "BOOK", "Data!Z50", "a note"}, {"link", "BOOK", "Data!Z51", "https://example.com"}, {"style", "BOOK", "Data!Z50", "bold"}},
+		{{"cond", "BOOK", "Data!Z50:Z52", "> 5", "bold"}, {"cond", "BOOK", "Data!Z50:Z52", "--clear"}},
+		{{"validate", "BOOK", "Data!Z50:Z52", "list", "a,b"}, {"validate", "BOOK", "Data!Z50:Z52", "--clear"}},
+		{{"chart", "add", "BOOK", "Data!A1:D4", "--at", "Data!Z50"}, {"chart", "delete", "BOOK", "Data!Z50"}},
+	} {
+		for _, mode := range []string{"always", "never"} {
+			t.Run(cmds[0][0]+"/"+mode, func(t *testing.T) {
+				t.Setenv("SHEETS_STREAM", mode)
+				t.Setenv("SHEETS_UNDO", "off")
+				file := filepath.Join(t.TempDir(), "b.xlsx")
+				writeText(t, file, string(src))
+				for _, c := range cmds {
+					c = slices.Clone(c)
+					c[slices.Index(c, "BOOK")] = file
+					if said, code := runCLI("", c...); code != 0 {
+						t.Fatalf("%s: %s", c, said)
+					}
+					left := map[string]int{}
+					for _, p := range placesOf(t, mustRead(t, file), placesSheets) {
+						left[p.String()]++
+					}
+					for _, p := range was {
+						if left[p.String()]--; left[p.String()] < 0 {
+							t.Errorf("%s: lost or changed: %s", c[0], p)
+						}
+					}
+				}
+			})
 		}
 	}
 }
@@ -328,6 +414,9 @@ func (e followEdit) want(table map[string]placeRow, p cellPlace) (cellPlace, boo
 		if e.names != nil && strings.HasSuffix(p.key, "@sheet") {
 			p.value = e.names(p.value)
 		}
+		if i, j := strings.Index(p.value, "]"), strings.LastIndex(p.value, "!"); e.names != nil && p.key == "pivotSource" {
+			p.value = p.value[:i+1] + e.names(p.value[i+1:j]) + p.value[j:]
+		}
 		return p, true
 	case "object":
 		return e.object(p, was)
@@ -340,6 +429,8 @@ func (e followEdit) want(table map[string]placeRow, p cellPlace) (cellPlace, boo
 		home = "Data"
 	case "brk@id":
 		return e.pageBreak(p, home)
+	case "columnFilter@colId", "sortRule@colId":
+		return e.columnOf(p, grid.Range{R1: 5, C1: 1, R2: 9, C2: 4})
 	case "filterColumn@colId":
 		return p, true // that sheet is not edited here (see TestFollowAsExcel)
 	}
@@ -372,6 +463,25 @@ func (e followEdit) want(table map[string]placeRow, p cellPlace) (cellPlace, boo
 	if p.readsKey == "f" && strings.Contains(p.reads, "#REF!") {
 		p.readsKey, p.reads = "", "" // a sparkline of cells deleted keeps its place and draws nothing
 	}
+	return p, true
+}
+
+// columnOf is where a column of a range on Data goes, counted from the range's
+// first; false when it is gone.
+func (e followEdit) columnOf(p cellPlace, in grid.Range) (cellPlace, bool) {
+	if !e.lines || !e.cols {
+		return p, true
+	}
+	n, _ := strconv.Atoi(p.value)
+	at, err := grid.ParseRange(e.text(grid.CellName(in.R1, in.C1+n), "Data"))
+	if err != nil {
+		return p, false
+	}
+	now, err := grid.ParseRange(e.text(in.String(), "Data"))
+	if err != nil {
+		return p, false
+	}
+	p.value = strconv.Itoa(at.C1 - now.C1)
 	return p, true
 }
 
@@ -481,23 +591,60 @@ func (e followEdit) object(p cellPlace, home string) (cellPlace, bool) {
 // Every place does what its row of the table says, after every kind of edit,
 // in both editors.
 func TestFollowPlaces(t *testing.T) {
+	followPlaces(t, placesBook(t))
+}
+
+// So do those of a file that spells its namespaces otherwise: openpyxl's
+// drawings and charts have no prefix, and a file may use any.
+func TestFollowPlacesRespelled(t *testing.T) {
+	followPlaces(t, respelled(t, placesBook(t)))
+}
+
+func respelled(t *testing.T, data []byte) []byte {
+	t.Helper()
+	parts, order := partsOf(t, data)
+	spell := func(part, was, now string) {
+		s := parts[part]
+		if !strings.Contains(s, "<"+was+":") {
+			return
+		}
+		if now != "" {
+			now += ":"
+		}
+		s = strings.ReplaceAll(strings.ReplaceAll(s, "<"+was+":", "<"+now), "</"+was+":", "</"+now)
+		parts[part] = strings.ReplaceAll(s, "xmlns:"+was+"=", strings.TrimSuffix("xmlns:"+now, ":")+"=")
+	}
+	for name := range parts {
+		switch {
+		case strings.HasPrefix(name, "xl/drawings/drawing"):
+			spell(name, "xdr", "")
+			spell(name, "mc", "compat")
+		case strings.HasPrefix(name, "xl/charts/chart"):
+			spell(name, "c", "")
+			spell(name, "c15", "late")
+		case strings.HasPrefix(name, "xl/worksheets/sheet"):
+			spell(name, "x14", "late")
+			spell(name, "xm", "macro")
+		}
+	}
+	if !strings.Contains(parts["xl/worksheets/sheet1.xml"], "<late:sparkline>") || !strings.Contains(parts["xl/drawings/drawing1.xml"], "<twoCellAnchor") {
+		t.Fatal("nothing respelled")
+	}
+	return zipOf(t, parts, order)
+}
+
+func followPlaces(t *testing.T, data []byte) {
 	table := placeTable(t)
-	data := placesBook(t)
-	sheets := []string{"Data", "Other", "Fil", "P", "Led", "Tab"}
+	sheets := placesSheets
 	books := map[string][]byte{"never": data, "always": streamed(t, data)}
 	was := placesOf(t, data, sheets)
 	places := map[string][]cellPlace{"never": was, "always": placesOf(t, books["always"], sheets)}
-	tried := map[string]bool{}
 	for _, p := range was {
 		for _, k := range []string{p.key, p.readsKey} {
 			if _, ok := table[k]; !ok && k != "" {
 				t.Fatalf("%s: %s is in no row of docs/what-follows.md", p, k)
 			}
-			tried[k] = true
 		}
-	}
-	if len(tried) < 35 {
-		t.Errorf("only %d kinds of place tried", len(tried))
 	}
 	t.Setenv("SHEETS_UNDO", "off")
 	for _, e := range followEdits() {

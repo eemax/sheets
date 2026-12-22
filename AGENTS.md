@@ -60,7 +60,9 @@ and CSV files without Excel. Module `github.com/eemax/sheets`.
   [docs/what-follows.md](docs/what-follows.md) lists every place in the file
   format; `TestFollow…` (`internal/cli`) holds both editors to that table and to
   Excel's answers. A new method that edits (`book.Editor`) fails
-  `TestFollowEveryEdit` until its edit is tried there. Under
+  `TestFollowEveryEdit` until its edit is tried there. A place no test tries
+  fails `TestFollowTableWhole`. Match the file's elements whatever their prefix
+  (openpyxl writes `<wsDr>`, Excel `<xdr:wsDr>`): `TestFollowPlacesRespelled`. Under
   `SHEETS_STREAM=always` a workbook with a what-if data table still goes to the
   full editor: check that the streaming one ran (`didStream`).
 - **Excel's own answers** are recorded, and tests hold the engine

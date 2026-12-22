@@ -306,7 +306,7 @@ func rewriteRows(w *window, out io.Writer, j *sheetJob) error {
 	// Tail: what follows the rows.
 	for w.fill() {
 	}
-	bw.Write(j.rewriteTail(j.follow.tail(w.buf[w.pos:])))
+	bw.Write(j.rewriteTail(j.follow.tail(usualPrefixes(startOf(head), w.buf[w.pos:]))))
 	return bw.Flush()
 }
 

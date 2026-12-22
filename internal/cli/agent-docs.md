@@ -607,12 +607,16 @@ cells. Excel 365 comment threads are listed but cannot be changed.
     Also in `features_changed`: a rule that covers fewer cells or other
     ones than the rows and columns moved account for, and a chart, sparkline
     or shape that reads other cells;
-  - `fewer`: everything else a file holds (merged cells, sheet protection,
-    page setup, macros, a kind sheets has no name for) is counted, not
-    compared. This says what there is less of (`merged cells 3 → 2`), and
+  - `fewer`: what else a file holds (merged cells, frozen panes, tab colors,
+    hidden and grouped rows and columns, hidden sheets, gridlines turned
+    off, sheet protection, page setup, macros, a kind sheets has no name
+    for) is counted, not compared. This says what there is less of
+    (`merged cells 3 → 2 (Sales)`), and
     the head line that there is
     (`0 features lost (fewer of 1 other kind, below)`); it sets no exit 1,
-    so look whether it was meant;
+    so look whether it was meant. Not looked at: column widths, row
+    heights, zoom, what is selected, the theme, printer settings, document
+    properties, and the look of cells (fonts, fills, borders);
   - `formats` (in the text and `--json`; it sets no exit 1): new cells
     whose number format is not their column's, a run at a time, and new
     rows that look like the header;

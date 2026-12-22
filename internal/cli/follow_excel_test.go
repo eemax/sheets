@@ -15,11 +15,10 @@ import (
 )
 
 // notExcels are the lines of testdata/follow where sheets and desktop Excel
-// differ, by case ("" for all), and why.
+// differ, by case, and why; docs/excel-findings.md lists them.
 var notExcels = []struct{ name, line, why string }{
-	{"", "(workbook) name _xlnm._FilterDatabase ", "Excel keeps its own record of a filter; one that says otherwise is as good"},
 	{"more-rows", "Data f ref ", "Excel's own data table loses its first row to two rows put in above it; sheets keeps it whole"},
-	{"", "P location ref ", "Excel refreshed the pivot table as it opened the file, which it says fills more cells than its data"},
+	{"table-grows", "Data ignoredError sqref ", "Excel dropped them as it made the table, which the edit held here starts from"},
 }
 
 // What names a cell stands after each edit where desktop Excel put it, in both
@@ -47,7 +46,7 @@ func TestFollowAsExcel(t *testing.T) {
 			}
 		}
 		if len(cmds) == 0 {
-			continue // recorded to know; sheets refuses it (see TestFollowRefused)
+			continue // recorded to know: sheets refuses it (TestFollowRefused), or it is in docs/excel-findings.md
 		}
 		answer := mustRead(t, filepath.Join(dir, name+".txt"))
 		if head, body, _ := strings.Cut(string(answer), "\ndesktop\t"); !strings.HasSuffix(head, fmt.Sprintf("sum\t%x", sha256.Sum256([]byte("desktop\t"+body)))) {
@@ -62,7 +61,11 @@ func TestFollowAsExcel(t *testing.T) {
 			t.Run(name+"/"+ed, func(t *testing.T) {
 				t.Setenv("SHEETS_STREAM", ed)
 				p := filepath.Join(t.TempDir(), "book.xlsx")
-				writeText(t, p, string(books[strings.HasPrefix(name, "more-")]))
+				book := books[strings.HasPrefix(name, "more-")]
+				if name == "table-grows" {
+					book = withDataTable(t, book) // Excel made it, which sheets cannot
+				}
+				writeText(t, p, string(book))
 				for _, c := range cmds {
 					c = slices.Clone(c)
 					c[slices.Index(c, "BOOK")] = p
@@ -78,8 +81,14 @@ func TestFollowAsExcel(t *testing.T) {
 					m := map[string]int{}
 				next:
 					for _, l := range ls {
+						// Excel refreshed the pivot table as it opened the file,
+						// which filled more cells than its data does: where it
+						// begins is compared, not how far it goes.
+						if strings.HasPrefix(l, "P location ref ") {
+							l, _, _ = strings.Cut(l, ":")
+						}
 						for _, x := range notExcels {
-							if (x.name == "" || x.name == name) && strings.HasPrefix(l, x.line) {
+							if x.name == name && strings.HasPrefix(l, x.line) {
 								continue next
 							}
 						}
@@ -104,4 +113,26 @@ func TestFollowAsExcel(t *testing.T) {
 	if ran < 20 {
 		t.Errorf("only %d ran", ran)
 	}
+}
+
+// withDataTable puts an Excel table over Data!A1:D10, as Excel's "Format as
+// Table" does.
+func withDataTable(t *testing.T, book []byte) []byte {
+	t.Helper()
+	parts, order := partsOf(t, book)
+	put := func(part, before, text string) {
+		if !strings.Contains(parts[part], before) {
+			t.Fatalf("no %s in %s", before, part)
+		}
+		parts[part] = strings.Replace(parts[part], before, text+before, 1)
+	}
+	put("xl/worksheets/sheet1.xml", "<extLst>", `<tableParts count="1"><tablePart r:id="rId77"/></tableParts>`)
+	put("xl/worksheets/_rels/sheet1.xml.rels", "</Relationships>", `<Relationship Id="rId77" Type="`+openRel+`table" Target="../tables/table3.xml"/>`)
+	put("[Content_Types].xml", "</Types>", `<Override PartName="/xl/tables/table3.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.table+xml"/>`)
+	var heads []string
+	for i, h := range []string{"K", "Region", "W", "X"} {
+		heads = append(heads, fmt.Sprintf(`<tableColumn id="%d" name="%s"/>`, i+1, h))
+	}
+	parts["xl/tables/table3.xml"] = `<table xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" id="3" name="Table3" displayName="Table3" ref="A1:D10"><autoFilter ref="A1:D10"/><tableColumns count="4">` + strings.Join(heads, "") + `</tableColumns></table>`
+	return zipOf(t, parts, append(order, "xl/tables/table3.xml"))
 }

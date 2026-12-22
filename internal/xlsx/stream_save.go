@@ -306,6 +306,11 @@ func (s *StreamEditor) render() ([]byte, error) {
 		if len(s.ops) > 0 && followsPart(name) {
 			and, w := change, s.follower(homes[lower])
 			change = func(b []byte) []byte {
+				if lower == liveData {
+					if wb, err := s.p.read(s.wbPath); err == nil {
+						return w.liveCells(b, wb)
+					}
+				}
 				if b = w.part(name, b, true); and != nil {
 					b = and(b)
 				}

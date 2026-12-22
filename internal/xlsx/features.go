@@ -180,7 +180,7 @@ func features(data []byte, maxRules int) ([]Feature, int, error) {
 		if maxRules >= 0 {
 			total += countRules(head) + countRules(tail)
 		}
-		outside := append(append(make([]byte, 0, len(head)+len(tail)), head...), tail...)
+		outside := append(append(make([]byte, 0, len(head)+len(tail)), head...), usualPrefixes(startOf(head), tail)...)
 		if maxRules < 0 || total <= maxRules {
 			out = append(out, sheetRules(s.Name, outside)...)
 		}

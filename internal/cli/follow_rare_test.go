@@ -3,6 +3,7 @@ package cli
 import (
 	"archive/zip"
 	"bytes"
+	"fmt"
 	"html"
 	"io"
 	"path"
@@ -62,17 +63,66 @@ var rarePlaces = []rarePlace{
 		`<singleXmlCells xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><singleXmlCell id="9" r="B8" connectionId="0"><xmlCellPr id="1" uniqueName="u"><xmlPr mapId="1" xpath="/a/b" xmlDataType="string"/></xmlCellPr></singleXmlCell></singleXmlCells>`,
 		`<singleXmlCell [^>]*\br="([^"]*)"`},
 	{"nsvFilter@ref", "Data", "A5:D9", "xl/namedSheetViews/namedSheetView1.xml", "",
-		`<namedSheetViews xmlns="http://schemas.microsoft.com/office/spreadsheetml/2019/namedsheetviews"><namedSheetView name="View1" id="{11111111-2222-3333-4444-555555555556}"><nsvFilter filterId="{11111111-2222-3333-4444-555555555557}" ref="A5:D9"/></namedSheetView></namedSheetViews>`,
+		`<namedSheetViews xmlns="http://schemas.microsoft.com/office/spreadsheetml/2019/namedsheetviews"><namedSheetView name="View1" id="{11111111-2222-3333-4444-555555555556}"><nsvFilter filterId="{11111111-2222-3333-4444-555555555557}" ref="A5:D9"><columnFilter colId="2" id="{11111111-2222-3333-4444-555555555559}"/><sortRules><sortRule colId="3" id="{11111111-2222-3333-4444-555555555560}"/></sortRules></nsvFilter></namedSheetView></namedSheetViews>`,
 		`<nsvFilter [^>]*\bref="([^"]*)"`},
 	{"rangeSet@ref", "P", "A5:D10", "xl/pivotCache/pivotCacheDefinition1.xml", `<worksheetSource `,
 		`<consolidation autoPage="0"><rangeSets count="1"><rangeSet ref="A5:D10" sheet="Data"/></rangeSets></consolidation>`, `<rangeSet [^>]*\bref="([^"]*)"`},
 }
 
+// otherPlaces are more of them, not ones a name may stand in; at has a group
+// for each number of a drawing's corners.
+var otherPlaces = []rarePlace{
+	{"anchor", "Data", "c16,r8,c17,r9", "", "", "", `ComboBox1">.*?<xdr:col>(\d+)</xdr:col>.*?<xdr:row>(\d+)</xdr:row>.*?<xdr:col>(\d+)</xdr:col>.*?<xdr:row>(\d+)</xdr:row>`},
+	{"controlPr@macro", "Data", "Module1.C5", "xl/worksheets/sheet1.xml", ` linkedCell="C5" listFillRange`, ` macro="Module1.C5"`, `ComboBox1"><controlPr[^>]*macro="([^"]*)"`},
+	{"objectPr@macro", "Data", "Module1.C5", "xl/worksheets/sheet1.xml", "<controls>",
+		`<oleObjects><oleObject progId="Package" shapeId="1040"><objectPr defaultSize="0" macro="Module1.C5"/></oleObject></oleObjects>`, `<objectPr[^>]*macro="([^"]*)"`},
+	{"formControlPr@fmlaTxbx", "Data", "$B$8", "xl/ctrlProps/ctrlProp1.xml", ` fmlaLink=`, ` fmlaTxbx="$B$8"`, `fmlaTxbx="([^"]*)"`},
+	{"FmlaTxbx", "Data", "$B$8", "xl/drawings/vmlDrawing1.vml", `<x:FmlaLink>`, `<x:FmlaTxbx>$B$8</x:FmlaTxbx>`, `<x:FmlaTxbx>([^<]*)<`},
+	{"FmlaPict", "Data", "$B$8:$C$9", "xl/drawings/vmlDrawing1.vml", `<x:FmlaLink>`, `<x:FmlaPict>$B$8:$C$9</x:FmlaPict>`, `<x:FmlaPict>([^<]*)<`},
+	{"formula2", "Data", "$B$7", "xl/worksheets/sheet1.xml", "</dataValidations>",
+		`<dataValidation type="whole" sqref="S21"><formula1>1</formula1><formula2>$B$7</formula2></dataValidation>`, `<formula2>([^<]*)<`},
+	{"totalsRowFormula", "Led", "SUM(Data!$B$6:$B$9)", "xl/tables/table1.xml", "</tableColumn>", `<totalsRowFormula>SUM(Data!$B$6:$B$9)</totalsRowFormula>`, `<totalsRowFormula>([^<]*)<`},
+	{"columnFilter@colId", "Data", "2", "", "", "", `<columnFilter [^>]*\bcolId="([^"]*)"`},
+	{"sortRule@colId", "Data", "3", "", "", "", `<sortRule [^>]*\bcolId="([^"]*)"`},
+	{"rangeSet@sheet", "P", "Data", "", "", "", `<rangeSet [^>]*\bsheet="([^"]*)"`},
+	{"pivotSource", "Data", "[Book.xlsx]Data!PivotTable1", "xl/charts/chart1.xml", "<c:chart>", `<c:pivotSource><c:name>[Book.xlsx]Data!PivotTable1</c:name><c:fmtId val="0"/></c:pivotSource>`, `<c:pivotSource><c:name>([^<]*)<`},
+	{"pivotArea@offset", "P", "B2:C3", "xl/pivotTables/pivotTable1.xml", "<pivotTableStyleInfo ", `<formats count="1"><format dxfId="0"><pivotArea outline="0" offset="B2:C3"/></format></formats>`, `<pivotArea [^>]*offset="([^"]*)"`},
+	{"sheetPr@syncRef", "Data", "B7", "xl/worksheets/sheet1.xml", "<dimension ", `<sheetPr syncVertical="1" syncRef="B7"/>`, `<sheetPr [^>]*syncRef="([^"]*)"`},
+	{"sheetView@topLeftCell", "Data", "A5", "xl/worksheets/sheet1.xml", ` workbookViewId="0">`, ` topLeftCell="A5"`, `<sheetView [^>]*topLeftCell="([^"]*)"`},
+	{"selection@activeCell", "Data", "B8", "xl/worksheets/sheet1.xml", "</sheetView>", `<selection activeCell="B8" sqref="B8:C9"/>`, `<selection [^>]*activeCell="([^"]*)"`},
+	{"selection@sqref", "Data", "B8:C9", "", "", "", `<selection [^>]*sqref="([^"]*)"`},
+	{"customSheetView@topLeftCell", "Data", "A6", "xl/worksheets/sheet1.xml", "<mergeCells ",
+		`<customSheetViews><customSheetView guid="{11111111-2222-3333-4444-555555555558}" topLeftCell="A6"/></customSheetViews>`, `<customSheetView [^>]*topLeftCell="([^"]*)"`},
+	{"oleSize@ref", "(workbook)", "A5:D9", "xl/workbook.xml", "<extLst>", `<oleSize ref="A5:D9"/>`, `<oleSize ref="([^"]*)"`},
+	{"tr@r", "Data", "C5", "xl/volatileDependencies.xml", "",
+		`<volTypes xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><volType type="realTimeData"><main first="rtd"><tp t="s"><v>x</v><stp>a</stp><tr r="C5" s="1"/></tp></main></volType></volTypes>`, `<tr r="([^"]*)"`},
+	{"cell@r", "(workbook)", "C5", "xl/externalLinks/externalLink1.xml", "",
+		`<externalLink xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><externalBook><sheetNames><sheetName val="Data"/></sheetNames><sheetDataSet><sheetData sheetId="0"><row r="5"><cell r="C5"><v>1</v></cell></row></sheetData></sheetDataSet></externalBook></externalLink>`, `<cell r="([^"]*)"`},
+	{"raf@ref", "(workbook)", "A5:D9", "xl/revisions/revisionLog1.xml", "",
+		`<revisions xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><raf ref="A5:D9"/><rcft sheetId="1"/><rfmt sheetId="1" sqref="C5"/><rm rId="1" sheetId="1" source="B5:B6" destination="B7:B8"/><rqt ref="C6"/><rrc rId="2" sId="1" ref="A5:A6" action="insertRow"><undo index="0" exp="ref" dr="$C$5" r="C7" sId="1"/></rrc><rcmt sheetId="1" cell="C9"/><rcc rId="3" sId="1"><oc r="B9"/><nc r="C8"/><oldFormula>Data!C5</oldFormula></rcc></revisions>`, `<raf ref="([^"]*)"`},
+	{"rcft@sheetId", "(workbook)", "1", "", "", "", `<rcft sheetId="([^"]*)"`},
+	{"rfmt@sqref", "(workbook)", "C5", "", "", "", `<rfmt [^>]*sqref="([^"]*)"`},
+	{"rm@source", "(workbook)", "B5:B6", "", "", "", `<rm [^>]*source="([^"]*)"`},
+	{"rm@destination", "(workbook)", "B7:B8", "", "", "", `<rm [^>]*destination="([^"]*)"`},
+	{"rqt@ref", "(workbook)", "C6", "", "", "", `<rqt ref="([^"]*)"`},
+	{"rrc@ref", "(workbook)", "A5:A6", "", "", "", `<rrc [^>]*ref="([^"]*)"`},
+	{"undo@dr", "(workbook)", "$C$5", "", "", "", `<undo [^>]*dr="([^"]*)"`},
+	{"undo@r", "(workbook)", "C7", "", "", "", `<undo [^>]* r="([^"]*)"`},
+	{"rcmt@cell", "(workbook)", "C9", "", "", "", `<rcmt [^>]*cell="([^"]*)"`},
+	{"oc@r", "(workbook)", "B9", "", "", "", `<oc r="([^"]*)"`},
+	{"nc@r", "(workbook)", "C8", "", "", "", `<nc r="([^"]*)"`},
+	{"oldFormula", "(workbook)", "Data!C5", "", "", "", `<oldFormula>([^<]*)<`},
+}
+
 // rareLinks are the relationships that lead to the parts put in.
 var rareLinks = map[string]string{
 	"xl/worksheets/_rels/sheet1.xml.rels": `<Relationship Id="rId71" Type="` + openRel + `tableSingleCells" Target="../tables/tableSingleCells1.xml"/><Relationship Id="rId72" Type="` + msRel + `2019/04/relationships/namedSheetView" Target="../namedSheetViews/namedSheetView1.xml"/>`,
-	"xl/_rels/workbook.xml.rels":          `<Relationship Id="rId71" Type="` + openRel + `connections" Target="connections.xml"/>`,
+	"xl/_rels/workbook.xml.rels": `<Relationship Id="rId71" Type="` + openRel + `connections" Target="connections.xml"/><Relationship Id="rId72" Type="` + openRel + `volatileDependencies" Target="volatileDependencies.xml"/>` +
+		`<Relationship Id="rId73" Type="` + openRel + `externalLink" Target="externalLinks/externalLink1.xml"/><Relationship Id="rId74" Type="` + openRel + `revisionLog" Target="revisions/revisionLog1.xml"/>`,
 	"[Content_Types].xml": `<Override PartName="/xl/connections.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.connections+xml"/>` +
+		`<Override PartName="/xl/volatileDependencies.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.volatileDependencies+xml"/>` +
+		`<Override PartName="/xl/externalLinks/externalLink1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.externalLink+xml"/>` +
+		`<Override PartName="/xl/revisions/revisionLog1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.revisionLog+xml"/>` +
 		`<Override PartName="/xl/tables/tableSingleCells1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.tableSingleCells+xml"/>` +
 		`<Override PartName="/xl/namedSheetViews/namedSheetView1.xml" ContentType="application/vnd.ms-excel.namedsheetviews+xml"/>`,
 }
@@ -87,7 +137,9 @@ func rareBook(t *testing.T) []byte {
 		}
 		parts[name] = strings.Replace(parts[name], end, links+end, 1)
 	}
-	for _, p := range rarePlaces {
+	const view = ` workbookViewId="0"/>` // opened, for what goes in it
+	parts["xl/worksheets/sheet1.xml"] = strings.Replace(parts["xl/worksheets/sheet1.xml"], view, strings.Replace(view, "/>", "></sheetView>", 1), 1)
+	for _, p := range slices.Concat(rarePlaces, otherPlaces) {
 		switch {
 		case p.text == "":
 		case p.before == "":
@@ -197,13 +249,16 @@ func TestFollowRarePlaces(t *testing.T) {
 						all.WriteString(parts[name])
 					}
 				}
-				for _, r := range rarePlaces {
+				for _, r := range slices.Concat(rarePlaces, otherPlaces) {
 					row, ok := table[r.key]
 					if !ok {
 						t.Fatalf("%s is in no row of docs/what-follows.md", r.key)
 					}
 					want, there := e.want(table, cellPlace{home: r.home, key: r.key, value: r.value})
 					got := regexp.MustCompile(r.at).FindStringSubmatch(all.String())
+					if len(got) == 5 { // a drawing's corners
+						got[1] = fmt.Sprintf("c%s,r%s,c%s,r%s", got[1], got[2], got[3], got[4])
+					}
 					switch {
 					case !there && got != nil:
 						t.Errorf("%s (%s): there is %q, its cells gone", r.key, row.becomes, got[1])

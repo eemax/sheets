@@ -610,7 +610,7 @@ var (
 	shapeText    = regexp.MustCompile(`(\stextlink=")([^"]*)(")`)
 	controlAttr  = regexp.MustCompile(`(\sfmla(?:Link|Range|Group|Txbx|Pict)=")([^"]*)(")`)
 	controlVML   = regexp.MustCompile(`(<x:Fmla(?:Link|Range|Group|Txbx|Pict|Macro)>)([^<]*)(</)`)
-	pivotSource  = regexp.MustCompile(`<(?:worksheetSource|rangeSet)\b[^>]*>`)
+	pivotSource  = regexp.MustCompile(`<(?:\w+:)?(?:worksheetSource|rangeSet)\b[^>]*>`)
 	controlCells = regexp.MustCompile(`(\s(?:linkedCell|listFillRange|cf)=")([^"]*)(")`)
 	consolidated = regexp.MustCompile(`<(?:\w+:)?dataRef\b[^>]*>`)
 	sheetAttr    = regexp.MustCompile(`\ssheet="([^"]*)"`)

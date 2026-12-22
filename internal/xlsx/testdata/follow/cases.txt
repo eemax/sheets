@@ -1,4 +1,4 @@
-# What desktop Excel is asked, each on before.xlsx as Excel saved it: excel: is AppleScript (wb is the workbook), sheets: sheets' own commands.
+# What desktop Excel is asked, each on before.xlsx as Excel saved it: excel: is AppleScript (wb is the workbook), sheets: sheets' own commands (table-grows: on a book that has the table already).
 
 case: rows-insert
 excel: insert into range (range "3:4" of worksheet "Data" of wb) shift shift down
@@ -126,3 +126,4 @@ case: table-grows
 excel: make new list object at worksheet "Data" of wb with properties {range object:range "A1:D10" of worksheet "Data" of wb}
 excel: set value of range "A11" of worksheet "Data" of wb to "r"
 excel: if (get address of range object of list object 1 of worksheet "Data" of wb) does not contain "11" then resize (list object 1 of worksheet "Data" of wb) range (range "A1:D11" of worksheet "Data" of wb)
+sheets: ["set","BOOK","Data!A11","r"]
