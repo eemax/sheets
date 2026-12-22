@@ -453,9 +453,12 @@ func Shrink(pool []Workbook, f Finding, dir string) (Finding, error) {
 			wb = w.Data
 		}
 	}
-	if structural(f.Seed) && wb != nil {
-		var err error
-		if wb, err = dress(wb, f.Seed); err != nil {
+	if structural(f.Seed) {
+		data, err := undressed(pool, f.Workbook)
+		if err != nil {
+			return f, err
+		}
+		if wb, err = dress(data, f.Seed); err != nil {
 			return f, err
 		}
 	}
@@ -770,8 +773,10 @@ func (s *session) stepNow(e Edit, i int) (outcome, error) {
 			return o, nil
 		}
 	}
+	var formulas [2][]formulaCell
 	for k, ed := range editors {
 		vs, cells := inspect(after[k])
+		formulas[k] = cells
 		for _, v := range vs {
 			v.detail = ed.name + " editor: " + v.detail
 			o.broken = append(o.broken, v)
@@ -802,6 +807,13 @@ func (s *session) stepNow(e Edit, i int) (outcome, error) {
 			o.broken = append(o.broken, violation{"editors", msg})
 		} else if inv, msg := s.checkLooks(m, wb, after, styled); msg != "" {
 			o.broken = append(o.broken, violation{inv, msg})
+		}
+	}
+	for k, ed := range editors {
+		if len(o.broken) == 0 {
+			if msg := checkTableParts(after[k], formulas[k]); msg != "" {
+				o.broken = append(o.broken, violation{"table", ed.name + " editor: " + msg})
+			}
 		}
 	}
 	s.cur = wb

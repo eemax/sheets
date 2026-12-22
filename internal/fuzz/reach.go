@@ -936,9 +936,9 @@ type readRange struct {
 }
 
 // inputs are the ranges a formula on a sheet (lower case) reads, by its
-// references and the defined names it uses. ok is false when it reads
+// references and the defined names it uses; own is the table it stands in. ok is false when it reads
 // something the model cannot place (then any value is expected of it).
-func inputs(f, sheet string, names []usedName, tables ...tableAt) (out []readRange, ok bool) {
+func inputs(f, sheet, own string, names []usedName, tables ...tableAt) (out []readRange, ok bool) {
 	add := func(text, home string) bool {
 		for _, m := range refRE.FindAllStringSubmatch(text, -1) {
 			at := home
@@ -958,8 +958,8 @@ func inputs(f, sheet string, names []usedName, tables ...tableAt) (out []readRan
 		return true
 	}
 	text := stringsOut(f)
-	ok = add(unstructured(text), sheet)
-	out = append(out, structuredReads(text, tables)...)
+	ok = add(unstructured(text, own), sheet)
+	out = append(out, structuredReads(text, own, tables)...)
 	for _, n := range names {
 		if n.re.MatchString(text) {
 			// A name the edit defined again (rows deleted from its range) gives
@@ -1236,7 +1236,7 @@ func (rc *reach) check(after *grid.Workbook, sheets map[string]bool, order []str
 			continue
 		}
 		was := b.Formula
-		b.Formula = rc.reworded(b.Formula)
+		b.Formula = rc.reworded(b.Formula, rc.inTable(t.o))
 		if rc.usesGone(was) {
 			// A name deleted: Excel gives #NAME? where it was used.
 			if a.Kind != grid.Error {
@@ -1281,7 +1281,7 @@ func (rc *reach) check(after *grid.Workbook, sheets map[string]bool, order []str
 			if may[t.k][t.p] {
 				continue
 			}
-			ins, ok := inputs(get(t.k, t.p).Formula, t.k, names, tablesNow...)
+			ins, ok := inputs(get(t.k, t.p).Formula, t.k, rc.inTable(t.o), names, tablesNow...)
 			hit := !ok
 			for _, in := range ins {
 				hit = hit || mayRead(in)
@@ -1308,6 +1308,9 @@ func (rc *reach) check(after *grid.Workbook, sheets map[string]bool, order []str
 				why = ", and nothing it reads may have changed"
 			}
 			return fmt.Sprintf("%s: outside the edit's reach, it held %s, and holds %s now%s%s", name(t.k, t.p), describe(b), describe(a), why, rc.resultsNote(t.o))
+		}
+		if rc.styled && a.IsEmpty() {
+			continue // the reader gives no format for it: the looks invariant judges it
 		}
 		if fb, fa := rc.before.FormatOf(&b), after.FormatOf(&a); !sameFormat(fb, fa) {
 			return fmt.Sprintf("%s: outside the edit's reach, it held %s shown as %s, and is shown as %s now%s", name(t.k, t.p), describe(b), formatName(fb), formatName(fa), rc.resultsNote(t.o))

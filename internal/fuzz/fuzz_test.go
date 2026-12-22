@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime/debug"
 	"slices"
@@ -33,6 +34,12 @@ const (
 	// test's own timeout is the backstop).
 	raceCap      = 40 * time.Second
 	raceMinEdits = 200
+	// The structure sequences (structure.go) run beside the plain ones, in a
+	// process of their own: the edits set the process's environment, so two runs
+	// cannot share one.
+	structEdits = 400
+	// Both editors must take at least this many edits of each of StructClasses.
+	minStruct = 10
 	// New findings past this many are printed unshrunk.
 	maxShrunk = 5
 	// A plain run must put this many edits to the streaming editor's own code
@@ -525,6 +532,19 @@ func TestFuzz(t *testing.T) {
 	// What a mutant's run takes as known: what known.txt lists, a bug it
 	// names, and what the tree without the mutant makes too.
 	isKnown := func(f Finding) bool { return known[f.Signature] }
+	// SHEETS_FUZZ_PART=structure runs the structure sequences, and =plain the
+	// others alone; with neither, a default run makes both.
+	part := os.Getenv("SHEETS_FUZZ_PART")
+	switch part {
+	case "", "plain":
+	case "structure":
+		o.From, o.Edits, mode = StructureFrom, structEdits, "structure"
+		// known.txt lists none of their seeds: a bug it names is known by its
+		// face, as in long mode.
+		isKnown = func(f Finding) bool { return kn.Bug(f) != nil }
+	default:
+		t.Fatalf("SHEETS_FUZZ_PART=%q: want plain or structure", part)
+	}
 	if o.Stop != nil {
 		mode += " (SHEETS_FUZZ_UNTIL)"
 		isKnown = func(f Finding) bool { return known[f.Signature] || kn.Bug(f) != nil || theirs[f.Signature] != "" }
@@ -545,6 +565,9 @@ func TestFuzz(t *testing.T) {
 		mode += " (SHEETS_FUZZ_EDITS)"
 	}
 	custom := strings.Contains(mode, "(")
+	if part == "" && !custom && !raceOn {
+		defer besides(t)()
+	}
 	res, err := Run(pool, o)
 	if err != nil {
 		t.Fatal(err)
@@ -565,6 +588,17 @@ func TestFuzz(t *testing.T) {
 	if res.Hung {
 		return // the run stopped at the edit that hung: the counts below are no judge
 	}
+	if part == "structure" {
+		var by []string
+		for _, c := range StructClasses {
+			by = append(by, fmt.Sprintf("%s %d of %d", c.Name, res.Taken[c.Name], res.Made[c.Name]))
+			if !custom && !raceOn && res.Taken[c.Name] < minStruct {
+				t.Errorf("both editors took %d edits of the class %s, want %d", res.Taken[c.Name], c.Name, minStruct)
+			}
+		}
+		t.Logf("fuzz %s: taken by both editors: %s", mode, strings.Join(by, ", "))
+		return
+	}
 	logCounts(t, mode, res, !custom && !raceOn)
 	if !custom {
 		// The invariants must have been put to every type of result and to
@@ -584,6 +618,35 @@ func TestFuzz(t *testing.T) {
 	}
 	if !custom && raceOn && res.Edits < raceMinEdits {
 		t.Errorf("made %d edits under -race, want at least %d", res.Edits, raceMinEdits)
+	}
+}
+
+// besides starts the structure sequences in a process of their own, and
+// returns what waits for them and fails the test with their findings.
+func besides(t *testing.T) func() {
+	t.Helper()
+	bin, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(bin, "-test.run", "^TestFuzz$", "-test.count=1", "-test.v")
+	cmd.Env = append(os.Environ(), "SHEETS_FUZZ_PART=structure")
+	var out bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &out
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	return func() {
+		t.Helper()
+		if err := cmd.Wait(); err != nil {
+			t.Errorf("the structure sequences (alone: SHEETS_FUZZ_PART=structure): %v\n%s", err, out.String())
+			return
+		}
+		for _, l := range strings.Split(out.String(), "\n") {
+			if strings.Contains(l, "fuzz structure: ") {
+				t.Log(strings.TrimSpace(l))
+			}
+		}
 	}
 }
 
