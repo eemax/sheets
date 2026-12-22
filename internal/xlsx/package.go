@@ -446,6 +446,13 @@ func serialize(f *excelize.File, pt *patches) ([]byte, error) {
 	}
 
 	if pt.stamp {
+		// The tables made or gone are in the relationships as they are now.
+		p.now = map[string][]byte{}
+		for _, zp := range list {
+			if strings.HasSuffix(zp.name, ".rels") {
+				p.now[strings.ToLower(zp.name)] = zp.data
+			}
+		}
 		names, err := p.valueParts(false)
 		if err != nil {
 			return nil, err

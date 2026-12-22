@@ -258,10 +258,16 @@ func parse(data []byte) (wb *grid.Workbook, layouts map[string]*layout, stamped 
 
 type pkg struct {
 	files map[string]*zip.File
+	// now holds parts that differ by now from the files, by lower-cased name.
+	now map[string][]byte
 }
 
 func (p *pkg) open(name string) (io.ReadCloser, error) {
-	f, ok := p.files[strings.ToLower(strings.TrimPrefix(name, "/"))]
+	name = strings.TrimPrefix(name, "/")
+	if b, ok := p.now[strings.ToLower(name)]; ok {
+		return io.NopCloser(bytes.NewReader(b)), nil
+	}
+	f, ok := p.files[strings.ToLower(name)]
 	if !ok {
 		return nil, fmt.Errorf("missing part %s", name)
 	}
