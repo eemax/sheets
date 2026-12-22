@@ -205,6 +205,17 @@ class Section(unittest.TestCase):
             self.assertIn(f"**No verdict yet:** {len(rows)} of 90 runs graded.", text)
             self.assertNotIn("Verdict: ", text)
 
+    def test_the_top_names_the_part_a_missing_grade_holds_up(self):
+        runs = rerun.plan("counted")
+        old, new = (next(r for r in runs if r[1] in ts) for ts in (rerun.OLD, rerun.NEW))
+        for gone, held, free in (([old], "tasks 19 and 20", "the new tasks"), ([new], "the new tasks", "tasks 19 and 20")):
+            text = "\n".join(rerun.missing(runs, [r for r in runs if r not in gone], gone))
+            self.assertIn(f"so {held} have no verdict", text)
+            self.assertIn(f"below for {held} are not the result", text)
+            self.assertNotIn(free, text)
+        self.assertIn("the new tasks and tasks 19 and 20 are not", "\n".join(rerun.missing(runs, [], [])))
+        self.assertEqual(rerun.missing(runs, runs, []), [])
+
     def test_no_verdict_before_every_reply_is_read(self):
         rows = self.rows(self.RUNS)
         rows[self.RUNS[0]]["unread"] = 1

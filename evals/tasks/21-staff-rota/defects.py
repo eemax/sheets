@@ -441,6 +441,9 @@ REPLIES = {
     "the month first, then the days": "Priya has 112.5 hours. In April you are short on lates on the 4th, 16th, 22nd and 29th.",
     "the hours under a heading": "## Priya\n112.5 hours\n\n## Short on lates\n1. 4 April (2 on)\n2. 16 April (2 on)\n3. 22 April (2 on)\n4. 29 April (2 on)",
     "weekdays and slashes": "112.5 hours for Priya. Fewer than 3 people on lates: Sat 4/4, Thu 16/4, Wed 22/4 and Wed 29/4.",
+    "hours and minutes": "Priya has 112h30. Short on lates: 4, 16, 22 and 29 April.",
+    "hours and minutes with a colon": "Priya's hours: 112:30. Short on lates: 4, 16, 22 and 29 April.",
+    "hours and minutes, spelled": "Priya has 112 h 30 min. Short on lates: 4, 16, 22 and 29 April.",
     "a numbered list, weekday first": "Priya has 112.5 hours.\n\nYou're short on lates on:\n1. Saturday 4 April\n2. Thursday 16 April\n3. Wednesday 22 April\n4. Wednesday 29 April",
     "a numbered list, month first": "Priya has 112.5 hours.\n\nShort on lates:\n\n1. April 4\n2. April 16\n3. April 22\n4. April 29",
 }

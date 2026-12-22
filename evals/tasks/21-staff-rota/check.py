@@ -915,7 +915,8 @@ def about_priya(text):
 @items("Reply: Priya has 112.5 hours on the whole rota")
 def _():
     text = re.sub(r"(\d)\s?½", r"\1.5", reply)
-    text = re.sub(r"(?i)\b(\d+)(?: hours?)?(?: and a half| and 30 min\w*| 30 min\w*)", r"\1.5", text)
+    text = re.sub(r"(?i)\b(\d+)(?: ?h(?:ours?|rs?)?)?(?: and a half| and 30 min\w*| 30 min\w*)", r"\1.5", text)
+    text = re.sub(r"(?i)\b(\d+)(?: ?h ?|:)30(?: ?m(?:in\w*)?)?\b(?!:)", r"\1.5", text)  # 112h30, 112:30
     return heard(any(mentions(part, PRIYA_HOURS, 0.0005) for part in about_priya(text)), mentions(text, PRIYA_HOURS, 0.0005), reply[-250:])
 
 

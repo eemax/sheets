@@ -427,6 +427,19 @@ def pinned_gaps(commit):
     return {t: set(json.loads(g)) if g else set() for t, g in got.items()}
 
 
+def missing(runs, rows, crashed):
+    """What the top of the report says of runs without a grade: which of its
+    two parts they hold up, as the other's verdict stands."""
+    parts = {"the new tasks": NEW, "tasks 19 and 20": OLD}
+    of = lambda rs: " and ".join(n for n, ts in parts.items() if any(r[1] in ts for r in rs))
+    lines, left = [], [r for r in runs if r not in rows]
+    if crashed:
+        lines += ["", f"**A grader crashed**, so {of(crashed)} have no verdict until it is fixed: " + ", ".join("/".join(r) for r in crashed) + "."]
+    if left:
+        lines += ["", f"**Not complete:** the numbers below for {of(left)} are not the result."]
+    return lines
+
+
 def report(out, mode, runs, results, stopped):
     said = settle(out, results)
     rows, crashed = tally(out, results, said)
@@ -437,10 +450,7 @@ def report(out, mode, runs, results, stopped):
              f"{len(rows)} of {len(runs)} runs graded; ${spent(out):.2f} API-equivalent spent, void runs included."]
     if stopped:
         lines += ["", f"**Stopped early:** {stopped}. Run the same command to go on."]
-    if crashed:
-        lines += ["", "**A grader crashed**, so there is no verdict until it is fixed: " + ", ".join("/".join(r) for r in crashed) + "."]
-    if not complete:
-        lines += ["", "**Not complete:** the numbers below are not the result."]
+    lines += missing(runs, rows, crashed)
     to_read = [k for k, v in said.items() if v is None and k[0] in rows and not rows[k[0]]["whole"]]
     if to_read:
         lines += ["", f"**{len(to_read)} replies to read before anything else.** The grader failed them although they name everything asked for. In replies.json, "
