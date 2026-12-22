@@ -137,13 +137,27 @@ func (x *xfs) specLook(pl *partLooks, sp *rowSpec) (cells map[int]int, attrs str
 		return cells, ""
 	}
 	if rl == nil {
-		return cells, ""
+		rl = &rowLook{style: -1}
 	}
 	for _, c := range rl.columns() {
 		if id := pl.at(sp.src, c); id != 0 {
 			cells[c] = shave(id, c)
 		} else if rl.style > 0 || pl.col(c) != 0 {
 			cells[c] = x.plain()
+		}
+	}
+	// Where the row has no cell it shows its column's look, borders and all:
+	// a cell is needed where the row below does not have the same ones.
+	for _, w := range sp.with {
+		for _, c := range pl.rows[w].columns() {
+			if _, ok := cells[c]; ok || rl.style > 0 {
+				continue
+			}
+			if id := pl.col(c); id != 0 {
+				if _, own := rl.cells[c]; !own && shave(id, c) != id {
+					cells[c] = shave(id, c)
+				}
+			}
 		}
 	}
 	if rl.style > 0 {

@@ -247,8 +247,14 @@ func (e *Editor) takeRows(sheet string, body grid.Range, n int) error {
 			}
 		}
 	}
+	had := map[int]int{} // what the last row's cells took as they were typed
+	for col := r.C1; col <= r.C2; col++ {
+		if tc := e.typed[keyOf(sheet, r.R2, col)]; tc != nil {
+			had[col] = max(tc.took, 0)
+		}
+	}
 	e.ExtendTable(sheet, body, n)
-	if err := e.handDown(sheet, r); err != nil {
+	if err := e.handDown(sheet, r, had); err != nil {
 		return err
 	}
 	for row := r.R1; row <= r.R2; row++ {
@@ -281,22 +287,17 @@ func (e *Editor) takeRows(sheet string, body grid.Range, n int) error {
 }
 
 // handDown gives the cells typed below rows r, which a table just took in,
-// the look those rows have now, where they had it from them.
-func (e *Editor) handDown(sheet string, r grid.Range) error {
+// the look those rows took there, where they had theirs (had) from them.
+func (e *Editor) handDown(sheet string, r grid.Range, were map[int]int) error {
 	for col := r.C1; col <= r.C2; col++ {
 		from := e.typed[keyOf(sheet, r.R2, col)]
 		if from == nil {
 			continue
 		}
-		look, err := e.styleAt(sheet, r.R2, col)
-		if err != nil {
-			return err
-		}
-		had := from.took
-		from.took = look
-		for row := r.R2 + 1; look != had && had > 0; row++ {
+		look, had := max(from.took, 0), were[col]
+		for row := r.R2 + 1; look != had; row++ {
 			tc := e.typed[keyOf(sheet, row, col)]
-			if tc == nil || tc.took != had || tc.was != 0 {
+			if tc == nil || max(tc.took, 0) != had || tc.was != 0 {
 				break
 			}
 			tc.took = look
@@ -308,6 +309,7 @@ func (e *Editor) handDown(sheet string, r grid.Range) error {
 			}
 			id := look
 			for _, f := range tc.fmts {
+				var err error
 				if id, err = e.xfsNow().typed(id, f, e.withNumFmt); err != nil {
 					return err
 				}
