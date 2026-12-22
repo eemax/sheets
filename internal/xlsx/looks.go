@@ -202,6 +202,9 @@ func (x *xfs) plain() int {
 	return len(cx.Xf) - 1
 }
 
+// isPlain tells whether a format says what the default one does.
+func (x *xfs) isPlain(id int) bool { return id == 0 || x.ok(id) && x.key(id) == x.key(0) }
+
 // coding is the default format with number format like's.
 func (x *xfs) coding(like int) int {
 	k := x.code(like)

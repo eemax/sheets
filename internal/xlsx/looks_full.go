@@ -171,7 +171,7 @@ func (e *Editor) lookRows(sheet string, src, at, n, c1, c2 int) error {
 		if err != nil {
 			return err
 		}
-		if id == 0 {
+		if id == 0 || !whole && x.isPlain(id) {
 			continue
 		}
 		under := 0
@@ -259,7 +259,8 @@ func (e *Editor) hasWidth(sheet string, col int) (bool, error) {
 	for i := 0; i < list.Len(); i++ {
 		c := list.Index(i)
 		if col >= int(c.FieldByName("Min").Int()) && col <= int(c.FieldByName("Max").Int()) {
-			return !c.FieldByName("Width").IsNil(), nil
+			// One written without customWidth is the default, measured.
+			return !c.FieldByName("Width").IsNil() && c.FieldByName("CustomWidth").Bool(), nil
 		}
 	}
 	return false, nil

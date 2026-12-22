@@ -521,6 +521,7 @@ func (e *Editor) slide(sheet string, r1, r2, at, n int) error {
 		return err
 	}
 	rows := ws.FieldByName("SheetData").FieldByName("Row")
+	columns, wide := columnStyles(ws)
 	for i := 0; i < rows.Len(); i++ {
 		row := rows.Index(i)
 		r := int(row.FieldByName("R").Int())
@@ -549,6 +550,51 @@ func (e *Editor) slide(sheet string, r1, r2, at, n int) error {
 			}
 			out = reflect.Append(out, c)
 		}
+		// A cell takes its look along where the column it comes to has one
+		// of its own, and so does a place without a cell.
+		if len(columns) > 0 {
+			whole := int(row.FieldByName("S").Int())
+			look := func(col int) int {
+				if whole != 0 {
+					return whole
+				}
+				return columns[col]
+			}
+			there, end := map[int]reflect.Value{}, wide+1
+			for j := 0; j < out.Len(); j++ {
+				_, col, _ := grid.ParseCell(out.Index(j).FieldByName("R").String())
+				there[col], end = out.Index(j), max(end, col)
+			}
+			first := max(at, at+n)
+			for col := first; col <= min(end, grid.MaxCols); col++ {
+				id, own := look(col-n), look(col)
+				c, ok := there[col]
+				if ok && c.FieldByName("S").Int() == 0 {
+					id = 0
+				} else if ok || id == own {
+					continue
+				}
+				if id == own {
+					continue
+				}
+				if id == 0 {
+					id = e.xfsNow().plain()
+				}
+				if !ok {
+					c = reflect.New(cells.Type().Elem()).Elem()
+					c.FieldByName("R").SetString(grid.CellName(r, col))
+				}
+				c.FieldByName("S").SetInt(int64(id))
+				if !ok {
+					there[col] = c
+				}
+			}
+			sorted := reflect.MakeSlice(cells.Type(), 0, len(there))
+			for _, col := range slices.Sorted(maps.Keys(there)) {
+				sorted = reflect.Append(sorted, there[col])
+			}
+			out = sorted
+		}
 		cells.Set(out)
 	}
 	links := ws.FieldByName("Hyperlinks")
@@ -574,6 +620,31 @@ func (e *Editor) slide(sheet string, r1, r2, at, n int) error {
 		links.Set(reflect.Zero(links.Type()))
 	}
 	return nil
+}
+
+// columnStyles are the styles of a sheet's columns that have one, and the
+// last column where they change.
+func columnStyles(ws reflect.Value) (map[int]int, int) {
+	out, last := map[int]int{}, 0
+	cols := ws.FieldByName("Cols")
+	if cols.IsNil() {
+		return out, 0
+	}
+	list := cols.Elem().FieldByName("Col")
+	for i := 0; i < list.Len(); i++ {
+		c := list.Index(i)
+		lo, hi, id := int(c.FieldByName("Min").Int()), int(c.FieldByName("Max").Int()), int(c.FieldByName("Style").Int())
+		if id == 0 {
+			continue
+		}
+		for col := lo; col <= hi; col++ {
+			out[col] = id
+		}
+		if last = max(last, hi); hi == grid.MaxCols {
+			last = lo
+		}
+	}
+	return out, last
 }
 
 // worksheet is a sheet as excelize holds it: found by a dimension set on it

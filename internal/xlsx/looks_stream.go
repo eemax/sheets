@@ -130,7 +130,7 @@ func (x *xfs) specLook(pl *partLooks, sp *rowSpec) (cells map[int]int, attrs str
 	}
 	if sp.c2 > 0 {
 		for c := sp.c1; c <= sp.c2; c++ {
-			if id := pl.at(sp.src, c); id != 0 {
+			if id := pl.at(sp.src, c); id != 0 && !x.isPlain(id) {
 				cells[c] = shave(id, c)
 			}
 		}
