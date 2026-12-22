@@ -41,10 +41,13 @@ type againstResult struct {
 	// FeaturesChanged are validations and conditional formats edited on
 	// the cells they cover: not lost.
 	FeaturesChanged []changedFeature `json:"features_changed"`
-	Unknown         []unknownValue   `json:"unknown"`
-	Findings        []checkFinding   `json:"findings"`
-	MovedRows       []movedRows      `json:"moved_rows"`
-	Structure       []structureEntry `json:"structure"`
+	// Fewer is what neither list looks at (merged cells, protection, macros
+	// and the like), counted: the kinds the new version has less of.
+	Fewer     []xlsx.Fewer     `json:"fewer,omitempty"`
+	Unknown   []unknownValue   `json:"unknown"`
+	Findings  []checkFinding   `json:"findings"`
+	MovedRows []movedRows      `json:"moved_rows"`
+	Structure []structureEntry `json:"structure"`
 	// Formats are the new cells whose number format is not their column's,
 	// and new rows that look like the header.
 	Formats  *changeFormats `json:"formats,omitempty"`
@@ -435,6 +438,9 @@ func (a *app) against(path, before string, res *checkResult, cr *xlsx.CheckResul
 		out.FeaturesLost, out.FeaturesChanged = compareFeatures(r.fa, r.fb, r.renamed, r.tables, r.shiftRef)
 		if r.te != nil {
 			r.te.asBefore(r.fa, out.FeaturesLost, out.FeaturesChanged)
+		}
+		if out.Fewer, err = fewerOf(A.data, B.data); err != nil {
+			return nil, err
 		}
 	}
 	s := &out.Summary
@@ -4784,6 +4790,9 @@ func (a *app) printAgainst(r *againstResult) {
 		}
 		tw.Flush()
 		more(len(r.FeaturesChanged))
+	}
+	if len(r.Fewer) > 0 {
+		a.printf("fewer (counted, not compared): %s\n", fewerText(r.Fewer))
 	}
 	var flagged, plain []changedCell
 	for _, c := range r.Changed {

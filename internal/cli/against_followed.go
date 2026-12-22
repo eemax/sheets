@@ -314,3 +314,25 @@ func (s *sideOf) tables() []formula.Table {
 	}
 	return s.tabs
 }
+
+// fewerOf tells what a workbook has less of than before that no list of
+// features looks at.
+func fewerOf(before, after []byte) ([]xlsx.Fewer, error) {
+	was, err := xlsx.Rest(before)
+	if err != nil {
+		return nil, err
+	}
+	now, err := xlsx.Rest(after)
+	if err != nil {
+		return nil, err
+	}
+	return xlsx.FewerThan(was, now), nil
+}
+
+func fewerText(fs []xlsx.Fewer) string {
+	var parts []string
+	for _, f := range fs {
+		parts = append(parts, f.What+" "+strconv.Itoa(f.Before)+" → "+strconv.Itoa(f.After))
+	}
+	return strings.Join(parts, ", ")
+}

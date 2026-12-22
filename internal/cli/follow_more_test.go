@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"maps"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -303,5 +304,42 @@ func TestFollowSortedWrongResult(t *testing.T) {
 	out, _ := runCLI("", "check", after, "--against", before)
 	if !strings.Contains(out, " 1 unexplained") || !strings.Contains(out, "D2") {
 		t.Errorf("a wrong result in a sorted row passes: %s", out)
+	}
+}
+
+// What a report on features does not compare it counts, so that nothing goes
+// in silence under "0 features lost", a kind sheets has no name for neither.
+func TestFollowFewer(t *testing.T) {
+	data := placesBook(t)
+	const sheet = "xl/worksheets/sheet1.xml"
+	dir := t.TempDir()
+	before, after := filepath.Join(dir, "before.xlsx"), filepath.Join(dir, "after.xlsx")
+	parts, order := partsOf(t, data)
+	parts[sheet] = strings.Replace(parts[sheet], "</extLst>", `<ext uri="{new}"><n:newThings xmlns:n="urn:new"><n:one/></n:newThings></ext></extLst>`, 1)
+	writeText(t, before, string(zipOf(t, parts, order)))
+	for _, c := range []struct{ drop, says string }{
+		{`<cellWatches>.*?</cellWatches>`, "cell watches 1 → 0"},
+		{`<dataConsolidate.*?</dataConsolidate>`, "consolidation sources 1 → 0"},
+		{`<pageMargins[^>]*/>`, "page margins 6 → 5"},
+		{`<n:newThings.*?</n:newThings>`, "newThings 1 → 0"},
+	} {
+		now := maps.Clone(parts)
+		now[sheet] = regexp.MustCompile(`(?s)`+c.drop).ReplaceAllString(parts[sheet], "")
+		if now[sheet] == parts[sheet] {
+			t.Fatalf("nothing like %s", c.drop)
+		}
+		writeText(t, after, string(zipOf(t, now, order)))
+		out, code := runCLI("", "check", after, "--against", before, "--receipt", filepath.Join(dir, "r.md"))
+		said := "fewer (counted, not compared): " + c.says
+		if code != 0 || !strings.Contains(out, " 0 features lost") || !strings.Contains(out, said+"\n") {
+			t.Errorf("exit %d, want %q: %s", code, said, out)
+		}
+		if r := string(mustRead(t, filepath.Join(dir, "r.md"))); strings.Contains(r, "No changes.") || !strings.Contains(r, c.says) {
+			t.Errorf("the receipt does not say %q: %s", c.says, r)
+		}
+	}
+	writeText(t, after, string(mustRead(t, before)))
+	if out, _ := runCLI("", "check", after, "--against", before); strings.Contains(out, "fewer") {
+		t.Errorf("the same file, and: %s", out)
 	}
 }

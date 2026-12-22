@@ -356,6 +356,9 @@ func (a *app) writeReceipt(path string, r *againstResult) (*receiptInfo, error) 
 		}
 		more(n)
 	}
+	if len(r.Fewer) > 0 {
+		w("**Fewer than before** (counted, not compared): %s\n\n", mdText(fewerText(r.Fewer)))
+	}
 	var flagged, plain []changedCell
 	for _, c := range r.Changed {
 		if c.Flag != "" {
@@ -455,6 +458,9 @@ func receiptVerdict(r *againstResult) string {
 	}
 	if s.Unknown > 0 {
 		return fmt.Sprintf("Every value sheets can compare that moved has its cause; %s cannot be compared.", countOf(s.Unknown, "value"))
+	}
+	if len(r.Fewer) > 0 {
+		return "Every value that moved has its cause and no feature was lost, but there are fewer of some things sheets only counts (" + fewerText(r.Fewer) + ")."
 	}
 	if s.Inputs+s.Formulas+s.Moved+s.MovedRows+s.FeaturesChanged+len(r.Structure) == 0 {
 		return "No changes."
