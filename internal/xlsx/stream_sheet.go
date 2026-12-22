@@ -553,9 +553,25 @@ var ooxmlEscape = regexp.MustCompile(`^_x[0-9A-Fa-f]{4}`)
 // shared strings as given: Excel would read _x0041_ in it as an escape
 // (A), and refuses control characters. So text is escaped as Excel
 // escapes it first (excelize v2.11 escapes inline text, not shared).
+//
+// excelize looks a shared string up by the escaped text, but files it under
+// that text escaped once more, which is another text's: with _x0041_ typed,
+// _x005F_x0041_ gives the cell the first's string. Read back, such a cell
+// holds another text, and is written again with its escapes in lower case,
+// which read the same and which excelize files nothing under (what it adds
+// is in upper case).
 func setText(f *excelize.File, sheet, cell, text string) error {
-	return f.SetCellStr(sheet, cell, ooxmlText(text))
+	escaped := ooxmlText(text)
+	if err := f.SetCellStr(sheet, cell, escaped); err != nil || escaped == text {
+		return err
+	}
+	if got, err := f.GetCellValue(sheet, cell, excelize.Options{RawCellValue: true}); err != nil || got == text {
+		return err
+	}
+	return f.SetCellStr(sheet, cell, anyEscape.ReplaceAllStringFunc(escaped, strings.ToLower))
 }
+
+var anyEscape = regexp.MustCompile(`_x[0-9A-Fa-f]{4}_`)
 
 // colStyles reads the column styles from a sheet's head: min, max, style.
 func colStyles(head []byte) [][3]int {

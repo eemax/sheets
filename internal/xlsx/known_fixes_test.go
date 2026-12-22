@@ -508,6 +508,43 @@ func TestEscapesReadBackAsTyped(t *testing.T) {
 	})
 }
 
+// TestEscapesTypedTogether: texts typed in one edit, one another's escaped
+// form among them, keep apart, in whatever order. excelize files a shared
+// string under its text escaped once more, and took the second of these for
+// the first (long mode, sequence 712220100067).
+func TestEscapesTypedTogether(t *testing.T) {
+	texts := append([]string{"_x0041_", "_x005F_x0041_", "_x005F_x005F_x005F_x0041_"}, escapeTexts...)
+	for i := range 3 {
+		texts = append(texts, ooxmlText(texts[i]), ooxmlText(ooxmlText(texts[i])))
+	}
+	back := slices.Clone(texts)
+	slices.Reverse(back)
+	inEditors(t, func(t *testing.T, open func(string) bothEditor) {
+		for _, order := range [][]string{texts, back} {
+			path := writeBook(t, [][]string{{"Name"}})
+			// Twice: the second edit finds the first's strings in the file.
+			for col := 1; col <= 2; col++ {
+				e := open(path)
+				sheet := e.Workbook().Sheets[0].Name
+				for i, text := range order {
+					must(t, e.Set(sheet, 2+i, col, input.Value{Kind: grid.Text, Text: text}))
+				}
+				must(t, e.Save(false))
+				validPackage(t, path)
+				wb, err := Read(path)
+				must(t, err)
+				for c := 1; c <= col; c++ {
+					for i, text := range order {
+						if got := wb.Sheets[0].Get(2+i, c).Text; got != text {
+							t.Errorf("typed %q among others, the cell holds %q", text, got)
+						}
+					}
+				}
+			}
+		}
+	})
+}
+
 func TestTableHeaderReadsBackAsTyped(t *testing.T) {
 	name := regexp.MustCompile(`<tableColumn\b[^>]*\sname="([^"]*)"`)
 	inEditors(t, func(t *testing.T, open func(string) bothEditor) {
