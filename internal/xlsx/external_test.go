@@ -245,18 +245,111 @@ func TestEditLinks(t *testing.T) {
 	}
 }
 
-// Results the file marks as out of date: those the kept values give are
-// brought up to date; a table's is not replaced by #REF!, but not vouched
-// for either.
+// Results the file marks as out of date. Where another workbook is why sheets
+// cannot tell what one should be, it stays in the file and is not vouched
+// for, however many fixes and edits elsewhere follow.
 func TestStaleLinks(t *testing.T) {
 	data := linkedParts(t, linkedCells, ` fullCalcOnLoad="1"`)
+	const known = `B1=14 B2=? B3=8 B4=? B5=? B6=? B7=#REF! B8=? B9=? B10=? B11=6 B12=? B13=? B14=3012 B15=? B16="apple-14" B17=17 B18=?`
+	kept := map[string]float64{"B2": 100, "B4": 101, "B6": 42, "B10": 1, "B12": 42, "B13": 100, "B15": 9, "B18": 47}
+	still := func(t *testing.T, step string, data []byte) {
+		t.Helper()
+		t.Run(step, func(t *testing.T) {
+			wantResults(t, resultsOf(t, data), known)
+			wb, err := ReadBytes(data)
+			must(t, err)
+			for ref, want := range kept {
+				r, c, _ := grid.ParseCell(ref)
+				if v := wb.Sheet("S").Get(r, c); !v.Pending || v.Kind != grid.Number || v.Num != want {
+					t.Errorf("%s holds %+v, want %g, not vouched for", ref, v, want)
+				}
+			}
+		})
+	}
+	edit := func(t *testing.T, data []byte, row int) []byte {
+		t.Helper()
+		path := filepath.Join(t.TempDir(), "l.xlsx")
+		must(t, os.WriteFile(path, data, 0o644))
+		var e fixEditor
+		var err error
+		if os.Getenv("SHEETS_STREAM") == "never" {
+			e, err = OpenEditorData(path, data)
+		} else {
+			e, err = OpenAuto(path, data)
+		}
+		must(t, err)
+		defer e.Close()
+		must(t, e.Set("S", row, 1, input.Parse("1", false)))
+		out, err := e.Render()
+		must(t, err)
+		if _, why, ok := e.Evaluate("S", 6, 2); row > 1 && (ok || !strings.Contains(why, "another workbook")) {
+			t.Errorf("B6 after an edit: known %v, %q", ok, why)
+		}
+		return out
+	}
 	bothEditors(t, func(t *testing.T) {
 		res := checkData(t, "l.xlsx", data)
-		wantResults(t, resultsOf(t, res.Data), `B1=14 B2=6 B3=8 B4=7 B5=8 B6=? B7=#REF! B8=? B9=? B10=? B11=6 B12=? B13=6 B14=3012 B15=? B16="apple-14" B17=17`)
-		if c, ok := changesOf(res)["dropped B6"]; !ok || !strings.Contains(c.Why, "another workbook") {
-			t.Errorf("B6: %+v", c)
+		still(t, "fixed", res.Data)
+		fixedTwice(t, data, res)
+		for _, u := range res.Unknown {
+			if u.Row == 2 && !(u.Kept && strings.Contains(u.Why, "100") && strings.Contains(u.Why, "another workbook")) {
+				t.Errorf("B2: %+v", u)
+			}
 		}
+		now := edit(t, data, 30)
+		still(t, "edited", now)
+		now = edit(t, now, 31)
+		still(t, "edited twice", now)
+		if again := checkData(t, "l.xlsx", now); again.Data != nil {
+			t.Errorf("then fixed: %+v", again.Changes)
+		}
+		still(t, "fixed, then edited", edit(t, res.Data, 30))
+		// An edit of what they read recalculates them, as Excel would.
+		wantResults(t, resultsOf(t, edit(t, now, 1)), `B1=7 B2=3 B4=4 B6=#REF! B8=#REF! B12=? B13=3`)
 	})
+}
+
+// The list of results a stamp leaves out fits a document property, and takes
+// in at least the cells it is given.
+func TestUnsureText(t *testing.T) {
+	cells := map[cellKey]bool{}
+	if got := unsureText(cells); got != "" {
+		t.Errorf("none: %q", got)
+	}
+	add := func(sheet string, r, c int) { cells[keyOf(sheet, r, c)] = true }
+	for r := 4; r <= 200; r++ {
+		add("Bob's $1 data", r, 3)
+	}
+	add("S", 2, 2)
+	check := func(want string) {
+		t.Helper()
+		got := unsureText(cells)
+		if got != want || len(got) > unsureMost {
+			t.Errorf("%q, want %q", got, want)
+		}
+		b := setStamp(setStamp([]byte(customXML), "old", "S!A1"), strings.Repeat("a", 64), got)
+		if n := strings.Count(string(b), stampName); n != 1 {
+			t.Errorf("%d stamps: %s", n, b)
+		}
+		s := &stamp{unsure: got}
+		for k := range cells {
+			if d := s.doubts(k.sheet); d == nil || !d(k.row, k.col) {
+				t.Fatalf("%q vouches for %v", got, k)
+			}
+		}
+	}
+	check("'bob''s $1 data'!C4:C200 s!B2")
+	if d := (&stamp{unsure: unsureText(cells)}).doubts("S"); d(3, 2) || (&stamp{unsure: "S!B2"}).doubts("T") != nil {
+		t.Error("doubts what it was not given")
+	}
+	for r := 2; r <= 200; r += 2 {
+		add("S", r, 5)
+	}
+	check("'bob''s $1 data'!C4:C200 s!B2:E200")
+	for i := range 40 {
+		add(fmt.Sprintf("Sheet number %d", i), 1, 1)
+	}
+	check("*")
 }
 
 // Table columns in arithmetic: in an array formula they stand for their

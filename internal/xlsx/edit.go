@@ -544,6 +544,9 @@ func (e *Editor) Evaluate(sheet string, row, col int) (v grid.Cell, note string,
 		}
 		return v, note, v.Kind != grid.Empty
 	}
+	if res.unsure[keyOf(sheet, row, col)] {
+		return grid.Cell{}, whenExcel(res.dropped[keyOf(sheet, row, col)]), false
+	}
 	// A formula not reached by this session's changes: the result the
 	// file stores, if it holds one.
 	if f := e.resFormulas[keyOf(sheet, row, col)]; f != nil {

@@ -237,8 +237,8 @@ func TestStreamArrayFormula(t *testing.T) {
 }
 
 // A link to another workbook only Excel can update: a result of it already
-// out of date is removed rather than vouched for, and what reads it stays
-// unknown however often the fix runs.
+// out of date stays in the file, and that of what reads it, but neither is
+// vouched for however often the fix runs.
 func TestCheckLinkedResults(t *testing.T) {
 	f := excelize.NewFile()
 	f.SetCellValue("Sheet1", "A1", 2)
@@ -258,26 +258,25 @@ func TestCheckLinkedResults(t *testing.T) {
 	bothEditors(t, func(t *testing.T) {
 		res := checkData(t, "x.xlsx", data)
 		ch := changesOf(res)
-		if c, ok := ch["replaced B2"]; !ok || c.After.Num != 6 || len(ch) != 3 {
+		if c, ok := ch["replaced B2"]; !ok || c.After.Num != 6 || len(ch) != 1 {
 			t.Errorf("changes: %v", ch)
 		}
-		if c, ok := ch["dropped B1"]; !ok || !strings.Contains(c.Why, "another workbook") {
-			t.Errorf("B1: %+v", c)
-		}
-		if _, ok := ch["dropped B3"]; !ok {
-			t.Errorf("B3 kept a result computed from a stale link: %v", ch)
+		for _, u := range res.Unknown {
+			if !u.Kept || !strings.Contains(u.Why, "another workbook") {
+				t.Errorf("unknown: %+v", u)
+			}
 		}
 		if len(res.Unknown) != 2 {
 			t.Errorf("unknown: %+v", res.Unknown)
 		}
 		fixedTwice(t, data, res)
 		again := checkData(t, "x.xlsx", res.Data)
-		if len(again.Unknown) != 2 || again.Missing != 2 {
-			t.Errorf("second run: %d unknown, %d missing", len(again.Unknown), again.Missing)
+		if len(again.Unknown) != 2 || again.Stale != 2 {
+			t.Errorf("second run: %d unknown, %d stale", len(again.Unknown), again.Stale)
 		}
 		a, _ := ReadBytes(res.Data)
-		if c := a.Value(a.Sheet("Sheet1"), 1, 2); !c.Pending {
-			t.Errorf("B1 reads as known: %+v", c)
+		if c := a.Value(a.Sheet("Sheet1"), 1, 2); !c.Pending || c.Num != 7 {
+			t.Errorf("B1 reads as known, or lost its result: %+v", c)
 		}
 	})
 }

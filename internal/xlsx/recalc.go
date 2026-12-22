@@ -50,7 +50,7 @@ type formulaAt struct {
 	// Excel shows as #NAME? (see grid.Cell.Unprefixed).
 	unprefixed bool
 	// calc is the text the calculator computes: text with table
-	// references and LET translated (see formula/translate.go), when
+	// references translated (see formula/translate.go), when
 	// they could be.
 	calc string
 }
@@ -505,6 +505,7 @@ type calcResult struct {
 	touched  map[string][][2]int // cells whose values changed, by lower-cased sheet
 	arrays   map[cellKey]spilled // whole results of dynamic arrays computed
 	legacy   map[cellKey]laidOut // whole results of legacy array formulas over several cells
+	unsure   map[cellKey]bool    // results kept though out of date, which the stamp leaves out (see external.go)
 	// effects are the results recomputed that moved, went or became
 	// errors, for the change report (see effects.go).
 	effects []ResultChange
@@ -545,7 +546,7 @@ func (e *Editor) recalc() error {
 			return err
 		}
 	}
-	e.patches.results, e.dropped, e.patches.touched = res.results, res.dropped, res.touched
+	e.patches.results, e.dropped, e.patches.touched, e.patches.unsure = res.results, res.dropped, res.touched, unsureText(res.unsure)
 	e.keepEmptyText(res)
 	if err := e.layLegacy(res); err != nil {
 		return err
@@ -669,7 +670,7 @@ func computeResults(st calcState) (calcResult, error) {
 			id := len(x.ids)
 			x.ids = append(x.ids, f)
 			refs, ok := deps(f)
-			if !ok && !f.pending && f.stored.Kind != grid.Empty && rs.linked(calcOf(f), f.sheet) {
+			if !ok && (f.stored.Kind != grid.Empty || f.staleRes.Kind != grid.Empty) && rs.linked(calcOf(f), f.sheet) {
 				_, refs, ok = rs.linkedReads(f)
 			}
 			if !ok {
@@ -757,7 +758,7 @@ func computeResults(st calcState) (calcResult, error) {
 	if err != nil {
 		return out, err
 	}
-	plan.keepTables(list, rs, must)
+	plan.keepLinked(list, rs, must)
 	eng := engine.New(book)
 	eng.Date1904 = st.date1904
 	ty := st.typer(all, computing, rs)
@@ -785,10 +786,18 @@ func computeResults(st calcState) (calcResult, error) {
 		written := st.wrote(key)
 		ok, why := j.holds(f)
 		links := rs.linked(calcOf(f), f.sheet)
+		if !ok && plan.keeps(f) && strings.Contains(why, "another workbook") {
+			// It reads one, or reads a formula that does. Its result stays,
+			// and is not vouched for.
+			if out.unsure == nil {
+				out.unsure = map[cellKey]bool{}
+			}
+			out.unsure[key], out.dropped[key] = true, why
+			continue
+		}
 		if links && !ok && strings.Contains(why, "another workbook") {
-			// The file does not keep what it reads there. A result out of
-			// date when opened, or that this change reached, goes: the stamp
-			// would vouch for it, and what reads it would be computed from it.
+			// The file does not keep what it reads there. A result that this
+			// change reached goes: what reads it would be computed from it.
 			store(f, grid.Cell{})
 			out.dropped[key] = why
 			if i < len(first) {

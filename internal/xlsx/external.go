@@ -32,8 +32,12 @@ import (
 //   - With no result stored, or once an edit changed the formula or what it
 //     reads, it is recalculated as Excel does: from the kept values, #REF!
 //     for a table, unknown for a cell the file keeps nothing of.
-//   - A result of a table marked out of date is not replaced by #REF!
-//     either: it goes, as any result sheets cannot vouch for.
+//   - A result marked out of date (the file asks Excel to recalculate, and
+//     sheets' stamp does not say otherwise) stays in the file too, where the
+//     file cannot say what it should be: a table's, a cell nothing is kept
+//     of, or one the kept values disagree with. So do those of the formulas
+//     that read it. They are reported as unknown, with why, and the stamp
+//     leaves them out, so that the next edit finds them as this one did.
 
 // linkedBooks are the workbooks a file links to, each read when first asked
 // for.
@@ -305,17 +309,18 @@ func (rs *resolver) linkedReads(f *formulaAt) (formula.Deps, []formula.Ref, bool
 }
 
 // staleTable says why a formula with an old result has none now.
-const staleTable = "it reads a table of another workbook, for which Excel gives #REF! once it recalculates, and the result it held is out of date"
+const staleTable = "it reads a table of another workbook, for which Excel gives #REF! once it recalculates, and the result it holds may be out of date"
 
 // tableNote explains the #REF! of a table of another workbook.
 const tableNote = "it reads a table of another workbook, which Excel finds only while that workbook is open"
 
-// keepTables keeps results marked out of date from being replaced by the
-// #REF! of a closed workbook's table, but for those of formulas an edit
-// reached.
-func (p *calcPlan) keepTables(fs []*formulaAt, rs *resolver, reached map[*formulaAt]bool) {
+// keepLinked keeps results marked out of date where another workbook is why
+// they cannot be known, but for those of formulas an edit reached: they are
+// not replaced by the #REF! of a closed workbook's table either.
+func (p *calcPlan) keepLinked(fs []*formulaAt, rs *resolver, reached map[*formulaAt]bool) {
+	p.kept = func(f *formulaAt) bool { return f.pending && !reached[f] && f.staleRes.Kind != grid.Empty }
 	for _, f := range fs {
-		if f.pending && !reached[f] && f.staleRes.Kind != grid.Empty && rs.linkedTable(calcOf(f), f.sheet) {
+		if p.kept(f) && rs.linkedTable(calcOf(f), f.sheet) {
 			if p.veto == nil {
 				p.veto = map[*formulaAt]string{}
 			}

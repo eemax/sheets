@@ -790,6 +790,9 @@ func (s *StreamEditor) Evaluate(sheet string, row, col int) (grid.Cell, string, 
 		}
 		return v, note, v.Kind != grid.Empty
 	}
+	if s.res.unsure[keyOf(sheet, row, col)] {
+		return grid.Cell{}, whenExcel(s.res.dropped[keyOf(sheet, row, col)]), false
+	}
 	c := s.cellNow(sheet, row, col)
 	if c.Unprefixed {
 		return grid.Cell{}, unprefixedNote(c.Formula), false
