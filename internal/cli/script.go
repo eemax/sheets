@@ -111,7 +111,7 @@ for at most --timeout.
 				return err
 			}
 			defer b.End()
-			a.session = batchSession(file, b.Start())
+			a.begins(file, b)
 			s := newScriptSession(a, file)
 			defer s.close()
 			res := scriptResult{File: file, DryRun: a.dryRun}

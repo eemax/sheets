@@ -1360,6 +1360,7 @@ func (e *Editor) CopySheet(from, to string) ([]string, error) {
 		cp := s.Clone()
 		cp.Name, cp.Tables = to, nil
 		e.wb.Sheets = append(e.wb.Sheets, cp)
+		e.recordSheet(to, from)
 		e.extent[to] = s.Used()
 	}
 	// What its arrays fill is theirs, as on the original: not in their way.

@@ -140,6 +140,7 @@ type Editor struct {
 	// renamed, and out the file as last rendered, for the change report
 	// (see effects.go).
 	lineOps []LineOp
+	went    []Went
 	nameOps []NameOp
 	out     []byte
 	// earlier is what the session did before it settled its edits (see
@@ -271,6 +272,7 @@ func (e *Editor) EnsureSheet(name string) (string, bool, error) {
 		return "", false, fmt.Errorf("sheet name %q: %w", name, err)
 	}
 	e.wb.Sheets = append(e.wb.Sheets, grid.NewSheet(name))
+	e.recordSheet(name, "")
 	return name, true, nil
 }
 
@@ -719,7 +721,7 @@ func writeAtomic(path string, buf []byte) error { return writeKnown(path, buf, n
 // writeKnown is writeAtomic with parts of the file for the guard (see guard).
 func writeKnown(path string, buf []byte, known map[uint32][]byte) error {
 	if b := held(path); b != nil {
-		b.data, b.changed = buf, true
+		b.put(NewState(buf))
 		return nil
 	}
 	dir := filepath.Dir(path)

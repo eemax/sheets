@@ -1458,6 +1458,7 @@ func (e *Editor) MoveRange(from string, src grid.Range, to string, at grid.Range
 	if err := e.pasteOver(to, []grid.Range{dst}, own); err != nil {
 		return res, err
 	}
+	e.went = append(e.went, Went{LineOp: LineOp{Sheet: from, Move: true, Src: src, To: to, DR: m.DR, DC: m.DC}})
 
 	// What reads the cells: formulas, names, charts and conditional
 	// formats follow them. Formulas reading a range the move took cells

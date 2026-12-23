@@ -254,6 +254,12 @@ func validations(f *excelize.File, sheet string) ([]Validation, error) {
 	if err != nil {
 		return nil, err
 	}
+	return describeValidations(dvs), nil
+}
+
+// describeValidations says what data validations do, roughly as they were
+// asked for.
+func describeValidations(dvs []*excelize.DataValidation) []Validation {
 	ops := map[string]string{"lessThan": "<", "lessThanOrEqual": "<=", "greaterThan": ">", "greaterThanOrEqual": ">=", "equal": "=", "notEqual": "<>"}
 	kinds := map[string]string{"whole": "whole", "decimal": "number", "date": "date", "time": "time", "textLength": "length"}
 	var out []Validation
@@ -296,7 +302,7 @@ func validations(f *excelize.File, sheet string) ([]Validation, error) {
 		v.Warn = dv.ErrorStyle != nil && *dv.ErrorStyle == "warning"
 		out = append(out, v)
 	}
-	return out, nil
+	return out
 }
 
 func unescapeXML(s string) string {

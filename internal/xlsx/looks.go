@@ -637,7 +637,20 @@ func tagNumber(tag []byte, name string) int {
 // nil: rows with a look of their own only, without their cells) from a
 // sheet part, no further than the last of them.
 func readLooks(r io.Reader, want map[int]bool) (*partLooks, error) {
+	return scanLooks(r, want, nil)
+}
+
+// eachLook gives every row of a sheet part to fn, with its cells' styles by
+// column (-1: no cell there; the slice is used again for the next row), and
+// returns the columns'.
+func eachLook(r io.Reader, fn func(row int, rl *rowLook, cells []int32)) ([]colLook, error) {
+	out, err := scanLooks(r, nil, fn)
+	return out.cols, err
+}
+
+func scanLooks(r io.Reader, want map[int]bool, each func(row int, rl *rowLook, cells []int32)) (*partLooks, error) {
 	out := &partLooks{rows: map[int]*rowLook{}}
+	var line []int32
 	last := 0
 	for row := range want {
 		last = max(last, row)
@@ -686,12 +699,15 @@ func readLooks(r io.Reader, want map[int]bool) (*partLooks, error) {
 			if v := tagText(tag, " customHeight"); v == "1" || v == "true" {
 				rl.height = tagText(tag, " ht")
 			}
-			if want != nil || rl.style > 0 || rl.height != "" {
+			if each == nil && (want != nil || rl.style > 0 || rl.height != "") {
 				out.rows[row] = rl
 			}
 		}
 		w.pos = end + 1
 		if w.buf[end-1] == '/' {
+			if each != nil {
+				each(row, rl, nil)
+			}
 			continue
 		}
 		start := end + 1
@@ -700,10 +716,10 @@ func readLooks(r io.Reader, want map[int]bool) (*partLooks, error) {
 			return out, w.err
 		}
 		w.pos = stop + len("</row>")
-		if want == nil || rl == nil {
+		if want == nil && each == nil || rl == nil {
 			continue
 		}
-		rl.cells = map[int]int{}
+		rl.cells, line = map[int]int{}, line[:0]
 		col := 0
 		for body := w.buf[start:stop]; ; {
 			k := bytes.Index(body, []byte("<c"))
@@ -723,8 +739,18 @@ func readLooks(r io.Reader, want map[int]bool) (*partLooks, error) {
 			if _, c, ok := grid.ParseCell(tagText(tag, " r")); ok {
 				col = c
 			}
-			rl.cells[col] = tagNumber(tag, " s")
+			if each != nil {
+				for len(line) < col {
+					line = append(line, -1)
+				}
+				line[col-1] = int32(tagNumber(tag, " s"))
+			} else {
+				rl.cells[col] = tagNumber(tag, " s")
+			}
 			body = body[e+1:]
+		}
+		if each != nil {
+			each(row, rl, line)
 		}
 	}
 }

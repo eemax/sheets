@@ -17,6 +17,9 @@ import (
 //     another workbook, which the engine can only answer from the values
 //     the file keeps of it (see external.go).
 type calcPlan struct {
+	// read are the formulas the calculation takes in, computed or frozen,
+	// where they are not all of the workbook's.
+	read   []*formulaAt
 	frozen map[*formulaAt]bool
 	// veto are formulas the engine is not to be trusted with here, and
 	// why.

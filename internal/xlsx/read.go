@@ -23,6 +23,15 @@ import (
 
 // Read loads a workbook from disk.
 func Read(filename string) (*grid.Workbook, error) {
+	if st, ok := HeldState(filename); ok && st != nil && !st.written() {
+		// Its size is asked for by few: the file is not written for it.
+		wb, err := st.Cells()
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", filename, err)
+		}
+		wb.Path, wb.Size = filename, -1
+		return wb, nil
+	}
 	data, err := readFile(filename)
 	if err != nil {
 		return nil, err
@@ -39,6 +48,9 @@ func Read(filename string) (*grid.Workbook, error) {
 // ReadBytes parses an xlsx package held in memory. A large file is kept
 // parsed in the cache, so reading it again skips the parse.
 func ReadBytes(data []byte) (*grid.Workbook, error) {
+	if st := stateOf(data); st != nil {
+		return st.Cells()
+	}
 	if len(data) < cache.MinSize || cache.Disabled() {
 		wb, _, _, err := parse(data)
 		return wb, err

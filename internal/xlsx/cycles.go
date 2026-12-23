@@ -290,6 +290,13 @@ func valueDeps(text string) formula.Deps {
 // Excel shows the date.
 func (rs *resolver) valueReads(f *formulaAt) (refs []formula.Ref, whole bool) {
 	text := calcOf(f)
+	if rs.told != nil {
+		return rs.told.reads(rs, f, text)
+	}
+	return rs.readsOf(f, text)
+}
+
+func (rs *resolver) readsOf(f *formulaAt, text string) (refs []formula.Ref, whole bool) {
 	d := valueDeps(text)
 	_, loose, ok := rs.beyond(f.sheet, f.row, f.col, d, 0)
 	if loose || !ok {

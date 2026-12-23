@@ -11,16 +11,22 @@ import (
 // A Batch holds one workbook in memory in place of the file on disk: the
 // commands of a batch (sheets do) read and write it there, one after the
 // other, and the batch writes the file once at the end, or not at all.
+//
+// A program that keeps a workbook (Hold) has its commands work the same way,
+// on a file that is nowhere on disk.
 type Batch struct {
 	path    string
-	data    []byte // nil while the file does not exist
-	start   []byte // the file as the batch began
+	state   *State // nil while the file does not exist
+	start   *State // the file as the batch began
 	changed bool
+	// outer is the batch this one runs in: a script run on a held workbook.
+	outer *Batch
+	held  bool // by a program: no file stands behind it
 }
 
 var (
 	batchMu sync.Mutex
-	batch   *Batch
+	batches = map[string]*Batch{} // by absolute path
 )
 
 // StartBatch loads path (if it exists) and routes every read and write of
@@ -31,38 +37,72 @@ func StartBatch(path string) (*Batch, error) {
 		return nil, err
 	}
 	b := &Batch{path: abs}
-	data, err := os.ReadFile(abs)
-	switch {
-	case err == nil:
-		b.data, b.start = data, data
-	case !errors.Is(err, fs.ErrNotExist):
-		return nil, err
+	if outer := held(path); outer != nil {
+		if !outer.held {
+			return nil, errors.New("a batch is already running")
+		}
+		b.outer, b.state, b.start = outer, outer.state, outer.state
+	} else {
+		data, err := os.ReadFile(abs)
+		switch {
+		case err == nil:
+			b.state = NewState(data)
+			b.start = b.state
+		case !errors.Is(err, fs.ErrNotExist):
+			return nil, err
+		}
 	}
 	batchMu.Lock()
 	defer batchMu.Unlock()
-	if batch != nil {
-		return nil, errors.New("a batch is already running")
-	}
-	batch = b
+	batches[abs] = b
 	return b, nil
+}
+
+// Hold routes every read and write of path to st (nil: a file that does not
+// exist yet) until End, without a file on disk. path is the program's own:
+// several workbooks are held at once, each by its path.
+func Hold(path string, st *State) *Batch {
+	b := &Batch{path: path, state: st, start: st, held: true}
+	batchMu.Lock()
+	defer batchMu.Unlock()
+	batches[path] = b
+	return b
+}
+
+// Between holds two versions of a workbook, for comparing them with what is
+// known of both.
+func Between(path string, before, after *State) *Batch {
+	b := Hold(path, after)
+	b.start = before
+	return b
 }
 
 // End stops routing the file to memory.
 func (b *Batch) End() {
 	batchMu.Lock()
 	defer batchMu.Unlock()
-	if batch == b {
-		batch = nil
+	if batches[b.path] != b {
+		return
+	}
+	if b.outer != nil {
+		batches[b.path] = b.outer
+	} else {
+		delete(batches, b.path)
 	}
 }
 
 // Start is the file as the batch began (nil when there was none), and Data
 // as its commands have left it.
-func (b *Batch) Start() []byte { return b.start }
-func (b *Batch) Data() []byte  { return b.data }
+func (b *Batch) Start() []byte { return b.start.bytes() }
+func (b *Batch) Data() []byte  { return b.state.bytes() }
+
+// State is the workbook as the batch's commands have left it.
+func (b *Batch) State() *State { return b.state }
 
 // Changed reports whether a command of the batch saved the file.
 func (b *Batch) Changed() bool { return b.changed }
+
+func (b *Batch) put(st *State) { b.state, b.changed = st, true }
 
 // Commit ends the batch and writes the file, once: one undo step.
 func (b *Batch) Commit() error {
@@ -70,29 +110,46 @@ func (b *Batch) Commit() error {
 	if !b.changed {
 		return nil
 	}
-	return writeAtomic(b.path, b.data)
+	if b.outer != nil {
+		b.outer.put(b.state)
+		return nil
+	}
+	return writeAtomic(b.path, b.Data())
 }
 
-// held returns the running batch when it holds path.
+// held returns the running batch that holds path, if one does.
 func held(path string) *Batch {
 	batchMu.Lock()
 	defer batchMu.Unlock()
-	if batch == nil {
+	if len(batches) == 0 {
 		return nil
 	}
-	if abs, err := filepath.Abs(path); err == nil && abs == batch.path {
-		return batch
+	if b := batches[path]; b != nil {
+		return b
+	}
+	if abs, err := filepath.Abs(path); err == nil {
+		return batches[abs]
 	}
 	return nil
+}
+
+// HeldState is the workbook a running batch holds for path; ok is false when
+// none does. A file that does not exist yet has no state.
+func HeldState(path string) (st *State, ok bool) {
+	b := held(path)
+	if b == nil {
+		return nil, false
+	}
+	return b.state, true
 }
 
 // readFile reads a workbook: from a running batch when it holds the file.
 func readFile(path string) ([]byte, error) {
 	if b := held(path); b != nil {
-		if b.data == nil {
+		if b.state == nil {
 			return nil, &fs.PathError{Op: "open", Path: path, Err: fs.ErrNotExist}
 		}
-		return b.data, nil
+		return b.state.Data()
 	}
 	return os.ReadFile(path)
 }

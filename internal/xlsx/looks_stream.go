@@ -248,6 +248,11 @@ func (s *StreamEditor) readLooks(sheet string, want map[int]bool) (*partLooks, e
 	if want == nil {
 		want = map[int]bool{}
 	}
+	if s.facts != nil && s.facts.slow == "" {
+		if l := s.facts.looks[strings.ToLower(sheet)]; l != nil {
+			return l.rowsOf(want), nil
+		}
+	}
 	return s.p.looks(s.parts[sheet], want)
 }
 

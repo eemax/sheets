@@ -643,6 +643,13 @@ func (s *sheetScan) tail(b []byte) {
 	}
 }
 
+// Guard is what every save passes, for who holds a workbook: the file to keep,
+// and a note on what Excel already refused before.
+func Guard(before, after []byte) (out []byte, note string, err error) {
+	out, err = guardSaying("", before, after, nil, func(_, s string) { note = s })
+	return out, note, err
+}
+
 // Opening, when set, is told what a save did about what Excel refuses in a
 // file that held some of it before. The CLI warns with it.
 var Opening func(path, note string)
@@ -655,6 +662,10 @@ var Opening func(path, note string)
 // known are parts of either whose content the caller has at hand, by their
 // CRC: a sheet of 150,000 rows takes longer to inflate than to look through.
 func guard(name string, before, after []byte, known map[uint32][]byte) ([]byte, error) {
+	return guardSaying(name, before, after, known, Opening)
+}
+
+func guardSaying(name string, before, after []byte, known map[uint32][]byte, say func(path, note string)) ([]byte, error) {
 	o, err := openPackage(after)
 	if err != nil {
 		return after, nil // no workbook: not for this to say
@@ -679,8 +690,8 @@ func guard(name string, before, after []byte, known map[uint32][]byte) ([]byte, 
 		had = was.refusals(seen)
 	}
 	if len(has) == 0 {
-		if len(had) > 0 && Opening != nil {
-			Opening(name, "Excel would not open this file before this change: "+had[0].String()+". Nothing it is known to refuse is left in it")
+		if len(had) > 0 && say != nil {
+			say(name, "Excel would not open this file before this change: "+had[0].String()+". Nothing it is known to refuse is left in it")
 		}
 		return after, nil
 	}
@@ -696,12 +707,12 @@ func guard(name string, before, after []byte, known map[uint32][]byte) ([]byte, 
 		}
 		return nil, fmt.Errorf("Excel would not open the file this would save: %s%s. Nothing was saved, and the file is as it was. What to do: %s", r, more, r.Do)
 	}
-	if len(had) > 0 && Opening != nil {
+	if len(had) > 0 && say != nil {
 		if len(left) > 0 {
-			Opening(name, fmt.Sprintf("Excel would not open this file before this change, and still will not: %s. What to do: %s%s", left[0], left[0].Do,
+			say(name, fmt.Sprintf("Excel would not open this file before this change, and still will not: %s. What to do: %s%s", left[0], left[0].Do,
 				map[bool]string{true: fmt.Sprintf(" (and %d more: sheets check lists them)", len(left)-1)}[len(left) > 1]))
 		} else {
-			Opening(name, "Excel would not open this file before this change: "+had[0].String()+". Nothing it is known to refuse is left in it")
+			say(name, "Excel would not open this file before this change: "+had[0].String()+". Nothing it is known to refuse is left in it")
 		}
 	}
 	return fixed, nil

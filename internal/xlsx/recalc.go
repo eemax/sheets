@@ -310,6 +310,9 @@ type resolver struct {
 	links   linkNames        // which names lead to another workbook (see external.go)
 	sheets  []string         // in order, for references across several (Jan:Mar!B2)
 	moved   bool             // rows, columns or sheets changed: such references may take in others now
+	// told keeps what valueReads and depsOf told of formulas, where the
+	// resolver serves one edit after another of a held workbook; nil: it does not.
+	told *toldReads
 }
 
 type nameDef struct {
@@ -517,6 +520,7 @@ func (rs *resolver) tableRanges(f *formulaAt, d formula.Deps) ([]formula.Ref, bo
 // calcState is what working out results needs from an editing session.
 type calcState struct {
 	formulas  map[cellKey]*formulaAt // the workbook's formulas as they stand
+	known     *knownFormulas         // what is known of them already, in place of formulas
 	rs        *resolver
 	changed   map[cellKey]string    // cells written, by sheet name
 	carried   map[cellKey]carryKind // formulas moved that showed an error, or had no result, already
@@ -534,7 +538,6 @@ type calcState struct {
 	// calcFile is the workbook to compute in, as the engine reads it, and
 	// the plan for the formulas being computed (see calcplan.go).
 	calcFile func(list []*formulaAt, rs *resolver, computing map[*formulaAt]bool) (engine.Book, calcPlan, error)
-	typer    func(all map[cellKey]*formulaAt, computing map[*formulaAt]bool, rs *resolver) *typer
 	date1904 bool
 	// dynamic tells whether a formula is a dynamic array, whose whole
 	// result is kept (see spill.go).
@@ -631,9 +634,6 @@ func (e *Editor) results() (calcResult, error) {
 	}
 	st := calcState{formulas: all, rs: e.resolver(), changed: e.changed, carried: e.carried, recompute: e.recompute, regrown: e.regrown, shown: e.shown,
 		edited: e.structural || e.sheetsChanged, restore: e.lines != nil, unshared: e.unshared, order: e.sheetIndex, calcFile: e.calcFile,
-		typer: func(all map[cellKey]*formulaAt, computing map[*formulaAt]bool, rs *resolver) *typer {
-			return e.newTyper(all, computing, rs)
-		},
 		dynamic: func(sheet string, row, col int) bool { return e.wasDynamic(sheet, grid.CellName(row, col)) }}
 	if e.wb != nil {
 		st.date1904 = e.wb.Date1904
@@ -709,7 +709,9 @@ func (st calcState) wrote(k cellKey) bool {
 func computeResults(st calcState) (calcResult, error) {
 	out := calcResult{results: map[string]map[string]grid.Cell{}, dropped: map[cellKey]string{}}
 	all, rs := st.formulas, st.rs
-	rs.moved = st.edited
+	if st.known == nil {
+		rs.moved = st.edited
+	}
 
 	// The formulas to recompute: those written or moved by an edit, and
 	// everything that reads what changed, transitively.
@@ -732,7 +734,19 @@ func computeResults(st calcState) (calcResult, error) {
 		return d.refs, d.ok
 	}
 	must := map[*formulaAt]bool{}
-	if len(st.changed) > 0 || len(st.recompute) > 0 || len(st.shown) > 0 || st.edited {
+	if st.known != nil {
+		// Of all formulas, those this reaches or has to compute alone.
+		all = map[cellKey]*formulaAt{}
+		for k := range st.known.reached(st.changed) {
+			f := st.known.at(k)
+			all[k], must[f] = f, true
+		}
+		for _, k := range st.known.pending() {
+			if f := st.known.at(k); f != nil {
+				all[k] = f
+			}
+		}
+	} else if len(st.changed) > 0 || len(st.recompute) > 0 || len(st.shown) > 0 || st.edited {
 		var rowsRead []*formulaAt // those that leave hidden rows out, over sheets where they changed
 		x := &depIndex{cells: map[cellKey][]int{}, columns: map[cellKey]*rowTree{}, wide: map[string]map[grid.Range][]int{}}
 		for _, f := range all {
@@ -833,16 +847,20 @@ func computeResults(st calcState) (calcResult, error) {
 	if err != nil {
 		return out, err
 	}
-	plan.keepLinked(list, rs, must)
+	if st.known != nil {
+		list = plan.read // which has no link to another workbook
+	} else {
+		plan.keepLinked(list, rs, must)
+	}
 	eng := engine.New(book)
 	eng.Date1904 = st.date1904
-	ty := st.typer(all, computing, rs)
 	deadline := time.Now().Add(recalcBudget)
 	arrays := book.(arraysBook).arraysIn
-	j := newJudge(eng, newCycleGraph(list, rs.valueReads, arrays), rs, ty, computing, plan, func(f *formulaAt) (grid.Cell, bool) {
+	j := newJudge(eng, newCycleGraph(list, rs.valueReads, arrays), rs, computing, plan, func(f *formulaAt) (grid.Cell, bool) {
 		return f.stored, f.stored.Kind != grid.Empty && !f.pending
 	}, deadline)
 	j.oneCell = st.oneCell
+	j.g.loose = j.g.loose || st.known != nil && st.known.reads.anyLoose()
 	j.blocked = st.blocked
 
 	var unsupported, unprefixed []string

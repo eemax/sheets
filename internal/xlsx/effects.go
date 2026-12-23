@@ -87,6 +87,7 @@ type Effects struct {
 	Written []EffectCell
 	Results []ResultChange
 	Ops     []LineOp
+	Went    []Went // Ops, with what else moved cells (see went.go)
 	// Looks are new cells and rows whose look departs from what is around
 	// them.
 	Looks []NewLook
@@ -249,7 +250,7 @@ func (e *Editor) remapNotes(move func(cellKey) (cellKey, bool)) {
 func (e *Editor) Effects() []Effects { return append(slices.Clone(e.earlier), e.effects()) }
 
 func (e *Editor) effects() Effects {
-	ef := Effects{Typed: e.typedAs.list(), Written: writtenCells(e.changed, e.spilled, e.regrown), Ops: e.lineOps, Names: e.nameOps, Looks: e.looks, Apart: slices.Concat(e.apart, e.unfilled), Kept: e.kept, Did: e.did}
+	ef := Effects{Typed: e.typedAs.list(), Written: writtenCells(e.changed, e.spilled, e.regrown), Ops: e.lineOps, Went: e.went, Names: e.nameOps, Looks: e.looks, Apart: slices.Concat(e.apart, e.unfilled), Kept: e.kept, Did: e.did}
 	if e.res != nil {
 		ef.Results = append(ef.Results, e.res.effects...)
 	}
@@ -281,6 +282,9 @@ func (s *StreamEditor) effects() Effects {
 			ef.Ops = append(ef.Ops, LineOp{Sheet: op.sheet, At: op.from, N: -(op.to - op.from + 1)})
 		}
 	}
+	for _, op := range ef.Ops {
+		ef.Went = append(ef.Went, Went{LineOp: op})
+	}
 	if s.res != nil {
 		ef.Results = s.res.effects
 	}
@@ -304,16 +308,18 @@ func (a *Auto) Effects() []Effects {
 	return append(out, a.s.effects())
 }
 
-func (a *Auto) Before() []byte { return a.data }
+func (a *Auto) Before() []byte {
+	if a.data == nil && a.s != nil {
+		return a.s.st.bytes()
+	}
+	return a.data
+}
 func (a *Auto) After() []byte {
 	if a.e != nil {
 		return a.e.After()
 	}
 	return a.s.After()
 }
-
-// recordOp notes a change of rows, columns or sheets.
-func (e *Editor) recordOp(op LineOp) { e.lineOps = append(e.lineOps, op) }
 
 // carryKind is what a formula a sort or move carried showed where it came
 // from: an error, or no result.

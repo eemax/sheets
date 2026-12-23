@@ -89,6 +89,9 @@ output says so).`,
 			if err := atLeast(cmd, 1, "max-rows", "max-cols"); err != nil {
 				return err
 			}
+			if out == "" && a.held {
+				return errors.New("give the drawing's file with -o: the workbook is held in memory, in no folder")
+			}
 			if out == "" {
 				base := strings.TrimSuffix(args[0], filepath.Ext(args[0]))
 				out = base + "-" + safeName(s.Name) + "." + format

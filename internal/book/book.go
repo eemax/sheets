@@ -244,6 +244,9 @@ func Edit(path string, create bool) (Editor, error) {
 	}
 	// A workbook streams its edits (see xlsx.Auto).
 	if from := xlsx.StreamFrom(); from >= 0 {
+		if st, ok := xlsx.HeldState(path); ok && st != nil {
+			return xlsx.OpenState(path, st)
+		}
 		if data, err := xlsx.ReadFile(path); err == nil && int64(len(data)) >= from {
 			return xlsx.OpenAuto(path, data)
 		}

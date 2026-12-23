@@ -196,6 +196,7 @@ func (e *Editor) SortRange(sheet string, r grid.Range, keys []SortKey) (SortResu
 		}
 		res.Notes = append(res.Notes, "each group went whole, in its order, with the row that sums it up, as in Excel")
 	}
+	e.recordSort(sheet, r, to)
 	// Comment threads follow their rows when saved.
 	e.patches.threadMoves = append(e.patches.threadMoves, threadMove{sheet: sheet, move: func(row, col int) (int, int, bool) {
 		if r.Contains(row, col) {

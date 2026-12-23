@@ -115,7 +115,7 @@ far. --dry-run runs everything and saves nothing.`,
 				return err
 			}
 			defer b.End()
-			a.session = batchSession(file, b.Start())
+			a.begins(file, b)
 			res := doResult{File: file, DryRun: a.dryRun}
 			var failed []string
 			for _, st := range steps {

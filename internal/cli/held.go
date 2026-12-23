@@ -1,0 +1,278 @@
+package cli
+
+import (
+	"bytes"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"os"
+	"strings"
+	"sync"
+
+	"github.com/eemax/sheets/internal/book"
+	"github.com/eemax/sheets/internal/xlsx"
+)
+
+// Commands on a workbook a program holds (the package sheets at the module's
+// root). They are the command line's, run on a file that is nowhere on disk:
+// it is routed to the program's State under a path of its own, which is taken
+// off whatever is printed. So nothing here knows what any command does.
+
+// HeldStep is one command, without "sheets" and the file.
+type HeldStep struct {
+	Args  []string
+	Input []byte // what the command reads from stdin; nil for nothing
+	JSON  bool
+}
+
+// HeldRun is what commands did to a workbook.
+type HeldRun struct {
+	// Said is what each printed; Failed, whether a check found problems, for
+	// which the command line exits with 1.
+	Said   [][]byte
+	Failed []bool
+	// After is the workbook they left: the one given when none changed it.
+	After *xlsx.State
+	// Note says what was wrong with the file before, if anything.
+	Note string
+	// Went is where they put the cells, in order; Effects, what they wrote and
+	// what was computed.
+	Went []xlsx.Went
+
+	name, path string
+	before     *xlsx.State
+	session    *session
+	filled     []string
+	once       sync.Once
+	report     string
+	rowsOnce   sync.Once
+	rows       map[cellPos]bool
+}
+
+// StepError is a command that failed: nothing was changed.
+type StepError struct {
+	Step int
+	Err  error
+}
+
+func (e *StepError) Error() string { return e.Err.Error() }
+func (e *StepError) Unwrap() error { return e.Err }
+
+// notHeld are the commands that mean nothing on a workbook in memory.
+var notHeld = map[string]string{
+	"undo":       "a workbook a program holds has no undo list: the program keeps the workbook as it was",
+	"skill":      "it is not about a workbook",
+	"completion": "it is not about a workbook",
+}
+
+// RunHeld runs commands on st, a workbook called name (nil: one that does not
+// exist yet), one after the other: all of them, or none.
+func RunHeld(name string, st *xlsx.State, steps []HeldStep) (*HeldRun, error) {
+	if _, err := book.FormatOf(name); err != nil {
+		return nil, err
+	}
+	var token [8]byte
+	rand.Read(token[:])
+	r := &HeldRun{name: name, before: st, After: st}
+	dir := "/held-" + hex.EncodeToString(token[:]) + "/"
+	r.path = dir + name
+	b := xlsx.Hold(r.path, st)
+	defer b.End()
+	r.session = newSession(r.path)
+	r.session.held, r.session.started = true, true
+	for i, step := range steps {
+		out, filled, err := runHeldStep(r, step)
+		r.filled = append(r.filled, filled...)
+		failed := err == errSilent
+		if err != nil && !failed {
+			return nil, &StepError{i, r.unnamed(err)}
+		}
+		r.Said, r.Failed = append(r.Said, r.clean(out)), append(r.Failed, failed)
+	}
+	if b.Changed() {
+		r.After = b.State()
+		if err := r.guard(); err != nil {
+			return nil, &StepError{len(steps) - 1, r.unnamed(err)}
+		}
+	}
+	r.Went = r.session.went
+	return r, nil
+}
+
+// guard keeps from the program what Excel would refuse, as every save does.
+// What was not written yet passed it as it was typed (see xlsx.State).
+func (r *HeldRun) guard() error {
+	if kind, _ := book.FormatOf(r.name); kind != "xlsx" || !r.After.Written() {
+		return nil
+	}
+	before, err := r.before.Data()
+	if err != nil && r.before != nil {
+		return err
+	}
+	after, err := r.After.Data()
+	if err != nil {
+		return err
+	}
+	fixed, note, err := xlsx.Guard(before, after)
+	if err != nil {
+		return err
+	}
+	r.Note = note
+	if len(fixed) != len(after) || &fixed[0] != &after[0] {
+		r.After = xlsx.NewState(fixed)
+	}
+	return nil
+}
+
+func runHeldStep(r *HeldRun, step HeldStep) ([]byte, []string, error) {
+	var out bytes.Buffer
+	data := &heard{r: bytes.NewReader(step.Input)}
+	a := &app{stdin: data, stdout: &out, stderr: &out, batch: true, held: true, session: r.session}
+	root := a.root()
+	a.json = step.JSON // root() bound the flag, at its default
+	if len(step.Args) == 0 {
+		return nil, nil, errors.New("no command")
+	}
+	cmd, rest, err := root.Find(step.Args)
+	if err != nil || cmd == root {
+		return nil, nil, fmt.Errorf("unknown command %q", step.Args[0])
+	}
+	top := cmd
+	for top.Parent() != root {
+		top = top.Parent()
+	}
+	if why, ok := notHeld[top.Name()]; ok {
+		return nil, nil, fmt.Errorf("%s: %s", top.Name(), why)
+	}
+	if cmd.HasSubCommands() {
+		return nil, nil, fmt.Errorf("%s needs one of: %s", cmd.Name(), subNames(cmd))
+	}
+	args := strings.Fields(cmd.CommandPath())[1:] // flags may stand before it
+	if top.Name() != "agent-docs" && top.Name() != "help" {
+		args = append(args, r.path)
+		if len(rest) > 0 && top.Name() != "do" && top.Name() != "convert" && top.Name() != "diff" && isWorkbookPath(rest[0]) {
+			if !sameFile(rest[0], r.name) {
+				return nil, nil, fmt.Errorf("the workbook held is %s; this command names %s", r.name, rest[0])
+			}
+			rest = rest[1:] // the file, written out of habit
+		}
+	}
+	root.SetArgs(negatives(root, append(args, rest...)))
+	root.SetIn(data)
+	root.SetOut(&out)
+	root.SetErr(&out)
+	err = root.Execute()
+	if (err == nil || err == errSilent) && !data.read && step.Input != nil {
+		err = fmt.Errorf("%s did not read the input given with it", top.Name())
+	}
+	return out.Bytes(), a.filled, err
+}
+
+// Report is the change report the command line prints after the commands, and
+// what they left to finish; "" when nothing changed.
+func (r *HeldRun) Report() string {
+	r.once.Do(func() {
+		s, after := r.session, r.After
+		if after == r.before { // a dry run may have something to say
+			if after = s.tried; after == nil && s.after != nil {
+				after = xlsx.NewState(s.after)
+			}
+			if after == nil {
+				return
+			}
+		}
+		// What is known of the two versions is known to the report too.
+		b := xlsx.Between(r.path, r.before, after)
+		defer b.End()
+		s.after, _ = after.Data()
+		s.before, _ = r.before.Data()
+		var out bytes.Buffer
+		a := &app{stdout: &out, stderr: &out, held: true, session: s, filled: r.filled}
+		c := a.changeReport()
+		a.printChange(c)
+		a.printFinish(c)
+		r.report = string(r.clean(out.Bytes()))
+	})
+	return r.report
+}
+
+// clean takes the path the workbook was held under off what was printed.
+func (r *HeldRun) clean(b []byte) []byte {
+	return bytes.ReplaceAll(b, []byte(strings.TrimSuffix(r.path, r.name)), nil)
+}
+
+func (r *HeldRun) unnamed(err error) error {
+	if s := string(r.clean([]byte(err.Error()))); s != err.Error() {
+		return &cleanError{s, err}
+	}
+	return err
+}
+
+type cleanError struct {
+	text string
+	err  error
+}
+
+func (e *cleanError) Error() string { return e.text }
+func (e *cleanError) Unwrap() error { return e.err }
+
+// ParseSteps reads commands as `sheets do` does.
+func ParseSteps(script string) ([]HeldStep, error) {
+	steps, err := parseScript(script)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]HeldStep, len(steps))
+	for i, st := range steps {
+		out[i] = HeldStep{Args: st.args, Input: st.input}
+		if st.from != "" {
+			if out[i].Input, err = os.ReadFile(st.from); err != nil {
+				return nil, fmt.Errorf("line %d: %w", st.line, err)
+			}
+		}
+	}
+	return out, nil
+}
+
+// Written are the cells the commands wrote, where they stand now.
+func (r *HeldRun) Written() map[xlsx.CellAt]bool {
+	out := make(map[xlsx.CellAt]bool, len(r.session.written))
+	for p := range r.session.written {
+		out[xlsx.CellAt{Sheet: p.sheet, Row: p.row, Col: p.col}] = true
+	}
+	return out
+}
+
+// WroteRow tells whether a command wrote in a row.
+func (r *HeldRun) WroteRow(sheet string, row int) bool {
+	r.rowsOnce.Do(func() {
+		r.rows = map[cellPos]bool{}
+		for p := range r.session.written {
+			r.rows[cellPos{sheet: p.sheet, row: p.row}] = true
+		}
+	})
+	return r.rows[cellPos{sheet: strings.ToLower(sheet), row: row}]
+}
+
+// StepLine writes a step as a line of a script.
+func StepLine(s HeldStep) string {
+	words := make([]string, len(s.Args))
+	for i, w := range s.Args {
+		// A line break within quotes is written as the script has a line go on.
+		words[i] = strings.ReplaceAll(shellQuote(w), "\n", "\\\n")
+	}
+	line := strings.Join(words, " ")
+	if s.Input == nil {
+		return line
+	}
+	end := "END"
+	for strings.Contains("\n"+string(s.Input)+"\n", "\n"+end+"\n") {
+		end += "_"
+	}
+	text := string(s.Input)
+	if text != "" && !strings.HasSuffix(text, "\n") {
+		text += "\n"
+	}
+	return line + " <<" + end + "\n" + text + end
+}

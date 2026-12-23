@@ -462,6 +462,49 @@ func (w *Workbook) Value(s *Sheet, row, col int) *Cell {
 	return c
 }
 
+// Copy copies a workbook with its cells: changing one leaves the other. The
+// resolver is left out, as it works on the workbook it was made for.
+func (w *Workbook) Copy() *Workbook {
+	c := *w
+	c.Sheets = make([]*Sheet, len(w.Sheets))
+	for i, s := range w.Sheets {
+		c.Sheets[i] = s.Clone()
+	}
+	c.Resolver, c.resolved = nil, nil
+	return &c
+}
+
+// With gives a sheet with some cells replaced (an empty one: cleared). The
+// rows without one are shared with s, which stays as it is.
+func (s *Sheet) With(cells map[[2]int]Cell) *Sheet {
+	c := *s
+	c.rows = append(make([][]Cell, 0, len(s.rows)), s.rows...)
+	own := map[int]bool{}
+	for pos, v := range cells {
+		if i := pos[0] - 1; i < len(c.rows) && !own[i] {
+			c.rows[i] = append([]Cell(nil), c.rows[i]...)
+		}
+		own[pos[0]-1] = true
+		if pos[0] > len(c.rows) || pos[1] > len(c.rows[pos[0]-1]) {
+			if v.IsEmpty() {
+				continue
+			}
+		}
+		c.Set(pos[0], pos[1], v)
+	}
+	return &c
+}
+
+// SharesRow tells whether a row's cells are those of another sheet, not only
+// alike: a sheet made by With shares the rows it left alone.
+func (s *Sheet) SharesRow(o *Sheet, row int) bool {
+	n := s.RowLen(row)
+	return n == o.RowLen(row) && (n == 0 || &s.rows[row-1][0] == &o.rows[row-1][0])
+}
+
+// Rows is how many rows the sheet holds cells for, from the first.
+func (s *Sheet) Rows() int { return len(s.rows) }
+
 // AsRead is cell c of a sheet as the file holds it. A formula whose value
 // Value worked out is Pending again, with the result the file held, if any:
 // an editor that took the value for a stored one would never store it, and

@@ -37,6 +37,8 @@ type app struct {
 	// batch is set for the commands of a batch (sheets do): they print no
 	// next-step hints, and no change report (the batch prints one).
 	batch bool
+	// held is set for the commands of a program on a workbook it holds.
+	held bool
 	// session follows what the command's edits did, for the change report
 	// (see change.go); changed is the report, once worked out.
 	session *session

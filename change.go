@@ -1,0 +1,177 @@
+package sheets
+
+import (
+	"cmp"
+	"slices"
+	"strings"
+	"sync"
+
+	"github.com/eemax/sheets/internal/cli"
+	"github.com/eemax/sheets/internal/formula"
+	"github.com/eemax/sheets/internal/grid"
+	"github.com/eemax/sheets/internal/xlsx"
+)
+
+// A Change is what a Run did.
+type Change struct {
+	// Before is the workbook the commands ran on, and After the one they left:
+	// the same one when they only read.
+	Before, After *Workbook
+	// Said is what each command answered, in turn.
+	Said []Said
+	// Way tells where every cell went.
+	Way Way
+	// Note says what was wrong with the file before, and was put right; "" as
+	// a rule.
+	Note string
+
+	run   *cli.HeldRun
+	once  sync.Once
+	cells []CellChange
+}
+
+// Said is what a command printed. Problems is set by those that check a
+// workbook (check, lint, diff) when they found something: where the command
+// line exits with 1.
+type Said struct {
+	Text     string
+	Problems bool
+}
+
+// Changed tells whether the workbook is another one now.
+func (c *Change) Changed() bool { return c.After != c.Before }
+
+// Report is what the command line says after a change: the values that moved,
+// new errors and unknown results, features lost, what is left to finish, each
+// with the command that does it. It compares the two files, so it takes longer
+// than the change itself did; "" when nothing changed.
+func (c *Change) Report() string { return c.run.Report() }
+
+// A CellChange is a cell that is not as it was.
+type CellChange struct {
+	Place Place // where it is now
+	Was   Place // where it stood before; the zero Place for one that was not there
+	// Before and After are what it held and holds: Before is empty for a cell
+	// that was not there.
+	Before, After Cell
+	// Written: a command wrote it. Else its formula gives another result, as
+	// cells it reads changed.
+	Written bool
+}
+
+// Cells lists the cells that hold something else than before, and those written
+// with what they held already, in the order of the sheets. A cell that only went
+// elsewhere, or whose formula only follows cells that did, is not among them: Way
+// tells of those.
+func (c *Change) Cells() []CellChange {
+	c.once.Do(func() {
+		if c.Changed() {
+			c.cells = c.compare()
+		}
+	})
+	return c.cells
+}
+
+func (c *Change) compare() []CellChange {
+	before, err := c.Before.grid()
+	if err != nil {
+		return nil
+	}
+	after, err := c.After.grid()
+	if err != nil {
+		return nil
+	}
+	written := c.run.Written()
+	back, moves := c.Way.Back(), c.Way.Moves()
+	var out []CellChange
+	look := func(sh, old *grid.Sheet, p, was Place) {
+		var a, b *grid.Cell
+		if sh != nil {
+			a = sh.At(p.Row, p.Col)
+		}
+		if old != nil {
+			b = old.At(was.Row, was.Col)
+		}
+		wrote := written[xlsx.CellAt{Sheet: strings.ToLower(p.Sheet), Row: p.Row, Col: p.Col}]
+		if (a == nil || a.IsEmpty()) && (b == nil || b.IsEmpty()) && !wrote {
+			return
+		}
+		if a != nil && b != nil && !wrote && same(a, b) {
+			return
+		}
+		ch := CellChange{Place: p, Was: was, Written: wrote}
+		if old != nil {
+			ch.Before = c.Before.cell(before, old, was.Row, was.Col)
+		}
+		if sh != nil {
+			ch.After = c.After.cell(after, sh, p.Row, p.Col)
+		}
+		alike := ch.Before.Kind == ch.After.Kind && ch.Before.Unknown == ch.After.Unknown && xlsx.SameResult(ch.Before.grid(), ch.After.grid())
+		switch {
+		case !alike || a == nil || b == nil:
+		case !wrote:
+			return // its formula follows what it reads
+		case moves && was != p && followed(ch):
+			return // it went with its row, or was cut and pasted
+		}
+		out = append(out, ch)
+	}
+	for _, sh := range after.Sheets {
+		first := len(out)
+		var old *grid.Sheet
+		if at, ok := back.To(Place{Sheet: sh.Name}); ok {
+			old = before.Sheet(at.Sheet)
+		}
+		if !moves && old != nil {
+			for row := 1; row <= max(sh.Rows(), old.Rows()); row++ {
+				if sh.SharesRow(old, row) && !c.run.WroteRow(sh.Name, row) {
+					continue
+				}
+				for col := 1; col <= max(sh.RowLen(row), old.RowLen(row)); col++ {
+					p := Place{sh.Name, row, col}
+					look(sh, old, p, p)
+				}
+			}
+			continue
+		}
+		for row := 1; row <= sh.Rows(); row++ {
+			for col := 1; col <= sh.RowLen(row); col++ {
+				p := Place{sh.Name, row, col}
+				was, ok := back.To(p)
+				if !ok {
+					look(sh, nil, p, Place{})
+					continue
+				}
+				look(sh, before.Sheet(was.Sheet), p, was)
+			}
+		}
+		// Those past the end of its rows now: cleared, or left behind empty.
+		for _, old := range before.Sheets {
+			if !moves {
+				break
+			}
+			for row := 1; row <= old.Rows(); row++ {
+				for col := 1; col <= old.RowLen(row); col++ {
+					was := Place{old.Name, row, col}
+					if p, ok := c.Way.To(was); ok && p.Sheet == sh.Name && p.Col > sh.RowLen(p.Row) {
+						look(sh, old, p, was)
+					}
+				}
+			}
+		}
+		slices.SortFunc(out[first:], func(a, b CellChange) int {
+			return cmp.Or(a.Place.Row-b.Place.Row, a.Place.Col-b.Place.Col)
+		})
+	}
+	return out
+}
+
+func same(a, b *grid.Cell) bool {
+	return a.Kind == b.Kind && a.Pending == b.Pending && a.Num == b.Num && a.Bool == b.Bool && a.Text == b.Text && a.Formula == b.Formula
+}
+
+// followed tells whether a cell's formula is the one it had, where it is now.
+func followed(c CellChange) bool {
+	return c.Before.Formula == c.After.Formula ||
+		formula.Shift(strings.TrimPrefix(c.Before.Formula, "="), c.Place.Row-c.Was.Row, c.Place.Col-c.Was.Col) == strings.TrimPrefix(c.After.Formula, "=")
+}

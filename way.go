@@ -1,0 +1,557 @@
+package sheets
+
+import (
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/eemax/sheets/internal/grid"
+	"github.com/eemax/sheets/internal/xlsx"
+)
+
+// A Place is a cell, by sheet, row and column, both from 1. With Col 0 it is a
+// whole row, with Row 0 a whole column, and with neither the sheet itself.
+type Place struct {
+	Sheet    string
+	Row, Col int
+}
+
+// String gives the place as a formula would: Sheet1!B2, 'Net prices'!4:4.
+func (p Place) String() string { return p.area().String() }
+
+func (p Place) area() Area {
+	a := Area{p.Sheet, p.Row, p.Col, p.Row, p.Col}
+	if p.Row == 0 {
+		a.Row1, a.Row2 = 1, MaxRows
+	}
+	if p.Col == 0 {
+		a.Col1, a.Col2 = 1, MaxCols
+	}
+	return a
+}
+
+// The size of a sheet, as Excel has it.
+const (
+	MaxRows = grid.MaxRows
+	MaxCols = grid.MaxCols
+)
+
+// An Area is a block of cells: rows Row1 to Row2 and columns Col1 to Col2,
+// those included. All of a column's rows, or a row's columns, are 1 to MaxRows
+// and 1 to MaxCols.
+type Area struct {
+	Sheet                  string
+	Row1, Col1, Row2, Col2 int
+}
+
+func areaOf(sheet string, r grid.Range) Area { return Area{sheet, r.R1, r.C1, r.R2, r.C2} }
+
+func (a Area) cells() grid.Range {
+	return grid.Range{R1: a.Row1, C1: a.Col1, R2: a.Row2, C2: a.Col2}
+}
+
+// String gives the area as a formula would: Sheet1!B2:C9.
+func (a Area) String() string {
+	quoted := strings.TrimSuffix(grid.FormatRef(a.Sheet, grid.Range{R1: 1, C1: 1, R2: 1, C2: 1}), "A1")
+	r := a.cells()
+	switch {
+	case r.R1 <= 1 && r.R2 >= MaxRows && r.C1 <= 1 && r.C2 >= MaxCols:
+		return a.Sheet
+	case r.R1 <= 1 && r.R2 >= MaxRows:
+		return quoted + grid.ColName(r.C1) + ":" + grid.ColName(r.C2)
+	case r.C1 <= 1 && r.C2 >= MaxCols:
+		return fmt.Sprintf("%s%d:%d", quoted, r.R1, r.R2)
+	}
+	return grid.FormatRef(a.Sheet, r)
+}
+
+// Has tells whether a cell lies in the area.
+func (a Area) Has(p Place) bool {
+	return strings.EqualFold(a.Sheet, p.Sheet) && a.cells().Contains(p.Row, p.Col)
+}
+
+// A Way tells where every cell of a workbook went, from one version of it to
+// another: rows and columns put in or taken out, cells moved, rows sorted,
+// sheets made, renamed and deleted. A Change has one, Back turns it round, and
+// Then joins two. The zero Way is that of a change that moved nothing.
+//
+// A Way can be kept as JSON, with a history a program writes down.
+type Way struct{ steps []step }
+
+// step is one move of cells: exactly one of the kinds below.
+type step struct {
+	Lines  *lineStep  `json:"lines,omitempty"`
+	Moved  *moveStep  `json:"moved,omitempty"`
+	Sorted *sortStep  `json:"sorted,omitempty"`
+	Sheet  *sheetStep `json:"sheet,omitempty"`
+}
+
+// lineStep: N rows or columns put in before At (N > 0), or -N taken out from
+// At on. Within From to To of the other direction alone, when To is given: a
+// table that grew pushes only the cells beside or below it.
+type lineStep struct {
+	Sheet string `json:"sheet"`
+	Cols  bool   `json:"cols,omitempty"`
+	At    int    `json:"at"`
+	N     int    `json:"n"`
+	From  int    `json:"from,omitempty"`
+	To    int    `json:"to,omitempty"`
+}
+
+// moveStep: a block cut, and pasted Down rows and Right columns from there.
+type moveStep struct {
+	From  Area   `json:"from"`
+	Sheet string `json:"sheet"`
+	Down  int    `json:"down,omitempty"`
+	Right int    `json:"right,omitempty"`
+}
+
+// sortStep: the row at offset i of the area went to offset To[i].
+type sortStep struct {
+	Area Area  `json:"area"`
+	To   []int `json:"to"`
+}
+
+// sheetStep: a sheet called Was is Now; "" for one that was not there before,
+// or is not any more.
+type sheetStep struct {
+	Was string `json:"was,omitempty"`
+	Now string `json:"now,omitempty"`
+}
+
+func wayOf(went []xlsx.Went) Way {
+	var w Way
+	for _, g := range went {
+		switch {
+		case g.New != "":
+			w.steps = append(w.steps, step{Sheet: &sheetStep{Now: g.New}})
+		case g.Gone:
+			w.steps = append(w.steps, step{Sheet: &sheetStep{Was: g.Sheet}})
+		case g.Rename != "":
+			w.steps = append(w.steps, step{Sheet: &sheetStep{Was: g.Sheet, Now: g.Rename}})
+		case g.Sorted:
+			w.steps = append(w.steps, step{Sorted: &sortStep{areaOf(g.Sheet, g.Src), g.Rows}})
+		case g.Move:
+			if g.DR != 0 || g.DC != 0 || !strings.EqualFold(g.Sheet, g.To) {
+				w.steps = append(w.steps, step{Moved: &moveStep{areaOf(g.Sheet, g.Src), g.To, g.DR, g.DC}})
+			}
+		case g.N != 0:
+			l := lineStep{Sheet: g.Sheet, Cols: g.Cols, At: g.At, N: g.N, From: g.R1, To: g.R2}
+			if !g.Cols {
+				l.From, l.To = g.C1, g.C2
+			}
+			w.steps = append(w.steps, step{Lines: &l})
+		}
+	}
+	return w
+}
+
+// Moves tells whether any cell went anywhere.
+func (w Way) Moves() bool { return len(w.steps) > 0 }
+
+// To is where a place of the workbook before stands in the one after; false
+// when it is there no more: deleted, or pasted over. A whole row or column goes
+// where the whole of it goes: it stays when only some of its cells move, as in a
+// sort of a table.
+func (w Way) To(p Place) (Place, bool) {
+	for _, s := range w.steps {
+		var ok bool
+		if p, ok = s.to(p); !ok {
+			return Place{}, false
+		}
+	}
+	return p, true
+}
+
+// From is where a place of the workbook after stood in the one before; false
+// when it was not there: a row put in, a sheet made.
+func (w Way) From(p Place) (Place, bool) {
+	for _, s := range slices.Backward(w.steps) {
+		var ok bool
+		if p, ok = s.back().to(p); !ok {
+			return Place{}, false
+		}
+	}
+	return p, true
+}
+
+// Back is the way from the workbook after to the one before.
+func (w Way) Back() Way {
+	out := Way{steps: make([]step, 0, len(w.steps))}
+	for _, s := range slices.Backward(w.steps) {
+		out.steps = append(out.steps, s.back())
+	}
+	return out
+}
+
+// Then is this way and then another, from where this one ends.
+func (w Way) Then(next Way) Way { return Way{steps: slices.Concat(w.steps, next.steps)} }
+
+// Areas is where the cells of an area stand in the workbook after, as the
+// fewest blocks found: none when all of them are gone, several when rows were
+// put in between them or a sort spread them.
+func (w Way) Areas(a Area) []Area {
+	out := []Area{a}
+	for _, s := range w.steps {
+		var next []Area
+		for _, a := range out {
+			next = append(next, s.areas(a)...)
+		}
+		out = joined(next)
+	}
+	return out
+}
+
+func (s step) to(p Place) (Place, bool) {
+	switch {
+	case s.Sheet != nil:
+		switch {
+		case s.Sheet.Was == "" || !strings.EqualFold(p.Sheet, s.Sheet.Was):
+			// There was no sheet of the name it was given.
+			return p, !strings.EqualFold(p.Sheet, s.Sheet.Now)
+		case s.Sheet.Now == "":
+			return p, false
+		}
+		p.Sheet = s.Sheet.Now
+		return p, true
+	case p.Row == 0 && p.Col == 0:
+		return p, true
+	case p.Row > 0 && p.Col > 0:
+		return s.cell(p)
+	}
+	// A line of the sheet: gone where all its cells went to, else where it was.
+	as := s.areas(p.area())
+	if len(as) == 0 {
+		return p, false
+	}
+	switch at := as[0]; {
+	case len(as) > 1:
+	case p.Row == 0 && at.Row1 == 1 && at.Row2 == MaxRows:
+		return Place{Sheet: at.Sheet, Col: at.Col1}, true
+	case p.Col == 0 && at.Col1 == 1 && at.Col2 == MaxCols:
+		return Place{Sheet: at.Sheet, Row: at.Row1}, true
+	}
+	return p, true
+}
+
+// cell is areas for one cell, for going through all of a workbook's.
+func (s step) cell(p Place) (Place, bool) {
+	switch {
+	case s.Lines != nil:
+		l := s.Lines
+		if !strings.EqualFold(p.Sheet, l.Sheet) {
+			return p, true
+		}
+		at, other, last := &p.Row, p.Col, MaxRows
+		if l.Cols {
+			at, other, last = &p.Col, p.Row, MaxCols
+		}
+		if l.To > 0 && (other < l.From || other > l.To) || *at < l.At {
+			return p, true
+		}
+		if l.N < 0 && *at < l.At-l.N {
+			return p, false
+		}
+		*at += l.N
+		return p, *at <= last
+	case s.Moved != nil:
+		if s.Moved.From.Has(p) {
+			return Place{s.Moved.Sheet, p.Row + s.Moved.Down, p.Col + s.Moved.Right}, true
+		}
+		return p, !s.Moved.to().Has(p)
+	case s.Sorted != nil:
+		if i := p.Row - s.Sorted.Area.Row1; s.Sorted.Area.Has(p) && i < len(s.Sorted.To) {
+			p.Row = s.Sorted.Area.Row1 + s.Sorted.To[i]
+		}
+	}
+	return p, true
+}
+
+func (s step) back() step {
+	switch {
+	case s.Lines != nil:
+		l := *s.Lines
+		l.N = -l.N
+		return step{Lines: &l}
+	case s.Moved != nil:
+		m := *s.Moved
+		return step{Moved: &moveStep{m.to(), m.From.Sheet, -m.Down, -m.Right}}
+	case s.Sorted != nil:
+		to := make([]int, len(s.Sorted.To))
+		for i, n := range s.Sorted.To {
+			to[n] = i
+		}
+		return step{Sorted: &sortStep{s.Sorted.Area, to}}
+	case s.Sheet != nil:
+		return step{Sheet: &sheetStep{Was: s.Sheet.Now, Now: s.Sheet.Was}}
+	}
+	return s
+}
+
+func (m *moveStep) to() Area {
+	a := m.From
+	return Area{m.Sheet, a.Row1 + m.Down, a.Col1 + m.Right, a.Row2 + m.Down, a.Col2 + m.Right}
+}
+
+// areas is where the step puts the cells of an area.
+func (s step) areas(a Area) []Area {
+	switch {
+	case s.Sheet != nil:
+		p, ok := s.to(Place{Sheet: a.Sheet})
+		if !ok {
+			return nil
+		}
+		a.Sheet = p.Sheet
+		return []Area{a}
+	case s.Lines != nil:
+		return s.Lines.areas(a)
+	case s.Moved != nil:
+		m, dst := s.Moved, s.Moved.to()
+		var out []Area
+		stays := []Area{a}
+		if in, ok := shared(a, m.From); ok {
+			stays = without(a, in)
+			out = append(out, (&moveStep{in, m.Sheet, m.Down, m.Right}).to())
+		}
+		for _, a := range stays {
+			if over, ok := shared(a, dst); ok {
+				out = append(out, without(a, over)...)
+			} else {
+				out = append(out, a)
+			}
+		}
+		return out
+	case s.Sorted != nil:
+		in, ok := shared(a, s.Sorted.Area)
+		if !ok {
+			return []Area{a}
+		}
+		out := without(a, in)
+		top := s.Sorted.Area.Row1
+		rows := make([]int, 0, in.Row2-in.Row1+1)
+		for r := in.Row1; r <= in.Row2; r++ {
+			to := r
+			if i := r - top; i < len(s.Sorted.To) {
+				to = top + s.Sorted.To[i]
+			}
+			rows = append(rows, to)
+		}
+		slices.Sort(rows)
+		for i := 0; i < len(rows); {
+			j := i + 1
+			for j < len(rows) && rows[j] == rows[j-1]+1 {
+				j++
+			}
+			out = append(out, Area{in.Sheet, rows[i], in.Col1, rows[j-1], in.Col2})
+			i = j
+		}
+		return out
+	}
+	return []Area{a}
+}
+
+func (l *lineStep) areas(a Area) []Area {
+	if !strings.EqualFold(a.Sheet, l.Sheet) {
+		return []Area{a}
+	}
+	whole := a.Row1 <= 1 && a.Row2 >= MaxRows
+	last := MaxRows
+	if l.Cols {
+		whole, last = a.Col1 <= 1 && a.Col2 >= MaxCols, MaxCols
+	}
+	if whole && l.To == 0 {
+		return []Area{a} // all the lines there are
+	}
+	band := a
+	if l.To > 0 {
+		b := Area{a.Sheet, 1, l.From, MaxRows, l.To}
+		if l.Cols {
+			b = Area{a.Sheet, l.From, 1, l.To, MaxCols}
+		}
+		var ok bool
+		if band, ok = shared(a, b); !ok {
+			return []Area{a}
+		}
+	}
+	out := without(a, band)
+	put := func(from, to int) {
+		b := band
+		if from, to = max(from, 1), min(to, last); from > to {
+			return
+		}
+		if l.Cols {
+			b.Col1, b.Col2 = from, to
+		} else {
+			b.Row1, b.Row2 = from, to
+		}
+		out = append(out, b)
+	}
+	from, to := band.Row1, band.Row2
+	if l.Cols {
+		from, to = band.Col1, band.Col2
+	}
+	next := l.At // the first line that moves
+	if l.N < 0 {
+		next -= l.N
+	}
+	put(from, min(to, l.At-1))
+	put(max(from, next)+l.N, to+l.N)
+	return out
+}
+
+func shared(a, b Area) (Area, bool) {
+	if !strings.EqualFold(a.Sheet, b.Sheet) {
+		return Area{}, false
+	}
+	out := Area{a.Sheet, max(a.Row1, b.Row1), max(a.Col1, b.Col1), min(a.Row2, b.Row2), min(a.Col2, b.Col2)}
+	return out, out.Row1 <= out.Row2 && out.Col1 <= out.Col2
+}
+
+// without is a less b, which lies in it.
+func without(a, b Area) []Area {
+	var out []Area
+	for _, x := range [4]Area{
+		{a.Sheet, a.Row1, a.Col1, b.Row1 - 1, a.Col2},
+		{a.Sheet, b.Row1, a.Col1, b.Row2, b.Col1 - 1},
+		{a.Sheet, b.Row1, b.Col2 + 1, b.Row2, a.Col2},
+		{a.Sheet, b.Row2 + 1, a.Col1, a.Row2, a.Col2},
+	} {
+		if x.Row1 <= x.Row2 && x.Col1 <= x.Col2 {
+			out = append(out, x)
+		}
+	}
+	return out
+}
+
+// joined puts areas that touch along a whole side together.
+func joined(as []Area) []Area {
+	if len(as) < 2 {
+		return as
+	}
+	down := func(a, b Area) int {
+		return cmpAll(strings.Compare(a.Sheet, b.Sheet), a.Col1-b.Col1, a.Col2-b.Col2, a.Row1-b.Row1)
+	}
+	across := func(a, b Area) int {
+		return cmpAll(strings.Compare(a.Sheet, b.Sheet), a.Row1-b.Row1, a.Row2-b.Row2, a.Col1-b.Col1)
+	}
+	for _, pass := range []func(a, b Area) int{across, down, across} {
+		slices.SortFunc(as, pass)
+		out := as[:1]
+		for _, a := range as[1:] {
+			l := &out[len(out)-1]
+			switch {
+			case a.Sheet == l.Sheet && a.Col1 == l.Col1 && a.Col2 == l.Col2 && a.Row1 == l.Row2+1:
+				l.Row2 = a.Row2
+			case a.Sheet == l.Sheet && a.Row1 == l.Row1 && a.Row2 == l.Row2 && a.Col1 == l.Col2+1:
+				l.Col2 = a.Col2
+			default:
+				out = append(out, a)
+			}
+		}
+		as = out
+	}
+	slices.SortFunc(as, func(a, b Area) int {
+		return cmpAll(strings.Compare(a.Sheet, b.Sheet), a.Row1-b.Row1, a.Col1-b.Col1)
+	})
+	return as
+}
+
+func cmpAll(ns ...int) int {
+	for _, n := range ns {
+		if n != 0 {
+			return n
+		}
+	}
+	return 0
+}
+
+// MarshalJSON writes the way down.
+func (w Way) MarshalJSON() ([]byte, error) {
+	if w.steps == nil {
+		return []byte("[]"), nil
+	}
+	return json.Marshal(w.steps)
+}
+
+// UnmarshalJSON reads one MarshalJSON wrote.
+func (w *Way) UnmarshalJSON(b []byte) error {
+	var steps []step
+	if err := json.Unmarshal(b, &steps); err != nil {
+		return err
+	}
+	for i, s := range steps {
+		n := 0
+		for _, is := range []bool{s.Lines != nil, s.Moved != nil, s.Sorted != nil, s.Sheet != nil} {
+			if is {
+				n++
+			}
+		}
+		if n != 1 {
+			return fmt.Errorf("step %d of the way is of a kind not known here", i+1)
+		}
+		if s.Sorted != nil {
+			seen := make([]bool, len(s.Sorted.To))
+			for _, to := range s.Sorted.To {
+				if to < 0 || to >= len(seen) || seen[to] {
+					return fmt.Errorf("step %d of the way does not say where each row went", i+1)
+				}
+				seen[to] = true
+			}
+		}
+	}
+	w.steps = steps
+	return nil
+}
+
+// Steps says what moved, a line for each step in the order made: "2 rows in
+// before Costs!5:5", "Costs!A2:F9 sorted".
+func (w Way) Steps() []string {
+	var out []string
+	for _, s := range w.steps {
+		out = append(out, s.String())
+	}
+	return out
+}
+
+func (s step) String() string {
+	switch {
+	case s.Lines != nil:
+		l := s.Lines
+		n, word := max(l.N, -l.N), "row"
+		a := Area{l.Sheet, l.At, 1, l.At, MaxCols}
+		if l.Cols {
+			word, a = "column", Area{l.Sheet, 1, l.At, MaxRows, l.At}
+		}
+		if l.N < 0 {
+			if a.Row2 += n - 1; l.Cols {
+				a.Row2, a.Col2 = MaxRows, l.At+n-1
+			}
+		}
+		if l.To > 0 {
+			if l.Cols {
+				a.Row1, a.Row2 = l.From, l.To
+			} else {
+				a.Col1, a.Col2 = l.From, l.To
+			}
+		}
+		if n != 1 {
+			word += "s"
+		}
+		if l.N < 0 {
+			return fmt.Sprintf("%d %s out: %s", n, word, a)
+		}
+		return fmt.Sprintf("%d %s in before %s", n, word, a)
+	case s.Moved != nil:
+		return fmt.Sprintf("%s moved to %s", s.Moved.From, s.Moved.to())
+	case s.Sorted != nil:
+		return fmt.Sprintf("%s sorted", s.Sorted.Area)
+	case s.Sheet != nil && s.Sheet.Was == "":
+		return "sheet " + s.Sheet.Now + " made"
+	case s.Sheet != nil && s.Sheet.Now == "":
+		return "sheet " + s.Sheet.Was + " deleted"
+	case s.Sheet != nil:
+		return "sheet " + s.Sheet.Was + " renamed " + s.Sheet.Now
+	}
+	return ""
+}

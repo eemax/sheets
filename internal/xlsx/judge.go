@@ -31,7 +31,6 @@ type judge struct {
 	cycle    map[*formulaAt]bool // in or reading a circular reference
 	members  []*formulaAt        // in one
 	rs       *resolver
-	ty       *typer
 	fresh    map[*formulaAt]bool // results being recomputed: none to check against
 	frozen   map[*formulaAt]bool // taken at their stored results (see calcPlan)
 	veto     map[*formulaAt]string
@@ -66,10 +65,10 @@ type judged struct {
 // newJudge judges the engine's answers for the formulas of g. The engine
 // takes formulas the plan freezes at their stored results, and computes
 // aggregates of long ranges natively (see nativeAggregates).
-func newJudge(eng *engine.Engine, g *cycleGraph, rs *resolver, ty *typer, fresh map[*formulaAt]bool, plan calcPlan,
+func newJudge(eng *engine.Engine, g *cycleGraph, rs *resolver, fresh map[*formulaAt]bool, plan calcPlan,
 	stored func(*formulaAt) (grid.Cell, bool), deadline time.Time) *judge {
 	cycle, members := g.cycles()
-	j := &judge{eng: eng, g: g, cycle: cycle, members: members, rs: rs, ty: ty, fresh: fresh, frozen: plan.frozen, veto: plan.veto, plan: plan, native: plan.native, stored: stored,
+	j := &judge{eng: eng, g: g, cycle: cycle, members: members, rs: rs, fresh: fresh, frozen: plan.frozen, veto: plan.veto, plan: plan, native: plan.native, stored: stored,
 		deadline: deadline, at: map[cellKey]*formulaAt{}, evals: map[*formulaAt]*judged{}, asking: map[*formulaAt]bool{}, state: make([]int8, len(g.edges)), why: make([]string, len(g.edges))}
 	for _, f := range g.fs {
 		j.at[keyOf(f.sheet, f.row, f.col)] = f

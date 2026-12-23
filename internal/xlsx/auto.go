@@ -66,6 +66,9 @@ func (a *Auto) full() (*Editor, error) {
 	if a.e != nil {
 		return a.e, nil
 	}
+	if err := a.s.settle(); err != nil {
+		return nil, err
+	}
 	data := a.s.data
 	if len(a.s.ops) > 0 || len(a.s.changed) > 0 {
 		var err error

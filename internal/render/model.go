@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"image/color"
 	"math"
-	"os"
 	"regexp"
 	"strconv"
 	"strings"
@@ -89,7 +88,7 @@ var defaultLook = &look{size: 11, ink: color.RGBA{0, 0, 0, 255}}
 
 // load builds the drawing model of a sheet.
 func load(path string, opts Options) (*sheet, error) {
-	data, err := os.ReadFile(path)
+	data, err := xlsx.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
