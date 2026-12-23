@@ -79,6 +79,20 @@ exec sheets filter twice.xlsx Data 'Amount (C) > 7'
 stdout '^Data!A1:C4: 2 of 3 rows shown'
 stdout '^  Amount \(C\) > 7$'
 
+# A column to clear, the sheet left out: its table's filter, and a header twice.
+exec sheets write clear.xlsx Data!A1 -i twice.csv
+exec sheets table add clear.xlsx Data!A1:C4 --name Costs
+exec sheets filter clear.xlsx 'Name in a, b'
+stdout '^table Costs \(Data!A1:C4\): 2 of 3 rows shown'
+exec sheets filter clear.xlsx --clear Name
+stdout 'nothing filtered, all 3 rows show'
+exec sheets filter twice.xlsx --clear 'Amount (C)'
+stdout 'all 3 rows show'
+! exec sheets filter twice.xlsx --clear Amount
+stderr 'are called Amount: B, C'
+! exec sheets filter twice.xlsx --clear Nope
+stderr 'Nope'
+
 # A folded group a filter shows is folded no more, as in Excel.
 stdin orders.tsv
 exec sheets write fold.xlsx Orders!A1
@@ -98,6 +112,8 @@ exec sheets script book.xlsx keep.ts
 stdout '^kept true true$'
 ! exec sheets script book.xlsx column.ts
 stderr 'column 9 is outside A1:D9'
+! exec sheets script book.xlsx none.ts
+stderr 'the column is not given'
 ! exec sheets script book.xlsx word.ts
 stderr 'give a whole number'
 ! exec sheets script book.xlsx oper.ts
@@ -116,6 +132,10 @@ function main(workbook: ExcelScript.Workbook) {
 -- column.ts --
 function main(workbook: ExcelScript.Workbook) {
   workbook.getWorksheet("Orders")!.getAutoFilter().clearColumnCriteria(9);
+}
+-- none.ts --
+function main(workbook: ExcelScript.Workbook) {
+  (workbook.getWorksheet("Orders")!.getAutoFilter() as any).clearColumnCriteria();
 }
 -- word.ts --
 function main(workbook: ExcelScript.Workbook) {

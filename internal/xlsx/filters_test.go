@@ -24,9 +24,11 @@ func TestFilterReaders(t *testing.T) {
 	}
 	f.SetCellValue("Sheet1", "B1", "Units")
 	f.SetDefinedName(&excelize.DefinedName{Name: "Units", RefersTo: "Sheet1!$B$2:$B$11"})
+	f.SetDefinedName(&excelize.DefinedName{Name: "Mängd.1", RefersTo: "Sheet1!$B$2:$B$11"})
 	f.NewSheet("Other")
+	f.SetDefinedName(&excelize.DefinedName{Name: "Here", RefersTo: "Sheet1!$B$2:$B$11", Scope: "Other"})
 	cases := []struct{ formula, want string }{
-		{"SUM(B2:B11)", counted}, {"SUM(Units)", counted}, {"SUBTOTAL(9,Units)", left},
+		{"SUM(B2:B11)", counted}, {"SUM(Units)", counted}, {"SUM(units)+1", counted}, {"SUM(MÄNGD.1)", counted}, {"SUM(Here)", counted}, {"SUM(Other!Here)", counted}, {"SUBTOTAL(9,Units)", left},
 		{"SUBTOTAL(9,B2:B11)", left}, {"SUBTOTAL(109,B2:B11)", left},
 		{"AGGREGATE(9,5,B2:B11)", left}, {"AGGREGATE(9,7,B2:B11)", left}, {"AGGREGATE(9,4,B2:B11)", counted}, {"AGGREGATE(9,6,B2:B11)", counted}, {"AGGREGATE(9,0,B2:B11)", counted},
 		{"SUM(B2:B11)-SUBTOTAL(9,B2:B11)", counted},

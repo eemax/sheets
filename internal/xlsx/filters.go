@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/eemax/sheets/internal/analyze"
 	"github.com/eemax/sheets/internal/engine"
@@ -503,6 +505,13 @@ func FilterReaders(wb *grid.Workbook, sheet string, r grid.Range) (count, leave 
 			tables = append(tables, formula.Table{Name: t.Name, Sheet: on.Name, Ref: t.Range, Headers: map[bool]int{true: 0, false: 1}[t.Headless], Totals: t.Totals, Columns: t.Columns})
 		}
 	}
+	names := map[string][]grid.DefinedName{} // those that stand for cells, by name
+	for _, n := range wb.Names {
+		if strings.Contains(n.Ref, "!") && !strings.Contains(n.Ref, "(") {
+			low := strings.ToLower(n.Name)
+			names[low] = append(names[low], n)
+		}
+	}
 	hides := func(x grid.Range) bool {
 		if x = x.Intersect(r); x.Empty() || x.Rows() < 2 {
 			return false
@@ -521,10 +530,7 @@ func FilterReaders(wb *grid.Workbook, sheet string, r grid.Range) (count, leave 
 					text = formula.TableToCells(text, on.Name, row, col, t)
 				}
 			}
-			for _, n := range wb.Names {
-				if !strings.Contains(n.Ref, "!") || strings.Contains(n.Ref, "(") {
-					continue // no cells written out
-				}
+			for _, n := range namesIn(text, names) {
 				text = formula.NameToCells(text, on.Name, n, func(home string) bool {
 					ref, ok := wb.Defined(home)(n.Name)
 					return ok && strings.TrimPrefix(ref, "=") == strings.TrimPrefix(n.Ref, "=")
@@ -555,6 +561,24 @@ func FilterReaders(wb *grid.Workbook, sheet string, r grid.Range) (count, leave 
 		})
 	}
 	return count, leave
+}
+
+// namesIn gives those of names, keyed in lower case, that a formula has a word for,
+// each once.
+func namesIn(f string, names map[string][]grid.DefinedName) (out []grid.DefinedName) {
+	if len(names) == 0 {
+		return nil
+	}
+	seen := map[string]bool{}
+	for _, w := range strings.FieldsFunc(f, func(r rune) bool {
+		return r < utf8.RuneSelf && !unicode.IsLetter(r) && !unicode.IsDigit(r) && !strings.ContainsRune(`_.\?`, r)
+	}) {
+		if w = strings.ToLower(w); names[w] != nil && !seen[w] {
+			seen[w] = true
+			out = append(out, names[w]...)
+		}
+	}
+	return out
 }
 
 const (

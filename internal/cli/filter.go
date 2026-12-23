@@ -191,26 +191,20 @@ func (a *app) firstSheet(args []string, clear bool) ([]string, error) {
 		return args, nil
 	}
 	if clear {
-		on, ok := filterOf(wb, s)
-		if !ok {
-			return args, nil
-		}
-		labels := filter.Labels(wb, s, on.Ref)
-		if _, _, err := filter.Split(args[1], labels, on.Ref.C1); err != nil {
+		// The sheet's filter or a table's. A header two columns share is one too:
+		// what follows says which there are.
+		if !slices.ContainsFunc(filter.Of(wb, s), func(on filter.On) bool {
+			labels := make([]string, on.Ref.Cols())
+			for i := range labels {
+				labels[i] = filter.Label(wb, s, on.Ref.R1, on.Ref.C1+i)
+			}
+			_, _, err := filter.Split(args[1], labels, on.Ref.C1)
+			return err == nil || slices.ContainsFunc(labels, func(l string) bool { return strings.EqualFold(l, args[1]) })
+		}) {
 			return args, nil
 		}
 	}
 	return append([]string{args[0], grid.QuoteSheet(s.Name)}, args[1:]...), nil
-}
-
-// filterOf finds the sheet's own filter.
-func filterOf(wb *grid.Workbook, s *grid.Sheet) (filter.On, bool) {
-	for _, on := range filter.Of(wb, s) {
-		if on.Table == "" {
-			return on, true
-		}
-	}
-	return filter.On{}, false
 }
 
 func filterName(r book.FilterResult) string {
