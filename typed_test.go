@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -110,95 +111,106 @@ func sameCells(a, b *Workbook) error {
 	return nil
 }
 
+// eachBook runs a test on every fixture, side by side: what is held of one
+// workbook has nothing to do with another. It ends when they all have.
+func eachBook(t *testing.T, test func(t *testing.T, i int, file string)) {
+	t.Run("books", func(t *testing.T) {
+		for i, file := range books(t) {
+			t.Run(filepath.Base(file), func(t *testing.T) {
+				t.Parallel()
+				test(t, i, file)
+			})
+		}
+	})
+}
+
 // Cells typed one after the other into a held workbook, whose file is written
 // now and then, leave what saving and opening the file after each would have:
 // the same answers, the same cells, and the same file to the byte. And no
 // version ever changes under another.
 func TestTyped(t *testing.T) {
-	quick := 0
-	for i, file := range books(t) {
-		t.Run(filepath.Base(file), func(t *testing.T) {
-			w := opened(t, file)
-			if w == nil {
-				return
+	var quick atomic.Int64
+	eachBook(t, func(t *testing.T, i int, file string) {
+		w := opened(t, file)
+		if w == nil {
+			return
+		}
+		r := rand.New(rand.NewSource(int64(i)))
+		steps := 24
+		if testing.Short() {
+			steps = 8
+		}
+		reopened := opened(t, file)
+		type version struct {
+			w     *Workbook
+			cells string
+		}
+		var kept []version
+		for n := range steps {
+			var cmds []Command
+			for range 1 + r.Intn(2)*r.Intn(4) {
+				cell, value := something(r, w)
+				if value == "" {
+					cmds = append(cmds, Cmd("clear", cell))
+				} else {
+					cmds = append(cmds, Cmd("set", cell, value))
+				}
 			}
-			r := rand.New(rand.NewSource(int64(i)))
-			steps := 24
-			if testing.Short() {
-				steps = 8
+			what := fmt.Sprint("step ", n, ": ", cmds)
+			kept = append(kept, version{w, all(w)})
+			a, errA := w.Run(cmds...)
+			b, errB := reopened.Run(cmds...)
+			if (errA == nil) != (errB == nil) || errA != nil && errA.Error() != errB.Error() {
+				t.Fatalf("%s: held %v, reopened %v", what, errA, errB)
 			}
-			reopened := opened(t, file)
-			type version struct {
-				w     *Workbook
-				cells string
+			if errA != nil {
+				continue
 			}
-			var kept []version
-			for n := range steps {
-				var cmds []Command
-				for range 1 + r.Intn(2)*r.Intn(4) {
-					cell, value := something(r, w)
-					if value == "" {
-						cmds = append(cmds, Cmd("clear", cell))
-					} else {
-						cmds = append(cmds, Cmd("set", cell, value))
-					}
+			for i := range a.Said {
+				if a.Said[i].Text != b.Said[i].Text || a.Said[i].Problems != b.Said[i].Problems {
+					t.Fatalf("%s: held, it says\n%s\nreopened\n%s", what, a.Said[i].Text, b.Said[i].Text)
 				}
-				what := fmt.Sprint("step ", n, ": ", cmds)
-				kept = append(kept, version{w, all(w)})
-				a, errA := w.Run(cmds...)
-				b, errB := reopened.Run(cmds...)
-				if (errA == nil) != (errB == nil) || errA != nil && errA.Error() != errB.Error() {
-					t.Fatalf("%s: held %v, reopened %v", what, errA, errB)
+			}
+			if a.Changed() && !a.After.state.Written() {
+				quick.Add(1)
+			}
+			if err := sameCells(a.After, b.After); err != nil {
+				t.Fatalf("%s: held and reopened, %v", what, err)
+			}
+			if n%5 == 4 {
+				if x, y := a.Report(), b.Report(); x != y {
+					t.Fatalf("%s: held, the report is\n%s\nreopened\n%s", what, x, y)
 				}
-				if errA != nil {
-					continue
-				}
-				for i := range a.Said {
-					if a.Said[i].Text != b.Said[i].Text || a.Said[i].Problems != b.Said[i].Problems {
-						t.Fatalf("%s: held, it says\n%s\nreopened\n%s", what, a.Said[i].Text, b.Said[i].Text)
-					}
-				}
-				if a.Changed() && !a.After.state.Written() {
-					quick++
-				}
-				if err := sameCells(a.After, b.After); err != nil {
+			}
+			if n%6 == 3 {
+				if err := sameView(a.After, b.After); err != nil {
 					t.Fatalf("%s: held and reopened, %v", what, err)
 				}
-				if n%5 == 4 {
-					if x, y := a.Report(), b.Report(); x != y {
-						t.Fatalf("%s: held, the report is\n%s\nreopened\n%s", what, x, y)
-					}
-				}
-				if n%6 == 3 {
-					if err := sameView(a.After, b.After); err != nil {
-						t.Fatalf("%s: held and reopened, %v", what, err)
-					}
-				}
-				if n%3 == 2 {
-					if err := sameWorkbook(a.After, b.After); err != nil {
-						t.Fatalf("%s: %v", what, err)
-					}
-				}
-				w = a.After
-				data, err := b.After.Bytes()
-				if err != nil {
-					t.Fatal(err)
-				}
-				if reopened, err = Open(w.Name(), data); err != nil {
-					t.Fatal(err)
+			}
+			if n%3 == 2 {
+				if err := sameWorkbook(a.After, b.After); err != nil {
+					t.Fatalf("%s: %v", what, err)
 				}
 			}
-			for n, v := range kept {
-				if all(v.w) != v.cells {
-					t.Fatalf("the workbook before step %d is not as it was", n)
-				}
+			w = a.After
+			data, err := b.After.Bytes()
+			if err != nil {
+				t.Fatal(err)
 			}
-		})
+			if reopened, err = Open(w.Name(), data); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for n, v := range kept {
+			if all(v.w) != v.cells {
+				t.Fatalf("the workbook before step %d is not as it was", n)
+			}
+		}
+	})
+	if quick.Load() < 200 {
+		t.Errorf("only %d changes were quick ones", quick.Load())
 	}
-	if quick < 200 {
-		t.Errorf("only %d changes were quick ones", quick)
-	}
-	t.Log(quick, "quick")
+	t.Log(quick.Load(), "quick")
 }
 
 func all(w *Workbook) string {

@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -19,49 +20,47 @@ func TestAgainEither(t *testing.T) {
 	if s := os.Getenv("SEED"); s != "" {
 		seed, _ = strconv.ParseInt(s, 10, 64)
 	}
-	same, other, refused := 0, 0, 0
-	for i, file := range books(t) {
-		t.Run(filepath.Base(file), func(t *testing.T) {
-			w := opened(t, file)
-			if w == nil {
-				return
+	var same, other, refused atomic.Int64
+	eachBook(t, func(t *testing.T, i int, file string) {
+		w := opened(t, file)
+		if w == nil {
+			return
+		}
+		r := rand.New(rand.NewSource(seed*1000 + int64(i)))
+		for range 8 {
+			x, y := anEdit(r, w), anEdit(r, w)
+			a, errA := w.Run(x)
+			b, errB := w.Run(y)
+			if errA != nil || errB != nil || !a.Changed() || !b.Changed() || !a.Way.Moves() && !b.Way.Moves() || meet(a, b) {
+				continue
 			}
-			r := rand.New(rand.NewSource(seed*1000 + int64(i)))
-			for range 8 {
-				x, y := anEdit(r, w), anEdit(r, w)
-				a, errA := w.Run(x)
-				b, errB := w.Run(y)
-				if errA != nil || errB != nil || !a.Changed() || !b.Changed() || !a.Way.Moves() && !b.Way.Moves() || meet(a, b) {
-					continue
+			ab, err1 := b.Again(a.After, a.Way)
+			ba, err2 := a.Again(b.After, b.Way)
+			if err1 != nil || err2 != nil {
+				refused.Add(1)
+				if os.Getenv("AGAIN") != "" {
+					t.Logf("%v and %v: %v; %v", x, y, err1, err2)
 				}
-				ab, err1 := b.Again(a.After, a.Way)
-				ba, err2 := a.Again(b.After, b.Way)
-				if err1 != nil || err2 != nil {
-					refused++
-					if os.Getenv("AGAIN") != "" {
-						t.Logf("%v and %v: %v; %v", x, y, err1, err2)
-					}
-					continue
-				}
-				if err := sameCells(ab.After, ba.After); err != nil {
-					other++
-					// The two editors store the rest of an array's results differently there.
-					if name := filepath.Base(file); name != "arrays_openpyxl.xlsx" && (plainly(x) && lines(y) || plainly(y) && lines(x)) {
-						t.Errorf("%v and %v: %v", x, y, err)
-					}
-					if os.Getenv("AGAIN") != "" {
-						t.Logf("%v and %v: %v", x, y, err)
-					}
-					continue
-				}
-				same++
+				continue
 			}
-		})
+			if err := sameCells(ab.After, ba.After); err != nil {
+				other.Add(1)
+				// The two editors store the rest of an array's results differently there.
+				if name := filepath.Base(file); name != "arrays_openpyxl.xlsx" && (plainly(x) && lines(y) || plainly(y) && lines(x)) {
+					t.Errorf("%v and %v: %v", x, y, err)
+				}
+				if os.Getenv("AGAIN") != "" {
+					t.Logf("%v and %v: %v", x, y, err)
+				}
+				continue
+			}
+			same.Add(1)
+		}
+	})
+	if !testing.Short() && (same.Load() < 200 || other.Load()*8 > same.Load() || refused.Load()*8 > same.Load()) {
+		t.Errorf("of the pairs %d come to the same, %d do not and %d are refused", same.Load(), other.Load(), refused.Load())
 	}
-	if !testing.Short() && (same < 200 || other*8 > same || refused*8 > same) {
-		t.Errorf("of the pairs %d come to the same, %d do not and %d are refused", same, other, refused)
-	}
-	t.Logf("%d pairs come to the same, %d do not, %d are refused", same, other, refused)
+	t.Logf("%d pairs come to the same, %d do not, %d are refused", same.Load(), other.Load(), refused.Load())
 }
 
 // plainly tells whether a command is about cells alone, and lines whether it only
@@ -234,76 +233,74 @@ func TestAgainMiddle(t *testing.T) {
 	if s := os.Getenv("SEED"); s != "" {
 		seed, _ = strconv.ParseInt(s, 10, 64)
 	}
-	same, other, refused := 0, 0, 0
-	for i, file := range books(t) {
-		t.Run(filepath.Base(file), func(t *testing.T) {
-			first := opened(t, file)
-			if first == nil {
-				return
+	var same, other, refused atomic.Int64
+	eachBook(t, func(t *testing.T, i int, file string) {
+		first := opened(t, file)
+		if first == nil {
+			return
+		}
+		r := rand.New(rand.NewSource(seed*1000 + int64(i)))
+		var all []*Change
+		w := first
+		for range 30 {
+			if c, err := w.Run(anEdit(r, w)); err == nil && c.Changed() {
+				all, w = append(all, c), c.After
 			}
-			r := rand.New(rand.NewSource(seed*1000 + int64(i)))
-			var all []*Change
-			w := first
-			for range 30 {
-				if c, err := w.Run(anEdit(r, w)); err == nil && c.Changed() {
-					all, w = append(all, c), c.After
-				}
-				if len(all) == 6 || testing.Short() && len(all) == 3 {
-					break
-				}
+			if len(all) == 6 || testing.Short() && len(all) == 3 {
+				break
 			}
-			for k := range len(all) - 1 {
-				without, way, err := made(all[k].Before, all[k].Way.Back(), all[k+1:])
-				if err != nil {
-					refused++
-					continue
-				}
-				// Every cell is led from the one to the other, and back.
-				data, err := json.Marshal(way)
-				if err != nil {
-					t.Fatal(err)
-				}
-				var read Way
-				if err := json.Unmarshal(data, &read); err != nil {
-					t.Fatal(err)
-				}
-				for _, sheet := range w.Sheets() {
-					for p := range w.Cells(w.Used(sheet)) {
-						q, ok := way.To(p)
-						if q2, ok2 := read.To(p); q != q2 || ok != ok2 {
-							t.Fatalf("%v goes to %v, and by the way written down to %v", p, q, q2)
-						}
-						if !ok {
-							continue
-						}
-						if back, ok := way.From(q); !ok || back != p {
-							t.Fatalf("without change %d of %v, %v is %v, which was %v (%v)", k, commands(all), p, q, back, ok)
-						}
-						if as := way.Areas(p.area()); len(as) != 1 || as[0] != q.area() {
-							t.Fatalf("without change %d of %v, %v is %v and %v", k, commands(all), p, q, as)
-						}
+		}
+		for k := range len(all) - 1 {
+			without, way, err := made(all[k].Before, all[k].Way.Back(), all[k+1:])
+			if err != nil {
+				refused.Add(1)
+				continue
+			}
+			// Every cell is led from the one to the other, and back.
+			data, err := json.Marshal(way)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var read Way
+			if err := json.Unmarshal(data, &read); err != nil {
+				t.Fatal(err)
+			}
+			for _, sheet := range w.Sheets() {
+				for p := range w.Cells(w.Used(sheet)) {
+					q, ok := way.To(p)
+					if q2, ok2 := read.To(p); q != q2 || ok != ok2 {
+						t.Fatalf("%v goes to %v, and by the way written down to %v", p, q, q2)
+					}
+					if !ok {
+						continue
+					}
+					if back, ok := way.From(q); !ok || back != p {
+						t.Fatalf("without change %d of %v, %v is %v, which was %v (%v)", k, commands(all), p, q, back, ok)
+					}
+					if as := way.Areas(p.area()); len(as) != 1 || as[0] != q.area() {
+						t.Fatalf("without change %d of %v, %v is %v and %v", k, commands(all), p, q, as)
 					}
 				}
-				with, _, err := made(all[k].After, all[k].Way, without)
-				if err != nil {
-					refused++
-					continue
-				}
-				if err := sameCells(w, with[len(with)-1].After); err != nil {
-					other++
-					if os.Getenv("AGAIN") != "" {
-						t.Logf("change %d out of %v and back in: %v\n%v\n%v", k, commands(all), err, commands(without), commands(with))
-					}
-					continue
-				}
-				same++
 			}
-		})
+			with, _, err := made(all[k].After, all[k].Way, without)
+			if err != nil {
+				refused.Add(1)
+				continue
+			}
+			if err := sameCells(w, with[len(with)-1].After); err != nil {
+				other.Add(1)
+				if os.Getenv("AGAIN") != "" {
+					t.Logf("change %d out of %v and back in: %v\n%v\n%v", k, commands(all), err, commands(without), commands(with))
+				}
+				continue
+			}
+			same.Add(1)
+		}
+	})
+	if !testing.Short() && (same.Load() < 250 || other.Load()*40 > same.Load() || refused.Load()*5 > same.Load()) {
+		t.Errorf("%d histories are as they were, %d are not and %d are refused", same.Load(), other.Load(), refused.Load())
 	}
-	if !testing.Short() && (same < 250 || other*40 > same || refused*5 > same) {
-		t.Errorf("%d histories are as they were, %d are not and %d are refused", same, other, refused)
-	}
-	t.Logf("%d histories are as they were, %d are not, %d are refused", same, other, refused)
+	t.Logf("%d histories are as they were, %d are not, %d are refused", same.Load(), other.Load(), refused.Load())
 }
 
 func commands(cs []*Change) (out []string) {

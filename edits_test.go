@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/eemax/sheets/internal/grid"
@@ -89,114 +90,113 @@ func TestEdits(t *testing.T) {
 	if s := os.Getenv("SEED"); s != "" {
 		seed, _ = strconv.ParseInt(s, 10, 64)
 	}
-	made, led, read, reread := 0, 0, 0, 0
-	for i, file := range books(t) {
-		t.Run(filepath.Base(file), func(t *testing.T) {
-			w := opened(t, file)
-			if w == nil {
-				return
+	var made, led, read, reread atomic.Int64
+	eachBook(t, func(t *testing.T, i int, file string) {
+		w := opened(t, file)
+		if w == nil {
+			return
+		}
+		r := rand.New(rand.NewSource(seed*1000 + int64(i)))
+		steps := 12
+		if testing.Short() {
+			steps = 4
+		}
+		versions := []*Workbook{w}
+		for n := range steps {
+			cmd := anEdit(r, w)
+			what := fmt.Sprint("step ", n, ": ", cmd)
+			data, err := w.Bytes()
+			if err != nil {
+				t.Fatal(err)
 			}
-			r := rand.New(rand.NewSource(seed*1000 + int64(i)))
-			steps := 12
-			if testing.Short() {
-				steps = 4
+			again, err := Open(w.Name(), append([]byte(nil), data...))
+			if err != nil {
+				t.Fatalf("before %s: %v", what, err)
 			}
-			versions := []*Workbook{w}
-			for n := range steps {
-				cmd := anEdit(r, w)
-				what := fmt.Sprint("step ", n, ": ", cmd)
-				data, err := w.Bytes()
-				if err != nil {
-					t.Fatal(err)
+			a, errA := w.Run(cmd)
+			b, errB := again.Run(cmd)
+			if fmt.Sprint(errA) != fmt.Sprint(errB) {
+				t.Fatalf("%s: held %v, reopened %v", what, errA, errB)
+			}
+			if errA != nil {
+				continue
+			}
+			made.Add(1)
+			if a.Said[0].Text != b.Said[0].Text || a.Said[0].Problems != b.Said[0].Problems {
+				t.Fatalf("%s: held, it says\n%s\nreopened\n%s", what, a.Said[0].Text, b.Said[0].Text)
+			}
+			if err := sameCells(a.After, b.After); err != nil {
+				t.Fatalf("%s: held and reopened, %v", what, err)
+			}
+			x, errX := a.After.Bytes()
+			y, errY := b.After.Bytes()
+			if errX != nil || errY != nil {
+				t.Fatal(errX, errY)
+			}
+			// The full editor numbers new parts in no fixed order: one of a few
+			// more goes has to give the same file.
+			err = xlsxtest.SameParts(x, y)
+			for range 12 {
+				if err == nil {
+					break
 				}
-				again, err := Open(w.Name(), append([]byte(nil), data...))
-				if err != nil {
-					t.Fatalf("before %s: %v", what, err)
+				if c, errC := w.Run(cmd); errC == nil {
+					if x, errC = c.After.Bytes(); errC == nil && xlsxtest.SameParts(x, y) == nil {
+						err = nil
+					}
 				}
-				a, errA := w.Run(cmd)
-				b, errB := again.Run(cmd)
-				if fmt.Sprint(errA) != fmt.Sprint(errB) {
-					t.Fatalf("%s: held %v, reopened %v", what, errA, errB)
-				}
-				if errA != nil {
-					continue
-				}
-				made++
-				if a.Said[0].Text != b.Said[0].Text || a.Said[0].Problems != b.Said[0].Problems {
-					t.Fatalf("%s: held, it says\n%s\nreopened\n%s", what, a.Said[0].Text, b.Said[0].Text)
-				}
-				if err := sameCells(a.After, b.After); err != nil {
+			}
+			if err != nil {
+				t.Fatalf("%s: held and reopened, %v", what, err)
+			}
+			if !reflect.DeepEqual(a.Cells(), b.Cells()) || !reflect.DeepEqual(a.Way, b.Way) {
+				t.Fatalf("%s: held, the changes are\n%v\nreopened\n%v", what, a.Cells(), b.Cells())
+			}
+			led.Add(int64(wayHolds(t, what, a)))
+			as, not := formulasHold(t, what, a)
+			read.Add(int64(as))
+			reread.Add(int64(not))
+			if n%4 == 1 {
+				if err := sameView(a.After, b.After); err != nil {
 					t.Fatalf("%s: held and reopened, %v", what, err)
 				}
-				x, errX := a.After.Bytes()
-				y, errY := b.After.Bytes()
-				if errX != nil || errY != nil {
-					t.Fatal(errX, errY)
-				}
-				// The full editor numbers new parts in no fixed order: one of a few
-				// more goes has to give the same file.
-				err = xlsxtest.SameParts(x, y)
-				for range 12 {
-					if err == nil {
-						break
-					}
-					if c, errC := w.Run(cmd); errC == nil {
-						if x, errC = c.After.Bytes(); errC == nil && xlsxtest.SameParts(x, y) == nil {
-							err = nil
-						}
-					}
-				}
-				if err != nil {
-					t.Fatalf("%s: held and reopened, %v", what, err)
-				}
-				if !reflect.DeepEqual(a.Cells(), b.Cells()) || !reflect.DeepEqual(a.Way, b.Way) {
-					t.Fatalf("%s: held, the changes are\n%v\nreopened\n%v", what, a.Cells(), b.Cells())
-				}
-				led += wayHolds(t, what, a)
-				as, not := formulasHold(t, what, a)
-				read, reread = read+as, reread+not
-				if n%4 == 1 {
-					if err := sameView(a.After, b.After); err != nil {
-						t.Fatalf("%s: held and reopened, %v", what, err)
-					}
-				}
-				if n%4 == 3 {
-					if x, y := a.Report(), b.Report(); x != y {
-						t.Fatalf("%s: held, the report is\n%s\nreopened\n%s", what, x, y)
-					}
-				}
-				w = a.After
-				versions = append(versions, w)
 			}
-			for n, v := range versions {
-				data, err := v.Bytes()
-				if err != nil {
-					t.Fatal(err)
-				}
-				now, err := v.state.Grid()
-				if err != nil {
-					t.Fatal(err)
-				}
-				read, err := xlsx.NewState(append([]byte(nil), data...)).Grid()
-				if err != nil {
-					t.Fatal(err)
-				}
-				for i, sh := range read.Sheets {
-					if a, b := beside(sh), beside(now.Sheets[i]); a != b {
-						t.Fatalf("version %d of %s is not as it was:\n%s\nnow\n%s", n, sh.Name, a, b)
-					}
-				}
-				if err := sameCells(v, opened2(t, v.Name(), data)); err != nil {
-					t.Fatalf("version %d is not as it was: %v", n, err)
-				}
-				if !reflect.DeepEqual(read.Names, now.Names) {
-					t.Fatalf("version %d has other names than it had: %v, not %v", n, now.Names, read.Names)
+			if n%4 == 3 {
+				if x, y := a.Report(), b.Report(); x != y {
+					t.Fatalf("%s: held, the report is\n%s\nreopened\n%s", what, x, y)
 				}
 			}
-		})
-	}
-	t.Logf("%d edits made, %d cells led, %d formulas led and %d not", made, led, read, reread)
-	if !testing.Short() && (made < 200 || led < 5000) {
+			w = a.After
+			versions = append(versions, w)
+		}
+		for n, v := range versions {
+			data, err := v.Bytes()
+			if err != nil {
+				t.Fatal(err)
+			}
+			now, err := v.state.Grid()
+			if err != nil {
+				t.Fatal(err)
+			}
+			read, err := xlsx.NewState(append([]byte(nil), data...)).Grid()
+			if err != nil {
+				t.Fatal(err)
+			}
+			for i, sh := range read.Sheets {
+				if a, b := beside(sh), beside(now.Sheets[i]); a != b {
+					t.Fatalf("version %d of %s is not as it was:\n%s\nnow\n%s", n, sh.Name, a, b)
+				}
+			}
+			if err := sameCells(v, opened2(t, v.Name(), data)); err != nil {
+				t.Fatalf("version %d is not as it was: %v", n, err)
+			}
+			if !reflect.DeepEqual(read.Names, now.Names) {
+				t.Fatalf("version %d has other names than it had: %v, not %v", n, now.Names, read.Names)
+			}
+		}
+	})
+	t.Logf("%d edits made, %d cells led, %d formulas led and %d not", made.Load(), led.Load(), read.Load(), reread.Load())
+	if !testing.Short() && (made.Load() < 200 || led.Load() < 5000) {
 		t.Error("too few to tell")
 	}
 }
