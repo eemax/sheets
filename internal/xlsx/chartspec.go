@@ -331,10 +331,12 @@ func decimalsOf(ss []SeriesSpec) int {
 // writes the months in its own language.
 func dateSpan(days []float64) (unit, format string) {
 	least, last := math.Inf(1), math.NaN()
+	from, to := math.Inf(1), math.Inf(-1)
 	for _, v := range days {
 		if math.IsNaN(v) {
 			continue
 		}
+		from, to = min(from, v), max(to, v)
 		if gap := math.Abs(v - last); gap > 0 {
 			least = min(least, gap)
 		}
@@ -345,6 +347,8 @@ func dateSpan(days []float64) (unit, format string) {
 		return "years", "yyyy"
 	case least >= 28:
 		return "months", "mmm yy"
+	case to-from > 300: // the same day comes round again
+		return "days", "mmm yy"
 	}
 	return "days", "d mmm"
 }

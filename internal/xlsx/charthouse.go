@@ -33,8 +33,9 @@ var (
 	chartNameID = regexp.MustCompile(`^` + regexp.QuoteMeta(recordPrefix) + `chart(\d+)\.focus$`)
 	chartNameEl = regexp.MustCompile(`<((?:\w+:)?)definedName\b[^>]*\bname="(` + regexp.QuoteMeta(recordPrefix) + `chart\d+\.focus)"[^>]*>([^<]*)</(?:\w+:)?definedName>`)
 	anchorExt   = regexp.MustCompile(`<(?:\w+:)?ext\b[^>]*\bcx="(\d+)"[^>]*\bcy="(\d+)"`)
+	namesOpened = regexp.MustCompile(`<(?:\w+:)?definedNames[\s/>]`)
 	namesClosed = regexp.MustCompile(`</(?:\w+:)?definedNames>`)
-	namesEmpty  = regexp.MustCompile(`<(?:\w+:)?definedNames>\s*</(?:\w+:)?definedNames>`)
+	namesEmpty  = regexp.MustCompile(`<(?:\w+:)?definedNames\s*(?:/>|>\s*</(?:\w+:)?definedNames>)`)
 	namesAfter  = regexp.MustCompile(`</((?:\w+:)?)(?:sheets|functionGroups|externalReferences)>`)
 	pointIdx    = regexp.MustCompile(`(<(?:\w+:)?dPt>\s*<(?:\w+:)?idx val=")(\d+)(")`)
 	sheetTag    = regexp.MustCompile(`<(?:\w+:)?sheet\b[^>]*>`)
@@ -1045,6 +1046,8 @@ func nameCharts(data []byte, set map[string]string) ([]byte, error) {
 		fmt.Fprintf(&add, `<%sdefinedName name="%s" localSheetId="%d" hidden="1">%s</%sdefinedName>`, pre, n, at, xmlEscape(f), pre)
 	}
 	if add.Len() > 0 {
+		// openpyxl leaves an empty list; two of them, and Excel does not open the file.
+		out = namesEmpty.ReplaceAll(out, nil)
 		if at := namesClosed.FindIndex(out); at != nil {
 			out = slices.Concat(out[:at[0]], []byte(add.String()), out[at[0]:])
 		} else if all := namesAfter.FindAllIndex(out, -1); all != nil {

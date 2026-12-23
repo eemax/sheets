@@ -1404,26 +1404,34 @@ func FormatNumber(v float64, format string) string {
 
 func esc(s string) string { return string(xmlEscape(s)) }
 
-// dateStep is how many months or years apart the dates written under a line
-// are, where all of them would stand too close; days are left to Excel.
+// dateStep is how far apart the dates written under a line are, where all of
+// them would stand too close: days, weeks, months or years, never a number of
+// days nobody counts in. Left to it, Excel writes daily dates over each other.
 func (d *draw) dateStep() string {
-	if d.spec.TimeUnit == "days" {
-		return ""
+	type step struct {
+		n    float64
+		unit string
+		days float64 // each
 	}
-	wide := textWidth("Mar 26", sizeText, false, d.spec.Face)
+	const month, year = 30.44, 365.25
+	months := []step{{1, "months", month}, {3, "months", month}, {6, "months", month}, {12, "months", month}, {24, "months", month}, {60, "months", month}, {120, "months", month}}
+	steps, wide := months, textWidth("Mar 26", sizeText, false, d.spec.Face)
+	switch d.spec.TimeUnit {
+	case "years":
+		steps = []step{{1, "years", year}, {2, "years", year}, {5, "years", year}, {10, "years", year}, {20, "years", year}, {50, "years", year}}
+	case "days":
+		steps = append([]step{{1, "days", 1}, {2, "days", 1}, {7, "days", 1}, {14, "days", 1}}, months...)
+		wide = textWidth("28 Mar", sizeText, false, d.spec.Face)
+	}
 	first, last := math.Inf(1), math.Inf(-1)
 	for _, v := range d.spec.CategoryData {
 		if isNum(v) {
 			first, last = min(first, v), max(last, v)
 		}
 	}
-	span := (last-first)/30.44 + 1
-	if d.spec.TimeUnit == "years" {
-		span = (last-first)/365.25 + 1
-	}
-	for _, step := range []float64{1, 3, 6, 12, 24, 60, 120} {
-		if (d.w-d.left-d.right)/span*step >= wide+12 {
-			return `<c:majorUnit val="` + numText(step) + `"/><c:majorTimeUnit val="` + d.spec.TimeUnit + `"/>`
+	for _, s := range steps {
+		if (d.w-d.left-d.right)/((last-first)/s.days+1)*s.n >= wide+12 {
+			return `<c:majorUnit val="` + numText(s.n) + `"/><c:majorTimeUnit val="` + s.unit + `"/>`
 		}
 	}
 	return ""

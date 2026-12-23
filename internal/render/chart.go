@@ -1036,6 +1036,16 @@ func (c *canvas) dates(s *slots, a *plotAxis, first, last float64) {
 			}
 		}
 	}
+	if months := a.major * map[string]float64{"months": 1, "years": 12}[a.stepUnit]; unit == "days" && months >= 1 {
+		// The same day of each month, however long the months are.
+		for n := 0; len(s.texts) < 2000; n += int(months) {
+			k := count(serialOf(dayOf(first, d1904).AddDate(0, n, 0), d1904)) - from
+			if k >= s.count {
+				return
+			}
+			s.texts = append(s.texts, slotText{k, at(k)})
+		}
+	}
 	for k := 0.0; k < s.count && len(s.texts) < 2000; k += step {
 		s.texts = append(s.texts, slotText{math.Round(k), at(math.Round(k))})
 	}

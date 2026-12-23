@@ -229,6 +229,12 @@ func (o *opening) refusals(seen map[string]seenPart) []Refusal {
 		}
 		return list
 	})
+	if f := o.file(o.wbPath); f != nil {
+		if b, _ := unprefix(seen[strings.ToLower(f.Name)].data); len(namesOpened.FindAllIndex(b, 2)) > 1 {
+			out = append(out, Refusal{Where: "the workbook's names", kind: "names", part: o.wbPath,
+				Why: "it has two lists of names", Do: "make them one <definedNames> in " + o.wbPath})
+		}
+	}
 	if !o.noChain {
 		out = append(out, o.chain(func(part string) []byte {
 			if f := o.file(part); f != nil {

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -220,5 +221,49 @@ func TestEveryHouseChartIsReadBack(t *testing.T) {
 			}
 			t.Errorf("%s: drawn otherwise once read back:\n%.300s\nand was\n%.300s", what[c.id-1], part[max(i-60, 0):], raw[max(i-60, 0):])
 		}
+	}
+}
+
+// openpyxl writes an empty list of names. A chart's name goes into the
+// workbook's one list: Excel does not open a file with two.
+func TestChartNameWithAnEmptyList(t *testing.T) {
+	data, err := os.ReadFile("testdata/chart_hand_sorted.xlsx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, _, err := openPkg(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wbPart, _, _, _ := p.workbookParts()
+	wb, _ := p.raw(wbPart)
+	list := regexp.MustCompile(`<definedNames>.*</definedNames>`)
+	if !list.Match(wb) {
+		t.Fatal("the workbook has no names")
+	}
+	with := func(names string) []byte {
+		b, err := p.repack(data, map[string][]byte{strings.ToLower(wbPart): list.ReplaceAll(wb, []byte(names))})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	for _, empty := range []string{"", "<definedNames />", "<definedNames/>", "<definedNames></definedNames>"} {
+		out, err := nameCharts(with(empty), map[string]string{focusName(1): "1", focusName(2): "1", focusName(3): "1"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		q, _, _ := openPkg(out)
+		b, _ := q.raw(wbPart)
+		if n := len(namesOpened.FindAll(b, -1)); n != 1 || !strings.Contains(string(b), "_sheets.chart") {
+			t.Errorf("%q: %d lists of names: %s", empty, n, b)
+		}
+		if r, err := Refusals(out); err != nil || len(r) > 0 {
+			t.Errorf("%q: Excel would refuse it: %v %v", empty, r, err)
+		}
+	}
+	two := with(`<definedNames /><definedNames><definedName name="a">1</definedName></definedNames>`)
+	if r, _ := Refusals(two); len(r) != 1 || r[0].kind != "names" {
+		t.Errorf("two lists of names: %v", r)
 	}
 }
