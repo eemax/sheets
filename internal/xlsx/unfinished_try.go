@@ -15,9 +15,9 @@ import (
 // A formula is tried with the new lines in it before a command says to write
 // it so: one that would show an error then is said with no command.
 
-// triedCells is how many cells a formula may read to be worked out; one that
-// reads more is judged by the ranges it pairs and what the new lines hold.
-const triedCells = 20000
+// triedCells is how many cells the formulas worked out may read between them;
+// beyond it, one is judged by the ranges it pairs and what the new lines hold.
+const triedCells = 40000
 
 // breaks says why a formula would show an error with the new lines in it, ""
 // when it would not.
@@ -53,7 +53,8 @@ func (f *finisher) breaks(r reader) string {
 			}
 		}
 	}
-	if cells > triedCells {
+	if f.tried += 2 * cells; f.tried > triedCells {
+		f.tried -= 2 * cells
 		return ""
 	}
 	eng := engine.New(linesEngine{f: f})
@@ -146,13 +147,10 @@ func (l linesEngine) reads(fe Feature) string {
 	return strings.TrimPrefix(fe.What, "=")
 }
 
-// typedSo is a formula as it is to be typed to go on being what it is: a plain
-// one that takes one value of several has the @ Excel shows (without it, it
-// would spill).
-func (f *finisher) typedSo(s *sheetLines, row, col int, text string) string {
-	if s.isArray(row, col) {
-		return formula.ShowAt(text)
-	}
+// typedPlain is a plain formula as it is to be typed to go on being one: where
+// it takes one value of several it has the @ Excel shows (without it, it would
+// spill).
+func (f *finisher) typedPlain(s *sheetLines, text string) string {
 	return engine.WithAt(text, func(name string) (string, bool) { return linesEngine{f: f}.Name(name, s.name) })
 }
 
@@ -161,13 +159,12 @@ func (f *finisher) typedSo(s *sheetLines, row, col int, text string) string {
 type grownName struct {
 	name, sheet, to, what string
 	cmd                   []string
-	cells                 int    // that it is to read
+	was, now              grid.Range
 	holds                 string // an error the new lines hold
 }
 
-// triedNames is how many formulas that use the names are worked out, reading
-// so many cells between them.
-const triedNames, triedReads = 400, 20 * triedCells
+// triedNames is how many formulas that use the names are looked at.
+const triedNames = 400
 
 // sayNames names those that miss lines. A name is used by formulas elsewhere:
 // one that would show an error with the name taken on is said, with no
@@ -235,29 +232,57 @@ func (f *finisher) sayNames(names []grownName) {
 	for i := range with {
 		with[i] = i
 	}
-	var tried []use
-	cells := 0
-	for _, u := range uses {
-		for i := range u.of {
-			cells += names[i].cells
+	join := func(u use) {
+		first := -1
+		for k := range names {
+			switch {
+			case !u.of[k]:
+			case first < 0:
+				first = with[k]
+			default:
+				for j, old := 0, with[k]; j < len(with); j++ {
+					if with[j] == old {
+						with[j] = first
+					}
+				}
+			}
 		}
-		if cells > triedReads {
-			break
+	}
+	whys := make([]string, len(names)) // what the trial of one is not needed for
+	var tried []use
+	for _, u := range uses {
+		at := grid.FormatRef(u.sheet, grid.Range{R1: u.row, C1: u.col, R2: u.row, C2: u.col})
+		cells := 0
+		for i := range u.of {
+			cells += names[i].now.Rows() * names[i].now.Cols()
+		}
+		for _, r := range formula.Refs(u.text) {
+			cells += r.Range.Rows() * min(r.Range.Cols(), 256)
+		}
+		if n := cells * (2 + len(u.of)); f.tried+n > triedCells {
+			join(u) // they may be paired
+			for i := range u.of {
+				if names[i].holds != "" {
+					whys[i] = fmt.Sprintf("; they hold %s, and %s uses it", names[i].holds, at)
+				}
+				for _, r := range formula.Refs(u.text) {
+					if was := names[i].was; max(was.Rows(), was.Cols()) > 1 && r.Range.Rows() == was.Rows() && r.Range.Cols() == was.Cols() {
+						whys[i] = fmt.Sprintf("; %s uses it with %s, as long as it is", at, r.Range)
+					}
+				}
+			}
+			continue
+		} else {
+			f.tried += n
 		}
 		if shows(u, func(int) bool { return false }) != "" {
 			continue
 		}
 		tried = append(tried, u)
 		for i := range names {
-			if !u.of[i] || len(u.of) == 1 || shows(u, func(k int) bool { return k == i }) == "" {
-				continue
-			}
-			for k := range u.of {
-				for j, old := 0, with[k]; j < len(with); j++ {
-					if with[j] == old {
-						with[j] = with[i]
-					}
-				}
+			if u.of[i] && len(u.of) > 1 && shows(u, func(k int) bool { return k == i }) != "" {
+				join(u)
+				break
 			}
 		}
 	}
@@ -267,6 +292,11 @@ func (f *finisher) sayNames(names []grownName) {
 		}
 		g := with[i]
 		u, why := Unfinished{}, ""
+		for k := range names {
+			if with[k] == g && whys[k] != "" {
+				why = whys[k]
+			}
+		}
 		for _, t := range tried {
 			if y := shows(t, func(k int) bool { return with[k] == g }); y != "" {
 				why = fmt.Sprintf("; with them %s, which uses it, would show %s", grid.FormatRef(t.sheet, grid.Range{R1: t.row, C1: t.col, R2: t.row, C2: t.col}), y)
@@ -277,9 +307,7 @@ func (f *finisher) sayNames(names []grownName) {
 			if with[k] != g {
 				continue
 			}
-			if with[k] = -1; why == "" && cells > triedReads && n.holds != "" {
-				why = ", and they hold " + n.holds
-			}
+			with[k] = -1
 			if why != "" {
 				f.Check = append(f.Check, n.what+why)
 				continue

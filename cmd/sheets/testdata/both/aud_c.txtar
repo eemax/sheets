@@ -1,0 +1,77 @@
+# What the audit of the lines to finish left as small.
+
+# A limit in a cell is the one of the cell named, not of the rule's first.
+stdin limits
+exec sheets write c1.xlsx A!A1
+exec sheets validate c1.xlsx A!B2:B6 whole '<= =C2'
+exec sheets set c1.xlsx A!B5 7
+stdout '^to check: A!B5 \(7\) is not what its check takes \(whole <= C5\)'
+
+# A rule cut in two by a move to another sheet is on both: not lost.
+stdin limits
+exec sheets write c2.xlsx A!A1
+exec sheets sheet add c2.xlsx B
+exec sheets cond c2.xlsx A!A2:C6 '=$B2>$C2' fill=yellow
+exec sheets move c2.xlsx A!A2:C3 B!A2
+stdout ' 0 features lost'
+! stdout '^lost'
+
+# A cell with no rule, copied over some with one, takes it away.
+exec sheets copy c2.xlsx A!E9 A!A5
+part c2.xlsx xl/worksheets/sheet1.xml
+stdout 'sqref="A4:C4"'
+! stdout 'sqref="[^"]*A(5|4:[A-C][56])'
+
+# Formats copied from inside a rule's cells to rows below it make it longer,
+# once.
+stdin limits
+exec sheets write c4.xlsx A!A1
+exec sheets cond c4.xlsx A!A2:C4 '=$B2>$C2' fill=yellow
+exec sheets copy c4.xlsx A!A4:C4 A!A5:C7 --format
+part c4.xlsx xl/worksheets/sheet1.xml
+stdout 'sqref="A2:C7"'
+! stdout '<cfRule.*<cfRule'
+
+# Sheets named with an apostrophe, like a flag, and in quotes.
+stdin limits
+exec sheets write q0.xlsx '''It''''s 2026''!A1'
+exec sheets view q0.xlsx 'It''s 2026' --filter A1:C6
+exec sheets name q0.xlsx '''It''''s 2026''!C2:C6' Limits --sheet 'It''s 2026'
+exec sheets chart add q0.xlsx '''It''''s 2026''!A1:C6' --at E2
+stdin more
+exec sheets write q0.xlsx '''It''''s 2026''!A7'
+stdout '^to finish: .*sheets view '
+stdout '^to finish: .*sheets chart set '
+finish
+
+stdin limits
+exec sheets write q1.xlsx '''-n''!A1'
+exec sheets view q1.xlsx '''-n''' --filter A1:C6
+exec sheets name q1.xlsx '''-n''!C2:C6' Limits --sheet '-n'
+exec sheets chart add q1.xlsx '''-n''!A1:C6' --at E2
+stdin more
+exec sheets write q1.xlsx '''-n''!A7'
+stdout '^to finish: .*sheets view '
+stdout '^to finish: .*sheets chart set '
+finish
+
+stdin limits
+exec sheets write q2.xlsx '''"Q"''!A1'
+exec sheets view q2.xlsx '"Q"' --filter A1:C6
+exec sheets name q2.xlsx '''"Q"''!C2:C6' Limits --sheet '"Q"'
+exec sheets chart add q2.xlsx '''"Q"''!A1:C6' --at E2
+stdin more
+exec sheets write q2.xlsx '''"Q"''!A7'
+stdout '^to finish: .*sheets view '
+stdout '^to finish: .*sheets chart set '
+finish
+
+-- limits --
+Item	Qty	Limit
+a	1	10
+b	2	10
+c	3	10
+d	4	6
+e	5	10
+-- more --
+f	6	12

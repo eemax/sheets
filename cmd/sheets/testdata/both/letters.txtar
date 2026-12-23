@@ -1,0 +1,117 @@
+# Names in letters beyond A to Z, as Excel takes them unquoted: a sheet, a table
+# and a defined name follow every edit, compute, and are named by what is to finish.
+
+stdin head
+exec sheets write n0.xlsx Έσοδα!A1
+exec sheets sheet add n0.xlsx Sum
+exec sheets name n0.xlsx Έσοδα!B2:B4 Ποσό_1
+exec sheets set n0.xlsx Sum!A1 =SUM(Έσοδα!B2:B4) Sum!A2 =SUM(Ποσό_1) Sum!A3 =Έσοδα!C4+1
+stdin row
+exec sheets write n0.xlsx Έσοδα!A5
+stdout '=SUM\(Έσοδα!B2:B5\)'
+finish
+exec sheets rows insert n0.xlsx Έσοδα!3
+exec sheets move n0.xlsx Έσοδα!A6:C6 Έσοδα!E6
+exec sheets cols insert n0.xlsx Έσοδα!B
+exec sheets sheet rename n0.xlsx Έσοδα Έσοδα2
+exec sheets read n0.xlsx Sum --formulas
+stdout '=SUM\(Έσοδα2!C2:C6\)'
+stdout '=SUM\(Ποσό_1\)'
+stdout '=Έσοδα2!D5\+1'
+exec sheets read n0.xlsx Sum
+stdout '^1\t6$'
+exec sheets table add n0.xlsx Έσοδα2!A1:D5 --name Ποσό
+exec sheets set n0.xlsx Sum!A4 =SUM(Ποσό[Qty])
+exec sheets rows delete n0.xlsx Έσοδα2!3
+exec sheets read n0.xlsx Sum!A4 --formulas
+stdout '=SUM\(Ποσό\[Qty\]\)'
+exec sheets read n0.xlsx Sum!A4
+stdout '6'
+
+stdin head
+exec sheets write n1.xlsx Продажи!A1
+exec sheets sheet add n1.xlsx Sum
+exec sheets name n1.xlsx Продажи!B2:B4 Сумма_1
+exec sheets set n1.xlsx Sum!A1 =SUM(Продажи!B2:B4) Sum!A2 =SUM(Сумма_1) Sum!A3 =Продажи!C4+1
+stdin row
+exec sheets write n1.xlsx Продажи!A5
+stdout '=SUM\(Продажи!B2:B5\)'
+finish
+exec sheets rows insert n1.xlsx Продажи!3
+exec sheets move n1.xlsx Продажи!A6:C6 Продажи!E6
+exec sheets cols insert n1.xlsx Продажи!B
+exec sheets sheet rename n1.xlsx Продажи Продажи2
+exec sheets read n1.xlsx Sum --formulas
+stdout '=SUM\(Продажи2!C2:C6\)'
+stdout '=SUM\(Сумма_1\)'
+stdout '=Продажи2!D5\+1'
+exec sheets read n1.xlsx Sum
+stdout '^1\t6$'
+exec sheets table add n1.xlsx Продажи2!A1:D5 --name Сумма
+exec sheets set n1.xlsx Sum!A4 =SUM(Сумма[Qty])
+exec sheets rows delete n1.xlsx Продажи2!3
+exec sheets read n1.xlsx Sum!A4 --formulas
+stdout '=SUM\(Сумма\[Qty\]\)'
+exec sheets read n1.xlsx Sum!A4
+stdout '6'
+
+stdin head
+exec sheets write n2.xlsx 売上!A1
+exec sheets sheet add n2.xlsx Sum
+exec sheets name n2.xlsx 売上!B2:B4 金額_1
+exec sheets set n2.xlsx Sum!A1 =SUM(売上!B2:B4) Sum!A2 =SUM(金額_1) Sum!A3 =売上!C4+1
+stdin row
+exec sheets write n2.xlsx 売上!A5
+stdout '=SUM\(売上!B2:B5\)'
+finish
+exec sheets rows insert n2.xlsx 売上!3
+exec sheets move n2.xlsx 売上!A6:C6 売上!E6
+exec sheets cols insert n2.xlsx 売上!B
+exec sheets sheet rename n2.xlsx 売上 売上2
+exec sheets read n2.xlsx Sum --formulas
+stdout '=SUM\(売上2!C2:C6\)'
+stdout '=SUM\(金額_1\)'
+stdout '=売上2!D5\+1'
+exec sheets read n2.xlsx Sum
+stdout '^1\t6$'
+exec sheets table add n2.xlsx 売上2!A1:D5 --name 金額
+exec sheets set n2.xlsx Sum!A4 =SUM(金額[Qty])
+exec sheets rows delete n2.xlsx 売上2!3
+exec sheets read n2.xlsx Sum!A4 --formulas
+stdout '=SUM\(金額\[Qty\]\)'
+exec sheets read n2.xlsx Sum!A4
+stdout '6'
+
+stdin head
+exec sheets write n3.xlsx Åtgärder!A1
+exec sheets sheet add n3.xlsx Sum
+exec sheets name n3.xlsx Åtgärder!B2:B4 Belopp_1
+exec sheets set n3.xlsx Sum!A1 =SUM(Åtgärder!B2:B4) Sum!A2 =SUM(Belopp_1) Sum!A3 =Åtgärder!C4+1
+stdin row
+exec sheets write n3.xlsx Åtgärder!A5
+stdout '=SUM\(Åtgärder!B2:B5\)'
+finish
+exec sheets rows insert n3.xlsx Åtgärder!3
+exec sheets move n3.xlsx Åtgärder!A6:C6 Åtgärder!E6
+exec sheets cols insert n3.xlsx Åtgärder!B
+exec sheets sheet rename n3.xlsx Åtgärder Åtgärder2
+exec sheets read n3.xlsx Sum --formulas
+stdout '=SUM\(Åtgärder2!C2:C6\)'
+stdout '=SUM\(Belopp_1\)'
+stdout '=Åtgärder2!D5\+1'
+exec sheets read n3.xlsx Sum
+stdout '^1\t6$'
+exec sheets table add n3.xlsx Åtgärder2!A1:D5 --name Belopp
+exec sheets set n3.xlsx Sum!A4 =SUM(Belopp[Qty])
+exec sheets rows delete n3.xlsx Åtgärder2!3
+exec sheets read n3.xlsx Sum!A4 --formulas
+stdout '=SUM\(Belopp\[Qty\]\)'
+exec sheets read n3.xlsx Sum!A4
+stdout '6'
+-- head --
+Item	Qty	Sum
+a	1	=B2*2
+b	2	=B3*2
+c	3	=B4*2
+-- row --
+d	4	=B5*2

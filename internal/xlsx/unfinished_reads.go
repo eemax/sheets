@@ -114,7 +114,7 @@ func (f *finisher) formulas(blocks []addedBlock) {
 		if s == nil {
 			continue
 		}
-		s.eachFormula(at, func(row, col int, was, block string) {
+		s.eachFormula(at, func(row, col int, was, block string, array bool) {
 			// One may read several blocks that grew, or one that grew both ways.
 			r, group := reader{sheet: s.name, row: row, col: col, now: was, block: block}, ""
 			for i, g := range gs {
@@ -128,7 +128,10 @@ func (f *finisher) formulas(blocks []addedBlock) {
 				return
 			}
 			r.key, _ = formula.Pattern(r.now, row, col)
-			r.now = f.typedSo(s, row, col, formula.FromFile(r.now))
+			r.now = formula.ShowAt(formula.FromFile(r.now))
+			if !array {
+				r.now = f.typedPlain(s, r.now)
+			}
 			k, ok := groups[group]
 			if !ok {
 				k = len(found)
@@ -432,7 +435,7 @@ func (f *finisher) reads(blocks []addedBlock) {
 			f.Check = append(f.Check, what+", which is written without $: what it reads hangs on the cell that uses it")
 			continue
 		}
-		grown = append(grown, grownName{fe.Where, fe.Sheet, "=" + ChartRef(sheet, now), what, cmd, now.Rows() * now.Cols(), newError(f.now.sheet(sheet), r, now)})
+		grown = append(grown, grownName{fe.Where, fe.Sheet, "=" + ChartRef(sheet, now), what, cmd, r, now, newError(f.now.sheet(sheet), r, now)})
 	}
 	f.sayNames(grown)
 	for _, name := range f.now.names() {
@@ -486,7 +489,7 @@ func (f *finisher) reads(blocks []addedBlock) {
 			f.Check = append(f.Check, what+", which hides rows: filter again in Excel")
 			continue
 		}
-		f.Left = append(f.Left, Unfinished{What: what, Commands: [][]string{{"view", "", fe.Sheet, "--filter", now.String()}}})
+		f.Left = append(f.Left, Unfinished{What: what, Commands: [][]string{{"view", "", bareSheet(fe.Sheet), "--filter", now.String()}}})
 	}
 	for _, fe := range f.fs {
 		if fe.Kind != FeatureChart {
@@ -503,8 +506,8 @@ func (f *finisher) reads(blocks []addedBlock) {
 				continue
 			}
 			now, more := meets(sheet, r, false)
-			if ref := grid.FormatRef(sheet, now); strings.Contains(ref, ",") {
-				values = append(values, `"`+ref+`"`) // the flag takes several, by commas
+			if ref := grid.FormatRef(sheet, now); strings.ContainsAny(ref, `,"`) {
+				values = append(values, `"`+strings.ReplaceAll(ref, `"`, `""`)+`"`) // the flag takes several, by commas
 			} else {
 				values = append(values, ref)
 			}
@@ -562,4 +565,13 @@ func (f *finisher) reads(blocks []addedBlock) {
 		}
 		f.Left = append(f.Left, Unfinished{What: what, Commands: [][]string{cmd}})
 	}
+}
+
+// bareSheet is a sheet's name as a word of its own: quoted where it would be
+// taken for a flag.
+func bareSheet(name string) string {
+	if strings.HasPrefix(name, "-") {
+		return grid.QuoteSheet(name)
+	}
+	return name
 }

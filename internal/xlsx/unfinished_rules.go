@@ -200,7 +200,7 @@ func (f *finisher) fixedDates() {
 		f.moved[strings.ToLower(name)], f.movedOf[strings.ToLower(name)] = shift, of
 		f.Left = append(f.Left, Unfinished{
 			What:     fmt.Sprintf("%s has the dates of the sheet it was copied from in its rules (%s: %s%s); for %s", grid.QuoteSheet(name), l.where, periodName(a, b), more, periodName(addMonths(a, shift), addMonths(b, shift))),
-			Commands: [][]string{{"sheet", "redate", "", name, "--months", strconv.Itoa(shift)}},
+			Commands: [][]string{{"sheet", "redate", "", bareSheet(name), "--months", strconv.Itoa(shift)}},
 		})
 	}
 }
@@ -486,6 +486,17 @@ func (f *finisher) taker(s *sheetLines, r lineRule, first grid.Range) func(row, 
 
 func (f *finisher) sayRefused(s *sheetLines, r lineRule, cells []AddedCell, vals []lineCell) {
 	day := s.book.epoch
+	// A limit in a cell is written for the first cell of the rule's.
+	if on := sqrefRanges(r.where); len(on) > 0 && len(cells) > 0 {
+		row, col := on[0].R1, on[0].C1
+		for _, x := range on {
+			row, col = min(row, x.R1), min(col, x.C1)
+		}
+		r.formulas = slices.Clone(r.formulas)
+		for i, x := range r.formulas {
+			r.formulas[i] = formula.Shift(x, cells[0].Row-row, cells[0].Col-col)
+		}
+	}
 	// On a sheet copied just now, what its checks take once their dates are
 	// moved, which is said with the sheet, is right.
 	if n := f.moved[strings.ToLower(s.name)]; n != 0 && r.typ == "date" && r.op == "between" && len(r.formulas) > 1 {

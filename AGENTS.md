@@ -71,6 +71,14 @@ and CSV files without Excel. Module `github.com/eemax/sheets`.
   works as it stands: after a change, `scripts/count-lines.py OLD NEW FOLDER`
   counts them over real workbooks and runs their commands. In a test script,
   `finish` runs them and `! finish` wants none.
+  A command changes only what its line says, so make it narrow: `copy --look`,
+  `--rules` or `--borders`, never `--format`; `validate --source`, never a new
+  rule. Where none is safe, say it with `to check:` and no command.
+  `TestFinishSafe` (`internal/cli`) runs every one over all test workbooks and
+  compares the rest of the file; a new kind of line needs an edit there that
+  gives it.
+- **Names take any letter** (`Översikt`, `Продажи`, `売上`). A regexp that reads
+  names or references uses `formula.NameChars`, never `\w` or `A-Za-z`.
 - **Excel's own answers** are recorded, and tests hold the engine
   (`internal/engine/testdata/excel`) and both editors
   (`internal/cli/testdata/excel-edits`) to them. Never edit an answer; a

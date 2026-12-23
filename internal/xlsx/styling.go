@@ -520,6 +520,21 @@ func setVisible(f *excelize.File, sheet string, r grid.Range, visible bool) erro
 	return nil
 }
 
+// autoFilterOn is excelize's AutoFilter, with the name it defines written as
+// Excel reads it: excelize leaves an apostrophe in a sheet's name single.
+func autoFilterOn(f *excelize.File, sheet, at string) error {
+	if err := f.AutoFilter(sheet, at, nil); err != nil || !strings.Contains(sheet, "'") || f.WorkBook.DefinedNames == nil {
+		return err
+	}
+	names := f.WorkBook.DefinedNames.DefinedName
+	for i, n := range names {
+		if rest, ok := strings.CutPrefix(n.Data, "'"+sheet+"'!"); ok && n.Name == "_xlnm._FilterDatabase" {
+			names[i].Data = grid.QuoteSheet(sheet) + "!" + rest
+		}
+	}
+	return nil
+}
+
 // filter puts filter buttons on a range's first row, or removes the
 // sheet's filter when r is nil.
 func (e *Editor) filter(sheet string, at *grid.Range) error {
@@ -544,7 +559,7 @@ func (e *Editor) filter(sheet string, at *grid.Range) error {
 	if err != nil {
 		return err
 	}
-	if err := f.AutoFilter(sheet, r.String(), nil); err != nil {
+	if err := autoFilterOn(f, sheet, r.String()); err != nil {
 		return err
 	}
 	return f.SetSheetProps(sheet, &props)

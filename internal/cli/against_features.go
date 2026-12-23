@@ -2,6 +2,7 @@ package cli
 
 import (
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -581,10 +582,58 @@ func compareFeaturesAcross(before, after []xlsx.Feature, renamed, tables map[str
 			}
 		}
 	}
+	// still tells whether each cell a rule was on has it yet, where the cells
+	// are now: cells cut out of its range to another sheet took it along.
+	looked := 0
+	still := func(f xlsx.Feature, home string) bool {
+		rs, first := topLeft(f.Where)
+		if looked += cellsOf(rs); len(rs) == 0 || looked > stillCells {
+			return false
+		}
+		n := 0
+		for _, r := range rs {
+			for row := r.R1; row <= r.R2; row++ {
+				for col := r.C1; col <= r.C2; col++ {
+					at, on := shift(home, grid.CellName(row, col)), strings.ToLower(home)
+					if at == "" || strings.Contains(at, "#REF!") {
+						continue
+					}
+					if k := strings.LastIndex(at, "!"); k >= 0 {
+						on, at = strings.ToLower(strings.ReplaceAll(strings.Trim(at[:k], "'"), "''", "'")), at[k+1:]
+					}
+					r2, c2, ok := grid.ParseCell(at)
+					if !ok {
+						return false
+					}
+					want := scanRule(f.Rule, true, func(ref string) string {
+						s := shift(home, offsetRef(ref, row-first.R1, col-first.C1))
+						return cellKey(s, home) + dollars(ref)
+					}, strings.ToLower)
+					if !slices.ContainsFunc(after, func(g xlsx.Feature) bool {
+						if g.Kind != f.Kind || g.Type != f.Type || strings.ToLower(g.Sheet) != on || ruleKey(g.Rule) != ruleKey(f.Rule) {
+							return false
+						}
+						gs, tl := topLeft(g.Where)
+						return slices.ContainsFunc(gs, func(x grid.Range) bool { return x.Contains(r2, c2) }) &&
+							want == scanRule(g.Rule, true, func(ref string) string {
+								return cellKey(offsetRef(ref, r2-tl.R1, c2-tl.C1), g.Sheet) + dollars(ref)
+							}, strings.ToLower)
+					}) {
+						return false
+					}
+					n++
+				}
+			}
+		}
+		return n > 0
+	}
 	var out []lostFeature
 	for i, f := range before {
 		now, gone := broken[i]
 		if kept[i] && !gone {
+			continue
+		}
+		if home, ok := nowOf(f); ok && !gone && ruled(f) && still(f, home) {
 			continue
 		}
 		if home, ok := nowOf(f); !gone && f.WithCells() {
@@ -616,6 +665,22 @@ func compareFeaturesAcross(before, after []xlsx.Feature, renamed, tables map[str
 		out = []lostFeature{}
 	}
 	return out, changed
+}
+
+// stillCells is how many cells of rules are looked at one by one.
+const stillCells = 2000
+
+// topLeft gives the ranges a rule is on, and the cell its formulas are written
+// for.
+func topLeft(where string) (rs []grid.Range, first grid.Range) {
+	rs = rangesIn(where)
+	for i, r := range rs {
+		if i == 0 {
+			first = r
+		}
+		first.R1, first.C1 = min(first.R1, r.R1), min(first.C1, r.C1)
+	}
+	return rs, first
 }
 
 // tableGrowth knows the Excel tables of both versions: what covers a table's

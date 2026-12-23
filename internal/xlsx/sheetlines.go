@@ -62,34 +62,20 @@ func (s *sheetLines) formulaAt(row, col int) string {
 
 // eachFormula gives the formulas of a sheet with a range that ends on a line
 // ends takes (a row, or with cols a column), each written out for its cell.
-// block is what an array formula entered over several cells covers.
-func (s *sheetLines) eachFormula(ends func(line int, cols bool) bool, fn func(row, col int, f, block string)) {
+// block is what an array formula entered over several cells covers; array says
+// it is kept as an array's, a dynamic one too.
+func (s *sheetLines) eachFormula(ends func(line int, cols bool) bool, fn func(row, col int, f, block string, array bool)) {
 	s.walk(func(body []byte) bool { return rangeEnds(body, ends) }, ends, fn)
 }
 
 // eachUse gives the formulas whose text has takes, written out for their cells.
 func (s *sheetLines) eachUse(has func(text []byte) bool, fn func(row, col int, f string)) {
-	s.walk(has, nil, func(row, col int, f, _ string) { fn(row, col, f) })
-}
-
-// isArray tells whether a cell's formula is kept as an array's, a dynamic
-// one's too.
-func (s *sheetLines) isArray(row, col int) bool {
-	at := bytes.Index(s.b, []byte(` r="`+grid.CellName(row, col)+`"`))
-	if at < 0 {
-		return false
-	}
-	b := s.b[at:min(len(s.b), at+400)]
-	if i := bytes.Index(b, []byte("</c>")); i >= 0 {
-		b = b[:i]
-	}
-	i := bytes.Index(b, []byte("<f"))
-	return i >= 0 && tagText(b[i:i+bytes.IndexByte(append(b[i:len(b):len(b)], '>'), '>')], " t") == "array"
+	s.walk(has, nil, func(row, col int, f, _ string, _ bool) { fn(row, col, f) })
 }
 
 // walk gives the formulas whose text wants takes. With ends, one shared goes
 // by where its ranges end in each cell.
-func (s *sheetLines) walk(wants func(body []byte) bool, ends func(line int, cols bool) bool, fn func(row, col int, f, block string)) {
+func (s *sheetLines) walk(wants func(body []byte) bool, ends func(line int, cols bool) bool, fn func(row, col int, f, block string, array bool)) {
 	type end struct {
 		row, col   int
 		rows, cols bool // they move with the cell
@@ -147,7 +133,7 @@ func (s *sheetLines) walk(wants func(body []byte) bool, ends func(line int, cols
 				continue
 			}
 			if m.wanted {
-				fn(row, col, formula.Shift(m.f, row-m.row, col-m.col), "")
+				fn(row, col, formula.Shift(m.f, row-m.row, col-m.col), "", false)
 			}
 			for _, e := range m.ends {
 				if ends == nil {
@@ -160,7 +146,7 @@ func (s *sheetLines) walk(wants func(body []byte) bool, ends func(line int, cols
 					e.col += col - m.col
 				}
 				if ends(e.row, false) || ends(e.col, true) {
-					fn(row, col, formula.Shift(m.f, row-m.row, col-m.col), "")
+					fn(row, col, formula.Shift(m.f, row-m.row, col-m.col), "", false)
 					break
 				}
 			}
@@ -181,7 +167,7 @@ func (s *sheetLines) walk(wants func(body []byte) bool, ends func(line int, cols
 			continue
 		}
 		if row, col, ok := here(); ok {
-			fn(row, col, html.UnescapeString(string(body)), block)
+			fn(row, col, html.UnescapeString(string(body)), block, tagText(tag, " t") == "array")
 		}
 	}
 }

@@ -531,7 +531,7 @@ func (fm *formatter) sheet(s *grid.Sheet) (FormattedSheet, error) {
 			return out, err
 		}
 		if !chosen {
-			if err := f.AutoFilter(name, ref.String(), nil); err != nil {
+			if err := autoFilterOn(f, name, ref.String()); err != nil {
 				return out, err
 			}
 		}
@@ -621,7 +621,7 @@ func (fm *formatter) replay(sheet string, used grid.Range) (int, error) {
 				delete(fm.patches.noFilter, sheet)
 				var props excelize.SheetPropsOptions
 				if props, err = f.GetSheetProps(sheet); err == nil {
-					if err = f.AutoFilter(sheet, rec.Range().String(), nil); err == nil {
+					if err = autoFilterOn(f, sheet, rec.Range().String()); err == nil {
 						err = f.SetSheetProps(sheet, &props)
 					}
 				}

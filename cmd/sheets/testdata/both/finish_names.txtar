@@ -1,0 +1,54 @@
+# Names one formula pairs grow together: one alone would make it an error.
+stdin list
+exec sheets write p.xlsx S!A1
+exec sheets name p.xlsx S!B2:B4 Units
+exec sheets name p.xlsx S!C2:C4 Price
+exec sheets sheet add p.xlsx Sum
+exec sheets set p.xlsx Sum!A1 =SUMPRODUCT(Units,Price) Sum!A2 =SUM(Units)
+stdin row
+exec sheets write p.xlsx S!A5
+stdout -count=1 '^to finish: .*sheets name .* && sheets name '
+finish
+exec sheets read p.xlsx Sum
+stdout '^1\t100$'
+
+# Paired with cells that stay, a name is said and has no command.
+stdin list
+exec sheets write q.xlsx S!A1
+exec sheets name q.xlsx S!B2:B4 Units
+exec sheets set q.xlsx S!H1 '=SUMPRODUCT(Units,{1;2;3})'
+stdin row
+exec sheets write q.xlsx S!A5
+stdout '^to check: .*the name Units.*S!H1, which uses it, would show #VALUE!'
+! finish
+
+# So is one whose new line holds an error.
+stdin list
+exec sheets write e.xlsx S!A1
+exec sheets name e.xlsx S!B2:B4 Units
+exec sheets set e.xlsx S!H1 =SUM(Units)
+stdin bad
+exec sheets write e.xlsx S!A5
+stdout '^to check: .*the name Units.*S!H1, which uses it, would show #DIV/0!'
+! finish
+
+# A formula of older Excel that takes one value of a range goes on so.
+fixture against_legacy.xlsx
+exec sheets rows insert against_legacy.xlsx Data!4
+stdin legacy
+exec sheets write against_legacy.xlsx Data!A4
+stdout '=@Data!C2:C4\*2'
+finish
+exec sheets read against_legacy.xlsx Model
+! stdout '^3\t'
+-- list --
+Item	Qty	Each
+a	1	10
+b	2	10
+c	3	10
+-- row --
+d	4	10
+-- bad --
+d	=1/0	10
+-- legacy --
+z	5	6

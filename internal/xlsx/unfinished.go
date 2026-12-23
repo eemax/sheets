@@ -90,6 +90,7 @@ type finisher struct {
 	cells   map[string]map[[2]int]bool // written, by lower-cased sheet
 	fresh   map[string]bool            // the sheets there were not, lower-cased
 	moved   map[string]int             // months the dates in the rules of those are to move
+	tried   int                        // cells read to work formulas out
 	movedOf map[string]period          // and which dates
 }
 

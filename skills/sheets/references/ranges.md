@@ -3,17 +3,16 @@
     sheets sort book.xlsx Sales Revenue:desc         # a table's data rows, by header names
     sheets sort book.xlsx Sales Region Units:desc    # several keys
     sheets copy book.xlsx Sales!E2 Sales!E3:E200     # fill a formula down
-    sheets copy book.xlsx Model!B2:B20 Model!H2 --values   # or --format (rules too), --borders
+    sheets copy book.xlsx Model!B2:B20 Model!H2 --values   # or --look, --rules, --format (both), --borders
     sheets move book.xlsx Sales!H1:J20 Sales!A30     # cut and paste
     sheets clear book.xlsx Sales!A2:D100             # contents; --format, --notes, --links, --all
     sheets replace book.xlsx 'Acme Inc.' 'Acme Corp' # every sheet, or give a target
     sheets replace book.xlsx 'N/A' '' Sales --exact  # empties those cells
 
-- These behave as in Excel. `copy` shifts relative references (A2 becomes
-  A12 ten rows down), and one naming a table keeps naming it (`[@Units]` off the
-  table's rows is `#VALUE!`). A whole Excel table copied is a table of its own; `--values` pastes results: a cell without a number
+- These behave as in Excel. `copy` shifts relative references, and
+  one naming a table keeps it (`[@Units]` off the table's rows is `#VALUE!`). A whole Excel table copied is a table of its own; `--values` pastes results: a cell without a number
   format takes the source's (a date stays a date), one with a format keeps
-  it, as with Paste Values.
+  it.
   `move` keeps moved formulas reading the same cells, and formulas, names
   and charts anywhere follow the moved cells; references to the cells it
   pastes over become #REF! and are listed.

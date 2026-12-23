@@ -203,6 +203,19 @@ from here when there is time; the reasons still apply unless noted.
   of them). SpreadsheetBench Verified (400 tasks, graded by recomputing
   the outputs in LibreOffice) is the harder test.
 
+## Left of what an edit leaves to finish
+
+- **A name and a range one formula pairs** (`=SUMPRODUCT(Units,B2:B9)`), both
+  outgrown: each is said with `to check:`, for either alone would give an error.
+  One command doing both needs `sheets do` in the line.
+- **Large lists.** Formulas are worked out with the new lines in them up to
+  40,000 cells an edit. Beyond that they are judged by the lengths of the ranges
+  they pair and by errors in the new lines alone.
+- **`chart set --y`** gives a series another range and takes its categories
+  along, but not a bubble chart's sizes or custom error bars.
+- **A chart grouped with other drawings** has no command: sheets does not take
+  groups apart.
+
 ## Waiting on the user
 
 - Opening the `excel-check/` workbooks in real Excel (built by
