@@ -104,7 +104,7 @@ from here when there is time; the reasons still apply unless noted.
   They are shaped so a config file (TOML) could override them per project.
 
 - **Making pivot tables.** One that is there is kept and follows edits; sheets makes none.
-  A summary by formulas (SUMIFS, and GROUPBY once it is computed) covers what was asked for
+  A summary by formulas (SUMIFS, GROUPBY, PIVOTBY) covers what was asked for
   so far.
 
 ## Smaller gaps

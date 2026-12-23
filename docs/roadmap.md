@@ -13,6 +13,9 @@ files without Excel, and says what each change did.
 - **Values:** of 9,486 recorded formulas over every function the engine has,
   95.6% are Excel's, 4.2% are said to be unknown and 0.2% differ, on purpose
   ([excel-findings.md](excel-findings.md)).
+- **The newer functions,** GROUPBY, PIVOTBY, the LAMBDA family and REGEX among them,
+  are computed: of 1,994 more formulas, none differs from desktop Excel and 193 are
+  said to be unknown.
 - **Edits** follow everything that names a cell
   ([what-follows.md](what-follows.md)), leave rows and columns looking as Excel leaves
   them, and end by naming what they left unfinished.
@@ -28,7 +31,6 @@ files without Excel, and says what each change did.
 - **A workbook held open by a program:** a Go package that runs the commands on a
   workbook in memory and says where every cell went.
 - **Charts:** a house style, and one short command an agent gets right.
-- **The newer functions:** GROUPBY, PIVOTBY, the LAMBDA family, REGEX.
 
 ## Next
 
