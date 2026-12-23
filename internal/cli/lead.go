@@ -17,6 +17,7 @@ import (
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/eemax/sheets/internal/input"
 	"github.com/eemax/sheets/internal/xlsx"
+	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 )
 
@@ -34,20 +35,19 @@ type Lead interface {
 	Place(p xlsx.CellAt) (xlsx.CellAt, bool)
 	// Formula leads the formula of the cell home, one of the cells of that a
 	// command gives one formula; with no Row that of a sheet. An error, when what
-	// it reads is gone or cannot be told. stays: the cell is of no row beside it
-	// (see Aside).
-	Formula(f string, home xlsx.CellAt, of grid.Range, stays bool) (string, error)
+	// it reads is gone or cannot be told.
+	Formula(f string, home xlsx.CellAt, of grid.Range) (string, error)
 	// Spread says what is wrong where a formula of the cell home, as it is led,
 	// gives values to others too, and those cannot be told any more.
 	Spread(f string, home xlsx.CellAt) error
+	// Sorted tells whether rows of a sheet were reordered.
+	Sorted(sheet string) bool
 	// Aside tells whether a cell stands beside rows that were sorted or added,
 	// where nothing stood then, so that Place has it go with them: at their left
-	// (-1) or their right (1); in a column that was sorted along with them once, -1. Stays is where it is when it is of none of them.
+	// (-1) or their right (1); in a column that was sorted along with them once, -1.
+	// Stays is where the place is, whatever row stands there.
 	Aside(p xlsx.CellAt) int
 	Stays(p xlsx.CellAt) (xlsx.CellAt, bool)
-	// Result is Place, for a cell of a query's result that is meant by where it
-	// stands in it: what gives the result a look, or draws it.
-	Result(p xlsx.CellAt) (xlsx.CellAt, bool)
 	// Reported tells whether a cell stands right beside a row of a query's result
 	// that is another now.
 	Reported(p xlsx.CellAt) bool
@@ -75,72 +75,122 @@ const (
 	isAddr   // a link: to a place where it is one of the workbook
 	isHeld   // cannot be led
 	isFreeze // the cell that scrolls first, a number, or none
+	isSpot   // the cell a chart stands on: a place, of no row
+	isTable  // name=cells: a table for a query
+	isColumn // a column by its header, with =something
 )
 
 type grammar struct {
 	words []wordKind // the last goes for those after it
 	pairs bool       // the words go two and two
 	flags map[string]wordKind
+	plain string // the flags that say nothing of any cell
 }
 
+// flag is what a flag's value is; false for one that is not known here.
+func (g grammar) flag(name string) (wordKind, bool) {
+	if k, ok := g.flags[name]; ok {
+		return k, true
+	}
+	return isPlain, name == "json" || name == "dry-run" || slices.Contains(strings.Fields(g.plain), name)
+}
+
+// grammars has every command that can be made again, with all its flags: one that
+// is not here is refused, and so is one of notLed. TestGrammars holds both to the
+// commands there are.
 var grammars = map[string]grammar{
-	"set":          {words: []wordKind{isCells, isText}, pairs: true},
-	"write":        {words: []wordKind{isBlock}},
-	"clear":        {words: []wordKind{isCells}},
-	"copy":         {words: []wordKind{isBlock, isBlock}},
+	"set":          {words: []wordKind{isCells, isText}, pairs: true, plain: "raw"},
+	"write":        {words: []wordKind{isBlock}, plain: "append clear from input raw"},
+	"clear":        {words: []wordKind{isCells}, plain: "all format links notes"},
+	"copy":         {words: []wordKind{isBlock, isBlock}, plain: "borders format look rules values"},
 	"move":         {words: []wordKind{isBlock, isBlock}},
 	"sort":         {words: []wordKind{isBlock, isKey}},
-	"style":        {words: []wordKind{isCells, isPlain}, flags: map[string]wordKind{"unrecord": isHeld}},
-	"cond":         {words: []wordKind{isCells, isText}},
-	"validate":     {words: []wordKind{isCells, isText}, flags: map[string]wordKind{"source": isText}},
-	"note":         {words: []wordKind{isCells, isPlain}},
-	"link":         {words: []wordKind{isCells, isAddr}},
-	"name":         {words: []wordKind{isBlock, isPlain}, flags: map[string]wordKind{"sheet": isSheet}},
-	"replace":      {words: []wordKind{isPlain, isPlain, isCells}},
-	"fmt":          {flags: map[string]wordKind{"sheet": isSheet, "as": isPlain}},
-	"view":         {words: []wordKind{isSheet}, flags: map[string]wordKind{"freeze": isFreeze, "filter": isBlock, "hide": isBlock, "show": isBlock}},
-	"read":         {words: []wordKind{isBlock}},
-	"peek":         {words: []wordKind{isBlock}},
-	"render":       {words: []wordKind{isBlock}},
-	"rows insert":  {words: []wordKind{isBlock}},
-	"cols insert":  {words: []wordKind{isBlock, isText}, flags: map[string]wordKind{"before": isPlain}},
+	"style":        {words: []wordKind{isCells, isPlain}, flags: map[string]wordKind{"unrecord": isHeld}, plain: "list show"},
+	"cond":         {words: []wordKind{isCells, isText}, plain: "clear list"},
+	"validate":     {words: []wordKind{isCells, isText}, flags: map[string]wordKind{"source": isText}, plain: "clear error list no-blank prompt warn"},
+	"note":         {words: []wordKind{isCells, isPlain}, plain: "author list"},
+	"link":         {words: []wordKind{isCells, isAddr}, plain: "list text tip"},
+	"name":         {words: []wordKind{isBlock, isPlain}, flags: map[string]wordKind{"sheet": isSheet}, plain: "delete force list rename"},
+	"replace":      {words: []wordKind{isPlain, isPlain, isCells}, plain: "case exact formulas limit regex"},
+	"fmt":          {flags: map[string]wordKind{"sheet": isSheet, "as": isColumn}, plain: "check list-presets preset reset"},
+	"view":         {words: []wordKind{isSheet}, flags: map[string]wordKind{"freeze": isFreeze, "filter": isBlock, "hide": isBlock, "show": isBlock}, plain: "active gridlines tab zoom"},
+	"read":         {words: []wordKind{isBlock}, plain: "format formulas full limit max-cols width"},
+	"peek":         {words: []wordKind{isBlock}, plain: "sample"},
+	"render":       {words: []wordKind{isBlock}, plain: "format max-cols max-rows no-headers output scale"},
+	"rows insert":  {words: []wordKind{isBlock}, plain: "count"},
+	"cols insert":  {words: []wordKind{isBlock, isText}, plain: "before count"},
 	"sheet add":    {flags: map[string]wordKind{"after": isSheet, "before": isSheet}},
 	"sheet rename": {words: []wordKind{isSheet, isPlain}},
-	"sheet copy":   {words: []wordKind{isSheet, isPlain}, flags: map[string]wordKind{"from": isPlain}},
-	"sheet delete": {words: []wordKind{isSheet}},
-	"sheet move":   {words: []wordKind{isSheet}, flags: map[string]wordKind{"after": isSheet, "before": isSheet}},
+	"sheet copy":   {words: []wordKind{isSheet, isPlain}, plain: "from"},
+	"sheet delete": {words: []wordKind{isSheet}, plain: "force"},
+	"sheet move":   {words: []wordKind{isSheet}, flags: map[string]wordKind{"after": isSheet, "before": isSheet}, plain: "first last"},
 	"sheet hide":   {words: []wordKind{isSheet}},
 	"sheet show":   {words: []wordKind{isSheet}},
-	"sheet redate": {words: []wordKind{isSheet}},
-	"chart add":    {words: []wordKind{isBlock}, flags: map[string]wordKind{"at": isBlock, "x": isKey, "y": isKey}},
-	"chart set":    {words: []wordKind{isBlock}, flags: map[string]wordKind{"add": isBlock, "drop": isHeld, "from": isHeld, "through": isHeld, "x": isBlock, "y": isBlock}},
-	"chart delete": {words: []wordKind{isBlock}},
+	"sheet redate": {words: []wordKind{isSheet}, plain: "months"},
+	"chart add":    {words: []wordKind{isBlock}, flags: map[string]wordKind{"at": isSpot, "x": isKey, "y": isKey}, plain: "size stacked title type"},
+	"chart set":    {words: []wordKind{isSpot}, flags: map[string]wordKind{"add": isBlock, "drop": isHeld, "from": isHeld, "through": isHeld, "x": isBlock, "y": isBlock}, plain: "title"},
+	"chart delete": {words: []wordKind{isSpot}},
 	"chart list":   {words: []wordKind{isSheet}},
-	"table add":    {words: []wordKind{isBlock, isPlain}},
+	"table add":    {words: []wordKind{isBlock, isPlain}, plain: "name no-header style total"},
 	"table resize": {words: []wordKind{isPlain, isBlock}},
 	"table rename": {},
-	"table total":  {},
+	"table total":  {plain: "off"},
 	"table style":  {},
 	"table remove": {},
-	"sheet":        {},
 	"rows delete":  {words: []wordKind{isCells}},
 	"cols delete":  {words: []wordKind{isCells}},
-	"rows group":   {words: []wordKind{isBlock}},
+	"rows group":   {words: []wordKind{isBlock}, plain: "fold summary"},
 	"rows ungroup": {words: []wordKind{isBlock}},
 	"rows fold":    {words: []wordKind{isBlock}},
 	"rows unfold":  {words: []wordKind{isBlock}},
-	"cols group":   {words: []wordKind{isBlock}},
+	"cols group":   {words: []wordKind{isBlock}, plain: "fold summary"},
 	"cols ungroup": {words: []wordKind{isBlock}},
 	"cols fold":    {words: []wordKind{isBlock}},
 	"cols unfold":  {words: []wordKind{isBlock}},
-	"check":        {},
-	"lint":         {flags: map[string]wordKind{"sheet": isSheet}},
+	"check":        {plain: "against fail-on fix receipt"},
+	"lint":         {flags: map[string]wordKind{"sheet": isSheet}, plain: "fail-on rules"},
 	"info":         {},
-	"find":         {flags: map[string]wordKind{"sheet": isSheet}},
+	"find":         {flags: map[string]wordKind{"sheet": isSheet}, plain: "case exact formulas limit regex"},
 	"help":         {},
-	"query":        {flags: map[string]wordKind{"into": isBlock, "table": isPlain}},
-	"diff":         {},
+	"query":        {flags: map[string]wordKind{"into": isBlock, "table": isTable}, plain: "format limit schema"},
+	"diff":         {plain: "exit-code limit since"},
 	"agent-docs":   {},
+}
+
+// notLed are the commands that are made again only where nothing moved: which cells
+// they are about is not told by their words.
+var notLed = []string{"do", "script", "convert"}
+
+// A Known is a command as a program may give it, and whether it can be made again.
+type Known struct {
+	Name  string
+	Flags []string
+	Led   bool // by its words; else only where nothing moved
+}
+
+// Commands are all those there are on a workbook a program holds.
+func Commands() (out []Known) {
+	var walk func(c *cobra.Command)
+	walk = func(c *cobra.Command) {
+		if _, no := notHeld[c.Name()]; no || c.Name() == "help" {
+			return
+		}
+		if c.Runnable() && !c.HasSubCommands() {
+			k := Known{Name: strings.Join(strings.Fields(c.CommandPath())[1:], " ")}
+			_, k.Led = grammars[k.Name]
+			c.LocalFlags().VisitAll(func(f *pflag.Flag) {
+				if f.Name != "help" {
+					k.Flags = append(k.Flags, f.Name)
+				}
+			})
+			out = append(out, k)
+		}
+		for _, x := range c.Commands() {
+			walk(x)
+		}
+	}
+	walk((&app{}).root())
+	return out
 }
 
 // leadStep gives the commands that do on another version of the workbook what
@@ -191,6 +241,9 @@ func leadStep(step HeldStep, l leader) ([]HeldStep, error) {
 			words = append(words, w)
 			continue
 		}
+		if _, ok := g.flag(f.Name); !ok {
+			return nil, fmt.Errorf("%s --%s: which cells it is about cannot be told", name, f.Name)
+		}
 		flags = append(flags, w)
 		switch {
 		case cut >= 0:
@@ -216,17 +269,33 @@ func leadStep(step HeldStep, l leader) ([]HeldStep, error) {
 	if len(words) > 0 {
 		sheet, _, _ = analyze.Resolve(l.was, words[0])
 	}
-	mine, texts := l.about(name, words, flags, step.Input)
-	if err := l.apartFrom(mine, texts); err != nil {
+	if len(words) == 0 && len(g.words) > 0 && slices.Contains([]string{"write", "read", "peek", "render", "view", "chart list"}, name) {
+		// The first sheet, or the one that is shown: another may be now.
+		if a, b := l.was.FirstVisible(), l.now.FirstVisible(); a == nil || b == nil || name == "write" || !strings.EqualFold(a.Name, b.Name) {
+			return nil, fmt.Errorf("%s: it does not say which sheet it is about", name)
+		}
+	}
+	mine, texts := l.about(name, words, kind, flags, step.Input)
+	source := -1 // the flag that holds a list's formula
+	for _, f := range later {
+		k, _ := g.flag(f.name)
+		if k == isBlock {
+			for _, ref := range strings.Split(flags[f.at][f.cut:], ",") {
+				if _, r, known, err := l.parse(l.on(ref, sheet)); err == nil && known && r != nil && r.R2 < grid.MaxRows && r.C2 < grid.MaxCols {
+					mine, texts = append(mine, block{l.sheetOf(ref, sheet), *r}), append(texts, nil)
+				}
+			}
+		}
+	}
+	if err := l.apartFrom(name, mine, texts); err != nil {
 		return nil, err
 	}
-	if err := l.reported(name, mine, texts); err != nil {
+	if err := l.reported(mine); err != nil {
 		return nil, err
 	}
 	l.by.looks = slices.Contains([]string{"style", "cond", "validate", "fmt", "chart add", "chart set", "name", "table add"}, name)
-	source := -1 // the flag that holds a list's formula
 	for _, f := range later {
-		k := g.flags[f.name]
+		k, _ := g.flag(f.name)
 		if k == isText {
 			source = f.at
 			if f.cut > 0 { // apart, as the others
@@ -235,18 +304,16 @@ func leadStep(step HeldStep, l leader) ([]HeldStep, error) {
 			}
 			continue
 		}
-		if f.name == "at" { // a chart is of no row
-			if _, r, known, err := l.parse(l.on(flags[f.at][f.cut:], sheet)); err == nil && known && r != nil {
-				if err := l.stay(block{sheet, *r}, true); err != nil {
-					return nil, err
-				}
-			}
-		}
 		v, err := l.word(k, flags[f.at][f.cut:], sheet, words)
 		if err != nil {
 			return nil, fmt.Errorf("--%s: %w", f.name, err)
 		}
 		flags[f.at] = flags[f.at][:f.cut] + v
+	}
+	if name == "query" && slices.ContainsFunc(words, func(w string) bool {
+		return strings.Contains(strings.ToLower(w), "_row") || strings.Contains(strings.ToLower(w), "rowid")
+	}) {
+		return nil, errors.New("query: it goes by the numbers of rows (_row), which are others now")
 	}
 	if name == "sheet copy" && slices.ContainsFunc(later, func(f flagged) bool { return f.name == "from" }) {
 		return []HeldStep{step}, nil // a sheet of another workbook
@@ -323,6 +390,8 @@ func leadStep(step HeldStep, l leader) ([]HeldStep, error) {
 		}
 	case name == "replace" && slices.Contains(flags, "--formulas") && len(words) > 1 && (slices.Contains(flags, "--regex") || cellsNamed.MatchString(words[0]+" "+words[1])):
 		return nil, fmt.Errorf("replace --formulas: %q finds formulas by the cells they name, which stand elsewhere now", words[0])
+	case name == "replace" && slices.ContainsFunc(flags, func(f string) bool { return strings.HasPrefix(f, "--limit") }) && slices.ContainsFunc(l.was.Sheets, func(s *grid.Sheet) bool { return l.Sorted(s.Name) }):
+		return nil, errors.New("replace --limit: it takes the first cells it finds, and the rows are in another order now")
 	case name == "replace" && len(words) == 3:
 		lots, err := l.cells(words[2], said{})
 		if err != nil {
@@ -363,7 +432,7 @@ func leadStep(step HeldStep, l leader) ([]HeldStep, error) {
 			if err != nil {
 				return nil, err
 			}
-			if err := l.lost(words[0], len(rows), rows, lots); err != nil {
+			if err := l.dropped(words[0], len(rows), rows, lots); err != nil {
 				return nil, err
 			}
 			if n := 0; len(lots) > 0 {
@@ -704,6 +773,11 @@ func (l leader) before(ref string, cols bool) (string, error) {
 		n = r.Cols()
 		at = grid.Range{R1: 1, C1: r.C1, R2: grid.MaxRows, C2: r.C1}
 	}
+	if !cols {
+		if err := l.across(sheet, grid.Range{R1: r.R1, C1: 1, R2: r.R1, C2: grid.MaxCols}); err != nil {
+			return "", err
+		}
+	}
 	to, err := l.block(grid.QuoteSheet(sheet) + "!" + asRange(at))
 	if err != nil {
 		return "", err
@@ -884,14 +958,15 @@ func (l leader) copied(p, q xlsx.CellAt, of grid.Range) error {
 	if !ok || !there { // gone; or not there to copy, which the copy says
 		return nil
 	}
-	broken := func(f string) int { return strings.Count(f, "#REF!") }
 	f := formula.Shift(strings.TrimPrefix(x.Formula, "="), q.Row-p.Row, q.Col-p.Col)
-	if _, err := l.Formula(f, q, of); err != nil && strings.Contains(err.Error(), "not there") {
-		return fmt.Errorf("the copy of %s in %s %w", grid.CellName(p.Row, p.Col), grid.CellName(q.Row, q.Col), err)
+	want, err := l.own(f, of, q)
+	if err != nil {
+		return fmt.Errorf("the copy of %s in %s: %w", grid.CellName(p.Row, p.Col), grid.CellName(q.Row, q.Col), err)
 	}
 	if now := l.now.Sheet(from.Sheet); now != nil {
-		if y := now.At(from.Row, from.Col); y != nil && broken(formula.Shift(strings.TrimPrefix(y.Formula, "="), to.Row-from.Row, to.Col-from.Col)) > broken(f) {
-			return fmt.Errorf("the copy of %s in %s reads what is not there", grid.CellName(p.Row, p.Col), grid.CellName(q.Row, q.Col))
+		y := now.At(from.Row, from.Col)
+		if y == nil || !strings.EqualFold(formula.Shift(strings.TrimPrefix(y.Formula, "="), to.Row-from.Row, to.Col-from.Col), want) {
+			return fmt.Errorf("the copy of %s in %s would read other cells now", grid.CellName(p.Row, p.Col), grid.CellName(q.Row, q.Col))
 		}
 	}
 	return nil
@@ -1107,6 +1182,20 @@ func wholeFormula(w string) phrase {
 
 func gone(ref string) error { return fmt.Errorf("%s is not there any more", ref) }
 
+// ownSheet is the sheet a word is of that names none.
+func (l leader) ownSheet() string {
+	if s := l.was.FirstVisible(); s != nil {
+		return s.Name
+	}
+	return ""
+}
+
+// sheetOf is the sheet a word is of: the one it names, or the command's.
+func (l leader) sheetOf(ref, sheet string) string {
+	on, _, _, _ := l.parse(l.on(ref, sheet))
+	return on
+}
+
 func (l leader) isSheet(n string) bool { return l.was.Sheet(n) != nil }
 
 // table leads a table reference: its columns go by name, so only the sheet it
@@ -1173,8 +1262,18 @@ func (l leader) block(ref string) (string, error) {
 		}
 		return grid.FormatRef(to.Sheet, grid.Range{R1: to.Row, C1: to.Col, R2: to.Row, C2: to.Col}), nil
 	}
+	if r.C1 == 1 && r.C2 == grid.MaxCols && r.R2 < grid.MaxRows {
+		if l.Sorted(sheet) {
+			return l.among(ref)
+		}
+		if err := l.across(sheet, *r); err != nil {
+			return "", err
+		}
+	}
 	to, err := l.Formula(grid.QuoteSheet(sheet)+"!"+asRange(*r), xlsx.CellAt{Sheet: sheet}, grid.Range{})
 	switch {
+	case err != nil && l.Sorted(sheet) && r.R2 < grid.MaxRows && r.C2 < grid.MaxCols:
+		return l.among(ref)
 	case err != nil && strings.Contains(err.Error(), "not there"):
 		return "", gone(ref)
 	case err != nil:
@@ -1263,6 +1362,13 @@ func (l leader) lots(ref string) ([]lot, error) {
 				}
 			}
 			if !ok {
+				if p.Row > 0 && p.Col > 0 && rows*cols > 1 && l.lost(p) {
+					// Of a query's result that is another now: only all of it is told.
+					if to, err := l.Formula(grid.QuoteSheet(sheet)+"!"+asRange(*r), xlsx.CellAt{Sheet: sheet}, grid.Range{}); err == nil && l.by.looks {
+						return []lot{{to: to, home: xlsx.CellAt{Sheet: sheet}}}, nil
+					}
+					return nil, fmt.Errorf("%s of %s is not there any more, though its row is", grid.CellName(p.Row, p.Col), ref)
+				}
 				continue
 			}
 			at := grid.Range{R1: to.Row, C1: to.Col, R2: to.Row, C2: to.Col}
@@ -1303,6 +1409,13 @@ func (l leader) lots(ref string) ([]lot, error) {
 	return done, nil
 }
 
+// lost tells whether a cell is gone though its row and its column are not.
+func (l leader) lost(p xlsx.CellAt) bool {
+	_, row := l.Place(xlsx.CellAt{Sheet: p.Sheet, Row: p.Row})
+	_, col := l.Place(xlsx.CellAt{Sheet: p.Sheet, Col: p.Col})
+	return row && col
+}
+
 // row is where a whole row went: with its cells, when a sort took them all to
 // another one.
 func (l leader) row(p, to xlsx.CellAt) (xlsx.CellAt, error) {
@@ -1332,6 +1445,30 @@ func (l leader) row(p, to xlsx.CellAt) (xlsx.CellAt, error) {
 		return to, gone(fmt.Sprintf("what stood in row %d of %s", p.Row, grid.QuoteSheet(p.Sheet)))
 	}
 	return to, nil
+}
+
+// across tells what is wrong with whole rows whose cells went elsewhere than the
+// rows did, as those below a table do when it is given a header.
+func (l leader) across(sheet string, r grid.Range) error {
+	sh := l.was.Sheet(sheet)
+	if sh == nil {
+		return nil
+	}
+	for n := r.R1; n <= min(r.R2, sh.Used().R2); n++ {
+		p := xlsx.CellAt{Sheet: sheet, Row: n}
+		to, ok := l.Place(p)
+		if !ok {
+			continue
+		}
+		at, err := l.row(p, to)
+		if err != nil {
+			return err
+		}
+		if at != to {
+			return fmt.Errorf("the cells of row %d of %s stand in another row now, and what is beside them does not", n, grid.QuoteSheet(sheet))
+		}
+	}
+	return nil
 }
 
 // covers tells whether a block is the lots and what was put in between them.
@@ -1389,13 +1526,10 @@ func (l leader) own(f string, of grid.Range, p xlsx.CellAt) (string, error) {
 		f = strings.ReplaceAll(f, "${r", "{r")
 		own = formula.FillRow(f, p.Row)
 	}
-	if err := l.named(own); err != nil {
+	if err := l.named(own, p.Sheet); err != nil {
 		return "", fmt.Errorf("=%s %w", own, err)
 	}
 	to, err := l.Formula(own, p, of)
-	if err == nil {
-		err = l.strays(own, p)
-	}
 	if err != nil {
 		return "", fmt.Errorf("=%s %w", own, err)
 	}
@@ -1414,7 +1548,30 @@ func (l leader) own(f string, of grid.Range, p xlsx.CellAt) (string, error) {
 
 // named tells what is wrong with a formula that reads by a name, or a table's,
 // which the workbook does not have now though it did.
-func (l leader) named(f string) error { return named(l.was, l.now, f) }
+//
+// Or by one that stands for cells of some of the rows that were sorted: another
+// row's now.
+func (l leader) named(f, on string) error {
+	if err := named(l.was, l.now, f); err != nil {
+		return err
+	}
+	was, now := l.was.Defined(on), l.now.Defined(on)
+	for _, n := range formula.DepsOf(f).Names {
+		before, ok := was(n)
+		after, there := now(n)
+		if !ok || !there || !formula.HasRefs(before) {
+			continue
+		}
+		to, err := l.Formula(before, xlsx.CellAt{Sheet: on}, grid.Range{})
+		if err != nil {
+			return fmt.Errorf("reads the name %s, which %w", n, err)
+		}
+		if to != after {
+			return fmt.Errorf("reads the name %s, which stands for other cells then", n)
+		}
+	}
+	return nil
+}
 
 // Named tells which of some commands reads by a name the workbook st does not
 // have, though the one they were run on did.
@@ -1537,10 +1694,10 @@ func lostRow(sheet string, row int) error {
 	return fmt.Errorf("row %d of %s, which it filled, is not there any more", row, grid.QuoteSheet(sheet))
 }
 
-// lost tells whether rows a command brought have no place now. A cell written in
+// dropped tells whether rows a command brought have no place now. A cell written in
 // a row of others goes with that row; a row that held nothing else was the
 // command's own, and dropping it would lose what it says.
-func (l leader) lost(ref string, n int, rows [][]string, lots []lot) error {
+func (l leader) dropped(ref string, n int, rows [][]string, lots []lot) error {
 	sheet, _, known, err := l.parse(ref)
 	if err != nil || !known {
 		return err
@@ -1582,8 +1739,37 @@ func (l leader) word(k wordKind, w, sheet string, words []string) (string, error
 			return to[strings.LastIndexByte(to, '!')+1:], err
 		}
 		return l.block(w)
+	case isSpot:
+		at, r, known, err := l.parse(l.on(w, sheet))
+		if err != nil || !known || r == nil {
+			return w, err
+		}
+		to, ok := l.Stays(xlsx.CellAt{Sheet: at, Row: r.R1, Col: r.C1})
+		if !ok {
+			return "", gone(w)
+		}
+		if sheet != "" && !strings.ContainsAny(w, "![") {
+			return grid.CellName(to.Row, to.Col), nil
+		}
+		return grid.FormatRef(to.Sheet, grid.Range{R1: to.Row, C1: to.Col, R2: to.Row, C2: to.Col}), nil
+	case isTable:
+		name, ref, ok := strings.Cut(w, "=")
+		if !ok {
+			return w, nil
+		}
+		to, err := l.block(ref)
+		return name + "=" + to, err
+	case isColumn:
+		if name, _, _ := strings.Cut(w, "="); letters.MatchString(strings.ToUpper(name)) {
+			return "", fmt.Errorf("%s: whether that is a column's letter cannot be told", w)
+		}
+		return w, nil
 	case isFreeze:
 		if n, err := strconv.Atoi(w); err == nil && sheet != "" { // so many rows
+			if l.Sorted(sheet) {
+				n, err = l.frozen(sheet, n)
+				return strconv.Itoa(n), err
+			}
 			for row := n; row > 0; row-- {
 				if to, ok := l.Place(xlsx.CellAt{Sheet: sheet, Row: row}); ok {
 					return strconv.Itoa(to.Row), nil
@@ -1593,8 +1779,20 @@ func (l leader) word(k wordKind, w, sheet string, words []string) (string, error
 				return "", gone(fmt.Sprintf("rows 1 to %d of %s", n, grid.QuoteSheet(sheet)))
 			}
 		}
-		if _, _, ok := grid.ParseCell(w); !ok {
+		row, col, ok := grid.ParseCell(w)
+		if !ok {
 			return w, nil
+		}
+		if on := cmp.Or(sheet, l.ownSheet()); l.Sorted(on) {
+			n, err := l.frozen(on, row-1)
+			if err != nil {
+				return "", err
+			}
+			to, ok := l.Place(xlsx.CellAt{Sheet: on, Col: col})
+			if !ok {
+				return "", gone(w)
+			}
+			return grid.CellName(n+1, to.Col), nil
 		}
 		return l.word(isBlock, w, sheet, words)
 	case isAddr:

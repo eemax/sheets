@@ -80,14 +80,7 @@ func (a Area) Has(p Place) bool {
 // Then joins two. The zero Way is that of a change that moved nothing.
 //
 // A Way can be kept as JSON, with a history a program writes down.
-type Way struct {
-	steps []step
-	kept  []kept
-}
-
-// kept: cells a change made again was about, that stand beside rows that were
-// sorted and are of none of them: From where it was first made, To here.
-type kept struct{ From, To Area }
+type Way struct{ steps []step }
 
 // step is one move of cells: exactly one of the kinds below.
 type step struct {
@@ -144,8 +137,6 @@ type putStep struct {
 	Of    Area   `json:"of"`
 	Holds string `json:"holds,omitempty"`
 	Out   bool   `json:"out,omitempty"` // they are taken away
-	// Stays: cells that are of no row beside them (see kept).
-	Stays bool `json:"stays,omitempty"`
 }
 
 // wider is an area of rows that were sorted or put, with the cells beside it that
@@ -169,8 +160,6 @@ func wayOf(went []xlsx.Went) Way {
 		switch {
 		case g.New != "":
 			w.steps = append(w.steps, step{Sheet: &sheetStep{Now: g.New, Of: g.Sheet}})
-		case g.Kept:
-			w.kept = append(w.kept, kept{areaOf(g.FromSheet, g.From), areaOf(g.Sheet, g.Src)})
 		case g.Put:
 			of := areaOf(g.Sheet, g.Src)
 			put := &putStep{Area: of, Of: of, Holds: g.Holds}
@@ -261,30 +250,12 @@ func (w Way) Then(next Way) Way { return Way{steps: slices.Concat(w.steps, next.
 // A History does this for each change after one that is taken out.
 func (w Way) Along(was, now Way) Way {
 	here, there := was.steps, now.steps
-	if n := max(len(was.kept), len(now.kept)); n > 0 {
-		here, there = slices.Clone(here), slices.Clone(there)
-		for i := range n {
-			a, b := was.kept, now.kept
-			var x, y Area
-			switch {
-			case i >= len(a):
-				x, y = b[i].From, b[i].To
-			case i >= len(b):
-				x, y = a[i].To, a[i].From
-			default:
-				x, y = a[i].To, b[i].To
-			}
-			here = append(here, step{Put: &putStep{Area: x, Of: x, Stays: true}})
-			there = append(there, step{Put: &putStep{Area: y, Of: y, Stays: true}})
-		}
-	} else {
-		here, there = asWide(here, there)
-		if len(here)+len(there) == 0 || w.still() && sameSteps(here, there) {
-			return w
-		}
-		if out, ok := w.past(here, there); ok {
-			return out
-		}
+	here, there = asWide(here, there)
+	if len(here)+len(there) == 0 || w.still() && sameSteps(here, there) {
+		return w
+	}
+	if out, ok := w.past(here, there); ok {
+		return out
 	}
 	b := &bothStep{Way: w}
 	if len(w.steps) == 1 && w.steps[0].Both != nil {
@@ -670,7 +641,7 @@ func (s step) formula(f string, at Place) string {
 		if at.Row > 0 && at.Col > 0 && !(strings.Contains(f, ":") && formula.DepsOf(f).Multi) {
 			// As a change made again has it, where that can be told.
 			alone := grid.Range{R1: at.Row, C1: at.Col, R2: at.Row, C2: at.Col}
-			if out, err := newFiller(Way{steps: []step{s}}).cell(f, at, alone, false); err == nil {
+			if out, err := newFiller(Way{steps: []step{s}}).cell(f, at, alone); err == nil {
 				return out
 			}
 		}

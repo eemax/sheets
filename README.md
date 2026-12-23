@@ -279,7 +279,10 @@ history, err = history.Without(2)      // as if the third had never been made
 
 The changes after it are made again for the same cells, wherever they stand now,
 each formula of a filled column led by itself. Where that cannot be told it is
-refused, with the reason. A history can be kept as JSON over a restart.
+refused, with every change that stands on it, each with its reason, and the
+history without them beside it. A history can be kept as JSON over a restart; if
+an update of sheets makes one of its changes come out otherwise, those before it
+are kept.
 
 A typed cell is answered in 30 to 50 ms in a workbook of 44,000 formulas.
 Each change says where every cell went (`Change.Way`), and `View` gives what is

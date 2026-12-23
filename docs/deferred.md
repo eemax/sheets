@@ -180,6 +180,27 @@ from here when there is time; the reasons still apply unless noted.
   with the rows an append puts in above a total row or notes; Excel leaves it.
   Where cells stand beside the table too, it stays.
 
+## A workbook held open
+
+- **Seconds in long histories.** On a workbook of 44,000 formulas, taking out one of
+  the first two of six changes takes 2.3 s, as the sort and the script after it are run
+  again; a script of three commands takes 1.1 to 1.3 s. What would close them:
+  - a sort made again knows from its first run which rows it is about and what each
+    comes to: with one key changed, it can place that row anew instead of reading,
+    sorting and writing all of them;
+  - a script's commands each end in a whole version of the workbook: those between
+    could share one, and only the last work out what the formulas come to;
+  - versions after the change taken out whose cells no formula of it reaches could be
+    taken over as they are, led by the way, instead of made again.
+- **More refused than has to be.** Once rows stand in another order, a formula that
+  reads one of them from elsewhere, and a cell beside them with an empty column between
+  (a rate), are refused, as nothing says whether the place was meant or the row. A
+  program that asks the person which it is could pass the answer on (`Again` takes
+  none today). A formula that reads a name for some of the rows is refused too, also
+  where the name was given by a change that goes along.
+- **A stored history ends at the first change that comes out otherwise** after an update.
+  Those after it could be kept as one step, from what the program saved.
+
 ## Range operations and CSV (step 5)
 
 - `copy` and `move` carry conditional formats and validations, whoever made

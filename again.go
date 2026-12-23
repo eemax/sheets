@@ -18,31 +18,44 @@ import (
 // this to every change after one that is taken out.
 //
 // Every cell then has what the same command would have given it there, had
-// what lies between never been made (or been made before it). A formula filled
-// down goes cell by cell: in its own row it reads its own row, at a fixed place
-// ($B$2) the place, and a running total goes on over a row that is gone. Cells
-// typed right beside rows that were sorted go with them, as cells of the table; with
-// an empty cell between, under no header, they stand by themselves, and stay.
-// Rows added below a table and results of a query go where the command finds
+// what lies between never been made (or been made before it), or the change is
+// refused with an *Err that says why. A formula filled down goes cell by cell: in
+// its own row it reads its own row, and a running total goes on over a row that is
+// gone. Rows added below a table and results of a query go where the command finds
 // their place then, and what was done to them after follows.
 //
-// Where that cannot be told it is refused, with an *Err that says why:
+// Once rows stand in another order, one rule says which of them a word of any
+// command is about:
+//
+//   - none of them, or all of them together: it is led as if they had not moved;
+//   - some, in the columns that were sorted or joined to them as Excel tells a
+//     table: those rows, wherever they went. A command that needs them together (a
+//     block to move, to name, to sort) is refused where they are apart;
+//   - cells beside them with an empty column between: refused, for they may be of
+//     the row or stand by themselves (a rate), unless both come to the same, or a
+//     formula there reads its own row;
+//   - some of them, read by a formula from elsewhere (=B2 below the table, =Costs!B2
+//     on another sheet, $B$2 in a fill), or by a name one reads: refused, unless the
+//     same rows stand there;
+//   - functions that go by the order of rows (INDEX without MATCH, OFFSET,
+//     HLOOKUP, a nearest VLOOKUP), and those sheets does not know: refused;
+//   - a command or a flag of which this is not known, and those whose words do not
+//     tell which cells they are about (script, do): refused.
+//
+// And whatever moved, it is refused where
 //
 //   - a cell it is about or reads is there no more, or all of a row it wrote;
-//   - a cell alone, which a sort moved, reads another of the rows sorted, or a
-//     formula given to some of them only does;
 //   - a line came right beside a range it reads (a total whose last row is back),
 //     names, sorts, draws or makes a table of, or between a cell and the ones above
 //     it that it reads;
 //   - a rule judges cells together (top 10) that came apart;
 //   - rows it adds would stand in other columns;
-//   - a name, a table or a column of one that it reads is not there then;
-//   - its words do not tell which cells they are about (script, do, replace
-//     --formulas of cells), unless nothing moved.
+//   - a name, a table or a column of one that it reads is not there then.
 //
 // Rows of Before that were gone when a column was filled, and are back, stay
-// empty in it: the command never gave them anything. And a number that counts
-// columns or rows in a formula (VLOOKUP(…,3,…), INDEX(…,4), OFFSET), or a
+// empty in it: the command never gave them anything. Where they stand between those
+// it filled, or right beside, Report says so and ToFinish has the command that fills
+// them too. A number that counts columns in a formula (VLOOKUP(…,3,FALSE)), or a
 // reference in a text (INDIRECT), stays as it was typed, as in Excel.
 func (c *Change) Again(on *Workbook, way Way) (*Change, error) {
 	steps := stepsOf(c.Commands)
@@ -76,7 +89,11 @@ func (c *Change) Again(on *Workbook, way Way) (*Change, error) {
 			return nil, &Err{Index: at, Command: c.Commands[at], Err: err}
 		}
 	}
-	return on.changed(r, c.Commands, err)
+	again, err := on.changed(r, c.Commands, err)
+	if again != nil {
+		again.along = &way
+	}
+	return again, err
 }
 
 // put tells whether what the change added, where the commands found the place,
@@ -132,8 +149,20 @@ func (l *lead) Place(p xlsx.CellAt) (xlsx.CellAt, bool) {
 	return xlsx.CellAt(to), ok
 }
 
-func (l *lead) Formula(f string, home xlsx.CellAt, of grid.Range, stays bool) (string, error) {
-	return l.fills.cell(f, Place(home), of, stays)
+func (l *lead) Formula(f string, home xlsx.CellAt, of grid.Range) (string, error) {
+	return l.fills.cell(f, Place(home), of)
+}
+
+func (l *lead) Sorted(sheet string) bool {
+	on, ok := l.To(Place{Sheet: sheet})
+	return slices.ContainsFunc(l.fills.flat, func(s step) bool {
+		for _, a := range s.sheets() {
+			if (s.Sorted != nil || s.Put != nil) && (strings.EqualFold(a, sheet) || ok && strings.EqualFold(a, on.Sheet)) {
+				return true
+			}
+		}
+		return s.Sheet != nil && s.Sheet.Was != "" && s.Sheet.Now != "" && l.fills.sorts()
+	})
 }
 
 func (l *lead) Aside(p xlsx.CellAt) int {
@@ -145,11 +174,6 @@ func (l *lead) Aside(p xlsx.CellAt) int {
 		return -1
 	}
 	return at
-}
-
-func (l *lead) Result(p xlsx.CellAt) (xlsx.CellAt, bool) {
-	to, ok := onward(Place(p), [][]step{l.steps}, asResult)
-	return xlsx.CellAt(to), ok
 }
 
 func (l *lead) Reported(p xlsx.CellAt) bool {
@@ -197,15 +221,15 @@ func (b *bothStep) before(p Place) (Place, bool) {
 }
 
 // reading is what a place is asked for as: a cell of its row, which goes where the
-// row went; a place of a formula that is not of its row, or of cells that stand by
-// themselves, within which a sort goes on; or one of a query's result, whatever
-// that holds now.
+// row went; a place, within which a sort goes on; or the first or the last row of
+// a range that has all of a query's result, whatever that holds now.
 type reading byte
 
 const (
 	asRow reading = iota
 	asFrame
-	asResult
+	asFirst
+	asLast
 )
 
 // place leads one place. asFrame: as a formula reads it that is not of its row; a
@@ -313,19 +337,15 @@ func (b *bothStep) brought(p Place, was, now step, as reading) (Place, bool) {
 		alike := last == y.Of.Row2-y.Of.Row1 && (x.Holds == y.Holds || p.Row == x.Of.Row1)
 		to := Place{Sheet: y.Of.Sheet, Row: p.Row - x.Of.Row1 + y.Of.Row1}
 		if !alike {
-			if as != asResult || x.Holds == "" {
+			switch { // a result of other rows: only all of it, below its header
+			case x.Holds == "" || last == 0 || y.Of.Row2 == y.Of.Row1:
 				return p, false
-			}
-			switch { // a result of more rows, or fewer: from its first to its last
-			case p.Row == x.Of.Row2:
+			case as == asFirst && p.Row == x.Of.Row1+1:
+			case as == asLast && p.Row == x.Of.Row2:
 				to.Row = y.Of.Row2
-			case to.Row > y.Of.Row2:
+			default:
 				return p, false
 			}
-		}
-		if x.Stays {
-			to.Col = p.Col - x.Of.Col1 + y.Of.Col1
-			return to, true
 		}
 		if p.Col > 0 {
 			q, ok := b.column(Place{Sheet: p.Sheet, Row: x.Of.Row1, Col: p.Col})

@@ -68,11 +68,23 @@ func (h *History) Then(c *Change) (*History, error) {
 	return &History{h.first, append(slices.Clip(h.steps), &firstMade{c, runs}), append(runs, c)}, nil
 }
 
-// A Stands is why a change cannot be taken out, or put back: another stands on
-// it. Taking that one out too (its number is Change) is the way on.
+// A Stands is why a change cannot be taken out, or put back: others stand on it.
+// Taking those out too is the way on, and Rest is where it leads: a program names
+// them all in one question, and has the answer to a yes already.
 type Stands struct {
-	Change int   // among History.Changes, the one that could not be made again
+	Change int   // among History.Changes, the first that could not be made again
 	Err    error // why
+	// All are those that could not, that first one among them, in their order: each
+	// with the ones before it out.
+	All []Standing
+	// Rest is the history with what was asked for done and All of them out.
+	Rest *History
+}
+
+// A Standing is a change that stands on others, and why.
+type Standing struct {
+	Change int // among History.Changes
+	Err    error
 }
 
 func (e *Stands) Error() string { return e.Err.Error() }
@@ -80,8 +92,9 @@ func (e *Stands) Unwrap() error { return e.Err }
 
 // Without is the history as if some of its changes had not been made; those
 // after them are made again, about the same cells. That takes about as long as
-// they took, so a program does it beside where they are many. Where it cannot be
-// told, or is refused, the error is a *Stands. A number is that of Changes.
+// they took, so a program does it beside where they are many. Where some cannot be
+// told, or are refused, the error is a *Stands, which names them all. A number is
+// that of Changes.
 func (h *History) Without(changes ...int) (*History, error) { return h.turned(changes, false) }
 
 // With puts changes back that were taken out.
@@ -95,10 +108,7 @@ func (h *History) turned(changes []int, in bool) (*History, error) {
 		}
 		on[i] = in
 	}
-	if slices.Equal(on, h.on()) {
-		return h, nil
-	}
-	return h.of(on)
+	return h.set(on)
 }
 
 func (h *History) on() []bool {
@@ -126,6 +136,7 @@ func (h *History) of(on []bool) (*History, error) {
 	}
 	runs := make([]*Change, 0, len(on))
 	now := h.first
+	var all []Standing
 	for i, step := range h.steps {
 		var run *Change
 		var parted []*world
@@ -139,9 +150,10 @@ func (h *History) of(on []bool) (*History, error) {
 				default:
 					again, err := step.change.Again(now, w.way)
 					if err != nil {
-						return nil, &Stands{i, err}
+						all = append(all, Standing{i, err})
+					} else {
+						run = again
 					}
-					run = again
 				}
 			}
 		}
@@ -176,7 +188,11 @@ func (h *History) of(on []bool) (*History, error) {
 		worlds = parted
 		runs = append(runs, run)
 	}
-	return &History{h.first, h.steps, runs}, nil
+	out := &History{h.first, h.steps, runs}
+	if len(all) > 0 {
+		return nil, &Stands{all[0].Change, all[0].Err, all, out}
+	}
+	return out, nil
 }
 
 // WayTo tells where every cell of Now stands in another history's Now: one of
@@ -224,6 +240,10 @@ type storedStep struct {
 	// Among are the steps it was first made after, as In has them; left out where
 	// they are all of those before it.
 	Among string `json:"among,omitempty"`
+	// First is what the workbook held after it when it was first made, and Here what
+	// it held in the history written down, where that is another.
+	First string `json:"first,omitempty"`
+	Here  string `json:"here,omitempty"`
 }
 
 type storedCommand struct {
@@ -250,8 +270,11 @@ func bits(on []*Change) string {
 // program keeps beside it as its file (Workbook.Bytes).
 func (h *History) MarshalJSON() ([]byte, error) {
 	out := storedHistory{First: h.first.holds(), Steps: []storedStep{}, In: bits(h.runs), Now: h.Now().holds()}
-	for _, s := range h.steps {
-		var step storedStep
+	for i, s := range h.steps {
+		step := storedStep{First: s.change.After.holds()}
+		if run := h.runs[i]; run != nil && run != s.change {
+			step.Here = run.After.holds()
+		}
 		for _, c := range s.change.Commands {
 			step.Commands = append(step.Commands, storedCommand(c))
 		}
@@ -263,12 +286,32 @@ func (h *History) MarshalJSON() ([]byte, error) {
 	return json.Marshal(out)
 }
 
+// A Stopped is why OpenHistory has only part of a history back: a change comes to
+// something else than it did, or is not made any more, as after an update of this
+// package.
+type Stopped struct {
+	Change int   // the first that is not there, by its number in the history written down
+	Err    error // why
+}
+
+func (e *Stopped) Error() string {
+	return fmt.Sprintf("the history is back up to change %d, which %v", e.Change, e.Err)
+}
+func (e *Stopped) Unwrap() error { return e.Err }
+
+var errOther = errors.New("comes to something else than it did when the history was written down")
+
 // OpenHistory has a history back that was written down as JSON. first is the
 // workbook it begins at. Every change is made once more, which takes as long as
 // they took together: a program shows the workbook it saved at once, and lets
-// this go on beside it. It is refused where the workbook is another one, or where
-// the changes come to something else than they did, as after an update of this
-// package.
+// this go on beside it.
+//
+// Where a change does not come to what it did, the changes before it still hold:
+// they are given back as a History, with an error that is a *Stopped and says where
+// it ends and why. Its Now is then the workbook as it was before that change, and not
+// the one the program saved, which stays what it is: from there a NewHistory goes on.
+// Any other error, as where first is not the workbook it began at, comes without a
+// History.
 func OpenHistory(first *Workbook, data []byte) (*History, error) {
 	var in storedHistory
 	if err := json.Unmarshal(data, &in); err != nil {
@@ -277,52 +320,107 @@ func OpenHistory(first *Workbook, data []byte) (*History, error) {
 	if first.holds() != in.First {
 		return nil, errors.New("the history is of another workbook: what it begins at holds something else")
 	}
-	h := NewHistory(first)
-	among := func(s string) error {
-		if len(s) != len(h.runs) || strings.Trim(s, "01") != "" {
-			return errors.New("the history cannot be read: it does not say which changes are in")
+	bits := func(s string, n int) ([]bool, error) {
+		if len(s) != n || strings.Trim(s, "01") != "" {
+			return nil, errors.New("the history cannot be read: it does not say which changes are in")
 		}
-		on := make([]bool, len(s))
+		on := make([]bool, n)
 		for i := range s {
 			on[i] = s[i] == '1'
 		}
-		if slices.Equal(on, h.on()) {
-			return nil
+		return on, nil
+	}
+	among := make([][]bool, len(in.Steps))
+	for i, s := range in.Steps {
+		var err error
+		if among[i], err = bits(cmp.Or(s.Among, strings.Repeat("1", i)), i); err != nil {
+			return nil, err
 		}
-		to, err := h.of(on)
-		if err == nil {
-			h = to
+	}
+	last, err := bits(in.In, len(in.Steps))
+	if err != nil {
+		return nil, err
+	}
+
+	h := NewHistory(first)
+	var stopped *Stopped
+	stop := func(i int, err error) {
+		var on *Stands
+		if errors.As(err, &on) {
+			i, err = on.Change, on.Err
 		}
-		return err
+		if err != errOther {
+			err = fmt.Errorf("is not made any more: %w", err)
+		}
+		if stopped == nil || i < stopped.Change {
+			stopped = &Stopped{i, err}
+		}
 	}
 	for i, s := range in.Steps {
-		if err := among(cmp.Or(s.Among, strings.Repeat("1", i))); err != nil {
-			return nil, err
+		at, err := h.set(among[i])
+		if err != nil {
+			stop(i, err)
+			break
 		}
 		cmds := make([]Command, len(s.Commands))
 		for k, c := range s.Commands {
 			cmds[k] = Command(c)
 		}
-		c, err := h.Now().Run(cmds...)
-		if err != nil {
-			return nil, fmt.Errorf("change %d is not made any more: %w", i, err)
+		c, err := at.Now().Run(cmds...)
+		if err == nil && s.First != "" && c.After.holds() != s.First {
+			err = errOther
 		}
-		if h, err = h.Then(c); err != nil {
+		if err != nil {
+			stop(i, err)
+			break
+		}
+		if h, err = at.Then(c); err != nil {
 			return nil, err
 		}
 	}
-	if err := among(in.In); err != nil {
-		return nil, err
+	// As many of them as are there, those in that were: at most up to the first that
+	// comes to something else there.
+	for n := len(h.steps); ; n = stopped.Change {
+		h = &History{h.first, h.steps[:n:n], h.runs[:n:n]}
+		out, err := h.set(last[:n])
+		if err != nil {
+			stop(n, err)
+			continue
+		}
+		for i, run := range out.runs {
+			if want := cmp.Or(in.Steps[i].Here, in.Steps[i].First); run != nil && want != "" && run.After.holds() != want {
+				stop(i, errOther)
+				break
+			}
+		}
+		switch {
+		case stopped != nil && stopped.Change < n:
+			continue
+		case stopped != nil:
+			return out, stopped
+		case out.Now().holds() != in.Now: // of before each change had its mark
+			return nil, errors.New("the changes come to something else than they did when the history was written down")
+		}
+		return out, nil
 	}
-	if h.Now().holds() != in.Now {
-		return nil, errors.New("the changes come to something else than they did when the history was written down")
+}
+
+// set is the history with these changes in and the others out.
+func (h *History) set(on []bool) (*History, error) {
+	if slices.Equal(on, h.on()) {
+		return h, nil
 	}
-	return h, nil
+	return h.of(on)
 }
 
 // holds is a mark of what the cells hold: values typed, and formulas without
 // what they come to, which may be another thing tomorrow.
 func (w *Workbook) holds() string {
+	w.values.marked.Do(func() { w.values.mark = w.markOf() })
+	return w.values.mark
+}
+
+func (w *Workbook) markOf() string {
 	sum := sha256.New()
 	wb, err := w.grid()
 	if err != nil {

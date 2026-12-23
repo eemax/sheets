@@ -44,7 +44,12 @@ and CSV files without Excel. Module `github.com/eemax/sheets`.
     to that and shares no code with it: keep it so, and name in `byNature`
     (`again_test.go`) any kind of difference that is right.
   - A new command, flag or kind of word needs its line in `grammars`
-    (`internal/cli/lead.go`): which of its words are places. A command that reads
+    (`internal/cli/lead.go`): which of its words are places. Without one it is refused
+    once rows moved. It needs forms in `everyForms` (`judge_every_test.go`) too:
+    `TestJudgeEvery` makes every command there is again, after others and under them, and
+    compares with the same command run by hand (`EACH=60 SEED=n` for more). Which rows a
+    word is about is said by one rule for all (the comment above `Again`): do not add a
+    case for one command. A command that reads
     or writes another file does it with `a.readFile`, `a.beside` and `a.makeFile`
     (`files.go`), never `os`: a held workbook's command may not touch the disk.
   - An edit that moves cells records it (`recordOp`, `recordSort`, `recordSheet` in

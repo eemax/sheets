@@ -2,49 +2,28 @@ package cli
 
 import (
 	"slices"
-	"strings"
 	"testing"
-
-	"github.com/spf13/cobra"
-	"github.com/spf13/pflag"
 )
 
-// Every command says which of its words are places, or stands here among those
-// whose words do not tell; and every flag that takes a value says so too, or
-// stands here among those that name no cell.
-func TestLeadGrammars(t *testing.T) {
-	untold := []string{"do", "script", "convert", "undo", "skill"}
-	plain := strings.Fields(`append from input author text tip count error prompt size title type name style limit
-		preset color zoom gridlines tab scale format output max-rows max-cols rows sample context sort-by order
-		since against receipt fail-on eval arg timeout file dir as months to by regex severity rule delimiter summary width`)
-	var walk func(c *cobra.Command)
-	walk = func(c *cobra.Command) {
-		for _, sub := range c.Commands() {
-			walk(sub)
+// Every command there is can be made again by its words, with every flag it has, or
+// is among those that cannot: a new one is not made again until someone says how.
+func TestGrammars(t *testing.T) {
+	seen := map[string]bool{}
+	for _, c := range Commands() {
+		seen[c.Name] = true
+		g, ok := grammars[c.Name]
+		if ok == slices.Contains(notLed, c.Name) {
+			t.Errorf("%s has to be in grammars, or in notLed", c.Name)
 		}
-		if c.HasSubCommands() || c.Hidden {
-			return
-		}
-		name := strings.Join(strings.Fields(c.CommandPath())[1:], " ")
-		g, ok := grammars[name]
-		if !ok {
-			if !slices.Contains(untold, name) {
-				t.Errorf("%s: no line in grammars (lead.go)", name)
-			}
-			return
-		}
-		c.LocalFlags().VisitAll(func(f *pflag.Flag) {
-			if _, ok := g.flags[f.Name]; !ok && f.NoOptDefVal == "" && f.Value.Type() != "bool" && !slices.Contains(plain, f.Name) {
-				t.Errorf("%s --%s: its line in grammars (lead.go) does not say what it is", name, f.Name)
-			}
-		})
-		if f := g.flags; f != nil {
-			for n := range f {
-				if c.Flags().Lookup(n) == nil {
-					t.Errorf("%s has no --%s, of which grammars says what it is", name, n)
-				}
+		for _, f := range c.Flags {
+			if _, known := g.flag(f); ok && !known {
+				t.Errorf("%s --%s is not in grammars: what its value is", c.Name, f)
 			}
 		}
 	}
-	walk((&app{}).root())
+	for name := range grammars {
+		if !seen[name] && name != "help" {
+			t.Errorf("%s is in grammars, and is no command", name)
+		}
+	}
 }

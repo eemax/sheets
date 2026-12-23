@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"maps"
 	"math/rand"
 	"os"
 	"regexp"
@@ -29,7 +30,9 @@ import (
 //   - a relative reference to the cell's own row stays in its row; the column is
 //     the same one, wherever it is now;
 //   - a fixed line is a place of the sheet: it goes with lines put in or taken
-//     out and with cells moved, and stays in a sort;
+//     out and with cells moved. In a sort nothing tells whether the place is meant or
+//     the row that stood there: read by its place, it is refused where another
+//     stands there now;
 //   - a relative one to a row d away stays d away through a sort, and follows
 //     what it read through lines in or out; a neighbour of the same fill that is
 //     gone gives way to the next one; else what is gone is a reason to refuse;
@@ -40,9 +43,9 @@ import (
 //   - a formula filled over some of the rows sorted, and not the others, reading
 //     other rows; one that spills, in a row sorted: refused;
 //   - cells beside those sorted, in rows that held nothing else, are of the rows
-//     where they are joined to them, as Excel tells a table, or read their own row,
-//     or are one column beside all of them. With an empty cell between they stand by
-//     themselves, and stay; several columns beside all of them, so: refused;
+//     where they are joined to them, as Excel tells a table, or read their own row.
+//     With an empty cell between it cannot be told whether they go with the rows or
+//     stand by themselves: refused, where that makes a difference;
 //   - a row written, of a block, where nothing stood, that is gone: refused;
 //   - conditional formats and dropdowns: the same, cell by cell; they may cover
 //     rows put in between their cells;
@@ -476,6 +479,7 @@ type jjob struct {
 	from  *jcell // what a copy takes, where it takes one cell
 	own   bool   // it says {r}
 	apart bool   // it stands by itself beside rows sorted, and stays
+	vague string // why it is left open whether it goes with rows sorted
 }
 
 const jlook, jpaint, jnote = "#12AB34", "#AB3412", "look here"
@@ -693,16 +697,27 @@ func jstand(name string, jobs []*jjob, before *sheets.Workbook, steps []jstep) (
 		}
 	}
 	for _, unit := range units {
-		own := false // reads its own row
+		own := false   // reads its own row
+		other := false // reads what makes it matter which row is whose
 		cells := map[sheets.Place]bool{}
-		wide := map[int]bool{}
 		for _, j := range unit {
 			own = own || j.own
 			for _, t := range j.cells {
-				cells[t.was], wide[t.was.Col] = true, true
+				cells[t.was] = true
 				for _, refs := range t.refs {
 					q := refs[0]
-					own = own || !j.copy && q.sheet == t.was.Sheet && !q.cols && !q.fr1 && !q.fr2 && q.r1 == t.was.Row && q.r2 == t.was.Row
+					if q.cols {
+						continue
+					}
+					if q.sheet != t.was.Sheet {
+						other = other || !q.fr1 || !q.fr2
+						continue
+					}
+					if mine := !q.fr1 && q.r1 == t.was.Row || !q.fr2 && q.r2 == t.was.Row; j.copy { // the cell it is a copy of has a row of its own
+						other = other || mine
+					} else {
+						own = own || mine
+					}
 				}
 			}
 		}
@@ -715,7 +730,8 @@ func jstand(name string, jobs []*jjob, before *sheets.Workbook, steps []jstep) (
 				at, ok := jled(steps[:k], p)
 				return at, ok && s.has(at.Sheet, at.Row, at.Col) && at.Col > s.edge
 			}
-			some, moved, joined, col := false, false, false, 0
+			some, joined, gone := false, false, false
+			went, stood := map[sheets.Place]sheets.Place{}, map[sheets.Place]sheets.Place{}
 			for p := range cells {
 				for i, z := range steps { // in a column that was sorted with them once
 					for _, way := range [][]jstep{steps, alone} {
@@ -729,8 +745,13 @@ func jstand(name string, jobs []*jjob, before *sheets.Workbook, steps []jstep) (
 				}
 				goes, ok1 := jled(steps, p)
 				stands, ok2 := jled(alone, p)
-				some, moved = true, moved || goes != stands || ok1 != ok2
-				col = p.Col
+				some, gone = true, gone || ok1 != ok2
+				if ok1 {
+					went[p] = goes
+				}
+				if ok2 {
+					stood[p] = stands
+				}
 				for q := p; ; {
 					if q.Col--; q.Col < 1 {
 						joined = true
@@ -764,35 +785,28 @@ func jstand(name string, jobs []*jjob, before *sheets.Workbook, steps []jstep) (
 				goes = true
 				continue
 			}
-			all := true
-			filled := func(q sheets.Place) bool { // the rows sorted that hold something
-				for c := 1; c <= before.Used(q.Sheet).Col2; c++ {
-					if jholds(before.Cell(sheets.Place{Sheet: q.Sheet, Row: q.Row, Col: c})) != "" {
-						return true
-					}
+			moved := gone || !maps.Equal(went, stood)
+			if moved && other {
+				for _, j := range unit {
+					j.vague = "with a gap beside the rows sorted, and reads something row by row"
 				}
-				return false
 			}
-			for r := 1; r <= before.Used(s.sheet).Row2+s.r2; r++ {
+			if len(unit) == 1 { // the same in all of its cells: which of them is which does not matter
+				var a, b []sheets.Place
 				for p := range cells {
-					q := sheets.Place{Sheet: p.Sheet, Row: r, Col: col}
-					for i, z := range steps {
-						at, ok := jled(steps[:i], q)
-						if ok && z.op == "sort" && z.has(at.Sheet, at.Row, at.Col) && at.Col > z.edge && !mine[q] && filled(q) {
-							all = false
-						}
+					if q, ok := jled(steps, p); ok {
+						a = append(a, q)
 					}
-					break
+					if q, ok := jled(alone, p); ok {
+						b = append(b, q)
+					}
 				}
+				moved = len(a) != len(b) || slices.ContainsFunc(a, func(p sheets.Place) bool { return !slices.Contains(b, p) })
 			}
-			switch {
-			case !all:
-				stays = true
-			case len(wide) > 1 && moved:
-				must = "a block: several columns, with a gap, beside all of the rows sorted"
-			default:
-				goes = true
+			if moved {
+				must = "with a gap beside the rows sorted: whether it goes with them cannot be told"
 			}
+			stays = true
 		}
 		for _, j := range unit {
 			j.apart = stays && !goes
@@ -813,6 +827,23 @@ func jled(steps []jstep, p sheets.Place) (sheets.Place, bool) {
 }
 
 func jbetween(x, a, b int) bool { return min(a, b) < x && x < max(a, b) }
+
+// parts tells whether a reference has some of the rows that a sort put elsewhere,
+// and not those that stand in their places after.
+func (s jstep) parts(q jref) bool {
+	q = q.inOrder()
+	for from, to := range s.perm {
+		if from == to || from < q.r1 || from > q.r2 || to >= q.r1 && to <= q.r2 {
+			continue
+		}
+		for c := q.c1; c <= q.c2; c++ {
+			if s.has(q.sheet, from, c) {
+				return true
+			}
+		}
+	}
+	return false
+}
 
 // ref is what a reference in a cell reads after a step, which takes that cell
 // from p to now: the readings the rules allow, or why it has to be refused, or
@@ -912,10 +943,36 @@ func (s jstep) ref(j *jjob, q jref, p, now sheets.Place, rows, cols map[int]bool
 		}
 
 	case "sort":
+		by := now.Row - p.Row
+		if !q.cols && s.parts(q) {
+			all := j.fill && home // given to all of the rows that went elsewhere
+			first, last := s.r2, s.r1
+			for from, to := range s.perm {
+				if from != to {
+					all, first, last = all && rows[from], min(first, from), max(last, from)
+				}
+			}
+			own := func(fixed bool, row, away int) bool {
+				return !fixed && (home && row == p.Row && s.has(p.Sheet, p.Row, p.Col) || all && away != 0)
+			}
+			o := q.inOrder()
+			end := func(row int) bool { return row <= first || row >= last }
+			if a, b := own(q.fr1, q.r1, q.d1), own(q.fr2, q.r2, q.d2); !(a && b) && !(q.span && (a && (q.fr2 && end(q.r2)) || b && (q.fr1 && end(q.r1)))) {
+				if must = "it reads some of the rows sorted, by their place"; j.typed {
+					must, unclear = "", "a block written with each row's own words, reading some of the rows sorted"
+				}
+				return []jref{o}, must, unclear
+			}
+			if q.span && !all {
+				unclear = "a range from the first or last row sorted to its own, not given to all of them"
+			}
+		}
+		if by != 0 && j.fill && !home && !(q.fr1 && q.fr2) {
+			return []jref{q}, "it reads another sheet row by row, and the rows are in another order", ""
+		}
 		if !s.has(p.Sheet, p.Row, p.Col) || q.cols || q.fr1 && q.fr2 {
 			break
 		}
-		by := now.Row - p.Row
 		if j.fill {
 			if by == 0 {
 				break
@@ -1507,6 +1564,9 @@ func (v *jverdict) weigh(c jcase, l, again *sheets.Change, refusal error, on *sh
 	alive, some := 0, false
 	for _, j := range jobs {
 		j.lead(steps)
+		if j.vague != "" {
+			open(j.vague)
+		}
 		if j.from != nil && j.from.gone != "" {
 			open("the cell a copy takes from is gone")
 		}
@@ -1527,7 +1587,7 @@ func (v *jverdict) weigh(c jcase, l, again *sheets.Change, refusal error, on *sh
 						v.asked = cmp.Or(v.asked, fmt.Sprintf("%v: a row of its own that it wrote is gone", t.was))
 					}
 				}
-				if !j.fill && !j.typed && len(jobs) > 1 || t.gone == "move" {
+				if !j.fill && !j.typed && len(jobs) > 1 || slices.ContainsFunc(steps, func(s jstep) bool { return s.op == "move" }) {
 					some = true
 				}
 				continue
@@ -1546,12 +1606,14 @@ func (v *jverdict) weigh(c jcase, l, again *sheets.Change, refusal error, on *sh
 						from = p
 					}
 				}
+				alike := t.reads("")
 				if held := on.Cell(from).Formula; from.Col > 0 && held != "" {
-					t.or = jfill(held, from, t.at)
+					other := jfill(held, from, t.at)
+					alike, t.or = t.reads(other), other
 				}
 				if t.must != "" {
 					t.must, t.unclear = "", "a copied formula reads what is gone there"
-				} else if t.unclear == "" && !t.reads(t.or) {
+				} else if t.unclear == "" && !alike {
 					open("a copy gives something else there than what the cell read")
 				}
 			}
@@ -1928,9 +1990,9 @@ var jfixed = []struct {
 	{"with {r}", "rows insert S!4:4", "set S!G2:G7 =B{r}*2", false,
 		"G2 =B2*2|G3 =B3*2|G4 =B4*2|G5 =B5*2|G6 =B6*2"},
 	{"a sort, and a fixed cell", "sort S!A2:L6 B:desc", "set S!G2:G6 =B2*2+$B$2", false,
-		"G2 =B2*2+$B$2|G3 =B3*2+$B$2|G4 =B4*2+$B$2|G5 =B5*2+$B$2|G6 =B6*2+$B$2"},
+		"refused"},
 	{"a sort put in, and a fixed cell", "sort S!A2:L6 B:desc", "set S!G2:G6 =B2*2+$B$2", true,
-		"G2 =B2*2+$B$2|G3 =B3*2+$B$2|G4 =B4*2+$B$2|G5 =B5*2+$B$2|G6 =B6*2+$B$2"},
+		"refused"},
 	{"a row taken out, and a fixed cell below it", "rows delete S!3:3", "set S!G2:G5 =B2*$B$5", false,
 		"G2 =B2*$B$6|G4 =B4*$B$6|G5 =B5*$B$6|G6 =B6*$B$6"},
 	{"a fixed cell that is gone", "rows insert S!4:4", "set S!G2:G7 =B2*$B$4", false, "refused"},
@@ -1963,7 +2025,7 @@ var jfixed = []struct {
 	{"another sheet, renamed", "sheet rename T Rates", "set S!G2:G4 =B2*Rates!$B$3", false,
 		"G2 =B2*T!$B$3|G3 =B3*T!$B$3|G4 =B4*T!$B$3"},
 	{"another sheet, through a sort", "sort S!A2:L6 A", "set S!G2:G6 =T!B2", false,
-		"G2 =T!B2|G3 =T!B3|G4 =T!B4|G5 =T!B5|G6 =T!B6"},
+		"refused"},
 	{"another sheet's rows", "rows insert T!3:3", "set S!G2:G4 =$B2*T!$B$5", false,
 		"G2 =$B2*T!$B$4|G3 =$B3*T!$B$4|G4 =$B4*T!$B$4"},
 	{"a fill across", "sort S!A2:L6 B", "set S!G8:I8 =SUM(B2:B6)", false,
@@ -2514,7 +2576,8 @@ func TestJudgeStill(t *testing.T) {
 func TestJudgeFinds(t *testing.T) {
 	for _, f := range []struct{ name, e, l, made, kind string }{
 		{"rows read one too high", "rows insert S!4:4", "set S!G2:G7 =B2*2", "set S!G2:G3 =B2*2 S!G4:G6 =B2*2", "wrong: formula"},
-		{"a fixed cell that went along", "sort S!A2:L6 B:desc", "set S!G2:G6 =$B$2", "set S!G2:G6 =$B$3", "wrong: formula"},
+		{"a fixed cell that went along", "sort S!A2:L6 B:desc", "set S!G2:G6 =SUM(B$2:B$6)", "set S!G2:G6 =SUM(B$3:B$6)", "wrong: formula"},
+		{"a fixed cell of one row", "sort S!A2:L6 B:desc", "set S!G2:G6 =$B$2", "set S!G2:G6 =$B$2", "not refused: it reads some of the rows sorted, by their place"},
 		{"a $ lost", "rows insert S!4:4", "set S!G2:G7 =$B2", "set S!G2:G6 =B2", "wrong: formula"},
 		{"a cell left out", "rows insert S!4:4", "set S!G2:G7 =B2", "set S!G2:G5 =B2", "left out: formula"},
 		{"a cell too many", "rows delete S!4:4", "set S!G2:G5 5", "set S!G2:G6 5", "beside"},

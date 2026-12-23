@@ -32,12 +32,14 @@
 // A History is a workbook and the changes made to it, any of which can be taken
 // out and put back, whatever came after: Without(3), With(3). Those after it are
 // made again for the same cells, each formula led cell by cell, or it is refused
-// with the reason and the number of the change that stands on it.
+// with all the changes that stand on it, and the reason for each.
 //
 // After a restart a program has its workbook back from the file it saved, at
 // once. The history comes back beside it where the program kept two things: the
 // file the history begins at, and the History as JSON, which holds the commands.
-// OpenHistory makes them once more, and takes as long as they took.
+// OpenHistory makes them once more, and takes as long as they took. Where one comes
+// to something else than it did, as it may after an update of this package, those
+// before it are kept, and it says which one and why.
 //
 // # Commands
 //
@@ -78,6 +80,8 @@ type Workbook struct {
 	name, kind string
 	state      *xlsx.State // nil: no file yet
 	values     struct {
+		marked sync.Once
+		mark   string // what holds gives
 		sync.Mutex
 		csv    *grid.Workbook
 		worked *grid.Workbook // with the results worked out that the file lacks

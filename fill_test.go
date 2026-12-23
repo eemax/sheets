@@ -30,7 +30,7 @@ func TestAgainFills(t *testing.T) {
 		{name: "its own row, a row in", first: insert, change: []Command{Cmd("set", "S!D2:D7", "=B2*2")}, want: "c=B2*2 a=B3*2 e=B4*2 b=B5*2 d=B6*2"},
 		{name: "its own row by {r}, a row in", first: insert, change: []Command{Cmd("set", "S!D2:D7", "=B{r}*2")}, want: "c=B2*2 a=B3*2 e=B4*2 b=B5*2 d=B6*2"},
 		{name: "its own row, a row out", first: del, change: []Command{Cmd("set", "S!D2:D5", "=B2*2")}, want: "c=B2*2 a=B3*2 e= b=B5*2 d=B6*2"},
-		{name: "a fixed cell among those sorted", first: sort, change: []Command{Cmd("set", "S!D2:D6", "=B2*2+$B$2")}, want: "c=B2*2+$B$2 a=B3*2+$B$2 e=B4*2+$B$2 b=B5*2+$B$2 d=B6*2+$B$2"},
+		{name: "a fixed cell among those sorted", first: sort, change: []Command{Cmd("set", "S!D2:D6", "=B2*2+$B$2")}, refused: "were sorted"},
 		{name: "a running total, a sort", first: sort, change: []Command{Cmd("set", "S!D2:D6", "=N(D1)+B2")}, want: "c=N(D1)+B2 a=N(D2)+B3 e=N(D3)+B4 b=N(D4)+B5 d=N(D5)+B6"},
 		{name: "a running total, a row in", first: insert, change: []Command{Cmd("set", "S!D2:D7", "=N(D1)+B2")}, want: "c=N(D1)+B2 a=N(D2)+B3 e=N(D3)+B4 b=N(D4)+B5 d=N(D5)+B6"},
 		{name: "two rows up, a row in between", first: insert, change: []Command{Cmd("set", "S!D3:D7", "=B1&B3")}, refused: "came or went"},

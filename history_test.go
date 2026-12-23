@@ -6,6 +6,7 @@ import (
 	"math/rand"
 	"os"
 	"reflect"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -172,5 +173,185 @@ func TestHistory(t *testing.T) {
 	data, _ := json.Marshal(h)
 	if _, err := OpenHistory(h.Now(), data); err == nil || !strings.Contains(err.Error(), "another workbook") {
 		t.Errorf("on another workbook: %v", err)
+	}
+}
+
+// All that stands on a change is named in one answer, with the reason for each, and
+// what is left without them is there already.
+func TestStands(t *testing.T) {
+	h := NewHistory(costs(t))
+	for _, line := range []string{
+		"rows insert Costs!2", "set Costs!A2 Pen Costs!B2 3 Costs!C2 4", "set Costs!D1 Paid", "style Costs!A2 bold",
+		"note Costs!A2 new", "set Costs!D3 yes", "set Sum!C1 =Costs!B2",
+	} {
+		h = then(t, h, line)
+	}
+	_, err := h.Without(0)
+	var on *Stands
+	if !errors.As(err, &on) {
+		t.Fatal(err)
+	}
+	var all []int
+	for _, s := range on.All {
+		if all = append(all, s.Change); s.Err == nil {
+			t.Errorf("change %d stands on it for no reason", s.Change)
+		}
+	}
+	if !reflect.DeepEqual(all, []int{1, 3, 4, 6}) || on.Change != 1 || on.Err != on.All[0].Err {
+		t.Fatalf("what stands on it: %v", all)
+	}
+	out, err := h.Without(append(all, 0)...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := sameCells(out.Now(), on.Rest.Now()); err != nil || !reflect.DeepEqual(steps(out), steps(on.Rest)) {
+		t.Errorf("without them %v, and Rest is %v: %v", steps(out), steps(on.Rest), err)
+	}
+	if back, err := on.Rest.With(0, 1, 3, 4, 6); err != nil || sameCells(back.Now(), h.Now()) != nil {
+		t.Errorf("put back, it is another: %v", err)
+	}
+}
+
+func then(t *testing.T, h *History, line string) *History {
+	t.Helper()
+	cmds, err := Parse(line)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := h.Now().Run(cmds...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h, err = h.Then(c); err != nil {
+		t.Fatal(err)
+	}
+	return h
+}
+
+// A stored history of which a change comes to something else than it did keeps those
+// before it, and says which one it is.
+func TestHistoryStops(t *testing.T) {
+	h := NewHistory(costs(t))
+	for _, line := range []string{"set Costs!B4 20", "sort Costs Price", "set Costs!C4 1", "set Costs!D1 Paid", "set Costs!D4 yes"} {
+		h = then(t, h, line)
+	}
+	whole := h
+	h, err := h.Without(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.Marshal(h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name   string
+		was    string // of what was written down
+		now    string
+		change int // the first that is not back; 9: all are
+		in     string
+		says   string
+	}{
+		{"as it was", "", "", 9, "01111", ""},
+		{"one comes to something else", `["set","Costs!D1","Paid"]`, `["set","Costs!D1","Payed"]`, 3, "011", "something else"},
+		{"one is refused", `["set","Costs!C4","1"]`, `["sett","Costs!C4","1"]`, 2, "01", "not made any more"},
+		{"the first one is", `["set","Costs!B4","20"]`, `["set","Costs!B4","21"]`, 0, "", "something else"},
+		{"one comes to something else only where it is made again", `"here":"`, `"here":"0`, 1, "0", "something else"},
+	} {
+		text := strings.Replace(string(data), c.was, c.now, 1)
+		if c.was != "" && text == string(data) {
+			t.Fatalf("%s: nothing to change in %s", c.name, data)
+		}
+		got, err := OpenHistory(costs(t), []byte(text))
+		var at *Stopped
+		switch {
+		case c.change == 9:
+			if err != nil {
+				t.Errorf("%s: %v", c.name, err)
+			}
+		case !errors.As(err, &at) || at.Change != c.change || !strings.Contains(err.Error(), c.says):
+			t.Errorf("%s: %v", c.name, err)
+		}
+		if got == nil {
+			t.Errorf("%s: no history", c.name)
+			continue
+		}
+		if in := bits(got.Changes()); in != c.in {
+			t.Errorf("%s: it has %s, should have %s", c.name, in, c.in)
+		}
+		if n := len(got.Changes()); n > 1 { // and it goes on as any
+			if _, err := got.With(0); err != nil {
+				t.Errorf("%s: %v", c.name, err)
+			}
+			then(t, got, "set Costs!A9 more")
+		}
+	}
+
+	// One written down before each change had its mark.
+	old := regexp.MustCompile(`,"(first|here)":"[0-9a-f]+"`).ReplaceAllString(string(data), "")
+	if strings.Contains(old, "here") || old == string(data) {
+		t.Fatal(old)
+	}
+	if got, err := OpenHistory(costs(t), []byte(old)); err != nil || sameCells(got.Now(), h.Now()) != nil {
+		t.Errorf("without marks: %v", err)
+	}
+	if _, err := whole.Without(1); err != nil {
+		t.Error(err)
+	}
+}
+
+// A row that comes back stays empty in a column filled when it was not there: the
+// change says so, and gives the command that fills it, which works.
+func TestLeftEmpty(t *testing.T) {
+	const book = "write S!A1 <<END\nname\tprice\nd\t4\na\t1\nc\t3\ne\t5\nb\t2\nEND\n"
+	for _, c := range []struct{ name, first, last, wants string }{
+		{"one between", "rows delete S!4", "set S!C2:C5 =B2*2", "set 'S!C4' '=B4*2'"},
+		{"two between", "rows delete S!3:4", "set S!C2:C4 =B2*2", "set 'S!C3:C4' '=B3*2'"},
+		{"a word", "rows delete S!4", "set S!C2:C5 yes", "set 'S!C4' yes"},
+		{"a number below nothing", "rows delete S!4", "set S!C2:C5 -5", "set -- 'S!C4' -5"},
+		{"the last", "rows delete S!6", "set S!C2:C5 =B2*2", "set 'S!C6' '=B6*2'"},
+		{"the first", "rows delete S!2", "set S!C2:C5 =B2*2", "set 'S!C2' '=B2*2'"},
+		{"written as a block", "rows delete S!4", "write S!C1 <<END\ntwice\n=B{r}*2\n=B{r}*2\n=B{r}*2\n=B{r}*2\nEND", "set 'S!C4' '=B4*2'"},
+		{"each its own", "rows delete S!4", "write S!C1 <<END\nw\nx\ny\nz\nu\nEND", ""},
+		{"an empty row", "rows insert S!4\nrows delete S!4", "set S!C2:C6 =B2*2", ""},
+		{"a row that goes", "rows insert S!4", "set S!C2:C7 =B2*2", ""},
+		{"a look", "rows delete S!4", "style S!A2:B5 bold", ""},
+		{"one cell", "rows delete S!4", "set S!C4 9", ""},
+	} {
+		w, err := New("S.xlsx")
+		if err != nil {
+			t.Fatal(err)
+		}
+		h := then(t, NewHistory(w), book)
+		h = then(t, then(t, NewHistory(h.Now()), c.first), c.last)
+		out, err := h.Without(0)
+		if err != nil {
+			t.Errorf("%s: %v", c.name, err)
+			continue
+		}
+		again := out.Changes()[1]
+		var got []string
+		for _, f := range again.leftEmpty() {
+			got = append(got, f.Commands[0].String())
+		}
+		if strings.Join(got, "; ") != c.wants {
+			t.Errorf("%s: it gives %q, should give %q\n%v", c.name, got, c.wants, steps(out))
+			continue
+		}
+		if c.wants == "" {
+			continue
+		}
+		if r := again.Report(); !strings.Contains(r, "to finish: S!C") || !strings.Contains(r, c.wants) {
+			t.Errorf("%s: it does not say so: %s", c.name, r)
+		}
+		done := then(t, out, c.wants)
+		if left := done.Changes()[2].leftEmpty(); left != nil {
+			t.Errorf("%s: after it, %v", c.name, left)
+		}
+		for r := 2; r <= 6; r++ {
+			if done.Now().Cell(Place{"S", r, 3}).String() == "" {
+				t.Errorf("%s: row %d is empty still", c.name, r)
+			}
+		}
 	}
 }

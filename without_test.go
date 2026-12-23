@@ -16,6 +16,18 @@ O-5	Bag	1	40	=C{r}*D{r}
 END
 `
 
+// goods are out of the order of their names; sorted, each stands in another's row.
+const goods = `write t!A1 <<END
+name	price	qty
+d	40	4
+a	5	1
+c	30	3
+e	50	9
+b	20	2
+END
+sheet add u
+`
+
 func appended(order, item string) string {
 	return fmt.Sprintf("write Orders --append <<END\nOrder\tItem\tQty\tPrice\n%s\t%s\t2\t9\nEND", order, item)
 }
@@ -43,8 +55,7 @@ func TestWithoutByHand(t *testing.T) {
 			"sort Orders!A1:E6 Item\nrows insert Orders!5\nset Orders!A5 x", ""},
 		{"a column filled beside those sorted, with a gap", orders, []string{"rows insert Orders!4 -n 2", "sort Orders!A1:E8 Item", "set Orders!G2:G6 '=E2*2'"},
 			"sort Orders!A1:E6 Item\nset Orders!G2:G6 '=E2*2'", ""},
-		{"a block typed beside those sorted", orders, []string{"rows delete Orders!3", "sort Orders!A1:E5 Item", "write Orders!G2 <<END\nbag\ncup\npad\npen\nEND"},
-			"sort Orders!A1:E6 Item\nset Orders!G2 bag Orders!G3 cup Orders!G5 pad Orders!G6 pen", ""},
+		{"a block typed beside those sorted", orders, []string{"rows delete Orders!3", "sort Orders!A1:E5 Item", "write Orders!G2 <<END\nbag\ncup\npad\npen\nEND"}, "", "with a gap"},
 		{"a word beside a row that sorts elsewhere", orders, []string{"set Orders!C2 100", "sort Orders!A1:E6 Qty", "set Orders!F6 paid"},
 			"sort Orders!A1:E6 Qty\nset Orders!F4 paid", ""},
 		{"a look on a row, and on cells beside it", orders, []string{"sort Orders!A1:E6 Item", "set Orders!F2:F6 '=E2*2'", "style Orders!A2:F2 fill=yellow"},
@@ -78,13 +89,10 @@ func TestWithoutByHand(t *testing.T) {
 		{"a list beside rows that were sorted", orders, []string{"sort Orders!A1:E6 Item", "validate Orders!F2 list '=$B$2:$B$6'"}, "validate Orders!F6 list '=$B$2:$B$6'", ""},
 		{"rows frozen", orders, []string{"rows insert Orders!1 -n 2", "view Orders --freeze 3"}, "view Orders --freeze 1", ""},
 		{"a row deleted that a query taken out had a part of", orders, []string{"query 'select Item from Orders' --into Orders!H1", "rows delete Orders!3"}, "rows delete Orders!3", ""},
-		{"a rate beside those sorted, with a gap", orders, []string{"sort Orders!A1:E6 Item", "set Orders!H2 0.25", "set Orders!F2:F6 '=E2*$H$2'", "style Orders!H2 fill=yellow"},
-			"set Orders!H2 0.25\nset Orders!F2:F6 '=E2*$H$2'\nstyle Orders!H2 fill=yellow", ""},
-		{"a rate right beside them", orders, []string{"sort Orders!A1:E6 Item", "set Orders!F2 0.25", "set Orders!H1 '=E2*$F$2'"}, "", "right beside rows"},
-		{"a sum beside them, read elsewhere", orders, []string{"sort Orders!A1:E6 Item", "set Orders!H2 '=SUM(E2:E6)'", "set Report!A1 '=Orders!H2'"},
-			"set Orders!H2 '=SUM(E2:E6)'\nset Report!A1 '=Orders!H2'", ""},
-		{"a small table beside them", orders, []string{"sort Orders!A1:E6 Item", "write Orders!H1 <<END\nFrom\tRate\n0\t1\n10\t2\n30\t3\nEND", "set Orders!F2:F6 '=VLOOKUP(E2,$H$2:$I$4,2)'"},
-			"write Orders!H1 <<END\nFrom\tRate\n0\t1\n10\t2\n30\t3\nEND\nset Orders!F2:F6 '=VLOOKUP(E2,$H$2:$I$4,2)'", ""},
+		{"a rate beside those sorted, with a gap", orders, []string{"sort Orders!A1:E6 Item", "set Orders!H2 0.25", "set Orders!F2:F6 '=E2*$H$2'", "style Orders!H2 fill=yellow"}, "", "with a gap"},
+		{"a rate right beside them", orders, []string{"sort Orders!A1:E6 Item", "set Orders!F2 0.25", "set Orders!H1 '=E2*$F$2'"}, "", "some of the rows that were sorted"},
+		{"a sum beside them, read elsewhere", orders, []string{"sort Orders!A1:E6 Item", "set Orders!H2 '=SUM(E2:E6)'", "set Report!A1 '=Orders!H2'"}, "", "with a gap"},
+		{"a small table beside them", orders, []string{"sort Orders!A1:E6 Item", "write Orders!H1 <<END\nFrom\tRate\n0\t1\n10\t2\n30\t3\nEND", "set Orders!F2:F6 '=VLOOKUP(E2,$H$2:$I$4,2)'"}, "", "with a gap"},
 		{"a small table as high as they are", orders, []string{"sort Orders!A1:E6 Item", "write Orders!H2 <<END\na\t1\nb\t2\nc\t3\nd\t4\ne\t5\nEND"}, "", "with a gap"},
 		{"a chart beside them", orders, []string{"sort Orders!A1:E6 Item", "chart add Orders!B1:C6 --at H2 --type bar"}, "chart add Orders!B1:C6 --at H2 --type bar", ""},
 		{"a word that kept a column apart", orders, []string{"set Orders!G3 note", "sort Orders!A1:E6 Item", "set Orders!G6 paid", "style Orders!A2:F2 fill=yellow"},
@@ -97,14 +105,35 @@ func TestWithoutByHand(t *testing.T) {
 		{"an Excel table of them", orders, []string{"rows delete Orders!6", "table add Orders!A1:E5 --name Sales"}, "", "right beside it"},
 		{"a sort of them", orders, []string{"rows delete Orders!6", "sort Orders!A1:E5 Item"}, "", "right beside it"},
 		{"a chart of them", orders, []string{"rows delete Orders!6", "chart add Orders!B1:C5 --at H2 --type bar"}, "", "right beside it"},
-		{"cells one by one, and a row of them is gone", orders, []string{appended("O-6", "Hat"), "set Orders!G2 a Orders!G3 b Orders!G4 c Orders!G5 d Orders!G6 e Orders!G7 f"},
-			"set Orders!G2 a Orders!G3 b Orders!G4 c Orders!G5 d Orders!G6 e", ""},
+		{"cells one by one, and a row of them is gone", orders, []string{appended("O-6", "Hat"), "set Orders!F2 a Orders!F3 b Orders!F4 c Orders!F5 d Orders!F6 e Orders!F7 f"},
+			"set Orders!F2 a Orders!F3 b Orders!F4 c Orders!F5 d Orders!F6 e", ""},
 		{"a report of a query, of other numbers", orders, []string{"set Orders!D2 9", "query 'select Item, Total from Orders order by Total' --into Rep", "style Rep!B2:B6 format=0.00", "set Rep!B8 '=SUM(B2:B6)'", "chart add Rep --at E2 --type bar"},
 			"query 'select Item, Total from Orders order by Total' --into Rep\nstyle Rep!B2:B6 format=0.00\nset Rep!B8 '=SUM(B2:B6)'\nchart add Rep --at E2 --type bar", ""},
 		{"a word beside a row of a report that has the same rows", orders, []string{"set Orders!D2 9", "query 'select Item, Total from Orders order by Item' --into Rep", "set Rep!C3 yes"},
 			"query 'select Item, Total from Orders order by Item' --into Rep\nset Rep!C3 yes", ""},
-		{"a word beside a row of one that has others", orders, []string{"set Orders!D2 900", "query 'select Item, Total from Orders order by Total' --into Rep", "set Rep!C2 yes"}, "", "of a query's result that is another now"},
+		{"a word beside a row of one that has others", orders, []string{"set Orders!D2 900", "query 'select Item, Total from Orders order by Total' --into Rep", "set Rep!C2 yes"}, "", "of a query's result that has other rows now"},
 		{"a word on a row of such a report", orders, []string{"set Orders!D2 9", "query 'select Item, Total from Orders order by Total' --into Rep", "set Rep!A3 Ink!"}, "", "not there any more"},
+		{"cells set aside, of a row", goods, []string{"sort t!A2:C6 A", "move t!B3:C3 t!E3"}, "", "with a gap"},
+		{"cells set aside, of a row that has none", goods, []string{"sort t!A2:C6 A", "move t!B2:C2 t!B9"}, "move t!B3:C3 t!B9", ""},
+		{"a row set aside", goods, []string{"sort t!A2:C6 A", "move t!A2:C2 t!A9"}, "move t!A3:C3 t!A9", ""},
+		{"a name for a row", goods, []string{"sort t!A2:C6 A", "name t!A2:C2 Top"}, "name t!A3:C3 Top", ""},
+		{"a name for a row, and its sum", goods, []string{"sort t!A2:C6 A", "name t!A2:C2 Top", "set t!B9 '=SUM(Top)'"},
+			"", "name Top"},
+		{"a name there was, for a place", goods + "name t!B2 First\n", []string{"sort t!A2:C6 A", "set t!B9 '=First*2'"}, "", "First"},
+		{"a name for some rows, that came apart", goods, []string{"sort t!A2:C6 A", "name t!B2:B3 Some"}, "", "do not stand together"},
+		{"a formula on another sheet, of a row", goods, []string{"sort t!A2:C6 A", "set u!A1 =t!B2"}, "", "some of the rows that were sorted"},
+		{"one below the table", goods, []string{"sort t!A2:C6 A", "set t!B9 =B2"}, "", "some of the rows that were sorted"},
+		{"one beside it", goods, []string{"sort t!A2:C6 A", "set t!H1 =B2"}, "", "some of the rows that were sorted"},
+		{"one on another sheet, of a row that stayed", goods, []string{"sort t!A2:C6 C", "set u!A1 =t!B2"}, "", "some of the rows that were sorted"},
+		{"of some rows that are the same ones", goods, []string{"sort t!A3:C4 A", "set u!A1 '=SUM(t!B2:B4)'"}, "set u!A1 '=SUM(t!B2:B4)'", ""},
+		{"of some rows, the last of which stayed", goods, []string{"sort t!A3:C6 B:desc", "set u!A1 '=SUM(t!B2:B4)'"}, "", "some of the rows that were sorted"},
+		{"a dropdown of some rows", goods, []string{"sort t!A2:C6 A", "validate t!E9 list '=t!$A$2:$A$3'"}, "", "some of the rows that were sorted"},
+		{"the third of them", goods, []string{"sort t!A2:C6 A", "set u!A1 '=INDEX(t!B2:B6,3)'"}, "", "order of the rows"},
+		{"the third row below a header", goods, []string{"sort t!A2:C6 A", "set u!A1 '=HLOOKUP(\"price\",t!A1:C6,3,FALSE)'"}, "", "order of the rows"},
+		{"the one after that found", goods, []string{"sort t!A2:C6 A", "set u!A1 '=INDEX(t!B2:B6,MATCH(\"c\",t!A2:A6,0)+1)'"}, "", "order of the rows"},
+		{"the one found", goods, []string{"sort t!A2:C6 A", "set u!A1 '=INDEX(t!B2:B6,MATCH(\"c\",t!A2:A6,0))'"}, "set u!A1 '=INDEX(t!B2:B6,MATCH(\"c\",t!A2:A6,0))'", ""},
+		{"a row of which a part went down below a new header", goods, []string{"table add t!A3:C6 Goods --no-header", "rows insert t!5"}, "", "stand in another row"},
+		{"a script, over rows in another order", goods, []string{"sort t!A2:C6 A", "do <<'END'\nset t!B2 7\nEND"}, "", "cannot be told from its words"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			run := func(w *Workbook, script string) *Change {

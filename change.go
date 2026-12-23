@@ -31,6 +31,10 @@ type Change struct {
 	run   *cli.HeldRun
 	once  sync.Once
 	cells []CellChange
+
+	along *Way // made Again: from where it was first made
+	left  sync.Once
+	empty []Fix
 }
 
 // Said is what a command printed. Problems is set by those that check a
@@ -72,10 +76,16 @@ func (c *Change) Changed() bool { return c.After != c.Before }
 // new errors and unknown results, features lost, what is left to finish, each
 // with the command that does it. It compares the two files, so it takes longer
 // than the change itself did; "" when nothing changed.
-func (c *Change) Report() string { return c.run.Report() }
+func (c *Change) Report() string {
+	out := c.run.Report()
+	for _, f := range c.leftEmpty() {
+		out += "to finish: " + f.What + ": " + f.Commands[0].String() + "\n"
+	}
+	return out
+}
 
 // ToFinish is what the Report says is left to finish, with the commands for it.
-func (c *Change) ToFinish() []Fix { return fixes(c.run.Left()) }
+func (c *Change) ToFinish() []Fix { return append(fixes(c.run.Left()), c.leftEmpty()...) }
 
 // A CellChange is a cell that is not as it was.
 type CellChange struct {

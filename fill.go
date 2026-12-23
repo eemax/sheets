@@ -3,6 +3,7 @@ package sheets
 import (
 	"errors"
 	"fmt"
+	"iter"
 	"slices"
 	"strings"
 
@@ -17,12 +18,14 @@ import (
 // read there:
 //
 //   - in its own row, the same column, wherever the row went;
-//   - so many rows away, what stands so far from it now where a sort moved it, and
-//     what it read where lines came or went, as Excel's own editing has it;
-//   - at a fixed row or column, the place: it goes as lines come and go, and a sort
-//     goes on within it.
+//   - where no rows were sorted, what it read, as Excel's own editing has it;
+//   - rows that were sorted as what they are together: a range over all of them, or a
+//     formula filled over all of them that reads so many rows up or down.
 //
-// Where those do not say one thing, the change is refused.
+// One that singles out some of the rows sorted ($B$2, B3 from another row, B2:B4)
+// reads a place now and read a row then, or the other way round: unless the two
+// are the same, the change is refused. leader.told (internal/cli/rows.go) has the
+// same rule for the words of a command.
 
 // filler leads the formulas of one command.
 type filler struct {
@@ -173,7 +176,8 @@ func hullOf(s step, sheet string, col, n int, mixed bool) *hull {
 
 var (
 	errGone   = errors.New("reads what is not there any more")
-	errSorted = errors.New("reads other rows of those that were sorted: whether the place is meant or what stood there cannot be told")
+	errSorted = errors.New("reads some of the rows that were sorted, and not all: whether the place is meant or what stood there cannot be told")
+	errOrder  = errors.New("goes by the order of the rows, which is another now")
 	errAmong  = errors.New("reads other rows among which some came or went: which are meant now cannot be told")
 	errParted = errors.New("reads cells of which some were moved or pasted over, and others not")
 	errEdge   = errors.New("reads cells next to which others came: whether those are meant too cannot be told")
@@ -190,9 +194,53 @@ func (f *filler) column(k int, x Place) (Place, bool) {
 	return s.to(Place{Sheet: x.Sheet, Col: x.Col})
 }
 
-// place is where a place of the sheet stands after the k-th step: a sort goes on
-// within it.
+// place is where a place stands after the k-th step. One among rows that were
+// sorted is told only where the row that stood there still does.
 func (f *filler) place(k int, x Place) (Place, error) {
+	s := f.way.steps[k]
+	p, err := f.spot(k, x)
+	if err != nil {
+		return p, err
+	}
+	if x.Row > 0 && x.Col == 0 {
+		return p, f.lined(k, x, x)
+	}
+	if f.hull(k, x.Sheet, x.Col).at(x.Row) != nil {
+		if to, ok := s.to(x); !ok || to != p {
+			return p, errSorted
+		}
+	}
+	return p, nil
+}
+
+// lined tells what is wrong with whole rows, from x to other, of which some were
+// sorted and others not, or elsewhere now.
+func (f *filler) lined(k int, x, other Place) error {
+	lo, hi := min(x.Row, other.Row), max(x.Row, other.Row)
+	for _, y := range flat(f.way.steps[k : k+1]) {
+		if y.Sorted == nil {
+			continue
+		}
+		of := y.Sorted.of()
+		for _, col := range []int{of.Col1, of.Col2} {
+			h := f.hull(k, x.Sheet, col)
+			for r := lo; h != nil && r <= min(hi, h.hi); r++ {
+				b := h.at(r)
+				if b == nil || lo <= b.first && b.last <= hi {
+					continue
+				}
+				if to, ok := f.way.steps[k].to(Place{x.Sheet, r, col}); !ok || b.mixed || !b.whole || to.Row != b.min+r-b.first {
+					return errSorted
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// spot is where a place of the sheet stands after the k-th step, with a sort going
+// on within it, whatever row stands there.
+func (f *filler) spot(k int, x Place) (Place, error) {
 	s := f.way.steps[k]
 	if x.Row > 0 && x.Col == 0 && s.Sorted != nil {
 		return x, nil
@@ -201,9 +249,6 @@ func (f *filler) place(k int, x Place) (Place, error) {
 	switch {
 	case b == nil:
 		p, ok := s.to(x)
-		if !ok {
-			p, ok = s.through(x, asResult)
-		}
 		if !ok {
 			return p, errGone
 		}
@@ -227,12 +272,12 @@ type copied struct {
 	down   bool // they are several rows
 	across bool // or columns
 	lines  bool // whole columns (or rows): at is their first cell
-	stays  bool // it is of no row beside it, and a sort of those leaves it
+	sorted bool // it stands in rows that were sorted, or reads some
 }
 
 // cell leads the formula of a cell at p, one of those of. Row 0: of a sheet.
-func (f *filler) cell(text string, p Place, of grid.Range, stays bool) (string, error) {
-	c := &copied{filler: f, of: of, stays: stays, down: of.R2 > of.R1, across: of.C2 > of.C1}
+func (f *filler) cell(text string, p Place, of grid.Range) (string, error) {
+	c := &copied{filler: f, of: of, down: of.R2 > of.R1, across: of.C2 > of.C1}
 	c.lines = p.Row > 0 && (of.R1 == 1 && of.R2 == MaxRows || of.C1 == 1 && of.C2 == MaxCols)
 	c.at = []Place{p}
 	for _, s := range f.way.steps {
@@ -240,6 +285,9 @@ func (f *filler) cell(text string, p Place, of grid.Range, stays bool) (string, 
 			line := Place{Sheet: p.Sheet, Col: p.Col}
 			if of.R2 < MaxRows {
 				line = Place{Sheet: p.Sheet, Row: p.Row}
+				if s.sorts(p.Sheet) {
+					return "", errSorted
+				}
 			}
 			to, ok := s.to(line)
 			if !ok {
@@ -248,7 +296,7 @@ func (f *filler) cell(text string, p Place, of grid.Range, stays bool) (string, 
 			p = Place{to.Sheet, max(to.Row, 1), max(to.Col, 1)}
 		} else {
 			var ok bool
-			if p, ok = c.home(s, p); !ok {
+			if p, ok = s.to(p); !ok {
 				return "", errGone
 			}
 		}
@@ -274,6 +322,9 @@ func (f *filler) cell(text string, p Place, of grid.Range, stays bool) (string, 
 	if failed != nil {
 		return "", failed
 	}
+	if by := byOrder(text); by != nothing && f.sorts() && (c.sorted || by == anywhere) && !(by == numbered && c.all()) {
+		return "", errOrder
+	}
 	// Names that say which sheet they are of: Costs!Rate.
 	for _, s := range f.flat {
 		if s.Sheet == nil {
@@ -293,14 +344,6 @@ func (f *filler) cell(text string, p Place, of grid.Range, stays bool) (string, 
 		}
 	}
 	return out, nil
-}
-
-// home leads the cell itself over a step.
-func (c *copied) home(s step, p Place) (Place, bool) {
-	if c.stays {
-		return s.through(p, asFrame)
-	}
-	return s.to(p)
 }
 
 // spread says what is wrong with a formula of the cell p that fills others too,
@@ -471,9 +514,10 @@ func (c *copied) step(k int, x, other end, one bool) (Place, error) {
 		return c.line(k, x, other, one)
 	}
 	var moved *block // the cell's own rows were sorted
-	if home.Row > 0 && !c.stays {
+	if home.Row > 0 {
 		moved = c.hull(k, home.Sheet, home.Col).at(home.Row)
 	}
+	c.sorted = c.sorted || moved != nil || c.among(k, x, other)
 	if moved == nil || x.Row == 0 {
 		return c.still(k, x, other, one)
 	}
@@ -502,14 +546,9 @@ func (c *copied) step(k int, x, other end, one bool) (Place, error) {
 	if !c.down {
 		switch {
 		case ownRow && (one || other.Row == x.Row) && !x.rowFixed:
-			p, ok := c.column(k, x.Place)
-			if !ok {
-				return c.nearestColumn(k, x, other, now)
-			}
-			p.Row = now.Row
-			return p, nil
+			return c.ownRow(k, x, other, now)
 		case x.own && !x.rowFixed:
-			if p, ok := kept(); ok && (!other.rowFixed || one || c.sorted(k, x, lo, hi)) {
+			if p, ok := kept(); ok && (!other.rowFixed || one || c.takesAll(k, x, lo, hi)) {
 				return p, nil
 			}
 			return x.Place, errSorted
@@ -517,28 +556,41 @@ func (c *copied) step(k int, x, other end, one bool) (Place, error) {
 		return c.nearest(k, x, other)
 	}
 	if x.rowFixed {
-		return c.nearest(k, x, other)
+		if !one && x.own && !other.rowFixed && !c.over(k, moved) { // a running total of some of them
+			return x.Place, errSorted
+		}
+		if one || !x.own || !c.over(k, moved) || !c.edgeOf(k, x) {
+			return c.nearest(k, x, other)
+		}
+		if !moved.closed { // from the first of the rows down to each, or up from the last
+			return x.Place, errAmong
+		}
+		p, err := c.spot(k, x.Place)
+		if b := c.hull(k, x.Sheet, x.Col).at(x.Row); b != nil && !b.whole && !b.mixed {
+			p, _ = c.column(k, x.Place)
+			if p.Row, err = b.min, nil; x.Row == b.last {
+				p.Row = b.max
+			}
+		}
+		return p, err
+	}
+	if ownRow {
+		return c.ownRow(k, x, other, now)
 	}
 	// As far from the cell as it was.
 	p, ok := c.column(k, x.Place)
 	if !ok {
-		if !ownRow {
-			return x.Place, errGone
-		}
-		return c.nearestColumn(k, x, other, now)
+		return x.Place, errGone
 	}
-	if ownRow {
-		p.Row = now.Row
-		return p, nil
+	if !x.own { // rows of another sheet: whether they go with those sorted
+		return c.unmoved(k, x)
 	}
 	far := x.Row - home.Row
-	for r, rows := moved.first, c.filled(k); r <= moved.last; r++ {
-		if x.dr != 0 && !rows[r] { // the first of them has another formula, or none
-			return x.Place, errSorted
-		}
+	if x.dr != 0 && !c.over(k, moved) { // the first of them has another formula, or none
+		return x.Place, errSorted
 	}
 	if moved.whole {
-		at, err := c.place(k, x.Place)
+		at, err := c.spot(k, x.Place)
 		switch {
 		case err == nil:
 			if x.own && c.lost(k, x, home) {
@@ -566,8 +618,83 @@ func (c *copied) step(k int, x, other end, one bool) (Place, error) {
 	return p, nil
 }
 
-// sorted tells whether a range has all rows that were sorted.
-func (c *copied) sorted(k int, x end, lo, hi int) bool {
+// ownRow leads an end in the cell's own row, which was sorted: with it, where what
+// it reads went along too.
+func (c *copied) ownRow(k int, x, other end, now Place) (Place, error) {
+	p, ok := c.column(k, x.Place)
+	if !ok {
+		return c.nearestColumn(k, x, other, now)
+	}
+	if q, ok := c.way.steps[k].to(x.Place); ok && q.Row != now.Row {
+		return x.Place, errSorted
+	}
+	p.Row = now.Row
+	return p, nil
+}
+
+// unmoved leads what a formula given to rows that were sorted reads row by row on
+// another sheet: where each still stands beside the same one.
+func (c *copied) unmoved(k int, x end) (Place, error) {
+	p, err := c.place(k, x.Place)
+	if home, now := c.at[k], c.at[k+1]; err == nil && p.Row-now.Row != x.Row-home.Row {
+		return p, errSorted
+	}
+	return p, err
+}
+
+// over tells whether the formula was given to all the rows of a block.
+func (c *copied) over(k int, b *block) bool {
+	rows := c.filled(k)
+	for r := b.first; r <= b.last; r++ {
+		if !rows[r] {
+			return false
+		}
+	}
+	return true
+}
+
+// all is over for every block that was sorted.
+func (c *copied) all() bool {
+	for k := range c.way.steps {
+		if b := c.hull(k, c.at[k].Sheet, c.at[k].Col).at(c.at[k].Row); b != nil && !c.over(k, b) {
+			return false
+		}
+	}
+	return true
+}
+
+// edgeOf tells whether a row is the first or the last of a block, or in none.
+func (c *copied) edgeOf(k int, x end) bool {
+	b := c.hull(k, x.Sheet, x.Col).at(x.Row)
+	return b == nil || x.Row == b.first || x.Row == b.last
+}
+
+// among tells whether a range has any row that was sorted.
+func (c *copied) among(k int, x, other end) bool {
+	if x.Row == 0 {
+		return c.way.steps[k].sorts(x.Sheet)
+	}
+	for _, col := range []int{x.Col, other.Col} {
+		if h := c.hull(k, x.Sheet, col); h != nil && min(x.Row, other.Row) <= h.hi && max(x.Row, other.Row) >= h.lo {
+			return true
+		}
+	}
+	return false
+}
+
+// sorts tells whether a step sorts rows of a sheet, or a filler's way any.
+func (s step) sorts(sheet string) bool {
+	return slices.ContainsFunc(flat([]step{s}), func(x step) bool {
+		return x.Sorted != nil && strings.EqualFold(x.Sorted.Area.Sheet, sheet)
+	})
+}
+
+func (f *filler) sorts() bool {
+	return slices.ContainsFunc(f.flat, func(x step) bool { return x.Sorted != nil })
+}
+
+// takesAll tells whether a range has all rows that were sorted.
+func (c *copied) takesAll(k int, x end, lo, hi int) bool {
 	h := c.hull(k, x.Sheet, x.Col)
 	return h != nil && lo <= h.lo && hi >= h.hi
 }
@@ -578,6 +705,15 @@ func (c *copied) still(k int, x, other end, one bool) (Place, error) {
 	s, home := c.way.steps[k], c.at[k]
 	relRow, relCol := x.own && !x.rowFixed && x.Row > 0, x.own && !x.colFixed && x.Col > 0
 	p, err := c.place(k, x.Place)
+	if err == errSorted && c.down && relRow {
+		// The row it reads was sorted among those the formula was given to.
+		if b := c.hull(k, x.Sheet, x.Col).at(x.Row); b != nil && b.whole && !b.mixed && c.over(k, b) {
+			p, err = c.spot(k, x.Place)
+		}
+	}
+	if err == errSorted && one {
+		return p, err
+	}
 	if h := c.hull(k, x.Sheet, x.Col); !one && h != nil {
 		p, err = c.nearest(k, x, other) // the rows sorted within it are the same ones
 		if err == errGone {
@@ -657,6 +793,19 @@ func (c *copied) came(k int, x, other end, home, p Place) bool {
 
 func abs(n int) int { return max(n, -n) }
 
+// landed tells whether what stands at p, beside where x is now, was cut elsewhere
+// and pasted there, and not the range beside it.
+func (f *filler) landed(k int, x, p Place) bool {
+	s := f.way.steps[k]
+	if !slices.ContainsFunc(flat([]step{s}), func(y step) bool { return y.Moved != nil }) {
+		return false
+	}
+	was, ok := s.back().to(p)
+	to, there := s.to(x)
+	return ok && there && was != p && (!strings.EqualFold(was.Sheet, x.Sheet) || (was.Row < x.Row) != (p.Row < to.Row) || (was.Col < x.Col) != (p.Col < to.Col) ||
+		(was.Row > x.Row) != (p.Row > to.Row) || (was.Col > x.Col) != (p.Col > to.Col))
+}
+
 // edge tells whether a line came right beside a range, at its end x: a last row
 // put back below those a total adds up.
 func (c *copied) edge(k int, x, other end, p Place) bool {
@@ -669,7 +818,7 @@ func (c *copied) edge(k int, x, other end, p Place) bool {
 		if q.Row--; x.Row > other.Row {
 			q.Row += 2
 		}
-		if q.Row > 0 && q.Row <= MaxRows && way.brings(q) {
+		if q.Row > 0 && q.Row <= MaxRows && (way.brings(q) || c.landed(k, x.Place, q)) {
 			return true
 		}
 	}
@@ -678,7 +827,7 @@ func (c *copied) edge(k int, x, other end, p Place) bool {
 		if q.Col--; x.Col > other.Col {
 			q.Col += 2
 		}
-		return q.Col > 0 && q.Col <= MaxCols && way.brings(q)
+		return q.Col > 0 && q.Col <= MaxCols && (way.brings(q) || c.landed(k, x.Place, q))
 	}
 	return false
 }
@@ -732,7 +881,7 @@ func (c *copied) filled(k int) map[int]bool {
 	for r := c.of.R1; r <= c.of.R2; r++ {
 		p, ok := Place{c.at[0].Sheet, r, c.at[0].Col}, true
 		for j := 0; j < k && ok; j++ {
-			p, ok = c.home(c.way.steps[j], p)
+			p, ok = c.way.steps[j].to(p)
 		}
 		if ok {
 			out[p.Row] = true
@@ -752,7 +901,7 @@ func (c *copied) lost(k int, x end, home Place) bool {
 	gone, ok := c.gone[key]
 	if !ok {
 		for r := range c.filled(k) {
-			if _, ok := c.home(c.way.steps[k], Place{home.Sheet, r, home.Col}); !ok {
+			if _, ok := c.way.steps[k].to(Place{home.Sheet, r, home.Col}); !ok {
 				gone = append(gone, r)
 			}
 		}
@@ -792,15 +941,42 @@ func (c *filler) nearest(k int, x, other end) (Place, error) {
 	s := c.way.steps[k]
 	toward := func(a, b int) int { return min(1, max(-1, b-a)) }
 	p := x.Place
+	if p.Col == 0 {
+		if err := c.lined(k, p, other.Place); err != nil {
+			return p, err
+		}
+	}
+	if x.Row != other.Row {
+		first, last := x.Place, other.Place
+		if first.Row > last.Row {
+			first, last = last, first
+		}
+		_, there := s.to(first)
+		if _, ok := s.to(last); !ok || !there { // all of a query's result that is another now
+			a, ok1 := s.through(first, asFirst)
+			b, ok2 := s.through(last, asLast)
+			if ok1 && ok2 {
+				if x.Row == first.Row {
+					return a, nil
+				}
+				return b, nil
+			}
+		}
+	}
 	for {
 		b := c.hull(k, p.Sheet, p.Col).at(p.Row)
 		if b == nil {
-			to, err := c.place(k, p)
+			to, err := c.spot(k, p)
 			if err == nil && c.beside(k, x, other, to) {
 				return to, errAmong
 			}
 			if err == nil || err != errGone {
 				return to, err
+			}
+			_, row := s.to(Place{Sheet: p.Sheet, Row: p.Row})
+			_, col := s.to(Place{Sheet: p.Sheet, Col: p.Col})
+			if row && col && p.Row > 0 && p.Col > 0 { // the cell itself, not its row or column
+				return p, errGone
 			}
 		} else if !b.mixed {
 			lo, hi := min(x.Row, other.Row), max(x.Row, other.Row)
@@ -815,7 +991,11 @@ func (c *filler) nearest(k int, x, other end) (Place, error) {
 				}
 				return to, nil
 			}
-			return c.place(k, p)
+			to, err := c.spot(k, p)
+			if err == nil && !c.same(k, b, p, lo, hi) {
+				err = errSorted
+			}
+			return to, err
 		} else {
 			return p, errMixed
 		}
@@ -834,6 +1014,19 @@ func (c *filler) nearest(k int, x, other end) (Place, error) {
 			p.Col += dc
 		}
 	}
+}
+
+// same tells whether the rows of a block from lo to hi are those that stand in
+// their places now, in whatever order.
+func (c *filler) same(k int, b *block, p Place, lo, hi int) bool {
+	lo, hi = max(lo, b.first), min(hi, b.last)
+	for r := lo; r <= hi; r++ {
+		to, ok := c.way.steps[k].to(Place{p.Sheet, r, p.Col})
+		if at := to.Row - b.min + b.first; !ok || !b.whole || at < lo || at > hi {
+			return false
+		}
+	}
+	return true
 }
 
 // beside tells whether a row that was put in stands right above or below a
@@ -867,4 +1060,121 @@ func (c *filler) nearestColumn(k int, x, other end, now Place) (Place, error) {
 		}
 	}
 	return x.Place, errGone
+}
+
+// How a formula goes by the order of rows, whatever it reads.
+type order byte
+
+const (
+	nothing  order = iota
+	numbered       // the row it stands in: ROW()
+	within         // in a range: INDEX(A2:A9,3), a lookup in a sorted list
+	anywhere       // by a number or a text: OFFSET, INDIRECT
+)
+
+func byOrder(text string) (by order) {
+	if !strings.Contains(text, "(") {
+		return nothing
+	}
+	for name, words := range calls(text) {
+		word := func(i int) string {
+			if i >= len(words) {
+				return ""
+			}
+			return strings.ToUpper(strings.TrimSpace(words[i]))
+		}
+		exact := func(i int) bool { return slices.Contains([]string{"0", "FALSE", "FALSE()"}, word(i)) }
+		is := nothing
+		switch name {
+		case "INDIRECT", "OFFSET", "ADDRESS":
+			return anywhere
+		case "CHOOSEROWS", "TAKE", "DROP", "CELL", "LOOKUP", "HLOOKUP", "GETPIVOTDATA",
+			"NPV", "IRR", "MIRR", "SERIESSUM": // these take their values one after another
+			is = within
+		case "INDEX":
+			// The row a value was found in, and no other.
+			if found := word(1); found != "0" && !isMatch(found) {
+				is = within
+			}
+		case "VLOOKUP":
+			if !exact(3) {
+				is = within
+			}
+		case "MATCH":
+			if !exact(2) {
+				is = within
+			}
+		case "XMATCH":
+			if len(words) > 2 {
+				is = within
+			}
+		case "XLOOKUP":
+			if len(words) > 4 {
+				is = within
+			}
+		case "ROW", "ROWS", "SEQUENCE":
+			is = numbered
+		default:
+			if !formula.IsFunction(name) { // one that is not known, or a name for one
+				is = within
+			}
+		}
+		by = max(by, is)
+	}
+	return by
+}
+
+// isMatch tells whether a word is one MATCH( ) and nothing more.
+func isMatch(word string) bool {
+	for _, name := range []string{"MATCH(", "XMATCH("} {
+		if in, ok := strings.CutPrefix(word, name); ok {
+			return len(strings.Join(arguments(in), ","))+1 == len(in)
+		}
+	}
+	return false
+}
+
+// calls gives each call of a formula, and what is in its brackets.
+func calls(text string) iter.Seq2[string, []string] {
+	return func(yield func(string, []string) bool) {
+		names, from := formula.Calls(text), 0
+		up := strings.ToUpper(text)
+		for _, name := range names {
+			at := strings.Index(up[from:], name+"(")
+			if at < 0 { // written in another way: what it is given is not known
+				if !yield(name, nil) {
+					return
+				}
+				continue
+			}
+			from += at + len(name) + 1
+			if !yield(name, arguments(up[from:])) {
+				return
+			}
+		}
+	}
+}
+
+// arguments are those of a call, up to its ).
+func arguments(text string) (out []string) {
+	depth, from, quote := 0, 0, byte(0)
+	for i := 0; i < len(text); i++ {
+		switch c := text[i]; {
+		case quote != 0:
+			if c == quote {
+				quote = 0
+			}
+		case c == '"' || c == '\'':
+			quote = c
+		case c == '(' || c == '{':
+			depth++
+		case c == ')' && depth == 0:
+			return append(out, text[from:i])
+		case c == ')' || c == '}':
+			depth--
+		case c == ',' && depth == 0:
+			out, from = append(out, text[from:i]), i+1
+		}
+	}
+	return append(out, text[from:])
 }

@@ -22,12 +22,6 @@ type Went struct {
 	Put   bool
 	Holds string
 	Into  []int
-	// Kept: a command made again wrote the cells of Src, on Sheet, where they
-	// stood, for it was about From, on FromSheet, that stood beside rows that
-	// were sorted and is of none of them.
-	Kept      bool
-	From      grid.Range
-	FromSheet string
 	// First and Last are the columns out to which the rows of Src hold nothing
 	// beside it, of what was sorted or put: 1 and grid.MaxCols where they hold
 	// nothing else at all. What is written there later belongs to those rows.
