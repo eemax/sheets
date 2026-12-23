@@ -268,6 +268,13 @@ looks at a large file takes (about 200 MB of 2.4 million cells). A sheet that
 has something in column XFD of every row would need 800 KB a row; one such cell
 is fine.
 
+**`info` and a first `render`** take 1.3 to 1.6 s and 2.0 s on such a workbook (on a
+busy laptop), and a render 0.7 to 0.9 s once the parse is cached. What stands
+in the way is the one read of the whole sheet: unpacking 100 MB of XML is a third
+of it, and its cells the rest. `render` unpacks the sheet a second time for the
+rows it draws, about 0.4 s. A render that never read the rest would have to give up
+knowing the used range, and results that formulas elsewhere give.
+
 ## Left of what an edit leaves to finish
 
 - **A name and a range one formula pairs** (`=SUMPRODUCT(Units,B2:B9)`), both
