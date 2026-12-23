@@ -5,8 +5,10 @@ package lint
 
 import (
 	"fmt"
+	"maps"
 	"math"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -219,7 +221,8 @@ func cells(wb *grid.Workbook, s *grid.Sheet, isName func(string) bool) []Finding
 		}
 	})
 	var out []Finding
-	for code, g := range errs {
+	for _, code := range slices.Sorted(maps.Keys(errs)) {
+		g := errs[code]
 		verb := map[bool]string{true: "shows", false: "show"}[len(g.cells) == 1]
 		if code == uncertain {
 			out = append(out, Finding{Rule: "error-value", Severity: Warning, Sheet: s.Name, Cells: g.cells, row: g.row, col: g.col,
@@ -233,7 +236,8 @@ func cells(wb *grid.Workbook, s *grid.Sheet, isName func(string) bool) []Finding
 		out = append(out, Finding{Rule: "broken-reference", Severity: Error, Sheet: s.Name, Cells: refErr.cells, row: refErr.row, col: refErr.col,
 			Message: fmt.Sprintf("%s refer to deleted cells (#REF!)", countOf(len(refErr.cells), "formula"))})
 	}
-	for fn, g := range unknown {
+	for _, fn := range slices.Sorted(maps.Keys(unknown)) {
+		g := unknown[fn]
 		out = append(out, Finding{Rule: "unknown-function", Severity: Error, Sheet: s.Name, Cells: g.cells, row: g.row, col: g.col,
 			Message: fmt.Sprintf("%s is not an Excel function (#NAME? in Excel)", fn)})
 	}
@@ -541,6 +545,7 @@ func constants(s *grid.Sheet) []Finding {
 		row, col int
 	}
 	uses := map[float64]*use{}
+	var order []float64 // as the sheet reads: one cell may type several
 	s.Each(s.Used(), func(r, c int, cell *grid.Cell) {
 		if cell.Formula == "" {
 			return
@@ -553,12 +558,14 @@ func constants(s *grid.Sheet) []Finding {
 			seen[n] = true
 			if uses[n] == nil {
 				uses[n] = &use{row: r, col: c}
+				order = append(order, n)
 			}
 			uses[n].cells = append(uses[n].cells, ref(r, c))
 		}
 	})
 	var out []Finding
-	for n, u := range uses {
+	for _, n := range order {
+		u := uses[n]
 		// A filled-down column repeats its constant by design; count the
 		// columns it appears in.
 		cols := map[string]bool{}

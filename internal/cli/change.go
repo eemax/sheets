@@ -241,6 +241,7 @@ type session struct {
 	after      []byte
 	started    bool
 	valuesOnly bool
+	cells      xlsx.CellSet       // what it wrote of a sheet of values, by Effects.Cells
 	uncounted  bool               // an undo: nothing counted, only features and lint compared
 	written    map[cellPos]string // sheet as spelled
 	results    map[cellPos]*resultTrack
@@ -315,6 +316,13 @@ func (s *session) effects(ef xlsx.Effects) {
 	}
 	for _, op := range ef.Ops {
 		s.ops = append(s.ops, op)
+		if s.cells.Len() > 0 {
+			sheet := strings.ToLower(op.Sheet)
+			s.cells = s.cells.Moved(func(row, col int) (int, int, bool) {
+				q, _, ok := opMove(op, cellPos{sheet, row, col}, op.Sheet)
+				return q.row, q.col, ok
+			})
+		}
 		written := map[cellPos]string{}
 		for p, sheet := range s.written {
 			if q, name, ok := opMove(op, p, sheet); ok {
@@ -368,6 +376,7 @@ func (s *session) effects(ef xlsx.Effects) {
 		}
 		s.kept = kept
 	}
+	s.cells.Join(&ef.Cells)
 	for _, c := range ef.Written {
 		delete(s.typed, cellPos{strings.ToLower(c.Sheet), c.Row, c.Col})
 	}
@@ -594,6 +603,10 @@ func (s *session) renamed() map[string]string {
 func (s *session) report() *changeReport {
 	r := &changeReport{ValuesOnly: s.valuesOnly, Uncounted: s.uncounted, Cells: len(s.written)}
 	if s.valuesOnly {
+		for p := range s.written { // by a step of the full editor
+			s.cells.Add(p.row, p.col)
+		}
+		r.Cells = s.cells.Len()
 		return r
 	}
 	order := map[string]int{}

@@ -103,10 +103,10 @@ func TestFormatKeepsChosenFilter(t *testing.T) {
 	}
 }
 
-// Taking the filter off leaves its rows hidden, by hand now.
+// Taking the filter off shows its rows, as in Excel; one hidden by hand elsewhere stays.
 func TestFilterTakenOff(t *testing.T) {
 	out := editedBy(t, filteredBook(t), func(e fixEditor) error { return e.(rowEditor).View("Filtered", ViewOptions{NoFilter: true}) })
-	if got := sums(t, out); got["A3"] != "7255" || got["A5"] != "6184" {
-		t.Errorf("SUBTOTAL(9) = %s, SUBTOTAL(109) = %s; want 7255, 6184", got["A3"], got["A5"])
+	if got := sums(t, out); got["A3"] != "7255" || got["A5"] != "6255" {
+		t.Errorf("SUBTOTAL(9) = %s, SUBTOTAL(109) = %s; want 7255, 6255", got["A3"], got["A5"])
 	}
 }

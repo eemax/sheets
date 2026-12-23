@@ -1,11 +1,14 @@
 package xlsx
 
 import (
+	"archive/zip"
+	"bytes"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"testing"
 
+	"github.com/eemax/sheets/internal/filter"
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/xuri/excelize/v2"
 )
@@ -68,3 +71,33 @@ var onSheet1 = regexp.MustCompile(`\b[A-D]\d+(:[A-D]\d+)?\b`)
 
 // sheet1Of has a formula's references read Sheet1.
 func sheet1Of(f string) string { return onSheet1.ReplaceAllString(f, "Sheet1!$0") }
+
+// The sheet's own filter as read: with what the scanner knows, and as encoding/xml
+// reads it where something odd stands before it.
+func TestFilterXML(t *testing.T) {
+	const el = `autoFilter ref="A1:B9"><x:filterColumn colId="0"><x:filters><x:filter val="a &amp; b"/></x:filters></x:filterColumn></`
+	for _, before := range []string{"", "<!-- odd -->"} {
+		part := before + `<x:worksheet xmlns:x="m"><x:sheetData></x:sheetData><x:` + el + `x:autoFilter></x:worksheet>`
+		var zipped bytes.Buffer
+		zw := zip.NewWriter(&zipped)
+		w, _ := zw.Create("s.xml")
+		w.Write([]byte(part))
+		zw.Close()
+		zr, err := zip.NewReader(bytes.NewReader(zipped.Bytes()), int64(zipped.Len()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := &pkg{files: map[string]*zip.File{"s.xml": zr.File[0]}}
+		sh := grid.NewSheet("S")
+		if _, err := p.worksheet("s.xml", sh, &layout{}, nil, nil, nil, func(int, int) bool { return false }); err != nil {
+			t.Fatal(err)
+		}
+		f, err := filter.Parse(sh.FilterXML)
+		if err != nil || len(f.Columns) != 1 || !f.Active() {
+			t.Fatalf("%q is read as %q: %v", part, sh.FilterXML, err)
+		}
+		if says := f.Columns[0].Words(false, false); says != "= a & b" {
+			t.Errorf("%q says %q", sh.FilterXML, says)
+		}
+	}
+}

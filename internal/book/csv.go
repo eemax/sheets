@@ -12,9 +12,9 @@ import (
 	"github.com/eemax/sheets/internal/xlsx"
 )
 
-// A CSV file is a workbook of one sheet named after the file. It is edited
-// through an xlsx workbook in memory, written back as the file's own
-// dialect when saved; rows no edit changed stay as they were.
+// A CSV file is a workbook of one sheet named after the file. Its values are
+// edited as they are (xlsx.Values) and written back as the file's own dialect
+// when saved; rows no edit changed stay as they were.
 
 func openCSV(path string, data []byte) (*grid.Workbook, error) {
 	f, err := delim.Parse(data, path)
@@ -34,7 +34,7 @@ func errCSV(path, what string) error {
 }
 
 type csvEditor struct {
-	*xlsx.Editor
+	*xlsx.Values
 	path     string
 	sheet    string
 	orig     *delim.File // nil for a new file
@@ -52,6 +52,10 @@ func editCSV(path string, create bool) (Editor, error) {
 		if c.orig, err = delim.Parse(data, path); err != nil {
 			return nil, err
 		}
+		if rows, cols := c.orig.Len(), c.orig.Cols(); rows > grid.MaxRows || cols > grid.MaxCols {
+			return nil, fmt.Errorf("%s has %d rows and %d columns, and a sheet holds %d and %d at most: split it before editing it",
+				path, rows, cols, grid.MaxRows, grid.MaxCols)
+		}
 		c.dialect = c.orig.Dialect
 		wb = c.orig.Editing(c.sheet)
 	case errors.Is(err, fs.ErrNotExist) && create:
@@ -60,17 +64,11 @@ func editCSV(path string, create bool) (Editor, error) {
 	default:
 		return nil, err
 	}
-	xb, err := xlsx.FromWorkbook(wb)
-	if err != nil {
-		return nil, err
-	}
-	if c.Editor, err = xlsx.OpenEditorData(path, xb); err != nil {
+	if c.Values, err = xlsx.OpenValues(path, wb, c.created); err != nil {
 		return nil, err
 	}
 	return c, nil
 }
-
-func (c *csvEditor) Created() bool { return c.created }
 
 // HoldsValues is true: a CSV file holds no formulas.
 func (c *csvEditor) HoldsValues() bool { return true }
@@ -136,7 +134,7 @@ func (c *csvEditor) ClearRange(sheet string, r grid.Range, w ClearWhat) (RangeRe
 	if !w.Contents {
 		return RangeResult{}, errCSV(c.path, "formatting, notes or links")
 	}
-	return c.Editor.ClearRange(sheet, r, w)
+	return c.Values.ClearRange(sheet, r, w)
 }
 
 // CopyRange copies values.
@@ -144,7 +142,7 @@ func (c *csvEditor) CopyRange(from string, src grid.Range, to string, at grid.Ra
 	if o.Formats {
 		return RangeResult{}, errCSV(c.path, "formatting")
 	}
-	return c.Editor.CopyRange(from, src, to, at, o)
+	return c.Values.CopyRange(from, src, to, at, o)
 }
 
 func (c *csvEditor) SetVisible(name string, visible bool) error {
@@ -184,11 +182,7 @@ func (c *csvEditor) NameUses(name, sheet string) ([]NameUse, error) {
 // Save writes the sheet's values in the file's dialect. A formula is
 // saved as its result: a CSV file holds no formulas.
 func (c *csvEditor) Save(dryRun bool) error {
-	xb, err := c.Editor.Render()
-	if err != nil {
-		return err
-	}
-	wb, err := xlsx.ReadBytes(xb)
+	wb, err := c.Values.Result()
 	if err != nil {
 		return err
 	}
@@ -202,17 +196,18 @@ func (c *csvEditor) Save(dryRun bool) error {
 		rows, cols = used.R2, used.C2
 	}
 	var formulas, unknown []string
-	value := func(r, col int) (grid.Cell, grid.Format, error) {
-		cell := s.At(r, col)
-		if cell == nil || cell.IsEmpty() {
-			return grid.Cell{}, grid.Format{}, nil
-		}
+	s.Each(used, func(r, col int, cell *grid.Cell) {
 		if cell.Formula != "" {
 			formulas = append(formulas, grid.CellName(r, col))
 			if v := wb.Value(s, r, col); v.Pending {
 				unknown = append(unknown, grid.CellName(r, col)+" (="+cell.Formula+")")
-				return grid.Cell{}, grid.Format{}, nil
 			}
+		}
+	})
+	value := func(r, col int) (grid.Cell, grid.Format, error) {
+		cell := s.At(r, col)
+		if cell == nil || cell.IsEmpty() || cell.Pending {
+			return grid.Cell{}, grid.Format{}, nil
 		}
 		return *cell, wb.FormatOf(cell), nil
 	}
@@ -243,5 +238,5 @@ func (c *csvEditor) Save(dryRun bool) error {
 }
 
 func (c *csvEditor) Warnings() []string {
-	return append(append([]string{}, c.Editor.Warnings()...), c.warnings...)
+	return append(append([]string{}, c.Values.Warnings()...), c.warnings...)
 }

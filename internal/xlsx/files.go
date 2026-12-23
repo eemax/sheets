@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"sync"
 )
 
@@ -94,5 +95,16 @@ func readFile(path string) ([]byte, error) {
 		}
 		return b.data, nil
 	}
-	return os.ReadFile(path)
+	data, err := os.ReadFile(path)
+	if len(data) >= largeFile && os.Getenv("GOGC") == "" {
+		collectSooner()
+	}
+	return data, err
 }
+
+const largeFile = 1 << 20
+
+// collectSooner lets garbage pile up to half of what is in use, not to as
+// much again: what a large file becomes in memory is most of what a command
+// holds, and stays to its end.
+var collectSooner = sync.OnceFunc(func() { debug.SetGCPercent(50) })

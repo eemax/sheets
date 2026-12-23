@@ -64,22 +64,27 @@ func FromWorkbook(wb *grid.Workbook) ([]byte, error) {
 			return nil, err
 		}
 		used := s.Used()
+		// One row, filled again and again: the writer keeps nothing of it.
+		var row []any
+		var cells []excelize.Cell
 		for r := 1; r <= used.R2 && !used.Empty(); r++ {
 			n := s.RowLen(r)
 			if n == 0 {
 				continue
 			}
-			row := make([]interface{}, n)
+			if len(cells) < n {
+				row, cells = make([]any, n), make([]excelize.Cell, n)
+			}
 			for c := 1; c <= n; c++ {
 				cell := s.At(r, c)
-				if cell == nil || cell.IsEmpty() {
+				if row[c-1] = nil; cell == nil || cell.IsEmpty() {
 					continue
 				}
 				id, err := styleOf(cell)
 				if err != nil {
 					return nil, err
 				}
-				var v interface{}
+				var v any
 				switch cell.Kind {
 				case grid.Number:
 					v = cell.Num
@@ -88,9 +93,10 @@ func FromWorkbook(wb *grid.Workbook) ([]byte, error) {
 				default:
 					v = cell.Text
 				}
-				row[c-1] = excelize.Cell{StyleID: id, Value: v}
+				cells[c-1] = excelize.Cell{StyleID: id, Value: v}
+				row[c-1] = &cells[c-1]
 			}
-			if err := sw.SetRow(grid.CellName(r, 1), row); err != nil {
+			if err := sw.SetRow(grid.CellName(r, 1), row[:n]); err != nil {
 				return nil, err
 			}
 		}
