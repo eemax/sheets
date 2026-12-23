@@ -324,11 +324,8 @@ func (s *ChartSpec) named(name string) int {
 // axisFormat is how the numbers along the bottom of a scatter plot are
 // written: their name stands beside them, and they are not counted in anything.
 func axisFormat(data []float64, f grid.Format) string {
-	if f.Kind == grid.Percent {
-		return "0%"
-	}
 	lo, hi := math.Inf(1), math.Inf(-1)
-	years := !strings.Contains(f.Code, ",")
+	years := f.Kind != grid.Percent && !strings.Contains(f.Code, ",")
 	for _, v := range data {
 		if isNum(v) {
 			lo, hi = min(lo, v), max(hi, v)
@@ -339,7 +336,7 @@ func axisFormat(data []float64, f grid.Format) string {
 		return "0"
 	}
 	d := &draw{}
-	d.spec.div = 1
+	d.spec.div, d.spec.percent = 1, f.Kind == grid.Percent
 	d.scale(lo, hi, false)
 	return strings.Split(d.axisFormat, ";")[0]
 }

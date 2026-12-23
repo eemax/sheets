@@ -1,0 +1,117 @@
+# What a review of the charts found (2026-12-23): the colour goes with its row,
+# and what a chart can no longer show is refused or said.
+
+# Of two rows with one name, the one that had the colour keeps it, and only the
+# new one is new.
+stdin kunder
+exec sheets write a.xlsx Data --from csv
+exec sheets chart add a.xlsx Data --title 'Havsvik tappar mest'
+stdin tvilling
+exec sheets do a.xlsx
+stdout '^to check: the chart at Data!D1, titled "Havsvik tappar mest": Havsvik 900 new$'
+part a.xlsx xl/charts/chart1.xml
+stdout '<c:dPt><c:idx val="3"/>'
+exec sheets sort a.xlsx Data Kund
+! stdout 'to check'
+part a.xlsx xl/workbook.xml
+stdout 'AND\(INDEX\(Data!\$A\$2:\$A\$6,\d\)=.*Havsvik.*=4100\)'
+exec sheets check a.xlsx
+stdout 'no problems found'
+
+# Written anew with three of the name, nothing tells which it was.
+stdin tre
+exec sheets write a.xlsx Data --from csv
+stdout 'several rows are named Havsvik now, and nothing tells which of them stood out: nothing does now$'
+! stdout 'to finish'
+
+# Two names corrected at once: the colour stays, and the title is said.
+stdin kunder
+exec sheets write b.xlsx Data --from csv
+exec sheets chart add b.xlsx Data --title 'Havsvik tappar mest'
+exec sheets set b.xlsx Data!A2 'Nordfjäll AB' Data!A4 'Havsvik AB'
+stdout '^to finish: the title of the chart at Data!D1 still says Havsvik, now called Havsvik AB: sheets chart set b.xlsx .Data!D1. --title .Havsvik AB tappar mest.$'
+finish
+part b.xlsx xl/charts/chart1.xml
+stdout '<c:dPt><c:idx val="2"/>'
+
+# A row deleted and put back: the command that has it stand out again.
+stdin kunder
+exec sheets write c.xlsx Data --from csv
+exec sheets chart add c.xlsx Data --title 'Havsvik tappar mest'
+exec sheets rows delete c.xlsx Data!4
+stdout 'it draws Havsvik no more; nothing stands out now'
+stdin åter
+exec sheets do c.xlsx
+stdout '^to finish: the chart at Data!D1, titled "Havsvik tappar mest": Havsvik 4,100 new; nothing stands out in it: sheets chart set c.xlsx .Data!D1. --focus Havsvik$'
+finish
+part c.xlsx xl/charts/chart1.xml
+stdout '<c:dPt><c:idx val="2"/>'
+
+# chart set says when nothing stands out any more.
+stdin kunder
+exec sheets write d.xlsx Data --from csv
+exec sheets chart add d.xlsx Data --title 'Havsvik tappar mest'
+exec sheets chart set d.xlsx Data!D1 --title 'Bara hälften nådde målet'
+stdout -count=1 'Havsvik stood out: nothing does now'
+
+# Another column drawn is no figure changed.
+stdin länder
+exec sheets write e.xlsx S --from csv
+exec sheets chart add e.xlsx S --y Actual,Budget --title 'Norway leads'
+exec sheets chart set e.xlsx S!G1 --drop Budget --add Profit
+! stdout 'figures differ|→ 200'
+
+# Units one axis cannot show are refused by set as by add, and --house.
+! exec sheets chart add e.xlsx S --y Actual,Margin --type line
+stderr 'have different units'
+exec sheets chart set e.xlsx S!G1 --y Actual
+! exec sheets chart set e.xlsx S!G1 --add Margin --type line
+stderr 'have different units; one axis cannot show both honestly'
+exec sheets chart set e.xlsx S!G1 --add Margin
+! exec sheets chart set e.xlsx S!G1 --type line
+stderr 'have different units'
+
+# A size that leaves no plot is refused.
+! exec sheets chart add e.xlsx S --y Actual --size 200x150 --title 'En mycket lång titel som inte får plats på en så liten bild alls'
+stderr '200x150 leaves no room for the plot'
+
+# A sheet deleted takes the hidden name of its chart with it.
+exec sheets sheet add b.xlsx Kvar
+exec sheets chart add b.xlsx Data --at Kvar!B2 --title 'Bergdal växer'
+exec sheets sheet delete b.xlsx Data
+part b.xlsx xl/workbook.xml
+! stdout '_sheets.chart1.focus'
+
+# More quiet columns than greys: said in one line.
+stdin sex
+exec sheets write f.xlsx S --from csv
+exec sheets chart add f.xlsx S --type column --focus C
+stdout -count=1 '5 series are quiet, more than there are greys to tell apart: draw fewer, or --focus none'
+
+-- kunder --
+Kund,Utfall
+Nordfjäll,6100
+Solvik,2300
+Havsvik,4100
+Bergdal,4000
+-- tvilling --
+rows insert Data!3
+set Data!A3 Havsvik Data!B3 900
+-- tre --
+Kund,Utfall
+Havsvik,1
+Havsvik,2
+Solvik,3
+Havsvik,5
+-- åter --
+rows insert Data!4
+set Data!A4 Havsvik Data!B4 4100
+-- länder --
+Region,Actual,Budget,Profit,Margin
+Norway,5000,2100,200,8%
+Germany,4000,2000,300,9%
+Sweden,3000,2500,100,12%
+-- sex --
+Q,A,B,C,D,E,F
+Q1,1,2,3,4,5,6
+Q2,2,3,4,5,6,7

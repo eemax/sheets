@@ -321,11 +321,6 @@ func (s *ChartSpec) edit(wb *grid.Workbook, ed ChartEdit, res *ChartChange) erro
 		against = s.Series[s.Against-1].Values
 	}
 	onCategory := s.Focus == FocusCategory
-	had := focus != "" // what stood out, by name
-	hadName := s.FocusText
-	if s.Focus == FocusSeries {
-		hadName = s.Series[s.FocusSeries].Text
-	}
 	// Who chose it: --focus, as the drawing's name tells, or as it is not what
 	// the title speaks of.
 	chosen := s.FocusGiven
@@ -437,10 +432,7 @@ func (s *ChartSpec) edit(wb *grid.Workbook, ed ChartEdit, res *ChartChange) erro
 	if focus != "" {
 		if err := s.FocusOn(wb, focus, onCategory); err != nil && ed.Focus != "" {
 			return err
-		}
-	}
-	if had && s.Focus == FocusNone && ed.Focus == "" {
-		res.Notes = append(res.Notes, hadName+" stood out: nothing does now (--focus names what is to)")
+		} // else nothing stands out any more, which ChartsSaid says
 	}
 	return nil
 }

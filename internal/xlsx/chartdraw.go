@@ -407,6 +407,7 @@ func (d *draw) keepPlot() {
 	d.left, d.right, d.top, d.bottom = max(d.left, 0), max(d.right, 0), max(d.top, 0), max(d.bottom, 0)
 	give(&d.left, &d.right, d.w, min(leastWide, d.w/2))
 	give(&d.top, &d.bottom, d.h, min(leastHigh, d.h/2))
+	d.keyTop = min(d.keyTop, d.h/2)
 }
 
 // drawn lays a chart out, and writes its title and its plot.
