@@ -153,6 +153,10 @@ type Chart struct {
 	Title  string        `json:"title,omitempty"`
 	Series []ChartSeries `json:"series"`
 
+	// Helpers are series sheets draws over hidden names for the chart's looks
+	// (a line's end, the bar that stands out): not data of their own.
+	Helpers []ChartSeries `json:"-"`
+
 	// For drawing it.
 	To          string `json:"-"` // bottom-right cell, when anchored to two cells
 	Width       int    `json:"-"` // pixels, when anchored by size

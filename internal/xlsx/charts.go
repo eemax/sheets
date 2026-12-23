@@ -55,10 +55,10 @@ func (p *pkg) charts(drawingPart string) []grid.Chart {
 					in = "to" + t.Name.Local
 				}
 			case "ext":
-				if v, err := strconv.Atoi(attr(t, "cx")); err == nil {
+				if v, err := strconv.Atoi(attr(t, "cx")); err == nil && cx == 0 { // the anchor's, not the frame's in it
 					cx = v
 				}
-				if v, err := strconv.Atoi(attr(t, "cy")); err == nil {
+				if v, err := strconv.Atoi(attr(t, "cy")); err == nil && cy == 0 {
 					cy = v
 				}
 			case "twoCellAnchor", "oneCellAnchor", "absoluteAnchor":
@@ -231,7 +231,11 @@ func (p *pkg) chart(part string) grid.Chart {
 					if ser.Color == "" {
 						ser.Color = lineColor
 					}
-					c.Series = append(c.Series, *ser)
+					if isHelper(ser.Values) {
+						c.Helpers = append(c.Helpers, *ser)
+					} else {
+						c.Series = append(c.Series, *ser)
+					}
 				}
 				ser, fillColor, lineColor = nil, "", ""
 			case "ln":
@@ -311,4 +315,11 @@ func chartKind(element string) string {
 		return "pie"
 	}
 	return k
+}
+
+// isHelper tells whether a series is one sheets draws for a chart's looks,
+// over a hidden name: a line's end, the bar that stands out.
+func isHelper(ref string) bool {
+	i := strings.LastIndexByte(ref, '!')
+	return strings.HasPrefix(ref[i+1:], recordPrefix+"chart")
 }

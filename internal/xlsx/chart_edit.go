@@ -906,7 +906,7 @@ func freshColor(el, all []byte) []byte {
 	}
 	own := ""
 	for _, g := range rgbColor.FindAllSubmatch(el, -1) {
-		if v := strings.ToUpper(string(g[2])); v != surface && v != inkPrimary {
+		if v := strings.ToUpper(string(g[2])); v != "FFFFFF" {
 			own = string(g[2])
 			break
 		}

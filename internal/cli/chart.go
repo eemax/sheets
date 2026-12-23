@@ -25,6 +25,7 @@ type chartResult struct {
 	X        string        `json:"x"`
 	Y        []string      `json:"y"`
 	Points   int           `json:"points"`
+	Drawn    []string      `json:"drawn,omitempty"` // what the chart says, and how
 	DryRun   bool          `json:"dry_run,omitempty"`
 	Warnings []string      `json:"warnings,omitempty"`
 	Charts   []sheetCharts `json:"charts,omitempty"`
@@ -63,9 +64,7 @@ would mislead are refused: more than 8 series, pies over 6 slices, value
 columns in different units on one axis.`,
 	}
 	var (
-		x, typ, title, at, size string
-		y                       []string
-		stacked                 bool
+		ask chartAsk
 	)
 	add := &cobra.Command{
 		Use:   "add <file> <table>",
@@ -80,10 +79,11 @@ columns in different units on one axis.`,
 				return err
 			}
 			defer ed.Close()
-			if cmd.Flags().Changed("title") && strings.TrimSpace(title) == "" {
+			if cmd.Flags().Changed("title") && strings.TrimSpace(ask.title) == "" {
 				return errors.New("--title is empty: every chart has a title; leave the flag out for the columns' names")
 			}
-			spec, res, err := chartSpec(ed.Workbook(), args[1], x, y, typ, stacked, title, at, size)
+			ask.source = args[1]
+			spec, res, err := chartSpec(ed.Workbook(), ask)
 			if err != nil {
 				return err
 			}
@@ -95,25 +95,31 @@ columns in different units on one axis.`,
 			}
 			a.track(args[0], ed)
 			res.File, res.DryRun = args[0], a.dryRun
-			res.Warnings = append(repeatedCategories(ed.Workbook(), spec), ed.Warnings()...)
+			res.Warnings = append(append(reconsider(spec), repeatedCategories(ed.Workbook(), spec)...), ed.Warnings()...)
 			if a.json {
 				return a.printJSON(res)
 			}
 			a.printDryRun()
 			a.printf("added %s chart %q at %s: %s by %s, %s\n", res.Type, res.Title, grid.QuoteSheet(res.Sheet)+"!"+res.Anchor, strings.Join(res.Y, ", "), res.X, plural(res.Points, "point"))
+			for _, d := range res.Drawn {
+				a.printf("  %s\n", d)
+			}
 			a.printWarnings(res.Warnings)
 			a.hint("sheets render %s %s", shellQuote(args[0]), shellQuote(res.Sheet))
 			return nil
 		},
 	}
 	f := add.Flags()
-	f.StringVar(&x, "x", "", "category column (header or letter)")
-	f.StringSliceVar(&y, "y", nil, "value columns (headers or letters; repeat or separate with commas)")
-	f.StringVarP(&typ, "type", "t", "", "column, bar, line, area, pie or scatter (default: chosen from the data)")
-	f.BoolVar(&stacked, "stacked", false, "stack the series (column, bar, area)")
-	f.StringVar(&title, "title", "", "chart title (default: the columns plotted)")
-	f.StringVar(&at, "at", "", "top-left cell, Sheet!H2 or H2 (default: right of the table)")
-	f.StringVar(&size, "size", "640x360", "width x height in pixels")
+	f.StringVar(&ask.x, "x", "", "category column (header or letter)")
+	f.StringSliceVar(&ask.y, "y", nil, "value columns (headers or letters; repeat or separate with commas)")
+	f.StringVarP(&ask.typ, "type", "t", "", "column, bar, line, area, pie or scatter (default: chosen from the data)")
+	f.BoolVar(&ask.stacked, "stacked", false, "stack the series (column, bar, area)")
+	f.StringVar(&ask.title, "title", "", "chart title (default: the columns plotted)")
+	f.StringVar(&ask.at, "at", "", "top-left cell, Sheet!H2 or H2 (default: right of the table)")
+	f.StringVar(&ask.size, "size", "", "width x height in pixels (default: 640x360, taller for many bars)")
+	f.StringVar(&ask.focus, "focus", "", "what the chart is about: a value column, or one of the categories; the rest goes quiet")
+	f.StringVar(&ask.against, "against", "", "the column the values are held against (a budget, a target, last year), drawn quietly behind")
+	f.StringVar(&ask.subtitle, "subtitle", "", "a line under the title: what is measured, and its unit")
 
 	list := &cobra.Command{
 		Use:   "list <file> [sheet]",
@@ -211,8 +217,16 @@ func chartLine(c grid.Chart) string {
 	return line
 }
 
+// chartAsk is what a chart is asked to be.
+type chartAsk struct {
+	source, x, typ, title, subtitle, at, size, focus, against string
+	y                                                         []string
+	stacked                                                   bool
+}
+
 // chartSpec works out a chart of a table from the flags.
-func chartSpec(wb *grid.Workbook, source, x string, y []string, typ string, stacked bool, title, at, size string) (book.ChartSpec, *chartResult, error) {
+func chartSpec(wb *grid.Workbook, ask chartAsk) (book.ChartSpec, *chartResult, error) {
+	source, x, y, typ, stacked, title, at := ask.source, ask.x, ask.y, ask.typ, ask.stacked, ask.title, ask.at
 	var spec book.ChartSpec
 	t, err := chartTable(wb, source)
 	if err != nil {
@@ -302,17 +316,45 @@ func chartSpec(wb *grid.Workbook, source, x string, y []string, typ string, stac
 			return spec, nil, fmt.Errorf("%s has %d number columns; pick at most %d with --y", query.Quote(t.Name), len(ys), xlsx.MaxSeries)
 		}
 	}
-	// One axis, one unit: different units on one axis mislead.
-	unit := func(c query.Column) string {
-		switch c.Kind {
-		case "currency":
-			return "currency " + c.Symbol
-		case "percent":
-			return "percent"
+	against := -1 // the column the others are held against
+	if ask.against != "" {
+		i, ok := find(ask.against)
+		if !ok {
+			return spec, nil, fmt.Errorf("--against %s: no such column in %s (columns: %s)", ask.against, query.Quote(t.Name), columns())
 		}
-		return "number"
+		if !numeric(t.Columns[i]) {
+			return spec, nil, fmt.Errorf("--against %s holds %s, not numbers", t.Columns[i].Name, t.Columns[i].Kind)
+		}
+		against = i
+		if len(y) == 0 { // the first column in its unit
+			ys = slices.DeleteFunc(ys, func(k int) bool {
+				return k == i || unitOf(t.Columns[k]) != unitOf(t.Columns[i])
+			})
+			if len(ys) > 1 {
+				var names []string
+				for _, k := range ys {
+					names = append(names, t.Columns[k].Name)
+				}
+				return spec, nil, fmt.Errorf("--against %s: say with --y which column is held against it (%s)", t.Columns[i].Name, strings.Join(names, ", "))
+			}
+		}
+		ys = slices.DeleteFunc(ys, func(k int) bool { return k == i })
+		if len(ys) != 1 {
+			return spec, nil, fmt.Errorf("--against holds one column against another: give the one with --y")
+		}
+		if typ == "pie" || typ == "scatter" || typ == "area" || stacked {
+			return spec, nil, fmt.Errorf("--against is for columns, bars and lines")
+		}
+		ys = append(ys, i)
 	}
-	if len(y) == 0 {
+	// One axis, one unit: different units on one axis mislead. A measure and
+	// its percentage each get a part of the chart instead.
+	rate := 0
+	if pair := unitPair(t, ys); pair > 0 && !stacked && (typ == "" || typ == "column") && ask.focus == "" {
+		rate = pair
+	}
+	unit := unitOf
+	if len(y) == 0 && rate == 0 {
 		groups := map[string][]string{}
 		var order []string
 		for _, i := range ys {
@@ -335,18 +377,29 @@ func chartSpec(wb *grid.Workbook, source, x string, y []string, typ string, stac
 		}
 	}
 	for _, i := range ys[1:] {
-		if unit(t.Columns[i]) != unit(t.Columns[ys[0]]) {
+		if rate == 0 && unit(t.Columns[i]) != unit(t.Columns[ys[0]]) {
 			return spec, nil, fmt.Errorf("%s (%s) and %s (%s) have different units; one axis cannot show both honestly, so chart them separately", t.Columns[ys[0]].Name, unit(t.Columns[ys[0]]), t.Columns[i].Name, unit(t.Columns[i]))
 		}
 	}
 
 	body := t.Body()
 	points := body.Rows()
+	cats := make([]string, 0, points)
+	for r := body.R1; r <= body.R2; r++ {
+		text := ""
+		if v := wb.Value(wb.Sheet(t.Sheet), r, xc.Index()); v != nil {
+			text = strings.TrimSpace(grid.Display(v, wb.FormatOf(v), wb.Date1904))
+		}
+		cats = append(cats, text)
+	}
+	dates := xc.Kind == "date" || xc.Kind == "datetime"
 	if typ == "" {
 		switch {
-		case xc.Kind == "date" || xc.Kind == "datetime":
+		case rate > 0 || dates && points < 3:
+			typ = "column"
+		case dates || points > 2 && inTime(cats) && against < 0:
 			typ = "line"
-		case points > 12 || longLabels(wb, t, xc):
+		case points > 12 && !(against >= 0 && inTime(cats)) || longLabels(cats):
 			typ = "bar"
 		default:
 			typ = "column"
@@ -356,9 +409,15 @@ func chartSpec(wb *grid.Workbook, source, x string, y []string, typ string, stac
 		return spec, nil, fmt.Errorf("a scatter plot needs numbers on the x axis; %s holds %s", xc.Name, xc.Kind)
 	}
 
-	w, h, err := parseSize(size)
-	if err != nil {
-		return spec, nil, err
+	w, h := uint(640), uint(360)
+	if typ == "bar" { // each bar is a line to read
+		h = max(h, uint(100+24*points))
+	}
+	if ask.size != "" {
+		var err error
+		if w, h, err = parseSize(ask.size); err != nil {
+			return spec, nil, err
+		}
 	}
 	s := wb.Sheet(t.Sheet)
 	placeSheet := s.Name
@@ -396,44 +455,88 @@ func chartSpec(wb *grid.Workbook, source, x string, y []string, typ string, stac
 	for _, i := range ys {
 		names = append(names, t.Columns[i].Name)
 	}
+	subtitle := ask.subtitle
 	if title == "" {
 		title = strings.Join(names, " and ")
-		if len(names) > 2 {
+		if against >= 0 {
+			title = names[0] + " against " + names[1]
+		} else if len(names) > 2 {
 			title = strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
 		}
 		if typ != "pie" {
 			title += " by " + xc.Name
 		}
+	} else if subtitle == "" && len(names) == 1 && typ != "scatter" {
+		subtitle = names[0] // the title says the point; this, what is measured
 	}
 
 	column := func(c query.Column) grid.Range {
 		return grid.Range{R1: body.R1, C1: c.Index(), R2: body.R2, C2: c.Index()}
 	}
-	spec = book.ChartSpec{
-		Sheet: placeSheet, Anchor: anchor, Type: typ, Stacked: stacked, Title: title,
-		Width: w, Height: h, Points: points,
-		Categories:  xlsx.ChartRef(s.Name, column(xc)),
-		ValueFormat: valueFormat(t.Columns[ys[0]], wb, s, t, ys),
+	values := func(i int) []float64 {
+		out := make([]float64, 0, points)
+		for r := body.R1; r <= body.R2; r++ {
+			if v := wb.Value(s, r, t.Columns[i].Index()); v != nil && v.Kind == grid.Number {
+				out = append(out, v.Num)
+			} else {
+				out = append(out, math.NaN())
+			}
+		}
+		return out
 	}
-	switch xc.Kind {
-	case "date":
-		spec.CategoryFormat = "yyyy-mm-dd"
-	case "datetime":
-		spec.CategoryFormat = "yyyy-mm-dd hh:mm"
+	lead := t.Columns[ys[0]]
+	if rate == 1 {
+		lead = t.Columns[ys[1]]
+	}
+	spec = book.ChartSpec{
+		Sheet: placeSheet, Anchor: anchor, Type: typ, Stacked: stacked, Title: title, Subtitle: subtitle,
+		Width: w, Height: h, Points: points, CategoryText: cats, Rate: rate,
+		Categories:   xlsx.ChartRef(s.Name, column(xc)),
+		CategoryName: xlsx.ChartRef(s.Name, grid.Range{R1: t.HeaderRow(), C1: xc.Index(), R2: t.HeaderRow(), C2: xc.Index()}),
+		Percent:      lead.Kind == "percent",
+	}
+	if lead.Kind == "currency" {
+		spec.Symbol = lead.Symbol
+		if spec.Symbol == "" {
+			spec.Symbol = "$"
+		}
+		spec.Before = len([]rune(spec.Symbol)) == 1
+	}
+	if against >= 0 {
+		spec.Against = len(ys)
+	}
+	if dates {
+		spec.CategoryData = values(xi)
+		spec.TimeUnit, spec.CategoryFormat = dateSpan(spec.CategoryData)
 	}
 	if typ == "scatter" {
+		spec.CategoryData = values(xi)
 		spec.CategoryFormat = valueFormat(xc, wb, s, t, []int{xi})
+	}
+	drawn, err := focusOn(&spec, ask.focus, t, ys, cats, wb, s, xc, body)
+	if err != nil {
+		return spec, nil, err
 	}
 	for _, i := range ys {
 		c := t.Columns[i]
 		header := grid.Range{R1: t.HeaderRow(), C1: c.Index(), R2: t.HeaderRow(), C2: c.Index()}
-		spec.Series = append(spec.Series, book.SeriesSpec{Name: xlsx.ChartRef(s.Name, header), Values: xlsx.ChartRef(s.Name, column(c))})
+		spec.Series = append(spec.Series, book.SeriesSpec{Name: xlsx.ChartRef(s.Name, header), Values: xlsx.ChartRef(s.Name, column(c)), Text: c.Name, Data: values(i)})
+	}
+	for _, sr := range spec.Series {
+		for _, v := range sr.Data {
+			for !math.IsNaN(v) && spec.Decimals < 4 {
+				if k := v * math.Pow(10, float64(spec.Decimals)); math.Abs(k-math.Round(k)) < 1e-6 {
+					break
+				}
+				spec.Decimals++
+			}
+		}
 	}
 	kind := typ
 	if stacked {
 		kind = "stacked " + typ
 	}
-	return spec, &chartResult{Sheet: placeSheet, Anchor: anchor, Type: kind, Title: title, X: xc.Name, Y: names, Points: points}, nil
+	return spec, &chartResult{Sheet: placeSheet, Anchor: anchor, Type: kind, Title: title, X: xc.Name, Y: names, Points: points, Drawn: drawn}, nil
 }
 
 // chartTable finds the table a chart plots: by table name (as sheets query
@@ -468,16 +571,6 @@ func chartTable(wb *grid.Workbook, source string) (*query.Table, error) {
 		names = append(names, query.Quote(t.Name))
 	}
 	return nil, fmt.Errorf("no table %q (tables: %s)", source, strings.Join(names, ", "))
-}
-
-func longLabels(wb *grid.Workbook, t *query.Table, c query.Column) bool {
-	s := wb.Sheet(t.Sheet)
-	body := t.Body()
-	total := 0
-	for r := body.R1; r <= body.R2; r++ {
-		total += len([]rune(s.Get(r, c.Index()).Text))
-	}
-	return total/max(body.Rows(), 1) > 12
 }
 
 // valueFormat picks the axis number format of the plotted columns: their

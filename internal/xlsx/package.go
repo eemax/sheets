@@ -45,9 +45,6 @@ type patches struct {
 	// touched are the cells whose values changed, by lower-cased sheet;
 	// charts drawing them lose their cached copy of the data.
 	touched map[string][][2]int
-	// newCharts are chart parts sheets created, which get the house style
-	// excelize cannot set.
-	newCharts map[string]chartFix
 	// advanced are sheets whose rows a filter hides that keeps no range or
 	// choices of its own (Excel's advanced filter).
 	advanced map[string]bool
@@ -110,11 +107,6 @@ func (p *patches) follows() bool {
 	return len(p.book.steps) > 0
 }
 
-// chartFix is what a new chart needs beyond what excelize writes.
-type chartFix struct {
-	valueAxisAtEnd bool // the value axis crosses at the last category
-}
-
 // sheetEdit is a renamed sheet, or a deleted one when to is empty.
 type sheetEdit struct {
 	from, to string
@@ -130,7 +122,7 @@ func (s sheetEdit) in(f string) string {
 }
 
 func newPatches() *patches {
-	return &patches{plainCols: map[string]bool{}, noFilter: map[string]bool{}, advanced: map[string]bool{}, dynamic: map[string]map[string]bool{}, plain: map[string]map[string]bool{}, newCharts: map[string]chartFix{}, noTabColor: map[string]bool{}, errorCells: map[string]map[string]bool{}, notesChanged: map[string]bool{}, conds: map[string]*condSection{}, x14Rules: map[string][]func([]byte) []byte{}, dvOrder: map[string]map[string]string{}}
+	return &patches{plainCols: map[string]bool{}, noFilter: map[string]bool{}, advanced: map[string]bool{}, dynamic: map[string]map[string]bool{}, plain: map[string]map[string]bool{}, noTabColor: map[string]bool{}, errorCells: map[string]map[string]bool{}, notesChanged: map[string]bool{}, conds: map[string]*condSection{}, x14Rules: map[string][]func([]byte) []byte{}, dvOrder: map[string]map[string]string{}}
 }
 
 // markCell records whether a cell holds a dynamic array formula.
@@ -368,12 +360,6 @@ func serialize(f *excelize.File, pt *patches) ([]byte, error) {
 			continue
 		}
 		list[i].data = freshCaches(list[i].data, pt.rangeRewrites, pt.touched)
-		if fix, ok := pt.newCharts[zp.name]; ok {
-			list[i].data = surfaceGaps(list[i].data)
-			if fix.valueAxisAtEnd {
-				list[i].data = valueAxisAt(list[i].data, "max")
-			}
-		}
 	}
 
 	for name, part := range sheets {
@@ -828,24 +814,6 @@ func rewriteFormulas(b []byte, fn func(string) string) []byte {
 		return append(append(append([]byte{}, g[1]...), esc.Bytes()...), g[3]...)
 	})
 }
-
-// surfaceGaps outlines fill-only shapes (bars, stacked segments, areas,
-// pie slices) in the surface colour: a 2px gap that separates touching
-// marks without drawing a border around them. Lines and markers, whose
-// shape properties end with a line, are left alone.
-func surfaceGaps(b []byte) []byte {
-	const gap = `</a:solidFill><a:ln w="19050"><a:solidFill><a:srgbClr val="FFFFFF"></a:srgbClr></a:solidFill></a:ln></spPr>`
-	return bytes.ReplaceAll(b, []byte(`</a:solidFill></spPr>`), []byte(gap))
-}
-
-// valueAxisAt sets where the value axis crosses the category axis.
-func valueAxisAt(b []byte, at string) []byte {
-	return valAxis.ReplaceAllFunc(b, func(m []byte) []byte {
-		return bytes.Replace(m, []byte(`<crosses val="autoZero">`), []byte(`<crosses val="`+at+`">`), 1)
-	})
-}
-
-var valAxis = regexp.MustCompile(`(?s)<valAx>.*?</valAx>`)
 
 // stripStyles resets the style of every cell and row the reader saw
 // styled. Column styles are dropped at save time (see serialize).
