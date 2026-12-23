@@ -138,7 +138,7 @@ func TestPaintStripes(t *testing.T) {
 		p := Paint(&grid.Workbook{Sheets: []*grid.Sheet{s}}, rules, "S", rng("A:D"))
 		n = p.tally(rng("A:D"), func(*Rule) bool { return true }, func(c *CellPaint) string { return c.Look.Fill })["F2F2F2"].n
 	}
-	if n != 4*524286 || time.Since(start) > time.Second {
+	if n != 4*524286 || time.Since(start) > time.Second*raceSlow {
 		t.Errorf("%d cells, a hundred times in %v", n, time.Since(start))
 	}
 }

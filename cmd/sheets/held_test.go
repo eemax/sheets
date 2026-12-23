@@ -22,6 +22,9 @@ import (
 // file as ever: both have to say the same and leave the same file, to the byte.
 func TestScriptsHeld(t *testing.T) {
 	for _, dir := range []string{"testdata", filepath.Join("testdata", "both")} {
+		if raceSlow > 1 && dir != "testdata" {
+			continue // the race detector: what it finds; the plain run has them all
+		}
 		t.Run(filepath.Base(dir), func(t *testing.T) { runScripts(t, dir, "always", "SHEETS_HELD=1") })
 	}
 }

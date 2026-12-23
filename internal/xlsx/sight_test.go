@@ -627,7 +627,7 @@ func TestSightLarge(t *testing.T) {
 	if st := s.Sheets[0].cells; len(st.kinds) != 1 || len(st.rows) != 200000 || len(s.Sheets[0].Rows) != 1 || st.At(199999, 5) != 2 {
 		t.Errorf("%d kinds of row, %d rows, %d sizes", len(st.kinds), len(st.rows), len(s.Sheets[0].Rows))
 	}
-	if took > 5*time.Second {
+	if took > 5*time.Second*raceSlow {
 		t.Errorf("took %v", took)
 	}
 }

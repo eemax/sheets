@@ -57,7 +57,7 @@ func TestAgainEither(t *testing.T) {
 			same.Add(1)
 		}
 	})
-	if !testing.Short() && (same.Load() < 200 || other.Load()*8 > same.Load() || refused.Load()*8 > same.Load()) {
+	if raceSlow == 1 && !testing.Short() && (same.Load() < 200 || other.Load()*8 > same.Load() || refused.Load()*8 > same.Load()) {
 		t.Errorf("of the pairs %d come to the same, %d do not and %d are refused", same.Load(), other.Load(), refused.Load())
 	}
 	t.Logf("%d pairs come to the same, %d do not, %d are refused", same.Load(), other.Load(), refused.Load())
@@ -297,7 +297,7 @@ func TestAgainMiddle(t *testing.T) {
 			same.Add(1)
 		}
 	})
-	if !testing.Short() && (same.Load() < 250 || other.Load()*40 > same.Load() || refused.Load()*5 > same.Load()) {
+	if raceSlow == 1 && !testing.Short() && (same.Load() < 250 || other.Load()*40 > same.Load() || refused.Load()*5 > same.Load()) {
 		t.Errorf("%d histories are as they were, %d are not and %d are refused", same.Load(), other.Load(), refused.Load())
 	}
 	t.Logf("%d histories are as they were, %d are not, %d are refused", same.Load(), other.Load(), refused.Load())

@@ -196,7 +196,7 @@ func TestEdits(t *testing.T) {
 		}
 	})
 	t.Logf("%d edits made, %d cells led, %d formulas led and %d not", made.Load(), led.Load(), read.Load(), reread.Load())
-	if !testing.Short() && (made.Load() < 200 || led.Load() < 5000) {
+	if raceSlow == 1 && !testing.Short() && (made.Load() < 200 || led.Load() < 5000) {
 		t.Error("too few to tell")
 	}
 }

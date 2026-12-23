@@ -7,6 +7,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/eemax/sheets/internal/grid"
@@ -70,39 +71,45 @@ func TestSortMatchesFull(t *testing.T) {
 		must(t, err)
 		books = append(books, found...)
 	}
-	sorted := 0
-	for _, book := range books {
-		data, err := os.ReadFile(book)
-		must(t, err)
-		wb, err := ReadBytes(data)
-		if err != nil {
-			continue
-		}
-		t.Run(filepath.Base(book), func(t *testing.T) {
-			for _, sh := range wb.Sheets {
-				areas := []grid.Range{}
-				for _, tb := range sh.Tables {
-					areas = append(areas, grid.Range{R1: tb.Range.R1 + 1, C1: tb.Range.C1, R2: tb.Range.R2, C2: tb.Range.C2})
-				}
-				if u := sh.Used(); u.Rows() > 2 {
-					u.R1++
-					areas = append(areas, u, grid.Range{R1: u.R1, C1: u.C1, R2: u.R2 - 1, C2: max(u.C1, u.C2-1)},
-						grid.Range{R1: u.R1, C1: u.C1, R2: grid.MaxRows, C2: u.C2})
-				}
-				for _, r := range areas {
-					for col := r.C1; col <= min(r.C2, r.C1+1); col++ {
-						full, stream, ok := sortedBy(t, data, sh.Name, r, []SortKey{{Col: col, Desc: col%2 == 0}})
-						if ok {
-							sorted++
-							sameFile(t, full, stream, fmt.Sprintf("%s %s!%s by %s", book, sh.Name, r, grid.ColName(col)))
+	var sorted atomic.Int64
+	t.Run("books", func(t *testing.T) {
+		for i, book := range books {
+			if raceSlow > 1 && i%8 != 0 {
+				continue // the race detector: what it finds; the plain run has them all
+			}
+			data, err := os.ReadFile(book)
+			must(t, err)
+			wb, err := ReadBytes(data)
+			if err != nil {
+				continue
+			}
+			t.Run(filepath.Base(book), func(t *testing.T) {
+				t.Parallel()
+				for _, sh := range wb.Sheets {
+					areas := []grid.Range{}
+					for _, tb := range sh.Tables {
+						areas = append(areas, grid.Range{R1: tb.Range.R1 + 1, C1: tb.Range.C1, R2: tb.Range.R2, C2: tb.Range.C2})
+					}
+					if u := sh.Used(); u.Rows() > 2 {
+						u.R1++
+						areas = append(areas, u, grid.Range{R1: u.R1, C1: u.C1, R2: u.R2 - 1, C2: max(u.C1, u.C2-1)},
+							grid.Range{R1: u.R1, C1: u.C1, R2: grid.MaxRows, C2: u.C2})
+					}
+					for _, r := range areas {
+						for col := r.C1; col <= min(r.C2, r.C1+1); col++ {
+							full, stream, ok := sortedBy(t, data, sh.Name, r, []SortKey{{Col: col, Desc: col%2 == 0}})
+							if ok {
+								sorted.Add(1)
+								sameFile(t, full, stream, fmt.Sprintf("%s %s!%s by %s", book, sh.Name, r, grid.ColName(col)))
+							}
 						}
 					}
 				}
-			}
-		})
-	}
-	if t.Logf("%d sorts streamed", sorted); sorted < 60 {
-		t.Errorf("only %d sorts streamed", sorted)
+			})
+		}
+	})
+	if t.Logf("%d sorts streamed", sorted.Load()); raceSlow == 1 && sorted.Load() < 60 {
+		t.Errorf("only %d sorts streamed", sorted.Load())
 	}
 }
 

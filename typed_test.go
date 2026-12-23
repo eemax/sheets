@@ -112,10 +112,14 @@ func sameCells(a, b *Workbook) error {
 }
 
 // eachBook runs a test on every fixture, side by side: what is held of one
-// workbook has nothing to do with another. It ends when they all have.
+// workbook has nothing to do with another. It ends when they all have. The race
+// detector gets a sixth of them; the plain run has them all.
 func eachBook(t *testing.T, test func(t *testing.T, i int, file string)) {
 	t.Run("books", func(t *testing.T) {
 		for i, file := range books(t) {
+			if raceSlow > 1 && i%6 != 0 {
+				continue
+			}
 			t.Run(filepath.Base(file), func(t *testing.T) {
 				t.Parallel()
 				test(t, i, file)
@@ -207,7 +211,7 @@ func TestTyped(t *testing.T) {
 			}
 		}
 	})
-	if quick.Load() < 200 {
+	if raceSlow == 1 && quick.Load() < 200 {
 		t.Errorf("only %d changes were quick ones", quick.Load())
 	}
 	t.Log(quick.Load(), "quick")
