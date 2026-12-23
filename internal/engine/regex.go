@@ -49,7 +49,9 @@ type rxChars struct {
 
 type rxClass struct {
 	not bool
-	in  func(r rune) (yes, sure bool)
+	// kind names a category or a script it is, for beside.
+	kind string
+	in   func(r rune) (yes, sure bool)
 }
 
 func (s *rxChars) has(r rune) (yes, sure bool) {
@@ -72,9 +74,20 @@ func (s *rxChars) has(r rune) (yes, sure bool) {
 			break
 		}
 		x, ok := c.in(r)
-		yes, sure = x != c.not, sure && ok
+		if ok {
+			yes = x != c.not
+		}
+		sure = sure && ok
 	}
 	return yes != s.not, sure || yes
+}
+
+// saysNo tells whether one of its classes is a category or script said no to.
+func (s *rxChars) saysNo(i int) bool {
+	if i >= len(s.sets) || s.sets[i].kind == "" {
+		return false
+	}
+	return s.sets[i].not || s.not && len(s.sets) == 1 && len(s.ranges) == 0
 }
 
 func sureOf(in func(r rune) bool) func(r rune) (bool, bool) {
@@ -118,7 +131,7 @@ type rxProgram struct {
 	groups int
 	names  map[string]int
 	ends   bool // it asks where a line or the text ends
-	any    bool // it has a . or a set that says no
+	lines  bool // it names a \r or a \n
 	bad    *rxProblem
 }
 
@@ -130,6 +143,9 @@ type rxParser struct {
 	depth int
 	flags rxFlags
 	out   *rxProgram
+	// nots are the categories and scripts it says no to (\D, \P{Lu}), true for
+	// one it repeats: see beside.
+	nots map[string]bool
 }
 
 // refuse stops reading: PCRE2 refuses the pattern too.
@@ -150,14 +166,29 @@ func rxCompile(pattern string) (out *rxProgram) {
 			out.bad = &why
 		}
 	}()
-	p := &rxParser{p: []rune(pattern), out: out}
+	p := &rxParser{p: []rune(pattern), out: out, nots: map[string]bool{}}
 	code := p.alternatives()
 	if p.i < len(p.p) {
 		p.refuse() // a ) too many
 	}
+	p.beside()
 	out.insts = append(rxGroup(code, 0), rxInst{op: rxDone})
 	return out
 }
+
+// beside gives up on a repeated \P{…} or \D and another of its kind, as in
+// \P{Lu}+\D: PCRE2, and Excel with it, takes the two for having no character in
+// common, and finds nothing in most texts that fit.
+func (p *rxParser) beside() {
+	for _, again := range p.nots {
+		if again && len(p.nots) > 1 {
+			p.unknown("a repeated \\P{…} or \\D and another one of them")
+		}
+	}
+}
+
+// rxLongest is how many instructions a pattern makes at most.
+const rxLongest = 50_000
 
 func rxGroup(code []rxInst, n int) []rxInst {
 	return append(append([]rxInst{{op: rxSave, a: 2 * n}}, code...), rxInst{op: rxSave, a: 2*n + 1})
@@ -177,18 +208,24 @@ func (p *rxParser) alternatives() []rxInst {
 		p.unknown("groups nested so deep")
 	}
 	defer func() { p.depth-- }()
-	code := p.sequence()
-	var ways [][]rxInst
-	for p.more() && p.p[p.i] == '|' {
+	ways, size := [][]rxInst{p.sequence()}, 0
+	for size = len(ways[0]); p.more() && p.p[p.i] == '|'; {
 		p.i++
-		ways = append(ways, code)
-		code = p.sequence()
+		way := p.sequence()
+		if ways, size = append(ways, way), size+2+len(way); size > rxLongest {
+			p.unknown("so many repeats")
+		}
 	}
-	for i := len(ways) - 1; i >= 0; i-- {
-		first := ways[i]
-		both := append([]rxInst{{op: rxSplit, a: 1, b: len(first) + 2}}, first...)
-		both = append(both, rxInst{op: rxJump, a: len(code) + 1})
-		code = append(both, code...)
+	if len(ways) == 1 {
+		return ways[0]
+	}
+	code := make([]rxInst, 0, size)
+	for i, way := range ways {
+		if i == len(ways)-1 {
+			return append(code, way...)
+		}
+		code = append(append(code, rxInst{op: rxSplit, a: 1, b: len(way) + 2}), way...)
+		code = append(code, rxInst{op: rxJump, a: size - len(code)})
 	}
 	return code
 }
@@ -197,7 +234,7 @@ func (p *rxParser) sequence() []rxInst {
 	var code []rxInst
 	for p.more() && p.p[p.i] != '|' && p.p[p.i] != ')' {
 		item, repeats := p.item()
-		if len(code)+len(item) > 50_000 {
+		if len(code)+len(item) > rxLongest {
 			p.unknown("so many repeats")
 		}
 		code = append(code, p.repeated(item, repeats)...)
@@ -296,10 +333,21 @@ func (p *rxParser) repeated(item []rxInst, repeats bool) []rxInst {
 			p.unknown("a repeat of a repeat")
 		}
 	}
-	if most != least && rxEmpty(item) {
-		p.unknown("a repeat of what may be empty")
+	if most != least {
+		if rxEmpty(item) {
+			p.unknown("a repeat of what may be empty")
+		}
+		for _, in := range item {
+			if in.op == rxSet {
+				for i, c := range in.set.sets {
+					if in.set.saysNo(i) {
+						p.nots[c.kind] = true
+					}
+				}
+			}
+		}
 	}
-	if len(item)*max(least, most, 1) > 50_000 {
+	if len(item)*max(least, most, 1) > rxLongest {
 		p.unknown("so many repeats")
 	}
 	split := func(on, past int) rxInst {
@@ -350,9 +398,13 @@ func rxEmpty(code []rxInst) bool {
 	return false
 }
 
+// names notes a \r or a \n the pattern names, itself or in a set.
+func (p *rxParser) names(r rune) { p.out.lines = p.out.lines || r == '\r' || r == '\n' }
+
 func (p *rxParser) one(s *rxChars) []rxInst { return []rxInst{{op: rxSet, set: s}} }
 
 func (p *rxParser) literal(r rune) []rxInst {
+	p.names(r)
 	return p.one(&rxChars{fold: p.flags.fold, ranges: [][2]rune{{r, r}}})
 }
 
@@ -366,7 +418,6 @@ func (p *rxParser) item() (code []rxInst, repeats bool) {
 		return p.one(p.class()), true
 	case '.':
 		p.i++
-		p.out.any = true
 		if p.flags.dots {
 			return p.one(&rxChars{not: true}), true
 		}
@@ -398,6 +449,9 @@ func (p *rxParser) item() (code []rxInst, repeats bool) {
 	return p.literal(r), true
 }
 
+// rxNames tells whether a group's name can hold a character.
+func rxNames(r rune) bool { return r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r) }
+
 func (p *rxParser) group() ([]rxInst, bool) {
 	p.i++
 	was := p.flags
@@ -425,11 +479,11 @@ func (p *rxParser) group() ([]rxInst, bool) {
 		}
 		p.i++
 		from := p.i
-		for p.more() && (p.p[p.i] == '_' || p.p[p.i] < 0x80 && (unicode.IsLetter(p.p[p.i]) || p.i > from && unicode.IsDigit(p.p[p.i]))) {
+		for p.more() && rxNames(p.p[p.i]) && (p.i > from || !unicode.IsDigit(p.p[p.i])) {
 			p.i++
 		}
 		name := string(p.p[from:p.i])
-		if name == "" || len(name) > 32 || !p.more() || p.p[p.i] != closing {
+		if name == "" || p.i-from > 32 || !p.more() || p.p[p.i] != closing {
 			p.unknown("a group named so")
 		}
 		if _, twice := p.out.names[name]; twice {
@@ -480,6 +534,8 @@ func (p *rxParser) group() ([]rxInst, bool) {
 // Letters PCRE2 has no meaning for behind a \, or refuses.
 const rxNoEscape = "FiIjJlLmMOTquUyY"
 
+const rxHex = "0123456789abcdefABCDEF"
+
 // char reads a \ that stands for one character; ok is false for another.
 func (p *rxParser) char() (r rune, ok bool) {
 	if p.i+1 >= len(p.p) {
@@ -505,12 +561,20 @@ func (p *rxParser) char() (r rune, ok bool) {
 			if end == len(p.p) {
 				p.unknown("such a \\x")
 			}
-			r = hex(p.i+3, end)
+			from, to := p.i+3, end
+			for ; from < to && (p.p[from] == ' ' || p.p[from] == '\t'); from++ {
+			}
+			for ; from < to && (p.p[to-1] == ' ' || p.p[to-1] == '\t'); to-- {
+			}
+			if strings.Trim(string(p.p[from:to]), rxHex) != "" {
+				p.refuse()
+			}
+			r = hex(from, to)
 			p.i = end + 1
 			return r, true
 		}
 		end := p.i + 2
-		for end < len(p.p) && end < p.i+4 && strings.ContainsRune("0123456789abcdefABCDEF", p.p[end]) {
+		for end < len(p.p) && end < p.i+4 && strings.ContainsRune(rxHex, p.p[end]) {
 			end++
 		}
 		if end != p.i+4 {
@@ -534,13 +598,24 @@ func (p *rxParser) char() (r rune, ok bool) {
 	return r, true
 }
 
+// kind notes which category or script a class is.
+func (p *rxParser) kind(c *rxClass, name string) {
+	if c.kind = name; c.not && !p.nots[name] {
+		p.nots[name] = false
+	}
+}
+
 // classEscape reads \d and its like, and \p{…}.
 func (p *rxParser) classEscape() (c rxClass, ok bool) {
 	e := p.p[p.i+1]
 	low := e | 0x20
 	if in := rxEscaped[byte(low)]; e < 0x80 && in != nil {
 		p.i += 2
-		return rxClass{not: e != low, in: in}, true
+		c = rxClass{not: e != low, in: in}
+		if low == 'd' {
+			p.kind(&c, "Nd")
+		}
+		return c, true
 	}
 	if e != 'p' && e != 'P' {
 		return c, false
@@ -564,6 +639,7 @@ func (p *rxParser) classEscape() (c rxClass, ok bool) {
 	if strings.HasPrefix(name, "^") {
 		c.not, name = !c.not, name[1:]
 	}
+	p.kind(&c, name)
 	switch name {
 	case "Any":
 		c.in = sureOf(func(rune) bool { return true })
@@ -637,29 +713,40 @@ func (p *rxParser) escape() ([]rxInst, bool) {
 		return p.literal(r), true
 	}
 	if c, ok := p.classEscape(); ok {
-		p.out.any = p.out.any || c.not
 		return p.one(&rxChars{sets: []rxClass{c}}), true
 	}
 	p.unknown("\\" + string(e))
 	return nil, false
 }
 
+// posix tells whether what follows a [ is written as [:alpha:] is, with its : or
+// a . or a = at both ends.
+func (p *rxParser) posix() bool {
+	if !p.looking(":") && !p.looking(".") && !p.looking("=") {
+		return false
+	}
+	end := p.p[p.i]
+	for i := p.i + 1; i+1 < len(p.p); i++ {
+		switch r, next := p.p[i], p.p[i+1]; {
+		case r == '\\' && (next == ']' || next == '\\'):
+			i++
+		case r == '[' && next == end || r == ']':
+			return false
+		case r == end && next == ']':
+			return true
+		}
+	}
+	return false
+}
+
 func (p *rxParser) class() *rxChars {
 	s := &rxChars{fold: p.flags.fold}
 	start := p.i
-	if p.i++; p.looking(":") {
-		for i := p.i; i+1 < len(p.p); i++ {
-			if p.p[i] == ':' && p.p[i+1] == ']' && i > p.i {
-				p.refuse() // [:alpha:] outside a set
-			}
-			if p.p[i] == ']' {
-				break
-			}
-		}
+	if p.i++; p.posix() {
+		p.refuse() // [:alpha:] outside a set
 	}
 	if p.looking("^") {
 		s.not = true
-		p.out.any = true
 		p.i++
 	}
 	first := true
@@ -672,6 +759,9 @@ func (p *rxParser) class() *rxChars {
 		r := p.p[p.i]
 		if r == ']' && !first {
 			p.i++
+			if s.saysNo(0) { // [^\d] is \D
+				p.kind(&rxClass{not: true}, s.sets[0].kind)
+			}
 			return s
 		}
 		if r == '-' && !first && (last >= 0 || after) && p.i+1 < len(p.p) && p.p[p.i+1] != ']' {
@@ -694,6 +784,7 @@ func (p *rxParser) class() *rxChars {
 			if to < last {
 				p.refuse()
 			}
+			p.names(to)
 			s.ranges = append(s.ranges, [2]rune{last, to})
 			last, after = -1, true
 			continue
@@ -749,6 +840,7 @@ func (p *rxParser) class() *rxChars {
 			last = r
 			p.i++
 		}
+		p.names(last)
 		s.ranges = append(s.ranges, [2]rune{last, last})
 	}
 }
@@ -780,6 +872,7 @@ type rxMatcher struct {
 	steps  int
 	unsure bool // a character it does not know the script of
 	stack  []rxTurn
+	groups []int
 }
 
 // rxTurn is a way not taken yet, or a group's place to put back.
@@ -787,7 +880,11 @@ type rxTurn struct{ pc, at, slot int }
 
 // match tries at one place. filled wants a match that takes something.
 func (m *rxMatcher) match(from int, filled bool) []int {
-	groups := make([]int, 2*m.prog.groups+2)
+	if m.groups == nil {
+		m.groups = make([]int, 2*m.prog.groups+2)
+	}
+	groups := m.groups
+	m.steps += len(groups) / 16
 	for i := range groups {
 		groups[i] = -1
 	}
@@ -814,6 +911,7 @@ func (m *rxMatcher) match(from int, filled bool) []int {
 				if at >= n {
 					break run
 				}
+				m.steps += len(in.set.ranges) / 8
 				yes, sure := in.set.has(m.text[at])
 				if !sure {
 					m.unsure = true
@@ -848,7 +946,7 @@ func (m *rxMatcher) match(from int, filled bool) []int {
 				if filled && at == from {
 					break run
 				}
-				return groups
+				return stdslices.Clone(groups)
 			}
 			if !ok {
 				break
@@ -859,10 +957,14 @@ func (m *rxMatcher) match(from int, filled bool) []int {
 	return nil
 }
 
-// find is the first match from a place on.
+// find is the first match from a place on. As in PCRE2, none is looked for
+// between a \r and its \n, unless the pattern names one of them.
 func (m *rxMatcher) find(from int) []int {
-	for ; from <= len(m.text); from++ {
-		if g := m.match(from, false); g != nil || m.steps > rxStepsMost {
+	for at := from; at <= len(m.text); at++ {
+		if at > from && at < len(m.text) && m.text[at] == '\n' && m.text[at-1] == '\r' && !m.prog.lines {
+			continue
+		}
+		if g := m.match(at, false); g != nil || m.steps > rxStepsMost {
 			return g
 		}
 	}
@@ -930,9 +1032,11 @@ func (c *ctx) matcher(a []Value, cases int) (m *rxMatcher, stop *Value) {
 		if fold == 1 {
 			pattern = "(?i)" + pattern
 		}
-		if prog = rxCompile(pattern); len(c.e.patterns) >= 1000 || c.e.patterns == nil {
-			c.e.patterns = map[string]*rxProgram{}
+		if prog = rxCompile(pattern); c.e.patterns == nil || len(c.e.patterns) >= 1000 || c.e.patternSize > 20*rxLongest {
+			c.e.patterns, c.e.patternSize = map[string]*rxProgram{}, 0
 		}
+		c.e.patternSize += len(prog.insts)
+		c.e.matching += len(prog.insts)
 		c.e.patterns[key] = prog
 	}
 	if prog.bad != nil {
@@ -1062,7 +1166,14 @@ func (p *rxProgram) pieces(s string) (out []rxPiece, why string, ok bool) {
 		return from
 	}
 	digit := func(b byte) bool { return b >= '0' && b <= '9' }
-	letter := func(b byte) bool { return b|0x20 >= 'a' && b|0x20 <= 'z' || b == '_' || digit(b) }
+	name := func(from int) int { // where one that starts there ends
+		for i, r := range s[from:] {
+			if !rxNames(r) {
+				return from + i
+			}
+		}
+		return len(s)
+	}
 	const special = "a replacement with %s is not supported by the sheets calculator"
 	unknown := func(what string) ([]rxPiece, string, bool) {
 		return nil, strings.Replace(special, "%s", what, 1), true
@@ -1080,6 +1191,8 @@ func (p *rxProgram) pieces(s string) (out []rxPiece, why string, ok bool) {
 		}
 		if s[i] == '\\' {
 			switch {
+			case next == '0':
+				return nil, "", false
 			case digit(next):
 				if i+2 < len(s) && digit(s[i+2]) {
 					return unknown("\\ and two digits")
@@ -1114,14 +1227,14 @@ func (p *rxProgram) pieces(s string) (out []rxPiece, why string, ok bool) {
 			i = end
 		case next == '_':
 			return unknown("$_")
-		case letter(next):
-			end := span(i+1, letter)
+		case name(i+1) > i+1:
+			end := name(i + 1)
 			if !named(s[i+1 : end]) {
 				return nil, "", false
 			}
 			i = end
 		case next == '{':
-			end := span(i+2, letter)
+			end := name(i + 2)
 			if end == len(s) || s[end] != '}' || end == i+2 {
 				return unknown("such a ${…}")
 			}

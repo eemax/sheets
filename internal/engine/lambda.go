@@ -66,7 +66,7 @@ func (c *ctx) spend(n int) bool {
 	}
 	if c.calls.work += n; c.calls.work > max(workLeast, workMost/(1+c.e.runaways*c.e.runaways)) {
 		c.e.runaways++
-		c.fail(unsupported("its LAMBDAs take more steps than the sheets calculator goes through"))
+		c.fail(unsupported("it takes more steps than the sheets calculator goes through"))
 		return false
 	}
 	return true

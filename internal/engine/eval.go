@@ -80,10 +80,12 @@ type Engine struct {
 	reads  map[string]*textRead
 	// Patterns read, by their texts, and the steps all matches took.
 	patterns map[string]*rxProgram
-	matching int
-	runaways int // how many formulas went beyond the steps their LAMBDAs may take
-	naming   int // how many names are being worked out, one within the other
-	nested   int // how deep the LAMBDAs at work are in parts of formulas
+	// patternSize is how many instructions they make together.
+	patternSize int
+	matching    int
+	runaways    int // how many formulas went beyond the steps their LAMBDAs may take
+	naming      int // how many names are being worked out, one within the other
+	nested      int // how deep the LAMBDAs at work are in parts of formulas
 	// cycle is set when a circular reference was met.
 	Cycle bool
 }
@@ -155,6 +157,11 @@ func (e *Engine) Compute(sheet string, row, col int) Value {
 	v := e.evalCell(sheet, row, col, text)
 	e.memo[k] = v
 	return v
+}
+
+// Forget has a formula's result unknown for all that reads it from now on.
+func (e *Engine) Forget(sheet string, row, col int, why string) {
+	e.memo[key(sheet, row, col)] = Unknown("it reads " + grid.FormatRef(sheet, grid.Range{R1: row, C1: col, R2: row, C2: col}) + ", whose result is unknown here (" + why + ")")
 }
 
 // ArrayOf gives the whole result of an array formula computed so far.

@@ -64,35 +64,36 @@ func init() {
 func percentOf(c *ctx, a []Value) Value {
 	var sums [2]float64
 	for i, v := range a {
-		switch v.Kind {
-		case Ref, Array:
-			r := fns["SUM"].f(c, []Value{v})
-			if v.Kind == Array && v.Arr.Full != 0 {
-				if s, done := c.settle(fns["SUM"], "SUM", a[i:i+1]); done {
-					r = s
-				} else {
-					r = fns["SUM"].f(c, a[i:i+1])
-				}
-			}
-			if r.Kind == Error {
-				if unknownValue(r) || r.Str == ErrCycle {
-					return r
-				}
-				return errv(ErrNum)
-			}
-			sums[i] = r.Num
-		default:
-			n, err := toNumber(v)
-			if err != nil {
-				return *err
-			}
-			sums[i] = n
+		n, stop := c.sumFor(v)
+		if stop != nil {
+			return *stop
 		}
+		sums[i] = n
 	}
 	if sums[1] == 0 {
 		return errv(ErrDiv0)
 	}
 	return num(flush(sums[0] / sums[1]))
+}
+
+// sumFor is one of the sums of PERCENTOF; stop is what it gives instead.
+func (c *ctx) sumFor(v Value) (n float64, stop *Value) {
+	if v.Kind != Ref && v.Kind != Array {
+		return toNumber(v)
+	}
+	r := fns["SUM"].f(c, []Value{v})
+	if v.Kind == Array && v.Arr.Full != 0 {
+		if s, done := c.settle(fns["SUM"], "SUM", []Value{v}); done {
+			r = s
+		}
+	}
+	if r.Kind == Error {
+		if !unknownValue(r) && r.Str != ErrCycle {
+			r = errv(ErrNum)
+		}
+		return 0, &r
+	}
+	return r.Num, nil
 }
 
 // pivot is a GROUPBY or a PIVOTBY being worked out.
@@ -112,7 +113,38 @@ type pivot struct {
 	rows, cols side
 	relative   int
 
+	// wholes are the sums PERCENTOF is relative to, by the rows they are of and
+	// the column: many groups share one.
+	wholes map[part]Value
+
 	within bool // a function gave an array for a group, which the result keeps (see ends)
+}
+
+// part is some rows, by where their list is, and a column of the values.
+type part struct {
+	rows   *int
+	n, col int
+}
+
+// wholeOf is what PERCENTOF takes a part of, as its sum where it has one.
+func (p *pivot) wholeOf(rows []int, col int) Value {
+	if len(rows) == 0 {
+		return p.column(rows, col)
+	}
+	key := part{&rows[0], len(rows), col}
+	v, ok := p.wholes[key]
+	if !ok {
+		v = p.column(rows, col)
+		p.c.weigh(v)
+		if n, stop := p.c.sumFor(v); stop == nil {
+			v = num(n)
+		}
+		if p.wholes == nil {
+			p.wholes = map[part]Value{}
+		}
+		p.wholes[key] = v
+	}
+	return v
 }
 
 // aggregation is a function and the column of the values it is of.
@@ -726,7 +758,11 @@ func (p *pivot) valueOf(both, row, rowParent, col, colParent []int, call int, ra
 				of = shared(col, rowParent)
 			}
 		}
-		args = append(args, p.column(of, a.col))
+		if a.f.Fn.name == "PERCENTOF" {
+			args = append(args, p.wholeOf(of, a.col))
+		} else {
+			args = append(args, p.column(of, a.col))
+		}
 	}
 	v := p.c.apply(a.f, args...)
 	if raw {

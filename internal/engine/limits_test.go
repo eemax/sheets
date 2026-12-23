@@ -69,3 +69,35 @@ func TestRunawaysTogether(t *testing.T) {
 		t.Errorf("60 took %v", took)
 	}
 }
+
+// What takes many steps without looking so: they are counted, and take little.
+func TestCostsAreCounted(t *testing.T) {
+	cells := map[string]any{}
+	for r := 1; r <= 12000; r++ {
+		cells[fmt.Sprint("A", r)] = fmt.Sprint("ST-", r%1200)
+		cells[fmt.Sprint("B", r)] = float64(r % 97)
+	}
+	for _, c := range []struct{ name, text, want string }{
+		{"a pattern of many ways", `REGEXTEST("b","a"&REPT("|a",16000))`, "FALSE"},
+		{"a pattern of many groups", `REGEXTEST(REPT("a",32767),"b"&REPT("()",8000))`, "?"},
+		{"many ways of many characters", `REGEXTEST("b",REPT("a{1000}|",4000)&"b")`, "?"},
+		{"a set of many characters", `REGEXTEST(REPT("a",32767),"["&REPT("bc",16000)&"]")`, "?"},
+		{"a share for each of many groups", `ROUND(SUM(TAKE(GROUPBY(A1:A12000,B1:B12000,PERCENTOF,,0),,-1)),9)`, "1"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			start := time.Now()
+			var before, after runtime.MemStats
+			runtime.ReadMemStats(&before)
+			got := New(newBook(cells)).Eval("Sheet1", 20, 7, formula.FromFile(formula.ToFile(c.text)))
+			runtime.ReadMemStats(&after)
+			took, made := time.Since(start), (after.TotalAlloc-before.TotalAlloc)>>20
+			t.Logf("%s in %v, %d MB: %s", inWords(got), took.Round(time.Millisecond), made, got.Why())
+			if c.want == "?" != unknownValue(got) || c.want != "?" && !strings.Contains(strings.ToUpper(inWords(got)), c.want) {
+				t.Errorf("%s %s, want %s", inWords(got), got.Why(), c.want)
+			}
+			if took > 30*time.Second || made > 500 {
+				t.Errorf("it took %v and %d MB", took, made)
+			}
+		})
+	}
+}

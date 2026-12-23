@@ -1,7 +1,7 @@
 # What Excel answers, recorded by scripts/oracle.sh record. Never edit this file by
 # hand: change the list in cases/ and record again (docs/excel-oracle.md). The
 # sum is of everything below it; the tests refuse a file whose sum is wrong.
-sum	f49c445b6df84009e295bc2c1323ddfe65b68a04ba1913344b062d71a229ed68
+sum	cd1489f3adc492d5aa364419a30811d97a1138c0f0f42be4de04affa2ff0176f
 desktop	desktop Excel for Mac; 16.118 (build 1214); macOS en_US@rg=sezzzz, separators .,, currency $; 2026-12-23
 web	Excel for the web, through Microsoft Graph; 16.0.20817.42308; en-US; 2026-12-23
 B2	=REGEXTEST("abc","B")	FALSE
@@ -379,3 +379,165 @@ B3493	=REGEXREPLACE("abc","\b","|")	"|abc|"
 B3494	=REGEXREPLACE("abc","b","\n")	"a\nc"
 B3495	=REGEXREPLACE("abc","b","\\")	"a\\c"
 B3496	=REGEXREPLACE("abc","(?<n>b)","${n}!")	"ab!c"
+B3497	=REGEXREPLACE("abc","b","[\0]")	#VALUE!
+B3498	=REGEXREPLACE("abc","b","\0")	#VALUE!
+B3499	=LEN(REGEXREPLACE("abc","b","[\0]"))	#VALUE!
+B3500	=REGEXREPLACE("abc","(b)","[\1\0]")	#VALUE!
+B3501	=REGEXREPLACE("Size:"&CHAR(13)&CHAR(10)&"M","\sM","-M")	"Size:\r\nM"
+B3502	=LEN(REGEXREPLACE("Size:"&CHAR(13)&CHAR(10)&"M","\sM","-M"))	8
+B3503	=REGEXTEST("a"&CHAR(13)&CHAR(10)&"b","\sb")	FALSE
+B3504	=REGEXTEST("a"&CHAR(13)&CHAR(10)&"b","\Wb")	FALSE
+B3505	=REGEXTEST("a"&CHAR(13)&CHAR(10)&"b","[\s]b")	FALSE
+B3506	=REGEXTEST("a"&CHAR(13)&CHAR(10)&"b","(?s).b")	FALSE
+B3507	=REGEXTEST("a"&CHAR(13)&CHAR(10)&"b","\nb")	TRUE
+B3508	=REGEXTEST("a"&CHAR(13)&CHAR(10)&"b","\r\nb")	TRUE
+B3509	=REGEXTEST("a"&CHAR(13)&CHAR(10)&"b","a\s+b")	TRUE
+B3510	=REGEXTEST("a"&CHAR(13)&CHAR(10)&"b","\s{2}")	TRUE
+B3511	=LEN(REGEXREPLACE("a"&CHAR(13)&CHAR(10)&"b","\s",""))	2
+B3512	=LEN(REGEXREPLACE("a"&CHAR(13)&CHAR(10)&"b","\s","--"))	6
+B3513	=LEN(REGEXREPLACE("a"&CHAR(13)&CHAR(10)&"b","\s+","-"))	3
+B3514	=LEN(REGEXREPLACE("a"&CHAR(13)&CHAR(10)&"b","[^a]","--"))	7
+B3515	=COUNTA(REGEXEXTRACT("a"&CHAR(13)&CHAR(10)&"b","\s",1))	2
+B3516	=REGEXTEST("a"&CHAR(13)&"b","\sb")	TRUE
+B3517	=REGEXTEST("a"&CHAR(10)&"b","\sb")	TRUE
+B3518	=REGEXTEST(UNICHAR(183),"\P{Latin}")	FALSE
+B3519	=REGEXTEST(UNICHAR(183),"\p{Latin}")	TRUE
+B3520	=REGEXTEST(UNICHAR(183),"[^\P{Latin}]")	TRUE
+B3521	=REGEXTEST(UNICHAR(183),"[^\p{Latin}]")	FALSE
+B3522	=REGEXTEST(UNICHAR(769),"\P{Cyrillic}")	FALSE
+B3523	=REGEXTEST(UNICHAR(769),"\p{Cyrillic}")	TRUE
+B3524	=REGEXTEST(UNICHAR(769),"\p{Latin}")	TRUE
+B3525	=REGEXTEST(UNICHAR(769),"\p{Greek}")	TRUE
+B3526	=REGEXTEST(UNICHAR(8364),"\P{Latin}")	TRUE
+B3527	=REGEXTEST(UNICHAR(8364),"\p{Greek}")	FALSE
+B3528	=REGEXREPLACE("a.b","[.,.]","-")	#VALUE!
+B3529	=REGEXREPLACE("a=b","[=,=]","-")	#VALUE!
+B3530	=REGEXREPLACE("a.b","[. .]","-")	#VALUE!
+B3531	=REGEXREPLACE("a.b","[.,]","-")	"a-b"
+B3532	=REGEXREPLACE("a.b","[,.]","-")	"a-b"
+B3533	=REGEXREPLACE("a.b","[..]","-")	#VALUE!
+B3534	=REGEXREPLACE("a.b","[.;:.]","-")	#VALUE!
+B3535	=REGEXREPLACE("a:b","[:,:]","-")	#VALUE!
+B3536	=REGEXREPLACE("a.b=c","[=.,=]","-")	#VALUE!
+B3537	=REGEXREPLACE("a.b","[.,.x]","-")	"a-b"
+B3538	=REGEXREPLACE("a.b","[a.,.]","-")	"--b"
+B3539	=REGEXREPLACE("a.b","[^.,.]","-")	"-.-"
+B3540	=REGEXREPLACE("abc","(?<b>b)","$bé")	#VALUE!
+B3541	=REGEXREPLACE("abc","(?<b>b)","$b.")	"ab.c"
+B3542	=REGEXREPLACE("abc","(?<é>b)","[$é]")	"a[b]c"
+B3543	=REGEXREPLACE("abc","(?<é>b)","[${é}]")	"a[b]c"
+B3544	=REGEXTEST("A","\x{+41}")	#VALUE!
+B3545	=REGEXTEST("A","\x{ 41 }")	TRUE
+B3546	=REGEXTEST("A","\x{41}")	TRUE
+B3547	=REGEXTEST("A","\o{101}")	TRUE
+B3548	=REGEXTEST("A","\o{+101}")	#VALUE!
+B3549	=REGEXTEST("..--..","\P{Lu}+\D")	FALSE
+B3550	=REGEXTEST("..--..","\P{L}+\P{N}")	FALSE
+B3551	=REGEXTEST("..--..","\P{Lu}+-")	TRUE
+B3552	=REGEXTEST("..--..","\P{Lu}+\W")	TRUE
+B3553	=REGEXTEST("..--..","\P{Lu}+[^a]")	TRUE
+B3554	=REGEXTEST("..--..","[^a]+\D")	TRUE
+B3555	=REGEXTEST("..--..","\D+\P{Lu}")	FALSE
+B3556	=REGEXTEST("..--..","\P{Lu}*\D")	FALSE
+B3557	=REGEXTEST("..--..","\P{Lu}{2,}\D")	FALSE
+B3558	=REGEXTEST("ab12","\P{Lu}+\D")	FALSE
+B3559	=REGEXTEST("ab12","\P{L}+\P{N}")	FALSE
+B3560	=REGEXTEST("abcd","\p{Ll}+\D")	TRUE
+B3561	=REGEXTEST("b","a"&REPT("|a",1000))	FALSE
+B3562	=REGEXTEST(REPT("a",300),"b"&REPT("()",100))	FALSE
+B3563	=REGEXEXTRACT("UK 9.5 / EU 44 / US 10","(?<=UK )[\d.]+")	"9.5"
+B3564	=REGEXEXTRACT("UK 9.5 / EU 44 / US 10","(?<=EU )[\d.]+")	"44"
+B3565	=REGEXEXTRACT("UK 9.5 / EU 44 / US 10","(?<=UK |US )[\d.]+")	"9.5"
+B3566	~=REGEXEXTRACT("UK 9.5 / EU 44 / US 10","(?<=UK |US )[\d.]+",1)	{"9.5","10"}
+B3606	~=REGEXEXTRACT("UK 9.5 / EU 44 / US 10","[A-Z]{2}(?= \d+$)",1)	"US"
+B3646	~=REGEXEXTRACT("UK 9.5 / EU 44 / US 10","[A-Z]{2}(?= \d)",1)	{"UK","EU","US"}
+B3686	~=REGEXEXTRACT("UK 9.5 / EU 44 / US 10","(?<![\d.])\d+(?![\d.])",1)	{"44","10"}
+B3726	~=REGEXEXTRACT("UK 9.5 / EU 44 / US 10","\b\w+\b(?! /)",1)	{"UK","9","EU","US","10"}
+B3766	=REGEXREPLACE("UK 9.5 / EU 44 / US 10","(?<=\d) / ","_")	"UK 9.5_EU 44_US 10"
+B3767	=REGEXREPLACE("UK 9.5 / EU 44 / US 10"," (?=/)","_")	"UK 9.5_/ EU 44_/ US 10"
+B3768	=REGEXREPLACE("UK 9.5 / EU 44 / US 10","(?=\d)","_")	"UK _9._5 / EU _4_4 / US _1_0"
+B3769	=REGEXREPLACE("UK 9.5 / EU 44 / US 10","(?<=\d)(?=\D)","_")	"UK 9_.5_ / EU 44_ / US 10"
+B3770	=REGEXREPLACE("UK 9.5 / EU 44 / US 10","(?<=[A-Z])\s","_")	"UK_9.5 / EU_44 / US_10"
+B3771	=REGEXTEST("Passw0rd!","^(?=.*[A-Z])(?=.*\d)(?=.*[^\w\s]).{8,}$")	TRUE
+B3772	=REGEXTEST("password","^(?=.*[A-Z])(?=.*\d).{8,}$")	FALSE
+B3773	=REGEXTEST("ab12","^(?!.*\d{3})\w+$")	TRUE
+B3774	=REGEXTEST("ab123","^(?!.*\d{3})\w+$")	FALSE
+B3775	=REGEXREPLACE("1234567.89","(?<=\d)(?=(\d{3})+(?!\d))","_")	"1_234_567.89"
+B3776	=REGEXREPLACE("1234567","\B(?=(\d{3})+(?!\d))","_")	"1_234_567"
+B3777	=REGEXREPLACE("camelCaseText","(?<=[a-z])(?=[A-Z])","_")	"camel_Case_Text"
+B3778	=REGEXEXTRACT("foobar","foo(?=(bar))")	"foo"
+B3779	~=REGEXEXTRACT("foobar","foo(?=(bar))",2)	"bar"
+B3819	~=REGEXEXTRACT("foobar","(?=(foo))\w+",2)	"foo"
+B3859	~=REGEXEXTRACT("foobar","(?!(bar))foo",2)	#N/A
+B3899	~=REGEXEXTRACT("foobar","(?<=(foo))bar",2)	"foo"
+B3939	=REGEXEXTRACT("aaab","(?<=a+)b")	#VALUE!
+B3940	=REGEXEXTRACT("aaab","(?<=a{1,3})b")	"b"
+B3941	=REGEXEXTRACT("aaab","(?<=a{3})b")	"b"
+B3942	=REGEXEXTRACT("xaab","(?<=xa|xaa)b")	"b"
+B3943	=REGEXEXTRACT("xaab","(?<=x(a|aa))b")	"b"
+B3944	=REGEXEXTRACT("xaab","(?<!xaa)b")	#N/A
+B3945	=REGEXEXTRACT("aab","(?<=\w*)b")	#VALUE!
+B3946	=REGEXEXTRACT("aab","(?<=^aa)b")	"b"
+B3947	=REGEXEXTRACT("aab","(?<=(?=b))b")	"b"
+B3948	=REGEXTEST("abab","^(ab)\1$")	TRUE
+B3949	=REGEXTEST("abAB","(?i)^(ab)\1$")	TRUE
+B3950	=REGEXTEST("abAB","^(ab)(?i)\1$")	TRUE
+B3951	=REGEXEXTRACT("hello wood","(\w)\1")	"ll"
+B3952	~=REGEXEXTRACT("hello wood","(\w)\1",1)	{"ll","oo"}
+B3992	=REGEXREPLACE("the the cat cat","\b(\w+) \1\b","_")	"_ _"
+B3993	=REGEXEXTRACT("say ""hi"" or yo","(['\x22])(.*?)\1")	"\"hi\""
+B3994	=REGEXTEST("aa","(?<x>a)\k{x}")	TRUE
+B3995	=REGEXTEST("aa","(?<x>a)\k'x'")	TRUE
+B3996	=REGEXTEST("aa","(?<x>a)(?P=x)")	TRUE
+B3997	=REGEXTEST("aa","(a)\g1")	TRUE
+B3998	=REGEXTEST("aa","(a)\g{1}")	TRUE
+B3999	=REGEXTEST("aa","(a)\g{-1}")	TRUE
+B4000	=REGEXTEST("b","(a)?\1b")	FALSE
+B4001	=REGEXTEST("ab","(a)?\1b")	FALSE
+B4002	=REGEXTEST("aab","(a)?\1b")	TRUE
+B4003	=REGEXTEST("a","\1(a)")	FALSE
+B4004	=REGEXTEST("aa","(\1a|a)+")	TRUE
+B4005	=REGEXTEST("a","(a)\2")	#VALUE!
+B4006	=REGEXTEST("aaab","a++b")	TRUE
+B4007	=REGEXTEST("aaa","(?>a+)a")	FALSE
+B4008	=REGEXTEST("abcbc","(?>abc|ab)c")	FALSE
+B4009	=REGEXEXTRACT("aaa","a*+")	"aaa"
+B4010	=REGEXEXTRACT("aaa","a?+a")	"aa"
+B4011	=REGEXEXTRACT("aaaa","a{1,2}+a")	"aaa"
+B4012	=REGEXREPLACE("foobar","foo\K","_")	"foo_bar"
+B4013	=REGEXEXTRACT("UK 9","UK \K\d+")	"9"
+B4014	=REGEXTEST("(a(b)c)","^(\((?:[^()]|(?1))*\))$")	TRUE
+B4015	=REGEXTEST("abc","(?x) a b c ")	TRUE
+B4016	=REGEXTEST("abc","(?x)a #comment")	TRUE
+B4017	=REGEXEXTRACT("ab","(?|(a)|(b))b")	"ab"
+B4018	=REGEXTEST("a","(a)?(?(1)|b)")	TRUE
+B4019	=REGEXTEST("abab","(ab)(?1)")	TRUE
+B4020	~=REGEXEXTRACT("aéz","\X",1)	{"a","é","z"}
+B4060	=REGEXTEST("a"&CHAR(13)&CHAR(10)&"b","a\Rb")	TRUE
+B4061	=REGEXTEST("a"&CHAR(10)&"b","a\Rb")	TRUE
+B4062	=REGEXEXTRACT("a,b;c","[^,;]+(?=;)")	"b"
+B4063	=REGEXEXTRACT("SKU AB-1234-M","(?<=-)\d+(?=-)")	"1234"
+B4064	=REGEXEXTRACT("100 SEK, 20 EUR","\d+(?= EUR)")	"20"
+B4065	=REGEXEXTRACT("100 SEK, 20 EUR","\d+(?! EUR)\b")	"100"
+B4066	=REGEXEXTRACT("x","(?=x)")	""
+B4067	=REGEXEXTRACT("x","(?<=y)x")	#N/A
+B4068	=REGEXREPLACE("Smith, John","(?<=, )(\w+)","[$1]")	"Smith, [John]"
+B4069	=REGEXREPLACE("aXbX","X(?=b)","-",1)	"a-bX"
+B4070	=REGEXREPLACE("a1b2c3","(?<=[a-z])\d","#",2)	"a1b#c3"
+B4071	=REGEXREPLACE("a1b2c3","(?<=[a-z])\d","#",-1)	"a1b2c#"
+B4072	=XLOOKUP("(?<=UK )9",S!A2:A13,S!D2:D13,"none",3)	"none"
+B4073	=XLOOKUP("^B",S!A2:A13,S!D2:D13,"none",3)	45
+B4074	=XLOOKUP("a$",S!A2:A13,S!D2:D13,"none",3)	100.5
+B4075	=XLOOKUP("a$",S!A2:A13,S!D2:D13,"none",3,-1)	-12
+B4076	=XLOOKUP("(?i)^b",S!A2:A13,S!D2:D13,"none",3)	45
+B4077	=XLOOKUP("^b",S!A2:A13,S!D2:D13,"none",3)	"none"
+B4078	=XLOOKUP("[",S!A2:A13,S!D2:D13,"none",3)	#VALUE!
+B4079	=XLOOKUP("",S!A2:A13,S!D2:D13,"none",3)	100.5
+B4080	=XLOOKUP("^1",S!D2:D13,S!A2:A13,"none",3)	"Alfa"
+B4081	=XLOOKUP(210,S!D2:D13,S!A2:A13,"none",3)	"Bris"
+B4082	=XMATCH("obra",S!A2:A13,3)	2
+B4083	=XMATCH("a$",S!A2:A13,3,-1)	12
+B4084	=XMATCH("a$",S!A2:A13,3,2)	#VALUE!
+B4085	=XMATCH("z",S!A2:A13,3)	#N/A
+B4086	=XMATCH("^$",S!A2:A13,3)	10
+B4087	~=XMATCH({"^A";"^C"},S!A2:A13,3)	{1;2}
