@@ -36,7 +36,11 @@ for line in sys.stdin:
             text = out.pop(key, [])
             summary = [l for l in text if l.startswith(("ok", "FAIL", "?", "---"))]
             if a == "fail" and not any(k[0] == key[0] for k in failed):
-                sys.stdout.write("".join(text))  # a package failing outside a test (a panic, a build)
+                # a package failing outside a test (a panic, a build, its time limit)
+                for k in [k for k in out if k[0] == key[0]]:
+                    sys.stdout.write("".join(out.pop(k)[-200:]))
+                sys.stdout.write("".join(text))
+                failed.append((key[0], "(the package)"))
             else:
                 sys.stdout.write("".join(summary) or f"{a} {key[0]}\n")
 for k in failed:
@@ -77,7 +81,8 @@ start() {
   (
     set +e
     go test -json "$@" | summarize "$label" > "$work/$label.out"
-    echo "${PIPESTATUS[1]}" > "$work/$label.rc"
+    # Of go test and of the summary: one that fails without a failing test counts too.
+    echo $((PIPESTATUS[0] | PIPESTATUS[1])) > "$work/$label.rc"
   ) &
   pids+=($!)
   labels+=("$label")
@@ -104,8 +109,8 @@ case $mode in
     ;;
   full)    # AGENTS.md's checks before calling work done, on every package
     go vet ./...
-    start plain -count=1 ./...
-    SHEETS_STREAM=always start stream -count=1 $stream_pkgs
+    start plain -count=1 -timeout 30m ./...
+    SHEETS_STREAM=always start stream -count=1 -timeout 30m $stream_pkgs
     start race -race -count=1 -timeout 30m ./...
     show
     ;;
