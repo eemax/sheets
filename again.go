@@ -22,7 +22,7 @@ import (
 // down goes cell by cell: in its own row it reads its own row, at a fixed place
 // ($B$2) the place, and a running total goes on over a row that is gone. Cells
 // typed right beside rows that were sorted go with them, as cells of the table; with
-// an empty cell between they stand by themselves, and stay where they are.
+// an empty cell between, under no header, they stand by themselves, and stay.
 // Rows added below a table and results of a query go where the command finds
 // their place then, and what was done to them after follows.
 //
@@ -69,7 +69,7 @@ func (c *Change) Again(on *Workbook, way Way) (*Change, error) {
 			l = l.Along(part(c.run.Went, c.run.Upto, k), part(went, upto, k))
 		}
 		ways[i] = l
-		return &lead{l, newFiller(l)}
+		return &lead{Way: l, fills: newFiller(l)}
 	})
 	if err == nil {
 		if at, err := c.put(r.Went, ways); err != nil {
@@ -124,6 +124,7 @@ func part(went []xlsx.Went, upto []int, k int) Way {
 type lead struct {
 	Way
 	fills *filler
+	legs  []leg // to look for sorts in, once asked for
 }
 
 func (l *lead) Place(p xlsx.CellAt) (xlsx.CellAt, bool) {
@@ -135,17 +136,47 @@ func (l *lead) Formula(f string, home xlsx.CellAt, of grid.Range, stays bool) (s
 	return l.fills.cell(f, Place(home), of, stays)
 }
 
-func (l *lead) Aside(p xlsx.CellAt) int { return l.aside(Place(p)) }
+func (l *lead) Aside(p xlsx.CellAt) int {
+	if l.legs == nil {
+		l.legs = l.Way.legs()
+	}
+	at, in := aside(l.legs, Place(p))
+	if at != 0 && in {
+		return -1
+	}
+	return at
+}
 
 func (l *lead) Result(p xlsx.CellAt) (xlsx.CellAt, bool) {
 	to, ok := onward(Place(p), [][]step{l.steps}, asResult)
 	return xlsx.CellAt(to), ok
 }
 
+func (l *lead) Reported(p xlsx.CellAt) bool {
+	if len(l.steps) != 1 || l.steps[0].Both == nil {
+		return false // what was made at both ends is the same
+	}
+	b, q := l.steps[0].Both, Place(p)
+	for k, some := range slices.Backward(b.Was) {
+		for j, s := range slices.Backward(some) {
+			if x := s.Put; x != nil && x.Holds != "" && strings.EqualFold(x.Of.Sheet, q.Sheet) &&
+				x.Of.Row1 <= q.Row && q.Row <= x.Of.Row2 && q.Col == x.Of.Col2+1 {
+				i, ok := counterpart(some, b.Now[k], j)
+				return !ok || b.Now[k][i].Put.Holds != x.Holds
+			}
+			var ok bool
+			if q, ok = s.back().to(q); !ok {
+				return false
+			}
+		}
+	}
+	return false
+}
+
 func (l *lead) Brought(p xlsx.CellAt) bool { return l.brings(Place(p)) }
 
 func (l *lead) Stays(p xlsx.CellAt) (xlsx.CellAt, bool) {
-	to, ok := onward(Place(p), [][]step{l.steps}, asApart)
+	to, ok := onward(Place(p), [][]step{l.steps}, asFrame)
 	return xlsx.CellAt(to), ok
 }
 
@@ -166,15 +197,14 @@ func (b *bothStep) before(p Place) (Place, bool) {
 }
 
 // reading is what a place is asked for as: a cell of its row, which goes where the
-// row went; a place of a formula that is not of its row, within which a sort goes
-// on; a cell that stands by itself beside rows, which goes only where it was sorted
-// itself; or one of a query's result, whatever that holds now.
+// row went; a place of a formula that is not of its row, or of cells that stand by
+// themselves, within which a sort goes on; or one of a query's result, whatever
+// that holds now.
 type reading byte
 
 const (
 	asRow reading = iota
 	asFrame
-	asApart
 	asResult
 )
 
@@ -245,8 +275,7 @@ func (s step) through(p Place, as reading) (Place, bool) {
 	switch {
 	case s.Both != nil:
 		return s.Both.place(p, as)
-	case as == asFrame && s.Sorted != nil, as == asApart && s.Sorted != nil && !s.Sorted.of().Has(p),
-		(as == asFrame || as == asApart) && s.Put != nil && !s.Put.Of.Has(p):
+	case as == asFrame && (s.Sorted != nil || s.Put != nil && !s.Put.Of.Has(p)):
 		return p, true
 	}
 	return s.to(p)

@@ -101,6 +101,9 @@ func TestWithoutByHand(t *testing.T) {
 			"set Orders!G2 a Orders!G3 b Orders!G4 c Orders!G5 d Orders!G6 e", ""},
 		{"a report of a query, of other numbers", orders, []string{"set Orders!D2 9", "query 'select Item, Total from Orders order by Total' --into Rep", "style Rep!B2:B6 format=0.00", "set Rep!B8 '=SUM(B2:B6)'", "chart add Rep --at E2 --type bar"},
 			"query 'select Item, Total from Orders order by Total' --into Rep\nstyle Rep!B2:B6 format=0.00\nset Rep!B8 '=SUM(B2:B6)'\nchart add Rep --at E2 --type bar", ""},
+		{"a word beside a row of a report that has the same rows", orders, []string{"set Orders!D2 9", "query 'select Item, Total from Orders order by Item' --into Rep", "set Rep!C3 yes"},
+			"query 'select Item, Total from Orders order by Item' --into Rep\nset Rep!C3 yes", ""},
+		{"a word beside a row of one that has others", orders, []string{"set Orders!D2 900", "query 'select Item, Total from Orders order by Total' --into Rep", "set Rep!C2 yes"}, "", "of a query's result that is another now"},
 		{"a word on a row of such a report", orders, []string{"set Orders!D2 9", "query 'select Item, Total from Orders order by Total' --into Rep", "set Rep!A3 Ink!"}, "", "not there any more"},
 	} {
 		t.Run(c.name, func(t *testing.T) {

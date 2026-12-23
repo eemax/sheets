@@ -298,7 +298,7 @@ func (f *filler) cell(text string, p Place, of grid.Range, stays bool) (string, 
 // home leads the cell itself over a step.
 func (c *copied) home(s step, p Place) (Place, bool) {
 	if c.stays {
-		return s.through(p, asApart)
+		return s.through(p, asFrame)
 	}
 	return s.to(p)
 }
@@ -473,11 +473,6 @@ func (c *copied) step(k int, x, other end, one bool) (Place, error) {
 	var moved *block // the cell's own rows were sorted
 	if home.Row > 0 && !c.stays {
 		moved = c.hull(k, home.Sheet, home.Col).at(home.Row)
-	}
-	if c.stays && home.Row > 0 && x.Row > 0 && !x.rowFixed {
-		if at, ok := s.through(home, asFrame); !ok || at != now { // sorted itself, once
-			return x.Place, errSorted
-		}
 	}
 	if moved == nil || x.Row == 0 {
 		return c.still(k, x, other, one)

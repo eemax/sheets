@@ -42,12 +42,15 @@ type Lead interface {
 	Spread(f string, home xlsx.CellAt) error
 	// Aside tells whether a cell stands beside rows that were sorted or added,
 	// where nothing stood then, so that Place has it go with them: at their left
-	// (-1) or their right (1). Stays is where it is when it is of none of them.
+	// (-1) or their right (1); in a column that was sorted along with them once, -1. Stays is where it is when it is of none of them.
 	Aside(p xlsx.CellAt) int
 	Stays(p xlsx.CellAt) (xlsx.CellAt, bool)
 	// Result is Place, for a cell of a query's result that is meant by where it
 	// stands in it: what gives the result a look, or draws it.
 	Result(p xlsx.CellAt) (xlsx.CellAt, bool)
+	// Reported tells whether a cell stands right beside a row of a query's result
+	// that is another now.
+	Reported(p xlsx.CellAt) bool
 	// Brought tells whether a cell there came on the way.
 	Brought(p xlsx.CellAt) bool
 }
@@ -213,7 +216,11 @@ func leadStep(step HeldStep, l leader) ([]HeldStep, error) {
 	if len(words) > 0 {
 		sheet, _, _ = analyze.Resolve(l.was, words[0])
 	}
-	if err := l.apartFrom(l.about(name, words, flags, step.Input)); err != nil {
+	mine, texts := l.about(name, words, flags, step.Input)
+	if err := l.apartFrom(mine, texts); err != nil {
+		return nil, err
+	}
+	if err := l.reported(name, mine, texts); err != nil {
 		return nil, err
 	}
 	l.by.looks = slices.Contains([]string{"style", "cond", "validate", "fmt", "chart add", "chart set", "name", "table add"}, name)
@@ -230,7 +237,7 @@ func leadStep(step HeldStep, l leader) ([]HeldStep, error) {
 		}
 		if f.name == "at" { // a chart is of no row
 			if _, r, known, err := l.parse(l.on(flags[f.at][f.cut:], sheet)); err == nil && known && r != nil {
-				if err := l.stay(block{sheet, *r}); err != nil {
+				if err := l.stay(block{sheet, *r}, true); err != nil {
 					return nil, err
 				}
 			}
@@ -534,7 +541,7 @@ func (l leader) cells(ref string, of said) ([]lot, error) {
 	}
 	block := ""
 	if of.rule && len(lots) > 1 {
-		if to, err := l.block(ref); err == nil && covers(to, lots) {
+		if to, err := l.block(ref); err == nil && l.covers(to, lots) {
 			block = to
 		}
 	}
@@ -1328,7 +1335,7 @@ func (l leader) row(p, to xlsx.CellAt) (xlsx.CellAt, error) {
 }
 
 // covers tells whether a block is the lots and what was put in between them.
-func covers(to string, lots []lot) bool {
+func (l leader) covers(to string, lots []lot) bool {
 	at := lots[0].at
 	n := 0
 	for _, x := range lots {
@@ -1349,7 +1356,17 @@ func covers(to string, lots []lot) bool {
 		}
 		last = x
 	}
-	return to == grid.QuoteSheet(lots[0].on)+"!"+asRange(at) && n == was.Rows()*was.Cols()
+	if to != grid.QuoteSheet(lots[0].on)+"!"+asRange(at) || n != was.Rows()*was.Cols() {
+		return false
+	}
+	for k, x := range lots[1:] { // what is between them came there
+		for r := lots[k].at.R2 + 1; r < x.at.R1; r++ {
+			if !l.Brought(xlsx.CellAt{Sheet: x.on, Row: r, Col: x.at.C1}) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // formula leads what the cell p, one of those of, has of a formula written for

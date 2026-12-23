@@ -139,6 +139,10 @@ func (q jref) inOrder() jref {
 
 func (q jref) same(o jref) bool {
 	q, o = q.inOrder(), o.inOrder()
+	if q.r1 == q.r2 && q.span { // C$3:C3 is C3:C$3
+		q.fr1, q.fr2 = q.fr1 && q.fr2, q.fr1 || q.fr2
+		o.fr1, o.fr2 = o.fr1 && o.fr2, o.fr1 || o.fr2
+	}
 	return q.sheet == o.sheet && q.cols == o.cols && q.r1 == o.r1 && q.r2 == o.r2 && q.c1 == o.c1 && q.c2 == o.c2 &&
 		q.fr1 == o.fr1 && q.fr2 == o.fr2 && q.fc1 == o.fc1 && q.fc2 == o.fc2
 }
@@ -265,15 +269,13 @@ func (s *jstep) sorted(before, after *sheets.Workbook) {
 		name := before.Cell(sheets.Place{Sheet: s.sheet, Row: r, Col: 1}).String()
 		was[name] = append(was[name], r)
 	}
-	alone := true // nothing to the right of them
+	s.edge, s.c2 = s.c2, sheets.MaxCols // with what is empty to the right of them
 	for r := s.r1; r <= s.r2; r++ {
-		for c := s.c2 + 1; c <= before.Used(s.sheet).Col2; c++ {
-			alone = alone && before.Cell(sheets.Place{Sheet: s.sheet, Row: r, Col: c}).String() == ""
+		for c := s.edge + 1; c <= min(s.c2, before.Used(s.sheet).Col2); c++ {
+			if before.Cell(sheets.Place{Sheet: s.sheet, Row: r, Col: c}).String() != "" {
+				s.c2 = c - 1
+			}
 		}
-	}
-	s.edge = s.c2
-	if alone {
-		s.c2 = sheets.MaxCols
 	}
 	s.perm = map[int]int{}
 	for r := s.r1; r <= s.r2; r++ {
@@ -434,6 +436,16 @@ func (s jstep) stops(j *jjob, t *jcell, q, now jref, at sheets.Place, rows, cols
 		}
 	}
 	return ""
+}
+
+// moves tells whether a sort put any row elsewhere.
+func (s jstep) moves() bool {
+	for from, to := range s.perm {
+		if from != to {
+			return true
+		}
+	}
+	return false
 }
 
 // among gives the least rows around one that a sort puts in another order among
@@ -628,9 +640,6 @@ func (j *jjob) lead(steps []jstep) {
 				if t.open[i] {
 					continue
 				}
-				if q := readings[0]; j.apart && s.op == "sort" && s.has(t.at.Sheet, t.at.Row, t.at.Col) && !(q.fr1 && q.fr2) {
-					t.unclear = cmp.Or(t.unclear, "it stood by itself beside one sort, was in another, and reads other rows")
-				}
 				var next []jref
 				for _, q := range readings {
 					out, must, unclear := s.ref(j, q, t.at, p, rows, cols)
@@ -664,13 +673,17 @@ func (j *jjob) lead(steps []jstep) {
 }
 
 // jstand finds out which jobs of a command stand by themselves beside rows that
-// were sorted. It says why they have to be refused, or what the rules leave open.
-func jstand(name string, jobs []*jjob, before *sheets.Workbook, steps []jstep) (must, unclear string) {
+// were sorted. It says why they have to be refused.
+func jstand(name string, jobs []*jjob, before *sheets.Workbook, steps []jstep) (must string) {
 	mine := map[sheets.Place]bool{}
 	for _, j := range jobs {
 		for _, t := range j.cells {
 			mine[t.was] = true
 		}
+	}
+	alone := slices.Clone(steps) // for what stands by itself
+	for i := range alone {
+		alone[i].c2 = min(alone[i].c2, cmp.Or(alone[i].edge, sheets.MaxCols))
 	}
 	units := [][]*jjob{jobs}
 	if name != "write" {
@@ -704,11 +717,19 @@ func jstand(name string, jobs []*jjob, before *sheets.Workbook, steps []jstep) (
 			}
 			some, moved, joined, col := false, false, false, 0
 			for p := range cells {
-				at, ok := beside(p)
+				for i, z := range steps { // in a column that was sorted with them once
+					for _, way := range [][]jstep{steps, alone} {
+						at, ok := jled(way[:i], p)
+						joined = joined || ok && z.op == "sort" && z.moves() && z.has(at.Sheet, at.Row, at.Col) && at.Col <= z.edge
+					}
+				}
+				_, ok := beside(p)
 				if !ok {
 					continue
 				}
-				some, moved = true, moved || s.perm[at.Row] != at.Row
+				goes, ok1 := jled(steps, p)
+				stands, ok2 := jled(alone, p)
+				some, moved = true, moved || goes != stands || ok1 != ok2
 				col = p.Col
 				for q := p; ; {
 					if q.Col--; q.Col < 1 {
@@ -719,13 +740,25 @@ func jstand(name string, jobs []*jjob, before *sheets.Workbook, steps []jstep) (
 						joined = true
 						break
 					}
-					if !mine[q] && jholds(before.Cell(q)) == "" {
+					head := q // above the rows sorted
+					for above := q; above.Row > 1; {
+						above.Row--
+						if _, ok := beside(above); ok {
+							head = above
+						}
+					}
+					for head.Row--; head.Row > 0; head.Row-- {
+						if _, ok := jled(steps[:k], head); ok { // not a row that is gone
+							break
+						}
+					}
+					if !mine[q] && jholds(before.Cell(q)) == "" && (head.Row < 1 || jholds(before.Cell(head)) == "") {
 						break
 					}
 				}
 			}
 			switch {
-			case !some || !moved:
+			case !some:
 				continue
 			case joined || own:
 				goes = true
@@ -743,8 +776,11 @@ func jstand(name string, jobs []*jjob, before *sheets.Workbook, steps []jstep) (
 			for r := 1; r <= before.Used(s.sheet).Row2+s.r2; r++ {
 				for p := range cells {
 					q := sheets.Place{Sheet: p.Sheet, Row: r, Col: col}
-					if _, ok := beside(q); ok && !mine[q] && filled(q) {
-						all = false
+					for i, z := range steps {
+						at, ok := jled(steps[:i], q)
+						if ok && z.op == "sort" && z.has(at.Sheet, at.Row, at.Col) && at.Col > z.edge && !mine[q] && filled(q) {
+							all = false
+						}
 					}
 					break
 				}
@@ -752,20 +788,17 @@ func jstand(name string, jobs []*jjob, before *sheets.Workbook, steps []jstep) (
 			switch {
 			case !all:
 				stays = true
-			case len(wide) > 1:
+			case len(wide) > 1 && moved:
 				must = "a block: several columns, with a gap, beside all of the rows sorted"
 			default:
 				goes = true
 			}
 		}
-		if stays && goes {
-			unclear = "it stands by itself beside one sort, and not beside another"
-		}
 		for _, j := range unit {
-			j.apart = stays
+			j.apart = stays && !goes
 		}
 	}
-	return must, unclear
+	return must
 }
 
 // jled is where a cell stands after the steps.
@@ -1038,7 +1071,11 @@ func jbook(rows int) *sheets.Workbook {
 	r := rand.New(rand.NewSource(int64(rows)))
 	names := r.Perm(100)
 	var s, t strings.Builder
-	s.WriteString("name\tprice\tqty\trate\tpick\tcalc\tone\ttwo\tthree\tfour\tfive\tsix\n")
+	one := "one"
+	if rows%2 == 0 { // what is right of it does not join the table
+		one = ""
+	}
+	s.WriteString("name\tprice\tqty\trate\tpick\tcalc\t" + one + "\ttwo\tthree\tfour\tfive\tsix\n")
 	for i := range rows {
 		fmt.Fprintf(&s, "%s\t%d\t%d\t%d\tyes\t=B{r}*C{r}\t\t\t\t\t\t\n", jname(names[i]), 1+r.Intn(rows), 1+r.Intn(4), 100+r.Intn(900))
 	}
@@ -1423,8 +1460,7 @@ func (v *jverdict) weigh(c jcase, l, again *sheets.Change, refusal error, on *sh
 			v.invalid = err.Error()
 			return
 		}
-		must, unclear := jstand(cmd.Words[0], more, l.Before, steps)
-		v.asked, v.unclear = cmp.Or(v.asked, must), cmp.Or(v.unclear, unclear)
+		v.asked = cmp.Or(v.asked, jstand(cmd.Words[0], more, l.Before, steps))
 		jobs = append(jobs, more...)
 	}
 	fault := func(kind, format string, args ...any) {
@@ -1475,13 +1511,19 @@ func (v *jverdict) weigh(c jcase, l, again *sheets.Change, refusal error, on *sh
 			open("the cell a copy takes from is gone")
 		}
 		for _, t := range j.cells {
+			if j.copy && j.from == nil && j.col > 0 {
+				if _, ok := jled(steps, sheets.Place{Sheet: t.was.Sheet, Row: t.was.Row, Col: j.col}); !ok && t.gone == "" {
+					open("a cell a copy takes from is gone")
+				}
+			}
 			if t.gone != "" {
-				if len(l.Commands) == 1 && (j.what == "value" && j.from == nil && l.Commands[0].Words[0] == "copy" || l.Commands[0].Words[0] == "write") && !strings.HasPrefix(t.text, "=") {
+				if len(l.Commands) == 1 && (j.what == "value" && j.from == nil && l.Commands[0].Words[0] == "copy" && t.text != "" || l.Commands[0].Words[0] == "write") && !strings.HasPrefix(t.text, "=") {
 					blank := true
 					for c := 1; c <= l.Before.Used(t.was.Sheet).Col2; c++ {
 						blank = blank && l.Before.Cell(sheets.Place{Sheet: t.was.Sheet, Row: t.was.Row, Col: c}).String() == ""
 					}
-					if blank && t.gone == "rows out" {
+					// All of its row, whatever took the cell first.
+					if _, ok := jled(steps, sheets.Place{Sheet: t.was.Sheet, Row: t.was.Row, Col: 1}); blank && !ok {
 						v.asked = cmp.Or(v.asked, fmt.Sprintf("%v: a row of its own that it wrote is gone", t.was))
 					}
 				}
@@ -1549,6 +1591,13 @@ func (v *jverdict) weigh(c jcase, l, again *sheets.Change, refusal error, on *sh
 	if apart {
 		open("another list for a dropdown that is in several parts")
 	}
+	if jobs[0].what == "source" {
+		for _, t := range jobs[0].cells { // a dropdown stays when its rows are sorted
+			if t.gone == "" && len(jrulesOf(on, t.at.Sheet, false)[t.at]) == 0 {
+				open("no dropdown where the cell stands now")
+			}
+		}
+	}
 	if alive == 0 {
 		open("all cells a change is about are gone")
 	} else if some {
@@ -1576,6 +1625,12 @@ func (v *jverdict) weigh(c jcase, l, again *sheets.Change, refusal error, on *sh
 
 	// Which cells were not there: rules may cover those.
 	was := map[sheets.Place]bool{}
+	steps = slices.Clone(steps)
+	for i := range steps {
+		if jobs[0].apart && steps[i].op == "sort" {
+			steps[i].c2 = steps[i].edge
+		}
+	}
 	for _, s := range l.Before.Sheets() {
 		u := l.Before.Used(s)
 		for _, p := range jeach(sheets.Area{Sheet: s, Row1: 1, Col1: 1, Row2: u.Row2 + 12, Col2: u.Col2 + 6}) {

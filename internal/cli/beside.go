@@ -17,8 +17,8 @@ import (
 
 // What stands beside a table that was sorted, or got rows, is of its rows where
 // it is joined to them, as Excel tells a table: a column typed next to it goes
-// along with them. With an empty cell between it stands by itself, as a rate or a
-// small table does: it stays where it is.
+// along with them. With an empty cell between, in a column without a header, it
+// stands by itself, as a rate or a small table does: it stays where it is.
 
 // beside is what is known of that for one command.
 type beside struct {
@@ -27,6 +27,7 @@ type beside struct {
 	went  []xlsx.Went       // the same, for the ways after it
 	cols  map[lineOf][]int  // rows of a column that hold something beside rows that went elsewhere
 	spans map[lineOf][2]int // and the rows it was beside
+	heads map[lineOf]int    // the row above those, for a column beside them
 }
 
 type block struct {
@@ -138,6 +139,32 @@ func (l leader) about(name string, words []string, flags []string, in []byte) (m
 	return mine, texts
 }
 
+// goes tells whether a cell beside rows is elsewhere when it goes with its own.
+func (l leader) goes(p xlsx.CellAt) bool {
+	to, ok := l.Lead.Place(p)
+	stays, here := l.Stays(p)
+	return ok != here || to != stays
+}
+
+// header is the cell above the rows that went, in the column of a cell beside them.
+func (l leader) header(p xlsx.CellAt) xlsx.CellAt {
+	key := lineOf{strings.ToLower(p.Sheet), p.Col}
+	head, ok := l.by.heads[key]
+	if !ok {
+		first := p
+		for first.Row = 1; first.Row < p.Row && l.Aside(first) == 0; first.Row++ {
+		}
+		for head = first.Row - 1; head > 0; head-- {
+			if _, ok := l.Stays(xlsx.CellAt{Sheet: p.Sheet, Row: head}); ok { // not a row that is gone
+				break
+			}
+		}
+		l.by.heads[key] = head
+	}
+	p.Row = head
+	return p
+}
+
 // apartFrom finds those cells of a command that stand by themselves beside rows
 // that went elsewhere.
 func (l leader) apartFrom(mine []block, texts [][]string) error {
@@ -161,25 +188,32 @@ func (l leader) apartFrom(mine []block, texts [][]string) error {
 				if side == 0 {
 					continue
 				}
-				if to, ok := l.Lead.Place(p); !moved {
-					stays, here := l.Stays(p)
-					moved = ok != here || to != stays
-				}
+				goes := l.goes(p)
+				moved = moved || goes
 				if col == 0 {
 					col = c
 				}
 				for joined = side < 0; !joined; {
 					p.Col--
-					if l.Aside(p) == 0 {
+					switch {
+					case l.Aside(p) <= 0:
 						joined = true
-					} else if !is(p) {
-						break
+						continue
+					case !is(p):
+						if is(l.header(p)) {
+							continue
+						}
+					case goes && !slices.ContainsFunc(mine, func(x block) bool { return x.has(p) }):
+						joined = l.goes(p) // as what it stands next to
+					default:
+						continue
 					}
+					break
 				}
 				break // the first of a row tells
 			}
 		}
-		if !moved || joined || col == 0 {
+		if joined || col == 0 {
 			continue
 		}
 		if slices.ContainsFunc(texts[i], func(f string) bool { return readsOwnRow(f, x.R1) }) {
@@ -193,13 +227,52 @@ func (l leader) apartFrom(mine []block, texts [][]string) error {
 			}
 		}
 		if all {
-			if x.Cols() > 1 {
+			if moved && x.Cols() > 1 {
 				return fmt.Errorf("%s stands beside rows that went elsewhere, with a gap: whether it is of those rows cannot be told", grid.FormatRef(x.sheet, x.Range))
 			}
 			continue
 		}
-		if err := l.stay(x); err != nil {
+		if err := l.stay(x, moved); err != nil {
 			return err
+		}
+	}
+	return nil
+}
+
+// reported tells what is wrong with something typed right beside a row of a query's
+// result, where another row stands there now.
+func (l leader) reported(name string, mine []block, texts [][]string) error {
+	if !slices.Contains([]string{"set", "write", "note", "link"}, name) {
+		return nil
+	}
+	first := func(w *grid.Workbook, p xlsx.CellAt) string { // what the row begins with, if words
+		sh := w.Sheet(p.Sheet)
+		if sh == nil {
+			return ""
+		}
+		text := ""
+		for c := p.Col - 1; c > 0; c-- {
+			x := sh.At(p.Row, c)
+			if x == nil || x.IsEmpty() {
+				break
+			}
+			text = x.Text
+		}
+		return text
+	}
+	for i, x := range mine {
+		if name == "set" && x.Rows() > 1 || slices.ContainsFunc(texts[i], func(f string) bool { return readsOwnRow(f, x.R1) }) {
+			continue // the same for every row, or of its own
+		}
+		for r := x.R1; r <= x.R2; r++ {
+			p := xlsx.CellAt{Sheet: x.sheet, Row: r, Col: x.C1}
+			if !l.Reported(p) {
+				continue
+			}
+			to, ok := l.Place(p)
+			if was := first(l.was, p); ok && was != "" && was != first(l.now, to) {
+				return fmt.Errorf("%s stands beside %q, of a query's result that is another now", grid.CellName(r, x.C1), was)
+			}
 		}
 	}
 	return nil
@@ -217,7 +290,11 @@ func holds(sh *grid.Sheet, row int) bool {
 
 // stay notes cells that stay where they are beside rows that went: those of them
 // that are left, in as many pieces as lines came in between.
-func (l leader) stay(x block) error {
+func (l leader) stay(x block, moved bool) error {
+	if !moved { // what it reads is told as of cells that stay all the same
+		l.by.stays = append(l.by.stays, x)
+		return nil
+	}
 	type run struct{ first, last, to int }
 	runs := func(from, till int, at func(int) (int, bool)) (out []run) {
 		for i := from; i <= till; i++ {
@@ -329,8 +406,7 @@ func (l leader) wentBeside(sheet string, col int) ([]int, [2]int) {
 			if x == nil || x.IsEmpty() {
 				continue
 			}
-			to, ok := l.Lead.Place(p)
-			if stays, here := l.Stays(p); ok != here || to != stays {
+			if l.goes(p) {
 				rows = append(rows, r)
 			}
 		}

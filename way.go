@@ -1,6 +1,7 @@
 package sheets
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"reflect"
@@ -337,50 +338,72 @@ func (s *sortStep) of() Area {
 	return s.Area
 }
 
+// A leg is a step to look for sorts and additions in: the one, or those within
+// one that was made at both ends of a way, back over what came since.
+type leg struct {
+	step
+	within []leg
+}
+
+func (w Way) legs() (out []leg) {
+	for _, s := range w.steps {
+		l := leg{step: s}
+		if s.Both != nil {
+			for _, x := range slices.Backward(slices.Concat(s.Both.Was...)) {
+				l.within = append(l.within, Way{steps: []step{x.back()}}.legs()...)
+			}
+			l.within = append(l.within, s.Both.Way.legs()...)
+		}
+		out = append(out, l)
+	}
+	return out
+}
+
 // aside tells whether a place stands beside rows that were sorted or added, in
-// the cells that went with them because they were empty: -1 at their left, 1 at
-// their right, 0 not.
-func (w Way) aside(p Place) int {
-	side := func(area, of Area) int {
+// the cells that went with them because they were empty: at their left (-1), their
+// right (1), or not (0). in: at some step it was sorted itself, be it that it went
+// with the rows before that or not.
+func aside(legs []leg, p Place) (at int, in bool) {
+	still := p
+	side := func(area, of Area) {
 		switch {
 		case !area.Has(p) || p.Row < of.Row1 || p.Row > of.Row2:
-			return 0
 		case p.Col < of.Col1:
-			return -1
+			at = cmp.Or(at, -1)
 		case p.Col > of.Col2:
-			return 1
+			at = cmp.Or(at, 1)
+		default:
+			in = true
 		}
-		return 0
+		in = in || of.Has(still)
 	}
-	for _, s := range w.steps {
-		at := 0
+	for _, l := range legs {
 		switch {
-		case s.Sorted != nil:
-			at = side(s.Sorted.Area, s.Sorted.of())
-		case s.Put != nil:
-			at = side(s.Put.Area, s.Put.Of)
-		case s.Both != nil:
-			q := p
-			for _, x := range slices.Backward(slices.Concat(s.Both.Was...)) {
-				if at = (Way{steps: []step{x.back()}}).aside(q); at != 0 {
-					return at
-				}
-				var ok bool
-				if q, ok = x.back().to(q); !ok {
-					return 0 // it came with a change made at both ends
-				}
+		case l.Sorted != nil:
+			side(l.Sorted.Area, l.Sorted.of())
+		case l.Put != nil:
+			side(l.Put.Area, l.Put.Of)
+		case l.Both != nil:
+			a, i := aside(l.within, p)
+			at, in = cmp.Or(at, a), in || i
+			if still != p {
+				_, i = aside(l.within, still)
+				in = in || i
 			}
-			at = s.Both.Way.aside(q)
 		}
-		if at != 0 {
-			return at
+		to, ok := l.to(p)
+		on, here := l.through(still, asFrame)
+		switch {
+		case !ok && !here:
+			return at, in
+		case !ok:
+			to = on
+		case !here:
+			on = to
 		}
-		var ok bool
-		if p, ok = s.to(p); !ok {
-			return 0
-		}
+		p, still = to, on
 	}
-	return 0
+	return at, in
 }
 
 // past is the way on without looking back, where the change made at both its ends
@@ -831,7 +854,7 @@ func (w Way) brings(p Place) bool {
 		}
 		q, ok := s.back().to(p)
 		if !ok {
-			return true
+			return s.Moved == nil // a place cut empty is the one it was
 		}
 		p = q
 	}
