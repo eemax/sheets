@@ -18,8 +18,9 @@ import (
 // State.reads), which takes it as it is where the formulas are the same.
 
 // sideBySide has fn work through 0..n in parts, several at once.
-func sideBySide(n int, fn func(from, to int)) {
-	const part = 512
+func sideBySide(n int, fn func(from, to int)) { sideBySideIn(n, 512, fn) }
+
+func sideBySideIn(n, part int, fn func(from, to int)) {
 	workers := min(runtime.GOMAXPROCS(0), (n+part-1)/part)
 	if workers < 2 {
 		fn(0, n)
@@ -30,7 +31,7 @@ func sideBySide(n int, fn func(from, to int)) {
 	for range workers {
 		wg.Go(func() {
 			for {
-				from := int(next.Add(part)) - part
+				from := int(next.Add(int64(part))) - part
 				if from >= n {
 					return
 				}

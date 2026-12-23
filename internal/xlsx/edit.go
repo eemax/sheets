@@ -137,6 +137,8 @@ type Editor struct {
 	calcAt      int
 	// reads is what the formulas read when it was opened, where that is known.
 	reads *reading
+	// parts are the sheets' parts as opened, by name.
+	parts map[string]string
 
 	// lineOps are the rows, columns and sheets inserted, deleted or
 	// renamed, and out the file as last rendered, for the change report
@@ -200,11 +202,11 @@ func (e *Editor) openExcelize(data []byte) (*excelize.File, error) {
 			which[name] = true
 		}
 	}
-	stripped, held, err := holdConds(data, which, styled)
+	stripped, held, parts, err := holdConds(data, which, styled)
 	if err != nil {
 		return nil, err
 	}
-	e.patches.conds = held
+	e.patches.conds, e.parts = held, parts
 	return excelize.OpenReader(bytes.NewReader(stripped))
 }
 
@@ -281,6 +283,7 @@ func (e *Editor) EnsureSheet(name string) (string, bool, error) {
 // Set writes one value. Typed values (dates, percentages, currency) get the
 // house number format while the rest of the cell's style is kept.
 func (e *Editor) Set(sheet string, row, col int, v input.Value) error {
+	e.ready(sheet)
 	e.typedAs.note(sheet, row, col, v.Num, v.Typed)
 	if v.Formula != "" {
 		if err := formula.Check(v.Formula); err != nil {

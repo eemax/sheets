@@ -394,6 +394,7 @@ func (e *Editor) relines(target string, cols, whole bool, ins *lineInsert, rewri
 		}
 		return f
 	}
+	e.ready(e.f.GetSheetList()...)
 	rs := e.resolver()
 	spills := map[string]map[[2]int]grid.Range{}
 	for sheet, lay := range e.layouts {

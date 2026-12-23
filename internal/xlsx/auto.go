@@ -150,12 +150,14 @@ func (a *Auto) try(stream func(*StreamEditor) error, full func(*Editor) error) e
 	return full(e)
 }
 
-// on runs fn on the full editor.
-func (a *Auto) on(fn func(*Editor) error) error {
+// on runs fn on the full editor, which asks excelize about the cells of these
+// sheets: only what does, as a sheet excelize has read it writes anew.
+func (a *Auto) on(sheets []string, fn func(*Editor) error) error {
 	e, err := a.full()
 	if err != nil {
 		return err
 	}
+	e.ready(sheets...)
 	return fn(e)
 }
 
@@ -294,34 +296,34 @@ func (a *Auto) Warnings() []string {
 // What only the full editor does.
 
 func (a *Auto) Clear(sheet string) error {
-	return a.on(func(e *Editor) error { return e.Clear(sheet) })
+	return a.on([]string{sheet}, func(e *Editor) error { return e.Clear(sheet) })
 }
 func (a *Auto) InsertCols(sheet string, at, n int) error {
-	return a.on(func(e *Editor) error { return e.InsertCols(sheet, at, n) })
+	return a.on([]string{sheet}, func(e *Editor) error { return e.InsertCols(sheet, at, n) })
 }
 func (a *Auto) DeleteCols(sheet string, from, to int) error {
-	return a.on(func(e *Editor) error { return e.DeleteCols(sheet, from, to) })
+	return a.on([]string{sheet}, func(e *Editor) error { return e.DeleteCols(sheet, from, to) })
 }
 func (a *Auto) InsertTableRows(sheet string, all grid.Range, at, n int) error {
-	return a.on(func(e *Editor) error { return e.InsertTableRows(sheet, all, at, n) })
+	return a.on([]string{sheet}, func(e *Editor) error { return e.InsertTableRows(sheet, all, at, n) })
 }
 func (a *Auto) DeleteTableRows(sheet string, all grid.Range, from, to int) error {
 	if a.e == nil && a.s.nothingBeside(sheet, all) && a.s.sameDeleted(sheet, all, from, to) {
 		return a.DeleteRows(sheet, from, to) // the same, and streaming
 	}
-	return a.on(func(e *Editor) error { return e.DeleteTableRows(sheet, all, from, to) })
+	return a.on([]string{sheet}, func(e *Editor) error { return e.DeleteTableRows(sheet, all, from, to) })
 }
 func (a *Auto) AddSheet(name, before, after string) error {
-	return a.on(func(e *Editor) error { return e.AddSheet(name, before, after) })
+	return a.on(nil, func(e *Editor) error { return e.AddSheet(name, before, after) })
 }
 func (a *Auto) RenameSheet(from, to string) error {
-	return a.on(func(e *Editor) error { return e.RenameSheet(from, to) })
+	return a.on(nil, func(e *Editor) error { return e.RenameSheet(from, to) })
 }
 func (a *Auto) DeleteSheet(name string) error {
-	return a.on(func(e *Editor) error { return e.DeleteSheet(name) })
+	return a.on(nil, func(e *Editor) error { return e.DeleteSheet(name) })
 }
 func (a *Auto) CopySheet(from, to string) (notes []string, err error) {
-	err = a.on(func(e *Editor) error { notes, err = e.CopySheet(from, to); return err })
+	err = a.on([]string{from}, func(e *Editor) error { notes, err = e.CopySheet(from, to); return err })
 	return
 }
 func (a *Auto) BringSheet(other Other, sheet, to string) (notes []string, err error) {
@@ -329,66 +331,66 @@ func (a *Auto) BringSheet(other Other, sheet, to string) (notes []string, err er
 	return
 }
 func (a *Auto) MoveSheet(name, before, after string, first, last bool) error {
-	return a.on(func(e *Editor) error { return e.MoveSheet(name, before, after, first, last) })
+	return a.on(nil, func(e *Editor) error { return e.MoveSheet(name, before, after, first, last) })
 }
 func (a *Auto) SetVisible(name string, visible bool) error {
-	return a.on(func(e *Editor) error { return e.SetVisible(name, visible) })
+	return a.on(nil, func(e *Editor) error { return e.SetVisible(name, visible) })
 }
 func (a *Auto) AddChart(spec ChartSpec) error {
-	return a.on(func(e *Editor) error { return e.AddChart(spec) })
+	return a.on(nil, func(e *Editor) error { return e.AddChart(spec) })
 }
 func (a *Auto) Style(sheet string, r grid.Range, l *Look) (res StyleResult, err error) {
-	err = a.on(func(e *Editor) error { res, err = e.Style(sheet, r, l); return err })
+	err = a.on([]string{sheet}, func(e *Editor) error { res, err = e.Style(sheet, r, l); return err })
 	return
 }
 func (a *Auto) Unrecord(seqs []int) error {
-	return a.on(func(e *Editor) error { return e.Unrecord(seqs) })
+	return a.on(nil, func(e *Editor) error { return e.Unrecord(seqs) })
 }
 func (a *Auto) Cond(sheet string, r grid.Range, ws []string) (ref string, err error) {
-	err = a.on(func(e *Editor) error { ref, err = e.Cond(sheet, r, ws); return err })
+	err = a.on(nil, func(e *Editor) error { ref, err = e.Cond(sheet, r, ws); return err })
 	return
 }
 func (a *Auto) CondFormats(sheet string) (cfs []CondFormat, err error) {
-	err = a.on(func(e *Editor) error { cfs, err = e.CondFormats(sheet); return err })
+	err = a.on(nil, func(e *Editor) error { cfs, err = e.CondFormats(sheet); return err })
 	return
 }
 func (a *Auto) ClearCond(sheet string, r *grid.Range) (res CondCleared, err error) {
-	err = a.on(func(e *Editor) error { res, err = e.ClearCond(sheet, r); return err })
+	err = a.on(nil, func(e *Editor) error { res, err = e.ClearCond(sheet, r); return err })
 	return
 }
 func (a *Auto) Validate(sheet string, r grid.Range, rule ValidationRule) (ref string, err error) {
-	err = a.on(func(e *Editor) error { ref, err = e.Validate(sheet, r, rule); return err })
+	err = a.on([]string{sheet}, func(e *Editor) error { ref, err = e.Validate(sheet, r, rule); return err })
 	return
 }
 func (a *Auto) Validations(sheet string) (vs []Validation, err error) {
-	err = a.on(func(e *Editor) error { vs, err = e.Validations(sheet); return err })
+	err = a.on([]string{sheet}, func(e *Editor) error { vs, err = e.Validations(sheet); return err })
 	return
 }
 func (a *Auto) ClearValidation(sheet string, r *grid.Range) (n int, err error) {
-	err = a.on(func(e *Editor) error { n, err = e.ClearValidation(sheet, r); return err })
+	err = a.on([]string{sheet}, func(e *Editor) error { n, err = e.ClearValidation(sheet, r); return err })
 	return
 }
 func (a *Auto) View(sheet string, o ViewOptions) error {
-	return a.on(func(e *Editor) error { return e.View(sheet, o) })
+	return a.on([]string{sheet}, func(e *Editor) error { return e.View(sheet, o) })
 }
 func (a *Auto) ViewOf(sheet string) (v ViewState, err error) {
-	err = a.on(func(e *Editor) error { v, err = e.ViewOf(sheet); return err })
+	err = a.on([]string{sheet}, func(e *Editor) error { v, err = e.ViewOf(sheet); return err })
 	return
 }
 func (a *Auto) Looks(sheet string, r grid.Range) (runs []LookRun, err error) {
-	err = a.on(func(e *Editor) error { runs, err = e.Looks(sheet, r); return err })
+	err = a.on([]string{sheet}, func(e *Editor) error { runs, err = e.Looks(sheet, r); return err })
 	return
 }
 func (a *Auto) ClearRange(sheet string, r grid.Range, w ClearWhat) (res RangeResult, err error) {
-	err = a.on(func(e *Editor) error { res, err = e.ClearRange(sheet, r, w); return err })
+	err = a.on([]string{sheet}, func(e *Editor) error { res, err = e.ClearRange(sheet, r, w); return err })
 	return
 }
 func (a *Auto) CopyRange(from string, src grid.Range, to string, at grid.Range, o CopyOptions) (res RangeResult, err error) {
-	err = a.on(func(e *Editor) error { res, err = e.CopyRange(from, src, to, at, o); return err })
+	err = a.on([]string{from, to}, func(e *Editor) error { res, err = e.CopyRange(from, src, to, at, o); return err })
 	return
 }
 func (a *Auto) MoveRange(from string, src grid.Range, to string, at grid.Range) (res RangeResult, err error) {
-	err = a.on(func(e *Editor) error { res, err = e.MoveRange(from, src, to, at); return err })
+	err = a.on([]string{from, to}, func(e *Editor) error { res, err = e.MoveRange(from, src, to, at); return err })
 	return
 }
 func (a *Auto) SortRange(sheet string, r grid.Range, keys []SortKey) (res SortResult, err error) {
@@ -397,77 +399,77 @@ func (a *Auto) SortRange(sheet string, r grid.Range, keys []SortKey) (res SortRe
 	return
 }
 func (a *Auto) Replace(sheet string, r *grid.Range, fn func(string) (string, bool), formulas bool) (out []Replacement, err error) {
-	err = a.on(func(e *Editor) error { out, err = e.Replace(sheet, r, fn, formulas); return err })
+	err = a.on(nil, func(e *Editor) error { out, err = e.Replace(sheet, r, fn, formulas); return err })
 	return
 }
 func (a *Auto) SetNote(sheet string, row, col int, text, author string) error {
-	return a.on(func(e *Editor) error { return e.SetNote(sheet, row, col, text, author) })
+	return a.on([]string{sheet}, func(e *Editor) error { return e.SetNote(sheet, row, col, text, author) })
 }
 func (a *Auto) SetLink(sheet string, row, col int, l *grid.Link, text string) error {
-	return a.on(func(e *Editor) error { return e.SetLink(sheet, row, col, l, text) })
+	return a.on([]string{sheet}, func(e *Editor) error { return e.SetLink(sheet, row, col, l, text) })
 }
 
 func (a *Auto) SetArray(sheet string, rg grid.Range, text string) error {
-	return a.on(func(e *Editor) error { return e.SetArray(sheet, rg, text) })
+	return a.on([]string{sheet}, func(e *Editor) error { return e.SetArray(sheet, rg, text) })
 }
 
 func (a *Auto) AddTableColumn(table, name, before, text string) (res TableColumn, err error) {
-	err = a.on(func(e *Editor) error { res, err = e.AddTableColumn(table, name, before, text); return err })
+	err = a.on(nil, func(e *Editor) error { res, err = e.AddTableColumn(table, name, before, text); return err })
 	return
 }
 func (a *Auto) DeleteTableColumn(table, name string) (res TableColumn, err error) {
-	err = a.on(func(e *Editor) error { res, err = e.DeleteTableColumn(table, name); return err })
+	err = a.on(nil, func(e *Editor) error { res, err = e.DeleteTableColumn(table, name); return err })
 	return
 }
 func (a *Auto) SetName(name, sheet, ref, comment string) (ch NameChange, err error) {
-	err = a.on(func(e *Editor) error { ch, err = e.SetName(name, sheet, ref, comment); return err })
+	err = a.on(nil, func(e *Editor) error { ch, err = e.SetName(name, sheet, ref, comment); return err })
 	return
 }
 func (a *Auto) RenameName(name, sheet, to string) (ch NameChange, err error) {
-	err = a.on(func(e *Editor) error { ch, err = e.RenameName(name, sheet, to); return err })
+	err = a.on(nil, func(e *Editor) error { ch, err = e.RenameName(name, sheet, to); return err })
 	return
 }
 func (a *Auto) DeleteName(name, sheet string) (ch NameChange, err error) {
-	err = a.on(func(e *Editor) error { ch, err = e.DeleteName(name, sheet); return err })
+	err = a.on(nil, func(e *Editor) error { ch, err = e.DeleteName(name, sheet); return err })
 	return
 }
 func (a *Auto) NameUses(name, sheet string) (uses []NameUse, err error) {
-	err = a.on(func(e *Editor) error { uses, err = e.NameUses(name, sheet); return err })
+	err = a.on(nil, func(e *Editor) error { uses, err = e.NameUses(name, sheet); return err })
 	return
 }
 func (a *Auto) AddTable(sheet string, r grid.Range, o TableOptions) (res TableChange, err error) {
-	err = a.on(func(e *Editor) error { res, err = e.AddTable(sheet, r, o); return err })
+	err = a.on([]string{sheet}, func(e *Editor) error { res, err = e.AddTable(sheet, r, o); return err })
 	return
 }
 func (a *Auto) ResizeTable(table string, r grid.Range) (res TableChange, err error) {
-	err = a.on(func(e *Editor) error { res, err = e.ResizeTable(table, r); return err })
+	err = a.on(nil, func(e *Editor) error { res, err = e.ResizeTable(table, r); return err })
 	return
 }
 func (a *Auto) RenameTable(table, to string) (res TableChange, err error) {
-	err = a.on(func(e *Editor) error { res, err = e.RenameTable(table, to); return err })
+	err = a.on(nil, func(e *Editor) error { res, err = e.RenameTable(table, to); return err })
 	return
 }
 func (a *Auto) SetTotals(table string, on bool, fns []ColumnTotal) (res TableChange, err error) {
-	err = a.on(func(e *Editor) error { res, err = e.SetTotals(table, on, fns); return err })
+	err = a.on(nil, func(e *Editor) error { res, err = e.SetTotals(table, on, fns); return err })
 	return
 }
 func (a *Auto) SetTableStyle(table, style string) (res TableChange, err error) {
-	err = a.on(func(e *Editor) error { res, err = e.SetTableStyle(table, style); return err })
+	err = a.on(nil, func(e *Editor) error { res, err = e.SetTableStyle(table, style); return err })
 	return
 }
 func (a *Auto) RemoveTable(table string) (res TableChange, err error) {
-	err = a.on(func(e *Editor) error { res, err = e.RemoveTable(table); return err })
+	err = a.on(nil, func(e *Editor) error { res, err = e.RemoveTable(table); return err })
 	return
 }
 func (a *Auto) Group(sheet string, cols bool, from, to int, before *bool) (res GroupResult, err error) {
-	err = a.on(func(e *Editor) error { res, err = e.Group(sheet, cols, from, to, before); return err })
+	err = a.on([]string{sheet}, func(e *Editor) error { res, err = e.Group(sheet, cols, from, to, before); return err })
 	return
 }
 func (a *Auto) Ungroup(sheet string, cols bool, from, to int) (res GroupResult, err error) {
-	err = a.on(func(e *Editor) error { res, err = e.Ungroup(sheet, cols, from, to); return err })
+	err = a.on([]string{sheet}, func(e *Editor) error { res, err = e.Ungroup(sheet, cols, from, to); return err })
 	return
 }
 func (a *Auto) Fold(sheet string, cols bool, from, to int, fold bool) (res GroupResult, err error) {
-	err = a.on(func(e *Editor) error { res, err = e.Fold(sheet, cols, from, to, fold); return err })
+	err = a.on([]string{sheet}, func(e *Editor) error { res, err = e.Fold(sheet, cols, from, to, fold); return err })
 	return
 }

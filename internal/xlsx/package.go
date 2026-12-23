@@ -259,13 +259,32 @@ type zipPart struct {
 // just written to the package, so writeWorkbook drops them all, and each
 // is read back as a sheet from the file is.
 func writeWorkbook(f *excelize.File) ([]zipPart, error) {
+	rows := takeRows(f)
+	written := map[string][]byte{}
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	for part, write := range rows {
+		wg.Go(func() {
+			b := write()
+			mu.Lock()
+			defer mu.Unlock()
+			written[part] = b
+		})
+	}
 	pw := &partsWriter{f: f}
 	was := f.ZipWriter
 	f.ZipWriter = func(io.Writer) excelize.ZipWriter { return pw }
 	_, err := f.WriteToBuffer()
 	f.ZipWriter = was
+	wg.Wait()
 	if err != nil {
 		return nil, err
+	}
+	for i, zp := range pw.list {
+		if b, ok := written[zp.name]; ok {
+			pw.list[i].data = putRows(zp.data, b)
+			f.Pkg.Store(zp.name, pw.list[i].data)
+		}
 	}
 	f.Sheet.Range(func(k, _ any) bool {
 		f.Sheet.Delete(k)
