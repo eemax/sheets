@@ -1,6 +1,6 @@
 Run: structure, seed 3
 Made up on the looks of rows typed below others: five rows alike give the new one
-their left and right borders too (Excel does, roadmap WP-19). Put in: it takes
+their left and right borders too (Excel does, docs/excel-findings.md). Put in: it takes
 none, whatever the rows above have.
 
 --- a/internal/xlsx/looks.go

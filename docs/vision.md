@@ -18,12 +18,8 @@ finishing more short tasks. It is meant to win where a script cannot follow:
 - **Fidelity.** It keeps what a workbook already holds.
 - **Checks.** It says what is right, what is unknown and what is wrong.
 
-Today `sheets check` and `check --fix` exist. They compute and store
-results, add missing prefixes and report what sheets cannot know. The
-engine is being made to say unknown wherever it differs from Excel, and
-formulas keep their kind through every edit. The change report is not
-built yet. Whether the claims hold is not yet measured: wave 2 builds the
-tests that can fail (see How we know it works).
+All four exist today. What they are worth beside Python is measured, not assumed, and
+is not shown yet (see How we know it works).
 
 Agents don't write their own compiler or their own git for each task. They
 use tools whose correctness was engineered once. That's what sheets is for
@@ -113,7 +109,8 @@ drive the roadmap more than any benchmark does.
 
 ## Not goals
 
-- A spreadsheet user interface, or a hosted service.
+- A spreadsheet user interface in this repository, or a hosted service. Programs with a
+  screen of their own may build on it.
 - Running VBA, or writing legacy `.xls` files.
 - Google Sheets or Numbers, until xlsx and CSV are done.
 - Chasing benchmark percentages for their own sake. Coverage and benchmarks
@@ -123,41 +120,21 @@ drive the roadmap more than any benchmark does.
 
 | Measure | What it shows |
 |---|---|
-| B: silent-defect rate and cost against the best Python arm, on a 20-edit session and a feature-loss task | Whether sheets is the better way to change a living workbook |
-| C: `check --fix` against a one-line prefix hint, on a paired test | Whether `check` is worth pitching |
+| Silent-defect rate and cost against the best Python arm, on a 20-edit session and a feature-loss task | Whether sheets is the better way to change a living workbook |
+| `check --fix` against a one-line prefix hint, on a paired test | Whether `check` is worth pitching |
 | Fuzzer findings per 10,000 edits | Trust: no file corrupted |
 | Integrity after 20 edits in a row on a real workbook | Living workbooks |
 | Pass rate on SpreadsheetBench and our tasks | No regressions |
 
-**Kill criterion for the position.** Two numbered tests, each reported whatever its result:
+**The two tests of the position,** each reported whatever its result:
 
-1. **B's test.** sheets has at most half the best Python arm's defect rate,
-   at no more than 1.3 times its cost. If not, the claim that sheets is the
-   better way to change a workbook is not shown.
-2. **C's test.** `check --fix` beats a one-line prefix hint on a paired
-   test, or `check` stays a convenience and stops being the pitch.
+1. **Better at changing a living workbook?** At most half the best Python arm's defect
+   rate, at no more than 1.3 times its cost. **Failed twice:** 2.5% against 3.5% on the
+   first tasks, 9.1% against 4.7% on new ones
+   ([1](../evals/results/wave2-claims.md), [2](../evals/results/heldout-claims.md)). The
+   causes are fixed since; until new tasks show it, sheets does not claim it.
+2. **Is `check --fix` worth more than a one-line hint about prefixes?** **Passed:** 75
+   tasks to 15 on stored values, and no worse when recalculated
+   ([wave2-check.md](../evals/results/wave2-check.md)).
 
-## Horizons
-
-- **Horizon 1, weeks:**
-  - the trust of the engine and the kinds of formulas (wave 2, piece A);
-  - the fuzzer: random workbooks, random edits, fixed invariants;
-  - the change report: `check --against`, the short form after each edit,
-    a Markdown receipt;
-  - evals that can fail: B's and C's tests;
-  - the Excel check.
-- **Horizon 2, months:**
-  - session mode is deferred, with no measured need;
-  - the Python client is a thin wrapper over the CLI;
-  - history goes through git: `sheets diff` as a diff driver, receipts on
-    pull requests, `check` as a CI step;
-  - `what-if` as `set --dry-run --show`, and `explain`;
-  - templates, and change review: an agent proposes, a person sees it
-    rendered and accepts.
-- **Later:**
-  - an MCP mode of four tools: look, change, check, render;
-  - perhaps other spreadsheet backends behind the same engine.
-
-WebAssembly is cut.
-
-The detailed plan, as work packages, is in [roadmap.md](roadmap.md).
+What comes next is in [roadmap.md](roadmap.md).

@@ -34,7 +34,7 @@ import (
 //     and right ones (inheritLook). That is Excel's "Extend
 //     data range formats and formulas". Excel driven by a program does not do
 //     it: it was measured with rows typed by hand in desktop Excel
-//     (docs/roadmap.md, WP-19, has the table).
+//     (docs/excel-findings.md, "Typed below a plain range", has the table).
 //   - A value typed over a number format keeps it, or gives its own: see
 //     kept.go.
 
