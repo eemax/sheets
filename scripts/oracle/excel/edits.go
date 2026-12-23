@@ -31,6 +31,7 @@ type Edit struct {
 	Tables   bool       // the answer tells of its tables' filters, styles, totals and formulas too
 	Linked   bool       // and of its sparklines, the shapes that show a cell, and its hidden rows
 	Looks    bool       // and of its cells' borders
+	Rules    bool       // and its conditional formats, by rank
 	Repeat   int        // how often to run sheets, whose result may change from run to run
 }
 
@@ -40,7 +41,7 @@ type Edit struct {
 // <AppleScript>"; "sheets: <JSON array of arguments>"; "repeat: <n>"; "show:
 // tables" to have all of its tables compared, "show: linked" its sparklines,
 // the shapes that show a cell, and its hidden rows, "show: looks" its cells'
-// borders.
+// borders, "show: rules" its conditional formats in their order.
 func ReadEdit(file, root string) (*Edit, error) {
 	b, err := os.ReadFile(file)
 	if err != nil {
@@ -107,8 +108,10 @@ func ReadEdit(file, root string) (*Edit, error) {
 				e.Linked = true
 			case "looks":
 				e.Looks = true
+			case "rules":
+				e.Rules = true
 			default:
-				return nil, bad("show: takes tables, linked or looks")
+				return nil, bad("show: takes tables, linked, looks or rules")
 			}
 		case "repeat":
 			if _, err := fmt.Sscan(rest, &e.Repeat); err != nil {
@@ -212,6 +215,9 @@ func (e *Edit) Shows(b *Book) []string {
 	}
 	if e.Looks {
 		out = append(out, b.looks()...)
+	}
+	if e.Rules {
+		out = append(out, b.rules()...)
 	}
 	if !e.Tables {
 		return out

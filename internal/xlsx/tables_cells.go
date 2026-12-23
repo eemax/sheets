@@ -69,23 +69,14 @@ func (e *Editor) checkBand(b band, n int, what string) error {
 			fmt.Sprintf("sheets %s %s --clear", command, cliRange(b.sheet, clear))}
 	}
 	check := func(what, command string, rs []grid.Range, fs []string, ext bool) {
-		r, ok := b.refsAcross(rs, fs)
-		if !ok || err != nil {
+		if len(rs) == 0 || err != nil {
 			return
 		}
-		if ext && !slices.ContainsFunc(fs, formula.HasRelativeRefs) {
-			return // it holds for both as it is
+		_, takes, ok := b.takes(rs, fs, n)
+		if !ext && ok || ext && (!takes || !slices.ContainsFunc(fs, formula.HasRelativeRefs)) {
+			return // it parts, or holds for both as it is
 		}
-		if !ext {
-			if _, ok := b.partRule(rs, fs, n); ok {
-				return
-			}
-		}
-		clear := r
-		for _, o := range rs {
-			clear = clear.Union(o)
-		}
-		err = across(what, command, r, clear)
+		err = across(what, command, rs[0], box(rs))
 	}
 	if sec := e.patches.conds[b.sheet]; sec != nil {
 		for i, list := range [][][]byte{sec.blocks, sec.ext} {

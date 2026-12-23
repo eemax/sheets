@@ -216,6 +216,8 @@ func runEdit(t *testing.T, e *excel.Edit, answer *excel.EditAnswer) string {
 // Rows put into the middle of a table's own columns, which no command does: the
 // editor is held to what Excel does with folded and hidden rows, and with rules
 // over the table and the cells beside it.
+var checkOver = regexp.MustCompile(`^(on \w+: validation over )(.*)( says .*)$`)
+
 func TestTableRowsAsExcel(t *testing.T) {
 	t.Setenv("SHEETS_CACHE", "off")
 	t.Setenv("SHEETS_UNDO", "off")
@@ -253,16 +255,27 @@ func TestTableRowsAsExcel(t *testing.T) {
 			if strings.Contains(e.Name, "-hidden-") {
 				run("view", book, "Fixed", "--hide", "5:5")
 			}
-			g := insert.FindStringSubmatch(e.Script[len(e.Script)-1])
-			if g == nil {
-				t.Fatalf("no row put in: %v", e.Script)
-			}
-			at, _ := strconv.Atoi(g[1])
 			ed, err := xlsx.OpenEditor(book, false)
 			if err != nil {
 				t.Fatal(err)
 			}
-			err = ed.InsertTableRows(g[2], all, at, 1)
+			at := 0
+			for _, l := range e.Script {
+				g := insert.FindStringSubmatch(l)
+				if g == nil {
+					if !strings.Contains(e.Name, "-hidden-") && !strings.HasPrefix(l, "set ") {
+						t.Fatalf("no row put in: %v", l)
+					}
+					continue
+				}
+				at, _ = strconv.Atoi(g[1])
+				if err = ed.InsertTableRows(g[2], all, at, 1); err != nil {
+					break
+				}
+			}
+			if at == 0 {
+				t.Fatalf("no row put in: %v", e.Script)
+			}
 			if len(want.Refused) > 0 {
 				// Under a filter Excel refuses it anywhere; the editor where a
 				// hidden row would come to hide other cells.
@@ -286,6 +299,27 @@ func TestTableRowsAsExcel(t *testing.T) {
 				t.Fatal(err)
 			}
 			got := e.Shows(saved)
+			if e.Name == "rules-parted-insert" {
+				// A rule that reads the row below its own: Excel moves what row 2
+				// reads too, though that did not move (docs/excel-findings.md,
+				// rule-reads-below). Here each cell reads what it read.
+				lost := func(l string) bool { return strings.HasPrefix(l, "on Lost: rule") }
+				for _, l := range []string{"on Lost: rule 2, expression over A2:E2 A4:C11 says IFERROR($B3,99)>4", "on Lost: rule 5, expression over A3:E3 D4:E10 says IFERROR($B5,99)>4"} {
+					if !slices.Contains(got, l) {
+						t.Errorf("no %q in\n%s", l, strings.Join(got, "\n"))
+					}
+				}
+				got, want.After = slices.DeleteFunc(got, lost), slices.DeleteFunc(want.After, lost)
+			}
+			for _, ls := range [][]string{got, want.After} {
+				for i, l := range ls { // a validation says the same whichever of its ranges comes first
+					if g := checkOver.FindStringSubmatch(l); g != nil {
+						rs := strings.Fields(g[2])
+						slices.Sort(rs)
+						ls[i] = g[1] + strings.Join(rs, " ") + g[3]
+					}
+				}
+			}
 			for i := range max(len(got), len(want.After)) {
 				if i >= len(got) || i >= len(want.After) || got[i] != want.After[i] {
 					t.Fatalf("not what Excel does:\ngot  %s\nwant %s", strings.Join(got[min(i, len(got)):], "\n     "), strings.Join(want.After[min(i, len(want.After)):], "\n     "))
@@ -293,7 +327,7 @@ func TestTableRowsAsExcel(t *testing.T) {
 			}
 		})
 	}
-	if held < 11 {
-		t.Errorf("%d edits held, want 11", held)
+	if held < 12 {
+		t.Errorf("%d edits held, want 12", held)
 	}
 }

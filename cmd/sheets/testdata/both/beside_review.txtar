@@ -63,7 +63,7 @@ stdout 'to D!A5:B5'
 exec sheets read s.xlsx D!A5:E6
 stdout 'source ledger'
 exec sheets cond s.xlsx D --list
-stdout 'A5:B51.*\$B5>2'
+stdout 'A2:E4 A5:B51 .*\$B2>2'
 stdout 'C5:E50.*\$B6>2'
 exec sheets validate s.xlsx D --list
 stdout 'C5:E50.*\$B6>0'

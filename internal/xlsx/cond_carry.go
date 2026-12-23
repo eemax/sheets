@@ -48,7 +48,7 @@ func (e *Editor) carryConds(was *condSection, c condCarry) error {
 	}
 	isRecorded := func(sq string) bool {
 		rs := sqrefRanges(sq)
-		return len(rs) == 1 && recorded[strings.ToLower(rs[0].String())]
+		return len(rs) > 0 && recorded[strings.ToLower(box(rs).String())]
 	}
 	leftAlone := func(el []byte, sq string) bool { return bandRule.Match(el) || isRecorded(sq) }
 
@@ -106,7 +106,7 @@ func (e *Editor) carryConds(was *condSection, c condCarry) error {
 		sec.each(func(el []byte) []byte {
 			sq := condSqref(el)
 			rs := sqrefRanges(sq)
-			if len(rs) == 0 || !overlaps(rs, gone) || bandRule.Match(el) || len(rs) == 1 && own[strings.ToLower(rs[0].String())] {
+			if len(rs) == 0 || !overlaps(rs, gone) || bandRule.Match(el) || own[strings.ToLower(box(rs).String())] {
 				return el
 			}
 			left := rs
@@ -185,7 +185,7 @@ func (e *Editor) carryPartConds(c condCarry) error {
 		if c.cut {
 			// First what stays, which reads as it did, and what moved where it
 			// went; then what is put down, which may land on it.
-			if _, err := e.ClearCond(c.from, &r); err != nil {
+			if err := e.clearRecorded(rec); err != nil {
 				return err
 			}
 			for _, left := range subtract(r, c.src) {
@@ -240,7 +240,7 @@ func (e *Editor) pasteOver(sheet string, dst []grid.Range, src *grid.Range) erro
 		if src != nil && !r.Intersect(*src).Empty() || !overlaps([]grid.Range{r}, dst) {
 			continue
 		}
-		if _, err := e.ClearCond(sheet, &r); err != nil {
+		if err := e.clearRecorded(rec); err != nil {
 			return err
 		}
 		for _, left := range without(r, dst, true) {
@@ -251,6 +251,46 @@ func (e *Editor) pasteOver(sheet string, dst []grid.Range, src *grid.Range) erro
 		}
 	}
 	return nil
+}
+
+// clearRecorded takes one rule sheets cond made off, and its record. Of several
+// over the same cells it is the one as far from the last as its record is:
+// sheets puts its own after the others.
+func (e *Editor) clearRecorded(rec Record) error {
+	sec := e.patches.conds[rec.Sheet]
+	if sec == nil {
+		return dropRecords(e.f, rec.name)
+	}
+	from := 0
+	for _, o := range e.condRecords(rec.Sheet) {
+		if o.Range() == rec.Range() && o.Seq >= rec.Seq {
+			from++
+		}
+	}
+	type place struct{ el, at, end int }
+	var places []place
+	for i, el := range sec.blocks {
+		if rs := sqrefRanges(condSqref(el)); len(rs) == 0 || box(rs) != rec.Range() || bandRule.Match(el) {
+			continue
+		}
+		for _, m := range cfRuleEl.FindAllIndex(el, -1) {
+			places = append(places, place{i, m[0], m[1]})
+		}
+	}
+	if k := len(places) - from; k >= 0 {
+		p := places[k]
+		el := sec.blocks[p.el]
+		for _, m := range x14IDs.FindAllSubmatch(el[p.at:p.end], -1) {
+			sec.ext = slices.DeleteFunc(sec.ext, func(x []byte) bool { return bytes.Contains(bytes.ToUpper(x), bytes.ToUpper(m[2])) })
+		}
+		el = slices.Concat(el[:p.at], el[p.end:])
+		if cfRuleTag.Match(el) {
+			sec.blocks[p.el] = el
+		} else {
+			sec.blocks = slices.Delete(sec.blocks, p.el, p.el+1)
+		}
+	}
+	return dropRecords(e.f, rec.name)
 }
 
 // condRecords are the rules sheets cond made on a sheet.
@@ -337,8 +377,11 @@ func joinRanges(rs []grid.Range) []grid.Range {
 
 // freshCondIDs gives copies of Excel 2010's rules ids of their own: a rule's
 // main part and its other one name each other by them.
-func (e *Editor) freshCondIDs() func(el []byte) []byte {
-	used, ids, next := map[string]bool{}, map[string]string{}, 0
+func (e *Editor) freshCondIDs() func(el []byte) []byte { return freshIDs(e.condIDs()) }
+
+// condIDs are the ids of all the rules there are.
+func (e *Editor) condIDs() map[string]bool {
+	used := map[string]bool{}
 	for _, sec := range e.patches.conds {
 		for _, el := range slices.Concat(sec.blocks, sec.ext) {
 			for _, m := range x14IDs.FindAllSubmatch(el, -1) {
@@ -346,6 +389,12 @@ func (e *Editor) freshCondIDs() func(el []byte) []byte {
 			}
 		}
 	}
+	return used
+}
+
+// freshIDs gives the rules of one copy ids not among those used, and adds them.
+func freshIDs(used map[string]bool) func(el []byte) []byte {
+	ids, next := map[string]string{}, 0
 	return func(el []byte) []byte {
 		return x14IDs.ReplaceAllFunc(el, func(m []byte) []byte {
 			g := x14IDs.FindSubmatch(m)

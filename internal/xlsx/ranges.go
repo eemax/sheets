@@ -1553,7 +1553,7 @@ func (e *Editor) MoveRange(from string, src grid.Range, to string, at grid.Range
 		sec.each(func(el []byte) []byte {
 			return withSqref(el, func(sq string) string {
 				rs := sqrefRanges(sq)
-				if len(rs) != 1 || !slices.ContainsFunc(conds, func(rec Record) bool { return rec.Range() == rs[0] }) {
+				if len(rs) == 0 || !slices.ContainsFunc(conds, func(rec Record) bool { return rec.Range() == box(rs) }) {
 					return sq
 				}
 				var out []string

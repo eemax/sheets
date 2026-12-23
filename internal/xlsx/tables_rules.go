@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/eemax/sheets/internal/formula"
@@ -30,25 +31,11 @@ type rulePart struct {
 	fs []string
 }
 
-// refsAcross are the ranges of a rule that reach out of a band's columns, and
-// false where none does or its formulas read no cell.
-func (b band) refsAcross(rs []grid.Range, fs []string) (grid.Range, bool) {
-	if !slices.ContainsFunc(fs, formula.HasRefs) {
-		return grid.Range{}, false
-	}
-	for _, r := range rs {
-		if !r.Intersect(b.area()).Empty() && (r.C1 < b.c1 || r.C2 > b.c2) {
-			return r, true
-		}
-	}
-	return grid.Range{}, false
-}
-
-// partRule parts a rule over rs, whose formulas fs are written for the first
-// cell of the first range, as n rows of cells come into a band or -n go. false
+// partRule parts a rule over rs, whose formulas fs are written for the top left
+// of all of them, as n rows of cells come into a band or -n go. false
 // where it cannot be said.
 func (b band) partRule(rs []grid.Range, fs []string, n int) ([]rulePart, bool) {
-	home := [2]int{rs[0].R1, rs[0].C1}
+	home := topLeft(rs)
 	last := b.at - n - 1 // the last row that goes
 	rewrite := func(f string) string { return formula.InsertCellsDown(f, b.sheet, b.sheet, b.c1, b.c2, b.at, n) }
 	edges := []int{b.at}
@@ -151,6 +138,20 @@ func (b band) partRule(rs []grid.Range, fs []string, n int) ([]rulePart, bool) {
 		}
 	}
 
+	// The first lot has the rule's place. After it come those of cells that moved,
+	// then those that stay, and last those that read what is gone.
+	if len(lots) > 1 {
+		rank := func(l *lot) int {
+			switch {
+			case len(l.move) > 0:
+				return 0
+			case !slices.ContainsFunc(l.fs, func(f string) bool { return strings.Contains(f, "#REF!") }):
+				return 1
+			}
+			return 2
+		}
+		slices.SortStableFunc(lots[1:], func(a, b *lot) int { return rank(a) - rank(b) })
+	}
 	var out []rulePart
 	for _, l := range lots {
 		// Rows first, as Excel puts them together; those that stay, then those
@@ -166,7 +167,7 @@ func (b band) partRule(rs []grid.Range, fs []string, n int) ([]rulePart, bool) {
 		groups := [][]grid.Range{all}
 		if topLeft(all) != [2]int{all[0].R1, all[0].C1} {
 			slices.SortFunc(all, func(a, b grid.Range) int { return cmp.Or(a.R1-b.R1, a.C1-b.C1) })
-			if topLeft(all) != [2]int{all[0].R1, all[0].C1} {
+			if topLeft(all) != [2]int{all[0].R1, all[0].C1} && slices.ContainsFunc(l.fs, formula.HasRelativeRefs) {
 				groups = nil
 				for _, r := range all {
 					groups = append(groups, []grid.Range{r})
@@ -235,65 +236,152 @@ func inTurn(fs []string) func(string) string {
 	return func(string) string { i++; return fs[i] }
 }
 
-// recordedCond tells whether a rule over sq is one that sheets keeps.
-func (e *Editor) recordedCond(sheet, sq string) bool {
-	return slices.ContainsFunc(e.condRecords(sheet), func(rec Record) bool { return strings.EqualFold(rec.Range().String(), sq) })
+// takes tells whether a rule goes through partRule as a band's cells move: it
+// stands on cells that move and on cells that stay, or on the one kind and reads
+// the other. parts is what becomes of it; false where that cannot be said.
+func (b band) takes(rs []grid.Range, fs []string, n int) (parts []rulePart, takes, ok bool) {
+	across := slices.ContainsFunc(rs, func(r grid.Range) bool {
+		return !r.Intersect(b.area()).Empty() && (r.C1 < b.c1 || r.C2 > b.c2)
+	})
+	if !across && !b.readsAcross(rs, fs) {
+		return nil, false, true
+	}
+	parts, ok = b.partRule(rs, fs, n)
+	return parts, across || !ok || len(parts) != 1, ok
 }
 
-// takeAcross takes the rules a band's move parts off the sheet, and gives what
-// puts them back once its cells have moved.
-func (e *Editor) takeAcross(b band, n int) (func() error, error) {
-	unsaid := fmt.Errorf("a rule beside %s:%s cannot be parted", grid.ColName(b.c1), grid.ColName(b.c2))
-	var after []func() error
-	// Those sheets keeps, first: their records go with them.
-	for _, rec := range e.condRecords(b.sheet) {
-		r := rec.Range()
-		if r.Intersect(b.area()).Empty() || r.C1 >= b.c1 && r.C2 <= b.c2 {
-			continue
-		}
-		parts, ok := b.partRule([]grid.Range{r}, recFormulas(rec), n)
-		if !ok {
-			return nil, unsaid
-		}
-		if _, err := e.ClearCond(b.sheet, &r); err != nil {
-			return nil, err
-		}
-		for _, p := range parts {
-			if slices.ContainsFunc(p.fs, func(f string) bool { return strings.Contains(f, "#REF!") }) {
-				continue // what it read went: it could never show again
-			}
-			args := condFormulas(rec.Args, inTurn(p.fs))
-			for _, at := range p.rs {
-				own := args
-				if at != p.at {
-					own = condFormulas(args, func(f string) string { return formula.Shift(f, at.R1-p.at.R1, at.C1-p.at.C1) })
+// readsAcross tells whether a rule on one side of a band's edge, or on both
+// sides, reads cells on the other.
+func (b band) readsAcross(rs []grid.Range, fs []string) bool {
+	if !slices.ContainsFunc(fs, formula.HasRefs) {
+		return false
+	}
+	in := func(r grid.Range) bool { return r.C1 >= b.c1 && r.C2 <= b.c2 }
+	var inside, outside bool
+	note := func(r grid.Range) {
+		inside = inside || r.C1 <= b.c2 && r.C2 >= b.c1
+		outside = outside || !in(r)
+	}
+	for _, r := range rs {
+		note(r)
+		for _, f := range fs {
+			for _, c := range []int{r.C1, r.C2} {
+				for _, ref := range formula.DepsOf(formula.Shift(f, 0, c-topLeft(rs)[1])).Refs {
+					if ref.Sheet == "" || strings.EqualFold(ref.Sheet, b.sheet) {
+						note(ref.Range)
+					}
 				}
-				after = append(after, func() error { _, err := e.Cond(b.sheet, at, own); return err })
 			}
 		}
 	}
+	return inside && outside
+}
+
+// takeAcross takes the rules a band's move parts off the sheet, and gives what
+// puts them back once its cells have moved. As in Excel, the rules of one element
+// part together, the first part keeps their place, and the others come after
+// every other rule of the sheet (excel-edits/rules-parted-*).
+func (e *Editor) takeAcross(b band, n int) (func() error, error) {
+	unsaid := fmt.Errorf("a rule beside %s:%s cannot be parted", grid.ColName(b.c1), grid.ColName(b.c2))
+	var after []func() error
 	if sec := e.patches.conds[b.sheet]; sec != nil {
-		var blocks, parted [][]byte
+		var blocks, first, later, ext, extLater [][]byte
+		taken := map[grid.Range][]grid.Range{} // the ranges of those that part, by the box around them
+		gone := map[string]bool{}              // Excel 2010's parts of them, by id
+		type own struct {
+			id  string
+			rs  []grid.Range
+			ids func([]byte) []byte
+		}
+		var owns []own
+		used := e.condIDs()
 		for _, el := range sec.blocks {
 			rs, fs := sqrefRanges(condSqref(el)), elFormulas(el)
-			if _, ok := b.refsAcross(rs, fs); !ok || e.recordedCond(b.sheet, condSqref(el)) {
+			if len(rs) == 0 {
 				blocks = append(blocks, el)
 				continue
 			}
-			parts, ok := b.partRule(rs, fs, n)
+			parts, takes, ok := b.takes(rs, fs, n)
 			if !ok {
 				return nil, unsaid
 			}
-			for _, p := range parts {
+			if !takes {
+				blocks = append(blocks, el)
+				continue
+			}
+			taken[box(rs)] = rs
+			for i, p := range parts {
 				one := withSqref(slices.Clone(el), func(string) string { return sqrefOfRanges(p.rs) })
-				parted = append(parted, ruleFormulas(one, inTurn(p.fs)))
+				if len(p.fs) > 0 {
+					one = ruleFormulas(one, inTurn(p.fs))
+				}
+				o := own{rs: p.rs, ids: func(el []byte) []byte { return el }}
+				if i > 0 {
+					o.ids = freshIDs(used)
+				}
+				for _, m := range x14IDs.FindAllSubmatch(el, -1) {
+					o.id = strings.ToUpper(string(m[2]))
+					gone[o.id] = true
+					owns = append(owns, o)
+				}
+				if one = o.ids(one); i == 0 {
+					first = append(first, one)
+				} else {
+					later = append(later, one)
+				}
+			}
+			if len(parts) == 0 {
+				for _, m := range x14IDs.FindAllSubmatch(el, -1) {
+					gone[strings.ToUpper(string(m[2]))] = true
+				}
 			}
 		}
-		sec.blocks = blocks
+		for _, el := range sec.ext {
+			id := ""
+			if m := x14IDs.FindSubmatch(el); m != nil {
+				id = strings.ToUpper(string(m[2]))
+			}
+			if !gone[id] {
+				ext = append(ext, el)
+				continue
+			}
+			for _, o := range owns {
+				if o.id == id {
+					extLater = append(extLater, o.ids(withSqref(slices.Clone(el), func(string) string { return sqrefOfRanges(o.rs) })))
+				}
+			}
+		}
+		for _, rec := range e.condRecords(b.sheet) {
+			rs, ok := taken[rec.Range()]
+			if !ok {
+				continue
+			}
+			parts, ok := b.partRule(rs, recFormulas(rec), n)
+			if !ok {
+				return nil, unsaid
+			}
+			if err := dropRecords(e.f, rec.name); err != nil {
+				return nil, err
+			}
+			for _, p := range parts {
+				now := Record{Kind: "cond", Sheet: rec.Sheet, Areas: []grid.Range{box(p.rs)}, Args: condFormulas(rec.Args, inTurn(p.fs))}
+				after = append(after, func() error { _, err := addRecord(e.f, now); return err })
+			}
+		}
+		sec.blocks, sec.ext = blocks, ext
 		after = append(after, func() error {
-			if len(parted) > 0 {
-				sec := e.condsOf(b.sheet)
-				sec.blocks = append(sec.blocks, parted...)
+			if len(first) == 0 {
+				return nil
+			}
+			sec := e.condsOf(b.sheet)
+			sec.blocks = append(sec.blocks, first...)
+			sec.ext = append(sec.ext, extLater...)
+			top := sec.lastPriority()
+			for _, el := range later {
+				sec.blocks = append(sec.blocks, priorityAt.ReplaceAllFunc(el, func([]byte) []byte {
+					top++
+					return []byte(` priority="` + strconv.Itoa(top) + `"`)
+				}))
 			}
 			return nil
 		})
@@ -305,13 +393,17 @@ func (e *Editor) takeAcross(b band, n int) (func() error, error) {
 	var stay, parted []*excelize.DataValidation
 	for _, dv := range dvs {
 		rs, fs := sqrefRanges(dv.Sqref), dvFormulas(dv)
-		if _, ok := b.refsAcross(rs, fs); !ok {
+		if len(rs) == 0 {
 			stay = append(stay, dv)
 			continue
 		}
-		parts, ok := b.partRule(rs, fs, n)
+		parts, takes, ok := b.takes(rs, fs, n)
 		if !ok {
 			return nil, unsaid
+		}
+		if !takes {
+			stay = append(stay, dv)
+			continue
 		}
 		for _, p := range parts {
 			c := *dv
@@ -344,4 +436,13 @@ func (e *Editor) takeAcross(b band, n int) (func() error, error) {
 		}
 		return nil
 	}, nil
+}
+
+// box is the range around ranges: sheets' record of a rule over several says it.
+func box(rs []grid.Range) grid.Range {
+	all := rs[0]
+	for _, r := range rs[1:] {
+		all = all.Union(r)
+	}
+	return all
 }

@@ -868,7 +868,7 @@ func inMerge(s *grid.Sheet, r, c int) bool {
 // hasRange tells whether a list of conditional format ranges holds r.
 func hasRange(sqrefs []string, r grid.Range) bool {
 	for _, sq := range sqrefs {
-		if rs := sqrefRanges(sq); len(rs) == 1 && rs[0] == r {
+		if rs := sqrefRanges(sq); len(rs) > 0 && box(rs) == r {
 			return true
 		}
 	}

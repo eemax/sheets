@@ -1,0 +1,80 @@
+# Rows deleted from a table, and rows added, take nothing else with them than
+# the rule that parts: other rules over the same cells stay as they are.
+stdin fruit.tsv
+exec sheets write base.xlsx D!A1
+exec sheets table add base.xlsx D!A1:C7 Fruit
+cp base.xlsx x.xlsx
+exec sheets cond x.xlsx D!B2:B7 '> 5' fill=lightgreen
+exec sheets cond x.xlsx D!E2:E10 '> 50' fill=lightblue
+exec sheets cond x.xlsx D!A2:E10 '=$B2>4' fill=lightyellow
+exec sheets cond x.xlsx D!A2:E10 'top 2' fill=lightgreen
+exec sheets cond x.xlsx D!A2:E10 bars
+exec sheets script x.xlsx -e 'workbook.getTable("Fruit").deleteRowsAt(2, 1)'
+stdout '0 features lost'
+exec sheets cond x.xlsx D --list
+stdout '^D!B2:B6 .*> 5'
+stdout '^D!E2:E10 .*> 50'
+stdout '^D!A2:E3 A4:C9 .*=\$B2>4'
+stdout '^D!A2:E3 D4:E10 A4:C9 .*top 2'
+stdout -count=1 'top 2'
+stdout -count=1 'bars'
+# fmt keeps them all, as rules asked for.
+exec sheets fmt x.xlsx
+exec sheets cond x.xlsx D --list
+stdout '^D!B2:B6 .*kept by fmt'
+stdout '^D!A2:E3 A4:C9 .*=\$B2>4.*kept by fmt'
+stdout '^D!A2:E3 D4:E10 A4:C9 .*top 2.*kept by fmt'
+# Each is taken off, or made anew, alone.
+exec sheets cond x.xlsx D!A2:E10 --clear
+exec sheets cond x.xlsx D --list
+! stdout 'top 2'
+
+# An append above a note does the same.
+cp base.xlsx y.xlsx
+exec sheets set y.xlsx D!A9 'a note'
+exec sheets cond y.xlsx D!E2:E10 bars
+exec sheets cond y.xlsx D!A2:E10 '=$B2>4' fill=lightyellow
+stdin more.tsv
+exec sheets write y.xlsx Fruit --append
+stdout '0 features lost'
+exec sheets cond y.xlsx D --list
+stdout '^D!E2:E10 .*bars'
+stdout '=\$B2>4'
+
+# A rule pasted over part of another takes that part alone, and leaves the rest.
+cp base.xlsx z.xlsx
+exec sheets cond z.xlsx D!A2:C7 'top 2' fill=lightgreen
+exec sheets cond z.xlsx D!B3:B4 '> 5' fill=lightblue
+exec sheets cond z.xlsx D!E2:E3 '> 50' fill=lightyellow
+exec sheets copy z.xlsx D!E2 D!C7
+exec sheets cond z.xlsx D --list
+stdout '> 5 '
+stdout 'top 2'
+
+# Too many rows out under a rule that reads ranges: refused, with the command
+# that takes the rule off.
+exec sheets write long.xlsx D!A1 -i fruit.tsv
+exec sheets script long.xlsx -e 'const s = workbook.getWorksheet("D"); s.getRange("A8:C300").setValues(Array.from({length: 293}, (_, i) => ["x" + i, i, 1]))'
+exec sheets table add long.xlsx D!A1:C300 Long
+exec sheets cond long.xlsx D!A2:E300 '=SUM($B2:$B4)>4' fill=lightyellow
+cp long.xlsx was.xlsx
+! exec sheets script long.xlsx -e 'workbook.getTable("Long").deleteRowsAt(3, 210)'
+stderr 'cannot be parted in two.*sheets cond .*D!A2:E300.* --clear'
+cmp long.xlsx was.xlsx
+exec sheets cond long.xlsx D!A2:E300 --clear
+exec sheets script long.xlsx -e 'workbook.getTable("Long").deleteRowsAt(3, 210)'
+
+-- fruit.tsv --
+Item	Units	Price		Beside
+Apple	3	1.5		10
+Pear	1	2.5		20
+Plum	2	3.5		30
+Fig	5	4.5		40
+Lime	4	5.5		50
+Kiwi	6	6.5		60
+				70
+				80
+				90
+-- more.tsv --
+Date	7	7.5
+Sloe	8	8.5

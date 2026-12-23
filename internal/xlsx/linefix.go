@@ -445,6 +445,19 @@ func (sec *condSection) formulas(fn func(string) string) {
 // empty tells whether the section holds no format.
 func (sec *condSection) empty() bool { return len(sec.blocks)+len(sec.ext) == 0 }
 
+// lastPriority is the greatest number a rule has: it comes last.
+func (sec *condSection) lastPriority() int {
+	top := 0
+	for _, el := range slices.Concat(sec.blocks, sec.ext) {
+		for _, m := range priorityAt.FindAllSubmatch(el, -1) {
+			if p, _ := strconv.Atoi(string(m[1])); p > top {
+				top = p
+			}
+		}
+	}
+	return top
+}
+
 // xml is the main blocks, for reading (see condFormats).
 func (sec *condSection) xml() []byte { return bytes.Join(sec.blocks, nil) }
 

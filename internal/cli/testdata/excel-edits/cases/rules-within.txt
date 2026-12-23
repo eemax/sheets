@@ -1,0 +1,12 @@
+# Rules inside a table that read the row above and others: cells of the table put
+# in and taken out, and whole rows.
+book: internal/cli/testdata/excel-edits/books/within.xlsx
+show: linked
+show: rules
+excel: insert into range (range "A4:C4" of worksheet "Cells" of wb) shift shift down
+excel: delete range (range "A4:C4" of worksheet "Gone" of wb) shift shift up
+excel: insert into range (range "4:4" of worksheet "Rows" of wb) shift shift down
+excel: delete range (range "4:4" of worksheet "Out" of wb) shift shift up
+sheets: ["script", "BOOK", "-e", "workbook.getTable('WGone').deleteRowsAt(2, 1)"]
+sheets: ["rows", "insert", "BOOK", "Rows!4"]
+sheets: ["rows", "delete", "BOOK", "Out!4"]

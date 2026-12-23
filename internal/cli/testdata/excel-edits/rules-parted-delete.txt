@@ -1,0 +1,447 @@
+# What desktop Excel does with the edit of this name in cases/, recorded by
+# scripts/oracle.sh record-edits. Never edit this file by hand (docs/excel-oracle.md):
+# the sum is of everything below it.
+sum	2bb81f85038e7acfe0634ed1b592fcbd7806907a6383f91a11d4a889e98ebfd7
+desktop	desktop Excel for Mac; 16.118 (build 1214); macOS en_US@rg=sezzzz, separators .,, currency $; 2026-12-23
+asked	70a69592af3c69ae
+after
+sheet Order
+A1	"Item"
+B1	"Units"
+C1	"Price"
+E1	"Beside"
+G1	19	plain =SUM(B2:B6)
+A2	"Apple"
+B2	3
+C2	1.5
+E2	10
+G2	450	plain =SUM(E2:E10)
+A3	"Pear"
+B3	1
+C3	2.5
+E3	20
+G3	5	plain =B4
+A4	"Fig"
+B4	5
+C4	4.5
+E4	30
+G4	40	plain =E5
+A5	"Lime"
+B5	4
+C5	5.5
+E5	40
+G5	9	plain =B9
+A6	"Kiwi"
+B6	6
+C6	6.5
+E6	50
+E7	60
+E8	70
+A9	"below"
+B9	9
+E9	80
+E10	90
+table ROrder A1:C6 ["Item" "Units" "Price"]
+sheet Mix
+A1	"Item"
+B1	"Units"
+C1	"Price"
+E1	"Beside"
+G1	19	plain =SUM(B2:B6)
+A2	"Apple"
+B2	3
+C2	1.5
+E2	10
+G2	450	plain =SUM(E2:E10)
+A3	"Pear"
+B3	1
+C3	2.5
+E3	20
+G3	5	plain =B4
+A4	"Fig"
+B4	5
+C4	4.5
+E4	30
+G4	40	plain =E5
+A5	"Lime"
+B5	4
+C5	5.5
+E5	40
+G5	9	plain =B9
+A6	"Kiwi"
+B6	6
+C6	6.5
+E6	50
+E7	60
+E8	70
+A9	"below"
+B9	9
+E9	80
+E10	90
+table RMix A1:C6 ["Item" "Units" "Price"]
+sheet Wide
+A1	"Item"
+B1	"Units"
+C1	"Price"
+E1	"Beside"
+G1	19	plain =SUM(B2:B6)
+A2	"Apple"
+B2	3
+C2	1.5
+E2	10
+G2	450	plain =SUM(E2:E10)
+A3	"Pear"
+B3	1
+C3	2.5
+E3	20
+G3	5	plain =B4
+A4	"Fig"
+B4	5
+C4	4.5
+E4	30
+G4	40	plain =E5
+A5	"Lime"
+B5	4
+C5	5.5
+E5	40
+G5	9	plain =B9
+A6	"Kiwi"
+B6	6
+C6	6.5
+E6	50
+E7	60
+E8	70
+A9	"below"
+B9	9
+E9	80
+E10	90
+table RWide A1:C6 ["Item" "Units" "Price"]
+sheet Multi
+A1	"Item"
+B1	"Units"
+C1	"Price"
+E1	"Beside"
+G1	19	plain =SUM(B2:B6)
+A2	"Apple"
+B2	3
+C2	1.5
+E2	10
+G2	450	plain =SUM(E2:E10)
+A3	"Pear"
+B3	1
+C3	2.5
+E3	20
+G3	5	plain =B4
+A4	"Fig"
+B4	5
+C4	4.5
+E4	30
+G4	40	plain =E5
+A5	"Lime"
+B5	4
+C5	5.5
+E5	40
+G5	9	plain =B9
+A6	"Kiwi"
+B6	6
+C6	6.5
+E6	50
+E7	60
+E8	70
+A9	"below"
+B9	9
+E9	80
+E10	90
+table RMulti A1:C6 ["Item" "Units" "Price"]
+sheet Side
+A1	"Item"
+B1	"Units"
+C1	"Price"
+E1	"Beside"
+G1	19	plain =SUM(B2:B6)
+A2	"Apple"
+B2	3
+C2	1.5
+E2	10
+G2	450	plain =SUM(E2:E10)
+A3	"Pear"
+B3	1
+C3	2.5
+E3	20
+G3	5	plain =B4
+A4	"Fig"
+B4	5
+C4	4.5
+E4	30
+G4	40	plain =E5
+A5	"Lime"
+B5	4
+C5	5.5
+E5	40
+G5	9	plain =B9
+A6	"Kiwi"
+B6	6
+C6	6.5
+E6	50
+E7	60
+E8	70
+A9	"below"
+B9	9
+E9	80
+E10	90
+table RSide A1:C6 ["Item" "Units" "Price"]
+sheet Inside
+A1	"Item"
+B1	"Units"
+C1	"Price"
+E1	"Beside"
+G1	19	plain =SUM(B2:B6)
+A2	"Apple"
+B2	3
+C2	1.5
+E2	10
+G2	450	plain =SUM(E2:E10)
+A3	"Pear"
+B3	1
+C3	2.5
+E3	20
+G3	5	plain =B4
+A4	"Fig"
+B4	5
+C4	4.5
+E4	30
+G4	40	plain =E5
+A5	"Lime"
+B5	4
+C5	5.5
+E5	40
+G5	9	plain =B9
+A6	"Kiwi"
+B6	6
+C6	6.5
+E6	50
+E7	60
+E8	70
+A9	"below"
+B9	9
+E9	80
+E10	90
+table RInside A1:C6 ["Item" "Units" "Price"]
+sheet Apart
+A1	"Item"
+B1	"Units"
+C1	"Price"
+E1	"Beside"
+G1	19	plain =SUM(B2:B6)
+A2	"Apple"
+B2	3
+C2	1.5
+E2	10
+G2	450	plain =SUM(E2:E10)
+A3	"Pear"
+B3	1
+C3	2.5
+E3	20
+G3	5	plain =B4
+A4	"Fig"
+B4	5
+C4	4.5
+E4	30
+G4	40	plain =E5
+A5	"Lime"
+B5	4
+C5	5.5
+E5	40
+G5	9	plain =B9
+A6	"Kiwi"
+B6	6
+C6	6.5
+E6	50
+E7	60
+E8	70
+A9	"below"
+B9	9
+E9	80
+E10	90
+table RApart A1:C6 ["Item" "Units" "Price"]
+sheet Refs
+A1	"Item"
+B1	"Units"
+C1	"Price"
+E1	"Beside"
+G1	19	plain =SUM(B2:B6)
+A2	"Apple"
+B2	3
+C2	1.5
+E2	10
+G2	450	plain =SUM(E2:E10)
+A3	"Pear"
+B3	1
+C3	2.5
+E3	20
+G3	5	plain =B4
+A4	"Fig"
+B4	5
+C4	4.5
+E4	30
+G4	40	plain =E5
+A5	"Lime"
+B5	4
+C5	5.5
+E5	40
+G5	9	plain =B9
+A6	"Kiwi"
+B6	6
+C6	6.5
+E6	50
+E7	60
+E8	70
+A9	"below"
+B9	9
+E9	80
+E10	90
+table RRefs A1:C6 ["Item" "Units" "Price"]
+sheet Lost
+A1	"Item"
+B1	"Units"
+C1	"Price"
+E1	"Beside"
+G1	19	plain =SUM(B2:B6)
+A2	"Apple"
+B2	3
+C2	1.5
+E2	10
+G2	450	plain =SUM(E2:E10)
+A3	"Pear"
+B3	1
+C3	2.5
+E3	20
+G3	5	plain =B4
+A4	"Fig"
+B4	5
+C4	4.5
+E4	30
+G4	40	plain =E5
+A5	"Lime"
+B5	4
+C5	5.5
+E5	40
+G5	9	plain =B9
+A6	"Kiwi"
+B6	6
+C6	6.5
+E6	50
+E7	60
+E8	70
+A9	"below"
+B9	9
+E9	80
+E10	90
+table RLost A1:C6 ["Item" "Units" "Price"]
+on Apart: rule over G2:G3 says $B2>$E2
+on Apart: rule over G4 says #REF!>$E4
+on Apart: rule over G5:G10 says $B4>$E5
+on Apart: validation over G2:G3 says $B2>$E2
+on Apart: validation over G4 says #REF!>$E4
+on Apart: validation over G5:G10 says $B4>$E5
+on Inside: rule over A2:C3 says $E2>40
+on Inside: rule over A4:C9 says $E5>40
+on Inside: validation over A2:C3 says $E2>40
+on Inside: validation over A4:C9 says $E5>40
+on Lost: rule over A2:E2 D4:E10 says IFERROR(#REF!,99)>4; IFERROR($B2,99)>4; #REF!>1
+on Lost: rule over A3:E3 says IFERROR(#REF!,99)>4; IFERROR(#REF!,99)>4; #REF!>1
+on Lost: rule over A4:C9 says IFERROR(#REF!,99)>4; IFERROR($B5,99)>4; #REF!>1
+on Lost: validation over A2:E3 D4:E10 A4:C9 says IFERROR(#REF!,99)>4
+on Mix: rule over A2:E3 A4:C9 says $B2>2
+on Mix: rule over D4:E4 says #REF!>2
+on Mix: rule over D5:E10 says $B4>2
+on Mix: validation over A2:E3 A4:C9 says $B2>2
+on Mix: validation over D4:E4 says #REF!>2
+on Mix: validation over D5:E10 says $B4>2
+on Multi: rule over A2:A9 E2:E3 says $B2>2
+on Multi: rule over E4 says #REF!>2
+on Multi: rule over E5:E10 says $B4>2
+on Multi: validation over E2:E3 A2:A9 says $B2>2
+on Multi: validation over E4 says #REF!>2
+on Multi: validation over E5:E10 says $B4>2
+on Order: rule over A2:E3 says $B2>2; $E2>40
+on Order: rule over A4:C9 says $B4>2; $E5>40
+on Order: rule over B2:B6 says 3
+on Order: rule over D4:E4 says #REF!>2; $E4>40
+on Order: rule over D5:E10 says $B4>2; $E5>40
+on Order: rule over E2:E10 says 50
+on Order: validation over A2:E3 A4:C9 says $B2>2
+on Order: validation over D4:E4 says #REF!>2
+on Order: validation over D5:E10 says $B4>2
+on Refs: rule over A2:E3 A4:B9 says B2>$H$1; SUM($B$2:$B2)>9; COUNTIF($A:$A,$A2)>1; ROW()>3
+on Refs: rule over C4:C9 says D5>$H$1; SUM($B$2:$B4)>9; COUNTIF($A:$A,$A4)>1; ROW()>3
+on Refs: rule over D4:E4 says E4>$H$1; SUM($B$2:$B3)>9; COUNTIF($A:$A,#REF!)>1; ROW()>3
+on Refs: rule over D5:E10 says E5>$H$1; SUM($B$2:$B4)>9; COUNTIF($A:$A,$A4)>1; ROW()>3
+on Refs: validation over A2:E3 D4:E10 A4:B9 says B2>$H$1
+on Refs: validation over C4:C9 says D5>$H$1
+on Side: rule over E2:E3 says $B2>2
+on Side: rule over E4 says #REF!>2
+on Side: rule over E5:E10 says $B4>2
+on Side: validation over E2:E3 says $B2>2
+on Side: validation over E4 says #REF!>2
+on Side: validation over E5:E10 says $B4>2
+on Wide: rule over A2:E3 D4:E10 A4:C9 says 
+on Order: rule 1, expression over A2:E3 says $B2>2, and stops
+on Order: rule 2, cellIs over B2:B6 says 3
+on Order: rule 3, expression over A2:E3 says $E2>40
+on Order: rule 4, cellIs over E2:E10 says 50
+on Order: rule 5, expression over A4:C9 says $B4>2, and stops
+on Order: rule 6, expression over A4:C9 says $E5>40
+on Order: rule 7, expression over D5:E10 says $B4>2, and stops
+on Order: rule 8, expression over D5:E10 says $E5>40
+on Order: rule 9, expression over D4:E4 says #REF!>2, and stops
+on Order: rule 10, expression over D4:E4 says $E4>40
+on Mix: rule 1, duplicateValues over A2:E3 A4:C9
+on Mix: rule 2, expression over A2:E3 A4:C9 says $B2>2
+on Mix: rule 3, top10 over A2:E3 A4:C9
+on Mix: rule 4, duplicateValues over D5:E10
+on Mix: rule 5, expression over D5:E10 says $B4>2
+on Mix: rule 6, top10 over D5:E10
+on Mix: rule 7, duplicateValues over D4:E4
+on Mix: rule 8, expression over D4:E4 says #REF!>2
+on Mix: rule 9, top10 over D4:E4
+on Wide: rule 1, top10 over A2:E3 D4:E10 A4:C9
+on Wide: rule 2, colorScale over A2:E3 D4:E10 A4:C9
+on Wide: rule 3, dataBar over A2:E3 D4:E10 A4:C9
+on Wide: rule 4, iconSet over A2:E3 D4:E10 A4:C9
+on Multi: rule 1, expression over A2:A9 E2:E3 says $B2>2
+on Multi: rule 2, expression over E5:E10 says $B4>2
+on Multi: rule 3, expression over E4 says #REF!>2
+on Side: rule 1, expression over E2:E3 says $B2>2
+on Side: rule 2, expression over E5:E10 says $B4>2
+on Side: rule 3, expression over E4 says #REF!>2
+on Inside: rule 1, expression over A2:C3 says $E2>40
+on Inside: rule 2, expression over A4:C9 says $E5>40
+on Apart: rule 1, expression over G2:G3 says $B2>$E2
+on Apart: rule 2, expression over G5:G10 says $B4>$E5
+on Apart: rule 3, expression over G4 says #REF!>$E4
+on Refs: rule 1, expression over A2:E3 A4:B9 says B2>$H$1
+on Refs: rule 2, expression over A2:E3 A4:B9 says SUM($B$2:$B2)>9
+on Refs: rule 3, expression over A2:E3 A4:B9 says COUNTIF($A:$A,$A2)>1
+on Refs: rule 4, expression over A2:E3 A4:B9 says ROW()>3
+on Refs: rule 5, expression over C4:C9 says D5>$H$1
+on Refs: rule 6, expression over C4:C9 says SUM($B$2:$B4)>9
+on Refs: rule 7, expression over C4:C9 says COUNTIF($A:$A,$A4)>1
+on Refs: rule 8, expression over C4:C9 says ROW()>3
+on Refs: rule 9, expression over D5:E10 says E5>$H$1
+on Refs: rule 10, expression over D5:E10 says SUM($B$2:$B4)>9
+on Refs: rule 11, expression over D5:E10 says COUNTIF($A:$A,$A4)>1
+on Refs: rule 12, expression over D5:E10 says ROW()>3
+on Refs: rule 13, expression over D4:E4 says E4>$H$1
+on Refs: rule 14, expression over D4:E4 says SUM($B$2:$B3)>9
+on Refs: rule 15, expression over D4:E4 says COUNTIF($A:$A,#REF!)>1
+on Refs: rule 16, expression over D4:E4 says ROW()>3
+on Lost: rule 1, expression over A2:E2 D4:E10 says IFERROR(#REF!,99)>4
+on Lost: rule 2, expression over A2:E2 D4:E10 says IFERROR($B2,99)>4
+on Lost: rule 3, expression over A2:E2 D4:E10 says #REF!>1
+on Lost: rule 4, expression over A4:C9 says IFERROR(#REF!,99)>4
+on Lost: rule 5, expression over A4:C9 says IFERROR($B5,99)>4
+on Lost: rule 6, expression over A4:C9 says #REF!>1
+on Lost: rule 7, expression over A3:E3 says IFERROR(#REF!,99)>4
+on Lost: rule 8, expression over A3:E3 says IFERROR(#REF!,99)>4
+on Lost: rule 9, expression over A3:E3 says #REF!>1
