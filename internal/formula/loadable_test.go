@@ -95,3 +95,21 @@ func TestLoadableSaysWhy(t *testing.T) {
 		}
 	}
 }
+
+// A trimmed reference stored as typed: desktop Excel called a file with one in a
+// dropdown damaged (2026-12-23).
+func TestLoadableTrimmed(t *testing.T) {
+	for _, f := range []string{"$A$2:.$A$9", "D!$A$2:.$A$9", "SUM(A2.:A9)", "SUM(A2.:.A9)", "SUM(D!B:.B)"} {
+		if Loadable(f) == nil {
+			t.Errorf("=%s passes as stored", f)
+		}
+		if err := Loadable(ToFile(f)); err != nil {
+			t.Errorf("=%s: %v", ToFile(f), err)
+		}
+	}
+	for _, f := range []string{"SUM(A2:A9)", "x.y+1", "SUM(1.5,.5)", "SUM(A1:INDEX(A:A,3))", "a.b:c.d"} {
+		if err := Loadable(f); err != nil {
+			t.Errorf("=%s: %v", f, err)
+		}
+	}
+}

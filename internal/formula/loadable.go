@@ -265,6 +265,8 @@ func Loadable(stored string) error {
 					return fmt.Errorf("its calls stand more than %d deep in each other", maxNested)
 				}
 				i++
+			case ranged && next != '!' && trimmedEnd(word):
+				return fmt.Errorf("the file has %s as typed, and Excel stores such a reference as a function, TRIMRANGE's", word)
 			case next == '!' || sheet || ranged:
 				other()
 			case c >= '0' && c <= '9' || c == '.':
@@ -433,6 +435,12 @@ func rowZero(word string) bool {
 		}
 	}
 	return true
+}
+
+// trimmedEnd tells whether a word is an end of A2:.A9 or A2.:A9.
+func trimmedEnd(word string) bool {
+	bare := strings.Trim(word, ".")
+	return len(bare) == len(word)-1 && isRefWord(bare)
 }
 
 // sigOf is what Excel takes in a call of a function, as a file stores its
