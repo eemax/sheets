@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/eemax/sheets/internal/analyze"
+	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/spf13/cobra"
 )
@@ -77,6 +78,7 @@ func (a *app) infoCmd() *cobra.Command {
 				res.Sheets = append(res.Sheets, describeSheet(wb, s))
 			}
 			for _, n := range wb.Names {
+				n.Ref = formula.Shown(n.Ref)
 				res.Names = append(res.Names, nameInfo(n))
 			}
 			if a.json {
@@ -211,7 +213,7 @@ func (a *app) printInfo(res infoResult) {
 	if len(res.Names) > 0 {
 		var parts []string
 		for _, n := range res.Names {
-			p := n.Name + "=" + shownText(n.Ref)
+			p := n.Name + "=" + n.Ref
 			if n.Scope != "" {
 				p += " (" + n.Scope + ")"
 			}

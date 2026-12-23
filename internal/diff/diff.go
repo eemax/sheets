@@ -537,14 +537,14 @@ func names(a, b *grid.Workbook) []NameChange {
 		k := key(n)
 		seen[k] = true
 		if o, ok := old[k]; !ok {
-			out = append(out, NameChange{Name: n.Name, New: n.Ref})
+			out = append(out, NameChange{Name: n.Name, New: formula.Shown(n.Ref)})
 		} else if o.Ref != n.Ref {
-			out = append(out, NameChange{Name: n.Name, Old: o.Ref, New: n.Ref})
+			out = append(out, NameChange{Name: n.Name, Old: formula.Shown(o.Ref), New: formula.Shown(n.Ref)})
 		}
 	}
 	for _, n := range a.Names {
 		if !seen[key(n)] {
-			out = append(out, NameChange{Name: n.Name, Old: n.Ref})
+			out = append(out, NameChange{Name: n.Name, Old: formula.Shown(n.Ref)})
 		}
 	}
 	return out

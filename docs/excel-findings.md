@@ -19,7 +19,8 @@ everything known that made Excel call a file corrupt (part 1), and the formulas
 | **14 known edit bugs** | desktop | – | – | **13 are bugs, 1 is not**; all 13 are fixed |
 
 (The corpus's other 101 formulas read the clock or random numbers.) (The table is of 2026-12-22.
-The newer functions came the day after, with 1,832 formulas more: part 3.) The listed
+The newer functions came the day after, with 1,994 formulas more, and 141 over
+ARRAYTOTEXT and EXPAND, which sheets lacks: part 3.) The listed
 formulas are chosen to be hard: limits, blanks, errors, odd arguments. The
 corpus is what people write: there sheets is wrong in no workbook of 400.
 
@@ -251,9 +252,23 @@ result, so it is what a fix should give.
     address (`=$B2>2` over A2:E10): each cell keeps its own formula, and that follows
     what it reads as a cell's would. The rule parts into one for the cells that still say
     the same and one for each lot that does not, `#REF!` where what they read is
-    gone. sheets refused these; **now it does the same** (`tables_rules.go`). Only the
-    order of the parts differs: Excel puts new ones after all other rules, sheets
-    keeps the rule's place.
+    gone. sheets refused these; **now it does the same** (`tables_rules.go`).
+  - **What stands with it** (`excel-edits/rules-parted-*`). Rules of one element
+    (`<conditionalFormatting>`) part together, so a `top 2` or a duplicates rule that shares
+    one with such a rule parts with it, and then counts within each part. One that has an element of its own
+    stays one rule over several ranges. The first part keeps the rule's place; the others
+    come after all other rules of the sheet, so where two rules colour a cell
+    another may win than before. Rules that stand beside the table and read it, or in it and
+    read what is beside, part as well. sheets does all of this as Excel does.
+  - **rule-reads-below** stays: under a rule that reads the row below or a fixed cell in what
+    was deleted (`=IFERROR($B3,99)>4`), Excel gives the cells beside the table, which did not
+    move, a formula that reads other cells than it did. In sheets each cell goes on reading
+    what it read, and `#REF!` where that is gone. Ranges of a validation come in another order.
+  - **rule-reads-within** stays: a rule inside the table, or on a plain sheet, that reads
+    another row (`=$A2<>$A1`, a line between groups) parts in Excel too when a row comes or
+    goes: the cell under the new row goes on comparing with the one it had above
+    (`excel-edits/rules-within`). sheets keeps it one rule, whose formula says the same
+    in every row, as it did before.
 
 ### Tables and groups
 
@@ -361,7 +376,7 @@ In the formulas, `~=` is a dynamic array and `=` a plain formula.
 LAMBDA and what goes with it, GROUPBY, PIVOTBY, PERCENTOF, the REGEX functions,
 TRIMRANGE and the trimmed references, TREND, LINEST, GROWTH and LOGEST: asked on
 2026-12-23, before they were built, of desktop Excel and the web. The cases
-(`cases/lambda.txt`, `groupby.txt`, `regex.txt`, `trimrange.txt`, `trend.txt`)
+(`cases/lambda.txt`, `groupby.txt`, `pivotby.txt`, `regex.txt`, `trimrange.txt`, `trend.txt`)
 hold each function this many times:
 
 | | | | |
@@ -369,7 +384,7 @@ hold each function this many times:
 | LAMBDA 450 | MAP 100 | REDUCE 54 | SCAN 23 |
 | BYROW 66 | BYCOL 13 | MAKEARRAY 28 | ISOMITTED 12 |
 | GROUPBY 490 | PIVOTBY 170 | PERCENTOF 60 | TRIMRANGE 70 |
-| REGEXTEST 183 | REGEXEXTRACT 109 | REGEXREPLACE 86 | LINEST 60 |
+| REGEXTEST 251 | REGEXEXTRACT 147 | REGEXREPLACE 126 | LINEST 60 |
 | TREND 68 | GROWTH 19 | LOGEST 17 | trimmed references 79 |
 
 No answer sheets gives differs from desktop Excel's. All were typed too
@@ -381,6 +396,11 @@ agrees cell by cell (`internal/cli/plan_test.go`; the 18 formulas take 0.4 s).
 **Asked blind,** of the web: 1,500 formulas made at random from these functions within each
 other, over the lists' data. The first 900 had 2 wrong (the two rules that follow), and the
 600 made after those were fixed had none; 56 of the 1,500 are unknown.
+
+**Asked to be built later:** look-ahead and look-behind, references back to a group,
+atomic groups, possessive repeats, `\K` and the patterns of XLOOKUP and XMATCH (some 100
+cases in `regex.txt`), and ARRAYTOTEXT and EXPAND (`expand.txt`). sheets says all of them
+are unknown; Excel's answers are there for whoever builds them.
 
 **What is easy to get wrong:**
 
@@ -407,6 +427,18 @@ other, over the lists' data. The first 900 had 2 wrong (the two rules that follo
 - **Patterns are PCRE2's,** with a set's operators on: `[[]` is refused, `[a&&b]` is
   an intersection. A dot does not take a carriage return. A pattern that tries
   too much is `#VALUE!`.
+  - No match is looked for between a carriage return and its line feed, unless the
+    pattern names one of them: `\sM` finds nothing in `Size:`, CR, LF, `M`, and `\nM` does.
+  - `[.,.]`, `[=,=]` and `[..]` are refused, for what PCRE2 calls collating elements;
+    `[.,x]` is a set.
+  - `\0` in a replacement is refused; `$0` is the whole match.
+  - `\P{Lu}+\D` finds nothing in `..--..`: PCRE2 takes the two for having no
+    character in common. Unknown here.
+  - A group's name takes any letter: `(?<é>b)` and `$é`.
+- **A name of LET or LAMBDA spelled like a cell** is taken (`k2`, `q1`, `tax2024`,
+  `r1c1`). Refused when typed: a row or a column as R1C1 has it (`r2`, `c5`, `rc2`), a
+  name with a point, TRUE and FALSE. A file may hold those, and Excel opens it;
+  one that starts with a digit it does not (`refusals.go`).
 - **Columns that say the same** in LINEST: the longer one stays, the other
   gets 0.
 - **A trimmed reference through INDIRECT or CELL** is `#NUM!` on the desktop, and
@@ -418,7 +450,7 @@ other, over the lists' data. The first 900 had 2 wrong (the two rules that follo
 on its LINEST and TREND over long columns are its own. Over the cases' short ones
 the two agree.
 
-**Unknown on purpose** (some 80 of the 1,832), each with its reason: look-ahead,
+**Unknown on purpose** (some 190 of the 1,994, over half of them asked to be built later), each with its reason: look-ahead,
 look-behind, references back to a group, atomic groups, possessive repeats and other
 patterns Go or this matcher might read otherwise; ARRAYTOTEXT, SKEW, KURT, AREAS and
 EXPAND, which sheets lacks, as a function by name; a filter with blanks, options given as
@@ -625,7 +657,7 @@ use; the web's is beside it in the recorded files.
 - **SIN, COS and TAN near π** (`=SIN(PI())`: 1.2246E-16 against 1.2251E-16).
 - **`COLUMN(IF(…))`** in corpus workbook 1_42354: sheets and desktop agree.
 
-- **Of the newer functions,** 9 of 1,832: `=LET(f,5,f(1))` is `#VALUE!` on the
+- **Of the newer functions,** 9 of 1,994: `=LET(f,5,f(1))` is `#VALUE!` on the
   desktop and `#NAME?` on the web; `=IF({TRUE;FALSE},LAMBDA(x,x+1),LAMBDA(x,x+2))` is
   `#CALC!` and `#VALUE!`; the two trimmed references above; and GROUPBY over texts
   with a hyphen or an apostrophe, in the system's order; and three that read an array

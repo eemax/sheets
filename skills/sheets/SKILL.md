@@ -114,9 +114,11 @@ reads give computed values, and it saves once, as one undo step.
 - References follow every edit as in Excel. A formula that loses its cells
   becomes `#REF!`, and the output lists it.
 - The sheets calculator computes and stores formula results as Excel
-  would (about 250 functions, array formulas included). Links to other
-  workbooks, LAMBDA and a few rare functions get theirs when Excel opens
-  the file (`?`, with the reason). So does a formula reading text that
+  would (about 270 functions, LAMBDA, GROUPBY and array formulas included).
+  Links to other workbooks and a few rare functions get theirs when Excel
+  opens the file (`?`, with the reason). GROUPBY, PIVOTBY and the REGEX
+  functions need Microsoft 365, LAMBDA that or Excel 2024; an older Excel
+  shows `#NAME?`, so give its reader SUMIFS. So does a formula reading text that
   only some languages read as a number or date (`1,200`, `03/05/2026`):
   write numbers and ISO dates as values.
 - `--append` adds rows above a total row, whose sums then take them in,

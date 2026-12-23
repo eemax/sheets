@@ -366,8 +366,8 @@ differences stay plain numbers.
     values, errors, references, arrays), Excel's coercions and operator
     precedence, implicit intersection in plain formulas and array
     evaluation in array formulas, Excel's quirks (DATEDIF, 1900 as a leap
-    year, SUBTOTAL skipping subtotals). It computes about 250 functions,
-    table references and LET.
+    year, SUBTOTAL skipping subtotals). It computes about 270 functions,
+    table references, LET and LAMBDA.
   - It is checked against Excel itself: over the 68,281 formulas of 800
     Excel-saved workbooks from SpreadsheetBench, it gives the result Excel
     stored for 99.8% of those it computes. Most of the rest are TEXT

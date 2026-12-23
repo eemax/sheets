@@ -299,7 +299,7 @@ func (e *Editor) SetName(name, sheet, ref, comment string) (NameChange, error) {
 		}
 		list = append(list, nameNow{at: -1, name: name, sheet: sheet})
 	}
-	findName(list, name, sheet).text = ref
+	findName(list, name, sheet).text = formula.FromFile(formula.ToFile(ref))
 	cycle, err := e.recomputeUsers(list, name, sheet)
 	if err != nil {
 		return NameChange{}, err
@@ -328,10 +328,11 @@ func (e *Editor) checkNameRef(name, ref string) error {
 	if err := formula.Check(ref); err != nil {
 		return fmt.Errorf("%s: =%s is not a valid formula: %v", name, ref, err)
 	}
-	if loose := formula.Unfixed(ref); len(loose) > 0 {
+	held := formula.FromFile(formula.ToFile(ref)) // A2:.A9 as sheets holds it
+	if loose := formula.Unfixed(held); len(loose) > 0 {
 		return fmt.Errorf("%s: =%s has %s, which would shift with the cell the name is used in: write references with their sheet and $, like Sheet1!$A$1", name, ref, loose[0])
 	}
-	for _, u := range formula.RefUses(ref) {
+	for _, u := range formula.RefUses(held) {
 		if _, err := e.sheetName(u.Sheet); err != nil {
 			return fmt.Errorf("%s: =%s: %w", name, ref, err)
 		}

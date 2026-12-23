@@ -244,6 +244,9 @@ func Loadable(stored string) error {
 			sheet := i > 0 && f[i-1] == '!'
 			ranged := next == ':' || i > 0 && f[i-1] == ':'
 			i = j
+			if n := len(xlpm); len(word) > n && strings.EqualFold(word[:n], xlpm) && isDigit(word[n]) {
+				return fmt.Errorf("%s cannot be a name of LET or LAMBDA: it starts with a digit", word[n:])
+			}
 			if rowZero(word) {
 				return fmt.Errorf("%s: there is no row 0", word)
 			}

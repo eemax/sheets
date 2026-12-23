@@ -1,6 +1,12 @@
 package formula
 
-import "strings"
+import (
+	"fmt"
+	"regexp"
+	"strings"
+
+	"github.com/eemax/sheets/internal/grid"
+)
 
 // What Excel's newer formulas are stored as, where that is not what a person
 // types (seen in the files desktop Excel saves):
@@ -327,6 +333,79 @@ func isCellWord(w string) bool {
 	return w != "" && isDigit(w[len(w)-1]) && !isDigit(w[0]) && isRefWord(w)
 }
 
+// mayDeclare is a quick look for LET and LAMBDA.
+func mayDeclare(f string) bool {
+	up := strings.ToUpper(f)
+	return strings.Contains(up, "LET(") || strings.Contains(up, "LAMBDA(")
+}
+
+// markCells marks the names of LET and LAMBDA spelled like cells, which are not
+// marked in the text shown.
+func markCells(f string) string {
+	if !mayDeclare(f) {
+		return f
+	}
+	ts := lex(f)
+	changed := false
+	for i := range boundWords(ts) {
+		if isCellWord(ts[i].text) {
+			ts[i].text, changed = xlpm+ts[i].text, true
+		}
+	}
+	if !changed {
+		return f
+	}
+	return join(ts)
+}
+
+// rowOrColumn is a row or a column written as R1C1 has it: r2, c5, rc3.
+var rowOrColumn = regexp.MustCompile(`^(?i:(r)|r?c)([0-9]{1,7})$`)
+
+// parameterFault says why Excel does not take a name for LET or LAMBDA, typed:
+// k2, tax2024 and r1c1 it takes, r2 and c5 not.
+func parameterFault(name string) string {
+	switch {
+	case strings.EqualFold(name, "TRUE") || strings.EqualFold(name, "FALSE"):
+		return "it is a value"
+	case strings.Contains(name, "."):
+		return "it has a point"
+	case strings.Contains(name, "$"):
+		return "it has a $"
+	}
+	if m := rowOrColumn.FindStringSubmatch(name); m != nil {
+		n, most := 0, grid.MaxCols
+		if m[1] != "" {
+			most = grid.MaxRows
+		}
+		if fmt.Sscan(m[2], &n); n >= 1 && n <= most {
+			return "Excel reads a row or a column in it"
+		}
+	}
+	return ""
+}
+
+// checkParameters refuses the names of LET and LAMBDA that Excel refuses when
+// typed. A file can hold some of them, marked, and they are kept.
+func checkParameters(f string) error {
+	if !mayDeclare(f) {
+		return nil
+	}
+	ts := lex(f)
+	for i := range boundWords(ts) {
+		name := ts[i].text
+		if o := optional(name); o != "" {
+			name = o
+		}
+		if len(name) > len(xlpm) && strings.EqualFold(name[:len(xlpm)], xlpm) {
+			continue
+		}
+		if why := parameterFault(name); why != "" {
+			return fmt.Errorf("Excel does not take %s for a name of LET or LAMBDA (%s): name it otherwise, like %s_", name, why, strings.Trim(strings.NewReplacer(".", "_", "$", "").Replace(name), "_"))
+		}
+	}
+	return nil
+}
+
 // trimmedAt finds a trimmed reference whose : is ts[i]: the function it is
 // stored as.
 func trimmedAt(ts []token, i int) (fn string, ok bool) {
@@ -390,6 +469,8 @@ func showModern(f string) string {
 	for i, t := range ts {
 		if o, ok := optionalStored(t.text); ok {
 			ts[i].text = "[" + o + "]"
+		} else if ownCall(t) && !t.call {
+			ts[i].text = bare(t.text) // LET(k2,…): typed so, it is that name again
 		} else if fn := ByName(t.text); fn != "" {
 			ts[i].text = fn
 		}

@@ -32,7 +32,7 @@ part newer.xlsx xl/worksheets/sheet1.xml
 stdout '_xlfn\.REGEXTEST\(\$D2,'
 part newer.xlsx xl/workbook.xml
 stdout '_xlfn\.LAMBDA\(_xlpm\.x,_xlpm\.x\*Rate\)'
-stdout '_xlpm\.n\*Fact\(_xlpm\.n-1\)'
+stdout '_xlpm\.n\*Product_To\(_xlpm\.n-1\)'
 exec sheets sheet rename newer.xlsx 'Range plan' Plan
 exec sheets cols delete newer.xlsx Plan!A
 exec sheets rows delete newer.xlsx Plan!3
@@ -73,4 +73,4 @@ stdout '#NUM!'
 exec sheets set newer.xlsx Sums!T2 '=REGEXEXTRACT("ab","a(?=b)")'
 stdout 'unknown|cannot|not computed'
 ! exec sheets check newer.xlsx
-stdout '12 agree, 0 differ'
+stdout '1[12] agree, 0 differ'

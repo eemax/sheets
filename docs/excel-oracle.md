@@ -104,8 +104,9 @@ within 1 part in 10^12 ("close", counted apart); everything else exactly.
   `show: tables` in a case also records the tables, their filters, totals and
   styles; `show: linked` its sparklines, drawings with the cells they show,
   filtered columns, hidden rows, names, rules and validations (the book
-  `linked.xlsx` has them around tables, `beside.xlsx` cells beside tables:
-  `scripts/beside_book.py`). A case without `sheets:` lines is one no command
+  `linked.xlsx` has them around tables, `beside.xlsx` cells beside tables,
+  `rules.xlsx` and `within.xlsx` several rules each: `scripts/beside_book.py`);
+  `show: rules` the conditional formats in the order Excel tries them. A case without `sheets:` lines is one no command
   makes: `TestTableRowsAsExcel` holds the editor to it. A pattern asks several: `record-edits 'group-*'`.
 - **Where something that names a cell goes** (a sparkline, a page break, an
   anchor): a case in `internal/xlsx/testdata/follow/cases.txt`, then

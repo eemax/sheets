@@ -59,7 +59,7 @@ func (c ValidationRule) dataValidation(r grid.Range) (*excelize.DataValidation, 
 			if err := formula.Check(src); err != nil {
 				return nil, fmt.Errorf("list =%s: %v", src, err)
 			}
-			dv.SetSqrefDropList(string(xmlEscape(src)))
+			dv.SetSqrefDropList(string(xmlEscape(formula.ToFile(src))))
 			break
 		}
 		for i, it := range items {

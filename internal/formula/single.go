@@ -144,6 +144,9 @@ func HasAt(f string) bool {
 	return false
 }
 
+// Shown is a formula as a file stores it, in the form a person types.
+func Shown(stored string) string { return ShowAt(FromFile(stored)) }
+
 // ShowAt writes a formula as Excel shows it: @A2:A9 for SINGLE(A2:A9), and
 // the newer forms (modern.go) as a person types them.
 func ShowAt(f string) string {

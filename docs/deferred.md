@@ -47,15 +47,20 @@ from here when there is time; the reasons still apply unless noted.
   Excel. Missing are mostly statistical distributions (NORM.DIST, T.DIST,
   BINOM.DIST, ...), engineering (BIN2DEC, IMSUM, BESSEL...), bond pricing
   (PRICE, YIELD, COUP...), the database functions (DSUM, ...), matrices
-  (MINVERSE), EXPAND and ARRAYTOTEXT. Over 800 real workbooks they barely occur: CELL (15
+  (MINVERSE), EXPAND and ARRAYTOTEXT (whose answers are there: `cases/expand.txt`). Over 800 real workbooks they barely occur: CELL (15
   formulas) and FILTERXML (8) are the only ones seen. Each new function
   needs Excel's answers in `internal/engine/testdata/excel`.
 - **More of the patterns Excel takes.** Look-ahead and look-behind, references
   back to a group, atomic groups and possessive repeats are unknown in REGEXTEST,
   REGEXEXTRACT and REGEXREPLACE: the matcher (`internal/engine/regex.go`) is
-  ours, and says so for what it does not follow.
-- **A name for a LAMBDA.** `sheets name` names cells only, so a LAMBDA under a
-  name has to come with the workbook; it is then computed, kept and shown.
+  ours, and says so for what it does not follow. Excel's answers for them are
+  recorded (`cases/regex.txt`), and for the patterns of XLOOKUP and XMATCH.
+- **A result over 300,000 cells** (`PIVOTBY` with 20,000 styles by 52 weeks) is
+  unknown, with all that reads its cells: laid out, a million take 20 s and 3 GB.
+  Excel fills them in on open.
+- **A name for a LAMBDA from `sheets name`,** which names cells only. A script
+  makes one, and it is computed, kept and shown:
+  `workbook.addNamedItem("Margin", "=LAMBDA(price,cost,(price-cost)/price)")`.
 - **TEXT in Excel's language.** `TEXT(A2,"mmmm")` gives English month and
   day names; Excel writes them in its own language (186 cells of the
   corpus, mostly Spanish). The file does not say which language Excel
@@ -171,7 +176,10 @@ from here when there is time; the reasons still apply unless noted.
 - **A rule over a table and what stands beside it** parts as in Excel when rows
   come into the table's own columns or go. Still refused: one in Excel 2010's
   extension (it reads another sheet) whose references are relative, and one that
-  would part into over 2,000. A column put into a table refuses a rule that also
+  would part into over 2,000, or reads ranges where over 200 rows go. A rule that
+  stands and reads within the table, or on a plain sheet, and reads another row than its
+  own (`=$A2<>$A1`) stays one rule, where Excel parts it (`rule-reads-within` in
+  [excel-findings.md](excel-findings.md)). A column put into a table refuses a rule that also
   covers cells above or below the table: that was not asked.
 - **Rows added with something beside the table take the full editor,** for only
   their columns move. On 150,000 rows one row takes about as long as any other
