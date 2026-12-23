@@ -60,6 +60,8 @@ type leader struct {
 	was *grid.Workbook // the command was written for
 	now *grid.Workbook // and the one it is made on
 	by  *beside
+	// took are the columns its words stood for then.
+	took []Took
 }
 
 // what a word of a command is.
@@ -266,8 +268,13 @@ func leadStep(step HeldStep, l leader) ([]HeldStep, error) {
 		}
 		return g.words[min(i, len(g.words)-1)]
 	}
-	if len(words) > 0 {
-		sheet, _, _ = analyze.Resolve(l.was, words[0])
+	for i, w := range words {
+		if k := kind(i); k == isCells || k == isBlock || k == isSpot {
+			words[i] = l.inFull(name, w, sheet)
+		}
+		if i == 0 {
+			sheet, _, _ = analyze.Resolve(l.was, words[0])
+		}
 	}
 	if len(words) == 0 && len(g.words) > 0 && slices.Contains([]string{"write", "read", "peek", "render", "view", "chart list"}, name) {
 		// The first sheet, or the one that is shown: another may be now.
@@ -754,6 +761,30 @@ func together(lots []lot) []lot {
 	})
 	join(byRow, across)
 	return lots
+}
+
+// inFull writes cells given without their sheet with it: that of the command's first
+// word, or the first there was, as the command took them. Another may be first now.
+func (l leader) inFull(name, ref, sheet string) string {
+	if strings.ContainsAny(ref, "![") || name == "set" {
+		sheet = ""
+	}
+	if strings.HasPrefix(name, "rows ") || strings.HasPrefix(name, "cols ") {
+		if on, from, to, err := lineSpec(l.was, ref, name[0] == 'c'); err == nil && !strings.Contains(ref, "[") {
+			r := grid.Range{R1: from, C1: 1, R2: to, C2: grid.MaxCols}
+			if name[0] == 'c' {
+				r = grid.Range{R1: 1, C1: from, R2: grid.MaxRows, C2: to}
+			}
+			return grid.QuoteSheet(on) + "!" + asRange(r)
+		}
+	}
+	if strings.ContainsAny(ref, "![") || l.isSheet(ref) {
+		return ref
+	}
+	if p, err := grid.ParseRef(ref, l.isSheet); err != nil || p.Range == nil {
+		return ref
+	}
+	return l.on(ref, cmp.Or(sheet, l.ownSheet()))
 }
 
 // on writes a place of a command in full: of the sheet it names, where the
@@ -1816,15 +1847,14 @@ func (l leader) word(k wordKind, w, sheet string, words []string) (string, error
 		}
 		return to, err
 	case isKey:
+		if to, err := l.key(w); err == nil {
+			return to, nil
+		}
 		var out []string
-		for _, one := range strings.Split(w, ",") {
-			name, order, has := strings.Cut(one, ":")
-			to, err := l.key(name, words)
+		for _, one := range strings.Split(w, ",") { // --y takes several
+			to, err := l.key(one)
 			if err != nil {
 				return "", err
-			}
-			if has {
-				to += ":" + order
 			}
 			out = append(out, to)
 		}
@@ -1833,38 +1863,92 @@ func (l leader) word(k wordKind, w, sheet string, words []string) (string, error
 	return w, nil
 }
 
-// key leads a column named by its letter, unless a header is called so.
-func (l leader) key(name string, words []string) (string, error) {
-	if !letters.MatchString(name) || len(words) == 0 {
-		return name, nil
+// A Took is the column that a word of a command stood for when it ran (a key of a
+// sort, --x and --y of a chart): said by the command itself, so that what leads it
+// and what finds it cannot come to two answers.
+type Took struct {
+	At   xlsx.CellAt // the first cell of the column among those it was about
+	word string      // as it was given
+	rest string      // what follows the column in it: ":desc"
+	name bool        // it is the column's header, not its letter
+}
+
+// tookColumn notes the column a word stood for.
+func (a *app) tookColumn(sheet string, row, col int, word, rest string, name bool) {
+	if a.session != nil {
+		a.session.took = append(a.session.took, Took{xlsx.CellAt{Sheet: sheet, Row: row, Col: col}, word, rest, name})
 	}
-	sheet, r, err := analyze.Resolve(l.was, words[0])
-	if err != nil {
-		return name, nil
-	}
-	sh := l.was.Sheet(sheet)
-	if r == nil {
-		u := sh.Used()
-		r = &u
-	}
-	col, ok := grid.ColIndex(name)
-	if !ok || col > r.C2 || col < r.C1 {
-		return name, nil
-	}
-	for row := r.R1; row <= min(r.R2, r.R1+20); row++ {
-		for c := r.C1; c <= min(r.C2, sh.RowLen(row)); c++ {
-			if x := sh.At(row, c); x != nil && x.Kind == grid.Text && strings.EqualFold(strings.TrimSpace(x.Text), name) {
-				return name, nil
+}
+
+// key leads a word that stood for a column: its letter is that of where the column
+// is now. A header stays as it is (whether it is still that column's is seen when
+// the command has run: see HeldRun.Took).
+func (l leader) key(w string) (string, error) {
+	for _, t := range l.took {
+		if t.word != w {
+			continue
+		}
+		if t.name {
+			return w, nil
+		}
+		to, ok := l.Place(t.At)
+		if !ok {
+			if to, ok = l.Place(xlsx.CellAt{Sheet: t.At.Sheet, Col: t.At.Col}); !ok {
+				return "", gone("column " + strings.TrimSuffix(w, t.rest))
 			}
 		}
+		return grid.ColName(to.Col) + t.rest, nil
 	}
-	to, ok := l.Place(xlsx.CellAt{Sheet: sheet, Row: r.R1, Col: col})
-	if !ok {
-		if to, ok = l.Place(xlsx.CellAt{Sheet: sheet, Col: col}); !ok {
-			return "", gone("column " + name)
+	return "", fmt.Errorf("%s: which column that was is not known", w)
+}
+
+// Took are the columns the words of the commands stood for, each with the command
+// it was given to.
+func (r *HeldRun) Took() (took []Took, of []int) {
+	step := 0
+	for i, t := range r.session.took {
+		for r.tookBy[step] <= i {
+			step++
+		}
+		took, of = append(took, t), append(of, step)
+	}
+	return took, of
+}
+
+// tookIn are those of one command.
+func (r *HeldRun) tookIn(step int) []Took {
+	from := 0
+	if step > 0 {
+		from = r.tookBy[step-1]
+	}
+	return r.session.took[from:r.tookBy[step]]
+}
+
+// SameSheet tells whether what a run's commands take where they name no sheet was
+// the same as another time they were run: the first sheet, and for those that find
+// sheets by themselves (script, do) all of them, in their order.
+func (r *HeldRun) SameSheet(was *HeldRun) bool {
+	if len(r.Starts) != len(was.Starts) {
+		return false
+	}
+	for i := range r.Starts {
+		a, errA := was.Starts[i].Grid()
+		b, errB := r.Starts[i].Grid()
+		if errA != nil || errB != nil {
+			if (errA == nil) != (errB == nil) {
+				return false
+			}
+			continue // no file yet, or a CSV file: one sheet
+		}
+		if x, y := a.FirstVisible(), b.FirstVisible(); x == nil || y == nil || !strings.EqualFold(x.Name, y.Name) {
+			return false
+		}
+		if len(was.Steps[i].Args) > 0 && slices.Contains([]string{"do", "script"}, was.Steps[i].Args[0]) &&
+			!slices.EqualFunc(a.Sheets, b.Sheets, func(x, y *grid.Sheet) bool { return strings.EqualFold(x.Name, y.Name) && x.Hidden == y.Hidden }) {
+			return false
 		}
 	}
-	return grid.ColName(to.Col), nil
+	return true
 }
 
 // written is where the cells stand that rows given to write go to.

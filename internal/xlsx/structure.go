@@ -1402,7 +1402,39 @@ func (e *Editor) SetVisible(name string, visible bool) error {
 			return fmt.Errorf("cannot hide %q: a workbook needs a visible sheet", name)
 		}
 	}
-	return e.f.SetSheetVisible(name, visible)
+	if err := e.f.SetSheetVisible(name, visible); err != nil {
+		return err
+	}
+	if visible {
+		return nil
+	}
+	// The sheet shown, or chosen with it, is not hidden like that: another is shown
+	// first, the next that can be, or else the one before, as in Excel.
+	v, _ := e.f.GetSheetVisible(name)
+	list := e.f.GetSheetList()
+	at := slices.Index(list, name)
+	if !v && e.f.GetActiveSheetIndex() != at {
+		return nil
+	}
+	seen := func(i int) bool { ok, _ := e.f.GetSheetVisible(list[i]); return ok }
+	next := at + 1
+	for next < len(list) && !seen(next) {
+		next++
+	}
+	if next == len(list) {
+		for next = at - 1; next >= 0 && !seen(next); next-- {
+		}
+	}
+	if next >= 0 {
+		e.f.SetActiveSheet(next)
+	}
+	if err := e.f.SetSheetVisible(name, false); err != nil {
+		return err
+	}
+	if v, _ := e.f.GetSheetVisible(name); v {
+		return fmt.Errorf("cannot hide %q: it is the sheet shown, and no other could be shown in its place", name)
+	}
+	return nil
 }
 
 // newRefErrors compares formulas before and after structural edits and

@@ -24,6 +24,9 @@ import (
 // gone. Rows added below a table and results of a query go where the command finds
 // their place then, and what was done to them after follows.
 //
+// A command that names no sheet is about the one it was made on, whichever stands
+// first now.
+//
 // Once rows stand in another order, one rule says which of them a word of any
 // command is about:
 //
@@ -50,6 +53,9 @@ import (
 //     it that it reads;
 //   - a rule judges cells together (top 10) that came apart;
 //   - rows it adds would stand in other columns;
+//   - a word that stood for a column (the key of a sort, D or price, or the column a
+//     chart draws) would stand for another. A word is what the command took it for
+//     when it ran, never judged again from the cells;
 //   - a name, a table or a column of one that it reads is not there then.
 //
 // Rows of Before that were gone when a column was filled, and are back, stay
@@ -58,23 +64,12 @@ import (
 // them too. A number that counts columns in a formula (VLOOKUP(…,3,FALSE)), or a
 // reference in a text (INDIRECT), stays as it was typed, as in Excel.
 func (c *Change) Again(on *Workbook, way Way) (*Change, error) {
-	steps := stepsOf(c.Commands)
 	if way.still() {
-		if at, err := c.run.Named(on.state, steps); err != nil {
-			return nil, &Err{Index: at, Command: c.Commands[at], Err: err}
+		if again, err, ok := c.asItWas(on, way); ok {
+			return again, err
 		}
-		r, err := cli.RunHeld(on.name, on.state, steps)
-		if err == nil {
-			ways := []Way{way}
-			for k := range len(steps) - 1 {
-				ways = append(ways, ways[k].Along(part(c.run.Went, c.run.Upto, k), part(r.Went, r.Upto, k)))
-			}
-			if at, err := c.put(r.Went, ways); err != nil {
-				return nil, &Err{Index: at, Command: c.Commands[at], Err: err}
-			}
-		}
-		return on.changed(r, c.Commands, err)
 	}
+	steps := stepsOf(c.Commands)
 	ways := make([]Way, len(steps)) // before each
 	r, err := c.run.RunLed(on.state, steps, func(i int, went []xlsx.Went, upto []int) cli.Lead {
 		l := way
@@ -85,16 +80,58 @@ func (c *Change) Again(on *Workbook, way Way) (*Change, error) {
 		return &lead{Way: l, fills: newFiller(l)}
 	})
 	if err == nil {
-		if at, err := c.put(r.Went, ways); err != nil {
+		if at, err := c.same(r, ways); err != nil {
 			return nil, &Err{Index: at, Command: c.Commands[at], Err: err}
 		}
 	}
 	again, err := on.changed(r, c.Commands, err)
-	if again != nil {
+	if again != nil && !way.still() {
 		again.along = &way
 	}
 	return again, err
 }
+
+// asItWas makes the change again by the same words, where no cell went anywhere. ok
+// is false where they would be about another sheet then, as those that name none
+// are once sheets stand in another order: they have to be led all the same.
+func (c *Change) asItWas(on *Workbook, way Way) (again *Change, err error, ok bool) {
+	steps := stepsOf(c.Commands)
+	if at, err := c.run.Named(on.state, steps); err != nil {
+		return nil, &Err{Index: at, Command: c.Commands[at], Err: err}, true
+	}
+	r, err := cli.RunHeld(on.name, on.state, steps)
+	if err == nil {
+		if !r.SameSheet(c.run) {
+			return nil, nil, false
+		}
+		ways := []Way{way}
+		for k := range len(steps) - 1 {
+			ways = append(ways, ways[k].Along(part(c.run.Went, c.run.Upto, k), part(r.Went, r.Upto, k)))
+		}
+		if at, err := c.same(r, ways); err != nil {
+			return nil, &Err{Index: at, Command: c.Commands[at], Err: err}, true
+		}
+	}
+	again, err = on.changed(r, c.Commands, err)
+	return again, err, true
+}
+
+// same tells whether the commands came to the same as they did: the same columns
+// for the words that stand for one, and what they add in the same columns (see put).
+// It gives the command of which it does not.
+func (c *Change) same(r *cli.HeldRun, ways []Way) (int, error) {
+	took, of := c.run.Took()
+	now, _ := r.Took()
+	for i, t := range took {
+		to, ok := column(Place(t.At), ways[of[i]].To)
+		if len(now) != len(took) || !ok || !strings.EqualFold(to.Sheet, now[i].At.Sheet) || to.Col != now[i].At.Col {
+			return of[i], errColumn
+		}
+	}
+	return c.put(r.Went, ways)
+}
+
+var errColumn = errors.New("a column it names is another one then")
 
 // put tells whether what the change added, where the commands found the place,
 // stands in the same columns now: went is what it did this time. It gives the

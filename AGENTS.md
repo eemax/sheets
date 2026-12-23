@@ -56,6 +56,10 @@ and CSV files without Excel. Module `github.com/eemax/sheets`.
     beside them: work a thing out before it is shared, or guard it, and keep no setting
     of one command in a package's variable. `TestAtOnce` and `TestSharedAtOnce` under
     `-race` hold it to that.
+  - A word that a command takes for a column by looking at the cells (a sort's key, a
+    chart's `--x`) is recorded where it is taken (`a.tookColumn`), and led from there.
+    Excelize is opened with `OpenExcelize`: what a program holds goes to no temporary
+    file (`TestNoTempFiles`).
   - An edit that moves cells records it (`recordOp`, `recordSort`, `recordSheet` in
     `internal/xlsx/went.go`), or the package leads places wrongly. A command that
     finds by itself where its cells go says so with `a.put`, and one that gives

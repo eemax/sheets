@@ -41,7 +41,7 @@ func everyBook(t testing.TB) *sheets.Workbook {
 	var s strings.Builder
 	s.WriteString("name\tprice\tqty\trate\tnote\t\taside\n")
 	for i, n := range []string{"dun", "ash", "cob", "elm", "bay", "fir"} {
-		fmt.Fprintf(&s, "%s\t%d\t%d\t%d\t%s\t\t\n", n, []int{40, 10, 30, 50, 20, 60}[i], 1+i%3, 100+7*i, []string{"x", "", "y", "", "z", ""}[i])
+		fmt.Fprintf(&s, "%s\t%d\t%d\t%d\t%s\t\t\n", n, []int{40, 10, 30, 50, 20, 60}[i], 1+i%3, 100+7*i, []string{"D", "", "C", "", "B", ""}[i]) // sizes, not columns
 	}
 	s.WriteString("\n\nfoot\t=SUM(B2:B7)\nlast\t1\n\nmarks\tprice\tqty\trate\tnote\tgap\taside\tfree\tmore\tfar\n")
 	w, err := sheets.New("Every.xlsx")
@@ -87,6 +87,60 @@ type everyForm struct {
 	input string
 	cells bool
 	order bool // it goes by the order of the rows: refused where that is another
+	// bare: said without the sheet it is about, which is the first one there; by hand
+	// it is said with it.
+	bare bool
+}
+
+func bare(f everyForm) everyForm {
+	f.bare = true
+	return f
+}
+
+// unsaid takes the name of the first sheet off a command's words, as one gives
+// them who does not say it; false where they are about another sheet.
+func unsaid(w *sheets.Workbook, c sheets.Command) (sheets.Command, bool) {
+	first := ""
+	for _, s := range w.Sheets() {
+		if v, err := w.View(s); err == nil && v.State == "visible" {
+			first = s
+			break
+		}
+	}
+	out, off := []string{}, false
+	for _, x := range c.Words {
+		ref, named := strings.CutPrefix(x, first+"!")
+		if off = off || named || x == first; x != first {
+			out = append(out, ref)
+		}
+	}
+	c.Words = out
+	return c, off
+}
+
+// bareForms are of T, which others bring to the front, and take from there.
+var bareForms = map[string][]everyForm{
+	"set":   forms(cells("set T![tfree]«t.a» 5"), form("set T![tfree]«t.a» =[low]«t.a»*2"), form("set T![tfree]«t.top» =SUM([low]«t.top»:[low]«t.end»)")),
+	"write": forms(everyForm{words: []string{"write", "T![tfree]«t.a»"}, input: "wrote\n"}), "clear": forms(cells("clear T![low]«t.a»")),
+	"copy": forms(form("copy T![low]«t.a» T![tfree]«t.a»")), "move": forms(form("move T![low]«t.a» T![tfree]«t.a»")),
+	"sort": forms(form("sort T!A«t.top»:[high]«t.end» [low]")), "style": forms(cells("style T![low]«t.a» bold")), "cond": forms(cells("cond T![low]«t.a» >~2 bold")),
+	"validate": forms(cells("validate T![low]«t.a» whole 1..9")), "note": forms(cells("note T![low]«t.a» look")), "link": forms(cells("link T![low]«t.a» https://example.com")),
+	"name": forms(form("name T![low]«t.a» One")), "rows insert": forms(form("rows insert T!«t.a»")), "rows delete": forms(cells("rows delete T!«t.a»")),
+	"cols insert": forms(form("cols insert T![low]")), "cols delete": forms(form("cols delete T![low]")), "replace": forms(cells("replace 1 5 T![low]«t.top»:[low]«t.end»")),
+	"chart add": forms(form("chart add T!A1:[high]«t.end» --y [high] --at H«t.end» --type line")), "chart delete": forms(form("chart delete T!«F»2")),
+	"chart set": forms(form("chart set T!«F»2 --title Other")), "rows fold": forms(form("rows fold T!«t.top»:«t.end»")), "cols fold": forms(form("cols fold T![low]:[high]")),
+	"rows ungroup": forms(form("rows ungroup T!«t.a»")), "read": forms(form("read T!A«t.a»"), form("read T")), "peek": forms(form("peek T")), "render": forms(form("render T -o x.html")),
+}
+
+// toFront are changes that put another sheet first, in place of S.
+var toFront = forms(form("sheet move T --first"), form("sheet hide «S»"), form("sheet move «S» --last"), form("sheet add New --before «S»"))
+
+func init() {
+	for name, some := range bareForms {
+		for _, f := range some {
+			everyForms[name] = append(everyForms[name], bare(f))
+		}
+	}
 }
 
 func form(line string) everyForm  { return everyForm{words: strings.Fields(line)} }
@@ -502,6 +556,9 @@ func everyTry(base *sheets.Workbook, r *rand.Rand, name string, early, late ever
 			return pick, "", false
 		}
 		cmd, ok := p.filled(f, pick)
+		if ok && f.bare {
+			cmd, ok = unsaid(h.Now(), cmd)
+		}
 		if !ok {
 			c.no = "what it names is not there"
 			return pick, "", false
@@ -668,6 +725,9 @@ func TestJudgeEvery(t *testing.T) {
 					if k%3 > 0 { // any there is
 						some := everyForms[names[r.Intn(len(names))]]
 						early = some[r.Intn(len(some))]
+					}
+					if late := lates[k%len(lates)]; late.bare {
+						early = toFront[r.Intn(len(toFront))]
 					}
 					results[i] = append(results[i], everyTry(base, r, name, early, lates[k%len(lates)], k%3 == 2))
 				}

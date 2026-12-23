@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -81,6 +82,14 @@ func runHeld(args []string, stdin []byte) func(out string, code int) error {
 	case "diff":
 		if len(args) < 3 || at != 1 || strings.HasPrefix(args[2], "-") {
 			return nil // it asks the undo list
+		}
+		if len(args) == 8 || len(args) == 10 { // git's form, whose files are on the disk
+			if w, err := sheets.New("book.xlsx"); err != nil {
+				return func(string, int) error { return err }
+			} else if _, err := w.Run(sheets.Cmd(args...)); err == nil {
+				return func(string, int) error { return errors.New("held, git's form is not refused") }
+			}
+			return nil
 		}
 	case "render":
 		if !slices.ContainsFunc(args, func(a string) bool { return a == "-o" || strings.HasPrefix(a, "--output") }) {

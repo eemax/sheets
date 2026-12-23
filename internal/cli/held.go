@@ -51,6 +51,7 @@ type HeldRun struct {
 	// gone by its end.
 	Starts []*xlsx.State
 	Upto   []int
+	tookBy []int // of session.took
 
 	dir, path string // dir + name
 	before    *xlsx.State
@@ -98,7 +99,7 @@ func (was *HeldRun) RunLed(st *xlsx.State, steps []HeldStep, lead func(i int, we
 		if err != nil {
 			return nil, err
 		}
-		return leadStep(steps[i], leader{lead(i, r.session.went, upto), wb, there, &beside{heads: map[lineOf]int{}}})
+		return leadStep(steps[i], leader{lead(i, r.session.went, upto), wb, there, &beside{heads: map[lineOf]int{}}, was.tookIn(i)})
 	})
 }
 
@@ -139,6 +140,7 @@ func runHeld(name string, st *xlsx.State, steps []HeldStep, led func(r *HeldRun,
 			}
 			r.Said, r.Failed = append(r.Said, r.clean(out)), append(r.Failed, failed)
 			r.Made, r.Upto = append(r.Made, files.made), append(r.Upto, len(r.session.went))
+			r.tookBy = append(r.tookBy, len(r.session.took))
 			r.Offers = append(r.Offers, r.offered(offers))
 		}
 		upto = append(upto, len(r.session.went))
