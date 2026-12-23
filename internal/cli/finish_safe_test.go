@@ -9,13 +9,13 @@ import (
 	"html"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
-	"sync"
 	"testing"
 
 	"github.com/eemax/sheets/internal/book"
@@ -24,6 +24,15 @@ import (
 	"github.com/eemax/sheets/internal/words"
 	"github.com/eemax/sheets/internal/xlsx"
 )
+
+// TestMain lets a test run sheets as the process it is: what a save tells is
+// kept for the one command a process runs, so two in one would mix.
+func TestMain(m *testing.M) {
+	if os.Getenv("SHEETS_TEST_MAIN") != "" {
+		os.Exit(Main(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
+	}
+	os.Exit(m.Run())
+}
 
 // TestFinishSafe holds every printed `to finish:` command to its line: over the
 // test workbooks, and edits of every sheet that leave something to finish, it
@@ -66,8 +75,6 @@ func TestFinishSafe(t *testing.T) {
 	}
 }
 
-var oneBatch sync.Mutex
-
 type safeEdit struct {
 	name, stdin string
 	args        []string
@@ -81,7 +88,13 @@ func finishSafe(t *testing.T, file string, did func(kind string)) {
 	path := filepath.Join(t.TempDir(), "book.xlsx")
 	run := func(stdin string, args ...string) (string, error) {
 		var out, errs strings.Builder
-		if code := Main(args, strings.NewReader(stdin), &out, &errs); code != 0 {
+		cmd := exec.Command(os.Args[0], args...)
+		cmd.Env = append(os.Environ(), "SHEETS_TEST_MAIN=1", "SHEETS_STREAM="+os.Getenv("SHEETS_STREAM"), "GORACE=atexit_sleep_ms=0")
+		cmd.Stdin, cmd.Stdout, cmd.Stderr = strings.NewReader(stdin), &out, &errs
+		if err := cmd.Run(); err != nil {
+			if strings.Contains(errs.String(), "DATA RACE") || strings.Contains(errs.String(), "panic: ") {
+				t.Errorf("sheets %s: %s", words.Join(args), errs.String())
+			}
 			return out.String(), fmt.Errorf("sheets %s: %s", words.Join(args), errs.String())
 		}
 		return out.String(), nil
@@ -99,13 +112,7 @@ func finishSafe(t *testing.T, file string, did func(kind string)) {
 				args[i] = path
 			}
 		}
-		if args[0] == "do" { // one batch at a time in a process
-			oneBatch.Lock()
-		}
 		out, err := run(e.stdin, append([]string{"--json"}, args...)...)
-		if args[0] == "do" {
-			oneBatch.Unlock()
-		}
 		if err != nil {
 			continue // Excel would refuse it too, or sheets does not do it
 		}
