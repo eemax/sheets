@@ -83,6 +83,11 @@ func TestExcelEdits(t *testing.T) {
 		if len(e.Commands) == 0 {
 			continue // no command makes it: TestTableRowsAsExcel holds the editor to it
 		}
+		// A sheet for each question makes these dozens of commands long: under -race
+		// (some twenty minutes) these few are enough.
+		if raceSlow > 1 && (strings.HasPrefix(e.Name, "filter-") || strings.HasPrefix(e.Name, "series-")) && !slices.Contains([]string{"filter-edit-clear-one", "series-table", "series-steps"}, e.Name) {
+			continue
+		}
 		for _, editor := range []string{"always", "never"} {
 			key := e.Name + " " + editor
 			t.Run(strings.ReplaceAll(key, " ", "/"), func(t *testing.T) {
