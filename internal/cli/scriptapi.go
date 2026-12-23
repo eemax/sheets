@@ -228,6 +228,9 @@ func (w *jsWorksheet) Copy(position string, relativeTo *jsWorksheet) *jsWorkshee
 	name := w.s.sheetName(w.ref)
 	near := ""
 	if relativeTo != nil {
+		if relativeTo.ref == nil { // some object, not a worksheet
+			w.s.fail("copy: what to place the copy by is no worksheet")
+		}
 		near = w.s.sheetName(relativeTo.ref)
 	}
 	place := strings.ToLower(position)
@@ -335,7 +338,10 @@ func (f *jsFreeze) freeze(row, col int) {
 func (f *jsFreeze) FreezeRows(n int)    { f.freeze(n, 0) }
 func (f *jsFreeze) FreezeColumns(n int) { f.freeze(0, n) }
 func (f *jsFreeze) Unfreeze()           { f.freeze(0, 0) }
-func (f *jsFreeze) FreezeAt(r *jsRange) { f.freeze(r.r.R2, r.r.C2) }
+func (f *jsFreeze) FreezeAt(at goja.Value) {
+	r := f.w.s.rangeArg(at, f.w.GetRange("A1")).r
+	f.freeze(r.R2, r.C2)
+}
 
 // ---- Range ----
 
@@ -849,6 +855,9 @@ func (r *jsRange) MoveTo(dest goja.Value) {
 
 // rangeArg reads a range given as a Range or an address on near's sheet.
 func (s *scriptSession) rangeArg(v goja.Value, near *jsRange) *jsRange {
+	if !isGiven(v) {
+		s.fail("no range is given: give one, or an address such as \"Sheet1!A1:B9\"")
+	}
 	if o, ok := v.Export().(*jsRange); ok {
 		return o
 	}
@@ -1148,6 +1157,9 @@ func (t *jsTable) GetColumnByName(name string) goja.Value {
 }
 
 func (t *jsTable) GetColumn(key goja.Value) goja.Value {
+	if !isGiven(key) {
+		t.s.fail("getColumn: give the column's name, or its position from 0")
+	}
 	if n, ok := key.Export().(int64); ok {
 		cols := t.columns()
 		if n >= 0 && int(n) < len(cols) {
@@ -1387,6 +1399,9 @@ func isGiven(v goja.Value) bool { return v != nil && !goja.IsUndefined(v) && !go
 // whole reads a count or a position: text or a fraction, which JavaScript
 // would round to some other one, fails.
 func (s *scriptSession) whole(v goja.Value, what string) int {
+	if !isGiven(v) {
+		s.fail("%s is not given: give a whole number", what)
+	}
 	if n, ok := v.Export().(int64); ok {
 		return int(n)
 	}
