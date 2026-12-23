@@ -3,10 +3,12 @@ package main
 import (
 	"bytes"
 	"cmp"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -61,8 +63,8 @@ func heldMain() {
 func runHeld(args []string, stdin []byte) func(out string, code int) error {
 	at := -1
 	for i, a := range args {
-		if a == "--json" || a == "--help" || a == "-h" {
-			return nil // JSON carries the change report within
+		if a == "--help" || a == "-h" {
+			return nil
 		}
 		if at < 0 && !strings.HasPrefix(a, "-") {
 			if _, err := book.FormatOf(a); err == nil && strings.Contains(a, ".") {
@@ -73,7 +75,7 @@ func runHeld(args []string, stdin []byte) func(out string, code int) error {
 	if at < 1 {
 		return nil
 	}
-	switch args[0] {
+	switch args[slices.IndexFunc(args, func(a string) bool { return !strings.HasPrefix(a, "-") })] {
 	case "undo", "skill", "completion", "help":
 		return nil
 	case "diff":
@@ -115,7 +117,7 @@ func runHeld(args []string, stdin []byte) func(out string, code int) error {
 	}
 	return func(out string, code int) error {
 		if err != nil {
-			if code == 0 {
+			if code == 0 && !strings.Contains(out, "\nUsage:\n") { // or the help was asked for
 				return fmt.Errorf("held, it is refused: %w", err)
 			}
 			return nil
@@ -129,7 +131,11 @@ func runHeld(args []string, stdin []byte) func(out string, code int) error {
 		if volatile(c.After) {
 			return nil // RAND gives each another number
 		}
-		if got, want := plain(said, file), plain(out, file); got != want {
+		if slices.Contains(args, "--json") {
+			if err := sameJSON(c.Said[0].Text, out, file); err != nil {
+				return err
+			}
+		} else if got, want := plain(said, file), plain(out, file); got != want {
 			return fmt.Errorf("it says\n%s\nand the command line\n%s", got, want)
 		}
 		for name, made := range c.Said[0].Files {
@@ -185,6 +191,34 @@ func sameCells(a, b *sheets.Workbook) error {
 				return fmt.Errorf("%v is %+v, held %+v", p, c, d)
 			}
 		}
+	}
+	return nil
+}
+
+// sameJSON compares what is said as JSON. The command line's carries the change
+// report and what to do next, which a held workbook gives apart.
+func sameJSON(held, out, file string) error {
+	read := func(s string) (any, error) {
+		s = strings.ReplaceAll(s, file, filepath.Base(file))
+		var v any
+		d := json.NewDecoder(strings.NewReader(s))
+		if err := d.Decode(&v); err != nil {
+			return nil, fmt.Errorf("%w: %s", err, s)
+		}
+		if m, ok := v.(map[string]any); ok {
+			for _, k := range []string{"change", "next", "finish"} {
+				delete(m, k)
+			}
+		}
+		return v, nil
+	}
+	got, err := read(held)
+	want, err2 := read(out)
+	if err := cmp.Or(err, err2); err != nil {
+		return err
+	}
+	if !reflect.DeepEqual(got, want) {
+		return fmt.Errorf("it says\n%s\nand the command line\n%s", held, out)
 	}
 	return nil
 }
