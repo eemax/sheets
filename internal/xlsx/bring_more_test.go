@@ -161,8 +161,10 @@ func TestBringDaysInRules(t *testing.T) {
 				valid(f, "A1:A5", "custom", "A1>Cut")
 			},
 			"a scale over days and amounts": func(f *excelize.File) { format(f, "A1:B5", scale(num)) },
-			"a rule by a formula":           func(f *excelize.File) { format(f, "A1:A5", excelize.ConditionalFormatOptions{Type: "formula", Criteria: "$A1>" + num}) },
-			"a scale over nothing yet":      func(f *excelize.File) { format(f, "H1:H5", scale(num)) },
+			"a rule by a formula": func(f *excelize.File) {
+				format(f, "A1:A5", excelize.ConditionalFormatOptions{Type: "formula", Criteria: "$A1>" + num})
+			},
+			"a scale over nothing yet": func(f *excelize.File) { format(f, "H1:H5", scale(num)) },
 		} {
 			if _, _, _, err := brought(t, into, Other{Name: "s.xlsx", Data: book(more)}, "Src", "Copy"); err == nil || !strings.Contains(err.Error(), "may have a day written as a number") {
 				t.Errorf("%s: %v", what, err)
