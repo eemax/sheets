@@ -1,9 +1,17 @@
 package cli
 
 import (
+	"archive/zip"
+	"bytes"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/eemax/sheets/internal/grid"
+	"github.com/eemax/sheets/internal/xlsx"
+	"github.com/eemax/sheets/internal/xlsxtest"
 )
 
 func TestParseScript(t *testing.T) {
@@ -107,6 +115,82 @@ func TestNumberedGroups(t *testing.T) {
 	} {
 		if got := numberedGroups(in); got != want {
 			t.Errorf("numberedGroups(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// The lines of a batch leave the file on disk they leave one by one, and what
+// one of them says of the file in between is said of a whole one.
+func TestDoOnDisk(t *testing.T) {
+	book, err := os.ReadFile("../xlsx/testdata/tables.xlsx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wb, err := xlsx.ReadBytes(book)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := grid.QuoteSheet(wb.Sheets[0].Name)
+	lines := [][]string{{"cols", "insert", s + "!B"}, {"set", s + "!B9", "=1+1", s + "!B10", "x"}, {"info"}, {"style", s + "!A9:B10", "bold"}, {"info"}, {"rows", "insert", s + "!9"}}
+	dir := t.TempDir()
+	alone, batch := filepath.Join(dir, "a", "book.xlsx"), filepath.Join(dir, "b", "book.xlsx")
+	for _, f := range []string{alone, batch} {
+		if err := os.MkdirAll(filepath.Dir(f), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(f, book, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	args := []string{"do", batch}
+	var said []string
+	for _, l := range lines {
+		cmd := []string{l[0]}
+		rest := l[1:]
+		if l[0] == "cols" || l[0] == "rows" {
+			cmd, rest = l[:2], l[2:]
+		}
+		out, code := runCLI("", append(append(append([]string{}, cmd...), alone), rest...)...)
+		if code != 0 {
+			t.Fatalf("%v: %s", l, out)
+		}
+		if l[0] == "info" {
+			before, _, _ := strings.Cut(out, "next: ") // a hint, which a batch leaves out
+			said = append(said, before)
+		}
+		words := make([]string, len(l))
+		for i, w := range l {
+			words[i] = shellQuote(w)
+		}
+		args = append(args, strings.Join(words, " "))
+	}
+	out, code := runCLI("", args...)
+	if code != 0 {
+		t.Fatal(out)
+	}
+	for _, info := range said {
+		if !strings.Contains(out, info) {
+			t.Errorf("in the batch, info does not say\n%s\nbut\n%s", info, out)
+		}
+	}
+	a, err := os.ReadFile(alone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(batch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := xlsxtest.SameParts(b, a); err != nil {
+		t.Error(err)
+	}
+	zr, err := zip.NewReader(bytes.NewReader(b), int64(len(b)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range zr.File {
+		if f.Method != zip.Deflate || f.Comment != "" {
+			t.Errorf("%s is not as a file on disk has it", f.Name)
 		}
 	}
 }
