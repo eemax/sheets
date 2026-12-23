@@ -10,7 +10,7 @@ import (
 )
 
 // Where a cell typed or appended below a plain range departs, on purpose,
-// from what Excel does as a person types there (docs/roadmap.md, WP-19).
+// from what Excel does as a person types there (docs/excel-findings.md, "Typed below a plain range").
 // The change report names each: none is silent.
 
 // An Apart is one such cell.

@@ -7,12 +7,9 @@ and CSV files without Excel. Module `github.com/eemax/sheets`.
 
 - **[docs/vision.md](docs/vision.md):** where this is going and why. Every
   change should serve it.
-- **[docs/roadmap.md](docs/roadmap.md):** the plan, as work packages, and
-  how to run evals.
-- **[docs/orchestration.md](docs/orchestration.md):** how work is done
-  here. An orchestrator session hands out packages, workers build in their
-  own worktrees, independent auditors check, and only the orchestrator
-  merges into `main` and pushes. A worker or auditor follows its brief.
+- **[docs/roadmap.md](docs/roadmap.md):** where it stands, what comes next, and how to
+  run the evals and the corpus.
+- **[docs/deferred.md](docs/deferred.md):** what we chose not to do yet, and the small gaps.
 
 ## Principles (from the vision)
 
@@ -106,9 +103,9 @@ and CSV files without Excel. Module `github.com/eemax/sheets`.
 
 ## Settled decisions (not to be reopened unasked)
 
-- **No patched or forked excelize** (Max, 2026-10-23).
-- **Prebuilt binaries are deferred** (Max, 2026-10-24).
-- **Better-looking charts are parked** (Max, 2026-10-23).
+- **No patched or forked excelize** (2026-10-23).
+- **Prebuilt binaries are deferred** (2026-10-24).
+- **Better-looking charts are parked** (2026-10-23).
 - **Scripting is JavaScript inside sheets** (goja, with esbuild for
   TypeScript, and the Office Scripts API). A Python client would sit on
   the same command set.
@@ -122,12 +119,11 @@ and CSV files without Excel. Module `github.com/eemax/sheets`.
 
   On sheets people made, `fmt` replaces their look with this style rather
   than tidying it.
-- **The Excel oracle uses a Microsoft 365 tenant of Max's own** (Max,
-  2026-11-03), Business Standard since 2026-12: Graph's workbook API, and
-  desktop Excel. Not a personal plan, which the API doesn't support, nor
-  his New Wave Group work account.
+- **The Excel oracle uses a Microsoft 365 business tenant kept for it** (Graph's workbook
+  API needs one, a personal plan won't do) and desktop Excel, for a month at a time. Never a
+  client's or an employer's account, and never their files.
 - **Desktop Excel is the specification** where it and Excel for the web
-  differ (Max, 2026-12-22).
+  differ (2026-12-22).
 - **Breaking changes are fine.** sheets has no external users to keep
   compatible with yet.
 - **Anthropic's xlsx skill is Apache 2.0** since 2026-11-06
@@ -136,7 +132,7 @@ and CSV files without Excel. Module `github.com/eemax/sheets`.
 
 ## Git
 
-- Work on `main`, unless you are a worker in your own worktree branch.
+- Work on `main`, or in a worktree of your own.
 - Commit by path: `git commit -m "…" -- <files>`. Never use `git add -A`
   or a bare `git commit`: another session may share this checkout.
 - Never force-push.

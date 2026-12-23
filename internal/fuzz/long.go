@@ -20,7 +20,7 @@ import (
 // sequence's seed alone, as one of the default mode does.
 
 // RoundSequences is how many sequences of a long run start from one pool
-// (about 2,600 edits, a minute on Max's MacBook), and PoolFiles how many
+// (about 2,600 edits, a minute on a MacBook), and PoolFiles how many
 // workbooks a pool holds (half openpyxl, half XlsxWriter).
 const (
 	RoundSequences = 400

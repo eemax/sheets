@@ -155,7 +155,7 @@ within 1 part in 10^12 ("close", counted apart); everything else exactly.
   call, with no dialog to click. The way out, in the run that did it: hold the
   desktop's lock, see with `lsof -p <pid>` that only your own files are open in
   that Excel, stop it by its pid with TERM (never by name), and start it again
-  with `open -g -a "Microsoft Excel"`. If anything else is open in it, ask Max.
+  with `open -g -a "Microsoft Excel"`. If anything else is open in it, ask its owner.
   To learn whether a file opens, open it: no PDF, no save.
 - **`=SUM((1,2))` in a file hangs it too,** as it opens. Typed, it is refused.
 - **Two hangs came with a long run of questions** (2026-12-22, one with no known
@@ -177,7 +177,7 @@ within 1 part in 10^12 ("close", counted apart); everything else exactly.
 - **`group` and `show levels`** go to `outline object of` a sheet, and
   `show levels … row levels 1` folds the outermost groups alone.
 - **AppleScript cuts through the clipboard** (`cut`, then `paste`), which is
-  Max's: `copy range … destination …` does not. What a move does is not
+  the person's: `copy range … destination …` does not. What a move does is not
   recorded for that reason.
 - **An error is not always one a file may store,** nor every formula one it may
   hold: `scripts/oracle/excel/refusals.go` lists what was asked. Found another?

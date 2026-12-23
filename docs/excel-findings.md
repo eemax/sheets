@@ -27,7 +27,7 @@ corpus is what people write: there sheets is wrong in no workbook of 400.
 - **Sources.** Desktop: Excel for Mac 16.118 (build 1214), macOS language
   en-US, region Sweden, with `.` and `,` as separators and `$`. Web: Excel for
   the web 16.0.20813.42305, en-US, through Microsoft Graph. **Desktop is the
-  specification where the two differ** (Max, 2026-12-22); this one is a Mac's,
+  specification where the two differ** (2026-12-22); this one is a Mac's,
   and no Windows Excel was asked.
 - **Same** means: errors as errors, text to the letter, every cell of a spill,
   numbers at the 15 digits Excel shows. Numbers within 1 part in 10^12 count as
@@ -227,7 +227,7 @@ result, so it is what a fix should give.
   person's hands. Two caveats: its `replace` goes through the old formula
   language unless told `using formula2`, which these use; and it does not
   trigger what typing does to the format of a new row.
-- **What typing does below a plain range** was therefore measured by hand: Max
+- **What typing does below a plain range** was therefore measured by hand: a person
   typed in desktop Excel on 2026-12-22 (sections (c) and "The rest of it" of
   `~/sheets-evals/excel/desktop-edits/README.md`; no test holds it).
   - **The look:** a typed text or number takes the column's number format, font
@@ -296,6 +296,35 @@ built on 80 edits asked of desktop Excel first (`excel-edits/cases/table-*`,
   folded group too, which then counts as folded no longer.
 - **A folded group** changes totals: SUBTOTAL 101 to 111, which every table's
   total row uses, leaves its rows out (part 3).
+
+### Typed below a plain range
+
+**Typing below a plain range** ("Extend data range formats and
+formulas") no program can trigger, so it was typed by hand in desktop
+Excel 16.118 on 2026-12-22 (`~/sheets-evals/excel/desktop-edits/`, README part c):
+
+| Rows above with the look | A value typed takes |
+|---|---|
+| 2 | nothing |
+| the last 3, or 4 of the last 5 | number format, font and fill; no borders |
+| all 5, all 8 | the same, with the left and right borders; never top or bottom |
+| 3 of the last 5, alternating | nothing |
+| all, but a formula typed | the number format of the cell it reads |
+
+The workbooks are fixtures (`testdata/edits/desktop`,
+`TestTypedAsDesktopExcel`). Not measured, so given the quieter outcome:
+four rows in a row (no borders). sheets departs on purpose in these, and
+the report names each (`unlike Excel: ...`, in `--json` `unlike_excel`):
+
+- a row added with `--append` is of the table: fewer than three rows do,
+  and it takes all their borders, so that the table stays whole;
+- `set` and `write` leave a plain range's formula column empty, which
+  Excel fills down with five rows: a command writes what it was given
+  (`--append` fills it, and says so);
+- rows whose looks differ but not their number format (banded by hand)
+  give that format: a plain 0.5 among percentages misleads;
+- a formula typed takes its column's number format, not that of the cell
+  it reads, and under formulas their whole look, as a row filled down has.
 
 ### Typed over a format
 
