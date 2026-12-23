@@ -1,0 +1,138 @@
+# What desktop Excel does with the edit of this name in cases/, recorded by
+# scripts/oracle.sh record-edits. Never edit this file by hand (docs/excel-oracle.md):
+# the sum is of everything below it.
+sum	d341489b01c2c28d635b6a3345947c4db330c7eea1d684f3cf31119246cbb88b
+desktop	desktop Excel for Mac; 16.118 (build 1214); macOS en_US@rg=sezzzz, separators .,, currency $; 2026-12-24
+asked	c6b73134ad20fda2
+after
+sheet numbers
+A2	1
+B2	1
+C2	5
+D2	1
+E2	10
+F2	0.1
+G2	1
+H2	1.5
+I2	46053
+J2	46053
+K2	46053
+L2	46023
+M2	46023
+N2	46027
+O2	45351
+P2	46052
+Q2	46037
+R2	46081
+S2	46053
+T2	46096
+U2	46023.375
+V2	46023.375
+W2	0.375
+X2	0.375
+Y2	0.958333333333333
+Z2	46024
+AA2	46023
+AB2	46053
+B3	2
+C3	10
+D3	3
+E3	8
+F3	0.2
+G3	1
+J3	46081
+K3	46112
+L3	46054
+M3	46388
+N3	46034
+O3	45716
+P3	46081
+Q3	46068
+R3	46109
+S3	46053
+T3	46068
+U3	46054.375
+V3	46023.3958333333
+W3	1.375
+X3	0.395833333333333
+Z3	46027
+AA3	46113
+D4	4
+O4	45744
+Q4	46096
+R4	46140
+U4	46082.375
+W4	2.375
+O5	45775
+R5	46170
+U5	46113.375
+W5	3.375
+O6	45805
+R6	46201
+U6	46143.375
+W6	4.375
+O7	45836
+R7	46231
+U7	46174.375
+W7	5.375
+O8	45866
+R8	46262
+U8	46204.375
+W8	6.375
+on numbers: I2 shows as yyyy\-mm\-dd
+on numbers: J2 shows as yyyy\-mm\-dd
+on numbers: K2 shows as yyyy\-mm\-dd
+on numbers: L2 shows as yyyy\-mm\-dd
+on numbers: M2 shows as yyyy\-mm\-dd
+on numbers: N2 shows as yyyy\-mm\-dd
+on numbers: O2 shows as yyyy\-mm\-dd
+on numbers: P2 shows as yyyy\-mm\-dd
+on numbers: Q2 shows as yyyy\-mm\-dd
+on numbers: R2 shows as yyyy\-mm\-dd
+on numbers: S2 shows as yyyy\-mm\-dd
+on numbers: T2 shows as yyyy\-mm\-dd
+on numbers: U2 shows as yyyy\-mm\-dd\ hh:mm
+on numbers: V2 shows as yyyy\-mm\-dd\ hh:mm
+on numbers: W2 shows as hh:mm
+on numbers: X2 shows as hh:mm
+on numbers: Y2 shows as hh:mm
+on numbers: Z2 shows as yyyy\-mm\-dd
+on numbers: AA2 shows as yyyy\-mm\-dd
+on numbers: J3 shows as yyyy\-mm\-dd
+on numbers: K3 shows as yyyy\-mm\-dd
+on numbers: L3 shows as yyyy\-mm\-dd
+on numbers: M3 shows as yyyy\-mm\-dd
+on numbers: N3 shows as yyyy\-mm\-dd
+on numbers: O3 shows as yyyy\-mm\-dd
+on numbers: P3 shows as yyyy\-mm\-dd
+on numbers: Q3 shows as yyyy\-mm\-dd
+on numbers: R3 shows as yyyy\-mm\-dd
+on numbers: S3 shows as yyyy\-mm\-dd
+on numbers: T3 shows as yyyy\-mm\-dd
+on numbers: U3 shows as yyyy\-mm\-dd\ hh:mm
+on numbers: V3 shows as yyyy\-mm\-dd\ hh:mm
+on numbers: W3 shows as hh:mm
+on numbers: X3 shows as hh:mm
+on numbers: Z3 shows as yyyy\-mm\-dd
+on numbers: AA3 shows as yyyy\-mm\-dd
+on numbers: O4 shows as yyyy\-mm\-dd
+on numbers: Q4 shows as yyyy\-mm\-dd
+on numbers: R4 shows as yyyy\-mm\-dd
+on numbers: U4 shows as yyyy\-mm\-dd\ hh:mm
+on numbers: W4 shows as hh:mm
+on numbers: O5 shows as yyyy\-mm\-dd
+on numbers: R5 shows as yyyy\-mm\-dd
+on numbers: U5 shows as yyyy\-mm\-dd\ hh:mm
+on numbers: W5 shows as hh:mm
+on numbers: O6 shows as yyyy\-mm\-dd
+on numbers: R6 shows as yyyy\-mm\-dd
+on numbers: U6 shows as yyyy\-mm\-dd\ hh:mm
+on numbers: W6 shows as hh:mm
+on numbers: O7 shows as yyyy\-mm\-dd
+on numbers: R7 shows as yyyy\-mm\-dd
+on numbers: U7 shows as yyyy\-mm\-dd\ hh:mm
+on numbers: W7 shows as hh:mm
+on numbers: O8 shows as yyyy\-mm\-dd
+on numbers: R8 shows as yyyy\-mm\-dd
+on numbers: U8 shows as yyyy\-mm\-dd\ hh:mm
+on numbers: W8 shows as hh:mm

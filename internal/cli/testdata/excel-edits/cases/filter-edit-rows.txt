@@ -1,0 +1,19 @@
+# Whole rows put in and deleted under a filter in use.
+book: internal/cli/testdata/excel-edits/books/orders.xlsx
+show: filters
+excel: autofilter range range "A1:D9" of worksheet "P01" of wb field 2 criteria1 "=Open"
+excel: insert into range (entire row of range "3:3" of worksheet "P01" of wb) shift shift down
+excel: autofilter range range "A1:D9" of worksheet "P02" of wb field 2 criteria1 "=Open"
+excel: delete range (entire row of range "3:3" of worksheet "P02" of wb) shift shift up
+excel: autofilter range range "A1:D9" of worksheet "P03" of wb field 2 criteria1 "=Open"
+excel: delete range (entire row of range "5:5" of worksheet "P03" of wb) shift shift up
+excel: autofilter range range "A1:D9" of worksheet "P04" of wb field 2 criteria1 "=Open"
+excel: delete range (entire row of range "4:6" of worksheet "P04" of wb) shift shift up
+excel: autofilter range range "A1:D9" of worksheet "P05" of wb field 2 criteria1 "=Open"
+excel: insert into range (entire row of range "10:10" of worksheet "P05" of wb) shift shift down
+excel: autofilter range range "A1:D9" of worksheet "P06" of wb field 2 criteria1 "=Open"
+excel: delete range (entire row of range "9:10" of worksheet "P06" of wb) shift shift up
+excel: autofilter range range "A1:D9" of worksheet "P07" of wb field 2 criteria1 "=Open"
+excel: insert into range (entire row of range "2:2" of worksheet "P07" of wb) shift shift down
+excel: autofilter range range "A1:D9" of worksheet "P08" of wb field 2 criteria1 "=Open"
+excel: insert into range (entire row of range "9:9" of worksheet "P08" of wb) shift shift down

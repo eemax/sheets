@@ -1,0 +1,619 @@
+# What desktop Excel does with the edit of this name in cases/, recorded by
+# scripts/oracle.sh record-edits. Never edit this file by hand (docs/excel-oracle.md):
+# the sum is of everything below it.
+sum	ac8f4fa8100534f70aea6526ec6b63bffd5edec769c9081261e980930a78aa19
+desktop	desktop Excel for Mac; 16.118 (build 1214); macOS en_US@rg=sezzzz, separators .,, currency $; 2026-12-24
+asked	cb7bef8c7b4b82e7
+after
+sheet numbers
+A2	1
+B2	1
+C2	5
+D2	1
+E2	10
+F2	0.1
+G2	1
+H2	1.5
+I2	46053
+J2	46053
+K2	46053
+L2	46023
+M2	46023
+N2	46027
+O2	45351
+P2	46052
+Q2	46037
+R2	46081
+S2	46053
+T2	46096
+U2	46023.375
+V2	46023.375
+W2	0.375
+X2	0.375
+Y2	0.958333333333333
+Z2	46024
+AA2	46023
+AB2	46053
+A3	1
+B3	2
+C3	10
+D3	3
+E3	8
+F3	0.2
+G3	1
+H3	1.5
+I3	46054
+J3	46081
+K3	46112
+L3	46054
+M3	46388
+N3	46034
+O3	45716
+P3	46081
+Q3	46068
+R3	46112
+S3	46053
+T3	46068
+U3	46024.375
+V3	46023.3958333333
+W3	0.416666666666667
+X3	0.395833333333333
+Y3	1
+Z3	46027
+AA3	46113
+AB3	46053
+A4	1
+B4	3
+C4	15
+D4	4
+E4	6
+F4	0.3
+G4	1
+H4	1.5
+I4	46055
+J4	46112
+K4	46173
+L4	46082
+M4	46753
+N4	46041
+O4	46081
+P4	46110
+Q4	46096
+R4	46142
+S4	46053
+T4	46037
+U4	46025.375
+V4	46023.4166666667
+W4	0.458333333333333
+X4	0.416666666666667
+Y4	1.04166666666667
+Z4	46030
+AA4	46204
+AB4	46053
+A5	1
+B5	4
+C5	20
+D5	5.66666666666667
+E5	4
+F5	0.4
+G5	1
+H5	1.5
+I5	46056
+J5	46142
+K5	46234
+L5	46113
+M5	47119
+N5	46048
+O5	46446
+P5	46139
+Q5	46127
+R5	46173
+S5	46053
+T5	46006
+U5	46026.375
+V5	46023.4375
+W5	0.5
+X5	0.4375
+Y5	1.08333333333333
+Z5	46033
+AA5	46296
+AB5	46053
+A6	1
+B6	5
+C6	25
+D6	7.16666666666667
+E6	2
+F6	0.5
+G6	1
+H6	1.5
+I6	46057
+J6	46173
+K6	46295
+L6	46143
+M6	47484
+N6	46055
+O6	46812
+P6	46168
+Q6	46157
+R6	46203
+S6	46053
+T6	45976
+U6	46027.375
+V6	46023.4583333333
+W6	0.541666666666667
+X6	0.458333333333333
+Y6	1.125
+Z6	46036
+AA6	46388
+AB6	46053
+A7	1
+B7	6
+C7	30
+D7	8.66666666666667
+E7	0
+F7	0.6
+G7	1
+H7	1.5
+I7	46058
+J7	46203
+K7	46356
+L7	46174
+M7	47849
+N7	46062
+O7	47177
+P7	46197
+Q7	46188
+R7	46234
+S7	46053
+T7	45945
+U7	46028.375
+V7	46023.4791666667
+W7	0.583333333333333
+X7	0.479166666666667
+Y7	1.16666666666667
+Z7	46039
+AA7	46478
+AB7	46053
+A8	1
+B8	7
+C8	35
+D8	10.1666666666667
+E8	-2
+F8	0.7
+G8	1
+H8	1.5
+I8	46059
+J8	46234
+K8	46418
+L8	46204
+M8	48214
+N8	46069
+O8	47542
+P8	46226
+Q8	46218
+R8	46265
+S8	46053
+T8	45915
+U8	46029.375
+V8	46023.5
+W8	0.625
+X8	0.5
+Y8	1.20833333333333
+Z8	46042
+AA8	46569
+AB8	46053
+A9	1
+B9	8
+C9	40
+D9	11.6666666666667
+E9	-4
+F9	0.8
+G9	1
+H9	1.5
+I9	46060
+J9	46265
+K9	46477
+L9	46235
+M9	48580
+N9	46076
+O9	47907
+P9	46255
+Q9	46249
+R9	46295
+S9	46053
+T9	45884
+U9	46030.375
+V9	46023.5208333333
+W9	0.666666666666667
+X9	0.520833333333333
+Y9	1.25
+Z9	46045
+AA9	46661
+AB9	46053
+A10	1
+B10	9
+C10	45
+D10	13.1666666666667
+E10	-6
+F10	0.9
+G10	1
+H10	1.5
+I10	46061
+J10	46295
+K10	46538
+L10	46266
+M10	48945
+N10	46083
+O10	48273
+P10	46284
+Q10	46280
+R10	46326
+S10	46053
+T10	45853
+U10	46031.375
+V10	46023.5416666667
+W10	0.708333333333333
+X10	0.541666666666667
+Y10	1.29166666666667
+Z10	46048
+AA10	46753
+AB10	46053
+A11	1
+B11	10
+C11	50
+D11	14.6666666666667
+E11	-8
+F11	1
+G11	1
+H11	1.5
+I11	46062
+J11	46326
+K11	46599
+L11	46296
+M11	49310
+N11	46090
+O11	48638
+P11	46313
+Q11	46310
+R11	46356
+S11	46053
+T11	45823
+U11	46032.375
+V11	46023.5625
+W11	0.75
+X11	0.5625
+Y11	1.33333333333333
+Z11	46051
+AA11	46844
+AB11	46053
+A12	1
+B12	11
+C12	55
+D12	16.1666666666667
+E12	-10
+F12	1.1
+G12	1
+H12	1.5
+I12	46063
+J12	46356
+K12	46660
+L12	46327
+M12	49675
+N12	46097
+O12	49003
+P12	46342
+Q12	46341
+R12	46387
+S12	46053
+T12	45792
+U12	46033.375
+V12	46023.5833333333
+W12	0.791666666666667
+X12	0.583333333333333
+Y12	1.375
+Z12	46054
+AA12	46935
+AB12	46053
+A13	1
+B13	12
+C13	60
+D13	17.6666666666667
+E13	-12
+F13	1.2
+G13	1
+H13	1.5
+I13	46064
+J13	46387
+K13	46721
+L13	46357
+M13	50041
+N13	46104
+O13	49368
+P13	46371
+Q13	46371
+R13	46418
+S13	46053
+T13	45762
+U13	46034.375
+V13	46023.6041666667
+W13	0.833333333333333
+X13	0.604166666666666
+Y13	1.41666666666667
+Z13	46057
+AA13	47027
+AB13	46053
+A14	1
+B14	13
+C14	65
+D14	19.1666666666667
+E14	-14
+F14	1.3
+G14	1
+H14	1.5
+I14	46065
+J14	46418
+K14	46783
+L14	46388
+M14	50406
+N14	46111
+O14	49734
+P14	46400
+Q14	46402
+R14	46446
+S14	46053
+T14	45731
+U14	46035.375
+V14	46023.625
+W14	0.875
+X14	0.625
+Y14	1.45833333333333
+Z14	46060
+AA14	47119
+AB14	46053
+on numbers: I2 shows as yyyy\-mm\-dd
+on numbers: J2 shows as yyyy\-mm\-dd
+on numbers: K2 shows as yyyy\-mm\-dd
+on numbers: L2 shows as yyyy\-mm\-dd
+on numbers: M2 shows as yyyy\-mm\-dd
+on numbers: N2 shows as yyyy\-mm\-dd
+on numbers: O2 shows as yyyy\-mm\-dd
+on numbers: P2 shows as yyyy\-mm\-dd
+on numbers: Q2 shows as yyyy\-mm\-dd
+on numbers: R2 shows as yyyy\-mm\-dd
+on numbers: S2 shows as yyyy\-mm\-dd
+on numbers: T2 shows as yyyy\-mm\-dd
+on numbers: U2 shows as yyyy\-mm\-dd\ hh:mm
+on numbers: V2 shows as yyyy\-mm\-dd\ hh:mm
+on numbers: W2 shows as hh:mm
+on numbers: X2 shows as hh:mm
+on numbers: Y2 shows as hh:mm
+on numbers: Z2 shows as yyyy\-mm\-dd
+on numbers: AA2 shows as yyyy\-mm\-dd
+on numbers: I3 shows as yyyy\-mm\-dd
+on numbers: J3 shows as yyyy\-mm\-dd
+on numbers: K3 shows as yyyy\-mm\-dd
+on numbers: L3 shows as yyyy\-mm\-dd
+on numbers: M3 shows as yyyy\-mm\-dd
+on numbers: N3 shows as yyyy\-mm\-dd
+on numbers: O3 shows as yyyy\-mm\-dd
+on numbers: P3 shows as yyyy\-mm\-dd
+on numbers: Q3 shows as yyyy\-mm\-dd
+on numbers: R3 shows as yyyy\-mm\-dd
+on numbers: S3 shows as yyyy\-mm\-dd
+on numbers: T3 shows as yyyy\-mm\-dd
+on numbers: U3 shows as yyyy\-mm\-dd\ hh:mm
+on numbers: V3 shows as yyyy\-mm\-dd\ hh:mm
+on numbers: W3 shows as hh:mm
+on numbers: X3 shows as hh:mm
+on numbers: Y3 shows as hh:mm
+on numbers: Z3 shows as yyyy\-mm\-dd
+on numbers: AA3 shows as yyyy\-mm\-dd
+on numbers: I4 shows as yyyy\-mm\-dd
+on numbers: J4 shows as yyyy\-mm\-dd
+on numbers: K4 shows as yyyy\-mm\-dd
+on numbers: L4 shows as yyyy\-mm\-dd
+on numbers: M4 shows as yyyy\-mm\-dd
+on numbers: N4 shows as yyyy\-mm\-dd
+on numbers: O4 shows as yyyy\-mm\-dd
+on numbers: P4 shows as yyyy\-mm\-dd
+on numbers: Q4 shows as yyyy\-mm\-dd
+on numbers: R4 shows as yyyy\-mm\-dd
+on numbers: S4 shows as yyyy\-mm\-dd
+on numbers: T4 shows as yyyy\-mm\-dd
+on numbers: U4 shows as yyyy\-mm\-dd\ hh:mm
+on numbers: V4 shows as yyyy\-mm\-dd\ hh:mm
+on numbers: W4 shows as hh:mm
+on numbers: X4 shows as hh:mm
+on numbers: Y4 shows as hh:mm
+on numbers: Z4 shows as yyyy\-mm\-dd
+on numbers: AA4 shows as yyyy\-mm\-dd
+on numbers: I5 shows as yyyy\-mm\-dd
+on numbers: J5 shows as yyyy\-mm\-dd
+on numbers: K5 shows as yyyy\-mm\-dd
+on numbers: L5 shows as yyyy\-mm\-dd
+on numbers: M5 shows as yyyy\-mm\-dd
+on numbers: N5 shows as yyyy\-mm\-dd
+on numbers: O5 shows as yyyy\-mm\-dd
+on numbers: P5 shows as yyyy\-mm\-dd
+on numbers: Q5 shows as yyyy\-mm\-dd
+on numbers: R5 shows as yyyy\-mm\-dd
+on numbers: S5 shows as yyyy\-mm\-dd
+on numbers: T5 shows as yyyy\-mm\-dd
+on numbers: U5 shows as yyyy\-mm\-dd\ hh:mm
+on numbers: V5 shows as yyyy\-mm\-dd\ hh:mm
+on numbers: W5 shows as hh:mm
+on numbers: X5 shows as hh:mm
+on numbers: Y5 shows as hh:mm
+on numbers: Z5 shows as yyyy\-mm\-dd
+on numbers: AA5 shows as yyyy\-mm\-dd
+on numbers: I6 shows as yyyy\-mm\-dd
+on numbers: J6 shows as yyyy\-mm\-dd
+on numbers: K6 shows as yyyy\-mm\-dd
+on numbers: L6 shows as yyyy\-mm\-dd
+on numbers: M6 shows as yyyy\-mm\-dd
+on numbers: N6 shows as yyyy\-mm\-dd
+on numbers: O6 shows as yyyy\-mm\-dd
+on numbers: P6 shows as yyyy\-mm\-dd
+on numbers: Q6 shows as yyyy\-mm\-dd
+on numbers: R6 shows as yyyy\-mm\-dd
+on numbers: S6 shows as yyyy\-mm\-dd
+on numbers: T6 shows as yyyy\-mm\-dd
+on numbers: U6 shows as yyyy\-mm\-dd\ hh:mm
+on numbers: V6 shows as yyyy\-mm\-dd\ hh:mm
+on numbers: W6 shows as hh:mm
+on numbers: X6 shows as hh:mm
+on numbers: Y6 shows as hh:mm
+on numbers: Z6 shows as yyyy\-mm\-dd
+on numbers: AA6 shows as yyyy\-mm\-dd
+on numbers: I7 shows as yyyy\-mm\-dd
+on numbers: J7 shows as yyyy\-mm\-dd
+on numbers: K7 shows as yyyy\-mm\-dd
+on numbers: L7 shows as yyyy\-mm\-dd
+on numbers: M7 shows as yyyy\-mm\-dd
+on numbers: N7 shows as yyyy\-mm\-dd
+on numbers: O7 shows as yyyy\-mm\-dd
+on numbers: P7 shows as yyyy\-mm\-dd
+on numbers: Q7 shows as yyyy\-mm\-dd
+on numbers: R7 shows as yyyy\-mm\-dd
+on numbers: S7 shows as yyyy\-mm\-dd
+on numbers: T7 shows as yyyy\-mm\-dd
+on numbers: U7 shows as yyyy\-mm\-dd\ hh:mm
+on numbers: V7 shows as yyyy\-mm\-dd\ hh:mm
+on numbers: W7 shows as hh:mm
+on numbers: X7 shows as hh:mm
+on numbers: Y7 shows as hh:mm
+on numbers: Z7 shows as yyyy\-mm\-dd
+on numbers: AA7 shows as yyyy\-mm\-dd
+on numbers: I8 shows as yyyy\-mm\-dd
+on numbers: J8 shows as yyyy\-mm\-dd
+on numbers: K8 shows as yyyy\-mm\-dd
+on numbers: L8 shows as yyyy\-mm\-dd
+on numbers: M8 shows as yyyy\-mm\-dd
+on numbers: N8 shows as yyyy\-mm\-dd
+on numbers: O8 shows as yyyy\-mm\-dd
+on numbers: P8 shows as yyyy\-mm\-dd
+on numbers: Q8 shows as yyyy\-mm\-dd
+on numbers: R8 shows as yyyy\-mm\-dd
+on numbers: S8 shows as yyyy\-mm\-dd
+on numbers: T8 shows as yyyy\-mm\-dd
+on numbers: U8 shows as yyyy\-mm\-dd\ hh:mm
+on numbers: V8 shows as yyyy\-mm\-dd\ hh:mm
+on numbers: W8 shows as hh:mm
+on numbers: X8 shows as hh:mm
+on numbers: Y8 shows as hh:mm
+on numbers: Z8 shows as yyyy\-mm\-dd
+on numbers: AA8 shows as yyyy\-mm\-dd
+on numbers: I9 shows as yyyy\-mm\-dd
+on numbers: J9 shows as yyyy\-mm\-dd
+on numbers: K9 shows as yyyy\-mm\-dd
+on numbers: L9 shows as yyyy\-mm\-dd
+on numbers: M9 shows as yyyy\-mm\-dd
+on numbers: N9 shows as yyyy\-mm\-dd
+on numbers: O9 shows as yyyy\-mm\-dd
+on numbers: P9 shows as yyyy\-mm\-dd
+on numbers: Q9 shows as yyyy\-mm\-dd
+on numbers: R9 shows as yyyy\-mm\-dd
+on numbers: S9 shows as yyyy\-mm\-dd
+on numbers: T9 shows as yyyy\-mm\-dd
+on numbers: U9 shows as yyyy\-mm\-dd\ hh:mm
+on numbers: V9 shows as yyyy\-mm\-dd\ hh:mm
+on numbers: W9 shows as hh:mm
+on numbers: X9 shows as hh:mm
+on numbers: Y9 shows as hh:mm
+on numbers: Z9 shows as yyyy\-mm\-dd
+on numbers: AA9 shows as yyyy\-mm\-dd
+on numbers: I10 shows as yyyy\-mm\-dd
+on numbers: J10 shows as yyyy\-mm\-dd
+on numbers: K10 shows as yyyy\-mm\-dd
+on numbers: L10 shows as yyyy\-mm\-dd
+on numbers: M10 shows as yyyy\-mm\-dd
+on numbers: N10 shows as yyyy\-mm\-dd
+on numbers: O10 shows as yyyy\-mm\-dd
+on numbers: P10 shows as yyyy\-mm\-dd
+on numbers: Q10 shows as yyyy\-mm\-dd
+on numbers: R10 shows as yyyy\-mm\-dd
+on numbers: S10 shows as yyyy\-mm\-dd
+on numbers: T10 shows as yyyy\-mm\-dd
+on numbers: U10 shows as yyyy\-mm\-dd\ hh:mm
+on numbers: V10 shows as yyyy\-mm\-dd\ hh:mm
+on numbers: W10 shows as hh:mm
+on numbers: X10 shows as hh:mm
+on numbers: Y10 shows as hh:mm
+on numbers: Z10 shows as yyyy\-mm\-dd
+on numbers: AA10 shows as yyyy\-mm\-dd
+on numbers: I11 shows as yyyy\-mm\-dd
+on numbers: J11 shows as yyyy\-mm\-dd
+on numbers: K11 shows as yyyy\-mm\-dd
+on numbers: L11 shows as yyyy\-mm\-dd
+on numbers: M11 shows as yyyy\-mm\-dd
+on numbers: N11 shows as yyyy\-mm\-dd
+on numbers: O11 shows as yyyy\-mm\-dd
+on numbers: P11 shows as yyyy\-mm\-dd
+on numbers: Q11 shows as yyyy\-mm\-dd
+on numbers: R11 shows as yyyy\-mm\-dd
+on numbers: S11 shows as yyyy\-mm\-dd
+on numbers: T11 shows as yyyy\-mm\-dd
+on numbers: U11 shows as yyyy\-mm\-dd\ hh:mm
+on numbers: V11 shows as yyyy\-mm\-dd\ hh:mm
+on numbers: W11 shows as hh:mm
+on numbers: X11 shows as hh:mm
+on numbers: Y11 shows as hh:mm
+on numbers: Z11 shows as yyyy\-mm\-dd
+on numbers: AA11 shows as yyyy\-mm\-dd
+on numbers: I12 shows as yyyy\-mm\-dd
+on numbers: J12 shows as yyyy\-mm\-dd
+on numbers: K12 shows as yyyy\-mm\-dd
+on numbers: L12 shows as yyyy\-mm\-dd
+on numbers: M12 shows as yyyy\-mm\-dd
+on numbers: N12 shows as yyyy\-mm\-dd
+on numbers: O12 shows as yyyy\-mm\-dd
+on numbers: P12 shows as yyyy\-mm\-dd
+on numbers: Q12 shows as yyyy\-mm\-dd
+on numbers: R12 shows as yyyy\-mm\-dd
+on numbers: S12 shows as yyyy\-mm\-dd
+on numbers: T12 shows as yyyy\-mm\-dd
+on numbers: U12 shows as yyyy\-mm\-dd\ hh:mm
+on numbers: V12 shows as yyyy\-mm\-dd\ hh:mm
+on numbers: W12 shows as hh:mm
+on numbers: X12 shows as hh:mm
+on numbers: Y12 shows as hh:mm
+on numbers: Z12 shows as yyyy\-mm\-dd
+on numbers: AA12 shows as yyyy\-mm\-dd
+on numbers: I13 shows as yyyy\-mm\-dd
+on numbers: J13 shows as yyyy\-mm\-dd
+on numbers: K13 shows as yyyy\-mm\-dd
+on numbers: L13 shows as yyyy\-mm\-dd
+on numbers: M13 shows as yyyy\-mm\-dd
+on numbers: N13 shows as yyyy\-mm\-dd
+on numbers: O13 shows as yyyy\-mm\-dd
+on numbers: P13 shows as yyyy\-mm\-dd
+on numbers: Q13 shows as yyyy\-mm\-dd
+on numbers: R13 shows as yyyy\-mm\-dd
+on numbers: S13 shows as yyyy\-mm\-dd
+on numbers: T13 shows as yyyy\-mm\-dd
+on numbers: U13 shows as yyyy\-mm\-dd\ hh:mm
+on numbers: V13 shows as yyyy\-mm\-dd\ hh:mm
+on numbers: W13 shows as hh:mm
+on numbers: X13 shows as hh:mm
+on numbers: Y13 shows as hh:mm
+on numbers: Z13 shows as yyyy\-mm\-dd
+on numbers: AA13 shows as yyyy\-mm\-dd
+on numbers: I14 shows as yyyy\-mm\-dd
+on numbers: J14 shows as yyyy\-mm\-dd
+on numbers: K14 shows as yyyy\-mm\-dd
+on numbers: L14 shows as yyyy\-mm\-dd
+on numbers: M14 shows as yyyy\-mm\-dd
+on numbers: N14 shows as yyyy\-mm\-dd
+on numbers: O14 shows as yyyy\-mm\-dd
+on numbers: P14 shows as yyyy\-mm\-dd
+on numbers: Q14 shows as yyyy\-mm\-dd
+on numbers: R14 shows as yyyy\-mm\-dd
+on numbers: S14 shows as yyyy\-mm\-dd
+on numbers: T14 shows as yyyy\-mm\-dd
+on numbers: U14 shows as yyyy\-mm\-dd\ hh:mm
+on numbers: V14 shows as yyyy\-mm\-dd\ hh:mm
+on numbers: W14 shows as hh:mm
+on numbers: X14 shows as hh:mm
+on numbers: Y14 shows as hh:mm
+on numbers: Z14 shows as yyyy\-mm\-dd
+on numbers: AA14 shows as yyyy\-mm\-dd

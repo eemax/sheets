@@ -1,0 +1,117 @@
+# What desktop Excel does with the edit of this name in cases/, recorded by
+# scripts/oracle.sh record-edits. Never edit this file by hand (docs/excel-oracle.md):
+# the sum is of everything below it.
+sum	2e22a0e5a05b58580425234b43c16503995e13e9e5a9904dda151ecb9503ef8e
+desktop	desktop Excel for Mac; 16.118 (build 1214); macOS en_US@rg=sezzzz, separators .,, currency $; 2026-12-24
+asked	c816c5d394f3929f
+after
+on S01: in filter mode
+on S01: autoFilter ref="A1:F21" (filterColumn colId="0" (customFilters (customFilter val="*app*")))
+on S01: filter name is 'S01'!$A$1:$F$21, hidden
+on S01: rows 5:6 hidden
+on S01: rows 8:12 hidden
+on S01: rows 16:20 hidden
+on S02: in filter mode
+on S02: autoFilter ref="A1:F21" (filterColumn colId="0" (customFilters (customFilter val="app*")))
+on S02: filter name is 'S02'!$A$1:$F$21, hidden
+on S02: rows 4:6 hidden
+on S02: rows 8:12 hidden
+on S02: rows 16:20 hidden
+on S03: in filter mode
+on S03: autoFilter ref="A1:F21" (filterColumn colId="0" (customFilters (customFilter val="*apple")))
+on S03: filter name is 'S03'!$A$1:$F$21, hidden
+on S03: rows 5:12 hidden
+on S03: rows 16:20 hidden
+on S04: in filter mode
+on S04: autoFilter ref="A1:F21" (filterColumn colId="0" (customFilters (customFilter operator="notEqual" val="*app*")))
+on S04: filter name is 'S04'!$A$1:$F$21, hidden
+on S04: rows 2:4 hidden
+on S04: rows 7:7 hidden
+on S04: rows 13:15 hidden
+on S04: rows 21:21 hidden
+on S05: in filter mode
+on S05: autoFilter ref="A1:F21" (filterColumn colId="0" (customFilters (customFilter operator="notEqual" val="app*")))
+on S05: filter name is 'S05'!$A$1:$F$21, hidden
+on S05: rows 2:3 hidden
+on S05: rows 7:7 hidden
+on S05: rows 13:15 hidden
+on S05: rows 21:21 hidden
+on S06: in filter mode
+on S06: autoFilter ref="A1:F21" (filterColumn colId="0" (customFilters (customFilter operator="notEqual" val="*apple")))
+on S06: filter name is 'S06'!$A$1:$F$21, hidden
+on S06: rows 2:4 hidden
+on S06: rows 13:15 hidden
+on S06: rows 21:21 hidden
+on S07: in filter mode
+on S07: autoFilter ref="A1:F21" (filterColumn colId="0" (customFilters (customFilter val="a?b")))
+on S07: filter name is 'S07'!$A$1:$F$21, hidden
+on S07: rows 2:7 hidden
+on S07: rows 10:16 hidden
+on S07: rows 18:21 hidden
+on S08: in filter mode
+on S08: autoFilter ref="A1:F21" (filterColumn colId="0" (filters (filter val="a*b")))
+on S08: filter name is 'S08'!$A$1:$F$21, hidden
+on S08: rows 2:7 hidden
+on S08: rows 9:21 hidden
+on S09: in filter mode
+on S09: autoFilter ref="A1:F21" (filterColumn colId="0" (filters (filter val="a?b")))
+on S09: filter name is 'S09'!$A$1:$F$21, hidden
+on S09: rows 2:8 hidden
+on S09: rows 10:21 hidden
+on S10: in filter mode
+on S10: autoFilter ref="A1:F21" (filterColumn colId="0" (filters (filter val="~~x")))
+on S10: filter name is 'S10'!$A$1:$F$21, hidden
+on S10: rows 2:21 hidden
+on S11: in filter mode
+on S11: autoFilter ref="A1:F21" (filterColumn colId="0" (customFilters (customFilter val="a*b")))
+on S11: filter name is 'S11'!$A$1:$F$21, hidden
+on S11: rows 2:7 hidden
+on S11: rows 10:16 hidden
+on S11: rows 18:21 hidden
+on S12: in filter mode
+on S12: autoFilter ref="A1:F21" (filterColumn colId="0" (filters (filter val="APPLE")))
+on S12: filter name is 'S12'!$A$1:$F$21, hidden
+on S12: rows 4:12 hidden
+on S12: rows 16:20 hidden
+on S13: in filter mode
+on S13: autoFilter ref="A1:F21" (filterColumn colId="0" (customFilters (customFilter operator="notEqual" val="Apple")))
+on S13: filter name is 'S13'!$A$1:$F$21, hidden
+on S13: rows 2:3 hidden
+on S13: rows 13:15 hidden
+on S13: rows 21:21 hidden
+on S14: in filter mode
+on S14: autoFilter ref="A1:F21" (filterColumn colId="0" (filters blank="1"))
+on S14: filter name is 'S14'!$A$1:$F$21, hidden
+on S14: rows 2:5 hidden
+on S14: rows 7:15 hidden
+on S14: rows 17:21 hidden
+on S15: in filter mode
+on S15: autoFilter ref="A1:F21" (filterColumn colId="0" (customFilters (customFilter operator="notEqual" val=" ")))
+on S15: filter name is 'S15'!$A$1:$F$21, hidden
+on S15: rows 6:6 hidden
+on S15: rows 16:16 hidden
+on S16: in filter mode
+on S16: autoFilter ref="A1:F21" (filterColumn colId="0" (filters (filter val="10")))
+on S16: filter name is 'S16'!$A$1:$F$21, hidden
+on S16: rows 2:11 hidden
+on S16: rows 13:21 hidden
+on S17: in filter mode
+on S17: autoFilter ref="A1:F21" (filterColumn colId="0" (customFilters (customFilter val="1*")))
+on S17: filter name is 'S17'!$A$1:$F$21, hidden
+on S17: rows 2:11 hidden
+on S17: rows 13:21 hidden
+on S18: in filter mode
+on S18: autoFilter ref="A1:F21" (filterColumn colId="0" (filters (filter val="=eq")))
+on S18: filter name is 'S18'!$A$1:$F$21, hidden
+on S18: rows 2:19 hidden
+on S18: rows 21:21 hidden
+on S19: in filter mode
+on S19: autoFilter ref="A1:F21" (filterColumn colId="0" (filters (filter val="Öland")))
+on S19: filter name is 'S19'!$A$1:$F$21, hidden
+on S19: rows 2:10 hidden
+on S19: rows 12:21 hidden
+on S20: in filter mode
+on S20: autoFilter ref="A1:F21" (filterColumn colId="0" (filters (filter val="öland")))
+on S20: filter name is 'S20'!$A$1:$F$21, hidden
+on S20: rows 2:10 hidden
+on S20: rows 12:21 hidden

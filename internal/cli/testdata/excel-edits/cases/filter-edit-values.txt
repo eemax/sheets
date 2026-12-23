@@ -1,0 +1,25 @@
+# Values changed under a filter in use, and Reapply after them.
+book: internal/cli/testdata/excel-edits/books/orders.xlsx
+show: filters
+excel: autofilter range range "A1:D9" of worksheet "P01" of wb field 2 criteria1 "=Open"
+excel: set value of range "B3" of worksheet "P01" of wb to "Open"
+excel: set value of range "B5" of worksheet "P01" of wb to "Closed"
+excel: autofilter range range "A1:D9" of worksheet "P02" of wb field 2 criteria1 "=Open"
+excel: set value of range "B3" of worksheet "P02" of wb to "Open"
+excel: set value of range "B5" of worksheet "P02" of wb to "Closed"
+excel: apply filter (autofilter object of worksheet "P02" of wb)
+excel: autofilter range range "A1:D9" of worksheet "P03" of wb field 3 criteria1 "2" operator top 10 items
+excel: set value of range "C4" of worksheet "P03" of wb to 500
+excel: autofilter range range "A1:D9" of worksheet "P04" of wb field 3 criteria1 "2" operator top 10 items
+excel: set value of range "C4" of worksheet "P04" of wb to 500
+excel: apply filter (autofilter object of worksheet "P04" of wb)
+excel: autofilter range range "A1:D9" of worksheet "P05" of wb field 3 criteria1 filter above average operator filter dynamic
+excel: set value of range "C4" of worksheet "P05" of wb to 5000
+excel: autofilter range range "A1:D9" of worksheet "P06" of wb field 3 criteria1 filter above average operator filter dynamic
+excel: set value of range "C4" of worksheet "P06" of wb to 5000
+excel: apply filter (autofilter object of worksheet "P06" of wb)
+excel: autofilter range range "A1:D9" of worksheet "P07" of wb field 2 criteria1 "=Open"
+excel: set hidden of entire row of range "3:3" of worksheet "P07" of wb to false
+excel: autofilter range range "A1:D9" of worksheet "P08" of wb field 2 criteria1 "=Open"
+excel: set hidden of entire row of range "2:2" of worksheet "P08" of wb to true
+excel: apply filter (autofilter object of worksheet "P08" of wb)

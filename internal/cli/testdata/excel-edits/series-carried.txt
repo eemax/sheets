@@ -1,0 +1,56 @@
+# What desktop Excel does with the edit of this name in cases/, recorded by
+# scripts/oracle.sh record-edits. Never edit this file by hand (docs/excel-oracle.md):
+# the sum is of everything below it.
+sum	7e4bca085e24dd84f3ea93d8260bf481b38e8dfab0ac9020a39caa447388041a
+desktop	desktop Excel for Mac; 16.118 (build 1214); macOS en_US@rg=sezzzz, separators .,, currency $; 2026-12-24
+asked	fd8376ae97e002e7
+refused	autofill range "F2" of worksheet "Carried" of wb destination range "F2:F8" of worksheet "Carried" of wb: Microsoft Excel got an error: Parameter error.
+after
+sheet Carried
+A2	"Item 1"
+B2	5
+C2	46053
+D2	10	plain =B2*2
+F2	1
+A3	"Item 2"
+B3	5
+C3	46081
+D3	10	plain =SUM($B$2:B3)
+A4	"Item 3"
+B4	5
+C4	46112
+D4	10	plain =B4*2
+A5	"Item 4"
+B5	5
+C5	46142
+D5	20	plain =SUM($B$2:B5)
+A6	"Item 5"
+B6	5
+C6	46173
+D6	10	plain =B6*2
+A7	"Item 6"
+B7	5
+C7	46203
+D7	30	plain =SUM($B$2:B7)
+A8	"Item 7"
+B8	5
+C8	46234
+D8	10	plain =B8*2
+merge F4:G4
+note A2 "first"
+on Carried: C2 shows as yyyy\-mm\-dd
+on Carried: C3 shows as d\ mmm
+on Carried: C4 shows as yyyy\-mm\-dd
+on Carried: C5 shows as d\ mmm
+on Carried: C6 shows as yyyy\-mm\-dd
+on Carried: C7 shows as d\ mmm
+on Carried: C8 shows as yyyy\-mm\-dd
+on Carried: rule over B2:B8 says B2>3
+on Carried: validation over B2:B8 says 1
+on Carried: A2 has lines left thin
+on Carried: A3 has lines right medium
+on Carried: A4 has lines left thin
+on Carried: A5 has lines right medium
+on Carried: A6 has lines left thin
+on Carried: A7 has lines right medium
+on Carried: A8 has lines left thin

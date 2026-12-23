@@ -1,0 +1,1311 @@
+# What desktop Excel does with the edit of this name in cases/, recorded by
+# scripts/oracle.sh record-edits. Never edit this file by hand (docs/excel-oracle.md):
+# the sum is of everything below it.
+sum	774e841a64cf63e675b6051596408cd4263da9530e65445086308d9ab6d1bb9b
+desktop	desktop Excel for Mac; 16.118 (build 1214); macOS en_US@rg=sezzzz, separators .,, currency $; 2026-12-24
+asked	717d79bc5c5063e0
+refused	show all data autofilter object of list object 1 of worksheet "T04" of wb: Microsoft Excel got an error: Parameter error.
+after
+sheet P01
+A1	"Region"
+B1	"State"
+C1	"Units"
+D1	"Date"
+F1	1
+G1	760	plain =SUM(C2:C9)
+A2	"North"
+B2	"Open"
+C2	120
+D2	46027
+F2	2
+G2	760	plain =SUBTOTAL(9,C2:C9)
+A3	"South"
+B3	"Closed"
+C3	80
+D3	46042
+F3	3
+G3	8	plain =SUBTOTAL(103,A2:A9)
+A4	"North"
+B4	"Closed"
+C4	45
+D4	46056
+F4	4
+A5	"East"
+B5	"Open"
+C5	200
+D5	46067
+F5	5
+A6	"South"
+B6	"Open"
+C6	60
+D6	46082
+F6	6
+A7	"East"
+C7	75
+D7	46090
+F7	7
+A8	"North"
+B8	"Open"
+C8	30
+D8	46111
+F8	8
+A9	"West"
+B9	"Closed"
+C9	150
+D9	46114
+F9	9
+F10	10
+A11	"Sum"
+C11	760	plain =SUM(C2:C9)
+F11	11
+F12	12
+F13	13
+F14	14
+sheet P02
+A1	"Region"
+B1	"State"
+C1	"Units"
+D1	"Date"
+F1	1
+G1	760	plain =SUM(C2:C9)
+A2	"North"
+B2	"Open"
+C2	120
+D2	46027
+F2	2
+G2	760	plain =SUBTOTAL(9,C2:C9)
+A3	"South"
+B3	"Closed"
+C3	80
+D3	46042
+F3	3
+G3	8	plain =SUBTOTAL(103,A2:A9)
+A4	"North"
+B4	"Closed"
+C4	45
+D4	46056
+F4	4
+A5	"East"
+B5	"Open"
+C5	200
+D5	46067
+F5	5
+A6	"South"
+B6	"Open"
+C6	60
+D6	46082
+F6	6
+A7	"East"
+C7	75
+D7	46090
+F7	7
+A8	"North"
+B8	"Open"
+C8	30
+D8	46111
+F8	8
+A9	"West"
+B9	"Closed"
+C9	150
+D9	46114
+F9	9
+F10	10
+A11	"Sum"
+C11	760	plain =SUM(C2:C9)
+F11	11
+F12	12
+F13	13
+F14	14
+sheet P03
+A1	"Region"
+B1	"State"
+C1	"Units"
+D1	"Date"
+F1	1
+G1	760	plain =SUM(C2:C9)
+A2	"North"
+B2	"Open"
+C2	120
+D2	46027
+F2	2
+G2	760	plain =SUBTOTAL(9,C2:C9)
+A3	"South"
+B3	"Closed"
+C3	80
+D3	46042
+F3	3
+G3	8	plain =SUBTOTAL(103,A2:A9)
+A4	"North"
+B4	"Closed"
+C4	45
+D4	46056
+F4	4
+A5	"East"
+B5	"Open"
+C5	200
+D5	46067
+F5	5
+A6	"South"
+B6	"Open"
+C6	60
+D6	46082
+F6	6
+A7	"East"
+C7	75
+D7	46090
+F7	7
+A8	"North"
+B8	"Open"
+C8	30
+D8	46111
+F8	8
+A9	"West"
+B9	"Closed"
+C9	150
+D9	46114
+F9	9
+F10	10
+A11	"Sum"
+C11	760	plain =SUM(C2:C9)
+F11	11
+F12	12
+F13	13
+F14	14
+sheet P04
+A1	"Region"
+B1	"State"
+C1	"Units"
+D1	"Date"
+F1	1
+G1	760	plain =SUM(C2:C9)
+A2	"North"
+B2	"Open"
+C2	120
+D2	46027
+F2	2
+G2	760	plain =SUBTOTAL(9,C2:C9)
+A3	"South"
+B3	"Closed"
+C3	80
+D3	46042
+F3	3
+G3	8	plain =SUBTOTAL(103,A2:A9)
+A4	"North"
+B4	"Closed"
+C4	45
+D4	46056
+F4	4
+A5	"East"
+B5	"Open"
+C5	200
+D5	46067
+F5	5
+A6	"South"
+B6	"Open"
+C6	60
+D6	46082
+F6	6
+A7	"East"
+C7	75
+D7	46090
+F7	7
+A8	"North"
+B8	"Open"
+C8	30
+D8	46111
+F8	8
+A9	"West"
+B9	"Closed"
+C9	150
+D9	46114
+F9	9
+F10	10
+A11	"Sum"
+C11	760	plain =SUM(C2:C9)
+F11	11
+F12	12
+F13	13
+F14	14
+sheet P05
+A1	"Region"
+B1	"State"
+C1	"Units"
+D1	"Date"
+F1	1
+G1	760	plain =SUM(C2:C9)
+A2	"North"
+B2	"Open"
+C2	120
+D2	46027
+F2	2
+G2	760	plain =SUBTOTAL(9,C2:C9)
+A3	"South"
+B3	"Closed"
+C3	80
+D3	46042
+F3	3
+G3	8	plain =SUBTOTAL(103,A2:A9)
+A4	"North"
+B4	"Closed"
+C4	45
+D4	46056
+F4	4
+A5	"East"
+B5	"Open"
+C5	200
+D5	46067
+F5	5
+A6	"South"
+B6	"Open"
+C6	60
+D6	46082
+F6	6
+A7	"East"
+C7	75
+D7	46090
+F7	7
+A8	"North"
+B8	"Open"
+C8	30
+D8	46111
+F8	8
+A9	"West"
+B9	"Closed"
+C9	150
+D9	46114
+F9	9
+F10	10
+A11	"Sum"
+C11	760	plain =SUM(C2:C9)
+F11	11
+F12	12
+F13	13
+F14	14
+sheet P06
+A1	"Region"
+B1	"State"
+C1	"Units"
+D1	"Date"
+F1	1
+G1	760	plain =SUM(C2:C9)
+A2	"North"
+B2	"Open"
+C2	120
+D2	46027
+F2	2
+G2	760	plain =SUBTOTAL(9,C2:C9)
+A3	"South"
+B3	"Closed"
+C3	80
+D3	46042
+F3	3
+G3	8	plain =SUBTOTAL(103,A2:A9)
+A4	"North"
+B4	"Closed"
+C4	45
+D4	46056
+F4	4
+A5	"East"
+B5	"Open"
+C5	200
+D5	46067
+F5	5
+A6	"South"
+B6	"Open"
+C6	60
+D6	46082
+F6	6
+A7	"East"
+C7	75
+D7	46090
+F7	7
+A8	"North"
+B8	"Open"
+C8	30
+D8	46111
+F8	8
+A9	"West"
+B9	"Closed"
+C9	150
+D9	46114
+F9	9
+F10	10
+A11	"Sum"
+C11	760	plain =SUM(C2:C9)
+F11	11
+F12	12
+F13	13
+F14	14
+sheet P07
+A1	"Region"
+B1	"State"
+C1	"Units"
+D1	"Date"
+F1	1
+G1	760	plain =SUM(C2:C9)
+A2	"North"
+B2	"Open"
+C2	120
+D2	46027
+F2	2
+G2	760	plain =SUBTOTAL(9,C2:C9)
+A3	"South"
+B3	"Closed"
+C3	80
+D3	46042
+F3	3
+G3	8	plain =SUBTOTAL(103,A2:A9)
+A4	"North"
+B4	"Closed"
+C4	45
+D4	46056
+F4	4
+A5	"East"
+B5	"Open"
+C5	200
+D5	46067
+F5	5
+A6	"South"
+B6	"Open"
+C6	60
+D6	46082
+F6	6
+A7	"East"
+C7	75
+D7	46090
+F7	7
+A8	"North"
+B8	"Open"
+C8	30
+D8	46111
+F8	8
+A9	"West"
+B9	"Closed"
+C9	150
+D9	46114
+F9	9
+F10	10
+A11	"Sum"
+C11	760	plain =SUM(C2:C9)
+F11	11
+F12	12
+F13	13
+F14	14
+sheet P08
+A1	"Region"
+B1	"State"
+C1	"Units"
+D1	"Date"
+F1	1
+G1	760	plain =SUM(C2:C9)
+A2	"North"
+B2	"Open"
+C2	120
+D2	46027
+F2	2
+G2	760	plain =SUBTOTAL(9,C2:C9)
+A3	"South"
+B3	"Closed"
+C3	80
+D3	46042
+F3	3
+G3	8	plain =SUBTOTAL(103,A2:A9)
+A4	"North"
+B4	"Closed"
+C4	45
+D4	46056
+F4	4
+A5	"East"
+B5	"Open"
+C5	200
+D5	46067
+F5	5
+A6	"South"
+B6	"Open"
+C6	60
+D6	46082
+F6	6
+A7	"East"
+C7	75
+D7	46090
+F7	7
+A8	"North"
+B8	"Open"
+C8	30
+D8	46111
+F8	8
+A9	"West"
+B9	"Closed"
+C9	150
+D9	46114
+F9	9
+F10	10
+A11	"Sum"
+C11	760	plain =SUM(C2:C9)
+F11	11
+F12	12
+F13	13
+F14	14
+sheet T01
+A1	"Region"
+B1	"State"
+C1	"Units"
+D1	"Date"
+F1	1
+G1	760	plain =SUM(C2:C9)
+A2	"North"
+B2	"Open"
+C2	120
+D2	46027
+F2	2
+G2	410	plain =SUBTOTAL(9,C2:C9)
+A3	"South"
+B3	"Closed"
+C3	80
+D3	46042
+F3	3
+G3	4	plain =SUBTOTAL(103,A2:A9)
+A4	"North"
+B4	"Closed"
+C4	45
+D4	46056
+F4	4
+A5	"East"
+B5	"Open"
+C5	200
+D5	46067
+F5	5
+A6	"South"
+B6	"Open"
+C6	60
+D6	46082
+F6	6
+A7	"East"
+C7	75
+D7	46090
+F7	7
+A8	"North"
+B8	"Open"
+C8	30
+D8	46111
+F8	8
+A9	"West"
+B9	"Closed"
+C9	150
+D9	46114
+F9	9
+F10	10
+F11	11
+F12	12
+F13	13
+F14	14
+table Orders1 A1:D9 ["Region" "State" "Units" "Date"]
+sheet T02
+A1	"Region"
+B1	"State"
+C1	"Units"
+D1	"Date"
+F1	1
+G1	760	plain =SUM(C2:C9)
+A2	"North"
+B2	"Open"
+C2	120
+D2	46027
+F2	2
+G2	380	plain =SUBTOTAL(9,C2:C9)
+A3	"South"
+B3	"Closed"
+C3	80
+D3	46042
+F3	3
+G3	3	plain =SUBTOTAL(103,A2:A9)
+A4	"North"
+B4	"Closed"
+C4	45
+D4	46056
+F4	4
+A5	"East"
+B5	"Open"
+C5	200
+D5	46067
+F5	5
+A6	"South"
+B6	"Open"
+C6	60
+D6	46082
+F6	6
+A7	"East"
+C7	75
+D7	46090
+F7	7
+A8	"North"
+B8	"Open"
+C8	30
+D8	46111
+F8	8
+A9	"West"
+B9	"Closed"
+C9	150
+D9	46114
+F9	9
+F10	10
+F11	11
+F12	12
+F13	13
+F14	14
+table Orders2 A1:D9 ["Region" "State" "Units" "Date"]
+sheet T03
+A1	"Region"
+B1	"State"
+C1	"Units"
+D1	"Date"
+F1	1
+G1	760	plain =SUM(C2:C9)
+A2	"North"
+B2	"Open"
+C2	120
+D2	46027
+F2	2
+G2	470	plain =SUBTOTAL(9,C2:C9)
+A3	"South"
+B3	"Closed"
+C3	80
+D3	46042
+F3	3
+G3	3	plain =SUBTOTAL(103,A2:A9)
+A4	"North"
+B4	"Closed"
+C4	45
+D4	46056
+F4	4
+A5	"East"
+B5	"Open"
+C5	200
+D5	46067
+F5	5
+A6	"South"
+B6	"Open"
+C6	60
+D6	46082
+F6	6
+A7	"East"
+C7	75
+D7	46090
+F7	7
+A8	"North"
+B8	"Open"
+C8	30
+D8	46111
+F8	8
+A9	"West"
+B9	"Closed"
+C9	150
+D9	46114
+F9	9
+F10	10
+F11	11
+F12	12
+F13	13
+F14	14
+table Orders3 A1:D9 ["Region" "State" "Units" "Date"]
+sheet T04
+A1	"Region"
+B1	"State"
+C1	"Units"
+D1	"Date"
+F1	1
+G1	760	plain =SUM(C2:C9)
+A2	"North"
+B2	"Open"
+C2	120
+D2	46027
+F2	2
+G2	410	plain =SUBTOTAL(9,C2:C9)
+A3	"South"
+B3	"Closed"
+C3	80
+D3	46042
+F3	3
+G3	4	plain =SUBTOTAL(103,A2:A9)
+A4	"North"
+B4	"Closed"
+C4	45
+D4	46056
+F4	4
+A5	"East"
+B5	"Open"
+C5	200
+D5	46067
+F5	5
+A6	"South"
+B6	"Open"
+C6	60
+D6	46082
+F6	6
+A7	"East"
+C7	75
+D7	46090
+F7	7
+A8	"North"
+B8	"Open"
+C8	30
+D8	46111
+F8	8
+A9	"West"
+B9	"Closed"
+C9	150
+D9	46114
+F9	9
+F10	10
+F11	11
+F12	12
+F13	13
+F14	14
+table Orders4 A1:D9 ["Region" "State" "Units" "Date"]
+sheet T05
+A1	"Region"
+B1	"State"
+C1	"Units"
+D1	"Date"
+F1	1
+G1	760	plain =SUM(C2:C9)
+A2	"North"
+B2	"Open"
+C2	120
+D2	46027
+F2	2
+G2	760	plain =SUBTOTAL(9,C2:C9)
+A3	"South"
+B3	"Closed"
+C3	80
+D3	46042
+F3	3
+G3	8	plain =SUBTOTAL(103,A2:A9)
+A4	"North"
+B4	"Closed"
+C4	45
+D4	46056
+F4	4
+A5	"East"
+B5	"Open"
+C5	200
+D5	46067
+F5	5
+A6	"South"
+B6	"Open"
+C6	60
+D6	46082
+F6	6
+A7	"East"
+C7	75
+D7	46090
+F7	7
+A8	"North"
+B8	"Open"
+C8	30
+D8	46111
+F8	8
+A9	"West"
+B9	"Closed"
+C9	150
+D9	46114
+F9	9
+F10	10
+F11	11
+F12	12
+F13	13
+F14	14
+table Orders5 A1:D9 ["Region" "State" "Units" "Date"]
+sheet T06
+A1	"Region"
+B1	"State"
+C1	"Units"
+D1	"Date"
+F1	1
+G1	760	plain =SUM(C2:C9)
+A2	"North"
+B2	"Open"
+C2	120
+D2	46027
+F2	2
+G2	410	plain =SUBTOTAL(9,C2:C9)
+A3	"South"
+B3	"Closed"
+C3	80
+D3	46042
+F3	3
+G3	4	plain =SUBTOTAL(103,A2:A9)
+A4	"North"
+B4	"Closed"
+C4	45
+D4	46056
+F4	4
+A5	"East"
+B5	"Open"
+C5	200
+D5	46067
+F5	5
+A6	"South"
+B6	"Open"
+C6	60
+D6	46082
+F6	6
+A7	"East"
+C7	75
+D7	46090
+F7	7
+A8	"North"
+B8	"Open"
+C8	30
+D8	46111
+F8	8
+A9	"West"
+B9	"Closed"
+C9	150
+D9	46114
+F9	9
+F10	10
+F11	11
+F12	12
+F13	13
+F14	14
+table Orders6 A1:D9 ["Region" "State" "Units" "Date"]
+sheet Totals
+A1	"Region"
+B1	"State"
+C1	"Units"
+D1	"Date"
+F1	1
+G1	760	plain =SUM(C2:C9)
+A2	"North"
+B2	"Open"
+C2	120
+D2	46027
+F2	2
+G2	410	plain =SUBTOTAL(9,C2:C9)
+A3	"South"
+B3	"Closed"
+C3	80
+D3	46042
+F3	3
+G3	4	plain =SUBTOTAL(103,A2:A9)
+A4	"North"
+B4	"Closed"
+C4	45
+D4	46056
+F4	4
+A5	"East"
+B5	"Open"
+C5	200
+D5	46067
+F5	5
+A6	"South"
+B6	"Open"
+C6	60
+D6	46082
+F6	6
+A7	"East"
+C7	75
+D7	46090
+F7	7
+A8	"North"
+B8	"Open"
+C8	30
+D8	46111
+F8	8
+A9	"West"
+B9	"Closed"
+C9	150
+D9	46114
+F9	9
+A10	"Total"
+C10	410	plain =SUBTOTAL(109,Summed[Units])
+F10	10
+F11	11
+F12	12
+F13	13
+F14	14
+table Summed A1:D10 ["Region" "State" "Units" "Date"]
+sheet Totals2
+A1	"Region"
+B1	"State"
+C1	"Units"
+D1	"Date"
+F1	1
+G1	760	plain =SUM(C2:C9)
+A2	"North"
+B2	"Open"
+C2	120
+D2	46027
+F2	2
+G2	470	plain =SUBTOTAL(9,C2:C9)
+A3	"South"
+B3	"Closed"
+C3	80
+D3	46042
+F3	3
+G3	3	plain =SUBTOTAL(103,A2:A9)
+A4	"North"
+B4	"Closed"
+C4	45
+D4	46056
+F4	4
+A5	"East"
+B5	"Open"
+C5	200
+D5	46067
+F5	5
+A6	"South"
+B6	"Open"
+C6	60
+D6	46082
+F6	6
+A7	"East"
+C7	75
+D7	46090
+F7	7
+A8	"North"
+B8	"Open"
+C8	30
+D8	46111
+F8	8
+A9	"West"
+B9	"Closed"
+C9	150
+D9	46114
+F9	9
+A10	"Total"
+C10	470	plain =SUBTOTAL(109,Summed2[Units])
+F10	10
+F11	11
+F12	12
+F13	13
+F14	14
+table Summed2 A1:D10 ["Region" "State" "Units" "Date"]
+sheet ByHand
+A1	"Region"
+B1	"State"
+C1	"Units"
+D1	"Date"
+F1	1
+G1	760	plain =SUM(C2:C9)
+A2	"North"
+B2	"Open"
+C2	120
+D2	46027
+F2	2
+G2	760	plain =SUBTOTAL(9,C2:C9)
+A3	"South"
+B3	"Closed"
+C3	80
+D3	46042
+F3	3
+G3	6	plain =SUBTOTAL(103,A2:A9)
+A4	"North"
+B4	"Closed"
+C4	45
+D4	46056
+F4	4
+A5	"East"
+B5	"Open"
+C5	200
+D5	46067
+F5	5
+A6	"South"
+B6	"Open"
+C6	60
+D6	46082
+F6	6
+A7	"East"
+C7	75
+D7	46090
+F7	7
+A8	"North"
+B8	"Open"
+C8	30
+D8	46111
+F8	8
+A9	"West"
+B9	"Closed"
+C9	150
+D9	46114
+F9	9
+F10	10
+A11	"Sum"
+C11	760	plain =SUM(C2:C9)
+F11	11
+F12	12
+F13	13
+F14	14
+sheet ByHand2
+A1	"Region"
+B1	"State"
+C1	"Units"
+D1	"Date"
+F1	1
+G1	760	plain =SUM(C2:C9)
+A2	"North"
+B2	"Open"
+C2	120
+D2	46027
+F2	2
+G2	760	plain =SUBTOTAL(9,C2:C9)
+A3	"South"
+B3	"Closed"
+C3	80
+D3	46042
+F3	3
+G3	6	plain =SUBTOTAL(103,A2:A9)
+A4	"North"
+B4	"Closed"
+C4	45
+D4	46056
+F4	4
+A5	"East"
+B5	"Open"
+C5	200
+D5	46067
+F5	5
+A6	"South"
+B6	"Open"
+C6	60
+D6	46082
+F6	6
+A7	"East"
+C7	75
+D7	46090
+F7	7
+A8	"North"
+B8	"Open"
+C8	30
+D8	46111
+F8	8
+A9	"West"
+B9	"Closed"
+C9	150
+D9	46114
+F9	9
+F10	10
+A11	"Sum"
+C11	760	plain =SUM(C2:C9)
+F11	11
+F12	12
+F13	13
+F14	14
+sheet Folded
+A1	"Region"
+B1	"State"
+C1	"Units"
+D1	"Date"
+F1	1
+G1	760	plain =SUM(C2:C9)
+A2	"North"
+B2	"Open"
+C2	120
+D2	46027
+F2	2
+G2	760	plain =SUBTOTAL(9,C2:C9)
+A3	"South"
+B3	"Closed"
+C3	80
+D3	46042
+F3	3
+G3	6	plain =SUBTOTAL(103,A2:A9)
+A4	"North"
+B4	"Closed"
+C4	45
+D4	46056
+F4	4
+A5	"East"
+B5	"Open"
+C5	200
+D5	46067
+F5	5
+A6	"South"
+B6	"Open"
+C6	60
+D6	46082
+F6	6
+A7	"East"
+C7	75
+D7	46090
+F7	7
+A8	"North"
+B8	"Open"
+C8	30
+D8	46111
+F8	8
+A9	"West"
+B9	"Closed"
+C9	150
+D9	46114
+F9	9
+F10	10
+A11	"Sum"
+C11	760	plain =SUM(C2:C9)
+F11	11
+F12	12
+F13	13
+F14	14
+rows 3:4 level 1 hidden
+rows 5:5 folded
+sheet Folded2
+A1	"Region"
+B1	"State"
+C1	"Units"
+D1	"Date"
+F1	1
+G1	760	plain =SUM(C2:C9)
+A2	"North"
+B2	"Open"
+C2	120
+D2	46027
+F2	2
+G2	760	plain =SUBTOTAL(9,C2:C9)
+A3	"South"
+B3	"Closed"
+C3	80
+D3	46042
+F3	3
+G3	6	plain =SUBTOTAL(103,A2:A9)
+A4	"North"
+B4	"Closed"
+C4	45
+D4	46056
+F4	4
+A5	"East"
+B5	"Open"
+C5	200
+D5	46067
+F5	5
+A6	"South"
+B6	"Open"
+C6	60
+D6	46082
+F6	6
+A7	"East"
+C7	75
+D7	46090
+F7	7
+A8	"North"
+B8	"Open"
+C8	30
+D8	46111
+F8	8
+A9	"West"
+B9	"Closed"
+C9	150
+D9	46114
+F9	9
+F10	10
+A11	"Sum"
+C11	760	plain =SUM(C2:C9)
+F11	11
+F12	12
+F13	13
+F14	14
+rows 3:4 level 1 hidden
+rows 5:5 folded
+sheet Merged
+A1	"Region"
+B1	"State"
+C1	"Units"
+D1	"Date"
+F1	1
+G1	760	plain =SUM(C2:C9)
+A2	"North"
+B2	"Open"
+C2	120
+D2	46027
+F2	2
+G2	760	plain =SUBTOTAL(9,C2:C9)
+B3	"Closed"
+C3	80
+D3	46042
+F3	3
+G3	7	plain =SUBTOTAL(103,A2:A9)
+A4	"North"
+B4	"Closed"
+C4	45
+D4	46056
+F4	4
+A5	"East"
+B5	"Open"
+C5	200
+D5	46067
+F5	5
+A6	"South"
+C6	60
+D6	46082
+F6	6
+A7	"East"
+C7	75
+D7	46090
+F7	7
+A8	"North"
+B8	"Open"
+C8	30
+D8	46111
+F8	8
+A9	"West"
+B9	"Closed"
+C9	150
+D9	46114
+F9	9
+F10	10
+A11	"Sum"
+C11	760	plain =SUM(C2:C9)
+F11	11
+F12	12
+F13	13
+F14	14
+merge A2:A3
+merge B5:B7
+sheet MergedHead
+A1	"Region"
+C1	"Units"
+D1	"Date"
+F1	1
+G1	760	plain =SUM(C2:C9)
+A2	"North"
+B2	"Open"
+C2	120
+D2	46027
+F2	2
+G2	760	plain =SUBTOTAL(9,C2:C9)
+A3	"South"
+B3	"Closed"
+C3	80
+D3	46042
+F3	3
+G3	8	plain =SUBTOTAL(103,A2:A9)
+A4	"North"
+B4	"Closed"
+C4	45
+D4	46056
+F4	4
+A5	"East"
+B5	"Open"
+C5	200
+D5	46067
+F5	5
+A6	"South"
+B6	"Open"
+C6	60
+D6	46082
+F6	6
+A7	"East"
+C7	75
+D7	46090
+F7	7
+A8	"North"
+B8	"Open"
+C8	30
+D8	46111
+F8	8
+A9	"West"
+B9	"Closed"
+C9	150
+D9	46114
+F9	9
+F10	10
+A11	"Sum"
+C11	760	plain =SUM(C2:C9)
+F11	11
+F12	12
+F13	13
+F14	14
+merge A1:B1
+sheet Gap
+A1	"Region"
+B1	"State"
+C1	"Units"
+D1	"Date"
+F1	1
+G1	700	plain =SUM(C2:C9)
+A2	"North"
+B2	"Open"
+C2	120
+D2	46027
+F2	2
+G2	700	plain =SUBTOTAL(9,C2:C9)
+A3	"South"
+B3	"Closed"
+C3	80
+D3	46042
+F3	3
+G3	7	plain =SUBTOTAL(103,A2:A9)
+A4	"North"
+B4	"Closed"
+C4	45
+D4	46056
+F4	4
+A5	"East"
+B5	"Open"
+C5	200
+D5	46067
+F5	5
+F6	6
+A7	"East"
+C7	75
+D7	46090
+F7	7
+A8	"North"
+B8	"Open"
+C8	30
+D8	46111
+F8	8
+A9	"West"
+B9	"Closed"
+C9	150
+D9	46114
+F9	9
+F10	10
+A11	"Sum"
+C11	700	plain =SUM(C2:C9)
+F11	11
+F12	12
+F13	13
+F14	14
+on T01: table Orders1 autoFilter ref="A1:D9" (filterColumn colId="1" (filters (filter val="Open")))
+on T01: rows 3:4 hidden
+on T01: rows 7:7 hidden
+on T01: rows 9:9 hidden
+on T02: table Orders2 autoFilter ref="A1:D9" (filterColumn colId="1" (filters (filter val="Open")), filterColumn colId="2" (customFilters (customFilter operator="greaterThan" val="50")))
+on T02: rows 3:4 hidden
+on T02: rows 7:9 hidden
+on T03: table Orders3 autoFilter ref="A1:D9" (filterColumn colId="2" (top10 filterVal="120" val="3"))
+on T03: rows 3:4 hidden
+on T03: rows 6:8 hidden
+on T04: table Orders4 autoFilter ref="A1:D9" (filterColumn colId="1" (filters (filter val="Open")))
+on T04: rows 3:4 hidden
+on T04: rows 7:7 hidden
+on T04: rows 9:9 hidden
+on T06: in filter mode
+on T06: autoFilter ref="F1:F14" (filterColumn colId="0" (customFilters (customFilter operator="greaterThan" val="4")))
+on T06: filter name is 'T06'!$F$1:$F$14, hidden
+on T06: table Orders6 autoFilter ref="A1:D9" (filterColumn colId="1" (filters (filter val="Open")))
+on T06: rows 3:4 hidden
+on T06: rows 7:7 hidden
+on T06: rows 9:9 hidden
+on Totals: table Summed autoFilter ref="A1:D9" (filterColumn colId="1" (filters (filter val="Open")))
+on Totals: rows 3:4 hidden
+on Totals: rows 7:7 hidden
+on Totals: rows 9:9 hidden
+on Totals2: table Summed2 autoFilter ref="A1:D9" (filterColumn colId="2" (dynamicFilter type="aboveAverage" val="95"))
+on Totals2: rows 3:4 hidden
+on Totals2: rows 6:8 hidden
+on ByHand: rows 3:4 hidden
+on ByHand: rows 12:12 hidden
+on ByHand2: rows 3:4 hidden
+on ByHand2: rows 12:12 hidden
+on Folded: rows 3:4 level 1 hidden
+on Folded2: rows 3:4 level 1 hidden
+in Orders1: filter A1:D9, style TableStyleMedium2 rowStripes, totals [], filled ["" "" "" ""]
+in Orders2: filter A1:D9, style TableStyleMedium2 rowStripes, totals [], filled ["" "" "" ""]
+in Orders3: filter A1:D9, style TableStyleMedium2 rowStripes, totals [], filled ["" "" "" ""]
+in Orders4: filter A1:D9, style TableStyleMedium2 rowStripes, totals [], filled ["" "" "" ""]
+in Orders5: filter , style TableStyleMedium2 rowStripes, totals [], filled ["" "" "" ""]
+in Orders6: filter A1:D9, style TableStyleMedium2 rowStripes, totals [], filled ["" "" "" ""]
+in Summed: filter A1:D9, style TableStyleMedium2 rowStripes, totals ["Total" "" "sum" ""], filled ["" "" "" ""]
+in Summed2: filter A1:D9, style TableStyleMedium2 rowStripes, totals ["Total" "" "sum" ""], filled ["" "" "" ""]

@@ -1,0 +1,10 @@
+# Dragged past a table's last row, past its last column, and within it.
+book: internal/cli/testdata/excel-edits/books/orders.xlsx
+show: tables
+show: formats
+excel: autofill range "C8:C9" of worksheet "T01" of wb destination range "C8:C12" of worksheet "T01" of wb
+excel: autofill range "D1" of worksheet "T02" of wb destination range "D1:E1" of worksheet "T02" of wb
+excel: autofill range "C2:C3" of worksheet "T03" of wb destination range "C2:C9" of worksheet "T03" of wb
+excel: autofill range "C8:C9" of worksheet "Totals" of wb destination range "C8:C13" of worksheet "Totals" of wb
+excel: autofill range "A9:D9" of worksheet "T04" of wb destination range "A9:D11" of worksheet "T04" of wb
+excel: autofill range "D2:D9" of worksheet "T05" of wb destination range "D2:E9" of worksheet "T05" of wb

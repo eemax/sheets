@@ -1,0 +1,51 @@
+# What desktop Excel does with the edit of this name in cases/, recorded by
+# scripts/oracle.sh record-edits. Never edit this file by hand (docs/excel-oracle.md):
+# the sum is of everything below it.
+sum	811a6f7067510eec66de97889dbef3492455ef7d8576fb39d7ecc84eb694a5fd
+desktop	desktop Excel for Mac; 16.118 (build 1214); macOS en_US@rg=sezzzz, separators .,, currency $; 2026-12-24
+asked	f21dccdb3bb3af58
+refused	autofilter range range "A1:F21" of worksheet "S03" of wb field 2 criteria1 filter above average operator filter dynamic: Microsoft Excel got an error: Parameter error.
+refused	autofilter range range "A1:F21" of worksheet "S04" of wb field 2 criteria1 filter below average operator filter dynamic: Microsoft Excel got an error: Parameter error.
+refused	autofilter range range "A1:F21" of worksheet "S05" of wb field 4 criteria1 filter above average operator filter dynamic: Microsoft Excel got an error: Parameter error.
+refused	autofilter range range "A1:F21" of worksheet "S08" of wb field 1 criteria1 filter above average operator filter dynamic: Microsoft Excel got an error: Parameter error.
+after
+on S01: in filter mode
+on S01: autoFilter ref="A1:F21" (filterColumn colId="5" (dynamicFilter type="aboveAverage" val="5.45"))
+on S01: filter name is 'S01'!$A$1:$F$21, hidden
+on S01: rows 2:3 hidden
+on S01: rows 6:6 hidden
+on S01: rows 8:8 hidden
+on S01: rows 11:11 hidden
+on S01: rows 15:17 hidden
+on S01: rows 19:19 hidden
+on S01: rows 21:21 hidden
+on S02: in filter mode
+on S02: autoFilter ref="A1:F21" (filterColumn colId="5" (dynamicFilter type="belowAverage" val="5.45"))
+on S02: filter name is 'S02'!$A$1:$F$21, hidden
+on S02: rows 4:5 hidden
+on S02: rows 7:7 hidden
+on S02: rows 9:10 hidden
+on S02: rows 12:14 hidden
+on S02: rows 18:18 hidden
+on S02: rows 20:20 hidden
+on S06: in filter mode
+on S06: autoFilter ref="A1:F21" (filterColumn colId="4" (dynamicFilter type="aboveAverage" val="0.32737894736842105"))
+on S06: filter name is 'S06'!$A$1:$F$21, hidden
+on S06: rows 2:5 hidden
+on S06: rows 9:15 hidden
+on S06: rows 20:20 hidden
+on S07: in filter mode
+on S07: autoFilter ref="A1:F21" (filterColumn colId="4" (dynamicFilter type="belowAverage" val="0.32737894736842105"))
+on S07: filter name is 'S07'!$A$1:$F$21, hidden
+on S07: rows 6:8 hidden
+on S07: rows 10:10 hidden
+on S07: rows 16:19 hidden
+on S07: rows 21:21 hidden
+on S09: in filter mode
+on S09: autoFilter ref="A1:F21" (filterColumn colId="2" (dynamicFilter type="belowAverage" val="46028.974264025048"))
+on S09: filter name is 'S09'!$A$1:$F$21, hidden
+on S09: rows 2:3 hidden
+on S09: rows 5:9 hidden
+on S09: rows 12:15 hidden
+on S09: rows 17:19 hidden
+on S09: rows 21:21 hidden

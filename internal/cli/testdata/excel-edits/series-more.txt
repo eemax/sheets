@@ -1,0 +1,944 @@
+# What desktop Excel does with the edit of this name in cases/, recorded by
+# scripts/oracle.sh record-edits. Never edit this file by hand (docs/excel-oracle.md):
+# the sum is of everything below it.
+sum	34da3ea0d1457ba8a40e9a6df71bbfac9b3fdc0e2e7d1081c86d2ea7411ddf66
+desktop	desktop Excel for Mac; 16.118 (build 1214); macOS en_US@rg=sezzzz, separators .,, currency $; 2026-12-24
+asked	2cf53585b6c9f69f
+after
+sheet more
+A2	46023
+B2	46053
+C2	46023
+D2	46023
+E2	46023
+F2	46024
+G2	46023.375
+H2	46023
+I2	46037
+J2	46023
+K2	46142
+L2	45716
+M2	46142
+N2	46023
+O2	46023
+P2	46203
+Q2	46053
+R2	46051
+S2	"1 of 5"
+T2	"3 Item 4"
+U2	"2026 Week 1"
+V2	"1item"
+W2	"1. item"
+X2	"1-item"
+Y2	"1/2 cup"
+Z2	"5%"
+AA2	"1Q2026"
+AB2	"1st Qtr"
+AC2	"1st Q"
+AD2	"1st half"
+AE2	"Item 1"
+AF2	"Item 1"
+AG2	"Jan"
+AH2	"Jan "
+AI2	"Q1 "
+AJ2	"Q1 2026"
+AK2	"Q1"
+AL2	"Item 01"
+AM2	"1st"
+AN2	"Q3"
+AO2	"Item 12345678901234567890"
+AP2	0.1
+AQ2	5
+AR2	"Week 1"
+AS2	"Jan 1"
+AT2	"1 Jan"
+AU2	"FY2026"
+AV2	"2026"
+AW2	"H1 2026"
+AX2	"Q1/2026"
+AY2	"Q1 FY26"
+AZ2	"week 1"
+A3	46024
+B3	46081
+C3	46024
+D3	46024
+E3	46024
+F3	46025
+G3	46023.4166666667
+H3	46082
+I3	46038
+J3	46024
+K3	46203
+L3	46081
+M3	46172
+N3	46054
+O3	46024
+P3	46295
+Q3	46081
+R3	46081
+S3	"2 of 5"
+T3	"4 Item 4"
+U3	"2027 Week 1"
+V3	"1item"
+W3	"1. item"
+X3	"1-item"
+Y3	"1/2 cup"
+Z3	"5%"
+AA3	"2Q2026"
+AB3	"2nd Qtr"
+AC3	"2nd Q"
+AD3	"2nd half"
+AE3	"Item 2"
+AF3	"Item 2"
+AG3	"May"
+AH3	"Feb"
+AI3	"Q2"
+AJ3	"Q2 2026"
+AK3	"Item 1"
+AL3	"Item 3"
+AM3	"3rd"
+AN3	"Q4"
+AO3	"Item 12345678901234567890"
+AP3	0.1
+AQ3	10
+AR3	"Week 2"
+AS3	"Jan 2"
+AT3	"2 Jan"
+AU3	"FY2027"
+AV3	"2027"
+AW3	"H1 2027"
+AX3	"Q1/2027"
+AY3	"Q1 FY27"
+AZ3	"Week 2"
+A4	46025
+B4	46112
+C4	46025
+D4	46025
+E4	46025
+F4	46026
+G4	46023.4583333333
+H4	46143
+I4	46039
+J4	46025
+K4	46265
+L4	46446
+M4	46203
+N4	46113
+O4	46027
+P4	46387
+Q4	46112
+R4	46111
+S4	"3 of 5"
+T4	"5 Item 4"
+U4	"2028 Week 1"
+V4	"1item"
+W4	"1. item"
+X4	"1-item"
+Y4	"1/2 cup"
+Z4	"5%"
+AA4	"3Q2026"
+AB4	"3rd Qtr"
+AC4	"3rd Q"
+AD4	"3rd half"
+AE4	"Item 4"
+AF4	"Item 3"
+AG4	"Sep"
+AH4	"Mar"
+AI4	"Q3"
+AJ4	"Q1 2027"
+AK4	"Q2"
+AL4	"Item 05"
+AM4	"5th"
+AN4	"Q5"
+AO4	"Item 12345678901234567890"
+AP4	0.1
+AQ4	15
+AR4	"Week 3"
+AS4	"Jan 3"
+AT4	"3 Jan"
+AU4	"FY2028"
+AV4	"2028"
+AW4	"H1 2028"
+AX4	"Q1/2028"
+AY4	"Q1 FY28"
+AZ4	"week 3"
+A5	46026
+B5	46142
+C5	46026
+D5	46026
+E5	46026
+F5	46027
+G5	46023.5
+H5	46204
+I5	46040
+J5	46026
+K5	46326
+L5	46812
+M5	46233
+N5	46023
+O5	46023
+P5	46477
+Q5	46142
+R5	46141
+S5	"4 of 5"
+T5	"6 Item 4"
+U5	"2029 Week 1"
+V5	"1item"
+W5	"1. item"
+X5	"1-item"
+Y5	"1/2 cup"
+Z5	"5%"
+AA5	"4Q2026"
+AB5	"4th Qtr"
+AC5	"4th Q"
+AD5	"4th half"
+AE5	"Item 1"
+AF5	"Item 4"
+AG5	"Jan"
+AH5	"Apr"
+AI5	"Q4"
+AJ5	"Q2 2027"
+AK5	"Item 2"
+AL5	"Item 07"
+AM5	"7th"
+AN5	"Q6"
+AO5	"Item 12345678901234567890"
+AP5	0.1
+AQ5	20
+AR5	"Week 4"
+AS5	"Jan 4"
+AT5	"4 Jan"
+AU5	"FY2029"
+AV5	"2029"
+AW5	"H1 2029"
+AX5	"Q1/2029"
+AY5	"Q1 FY29"
+AZ5	"week 4"
+A6	46027
+B6	46173
+C6	46027
+D6	46027
+E6	46027
+F6	46028
+G6	46023.5416666667
+H6	46266
+I6	46041
+J6	46027
+K6	46387
+L6	47177
+M6	46264
+N6	46054
+O6	46024
+P6	46568
+Q6	46173
+R6	46171
+S6	"5 of 5"
+T6	"7 Item 4"
+U6	"2030 Week 1"
+V6	"1item"
+W6	"1. item"
+X6	"1-item"
+Y6	"1/2 cup"
+Z6	"5%"
+AA6	"1Q2027"
+AB6	"1st Qtr"
+AC6	"1st Q"
+AD6	"5th half"
+AE6	"Item 2"
+AF6	"Item 5"
+AG6	"May"
+AH6	"May"
+AI6	"Q1"
+AJ6	"Q1 2028"
+AK6	"Q3"
+AL6	"Item 09"
+AM6	"9th"
+AN6	"Q7"
+AO6	"Item 12345678901234567890"
+AP6	0.1
+AQ6	25
+AR6	"Week 5"
+AS6	"Jan 5"
+AT6	"5 Jan"
+AU6	"FY2030"
+AV6	"2030"
+AW6	"H1 2030"
+AX6	"Q1/2030"
+AY6	"Q1 FY30"
+AZ6	"week 5"
+A7	46028
+B7	46203
+C7	46028
+D7	46028
+E7	46028
+F7	46029
+G7	46023.5833333333
+H7	46327
+I7	46042
+J7	46028
+K7	46446
+L7	47542
+M7	46295
+N7	46113
+O7	46027
+P7	46660
+Q7	46203
+R7	46201
+S7	"6 of 5"
+T7	"8 Item 4"
+U7	"2031 Week 1"
+V7	"1item"
+W7	"1. item"
+X7	"1-item"
+Y7	"1/2 cup"
+Z7	"5%"
+AA7	"2Q2027"
+AB7	"2nd Qtr"
+AC7	"2nd Q"
+AD7	"6th half"
+AE7	"Item 4"
+AF7	"Item 6"
+AG7	"Sep"
+AH7	"Jun"
+AI7	"Q2"
+AJ7	"Q2 2028"
+AK7	"Item 3"
+AL7	"Item 11"
+AM7	"11th"
+AN7	"Q8"
+AO7	"Item 12345678901234567890"
+AP7	0.1
+AQ7	30
+AR7	"Week 6"
+AS7	"Jan 6"
+AT7	"6 Jan"
+AU7	"FY2031"
+AV7	"2031"
+AW7	"H1 2031"
+AX7	"Q1/2031"
+AY7	"Q1 FY31"
+AZ7	"week 6"
+A8	46029
+B8	46234
+C8	46029
+D8	46029
+E8	46029
+F8	46030
+G8	46023.625
+H8	46388
+I8	46043
+J8	46029
+K8	46507
+L8	47907
+M8	46325
+N8	46023
+O8	46023
+P8	46752
+Q8	46234
+R8	46231
+S8	"7 of 5"
+T8	"9 Item 4"
+U8	"2032 Week 1"
+V8	"1item"
+W8	"1. item"
+X8	"1-item"
+Y8	"1/2 cup"
+Z8	"5%"
+AA8	"3Q2027"
+AB8	"3rd Qtr"
+AC8	"3rd Q"
+AD8	"7th half"
+AE8	"Item 1"
+AF8	"Item 7"
+AG8	"Jan"
+AH8	"Jul"
+AI8	"Q3"
+AJ8	"Q1 2029"
+AK8	"Q4"
+AL8	"Item 13"
+AM8	"13th"
+AN8	"Q9"
+AO8	"Item 12345678901234567890"
+AP8	0.1
+AQ8	35
+AR8	"Week 7"
+AS8	"Jan 7"
+AT8	"7 Jan"
+AU8	"FY2032"
+AV8	"2032"
+AW8	"H1 2032"
+AX8	"Q1/2032"
+AY8	"Q1 FY32"
+AZ8	"week 7"
+A9	46030
+B9	46265
+C9	46030
+D9	46030
+E9	46030
+F9	46031
+G9	46023.6666666667
+H9	46447
+I9	46044
+J9	46030
+K9	46568
+L9	48273
+M9	46356
+N9	46054
+O9	46024
+P9	46843
+Q9	46265
+R9	46261
+S9	"8 of 5"
+T9	"10 Item 4"
+U9	"2033 Week 1"
+V9	"1item"
+W9	"1. item"
+X9	"1-item"
+Y9	"1/2 cup"
+Z9	"5%"
+AA9	"4Q2027"
+AB9	"4th Qtr"
+AC9	"4th Q"
+AD9	"8th half"
+AE9	"Item 2"
+AF9	"Item 8"
+AG9	"May"
+AH9	"Aug"
+AI9	"Q4"
+AJ9	"Q2 2029"
+AK9	"Item 4"
+AL9	"Item 15"
+AM9	"15th"
+AN9	"Q10"
+AO9	"Item 12345678901234567890"
+AP9	0.1
+AQ9	40
+AR9	"Week 8"
+AS9	"Jan 8"
+AT9	"8 Jan"
+AU9	"FY2033"
+AV9	"2033"
+AW9	"H1 2033"
+AX9	"Q1/2033"
+AY9	"Q1 FY33"
+AZ9	"week 8"
+A10	46031
+B10	46295
+C10	46031
+D10	46031
+E10	46031
+F10	46032
+G10	46023.7083333333
+H10	46508
+I10	46045
+J10	46031
+K10	46630
+L10	48638
+M10	46386
+N10	46113
+O10	46027
+P10	46934
+Q10	46295
+R10	46291
+S10	"9 of 5"
+T10	"11 Item 4"
+U10	"2034 Week 1"
+V10	"1item"
+W10	"1. item"
+X10	"1-item"
+Y10	"1/2 cup"
+Z10	"5%"
+AA10	"1Q2028"
+AB10	"1st Qtr"
+AC10	"1st Q"
+AD10	"9th half"
+AE10	"Item 4"
+AF10	"Item 9"
+AG10	"Sep"
+AH10	"Sep"
+AI10	"Q1"
+AJ10	"Q1 2030"
+AK10	"Q1"
+AL10	"Item 17"
+AM10	"17th"
+AN10	"Q11"
+AO10	"Item 12345678901234567890"
+AP10	0.1
+AQ10	45
+AR10	"Week 9"
+AS10	"Jan 9"
+AT10	"9 Jan"
+AU10	"FY2034"
+AV10	"2034"
+AW10	"H1 2034"
+AX10	"Q1/2034"
+AY10	"Q1 FY34"
+AZ10	"week 9"
+A11	46032
+B11	46326
+C11	46032
+D11	46032
+E11	46032
+F11	46033
+G11	46023.75
+H11	46569
+I11	46046
+J11	46032
+K11	46691
+L11	49003
+M11	46417
+N11	46023
+O11	46023
+P11	47026
+Q11	46326
+R11	46321
+S11	"10 of 5"
+T11	"12 Item 4"
+U11	"2035 Week 1"
+V11	"1item"
+W11	"1. item"
+X11	"1-item"
+Y11	"1/2 cup"
+Z11	"5%"
+AA11	"2Q2028"
+AB11	"2nd Qtr"
+AC11	"2nd Q"
+AD11	"10th half"
+AE11	"Item 1"
+AF11	"Item 10"
+AG11	"Jan"
+AH11	"Oct"
+AI11	"Q2"
+AJ11	"Q2 2030"
+AK11	"Item 5"
+AL11	"Item 19"
+AM11	"19th"
+AN11	"Q12"
+AO11	"Item 12345678901234567890"
+AP11	0.1
+AQ11	50
+AR11	"Week 10"
+AS11	"Jan 10"
+AT11	"10 Jan"
+AU11	"FY2035"
+AV11	"2035"
+AW11	"H1 2035"
+AX11	"Q1/2035"
+AY11	"Q1 FY35"
+AZ11	"week 10"
+A12	46033
+B12	46356
+C12	46033
+D12	46033
+E12	46033
+F12	46034
+G12	46023.7916666667
+H12	46631
+I12	46047
+J12	46033
+K12	46752
+L12	49368
+M12	46446
+N12	46054
+O12	46024
+P12	47118
+Q12	46356
+R12	46351
+S12	"11 of 5"
+T12	"13 Item 4"
+U12	"2036 Week 1"
+V12	"1item"
+W12	"1. item"
+X12	"1-item"
+Y12	"1/2 cup"
+Z12	"5%"
+AA12	"3Q2028"
+AB12	"3rd Qtr"
+AC12	"3rd Q"
+AD12	"11th half"
+AE12	"Item 2"
+AF12	"Item 11"
+AG12	"May"
+AH12	"Nov"
+AI12	"Q3"
+AJ12	"Q1 2031"
+AK12	"Q2"
+AL12	"Item 21"
+AM12	"21st"
+AN12	"Q13"
+AO12	"Item 12345678901234567890"
+AP12	0.1
+AQ12	55
+AR12	"Week 11"
+AS12	"Jan 11"
+AT12	"11 Jan"
+AU12	"FY2036"
+AV12	"2036"
+AW12	"H1 2036"
+AX12	"Q1/2036"
+AY12	"Q1 FY36"
+AZ12	"week 11"
+A13	46034
+B13	46387
+C13	46034
+D13	46034
+E13	46034
+F13	46035
+G13	46023.8333333333
+H13	46692
+I13	46048
+J13	46034
+K13	46812
+L13	49734
+M13	46476
+N13	46113
+O13	46027
+P13	47208
+Q13	46387
+R13	46381
+S13	"12 of 5"
+T13	"14 Item 4"
+U13	"2037 Week 1"
+V13	"1item"
+W13	"1. item"
+X13	"1-item"
+Y13	"1/2 cup"
+Z13	"5%"
+AA13	"4Q2028"
+AB13	"4th Qtr"
+AC13	"4th Q"
+AD13	"12th half"
+AE13	"Item 4"
+AF13	"Item 12"
+AG13	"Sep"
+AH13	"Dec"
+AI13	"Q4"
+AJ13	"Q2 2031"
+AK13	"Item 6"
+AL13	"Item 23"
+AM13	"23rd"
+AN13	"Q14"
+AO13	"Item 12345678901234567890"
+AP13	0.1
+AQ13	60
+AR13	"Week 12"
+AS13	"Jan 12"
+AT13	"12 Jan"
+AU13	"FY2037"
+AV13	"2037"
+AW13	"H1 2037"
+AX13	"Q1/2037"
+AY13	"Q1 FY37"
+AZ13	"week 12"
+A14	46035
+B14	46418
+C14	46035
+D14	46035
+E14	46035
+F14	46036
+G14	46023.875
+H14	46753
+I14	46049
+J14	46035
+K14	46873
+L14	50099
+M14	46507
+N14	46023
+O14	46023
+P14	47299
+Q14	46418
+R14	46411
+S14	"13 of 5"
+T14	"15 Item 4"
+U14	"2038 Week 1"
+V14	"1item"
+W14	"1. item"
+X14	"1-item"
+Y14	"1/2 cup"
+Z14	"5%"
+AA14	"1Q2029"
+AB14	"1st Qtr"
+AC14	"1st Q"
+AD14	"13th half"
+AE14	"Item 1"
+AF14	"Item 13"
+AG14	"Jan"
+AH14	"Jan"
+AI14	"Q1"
+AJ14	"Q1 2032"
+AK14	"Q3"
+AL14	"Item 25"
+AM14	"25th"
+AN14	"Q15"
+AO14	"Item 12345678901234567890"
+AP14	0.1
+AQ14	65
+AR14	"Week 13"
+AS14	"Jan 13"
+AT14	"13 Jan"
+AU14	"FY2038"
+AV14	"2038"
+AW14	"H1 2038"
+AX14	"Q1/2038"
+AY14	"Q1 FY38"
+AZ14	"week 13"
+on more: A2 shows as mmm\ yyyy
+on more: B2 shows as builtin 17
+on more: C2 shows as yyyy
+on more: D2 shows as mmmm
+on more: E2 shows as d\ mmm
+on more: F2 shows as ddd
+on more: G2 shows as builtin 20
+on more: H2 shows as mmm\ yyyy
+on more: I2 shows as m/yyyy
+on more: J2 shows as yyyy\-mm
+on more: K2 shows as yyyy\-mm\-dd
+on more: L2 shows as yyyy\-mm\-dd
+on more: M2 shows as yyyy\-mm\-dd
+on more: N2 shows as yyyy\-mm\-dd
+on more: O2 shows as yyyy\-mm\-dd
+on more: P2 shows as yyyy\-mm\-dd
+on more: Q2 shows as yyyy\-mm\-dd
+on more: R2 shows as yyyy\-mm\-dd
+on more: AP2 shows as builtin 9
+on more: AQ2 shows as builtin 2
+on more: A3 shows as mmm\ yyyy
+on more: B3 shows as builtin 17
+on more: C3 shows as yyyy
+on more: D3 shows as mmmm
+on more: E3 shows as d\ mmm
+on more: F3 shows as ddd
+on more: G3 shows as builtin 20
+on more: H3 shows as mmm\ yyyy
+on more: I3 shows as m/yyyy
+on more: J3 shows as yyyy\-mm
+on more: K3 shows as yyyy\-mm\-dd
+on more: L3 shows as yyyy\-mm\-dd
+on more: M3 shows as yyyy\-mm\-dd
+on more: N3 shows as yyyy\-mm\-dd
+on more: O3 shows as yyyy\-mm\-dd
+on more: P3 shows as yyyy\-mm\-dd
+on more: Q3 shows as yyyy\-mm\-dd
+on more: R3 shows as yyyy\-mm\-dd
+on more: AP3 shows as builtin 9
+on more: AQ3 shows as builtin 1
+on more: A4 shows as mmm\ yyyy
+on more: B4 shows as builtin 17
+on more: C4 shows as yyyy
+on more: D4 shows as mmmm
+on more: E4 shows as d\ mmm
+on more: F4 shows as ddd
+on more: G4 shows as builtin 20
+on more: H4 shows as mmm\ yyyy
+on more: I4 shows as m/yyyy
+on more: J4 shows as yyyy\-mm
+on more: K4 shows as yyyy\-mm\-dd
+on more: L4 shows as yyyy\-mm\-dd
+on more: M4 shows as yyyy\-mm\-dd
+on more: N4 shows as yyyy\-mm\-dd
+on more: O4 shows as yyyy\-mm\-dd
+on more: P4 shows as yyyy\-mm\-dd
+on more: Q4 shows as yyyy\-mm\-dd
+on more: R4 shows as yyyy\-mm\-dd
+on more: AP4 shows as builtin 9
+on more: AQ4 shows as builtin 2
+on more: A5 shows as mmm\ yyyy
+on more: B5 shows as builtin 17
+on more: C5 shows as yyyy
+on more: D5 shows as mmmm
+on more: E5 shows as d\ mmm
+on more: F5 shows as ddd
+on more: G5 shows as builtin 20
+on more: H5 shows as mmm\ yyyy
+on more: I5 shows as m/yyyy
+on more: J5 shows as yyyy\-mm
+on more: K5 shows as yyyy\-mm\-dd
+on more: L5 shows as yyyy\-mm\-dd
+on more: M5 shows as yyyy\-mm\-dd
+on more: N5 shows as yyyy\-mm\-dd
+on more: O5 shows as yyyy\-mm\-dd
+on more: P5 shows as yyyy\-mm\-dd
+on more: Q5 shows as yyyy\-mm\-dd
+on more: R5 shows as yyyy\-mm\-dd
+on more: AP5 shows as builtin 9
+on more: AQ5 shows as builtin 1
+on more: A6 shows as mmm\ yyyy
+on more: B6 shows as builtin 17
+on more: C6 shows as yyyy
+on more: D6 shows as mmmm
+on more: E6 shows as d\ mmm
+on more: F6 shows as ddd
+on more: G6 shows as builtin 20
+on more: H6 shows as mmm\ yyyy
+on more: I6 shows as m/yyyy
+on more: J6 shows as yyyy\-mm
+on more: K6 shows as yyyy\-mm\-dd
+on more: L6 shows as yyyy\-mm\-dd
+on more: M6 shows as yyyy\-mm\-dd
+on more: N6 shows as yyyy\-mm\-dd
+on more: O6 shows as yyyy\-mm\-dd
+on more: P6 shows as yyyy\-mm\-dd
+on more: Q6 shows as yyyy\-mm\-dd
+on more: R6 shows as yyyy\-mm\-dd
+on more: AP6 shows as builtin 9
+on more: AQ6 shows as builtin 2
+on more: A7 shows as mmm\ yyyy
+on more: B7 shows as builtin 17
+on more: C7 shows as yyyy
+on more: D7 shows as mmmm
+on more: E7 shows as d\ mmm
+on more: F7 shows as ddd
+on more: G7 shows as builtin 20
+on more: H7 shows as mmm\ yyyy
+on more: I7 shows as m/yyyy
+on more: J7 shows as yyyy\-mm
+on more: K7 shows as yyyy\-mm\-dd
+on more: L7 shows as yyyy\-mm\-dd
+on more: M7 shows as yyyy\-mm\-dd
+on more: N7 shows as yyyy\-mm\-dd
+on more: O7 shows as yyyy\-mm\-dd
+on more: P7 shows as yyyy\-mm\-dd
+on more: Q7 shows as yyyy\-mm\-dd
+on more: R7 shows as yyyy\-mm\-dd
+on more: AP7 shows as builtin 9
+on more: AQ7 shows as builtin 1
+on more: A8 shows as mmm\ yyyy
+on more: B8 shows as builtin 17
+on more: C8 shows as yyyy
+on more: D8 shows as mmmm
+on more: E8 shows as d\ mmm
+on more: F8 shows as ddd
+on more: G8 shows as builtin 20
+on more: H8 shows as mmm\ yyyy
+on more: I8 shows as m/yyyy
+on more: J8 shows as yyyy\-mm
+on more: K8 shows as yyyy\-mm\-dd
+on more: L8 shows as yyyy\-mm\-dd
+on more: M8 shows as yyyy\-mm\-dd
+on more: N8 shows as yyyy\-mm\-dd
+on more: O8 shows as yyyy\-mm\-dd
+on more: P8 shows as yyyy\-mm\-dd
+on more: Q8 shows as yyyy\-mm\-dd
+on more: R8 shows as yyyy\-mm\-dd
+on more: AP8 shows as builtin 9
+on more: AQ8 shows as builtin 2
+on more: A9 shows as mmm\ yyyy
+on more: B9 shows as builtin 17
+on more: C9 shows as yyyy
+on more: D9 shows as mmmm
+on more: E9 shows as d\ mmm
+on more: F9 shows as ddd
+on more: G9 shows as builtin 20
+on more: H9 shows as mmm\ yyyy
+on more: I9 shows as m/yyyy
+on more: J9 shows as yyyy\-mm
+on more: K9 shows as yyyy\-mm\-dd
+on more: L9 shows as yyyy\-mm\-dd
+on more: M9 shows as yyyy\-mm\-dd
+on more: N9 shows as yyyy\-mm\-dd
+on more: O9 shows as yyyy\-mm\-dd
+on more: P9 shows as yyyy\-mm\-dd
+on more: Q9 shows as yyyy\-mm\-dd
+on more: R9 shows as yyyy\-mm\-dd
+on more: AP9 shows as builtin 9
+on more: AQ9 shows as builtin 1
+on more: A10 shows as mmm\ yyyy
+on more: B10 shows as builtin 17
+on more: C10 shows as yyyy
+on more: D10 shows as mmmm
+on more: E10 shows as d\ mmm
+on more: F10 shows as ddd
+on more: G10 shows as builtin 20
+on more: H10 shows as mmm\ yyyy
+on more: I10 shows as m/yyyy
+on more: J10 shows as yyyy\-mm
+on more: K10 shows as yyyy\-mm\-dd
+on more: L10 shows as yyyy\-mm\-dd
+on more: M10 shows as yyyy\-mm\-dd
+on more: N10 shows as yyyy\-mm\-dd
+on more: O10 shows as yyyy\-mm\-dd
+on more: P10 shows as yyyy\-mm\-dd
+on more: Q10 shows as yyyy\-mm\-dd
+on more: R10 shows as yyyy\-mm\-dd
+on more: AP10 shows as builtin 9
+on more: AQ10 shows as builtin 2
+on more: A11 shows as mmm\ yyyy
+on more: B11 shows as builtin 17
+on more: C11 shows as yyyy
+on more: D11 shows as mmmm
+on more: E11 shows as d\ mmm
+on more: F11 shows as ddd
+on more: G11 shows as builtin 20
+on more: H11 shows as mmm\ yyyy
+on more: I11 shows as m/yyyy
+on more: J11 shows as yyyy\-mm
+on more: K11 shows as yyyy\-mm\-dd
+on more: L11 shows as yyyy\-mm\-dd
+on more: M11 shows as yyyy\-mm\-dd
+on more: N11 shows as yyyy\-mm\-dd
+on more: O11 shows as yyyy\-mm\-dd
+on more: P11 shows as yyyy\-mm\-dd
+on more: Q11 shows as yyyy\-mm\-dd
+on more: R11 shows as yyyy\-mm\-dd
+on more: AP11 shows as builtin 9
+on more: AQ11 shows as builtin 1
+on more: A12 shows as mmm\ yyyy
+on more: B12 shows as builtin 17
+on more: C12 shows as yyyy
+on more: D12 shows as mmmm
+on more: E12 shows as d\ mmm
+on more: F12 shows as ddd
+on more: G12 shows as builtin 20
+on more: H12 shows as mmm\ yyyy
+on more: I12 shows as m/yyyy
+on more: J12 shows as yyyy\-mm
+on more: K12 shows as yyyy\-mm\-dd
+on more: L12 shows as yyyy\-mm\-dd
+on more: M12 shows as yyyy\-mm\-dd
+on more: N12 shows as yyyy\-mm\-dd
+on more: O12 shows as yyyy\-mm\-dd
+on more: P12 shows as yyyy\-mm\-dd
+on more: Q12 shows as yyyy\-mm\-dd
+on more: R12 shows as yyyy\-mm\-dd
+on more: AP12 shows as builtin 9
+on more: AQ12 shows as builtin 2
+on more: A13 shows as mmm\ yyyy
+on more: B13 shows as builtin 17
+on more: C13 shows as yyyy
+on more: D13 shows as mmmm
+on more: E13 shows as d\ mmm
+on more: F13 shows as ddd
+on more: G13 shows as builtin 20
+on more: H13 shows as mmm\ yyyy
+on more: I13 shows as m/yyyy
+on more: J13 shows as yyyy\-mm
+on more: K13 shows as yyyy\-mm\-dd
+on more: L13 shows as yyyy\-mm\-dd
+on more: M13 shows as yyyy\-mm\-dd
+on more: N13 shows as yyyy\-mm\-dd
+on more: O13 shows as yyyy\-mm\-dd
+on more: P13 shows as yyyy\-mm\-dd
+on more: Q13 shows as yyyy\-mm\-dd
+on more: R13 shows as yyyy\-mm\-dd
+on more: AP13 shows as builtin 9
+on more: AQ13 shows as builtin 1
+on more: A14 shows as mmm\ yyyy
+on more: B14 shows as builtin 17
+on more: C14 shows as yyyy
+on more: D14 shows as mmmm
+on more: E14 shows as d\ mmm
+on more: F14 shows as ddd
+on more: G14 shows as builtin 20
+on more: H14 shows as mmm\ yyyy
+on more: I14 shows as m/yyyy
+on more: J14 shows as yyyy\-mm
+on more: K14 shows as yyyy\-mm\-dd
+on more: L14 shows as yyyy\-mm\-dd
+on more: M14 shows as yyyy\-mm\-dd
+on more: N14 shows as yyyy\-mm\-dd
+on more: O14 shows as yyyy\-mm\-dd
+on more: P14 shows as yyyy\-mm\-dd
+on more: Q14 shows as yyyy\-mm\-dd
+on more: R14 shows as yyyy\-mm\-dd
+on more: AP14 shows as builtin 9
+on more: AQ14 shows as builtin 2

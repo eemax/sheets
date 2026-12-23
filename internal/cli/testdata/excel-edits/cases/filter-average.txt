@@ -1,0 +1,13 @@
+# Above and below the average, over numbers, texts, errors and shares.
+book: internal/cli/testdata/excel-edits/books/filters.xlsx
+show: filters
+show: no cells
+excel: autofilter range range "A1:F21" of worksheet "S01" of wb field 6 criteria1 filter above average operator filter dynamic
+excel: autofilter range range "A1:F21" of worksheet "S02" of wb field 6 criteria1 filter below average operator filter dynamic
+excel: autofilter range range "A1:F21" of worksheet "S03" of wb field 2 criteria1 filter above average operator filter dynamic
+excel: autofilter range range "A1:F21" of worksheet "S04" of wb field 2 criteria1 filter below average operator filter dynamic
+excel: autofilter range range "A1:F21" of worksheet "S05" of wb field 4 criteria1 filter above average operator filter dynamic
+excel: autofilter range range "A1:F21" of worksheet "S06" of wb field 5 criteria1 filter above average operator filter dynamic
+excel: autofilter range range "A1:F21" of worksheet "S07" of wb field 5 criteria1 filter below average operator filter dynamic
+excel: autofilter range range "A1:F21" of worksheet "S08" of wb field 1 criteria1 filter above average operator filter dynamic
+excel: autofilter range range "A1:F21" of worksheet "S09" of wb field 3 criteria1 filter below average operator filter dynamic

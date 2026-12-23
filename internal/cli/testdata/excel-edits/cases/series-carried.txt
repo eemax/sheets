@@ -1,0 +1,11 @@
+# What goes along with a dragged cell: its look, note, link, validation and rule; over cells that hold something, and over merged ones.
+book: internal/cli/testdata/excel-edits/books/carried.xlsx
+show: only Carried
+show: formats
+show: looks
+show: linked
+excel: autofill range "A2:A3" of worksheet "Carried" of wb destination range "A2:A8" of worksheet "Carried" of wb
+excel: autofill range "B2" of worksheet "Carried" of wb destination range "B2:B8" of worksheet "Carried" of wb
+excel: autofill range "C2:C3" of worksheet "Carried" of wb destination range "C2:C8" of worksheet "Carried" of wb
+excel: autofill range "D2:D3" of worksheet "Carried" of wb destination range "D2:D8" of worksheet "Carried" of wb
+excel: autofill range "F2" of worksheet "Carried" of wb destination range "F2:F8" of worksheet "Carried" of wb

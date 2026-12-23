@@ -1,0 +1,162 @@
+# What desktop Excel does with the edit of this name in cases/, recorded by
+# scripts/oracle.sh record-edits. Never edit this file by hand (docs/excel-oracle.md):
+# the sum is of everything below it.
+sum	cb8a904e039e9be6b545d4a7c5b76a9fcb6d1909babaf289cc5c5831e3bd57a5
+desktop	desktop Excel for Mac; 16.118 (build 1214); macOS en_US@rg=sezzzz, separators .,, currency $; 2026-12-24
+asked	ca806abbfd554a81
+after
+sheet type05
+A2	5
+B2	5
+C2	46053
+D2	46053
+E2	"Jan"
+F2	"Item 1"
+G2	"text"
+H2	46024
+I2	45351
+J2	2
+A3	5
+B3	7
+C3	46081
+D3	46081
+E3	"Feb"
+F3	"Item 1"
+G3	"text"
+H3	46055
+I3	45382
+J3	4
+A4	5
+B4	5
+C4	46112
+D4	46112
+E4	"Mar"
+F4	"Item 1"
+G4	"text"
+H4	46083
+I4	45412
+J4	8
+A5	5
+B5	7
+C5	46142
+D5	46142
+E5	"Apr"
+F5	"Item 1"
+G5	"text"
+H5	46114
+I5	45443
+J5	2
+A6	5
+B6	5
+C6	46173
+D6	46173
+E6	"May"
+F6	"Item 1"
+G6	"text"
+H6	46144
+I6	45473
+J6	4
+A7	5
+B7	7
+C7	46203
+D7	46203
+E7	"Jun"
+F7	"Item 1"
+G7	"text"
+H7	46175
+I7	45504
+J7	8
+A8	5
+B8	5
+C8	46234
+D8	46234
+E8	"Jul"
+F8	"Item 1"
+G8	"text"
+H8	46205
+I8	45535
+J8	2
+A9	5
+B9	7
+C9	46265
+D9	46265
+E9	"Aug"
+F9	"Item 1"
+G9	"text"
+H9	46236
+I9	45565
+J9	4
+A10	5
+B10	5
+C10	46295
+D10	46295
+E10	"Sep"
+F10	"Item 1"
+G10	"text"
+H10	46267
+I10	45596
+J10	8
+A11	5
+B11	7
+C11	46326
+D11	46326
+E11	"Oct"
+F11	"Item 1"
+G11	"text"
+H11	46297
+I11	45626
+J11	2
+A12	5
+B12	5
+C12	46356
+D12	46356
+E12	"Nov"
+F12	"Item 1"
+G12	"text"
+H12	46328
+I12	45657
+J12	4
+on type05: C2 shows as yyyy\-mm\-dd
+on type05: D2 shows as yyyy\-mm\-dd
+on type05: H2 shows as yyyy\-mm\-dd
+on type05: I2 shows as yyyy\-mm\-dd
+on type05: C3 shows as yyyy\-mm\-dd
+on type05: D3 shows as yyyy\-mm\-dd
+on type05: H3 shows as yyyy\-mm\-dd
+on type05: I3 shows as yyyy\-mm\-dd
+on type05: C4 shows as yyyy\-mm\-dd
+on type05: D4 shows as yyyy\-mm\-dd
+on type05: H4 shows as yyyy\-mm\-dd
+on type05: I4 shows as yyyy\-mm\-dd
+on type05: C5 shows as yyyy\-mm\-dd
+on type05: D5 shows as yyyy\-mm\-dd
+on type05: H5 shows as yyyy\-mm\-dd
+on type05: I5 shows as yyyy\-mm\-dd
+on type05: C6 shows as yyyy\-mm\-dd
+on type05: D6 shows as yyyy\-mm\-dd
+on type05: H6 shows as yyyy\-mm\-dd
+on type05: I6 shows as yyyy\-mm\-dd
+on type05: C7 shows as yyyy\-mm\-dd
+on type05: D7 shows as yyyy\-mm\-dd
+on type05: H7 shows as yyyy\-mm\-dd
+on type05: I7 shows as yyyy\-mm\-dd
+on type05: C8 shows as yyyy\-mm\-dd
+on type05: D8 shows as yyyy\-mm\-dd
+on type05: H8 shows as yyyy\-mm\-dd
+on type05: I8 shows as yyyy\-mm\-dd
+on type05: C9 shows as yyyy\-mm\-dd
+on type05: D9 shows as yyyy\-mm\-dd
+on type05: H9 shows as yyyy\-mm\-dd
+on type05: I9 shows as yyyy\-mm\-dd
+on type05: C10 shows as yyyy\-mm\-dd
+on type05: D10 shows as yyyy\-mm\-dd
+on type05: H10 shows as yyyy\-mm\-dd
+on type05: I10 shows as yyyy\-mm\-dd
+on type05: C11 shows as yyyy\-mm\-dd
+on type05: D11 shows as yyyy\-mm\-dd
+on type05: H11 shows as yyyy\-mm\-dd
+on type05: I11 shows as yyyy\-mm\-dd
+on type05: C12 shows as yyyy\-mm\-dd
+on type05: D12 shows as yyyy\-mm\-dd
+on type05: H12 shows as yyyy\-mm\-dd
+on type05: I12 shows as yyyy\-mm\-dd

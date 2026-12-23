@@ -1,0 +1,558 @@
+package filter
+
+import (
+	"fmt"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/eemax/sheets/internal/grid"
+	"github.com/eemax/sheets/internal/input"
+)
+
+// Split parts "Units > 100" into the header it starts with, one of the labels
+// (as many as the filter has columns), and the condition. A column may be named by
+// its letter too, or its header stand in brackets: [Net = gross] > 5.
+func Split(s string, labels []string, first int) (col int, cond string, err error) {
+	s = strings.TrimSpace(s)
+	best, at := -1, 0
+	try := func(i int, name string) {
+		if len(name) == 0 || len(name) <= at || len(s) < len(name) || !strings.EqualFold(s[:len(name)], name) {
+			return
+		}
+		rest := s[len(name):]
+		if rest != "" && !strings.ContainsAny(rest[:1], " =<>") {
+			return // a longer word
+		}
+		best, at = i, len(name)
+	}
+	for i, l := range labels {
+		l = strings.Join(strings.Fields(l), " ")
+		try(i, l)
+		try(i, "["+l+"]")
+	}
+	if best < 0 {
+		word := s
+		if i := strings.IndexAny(s, " =<>"); i > 0 {
+			word = s[:i]
+		}
+		if c, ok := grid.ColIndex(strings.ToUpper(word)); ok && c >= first && c < first+len(labels) {
+			best, at = c-first, len(word)
+		}
+	}
+	if best < 0 {
+		var have []string
+		for i, l := range labels {
+			if l == "" {
+				l = grid.ColName(first + i)
+			}
+			have = append(have, l)
+		}
+		return 0, "", fmt.Errorf("%q starts with no column of the filter; they are: %s", s, strings.Join(have, ", "))
+	}
+	return best, strings.TrimSpace(s[at:]), nil
+}
+
+const grammar = "a condition is one of: = X, <> X, > X, >= X, < X, <= X (two of them with and, or), between X and Y, in A, B, C, in 2026-03, in March, in Q1, contains X, not contains X, begins with X, ends with X, blank, not blank, top 10, bottom 5, top 10%, above average, below average"
+
+var (
+	opAt     = regexp.MustCompile(`^(<>|>=|<=|=|<|>)\s*(.*)$`)
+	topAt    = regexp.MustCompile(`(?i)^(top|bottom)\s+(\d+)\s*(%|percent)?$`)
+	joinAt   = regexp.MustCompile(`(?i)\s+(and|or)\s+`)
+	betweenA = regexp.MustCompile(`(?i)^between\s+(.+?)\s+and\s+(.+)$`)
+	yearAt   = regexp.MustCompile(`^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?$`)
+	quarterA = regexp.MustCompile(`(?i)^Q([1-4])$`)
+	wordsAt  = regexp.MustCompile(`(?i)^(not\s+contains|contains|begins\s+with|ends\s+with)\s+(.+)$`)
+)
+
+var months = []string{"January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"}
+
+// month reads the name of a month, whole or its first three letters.
+func month(s string) int {
+	for i, m := range months {
+		if strings.EqualFold(s, m) || strings.EqualFold(s, m[:3]) {
+			return i + 1
+		}
+	}
+	return 0
+}
+
+// Build makes a column's choice of a condition in words, over its cells: which
+// value Excel's list would show for a number depends on them. notes say what is
+// not plain from the condition.
+func Build(id int, cond string, cells []Cell, d1904 bool) (Column, []string, error) {
+	c := Column{ID: id}
+	b := builder{cells: cells, d1904: d1904}
+	text := strings.TrimSpace(cond)
+	low := strings.ToLower(strings.Join(strings.Fields(text), " "))
+	switch {
+	case low == "":
+		return c, nil, fmt.Errorf("no condition; %s", grammar)
+	case low == "blank":
+		c.Blank = true
+		return c, nil, nil
+	case low == "not blank":
+		c.Tests = []Test{{"<>", " "}}
+		return c, nil, nil
+	case low == "above average" || low == "below average":
+		c.Dynamic = &Dynamic{Type: strings.Replace(low, " a", "A", 1)}
+		return c, nil, nil
+	case topAt.MatchString(low):
+		g := topAt.FindStringSubmatch(low)
+		n, _ := strconv.Atoi(g[2])
+		if limit := map[bool]int{true: 100, false: 500}[g[3] != ""]; n < 1 || n > limit {
+			return c, nil, fmt.Errorf("%s: Excel takes 1 to %d", text, limit)
+		}
+		c.Top = &Top{N: float64(n), Percent: g[3] != "", Bottom: g[1] == "bottom"}
+		return c, nil, nil
+	case strings.HasPrefix(low, "in "):
+		err := b.list(&c, items(text[3:]))
+		return c, b.notes, err
+	}
+	if g := betweenA.FindStringSubmatch(text); g != nil {
+		lo, err := b.value(">=", g[1])
+		if err != nil {
+			return c, nil, err
+		}
+		hi, err := b.value("<=", g[2])
+		c.Tests, c.And = []Test{{">=", lo}, {"<=", hi}}, true
+		return c, b.notes, err
+	}
+	parts, and, err := tests(text)
+	if err != nil {
+		return c, nil, err
+	}
+	c.And = and
+	// Equal to one value, or to either of two, is Excel's list of values.
+	if !and || len(parts) == 1 {
+		if !slices.ContainsFunc(parts, func(p [2]string) bool { return p[0] != "=" || isWild(p[1]) && !quotedText(p[1]) }) {
+			var vals []string
+			for _, p := range parts {
+				vals = append(vals, p[1])
+			}
+			err := b.list(&c, vals)
+			return c, b.notes, err
+		}
+	}
+	for _, p := range parts {
+		op, v := p[0], p[1]
+		switch op {
+		case "contains", "not contains", "begins with", "ends with":
+			v = strings.NewReplacer("~", "~~", "*", "~*", "?", "~?").Replace(unquote(v))
+			switch op {
+			case "begins with":
+				v += "*"
+			case "ends with":
+				v = "*" + v
+			default:
+				v = "*" + v + "*"
+			}
+			c.Tests = append(c.Tests, Test{map[bool]string{true: "<>", false: "="}[op == "not contains"], v})
+			b.textOnly(v)
+			continue
+		case "=":
+			if isWild(v) && !quotedText(v) {
+				b.textOnly(v)
+				break
+			}
+			// Beside another test too Excel compares what cells show.
+			var one Column
+			if err := b.list(&one, []string{v}); err != nil {
+				return c, nil, err
+			}
+			if len(one.Values) != 1 || len(one.Dates) > 0 || isWild(one.Values[0]) {
+				return c, nil, unjudged("= %s beside another test is more than one value in Excel's list, which it cannot hold there", v)
+			}
+			v = one.Values[0]
+		default:
+			if v, err = b.value(op, v); err != nil {
+				return c, nil, err
+			}
+		}
+		c.Tests = append(c.Tests, Test{op, v})
+	}
+	return c, b.notes, nil
+}
+
+// Join puts a second condition on a column beside the first: both are to hold.
+func Join(a, b Column) (Column, error) {
+	if len(a.Tests) == 1 && len(b.Tests) == 1 {
+		a.Tests, a.And = append(slices.Clone(a.Tests), b.Tests[0]), true
+		return a, nil
+	}
+	return a, fmt.Errorf("Excel holds one choice for a column: one list of values, or two comparisons at most")
+}
+
+type builder struct {
+	cells []Cell
+	d1904 bool
+	notes []string
+}
+
+func (b *builder) note(format string, args ...any) {
+	b.notes = append(b.notes, fmt.Sprintf(format, args...))
+}
+
+func quotedText(s string) bool { return len(s) > 1 && s[0] == '"' && s[len(s)-1] == '"' }
+
+func unquote(s string) string {
+	s = strings.TrimSpace(s)
+	if quotedText(s) {
+		return strings.ReplaceAll(s[1:len(s)-1], `""`, `"`)
+	}
+	return s
+}
+
+// items parts a list at its commas, but those in quotes and in numbers (1,234.50).
+func items(s string) []string {
+	var out []string
+	start, in := 0, false
+	for i := 0; i < len(s); i++ {
+		switch {
+		case s[i] == '"':
+			in = !in
+		case s[i] == ',' && !in:
+			out = append(out, strings.TrimSpace(s[start:i]))
+			start = i + 1
+		}
+	}
+	return slices.DeleteFunc(append(out, strings.TrimSpace(s[start:])), func(s string) bool { return s == "" })
+}
+
+// tests parts "> 5 and <= 9" into its one or two tests.
+func tests(s string) (parts [][2]string, and bool, err error) {
+	read := func(s string) ([2]string, bool) {
+		s = strings.TrimSpace(s)
+		if g := opAt.FindStringSubmatch(s); g != nil {
+			return [2]string{g[1], strings.TrimSpace(g[2])}, true
+		}
+		if g := wordsAt.FindStringSubmatch(s); g != nil {
+			return [2]string{strings.ToLower(strings.Join(strings.Fields(g[1]), " ")), strings.TrimSpace(g[2])}, true
+		}
+		return [2]string{}, false
+	}
+	// "= Salt and pepper" is one value: it parts only where a test follows.
+	for _, at := range joinAt.FindAllStringSubmatchIndex(s, -1) {
+		a, ok1 := read(s[:at[0]])
+		b, ok2 := read(s[at[1]:])
+		if !ok1 || !ok2 {
+			continue
+		}
+		for _, more := range joinAt.FindAllStringIndex(s[at[1]:], -1) {
+			if _, third := read(s[at[1]+more[1]:]); third {
+				return nil, false, fmt.Errorf("%s: Excel takes two tests on a column at most; for several values: in A, B, C", s)
+			}
+		}
+		parts, and = [][2]string{a, b}, strings.EqualFold(s[at[2]:at[3]], "and")
+		break
+	}
+	if parts == nil {
+		one, ok := read(s)
+		if !ok {
+			return nil, false, fmt.Errorf("cannot read the condition %q; %s", s, grammar)
+		}
+		parts = [][2]string{one}
+	}
+	for _, p := range parts {
+		if p[1] == "" {
+			return nil, false, fmt.Errorf("%s: compared with nothing; for empty cells: blank, not blank", s)
+		}
+	}
+	return parts, and, nil
+}
+
+// numberOf reads a number, a date or a percentage, as set does.
+func (b *builder) numberOf(s string) (float64, input.Value, bool) {
+	if quotedText(s) {
+		return 0, input.Value{}, false
+	}
+	v := input.Parse(strings.TrimSpace(s), false)
+	if v.Kind != grid.Number {
+		return 0, v, false
+	}
+	n := v.Num
+	if b.d1904 && (v.Fmt.Kind == grid.Date || v.Fmt.Kind == grid.DateTime) {
+		n -= 1462
+	}
+	return n, v, true
+}
+
+// value is what a comparison's value is in the file.
+func (b *builder) value(op, s string) (string, error) {
+	n, v, ok := b.numberOf(s)
+	texts, nums, later := 0, 0, 0
+	for _, c := range b.cells {
+		switch c.Kind {
+		case grid.Text:
+			if !c.blank() {
+				texts++
+			}
+		case grid.Number:
+			nums++
+			if ok && n == float64(int(n)) && c.Num > n && c.Num < n+1 {
+				later++
+			}
+		}
+	}
+	if !ok {
+		s = unquote(s)
+		if op != "<>" && nums > 0 && texts == 0 {
+			return "", fmt.Errorf("%s %s compares with a text, and the column holds numbers; dates are written 2026-03-31", op, s)
+		}
+		if yearAt.MatchString(s) && op != "<>" {
+			return "", fmt.Errorf("%s %s: write the whole date, like %s-01", op, s, s)
+		}
+		return s, nil
+	}
+	if op != "<>" && texts > 0 {
+		b.note("%s of the column %s text, which %s compares with no number", count(texts, "cell"), map[bool]string{true: "holds", false: "hold"}[texts == 1], op)
+	}
+	if v.Fmt.Kind == grid.Date && (op == "<=" || op == "<>") && later > 0 {
+		b.note("%s later that day (a date with a time) %s after %s to Excel: < the next day takes the whole day in", count(later, "cell"), map[bool]string{true: "is", false: "are"}[later == 1], strings.TrimSpace(s))
+	}
+	return number(n), nil
+}
+
+func count(n int, what string) string {
+	if n != 1 {
+		what += "s"
+	}
+	return fmt.Sprintf("%d %s", n, what)
+}
+
+// textOnly notes numbers a test on text passes over.
+func (b *builder) textOnly(pattern string) {
+	n := 0
+	for _, c := range b.cells {
+		if c.Kind == grid.Number {
+			n++
+		}
+	}
+	if n > 0 {
+		b.note("%s of the column %s a number or a date, which Excel's text conditions never match", count(n, "cell"), map[bool]string{true: "holds", false: "hold"}[n == 1])
+	}
+}
+
+// list chooses values as a person ticks them: Excel's list holds what the
+// cells show, and dates by year, month and day.
+func (b *builder) list(c *Column, vals []string) error {
+	if len(vals) == 0 {
+		return fmt.Errorf("in: name the values, like in North, South")
+	}
+	dated := 0
+	for _, x := range b.cells {
+		if x.Dated {
+			dated++
+		}
+	}
+	if len(vals) == 1 && dated > 0 && !quotedText(vals[0]) {
+		m := month(vals[0])
+		if g := quarterA.FindStringSubmatch(vals[0]); g != nil {
+			c.Dynamic = &Dynamic{Type: "Q" + g[1]}
+			return nil
+		} else if m > 0 && !b.shows(vals[0]) {
+			c.Dynamic = &Dynamic{Type: "M" + strconv.Itoa(m)}
+			return nil
+		}
+	}
+	var missing []string
+	for _, v := range vals {
+		if strings.EqualFold(v, "blank") && !b.shows("blank") {
+			c.Blank = true
+			continue
+		}
+		found := false
+		if g := yearAt.FindStringSubmatch(v); g != nil && dated > 0 {
+			d := Dates{Unit: "year"}
+			for i, p := range g[1:] {
+				if p != "" {
+					d.Parts[i], _ = strconv.Atoi(p)
+					d.Unit = units[i]
+				}
+			}
+			if slices.ContainsFunc(b.cells, func(x Cell) bool { return x.Dated && d.has(x.When) }) {
+				c.Dates, found = append(c.Dates, d), true
+			}
+		}
+		// What the cells that hold the number show, or that very text.
+		n, _, isNum := b.numberOf(v)
+		want := trimmed(unquote(v))
+		var beside []string
+		for _, x := range b.cells {
+			if x.blank() || found && x.Dated {
+				continue
+			}
+			if isNum && x.Kind == grid.Number && Same(x.Num, n) || same(x.Shown, want) {
+				if s := trimmed(x.Shown); !slices.ContainsFunc(c.Values, func(v string) bool { return same(v, s) }) {
+					c.Values = append(c.Values, s)
+				}
+				found = true
+			}
+		}
+		if isNum && found {
+			for _, x := range b.cells {
+				if x.Kind == grid.Number && !x.Dated && !Same(x.Num, n) && slices.ContainsFunc(c.Values, func(v string) bool { return same(v, x.Shown) }) && slices.ContainsFunc(b.cells, func(y Cell) bool {
+					return y.Kind == grid.Number && Same(y.Num, n) && y.Shown == x.Shown
+				}) && !slices.Contains(beside, grid.ShowNumber(x.Num)) {
+					beside = append(beside, grid.ShowNumber(x.Num))
+				}
+			}
+			if len(beside) > 0 {
+				b.note("Excel's list goes by what cells show: %s shows as %s too, and is let through", strings.Join(beside[:min(len(beside), 3)], ", "), v)
+			}
+		}
+		if !found {
+			missing = append(missing, v)
+		}
+	}
+	if len(missing) == 0 {
+		return nil
+	}
+	if len(missing) == len(vals) {
+		return fmt.Errorf("no cell of the column shows %s; it shows %s", strings.Join(missing, " or "), b.sample())
+	}
+	b.note("no cell shows %s", strings.Join(missing, " or "))
+	return nil
+}
+
+func (b *builder) shows(s string) bool {
+	return slices.ContainsFunc(b.cells, func(c Cell) bool { return same(c.Shown, s) })
+}
+
+// sample lists the first few values a column shows.
+func (b *builder) sample() string {
+	var out []string
+	more := 0
+	for _, c := range b.cells {
+		s := trimmed(c.Shown)
+		if s == "" || slices.Contains(out, s) {
+			continue
+		}
+		if len(out) == 8 {
+			more++
+			continue
+		}
+		out = append(out, s)
+	}
+	if len(out) == 0 {
+		return "nothing"
+	}
+	s := strings.Join(out, ", ")
+	if more > 0 {
+		s += ", …"
+	}
+	return s
+}
+
+// value writes a file's number for people: a date where the column holds dates.
+func shownValue(v string, dated, d1904 bool) string {
+	n, err := strconv.ParseFloat(v, 64)
+	if err != nil {
+		return v
+	}
+	if dated && n >= 1 && n < 2958466 {
+		return grid.FormatTemporal(n, grid.DateTime, d1904)
+	}
+	return grid.ShowNumber(n)
+}
+
+// Words say a column's choice, as Build reads it. dated tells that the column
+// holds dates.
+func (c *Column) Words(dated, d1904 bool) string {
+	switch {
+	case c.Other != "":
+		return "by " + c.Other
+	case c.Top != nil:
+		s := map[bool]string{true: "bottom ", false: "top "}[c.Top.Bottom] + number(c.Top.N)
+		if c.Top.Percent {
+			s += "%"
+		}
+		return s
+	case c.Dynamic != nil:
+		return c.Dynamic.Words()
+	case len(c.Tests) == 2 && c.And && c.Tests[0].Op == ">=" && c.Tests[1].Op == "<=":
+		return "between " + shownValue(c.Tests[0].Val, dated, d1904) + " and " + shownValue(c.Tests[1].Val, dated, d1904)
+	case len(c.Tests) > 0:
+		var out []string
+		for _, t := range c.Tests {
+			out = append(out, t.words(dated, d1904))
+		}
+		return strings.Join(out, map[bool]string{true: " and ", false: " or "}[c.And])
+	}
+	var out []string
+	for _, v := range c.Values {
+		if strings.ContainsAny(v, ",\"") {
+			v = `"` + strings.ReplaceAll(v, `"`, `""`) + `"`
+		}
+		out = append(out, v)
+	}
+	for _, d := range c.Dates {
+		s := fmt.Sprintf("%04d", d.Parts[0])
+		for i, f := range []string{"", "-%02d", "-%02d", " %02d", ":%02d", ":%02d"} {
+			if i > 0 && slices.Index(units, d.Unit) >= i {
+				s += fmt.Sprintf(f, d.Parts[i])
+			}
+		}
+		out = append(out, s)
+	}
+	if c.Blank {
+		out = append(out, "blank")
+	}
+	switch {
+	case len(out) == 1 && c.Blank:
+		return "blank"
+	case len(out) == 1 && len(c.Dates) == 0:
+		return "= " + out[0]
+	}
+	if len(out) > 8 {
+		out = append(out[:8], fmt.Sprintf("… (%d more)", len(out)-8))
+	}
+	return "in " + strings.Join(out, ", ")
+}
+
+func (t Test) words(dated, d1904 bool) string {
+	if t.Op == "<>" && trimmed(t.Val) == "" {
+		return "not blank"
+	}
+	inner := strings.TrimSuffix(strings.TrimPrefix(t.Val, "*"), "*")
+	plain := !strings.ContainsAny(strings.NewReplacer("~~", "", "~*", "", "~?", "").Replace(inner), "*?") && inner != "" && !strings.HasSuffix(inner, "~")
+	text := strings.NewReplacer("~~", "~", "~*", "*", "~?", "?").Replace(inner)
+	starts, ends := strings.HasPrefix(t.Val, "*"), strings.HasSuffix(t.Val, "*") && len(t.Val) > 1
+	switch {
+	case plain && starts && ends && t.Op == "=":
+		return "contains " + text
+	case plain && starts && ends && t.Op == "<>":
+		return "not contains " + text
+	case plain && ends && t.Op == "=":
+		return "begins with " + text
+	case plain && starts && t.Op == "=":
+		return "ends with " + text
+	}
+	return t.Op + " " + shownValue(t.Val, dated, d1904)
+}
+
+// Words say what Excel works out.
+func (d *Dynamic) Words() string {
+	switch {
+	case d.Type == "aboveAverage":
+		return "above average"
+	case d.Type == "belowAverage":
+		return "below average"
+	case len(d.Type) > 1 && d.Type[0] == 'M':
+		if m, err := strconv.Atoi(d.Type[1:]); err == nil && m >= 1 && m <= 12 {
+			return "in " + months[m-1]
+		}
+	case len(d.Type) == 2 && d.Type[0] == 'Q':
+		return "in " + d.Type
+	}
+	var b strings.Builder // thisMonth, yearToDate
+	for _, r := range d.Type {
+		if r >= 'A' && r <= 'Z' {
+			b.WriteByte(' ')
+			r += 'a' - 'A'
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}

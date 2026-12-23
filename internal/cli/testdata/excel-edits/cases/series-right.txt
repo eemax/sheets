@@ -1,0 +1,26 @@
+# The same to the right: a question a row.
+book: internal/cli/testdata/excel-edits/books/series.xlsx
+show: only right
+show: formats
+excel: autofill range "B1:B1" of worksheet "right" of wb destination range "B1:H1" of worksheet "right" of wb
+excel: autofill range "B2:C2" of worksheet "right" of wb destination range "B2:H2" of worksheet "right" of wb
+excel: autofill range "B3:C3" of worksheet "right" of wb destination range "B3:H3" of worksheet "right" of wb
+excel: autofill range "B4:D4" of worksheet "right" of wb destination range "B4:H4" of worksheet "right" of wb
+excel: autofill range "B5:C5" of worksheet "right" of wb destination range "B5:H5" of worksheet "right" of wb
+excel: autofill range "B6:C6" of worksheet "right" of wb destination range "B6:H6" of worksheet "right" of wb
+excel: autofill range "B7:C7" of worksheet "right" of wb destination range "B7:H7" of worksheet "right" of wb
+excel: autofill range "B8:B8" of worksheet "right" of wb destination range "B8:H8" of worksheet "right" of wb
+excel: autofill range "B9:B9" of worksheet "right" of wb destination range "B9:H9" of worksheet "right" of wb
+excel: autofill range "B10:C10" of worksheet "right" of wb destination range "B10:H10" of worksheet "right" of wb
+excel: autofill range "B11:C11" of worksheet "right" of wb destination range "B11:H11" of worksheet "right" of wb
+excel: autofill range "B12:C12" of worksheet "right" of wb destination range "B12:H12" of worksheet "right" of wb
+excel: autofill range "B13:B13" of worksheet "right" of wb destination range "B13:H13" of worksheet "right" of wb
+excel: autofill range "B14:B14" of worksheet "right" of wb destination range "B14:H14" of worksheet "right" of wb
+excel: autofill range "B15:B15" of worksheet "right" of wb destination range "B15:H15" of worksheet "right" of wb
+excel: autofill range "B16:B16" of worksheet "right" of wb destination range "B16:H16" of worksheet "right" of wb
+excel: autofill range "B17:B17" of worksheet "right" of wb destination range "B17:H17" of worksheet "right" of wb
+excel: autofill range "B18:C18" of worksheet "right" of wb destination range "B18:H18" of worksheet "right" of wb
+excel: autofill range "B19:B19" of worksheet "right" of wb destination range "B19:H19" of worksheet "right" of wb
+excel: autofill range "B20:B20" of worksheet "right" of wb destination range "B20:H20" of worksheet "right" of wb
+excel: autofill range "B21:B21" of worksheet "right" of wb destination range "B21:H21" of worksheet "right" of wb
+excel: autofill range "B22:B22" of worksheet "right" of wb destination range "B22:H22" of worksheet "right" of wb

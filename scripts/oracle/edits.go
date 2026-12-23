@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/eemax/sheets/scripts/oracle/excel"
 )
@@ -30,6 +31,7 @@ func recordEdits(args []string) error {
 		return err
 	}
 	defer d.Close()
+	d.Timeout = 5 * time.Minute // Excel now and then answers nothing for a while, and then goes on
 	n := 0
 	for _, e := range edits {
 		if !asked(only, e.Name) {

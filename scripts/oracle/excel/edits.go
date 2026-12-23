@@ -32,6 +32,10 @@ type Edit struct {
 	Linked   bool       // and of its sparklines, the shapes that show a cell, and its hidden rows
 	Looks    bool       // and of its cells' borders
 	Rules    bool       // and its conditional formats, by rank
+	Filters  bool       // and its filters as the file has them, with the rows hidden
+	Formats  bool       // and its cells' number formats
+	NoCells  bool       // and nothing of its cells
+	Only     string     // the one sheet the answer tells of, "" for all
 	Repeat   int        // how often to run sheets, whose result may change from run to run
 }
 
@@ -41,7 +45,10 @@ type Edit struct {
 // <AppleScript>"; "sheets: <JSON array of arguments>"; "repeat: <n>"; "show:
 // tables" to have all of its tables compared, "show: linked" its sparklines,
 // the shapes that show a cell, and its hidden rows, "show: looks" its cells'
-// borders, "show: rules" its conditional formats in their order.
+// borders, "show: rules" its conditional formats in their order, "show: filters"
+// its filters as the file has them with the rows hidden, "show: formats" its
+// cells' number formats; "show: no cells" leaves the cells out, and
+// "show: only <sheet>" every other sheet's cells and formats.
 func ReadEdit(file, root string) (*Edit, error) {
 	b, err := os.ReadFile(file)
 	if err != nil {
@@ -110,8 +117,18 @@ func ReadEdit(file, root string) (*Edit, error) {
 				e.Looks = true
 			case "rules":
 				e.Rules = true
+			case "filters":
+				e.Filters = true
+			case "formats":
+				e.Formats = true
+			case "no cells":
+				e.NoCells = true
 			default:
-				return nil, bad("show: takes tables, linked, looks or rules")
+				if name, ok := strings.CutPrefix(rest, "only "); ok {
+					e.Only = name
+					break
+				}
+				return nil, bad("show: takes tables, linked, looks, rules, filters, formats, no cells or only <sheet>")
 			}
 		case "repeat":
 			if _, err := fmt.Sscan(rest, &e.Repeat); err != nil {
@@ -209,7 +226,21 @@ func (b *Book) Dump() []string {
 
 // Shows is what the answer to the edit tells of a workbook.
 func (e *Edit) Shows(b *Book) []string {
-	out := b.Dump()
+	if sh := b.Sheet(e.Only); e.Only != "" && sh != nil {
+		one := *b
+		one.Sheets = []*Sheet{sh}
+		b = &one
+	}
+	var out []string
+	if !e.NoCells {
+		out = b.Dump()
+	}
+	if e.Filters {
+		out = append(out, b.filtered()...)
+	}
+	if e.Formats {
+		out = append(out, b.formats()...)
+	}
 	if e.Linked {
 		out = append(out, b.linked()...)
 	}

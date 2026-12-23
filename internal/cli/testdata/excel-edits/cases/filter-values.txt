@@ -1,0 +1,24 @@
+# Several values chosen: Excel compares what the cells show.
+book: internal/cli/testdata/excel-edits/books/filters.xlsx
+show: filters
+show: no cells
+excel: autofilter range range "A1:F21" of worksheet "S01" of wb field 1 criteria1 {"Apple", "Grape"} operator filter by value
+excel: autofilter range range "A1:F21" of worksheet "S02" of wb field 1 criteria1 {"apple"} operator filter by value
+excel: autofilter range range "A1:F21" of worksheet "S03" of wb field 1 criteria1 {"Apple", "="} operator filter by value
+excel: autofilter range range "A1:F21" of worksheet "S04" of wb field 1 criteria1 {"10", "zebra"} operator filter by value
+excel: autofilter range range "A1:F21" of worksheet "S05" of wb field 1 criteria1 {" Apple", "zebra"} operator filter by value
+excel: autofilter range range "A1:F21" of worksheet "S06" of wb field 1 criteria1 {"a*b", "zebra"} operator filter by value
+excel: autofilter range range "A1:F21" of worksheet "S07" of wb field 1 criteria1 {"a*", "zebra"} operator filter by value
+excel: autofilter range range "A1:F21" of worksheet "S08" of wb field 1 criteria1 {"", "zebra"} operator filter by value
+excel: autofilter range range "A1:F21" of worksheet "S09" of wb field 2 criteria1 {"10.00", "50.00"} operator filter by value
+excel: autofilter range range "A1:F21" of worksheet "S10" of wb field 2 criteria1 {"10", "50"} operator filter by value
+excel: autofilter range range "A1:F21" of worksheet "S11" of wb field 2 criteria1 {"TRUE", "#N/A"} operator filter by value
+excel: autofilter range range "A1:F21" of worksheet "S12" of wb field 2 criteria1 {"1,234.50", "n/a", "="} operator filter by value
+excel: autofilter range range "A1:F21" of worksheet "S13" of wb field 4 criteria1 {"2", "x"} operator filter by value
+excel: autofilter range range "A1:F21" of worksheet "S14" of wb field 4 criteria1 {"0.3", "0.333333333"} operator filter by value
+excel: autofilter range range "A1:F21" of worksheet "S15" of wb field 4 criteria1 {"1E+20", "#DIV/0!"} operator filter by value
+excel: autofilter range range "A1:F21" of worksheet "S16" of wb field 4 criteria1 {"46053", "FALSE"} operator filter by value
+excel: autofilter range range "A1:F21" of worksheet "S17" of wb field 5 criteria1 {"10%", "50%"} operator filter by value
+excel: autofilter range range "A1:F21" of worksheet "S18" of wb field 5 criteria1 {"0.1", "0.5"} operator filter by value
+excel: autofilter range range "A1:F21" of worksheet "S19" of wb field 3 criteria1 {"2026-01-31", "soon"} operator filter by value
+excel: autofilter range range "A1:F21" of worksheet "S20" of wb field 1 criteria1 {"none", "nothing"} operator filter by value

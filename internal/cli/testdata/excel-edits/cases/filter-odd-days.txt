@@ -1,0 +1,24 @@
+# Booleans among numbers, and dates under formats that show less than a day.
+book: internal/cli/testdata/excel-edits/books/odd.xlsx
+show: filters
+show: no cells
+excel: autofilter range range "A1:E16" of worksheet "S01" of wb field 3 criteria1 "2" operator top 10 items
+excel: autofilter range range "A1:E16" of worksheet "S02" of wb field 3 criteria1 "2" operator bottom 10 items
+excel: autofilter range range "A1:E16" of worksheet "S03" of wb field 3 criteria1 filter above average operator filter dynamic
+excel: autofilter range range "A1:E16" of worksheet "S04" of wb field 3 criteria1 "<5"
+excel: autofilter range range "A1:E16" of worksheet "S05" of wb field 3 criteria1 "<>x"
+excel: autofilter range range "A1:E16" of worksheet "S06" of wb field 4 operator filter by value criteria2 {1, "1/31/2026"}
+excel: autofilter range range "A1:E16" of worksheet "S07" of wb field 4 criteria1 filter all dates in january operator filter dynamic
+excel: autofilter range range "A1:E16" of worksheet "S08" of wb field 4 operator filter by value criteria2 {0, "1/1/1900"}
+excel: autofilter range range "A1:E16" of worksheet "S09" of wb field 4 criteria1 filter all dates in quarter1 operator filter dynamic
+excel: autofilter range range "A1:E16" of worksheet "S10" of wb field 4 criteria1 "=1/31/26"
+excel: autofilter range range "A1:E16" of worksheet "S11" of wb field 4 criteria1 "=1/14/27"
+excel: autofilter range range "A1:E16" of worksheet "S12" of wb field 4 operator filter by value criteria2 {0, "1/1/2026"}
+excel: autofilter range range "A1:E16" of worksheet "S13" of wb field 4 criteria1 "=Jan"
+excel: autofilter range range "A1:E16" of worksheet "S14" of wb field 4 criteria1 "=Saturday"
+excel: autofilter range range "A1:E16" of worksheet "S15" of wb field 5 criteria1 "=0.333333333"
+excel: autofilter range range "A1:E16" of worksheet "S16" of wb field 5 criteria1 "=1.23457E+12"
+excel: autofilter range range "A1:E16" of worksheet "S17" of wb field 5 criteria1 "=1.234E-05"
+excel: autofilter range range "A1:E16" of worksheet "S18" of wb field 5 criteria1 "=1234567890123"
+excel: autofilter range range "A1:E16" of worksheet "S19" of wb field 5 criteria1 "=1.23456789"
+excel: autofilter range range "A1:E16" of worksheet "S20" of wb field 5 criteria1 "=0.3"

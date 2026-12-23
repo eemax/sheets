@@ -1,0 +1,16 @@
+# A table's own filter, with and without a total row, beside a sheet's.
+book: internal/cli/testdata/excel-edits/books/orders.xlsx
+show: filters
+show: tables
+excel: autofilter range (range object of list object 1 of worksheet "T01" of wb) field 2 criteria1 "=Open"
+excel: autofilter range (range object of list object 1 of worksheet "T02" of wb) field 2 criteria1 "=Open"
+excel: autofilter range (range object of list object 1 of worksheet "T02" of wb) field 3 criteria1 ">50"
+excel: autofilter range (range object of list object 1 of worksheet "T03" of wb) field 3 criteria1 "3" operator top 10 items
+excel: autofilter range (range object of list object 1 of worksheet "T04" of wb) field 2 criteria1 "=Open"
+excel: show all data autofilter object of list object 1 of worksheet "T04" of wb
+excel: autofilter range (range object of list object 1 of worksheet "T05" of wb) field 2 criteria1 "=Open"
+excel: set show autofilter of list object 1 of worksheet "T05" of wb to false
+excel: autofilter range range "F1:F14" of worksheet "T06" of wb field 1 criteria1 ">4"
+excel: autofilter range (range object of list object 1 of worksheet "T06" of wb) field 2 criteria1 "=Open"
+excel: autofilter range (range object of list object 1 of worksheet "Totals" of wb) field 2 criteria1 "=Open"
+excel: autofilter range (range object of list object 1 of worksheet "Totals2" of wb) field 3 criteria1 filter above average operator filter dynamic

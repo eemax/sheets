@@ -1,0 +1,90 @@
+# What desktop Excel does with the edit of this name in cases/, recorded by
+# scripts/oracle.sh record-edits. Never edit this file by hand (docs/excel-oracle.md):
+# the sum is of everything below it.
+sum	413fbd63f1c0786bb297a808036479483266a06ad20c05b4437b6a8af6550469
+desktop	desktop Excel for Mac; 16.118 (build 1214); macOS en_US@rg=sezzzz, separators .,, currency $; 2026-12-24
+asked	efa44624aa3cad71
+refused	autofilter range range "A1:F21" of worksheet "S12" of wb field 2 criteria1 "3" operator top 10 items: Microsoft Excel got an error: Parameter error.
+refused	autofilter range range "A1:F21" of worksheet "S13" of wb field 2 criteria1 "3" operator bottom 10 items: Microsoft Excel got an error: Parameter error.
+refused	autofilter range range "A1:F21" of worksheet "S14" of wb field 4 criteria1 "3" operator top 10 items: Microsoft Excel got an error: Parameter error.
+refused	autofilter range range "A1:F21" of worksheet "S15" of wb field 1 criteria1 "3" operator top 10 items: Microsoft Excel got an error: Parameter error.
+refused	autofilter range range "A1:F21" of worksheet "S16" of wb field 2 criteria1 "20" operator top 10 percent: Microsoft Excel got an error: Parameter error.
+refused	autofilter range range "A1:F21" of worksheet "S17" of wb field 6 criteria1 "0" operator top 10 items: Microsoft Excel got an error: Parameter error.
+refused	autofilter range range "A1:F21" of worksheet "S19" of wb field 4 criteria1 "2" operator bottom 10 items: Microsoft Excel got an error: Parameter error.
+after
+on S01: in filter mode
+on S01: autoFilter ref="A1:F21" (filterColumn colId="5" (top10 filterVal="9" val="3"))
+on S01: filter name is 'S01'!$A$1:$F$21, hidden
+on S01: rows 2:6 hidden
+on S01: rows 8:12 hidden
+on S01: rows 15:21 hidden
+on S02: in filter mode
+on S02: autoFilter ref="A1:F21" (filterColumn colId="5" (top10 filterVal="2" top="0" val="3"))
+on S02: filter name is 'S02'!$A$1:$F$21, hidden
+on S02: rows 2:5 hidden
+on S02: rows 7:7 hidden
+on S02: rows 9:14 hidden
+on S02: rows 16:18 hidden
+on S02: rows 20:21 hidden
+on S03: in filter mode
+on S03: autoFilter ref="A1:F21" (filterColumn colId="5" (top10 filterVal="10" val="1"))
+on S03: filter name is 'S03'!$A$1:$F$21, hidden
+on S03: rows 2:12 hidden
+on S03: rows 15:21 hidden
+on S04: in filter mode
+on S04: autoFilter ref="A1:F21" (filterColumn colId="5" (top10 filterVal="8" val="4"))
+on S04: filter name is 'S04'!$A$1:$F$21, hidden
+on S04: rows 2:3 hidden
+on S04: rows 6:6 hidden
+on S04: rows 8:12 hidden
+on S04: rows 15:17 hidden
+on S04: rows 19:21 hidden
+on S05: in filter mode
+on S05: autoFilter ref="A1:F21" (filterColumn colId="5" (top10 filterVal="1" val="100"))
+on S05: filter name is 'S05'!$A$1:$F$21, hidden
+on S06: in filter mode
+on S06: autoFilter ref="A1:F21" (filterColumn colId="5" (top10 filterVal="1" val="500"))
+on S06: filter name is 'S06'!$A$1:$F$21, hidden
+on S07: in filter mode
+on S07: autoFilter ref="A1:F21" (filterColumn colId="5" (top10 filterVal="10" percent="1" val="10"))
+on S07: filter name is 'S07'!$A$1:$F$21, hidden
+on S07: rows 2:12 hidden
+on S07: rows 15:21 hidden
+on S08: in filter mode
+on S08: autoFilter ref="A1:F21" (filterColumn colId="5" (top10 filterVal="1" percent="1" top="0" val="10"))
+on S08: filter name is 'S08'!$A$1:$F$21, hidden
+on S08: rows 2:5 hidden
+on S08: rows 7:14 hidden
+on S08: rows 16:21 hidden
+on S09: in filter mode
+on S09: autoFilter ref="A1:F21" (filterColumn colId="5" (top10 filterVal="8" percent="1" val="26"))
+on S09: filter name is 'S09'!$A$1:$F$21, hidden
+on S09: rows 2:3 hidden
+on S09: rows 6:6 hidden
+on S09: rows 8:12 hidden
+on S09: rows 15:17 hidden
+on S09: rows 19:21 hidden
+on S10: in filter mode
+on S10: autoFilter ref="A1:F21" (filterColumn colId="5" (top10 filterVal="10" percent="1" val="1"))
+on S10: filter name is 'S10'!$A$1:$F$21, hidden
+on S10: rows 2:12 hidden
+on S10: rows 15:21 hidden
+on S11: in filter mode
+on S11: autoFilter ref="A1:F21" (filterColumn colId="5" (top10 filterVal="1" percent="1" val="100"))
+on S11: filter name is 'S11'!$A$1:$F$21, hidden
+on S18: in filter mode
+on S18: autoFilter ref="A1:F21" (filterColumn colId="5" (top10 filterVal="2" percent="1" top="0" val="24"))
+on S18: filter name is 'S18'!$A$1:$F$21, hidden
+on S18: rows 2:5 hidden
+on S18: rows 7:7 hidden
+on S18: rows 9:14 hidden
+on S18: rows 16:18 hidden
+on S18: rows 20:21 hidden
+on S20: in filter mode
+on S20: autoFilter ref="A1:F21" (filterColumn colId="5" (top10 filterVal="8" percent="1" val="25"))
+on S20: filter name is 'S20'!$A$1:$F$21, hidden
+on S20: rows 2:3 hidden
+on S20: rows 6:6 hidden
+on S20: rows 8:12 hidden
+on S20: rows 15:17 hidden
+on S20: rows 19:21 hidden

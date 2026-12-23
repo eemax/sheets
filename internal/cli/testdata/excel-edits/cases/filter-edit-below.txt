@@ -1,0 +1,17 @@
+# Rows typed right below a filtered range, and Reapply after them.
+book: internal/cli/testdata/excel-edits/books/orders.xlsx
+show: filters
+excel: autofilter range range "A1:D9" of worksheet "P01" of wb field 2 criteria1 "=Open"
+excel: set value of range "A10:C10" of worksheet "P01" of wb to {{"West", "Closed", 5}}
+excel: autofilter range range "A1:D9" of worksheet "P02" of wb field 2 criteria1 "=Open"
+excel: set value of range "A10:C10" of worksheet "P02" of wb to {{"West", "Closed", 5}}
+excel: apply filter (autofilter object of worksheet "P02" of wb)
+excel: autofilter range range "A1:D9" of worksheet "P03" of wb field 2 criteria1 "=Open"
+excel: set value of range "A10:C10" of worksheet "P03" of wb to {{"West", "Open", 5}}
+excel: autofilter range range "A1:D9" of worksheet "P03" of wb field 1 criteria1 "=West"
+excel: autofilter range range "A1:D9" of worksheet "P04" of wb field 2 criteria1 "=Open"
+excel: set value of range "A10:C10" of worksheet "P04" of wb to {{"West", "Closed", 5}}
+excel: show all data worksheet "P04" of wb
+excel: autofilter range range "A1" of worksheet "P04" of wb field 2 criteria1 "=Open"
+excel: autofilter range (range object of list object 1 of worksheet "T01" of wb) field 2 criteria1 "=Open"
+excel: set value of range "A10:C10" of worksheet "T01" of wb to {{"West", "Closed", 5}}

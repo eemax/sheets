@@ -1,0 +1,30 @@
+# Names of months and weekdays, dragged down as a person drags the fill handle: a question a column, from the cells it starts with.
+book: internal/cli/testdata/excel-edits/books/series.xlsx
+show: only words
+show: formats
+excel: autofill range "A2:A2" of worksheet "words" of wb destination range "A2:A14" of worksheet "words" of wb
+excel: autofill range "B2:B2" of worksheet "words" of wb destination range "B2:B14" of worksheet "words" of wb
+excel: autofill range "C2:C2" of worksheet "words" of wb destination range "C2:C14" of worksheet "words" of wb
+excel: autofill range "D2:D2" of worksheet "words" of wb destination range "D2:D14" of worksheet "words" of wb
+excel: autofill range "E2:E3" of worksheet "words" of wb destination range "E2:E14" of worksheet "words" of wb
+excel: autofill range "F2:F3" of worksheet "words" of wb destination range "F2:F14" of worksheet "words" of wb
+excel: autofill range "G2:G3" of worksheet "words" of wb destination range "G2:G14" of worksheet "words" of wb
+excel: autofill range "H2:H3" of worksheet "words" of wb destination range "H2:H14" of worksheet "words" of wb
+excel: autofill range "I2:I2" of worksheet "words" of wb destination range "I2:I14" of worksheet "words" of wb
+excel: autofill range "J2:J2" of worksheet "words" of wb destination range "J2:J14" of worksheet "words" of wb
+excel: autofill range "K2:K2" of worksheet "words" of wb destination range "K2:K14" of worksheet "words" of wb
+excel: autofill range "L2:L2" of worksheet "words" of wb destination range "L2:L14" of worksheet "words" of wb
+excel: autofill range "M2:M2" of worksheet "words" of wb destination range "M2:M14" of worksheet "words" of wb
+excel: autofill range "N2:N2" of worksheet "words" of wb destination range "N2:N14" of worksheet "words" of wb
+excel: autofill range "O2:O2" of worksheet "words" of wb destination range "O2:O14" of worksheet "words" of wb
+excel: autofill range "P2:P2" of worksheet "words" of wb destination range "P2:P14" of worksheet "words" of wb
+excel: autofill range "Q2:Q3" of worksheet "words" of wb destination range "Q2:Q14" of worksheet "words" of wb
+excel: autofill range "R2:R3" of worksheet "words" of wb destination range "R2:R14" of worksheet "words" of wb
+excel: autofill range "S2:S4" of worksheet "words" of wb destination range "S2:S14" of worksheet "words" of wb
+excel: autofill range "T2:T3" of worksheet "words" of wb destination range "T2:T14" of worksheet "words" of wb
+excel: autofill range "U2:U2" of worksheet "words" of wb destination range "U2:U14" of worksheet "words" of wb
+excel: autofill range "V2:V2" of worksheet "words" of wb destination range "V2:V14" of worksheet "words" of wb
+excel: autofill range "W2:W2" of worksheet "words" of wb destination range "W2:W14" of worksheet "words" of wb
+excel: autofill range "X2:X2" of worksheet "words" of wb destination range "X2:X14" of worksheet "words" of wb
+excel: autofill range "Y2:Y2" of worksheet "words" of wb destination range "Y2:Y14" of worksheet "words" of wb
+excel: autofill range "Z2:Z3" of worksheet "words" of wb destination range "Z2:Z14" of worksheet "words" of wb

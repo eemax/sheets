@@ -1,0 +1,286 @@
+# What desktop Excel does with the edit of this name in cases/, recorded by
+# scripts/oracle.sh record-edits. Never edit this file by hand (docs/excel-oracle.md):
+# the sum is of everything below it.
+sum	bd0aa719cd779184865d519a43da6ca40d5a5b6c3657c2b946bb46b8782afe07
+desktop	desktop Excel for Mac; 16.118 (build 1214); macOS en_US@rg=sezzzz, separators .,, currency $; 2026-12-24
+asked	d5c09eb77350badd
+after
+sheet steps
+A2	1
+B2	1
+C2	10
+D2	2
+E2	46053
+F2	46053
+G2	46024
+H2	45351
+I2	46053
+J2	46025
+K2	"Jan"
+L2	1
+M2	100
+N2	1
+O2	46053
+P2	46052
+Q2	46024
+R2	1
+A3	6
+B3	6
+C3	7
+D3	4
+E3	46081
+F3	46142
+G3	46027
+H3	45716
+I3	46060
+J3	46028
+K3	"Feb"
+L3	1
+N3	2
+O3	46081
+P3	46081
+Q3	46023
+R3	11
+A4	11
+B4	11
+C4	4
+D4	8
+E4	46112
+F4	46234
+G4	46028
+H4	46081
+I4	46067
+J4	46030
+K4	"Mar"
+L4	1
+N4	3
+O4	46112
+P4	46111
+Q4	46022
+R4	21
+A5	16
+B5	16
+C5	1
+D5	16
+E5	46142
+F5	46326
+G5	46029
+H5	46446
+I5	46074
+J5	46034
+K5	"Apr"
+L5	1
+N5	4
+O5	46142
+P5	46142
+Q5	46021
+R5	31
+A6	21
+B6	21
+D6	32
+E6	46173
+F6	46418
+G6	46030
+H6	46812
+I6	46081
+J6	46036
+K6	"May"
+L6	1
+N6	5
+O6	46173
+P6	46172
+Q6	46020
+A7	26
+D7	64
+E7	46203
+F7	46507
+G7	46031
+H7	47177
+I7	46088
+J7	46038
+K7	"Jun"
+L7	1
+N7	6
+P7	46203
+Q7	46017
+A8	31
+E8	46234
+F8	46599
+G8	46034
+H8	47542
+I8	46095
+J8	46042
+K8	"Jul"
+L8	1
+N8	7
+P8	46233
+Q8	46016
+A9	36
+E9	46265
+F9	46691
+G9	46035
+H9	47907
+J9	46044
+K9	"Aug"
+L9	1
+N9	8
+P9	46264
+Q9	46015
+A10	41
+E10	46295
+F10	46783
+G10	46036
+H10	48273
+J10	46048
+K10	"Sep"
+L10	1
+N10	9
+P10	46295
+Q10	46014
+A11	46
+E11	46326
+F11	46873
+G11	46037
+H11	48638
+J11	46050
+K11	"Oct"
+L11	1
+N11	10
+P11	46325
+Q11	46013
+A12	51
+E12	46356
+F12	46965
+G12	46038
+H12	49003
+J12	46052
+K12	"Nov"
+L12	1
+N12	11
+P12	46356
+Q12	46010
+A13	56
+E13	46387
+F13	47057
+G13	46041
+H13	49368
+J13	46056
+K13	"Dec"
+L13	1
+N13	12
+P13	46386
+Q13	46009
+A14	61
+E14	46418
+F14	47149
+G14	46042
+H14	49734
+J14	46058
+K14	"Jan"
+L14	1
+N14	13
+P14	46417
+Q14	46008
+on steps: E2 shows as yyyy\-mm\-dd
+on steps: F2 shows as yyyy\-mm\-dd
+on steps: G2 shows as yyyy\-mm\-dd
+on steps: H2 shows as yyyy\-mm\-dd
+on steps: I2 shows as yyyy\-mm\-dd
+on steps: J2 shows as yyyy\-mm\-dd
+on steps: O2 shows as yyyy\-mm\-dd
+on steps: P2 shows as yyyy\-mm\-dd
+on steps: Q2 shows as yyyy\-mm\-dd
+on steps: E3 shows as yyyy\-mm\-dd
+on steps: F3 shows as yyyy\-mm\-dd
+on steps: G3 shows as yyyy\-mm\-dd
+on steps: H3 shows as yyyy\-mm\-dd
+on steps: I3 shows as yyyy\-mm\-dd
+on steps: J3 shows as yyyy\-mm\-dd
+on steps: O3 shows as yyyy\-mm\-dd
+on steps: P3 shows as yyyy\-mm\-dd
+on steps: Q3 shows as yyyy\-mm\-dd
+on steps: E4 shows as yyyy\-mm\-dd
+on steps: F4 shows as yyyy\-mm\-dd
+on steps: G4 shows as yyyy\-mm\-dd
+on steps: H4 shows as yyyy\-mm\-dd
+on steps: I4 shows as yyyy\-mm\-dd
+on steps: J4 shows as yyyy\-mm\-dd
+on steps: O4 shows as yyyy\-mm\-dd
+on steps: P4 shows as yyyy\-mm\-dd
+on steps: Q4 shows as yyyy\-mm\-dd
+on steps: E5 shows as yyyy\-mm\-dd
+on steps: F5 shows as yyyy\-mm\-dd
+on steps: G5 shows as yyyy\-mm\-dd
+on steps: H5 shows as yyyy\-mm\-dd
+on steps: I5 shows as yyyy\-mm\-dd
+on steps: J5 shows as yyyy\-mm\-dd
+on steps: O5 shows as yyyy\-mm\-dd
+on steps: P5 shows as yyyy\-mm\-dd
+on steps: Q5 shows as yyyy\-mm\-dd
+on steps: E6 shows as yyyy\-mm\-dd
+on steps: F6 shows as yyyy\-mm\-dd
+on steps: G6 shows as yyyy\-mm\-dd
+on steps: H6 shows as yyyy\-mm\-dd
+on steps: I6 shows as yyyy\-mm\-dd
+on steps: J6 shows as yyyy\-mm\-dd
+on steps: O6 shows as yyyy\-mm\-dd
+on steps: P6 shows as yyyy\-mm\-dd
+on steps: Q6 shows as yyyy\-mm\-dd
+on steps: E7 shows as yyyy\-mm\-dd
+on steps: F7 shows as yyyy\-mm\-dd
+on steps: G7 shows as yyyy\-mm\-dd
+on steps: H7 shows as yyyy\-mm\-dd
+on steps: I7 shows as yyyy\-mm\-dd
+on steps: J7 shows as yyyy\-mm\-dd
+on steps: P7 shows as yyyy\-mm\-dd
+on steps: Q7 shows as yyyy\-mm\-dd
+on steps: E8 shows as yyyy\-mm\-dd
+on steps: F8 shows as yyyy\-mm\-dd
+on steps: G8 shows as yyyy\-mm\-dd
+on steps: H8 shows as yyyy\-mm\-dd
+on steps: I8 shows as yyyy\-mm\-dd
+on steps: J8 shows as yyyy\-mm\-dd
+on steps: P8 shows as yyyy\-mm\-dd
+on steps: Q8 shows as yyyy\-mm\-dd
+on steps: E9 shows as yyyy\-mm\-dd
+on steps: F9 shows as yyyy\-mm\-dd
+on steps: G9 shows as yyyy\-mm\-dd
+on steps: H9 shows as yyyy\-mm\-dd
+on steps: J9 shows as yyyy\-mm\-dd
+on steps: P9 shows as yyyy\-mm\-dd
+on steps: Q9 shows as yyyy\-mm\-dd
+on steps: E10 shows as yyyy\-mm\-dd
+on steps: F10 shows as yyyy\-mm\-dd
+on steps: G10 shows as yyyy\-mm\-dd
+on steps: H10 shows as yyyy\-mm\-dd
+on steps: J10 shows as yyyy\-mm\-dd
+on steps: P10 shows as yyyy\-mm\-dd
+on steps: Q10 shows as yyyy\-mm\-dd
+on steps: E11 shows as yyyy\-mm\-dd
+on steps: F11 shows as yyyy\-mm\-dd
+on steps: G11 shows as yyyy\-mm\-dd
+on steps: H11 shows as yyyy\-mm\-dd
+on steps: J11 shows as yyyy\-mm\-dd
+on steps: P11 shows as yyyy\-mm\-dd
+on steps: Q11 shows as yyyy\-mm\-dd
+on steps: E12 shows as yyyy\-mm\-dd
+on steps: F12 shows as yyyy\-mm\-dd
+on steps: G12 shows as yyyy\-mm\-dd
+on steps: H12 shows as yyyy\-mm\-dd
+on steps: J12 shows as yyyy\-mm\-dd
+on steps: P12 shows as yyyy\-mm\-dd
+on steps: Q12 shows as yyyy\-mm\-dd
+on steps: E13 shows as yyyy\-mm\-dd
+on steps: F13 shows as yyyy\-mm\-dd
+on steps: G13 shows as yyyy\-mm\-dd
+on steps: H13 shows as yyyy\-mm\-dd
+on steps: J13 shows as yyyy\-mm\-dd
+on steps: P13 shows as yyyy\-mm\-dd
+on steps: Q13 shows as yyyy\-mm\-dd
+on steps: E14 shows as yyyy\-mm\-dd
+on steps: F14 shows as yyyy\-mm\-dd
+on steps: G14 shows as yyyy\-mm\-dd
+on steps: H14 shows as yyyy\-mm\-dd
+on steps: J14 shows as yyyy\-mm\-dd
+on steps: P14 shows as yyyy\-mm\-dd
+on steps: Q14 shows as yyyy\-mm\-dd

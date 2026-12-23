@@ -1,0 +1,22 @@
+# Fill > Series, with a step and an end.
+book: internal/cli/testdata/excel-edits/books/series.xlsx
+show: only steps
+show: formats
+excel: data series range "A2:A14" of worksheet "steps" of wb rowcol by columns data series type data series linear increment 5
+excel: data series range "B2:B14" of worksheet "steps" of wb rowcol by columns data series type data series linear increment 5 stop 23
+excel: data series range "C2:C14" of worksheet "steps" of wb rowcol by columns data series type data series linear increment -3 stop 0
+excel: data series range "D2:D14" of worksheet "steps" of wb rowcol by columns data series type growth series increment 2 stop 100
+excel: data series range "E2:E14" of worksheet "steps" of wb rowcol by columns data series type chronological series date series date month increment 1
+excel: data series range "F2:F14" of worksheet "steps" of wb rowcol by columns data series type chronological series date series date month increment 3
+excel: data series range "G2:G14" of worksheet "steps" of wb rowcol by columns data series type chronological series date series date weekday increment 1
+excel: data series range "H2:H14" of worksheet "steps" of wb rowcol by columns data series type chronological series date series date year increment 1
+excel: data series range "I2:I14" of worksheet "steps" of wb rowcol by columns data series type chronological series date series date day increment 7 stop 46100
+excel: data series range "J2:J14" of worksheet "steps" of wb rowcol by columns data series type chronological series date series date weekday increment 2
+excel: data series range "K2:K14" of worksheet "steps" of wb rowcol by columns data series type autofill series
+excel: data series range "L2:L14" of worksheet "steps" of wb rowcol by columns data series type data series linear increment 0
+excel: data series range "M2:M14" of worksheet "steps" of wb rowcol by columns data series type data series linear increment 5 stop 50
+excel: data series range "N2:N14" of worksheet "steps" of wb rowcol by columns data series type data series linear
+excel: data series range "O2:O14" of worksheet "steps" of wb rowcol by columns data series type chronological series date series date month increment 1 stop 46200
+excel: data series range "P2:P14" of worksheet "steps" of wb rowcol by columns data series type chronological series date series date month increment 1
+excel: data series range "Q2:Q14" of worksheet "steps" of wb rowcol by columns data series type chronological series date series date weekday increment -1
+excel: data series range "R2:R5" of worksheet "steps" of wb rowcol by columns data series type data series linear increment 10 stop 1000

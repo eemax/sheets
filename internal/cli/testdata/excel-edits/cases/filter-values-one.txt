@@ -1,0 +1,24 @@
+# One value given as a condition, over columns of every kind.
+book: internal/cli/testdata/excel-edits/books/filters.xlsx
+show: filters
+show: no cells
+excel: autofilter range range "A1:F21" of worksheet "S01" of wb field 5 criteria1 "=10%"
+excel: autofilter range range "A1:F21" of worksheet "S02" of wb field 5 criteria1 "=0.1"
+excel: autofilter range range "A1:F21" of worksheet "S03" of wb field 5 criteria1 "10%"
+excel: autofilter range range "A1:F21" of worksheet "S04" of wb field 5 criteria1 "=0.33"
+excel: autofilter range range "A1:F21" of worksheet "S05" of wb field 5 criteria1 "=33%"
+excel: autofilter range range "A1:F21" of worksheet "S06" of wb field 5 criteria1 ">0.5"
+excel: autofilter range range "A1:F21" of worksheet "S07" of wb field 5 criteria1 ">=50%"
+excel: autofilter range range "A1:F21" of worksheet "S08" of wb field 5 criteria1 "=1"
+excel: autofilter range range "A1:F21" of worksheet "S09" of wb field 5 criteria1 0.1
+excel: autofilter range range "A1:F21" of worksheet "S10" of wb field 6 criteria1 8
+excel: autofilter range range "A1:F21" of worksheet "S11" of wb field 6 criteria1 "=8"
+excel: autofilter range range "A1:F21" of worksheet "S12" of wb field 6 criteria1 "8"
+excel: autofilter range range "A1:F21" of worksheet "S13" of wb field 6 criteria1 "=8.0"
+excel: autofilter range range "A1:F21" of worksheet "S14" of wb field 6 criteria1 "=8" operator autofilter or criteria2 "=10"
+excel: autofilter range range "A1:F21" of worksheet "S15" of wb field 6 criteria1 "=8" operator autofilter and criteria2 "=10"
+excel: autofilter range range "A1:F21" of worksheet "S16" of wb field 2 criteria1 10
+excel: autofilter range range "A1:F21" of worksheet "S17" of wb field 6 criteria1 "<>8"
+excel: autofilter range range "A1:F21" of worksheet "S18" of wb field 6 criteria1 "=nothing"
+excel: autofilter range range "A1:F21" of worksheet "S19" of wb field 6 criteria1 ">8"
+excel: autofilter range range "A1:F21" of worksheet "S20" of wb field 4 criteria1 "=FALSE"

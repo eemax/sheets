@@ -1,0 +1,24 @@
+# Dates compared, with a time, a text that looks like a date and a bare number among them.
+book: internal/cli/testdata/excel-edits/books/filters.xlsx
+show: filters
+show: no cells
+excel: autofilter range range "A1:F21" of worksheet "S01" of wb field 3 criteria1 "=2026-01-31"
+excel: autofilter range range "A1:F21" of worksheet "S02" of wb field 3 criteria1 "=1/31/2026"
+excel: autofilter range range "A1:F21" of worksheet "S03" of wb field 3 criteria1 "=46053"
+excel: autofilter range range "A1:F21" of worksheet "S04" of wb field 3 criteria1 ">2026-01-31"
+excel: autofilter range range "A1:F21" of worksheet "S05" of wb field 3 criteria1 ">=2026-01-31"
+excel: autofilter range range "A1:F21" of worksheet "S06" of wb field 3 criteria1 "<2026-01-31"
+excel: autofilter range range "A1:F21" of worksheet "S07" of wb field 3 criteria1 "<=2026-01-31"
+excel: autofilter range range "A1:F21" of worksheet "S08" of wb field 3 criteria1 "<>2026-01-31"
+excel: autofilter range range "A1:F21" of worksheet "S09" of wb field 3 criteria1 ">46053"
+excel: autofilter range range "A1:F21" of worksheet "S10" of wb field 3 criteria1 ">=1/31/2026"
+excel: autofilter range range "A1:F21" of worksheet "S11" of wb field 3 criteria1 "="
+excel: autofilter range range "A1:F21" of worksheet "S12" of wb field 3 criteria1 "<>"
+excel: autofilter range range "A1:F21" of worksheet "S13" of wb field 3 criteria1 "=2026*"
+excel: autofilter range range "A1:F21" of worksheet "S14" of wb field 3 criteria1 "=soon"
+excel: autofilter range range "A1:F21" of worksheet "S15" of wb field 3 criteria1 "=2026-01-31 13:30"
+excel: autofilter range range "A1:F21" of worksheet "S16" of wb field 3 criteria1 ">2026-01-31 13:00"
+excel: autofilter range range "A1:F21" of worksheet "S17" of wb field 3 criteria1 ">=2026-01-01" operator autofilter and criteria2 "<=2026-01-31"
+excel: autofilter range range "A1:F21" of worksheet "S18" of wb field 3 criteria1 ">=46023" operator autofilter and criteria2 "<46054"
+excel: autofilter range range "A1:F21" of worksheet "S19" of wb field 3 criteria1 "<2025-01-01" operator autofilter or criteria2 ">2026-12-31"
+excel: autofilter range range "A1:F21" of worksheet "S20" of wb field 3 criteria1 "=2026-02"

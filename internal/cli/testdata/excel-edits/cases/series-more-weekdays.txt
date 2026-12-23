@@ -1,0 +1,8 @@
+# The same dates by month and by year, from one: 28 February goes on as the 28th.
+book: internal/cli/testdata/excel-edits/books/series.xlsx
+show: only numbers
+show: formats
+excel: data series range "O3:O8" of worksheet "numbers" of wb rowcol by columns data series type chronological series date series date month increment 1
+excel: data series range "R2:R8" of worksheet "numbers" of wb rowcol by columns data series type chronological series date series date month increment 1
+excel: data series range "U2:U8" of worksheet "numbers" of wb rowcol by columns data series type chronological series date series date month increment 1
+excel: data series range "W2:W8" of worksheet "numbers" of wb rowcol by columns data series type data series linear increment 1

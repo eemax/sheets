@@ -1,0 +1,15 @@
+# Dragged up: the series runs backwards.
+book: internal/cli/testdata/excel-edits/books/series.xlsx
+show: only back
+show: formats
+excel: autofill range "A10:A10" of worksheet "back" of wb destination range "A2:A10" of worksheet "back" of wb
+excel: autofill range "B10:B11" of worksheet "back" of wb destination range "B2:B11" of worksheet "back" of wb
+excel: autofill range "C10:C11" of worksheet "back" of wb destination range "C2:C11" of worksheet "back" of wb
+excel: autofill range "D10:D10" of worksheet "back" of wb destination range "D2:D10" of worksheet "back" of wb
+excel: autofill range "E10:E11" of worksheet "back" of wb destination range "E2:E11" of worksheet "back" of wb
+excel: autofill range "F10:F10" of worksheet "back" of wb destination range "F2:F10" of worksheet "back" of wb
+excel: autofill range "G10:G11" of worksheet "back" of wb destination range "G2:G11" of worksheet "back" of wb
+excel: autofill range "H10:H10" of worksheet "back" of wb destination range "H2:H10" of worksheet "back" of wb
+excel: autofill range "I10:I10" of worksheet "back" of wb destination range "I2:I10" of worksheet "back" of wb
+excel: autofill range "J10:J10" of worksheet "back" of wb destination range "J2:J10" of worksheet "back" of wb
+excel: autofill range "K10:K10" of worksheet "back" of wb destination range "K2:K10" of worksheet "back" of wb

@@ -1,0 +1,24 @@
+# The top and bottom, by number and percent, with ties and with cells that are no numbers.
+book: internal/cli/testdata/excel-edits/books/filters.xlsx
+show: filters
+show: no cells
+excel: autofilter range range "A1:F21" of worksheet "S01" of wb field 6 criteria1 "3" operator top 10 items
+excel: autofilter range range "A1:F21" of worksheet "S02" of wb field 6 criteria1 "3" operator bottom 10 items
+excel: autofilter range range "A1:F21" of worksheet "S03" of wb field 6 criteria1 "1" operator top 10 items
+excel: autofilter range range "A1:F21" of worksheet "S04" of wb field 6 criteria1 "4" operator top 10 items
+excel: autofilter range range "A1:F21" of worksheet "S05" of wb field 6 criteria1 "100" operator top 10 items
+excel: autofilter range range "A1:F21" of worksheet "S06" of wb field 6 criteria1 "500" operator top 10 items
+excel: autofilter range range "A1:F21" of worksheet "S07" of wb field 6 criteria1 "10" operator top 10 percent
+excel: autofilter range range "A1:F21" of worksheet "S08" of wb field 6 criteria1 "10" operator bottom 10 percent
+excel: autofilter range range "A1:F21" of worksheet "S09" of wb field 6 criteria1 "26" operator top 10 percent
+excel: autofilter range range "A1:F21" of worksheet "S10" of wb field 6 criteria1 "1" operator top 10 percent
+excel: autofilter range range "A1:F21" of worksheet "S11" of wb field 6 criteria1 "100" operator top 10 percent
+excel: autofilter range range "A1:F21" of worksheet "S12" of wb field 2 criteria1 "3" operator top 10 items
+excel: autofilter range range "A1:F21" of worksheet "S13" of wb field 2 criteria1 "3" operator bottom 10 items
+excel: autofilter range range "A1:F21" of worksheet "S14" of wb field 4 criteria1 "3" operator top 10 items
+excel: autofilter range range "A1:F21" of worksheet "S15" of wb field 1 criteria1 "3" operator top 10 items
+excel: autofilter range range "A1:F21" of worksheet "S16" of wb field 2 criteria1 "20" operator top 10 percent
+excel: autofilter range range "A1:F21" of worksheet "S17" of wb field 6 criteria1 "0" operator top 10 items
+excel: autofilter range range "A1:F21" of worksheet "S18" of wb field 6 criteria1 "24" operator bottom 10 percent
+excel: autofilter range range "A1:F21" of worksheet "S19" of wb field 4 criteria1 "2" operator bottom 10 items
+excel: autofilter range range "A1:F21" of worksheet "S20" of wb field 6 criteria1 "25" operator top 10 percent

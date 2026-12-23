@@ -1,0 +1,37 @@
+# A second column's filter on the first: also what the top and the average count then.
+book: internal/cli/testdata/excel-edits/books/filters.xlsx
+show: filters
+show: no cells
+excel: autofilter range range "A1:F21" of worksheet "S01" of wb field 6 criteria1 ">4"
+excel: autofilter range range "A1:F21" of worksheet "S01" of wb field 1 criteria1 "=*app*"
+excel: autofilter range range "A1:F21" of worksheet "S02" of wb field 1 criteria1 "=*app*"
+excel: autofilter range range "A1:F21" of worksheet "S02" of wb field 6 criteria1 ">4"
+excel: autofilter range range "A1:F21" of worksheet "S03" of wb field 1 criteria1 "=*app*"
+excel: autofilter range range "A1:F21" of worksheet "S03" of wb field 6 criteria1 "3" operator top 10 items
+excel: autofilter range range "A1:F21" of worksheet "S04" of wb field 6 criteria1 "3" operator top 10 items
+excel: autofilter range range "A1:F21" of worksheet "S04" of wb field 1 criteria1 "=*app*"
+excel: autofilter range range "A1:F21" of worksheet "S05" of wb field 1 criteria1 "=*app*"
+excel: autofilter range range "A1:F21" of worksheet "S05" of wb field 6 criteria1 filter above average operator filter dynamic
+excel: autofilter range range "A1:F21" of worksheet "S06" of wb field 6 criteria1 filter above average operator filter dynamic
+excel: autofilter range range "A1:F21" of worksheet "S06" of wb field 1 criteria1 "=*app*"
+excel: autofilter range range "A1:F21" of worksheet "S07" of wb field 1 criteria1 "=*app*"
+excel: autofilter range range "A1:F21" of worksheet "S07" of wb field 6 criteria1 "50" operator top 10 percent
+excel: autofilter range range "A1:F21" of worksheet "S08" of wb field 6 criteria1 ">4"
+excel: autofilter range range "A1:F21" of worksheet "S08" of wb field 6 criteria1 "<4"
+excel: autofilter range range "A1:F21" of worksheet "S09" of wb field 6 criteria1 ">4"
+excel: autofilter range range "A1:F21" of worksheet "S09" of wb field 1 criteria1 "=*app*"
+excel: autofilter range range "A1:F21" of worksheet "S09" of wb field 6
+excel: autofilter range range "A1:F21" of worksheet "S10" of wb field 6 criteria1 ">4"
+excel: autofilter range range "A1:F21" of worksheet "S10" of wb field 1 criteria1 "=*app*"
+excel: show all data worksheet "S10" of wb
+excel: autofilter range range "A1:F21" of worksheet "S11" of wb field 6 criteria1 ">4"
+excel: autofilter range range "A1:F21" of worksheet "S11" of wb
+excel: autofilter range range "A1:F21" of worksheet "S12" of wb field 6 criteria1 ">4" visible drop down false
+excel: autofilter range range "A1:F21" of worksheet "S13" of wb field 6 visible drop down false
+excel: autofilter range range "A1:F11" of worksheet "S14" of wb field 6 criteria1 ">4"
+excel: autofilter range range "A1:F21" of worksheet "S14" of wb field 1 criteria1 "=*app*"
+excel: autofilter range range "A1:F21" of worksheet "S15" of wb field 6 criteria1 ">4"
+excel: set autofilter mode of worksheet "S15" of wb to false
+excel: autofilter range range "A1" of worksheet "S16" of wb field 1 criteria1 "=*app*"
+excel: autofilter range range "C5" of worksheet "S17" of wb field 1 criteria1 "=*app*"
+excel: autofilter range range "C1:F21" of worksheet "S18" of wb field 2 criteria1 ">4"

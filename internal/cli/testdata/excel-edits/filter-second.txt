@@ -1,0 +1,122 @@
+# What desktop Excel does with the edit of this name in cases/, recorded by
+# scripts/oracle.sh record-edits. Never edit this file by hand (docs/excel-oracle.md):
+# the sum is of everything below it.
+sum	f657f3843ec7801ebf8b678acc3792739c417ce810ce2df678fcd051a9f76407
+desktop	desktop Excel for Mac; 16.118 (build 1214); macOS en_US@rg=sezzzz, separators .,, currency $; 2026-12-24
+asked	fd677e8a1f3f8bb2
+after
+on S01: in filter mode
+on S01: autoFilter ref="A1:F21" (filterColumn colId="0" (customFilters (customFilter val="*app*")), filterColumn colId="5" (customFilters (customFilter operator="greaterThan" val="4")))
+on S01: filter name is 'S01'!$A$1:$F$21, hidden
+on S01: rows 3:3 hidden
+on S01: rows 5:6 hidden
+on S01: rows 8:12 hidden
+on S01: rows 15:21 hidden
+on S02: in filter mode
+on S02: autoFilter ref="A1:F21" (filterColumn colId="0" (customFilters (customFilter val="*app*")), filterColumn colId="5" (customFilters (customFilter operator="greaterThan" val="4")))
+on S02: filter name is 'S02'!$A$1:$F$21, hidden
+on S02: rows 3:3 hidden
+on S02: rows 5:6 hidden
+on S02: rows 8:12 hidden
+on S02: rows 15:21 hidden
+on S03: in filter mode
+on S03: autoFilter ref="A1:F21" (filterColumn colId="0" (customFilters (customFilter val="*app*")), filterColumn colId="5" (top10 filterVal="9" val="3"))
+on S03: filter name is 'S03'!$A$1:$F$21, hidden
+on S03: rows 2:6 hidden
+on S03: rows 8:12 hidden
+on S03: rows 15:21 hidden
+on S04: in filter mode
+on S04: autoFilter ref="A1:F21" (filterColumn colId="0" (customFilters (customFilter val="*app*")), filterColumn colId="5" (top10 filterVal="9" val="3"))
+on S04: filter name is 'S04'!$A$1:$F$21, hidden
+on S04: rows 2:6 hidden
+on S04: rows 8:12 hidden
+on S04: rows 15:21 hidden
+on S05: in filter mode
+on S05: autoFilter ref="A1:F21" (filterColumn colId="0" (customFilters (customFilter val="*app*")), filterColumn colId="5" (dynamicFilter type="aboveAverage" val="5.45"))
+on S05: filter name is 'S05'!$A$1:$F$21, hidden
+on S05: rows 2:3 hidden
+on S05: rows 5:6 hidden
+on S05: rows 8:12 hidden
+on S05: rows 15:21 hidden
+on S06: in filter mode
+on S06: autoFilter ref="A1:F21" (filterColumn colId="0" (customFilters (customFilter val="*app*")), filterColumn colId="5" (dynamicFilter type="aboveAverage" val="5.45"))
+on S06: filter name is 'S06'!$A$1:$F$21, hidden
+on S06: rows 2:3 hidden
+on S06: rows 5:6 hidden
+on S06: rows 8:12 hidden
+on S06: rows 15:21 hidden
+on S07: in filter mode
+on S07: autoFilter ref="A1:F21" (filterColumn colId="0" (customFilters (customFilter val="*app*")), filterColumn colId="5" (top10 filterVal="6" percent="1" val="50"))
+on S07: filter name is 'S07'!$A$1:$F$21, hidden
+on S07: rows 2:3 hidden
+on S07: rows 5:6 hidden
+on S07: rows 8:12 hidden
+on S07: rows 15:21 hidden
+on S08: in filter mode
+on S08: autoFilter ref="A1:F21" (filterColumn colId="5" (customFilters (customFilter operator="lessThan" val="4")))
+on S08: filter name is 'S08'!$A$1:$F$21, hidden
+on S08: rows 2:2 hidden
+on S08: rows 4:5 hidden
+on S08: rows 7:7 hidden
+on S08: rows 9:14 hidden
+on S08: rows 16:16 hidden
+on S08: rows 18:18 hidden
+on S08: rows 20:21 hidden
+on S09: in filter mode
+on S09: autoFilter ref="A1:F21" (filterColumn colId="0" (customFilters (customFilter val="*app*")))
+on S09: filter name is 'S09'!$A$1:$F$21, hidden
+on S09: rows 5:6 hidden
+on S09: rows 8:12 hidden
+on S09: rows 16:20 hidden
+on S10: autoFilter ref="A1:F21"
+on S10: filter name is 'S10'!$A$1:$F$21, hidden
+on S11: in filter mode
+on S11: autoFilter ref="A1:F21" (filterColumn colId="5" (customFilters (customFilter operator="greaterThan" val="4")))
+on S11: filter name is 'S11'!$A$1:$F$21, hidden
+on S11: rows 3:3 hidden
+on S11: rows 6:6 hidden
+on S11: rows 8:8 hidden
+on S11: rows 11:11 hidden
+on S11: rows 15:15 hidden
+on S11: rows 17:17 hidden
+on S11: rows 19:19 hidden
+on S11: rows 21:21 hidden
+on S12: in filter mode
+on S12: autoFilter ref="A1:F21" (filterColumn colId="5" hiddenButton="1" (customFilters (customFilter operator="greaterThan" val="4")))
+on S12: filter name is 'S12'!$A$1:$F$21, hidden
+on S12: rows 3:3 hidden
+on S12: rows 6:6 hidden
+on S12: rows 8:8 hidden
+on S12: rows 11:11 hidden
+on S12: rows 15:15 hidden
+on S12: rows 17:17 hidden
+on S12: rows 19:19 hidden
+on S12: rows 21:21 hidden
+on S13: autoFilter ref="A1:F21" (filterColumn colId="5" hiddenButton="1")
+on S13: filter name is 'S13'!$A$1:$F$21, hidden
+on S14: in filter mode
+on S14: autoFilter ref="A1:F21" (filterColumn colId="0" (customFilters (customFilter val="*app*")), filterColumn colId="5" (customFilters (customFilter operator="greaterThan" val="4")))
+on S14: filter name is 'S14'!$A$1:$F$21, hidden
+on S14: rows 3:3 hidden
+on S14: rows 5:6 hidden
+on S14: rows 8:12 hidden
+on S14: rows 15:21 hidden
+on S15: filter name is 'S15'!$A$1:$F$21, hidden
+on S16: in filter mode
+on S16: autoFilter ref="A1:F21" (filterColumn colId="0" (customFilters (customFilter val="*app*")))
+on S16: filter name is 'S16'!$A$1:$F$21, hidden
+on S16: rows 5:6 hidden
+on S16: rows 8:12 hidden
+on S16: rows 16:20 hidden
+on S17: in filter mode
+on S17: autoFilter ref="A1:F21" (filterColumn colId="0" (customFilters (customFilter val="*app*")))
+on S17: filter name is 'S17'!$A$1:$F$21, hidden
+on S17: rows 5:6 hidden
+on S17: rows 8:12 hidden
+on S17: rows 16:20 hidden
+on S18: in filter mode
+on S18: autoFilter ref="C1:F21" (filterColumn colId="1" (customFilters (customFilter operator="greaterThan" val="4")))
+on S18: filter name is 'S18'!$C$1:$F$21, hidden
+on S18: rows 2:7 hidden
+on S18: rows 9:15 hidden
+on S18: rows 18:21 hidden

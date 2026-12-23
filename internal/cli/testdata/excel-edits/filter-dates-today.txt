@@ -1,0 +1,90 @@
+# What desktop Excel does with the edit of this name in cases/, recorded by
+# scripts/oracle.sh record-edits. Never edit this file by hand (docs/excel-oracle.md):
+# the sum is of everything below it.
+sum	c26def42aa770ea0301910f6d42825949cea09afe4249e8b93a8c2b51020bdc8
+desktop	desktop Excel for Mac; 16.118 (build 1214); macOS en_US@rg=sezzzz, separators .,, currency $; 2026-12-24
+asked	66d722069ab31c08
+after
+on S01: in filter mode
+on S01: autoFilter ref="A1:F21" (filterColumn colId="2" (dynamicFilter maxVal="46381" type="today" val="46380"))
+on S01: filter name is 'S01'!$A$1:$F$21, hidden
+on S01: rows 2:17 hidden
+on S01: rows 19:21 hidden
+on S02: in filter mode
+on S02: autoFilter ref="A1:F21" (filterColumn colId="2" (dynamicFilter maxVal="46380" type="yesterday" val="46379"))
+on S02: filter name is 'S02'!$A$1:$F$21, hidden
+on S02: rows 2:21 hidden
+on S03: in filter mode
+on S03: autoFilter ref="A1:F21" (filterColumn colId="2" (dynamicFilter maxVal="46382" type="tomorrow" val="46381"))
+on S03: filter name is 'S03'!$A$1:$F$21, hidden
+on S03: rows 2:21 hidden
+on S04: in filter mode
+on S04: autoFilter ref="A1:F21" (filterColumn colId="2" (dynamicFilter maxVal="46383" type="thisWeek" val="46376"))
+on S04: filter name is 'S04'!$A$1:$F$21, hidden
+on S04: rows 2:17 hidden
+on S04: rows 19:21 hidden
+on S05: in filter mode
+on S05: autoFilter ref="A1:F21" (filterColumn colId="2" (dynamicFilter maxVal="46376" type="lastWeek" val="46369"))
+on S05: filter name is 'S05'!$A$1:$F$21, hidden
+on S05: rows 2:21 hidden
+on S06: in filter mode
+on S06: autoFilter ref="A1:F21" (filterColumn colId="2" (dynamicFilter maxVal="46390" type="nextWeek" val="46383"))
+on S06: filter name is 'S06'!$A$1:$F$21, hidden
+on S06: rows 2:18 hidden
+on S06: rows 20:21 hidden
+on S07: in filter mode
+on S07: autoFilter ref="A1:F21" (filterColumn colId="2" (dynamicFilter maxVal="46388" type="thisMonth" val="46357"))
+on S07: filter name is 'S07'!$A$1:$F$21, hidden
+on S07: rows 2:17 hidden
+on S07: rows 19:21 hidden
+on S08: in filter mode
+on S08: autoFilter ref="A1:F21" (filterColumn colId="2" (dynamicFilter maxVal="46357" type="lastMonth" val="46327"))
+on S08: filter name is 'S08'!$A$1:$F$21, hidden
+on S08: rows 2:21 hidden
+on S09: in filter mode
+on S09: autoFilter ref="A1:F21" (filterColumn colId="2" (dynamicFilter maxVal="46419" type="nextMonth" val="46388"))
+on S09: filter name is 'S09'!$A$1:$F$21, hidden
+on S09: rows 2:18 hidden
+on S09: rows 20:21 hidden
+on S10: in filter mode
+on S10: autoFilter ref="A1:F21" (filterColumn colId="2" (dynamicFilter maxVal="46388" type="thisQuarter" val="46296"))
+on S10: filter name is 'S10'!$A$1:$F$21, hidden
+on S10: rows 2:17 hidden
+on S10: rows 19:21 hidden
+on S11: in filter mode
+on S11: autoFilter ref="A1:F21" (filterColumn colId="2" (dynamicFilter maxVal="46296" type="lastQuarter" val="46204"))
+on S11: filter name is 'S11'!$A$1:$F$21, hidden
+on S11: rows 2:21 hidden
+on S12: in filter mode
+on S12: autoFilter ref="A1:F21" (filterColumn colId="2" (dynamicFilter maxVal="46478" type="nextQuarter" val="46388"))
+on S12: filter name is 'S12'!$A$1:$F$21, hidden
+on S12: rows 2:18 hidden
+on S12: rows 20:21 hidden
+on S13: in filter mode
+on S13: autoFilter ref="A1:F21" (filterColumn colId="2" (dynamicFilter maxVal="46388" type="thisYear" val="46023"))
+on S13: filter name is 'S13'!$A$1:$F$21, hidden
+on S13: rows 4:4 hidden
+on S13: rows 6:7 hidden
+on S13: rows 10:10 hidden
+on S13: rows 15:16 hidden
+on S13: rows 19:20 hidden
+on S14: in filter mode
+on S14: autoFilter ref="A1:F21" (filterColumn colId="2" (dynamicFilter maxVal="46023" type="lastYear" val="45658"))
+on S14: filter name is 'S14'!$A$1:$F$21, hidden
+on S14: rows 2:3 hidden
+on S14: rows 5:15 hidden
+on S14: rows 17:19 hidden
+on S14: rows 21:21 hidden
+on S15: in filter mode
+on S15: autoFilter ref="A1:F21" (filterColumn colId="2" (dynamicFilter maxVal="46753" type="nextYear" val="46388"))
+on S15: filter name is 'S15'!$A$1:$F$21, hidden
+on S15: rows 2:18 hidden
+on S15: rows 20:21 hidden
+on S16: in filter mode
+on S16: autoFilter ref="A1:F21" (filterColumn colId="2" (dynamicFilter maxVal="46381" type="yearToDate" val="46023"))
+on S16: filter name is 'S16'!$A$1:$F$21, hidden
+on S16: rows 4:4 hidden
+on S16: rows 6:7 hidden
+on S16: rows 10:10 hidden
+on S16: rows 15:16 hidden
+on S16: rows 19:20 hidden

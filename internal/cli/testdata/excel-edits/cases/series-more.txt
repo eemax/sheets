@@ -1,0 +1,56 @@
+# Dates whose format shows no day, month ends short of 31, texts that start with a number, and other corners.
+book: internal/cli/testdata/excel-edits/books/more.xlsx
+show: only more
+show: formats
+excel: autofill range "A2:A2" of worksheet "more" of wb destination range "A2:A14" of worksheet "more" of wb
+excel: autofill range "B2:B2" of worksheet "more" of wb destination range "B2:B14" of worksheet "more" of wb
+excel: autofill range "C2:C2" of worksheet "more" of wb destination range "C2:C14" of worksheet "more" of wb
+excel: autofill range "D2:D2" of worksheet "more" of wb destination range "D2:D14" of worksheet "more" of wb
+excel: autofill range "E2:E2" of worksheet "more" of wb destination range "E2:E14" of worksheet "more" of wb
+excel: autofill range "F2:F2" of worksheet "more" of wb destination range "F2:F14" of worksheet "more" of wb
+excel: autofill range "G2:G2" of worksheet "more" of wb destination range "G2:G14" of worksheet "more" of wb
+excel: autofill range "H2:H3" of worksheet "more" of wb destination range "H2:H14" of worksheet "more" of wb
+excel: autofill range "I2:I2" of worksheet "more" of wb destination range "I2:I14" of worksheet "more" of wb
+excel: autofill range "J2:J2" of worksheet "more" of wb destination range "J2:J14" of worksheet "more" of wb
+excel: autofill range "K2:K3" of worksheet "more" of wb destination range "K2:K14" of worksheet "more" of wb
+excel: autofill range "L2:L3" of worksheet "more" of wb destination range "L2:L14" of worksheet "more" of wb
+excel: autofill range "M2:M3" of worksheet "more" of wb destination range "M2:M14" of worksheet "more" of wb
+excel: autofill range "N2:N4" of worksheet "more" of wb destination range "N2:N14" of worksheet "more" of wb
+excel: autofill range "O2:O4" of worksheet "more" of wb destination range "O2:O14" of worksheet "more" of wb
+excel: autofill range "P2:P3" of worksheet "more" of wb destination range "P2:P14" of worksheet "more" of wb
+excel: autofill range "Q2:Q4" of worksheet "more" of wb destination range "Q2:Q14" of worksheet "more" of wb
+excel: autofill range "R2:R3" of worksheet "more" of wb destination range "R2:R14" of worksheet "more" of wb
+excel: autofill range "S2:S2" of worksheet "more" of wb destination range "S2:S14" of worksheet "more" of wb
+excel: autofill range "T2:T2" of worksheet "more" of wb destination range "T2:T14" of worksheet "more" of wb
+excel: autofill range "U2:U2" of worksheet "more" of wb destination range "U2:U14" of worksheet "more" of wb
+excel: autofill range "V2:V2" of worksheet "more" of wb destination range "V2:V14" of worksheet "more" of wb
+excel: autofill range "W2:W2" of worksheet "more" of wb destination range "W2:W14" of worksheet "more" of wb
+excel: autofill range "X2:X2" of worksheet "more" of wb destination range "X2:X14" of worksheet "more" of wb
+excel: autofill range "Y2:Y2" of worksheet "more" of wb destination range "Y2:Y14" of worksheet "more" of wb
+excel: autofill range "Z2:Z2" of worksheet "more" of wb destination range "Z2:Z14" of worksheet "more" of wb
+excel: autofill range "AA2:AA2" of worksheet "more" of wb destination range "AA2:AA14" of worksheet "more" of wb
+excel: autofill range "AB2:AB2" of worksheet "more" of wb destination range "AB2:AB14" of worksheet "more" of wb
+excel: autofill range "AC2:AC2" of worksheet "more" of wb destination range "AC2:AC14" of worksheet "more" of wb
+excel: autofill range "AD2:AD2" of worksheet "more" of wb destination range "AD2:AD14" of worksheet "more" of wb
+excel: autofill range "AE2:AE4" of worksheet "more" of wb destination range "AE2:AE14" of worksheet "more" of wb
+excel: autofill range "AF2:AF4" of worksheet "more" of wb destination range "AF2:AF14" of worksheet "more" of wb
+excel: autofill range "AG2:AG3" of worksheet "more" of wb destination range "AG2:AG14" of worksheet "more" of wb
+excel: autofill range "AH2:AH2" of worksheet "more" of wb destination range "AH2:AH14" of worksheet "more" of wb
+excel: autofill range "AI2:AI2" of worksheet "more" of wb destination range "AI2:AI14" of worksheet "more" of wb
+excel: autofill range "AJ2:AJ3" of worksheet "more" of wb destination range "AJ2:AJ14" of worksheet "more" of wb
+excel: autofill range "AK2:AK3" of worksheet "more" of wb destination range "AK2:AK14" of worksheet "more" of wb
+excel: autofill range "AL2:AL3" of worksheet "more" of wb destination range "AL2:AL14" of worksheet "more" of wb
+excel: autofill range "AM2:AM3" of worksheet "more" of wb destination range "AM2:AM14" of worksheet "more" of wb
+excel: autofill range "AN2:AN4" of worksheet "more" of wb destination range "AN2:AN14" of worksheet "more" of wb
+excel: autofill range "AO2:AO2" of worksheet "more" of wb destination range "AO2:AO14" of worksheet "more" of wb
+excel: autofill range "AP2:AP2" of worksheet "more" of wb destination range "AP2:AP14" of worksheet "more" of wb
+excel: autofill range "AQ2:AQ3" of worksheet "more" of wb destination range "AQ2:AQ14" of worksheet "more" of wb
+excel: autofill range "AR2:AR3" of worksheet "more" of wb destination range "AR2:AR14" of worksheet "more" of wb
+excel: autofill range "AS2:AS2" of worksheet "more" of wb destination range "AS2:AS14" of worksheet "more" of wb
+excel: autofill range "AT2:AT2" of worksheet "more" of wb destination range "AT2:AT14" of worksheet "more" of wb
+excel: autofill range "AU2:AU2" of worksheet "more" of wb destination range "AU2:AU14" of worksheet "more" of wb
+excel: autofill range "AV2:AV2" of worksheet "more" of wb destination range "AV2:AV14" of worksheet "more" of wb
+excel: autofill range "AW2:AW2" of worksheet "more" of wb destination range "AW2:AW14" of worksheet "more" of wb
+excel: autofill range "AX2:AX2" of worksheet "more" of wb destination range "AX2:AX14" of worksheet "more" of wb
+excel: autofill range "AY2:AY2" of worksheet "more" of wb destination range "AY2:AY14" of worksheet "more" of wb
+excel: autofill range "AZ2:AZ3" of worksheet "more" of wb destination range "AZ2:AZ14" of worksheet "more" of wb

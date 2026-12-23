@@ -1,0 +1,105 @@
+# What desktop Excel does with the edit of this name in cases/, recorded by
+# scripts/oracle.sh record-edits. Never edit this file by hand (docs/excel-oracle.md):
+# the sum is of everything below it.
+sum	34573ab6daea5f292c453e4609dc53a3b7b463f2601ea6bfd2421df86e1850b7
+desktop	desktop Excel for Mac; 16.118 (build 1214); macOS en_US@rg=sezzzz, separators .,, currency $; 2026-12-24
+asked	e744884163239401
+after
+on S01: in filter mode
+on S01: autoFilter ref="A1:A21" (filterColumn colId="0" (filters (filter val="1.3")))
+on S01: filter name is 'S01'!$A$1:$A$21, hidden
+on S01: rows 3:3 hidden
+on S01: rows 6:21 hidden
+on S02: in filter mode
+on S02: autoFilter ref="A1:A21" (filterColumn colId="0" (filters (filter val="1")))
+on S02: filter name is 'S02'!$A$1:$A$21, hidden
+on S02: rows 2:5 hidden
+on S02: rows 8:20 hidden
+on S03: in filter mode
+on S03: autoFilter ref="A1:A21" (filterColumn colId="0" (filters (filter val="1.0")))
+on S03: filter name is 'S03'!$A$1:$A$21, hidden
+on S03: rows 2:21 hidden
+on S04: in filter mode
+on S04: autoFilter ref="A1:A21" (filterColumn colId="0" (filters (filter val="1.00")))
+on S04: filter name is 'S04'!$A$1:$A$21, hidden
+on S04: rows 2:7 hidden
+on S04: rows 9:21 hidden
+on S05: in filter mode
+on S05: autoFilter ref="A1:A21" (filterColumn colId="0" (filters (filter val="1 kg")))
+on S05: filter name is 'S05'!$A$1:$A$21, hidden
+on S05: rows 2:8 hidden
+on S05: rows 10:21 hidden
+on S06: in filter mode
+on S06: autoFilter ref="A1:A21" (filterColumn colId="0" (filters (filter val="$1")))
+on S06: filter name is 'S06'!$A$1:$A$21, hidden
+on S06: rows 2:9 hidden
+on S06: rows 11:21 hidden
+on S07: in filter mode
+on S07: autoFilter ref="A1:A21" (filterColumn colId="0" (filters (filter val="100%")))
+on S07: filter name is 'S07'!$A$1:$A$21, hidden
+on S07: rows 2:10 hidden
+on S07: rows 12:21 hidden
+on S08: in filter mode
+on S08: autoFilter ref="A1:A21" (filterColumn colId="0" (filters (filter val="(1)")))
+on S08: filter name is 'S08'!$A$1:$A$21, hidden
+on S08: rows 2:11 hidden
+on S08: rows 13:21 hidden
+on S09: in filter mode
+on S09: autoFilter ref="A1:A21" (filterColumn colId="0" (filters (filter val="-1")))
+on S09: filter name is 'S09'!$A$1:$A$21, hidden
+on S09: rows 2:12 hidden
+on S09: rows 14:21 hidden
+on S10: in filter mode
+on S10: autoFilter ref="A1:A21" (filterColumn colId="0" (filters (filter val="2026-01-31")))
+on S10: filter name is 'S10'!$A$1:$A$21, hidden
+on S10: rows 2:13 hidden
+on S10: rows 15:21 hidden
+on S11: in filter mode
+on S11: autoFilter ref="A1:A21" (filterColumn colId="0" (filters (filter val="Jan 2026")))
+on S11: filter name is 'S11'!$A$1:$A$21, hidden
+on S11: rows 2:14 hidden
+on S11: rows 16:21 hidden
+on S12: in filter mode
+on S12: autoFilter ref="A1:A21" (filterColumn colId="0" (filters (filter val="46053")))
+on S12: filter name is 'S12'!$A$1:$A$21, hidden
+on S12: rows 2:16 hidden
+on S12: rows 18:21 hidden
+on S13: in filter mode
+on S13: autoFilter ref="A1:A21" (filterColumn colId="0" (filters (filter val="1.3E+03")))
+on S13: filter name is 'S13'!$A$1:$A$21, hidden
+on S13: rows 2:17 hidden
+on S13: rows 19:21 hidden
+on S14: in filter mode
+on S14: autoFilter ref="A1:A21" (filterColumn colId="0" (filters (filter val="1 1/2")))
+on S14: filter name is 'S14'!$A$1:$A$21, hidden
+on S14: rows 2:18 hidden
+on S14: rows 20:21 hidden
+on S15: in filter mode
+on S15: autoFilter ref="A1:A21" (filterColumn colId="0" (filters (filter val="5")))
+on S15: filter name is 'S15'!$A$1:$A$21, hidden
+on S15: rows 2:21 hidden
+on S16: in filter mode
+on S16: autoFilter ref="A1:A21" (filterColumn colId="0" (filters blank="1"))
+on S16: filter name is 'S16'!$A$1:$A$21, hidden
+on S16: rows 2:19 hidden
+on S16: rows 21:21 hidden
+on S17: in filter mode
+on S17: autoFilter ref="A1:A21" (filterColumn colId="0" (filters (filter val="1.3")))
+on S17: filter name is 'S17'!$A$1:$A$21, hidden
+on S17: rows 3:3 hidden
+on S17: rows 6:21 hidden
+on S18: in filter mode
+on S18: autoFilter ref="A1:A21" (filterColumn colId="0" (filters (filter val="1")))
+on S18: filter name is 'S18'!$A$1:$A$21, hidden
+on S18: rows 2:5 hidden
+on S18: rows 8:20 hidden
+on S19: in filter mode
+on S19: autoFilter ref="A1:A21" (filterColumn colId="0" (filters (filter val="46053")))
+on S19: filter name is 'S19'!$A$1:$A$21, hidden
+on S19: rows 2:16 hidden
+on S19: rows 18:21 hidden
+on S20: in filter mode
+on S20: autoFilter ref="A1:A21" (filterColumn colId="0" (filters (filter val="1 kg")))
+on S20: filter name is 'S20'!$A$1:$A$21, hidden
+on S20: rows 2:8 hidden
+on S20: rows 10:21 hidden

@@ -1,0 +1,24 @@
+# Text: contains, begins, ends, their opposites, wildcards and case.
+book: internal/cli/testdata/excel-edits/books/filters.xlsx
+show: filters
+show: no cells
+excel: autofilter range range "A1:F21" of worksheet "S01" of wb field 1 criteria1 "=*app*"
+excel: autofilter range range "A1:F21" of worksheet "S02" of wb field 1 criteria1 "=app*"
+excel: autofilter range range "A1:F21" of worksheet "S03" of wb field 1 criteria1 "=*apple"
+excel: autofilter range range "A1:F21" of worksheet "S04" of wb field 1 criteria1 "<>*app*"
+excel: autofilter range range "A1:F21" of worksheet "S05" of wb field 1 criteria1 "<>app*"
+excel: autofilter range range "A1:F21" of worksheet "S06" of wb field 1 criteria1 "<>*apple"
+excel: autofilter range range "A1:F21" of worksheet "S07" of wb field 1 criteria1 "=a?b"
+excel: autofilter range range "A1:F21" of worksheet "S08" of wb field 1 criteria1 "=a~*b"
+excel: autofilter range range "A1:F21" of worksheet "S09" of wb field 1 criteria1 "=a~?b"
+excel: autofilter range range "A1:F21" of worksheet "S10" of wb field 1 criteria1 "=~~x"
+excel: autofilter range range "A1:F21" of worksheet "S11" of wb field 1 criteria1 "=a*b"
+excel: autofilter range range "A1:F21" of worksheet "S12" of wb field 1 criteria1 "=APPLE"
+excel: autofilter range range "A1:F21" of worksheet "S13" of wb field 1 criteria1 "<>Apple"
+excel: autofilter range range "A1:F21" of worksheet "S14" of wb field 1 criteria1 "="
+excel: autofilter range range "A1:F21" of worksheet "S15" of wb field 1 criteria1 "<>"
+excel: autofilter range range "A1:F21" of worksheet "S16" of wb field 1 criteria1 "=10"
+excel: autofilter range range "A1:F21" of worksheet "S17" of wb field 1 criteria1 "=1*"
+excel: autofilter range range "A1:F21" of worksheet "S18" of wb field 1 criteria1 "==eq"
+excel: autofilter range range "A1:F21" of worksheet "S19" of wb field 1 criteria1 "=Öland"
+excel: autofilter range range "A1:F21" of worksheet "S20" of wb field 1 criteria1 "=öland"

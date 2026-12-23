@@ -1,0 +1,14 @@
+# The fill handle's menu, linear trend: 5; 5, 7; 31 January; two month ends; Jan; Item 1; a text; a Friday; 29 February; 2, 4, 8.
+book: internal/cli/testdata/excel-edits/books/series.xlsx
+show: only type09
+show: formats
+excel: autofill range "A2:A2" of worksheet "type09" of wb destination range "A2:A12" of worksheet "type09" of wb type linear trend
+excel: autofill range "B2:B3" of worksheet "type09" of wb destination range "B2:B12" of worksheet "type09" of wb type linear trend
+excel: autofill range "C2:C2" of worksheet "type09" of wb destination range "C2:C12" of worksheet "type09" of wb type linear trend
+excel: autofill range "D2:D3" of worksheet "type09" of wb destination range "D2:D12" of worksheet "type09" of wb type linear trend
+excel: autofill range "E2:E2" of worksheet "type09" of wb destination range "E2:E12" of worksheet "type09" of wb type linear trend
+excel: autofill range "F2:F2" of worksheet "type09" of wb destination range "F2:F12" of worksheet "type09" of wb type linear trend
+excel: autofill range "G2:G2" of worksheet "type09" of wb destination range "G2:G12" of worksheet "type09" of wb type linear trend
+excel: autofill range "H2:H2" of worksheet "type09" of wb destination range "H2:H12" of worksheet "type09" of wb type linear trend
+excel: autofill range "I2:I2" of worksheet "type09" of wb destination range "I2:I12" of worksheet "type09" of wb type linear trend
+excel: autofill range "J2:J4" of worksheet "type09" of wb destination range "J2:J12" of worksheet "type09" of wb type linear trend

@@ -1,0 +1,123 @@
+# What desktop Excel does with the edit of this name in cases/, recorded by
+# scripts/oracle.sh record-edits. Never edit this file by hand (docs/excel-oracle.md):
+# the sum is of everything below it.
+sum	165ec0312f91287e2a2f42dca1b0b6560e79cab407f29e0fa5cb243bc230c25e
+desktop	desktop Excel for Mac; 16.118 (build 1214); macOS en_US@rg=sezzzz, separators .,, currency $; 2026-12-24
+asked	b46bd1f528eda393
+after
+sheet type08
+A2	5
+B2	5
+C2	46053
+D2	46053
+E2	"Jan"
+F2	"Item 1"
+G2	"text"
+H2	46024
+I2	45351
+J2	2
+A3	5
+B3	7
+C3	46054
+D3	46081
+E3	"Feb"
+F3	"Item 2"
+G3	"text"
+H3	46025
+I3	45352
+J3	4
+A4	5
+B4	9
+C4	46055
+D4	46112
+E4	"Mar"
+F4	"Item 3"
+G4	"text"
+H4	46026
+I4	45353
+J4	8
+A5	5
+B5	11
+C5	46056
+D5	46142
+E5	"Apr"
+F5	"Item 4"
+G5	"text"
+H5	46027
+I5	45354
+J5	10.6666666666667
+A6	5
+B6	13
+C6	46057
+D6	46173
+E6	"May"
+F6	"Item 5"
+G6	"text"
+H6	46028
+I6	45355
+J6	13.6666666666667
+A7	5
+B7	15
+C7	46058
+D7	46203
+E7	"Jun"
+F7	"Item 6"
+G7	"text"
+H7	46029
+I7	45356
+J7	16.6666666666667
+A8	5
+B8	17
+C8	46059
+D8	46234
+E8	"Jul"
+F8	"Item 7"
+G8	"text"
+H8	46030
+I8	45357
+J8	19.6666666666667
+A9	5
+B9	19
+C9	46060
+D9	46265
+E9	"Aug"
+F9	"Item 8"
+G9	"text"
+H9	46031
+I9	45358
+J9	22.6666666666667
+A10	5
+B10	21
+C10	46061
+D10	46295
+E10	"Sep"
+F10	"Item 9"
+G10	"text"
+H10	46032
+I10	45359
+J10	25.6666666666667
+A11	5
+B11	23
+C11	46062
+D11	46326
+E11	"Oct"
+F11	"Item 10"
+G11	"text"
+H11	46033
+I11	45360
+J11	28.6666666666667
+A12	5
+B12	25
+C12	46063
+D12	46356
+E12	"Nov"
+F12	"Item 11"
+G12	"text"
+H12	46034
+I12	45361
+J12	31.6666666666667
+on type08: C2 shows as yyyy\-mm\-dd
+on type08: D2 shows as yyyy\-mm\-dd
+on type08: H2 shows as yyyy\-mm\-dd
+on type08: I2 shows as yyyy\-mm\-dd
+on type08: D3 shows as yyyy\-mm\-dd

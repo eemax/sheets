@@ -1,0 +1,130 @@
+# What desktop Excel does with the edit of this name in cases/, recorded by
+# scripts/oracle.sh record-edits. Never edit this file by hand (docs/excel-oracle.md):
+# the sum is of everything below it.
+sum	27f23b94f5b68e6f45535af46d56116340dbfbbeb2a303aa76fa222bcad07124
+desktop	desktop Excel for Mac; 16.118 (build 1214); macOS en_US@rg=sezzzz, separators .,, currency $; 2026-12-24
+asked	56c9c51da4d1a87d
+after
+sheet back
+A2	1
+B2	-7
+C2	-35
+D2	46045
+E2	45808
+F2	"May"
+G2	"Jan"
+H2	"Item 7"
+I2	"Item 91"
+J2	"Q1"
+K2	0	plain =A12
+A3	1
+B3	-6
+C3	-30
+D3	46046
+E3	45838
+F3	"Jun"
+G3	"Apr"
+H3	"Item 6"
+I3	"Item 92"
+J3	"Q2"
+K3	0	plain =A13
+A4	1
+B4	-5
+C4	-25
+D4	46047
+E4	45869
+F4	"Jul"
+G4	"Jul"
+H4	"Item 5"
+I4	"Item 93"
+J4	"Q3"
+K4	0	plain =A14
+A5	1
+B5	-4
+C5	-20
+D5	46048
+E5	45900
+F5	"Aug"
+G5	"Oct"
+H5	"Item 4"
+I5	"Item 94"
+J5	"Q4"
+K5	0	plain =A15
+A6	1
+B6	-3
+C6	-15
+D6	46049
+E6	45930
+F6	"Sep"
+G6	"Jan"
+H6	"Item 3"
+I6	"Item 95"
+J6	"Q1"
+K6	0	plain =A16
+A7	1
+B7	-2
+C7	-10
+D7	46050
+E7	45961
+F7	"Oct"
+G7	"Apr"
+H7	"Item 2"
+I7	"Item 96"
+J7	"Q2"
+K7	0	plain =A17
+A8	1
+B8	-1
+C8	-5
+D8	46051
+E8	45991
+F8	"Nov"
+G8	"Jul"
+H8	"Item 1"
+I8	"Item 97"
+J8	"Q3"
+K8	0	plain =A18
+A9	1
+B9	0
+C9	0
+D9	46052
+E9	46022
+F9	"Dec"
+G9	"Oct"
+H9	"Item 0"
+I9	"Item 98"
+J9	"Q4"
+K9	0	plain =A19
+A10	1
+B10	1
+C10	5
+D10	46053
+E10	46053
+F10	"Jan"
+G10	"Jan"
+H10	"Item 1"
+I10	"Item 99"
+J10	"Q1"
+K10	0	plain =A20
+B11	2
+C11	10
+E11	46081
+G11	"Apr"
+on back: D2 shows as yyyy\-mm\-dd
+on back: E2 shows as yyyy\-mm\-dd
+on back: D3 shows as yyyy\-mm\-dd
+on back: E3 shows as yyyy\-mm\-dd
+on back: D4 shows as yyyy\-mm\-dd
+on back: E4 shows as yyyy\-mm\-dd
+on back: D5 shows as yyyy\-mm\-dd
+on back: E5 shows as yyyy\-mm\-dd
+on back: D6 shows as yyyy\-mm\-dd
+on back: E6 shows as yyyy\-mm\-dd
+on back: D7 shows as yyyy\-mm\-dd
+on back: E7 shows as yyyy\-mm\-dd
+on back: D8 shows as yyyy\-mm\-dd
+on back: E8 shows as yyyy\-mm\-dd
+on back: D9 shows as yyyy\-mm\-dd
+on back: E9 shows as yyyy\-mm\-dd
+on back: D10 shows as yyyy\-mm\-dd
+on back: E10 shows as yyyy\-mm\-dd
+on back: E11 shows as yyyy\-mm\-dd
