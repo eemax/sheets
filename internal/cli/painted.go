@@ -169,10 +169,34 @@ func coveredText(file string, c xlsx.Covered) (string, []string) {
 		if text != "" {
 			f = "T" + f[1:]
 		}
+		if len(says) > 0 {
+			cells = "the " + m.Of + " of " + cells
+		}
 		text += f + " may paint over " + cells + ", which could not be worked out: " + m.What + ". "
 	}
 	if c.Pivot {
 		return text + "It is a PivotTable's own: change it in Excel", nil
+	}
+	if t := c.Then; t != nil {
+		it, these, more := "judges its cells together", "these", ""
+		if len(t.On) > 1 {
+			it = "judge their cells together"
+		}
+		if c.Cells == 1 {
+			these = "this one"
+		}
+		if k := t.N - len(t.Cells); k > 0 {
+			more = " and " + plural(k, "cell") + " more"
+		}
+		then := strings.Join(t.Cells, ", ") + more + map[bool]string{true: " looks", false: " look"}[t.N == 1] + " different"
+		if t.Unsure {
+			then = "others may look different"
+		}
+		f := formats(t.On)
+		if f = "T" + f[1:]; len(on) == 1 && len(c.Maybe) == 0 && slices.Equal(on, t.On) {
+			f = "It"
+		}
+		text += f + " " + it + ": without " + these + ", " + then + ". "
 	}
 	out := "it"
 	if len(on) > 1 || len(c.Maybe) > 0 && len(on)+len(c.Maybe[0].On) > 1 {

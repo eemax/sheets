@@ -64,8 +64,8 @@ exec sheets do d.xlsx 'set Sales!A2 z'
 
 # A whole column.
 exec sheets style d.xlsx Sales!A:A fill=yellow
-stdout '^note: 3 of 8 cells of Sales!A:A still show #FF0000: .* sheets cond d.xlsx ''Sales!A:A'' --clear$'
-exec sheets cond d.xlsx Sales!A:A --clear
+stdout '^note: 3 of 8 cells of Sales!A1:A8 still show #FF0000: .* sheets cond d.xlsx ''Sales!A1:A8'' --clear$'
+exec sheets cond d.xlsx Sales!A1:A8 --clear
 exec sheets style d.xlsx Sales!A:A fill=yellow
 ! stdout '^note'
 

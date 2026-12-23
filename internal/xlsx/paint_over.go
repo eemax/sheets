@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"maps"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -32,13 +33,24 @@ type Covered struct {
 	// Pivot: a PivotTable's own rule, which reaches past the cells, is among
 	// those told of: cells cannot leave it.
 	Pivot bool
+	// Then are other cells that look different once these leave the rules, for one
+	// judges its cells together (the top 3): the rules on the ranges On.
+	Then *Regrouped
+}
+
+// Regrouped is what cells leaving a rule does to those it stays on.
+type Regrouped struct {
+	On     []string
+	Cells  []string // the first few that look different
+	N      int
+	Unsure bool // whether any does cannot be told
 }
 
 // Shown is what N of the cells show, for the rules on the ranges On.
 type Shown struct {
 	N    int
 	What string // "#F2F2F2", "text #9C0006 and bold"
-	Of   string // what of a cell's own it is over: "fill", "text colour"
+	Of   string // what of a cell's own it is over: "fill", "text colour", "look" for several
 	On   []string
 }
 
@@ -117,7 +129,9 @@ func PaintedOver(data []byte, wb *grid.Workbook, styled []Styled) ([]Covered, er
 		if s == nil {
 			continue
 		}
-		areas := lessCells(clipped(st.Areas, s.Used()), laterOver(styled[i+1:], st, want))
+		// Whole columns and rows are styled as far as the sheet goes.
+		st.Areas = clipped(st.Areas, s.Used())
+		areas := lessCells(st.Areas, laterOver(styled[i+1:], st, want))
 		if c := coveredBy(wb, on.rules, on.merges, st, areas, want, minds); c != nil {
 			out = append(out, *c)
 		}
@@ -263,18 +277,22 @@ func coveredBy(wb *grid.Workbook, rules []Rule, merges []grid.Range, st Styled, 
 		all = all.Union(a)
 	}
 	p := Paint(wb, rules, st.Sheet, all)
-	// Told apart by what is shown and the rules it comes from.
+	// Told apart by what is shown and the rules it comes from, and by the rules that
+	// may show something else: of one property a cell shows, another may be in doubt.
 	key := func(c *CellPaint) string {
-		var shows, ofs []string
+		var shows, ofs, mayOfs []string
 		var by, maybe []int
 		for _, w := range want {
-			b := c.By[w.prop]
+			b, sure := c.By[w.prop], true
 			for _, u := range c.Unknown {
 				if (b < 0 || u < b) && (w.other(&p.Rules[u]) || b >= 0 && p.Rules[u].Stop) {
-					maybe = append(maybe, u)
+					maybe, sure = append(maybe, u), false
 				}
 			}
-			if len(maybe) > 0 || b < 0 {
+			if !sure {
+				mayOfs = append(mayOfs, w.name)
+			}
+			if !sure || b < 0 {
 				continue
 			}
 			if x := w.shows(c); x != "" {
@@ -284,17 +302,10 @@ func coveredBy(wb *grid.Workbook, rules []Rule, merges []grid.Range, st Styled, 
 				shows, ofs, by = append(shows, x), append(ofs, w.name), append(by, b)
 			}
 		}
-		if len(maybe) > 0 {
-			return "?\x00" + fmt.Sprint(uniq(maybe))
-		}
-		if len(shows) == 0 {
+		if len(shows)+len(maybe) == 0 {
 			return ""
 		}
-		of := ofs[0]
-		if len(ofs) > 1 {
-			of = "look"
-		}
-		return joined(shows) + "\x00" + fmt.Sprint(uniq(by)) + "\x00" + of
+		return strings.Join([]string{joined(shows), fmt.Sprint(uniq(by)), oneOf(ofs), fmt.Sprint(uniq(maybe)), oneOf(mayOfs)}, "\x00")
 	}
 	seen := map[string]*tally{}
 	add := func(r grid.Range, times int) {
@@ -310,9 +321,11 @@ func coveredBy(wb *grid.Workbook, rules []Rule, merges []grid.Range, st Styled, 
 		add(a, 1)
 		// Of merged cells only the first shows.
 		for _, m := range merges {
-			if x := m.Intersect(a); !x.Empty() && x.Rows()*x.Cols() > 1 {
+			if x := m.Intersect(a); !x.Empty() {
 				add(x, -1)
-				add(grid.Range{R1: x.R1, C1: x.C1, R2: x.R1, C2: x.C1}, 1)
+				if first := (grid.Range{R1: m.R1, C1: m.C1, R2: m.R1, C2: m.C1}); a.Contains(m.R1, m.C1) {
+					add(first, 1)
+				}
 			}
 		}
 	}
@@ -323,38 +336,30 @@ func coveredBy(wb *grid.Workbook, rules []Rule, merges []grid.Range, st Styled, 
 			continue
 		}
 		f := strings.Split(k, "\x00")
-		s := Shown{N: n, What: f[0]}
-		var whys []string
-		for _, w := range strings.Fields(strings.Trim(f[1], "[]")) {
-			i := 0
-			fmt.Sscan(w, &i)
-			told[i] = true
-			out.Pivot = out.Pivot || p.Rules[i].Pivot && len(lessCells(p.Rules[i].cells, st.Areas)) > 0
-			if on := rangesText(p.Rules[i].cells); !slices.Contains(s.On, on) {
-				s.On = append(s.On, on)
-			}
-			if why := p.Why(i); why != "" && !slices.Contains(whys, why) {
-				whys = append(whys, why)
-			}
-		}
-		if f[0] == "?" {
-			s.What = strings.Join(whys, "; ")
-			out.Maybe = append(out.Maybe, s)
-			continue
-		}
-		s.Of = f[2]
-		// The same look by other rules is one thing to see.
-		if i := slices.IndexFunc(out.Shows, func(x Shown) bool { return x.What == s.What }); i >= 0 {
-			x := &out.Shows[i]
-			x.N += s.N
-			for _, on := range s.On {
-				if !slices.Contains(x.On, on) {
-					x.On = append(x.On, on)
+		// from are the ranges of rules, and why they cannot be told.
+		from := func(rules string) (on, whys []string) {
+			for _, w := range strings.Fields(strings.Trim(rules, "[]")) {
+				i := 0
+				fmt.Sscan(w, &i)
+				told[i] = true
+				out.Pivot = out.Pivot || p.Rules[i].Pivot && len(lessCells(p.Rules[i].cells, st.Areas)) > 0
+				if r := rangesText(p.Rules[i].cells); !slices.Contains(on, r) {
+					on = append(on, r)
+				}
+				if why := p.Why(i); why != "" && !slices.Contains(whys, why) {
+					whys = append(whys, why)
 				}
 			}
-			continue
+			return on, whys
 		}
-		out.Shows = append(out.Shows, s)
+		if f[0] != "" {
+			on, _ := from(f[1])
+			out.Shows = more(out.Shows, Shown{n, f[0], f[2], on})
+		}
+		if f[4] != "" {
+			on, whys := from(f[3])
+			out.Maybe = more(out.Maybe, Shown{n, strings.Join(whys, "; "), f[4], on})
+		}
 	}
 	if len(out.Shows)+len(out.Maybe) == 0 {
 		return nil
@@ -367,6 +372,129 @@ func coveredBy(wb *grid.Workbook, rules []Rule, merges []grid.Range, st Styled, 
 	byCount := func(a, b Shown) int { return cmp.Compare(b.N, a.N) }
 	slices.SortStableFunc(out.Shows, byCount)
 	slices.SortStableFunc(out.Maybe, byCount)
+	if !out.Pivot {
+		out.Then = regrouped(wb, p, st)
+	}
+	return out
+}
+
+// more adds what cells show to what is told already: the same look by other rules
+// is one thing to see.
+func more(list []Shown, s Shown) []Shown {
+	i := slices.IndexFunc(list, func(x Shown) bool { return x.What == s.What })
+	if i < 0 {
+		return append(list, s)
+	}
+	x := &list[i]
+	x.N += s.N
+	if x.Of != s.Of {
+		x.Of = "look"
+	}
+	for _, on := range s.On {
+		if !slices.Contains(x.On, on) {
+			x.On = append(x.On, on)
+		}
+	}
+	return list
+}
+
+// oneOf names what of a cell's look is meant: one thing, or the look.
+func oneOf(ofs []string) string {
+	switch len(ofs) {
+	case 0:
+		return ""
+	case 1:
+		return ofs[0]
+	}
+	return "look"
+}
+
+// together tells whether a rule goes by all its cells for each of them.
+func (ru *Rule) together() bool {
+	ends := func(at ...Stop) bool {
+		return slices.ContainsFunc(at, func(s Stop) bool { return s.Type != "num" && s.Type != "formula" })
+	}
+	switch ru.Type {
+	case "top10", "aboveAverage", "duplicateValues", "uniqueValues":
+		return true
+	case "colorScale":
+		return ends(ru.Scale...)
+	case "dataBar":
+		return ru.Bar == nil || ends(ru.Bar.Low, ru.Bar.High)
+	case "iconSet":
+		return ru.Icons == nil || ends(ru.Icons.At...)
+	}
+	return false
+}
+
+// regrouped works out which cells look different once those styled leave the
+// rules on them; nil where none does.
+func regrouped(wb *grid.Workbook, p *Painting, st Styled) *Regrouped {
+	const most = 50_000 // cells looked at
+	out := &Regrouped{}
+	var rest []grid.Range
+	rules := slices.Clone(p.Rules)
+	for i := range rules {
+		ru := &rules[i]
+		if !ru.together() || !overlaps(ru.cells, st.Areas) {
+			continue
+		}
+		left := lessCells(ru.cells, st.Areas)
+		if len(left) == 0 {
+			continue
+		}
+		out.On, out.Unsure = append(out.On, rangesText(ru.cells)), out.Unsure || ru.why != ""
+		ru.cells = left
+		rest = append(rest, left...)
+	}
+	if rest = JoinRanges(clippedTo(rest, p.used)); len(rest) == 0 {
+		return nil
+	}
+	out.On = slices.Compact(out.On)
+	all, cells := rest[0], 0
+	for _, r := range rest {
+		all, cells = all.Union(r), cells+r.Rows()*r.Cols()
+	}
+	if out.Unsure = out.Unsure || cells > most; out.Unsure {
+		return out
+	}
+	was, now := Paint(wb, p.Rules, st.Sheet, all), Paint(wb, rules, st.Sheet, all)
+	for _, r := range rest {
+		for row := r.R1; row <= r.R2; row++ {
+			for col := r.C1; col <= r.C2; col++ {
+				a, b := was.At(row, col), now.At(row, col)
+				if len(a.Unknown)+len(b.Unknown) > 0 {
+					out.Unsure = true
+				}
+				if !reflect.DeepEqual(a.Look, b.Look) || !reflect.DeepEqual(a.Icon, b.Icon) || !sameBar(a.Bar, b.Bar) {
+					if out.N++; len(out.Cells) < 3 {
+						out.Cells = append(out.Cells, grid.CellName(row, col))
+					}
+				}
+			}
+		}
+	}
+	if out.N == 0 && !out.Unsure {
+		return nil
+	}
+	return out
+}
+
+func sameBar(a, b *PaintedBar) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
+}
+
+// clippedTo are the parts of ranges within another.
+func clippedTo(rs []grid.Range, in grid.Range) []grid.Range {
+	var out []grid.Range
+	for _, r := range rs {
+		if x := r.Intersect(in); !x.Empty() {
+			out = append(out, x)
+		}
+	}
 	return out
 }
 
@@ -377,6 +505,9 @@ func uniq(is []int) []int {
 }
 
 func joined(ws []string) string {
+	if len(ws) == 0 {
+		return ""
+	}
 	if n := len(ws); n > 1 {
 		return strings.Join(ws[:n-1], ", ") + " and " + ws[n-1]
 	}
