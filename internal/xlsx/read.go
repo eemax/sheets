@@ -12,6 +12,7 @@ import (
 	"path"
 	"regexp"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -107,6 +108,8 @@ type layout struct {
 	styled bool      // a column has a style
 	// valueMeta: a cell carries value metadata (see richerrors.go).
 	valueMeta bool
+	// looks are the styles of its rows and cells, where they were asked for.
+	looks *sheetLooks
 }
 
 // tablePart is an Excel table (Insert › Table) as stored: its part, its
@@ -141,18 +144,26 @@ var oleMagic = []byte{0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1}
 // parse reads a package. stamped is sheets' stamp where it vouches for the
 // stored formula results though the file is flagged for recalculation.
 func parse(data []byte) (wb *grid.Workbook, layouts map[string]*layout, stamped *stamp, err error) {
+	p, err := packageOf(data)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	return p.parse()
+}
+
+func packageOf(data []byte) (*pkg, error) {
 	if bytes.HasPrefix(data, oleMagic) {
-		return nil, nil, nil, fmt.Errorf("file is password-protected or in the legacy .xls format; save it as an unencrypted .xlsx")
+		return nil, fmt.Errorf("file is password-protected or in the legacy .xls format; save it as an unencrypted .xlsx")
 	}
 	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
-		return nil, nil, nil, fmt.Errorf("not an xlsx file: %w", err)
+		return nil, fmt.Errorf("not an xlsx file: %w", err)
 	}
 	p := &pkg{files: map[string]*zip.File{}}
 	for _, f := range zr.File {
 		p.files[strings.ToLower(f.Name)] = f
 	}
-	return p.parse()
+	return p, nil
 }
 
 // parse is parse for a package opened.
@@ -191,9 +202,11 @@ func (p *pkg) parse() (wb *grid.Workbook, layouts map[string]*layout, stamped *s
 		wb.Date1904 = wbx.Pr.Date1904 == "1" || wbx.Pr.Date1904 == "true"
 	}
 	stale := wbx.Calc != nil && truthy(wbx.Calc.FullCalcOnLoad)
+	var stamping sync.WaitGroup // while the sheets are read
 	if stale {
-		stamped = p.stamped()
+		stamping.Go(func() { stamped = p.stamped() })
 	}
+	defer stamping.Wait()
 
 	var sst []string
 	if sstPath != "" {
@@ -230,26 +243,33 @@ func (p *pkg) parse() (wb *grid.Workbook, layouts map[string]*layout, stamped *s
 		sh := grid.NewSheet(s.Name)
 		sh.Hidden = s.State == "hidden" || s.State == "veryHidden"
 		lay := &layout{spills: map[[2]int]grid.Range{}}
-		layouts[s.Name] = lay
-		old := func(int, int) bool { return true }
-		if !stale {
-			old = nil
-		} else if stamped != nil {
-			old = stamped.doubts(s.Name)
+		if p.withLooks {
+			lay.looks = &sheetLooks{}
 		}
+		layouts[s.Name] = lay
 		rd := &reading{part: rel.Target, sh: sh, lay: lay}
 		readings = append(readings, rd)
 		sheets.Go(func() {
 			turn <- struct{}{}
 			defer func() { <-turn }()
-			rd.pending, rd.err = p.worksheet(rd.part, sh, lay, sst, xfFmt, rich, old)
+			rd.pending, rd.err = p.worksheet(rd.part, sh, lay, sst, xfFmt, rich, nil)
 		})
 	}
 	sheets.Wait()
+	stamping.Wait()
 	for _, rd := range readings {
 		sh, lay := rd.sh, rd.lay
 		if rd.err != nil {
 			return nil, nil, nil, fmt.Errorf("reading sheet %q: %w", sh.Name, rd.err)
+		}
+		if stale {
+			old := func(int, int) bool { return true }
+			if stamped != nil {
+				old = stamped.doubts(sh.Name)
+			}
+			if old != nil && sh.Doubt(old) {
+				rd.pending = true
+			}
 		}
 		parts := p.sheetParts(rd.part)
 		for _, t := range parts.tables {
@@ -308,6 +328,8 @@ type pkg struct {
 	files map[string]*zip.File
 	// now holds parts that differ by now from the files, by lower-cased name.
 	now map[string][]byte
+	// withLooks has parse read the styles of all rows and cells too.
+	withLooks bool
 }
 
 func (p *pkg) open(name string) (io.ReadCloser, error) {
@@ -329,6 +351,18 @@ func (p *pkg) decode(name string, v any) error {
 	}
 	defer r.Close()
 	return xml.NewDecoder(r).Decode(v)
+}
+
+// size is how long a part is, as far as its package says.
+func (p *pkg) size(name string) int {
+	k := strings.ToLower(strings.TrimPrefix(name, "/"))
+	if b, ok := p.now[k]; ok {
+		return len(b)
+	}
+	if f := p.files[k]; f != nil {
+		return int(min(f.UncompressedSize64, 1<<40))
+	}
+	return 0
 }
 
 type xRel struct {
@@ -547,25 +581,32 @@ type sharedFormula struct {
 	text     string
 }
 
-// worksheet streams one sheet's XML into sh. It reports whether any formula
-// value is pending.
-func (p *pkg) worksheet(name string, sh *grid.Sheet, lay *layout, sst []string, xfFmt []uint16, rich map[int]string, stale func(row, col int) bool) (bool, error) {
-	r, err := p.open(name)
-	if err != nil {
-		return false, err
-	}
-	defer r.Close()
+// readRows streams a sheet's XML, or a piece of it, into rd.
+func readRows(r io.Reader, rd *rowsRead, sst []string, xfFmt []uint16, rich map[int]string, stale func(row, col int) bool) (bool, error) {
+	sh, lay, shared := rd.sh, rd.lay, rd.shared
 	dec := xml.NewDecoder(r)
-	shared := map[string]sharedFormula{}
 	row, col := 0, 0
 	pending, custom := false, false
+	looks := lay.looks
+	var line []int32 // the styles of the row's cells, where they are asked for
+	endRow := func() {
+		if looks != nil && len(line) > 0 {
+			looks.rows[len(looks.rows)-1].cells = slices.Clone(line)
+			line = line[:0]
+		}
+	}
 	for {
 		tok, err := dec.RawToken()
 		if err == io.EOF {
+			endRow()
 			return pending, nil
 		}
 		if err != nil {
 			return false, err
+		}
+		if end, ok := tok.(xml.EndElement); ok && looks != nil && end.Name.Local == "sheetData" {
+			endRow()
+			looks = nil // what follows has rows of its own: where a control stands
 		}
 		se, ok := tok.(xml.StartElement)
 		if !ok {
@@ -580,6 +621,12 @@ func (p *pkg) worksheet(name string, sh *grid.Sheet, lay *layout, sst []string, 
 				}
 			}
 			col = 0
+			if looks != nil {
+				endRow()
+				if !looks.begin(row-rd.base, se) {
+					return false, errRowOrder
+				}
+			}
 			if st := attr(se, "s"); st != "" && st != "0" {
 				lay.rows = append(lay.rows, row)
 			}
@@ -622,6 +669,10 @@ func (p *pkg) worksheet(name string, sh *grid.Sheet, lay *layout, sst []string, 
 			if err1 != nil || err2 != nil || lo < 1 || hi < lo {
 				continue
 			}
+			if looks != nil {
+				id, _ := strconv.Atoi(attr(se, "style"))
+				looks.cols = append(looks.cols, colLook{lo, hi, id})
+			}
 			hi = min(hi, grid.MaxCols)
 			if truthy(attr(se, "hidden")) {
 				sh.HiddenCols = grid.AddRun(sh.HiddenCols, lo, hi)
@@ -655,6 +706,13 @@ func (p *pkg) worksheet(name string, sh *grid.Sheet, lay *layout, sst []string, 
 				case "vm":
 					vm, _ = strconv.Atoi(a.Value)
 				}
+			}
+			if looks != nil && len(looks.rows) > 0 {
+				for len(line) < col {
+					line = append(line, -1)
+				}
+				id, _ := strconv.Atoi(style)
+				line[col-1] = int32(id)
 			}
 			c, arrayRef, whatIf, err := readCell(dec, typ, sst, shared, row, col)
 			if err != nil {
@@ -700,7 +758,10 @@ func (p *pkg) worksheet(name string, sh *grid.Sheet, lay *layout, sst []string, 
 				pending = true
 			}
 			if !c.IsEmpty() {
-				sh.Set(row, col, c)
+				if row <= rd.base {
+					return false, errRowOrder
+				}
+				sh.Set(row-rd.base, col, c)
 			}
 		case "mergeCell":
 			if rg, err := grid.ParseRange(attr(se, "ref")); err == nil {

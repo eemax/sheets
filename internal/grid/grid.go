@@ -274,6 +274,55 @@ func (s *Sheet) Set(row, col int, c Cell) {
 	s.maxCol = max(s.maxCol, col)
 }
 
+// Take adds what was read of the rows of a sheet that follow s's: row 1 of o
+// is the one after base.
+func (s *Sheet) Take(o *Sheet, base int) {
+	for i, r := range o.rows {
+		row := base + i + 1
+		if r == nil {
+			continue
+		}
+		for len(s.rows) < row {
+			s.rows = append(s.rows, nil)
+		}
+		if s.rows[row-1] == nil {
+			s.rows[row-1] = r
+			continue
+		}
+		for c := range r {
+			if !r[c].IsEmpty() {
+				s.Set(row, c+1, r[c])
+			}
+		}
+	}
+	s.maxCol = max(s.maxCol, o.maxCol)
+	for _, x := range o.HiddenRows {
+		s.HiddenRows = AddRun(s.HiddenRows, x.From, x.To)
+	}
+	for _, l := range o.Outline.Rows {
+		s.Outline.Rows = AddLevel(s.Outline.Rows, l.From, l.To, l.Level)
+	}
+	s.Outline.FoldedRows = append(s.Outline.FoldedRows, o.Outline.FoldedRows...)
+	s.Merges, s.Arrays, s.WhatIf = append(s.Merges, o.Merges...), append(s.Arrays, o.Arrays...), append(s.WhatIf, o.WhatIf...)
+	if s.Filter.R1 == 0 {
+		s.Filter = o.Filter
+	}
+	s.FilterMode, s.FilterChoice = s.FilterMode || o.FilterMode, s.FilterChoice || o.FilterChoice
+}
+
+// Doubt marks the formulas a file's results do not hold for as pending, and
+// tells whether there are any.
+func (s *Sheet) Doubt(old func(row, col int) bool) (any bool) {
+	for r, cells := range s.rows {
+		for c := range cells {
+			if cells[c].Formula != "" && old(r+1, c+1) {
+				cells[c].Pending, any = true, true
+			}
+		}
+	}
+	return any
+}
+
 // At returns a pointer to the cell, or nil when it lies outside the stored
 // area (which means it is empty).
 func (s *Sheet) At(row, col int) *Cell {

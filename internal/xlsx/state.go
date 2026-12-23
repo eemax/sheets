@@ -189,7 +189,13 @@ func (st *State) Grid() (*grid.Workbook, error) {
 		if err != nil {
 			return nil, err
 		}
-		st.grid, st.lays, _, st.gridErr = parse(data)
+		p, err := packageOf(data)
+		if err != nil {
+			st.gridErr = err
+			return nil, err
+		}
+		p.withLooks = true
+		st.grid, st.lays, _, st.gridErr = p.parse()
 		st.shelf.use(st)
 	}
 	return st.grid, st.gridErr
@@ -227,7 +233,7 @@ func (st *State) layouts() map[string]*layout {
 	for name, l := range lays {
 		c := *l
 		c.cells, c.rows, c.tables, c.links = slices.Clone(l.cells), slices.Clone(l.rows), slices.Clone(l.tables), slices.Clone(l.links)
-		c.spills = maps.Clone(l.spills)
+		c.spills, c.looks = maps.Clone(l.spills), nil
 		out[name] = &c
 	}
 	return out

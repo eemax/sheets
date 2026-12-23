@@ -3,11 +3,13 @@ package xlsx
 import (
 	"archive/zip"
 	"bytes"
+	"encoding/xml"
 	"errors"
 	"fmt"
 	"maps"
 	"path"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -90,7 +92,10 @@ func (st *State) factsOf() (*facts, error) {
 		if f.xfFmt, err = f.p.styles(f.stylesPart, &grid.Workbook{Formats: []grid.Format{{}}}); err != nil {
 			return nil, err
 		}
-		if err := f.readStyles(wb); err != nil {
+		st.gridMu.Lock()
+		lays := st.lays
+		st.gridMu.Unlock()
+		if err := f.readStyles(wb, lays); err != nil {
 			return nil, err
 		}
 		f.book = &sharedBook{}
@@ -167,9 +172,54 @@ type lineLook struct {
 	cells  []int32 // by column, from 1; -1: no cell there
 }
 
-func (f *facts) readStyles(wb *grid.Workbook) error {
+// empty is one to read the rows that follow into, where l is read.
+func (l *sheetLooks) empty() *sheetLooks {
+	if l == nil {
+		return nil
+	}
+	return &sheetLooks{}
+}
+
+// begin has what is read next be of a row. It tells whether that comes after
+// those read.
+func (l *sheetLooks) begin(row int, tag xml.StartElement) bool {
+	if row <= len(l.rows) {
+		return false
+	}
+	for len(l.rows) < row {
+		l.rows = append(l.rows, lineLook{style: -1})
+	}
+	x := &l.rows[row-1]
+	if truthy(attr(tag, "customFormat")) {
+		n, _ := strconv.Atoi(attr(tag, "s"))
+		x.style = int32(n)
+	}
+	if truthy(attr(tag, "customHeight")) {
+		x.height = attr(tag, "ht")
+	}
+	return true
+}
+
+// take adds the rows that follow, row 1 of o being the one after base.
+func (l *sheetLooks) take(o *sheetLooks, base int) {
+	if l == nil {
+		return
+	}
+	for len(l.rows) < base {
+		l.rows = append(l.rows, lineLook{style: -1})
+	}
+	l.rows = append(l.rows, o.rows...)
+}
+
+// readStyles takes the styles of the sheets' cells from their layouts, or reads
+// them.
+func (f *facts) readStyles(wb *grid.Workbook, lays map[string]*layout) error {
 	f.looks = map[string]*sheetLooks{}
 	for _, sh := range wb.Sheets {
+		if l := lays[sh.Name]; l != nil && l.looks != nil {
+			f.looks[strings.ToLower(sh.Name)] = l.looks
+			continue
+		}
 		zf := f.p.files[strings.ToLower(f.parts[sh.Name])]
 		if zf == nil {
 			return errors.New("missing part " + f.parts[sh.Name])
