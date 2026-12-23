@@ -1,11 +1,13 @@
 package grid
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/binary"
 	"encoding/gob"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 )
 
@@ -59,26 +61,54 @@ const (
 // MarshalBinary encodes the sheets, names and formats. Path, Size and
 // Resolver are not kept.
 func (w *Workbook) MarshalBinary() ([]byte, error) {
+	var out bytes.Buffer
+	err := w.WriteBinary(&out)
+	return out.Bytes(), err
+}
+
+// WriteBinary writes what MarshalBinary gives, a piece at a time: a large
+// workbook is not held once more to be written.
+func (w *Workbook) WriteBinary(to io.Writer) error {
 	h := header{Format: w.Format, Names: w.Names, Formats: w.Formats, Date1904: w.Date1904, Styled: w.Styled}
 	strs := map[string]uint64{}
 	var table []string
-	index := func(s string) uint64 {
-		i, ok := strs[s]
-		if !ok {
-			i = uint64(len(table))
-			strs[s] = i
+	index := func(s string) {
+		if _, ok := strs[s]; !ok && s != "" {
+			strs[s] = uint64(len(table))
 			table = append(table, s)
 		}
-		return i
 	}
-	var cells []byte
-	var tmp [binary.MaxVarintLen64]byte
-	put := func(v uint64) { cells = append(cells, tmp[:binary.PutUvarint(tmp[:], v)]...) }
 	for _, s := range w.Sheets {
 		sh := sheetHeader{Name: s.Name, Hidden: s.Hidden, Merges: s.Merges, Tables: s.Tables, Charts: s.Charts,
 			HiddenRows: s.HiddenRows, HiddenCols: s.HiddenCols, Outline: s.Outline, Filter: s.Filter, FilterMode: s.FilterMode, FilterChoice: s.FilterChoice, Notes: s.Notes, Links: s.Links, Spills: s.Spills, Arrays: s.Arrays, WhatIf: s.WhatIf, Rows: len(s.rows), MaxCol: s.maxCol}
 		for _, row := range s.rows {
 			sh.Cells += len(row)
+			for i := range row {
+				index(row[i].Text)
+				index(row[i].Formula)
+			}
+		}
+		h.Sheets = append(h.Sheets, sh)
+	}
+
+	var head bytes.Buffer
+	if err := gob.NewEncoder(&head).Encode(h); err != nil {
+		return err
+	}
+	out := bufio.NewWriterSize(to, 64<<10) // it keeps the first error for Flush
+	var tmp [binary.MaxVarintLen64]byte
+	put := func(v uint64) { out.Write(tmp[:binary.PutUvarint(tmp[:], v)]) }
+	put(uint64(head.Len()))
+	out.Write(head.Bytes())
+	put(uint64(len(table)))
+	for _, s := range table {
+		put(uint64(len(s)))
+	}
+	for _, s := range table {
+		out.WriteString(s)
+	}
+	for _, s := range w.Sheets {
+		for _, row := range s.rows {
 			put(uint64(len(row)))
 			for i := range row {
 				c := &row[i]
@@ -115,34 +145,19 @@ func (w *Workbook) MarshalBinary() ([]byte, error) {
 					put(uint64(c.Fmt))
 				}
 				if f&flagNum != 0 {
-					cells = binary.LittleEndian.AppendUint64(cells, math.Float64bits(c.Num))
+					binary.LittleEndian.PutUint64(tmp[:], math.Float64bits(c.Num))
+					out.Write(tmp[:8])
 				}
 				if c.Text != "" {
-					put(index(c.Text))
+					put(strs[c.Text])
 				}
 				if c.Formula != "" {
-					put(index(c.Formula))
+					put(strs[c.Formula])
 				}
 			}
 		}
-		h.Sheets = append(h.Sheets, sh)
 	}
-
-	var out bytes.Buffer
-	if err := gob.NewEncoder(&out).Encode(h); err != nil {
-		return nil, err
-	}
-	head := out.Bytes()
-	buf := binary.AppendUvarint(nil, uint64(len(head)))
-	buf = append(buf, head...)
-	buf = binary.AppendUvarint(buf, uint64(len(table)))
-	for _, s := range table {
-		buf = binary.AppendUvarint(buf, uint64(len(s)))
-	}
-	for _, s := range table {
-		buf = append(buf, s...)
-	}
-	return append(buf, cells...), nil
+	return out.Flush()
 }
 
 var errCorrupt = errors.New("corrupt workbook encoding")

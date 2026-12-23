@@ -24,6 +24,11 @@ type Options struct {
 	Headers bool        // draw column letters and row numbers
 	MaxRows int         // cap on rows drawn (default 60)
 	MaxCols int         // cap on columns drawn (default 26)
+
+	// Workbook is the file as read already, nil to read it here.
+	Workbook *grid.Workbook
+
+	open opening // for the tests
 }
 
 // Result describes what was drawn.
@@ -91,15 +96,12 @@ func load(path string, opts Options) (*sheet, error) {
 	if err != nil {
 		return nil, err
 	}
-	wb, err := xlsx.ReadBytes(data)
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
+	wb := opts.Workbook
+	if wb == nil {
+		if wb, err = xlsx.ReadBytes(data); err != nil {
+			return nil, fmt.Errorf("%s: %w", path, err)
+		}
 	}
-	f, err := xlsx.OpenExcelize(data)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
 
 	var gs *grid.Sheet
 	if opts.Sheet == "" {
@@ -117,9 +119,6 @@ func load(path string, opts Options) (*sheet, error) {
 		opts.MaxCols = 26
 	}
 	sh := &sheet{name: gs.Name, cells: map[[2]int]*cell{}, wb: wb, gridlines: true}
-	if v, err := f.GetSheetView(gs.Name, 0); err == nil && v.ShowGridLines != nil {
-		sh.gridlines = *v.ShowGridLines
-	}
 
 	// What to draw: the range asked for, or the used range from A1 with
 	// the charts on the sheet.
@@ -149,6 +148,47 @@ func load(path string, opts Options) (*sheet, error) {
 	}
 	if sh.rg.Cols() > opts.MaxCols {
 		sh.rg.C2 = sh.rg.C1 + opts.MaxCols - 1
+	}
+
+	// The rest comes from excelize, given only the rows drawn: it holds all
+	// it opens, at many times the size of the file.
+	part, cut, computable := data, false, true
+	if len(data) >= partFrom && opts.open != openAll || opts.open == openPart {
+		var rows xlsx.SheetRows
+		if rows, computable = rowsRead(wb, gs, sh.rg); !computable {
+			rows = xlsx.SheetRows{}
+			addDrawn(rows, gs, sh.rg)
+		}
+		part, cut = xlsx.RowsOnly(data, rows)
+	}
+	f, err := openSheet(part, gs.Name)
+	if err != nil && cut {
+		part, cut = data, false
+		f, err = openSheet(data, gs.Name)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	defer f.Close()
+	// A formula to compute may read cells anywhere: then all is opened.
+	var all *excelize.File
+	defer func() {
+		if all != nil {
+			all.Close()
+		}
+	}()
+	computing := func(c *grid.Cell) (*excelize.File, error) {
+		if !cut || computable && computes(c) {
+			return f, nil
+		}
+		var err error
+		if all == nil {
+			all, err = xlsx.OpenExcelize(data)
+		}
+		return all, err
+	}
+	if v, err := f.GetSheetView(gs.Name, 0); err == nil && v.ShowGridLines != nil {
+		sh.gridlines = *v.ShowGridLines
 	}
 
 	// Geometry. Excel widths count characters of the default font
@@ -197,7 +237,7 @@ func load(path string, opts Options) (*sheet, error) {
 		if t.Range.Intersect(sh.rg).Empty() {
 			continue
 		}
-		with, left, err := xlsx.TableLooks(data, gs.Name, sh.rg.R1, sh.rg.R2)
+		with, left, err := xlsx.TableLooks(part, gs.Name, sh.rg.R1, sh.rg.R2)
 		if err != nil {
 			for _, t := range gs.Tables {
 				left = append(left, t.Name)
@@ -232,7 +272,9 @@ func load(path string, opts Options) (*sheet, error) {
 			}
 			text, _ := f.GetCellValue(gs.Name, name)
 			if raw.Formula != "" && (raw.Pending || text == "") {
-				if v, err := f.CalcCellValue(gs.Name, name); err == nil {
+				if from, err := computing(raw); err != nil {
+					return nil, err
+				} else if v, err := from.CalcCellValue(gs.Name, name); err == nil {
 					text = v
 				} else if strings.HasPrefix(err.Error(), "#") {
 					text = err.Error()
@@ -266,7 +308,7 @@ func load(path string, opts Options) (*sheet, error) {
 	}
 
 	// Banding and other conditional fills of the form sheets writes.
-	sh.banding(f, data)
+	sh.banding(f, part)
 	for r := sh.rg.R1; r <= sh.rg.R2; r++ {
 		if !auto[r-sh.rg.R1] {
 			continue
@@ -309,6 +351,23 @@ func load(path string, opts Options) (*sheet, error) {
 		sh.charts = append(sh.charts, placedChart{x: x, y: y, w: w, h: h, chart: c})
 	}
 	return sh, nil
+}
+
+// openSheet opens a workbook to draw a sheet of it, and reads that sheet:
+// what excelize answers later of one it cannot read is nothing, a blank
+// picture. It asks for a row's height, which needs the sheet and no more: for a
+// cell excelize also reads every merge and the cell's text, and one of those
+// being wrong is no reason not to draw the rest.
+func openSheet(data []byte, sheet string) (*excelize.File, error) {
+	f, err := xlsx.OpenExcelize(data)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := f.GetRowHeight(sheet, 1); err != nil {
+		f.Close()
+		return nil, fmt.Errorf("sheet %q cannot be drawn: %w", sheet, err)
+	}
+	return f, nil
 }
 
 func (sh *sheet) cell(r, c int) *cell {

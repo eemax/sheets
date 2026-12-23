@@ -39,8 +39,9 @@ type rowsRead struct {
 // worksheet reads one sheet's XML into sh. It reports whether any formula
 // value is pending.
 func (p *pkg) worksheet(name string, sh *grid.Sheet, lay *layout, sst []string, xfFmt []uint16, rich map[int]string, stale func(row, col int) bool) (bool, error) {
-	read := func(rd *rowsRead, r io.Reader) {
-		rd.pending, rd.err = readRows(r, rd, sst, xfFmt, rich, stale)
+	read := func(rd *rowsRead, s *scanner) error {
+		rd.pending, rd.err = readRows(&sheetScanner{scanner: s, sst: sst, reading: p.reading}, rd, xfFmt, rich, stale)
+		return rd.err
 	}
 	r, err := p.open(name)
 	if err != nil {
@@ -72,7 +73,13 @@ func (p *pkg) worksheet(name string, sh *grid.Sheet, lay *layout, sst []string, 
 		}
 		if !ok {
 			rowsTurn <- struct{}{}
-			read(next, io.MultiReader(bytes.NewReader(buf), r))
+			if err != nil {
+				read(next, scannerOf(buf))
+			} else {
+				a := readAhead(r)
+				read(next, &scanner{r: io.MultiReader(bytes.NewReader(buf), a)})
+				a.Close()
+			}
 			<-rowsTurn
 			break
 		}
@@ -80,7 +87,7 @@ func (p *pkg) worksheet(name string, sh *grid.Sheet, lay *layout, sst []string, 
 		rowsTurn <- struct{}{}
 		wg.Go(func() {
 			defer func() { <-rowsTurn }()
-			read(rd, bytes.NewReader(b))
+			read(rd, scannerOf(b))
 		})
 		kept, shared = buf[at:], defs
 		first, _ := tagAttr(kept[:bytes.IndexByte(kept, '>')], "r")
@@ -90,19 +97,23 @@ func (p *pkg) worksheet(name string, sh *grid.Sheet, lay *layout, sst []string, 
 	}
 	wg.Wait()
 	for _, rd := range pieces {
-		if rd.err == errRowOrder || rd.err != nil && len(pieces) > 1 {
+		if rd.err == errRowOrder || rd.err == errOdd || rd.err != nil && len(pieces) > 1 {
 			// Read as it stands, and what is wrong with it is said as ever. The
-			// styles are left to readStyles.
-			*sh, *lay = was, wasLay
-			lay.spills, lay.looks = map[[2]int]grid.Range{}, nil
-			r, err := p.open(name)
-			if err != nil {
-				return false, err
+			// styles are left to readStyles where the rows are out of order.
+			looks := lay.looks.empty()
+			for {
+				var one *rowsRead
+				err := p.readPart(name, func(s *scanner) error {
+					*sh, *lay = was, wasLay
+					lay.spills, lay.looks = map[[2]int]grid.Range{}, looks.empty()
+					one = &rowsRead{sh: sh, lay: lay, shared: map[string]sharedFormula{}}
+					return read(one, s)
+				})
+				if err != errRowOrder || looks == nil {
+					return one != nil && one.pending, err
+				}
+				looks = nil
 			}
-			defer r.Close()
-			one := &rowsRead{sh: sh, lay: lay, shared: map[string]sharedFormula{}}
-			read(one, r)
-			return one.pending, one.err
 		}
 	}
 	for _, rd := range pieces[1:] {
@@ -113,6 +124,9 @@ func (p *pkg) worksheet(name string, sh *grid.Sheet, lay *layout, sst []string, 
 	}
 	return head.pending, head.err
 }
+
+// scannerOf reads a piece held whole.
+func scannerOf(b []byte) *scanner { return &scanner{buf: b, end: len(b), readErr: io.EOF} }
 
 func atoi(s string) int {
 	n := 0

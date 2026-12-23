@@ -323,6 +323,24 @@ func (s *Sheet) Doubt(old func(row, col int) bool) (any bool) {
 	return any
 }
 
+// SetRow stores a whole row, from column A on, in place of what it held. The
+// sheet keeps the slice.
+func (s *Sheet) SetRow(row int, cells []Cell) {
+	for len(s.rows) < row {
+		s.rows = append(s.rows, nil)
+	}
+	s.rows[row-1] = cells
+	s.maxCol = max(s.maxCol, len(cells))
+}
+
+// Row gives the cells of a row as the sheet stores them, from column A on.
+func (s *Sheet) Row(row int) []Cell {
+	if row < 1 || row > len(s.rows) {
+		return nil
+	}
+	return s.rows[row-1]
+}
+
 // At returns a pointer to the cell, or nil when it lies outside the stored
 // area (which means it is empty).
 func (s *Sheet) At(row, col int) *Cell {

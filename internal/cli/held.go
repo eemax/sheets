@@ -343,9 +343,9 @@ func ParseSteps(script string) ([]HeldStep, error) {
 // Written are the cells the commands wrote, where they stand now.
 func (r *HeldRun) Written() map[xlsx.CellAt]bool {
 	out := make(map[xlsx.CellAt]bool, len(r.session.written))
-	for p := range r.session.written {
+	r.session.eachWritten(func(p cellPos) {
 		out[xlsx.CellAt{Sheet: p.sheet, Row: p.row, Col: p.col}] = true
-	}
+	})
 	return out
 }
 
@@ -353,9 +353,9 @@ func (r *HeldRun) Written() map[xlsx.CellAt]bool {
 func (r *HeldRun) WroteRow(sheet string, row int) bool {
 	r.rowsOnce.Do(func() {
 		r.rows = map[cellPos]bool{}
-		for p := range r.session.written {
+		r.session.eachWritten(func(p cellPos) {
 			r.rows[cellPos{sheet: p.sheet, row: p.row}] = true
-		}
+		})
 	})
 	return r.rows[cellPos{sheet: strings.ToLower(sheet), row: row}]
 }

@@ -7,6 +7,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"io"
 	"path"
@@ -17,10 +18,8 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/eemax/sheets/internal/cache"
-	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
 )
 
@@ -51,19 +50,21 @@ func Read(filename string) (*grid.Workbook, error) {
 // ReadBytes parses an xlsx package held in memory. A large file is kept
 // parsed in the cache, so reading it again skips the parse.
 func ReadBytes(data []byte) (*grid.Workbook, error) {
-	wb, _, err := readLaid(data)
+	wb, _, err := readLaid(data, false)
 	return wb, err
 }
 
 // readLaid is ReadBytes, and gives the sheets' layouts too: laid works them
-// out when they are asked for, nil where it cannot.
-func readLaid(data []byte) (wb *grid.Workbook, laid func() map[string]*layout, err error) {
+// out when they are asked for, nil where it cannot. For who does not edit they are
+// without the styled cells, but where the file is kept in the cache: the edit
+// that follows takes them from there.
+func readLaid(data []byte, editing bool) (wb *grid.Workbook, laid func() map[string]*layout, err error) {
 	if st := stateOf(data); st != nil {
 		wb, err := st.Cells()
 		return wb, st.layouts, err
 	}
 	if len(data) < cache.MinSize || cache.Disabled() || inMemory() {
-		wb, lays, _, err := parse(data)
+		wb, lays, _, err := parseFor(data, editing)
 		return wb, func() map[string]*layout { return lays }, err
 	}
 	key := cache.Key("xlsx", data)
@@ -79,14 +80,17 @@ func readLaid(data []byte) (wb *grid.Workbook, laid func() map[string]*layout, e
 		}
 		cache.Remove(key)
 	}
-	wb, lays, _, err := parse(data)
+	wb, lays, _, err := parseFor(data, true)
 	if err != nil {
 		return nil, nil, err
 	}
 	if head, err := encodeLayouts(wb.Resolver != nil, lays); err == nil {
-		if b, err := wb.MarshalBinary(); err == nil {
-			cache.Put(key, append(head, b...))
-		}
+		cache.PutFrom(key, func(w io.Writer) error {
+			if _, err := w.Write(head); err != nil {
+				return err
+			}
+			return wb.WriteBinary(w)
+		})
 	}
 	return wb, func() map[string]*layout { return lays }, nil
 }
@@ -144,10 +148,17 @@ var oleMagic = []byte{0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1}
 // parse reads a package. stamped is sheets' stamp where it vouches for the
 // stored formula results though the file is flagged for recalculation.
 func parse(data []byte) (wb *grid.Workbook, layouts map[string]*layout, stamped *stamp, err error) {
+	return parseFor(data, true)
+}
+
+// parseFor is parse, without the styled cells of the layouts when nothing is
+// to be edited.
+func parseFor(data []byte, editing bool) (wb *grid.Workbook, layouts map[string]*layout, stamped *stamp, err error) {
 	p, err := packageOf(data)
 	if err != nil {
 		return nil, nil, nil, err
 	}
+	p.reading = !editing
 	return p.parse()
 }
 
@@ -158,6 +169,9 @@ func packageOf(data []byte) (*pkg, error) {
 	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
 		return nil, fmt.Errorf("not an xlsx file: %w", err)
+	}
+	if err := unpacks(zr, len(data)); err != nil {
+		return nil, err
 	}
 	p := &pkg{files: map[string]*zip.File{}}
 	for _, f := range zr.File {
@@ -211,7 +225,7 @@ func (p *pkg) parse() (wb *grid.Workbook, layouts map[string]*layout, stamped *s
 	var sst []string
 	if sstPath != "" {
 		if sst, err = p.sharedStrings(sstPath); err != nil {
-			return nil, nil, nil, fmt.Errorf("reading shared strings: %w", err)
+			return nil, nil, nil, fmt.Errorf("reading shared strings: %w", damaged(err))
 		}
 	}
 	var xfFmt []uint16 // cell style index → index into wb.Formats
@@ -260,7 +274,7 @@ func (p *pkg) parse() (wb *grid.Workbook, layouts map[string]*layout, stamped *s
 	for _, rd := range readings {
 		sh, lay := rd.sh, rd.lay
 		if rd.err != nil {
-			return nil, nil, nil, fmt.Errorf("reading sheet %q: %w", sh.Name, rd.err)
+			return nil, nil, nil, fmt.Errorf("reading sheet %q: %w", sh.Name, damaged(rd.err))
 		}
 		if stale {
 			old := func(int, int) bool { return true }
@@ -324,12 +338,39 @@ func (p *pkg) parse() (wb *grid.Workbook, layouts map[string]*layout, stamped *s
 	return wb, layouts, stamped, nil
 }
 
+// unpacks refuses a file that would fill memory: a gigabyte and more from a
+// hundredth of that. What programs write unpacks to ten or twenty times its
+// size. A part that holds more than the file says fails as it is read.
+func unpacks(zr *zip.Reader, size int) error {
+	total := uint64(0)
+	for _, f := range zr.File {
+		total += f.UncompressedSize64
+	}
+	if total < 1<<30 || total/100 < uint64(size) {
+		return nil
+	}
+	return fmt.Errorf("the file is damaged, or made to fill memory: its %d KB unpack to %d MB; it was not read", size>>10, total>>20)
+}
+
+// damaged says in plain words what the zip package finds wrong with a part.
+func damaged(err error) error {
+	switch {
+	case errors.Is(err, zip.ErrFormat):
+		return errors.New("the file is damaged: this part holds more than the file says")
+	case errors.Is(err, zip.ErrChecksum):
+		return errors.New("the file is damaged: this part is not what was once saved (its checksum is wrong)")
+	}
+	return err
+}
+
 type pkg struct {
 	files map[string]*zip.File
 	// now holds parts that differ by now from the files, by lower-cased name.
 	now map[string][]byte
 	// withLooks has parse read the styles of all rows and cells too.
 	withLooks bool
+	// reading: which cells have a style is of no use to who reads this.
+	reading bool
 }
 
 func (p *pkg) open(name string) (io.ReadCloser, error) {
@@ -426,49 +467,49 @@ func (s xSheet) relID() string {
 	return ""
 }
 
-func (p *pkg) sharedStrings(name string) ([]string, error) {
-	r, err := p.open(name)
-	if err != nil {
-		return nil, err
-	}
-	defer r.Close()
-	dec := xml.NewDecoder(r)
+func (p *pkg) sharedStrings(name string) (out []string, err error) {
+	err = p.readPart(name, func(x *scanner) error {
+		out, err = readStrings(x)
+		return err
+	})
+	return out, err
+}
+
+func readStrings(x *scanner) ([]string, error) {
 	var (
 		out     []string
-		cur     strings.Builder
+		cur     []byte
 		inT     bool
 		skipRPh int
 	)
 	for {
-		tok, err := dec.RawToken()
-		if err == io.EOF {
+		if err := x.next(); err == io.EOF {
 			return out, nil
-		}
-		if err != nil {
+		} else if err != nil {
 			return nil, err
 		}
-		switch t := tok.(type) {
-		case xml.StartElement:
-			switch t.Name.Local {
+		switch x.kind {
+		case startToken:
+			switch string(x.name) {
 			case "si":
-				cur.Reset()
+				cur = cur[:0]
 			case "t":
 				inT = skipRPh == 0
 			case "rPh":
 				skipRPh++
 			}
-		case xml.EndElement:
-			switch t.Name.Local {
+		case endToken:
+			switch string(x.name) {
 			case "si":
-				out = append(out, unescapeOOXML(cur.String()))
+				out = append(out, unescapeOOXML(string(cur)))
 			case "t":
 				inT = false
 			case "rPh":
 				skipRPh--
 			}
-		case xml.CharData:
+		case textToken:
 			if inT {
-				cur.Write(t)
+				cur = append(cur, x.text...)
 			}
 		}
 	}
@@ -581,12 +622,13 @@ type sharedFormula struct {
 	text     string
 }
 
-// readRows streams a sheet's XML, or a piece of it, into rd.
-func readRows(r io.Reader, rd *rowsRead, sst []string, xfFmt []uint16, rich map[int]string, stale func(row, col int) bool) (bool, error) {
-	sh, lay, shared := rd.sh, rd.lay, rd.shared
-	dec := xml.NewDecoder(r)
+// readRows reads a sheet's XML, or a piece of it, into rd.
+func readRows(x *sheetScanner, rd *rowsRead, xfFmt []uint16, rich map[int]string, stale func(row, col int) bool) (bool, error) {
+	sh, lay := rd.sh, rd.lay
+	x.sheet, x.base, x.shared = sh, rd.base, rd.shared
 	row, col := 0, 0
 	pending, custom := false, false
+	attr := func(name string) string { return string(x.attr(name)) }
 	looks := lay.looks
 	var line []int32 // the styles of the row's cells, where they are asked for
 	endRow := func() {
@@ -596,26 +638,24 @@ func readRows(r io.Reader, rd *rowsRead, sst []string, xfFmt []uint16, rich map[
 		}
 	}
 	for {
-		tok, err := dec.RawToken()
-		if err == io.EOF {
+		if err := x.next(); err == io.EOF {
+			x.endRow()
 			endRow()
 			return pending, nil
-		}
-		if err != nil {
+		} else if err != nil {
 			return false, err
 		}
-		if end, ok := tok.(xml.EndElement); ok && looks != nil && end.Name.Local == "sheetData" {
+		if looks != nil && x.kind == endToken && string(x.name) == "sheetData" {
 			endRow()
 			looks = nil // what follows has rows of its own: where a control stands
 		}
-		se, ok := tok.(xml.StartElement)
-		if !ok {
+		if x.kind != startToken {
 			continue
 		}
-		switch se.Name.Local {
+		switch string(x.name) {
 		case "row":
 			row++
-			if v := attr(se, "r"); v != "" {
+			if v := attr("r"); v != "" {
 				if n, err := strconv.Atoi(v); err == nil {
 					row = n
 				}
@@ -623,31 +663,31 @@ func readRows(r io.Reader, rd *rowsRead, sst []string, xfFmt []uint16, rich map[
 			col = 0
 			if looks != nil {
 				endRow()
-				if !looks.begin(row-rd.base, se) {
+				if !looks.begin(row-rd.base, attr) {
 					return false, errRowOrder
 				}
 			}
-			if st := attr(se, "s"); st != "" && st != "0" {
+			if st := attr("s"); st != "" && st != "0" {
 				lay.rows = append(lay.rows, row)
 			}
-			if truthy(attr(se, "hidden")) || noHeight(attr(se, "ht")) {
+			if truthy(attr("hidden")) || noHeight(attr("ht")) {
 				sh.HiddenRows = grid.AddRun(sh.HiddenRows, row, row)
 			}
-			if v := attr(se, "outlineLevel"); v != "" {
+			if v := attr("outlineLevel"); v != "" {
 				n, _ := strconv.Atoi(v)
 				sh.Outline.Rows = grid.AddLevel(sh.Outline.Rows, row, row, n)
 			}
-			if truthy(attr(se, "collapsed")) {
+			if truthy(attr("collapsed")) {
 				sh.Outline.FoldedRows = append(sh.Outline.FoldedRows, row)
 			}
 
 		case "outlinePr":
-			above, left := attr(se, "summaryBelow"), attr(se, "summaryRight")
+			above, left := attr("summaryBelow"), attr("summaryRight")
 			sh.Outline.Above, sh.Outline.Left = above != "" && !truthy(above), left != "" && !truthy(left)
 
 		case "autoFilter":
 			// The sheet's own, not a custom view's.
-			if rg, err := grid.ParseRange(attr(se, "ref")); err == nil && !custom && sh.Filter.R1 == 0 {
+			if rg, err := grid.ParseRange(attr("ref")); err == nil && !custom && sh.Filter.R1 == 0 {
 				sh.Filter = rg
 			}
 
@@ -658,30 +698,30 @@ func readRows(r io.Reader, rd *rowsRead, sst []string, xfFmt []uint16, rich map[
 			custom = true
 
 		case "sheetPr":
-			sh.FilterMode = truthy(attr(se, "filterMode"))
+			sh.FilterMode = truthy(attr("filterMode"))
 
 		case "col":
-			if s := attr(se, "style"); s != "" && s != "0" {
+			if s := attr("style"); s != "" && s != "0" {
 				lay.styled = true
 			}
-			lo, err1 := strconv.Atoi(attr(se, "min"))
-			hi, err2 := strconv.Atoi(attr(se, "max"))
+			lo, err1 := strconv.Atoi(attr("min"))
+			hi, err2 := strconv.Atoi(attr("max"))
 			if err1 != nil || err2 != nil || lo < 1 || hi < lo {
 				continue
 			}
 			if looks != nil {
-				id, _ := strconv.Atoi(attr(se, "style"))
+				id, _ := strconv.Atoi(attr("style"))
 				looks.cols = append(looks.cols, colLook{lo, hi, id})
 			}
 			hi = min(hi, grid.MaxCols)
-			if truthy(attr(se, "hidden")) {
+			if truthy(attr("hidden")) {
 				sh.HiddenCols = grid.AddRun(sh.HiddenCols, lo, hi)
 			}
-			if v := attr(se, "outlineLevel"); v != "" {
+			if v := attr("outlineLevel"); v != "" {
 				n, _ := strconv.Atoi(v)
 				sh.Outline.Cols = grid.AddLevel(sh.Outline.Cols, lo, hi, n)
 			}
-			if truthy(attr(se, "collapsed")) {
+			if truthy(attr("collapsed")) {
 				for c := lo; c <= hi; c++ {
 					sh.Outline.FoldedCols = append(sh.Outline.FoldedCols, c)
 				}
@@ -689,32 +729,31 @@ func readRows(r io.Reader, rd *rowsRead, sst []string, xfFmt []uint16, rich map[
 
 		case "c":
 			col++
-			var typ, style string
-			dynamic, vm := false, 0
-			for _, a := range se.Attr {
-				switch a.Name.Local {
+			var typ cellType
+			style, dynamic, vm := 0, false, 0
+			for _, a := range x.attrs {
+				switch string(a.name) {
 				case "r":
-					if rr, cc, ok := grid.ParseCell(a.Value); ok {
+					if rr, cc, ok := grid.ParseCell(string(a.value)); ok {
 						row, col = rr, cc
 					}
 				case "t":
-					typ = a.Value
+					typ = cellTypeOf(a.value)
 				case "s":
-					style = a.Value
+					style = styleIndex(a.value)
 				case "cm":
-					dynamic = a.Value != "" && a.Value != "0"
+					dynamic = len(a.value) > 0 && string(a.value) != "0"
 				case "vm":
-					vm, _ = strconv.Atoi(a.Value)
+					vm, _ = strconv.Atoi(string(a.value))
 				}
 			}
 			if looks != nil && len(looks.rows) > 0 {
 				for len(line) < col {
 					line = append(line, -1)
 				}
-				id, _ := strconv.Atoi(style)
-				line[col-1] = int32(id)
+				line[col-1] = int32(max(style, 0))
 			}
-			c, arrayRef, whatIf, err := readCell(dec, typ, sst, shared, row, col)
+			c, arrayRef, whatIf, err := x.cell(typ, row, col)
 			if err != nil {
 				return false, err
 			}
@@ -731,8 +770,10 @@ func readRows(r io.Reader, rd *rowsRead, sst []string, xfFmt []uint16, rich map[
 				}
 				lay.spills[[2]int{row, col}] = spill
 			}
-			if rg, err := grid.ParseRange(whatIf); err == nil && whatIf != "" {
-				sh.WhatIf = append(sh.WhatIf, rg)
+			if whatIf != "" {
+				if rg, err := grid.ParseRange(whatIf); err == nil {
+					sh.WhatIf = append(sh.WhatIf, rg)
+				}
 			}
 			if arrayRef != "" && c.Formula != "" {
 				if rg, err := grid.ParseRange(arrayRef); err == nil && rg.R1 == row && rg.C1 == col {
@@ -741,11 +782,13 @@ func readRows(r io.Reader, rd *rowsRead, sst []string, xfFmt []uint16, rich map[
 					sh.Arrays = append(sh.Arrays, grid.Range{R1: row, C1: col, R2: row, C2: col})
 				}
 			}
-			if style != "" && style != "0" {
-				if i, err := strconv.Atoi(style); err == nil && i < len(xfFmt) {
-					c.Fmt = xfFmt[i]
+			if style != 0 {
+				if style > 0 && style < len(xfFmt) {
+					c.Fmt = xfFmt[style]
 				}
-				if n := len(lay.cells); n > 0 && lay.cells[n-1].R1 == row && lay.cells[n-1].C2 == col-1 {
+				if x.reading {
+					// Nobody asks which cells have a style.
+				} else if n := len(lay.cells); n > 0 && lay.cells[n-1].R1 == row && lay.cells[n-1].C2 == col-1 {
 					lay.cells[n-1].C2 = col
 				} else {
 					lay.cells = append(lay.cells, grid.Range{R1: row, C1: col, R2: row, C2: col})
@@ -758,17 +801,19 @@ func readRows(r io.Reader, rd *rowsRead, sst []string, xfFmt []uint16, rich map[
 				pending = true
 			}
 			if !c.IsEmpty() {
-				if row <= rd.base {
+				if rd.base > 0 && row <= rd.base {
 					return false, errRowOrder
 				}
-				sh.Set(row-rd.base, col, c)
+				if err := x.set(row, col, c); err != nil {
+					return false, err
+				}
 			}
 		case "mergeCell":
-			if rg, err := grid.ParseRange(attr(se, "ref")); err == nil {
+			if rg, err := grid.ParseRange(attr("ref")); err == nil {
 				sh.Merges = append(sh.Merges, rg)
 			}
 		case "hyperlink":
-			lay.links = append(lay.links, hyperlink(se))
+			lay.links = append(lay.links, hyperlink(x.attrs))
 		case "conditionalFormatting":
 			lay.conds = true
 		}
@@ -803,127 +848,6 @@ func attr(se xml.StartElement, name string) string {
 		}
 	}
 	return ""
-}
-
-// readCell consumes the children of a <c> element.
-// It also returns the ref of an array formula (the range a dynamic array
-// spills into), and that of a what-if data table.
-func readCell(dec *xml.Decoder, typ string, sst []string, shared map[string]sharedFormula, row, col int) (grid.Cell, string, string, error) {
-	var (
-		c        grid.Cell
-		v        string
-		hasV     bool
-		inline   strings.Builder
-		where    string // element whose text we are collecting
-		fType    string
-		fSI      string
-		fRef     string
-		fText    strings.Builder
-		hasF     bool
-		inRPh    int
-		inInline bool
-	)
-loop:
-	for {
-		tok, err := dec.RawToken()
-		if err != nil {
-			return c, "", "", err
-		}
-		switch t := tok.(type) {
-		case xml.StartElement:
-			switch t.Name.Local {
-			case "v":
-				where, hasV = "v", true
-			case "f":
-				where, hasF = "f", true
-				fType, fSI, fRef = attr(t, "t"), attr(t, "si"), attr(t, "ref")
-			case "is":
-				inInline = true
-			case "t":
-				if inInline && inRPh == 0 {
-					where = "t"
-				}
-			case "rPh":
-				inRPh++
-			}
-		case xml.EndElement:
-			switch t.Name.Local {
-			case "c":
-				break loop
-			case "rPh":
-				inRPh--
-			case "is":
-				inInline = false
-			}
-			where = ""
-		case xml.CharData:
-			switch where {
-			case "v":
-				v += string(t)
-			case "f":
-				fText.Write(t)
-			case "t":
-				inline.Write(t)
-			}
-		}
-	}
-	if hasF {
-		text := fText.String()
-		switch fType {
-		case "shared":
-			if text != "" {
-				shared[fSI] = sharedFormula{row, col, text}
-			} else if m, ok := shared[fSI]; ok {
-				text = formula.Shift(m.text, row-m.row, col-m.col)
-			}
-		case "dataTable":
-			text = ""
-		}
-		// Stored formulas carry _xlfn./_xlpm. prefixes; show them as typed.
-		c.Formula = formula.FromFile(text)
-		c.Shared = fType == "shared" && text != ""
-		c.Unprefixed = len(formula.Unprefixed(text)) > 0
-	}
-	switch typ {
-	case "s":
-		if i, err := strconv.Atoi(strings.TrimSpace(v)); err == nil && i >= 0 && i < len(sst) {
-			c.Kind, c.Text = grid.Text, sst[i]
-		}
-	case "str":
-		if hasV {
-			c.Kind, c.Text = grid.Text, unescapeOOXML(v)
-		}
-	case "inlineStr":
-		c.Kind, c.Text = grid.Text, unescapeOOXML(inline.String())
-	case "b":
-		if hasV {
-			c.Kind, c.Bool = grid.Bool, strings.TrimSpace(v) == "1"
-		}
-	case "e":
-		c.Kind, c.Text = grid.Error, v
-	case "d":
-		if t, err := time.Parse(time.RFC3339Nano, strings.TrimSpace(v)); err == nil {
-			c.Kind, c.Num = grid.Number, grid.TimeToSerial(t)
-		} else if t, err := time.Parse("2006-01-02", strings.TrimSpace(v)); err == nil {
-			c.Kind, c.Num = grid.Number, grid.TimeToSerial(t)
-		}
-	default:
-		if s := strings.TrimSpace(v); s != "" {
-			if n, err := strconv.ParseFloat(s, 64); err == nil {
-				c.Kind, c.Num = grid.Number, n
-			}
-		}
-	}
-	if c.Formula != "" && !hasV || c.Unprefixed {
-		c.Pending = true
-	}
-	switch fType {
-	case "array":
-		return c, fRef, "", nil
-	case "dataTable":
-		return c, "", fRef, nil
-	}
-	return c, "", "", nil
 }
 
 // truthy reads an xsd:boolean attribute.

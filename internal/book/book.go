@@ -285,4 +285,5 @@ func Check(path string, opts FormatOptions) (bool, *FormatResult, error) {
 var (
 	_ Tracked = (*xlsx.Editor)(nil)
 	_ Tracked = (*xlsx.Auto)(nil)
+	_ Tracked = (*csvEditor)(nil)
 )

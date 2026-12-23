@@ -82,6 +82,9 @@ type LineOp struct {
 
 // Effects is what one session did.
 type Effects struct {
+	// Cells are the cells written of a sheet of values, in place of Written
+	// (see Values).
+	Cells CellSet
 	// Typed are numbers as typed, where that is not how they are written.
 	Typed   []TypedCell
 	Written []EffectCell

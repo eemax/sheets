@@ -241,6 +241,7 @@ type session struct {
 	after      []byte
 	started    bool
 	valuesOnly bool
+	cells      xlsx.CellSet       // what it wrote of a sheet of values, by Effects.Cells
 	uncounted  bool               // an undo: nothing counted, only features and lint compared
 	written    map[cellPos]string // sheet as spelled
 	results    map[cellPos]*resultTrack
@@ -331,6 +332,18 @@ func (s *session) add(ed book.Editor) {
 	}
 }
 
+// eachWritten calls fn for the cells written, those of a sheet of values among
+// them.
+func (s *session) eachWritten(fn func(cellPos)) {
+	for p := range s.written {
+		fn(p)
+	}
+	if s.cells.Len() > 0 && len(s.order) > 0 {
+		sheet := strings.ToLower(s.order[0]) // the one there is
+		s.cells.Each(func(row, col int) { fn(cellPos{sheet: sheet, row: row, col: col}) })
+	}
+}
+
 // effects takes in one part of a session: its moves of rows, columns and
 // sheets carry what earlier parts found to where it is now.
 func (s *session) effects(ef xlsx.Effects) {
@@ -340,6 +353,13 @@ func (s *session) effects(ef xlsx.Effects) {
 	}
 	for _, op := range ef.Ops {
 		s.ops = append(s.ops, op)
+		if s.cells.Len() > 0 {
+			sheet := strings.ToLower(op.Sheet)
+			s.cells = s.cells.Moved(func(row, col int) (int, int, bool) {
+				q, _, ok := opMove(op, cellPos{sheet, row, col}, op.Sheet)
+				return q.row, q.col, ok
+			})
+		}
 		written := map[cellPos]string{}
 		for p, sheet := range s.written {
 			if q, name, ok := opMove(op, p, sheet); ok {
@@ -393,6 +413,7 @@ func (s *session) effects(ef xlsx.Effects) {
 		}
 		s.kept = kept
 	}
+	s.cells.Join(&ef.Cells)
 	for _, c := range ef.Written {
 		delete(s.typed, cellPos{strings.ToLower(c.Sheet), c.Row, c.Col})
 	}
@@ -619,6 +640,12 @@ func (s *session) renamed() map[string]string {
 func (s *session) report() *changeReport {
 	r := &changeReport{ValuesOnly: s.valuesOnly, Uncounted: s.uncounted, Cells: len(s.written)}
 	if s.valuesOnly {
+		var cells xlsx.CellSet // s stays as it is: others may be reading it
+		cells.Join(&s.cells)
+		for p := range s.written { // by a step of the full editor
+			cells.Add(p.row, p.col)
+		}
+		r.Cells = cells.Len()
 		return r
 	}
 	order := map[string]int{}

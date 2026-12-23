@@ -1,6 +1,7 @@
 package xlsx
 
 import (
+	"bytes"
 	"cmp"
 	"fmt"
 	"maps"
@@ -37,6 +38,65 @@ type sortValue struct {
 	class int // 0 number, 1 text, 2 logical, 3 error, 4 blank
 	num   float64
 	key   []byte // text's collation key: case and width do not count
+}
+
+// sortValues makes cells' sort values.
+type sortValues struct {
+	coll *collate.Collator
+	buf  collate.Buffer
+	// keys are the texts' met so far: a column often holds few.
+	keys map[string][]byte
+}
+
+func newSortValues() *sortValues {
+	return &sortValues{coll: collate.New(language.Und, collate.IgnoreCase, collate.IgnoreWidth), keys: map[string][]byte{}}
+}
+
+// of is a cell's; nil is a blank.
+func (o *sortValues) of(c *grid.Cell) sortValue {
+	if c == nil || c.IsEmpty() {
+		return sortValue{class: 4}
+	}
+	switch c.Kind {
+	case grid.Number:
+		return sortValue{class: 0, num: c.Num}
+	case grid.Text:
+		k, ok := o.keys[c.Text]
+		if !ok {
+			k = append([]byte{}, o.coll.KeyFromString(&o.buf, c.Text)...)
+			o.buf.Reset()
+			o.keys[c.Text] = k
+		}
+		return sortValue{class: 1, key: k}
+	case grid.Bool:
+		v := sortValue{class: 2}
+		if c.Bool {
+			v.num = 1
+		}
+		return v
+	case grid.Error:
+		return sortValue{class: 3}
+	}
+	return sortValue{class: 4}
+}
+
+// sortBy puts units in the order of their keys' values: vals holds them by
+// key, then by row.
+func sortBy(units []sortUnit, keys []SortKey, vals [][]sortValue) {
+	sort.SliceStable(units, func(a, b int) bool {
+		for i, k := range keys {
+			x, y := vals[i][units[a].key], vals[i][units[b].key]
+			c := compareSort(x, y)
+			if c == 0 {
+				continue
+			}
+			if k.Desc && x.class != 4 && y.class != 4 {
+				c = -c
+			}
+			return c < 0
+		}
+		return false
+	})
 }
 
 // sorting is what a sort asks of the workbook it is in. Each editor gives it
@@ -100,42 +160,25 @@ func (g *sorting) plan() (sortPlan, error) {
 	}
 
 	// The order.
-	coll := collate.New(language.Und, collate.IgnoreCase, collate.IgnoreWidth)
-	var buf collate.Buffer
+	order := newSortValues()
 	vals := make([][]sortValue, len(keys))
 	var unknown []string
 	for i, k := range keys {
 		vals[i] = make([]sortValue, r.Rows())
 		for row := r.R1; row <= r.R2; row++ {
-			v := sortValue{class: 4}
-			if c := g.wb.Value(s, row, k.Col); c != nil && !c.IsEmpty() {
-				if c.Pending {
-					got, ok, err := g.value(row, k.Col)
-					if err != nil {
-						return p, err
-					}
-					if !ok {
-						unknown = append(unknown, grid.CellName(row, k.Col))
-						continue
-					}
-					c = &got
+			c := g.wb.Value(s, row, k.Col)
+			if c != nil && !c.IsEmpty() && c.Pending {
+				got, ok, err := g.value(row, k.Col)
+				if err != nil {
+					return p, err
 				}
-				switch c.Kind {
-				case grid.Number:
-					v = sortValue{class: 0, num: c.Num}
-				case grid.Text:
-					v = sortValue{class: 1, key: append([]byte{}, coll.KeyFromString(&buf, c.Text)...)}
-					buf.Reset()
-				case grid.Bool:
-					v = sortValue{class: 2}
-					if c.Bool {
-						v.num = 1
-					}
-				case grid.Error:
-					v = sortValue{class: 3}
+				if !ok {
+					unknown = append(unknown, grid.CellName(row, k.Col))
+					continue
 				}
+				c = &got
 			}
-			vals[i][row-r.R1] = v
+			vals[i][row-r.R1] = order.of(c)
 		}
 	}
 	if len(unknown) > 0 {
@@ -146,20 +189,7 @@ func (g *sorting) plan() (sortPlan, error) {
 	if err != nil {
 		return p, err
 	}
-	sort.SliceStable(units, func(a, b int) bool {
-		for i, k := range keys {
-			x, y := vals[i][units[a].key], vals[i][units[b].key]
-			c := compareSort(x, y)
-			if c == 0 {
-				continue
-			}
-			if k.Desc && x.class != 4 && y.class != 4 {
-				c = -c
-			}
-			return c < 0
-		}
-		return false
-	})
+	sortBy(units, keys, vals)
 	p.outline = outline
 	p.perm = make([]int, 0, r.Rows())
 	for _, u := range units {
@@ -359,7 +389,7 @@ func compareSort(x, y sortValue) int {
 	case x.class != y.class:
 		return x.class - y.class
 	case x.class == 1:
-		return strings.Compare(string(x.key), string(y.key))
+		return bytes.Compare(x.key, y.key)
 	case x.num < y.num:
 		return -1
 	case x.num > y.num:

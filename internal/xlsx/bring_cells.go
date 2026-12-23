@@ -509,11 +509,11 @@ func newTextMerge(b *bringing) (*textMerge, error) {
 	return t, nil
 }
 
-var plainText = regexp.MustCompile(`(?s)^<si>\s*<t(?:\s[^>]*)?>([^<]*)</t>\s*</si>$`)
+var plainItem = regexp.MustCompile(`(?s)^<si>\s*<t(?:\s[^>]*)?>([^<]*)</t>\s*</si>$`)
 
 // textSaid is what a shared text says, however it is written.
 func textSaid(si []byte) string {
-	if m := plainText.FindSubmatch(si); m != nil {
+	if m := plainItem.FindSubmatch(si); m != nil {
 		return "t" + html.UnescapeString(string(m[1]))
 	}
 	if n, err := readNode(si); err == nil {
@@ -554,7 +554,7 @@ func (t *textMerge) moved(n int) (int, bool) {
 		return 0, false
 	}
 	si := t.items[n]
-	if !plainText.Match(si) {
+	if !plainItem.Match(si) {
 		if text, err := t.run(si); err == nil {
 			si = []byte(text)
 		}

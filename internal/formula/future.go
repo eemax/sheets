@@ -4,6 +4,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/eemax/sheets/internal/grid"
 )
@@ -260,14 +261,18 @@ func SpillRefs(f, home string, fn func(ref, sheet string) string) string {
 }
 
 // anchorArray is a spill reference as stored: _xlfn.ANCHORARRAY(D2).
-var anchorArray = regexp.MustCompile(`(?i)_xlfn\.ANCHORARRAY\(((?:'(?:[^']|'')+'|[` + NameChars + `]+)?!?\$?[A-Za-z]{1,3}\$?[0-9]+)\)`)
+// It is made when first asked for: folding case over every letter
+// there is takes milliseconds of each start.
+var anchorArray = sync.OnceValue(func() *regexp.Regexp {
+	return regexp.MustCompile(`(?i)_xlfn\.ANCHORARRAY\(((?:'(?:[^']|'')+'|[` + NameChars + `]+)?!?\$?[A-Za-z]{1,3}\$?[0-9]+)\)`)
+})
 
 // FromFile removes storage prefixes so formulas read as typed in Excel.
 func FromFile(f string) string {
 	if !strings.Contains(f, "_xl") {
 		return f
 	}
-	f = anchorArray.ReplaceAllString(f, "$1#")
+	f = anchorArray().ReplaceAllString(f, "$1#")
 	ts := lex(f)
 	for i, t := range ts {
 		if t.word && !ownCall(t) {

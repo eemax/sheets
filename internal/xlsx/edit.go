@@ -782,12 +782,16 @@ func writeKnown(path string, buf []byte, known map[uint32][]byte) error {
 		return fmt.Errorf("cannot write %s: %w", path, err)
 	}
 	defer os.Remove(tmp.Name())
-	if _, err := tmp.Write(buf); err != nil {
-		tmp.Close()
-		return err
+	_, err = tmp.Write(buf)
+	if cerr := tmp.Close(); err == nil {
+		err = cerr
 	}
-	if err := tmp.Close(); err != nil {
-		return err
+	if err != nil {
+		// The disk is full, most often. The file itself is not touched yet.
+		if in := (*fs.PathError)(nil); errors.As(err, &in) {
+			err = in.Err // without the name of the passing file
+		}
+		return fmt.Errorf("cannot write %s, which is as it was: %w", path, err)
 	}
 	mode := fs.FileMode(0o644)
 	if st, err := os.Stat(path); err == nil {

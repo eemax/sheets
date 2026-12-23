@@ -34,7 +34,7 @@ type DateParts struct{ Year, Month, Day, Hour, Minute, Second bool }
 // is no day.
 func DatePartsOf(v float64, code string) DateParts {
 	var p DateParts
-	f := parseFormat(code)
+	f := formatOf(code)
 	if f.bad {
 		return p
 	}
@@ -89,7 +89,7 @@ func textOfNumber(v float64, code string, date1904 bool) Value {
 // is where the code has none. The code must still be one Excel takes:
 // TEXT("a","0;0;0;0") is #VALUE!.
 func textOfText(s, code string) Value {
-	f := parseFormat(code)
+	f := formatOf(code)
 	r := shown{bad: f.bad, why: f.why, text: s}
 	if f.text != nil {
 		var b strings.Builder
@@ -489,7 +489,7 @@ func restBare(op string, lim float64) bool {
 }
 
 func showNumber(v float64, code string, date1904 bool) shown {
-	f := parseFormat(code)
+	f := formatOf(code)
 	if f.bad {
 		return shown{bad: true, why: f.why}
 	}
@@ -663,7 +663,7 @@ func showDigits(v float64, ts []fmtTok) (text string, zero bool) {
 	bare := count(whole, '0') == 0
 	if bare {
 		// TEXT(12.5,".0") is 12.5.
-		whole = append(whole, fmtTok{kind: '0', ch: '#'})
+		whole = append(whole[:len(whole):len(whole)], fmtTok{kind: '0', ch: '#'}) // a copy: the format is kept
 	}
 	places, decimals := count(whole, '0'), count(frac, '0')
 	d := decimalOf(v)

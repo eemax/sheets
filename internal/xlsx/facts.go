@@ -3,7 +3,6 @@ package xlsx
 import (
 	"archive/zip"
 	"bytes"
-	"encoding/xml"
 	"errors"
 	"fmt"
 	"maps"
@@ -183,20 +182,20 @@ func (l *sheetLooks) empty() *sheetLooks {
 
 // begin has what is read next be of a row. It tells whether that comes after
 // those read.
-func (l *sheetLooks) begin(row int, tag xml.StartElement) bool {
-	if row <= len(l.rows) {
+func (l *sheetLooks) begin(row int, attr func(name string) string) bool {
+	if row <= len(l.rows) || row > grid.MaxRows {
 		return false
 	}
 	for len(l.rows) < row {
 		l.rows = append(l.rows, lineLook{style: -1})
 	}
 	x := &l.rows[row-1]
-	if truthy(attr(tag, "customFormat")) {
-		n, _ := strconv.Atoi(attr(tag, "s"))
+	if truthy(attr("customFormat")) {
+		n, _ := strconv.Atoi(attr("s"))
 		x.style = int32(n)
 	}
-	if truthy(attr(tag, "customHeight")) {
-		x.height = attr(tag, "ht")
+	if truthy(attr("customHeight")) {
+		x.height = attr("ht")
 	}
 	return true
 }

@@ -61,7 +61,7 @@ output says so).`,
 			if err != nil {
 				return err
 			}
-			opts := render.Options{Sheet: s.Name, Scale: scale, Headers: !noHeaders, MaxRows: maxRows, MaxCols: maxCols}
+			opts := render.Options{Sheet: s.Name, Scale: scale, Headers: !noHeaders, MaxRows: maxRows, MaxCols: maxCols, Workbook: wb}
 			if explicit {
 				opts.Range = &rg
 			}

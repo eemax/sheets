@@ -84,6 +84,20 @@ and CSV files without Excel. Module `github.com/eemax/sheets`.
 - **Old build against new:** `scripts/compare-builds.py OLD NEW FOLDER` edits
   real workbooks with both, and with both editors (200 books take about a
   minute).
+- **Two builds, looking:** `scripts/compare-output.py OLD NEW FOLDER` compares
+  every byte that reading, converting and drawing give, and random edits of
+  made-up CSV files.
+- **What commands cost:** `scripts/measure.py` times them on files of 10,
+  20,000 and 200,000 rows beside a kept run (`before`: main on 2026-12-23).
+  Compare processor time and memory, not the clock, and run nothing heavy
+  beside it: a busy machine makes processor time grow too.
+- **The scanner of sheets** (`internal/xlsx/scan.go`) knows plain XML only and
+  leaves the rest to encoding/xml. Teach it something new only with a piece for it
+  in `TestScanAnything`.
+- **CSV edits** (`internal/xlsx/values.go`) are held to the full editor by
+  `TestValuesAsFull`; `SHEETS_VALUES_ROUNDS=5000` runs it longer.
+- **Pictures of charts are drawn one at a time:** the fonts are shared, so a test
+  that draws in parallel gives other bytes from run to run.
 - **How Excel edits** (looks of new rows, tables growing) is recorded in
   `internal/xlsx/testdata/edits` by `scripts/edits_oracle.py`. To ask
   Excel something new, add a case there rather than guess.

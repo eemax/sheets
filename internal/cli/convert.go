@@ -3,6 +3,7 @@ package cli
 import (
 	"fmt"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/eemax/sheets/internal/book"
@@ -127,6 +128,12 @@ encoding and line breaks; formatting needs .xlsx.`,
 				}
 			}
 			if !a.dryRun {
+				if len(out) > 1<<20 && !a.held {
+					// What was read is done with, and checking what is
+					// written takes as much again.
+					wb = nil
+					runtime.GC()
+				}
 				if err := a.makeBook(to, out); err != nil {
 					return err
 				}

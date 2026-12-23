@@ -9,6 +9,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"hash/crc32"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -127,6 +128,14 @@ func Remove(key string) {
 // Put stores content under key, then trims the cache to its limits. It is
 // best effort: a cache that cannot be written is no cache.
 func Put(key string, content []byte) {
+	PutFrom(key, func(w io.Writer) error {
+		_, err := w.Write(content)
+		return err
+	})
+}
+
+// PutFrom is Put for content that is written a piece at a time.
+func PutFrom(key string, content func(io.Writer) error) {
 	if key == "" {
 		return
 	}
@@ -142,12 +151,16 @@ func Put(key string, content []byte) {
 	if err != nil {
 		return
 	}
-	head := make([]byte, 8)
+	// The checksum is known, and written, last.
+	head, sum := make([]byte, 8), crc32.New(crcTable)
 	copy(head, magic)
-	binary.LittleEndian.PutUint32(head[4:], crc32.Checksum(content, crcTable))
 	_, err = f.Write(head)
 	if err == nil {
-		_, err = f.Write(content)
+		err = content(io.MultiWriter(f, sum))
+	}
+	if err == nil {
+		binary.LittleEndian.PutUint32(head[4:], sum.Sum32())
+		_, err = f.WriteAt(head, 0)
 	}
 	if cerr := f.Close(); err == nil {
 		err = cerr

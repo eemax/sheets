@@ -128,8 +128,8 @@ func TestEncodings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if f.Dialect.Encoding != "windows-1252" || f.Rows[1][1] != "Köln" {
-		t.Errorf("windows-1252: %+v %q", f.Dialect, f.Rows)
+	if f.Dialect.Encoding != "windows-1252" || f.Row(1)[1] != "Köln" {
+		t.Errorf("windows-1252: %+v %q", f.Dialect, f.text)
 	}
 	if got := encodeSame(t, f, nil); got != cp {
 		t.Errorf("windows-1252 written back as %q", got)
@@ -139,15 +139,15 @@ func TestEncodings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if f.Dialect.Encoding != "utf-16le" || f.Dialect.Comma != '\t' || f.Rows[1][0] != "1" {
-		t.Errorf("utf-16: %+v %q", f.Dialect, f.Rows)
+	if f.Dialect.Encoding != "utf-16le" || f.Dialect.Comma != '\t' || f.Row(1)[0] != "1" {
+		t.Errorf("utf-16: %+v %q", f.Dialect, f.text)
 	}
 	if got := encodeSame(t, f, nil); got != u16 {
 		t.Errorf("utf-16 written back differently")
 	}
 	f, _ = Parse([]byte("\xef\xbb\xbfa,b\n1,2\n"), "b.csv")
-	if !f.Dialect.BOM || f.Rows[0][0] != "a" {
-		t.Errorf("BOM: %+v %q", f.Dialect, f.Rows)
+	if !f.Dialect.BOM || f.Row(0)[0] != "a" {
+		t.Errorf("BOM: %+v %q", f.Dialect, f.text)
 	}
 	if got := encodeSame(t, f, nil); got != "\xef\xbb\xbfa,b\n1,2\n" {
 		t.Errorf("BOM written back as %q", got)
@@ -229,7 +229,7 @@ func TestDecimalCommaOnlyNumbers(t *testing.T) {
 	d := Dialect{Comma: ';', DecimalComma: true}
 	for field, want := range map[string]string{"3.5.1": "t3.5.1", "2026.03.01": "t2026.03.01", "1.234,5": "n1234.5", "7,5": "n7.5", "1.234": "n1234"} {
 		v := d.Value(field)
-		if got := key(grid.Cell{Kind: v.Kind, Text: v.Text, Num: v.Num}); got != want {
+		if got := plainKey(grid.Cell{Kind: v.Kind, Text: v.Text, Num: v.Num}); got != want {
 			t.Errorf("%s reads as %s, want %s", field, got, want)
 		}
 	}
