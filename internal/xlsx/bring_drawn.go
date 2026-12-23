@@ -22,7 +22,6 @@ func (b *bringing) drawingHere(data []byte, gone map[string]bool) ([]byte, error
 	if err != nil {
 		return nil, fmt.Errorf("its drawing cannot be read: %w", err)
 	}
-	macros := 0
 	n.keep(func(a *node) bool {
 		off := false
 		a.each(func(k *node) {
@@ -41,7 +40,7 @@ func (b *bringing) drawingHere(data []byte, gone map[string]bool) ([]byte, error
 			}
 		}
 		if m := k.get("macro"); m != "" {
-			macros++
+			b.macros = true
 			k.set("macro", "")
 		}
 		k.keep(func(c *node) bool {
@@ -60,9 +59,6 @@ func (b *bringing) drawingHere(data []byte, gone map[string]bool) ([]byte, error
 		})
 		k.keep(func(c *node) bool { return !c.is("ext") || len(c.kids) > 0 || c.has("cx") })
 	})
-	if macros > 0 {
-		b.said = append(b.said, countOf(macros, "shape")+" ran a macro, which did not come")
-	}
 	b.themed(n)
 	return n.part(), nil
 }
@@ -167,14 +163,17 @@ func (b *bringing) chartHere(data []byte, part string, rels *[]*node) ([]byte, e
 				return true
 			}
 			// Newer Excel's additions: of series filtered out, or labels from cells.
-			ok := true
+			ok, lacks := true, ""
 			c.each(func(f *node) {
 				if len(f.kids) == 0 && (f.is("f") || f.is("sqref")) {
-					if _, comes := b.comes(f.text); !comes {
-						ok = false
+					if what, comes := b.comes(f.text); !comes {
+						ok, lacks = false, what
 					}
 				}
 			})
+			if lacks != "" {
+				b.said = append(b.said, fmt.Sprintf("a chart (%s) has labels or a series put aside that read %s, which did not come: they are left out", name, lacks))
+			}
 			return ok && !c.hasIn("pivotOptions")
 		})
 		for i, c := range k.kids {

@@ -556,3 +556,38 @@ func TestBringThreads(t *testing.T) {
 		t.Errorf("%d people, and with a second copy %d", a, b)
 	}
 }
+
+// TestBringLeaves: what does not come is said, and nothing here points to it.
+func TestBringLeaves(t *testing.T) {
+	p, err := openParts(fixtureBook(t, "bring/stock_xlsxwriter.xlsx"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	drawing, _ := p.p.read("xl/drawings/drawing1.xml")
+	with := bytes.Replace(drawing, []byte(`macro=""`), []byte(`macro="[0]!Count"`), 1)
+	if bytes.Equal(with, drawing) {
+		t.Fatal("no shape to give a macro")
+	}
+	p.put("xl/drawings/drawing1.xml", with)
+	p.put("xl/custom/thing1.bin", []byte("x"))
+	p.addRel("xl/worksheets/sheet2.xml", docRelNS+"/customProperty", "../custom/thing1.bin")
+	p.put("xl/embeddings/doc1.bin", []byte("x"))
+	p.addRel("xl/worksheets/sheet2.xml", docRelNS+"/oleObject", "../embeddings/doc1.bin")
+	data, err := p.file()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, _, notes, err := brought(t, fixtureBook(t, "museum.xlsx"), Other{Name: "p.xlsx", Data: data}, "Stock", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	said := strings.Join(notes, "\n")
+	for _, want := range []string{"what ran a macro there (a button, a shape) runs none here", "1 other part on Stock is not brought: sheets does not know what it is", "1 embedded object on Stock is not brought: sheets cannot carry it"} {
+		if !strings.Contains(said, want) {
+			t.Errorf("it does not say %q: %s", want, said)
+		}
+	}
+	if s := partsLike(t, out, `\.rels$|drawing1\.xml$`); strings.Contains(s, "thing1") || strings.Contains(s, "doc1.bin") || strings.Contains(s, "Count") {
+		t.Error("it points to what did not come")
+	}
+}

@@ -51,6 +51,7 @@ type bringing struct {
 	left     []string          // things on the sheet that do not come
 	look     *Sight            // of the other workbook, where the looks of its tables are needed
 	copied   map[string]string // parts of the other workbook, and where they are here
+	macros   bool               // something on it ran one
 	titles   map[*node]bool    // texts of a chart that are a title's
 	cm       *string           // the mark of a dynamic array here
 	fresh    map[string]string // threads' marks, where they had to be made anew
@@ -459,6 +460,9 @@ func (b *bringing) notes() []string {
 		if t.plain {
 			out = append(out, fmt.Sprintf("the look of its Excel table %s (%s) is its cells' own here: this workbook's theme has other colours", t.name, tableStyleName(t.xml)))
 		}
+	}
+	if b.macros {
+		out = append(out, "what ran a macro there (a button, a shape) runs none here")
 	}
 	return append(out, b.said...)
 }

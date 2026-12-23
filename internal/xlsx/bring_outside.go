@@ -34,6 +34,9 @@ var (
 	relSaid = map[string]string{"/oleObject": "embedded object", "/package": "embedded object", "/control": "ActiveX control", "/slicer": "slicer", "/timeline": "timeline"}
 )
 
+// unknownPart is what a sheet is related to in a way not known here.
+const unknownPart = "other part"
+
 func relKind(r xRel) string { return r.Type[strings.LastIndexByte(r.Type, '/'):] }
 
 // outside makes a sheet's elements but its rows this workbook's, and fills rels
@@ -85,6 +88,7 @@ func (b *bringing) outside(x *node, rels *[]*node, part, to string) error {
 					}
 				}
 			}
+			b.macros = b.macros || k.get("macro") != ""
 			k.drop("macro")
 		}
 		k.keep(func(e *node) bool {
@@ -488,6 +492,8 @@ func (b *bringing) related(rels *[]*node, part, to string) (gone map[string]bool
 			gone[r.ID] = true
 			if what := relSaid[kind]; what != "" {
 				lost[what]++
+			} else if kind != "/pivotTable" { // said of the sheet
+				lost[unknownPart]++
 			}
 			continue
 		}
@@ -501,9 +507,13 @@ func (b *bringing) related(rels *[]*node, part, to string) (gone map[string]bool
 		}
 		*rels = append(*rels, el("Relationship", "Id", r.ID, "Type", r.Type, "Target", relativeTo(to, now)))
 	}
-	for _, what := range []string{"embedded object", "ActiveX control", "slicer", "timeline"} {
+	for _, what := range []string{"embedded object", "ActiveX control", "slicer", "timeline", unknownPart} {
 		if n := lost[what]; n > 0 {
-			b.leave(n, what, "sheets cannot carry it", "sheets cannot carry them")
+			one, more := "sheets cannot carry it", "sheets cannot carry them"
+			if what == unknownPart {
+				one, more = "sheets does not know what it is", "sheets does not know what they are"
+			}
+			b.leave(n, what, one, more)
 		}
 	}
 	return gone, nil
@@ -587,6 +597,7 @@ func (b *bringing) partHere(part, kind string, data []byte, gone map[string]bool
 	case "/vmlDrawing":
 		return controlVML.ReplaceAllFunc(data, func(m []byte) []byte {
 			if bytes.HasPrefix(m, []byte("<x:FmlaMacro")) {
+				b.macros = b.macros || !bytes.HasPrefix(m, []byte("<x:FmlaMacro><"))
 				return []byte("<x:FmlaMacro></x:FmlaMacro>")
 			}
 			return rewriteGroup(controlVML, m, b.controlHere)
