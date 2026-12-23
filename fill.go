@@ -28,8 +28,8 @@ import (
 type filler struct {
 	way   Way
 	hulls map[hullAt]*hull
-	fills map[hullAt]map[int]bool
-	gone  map[hullAt][]int // rows of those the step takes out
+	fills map[fillAt]map[int]bool
+	gone  map[fillAt][]int // rows of those the step takes out
 	flat  []step           // all the steps, those within others too
 }
 
@@ -39,8 +39,14 @@ type hullAt struct {
 	col   int
 }
 
+// fillAt: one of the ranges a command fills, in a column.
+type fillAt struct {
+	hullAt
+	of grid.Range
+}
+
 func newFiller(w Way) *filler {
-	return &filler{way: w, hulls: map[hullAt]*hull{}, fills: map[hullAt]map[int]bool{}, gone: map[hullAt][]int{}, flat: flat(w.steps)}
+	return &filler{way: w, hulls: map[hullAt]*hull{}, fills: map[fillAt]map[int]bool{}, gone: map[fillAt][]int{}, flat: flat(w.steps)}
 }
 
 func flat(steps []step) (out []step) {
@@ -196,6 +202,9 @@ func (f *filler) place(k int, x Place) (Place, error) {
 	case b == nil:
 		p, ok := s.to(x)
 		if !ok {
+			p, ok = s.through(x, asResult)
+		}
+		if !ok {
 			return p, errGone
 		}
 		return p, nil
@@ -218,11 +227,12 @@ type copied struct {
 	down   bool // they are several rows
 	across bool // or columns
 	lines  bool // whole columns (or rows): at is their first cell
+	stays  bool // it is of no row beside it, and a sort of those leaves it
 }
 
 // cell leads the formula of a cell at p, one of those of. Row 0: of a sheet.
-func (f *filler) cell(text string, p Place, of grid.Range) (string, error) {
-	c := &copied{filler: f, of: of, down: of.R2 > of.R1, across: of.C2 > of.C1}
+func (f *filler) cell(text string, p Place, of grid.Range, stays bool) (string, error) {
+	c := &copied{filler: f, of: of, stays: stays, down: of.R2 > of.R1, across: of.C2 > of.C1}
 	c.lines = p.Row > 0 && (of.R1 == 1 && of.R2 == MaxRows || of.C1 == 1 && of.C2 == MaxCols)
 	c.at = []Place{p}
 	for _, s := range f.way.steps {
@@ -238,7 +248,7 @@ func (f *filler) cell(text string, p Place, of grid.Range) (string, error) {
 			p = Place{to.Sheet, max(to.Row, 1), max(to.Col, 1)}
 		} else {
 			var ok bool
-			if p, ok = s.to(p); !ok {
+			if p, ok = c.home(s, p); !ok {
 				return "", errGone
 			}
 		}
@@ -283,6 +293,14 @@ func (f *filler) cell(text string, p Place, of grid.Range) (string, error) {
 		}
 	}
 	return out, nil
+}
+
+// home leads the cell itself over a step.
+func (c *copied) home(s step, p Place) (Place, bool) {
+	if c.stays {
+		return s.through(p, asApart)
+	}
+	return s.to(p)
 }
 
 // spread says what is wrong with a formula of the cell p that fills others too,
@@ -426,10 +444,10 @@ func (b *bothStep) parted(a Area) bool {
 	for col := a.Col1; col <= a.Col2; col++ {
 		var at Place
 		for row := a.Row1; row <= a.Row2; row++ {
-			p, ok := b.place(Place{a.Sheet, row, col}, false)
+			p, ok := b.place(Place{a.Sheet, row, col}, asRow)
 			if !ok {
-				_, r := b.place(Place{Sheet: a.Sheet, Row: row}, false)
-				_, c := b.place(Place{Sheet: a.Sheet, Col: col}, false)
+				_, r := b.place(Place{Sheet: a.Sheet, Row: row}, asRow)
+				_, c := b.place(Place{Sheet: a.Sheet, Col: col}, asRow)
 				if r && c {
 					return true
 				}
@@ -453,8 +471,13 @@ func (c *copied) step(k int, x, other end, one bool) (Place, error) {
 		return c.line(k, x, other, one)
 	}
 	var moved *block // the cell's own rows were sorted
-	if home.Row > 0 {
+	if home.Row > 0 && !c.stays {
 		moved = c.hull(k, home.Sheet, home.Col).at(home.Row)
+	}
+	if c.stays && home.Row > 0 && x.Row > 0 && !x.rowFixed {
+		if at, ok := s.through(home, asFrame); !ok || at != now { // sorted itself, once
+			return x.Place, errSorted
+		}
 	}
 	if moved == nil || x.Row == 0 {
 		return c.still(k, x, other, one)
@@ -706,14 +729,17 @@ func (c *copied) line(k int, x, other end, one bool) (Place, error) {
 // filled are the rows, before the k-th step, of the cells given the formula, in
 // the cell's own column.
 func (c *copied) filled(k int) map[int]bool {
-	key := hullAt{k, strings.ToLower(c.at[0].Sheet), c.at[0].Col}
+	key := fillAt{hullAt{k, strings.ToLower(c.at[0].Sheet), c.at[0].Col}, c.of}
 	if out, ok := c.fills[key]; ok {
 		return out
 	}
 	out := map[int]bool{}
-	upto := Way{steps: c.way.steps[:k]}
 	for r := c.of.R1; r <= c.of.R2; r++ {
-		if p, ok := upto.To(Place{c.at[0].Sheet, r, c.at[0].Col}); ok {
+		p, ok := Place{c.at[0].Sheet, r, c.at[0].Col}, true
+		for j := 0; j < k && ok; j++ {
+			p, ok = c.home(c.way.steps[j], p)
+		}
+		if ok {
 			out[p.Row] = true
 		}
 	}
@@ -727,11 +753,11 @@ func (c *copied) lost(k int, x end, home Place) bool {
 	if x.dr >= -1 && x.dr <= 1 {
 		return false
 	}
-	key := hullAt{k, strings.ToLower(c.at[0].Sheet), c.at[0].Col}
+	key := fillAt{hullAt{k, strings.ToLower(c.at[0].Sheet), c.at[0].Col}, c.of}
 	gone, ok := c.gone[key]
 	if !ok {
 		for r := range c.filled(k) {
-			if _, ok := c.way.steps[k].to(Place{home.Sheet, r, home.Col}); !ok {
+			if _, ok := c.home(c.way.steps[k], Place{home.Sheet, r, home.Col}); !ok {
 				gone = append(gone, r)
 			}
 		}

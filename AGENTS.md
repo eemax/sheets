@@ -51,7 +51,9 @@ and CSV files without Excel. Module `github.com/eemax/sheets`.
     or writes another file does it with `a.readFile`, `a.beside` and `a.makeFile`
     (`files.go`), never `os`: a held workbook's command may not touch the disk.
   - An edit that moves cells records it (`recordOp`, `recordSort`, `recordSheet` in
-    `internal/xlsx/went.go`), or the package leads places wrongly.
+    `internal/xlsx/went.go`), or the package leads places wrongly. A command that
+    finds by itself where its cells go says so with `a.put`, and one that gives
+    cells something is told of in `about` (`internal/cli/beside.go`).
 - **Command tests** are txtar scripts in `cmd/sheets/testdata`.
 - **Fixtures** from other producers come from `scripts/fixtures.py`
   (openpyxl, XlsxWriter). To add one without churning the others,

@@ -39,7 +39,10 @@ import (
 //     lines away, where one came in between: but a running total goes on;
 //   - a formula filled over some of the rows sorted, and not the others, reading
 //     other rows; one that spills, in a row sorted: refused;
-//   - cells beside those sorted, in rows that held nothing else, are of the rows;
+//   - cells beside those sorted, in rows that held nothing else, are of the rows
+//     where they are joined to them, as Excel tells a table, or read their own row,
+//     or are one column beside all of them. With an empty cell between they stand by
+//     themselves, and stay; several columns beside all of them, so: refused;
 //   - a row written, of a block, where nothing stood, that is gone: refused;
 //   - conditional formats and dropdowns: the same, cell by cell; they may cover
 //     rows put in between their cells;
@@ -209,6 +212,7 @@ type jstep struct {
 	sheet, to      string
 	at, n          int
 	r1, c1, r2, c2 int
+	edge           int // of a sort: its last column, where c2 takes in the empty ones beside it
 	dr, dc         int
 	undone         bool        // the way back of a move
 	perm           map[int]int // of a sort: where each row went
@@ -267,6 +271,7 @@ func (s *jstep) sorted(before, after *sheets.Workbook) {
 			alone = alone && before.Cell(sheets.Place{Sheet: s.sheet, Row: r, Col: c}).String() == ""
 		}
 	}
+	s.edge = s.c2
 	if alone {
 		s.c2 = sheets.MaxCols
 	}
@@ -457,6 +462,8 @@ type jjob struct {
 	copy  bool
 	col   int    // the column a copy of several cells takes
 	from  *jcell // what a copy takes, where it takes one cell
+	own   bool   // it says {r}
+	apart bool   // it stands by itself beside rows sorted, and stays
 }
 
 const jlook, jpaint, jnote = "#12AB34", "#AB3412", "look here"
@@ -507,7 +514,7 @@ func jjobsOf(c sheets.Command, before *sheets.Workbook) (jobs []*jjob, err error
 			a, text := over(w[i]), w[i+1]
 			first = sheets.Place{Sheet: a.Sheet, Row: a.Row1, Col: a.Col1}
 			if strings.HasPrefix(text, "=") {
-				all(&jjob{what: "formula", fill: many(a)}, a, filled(text))
+				all(&jjob{what: "formula", fill: many(a), own: strings.Contains(text, "{r")}, a, filled(text))
 			} else {
 				all(&jjob{what: "value", fill: many(a)}, a, func(sheets.Place) string { return text })
 			}
@@ -522,6 +529,7 @@ func jjobsOf(c sheets.Command, before *sheets.Workbook) (jobs []*jjob, err error
 				j := v
 				if strings.HasPrefix(text, "=") {
 					j = f
+					f.own = f.own || strings.Contains(text, "{r")
 					f.fill = f.fill || strings.Contains(text, "{r") && len(rows) > 1
 				}
 				j.cells = append(j.cells, &jcell{was: p, at: p, text: jrows(text, p.Row)})
@@ -596,6 +604,9 @@ func jjobsOf(c sheets.Command, before *sheets.Workbook) (jobs []*jjob, err error
 // from the workbook it was made on to the one it is made again on.
 func (j *jjob) lead(steps []jstep) {
 	for _, s := range steps {
+		if j.apart && s.op == "sort" {
+			s.c2 = s.edge
+		}
 		// The lines the cells take up before this step: a line among them that
 		// goes is one of the same fill.
 		rows, cols := map[int]bool{}, map[int]bool{}
@@ -616,6 +627,9 @@ func (j *jjob) lead(steps []jstep) {
 			for i, readings := range t.refs {
 				if t.open[i] {
 					continue
+				}
+				if q := readings[0]; j.apart && s.op == "sort" && s.has(t.at.Sheet, t.at.Row, t.at.Col) && !(q.fr1 && q.fr2) {
+					t.unclear = cmp.Or(t.unclear, "it stood by itself beside one sort, was in another, and reads other rows")
 				}
 				var next []jref
 				for _, q := range readings {
@@ -647,6 +661,111 @@ func (j *jjob) lead(steps []jstep) {
 			}
 		}
 	}
+}
+
+// jstand finds out which jobs of a command stand by themselves beside rows that
+// were sorted. It says why they have to be refused, or what the rules leave open.
+func jstand(name string, jobs []*jjob, before *sheets.Workbook, steps []jstep) (must, unclear string) {
+	mine := map[sheets.Place]bool{}
+	for _, j := range jobs {
+		for _, t := range j.cells {
+			mine[t.was] = true
+		}
+	}
+	units := [][]*jjob{jobs}
+	if name != "write" {
+		units = nil
+		for _, j := range jobs {
+			units = append(units, []*jjob{j})
+		}
+	}
+	for _, unit := range units {
+		own := false // reads its own row
+		cells := map[sheets.Place]bool{}
+		wide := map[int]bool{}
+		for _, j := range unit {
+			own = own || j.own
+			for _, t := range j.cells {
+				cells[t.was], wide[t.was.Col] = true, true
+				for _, refs := range t.refs {
+					q := refs[0]
+					own = own || !j.copy && q.sheet == t.was.Sheet && !q.cols && !q.fr1 && !q.fr2 && q.r1 == t.was.Row && q.r2 == t.was.Row
+				}
+			}
+		}
+		stays, goes := false, false
+		for k, s := range steps {
+			if s.op != "sort" || s.edge == s.c2 {
+				continue
+			}
+			beside := func(p sheets.Place) (sheets.Place, bool) { // beside the rows sorted
+				at, ok := jled(steps[:k], p)
+				return at, ok && s.has(at.Sheet, at.Row, at.Col) && at.Col > s.edge
+			}
+			some, moved, joined, col := false, false, false, 0
+			for p := range cells {
+				at, ok := beside(p)
+				if !ok {
+					continue
+				}
+				some, moved = true, moved || s.perm[at.Row] != at.Row
+				col = p.Col
+				for q := p; ; {
+					if q.Col--; q.Col < 1 {
+						joined = true
+						break
+					}
+					if _, ok := beside(q); !ok {
+						joined = true
+						break
+					}
+					if !mine[q] && jholds(before.Cell(q)) == "" {
+						break
+					}
+				}
+			}
+			switch {
+			case !some || !moved:
+				continue
+			case joined || own:
+				goes = true
+				continue
+			}
+			all := true
+			filled := func(q sheets.Place) bool { // the rows sorted that hold something
+				for c := 1; c <= before.Used(q.Sheet).Col2; c++ {
+					if jholds(before.Cell(sheets.Place{Sheet: q.Sheet, Row: q.Row, Col: c})) != "" {
+						return true
+					}
+				}
+				return false
+			}
+			for r := 1; r <= before.Used(s.sheet).Row2+s.r2; r++ {
+				for p := range cells {
+					q := sheets.Place{Sheet: p.Sheet, Row: r, Col: col}
+					if _, ok := beside(q); ok && !mine[q] && filled(q) {
+						all = false
+					}
+					break
+				}
+			}
+			switch {
+			case !all:
+				stays = true
+			case len(wide) > 1:
+				must = "a block: several columns, with a gap, beside all of the rows sorted"
+			default:
+				goes = true
+			}
+		}
+		if stays && goes {
+			unclear = "it stands by itself beside one sort, and not beside another"
+		}
+		for _, j := range unit {
+			j.apart = stays
+		}
+	}
+	return must, unclear
 }
 
 // jled is where a cell stands after the steps.
@@ -1147,7 +1266,9 @@ func jcommute(steps []jstep, words []string) ([]string, bool) {
 				if m.at <= s.c1 || m.at > s.c2 {
 					return nil, false
 				}
-				s.c2 += m.n
+				if s.c2 += m.n; m.at <= s.edge {
+					s.edge += m.n
+				}
 				continue
 			}
 			if !clear(s.r1, s.r2) {
@@ -1302,6 +1423,8 @@ func (v *jverdict) weigh(c jcase, l, again *sheets.Change, refusal error, on *sh
 			v.invalid = err.Error()
 			return
 		}
+		must, unclear := jstand(cmd.Words[0], more, l.Before, steps)
+		v.asked, v.unclear = cmp.Or(v.asked, must), cmp.Or(v.unclear, unclear)
 		jobs = append(jobs, more...)
 	}
 	fault := func(kind, format string, args ...any) {
@@ -1829,6 +1952,7 @@ func TestJudgeFixed(t *testing.T) {
 				worked := []string{}
 				for _, cmd := range l.Commands {
 					jobs, _ := jjobsOf(cmd, l.Before)
+					jstand(cmd.Words[0], jobs, l.Before, steps)
 					for _, j := range jobs {
 						j.lead(steps)
 						for _, t := range j.cells {

@@ -21,7 +21,8 @@ import (
 // what lies between never been made (or been made before it). A formula filled
 // down goes cell by cell: in its own row it reads its own row, at a fixed place
 // ($B$2) the place, and a running total goes on over a row that is gone. Cells
-// beside rows that were sorted go with them where those rows held nothing else.
+// typed right beside rows that were sorted go with them, as cells of the table; with
+// an empty cell between they stand by themselves, and stay where they are.
 // Rows added below a table and results of a query go where the command finds
 // their place then, and what was done to them after follows.
 //
@@ -31,7 +32,8 @@ import (
 //   - a cell alone, which a sort moved, reads another of the rows sorted, or a
 //     formula given to some of them only does;
 //   - a line came right beside a range it reads (a total whose last row is back),
-//     or between a cell and the ones above it that it reads;
+//     names, sorts, draws or makes a table of, or between a cell and the ones above
+//     it that it reads;
 //   - a rule judges cells together (top 10) that came apart;
 //   - rows it adds would stand in other columns;
 //   - a name, a table or a column of one that it reads is not there then;
@@ -99,7 +101,7 @@ func (c *Change) put(went []xlsx.Went, ways []Way) (int, error) {
 			return at, errColumns
 		}
 		for k, col := range was.Into {
-			if to, ok := ways[at].To(Place{Sheet: was.Sheet, Col: col}); !ok || to.Col != now.Into[k] {
+			if to, ok := column(Place{was.Sheet, was.Src.R1, col}, ways[at].To); !ok || to.Col != now.Into[k] {
 				return at, errColumns
 			}
 		}
@@ -129,8 +131,22 @@ func (l *lead) Place(p xlsx.CellAt) (xlsx.CellAt, bool) {
 	return xlsx.CellAt(to), ok
 }
 
-func (l *lead) Formula(f string, home xlsx.CellAt, of grid.Range) (string, error) {
-	return l.fills.cell(f, Place(home), of)
+func (l *lead) Formula(f string, home xlsx.CellAt, of grid.Range, stays bool) (string, error) {
+	return l.fills.cell(f, Place(home), of, stays)
+}
+
+func (l *lead) Aside(p xlsx.CellAt) int { return l.aside(Place(p)) }
+
+func (l *lead) Result(p xlsx.CellAt) (xlsx.CellAt, bool) {
+	to, ok := onward(Place(p), [][]step{l.steps}, asResult)
+	return xlsx.CellAt(to), ok
+}
+
+func (l *lead) Brought(p xlsx.CellAt) bool { return l.brings(Place(p)) }
+
+func (l *lead) Stays(p xlsx.CellAt) (xlsx.CellAt, bool) {
+	to, ok := onward(Place(p), [][]step{l.steps}, asApart)
+	return xlsx.CellAt(to), ok
 }
 
 func (l *lead) Spread(f string, home xlsx.CellAt) error { return l.fills.spread(f, Place(home)) }
@@ -149,50 +165,98 @@ func (b *bothStep) before(p Place) (Place, bool) {
 	return Way{steps: slices.Concat(b.Was...)}.From(p)
 }
 
-// place leads one place. frame: as a formula reads it that is not of its row; a
+// reading is what a place is asked for as: a cell of its row, which goes where the
+// row went; a place of a formula that is not of its row, within which a sort goes
+// on; a cell that stands by itself beside rows, which goes only where it was sorted
+// itself; or one of a query's result, whatever that holds now.
+type reading byte
+
+const (
+	asRow reading = iota
+	asFrame
+	asApart
+	asResult
+)
+
+// place leads one place. asFrame: as a formula reads it that is not of its row; a
 // sort moves rows, not the block they stand in.
-func (b *bothStep) place(p Place, frame bool) (Place, bool) {
+func (b *bothStep) place(p Place, as reading) (Place, bool) {
 	for k := len(b.Was) - 1; k >= 0; k-- {
 		for j := len(b.Was[k]) - 1; j >= 0; j-- {
 			s := b.Was[k][j]
-			if q, ok := s.back().through(p, frame); ok {
+			if q, ok := s.back().through(p, as); ok {
 				p = q
 				continue
 			}
 			// This step brought it: it is what the same step brings there.
-			if len(b.Now[k]) != len(b.Was[k]) {
-				return p, false
-			}
-			until := bothStep{b.Way, append(b.Was[:k:k], b.Was[k][:j]), append(b.Now[:k:k], b.Now[k][:j])}
-			q, ok := until.brought(p, s, b.Now[k][j])
+			i, ok := counterpart(b.Was[k], b.Now[k], j)
 			if !ok {
 				return p, false
 			}
-			return onward(q, append([][]step{b.Now[k][j+1:]}, b.Now[k+1:]...), frame)
+			until := bothStep{b.Way, append(b.Was[:k:k], b.Was[k][:j]), append(b.Now[:k:k], b.Now[k][:i])}
+			q, ok := until.brought(p, s, b.Now[k][i], as)
+			if !ok {
+				return p, false
+			}
+			return onward(q, append([][]step{b.Now[k][i+1:]}, b.Now[k+1:]...), as)
 		}
 	}
-	p, ok := onward(p, [][]step{b.Way.steps}, frame)
+	p, ok := onward(p, [][]step{b.Way.steps}, as)
 	if !ok {
 		return p, false
 	}
-	return onward(p, b.Now, frame)
+	return onward(p, b.Now, as)
 }
 
-func (s step) through(p Place, frame bool) (Place, bool) {
+// counterpart is the step of now that is the j-th of was, made at the other end:
+// the same one of as many, or of as many that added rows, for which one may have
+// had to make room and the other not.
+func counterpart(was, now []step, j int) (int, bool) {
+	if len(was) == len(now) {
+		return j, true
+	}
+	if was[j].Put == nil {
+		return 0, false
+	}
+	puts := func(some []step) (n int) {
+		for _, s := range some {
+			if s.Put != nil {
+				n++
+			}
+		}
+		return n
+	}
+	if puts(was) != puts(now) {
+		return 0, false
+	}
+	nth := puts(was[:j])
+	for i, s := range now {
+		if s.Put != nil {
+			if nth == 0 {
+				return i, true
+			}
+			nth--
+		}
+	}
+	return 0, false
+}
+
+func (s step) through(p Place, as reading) (Place, bool) {
 	switch {
 	case s.Both != nil:
-		return s.Both.place(p, frame)
-	case frame && s.Sorted != nil:
+		return s.Both.place(p, as)
+	case as == asFrame && s.Sorted != nil, as == asApart && s.Sorted != nil && !s.Sorted.of().Has(p),
+		(as == asFrame || as == asApart) && s.Put != nil && !s.Put.Of.Has(p):
 		return p, true
 	}
 	return s.to(p)
 }
 
-func onward(p Place, steps [][]step, frame bool) (Place, bool) {
+func onward(p Place, steps [][]step, as reading) (Place, bool) {
 	for _, some := range steps {
 		for _, s := range some {
 			var ok bool
-			if p, ok = s.through(p, frame); !ok {
+			if p, ok = s.through(p, as); !ok {
 				return p, false
 			}
 		}
@@ -202,11 +266,11 @@ func onward(p Place, steps [][]step, frame bool) (Place, bool) {
 
 // brought leads a place that step was put in to what now, the same step made
 // there, puts in.
-func (b *bothStep) brought(p Place, was, now step) (Place, bool) {
+func (b *bothStep) brought(p Place, was, now step, as reading) (Place, bool) {
 	switch {
 	case was.Sheet != nil && now.Sheet != nil && now.Sheet.Was == "":
 		if was.Sheet.Of != "" && now.Sheet.Of != "" && p.Row+p.Col > 0 { // a copy: as in the sheet it is of
-			q, ok := b.place(Place{was.Sheet.Of, p.Row, p.Col}, false)
+			q, ok := b.place(Place{was.Sheet.Of, p.Row, p.Col}, asRow)
 			if !ok || !strings.EqualFold(q.Sheet, now.Sheet.Of) {
 				return p, false
 			}
@@ -216,18 +280,35 @@ func (b *bothStep) brought(p Place, was, now step) (Place, bool) {
 		return p, true
 	case was.Put != nil && now.Put != nil:
 		x, y := was.Put, now.Put
-		if x.Of.Row2-x.Of.Row1 != y.Of.Row2-y.Of.Row1 || x.Holds != y.Holds && p.Row > x.Of.Row1 {
-			return p, false
-		}
+		last := x.Of.Row2 - x.Of.Row1
+		alike := last == y.Of.Row2-y.Of.Row1 && (x.Holds == y.Holds || p.Row == x.Of.Row1)
 		to := Place{Sheet: y.Of.Sheet, Row: p.Row - x.Of.Row1 + y.Of.Row1}
+		if !alike {
+			if as != asResult || x.Holds == "" {
+				return p, false
+			}
+			switch { // a result of more rows, or fewer: from its first to its last
+			case p.Row == x.Of.Row2:
+				to.Row = y.Of.Row2
+			case to.Row > y.Of.Row2:
+				return p, false
+			}
+		}
+		if x.Stays {
+			to.Col = p.Col - x.Of.Col1 + y.Of.Col1
+			return to, true
+		}
 		if p.Col > 0 {
-			q, ok := b.place(Place{Sheet: p.Sheet, Col: p.Col}, false)
+			q, ok := b.column(Place{Sheet: p.Sheet, Row: x.Of.Row1, Col: p.Col})
 			if !ok {
 				return p, false
 			}
 			to.Col = q.Col
 		}
 		return to, true
+	case was.Moved != nil && now.Moved != nil: // it left the place empty: the one it was
+		q, ok := b.place(p, as)
+		return q, ok && now.Moved.From.Has(q)
 	case was.Lines != nil && now.Lines != nil && was.Lines.Cols == now.Lines.Cols && was.Lines.N == now.Lines.N:
 		// Which of the lines put in is plain; along them, it goes as what is beside.
 		to := Place{Sheet: now.Lines.Sheet}
@@ -240,7 +321,7 @@ func (b *bothStep) brought(p Place, was, now step) (Place, bool) {
 				if beside == 0 {
 					continue
 				}
-				if q, ok := b.place(Place{p.Sheet, p.Row, beside}, false); ok {
+				if q, ok := b.place(Place{p.Sheet, p.Row, beside}, asRow); ok {
 					to.Row = q.Row
 					return to, true
 				}
@@ -249,7 +330,7 @@ func (b *bothStep) brought(p Place, was, now step) (Place, bool) {
 		}
 		to.Row = p.Row - was.Lines.At + now.Lines.At
 		if p.Col > 0 {
-			q, ok := b.place(Place{Sheet: p.Sheet, Col: p.Col}, false)
+			q, ok := b.place(Place{Sheet: p.Sheet, Col: p.Col}, asRow)
 			if !ok {
 				return p, false
 			}
@@ -260,18 +341,36 @@ func (b *bothStep) brought(p Place, was, now step) (Place, bool) {
 	return p, false
 }
 
+// column is the column of a cell in rows that were added, there: that of the cell
+// above it, for a table may have got a column that the rest of the sheet has not.
+func (b *bothStep) column(p Place) (Place, bool) {
+	return column(p, func(p Place) (Place, bool) { return b.place(p, asRow) })
+}
+
+func column(p Place, to func(Place) (Place, bool)) (Place, bool) {
+	if p.Row > 1 {
+		if q, ok := to(Place{p.Sheet, p.Row - 1, p.Col}); ok {
+			return q, true
+		}
+	}
+	return to(Place{Sheet: p.Sheet, Col: p.Col})
+}
+
 func (b *bothStep) formula(f string, home Place) string {
-	at, _ := b.place(home, false)
+	at, _ := b.place(home, asRow)
 	renamed := map[string]string{}
 	out := formula.Lead(f, func(sheet string, from, till formula.Spot) (formula.Spot, formula.Spot, bool) {
 		on := sheet
 		if on == "" {
 			on = home.Sheet
 		}
-		frame := home.Row == 0 || !strings.EqualFold(on, home.Sheet) || from.Row != home.Row || till.Row != home.Row
+		as := asRow
+		if home.Row == 0 || !strings.EqualFold(on, home.Sheet) || from.Row != home.Row || till.Row != home.Row {
+			as = asFrame
+		}
 		// The end of a range that is gone is what is left nearest to it.
-		first, okA := b.nearest(on, from, till, frame)
-		last, okB := b.nearest(on, till, from, frame)
+		first, okA := b.nearest(on, from, till, as)
+		last, okB := b.nearest(on, till, from, as)
 		if !okA || !okB || !strings.EqualFold(first.Sheet, last.Sheet) {
 			return from, till, false
 		}
@@ -291,10 +390,10 @@ func (b *bothStep) formula(f string, home Place) string {
 	return out
 }
 
-func (b *bothStep) nearest(sheet string, p, other formula.Spot, frame bool) (Place, bool) {
+func (b *bothStep) nearest(sheet string, p, other formula.Spot, as reading) (Place, bool) {
 	toward := func(a, b int) int { return min(1, max(-1, b-a)) }
 	for range 2000 {
-		if to, ok := b.place(Place{sheet, p.Row, p.Col}, frame); ok {
+		if to, ok := b.place(Place{sheet, p.Row, p.Col}, as); ok {
 			return to, true
 		}
 		dr, dc := toward(p.Row, other.Row), toward(p.Col, other.Col)
@@ -302,7 +401,7 @@ func (b *bothStep) nearest(sheet string, p, other formula.Spot, frame bool) (Pla
 		case dr == 0 && dc == 0:
 			return Place{}, false
 		case dr != 0 && dc != 0: // which of them is gone
-			if _, ok := b.place(Place{Sheet: sheet, Row: p.Row}, frame); ok {
+			if _, ok := b.place(Place{Sheet: sheet, Row: p.Row}, as); ok {
 				dr = 0
 			}
 		}
@@ -328,7 +427,7 @@ func (b *bothStep) areas(a Area) (out []Area) {
 	for r := r1; r <= r2; r++ {
 		first := len(out)
 		for c := c1; c <= c2; c++ {
-			p, ok := b.place(Place{a.Sheet, r, c}, false)
+			p, ok := b.place(Place{a.Sheet, r, c}, asRow)
 			if !ok {
 				continue
 			}

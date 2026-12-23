@@ -59,6 +59,7 @@ type HeldRun struct {
 	once      sync.Once
 	report    string
 	left      []Offer
+	kept      []xlsx.Went // of the command being led
 	rowsOnce  sync.Once
 	rows      map[cellPos]bool
 }
@@ -98,7 +99,10 @@ func (was *HeldRun) RunLed(st *xlsx.State, steps []HeldStep, lead func(i int, we
 		if err != nil {
 			return nil, err
 		}
-		return leadStep(steps[i], leader{lead(i, r.session.went, upto), wb, there})
+		by := &beside{cols: map[lineOf][]int{}, spans: map[lineOf][2]int{}}
+		as, err := leadStep(steps[i], leader{lead(i, r.session.went, upto), wb, there, by})
+		r.kept = append(r.kept, by.went...)
+		return as, err
 	})
 }
 
@@ -140,6 +144,10 @@ func runHeld(name string, st *xlsx.State, steps []HeldStep, led func(r *HeldRun,
 			r.Said, r.Failed = append(r.Said, r.clean(out)), append(r.Failed, failed)
 			r.Made, r.Upto = append(r.Made, files.made), append(r.Upto, len(r.session.went))
 			r.Offers = append(r.Offers, r.offered(offers))
+		}
+		if r.kept != nil && len(r.Upto) > 0 { // for the ways after it
+			r.session.went, r.kept = append(r.session.went, r.kept...), nil
+			r.Upto[len(r.Upto)-1] = len(r.session.went)
 		}
 		upto = append(upto, len(r.session.went))
 	}

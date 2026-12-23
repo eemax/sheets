@@ -53,17 +53,38 @@ func TestLinesAsOne(t *testing.T) {
 			if len(cmds) < 2 || fixed {
 				continue
 			}
-			want, err := w.Bytes()
-			if err != nil {
-				t.Fatal(err)
+			alone := func() []byte {
+				w := start
+				for _, cmd := range cmds {
+					c, err := w.Run(cmd)
+					if err != nil {
+						t.Fatal(err)
+					}
+					data, err := c.After.Bytes()
+					if err != nil {
+						t.Fatal(err)
+					}
+					if w, err = Open(w.Name(), append([]byte(nil), data...)); err != nil {
+						t.Fatal(err)
+					}
+				}
+				data, err := w.Bytes()
+				if err != nil {
+					t.Fatal(err)
+				}
+				return inOrder(t, data)
 			}
-			want = inOrder(t, want)
+			want := alone()
 			script := strings.Join(lines, "\n")
 			same := func(what string, run func() (*Change, error)) *Change {
 				var c *Change
-				// The full editor numbers new parts in no fixed order (see TestEdits).
+				// The full editor numbers new parts in no fixed order (see TestEdits):
+				// both are made anew until they had the same.
 				var differs error
-				for range 12 {
+				for try := range 12 {
+					if try > 0 {
+						want = alone()
+					}
 					var err error
 					if c, err = run(); err != nil {
 						t.Fatalf("%s of\n%s\n%v", what, script, err)

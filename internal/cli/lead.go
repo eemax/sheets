@@ -34,17 +34,29 @@ type Lead interface {
 	Place(p xlsx.CellAt) (xlsx.CellAt, bool)
 	// Formula leads the formula of the cell home, one of the cells of that a
 	// command gives one formula; with no Row that of a sheet. An error, when what
-	// it reads is gone or cannot be told.
-	Formula(f string, home xlsx.CellAt, of grid.Range) (string, error)
+	// it reads is gone or cannot be told. stays: the cell is of no row beside it
+	// (see Aside).
+	Formula(f string, home xlsx.CellAt, of grid.Range, stays bool) (string, error)
 	// Spread says what is wrong where a formula of the cell home, as it is led,
 	// gives values to others too, and those cannot be told any more.
 	Spread(f string, home xlsx.CellAt) error
+	// Aside tells whether a cell stands beside rows that were sorted or added,
+	// where nothing stood then, so that Place has it go with them: at their left
+	// (-1) or their right (1). Stays is where it is when it is of none of them.
+	Aside(p xlsx.CellAt) int
+	Stays(p xlsx.CellAt) (xlsx.CellAt, bool)
+	// Result is Place, for a cell of a query's result that is meant by where it
+	// stands in it: what gives the result a look, or draws it.
+	Result(p xlsx.CellAt) (xlsx.CellAt, bool)
+	// Brought tells whether a cell there came on the way.
+	Brought(p xlsx.CellAt) bool
 }
 
 type leader struct {
 	Lead
 	was *grid.Workbook // the command was written for
 	now *grid.Workbook // and the one it is made on
+	by  *beside
 }
 
 // what a word of a command is.
@@ -201,6 +213,10 @@ func leadStep(step HeldStep, l leader) ([]HeldStep, error) {
 	if len(words) > 0 {
 		sheet, _, _ = analyze.Resolve(l.was, words[0])
 	}
+	if err := l.apartFrom(l.about(name, words, flags, step.Input)); err != nil {
+		return nil, err
+	}
+	l.by.looks = slices.Contains([]string{"style", "cond", "validate", "fmt", "chart add", "chart set", "name", "table add"}, name)
 	source := -1 // the flag that holds a list's formula
 	for _, f := range later {
 		k := g.flags[f.name]
@@ -211,6 +227,13 @@ func leadStep(step HeldStep, l leader) ([]HeldStep, error) {
 				flags[f.at], source = "--"+f.name, f.at+1
 			}
 			continue
+		}
+		if f.name == "at" { // a chart is of no row
+			if _, r, known, err := l.parse(l.on(flags[f.at][f.cut:], sheet)); err == nil && known && r != nil {
+				if err := l.stay(block{sheet, *r}); err != nil {
+					return nil, err
+				}
+			}
 		}
 		v, err := l.word(k, flags[f.at][f.cut:], sheet, words)
 		if err != nil {
@@ -239,7 +262,12 @@ func leadStep(step HeldStep, l leader) ([]HeldStep, error) {
 	switch {
 	case name == "set":
 		out := []string{}
+		dropped := false
 		for i := 0; i+1 < len(words); i += 2 {
+			if len(words) > 3 && l.wentWithRow(words[i]) {
+				dropped = true // as of a block written
+				continue
+			}
 			said := said{texts: []phrase{{words[i+1]}}}
 			if w := words[i+1]; len(w) > 1 && w[0] == '=' && !slices.Contains(flags, "--raw") {
 				said.texts = []phrase{{"=", w[1:], ""}}
@@ -251,6 +279,9 @@ func leadStep(step HeldStep, l leader) ([]HeldStep, error) {
 			for _, x := range lots {
 				out = append(out, x.to, x.words[0].String())
 			}
+		}
+		if dropped && len(out) == 0 {
+			return nil, gone(words[0])
 		}
 		if len(words)%2 == 1 {
 			out = append(out, words[len(words)-1])
@@ -416,6 +447,11 @@ func leadStep(step HeldStep, l leader) ([]HeldStep, error) {
 	for i, w := range words {
 		if ws[i], err = l.word(kind(i), w, sheet, words); err != nil {
 			return nil, err
+		}
+		if kind(i) == isBlock && slices.Contains([]string{"sort", "name", "table add", "table resize", "chart add"}, name) {
+			if err := l.edged(w, ws[i]); err != nil {
+				return nil, err
+			}
 		}
 	}
 	return []HeldStep{made(ws, step.Input)}, nil
@@ -1340,6 +1376,9 @@ func (l leader) own(f string, of grid.Range, p xlsx.CellAt) (string, error) {
 		return "", fmt.Errorf("=%s %w", own, err)
 	}
 	to, err := l.Formula(own, p, of)
+	if err == nil {
+		err = l.strays(own, p)
+	}
 	if err != nil {
 		return "", fmt.Errorf("=%s %w", own, err)
 	}
@@ -1454,6 +1493,25 @@ func (l leader) says(sheet string, r grid.Range) bool {
 		if x := sh.At(r.R1, c); x != nil && !x.IsEmpty() && x.Formula == "" {
 			return true
 		}
+	}
+	return false
+}
+
+// wentWithRow tells whether a cell is gone with its row, or its column, that held
+// other things too.
+func (l leader) wentWithRow(ref string) bool {
+	if strings.Contains(ref, "[") {
+		return false
+	}
+	sheet, r, known, err := l.parse(ref)
+	if err != nil || !known || r == nil || r.Rows() > 1 || r.Cols() > 1 {
+		return false
+	}
+	if _, ok := l.Place(xlsx.CellAt{Sheet: sheet, Row: r.R1, Col: r.C1}); ok {
+		return false
+	}
+	if _, ok := l.Place(xlsx.CellAt{Sheet: sheet, Row: r.R1}); !ok {
+		return !l.blank(sheet, grid.Range{R1: r.R1, C1: 1, R2: r.R1, C2: grid.MaxCols})
 	}
 	return false
 }

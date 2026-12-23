@@ -78,6 +78,30 @@ func TestWithoutByHand(t *testing.T) {
 		{"a list beside rows that were sorted", orders, []string{"sort Orders!A1:E6 Item", "validate Orders!F2 list '=$B$2:$B$6'"}, "validate Orders!F6 list '=$B$2:$B$6'", ""},
 		{"rows frozen", orders, []string{"rows insert Orders!1 -n 2", "view Orders --freeze 3"}, "view Orders --freeze 1", ""},
 		{"a row deleted that a query taken out had a part of", orders, []string{"query 'select Item from Orders' --into Orders!H1", "rows delete Orders!3"}, "rows delete Orders!3", ""},
+		{"a rate beside those sorted, with a gap", orders, []string{"sort Orders!A1:E6 Item", "set Orders!H2 0.25", "set Orders!F2:F6 '=E2*$H$2'", "style Orders!H2 fill=yellow"},
+			"set Orders!H2 0.25\nset Orders!F2:F6 '=E2*$H$2'\nstyle Orders!H2 fill=yellow", ""},
+		{"a rate right beside them", orders, []string{"sort Orders!A1:E6 Item", "set Orders!F2 0.25", "set Orders!H1 '=E2*$F$2'"}, "", "right beside rows"},
+		{"a sum beside them, read elsewhere", orders, []string{"sort Orders!A1:E6 Item", "set Orders!H2 '=SUM(E2:E6)'", "set Report!A1 '=Orders!H2'"},
+			"set Orders!H2 '=SUM(E2:E6)'\nset Report!A1 '=Orders!H2'", ""},
+		{"a small table beside them", orders, []string{"sort Orders!A1:E6 Item", "write Orders!H1 <<END\nFrom\tRate\n0\t1\n10\t2\n30\t3\nEND", "set Orders!F2:F6 '=VLOOKUP(E2,$H$2:$I$4,2)'"},
+			"write Orders!H1 <<END\nFrom\tRate\n0\t1\n10\t2\n30\t3\nEND\nset Orders!F2:F6 '=VLOOKUP(E2,$H$2:$I$4,2)'", ""},
+		{"a small table as high as they are", orders, []string{"sort Orders!A1:E6 Item", "write Orders!H2 <<END\na\t1\nb\t2\nc\t3\nd\t4\ne\t5\nEND"}, "", "with a gap"},
+		{"a chart beside them", orders, []string{"sort Orders!A1:E6 Item", "chart add Orders!B1:C6 --at H2 --type bar"}, "chart add Orders!B1:C6 --at H2 --type bar", ""},
+		{"a word that kept a column apart", orders, []string{"set Orders!G3 note", "sort Orders!A1:E6 Item", "set Orders!G6 paid", "style Orders!A2:F2 fill=yellow"},
+			"sort Orders!A1:E6 Item\nset Orders!G6 paid\nstyle Orders!A2:F2 fill=yellow", ""},
+		{"a total row over which a row was added", orders, []string{"set Orders!A7 Total Orders!E7 '=SUM(E2:E6)'", appended("O-6", "Hat"), "set Orders!F2:F7 '=E2*2'", "set Orders!C7 44"},
+			appended("O-6", "Hat") + "\nset Orders!F2:F7 '=E2*2'\nset Orders!C7 44", ""},
+		{"a column of an Excel table, and a row added", table, []string{"cols insert 'Sales[Net]' '=[@Price]*2' --before Total", appended("O-6", "Hat"), "set Orders!F7 5", "set Report!A1 '=SUM(Orders!F2:F7)'"},
+			appended("O-6", "Hat") + "\nset Orders!E7 5\nset Report!A1 '=SUM(Orders!E2:E7)'", ""},
+		{"a name for rows of which the last is back", orders, []string{"rows delete Orders!6", "name Orders!E2:E5 Totals"}, "", "right beside it"},
+		{"an Excel table of them", orders, []string{"rows delete Orders!6", "table add Orders!A1:E5 --name Sales"}, "", "right beside it"},
+		{"a sort of them", orders, []string{"rows delete Orders!6", "sort Orders!A1:E5 Item"}, "", "right beside it"},
+		{"a chart of them", orders, []string{"rows delete Orders!6", "chart add Orders!B1:C5 --at H2 --type bar"}, "", "right beside it"},
+		{"cells one by one, and a row of them is gone", orders, []string{appended("O-6", "Hat"), "set Orders!G2 a Orders!G3 b Orders!G4 c Orders!G5 d Orders!G6 e Orders!G7 f"},
+			"set Orders!G2 a Orders!G3 b Orders!G4 c Orders!G5 d Orders!G6 e", ""},
+		{"a report of a query, of other numbers", orders, []string{"set Orders!D2 9", "query 'select Item, Total from Orders order by Total' --into Rep", "style Rep!B2:B6 format=0.00", "set Rep!B8 '=SUM(B2:B6)'", "chart add Rep --at E2 --type bar"},
+			"query 'select Item, Total from Orders order by Total' --into Rep\nstyle Rep!B2:B6 format=0.00\nset Rep!B8 '=SUM(B2:B6)'\nchart add Rep --at E2 --type bar", ""},
+		{"a word on a row of such a report", orders, []string{"set Orders!D2 9", "query 'select Item, Total from Orders order by Total' --into Rep", "set Rep!A3 Ink!"}, "", "not there any more"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			run := func(w *Workbook, script string) *Change {
@@ -120,10 +144,22 @@ func TestWithoutByHand(t *testing.T) {
 			for _, s := range want.Sheets() {
 				a, _ := left.Now().View(s)
 				b, _ := want.View(s)
-				if x, y := fmt.Sprint(a.Rules, a.Validations, a.FrozenRows), fmt.Sprint(b.Rules, b.Validations, b.FrozenRows); x != y {
+				if x, y := fmt.Sprintf("%+v %+v %v %+v %+v", a.Rules, a.Validations, a.FrozenRows, a.Charts, looksOf(a)), fmt.Sprintf("%+v %+v %v %+v %+v", b.Rules, b.Validations, b.FrozenRows, b.Charts, looksOf(b)); x != y {
 					t.Errorf("%s has %s, by hand %s", s, x, y)
 				}
 			}
 		})
 	}
+}
+
+// looksOf are the fills of a sheet's first cells.
+func looksOf(v *View) (out []string) {
+	for r := range 12 {
+		for c := range 12 {
+			if fill := v.Look(r+1, c+1).Fill; fill != "" {
+				out = append(out, fmt.Sprint(r+1, c+1, fill))
+			}
+		}
+	}
+	return out
 }
