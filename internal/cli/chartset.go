@@ -186,7 +186,7 @@ cells and in the same place: the look it had goes. --focus none and
 	f.StringSliceVar(&drop, "drop", nil, "a series to leave out, by its name or cells")
 	f.StringVar(&title, "title", "", "the chart's title")
 	f.StringVar(&subtitle, "subtitle", "", "the line under the title")
-	f.StringVar(&focus, "focus", "", "what the chart is about: a series or a category (none: nothing stands out)")
+	f.Var((*oneName)(&focus), "focus", "what the chart is about: a series or a category (none: nothing stands out)")
 	f.StringVar(&against, "against", "", "the column the values are held against (none: nothing)")
 	f.StringVarP(&typ, "type", "t", "", "column, bar, line, area, pie, scatter, or stacked column, bar or area")
 	f.BoolVar(&house, "house", false, "draw it anew in the house style; the look it has goes")

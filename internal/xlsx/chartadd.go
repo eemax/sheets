@@ -75,7 +75,7 @@ func (e *Editor) AddChart(spec ChartSpec) error {
 	ch := &excelize.Chart{
 		Type:      excelize.Col,
 		Dimension: excelize.ChartDimension{Width: spec.Width, Height: spec.Height},
-		Format:    excelize.GraphicOptions{Name: houseName(id), AltText: altText(spec)},
+		Format:    excelize.GraphicOptions{Name: houseName(id, spec.FocusGiven), AltText: altText(spec)},
 		Series:    []excelize.ChartSeries{{Name: spec.Series[0].Name, Values: spec.Series[0].Values}},
 	}
 	before := chartParts(e.f)
@@ -112,12 +112,10 @@ func (e *Editor) AddChart(spec ChartSpec) error {
 		}
 		return true
 	})
-	if spec.Focus == FocusCategory {
-		if e.focused == nil {
-			e.focused = map[int]string{}
-		}
-		e.focused[id] = spec.FocusValue
+	if e.focused == nil {
+		e.focused = map[int]string{}
 	}
+	e.focused[id] = spec.FocusValue // "" where it is not a category
 	if focus != "" {
 		home, _, _ := chartArea(spec.Series[0].Values)
 		if err := e.f.SetDefinedName(&excelize.DefinedName{Name: focusName(id), RefersTo: focus, Scope: home}); err != nil {

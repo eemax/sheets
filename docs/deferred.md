@@ -35,8 +35,10 @@ from here when there is time; the reasons still apply unless noted.
 - **WebAssembly.** Cut (2026-11-18, the review): the engine compiled for a
   browser that computes. Nothing in the reference workflows needs it.
 - **Charts in the house style** (built 2026-12-23, [charts.md](charts.md)) leave
-  out: small multiples, a waterfall, a map, notes on single points, and more
-  than one chart from one command.
+  out: small multiples, a waterfall, a map, notes on single points, more
+  than one chart from one command, and two or three things that stand out together:
+  the cover that hides a colour gone wrong in Excel holds one name, and the title
+  names the others. A pie's bold name is not covered after a sort by hand in Excel.
 
 ## Larger pieces of work
 

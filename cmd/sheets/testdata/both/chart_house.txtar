@@ -13,7 +13,7 @@ part harbour.xlsx xl/charts/chart1.xml
 ! stdout '264653'
 stdout '1F5FA8'
 part harbour.xlsx xl/drawings/drawing1.xml
-stdout 'name="sheets chart 1"'
+stdout 'name="sheets chart 1 \(focus chosen\)"'
 exec sheets chart set choir.xlsx Attendance!B11 --house
 exec sheets chart set orchard.xlsx Picture!B2 --house --title 'Gala gives the most'
 exec sheets chart set ferry.xlsx Board!F2 --house --drop Trips --against Target --type column

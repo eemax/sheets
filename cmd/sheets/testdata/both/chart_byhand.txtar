@@ -17,7 +17,7 @@ stdout '<c:dPt><c:idx val="9"/>'
 # Its name typed over: in Excel nothing stands out, and here nothing is put
 # in its place. It is said, once.
 exec sheets set chart_hand_renamed.xlsx ranking!K40 1
-stdout '^to check: Tyskland, which stood out in the chart at ranking!D1, was not in it any more when it was opened: nothing does now; '
+stdout '^to check: the chart at ranking!D1, titled "Tyskland är störst": Tyskland, which stood out, was not in it any more when it was opened: nothing does now '
 part chart_hand_renamed.xlsx xl/workbook.xml
 ! stdout '_sheets.chart'
 exec sheets set chart_hand_renamed.xlsx ranking!K41 1
@@ -53,6 +53,6 @@ stdout -count=4 '<c:dLbl><c:idx val="10"/>'
 exec sheets chart list chart_hand_pie.xlsx
 stdout '^whole!D1  pie "Materialet är nästan halva priset" · 1 series: '
 exec sheets rows delete chart_hand_pie.xlsx whole!2
-! stdout 'to check'
+stdout '^to check: the chart at whole!D1, titled "Materialet är nästan halva priset": Frakt 12.8 gone$'
 part chart_hand_pie.xlsx xl/workbook.xml
 stdout '=(&#34;|&quot;|")Material'

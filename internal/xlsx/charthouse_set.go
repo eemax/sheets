@@ -85,7 +85,7 @@ func (p *pkg) setHouse(path string, data []byte, c houseChart, ed ChartEdit, dry
 	}
 	part, focus := chartXML(s, c.id)
 	parts := map[string][]byte{strings.ToLower(c.part): []byte(part)}
-	if !houseMark.Match(c.anchor) {
+	if name := []byte(`"` + houseName(c.id, s.FocusGiven) + `"`); !bytes.Contains(c.anchor, name) {
 		b, err := p.raw(c.drawing)
 		if err != nil {
 			return false, nil, err
@@ -97,7 +97,7 @@ func (p *pkg) setHouse(path string, data []byte, c houseChart, ed ChartEdit, dry
 				return m
 			}
 			first = false
-			return drawingName.ReplaceAll(m, []byte("${1}"+houseName(c.id)+"${2}"))
+			return drawingName.ReplaceAll(m, []byte("${1}"+houseName(c.id, s.FocusGiven)+"${2}"))
 		})
 		parts[strings.ToLower(c.drawing)] = slices.Concat(b[:at], named, b[at+len(c.anchor):])
 	}
@@ -275,6 +275,16 @@ func (s *ChartSpec) edit(wb *grid.Workbook, ed ChartEdit, res *ChartChange) erro
 		against = s.Series[s.Against-1].Values
 	}
 	onCategory := s.Focus == FocusCategory
+	// Who chose it: --focus, as the drawing's name tells, or as it is not what
+	// the title speaks of.
+	chosen := s.FocusGiven
+	if named := s.titleFocus(s.Title); !chosen && focus != "" {
+		was := s.FocusText
+		if s.Focus == FocusSeries {
+			was = s.Series[s.FocusSeries].Text
+		}
+		chosen = !strings.EqualFold(named, was)
+	}
 	if len(ed.Values) > 0 {
 		var now []SeriesSpec
 		for _, v := range ed.Values {
@@ -351,10 +361,19 @@ func (s *ChartSpec) edit(wb *grid.Workbook, ed ChartEdit, res *ChartChange) erro
 			}
 		}
 	}
-	if ed.Focus != "" {
-		focus, onCategory = ed.Focus, false
+	was := s.FocusText
+	if s.FocusGiven = chosen; ed.Focus != "" {
+		focus, onCategory, s.FocusGiven = ed.Focus, false, true
 		if strings.EqualFold(focus, "none") {
 			focus = ""
+		}
+	} else if ed.Title != "" && !chosen {
+		s.Focus = FocusNone
+		if err := s.fill(wb); err != nil {
+			return err
+		}
+		if focus, onCategory = s.titleFocus(ed.Title), false; focus != "" && !strings.EqualFold(focus, was) && s.Type != "line" {
+			res.Notes = append(res.Notes, focus+" stands out now, as the title names it (--focus chooses another, or none)")
 		}
 	}
 	s.Focus, s.FocusSeries, s.FocusText, s.FocusValue = FocusNone, 0, "", ""
@@ -375,6 +394,31 @@ func sameStart(a, b string) bool {
 	as, ar, ok1 := chartArea(a)
 	bs, br, ok2 := chartArea(b)
 	return ok1 && ok2 && strings.EqualFold(as, bs) && ar.R1 == br.R1 && ar.C1 == br.C1 && (ar.C2 == br.C2 || ar.R2 == br.R2)
+}
+
+// titleFocus is what a title has stand out: what it names among the columns
+// drawn, where they are several, else among the categories.
+func (s *ChartSpec) titleFocus(title string) string {
+	var names []string
+	for _, sr := range s.Series {
+		names = append(names, sr.Text)
+	}
+	return TitleFocus(title, s.Type, s.Stacked, s.Against > 0, s.Rate > 0, names, s.CategoryText)
+}
+
+// TitleFocus is the same from its parts.
+func TitleFocus(title, kind string, stacked, against, rate bool, names, cats []string) string {
+	switch {
+	case title == "" || kind == "scatter" || kind == "area" && !stacked:
+		return ""
+	case len(names) > 1 && !against:
+		n := TitleNames(title, names)
+		if rate && n == names[0] && TitleNames(title, names[1:]) != "" {
+			return names[1] // "sales grow, but the margin falls"
+		}
+		return n
+	}
+	return TitleNames(title, cats)
 }
 
 // FocusOn makes a series, or a category, what the chart is about.
@@ -407,6 +451,16 @@ func (s *ChartSpec) FocusOn(wb *grid.Workbook, want string, category bool) error
 		if t != "" && strings.EqualFold(t, want) {
 			n++
 		}
+	}
+	// Several at once: only one can, and it is said so.
+	var several []string
+	for _, w := range regexp.MustCompile(`\s*[,;]\s*|\s+(?:and|och|og|und|&|\+)\s+`).Split(want, -1) {
+		if slices.ContainsFunc(slices.Concat(names, cats), func(o string) bool { return w != "" && strings.EqualFold(o, w) }) {
+			several = append(several, w)
+		}
+	}
+	if n == 0 && len(several) > 1 {
+		return fmt.Errorf("--focus %s: only one can stand out in a chart; choose one of them (%s), and let the title name the others", want, strings.Join(several, ", "))
 	}
 	list := strings.Join(cats[:min(len(cats), 8)], ", ")
 	if len(cats) > 8 {

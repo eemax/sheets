@@ -121,6 +121,7 @@ type draw struct {
 	keyTop                   float64
 	fixLo, fixHi             float64 // the value axis' ends, where they are set
 	hidden                   []int   // legend entries to leave out
+	names                    []box   // the figures and names of a pie or of two bands, as they stand
 }
 
 func (d *draw) color(i int) string {
@@ -215,6 +216,19 @@ func shows(value, name bool) string {
 // labels writes a label at every point.
 func (d *draw) labels(l label) string { return `<c:dLbls>` + d.labelBody(l) + `</c:dLbls>` }
 
+// loud is the label of what stands out, in every kind of chart: bold, in its
+// colour. The others are plain, and grey.
+func (d *draw) loud(l label) label {
+	l.bold, l.ink = true, d.inkFor(0)
+	return l
+}
+
+// labelsBut writes a label at every point, and that of what stands out.
+func (d *draw) labelsBut(l label, at int) string {
+	one := d.loud(l)
+	return `<c:dLbls><c:dLbl><c:idx val="` + strconv.Itoa(at) + `"/>` + d.labelBody(one) + `</c:dLbl>` + d.labelBody(l) + `</c:dLbls>`
+}
+
 // labelsAt writes labels at some points, and none at the others.
 func (d *draw) labelsAt(ls ...label) string {
 	slices.SortFunc(ls, func(a, b label) int { return a.at - b.at })
@@ -224,15 +238,21 @@ func (d *draw) labelsAt(ls ...label) string {
 			continue
 		}
 		b.WriteString(`<c:dLbl><c:idx val="` + strconv.Itoa(l.at) + `"/>`)
-		if math.Abs(l.dx) >= 1 || math.Abs(l.dy) >= 1 {
-			b.WriteString(`<c:layout><c:manualLayout><c:x val="` + frac(l.dx/d.w) + `"/><c:y val="` + frac(l.dy/d.h) + `"/></c:manualLayout></c:layout>`)
-		}
+		b.WriteString(d.layout(l.dx, l.dy))
 		b.WriteString(d.labelBody(l) + `</c:dLbl>`)
 	}
 	if b.Len() == 0 {
 		return ""
 	}
 	return `<c:dLbls>` + b.String() + shows(false, false) + `</c:dLbls>`
+}
+
+// layout moves a label from where Excel would put it.
+func (d *draw) layout(dx, dy float64) string {
+	if math.Abs(dx) < 1 && math.Abs(dy) < 1 {
+		return ""
+	}
+	return `<c:layout><c:manualLayout><c:x val="` + frac(dx/d.w) + `"/><c:y val="` + frac(dy/d.h) + `"/></c:manualLayout></c:layout>`
 }
 
 func emu(px float64) string    { return strconv.Itoa(int(math.Round(px * 9525))) }
@@ -396,9 +416,9 @@ func (d *draw) title() string {
 // of the rest: nothing as long as that is the one the chart is about, and over
 // it where someone has sorted the rows in Excel, or typed another name. Excel
 // leaves a colour at its place, and it would say the wrong thing.
-func (d *draw) cover(values []float64, shape, points string) string {
-	d.focus = focusFormula(&d.spec)
-	return d.ser(mark{of: 0, ref: d.spec.focusRef(d.id), values: values, bar: d.spec.Type != "pie", bare: true, shape: shape, points: points})
+func (d *draw) cover(values []float64, shape, points, labels string) string {
+	d.focus = focusFormula(&d.cells)
+	return d.ser(mark{of: 0, ref: d.spec.focusRef(d.id), values: values, bar: d.spec.Type != "pie", bare: true, shape: shape, points: points, labels: labels})
 }
 
 // key makes room for a legend, on a line of its own under the title.
@@ -793,8 +813,9 @@ func (d *draw) lines() string {
 			}
 		}
 		ls := []label{ends[i]}
-		if s.Focus == FocusCategory && s.FocusAt != ends[i].at {
-			ls = append(ls, label{pos: "t", at: s.FocusAt, format: vf, bold: true, ink: inkStrong, value: true})
+		if s.Focus == FocusCategory && s.FocusAt != ends[i].at && !d.quiet(i) {
+			ls[0].bold, ls[0].ink = false, inkSoft
+			ls = append(ls, d.loud(label{pos: "t", at: s.FocusAt, format: vf, value: true}))
 		}
 		b.WriteString(d.ser(mark{of: i, shape: shape, marker: smoothNone, smooth: true, labels: d.labelsAt(ls...)}))
 	}
@@ -851,6 +872,19 @@ func (d *draw) shades(n int) []string {
 		} else {
 			out = append(out, rgb(mixed(hex, k)))
 		}
+	}
+	return out
+}
+
+// even are colours for series of which none stands out: each its own, all as
+// strong, and calmer than one that would.
+func (d *draw) even(n int) (out []string) {
+	for i := range n {
+		hex := Palette[i%len(Palette)]
+		if i == 0 && d.spec.AccentHex != "" {
+			hex = d.spec.AccentHex
+		}
+		out = append(out, rgb(mixed(hex, 0.28)))
 	}
 	return out
 }
@@ -975,14 +1009,7 @@ func (d *draw) bars() string {
 	colors := []string{d.accent}
 	if s.Focus == FocusNone && s.Against == 0 && !single {
 		// None of them is what the chart is about: calmer than what is.
-		colors = nil
-		for i := range s.Series {
-			hex := Palette[i%len(Palette)]
-			if i == 0 && s.AccentHex != "" {
-				hex = s.AccentHex
-			}
-			colors = append(colors, rgb(mixed(hex, 0.28)))
-		}
+		colors = d.even(len(s.Series))
 	}
 	var plan, main strings.Builder
 	paint, quiet := 0, 0
@@ -1019,18 +1046,26 @@ func (d *draw) bars() string {
 			paint++
 		default:
 			paint++
-			if l.bold = d.lead() == i; l.bold {
-				l.ink = inkStrong
+			if d.lead() == i {
+				l = d.loud(l)
 			}
 		}
 		if said || d.lead() == i && valueWide+6 <= slot/max(bars, 1)*1.4 {
 			m.labels = d.labels(l)
+			if s.Focus == FocusCategory {
+				m.labels = d.labelsBut(l, s.FocusAt)
+			}
 		}
 		main.WriteString(d.ser(m))
 	}
 	if s.Focus == FocusCategory {
 		d.hidden = append(d.hidden, d.n)
-		main.WriteString(d.cover(make([]float64, s.Points), solid(quietBar)+unlined, ""))
+		over := ""
+		if said { // a plain figure over the bold one
+			hidden, _, _ := cutLast(vf, ";")
+			over = d.labelsAt(label{pos: "outEnd", at: s.FocusAt, format: hidden + ";", ink: inkSoft, value: true, boxed: true})
+		}
+		main.WriteString(d.cover(make([]float64, s.Points), solid(quietBar)+unlined, "", over))
 	}
 	a := axis{cat: "1", val: "2", deleted: said, grid: !said, labels: !said, horizontal: horizontal, reverse: horizontal, fixed: true, rotated: aslant}
 	if s.Against > 0 {
@@ -1089,18 +1124,20 @@ func (d *draw) stack(kind string) string {
 			}
 		}
 		shades[s.FocusSeries] = d.accent
+	} else {
+		shades = d.even(n) // none of them is what the chart is about
 	}
 	d.left = d.valueRoom()
 	names := make([]label, n)
 	wide := 0.0
 	for i := range names {
 		lead := d.lead() == i
-		names[i] = label{pos: "ctr", at: last, name: true, value: lead, bold: lead, ink: inkSoft, format: vf}
+		names[i] = label{pos: "ctr", at: last, name: true, value: lead, ink: inkSoft, format: vf}
 		if area {
 			names[i].pos = ""
 		}
 		if lead {
-			names[i].ink = d.inkFor(0)
+			names[i] = d.loud(names[i])
 		}
 		wide = max(wide, d.labelWide(i, names[i]))
 	}
@@ -1259,26 +1296,75 @@ func (d *draw) rate() string {
 	// The bars have the lower part, less of it where a figure under the line
 	// would stand on one over a bar.
 	high, share := d.h-d.top-d.bottom, 0.6
-	clear := func() bool {
-		for _, k := range at {
-			if !isNum(col.Data[k]) || !isNum(pct.Data[k]) {
-				continue
+	lineAt := func(k int) float64 { return d.top + (pHi-pct.Data[k])/(pHi-pLo)*high }
+	barAt := func(k int) float64 { return d.top + (1-share*(max(col.Data[k], 0)-lo)/(hi-lo))*high }
+	// On a chart so low that one under the line would hang below the plot, it is
+	// left out.
+	lined := slices.DeleteFunc(slices.Clone(at), func(k int) bool {
+		return !isNum(pct.Data[k]) || trough(k) && lineAt(k)+27 > d.h-d.bottom+4
+	})
+	// figures are the labels as they stand in Excel, those of the line first.
+	figures := func(bars []int) (out []box) {
+		for _, k := range lined {
+			b := box{at: k, x: d.left + (float64(k)+0.5)*slot, y: lineAt(k) - 16, w: textWidth(FormatNumber(pct.Data[k], pf), sizeText, lead == 1, s.Face) + 4, h: 16, loud: true}
+			if trough(k) {
+				b.y += 35
 			}
-			lineAt, barAt := (pHi-pct.Data[k])/(pHi-pLo)*high, (1-share*(col.Data[k]-lo)/(hi-lo))*high
-			if room := map[bool]float64{true: 42, false: 24}[trough(k)]; lineAt+room > barAt {
+			out = append(out, b)
+		}
+		for _, k := range bars {
+			if isNum(col.Data[k]) {
+				out = append(out, box{at: k, x: d.left + (float64(k)+0.5)*slot, y: barAt(k) - 13, w: textWidth(FormatNumber(col.Data[k], vf), sizeText, lead == 0, s.Face) + 4, h: 16})
+			}
+		}
+		return out
+	}
+	// free tells whether a bar's figure stands clear of the line, and of its
+	// figures; and theirs of the bars.
+	free := func(b box) bool {
+		for i, v := range pct.Data {
+			if x := d.left + (float64(i)+0.5)*slot; isNum(v) && math.Abs(x-b.x) < b.w/2+slot/2 && lineAt(i)+3 > b.y-b.h/2 {
+				return false
+			}
+		}
+		for _, o := range figures(nil) {
+			if x, y := b.over(o); x > 0 && y > 0 {
 				return false
 			}
 		}
 		return true
 	}
-	for share > 0.4 && !clear() {
+	clear := func() bool {
+		for _, b := range figures(at) {
+			if !b.loud && !free(b) {
+				return false
+			}
+			for k := range col.Data {
+				if x := d.left + (float64(k)+0.5)*slot; b.loud && isNum(col.Data[k]) && math.Abs(x-b.x) < b.w/2+slot*0.4 && barAt(k) < b.y+b.h/2 {
+					return false
+				}
+			}
+		}
+		return true
+	}
+	for share > 0.3 && !clear() {
 		share -= 0.02
 	}
+	// On a chart too low for both, the bars leave out the figures in the way.
+	figured := slices.DeleteFunc(slices.Clone(at), func(k int) bool {
+		for _, b := range figures([]int{k}) {
+			if !b.loud && !free(b) {
+				return true
+			}
+		}
+		return false
+	})
+	d.names = figures(figured)
 	said := [2]string{}
 	for i, f := range []string{vf, pf} {
 		var ls []label
 		for _, k := range at {
-			if !isNum(s.Series[i].Data[k]) {
+			if !isNum(s.Series[i].Data[k]) || !slices.Contains([][]int{figured, lined}[i], k) {
 				continue
 			}
 			l := label{pos: []string{"outEnd", "t"}[i], at: k, format: f, value: true, ink: inkSoft}
@@ -1286,7 +1372,7 @@ func (d *draw) rate() string {
 				l.pos = "b" // under a trough, not in it
 			}
 			if i == lead {
-				l.bold, l.ink = true, d.accent
+				l = d.loud(l)
 			}
 			ls = append(ls, l)
 		}
@@ -1304,7 +1390,7 @@ func (d *draw) rate() string {
 
 func (d *draw) pie() string {
 	s := d.spec
-	d.bottom = 34
+	d.bottom = 42
 	d.top += 20
 	size := d.h - d.top - d.bottom
 	d.left = (d.w - size) / 2
@@ -1326,8 +1412,22 @@ func (d *draw) pie() string {
 		}
 		pts.WriteString(slice(i, c))
 	}
-	labels := `<c:dLbls><c:numFmt formatCode="0%" sourceLinked="0"/><c:spPr><a:noFill/>` + unlined + `</c:spPr>` + d.text(sizeText, false, inkSoft, "") +
-		`<c:dLblPos val="outEnd"/><c:showLegendKey val="0"/><c:showVal val="0"/><c:showCatName val="1"/><c:showSerName val="0"/><c:showPercent val="1"/><c:showBubbleSize val="0"/><c:separator>` + "\n" + `</c:separator><c:showLeaderLines val="0"/></c:dLbls>`
+	body := func(l label) string {
+		return `<c:numFmt formatCode="0%" sourceLinked="0"/><c:spPr><a:noFill/>` + unlined + `</c:spPr>` + d.text(sizeText, l.bold, l.ink, "") +
+			`<c:dLblPos val="outEnd"/><c:showLegendKey val="0"/><c:showVal val="0"/><c:showCatName val="1"/><c:showSerName val="0"/><c:showPercent val="1"/><c:showBubbleSize val="0"/><c:separator>` + "\n" + `</c:separator>`
+	}
+	labels := `<c:dLbls>`
+	d.names = d.sliceNames(size / 2)
+	for _, n := range d.names {
+		l := label{ink: inkSoft}
+		if n.loud {
+			l = d.loud(l)
+		}
+		if n.loud || n.moved() {
+			labels += `<c:dLbl><c:idx val="` + strconv.Itoa(n.at) + `"/>` + d.layout(n.x-n.x0, n.y-n.y0) + body(l) + `</c:dLbl>`
+		}
+	}
+	labels += body(label{ink: inkSoft}) + `<c:showLeaderLines val="0"/></c:dLbls>`
 	const end = `<c:firstSliceAng val="0"/></c:pieChart>`
 	pie := `<c:pieChart><c:varyColors val="1"/>` + d.ser(mark{of: 0, shape: solid(quietBar), points: pts.String(), labels: labels}) + end
 	if !focused {
@@ -1335,11 +1435,90 @@ func (d *draw) pie() string {
 	}
 	var at [3]float64
 	for i, v := range s.Series[0].Data {
-		if isNum(v) && i != s.FocusAt {
-			at[1+cmp.Compare(i, s.FocusAt)] += v
+		if isNum(v) {
+			at[2*min(1, 1+cmp.Compare(i, s.FocusAt))] += v // its own with what comes after
 		}
 	}
-	return pie + `<c:pieChart><c:varyColors val="0"/>` + d.cover(at[:], `<a:noFill/>`+unlined, slice(1, quietBar)) + end
+	return pie + `<c:pieChart><c:varyColors val="0"/>` + d.cover(at[:], `<a:noFill/>`+unlined, slice(1, quietBar), "") + end
+}
+
+// box is a label where it stands: its middle, where Excel would put it (x0,
+// y0), and its size, in pixels.
+type box struct {
+	at           int
+	x, y, x0, y0 float64
+	w, h         float64
+	loud         bool
+}
+
+func (b box) moved() bool { return math.Abs(b.x-b.x0) >= 1 || math.Abs(b.y-b.y0) >= 1 }
+
+// over is how far two boxes lie on each other, across and down; not at all
+// where either is 0 or less.
+func (b box) over(o box) (x, y float64) {
+	return (b.w+o.w)/2 - math.Abs(b.x-o.x), (b.h+o.h)/2 - math.Abs(b.y-o.y)
+}
+
+// BesideSlice is how far from the edge of a pie, in the middle of a slice at
+// an angle, Excel puts the middle of a label as wide and high as this:
+// measured on its own pictures, within some pixels.
+func BesideSlice(w, h, angle float64) (x, y float64) {
+	cos, sin := math.Cos(angle), math.Sin(angle)
+	return math.Copysign((w/2+9)*min(1, 2.5*math.Abs(cos)), cos), math.Copysign((h/2+6.5)*min(1, 1.2*math.Abs(sin)), sin)
+}
+
+// sliceNames are the names round a pie of radius r, moved along it where two
+// neighbours would stand on each other.
+func (d *draw) sliceNames(r float64) []box {
+	s := d.spec
+	sum := 0.0
+	for _, v := range s.Series[0].Data {
+		if isNum(v) {
+			sum += v
+		}
+	}
+	if sum <= 0 {
+		return nil
+	}
+	cx, cy := d.w/2, d.top+r
+	stand := func(b *box, angle float64) (x, y float64) {
+		x, y = BesideSlice(b.w, b.h, angle)
+		return min(max(cx+r*math.Cos(angle)+x, b.w/2+1), d.w-b.w/2-1), min(cy+r*math.Sin(angle)+y, d.h-b.h/2-1)
+	}
+	var bs []box
+	var angles []float64
+	turn := -math.Pi / 2
+	for i, v := range s.Series[0].Data {
+		if !isNum(v) || v == 0 {
+			continue
+		}
+		b := box{at: i, loud: s.Focus == FocusCategory && i == s.FocusAt, h: 33}
+		b.w = math.Max(textWidth(s.CategoryText[i], sizeText, b.loud, s.Face), textWidth("100%", sizeText, b.loud, s.Face)) + 6
+		mid := turn + math.Pi*v/sum
+		turn += 2 * math.Pi * v / sum
+		b.x0, b.y0 = stand(&b, mid)
+		b.x, b.y = b.x0, b.y0
+		bs, angles = append(bs, b), append(angles, mid)
+	}
+	const step = 0.01
+	for range 2000 {
+		still := true
+		for i := range bs {
+			k := (i + 1) % len(bs)
+			if x, y := bs[i].over(bs[k]); k != i && x > 0 && y > 0 {
+				still = false
+				angles[i] -= step
+				angles[k] += step
+			}
+		}
+		if still {
+			break
+		}
+		for i := range bs {
+			bs[i].x, bs[i].y = stand(&bs[i], angles[i])
+		}
+	}
+	return bs
 }
 
 func (d *draw) scatter() string {
@@ -1435,6 +1614,14 @@ func (d *draw) dateStep() string {
 		}
 	}
 	return ""
+}
+
+func cutLast(s, sep string) (before, after string, ok bool) {
+	i := strings.LastIndex(s, sep)
+	if i < 0 {
+		return s, "", false
+	}
+	return s[:i], s[i+len(sep):], true
 }
 
 func (d *draw) widest(format string, values []float64, bold bool) float64 {

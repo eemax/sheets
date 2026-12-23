@@ -51,7 +51,9 @@ Each output ends with a `next:` line suggesting what to run next.
 A chart's title is the point it makes, a sentence in the sheet's own
 language: what it names stands out in colour, the rest goes grey. The
 type, the units and the look follow from the data; a plan or a target
-goes behind with `--against Budget`.
+goes behind with `--against Budget`. When its figures change later, a
+`to check:` line gives the title and the figures: whether the title still
+holds is yours to judge, and no line is no guarantee.
 
 Put more than two or three changes in one batch. It is saved once, as
 one undo step, and nothing is saved if a line fails:

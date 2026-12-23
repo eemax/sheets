@@ -176,6 +176,10 @@ func drawHouse(t *testing.T, name string, change func(d *drawing)) pixels {
 
 // allowed is how many pixels of a field may lack: more than a line of Excel's
 // font sets apart from ours, less than the smallest label has.
+//
+// Measured over the 24 pictures (2026-12-23): 15 differ by nothing, the others
+// by 2 to 17, all from the font. Of the faults below, the least seen is
+// the zero line gone, by 30, then the names of the series, by 87.
 const allowed = 22
 
 func TestChartsAsExcelDrawsThem(t *testing.T) {

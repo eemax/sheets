@@ -30,6 +30,9 @@ type ChartSpec struct {
 	Focus       int // FocusNone, FocusSeries, FocusCategory
 	FocusSeries int
 	FocusText   string // the category, as its cell shows it
+	// FocusGiven tells that --focus chose it (or that nothing stands out), and
+	// not the title: another title leaves it.
+	FocusGiven bool
 	// Against is the series the other is held against (a plan), and Rate a
 	// percentage on a scale of its own: by their number from 1, 0 for none.
 	// Rate is always the second of two.
@@ -48,7 +51,9 @@ type ChartSpec struct {
 	CategoryFormat string    // number format of the category axis (dates, scatter x)
 	TimeUnit       string    // days, months or years: the categories are dates, that far apart
 	FocusAt        int       // the category's place, now
-	lost           string    // what stood out, where the cells have it no more
+	point          int       // the point with the colour, as read from a chart; -1 for none
+	lost           string    // what stood out, where the cells have it no more; untold where nothing tells
+	unnamed        bool      // it reads a hidden name that is not there
 	byDate         bool      // the axis is one of dates (see inOrder)
 	FocusValue     string    // the category, as a formula has it
 	head, sub      string    // the title and the line under it
@@ -253,6 +258,13 @@ func (s *ChartSpec) fill(wb *grid.Workbook) error {
 	}
 	s.unitless = !s.percent && s.symbol == "" && !unitSaid.MatchString(headers) && !scaleSaid.MatchString(headers) && s.Subtitle == ""
 
+	if s.Type == "pie" { // its figures are shares, whatever the cells are counted in
+		counted, s.unitless = "%", false
+		if s.lang != nil {
+			counted = s.lang.share
+		}
+	}
+
 	// The title says the point; the line under it, what is measured.
 	names := make([]string, len(s.Series))
 	for i, sr := range s.Series {
@@ -274,6 +286,7 @@ func (s *ChartSpec) fill(wb *grid.Workbook) error {
 	s.sub = s.Subtitle
 	said := func(t string) bool { return t != "" && strings.Contains(strings.ToLower(s.head), strings.ToLower(t)) }
 	switch {
+	case s.sub != "" && s.Type == "pie":
 	case s.sub != "":
 		if counted != "" && !strings.Contains(s.sub, counted) && !scaleSaid.MatchString(s.sub) {
 			s.sub += ", " + counted
@@ -289,6 +302,9 @@ func (s *ChartSpec) fill(wb *grid.Workbook) error {
 		if counted != "" {
 			s.sub += ", " + counted
 		}
+	case s.Type == "pie":
+		r := []rune(counted)
+		s.sub = strings.ToUpper(string(r[:1])) + string(r[1:])
 	case counted != "" && !strings.Contains(s.head, counted) && !scaleSaid.MatchString(s.head):
 		s.sub = s.lang.alone(counted, s.symbol)
 	}
@@ -390,21 +406,9 @@ func (s *ChartSpec) Filled(wb *grid.Workbook) error {
 // the rows are not in order (the newest first): time runs to the right.
 func (s ChartSpec) inOrder() ChartSpec {
 	line := s.Type == "line" || s.Type == "area"
-	if s.byDate = s.TimeUnit != "" && line; !s.byDate && (s.Type != "column" || s.TimeUnit != "months" && s.TimeUnit != "years") {
-		return s
-	}
-	date := func(i int) float64 {
-		if i < len(s.CategoryData) && isNum(s.CategoryData[i]) {
-			return s.CategoryData[i]
-		}
-		return math.Inf(1)
-	}
-	order := make([]int, s.Points)
-	for i := range order {
-		order[i] = i
-	}
-	slices.SortStableFunc(order, func(a, b int) int { return cmp.Compare(date(a), date(b)) })
-	if slices.IsSorted(order) && (s.Points == 0 || !math.IsInf(date(s.Points-1), 1)) {
+	s.byDate = s.TimeUnit != "" && line
+	order := s.order()
+	if order == nil {
 		return s
 	}
 	s.byDate = true
@@ -413,7 +417,7 @@ func (s ChartSpec) inOrder() ChartSpec {
 		data := make([]float64, len(order))
 		for to, from := range order {
 			data[to] = math.NaN()
-			if from < len(series[k].Data) && !math.IsInf(date(from), 1) {
+			if from < len(series[k].Data) && !math.IsInf(s.date(from), 1) {
 				data[to] = series[k].Data[from]
 			}
 		}
@@ -434,4 +438,29 @@ func (s ChartSpec) inOrder() ChartSpec {
 	}
 	s.Series, s.CategoryText, s.CategoryData = series, text, days
 	return s
+}
+
+// date is when a row of a chart is, past all where it has none.
+func (s *ChartSpec) date(row int) float64 {
+	if row < len(s.CategoryData) && isNum(s.CategoryData[row]) {
+		return s.CategoryData[row]
+	}
+	return math.Inf(1)
+}
+
+// order is the row of each point of a filled spec, nil where they are the same.
+func (s *ChartSpec) order() []int {
+	line := s.Type == "line" || s.Type == "area"
+	if s.TimeUnit == "" || !line && (s.Type != "column" || s.TimeUnit != "months" && s.TimeUnit != "years") {
+		return nil
+	}
+	order := make([]int, s.Points)
+	for i := range order {
+		order[i] = i
+	}
+	slices.SortStableFunc(order, func(a, b int) int { return cmp.Compare(s.date(a), s.date(b)) })
+	if slices.IsSorted(order) && (s.Points == 0 || !math.IsInf(s.date(s.Points-1), 1)) {
+		return nil
+	}
+	return order
 }

@@ -123,7 +123,7 @@ pies over 6 slices, value columns in different units on one axis.`,
 	f.StringVar(&ask.title, "title", "", "chart title (default: the columns plotted)")
 	f.StringVar(&ask.at, "at", "", "top-left cell, Sheet!H2 or H2 (default: right of the table)")
 	f.StringVar(&ask.size, "size", "", "width x height in pixels (default: 640x360, taller for many bars)")
-	f.StringVar(&ask.focus, "focus", "", "what the chart is about: a value column, or one of the categories; the rest goes quiet")
+	f.Var((*oneName)(&ask.focus), "focus", "what the chart is about: a value column, or one of the categories; the rest goes quiet")
 	f.StringVar(&ask.against, "against", "", "the column the values are held against (a budget, a target, last year), drawn quietly behind")
 	f.StringVar(&ask.subtitle, "subtitle", "", "a line under the title: what is measured, and its unit")
 
@@ -498,17 +498,9 @@ func chartSpec(wb *grid.Workbook, ask chartAsk) (book.ChartSpec, *chartResult, e
 	focus, told := ask.focus, true
 	if focus == "" && title != "" {
 		told = false
-		switch {
-		case typ == "scatter" || typ == "area" && !stacked:
-		case len(ys) > 1 && against < 0:
-			focus = xlsx.TitleNames(title, names)
-			if rate > 0 && focus == names[0] && xlsx.TitleNames(title, names[1:]) != "" {
-				focus = names[1] // "sales grow, but the margin falls"
-			}
-		default:
-			focus = xlsx.TitleNames(title, cats)
-		}
+		focus = xlsx.TitleFocus(title, typ, stacked, against >= 0, rate > 0, names, cats)
 	}
+	spec.FocusGiven = ask.focus != ""
 	if focus != "" && !strings.EqualFold(focus, "none") {
 		if err := spec.FocusOn(wb, focus, false); err != nil && told {
 			return spec, nil, err
@@ -619,4 +611,18 @@ func repeatedCategories(wb *grid.Workbook, spec book.ChartSpec) []string {
 		return nil
 	}
 	return []string{fmt.Sprintf("the categories repeat (%s); the chart shows each row, not a total per category. For totals, aggregate first: sheets query FILE 'SELECT ..., SUM(...) AS ... FROM ... GROUP BY 1' --into Summary, then chart Summary", plural(repeats, "repeated value"))}
+}
+
+// oneName is a flag given once: given again, both names are kept, so that what
+// reads them can say that only one will do, rather than drop the first.
+type oneName string
+
+func (n *oneName) String() string { return string(*n) }
+func (n *oneName) Type() string   { return "string" }
+func (n *oneName) Set(v string) error {
+	if *n != "" {
+		v = string(*n) + ", " + v
+	}
+	*n = oneName(v)
+	return nil
 }

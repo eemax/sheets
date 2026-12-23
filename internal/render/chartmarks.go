@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/eemax/sheets/internal/engine"
+	"github.com/eemax/sheets/internal/xlsx"
 )
 
 // The marks of a chart (bars, lines, slices, points) and the labels on them.
@@ -498,15 +499,15 @@ func (c *canvas) pie(g *plotGroup, cx, cy, r float64) {
 						pos = "outEnd"
 					}
 				}
-				// How far the label's box reaches towards the middle.
-				reach := t.wide/2*math.Abs(cos) + t.high/2*math.Abs(sin)
+				dx, dy := 0.0, 0.0
 				switch pos {
 				case "outEnd":
-					at = out + reach + 4
-				case "inEnd":
-					at = out - reach - 3
+					at = out
+					dx, dy = xlsx.BesideSlice(t.wide, t.high, mid)
+				case "inEnd": // the label's box reaches so far towards the middle
+					at = out - t.wide/2*math.Abs(cos) - t.high/2*math.Abs(sin) - 3
 				}
-				c.put(t, ox+at*cos, oy+at*sin)
+				c.put(t, ox+at*cos+dx, oy+at*sin+dy)
 			}
 			angle += sweep
 		}

@@ -46,9 +46,9 @@ part bars.xlsx xl/workbook.xml
 stdout '=(&#34;|&quot;)BRD(&#34;|&quot;),'
 exec sheets undo bars.xlsx
 exec sheets set bars.xlsx Rang!B3 21000000
-stdout '^to check: Tyskland stands out in the chart at Rang!D1, titled "Tyskland är störst", and is no longer the largest: Finland is$'
+stdout '^to check: the chart at Rang!D1, titled "Tyskland är störst": Finland 3,100,000 → 21,000,000; Tyskland stands out and is no longer the largest: Finland is$'
 exec sheets rows delete bars.xlsx Rang!5
-stdout '^to check: the chart at Rang!D1 is titled "Tyskland är störst" and draws Tyskland no more: --title gives it another \(sheets chart set\)$'
+stdout '^to check: the chart at Rang!D1, titled "Tyskland är störst": Tyskland 18,400,000 gone; it draws Tyskland no more \(sheets chart set: --title gives it another\)$'
 # Nothing claims to stand out in its place, and no name is left behind.
 part bars.xlsx xl/workbook.xml
 ! stdout '_sheets.chart'
@@ -63,7 +63,7 @@ exec sheets sort pie.xlsx Rang Land
 exec sheets chart list pie.xlsx
 stdout '^Rang!D1  pie .* 1 series: Rang!\$B\$2:\$B\$5$'
 exec sheets set pie.xlsx Rang!B3 -4
-stdout '^to check: the chart at Rang!D1 would mislead now: a pie cannot show values below zero; use a bar chart$'
+stdout '^to check: the chart at Rang!D1, titled "Tyskland är störst": Finland 3,100,000 → -4; it would mislead now: a pie cannot show values below zero; use a bar chart$'
 
 # A seventh slice: the pie would be refused with it, so no command is offered.
 stdin rank
@@ -80,14 +80,14 @@ stdin plan
 exec sheets write plan.xlsx P
 exec sheets chart add plan.xlsx P --y Utfall --against Budget --title 'Havsvik kom inte upp i budget'
 exec sheets set plan.xlsx P!C3 47
-! stdout 'to check'
+stdout '^to check: the chart at P!E1, titled "Havsvik kom inte upp i budget": Havsvik Utfall 41 → 47$'
 exec sheets set plan.xlsx P!C3 53
-stdout '^to check: Havsvik, which the title of the chart at P!E1 speaks of \("Havsvik kom inte upp i budget"\), is now over Budget$'
+stdout '^to check: the chart at P!E1, titled "Havsvik kom inte upp i budget": Havsvik Utfall 47 → 53; Havsvik is now over Budget$'
 exec sheets set plan.xlsx P!C3 54
-! stdout 'to check'
+stdout '^to check: the chart at P!E1, titled "Havsvik kom inte upp i budget": Havsvik Utfall 53 → 54$'
 exec sheets chart set plan.xlsx P!E1 --title 'Utfallet är stabilt'
 exec sheets set plan.xlsx P!C2 -4
-stdout '^to check: Utfall, which the title of the chart at P!E1 speaks of .*, now goes below zero$'
+stdout '^to check: the chart at P!E1, titled "Utfallet är stabilt": Nordfjäll Utfall 61 → -4; Utfall now goes below zero$'
 
 # A sheet renamed, copied with its chart, the original's chart deleted: the
 # copy draws its own cells, with a name of its own.
@@ -116,9 +116,41 @@ exec sheets write number.xlsx Rang
 exec sheets chart add number.xlsx Rang --title 'Tyskland sålde för 18 miljoner 2026'
 stdout 'the title states a number'
 exec sheets set number.xlsx Rang!B3 9100000
-stdout '^to check: the chart at Rang!D1 states a number in its title \("Tyskland sålde för 18 miljoner 2026"\), and its data changed$'
+stdout '^to check: the chart at Rang!D1, titled "Tyskland sålde för 18 miljoner 2026": Norge 8,100,000 → 9,100,000$'
 exec sheets set number.xlsx Rang!F40 klar
 ! stdout 'to check'
+
+# What the title singles out goes with another title; what --focus chose stays.
+stdin plan
+exec sheets write focus.xlsx P
+exec sheets chart add focus.xlsx P --y Utfall --title 'Havsvik tappar'
+exec sheets chart set focus.xlsx P!E1 --title 'Lumen tar in'
+stdout '^note: Lumen stands out now, as the title names it \(--focus chooses another, or none\)$'
+part focus.xlsx xl/charts/chart1.xml
+stdout '<c:dPt><c:idx val="2"/>'
+exec sheets chart set focus.xlsx P!E1 --focus Havsvik
+exec sheets chart set focus.xlsx P!E1 --title 'Lumen tar in igen'
+! stdout 'stands out now'
+part focus.xlsx xl/charts/chart1.xml
+stdout '<c:dPt><c:idx val="1"/>'
+exec sheets chart set focus.xlsx P!E1 --focus none
+exec sheets chart set focus.xlsx P!E1 --title 'Lumen, till sist'
+part focus.xlsx xl/charts/chart1.xml
+! stdout '<c:dPt>'
+# Several at once: refused, however they are given.
+! exec sheets chart set focus.xlsx P!E1 --focus 'Havsvik, Lumen'
+stderr 'only one can stand out in a chart; choose one of them \(Havsvik, Lumen\)'
+! exec sheets chart set focus.xlsx P!E1 --focus Havsvik --focus Lumen
+stderr 'only one can stand out in a chart; choose one of them \(Havsvik, Lumen\)'
+! exec sheets chart add focus.xlsx P --focus Havsvik --focus Lumen --at P40
+stderr 'only one can stand out in a chart'
+
+# A pie shows shares, so the line under it says that and no unit; one that was
+# given is left as it is.
+exec sheets chart add focus.xlsx P --y Utfall --type pie --title 'Nordfjäll är nästan halva' --at P20
+stdout 'under the title: Utfall, andel av totalen'
+exec sheets chart add focus.xlsx P --y Utfall --type pie --title 'Nordfjäll leder' --subtitle 'Miljoner kronor' --at P40
+stdout 'under the title: Miljoner kronor'
 
 -- months --
 Månad	Sverige	Danmark	Norge

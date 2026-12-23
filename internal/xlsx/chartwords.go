@@ -16,7 +16,8 @@ type chartWords struct {
 	thousand, million, bil string // before a unit ("Mio. €"); ~ stands for it
 	amounts                string // "in" what, where nothing else is under the title
 	in                     string
-	lower                  bool // a column's name is no proper noun inside a title
+	share                  string // of a pie: what its figures are
+	lower                  bool   // a column's name is no proper noun inside a title
 	known                  *regexp.Regexp
 }
 
@@ -25,15 +26,15 @@ func wordList(s string) *regexp.Regexp {
 }
 
 var chartLanguages = []chartWords{
-	{"sv", " och ", " per ", " mot ", "tusen ~", "miljoner ~", "miljarder ~", "Belopp i ", "I ", true,
+	{"sv", " och ", " per ", " mot ", "tusen ~", "miljoner ~", "miljarder ~", "Belopp i ", "I ", "andel av totalen", true,
 		wordList(`och för är inte till från under efter över mot månad månader kvartal vecka år land länder region varumärke varugrupp kund kunder butik butiker e-handel omsättning försäljning intäkter kostnad kostnader inköp inköpspris resultat utfall marginal vinst andel antal pris priser sålda order retur returer lager sverige norge danmark tyskland frankrike nederländerna österrike januari februari mars juni juli augusti oktober förra större störst växer`)},
-	{"de", " und ", " nach ", " gegen ", "Tsd. ~", "Mio. ~", "Mrd. ~", "Beträge in ", "In ", false,
+	{"de", " und ", " nach ", " gegen ", "Tsd. ~", "Mio. ~", "Mrd. ~", "Beträge in ", "In ", "Anteil am Gesamtwert", false,
 		wordList(`und für ist nicht von mit über nach monat monate quartal woche jahr jahre land länder marke warengruppe kunde kunden filiale umsatz umsätze erlös kosten einkauf ergebnis gewinn marge anteil anzahl menge preis preise plan ist bestellungen retouren lager deutschland frankreich schweden norwegen dänemark österreich schweiz niederlande januar februar märz mai juni juli oktober dezember gegenüber größte wächst`)},
-	{"no", " og ", " per ", " mot ", "tusen ~", "mill. ~", "mrd. ~", "Beløp i ", "I ", true,
+	{"no", " og ", " per ", " mot ", "tusen ~", "mill. ~", "mrd. ~", "Beløp i ", "I ", "andel av totalen", true,
 		wordList(`og ikke fra etter måned kvartal uke år land varemerke omsetning salg inntekter kostnad kostnader resultat utfall margin andel antall pris ordre retur sverige norge danmark tyskland frankrike østerrike budsjett`)},
-	{"da", " og ", " pr. ", " mod ", "tusind ~", "mio. ~", "mia. ~", "Beløb i ", "I ", true,
+	{"da", " og ", " pr. ", " mod ", "tusind ~", "mio. ~", "mia. ~", "Beløb i ", "I ", "andel af totalen", true,
 		wordList(`og ikke fra efter måned kvartal uge år land varemærke omsætning salg indtægter omkostninger resultat andel antal pris ordrer retur sverige norge danmark tyskland frankrig østrig`)},
-	{"en", " and ", " by ", " against ", "~ thousand", "~ million", "~ billion", "Amounts in ", "In ", false,
+	{"en", " and ", " by ", " against ", "~ thousand", "~ million", "~ billion", "Amounts in ", "In ", "share of the total", false,
 		wordList(`and the of by for from after not month months quarter week year date day country region brand category product customer customers store stores channel team name item segment department revenue sales income cost costs spend expenses profit margin share units quantity amount total price orders returns stock budget actual target forecast plan rate january february march april june july august october december sweden norway germany france growth score value count hours`)},
 }
 

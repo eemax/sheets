@@ -10,11 +10,18 @@ in the package.
 - **The title makes the point,** the line under it says what is measured and in
   what unit, once.
 - **One thing has the colour,** what `--focus` or the title names. The rest is grey.
-  Where nobody said what matters, nothing stands out and the answer asks.
+  Where nobody said what matters, nothing stands out and the answer asks: a stack
+  then has a colour for each of its parts, so that none looks chosen. What stands out
+  has its name and figure bold and in its colour, in every kind of chart; the
+  others' are plain. Only one can (`--focus` with two is refused).
+- **Another title moves the colour** where the title chose it. What `--focus` chose stays.
 - **Names and figures stand on the marks.** A line is named at its end; no legend
   where names fit. A figure is there where it is read: at the end of the line that
   stands out, on every bar of a short ranking, on the first, the last, the highest
-  and the lowest of a long row.
+  and the lowest of a long row. No label stands on another: names round a pie move
+  along it, the bars under a line get lower, and at last a bar's figure is left out
+  (`TestLabelsNeverOnEachOther`).
+- **A pie shows shares,** so the line under it says "share of the total" and no unit.
 - **A plan stands behind its outcome,** wider and paler.
 - **Money and its percentage** have a band each, one over the other, on the same
   months. Two scales never share a band.
@@ -30,18 +37,26 @@ out of the chart part itself (`readHouse`): nothing is recorded beside it.
 
 - **As sheets would have drawn it before the edit:** it is drawn again, over the
   data as it is now.
+- **What stands out is the bar with the colour** in the file: its own point (`c:dPt`)
+  says which name it is, before any row moves, and after the edit the colour goes to
+  that name. The hidden name is asked first only because someone may have moved the rows
+  in Excel, which leaves the colour behind. A copied sheet, a name lost, rows
+  sorted in the same batch: `TestColourStaysOnItsBar`. Where neither says, nothing
+  gets the colour and an edit says so. It never falls back to the first.
 - **Given another look by someone in Excel:** it keeps it. Only the names at the
   ends of its lines move to where the lines end now, and the colour goes with its row.
-- **What may no longer be true** is said after the edit (`ChartsSaid`): the title
-  names something that is gone or was renamed, states a number, or calls first
-  what no longer is.
+- **What changed under a title** is said after the edit (`ChartsSaid`), in one line per
+  chart and command: the title, and what the chart shows now against before, with what is
+  known besides (what stood out is gone, renamed, no longer the largest, over its
+  plan). What a title claims is not parsed, so no line is no guarantee.
 
 A chart without the marker is someone else's, and is never drawn again unless asked
 (`chart set --house`).
 
 ## For a program that reads the file
 
-- **The marker:** the drawing's `xdr:cNvPr` has `name="sheets chart N"`.
+- **The marker:** the drawing's `xdr:cNvPr` has `name="sheets chart N"`, or
+  `name="sheets chart N (focus chosen)"` where `--focus` chose what stands out.
 - **Every series reads cells**, but for one: a chart where one bar or slice stands
   out has a *cover*, the last series, which reads the hidden name `_sheets.chartN.focus`
   of its sheet. It has no name of its own to show, and is empty as long as the
@@ -69,7 +84,8 @@ them, which `render` is held to).
 - **Sorting the rows** moves neither a point's colour nor its label: they stay at
   their place. That is what the cover is for: it draws the bar grey where another
   name has come under the colour. Nothing is then singled out, until the next edit with
-  sheets puts the colour on its bar again.
+  sheets puts the colour on its bar again. In bars the bold figure is covered too, by a
+  plain one; a pie's bold name stays at its place, on another slice, until then.
 - **A row inserted** moves them. **A row deleted** does not: a name at the end of a
   line that got shorter is gone, until the next edit with sheets.
 - **A sheet copied** in Excel: the copy's chart reads the copy's cells, but still the

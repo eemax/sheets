@@ -831,7 +831,9 @@ cells. Excel 365 comment threads are listed but cannot be changed.
   first, then give `--title` as the point it makes, a sentence in the
   sheet's own language. The series or category the title names stands out
   in colour and the rest goes grey; `--focus` says it where the title does
-  not. Name nothing and the chart stays quiet, and the answer asks.
+  not. Only one can stand out. Name nothing and the chart stays quiet, and
+  the answer asks. Another title moves the colour with it, unless `--focus`
+  chose it.
 - `--against` is a plan, a target or last year: drawn quietly behind.
 - A title states no number unless you mean it to stay: it is text, and
   does not change when the data does.
@@ -845,8 +847,11 @@ cells. Excel 365 comment threads are listed but cannot be changed.
 - A chart that would mislead is refused, with the way out: more than 8
   series, pies over 6 slices, columns in different units on one axis.
 - After an edit the chart is drawn again over the data as it is: names
-  stay at the ends of their lines, the colour goes with its row. Where its
-  title may no longer be true, a `to check:` line says so.
+  stay at the ends of their lines, the colour goes with its row.
+- When figures under a title you wrote change, one `to check:` line per
+  chart gives the title and what the chart shows now against before:
+  `Q4 2026 5.2% → 12%`. sheets does not judge what the title says: read it
+  against the figures yourself. No line is no guarantee that it is true.
 - `chart set` changes a chart in place, whoever made it, and one that
   sheets did not draw keeps its look, unless you ask for `--house`.
 - `render` the sheet afterwards and look at the chart.
