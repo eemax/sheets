@@ -19,6 +19,9 @@ files without Excel, and says what each change did.
 - **Edits** follow everything that names a cell
   ([what-follows.md](what-follows.md)), leave rows and columns looking as Excel leaves
   them, and end by naming what they left unfinished.
+- **Filters hide rows, and series go on,** as desktop Excel has them: its answers are
+  recorded, both editors and every edit under a filter are held to them, and what
+  differs is listed ([excel-findings.md](excel-findings.md)).
 - **Files** are held to what desktop Excel opens, on every save.
 - **Against Python:** not shown to be better. In the last test on tasks it had not been
   prepared for, sheets made more mistakes than plain Python (9.1% against 4.9%),

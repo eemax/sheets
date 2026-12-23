@@ -78,13 +78,19 @@ and CSV files without Excel. Module `github.com/eemax/sheets`.
   `TestFinishSafe` (`internal/cli`) runs every one over all test workbooks and
   compares the rest of the file, looks included; a new kind of line needs an edit there that
   gives it.
+- **A filter in use** is judged by `internal/filter` alone, a series by
+  `internal/series`. `TestFilterAsExcel` holds the first to every filter Excel stored;
+  `TestFilterEdits` (`internal/fuzz`) makes random edits under one. Cases for Excel
+  come from `scripts/filter_books.py <folder>`: copy the case over, and a book
+  only if it is new (a book written again asks for its answers again).
 - **Names take any letter** (`Översikt`, `Продажи`, `売上`). A regexp that reads
   names or references uses `formula.NameChars`, never `\w` or `A-Za-z`.
 - **Excel's own answers** are recorded, and tests hold the engine
   (`internal/engine/testdata/excel`) and both editors
   (`internal/cli/testdata/excel-edits`) to them. Never edit an answer; a
   fix removes its lines from the `known.txt` beside them, which also says what
-  sheets gives today (`ORACLE_KNOWN=<file>` rewrites it). New cases take three steps:
+  sheets gives today (`ORACLE_KNOWN=<file>` rewrites it); each finding it names stands
+  in bold in `docs/excel-findings.md`. New cases take three steps:
   `scripts/oracle.sh record <family>`, `record-typed --new`, and
   `ORACLE_KNOWN=<file> go test ./internal/xlsx -run TestTypedAsExcel` for
   `excel-typed-unknown.txt`. To ask Excel
