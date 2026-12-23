@@ -74,6 +74,10 @@ func TestScaleSaid(t *testing.T) {
 		shows, under                     string
 		doubt                            bool
 	}{
+		{name: "header in tkr in a title not given, subtitle in Mkr", header: "Omsättning (tkr)", title: "-", sub: "Omsättning, Mkr", stored: 2500, shows: "2,500 tkr", under: "Omsättning, Mkr", doubt: true},
+		{name: "header in tkr in the title, subtitle in Mkr", header: "Omsättning (tkr)", title: "Omsättning (tkr) växer", sub: "Helår, Mkr", stored: 2500, shows: "2,500 tkr", under: "Helår, Mkr", doubt: true},
+		{name: "header in tkr not shown, subtitle in Mkr", header: "Omsättning (tkr)", title: "Den växer", sub: "Omsättning, Mkr", stored: 2500, shows: "2.50", under: "Omsättning, Mkr"},
+		{name: "header in tkr in a title not given, subtitle too", header: "Omsättning (tkr)", title: "-", sub: "Omsättning, tkr", stored: 2500, shows: "2,500", under: "Omsättning, tkr"},
 		{name: "kr, nothing said", header: "Omsättning", format: kr, stored: 5200000, shows: "5.2", under: "Omsättning, Mkr"},
 		{name: "subtitle in tkr", header: "Omsättning", format: kr, sub: "Omsättning, tkr", stored: 5200000, shows: "5,200", under: "Omsättning, tkr"},
 		{name: "subtitle in Mkr", header: "Omsättning", format: kr, sub: "Mkr per år", stored: 5200000, shows: "5.2", under: "Mkr per år"},
@@ -98,10 +102,11 @@ func TestScaleSaid(t *testing.T) {
 		{name: "title that names the column", header: "Omsättning", format: kr, title: "Omsättning växte med 0,4 miljoner", stored: 850000, shows: "850", under: "Belopp i tkr"},
 	} {
 		wb := chartTable(t, [][]any{{"Månad", tt.header}, {"A", tt.stored}, {"B", tt.stored / 2}}, "", tt.format)
-		s := chartOver(t, wb, ChartSpec{Title: tt.title, Subtitle: tt.sub})
-		if tt.title == "" {
-			s = chartOver(t, wb, ChartSpec{Title: "Den växer", Subtitle: tt.sub})
+		title := map[string]string{"": "Den växer", "-": ""}[tt.title] // "-" for none given
+		if len(tt.title) > 1 {
+			title = tt.title
 		}
+		s := chartOver(t, wb, ChartSpec{Title: title, Subtitle: tt.sub})
 		d := &draw{spec: s}
 		if got := FormatNumber(tt.stored, d.valueFormat(tt.stored)); got != tt.shows {
 			t.Errorf("%s: the bar says %q, want %q", tt.name, got, tt.shows)
@@ -270,6 +275,26 @@ func TestScatterTicks(t *testing.T) {
 			}
 		} else if tt.name != "years" || step != math.Trunc(step) {
 			t.Errorf("%s: written as years, in steps of %v", tt.name, step)
+		}
+	}
+}
+
+// A tick between two years would be written as one of them.
+func TestScatterOfYears(t *testing.T) {
+	for from := 1995.0; from <= 2020; from++ {
+		for span := 0.0; span <= 80; span++ {
+			s := chartOver(t, chartTable(t, [][]any{{"Year", "Count"}, {from, 9}, {from + math.Floor(span/2), 14}, {from + span, 19}}), ChartSpec{Type: "scatter"})
+			part, _ := chartXML(s, 1)
+			code, step := written(t, part, "b")
+			if span == 0 { // Excel starts the axis at zero: a step of 1 would write 2,000 years
+				if code[0] != "0" || step != 0 {
+					t.Fatalf("%v alone: written %s, in steps of %v", from, code[0], step)
+				}
+				continue
+			}
+			if code[0] != "0" || step < 1 || step != math.Trunc(step) || span/step > 6 || span >= 10 && span/step < 2 {
+				t.Fatalf("%v to %v: written %s, in steps of %v", from, from+span, code[0], step)
+			}
 		}
 	}
 }

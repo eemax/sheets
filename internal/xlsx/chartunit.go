@@ -241,8 +241,9 @@ func (s *ChartSpec) measure(units []Unit, peak float64) (counted string) {
 		clash = clash || u.Clash || u.apart(lead)
 	}
 	under, _ := scaleIn(s.Subtitle)
-	// The header stands beside the figures: as a series' name, or under the title.
-	seen := lead.Header > 0 && (len(units) > 1 || s.Subtitle == "")
+	// The header stands beside the figures: as a series' name, under the title, or
+	// in it, as in every title that is not given.
+	seen := lead.Header > 0 && (len(units) > 1 || s.Subtitle == "" || s.Title == "" || strings.Contains(strings.ToLower(s.Title), strings.ToLower(s.Series[0].Text)))
 	cells := max(lead.Scale, 1)
 	told := false // the words there state the scale
 	switch {

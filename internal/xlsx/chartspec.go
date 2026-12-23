@@ -246,7 +246,7 @@ func (s *ChartSpec) fill(wb *grid.Workbook) error {
 	s.unitless = !lead.Percent && !lead.Money && lead.Scale == 0 && !unitSaid.MatchString(headers) && s.Subtitle == ""
 
 	if s.Type == "pie" { // its figures are shares, whatever the cells are counted in
-		counted, s.unitless = "%", false
+		counted, s.unitless, s.doubt = "%", false, ""
 		if s.lang != nil {
 			counted = s.lang.share
 		}
@@ -321,6 +321,9 @@ func (s *ChartSpec) named(name string) int {
 	return at
 }
 
+// yearFormat writes years: 2024, not 2,024.
+const yearFormat = "0"
+
 // axisFormat is how the numbers along the bottom of a scatter plot are
 // written: their name stands beside them, and they are not counted in anything.
 func axisFormat(data []float64, f grid.Format) string {
@@ -333,7 +336,7 @@ func axisFormat(data []float64, f grid.Format) string {
 		}
 	}
 	if years || lo > hi {
-		return "0"
+		return yearFormat
 	}
 	d := &draw{}
 	d.spec.div, d.spec.percent = 1, f.Kind == grid.Percent

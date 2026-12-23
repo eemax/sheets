@@ -47,6 +47,8 @@ that states it, and refuses series one axis cannot show, for `add`, `set` and
   "tkr" is 250 thousand, and is written 250 under "tkr".
 - **A scale in the line under the title** is what the reader is to see: 5,200,000 kr
   under "Omsättning, tkr" is written 5,200.
+- **A header the title shows counts as said there,** as in every title that is not given:
+  "Omsättning (tkr) per månad" over "Mkr" states two scales.
 - **Where the two do not agree** and nothing tells which holds, the figures stay as
   they are in the cells, the unit is said, and the answer says why.
 - **A title states no scale.** "Up by 0.4 million" never takes the unit line away.
@@ -132,6 +134,10 @@ them, which `render` is held to).
 - **Missing values are a gap** where the chart does not say (`dispBlanksAs` left out, as
   XlsxWriter does), though the file format's default is zero:
   `internal/render/testdata/blanks`.
+- **A fixed step has Excel begin the axis at a multiple of it,** and at zero where all
+  points have the same number. So years under a scatter get whole steps (1, 2, 5, …; at
+  2.5 the tick at 2022.5 reads 2023), and a single year none: a step of 1 from zero
+  would write 2,000 of them (`TestScatterOfYears`).
 - **The PDF puts a scatter chart's points out of place;** the screen has them right.
   Pictures are therefore taken from a web page Excel saves (`scripts/excel-charts.sh`),
   which holds what it draws on the screen. `save as picture` answers "Parameter error".

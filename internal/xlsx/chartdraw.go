@@ -1642,12 +1642,29 @@ func (d *draw) scatter() string {
 	}
 	xlo, xhi := d.reach([][]float64{s.CategoryData})
 	xstep := 0.0
-	if x := *d; s.xStep {
+	if x := *d; s.xStep && s.CategoryFormat == yearFormat {
+		xstep = yearStep(xhi - xlo)
+	} else if s.xStep {
 		x.scale(xlo, xhi, false)
 		xstep = x.unit
 	}
 	return `<c:scatterChart><c:scatterStyle val="lineMarker"/><c:varyColors val="0"/>` + b.String() + `<c:axId val="1"/><c:axId val="2"/></c:scatterChart>` +
 		ax("1", "2", "b", s.CategoryFormat, xstep, false, s.CategoryName) + ax("2", "1", "l", d.axisFormat, d.unit, true, s.Series[0].Name)
+}
+
+// yearStep is how far apart years are written along an axis: whole ones, for a
+// tick at 2022.5 would read 2023. None (0) for a single year: Excel starts that
+// axis at zero, with a whole step of its own.
+func yearStep(span float64) float64 {
+	if span <= 0 {
+		return 0
+	}
+	for _, step := range []float64{1, 2, 5, 10, 20} {
+		if span <= 6*step {
+			return step
+		}
+	}
+	return 50
 }
 
 var numFormat = regexp.MustCompile(`^(?:"([^"]*)")?#,##0(?:\.(0+))?(,*)(%?)(?:"([^"]*)")?$`)

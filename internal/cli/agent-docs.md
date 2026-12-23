@@ -877,7 +877,7 @@ cells. Excel 365 comment threads are listed but cannot be changed.
 - After an edit the chart is drawn again over the data as it is: names
   stay at the ends of their lines, the colour goes with its row. Where rows
   of one name cannot be told apart, nothing stands out and a line says so:
-  `chart set --focus` picks one.
+  give them names of their own, then `chart set --focus`.
 - When figures under a title you wrote change, one `to check:` line per
   chart gives the title and what the chart shows now against before:
   `Q4 2026 5.2% → 12%`. sheets does not judge what the title says: read it
