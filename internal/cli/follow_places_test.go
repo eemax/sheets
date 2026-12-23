@@ -325,7 +325,7 @@ var editKinds = map[string]string{
 	"AddChart": "- TestFollowNothingMoved",
 	"Unrecord": "- forgets the style sheets gave",
 	"Workbook": "- reads", "Created": "- reads", "Evaluate": "- reads", "References": "- reads", "SheetList": "- reads", "Records": "- reads", "CondFormats": "- reads",
-	"Validations": "- reads", "ViewOf": "- reads", "Looks": "- reads", "NameUses": "- reads", "Warnings": "- reads",
+	"Validations": "- reads", "ViewOf": "- reads", "Looks": "- reads", "NameUses": "- reads", "Warnings": "- reads", "ReadsBeside": "- reads",
 	"Save": "- writes the edits", "Close": "- ends the session",
 }
 
