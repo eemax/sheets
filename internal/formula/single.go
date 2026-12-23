@@ -40,7 +40,7 @@ func operandEnd(ts []token, i int) int {
 	for i < len(ts) && strings.TrimSpace(ts[i].text) == "" {
 		i++
 	}
-	closing := func(i int) int { // after the bracket that closes ts[i]
+	once := func(i int) int { // after the bracket that closes ts[i]
 		depth := 0
 		for ; i < len(ts); i++ {
 			switch ts[i].text {
@@ -53,6 +53,12 @@ func operandEnd(ts []token, i int) int {
 			}
 		}
 		return 0
+	}
+	closing := func(i int) int { // with the calls of what it gives: LAMBDA(x,x)(A2:A9)
+		for i = once(i); i > 0 && i < len(ts) && ts[i].text == "("; {
+			i = once(i)
+		}
+		return i
 	}
 	one := func(i int) int {
 		if end, other := otherBook(ts, i); other && end+1 < len(ts) {

@@ -2,8 +2,10 @@ package engine
 
 import (
 	"math"
+	stdslices "slices"
 	"strings"
 
+	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
 )
 
@@ -132,7 +134,7 @@ func (s *storing) narrow(n *node, k several) {
 	}
 	if k == listed {
 		// An array goes through element by element, but not what these give.
-		s.narrowed = s.narrowed || n.kind == nName && s.gives(n.name()) || n.kind == nCall && (given(n) || firstOnly[strings.ToUpper(bareName(n.str))])
+		s.narrowed = s.narrowed || handed(n) || n.kind == nName && s.gives(n.name()) || n.kind == nCall && (given(n) || firstOnly[strings.ToUpper(bareName(n.str))])
 		return
 	}
 	if n.kind == nName && s.define != nil {
@@ -156,7 +158,7 @@ func (s *storing) show(n *node, k several) {
 	if s.spot != nil || k == single || s.ops || n.kind == nBinary && n.str == " " {
 		return // =A1:B9 A2:G2 has no one place for it
 	}
-	if k == ranged || n.kind == nName || n.kind == nCall && (given(n) && !(s.within > 0 && strings.HasPrefix(n.str, "SORT")) || isRow(n) || firstOnly[n.str] || n.str == "XLOOKUP") {
+	if k == ranged || handed(n) || n.kind == nName || n.kind == nCall && (given(n) && !(s.within > 0 && strings.HasPrefix(n.str, "SORT")) || isRow(n) || firstOnly[n.str] || n.str == "XLOOKUP") {
 		s.spot = n
 	}
 }
@@ -258,7 +260,7 @@ var arrays = map[string]bool{}
 func init() {
 	for _, f := range strings.Fields(`BYCOL BYROW CHOOSECOLS CHOOSEROWS DROP EXPAND FILTER FREQUENCY GROUPBY GROWTH
 		HSTACK LINEST LOGEST MAKEARRAY MAP MINVERSE MMULT MODE.MULT MUNIT PIVOTBY RANDARRAY REDUCE REGEXEXTRACT SCAN SEQUENCE
-		SORT SORTBY TAKE TEXTSPLIT TOCOL TOROW TRANSPOSE TREND TRIMRANGE UNIQUE VSTACK WRAPCOLS WRAPROWS`) {
+		SORT SORTBY TAKE TEXTSPLIT TOCOL TOROW TRANSPOSE TREND UNIQUE VSTACK WRAPCOLS WRAPROWS`) {
 		arrays[f] = true
 	}
 }
@@ -317,7 +319,18 @@ func (s *storing) kind(n *node, p place) several {
 			}
 		}
 		return out
+	case nInvoke: // LAMBDA(x,x+1)(2), whatever it gives
+		for i, a := range n.args {
+			s.kind(a, place{array: i > 0, taken: true})
+		}
+		return listed
 	case nCall:
+		if fns[strings.ToUpper(n.str)] == nil && !formula.IsFunction(n.str) || n.param {
+			for _, a := range n.args { // of a name that is a LAMBDA, likewise
+				s.kind(a, place{array: true, taken: true})
+			}
+			return listed
+		}
 		k := s.call(strings.ToUpper(bareName(n.str)), n.args, p)
 		if isRow(n) && k == listed && !p.array && !p.at {
 			s.show(n, k) // =SUM(@ROW(A2:A9)), though SUM takes several
@@ -336,6 +349,15 @@ func (s *storing) call(name string, args []*node, p place) several {
 		}
 		return single
 	case "ANCHORARRAY":
+		return ranged
+	case "TRIMRANGE", "_TRO_ALL", "_TRO_LEADING", "_TRO_TRAILING":
+		for i, a := range args {
+			if i > 0 {
+				s.one(a)
+			} else if s.kind(a, place{taken: true}) == listed {
+				s.dynamic = true
+			}
+		}
 		return ranged
 	case "CELL":
 		for _, a := range args {
@@ -590,6 +612,30 @@ func (s *storing) call(name string, args []*node, p place) several {
 	return out
 }
 
+// handed tells whether a part calls a LAMBDA with several values, which it may
+// well give back: LAMBDA(x,x*2)(A2:A9).
+func handed(n *node) bool {
+	args := n.args
+	switch {
+	case n.kind == nInvoke:
+		args = args[1:]
+	case n.kind != nCall || !n.param && (fns[n.str] != nil || formula.IsFunction(n.str)):
+		return false
+	}
+	return stdslices.ContainsFunc(args, wide)
+}
+
+// wide tells whether a part is of several values, as far as its text says.
+func wide(n *node) bool {
+	switch n.kind {
+	case nRef:
+		return n.area.Rows() > 1 || n.area.Cols() > 1
+	case nUnary, nPercent, nBinary:
+		return stdslices.ContainsFunc(n.args, wide)
+	}
+	return given(n) || handed(n)
+}
+
 // oneAsked are the functions whose criteria are one value each.
 var oneAsked = map[string]bool{"COUNTIF": true, "SUMIF": true, "AVERAGEIF": true, "COUNTIFS": true, "SUMIFS": true,
 	"AVERAGEIFS": true, "MAXIFS": true, "MINIFS": true, "TEXTBEFORE": true, "TEXTAFTER": true, "TEXTSPLIT": true}
@@ -658,7 +704,7 @@ var wholeArgs = map[string]int{
 	"TTEST": 2, "T.TEST": 2, "FTEST": all, "F.TEST": all, "ZTEST": 1, "Z.TEST": 1, "CHITEST": all, "CHISQ.TEST": all,
 	"PERCENTRANK": 1, "PERCENTRANK.INC": 1, "PERCENTRANK.EXC": 1, "MODE.MULT": all, "PERCENTOF": all,
 	"MDETERM": all, "MINVERSE": all, "LINEST": 2, "LOGEST": 2, "TREND": 3, "GROWTH": 3,
-	"DSUM": all, "DAVERAGE": all, "DCOUNT": all, "DCOUNTA": all, "DGET": all, "DMAX": all, "DMIN": all,
+	"AREAS": all, "DSUM": all, "DAVERAGE": all, "DCOUNT": all, "DCOUNTA": all, "DGET": all, "DMAX": all, "DMIN": all,
 	"DPRODUCT": all, "DSTDEV": all, "DSTDEVP": all, "DVAR": all, "DVARP": all, "GETPIVOTDATA": all,
 	"FORECAST.ETS": 3, "FORECAST.ETS.CONFINT": 3, "FORECAST.ETS.SEASONALITY": 2, "FORECAST.ETS.STAT": 3,
 	"ARRAYTOTEXT": 1, "EXPAND": 1, "WRAPROWS": 1, "WRAPCOLS": 1, "TRIMRANGE": 1, "SHEET": 1, "SHEETS": 1, "PHONETIC": 1,

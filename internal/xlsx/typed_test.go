@@ -3,6 +3,7 @@ package xlsx
 import (
 	"fmt"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -23,7 +24,7 @@ func typedBook(t testing.TB) []byte {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := excel.CaseBook(data, []excel.Case{{Family: "T", Cell: "A1", Formula: "1"}})
+	b, err := excel.CaseBook(data, []excel.Case{{Family: "T", Cell: "A1", Formula: "1", Own: true}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,6 +59,11 @@ func (l listed) asListed(got excel.Grid, row int) bool {
 	return err == nil && l.gives != "" && excel.CompareGrids(got, g) != excel.Differs
 }
 
+// deep are the formulas that go as deep or as far as Excel does. TestExcelRecorded
+// computes them; here a workbook of thousands of formulas, worked out several times
+// over, would run out of the time a command takes for it.
+var deep = regexp.MustCompile(`CountTo\(\d{4}|Forever|f\(f,|104857|VSTACK\(a,a\)|1638[45]|SEQUENCE\(\d{6}`)
+
 // TestTypedAsExcel types every formula of the recorded cases, and holds both
 // editors to what desktop Excel did with it: the result it shows, or none
 // where the engine does not know it, and how it is stored.
@@ -79,6 +85,9 @@ func TestTypedAsExcel(t *testing.T) {
 		if excel.CompareGrids(shows, x.Shows) != excel.Differs {
 			return "as Excel"
 		}
+		if x.Shows.String() == "#SPILL!" && len(shows) > 12 {
+			return "as Excel" // whose workbook had room for twelve rows
+		}
 		l, ok := apart[x.Formula]
 		if !ok || l.gives == "" {
 			l, ok = known[x.Formula]
@@ -92,11 +101,26 @@ func TestTypedAsExcel(t *testing.T) {
 		return "known to differ"
 	}
 	names := map[string]string{"rate": "D!$S$1", "nums": "D!$A$1:$A$8", "ten": "10", "tot": "Ten*2", "twice": "D!$A$1:$A$8*2"}
+	data, err := excel.ReadData(casesDir + "cases/data.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range data.More {
+		for _, n := range d.Names {
+			names[strings.ToLower(n.Name)] = formula.ToFile(n.Ref)
+		}
+	}
 	define := func(name, _ string) (string, bool) { d, ok := names[strings.ToLower(name)]; return d, ok }
 	var plain, all []excel.Typed
 	for _, x := range answers.Typed {
 		if x.Kind == excel.Constant {
 			continue // Excel refused it
+		}
+		if deep.MatchString(x.Formula) {
+			if dynamic := dynamicFormula(formula.ToFile(x.Formula), "T", define); dynamic != (x.Kind == excel.Dynamic) {
+				t.Errorf("=%s: a dynamic array %v, Excel stores it %s", x.Formula, dynamic, x.Kind)
+			}
+			continue
 		}
 		all = append(all, x)
 		if !dynamicFormula(formula.ToFile(x.Formula), "T", define) {

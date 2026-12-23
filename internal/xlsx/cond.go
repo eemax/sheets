@@ -502,7 +502,7 @@ func describeRule(typ, op, rank string, pct, bottom bool, above, text, period st
 		"equal": "=", "notEqual": "<>", "between": "between", "notBetween": "not between"}
 	f := func(i int) string {
 		if i < len(fs) {
-			return formula.FromFile(fs[i])
+			return formula.ShowAt(formula.FromFile(fs[i]))
 		}
 		return ""
 	}

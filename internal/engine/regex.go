@@ -900,7 +900,7 @@ func (m *rxMatcher) group(g []int, i int) (string, bool) {
 // ---- the functions ----
 
 // rxMost is how many steps all matches of a workbook take together.
-const rxMost = 1_000_000_000
+const rxMost = 300_000_000
 
 // matcher reads a text and a pattern; stop is what the function gives instead.
 func (c *ctx) matcher(a []Value, cases int) (m *rxMatcher, stop *Value) {

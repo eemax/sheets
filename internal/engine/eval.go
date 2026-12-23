@@ -75,6 +75,8 @@ type Engine struct {
 	// Patterns read, by their texts, and the steps all matches took.
 	patterns map[string]*rxProgram
 	matching int
+	runaways int // how many formulas went beyond the steps their LAMBDAs may take
+	naming   int // how many names are being worked out, one within the other
 	nested   int // how deep the LAMBDAs at work are in parts of formulas
 	// cycle is set when a circular reference was met.
 	Cycle bool
@@ -523,7 +525,13 @@ func (c *ctx) name(n *node) Value {
 	if n.sheet != "" {
 		d.sheet = n.sheet // its own words are read on the sheet it was looked up on
 	}
-	return d.eval(p)
+	if c.e.naming++; c.e.naming > 64 {
+		c.e.naming--
+		return c.fail(unsupported("its names are defined through each other"))
+	}
+	v := d.eval(p)
+	c.e.naming--
+	return v
 }
 
 // ---- values of references ----

@@ -51,8 +51,10 @@ const (
 	// memory it takes.
 	nestedMost = 100_000
 	// workMost is how many steps the LAMBDAs of one formula take: a part of a
-	// formula worked out, or eight values read.
-	workMost = 100_000_000
+	// formula worked out, or eight values read. It is a few seconds. Where a
+	// workbook has several formulas that go beyond, the next get fewer each,
+	// down to workLeast, for a column of them not to take hours.
+	workMost, workLeast = 4_000_000, 20_000
 	// valuesMost is how many values an array made by one holds.
 	valuesMost = 1 << 21
 )
@@ -62,7 +64,8 @@ func (c *ctx) spend(n int) bool {
 	if c.stopped() {
 		return false
 	}
-	if c.calls.work += n; c.calls.work > workMost {
+	if c.calls.work += n; c.calls.work > max(workLeast, workMost/(1+c.e.runaways*c.e.runaways)) {
+		c.e.runaways++
 		c.fail(unsupported("its LAMBDAs take more steps than the sheets calculator goes through"))
 		return false
 	}
@@ -299,7 +302,7 @@ func init() {
 		return boolean(v.Kind == Empty && (v.Str == omitted || v.Str == missing))
 	}})
 	helper := func(name string, min, max int, f func(c *ctx, a []*node) Value) {
-		reg(name, &fnSpec{min: min, max: max, lazy: func(c *ctx, a []*node) Value {
+		reg(name, &fnSpec{min: min, max: max, args: []argKind{aArr}, lazy: func(c *ctx, a []*node) Value {
 			d := *c
 			if d.helpers++; d.helpers > helpersMost {
 				return c.fail(unsupported("more than 20 of MAP, REDUCE and their like stand one within the other, which Excel refuses"))

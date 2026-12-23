@@ -19,7 +19,7 @@ exec sheets check --fix kinds_pending.xlsx
 ! exec sheets sort kinds_pending.xlsx S!A1:D6 A:desc
 stderr 'holds the dynamic array formula in D1 or its result \(D1:D3\)'
 
-# A dynamic function sheets cannot compute (MAP over a LAMBDA) spills over
+# A dynamic function sheets cannot compute (EXPAND) spills over
 # D1:D3 in Excel, so its spill is unknown: a sort refuses whether it lies
 # inside the range or just above it, where it would otherwise leave text in
 # D4 to land under its spill.

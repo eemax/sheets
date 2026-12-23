@@ -211,7 +211,7 @@ func (a *app) printInfo(res infoResult) {
 	if len(res.Names) > 0 {
 		var parts []string
 		for _, n := range res.Names {
-			p := n.Name + "=" + n.Ref
+			p := n.Name + "=" + shownText(n.Ref)
 			if n.Scope != "" {
 				p += " (" + n.Scope + ")"
 			}

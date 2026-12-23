@@ -54,8 +54,8 @@ func (s *sameness) key(vs ...Value) string {
 }
 
 func init() {
-	reg("GROUPBY", &fnSpec{min: 3, max: 8, lazy: lazyGroupBy})
-	reg("PIVOTBY", &fnSpec{min: 4, max: 11, lazy: lazyPivotBy})
+	reg("GROUPBY", &fnSpec{min: 3, max: 8, args: []argKind{aArr}, lazy: lazyGroupBy})
+	reg("PIVOTBY", &fnSpec{min: 4, max: 11, args: []argKind{aArr}, lazy: lazyPivotBy})
 	reg("PERCENTOF", &fnSpec{min: 2, max: 2, args: []argKind{aRef}, f: percentOf})
 }
 

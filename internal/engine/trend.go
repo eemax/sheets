@@ -215,10 +215,10 @@ func (l *line) at(x []float64) float64 {
 }
 
 func init() {
-	reg("TREND", &fnSpec{min: 1, max: 4, lazy: func(c *ctx, a []*node) Value { return lazyFit(c, a, true, false) }})
-	reg("GROWTH", &fnSpec{min: 1, max: 4, lazy: func(c *ctx, a []*node) Value { return lazyFit(c, a, true, true) }})
-	reg("LINEST", &fnSpec{min: 1, max: 4, lazy: func(c *ctx, a []*node) Value { return lazyFit(c, a, false, false) }})
-	reg("LOGEST", &fnSpec{min: 1, max: 4, lazy: func(c *ctx, a []*node) Value { return lazyFit(c, a, false, true) }})
+	reg("TREND", &fnSpec{min: 1, max: 4, args: []argKind{aArr, aArr, aArr, aVal}, lazy: func(c *ctx, a []*node) Value { return lazyFit(c, a, true, false) }})
+	reg("GROWTH", &fnSpec{min: 1, max: 4, args: []argKind{aArr, aArr, aArr, aVal}, lazy: func(c *ctx, a []*node) Value { return lazyFit(c, a, true, true) }})
+	reg("LINEST", &fnSpec{min: 1, max: 4, args: []argKind{aArr, aArr, aVal}, lazy: func(c *ctx, a []*node) Value { return lazyFit(c, a, false, false) }})
+	reg("LOGEST", &fnSpec{min: 1, max: 4, args: []argKind{aArr, aArr, aVal}, lazy: func(c *ctx, a []*node) Value { return lazyFit(c, a, false, true) }})
 }
 
 // lazyFit is TREND, and with logs GROWTH, which read a line on; or LINEST, and
@@ -329,7 +329,7 @@ func lazyFit(c *ctx, a []*node, on, logs bool) Value {
 		}
 		return out
 	}
-	if (k*k*n)/8 > workMost/100 {
+	if k*k*n > 10_000_000 {
 		return c.fail(unsupported("a line through this many values is not supported"))
 	}
 	l, why := fit(y, variables(xs), constant)

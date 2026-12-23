@@ -55,6 +55,28 @@ func recordTyped(args []string) error {
 		forms = forms[:min(*limit, len(forms))]
 	}
 	out := &excel.TypedAnswers{}
+	// save writes what is recorded so far with --new, for the next one to go on
+	// from where Excel stopped answering.
+	save := func() error {
+		// The day is part of a source: what must be the same is Excel.
+		a, _, _ := strings.Cut(source, "; 20")
+		if b, _, _ := strings.Cut(out.Source, "; 20"); out.Source != "" && a != b {
+			return fmt.Errorf("the answers kept are from %s, and this is %s: record them all", source, out.Source)
+		}
+		now := &excel.TypedAnswers{Source: out.Source}
+		if now.Source == "" {
+			now.Source = source
+		}
+		for _, t := range out.Typed {
+			kept[t.Formula] = t
+		}
+		for _, f := range all {
+			if t, ok := kept[f]; ok {
+				now.Typed = append(now.Typed, t)
+			}
+		}
+		return os.WriteFile(excel.TypedFile, now.Bytes(), 0o644)
+	}
 	for len(forms) > 0 {
 		batch := forms[:min(typedBatch, len(forms))]
 		forms = forms[len(batch):]
@@ -65,24 +87,15 @@ func recordTyped(args []string) error {
 			return errors.Join(fmt.Errorf("after %d formulas", len(out.Typed)), err)
 		}
 		out.Typed = append(out.Typed, got...)
+		if *fresh && *limit == 0 {
+			if err := save(); err != nil {
+				return err
+			}
+		}
 		fmt.Printf("%d typed, the last %d in %s\n", len(out.Typed), len(batch), time.Since(start).Round(time.Second))
 	}
 	if *fresh && *limit == 0 {
-		// The day is part of a source: what must be the same is Excel.
-		a, _, _ := strings.Cut(source, "; 20")
-		if b, _, _ := strings.Cut(out.Source, "; 20"); out.Source != "" && a != b {
-			return fmt.Errorf("the answers kept are from %s, and this is %s: record them all", source, out.Source)
-		}
-		if out.Source == "" {
-			out.Source = source
-		}
-		for _, t := range out.Typed {
-			kept[t.Formula] = t
-		}
-		out.Typed = nil
-		for _, f := range all {
-			out.Typed = append(out.Typed, kept[f])
-		}
+		return save()
 	}
 	if *limit > 0 {
 		fmt.Print(string(out.Bytes()))

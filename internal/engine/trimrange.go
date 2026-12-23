@@ -11,7 +11,7 @@ import (
 // with "" is not empty.
 
 func init() {
-	reg("TRIMRANGE", &fnSpec{min: 1, max: 3, lazy: func(c *ctx, a []*node) Value {
+	reg("TRIMRANGE", &fnSpec{min: 1, max: 3, args: []argKind{aRef, aVal}, lazy: func(c *ctx, a []*node) Value {
 		v := c.eval(a[0])
 		if v.Kind == Error {
 			return v
@@ -42,7 +42,7 @@ func init() {
 		return c.trimmed(v, ends[0], ends[1])
 	}})
 	for name, ends := range map[string]int{"_TRO_LEADING": 1, "_TRO_TRAILING": 2, "_TRO_ALL": 3} {
-		reg(name, &fnSpec{min: 1, max: 1, lazy: func(c *ctx, a []*node) Value { return c.trimmed(c.eval(a[0]), ends, ends) }})
+		reg(name, &fnSpec{min: 1, max: 1, args: []argKind{aRef}, lazy: func(c *ctx, a []*node) Value { return c.trimmed(c.eval(a[0]), ends, ends) }})
 	}
 }
 

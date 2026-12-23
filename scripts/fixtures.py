@@ -424,7 +424,7 @@ s.write_formula("D1", "=SEQUENCE(3)")
 xw.close()
 
 # kinds_unknown.xlsx: the same with dynamic functions sheets cannot compute
-# (MAP over a LAMBDA), so how far they spill is unknown. S has one in D1
+# (EXPAND), so how far they spill is unknown. S has one in D1
 # (Excel spills it over D1:D3) with text in D4; U has one in each of D1:D6.
 xw = xlsxwriter.Workbook(f"{out}/kinds_unknown.xlsx")
 s = xw.add_worksheet("S")
@@ -432,10 +432,10 @@ u = xw.add_worksheet("U")
 for i, (a, b) in enumerate([(9, 1), (5, 2), (4, 3), (1, 4), (3, 5), (2, 6)]):
     s.write_row(i, 0, [a, b])
     u.write_row(i, 0, [a, b])
-s.write_formula("D1", "=_xlfn.MAP(B1:B3,_xlfn.LAMBDA(_xlpm.x,_xlpm.x*2))")
+s.write_formula("D1", "=_xlfn.EXPAND(B1:B3,3)")
 s.write("D4", "x")
 for r in range(1, 7):
-    u.write_formula(f"D{r}", f"=_xlfn.MAP(B{r},_xlfn.LAMBDA(_xlpm.x,_xlpm.x*2))")
+    u.write_formula(f"D{r}", f"=_xlfn.EXPAND(B{r},1)")
 xw.close()
 
 # unlike_excel.xlsx: one formula of each class WP-01 found computed unlike
