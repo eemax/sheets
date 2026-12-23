@@ -411,7 +411,8 @@ func (w Way) Areas(a Area) []Area {
 // its sheet. What it reads that is gone becomes #REF!; an
 // Excel table named in it (Sales[Net]) stays as it is. So what a program keeps as
 // a formula or a reference (a command to run again: "=C4*D4", "Costs!B2:B9")
-// goes along with the cells.
+// goes along with the cells. As Excel has it, a sort moves rows within the places
+// a formula names: it reads the same places after, but for its own row.
 func (w Way) Formula(f string, at Place) string {
 	body, eq := strings.CutPrefix(f, "=")
 	for _, s := range w.steps {
@@ -429,6 +430,13 @@ func (w Way) Formula(f string, at Place) string {
 func (s step) formula(f string, at Place) string {
 	switch home := at.Sheet; {
 	case s.Both != nil:
+		if at.Row > 0 && at.Col > 0 && !(strings.Contains(f, ":") && formula.DepsOf(f).Multi) {
+			// As a change made again has it, where that can be told.
+			alone := grid.Range{R1: at.Row, C1: at.Col, R2: at.Row, C2: at.Col}
+			if out, err := newFiller(Way{steps: []step{s}}).cell(f, at, alone); err == nil {
+				return out
+			}
+		}
 		return s.Both.formula(f, at)
 	case s.Lines != nil:
 		l, last := s.Lines, s.Lines.At-s.Lines.N-1
