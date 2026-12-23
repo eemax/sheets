@@ -1,17 +1,23 @@
 package xlsx
 
 import (
+	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/eemax/sheets/internal/grid"
+	"github.com/xuri/excelize/v2"
 )
 
-// chart_house_excel.xlsx holds a chart of each kind sheets draws, opened and
+// charts/house_excel.xlsx holds a chart of each kind sheets draws, opened and
 // saved by desktop Excel (16.118): Excel writes them its own way, and they
 // are still charts in the house style, not ones somebody restyled.
 func TestHouseChartsSavedByExcel(t *testing.T) {
-	data, err := os.ReadFile("testdata/chart_house_excel.xlsx")
+	data, err := os.ReadFile("testdata/charts/house_excel.xlsx")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -29,7 +35,7 @@ func TestHouseChartsSavedByExcel(t *testing.T) {
 			continue
 		}
 		part, _ := chartXML(s, c.id)
-		if a, b := chartLook([]byte(part)), chartLook(raw); a != b {
+		if a, b := ChartLook([]byte(part)), ChartLook(raw); a != b {
 			t.Errorf("%s: drawn as\n%s\nand Excel has\n%s", c.at(), a, b)
 		}
 		if a, b := labelled([]byte(part)), labelled(raw); a != b {
@@ -54,7 +60,7 @@ func TestHouseChartsSavedByExcel(t *testing.T) {
 // A chart someone restyled in Excel is theirs: an edit leaves its look, and
 // moves only the names, to where its lines end now.
 func TestRestyledChartKeepsItsLook(t *testing.T) {
-	path := fixture(t, "chart_house_excel.xlsx")
+	path := fixture(t, "charts/house_excel.xlsx")
 	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -108,6 +114,111 @@ func TestTitleNames(t *testing.T) {
 	} {
 		if got := TitleNames(title, names); got != want {
 			t.Errorf("%q names %q, want %q", title, got, want)
+		}
+	}
+}
+
+// Whatever sheets draws it reads back as its own, and draws the same again:
+// each type with each kind of data, and each thing that can stand out.
+func TestEveryHouseChartIsReadBack(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "book.xlsx")
+	f := excelize.NewFile()
+	rows := [][]any{{"Land", "Månad", "Intäkter", "Kostnader", "Budget", "Marginal", "Resultat", "Tillväxt"}}
+	for i, l := range []string{"Sverige", "Norge", "Tyskland", "Finland", "Danmark", "Belgien"} {
+		x := float64(i + 1)
+		rows = append(rows, []any{l, 46023 + 31*i, 1.2e6 + 3e5*x, 1.1e6 + 1e5*x*x, 1.5e6 + 1e5*x, 0.31 - 0.02*x, (3 - x) * 1e5, (x - 3) / 50})
+	}
+	for r, row := range rows {
+		if err := f.SetSheetRow("Sheet1", grid.CellName(r+1, 1), &row); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for col, code := range map[string]string{"B": "yyyy-mm-dd", "C": `#,##0 "kr"`, "D": `#,##0 "kr"`, "E": `#,##0 "kr"`, "F": "0.0%", "G": `#,##0 "kr"`, "H": "0.0%"} {
+		id, err := f.NewStyle(&excelize.Style{CustomNumFmt: &code})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := f.SetCellStyle("Sheet1", col+"2", col+"7", id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := f.SaveAs(path); err != nil {
+		t.Fatal(err)
+	}
+	e, err := OpenEditor(path, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	var what []string
+	for _, typ := range []string{"column", "bar", "line", "area", "pie", "scatter"} {
+		for _, x := range []string{"A", "B", "C"} {
+			for _, ys := range []string{"C", "G", "CD", "CDE", "CF", "GH", "CH", "DE"} {
+				for mode := range 3 { // plain, stacked, against
+					for focus := range 6 {
+						spec := ChartSpec{Sheet: "Sheet1", Anchor: "J" + strconv.Itoa(1+20*n), Type: typ, Title: "En rubrik", Width: 640, Height: 360,
+							Stacked: mode == 1, Categories: "Sheet1!$" + x + "$2:$" + x + "$7", CategoryName: "Sheet1!$" + x + "$1"}
+						for _, y := range ys {
+							spec.Series = append(spec.Series, SeriesSpec{Name: "Sheet1!$" + string(y) + "$1", Values: fmt.Sprintf("Sheet1!$%c$2:$%c$7", y, y)})
+						}
+						mixed := strings.ContainsAny(ys, "FH") && len(ys) == 2
+						if (x == "C") != (typ == "scatter") || typ == "scatter" && strings.Contains(ys, "C") || mixed && (typ != "column" || mode > 0) || mode == 1 && len(ys) == 1 || typ == "pie" && (mode > 0 || len(ys) > 1) {
+							continue
+						}
+						if mixed {
+							spec.Rate = 2
+						}
+						if mode == 2 {
+							if ys != "CD" && ys != "DE" || typ == "area" || typ == "scatter" {
+								continue
+							}
+							spec.Against = 2
+						}
+						switch {
+						case focus == 0:
+						case focus <= 3 && len(ys) > 1 && focus <= len(ys) && mode != 2:
+							spec.Focus, spec.FocusSeries = FocusSeries, focus-1
+						case focus == 4 && (len(ys) == 1 || mode == 2) && typ != "scatter":
+							spec.Focus, spec.FocusAt = FocusCategory, 2
+						default:
+							continue
+						}
+						if err := e.AddChart(spec); err != nil {
+							continue // refused, and says why
+						}
+						n++
+						what = append(what, fmt.Sprintf("%s %s by %s, mode %d, focus %d", typ, ys, x, mode, focus))
+					}
+				}
+			}
+		}
+	}
+	if n < 100 {
+		t.Fatalf("%d charts drawn, want them all", n)
+	}
+	b, err := serialize(e.f, e.patches)
+	if err != nil {
+		t.Fatal(err)
+	}
+	o, err := openCharts(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(o.charts) != n {
+		t.Fatalf("%d charts in the house style, want %d", len(o.charts), n)
+	}
+	for _, c := range o.charts {
+		s, raw, ok := o.spec(c)
+		if !ok {
+			t.Errorf("%s: not read back", what[c.id-1])
+			continue
+		}
+		if part, _ := chartXML(s, c.id); part != string(raw) {
+			i := 0
+			for i < min(len(part), len(raw)) && part[i] == raw[i] {
+				i++
+			}
+			t.Errorf("%s: drawn otherwise once read back:\n%.300s\nand was\n%.300s", what[c.id-1], part[max(i-60, 0):], raw[max(i-60, 0):])
 		}
 	}
 }

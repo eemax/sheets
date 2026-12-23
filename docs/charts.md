@@ -60,7 +60,7 @@ A chart without the marker is someone else's, and is never drawn again unless as
 ## What desktop Excel does (16.118 on a Mac, 2026-12-23)
 
 Seen in Excel, and kept as files in `internal/xlsx/testdata/chart_hand_*.xlsx` (edits
-made by hand and saved there), `chart_house_excel.xlsx` (one chart of every
+made by hand and saved there), `charts/house_excel.xlsx` (one chart of every
 kind, saved by Excel) and `internal/render/testdata/charts` (Excel's pictures of
 them, which `render` is held to).
 

@@ -65,6 +65,15 @@ stdout '^Rang!D1  pie .* 1 series: Rang!\$B\$2:\$B\$5$'
 exec sheets set pie.xlsx Rang!B3 -4
 stdout '^to check: the chart at Rang!D1 would mislead now: a pie cannot show values below zero; use a bar chart$'
 
+# A seventh slice: the pie would be refused with it, so no command is offered.
+stdin rank
+exec sheets write six.xlsx Rang
+exec sheets chart add six.xlsx Rang --type pie --title 'Tyskland är störst'
+stdin three
+exec sheets write six.xlsx Rang!A6
+stdout '^to check: .* is outside the chart at Rang!D1 .*, which would mislead with it: 7 slices are too many for a pie \(at most 6\); use a bar chart$'
+! stdout 'to finish'
+
 # A sheet renamed, copied with its chart, the original's chart deleted: the
 # copy draws its own cells, with a name of its own.
 stdin rank
@@ -111,3 +120,7 @@ Tyskland	18400000
 Norge	8100000
 Danmark	5200000
 Finland	3100000
+-- three --
+Danmark	2
+Island	1
+Belgien	1

@@ -73,7 +73,7 @@ func TestFinishSafe(t *testing.T) {
 	if raceSlow > 1 {
 		return
 	}
-	for _, k := range []string{"copy --look", "copy --borders", "copy --rules", "set", "set --raw", "name", "validate", "chart", "sheet redate"} {
+	for _, k := range []string{"copy --look", "copy --borders", "copy --rules", "set", "set --raw", "name", "validate", "chart", "chart --title", "sheet redate"} {
 		if n[k] == 0 {
 			t.Errorf("no command of the kind %q was tried", k)
 		}
@@ -186,7 +186,7 @@ func finishSafe(t *testing.T, file string, did func(kind string)) {
 // kindOf names a command by what it does.
 func kindOf(c []string) string {
 	k := c[0]
-	for _, f := range []string{"--look", "--borders", "--rules", "--format", "--raw"} {
+	for _, f := range []string{"--look", "--borders", "--rules", "--format", "--raw", "--title"} {
 		if slices.Contains(c, f) {
 			k += " " + f
 		}
@@ -309,6 +309,14 @@ func safeEdits(wb *grid.Workbook) []safeEdit {
 			side.WriteString(text(r, u.C2, 0, 1, "") + "\n")
 		}
 		add("a column beside", side.String(), "write", "@", "--from", "tsv", cell(u.R1, u.C2+1))
+		// A name in a chart's title corrected.
+		for _, c := range s.Charts {
+			s.Each(u, func(r, col int, x *grid.Cell) {
+				if (r == u.R1 || col == u.C1) && x.Kind == grid.Text && x.Formula == "" && len(x.Text) > 3 && strings.Contains(c.Title, x.Text) {
+					add("a name in the title of the chart at "+c.Anchor+" corrected", "", "set", "@", cell(r, col), x.Text[:len(x.Text)-1]+"a"+x.Text[len(x.Text)-1:])
+				}
+			})
+		}
 		add("copied", "", "sheet", "copy", "@", s.Name, "Copy of it")
 	}
 	return out
@@ -321,6 +329,7 @@ type seen struct {
 	rules   map[string][]string  // what each cell's rules say, by Sheet!A1
 	sheets  []string
 	charts  map[string]string // by part: all but its ranges
+	drawn   map[string]string // a chart's look: what an edit of one in the house style leaves
 	refs    map[string][]string
 	names   map[string]string
 	rest    map[string]string // merges, widths, filters by sheet part; tables, notes
@@ -467,7 +476,7 @@ func lookAt(t *testing.T, path string) seen {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out := seen{cells: map[string]grid.Cell{}, codes: map[string]string{}, rules: map[string][]string{}, charts: map[string]string{}, refs: map[string][]string{}, names: map[string]string{}, rest: map[string]string{}, looks: map[string]look{}}
+	out := seen{cells: map[string]grid.Cell{}, codes: map[string]string{}, rules: map[string][]string{}, charts: map[string]string{}, drawn: map[string]string{}, refs: map[string][]string{}, names: map[string]string{}, rest: map[string]string{}, looks: map[string]look{}}
 	parts := map[string][]byte{}
 	zr, err := zip.OpenReader(path)
 	if err != nil {
@@ -557,6 +566,7 @@ func lookAt(t *testing.T, path string) seen {
 			for _, g := range safeChartF.FindAllSubmatch(b, -1) {
 				out.refs[name] = append(out.refs[name], html.UnescapeString(string(g[1])))
 			}
+			out.drawn[name] = regexp.MustCompile(`![$A-Z0-9:]+|points map\[[^\]]*\]`).ReplaceAllString(xlsx.ChartLook(b), "!")
 			out.charts[name] = canon(safeChartF.ReplaceAll(safeCache.ReplaceAll(b, nil), nil))
 		}
 	}
@@ -681,7 +691,7 @@ func (was seen) changed(now seen, f toFinish, cmds [][]string) (out []string) {
 	for part, a := range was.charts {
 		if b, ok := now.charts[part]; !ok {
 			say("%s is gone", part)
-		} else if a != b {
+		} else if a != b && (!has("chart") || was.drawn[part] != now.drawn[part]) {
 			say("%s: something but its ranges changed", part)
 		}
 		ra, rb := was.refs[part], now.refs[part]

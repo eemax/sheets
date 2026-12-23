@@ -502,6 +502,9 @@ func chartSpec(wb *grid.Workbook, ask chartAsk) (book.ChartSpec, *chartResult, e
 		case typ == "scatter" || typ == "area" && !stacked:
 		case len(ys) > 1 && against < 0:
 			focus = xlsx.TitleNames(title, names)
+			if rate > 0 && focus == names[0] && xlsx.TitleNames(title, names[1:]) != "" {
+				focus = names[1] // "sales grow, but the margin falls"
+			}
 		default:
 			focus = xlsx.TitleNames(title, cats)
 		}

@@ -263,6 +263,9 @@ func plotGroups(root *xnode) (out []drawnGroup) {
 			}
 			d.name, d.cats, d.vals = ref("tx"), ref("cat", "xVal"), ref("val", "yVal")
 			d.color, d.line = colorOf(s.at("spPr", "solidFill")), colorOf(s.at("spPr", "ln", "solidFill"))
+			if g.kind == "scatterChart" { // its dots are all there is of it
+				d.color = colorOf(s.at("marker", "spPr", "solidFill"))
+			}
 			d.dash = s.val("spPr", "ln", "prstDash")
 			g.ser = append(g.ser, d)
 		}
@@ -400,7 +403,7 @@ func readHouse(b []byte, c houseChart, names map[string]string) (s ChartSpec, ok
 			s.FocusValue = g[1]
 		}
 	case s.Rate > 0:
-		if loud == 0 {
+		if !slices.Contains(quietInks, ser[0].shown()) { // the line is dark then, not one of the greys
 			s.Focus = FocusSeries
 		}
 	case len(ser) > 1 && loud >= 0 && s.Against == 0:
@@ -494,9 +497,9 @@ func (s *ChartSpec) ownWords(wb *grid.Workbook) {
 	}
 }
 
-// chartLook is what of a chart's look someone may have changed by hand: not where
+// ChartLook is what of a chart's look someone may have changed by hand: not where
 // things stand, nor what follows from the data.
-func chartLook(b []byte) string {
+func ChartLook(b []byte) string {
 	root := parseNode(b)
 	var out []string
 	add := func(v ...string) { out = append(out, strings.Join(v, " ")) }
@@ -816,7 +819,7 @@ func settleCharts(before, after []byte, added map[int]string) ([]byte, error) {
 		if old != nil && old.lost == "" && fresh.id == c.id && bytes.Equal(raw, oldRaw) && sameChart(*old, s) && labelled(raw) == labelled([]byte(drawn)) {
 			continue
 		}
-		if chartLook([]byte(drawn)) == chartLook(oldRaw) {
+		if ChartLook([]byte(drawn)) == ChartLook(oldRaw) {
 			part, focus := chartXML(s, fresh.id)
 			if focus != "" {
 				set[focusName(fresh.id)] = focus

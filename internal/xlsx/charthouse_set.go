@@ -50,7 +50,7 @@ func (p *pkg) setHouse(path string, data []byte, c houseChart, ed ChartEdit, dry
 		ok := false
 		if s, raw, ok = o.spec(c); ok && !ed.House {
 			drawn, _ := chartXML(s, c.id)
-			ok = chartLook([]byte(drawn)) == chartLook(raw)
+			ok = ChartLook([]byte(drawn)) == ChartLook(raw)
 		}
 		if !ok && !ed.House {
 			if ed.ofHouse() {

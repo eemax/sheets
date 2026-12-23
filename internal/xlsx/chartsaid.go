@@ -6,8 +6,11 @@ import (
 	"math"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode"
+
+	"github.com/eemax/sheets/internal/grid"
 )
 
 // What a title says is the one thing of a chart that cannot follow its data:
@@ -88,18 +91,19 @@ func TitleNumber(title string) bool {
 }
 
 // ChartsSaid compares the charts in the house style of two files.
-func ChartsSaid(before, after []byte) (left []Unfinished, check []string, err error) {
+func (f *Findings) ChartsSaid(before, after []byte) error {
 	if before == nil || after == nil {
-		return nil, nil, nil
+		return nil
 	}
 	now, err := openCharts(after)
 	if err != nil || len(now.charts) == 0 {
-		return nil, nil, err
+		return err
 	}
 	was, err := openCharts(before)
 	if err != nil {
-		return nil, nil, err
+		return err
 	}
+	f.unfit(now)
 	for _, c := range now.charts {
 		i := slices.IndexFunc(was.charts, func(o houseChart) bool { return o.id == c.id })
 		if i < 0 {
@@ -111,9 +115,56 @@ func ChartsSaid(before, after []byte) (left []Unfinished, check []string, err er
 			continue
 		}
 		l, ch := b.saidOf(&a, c.at())
-		left, check = append(left, l...), append(check, ch...)
+		f.Left, f.Check = append(f.Left, l...), append(f.Check, ch...)
 	}
-	return left, check, nil
+	return nil
+}
+
+// unfit moves out of what is left to finish the charts in the house style that
+// would mislead with the cells they lack: a seventh slice, a loss in a pie.
+func (f *Findings) unfit(now *openedCharts) {
+	f.Left = slices.DeleteFunc(f.Left, func(u Unfinished) bool {
+		cmd := u.Commands[0]
+		if len(u.Commands) != 1 || len(cmd) < 6 || cmd[0] != "chart" {
+			return false
+		}
+		i := slices.IndexFunc(now.charts, func(c houseChart) bool { return c.at() == cmd[3] })
+		if i < 0 {
+			return false
+		}
+		var ed ChartEdit
+		for k := 4; k+1 < len(cmd); k += 2 {
+			switch cmd[k] {
+			case "--through", "--from":
+				line, err := strconv.Atoi(cmd[k+1])
+				if err != nil {
+					line, _ = grid.ColIndex(cmd[k+1])
+					ed.Cols = true
+				}
+				if cmd[k] == "--from" {
+					ed.First = line
+				} else {
+					ed.Last = line
+				}
+			case "--y":
+				ed.Values = append(ed.Values, strings.ReplaceAll(strings.Trim(cmd[k+1], `"`), `""`, `"`))
+			default:
+				return false
+			}
+		}
+		s, _, ok := now.spec(now.charts[i])
+		wb, err := now.book()
+		if !ok || err != nil {
+			return false
+		}
+		if err = s.edit(wb, ed, &ChartChange{}); err == nil {
+			err = s.Filled(wb)
+		}
+		if err != nil {
+			f.Check = append(f.Check, u.What+", which would mislead with it: "+err.Error())
+		}
+		return err != nil
+	})
 }
 
 // saidOf is what of a chart its title or its look says no more, after an edit
