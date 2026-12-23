@@ -14,10 +14,10 @@ import (
 // Table reads rows of values from r. format is "tsv", "csv", "json" or
 // "auto". JSON may be an array of arrays or an array of objects; objects
 // produce a header row from their keys in first-seen order.
-func Table(r io.Reader, format string, raw bool) ([][]Value, error) {
+func Table(r io.Reader, format string, raw bool) (rows [][]Value, keys bool, err error) {
 	data, err := io.ReadAll(r)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	data = bytes.TrimPrefix(data, []byte("\xef\xbb\xbf")) // Excel's CSV export starts with a BOM
 	if format == "" || format == "auto" {
@@ -27,11 +27,12 @@ func Table(r io.Reader, format string, raw bool) ([][]Value, error) {
 	case "json":
 		return jsonTable(data, raw)
 	case "csv":
-		return delimited(data, ',', raw)
+		rows, err = delimited(data, ',', raw)
+		return rows, false, err
 	case "tsv":
-		return tsv(data, raw), nil
+		return tsv(data, raw), false, nil
 	}
-	return nil, fmt.Errorf("unknown input format %q (use tsv, csv or json)", format)
+	return nil, false, fmt.Errorf("unknown input format %q (use tsv, csv or json)", format)
 }
 
 func sniff(data []byte) string {
@@ -85,27 +86,28 @@ func delimited(data []byte, sep rune, raw bool) ([][]Value, error) {
 	return rows, nil
 }
 
-func jsonTable(data []byte, raw bool) ([][]Value, error) {
+func jsonTable(data []byte, raw bool) (rows [][]Value, keys bool, err error) {
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.UseNumber()
 	var top any
 	if err := dec.Decode(&top); err != nil {
-		return nil, fmt.Errorf("parsing json: %w", err)
+		return nil, false, fmt.Errorf("parsing json: %w", err)
 	}
 	if obj, ok := top.(map[string]any); ok {
 		top = []any{obj}
 	}
 	items, ok := top.([]any)
 	if !ok {
-		return nil, fmt.Errorf("json input must be an array of arrays or of objects")
+		return nil, false, fmt.Errorf("json input must be an array of arrays or of objects")
 	}
 	if len(items) == 0 {
-		return nil, nil
+		return nil, false, nil
 	}
 	if _, isObj := items[0].(map[string]any); isObj {
-		return jsonObjects(data, items, raw)
+		rows, err = jsonObjects(data, items, raw)
+		return rows, true, err
 	}
-	rows := make([][]Value, len(items))
+	rows = make([][]Value, len(items))
 	for i, it := range items {
 		arr, ok := it.([]any)
 		if !ok {
@@ -116,7 +118,7 @@ func jsonTable(data []byte, raw bool) ([][]Value, error) {
 			rows[i][j] = FromJSON(v, raw)
 		}
 	}
-	return rows, nil
+	return rows, false, nil
 }
 
 // jsonObjects keeps keys in the order they first appear in the document,

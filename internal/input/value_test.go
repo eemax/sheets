@@ -62,16 +62,16 @@ func diff(a, b float64) float64 {
 }
 
 func TestTable(t *testing.T) {
-	rows, err := Table(strings.NewReader("\xef\xbb\xbfa\tb\n1\tC:\\new\n"), "auto", false)
+	rows, _, err := Table(strings.NewReader("\xef\xbb\xbfa\tb\n1\tC:\\new\n"), "auto", false)
 	if err != nil || len(rows) != 2 || rows[0][0].Text != "a" || rows[1][1].Text != `C:\new` {
 		t.Fatalf("tsv = %+v, %v", rows, err)
 	}
-	rows, err = Table(strings.NewReader("a,b\n\"1,5\",2\n"), "auto", false)
+	rows, _, err = Table(strings.NewReader("a,b\n\"1,5\",2\n"), "auto", false)
 	// "1,5" is not thousands grouping; guessing a decimal comma is unsafe.
 	if err != nil || len(rows) != 2 || rows[1][0].Text != "1,5" || rows[1][1].Num != 2 {
 		t.Fatalf("csv = %+v, %v", rows, err)
 	}
-	rows, err = Table(strings.NewReader(`[{"b":1,"a":"x"},{"a":"y","c":true}]`), "auto", false)
+	rows, _, err = Table(strings.NewReader(`[{"b":1,"a":"x"},{"a":"y","c":true}]`), "auto", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +82,7 @@ func TestTable(t *testing.T) {
 	if strings.Join(header, ",") != "b,a,c" || len(rows) != 3 || !rows[2][2].Bool {
 		t.Fatalf("json objects = %+v", rows)
 	}
-	rows, err = Table(strings.NewReader(`[[1,"2026-01-02",null],[12345678901234567890]]`), "auto", false)
+	rows, _, err = Table(strings.NewReader(`[[1,"2026-01-02",null],[12345678901234567890]]`), "auto", false)
 	if err != nil || rows[0][1].Fmt.Kind != grid.Date || !rows[0][2].IsEmpty() || rows[1][0].Kind != grid.Text {
 		t.Fatalf("json arrays = %+v, %v", rows, err)
 	}

@@ -1,0 +1,48 @@
+# What desktop Excel does with the edit of this name in cases/, recorded by
+# scripts/oracle.sh record-edits. Never edit this file by hand (docs/excel-oracle.md):
+# the sum is of everything below it.
+sum	964b32aa87a90c57227f6de5ab8624beac2a1888dccce37e4bafe2a87ee9f3ee
+desktop	desktop Excel for Mac; 16.118 (build 1214); macOS en_US@rg=sezzzz, separators .,, currency $; 2026-12-23
+asked	76899f02c9bbb0d1
+after
+sheet T
+A1	"Item"
+B1	"Units"
+C1	"Price"
+D1	"Net"
+A2	"a"
+B2	3
+C2	1.5
+D2	4.5	plain =Sales[[#This Row],[Units]]*Sales[[#This Row],[Price]]
+F2	5	plain =SUM(Sales[Units])
+A3	"c"
+B3	2
+C3	3.5
+D3	7	plain =Sales[[#This Row],[Units]]*Sales[[#This Row],[Price]]
+F3	4	plain =Sales[[#This Row],[Units]]*2
+F4	10	plain =SUM(Sales[[Units]:[Price]])
+F5	3	plain =ROWS(Sales[#All])
+A6	"below"
+F6	5	plain =SUM(T!B2:B3)
+F7	8	plain =COLUMNS(Sales[])+COLUMNS(Sales[#Headers])
+F8	5	plain =SUM(B2:B3)
+table Sales A1:D3 ["Item" "Units" "Price" "Net"]
+sheet U
+A1	"Item"
+B1	"Units"
+C1	"Tax"
+E1	3	plain =Cost[[#Totals],[Units]]
+A2	"a"
+B2	3
+C2	6	plain =Cost[[#This Row],[Units]]*2
+E2	3	plain =SUM(Cost[Units])
+A3	"Total"
+B3	3	plain =SUBTOTAL(109,Cost[Units])
+A5	"below"
+E6	"beside"
+table Cost A1:C3 ["Item" "Units" "Tax"]
+sheet Other
+A1	5	plain =SUM(Sales[Units])
+A2	6	plain =SUM(Cost[Tax])
+in Sales: filter A1:D3, style TableStyleMedium2 rowStripes, totals [], filled ["" "" "" "Sales[[#This Row],[Units]]*Sales[[#This Row],[Price]]"]
+in Cost: filter A1:C2, style TableStyleMedium2 rowStripes, totals ["Total" "sum" ""], filled ["" "" "Cost[[#This Row],[Units]]*2"]

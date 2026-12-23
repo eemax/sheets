@@ -48,7 +48,9 @@ and CSV files without Excel. Module `github.com/eemax/sheets`.
   build reports. Each records a pass on the code, so no other role reruns
   it (`.portal-checks.yaml`, `scripts/check.sh`).
 - **A test for both editors** goes in `cmd/sheets/testdata/both`: each
-  script there runs with the streaming editor and with the full one.
+  script there runs with the streaming editor and with the full one. To run
+  one: `go test ./cmd/sheets -run 'TestScriptsBothEditors/.*/<name>'` (without
+  the level between, nothing runs and it still says `ok`).
 - **Old build against new:** `scripts/compare-builds.py OLD NEW FOLDER` edits
   real workbooks with both, and with both editors (200 books take about a
   minute).

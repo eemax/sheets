@@ -1367,7 +1367,7 @@ func (c *ctx) left(sheet string, area Area, without leaving) *Arr {
 		for j := 0; j < sub.Cols; j++ {
 			col := ar.C1 + j
 			if without.nested {
-				if _, text := c.e.book.Cell(sheet, row, col); text != "" && c.e.subtotals(text) {
+				if text := c.e.formulaIn(sheet, row, col); text != "" && c.e.subtotals(text) {
 					continue
 				}
 			}

@@ -70,12 +70,20 @@ func (e *Editor) checkBand(b band, what string) error {
 		}
 		return grid.Range{}, false
 	}
-	const why = "%s over %s covers cells beside them too, and its formula reads cells by their address: it cannot hold for both"
+	// What Excel does with such a rule has not been asked (docs/deferred.md).
+	across := func(what, command string, r, clear grid.Range) error {
+		return &CannotDo{refuse("%s over %s covers cells beside them too, and its formula reads cells by their address: it cannot hold for both. Take it off and add it again after, once for these columns and once for those beside (the command takes off every "+strings.TrimPrefix(what, "a ")+" there)", what, r).Error(),
+			fmt.Sprintf("sheets %s %s --clear", command, cliRange(b.sheet, clear))}
+	}
 	if sec := e.patches.conds[b.sheet]; sec != nil {
 		sec.each(func(el []byte) []byte {
 			withSqref(el, func(sq string) string {
 				if r, ok := rule(sq); ok && err == nil && refersTo(el) {
-					err = refuse(why, "a conditional format", r)
+					clear := r
+					for _, o := range sqrefRanges(sq) {
+						clear = clear.Union(o)
+					}
+					err = across("a conditional format", "cond", r, clear)
 				}
 				return sq
 			})
@@ -85,7 +93,7 @@ func (e *Editor) checkBand(b band, what string) error {
 	for _, rec := range e.Records() {
 		if rec.Kind == "cond" && strings.EqualFold(rec.Sheet, b.sheet) && err == nil {
 			if r, ok := rule(rec.Range().String()); ok {
-				err = &CannotDo{refuse("a conditional format over %s, which sheets keeps through fmt, covers cells beside them too: remove it, and add it again after", r).Error(), "sheets cond --clear"}
+				err = &CannotDo{refuse("a conditional format over %s, which sheets keeps through fmt, covers cells beside them too: remove it, and add it again after", r).Error(), fmt.Sprintf("sheets cond %s --clear", cliRange(b.sheet, r))}
 			}
 		}
 	}
@@ -95,7 +103,7 @@ func (e *Editor) checkBand(b band, what string) error {
 	}
 	for _, dv := range dvs {
 		if r, ok := rule(dv.Sqref); ok && err == nil && (formula.HasRelativeRefs(unescapeXML(dv.Formula1)) || formula.HasRelativeRefs(unescapeXML(dv.Formula2))) {
-			err = refuse(why, "a validation", r)
+			err = across("a validation", "validate", r, r)
 		}
 	}
 	if err != nil {
@@ -105,7 +113,7 @@ func (e *Editor) checkBand(b band, what string) error {
 		for _, el := range x14DvEl.FindAll(part, -1) {
 			withSqref(el, func(sq string) string {
 				if r, ok := rule(sq); ok && err == nil {
-					err = refuse(why, "a validation", r)
+					err = across("a validation", "validate", r, r)
 				}
 				return sq
 			})
@@ -190,12 +198,13 @@ func (e *Editor) besideRow(b band, row int) (out grid.Range) {
 	return out
 }
 
-// shiftBand puts a row of cells in at the band's first row (n 1), or takes
-// that row of cells out (n -1), with all that refers to them.
+// shiftBand puts n rows of cells in at the band's first row, or takes the -n
+// rows of cells from there out, with all that refers to them.
 func (e *Editor) shiftBand(b band, n int) error {
-	rewrite := func(f, home string) string { return formula.InsertCellsDown(f, home, b.sheet, b.c1, b.c2, b.at, 1) }
+	rewrite := func(f, home string) string { return formula.InsertCellsDown(f, home, b.sheet, b.c1, b.c2, b.at, n) }
+	last := b.at - n - 1 // the last row that goes
 	if n < 0 {
-		rewrite = func(f, home string) string { return formula.DeleteCellsUp(f, home, b.sheet, b.c1, b.c2, b.at, b.at) }
+		rewrite = func(f, home string) string { return formula.DeleteCellsUp(f, home, b.sheet, b.c1, b.c2, b.at, last) }
 	}
 	// Rules reaching past the columns first part into what moves and what
 	// stays.
@@ -236,12 +245,10 @@ func (e *Editor) shiftBand(b band, n int) error {
 	moved := func(r, c int) (int, int, bool) {
 		switch {
 		case c < b.c1 || c > b.c2 || r < b.at:
-		case n > 0:
-			r++
-		case r == b.at:
+		case n < 0 && r <= last:
 			return 0, 0, false
 		default:
-			r--
+			r += n
 		}
 		return r, c, true
 	}
@@ -253,7 +260,7 @@ func (e *Editor) shiftBand(b band, n int) error {
 			if rg.C1 < b.c1 || rg.C2 > b.c2 {
 				return rg.R2 >= b.at // it stays, and cells it reads come or go
 			}
-			return rg.R1 < b.at && b.at <= rg.R2 || n < 0 && rg.R1 <= b.at && b.at <= rg.R2
+			return rg.R1 < b.at && b.at <= rg.R2 || n < 0 && rg.R1 <= last && b.at <= rg.R2
 		},
 		moved,
 		func() error { return e.slideBand(b, n) })
@@ -261,8 +268,9 @@ func (e *Editor) shiftBand(b band, n int) error {
 		return err
 	}
 	for _, r := range merged {
-		if n < 0 && r.R1 <= b.at {
-			if r.R2--; r.R1 == r.R2 && r.C1 == r.C2 || r.R2 < r.R1 {
+		if n < 0 && r.R1 <= last {
+			r.R1, r.R2 = b.at, max(r.R2+n, b.at-1)
+			if r.R1 == r.R2 && r.C1 == r.C2 || r.R2 < r.R1 {
 				continue
 			}
 		} else {
@@ -275,7 +283,7 @@ func (e *Editor) shiftBand(b band, n int) error {
 	e.dropMerges()
 	e.shiftExtent(b.sheet, func(r grid.Range) grid.Range {
 		if n > 0 {
-			r.R2++
+			r.R2 += n
 		}
 		return r
 	})
@@ -397,16 +405,18 @@ func (e *Editor) slideBand(b band, n int) error {
 	}
 	if n > 0 {
 		for r := last; r >= b.at; r-- {
-			if err := put(r, r+1); err != nil {
+			if err := put(r, r+n); err != nil {
 				return err
 			}
 		}
-		if err := put(0, b.at); err != nil { // row 0 holds nothing
-			return err
+		for r := b.at; r < b.at+n; r++ {
+			if err := put(0, r); err != nil { // row 0 holds nothing
+				return err
+			}
 		}
 	} else {
 		for r := b.at; r <= last; r++ {
-			if err := put(r+1, r); err != nil {
+			if err := put(r-n, r); err != nil {
 				return err
 			}
 		}
@@ -419,9 +429,9 @@ func (e *Editor) slideBand(b band, n int) error {
 	kept := reflect.MakeSlice(refs.Type(), 0, refs.Len())
 	for i := range refs.Len() {
 		ref := refs.Index(i).FieldByName("Ref")
-		text := formula.InsertCellsDown(ref.String(), b.sheet, b.sheet, b.c1, b.c2, b.at, 1)
+		text := formula.InsertCellsDown(ref.String(), b.sheet, b.sheet, b.c1, b.c2, b.at, n)
 		if n < 0 {
-			text = formula.DeleteCellsUp(ref.String(), b.sheet, b.sheet, b.c1, b.c2, b.at, b.at)
+			text = formula.DeleteCellsUp(ref.String(), b.sheet, b.sheet, b.c1, b.c2, b.at, b.at-n-1)
 		}
 		if strings.Contains(text, "#REF!") {
 			continue
@@ -434,4 +444,71 @@ func (e *Editor) slideBand(b band, n int) error {
 		links.Set(reflect.Zero(links.Type()))
 	}
 	return nil
+}
+
+// Refused is a move of a table's own cells that cannot be made; nothing was
+// changed by it.
+type Refused struct{ err error }
+
+func (r *Refused) Error() string { return r.err.Error() }
+func (r *Refused) Unwrap() error { return r.err }
+
+// tableBand is the cells of a table's columns, all, from row at on, where they
+// can move as Excel moves them; all is the table's range.
+func (e *Editor) tableBand(sheet string, all grid.Range, at int, what string) (band, *tableNow, error) {
+	b := band{sheet: sheet, c1: all.C1, c2: all.C2, at: at}
+	var own *tableNow
+	for _, t := range e.tablesOn(sheet) {
+		if !t.ref.Intersect(all).Empty() {
+			b.own, own = t.name, &t
+		}
+	}
+	if s := e.wb.Sheet(sheet); s != nil && (len(s.HiddenRows) > 0 || e.shown[strings.ToLower(sheet)]) {
+		wb, err := e.stateNow()
+		if err != nil {
+			return b, nil, err
+		}
+		for _, run := range wb.Sheet(sheet).HiddenRows {
+			if run.To >= at {
+				return b, nil, &Refused{fmt.Errorf("%s moves the cells below it in columns %s:%s alone, and row %d is hidden: show the rows first (clear the filter that hides them, or unfold them); nothing was changed",
+					what, grid.ColName(b.c1), grid.ColName(b.c2), max(run.From, at))}
+			}
+		}
+	}
+	if err := e.checkBand(b, what); err != nil {
+		return b, nil, &Refused{err}
+	}
+	return b, own, nil
+}
+
+// InsertTableRows puts n empty rows in before row at of a table, in its own
+// columns alone, as Excel does: what stands beside it stays. all is the table's
+// range, of an Excel table or not.
+func (e *Editor) InsertTableRows(sheet string, all grid.Range, at, n int) error {
+	b, _, err := e.tableBand(sheet, all, at, "adding rows to the table in "+grid.FormatRef(sheet, all))
+	if err != nil {
+		return err
+	}
+	if last := e.used(sheet).R2; last+n > grid.MaxRows {
+		return &Refused{fmt.Errorf("%s has no room for %d more rows", grid.QuoteSheet(sheet), n)}
+	}
+	if err := e.shiftBand(b, n); err != nil {
+		return err
+	}
+	return e.lookRows(sheet, at-1, at, n, b.c1, b.c2)
+}
+
+// DeleteTableRows deletes data rows from..to of a table, in its own columns
+// alone (see InsertTableRows).
+func (e *Editor) DeleteTableRows(sheet string, all grid.Range, from, to int) error {
+	b, own, err := e.tableBand(sheet, all, from, "deleting rows of the table in "+grid.FormatRef(sheet, all))
+	if err != nil {
+		return err
+	}
+	if own != nil {
+		if err := own.keepsRows(from, to); err != nil {
+			return &Refused{err}
+		}
+	}
+	return e.shiftBand(b, from-to-1)
 }

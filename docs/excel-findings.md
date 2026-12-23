@@ -163,6 +163,21 @@ result, so it is what a fix should give.
   the same. Past them, Excel writes the whole table as cells that go along with
   the formula (`=T!$A2:$D4`), which it never read; sheets writes the `#VALUE!`
   the formula shows.
+- **Rows put in a table or taken out** (new, **fixed**;
+  `excel-edits/table-rows-*`) move its own columns alone, with what reads them:
+  what stands beside the table stays, a drawing too. sheets moved whole sheet
+  rows, and a script's `deleteRowsAt` deleted the cells beside the table.
+- **table-end-readers** (new) stays: rows go in right above a total row, and in
+  Excel a name and the same sheet's dropdown over the whole column
+  (`U!$B$2:$B$5`) take them in, while a rule on another sheet does not. sheets
+  leaves the name and the dropdown, says so with the command that finishes it
+  (`to finish: …`), and grows the rule.
+- **A sheet deleted with its table** (new, **fixed**;
+  `excel-edits/sheet-delete-table`): `=SUM(Sales[Units])` becomes `=SUM(#REF!)`,
+  whichever part of the table it names. sheets left it, and a later table of that
+  name would have been read. Names and other tables' calculated columns become
+  `#REF!` too; Excel was not asked about those (AppleScript takes no name that
+  reads a table).
 - **A sheet's copy has names of its own** (new, **fixed**;
   `excel-edits/sheet-copy-names*`): each name that reads the sheet, the
   workbook's or the sheet's own, itself or through another name, is there again

@@ -289,6 +289,15 @@ func (a *Auto) InsertCols(sheet string, at, n int) error {
 func (a *Auto) DeleteCols(sheet string, from, to int) error {
 	return a.on(func(e *Editor) error { return e.DeleteCols(sheet, from, to) })
 }
+func (a *Auto) InsertTableRows(sheet string, all grid.Range, at, n int) error {
+	return a.on(func(e *Editor) error { return e.InsertTableRows(sheet, all, at, n) })
+}
+func (a *Auto) DeleteTableRows(sheet string, all grid.Range, from, to int) error {
+	if a.e == nil && a.s.nothingBeside(sheet, all) && a.s.sameDeleted(sheet, all, from, to) {
+		return a.DeleteRows(sheet, from, to) // the same, and streaming
+	}
+	return a.on(func(e *Editor) error { return e.DeleteTableRows(sheet, all, from, to) })
+}
 func (a *Auto) AddSheet(name, before, after string) error {
 	return a.on(func(e *Editor) error { return e.AddSheet(name, before, after) })
 }

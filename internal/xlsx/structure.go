@@ -293,7 +293,27 @@ func (e *Editor) movePanes(sheet string, cols bool, from, to int, insert bool) e
 		return nil
 	}
 	*split = moved
-	return freeze(e.f, sheet, grid.Range{R1: p.YSplit + 1, C1: p.XSplit + 1, R2: p.YSplit + 1, C2: p.XSplit + 1})
+	var kept []excelize.Selection
+	for _, s := range p.Selection {
+		if paneThere(s.Pane, p.XSplit, p.YSplit) {
+			kept = append(kept, s)
+		}
+	}
+	return freeze(e.f, sheet, grid.Range{R1: p.YSplit + 1, C1: p.XSplit + 1, R2: p.YSplit + 1, C2: p.XSplit + 1}, kept...)
+}
+
+// paneThere tells whether a sheet frozen after x columns and y rows has the
+// pane a selection names.
+func paneThere(pane string, x, y int) bool {
+	switch pane {
+	case "topRight":
+		return x > 0
+	case "bottomLeft":
+		return y > 0
+	case "bottomRight":
+		return x > 0 && y > 0
+	}
+	return true
 }
 
 // splitAfter is where a frozen pane splits (the rows or columns kept in
@@ -1135,16 +1155,26 @@ func (e *Editor) DeleteSheet(name string) error {
 			}
 		}
 	}
+	gone := sheetEdit{from: name}
+	for _, t := range e.tablesOn(name) {
+		gone.tables = append(gone.tables, t.name)
+	}
 	if err := e.f.DeleteSheet(name); err != nil {
 		return err
 	}
-	e.sheetEdit(name, "", false, func(f string) string { return formula.DropSheet(f, name) })
-	e.patches.sheetEdits = append(e.patches.sheetEdits, sheetEdit{from: name})
-	dropped := func(f string) string { return formula.DropSheet(f, name) }
+	dropped := gone.in
+	// What the other tables fill new rows and total rows with.
+	for i, t := range e.patches.tables {
+		e.patches.tables[i].xml = tableFormula.ReplaceAllFunc(t.xml, func(m []byte) []byte {
+			return rewriteGroup(tableFormula, m, func(f string) string { return formula.DropTables(f, gone.tables) })
+		})
+	}
+	e.sheetEdit(name, "", false, dropped)
+	e.patches.sheetEdits = append(e.patches.sheetEdits, gone)
 	e.patches.rangeRewrites = append(e.patches.rangeRewrites, dropped)
 	delete(e.patches.follow, name)
 	e.follow(followStep{refs: dropped, cells: dropped})
-	e.rewriteSnapshot(func(f string) string { return formula.DropSheet(f, name) })
+	e.rewriteSnapshot(dropped)
 	for i, s := range e.wb.Sheets {
 		if s.Name == name {
 			e.wb.Sheets = append(e.wb.Sheets[:i], e.wb.Sheets[i+1:]...)

@@ -491,11 +491,11 @@ func (e *Editor) View(sheet string, o ViewOptions) error {
 
 // freeze keeps the rows above and the columns left of a cell in view; A1
 // unfreezes.
-func freeze(f *excelize.File, sheet string, at grid.Range) error {
+func freeze(f *excelize.File, sheet string, at grid.Range, selected ...excelize.Selection) error {
 	if at.R1 == 1 && at.C1 == 1 {
-		return f.SetPanes(sheet, &excelize.Panes{})
+		return f.SetPanes(sheet, &excelize.Panes{Selection: selected})
 	}
-	p := &excelize.Panes{Freeze: true, XSplit: at.C1 - 1, YSplit: at.R1 - 1, TopLeftCell: grid.CellName(at.R1, at.C1)}
+	p := &excelize.Panes{Freeze: true, Selection: selected, XSplit: at.C1 - 1, YSplit: at.R1 - 1, TopLeftCell: grid.CellName(at.R1, at.C1)}
 	switch {
 	case p.XSplit > 0 && p.YSplit > 0:
 		p.ActivePane = "bottomRight"

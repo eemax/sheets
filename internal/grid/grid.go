@@ -192,12 +192,14 @@ func (c Chart) Shown() Chart {
 
 // NamedTable is a table object stored in the file.
 type NamedTable struct {
-	Name    string
-	Range   Range
-	Totals  int      // totals rows at the bottom of Range
-	Filter  bool     // its header row shows filter buttons
-	Choice  bool     // something is chosen in them, which hides rows
-	Columns []string // column names, left to right
+	Name   string
+	Range  Range
+	Totals int // totals rows at the bottom of Range
+	// Headless is a table without a header row.
+	Headless bool
+	Filter   bool     // its header row shows filter buttons
+	Choice   bool     // something is chosen in them, which hides rows
+	Columns  []string // column names, left to right
 	// Calculated holds, per column, the formula Excel fills into its new
 	// rows (a calculated column); "" for columns without one.
 	Calculated []string

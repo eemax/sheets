@@ -1,0 +1,11 @@
+# Two rows put in above a table's total row, and typed: what stands beside the table and what reads it.
+book: internal/cli/testdata/excel-edits/books/linked.xlsx
+show: linked
+excel: insert into range (range "A6:D7" of worksheet "U" of wb) shift shift down
+excel: set value of range "A6" of worksheet "U" of wb to "f"
+excel: set value of range "B6" of worksheet "U" of wb to 6
+excel: set value of range "C6" of worksheet "U" of wb to 6.5
+excel: set value of range "A7" of worksheet "U" of wb to "g"
+excel: set value of range "B7" of worksheet "U" of wb to 7
+excel: set value of range "C7" of worksheet "U" of wb to 7.5
+sheets: ["script", "BOOK", "-e", "workbook.getTable('Sums').addRows(-1, [['f', 6, 6.5], ['g', 7, 7.5]])"]

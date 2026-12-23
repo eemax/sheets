@@ -649,11 +649,7 @@ func stay(rewrite func(string) string) lineEdit {
 // saving (see applySheetEdits).
 func (e *Editor) namesNow(f string) string {
 	for _, ed := range e.patches.sheetEdits {
-		if ed.to != "" {
-			f = formula.RenameSheet(f, ed.from, ed.to)
-		} else {
-			f = formula.DropSheet(f, ed.from)
-		}
+		f = ed.in(f)
 	}
 	return f
 }

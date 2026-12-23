@@ -1079,6 +1079,18 @@ func (t *jsTable) region() (analyze.Region, bool) {
 	return analyze.Region{}, false
 }
 
+// listed is the table as rows are appended to it and deleted from it.
+func (t *jsTable) listed() *listed {
+	all := t.part("#All")
+	for _, l := range lists(t.s.state(), t.s.sheet(all.sheet)) {
+		if t.excel && strings.EqualFold(l.excel, t.name) || !t.excel && l.excel == "" && !l.Range.Intersect(all.r).Empty() {
+			return &l
+		}
+	}
+	t.s.fail("the table %s no longer exists", t.name)
+	return nil
+}
+
 func (t *jsTable) sheet() *grid.Sheet {
 	r := t.part("#All")
 	return t.s.sheet(r.sheet)
@@ -1186,13 +1198,8 @@ func (t *jsTable) AddRows(index goja.Value, values goja.Value) {
 	if len(rows) == 0 {
 		return
 	}
-	last := lastTable(t.s.state(), sheet)
-	if all := t.part("#All").r; last == nil || last.Range.Intersect(all).Empty() {
-		t.s.fail("addRows: sheets appends to the last table of a sheet; %s is not the last on %s", t.name, sheet.Name)
-	}
-	start := t.part("#All").r.C1
-	ref := grid.QuoteSheet(sheet.Name) + "!" + grid.CellName(1, start)
-	res, err := writeRows(t.s.editor(), t.s.file, ref, rows, false, true, false)
+	into := t.listed() // read before the editor opens: reading saves
+	res, err := writeRows(t.s.editor(), t.s.file, grid.QuoteSheet(sheet.Name), rows, false, true, noNames, into)
 	t.s.must(err)
 	t.s.cells += res.Rows * res.Cols
 	t.s.written = append(t.s.written, res.written...)
@@ -1219,9 +1226,17 @@ func (t *jsTable) DeleteRowsAt(index int, howMany goja.Value) {
 	if index < 0 || index+count > body.Rows() {
 		t.s.fail("deleteRowsAt(%d, %d): the table has %d rows", index, count, body.Rows())
 	}
-	name := t.sheet().Name
-	t.s.must(t.s.editor().DeleteRows(name, body.R1+index, body.R1+index+count-1))
-	t.s.done = append(t.s.done, fmt.Sprintf("%s deleted from %s", plural(count, "row"), t.name))
+	wb, sheet, all := t.s.state(), t.sheet(), t.part("#All").r
+	if !t.excel {
+		all = t.listed().Range
+	}
+	alone, err := deleteTableRows(t.s.editor(), wb, sheet, all, body.R1+index, body.R1+index+count-1)
+	t.s.must(err)
+	done := fmt.Sprintf("%s deleted from %s", plural(count, "row"), t.name)
+	if alone {
+		done += fmt.Sprintf(" (its columns %s:%s alone, not what stands beside them)", grid.ColName(all.C1), grid.ColName(all.C2))
+	}
+	t.s.done = append(t.s.done, done)
 }
 
 // AddColumn adds a column at index (-1 or omitted: the end). values are its

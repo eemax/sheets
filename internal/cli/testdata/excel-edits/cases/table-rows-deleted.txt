@@ -1,0 +1,5 @@
+# Rows of a table deleted, as deleteRowsAt does: what stands beside the table and what reads it.
+book: internal/cli/testdata/excel-edits/books/linked.xlsx
+show: linked
+excel: delete range (range "A3:D4" of worksheet "U" of wb) shift shift up
+sheets: ["script", "BOOK", "-e", "workbook.getTable('Sums').deleteRowsAt(1, 2)"]

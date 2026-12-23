@@ -115,7 +115,7 @@ instructions, and `sheets agent-docs TOPIC` for a topic.
 | `diff <old> <new>`, `diff <file>` | Compares workbooks with rows and columns aligned first; with one file, shows what the last change did |
 | `chart add\|list\|delete` | Adds charts in the house style, refusing ones that would mislead |
 | `render <file> [sheet\|range]` | Draws a sheet to PNG (or HTML) with its formatting and charts, for agents that can look |
-| `write <file> [sheet!cell]` | Writes TSV/CSV/JSON from stdin with type inference; `--append` (into the last table, above its total row; matches headers), `--clear` |
+| `write <file> [sheet!cell]` | Writes TSV/CSV/JSON from stdin with type inference; `--append` (into the table named, or the one whose headers match, above its total row), `--clear` |
 | `set <file> <cell> <value>...` | Sets cells or formulas; a range or a table column (`Sales[Margin]`) fills down with shifted references |
 | `table add\|resize\|rename\|total\|style\|remove` | Makes Excel tables (Insert › Table) of ranges, changes them, and turns them back into ranges, as Excel does |
 | `rows group\|ungroup\|fold\|unfold`, `cols …` | Groups rows and columns (Data › Group), and folds them away |

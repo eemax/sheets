@@ -524,3 +524,35 @@ func TestFollowFewerSettings(t *testing.T) {
 		}
 	}
 }
+
+// Rows and columns that come and go among the frozen ones leave each pane its
+// selected cells, and none to a pane that went.
+func TestFrozenPanesKeepSelection(t *testing.T) {
+	b := mustRead(t, followBook(t, func(f *excelize.File) error {
+		return f.SetPanes("Data", &excelize.Panes{Freeze: true, XSplit: 1, YSplit: 2, TopLeftCell: "B3", ActivePane: "bottomRight", Selection: []excelize.Selection{
+			{SQRef: "C1", ActiveCell: "C1", Pane: "topRight"}, {SQRef: "A5", ActiveCell: "A5", Pane: "bottomLeft"}, {SQRef: "D6", ActiveCell: "D6", Pane: "bottomRight"}}})
+	}))
+	pane := regexp.MustCompile(`<selection [^>]*pane="([^"]*)"`)
+	for _, c := range []struct {
+		cmd  []string
+		want string
+	}{
+		{[]string{"rows", "insert", "BOOK", "Data!2"}, "topRight bottomLeft bottomRight"},
+		{[]string{"rows", "delete", "BOOK", "Data!1"}, "topRight bottomLeft bottomRight"},
+		{[]string{"rows", "delete", "BOOK", "Data!1:2"}, "topRight"},
+		{[]string{"cols", "insert", "BOOK", "Data!A"}, "topRight bottomLeft bottomRight"},
+		{[]string{"cols", "delete", "BOOK", "Data!A"}, "bottomLeft"},
+	} {
+		t.Run(strings.Join(c.cmd, " "), func(t *testing.T) {
+			bothEditors(t, b, [][]string{c.cmd}, func(t *testing.T, _ string, parts map[string]string) {
+				var got []string
+				for _, m := range pane.FindAllStringSubmatch(parts["xl/worksheets/sheet1.xml"], -1) {
+					got = append(got, m[1])
+				}
+				if s := strings.Join(got, " "); s != c.want {
+					t.Errorf("selections of %q, want %q", s, c.want)
+				}
+			})
+		})
+	}
+}

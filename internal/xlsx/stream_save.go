@@ -708,12 +708,13 @@ func tablePartNow(t tableSource, rewrites []func(string) string) ([]byte, bool) 
 // among them, as Editor.movePanes does.
 func (s *StreamEditor) panesNow(sheet string) func([]byte) []byte {
 	return func(head []byte) []byte {
-		return paneEl.ReplaceAllFunc(head, func(tag []byte) []byte {
+		x, y, moved := 0, 0, false
+		head = paneEl.ReplaceAllFunc(head, func(tag []byte) []byte {
 			t := string(tag)
 			if !strings.Contains(t, `state="frozen"`) {
 				return tag
 			}
-			y, x := 0, 0
+			x, y = 0, 0
 			if m := ySplitAttr.FindStringSubmatch(t); m != nil {
 				f, _ := strconv.ParseFloat(m[1], 64)
 				y = int(f)
@@ -738,6 +739,7 @@ func (s *StreamEditor) panesNow(sheet string) func([]byte) []byte {
 			if y == was {
 				return tag
 			}
+			moved = true
 			if y <= 0 && x == 0 {
 				return nil
 			}
@@ -755,13 +757,24 @@ func (s *StreamEditor) panesNow(sheet string) func([]byte) []byte {
 			}
 			return []byte(pane + ` topLeftCell="` + grid.CellName(y+1, x+1) + `" activePane="` + active + `" state="frozen"/>`)
 		})
+		if !moved {
+			return head
+		}
+		return selectionEl.ReplaceAllFunc(head, func(tag []byte) []byte {
+			if m := selectionPane.FindSubmatch(tag); m != nil && !paneThere(string(m[1]), x, y) {
+				return nil
+			}
+			return tag
+		})
 	}
 }
 
 var (
-	paneEl     = regexp.MustCompile(`<pane\b[^>]*/>|<pane\b[^>]*>\s*</pane>`)
-	ySplitAttr = regexp.MustCompile(`ySplit="([^"]*)"`)
-	xSplitAttr = regexp.MustCompile(`xSplit="([^"]*)"`)
+	selectionEl   = regexp.MustCompile(`<selection\b[^>]*/>|<selection\b[^>]*>\s*</selection>`)
+	selectionPane = regexp.MustCompile(`\spane="([^"]*)"`)
+	paneEl        = regexp.MustCompile(`<pane\b[^>]*/>|<pane\b[^>]*>\s*</pane>`)
+	ySplitAttr    = regexp.MustCompile(`ySplit="([^"]*)"`)
+	xSplitAttr    = regexp.MustCompile(`xSplit="([^"]*)"`)
 )
 
 // The document properties holding the results stamp.

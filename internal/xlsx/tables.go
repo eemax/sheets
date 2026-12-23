@@ -400,13 +400,21 @@ func (t tableNow) String() string { return fmt.Sprintf("%q (%s)", t.name, t.ref)
 // header row, or all of its data rows.
 func (e *Editor) checkTableRows(sheet string, from, to int) error {
 	for _, t := range e.tablesOn(sheet) {
-		if t.headers > 0 && from <= t.ref.R1 && to >= t.ref.R1 {
-			return fmt.Errorf("row %d is the header row of Excel table %s; sheets cannot delete it (Excel would remove the table)", t.ref.R1, t)
+		if err := t.keepsRows(from, to); err != nil {
+			return err
 		}
-		first, last := t.ref.R1+t.headers, t.ref.R2-t.totals
-		if first <= last && from <= first && to >= last {
-			return fmt.Errorf("rows %d:%d are all the data rows of Excel table %s; a table keeps at least one", first, last, t)
-		}
+	}
+	return nil
+}
+
+// keepsRows is checkTableRows for one table.
+func (t tableNow) keepsRows(from, to int) error {
+	if t.headers > 0 && from <= t.ref.R1 && to >= t.ref.R1 {
+		return fmt.Errorf("row %d is the header row of Excel table %s; sheets cannot delete it (Excel would remove the table)", t.ref.R1, t)
+	}
+	first, last := t.ref.R1+t.headers, t.ref.R2-t.totals
+	if first <= last && from <= first && to >= last {
+		return fmt.Errorf("rows %d:%d are all the data rows of Excel table %s; a table keeps at least one", first, last, t)
 	}
 	return nil
 }

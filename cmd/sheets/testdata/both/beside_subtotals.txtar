@@ -1,0 +1,29 @@
+# A grand total that leaves subtotals out does so when a small edit takes far
+# subtotals at their stored results.
+exec sheets write b.xlsx D!A1 -i d.tsv
+exec sheets write b.xlsx D!H1 -i far.tsv
+exec sheets set b.xlsx D!H40 1
+exec sheets set b.xlsx D!B2 11
+stdout 'moved: D!B4 3 → 13, D!B13 78 → 88'
+exec sheets set b.xlsx D!H41 2
+exec sheets read b.xlsx D!B13
+stdout '88'
+exec sheets set b.xlsx D!D1 '=SUMPRODUCT(--ISFORMULA(B2:B13))' D!D2 '=AGGREGATE(9,0,B2:B12)'
+exec sheets read b.xlsx D!D1:D2 --format tsv
+stdout '^5\n88\n'
+-- far.tsv --
+x
+-- d.tsv --
+Team	Net
+a	1
+a	2
+Total a	=SUBTOTAL(9,B2:B3)
+b	10
+b	20
+Total b	=SUBTOTAL(9,B5:B6)
+c	5
+c	10
+Total c	=SUBTOTAL(9,B8:B9)
+d	30
+Total d	=SUBTOTAL(9,B11)
+Grand total	=SUBTOTAL(9,B2:B12)

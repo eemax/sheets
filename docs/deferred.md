@@ -151,9 +151,33 @@ from here when there is time; the reasons still apply unless noted.
   reported as unknown by `set` and `write`; Excel refuses to take it.
   `cols insert 'Sales[New]'` refuses it already.
 - **`write --append` leaves empty rows at a table's end** when anything lies
-  below the table or beside those rows (a value in A9 under a table A1:B5 with
+  below the table in its columns (a value in A9 under a table A1:B5 with
   data to row 3: the new row goes to row 6). With nothing there it fills them
-  first. The fuzzer's model of an append has to change with it.
+  first, whatever stands beside them.
+- **A script's `removeDuplicates`, and a range's `delete("Up")` or
+  `insert("Down")`,** move whole sheet rows, and refuse a range that does not
+  span the sheet's used columns. Excel moves the range's cells alone, so what
+  lies below the range moves in sheets and stays in Excel. `deleteRowsAt`,
+  `addRows` and `write --append` move a table's own columns.
+- **Rows in a table's own columns with hidden rows in the way** (a filter in
+  use, a folded group) are refused where something stands beside the table:
+  a row is hidden whole, and what Excel does there was not asked.
+- **A conditional format or validation over a table and what stands beside it,
+  whose formula reads cells by their address** (`=$B2>2` over A2:E50), refuses
+  rows in the table's own columns: Excel was not asked what becomes of it. The
+  message names the command that takes the rule off, to add it again for each
+  side after.
+- **Rows added with something beside the table take the full editor,** for only
+  their columns move. On 150,000 rows one row takes about as long as any other
+  edit there (some 7 s and 1 GB, where streaming takes 1 s), and so does
+  deleting. A table with nothing beside it streams, unless something reads an
+  empty cell beside it, which has to stay where it is.
+- **A range over the table and further columns** (`=SUM(D!A1:H40)`), with
+  nothing beside the table, grows with rows an append puts in; Excel, moving
+  the table's cells alone, leaves it. Rows deleted leave it as Excel does.
+- **A chart or picture alone beside a table** (no cell there) moves or grows
+  with the rows an append puts in above a total row or notes; Excel leaves it.
+  Where cells stand beside the table too, it stays.
 
 ## Range operations and CSV (step 5)
 

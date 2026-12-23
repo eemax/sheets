@@ -1,0 +1,14 @@
+# --append to an Excel table's name does not make a sheet of that name.
+stdin d.tsv
+exec sheets write b.xlsx D!A1
+exec sheets table add b.xlsx D!A1:C3 Sales
+stdin rec.tsv
+exec sheets write b.xlsx Sales --append
+exec sheets info b.xlsx
+! stdout '^Sales  '
+-- rec.tsv --
+Item 3	3	30
+-- d.tsv --
+Item	Qty	Net
+Item 1	1	10
+Item 2	2	20

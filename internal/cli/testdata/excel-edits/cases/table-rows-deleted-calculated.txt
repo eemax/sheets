@@ -1,0 +1,6 @@
+# A table's row deleted beside formulas that read it, and its last one, which stands above cells below.
+book: internal/cli/testdata/excel-edits/books/tables.xlsx
+show: tables
+excel: delete range (range "A3:D3" of worksheet "T" of wb) shift shift up
+excel: delete range (range "A3:C3" of worksheet "U" of wb) shift shift up
+sheets: ["script", "BOOK", "-e", "workbook.getTable('Sales').deleteRowsAt(1); workbook.getTable('Cost').deleteRowsAt(1)"]

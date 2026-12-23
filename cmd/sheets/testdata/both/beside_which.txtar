@@ -1,0 +1,121 @@
+# Which table rows appended to a sheet go to, where it holds several.
+
+# Two Excel tables: rows of values alone could be meant for either.
+stdin d.tsv
+exec sheets write b.xlsx D!A1
+exec sheets table add b.xlsx D!A1:B4 One
+exec sheets table add b.xlsx D!D1:E3 Two
+exec sheets write b.xlsx D!G1 -i notes.tsv
+cp b.xlsx start.xlsx
+stdin row.tsv
+! exec sheets write b.xlsx D --append
+stderr 'D holds several tables, and which one these rows are for is not clear: Excel table One \(A1:B4\), Excel table Two \(D1:E3\), G1:H5; nothing was written'
+stderr 'in place of the sheet \(One or Two or .D!G1.\)'
+cmp b.xlsx start.xlsx
+
+# The table named, by its name or by a cell in it.
+stdin row.tsv
+exec sheets write b.xlsx two --append
+stdout 'wrote 1 row × 2 cols to D!D4:E4'
+stdin row.tsv
+exec sheets write b.xlsx 'One[#All]' --append
+stdout 'to D!A5:B5'
+stdin row.tsv
+exec sheets write b.xlsx D!D1 --append
+stdout 'to D!D5:E5'
+stdin row.tsv
+exec sheets write b.xlsx D!G1 --append
+stdout 'to D!G6:H6'
+exec sheets info b.xlsx
+stdout '^  A1:B5  Excel table One'
+stdout '^  D1:E5  Excel table Two'
+
+# Records, in any order, some columns left out.
+stdin two.json
+exec sheets write b.xlsx D --append
+stdout 'wrote 1 row × 2 cols to D!D6:E6'
+stdin one.json
+exec sheets write b.xlsx D --append
+stdout 'wrote 1 row × 1 col to D!A6 \(Excel table One\)$'
+# A name both have says nothing; one neither has is refused.
+exec sheets set b.xlsx D!E1 Qty
+stdin both.json
+! exec sheets write b.xlsx D --append
+stderr 'several tables, and which one these rows are for is not clear: Excel table One .*, Excel table Two'
+stdin wrong.json
+! exec sheets write b.xlsx D --append
+stderr 'columns the sheet lacks: Colour'
+# Wider than both.
+stdin wide.tsv
+! exec sheets write b.xlsx D --append
+stderr 'several tables'
+stdin wide.tsv
+! exec sheets write b.xlsx One --append
+stderr 'the rows are 4 wide, and reach past the table in A1:B6 into D!D7|into D!D6'
+
+# A sheet and a table of one name: on the sheet it is the table, elsewhere
+# either could be meant.
+stdin d.tsv
+exec sheets write c.xlsx Sales!A1
+exec sheets table add c.xlsx Sales!A1:B4 Sales
+stdin row.tsv
+exec sheets write c.xlsx Sales --append
+stdout 'to Sales!A5:B5'
+stdin row.tsv
+exec sheets write c.xlsx Two!A1
+exec sheets table add c.xlsx Sales!D1:E3 Two
+stdin row.tsv
+! exec sheets write c.xlsx Two --append
+stderr 'Two is a sheet, and an Excel table on Sales: give .Two\[#All\]. for the table, or .*Two!A1.* for the sheet; nothing was written'
+
+# One plain list and one more: by width where one alone takes the rows.
+stdin plain.tsv
+exec sheets write p.xlsx L!A1
+stdin wide.tsv
+exec sheets write p.xlsx L --append
+stdout 'to L!A4:D4'
+stdin row.tsv
+! exec sheets write p.xlsx L --append
+stderr 'several tables, and which one these rows are for is not clear: A1:D4, F1:G5; nothing was written. Name the one meant in place of the sheet \(.L!A1. or .L!F1.\)'
+
+# A script adds to the table it holds, whichever is last.
+exec sheets script b.xlsx -e 'workbook.getTable("One").addRow(-1, ["z", 9]); workbook.getTable("Two").addRow(-1, ["y", 8])'
+stdout '1 row added to One; 1 row added to Two'
+
+# A table with a header and an empty row beside notes that end lower.
+exec sheets set e.xlsx E!A1 Item E!B1 Qty E!D1 Owner E!E1 Anna E!D2 Phone E!E2 5 E!D3 Mail E!E3 6
+exec sheets table add e.xlsx E!A1:B2 Empty
+stdin row.tsv
+exec sheets write e.xlsx Empty --append
+stdout 'to E!A2:B2'
+exec sheets info e.xlsx
+stdout '^  A1:B2  Excel table Empty'
+-- d.tsv --
+Item	Qty		Who	Pay
+Item 1	1		Ann	10
+Item 2	2		Bo	20
+Item 3	3
+-- notes.tsv --
+Owner	Tel
+Anna	1
+Bea	2
+Cy	3
+Di	4
+-- plain.tsv --
+Item	Qty	Net	Tax		Who	Pay
+a	1	2	3		Ann	10
+b	1	2	3		Bo	20
+					Cy	30
+					Di	40
+-- row.tsv --
+x	5
+-- wide.tsv --
+x	5	6	7
+-- one.json --
+[{"Item": "rec"}]
+-- two.json --
+[{"Pay": 7, "Who": "Rec"}]
+-- both.json --
+[{"Qty": 7}]
+-- wrong.json --
+[{"Item": "rec", "Colour": "red"}]

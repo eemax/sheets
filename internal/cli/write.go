@@ -27,6 +27,7 @@ type writeResult struct {
 	CreatedFile  bool              `json:"created_file,omitempty"`
 	CreatedSheet bool              `json:"created_sheet,omitempty"`
 	Types        map[string]string `json:"types,omitempty"`
+	Table        string            `json:"table,omitempty"` // the one rows were added to, where the sheet holds several
 	Note         string            `json:"note,omitempty"`
 	Filled       []string          `json:"filled,omitempty"` // formula columns filled into appended rows: "E =B{r}*C{r}"
 	Formulas     *formulaReport    `json:"formulas,omitempty"`
@@ -66,9 +67,10 @@ In formulas, {r} stands for the row the value lands on, so the patterns
 'sheets peek' prints can be written back: =C{r}*D{r} on row 7 becomes
 =C7*D7. {r-1} and {r+1} work too.
 
---append writes below the last used row. When the first input row matches
-the sheet's header names, columns are matched by name and that row is
-skipped.
+--append adds rows to a table: name an Excel table in place of the sheet, or
+give the sheet. When the first input row matches a table's header names,
+columns are matched by name and that row is skipped. Where several tables
+could be meant, it refuses and names them; a cell in one says which.
 
 A range instead of a cell must be the size of the block (whole columns, its
 width).`,
@@ -85,9 +87,12 @@ width).`,
 			} else if f, ok := a.stdin.(*os.File); ok && isTerminal(f) {
 				return errors.New("no input: pipe data on stdin or pass -i <file>")
 			}
-			rows, err := input.Table(r, from, raw)
+			rows, keys, err := input.Table(r, from, raw)
 			if err != nil {
 				return err
+			}
+			if len(rows) > 0 && !slices.ContainsFunc(rows, func(r []input.Value) bool { return len(r) > 0 }) {
+				return errors.New("the input's rows hold no values")
 			}
 			if len(rows) == 0 {
 				if a.batch {
@@ -109,7 +114,11 @@ width).`,
 				return err
 			}
 			defer ed.Close()
-			res, err := writeRows(ed, args[0], ref, rows, clear, appendRows, true)
+			first := maybeNames
+			if keys {
+				first = allNames
+			}
+			res, err := writeRows(ed, args[0], ref, rows, clear, appendRows, first, nil)
 			if err != nil {
 				return err
 			}
@@ -130,7 +139,7 @@ width).`,
 	f.StringVar(&from, "from", "auto", "input format: auto, tsv, csv or json")
 	f.StringVarP(&inFile, "input", "i", "", "read input from this file instead of stdin")
 	f.BoolVar(&clear, "clear", false, "empty the sheet before writing")
-	f.BoolVar(&appendRows, "append", false, "write below the last used row")
+	f.BoolVar(&appendRows, "append", false, "add the rows to a table of the sheet, or to the Excel table named")
 	f.BoolVar(&raw, "raw", false, "write every value as text")
 	return cmd
 }
@@ -154,9 +163,35 @@ func sheetFor(ed book.Editor, ref string) (name string, created bool, anchor *gr
 	return name, created, r.Range, err
 }
 
-// header tells whether the input may start with a header row, which an
-// append matches to the table's columns.
-func writeRows(ed book.Editor, file, ref string, rows [][]input.Value, clear, appendRows, header bool) (*writeResult, error) {
+// firstRow is what the first row of the input is, which an append matches to
+// the table's columns.
+type firstRow int
+
+const (
+	noNames    firstRow = iota // values
+	maybeNames                 // names where they are the table's, else values
+	allNames                   // names, the keys of records: never values
+)
+
+// writeRows writes rows at ref, or adds them to a table. into is the table of the sheet to
+// append to, nil to find the one meant.
+func writeRows(ed book.Editor, file, ref string, rows [][]input.Value, clear, appendRows bool, first firstRow, into *listed) (*writeResult, error) {
+	named, sure := "", false // the Excel table ref names, and not a sheet
+	if appendRows && into == nil {
+		on, table, plain, err := called(ed.Workbook(), ref)
+		if err != nil {
+			return nil, err
+		}
+		if table != "" {
+			if s := ed.Workbook().Sheet(ref); s != nil && plain && !strings.EqualFold(s.Name, on) {
+				return nil, fmt.Errorf("--append: %s is a sheet, and an Excel table on %s: give %s for the table, or %s for the sheet; nothing was written",
+					s.Name, grid.QuoteSheet(on), shellQuote(table+"[#All]"), shellQuote(grid.QuoteSheet(s.Name)+"!A1"))
+			} else {
+				sure = s == nil
+			}
+			ref, named = grid.QuoteSheet(on), table
+		}
+	}
 	sheet, created, anchor, err := sheetFor(ed, ref)
 	if err != nil {
 		return nil, err
@@ -182,7 +217,7 @@ func writeRows(ed book.Editor, file, ref string, rows [][]input.Value, clear, ap
 	skipped := 0                         // input rows consumed as a header
 	var totals func() ([]cellRef, error) // extends a total row over appended rows
 	var appendTo *analyze.Region         // the table rows are appended to
-	insertedAt := 0                      // where rows were inserted for them, if they were
+	var inserted func(string) string     // a formula of the sheet once rows are put in for them; nil when none are
 	if clear {
 		if err := ed.Clear(sheet); err != nil {
 			return nil, err
@@ -191,8 +226,23 @@ func writeRows(ed book.Editor, file, ref string, rows [][]input.Value, clear, ap
 		if used := s.Used(); !used.Empty() {
 			row0 = used.R2 + 1
 			res.appended = true
-			table := lastTable(wb, s)
-			appendTo = table
+			var mapped []int
+			if into == nil {
+				if into, mapped, err = appendList(wb, s, anchor, named, sure, rows, first); err != nil {
+					return nil, err
+				}
+			}
+			if into != nil && into.several && !sure {
+				res.Table = into.String()
+			}
+			var table *analyze.Region
+			filled := used.R2 // the last row in use, in its columns
+			if into != nil {
+				table = &into.Region
+				appendTo = table
+				filled = lastFilled(s, table.Range.C1, table.Range.C2)
+				row0 = filled + 1
+			}
 			if anchor == nil {
 				col0 = used.C1
 				if table != nil {
@@ -202,9 +252,7 @@ func writeRows(ed book.Editor, file, ref string, rows [][]input.Value, clear, ap
 					cols[i] = col0 + i
 				}
 			}
-			if mapped, ok, err := matchHeader(wb, s, table, rows[0]); err != nil && header {
-				return nil, err
-			} else if ok && header {
+			if mapped != nil {
 				cols = mapped
 				if first := slices.Min(mapped); anchor != nil && anchor.C1 > 1 && anchor.C1 != first {
 					return nil, fmt.Errorf("%s: the input's header names columns from %s on: leave out the cell, or the header row", grid.FormatRef(sheet, *anchor), grid.ColName(first))
@@ -218,17 +266,38 @@ func writeRows(ed book.Editor, file, ref string, rows [][]input.Value, clear, ap
 			// Append to the table, not below whatever follows it: above its
 			// total row (whose sums then grow to cover the new rows), or
 			// pushing notes below it down.
-			if table != nil && (table.TotalRow > 0 || table.Range.R2 < used.R2) {
-				at := table.Range.R2 + 1
+			if table != nil {
+				at := 0
 				if table.TotalRow > 0 {
 					at = table.TotalRow
+				} else if table.Range.R2 < filled {
+					at = table.Range.R2 + 1
 				}
-				if err := ed.InsertRows(sheet, at, len(rows)); err != nil {
+				if at > 0 {
+					row0 = at
+				}
+				if err := clearBeside(s, table.Range, row0, len(rows), cols); err != nil {
 					return nil, err
 				}
-				row0, insertedAt = at, at
+				if at > 0 {
+					n := len(rows)
+					alone, err := insertTableRows(ed, wb, s, table.Range, at, n)
+					if err != nil {
+						return nil, err
+					}
+					inserted = func(f string) string { return formula.InsertLines(f, sheet, sheet, false, at, n) }
+					res.Note = "inserted below the table, moving what follows it down"
+					if table.TotalRow > 0 {
+						res.Note = "inserted above the total row, whose formulas now cover the new rows"
+					}
+					if alone {
+						inserted = func(f string) string {
+							return formula.InsertCellsDown(f, sheet, sheet, table.Range.C1, table.Range.C2, at, n)
+						}
+						res.Note += fmt.Sprintf("; only columns %s:%s moved, not what stands beside them", grid.ColName(table.Range.C1), grid.ColName(table.Range.C2))
+					}
+				}
 				if table.TotalRow > 0 {
-					res.Note = "inserted above the total row, whose formulas now cover the new rows"
 					totals = func() ([]cellRef, error) {
 						n := len(rows)
 						var changed []cellRef
@@ -237,7 +306,7 @@ func writeRows(ed book.Editor, file, ref string, rows [][]input.Value, clear, ap
 							if f == "" {
 								continue
 							}
-							moved := formula.InsertLines(f, sheet, sheet, false, at, n)
+							moved := inserted(f)
 							grown := formula.ExtendRanges(moved, sheet, sheet, table.Body.R2, table.Body.R2+n)
 							if grown == moved {
 								continue
@@ -249,8 +318,6 @@ func writeRows(ed book.Editor, file, ref string, rows [][]input.Value, clear, ap
 						}
 						return changed, nil
 					}
-				} else {
-					res.Note = "inserted below the table, moving what follows it down"
 				}
 			}
 			if table != nil {
@@ -326,7 +393,7 @@ func writeRows(ed book.Editor, file, ref string, rows [][]input.Value, clear, ap
 		}
 	}
 	if appendTo != nil {
-		filled, cells, err := fillColumns(ed, s, appendTo, row0, len(rows), insertedAt, given)
+		filled, cells, err := fillColumns(ed, s, appendTo, row0, len(rows), inserted, given)
 		if err != nil {
 			return nil, err
 		}
@@ -368,9 +435,9 @@ func writeRows(ed book.Editor, file, ref string, rows [][]input.Value, clear, ap
 // the input leaves empty, as Excel does: a calculated column of an Excel
 // table, or a column whose last rows hold one formula filled down (Excel's
 // "extend data range formats and formulas" needs it in three of the last
-// five rows). s is the sheet as it was before the rows went in; at is
-// where rows were inserted for them (0 when none were).
-func fillColumns(ed book.Editor, s *grid.Sheet, table *analyze.Region, row0, n, at int, given map[[2]int]bool) ([]string, []cellRef, error) {
+// five rows). s is the sheet as it was before the rows went in; inserted is what
+// that did to a formula of the sheet (nil when none were put in).
+func fillColumns(ed book.Editor, s *grid.Sheet, table *analyze.Region, row0, n int, inserted func(string) string, given map[[2]int]bool) ([]string, []cellRef, error) {
 	var filled []string
 	var cells []cellRef
 	last := table.Body.R2
@@ -399,8 +466,8 @@ func fillColumns(ed book.Editor, s *grid.Sheet, table *analyze.Region, row0, n, 
 		} else if base == "" || !filledDown(s, table.Body, last, col) {
 			continue
 		}
-		if at > 0 && from < at {
-			base = formula.InsertLines(base, s.Name, s.Name, false, at, n)
+		if inserted != nil {
+			base = inserted(base)
 		}
 		var wrote bool
 		for r := row0; r < row0+n; r++ {
@@ -439,29 +506,22 @@ func filledDown(s *grid.Sheet, body grid.Range, last, col int) bool {
 	return same >= 3 || same >= 2 && same == last-body.R1+1
 }
 
-// lastTable returns the bottom-most table on a sheet.
-func lastTable(wb *grid.Workbook, s *grid.Sheet) *analyze.Region {
-	var t *analyze.Region
-	for _, reg := range analyze.Regions(wb, s) {
-		if reg.IsTable() && (t == nil || reg.Range.R2 > t.Range.R2) {
-			r := reg
-			t = &r
-		}
-	}
-	return t
-}
-
 // matchHeader maps input columns to sheet columns by header name when the
 // first input row consists of the sheet's header labels.
 // The header is the table's, the one rows are appended to; without one,
 // the last header on the sheet.
-func matchHeader(wb *grid.Workbook, s *grid.Sheet, table *analyze.Region, first []input.Value) ([]int, bool, error) {
+func matchHeader(wb *grid.Workbook, s *grid.Sheet, table *analyze.Region, first []input.Value, keys bool) ([]int, bool, error) {
 	if !allText(first) {
 		return nil, false, nil
 	}
+	if table != nil && table.HeaderRow == 0 {
+		if keys {
+			return nil, false, fmt.Errorf("the table in %s has no header row, so the names of the records say nothing there: give the rows as arrays of values, in its columns' order; nothing was written", grid.FormatRef(s.Name, table.Range))
+		}
+		return nil, false, nil
+	}
 	header := table
-	if header == nil || header.HeaderRow == 0 {
-		header = nil
+	if header == nil {
 		for _, reg := range analyze.Regions(wb, s) {
 			if reg.HeaderRow > 0 {
 				r := reg
@@ -501,12 +561,26 @@ func matchHeader(wb *grid.Workbook, s *grid.Sheet, table *analyze.Region, first 
 		cols[i] = col
 	}
 	if len(unknown) == len(first) {
+		if keys && table != nil {
+			return nil, false, &noneOf{names: unknown, table: grid.FormatRef(s.Name, table.Range), has: names}
+		}
 		return nil, false, nil // plain data, not a header
 	}
 	if len(unknown) > 0 {
 		return nil, false, fmt.Errorf("input header has columns the sheet lacks: %s (sheet headers: %s)", strings.Join(unknown, ", "), strings.Join(names, ", "))
 	}
 	return cols, true, nil
+}
+
+// noneOf is that a table has none of the columns records name.
+type noneOf struct {
+	names []string
+	table string
+	has   []string
+}
+
+func (n *noneOf) Error() string {
+	return fmt.Sprintf("the table in %s has none of the records' columns (%s): its own are %s; nothing was written", n.table, strings.Join(n.names, ", "), strings.Join(n.has, ", "))
 }
 
 func allText(r []input.Value) bool {
@@ -570,6 +644,9 @@ func (a *app) printWrite(res *writeResult) {
 		notes = append(notes, "new sheet")
 	}
 	line := fmt.Sprintf("wrote %s × %s to %s", plural(res.Rows, "row"), plural(res.Cols, "col"), grid.QuoteSheet(res.Sheet)+"!"+res.Range)
+	if res.Table != "" {
+		notes = append(notes, res.Table)
+	}
 	if len(notes) > 0 {
 		line += " (" + strings.Join(notes, ", ") + ")"
 	}

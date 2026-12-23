@@ -30,6 +30,23 @@ type ArrayBook interface {
 	ArrayAt(sheet string, row, col int) (anchorRow, anchorCol int, fill Area, ok bool)
 }
 
+// KeptBook is a Book that gives some formulas as the values stored for them,
+// without their text: KeptFormula says what such a cell holds, "" for one that
+// Cell answers whole.
+type KeptBook interface {
+	KeptFormula(sheet string, row, col int) string
+}
+
+// formulaIn is the formula a cell holds, "" for none, whether it is computed or
+// taken at its stored result.
+func (e *Engine) formulaIn(sheet string, row, col int) string {
+	_, text := e.book.Cell(sheet, row, col)
+	if kb, ok := e.book.(KeptBook); ok && text == "" {
+		return kb.KeptFormula(sheet, row, col)
+	}
+	return text
+}
+
 // HiddenBook is a Book that knows which rows are hidden: SUBTOTAL and
 // AGGREGATE leave them out.
 type HiddenBook interface {

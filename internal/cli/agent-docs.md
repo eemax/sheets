@@ -142,13 +142,12 @@ naming a table that does not exist is refused.
   before writing.
 - Numbers use a decimal point. `1,5` (a decimal comma) stays text; `1,500`
   is fifteen hundred. Convert European-style numbers before writing.
-- `--append` adds rows to the sheet's last table: above its total row
-  (whose sums then cover the new rows), or below it, moving any notes
-  under it down. Charts of the table and its Excel table (if it is one)
-  take in the new rows, and so do formulas anywhere covering one of its
-  columns whole (`=SUM(Sales!$D$2:$D$61)`), as with an Excel table. If the
-  first input row (or the JSON keys) names the table's headers, columns
-  are matched by name, in any order.
+- `--append` adds rows to a table: an Excel table by its name, or the
+  sheet's, whose headers the first input row (or the JSON keys) names, in
+  any order. Where several could be meant it refuses and lists them. Rows go
+  above the total row (whose sums then cover them), or below the table,
+  moving notes under it down; what stands beside it stays. Its charts and
+  formulas covering a column whole (`=SUM(Sales!$D$2:$D$61)`) take them in.
 - Appended rows get the formulas of the columns that compute, as Excel
   fills them: an Excel table's calculated column, or a column whose last
   rows hold one formula filled down. Give only the input columns; a value

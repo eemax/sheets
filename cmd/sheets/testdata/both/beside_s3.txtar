@@ -1,0 +1,22 @@
+# Rows appended above a table's total row leave the table beside it whole.
+stdin d.tsv
+exec sheets write b.xlsx D!A1
+exec sheets table add b.xlsx D!A1:B5 One
+exec sheets table add b.xlsx D!D1:E5 Two
+exec sheets table total b.xlsx One Qty=sum
+exec sheets table total b.xlsx Two Pay=sum
+exec sheets info b.xlsx
+stdout '^  D1:E6  Excel table'
+stdin rec.tsv
+exec sheets write b.xlsx One --append
+exec sheets info b.xlsx
+stdout '^  A1:B7  Excel table'
+stdout '^  D1:E6  Excel table'
+-- rec.tsv --
+Item 5	5
+-- d.tsv --
+Item	Qty		Who	Pay
+Item 1	1		Ann	10
+Item 2	2		Bo	20
+Item 3	3		Cy	30
+Item 4	4		Di	40

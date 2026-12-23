@@ -409,8 +409,7 @@ func init() {
 			return c.fail(unsupported("ISFORMULA of several areas in an array formula is not supported"))
 		}
 		has := func(r, col int) Value {
-			_, f := c.e.book.Cell(a[0].Ref.Sheet, r, col)
-			return boolean(f != "")
+			return boolean(c.e.formulaIn(a[0].Ref.Sheet, r, col) != "")
 		}
 		if c.arr && len(a[0].Ref.Areas) == 1 && isMulti(a[0]) {
 			x := c.spread(a[0])
