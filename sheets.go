@@ -9,6 +9,14 @@
 //	}
 //	book = change.After
 //
+// # The words
+//
+// Said is what a command answered, as the command line prints it. Way tells where
+// every cell went, from one version of the workbook to another. Again makes a
+// change once more on another version, about the same cells. Along is a way on,
+// once the same change was made at both its ends. Seen is what a cell looks like
+// on the screen, conditional formats and all.
+//
 // # One workbook, many versions
 //
 // A Workbook is a workbook as it is at one moment, and never changes: Run gives
@@ -17,8 +25,19 @@
 // can read a workbook while another is being made from it. Versions share what
 // is alike in them; one after a typed cell costs little more than the cell.
 //
-// The history is the program's own. There is no undo list here, no file on
-// disk, and nothing to close.
+// There is no file on disk, and nothing to close.
+//
+// # A history
+//
+// A History is a workbook and the changes made to it, any of which can be taken
+// out and put back, whatever came after: Without(3), With(3). Those after it are
+// made again for the same cells, each formula led cell by cell, or it is refused
+// with the reason and the number of the change that stands on it.
+//
+// After a restart a program has its workbook back from the file it saved, at
+// once. The history comes back beside it where the program kept two things: the
+// file the history begins at, and the History as JSON, which holds the commands.
+// OpenHistory makes them once more, and takes as long as they took.
 //
 // # Commands
 //
@@ -27,16 +46,13 @@
 // change: all of them, or none.
 //
 // No command touches the disk. The files one names come with it (Command.Files),
-// and those it writes come with its answer (Said.Files).
+// and those it writes come with its answer (Said.Files). What an answer suggests
+// to do comes as commands too (Said.Fixes, Change.ToFinish).
 //
 // # Where things went
 //
 // Change.Way tells where every cell went, so that whatever a program ties to a
 // cell can follow it, forward and back and over many changes.
-//
-// Change.Again makes a change on another version, for the same cells wherever
-// they stand there. With it a program takes one change back and leaves those made
-// after it: see Way.Along.
 //
 // # What is on the screen
 //

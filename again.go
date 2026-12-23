@@ -13,15 +13,18 @@ import (
 // Again makes the change once more on another version of the workbook, on, to
 // which way leads from the one it was made on (Before). It is about the same
 // cells, wherever they stand there: a column filled before a sort is filled in
-// the rows' new order, a rate that moved is read where it is now. So a change is
-// taken out of the middle of a history by making those after it again on the
-// version before it (see Way.Along).
+// the rows' new order, a rate that moved is read where it is now. A History does
+// this to every change after one that is taken out.
 //
-// It is refused, with an *Err, where a cell it is about or that its formulas
-// read is there no more, and where its words do not tell which cells those are
-// (script, do), unless nothing moved. What the change says and does is new:
-// whether that is still what was meant is for the program to judge, from
-// Change.Cells and Change.Reads.
+// Every cell then has what the same command would have given it there, had
+// what lies between never been made (or been made before it). A formula filled
+// down goes cell by cell: in its own row it reads its own row, at a fixed place
+// ($B$2) the place, and a running total goes on over a row that is gone. Where
+// that cannot be told it is refused, with an *Err that says why: where a cell it
+// is about or reads is there no more; where one cell alone, which a sort moved,
+// reads another of the rows sorted; where a rule judges cells together (top 10)
+// that came apart; and where the words do not tell which cells those are
+// (script, do), unless nothing moved.
 func (c *Change) Again(on *Workbook, way Way) (*Change, error) {
 	steps := stepsOf(c.Commands)
 	if !way.Moves() {
