@@ -118,7 +118,7 @@ func (l *chartWords) counted(div float64, unit string) string {
 	if div == 1 || l == nil {
 		return unit
 	}
-	code := len(unit) == 3 && strings.ToUpper(unit) == unit
+	code := currencyCode.MatchString(unit)
 	if l.code == "sv" && (unit == "kr" || code) { // as every Swedish report has it
 		short := map[float64][2]string{1e3: {"tkr", "T"}, 1e6: {"Mkr", "M"}, 1e9: {"mdkr", "Md"}}[div]
 		if unit == "kr" {
@@ -145,6 +145,7 @@ func (l *chartWords) alone(counted, unit string) string {
 }
 
 var (
+	currencyCode = regexp.MustCompile(`^[A-Z]{3}$`)
 	// A header or a subtitle that says how its numbers are scaled.
 	scaleSaid = regexp.MustCompile(`(?i)(^|[^\pL])(m|k|t)(kr|sek|nok|dkk|eur|usd|chf|gbp|€|\$|£)($|[^\pL])|(^|[^\pL])(tusen|tusental|tusind|tkr|thousands?|tsd|mio|mill|miljoner|miljon|millions?|millionen|mrd|mdkr|milj|mia|miljarder|billions?|milliarden)($|[^\pL])|('000|,000|1[ .,]?000)`)
 	// One that says what they are: money, a weight, a share.

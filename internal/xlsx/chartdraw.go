@@ -489,7 +489,7 @@ func (d *draw) axes(a axis) string {
 		place = "nextTo"
 	}
 	crosses, between := "autoZero", "between"
-	if a.far {
+	if a.far || a.reverse && a.labels { // under bars that run from the top
 		crosses = "max"
 	}
 	if a.least {
@@ -595,6 +595,31 @@ func (d *draw) valueFormat(peak float64) string {
 		}
 	} else if d.spec.div == 1 {
 		step = max(step, math.Pow(10, -float64(d.spec.decimals))) // no more than the cells hold
+	}
+	// Nor zeros at the end of every figure.
+	unit := d.spec.div
+	if d.spec.percent {
+		unit = 0.01
+	}
+	all := d.spec.Series
+	if d.spec.Rate > 0 {
+		all = all[:1]
+		if d.spec.percent {
+			all = d.spec.Series[1:]
+		}
+	}
+	whole := func(step float64) bool {
+		for _, s := range all {
+			for _, v := range s.Data {
+				if k := v / step; isNum(v) && math.Abs(k-math.Round(k)) > 1e-6*max(1, math.Abs(k)) {
+					return false
+				}
+			}
+		}
+		return true
+	}
+	for step < unit && whole(step*10) {
+		step *= 10
 	}
 	return d.spec.money(step)
 }
@@ -934,8 +959,16 @@ func (d *draw) bars() string {
 	}
 	single := len(s.Series) == 1
 	colors := []string{d.accent}
-	for i := 1; i < len(s.Series); i++ {
-		colors = append(colors, d.color(i))
+	if s.Focus == FocusNone && s.Against == 0 && !single {
+		// None of them is what the chart is about: calmer than what is.
+		colors = nil
+		for i := range s.Series {
+			hex := Palette[i%len(Palette)]
+			if i == 0 && s.AccentHex != "" {
+				hex = s.AccentHex
+			}
+			colors = append(colors, rgb(mixed(hex, 0.28)))
+		}
 	}
 	var plan, main strings.Builder
 	paint := 0
@@ -1207,6 +1240,9 @@ func (d *draw) rate() string {
 				continue
 			}
 			l := label{pos: []string{"outEnd", "t"}[i], at: k, format: f, value: true, ink: inkSoft}
+			if v := s.Series[i].Data; i == 1 && k > 0 && k < len(v)-1 && v[k] < v[k-1] && v[k] < v[k+1] {
+				l.pos = "b" // under a trough, not in it
+			}
 			if i == lead {
 				l.bold, l.ink = true, d.accent
 			}
