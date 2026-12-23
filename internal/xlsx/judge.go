@@ -180,7 +180,8 @@ func (j *judge) result(f *formulaAt) *judged {
 	if j.frozen[f] {
 		r = &judged{v: f.stored}
 	} else {
-		if !j.asking[f] { // it does not read itself: no doubt to ask about
+		first := !j.asking[f]
+		if first { // it does not read itself: the doubt about it is asked below
 			j.asking[f] = true
 			defer delete(j.asking, f)
 		}
@@ -194,9 +195,20 @@ func (j *judge) result(f *formulaAt) *judged {
 				r = &judged{note: oneCellNote(a), err: errUnsupported}
 			}
 		}
-		if why := j.tooLarge(f); r.err == nil && why != "" {
-			r = &judged{note: why, err: errUnsupported}
-			j.eng.Forget(f.sheet, f.row, f.col, why) // what INDIRECT reads there is unknown too
+		if r.err == nil {
+			why := j.tooLarge(f)
+			if why == "" && first && j.mayDoubt(f) {
+				if i, ok := j.g.id[f]; ok {
+					why = j.static(i)
+				}
+				if why == "" {
+					why = j.disagrees(f, r.v)
+				}
+			}
+			if why != "" {
+				r = &judged{note: why, err: errUnsupported}
+				j.eng.Forget(f.sheet, f.row, f.col, why) // what INDIRECT reads there is unknown too
+			}
 		}
 		if r.err == nil && r.v.Kind == grid.Error && r.v.Text == "#NAME?" {
 			// Say which name Excel does not know.
