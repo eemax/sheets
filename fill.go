@@ -533,7 +533,8 @@ func (c *copied) step(k int, x, other end, one bool) (Place, error) {
 				p, err := c.place(k, x.Place)
 				return p, err == nil
 			}
-			return Place{}, false
+			p, err := c.place(k, x.Place) // where the cell's row and that one are where they were
+			return p, err == nil && now == home && p == x.Place
 		}
 		for _, r := range []int{lo, hi} {
 			if b := c.hull(k, x.Sheet, x.Col).at(r); b != nil && (lo > b.first || hi < b.last) {

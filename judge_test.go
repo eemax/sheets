@@ -769,7 +769,12 @@ func jstand(name string, jobs []*jjob, before *sheets.Workbook, steps []jstep) (
 						}
 					}
 					for head.Row--; head.Row > 0; head.Row-- {
-						if _, ok := jled(steps[:k], head); ok { // not a row that is gone
+						_, ok := jled(steps[:k], head)
+						for i, z := range steps { // one that another sort had among its rows is no header
+							at, there := jled(steps[:i], head)
+							ok = ok && !(there && z.op == "sort" && z.has(at.Sheet, at.Row, at.Col))
+						}
+						if ok { // not a row that is gone
 							break
 						}
 					}
