@@ -68,6 +68,9 @@ func (b *bringing) outside(x *node, rels *[]*node, part, to string) error {
 			k.keep(func(s *node) bool { return !s.is("pivotSelection") && !s.is("extLst") })
 		}
 	}
+	if err := b.outsideDates(x); err != nil { // before days of this workbook are put in
+		return err
+	}
 	if err := b.condFormats(x); err != nil {
 		return err
 	}
@@ -123,7 +126,7 @@ func (b *bringing) outside(x *node, rels *[]*node, part, to string) error {
 		}
 		return true
 	})
-	return b.outsideDates(x)
+	return nil
 }
 
 // sizes writes out the widths and heights the other workbook's own font gives,
@@ -408,42 +411,124 @@ func (b *bringing) linkTo(to string) (what string, ok bool) {
 	return b.comes(strings.TrimPrefix(to, "#"))
 }
 
+// aDay tells whether a number may be a day of our time.
+func aDay(n float64) bool { return n > 10000 && n < 80000 }
+
+// daysOn tells whether the numbers in an area are days, and whether some are not.
+func (b *bringing) daysOn(area string) (days, others bool) {
+	for _, part := range strings.Fields(area) {
+		r, err := grid.ParseRange(part)
+		if err != nil {
+			continue
+		}
+		b.sheet.Each(r.Intersect(b.sheet.Used()), func(row, col int, c *grid.Cell) {
+			switch v := b.from.Value(b.sheet, row, col); {
+			case b.dated(c):
+				days = true
+			case v != nil && v.Kind == grid.Number, c.Fmt != 0:
+				others = true
+			}
+		})
+	}
+	return days, others
+}
+
+// hasDay tells whether a formula, or a name it uses, has a number written in it
+// that may be a day.
+func (b *bringing) hasDay(f string, seen map[*broughtName]bool) bool {
+	if slices.ContainsFunc(formula.Numbers(f), aDay) {
+		return true
+	}
+	for _, w := range b.words(f, formula.DepsOf(f)) {
+		if n := b.name(w); n != nil && !seen[n] {
+			seen[n] = true
+			if b.hasDay(n.text, seen) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// ruleArea is where a rule is, all of it.
+func ruleArea(n *node) string {
+	if s := n.kid("sqref"); s != nil && n.get("sqref") == "" {
+		return s.text
+	}
+	return n.get("sqref")
+}
+
 // outsideDates moves the days written in rules, where the workbooks count from
-// different years.
+// different years. A number by itself is a day where the rule's cells are days; in a
+// longer formula nobody can tell, and the sheet is refused.
 func (b *bringing) outsideDates(x *node) error {
 	if b.days == 0 {
 		return nil
 	}
-	shift := func(f string) string {
-		if n, err := strconv.ParseFloat(strings.TrimSpace(f), 64); err == nil {
+	var bad string
+	// moved is a rule's formula or number as it is here.
+	moved := func(f string, days, others bool, of string) string {
+		n, err := strconv.ParseFloat(strings.TrimPrefix(strings.TrimSpace(f), "="), 64)
+		switch {
+		case err != nil:
+			if b.hasDay(f, map[*broughtName]bool{}) {
+				bad = of
+			}
+		case n == 0: // no day, but none at all
+		case days && !others:
 			return strconv.FormatFloat(n+b.days, 'f', -1, 64)
+		case days == others && aDay(n):
+			bad = of
 		}
 		return f
 	}
-	var bad string
 	x.each(func(k *node) {
 		switch {
-		case k.is("dataValidation") && k.get("type") == "date":
+		case k.is("dataValidation"):
+			days, others := b.daysOn(ruleArea(k))
+			switch k.get("type") {
+			case "date":
+				days, others = true, false
+			case "custom", "whole", "decimal":
+			default:
+				return
+			}
 			for _, f := range formulaNodes(k) {
-				f.text = shift(f.text)
+				f.text = moved(f.text, days, others, "the validation on "+rulePlace(k))
 			}
 		case k.is("conditionalFormatting"):
-			at, err := firstRange(cmpOr(k.get("sqref"), rulePlace(k)))
-			dates := err == nil && b.dated(b.sheet.At(at.R1, at.C1))
-			for _, f := range formulaNodes(k) {
-				if dates {
-					f.text = shift(f.text)
+			days, others := b.daysOn(ruleArea(k))
+			of := "the conditional format on " + rulePlace(k)
+			points := map[*node]bool{} // of a scale, bars or icons: a number among percentages
+			k.each(func(p *node) {
+				if !p.is("cfvo") {
+					return
 				}
-				if _, err := strconv.ParseFloat(strings.TrimSpace(f.text), 64); err != nil {
-					for _, n := range formula.Numbers(f.text) {
-						if n > 10000 && n < 80000 {
-							bad = "the conditional format on " + rulePlace(k)
-						}
-					}
+				for _, f := range formulaNodes(p) {
+					points[f] = true
+				}
+				if t := p.get("type"); t != "num" && t != "formula" {
+					return
+				}
+				if p.has("val") {
+					p.set("val", moved(p.get("val"), days, others, of))
+				}
+				for _, f := range formulaNodes(p) {
+					f.text = moved(f.text, days, others, of)
+				}
+			})
+			for _, f := range formulaNodes(k) {
+				if !points[f] {
+					f.text = moved(f.text, days, others, of)
 				}
 			}
+		case k.is("inputCells"): // of a scenario
+			days, others := b.daysOn(k.get("r"))
+			if n, err := strconv.ParseFloat(k.get("val"), 64); err == nil && n != 0 {
+				k.set("val", moved(k.get("val"), days, others, "a scenario"))
+			}
 		case k.is("customFilter"), k.is("dynamicFilter"):
-			if n, err := strconv.ParseFloat(k.get("val"), 64); err == nil && n > 10000 && n < 80000 {
+			if n, err := strconv.ParseFloat(k.get("val"), 64); err == nil && aDay(n) {
 				bad = "its filter"
 			}
 		}

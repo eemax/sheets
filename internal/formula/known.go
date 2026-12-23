@@ -122,3 +122,15 @@ func CalledFunctions(f string) []string {
 	}
 	return out
 }
+
+// GivesArg tells whether a formula gives a function an n-th argument, somewhere:
+// ADDRESS(1,1,1,1,B1) its fifth, a sheet's name.
+func GivesArg(f, fn string, n int) bool {
+	ts := lex(f)
+	for i, t := range ts {
+		if t.call && strings.EqualFold(bare(t.text), fn) && len(topLevelArgs(ts, i+1)) >= n {
+			return true
+		}
+	}
+	return false
+}

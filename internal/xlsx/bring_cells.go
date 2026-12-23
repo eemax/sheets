@@ -301,6 +301,9 @@ func (b *bringing) cell(out *bytes.Buffer, tag *rawTag, inner []byte, row, col i
 			out.WriteString("><v>" + strconv.FormatFloat(n, 'f', -1, 64) + "</v></c>")
 			return nil
 		case typ == "e" && c != nil && c.Kind == grid.Error:
+			if vm := tag.get("vm"); vm != "" {
+				b.richCell(vm, grid.CellName(row, col))
+			}
 			open(typ)
 			out.WriteString("><v>" + string(xmlEscape(c.Text)) + "</v></c>")
 			return nil
@@ -318,6 +321,9 @@ func (b *bringing) cell(out *bytes.Buffer, tag *rawTag, inner []byte, row, col i
 		now := b.from.Value(b.sheet, row, col)
 		wasRead := b.from.AsRead(b.sheet, row, col, now)
 		switch {
+		case b.ofBook(c.Formula):
+			b.again = append(b.again, [2]int{row, col})
+			res, typed = nil, ""
 		case now.Pending, now.Kind == grid.Empty:
 			res, typed = nil, ""
 		case wasRead.Pending || tag.get("vm") != "":

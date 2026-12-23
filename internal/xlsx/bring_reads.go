@@ -149,7 +149,7 @@ func (b *bringing) lacks(f string, uses *[]*broughtName) (out []string) {
 				add(aPivot)
 			case strings.HasPrefix(fn, "CUBE"):
 				add("a data model")
-			case fn == "INDIRECT" && b.namesPlaces(f, d.Refs):
+			case fn == "INDIRECT" && b.namesPlaces(f):
 				add(inText)
 			}
 		}
@@ -186,28 +186,105 @@ func (b *bringing) asNamed(sheet string) string {
 var quotedText = regexp.MustCompile(`"(?:[^"]|"")*"`)
 
 // namesPlaces tells whether a text that INDIRECT makes a reference of may name
-// more than cells of the sheet itself: a text in the formula, or in a cell it
-// reads, has a sheet, a name or a table in it.
-func (b *bringing) namesPlaces(f string, refs []formula.Ref) bool {
+// more than cells of the sheet itself: a text in the formula, in a name it uses or
+// in a cell one of them reads is a sheet, a name or a table, or has one in it.
+func (b *bringing) namesPlaces(f string) bool { return b.namesIn(f, map[any]bool{}) }
+
+// namesIn goes through each name and cell once: seen has them.
+func (b *bringing) namesIn(f string, seen map[any]bool) bool {
 	named := func(t string) bool {
 		if strings.ContainsAny(t, "![") {
 			return true
 		}
-		_, table := b.table(strings.TrimSpace(t))
-		return table || b.name(strings.TrimSpace(t)) != nil
+		t = strings.TrimSpace(t)
+		_, table := b.table(t)
+		return table || b.name(t) != nil || slices.ContainsFunc(b.order, func(s string) bool { return strings.EqualFold(s, t) })
+	}
+	in := func(r grid.Range) (found bool) {
+		b.sheet.Each(r.Intersect(b.sheet.Used()), func(row, col int, c *grid.Cell) {
+			at := [2]int{row, col}
+			if found || seen[at] {
+				return
+			}
+			seen[at] = true
+			now := b.from.Value(b.sheet, row, col)
+			found = now != nil && (now.Pending || now.Kind == grid.Text && named(now.Text)) || c.Formula != "" && b.textNames(c.Formula, seen)
+		})
+		return found
+	}
+	if formula.GivesArg(f, "ADDRESS", 5) { // the sheet
+		return true
+	}
+	if slices.Contains(formula.Numbers(f), 33) && slices.ContainsFunc(formula.CalledFunctions(f), func(fn string) bool { return fn == "CHAR" || fn == "UNICHAR" }) {
+		return true // !
 	}
 	for _, t := range quotedText.FindAllString(f, -1) {
-		if named(strings.Trim(t, `"`)) {
+		if named(strings.ReplaceAll(t[1:len(t)-1], `""`, `"`)) {
 			return true
 		}
 	}
-	for _, r := range refs {
-		found := false
-		b.sheet.Each(r.Range.Intersect(b.sheet.Used()), func(row, col int, c *grid.Cell) {
-			found = found || c.Kind == grid.Text && named(c.Text)
-		})
-		if found {
+	d := formula.DepsOf(f)
+	for _, r := range d.Refs {
+		if in(r.Range) {
 			return true
+		}
+	}
+	for _, t := range b.tables {
+		if slices.ContainsFunc(d.Tables, func(name string) bool { return name == "" || strings.EqualFold(name, t.name) }) && in(t.ref) {
+			return true
+		}
+	}
+	// What these read is not in the formula: any cell, then.
+	if fns := formula.Calls(f); slices.Contains(fns, "OFFSET") || slices.Index(fns, "INDIRECT") != lastIndex(fns, "INDIRECT") {
+		if in(b.sheet.Used()) {
+			return true
+		}
+	}
+	for _, w := range b.words(f, d) {
+		if n := b.name(w); n != nil && !seen[n] {
+			seen[n] = true
+			if b.namesIn(n.text, seen) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// textNames is namesIn for the formula of a cell that is read, whose stored result
+// need not be the one it has: it matters where it makes a text.
+func (b *bringing) textNames(f string, seen map[any]bool) bool {
+	return strings.ContainsAny(f, `"&`) && b.namesIn(f, seen)
+}
+
+func lastIndex(list []string, s string) int {
+	for i := len(list) - 1; i >= 0; i-- {
+		if list[i] == s {
+			return i
+		}
+	}
+	return -1
+}
+
+// ofBook tells whether a formula, or a name it uses, tells of the workbook it is
+// in: which sheet this is, or how many there are. Its result there is none here.
+func (b *bringing) ofBook(f string) bool {
+	return b.calls(f, map[*broughtName]bool{}, "SHEET", "SHEETS")
+}
+
+func (b *bringing) calls(f string, seen map[*broughtName]bool, fns ...string) bool {
+	if slices.ContainsFunc(formula.CalledFunctions(f), func(fn string) bool { return slices.Contains(fns, fn) }) {
+		return true
+	}
+	if len(b.names) == 0 {
+		return false
+	}
+	for _, w := range b.words(f, formula.DepsOf(f)) {
+		if n := b.name(w); n != nil && !seen[n] {
+			seen[n] = true
+			if b.calls(n.text, seen, fns...) {
+				return true
+			}
 		}
 	}
 	return false
@@ -294,13 +371,33 @@ func (b *bringing) valued(f string) (string, bool) {
 	return f, ok
 }
 
+// inStead is a name's text as it stands in a formula for the name: in parentheses,
+// where it is more than one value or place (Tax*5 is (Rates!$A$1+0.1)*5). ok is false
+// where it names places by where it is used: =B1 of a name is another cell in every
+// cell, and a rule counts from elsewhere.
+func (n *broughtName) inStead() (text string, ok bool) {
+	text = strings.TrimSpace(n.text)
+	if text == "" || formula.Shift(text, 1, 1) != text {
+		return "", false
+	}
+	if plainRange.MatchString(text) || oneWord.MatchString(text) {
+		return text, true
+	}
+	return "(" + text + ")", true
+}
+
+// oneWord is a number, a text or a name.
+var oneWord = regexp.MustCompile(`^(?:"(?:[^"]|"")*"|[^\s'"!(),;:{}\[\]+*/&=<>^%#@-]+)$`)
+
 // unnamed puts what names that do not come refer to in their stead.
 func (b *bringing) unnamed(f string) string {
 	for range 5 {
 		was := f
 		for _, w := range b.words(f, formula.DepsOf(f)) {
 			if n := b.name(w); n != nil && len(b.lacks(n.text, nil)) > 0 {
-				f = formula.RenameName(f, b.own, w, n.text, func(string) bool { return true })
+				if text, ok := n.inStead(); ok {
+					f = formula.RenameName(f, b.own, w, text, func(string) bool { return true })
+				}
 			}
 		}
 		if f == was {

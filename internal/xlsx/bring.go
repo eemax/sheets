@@ -46,7 +46,10 @@ type bringing struct {
 	tables   []*broughtTable
 	stays    map[[2]int]string // formulas that cannot come, and what they lack
 	known    map[[2]int]bool   // formulas that come with a result that holds
+	again    [][2]int          // formulas whose result there is none here: SHEET()
 	losses   []*loss
+	rich     map[string]*node    // the lists that tell of these
+	apart    map[string][]string // what cells hold that is kept beside them, and where
 	said     []string
 	left     []string          // things on the sheet that do not come
 	look     *Sight            // of the other workbook, where the looks of its tables are needed
@@ -120,6 +123,9 @@ func (e *Editor) BringSheet(other Other, sheet, to string) (notes []string, err 
 	}
 	if err := e.goOn(data, b); err != nil {
 		return nil, err
+	}
+	for _, at := range b.again {
+		e.mustRecompute(b.to, at[0], at[1])
 	}
 	if b.days != 0 {
 		if err := b.checkDates(); err != nil {
@@ -453,6 +459,10 @@ func (b *bringing) notes() []string {
 		out = append(out, l.String())
 	}
 	out = append(out, b.left...)
+	for _, kind := range slices.Sorted(maps.Keys(b.apart)) {
+		at := b.apart[kind]
+		out = append(out, fmt.Sprintf("%s on %s %s not brought: #VALUE! stands there (%s)", countOf(len(at), kind), grid.QuoteSheet(b.own), map[bool]string{true: "is", false: "are"}[len(at) == 1], firstPlaces(at)))
+	}
 	for _, t := range b.tables {
 		if t.to != t.name {
 			out = append(out, fmt.Sprintf("its Excel table %s is %s here", t.name, t.to))
