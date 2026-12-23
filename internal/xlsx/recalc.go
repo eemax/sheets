@@ -828,9 +828,11 @@ func computeResults(st calcState) (calcResult, error) {
 	if st.known != nil {
 		// Of all formulas, those this reaches or has to compute alone.
 		all = map[cellKey]*formulaAt{}
-		for k := range st.known.reached(st.changed) {
-			f := st.known.at(k)
-			all[k], must[f] = f, true
+		if len(st.changed) > 0 { // else not even what reads who knows what is reached
+			for k := range st.known.reached(st.changed) {
+				f := st.known.at(k)
+				all[k], must[f] = f, true
+			}
 		}
 		for _, k := range st.known.pending() {
 			if f := st.known.at(k); f != nil {

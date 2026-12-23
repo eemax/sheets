@@ -3,7 +3,6 @@ package xlsx
 import (
 	"archive/zip"
 	"bytes"
-	"compress/flate"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -371,7 +370,7 @@ func serialize(f *excelize.File, pt *patches) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return zipped(list, p)
+	return zipped(list, p, false)
 }
 
 // patched is the workbook's parts as serialize writes them, and the package
@@ -613,8 +612,9 @@ func patched(f *excelize.File, pt *patches) ([]zipPart, *pkg, error) {
 	return list, p, nil
 }
 
-// zipped writes parts as a file.
-func zipped(list []zipPart, p *pkg) ([]byte, error) {
+// zipped writes parts as a file; loose, where it is for the next command of a
+// run to read (see loose.go).
+func zipped(list []zipPart, p *pkg, loose bool) ([]byte, error) {
 	var out bytes.Buffer
 	zw := zip.NewWriter(&out)
 	if chain, chainRels := p.chainPart(); chain != "" {
@@ -630,8 +630,26 @@ func zipped(list []zipPart, p *pkg) ([]byte, error) {
 		}
 		list = kept
 	}
-	packed := deflated(list)
+	if loose {
+		size := 0
+		for _, zp := range list {
+			size += len(zp.data) + 2*len(zp.name) + 300
+		}
+		if loose = size < looseMost; loose {
+			out.Grow(size)
+		}
+	}
+	var packed []packedPart
+	if !loose {
+		packed = deflated(list)
+	}
 	for i, zp := range list {
+		if loose {
+			if err := storeLoose(zw, zp); err != nil {
+				return nil, err
+			}
+			continue
+		}
 		if pk := packed[i]; pk.data != nil {
 			w, err := zw.CreateRaw(&zip.FileHeader{Name: zp.name, Method: zip.Deflate, CRC32: pk.crc,
 				CompressedSize64: uint64(len(pk.data)), UncompressedSize64: uint64(len(zp.data))})
@@ -695,6 +713,27 @@ type packedPart struct {
 	crc  uint32
 }
 
+// aside tells whether a part is deflated beside the others, not by the zip
+// writer.
+func aside(zp zipPart) bool {
+	return len(zp.data) >= 64<<10 && !strings.ContainsFunc(zp.name, func(r rune) bool { return r > 126 })
+}
+
+// storeLoose stores a part, with the header zipped gives it.
+func storeLoose(zw *zip.Writer, zp zipPart) error {
+	fh := looseHeader(zp.name, levelFull)
+	create := zw.CreateHeader
+	if aside(zp) {
+		fh.CRC32, fh.CompressedSize64, fh.UncompressedSize64 = crc32.ChecksumIEEE(zp.data), uint64(len(zp.data)), uint64(len(zp.data))
+		create = zw.CreateRaw
+	}
+	w, err := create(fh)
+	if err == nil {
+		_, err = w.Write(zp.data)
+	}
+	return err
+}
+
 // deflated deflates the large parts, several at once, as the zip writer
 // deflates them.
 func deflated(list []zipPart) []packedPart {
@@ -702,21 +741,15 @@ func deflated(list []zipPart) []packedPart {
 	var parts sync.WaitGroup
 	turn := make(chan struct{}, runtime.GOMAXPROCS(0))
 	for i, zp := range list {
-		if len(zp.data) < 64<<10 || strings.ContainsFunc(zp.name, func(r rune) bool { return r > 126 }) {
+		if !aside(zp) {
 			continue
 		}
 		parts.Go(func() {
 			turn <- struct{}{}
 			defer func() { <-turn }()
-			buf := bytes.NewBuffer(make([]byte, 0, len(zp.data)/4))
-			fw, err := flate.NewWriter(buf, 5)
-			if err != nil {
-				return
+			if b := deflate(zp.data, levelFull); b != nil {
+				out[i] = packedPart{b, crc32.ChecksumIEEE(zp.data)}
 			}
-			if _, err := fw.Write(zp.data); err != nil || fw.Close() != nil {
-				return
-			}
-			out[i] = packedPart{buf.Bytes(), crc32.ChecksumIEEE(zp.data)}
 		})
 	}
 	parts.Wait()

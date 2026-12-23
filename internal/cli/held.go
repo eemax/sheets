@@ -102,13 +102,19 @@ func (was *HeldRun) RunLed(st *xlsx.State, steps []HeldStep, lead func(i int, we
 	})
 }
 
-func runHeld(name string, st *xlsx.State, steps []HeldStep, led func(r *HeldRun, i int, upto []int, now *xlsx.State) ([]HeldStep, error)) (*HeldRun, error) {
+func runHeld(name string, st *xlsx.State, steps []HeldStep, led func(r *HeldRun, i int, upto []int, now *xlsx.State) ([]HeldStep, error)) (run *HeldRun, err error) {
 	if _, err := book.FormatOf(name); err != nil {
 		return nil, err
 	}
 	r := &HeldRun{name: name, before: st, After: st}
 	r.dir = memoryDir()
 	r.path = r.dir + name
+	stopped := st.Begin()
+	defer func() {
+		if err != nil && stopped {
+			st.Warming(nil)
+		}
+	}()
 	b := xlsx.Hold(r.path, st)
 	defer b.End()
 	r.session = newSession(r.path)
@@ -144,6 +150,17 @@ func runHeld(name string, st *xlsx.State, steps []HeldStep, led func(r *HeldRun,
 		}
 	}
 	r.After.Follow(r.before)
+	if r.After != r.before || stopped {
+		var made []*xlsx.State
+		for _, s := range r.Starts {
+			if s != r.before && s != r.After && !slices.Contains(made, s) {
+				made = append(made, s)
+			}
+		}
+		if kind, _ := book.FormatOf(name); kind == "xlsx" {
+			r.After.Warming(made)
+		}
+	}
 	r.Went = r.session.went
 	return r, nil
 }
@@ -154,22 +171,11 @@ func (r *HeldRun) guard() error {
 	if kind, _ := book.FormatOf(r.name); kind != "xlsx" || !r.After.Written() {
 		return nil
 	}
-	before, err := r.before.Data()
-	if err != nil && r.before != nil {
-		return err
-	}
-	after, err := r.After.Data()
+	after, note, err := xlsx.Guarded(r.before, r.After)
 	if err != nil {
 		return err
 	}
-	fixed, note, err := xlsx.Guard(before, after)
-	if err != nil {
-		return err
-	}
-	r.Note = note
-	if len(fixed) != len(after) || &fixed[0] != &after[0] {
-		r.After = xlsx.NewState(fixed)
-	}
+	r.After, r.Note = after, note
 	return nil
 }
 

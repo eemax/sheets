@@ -26,7 +26,7 @@ import (
 
 // Read loads a workbook from disk.
 func Read(filename string) (*grid.Workbook, error) {
-	if st, ok := HeldState(filename); ok && st != nil && !st.written() {
+	if st, ok := HeldState(filename); ok && st != nil && !st.whole() {
 		// Its size is asked for by few: the file is not written for it.
 		wb, err := st.Cells()
 		if err != nil {

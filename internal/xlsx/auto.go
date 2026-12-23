@@ -327,7 +327,7 @@ func (a *Auto) CopySheet(from, to string) (notes []string, err error) {
 	return
 }
 func (a *Auto) BringSheet(other Other, sheet, to string) (notes []string, err error) {
-	err = a.on(func(e *Editor) error { notes, err = e.BringSheet(other, sheet, to); return err })
+	err = a.on(nil, func(e *Editor) error { notes, err = e.BringSheet(other, sheet, to); return err })
 	return
 }
 func (a *Auto) MoveSheet(name, before, after string, first, last bool) error {

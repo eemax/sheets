@@ -5,9 +5,9 @@ order. Put back: writeWorkbook no longer drops the sheets excelize holds.
 
 --- a/internal/xlsx/package.go
 +++ b/internal/xlsx/package.go
-@@ -267,10 +267,6 @@
- 	if err != nil {
- 		return nil, err
+@@ -285,10 +285,6 @@
+ 			f.Pkg.Store(zp.name, pw.list[i].data)
+ 		}
  	}
 -	f.Sheet.Range(func(k, _ any) bool {
 -		f.Sheet.Delete(k)

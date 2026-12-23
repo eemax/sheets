@@ -5,6 +5,7 @@ import (
 	"maps"
 	"slices"
 	"sync"
+	"sync/atomic"
 
 	"github.com/eemax/sheets/internal/grid"
 )
@@ -20,7 +21,9 @@ import (
 type State struct {
 	mu    sync.Mutex
 	data  []byte
+	loose []byte // the file not put together yet, or still at hand so (see loose.go)
 	err   error
+	sound bool       // known to hold nothing Excel refuses
 	quick *quickEdit // what writes data; nil when only data itself is known
 
 	gridMu  sync.Mutex
@@ -30,7 +33,7 @@ type State struct {
 
 	factsMu sync.Mutex
 	facts   *facts
-	reads   *reading // what the edit that made it knew of its formulas, until its facts are known
+	reads   atomic.Pointer[reading] // what the edit that made it knew of its formulas, until its facts are known
 
 	sightMu  sync.Mutex // see sight_state.go
 	sight    *Sight
@@ -44,19 +47,45 @@ type State struct {
 // NewState is a file read into memory.
 func NewState(data []byte) *State { return &State{data: data} }
 
+// newLoose is a file a command of a run left for the next.
+func newLoose(data []byte) *State {
+	if isLoose(data) {
+		return &State{loose: data}
+	}
+	return NewState(data)
+}
+
 // Data is the file, written now if it was not yet.
-func (st *State) Data() ([]byte, error) {
+func (st *State) Data() ([]byte, error) { return st.file(true) }
+
+// now is Data for who only reads in it: a loose file as it is.
+func (st *State) now() ([]byte, error) { return st.file(false) }
+
+func (st *State) file(whole bool) ([]byte, error) {
 	if st == nil {
 		return nil, fs.ErrNotExist
 	}
 	st.mu.Lock()
 	defer st.mu.Unlock()
-	if st.data == nil && st.err == nil {
-		st.data, st.err = st.quick.write()
-		if st.err == nil && st.quick.depth >= quickDepth {
-			st.quick = nil // the states before it need not be kept for it
+	if st.data == nil && st.loose == nil && st.err == nil {
+		var b []byte
+		if b, st.err = st.quick.write(); st.err == nil {
+			if isLoose(b) {
+				st.loose = b
+			} else {
+				st.data = b
+			}
+			if st.quick.depth >= quickDepth {
+				st.quick = nil // the states before it need not be kept for it
+			}
 		}
 		st.shelf.use(st)
+	}
+	if whole && st.data == nil && st.err == nil {
+		st.data, st.err = tight(st.loose)
+	}
+	if !whole && st.loose != nil {
+		return st.loose, nil
 	}
 	return st.data, st.err
 }
@@ -72,6 +101,7 @@ const quickDepth = 200
 type shelf struct {
 	mu   sync.Mutex
 	list []*State // the last used last
+	warm *warmer
 }
 
 // shelved is how many versions stay at hand whole.
@@ -86,7 +116,7 @@ func (st *State) Follow(before *State) {
 		st.shelf = before.shelf
 		st.shelf.use(before) // others may be made from it: a program tries things
 	} else {
-		st.shelf = &shelf{}
+		st.shelf = &shelf{warm: &warmer{}}
 	}
 	st.shelf.use(st)
 }
@@ -115,7 +145,9 @@ func (st *State) unload() {
 	st.mu.Lock()
 	typed := st.quick != nil
 	if typed {
-		st.data = nil
+		st.data, st.loose = nil, nil
+	} else if st.data != nil {
+		st.loose = nil
 	}
 	st.mu.Unlock()
 	if typed {
@@ -125,7 +157,8 @@ func (st *State) unload() {
 	st.grid, st.lays = nil, nil
 	st.gridMu.Unlock()
 	st.factsMu.Lock()
-	st.facts, st.reads = nil, nil
+	st.facts = nil
+	st.reads.Store(nil)
 	st.factsMu.Unlock()
 	st.sightMu.Lock()
 	st.sight = nil
@@ -137,8 +170,11 @@ func (st *State) unload() {
 
 // told is what is known already of what the state's formulas read.
 func (st *State) told() *reading {
-	if st == nil || !st.factsMu.TryLock() {
-		return nil // being worked out: not for an edit to wait for
+	if st == nil {
+		return nil
+	}
+	if !st.factsMu.TryLock() { // being worked out: not for an edit to wait for
+		return st.reads.Load()
 	}
 	defer st.factsMu.Unlock()
 	if st.facts != nil {
@@ -147,15 +183,16 @@ func (st *State) told() *reading {
 		}
 		return st.facts.told
 	}
-	return st.reads
+	return st.reads.Load()
 }
 
 // from has a state take what the edit that made it knew of its formulas.
 func (st *State) from(res *calcResult) *State {
 	if res != nil && res.reads != nil {
-		if st.reads = res.reads; !st.reads.acyclic && !st.reads.outside {
-			st.reads.acyclic = !res.cycle && !st.reads.linked
+		if r := res.reads; !r.acyclic && !r.outside {
+			r.acyclic = !res.cycle && !r.linked
 		}
+		st.reads.Store(res.reads)
 	}
 	return st
 }
@@ -172,11 +209,18 @@ func (st *State) bytes() []byte {
 // Written is written, for the package cli.
 func (st *State) Written() bool { return st.written() }
 
+// whole tells whether the file is there, put together, without doing it.
+func (st *State) whole() bool {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	return st.data != nil
+}
+
 // written tells whether the file is there without writing it.
 func (st *State) written() bool {
 	st.mu.Lock()
 	defer st.mu.Unlock()
-	return st.data != nil || st.quick == nil
+	return st.data != nil || st.loose != nil || st.quick == nil
 }
 
 // Grid is the workbook's cells, for reading only: whoever keeps the state
@@ -185,7 +229,7 @@ func (st *State) Grid() (*grid.Workbook, error) {
 	st.gridMu.Lock()
 	defer st.gridMu.Unlock()
 	if st.grid == nil && st.gridErr == nil {
-		data, err := st.Data()
+		data, err := st.now()
 		if err != nil {
 			return nil, err
 		}
@@ -220,7 +264,7 @@ func (st *State) layouts() map[string]*layout {
 	lays := st.lays
 	st.gridMu.Unlock()
 	if lays == nil { // of a state typed into, whose file is read for them alone
-		data, err := st.Data()
+		data, err := st.now()
 		if err != nil {
 			return nil
 		}
@@ -258,7 +302,7 @@ func stateOf(data []byte) *State {
 	for _, b := range batches {
 		for _, st := range [2]*State{b.state, b.start} {
 			if st != nil && st.mu.TryLock() {
-				same := len(st.data) == len(data) && &st.data[0] == &data[0]
+				same := sameBytes(st.data, data) || sameBytes(st.loose, data)
 				st.mu.Unlock()
 				if same {
 					return st
@@ -268,3 +312,6 @@ func stateOf(data []byte) *State {
 	}
 	return nil
 }
+
+// sameBytes tells whether a and b are one and the same slice.
+func sameBytes(a, b []byte) bool { return len(a) == len(b) && len(a) > 0 && &a[0] == &b[0] }

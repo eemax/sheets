@@ -369,7 +369,7 @@ func (a *app) readSide(path string, cr *xlsx.CheckResult) (*sideOf, error) {
 		x.wb, err = open(path)
 		return x, err
 	}
-	if x.data, err = xlsx.ReadFile(path); err != nil {
+	if x.data, err = xlsx.Peek(path); err != nil {
 		return nil, err
 	}
 	if cr == nil {

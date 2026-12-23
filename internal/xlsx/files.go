@@ -92,6 +92,17 @@ func (b *Batch) End() {
 func (b *Batch) Start() []byte { return b.start.bytes() }
 func (b *Batch) Data() []byte  { return b.state.bytes() }
 
+// Peek gives both for who only looks into them, as the function Peek does.
+func (b *Batch) Peek() (start, now []byte) {
+	if b.start != nil {
+		start, _ = b.start.now()
+	}
+	if b.state != nil {
+		now, _ = b.state.now()
+	}
+	return start, now
+}
+
 // State is the workbook as the batch's commands have left it.
 func (b *Batch) State() *State { return b.state }
 
@@ -114,7 +125,8 @@ func (b *Batch) Commit() error {
 		b.outer.put(b.state)
 		return nil
 	}
-	return writeAtomic(b.path, b.Data())
+	data := b.Data()
+	return writeKnown(b.path, data, looseParts(b.state.loose))
 }
 
 // held returns the running batch that holds path, if one does.
@@ -149,7 +161,7 @@ func readFile(path string) ([]byte, error) {
 		if b.state == nil {
 			return nil, &fs.PathError{Op: "open", Path: path, Err: fs.ErrNotExist}
 		}
-		return b.state.Data()
+		return b.state.now()
 	}
 	return os.ReadFile(path)
 }

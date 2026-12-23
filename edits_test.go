@@ -363,18 +363,8 @@ func beside(s *grid.Sheet) string {
 			fmt.Fprintf(&out, "%s %+v\n", f.Name, v.Field(i).Interface())
 		}
 	}
-	said := pointer.ReplaceAllString(out.String(), "Fixed")
-	for _, c := range s.Charts {
-		for _, x := range c.Series {
-			if x.Fixed != nil {
-				said += fmt.Sprintf("%+v\n", *x.Fixed)
-			}
-		}
-	}
-	return said
+	return out.String()
 }
-
-var pointer = regexp.MustCompile("Fixed:0x[0-9a-f]+")
 
 // Any number of goroutines work from one version, and from those it leads to:
 // each finds what it would have found alone.

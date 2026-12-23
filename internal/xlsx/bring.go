@@ -725,7 +725,7 @@ func (b *bookParts) sliced(t tablePart) bool {
 
 // file writes the parts as a file. The results its sheets were vouched for hold
 // still; it is for the editor alone, which knows which.
-func (b *bookParts) file() ([]byte, error) { return zipped(b.list, b.p) }
+func (b *bookParts) file() ([]byte, error) { return zipped(b.list, b.p, false) }
 
 // relativeTo is a part's name as the relationships of another write it.
 func relativeTo(part, target string) string {

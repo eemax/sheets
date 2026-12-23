@@ -70,11 +70,13 @@ func (s *StreamEditor) saveHeld(b *Batch) error {
 		}
 	}
 	s.doneWith(pl.sb)
+	s.loose = true
 	buf, err := s.write(pl)
+	s.loose = false
 	if err != nil {
 		return err
 	}
-	b.put(NewState(buf).from(s.res))
+	b.put(newLoose(buf).from(s.res))
 	return nil
 }
 
@@ -245,10 +247,24 @@ func (s *StreamEditor) write(pl *savePlan) ([]byte, error) {
 
 	s.texts = map[uint32][]byte{}
 	var out bytes.Buffer
+	size := uint64(0)
+	for _, zf := range s.zr.File {
+		size += zf.UncompressedSize64 + 2*uint64(len(zf.Name)) + 300
+	}
+	loose := s.loose && size < looseMost
+	if loose {
+		out.Grow(int(size + size/16))
+	}
 	zw := zip.NewWriter(&out)
-	zw.RegisterCompressor(zip.Deflate, func(w io.Writer) (io.WriteCloser, error) { return flate.NewWriter(w, flate.BestSpeed) })
+	zw.RegisterCompressor(zip.Deflate, func(w io.Writer) (io.WriteCloser, error) { return flate.NewWriter(w, levelStream) })
+	header := func(name string) *zip.FileHeader {
+		if loose {
+			return looseHeader(name, levelStream)
+		}
+		return &zip.FileHeader{Name: name, Method: zip.Deflate}
+	}
 	write := func(name string, b []byte) error {
-		w, err := zw.CreateHeader(&zip.FileHeader{Name: name, Method: zip.Deflate})
+		w, err := zw.CreateHeader(header(name))
 		if err != nil {
 			return err
 		}
@@ -319,7 +335,7 @@ func (s *StreamEditor) write(pl *savePlan) ([]byte, error) {
 			if err != nil {
 				return nil, err
 			}
-			fh := &zip.FileHeader{Name: name, Method: zip.Deflate}
+			fh := header(name)
 			w, err := zw.CreateHeader(fh)
 			if err != nil {
 				r.Close()
@@ -333,7 +349,7 @@ func (s *StreamEditor) write(pl *savePlan) ([]byte, error) {
 			// What is read and written is kept for the guard, when it is large.
 			var in io.Reader = r
 			to := []io.Writer{w, h}
-			if n := zf.UncompressedSize64; n > 1<<20 && n < 1<<28 {
+			if n := zf.UncompressedSize64; n > 1<<20 && n < 1<<28 && !loose {
 				was, now := bytes.NewBuffer(make([]byte, 0, n)), bytes.NewBuffer(make([]byte, 0, n+n/16))
 				if to = append(to, now); s.sorted != nil && s.sorted.sheet == sheet {
 					was = bytes.NewBuffer(s.sorted.was)

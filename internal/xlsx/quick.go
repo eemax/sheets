@@ -44,11 +44,13 @@ type quickEdit struct {
 
 // OpenState opens a held workbook for editing, as OpenAuto does a file.
 func OpenState(path string, st *State) (*Auto, error) {
-	st.factsMu.Lock()
-	f := st.facts
-	st.factsMu.Unlock()
+	var f *facts
+	if st.factsMu.TryLock() { // else being worked out: who needs them waits
+		f = st.facts
+		st.factsMu.Unlock()
+	}
 	if f == nil || f.slow != "" {
-		data, err := st.Data()
+		data, err := st.now()
 		if err != nil {
 			return nil, err
 		}
@@ -90,7 +92,7 @@ func (s *StreamEditor) settle() error {
 	if s.st == nil || s.facts == nil {
 		return nil
 	}
-	data, err := s.st.Data()
+	data, err := s.st.now()
 	if err != nil {
 		return err
 	}
@@ -360,7 +362,7 @@ func (s *StreamEditor) next(pl *savePlan) (*State, error) {
 	}
 	s.st.mu.Unlock()
 	next := &State{quick: q, grid: out}
-	if len(now.reads.own) <= quickMost { // else read anew when next asked
+	if len(now.reads.laid) <= layersMost { // else read anew when next asked
 		next.facts = &now
 	}
 	return next, nil
@@ -490,7 +492,9 @@ func (q *quickEdit) write() ([]byte, error) {
 		prev := steps[len(steps)-1].prev
 		prev.mu.Lock()
 		more := prev.quick
-		data = prev.data
+		if data = prev.data; prev.loose != nil {
+			data = prev.loose
+		}
 		err := prev.err
 		prev.mu.Unlock()
 		if err != nil {

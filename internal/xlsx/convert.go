@@ -12,7 +12,16 @@ import (
 
 // ReadFile reads a file sheets works on: from disk, or from the batch
 // holding it (see files.go).
-func ReadFile(path string) ([]byte, error) { return readFile(path) }
+func ReadFile(path string) ([]byte, error) {
+	if st, ok := HeldState(path); ok && st != nil {
+		return st.Data()
+	}
+	return readFile(path)
+}
+
+// Peek is ReadFile for who only looks into the file: it may be one a run has
+// not put together yet (see loose.go), which is no file to keep.
+func Peek(path string) ([]byte, error) { return readFile(path) }
 
 // WriteFile replaces a file atomically, keeping its undo history (or
 // hands it to the batch holding it).

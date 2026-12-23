@@ -198,13 +198,13 @@ func (r *reading) tells(fs []*formulaAt, rs *resolver) bool {
 	}
 	r.index()
 	n := len(r.at)
-	for k, o := range r.own {
+	r.written(func(k cellKey, o *ownFormula) {
 		if _, had := r.at[k]; had && o == nil {
 			n--
 		} else if !had && o != nil {
 			n++
 		}
-	}
+	})
 	if n != len(fs) {
 		return false
 	}

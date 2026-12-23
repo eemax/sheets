@@ -24,11 +24,11 @@ func (a *app) stylingPaintedOver(b *xlsx.Batch) []string {
 		return nil
 	}
 	s.restyled = false // told
-	after := b.Data()
+	start, after := b.Peek()
 	if !isXLSX(after) {
 		return nil
 	}
-	return a.paintedOver(s.path, after, nil, sameLooks(xlsx.StyledSince(b.Start(), after)))
+	return a.paintedOver(s.path, after, nil, sameLooks(xlsx.StyledSince(start, after)))
 }
 
 // sameLooks puts the ranges of a sheet given one look together: a script gives
@@ -54,7 +54,7 @@ func (a *app) saved(path string) []byte {
 		return nil
 	}
 	if a.held {
-		data, _ := xlsx.ReadFile(path)
+		data, _ := xlsx.Peek(path)
 		return data
 	}
 	return a.session.after

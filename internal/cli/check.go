@@ -233,7 +233,7 @@ func (a *app) checkFile(path string, fix bool) (*checkResult, *xlsx.CheckResult,
 		res.Findings = lintFindings(lint.Check(wb, lint.Options{}))
 		return res, nil, nil
 	}
-	data, err := xlsx.ReadFile(path)
+	data, err := xlsx.Peek(path)
 	if err != nil {
 		return nil, nil, err
 	}

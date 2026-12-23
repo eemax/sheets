@@ -59,7 +59,7 @@ func (st *State) factsOf() (*facts, error) {
 	if err != nil {
 		return nil, err
 	}
-	data, err := st.Data()
+	data, err := st.now()
 	if err != nil {
 		return nil, err
 	}
@@ -82,7 +82,7 @@ func (st *State) factsOf() (*facts, error) {
 	case f.stylesPart == "":
 		f.slow = "it has no styles"
 	}
-	if f.slow == "" {
+	if f.slow == "" && !st.isSound() {
 		// What Excel would refuse of the file as it is, a save puts right.
 		if fixed, _, err := Guard(data, data); err != nil || len(fixed) != len(data) || &fixed[0] != &data[0] {
 			f.slow = "its file has to be put right first"
@@ -100,11 +100,12 @@ func (st *State) factsOf() (*facts, error) {
 		}
 		f.book = &sharedBook{}
 		var quick bool
-		if f.reads, quick = readingOf(s, st.reads); !quick {
+		if f.reads, quick = readingOf(s, st.reads.Load()); !quick {
 			f.told, f.reads, f.slow = f.reads, nil, "it has a circular reference, or reads another workbook"
 		}
 	}
-	st.facts, st.reads = f, nil
+	st.facts = f
+	st.reads.Store(nil)
 	return f, nil
 }
 
@@ -307,16 +308,71 @@ func (l *sheetLooks) with(cells map[[2]int]int32) *sheetLooks {
 }
 
 // reading tells which formulas read which cells, kept: of all of a workbook's
-// formulas, as they were read in one go, with those written since in own, which
-// has an index of its own.
+// formulas, as they were read in one go, with those written since laid over them.
 type reading struct {
 	rs *resolver
 	*readAll
-	acyclic bool                    // known to have no circular reference
-	own     map[cellKey]*ownFormula // nil: no formula there any more
-	ownX    *depIndex
-	ownAt   []cellKey
-	outside bool // one of own reads another workbook
+	acyclic bool        // known to have no circular reference
+	laid    []*ownLayer // the last written last
+	outside bool        // one of them reads another workbook
+}
+
+// ownLayer are formulas written, with an index of their own. An edit makes the
+// last layer again with what it wrote, and lays another over one grown large.
+type ownLayer struct {
+	own map[cellKey]*ownFormula // nil: no formula there any more
+	x   *depIndex
+	at  []cellKey
+}
+
+// A layer is grown large from ownMost formulas; over layersMost of them all is
+// read anew.
+var ownMost = 500
+
+const layersMost = 8
+
+// over tells whether a cell was written in one of the layers from n on.
+func (r *reading) over(k cellKey, n int) bool {
+	for _, l := range r.laid[n:] {
+		if _, ok := l.own[k]; ok {
+			return true
+		}
+	}
+	return false
+}
+
+// written calls fn for every cell in the layers, with what stands there.
+func (r *reading) written(fn func(k cellKey, o *ownFormula)) {
+	for n, l := range r.laid {
+		for k, o := range l.own {
+			if !r.over(k, n+1) {
+				fn(k, o)
+			}
+		}
+	}
+}
+
+// walks find the readers of a cell in all there is, and always those of which
+// it cannot be told whether they are.
+func (r *reading) walks(found, always func(cellKey)) []*walk {
+	from := func(n int, x *depIndex, at []cellKey) *walk {
+		in := func(fn func(cellKey)) func(int) {
+			return func(id int) {
+				if !r.over(at[id], n) {
+					fn(at[id])
+				}
+			}
+		}
+		for _, id := range x.always {
+			in(always)(id)
+		}
+		return &walk{x: x, found: in(found)}
+	}
+	out := []*walk{from(0, r.x, r.keys)}
+	for n, l := range r.laid {
+		out = append(out, from(n+1, l.x, l.at))
+	}
+	return out
 }
 
 type ownFormula struct {
@@ -368,7 +424,7 @@ func (st *State) readsNow() (*reading, error) {
 			return nil, err
 		}
 		s := &StreamEditor{wb: wb, p: f.p, zr: f.zr, data: f.data, wbPath: f.wbPath, parts: f.parts, tables: f.tables}
-		f.told, _ = readingOf(s, st.reads)
+		f.told, _ = readingOf(s, st.reads.Load())
 	}
 	return f.told, nil
 }
@@ -408,22 +464,8 @@ func (st *State) ReadBy(sheet string, row, col int) (readers, perhaps []CellAt, 
 	}
 	add := func(to *[]CellAt, k cellKey) { *to = append(*to, CellAt{k.sheet, k.row, k.col}) }
 	k := keyOf(sheet, row, col)
-	base := &walk{x: r.x, found: func(id int) {
-		if _, over := r.own[r.keys[id]]; !over {
-			add(&readers, r.keys[id])
-		}
-	}}
-	base.readers(k)
-	for _, id := range r.x.always {
-		if _, over := r.own[r.keys[id]]; !over {
-			add(&perhaps, r.keys[id])
-		}
-	}
-	if r.ownX != nil {
-		(&walk{x: r.ownX, found: func(id int) { add(&readers, r.ownAt[id]) }}).readers(k)
-		for _, id := range r.ownX.always {
-			add(&perhaps, r.ownAt[id])
-		}
+	for _, w := range r.walks(func(k cellKey) { add(&readers, k) }, func(k cellKey) { add(&perhaps, k) }) {
+		w.readers(k)
 	}
 	return readers, perhaps, nil
 }
@@ -444,11 +486,13 @@ func (r *reading) formula(f *formulaAt) *ownFormula {
 
 // calcAt is the text computed for the formula at a cell, if it is known.
 func (r *reading) calcAt(k cellKey) string {
-	if o, ok := r.own[k]; ok {
-		if o == nil {
-			return ""
+	for _, l := range slices.Backward(r.laid) {
+		if o, ok := l.own[k]; ok {
+			if o == nil {
+				return ""
+			}
+			return o.calc
 		}
-		return o.calc
 	}
 	if id, ok := r.at[k]; ok {
 		return r.calc[id]
@@ -458,17 +502,12 @@ func (r *reading) calcAt(k cellKey) string {
 
 // anyLoose tells whether some formula may read more than can be told of it.
 func (r *reading) anyLoose() bool {
-	for _, o := range r.own {
-		if o != nil && o.loose {
-			return true
-		}
-	}
+	any := false
+	r.written(func(_ cellKey, o *ownFormula) { any = any || o != nil && o.loose })
 	for id := range r.loose {
-		if _, gone := r.own[r.keys[id]]; !gone {
-			return true
-		}
+		any = any || !r.over(r.keys[id], 0)
 	}
-	return false
+	return any
 }
 
 // with is the reading once formulas were written, or written over (nil).
@@ -478,35 +517,39 @@ func (r *reading) with(fs map[cellKey]*formulaAt) *reading {
 	}
 	out := *r
 	out.acyclic = false // until it is seen that it is
-	out.own = maps.Clone(r.own)
-	if out.own == nil {
-		out.own = map[cellKey]*ownFormula{}
+	top := &ownLayer{x: newDepIndex()}
+	under := r.laid
+	if n := len(under) - 1; n >= 0 && len(under[n].own) < ownMost {
+		top.own, under = maps.Clone(under[n].own), under[:n:n]
+	} else {
+		top.own, under = make(map[cellKey]*ownFormula, len(fs)), slices.Clip(under)
 	}
+	out.laid = under
 	for k, f := range fs {
 		if f == nil {
-			if _, had := r.at[k]; had {
-				out.own[k] = nil
+			if _, had := r.at[k]; had || out.over(k, 0) {
+				top.own[k] = nil
 			} else {
-				delete(out.own, k)
+				delete(top.own, k)
 			}
 			continue
 		}
-		out.own[k] = r.formula(f)
+		top.own[k] = r.formula(f)
 		out.outside = out.outside || r.rs.linked(calcOf(f), f.sheet)
 	}
-	out.ownX, out.ownAt = newDepIndex(), nil
-	for k, o := range out.own {
+	out.laid = append(under, top)
+	for k, o := range top.own {
 		if o == nil {
 			continue
 		}
-		id := len(out.ownAt)
-		out.ownAt = append(out.ownAt, k)
+		id := len(top.at)
+		top.at = append(top.at, k)
 		if o.always {
-			out.ownX.always = append(out.ownX.always, id)
+			top.x.always = append(top.x.always, id)
 			continue
 		}
 		for _, ref := range o.refs {
-			out.ownX.add(id, ref.Sheet, ref.Range)
+			top.x.add(id, ref.Sheet, ref.Range)
 		}
 	}
 	return &out
@@ -530,22 +573,7 @@ func (r *reading) reached(changed map[cellKey]string, isFormula func(cellKey) bo
 			queue = append(queue, k)
 		}
 	}
-	base := &walk{x: r.x, found: func(id int) {
-		if _, over := r.own[r.keys[id]]; !over {
-			reach(r.keys[id])
-		}
-	}}
-	for _, id := range r.x.always {
-		base.found(id)
-	}
-	walks := []*walk{base}
-	if r.ownX != nil {
-		own := &walk{x: r.ownX, found: func(id int) { reach(r.ownAt[id]) }}
-		for _, id := range r.ownX.always {
-			own.found(id)
-		}
-		walks = append(walks, own)
-	}
+	walks := r.walks(reach, reach)
 	for len(queue) > 0 {
 		k := queue[0]
 		queue = queue[1:]

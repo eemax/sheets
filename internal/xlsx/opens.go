@@ -152,6 +152,21 @@ func Refusals(data []byte) ([]Refusal, error) {
 	return o.refusals(map[string]seenPart{}), nil
 }
 
+// counts are how many styles and pieces of metadata a cell can name; styles is
+// -1 where that is not known.
+func (o *opening) counts() (styles, metas int) {
+	styles = -1
+	if b, err := o.p.read(o.rel("/styles")); err == nil {
+		b, _ = unprefix(b)
+		styles = countIn(b, "cellXfs", "xf")
+	}
+	if b, err := o.p.read(o.rel("/sheetMetadata")); err == nil {
+		b, _ = unprefix(b)
+		metas = max(0, countIn(b, "valueMetadata", "bk"))
+	}
+	return styles, metas
+}
+
 func (o *opening) refusals(seen map[string]seenPart) []Refusal {
 	var out []Refusal
 	each := func(part, ctx string, find func([]byte) []Refusal) {
@@ -187,15 +202,7 @@ func (o *opening) refusals(seen map[string]seenPart) []Refusal {
 		seen[key] = seenPart{f.CRC32, f.UncompressedSize64, ctx, list, b}
 		out = append(out, list...)
 	}
-	styles, metas := -1, 0
-	if b, err := o.p.read(o.rel("/styles")); err == nil {
-		b, _ = unprefix(b)
-		styles = countIn(b, "cellXfs", "xf")
-	}
-	if b, err := o.p.read(o.rel("/sheetMetadata")); err == nil {
-		b, _ = unprefix(b)
-		metas = max(0, countIn(b, "valueMetadata", "bk"))
-	}
+	styles, metas := o.counts()
 	names := make([]string, 0, len(o.sheets))
 	for n := range o.sheets {
 		names = append(names, n)
@@ -646,8 +653,47 @@ func (s *sheetScan) tail(b []byte) {
 // Guard is what every save passes, for who holds a workbook: the file to keep,
 // and a note on what Excel already refused before.
 func Guard(before, after []byte) (out []byte, note string, err error) {
-	out, err = guardSaying("", before, after, nil, func(_, s string) { note = s })
+	out, _, err = guardSaying("", before, after, nil, false, func(_, s string) { note = s })
 	return out, note, err
+}
+
+// Guarded is Guard for two versions of a held workbook, before nil for a new
+// one. What is found stays known of them, so that the next version is looked
+// through only where it is another.
+func Guarded(before, after *State) (out *State, note string, err error) {
+	var was []byte
+	if before != nil {
+		if was, err = before.now(); err != nil {
+			return nil, "", err
+		}
+	}
+	now, err := after.now()
+	if err != nil {
+		return nil, "", err
+	}
+	known := looseParts(now)
+	fixed, clean, err := guardSaying("", was, now, known, before.isSound(), func(_, s string) { note = s })
+	if err != nil {
+		return nil, "", err
+	}
+	if !sameBytes(fixed, now) {
+		return newLoose(fixed), note, nil
+	}
+	if clean {
+		after.mu.Lock()
+		after.sound = true
+		after.mu.Unlock()
+	}
+	return after, note, nil
+}
+
+func (st *State) isSound() bool {
+	if st == nil {
+		return false
+	}
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	return st.sound
 }
 
 // Opening, when set, is told what a save did about what Excel refuses in a
@@ -662,13 +708,16 @@ var Opening func(path, note string)
 // known are parts of either whose content the caller has at hand, by their
 // CRC: a sheet of 150,000 rows takes longer to inflate than to look through.
 func guard(name string, before, after []byte, known map[uint32][]byte) ([]byte, error) {
-	return guardSaying(name, before, after, known, Opening)
+	out, _, err := guardSaying(name, before, after, known, false, Opening)
+	return out, err
 }
 
-func guardSaying(name string, before, after []byte, known map[uint32][]byte, say func(path, note string)) ([]byte, error) {
+// guardSaying is guard; sound, where before is known to hold nothing Excel
+// refuses. clean tells that of after.
+func guardSaying(name string, before, after []byte, known map[uint32][]byte, sound bool, say func(path, note string)) (out []byte, clean bool, err error) {
 	o, err := openPackage(after)
 	if err != nil {
-		return after, nil // no workbook: not for this to say
+		return after, false, nil // no workbook: not for this to say
 	}
 	o.known = known
 	var had []Refusal
@@ -679,12 +728,18 @@ func guardSaying(name string, before, after []byte, known map[uint32][]byte, say
 			// It is left out of what is saved, right or wrong. Saying that it
 			// was wrong takes a fifth longer, so a large file goes without.
 			was.noChain = o.rel(chainRel) == "" && len(before) > 1<<20
-			was.readEarly(o)
+			if !sound {
+				was.readEarly(o)
+			}
 		} else {
 			was = nil
 		}
 	}
 	seen := map[string]seenPart{}
+	if was != nil && sound {
+		o.passOver(was, seen)
+		was = nil
+	}
 	has := o.refusals(seen)
 	if was != nil {
 		had = was.refusals(seen)
@@ -693,11 +748,11 @@ func guardSaying(name string, before, after []byte, known map[uint32][]byte, say
 		if len(had) > 0 && say != nil {
 			say(name, "Excel would not open this file before this change: "+had[0].String()+". Nothing it is known to refuse is left in it")
 		}
-		return after, nil
+		return after, true, nil
 	}
 	fixed, left, err := storeErrors(after, o, has, seen)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if added := newRefusals(had, left); len(added) > 0 {
 		r := added[0]
@@ -705,7 +760,7 @@ func guardSaying(name string, before, after []byte, known map[uint32][]byte, say
 		if len(added) > 1 {
 			more = fmt.Sprintf(" (and %d more)", len(added)-1)
 		}
-		return nil, fmt.Errorf("Excel would not open the file this would save: %s%s. Nothing was saved, and the file is as it was. What to do: %s", r, more, r.Do)
+		return nil, false, fmt.Errorf("Excel would not open the file this would save: %s%s. Nothing was saved, and the file is as it was. What to do: %s", r, more, r.Do)
 	}
 	if len(had) > 0 && say != nil {
 		if len(left) > 0 {
@@ -715,7 +770,31 @@ func guardSaying(name string, before, after []byte, known map[uint32][]byte, say
 			say(name, "Excel would not open this file before this change: "+had[0].String()+". Nothing it is known to refuse is left in it")
 		}
 	}
-	return fixed, nil
+	return fixed, false, nil
+}
+
+// passOver notes the parts a sound version of the file has too: nothing is to
+// be found in them. A sheet's cells may use fewer styles than there are now, not
+// more.
+func (o *opening) passOver(was *opening, seen map[string]seenPart) {
+	if o.rel(chainRel) != "" {
+		return // it is held against the cells of every sheet
+	}
+	s0, m0 := was.counts()
+	s1, m1 := o.counts()
+	if s1 < s0 || m1 < m0 {
+		return
+	}
+	note := func(part, ctx string) {
+		if f, g := was.file(part), o.file(part); f != nil && g != nil {
+			seen[strings.ToLower(f.Name)] = seenPart{crc: f.CRC32, size: f.UncompressedSize64, ctx: ctx}
+		}
+	}
+	for name, part := range was.sheets {
+		if o.sheets[name] == part {
+			note(part, fmt.Sprint(name, s1, m1))
+		}
+	}
 }
 
 // newRefusals lists the refusals a change added: more of a kind than there

@@ -139,6 +139,8 @@ type Editor struct {
 	reads *reading
 	// parts are the sheets' parts as opened, by name.
 	parts map[string]string
+	// loose has the file written for the next command of a run (see loose.go).
+	loose bool
 
 	// lineOps are the rows, columns and sheets inserted, deleted or
 	// renamed, and out the file as last rendered, for the change report
@@ -621,6 +623,8 @@ func (e *Editor) Evaluate(sheet string, row, col int) (v grid.Cell, note string,
 // would change (warnings included). Excel and LibreOffice are told to
 // recalculate on open, since cached formula results may now be stale.
 func (e *Editor) Save(dryRun bool) error {
+	b := held(e.path)
+	e.loose = b != nil && !dryRun
 	buf, err := e.Render()
 	if err != nil {
 		return err
@@ -628,8 +632,8 @@ func (e *Editor) Save(dryRun bool) error {
 	if dryRun {
 		return wouldSave(e.path, buf, nil)
 	}
-	if b := held(e.path); b != nil {
-		b.put(NewState(buf).from(e.res))
+	if b != nil {
+		b.put(newLoose(buf).from(e.res))
 		return nil
 	}
 	return writeAtomic(e.path, buf)
@@ -675,7 +679,7 @@ func (e *Editor) Render() ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	buf, err := zipped(list, p)
+	buf, err := zipped(list, p, e.loose)
 	if err != nil {
 		return nil, err
 	}
@@ -750,12 +754,18 @@ func writeAtomic(path string, buf []byte) error { return writeKnown(path, buf, n
 // writeKnown is writeAtomic with parts of the file for the guard (see guard).
 func writeKnown(path string, buf []byte, known map[uint32][]byte) error {
 	if b := held(path); b != nil {
-		b.put(NewState(buf))
+		b.put(newLoose(buf))
 		return nil
 	}
 	dir := filepath.Dir(path)
 	if _, err := os.Stat(dir); err != nil {
 		return fmt.Errorf("cannot write %s: %w", path, err)
+	}
+	if isLoose(buf) { // made of parts of one a run holds
+		var err error
+		if buf, err = tight(buf); err != nil {
+			return err
+		}
 	}
 	before, err := os.ReadFile(path)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
