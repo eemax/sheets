@@ -358,16 +358,68 @@ func lastOf(v []float64) int {
 // chartXML writes a chart whose spec is filled, and the formula of the hidden
 // name it needs, if any.
 func chartXML(spec ChartSpec, id int) (part, focus string) {
-	d := &draw{spec: spec.inOrder(), cells: spec, id: id, w: float64(spec.Width), h: float64(spec.Height), accent: rgb(Palette[0]), face: spec.Font}
+	d, title, plot := drawn(spec, id)
+	d.keepPlot()
+	legend := d.legend()
+	in := `<c:layout><c:manualLayout><c:layoutTarget val="inner"/><c:xMode val="edge"/><c:yMode val="edge"/><c:x val="` + frac(d.left/d.w) + `"/><c:y val="` + frac(d.top/d.h) +
+		`"/><c:w val="` + frac((d.w-d.left-d.right)/d.w) + `"/><c:h val="` + frac((d.h-d.top-d.bottom)/d.h) + `"/></c:manualLayout></c:layout>`
+	return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` + "\n" +
+		`<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><c:roundedCorners val="0"/><c:chart>` +
+		title + `<c:autoTitleDeleted val="0"/><c:plotArea>` + in + plot + `<c:spPr><a:noFill/>` + unlined + `</c:spPr></c:plotArea>` + legend +
+		`<c:plotVisOnly val="1"/><c:dispBlanksAs val="gap"/></c:chart><c:spPr>` + solid(paper) + unlined + `</c:spPr>` + d.text(sizeText, false, inkSoft, "") + `</c:chartSpace>`, d.focus
+}
+
+// The least a plot can be read in, in pixels.
+const leastWide, leastHigh = 60, 34
+
+// roomLeft tells whether the words and numbers of a chart leave its plot any.
+func (s *ChartSpec) roomLeft() bool {
+	d, _, _ := drawn(*s, 0)
+	return d.w-d.left-d.right >= leastWide && d.h-d.top-d.bottom >= leastHigh
+}
+
+// Alike is how many series beside the one that stands out share a grey with
+// another and are told apart by nothing but the legend: 0 where they are few, or
+// each has its name beside it.
+func (s *ChartSpec) Alike() int {
+	if s.Focus != FocusSeries || s.Rate > 0 || !slices.Contains([]string{"column", "bar", "area"}, s.Type) {
+		return 0
+	}
+	greys := 3
+	if s.Stacked {
+		greys = len(quietShades)
+	}
+	if d, _, _ := drawn(*s, 0); d.spec.Legend && len(s.Series)-1 > greys {
+		return len(s.Series) - 1
+	}
+	return 0
+}
+
+// keepPlot has a chart that got longer names since it was given its size keep
+// some of a plot: what stands beside it gives way.
+func (d *draw) keepPlot() {
+	give := func(a, b *float64, whole, least float64) {
+		if over := *a + *b + least - whole; over > 0 {
+			k := max((whole-least)/(*a+*b), 0)
+			*a, *b = *a*k, *b*k
+		}
+	}
+	d.left, d.right, d.top, d.bottom = max(d.left, 0), max(d.right, 0), max(d.top, 0), max(d.bottom, 0)
+	give(&d.left, &d.right, d.w, min(leastWide, d.w/2))
+	give(&d.top, &d.bottom, d.h, min(leastHigh, d.h/2))
+}
+
+// drawn lays a chart out, and writes its title and its plot.
+func drawn(spec ChartSpec, id int) (d *draw, title, plot string) {
+	d = &draw{spec: spec.inOrder(), cells: spec, id: id, w: float64(spec.Width), h: float64(spec.Height), accent: rgb(Palette[0]), face: spec.Font}
 	if spec.Accent != "" {
 		d.accent = spec.Accent
 	}
 	if d.face == "" {
 		d.face = "+mn-lt"
 	}
-	title := d.title()
+	title = d.title()
 	d.left, d.right, d.bottom = 16, 16, 28
-	var plot string
 	switch spec.Type {
 	case "line":
 		plot = d.lines()
@@ -380,13 +432,7 @@ func chartXML(spec ChartSpec, id int) (part, focus string) {
 	default:
 		plot = d.bars()
 	}
-	legend := d.legend()
-	in := `<c:layout><c:manualLayout><c:layoutTarget val="inner"/><c:xMode val="edge"/><c:yMode val="edge"/><c:x val="` + frac(d.left/d.w) + `"/><c:y val="` + frac(d.top/d.h) +
-		`"/><c:w val="` + frac((d.w-d.left-d.right)/d.w) + `"/><c:h val="` + frac((d.h-d.top-d.bottom)/d.h) + `"/></c:manualLayout></c:layout>`
-	return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` + "\n" +
-		`<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><c:roundedCorners val="0"/><c:chart>` +
-		title + `<c:autoTitleDeleted val="0"/><c:plotArea>` + in + plot + `<c:spPr><a:noFill/>` + unlined + `</c:spPr></c:plotArea>` + legend +
-		`<c:plotVisOnly val="1"/><c:dispBlanksAs val="gap"/></c:chart><c:spPr>` + solid(paper) + unlined + `</c:spPr>` + d.text(sizeText, false, inkSoft, "") + `</c:chartSpace>`, d.focus
+	return d, title, plot
 }
 
 func (d *draw) title() string {
@@ -485,7 +531,11 @@ func (d *draw) axes(a axis) string {
 	line := `<a:ln w="9525">` + solid(axisInk) + `</a:ln>`
 	skip := ""
 	if d.spec.CategoryData != nil && !a.date {
-		if wide, band := textWidth("Mar 26", sizeText, false, d.spec.Face), (d.w-d.left-d.right)/float64(max(d.spec.Points, 1)); wide+4 > band && !a.horizontal {
+		like := "Mar 26"
+		if d.spec.TimeUnit == "" { // times of a day
+			like = strings.NewReplacer("d", "28", "mmm", "Mar", "hh", "00", "mm", "00").Replace(d.spec.CategoryFormat)
+		}
+		if wide, band := textWidth(like, sizeText, false, d.spec.Face), (d.w-d.left-d.right)/float64(max(d.spec.Points, 1)); wide+4 > band && !a.horizontal {
 			skip = `<c:tickLblSkip val="` + strconv.Itoa(int(math.Ceil((wide+4)/band))) + `"/>`
 		}
 	}
@@ -546,11 +596,14 @@ func (d *draw) scale(lo, hi float64, zero bool) {
 	if zero || lo > 0 && (hi-lo) > hi/6 || lo <= 0 && hi >= 0 {
 		lo, hi = min(lo, 0), max(hi, 0)
 	}
-	if hi == lo {
-		hi = lo + 1
+	if hi == lo { // a flat line stands over zero, on a scale of its size
+		if lo, hi = min(lo, 0), max(hi, 0); hi == lo {
+			hi = 1
+		}
 	}
 	span := hi - lo
-	d.unit = niceStep(span / 4)
+	// No finer than the numbers beside it can tell apart.
+	d.unit = max(niceStep(span/4), niceStep(max(math.Abs(lo), math.Abs(hi))/1000))
 	d.lo, d.hi = lo, hi
 	if hi > 0 {
 		d.hi = math.Ceil((hi+span*0.05)/d.unit) * d.unit
@@ -789,10 +842,16 @@ func (d *draw) lines() string {
 		}
 	}
 	ends := make([]label, len(s.Series))
-	wide := 0.0
+	wide, beside := 0.0, len(s.Series) > 1
+	for _, sr := range s.Series {
+		if beside && textWidth(sr.Text, sizeText, true, s.Face) > d.w*0.4 { // no room beside the plot
+			d.key()
+			beside = false
+		}
+	}
 	for i, sr := range s.Series {
 		loud := !d.quiet(i)
-		l := label{pos: "r", at: lastOf(sr.Data), name: len(s.Series) > 1, format: vf, ink: inkSoft, inset: 6,
+		l := label{pos: "r", at: lastOf(sr.Data), name: beside, format: vf, ink: inkSoft, inset: 6,
 			value: loud && len(s.Series) <= 4 || paint == 1 && loud, bold: loud && paint == 1}
 		if loud {
 			l.ink = d.inkFor(paints[i])
@@ -926,7 +985,7 @@ func (d *draw) catRoom(horizontal bool) (room float64, aslant bool) {
 		return min(wide, d.w*0.4) + 26, false
 	}
 	switch {
-	case s.TimeUnit != "" || wide <= band-4:
+	case s.CategoryData != nil || wide <= band-4:
 		return 28, false
 	case word <= band-4 && lines <= 3:
 		return 14 + 15*float64(lines), false
@@ -1392,7 +1451,12 @@ func (d *draw) pie() string {
 	s := d.spec
 	d.bottom = 42
 	d.top += 20
-	size := d.h - d.top - d.bottom
+	names := 0.0 // beside it
+	for _, t := range s.CategoryText {
+		names = max(names, min(textWidth(t, sizeText, true, s.Face)+16, d.w*0.3))
+	}
+	size := max(min(d.h-d.top-d.bottom, d.w-2*names), 0)
+	d.bottom = d.h - d.top - size
 	d.left = (d.w - size) / 2
 	d.right = d.left
 	focused := s.Focus == FocusCategory
@@ -1540,17 +1604,27 @@ func (d *draw) scatter() string {
 		}
 		b.WriteString(d.ser(mark{of: i, x: true, shape: unlined, smooth: true, marker: `<c:marker><c:symbol val="circle"/><c:size val="7"/><c:spPr>` + solid(color) + unlined + `</c:spPr></c:marker>`}))
 	}
-	ax := func(id, cross, pos, format string, grid bool, title string) string {
+	ax := func(id, cross, pos, format string, unit float64, grid bool, title string) string {
 		g := ""
 		if grid {
 			g = `<c:majorGridlines><c:spPr><a:ln w="9525">` + solid(gridInk) + `</a:ln></c:spPr></c:majorGridlines>`
 		}
+		every := "" // the step its numbers are written for: Excel's own would repeat them
+		if unit > 0 {
+			every = `<c:majorUnit val="` + numText(unit) + `"/>`
+		}
 		t := `<c:title><c:tx><c:strRef><c:f>` + esc(title) + `</c:f></c:strRef></c:tx><c:overlay val="0"/>` + d.text(sizeText, false, inkSoft, "") + `</c:title>`
 		return `<c:valAx><c:axId val="` + id + `"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="` + pos + `"/>` + g + t + `<c:numFmt formatCode="` + esc(format) + `" sourceLinked="0"/><c:majorTickMark val="none"/><c:minorTickMark val="none"/><c:tickLblPos val="low"/><c:spPr><a:ln w="9525">` + solid(map[bool]string{true: gridInk, false: axisInk}[grid]) + `</a:ln></c:spPr>` +
-			d.text(sizeText, false, inkSoft, "") + `<c:crossAx val="` + cross + `"/><c:crosses val="autoZero"/><c:crossBetween val="midCat"/></c:valAx>`
+			d.text(sizeText, false, inkSoft, "") + `<c:crossAx val="` + cross + `"/><c:crosses val="autoZero"/><c:crossBetween val="midCat"/>` + every + `</c:valAx>`
+	}
+	xlo, xhi := d.reach([][]float64{s.CategoryData})
+	xstep := 0.0
+	if x := *d; s.xStep {
+		x.scale(xlo, xhi, false)
+		xstep = x.unit
 	}
 	return `<c:scatterChart><c:scatterStyle val="lineMarker"/><c:varyColors val="0"/>` + b.String() + `<c:axId val="1"/><c:axId val="2"/></c:scatterChart>` +
-		ax("1", "2", "b", s.CategoryFormat, false, s.CategoryName) + ax("2", "1", "l", d.axisFormat, true, s.Series[0].Name)
+		ax("1", "2", "b", s.CategoryFormat, xstep, false, s.CategoryName) + ax("2", "1", "l", d.axisFormat, d.unit, true, s.Series[0].Name)
 }
 
 var numFormat = regexp.MustCompile(`^(?:"([^"]*)")?#,##0(?:\.(0+))?(,*)(%?)(?:"([^"]*)")?$`)

@@ -1300,6 +1300,7 @@ func (e *Editor) CopySheet(from, to string) ([]string, error) {
 			return nil, err
 		}
 	}
+	e.trail = append(e.trail, RowOp{LineOp: LineOp{Sheet: from, To: to}, Copied: true})
 	for _, m := range e.patches.cellMarks() {
 		if m[from] != nil {
 			m[to] = maps.Clone(m[from])

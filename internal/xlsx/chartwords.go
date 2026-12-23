@@ -27,13 +27,13 @@ func wordList(s string) *regexp.Regexp {
 
 var chartLanguages = []chartWords{
 	{"sv", " och ", " per ", " mot ", "tusen ~", "miljoner ~", "miljarder ~", "Belopp i ", "I ", "andel av totalen", true,
-		wordList(`och för är inte till från under efter över mot månad månader kvartal vecka år land länder region varumärke varugrupp kund kunder butik butiker e-handel omsättning försäljning intäkter kostnad kostnader inköp inköpspris resultat utfall marginal vinst andel antal pris priser sålda order retur returer lager sverige norge danmark tyskland frankrike nederländerna österrike januari februari mars juni juli augusti oktober förra större störst växer`)},
+		wordList(`och för är inte till från under efter över mot månad månader kvartal vecka år land länder region varumärke varugrupp budget kund kunder butik butiker e-handel omsättning försäljning intäkter kostnad kostnader inköp inköpspris resultat utfall marginal vinst andel antal pris priser sålda order retur returer lager sverige norge danmark tyskland frankrike nederländerna österrike januari februari mars juni juli augusti oktober förra större störst växer`)},
 	{"de", " und ", " nach ", " gegen ", "Tsd. ~", "Mio. ~", "Mrd. ~", "Beträge in ", "In ", "Anteil am Gesamtwert", false,
-		wordList(`und für ist nicht von mit über nach monat monate quartal woche jahr jahre land länder marke warengruppe kunde kunden filiale umsatz umsätze erlös kosten einkauf ergebnis gewinn marge anteil anzahl menge preis preise plan ist bestellungen retouren lager deutschland frankreich schweden norwegen dänemark österreich schweiz niederlande januar februar märz mai juni juli oktober dezember gegenüber größte wächst`)},
+		wordList(`und für ist nicht von mit über nach monat monate quartal woche jahr jahre land länder marke warengruppe kunde kunden filiale umsatz umsätze erlös einnahmen ausgaben betrag beträge kosten einkauf ergebnis gewinn marge anteil anzahl menge preis preise plan ist bestellungen retouren lager deutschland frankreich schweden norwegen dänemark österreich schweiz niederlande januar februar märz mai juni juli oktober dezember gegenüber größte wächst`)},
 	{"no", " og ", " per ", " mot ", "tusen ~", "mill. ~", "mrd. ~", "Beløp i ", "I ", "andel av totalen", true,
 		wordList(`og ikke fra etter måned kvartal uke år land varemerke omsetning salg inntekter kostnad kostnader resultat utfall margin andel antall pris ordre retur sverige norge danmark tyskland frankrike østerrike budsjett`)},
 	{"da", " og ", " pr. ", " mod ", "tusind ~", "mio. ~", "mia. ~", "Beløb i ", "I ", "andel af totalen", true,
-		wordList(`og ikke fra efter måned kvartal uge år land varemærke omsætning salg indtægter omkostninger resultat andel antal pris ordrer retur sverige norge danmark tyskland frankrig østrig`)},
+		wordList(`og ikke fra efter måned kvartal uge år land varemærke budget omsætning salg indtægter omkostninger resultat andel antal pris ordrer retur sverige norge danmark tyskland frankrig østrig`)},
 	{"en", " and ", " by ", " against ", "~ thousand", "~ million", "~ billion", "Amounts in ", "In ", "share of the total", false,
 		wordList(`and the of by for from after not month months quarter week year date day country region brand category product customer customers store stores channel team name item segment department revenue sales income cost costs spend expenses profit margin share units quantity amount total price orders returns stock budget actual target forecast plan rate january february march april june july august october december sweden norway germany france growth score value count hours`)},
 }
@@ -49,13 +49,16 @@ func chartLanguage(texts ...string) *chartWords {
 			words = append(words, w)
 		}
 	}
-	for i, l := range chartLanguages {
-		n := 0
+	count := func(l chartWords) (n int) {
 		for _, w := range words {
 			if l.known.MatchString(w) {
 				n++
 			}
 		}
+		return n
+	}
+	for i, l := range chartLanguages {
+		n := count(l)
 		if n > most {
 			best, most, tied = i, n, false
 		} else if n == most {
@@ -67,17 +70,23 @@ func chartLanguage(texts ...string) *chartWords {
 	}
 	if tied {
 		// Swedish, Norwegian and Danish share most of their words: a letter
-		// tells them apart. Between others, nothing is said.
+		// may tell them apart. Where none does, nothing is said.
 		low := strings.ToLower(all)
-		if best <= 2 && chartLanguages[best].code != "de" {
+		var left []int
+		for i, l := range chartLanguages {
 			switch {
-			case strings.ContainsAny(low, "øæ"):
-				return &chartLanguages[2]
-			case strings.ContainsAny(low, "äö") || chartLanguages[best].code == "sv":
-				return &chartLanguages[0]
+			case count(l) < most:
+			case l.code == "de" || l.code == "en":
+				return nil
+			case l.code == "sv" && strings.ContainsAny(low, "øæ"), l.code != "sv" && strings.ContainsAny(low, "äö"):
+			default:
+				left = append(left, i)
 			}
 		}
-		return nil
+		if len(left) != 1 {
+			return nil
+		}
+		best = left[0]
 	}
 	return &chartLanguages[best]
 }
@@ -87,7 +96,7 @@ func (l *chartWords) joined(names []string) string {
 	if l == nil || len(names) < 2 {
 		return strings.Join(names, ", ")
 	}
-	return strings.Join(names[:len(names)-1], ", ") + l.and + l.inside(names[len(names)-1])
+	return strings.Join(names[:len(names)-1], ", ") + l.and + l.common(names[len(names)-1])
 }
 
 // inside is a column's name within a title: "Omsättning per månad".
@@ -99,6 +108,15 @@ func (l *chartWords) inside(name string) string {
 	return strings.ToLower(string(r[:1])) + string(r[1:])
 }
 
+// common is a column's name within a title where it is a common noun, as far as
+// is known: a country, a brand or a person keeps its capital.
+func (l *chartWords) common(name string) string {
+	if first, _, _ := strings.Cut(name, " "); !l.known.MatchString(first) || countries.MatchString(first) {
+		return name
+	}
+	return l.inside(name)
+}
+
 func (l *chartWords) per(what, by string) string {
 	if l == nil {
 		return what + " · " + by
@@ -106,11 +124,25 @@ func (l *chartWords) per(what, by string) string {
 	return what + l.by + l.inside(by)
 }
 
+// isShare is the line under a pie whose column is called a share itself, "" for
+// another: "Andel" is "Andel av totalen", and is not said twice.
+func (l *chartWords) isShare(name string) string {
+	word, _, _ := strings.Cut(l.share, " ")
+	r := []rune(l.share)
+	switch low := strings.ToLower(strings.TrimSpace(name)); {
+	case low == strings.ToLower(word):
+		return strings.ToUpper(string(r[:1])) + string(r[1:])
+	case wordList(regexp.QuoteMeta(strings.ToLower(word))).MatchString(low):
+		return name
+	}
+	return ""
+}
+
 func (l *chartWords) held(what, against string) string {
 	if l == nil {
 		return what + " / " + against
 	}
-	return what + l.against + l.inside(against)
+	return what + l.against + l.common(against)
 }
 
 // counted is what numbers divided by div are counted in: "Mkr", "Mio. €",
@@ -146,9 +178,8 @@ func (l *chartWords) alone(counted, unit string) string {
 }
 
 var (
+	countries    = wordList(`sverige norge danmark tyskland frankrike frankrig nederländerna österrike østerrike østrig`)
 	currencyCode = regexp.MustCompile(`^[A-Z]{3}$`)
-	// A header or a subtitle that says how its numbers are scaled.
-	scaleSaid = regexp.MustCompile(`(?i)(^|[^\pL])(m|k|t)(kr|sek|nok|dkk|eur|usd|chf|gbp|€|\$|£)($|[^\pL])|(^|[^\pL])(tusen|tusental|tusind|tkr|thousands?|tsd|mio|mill|miljoner|miljon|millions?|millionen|mrd|mdkr|milj|mia|miljarder|billions?|milliarden)($|[^\pL])|('000|,000|1[ .,]?000)`)
 	// One that says what they are: money, a weight, a share.
 	unitSaid = regexp.MustCompile(`(?i)(^|[^\pL])(kr|sek|nok|dkk|eur|euro|usd|chf|gbp|kg|ton|tonnes|g|st|pcs|stk|stück|units|pieces|antal|antall|anzahl|count|orders?|customers|kunder|kunden|days|dagar|tage|h|tim|hours|m2|m²|m³|km|l|liter|litre|kwh|mwh|gwh|co2e?)($|[^\pL])|[€$£¥%]|\([^)]+\)`)
 )

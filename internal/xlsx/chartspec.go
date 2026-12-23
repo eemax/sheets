@@ -51,6 +51,9 @@ type ChartSpec struct {
 	CategoryFormat string    // number format of the category axis (dates, scatter x)
 	TimeUnit       string    // days, months or years: the categories are dates, that far apart
 	FocusAt        int       // the category's place, now
+	placed         bool      // FocusAt is known: not to be looked for by its name
+	twins          bool      // it was lost among others of its name
+	figure1        string    // of a category whose name others have: its figure, as the hidden name has it
 	point          int       // the point with the colour, as read from a chart; -1 for none
 	lost           string    // what stood out, where the cells have it no more; untold where nothing tells
 	unnamed        bool      // it reads a hidden name that is not there
@@ -64,7 +67,10 @@ type ChartSpec struct {
 	div            float64 // the figures are in ones, thousands, millions: 1, 1e3, 1e6, 1e9
 	pre, post      string  // written before and after each figure
 	lang           *chartWords
-	unitless       bool // nothing says what the figures count
+	unitless       bool   // nothing says what the figures count
+	units          []Unit // of each series
+	xStep          bool   // the axis along the bottom of a scatter plot has a step of ours
+	doubt          string // why the figures are not scaled as words say
 }
 
 // What a chart is about.
@@ -141,7 +147,13 @@ func (s *ChartSpec) fill(wb *grid.Workbook) error {
 	data, cf := numbersOf(wb, cats)
 	if cf.Kind.IsTemporal() && numbers > 0 && numbers*2 >= len(cats) {
 		s.CategoryData = data
-		s.TimeUnit, s.CategoryFormat = dateSpan(data)
+		if s.TimeUnit, s.CategoryFormat = dateSpan(data); s.Type != "scatter" && s.TimeUnit != "" {
+			// Excel's axis of dates knows no time of day: below one, each
+			// point has its place.
+			if f := clockSpan(data); f != "" {
+				s.TimeUnit, s.CategoryFormat = "", f
+			}
+		}
 	} else if s.Type == "scatter" {
 		s.CategoryData = data
 	}
@@ -157,7 +169,7 @@ func (s *ChartSpec) fill(wb *grid.Workbook) error {
 		}
 		var f grid.Format
 		sr.Data, f = numbersOf(wb, cells)
-		formats = append(formats, f)
+		formats = append(formats, amountFormat(wb, sr.Values, f))
 		if c, ok := cellsOf(wb, sr.Name); ok && len(c) == 1 {
 			sr.Text = shownText(wb, c[0])
 		}
@@ -177,9 +189,14 @@ func (s *ChartSpec) fill(wb *grid.Workbook) error {
 	}
 
 	if s.Focus == FocusCategory {
-		s.FocusAt = slices.IndexFunc(s.CategoryText, func(t string) bool { return strings.EqualFold(t, s.FocusText) })
+		if s.placed && s.FocusAt < len(cats) && s.CategoryText[s.FocusAt] != "" {
+			s.FocusText = s.CategoryText[s.FocusAt]
+		} else {
+			s.placed, s.FocusAt = false, s.named(s.FocusText)
+		}
 		if s.FocusAt < 0 {
 			s.Focus, s.FocusText, s.lost = FocusNone, "", s.FocusText
+			s.twins = s.FocusAt == -2
 		} else if c := cats[s.FocusAt]; c.Kind == grid.Number {
 			s.FocusValue = strconv.FormatFloat(c.Num, 'g', -1, 64)
 		} else {
@@ -187,18 +204,15 @@ func (s *ChartSpec) fill(wb *grid.Workbook) error {
 		}
 	}
 	if s.Focus != FocusCategory {
-		s.FocusAt, s.FocusValue = 0, ""
+		s.FocusAt, s.FocusValue, s.placed = 0, "", false
 	}
 
 	// The unit, and how the figures are counted: said once, where the words
 	// for it are known; on the figures where they are not.
 	s.lang = chartLanguage(texts...)
-	lead := formats[0]
-	s.percent, s.symbol = lead.Kind == grid.Percent, ""
-	if lead.Kind == grid.Currency {
-		if s.symbol = lead.Symbol; s.symbol == "" {
-			s.symbol = "$"
-		}
+	s.units = nil
+	for i, f := range formats {
+		s.units = append(s.units, unitOf(f, s.Series[i].Text))
 	}
 	measured := s.Series
 	if s.Rate > 0 {
@@ -207,7 +221,7 @@ func (s *ChartSpec) fill(wb *grid.Workbook) error {
 	}
 	s.decimals = decimalsOf(measured)
 	peak := 0.0
-	headers := s.Subtitle + " | " + s.Title
+	headers := s.Title
 	for _, sr := range measured {
 		headers += " | " + sr.Text
 		for _, v := range sr.Data {
@@ -227,36 +241,9 @@ func (s *ChartSpec) fill(wb *grid.Workbook) error {
 			peak = max(peak, sum)
 		}
 	}
-	s.div = 1
-	scaled := false
-	for _, sr := range measured {
-		scaled = scaled || scaleSaid.MatchString(sr.Text)
-	}
-	if !s.percent && !scaled {
-		switch {
-		case peak >= 1e9:
-			s.div = 1e9
-		case peak >= 1e6:
-			s.div = 1e6
-		case peak >= 1e5:
-			s.div = 1e3
-		}
-	}
-	short := map[float64]string{1: "", 1e3: "K", 1e6: "M", 1e9: "B"}[s.div]
-	before := s.symbol != "" && !slices.Contains([]string{"kr", "zł", "Kč", "Ft", "lei"}, s.symbol) && len([]rune(s.symbol)) <= 2
-	counted := ""
-	s.pre, s.post = "", ""
-	switch {
-	case before && (s.lang == nil || s.lang.code == "en"):
-		s.pre, s.post = s.symbol, short
-	case s.lang == nil:
-		if s.post = short; s.symbol != "" {
-			s.post += " " + s.symbol
-		}
-	default:
-		counted = s.lang.counted(s.div, s.symbol)
-	}
-	s.unitless = !s.percent && s.symbol == "" && !unitSaid.MatchString(headers) && !scaleSaid.MatchString(headers) && s.Subtitle == ""
+	counted := s.measure(s.units[:len(measured)], peak)
+	lead := s.units[0]
+	s.unitless = !lead.Percent && !lead.Money && lead.Scale == 0 && !unitSaid.MatchString(headers) && s.Subtitle == ""
 
 	if s.Type == "pie" { // its figures are shares, whatever the cells are counted in
 		counted, s.unitless = "%", false
@@ -288,7 +275,7 @@ func (s *ChartSpec) fill(wb *grid.Workbook) error {
 	switch {
 	case s.sub != "" && s.Type == "pie":
 	case s.sub != "":
-		if counted != "" && !strings.Contains(s.sub, counted) && !scaleSaid.MatchString(s.sub) {
+		if counted != "" && !strings.Contains(s.sub, counted) {
 			s.sub += ", " + counted
 		}
 	case s.Rate > 0:
@@ -297,6 +284,8 @@ func (s *ChartSpec) fill(wb *grid.Workbook) error {
 			s.sub += ", " + counted
 		}
 		s.sub += " · " + names[1] + ", %"
+	case s.Type == "pie" && len(names) == 1 && s.lang != nil && s.lang.isShare(names[0]) != "":
+		s.sub = s.lang.isShare(names[0])
 	case len(names) == 1 && s.Type != "scatter" && !said(names[0]):
 		s.sub = names[0]
 		if counted != "" {
@@ -305,13 +294,31 @@ func (s *ChartSpec) fill(wb *grid.Workbook) error {
 	case s.Type == "pie":
 		r := []rune(counted)
 		s.sub = strings.ToUpper(string(r[:1])) + string(r[1:])
-	case counted != "" && !strings.Contains(s.head, counted) && !scaleSaid.MatchString(s.head):
+	case counted != "" && (s.Title != "" || !strings.Contains(s.head, counted)): // a title someone wrote does not state it
 		s.sub = s.lang.alone(counted, s.symbol)
 	}
 	if s.Type == "scatter" {
-		s.CategoryFormat = axisFormat(data, cf)
+		s.xStep = !cf.Kind.IsTemporal()
+		if s.xStep {
+			s.CategoryFormat = axisFormat(data, cf)
+		}
 	}
 	return nil
+}
+
+// named is the place of the one category of a name: -1 for none, -2 for
+// several, of which none is the one.
+func (s *ChartSpec) named(name string) int {
+	at := -1
+	for i, t := range s.CategoryText {
+		if t != "" && strings.EqualFold(t, name) {
+			if at >= 0 {
+				return -2
+			}
+			at = i
+		}
+	}
+	return at
 }
 
 // axisFormat is how the numbers along the bottom of a scatter plot are
@@ -320,12 +327,55 @@ func axisFormat(data []float64, f grid.Format) string {
 	if f.Kind == grid.Percent {
 		return "0%"
 	}
+	lo, hi := math.Inf(1), math.Inf(-1)
+	years := !strings.Contains(f.Code, ",")
 	for _, v := range data {
-		if isNum(v) && math.Abs(v) >= 10 {
-			return "#,##0"
+		if isNum(v) {
+			lo, hi = min(lo, v), max(hi, v)
+			years = years && v == math.Trunc(v) && v >= 1900 && v <= 2100
 		}
 	}
-	return "General"
+	if years || lo > hi {
+		return "0"
+	}
+	d := &draw{}
+	d.spec.div = 1
+	d.scale(lo, hi, false)
+	return strings.Split(d.axisFormat, ";")[0]
+}
+
+// clockSpan is how the points of a chart in time are written where several
+// fall on one day, "" where none do.
+func clockSpan(days []float64) string {
+	seen, several, one := map[float64]bool{}, false, true
+	first := math.NaN()
+	for _, v := range days {
+		if !isNum(v) {
+			continue
+		}
+		if v != math.Trunc(v) {
+			several = true
+		}
+		if day := math.Floor(v); math.IsNaN(first) {
+			first = day
+		} else {
+			one = one && day == first
+		}
+		seen[math.Floor(v)] = true
+	}
+	n := 0
+	for _, v := range days {
+		if isNum(v) {
+			n++
+		}
+	}
+	switch {
+	case !several || len(seen) == n && first >= 1:
+		return ""
+	case one:
+		return "hh:mm"
+	}
+	return "d mmm hh:mm"
 }
 
 func decimalsOf(ss []SeriesSpec) int {

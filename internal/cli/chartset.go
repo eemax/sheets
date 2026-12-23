@@ -159,8 +159,12 @@ cells and in the same place: the look it had goes. --focus none and
 			if res.Spec != nil {
 				if ed.House {
 					res.Notes = append(res.Notes, reconsider(*res.Spec)...)
-				} else if n := atOdds(*res.Spec); n != "" {
-					res.Notes = append(res.Notes, n)
+				} else {
+					for _, n := range []string{atOdds(*res.Spec), doubted(*res.Spec), alike(*res.Spec)} {
+						if n != "" {
+							res.Notes = append(res.Notes, n)
+						}
+					}
 				}
 			}
 			if a.json {

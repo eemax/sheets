@@ -1524,6 +1524,7 @@ func (e *Editor) MoveRange(from string, src grid.Range, to string, at grid.Range
 	moved := func(f string) string { return formula.MoveRefs(f, "", "", m) }
 	e.patches.rangeRewrites = append(e.patches.rangeRewrites, moved)
 	e.follow(followStep{refs: moved, cells: moved, moved: true})
+	e.trail = append(e.trail, RowOp{LineOp: LineOp{Sheet: from, Move: true, Src: src, To: to, DR: at.R1 - src.R1, DC: at.C1 - src.C1}})
 	for home, sec := range e.patches.conds {
 		sec.each(func(el []byte) []byte { return movedRule(el, home, m) })
 	}

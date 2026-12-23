@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"math"
 	"regexp"
 	"slices"
 	"strconv"
@@ -81,7 +82,10 @@ func (p *pkg) setHouse(path string, data []byte, c houseChart, ed ChartEdit, dry
 		return false, nil, err
 	}
 	if err := s.Filled(wb); err != nil {
-		return false, nil, err
+		// Cells that got another format since are not what a new title is about.
+		if units, room := unitsApart(""), noRoom(""); !errors.As(err, &units) && !errors.As(err, &room) || ed.House || ed.Type != "" || ed.Against != "" || len(ed.Values)+len(ed.Add) > 0 {
+			return false, nil, err
+		}
 	}
 	part, focus := chartXML(s, c.id)
 	parts := map[string][]byte{strings.ToLower(c.part): []byte(part)}
@@ -188,6 +192,11 @@ func (p *pkg) specOf(c houseChart, data []byte, wb *grid.Workbook) (s ChartSpec,
 		return s, errors.New("the chart has no cells for its categories: give them with --x")
 	}
 	s.CategoryName = beside(s.Categories, drawnSeries{name: s.Series[0].Name})
+	defer func() { // two scales made one would flatten what stood on the other
+		if b, e := p.raw(c.part); err == nil && e == nil && s.Rate == 0 {
+			err = s.oneScale(wb, b)
+		}
+	}()
 	if len(s.Series) == 2 && s.Type == "column" && !s.Stacked {
 		a, b := isPercent(wb, s.Series[0].Values), isPercent(wb, s.Series[1].Values)
 		if a != b {
@@ -198,6 +207,42 @@ func (p *pkg) specOf(c houseChart, data []byte, wb *grid.Workbook) (s ChartSpec,
 		}
 	}
 	return s, nil
+}
+
+// oneScale refuses a chart with two value axes whose figures are too far apart
+// for the one axis of the house.
+func (s *ChartSpec) oneScale(wb *grid.Workbook, part []byte) error {
+	var peaks []float64
+	var names []string
+	axes := map[string]int{}
+	for _, g := range plotGroups(parseNode(part)) {
+		k, ok := axes[g.scale]
+		if !ok {
+			k = len(peaks)
+			axes[g.scale] = k
+			peaks, names = append(peaks, 0), append(names, "")
+		}
+		for _, d := range g.ser {
+			if isHelper(d.vals) {
+				continue
+			}
+			cells, _ := cellsOf(wb, d.vals)
+			data, _ := numbersOf(wb, cells)
+			lo, hi := reachOf(data)
+			if v := max(math.Abs(lo), math.Abs(hi)); !math.IsInf(v, 0) {
+				peaks[k] = max(peaks[k], v)
+			}
+			if names[k] == "" {
+				if c, ok := cellsOf(wb, d.name); ok && len(c) == 1 {
+					names[k] = shownText(wb, c[0])
+				}
+			}
+		}
+	}
+	if len(peaks) < 2 || max(peaks[0], peaks[1]) < 10*min(peaks[0], peaks[1]) {
+		return nil
+	}
+	return fmt.Errorf("the chart has two value axes, and the house style one: beside %s, %s would not show. Is one a percentage of the other? Give its cells a percent format, and it gets a band of its own; else make a chart of each with sheets chart add", names[0], names[1])
 }
 
 // betweenCells is the size of a chart that says only which cells it spans.
@@ -255,6 +300,7 @@ func (s *ChartSpec) edit(wb *grid.Workbook, ed ChartEdit, res *ChartChange) erro
 		}
 		return sr
 	}
+	onCell, _ := cellAt(s.Categories, s.FocusAt)
 	if ed.First > 0 || ed.Last > 0 {
 		if err := s.stretch(ed); err != nil {
 			return err
@@ -275,6 +321,11 @@ func (s *ChartSpec) edit(wb *grid.Workbook, ed ChartEdit, res *ChartChange) erro
 		against = s.Series[s.Against-1].Values
 	}
 	onCategory := s.Focus == FocusCategory
+	had := focus != "" // what stood out, by name
+	hadName := s.FocusText
+	if s.Focus == FocusSeries {
+		hadName = s.Series[s.FocusSeries].Text
+	}
 	// Who chose it: --focus, as the drawing's name tells, or as it is not what
 	// the title speaks of.
 	chosen := s.FocusGiven
@@ -376,14 +427,20 @@ func (s *ChartSpec) edit(wb *grid.Workbook, ed ChartEdit, res *ChartChange) erro
 			res.Notes = append(res.Notes, focus+" stands out now, as the title names it (--focus chooses another, or none)")
 		}
 	}
-	s.Focus, s.FocusSeries, s.FocusText, s.FocusValue = FocusNone, 0, "", ""
-	if focus == "" {
-		return nil
+	s.Focus, s.FocusSeries, s.FocusText, s.FocusValue, s.placed = FocusNone, 0, "", "", false
+	if onCategory && focus != "" { // by its cell: others may have its name
+		if at := placeOf(s.Categories, onCell); at >= 0 && (len(s.Series) == 1 || s.Against > 0) && s.Type != "scatter" && s.Type != "area" {
+			s.place(at)
+			return nil
+		}
 	}
-	if err := s.FocusOn(wb, focus, onCategory); err != nil {
-		if ed.Focus != "" {
+	if focus != "" {
+		if err := s.FocusOn(wb, focus, onCategory); err != nil && ed.Focus != "" {
 			return err
 		}
+	}
+	if had && s.Focus == FocusNone && ed.Focus == "" {
+		res.Notes = append(res.Notes, hadName+" stood out: nothing does now (--focus names what is to)")
 	}
 	return nil
 }
@@ -478,7 +535,7 @@ func (s *ChartSpec) FocusOn(wb *grid.Workbook, want string, category bool) error
 	case s.Type == "scatter" || s.Type == "area":
 		return fmt.Errorf("--focus %s: a point does not stand out in %s chart; use columns, bars or a line", want, map[string]string{"scatter": "a scatter", "area": "an area"}[s.Type])
 	}
-	s.Focus, s.FocusText = FocusCategory, want
+	s.Focus, s.FocusText, s.placed = FocusCategory, want, false
 	return nil
 }
 

@@ -53,6 +53,36 @@ func (spec *ChartSpec) refused() error {
 	case !slices.Contains([]string{"column", "bar", "line", "area", "pie", "scatter"}, spec.Type):
 		return fmt.Errorf("unknown chart type %q (column, bar, line, area, pie, scatter)", spec.Type)
 	}
+	if err := spec.oneUnit(); err != nil {
+		return err
+	}
+	if spec.Width > 0 && !spec.roomLeft() {
+		return noRoom(fmt.Sprintf("%dx%d leaves no room for the plot beside its words: make it larger with --size, or its title and names shorter", spec.Width, spec.Height))
+	}
+	return nil
+}
+
+// unitsApart is that refusal.
+type unitsApart string
+
+func (e unitsApart) Error() string { return string(e) }
+
+// noRoom refuses a size.
+type noRoom string
+
+func (e noRoom) Error() string { return string(e) }
+
+// oneUnit refuses columns that count different things, or the same in
+// different scales, on one axis.
+func (spec *ChartSpec) oneUnit() error {
+	if spec.Rate > 0 || len(spec.units) < 2 {
+		return nil
+	}
+	for i, u := range spec.units[1:] {
+		if lead := spec.units[0]; u.apart(lead) {
+			return unitsApart(fmt.Sprintf("%s (%s) and %s (%s) have different units; one axis cannot show both honestly, so chart them separately", spec.Series[0].Text, lead.words(), spec.Series[i+1].Text, u.words()))
+		}
+	}
 	return nil
 }
 
@@ -113,9 +143,11 @@ func (e *Editor) AddChart(spec ChartSpec) error {
 		return true
 	})
 	if e.focused == nil {
-		e.focused = map[int]string{}
+		e.focused = map[int]addedFocus{}
 	}
-	e.focused[id] = spec.FocusValue // "" where it is not a category
+	focused := addedFocus{value: spec.FocusValue, after: len(e.trail)} // "" where it is not a category
+	focused.cell, _ = cellAt(spec.Categories, spec.FocusAt)
+	e.focused[id] = focused
 	if focus != "" {
 		home, _, _ := chartArea(spec.Series[0].Values)
 		if err := e.f.SetDefinedName(&excelize.DefinedName{Name: focusName(id), RefersTo: focus, Scope: home}); err != nil {

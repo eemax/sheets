@@ -263,6 +263,12 @@ func chartSpec(wb *grid.Workbook, ask chartAsk) (book.ChartSpec, *chartResult, e
 		}
 		return strings.Join(names, ", ")
 	}
+	cellsOf := func(c query.Column, from, to int) string {
+		return xlsx.ChartRef(t.Sheet, grid.Range{R1: from, C1: c.Index(), R2: to, C2: c.Index()})
+	}
+	unit := func(c query.Column) string { // as the chart reads it
+		return xlsx.ReadUnit(wb, cellsOf(c, t.HeaderRow(), t.HeaderRow()), cellsOf(c, t.Body().R1, t.Body().R2)).Kind()
+	}
 	numeric := func(c query.Column) bool {
 		switch c.Kind {
 		case "integer", "decimal", "currency", "percent":
@@ -334,7 +340,7 @@ func chartSpec(wb *grid.Workbook, ask chartAsk) (book.ChartSpec, *chartResult, e
 		against = i
 		if len(y) == 0 { // the first column in its unit
 			ys = slices.DeleteFunc(ys, func(k int) bool {
-				return k == i || unitOf(t.Columns[k]) != unitOf(t.Columns[i])
+				return k == i || unit(t.Columns[k]) != unit(t.Columns[i])
 			})
 			if len(ys) > 1 {
 				var names []string
@@ -356,10 +362,9 @@ func chartSpec(wb *grid.Workbook, ask chartAsk) (book.ChartSpec, *chartResult, e
 	// One axis, one unit: different units on one axis mislead. A measure and
 	// its percentage each get a part of the chart instead.
 	rate := 0
-	if pair := unitPair(t, ys); pair > 0 && !stacked && (typ == "" || typ == "column") {
+	if pair := unitPair(ys, func(i int) bool { return unit(t.Columns[i]) == "percent" }); pair > 0 && !stacked && (typ == "" || typ == "column") {
 		rate = pair
 	}
-	unit := unitOf
 	if len(y) == 0 && rate == 0 {
 		groups := map[string][]string{}
 		var order []string

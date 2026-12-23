@@ -87,6 +87,9 @@ type Effects struct {
 	Written []EffectCell
 	Results []ResultChange
 	Ops     []LineOp
+	// Trail is Ops with what else moved rows: sorts, cells cut and pasted,
+	// sheets copied.
+	Trail Trail
 	// Looks are new cells and rows whose look departs from what is around
 	// them.
 	Looks []NewLook
@@ -249,7 +252,7 @@ func (e *Editor) remapNotes(move func(cellKey) (cellKey, bool)) {
 func (e *Editor) Effects() []Effects { return append(slices.Clone(e.earlier), e.effects()) }
 
 func (e *Editor) effects() Effects {
-	ef := Effects{Typed: e.typedAs.list(), Written: writtenCells(e.changed, e.spilled, e.regrown), Ops: e.lineOps, Names: e.nameOps, Looks: e.looks, Apart: slices.Concat(e.apart, e.unfilled), Kept: e.kept, Did: e.did}
+	ef := Effects{Typed: e.typedAs.list(), Written: writtenCells(e.changed, e.spilled, e.regrown), Ops: e.lineOps, Trail: e.trail, Names: e.nameOps, Looks: e.looks, Apart: slices.Concat(e.apart, e.unfilled), Kept: e.kept, Did: e.did}
 	if e.res != nil {
 		ef.Results = append(ef.Results, e.res.effects...)
 	}
@@ -273,18 +276,27 @@ func (s *StreamEditor) Effects() []Effects { return []Effects{s.effects()} }
 
 func (s *StreamEditor) effects() Effects {
 	ef := Effects{Typed: s.typedAs.list(), Written: writtenCells(s.changed, nil, nil), Looks: s.looks, Apart: slices.Concat(s.apart, s.unfilled), Kept: s.kept, Did: s.did}
-	for _, op := range s.ops {
-		switch op.kind {
-		case 'i':
-			ef.Ops = append(ef.Ops, LineOp{Sheet: op.sheet, At: op.at, N: op.n})
-		case 'd':
-			ef.Ops = append(ef.Ops, LineOp{Sheet: op.sheet, At: op.from, N: -(op.to - op.from + 1)})
-		}
-	}
+	ef.Ops, ef.Trail = s.lineOps()
 	if s.res != nil {
 		ef.Results = s.res.effects
 	}
 	return ef
+}
+
+// lineOps are the rows put in and taken out.
+func (s *StreamEditor) lineOps() (ops []LineOp, t Trail) {
+	for _, op := range s.ops {
+		switch op.kind {
+		case 'i':
+			ops = append(ops, LineOp{Sheet: op.sheet, At: op.at, N: op.n})
+		case 'd':
+			ops = append(ops, LineOp{Sheet: op.sheet, At: op.from, N: -(op.to - op.from + 1)})
+		default:
+			continue
+		}
+		t = append(t, RowOp{LineOp: ops[len(ops)-1]})
+	}
+	return ops, t
 }
 
 func (s *StreamEditor) Before() []byte { return s.data }
@@ -313,7 +325,10 @@ func (a *Auto) After() []byte {
 }
 
 // recordOp notes a change of rows, columns or sheets.
-func (e *Editor) recordOp(op LineOp) { e.lineOps = append(e.lineOps, op) }
+func (e *Editor) recordOp(op LineOp) {
+	e.lineOps = append(e.lineOps, op)
+	e.trail = append(e.trail, RowOp{LineOp: op})
+}
 
 // carryKind is what a formula a sort or move carried showed where it came
 // from: an error, or no result.

@@ -983,19 +983,34 @@ func titleChart(b []byte, text string, res *ChartChange) []byte {
 
 var (
 	titlePara = regexp.MustCompile(`(?s)<(?:\w+:)?p>.*?</(?:\w+:)?p>`)
+	runSize   = regexp.MustCompile(`<(?:\w+:)?(?:rPr|defRPr)\b[^>]*\bsz="(\d+)"`)
 	boldRun   = regexp.MustCompile(`<(?:\w+:)?rPr\b[^>]*\bb="(?:1|true)"`)
 )
 
 // lineUnder is where a title's words end: at the line under it, where the title
-// is bold and what follows is not, else at the end. That line has the unit, and
+// is bold and what follows is neither that nor as large (titleOf), else at the end. That line has the unit, and
 // stays.
 func lineUnder(el []byte) int {
+	size := func(p []byte) int {
+		if r := runEl.Find(p); r != nil && runSize.Match(r) {
+			p = r
+		}
+		if g := runSize.FindSubmatch(p); g != nil {
+			n, _ := strconv.Atoi(string(g[1]))
+			return n
+		}
+		return 0
+	}
+	first := 0
 	for i, p := range titlePara.FindAllIndex(el, -1) {
-		bold := boldRun.Match(el[p[0]:p[1]])
+		bold, own := boldRun.Match(el[p[0]:p[1]]), size(el[p[0]:p[1]])
+		if i == 0 {
+			first = own
+		}
 		if i == 0 && !bold {
 			break
 		}
-		if !bold && runEl.Match(el[p[0]:p[1]]) {
+		if !bold && own > 0 && own < first && runEl.Match(el[p[0]:p[1]]) {
 			return p[0]
 		}
 	}

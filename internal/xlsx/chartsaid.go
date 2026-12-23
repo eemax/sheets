@@ -92,8 +92,9 @@ func TitleNumber(title string) bool {
 }
 
 // ChartsSaid compares the charts in the house style of two files, and says in
-// one line for each what its title or its look may say no more.
-func (f *Findings) ChartsSaid(before, after []byte) error {
+// one line for each what its title or its look may say no more. trail says where
+// the edit put the rows.
+func (f *Findings) ChartsSaid(before, after []byte, trail Trail) error {
 	if before == nil || after == nil {
 		return nil
 	}
@@ -123,7 +124,7 @@ func (f *Findings) ChartsSaid(before, after []byte) error {
 		if a == nil || a.lost == "" && sameChart(*a, b) {
 			continue
 		}
-		l, ch := b.saidOf(a, c.at(), i < 0)
+		l, ch := b.saidOf(a, c.at(), i < 0, trail)
 		f.Left, f.Check = append(f.Left, l...), append(f.Check, ch...)
 	}
 	return nil
@@ -194,7 +195,7 @@ func (f *Findings) unfit(now *openedCharts) {
 // that found it as old: one line, whatever there is of it. Whether a title
 // somebody wrote still holds is not for sheets to tell: that the figures under
 // it are others is, and what they were.
-func (s *ChartSpec) saidOf(old *ChartSpec, at string, copied bool) (left []Unfinished, check []string) {
+func (s *ChartSpec) saidOf(old *ChartSpec, at string, copied bool, trail Trail) (left []Unfinished, check []string) {
 	texts := func(c *ChartSpec) (series, cats []string) {
 		for _, sr := range c.Series {
 			series = append(series, sr.Text)
@@ -206,6 +207,7 @@ func (s *ChartSpec) saidOf(old *ChartSpec, at string, copied bool) (left []Unfin
 	}
 	wasS, wasC := texts(old)
 	nowS, nowC := texts(s)
+	from, series := matchRows(old, s, trail), sameSeries(old, s, trail)
 	var facts, ways []string
 	say := func(way, format string, a ...any) {
 		facts = append(facts, fmt.Sprintf(format, a...))
@@ -219,33 +221,39 @@ func (s *ChartSpec) saidOf(old *ChartSpec, at string, copied bool) (left []Unfin
 	title := s.Title
 	// A name corrected in the title's own form can be put in for the old one;
 	// all of them at once, as one title.
-	var from, to []string
-	name := func(list, now []string, byPlace bool) {
+	var gone, come []string
+	// is gives what the i-th of a list is called now, "" for nothing.
+	name := func(list []string, now func(i int) string) {
 		for _, n := range namesAll(old.Title, list) {
 			if has(nowS, n) || has(nowC, n) {
 				continue
 			}
-			is := ""
-			if byPlace && len(list) == len(now) {
-				is = now[slices.Index(list, n)]
-			} else if f, t, ok := renamed(list, now); ok && f == n {
-				is = t
-			}
+			is := now(slices.Index(list, n))
 			told[strings.ToLower(n)] = true
 			if is == "" || TitleNames(s.Title, []string{is}) != "" {
 				say(newTitle, "it draws %s no more", n)
 				continue
 			}
 			if put, ok := putName(title, n, is); ok {
-				title, from, to = put, append(from, n), append(to, is)
+				title, gone, come = put, append(gone, n), append(come, is)
 				continue
 			}
 			say(newTitle, "%s is now called %s", n, is)
 		}
 	}
 	if kept {
-		name(wasS, nowS, true)
-		name(wasC, nowC, false)
+		name(wasS, func(i int) string {
+			if k := slices.Index(series, i); k >= 0 {
+				return nowS[k]
+			}
+			return ""
+		})
+		name(wasC, func(i int) string {
+			if k := slices.Index(from, i); k >= 0 {
+				return nowC[k]
+			}
+			return ""
+		})
 	}
 	// What stood out.
 	lead := func(c *ChartSpec) string {
@@ -263,12 +271,21 @@ func (s *ChartSpec) saidOf(old *ChartSpec, at string, copied bool) (left []Unfin
 	switch {
 	case old.lost == untold && s.Focus == FocusNone:
 		say(newFocus, "what stood out in it could not be told any more when it was opened: nothing does now")
+	case old.lost != "" && old.twins:
+		say(newFocus, "several rows are named %s, and which stood out could not be told any more when it was opened: nothing does now", old.lost)
 	case old.lost != "" && old.lost != untold: // typed over in Excel
 		say(newFocus, "%s, which stood out, was not in it any more when it was opened: nothing does now", old.lost)
+	case is == "" && old.Focus == FocusCategory && twins(old, s, from, old.FocusAt):
+		say("", "several rows are named %s now, and nothing tells which of them stood out: nothing does now", was)
 	case copied && was != "" && is == "":
 		say(newFocus, "%s stood out in the chart it was copied from: nothing does now", was)
 	case was != "" && (is == "" || s.Focus == FocusCategory && !has(nowC, is)):
-		if !has(nowS, was) && !has(nowC, was) && !told[strings.ToLower(was)] {
+		switch {
+		case is == "" && told[strings.ToLower(was)]:
+			say("", "nothing stands out now")
+		case is == "" && (has(nowS, was) || has(nowC, was)):
+			say(newFocus, "%s stood out: nothing does now", was)
+		case !has(nowS, was) && !has(nowC, was) && !told[strings.ToLower(was)]:
 			say(newFocus, "%s, which stood out, is not in it any more: nothing does now", was)
 		}
 	case was != "" && old.Focus == s.Focus && kept && (strings.EqualFold(was, is) || !has(nowS, was) && !has(nowC, was)):
@@ -280,10 +297,10 @@ func (s *ChartSpec) saidOf(old *ChartSpec, at string, copied bool) (left []Unfin
 		}
 	}
 	if kept {
-		for _, t := range s.turned(old) {
+		for _, t := range s.turned(old, from, series) {
 			say("", "%s", t)
 		}
-		if d := s.differs(old); d != "" {
+		if d := s.differs(old, from, series); d != "" {
 			facts = append([]string{d}, facts...)
 		}
 	}
@@ -291,9 +308,9 @@ func (s *ChartSpec) saidOf(old *ChartSpec, at string, copied bool) (left []Unfin
 		say("", "it would mislead now: %s", err)
 	}
 	chart := "the chart at " + at
-	if len(from) > 0 {
+	if len(gone) > 0 {
 		return []Unfinished{{
-			What:     strings.Join(append([]string{fmt.Sprintf("the title of %s still says %s, now called %s", chart, strings.Join(from, " and "), strings.Join(to, " and "))}, facts...), "; "),
+			What:     strings.Join(append([]string{fmt.Sprintf("the title of %s still says %s, now called %s", chart, strings.Join(gone, " and "), strings.Join(come, " and "))}, facts...), "; "),
 			Commands: [][]string{{"chart", "set", "", at, "--title", title}},
 		}}, nil
 	}
@@ -304,42 +321,42 @@ func (s *ChartSpec) saidOf(old *ChartSpec, at string, copied bool) (left []Unfin
 		chart += fmt.Sprintf(", titled %q", s.Title)
 	}
 	line := chart + ": " + strings.Join(facts, "; ")
+	// The bar its title still names is there: the command that has it stand
+	// out again.
+	if s.Focus == FocusNone && kept {
+		n := s.titleFocus(s.Title)
+		lost := old.Focus != FocusNone
+		back := !s.FocusGiven && n != "" && !has(wasC, n) && !has(wasS, n)
+		try := *s
+		if n != "" && (lost || back) && s.named(n) != -2 && try.Focus == FocusNone && try.standsOut(n) {
+			if !lost {
+				line += "; nothing stands out in it"
+			}
+			return []Unfinished{{What: line, Commands: [][]string{{"chart", "set", "", at, "--focus", n}}}}, nil
+		}
+	}
 	if len(ways) > 0 {
 		line += " (sheets chart set: " + strings.Join(ways, ", ") + ")"
 	}
 	return nil, []string{line}
 }
 
+// standsOut tells whether a name can be what the chart is about.
+func (s *ChartSpec) standsOut(name string) bool {
+	if len(s.Series) > 1 && s.Against == 0 {
+		return slices.ContainsFunc(s.Series, func(sr SeriesSpec) bool { return strings.EqualFold(sr.Text, name) })
+	}
+	return s.named(name) >= 0 && s.Type != "scatter" && s.Type != "area"
+}
+
 // differs says in a few words what a chart shows now against before: the one
 // figure that is another, or how many are and which of them the most; what is
 // new and what is gone. Rows in another order, and a name corrected, are none.
-func (s *ChartSpec) differs(old *ChartSpec) string {
+// from and series say which row, and which series, each was (matchRows).
+func (s *ChartSpec) differs(old *ChartSpec, from, series []int) string {
 	type figure struct{ series, row int }
-	// Each category by its name, and by its place where names repeat.
-	keys := func(c *ChartSpec) map[string]int {
-		m := map[string]int{}
-		for i, t := range c.CategoryText {
-			k := strings.ToLower(t)
-			if _, twice := m[k]; twice || k == "" {
-				k = fmt.Sprintf("%s\x00%d", k, i)
-			}
-			m[k] = i
-		}
-		return m
-	}
-	then, now := keys(old), keys(s)
-	if from, to, ok := renamed(old.CategoryText, s.CategoryText); ok {
-		if i, ok := then[strings.ToLower(from)]; ok {
-			delete(then, strings.ToLower(from))
-			then[strings.ToLower(to)] = i
-		}
-	}
 	pairs := map[int]int{} // of the series: now, then
-	for i, sr := range s.Series {
-		k := slices.IndexFunc(old.Series, func(o SeriesSpec) bool { return strings.EqualFold(o.Text, sr.Text) })
-		if k < 0 && len(s.Series) == len(old.Series) {
-			k = i
-		}
+	for i, k := range series {
 		if k >= 0 {
 			pairs[i] = k
 		}
@@ -348,8 +365,8 @@ func (s *ChartSpec) differs(old *ChartSpec) string {
 	var most figure
 	size := -1.0
 	var fresh, gone []int // rows
-	for k, row := range now {
-		o, there := then[k]
+	for row, o := range from {
+		there := o >= 0
 		new := false
 		for i := range s.Series {
 			w, ok := pairs[i]
@@ -385,13 +402,11 @@ func (s *ChartSpec) differs(old *ChartSpec) string {
 			fresh = append(fresh, row)
 		}
 	}
-	for k, row := range then {
-		if _, there := now[k]; !there && slices.ContainsFunc(old.Series, func(sr SeriesSpec) bool { return isNum(sr.Data[row]) }) {
+	for row := range old.CategoryText {
+		if !slices.Contains(from, row) && slices.ContainsFunc(old.Series, func(sr SeriesSpec) bool { return isNum(sr.Data[row]) }) {
 			gone = append(gone, row)
 		}
 	}
-	slices.Sort(fresh)
-	slices.Sort(gone)
 	label := func(c *ChartSpec, f figure) string {
 		t := c.CategoryText[f.row]
 		if t == "" {
@@ -412,12 +427,7 @@ func (s *ChartSpec) differs(old *ChartSpec) string {
 	var out []string
 	if len(changed) > 0 {
 		o := old.Series[pairs[most.series]]
-		row := -1
-		for k, r := range now {
-			if r == most.row {
-				row = then[k]
-			}
-		}
+		row := from[most.row]
 		a, b := old.figure(pairs[most.series], o.Data[row], false), s.figure(most.series, s.Series[most.series].Data[most.row], false)
 		if a == b {
 			a, b = old.figure(pairs[most.series], o.Data[row], true), s.figure(most.series, s.Series[most.series].Data[most.row], true)
@@ -488,18 +498,21 @@ func (s *ChartSpec) figure(series int, v float64, whole bool) string {
 
 // turned is what the title speaks of that has come out on the other side of
 // what it is held against, or has gone below zero, since the title was given.
-func (s *ChartSpec) turned(old *ChartSpec) (say []string) {
+func (s *ChartSpec) turned(old *ChartSpec, from, series []int) (say []string) {
 	if s.Against > 0 && old.Against > 0 && len(s.Series) == 2 && len(old.Series) == 2 {
-		side := func(c *ChartSpec, name string) int {
-			i := slices.IndexFunc(c.CategoryText, func(t string) bool { return strings.EqualFold(t, name) })
+		side := func(c *ChartSpec, i int) int {
 			plan, value := c.Series[c.Against-1].Data, c.Series[2-c.Against].Data
 			if i < 0 || i >= len(plan) || i >= len(value) || !isNum(plan[i]) || !isNum(value[i]) {
 				return 0
 			}
 			return cmp.Compare(value[i], plan[i])
 		}
-		for _, n := range namesAll(s.Title, s.CategoryText) {
-			if then, now := side(old, n), side(s, n); then*now < 0 {
+		named := namesAll(s.Title, s.CategoryText)
+		for i, n := range s.CategoryText {
+			if !slices.Contains(named, n) {
+				continue
+			}
+			if then, now := side(old, from[i]), side(s, i); then*now < 0 {
 				say = append(say, fmt.Sprintf("%s is now %s %s", n, map[bool]string{true: "over", false: "under"}[now > 0], s.Series[s.Against-1].Text))
 			}
 		}
@@ -507,8 +520,8 @@ func (s *ChartSpec) turned(old *ChartSpec) (say []string) {
 	below := func(d []float64) bool {
 		return slices.ContainsFunc(d, func(v float64) bool { return isNum(v) && v < 0 })
 	}
-	for _, sr := range s.Series {
-		i := slices.IndexFunc(old.Series, func(o SeriesSpec) bool { return strings.EqualFold(o.Text, sr.Text) })
+	for k, sr := range s.Series {
+		i := series[k]
 		if i >= 0 && below(sr.Data) && !below(old.Series[i].Data) && TitleNames(s.Title, []string{sr.Text}) != "" {
 			say = append(say, sr.Text+" now goes below zero")
 		}

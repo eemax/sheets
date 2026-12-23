@@ -245,6 +245,7 @@ type session struct {
 	written    map[cellPos]string // sheet as spelled
 	results    map[cellPos]*resultTrack
 	ops        []xlsx.LineOp
+	trail      xlsx.Trail               // and all that moved rows
 	order      []string                 // sheet names, in order, for listing
 	apart      map[cellPos]xlsx.Apart   // cells below a plain range not as Excel leaves them
 	looks      map[cellPos]xlsx.NewLook // new cells unlike their column; col 0: a row like its header
@@ -310,6 +311,7 @@ func (s *session) add(ed book.Editor) {
 // effects takes in one part of a session: its moves of rows, columns and
 // sheets carry what earlier parts found to where it is now.
 func (s *session) effects(ef xlsx.Effects) {
+	s.trail = append(s.trail, ef.Trail...)
 	for _, op := range ef.Names {
 		s.nameRenamed(op)
 	}

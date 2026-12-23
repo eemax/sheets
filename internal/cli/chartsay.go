@@ -6,29 +6,18 @@ import (
 	"strings"
 
 	"github.com/eemax/sheets/internal/book"
-	"github.com/eemax/sheets/internal/query"
 	"github.com/eemax/sheets/internal/xlsx"
 )
 
 // What a chart is about, and what is worth saying of it.
 
-func unitOf(c query.Column) string {
-	switch c.Kind {
-	case "currency":
-		return "currency " + c.Symbol
-	case "percent":
-		return "percent"
-	}
-	return "number"
-}
-
 // unitPair finds the percentage in a measure and its percentage: its place
 // from 1, 0 when the columns are something else.
-func unitPair(t *query.Table, ys []int) int {
+func unitPair(ys []int, percent func(int) bool) int {
 	if len(ys) != 2 {
 		return 0
 	}
-	a, b := t.Columns[ys[0]].Kind == "percent", t.Columns[ys[1]].Kind == "percent"
+	a, b := percent(ys[0]), percent(ys[1])
 	switch {
 	case a == b:
 		return 0
@@ -107,8 +96,30 @@ func reconsider(s book.ChartSpec) []string {
 			out = append(out, "the bars stand in the sheet's order; a ranking reads at once when the rows are sorted by "+name+", largest first (sheets sort)")
 		}
 	}
+	for _, d := range []string{doubted(s), alike(s)} {
+		if d != "" {
+			out = append(out, d)
+		}
+	}
 	if xlsx.TitleNumber(s.Title) {
 		out = append(out, "the title states a number, which stays as written when the data changes")
 	}
 	return out
+}
+
+// doubted says why figures are not scaled as the words beside them say.
+func doubted(s book.ChartSpec) string {
+	if s.Doubt() == "" {
+		return ""
+	}
+	return s.Doubt() + ": the figures are drawn as they stand in the cells; give the cells a format with their unit, or take the scale out of the words"
+}
+
+// alike says where more series are quiet than there are greys for.
+func alike(s book.ChartSpec) string {
+	n := s.Alike()
+	if n == 0 {
+		return ""
+	}
+	return fmt.Sprintf("%d series are quiet, more than there are greys to tell apart: draw fewer, or --focus none, which gives each its own colour", n)
 }

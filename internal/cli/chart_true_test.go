@@ -71,13 +71,21 @@ var (
 // also holds the hidden name to that bar.
 func coloured(t *testing.T, path, sheet string) string {
 	t.Helper()
+	name, _ := colouredBar(t, path, sheet)
+	return name
+}
+
+// colouredBar is the same with the bar's figure, which tells it from others of
+// its name.
+func colouredBar(t *testing.T, path, sheet string) (string, float64) {
+	t.Helper()
 	wb, err := book.Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	parts := map[string]string{}
 	rezip(t, path, func(name, part string) string { parts[name] = part; return part })
-	found, charts := "", 0
+	found, figure, charts := "", 0.0, 0
 	for name, part := range parts {
 		g := trueRef.FindStringSubmatch(part)
 		if !strings.HasPrefix(name, "xl/charts/chart") || g == nil {
@@ -97,7 +105,7 @@ func coloured(t *testing.T, path, sheet string) string {
 		for _, p := range truePoint.FindAllStringSubmatch(ser, -1) {
 			if strings.Contains(p[0], `"1F5FA8"`) {
 				i, _ := strconv.Atoi(p[1])
-				found = at(i)
+				found, figure = at(i), wb.Sheet(sheet).Get(ref.Range.R1+i, ref.Range.C1+1).Num
 				n++
 			}
 		}
@@ -106,7 +114,7 @@ func coloured(t *testing.T, path, sheet string) string {
 		}
 		c := trueName.FindStringSubmatch(part)
 		if strings.Contains(part, "pieChart") && c == nil && !strings.Contains(strings.Join(truePoint.FindAllString(ser, -1), ""), `val="tx1"`) {
-			found, n = "", 0 // a pie where nothing stands out has its own shades
+			found, figure, n = "", 0, 0 // a pie where nothing stands out has its own shades
 		}
 		if n == 0 {
 			if c != nil && !regexp.MustCompile(`name="`+regexp.QuoteMeta(c[2])+`"[^>]*>ROW\([^<]*\)\*0<`).MatchString(parts["xl/workbook.xml"]) {
@@ -132,7 +140,7 @@ func coloured(t *testing.T, path, sheet string) string {
 	if charts != 1 {
 		t.Fatalf("%d charts read %s", charts, sheet)
 	}
-	return found
+	return found, figure
 }
 
 func TestColourStaysOnItsBar(t *testing.T) {
@@ -169,6 +177,8 @@ func TestColourStaysOnItsBar(t *testing.T) {
 		on    []string // the sheets looked at after
 		want  func(focus string) string
 	}{
+		{name: "two names corrected", steps: []step{cmd("set", "@", "@Nordfjäll", "Nordfjäll AB", "@focus", "@focus AB")}, on: []string{"Data"}, want: func(f string) string { return f + " AB" }},
+		{name: "names corrected and sorted at once", steps: []step{{"set @Nordfjäll 'Nordfjäll AB' @focus '@focus AB'\nsort Data Utfall\n", []string{"do", "@"}}}, on: []string{"Data"}, want: func(f string) string { return f + " AB" }},
 		{name: "copy", steps: []step{cmd("sheet", "copy", "@", "Data", "Kopia")}, on: []string{"Data", "Kopia"}},
 		{name: "copy of a copy", steps: []step{cmd("sheet", "copy", "@", "Data", "K2"), cmd("sheet", "copy", "@", "K2", "Kopia")}, on: []string{"Data", "K2", "Kopia"}},
 		{name: "copy, then the copy sorted", steps: []step{cmd("sheet", "copy", "@", "Data", "Kopia"), cmd("sort", "@", "Kopia", "Utfall")}, on: []string{"Data", "Kopia"}},
@@ -192,16 +202,28 @@ func TestColourStaysOnItsBar(t *testing.T) {
 	for kind, flags := range kinds {
 		for _, editor := range []string{"never", "always"} {
 			for _, focus := range []string{customers[1], customers[3]} { // in the middle, and last
-				for _, c := range cases {
+				for i := range 2 * len(cases) {
+					c, twin := cases[i/2], i%2 == 1
 					// The race detector looks for races, not answers: some of each will do.
-					if n++; raceSlow > 1 && n%11 != 0 {
+					if n++; raceSlow > 1 && n%22 != 0 {
 						continue
 					}
-					t.Run(fmt.Sprintf("%s/%s/%s/%s", kind, editor, focus, c.name), func(t *testing.T) {
+					t.Run(fmt.Sprintf("%s/%s/%s/%s/twin=%v", kind, editor, focus, c.name, twin), func(t *testing.T) {
 						t.Parallel()
 						path := filepath.Join(t.TempDir(), "book.xlsx")
 						sheetsRun(t, editor, table, "write", path, "Data", "--from", "csv")
 						sheetsRun(t, editor, "", append([]string{"chart", "add", path, "Data", "--y", "Utfall", "--title", focus + " kom inte upp i budget"}, flags...)...)
+						// Another row of the same name, above it, and drawn first.
+						at := map[string]int{customers[0]: 2, customers[1]: 3, customers[3]: 5}
+						if twin {
+							sheetsRun(t, editor, fmt.Sprintf("rows insert Data!3\nset Data!A3 %s Data!B3 900 Data!C3 800\n", focus), "do", path)
+							at[customers[1]], at[customers[3]] = 4, 6
+						}
+						fill := func(s string) string {
+							s = strings.ReplaceAll(s, "@focus AB", focus+" AB")
+							s = strings.ReplaceAll(s, "@focus", fmt.Sprintf("Data!A%d", at[focus]))
+							return strings.ReplaceAll(s, "@Nordfjäll", "Data!A2")
+						}
 						for _, f := range c.spoil {
 							rezip(t, path, f)
 						}
@@ -212,16 +234,18 @@ func TestColourStaysOnItsBar(t *testing.T) {
 								if args[i] == "@" {
 									args[i] = path
 								}
+								args[i] = fill(args[i])
 							}
-							said = sheetsRun(t, editor, s.stdin, args...)
+							said = sheetsRun(t, editor, fill(s.stdin), args...)
 						}
+						figure := map[string]float64{customers[1]: 4100, customers[3]: 2300}[focus]
 						want := focus
 						if c.want != nil {
 							want = c.want(focus)
 						}
 						for _, sheet := range c.on {
-							if got := coloured(t, path, sheet); got != want {
-								t.Errorf("%s: %q has the colour, want %q", sheet, got, want)
+							if got, n := colouredBar(t, path, sheet); got != want || want != "" && n != figure {
+								t.Errorf("%s: %q, %v has the colour, want %q, %v\n%s", sheet, got, n, want, figure, said)
 							}
 						}
 						if want == "" && !strings.Contains(said, "nothing does now") {

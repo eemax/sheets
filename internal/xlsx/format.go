@@ -79,7 +79,7 @@ func Format(path string, opts FormatOptions) (*FormatResult, error) {
 	if err != nil {
 		return nil, err
 	}
-	if buf, err = settleCharts(data, buf, nil); err != nil {
+	if buf, err = settleCharts(data, buf, nil, nil); err != nil {
 		return nil, err
 	}
 	res.Before, res.After = data, buf
