@@ -58,7 +58,7 @@ func (s *StreamEditor) calcState() calcState {
 	if s.known != nil {
 		return calcState{known: s.known, rs: s.facts.reads.rs, changed: s.changed, order: s.sheetOrder, calcFile: s.calcBook, within: s.withinArray, oneCell: s.oneCellArray, date1904: s.wb.Date1904}
 	}
-	return calcState{formulas: s.formulasNow(), rs: s.resolver(), changed: s.changed, carried: s.carried, recompute: s.recompute, shown: s.shown(),
+	return calcState{was: s.st.told(), formulas: s.formulasNow(), rs: s.resolver(), changed: s.changed, carried: s.carried, recompute: s.recompute, shown: s.shown(),
 		edited: len(s.ops) > 0, order: s.sheetOrder, calcFile: s.calcBook, multi: s.multiArray, within: s.withinArray, oneCell: s.oneCellArray, deferArrays: s.laysOut, date1904: s.wb.Date1904}
 }
 

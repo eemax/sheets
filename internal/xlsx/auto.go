@@ -92,7 +92,9 @@ func (a *Auto) full() (*Editor, error) {
 	if err != nil {
 		return nil, err
 	}
-	if a.handed != nil {
+	if a.handed == nil {
+		e.reads = a.s.st.told()
+	} else {
 		// What the streaming part wrote is still this session's.
 		e.appended, e.handed = a.s.appended, a.s.changed
 		e.typed, e.settled = a.s.typedCells(e), map[cellKey]bool{}

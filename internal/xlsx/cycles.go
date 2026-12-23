@@ -41,7 +41,7 @@ type columnTree struct {
 // formula to each formula it reads (through the column trees for ranges).
 // The cells an array formula fills stand for that formula (arrays gives a
 // sheet's).
-func newCycleGraph(fs []*formulaAt, deps func(f *formulaAt) ([]formula.Ref, bool), arrays func(sheet string) []grid.Range) *cycleGraph {
+func newCycleGraph(fs []*formulaAt, deps func(i int, f *formulaAt) ([]formula.Ref, bool), arrays func(sheet string) []grid.Range) *cycleGraph {
 	g := &cycleGraph{n: len(fs), fs: fs, id: map[*formulaAt]int{}, at: map[cellKey]int{}, fills: map[*formulaAt]bool{}}
 	g.edges = make([][]int32, len(fs))
 	at := g.at
@@ -95,7 +95,7 @@ func newCycleGraph(fs []*formulaAt, deps func(f *formulaAt) ([]formula.Ref, bool
 		sort.Ints(cs) // so that of two reasons the same one is given each time
 	}
 	for i, f := range fs {
-		refs, whole := deps(f)
+		refs, whole := deps(i, f)
 		g.loose = g.loose || !whole
 		for _, r := range refs {
 			sheet := strings.ToLower(r.Sheet)

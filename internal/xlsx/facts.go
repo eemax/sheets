@@ -94,11 +94,12 @@ func (st *State) factsOf() (*facts, error) {
 			return nil, err
 		}
 		f.book = &sharedBook{}
-		if f.reads = readingOf(s); f.reads == nil {
-			f.slow = "it has a circular reference, or reads another workbook"
+		var quick bool
+		if f.reads, quick = readingOf(s, st.reads); !quick {
+			f.told, f.reads, f.slow = f.reads, nil, "it has a circular reference, or reads another workbook"
 		}
 	}
-	st.facts = f
+	st.facts, st.reads = f, nil
 	return f, nil
 }
 
@@ -255,19 +256,17 @@ func (l *sheetLooks) with(cells map[[2]int]int32) *sheetLooks {
 	return out
 }
 
-// reading tells which formulas read which cells: what computeResults works
-// out of all of a workbook's formulas, kept. Formulas written since stand in
-// own, with an index of theirs.
+// reading tells which formulas read which cells, kept: of all of a workbook's
+// formulas, as they were read in one go, with those written since in own, which
+// has an index of its own.
 type reading struct {
-	rs    *resolver
-	x     *depIndex
-	keys  []cellKey // by formula
-	calc  []string  // the text the calculator computes
-	loose map[int]bool
-	at    map[cellKey]int32
-	own   map[cellKey]*ownFormula // nil: no formula there any more
-	ownX  *depIndex
-	ownAt []cellKey
+	rs *resolver
+	*readAll
+	acyclic bool                    // known to have no circular reference
+	own     map[cellKey]*ownFormula // nil: no formula there any more
+	ownX    *depIndex
+	ownAt   []cellKey
+	outside bool // one of own reads another workbook
 }
 
 type ownFormula struct {
@@ -280,55 +279,25 @@ func newDepIndex() *depIndex {
 	return &depIndex{cells: map[cellKey][]int{}, columns: map[cellKey]*rowTree{}, wide: map[string]map[grid.Range][]int{}}
 }
 
-// readingOf reads all formulas of a workbook as opened; nil where a typed cell
-// needs more than this knows.
-func readingOf(s *StreamEditor) *reading {
-	rs := s.resolver()
-	for name, defs := range rs.names {
-		for _, d := range defs {
-			if rs.linked(d.text, d.scope) || rs.linked(name, d.scope) {
-				return nil
-			}
-		}
+// readingOf is what the formulas of a workbook as opened read: was, where that
+// says it. quick is false where a typed cell needs more than this knows.
+func readingOf(s *StreamEditor, was *reading) (r *reading, quick bool) {
+	rs, list := s.resolver(), s.formulasRead()
+	setCalc(list, rs)
+	if was.tells(list, rs) {
+		r = was.on(rs)
+	} else {
+		r = readThem(list, rs)
+		var wg sync.WaitGroup
+		wg.Go(r.index)
+		r.acyclic = !r.linked && !r.cyclic(list, s.arraysNow)
+		wg.Wait()
 	}
-	r, list := readFormulas(s, rs)
-	for _, f := range list {
-		if rs.linked(f.calc, f.sheet) {
-			return nil
-		}
+	r.settle()
+	if rs.told == nil {
+		rs.told = &toldReads{}
 	}
-	reads := func(f *formulaAt) ([]formula.Ref, bool) { return rs.readsOf(f, calcOf(f)) }
-	if _, members := newCycleGraph(list, reads, s.arraysNow).cycles(); len(members) > 0 {
-		return nil
-	}
-	return r
-}
-
-// readFormulas reads what each formula of a workbook reads.
-func readFormulas(s *StreamEditor, rs *resolver) (*reading, []*formulaAt) {
-	rs.told = &toldReads{}
-	r := &reading{rs: rs, x: newDepIndex(), loose: map[int]bool{}, at: map[cellKey]int32{}}
-	all := s.formulasNow()
-	list := make([]*formulaAt, 0, len(all))
-	for k, f := range all {
-		f.calc = rs.calcText(f)
-		id := len(r.keys)
-		r.keys, r.calc = append(r.keys, k), append(r.calc, f.calc)
-		r.at[k] = int32(id)
-		list = append(list, f)
-		o := r.formula(f)
-		if o.loose {
-			r.loose[id] = true
-		}
-		if o.always {
-			r.x.always = append(r.x.always, id)
-			continue
-		}
-		for _, ref := range o.refs {
-			r.x.add(id, ref.Sheet, ref.Range)
-		}
-	}
-	return r, list
+	return r, !r.linked && !r.outside && r.acyclic
 }
 
 // readsNow is what the workbook's formulas read, whatever it holds; what is
@@ -349,7 +318,7 @@ func (st *State) readsNow() (*reading, error) {
 			return nil, err
 		}
 		s := &StreamEditor{wb: wb, p: f.p, zr: f.zr, data: f.data, wbPath: f.wbPath, parts: f.parts, tables: f.tables}
-		f.told, _ = readFormulas(s, s.resolver())
+		f.told, _ = readingOf(s, st.reads)
 	}
 	return f.told, nil
 }
@@ -458,6 +427,7 @@ func (r *reading) with(fs map[cellKey]*formulaAt) *reading {
 		return r
 	}
 	out := *r
+	out.acyclic = false // until it is seen that it is
 	out.own = maps.Clone(r.own)
 	if out.own == nil {
 		out.own = map[cellKey]*ownFormula{}
@@ -472,6 +442,7 @@ func (r *reading) with(fs map[cellKey]*formulaAt) *reading {
 			continue
 		}
 		out.own[k] = r.formula(f)
+		out.outside = out.outside || r.rs.linked(calcOf(f), f.sheet)
 	}
 	out.ownX, out.ownAt = newDepIndex(), nil
 	for k, o := range out.own {

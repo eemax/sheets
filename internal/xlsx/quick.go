@@ -350,7 +350,9 @@ func (s *StreamEditor) next(pl *savePlan) (*State, error) {
 		out.Resolver = &calc{wb: out}
 	}
 	q.wb = out
-	now.reads = f.reads.with(s.known.written())
+	if now.reads = f.reads.with(s.known.written()); now.reads != f.reads {
+		now.reads.acyclic = f.reads.acyclic && !s.res.cycle
+	}
 	q.depth = 1
 	s.st.mu.Lock()
 	if s.st.quick != nil {

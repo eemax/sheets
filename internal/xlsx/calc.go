@@ -54,9 +54,7 @@ func (c *calc) analyse() {
 		})
 	}
 	rs := wbResolver(c.wb)
-	for _, f := range list {
-		f.calc = rs.calcText(f)
-	}
+	setCalc(list, rs)
 	plan := newPlan(list, rs, pending)
 	book := &gridBook{wb: c.wb, text: func(sheet string, row, col int, text string) string {
 		if f := c.at[keyOf(sheet, row, col)]; f != nil {
@@ -67,7 +65,7 @@ func (c *calc) analyse() {
 		}
 		return text
 	}}
-	g := newCycleGraph(list, rs.valueReads, book.arraysIn)
+	g := newCycleGraph(list, readThem(list, rs).values, book.arraysIn)
 	used := func(sheet string) grid.Range {
 		if s := c.wb.Sheet(sheet); s != nil {
 			return s.Used()

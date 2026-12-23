@@ -135,6 +135,8 @@ type Editor struct {
 	resFormulas map[cellKey]*formulaAt
 	calcWB      *grid.Workbook // the workbook as it stood after calcAt changes
 	calcAt      int
+	// reads is what the formulas read when it was opened, where that is known.
+	reads *reading
 
 	// lineOps are the rows, columns and sheets inserted, deleted or
 	// renamed, and out the file as last rendered, for the change report
@@ -622,6 +624,10 @@ func (e *Editor) Save(dryRun bool) error {
 	}
 	if dryRun {
 		return wouldSave(e.path, buf, nil)
+	}
+	if b := held(e.path); b != nil {
+		b.put(NewState(buf).from(e.res))
+		return nil
 	}
 	return writeAtomic(e.path, buf)
 }

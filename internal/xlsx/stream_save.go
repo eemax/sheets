@@ -74,7 +74,7 @@ func (s *StreamEditor) saveHeld(b *Batch) error {
 	if err != nil {
 		return err
 	}
-	b.put(NewState(buf))
+	b.put(NewState(buf).from(s.res))
 	return nil
 }
 

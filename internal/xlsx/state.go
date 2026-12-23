@@ -30,6 +30,7 @@ type State struct {
 
 	factsMu sync.Mutex
 	facts   *facts
+	reads   *reading // what the edit that made it knew of its formulas, until its facts are known
 
 	sightMu  sync.Mutex // see sight_state.go
 	sight    *Sight
@@ -124,7 +125,7 @@ func (st *State) unload() {
 	st.grid, st.lays = nil, nil
 	st.gridMu.Unlock()
 	st.factsMu.Lock()
-	st.facts = nil
+	st.facts, st.reads = nil, nil
 	st.factsMu.Unlock()
 	st.sightMu.Lock()
 	st.sight = nil
@@ -132,6 +133,31 @@ func (st *State) unload() {
 	st.rulesMu.Lock()
 	st.rules = nil
 	st.rulesMu.Unlock()
+}
+
+// told is what is known already of what the state's formulas read.
+func (st *State) told() *reading {
+	if st == nil || !st.factsMu.TryLock() {
+		return nil // being worked out: not for an edit to wait for
+	}
+	defer st.factsMu.Unlock()
+	if st.facts != nil {
+		if st.facts.reads != nil {
+			return st.facts.reads
+		}
+		return st.facts.told
+	}
+	return st.reads
+}
+
+// from has a state take what the edit that made it knew of its formulas.
+func (st *State) from(res *calcResult) *State {
+	if res != nil && res.reads != nil {
+		if st.reads = res.reads; !st.reads.acyclic && !st.reads.outside {
+			st.reads.acyclic = !res.cycle && !st.reads.linked
+		}
+	}
+	return st
 }
 
 // bytes is Data for a caller that can do nothing about an error: nil then.
