@@ -14,3 +14,15 @@ excel: set value of range "E2" of worksheet "P04" of wb to "Item 1"
 excel: autofill range "E2" of worksheet "P04" of wb destination range "E2:E9" of worksheet "P04" of wb
 excel: autofilter range (range object of list object 1 of worksheet "T01" of wb) field 2 criteria1 "=Open"
 excel: autofill range "D2" of worksheet "T01" of wb destination range "D2:D9" of worksheet "T01" of wb
+sheets: ["filter", "BOOK", "P01!A1:D9", "B = Open"]
+sheets: ["fill", "BOOK", "P01!C2", "--count", "8"]
+sheets: ["filter", "BOOK", "P02!A1:D9", "B = Open"]
+sheets: ["fill", "BOOK", "P02!D2", "--count", "8"]
+sheets: ["filter", "BOOK", "P03!A1:D9", "B = Open"]
+sheets: ["fill", "BOOK", "P03!A2", "--count", "8"]
+sheets: ["fill", "BOOK", "ByHand!D2", "--count", "8"]
+sheets: ["filter", "BOOK", "P04!A1:D9", "B = Open"]
+sheets: ["set", "BOOK", "P04!E2", "Item 1"]
+sheets: ["fill", "BOOK", "P04!E2", "--count", "8"]
+sheets: ["filter", "BOOK", "Orders1", "B = Open"]
+sheets: ["fill", "BOOK", "T01!D2", "--count", "8"]

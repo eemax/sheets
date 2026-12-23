@@ -250,6 +250,14 @@ func (e *Editor) tableOver(sheet string, r grid.Range) (tableNow, int, bool) {
 func (e *Editor) setFilter(sheet, table string, has bool, was filter.On, want *filter.Filter, show []bool) error {
 	rows := want.Rows()
 	s := e.wb.Sheet(sheet)
+	if !has { // a header merged over several columns has one button, on its last
+		for i := range want.Columns {
+			c := &want.Columns[i]
+			if col := want.Ref.C1 + c.ID; slices.ContainsFunc(s.Merges, func(m grid.Range) bool { return m.Contains(want.Ref.R1, col) && m.C2 > col }) {
+				c.HideButton()
+			}
+		}
+	}
 	// Excel shows every row the filter lets through, one hidden by hand too.
 	for i, yes := range show {
 		if row := rows.R1 + i; yes == s.RowHidden(row) {
@@ -308,10 +316,11 @@ func filterElement(el []byte, f *filter.Filter) []byte {
 		return el
 	}
 	inner := f.XML() + string(sortStateEl.Find(g[2]))
+	open := setAttr("<autoFilter"+strings.TrimRight(string(g[1]), " ")+">", "ref", f.Ref.String())
 	if inner == "" {
-		return []byte("<autoFilter" + string(g[1]) + "/>")
+		return []byte(strings.TrimSuffix(open, ">") + "/>")
 	}
-	return []byte("<autoFilter" + strings.TrimRight(string(g[1]), " ") + ">" + inner + "</autoFilter>")
+	return []byte(open + inner + "</autoFilter>")
 }
 
 // filterOff takes a filter away: every row it was over shows.
@@ -467,3 +476,168 @@ var sumsUp = func() map[string]bool {
 	}
 	return m
 }()
+
+// rejudge has the rows of a filter stand as its other columns' choices have
+// them, when columns from..to of the sheet go, as Excel does. Without do it only
+// says whether that can be done.
+func (e *Editor) rejudge(sheet, table string, from, to int, do bool) error {
+	wb := e.wb
+	if !e.fresh() {
+		now, err := e.stateNow()
+		if err != nil {
+			return err
+		}
+		wb = now
+	}
+	s := wb.Sheet(sheet)
+	if s == nil {
+		return nil
+	}
+	on, ok := filterOn(wb, s, table)
+	if !ok {
+		return nil
+	}
+	goes := func(c filter.Column) bool { return on.Ref.C1+c.ID >= from && on.Ref.C1+c.ID <= to }
+	left := filter.Filter{Ref: on.Ref}
+	went := ""
+	for _, c := range on.Columns {
+		if !c.Active() {
+			continue
+		}
+		if goes(c) {
+			went = on.Label(c.ID)
+			continue
+		}
+		left.Columns = append(left.Columns, c)
+	}
+	if went == "" {
+		return nil
+	}
+	rows := on.Rows()
+	refuse := func(why string) error {
+		target := cliSheet(sheet)
+		if table != "" {
+			target = table
+		}
+		return &CannotDo{fmt.Sprintf("%s is filtered by column %s and by others, and with that column gone %s: clear the filter first", grid.FormatRef(sheet, on.Ref), went, why), fmt.Sprintf("sheets filter <file> %s --clear", target)}
+	}
+	for _, c := range left.Columns {
+		for row := rows.R1; row <= rows.R2; row++ {
+			at := s.At(row, on.Ref.C1+c.ID)
+			if at == nil || at.Formula == "" {
+				continue
+			}
+			d := formula.DepsOf(at.Formula)
+			if len(d.Tables) > 0 || slices.ContainsFunc(formula.RefUses(at.Formula), func(u formula.RefUse) bool { return u.Range.C1 <= to && u.Range.C2 >= from }) {
+				return refuse(grid.CellName(row, on.Ref.C1+c.ID) + ", which decides on its row, may lose what it reads")
+			}
+		}
+	}
+	show, err := filter.Over(wb, s, table, &left).Judge(func(row, col int) (grid.Cell, bool) {
+		v, _, ok := e.Evaluate(sheet, row, col)
+		return v, ok
+	})
+	if err != nil {
+		return refuse(err.Error())
+	}
+	if !do {
+		return nil
+	}
+	n := 0
+	for i, yes := range show {
+		if yes {
+			n++
+		}
+		if row := rows.R1 + i; yes == s.RowHidden(row) {
+			if err := e.f.SetRowVisible(sheet, row, yes); err != nil {
+				return err
+			}
+		}
+	}
+	e.rowsShown(sheet)
+	if table != "" || len(left.Columns) > 0 {
+		e.warnings = append(e.warnings, fmt.Sprintf("the filter on column %s went with it, and the rows were judged by the rest again, as in Excel: %d of %s show", went, n, countOf(rows.Rows(), "row")))
+	}
+	return nil
+}
+
+// checkHiddenAmong refuses to delete rows some of which a filter hides: Excel
+// leaves those, and deletes the ones shown.
+func (e *Editor) checkHiddenAmong(sheet string, from, to int) error {
+	wb := e.wb
+	if s := wb.Sheet(sheet); from == to || s == nil || !s.Filtered() {
+		return nil
+	}
+	if !e.fresh() {
+		now, err := e.stateNow()
+		if err != nil {
+			return err
+		}
+		wb = now
+	}
+	s := wb.Sheet(sheet)
+	if s == nil {
+		return nil
+	}
+	for _, on := range filter.InUse(wb, s) {
+		r := on.Rows()
+		if from <= on.Ref.R1 && to >= on.Ref.R1 {
+			continue // the filter goes with its header
+		}
+		var shown, hides []grid.Run
+		for row := from; row <= to; row++ {
+			if row >= r.R1 && row <= r.R2 && s.RowHidden(row) {
+				hides = grid.AddRun(hides, row, row)
+			} else {
+				shown = grid.AddRun(shown, row, row)
+			}
+		}
+		if len(hides) > 0 && len(shown) > 0 {
+			target := on.Table
+			if target == "" {
+				target = cliSheet(sheet)
+			}
+			return &CannotDo{fmt.Sprintf("the filter over %s hides %s of rows %d:%d, which Excel would leave, deleting only those shown (%s): delete those, or clear the filter first", grid.FormatRef(sheet, on.Ref), shownRuns(hides), from, to, shownRuns(shown)), fmt.Sprintf("sheets filter <file> %s --clear", target)}
+		}
+	}
+	return nil
+}
+
+func shownRuns(runs []grid.Run) string {
+	var out []string
+	for i, r := range runs {
+		if i == 5 {
+			out = append(out, "…")
+			break
+		}
+		if r.From == r.To {
+			out = append(out, fmt.Sprint(r.From))
+		} else {
+			out = append(out, fmt.Sprintf("%d:%d", r.From, r.To))
+		}
+	}
+	return strings.Join(out, ", ")
+}
+
+// saysHidden tells that an edit took in rows a filter hides, which Excel's own
+// commands pass over: sheets does as it was told, cell by cell.
+func (e *Editor) saysHidden(sheet string, r grid.Range, done string) {
+	s := e.wb.Sheet(sheet)
+	if s == nil || r.Rows() < 2 {
+		return
+	}
+	for _, on := range filter.InUse(e.wb, s) {
+		var hidden []grid.Run
+		n := 0
+		at := on.Rows().Intersect(r)
+		for row := at.R1; row <= at.R2 && !at.Empty(); row++ {
+			if s.RowHidden(row) {
+				hidden = grid.AddRun(hidden, row, row)
+				n++
+			}
+		}
+		if n > 0 {
+			e.warnings = append(e.warnings, fmt.Sprintf("the filter over %s hides row%s %s, %s too: Excel passes over hidden rows there", grid.FormatRef(sheet, on.Ref), map[bool]string{false: "s"}[n == 1], shownRuns(hidden), done))
+		}
+	}
+}

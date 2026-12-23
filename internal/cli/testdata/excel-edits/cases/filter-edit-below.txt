@@ -15,3 +15,17 @@ excel: show all data worksheet "P04" of wb
 excel: autofilter range range "A1" of worksheet "P04" of wb field 2 criteria1 "=Open"
 excel: autofilter range (range object of list object 1 of worksheet "T01" of wb) field 2 criteria1 "=Open"
 excel: set value of range "A10:C10" of worksheet "T01" of wb to {{"West", "Closed", 5}}
+sheets: ["filter", "BOOK", "P01!A1:D9", "B = Open"]
+sheets: ["set", "BOOK", "P01!A10", "West", "P01!B10", "Closed", "P01!C10", "5"]
+sheets: ["filter", "BOOK", "P02!A1:D9", "B = Open"]
+sheets: ["set", "BOOK", "P02!A10", "West", "P02!B10", "Closed", "P02!C10", "5"]
+sheets: ["filter", "BOOK", "P02", "--reapply"]
+sheets: ["filter", "BOOK", "P03!A1:D9", "B = Open"]
+sheets: ["set", "BOOK", "P03!A10", "West", "P03!B10", "Open", "P03!C10", "5"]
+sheets: ["filter", "BOOK", "P03!A1:D9", "A = West"]
+sheets: ["filter", "BOOK", "P04!A1:D9", "B = Open"]
+sheets: ["set", "BOOK", "P04!A10", "West", "P04!B10", "Closed", "P04!C10", "5"]
+sheets: ["filter", "BOOK", "P04", "--clear"]
+sheets: ["filter", "BOOK", "P04!A1", "B = Open"]
+sheets: ["filter", "BOOK", "Orders1", "B = Open"]
+sheets: ["set", "BOOK", "T01!A10", "West", "T01!B10", "Closed", "T01!C10", "5"]

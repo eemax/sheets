@@ -968,6 +968,7 @@ func (s *session) compare(r *changeReport) (before, after *grid.Workbook) {
 	default:
 		r.Lint = lintDelta(lintA, lintB)
 	}
+	s.staleFilters(r, before, after)
 	return before, after
 }
 
@@ -1030,6 +1031,8 @@ func lintDelta(before, after []lint.Finding) *changeLint {
 		}
 		return c
 	}
+	stale := func(f lint.Finding) bool { return f.Rule == "stale-filter" } // told with what is to finish
+	before, after = slices.DeleteFunc(slices.Clone(before), stale), slices.DeleteFunc(slices.Clone(after), stale)
 	for _, f := range before {
 		at(f).before += cells(f)
 		seen[f.Rule+"\x00"+f.Sheet+"\x00"+f.Message] = true

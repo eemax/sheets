@@ -221,6 +221,12 @@ func runEdit(t *testing.T, e *excel.Edit, answer *excel.EditAnswer) string {
 // needs none (yyyy\-mm\-dd): the same format, however the file spells it.
 func plainFormats(lines []string) {
 	for i, l := range lines {
+		if strings.Contains(l, " filter name is ") {
+			lines[i] = strings.ReplaceAll(l, "'", "") // quotes a name does without
+		}
+		if strings.Contains(l, " autoFilter ref=") { // as a file has them that spells out what holds anyway
+			lines[i] = strings.NewReplacer(` hiddenButton="0"`, "", ` showButton="1"`, "").Replace(l)
+		}
 		if strings.Contains(l, " shows as ") {
 			lines[i] = strings.NewReplacer(`\-`, "-", `\ `, " ").Replace(l)
 		}

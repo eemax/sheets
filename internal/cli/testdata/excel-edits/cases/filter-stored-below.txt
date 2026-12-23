@@ -8,3 +8,9 @@ excel: apply filter (autofilter object of worksheet "R03" of wb)
 excel: autofilter range range "A1:D5" of worksheet "R04" of wb field 1 criteria1 "=East"
 excel: apply filter (autofilter object of worksheet "R05" of wb)
 excel: apply filter (autofilter object of worksheet "R06" of wb)
+sheets: ["filter", "BOOK", "R01", "--reapply"]
+sheets: ["filter", "BOOK", "R02!A1:D9", "A = East"]
+sheets: ["filter", "BOOK", "R03", "--reapply"]
+sheets: ["filter", "BOOK", "R04!A1:D5", "A = East"]
+sheets: ["filter", "BOOK", "R05", "--reapply"]
+sheets: ["filter", "BOOK", "R06", "--reapply"]

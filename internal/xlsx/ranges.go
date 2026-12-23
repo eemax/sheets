@@ -591,6 +591,7 @@ func (e *Editor) ClearRange(sheet string, r grid.Range, w ClearWhat) (RangeResul
 	r = e.stretch(sheet, r)
 	res := RangeResult{To: grid.FormatRef(sheet, r)}
 	if w.Contents {
+		e.saysHidden(sheet, r, "cleared")
 		if t, row, ok := e.tableEdge(sheet, r); ok && row == t.ref.R1 {
 			return res, fmt.Errorf("row %d is the header row of Excel table %s, which needs its column names; clear the rows below it", row, t)
 		}
@@ -1014,6 +1015,8 @@ func (e *Editor) CopyRange(from string, src grid.Range, to string, at grid.Range
 	}
 	if o.noNotes {
 		what.notes = false
+	} else if what.contents {
+		e.saysHidden(from, src, "copied")
 	}
 	if what.contents && !o.Values {
 		if err := e.checkSpills(from, src, "copy"); err != nil {

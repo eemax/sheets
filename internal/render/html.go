@@ -34,6 +34,7 @@ th{background:#f3f3f1;color:#6b6a66;font:9pt system-ui,sans-serif;font-weight:no
 img.chart{position:absolute}
 td.fb{position:relative}
 td.fb::after{content:"";position:absolute;right:0;bottom:0;width:14px;height:14px;border:1px solid #ababab;background:#f7f7f7 no-repeat center/8px 4px url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 4'%3E%3Cpath d='M0 0h8L4 4z' fill='%23404040'/%3E%3C/svg%3E")}
+td.fb.on::after{background:#f7f7f7 no-repeat center/10px 8px url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 8'%3E%3Cpath d='M0 0h10L6 4v4H4V4z' fill='%23404040'/%3E%3C/svg%3E")}
 </style></head><body><div class="wrap">`)
 	cls := ""
 	if sh.gridlines {
@@ -159,8 +160,8 @@ td.fb::after{content:"";position:absolute;right:0;bottom:0;width:14px;height:14p
 			if len(style) > 0 {
 				s = ` style="` + strings.Join(style, ";") + `"`
 			}
-			if sh.buttons[[2]int{r, c}] {
-				attrs += ` class="fb"`
+			if chosen, ok := sh.buttons[[2]int{r, c}]; ok {
+				attrs += map[bool]string{false: ` class="fb"`, true: ` class="fb on"`}[chosen]
 			}
 			fmt.Fprintf(&b, "<td%s%s>%s</td>", attrs, s, text)
 		}

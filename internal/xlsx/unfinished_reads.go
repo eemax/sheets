@@ -492,8 +492,8 @@ func (f *finisher) reads(blocks []addedBlock) {
 		}
 		what := fmt.Sprintf("%s the filter (%s)", outside(ms), r)
 		if fe.What != "filter buttons" {
-			// Another range would lose what it is filtered by.
-			f.Check = append(f.Check, what+", which hides rows: filter again in Excel")
+			// Applied again it takes in what stands right below it, as in Excel.
+			f.Left = append(f.Left, Unfinished{What: what, Commands: [][]string{{"filter", "", bareSheet(fe.Sheet), "--reapply"}}})
 			continue
 		}
 		f.Left = append(f.Left, Unfinished{What: what, Commands: [][]string{{"view", "", bareSheet(fe.Sheet), "--filter", now.String()}}})

@@ -17,3 +17,19 @@ excel: autofilter range range "A1:D9" of worksheet "P07" of wb field 2 criteria1
 excel: insert into range (entire row of range "2:2" of worksheet "P07" of wb) shift shift down
 excel: autofilter range range "A1:D9" of worksheet "P08" of wb field 2 criteria1 "=Open"
 excel: insert into range (entire row of range "9:9" of worksheet "P08" of wb) shift shift down
+sheets: ["filter", "BOOK", "P01!A1:D9", "B = Open"]
+sheets: ["rows", "insert", "BOOK", "P01!3"]
+sheets: ["filter", "BOOK", "P02!A1:D9", "B = Open"]
+sheets: ["rows", "delete", "BOOK", "P02!3"]
+sheets: ["filter", "BOOK", "P03!A1:D9", "B = Open"]
+sheets: ["rows", "delete", "BOOK", "P03!5"]
+sheets: ["filter", "BOOK", "P04!A1:D9", "B = Open"]
+sheets: ["rows", "delete", "BOOK", "P04!4:6"]
+sheets: ["filter", "BOOK", "P05!A1:D9", "B = Open"]
+sheets: ["rows", "insert", "BOOK", "P05!10"]
+sheets: ["filter", "BOOK", "P06!A1:D9", "B = Open"]
+sheets: ["rows", "delete", "BOOK", "P06!9:10"]
+sheets: ["filter", "BOOK", "P07!A1:D9", "B = Open"]
+sheets: ["rows", "insert", "BOOK", "P07!2"]
+sheets: ["filter", "BOOK", "P08!A1:D9", "B = Open"]
+sheets: ["rows", "insert", "BOOK", "P08!9"]

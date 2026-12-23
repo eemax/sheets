@@ -20,3 +20,22 @@ excel: insert into range (entire column of range "E:E" of worksheet "P07" of wb)
 excel: autofilter range (range object of list object 1 of worksheet "T01" of wb) field 2 criteria1 "=Open"
 excel: autofilter range (range object of list object 1 of worksheet "T01" of wb) field 1 criteria1 "=North"
 excel: delete range (entire column of range "B:B" of worksheet "T01" of wb) shift shift to left
+sheets: ["filter", "BOOK", "P01!A1:D9", "B = Open"]
+sheets: ["cols", "insert", "BOOK", "P01!B"]
+sheets: ["filter", "BOOK", "P02!A1:D9", "B = Open"]
+sheets: ["cols", "delete", "BOOK", "P02!A"]
+sheets: ["filter", "BOOK", "P03!A1:D9", "B = Open"]
+sheets: ["cols", "delete", "BOOK", "P03!B"]
+sheets: ["filter", "BOOK", "P04!A1:D9", "B = Open"]
+sheets: ["filter", "BOOK", "P04!A1:D9", "A = North"]
+sheets: ["cols", "delete", "BOOK", "P04!B"]
+sheets: ["filter", "BOOK", "P05!A1:D9", "B = Open"]
+sheets: ["filter", "BOOK", "P05!A1:D9", "C > 50"]
+sheets: ["cols", "delete", "BOOK", "P05!C"]
+sheets: ["filter", "BOOK", "P06!A1:D9", "B = Open"]
+sheets: ["cols", "delete", "BOOK", "P06!D"]
+sheets: ["filter", "BOOK", "P07!A1:D9", "B = Open"]
+sheets: ["cols", "insert", "BOOK", "P07!E"]
+sheets: ["filter", "BOOK", "Orders1", "B = Open"]
+sheets: ["filter", "BOOK", "Orders1", "A = North"]
+sheets: ["cols", "delete", "BOOK", "T01!B"]

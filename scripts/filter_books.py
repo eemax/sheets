@@ -10,6 +10,7 @@ import json
 import re
 import sys
 from openpyxl import Workbook
+from openpyxl.utils import get_column_letter as letter
 from openpyxl.worksheet.table import Table, TableStyleInfo
 
 day, at = dt.date, dt.datetime
@@ -149,6 +150,69 @@ def in_sheets(q):
         return [["fill", "BOOK", f"{sheet}!{c1}{r1}" + (f":{c2}{r2}" if c2 else ""), "--count", str(count)] + (["--right"] if right else [])]
     if g := re.fullmatch(r'set value of range "([A-Z]+\d+)" of worksheet "([^"]+)" of wb to "?([^"{]+)"?', q):
         return [["set", "BOOK", f"{g[2]}!{g[1]}", g[3]]]
+    return filtered(q) or edited(q)
+
+TABLES = {**{f"T{i:02d}": f"Orders{i}" for i in range(1, 7)}, "Totals": "Summed", "Totals2": "Summed2"}
+def quoted(v):
+    return '"' + v + '"' if "," in v else v
+
+def condition(rest):
+    """A filter's criteria in sheets' words, None where they have none."""
+    one = lambda c: "blank" if c == "=" else "not blank" if c == "<>" else re.sub("^(<>|>=|<=|=|<|>)?(.*)$", lambda g: f"{g[1] or '='} {g[2]}", c)
+    if g := re.fullmatch(r'criteria1 "([^"]*)" operator autofilter (and|or) criteria2 "([^"]*)"', rest):
+        return None if "=" in (g[1], g[3]) or "<>" in (g[1], g[3]) else f"{one(g[1])} {g[2]} {one(g[3])}"
+    if g := re.fullmatch(r'criteria1 "?(\d+)"? operator (top|bottom) 10 (items|percent)', rest):
+        return f"{g[2]} {g[1]}" + ("%" if g[3] == "percent" else "")
+    if g := re.fullmatch(r"criteria1 filter (above|below) average operator filter dynamic", rest):
+        return f"{g[1]} average"
+    if g := re.fullmatch(r"criteria1 filter all dates in (\w+?)(\d?) operator filter dynamic", rest):
+        return f"in Q{g[2]}" if g[2] else f"in {g[1]}"
+    if g := re.fullmatch(r"criteria1 \{(.*)\} operator filter by value", rest):
+        return "in " + ", ".join("blank" if v in ("=", "") else quoted(v) for v in re.findall('"([^"]*)"', g[1]))
+    if g := re.fullmatch(r'criteria1 (?:"([^"]*)"|([\d.]+))', rest):
+        return one(g[1] if g[1] is not None else g[2])
+    return None
+
+def filtered(q):
+    if g := re.fullmatch(r'autofilter range range "([^"]+)" of worksheet "([^"]+)" of wb(?: field (\d+))?(?: (.*))?', q):
+        ref, sheet, field, rest = g.groups()
+        if not field:
+            return [["filter", "BOOK", sheet, "--off"]]
+        col = letter(number(re.match("[A-Z]+", ref)[0]) - 1 + int(field))
+        if not rest:
+            return [["filter", "BOOK", sheet, "--clear", col]]
+        c = condition(rest)
+        return c and [["filter", "BOOK", f"{sheet}!{ref}", f"{col} {c}"]]
+    if g := re.fullmatch(r'autofilter range \(range object of list object 1 of worksheet "([^"]+)" of wb\) field (\d+) (.*)', q):
+        c = condition(g[3])
+        return c and [["filter", "BOOK", TABLES[g[1]], f"{letter(int(g[2]))} {c}"]]
+    if q.startswith("show all data autofilter object of list object"):
+        return []  # Excel's script refuses it
+    for how, flag in (("show all data ", "--clear"), ("set autofilter mode of ", "--off"), ("apply filter ", "--reapply")):
+        if q.startswith(how):
+            sheet = re.search('worksheet "([^"]+)"', q)[1]
+            return [["filter", "BOOK", TABLES.get(sheet, sheet), flag]]
+    if g := re.fullmatch('set show autofilter of list object 1 of worksheet "([^"]+)" of wb to false', q):
+        return [["filter", "BOOK", TABLES[g[1]], "--off"]]
+    return None
+
+def edited(q):
+    if g := re.fullmatch(r'(insert into|delete) range \(entire (row|column) of range "([^"]+)" of worksheet "([^"]+)" of wb\).*', q):
+        a, b = g[3].split(":")
+        verb, count = "insert" if g[1] == "insert into" else "delete", []
+        return [[g[2].replace("umn", "") + "s", verb, "BOOK", f"{g[4]}!{a if a == b or verb == 'insert' else g[3]}"]]
+    if g := re.fullmatch(r'set value of range "([A-Z]+)(\d+):[A-Z]+\d+" of worksheet "([^"]+)" of wb to \{\{(.*)\}\}', q):
+        return [["set", "BOOK"] + [x for i, v in enumerate(json.loads("[" + g[4].strip("{}") + "]")) for x in (f"{g[3]}!{letter(number(g[1]) + i)}{g[2]}", str(v))]]
+    if g := re.fullmatch(r'set hidden of entire row of range "([^"]+)" of worksheet "([^"]+)" of wb to (true|false)', q):
+        return [["view", "BOOK", g[2], "--hide" if g[3] == "true" else "--show", g[1]]]
+    if g := re.fullmatch(r'sort range "([^"]+)" of worksheet "([^"]+)" of wb key1 range "([A-Z]+)1" .*', q):
+        return [["sort", "BOOK", f"{g[2]}!{g[1]}", g[3]]]
+    if g := re.fullmatch(r'clear (contents|range) range "([^"]+)" of worksheet "([^"]+)" of wb', q):
+        return [["clear", "BOOK", f"{g[3]}!{g[2]}"] + (["--all"] if g[1] == "range" else [])]
+    if g := re.fullmatch(r'copy range range "([^"]+)" of worksheet "([^"]+)" of wb destination range "([^"]+)" .*', q):
+        return [["copy", "BOOK", f"{g[2]}!{g[1]}", f"{g[2]}!{g[3]}"]]
+    if g := re.fullmatch(r'fill down range "([A-Z]+)(\d+):[A-Z]+(\d+)" of worksheet "([^"]+)" of wb', q):
+        return [["copy", "BOOK", f"{g[4]}!{g[1]}{g[2]}", f"{g[4]}!{g[1]}{int(g[2]) + 1}:{g[1]}{g[3]}"]]
     return None
 
 def case(name, about, book, questions, show=("filters", "no cells")):
@@ -329,7 +393,6 @@ def seeded(ws, seeds, down=True, first=2):
             elif v == "10" or v == "007":
                 x.data_type = "s"
 
-from openpyxl.utils import get_column_letter as letter
 
 def series():
     wb = Workbook(); wb.remove(wb.active)

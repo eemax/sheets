@@ -1121,6 +1121,13 @@ func (e *Editor) stateNow() (*grid.Workbook, error) {
 	for _, s := range wb.Sheets { // as serialize writes it
 		s.FilterMode = e.patches.keepsFilterMode(s.Name, s.FilterChoice)
 		s.FilterChoice = s.FilterChoice && !e.patches.noFilter[s.Name]
+		for i := range s.Tables {
+			for _, t := range e.patches.tables {
+				if t.xml != nil && strings.EqualFold(t.name, s.Tables[i].Name) {
+					s.Tables[i].Choice = filterChoice.Match(t.xml)
+				}
+			}
+		}
 	}
 	e.calcWB, e.calcAt = wb, e.edits
 	return wb, nil

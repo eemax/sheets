@@ -22,3 +22,23 @@ excel: autofilter range range "A1:F21" of worksheet "S17" of wb field 4 criteria
 excel: autofilter range range "A1:F21" of worksheet "S18" of wb field 4 criteria1 "=2026-01-31"
 excel: autofilter range range "A1:F21" of worksheet "S19" of wb field 4 criteria1 "<>#DIV/0!"
 excel: autofilter range range "A1:F21" of worksheet "S20" of wb field 4 criteria1 "=#*"
+sheets: ["filter", "BOOK", "S01!A1:F21", "D blank"]
+sheets: ["filter", "BOOK", "S02!A1:F21", "D not blank"]
+sheets: ["filter", "BOOK", "S03!A1:F21", "D = 2"]
+sheets: ["filter", "BOOK", "S04!A1:F21", "D > 0"]
+sheets: ["filter", "BOOK", "S05!A1:F21", "D = TRUE"]
+sheets: ["filter", "BOOK", "S06!A1:F21", "D = #DIV/0!"]
+sheets: ["filter", "BOOK", "S07!A1:F21", "D = Apple"]
+sheets: ["filter", "BOOK", "S08!A1:F21", "D <> 0"]
+sheets: ["filter", "BOOK", "S09!A1:F21", "D = 0.3"]
+sheets: ["filter", "BOOK", "S10!A1:F21", "D = x"]
+sheets: ["filter", "BOOK", "S11!A1:F21", "D > a"]
+sheets: ["filter", "BOOK", "S12!A1:F21", "D <> TRUE"]
+sheets: ["filter", "BOOK", "S13!A1:F21", "D = 1E+20"]
+sheets: ["filter", "BOOK", "S14!A1:F21", "D = 0.333333333333333"]
+sheets: ["filter", "BOOK", "S15!A1:F21", "D = 0.3333"]
+sheets: ["filter", "BOOK", "S16!A1:F21", "D = 46053"]
+sheets: ["filter", "BOOK", "S17!A1:F21", "D = 1/31/2026"]
+sheets: ["filter", "BOOK", "S18!A1:F21", "D = 2026-01-31"]
+sheets: ["filter", "BOOK", "S19!A1:F21", "D <> #DIV/0!"]
+sheets: ["filter", "BOOK", "S20!A1:F21", "D = #*"]

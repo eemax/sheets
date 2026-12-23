@@ -221,6 +221,14 @@ func (e *Editor) DeleteCols(sheet string, from, to int) error {
 	if err := e.checkLines(sheet, true, from, to, false); err != nil {
 		return err
 	}
+	if err := e.rejudge(sheet, "", from, to, true); err != nil {
+		return err
+	}
+	for _, t := range tables {
+		if err := e.rejudge(sheet, t.name, from, to, true); err != nil {
+			return err
+		}
+	}
 	for _, t := range tables {
 		if err := e.dropColumnRefs(t, max(from, t.ref.C1)-t.ref.C1, min(to, t.ref.C2)-t.ref.C1); err != nil {
 			return err

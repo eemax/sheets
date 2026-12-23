@@ -11,3 +11,12 @@ excel: autofilter range range "A1:F21" of worksheet "S06" of wb field 5 criteria
 excel: autofilter range range "A1:F21" of worksheet "S07" of wb field 5 criteria1 filter below average operator filter dynamic
 excel: autofilter range range "A1:F21" of worksheet "S08" of wb field 1 criteria1 filter above average operator filter dynamic
 excel: autofilter range range "A1:F21" of worksheet "S09" of wb field 3 criteria1 filter below average operator filter dynamic
+sheets: ["filter", "BOOK", "S01!A1:F21", "F above average"]
+sheets: ["filter", "BOOK", "S02!A1:F21", "F below average"]
+sheets: ["filter", "BOOK", "S03!A1:F21", "B above average"]
+sheets: ["filter", "BOOK", "S04!A1:F21", "B below average"]
+sheets: ["filter", "BOOK", "S05!A1:F21", "D above average"]
+sheets: ["filter", "BOOK", "S06!A1:F21", "E above average"]
+sheets: ["filter", "BOOK", "S07!A1:F21", "E below average"]
+sheets: ["filter", "BOOK", "S08!A1:F21", "A above average"]
+sheets: ["filter", "BOOK", "S09!A1:F21", "C below average"]

@@ -248,7 +248,7 @@ func (e *Editor) DeleteTableColumn(table, name string) (TableColumn, error) {
 	if err := checkTable(t); err != nil {
 		return TableColumn{}, err
 	}
-	if err := checkFilter(t, at, at); err != nil {
+	if err := e.rejudge(t.sheet, t.name, t.ref.C1+at, t.ref.C1+at, false); err != nil {
 		return TableColumn{}, err
 	}
 	if err := e.checkSlicers(t, at, at); err != nil {
@@ -260,6 +260,9 @@ func (e *Editor) DeleteTableColumn(table, name string) (TableColumn, error) {
 		return TableColumn{}, err
 	}
 	res := TableColumn{Table: t.name, Column: grid.FormatRef(t.sheet, grid.Range{R1: t.ref.R1, C1: col, R2: t.ref.R2, C2: col}), Moved: moved}
+	if err := e.rejudge(t.sheet, t.name, col, col, true); err != nil {
+		return res, err
+	}
 	if err := e.dropColumnRefs(t, at, at); err != nil {
 		return res, err
 	}
@@ -280,7 +283,7 @@ func checkFilter(t tableNow, from, to int) error {
 	for _, el := range filterCol.FindAll(t.xml, -1) {
 		if g := filterColID.FindSubmatch(el); g != nil {
 			if id, _ := strconv.Atoi(string(g[2])); id >= from && id <= to {
-				return fmt.Errorf("Excel table %s is filtered by its column %q; clear that filter first", t, t.columns[id])
+				return &CannotDo{fmt.Sprintf("Excel table %s is filtered by its column %q; clear that filter first", t, t.columns[id]), fmt.Sprintf("sheets filter <file> %s --clear", t.name)}
 			}
 		}
 	}
@@ -904,7 +907,7 @@ func (e *Editor) tablesAcross(sheet string, from, to int, insert bool) (map[int]
 			if from <= t.ref.C1 && to >= t.ref.C2 {
 				return nil, fmt.Errorf("columns %s:%s are all the columns of Excel table %s; a table keeps at least one", grid.ColName(from), grid.ColName(to), t)
 			}
-			if err := checkFilter(t, max(from, t.ref.C1)-t.ref.C1, min(to, t.ref.C2)-t.ref.C1); err != nil {
+			if err := e.rejudge(t.sheet, t.name, from, to, false); err != nil {
 				return nil, err
 			}
 			if err := e.checkSlicers(t, max(from, t.ref.C1)-t.ref.C1, min(to, t.ref.C2)-t.ref.C1); err != nil {

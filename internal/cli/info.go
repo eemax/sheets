@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/eemax/sheets/internal/analyze"
+	"github.com/eemax/sheets/internal/filter"
 	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/spf13/cobra"
@@ -33,6 +34,8 @@ type sheetInfo struct {
 	// Hidden rows and columns within the used range, as "5:9" and "C:D".
 	HiddenRows []string `json:"hidden_rows,omitempty"`
 	HiddenCols []string `json:"hidden_cols,omitempty"`
+	// Filters in use; the rows they hide are not among the hidden rows.
+	Filters []filterInfo `json:"filters,omitempty"`
 	// Groups of rows and columns, those folded marked so.
 	Groups  []groupInfo  `json:"groups,omitempty"`
 	Charts  []grid.Chart `json:"charts,omitempty"`
@@ -98,8 +101,9 @@ func describeSheet(wb *grid.Workbook, s *grid.Sheet) sheetInfo {
 	}
 	si.Used = used.String()
 	si.Merged = len(s.Merges)
-	si.HiddenRows = hiddenRuns(s.HiddenRows, used.R1, used.R2, strconv.Itoa)
+	si.HiddenRows = hiddenRuns(filter.ByHand(wb, s), used.R1, used.R2, strconv.Itoa)
 	si.HiddenCols = hiddenRuns(s.HiddenCols, used.C1, used.C2, grid.ColName)
+	si.Filters = filtersOver(wb, s, used)
 	si.Groups = groupsOf(s, grid.Range{R1: 1, C1: 1, R2: grid.MaxRows, C2: grid.MaxCols})
 	for _, c := range s.Charts {
 		si.Charts = append(si.Charts, c.Shown())
@@ -193,6 +197,7 @@ func (a *app) printInfo(res infoResult) {
 			meta = append(meta, plural(s.Links, "link"))
 		}
 		meta = append(meta, hiddenAndGrouped(s.HiddenRows, s.HiddenCols, s.Groups)...)
+		meta = append(meta, filterSaid(s.Filters, "")...)
 		a.printf("%s  %s\n", s.Name, strings.Join(meta, " · "))
 		for _, r := range s.Regions {
 			a.printf("  %s\n", regionLine(r))

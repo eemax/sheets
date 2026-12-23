@@ -745,6 +745,9 @@ func (s *StreamEditor) DeleteRows(sheet string, from, to int) error {
 			return fmt.Errorf("rows %d:%d are all the data rows of Excel table %s; a table keeps at least one", first, last, t)
 		}
 	}
+	if from != to && s.wb.Sheet(name).Filtered() {
+		return errUpgrade // rows shown among hidden ones: the full editor tells them apart
+	}
 	return s.lines(name, streamOp{kind: 'd', from: from, to: to})
 }
 

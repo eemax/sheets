@@ -1648,32 +1648,6 @@ func (r *jsRange) Find(text string, criteria goja.Value) goja.Value {
 	return goja.Undefined()
 }
 
-// ---- Filters ----
-
-type jsAutoFilter struct{ w *jsWorksheet }
-
-func (w *jsWorksheet) GetAutoFilter() *jsAutoFilter { return &jsAutoFilter{w} }
-
-// Apply puts filter buttons on a range's header row; filtering rows by
-// criteria is Excel's to do.
-func (f *jsAutoFilter) Apply(rng goja.Value, column goja.Value, criteria goja.Value) {
-	if criteria != nil && !goja.IsUndefined(criteria) && !goja.IsNull(criteria) {
-		f.w.s.fail("autoFilter.apply: sheets puts filter buttons on a table; hiding rows by criteria is not supported (filter the values in the script instead)")
-	}
-	rg := f.w.s.rangeArg(rng, f.w.GetRange("A1"))
-	if !strings.EqualFold(rg.sheet.name, f.w.ref.name) {
-		f.w.s.fail("autoFilter.apply: %s is on another sheet than this filter, which is %s's; use that sheet's getAutoFilter()", rg.GetAddress(), f.w.ref.name)
-	}
-	area := rg.bounded()
-	name := f.w.s.sheetName(f.w.ref)
-	f.w.s.must(f.w.s.editor().View(name, book.ViewOptions{Filter: &area}))
-}
-
-func (f *jsAutoFilter) Remove() {
-	name := f.w.s.sheetName(f.w.ref)
-	f.w.s.must(f.w.s.editor().View(name, book.ViewOptions{NoFilter: true}))
-}
-
 // ---- What sheets leaves to its own commands ----
 
 func (w *jsWorksheet) AddChart(kind string, source goja.Value) {

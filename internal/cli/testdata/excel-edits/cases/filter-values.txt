@@ -22,3 +22,23 @@ excel: autofilter range range "A1:F21" of worksheet "S17" of wb field 5 criteria
 excel: autofilter range range "A1:F21" of worksheet "S18" of wb field 5 criteria1 {"0.1", "0.5"} operator filter by value
 excel: autofilter range range "A1:F21" of worksheet "S19" of wb field 3 criteria1 {"2026-01-31", "soon"} operator filter by value
 excel: autofilter range range "A1:F21" of worksheet "S20" of wb field 1 criteria1 {"none", "nothing"} operator filter by value
+sheets: ["filter", "BOOK", "S01!A1:F21", "A in Apple, Grape"]
+sheets: ["filter", "BOOK", "S02!A1:F21", "A in apple"]
+sheets: ["filter", "BOOK", "S03!A1:F21", "A in Apple, blank"]
+sheets: ["filter", "BOOK", "S04!A1:F21", "A in 10, zebra"]
+sheets: ["filter", "BOOK", "S05!A1:F21", "A in  Apple, zebra"]
+sheets: ["filter", "BOOK", "S06!A1:F21", "A in a*b, zebra"]
+sheets: ["filter", "BOOK", "S07!A1:F21", "A in a*, zebra"]
+sheets: ["filter", "BOOK", "S08!A1:F21", "A in blank, zebra"]
+sheets: ["filter", "BOOK", "S09!A1:F21", "B in 10.00, 50.00"]
+sheets: ["filter", "BOOK", "S10!A1:F21", "B in 10, 50"]
+sheets: ["filter", "BOOK", "S11!A1:F21", "B in TRUE, #N/A"]
+sheets: ["filter", "BOOK", "S12!A1:F21", "B in \"1,234.50\", n/a, blank"]
+sheets: ["filter", "BOOK", "S13!A1:F21", "D in 2, x"]
+sheets: ["filter", "BOOK", "S14!A1:F21", "D in 0.3, 0.333333333"]
+sheets: ["filter", "BOOK", "S15!A1:F21", "D in 1E+20, #DIV/0!"]
+sheets: ["filter", "BOOK", "S16!A1:F21", "D in 46053, FALSE"]
+sheets: ["filter", "BOOK", "S17!A1:F21", "E in 10%, 50%"]
+sheets: ["filter", "BOOK", "S18!A1:F21", "E in 0.1, 0.5"]
+sheets: ["filter", "BOOK", "S19!A1:F21", "C in 2026-01-31, soon"]
+sheets: ["filter", "BOOK", "S20!A1:F21", "A in none, nothing"]

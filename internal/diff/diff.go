@@ -36,6 +36,7 @@ type Sheet struct {
 	Hidden      string         `json:"hidden,omitempty"`  // "hidden" or "shown" when that changed
 	Outline     []string       `json:"outline,omitempty"` // rows and columns grouped, ungrouped, folded, unfolded
 	Tables      []string       `json:"tables,omitempty"`  // Excel tables made, undone, renamed, resized, restyled
+	Filters     []string       `json:"filters,omitempty"` // filters set, changed and cleared
 	Merges      []string       `json:"merges,omitempty"`  // cells merged and unmerged
 	Used        string         `json:"used,omitempty"`    // used range of an added or removed sheet
 	RowsAdded   []Lines        `json:"rows_added,omitempty"`
@@ -310,7 +311,8 @@ func Workbooks(a, b *grid.Workbook, opts Options) Result {
 		if sa.Hidden != sb.Hidden {
 			d.Hidden = map[bool]string{true: "hidden", false: "shown"}[sb.Hidden]
 		}
-		if d.RenamedFrom != "" || d.Hidden != "" || !d.empty() {
+		d.Filters = filterChanges(a, sa, b, sb)
+		if d.RenamedFrom != "" || d.Hidden != "" || len(d.Filters) > 0 || !d.empty() {
 			d.Status = "changed"
 			res.Sheets = append(res.Sheets, d)
 		}
@@ -1210,6 +1212,7 @@ func (d Sheet) Summary() string {
 	}
 	parts = append(parts, d.Outline...)
 	parts = append(parts, d.Tables...)
+	parts = append(parts, d.Filters...)
 	parts = append(parts, d.Merges...)
 	if d.RenamedFrom != "" {
 		parts = append([]string{"renamed from " + grid.QuoteSheet(d.RenamedFrom)}, parts...)

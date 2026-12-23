@@ -94,8 +94,11 @@ stderr 'a conditional format over C2:C9'
 stderr 'a validation over C1:C9'
 ! exec sheets cols delete refuse.xlsx 'ListT[Price]'
 stderr 'a validation over C1:C9'
-! exec sheets cols delete refuse.xlsx 'FilteredT[Price]'
-stderr 'is filtered by its column "Price"; clear that filter first'
+# A column that filters goes as in Excel: the rows it hid show.
+cp refuse.xlsx filtered.xlsx
+exec sheets cols delete filtered.xlsx 'FilteredT[Price]'
+stdout 'the filter on column Price went with it.*: 4 of 4 rows show'
+! stdout 'to finish'
 ! exec sheets cols insert refuse.xlsx 'UntitledT[New]'
 stderr 'shows no header row'
 ! exec sheets cols insert refuse.xlsx 'FineT[price]'

@@ -22,3 +22,23 @@ excel: autofilter range range "A1:F21" of worksheet "S17" of wb field 6 criteria
 excel: autofilter range range "A1:F21" of worksheet "S18" of wb field 6 criteria1 "=nothing"
 excel: autofilter range range "A1:F21" of worksheet "S19" of wb field 6 criteria1 ">8"
 excel: autofilter range range "A1:F21" of worksheet "S20" of wb field 4 criteria1 "=FALSE"
+sheets: ["filter", "BOOK", "S01!A1:F21", "E = 10%"]
+sheets: ["filter", "BOOK", "S02!A1:F21", "E = 0.1"]
+sheets: ["filter", "BOOK", "S03!A1:F21", "E = 10%"]
+sheets: ["filter", "BOOK", "S04!A1:F21", "E = 0.33"]
+sheets: ["filter", "BOOK", "S05!A1:F21", "E = 33%"]
+sheets: ["filter", "BOOK", "S06!A1:F21", "E > 0.5"]
+sheets: ["filter", "BOOK", "S07!A1:F21", "E >= 50%"]
+sheets: ["filter", "BOOK", "S08!A1:F21", "E = 1"]
+sheets: ["filter", "BOOK", "S09!A1:F21", "E = 0.1"]
+sheets: ["filter", "BOOK", "S10!A1:F21", "F = 8"]
+sheets: ["filter", "BOOK", "S11!A1:F21", "F = 8"]
+sheets: ["filter", "BOOK", "S12!A1:F21", "F = 8"]
+sheets: ["filter", "BOOK", "S13!A1:F21", "F = 8.0"]
+sheets: ["filter", "BOOK", "S14!A1:F21", "F = 8 or = 10"]
+sheets: ["filter", "BOOK", "S15!A1:F21", "F = 8 and = 10"]
+sheets: ["filter", "BOOK", "S16!A1:F21", "B = 10"]
+sheets: ["filter", "BOOK", "S17!A1:F21", "F <> 8"]
+sheets: ["filter", "BOOK", "S18!A1:F21", "F = nothing"]
+sheets: ["filter", "BOOK", "S19!A1:F21", "F > 8"]
+sheets: ["filter", "BOOK", "S20!A1:F21", "D = FALSE"]

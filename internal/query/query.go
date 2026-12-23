@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/eemax/sheets/internal/analyze"
+	"github.com/eemax/sheets/internal/filter"
 	"github.com/eemax/sheets/internal/grid"
 	_ "modernc.org/sqlite"
 )
@@ -209,6 +210,26 @@ type Result struct {
 	Columns []string `json:"columns"`
 	Rows    [][]any  `json:"rows"`
 	More    int      `json:"more,omitempty"` // rows beyond the limit
+	// Notes tell what the SQL took in that a person does not see.
+	Notes []string `json:"notes,omitempty"`
+}
+
+// Hidden says of the tables a query reads which are filtered: their hidden rows
+// are read with the rest.
+func Hidden(wb *grid.Workbook, tables []*Table, q string) []string {
+	var out []string
+	for _, t := range tables {
+		if !mentioned(q, t.Name) || t.sheet == nil || len(t.parts) == 0 {
+			continue
+		}
+		for _, on := range filter.InUse(wb, t.sheet) {
+			rows, shown := on.Counts()
+			if hidden := rows - shown; hidden > 0 && !on.Rows().Intersect(t.parts[0].body).Empty() {
+				out = append(out, fmt.Sprintf("%s is filtered (%s): the %s it hides counted here too", Quote(t.Name), on.Words(), map[bool]string{true: "row", false: fmt.Sprintf("%d rows", hidden)}[hidden == 1]))
+			}
+		}
+	}
+	return out
 }
 
 // mentioned reports whether a query may refer to a table: its name appears

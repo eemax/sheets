@@ -182,7 +182,7 @@ func (a *app) printFilter(r filterReport) {
 	if n := len(r.Counting); n > 0 {
 		beside := ""
 		if len(r.Leaving) > 0 {
-			beside = " (as " + refList(r.Leaving, 3) + " does)"
+			beside = " (as " + refList(r.Leaving, 3) + map[bool]string{true: " does)", false: " do)"}[len(r.Leaving) == 1]
 		}
 		a.printf("note: %s %s the hidden rows too: %s; SUBTOTAL(109,...) leaves them out%s\n", plural(n, "formula"), map[bool]string{true: "counts", false: "count"}[n == 1], refList(r.Counting, 5), beside)
 	}
@@ -226,7 +226,7 @@ func (a *app) filtersNow(file, ref string) error {
 		rep := filterReport{File: file, FilterResult: xlsx.StateOf(sheet, on, true)}
 		if on.Active() {
 			if show, hide, ok := on.Stale(); ok && len(show)+len(hide) > 0 {
-				rep.Notes = append(rep.Notes, staleNote(show, hide)+": --reapply judges them again")
+				rep.Notes = append(rep.Notes, filter.StaleWords(show, hide)+": --reapply judges them again")
 			}
 			if rep.Hidden > 0 {
 				rep.Counting, rep.Leaving = xlsx.FilterReaders(wb, sheet, on.Ref)
@@ -253,38 +253,42 @@ func (a *app) filtersNow(file, ref string) error {
 	return nil
 }
 
-func cliSheetName(name string) string { return "sheet " + grid.QuoteSheet(name) }
-
-// staleNote says which rows no longer stand as their filter would have them.
-func staleNote(show, hide []int) string {
-	var says []string
-	list := func(rows []int) string {
-		var refs []string
-		var runs []grid.Run
-		for _, r := range rows {
-			runs = grid.AddRun(runs, r, r)
-		}
-		for _, r := range runs {
-			if r.From == r.To {
-				refs = append(refs, fmt.Sprint(r.From))
-			} else {
-				refs = append(refs, fmt.Sprintf("%d:%d", r.From, r.To))
-			}
-		}
-		return map[bool]string{true: "row ", false: "rows "}[len(rows) == 1] + refList(refs, 5)
-	}
-	if len(hide) > 0 {
-		says = append(says, fmt.Sprintf("%s %s but no longer %s the filter", list(hide), map[bool]string{true: "shows", false: "show"}[len(hide) == 1], map[bool]string{true: "meets", false: "meet"}[len(hide) == 1]))
-	}
-	if len(show) > 0 {
-		says = append(says, fmt.Sprintf("%s %s it and %s hidden", list(show), map[bool]string{true: "meets", false: "meet"}[len(show) == 1], map[bool]string{true: "is", false: "are"}[len(show) == 1]))
-	}
-	s := strings.Join(says, "; ")
-	if len(hide) == 0 {
-		s = strings.Replace(s, " it and", " the filter and", 1)
-	}
-	return s
+// filterInfo is a filter in use, as what reads a sheet tells it.
+type filterInfo struct {
+	Range string `json:"range"`
+	Table string `json:"excel_table,omitempty"`
+	Where string `json:"where"`
+	Rows  int    `json:"rows"`
+	Shown int    `json:"shown"`
+	says  string
 }
+
+// filtersOver lists the filters in use over a range.
+func filtersOver(wb *grid.Workbook, s *grid.Sheet, r grid.Range) []filterInfo {
+	var out []filterInfo
+	for _, on := range filter.InUse(wb, s) {
+		if on.Ref.Intersect(r).Empty() {
+			continue
+		}
+		rows, shown := on.Counts()
+		out = append(out, filterInfo{on.Ref.String(), on.Table, on.Words(), rows, shown, on.Says()})
+	}
+	return out
+}
+
+func filterSaid(fs []filterInfo, with string) []string {
+	var out []string
+	for _, f := range fs {
+		s := "filtered: " + f.says
+		if len(fs) > 1 {
+			s = f.Range + " " + s
+		}
+		out = append(out, s+with)
+	}
+	return out
+}
+
+func cliSheetName(name string) string { return "sheet " + grid.QuoteSheet(name) }
 
 // tableNamed is the Excel table a target names, alone or as Name[...].
 func tableNamed(wb *grid.Workbook, ref string) string {

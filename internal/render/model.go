@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/eemax/sheets/internal/filter"
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/eemax/sheets/internal/xlsx"
 	"github.com/xuri/excelize/v2"
@@ -80,7 +81,8 @@ type sheet struct {
 	cells     map[[2]int]*cell
 	gridlines bool
 	charts    []placedChart
-	buttons   map[[2]int]bool // cells showing a filter button
+	buttons   map[[2]int]bool // cells showing a filter button: true where something is chosen
+	filtered  []grid.Range    // rows under filters in use, whose numbers Excel shows blue
 	wb        *grid.Workbook
 	missing   []string
 }
@@ -251,19 +253,15 @@ func load(path string, opts Options) (*sheet, error) {
 	// Filter buttons: on the first row of the sheet's filter and the
 	// header rows of Excel tables that show them.
 	sh.buttons = map[[2]int]bool{}
-	addButtons := func(rg grid.Range) {
-		for c := rg.C1; c <= rg.C2; c++ {
-			if sh.rg.Contains(rg.R1, c) {
-				sh.buttons[[2]int{rg.R1, c}] = true
+	for _, on := range filter.Of(wb, gs) {
+		for c := on.Ref.C1; c <= on.Ref.C2; c++ {
+			chosen, shown := on.Button(c - on.Ref.C1)
+			if sh.rg.Contains(on.Ref.R1, c) && shown {
+				sh.buttons[[2]int{on.Ref.R1, c}] = chosen
 			}
 		}
-	}
-	if gs.Filter.R1 > 0 {
-		addButtons(gs.Filter)
-	}
-	for _, t := range gs.Tables {
-		if t.Filter {
-			addButtons(t.Range)
+		if on.Active() {
+			sh.filtered = append(sh.filtered, on.Rows())
 		}
 	}
 

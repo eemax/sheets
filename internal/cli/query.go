@@ -18,7 +18,8 @@ import (
 
 type queryResult struct {
 	*query.Result
-	Into *writeResult `json:"into,omitempty"`
+	Into  *writeResult `json:"into,omitempty"`
+	Notes []string     `json:"notes,omitempty"`
 }
 
 func (a *app) queryCmd() *cobra.Command {
@@ -91,16 +92,20 @@ like a source column keep its number format.`,
 			if err != nil {
 				return err
 			}
+			res.Notes = query.Hidden(wb, tables, args[1])
 			if into != "" {
 				w, err := a.queryInto(args[0], into, res, tables)
 				if err != nil {
 					return err
 				}
 				if a.json {
-					return a.printJSON(queryResult{Into: w})
+					return a.printJSON(queryResult{Into: w, Notes: res.Notes})
 				}
 				a.printDryRun()
 				a.printWrite(w)
+				for _, n := range res.Notes {
+					a.printf("note: %s\n", n)
+				}
 				return nil
 			}
 			if a.json {
@@ -247,6 +252,9 @@ func (a *app) moreRows(res *query.Result, w io.Writer) {
 		fmt.Fprintf(w, "… %s; narrow the query or raise --limit\n", plural(res.More, "more row"))
 	} else if len(res.Rows) == 0 && w == a.stdout {
 		fmt.Fprintln(w, "(no rows)")
+	}
+	for _, n := range res.Notes {
+		fmt.Fprintf(w, "note: %s\n", n)
 	}
 }
 

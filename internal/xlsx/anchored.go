@@ -142,45 +142,13 @@ func (e *Editor) checkLines(sheet string, cols bool, from, to int, insert bool) 
 			return err
 		}
 	}
-	if !cols || insert {
+	if insert {
 		return nil
 	}
-	// The one filter set goes with its column, and its rows show, as in
-	// Excel; with others set, which rows show is Excel's to work out.
-	ref, set := e.filterColumns(sheet)
-	var in []int
-	for _, c := range set {
-		if c >= from && c <= to {
-			in = append(in, c)
-		}
+	if !cols {
+		return e.checkHiddenAmong(sheet, from, to)
 	}
-	if len(in) > 0 && len(in) < len(set) {
-		return fmt.Errorf("%s is filtered by column %s and by others: with that column gone, which rows show is for Excel to work out; clear the filter first (sheets view %s --no-filter)",
-			grid.FormatRef(sheet, ref), grid.ColName(in[0]), grid.QuoteSheet(sheet))
-	}
-	return nil
-}
-
-// filterColumns gives a sheet's filter, and the columns with one set.
-func (e *Editor) filterColumns(sheet string) (grid.Range, []int) {
-	_, ws, err := e.worksheetPart(sheet)
-	if err != nil {
-		return grid.Range{}, nil
-	}
-	af := ws.FieldByName("AutoFilter")
-	if af.IsNil() {
-		return grid.Range{}, nil
-	}
-	r, err := grid.ParseRange(strings.ReplaceAll(af.Elem().FieldByName("Ref").String(), "$", ""))
-	if err != nil {
-		return grid.Range{}, nil
-	}
-	var out []int
-	list := af.Elem().FieldByName("FilterColumn")
-	for i := 0; i < list.Len(); i++ {
-		out = append(out, r.C1+int(list.Index(i).Elem().FieldByName("ColID").Int()))
-	}
-	return r, out
+	return e.rejudge(sheet, "", from, to, false)
 }
 
 // checkPivotCells refuses to move cells from src to dst through a pivot table,

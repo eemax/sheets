@@ -79,7 +79,7 @@ func (b *Book) filtered() []string {
 		}
 		for _, n := range wb.Names {
 			if n.Name == "_xlnm._FilterDatabase" && n.Sheet == i {
-				out = append(out, "on "+s.Name+": filter name is "+quoted.ReplaceAllString(n.Text, "$1!")+map[bool]string{true: ", hidden"}[n.Hidden == "1"])
+				out = append(out, "on "+s.Name+": filter name is "+quoted.ReplaceAllString(n.Text, "$1!")+map[bool]string{true: ", hidden"}[n.Hidden == "1" || n.Hidden == "true"])
 			}
 		}
 		_, of := b.rels(parts[s.ID])

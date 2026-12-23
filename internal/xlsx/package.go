@@ -99,7 +99,7 @@ type patches struct {
 // rewrites tells whether saving changes what formulas say, or the tables they
 // name: excelize alone does not write the workbook as it is.
 func (p *patches) rewrites() bool {
-	return len(p.sheetEdits)+len(p.newTables)+len(p.goneTables) > 0 || p.renameName != nil || p.cellFormulas != nil
+	return len(p.sheetEdits)+len(p.newTables)+len(p.goneTables)+len(p.filters) > 0 || p.renameName != nil || p.cellFormulas != nil
 }
 
 // follows tells whether anything an edit did has parts to follow it: a sheet

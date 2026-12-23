@@ -310,6 +310,9 @@ func compareFeaturesAcross(before, after []xlsx.Feature, renamed, tables map[str
 		if pass == 0 {
 			return head + sheet + "\x00" + placeKey(g.Where)
 		}
+		if g.Kind == xlsx.FeatureFilter {
+			return head + sheet // a sheet has one
+		}
 		return head + sheet + "\x00" + strings.ToLower(g.What)
 	}
 	// beforeKey is the key an old feature looks for.
@@ -351,6 +354,9 @@ func compareFeaturesAcross(before, after []xlsx.Feature, renamed, tables map[str
 		if pass == 0 {
 			on, p := movedTo(f, home)
 			return head + on + "\x00" + p, p != ""
+		}
+		if f.Kind == xlsx.FeatureFilter {
+			return head + sheet, true
 		}
 		return head + sheet + "\x00" + strings.ToLower(f.What), true
 	}

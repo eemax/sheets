@@ -71,6 +71,20 @@ func (c *Column) Active() bool {
 	return len(c.Values) > 0 || c.Blank || len(c.Dates) > 0 || len(c.Tests) > 0 || c.Top != nil || c.Dynamic != nil || c.Other != ""
 }
 
+// Button tells whether something is chosen in a column, and whether it shows its
+// button.
+func (f *Filter) Button(id int) (chosen, shown bool) {
+	for _, c := range f.Columns {
+		if c.ID == id {
+			return c.Active(), !strings.Contains(c.attrs, `showButton="0"`) && !strings.Contains(c.attrs, `hiddenButton="1"`)
+		}
+	}
+	return false, true
+}
+
+// HideButton leaves the column without a button, its choice as it is.
+func (c *Column) HideButton() { c.attrs = ` showButton="0"` }
+
 // Active tells whether anything is chosen in the filter.
 func (f *Filter) Active() bool {
 	return f != nil && slices.ContainsFunc(f.Columns, func(c Column) bool { return c.Active() })
@@ -351,7 +365,7 @@ func (c *Column) Shows(cells []Cell) ([]bool, error) {
 			out[i] = c.Blank
 			continue
 		}
-		out[i] = slices.ContainsFunc(c.Values, func(v string) bool { return same(v, cell.Shown) }) ||
+		out[i] = slices.ContainsFunc(c.Values, func(v string) bool { return !strings.HasPrefix(v, " ") && same(v, cell.Shown) }) ||
 			cell.Dated && slices.ContainsFunc(c.Dates, func(d Dates) bool { return d.has(cell.When) })
 	}
 	return out, nil
@@ -390,7 +404,8 @@ func (t Test) meets(c Cell) (bool, error) {
 		case isWild(t.Val):
 			is = c.Kind == grid.Text && !c.blank() && engine.MatchWild(t.Val, trimmed(c.Text))
 		case t.Op == "=":
-			is = !c.blank() && same(val, c.Shown)
+			// A space before it is part of it, and no cell is read with one.
+			is = !c.blank() && !strings.HasPrefix(t.Val, " ") && same(val, c.Shown)
 		case isNum:
 			is = c.Kind == grid.Number && Same(c.Num, num)
 		case flag, isError:
@@ -493,7 +508,7 @@ func (c *Column) dynamic(cells []Cell, out []bool) error {
 			sum += n
 		}
 		avg := sum / float64(len(nums))
-		if v := number(avg); v != d.Val {
+		if v := excelNumber(avg); v != d.Val {
 			d.Val, c.raw = v, ""
 		}
 		c.Dynamic = &d
@@ -512,4 +527,14 @@ func (c *Column) dynamic(cells []Cell, out []bool) error {
 		return nil
 	}
 	return unjudged("%q counts from the day Excel applies it, which sheets cannot", d.Words())
+}
+
+// excelNumber writes a number as Excel does in a file: in 15 digits, or in 17
+// where those are not the very number.
+func excelNumber(v float64) string {
+	s := strconv.FormatFloat(v, 'G', 15, 64)
+	if back, err := strconv.ParseFloat(s, 64); err != nil || back != v {
+		s = strconv.FormatFloat(v, 'G', 17, 64)
+	}
+	return s
 }

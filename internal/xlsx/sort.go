@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/eemax/sheets/internal/filter"
 	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/eemax/sheets/internal/words"
@@ -320,6 +321,12 @@ func (e *Editor) checkSort(s *grid.Sheet, r grid.Range) error {
 		if row, _ := strconv.Atoi(hidden[0]); s.Outline.LevelOf(false, row) > 0 {
 			if g, ok := s.Folded().Away(row, r.C1); ok {
 				return fmt.Errorf("%s holds rows folded away in the group %s; open it first (sheets rows unfold %s), since a sort would move them among the others", grid.FormatRef(sheet, r), g.Lines(), shellWord(sheet+"!"+g.Lines()))
+			}
+		}
+		first, _ := strconv.Atoi(hidden[0])
+		for _, on := range filter.InUse(e.wb, s) {
+			if rows := on.Rows(); first >= rows.R1 && first <= rows.R2 {
+				return &CannotDo{fmt.Sprintf("the filter over %s hides row%s %s: Excel would sort the rows shown and leave those among them; show every row first", grid.FormatRef(sheet, on.Ref), map[bool]string{true: "", false: "s"}[len(hidden) == 1], listOf(hidden, 5)), fmt.Sprintf("sheets filter <file> %s --clear", on.Target())}
 			}
 		}
 		return fmt.Errorf("row%s %s %s hidden (by a filter, or by hand); show %s first (sheets view %s --show %s:%s), since a sort would move %s among the others",

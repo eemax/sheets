@@ -7,6 +7,7 @@ import (
 	"image/png"
 	"io"
 	"math"
+	"slices"
 	"strings"
 
 	"github.com/eemax/sheets/internal/grid"
@@ -21,7 +22,9 @@ var (
 	headerLine = color.RGBA{0xCF, 0xCE, 0xC9, 255}
 	buttonFill = color.RGBA{0xF7, 0xF7, 0xF7, 255}
 	buttonLine = color.RGBA{0xAB, 0xAB, 0xAB, 255}
-	buttonInk  = color.RGBA{0x40, 0x40, 0x40, 255}
+	// The numbers of rows under a filter in use are blue in Excel.
+	filteredInk = color.RGBA{0x1F, 0x4E, 0xD8, 255}
+	buttonInk   = color.RGBA{0x40, 0x40, 0x40, 255}
 )
 
 const (
@@ -178,10 +181,10 @@ func (sh *sheet) draw(opts Options) (*image.RGBA, *Result) {
 	}
 
 	// Filter buttons over the text, as Excel draws them.
-	for cell := range sh.buttons {
+	for cell, chosen := range sh.buttons {
 		x0, y0, x1, y1 := rect(cell[0], cell[1])
 		if x0 < x1 && y0 < y1 {
-			p.filterButton(x1, y1)
+			p.filterButton(x1, y1, chosen)
 		}
 	}
 
@@ -304,13 +307,20 @@ func (p *painter) text(ce *cell, lk *look, x0, y0, x1, y1, clipR int, align stri
 }
 
 // filterButton draws a filter drop-down in the bottom-right corner of the
-// cell ending at (x1, y1): a 16-pixel square, with a down arrow.
-func (p *painter) filterButton(x1, y1 int) {
+// cell ending at (x1, y1): a 16-pixel square, with a down arrow, or a funnel
+// where something is chosen.
+func (p *painter) filterButton(x1, y1 int, chosen bool) {
 	const size = 16
 	x0, y0 := x1-size, y1-size
 	p.fill(x0, y0, x1, y1, buttonLine)
 	p.fill(x0+1, y0+1, x1-1, y1-1, buttonFill)
 	cx, cy := x0+size/2, y0+size/2-1
+	if chosen {
+		for i, half := range []int{5, 4, 3, 2, 1, 1, 1, 1} {
+			p.fill(cx-half, y0+4+i, cx+half, y0+5+i, buttonInk)
+		}
+		return
+	}
 	for i := 0; i < 4; i++ {
 		p.fill(cx-4+i, cy+i, cx+4-i, cy+i+1, buttonInk)
 	}
@@ -343,6 +353,10 @@ func (p *painter) headers(sh *sheet, gw, gh int) {
 			continue
 		}
 		num := itoa(sh.rg.R1 + i)
+		d.Src = image.NewUniform(headerInk)
+		if slices.ContainsFunc(sh.filtered, func(r grid.Range) bool { return sh.rg.R1+i >= r.R1 && sh.rg.R1+i <= r.R2 }) {
+			d.Src = image.NewUniform(filteredInk)
+		}
 		x := ox/2 - textWidth(num, lk)/2
 		y := oy + (sh.rowY[i]+sh.rowY[i+1])/2
 		drawString(d, num, float64(x)*p.scale, (float64(y)+asc/2-1)*p.scale)

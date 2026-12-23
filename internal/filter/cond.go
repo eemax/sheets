@@ -62,6 +62,7 @@ var (
 	joinAt   = regexp.MustCompile(`(?i)\s+(and|or)\s+`)
 	betweenA = regexp.MustCompile(`(?i)^between\s+(.+?)\s+and\s+(.+)$`)
 	yearAt   = regexp.MustCompile(`^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?$`)
+	dateLike = regexp.MustCompile(`^\d{1,4}[/.]\d{1,2}([/.]\d{2,4})?$`)
 	quarterA = regexp.MustCompile(`(?i)^Q([1-4])$`)
 	wordsAt  = regexp.MustCompile(`(?i)^(not\s+contains|contains|begins\s+with|ends\s+with)\s+(.+)$`)
 )
@@ -299,6 +300,9 @@ func (b *builder) value(op, s string) (string, error) {
 		s = unquote(s)
 		if op != "<>" && nums > 0 && texts == 0 {
 			return "", fmt.Errorf("%s %s compares with a text, and the column holds numbers; dates are written 2026-03-31", op, s)
+		}
+		if dateLike.MatchString(s) {
+			return "", fmt.Errorf("%s %s: which is the month cannot be told; dates are written 2026-03-31", op, s)
 		}
 		if yearAt.MatchString(s) && op != "<>" {
 			return "", fmt.Errorf("%s %s: write the whole date, like %s-01", op, s, s)

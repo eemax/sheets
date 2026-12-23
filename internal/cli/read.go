@@ -4,6 +4,7 @@ import (
 	"encoding/csv"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 	"text/tabwriter"
 
@@ -20,6 +21,10 @@ type readResult struct {
 	Next    string    `json:"next,omitempty"`
 	// Groups are the groups of rows and columns the range takes in.
 	Groups []groupInfo `json:"groups,omitempty"`
+	// Filters are those in use over the range, and HiddenRows the rows of
+	// it they hide: read all the same.
+	Filters    []filterInfo `json:"filters,omitempty"`
+	HiddenRows []string     `json:"hidden_rows,omitempty"`
 }
 
 type readRow struct {
@@ -118,6 +123,15 @@ func (a *app) read(file string, wb *grid.Workbook, s *grid.Sheet, rg grid.Range,
 		nr := grid.Range{R1: shown.R1, C1: shown.C2 + 1, R2: shown.R2, C2: min(rg.C2, shown.C2+max(o.maxCols, 1))}
 		next = fmt.Sprintf("sheets read %s %s", shellQuote(file), cliRef(s.Name, nr))
 	}
+	filters := filtersOver(wb, s, shown)
+	var hidden []string
+	if len(filters) > 0 {
+		hidden = hiddenRuns(s.HiddenRows, shown.R1, shown.R2, strconv.Itoa)
+	}
+	hides := ""
+	if len(hidden) > 0 {
+		hides = "; hidden here: " + listRuns(hidden)
+	}
 	width := o.width
 	if o.full || o.format != "grid" {
 		width = 0
@@ -125,7 +139,7 @@ func (a *app) read(file string, wb *grid.Workbook, s *grid.Sheet, rg grid.Range,
 
 	switch o.format {
 	case "json":
-		res := readResult{Sheet: s.Name, Range: shown.String(), Next: next, Groups: groupsOf(s, shown)}
+		res := readResult{Sheet: s.Name, Range: shown.String(), Next: next, Groups: groupsOf(s, shown), Filters: filters, HiddenRows: hidden}
 		for c := shown.C1; c <= shown.C2; c++ {
 			res.Columns = append(res.Columns, grid.ColName(c))
 		}
@@ -156,6 +170,9 @@ func (a *app) read(file string, wb *grid.Workbook, s *grid.Sheet, rg grid.Range,
 		if cw != nil {
 			cw.Flush()
 		}
+		for _, f := range filterSaid(filters, hides) {
+			fmt.Fprintln(a.stderr, f)
+		}
 		if next != "" {
 			fmt.Fprintf(a.stderr, "truncated; next: %s\n", next)
 		}
@@ -171,6 +188,9 @@ func (a *app) read(file string, wb *grid.Workbook, s *grid.Sheet, rg grid.Range,
 	}
 	if g := hiddenAndGrouped(nil, nil, groupsOf(s, shown)); len(g) > 0 {
 		head += " · " + strings.Join(g, " · ")
+	}
+	for _, f := range filterSaid(filters, hides) {
+		head += " · " + f
 	}
 	a.printf("%s\n", head)
 	a.printGrid(wb, s, shown, o.formulas, width)

@@ -7,6 +7,7 @@ import (
 
 	"github.com/eemax/sheets/internal/engine"
 	"github.com/eemax/sheets/internal/grid"
+	"github.com/eemax/sheets/internal/words"
 )
 
 // On is a filter as it stands on a sheet: the sheet's own, or an Excel table's.
@@ -40,6 +41,14 @@ func Of(wb *grid.Workbook, s *grid.Sheet) []On {
 		}
 	}
 	return out
+}
+
+// Target is what the filter command calls it.
+func (o On) Target() string {
+	if o.Table != "" {
+		return words.Quote(o.Table)
+	}
+	return words.Quote(o.sheet.Name)
 }
 
 // InUse lists those something is chosen in.
@@ -234,4 +243,74 @@ func (f *Filter) RefOr(r grid.Range) grid.Range {
 		return r
 	}
 	return f.Ref
+}
+
+// Says is a filter in few words: "State = Open · 4 of 8 rows shown".
+func (o On) Says() string {
+	rows, shown := o.Counts()
+	what := "rows"
+	if rows == 1 {
+		what = "row"
+	}
+	return fmt.Sprintf("%s · %d of %d %s shown", o.Words(), shown, rows, what)
+}
+
+// ByHand are the hidden rows no filter in use is over: hidden by hand, or folded.
+func ByHand(wb *grid.Workbook, s *grid.Sheet) []grid.Run {
+	out := s.HiddenRows
+	for _, o := range InUse(wb, s) {
+		r := o.Rows()
+		var left []grid.Run
+		for _, h := range out {
+			if a := (grid.Run{From: h.From, To: min(h.To, r.R1-1)}); a.From <= a.To {
+				left = append(left, a)
+			}
+			if a := (grid.Run{From: max(h.From, r.R2+1), To: h.To}); a.From <= a.To {
+				left = append(left, a)
+			}
+		}
+		out = left
+	}
+	return out
+}
+
+// StaleWords say which rows no longer stand as their filter would have them:
+// those it would show, and those it would hide.
+func StaleWords(show, hide []int) string {
+	list := func(rows []int) (string, bool) {
+		var refs []string
+		var runs []grid.Run
+		for _, r := range rows {
+			runs = grid.AddRun(runs, r, r)
+		}
+		for i, r := range runs {
+			if i == 5 {
+				refs[4] += fmt.Sprintf(" and %d more", len(runs)-5)
+				break
+			}
+			if r.From == r.To {
+				refs = append(refs, fmt.Sprint(r.From))
+			} else {
+				refs = append(refs, fmt.Sprintf("%d:%d", r.From, r.To))
+			}
+		}
+		if len(rows) == 1 {
+			return "row " + refs[0], true
+		}
+		return "rows " + strings.Join(refs, ", "), false
+	}
+	var says []string
+	if len(hide) > 0 {
+		s, one := list(hide)
+		says = append(says, s+map[bool]string{true: " shows but no longer meets the filter", false: " show but no longer meet the filter"}[one])
+	}
+	if len(show) > 0 {
+		s, one := list(show)
+		it := "it"
+		if len(hide) == 0 {
+			it = "the filter"
+		}
+		says = append(says, s+map[bool]string{true: " meets " + it + " and is hidden", false: " meet " + it + " and are hidden"}[one])
+	}
+	return strings.Join(says, "; ")
 }

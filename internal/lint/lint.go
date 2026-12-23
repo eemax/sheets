@@ -67,6 +67,7 @@ var Rules = []struct{ Name, Severity, What string }{
 	{"number-as-text", "warning", "numbers or dates stored as text in a number or date column, or between numbers (SUM ignores them)"},
 	{"duplicate-header", "warning", "two columns of a table share a header"},
 	{"merged-in-table", "warning", "merged cells inside a table's data (sorting and filtering break)"},
+	{"stale-filter", "warning", "rows shown or hidden otherwise than the filter over them would have it, since values changed (sheets filter --reapply)"},
 	{"mixed-types", "note", "a number column also holds text"},
 	{"stray-whitespace", "note", "text with leading or trailing spaces (lookups and grouping miss it)"},
 	{"repeated-constant", "note", "the same number typed into many formulas; a cell would make it visible and editable"},
@@ -104,6 +105,7 @@ func Check(wb *grid.Workbook, opts Options) []Finding {
 		}
 		out = append(out, textNumbers(wb, s, regions(s))...)
 		out = append(out, constants(s)...)
+		out = append(out, staleFilters(wb, s)...)
 	}
 	formulas := allFormulas(wb)
 	out = append(out, doubleCounts(wb, formulas, only)...)
