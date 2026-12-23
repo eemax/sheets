@@ -279,6 +279,8 @@ func (s *ChartSpec) saidOf(old *ChartSpec, at string, copied bool, trail Trail) 
 		say("", "several rows are named %s now, and nothing tells which of them stood out: nothing does now", was)
 	case copied && was != "" && is == "":
 		say(newFocus, "%s stood out in the chart it was copied from: nothing does now", was)
+	case was != "" && s.Rate > 0 && old.Rate == 0 && s.Focus != FocusSeries && !strings.EqualFold(was, is):
+		say(newTitle, "%s stood out: %s does now", was, is)
 	case was != "" && (is == "" || s.Focus == FocusCategory && !has(nowC, is)):
 		switch {
 		case is == "" && told[strings.ToLower(was)]:

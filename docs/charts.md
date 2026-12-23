@@ -28,6 +28,30 @@ in the package.
 - **Font and colours are the workbook's own:** the theme's body font, its first accent
   (or the header's fill, where the sheet has one), greys that are its text colour
   let through. Printed in grey, the one that stands out is still the darkest.
+- **More quiet series than there are greys** to tell apart (three beside each other). Lines
+  are named at their ends; where the names stand in a legend instead, the answer says
+  so and asks for fewer.
+- **Times within a day** are categories: a date axis has one place for a whole day.
+- **A size with no room for a plot** is refused, by `add` and `set`.
+- **Left as it is:** in a stack, a gridline may run through a name beside it.
+
+## The unit of a series
+
+One value holds it (`Unit`, `internal/xlsx/chartunit.go`): the money or percentage,
+the scale, and where each was said, read once from the cells' format, the header,
+and the line under the title. It decides both how figures are written and the line
+that states it, and refuses series one axis cannot show, for `add`, `set` and
+`--house` alike.
+
+- **A scale in the format or header** is what the cells hold already: 250 in a column
+  "tkr" is 250 thousand, and is written 250 under "tkr".
+- **A scale in the line under the title** is what the reader is to see: 5,200,000 kr
+  under "Omsättning, tkr" is written 5,200.
+- **Where the two do not agree** and nothing tells which holds, the figures stay as
+  they are in the cells, the unit is said, and the answer says why.
+- **A title states no scale.** "Up by 0.4 million" never takes the unit line away.
+
+`TestScaleSaid` and `TestUnitsApart` hold the tables.
 
 ## One owner
 
@@ -38,17 +62,26 @@ out of the chart part itself (`readHouse`): nothing is recorded beside it.
 - **As sheets would have drawn it before the edit:** it is drawn again, over the
   data as it is now.
 - **What stands out is the bar with the colour** in the file: its own point (`c:dPt`)
-  says which name it is, before any row moves, and after the edit the colour goes to
-  that name. The hidden name is asked first only because someone may have moved the rows
-  in Excel, which leaves the colour behind. A copied sheet, a name lost, rows
-  sorted in the same batch: `TestColourStaysOnItsBar`. Where neither says, nothing
-  gets the colour and an edit says so. It never falls back to the first.
+  says which row it is, before any row moves. The hidden name is asked first only
+  because someone may have moved the rows in Excel, which leaves the colour behind.
+- **One matcher** (`matchRows`, `internal/xlsx/rowtrail.go`) says which row was which: by
+  the row itself where the edit knows where it put its rows, then by name and figures
+  together, then by place where the order is as it was. Never by the first of a name.
+  The colour, the line of what to check and the title all read it. Where two rows
+  cannot be told apart nothing gets the colour, and an edit says so
+  (`TestColourStaysOnItsBar`, `TestHostileTables`). The hidden name asks for the figure
+  too where a name is there twice.
+- **The rows it draws are all it reads:** on a workbook of 100,000 rows an edit with a
+  chart takes about a quarter of a second more than one without
+  (`TestChartsReadTheirRows`).
 - **Given another look by someone in Excel:** it keeps it. Only the names at the
   ends of its lines move to where the lines end now, and the colour goes with its row.
 - **What changed under a title** is said after the edit (`ChartsSaid`), in one line per
   chart and command: the title, and what the chart shows now against before, with what is
   known besides (what stood out is gone, renamed, no longer the largest, over its
-  plan). What a title claims is not parsed, so no line is no guarantee.
+  plan). What a title claims is not parsed, so no line is no guarantee. Where the
+  title names a bar that is there and has no colour, the line is one `to finish:` with
+  the `--focus` that gives it back.
 
 A chart without the marker is someone else's, and is never drawn again unless asked
 (`chart set --house`).
@@ -96,10 +129,22 @@ them, which `render` is held to).
   it saves, and Excel then writes 18400000 where 18.4 stood. openpyxl also names every
   drawing "Chart 1"; the chart is then known by its hidden name, or by the ink
   of its axis (`houseDrawn`), and the next edit with sheets draws it whole again.
+- **Missing values are a gap** where the chart does not say (`dispBlanksAs` left out, as
+  XlsxWriter does), though the file format's default is zero:
+  `internal/render/testdata/blanks`.
 - **The PDF puts a scatter chart's points out of place;** the screen has them right.
   Pictures are therefore taken from a web page Excel saves (`scripts/excel-charts.sh`),
   which holds what it draws on the screen. `save as picture` answers "Parameter error".
 - Excel leaves out the text properties of an axis that is not shown, as it saves.
+
+## What render says it does not draw
+
+`render` draws every chart by the file, and ends with `not drawn:` for what it leaves
+out or draws plainer: labels taken from cells, gradients, one marker or stretch of
+line with a look of its own, trendlines, error bars, drop lines, a third dimension
+(`TestRenderSaysWhatItLeavesOut`). It is held to Excel's pictures by shape, by every
+word and by the gridlines (`TestChartWords`), and draws or refuses a broken file within
+seconds (`TestRenderHostileCharts`).
 
 ## What may look different elsewhere
 

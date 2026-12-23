@@ -67,7 +67,9 @@ stderr 'have different units'
 exec sheets chart set e.xlsx S!G1 --y Actual
 ! exec sheets chart set e.xlsx S!G1 --add Margin --type line
 stderr 'have different units; one axis cannot show both honestly'
+exec sheets chart set e.xlsx S!G1 --title 'Norway leads' --focus Norway
 exec sheets chart set e.xlsx S!G1 --add Margin
+stdout '^to check: the chart at S!G1, titled "Norway leads": Norway stood out: Margin does now \(sheets chart set: --title gives it another\)$'
 ! exec sheets chart set e.xlsx S!G1 --type line
 stderr 'have different units'
 
