@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/eemax/sheets/internal/engine"
+	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/xuri/excelize/v2"
 )
@@ -24,9 +25,10 @@ import (
 // is written into an array's result stays, and the array gives way: it shows
 // #SPILL! alone until that cell is cleared (see yieldSpill).
 
-// maxSpill bounds the results laid out, in cells; a larger one keeps its
-// first cell, and Excel spills it on open.
-const maxSpill = 100_000
+// maxSpill bounds the results laid out, in cells (300,000 take some 5 seconds
+// and 900 MB). A larger one has its range alone, without values: it is unknown,
+// and so is what reads a cell there (judge.tooLarge). Excel fills it in on open.
+const maxSpill = 300_000
 
 // spillResults lays out the results of the dynamic arrays computed over
 // their spill ranges. It reports whether a range or a value changed, so
@@ -50,9 +52,10 @@ func (e *Editor) spillResults(res calcResult) (bool, error) {
 	for _, k := range keys {
 		sp := res.arrays[k]
 		a := sp.arr
-		if a == nil || a.Rows*a.Cols > maxSpill {
+		if a == nil {
 			continue
 		}
+		large := a.Rows*a.Cols > maxSpill
 		sheet, anchor := sp.sheet, [2]int{k.row, k.col}
 		s := wb.Sheet(sheet)
 		if s == nil {
@@ -101,7 +104,7 @@ func (e *Editor) spillResults(res calcResult) (bool, error) {
 		// The cells the old result filled and the new one leaves.
 		var clearErr error
 		s.Each(old, func(r, c int, cell *grid.Cell) {
-			if clearErr != nil || r == k.row && c == k.col || want.Contains(r, c) || cell.Formula != "" || cell.IsEmpty() {
+			if clearErr != nil || r == k.row && c == k.col || want.Contains(r, c) && !large || cell.Formula != "" || cell.IsEmpty() {
 				return
 			}
 			clearErr = e.f.SetCellDefault(sheet, grid.CellName(r, c), "")
@@ -111,7 +114,7 @@ func (e *Editor) spillResults(res calcResult) (bool, error) {
 		if clearErr != nil {
 			return false, clearErr
 		}
-		if !blocked {
+		if !blocked && !large {
 			for i := 0; i < a.Rows; i++ {
 				for j := 0; j < a.Cols; j++ {
 					if i == 0 && j == 0 {
@@ -143,11 +146,28 @@ func (e *Editor) spillResults(res calcResult) (bool, error) {
 			}
 			e.patches.markCell(sheet, cell, true)
 			lay.spills[anchor] = want
+			if large && !blocked {
+				e.rereadArea(sheet, want)
+			}
 			e.edits++
 			changed = true
 		}
 	}
 	return changed, nil
+}
+
+// rereadArea has the formulas that read a range worked out again, where no cell
+// of it changed: a result too large to lay out stands there from now on.
+func (e *Editor) rereadArea(sheet string, area grid.Range) {
+	rs := e.resolver()
+	for _, f := range e.resFormulas {
+		refs, ok := rs.ranges(f.sheet, f.row, f.col, formula.DepsOf(calcOf(f)), 0)
+		if !ok || slices.ContainsFunc(refs, func(r formula.Ref) bool {
+			return strings.EqualFold(cmp.Or(r.Sheet, f.sheet), sheet) && !r.Range.Intersect(area).Empty()
+		}) {
+			e.mustRecompute(f.sheet, f.row, f.col)
+		}
+	}
 }
 
 // spillBlocked tells whether a dynamic array's result finds no room: the
@@ -401,7 +421,7 @@ func (e *Editor) keepSpills(res calcResult) {
 			continue
 		}
 		rg, ok := lay.spills[[2]int{k.row, k.col}]
-		if !ok || sp.arr == nil || rg.Rows() != sp.arr.Rows || rg.Cols() != sp.arr.Cols {
+		if !ok || sp.arr == nil || sp.arr.Rows*sp.arr.Cols > maxSpill || rg.Rows() != sp.arr.Rows || rg.Cols() != sp.arr.Cols {
 			continue
 		}
 		for i := 0; i < sp.arr.Rows; i++ {
