@@ -1,10 +1,13 @@
 package render
 
 import (
+	"archive/zip"
 	"bytes"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -74,7 +77,8 @@ func TestRowsRead(t *testing.T) {
 	}
 	rows := xlsx.SheetRows{}
 	rows.Add("Data", 2, 3)
-	wb, err := xlsx.ReadBytes(xlsx.RowsOnly(data, rows))
+	part, _ := xlsx.RowsOnly(data, rows)
+	wb, err := xlsx.ReadBytes(part)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,4 +102,80 @@ func TestRowsRead(t *testing.T) {
 			t.Errorf("%s: taken as read from its rows", f)
 		}
 	}
+}
+
+// Parts of a sheet of many wide rows, from its top to past its end.
+func TestPartOfLargeSheet(t *testing.T) {
+	s := grid.NewSheet("Data")
+	const rows = 500
+	for r := 1; r <= rows; r++ {
+		for c := 1; c <= 150; c++ {
+			s.Set(r, c, grid.Cell{Kind: grid.Number, Num: float64(r*7919 + c)})
+		}
+	}
+	data, err := xlsx.FromWorkbook(&grid.Workbook{Formats: []grid.Format{{}}, Sheets: []*grid.Sheet{s}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(t.TempDir(), "large.xlsx")
+	if err := os.WriteFile(file, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	wb, err := xlsx.Read(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for at := 1; at <= rows+20; at += 13 {
+		var buf bytes.Buffer
+		rg := grid.Range{R1: at, C1: 1, R2: at + 4, C2: 3}
+		if _, err := HTML(file, &buf, Options{Sheet: "Data", Range: &rg, open: openPart, Workbook: wb}); err != nil {
+			t.Fatal(err)
+		}
+		for r := at; r < at+5; r++ {
+			if want := strconv.Itoa(r*7919 + 2); strings.Contains(buf.String(), want) != (r <= rows) {
+				t.Errorf("rows from %d: %s of row %d is drawn: %v", at, want, r, r > rows)
+			}
+		}
+	}
+}
+
+// A sheet that cannot be read is said to be so, not drawn as a blank one.
+func TestUnreadableSheetIsNoPicture(t *testing.T) {
+	data, err := os.ReadFile(rich)
+	if err != nil {
+		t.Fatal(err)
+	}
+	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	zw := zip.NewWriter(&out)
+	for _, f := range zr.File {
+		if !strings.HasPrefix(f.Name, "xl/worksheets/sheet") {
+			if err := zw.Copy(f); err != nil {
+				t.Fatal(err)
+			}
+			continue
+		}
+		w, err := zw.Create(f.Name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		io.WriteString(w, `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><c r="A1"><v>1</v></c></row><row r="2"></row></sheetData></worksheet>`)
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if f, err := openSheet(out.Bytes(), "Data"); err == nil {
+		f.Close()
+		t.Error("opened")
+	} else if !strings.Contains(err.Error(), `sheet "Data" cannot be drawn`) {
+		t.Error(err)
+	}
+	f, err := openSheet(data, "Data")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
 }

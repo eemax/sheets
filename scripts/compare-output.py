@@ -29,6 +29,7 @@ ap.add_argument("new")
 ap.add_argument("folders", nargs="*")
 ap.add_argument("--books", type=int, default=100)
 ap.add_argument("--csvs", type=int, default=200)
+ap.add_argument("--large", type=int, default=8, help="made-up large workbooks to draw parts of")
 ap.add_argument("--seed", type=int, default=1)
 ap.add_argument("--jobs", type=int, default=4)
 args = ap.parse_args()
@@ -101,6 +102,23 @@ def looked_at(p):
     return compare(str(p), [(c, "") for c in cmds], {f: p.read_bytes()})
 
 
+def drawn(seed):
+    """Pictures from the top, the middle and the end of a made-up large workbook:
+    from 256 KB on only the rows drawn are opened, and where the scanner's buffer
+    ends within a row depends on how wide the rows are."""
+    rnd = random.Random(seed)
+    cols = rnd.choice([3, 12, 40, 150, 400])
+    rows = max(60, 120_000 // cols)
+    lines = [",".join(f"H{c}" for c in range(cols))]
+    lines += [",".join(rnd.choice([str(rnd.randint(1, 10**9)), f"word {rnd.randint(1, 99999)}", f"{rnd.random():.4f}"]) for _ in range(cols)) for _ in range(rows - 1)]
+    with tempfile.TemporaryDirectory() as tmp:
+        Path(tmp, "big.csv").write_text("\n".join(lines) + "\n")
+        run(BUILDS[0], ["convert", "big.csv", "big.xlsx"], tmp)
+        data = Path(tmp, "big.xlsx").read_bytes()
+    at = [1, rows - 9, rows + 5] + [rnd.randint(1, rows) for _ in range(12)]
+    return compare(f"made-up workbook {seed} of {rows} rows by {cols}", [(["render", "big.xlsx", f"A{r}:H{r + rnd.randint(0, 12)}", "-o", f"{i}.html"], "") for i, r in enumerate(at)], {"big.xlsx": data})
+
+
 KINDS = [["1", "2", "30"], ["1.50", "2.25", "3.00"], ["1,200", "3,400", "50"], ["$5.50", "$1,200.00"], ["12%", "5%", "7.5%"], ["2026-01-02", "2026-03-04"],
          ["2026-01-02 10:30", "10:30"], ["ann", "Bob", "b, c", 'say "x"', "two\nlines", "Örn"], ["TRUE", "true", "FALSE"], ["007", "x", "", "1e3", "+5"], ["3,5", "4,25"], ["", "9", ""]]
 
@@ -158,12 +176,12 @@ found = sorted(p for f in args.folders for p in Path(f).expanduser().rglob("*") 
 books = random.Random(args.seed).sample(found, min(args.books, len(found)))
 ran = differ = 0
 with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:
-    jobs = [pool.submit(looked_at, p) for p in books] + [pool.submit(edited, args.seed * 100000 + i) for i in range(args.csvs)]
+    jobs = [pool.submit(looked_at, p) for p in books] + [pool.submit(edited, args.seed * 100000 + i) for i in range(args.csvs)] + [pool.submit(drawn, args.seed * 100000 + i) for i in range(args.large)]
     for j in jobs:
         n, out = j.result()
         ran += n
         differ += len(out)
         if out:
             print("\n".join(out), flush=True)
-print(f"{ran} commands run with both builds over {len(books)} files and {args.csvs} made-up CSVs: {differ} differ")
+print(f"{ran} commands run with both builds over {len(books)} files, {args.csvs} made-up CSVs and {args.large} made-up workbooks: {differ} differ")
 sys.exit(1 if differ else 0)

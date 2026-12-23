@@ -22,7 +22,7 @@ type scanner struct {
 	buf      []byte
 	pos, end int
 	readErr  error
-	moved    bool // the buffer was filled again, from what was at pos
+	start    int // of the token just read, or being read: it is held whole
 
 	// The token just read. The slices hold until the next one.
 	kind  token
@@ -106,6 +106,7 @@ func (s *scanner) next() error {
 	if s.dec != nil {
 		return s.decode()
 	}
+	s.start = s.pos
 	if s.closing {
 		s.closing, s.kind = false, endToken
 		return nil
@@ -123,14 +124,14 @@ func (s *scanner) next() error {
 			}
 			if n > 0 {
 				s.pos += n
-				if s.kind == noToken {
+				if s.kind == noToken { // the declaration, which goes with what follows
 					continue
 				}
 				return nil
 			}
 		}
 		// The token goes on past what is held.
-		if s.pos == 0 && len(s.buf) >= maxToken && s.end == len(s.buf) {
+		if s.full() {
 			return errHuge
 		}
 		if s.readErr != nil {
@@ -143,11 +144,20 @@ func (s *scanner) next() error {
 	}
 }
 
+// raw is the token just read as it stands in the part; nothing for the end of
+// an element that closed itself.
+func (s *scanner) raw() []byte { return s.buf[s.start:s.pos] }
+
+// full tells that what is being read is longer than it may be.
+func (s *scanner) full() bool {
+	return s.start == 0 && s.end == len(s.buf) && len(s.buf) >= maxToken
+}
+
+// fill reads on, keeping what is held from start.
 func (s *scanner) fill() {
-	s.moved = true
-	if s.pos > 0 {
-		copy(s.buf, s.buf[s.pos:s.end])
-		s.pos, s.end = 0, s.end-s.pos
+	if s.start > 0 {
+		copy(s.buf, s.buf[s.start:s.end])
+		s.start, s.pos, s.end = 0, s.pos-s.start, s.end-s.start
 	}
 	if s.end == len(s.buf) {
 		size := 2 * len(s.buf)

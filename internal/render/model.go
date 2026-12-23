@@ -154,18 +154,22 @@ func load(path string, opts Options) (*sheet, error) {
 
 	// The rest comes from excelize, given only the rows drawn: it holds all
 	// it opens, at many times the size of the file.
-	part, computable := data, true
+	part, cut, computable := data, false, true
 	if len(data) >= partFrom && opts.open != openAll || opts.open == openPart {
 		var rows xlsx.SheetRows
 		if rows, computable = rowsRead(wb, gs, sh.rg); !computable {
 			rows = xlsx.SheetRows{}
 			addDrawn(rows, gs, sh.rg)
 		}
-		part = xlsx.RowsOnly(data, rows)
+		part, cut = xlsx.RowsOnly(data, rows)
 	}
-	f, err := excelize.OpenReader(bytes.NewReader(part))
+	f, err := openSheet(part, gs.Name)
+	if err != nil && cut {
+		part, cut = data, false
+		f, err = openSheet(data, gs.Name)
+	}
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	defer f.Close()
 	// A formula to compute may read cells anywhere: then all is opened.
@@ -176,7 +180,7 @@ func load(path string, opts Options) (*sheet, error) {
 		}
 	}()
 	computing := func(c *grid.Cell) (*excelize.File, error) {
-		if len(part) == len(data) || computable && computes(c) {
+		if !cut || computable && computes(c) {
 			return f, nil
 		}
 		var err error
@@ -349,6 +353,21 @@ func load(path string, opts Options) (*sheet, error) {
 		sh.charts = append(sh.charts, placedChart{x: x, y: y, w: w, h: h, chart: c})
 	}
 	return sh, nil
+}
+
+// openSheet opens a workbook to draw a sheet of it, and reads that sheet:
+// what excelize answers later of one it cannot read is nothing, a blank
+// picture.
+func openSheet(data []byte, sheet string) (*excelize.File, error) {
+	f, err := excelize.OpenReader(bytes.NewReader(data))
+	if err != nil {
+		return nil, err
+	}
+	if _, err := f.GetCellValue(sheet, "A1"); err != nil {
+		f.Close()
+		return nil, fmt.Errorf("sheet %q cannot be drawn: %w", sheet, err)
+	}
+	return f, nil
 }
 
 func (sh *sheet) cell(r, c int) *cell {
