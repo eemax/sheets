@@ -28,6 +28,11 @@ import (
 //   - cells beside the rows with a gap may be of the rows, or stand by themselves
 //     as a rate does: told only where that comes to the same, or where a formula
 //     in them reads its own row;
+//   - it is the same where something stood in the column when the rows were sorted. But
+//     a cell that itself held something then stayed, and is what it was: a rate, a
+//     list of its own beside this one, and what is joined to that and not to the
+//     rows. Where a command is about both, and that does not come to the same, it is
+//     refused;
 //   - what does not fit any of these, a command or a flag that grammars does not
 //     have included, is refused.
 //
@@ -320,4 +325,237 @@ func (l leader) frozen(sheet string, n int) (int, error) {
 		return 0, fmt.Errorf("rows 1 to %d of %s do not stand at the top now", n, grid.QuoteSheet(sheet))
 	}
 	return p.Range.R2, nil
+}
+
+var errTorn = errors.New("it stands beside rows that went elsewhere, or some of it does: whether it is of those rows cannot be told")
+
+// belongs is which of two a cell or a block is of, where they differ: the rows it
+// stands beside, or the place.
+type belongs byte
+
+const (
+	toRows belongs = 1 << iota
+	toPlace
+	toEither = toRows | toPlace // cannot be told
+)
+
+// broadly tells whether the cells of a command go with the whole rows they stand in,
+// where something stood beside those in the same columns; an error where that
+// cannot be told, or is so of some of them only.
+func (l leader) broadly(mine []block, texts [][]string) (bool, error) {
+	all := belongs(0)
+	for i, x := range mine {
+		if !l.Sorted(x.sheet) || l.was.Sheet(x.sheet) == nil {
+			continue
+		}
+		is := l.belongs(x, mine, texts[i])
+		if is == toEither {
+			if x.Cols() == 1 && !l.Torn(x.sheet, x.Range) && !l.uneven(x) {
+				continue
+			}
+			return false, fmt.Errorf("%s: %w", grid.FormatRef(x.sheet, x.Range), errTorn)
+		}
+		if all |= is; all == toEither {
+			return false, fmt.Errorf("%s: %w", grid.FormatRef(x.sheet, x.Range), errTorn)
+		}
+	}
+	if all != toRows {
+		return false, nil
+	}
+	return true, l.lands(mine)
+}
+
+// uneven tells whether the cells of a block do not come to the same places when all
+// of them go with the rows, those that held something too.
+func (l leader) uneven(x block) bool {
+	var went, stay []xlsx.CellAt
+	for r := x.R1; r <= x.R2; r++ {
+		for c := x.C1; c <= x.C2; c++ {
+			p := xlsx.CellAt{Sheet: x.sheet, Row: r, Col: c}
+			if to, ok := l.Broad().Place(p); ok {
+				went = append(went, to)
+			}
+			if to, ok := l.Place(p); ok {
+				stay = append(stay, to)
+			}
+		}
+	}
+	return !alikeCells(went, stay)
+}
+
+func alikeCells(a, b []xlsx.CellAt) bool {
+	less := func(a, b xlsx.CellAt) int {
+		return cmp.Or(strings.Compare(a.Sheet, b.Sheet), a.Row-b.Row, a.Col-b.Col)
+	}
+	slices.SortFunc(a, less)
+	slices.SortFunc(b, less)
+	return slices.Equal(a, b)
+}
+
+// differs tells whether a cell is elsewhere when its whole row went.
+func (l leader) differs(p xlsx.CellAt) bool {
+	a, ok := l.Place(p)
+	b, there := l.Broad().Place(p)
+	return ok != there || a != b
+}
+
+func (l leader) belongs(x block, mine []block, texts []string) (is belongs) {
+	differs := false
+	last := min(x.R2, max(x.R1, l.was.Sheet(x.sheet).Rows()+1))
+	for r := x.R1; r <= x.R2 && !differs; r++ {
+		for c := x.C1; c <= x.C2 && !differs; c++ {
+			differs = l.differs(xlsx.CellAt{Sheet: x.sheet, Row: r, Col: c})
+		}
+	}
+	// A formula that reads its own row is of the row that it reads.
+	own := false
+	reads := belongs(0)
+	for _, f := range texts {
+		for _, c := range ownCols(f, x) {
+			own = true
+			for r := x.R1; r <= last; r++ {
+				p := xlsx.CellAt{Sheet: x.sheet, Row: r, Col: c}
+				at, ok := l.Place(p)
+				stays, here := l.Stays(p)
+				switch b := l.Beside(p); {
+				case b == BesideHeld && l.differs(p):
+					reads |= toPlace
+				case b == 0 && (ok != here || at != stays), b > BesideHeld && l.differs(p):
+					reads |= toRows
+				}
+			}
+		}
+	}
+	switch {
+	case reads == toRows && differs:
+		return toRows
+	case reads != 0:
+		// What it reads went, and it did too; or neither.
+		if differs || reads == toEither {
+			return reads
+		}
+		return 0
+	case !differs:
+		return 0
+	case own:
+		return toRows
+	}
+	for r := x.R1; r <= x.R2 && is != toEither; r++ {
+		for c := x.C1; c <= x.C2; c++ {
+			if p := (xlsx.CellAt{Sheet: x.sheet, Row: r, Col: c}); l.differs(p) {
+				is |= l.joins(p, mine)
+			}
+		}
+	}
+	return is
+}
+
+// ownCols are the columns a text reads in the row of its cell, the first of a block.
+func ownCols(f string, x block) (cols []int) {
+	i := strings.Index(f, "=")
+	if i < 0 {
+		return nil
+	}
+	f = f[i+1:]
+	if formula.HasRowPlaceholder(f) {
+		f = formula.FillRow(strings.ReplaceAll(f, "${r", "{r"), x.R1)
+	}
+	formula.LeadEnds(f, func(sheet string, from, till formula.End) (string, formula.Spot, formula.Spot, bool) {
+		if (sheet == "" || strings.EqualFold(sheet, x.sheet)) && from.Row == x.R1 && till.Row == x.R1 && !from.RowFixed && !till.RowFixed && from.Col > 0 {
+			for c := min(from.Col, till.Col); c <= max(from.Col, till.Col); c++ {
+				cols = append(cols, c)
+			}
+		}
+		return sheet, from.Spot, till.Spot, true
+	})
+	return cols
+}
+
+// joins tells what a cell beside rows is of: itself, where it held something; else
+// what it is joined to, up to the next empty cell under no header at either side.
+func (l leader) joins(p xlsx.CellAt, mine []block) belongs {
+	switch l.Beside(p) {
+	case BesideHeld:
+		return toPlace
+	case 0:
+		return toRows // it went along, and is judged in apartFrom
+	case BesideHeld | BesideEmpty:
+		return toEither
+	}
+	sh := l.was.Sheet(p.Sheet)
+	full := func(p xlsx.CellAt) bool {
+		x := sh.At(p.Row, p.Col)
+		return x != nil && !x.IsEmpty() || slices.ContainsFunc(mine, func(x block) bool { return x.has(p) })
+	}
+	head := p
+	for head.Row--; head.Row > 0; head.Row-- {
+		if l.Beside(head) == 0 {
+			if _, ok := l.Stays(head); ok {
+				break
+			}
+		}
+	}
+	rows, held := false, false
+	for _, by := range []int{-1, 1} {
+		for q := p; ; {
+			if q.Col += by; q.Col < 1 || q.Col > sh.Used().C2 {
+				break
+			}
+			b := l.Beside(q)
+			if b == 0 && l.goes(q) && l.Aside(q) == 0 { // the rows themselves
+				rows = true
+				break
+			}
+			if above := (xlsx.CellAt{Sheet: q.Sheet, Row: head.Row, Col: q.Col}); !full(q) && (head.Row == 0 || !full(above)) {
+				break
+			}
+			held = held || b&BesideHeld != 0
+		}
+	}
+	switch {
+	case rows && !held:
+		return toRows
+	case held && !rows:
+		return toPlace
+	}
+	return toEither
+}
+
+// lands tells what is wrong where cells that go with their rows come upon others
+// that stayed, and hold something.
+func (l leader) lands(mine []block) error {
+	if l.by.looks {
+		return nil
+	}
+	broad := l.Broad()
+	for _, x := range mine {
+		at := map[xlsx.CellAt]bool{}
+		for r := x.R1; r <= x.R2; r++ {
+			for c := x.C1; c <= x.C2; c++ {
+				p := xlsx.CellAt{Sheet: x.sheet, Row: r, Col: c}
+				if to, ok := broad.Place(p); ok && l.differs(p) {
+					at[to] = true
+				}
+			}
+		}
+		if len(at) == 0 {
+			continue
+		}
+		sh := l.was.Sheet(x.sheet)
+		for r := 1; r <= sh.Rows(); r++ {
+			for c := x.C1; c <= x.C2; c++ {
+				p := xlsx.CellAt{Sheet: x.sheet, Row: r, Col: c}
+				if full := sh.At(r, c); full == nil || full.IsEmpty() || slices.ContainsFunc(mine, func(x block) bool { return x.has(p) }) {
+					continue
+				}
+				to, ok := l.Place(p)
+				if on := l.now.Sheet(to.Sheet); !ok || !at[to] || on == nil {
+					continue
+				} else if full := on.At(to.Row, to.Col); full != nil && !full.IsEmpty() {
+					return fmt.Errorf("%s: what is in %s would stand there too", grid.FormatRef(x.sheet, x.Range), grid.CellName(r, c))
+				}
+			}
+		}
+	}
+	return nil
 }

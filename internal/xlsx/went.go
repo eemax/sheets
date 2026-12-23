@@ -26,6 +26,15 @@ type Went struct {
 	// beside it, of what was sorted or put: 1 and grid.MaxCols where they hold
 	// nothing else at all. What is written there later belongs to those rows.
 	First, Last int
+	// Held are the cells beside those rows that held something, and stayed: runs
+	// down a column, {column, first row, last row}.
+	Held [][3]int
+}
+
+// Beside notes what stands beside the rows of Src.
+func (w *Went) Beside(sh *grid.Sheet) {
+	w.First, w.Last = sh.Beside(w.Src)
+	w.Held = sh.Held(w.Src)
 }
 
 // recordOp notes a change of rows, columns or sheets.
@@ -41,7 +50,7 @@ func (e *Editor) recordSort(sheet string, r grid.Range, to []int) {
 func wentSorted(sh *grid.Sheet, sheet string, r grid.Range, to []int) Went {
 	w := Went{LineOp: LineOp{Sheet: sheet, Src: r}, Sorted: true, Rows: to}
 	if sh != nil {
-		w.First, w.Last = sh.Beside(r)
+		w.Beside(sh)
 	}
 	return w
 }

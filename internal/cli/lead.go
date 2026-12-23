@@ -47,6 +47,13 @@ type Lead interface {
 	// (-1) or their right (1); in a column that was sorted along with them once, -1.
 	// Stays is where the place is, whatever row stands there.
 	Aside(p xlsx.CellAt) int
+	// Beside tells whether a cell stands beside rows that were sorted or added, in a
+	// column in which something stood then, so that Place has it stay. Broad is the
+	// lead on which those rows went whole. Torn tells whether that puts any cells of a
+	// range elsewhere that held nothing then.
+	Beside(p xlsx.CellAt) Beside
+	Broad() Lead
+	Torn(sheet string, r grid.Range) bool
 	Stays(p xlsx.CellAt) (xlsx.CellAt, bool)
 	// Reported tells whether a cell stands right beside a row of a query's result
 	// that is another now.
@@ -55,11 +62,22 @@ type Lead interface {
 	Brought(p xlsx.CellAt) bool
 }
 
+// Beside is what a cell is that stands beside rows that were sorted or added,
+// where its column held something: 0 for one that does not.
+type Beside byte
+
+const (
+	BesideHeld  Beside = 1 << iota // it held something itself, and stayed
+	BesideEmpty                    // it held nothing
+)
+
 type leader struct {
 	Lead
 	was *grid.Workbook // the command was written for
 	now *grid.Workbook // and the one it is made on
 	by  *beside
+	// narrow is the lead by which its cells went, where the command goes by Broad.
+	narrow Lead
 	// took are the columns its words stood for then.
 	took []Took
 }
@@ -301,6 +319,13 @@ func leadStep(step HeldStep, l leader) ([]HeldStep, error) {
 		return nil, err
 	}
 	l.by.looks = slices.Contains([]string{"style", "cond", "validate", "fmt", "chart add", "chart set", "name", "table add"}, name)
+	broad, err := l.broadly(mine, texts)
+	if err != nil {
+		return nil, err
+	}
+	if broad {
+		l.narrow, l.Lead = l.Lead, l.Broad()
+	}
 	for _, f := range later {
 		k, _ := g.flag(f.name)
 		if k == isText {
@@ -1761,6 +1786,18 @@ var cellsNamed = regexp.MustCompile(`(?i)(^|[^\p{L}\p{N}_])\$?[a-z]{1,3}\$?[0-9]
 var letters = regexp.MustCompile(`^[A-Z]{1,3}$`)
 
 func (l leader) word(k wordKind, w, sheet string, words []string) (string, error) {
+	if k == isAddr || k == isTable { // what it is not about, but points to or reads
+		ref := strings.TrimPrefix(w, "#")
+		if k == isTable {
+			_, ref, _ = strings.Cut(w, "=")
+		}
+		if l.narrow != nil {
+			l.Lead = l.narrow
+		}
+		if on, r, known, err := l.parse(ref); err == nil && known && r != nil && l.Torn(on, *r) {
+			return "", fmt.Errorf("%s: %w", w, errTorn)
+		}
+	}
 	switch k {
 	case isHeld:
 		return "", fmt.Errorf("%s: where that is cannot be told", w)

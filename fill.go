@@ -34,6 +34,9 @@ type filler struct {
 	fills map[fillAt]map[int]bool
 	gone  map[fillAt][]int // rows of those the step takes out
 	flat  []step           // all the steps, those within others too
+	// The lead it is of; and for one on which rows went whole, that by which the
+	// cells went (beside.go).
+	lead, narrow *lead
 }
 
 type hullAt struct {
@@ -309,7 +312,14 @@ func (f *filler) cell(text string, p Place, of grid.Range) (string, error) {
 	}
 	var failed error
 	out := formula.LeadEnds(text, func(sheet string, from, till formula.End) (string, formula.Spot, formula.Spot, bool) {
-		a, b, err := c.ref(sheet, from, till)
+		a, b, stays := c.byPlace(sheet, from, till)
+		var err error
+		if !stays {
+			a, b, err = c.ref(sheet, from, till)
+		}
+		if err == nil && c.tears(sheet, from, till) {
+			err = errSorted
+		}
 		if err != nil && failed == nil {
 			failed = fmt.Errorf("%w (%s)", err, written(sheet, from, till))
 		}

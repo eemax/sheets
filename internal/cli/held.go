@@ -99,7 +99,7 @@ func (was *HeldRun) RunLed(st *xlsx.State, steps []HeldStep, lead func(i int, we
 		if err != nil {
 			return nil, err
 		}
-		return leadStep(steps[i], leader{lead(i, r.session.went, upto), wb, there, &beside{heads: map[lineOf]int{}}, was.tookIn(i)})
+		return leadStep(steps[i], leader{Lead: lead(i, r.session.went, upto), was: wb, now: there, by: &beside{heads: map[lineOf]int{}}, took: was.tookIn(i)})
 	})
 }
 

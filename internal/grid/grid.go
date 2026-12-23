@@ -371,6 +371,32 @@ func (s *Sheet) Beside(r Range) (first, last int) {
 	return first, last
 }
 
+// Held gives the cells beside r, in its rows, that hold something: runs down a
+// column, {column, first row, last row}, by columns and then by rows.
+func (s *Sheet) Held(r Range) (out [][3]int) {
+	var runs [][3]int
+	open := map[int]int{} // the run each column is in, by its number in runs
+	for row := r.R1; row <= min(r.R2, s.Rows()); row++ {
+		for c := 1; c <= s.RowLen(row); c++ {
+			if c == r.C1 {
+				c = r.C2
+				continue
+			}
+			if x := s.At(row, c); x == nil || x.IsEmpty() {
+				continue
+			}
+			if i, ok := open[c]; ok && runs[i][2] == row-1 {
+				runs[i][2] = row
+				continue
+			}
+			open[c] = len(runs)
+			runs = append(runs, [3]int{c, row, row})
+		}
+	}
+	slices.SortFunc(runs, func(a, b [3]int) int { return slices.Compare(a[:], b[:]) })
+	return runs
+}
+
 // Used returns the bounding box of all non-empty cells.
 func (s *Sheet) Used() Range {
 	used := Range{R1: 1, C1: 1}

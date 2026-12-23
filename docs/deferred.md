@@ -220,7 +220,9 @@ from here when there is time; the reasons still apply unless noted.
   reads one of them from elsewhere, and a cell beside them with an empty column between
   (a rate), are refused, as nothing says whether the place was meant or the row. A
   program that asks the person which it is could pass the answer on (`Again` takes
-  none today). A formula that reads a name for some of the rows is refused too, also
+  none today). So is a command about cells beside the rows of which some held something
+  when the rows were sorted and others not, and one that would come upon such a cell:
+  a look on a column with one old remark in it. A formula that reads a name for some of the rows is refused too, also
   where the name was given by a change that goes along.
 - **A stored history ends at the first change that comes out otherwise** after an update.
   Those after it could be kept as one step, from what the program saved.

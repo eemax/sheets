@@ -71,6 +71,47 @@ func everyBook(t testing.TB) *sheets.Workbook {
 	return c.After
 }
 
+// occupied is everyBook with something here and there beside the records, right
+// next to them and with a gap: what is put in those columns later is of the records
+// still, or it cannot be told.
+func occupied(t testing.TB, base *sheets.Workbook) *sheets.Workbook {
+	c, err := base.Run(sheets.Cmd("set", "S!F3", "kept", "S!F6", "kept", "S!G5", "kept", "S!H4", "kept", "S!H7", "kept",
+		"T!D3", "kept", "U!D4", "kept", "S!L2", "kept"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c.After
+}
+
+// onKept tells whether a command gives something to a cell that held something
+// before all, which is what it was, whatever row stands beside it now: but one
+// that says the row reads it, in all its cells.
+func onKept(w *sheets.Workbook, late everyForm, last string) bool {
+	if strings.Contains(strings.Join(late.words, " "), "«r»") {
+		return false
+	}
+	ls, _ := sheets.Parse(last)
+	for _, l := range ls {
+		for _, x := range l.Words[1:] {
+			if ref, reads := strings.CutPrefix(x, "="); reads && !strings.Contains(ref, "!") {
+				x = "S!" + ref
+			}
+			a, is := sheets.Over(strings.TrimPrefix(x, "="))
+			if !is || a.Row2-a.Row1 > 100 || a.Col2-a.Col1 > 100 {
+				continue
+			}
+			for _, p := range jeach(a) {
+				for _, by := range []int{-1, 0, 1} { // or is right beside such a one, as of a list of its own
+					if p.Col+by > 0 && w.Cell(sheets.Place{Sheet: p.Sheet, Row: p.Row, Col: p.Col + by}).String() == "kept" {
+						return true
+					}
+				}
+			}
+		}
+	}
+	return false
+}
+
 var everyFile = sync.OnceValue(func() []byte {
 	w, _ := sheets.New("other.xlsx")
 	c, err := w.Run(sheets.Cmd("set", "S!A1", "name"))
@@ -165,7 +206,9 @@ var everyForms = map[string][]everyForm{
 		form("set Z!D1 =SUM(Highs)"), order("set Z!D2 =OFFSET(«S»!A1,2,1)"), form("set Z!F1 =GROUPBY(«S»![note]«top»:[note]«end»,«S»![price]«top»:[price]«end»,SUM)"),
 		form("set Z!F1 =SUM(MAP(«S»![price]«top»:[price]«end»,LAMBDA(x,x*2)))"), cells("set «S»![free]«r» =LET(x,[price]«r»,x*2)"), order("set Z!F1 =HLOOKUP(\"price\",«S»!A«head»:[qty]«end»,3,FALSE)"),
 		form("set Z!F1 =INDEX(«S»![price]«top»:[price]«end»,MATCH(\"«A»\",«S»!A«top»:A«end»,0))"), order("set Z!F1 =INDEX(«S»![price]«top»:[price]«end»,MATCH(\"«A»\",«S»!A«top»:A«end»,0)+1)"),
-		cells("set «S»![gap]«a» 7"), cells("set «S»![far]«i»:[far]«j» 7")),
+		cells("set «S»![gap]«a» 7"), cells("set «S»![far]«i»:[far]«j» 7"),
+		cells("set «S»![gap]«r» =[price]«r»*[qty]«r»"), cells("set «S»![aside]«r» =[price]«r»*[qty]«r»"), cells("set «S»![free]«r» =[price]«r»+1"),
+		cells("set «S»![gap]«i»:[gap]«j» 5"), cells("set «S»![aside]«i»:[aside]«j» 5"), form("set «S»![free]«a» =[aside]«b»")),
 	"write": forms(everyForm{words: []string{"write", "«S»![note]«a»"}, input: "wrote\n"}, everyForm{words: []string{"write", "«S»![qty]«a»"}, input: "=[price]«a»*3\n"},
 		everyForm{words: []string{"write", "«S»", "--append"}, input: "name\tprice\tqty\ngnu\t15\t2\n"},
 		everyForm{words: []string{"write", "Deals", "--append"}, input: "deal\tcut\nxis\t5\n"}, everyForm{words: []string{"write", "T!A1:[high]«t.end»", "--append"}, input: "rates\tlow\nwar\t5\n"},
@@ -182,7 +225,7 @@ var everyForms = map[string][]everyForm{
 	"style": forms(cells("style «S»!A«a»:[qty]«a» fill=#12AB34"), cells("style «S»![price]«i»:[price]«j» bold"), cells("style «S»!«a»:«a» italic"),
 		cells("style «S»![price]«i»:[price]«j» format=0.00"), form("style «S»![price]«b» fill=#FF0000")),
 	"cond": forms(form("cond «S»![price]«a» >~3 fill=#12AB34"), cells("cond «S»![price]«r» =[qty]«r»>1 fill=#12AB34"), form("cond «S»![price]«top»:[price]«end» top~3 bold"),
-		form("cond «S»![rate]«a»:[note]«a» =[price]«b»>1 fill=#12AB34"), cells("cond «S»![rate]«i»:[rate]«j» >~3 bold"), form("cond «S»![price]«i»:[price]«j» top~1 bold"),
+		form("cond «S»![rate]«a»:[note]«a» =[price]«b»>1 fill=#12AB34"), cells("cond «S»![rate]«i»:[rate]«j» >~3 bold"), cells("cond «S»![aside]«r» =[price]«r»>20 fill=#12AB34"), form("cond «S»![price]«i»:[price]«j» top~1 bold"),
 		form("cond «S»![qty]«top»:[qty]«end» --clear")),
 	"validate": forms(cells("validate «S»![qty]«a» whole 1..9"), form("validate «S»![note]«a» list =«S»!$[price]$«top»:$[price]$«end»"), form("validate «S»![note]«a» list =«S»!$[price]$«i»:$[price]$«j»"),
 		cells("validate «S»![rate]«r» formula =[rate]«r»>[qty]«r»"), form("validate T![high]«t.top»:[high]«t.end» --clear")),
@@ -628,6 +671,10 @@ func everyTry(base *sheets.Workbook, r *rand.Rand, name string, early, late ever
 		c.fault = "it was made again, and goes by the order of rows, which is another"
 		return c
 	}
+	if onKept(before.Now(), late, line) {
+		c.no = "it is about a cell that held something of its own, or joined to one"
+		return c
+	}
 	if onMoved(c.first, line) {
 		c.no = "it is about cells that were moved there, which have no name of their own"
 		return c
@@ -635,6 +682,16 @@ func everyTry(base *sheets.Workbook, r *rand.Rand, name string, early, late ever
 	names := pick.some
 	cmds, ok := on.by(late, pick, names)
 	if !ok {
+		lo, hi := on.rows[names[0]], on.rows[names[0]]
+		for _, n := range names {
+			lo, hi = min(lo, on.rows[n]), max(hi, on.rows[n])
+		}
+		for n, row := range on.rows {
+			if from.rows[n] == 0 && lo < row && row < hi && !late.cells {
+				c.no = "a row came back among some that it takes as one, and is of them"
+				return c
+			}
+		}
 		c.fault = "it was made again, and what it was about is not there, or not together"
 		return c
 	}
@@ -699,6 +756,8 @@ func TestJudgeEvery(t *testing.T) {
 	}
 	base := z.After
 	base.Ready()
+	busy := occupied(t, base)
+	busy.Ready()
 	defer debug.SetGCPercent(debug.SetGCPercent(400)) // small books, many of them
 	known := map[string]cli.Known{}
 	for _, c := range cli.Commands() {
@@ -734,7 +793,14 @@ func TestJudgeEvery(t *testing.T) {
 					if late := lates[k%len(lates)]; late.bare {
 						early = toFront[r.Intn(len(toFront))]
 					}
-					results[i] = append(results[i], everyTry(base, r, name, early, lates[k%len(lates)], k%3 == 2))
+					on, middle := base, k%3 == 2
+					if k/len(lates)%2 == 1 && !lates[k%len(lates)].bare {
+						if on = busy; middle { // a line in or out, and a sort
+							lines := slices.Concat(everyForms["rows insert"], everyForms["rows delete"])
+							early = lines[r.Intn(len(lines))]
+						}
+					}
+					results[i] = append(results[i], everyTry(on, r, name, early, lates[k%len(lates)], middle))
 				}
 			})
 		}

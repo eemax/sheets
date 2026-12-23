@@ -48,7 +48,7 @@ func (a *app) put(ed book.Editor, res *writeResult, holds string) {
 		return
 	}
 	w := xlsx.Went{LineOp: xlsx.LineOp{Sheet: sh.Name, Src: res.at}, Put: true, Holds: holds, Into: res.cols}
-	w.First, w.Last = sh.Beside(res.at)
+	w.Beside(sh)
 	a.session.went = append(a.session.went, w)
 }
 

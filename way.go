@@ -115,10 +115,15 @@ type moveStep struct {
 // sortStep: the row at offset i of the area went to offset To[i]. What was
 // sorted is Of, where the area is wider: the cells beside, which were empty, are
 // of those rows too, and what is written there later belongs to them.
+//
+// Held are the cells beside them that did hold something, and stayed where they
+// were: runs down a column, {column, first row, last row}. A cell in those rows that
+// is in neither was empty, in a column that held something further up or down.
 type sortStep struct {
-	Area Area  `json:"area"`
-	To   []int `json:"to"`
-	Of   *Area `json:"of,omitempty"`
+	Area Area     `json:"area"`
+	To   []int    `json:"to"`
+	Of   *Area    `json:"of,omitempty"`
+	Held [][3]int `json:"held,omitempty"`
 }
 
 // sheetStep: a sheet called Was is Now; "" for one that was not there before,
@@ -133,10 +138,11 @@ type sheetStep struct {
 // below a table, the result of a query. Holds stands for what they are, where the
 // command may bring others another time.
 type putStep struct {
-	Area  Area   `json:"area"`
-	Of    Area   `json:"of"`
-	Holds string `json:"holds,omitempty"`
-	Out   bool   `json:"out,omitempty"` // they are taken away
+	Area  Area     `json:"area"`
+	Of    Area     `json:"of"`
+	Holds string   `json:"holds,omitempty"`
+	Out   bool     `json:"out,omitempty"`  // they are taken away
+	Held  [][3]int `json:"held,omitempty"` // as of a sort, where rows were added
 }
 
 // wider is an area of rows that were sorted or put, with the cells beside it that
@@ -164,7 +170,7 @@ func wayOf(went []xlsx.Went) Way {
 			of := areaOf(g.Sheet, g.Src)
 			put := &putStep{Area: of, Of: of, Holds: g.Holds}
 			if g.Holds == "" { // rows added: what stands beside them later is theirs
-				put.Area = wider(of, g)
+				put.Area, put.Held = wider(of, g), g.Held
 			}
 			w.steps = append(w.steps, step{Put: put})
 		case g.Gone:
@@ -189,7 +195,7 @@ func wayOf(went []xlsx.Went) Way {
 }
 
 func sorted(of Area, g xlsx.Went) step {
-	s := &sortStep{Area: wider(of, g), To: g.Rows}
+	s := &sortStep{Area: wider(of, g), To: g.Rows, Held: g.Held}
 	if s.Area != of {
 		s.Of = &of
 	}
@@ -481,11 +487,16 @@ func (s step) sheets() []string {
 	return nil
 }
 
-// sameSteps tells whether steps lead alike. What a sort was asked for is only said.
+// sameSteps tells whether steps lead alike. What a sort was asked for is only said,
+// and so is what stood beside.
 func sameSteps(a, b []step) bool {
 	return slices.EqualFunc(a, b, func(x, y step) bool {
 		if x.Sorted != nil && y.Sorted != nil {
 			return x.Sorted.Area == y.Sorted.Area && slices.Equal(x.Sorted.To, y.Sorted.To)
+		}
+		if x.Put != nil && y.Put != nil {
+			a, b := x.Put, y.Put
+			return a.Area == b.Area && a.Of == b.Of && a.Holds == b.Holds && a.Out == b.Out
 		}
 		return reflect.DeepEqual(x, y)
 	})
@@ -570,6 +581,12 @@ func (s step) pushed(l *lineStep) (step, bool) {
 		if x.Of != nil {
 			if as := l.areas(*x.Of); len(as) == 1 {
 				x.Of = &as[0]
+			}
+		}
+		x.Held = nil
+		for _, h := range s.Sorted.Held {
+			for _, b := range l.areas(Area{a.Sheet, h[1], h[0], h[2], h[0]}) {
+				x.Held = append(x.Held, [3]int{b.Col1, b.Row1, b.Row2})
 			}
 		}
 		if l.Cols && a.Col1 == 1 && a.Col2 == MaxCols {
@@ -786,7 +803,7 @@ func (s step) back() step {
 		for i, n := range s.Sorted.To {
 			to[n] = i
 		}
-		return step{Sorted: &sortStep{s.Sorted.Area, to, s.Sorted.Of}}
+		return step{Sorted: &sortStep{s.Sorted.Area, to, s.Sorted.Of, s.Sorted.Held}}
 	case s.Sheet != nil:
 		return step{Sheet: &sheetStep{Was: s.Sheet.Now, Now: s.Sheet.Was}}
 	}
@@ -1068,6 +1085,9 @@ func known(steps []step) error {
 				}
 				seen[to] = true
 			}
+		}
+		if !slices.IsSortedFunc(s.held(), func(a, b [3]int) int { return slices.Compare(a[:], b[:]) }) {
+			return fmt.Errorf("step %d of the way does not say in order what stood beside", i+1)
 		}
 	}
 	return nil

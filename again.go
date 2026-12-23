@@ -77,7 +77,7 @@ func (c *Change) Again(on *Workbook, way Way) (*Change, error) {
 			l = l.Along(part(c.run.Went, c.run.Upto, k), part(went, upto, k))
 		}
 		ways[i] = l
-		return &lead{Way: l, fills: newFiller(l)}
+		return newLead(l)
 	})
 	if err == nil {
 		if at, err := c.same(r, ways); err != nil {
@@ -209,6 +209,17 @@ type lead struct {
 	Way
 	fills *filler
 	legs  []leg // to look for sorts in, once asked for
+	// narrow: something stood beside rows that were sorted or added (beside.go). wide
+	// is the lead on which those went whole, and torn what is known of ranges.
+	narrow bool
+	wide   *lead
+	torn   map[area]bool
+}
+
+func newLead(w Way) *lead {
+	l := &lead{Way: w, fills: newFiller(w), narrow: narrow(w.steps)}
+	l.fills.lead = l
+	return l
 }
 
 func (l *lead) Place(p xlsx.CellAt) (xlsx.CellAt, bool) {
