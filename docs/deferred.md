@@ -20,14 +20,13 @@ from here when there is time; the reasons still apply unless noted.
     existing ones (we renumber them on save);
   - a value written into a merge's hidden cell lands on its first cell (we
     refuse it before excelize sees it).
-- **Prebuilt binaries.** Deferred by the user (2026-10-24): releases for
+- **Prebuilt binaries.** Deferred by the owner (2026-10-24): releases for
   macOS, Linux and Windows (amd64 and arm64), a Homebrew tap, and `npx` or
   `uvx` shims. A static Linux build already works (about 21 MB, no cgo).
   Until then installing needs a Go toolchain.
   - **The cost, from the 2026-11-18 review:** "reach for it first" is not
     possible while installing needs Go. A `uvx` or pip wheel would put
     sheets beside Python, where the position wants it.
-  - **Still deferred through wave 2.**
 - **Session mode.** Deferred (2026-11-18, the review of sheets):
   `sheets serve`, a long-lived process holding a workbook over stdio. The parse
   cache already gives reads in about 0.05 s, and a daemon adds state and
@@ -40,7 +39,7 @@ from here when there is time; the reasons still apply unless noted.
   goes through git.
 - **WebAssembly.** Cut (2026-11-18, the review): the engine compiled for a
   browser that computes. Nothing in the reference workflows needs it.
-- **Better-looking charts.** Parked by the user (2026-10-23). The plan when
+- **Better-looking charts.** Parked by the owner (2026-10-23). The plan when
   it comes up: write the chart XML ourselves rather than use excelize's
   chart API, so the house dataviz style (thin marks, recessive axes, direct
   labels) is fully ours.
@@ -98,6 +97,10 @@ from here when there is time; the reasons still apply unless noted.
   is there, and CSV now uses it; .ods needs a reader and a writer.
 - **Custom house styles.** The presets (`default`, `finance`) are built in.
   They are shaped so a config file (TOML) could override them per project.
+
+- **Making pivot tables.** One that is there is kept and follows edits; sheets makes none.
+  A summary by formulas (SUMIFS, and GROUPBY once it is computed) covers what was asked for
+  so far.
 
 ## Smaller gaps
 
@@ -224,17 +227,6 @@ from here when there is time; the reasons still apply unless noted.
   memory. A reader that keeps only the edited sheet's formulas and the
   cells formulas read would bring memory down.
 
-## Evaluation
-
-- `evals/run.py` drives `claude -p` in four arms (sheets, plain Python,
-  Python with Anthropic's xlsx skill, and an Excel MCP server), isolated
-  from the user's settings. The 2026-10-24 assessment ran 200 sessions;
-  `evals/triggers.py` checked that the skill is chosen (20 of 20 requests,
-  also beside the xlsx skill).
-- The 18 tasks are too easy to separate the arms (plain Python passed all
-  of them). SpreadsheetBench Verified (400 tasks, graded by recomputing
-  the outputs in LibreOffice) is the harder test.
-
 ## Left of what an edit leaves to finish
 
 - **A name and a range one formula pairs** (`=SUMPRODUCT(Units,B2:B9)`), both
@@ -248,9 +240,3 @@ from here when there is time; the reasons still apply unless noted.
   along, but not a bubble chart's sizes or custom error bars.
 - **A chart grouped with other drawings** has no command: sheets does not take
   groups apart.
-
-## Waiting on the user
-
-- Opening the `excel-check/` workbooks in real Excel (built by
-  `scripts/excel-check.sh`, checklist in `excel-check/CHECKLIST.md`). The
-  test suite cannot catch a file Excel would repair.
