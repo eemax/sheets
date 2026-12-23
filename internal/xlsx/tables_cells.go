@@ -298,7 +298,7 @@ func (e *Editor) splitRules(sheet string, split func(string) string) error {
 		return err
 	}
 	for _, rec := range e.Records() {
-		if rec.Kind != "style" || !strings.EqualFold(rec.Sheet, sheet) {
+		if rec.Kind == "view" || !strings.EqualFold(rec.Sheet, sheet) {
 			continue
 		}
 		var areas []grid.Range

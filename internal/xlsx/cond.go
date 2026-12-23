@@ -570,15 +570,14 @@ func sqrefRanges(sqref string) []grid.Range {
 }
 
 // recordedCond tells whether the conditional format on sqref is one sheets
-// cond recorded, which fmt keeps. A rule parted from a table's rows can be over
-// several ranges: its record says the box around them.
+// cond recorded, which fmt keeps.
 func recordedCond(recs []Record, sheet, sqref string) bool {
 	rs := sqrefRanges(sqref)
 	if len(rs) == 0 {
 		return false
 	}
 	for _, rec := range recs {
-		if rec.Kind == "cond" && strings.EqualFold(rec.Sheet, sheet) && rec.Range() == box(rs) {
+		if rec.Kind == "cond" && strings.EqualFold(rec.Sheet, sheet) && sameCells(rec.Areas, rs) {
 			return true
 		}
 	}

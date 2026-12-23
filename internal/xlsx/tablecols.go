@@ -373,7 +373,7 @@ func (e *Editor) checkShift(t tableNow, from, to int, insert bool) (string, erro
 	}
 	for _, rec := range e.Records() {
 		if rec.Kind == "cond" && strings.EqualFold(rec.Sheet, t.sheet) && err == nil {
-			if r, ok := crosses(rec.Range().String()); ok {
+			if r, ok := crosses(sqrefOfRanges(rec.Areas)); ok {
 				err = refuse("a conditional format over %s, which sheets keeps through fmt, covers cells above or below the table too (remove it with sheets cond --clear, and add it again after)", r)
 			}
 		}

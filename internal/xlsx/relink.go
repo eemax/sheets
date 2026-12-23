@@ -221,7 +221,7 @@ func (e *Editor) regrow(refs func(f, home string) string) error {
 		if rec.Kind != "cond" {
 			continue
 		}
-		args := condFormulas(rec.Args, over(rec.Range().String(), rec.Sheet))
+		args := condFormulas(rec.Args, over(sqrefOfRanges(rec.Areas), rec.Sheet))
 		if words.Join(args) == words.Join(rec.Args) {
 			continue
 		}

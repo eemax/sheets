@@ -109,6 +109,9 @@ from here when there is time; the reasons still apply unless noted.
 
 ## Smaller gaps
 
+- **A rule `sheets cond` made over one range, and a copy that takes some of its cells and
+  lands on others of it:** cells pasted over by ones outside the rule keep it
+  (`cond B4:F8 bars`, then `copy F5:G7 C2`: D4 keeps its bar). Excel takes them out.
 - `to finish:` lists twelve things (`--json` all). It reads messages in English only when
   `sheet redate` moves the month they name. Next to merged cells it speaks only of the
   stretch without them. A formula counts as stopping short where its range begins with the

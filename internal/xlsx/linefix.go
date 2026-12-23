@@ -111,6 +111,23 @@ func (le lineEdit) moveRule(el []byte) []byte {
 	return le.moved(el)
 }
 
+// moveCond moves the record of a conditional format as moveRule moves the rule;
+// false when its cells all went.
+func (le lineEdit) moveCond(rec Record) (Record, bool) {
+	moved := func(le lineEdit) (Record, bool) {
+		sq, fix, ok := le.rule(sqrefOfRanges(rec.Areas))
+		out := rec
+		out.Areas, out.Args = sqrefRanges(sq), condFormulas(rec.Args, fix)
+		return out, ok
+	}
+	out, ok := moved(le)
+	lost := func(r Record) int { return strings.Count(strings.Join(r.Args, " "), "#REF!") }
+	if le.lift != nil && lost(out) > lost(rec) {
+		return moved(*le.plain)
+	}
+	return out, ok
+}
+
 func (le lineEdit) moved(el []byte) []byte {
 	if isValidation.Match(el) {
 		le.grow = nil

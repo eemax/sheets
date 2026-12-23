@@ -286,8 +286,8 @@ func (e *Editor) takeAcross(b band, n int) (func() error, error) {
 	var after []func() error
 	if sec := e.patches.conds[b.sheet]; sec != nil {
 		var blocks, first, later, ext, extLater [][]byte
-		taken := map[grid.Range][]grid.Range{} // the ranges of those that part, by the box around them
-		gone := map[string]bool{}              // Excel 2010's parts of them, by id
+		var taken [][]grid.Range  // the ranges of those that part
+		gone := map[string]bool{} // Excel 2010's parts of them, by id
 		type own struct {
 			id  string
 			rs  []grid.Range
@@ -309,7 +309,7 @@ func (e *Editor) takeAcross(b band, n int) (func() error, error) {
 				blocks = append(blocks, el)
 				continue
 			}
-			taken[box(rs)] = rs
+			taken = append(taken, rs)
 			for i, p := range parts {
 				one := withSqref(slices.Clone(el), func(string) string { return sqrefOfRanges(p.rs) })
 				if len(p.fs) > 0 {
@@ -352,11 +352,11 @@ func (e *Editor) takeAcross(b band, n int) (func() error, error) {
 			}
 		}
 		for _, rec := range e.condRecords(b.sheet) {
-			rs, ok := taken[rec.Range()]
-			if !ok {
+			i := slices.IndexFunc(taken, func(rs []grid.Range) bool { return sameCells(rs, rec.Areas) })
+			if i < 0 {
 				continue
 			}
-			parts, ok := b.partRule(rs, recFormulas(rec), n)
+			parts, ok := b.partRule(taken[i], recFormulas(rec), n)
 			if !ok {
 				return nil, unsaid
 			}
@@ -364,7 +364,7 @@ func (e *Editor) takeAcross(b band, n int) (func() error, error) {
 				return nil, err
 			}
 			for _, p := range parts {
-				now := Record{Kind: "cond", Sheet: rec.Sheet, Areas: []grid.Range{box(p.rs)}, Args: condFormulas(rec.Args, inTurn(p.fs))}
+				now := Record{Kind: "cond", Sheet: rec.Sheet, Areas: p.rs, Args: condFormulas(rec.Args, inTurn(p.fs))}
 				after = append(after, func() error { _, err := addRecord(e.f, now); return err })
 			}
 		}
@@ -438,7 +438,7 @@ func (e *Editor) takeAcross(b band, n int) (func() error, error) {
 	}, nil
 }
 
-// box is the range around ranges: sheets' record of a rule over several says it.
+// box is the range around ranges.
 func box(rs []grid.Range) grid.Range {
 	all := rs[0]
 	for _, r := range rs[1:] {

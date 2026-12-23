@@ -413,7 +413,7 @@ func (e *Editor) RenameName(name, sheet, to string) (NameChange, error) {
 	}
 	ds[n.at].Name = to
 	e.nameOps = append(e.nameOps, NameOp{sheet, name, to})
-	if err := e.rewriteCondRecords(rewrite); err != nil {
+	if err := e.rewriteCondRecords(func(f string, rec Record) string { return rewrite(f, rec.Sheet) }); err != nil {
 		return NameChange{}, err
 	}
 	for i, t := range e.patches.tables {
