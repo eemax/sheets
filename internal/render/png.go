@@ -245,6 +245,13 @@ type painter struct {
 	img    *image.RGBA
 	scale  float64
 	ox, oy int
+	heard  *[]heard // what is written, for tests
+}
+
+// heard is a line of text, and where its middle stands.
+type heard struct {
+	text string
+	x, y float64
 }
 
 func (p *painter) px(v int) int { return int(math.Round(float64(v) * p.scale)) }

@@ -438,7 +438,7 @@ func (b *chartBook) wordsOf(rPr *node, or words) words {
 		return or
 	}
 	if v, err := strconv.ParseFloat(rPr.attr["sz"], 64); err == nil && v > 0 {
-		or.size = v / 100
+		or.size = math.Min(v/100, 409) // Excel's largest
 	}
 	is := func(name string, to *bool) {
 		if v, ok := rPr.attr[name]; ok {

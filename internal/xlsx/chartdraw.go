@@ -468,25 +468,47 @@ func (d *draw) cover(values []float64, shape, points, labels string) string {
 }
 
 // key makes room for a legend, on a line of its own under the title.
-func (d *draw) key() { d.spec.Legend, d.keyTop = true, d.top-10; d.top += 18 }
+func (d *draw) key() {
+	d.spec.Legend, d.keyTop = true, d.top-10
+	d.top += 18 * float64(d.keyRows())
+}
+
+// keyWide is how wide the legend is on one line.
+func (d *draw) keyWide() (all, most float64) {
+	for _, s := range d.spec.Series {
+		w := textWidth(s.Text, sizeText, false, d.spec.Face) + 32
+		if d.spec.Rate > 0 || d.spec.Type == "line" {
+			w += 24 // a line's key is longer
+		}
+		all, most = all+w, max(most, w)
+	}
+	return all, most
+}
+
+// keyRows is how many lines it takes: Excel leaves out what it has no room for.
+func (d *draw) keyRows() int {
+	all, most := d.keyWide()
+	n := len(d.spec.Series)
+	switch {
+	case all <= d.w*0.95:
+		return 1
+	case most > d.w*0.45:
+		return n
+	}
+	return min(int(math.Ceil(all/(d.w*0.8))), n)
+}
 
 func (d *draw) legend() string {
 	if !d.spec.Legend {
 		return ""
 	}
-	wide := 0.0
-	for _, s := range d.spec.Series {
-		wide += textWidth(s.Text, sizeText, false, d.spec.Face) + 32
-		if d.spec.Rate > 0 {
-			wide += 24 // a line's key is longer
-		}
-	}
+	wide, _ := d.keyWide()
 	var b strings.Builder
 	b.WriteString(`<c:legend><c:legendPos val="t"/>`)
 	for _, i := range d.hidden {
 		b.WriteString(`<c:legendEntry><c:idx val="` + strconv.Itoa(i) + `"/><c:delete val="1"/></c:legendEntry>`)
 	}
-	b.WriteString(`<c:layout><c:manualLayout><c:xMode val="edge"/><c:yMode val="edge"/><c:x val="` + frac(6/d.w) + `"/><c:y val="` + frac((d.keyTop)/d.h) + `"/><c:w val="` + frac(min(wide/d.w, 0.95)) + `"/><c:h val="` + frac(20/d.h) + `"/></c:manualLayout></c:layout><c:overlay val="1"/>` + d.text(sizeText, false, inkSoft, "") + `</c:legend>`)
+	b.WriteString(`<c:layout><c:manualLayout><c:xMode val="edge"/><c:yMode val="edge"/><c:x val="` + frac(6/d.w) + `"/><c:y val="` + frac((d.keyTop)/d.h) + `"/><c:w val="` + frac(min(wide/d.w, 0.95)) + `"/><c:h val="` + frac((2+18*float64(d.keyRows()))/d.h) + `"/></c:manualLayout></c:layout><c:overlay val="1"/>` + d.text(sizeText, false, inkSoft, "") + `</c:legend>`)
 	return b.String()
 }
 

@@ -327,7 +327,24 @@ func (c *canvas) foldRuns(l []run, most float64) (out [][]run) {
 	if len(l) == 0 {
 		return nil
 	}
-	return [][]run{l}
+	// Words in several looks, one after another.
+	var line []run
+	wide := 0.0
+	for _, r := range l {
+		for i, word := range strings.SplitAfter(r.text, " ") {
+			w := c.p.wide(strings.TrimRight(word, " "), r.look)
+			if len(line) > 0 && wide+w > most && (i > 0 || strings.HasSuffix(line[len(line)-1].text, " ")) {
+				out, line, wide = append(out, line), nil, 0
+			}
+			if n := len(line); n > 0 && line[n-1].look == r.look {
+				line[n-1].text += word
+			} else {
+				line = append(line, run{word, r.look})
+			}
+			wide += c.p.wide(word, r.look)
+		}
+	}
+	return append(out, line)
 }
 
 // --- the legend
@@ -385,7 +402,7 @@ func (d *drawing) keys() (out []key) {
 
 // byPoint tells whether each point has a colour of its own.
 func (g *plotGroup) byPoint(d *drawing) bool {
-	return g.vary && g.kind == "bar" && len(d.shown()) == 1 && !g.series[0].shape.fill.set
+	return g.vary && g.kind == "bar" && len(d.shown()) == 1 && len(g.series) > 0 && !g.series[0].shape.fill.set
 }
 
 func (s *plotSeries) pointShape(i int, vary bool, accent func(int) color.NRGBA) shape {

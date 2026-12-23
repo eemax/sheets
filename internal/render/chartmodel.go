@@ -183,9 +183,13 @@ func (b *chartBook) read(sh *sheet, part string) (*drawing, error) {
 	d.frame = b.shapeOf(root.kid("spPr"), shape{fill: paint{c: paper}, line: outline{paint: paint{c: tintedInk}, w: 1}})
 	d.plot = b.shapeOf(area.kid("spPr"), shape{fill: paint{none: true}, line: outline{paint: paint{none: true}, w: 1}})
 	d.inner = layoutOf(area)
-	d.blanks = chart.val("dispBlanksAs")
-	if d.blanks == "" {
-		d.blanks = "zero"
+	// Left out (XlsxWriter does), it is a gap in Excel, whatever the format's
+	// own default says (testdata/blanks).
+	d.blanks = "gap"
+	if k := chart.kid("dispBlanksAs"); k != nil {
+		if d.blanks = k.attr["val"]; d.blanks == "" {
+			d.blanks = "zero"
+		}
 	}
 	for _, a := range area.all() {
 		if strings.HasSuffix(a.name, "Ax") {
@@ -196,6 +200,12 @@ func (b *chartBook) read(sh *sheet, part string) (*drawing, error) {
 		if strings.HasSuffix(g.name, "Chart") {
 			d.groups = append(d.groups, r.group(g))
 		}
+	}
+	if len(root.deep("gradFill")) > 0 {
+		r.miss("its gradients (each drawn in one colour)")
+	}
+	if root.kid("userShapes") != nil {
+		r.miss("the shapes laid on it")
 	}
 	if area.kid("dTable") != nil {
 		r.miss("the table of its data under it")
@@ -412,7 +422,7 @@ func (r *chartReader) group(n *node) *plotGroup {
 		if v := n.numOr(100, "bubbleScale"); v != 100 {
 			r.miss("the scale of its bubbles")
 		}
-	case "line":
+	case "line", "area":
 		for _, name := range []string{"dropLines", "hiLowLines"} { // LibreOffice writes some that are not to be seen
 			if l := n.kid(name); l != nil && !r.b.paint(l.kid("spPr", "ln")).none {
 				r.miss("its drop lines or high-low lines")
@@ -541,7 +551,7 @@ func (r *chartReader) series(n *node, g *plotGroup, groupLabels *node) *plotSeri
 	m := n.kid("marker")
 	s.marker = marker{symbol: "none", size: 7}
 	if m == nil && (g.kind == "scatter" || g.kind == "line" && g.markers) || m != nil && (m.val("symbol") == "" || m.val("symbol") == "auto") {
-		s.marker.symbol = autoMarkers[s.idx%len(autoMarkers)]
+		s.marker.symbol = autoMarkers[max(s.idx, 0)%len(autoMarkers)]
 	}
 	if m != nil {
 		if v := m.val("symbol"); v != "" && v != "auto" {
@@ -562,6 +572,20 @@ func (r *chartReader) series(n *node, g *plotGroup, groupLabels *node) *plotSeri
 		s.marker.shape.line.none = true
 	}
 
+	if line {
+		for _, p := range n.named("dPt") {
+			i := int(p.numOr(-1, "idx"))
+			if o, ok := s.points[i]; ok && !o.line.none && !s.shape.line.none && (o.line.c != s.shape.line.c || o.line.w != s.shape.line.w || o.line.dash != s.shape.line.dash) {
+				r.miss("the look of single stretches of " + quoteName(s.name) + " (drawn as the rest of its line)")
+			}
+			if m := p.kid("marker"); m != nil {
+				own := r.b.shapeOf(m.kid("spPr"), s.marker.shape)
+				if v := m.val("symbol"); (s.marker.symbol != "none" || v != "none") && (own != s.marker.shape && m.kid("spPr") != nil || v != "" && v != "auto" && v != s.marker.symbol || m.numOr(s.marker.size, "size") != s.marker.size) {
+					r.miss("the look of single markers of " + quoteName(s.name) + " (drawn as the others)")
+				}
+			}
+		}
+	}
 	for _, k := range []*node{groupLabels, n.kid("dLbls")} {
 		if k == nil {
 			continue
@@ -619,6 +643,11 @@ func (r *chartReader) tag(n *node, all *tag, g *plotGroup) *tag {
 	}
 	t.value, t.series = n.flag(r.strict, "showVal"), n.flag(r.strict, "showSerName")
 	t.category, t.part = n.flag(r.strict, "showCatName"), n.flag(r.strict, "showPercent")
+	for _, x := range n.kid("extLst").deep("showDataLabelsRange") {
+		if x.attr["val"] == "1" || x.attr["val"] == "true" {
+			r.miss("the words its labels take from cells")
+		}
+	}
 	body := n.kid("txPr", "bodyPr")
 	if body == nil {
 		body = n.kid("tx", "rich", "bodyPr")
@@ -634,6 +663,13 @@ func (r *chartReader) tag(n *node, all *tag, g *plotGroup) *tag {
 	if tx := n.kid("tx"); tx != nil {
 		if rich := tx.kid("rich"); rich != nil {
 			for _, p := range rich.named("p") {
+				for _, f := range p.named("fld") {
+					// Excel puts a value in place of these as it draws.
+					if t := f.kid("t"); t != nil && strings.HasPrefix(t.text, "[") && strings.HasSuffix(t.text, "]") {
+						t.text = ""
+						r.miss("the words its labels take from cells")
+					}
+				}
 				s := ""
 				for i, rn := range r.runs(p, t.look) {
 					if s += rn.text; i == 0 {

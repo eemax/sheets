@@ -1,0 +1,416 @@
+area	94	19	Orderingången växer
+area	57	349	Jan 26
+area	200	349	Apr 26
+area	343	349	Jul 26
+area	486	349	Oct 26
+area	41	332	0
+area	35	276	500
+area	30	220	1,000
+area	30	163	1,500
+area	30	107	2,000
+area	30	51	2,500
+area	610	108	1,990
+barplan	80	19	Utfall mot budget
+barplan	53	51	Budget
+barplan	117	51	Utfall
+barplan	54	92	Nordfjäll
+barplan	55	138	Havsvik
+barplan	45	184	Granit & Co
+barplan	58	230	Lumen
+barplan	62	277	Aster
+barplan	63	323	Kvist
+barplan	575	92	6,100
+barplan	423	138	4,100
+barplan	415	184	4,000
+barplan	285	230	2,300
+barplan	331	277	2,900
+barplan	220	323	1,450
+bigstack	57	19	Fiber per år
+bigstack	57	349	2021
+bigstack	180	349	2022
+bigstack	304	349	2023
+bigstack	428	349	2024
+bigstack	552	349	2025
+bigstack	41	332	0
+bigstack	35	238	500
+bigstack	30	145	1,000
+bigstack	30	51	1,500
+bigstack	581	290	Bomull
+bigstack	568	235	Ull
+bigstack	588	193	Polyester
+bigstack	592	121	Återvunnet
+compare	192	19	E-handeln gick om butikerna i fjärde kvartalet
+compare	57	39	Försäljning, Mkr
+compare	48	69	Butik
+compare	117	69	E-handel
+compare	92	349	Q1
+compare	244	349	Q2
+compare	396	349	Q3
+compare	548	349	Q4
+compare	65	161	4.1
+compare	217	142	4.6
+compare	369	153	4.3
+compare	521	119	5.2
+compare	119	234	2.2
+compare	271	207	2.9
+compare	423	172	3.8
+compare	575	103	5.6
+course	72	19	Lagret krymper
+course	68	39	Lagervärde, tusen €
+course	80	349	v30
+course	126	349	v31
+course	172	349	v32
+course	218	349	v33
+course	264	349	v34
+course	310	349	v35
+course	356	349	v36
+course	402	349	v37
+course	448	349	v38
+course	495	349	v39
+course	541	349	v40
+course	587	349	v41
+course	41	332	0
+course	35	266	250
+course	35	200	500
+course	35	135	750
+course	30	69	1,000
+course	610	169	618
+gaps	80	19	Order och returer
+gaps	78	349	Jan 26
+gaps	204	349	Apr 26
+gaps	331	349	Jul 26
+gaps	458	349	Oct 26
+gaps	41	332	0
+gaps	35	262	500
+gaps	30	191	1,000
+gaps	30	121	1,500
+gaps	30	51	2,000
+gaps	463	104	Order  1,620
+gaps	457	300	Retur  230
+hbars	57	19	Fiber per år
+hbars	23	39	Ton
+hbars	53	69	Bomull
+hbars	109	69	Ull
+hbars	173	69	Polyester
+hbars	257	69	Återvunnet
+hbars	28	111	2021
+hbars	28	160	2022
+hbars	28	209	2023
+hbars	28	258	2024
+hbars	28	307	2025
+hbars	53	349	0
+hbars	241	349	500
+hbars	428	349	1,000
+hbars	616	349	1,500
+lines	92	19	Omsättning per land
+lines	47	39	Belopp i Mkr
+lines	64	349	Jan 26
+lines	191	349	Apr 26
+lines	318	349	Jul 26
+lines	445	349	Oct 26
+lines	28	332	0
+lines	23	244	0.5
+lines	23	157	1.0
+lines	23	69	1.5
+lines	579	120	Sverige  1.21
+lines	574	201	Norge  0.75
+lines	582	231	Danmark  0.57
+lines	578	257	Finland  0.43
+loss	100	19	Vinsten försvann i maj
+loss	115	39	Omsättning, tkr · Rörelsemarginal, %
+loss	72	349	Jan 26
+loss	137	349	Feb 26
+loss	202	349	Mar 26
+loss	267	349	Apr 26
+loss	332	349	May 26
+loss	397	349	Jun 26
+loss	462	349	Jul 26
+loss	527	349	Aug 26
+loss	592	349	Sep 26
+loss	19	121	0%
+loss	72	166	620
+loss	397	223	390
+loss	592	168	610
+loss	72	75	8.1%
+loss	397	161	-6.2%
+loss	592	77	7.7%
+many	117	19	Umsatz nach Warengruppe
+many	60	39	Beträge in Mio. €
+many	131	81	Arbeitsschutzbekleidung Hochsichtbar
+many	133	106	Wetterschutzjacken und Regenhosen
+many	164	130	Schnittschutzhandschuhe
+many	173	155	Funktionsunterwäsche
+many	174	179	Sicherheitsschuhe S3
+many	199	204	Warnwesten
+many	163	229	Kochjacken und Schürzen
+many	204	253	Laborkittel
+many	197	278	Fleecejacken
+many	205	302	Poloshirts
+many	169	327	Sweatshirts mit Kapuze
+many	193	351	T-Shirts Basic
+many	191	376	Softshelljacken
+many	153	401	Arbeitshosen mit Knietaschen
+many	205	425	Latzhosen
+many	210	450	Overalls
+many	197	474	Winterparkas
+many	181	499	Mützen und Schals
+many	202	523	Kniepolster
+many	170	548	Gürtel und Hosenträger
+many	212	573	Socken
+many	193	597	Thermowesten
+many	192	622	Regenponchos
+many	198	646	Gehörschutz
+many	197	671	Schutzbrillen
+many	215	695	Helme
+many	203	720	Rucksäcke
+many	196	745	Reisetaschen
+many	201	769	Handtücher
+many	200	794	Bademäntel
+many	606	81	4.20
+many	571	106	3.78
+many	540	130	3.40
+many	513	155	3.06
+many	488	179	2.76
+many	465	204	2.48
+many	445	229	2.23
+many	427	253	2.01
+many	410	278	1.81
+many	395	302	1.63
+many	382	327	1.46
+many	370	351	1.32
+many	359	376	1.19
+many	350	401	1.07
+many	341	425	0.96
+many	333	450	0.87
+many	326	474	0.78
+many	320	499	0.70
+many	314	523	0.63
+many	309	548	0.57
+many	304	573	0.51
+many	300	597	0.46
+many	296	622	0.41
+many	293	646	0.37
+many	290	671	0.34
+many	287	695	0.30
+many	285	720	0.27
+many	282	745	0.24
+many	280	769	0.22
+many	279	794	0.20
+negative	128	19	Skor och handskar gick bakåt
+negative	74	39	Resultat mot förra året
+negative	59	350	Jackor
+negative	146	350	Byxor
+negative	233	350	Skor
+negative	320	350	Väskor
+negative	407	350	Mössor
+negative	494	350	Handskar
+negative	581	350	Tröjor
+negative	59	106	420
+negative	146	162	180
+negative	233	290	-260
+negative	320	182	90
+negative	407	195	35
+negative	494	247	-75
+negative	581	131	310
+one	88	19	Umsatz nach Marke
+one	320	349	Nordfjäll
+one	320	87	5,200
+plan	201	19	Nordfjäll bar året, Havsvik kom inte upp i budget
+plan	54	39	Omsättning, tkr
+plan	53	69	Budget
+plan	117	69	Utfall
+plan	67	349	Nordfjäll
+plan	168	349	Havsvik
+plan	269	349	Granit & Co
+plan	371	349	Lumen
+plan	472	349	Aster
+plan	573	349	Kvist
+plan	67	143	6,100
+plan	168	200	4,100
+plan	269	203	4,000
+plan	371	252	2,300
+plan	472	235	2,900
+plan	573	277	1,450
+ranking	82	19	Tyskland är störst
+ranking	70	39	Omsättning, miljoner
+ranking	72	83	Tyskland
+ranking	75	110	Sverige
+ranking	56	138	Nederländerna
+ranking	79	166	Norge
+ranking	71	194	Frankrike
+ranking	71	221	Danmark
+ranking	75	249	Belgien
+ranking	76	277	Finland
+ranking	73	304	Schweiz
+ranking	71	332	Österrike
+ranking	599	83	18.4
+ranking	491	110	14.2
+ranking	370	138	9.6
+ranking	331	166	8.1
+ranking	300	194	6.9
+ranking	256	221	5.2
+ranking	220	249	3.8
+ranking	202	277	3.1
+ranking	184	304	2.4
+ranking	171	332	1.9
+rate	160	19	Marginalen är tillbaka efter sommaren
+rate	97	39	Omsättning, Mkr · Marginal, %
+rate	41	349	Jan 26
+rate	92	349	Feb 26
+rate	143	349	Mar 26
+rate	193	349	Apr 26
+rate	244	349	May 26
+rate	295	349	Jun 26
+rate	345	349	Jul 26
+rate	396	349	Aug 26
+rate	447	349	Sep 26
+rate	497	349	Oct 26
+rate	548	349	Nov 26
+rate	599	349	Dec 26
+rate	41	233	0.82
+rate	345	228	0.87
+rate	599	161	1.51
+rate	41	81	41.2%
+rate	345	132	36.9%
+rate	599	75	42.6%
+scatter	96	19	Ju dyrare, desto färre
+scatter	75	329	0
+scatter	143	329	100
+scatter	212	329	200
+scatter	281	329	300
+scatter	349	329	400
+scatter	418	329	500
+scatter	487	329	600
+scatter	555	329	700
+scatter	624	329	800
+scatter	349	350	Pris
+scatter	59	312	0
+scatter	48	268	1,000
+scatter	48	225	2,000
+scatter	48	181	3,000
+scatter	48	138	4,000
+scatter	48	94	5,000
+scatter	48	51	6,000
+scatter	19	181	Sålda
+small	132	19	Sverige drog ifrån under våren
+small	90	39	Omsättning per månad, Mkr
+small	55	249	Jan 26
+small	125	249	Apr 26
+small	196	249	Jul 26
+small	267	249	Oct 26
+small	28	232	0
+small	23	178	0.5
+small	23	123	1.0
+small	23	69	1.5
+small	343	151	Norge
+small	351	169	Danmark
+small	347	186	Finland
+small	364	101	Sverige  1.21
+stacked	160	19	Återvunnet har tagit polyesterns plats
+stacked	55	39	Ton fiber per år
+stacked	104	349	2021
+stacked	199	349	2022
+stacked	295	349	2023
+stacked	390	349	2024
+stacked	485	349	2025
+stacked	41	332	0
+stacked	35	244	500
+stacked	30	157	1,000
+stacked	30	69	1,500
+stacked	546	293	Bomull
+stacked	533	241	Ull
+stacked	553	202	Polyester
+stacked	573	134	Återvunnet  470
+thin	160	19	Marginalen är tillbaka efter sommaren
+thin	97	39	Omsättning, Mkr · Marginal, %
+thin	34	289	Jan 26
+thin	105	289	Mar 26
+thin	176	289	May 26
+thin	248	289	Jul 26
+thin	319	289	Sep 26
+thin	390	289	Nov 26
+thin	34	193	0.82
+thin	248	189	0.87
+thin	426	137	1.51
+thin	34	74	41.2%
+thin	248	122	36.9%
+thin	426	70	42.6%
+threes	96	19	Omsättning per kanal
+threes	39	39	I miljoner
+threes	48	69	Butik
+threes	117	69	E-handel
+threes	193	69	Partner
+threes	92	349	Q1
+threes	244	349	Q2
+threes	396	349	Q3
+threes	548	349	Q4
+threes	56	161	4.1
+threes	208	142	4.6
+threes	360	153	4.3
+threes	512	119	5.2
+threes	92	234	2.2
+threes	244	207	2.9
+threes	396	172	3.8
+threes	548	103	5.6
+threes	128	246	1.9
+threes	280	253	1.7
+threes	432	226	2.4
+threes	584	238	2.1
+trend	132	19	Sverige drog ifrån under våren
+trend	90	39	Omsättning per månad, Mkr
+trend	64	349	Jan 26
+trend	192	349	Apr 26
+trend	320	349	Jul 26
+trend	448	349	Oct 26
+trend	28	332	0
+trend	23	244	0.5
+trend	23	157	1.0
+trend	23	69	1.5
+trend	563	201	Norge
+trend	571	231	Danmark
+trend	567	257	Finland
+trend	583	120	Sverige  1.21
+twolines	121	19	Utfallet föll under plan i juni
+twolines	44	39	Belopp i tkr
+twolines	80	349	Jan 26
+twolines	147	349	Feb 26
+twolines	214	349	Mar 26
+twolines	280	349	Apr 26
+twolines	347	349	May 26
+twolines	414	349	Jun 26
+twolines	481	349	Jul 26
+twolines	548	349	Aug 26
+twolines	31	332	0
+twolines	25	244	200
+twolines	25	157	400
+twolines	25	69	600
+twolines	573	139	Plan
+twolines	523	171	Utfall  368
+whole	137	19	Materialet är nästan halva priset
+whole	66	39	Andel av inköpspris
+whole	469	178	Material
+whole	469	194	46%
+whole	218	312	Sömnad
+whole	218	329	28%
+whole	185	150	Frakt
+whole	185	166	13%
+whole	233	76	Tull
+whole	233	92	8%
+whole	288	58	Övrigt
+whole	288	74	5%
+worst	66	19	Skor föll mest
+worst	74	39	Resultat mot förra året
+worst	59	350	Jackor
+worst	146	350	Byxor
+worst	233	350	Skor
+worst	320	350	Väskor
+worst	407	350	Mössor
+worst	494	350	Handskar
+worst	581	350	Tröjor
+worst	59	106	420
+worst	146	162	180
+worst	233	290	-260
+worst	320	182	90
+worst	407	195	35
+worst	494	247	-75
+worst	581	131	310

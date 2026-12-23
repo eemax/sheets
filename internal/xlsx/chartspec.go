@@ -209,7 +209,7 @@ func (s *ChartSpec) fill(wb *grid.Workbook) error {
 
 	// The unit, and how the figures are counted: said once, where the words
 	// for it are known; on the figures where they are not.
-	s.lang = chartLanguage(texts...)
+	s.lang = chartLanguage(s.CategoryText, texts...)
 	s.units = nil
 	for i, f := range formats {
 		s.units = append(s.units, unitOf(f, s.Series[i].Text))

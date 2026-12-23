@@ -92,7 +92,13 @@ func (p *pkg) houseID(anchor []byte, part string) int {
 // nothing else is left to tell it by.
 func (p *pkg) houseDrawn(part string) bool {
 	b, err := p.raw(part)
-	if err != nil || !bytes.Contains(b, []byte(`"45000"`)) {
+	return err == nil && HouseDrawn(b)
+}
+
+// HouseDrawn tells a chart part in the house style by its axes, without the
+// name of its drawing, which some programs drop.
+func HouseDrawn(b []byte) bool {
+	if !bytes.Contains(b, []byte(`"45000"`)) {
 		return false
 	}
 	area := parseNode(b).at("chartSpace", "chart", "plotArea")

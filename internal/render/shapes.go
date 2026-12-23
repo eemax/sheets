@@ -115,7 +115,7 @@ func (p *painter) stroke(lines [][]point, o outline) {
 	round := true
 	if d := dashes[o.dash]; d != nil {
 		round = false
-		lines = dashed(lines, d, w)
+		lines = dashed(lines, d, w, p.within(8*w+8))
 	}
 	var figures [][]point
 	for _, pts := range lines {
@@ -137,7 +137,43 @@ func (p *painter) stroke(lines [][]point, o outline) {
 	p.path(figures, o.c)
 }
 
-func dashed(lines [][]point, pattern []float64, w float64) (out [][]point) {
+// within is what is drawn on, and so much more, in points.
+func (p *painter) within(more float64) [4]float64 {
+	r := p.img.Bounds()
+	if !p.clip.Empty() {
+		r = r.Intersect(p.clip)
+	}
+	x, y := func(v int) float64 { return float64(v)/p.scale - float64(p.ox) }, func(v int) float64 { return float64(v)/p.scale - float64(p.oy) }
+	return [4]float64{x(r.Min.X) - more, y(r.Min.Y) - more, x(r.Max.X) + more, y(r.Max.Y) + more}
+}
+
+// inside is the part of a line, from 0 to 1, that lies in a box.
+func inside(a, b point, box [4]float64) (from, to float64, ok bool) {
+	from, to = 0, 1
+	for k := range 2 {
+		d := b[k] - a[k]
+		lo, hi := box[k]-a[k], box[k+2]-a[k]
+		if d == 0 {
+			if lo > 0 || hi < 0 {
+				return 0, 0, false
+			}
+			continue
+		}
+		if lo, hi = lo/d, hi/d; lo > hi {
+			lo, hi = hi, lo
+		}
+		from, to = math.Max(from, lo), math.Min(to, hi)
+	}
+	return from, to, from < to
+}
+
+// dashed cuts lines into strokes, those in a box: a line may run on for as long
+// as a figure far off its axis has it.
+func dashed(lines [][]point, pattern []float64, w float64, box [4]float64) (out [][]point) {
+	whole := 0.0
+	for _, v := range pattern {
+		whole += v * w
+	}
 	for _, pts := range lines {
 		k, left := 0, pattern[0]*w
 		var run []point
@@ -146,11 +182,34 @@ func dashed(lines [][]point, pattern []float64, w float64) (out [][]point) {
 			l := math.Hypot(b[0]-a[0], b[1]-a[1])
 			at := 0.0
 			on := func(d float64) point { return point{a[0] + (b[0]-a[0])*d/l, a[1] + (b[1]-a[1])*d/l} }
-			if l == 0 {
+			if l == 0 || math.IsNaN(l) || math.IsInf(l, 0) {
 				continue
 			}
-			for at < l {
-				step := math.Min(left, l-at)
+			from, to, seen := inside(a, b, box)
+			skip := func(d float64) { // on along the pattern, drawing nothing
+				if d <= 0 {
+					return
+				}
+				if len(run) > 0 {
+					out, run = append(out, run), nil
+				}
+				at += d
+				for d = math.Mod(d, whole); d > 0; {
+					step := math.Min(left, d)
+					if d, left = d-step, left-step; left <= 1e-9 {
+						k = (k + 1) % len(pattern)
+						left = pattern[k] * w
+					}
+				}
+			}
+			if !seen {
+				skip(l)
+				continue
+			}
+			end := to * l
+			skip(from * l)
+			for at < end {
+				step := math.Min(left, end-at)
 				if k%2 == 0 {
 					if len(run) == 0 {
 						run = append(run, on(at))
@@ -167,6 +226,7 @@ func dashed(lines [][]point, pattern []float64, w float64) (out [][]point) {
 					left = pattern[k] * w
 				}
 			}
+			skip(l - end)
 		}
 		if len(run) > 0 {
 			out = append(out, run)
@@ -210,6 +270,9 @@ func (p *painter) write(s string, w words, x, y float64) {
 	if s == "" || w.ink.A == 0 {
 		return
 	}
+	if p.heard != nil {
+		*p.heard = append(*p.heard, heard{s, x + p.wide(s, w)/2, y})
+	}
 	f := face(w.bold, w.italic, w.size, p.scale)
 	d := &font.Drawer{Dst: p.img, Src: image.NewUniform(w.ink), Face: f}
 	q := p.device(point{x, y + w.size*96/72*0.31*fontScale/0.88})
@@ -219,6 +282,9 @@ func (p *painter) write(s string, w words, x, y float64) {
 // writeTurned puts text at an angle, in degrees clockwise: the point (x, y) is
 // the middle of its height, and along it lies at the part along of its length.
 func (p *painter) writeTurned(s string, w words, x, y, angle, along float64) {
+	if p.heard != nil {
+		*p.heard = append(*p.heard, heard{s, x, y})
+	}
 	loadFonts()
 	i := 0
 	if w.bold {

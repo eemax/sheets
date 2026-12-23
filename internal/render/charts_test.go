@@ -1,15 +1,23 @@
 package render
 
 import (
+	"archive/zip"
+	"bytes"
+	"fmt"
 	"image"
 	"image/color"
 	"image/draw"
 	"image/png"
+	"io"
 	"math"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/xuri/excelize/v2"
@@ -170,8 +178,198 @@ func drawHouse(t *testing.T, name string, change func(d *drawing)) pixels {
 	img := image.NewRGBA(image.Rect(0, 0, pc.w*2, pc.h*2))
 	c := (&painter{img: img, scale: 2, ox: -pc.x, oy: -pc.y}).canvas(pc)
 	c.d = d
+	c.p.heard = drawnWords
 	c.draw()
 	return toPixels(img, 2)
+}
+
+// drawnWords is where drawHouse puts what is written, if anywhere.
+var drawnWords *[]heard
+
+// wordsOf draws a chart, changed by change, and gives its words as a line each,
+// "x y text", down and across.
+func wordsIn(t *testing.T, name string, change func(d *drawing)) (out []heard, px pixels) {
+	t.Helper()
+	drawnWords = &out
+	defer func() { drawnWords = nil }()
+	px = drawHouse(t, name, change)
+	sh, _ := load(houseBook, Options{Sheet: name})
+	for i := range out {
+		out[i].x, out[i].y = out[i].x-float64(sh.charts[0].x), out[i].y-float64(sh.charts[0].y)
+	}
+	return out, px
+}
+
+// wordsApart says which words of one drawing another has not, there.
+func wordsApart(want, got []heard) (out []string) {
+	const near = 4
+	left := slices.Clone(got)
+	for _, w := range want {
+		i := slices.IndexFunc(left, func(g heard) bool {
+			return g.text == w.text && math.Abs(g.x-w.x) <= near && math.Abs(g.y-w.y) <= near
+		})
+		if i < 0 {
+			out = append(out, fmt.Sprintf("%q is not at %.0f,%.0f", w.text, w.x, w.y))
+			continue
+		}
+		left = slices.Delete(left, i, i+1)
+	}
+	for _, g := range left {
+		out = append(out, fmt.Sprintf("%q is at %.0f,%.0f", g.text, g.x, g.y))
+	}
+	return out
+}
+
+// gridsIn finds the thin light lines of a picture, white on both sides, across
+// (true) or down, by where they lie: the gridlines, and the line of an axis.
+// They run over a part of it at least.
+func gridsIn(x pixels, across bool, part float64) (out []int) {
+	n, m := x.h, x.w
+	if !across {
+		n, m = m, n
+	}
+	at := func(i, j int) int {
+		if across {
+			i, j = j, i
+		}
+		c := x.at(i, j)
+		if apart(c, [3]int{c[0], c[0], c[0]}) > 3 {
+			return 0
+		}
+		return c[0]
+	}
+	last := -9
+	for i := 3; i < n-3; i++ {
+		long := 0
+		for j := range m {
+			if c := at(i, j); c >= 160 && c <= 249 && at(i-3, j) >= 252 && at(i+3, j) >= 252 {
+				long++
+			}
+		}
+		if float64(long) > part*float64(m) {
+			if i-last > 2 {
+				out = append(out, i)
+			}
+			last = i
+		}
+	}
+	return out
+}
+
+// testdata/charts/words.txt has the words of each picture and where they stand.
+// They were read off Excel's pictures by a program that reads text, and held to
+// what is drawn here (2026-12-23): the pictures alone would let one name stand
+// for another of its length.
+func TestChartWords(t *testing.T) {
+	const file = "testdata/charts/words.txt"
+	want := map[string][]heard{}
+	data, _ := os.ReadFile(file)
+	for _, l := range strings.Split(string(data), "\n") {
+		if f := strings.SplitN(l, "\t", 4); len(f) == 4 {
+			x, _ := strconv.ParseFloat(f[1], 64)
+			y, _ := strconv.ParseFloat(f[2], 64)
+			want[f[0]] = append(want[f[0]], heard{f[3], x, y})
+		}
+	}
+	files, _ := filepath.Glob("testdata/charts/*.png")
+	var all strings.Builder
+	// A line of one that the other has nothing of: bars and words hide some.
+	without := func(a, b pixels) (out []string) {
+		for _, across := range []bool{true, false} {
+			some := gridsIn(b, across, 0.12)
+			for _, at := range gridsIn(a, across, 0.35) {
+				if !slices.ContainsFunc(some, func(o int) bool { return max(at-o, o-at) <= 2 }) {
+					out = append(out, fmt.Sprintf("%s at %d", map[bool]string{true: "across", false: "down"}[across], at))
+				}
+			}
+		}
+		return out
+	}
+	for _, f := range files {
+		name := strings.TrimSuffix(filepath.Base(f), ".png")
+		none := func(*drawing) {}
+		got, px := wordsIn(t, name, none)
+		for _, g := range got {
+			fmt.Fprintf(&all, "%s\t%.0f\t%.0f\t%s\n", name, g.x, g.y, g.text)
+		}
+		for _, d := range wordsApart(want[name], got) {
+			t.Errorf("%s: %s", name, d)
+		}
+		excel := readPixels(t, f)
+		if a, b := without(excel, px), without(px, excel); len(a)+len(b) > 0 {
+			t.Errorf("%s: gridlines missing %v, and not Excel's %v", name, a, b)
+		}
+
+		// Names the other way round, and no gridlines, are seen in every chart
+		// that has any.
+		back, _ := wordsIn(t, name, func(d *drawing) {
+			for _, g := range d.groups {
+				for _, s := range g.series {
+					slices.Reverse(s.cats)
+				}
+			}
+		})
+		if d := wordsApart(got, back); len(d) == 0 && hasNames(t, name) {
+			t.Errorf("%s: names the other way round are not seen", name)
+		}
+		had := false
+		_, bare := wordsIn(t, name, func(d *drawing) {
+			for _, a := range d.axes {
+				had = had || a.grid != nil && !a.deleted
+				a.grid = nil
+			}
+		})
+		if had && len(without(excel, bare)) == 0 {
+			t.Errorf("%s: its gridlines gone are not seen", name)
+		}
+	}
+	if os.Getenv("CHART_WORDS") != "" { // write them anew, to be held to Excel's pictures again
+		os.WriteFile(file, []byte(all.String()), 0o644)
+	}
+}
+
+// hasNames tells a chart with more than one name along its axis, of which the
+// other way round is another.
+func hasNames(t *testing.T, name string) bool {
+	has := false
+	wordsIn(t, name, func(d *drawing) {
+		for _, g := range d.groups {
+			for _, s := range g.series {
+				if n := len(s.cats); n > 1 && s.cats[0].text != s.cats[n-1].text && g.kind != "scatter" && (g.cat == nil || g.cat.kind != "dateAx") {
+					has = true
+				}
+			}
+		}
+	})
+	return has
+}
+
+// Where a file does not say how to show cells without a number, as XlsxWriter's
+// do not, Excel leaves a gap: testdata/blanks has its picture of such a chart.
+func TestMissingValuesAsExcelDrawsThem(t *testing.T) {
+	sh, err := load("testdata/blanks/gap.xlsx", Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, got := readPixels(t, "testdata/blanks/gap.png"), toPixels(sh.chartImage(sh.charts[0], 2), 2)
+	parts := func(x pixels) (n int) { // of the line
+		last := -9
+		for px := range x.w * 3 / 4 {
+			for py := x.h / 5; py < x.h*4/5; py++ {
+				if c := x.at(px, py); c[2]-c[0] > 60 {
+					if px-last > 3 {
+						n++
+					}
+					last = px
+					break
+				}
+			}
+		}
+		return n
+	}
+	if a, b := parts(want), parts(got); a != 2 || b != a {
+		t.Errorf("the line stands in %d parts, in Excel in %d", b, a)
+	}
 }
 
 // allowed is how many pixels of a field may lack: more than a line of Excel's
@@ -349,5 +547,151 @@ func TestDatesInOrder(t *testing.T) {
 	}
 	if s.texts[0].text != "Feb 26" {
 		t.Errorf("texts %v", s.texts)
+	}
+}
+
+// changed draws a chart of excelize's with its part edited.
+func changedChart(t *testing.T, kind excelize.ChartType, change func(part string) string) (img image.Image, missing string) {
+	t.Helper()
+	rows := [][]any{{"", "Units"}, {"a", 3}, {"b", 5}, {"c", 4}, {"d", 6}}
+	sh := bookOf(t, rows, &excelize.Chart{Type: kind, Series: []excelize.ChartSeries{{Name: "Sheet1!$B$1", Categories: "Sheet1!$A$2:$A$5", Values: "Sheet1!$B$2:$B$5"}}})
+	r, err := zip.NewReader(bytes.NewReader(sh.data), int64(len(sh.data)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	w := zip.NewWriter(&out)
+	done := false
+	for _, f := range r.File {
+		in, _ := f.Open()
+		b, _ := io.ReadAll(in)
+		in.Close()
+		if strings.HasPrefix(f.Name, "xl/charts/chart") {
+			now := change(string(b))
+			done = now != string(b)
+			b = []byte(now)
+		}
+		to, _ := w.Create(f.Name)
+		to.Write(b)
+	}
+	w.Close()
+	if !done {
+		t.Fatal("nothing changed in the chart")
+	}
+	path := filepath.Join(t.TempDir(), "changed.xlsx")
+	os.WriteFile(path, out.Bytes(), 0o644)
+	if sh, err = load(path, Options{}); err != nil {
+		t.Fatal(err)
+	}
+	img, res := sh.draw(Options{Scale: 1})
+	return img, res.Missing
+}
+
+// put writes something into a part, before the first of an element.
+func put(part, before, what string) string {
+	i := regexp.MustCompile(`<(?:c:)?` + before + `[ >/]`).FindStringIndex(part)
+	if i == nil {
+		return part
+	}
+	pre := ""
+	if strings.HasPrefix(part[i[0]:], "<c:") {
+		pre = "c:"
+	}
+	return part[:i[0]] + strings.ReplaceAll(what, "~", pre) + part[i[0]:]
+}
+
+const inkA = ` xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"`
+
+// A file others draw is drawn, at once: a figure far off a fixed axis under a
+// dashed line, a series with a number below nothing, a group without series.
+func TestRenderHostileCharts(t *testing.T) {
+	values := regexp.MustCompile(`<((?:c:)?)scaling>`)
+	fixed := func(part string) string { // the axis ends at 10
+		at := strings.Index(part, "valAx>")
+		return part[:at] + values.ReplaceAllString(part[at:], `<${1}scaling><${1}max val="10"/><${1}min val="0"/>`)
+	}
+	literal := func(part string, v string) string {
+		return regexp.MustCompile(`(?s)<((?:c:)?)val>.*?</(?:c:)?val>`).ReplaceAllString(part, `<${1}val><${1}numLit><${1}ptCount val="3"/><${1}pt idx="0"><${1}v>3</${1}v></${1}pt><${1}pt idx="1"><${1}v>`+v+`</${1}v></${1}pt><${1}pt idx="2"><${1}v>4</${1}v></${1}pt></${1}numLit></${1}val>`)
+	}
+	dashedLine := func(part string) string {
+		part = regexp.MustCompile(`(?s)(<(?:c:)?ser>.*?)<((?:c:)?)spPr>.*?</(?:c:)?spPr>`).ReplaceAllString(part, "$1")
+		return regexp.MustCompile(`(?s)(<(?:c:)?ser>.*?</((?:c:)?)tx>)`).ReplaceAllString(part, `$1<${2}spPr><a:ln`+inkA+` w="28575"><a:prstDash val="dash"/></a:ln></${2}spPr>`)
+	}
+	for _, tt := range []struct {
+		name   string
+		kind   excelize.ChartType
+		change func(string) string
+	}{
+		{"a point 1e8 off its axis", excelize.Line, func(p string) string { return dashedLine(literal(fixed(p), "100000000")) }},
+		{"a point 1e18 off its axis", excelize.Line, func(p string) string { return dashedLine(literal(fixed(p), "1e18")) }},
+		{"a point 1e300 off its axis", excelize.Line, func(p string) string { return dashedLine(literal(fixed(p), "1e300")) }},
+		{"a series numbered -1", excelize.Line, func(p string) string {
+			p = regexp.MustCompile(`(<(?:c:)?ser>\s*<(?:c:)?idx val=")\d+`).ReplaceAllString(p, "${1}-1")
+			return regexp.MustCompile(`(?s)<(?:c:)?marker>.*?</(?:c:)?marker>`).ReplaceAllString(p, "")
+		}},
+		{"a group of bars without series", excelize.Col, func(p string) string {
+			return put(p, "barChart", `<~barChart><~barDir val="col"/><~varyColors val="1"/></~barChart>`)
+		}},
+		{"a pie without series", excelize.Pie, func(p string) string {
+			return regexp.MustCompile(`(?s)<(?:c:)?ser>.*</(?:c:)?ser>`).ReplaceAllString(p, "")
+		}},
+		{"a title in letters of 4 million points", excelize.Col, func(p string) string {
+			return regexp.MustCompile(` sz="\d+"`).ReplaceAllString(p, ` sz="400000000"`)
+		}},
+	} {
+		start := time.Now()
+		img, _ := changedChart(t, tt.kind, tt.change)
+		if took := time.Since(start); took > 5*time.Second {
+			t.Errorf("%s: %v", tt.name, took)
+		}
+		if img.Bounds().Empty() {
+			t.Errorf("%s: not drawn", tt.name)
+		}
+	}
+}
+
+// What a chart has that is not drawn is said, each in its own words.
+func TestRenderSaysWhatItLeavesOut(t *testing.T) {
+	red := `<a:solidFill` + inkA + `><a:srgbClr val="FF0000"/></a:solidFill>`
+	for _, tt := range []struct {
+		want   string
+		kind   excelize.ChartType
+		change func(string) string
+	}{
+		{"the words its labels take from cells", excelize.Col, func(p string) string {
+			p = regexp.MustCompile(`(?s)<(?:c:)?dLbls>.*?</(?:c:)?dLbls>`).ReplaceAllString(p, "")
+			return put(p, "cat", `<~dLbls><~dLbl><~idx val="1"/><~tx><~rich><a:bodyPr`+inkA+`/><a:p`+inkA+`><a:fld id="{AAAAAAAA-0000-0000-0000-000000000001}" type="CELLRANGE"><a:rPr/><a:t>[CELLRANGE]</a:t></a:fld></a:p></~rich></~tx><~showVal val="0"/></~dLbl></~dLbls>`)
+		}},
+		{"the look of single markers", excelize.Line, func(p string) string {
+			return put(p, "cat", `<~dPt><~idx val="1"/><~marker><~symbol val="circle"/><~size val="18"/><~spPr>`+red+`</~spPr></~marker></~dPt>`)
+		}},
+		{"the look of single stretches", excelize.Line, func(p string) string {
+			return put(p, "cat", `<~dPt><~idx val="1"/><~spPr><a:ln`+inkA+` w="50800">`+red+`</a:ln></~spPr></~dPt>`)
+		}},
+		{"its gradients", excelize.Col, func(p string) string {
+			return put(p, "cat", `<~dPt><~idx val="1"/><~spPr><a:gradFill`+inkA+`><a:gsLst><a:gs pos="0"><a:srgbClr val="FF0000"/></a:gs><a:gs pos="100000"><a:srgbClr val="0000FF"/></a:gs></a:gsLst></a:gradFill></~spPr></~dPt>`)
+		}},
+		{"its drop lines", excelize.Area, func(p string) string {
+			return put(p, "axId", `<~dropLines><~spPr><a:ln`+inkA+` w="9525">`+red+`</a:ln></~spPr></~dropLines>`)
+		}},
+	} {
+		if _, got := changedChart(t, tt.kind, tt.change); !strings.Contains(got, tt.want) {
+			t.Errorf("not said: %s (said: %q)", tt.want, got)
+		}
+	}
+	// Labels of cells do not print the name of their field, and a title in two
+	// looks is folded as one in one.
+	var said []heard
+	c := &canvas{p: &painter{img: image.NewRGBA(image.Rect(0, 0, 400, 200)), scale: 1, heard: &said}, d: &drawing{}, w: 400, h: 200}
+	plain, bold := words{size: 14, ink: black}, words{size: 14, bold: true, ink: black}
+	c.d.title = &caption{lines: [][]run{{{"A title with ", plain}, {"one bold part", bold}, {" that is long enough for Excel to fold it over", plain}}}}
+	c.title()
+	for _, h := range said {
+		if w := c.p.wide(h.text, bold); h.x-w/2 < 0 || h.x+w/2 > 400 {
+			t.Errorf("%q runs off the chart, at %.0f", h.text, h.x)
+		}
+	}
+	if len(said) < 4 {
+		t.Errorf("the title is written as %v", said)
 	}
 }

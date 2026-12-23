@@ -39,8 +39,9 @@ var chartLanguages = []chartWords{
 }
 
 // chartLanguage is the language the words of a chart are in, nil where it
-// does not show. Words several languages have count for each.
-func chartLanguage(texts ...string) *chartWords {
+// does not show. Words several languages have count for each; rows, the names of
+// the categories, only lend their letters.
+func chartLanguage(rows []string, texts ...string) *chartWords {
 	best, most, tied := -1, 0, false
 	all := strings.Join(texts, " | ")
 	var words []string
@@ -71,7 +72,7 @@ func chartLanguage(texts ...string) *chartWords {
 	if tied {
 		// Swedish, Norwegian and Danish share most of their words: a letter
 		// may tell them apart. Where none does, nothing is said.
-		low := strings.ToLower(all)
+		low := strings.ToLower(all + " | " + strings.Join(rows[:min(len(rows), 40)], " | "))
 		var left []int
 		for i, l := range chartLanguages {
 			switch {

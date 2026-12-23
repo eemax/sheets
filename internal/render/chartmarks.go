@@ -3,6 +3,7 @@ package render
 import (
 	"image/color"
 	"math"
+	"slices"
 	"strings"
 
 	"github.com/eemax/sheets/internal/engine"
@@ -206,7 +207,8 @@ func (c *canvas) lines(g *plotGroup) {
 		if len(on) > 0 {
 			runs = append(runs, on)
 		}
-		c.line(runs, s, g)
+		// A point between two gaps has a marker, and no line.
+		c.line(slices.DeleteFunc(runs, func(r []point) bool { return len(r) < 2 }), s, g)
 		for _, q := range spots {
 			m := s.marker
 			if own, ok := s.points[cat.index(q.i)]; ok && own.fill.set {
@@ -419,8 +421,10 @@ func (c *canvas) pies(x0, y0, x1, y1 float64) {
 		r = r*0.94 - outside
 	}
 	burst := 0.0
-	for _, v := range g.series[0].burst {
-		burst = math.Max(burst, v)
+	for _, s := range g.series[:min(1, len(g.series))] {
+		for _, v := range s.burst {
+			burst = math.Max(burst, v)
+		}
 	}
 	r /= 1 + burst
 	if r < 4 {
