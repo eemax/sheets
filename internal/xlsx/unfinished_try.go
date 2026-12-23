@@ -248,7 +248,7 @@ func (f *finisher) sayNames(names []grownName) {
 			}
 		}
 	}
-	whys := make([]string, len(names)) // what the trial of one is not needed for
+	whys := make([]string, len(names)) // why one is not taken on, seen without a trial
 	var tried []use
 	for _, u := range uses {
 		at := grid.FormatRef(u.sheet, grid.Range{R1: u.row, C1: u.col, R2: u.row, C2: u.col})
@@ -272,9 +272,8 @@ func (f *finisher) sayNames(names []grownName) {
 				}
 			}
 			continue
-		} else {
-			f.tried += n
 		}
+		f.tried += cells * (2 + len(u.of))
 		if shows(u, func(int) bool { return false }) != "" {
 			continue
 		}
@@ -298,6 +297,13 @@ func (f *finisher) sayNames(names []grownName) {
 			}
 		}
 		for _, t := range tried {
+			uses := false
+			for k := range t.of {
+				uses = uses || with[k] == g
+			}
+			if !uses {
+				continue
+			}
 			if y := shows(t, func(k int) bool { return with[k] == g }); y != "" {
 				why = fmt.Sprintf("; with them %s, which uses it, would show %s", grid.FormatRef(t.sheet, grid.Range{R1: t.row, C1: t.col, R2: t.row, C2: t.col}), y)
 				break
