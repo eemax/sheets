@@ -372,14 +372,27 @@ func chartSpec(wb *grid.Workbook, ask chartAsk) (book.ChartSpec, *chartResult, e
 		}
 		if len(order) > 1 {
 			var parts []string
-			example := groups[order[0]][0]
+			example, of := groups[order[0]][0], order[0]
+			word := func(name string) string { // --y is a list, by commas
+				if i, ok := find(name); ok && strings.Contains(name, ",") {
+					return grid.ColName(t.Columns[i].Index())
+				}
+				return name
+			}
 			for _, u := range order {
 				parts = append(parts, u+": "+strings.Join(groups[u], ", "))
 				if strings.HasPrefix(u, "currency") {
-					example = groups[u][len(groups[u])-1] // money is usually the story
+					example, of = groups[u][0], u // money is usually the story
 				}
 			}
-			return spec, nil, fmt.Errorf("%s has number columns in different units (%s); pick the ones to plot with --y, e.g. --y %s", query.Quote(t.Name), strings.Join(parts, "; "), shellQuote(example))
+			ways := "--y " + shellQuote(word(example))
+			if g := groups[of]; len(g) > 1 {
+				ways += ", or --y " + shellQuote(word(example)) + " --against " + shellQuote(word(g[1]))
+			}
+			if g := groups["percent"]; g != nil && of != "percent" && !stacked && (typ == "" || typ == "column") {
+				ways += ", or --y " + shellQuote(word(example)+","+word(g[0])) + ", each in a band of its own"
+			}
+			return spec, nil, fmt.Errorf("%s has number columns in different units (%s); pick the ones to plot with --y, e.g. %s", query.Quote(t.Name), strings.Join(parts, "; "), ways)
 		}
 	}
 	for _, i := range ys[1:] {

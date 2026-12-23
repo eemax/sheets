@@ -80,7 +80,7 @@ func atOdds(s book.ChartSpec) string {
 	default:
 		return ""
 	}
-	if n := xlsx.TitleNames(s.Title, names); n != "" && !strings.EqualFold(n, loud) {
+	if n := xlsx.TitleNames(s.Title, names); n != "" && !strings.EqualFold(n, loud) && xlsx.TitleNames(s.Title, []string{loud}) == "" {
 		return fmt.Sprintf("the title speaks of %s, and %s stands out: give it another --title, or --focus %s", n, loud, shellQuote(n))
 	}
 	return ""

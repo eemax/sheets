@@ -46,6 +46,12 @@ Each output ends with a `next:` line suggesting what to run next.
     sheets fmt book.xlsx                                 # the house style
     sheets style book.xlsx 'Sales[Revenue]' format=currency decimals=0
     sheets cond book.xlsx 'Sales[Margin]' '< 0' color=red
+    sheets chart add book.xlsx Sales --y Revenue --title 'Norway passed Germany in June'
+
+A chart's title is the point it makes, a sentence in the sheet's own
+language: what it names stands out in colour, the rest goes grey. The
+type, the units and the look follow from the data; a plan or a target
+goes behind with `--against Budget`.
 
 Put more than two or three changes in one batch. It is saved once, as
 one undo step, and nothing is saved if a line fails:
@@ -94,7 +100,8 @@ reads give computed values, and it saves once, as one undo step.
    back, add `--receipt receipt.md` and hand it over: the report in
    Markdown, with before and after pictures of what changed.
 4. After formatting a sheet or adding a chart, look at it:
-   `sheets render book.xlsx Sales` writes a PNG.
+   `sheets render book.xlsx Sales` writes a PNG. Settle what `chart add`
+   says about the chart (what stands out, a unit it does not know) first.
 
 ## Gotchas
 

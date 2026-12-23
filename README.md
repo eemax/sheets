@@ -113,7 +113,7 @@ instructions, and `sheets agent-docs TOPIC` for a topic.
 | `query <file> [sql]` | SQL (SQLite) over the detected tables; `--schema`, `--into Sheet` writes the result back |
 | `lint <file>` | Finds error values, broken references, inconsistent formulas, totals that miss rows, numbers stored as text, ...; exits 1 on errors |
 | `diff <old> <new>`, `diff <file>` | Compares workbooks with rows and columns aligned first; with one file, shows what the last change did |
-| `chart add\|list\|delete` | Adds charts in the house style, refusing ones that would mislead |
+| `chart add\|set\|list\|delete` | Adds charts in the house style, refusing ones that would mislead |
 | `render <file> [sheet\|range]` | Draws a sheet to PNG (or HTML) with its formatting and charts, for agents that can look |
 | `write <file> [sheet!cell]` | Writes TSV/CSV/JSON from stdin with type inference; `--append` (into the table named, or the one whose headers match, above its total row), `--clear` |
 | `set <file> <cell> <value>...` | Sets cells or formulas; a range or a table column (`Sales[Margin]`) fills down with shifted references |
@@ -214,11 +214,13 @@ EOF
 ### Charts and render
 
 - **Charts** come in column, bar, line, area, pie and scatter, plain or
-  stacked, with defaults chosen from the data. The house style follows
-  data-visualisation practice: a validated palette that holds up under
-  colour-vision deficiency, one value axis, no legend for a single series,
-  hairline gridlines, thin bars with a 2 px gap. More than 8 series, pies
-  over 6 slices and mixed units on one axis are refused.
+  stacked, with defaults chosen from the data. In the house style the title
+  makes the point, what it speaks of has the one colour, the rest is grey,
+  and names and figures stand on the marks; a plan stands behind its outcome,
+  and money and its percentage get a band each. They are Excel's own charts,
+  in the workbook's font and colour, and are drawn again after each edit.
+  More than 8 series, pies over 6 slices and mixed units on one axis are
+  refused ([docs/charts.md](docs/charts.md)).
 - **`render`** draws the sheet the way Excel shows it: number formats,
   fonts, fills, borders, merged and wrapped cells, banding, hidden rows,
   charts. It frames it with column letters and row numbers, so an agent

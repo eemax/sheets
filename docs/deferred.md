@@ -35,10 +35,9 @@ from here when there is time; the reasons still apply unless noted.
   needs it. History goes through git, not a session.
 - **WebAssembly.** Cut (2026-11-18, the review): the engine compiled for a
   browser that computes. Nothing in the reference workflows needs it.
-- **Better-looking charts.** Parked by the user (2026-10-23). The plan when
-  it comes up: write the chart XML ourselves rather than use excelize's
-  chart API, so the house dataviz style (thin marks, recessive axes, direct
-  labels) is fully ours.
+- **Charts in the house style** (built 2026-12-23, [charts.md](charts.md)) leave
+  out: small multiples, a waterfall, a map, notes on single points, and more
+  than one chart from one command.
 
 ## Larger pieces of work
 
@@ -109,7 +108,8 @@ from here when there is time; the reasons still apply unless noted.
 - `check` and `check --against` do not list what an earlier edit left to finish: only the
   report of the edit does. Finding it afterwards needs the lines added told from the two
   files, which `--against` works out for its own report.
-- `chart set` does not change a chart's type, nor a chart grouped with shapes, nor
+- `chart set` changes the type only of a chart in the house style (`--house` brings
+  another into it), and does not change a chart grouped with shapes, nor
   the newer kinds (waterfall, treemap, …), which it refuses by name.
 - Cells cut to another sheet are not recognised by `check --against`, which
   reports what read them as changed; the report after the move itself does.
@@ -127,8 +127,9 @@ from here when there is time; the reasons still apply unless noted.
   inserted, and flags a total that reaches past it (`=SUM(B2:B20)` over
   rows 2 to 9) as one that should have grown. Nothing moved; the formula is
   right.
-- `sheet copy` copies the shapes drawn on the sheet, but not charts, pictures
-  and controls, and says so.
+- `sheet copy` copies the shapes and charts drawn on the sheet, but not pictures,
+  controls and charts drawn with other parts (a picture, a theme of their own), and
+  says so.
 - Excel tables filled from a query or an XML map, and tables a slicer filters,
   are not resized or made a range: Excel does it.
 - A pivot table keeps a source by name: `table rename` rewrites it, and

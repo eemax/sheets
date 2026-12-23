@@ -4,7 +4,7 @@ stdin sales.tsv
 exec sheets write book.xlsx Sales
 
 ! exec sheets chart add book.xlsx Sales
-stderr 'different units \(number: Units; currency \$: Price, Revenue\); pick the ones to plot with --y, e.g. --y Revenue'
+stderr 'different units \(number: Units; currency \$: Price, Revenue\); pick the ones to plot with --y, e.g. --y Price, or --y Price --against Revenue'
 
 exec sheets chart add book.xlsx Sales --y Revenue
 stdout 'added column chart "Revenue by Region" at Sales!F1: Revenue by Region, 3 points'

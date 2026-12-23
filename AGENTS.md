@@ -102,7 +102,10 @@ and CSV files without Excel. Module `github.com/eemax/sheets`.
 
 - **No patched or forked excelize** (Max, 2026-10-23).
 - **Prebuilt binaries are deferred** (Max, 2026-10-24).
-- **Better-looking charts are parked** (Max, 2026-10-23).
+- **Charts have a house style** (Max, 2026-12-23): the title makes the point,
+  grey with one colour, names and figures on the marks. sheets writes the
+  chart part itself; [docs/charts.md](docs/charts.md) says how, and what
+  Excel does with it. A chart someone else made keeps its look.
 - **Scripting is JavaScript inside sheets** (goja, with esbuild for
   TypeScript, and the Office Scripts API). A Python client would sit on
   the same command set.

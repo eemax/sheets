@@ -91,3 +91,23 @@ func TestRestyledChartKeepsItsLook(t *testing.T) {
 		t.Errorf("%d names stand at the lines' new end, want 4", n)
 	}
 }
+
+func TestTitleNames(t *testing.T) {
+	names := []string{"Norge", "Tyskland", "Butik", "E-handel", "Norge Syd"}
+	for title, want := range map[string]string{
+		"Norge gick om Tyskland i juni":  "Norge",
+		"Tyskland passerades av Norge":   "Tyskland",
+		"E-handeln gick om butik":        "E-handel",
+		"Norge och Tyskland växer":       "",
+		"Norge, Tyskland växer":          "",
+		"Norge mot Tyskland":             "",
+		"Norge Syd leder":                "Norge Syd",
+		"Butikens andel krymper":         "Butik",
+		"Omsättning per land":            "",
+		"I juni slog E-handel butikerna": "E-handel",
+	} {
+		if got := TitleNames(title, names); got != want {
+			t.Errorf("%q names %q, want %q", title, got, want)
+		}
+	}
+}

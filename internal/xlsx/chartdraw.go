@@ -18,7 +18,6 @@ import (
 // same chart: an edit draws it again (charthouse.go).
 //
 // The series are the table's own columns, and what stands on them Excel's own
-// The series are the table's own columns, and what stands on them Excel's own
 // labels: a name at a line's end is the label of its last point, the bar that
 // stands out a point with a colour of its own. The one thing added is a cover
 // for that bar (or slice), over a hidden name (_sheets.chart3.focus): see

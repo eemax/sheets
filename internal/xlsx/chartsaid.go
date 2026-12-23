@@ -1,6 +1,7 @@
 package xlsx
 
 import (
+	"cmp"
 	"fmt"
 	"math"
 	"regexp"
@@ -15,15 +16,21 @@ import (
 // out for being the largest and is no more; a number written in it.
 
 // TitleNames finds the one of names a title speaks of: "E-handeln gick om
-// butikerna" is about E-handel. Where it names several, or none, "".
+// butik" is about E-handeln, which it names first. Of two in a row ("Norge och
+// Finland") it is about neither alone.
 func TitleNames(title string, names []string) string {
 	split := func(s string) []string {
 		return strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '-' })
 	}
-	words, found := split(title), ""
+	type named struct {
+		name     string
+		from, to int
+	}
+	words := split(title)
+	var found []named
 	for _, n := range names {
 		want := split(n)
-		if len([]rune(n)) < 3 || len(want) == 0 {
+		if len([]rune(n)) < 3 || len(want) == 0 || slices.ContainsFunc(found, func(f named) bool { return f.name == n }) {
 			continue
 		}
 		for i := 0; i+len(want) <= len(words); i++ {
@@ -33,16 +40,31 @@ func TitleNames(title string, names []string) string {
 			// The last may have an ending: Sverige, Sveriges; butik, butiken.
 			w, last := words[i+len(want)-1], want[len(want)-1]
 			if rest, ok := strings.CutPrefix(w, last); ok && len([]rune(rest)) <= 3 && (rest == "" || len([]rune(last)) >= 4) {
-				if found != "" && found != n {
-					return ""
-				}
-				found = n
+				found = append(found, named{n, i, i + len(want)})
 				break
 			}
 		}
 	}
-	return found
+	if len(found) == 0 {
+		return ""
+	}
+	slices.SortStableFunc(found, func(a, b named) int { return cmp.Or(a.from-b.from, b.to-a.to) })
+	first := found[0]
+	for _, f := range found[1:] {
+		if f.from < first.to { // Norge in Norge Syd
+			continue
+		}
+		if !slices.ContainsFunc(words[first.to:f.from], func(w string) bool { return !slices.Contains(ands, w) }) {
+			return ""
+		}
+		break
+	}
+	return first.name
 }
+
+// ands join two things a title is about: English, Swedish, Danish, Norwegian,
+// German, French, Dutch, Spanish, Finnish.
+var ands = []string{"and", "or", "vs", "versus", "och", "samt", "eller", "mot", "og", "und", "oder", "gegen", "et", "ou", "en", "y", "ja"}
 
 // namesAll lists the names a title speaks of, one or several.
 func namesAll(title string, names []string) (out []string) {
