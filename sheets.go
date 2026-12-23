@@ -33,6 +33,15 @@
 //
 // Change.Way tells where every cell went, so that whatever a program ties to a
 // cell can follow it, forward and back and over many changes.
+//
+// Change.Again makes a change on another version, for the same cells wherever
+// they stand there. With it a program takes one change back and leaves those made
+// after it: see Way.Along.
+//
+// # What is on the screen
+//
+// Workbook.Cell and Cells give what cells hold, and View what is needed to draw a
+// sheet: sizes, freezes, looks, and what conditional formats paint over them.
 package sheets
 
 import (

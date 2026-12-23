@@ -157,6 +157,12 @@ func (c *Change) compare() []CellChange {
 	}
 	written := c.run.Written()
 	back, moves := c.Way.Back(), c.Way.Moves()
+	sorted := map[string]bool{} // sheets where rows were: one that stayed is no change either
+	for _, sh := range after.Sheets {
+		sorted[sh.Name] = slices.ContainsFunc(c.Way.steps, func(s step) bool {
+			return s.Sorted != nil && strings.EqualFold(s.Sorted.Area.Sheet, sh.Name)
+		})
+	}
 	var out []CellChange
 	look := func(sh, old *grid.Sheet, p, was Place) {
 		var a, b *grid.Cell
@@ -185,7 +191,7 @@ func (c *Change) compare() []CellChange {
 		case !alike || a == nil || b == nil:
 		case !wrote:
 			return // its formula follows what it reads
-		case moves && was != p && followed(ch):
+		case moves && (was != p || sorted[p.Sheet]) && followed(ch):
 			return // it went with its row, or was cut and pasted
 		}
 		out = append(out, ch)

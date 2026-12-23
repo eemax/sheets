@@ -253,6 +253,28 @@ so far is rendered in memory and the editor opens that.
 from which to stream. A randomized test makes the same edits both ways on
 a set of workbooks and checks that a reader sees the same files.
 
+## In a program
+
+A Go program can keep a workbook open and do to it everything the command line
+does to a file, with the same words and the same answers. The package is
+`github.com/eemax/sheets`:
+
+```go
+book, err := sheets.Open("Costs.xlsx", data)
+change, err := book.Run(sheets.Cmd("set", "Costs!B4", "12.50"))
+for _, c := range change.Cells() {
+    fmt.Println(c.Place, c.Before, "→", c.After) // each cell that moved with it
+}
+book = change.After // the one before is still what it was: going back is keeping it
+```
+
+A typed cell is answered in about 20 ms in a workbook of 44,000 formulas.
+Each change says where every cell went (`Change.Way`), and can be made again on
+another version of the workbook, for the same cells wherever they stand there
+(`Change.Again`). `View` gives what is needed to draw a sheet. Nothing touches the disk,
+and there is no process beside the program's own. All of it is in the package's
+documentation: `go doc -all github.com/eemax/sheets`.
+
 ## The house style
 
 `sheets fmt` throws away existing cell formatting and rebuilds it from the

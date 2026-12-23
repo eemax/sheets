@@ -42,7 +42,7 @@ have none of it outside Excel's window. sheets is that infrastructure:
 | a compiler and runtime | the engine |
 | a linter | `lint` |
 | tests | expectations the workbook carries, checked after every change |
-| version control | `diff` and `undo`; history across sessions through git (session mode is deferred) |
+| version control | `diff` and `undo`; history across sessions through git (sheets has no daemon; a program can hold a workbook open) |
 | code review | a receipt: what changed, rendered, with the checks that passed |
 | a debugger | the change report now; `what-if` as `set --dry-run --show` later; `explain` later |
 
@@ -147,7 +147,8 @@ drive the roadmap more than any benchmark does.
   - evals that can fail: B's and C's tests;
   - the Excel check.
 - **Horizon 2, months:**
-  - session mode is deferred, with no measured need;
+  - no daemon: a program that keeps a workbook open holds it itself, through
+    the package `sheets`;
   - the Python client is a thin wrapper over the CLI;
   - history goes through git: `sheets diff` as a diff driver, receipts on
     pull requests, `check` as a CI step;

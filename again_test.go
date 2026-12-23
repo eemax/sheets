@@ -105,6 +105,7 @@ func TestAgain(t *testing.T) {
 		between []Command
 		change  []Command
 		want    map[string]string
+		as      []string // the commands it became
 		refused string
 	}{
 		{
@@ -112,6 +113,13 @@ func TestAgain(t *testing.T) {
 			between: []Command{Cmd("sort", "Costs", "Price")},
 			change:  []Command{Cmd("set", "Costs!E1", "Net", "Costs!E2:E4", "=D2*0.5")},
 			want:    map[string]string{"Costs!A2": "Mug", "Costs!E1": "Net", "Costs!E2": "=D2*0.5", "Costs!E4": "=D4*0.5"},
+		},
+		{
+			name:    "a column's look, after a sort",
+			between: []Command{Cmd("sort", "Costs", "Price")},
+			change:  []Command{Cmd("style", "Costs!A2:A4", "bold"), Cmd("cond", "Costs!B2:B4", "=C2>5", "fill=red"), Cmd("clear", "Costs!A2:A4")},
+			want:    map[string]string{"Costs!A2": "", "Costs!A4": "", "Costs!B2": "2"},
+			as:      []string{"style Costs!A2:A4 bold", "cond Costs!B2:B4 =C2>5 fill=red", "clear Costs!A2:A4"},
 		},
 		{
 			name:    "one cell, after a sort",
@@ -186,6 +194,9 @@ func TestAgain(t *testing.T) {
 			}
 			if err != nil {
 				t.Fatal(err)
+			}
+			if got := strings.ReplaceAll(strings.Join(commands([]*Change{again}), "\n"), "'", ""); x.as != nil && got != strings.Join(x.as, "\n") {
+				t.Errorf("it became\n%s", got)
 			}
 			for ref, want := range x.want {
 				if got := at(again.After, ref); got != want {

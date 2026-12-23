@@ -28,11 +28,15 @@ from here when there is time; the reasons still apply unless noted.
     possible while installing needs Go. A `uvx` or pip wheel would put
     sheets beside Python, where the position wants it.
   - **Still deferred through wave 2.**
-- **Session mode.** Deferred (2026-11-18, the review of sheets):
-  `sheets serve`, a long-lived process holding a workbook over stdio. The parse
-  cache already gives reads in about 0.05 s, and a daemon adds state and
-  failure modes with no measured need. Revisit if a measured workflow
-  needs it. History goes through git, not a session.
+- **A daemon of its own.** Deferred (2026-11-18, the review of sheets):
+  `sheets serve`, a long-lived process holding a workbook over stdio. What it
+  was for came later, from a program that keeps a workbook open and answers a
+  typed cell in milliseconds, and was built another way (2026-12-23): the
+  package `github.com/eemax/sheets` holds a workbook in the program that opened
+  it. There is still no process of sheets' own, and a held workbook is one
+  program's, never several people's at once. For an agent on the command line
+  the parse cache gives reads in about 0.05 s, `do` makes many edits one, and
+  history goes through git.
 - **WebAssembly.** Cut (2026-11-18, the review): the engine compiled for a
   browser that computes. Nothing in the reference workflows needs it.
 - **Better-looking charts.** Parked by the user (2026-10-23). The plan when

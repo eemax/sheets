@@ -541,6 +541,7 @@ func joined(as []Area) []Area {
 		for _, a := range as[1:] {
 			l := &out[len(out)-1]
 			switch {
+			case a.Sheet == l.Sheet && l.cells().Union(a.cells()) == l.cells(): // in it already
 			case a.Sheet == l.Sheet && a.Col1 == l.Col1 && a.Col2 == l.Col2 && a.Row1 == l.Row2+1:
 				l.Row2 = a.Row2
 			case a.Sheet == l.Sheet && a.Row1 == l.Row1 && a.Row2 == l.Row2 && a.Col1 == l.Col2+1:

@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/csv"
 	"encoding/json"
 	"errors"
@@ -81,7 +82,7 @@ var grammars = map[string]grammar{
 	"peek":         {words: []wordKind{isBlock}},
 	"render":       {words: []wordKind{isBlock}},
 	"rows insert":  {words: []wordKind{isBlock}},
-	"cols insert":  {words: []wordKind{isBlock, isText}},
+	"cols insert":  {words: []wordKind{isBlock, isText}, flags: map[string]wordKind{"before": isPlain}},
 	"sheet add":    {flags: map[string]wordKind{"after": isSheet, "before": isSheet}},
 	"sheet rename": {words: []wordKind{isSheet, isPlain}},
 	"sheet copy":   {words: []wordKind{isSheet, isPlain}},
@@ -112,11 +113,11 @@ var grammars = map[string]grammar{
 	"cols fold":    {words: []wordKind{isBlock}},
 	"cols unfold":  {words: []wordKind{isBlock}},
 	"check":        {},
-	"lint":         {},
+	"lint":         {flags: map[string]wordKind{"sheet": isSheet}},
 	"info":         {},
-	"find":         {},
+	"find":         {flags: map[string]wordKind{"sheet": isSheet}},
 	"help":         {},
-	"query":        {},
+	"query":        {flags: map[string]wordKind{"into": isBlock, "table": isPlain}},
 	"diff":         {},
 	"agent-docs":   {},
 }
@@ -225,12 +226,15 @@ func leadStep(step HeldStep, l leader) ([]HeldStep, error) {
 			if err != nil {
 				return nil, err
 			}
-			for _, lot := range lots {
-				v, err := l.text(words[i+1], lot)
+			for k := range lots {
+				v, err := l.text(words[i+1], lots[k])
 				if err != nil {
 					return nil, err
 				}
-				out = append(out, lot.to, v)
+				lots[k].words = []string{v}
+			}
+			for _, x := range together(lots) {
+				out = append(out, x.to, x.words[0])
 			}
 		}
 		if len(words)%2 == 1 {
@@ -294,27 +298,28 @@ func leadStep(step HeldStep, l leader) ([]HeldStep, error) {
 				lots = []lot{{to: to, home: lots[0].home}}
 			}
 		}
-		if len(lots) > maxLots {
-			return nil, fmt.Errorf("%s stands in %d places now", words[0], len(lots))
-		}
-		if strings.HasSuffix(name, " delete") { // from the end, so that each still stands where it is said to
-			slices.Reverse(lots)
-		}
-		var out []HeldStep
-		for _, lot := range lots {
-			ws := []string{lot.to}
+		for k := range lots {
 			for i, w := range words[1:] {
 				if kind(i+1) == isText {
-					w, err = l.text(w, lot)
+					w, err = l.text(w, lots[k])
 				} else {
 					w, err = l.word(kind(i+1), w, sheet, words)
 				}
 				if err != nil {
 					return nil, err
 				}
-				ws = append(ws, w)
+				lots[k].words = append(lots[k].words, w)
 			}
-			out = append(out, made(ws, step.Input))
+		}
+		if lots = together(lots); len(lots) > maxLots {
+			return nil, fmt.Errorf("%s stands in %d places now", words[0], len(lots))
+		}
+		if strings.HasSuffix(name, " delete") { // from the end, so that each still stands where it is said to
+			slices.Reverse(lots)
+		}
+		var out []HeldStep
+		for _, x := range lots {
+			out = append(out, made(append([]string{x.to}, x.words...), step.Input))
 		}
 		return out, nil
 	}
@@ -338,6 +343,44 @@ type lot struct {
 	from grid.Range // as they were; Row 0 of home: not known
 	at   grid.Range
 	on   string
+	// words are those said of them, led.
+	words []string
+}
+
+// name writes where the cells are.
+func (x *lot) name() {
+	x.to = grid.QuoteSheet(x.on) + "!" + asRange(x.at)
+	if x.at.Rows() == 1 && x.at.Cols() == 1 {
+		x.to = grid.FormatRef(x.on, x.at)
+	}
+}
+
+// together joins lots that stand below each other now and say the same, as a
+// range filled down does: rows that a sort had spread, in their order again.
+func together(lots []lot) []lot {
+	if len(lots) < 2 || lots[0].on == "" {
+		return lots
+	}
+	slices.SortStableFunc(lots, func(a, b lot) int {
+		return cmp.Or(strings.Compare(a.on, b.on), a.at.C1-b.at.C1, a.at.C2-b.at.C2, a.at.R1-b.at.R1)
+	})
+	out := lots[:1]
+	for _, x := range lots[1:] {
+		l := &out[len(out)-1]
+		if l.on == x.on && l.at.C1 == x.at.C1 && l.at.C2 == x.at.C2 && l.at.R2+1 == x.at.R1 && x.at.R2 < grid.MaxRows &&
+			slices.EqualFunc(l.words, x.words, func(a, b string) bool {
+				// A formula, maybe after an operator: "> =B2".
+				i, j := strings.IndexByte(a, '=')+1, strings.IndexByte(b, '=')+1
+				return a == b && (i == 0 || !formula.HasRelativeRefs(a[i:])) ||
+					i > 0 && i == j && a[:i] == b[:j] && formula.Shift(a[i:], x.at.R1-l.at.R1, 0) == b[j:]
+			}) {
+			l.at.R2 = x.at.R2
+			l.name()
+			continue
+		}
+		out = append(out, x)
+	}
+	return out
 }
 
 func gone(ref string) error { return fmt.Errorf("%s is not there any more", ref) }
@@ -524,10 +567,7 @@ func (l leader) lots(ref string) ([]lot, error) {
 	}
 	for i := range done {
 		d := &done[i]
-		d.to = grid.QuoteSheet(d.on) + "!" + asRange(d.at)
-		if d.at.Rows() == 1 && d.at.Cols() == 1 {
-			d.to = grid.FormatRef(d.on, d.at)
-		}
+		d.name()
 		d.home = xlsx.CellAt{Sheet: sheet, Row: d.from.R1, Col: d.from.C1}
 	}
 	return done, nil

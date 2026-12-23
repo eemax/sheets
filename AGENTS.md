@@ -34,6 +34,20 @@ and CSV files without Excel. Module `github.com/eemax/sheets`.
 - **The engine** (`internal/engine`) computes formulas. `internal/xlsx`
   reads and edits files. `internal/cli` holds the commands, and
   `internal/delim` CSV.
+- **The package at the root** (`sheets.go` and the files beside it) is what other
+  programs build on: a workbook held in memory. It has no commands of its own:
+  `internal/cli/held.go` runs the command line's. So it stays small, and what is
+  exported stays: add to it, and rename nothing. It says nothing of any one program.
+  - `TestScriptsHeld` (`cmd/sheets`) runs every command of every script through it
+    too, and compares what is said and the file, to the byte. `TestEdits`, `TestTyped`
+    and `TestAgain…` (the root) make random changes on all fixtures: `SEED=n` for
+    others.
+  - A new command, flag or kind of word needs its line in `grammars`
+    (`internal/cli/lead.go`): which of its words are places. A command that reads
+    or writes another file does it with `a.readFile`, `a.beside` and `a.makeFile`
+    (`files.go`), never `os`: a held workbook's command may not touch the disk.
+  - An edit that moves cells records it (`recordOp`, `recordSort`, `recordSheet` in
+    `internal/xlsx/went.go`), or the package leads places wrongly.
 - **Command tests** are txtar scripts in `cmd/sheets/testdata`.
 - **Fixtures** from other producers come from `scripts/fixtures.py`
   (openpyxl, XlsxWriter). To add one without churning the others,

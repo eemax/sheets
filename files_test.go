@@ -119,6 +119,13 @@ func TestTouched(t *testing.T) {
 	if _, all := run(t, w, "set", "Sum!A3", `=INDIRECT("Costs!B3")`).Reads(); all {
 		t.Error("INDIRECT was believed")
 	}
+	sorted := run(t, w, "sort", "Costs!A1:D4", "Price")
+	if got := sorted.Cells(); len(got) != 1 || got[0].Place != (Place{"Sum", 2, 1}) { // INDIRECT("Costs!B2")
+		t.Errorf("sorted, and these are said to hold something else: %v", got)
+	}
+	if as, _ := run(t, w, "set", "Costs!E2:E4", "=B2*Sum!$A$1").Reads(); fmt.Sprint(as) != "[Costs!B2:B4 Sum!A1]" {
+		t.Errorf("a column reads %v", as)
+	}
 	c, err := w.Run(Cmd("rows", "insert", "Costs!2"), Cmd("style", "Costs!A3:B4", "bold"), Cmd("set", "Costs!C5", "2026-01-31"))
 	if err != nil {
 		t.Fatal(err)
