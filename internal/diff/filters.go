@@ -37,7 +37,7 @@ func filterChanges(a *grid.Workbook, sa *grid.Sheet, b *grid.Workbook, sb *grid.
 		default:
 			rows0, shown0 := old.Counts()
 			if rows, shown := o.Counts(); rows0-shown0 != rows-shown {
-				out = append(out, on(o)+" filtered as before ("+o.Words()+"), its rows judged again: "+strings.TrimPrefix(o.Says(), o.Words()+" · "))
+				out = append(out, on(o)+" filtered as before ("+o.Words()+"), other rows show: "+strings.TrimPrefix(o.Says(), o.Words()+" · "))
 			}
 		}
 	}

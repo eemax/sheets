@@ -176,6 +176,9 @@ type Ref struct {
 // a bare word like "Q1" may be either a sheet or a cell, isSheet is consulted
 // first for bare words.
 func ParseRef(s string, isSheet func(string) bool) (Ref, error) {
+	if isSheet != nil && s != "" && isSheet(s) {
+		return Ref{Sheet: s}, nil // one that ends in a space too
+	}
 	s = strings.TrimSpace(s)
 	if s == "" {
 		return Ref{}, nil

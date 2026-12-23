@@ -108,6 +108,16 @@ exec sheets write data.csv A1
 ! exec sheets filter data.csv data 'State = Open'
 stderr 'query'
 
+# A sheet whose name ends in a space.
+stdin orders.tsv
+exec sheets write odd.xlsx A1
+exec sheets sheet rename odd.xlsx Sheet1 'HR '
+exec sheets filter odd.xlsx 'HR ' 'State = Open'
+exec sheets set odd.xlsx '''HR ''!B2' Closed
+finish
+exec sheets filter odd.xlsx 'HR '
+stdout '3 of 8 rows shown'
+
 # What changed, told; and undone.
 exec sheets filter tab.xlsx Sales 'State = Open'
 exec sheets diff tab.xlsx

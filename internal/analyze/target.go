@@ -17,7 +17,9 @@ import (
 //	Sales[#Headers]              the header row (#Data, #Totals, #All)
 //	Sales[[#Totals],[Units]]     one cell of the total row
 func Resolve(wb *grid.Workbook, ref string) (sheet string, r *grid.Range, err error) {
-	ref = strings.TrimSpace(ref)
+	if wb.Sheet(ref) == nil { // a sheet's name may end in a space
+		ref = strings.TrimSpace(ref)
+	}
 	if name, inner, ok := structured(ref); ok && wb.Sheet(ref) == nil {
 		t, err := findTable(wb, name, inner)
 		if err != nil {
