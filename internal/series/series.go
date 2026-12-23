@@ -88,6 +88,9 @@ func ParseStep(s string) (Step, error) {
 	if err != nil || math.IsNaN(v) || math.IsInf(v, 0) {
 		return Step{}, fmt.Errorf("--step %s: want a number (5, -1, 0.5), or for dates day, weekday, week, month, quarter or year, with a number of them before it if more than one (3 months)", s)
 	}
+	if v == 0 {
+		return Step{}, fmt.Errorf("--step %s goes nowhere", s)
+	}
 	return Step{N: v / pct}, nil
 }
 

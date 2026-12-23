@@ -34,12 +34,10 @@ files without Excel, and says what each change did.
 
 ## Next
 
-1. **Filters that hide rows,** not only filter buttons.
-2. **Fill a series:** months, weekdays, numbers.
-3. **`render` draws conditional formats,** from what the held workbook knows of them, so
+1. **`render` draws conditional formats,** from what the held workbook knows of them, so
    that an agent sees what a person will.
-4. **Large workbooks:** what still loads the whole file (styles, columns, sheets) streams.
-5. **A new comparison with Python,** on tasks nobody has seen, before any claim is made.
+2. **Large workbooks:** what still loads the whole file (styles, columns, sheets) streams.
+3. **A new comparison with Python,** on tasks nobody has seen, before any claim is made.
 
 ## Later
 

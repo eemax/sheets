@@ -1,8 +1,10 @@
-# Moving data: clear, copy, move, sort, replace
+# Moving data: clear, copy, move, fill, sort, replace
 
     sheets sort book.xlsx Sales Revenue:desc         # a table's data rows, by header names
     sheets sort book.xlsx Sales Region Units:desc    # several keys
     sheets copy book.xlsx Sales!E2 Sales!E3:E200     # fill a formula down
+    sheets fill book.xlsx Plan!A2:A13 Jan            # a series: Jan, Feb, … Dec
+    sheets fill book.xlsx Plan!A2 2026-01-31 --step month --count 12   # or --until 2026-12-31
     sheets copy book.xlsx Model!B2:B20 Model!H2 --values   # or --look, --rules, --format (both), --borders
     sheets move book.xlsx Sales!H1:J20 Sales!A30     # cut and paste
     sheets clear book.xlsx Sales!A2:D100             # contents; --format, --notes, --links, --all
@@ -21,6 +23,11 @@
   formula's meaning (one reading another row by position, or a column left
   out of the sort) and says how to fix it. Running totals and other
   columns of alike formulas are fine.
+- `fill` goes on as Excel's fill handle does, from the first cells of the range,
+  or the one or two values given: months, weekdays, quarters, `Week 1`, dates,
+  numbers by the step between two (`Plan!A2:A20 5 10`) or `--step`; formulas
+  shift, and the look comes along. A range of one row fills to the right. One
+  number alone is only copied, as in Excel, and the output says so.
 - `replace` reads a changed value as typed input ("1,200" becomes a
   number); `--formulas` replaces in formula text instead; `--regex` takes
   groups as $1.

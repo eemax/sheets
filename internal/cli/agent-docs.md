@@ -20,8 +20,9 @@ edit with `to finish:` lines: run those commands, or the edit is half done.
   name columns `Q1 / Units`, `Q1 / Revenue`, ...; `peek` says
   `header rows 2-3`. Use those names in `--as`, `query` and `--append`.
 - `info`, `peek` and `read` flag hidden rows and columns (`hidden rows 5:9`)
-  and groups (`grouped rows 5:9 (folded)`). Their cells are still read and
-  counted; a filter in Excel may be hiding them.
+  and groups (`grouped rows 5:9 (folded)`), and filters in use
+  (`filtered: State = Open · 4 of 8 rows shown`). Hidden cells are still read and counted,
+  by `query` too, which says so: the filter's condition belongs in the `WHERE`.
 - In `peek`, formulas are shown once per column as a pattern, with `{r}` for
   the current row: `=D{r}-E{r}` means every row computes D minus E. A column
   listing several patterns has inconsistent formulas, which is worth checking.
@@ -341,7 +342,7 @@ naming a table that does not exist is refused.
   set), `getCell`, `getRow`, `getColumn`, `getOffsetRange`,
   `getResizedRange`, `getEntireRow`, `getSurroundingRegion`, `clear`,
   `delete` and `insert` of whole rows or columns, `copyFrom`, `moveTo`,
-  `getSort().apply`, `removeDuplicates`, `find`, `setHyperlink`, and
+  `getSort().apply`, `getVisibleView` (the rows a filter shows), `removeDuplicates`, `find`, `setHyperlink`, and
   `getFormat()` with font, fill, alignment, wrap, borders, widths. Tables
   are Excel tables, or a sheet's tables named as `query` names them
   (`Sales`, `Sales_2`): `getRange`, `getHeaderRowRange`,
@@ -353,9 +354,12 @@ naming a table that does not exist is refused.
   `getTable` and `addTable(range, hasHeaders)`, a range `group`, `ungroup`,
   `hideGroupDetails` and `showGroupDetails`. Names: `addNamedItem`,
   `getNamedItem(s)`, a name's `setFormula` and `delete`.
+- Filters: `getAutoFilter()` of a sheet or an Excel table (`apply` with
+  criteria, `clearCriteria`, `reapply`, `remove`), a table column's
+  `getFilter()` (`applyValuesFilter`, `applyCustomFilter`, …).
 - Not there: charts, conditional formats and
-  validation (use `chart add` or `set`, `cond`, `validate` after the script), and
-  filtering rows by criteria. Positions count from 0, as in Office Scripts.
+  validation (use `chart add` or `set`, `cond`, `validate` after the script).
+  Positions count from 0, as in Office Scripts.
 - No files or network; `--timeout` (default 1m) stops a runaway loop.
 
 ## Excel tables
@@ -417,7 +421,8 @@ naming a table that does not exist is refused.
 - What stays where it was, as in Excel, the output says: a link to a place
   in the workbook (`Data!C5`) keeps its address when that cell moves or its
   sheet is renamed (`sheets link` sets it anew). Deleting a filter's header
-  row or the column it is set on takes the filter off and shows its rows.
+  row or the one column it is set on takes the filter off and shows its rows;
+  with other columns filtered too, those judge the rows again.
 - Refused, with the reason: rows or columns put in or deleted through a
   pivot table or a what-if data table (Excel refuses too; delete all of it,
   or none), and deleting the table column a slicer is on.
@@ -468,11 +473,37 @@ naming a table that does not exist is refused.
 - `write --clear` and `query --into` refuse a sheet holding an Excel
   table (`table remove` first).
 
-## Moving data: clear, copy, move, sort, replace
+## Filters: show only some rows
+
+    sheets filter book.xlsx Sales 'State = Open' 'Units > 100'
+    sheets filter book.xlsx Sales 'Region in North, South'   # joins the others; --replace has it alone
+    sheets filter book.xlsx Sales                 # what is filtered, how many rows show
+    sheets filter book.xlsx Sales --clear State   # or --clear: every row shows again
+    sheets filter book.xlsx Sales --reapply       # after values changed
+    sheets filter book.xlsx Sales --off           # the buttons too
+
+- As Excel's filter buttons: the other rows are hidden, not deleted, and a
+  person sees the choice in the button. The target is a sheet, an Excel table,
+  or a range with its header row (`Sales!A3:F90`).
+- A condition is a header (or column letter) and: `= X`, `<> X`, `> 5`,
+  `between 1 and 9`, `in A, B`, `contains x`, `begins with x`, `ends with x`,
+  `blank`, `top 10`, `bottom 5%`, `above average`; two comparisons on a column
+  join with `and` or `or`. Dates: `>= 2026-03-01`, `in 2026-03`, `in March`,
+  `in Q1`. As in Excel, `=` and `in` go by what cells show, `>` by the value.
+- **Hidden rows still count** in SUM, COUNTIF and charts' sources; `SUBTOTAL(109,…)`
+  leaves them out. The output names the formulas that count them.
+- Values changed under a filter leave the rows as they stand, as in Excel; a
+  `to finish:` line says so. Sorting, and deleting shown and hidden rows
+  together, is refused until the filter is cleared.
+- To take rows out for good, or to another sheet, use `query --into`.
+
+## Moving data: clear, copy, move, fill, sort, replace
 
     sheets sort book.xlsx Sales Revenue:desc         # a table's data rows, by header names
     sheets sort book.xlsx Sales Region Units:desc    # several keys
     sheets copy book.xlsx Sales!E2 Sales!E3:E200     # fill a formula down
+    sheets fill book.xlsx Plan!A2:A13 Jan            # a series: Jan, Feb, … Dec
+    sheets fill book.xlsx Plan!A2 2026-01-31 --step month --count 12   # or --until 2026-12-31
     sheets copy book.xlsx Model!B2:B20 Model!H2 --values   # or --look, --rules, --format (both), --borders
     sheets move book.xlsx Sales!H1:J20 Sales!A30     # cut and paste
     sheets clear book.xlsx Sales!A2:D100             # contents; --format, --notes, --links, --all
@@ -491,6 +522,11 @@ naming a table that does not exist is refused.
   formula's meaning (one reading another row by position, or a column left
   out of the sort) and says how to fix it. Running totals and other
   columns of alike formulas are fine.
+- `fill` goes on as Excel's fill handle does, from the first cells of the range,
+  or the one or two values given: months, weekdays, quarters, `Week 1`, dates,
+  numbers by the step between two (`Plan!A2:A20 5 10`) or `--step`; formulas
+  shift, and the look comes along. A range of one row fills to the right. One
+  number alone is only copied, as in Excel, and the output says so.
 - `replace` reads a changed value as typed input ("1,200" becomes a
   number); `--formulas` replaces in formula text instead; `--regex` takes
   groups as $1.

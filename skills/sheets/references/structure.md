@@ -25,7 +25,8 @@
 - What stays where it was, as in Excel, the output says: a link to a place
   in the workbook (`Data!C5`) keeps its address when that cell moves or its
   sheet is renamed (`sheets link` sets it anew). Deleting a filter's header
-  row or the column it is set on takes the filter off and shows its rows.
+  row or the one column it is set on takes the filter off and shows its rows;
+  with other columns filtered too, those judge the rows again.
 - Refused, with the reason: rows or columns put in or deleted through a
   pivot table or a what-if data table (Excel refuses too; delete all of it,
   or none), and deleting the table column a slicer is on.

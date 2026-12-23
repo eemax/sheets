@@ -78,7 +78,7 @@ smaller, another paper size). What it does not look at at all:
 | `dataValidation@sqref` | the cells a validation is on | with cells | |
 | `formula1` `formula2` | a validation's formulas | reference | |
 | `autoFilter@ref` | a sheet's, table's or custom view's filter | with cells | Goes with its header row; the rows it hid show. |
-| `filterColumn@colId` | the column filtered, counted from the filter's first | with cells | The only one set goes with its column, and its rows show. One of several is refused: which rows then show is Excel's to work out. A table's filtered column is refused. Held by `TestFollowAsExcel`. |
+| `filterColumn@colId` | the column filtered, counted from the filter's first | with cells | The only one set goes with its column, and its rows show. One of several goes and the others judge the rows again; a table's the same. Held by `TestFollowAsExcel`. |
 | `sortState@ref` `sortCondition@ref` | how the rows were last sorted | with cells | |
 | `brk@id` | a page break, by the row or column before it | with cells | It belongs to the line after it, and is deleted with that one. |
 | `protectedRange@sqref` | cells a protected sheet lets some people edit | with cells | |

@@ -486,7 +486,7 @@ func (c *Column) Words(dated, d1904 bool) string {
 	}
 	var out []string
 	for _, v := range c.Values {
-		if strings.ContainsAny(v, ",\"") {
+		if strings.ContainsAny(v, `,"*?`) {
 			v = `"` + strings.ReplaceAll(v, `"`, `""`) + `"`
 		}
 		out = append(out, v)

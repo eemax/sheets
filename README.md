@@ -127,6 +127,8 @@ instructions, and `sheets agent-docs TOPIC` for a topic.
 | `validate <file> <target> <rule>` | Data validation: dropdown lists, number, date and length limits, formulas; `--prompt`, `--error`, `--warn`, `--list`, `--clear` |
 | `view <file> [sheet]` | Freeze panes, tab colour, gridlines, zoom, hidden rows and columns, filter buttons, active sheet |
 | `sort <file> <target> <col>[:desc]...` | Sorts a table's rows as Excel does; refuses a sort that would change what a formula means |
+| `filter <file> [target] ['Column condition'...]` | Hides the rows that do not meet the conditions, as Excel's filter buttons; without any says what is filtered; `--clear`, `--off`, `--replace`, `--reapply` |
+| `fill <file> <range> [start [next]]` | Goes on with a series as Excel's fill handle does: months, weekdays, dates, numbers; `--step`, `--count`, `--until`, `--right` |
 | `copy <file> <from> <to>`, `move` | Copy (formulas shift; `--values`, `--format`) or cut and paste (references follow) |
 | `clear <file> <target>` | Clears contents; `--format`, `--notes`, `--links`, `--all` |
 | `replace <file> <find> <with> [target]` | Find and replace in values, or `--formulas`; `--exact`, `--regex` |

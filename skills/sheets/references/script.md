@@ -35,7 +35,7 @@
   set), `getCell`, `getRow`, `getColumn`, `getOffsetRange`,
   `getResizedRange`, `getEntireRow`, `getSurroundingRegion`, `clear`,
   `delete` and `insert` of whole rows or columns, `copyFrom`, `moveTo`,
-  `getSort().apply`, `removeDuplicates`, `find`, `setHyperlink`, and
+  `getSort().apply`, `getVisibleView` (the rows a filter shows), `removeDuplicates`, `find`, `setHyperlink`, and
   `getFormat()` with font, fill, alignment, wrap, borders, widths. Tables
   are Excel tables, or a sheet's tables named as `query` names them
   (`Sales`, `Sales_2`): `getRange`, `getHeaderRowRange`,
@@ -47,7 +47,10 @@
   `getTable` and `addTable(range, hasHeaders)`, a range `group`, `ungroup`,
   `hideGroupDetails` and `showGroupDetails`. Names: `addNamedItem`,
   `getNamedItem(s)`, a name's `setFormula` and `delete`.
+- Filters: `getAutoFilter()` of a sheet or an Excel table (`apply` with
+  criteria, `clearCriteria`, `reapply`, `remove`), a table column's
+  `getFilter()` (`applyValuesFilter`, `applyCustomFilter`, …).
 - Not there: charts, conditional formats and
-  validation (use `chart add` or `set`, `cond`, `validate` after the script), and
-  filtering rows by criteria. Positions count from 0, as in Office Scripts.
+  validation (use `chart add` or `set`, `cond`, `validate` after the script).
+  Positions count from 0, as in Office Scripts.
 - No files or network; `--timeout` (default 1m) stops a runaway loop.

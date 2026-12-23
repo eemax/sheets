@@ -1,0 +1,77 @@
+# A series goes on as Excel's fill handle has it.
+exec sheets fill book.xlsx Plan!A2:A13 Jan
+stdout 'A2:A13: Jan, Feb, Mar … Dec'
+exec sheets fill book.xlsx Plan!B2:B13 2026-01-31 --step month
+exec sheets fill book.xlsx Plan!C2 5 10 --count 12
+exec sheets fill book.xlsx Plan!D1:G1 Q3
+exec sheets fill book.xlsx Plan!D2 2026-01-01 --step weekday --until 2026-01-09
+exec sheets read book.xlsx Plan!A1:G13
+cmp stdout plan.read
+# To the right only when asked, where it could be either.
+exec sheets fill book.xlsx Plan!A20 'Week 9' --count 3 --right
+exec sheets read book.xlsx Plan!A20:C20
+stdout '^20	Week 9	Week 10	Week 11$'
+# A formula shifts, the look comes along, and what is alone is copied, and said.
+exec sheets set book.xlsx Plan!H2 '=C2*2' Plan!I2 7
+exec sheets style book.xlsx Plan!H2 bold fill=yellow format=0.00
+exec sheets fill book.xlsx Plan!H2:H6
+exec sheets read book.xlsx Plan!H5:H6 --formulas
+stdout '^6	=C6\*2$'
+exec sheets style book.xlsx Plan!H2:H6 --show
+stdout 'H2:H6 .*bold.*0\.00'
+exec sheets fill book.xlsx Plan!I2:I5
+stdout 'only copied, as in Excel \(I2\)'
+exec sheets read book.xlsx Plan!I5
+stdout '^5	7$'
+exec sheets fill book.xlsx Plan!J2:J5 7 --step -2
+exec sheets read book.xlsx Plan!J5
+stdout '^5	1$'
+
+# Refused, with the reason.
+cp book.xlsx same.xlsx
+! exec sheets fill book.xlsx Plan!K2 Jan
+stderr 'give how many cells|--count'
+! exec sheets fill book.xlsx Plan!K2 5 --step month --count 3
+stderr 'date'
+! exec sheets fill book.xlsx Plan!K2 5 --step 5 --until 3
+stderr .
+! exec sheets fill book.xlsx Plan!K2 2026-01-01 --step fortnight --count 3
+stderr 'day, weekday, week, month, quarter'
+cmp book.xlsx same.xlsx
+
+# An Excel table filled past its end grows; its total row is not written over.
+exec sheets write tab.xlsx Data!A1 -i t.csv
+exec sheets table add tab.xlsx Data!A1:B3 --name T_
+exec sheets fill tab.xlsx Data!A2:A3 --count 5
+exec sheets info tab.xlsx
+stdout 'A1:B6'
+exec sheets table total tab.xlsx T_ Units=sum
+! exec sheets fill tab.xlsx Data!A2:A3 --count 8
+stderr 'total row of Excel table'
+
+# CSV.
+exec sheets write data.csv A1 -i t.csv
+exec sheets fill data.csv A2:A3 --count 4
+exec cat data.csv
+stdout '^2026-04-01,$'
+
+-- t.csv --
+When,Units
+2026-01-01,5
+2026-02-01,7
+-- plan.read --
+Plan!A1:G13
+	A	B	C	D	E	F	G
+1				Q3	Q4	Q1	Q2
+2	Jan	2026-01-31	5	2026-01-01
+3	Feb	2026-02-28	10	2026-01-02
+4	Mar	2026-03-31	15	2026-01-05
+5	Apr	2026-04-30	20	2026-01-06
+6	May	2026-05-31	25	2026-01-07
+7	Jun	2026-06-30	30	2026-01-08
+8	Jul	2026-07-31	35	2026-01-09
+9	Aug	2026-08-31	40
+10	Sep	2026-09-30	45
+11	Oct	2026-10-31	50
+12	Nov	2026-11-30	55
+13	Dec	2026-12-31	60

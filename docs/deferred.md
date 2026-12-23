@@ -219,6 +219,25 @@ from here when there is time; the reasons still apply unless noted.
   large CSV costs what editing an .xlsx of its size does (see streaming).
 - `render` draws .xlsx only; a CSV file has no formatting to draw.
 
+## Filters and series
+
+- **By a cell's colour or icon,** and by the day it is (`today`, `last week`,
+  `year to date`): not offered. One the file holds stays, and sheets says it does
+  not judge its rows.
+- **Sorting under a filter, and deleting shown and hidden rows at once:** Excel
+  touches the rows shown alone. sheets refuses, and gives the command that clears
+  the filter.
+- **`copy`, `clear` and `fill` over hidden rows** take them in, and say so; Excel
+  passes over them.
+- **A total right below a filter:** Excel takes it in as a row when a filter is
+  applied again. sheets stops at one, and says so.
+- **Advanced filters** (criteria in cells) are Excel's to make. One that is there is
+  kept.
+- **Growth** (2, 4, 8) as a series, Excel's custom lists beyond months and weekdays,
+  their names in other languages, and `autoFill` in scripts are not there.
+- **`> co-op`** and other texts Windows and the Mac order apart are refused as a
+  condition.
+
 ## Streaming edits (step 6)
 
 - Streaming covers writing values, inserting and deleting rows and

@@ -249,8 +249,8 @@ func TestTableRowsAsExcel(t *testing.T) {
 	}
 	insert := regexp.MustCompile(`^insert into range \(range "A(\d+):C\d+" of worksheet "(\w+)" of wb\)`)
 	for _, e := range edits {
-		if len(e.Commands) > 0 {
-			continue
+		if len(e.Commands) > 0 || strings.HasPrefix(e.Name, "filter-") || strings.HasPrefix(e.Name, "series-") {
+			continue // those record what sheets does otherwise, or has no command for
 		}
 		held++
 		t.Run(e.Name, func(t *testing.T) {

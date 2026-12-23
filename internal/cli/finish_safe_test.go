@@ -73,7 +73,7 @@ func TestFinishSafe(t *testing.T) {
 	if raceSlow > 1 {
 		return
 	}
-	for _, k := range []string{"copy --look", "copy --borders", "copy --rules", "set", "set --raw", "name", "validate", "chart", "sheet redate"} {
+	for _, k := range []string{"copy --look", "copy --borders", "copy --rules", "set", "set --raw", "name", "validate", "chart", "sheet redate", "filter"} {
 		if n[k] == 0 {
 			t.Errorf("no command of the kind %q was tried", k)
 		}
@@ -309,7 +309,21 @@ func safeEdits(wb *grid.Workbook) []safeEdit {
 			side.WriteString(text(r, u.C2, 0, 1, "") + "\n")
 		}
 		add("a column beside", side.String(), "write", "@", "--from", "tsv", cell(u.R1, u.C2+1))
+		// A filter left behind by a value typed in a row it shows.
+		if x := s.Get(u.R1+1, u.C1); x.Kind != grid.Empty && x.Kind != grid.Error {
+			for _, target := range append([]string{grid.FormatRef(s.Name, u)}, safeTables(s)...) {
+				add("filtered, and a value typed over", "filter "+words.Quote(target)+" "+words.Quote(grid.ColName(u.C1)+" not blank")+
+					"\nset "+words.Quote(cell(u.R1+1, u.C1))+" ''\n", "do", "@")
+			}
+		}
 		add("copied", "", "sheet", "copy", "@", s.Name, "Copy of it")
+	}
+	return out
+}
+
+func safeTables(s *grid.Sheet) (out []string) {
+	for _, t := range s.Tables {
+		out = append(out, t.Name)
 	}
 	return out
 }
@@ -627,7 +641,7 @@ func (was seen) changed(now seen, f toFinish, cmds [][]string) (out []string) {
 		if b.Kind == grid.Error && a.Kind != grid.Error {
 			say("%s: %s became %s", at, a.Text, b.Text)
 		}
-		if same := xlsx.SameResult(a, b); !same && !written && (a.Formula == "" && !now.spilled[at] || !has("set") && !has("name")) {
+		if same := xlsx.SameResult(a, b); !same && !written && !(has("filter") && a.Formula != "") && (a.Formula == "" && !now.spilled[at] || !has("set") && !has("name")) {
 			say("%s: %v became %v", at, a, b)
 		}
 		if x, y := was.codes[at], now.codes[at]; x != y && x != "General" && !on(at, "style", 2) && !strings.HasPrefix(x, fmt.Sprint(grid.General)) {
@@ -711,7 +725,7 @@ func (was seen) changed(now seen, f toFinish, cmds [][]string) (out []string) {
 		} else if a != b && !(has("name") && slices.ContainsFunc(cmds, func(c []string) bool {
 			return strings.Contains(n, "name="+c[len(c)-1]) || len(c) > 3 && strings.Contains(n, "name="+c[3])
 		})) &&
-			!(has("view") && strings.Contains(n, "_FilterDatabase")) {
+			!((has("view") || has("filter")) && strings.Contains(n, "_FilterDatabase")) {
 			say("the name %s: %s became %s", n, a, b)
 		}
 	}
@@ -720,7 +734,7 @@ func (was seen) changed(now seen, f toFinish, cmds [][]string) (out []string) {
 		if has("style") || has("copy --look") { // a column is widened for what it now shows
 			a, b = safeCols.ReplaceAllString(a, ""), safeCols.ReplaceAllString(b, "")
 		}
-		if a != b && !(has("view") && strings.HasPrefix(k, "filter ")) {
+		if a != b && !((has("view") || has("filter")) && strings.HasPrefix(k, "filter ")) {
 			i := 0
 			for i < min(len(a), len(b)) && a[i] == b[i] {
 				i++

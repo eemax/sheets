@@ -13,8 +13,9 @@
   name columns `Q1 / Units`, `Q1 / Revenue`, ...; `peek` says
   `header rows 2-3`. Use those names in `--as`, `query` and `--append`.
 - `info`, `peek` and `read` flag hidden rows and columns (`hidden rows 5:9`)
-  and groups (`grouped rows 5:9 (folded)`). Their cells are still read and
-  counted; a filter in Excel may be hiding them.
+  and groups (`grouped rows 5:9 (folded)`), and filters in use
+  (`filtered: State = Open · 4 of 8 rows shown`). Hidden cells are still read and counted,
+  by `query` too, which says so: the filter's condition belongs in the `WHERE`.
 - In `peek`, formulas are shown once per column as a pattern, with `{r}` for
   the current row: `=D{r}-E{r}` means every row computes D minus E. A column
   listing several patterns has inconsistent formulas, which is worth checking.

@@ -8,7 +8,7 @@ stdout '\[references/ranges.md\]\(references/ranges.md\)'
 ! stdout '## Styling on request'
 
 exec sheets skill --install --dir skills
-stdout 'installed skills/sheets \(SKILL.md and 19 references\)'
+stdout 'installed skills/sheets \(SKILL.md and 20 references\)'
 exists skills/sheets/SKILL.md
 exists skills/sheets/references/style.md
 exists skills/sheets/references/addresses.md
@@ -29,7 +29,7 @@ stdout '`sheets agent-docs ranges`'
 ! stdout 'references/ranges.md'
 exec sheets agent-docs cond sort
 stdout '^## Styling on request: style, cond, validate, view$'
-stdout '^## Moving data: clear, copy, move, sort, replace$'
+stdout '^## Moving data: clear, copy, move, fill, sort, replace$'
 ! stdout '^## Reading$'
 exec sheets agent-docs refs
 stdout '^## References$'

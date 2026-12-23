@@ -633,7 +633,7 @@ func (a *app) viewCmd() *cobra.Command {
   sheets view book.xlsx Sales --freeze none
   sheets view book.xlsx Sales --tab green --gridlines off --zoom 120
   sheets view book.xlsx Sales --hide C:D --hide 40:45 --show F
-  sheets view book.xlsx Sales --filter A1:F200   # filter buttons; --filter off
+  sheets view book.xlsx Sales --filter A1:F200   # filter buttons alone; sheets filter hides rows by them
   sheets view book.xlsx Sales --active           # the sheet Excel opens on
 
 --freeze takes the first cell that scrolls (B2 keeps row 1 and column A),
@@ -748,7 +748,7 @@ header and sets gridlines and filters itself; it keeps what view sets.`,
 	f.IntVar(&zoom, "zoom", 0, "zoom in percent")
 	f.StringArrayVar(&hide, "hide", nil, "hide rows (5:9) or columns (C:D) (repeatable)")
 	f.StringArrayVar(&show, "show", nil, "show hidden rows or columns again (repeatable)")
-	f.StringVar(&filter, "filter", "", "put filter buttons on a range's first row, or off")
+	f.StringVar(&filter, "filter", "", "put filter buttons on a range's first row, or off (sheets filter hides rows)")
 	f.BoolVar(&active, "active", false, "make this the sheet Excel opens on")
 	return cmd
 }

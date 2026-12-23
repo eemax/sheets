@@ -106,6 +106,9 @@ within 1 part in 10^12 ("close", counted apart); everything else exactly.
   filtered columns, hidden rows, names, rules and validations (the book
   `linked.xlsx` has them around tables, `beside.xlsx` cells beside tables,
   `rules.xlsx` and `within.xlsx` several rules each: `scripts/beside_book.py`);
+  `show: filters` every filter as the file has it, its hidden name and the rows
+  hidden; `show: formats` how each cell's number is shown; `show: no cells` leaves
+  the cells out;
   `show: rules` the conditional formats in the order Excel tries them. A case without `sheets:` lines is one no command
   makes: `TestTableRowsAsExcel` holds the editor to it. A pattern asks several: `record-edits 'group-*'`.
 - **Where something that names a cell goes** (a sparkline, a page break, an
@@ -189,3 +192,11 @@ within 1 part in 10^12 ("close", counted apart); everything else exactly.
 - **Names like T1 are cell addresses:** Excel calls a table so named corrupt.
 - **Graph now and then hangs on an upload.** The client asks again after 25 s,
   and waits as long as `Retry-After` says when refused.
+- **A workbook whose formulas go round in a circle** (B2 holding `=B2&1`) opens
+  with a dialog that stops Excel for everyone (2026-12-24). Look over the
+  formulas of a new case's book first: a reference to its own cell is easy to
+  write by mistake.
+- **A filter can be set and changed by script** (`autofilter range`, `show all
+  data`, `apply filter`), so its cases need no person. On a table's own filter
+  `show all data` is refused. Each question wants a sheet of its own:
+  `scripts/filter_books.py` makes the books and the cases.

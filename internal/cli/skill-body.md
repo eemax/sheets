@@ -34,6 +34,8 @@ Each output ends with a `next:` line suggesting what to run next.
     sheets rows group book.xlsx 'Sales!5:9' --fold       # also: ungroup, fold, unfold; and cols
     sheets name book.xlsx Rates!B2 Tax_Rate              # also: --rename, --delete, --list
     sheets sort book.xlsx Sales Revenue:desc             # also: copy, move, clear, replace
+    sheets filter book.xlsx Sales 'State = Open'         # hides the other rows; --clear shows them
+    sheets fill book.xlsx Plan!A2:A13 Jan                # a series: Jan, Feb, … Dec
     sheets fmt book.xlsx                                 # the house style
     sheets style book.xlsx 'Sales[Revenue]' format=currency decimals=0
     sheets cond book.xlsx 'Sales[Margin]' '< 0' color=red
@@ -150,7 +152,8 @@ Before a task, read its part of the guide:
 | Scripts in TypeScript or JavaScript (Office Scripts) | [[script]] |
 | Making and changing Excel tables | [[tables]] |
 | Inserting, deleting or grouping rows and columns; sheets; names | [[structure]] |
-| Clearing, copying, moving, sorting, find and replace | [[ranges]] |
+| Showing only the rows that meet conditions (`filter`) | [[filter]] |
+| Clearing, copying, moving, sorting, filling a series, find and replace | [[ranges]] |
 | Notes and hyperlinks | [[notes]] |
 | CSV and TSV files, converting | [[csv]] |
 | Checking a workbook (`check`, `lint`, `diff`) | [[check]] |

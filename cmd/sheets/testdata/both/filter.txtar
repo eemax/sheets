@@ -1,0 +1,141 @@
+# Rows filtered as Excel's filter buttons do, added to, cleared, and what each
+# edit does under a filter in use.
+stdin orders.tsv
+exec sheets write book.xlsx Orders!A1
+exec sheets set book.xlsx Orders!H1 '=SUM(C2:C9)' Orders!H2 '=SUBTOTAL(109,C2:C9)' Orders!H3 '=SUBTOTAL(9,C2:C9)'
+
+# One condition: the count, the formulas that count hidden rows, SUBTOTAL anew.
+exec sheets filter book.xlsx Orders 'State = Open'
+stdout '^Orders!A1:D9: 4 of 8 rows shown, 4 hidden$'
+stdout '^  State = Open$'
+stdout '1 formula counts the hidden rows too: H1; SUBTOTAL\(109,...\) leaves them out \(as H2, H3 do\)'
+stdout 'Orders!H2 760 → 410, Orders!H3 760 → 410'
+part book.xlsx xl/worksheets/sheet1.xml
+stdout 'filterMode="true"'
+stdout '<autoFilter ref="A1:D9"><filterColumn colId="1"><filters><filter val="Open"/></filters></filterColumn></autoFilter>'
+# Another joins it, its own column's is replaced, --replace has it alone.
+exec sheets filter book.xlsx Orders 'Units > 50' 'Region in North, East'
+stdout '2 of 8 rows shown, 6 hidden'
+exec sheets filter book.xlsx Orders 'Units between 60 and 120'
+stdout '^  Units between 60 and 120$'
+stdout '1 of 8 rows shown'
+exec sheets filter book.xlsx Orders --clear Region
+stdout '2 of 8 rows shown'
+exec sheets filter book.xlsx Orders --replace 'Date in 2026-02'
+stdout '2 of 8 rows shown'
+! stdout 'State'
+exec sheets filter book.xlsx Orders --clear
+stdout 'nothing filtered, all 8 rows show'
+exec sheets filter book.xlsx Orders --off
+stdout 'the filter is off'
+exec sheets filter book.xlsx Orders
+stdout 'has no filter'
+
+# What cannot be judged as Excel would is refused, and nothing changes.
+cp book.xlsx same.xlsx
+! exec sheets filter book.xlsx Orders 'Date >= 3/1/2026'
+stderr 'which is the month cannot be told|dates are written 2026-03-31'
+! exec sheets filter book.xlsx Orders 'State = Openn'
+stderr 'no cell of the column shows Openn; it shows Open, Closed'
+! exec sheets filter book.xlsx Orders 'Stat = Open'
+stderr 'starts with no column of the filter; they are: Region, State, Units, Date'
+! exec sheets filter book.xlsx Orders 'Units about 5'
+stderr 'a condition is one of'
+! exec sheets filter book.xlsx Orders 'Units top 501'
+stderr 'Excel takes 1 to 500'
+cmp book.xlsx same.xlsx
+
+# Values changed: the rows stay, and what is to finish says so.
+exec sheets filter book.xlsx Orders 'State = Open'
+exec sheets set book.xlsx Orders!B2 Closed Orders!B3 Open
+stdout 'row 2 shows but no longer meets the filter; row 3 meets it and is hidden: sheets filter book.xlsx Orders --reapply'
+exec sheets read book.xlsx Orders!A1:C4
+stdout 'filtered: State = Open · 4 of 8 rows shown; hidden here: 3:4'
+exec sheets lint book.xlsx
+stdout 'row 2 shows but no longer meets'
+exec sheets filter book.xlsx Orders
+stdout 'row 2 shows but no longer meets'
+exec sheets set book.xlsx Orders!B5 Closed
+finish
+exec sheets filter book.xlsx Orders
+stdout '3 of 8 rows shown'
+! stdout 'no longer'
+# Rows put in show, below the filter too, and the filter grows with those within.
+exec sheets rows insert book.xlsx Orders!4 -n 2
+exec sheets filter book.xlsx Orders
+stdout '^Orders!A1:D11: 5 of 10 rows shown'
+# Rows shown and hidden are not deleted or sorted together.
+! exec sheets rows delete book.xlsx Orders!2:4
+stderr 'hides 2 of rows 2:4, which Excel would leave, deleting only those shown \(3:4\).*sheets filter <file> Orders --clear'
+! exec sheets sort book.xlsx Orders Units
+stderr 'Excel would sort the rows shown.*sheets filter <file> Orders --clear'
+exec sheets rows delete book.xlsx Orders!4:5
+exec sheets filter book.xlsx Orders
+stdout '^Orders!A1:D9: 3 of 8 rows shown'
+# Copied and cleared with the hidden rows, and said.
+exec sheets copy book.xlsx Orders!A1:D9 Copy!A1 --values
+stdout 'hides rows 2, 4:5, 7, 9, copied too: Excel passes over hidden rows'
+# A filtered column gone: the others judge again; the last, and all show.
+exec sheets filter book.xlsx Orders 'Units > 70'
+stdout '1 of 8 rows shown'
+exec sheets cols delete book.xlsx Orders!B
+stdout 'the filter on column State went with it, and the rows were judged by the rest again, as in Excel: 5 of 8 rows show'
+exec sheets filter book.xlsx Orders
+stdout '^  Units > 70$'
+exec sheets cols delete book.xlsx Orders!B
+stdout 'the filter set on Orders!A1:C9 went with its column, and the rows it hid show'
+exec sheets undo book.xlsx
+
+# An Excel table's own filter, and its total row.
+stdin orders.tsv
+exec sheets write tab.xlsx Data!A1
+exec sheets table add tab.xlsx Data!A1:D9 --name Sales
+exec sheets table total tab.xlsx Sales Units=sum
+exec sheets filter tab.xlsx Sales 'Units top 3'
+stdout '^table Sales \(Data!A1:D9\): 3 of 8 rows shown, 5 hidden$'
+stdout 'Data!C10 760 → 470'
+exec sheets info tab.xlsx
+stdout 'filtered: Units top 3 · 3 of 8 rows shown'
+exec sheets query tab.xlsx 'SELECT COUNT(*) FROM Sales'
+stdout '^8$'
+stdout 'note: Sales is filtered \(Units top 3\): the 5 rows it hides counted here too'
+exec sheets cols delete tab.xlsx 'Sales[Units]'
+stdout 'the filter on column Units went with it.*8 of 8 rows show'
+
+# A CSV file has no rows to hide.
+stdin orders.tsv
+exec sheets write data.csv A1
+! exec sheets filter data.csv data 'State = Open'
+stderr 'query'
+
+# What changed, told; and undone.
+exec sheets filter tab.xlsx Sales 'State = Open'
+exec sheets diff tab.xlsx
+stdout 'table Sales filtered: State = Open · 4 of 8 rows shown'
+exec sheets undo tab.xlsx
+exec sheets filter tab.xlsx Sales
+stdout 'nothing filtered, all 8 rows show'
+
+# Scripts.
+exec sheets script tab.xlsx filter.ts
+stdout '^3 true Open,Open,Open$'
+stdout 'filtered table Sales'
+
+-- filter.ts --
+function main(workbook: ExcelScript.Workbook) {
+  const t = workbook.getTable("Sales")!;
+  t.getAutoFilter().apply(t.getRange(), 1, { filterOn: ExcelScript.FilterOn.values, values: ["Open"] });
+  t.getColumnByName("Region")!.getFilter().applyCustomFilter("<>East");
+  const view = t.getRangeBetweenHeaderAndTotal().getVisibleView();
+  console.log(view.getRowCount(), t.getAutoFilter().getIsDataFiltered(), view.getValues().map(r => r[1]).join(","));
+}
+-- orders.tsv --
+Region	State	Units	Date
+North	Open	120	2026-01-05
+South	Closed	80	2026-01-20
+North	Closed	45	2026-02-03
+East	Open	200	2026-02-14
+South	Open	60	2026-03-01
+East	Late	75	2026-03-09
+North	Open	30	2026-03-30
+West	Closed	150	2026-04-02

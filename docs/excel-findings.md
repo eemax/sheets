@@ -271,6 +271,61 @@ result, so it is what a fix should give.
     (`excel-edits/rules-within`). sheets keeps it one rule, whose formula says the same
     in every row, as it did before.
 
+### Filters
+
+Asked of desktop Excel on 2026-12-24 by script (`excel-edits/filter-*`; the books and
+questions come from `scripts/filter_books.py`). `TestFilterAsExcel` judges every filter
+Excel stored there over the same cells and compares the rows hidden.
+
+- **A list, and `=`, go by what the cell shows,** trimmed, without regard to case, a
+  no-break space as a space, `ß` as `ss`, `é` not as `e`. `=10` finds no 10 shown as
+  `10.00`; 10.004 shown as `10.00` is found by `=10.00`. `<>`, `>` and `<` go by
+  the value and compare numbers with numbers, texts with texts.
+- **filter-by-value**, on purpose: sheets takes `= 10` for the value, and ticks whatever
+  its cells show (`10.00` and `10`), as a person does in the list; a date with
+  its day. A value no cell shows is refused; Excel's script hides every row.
+- **Wildcards** match texts alone, never a number. A value in the file that begins with
+  a space matches nothing.
+- **Top and average:** top 10 lets ties through; a percentage takes at least one
+  row; an error in the column stops both. An average is kept in the file and
+  is the one of when it was applied.
+- **No edit judges the rows again.** Typing, inserting, deleting, a new row below: the
+  rows stay as they are until Reapply or another condition. `to finish:` says so.
+- **Applied again, a filter takes in what stands right below it, a total too**
+  (**filter-over-total**): then the total is judged as a row, and hidden. sheets
+  stops at a formula summing the rows. Excel's hidden name `_FilterDatabase` stays
+  behind at that, and with a new condition only that one judges the rows taken in
+  (**filter-new-rows**); sheets writes both as Reapply leaves them.
+- **Rows shown and hidden together:** deleting, sorting, clearing, copying and filling
+  touch the rows shown alone. sheets refuses to delete or sort them so
+  (**filter-hidden-among**), and otherwise names the hidden rows it took in.
+- **A column that is filtered deleted:** the others judge the rows again; the only
+  one, and every row shows. In a table too.
+- **A filter shows rows hidden by hand or folded** that it lets through, and clearing it
+  shows every row of its range.
+- **A sheet has one filter, each table its own.** Asked to filter another range inside
+  the one there, Excel takes the one there; sheets refuses
+  (**filter-one-range**).
+
+### Series
+
+Asked the same day (`excel-edits/series-*`), by script's `autofill`.
+
+- **One number is copied, one date goes on.** Two cells give the step, three or more
+  the line through them. But a number, date or name alone beside a column
+  that goes on goes on too, unless another like it stands beside it.
+- **Lists** (Jan, January, Mon, Monday) keep the case of the first; `Q4` is followed by
+  `Q1`, `Week 9` by `Week 10`, `Item 009` by `Item 010`.
+- **Months end as they began:** from 31 January by months: 28 February, 31 March. A date
+  shown as `mmm-yy` goes on by months by itself. Excel's Series dialog, and `--step month`,
+  keep the day: 28 February goes on as 28 March. The menu's Fill Months keeps the end of
+  the month from any last day (29 February, 31 March); start from a 31st for that.
+- **growth-not-filled**: 2, 4, 8 by growth is asked for by name in Excel, and not in
+  sheets.
+- **fill-over-total**: filled over a table's total row Excel writes a text there; sheets
+  refuses.
+- **series-last-digit**: a clock's 16th digit is Excel's own rounding.
+
 ### Tables and groups
 
 `sheets table`, `sheet copy` of a sheet with a table, and `rows|cols group` were
@@ -349,7 +404,7 @@ editors. The whole list, place by place, is [what-follows.md](what-follows.md).
 | a sparkline's data deleted | the sparkline stays, empty | the same |
 | rows above a page break deleted | the break belongs to the line after it, and goes with that | the same |
 | a drawing whose rows are all deleted | goes with them, unless it does not move with cells | the same |
-| the column a filter is set on deleted, or its header row | the filter goes, and the rows it hid show | the same, and says so |
+| the one column a filter is set on deleted, or its header row | the filter goes, and the rows it hid show | the same, and says so |
 | a table takes in a row | a chart, a sparkline and a pivot table's source (a range too, not only the table's name) take it in | the same |
 | the cell a link in the workbook goes to moves, or its sheet is renamed | the link keeps its address | the same, and says so |
 | the cells live data (RTD) goes to move | not asked: Excel lists them again from the formulas | they follow |

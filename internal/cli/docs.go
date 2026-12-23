@@ -38,6 +38,7 @@ var docTopics = []struct {
 	{"script", []string{"scripts", "office-scripts", "js", "ts", "typescript", "javascript"}, "Scripts: Office Scripts"},
 	{"tables", []string{"table"}, "Excel tables"},
 	{"structure", []string{"group", "rows", "cols", "columns", "sheet", "sheets"}, "Rows, columns and sheets"},
+	{"filter", []string{"filters", "autofilter"}, "Filters: show only some rows"},
 	{"ranges", []string{"clear", "copy", "move", "sort", "replace", "fill", "series"}, "Moving data: clear, copy, move, fill, sort, replace"},
 	{"notes", []string{"note", "link", "links"}, "Notes and links"},
 	{"csv", []string{"convert"}, "CSV files"},
