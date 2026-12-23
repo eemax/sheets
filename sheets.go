@@ -176,11 +176,19 @@ func (e *Err) Unwrap() error { return e.Err }
 // none of them is made, and the error is an *Err. The workbook itself stays as
 // it is; the one they leave is the Change's After.
 func (w *Workbook) Run(cmds ...Command) (*Change, error) {
+	r, err := cli.RunHeld(w.name, w.state, stepsOf(cmds))
+	return w.changed(r, cmds, err)
+}
+
+func stepsOf(cmds []Command) []cli.HeldStep {
 	steps := make([]cli.HeldStep, len(cmds))
 	for i, c := range cmds {
 		steps[i] = cli.HeldStep{Args: c.Words, Input: c.input(), JSON: c.JSON, Files: c.Files}
 	}
-	r, err := cli.RunHeld(w.name, w.state, steps)
+	return steps
+}
+
+func (w *Workbook) changed(r *cli.HeldRun, cmds []Command, err error) (*Change, error) {
 	if err != nil {
 		var at *cli.StepError
 		if errors.As(err, &at) {
@@ -188,7 +196,7 @@ func (w *Workbook) Run(cmds ...Command) (*Change, error) {
 		}
 		return nil, err
 	}
-	c := &Change{Before: w, After: w, Note: r.Note, run: r}
+	c := &Change{Before: w, After: w, Commands: cmds, Note: r.Note, run: r}
 	for i := range cmds {
 		c.Said = append(c.Said, Said{string(r.Said[i]), r.Failed[i], r.Made[i]})
 	}

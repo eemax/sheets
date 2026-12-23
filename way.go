@@ -248,10 +248,15 @@ func (s step) formula(f string, at Place) string {
 		}
 		return formula.MoveRefs(f, home, now, formula.Move{From: m.From.Sheet, Src: m.From.cells(), To: m.Sheet, DR: m.Down, DC: m.Right})
 	case s.Sorted != nil:
-		// References stay where they are, but those of a row that moves go
-		// with it.
-		if to, _ := s.to(at); at.Col > 0 && at.Row > 0 {
-			return formula.Shift(f, to.Row-at.Row, 0)
+		// References stay where they are, but those of a row that moves to the
+		// row itself go with it.
+		if to, _ := s.to(at); at.Col > 0 && at.Row > 0 && to.Row != at.Row {
+			f, _ = formula.Lead(f, func(sheet string, a, b formula.Spot) (formula.Spot, formula.Spot, bool) {
+				if (sheet == "" || strings.EqualFold(sheet, home)) && a.Row == at.Row && b.Row == at.Row {
+					a.Row, b.Row = to.Row, to.Row
+				}
+				return a, b, true
+			})
 		}
 	case s.Sheet != nil && s.Sheet.Was != "":
 		if s.Sheet.Now == "" {

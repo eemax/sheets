@@ -17,6 +17,8 @@ type Change struct {
 	// Before is the workbook the commands ran on, and After the one they left:
 	// the same one when they only read.
 	Before, After *Workbook
+	// Commands are those that were run.
+	Commands []Command
 	// Said is what each command answered, in turn.
 	Said []Said
 	// Way tells where every cell went.

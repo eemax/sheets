@@ -40,7 +40,12 @@ type HeldRun struct {
 	// what was computed.
 	Went []xlsx.Went
 
-	name      string
+	name string
+	// Starts are the workbook each command began on, and Upto how many of Went had
+	// gone by its end.
+	Starts []*xlsx.State
+	Upto   []int
+
 	dir, path string // dir + name
 	before    *xlsx.State
 	session   *session
@@ -70,6 +75,23 @@ var notHeld = map[string]string{
 // RunHeld runs commands on st, a workbook called name (nil: one that does not
 // exist yet), one after the other: all of them, or none.
 func RunHeld(name string, st *xlsx.State, steps []HeldStep) (*HeldRun, error) {
+	return runHeld(name, st, steps, nil)
+}
+
+// RunLed makes the commands of a run again on another version of its workbook.
+// lead gives what leads the i-th there, once those before it have gone as in went,
+// up to where upto says of each.
+func (was *HeldRun) RunLed(st *xlsx.State, steps []HeldStep, lead func(i int, went []xlsx.Went, upto []int) Lead) (*HeldRun, error) {
+	return runHeld(was.name, st, steps, func(r *HeldRun, i int) ([]HeldStep, error) {
+		wb, err := was.Starts[i].Grid()
+		if err != nil {
+			return nil, err
+		}
+		return leadStep(steps[i], leader{lead(i, r.session.went, r.Upto), wb})
+	})
+}
+
+func runHeld(name string, st *xlsx.State, steps []HeldStep, led func(r *HeldRun, i int) ([]HeldStep, error)) (*HeldRun, error) {
 	if _, err := book.FormatOf(name); err != nil {
 		return nil, err
 	}
@@ -81,15 +103,25 @@ func RunHeld(name string, st *xlsx.State, steps []HeldStep) (*HeldRun, error) {
 	r.session = newSession(r.path)
 	r.session.held, r.session.started = true, true
 	for i, step := range steps {
+		r.Starts = append(r.Starts, b.State())
 		files := &folder{dir: r.dir, name: r.name, given: step.Files, made: map[string][]byte{}}
-		out, filled, err := runHeldStep(r, step, files)
-		r.filled = append(r.filled, filled...)
-		failed := err == errSilent
-		if err != nil && !failed {
-			return nil, &StepError{i, r.unnamed(err)}
+		as, said, failed := []HeldStep{step}, []byte(nil), false
+		if led != nil {
+			var err error
+			if as, err = led(r, i); err != nil {
+				return nil, &StepError{i, err}
+			}
 		}
-		r.Said, r.Failed = append(r.Said, r.clean(out)), append(r.Failed, failed)
-		r.Made = append(r.Made, files.made)
+		for _, step := range as {
+			out, filled, err := runHeldStep(r, step, files)
+			r.filled = append(r.filled, filled...)
+			if err != nil && err != errSilent {
+				return nil, &StepError{i, r.unnamed(err)}
+			}
+			said, failed = append(said, out...), failed || err == errSilent
+		}
+		r.Said, r.Failed = append(r.Said, r.clean(said)), append(r.Failed, failed)
+		r.Made, r.Upto = append(r.Made, files.made), append(r.Upto, len(r.session.went))
 	}
 	if b.Changed() {
 		r.After = b.State()
