@@ -35,7 +35,46 @@ func anEdit(r *rand.Rand, w *Workbook) Command {
 		return s[strings.Index(s, "!")+1:]
 	}
 	q := Place{Sheet: sheet}.String()
-	switch r.Intn(22) {
+	// filled is a range, and a formula for its first cell that reads the cells
+	// around it: in its row, a few rows away, at a fixed place, in a range.
+	filled := func() (string, string) {
+		a := Area{Sheet: sheet, Row1: row(), Col1: col()}
+		a.Row2, a.Col2 = a.Row1+r.Intn(6), a.Col1+max(0, r.Intn(5)-2)
+		end := func(at Place) string {
+			at.Row, at.Col = max(1, at.Row), max(1, at.Col)
+			s := at.String()
+			s = s[strings.LastIndex(s, "!")+1:]
+			i := strings.IndexAny(s, "0123456789")
+			return []string{s, s, s, s[:i] + "$" + s[i:], "$" + s, "$" + s[:i] + "$" + s[i:]}[r.Intn(6)]
+		}
+		near := func() Place {
+			return Place{sheet, a.Row1 + []int{0, 0, 0, 0, -1, 1, 2, -3}[r.Intn(8)], col()}
+		}
+		one := near()
+		f := "=N(" + end(one) + ")+1"
+		switch r.Intn(5) {
+		case 0:
+			f = "=N(" + end(one) + ")*N(" + end(near()) + ")"
+		case 1:
+			f = "=SUM(" + end(one) + ":" + end(Place{sheet, one.Row + r.Intn(4), one.Col + r.Intn(2)}) + ")"
+		case 2:
+			f = "=N(" + end(one) + ")-N(" + Place{names[0], row(), 1}.String() + ")"
+		}
+		return a.String(), f
+	}
+	switch r.Intn(28) {
+	case 22, 23, 24:
+		a, f := filled()
+		return Cmd("set", a, f)
+	case 25:
+		a, f := filled()
+		return Cmd("cond", a, []string{f + ">2", "> " + f, "between " + f + " and " + f + "+9"}[r.Intn(3)], "fill=red")
+	case 26:
+		a, f := filled()
+		return Cmd("validate", a, "formula", f+">2")
+	case 27:
+		a, _ := filled()
+		return Cmd("copy", cell(), a)
 	case 0, 1:
 		return Cmd("rows", "insert", q+"!"+lines(row()))
 	case 2:

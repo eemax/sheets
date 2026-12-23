@@ -84,16 +84,20 @@ func RunHeld(name string, st *xlsx.State, steps []HeldStep) (*HeldRun, error) {
 // lead gives what leads the i-th there, once those before it have gone as in went,
 // up to where upto says of each.
 func (was *HeldRun) RunLed(st *xlsx.State, steps []HeldStep, lead func(i int, went []xlsx.Went, upto []int) Lead) (*HeldRun, error) {
-	return runHeld(was.name, st, steps, func(r *HeldRun, i int, upto []int) ([]HeldStep, error) {
+	return runHeld(was.name, st, steps, func(r *HeldRun, i int, upto []int, now *xlsx.State) ([]HeldStep, error) {
 		wb, err := was.Starts[i].Grid()
 		if err != nil {
 			return nil, err
 		}
-		return leadStep(steps[i], leader{lead(i, r.session.went, upto), wb})
+		there, err := now.Grid()
+		if err != nil {
+			return nil, err
+		}
+		return leadStep(steps[i], leader{lead(i, r.session.went, upto), wb, there})
 	})
 }
 
-func runHeld(name string, st *xlsx.State, steps []HeldStep, led func(r *HeldRun, i int, upto []int) ([]HeldStep, error)) (*HeldRun, error) {
+func runHeld(name string, st *xlsx.State, steps []HeldStep, led func(r *HeldRun, i int, upto []int, now *xlsx.State) ([]HeldStep, error)) (*HeldRun, error) {
 	if _, err := book.FormatOf(name); err != nil {
 		return nil, err
 	}
@@ -109,7 +113,7 @@ func runHeld(name string, st *xlsx.State, steps []HeldStep, led func(r *HeldRun,
 		as := []HeldStep{step}
 		if led != nil {
 			var err error
-			if as, err = led(r, i, upto); err != nil {
+			if as, err = led(r, i, upto, b.State()); err != nil {
 				return nil, &StepError{i, err}
 			}
 		}

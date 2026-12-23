@@ -6,6 +6,7 @@ import (
 	"math/rand"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -97,14 +98,17 @@ func sameWorkbook(a, b *Workbook) error {
 	return nil
 }
 
-func sameCells(a, b *Workbook) error {
+func sameCells(a, b *Workbook, but ...string) error {
 	for _, sheet := range a.Sheets() {
+		if slices.Contains(but, sheet) {
+			continue
+		}
 		if x, y := a.Used(sheet), b.Used(sheet); x != y {
 			return fmt.Errorf("%s reaches %v and %v", sheet, x, y)
 		}
 		for p, c := range a.Cells(a.Used(sheet)) {
 			if d := b.Cell(p); c != d {
-				return fmt.Errorf("%v is %+v and %+v", p, c, d)
+				return fmt.Errorf("%v is %+v %s and %+v %s", p, c, c.Formula, d, d.Formula)
 			}
 		}
 	}

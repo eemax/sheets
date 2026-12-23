@@ -3,6 +3,7 @@ package sheets
 import (
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -195,18 +196,9 @@ func (w Way) Then(next Way) Way { return Way{steps: slices.Concat(w.steps, next.
 // So a row the change put in here is the row it put in there, which no way back
 // and forth would tell.
 //
-// With it a program takes a change out of the middle of its history, or puts one
-// back: from the version before it on, each later change is made Again on what
-// the others left, led by a way that goes Along with it.
-//
-//	way := gone.Way.Back()
-//	for _, c := range later {
-//		again, err := c.Again(now, way)
-//		...
-//		way, now = way.Along(c.Way, again.Way), again.After
-//	}
+// A History does this for each change after one that is taken out.
 func (w Way) Along(was, now Way) Way {
-	if !w.Moves() || !was.Moves() && !now.Moves() {
+	if !was.Moves() && !now.Moves() || !w.Moves() && reflect.DeepEqual(was.steps, now.steps) {
 		return w
 	}
 	b := &bothStep{Way: w}

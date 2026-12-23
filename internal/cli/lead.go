@@ -31,14 +31,16 @@ type Lead interface {
 	// Place leads a cell; with Col 0 a row, with Row 0 a column, with neither a
 	// sheet. false when it is gone.
 	Place(p xlsx.CellAt) (xlsx.CellAt, bool)
-	// Formula leads a formula of a cell, or with no Row that of a sheet; false
-	// when something it reads is gone.
-	Formula(f string, home xlsx.CellAt) (string, bool)
+	// Formula leads the formula of the cell home, one of the cells of that a
+	// command gives one formula; with no Row that of a sheet. An error, when what
+	// it reads is gone or cannot be told.
+	Formula(f string, home xlsx.CellAt, of grid.Range) (string, error)
 }
 
 type leader struct {
 	Lead
 	was *grid.Workbook // the command was written for
+	now *grid.Workbook // and the one it is made on
 }
 
 // what a word of a command is.
@@ -195,8 +197,17 @@ func leadStep(step HeldStep, l leader) ([]HeldStep, error) {
 	if len(words) > 0 {
 		sheet, _, _ = analyze.Resolve(l.was, words[0])
 	}
+	source := -1 // the flag that holds a list's formula
 	for _, f := range later {
 		k := g.flags[f.name]
+		if k == isText {
+			source = f.at
+			if f.cut > 0 { // apart, as the others
+				flags = slices.Insert(flags, f.at+1, flags[f.at][f.cut:])
+				flags[f.at], source = "--"+f.name, f.at+1
+			}
+			continue
+		}
 		v, err := l.word(k, flags[f.at][f.cut:], sheet, words)
 		if err != nil {
 			return nil, fmt.Errorf("--%s: %w", f.name, err)
@@ -222,25 +233,78 @@ func leadStep(step HeldStep, l leader) ([]HeldStep, error) {
 	case name == "set":
 		out := []string{}
 		for i := 0; i+1 < len(words); i += 2 {
-			lots, err := l.lots(words[i])
+			said := said{texts: []phrase{{words[i+1]}}}
+			if w := words[i+1]; len(w) > 1 && w[0] == '=' && !slices.Contains(flags, "--raw") {
+				said.texts = []phrase{{"=", w[1:], ""}}
+			}
+			lots, err := l.cells(words[i], said)
 			if err != nil {
 				return nil, err
 			}
-			for k := range lots {
-				v, err := l.text(words[i+1], lots[k])
-				if err != nil {
-					return nil, err
-				}
-				lots[k].words = []string{v}
-			}
-			for _, x := range together(lots) {
-				out = append(out, x.to, x.words[0])
+			for _, x := range lots {
+				out = append(out, x.to, x.words[0].String())
 			}
 		}
 		if len(words)%2 == 1 {
 			out = append(out, words[len(words)-1])
 		}
 		return []HeldStep{made(out, step.Input)}, nil
+	case name == "copy" && len(words) == 2:
+		formulas := !slices.ContainsFunc(flags, func(f string) bool {
+			return slices.Contains([]string{"--values", "--format", "--borders", "--look", "--rules"}, f)
+		})
+		lots, err := l.pasted(words[0], words[1], sheet, formulas)
+		if err != nil {
+			return nil, err
+		}
+		var out []HeldStep
+		for _, x := range lots {
+			out = append(out, made([]string{x.words[0].String(), x.to}, step.Input))
+		}
+		return out, nil
+	case name == "move" && len(words) == 2:
+		if err := l.whole(words[0], sheet); err != nil {
+			return nil, err
+		}
+		to := l.on(words[1], sheet)
+		if _, a, _, err := l.parse(l.on(words[0], "")); err == nil && a != nil {
+			if on, b, known, err := l.parse(to); err == nil && known && b != nil && a.R2 < grid.MaxRows && a.C2 < grid.MaxCols {
+				b.R2, b.C2 = min(b.R1+a.Rows()-1, grid.MaxRows), min(b.C1+a.Cols()-1, grid.MaxCols)
+				to = grid.QuoteSheet(on) + "!" + asRange(*b) // all it lands on
+			}
+		}
+		if err := l.whole(to, ""); err != nil {
+			return nil, err
+		}
+	case name == "replace" && len(words) == 3:
+		lots, err := l.cells(words[2], said{})
+		if err != nil {
+			return nil, err
+		}
+		if len(lots) > maxLots || len(lots) > 1 && slices.ContainsFunc(flags, func(f string) bool { return strings.HasPrefix(f, "--limit") }) {
+			return nil, apart(words[2], lots)
+		}
+		var out []HeldStep
+		for _, x := range lots {
+			out = append(out, made([]string{words[0], words[1], x.to}, step.Input))
+		}
+		return out, nil
+	case (name == "rows insert" || name == "cols insert") && len(words) == 1 && !strings.Contains(words[0], "["):
+		to, err := l.before(words[0], name == "cols insert")
+		if err != nil {
+			return nil, err
+		}
+		return []HeldStep{made([]string{to}, step.Input)}, nil
+	case name == "cols insert" && len(words) == 2 && strings.HasPrefix(words[1], "="):
+		f, err := l.column(words[0], words[1][1:])
+		if err != nil {
+			return nil, err
+		}
+		to, err := l.block(words[0])
+		if err != nil {
+			return nil, err
+		}
+		return []HeldStep{made([]string{to, "=" + f}, step.Input)}, nil
 	case name == "write" && len(words) > 0:
 		below := slices.Contains(flags, "--append")
 		in, rows, err := l.rows(step, words[0], below)
@@ -252,35 +316,42 @@ func leadStep(step HeldStep, l leader) ([]HeldStep, error) {
 			if err != nil {
 				return nil, err
 			}
-			if len(lots) > 1 { // its rows came apart: each lot of them by itself
-				if len(lots) > maxLots || slices.Contains(flags, "--clear") {
-					return nil, fmt.Errorf("the cells it writes from %s on stand in %d places now", words[0], len(lots))
+			if n := 0; len(lots) > 0 {
+				for _, x := range lots {
+					n += x.from.Rows() * x.from.Cols()
 				}
 				home := lots[0].from
 				for _, x := range lots {
 					home = home.Union(x.from)
 				}
-				flags = append(flags, "--from=csv")
-				var out []HeldStep
-				for _, x := range lots {
-					var part bytes.Buffer
-					w := csv.NewWriter(&part)
-					for r := x.from.R1; r <= x.from.R2; r++ {
-						row := rows[r-home.R1]
-						cells := make([]string, x.from.Cols())
-						for c := range cells {
-							if i := x.from.C1 - home.C1 + c; i < len(row) {
-								cells[c] = row[i]
-							}
-						}
-						if err := w.Write(cells); err != nil {
+				wide := 1
+				for _, row := range rows {
+					wide = max(wide, len(row))
+				}
+				if len(lots) > 1 || n < len(rows)*wide { // its rows came apart: each lot of them by itself
+					if slices.Contains(flags, "--clear") {
+						return nil, apart(words[0], lots)
+					}
+					first, err := l.first(words[0])
+					if err != nil {
+						return nil, err
+					}
+					parts := inOrder(lots, rows, first)
+					if len(parts) > maxLots {
+						return nil, apart(words[0], lots)
+					}
+					flags = append(flags, "--from=csv")
+					var out []HeldStep
+					for _, x := range parts {
+						var part bytes.Buffer
+						w := csv.NewWriter(&part)
+						if err := w.WriteAll(x.rows); err != nil {
 							return nil, err
 						}
+						out = append(out, made([]string{grid.FormatRef(x.on, grid.Range{R1: x.at.R1, C1: x.at.C1, R2: x.at.R1, C2: x.at.C1})}, part.Bytes()))
 					}
-					w.Flush()
-					out = append(out, made([]string{x.to[:strings.LastIndexByte(x.to, '!')+1] + grid.CellName(x.at.R1, x.at.C1)}, part.Bytes()))
+					return out, nil
 				}
-				return out, nil
 			}
 		}
 		to, err := l.block(words[0])
@@ -289,37 +360,43 @@ func leadStep(step HeldStep, l leader) ([]HeldStep, error) {
 		}
 		return []HeldStep{made([]string{to}, in)}, nil
 	case len(words) > 0 && kind(0) == isCells:
-		lots, err := l.lots(words[0])
+		said := said{}
+		switch name {
+		case "cond", "validate":
+			// A rule goes on over rows put in, as Excel has it.
+			said, said.rule = saidBy(name, words[1:]), true
+			if source >= 0 {
+				said.texts = append(said.texts, wholeFormula(flags[source]))
+			}
+		default:
+			for i, w := range words[1:] {
+				if w, err = l.word(kind(i+1), w, sheet, words); err != nil {
+					return nil, err
+				}
+				said.texts = append(said.texts, phrase{w})
+			}
+		}
+		lots, err := l.cells(words[0], said)
 		if err != nil {
 			return nil, err
 		}
-		if name == "cond" || name == "validate" { // a rule goes on over rows put in, as Excel has it
-			if to, err := l.block(words[0]); err == nil && len(lots) > 1 && covers(to, lots) {
-				lots = []lot{{to: to, home: lots[0].home}}
-			}
-		}
-		for k := range lots {
-			for i, w := range words[1:] {
-				if kind(i+1) == isText {
-					w, err = l.text(w, lots[k])
-				} else {
-					w, err = l.word(kind(i+1), w, sheet, words)
-				}
-				if err != nil {
-					return nil, err
-				}
-				lots[k].words = append(lots[k].words, w)
-			}
-		}
-		if lots = together(lots); len(lots) > maxLots {
-			return nil, fmt.Errorf("%s stands in %d places now", words[0], len(lots))
+		if len(lots) > maxLots {
+			return nil, apart(words[0], lots)
 		}
 		if strings.HasSuffix(name, " delete") { // from the end, so that each still stands where it is said to
 			slices.Reverse(lots)
 		}
 		var out []HeldStep
 		for _, x := range lots {
-			out = append(out, made(append([]string{x.to}, x.words...), step.Input))
+			ws := []string{x.to}
+			for _, w := range x.words {
+				ws = append(ws, w.String())
+			}
+			if source >= 0 {
+				flags = slices.Clone(flags)
+				flags[source], ws = ws[len(ws)-1], ws[:len(ws)-1]
+			}
+			out = append(out, made(ws, step.Input))
 		}
 		return out, nil
 	}
@@ -344,7 +421,7 @@ type lot struct {
 	at   grid.Range
 	on   string
 	// words are those said of them, led.
-	words []string
+	words []phrase
 }
 
 // name writes where the cells are.
@@ -355,32 +432,602 @@ func (x *lot) name() {
 	}
 }
 
-// together joins lots that stand below each other now and say the same, as a
-// range filled down does: rows that a sort had spread, in their order again.
+// A phrase is a word of a command taken apart: every second piece of it is a
+// formula, without its =, written for the first of the cells it is about.
+type phrase []string
+
+func (p phrase) String() string { return strings.Join(p, "") }
+
+// from tells whether p is what q is so many rows and columns further on.
+func (p phrase) from(q phrase, dr, dc int) bool {
+	if len(p) != len(q) {
+		return false
+	}
+	for i := range p {
+		if i%2 == 0 && p[i] != q[i] || i%2 == 1 && p[i] != formula.Shift(q[i], dr, dc) {
+			return false
+		}
+	}
+	return true
+}
+
+// said is what a command says of its cells.
+type said struct {
+	texts []phrase
+	rule  bool // a rule, that rows put in within its cells come under too
+	whole bool // it judges all of its cells together: the top 10
+}
+
+// apart is the refusal of a command whose cells are in too many places.
+func apart(ref string, lots []lot) error {
+	return fmt.Errorf("%s stands in %d places now", ref, len(lots))
+}
+
+// cells gives where the cells of a command are now, with what is said of them
+// there: as few lots as say the same.
+func (l leader) cells(ref string, of said) ([]lot, error) {
+	reads, moves := false, false
+	for _, p := range of.texts {
+		for i := 1; i < len(p); i += 2 {
+			reads = true
+			moves = moves || formula.HasRelativeRefs(p[i]) || formula.HasRowPlaceholder(p[i])
+		}
+	}
+	if moves && strings.Contains(ref, "[") { // the cells themselves: each has its own formula
+		sheet, r, err := analyze.Resolve(l.was, ref)
+		if err != nil || r == nil {
+			return nil, fmt.Errorf("%s: which cells those are cannot be told", ref)
+		}
+		ref = grid.QuoteSheet(sheet) + "!" + asRange(*r)
+	}
+	lots, err := l.lots(ref)
+	if err != nil {
+		return nil, err
+	}
+	block := ""
+	if of.rule && len(lots) > 1 {
+		if to, err := l.block(ref); err == nil && covers(to, lots) {
+			block = to
+		}
+	}
+	if !reads {
+		for k := range lots {
+			lots[k].words = of.texts
+		}
+		if block != "" {
+			return []lot{{to: block, words: of.texts}}, nil
+		}
+		if lots = together(lots); of.whole && len(lots) > 1 {
+			return nil, fmt.Errorf("%s: %s judges all of its cells together, and they stand in %d places now", ref, of.texts[0], len(lots))
+		}
+		return lots, nil
+	}
+	lead := func(p xlsx.CellAt, all grid.Range) ([]phrase, error) {
+		out := make([]phrase, len(of.texts))
+		for k, text := range of.texts {
+			out[k] = slices.Clone(text)
+			for i := 1; i < len(text); i += 2 {
+				var err error
+				if out[k][i], err = l.formula(text[i], all, p); err != nil {
+					return nil, err
+				}
+			}
+		}
+		return out, nil
+	}
+	if lots[0].on == "" { // a sheet, or cells by a table's name: what is read is fixed, or stays
+		words, err := lead(xlsx.CellAt{Sheet: lots[0].home.Sheet}, grid.Range{})
+		if lots[0].home.Row > 0 { // of a sheet it makes
+			words, err = lead(lots[0].home, lots[0].from)
+		} else if err == nil && moves && !slices.EqualFunc(words, of.texts, func(a, b phrase) bool { return slices.Equal(a, b) }) {
+			err = fmt.Errorf("%s: what the formula reads for each of its cells cannot be told", ref)
+		}
+		lots[0].words = words
+		return lots, err
+	}
+	all := lots[0].from
+	for _, x := range lots {
+		all = all.Union(x.from)
+	}
+	if _, r, _, err := l.parse(ref); err == nil && r != nil {
+		all = *r // those that are gone too
+	}
+	var out []lot
+	for _, x := range lots {
+		rows, cols := x.at.Rows(), x.at.Cols()
+		if rows == grid.MaxRows {
+			rows = 1
+		}
+		if cols == grid.MaxCols {
+			cols = 1
+		}
+		if !moves {
+			rows, cols = 1, 1 // the same for all of them
+		}
+		led := make([][]phrase, rows*cols)
+		same := true
+		for i := range rows {
+			for j := range cols {
+				words, err := lead(xlsx.CellAt{Sheet: x.home.Sheet, Row: x.from.R1 + i, Col: x.from.C1 + j}, all)
+				if err != nil {
+					return nil, err
+				}
+				led[i*cols+j] = words
+				same = same && alike(led[0], words, i, j)
+			}
+		}
+		if same {
+			x.words = led[0]
+			out = append(out, x)
+			continue
+		}
+		for i := range rows {
+			for j := range cols {
+				y := x
+				y.at = grid.Range{R1: x.at.R1 + i, C1: x.at.C1 + j, R2: x.at.R1 + i, C2: x.at.C1 + j}
+				y.words = led[i*cols+j]
+				y.name()
+				out = append(out, y)
+			}
+		}
+	}
+	if block != "" && len(out) == len(lots) {
+		same := true
+		for _, x := range out {
+			same = same && alike(out[0].words, x.words, x.at.R1-out[0].at.R1, x.at.C1-out[0].at.C1)
+		}
+		if same {
+			return []lot{{to: block, words: out[0].words}}, nil
+		}
+	}
+	return together(out), nil
+}
+
+func alike(first, words []phrase, dr, dc int) bool {
+	return slices.EqualFunc(words, first, func(a, b phrase) bool { return a.from(b, dr, dc) })
+}
+
+// together joins lots that stand beside or below each other now and say the
+// same, as a range filled does: rows that a sort had spread, in their order again.
 func together(lots []lot) []lot {
 	if len(lots) < 2 || lots[0].on == "" {
 		return lots
 	}
-	slices.SortStableFunc(lots, func(a, b lot) int {
+	join := func(order func(a, b lot) int, next func(l, x *lot) bool) {
+		slices.SortStableFunc(lots, order)
+		out := lots[:1]
+		for _, x := range lots[1:] {
+			l := &out[len(out)-1]
+			if l.on == x.on && next(l, &x) && alike(l.words, x.words, x.at.R1-l.at.R1, x.at.C1-l.at.C1) {
+				l.at.R2, l.at.C2 = x.at.R2, x.at.C2
+				l.name()
+				continue
+			}
+			out = append(out, x)
+		}
+		lots = out
+	}
+	across := func(l, x *lot) bool { return l.at.R1 == x.at.R1 && l.at.R2 == x.at.R2 && l.at.C2+1 == x.at.C1 }
+	byRow := func(a, b lot) int {
+		return cmp.Or(strings.Compare(a.on, b.on), a.at.R1-b.at.R1, a.at.R2-b.at.R2, a.at.C1-b.at.C1)
+	}
+	join(byRow, across)
+	join(func(a, b lot) int {
+		return cmp.Or(strings.Compare(a.on, b.on), a.at.C1-b.at.C1, a.at.C2-b.at.C2, a.at.R1-b.at.R1)
+	}, func(l, x *lot) bool {
+		return l.at.C1 == x.at.C1 && l.at.C2 == x.at.C2 && l.at.R2+1 == x.at.R1 && x.at.R2 < grid.MaxRows
+	})
+	join(byRow, across)
+	return lots
+}
+
+// on writes a place of a command in full: of the sheet it names, where the
+// word itself names none.
+func (l leader) on(ref, sheet string) string {
+	if sheet != "" && !strings.ContainsAny(ref, "![") && !l.isSheet(ref) {
+		return grid.QuoteSheet(sheet) + "!" + ref
+	}
+	return ref
+}
+
+// before leads the lines before which others are put in: the first of them says
+// where, and how many there are how many to put in.
+func (l leader) before(ref string, cols bool) (string, error) {
+	sheet, r, known, err := l.parse(ref)
+	if err != nil || !known || r == nil {
+		return ref, err
+	}
+	n := r.Rows()
+	at := grid.Range{R1: r.R1, C1: 1, R2: r.R1, C2: grid.MaxCols}
+	if cols {
+		n = r.Cols()
+		at = grid.Range{R1: 1, C1: r.C1, R2: grid.MaxRows, C2: r.C1}
+	}
+	to, err := l.block(grid.QuoteSheet(sheet) + "!" + asRange(at))
+	if err != nil {
+		return "", err
+	}
+	now, err := grid.ParseRef(to, func(string) bool { return false })
+	if err != nil || now.Range == nil {
+		return "", fmt.Errorf("%s: where that is now cannot be told", ref)
+	}
+	at = *now.Range
+	if cols {
+		at.C2 = at.C1 + n - 1
+	} else {
+		at.R2 = at.R1 + n - 1
+	}
+	return to[:strings.LastIndexByte(to, '!')+1] + asRange(at), nil
+}
+
+// whole tells what is wrong when cells that a command cuts did not stay
+// together, as they were.
+func (l leader) whole(ref, sheet string) error {
+	ref = l.on(ref, sheet)
+	if strings.Contains(ref, "[") {
+		return nil
+	}
+	_, r, known, err := l.parse(ref)
+	if err != nil || !known || r == nil {
+		return err
+	}
+	lots, err := l.lots(ref)
+	if err != nil {
+		return err
+	}
+	if len(lots) > 1 || lots[0].at.Rows() != r.Rows() || lots[0].at.Cols() != r.Cols() {
+		return fmt.Errorf("%s did not stay together", ref)
+	}
+	return nil
+}
+
+// pasted leads a copy: each cell pasted into, with the one it is a copy of,
+// which is the word said of it.
+func (l leader) pasted(from, to, sheet string, formulas bool) ([]lot, error) {
+	from, to = l.on(from, ""), l.on(to, sheet)
+	blocks := func() ([]lot, error) {
+		if err := l.whole(from, ""); err != nil {
+			return nil, err
+		}
+		if err := l.whole(to, ""); err != nil {
+			return nil, err
+		}
+		a, err := l.block(from)
+		if err != nil {
+			return nil, err
+		}
+		b, err := l.block(to)
+		return []lot{{to: b, words: []phrase{{a}}}}, err
+	}
+	if strings.Contains(from+to, "[") {
+		return blocks()
+	}
+	src, a, known, err := l.parse(from)
+	if err != nil || !known || a == nil || a.R2 == grid.MaxRows || a.C2 == grid.MaxCols {
+		if err != nil {
+			return nil, err
+		}
+		return blocks()
+	}
+	dst, b, known, err := l.parse(to)
+	if err != nil {
+		return nil, err
+	}
+	if b == nil {
+		b = &grid.Range{R1: 1, C1: 1, R2: 1, C2: 1}
+	}
+	if !known || b.R2 == grid.MaxRows || b.C2 == grid.MaxCols {
+		return blocks()
+	}
+	at := *b
+	if at.Rows() == 1 && at.Cols() == 1 {
+		at.R2, at.C2 = at.R1+a.Rows()-1, at.C1+a.Cols()-1
+	}
+	one := a.Rows() == 1 && a.Cols() == 1
+	if !one && (at.Rows() != a.Rows() || at.Cols() != a.Cols()) {
+		return blocks() // pasted several times over
+	}
+	if at.Rows()*at.Cols() > 200_000 {
+		return blocks()
+	}
+	for i := range at.Rows() {
+		for j := range at.Cols() {
+			if !formulas {
+				break
+			}
+			p := xlsx.CellAt{Sheet: src, Row: a.R1, Col: a.C1}
+			if !one {
+				p.Row, p.Col = p.Row+i, p.Col+j
+			}
+			if err := l.copied(p, xlsx.CellAt{Sheet: dst, Row: at.R1 + i, Col: at.C1 + j}, at); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if one {
+		p, ok := l.Place(xlsx.CellAt{Sheet: src, Row: a.R1, Col: a.C1})
+		if !ok {
+			return nil, gone(from)
+		}
+		return l.cells(grid.QuoteSheet(dst)+"!"+asRange(at), said{texts: []phrase{{grid.FormatRef(p.Sheet, grid.Range{R1: p.Row, C1: p.Col, R2: p.Row, C2: p.Col})}}})
+	}
+	var lots []lot
+	for i := range at.Rows() {
+		for j := range at.Cols() {
+			q, ok := l.Place(xlsx.CellAt{Sheet: dst, Row: at.R1 + i, Col: at.C1 + j})
+			if !ok {
+				continue
+			}
+			p, ok := l.Place(xlsx.CellAt{Sheet: src, Row: a.R1 + i, Col: a.C1 + j})
+			if !ok {
+				return nil, gone(grid.FormatRef(src, grid.Range{R1: a.R1 + i, C1: a.C1 + j, R2: a.R1 + i, C2: a.C1 + j}))
+			}
+			x := lot{on: q.Sheet, at: grid.Range{R1: q.Row, C1: q.Col, R2: q.Row, C2: q.Col}}
+			x.words = []phrase{{grid.QuoteSheet(p.Sheet) + "!", grid.CellName(p.Row, p.Col), ""}}
+			x.from = grid.Range{R1: p.Row, C1: p.Col, R2: p.Row, C2: p.Col} // here: where it is copied from now
+			lots = append(lots, x)
+		}
+	}
+	if len(lots) == 0 {
+		return nil, gone(to)
+	}
+	lots = together(lots)
+	if len(lots) > maxLots {
+		return nil, apart(to, lots)
+	}
+	for k := range lots {
+		x := &lots[k]
+		r := x.from
+		r.R2, r.C2 = r.R1+x.at.Rows()-1, r.C1+x.at.Cols()-1
+		x.from = r
+		x.words = []phrase{{x.words[0][0] + asRange(r)}}
+		x.to = grid.FormatRef(x.on, grid.Range{R1: x.at.R1, C1: x.at.C1, R2: x.at.R1, C2: x.at.C1})
+	}
+	for i, x := range lots { // one may not paste over what a later one copies
+		for _, y := range lots[i+1:] {
+			if strings.EqualFold(src, dst) && x.at.R1 <= y.from.R2 && y.from.R1 <= x.at.R2 && x.at.C1 <= y.from.C2 && y.from.C1 <= x.at.C2 {
+				return nil, apart(from, lots)
+			}
+		}
+	}
+	return lots, nil
+}
+
+// copied tells what is wrong when a copy of p in q, one of the cells of that are
+// pasted together, would not read there what it read.
+func (l leader) copied(p, q xlsx.CellAt, of grid.Range) error {
+	sh := l.was.Sheet(p.Sheet)
+	if sh == nil {
+		return nil
+	}
+	x := sh.At(p.Row, p.Col)
+	if x == nil || x.Formula == "" || !formula.HasRefs(x.Formula) {
+		return nil
+	}
+	to, ok := l.Place(q)
+	from, there := l.Place(p)
+	if !ok || !there { // gone; or not there to copy, which the copy says
+		return nil
+	}
+	f := strings.TrimPrefix(x.Formula, "=")
+	want, err := l.Formula(formula.Shift(f, q.Row-p.Row, q.Col-p.Col), q, of)
+	if err != nil {
+		return fmt.Errorf("the copy of %s in %s %w", grid.CellName(p.Row, p.Col), grid.CellName(q.Row, q.Col), err)
+	}
+	if now := l.now.Sheet(from.Sheet); now != nil {
+		if y := now.At(from.Row, from.Col); y != nil && y.Formula != "" && formula.Shift(strings.TrimPrefix(y.Formula, "="), to.Row-from.Row, to.Col-from.Col) != want {
+			return fmt.Errorf("the copy of %s in %s would read other cells than it did", grid.CellName(p.Row, p.Col), grid.CellName(q.Row, q.Col))
+		}
+	}
+	return nil
+}
+
+// column leads the formula a new column of an Excel table is filled with: it is
+// written for the table's first row.
+func (l leader) column(ref, f string) (string, error) {
+	i := strings.IndexByte(ref, '[')
+	if i < 0 || !formula.HasRefs(f) && !formula.HasRowPlaceholder(f) {
+		return l.formula(f, grid.Range{}, xlsx.CellAt{})
+	}
+	sheet, r, err := analyze.Resolve(l.was, ref[:i]+"[#Data]")
+	if err != nil || r == nil {
+		return "", fmt.Errorf("%s: which cells it is filled down cannot be told", ref)
+	}
+	r.C1 = r.C2
+	lots, err := l.cells(grid.QuoteSheet(sheet)+"!"+asRange(*r), said{texts: []phrase{{"", f, ""}}, rule: true})
+	if err != nil {
+		return "", err
+	}
+	if len(lots) > 1 {
+		return "", fmt.Errorf("=%s does not say the same for all rows of %s now", f, ref[:i])
+	}
+	return lots[0].words[0].String(), nil
+}
+
+// ordered are rows of a write that stand below each other now.
+type ordered struct {
+	on   string
+	at   grid.Range
+	rows [][]string
+}
+
+// inOrder gives the rows of a write in the order they stand in now. first is
+// the cell the first of them was written from.
+func inOrder(lots []lot, rows [][]string, first grid.Range) []ordered {
+	var out []ordered
+	for _, x := range lots {
+		for r := x.from.R1; r <= x.from.R2; r++ {
+			cells := make([]string, x.from.Cols())
+			for c := range cells {
+				if i := x.from.C1 - first.C1 + c; i < len(rows[r-first.R1]) {
+					cells[c] = rows[r-first.R1][i]
+				}
+			}
+			at := x.at
+			at.R1 += r - x.from.R1
+			at.R2 = at.R1
+			out = append(out, ordered{x.on, at, [][]string{cells}})
+		}
+	}
+	slices.SortStableFunc(out, func(a, b ordered) int {
 		return cmp.Or(strings.Compare(a.on, b.on), a.at.C1-b.at.C1, a.at.C2-b.at.C2, a.at.R1-b.at.R1)
 	})
-	out := lots[:1]
-	for _, x := range lots[1:] {
-		l := &out[len(out)-1]
-		if l.on == x.on && l.at.C1 == x.at.C1 && l.at.C2 == x.at.C2 && l.at.R2+1 == x.at.R1 && x.at.R2 < grid.MaxRows &&
-			slices.EqualFunc(l.words, x.words, func(a, b string) bool {
-				// A formula, maybe after an operator: "> =B2".
-				i, j := strings.IndexByte(a, '=')+1, strings.IndexByte(b, '=')+1
-				return a == b && (i == 0 || !formula.HasRelativeRefs(a[i:])) ||
-					i > 0 && i == j && a[:i] == b[:j] && formula.Shift(a[i:], x.at.R1-l.at.R1, 0) == b[j:]
-			}) {
-			l.at.R2 = x.at.R2
-			l.name()
+	parts := out[:1]
+	for _, x := range out[1:] {
+		l := &parts[len(parts)-1]
+		if l.on == x.on && l.at.C1 == x.at.C1 && l.at.C2 == x.at.C2 && l.at.R2+1 == x.at.R1 {
+			l.at.R2, l.rows = x.at.R2, append(l.rows, x.rows...)
 			continue
 		}
-		out = append(out, x)
+		parts = append(parts, x)
+	}
+	return parts
+}
+
+// first is the cell a write begins at.
+func (l leader) first(ref string) (grid.Range, error) {
+	_, r, _, err := l.parse(ref)
+	if err != nil || r == nil {
+		return grid.Range{R1: 1, C1: 1, R2: 1, C2: 1}, err
+	}
+	return *r, nil
+}
+
+// saidBy tells which parts of a cond's or a validate's words are formulas, as
+// they read them.
+func saidBy(name string, ws []string) said {
+	out := said{texts: make([]phrase, len(ws))}
+	for i, w := range ws {
+		out.texts[i] = phrase{w}
+	}
+	if len(ws) == 0 {
+		return out
+	}
+	// The words the condition is made of, and where they are.
+	type token struct {
+		word, from, to int
+		text           string
+	}
+	var ts []token
+	split := func(i int, w string) {
+		for at := 0; at < len(w); {
+			if w[at] == ' ' || w[at] == '\t' {
+				at++
+				continue
+			}
+			end := at
+			for end < len(w) && w[end] != ' ' && w[end] != '\t' {
+				end++
+			}
+			ts = append(ts, token{i, at, end, w[at:end]})
+			at = end
+		}
+	}
+	for i, w := range ws {
+		if t := strings.TrimSpace(w); i == 0 && name == "cond" && (strings.ContainsAny(t, " \t") && !strings.HasPrefix(t, "=") || strings.HasPrefix(t, "= ")) {
+			split(i, w)
+			continue
+		}
+		ts = append(ts, token{i, 0, len(w), w})
+	}
+	// An operator and its value in one: ">=B2" compares with a text, ">==B2" with a cell.
+	op := func(w string) string {
+		for _, op := range []string{"<=", ">=", "<>", "!=", "==", "<", ">", "="} {
+			if strings.HasPrefix(w, op) {
+				return op
+			}
+		}
+		return ""
+	}
+	glued := func(k int) {
+		t := ts[k]
+		if o := op(t.text); o != "" && len(t.text) > len(o) {
+			rest := t
+			rest.from += len(o)
+			rest.text = t.text[len(o):]
+			ts = slices.Insert(ts, k+1, rest)
+			ts[k].to, ts[k].text = t.from+len(o), o
+		}
+	}
+	formulaAt := func(k int, bare bool) { // bare: a formula without its = too
+		if k >= len(ts) {
+			return
+		}
+		t := ts[k]
+		body := strings.TrimLeft(t.text, " ")
+		from := t.from + len(t.text) - len(body)
+		switch {
+		case strings.HasPrefix(body, "="):
+			from++
+		case !bare:
+			return
+		}
+		if from < t.to {
+			w := ws[t.word]
+			p := out.texts[t.word]
+			// What is before it in the word may hold a formula already: between =B2 and =C2.
+			done := len(w) - len(p[len(p)-1])
+			last := p[len(p)-1]
+			out.texts[t.word] = append(slices.Clone(p[:len(p)-1]), last[:from-done], w[from:t.to], w[t.to:])
+		}
+	}
+	word := func(k int) string {
+		if k < len(ts) {
+			return strings.ToLower(strings.TrimSpace(ts[k].text))
+		}
+		return ""
+	}
+	value := func(k int) { // what is compared with, from the k-th word on
+		switch {
+		case word(k) == "between":
+			formulaAt(k+1, false)
+			formulaAt(k+3, false)
+		case word(k) == "not" && word(k+1) == "between":
+			formulaAt(k+2, false)
+			formulaAt(k+4, false)
+		case op(word(k)) != "":
+			glued(k)
+			formulaAt(k+1, false)
+		}
+	}
+	first := word(0)
+	if name == "validate" {
+		switch first {
+		case "list":
+			if len(ws) == 2 {
+				formulaAt(1, !strings.HasPrefix(ws[1], "=") && !strings.Contains(ws[1], ",") && (strings.Contains(ws[1], "!") || isRange(ws[1])))
+			}
+		case "formula", "custom":
+			formulaAt(1, true)
+		default:
+			value(1)
+		}
+		return out
+	}
+	switch {
+	case first == "formula":
+		formulaAt(1, true)
+	case strings.HasPrefix(first, "=") && !strings.HasPrefix(first, "==") && first != "=":
+		formulaAt(0, false)
+	case first == "value":
+		value(1)
+	case slices.Contains([]string{"top", "bottom", "above", "below", "duplicates", "duplicate", "unique", "scale", "bars", "bar", "databars", "icons"}, first):
+		out.whole = true
+	default:
+		value(0)
 	}
 	return out
+}
+
+func isRange(s string) bool {
+	_, err := grid.ParseRange(strings.ReplaceAll(s, "$", ""))
+	return err == nil && strings.Contains(s, ":")
+}
+
+// wholeFormula is a word that is one, with its = or without.
+func wholeFormula(w string) phrase {
+	f := strings.TrimPrefix(w, "=")
+	return phrase{w[:len(w)-len(f)], f, ""}
 }
 
 func gone(ref string) error { return fmt.Errorf("%s is not there any more", ref) }
@@ -451,9 +1098,12 @@ func (l leader) block(ref string) (string, error) {
 		}
 		return grid.FormatRef(to.Sheet, grid.Range{R1: to.Row, C1: to.Col, R2: to.Row, C2: to.Col}), nil
 	}
-	to, ok := l.Formula(grid.QuoteSheet(sheet)+"!"+asRange(*r), xlsx.CellAt{Sheet: sheet})
-	if !ok || strings.Contains(to, "#REF!") {
+	to, err := l.Formula(grid.QuoteSheet(sheet)+"!"+asRange(*r), xlsx.CellAt{Sheet: sheet}, grid.Range{})
+	switch {
+	case err != nil && strings.Contains(err.Error(), "not there"):
 		return "", gone(ref)
+	case err != nil:
+		return "", fmt.Errorf("%s: where that is now cannot be told", ref)
 	}
 	return to, nil
 }
@@ -532,6 +1182,11 @@ func (l leader) lots(ref string) ([]lot, error) {
 				p.Col, from.C2 = 0, grid.MaxCols
 			}
 			to, ok := l.Place(p)
+			if wholeRows && ok {
+				if to, err = l.row(p, to); err != nil {
+					return nil, err
+				}
+			}
 			if !ok {
 				continue
 			}
@@ -573,6 +1228,30 @@ func (l leader) lots(ref string) ([]lot, error) {
 	return done, nil
 }
 
+// row is where a whole row went: with its cells, when a sort took them all to
+// another one.
+func (l leader) row(p, to xlsx.CellAt) (xlsx.CellAt, error) {
+	sh := l.was.Sheet(p.Sheet)
+	if sh == nil {
+		return to, nil
+	}
+	first := true
+	for c := 1; c <= sh.RowLen(p.Row); c++ {
+		if x := sh.At(p.Row, c); x == nil || x.IsEmpty() {
+			continue
+		}
+		at, ok := l.Place(xlsx.CellAt{Sheet: p.Sheet, Row: p.Row, Col: c})
+		if !ok {
+			continue
+		}
+		if !first && (at.Row != to.Row || at.Sheet != to.Sheet) {
+			return to, fmt.Errorf("the cells of %s are not in one row any more", grid.FormatRef(p.Sheet, grid.Range{R1: p.Row, C1: 1, R2: p.Row, C2: grid.MaxCols}))
+		}
+		to.Row, to.Sheet, first = at.Row, at.Sheet, false
+	}
+	return to, nil
+}
+
 // covers tells whether a block is the lots and what was put in between them.
 func covers(to string, lots []lot) bool {
 	at := lots[0].at
@@ -598,34 +1277,34 @@ func covers(to string, lots []lot) bool {
 	return to == grid.QuoteSheet(lots[0].on)+"!"+asRange(at) && n == was.Rows()*was.Cols()
 }
 
-// text leads a word that may hold a formula: "=B2*2", "> =$P$1".
-func (l leader) text(w string, of lot) (string, error) {
-	i := strings.IndexByte(w, '=')
-	if i > 0 && strings.Trim(w[:i], " <>") != "" || i < 0 || i+1 < len(w) && w[i+1] == ' ' || strings.Contains(w[i:], "=[") && !formula.HasRefs(w[i+1:]) {
-		return w, nil
-	}
-	if i == 1 && (w[0] == '<' || w[0] == '>') { // <= and >=
-		j := strings.IndexByte(w[2:], '=')
-		if j < 0 {
-			return w, nil
-		}
-		i = j + 2
-	}
-	f, err := l.formula(w[i+1:], of.from, of.home)
-	return w[:i+1] + f, err
-}
-
-// formula leads one written for the first of some cells; {r} is their row.
-func (l leader) formula(f string, from grid.Range, home xlsx.CellAt) (string, error) {
-	if formula.HasRowPlaceholder(f) {
-		if from.R1 == 0 {
+// formula leads what the cell p, one of those of, has of a formula written for
+// the first of them; {r} is the row of each.
+func (l leader) formula(f string, of grid.Range, p xlsx.CellAt) (string, error) {
+	own, given := f, f
+	switch {
+	case formula.HasRowPlaceholder(f):
+		if p.Row == 0 {
 			return "", fmt.Errorf("=%s: its row {r} cannot be told", f)
 		}
-		f = formula.FillRow(f, from.R1)
+		// A row written fixed is the cell's own all the same.
+		f = strings.ReplaceAll(f, "${r", "{r")
+		own = formula.FillRow(f, p.Row)
+	case p.Row > 0 && of.R1 > 0:
+		own = formula.Shift(f, p.Row-of.R1, p.Col-of.C1)
 	}
-	to, ok := l.Formula(f, home)
-	if !ok || strings.Contains(to, "#REF!") && !strings.Contains(f, "#REF!") {
-		return "", fmt.Errorf("=%s reads what is not there any more", f)
+	to, err := l.Formula(own, p, of)
+	if err != nil {
+		return "", fmt.Errorf("=%s %w", own, err)
+	}
+	if strings.Contains(to, "#REF!") && !strings.Contains(own, "#REF!") {
+		return "", fmt.Errorf("=%s reads what is not there any more", own)
+	}
+	if f != given {
+		now, _ := l.Place(p)
+		if to != formula.FillRow(f, now.Row) {
+			return "", fmt.Errorf("=%s: a row {r} that is fixed cannot be told apart from others now", given)
+		}
+		to = formula.FillRow(given, now.Row)
 	}
 	return to, nil
 }
@@ -662,8 +1341,6 @@ func (l leader) word(k wordKind, w, sheet string, words []string) (string, error
 			to = "#" + to
 		}
 		return to, err
-	case isText:
-		return l.text(w, lot{home: xlsx.CellAt{Sheet: sheet}})
 	case isKey:
 		var out []string
 		for _, one := range strings.Split(w, ",") {

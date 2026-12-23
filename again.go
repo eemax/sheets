@@ -6,6 +6,7 @@ import (
 
 	"github.com/eemax/sheets/internal/cli"
 	"github.com/eemax/sheets/internal/formula"
+	"github.com/eemax/sheets/internal/grid"
 	"github.com/eemax/sheets/internal/xlsx"
 )
 
@@ -40,7 +41,7 @@ func (c *Change) Again(on *Workbook, way Way) (*Change, error) {
 		for k := range i {
 			l = l.Along(part(c.run.Went, c.run.Upto, k), part(went, upto, k))
 		}
-		return lead{l}
+		return &lead{l, newFiller(l)}
 	})
 	return on.changed(r, c.Commands, err)
 }
@@ -104,16 +105,18 @@ func (w Way) widened(at []Place) (Way, []Place) {
 }
 
 // lead is a way as the commands ask for it.
-type lead struct{ Way }
+type lead struct {
+	Way
+	fills *filler
+}
 
-func (l lead) Place(p xlsx.CellAt) (xlsx.CellAt, bool) {
+func (l *lead) Place(p xlsx.CellAt) (xlsx.CellAt, bool) {
 	to, ok := l.To(Place(p))
 	return xlsx.CellAt(to), ok
 }
 
-func (l lead) Formula(f string, home xlsx.CellAt) (string, bool) {
-	to := l.Way.Formula(f, Place(home))
-	return to, strings.Count(to, "#REF!") <= strings.Count(f, "#REF!")
+func (l *lead) Formula(f string, home xlsx.CellAt, of grid.Range) (string, error) {
+	return l.fills.cell(f, Place(home), of)
 }
 
 // bothStep: a way, and changes made at both its ends since: Was are the steps of
