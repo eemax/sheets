@@ -170,7 +170,11 @@ from here when there is time; the reasons still apply unless noted.
 - **Rows added with something beside the table take the full editor,** for only
   their columns move. On 150,000 rows one row takes about as long as any other
   edit there (some 7 s and 1 GB, where streaming takes 1 s), and so does
-  deleting. A table with nothing beside it streams.
+  deleting. A table with nothing beside it streams, unless something reads an
+  empty cell beside it, which has to stay where it is.
+- **A range over the table and further columns** (`=SUM(D!A1:H40)`), with
+  nothing beside the table, grows with rows an append puts in; Excel, moving
+  the table's cells alone, leaves it. Rows deleted leave it as Excel does.
 - **A chart or picture alone beside a table** (no cell there) moves or grows
   with the rows an append puts in above a total row or notes; Excel leaves it.
   Where cells stand beside the table too, it stays.

@@ -91,6 +91,9 @@ width).`,
 			if err != nil {
 				return err
 			}
+			if len(rows) > 0 && !slices.ContainsFunc(rows, func(r []input.Value) bool { return len(r) > 0 }) {
+				return errors.New("the input's rows hold no values")
+			}
 			if len(rows) == 0 {
 				if a.batch {
 					// In a batch, stdin is the script: the rows come from -i

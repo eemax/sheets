@@ -6,14 +6,14 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
 )
 
 // nothingBeside tells whether a sheet holds nothing outside the columns of a
-// table: no cell, not an empty one with a look, no drawing, rule, name or row
-// with a height or look of its own. Rows of the sheet then move as the table's own cells
-// would, without the full editor. What it does not know is something.
+// table: no cell, not an empty one with a look, no drawing, rule, or row with
+// a height or look of its own. What it does not know is something. Where
+// nothing names what is there either (sameDeleted), rows of the sheet move as
+// the table's own cells would, without the full editor.
 func (s *StreamEditor) nothingBeside(sheet string, all grid.Range) bool {
 	name, err := s.sheetName(sheet)
 	if err != nil {
@@ -33,16 +33,7 @@ func (s *StreamEditor) nothingBeside(sheet string, all grid.Range) bool {
 			return false
 		}
 	}
-	for _, n := range s.wb.Names {
-		if !formula.RefersToSheet(n.Ref, name) {
-			continue
-		}
-		r, err := grid.ParseRef(strings.TrimPrefix(n.Ref, "="), func(n string) bool { return s.wb.Sheet(n) != nil })
-		if err != nil || r.Range == nil || r.Range.C1 < all.C1 || r.Range.C2 > all.C2 {
-			return false
-		}
-	}
-	// Print areas and the like are not among the workbook's names.
+	// Print areas and the like.
 	if b, err := s.p.read(s.wbPath); err != nil || bytes.Contains(b, []byte("_xlnm.")) {
 		return false
 	}

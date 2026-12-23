@@ -72,7 +72,7 @@ func (e *Editor) checkBand(b band, what string) error {
 	}
 	// What Excel does with such a rule has not been asked (docs/deferred.md).
 	across := func(what, command string, r, clear grid.Range) error {
-		return &CannotDo{refuse("%s over %s covers cells beside them too, and its formula reads cells by their address: it cannot hold for both. Take it off and add it again after, once for these columns and once for those beside", what, r).Error(),
+		return &CannotDo{refuse("%s over %s covers cells beside them too, and its formula reads cells by their address: it cannot hold for both. Take it off and add it again after, once for these columns and once for those beside (the command takes off every "+strings.TrimPrefix(what, "a ")+" there)", what, r).Error(),
 			fmt.Sprintf("sheets %s %s --clear", command, cliRange(b.sheet, clear))}
 	}
 	if sec := e.patches.conds[b.sheet]; sec != nil {

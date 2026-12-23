@@ -41,6 +41,7 @@ type Editor interface {
 	// InsertTableRows and DeleteTableRows put rows in, or take them out, in
 	// the columns of a table alone (all is its range): what stands beside
 	// it stays. A *xlsx.Refused changed nothing.
+	ReadsBeside(sheet string, all grid.Range, at int) bool
 	InsertTableRows(sheet string, all grid.Range, at, n int) error
 	DeleteTableRows(sheet string, all grid.Range, from, to int) error
 	// AddTableColumn adds a column to an Excel table, before another (""

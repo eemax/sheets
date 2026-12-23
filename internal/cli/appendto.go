@@ -249,6 +249,7 @@ func whichList(wb *grid.Workbook, s *grid.Sheet, fits []*listed) error {
 type around struct {
 	parted bool // moving whole rows would part or push what stands beside it
 	beside bool // something stands beside it, and something would move with it
+	read   bool // something reads cells beside it, which whole rows would move
 	cut    *grid.Range
 }
 
@@ -306,6 +307,15 @@ func besideRows(wb *grid.Workbook, s *grid.Sheet, all grid.Range, at int) around
 	return out
 }
 
+// readBy looks for what reads cells beside the table, empty ones too: whole
+// rows would have it read others.
+func (o around) readBy(ed book.Editor, sheet string, all grid.Range, at int) around {
+	if !o.parted && ed.ReadsBeside(sheet, all, at) {
+		o.beside, o.parted, o.read = true, true, true
+	}
+	return o
+}
+
 // moveRows makes room in a table, or takes rows out of it: whole does it with
 // the sheet's rows, own in the table's columns alone. It tells which it was.
 // Whole rows do where nothing stands beside the table; where they would part
@@ -314,6 +324,9 @@ func (o around) moveRows(what string, all grid.Range, whole, own func() error) (
 	switch {
 	case !o.beside && !o.parted, o.cut != nil && !o.parted:
 		return false, whole()
+	case o.cut != nil && o.read:
+		return false, fmt.Errorf("%s moves the cells below it, in columns %s:%s, and that would cut through what is in %s, while whole rows would move cells beside the table that a formula, name, rule or chart reads; nothing was changed. Move one of them out of the way first (sheets move)",
+			what, grid.ColName(all.C1), grid.ColName(all.C2), o.cut)
 	case o.cut != nil:
 		return false, fmt.Errorf("%s moves the cells below it, in columns %s:%s, and that would cut through what is in %s, while whole rows would part what stands beside the table; nothing was changed. Move one of them out of the way first (sheets move)",
 			what, grid.ColName(all.C1), grid.ColName(all.C2), o.cut)
@@ -328,7 +341,7 @@ func (o around) moveRows(what string, all grid.Range, whole, own func() error) (
 
 // insertTableRows puts n empty rows in before row at of a table.
 func insertTableRows(ed book.Editor, wb *grid.Workbook, s *grid.Sheet, all grid.Range, at, n int) (bool, error) {
-	return besideRows(wb, s, all, at).moveRows("adding rows to the table in "+all.String(), all,
+	return besideRows(wb, s, all, at).readBy(ed, s.Name, all, at).moveRows("adding rows to the table in "+all.String(), all,
 		func() error { return ed.InsertRows(s.Name, at, n) },
 		func() error { return ed.InsertTableRows(s.Name, all, at, n) })
 }
@@ -337,7 +350,7 @@ func insertTableRows(ed book.Editor, wb *grid.Workbook, s *grid.Sheet, all grid.
 // sheet: a drawing or a rule may stand beside it where no cell holds a value.
 // It tells whether cells stood there, and stayed.
 func deleteTableRows(ed book.Editor, wb *grid.Workbook, s *grid.Sheet, all grid.Range, from, to int) (bool, error) {
-	o := besideRows(wb, s, all, from)
+	o := besideRows(wb, s, all, from).readBy(ed, s.Name, all, from)
 	cells := o.beside
 	o.beside = true
 	alone, err := o.moveRows("deleting rows of the table in "+all.String(), all,

@@ -56,7 +56,7 @@ exec sheets write s.xlsx D!A1
 exec sheets cond s.xlsx 'D!A2:E50' '=$B2>2' fill=lightyellow
 stdin two.tsv
 ! exec sheets write s.xlsx D --append
-stderr '\(sheets cond ''D!A2:E50'' --clear\)$'
+stderr 'takes off every conditional format there\).*\(sheets cond ''D!A2:E50'' --clear\)$'
 exec sheets cond s.xlsx 'D!A2:E50' --clear
 exec sheets cond s.xlsx 'D!A2:B50' '=$B2>2' fill=lightyellow
 exec sheets cond s.xlsx 'D!D2:E50' '=$B2>2' fill=lightyellow
@@ -87,6 +87,46 @@ exec sheets style look.xlsx D!E5 fill=yellow
 exec sheets script look.xlsx -e 'workbook.getTable("Solo").deleteRowsAt(1, 1)'
 exec sheets style look.xlsx D!E5 --list
 stdout 'yellow|FFFF00|FFFF99'
+
+# An empty cell beside a table that something reads stays where it is: rows
+# deleted, and rows put in above a total row or notes.
+stdin d2.tsv
+exec sheets write q.xlsx D!A1
+exec sheets table add q.xlsx D!A1:C4 T
+exec sheets set q.xlsx E!A1 '=D!E4*2' E!A2 '=IF(D!E3="",0,D!E3)' E!A3 '=SUM(D!B2:B4)'
+exec sheets cond q.xlsx E!A1:A3 '=D!$E$3>1' fill=lightyellow
+exec sheets validate q.xlsx E!B1 formula '=B1>D!$E$3'
+exec sheets script q.xlsx -e 'workbook.getTable("T").deleteRowsAt(1, 1)'
+! stdout 'lost: |#REF!'
+exec sheets read q.xlsx E!A1:A3 --formulas
+stdout '=D!E4\*2'
+stdout '=IF\(D!E3="",0,D!E3\)'
+stdout '=SUM\(D!B2:B3\)'
+exec sheets cond q.xlsx E --list
+stdout 'D!\$E\$3>1'
+exec sheets validate q.xlsx E --list
+stdout 'D!\$E\$3'
+exec sheets set q.xlsx D!E4 50
+exec sheets read q.xlsx E!A1
+stdout '100'
+
+stdin d2.tsv
+exec sheets write i.xlsx D!A1
+exec sheets set i.xlsx D!A5 Total D!B5 '=SUM(B2:B4)' E!A1 '=D!E5*2'
+stdin two.tsv
+exec sheets write i.xlsx D --append
+stdout 'only columns A:C moved'
+exec sheets read i.xlsx E!A1 --formulas
+stdout '=D!E5\*2'
+exec sheets read i.xlsx D!A5:B6 --formulas
+stdout 'Total\t=SUM\(B2:B5\)'
+
+# Records without a name.
+stdin none.json
+! exec sheets write i.xlsx D --append
+stderr 'hold no values'
+-- none.json --
+[{}]
 -- d.tsv --
 Item	Qty	Net		Owner	Age	City
 a	1	10		Ann	30	Oslo
