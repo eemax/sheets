@@ -133,11 +133,43 @@ func openEditorOn(path string, data []byte, read func() (*grid.Workbook, map[str
 	e := &Editor{path: path, styles: map[string]int{}, unshare: map[string]bool{}, extent: map[string]grid.Range{}, patches: newPatches(), hasDrawings: map[string]bool{}}
 	was := data
 	var err error
-	if data, err = normalizeNotes(usualSheets(withStyles(data))); err != nil {
+	// The file of a held workbook has mostly been put right already: excelize
+	// opens it while that is looked at.
+	var early chan error
+	if read != nil && held(path) != nil && len(data) < looseMost {
+		e.wb, e.layouts = read()
+		if early = make(chan error, 1); e.layouts != nil {
+			go func() {
+				var err error
+				e.f, err = e.openExcelize(was)
+				early <- err
+			}()
+		} else {
+			early = nil
+		}
+		read = nil
+	}
+	data, err = normalizeNotes(usualSheets(withStyles(data)))
+	if early != nil {
+		errEarly := <-early
+		if err == nil && sameBytes(was, data) {
+			if errEarly != nil {
+				return nil, fmt.Errorf("%s: %w", path, errEarly)
+			}
+		} else {
+			if errEarly == nil {
+				e.f.Close()
+			}
+			e.f, e.wb, e.layouts, e.patches = nil, nil, nil, newPatches()
+		}
+	}
+	if err != nil {
 		return nil, err
 	}
 	e.data = data
-	if read != nil && len(was) > 0 && len(was) == len(data) && &was[0] == &data[0] {
+	if !sameBytes(was, data) {
+		e.wb, e.layouts = nil, nil
+	} else if read != nil {
 		e.wb, e.layouts = read()
 	}
 	if e.layouts == nil {
@@ -145,8 +177,10 @@ func openEditorOn(path string, data []byte, read func() (*grid.Workbook, map[str
 			return nil, fmt.Errorf("%s: %w", path, err)
 		}
 	}
-	if e.f, err = e.openExcelize(data); err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
+	if e.f == nil {
+		if e.f, err = e.openExcelize(data); err != nil {
+			return nil, fmt.Errorf("%s: %w", path, err)
+		}
 	}
 	e.patches.noteAdvanced(e.wb)
 	e.startFollowing(data)

@@ -577,6 +577,9 @@ type calcState struct {
 	// arrayless tells whether the workbook is sure to hold no array formula;
 	// nil where it is not told.
 	arrayless func() bool
+	// ahead begins to work out what calcFile needs, beside; nil where that is no
+	// use.
+	ahead func()
 	// was is what the workbook's formulas read before the edit, where that is
 	// known.
 	was *reading
@@ -683,6 +686,7 @@ func (e *Editor) results() (calcResult, error) {
 		return ok && rg.Rows()*rg.Cols() == 1
 	}
 	st.arrayless = e.arrayless
+	st.ahead = func() { _, _ = e.stateNow() }
 	res, err := computeResults(st)
 	if err != nil {
 		return res, err
@@ -803,6 +807,7 @@ func computeResults(st calcState) (calcResult, error) {
 	// table references stand translated into their cells.
 	var list []*formulaAt
 	var reads *reading
+	ready := func() {}
 	if st.known == nil {
 		list = make([]*formulaAt, 0, len(all))
 		for _, f := range all {
@@ -814,6 +819,15 @@ func computeResults(st calcState) (calcResult, error) {
 			out.reads, out.touched = st.was, map[string][][2]int{}
 			st.storeAgain(&out, all, nil)
 			return out, nil
+		}
+		if st.ahead != nil && len(st.changed)+len(st.recompute) > 0 {
+			made := make(chan struct{})
+			go func() {
+				defer close(made)
+				st.ahead()
+			}()
+			defer func() { <-made }()
+			ready = func() { <-made }
 		}
 		reads = readThem(list, rs)
 		out.reads = reads
@@ -887,6 +901,8 @@ func computeResults(st calcState) (calcResult, error) {
 			w.readers(k)
 		}
 	}
+
+	ready()
 
 	// Compute in a stable order: the ones that must change first, then
 	// the missing ones while time lasts.

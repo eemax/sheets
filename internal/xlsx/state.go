@@ -109,16 +109,28 @@ const shelved = 6
 
 // Follow puts a version of a workbook on the shelf of the one it was made from.
 func (st *State) Follow(before *State) {
-	if st == nil || st.shelf != nil {
+	if st == nil || st.onShelf() != nil {
 		return
 	}
-	if before != nil && before.shelf != nil {
-		st.shelf = before.shelf
-		st.shelf.use(before) // others may be made from it: a program tries things
+	sh := before.onShelf()
+	if sh != nil {
+		sh.use(before) // others may be made from it: a program tries things
 	} else {
-		st.shelf = &shelf{warm: &warmer{}}
+		sh = &shelf{warm: &warmer{}}
 	}
-	st.shelf.use(st)
+	st.mu.Lock()
+	st.shelf = sh
+	st.mu.Unlock()
+	sh.use(st)
+}
+
+func (st *State) onShelf() *shelf {
+	if st == nil {
+		return nil
+	}
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	return st.shelf
 }
 
 func (sh *shelf) use(st *State) {
@@ -240,7 +252,7 @@ func (st *State) Grid() (*grid.Workbook, error) {
 		}
 		p.withLooks = true
 		st.grid, st.lays, _, st.gridErr = p.parse()
-		st.shelf.use(st)
+		st.onShelf().use(st)
 	}
 	return st.grid, st.gridErr
 }

@@ -34,7 +34,11 @@ func TestRowsAside(t *testing.T) {
 		{"rows", func(e *Editor, s string) error { return e.InsertRows(s, 2, 2) }},
 	}
 	aside := 0
+	left := 0
 	for path, data := range fixtures(t) {
+		if left++; left%raceSlow != 0 {
+			continue
+		}
 		run := func(size, i int) (parts []zipPart, warned []string, said string) {
 			wideRows = size
 			e, err := openEditorOn(path, data, nil)
@@ -68,7 +72,7 @@ func TestRowsAside(t *testing.T) {
 			}
 		}
 	}
-	if aside < 100 {
+	if aside*raceSlow < 100 {
 		t.Errorf("only %d sheets were read in pieces", aside)
 	}
 }

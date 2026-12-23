@@ -671,6 +671,7 @@ func Guarded(before, after *State) (out *State, note string, err error) {
 	if err != nil {
 		return nil, "", err
 	}
+	go after.Grid() // the program asks for its cells next, and waits for them the less
 	known := looseParts(now)
 	fixed, clean, err := guardSaying("", was, now, known, before.isSound(), func(_, s string) { note = s })
 	if err != nil {

@@ -147,7 +147,12 @@ func TestWarming(t *testing.T) {
 	}
 
 	// A change begun stops what is still to do; the version it makes comes next.
-	a := changedBy(t, last, boldIn)
+	data, err := changedBy(t, last, boldIn).Data()
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := NewState(data)
+	a.Follow(last)
 	w := a.shelf.warm
 	w.mu.Lock()
 	w.busy = true // nobody at work: the pieces are done here

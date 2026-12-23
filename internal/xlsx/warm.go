@@ -27,10 +27,9 @@ var warmed func(*State)
 // Warming has what is known of a version worked out beside. made are those the
 // run went through before: they are kept as they were made, and laid down now.
 func (st *State) Warming(made []*State) {
-	if st == nil || st.shelf == nil {
-		return
+	if sh := st.onShelf(); sh != nil {
+		sh.warm.start(st, made)
 	}
-	st.shelf.warm.start(st, made)
 }
 
 func (w *warmer) start(st *State, made []*State) {
@@ -49,10 +48,11 @@ func (w *warmer) start(st *State, made []*State) {
 // Begin stops the warming of a version a run begins on. It tells whether there
 // was any to go on with after a run that changes nothing.
 func (st *State) Begin() bool {
-	if st == nil || st.shelf == nil {
+	sh := st.onShelf()
+	if sh == nil {
 		return false
 	}
-	w := st.shelf.warm
+	w := sh.warm
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	had := w.next.Value() != nil
@@ -155,7 +155,7 @@ func (st *State) putTogether() error {
 // layDown keeps of a version its file alone, as small as it is: a program goes
 // back to one in the middle of a run only to make the run again.
 func (st *State) layDown() {
-	if st.shelf != nil {
+	if st.onShelf() != nil {
 		return // one of its own by now
 	}
 	if _, err := st.Data(); err == nil {

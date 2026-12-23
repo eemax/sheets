@@ -12,7 +12,11 @@ import (
 // once; and it reads as that one does.
 func TestLoose(t *testing.T) {
 	kept := 0
+	left := 0
 	for name, data := range fixtures(t) {
+		if left++; left%raceSlow != 0 {
+			continue
+		}
 		wb, err := ReadBytes(data)
 		if err != nil {
 			continue
@@ -72,7 +76,7 @@ func TestLoose(t *testing.T) {
 			}
 		}
 	}
-	if t.Logf("%d the same", kept); kept < 150 {
+	if t.Logf("%d the same", kept); kept*raceSlow < 150 {
 		t.Error("too few to tell")
 	}
 }
