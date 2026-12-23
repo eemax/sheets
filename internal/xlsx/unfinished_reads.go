@@ -236,50 +236,10 @@ var fixedCells = regexp.MustCompile(`(?i)^\$[A-Z]+\$\d+(?::\$[A-Z]+\$\d+)?$`)
 // command writes.
 const formulasListed = 60
 
-// sayApart names the formulas that would show an error if they took the new
-// lines in (they pair them with a range that did not grow, or the lines hold
-// something the formula cannot take), with no command, and gives the others.
-func (f *finisher) sayApart(found []reader) []reader {
-	left := found[:0:0]
-	why, first := "", ""
-	n := 0
-	for _, r := range found {
-		w := ""
-		if r.block == "" {
-			if w = f.breaks(r); formula.Loadable(formula.ToFile(r.now)) != nil {
-				w = "which Excel cannot load as it stands"
-			}
-		}
-		if w == "" {
-			left = append(left, r)
-			continue
-		}
-		if n++; n == 1 {
-			why, first = w, grid.FormatRef(r.sheet, grid.Range{R1: r.row, C1: r.col, R2: r.row, C2: r.col})
-		}
-	}
-	if n > 0 {
-		of := "the formula of " + first
-		if n > 1 {
-			of = fmt.Sprintf("%d formulas (%s, …)", n, first)
-		}
-		are := "is"
-		if len(found[0].misses) > 1 {
-			are = "are"
-		}
-		f.Check = append(f.Check, fmt.Sprintf("%s %s outside %s (%s), %s", missed(found[0].misses), are, of, found[0].misses[0].reads(), why))
-	}
-	return left
-}
-
 // sayReaders names formulas that miss the same lines, with one command.
 func (f *finisher) sayReaders(found []reader) {
 	misses := found[0].misses
 	b, under := misses[0].b, misses[0].head
-	found = f.sayApart(found)
-	if len(found) == 0 {
-		return
-	}
 	cells, reads := missed(misses), misses[0].reads()
 	for _, m := range misses[1:] {
 		if r := m.reads(); !strings.Contains(reads, r) {
@@ -300,11 +260,13 @@ func (f *finisher) sayReaders(found []reader) {
 	}
 	var runs []run
 	n, near := 0, len(misses) == 1
+	var alone []reader // not an array's
 	for _, r := range found {
 		if r.block != "" {
 			f.Check = append(f.Check, fmt.Sprintf("%s %s outside the array formula of %s (%s): enter it anew over them", cells, are, grid.QuoteSheet(r.sheet)+"!"+r.block, reads))
 			continue
 		}
+		alone = append(alone, r)
 		n++
 		own := r.row
 		if b.cols {
@@ -362,8 +324,53 @@ func (f *finisher) sayReaders(found []reader) {
 	if len(joined) > formulasListed {
 		what += fmt.Sprintf("; the first %d", formulasListed)
 	}
-	f.Left = append(f.Left, Unfinished{What: what, Commands: [][]string{cmd}})
+	// Where one does harm the others of another form may not.
+	var forms []string
+	for _, r := range alone {
+		if !slices.Contains(forms, r.key) {
+			forms = append(forms, r.key)
+		}
+	}
+	u := Unfinished{What: what, Commands: [][]string{cmd}}
+	if len(forms) == 1 || len(forms) > formsTried {
+		f.give(u)
+		return
+	}
+	if f.harm(u.Commands) == "" {
+		f.Left = append(f.Left, u)
+		return
+	}
+	var good, bad []reader
+	for _, form := range forms {
+		cmd := []string{"set", ""}
+		for i, r := range joined {
+			if r.first.key == form && i < formulasListed {
+				cmd = append(cmd, grid.FormatRef(r.first.sheet, r.Range), "="+r.first.now)
+			}
+		}
+		harms := f.harm([][]string{cmd}) != ""
+		for _, r := range alone {
+			switch {
+			case r.key == form && harms:
+				bad = append(bad, r)
+			case r.key == form:
+				good = append(good, r)
+			}
+		}
+	}
+	for _, rs := range [][]reader{good, bad} {
+		switch {
+		case len(rs) == 0:
+		case len(rs) < len(alone):
+			f.sayReaders(rs)
+		default: // each does harm, or only all of them do
+			f.give(u)
+		}
+	}
 }
+
+// formsTried is how many forms of formula one line's are tried apart by.
+const formsTried = 6
 
 // reads finds what reads a list or a table up to its last line and not the
 // new ones after it: names, the lists of dropdowns, charts.
@@ -413,7 +420,7 @@ func (f *finisher) reads(blocks []addedBlock) {
 		return missed(ms) + " is outside"
 	}
 	read := map[string]bool{}
-	var grown []grownName
+	var grown []Unfinished
 	for _, fe := range f.fs {
 		if fe.Kind != FeatureName {
 			continue
@@ -435,9 +442,9 @@ func (f *finisher) reads(blocks []addedBlock) {
 			f.Check = append(f.Check, what+", which is written without $: what it reads hangs on the cell that uses it")
 			continue
 		}
-		grown = append(grown, grownName{fe.Where, fe.Sheet, "=" + ChartRef(sheet, now), what, cmd, r, now, newError(f.now.sheet(sheet), r, now)})
+		grown = append(grown, Unfinished{What: what, Commands: [][]string{cmd}})
 	}
-	f.sayNames(grown)
+	f.giveNames(grown)
 	for _, name := range f.now.names() {
 		sl := f.now.sheet(name)
 		if sl == nil {

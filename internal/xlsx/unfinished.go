@@ -90,7 +90,7 @@ type finisher struct {
 	cells   map[string]map[[2]int]bool // written, by lower-cased sheet
 	fresh   map[string]bool            // the sheets there were not, lower-cased
 	moved   map[string]int             // months the dates in the rules of those are to move
-	tried   int                        // cells read to work formulas out
+	tried   int                        // bytes of sheets read to try commands
 	movedOf map[string]period          // and which dates
 }
 
@@ -209,6 +209,7 @@ func FindUnfinished(before, after *Lines, add Added, features []Feature) (Findin
 	f.reads(whole)
 	f.refused()
 	f.codes()
+	f.judge()
 	for _, n := range now.unread {
 		f.Unread = append(f.Unread, grid.QuoteSheet(n)+", whose cells are written in a way sheets does not read here")
 	}
@@ -1222,7 +1223,7 @@ func (f *finisher) codes() {
 			f.Check = append(f.Check, what+": write them again with --raw, as they were typed (2.5 or 2.50)")
 			return
 		}
-		f.Left = append(f.Left, Unfinished{What: what + rest, Commands: [][]string{append(cmd, "--raw")}})
+		f.give(Unfinished{What: what + rest, Commands: [][]string{append(cmd, "--raw")}})
 	}
 }
 

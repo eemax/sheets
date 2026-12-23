@@ -208,9 +208,10 @@ from here when there is time; the reasons still apply unless noted.
 - **A name and a range one formula pairs** (`=SUMPRODUCT(Units,B2:B9)`), both
   outgrown: each is said with `to check:`, for either alone would give an error.
   One command doing both needs `sheets do` in the line.
-- **Large lists.** Formulas are worked out with the new lines in them up to
-  40,000 cells an edit. Beyond that they are judged by the lengths of the ranges
-  they pair and by errors in the new lines alone.
+- **Large workbooks.** A command that writes a formula, a name or a value is
+  tried on the workbook in memory, up to 2 MB of sheet XML an edit. Beyond that
+  it is printed only where its form and what reads the cell rule out harm (a lone
+  `SUM` nothing reads); the rest is said with `to check:`.
 - **`chart set --y`** gives a series another range and takes its categories
   along, but not a bubble chart's sizes or custom error bars.
 - **A chart grouped with other drawings** has no command: sheets does not take

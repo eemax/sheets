@@ -1,5 +1,32 @@
-# Names in letters beyond A to Z, as Excel takes them unquoted: a sheet, a table
+# Names in letters beyond A to Z, or that begin with _, as Excel takes them unquoted: a sheet, a table
 # and a defined name follow every edit, compute, and are named by what is to finish.
+
+stdin head
+exec sheets write n4.xlsx _Data!A1
+exec sheets sheet add n4.xlsx Sum
+exec sheets name n4.xlsx _Data!B2:B4 _Sum_1
+exec sheets set n4.xlsx Sum!A1 =SUM(_Data!B2:B4) Sum!A2 =SUM(_Sum_1) Sum!A3 =_Data!C4+1
+stdin row
+exec sheets write n4.xlsx _Data!A5
+stdout '=SUM\(_Data!B2:B5\)'
+finish
+exec sheets rows insert n4.xlsx _Data!3
+exec sheets move n4.xlsx _Data!A6:C6 _Data!E6
+exec sheets cols insert n4.xlsx _Data!B
+exec sheets sheet rename n4.xlsx _Data _Data2
+exec sheets read n4.xlsx Sum --formulas
+stdout '=SUM\(_Data2!C2:C6\)'
+stdout '=SUM\(_Sum_1\)'
+stdout '=_Data2!D5\+1'
+exec sheets read n4.xlsx Sum
+stdout '^1\t6$'
+exec sheets table add n4.xlsx _Data2!A1:D5 --name _Sum
+exec sheets set n4.xlsx Sum!A4 =SUM(_Sum[Qty])
+exec sheets rows delete n4.xlsx _Data2!3
+exec sheets read n4.xlsx Sum!A4 --formulas
+stdout '=SUM\(_Sum\[Qty\]\)'
+exec sheets read n4.xlsx Sum!A4
+stdout '6'
 
 stdin head
 exec sheets write n0.xlsx Έσοδα!A1

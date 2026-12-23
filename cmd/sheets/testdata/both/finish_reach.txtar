@@ -1,0 +1,42 @@
+# A command is judged by what the whole workbook would show after it, not by the
+# formula it writes: a name read through another name, and cells that read the
+# one written, would show errors.
+fixture reach.xlsx
+stdin row
+exec sheets write reach.xlsx D!A8
+stdout '^to check: .*the name Units.*S!A1 would show #VALUE!'
+stdout '^to check: .*S!A5, S!A10.*(S!A6 would show #REF!|S!A10 would show #VALUE!)'
+stdout '^to finish: .*sheets set reach.xlsx ''S!A8'' ''=SUM\(D!B2:B8\)''$'
+! stdout '^to finish: .*Units'
+finish
+exec sheets read reach.xlsx S!A1:A8
+stdout '28'
+! stdout '#'
+
+# A workbook too large to try one on gets a command only where it cannot do harm.
+stdin list
+exec sheets write big.xlsx D!A1
+exec sheets set big.xlsx D!A8:A60001 7 D!B8:B60001 7 D!C8:C60001 7
+exec sheets sheet add big.xlsx S
+exec sheets name big.xlsx D!B2:B60001 Units
+exec sheets name big.xlsx D!C2:C60001 Weights
+exec sheets set big.xlsx S!B1 =SUMPRODUCT(D!B2:B60001,Weights) S!B5 =SUMPRODUCT(Units,Weights) S!B2 =SUM(D!B2:B60001) S!B3 =COUNTA(D!A2:A60001) S!B4 =INDEX(D!A2:A60001,B3)
+stdin row
+exec sheets write big.xlsx D!A60002
+stdout '^to finish: .*S!B2.*'
+! stdout '^to finish: .*(B1|B3|Units)'
+stdout '^to check: .*S!B1.*too large to try it'
+stdout '^to check: .*the name Units.*too large to try it'
+finish
+exec sheets read big.xlsx S!B1:B5
+! stdout '#'
+-- list --
+Item	Units
+a	1
+b	2
+c	3
+d	4
+e	5
+f	6
+-- row --
+g	7

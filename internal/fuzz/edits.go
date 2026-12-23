@@ -80,7 +80,7 @@ var (
 	formulaReplaces = [][2]string{{"SUM(", "PRODUCT("}, {"PRODUCT(", "SUM("}, {"MIN(", "MAX("}, {"MAX(", "MIN("}}
 	// New sheets' names: some need escaping in the workbook's parts
 	// (workbook.xml's attribute, the relationships, the quotes of a formula).
-	newNames = []string{"Copy", "Data 2", "Q 2027", "Old", "Backup", "Plan", "R&D 2", "Bob's", "A<B", `Q1 "draft"`, "Översikt", "Åtgärder", "Ünï 2", "Έσοδα", "Продажи", "売上"}
+	newNames = []string{"Copy", "Data 2", "Q 2027", "Old", "Backup", "Plan", "R&D 2", "Bob's", "A<B", `Q1 "draft"`, "Översikt", "Åtgärder", "Ünï 2", "Έσοδα", "Продажи", "売上", "_Raw"}
 )
 
 // marked puts each formula in an IF named by its kind's marker.

@@ -1,6 +1,7 @@
 package xlsx
 
 import (
+	"archive/zip"
 	"bytes"
 	"html"
 	"regexp"
@@ -249,6 +250,8 @@ type sheetLines struct {
 
 // linesBook is a saved workbook read so.
 type linesBook struct {
+	data   []byte // the file
+	size   int    // of its sheets' XML
 	p      *pkg
 	parts  map[string]string
 	x      *xfs
@@ -270,13 +273,28 @@ func readLines(data []byte) (*linesBook, error) {
 	if err != nil {
 		return nil, err
 	}
-	l := &linesBook{p: p, parts: parts, x: sb.x, sheets: map[string]*sheetLines{}, close: sb.close}
+	l := &linesBook{data: data, p: p, parts: parts, x: sb.x, sheets: map[string]*sheetLines{}, close: sb.close}
 	if wb, _, _, err := p.workbookParts(); err == nil {
 		if b, err := p.raw(wb); err == nil && date1904El.Match(b) {
 			l.epoch = 1462
 		}
 	}
 	return l, nil
+}
+
+// sheetBytes is how much XML the sheets are.
+func (l *linesBook) sheetBytes() int {
+	if l.size == 0 {
+		if zr, err := zip.NewReader(bytes.NewReader(l.data), int64(len(l.data))); err == nil {
+			for _, f := range zr.File {
+				if strings.HasPrefix(strings.ToLower(f.Name), "xl/worksheets/") {
+					l.size += int(f.UncompressedSize64)
+				}
+			}
+		}
+		l.size = max(l.size, 1)
+	}
+	return l.size
 }
 
 func (l *linesBook) sheet(name string) *sheetLines {

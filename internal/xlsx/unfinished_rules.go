@@ -190,7 +190,7 @@ func (f *finisher) fixedDates() {
 		// As many as the command moves.
 		of, n, more := periodMoved(s.dated(), shift), 0, ""
 		for _, r := range s.dated() {
-			if !slices.ContainsFunc(r.days, func(d time.Time) bool { return !of.has(d) }) {
+			if r.of(of) {
 				n++
 			}
 		}
@@ -221,6 +221,17 @@ func periodOf(a, b time.Time, months int, days []time.Time) (int, bool) {
 type datedRule struct {
 	where, body string
 	days        []time.Time
+	sides       []byte // of each day the rule takes, without it (see has)
+}
+
+// of tells whether every day a rule names is a period's.
+func (d datedRule) of(p period) bool {
+	for i, x := range d.days {
+		if !p.has(x, d.sides[i]) {
+			return false
+		}
+	}
+	return true
 }
 
 func (d datedRule) key() string { return d.where + "\x00" + d.body }
@@ -228,17 +239,17 @@ func (d datedRule) key() string { return d.where + "\x00" + d.body }
 // dated lists a sheet's rules that name days.
 func (s *sheetLines) dated() []datedRule {
 	var out []datedRule
-	take := func(where string, fs []string, serials bool) {
+	take := func(where, op string, fs []string, serials bool) {
 		d := datedRule{where: where, body: strings.Join(fs, "|")}
 		var days []time.Time
 		for _, x := range fs {
 			if t, ok := s.book.epoch.aDay(x, serials); ok {
-				days = append(days, t)
+				days, d.sides = append(days, t), append(d.sides, opSide(op))
 				continue
 			}
-			for _, m := range dateLit.FindAllString(x, -1) {
-				if t, ok := s.book.epoch.aDay(m, false); ok {
-					days = append(days, t)
+			for _, m := range dateLit.FindAllStringIndex(x, -1) {
+				if t, ok := s.book.epoch.aDay(x[m[0]:m[1]], false); ok {
+					days, d.sides = append(days, t), append(d.sides, sideOf(x, m[0], m[1], op))
 				}
 			}
 		}
@@ -247,12 +258,13 @@ func (s *sheetLines) dated() []datedRule {
 		}
 	}
 	for _, r := range validationsIn(string(s.tail)) {
-		take(r.where, r.formulas, r.typ == "date")
+		take(r.where, r.op, r.formulas, r.typ == "date")
 	}
 	for _, m := range condTag.FindAllStringSubmatch(string(s.tail), -1) {
 		where := attrsOf("<c " + m[1] + ">")["sqref"]
 		for _, rule := range cfRuleEl.FindAllStringSubmatch(m[2], -1) {
-			take(where, formulasOf(rule[2]), attrsOf("<r " + rule[1] + ">")["type"] == "cellIs" && s.dateCells(where))
+			a := attrsOf("<r " + rule[1] + ">")
+			take(where, a["operator"], formulasOf(rule[2]), a["type"] == "cellIs" && s.dateCells(where))
 		}
 	}
 	return out
@@ -506,7 +518,7 @@ func (f *finisher) sayRefused(s *sheetLines, r lineRule, cells []AddedCell, vals
 		var vs []lineCell
 		for i, v := range vals {
 			of := f.movedOf[strings.ToLower(s.name)]
-			if d := day.day(v.num); ok1 && ok2 && of.has(a) && of.has(b) && v.kind == grid.Number && !d.Before(addMonths(a, n)) && !d.After(addMonths(b, n)) {
+			if d := day.day(v.num); ok1 && ok2 && of.has(a, 0) && of.has(b, 0) && v.kind == grid.Number && !d.Before(addMonths(a, n)) && !d.After(addMonths(b, n)) {
 				continue
 			}
 			cs, vs = append(cs, cells[i]), append(vs, v)
@@ -548,7 +560,7 @@ func (f *finisher) sayRefused(s *sheetLines, r lineRule, cells []AddedCell, vals
 		if len(cells) > codesListed {
 			are += fmt.Sprintf("; the first %d", codesListed)
 		}
-		f.Left = append(f.Left, Unfinished{What: fmt.Sprintf("%s%s (%s) %s", first, more, shows, are), Commands: append(cmds, cmd)})
+		f.give(Unfinished{What: fmt.Sprintf("%s%s (%s) %s", first, more, shows, are), Commands: append(cmds, cmd)})
 		return
 	}
 	bound := func(i int) string {

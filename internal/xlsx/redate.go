@@ -63,13 +63,13 @@ func Redate(path, sheet string, months int, dryRun bool) (*RedateResult, error) 
 	// formulas moves the days in a rule's formulas and notes it once. A rule
 	// that names a day outside the period (hired since 2020, any day of the
 	// year) is not of it, and stays.
-	formulas := func(el []byte, where string, serials bool) []byte {
+	formulas := func(el []byte, where string, op string, serials bool) []byte {
 		var was, now, found []string
 		days = nil
 		stays := false
-		move := func(d time.Time) time.Time {
+		move := func(d time.Time, side byte) time.Time {
 			n := day(d)
-			stays = stays || !of.has(d)
+			stays = stays || !of.has(d, side)
 			found = append(found, d.Format(isoDay))
 			was, now, days = append(was, d.Format(isoDay)), append(now, n.Format(isoDay)), append(days, d)
 			return n
@@ -79,9 +79,9 @@ func Redate(path, sheet string, months int, dryRun bool) (*RedateResult, error) 
 			text := html.UnescapeString(string(m[g[4]:g[5]]))
 			to := text
 			if d, ok := l.epoch.aDay(text, serials); ok && serialIt.MatchString(strings.TrimSpace(text)) {
-				to = strconv.Itoa(int(l.epoch.serial(move(d))))
+				to = strconv.Itoa(int(l.epoch.serial(move(d, opSide(op)))))
 			} else {
-				to = l.epoch.redate(text, move)
+				to = l.epoch.redate(text, op, move)
 			}
 			if to == text {
 				return m
@@ -101,7 +101,7 @@ func Redate(path, sheet string, months int, dryRun bool) (*RedateResult, error) 
 	}
 	validation := func(el []byte, where string) []byte {
 		a := attrsOf(string(el[:bytes.IndexByte(el, '>')+1]))
-		out := formulas(el, where, a["type"] == "date")
+		out := formulas(el, where, a["operator"], a["type"] == "date")
 		if days == nil {
 			return out
 		}
@@ -129,7 +129,7 @@ func Redate(path, sheet string, months int, dryRun bool) (*RedateResult, error) 
 		where := attrsOf(string(blk[:bytes.IndexByte(blk, '>')+1]))["sqref"]
 		return cfRuleEl.ReplaceAllFunc(blk, func(el []byte) []byte {
 			a := attrsOf(string(el[:bytes.IndexByte(el, '>')+1]))
-			return formulas(el, where, a["type"] == "cellIs" && s.dateCells(where))
+			return formulas(el, where, a["operator"], a["type"] == "cellIs" && s.dateCells(where))
 		})
 	})
 	tail = x14Validation.ReplaceAllFunc(tail, func(el []byte) []byte {
@@ -166,18 +166,19 @@ func Redate(path, sheet string, months int, dryRun bool) (*RedateResult, error) 
 		}
 		end := i + bytes.IndexByte(wb[i:], '>')
 		tag, stays := wb[i:end], false
-		move := func(d time.Time) time.Time {
-			stays = stays || !of.has(d)
+		move := func(d time.Time, side byte) time.Time {
+			stays = stays || !of.has(d, side)
 			return day(d)
 		}
-		tag = anyISO.ReplaceAllFunc(tag, func(m []byte) []byte {
-			d, err := time.Parse(isoDay, string(m))
+		said := string(tag)
+		tag = []byte(replaceAt(anyISO, said, func(i, j int) string {
+			d, err := time.Parse(isoDay, said[i:j])
 			if err != nil {
-				return m
+				return said[i:j]
 			}
-			return []byte(move(d).Format(isoDay))
-		})
-		tag = []byte(l.epoch.redate(string(tag), move))
+			return move(d, sideAt(said, i, j)).Format(isoDay)
+		}))
+		tag = []byte(l.epoch.redate(string(tag), "", move))
 		if stays {
 			continue
 		}
@@ -194,14 +195,15 @@ func Redate(path, sheet string, months int, dryRun bool) (*RedateResult, error) 
 	return res, err
 }
 
-// redate moves the days a formula writes out as DATE(2026,3,1).
-func (e epoch) redate(f string, move func(time.Time) time.Time) string {
-	return dateLit.ReplaceAllStringFunc(f, func(x string) string {
-		d, ok := e.aDay(x, false)
+// redate moves the days a formula writes out as DATE(2026,3,1). op is the
+// operator of the rule whose bound the formula is, "" for a formula of its own.
+func (e epoch) redate(f, op string, move func(time.Time, byte) time.Time) string {
+	return replaceAt(dateLit, f, func(i, j int) string {
+		d, ok := e.aDay(f[i:j], false)
 		if !ok {
-			return x
+			return f[i:j]
 		}
-		n := move(d)
+		n := move(d, sideOf(f, i, j, op))
 		return fmt.Sprintf("DATE(%d,%d,%d)", n.Year(), n.Month(), n.Day())
 	})
 }
@@ -213,9 +215,64 @@ type period struct {
 }
 
 // has tells whether a day a rule names is the period's: one of its days, or
-// the one right before or after it (from the 1st up to the next month's 1st).
-func (p period) has(d time.Time) bool {
-	return p.ok && !d.Before(p.a.AddDate(0, 0, -1)) && !d.After(p.b.AddDate(0, 0, 1))
+// the one right before it for days after that ('>': > 28 February is March), or
+// right after it for days before that ('<': < 1 April).
+func (p period) has(d time.Time, side byte) bool {
+	a, b := p.a, p.b
+	switch side {
+	case '>':
+		a = a.AddDate(0, 0, -1)
+	case '<':
+		b = b.AddDate(0, 0, 1)
+	}
+	return p.ok && !d.Before(a) && !d.After(b)
+}
+
+// opSide is the side of its bound a rule with an operator takes, without it.
+func opSide(op string) byte {
+	switch op {
+	case "greaterThan":
+		return '>'
+	case "lessThan":
+		return '<'
+	}
+	return 0
+}
+
+// sideOf is the side of the day at f[i:j] a rule's formula takes: by the rule's
+// operator where the day is all of it, or the comparison it stands in.
+func sideOf(f string, i, j int, op string) byte {
+	if strings.TrimSpace(f) == f[i:j] {
+		return opSide(op)
+	}
+	return sideAt(f, i, j)
+}
+
+var sideText = strings.NewReplacer("&gt;", ">", "&lt;", "<", "&quot;", "", "&#34;", "", `"`, "", "'", "", " ", "")
+
+// sideAt reads the comparison beside the day at f[i:j]: A2>DATE(2026,2,28), or
+// DATE(2026,2,28)<A2.
+func sideAt(f string, i, j int) byte {
+	before, after := sideText.Replace(f[:i]), sideText.Replace(f[j:])
+	switch {
+	case strings.HasSuffix(before, "<>") || strings.HasPrefix(after, "<>"):
+	case strings.HasSuffix(before, ">"), strings.HasPrefix(after, "<") && !strings.HasPrefix(after, "<="):
+		return '>'
+	case strings.HasSuffix(before, "<"), strings.HasPrefix(after, ">") && !strings.HasPrefix(after, ">="):
+		return '<'
+	}
+	return 0
+}
+
+// replaceAt puts what to gives for each match, by its place, in its stead.
+func replaceAt(re *regexp.Regexp, s string, to func(i, j int) string) string {
+	var out strings.Builder
+	at := 0
+	for _, m := range re.FindAllStringIndex(s, -1) {
+		out.WriteString(s[at:m[0]] + to(m[0], m[1]))
+		at = m[1]
+	}
+	return out.String() + s[at:]
 }
 
 // spans are the periods a sheet's rules name, from one day to another, the

@@ -1,0 +1,14 @@
+# The day beside the month is the month's only for a rule that takes the days on
+# its other side: after 28 February is March, from 28 February on is not.
+fixture march_floor.xlsx
+exec sheets sheet copy march_floor.xlsx March April
+stdout '^to finish: .*3 more such.*redate march_floor.xlsx April --months 1$'
+exec sheets sheet redate march_floor.xlsx April --months 1
+part march_floor.xlsx xl/worksheets/sheet2.xml
+stdout 'DATE\(2026,2,28\)'
+stdout 'signed 28 February 2026 or later'
+stdout 'DATE\(2026,3,31\)'
+stdout 'Paid after 31 March 2026'
+stdout 'Sent before 1 May 2026'
+stdout 'C2&lt;DATE\(2026,5,1\)'
+stdout 'D2&lt;=DATE\(2026,4,1\)'

@@ -1153,3 +1153,43 @@ t = Table(displayName="Sales", ref="A1:B4")
 t.tableStyleInfo = TableStyleInfo(name="TableStyleMedium2", showRowStripes=True)
 ws.add_table(t)
 wb.save(f"{out}/colored-table.xlsx")
+
+# reach.xlsx: what a longer range breaks further on: a name read through
+# another name that pairs it with six numbers, and cells that take a place or a
+# choice by a count. march_floor.xlsx: checks of March, by the days in it and by
+# the days beside it, with one from the day before on, which is not March's.
+wb = openpyxl.Workbook()
+ws = wb.active
+ws.title = "D"
+for row in [("Item", "Units")] + [(x, i) for i, x in enumerate("abcdef", 1)]:
+    ws.append(row)
+ws = wb.create_sheet("S")
+for cell, f in [("A1", "=Total"), ("A2", "=A1*2"), ("A3", "=SUM(Units)"), ("A5", "=COUNTA(D!A2:A7)"), ("A6", "=INDEX(C1:C6,A5)"),
+                ("A7", "=CHOOSE(A5,1,2,3,4,5,6)"), ("A8", "=SUM(D!B2:B7)"),
+                ("A10", "=SUMPRODUCT(D!B2:B7,OFFSET(D!B1,1,0,6,1))")]:
+    ws[cell] = f
+for r in range(1, 7):
+    ws.cell(r, 3, f"r{r}")
+wb.defined_names["Units"] = DefinedName("Units", attr_text="D!$B$2:$B$7")
+wb.defined_names["Total"] = DefinedName("Total", attr_text="SUMPRODUCT(Units,{1;1;1;1;1;1})")
+wb.save(f"{out}/reach.xlsx")
+
+wb = openpyxl.Workbook()
+ws = wb.active
+ws.title = "March"
+ws.append(["Day", "Signed", "Paid", "Sent"])
+for d in (2, 9, 16, 23):
+    ws.append([datetime.date(2026, 3, d), datetime.date(2026, 2, 28), datetime.date(2026, 3, d), datetime.date(2026, 3, d)])
+for col, op, f, f2, says in [
+    ("A", "between", "DATE(2026,3,1)", "DATE(2026,3,31)", "A day of March 2026"),
+    ("B", "greaterThanOrEqual", "DATE(2026,2,28)", None, "Contract signed 28 February 2026 or later"),
+    ("C", "greaterThan", "DATE(2026,2,28)", None, "Paid after 28 February 2026"),
+    ("D", "lessThan", "DATE(2026,4,1)", None, "Sent before 1 April 2026"),
+]:
+    dv = DataValidation(type="date", operator=op, formula1=f, formula2=f2, error=says, showErrorMessage=True)
+    dv.add(f"{col}2:{col}20")
+    ws.add_data_validation(dv)
+red = Font(color="FF9C0006")
+ws.conditional_formatting.add("C2:C20", FormulaRule(formula=["AND($C2>=DATE(2026,3,1),$C2<DATE(2026,4,1))"], font=red))
+ws.conditional_formatting.add("D2:D20", FormulaRule(formula=["$D2<=DATE(2026,4,1)"], font=red))
+wb.save(f"{out}/march_floor.xlsx")

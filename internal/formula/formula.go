@@ -83,8 +83,9 @@ func tokenize(f string) []part {
 			i += spaceAt(f, i)
 			continue
 		}
-		// A name begins with any letter: Översikt!B2 is a sheet's as Data!B2 is.
-		if !(c == '$' || isAlpha(c) || isDigit(c) || c > 127) || i > 0 && (isWordChar(f[i-1]) && !spaceBefore(f, i) || f[i-1] == '\\') {
+		// A name begins with any letter or _: Översikt!B2 and _Raw!B2 are a sheet's as
+		// Data!B2 is.
+		if !(c == '$' || isAlpha(c) || isDigit(c) || c == '_' || c > 127) || i > 0 && (isWordChar(f[i-1]) && !spaceBefore(f, i) || f[i-1] == '\\') {
 			i++
 			continue
 		}

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"html"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -17,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/eemax/sheets/internal/book"
 	"github.com/eemax/sheets/internal/formula"
@@ -29,6 +31,9 @@ import (
 // kept for the one command a process runs, so two in one would mix.
 func TestMain(m *testing.M) {
 	if os.Getenv("SHEETS_TEST_MAIN") != "" {
+		if os.Getenv("SHEETS_TEST_TRIALS") == "none" {
+			xlsx.TrialBytes = 0
+		}
 		os.Exit(Main(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
 	}
 	os.Exit(m.Run())
@@ -86,10 +91,11 @@ func finishSafe(t *testing.T, file string, did func(kind string)) {
 		t.Fatal(err)
 	}
 	path := filepath.Join(t.TempDir(), "book.xlsx")
+	trials := "" // "none": as in a workbook too large for them
 	run := func(stdin string, args ...string) (string, error) {
 		var out, errs strings.Builder
 		cmd := exec.Command(os.Args[0], args...)
-		cmd.Env = append(os.Environ(), "SHEETS_TEST_MAIN=1", "SHEETS_STREAM="+os.Getenv("SHEETS_STREAM"), "GORACE=atexit_sleep_ms=0")
+		cmd.Env = append(os.Environ(), "SHEETS_TEST_MAIN=1", "SHEETS_STREAM="+os.Getenv("SHEETS_STREAM"), "SHEETS_TEST_TRIALS="+trials, "GORACE=atexit_sleep_ms=0")
 		cmd.Stdin, cmd.Stdout, cmd.Stderr = strings.NewReader(stdin), &out, &errs
 		if err := cmd.Run(); err != nil {
 			if strings.Contains(errs.String(), "DATA RACE") || strings.Contains(errs.String(), "panic: ") {
@@ -105,23 +111,39 @@ func finishSafe(t *testing.T, file string, did func(kind string)) {
 		return // one made to be refused
 	}
 	for _, e := range safeEdits(wb) {
-		os.WriteFile(path, data, 0o644)
 		args := slices.Clone(e.args)
 		for i, a := range args {
 			if a == "@" {
 				args[i] = path
 			}
 		}
-		out, err := run(e.stdin, append([]string{"--json"}, args...)...)
-		if err != nil {
-			continue // Excel would refuse it too, or sheets does not do it
-		}
 		var said struct {
 			Change struct {
 				ToFinish []toFinish `json:"to_finish"`
 			} `json:"change"`
 		}
-		if json.Unmarshal([]byte(out), &said) != nil || len(said.Change.ToFinish) == 0 {
+		tell := func(how string) []toFinish {
+			t.Helper()
+			os.WriteFile(path, data, 0o644)
+			said.Change.ToFinish, trials = nil, how
+			out, err := run(e.stdin, append([]string{"--json"}, args...)...)
+			if err != nil || json.Unmarshal([]byte(out), &said) != nil {
+				return nil // Excel would refuse it too, or sheets does not do it
+			}
+			return said.Change.ToFinish
+		}
+		// What is said of a workbook too large to try a command on comes first:
+		// of the two, what it says otherwise is run too.
+		lines := []toFinish{}
+		if !strings.Contains(e.name, "(gaps)") {
+			lines = tell("none")
+		}
+		for _, l := range tell("") {
+			if !slices.ContainsFunc(lines, func(o toFinish) bool { return o.Command == l.Command }) {
+				lines = append(lines, l)
+			}
+		}
+		if len(lines) == 0 {
 			continue
 		}
 		left, err := os.ReadFile(path)
@@ -129,7 +151,7 @@ func finishSafe(t *testing.T, file string, did func(kind string)) {
 			t.Fatal(err)
 		}
 		was := lookAt(t, path)
-		for _, f := range said.Change.ToFinish {
+		for _, f := range lines {
 			fail := func(format string, a ...any) {
 				t.Errorf("%s: %s\n  to finish: %s: %s\n  %s", filepath.Base(file), e.name, f.What, strings.ReplaceAll(f.Command, path, "book.xlsx"), fmt.Sprintf(format, a...))
 			}
@@ -288,7 +310,8 @@ type seen struct {
 	charts  map[string]string // by part: all but its ranges
 	refs    map[string][]string
 	names   map[string]string
-	rest    map[string]string // merges, widths, filters by sheet part
+	rest    map[string]string // merges, widths, filters by sheet part; tables, notes
+	looks   map[string]look   // by Sheet!A1, of every cell written in the file
 	unknown int
 }
 
@@ -306,6 +329,75 @@ var (
 	safeFilter  = regexp.MustCompile(`(?s)<autoFilter\b[^>]*/>|<autoFilter\b.*?</autoFilter>`)
 )
 
+// look is how a cell looks, but for its number format.
+type look struct{ font, fill, border, align string }
+
+var (
+	safePrefix = regexp.MustCompile(`<(/?)\w+:`)
+	safeCell   = regexp.MustCompile(`<(c|row|col)\s[^>]*>`)
+	safeAlign  = regexp.MustCompile(`<alignment\b[^>]*>`)
+	safeSide   = regexp.MustCompile(`<(?:left|right|top|bottom|diagonal) [^>]*>(?:<color [^>]*>)?`)
+	safePlain  = regexp.MustCompile(`^(?:font|fill|family|scheme|charset|patternFill (?:patternType=none)?>|bgColor indexed=64)`)
+	safePart   = regexp.MustCompile(`^xl/(tables|comments|threadedComments)`)
+)
+
+// styleParts lists what a part of the styles holds, each written one way.
+func styleParts(styles []byte, list, el string) (out [][]byte) {
+	in := regexp.MustCompile(`(?s)<` + list + `\b[^>]*>(.*?)</` + list + `>`).FindSubmatch(styles)
+	if in == nil {
+		return nil
+	}
+	return regexp.MustCompile(`(?s)<`+el+`(?:\s[^>]*)?/>|<`+el+`(?:\s[^>]*)?>.*?</`+el+`>`).FindAll(in[1], -1)
+}
+
+// looksIn reads how a sheet's cells look, straight from the file.
+func looksIn(styles, sheet []byte, name string, out map[string]look) {
+	styles, sheet = safePrefix.ReplaceAll(styles, []byte("<$1")), safePrefix.ReplaceAll(sheet, []byte("<$1"))
+	one := func(list, el string) (as []string) {
+		for _, b := range styleParts(styles, list, el) {
+			var bits []string
+			if el == "border" {
+				for _, side := range safeSide.FindAllString(canon(b), -1) {
+					if strings.Contains(side, "style=") && !strings.Contains(side, "style=none") {
+						// A border of no colour, or the automatic one, is black.
+						bits = append(bits, regexp.MustCompile(`<color (?:auto=1|rgb=FF000000)?>`).ReplaceAllString(side, ""))
+					}
+				}
+			} else {
+				for _, bit := range strings.Split(strings.ReplaceAll(canon(b), "</>", ""), "<") {
+					bit = strings.ReplaceAll(bit, " val=1>", " >")
+					if bit != "" && !safePlain.MatchString(bit) {
+						bits = append(bits, bit)
+					}
+				}
+			}
+			sort.Strings(bits)
+			as = append(as, strings.Join(bits, " "))
+		}
+		return as
+	}
+	fonts, fills, borders := one("fonts", "font"), one("fills", "fill"), one("borders", "border")
+	var looks []look
+	at := func(all []string, xf []byte, attr string) string {
+		if i, _ := strconv.Atoi(attrIn(xf, attr)); i < len(all) {
+			return all[i]
+		}
+		return ""
+	}
+	for _, xf := range styleParts(styles, "cellXfs", "xf") {
+		looks = append(looks, look{at(fonts, xf, "fontId"), at(fills, xf, "fillId"), at(borders, xf, "borderId"), strings.TrimSuffix(canon(safeAlign.Find(xf)), "<alignment >")})
+	}
+	for _, m := range safeCell.FindAllSubmatch(sheet, -1) {
+		if string(m[1]) != "c" {
+			continue
+		}
+		row, col, ok := grid.ParseCell(attrIn(m[0], "r"))
+		if i, _ := strconv.Atoi(attrIn(m[0], "s")); ok && i < len(looks) {
+			out[name+"!"+grid.CellName(row, col)] = looks[i]
+		}
+	}
+}
+
 var safeTag = regexp.MustCompile(`<(?:\w+:)?(?:Relationship|sheet)\s[^>]*>`)
 
 var safeCols = regexp.MustCompile(`<cols >(?:<col [^>]*></>)*</>`)
@@ -318,7 +410,7 @@ func canon(b []byte) string {
 	d.Strict = false
 	defaults := map[string]bool{"showDropDown=0": true, "allowBlank=0": true, "showInputMessage=0": true, "showErrorMessage=0": true,
 		"errorStyle=stop": true, "operator=between": true, "stopIfTrue=0": true, "percent=0": true, "bottom=0": true, "hiddenButton=0": true,
-		"tabSelected=0": true, "hidden=0": true, "imeMode=noControl": true, "type=none": true, "customWidth=1": true,
+		"tabSelected=0": true, "shapeId=0": true, "hidden=0": true, "imeMode=noControl": true, "type=none": true, "customWidth=1": true,
 		"enableFormatConditionsCalculation=1": true, "published=1": true, "autoPageBreaks=1": true, "summaryBelow=1": true, "summaryRight=1": true}
 	var out strings.Builder
 	for {
@@ -362,7 +454,7 @@ func lookAt(t *testing.T, path string) seen {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out := seen{cells: map[string]grid.Cell{}, codes: map[string]string{}, rules: map[string][]string{}, charts: map[string]string{}, refs: map[string][]string{}, names: map[string]string{}, rest: map[string]string{}}
+	out := seen{cells: map[string]grid.Cell{}, codes: map[string]string{}, rules: map[string][]string{}, charts: map[string]string{}, refs: map[string][]string{}, names: map[string]string{}, rest: map[string]string{}, looks: map[string]look{}}
 	parts := map[string][]byte{}
 	zr, err := zip.OpenReader(path)
 	if err != nil {
@@ -437,18 +529,27 @@ func lookAt(t *testing.T, path string) seen {
 			}
 		}
 		out.rest[part] = canon(bytes.Join(safeKeep.FindAll(b, -1), nil))
+		looksIn(parts["xl/styles.xml"], b, sheet, out.looks)
 		out.rest["filter "+sheet] = canon(safeFilter.Find(b))
 	}
 	for _, rs := range out.rules {
 		sort.Strings(rs)
 	}
+	kept := map[string][]string{} // by kind: a save may name the parts anew
 	for name, b := range parts {
+		if g := safePart.FindStringSubmatch(name); g != nil {
+			kept[g[1]] = append(kept[g[1]], canon(b))
+		}
 		if strings.HasPrefix(name, "xl/charts/chart") {
 			for _, g := range safeChartF.FindAllSubmatch(b, -1) {
 				out.refs[name] = append(out.refs[name], html.UnescapeString(string(g[1])))
 			}
 			out.charts[name] = canon(safeChartF.ReplaceAll(safeCache.ReplaceAll(b, nil), nil))
 		}
+	}
+	for kind, all := range kept {
+		sort.Strings(all)
+		out.rest[kind] = strings.Join(all, "\n")
 	}
 	for _, g := range safeDefined.FindAllSubmatch(parts["xl/workbook.xml"], -1) {
 		if !strings.Contains(string(g[1]), "_sheets") {
@@ -516,6 +617,9 @@ func (was seen) changed(now seen, f toFinish, cmds [][]string) (out []string) {
 		if _, ok := was.cells[at]; !ok {
 			say("%s is new", at)
 		}
+	}
+	for at, d := range was.unlike(now, cmds) {
+		say("%s: %s", at, d)
 	}
 	redated := has("sheet redate")
 	for at, a := range was.rules {
@@ -605,6 +709,54 @@ func (was seen) changed(now seen, f toFinish, cmds [][]string) (out []string) {
 	return out
 }
 
+// unlike finds the cells whose look a command changed and should not have:
+// any but those it copies one to, which take the look (or the borders) of the
+// cells it is copied from and no other.
+func (was seen) unlike(now seen, cmds [][]string) map[string]string {
+	out := map[string]string{}
+	want := maps.Clone(was.looks)
+	to := map[string]bool{}
+	for _, c := range cmds {
+		if c[0] != "copy" || !slices.Contains(c, "--look") && !slices.Contains(c, "--borders") {
+			continue
+		}
+		src, err1 := grid.ParseRef(c[2], nil)
+		dst, err2 := grid.ParseRef(c[3], nil)
+		if err1 != nil || err2 != nil || src.Range == nil || dst.Range == nil {
+			out[c[3]] = "its command is not one of cells"
+			continue
+		}
+		s, d := *src.Range, *dst.Range
+		for row := d.R1; row <= max(d.R2, d.R1+s.Rows()-1); row++ {
+			for col := d.C1; col <= max(d.C2, d.C1+s.Cols()-1); col++ {
+				from, ok := was.looks[src.Sheet+"!"+grid.CellName(s.R1+(row-d.R1)%s.Rows(), s.C1+(col-d.C1)%s.Cols())]
+				at := dst.Sheet + "!" + grid.CellName(row, col)
+				if to[at] = true; !ok {
+					delete(want, at) // the row's or column's, not told here
+					continue
+				}
+				if slices.Contains(c, "--borders") {
+					own, ok := want[at]
+					if !ok { // the row's or column's: only its borders are told
+						own = now.looks[at]
+					}
+					own.border = from.border
+					from = own
+				}
+				want[at] = from
+			}
+		}
+	}
+	for at, a := range want {
+		if b, ok := now.looks[at]; ok && a != b {
+			out[at] = fmt.Sprintf("it looks %q and should %q", b, a)
+		} else if !ok && !to[at] {
+			out[at] = "its look is gone"
+		}
+	}
+	return out
+}
+
 func cutLast(at string) (sheet, cell string, ok bool) {
 	i := strings.LastIndex(at, "!")
 	return at[:i], at[i+1:], true
@@ -629,6 +781,15 @@ func outsideDays(what string, a, b []string) (out []string) {
 			m, _ := strconv.Atoi(d[2])
 			n, _ := strconv.Atoi(d[3])
 			if day := fmt.Sprintf("%04d-%02d-%02d", y, m, n); day < g[1] || day > g[2] {
+				// The day before for what comes after it, the day after for what
+				// comes before.
+				at := time.Date(y, time.Month(m), n, 0, 0, 0, 0, time.UTC)
+				cf := strings.ReplaceAll(html.UnescapeString(r), "<f >|", "")
+				after := strings.Contains(r, "operator=greaterThan ") || strings.Contains(cf, ">"+d[0])
+				before := strings.Contains(r, "operator=lessThan ") || strings.Contains(cf, "<"+d[0]) && !strings.Contains(cf, "<="+d[0])
+				if after && at.AddDate(0, 0, 1).Format("2006-01-02") == g[1] || before && at.AddDate(0, 0, -1).Format("2006-01-02") == g[2] {
+					continue
+				}
 				out = append(out, "a rule of "+day+" moved: "+r)
 			}
 		}

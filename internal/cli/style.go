@@ -477,8 +477,8 @@ Rules:
 
 Values are numbers, dates (2026-07-01, today), times (17:30) or =formulas.
 A refused value gets --error's message (or Excel's own); --warn lets it in
-after a warning. --source gives a dropdown another list and keeps the rest of
-it (sheets validate book.xlsx X!B2 --source =Lists!$A$2:$A$12). --list shows a sheet's rules; --clear removes those
+after a warning. --source gives the dropdown of <target> another list, in all the cells it is on,
+and keeps the rest of it (sheets validate book.xlsx X!B2 --source =Lists!$A$2:$A$12). --list shows a sheet's rules; --clear removes those
 within the target. fmt leaves validation alone.`,
 		Args: func(cmd *cobra.Command, args []string) error {
 			if list || clear {
@@ -609,7 +609,7 @@ within the target. fmt leaves validation alone.`,
 	f := cmd.Flags()
 	f.BoolVar(&list, "list", false, "list the validation rules of the sheet (within the target, if a range)")
 	f.BoolVar(&clear, "clear", false, "remove the validation rules within the target")
-	f.StringVar(&source, "source", "", "another list for the dropdown there, the rest of it kept")
+	f.StringVar(&source, "source", "", "another list for the whole dropdown there, its cells outside the target too; the rest of it kept")
 	f.StringVar(&prompt, "prompt", "", "a hint shown when a cell is selected")
 	f.StringVar(&message, "error", "", "the message when a value is refused")
 	f.BoolVar(&warn, "warn", false, "warn about a value instead of refusing it")

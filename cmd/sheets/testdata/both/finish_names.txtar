@@ -19,7 +19,7 @@ exec sheets name q.xlsx S!B2:B4 Units
 exec sheets set q.xlsx S!H1 '=SUMPRODUCT(Units,{1;2;3})'
 stdin row
 exec sheets write q.xlsx S!A5
-stdout '^to check: .*the name Units.*S!H1, which uses it, would show #VALUE!'
+stdout '^to check: .*the name Units.*S!H1 would show #VALUE!'
 ! finish
 
 # So is one whose new line holds an error.
@@ -29,7 +29,7 @@ exec sheets name e.xlsx S!B2:B4 Units
 exec sheets set e.xlsx S!H1 =SUM(Units)
 stdin bad
 exec sheets write e.xlsx S!A5
-stdout '^to check: .*the name Units.*S!H1, which uses it, would show #DIV/0!'
+stdout '^to check: .*the name Units.*S!H1 would show #DIV/0!'
 ! finish
 
 # A formula of older Excel that takes one value of a range goes on so.

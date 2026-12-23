@@ -74,8 +74,10 @@ and CSV files without Excel. Module `github.com/eemax/sheets`.
   A command changes only what its line says, so make it narrow: `copy --look`,
   `--rules` or `--borders`, never `--format`; `validate --source`, never a new
   rule. Where none is safe, say it with `to check:` and no command.
+  A `set` or `name` is tried on the workbook in memory first, and is said with no
+  command where a result would become an error (`unfinished_try.go`).
   `TestFinishSafe` (`internal/cli`) runs every one over all test workbooks and
-  compares the rest of the file; a new kind of line needs an edit there that
+  compares the rest of the file, looks included; a new kind of line needs an edit there that
   gives it.
 - **Names take any letter** (`Översikt`, `Продажи`, `売上`). A regexp that reads
   names or references uses `formula.NameChars`, never `\w` or `A-Za-z`.
