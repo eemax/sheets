@@ -26,6 +26,8 @@ func (p *pkg) setHouse(path string, data []byte, c houseChart, ed ChartEdit, dry
 	ours := false
 	if id := p.houseID(c.anchor, c.part); id > 0 {
 		c.id, ours = id, true
+	} else {
+		ours = p.houseDrawn(c.part)
 	}
 	if !ours && !ed.House {
 		if ed.ofHouse() {
@@ -40,6 +42,12 @@ func (p *pkg) setHouse(path string, data []byte, c houseChart, ed ChartEdit, dry
 	wb, err := o.book()
 	if err != nil {
 		return false, nil, err
+	}
+	if ours && c.id == 0 { // it lost its number: it gets one again
+		c.id = 1
+		for _, h := range o.charts {
+			c.id = max(c.id, h.id+1)
+		}
 	}
 	res = &ChartChange{Before: data, Was: p.chart(c.part)}
 	var s ChartSpec
@@ -271,6 +279,12 @@ func (s *ChartSpec) edit(wb *grid.Workbook, ed ChartEdit, res *ChartChange) erro
 		var now []SeriesSpec
 		for _, v := range ed.Values {
 			now = append(now, of(v))
+			// The same column, to another row, is what it was to the others.
+			for _, was := range []*string{&focus, &against} {
+				if sameStart(*was, v) {
+					*was = v
+				}
+			}
 		}
 		s.Series = now
 	}
@@ -353,6 +367,14 @@ func (s *ChartSpec) edit(wb *grid.Workbook, ed ChartEdit, res *ChartChange) erro
 		}
 	}
 	return nil
+}
+
+// sameStart tells whether two references begin at the same cell and run the
+// same way.
+func sameStart(a, b string) bool {
+	as, ar, ok1 := chartArea(a)
+	bs, br, ok2 := chartArea(b)
+	return ok1 && ok2 && strings.EqualFold(as, bs) && ar.R1 == br.R1 && ar.C1 == br.C1 && (ar.C2 == br.C2 || ar.R2 == br.R2)
 }
 
 // FocusOn makes a series, or a category, what the chart is about.

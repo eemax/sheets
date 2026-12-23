@@ -955,7 +955,7 @@ func titleChart(b []byte, text string, res *ChartChange) []byte {
 	}
 	if at := titleEl.FindIndex(b[:plot[0]]); at != nil {
 		el := b[at[0]:at[1]]
-		if runs := runEl.FindAllIndex(el, -1); len(runs) > 0 {
+		if runs := runEl.FindAllIndex(el[:lineUnder(el)], -1); len(runs) > 0 {
 			// One paragraph with one run, the first's look on all of it.
 			first := runTextEl.ReplaceAllFunc(el[runs[0][0]:runs[0][1]], func(m []byte) []byte {
 				g := runTextEl.FindSubmatch(m)
@@ -979,6 +979,27 @@ func titleChart(b []byte, text string, res *ChartChange) []byte {
 	}
 	c := prefixOf(b[in[0]:])
 	return slices.Concat(b[:in[1]], []byte(`<`+c+`title>`), titleText(c, t), []byte(`<`+c+`overlay val="0"/></`+c+`title>`), b[in[1]:])
+}
+
+var (
+	titlePara = regexp.MustCompile(`(?s)<(?:\w+:)?p>.*?</(?:\w+:)?p>`)
+	boldRun   = regexp.MustCompile(`<(?:\w+:)?rPr\b[^>]*\bb="(?:1|true)"`)
+)
+
+// lineUnder is where a title's words end: at the line under it, where the title
+// is bold and what follows is not, else at the end. That line has the unit, and
+// stays.
+func lineUnder(el []byte) int {
+	for i, p := range titlePara.FindAllIndex(el, -1) {
+		bold := boldRun.Match(el[p[0]:p[1]])
+		if i == 0 && !bold {
+			break
+		}
+		if !bold && runEl.Match(el[p[0]:p[1]]) {
+			return p[0]
+		}
+	}
+	return len(el)
 }
 
 func titleText(c string, t []byte) []byte {

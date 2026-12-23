@@ -31,6 +31,17 @@ stdout '^to finish: the title of the chart at Rank!E1 still says Tyskland, now c
 stdin month.csv
 exec sheets write chart_saved_libreoffice.xlsx Course --append
 
+# Another title leaves the line under it, with its unit; a column read to
+# another row is still the plan, and what stood out still does.
+exec sheets chart set chart_saved_libreoffice.xlsx Course!F1 --title 'Sverige i topp'
+part chart_saved_libreoffice.xlsx xl/charts/chart4.xml
+stdout '<a:t>Sverige i topp</a:t>'
+stdout '<a:t>I miljoner</a:t>'
+exec sheets chart set chart_saved_openpyxl.xlsx Rank!E22 --y Rank!C2:C6 --y Rank!B2:B6
+! stdout 'no longer drawn'
+part chart_saved_openpyxl.xlsx xl/charts/chart2.xml
+stdout '_sheets.chart2.focus'
+
 # A chart put in beside them has a name of its own, and Excel's list is one.
 exec sheets chart add chart_saved_openpyxl.xlsx Rank --y Budget --title 'Norge planerar mest' --at E50
 exec sheets check chart_saved_openpyxl.xlsx
