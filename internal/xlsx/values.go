@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/eemax/sheets/internal/input"
@@ -192,6 +193,9 @@ func (v *Values) takeOver() (*Editor, error) {
 	if v.full != nil {
 		return v.full, nil
 	}
+	if err := v.fits(); err != nil {
+		return nil, err
+	}
 	data, err := FromWorkbook(v.base)
 	if err != nil {
 		return nil, err
@@ -217,6 +221,31 @@ func (v *Values) takeOver() (*Editor, error) {
 	}
 	v.full, v.log, v.now, v.opened = e, nil, nil, nil
 	return e, nil
+}
+
+// fits refuses a file with a text that no workbook holds: the full editor
+// would cut it, or put another character in it, in a cell nobody touched.
+func (v *Values) fits() error {
+	s := v.base.Sheets[0]
+	for r := 1; r <= s.Rows(); r++ {
+		for c, cell := range s.Row(r) {
+			if cell.Kind != grid.Text {
+				continue
+			}
+			why := ""
+			if checkText(cell.Text) != nil {
+				why = "is longer than the 32,767 characters a workbook's cell holds"
+			} else if !utf8.ValidString(cell.Text) || strings.IndexFunc(cell.Text, func(r rune) bool { return !inXML(r) }) >= 0 {
+				why = "has a control character, which a workbook's cell cannot hold"
+			} else {
+				continue
+			}
+			return fmt.Errorf("%s %s: this edit would change that text, so nothing was changed; "+
+				"give the cell another text first, or write the values with sheets set or write, which leave it as it is",
+				grid.FormatRef(v.sheet, grid.Range{R1: r, C1: c + 1, R2: r, C2: c + 1}), why)
+		}
+	}
+	return nil
 }
 
 // on runs fn on the full editor.

@@ -200,10 +200,18 @@ from here when there is time; the reasons still apply unless noted.
   first cell.
 - CSV values are edited as they are (`xlsx.Values`), by the full editor's own
   rules. What is not native to it (a formula, `copy`, `move`) replays the
-  session's edits on the full editor, at what that costs.
+  session's edits on the full editor, at what that costs. A workbook cannot hold
+  every text a CSV file can (over 32,767 characters, control characters), so
+  these refuse a file with such a text; a `copy` native to CSV would not have to.
 - `do` on a CSV reads and writes it again in memory for each command: ten edits
   of a 200,000-row file take about 11 s, where one takes 1.2.
 - `render` draws .xlsx only; a CSV file has no formatting to draw.
+
+- `render` takes the text of formulas without a result from excelize, not from
+  sheets' own engine, which has them already. Using those would save opening the
+  whole workbook where a drawn formula reads far (`rowsRead`, `internal/render/part.go`),
+  and pictures would agree with `read`. Some pictures would change, so it wants a
+  comparison of its own.
 
 ## Streaming edits (step 6)
 

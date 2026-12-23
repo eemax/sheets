@@ -222,3 +222,51 @@ func TestValuesKeepOddText(t *testing.T) {
 		t.Errorf("got %.60q", b)
 	}
 }
+
+// A copy or a move goes through a workbook, which cannot hold such a text: it
+// is refused, and says which cell.
+func TestOddTextRefusedByWorkbook(t *testing.T) {
+	at := func(cell string) grid.Range {
+		r, c, _ := grid.ParseCell(cell)
+		return grid.Range{R1: r, C1: c, R2: r, C2: c}
+	}
+	for name, c := range map[string]struct{ text, says string }{
+		"long":    {strings.Repeat("x", 32768), "!B3 is longer than"},
+		"control": {"p\x07q", "!B3 has a control character"},
+		"fits":    {strings.Repeat("x", 32767), ""},
+		"escape":  {"_x0007_ \t é 😀", ""},
+	} {
+		text := "a,b\n1,2\n3," + c.text + "\n"
+		for _, edit := range []string{"copy", "move"} {
+			file := filepath.Join(t.TempDir(), name+".csv")
+			if err := os.WriteFile(file, []byte(text), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			ed, err := Edit(file, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if edit == "copy" {
+				_, err = ed.CopyRange(name, at("A2"), name, at("C2"), CopyOptions{})
+			} else {
+				_, err = ed.MoveRange(name, at("A2"), name, at("C2"))
+			}
+			if c.says != "" {
+				if err == nil || !strings.Contains(err.Error(), name+c.says) {
+					t.Errorf("%s, %s: %v", name, edit, err)
+				}
+				continue
+			}
+			if err != nil {
+				t.Errorf("%s, %s: %v", name, edit, err)
+				continue
+			}
+			if err := ed.Save(false); err != nil {
+				t.Fatal(err)
+			}
+			if b, _ := os.ReadFile(file); !strings.Contains(string(b), c.text) {
+				t.Errorf("%s, %s: the text was changed: %.60q", name, edit, b)
+			}
+		}
+	}
+}
