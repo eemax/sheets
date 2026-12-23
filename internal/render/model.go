@@ -27,6 +27,9 @@ type Options struct {
 	MaxRows int         // cap on rows drawn (default 60)
 	MaxCols int         // cap on columns drawn (default 26)
 
+	// Workbook is the file as read already, nil to read it here.
+	Workbook *grid.Workbook
+
 	open opening // for the tests
 }
 
@@ -95,9 +98,11 @@ func load(path string, opts Options) (*sheet, error) {
 	if err != nil {
 		return nil, err
 	}
-	wb, err := xlsx.ReadBytes(data)
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
+	wb := opts.Workbook
+	if wb == nil {
+		if wb, err = xlsx.ReadBytes(data); err != nil {
+			return nil, fmt.Errorf("%s: %w", path, err)
+		}
 	}
 
 	var gs *grid.Sheet

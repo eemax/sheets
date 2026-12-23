@@ -64,7 +64,9 @@ func RowsOnly(data []byte, keep SheetRows) []byte {
 		if err != nil {
 			return data
 		}
-		err = copyRows(w, r, keep[name])
+		from := readAhead(r)
+		err = copyRows(w, from, keep[name])
+		from.Close()
 		r.Close()
 		if err != nil {
 			return data
@@ -102,6 +104,13 @@ func copyRows(w io.Writer, r io.Reader, keep map[int]bool) error {
 				return errOdd
 			}
 			last, leaveOut = n, !keep[n]
+			if leaveOut && !x.closing && bytes.HasPrefix(raw, []byte("<row")) {
+				if err := x.skipPast([]byte("</row>")); err != nil {
+					return err
+				}
+				leaveOut = false
+				continue
+			}
 		}
 		if !leaveOut {
 			if _, err := bw.Write(raw); err != nil {
@@ -111,5 +120,24 @@ func copyRows(w io.Writer, r io.Reader, keep map[int]bool) error {
 		if x.kind == endToken && string(x.name) == "row" {
 			leaveOut = false
 		}
+	}
+}
+
+// skipPast passes over all up to and with the end of an element, unread. In
+// plain XML its end tag stands nowhere else.
+func (s *scanner) skipPast(end []byte) error {
+	for {
+		b := s.buf[s.pos:s.end]
+		if i := bytes.Index(b, end); i >= 0 {
+			if bytes.Contains(b[:i], []byte("<!")) {
+				return errOdd
+			}
+			s.pos += i + len(end)
+			return nil
+		}
+		if s.readErr != nil {
+			return errOdd
+		}
+		s.fill()
 	}
 }

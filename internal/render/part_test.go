@@ -28,7 +28,7 @@ func TestPartLooksTheSame(t *testing.T) {
 		t.Fatalf("only %d files", len(files))
 	}
 	for _, file := range files {
-		t.Run(filepath.Base(file), func(t *testing.T) { t.Parallel(); samePart(t, file) })
+		t.Run(filepath.Base(file), func(t *testing.T) { samePart(t, file) })
 	}
 }
 
