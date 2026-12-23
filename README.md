@@ -268,11 +268,23 @@ for _, c := range change.Cells() {
 book = change.After // the one before is still what it was: going back is keeping it
 ```
 
+A `History` holds the workbook and its changes, and takes any of them out
+again, whatever came after it:
+
+```go
+history := sheets.NewHistory(book)
+history, err = history.Then(change)    // and so on, for each
+history, err = history.Without(2)      // as if the third had never been made
+```
+
+The changes after it are made again for the same cells, wherever they stand now,
+each formula of a filled column led by itself. Where that cannot be told it is
+refused, with the reason. A history can be kept as JSON over a restart.
+
 A typed cell is answered in about 20 ms in a workbook of 44,000 formulas.
-Each change says where every cell went (`Change.Way`), and can be made again on
-another version of the workbook, for the same cells wherever they stand there
-(`Change.Again`). `View` gives what is needed to draw a sheet. Nothing touches the disk,
-and there is no process beside the program's own. All of it is in the package's
+Each change says where every cell went (`Change.Way`), and `View` gives what is
+needed to draw a sheet. Nothing touches the disk, and there is no process beside
+the program's own. All of it is in the package's
 documentation: `go doc -all github.com/eemax/sheets`.
 
 ## The house style

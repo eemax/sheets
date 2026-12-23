@@ -39,9 +39,13 @@ and CSV files without Excel. Module `github.com/eemax/sheets`.
   `internal/cli/held.go` runs the command line's. So it stays small, and what is
   exported stays: add to it, and rename nothing. It says nothing of any one program.
   - `TestScriptsHeld` (`cmd/sheets`) runs every command of every script through it
-    too, and compares what is said and the file, to the byte. `TestEdits`, `TestTyped`
-    and `TestAgain…` (the root) make random changes on all fixtures: `SEED=n` for
-    others.
+    too, and compares what is said and the file, to the byte. `TestEdits`, `TestTyped`,
+    `TestAgainEither` and `TestHistories` (the root) make random changes on all
+    fixtures: `SEED=n` for others.
+  - A change made again (`again.go`, `fill.go`) gives each cell what the same command
+    would have given it, or is refused; never a third thing. `judge_test.go` holds it
+    to that and shares no code with it: keep it so, and name in `byNature`
+    (`again_test.go`) any kind of difference that is right.
   - A new command, flag or kind of word needs its line in `grammars`
     (`internal/cli/lead.go`): which of its words are places. A command that reads
     or writes another file does it with `a.readFile`, `a.beside` and `a.makeFile`
