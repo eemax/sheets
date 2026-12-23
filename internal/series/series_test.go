@@ -21,7 +21,7 @@ func TestStepsAsExcel(t *testing.T) {
 		{"month", 46053, "46053 46081 46112 46142 46173 46203 46234 46265 46295 46326 46356"},
 		{"month", 46024, "46024 46055 46083 46114 46144 46175 46205 46236 46267 46297 46328"},
 		// The Series dialog keeps the day (series-more-weekdays); the menu's Fill
-		// Months would go on by month ends from the last day of a short month.
+		// Months took 29 February to 31 March.
 		{"month", 45716, "45716 45744 45775 45805 45836 45866"},
 		{"year", 46053, "46053 46418 46783 47149 47514 47879 48244 48610 48975 49340 49705"},
 		{"year", 45351, "45351 45716 46081 46446 46812 47177 47542 47907 48273 48638 49003"},
