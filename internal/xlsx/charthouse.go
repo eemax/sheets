@@ -40,6 +40,7 @@ var (
 	pointIdx    = regexp.MustCompile(`(<(?:\w+:)?dPt>\s*<(?:\w+:)?idx val=")(\d+)(")`)
 	sheetTag    = regexp.MustCompile(`<(?:\w+:)?sheet\b[^>]*>`)
 	coverRef    = regexp.MustCompile(`(<(?:\w+:)?f>)[^<]*!` + regexp.QuoteMeta(recordPrefix) + `chart\d+\.focus(</)`)
+	coverID     = regexp.MustCompile(`!` + regexp.QuoteMeta(recordPrefix) + `chart(\d+)\.focus</`)
 	focusIs     = regexp.MustCompile(`^.*?=("(?:[^"]|"")*"|-?[0-9.eE+-]+)[,)]`)
 )
 
@@ -63,7 +64,43 @@ type houseChart struct {
 
 func (c houseChart) at() string { return grid.QuoteSheet(c.sheet) + "!" + c.cell }
 
-// houseCharts finds the charts in the house style.
+// houseID is a chart's number in the house style, 0 where it is not in it: its
+// drawing has it, or (openpyxl names every drawing anew) what it reads.
+func (p *pkg) houseID(anchor []byte, part string) int {
+	g := houseMark.FindSubmatch(anchor)
+	if g == nil {
+		b, err := p.raw(part)
+		if err != nil {
+			return 0
+		}
+		if g = coverID.FindSubmatch(b); g == nil {
+			return 0
+		}
+	}
+	id, _ := strconv.Atoi(string(g[1]))
+	return id
+}
+
+// houseDrawn tells a chart in the house style by the ink of its axis, where
+// nothing else is left to tell it by.
+func (p *pkg) houseDrawn(part string) bool {
+	b, err := p.raw(part)
+	if err != nil || !bytes.Contains(b, []byte(`"45000"`)) {
+		return false
+	}
+	area := parseNode(b).at("chartSpace", "chart", "plotArea")
+	for _, kind := range []string{"catAx", "dateAx"} {
+		for _, a := range area.all(kind) {
+			if colorOf(a.at("spPr", "ln", "solidFill")) == colorNamed(axisInk) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// houseCharts finds the charts in the house style. One that has lost its
+// number has 0: what would be untrue in it is moved, as in one restyled.
 func (p *pkg) houseCharts() []houseChart {
 	var out []houseChart
 	sheets := p.drawnSheets()
@@ -78,7 +115,7 @@ func (p *pkg) houseCharts() []houseChart {
 			continue
 		}
 		b, err := p.raw(drawing)
-		if err != nil || !houseMark.Match(b) {
+		if err != nil {
 			continue
 		}
 		rels, err := p.rels(path.Join(path.Dir(drawing), "_rels", path.Base(drawing)+".rels"), path.Dir(drawing))
@@ -86,12 +123,11 @@ func (p *pkg) houseCharts() []houseChart {
 			continue
 		}
 		for _, el := range chartAnchorEl.FindAll(b, -1) {
-			mark, ids := houseMark.FindSubmatch(el), chartID.FindAllSubmatch(el, -1)
-			if mark == nil || len(ids) != 1 || groupEl.Match(el) {
+			ids := chartID.FindAllSubmatch(el, -1)
+			if len(ids) != 1 || groupEl.Match(el) {
 				continue
 			}
 			c := houseChart{sheet: sheet, drawing: drawing, anchor: el}
-			c.id, _ = strconv.Atoi(string(mark[1]))
 			if g := fromEl.FindSubmatch(el); g != nil {
 				col, _ := strconv.Atoi(string(g[1]))
 				row, _ := strconv.Atoi(string(g[2]))
@@ -103,7 +139,10 @@ func (p *pkg) houseCharts() []houseChart {
 					c.part = r.Target
 				}
 			}
-			if c.part != "" {
+			if c.part == "" {
+				continue
+			}
+			if c.id = p.houseID(el, c.part); c.id > 0 || p.houseDrawn(c.part) {
 				out = append(out, c)
 			}
 		}
@@ -267,7 +306,9 @@ func plotGroups(root *xnode) (out []drawnGroup) {
 			if g.kind == "scatterChart" { // its dots are all there is of it
 				d.color = colorOf(s.at("marker", "spPr", "solidFill"))
 			}
-			d.dash = s.val("spPr", "ln", "prstDash")
+			if d.dash = s.val("spPr", "ln", "prstDash"); d.dash == "solid" { // as openpyxl says it
+				d.dash = ""
+			}
 			g.ser = append(g.ser, d)
 		}
 		out = append(out, g)
@@ -389,7 +430,7 @@ func readHouse(b []byte, c houseChart, names map[string]string) (s ChartSpec, ok
 		if s.Type == "line" && d.dash != "" && len(ser) == 2 {
 			s.Against = i + 1
 		}
-		if !slices.Contains(quietInks, d.shown()) && s.Against != i+1 {
+		if !isQuiet(d.shown()) && s.Against != i+1 {
 			if loud == -1 {
 				loud = i
 			} else {
@@ -404,7 +445,7 @@ func readHouse(b []byte, c houseChart, names map[string]string) (s ChartSpec, ok
 			s.FocusValue = g[1]
 		}
 	case s.Rate > 0:
-		if !slices.Contains(quietInks, ser[0].shown()) { // the line is dark then, not one of the greys
+		if !isQuiet(ser[0].shown()) { // the line is dark then, not one of the greys
 			s.Focus = FocusSeries
 		}
 	case len(ser) > 1 && loud >= 0 && s.Against == 0:
@@ -416,8 +457,34 @@ func readHouse(b []byte, c houseChart, names map[string]string) (s ChartSpec, ok
 				s.FocusAt, _ = strconv.Atoi(l.val("idx"))
 			}
 		}
+	case s.Type != "scatter": // LibreOffice keeps the colour, and not what covers it
+		s.pointAlone(ser[0].node)
 	}
 	return s, true
+}
+
+// isQuiet tells the greys of the house, also where a program has written them
+// out as colours (LibreOffice does).
+func isQuiet(c string) bool {
+	if slices.Contains(quietInks, strings.Replace(c, "000000 ", "tx1 ", 1)) {
+		return true
+	}
+	return len(c) == 6 && strings.EqualFold(c[:2], c[2:4]) && strings.EqualFold(c[:2], c[4:]) && c[0] >= '9'
+}
+
+// pointAlone has the one point with a colour, among quiet ones, stand out.
+func (s *ChartSpec) pointAlone(ser *xnode) {
+	at, loud, own := 0, 0, 0
+	for _, pt := range ser.all("dPt") {
+		own++
+		if c := colorOf(pt.at("spPr", "solidFill")); c != "" && !isQuiet(c) {
+			at, _ = strconv.Atoi(pt.val("idx"))
+			loud++
+		}
+	}
+	if loud == 1 && (isQuiet(colorOf(ser.at("spPr", "solidFill"))) || s.Type == "pie" && own > 1) {
+		s.Focus, s.FocusAt = FocusCategory, at
+	}
 }
 
 // beside is the cell with the name of the categories: over them (or left of
@@ -577,8 +644,13 @@ func labelled(b []byte) string {
 	for _, g := range plotGroups(parseNode(b)) {
 		for _, s := range g.ser {
 			for _, pt := range s.node.all("dPt") {
-				if !slices.Contains(quietInks, colorOf(pt.at("spPr", "solidFill"))) {
+				if !isQuiet(colorOf(pt.at("spPr", "solidFill"))) {
 					out = append(out, s.vals+" "+pt.val("idx"))
+				}
+			}
+			for _, l := range append(s.node.at("dLbls").all("dLbl"), s.node.at("dLbls")) {
+				if f := l.at("numFmt"); f != nil && f.attr["sourceLinked"] == "" {
+					out = append(out, "a format Excel takes no notice of")
 				}
 			}
 			for _, l := range s.node.at("dLbls").all("dLbl") {
@@ -768,7 +840,11 @@ func settleCharts(before, after []byte, added map[int]string) ([]byte, error) {
 			}
 		}
 		fresh := c // a copy of a chart is one of its own
-		if uses[c.id] > 1 {
+		if c.id == 0 {
+			top++
+			fresh.id = top
+		}
+		if c.id > 0 && uses[c.id] > 1 {
 			uses[c.id]--
 			top++
 			fresh.id = top
@@ -817,7 +893,7 @@ func settleCharts(before, after []byte, added map[int]string) ([]byte, error) {
 		// The same as before, and with its names where its lines end: a row
 		// deleted in Excel takes them away, and figures typed there leave them
 		// one on the other.
-		if old != nil && old.lost == "" && fresh.id == c.id && bytes.Equal(raw, oldRaw) && sameChart(*old, s) && labelled(raw) == labelled([]byte(drawn)) {
+		if old != nil && old.lost == "" && (c.id == 0 || fresh.id == c.id) && bytes.Equal(raw, oldRaw) && sameChart(*old, s) && labelled(raw) == labelled([]byte(drawn)) {
 			continue
 		}
 		if ChartLook([]byte(drawn)) == ChartLook(oldRaw) {

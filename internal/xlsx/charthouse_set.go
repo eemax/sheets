@@ -24,9 +24,8 @@ var drawingName = regexp.MustCompile(`(<(?:\w+:)?cNvPr\b[^>]*?\bname=")[^"]*(")`
 // changed as it stands.
 func (p *pkg) setHouse(path string, data []byte, c houseChart, ed ChartEdit, dryRun bool) (done bool, res *ChartChange, err error) {
 	ours := false
-	if g := houseMark.FindSubmatch(c.anchor); g != nil {
-		c.id, _ = strconv.Atoi(string(g[1]))
-		ours = true
+	if id := p.houseID(c.anchor, c.part); id > 0 {
+		c.id, ours = id, true
 	}
 	if !ours && !ed.House {
 		if ed.ofHouse() {

@@ -605,7 +605,8 @@ func (r *chartReader) tag(n *node, all *tag, g *plotGroup) *tag {
 	t.look = r.b.textOf(n.kid("txPr"), t.look)
 	if f := n.kid("numFmt"); f != nil {
 		v := f.attr["sourceLinked"]
-		t.code, t.linked = f.attr["formatCode"], v == "1" || v == "true"
+		// Where it is not said (openpyxl), Excel shows the cells' format.
+		t.code, t.linked = f.attr["formatCode"], v != "0" && v != "false"
 	}
 	if p := r.b.paint(n.kid("spPr")); p.set {
 		t.fill = p

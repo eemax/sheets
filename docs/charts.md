@@ -76,6 +76,10 @@ them, which `render` is held to).
   *original* sheet's hidden name. So a copy sorted by hand keeps its colour at the
   place, on another bar. The next edit with sheets puts it right.
 - **A column deleted** drops its series.
+- **A label's format counts only with `sourceLinked="0"`.** openpyxl leaves that out as
+  it saves, and Excel then writes 18400000 where 18.4 stood. openpyxl also names every
+  drawing "Chart 1"; the chart is then known by its hidden name, or by the ink
+  of its axis (`houseDrawn`), and the next edit with sheets draws it whole again.
 - **The PDF puts a scatter chart's points out of place;** the screen has them right.
   Pictures are therefore taken from a web page Excel saves (`scripts/excel-charts.sh`),
   which holds what it draws on the screen. `save as picture` answers "Parameter error".
@@ -88,7 +92,11 @@ them, which `render` is held to).
   here, and a name at a line's end stand a pixel or two nearer. Room is left for
   it: lines are folded at four fifths of the width.
 - **LibreOffice** draws the charts, but does not work out the hidden name: the cover
-  is not there, which only matters after a sort.
+  is not there, which only matters after a sort. A workbook *saved* by it has no
+  cover, its greys are written out as colours, and a plan's bars take a colour of
+  their own and the width of the others. sheets then takes the chart for one
+  restyled: the colour goes with its bar and names with the ends of their
+  lines, and `chart set --house` draws it anew.
 - **PowerPoint** was not seen (not installed here). A chart pasted with "keep source
   formatting" keeps the workbook's font and colours; with the slide's theme it
   takes those, as every colour but the accent of a header is the theme's.

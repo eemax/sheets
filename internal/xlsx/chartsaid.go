@@ -105,7 +105,7 @@ func (f *Findings) ChartsSaid(before, after []byte) error {
 	}
 	f.unfit(now)
 	for _, c := range now.charts {
-		i := slices.IndexFunc(was.charts, func(o houseChart) bool { return o.id == c.id })
+		i := slices.IndexFunc(was.charts, func(o houseChart) bool { return o.id == c.id && (c.id > 0 || strings.EqualFold(o.part, c.part)) })
 		if i < 0 {
 			continue
 		}
