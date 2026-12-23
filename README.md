@@ -281,7 +281,7 @@ The changes after it are made again for the same cells, wherever they stand now,
 each formula of a filled column led by itself. Where that cannot be told it is
 refused, with the reason. A history can be kept as JSON over a restart.
 
-A typed cell is answered in about 20 ms in a workbook of 44,000 formulas.
+A typed cell is answered in 30 to 50 ms in a workbook of 44,000 formulas.
 Each change says where every cell went (`Change.Way`), and `View` gives what is
 needed to draw a sheet. Nothing touches the disk, and there is no process beside
 the program's own. All of it is in the package's

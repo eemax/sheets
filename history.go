@@ -79,8 +79,9 @@ func (e *Stands) Error() string { return e.Err.Error() }
 func (e *Stands) Unwrap() error { return e.Err }
 
 // Without is the history as if some of its changes had not been made; those
-// after them are made again, about the same cells. Where that cannot be told, or
-// is refused, the error is a *Stands. A number is that of Changes.
+// after them are made again, about the same cells. That takes about as long as
+// they took, so a program does it beside where they are many. Where it cannot be
+// told, or is refused, the error is a *Stands. A number is that of Changes.
 func (h *History) Without(changes ...int) (*History, error) { return h.turned(changes, false) }
 
 // With puts changes back that were taken out.
