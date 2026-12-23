@@ -6,13 +6,8 @@ package delim
 
 import (
 	"bytes"
-	"encoding/csv"
-	"errors"
 	"fmt"
-	"io"
 	"path/filepath"
-	"regexp"
-	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -38,14 +33,41 @@ type Dialect struct {
 }
 
 // File is a delimited file as read. A blank line is an empty row, as in
-// Excel.
+// Excel. It keeps the file's text and where its rows are in it: a row's
+// fields are split again when they are wanted (see split.go).
 type File struct {
 	Dialect Dialect
-	Rows    [][]string
-	raw     [][]byte // each row's bytes as the file holds them, line break included
-	tail    []byte   // blank lines after the last row
-	width   int      // the usual number of fields in a row
+	text    string
+	rows    []span
+	tail    string // blank lines after the last row
+	width   int    // the usual number of fields in a row
+	used    int    // the last column with a field that is not empty
+	// sheet and looks are its values, once made to be edited (Editing), and
+	// the format each was written in, by its cell's Fmt. Encode compares
+	// with them: nothing may change them.
+	sheet *grid.Sheet
+	looks []grid.Format
 }
+
+// span is a row in a file's text, its line break included, and how many
+// fields it has.
+type span struct{ from, to, fields int }
+
+// Len is the number of rows, and Row the fields of one, from 0.
+func (f *File) Len() int           { return len(f.rows) }
+func (f *File) Cols() int          { return f.used } // up to the last field that holds something
+func (f *File) Row(i int) []string { return f.fields(i, nil) }
+
+func (f *File) fields(i int, buf []string) []string {
+	sp := f.rows[i]
+	if sp.fields == 0 {
+		return buf[:0]
+	}
+	buf, _ = splitRow(buf[:0], f.text[sp.from:], f.Dialect.Comma)
+	return buf
+}
+
+func (f *File) raw(i int) string { return f.text[f.rows[i].from:f.rows[i].to] }
 
 // DefaultDialect is the dialect of a new file at path: tabs for .tsv,
 // commas otherwise; UTF-8 without a byte order mark; LF line breaks.
@@ -69,50 +91,39 @@ func Parse(data []byte, path string) (*File, error) {
 	f.Dialect.Comma = sniff(text, path)
 	f.Dialect.CRLF = strings.Contains(firstLine(text), "\r\n")
 	f.Dialect.FinalNewline = text == "" || strings.HasSuffix(text, "\n")
-	cr := csv.NewReader(strings.NewReader(text))
-	cr.Comma = f.Dialect.Comma
-	cr.FieldsPerRecord = -1
-	cr.LazyQuotes = true
-	cr.ReuseRecord = false
-	prev := 0
+	f.text = text
+	widths := map[int]int{}
+	var row []string
+	at := 0
 	for {
-		rec, err := cr.Read()
-		if err == io.EOF {
+		// encoding/csv, whose reading this is, skips blank lines; each is an
+		// empty row here.
+		blanks := len(f.rows)
+		from := at
+		for n := lineBreak(text[at:]); n > 0; n = lineBreak(text[at:]) {
+			f.rows = append(f.rows, span{from: at, to: at + n})
+			at += n
+		}
+		if at == len(text) || text[at:] == "\r" {
+			f.rows = f.rows[:blanks] // after the last row
+			f.tail = text[from:]
 			break
 		}
-		if err != nil {
-			return nil, fmt.Errorf("reading %s: %w", filepath.Base(path), err)
+		var n int
+		if row, n = splitRow(row[:0], text[at:], f.Dialect.Comma); n < 0 {
+			return nil, fmt.Errorf("%s has a line of more than %d columns, and a sheet holds %d: is it the right file, with the right delimiter?", path, mostFields, grid.MaxCols)
 		}
-		off := int(cr.InputOffset())
-		// encoding/csv skips blank lines; each is an empty row.
-		raw := text[prev:off]
-		for {
-			n := 0
-			switch {
-			case strings.HasPrefix(raw, "\r\n"):
-				n = 2
-			case strings.HasPrefix(raw, "\n"):
-				n = 1
-			}
-			if n == 0 {
+		f.rows = append(f.rows, span{at, at + n, len(row)})
+		at += n
+		widths[len(row)]++
+		for c := len(row); c > f.used; c-- {
+			if row[c-1] != "" {
+				f.used = c
 				break
 			}
-			f.Rows = append(f.Rows, nil)
-			f.raw = append(f.raw, []byte(raw[:n]))
-			raw = raw[n:]
-		}
-		f.Rows = append(f.Rows, rec)
-		f.raw = append(f.raw, []byte(raw))
-		prev = off
-	}
-	f.tail = []byte(text[prev:])
-	f.Dialect.DecimalComma = f.Dialect.Comma == ';' && decimalComma(f.Rows)
-	widths := map[int]int{}
-	for _, row := range f.Rows {
-		if len(row) > 0 {
-			widths[len(row)]++
 		}
 	}
+	f.Dialect.DecimalComma = f.Dialect.Comma == ';' && f.decimalComma()
 	for w, n := range widths {
 		if n > widths[f.width] || n == widths[f.width] && w > f.width {
 			f.width = w
@@ -217,19 +228,21 @@ func countOutsideQuotes(l string, c rune) int {
 // decimalComma tells whether numbers use a decimal comma: some fields read
 // like 3,5 and none like 3.5. A mark followed by three digits (1,234 or
 // 1.234) could group thousands either way, and tells nothing.
-func decimalComma(rows [][]string) bool {
-	comma, point := 0, 0
-	for _, row := range rows {
-		for _, f := range row {
-			f = strings.TrimSpace(f)
-			if numberWith(f, ',', '.') {
-				comma++
-			} else if numberWith(f, '.', ',') {
-				point++
+func (f *File) decimalComma() bool {
+	comma := false
+	var row []string
+	for i := range f.rows {
+		row = f.fields(i, row)
+		for _, s := range row {
+			s = strings.TrimSpace(s)
+			if numberWith(s, ',', '.') {
+				comma = true
+			} else if numberWith(s, '.', ',') {
+				return false
 			}
 		}
 	}
-	return comma > 0 && point == 0
+	return comma
 }
 
 // numberWith tells whether s is a number with dec as its decimal mark (and
@@ -288,20 +301,41 @@ func (f *File) Workbook(sheet string) *grid.Workbook { return f.workbook(sheet, 
 
 // Editing is the file as a workbook to change and write back: a plain
 // number also carries the decimals it was written with, which a new value
-// in its cell keeps (see look).
-func (f *File) Editing(sheet string) *grid.Workbook { return f.workbook(sheet, true) }
+// in its cell keeps (see look). The cells stay the file's (Encode reads
+// them): an editor copies a row before it changes it.
+func (f *File) Editing(sheet string) *grid.Workbook {
+	wb := f.workbook(sheet, true)
+	f.sheet, f.looks = wb.Sheets[0], wb.Formats
+	return wb
+}
 
 func (f *File) workbook(sheet string, decimals bool) *grid.Workbook {
 	wb := &grid.Workbook{Format: "csv", Formats: []grid.Format{{}}}
 	formats := map[grid.Format]uint16{{}: 0}
 	s := grid.NewSheet(sheet)
-	for r, row := range f.Rows {
-		for c, field := range row {
+	var row []string
+	var room []grid.Cell // for the rows to come: one allocation for many
+	for r := range f.rows {
+		row = f.fields(r, row)
+		n := len(row)
+		for n > 0 && row[n-1] == "" {
+			n--
+		}
+		if n == 0 {
+			continue
+		}
+		if len(room) < n {
+			room = make([]grid.Cell, max(n, min(4096, n*(len(f.rows)-r))))
+		}
+		cells := room[:n:n]
+		room = room[n:]
+		for c, field := range row[:n] {
 			if field == "" {
 				continue
 			}
 			v := f.Dialect.Value(field)
-			cell := grid.Cell{Kind: v.Kind, Text: v.Text, Num: v.Num, Bool: v.Bool}
+			cell := &cells[c]
+			cell.Kind, cell.Text, cell.Num, cell.Bool = v.Kind, v.Text, v.Num, v.Bool
 			fm := v.Fmt
 			if decimals {
 				fm = look(v)
@@ -315,10 +349,8 @@ func (f *File) workbook(sheet string, decimals bool) *grid.Workbook {
 				}
 				cell.Fmt = i
 			}
-			if !cell.IsEmpty() {
-				s.Set(r+1, c+1, cell)
-			}
 		}
+		s.SetRow(r+1, cells)
 	}
 	wb.Sheets = []*grid.Sheet{s}
 	return wb
@@ -329,10 +361,21 @@ func (f *File) workbook(sheet string, decimals bool) *grid.Workbook {
 // so that a new value there keeps them (80,48 raised to 84,50, not 84,5).
 func look(v input.Value) grid.Format {
 	if v.Kind == grid.Number && v.Fmt.Kind == grid.General && v.Fmt.Decimals > 0 {
+		if n := v.Fmt.Decimals; n < len(plainDecimals) {
+			return plainDecimals[n]
+		}
 		return grid.ClassifyFormat("0." + strings.Repeat("0", v.Fmt.Decimals))
 	}
 	return v.Fmt
 }
+
+// plainDecimals are the formats of numbers with so many decimals, made once.
+var plainDecimals = func() (fs [16]grid.Format) {
+	for n := range fs {
+		fs[n] = grid.ClassifyFormat("0." + strings.Repeat("0", n))
+	}
+	return fs
+}()
 
 // SheetName names the sheet of a file after it, as Excel does: its name
 // without the extension, cut to 31 characters, without characters a sheet
@@ -353,174 +396,6 @@ func SheetName(path string) string {
 		base = "Sheet1"
 	}
 	return base
-}
-
-// key identifies a value, to recognise the fields of a row no edit changed.
-func key(v grid.Cell) string {
-	switch v.Kind {
-	case grid.Number:
-		return "n" + strconv.FormatFloat(v.Num, 'g', -1, 64)
-	case grid.Bool:
-		return map[bool]string{true: "b1", false: "b0"}[v.Bool]
-	case grid.Text:
-		return "t" + v.Text
-	case grid.Error:
-		return "e" + v.Text
-	}
-	return ""
-}
-
-func rowKey(keys []string) string {
-	for len(keys) > 0 && keys[len(keys)-1] == "" {
-		keys = keys[:len(keys)-1]
-	}
-	return strings.Join(keys, "\x1f")
-}
-
-// ErrUnknown is returned for a cell whose value is unknown (a formula the
-// sheets calculator cannot compute).
-var ErrUnknown = errors.New("value unknown")
-
-// Encode writes the values of a sheet as a file of dialect d: every row
-// from row 1, every column from A. orig, when given, is the file the
-// sheet was read from: a row whose values are those of one of its rows is
-// written as that row was, byte for byte, and other values keep the text
-// they had in it (1,200 stays 1,200). value gives a cell's value; it
-// returns ErrUnknown for one sheets cannot know.
-func Encode(rows, cols int, value func(row, col int) (grid.Cell, grid.Format, error), d Dialect, orig *File, date1904 bool) ([]byte, error) {
-	// Rows of the original file by their values; texts by value, per column
-	// first.
-	byKey := map[string][]int{}
-	textByCol := map[[2]string]string{}
-	textByKey := map[string]string{}
-	// Rows are as wide as the sheet's values, or as the file's rows were
-	// when its columns did not change (a file can end each row with an
-	// empty field).
-	width := cols
-	origUsed := cols // columns the original file used
-	if orig != nil {
-		used := 0
-		for _, row := range orig.Rows {
-			for c := len(row); c > used; c-- {
-				if row[c-1] != "" {
-					used = c
-					break
-				}
-			}
-		}
-		if used == cols {
-			width = max(cols, orig.width)
-		}
-		origUsed = used
-		for i, row := range orig.Rows {
-			keys := make([]string, len(row))
-			for c, field := range row {
-				v := orig.Dialect.Value(field)
-				k := key(grid.Cell{Kind: v.Kind, Text: v.Text, Num: v.Num, Bool: v.Bool})
-				keys[c] = k
-				if k == "" {
-					continue
-				}
-				if _, ok := textByCol[[2]string{strconv.Itoa(c), k}]; !ok {
-					textByCol[[2]string{strconv.Itoa(c), k}] = field
-				}
-				if _, ok := textByKey[k]; !ok {
-					textByKey[k] = field
-				}
-			}
-			rk := rowKey(keys)
-			byKey[rk] = append(byKey[rk], i)
-		}
-	}
-	nl := "\n"
-	if d.CRLF {
-		nl = "\r\n"
-	}
-	var out bytes.Buffer
-	var line bytes.Buffer
-	cw := csv.NewWriter(&line)
-	cw.Comma = d.Comma
-	cw.UseCRLF = d.CRLF
-	for r := 1; r <= rows; r++ {
-		keys := make([]string, cols)
-		fields := make([]string, cols)
-		for c := 1; c <= cols; c++ {
-			v, f, err := value(r, c)
-			if err != nil {
-				return nil, err
-			}
-			k := key(v)
-			keys[c-1] = k
-			// A value the file held keeps the text it had, when that text
-			// shows the value as the cell now does.
-			shows := func(t string, ok bool) bool {
-				return ok && sameLook(look(orig.Dialect.Value(t)), f, v.Kind)
-			}
-			switch t, ok := textByCol[[2]string{strconv.Itoa(c - 1), k}]; {
-			case k == "":
-			case shows(t, ok):
-				fields[c-1] = t
-			default:
-				if t, ok := textByKey[k]; shows(t, ok) {
-					fields[c-1] = t
-				} else {
-					fields[c-1] = Text(v, f, d, date1904)
-				}
-			}
-		}
-		if q := byKey[rowKey(keys)]; len(q) > 0 {
-			raw := orig.raw[q[0]]
-			byKey[rowKey(keys)] = q[1:]
-			line := string(bytes.TrimRight(raw, "\r\n"))
-			n := len(orig.Rows[q[0]])
-			switch {
-			case cols > origUsed && n > 0 && n < width:
-				// The file gained columns: the row as it was, with empty
-				// fields for them.
-				line += strings.Repeat(string(d.Comma), width-n)
-			case cols < origUsed && n > width:
-				// It lost them: the empty fields at the end go.
-				for k := 0; k < n-width && strings.HasSuffix(line, string(d.Comma)); k++ {
-					line = line[:len(line)-len(string(d.Comma))]
-				}
-			}
-			out.WriteString(line)
-			out.WriteString(nl)
-			continue
-		}
-		for len(fields) < width {
-			fields = append(fields, "")
-		}
-		line.Reset()
-		if err := cw.Write(fields); err != nil {
-			return nil, err
-		}
-		cw.Flush()
-		out.Write(line.Bytes())
-	}
-	b := out.Bytes()
-	if orig != nil {
-		b = append(b, orig.tail...)
-	}
-	if !d.FinalNewline {
-		b = bytes.TrimSuffix(b, []byte(nl))
-	}
-	if e := encoder(d); e != nil {
-		enc, err := e.Bytes(b)
-		if err != nil {
-			for _, r := range string(b) {
-				if _, err := encoder(d).String(string(r)); err != nil {
-					return nil, fmt.Errorf("the file is %s text, which cannot hold %q; leave it out, or convert the file to .xlsx", d.Encoding, r)
-				}
-			}
-			return nil, fmt.Errorf("writing %s: %w", d.Encoding, err)
-		}
-		return enc, nil
-	}
-	if d.BOM {
-		b = append([]byte{0xEF, 0xBB, 0xBF}, b...)
-	}
-	return b, nil
 }
 
 // Text writes a value as a field: the way sheets reads it back to the same
@@ -589,13 +464,19 @@ func sameLook(a, b grid.Format, kind grid.Kind) bool {
 	return a.Kind == b.Kind && a.Decimals == b.Decimals && a.Symbol == b.Symbol && groups(a) == groups(b)
 }
 
-// groupMark is a thousands separator in a number format code.
-var groupMark = regexp.MustCompile(`[0#?],[0#?]`)
-
 // groups tells whether a format writes thousands separators: one typed
 // with them (1,200), or whose code has them (#,##0.00, not 0.00).
 func groups(f grid.Format) bool {
-	return f.Code == "" || groupMark.MatchString(f.Code)
+	if f.Code == "" {
+		return true
+	}
+	digit := func(c byte) bool { return c == '0' || c == '#' || c == '?' }
+	for i := 1; i+1 < len(f.Code); i++ {
+		if f.Code[i] == ',' && digit(f.Code[i-1]) && digit(f.Code[i+1]) {
+			return true
+		}
+	}
+	return false
 }
 
 // fixed writes a number without thousands separators, with at least the

@@ -870,7 +870,7 @@ func (o *openedCharts) book() (*grid.Workbook, error) {
 		o.wb = booksRead.of(o.data)
 	}
 	if o.wb == nil {
-		wb, _, _, err := parseSheets(o.data, o.reads())
+		wb, _, _, err := parseSheets(o.data, false, o.reads())
 		if err == nil && wb.Resolver != nil {
 			wb, err = ReadBytes(o.data)
 		}

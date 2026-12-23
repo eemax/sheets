@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/eemax/sheets/internal/grid"
 )
@@ -29,7 +30,6 @@ type Value struct {
 func (v Value) IsEmpty() bool { return v.Kind == grid.Empty && v.Formula == "" }
 
 var (
-	reNumber   = regexp.MustCompile(`^[+-]?(\d{1,3}(,\d{3})+|\d+)(\.\d+)?$|^[+-]?\.\d+$`)
 	reParenNeg = regexp.MustCompile(`^\((\d{1,3}(,\d{3})+|\d+)(\.\d+)?\)$`)
 	rePercent  = regexp.MustCompile(`^[+-]?(\d+(\.\d+)?|\.\d+)\s?%$`)
 	reDate     = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
@@ -47,10 +47,28 @@ var (
 // the empty string is text and nothing is a formula.
 func Parse(s string, raw bool) Value {
 	v := parse(s, raw)
-	if t := strings.TrimSpace(s); v.Kind == grid.Number && t != strconv.FormatFloat(v.Num, 'f', -1, 64) {
-		v.Typed = t
+	if v.Kind == grid.Number {
+		var b [32]byte
+		if t := strings.TrimSpace(s); t != string(strconv.AppendFloat(b[:0], v.Num, 'f', -1, 64)) {
+			v.Typed = t
+		}
 	}
 	return v
+}
+
+// wordy tells whether text (trimmed) begins as no number, date, amount or
+// logical value does, so that it can only be text: most text in a file is.
+func wordy(t string) bool {
+	if t == "" {
+		return true
+	}
+	switch c := t[0]; {
+	case c >= '0' && c <= '9', c >= utf8.RuneSelf: // a digit, € and the like
+		return false
+	case strings.IndexByte("+-.($RTtFf", c) >= 0:
+		return false
+	}
+	return true
 }
 
 func parse(s string, raw bool) Value {
@@ -67,11 +85,17 @@ func parse(s string, raw bool) Value {
 		return Value{Formula: s[1:]}
 	}
 	t := strings.TrimSpace(s)
-	switch strings.ToUpper(t) {
-	case "TRUE":
-		return Value{Kind: grid.Bool, Bool: true}
-	case "FALSE":
-		return Value{Kind: grid.Bool}
+	if wordy(t) {
+		return Value{Kind: grid.Text, Text: s}
+	}
+	if strings.IndexByte("TtFf", t[0]) >= 0 {
+		switch strings.ToUpper(t) {
+		case "TRUE":
+			return Value{Kind: grid.Bool, Bool: true}
+		case "FALSE":
+			return Value{Kind: grid.Bool}
+		}
+		return Value{Kind: grid.Text, Text: s}
 	}
 	if n, dec, ok := number(t); ok {
 		k := grid.General
@@ -83,7 +107,7 @@ func parse(s string, raw bool) Value {
 		}
 		return Value{Kind: grid.Number, Num: n, Fmt: grid.Format{Kind: k, Decimals: dec}}
 	}
-	if m := reParenNeg.FindString(t); m != "" {
+	if t[0] == '(' && reParenNeg.MatchString(t) {
 		if n, dec, ok := number(t[1 : len(t)-1]); ok {
 			k := grid.Integer
 			if dec > 0 {
@@ -92,7 +116,7 @@ func parse(s string, raw bool) Value {
 			return Value{Kind: grid.Number, Num: -n, Fmt: grid.Format{Kind: k, Decimals: dec}}
 		}
 	}
-	if rePercent.MatchString(t) {
+	if t[len(t)-1] == '%' && rePercent.MatchString(t) {
 		body := strings.TrimSpace(strings.TrimSuffix(t, "%"))
 		if n, err := strconv.ParseFloat(body, 64); err == nil {
 			return Value{Kind: grid.Number, Num: round15(n / 100), Fmt: grid.Format{Kind: grid.Percent, Decimals: decimals(body)}}
@@ -101,17 +125,18 @@ func parse(s string, raw bool) Value {
 	if v, ok := currency(t); ok {
 		return v
 	}
-	if reDate.MatchString(t) {
+	dated := len(t) >= 10 && t[4] == '-' && t[7] == '-'
+	if dated && reDate.MatchString(t) {
 		if d, err := time.Parse("2006-01-02", t); err == nil {
 			return Value{Kind: grid.Number, Num: grid.TimeToSerial(d), Fmt: grid.Format{Kind: grid.Date}}
 		}
 	}
-	if reDateTime.MatchString(t) {
+	if dated && reDateTime.MatchString(t) {
 		if d, ok := parseDateTime(t); ok {
 			return Value{Kind: grid.Number, Num: grid.TimeToSerial(d), Fmt: grid.Format{Kind: grid.DateTime}}
 		}
 	}
-	if reTime.MatchString(t) {
+	if len(t) <= 8 && strings.IndexByte(t, ':') > 0 && reTime.MatchString(t) {
 		parts := strings.Split(t, ":")
 		h, _ := strconv.Atoi(parts[0])
 		m, _ := strconv.Atoi(parts[1])
@@ -134,22 +159,64 @@ func parse(s string, raw bool) Value {
 // that would lose information as a number stay text: leading zeros (codes,
 // zip codes) and more than 15 significant digits (ids, card numbers).
 func number(t string) (float64, int, bool) {
-	if !reNumber.MatchString(t) {
+	if !plainNumber(t) {
 		return 0, 0, false
 	}
 	body := strings.TrimLeft(t, "+-")
 	if len(body) > 1 && body[0] == '0' && body[1] != '.' {
 		return 0, 0, false
 	}
-	digits := strings.Trim(strings.NewReplacer(",", "", ".", "").Replace(body), "0")
-	if len(digits) > 15 {
+	// The digits that count: from the first that is not 0 to the last.
+	count, upTo := 0, 0
+	for i := 0; i < len(body); i++ {
+		if c := body[i]; c >= '0' && c <= '9' && (c != '0' || count > 0) {
+			if count++; c != '0' {
+				upTo = count
+			}
+		}
+	}
+	if upTo > 15 {
 		return 0, 0, false
 	}
-	n, err := strconv.ParseFloat(strings.ReplaceAll(t, ",", ""), 64)
+	if strings.IndexByte(t, ',') >= 0 {
+		t = strings.ReplaceAll(t, ",", "")
+	}
+	n, err := strconv.ParseFloat(t, 64)
 	if err != nil {
 		return 0, 0, false
 	}
 	return n, decimals(body), true
+}
+
+// plainNumber tells whether t is written as a number: a sign, digits (or
+// groups of three behind commas), a point and decimals. As the pattern
+// ^[+-]?(\d{1,3}(,\d{3})+|\d+)(\.\d+)?$|^[+-]?\.\d+$ has it.
+func plainNumber(t string) bool {
+	i := 0
+	if i < len(t) && (t[i] == '+' || t[i] == '-') {
+		i++
+	}
+	run := func() int {
+		from := i
+		for i < len(t) && t[i] >= '0' && t[i] <= '9' {
+			i++
+		}
+		return i - from
+	}
+	whole := run()
+	if whole >= 1 && whole <= 3 {
+		for i < len(t) && t[i] == ',' {
+			i++
+			if run() != 3 {
+				return false
+			}
+		}
+	}
+	if i < len(t) && t[i] == '.' {
+		i++
+		return run() > 0 && i == len(t)
+	}
+	return whole > 0 && i == len(t)
 }
 
 func decimals(s string) int {

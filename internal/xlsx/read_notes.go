@@ -1,7 +1,6 @@
 package xlsx
 
 import (
-	"encoding/xml"
 	"path"
 	"sort"
 	"strings"
@@ -205,18 +204,18 @@ func linksOf(raw []rawLink, addresses map[string]string) []grid.Link {
 }
 
 // hyperlink reads a <hyperlink> element.
-func hyperlink(se xml.StartElement) rawLink {
+func hyperlink(attrs []scanAttr) rawLink {
 	var l rawLink
-	for _, a := range se.Attr {
-		switch {
-		case a.Name.Local == "ref":
-			l.ref = a.Value
-		case a.Name.Local == "id" && a.Name.Space != "":
-			l.relID = a.Value
-		case a.Name.Local == "location":
-			l.location = a.Value
-		case a.Name.Local == "tooltip":
-			l.tooltip = a.Value
+	for _, a := range attrs {
+		switch name := string(a.name); {
+		case name == "ref":
+			l.ref = string(a.value)
+		case name == "id" && a.prefixed:
+			l.relID = string(a.value)
+		case name == "location":
+			l.location = string(a.value)
+		case name == "tooltip":
+			l.tooltip = string(a.value)
 		}
 	}
 	return l

@@ -987,7 +987,7 @@ func (r *report) movedUnder(at xlsx.At) string {
 		}
 		return strings.Join(out, ", ")
 	}
-	if c := s.At(at.Row, col); c != nil && col != at.Col && positional.MatchString(c.Formula) {
+	if c := s.At(at.Row, col); c != nil && col != at.Col && positional().MatchString(c.Formula) {
 		return name(func(e tableEdit) bool {
 			return strings.EqualFold(e.sheet, at.Sheet) && at.Row >= e.r1 && at.Row <= e.r2
 		})

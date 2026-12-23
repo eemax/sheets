@@ -79,7 +79,10 @@ Data and raw output are in `~/sheets-evals`, never in a session's scratchpad.
       SHEETS_PROBE_FILE=book.xlsx SHEETS_PROBE_CELL=I3 SHEETS_PROBE='A1|SUM(B:B)' go test ./internal/xlsx -run TestEngineProbe -v
 
 - **Two builds over real workbooks:** `scripts/compare-builds.py OLD NEW FOLDER`, after a
-  change to an edit.
+  change to an edit; `scripts/compare-output.py OLD NEW FOLDER`, after one to what is read,
+  converted or drawn, or to CSV files.
+- **What commands cost:** `scripts/measure.py --slow`, beside the run kept as `before`. Its
+  files and runs are in `~/sheets-evals/quick`.
 - **The evals:** [evals/README.md](../evals/README.md).
 - **The fuzzer for longer:** [internal/fuzz/README.md](../internal/fuzz/README.md), Long
   mode.

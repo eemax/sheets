@@ -1,6 +1,7 @@
 package lint
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 
@@ -218,5 +219,23 @@ func TestUnprefixedFunctions(t *testing.T) {
 	}
 	if len(got) != 1 || strings.Join(got[0].Cells, ",") != "B1,B2" || got[0].Severity != Error || !strings.Contains(got[0].Message, "MAXIFS without the _xlfn. prefix") {
 		t.Fatalf("findings: %+v", got)
+	}
+}
+
+// One cell may give several findings of a rule: they come in one order,
+// not in a map's.
+func TestSameOrderEachTime(t *testing.T) {
+	wb := book(
+		[]any{"=A9*7+8+9+11|#DIV/0!", "=A9*7+8+9+11", "=A9*7+8+9+11"},
+		[]any{"=NOPE(1)+NADA(2)+NIL(3)", "=NOPE(1)+NADA(2)+NIL(3)"},
+	)
+	first := Check(wb, Options{})
+	if n := len(rules(first)["repeated-constant"]); n != 4 {
+		t.Fatalf("%d repeated constants, want 4", n)
+	}
+	for range 50 {
+		if again := Check(wb, Options{}); !reflect.DeepEqual(again, first) {
+			t.Fatalf("another order:\n%+v\n%+v", again, first)
+		}
 	}
 }
