@@ -125,7 +125,13 @@ case $mode in
     go vet ./...
     start plain -skip "$timed" -count=1 -timeout 30m ./...
     SHEETS_STREAM=always start stream -skip "$timed" -count=1 -timeout 30m $stream_pkgs
-    start race -race -skip "$timed" -count=1 -timeout 30m ./...
+    # internal/cli is the longest under -race and goes test by test: in two
+    # parts (TestFinish… and TestFollow… are about half), the second all that the
+    # first is not.
+    first='^TestF'
+    start race -race -skip "$timed" -count=1 -timeout 30m $(go list ./... | grep -v '/internal/cli$')
+    start race-cli-1 -race -run "$first" -skip "$timed" -count=1 -timeout 30m ./internal/cli
+    start race-cli-2 -race -skip "$first|$timed" -count=1 -timeout 30m ./internal/cli
     show
     # Those with a limit, on their own (see timed).
     start plain-timed -p 1 -run "$timed" -count=1 -timeout 30m ./...
