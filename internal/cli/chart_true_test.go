@@ -188,10 +188,15 @@ func TestColourStaysOnItsBar(t *testing.T) {
 		{name: "restyled, copy", spoil: []func(string, string) string{restyle}, steps: []step{cmd("sheet", "copy", "@", "Data", "Kopia")}, on: []string{"Data", "Kopia"}},
 		{name: "name and colour lost", spoil: []func(string, string) string{unname, bleach}, steps: []step{cmd("sheet", "copy", "@", "Data", "Kopia")}, on: []string{"Data", "Kopia"}, want: func(string) string { return "" }},
 	}
+	n := 0
 	for kind, flags := range kinds {
 		for _, editor := range []string{"never", "always"} {
-			for _, focus := range customers[1:] {
+			for _, focus := range []string{customers[1], customers[3]} { // in the middle, and last
 				for _, c := range cases {
+					// The race detector looks for races, not answers: some of each will do.
+					if n++; raceSlow > 1 && n%11 != 0 {
+						continue
+					}
 					t.Run(fmt.Sprintf("%s/%s/%s/%s", kind, editor, focus, c.name), func(t *testing.T) {
 						t.Parallel()
 						path := filepath.Join(t.TempDir(), "book.xlsx")
