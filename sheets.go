@@ -26,6 +26,9 @@
 // them, and Cmd("agent-docs") gives the guide. Several in one Run are one
 // change: all of them, or none.
 //
+// No command touches the disk. The files one names come with it (Command.Files),
+// and those it writes come with its answer (Said.Files).
+//
 // # Where things went
 //
 // Change.Way tells where every cell went, so that whatever a program ties to a
@@ -95,6 +98,20 @@ func (w *Workbook) Name() string { return w.name }
 // when first asked for; so an error says that it could not be.
 func (w *Workbook) Bytes() ([]byte, error) { return w.state.Data() }
 
+// As is the workbook in another format, as `sheets convert` writes it, under the
+// name given: Costs.csv has the first sheet's values, or with "--sheet", "Net"
+// those of another. said is what the command answers: what it wrote, and left out.
+func (w *Workbook) As(name string, flags ...string) (as *Workbook, said string, err error) {
+	c, err := w.Run(Cmd(append([]string{"convert", name}, flags...)...))
+	if err != nil {
+		return nil, "", err
+	}
+	if as, err = Open(name, c.Said[0].Files[name]); err != nil {
+		return nil, "", err
+	}
+	return as, c.Said[0].Text, nil
+}
+
 // Ready works out ahead of time what a first typed cell needs to know of the
 // workbook (which formulas read which cells). Run does it by itself; a program
 // that has just opened a large workbook can have it done beside.
@@ -112,6 +129,10 @@ type Command struct {
 	Input string
 	// JSON asks for the answer as JSON, as --json does.
 	JSON bool
+	// Files are those the command names beside the workbook, by the name it uses:
+	// a version to compare with (diff, check --against), rows (write -i), a
+	// script. A command never reads the disk, nor writes to it: see Said.Files.
+	Files map[string][]byte
 }
 
 // Cmd is a command given by its words: Cmd("set", "Costs!B4", "12.50"). Each is
@@ -157,7 +178,7 @@ func (e *Err) Unwrap() error { return e.Err }
 func (w *Workbook) Run(cmds ...Command) (*Change, error) {
 	steps := make([]cli.HeldStep, len(cmds))
 	for i, c := range cmds {
-		steps[i] = cli.HeldStep{Args: c.Words, Input: c.input(), JSON: c.JSON}
+		steps[i] = cli.HeldStep{Args: c.Words, Input: c.input(), JSON: c.JSON, Files: c.Files}
 	}
 	r, err := cli.RunHeld(w.name, w.state, steps)
 	if err != nil {
@@ -169,7 +190,7 @@ func (w *Workbook) Run(cmds ...Command) (*Change, error) {
 	}
 	c := &Change{Before: w, After: w, Note: r.Note, run: r}
 	for i := range cmds {
-		c.Said = append(c.Said, Said{string(r.Said[i]), r.Failed[i]})
+		c.Said = append(c.Said, Said{string(r.Said[i]), r.Failed[i], r.Made[i]})
 	}
 	if r.After != w.state {
 		c.After = &Workbook{name: w.name, kind: w.kind, state: r.After}

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -78,12 +79,11 @@ width).`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			var r io.Reader = a.stdin
 			if inFile != "" {
-				f, err := os.Open(inFile)
+				f, err := a.readFile(inFile)
 				if err != nil {
 					return err
 				}
-				defer f.Close()
-				r = f
+				r = bytes.NewReader(f)
 			} else if f, ok := a.stdin.(*os.File); ok && isTerminal(f) {
 				return errors.New("no input: pipe data on stdin or pass -i <file>")
 			}

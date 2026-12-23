@@ -97,7 +97,7 @@ far. --dry-run runs everything and saves nothing.`,
 				}
 				src = []byte(strings.Join(args[1:], "\n"))
 			} else if script != "" {
-				src, err = os.ReadFile(script)
+				src, err = a.readFile(script)
 			} else if f, ok := a.stdin.(*os.File); ok && isTerminal(f) {
 				return errors.New("no script: pipe commands on stdin or pass -f <file>")
 			} else {
@@ -200,10 +200,10 @@ func jsonOutput(b []byte) json.RawMessage {
 func (a *app) runStep(file string, st step) ([]byte, error) {
 	var out bytes.Buffer
 	data := &heard{r: bytes.NewReader(st.input)}
-	in := &app{stdin: data, stdout: &out, stderr: &out, json: a.json, batch: true, session: a.session}
+	in := &app{stdin: data, stdout: &out, stderr: &out, json: a.json, batch: true, session: a.session, files: a.files}
 	defer func() { a.filled = append(a.filled, in.filled...) }()
 	if st.from != "" {
-		b, err := os.ReadFile(st.from)
+		b, err := a.readFile(st.from)
 		if err != nil {
 			return nil, err
 		}

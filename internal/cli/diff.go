@@ -87,7 +87,11 @@ with --ext-diff). Set it up once in a repository:
 				if oldWB, err = open(args[0]); err != nil {
 					return err
 				}
-				if newWB, err = open(args[1]); err != nil {
+				other, err := a.beside(args[1])
+				if err != nil {
+					return err
+				}
+				if newWB, err = open(other); err != nil {
 					return err
 				}
 				res.Old, res.New = args[0], args[1]

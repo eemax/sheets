@@ -154,7 +154,7 @@ func TestTyped(t *testing.T) {
 					continue
 				}
 				for i := range a.Said {
-					if a.Said[i] != b.Said[i] {
+					if a.Said[i].Text != b.Said[i].Text || a.Said[i].Problems != b.Said[i].Problems {
 						t.Fatalf("%s: held, it says\n%s\nreopened\n%s", what, a.Said[i].Text, b.Said[i].Text)
 					}
 				}

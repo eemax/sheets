@@ -92,7 +92,7 @@ for at most --timeout.
 				src = []byte(code)
 			case len(argv) == 2:
 				name = filepath.Base(argv[1])
-				if src, err = os.ReadFile(argv[1]); err != nil {
+				if src, err = a.readFile(argv[1]); err != nil {
 					return err
 				}
 			default:

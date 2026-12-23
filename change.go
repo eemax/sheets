@@ -36,6 +36,9 @@ type Change struct {
 type Said struct {
 	Text     string
 	Problems bool
+	// Files are those the command wrote beside the workbook, by the name it was
+	// given for them: a drawing (render -o), another format (convert), a receipt.
+	Files map[string][]byte
 }
 
 // Changed tells whether the workbook is another one now.
@@ -70,6 +73,74 @@ func (c *Change) Cells() []CellChange {
 		}
 	})
 	return c.cells
+}
+
+// Reads are the cells that the formulas the commands wrote read, where they
+// stand now: what the change stands on. all is false when some may read others
+// too (see Workbook.Reads).
+func (c *Change) Reads() (areas []Area, all bool) {
+	all = true
+	for _, cell := range c.Cells() {
+		if cell.Written && cell.After.Formula != "" {
+			as, whole := c.After.Reads(cell.Place)
+			areas, all = append(areas, as...), all && whole
+		}
+	}
+	return joined(areas), all
+}
+
+// Restyled are the cells, where they stand now, that look otherwise of
+// themselves (see View.Look) than they did before: another font, fill, line,
+// number format. New rows and columns are not among them, nor what a conditional
+// format paints: View.Rules has those.
+func (c *Change) Restyled() []Area {
+	if !c.Changed() || c.Before.state == nil || c.After.kind != "xlsx" {
+		return nil
+	}
+	before, err := c.Before.state.Sight()
+	if err != nil {
+		return nil
+	}
+	after, err := c.After.state.Sight()
+	if err != nil {
+		return nil
+	}
+	back := c.Way.Back()
+	var out []Area
+	for i := range after.Sheets {
+		name := after.Sheets[i].Name
+		was, ok := back.To(Place{Sheet: name})
+		if !ok {
+			continue
+		}
+		used := after.Styles(name).Used()
+		if !c.Way.Moves() { // cells cleared may be gone from the file
+			used = used.Union(before.Styles(was.Sheet).Used())
+		}
+		var rows []Area
+		for row := used.R1; row <= used.R2; row++ {
+			from := 0
+			for col := used.C1; col <= used.C2+1; col++ {
+				other := false
+				if col <= used.C2 {
+					at, ok := Place{name, row, col}, true
+					if c.Way.Moves() {
+						at, ok = back.To(at)
+					}
+					other = ok && after.LookAt(name, row, col) != before.LookAt(cmp.Or(at.Sheet, name), at.Row, at.Col)
+				}
+				switch {
+				case other && from == 0:
+					from = col
+				case !other && from > 0:
+					rows = append(rows, Area{name, row, from, row, col - 1})
+					from = 0
+				}
+			}
+		}
+		out = append(out, joined(rows)...)
+	}
+	return out
 }
 
 func (c *Change) compare() []CellChange {

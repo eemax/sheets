@@ -89,7 +89,7 @@ func TestEdits(t *testing.T) {
 	if s := os.Getenv("SEED"); s != "" {
 		seed, _ = strconv.ParseInt(s, 10, 64)
 	}
-	made, led := 0, 0
+	made, led, read, reread := 0, 0, 0, 0
 	for i, file := range books(t) {
 		t.Run(filepath.Base(file), func(t *testing.T) {
 			w := opened(t, file)
@@ -122,7 +122,7 @@ func TestEdits(t *testing.T) {
 					continue
 				}
 				made++
-				if a.Said[0] != b.Said[0] {
+				if a.Said[0].Text != b.Said[0].Text || a.Said[0].Problems != b.Said[0].Problems {
 					t.Fatalf("%s: held, it says\n%s\nreopened\n%s", what, a.Said[0].Text, b.Said[0].Text)
 				}
 				if err := sameCells(a.After, b.After); err != nil {
@@ -153,6 +153,8 @@ func TestEdits(t *testing.T) {
 					t.Fatalf("%s: held, the changes are\n%v\nreopened\n%v", what, a.Cells(), b.Cells())
 				}
 				led += wayHolds(t, what, a)
+				as, not := formulasHold(t, what, a)
+				read, reread = read+as, reread+not
 				if n%4 == 1 {
 					if err := sameView(a.After, b.After); err != nil {
 						t.Fatalf("%s: held and reopened, %v", what, err)
@@ -193,10 +195,33 @@ func TestEdits(t *testing.T) {
 			}
 		})
 	}
-	t.Logf("%d edits made, %d cells led", made, led)
+	t.Logf("%d edits made, %d cells led, %d formulas led and %d not", made, led, read, reread)
 	if !testing.Short() && (made < 200 || led < 5000) {
 		t.Error("too few to tell")
 	}
+}
+
+// formulasHold counts the formulas that read, after a change, as its Way says
+// they would, and those that do not. Those in cells it wrote are not asked.
+func formulasHold(t *testing.T, what string, c *Change) (as, other int) {
+	written := map[Place]bool{}
+	for _, x := range c.Cells() {
+		written[x.Place] = x.Written
+	}
+	for _, sheet := range c.Before.Sheets() {
+		for p, was := range c.Before.Cells(c.Before.Used(sheet)) {
+			q, ok := c.Way.To(p)
+			if !ok || was.Formula == "" || written[q] {
+				continue
+			}
+			if want, now := c.Way.Formula(was.Formula, p), c.After.Cell(q).Formula; want == now {
+				as++
+			} else if other++; !strings.Contains(was.Formula, "[") { // a table's, by its name
+				t.Errorf("%s: %v %s, led to %v: %s, not %s", what, p, was.Formula, q, want, now)
+			}
+		}
+	}
+	return as, other
 }
 
 // wayHolds checks a change's Way by the cells themselves: each value nobody

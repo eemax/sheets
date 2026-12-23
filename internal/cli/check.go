@@ -165,7 +165,11 @@ show (a validation, a shape lost) it says in words.
 				fail = fail || f.Severity >= threshold
 			}
 			if against != "" {
-				r, err := a.against(args[0], against, res, cr)
+				earlier, err := a.beside(against)
+				if err != nil {
+					return err
+				}
+				r, err := a.against(args[0], earlier, res, cr)
 				if err != nil {
 					return err
 				}

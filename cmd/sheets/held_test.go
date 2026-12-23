@@ -58,7 +58,7 @@ func heldMain() {
 func runHeld(args []string, stdin []byte) func(out string, code int) error {
 	at := -1
 	for i, a := range args {
-		if a == "--json" || a == "--help" || a == "-h" || strings.HasPrefix(a, "--against") {
+		if a == "--json" || a == "--help" || a == "-h" {
 			return nil // JSON carries the change report within
 		}
 		if at < 0 && !strings.HasPrefix(a, "-") {
@@ -71,8 +71,16 @@ func runHeld(args []string, stdin []byte) func(out string, code int) error {
 		return nil
 	}
 	switch args[0] {
-	case "undo", "skill", "completion", "convert", "diff", "render", "help", "expect":
+	case "undo", "skill", "completion", "help":
 		return nil
+	case "diff":
+		if len(args) < 3 || at != 1 || strings.HasPrefix(args[2], "-") {
+			return nil // it asks the undo list
+		}
+	case "render":
+		if !slices.ContainsFunc(args, func(a string) bool { return a == "-o" || strings.HasPrefix(a, "--output") }) {
+			return nil // it names the drawing after the file's folder
+		}
 	}
 	file := args[at]
 	data, err := os.ReadFile(file)
@@ -86,7 +94,21 @@ func runHeld(args []string, stdin []byte) func(out string, code int) error {
 	var c *sheets.Change
 	if err == nil {
 		words := append(append([]string{}, args[:at]...), args[at+1:]...)
-		c, err = w.Run(sheets.Command{Words: words, Input: string(stdin)})
+		// The files it may name are given by those names.
+		files := map[string][]byte{}
+		for _, dir := range []string{".", filepath.Dir(file)} {
+			beside, _ := os.ReadDir(dir)
+			for _, e := range beside {
+				name := filepath.Join(dir, e.Name())
+				if b, err := os.ReadFile(name); err == nil && name != filepath.Clean(file) {
+					files[name] = b
+				}
+			}
+		}
+		if files[w.Name()] != nil {
+			return nil
+		}
+		c, err = w.Run(sheets.Command{Words: words, Input: string(stdin), Files: files})
 	}
 	return func(out string, code int) error {
 		if err != nil {
@@ -106,6 +128,16 @@ func runHeld(args []string, stdin []byte) func(out string, code int) error {
 		}
 		if got, want := plain(said, file), plain(out, file); got != want {
 			return fmt.Errorf("it says\n%s\nand the command line\n%s", got, want)
+		}
+		for name, made := range c.Said[0].Files {
+			if theirs, err := os.ReadFile(name); err != nil || !bytes.Equal(theirs, made) {
+				if strings.HasSuffix(name, ".xlsx") && err == nil {
+					if err = xlsxtest.SameParts(theirs, made); err == nil {
+						continue
+					}
+				}
+				return fmt.Errorf("the file it made, %s, is another one: %v\n%.3000s\nnot\n%.3000s", name, err, made, theirs)
+			}
 		}
 		now, err := os.ReadFile(file)
 		if err != nil {

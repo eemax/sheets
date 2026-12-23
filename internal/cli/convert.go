@@ -127,7 +127,7 @@ encoding and line breaks; formatting needs .xlsx.`,
 				}
 			}
 			if !a.dryRun {
-				if err := xlsx.WriteFile(to, out); err != nil {
+				if err := a.makeBook(to, out); err != nil {
 					return err
 				}
 			}

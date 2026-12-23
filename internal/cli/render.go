@@ -3,7 +3,7 @@ package cli
 import (
 	"errors"
 	"fmt"
-	"os"
+	"io"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -106,25 +106,15 @@ output says so).`,
 				a.printf("dry run: would draw %s to %s; nothing was written\n", grid.QuoteSheet(s.Name), out)
 				return nil
 			}
-			tmp := out + ".tmp"
-			fh, err := os.Create(tmp)
-			if err != nil {
-				return err
-			}
 			var res *render.Result
-			if format == "html" {
-				res, err = render.HTML(args[0], fh, opts)
-			} else {
-				res, err = render.PNG(args[0], fh, opts)
-			}
-			if cerr := fh.Close(); err == nil {
-				err = cerr
-			}
-			if err != nil {
-				os.Remove(tmp)
+			if err := a.makeFile(out, func(w io.Writer) (err error) {
+				if format == "html" {
+					res, err = render.HTML(args[0], w, opts)
+				} else {
+					res, err = render.PNG(args[0], w, opts)
+				}
 				return err
-			}
-			if err := os.Rename(tmp, out); err != nil {
+			}); err != nil {
 				return err
 			}
 			if a.json {

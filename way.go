@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/eemax/sheets/internal/xlsx"
 )
@@ -201,6 +202,64 @@ func (w Way) Areas(a Area) []Area {
 		out = joined(next)
 	}
 	return out
+}
+
+// Formula is how a formula of the workbook before reads in the one after, as
+// Excel rewrites it: at is the cell that held it, or for text that is in no cell
+// its sheet. What it reads that is gone becomes #REF!; an
+// Excel table named in it (Sales[Net]) stays as it is. So what a program keeps as
+// a formula or a reference (a command to run again: "=C4*D4", "Costs!B2:B9")
+// goes along with the cells.
+func (w Way) Formula(f string, at Place) string {
+	body, eq := strings.CutPrefix(f, "=")
+	for _, s := range w.steps {
+		body = s.formula(body, at)
+		if to, ok := s.to(at); ok {
+			at = to
+		}
+	}
+	if eq {
+		body = "=" + body
+	}
+	return body
+}
+
+func (s step) formula(f string, at Place) string {
+	switch home := at.Sheet; {
+	case s.Lines != nil:
+		l, last := s.Lines, s.Lines.At-s.Lines.N-1
+		switch in := l.N > 0; {
+		case l.To == 0 && in:
+			return formula.InsertLines(f, home, l.Sheet, l.Cols, l.At, l.N)
+		case l.To == 0:
+			return formula.DeleteLines(f, home, l.Sheet, l.Cols, l.At, last)
+		case l.Cols && in:
+			return formula.InsertCells(f, home, l.Sheet, l.From, l.To, l.At, l.N)
+		case l.Cols:
+			return formula.DeleteCells(f, home, l.Sheet, l.From, l.To, l.At, last)
+		case in:
+			return formula.InsertCellsDown(f, home, l.Sheet, l.From, l.To, l.At, l.N)
+		}
+		return formula.DeleteCellsUp(f, home, l.Sheet, l.From, l.To, l.At, last)
+	case s.Moved != nil:
+		m, now := s.Moved, home
+		if m.From.Has(at) {
+			now = m.Sheet
+		}
+		return formula.MoveRefs(f, home, now, formula.Move{From: m.From.Sheet, Src: m.From.cells(), To: m.Sheet, DR: m.Down, DC: m.Right})
+	case s.Sorted != nil:
+		// References stay where they are, but those of a row that moves go
+		// with it.
+		if to, _ := s.to(at); at.Col > 0 && at.Row > 0 {
+			return formula.Shift(f, to.Row-at.Row, 0)
+		}
+	case s.Sheet != nil && s.Sheet.Was != "":
+		if s.Sheet.Now == "" {
+			return formula.DropSheet(f, s.Sheet.Was)
+		}
+		return formula.RenameSheet(f, s.Sheet.Was, s.Sheet.Now)
+	}
+	return f
 }
 
 func (s step) to(p Place) (Place, bool) {

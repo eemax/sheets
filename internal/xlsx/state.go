@@ -83,6 +83,7 @@ func (st *State) Follow(before *State) {
 	}
 	if before != nil && before.shelf != nil {
 		st.shelf = before.shelf
+		st.shelf.use(before) // others may be made from it: a program tries things
 	} else {
 		st.shelf = &shelf{}
 	}

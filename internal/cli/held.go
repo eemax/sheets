@@ -2,11 +2,8 @@ package cli
 
 import (
 	"bytes"
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"fmt"
-	"os"
 	"strings"
 	"sync"
 
@@ -24,6 +21,7 @@ type HeldStep struct {
 	Args  []string
 	Input []byte // what the command reads from stdin; nil for nothing
 	JSON  bool
+	Files map[string][]byte // those the command names, by the name it uses
 }
 
 // HeldRun is what commands did to a workbook.
@@ -32,6 +30,8 @@ type HeldRun struct {
 	// which the command line exits with 1.
 	Said   [][]byte
 	Failed []bool
+	// Made are the files each wrote, by the name it was told.
+	Made []map[string][]byte
 	// After is the workbook they left: the one given when none changed it.
 	After *xlsx.State
 	// Note says what was wrong with the file before, if anything.
@@ -40,14 +40,15 @@ type HeldRun struct {
 	// what was computed.
 	Went []xlsx.Went
 
-	name, path string
-	before     *xlsx.State
-	session    *session
-	filled     []string
-	once       sync.Once
-	report     string
-	rowsOnce   sync.Once
-	rows       map[cellPos]bool
+	name      string
+	dir, path string // dir + name
+	before    *xlsx.State
+	session   *session
+	filled    []string
+	once      sync.Once
+	report    string
+	rowsOnce  sync.Once
+	rows      map[cellPos]bool
 }
 
 // StepError is a command that failed: nothing was changed.
@@ -72,23 +73,23 @@ func RunHeld(name string, st *xlsx.State, steps []HeldStep) (*HeldRun, error) {
 	if _, err := book.FormatOf(name); err != nil {
 		return nil, err
 	}
-	var token [8]byte
-	rand.Read(token[:])
 	r := &HeldRun{name: name, before: st, After: st}
-	dir := "/held-" + hex.EncodeToString(token[:]) + "/"
-	r.path = dir + name
+	r.dir = memoryDir()
+	r.path = r.dir + name
 	b := xlsx.Hold(r.path, st)
 	defer b.End()
 	r.session = newSession(r.path)
 	r.session.held, r.session.started = true, true
 	for i, step := range steps {
-		out, filled, err := runHeldStep(r, step)
+		files := &folder{dir: r.dir, name: r.name, given: step.Files, made: map[string][]byte{}}
+		out, filled, err := runHeldStep(r, step, files)
 		r.filled = append(r.filled, filled...)
 		failed := err == errSilent
 		if err != nil && !failed {
 			return nil, &StepError{i, r.unnamed(err)}
 		}
 		r.Said, r.Failed = append(r.Said, r.clean(out)), append(r.Failed, failed)
+		r.Made = append(r.Made, files.made)
 	}
 	if b.Changed() {
 		r.After = b.State()
@@ -126,10 +127,10 @@ func (r *HeldRun) guard() error {
 	return nil
 }
 
-func runHeldStep(r *HeldRun, step HeldStep) ([]byte, []string, error) {
+func runHeldStep(r *HeldRun, step HeldStep, files *folder) ([]byte, []string, error) {
 	var out bytes.Buffer
 	data := &heard{r: bytes.NewReader(step.Input)}
-	a := &app{stdin: data, stdout: &out, stderr: &out, batch: true, held: true, session: r.session}
+	a := &app{stdin: data, stdout: &out, stderr: &out, batch: true, held: true, session: r.session, files: files}
 	root := a.root()
 	a.json = step.JSON // root() bound the flag, at its default
 	if len(step.Args) == 0 {
@@ -159,6 +160,10 @@ func runHeldStep(r *HeldRun, step HeldStep) ([]byte, []string, error) {
 			rest = rest[1:] // the file, written out of habit
 		}
 	}
+	if _, ok := files.given[r.name]; ok {
+		return nil, nil, fmt.Errorf("%s is the workbook held; give the other file another name", r.name)
+	}
+	defer files.hold()()
 	root.SetArgs(negatives(root, append(args, rest...)))
 	root.SetIn(data)
 	root.SetOut(&out)
@@ -200,7 +205,7 @@ func (r *HeldRun) Report() string {
 
 // clean takes the path the workbook was held under off what was printed.
 func (r *HeldRun) clean(b []byte) []byte {
-	return bytes.ReplaceAll(b, []byte(strings.TrimSuffix(r.path, r.name)), nil)
+	return bytes.ReplaceAll(b, []byte(r.dir), nil)
 }
 
 func (r *HeldRun) unnamed(err error) error {
@@ -228,9 +233,7 @@ func ParseSteps(script string) ([]HeldStep, error) {
 	for i, st := range steps {
 		out[i] = HeldStep{Args: st.args, Input: st.input}
 		if st.from != "" {
-			if out[i].Input, err = os.ReadFile(st.from); err != nil {
-				return nil, fmt.Errorf("line %d: %w", st.line, err)
-			}
+			return nil, fmt.Errorf("line %d: < %s: a program's script reads no files; give the data in it (<<END ... END)", st.line, st.from)
 		}
 	}
 	return out, nil
