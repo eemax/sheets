@@ -9,8 +9,9 @@ import (
 	"testing"
 )
 
-// atOnceBooks are books that hold, between them, names, tables, conditional formats, results missing and stale, and drawings.
-var atOnceBooks = []string{"review-names.xlsx", "march_floor.xlsx", "noresults.xlsx", "paint_openpyxl.xlsx"}
+// atOnceBooks are books that hold, between them, names, tables, conditional formats, results
+// missing and stale, drawings, and LAMBDAs, groups and patterns.
+var atOnceBooks = []string{"review-names.xlsx", "march_floor.xlsx", "noresults.xlsx", "paint_openpyxl.xlsx", "newer.xlsx"}
 
 // atOnceEdits lead from a book as opened to versions that share what is known of
 // it: a typed cell, a formula by a name, rows moved, a format.

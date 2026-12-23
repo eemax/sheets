@@ -62,6 +62,7 @@ func everyBook(t testing.TB) *sheets.Workbook {
 		sheets.Cmd("validate", "T!C2:C5", "whole", ">= 1"),
 		sheets.Cmd("validate", "T!E2:E5", "date", "between", "2026-03-01", "and", "2026-03-31"),
 		sheets.Cmd("cond", "S!C2:C7", "> 2", "bold"),
+		sheets.Cmd("cond", "U!A2:E8", "=$B2>15", "bold"), // over the table and beside it: it parts
 		sheets.Cmd("note", "S!C3", "ash's"),
 	)
 	if err != nil {
@@ -218,7 +219,8 @@ var everyForms = map[string][]everyForm{
 	"query": forms(form("query SELECT~name,price~FROM~\"«S»\"~ORDER~BY~price --into Q"), form("query SELECT~*~FROM~Deals~ORDER~BY~net --into Z!D1"), order("query SELECT~_row~FROM~Deals --into Q"),
 		form("query SELECT~*~FROM~x --table x=T!A1:[high]«t.end» --into Q")),
 	// Those whose words do not tell: made again only where nothing moved.
-	"do": forms(everyForm{words: []string{"do"}, input: "set S!C3 1\n"}), "script": forms(everyForm{words: []string{"script"}, input: "workbook.getWorksheet('S').getRange('C3').setValue(1)"}),
+	"do": forms(everyForm{words: []string{"do"}, input: "set S!C3 1\n"}), "script": forms(everyForm{words: []string{"script"}, input: "workbook.getWorksheet('S').getRange('C3').setValue(1)"},
+		everyForm{words: []string{"script"}, input: "workbook.getTable('Deals').deleteRowsAt(1, 1)"}, everyForm{words: []string{"script"}, input: "workbook.getTable('Deals').addRow(-1, ['xis', 5, 1])"}),
 	"convert": forms(form("convert out.csv"), form("convert out.csv --sheet «S»")),
 }
 
@@ -438,12 +440,15 @@ func (p *everyPlace) filled(f everyForm, pick everyPick) (sheets.Command, bool) 
 
 // everyState is all there is to see of a workbook, a line for each thing. What a
 // rule or a dropdown covers is told cell by cell, as one may have come in pieces.
-func everyState(w *sheets.Workbook) map[string]string {
+func everyState(w *sheets.Workbook, but ...string) map[string]string {
 	out := map[string]string{"sheets": fmt.Sprint(w.Sheets())}
 	if c, err := w.Run(sheets.Cmd("name", "--list")); err == nil {
 		out["names"] = c.Said[0].Text
 	}
 	for _, s := range w.Sheets() {
+		if slices.Contains(but, s) {
+			continue
+		}
 		v, err := w.View(s)
 		if err != nil {
 			panic(err)
