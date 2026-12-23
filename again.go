@@ -117,6 +117,9 @@ func (c *Change) put(went []xlsx.Went, ways []Way) (int, error) {
 		if len(now.Into) != len(was.Into) || was.Holds == "" && now.Src.Rows() != was.Src.Rows() {
 			return at, errColumns
 		}
+		if was.Holds != "" && !together(was, now, ways[at]) {
+			return at, errApart
+		}
 		for k, col := range was.Into {
 			if to, ok := column(Place{was.Sheet, was.Src.R1, col}, ways[at].To); !ok || to.Col != now.Into[k] {
 				return at, errColumns
@@ -125,6 +128,33 @@ func (c *Change) put(went []xlsx.Went, ways []Way) (int, error) {
 	}
 	return 0, nil
 }
+
+// together tells whether what stood where the result of a query was put stands
+// below where it is put now, column for column: not where cells among them were
+// moved there, or their rows sorted.
+func together(was, now xlsx.Went, way Way) bool {
+	last := 0
+	for i := range was.Src.Rows() {
+		row := 0
+		for k, col := range was.Into {
+			to, ok := way.To(Place{was.Sheet, was.Src.R1 + i, col})
+			if !ok {
+				continue
+			}
+			if !strings.EqualFold(to.Sheet, now.Sheet) || k >= len(now.Into) || to.Col != now.Into[k] || to.Row < now.Src.R1 || row > 0 && to.Row != row {
+				return false
+			}
+			row = to.Row
+		}
+		if row > 0 && row <= last {
+			return false
+		}
+		last = max(last, row)
+	}
+	return true
+}
+
+var errApart = errors.New("the cells it was put in do not stand together now")
 
 var errColumns = errors.New("the rows it adds would not stand in the columns they were given to")
 

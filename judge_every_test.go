@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/eemax/sheets"
@@ -69,6 +70,16 @@ func everyBook(t testing.TB) *sheets.Workbook {
 	return c.After
 }
 
+var everyFile = sync.OnceValue(func() []byte {
+	w, _ := sheets.New("other.xlsx")
+	c, err := w.Run(sheets.Cmd("set", "S!A1", "name"))
+	if err != nil {
+		panic(err)
+	}
+	b, _ := c.After.Bytes()
+	return b
+})
+
 // An everyForm is a way to say a command. cells: its first word is of cells one by
 // one, and it comes to the same said row by row; so the rows may have come apart.
 type everyForm struct {
@@ -101,9 +112,11 @@ var everyForms = map[string][]everyForm{
 		form("set Z!F1 =INDEX(«S»![price]«top»:[price]«end»,MATCH(\"«A»\",«S»!A«top»:A«end»,0))"), order("set Z!F1 =INDEX(«S»![price]«top»:[price]«end»,MATCH(\"«A»\",«S»!A«top»:A«end»,0)+1)"),
 		cells("set «S»![gap]«a» 7"), cells("set «S»![far]«i»:[far]«j» 7")),
 	"write": forms(everyForm{words: []string{"write", "«S»![note]«a»"}, input: "wrote\n"}, everyForm{words: []string{"write", "«S»![qty]«a»"}, input: "=[price]«a»*3\n"},
+		everyForm{words: []string{"write", "«S»", "--append"}, input: "name\tprice\tqty\ngnu\t15\t2\n"},
+		everyForm{words: []string{"write", "Deals", "--append"}, input: "deal\tcut\nxis\t5\n"}, everyForm{words: []string{"write", "T!A1:[high]«t.end»", "--append"}, input: "rates\tlow\nwar\t5\n"},
 		everyForm{words: []string{"write", "Z!A1"}, input: "x\ty\n1\t=«S»![price]«top»\n"}, everyForm{words: []string{"write", "Z!A1"}, input: "x\n=SUM(«S»![price]«top»:[price]«end»)\n"}),
-	"clear": forms(cells("clear «S»![price]«i»:[qty]«j»"), cells("clear «S»![qty]«a» --all"), form("clear «S»![rate]«top»:[rate]«end» --format")),
-	"copy": forms(form("copy «S»![price]«a» «S»![free]«a»"), form("copy «S»!A«a»:[qty]«a» Z!B2"), form("copy «S»![price]«top»:[price]«end» «S»![note]«top»"),
+	"clear": forms(cells("clear «S»![price]«i»:[qty]«j»"), cells("clear «S»![qty]«a» --all"), cells("clear «S»![rate]«i»:[rate]«j» --format")),
+	"copy": forms(form("copy «S»![price]«a» «S»![free]«a»"), form("copy «S»!A«a»:[qty]«a» Z!B2"), cells("copy «S»![price]«i»:[price]«j» «S»![note]«i»"),
 		form("copy «S»![price]«a» «S»![note]«b»"), form("copy «S»!A«a»:[qty]«a» «S»!A«b» --look"), form("copy «S»![price]«a»:[qty]«a» «S»![gap]«a»"),
 		cells("copy «S»!A«i»:[qty]«j» Z!A«n»"), form("copy «S»![price]«foot» «S»![qty]«foot»")),
 	"move": forms(form("move «S»![price]«a» «S»![note]«a»"), form("move «S»![price]«a»:[qty]«a» «S»![note]«a»"), form("move «S»![price]«a»:[qty]«a» «S»![gap]«a»"),
@@ -111,15 +124,15 @@ var everyForms = map[string][]everyForm{
 		form("move «S»![rate]«top»:[rate]«end» «S»![note]«top»"), form("move «S»!A«i»:[note]«j» Z!B2"), form("move «S»![price]«foot» «S»![rate]«foot»")),
 	"sort": forms(form("sort «S»!A«top»:[note]«end» [price]"), form("sort «S»!A«top»:[note]«end» [qty]:desc [price]"), form("sort «S»!A«i»:[note]«j» [price]:desc"),
 		form("sort T!A«t.top»:[high]«t.end» [low]"), form("sort Deals net"), form("sort Deals cut:desc"), form("sort «S»!A«top»:[note]«end» A")),
-	"style": forms(cells("style «S»!A«a»:[note]«a» fill=#12AB34"), cells("style «S»![price]«i»:[price]«j» bold"), cells("style «S»!«a»:«a» italic"),
-		form("style «S»![price]«top»:[price]«end» format=0.00"), form("style «S»![price]«b» fill=#FF0000")),
+	"style": forms(cells("style «S»!A«a»:[qty]«a» fill=#12AB34"), cells("style «S»![price]«i»:[price]«j» bold"), cells("style «S»!«a»:«a» italic"),
+		cells("style «S»![price]«i»:[price]«j» format=0.00"), form("style «S»![price]«b» fill=#FF0000")),
 	"cond": forms(form("cond «S»![price]«a» >~3 fill=#12AB34"), cells("cond «S»![price]«r» =[qty]«r»>1 fill=#12AB34"), form("cond «S»![price]«top»:[price]«end» top~3 bold"),
 		form("cond «S»![rate]«a»:[note]«a» =[price]«b»>1 fill=#12AB34"), cells("cond «S»![rate]«i»:[rate]«j» >~3 bold"), form("cond «S»![price]«i»:[price]«j» top~1 bold"),
 		form("cond «S»![qty]«top»:[qty]«end» --clear")),
 	"validate": forms(cells("validate «S»![qty]«a» whole 1..9"), form("validate «S»![note]«a» list =«S»!$[price]$«top»:$[price]$«end»"), form("validate «S»![note]«a» list =«S»!$[price]$«i»:$[price]$«j»"),
 		cells("validate «S»![rate]«r» formula =[rate]«r»>[qty]«r»"), form("validate T![high]«t.top»:[high]«t.end» --clear")),
 	"note": forms(cells("note «S»![price]«a» look"), form("note «S»![price]«foot» sum")),
-	"link": forms(cells("link «S»![note]«a» https://example.com"), form("link Z!A1 #«S»!A«a»"), form("link «S»![note]«a» #T!A«foot»"), form("link Z!A1 #«S»!A«a»:[qty]«a»")),
+	"link": forms(cells("link «S»![note]«a» https://example.com"), form("link Z!A1 #«S»!A«a»"), form("link «S»![note]«a» #T!A«t.a»"), form("link Z!A1 #«S»!A«a»:[qty]«a»")),
 	"name": forms(form("name «S»!A«a»:[qty]«a» Top"), form("name «S»![price]«a» One"), form("name «S»![price]«top»:[price]«end» Prices"), form("name «S»![price]«i»:[price]«j» Some"),
 		form("name --rename Highs Tops"), form("name «S»![gap]«a» Gap"), form("name Deals[net] Nets"), form("name «S»![price]«foot» Sum")),
 	"replace": forms(cells("replace e EE «S»!A«i»:[note]«j»"), form("replace «A» Changed «S»"), order("replace 1 9 «S» --limit 1"), form("replace SUM MAX «S» --formulas")),
@@ -128,7 +141,7 @@ var everyForms = map[string][]everyForm{
 		form("view «S» --hide «i»:«j»"), form("view «S» --filter A«head»:[note]«end»"), form("view «S» --show «a»:«a»"), form("view T --zoom 80 --tab red")),
 	"read": forms(form("read «S»!A«top»:[note]«end»"), form("read «S»!A«a»:[note]«a»"), form("read «S»")), "peek": forms(form("peek «S»"), form("peek «S»!A«i»:[qty]«j»")),
 	"render":       forms(form("render «S» -o x.html"), form("render «S»!A«a»:[qty]«a» --max-rows 9 -o x.html")),
-	"rows insert":  forms(form("rows insert «S»!«a»"), form("rows insert «S»!«foot»"), form("rows insert «S»!«b» -n 2"), form("rows insert T!«t.top»")),
+	"rows insert":  forms(form("rows insert «S»!«a»"), form("rows insert «S»!«foot»"), form("rows insert «S»!«b» -n 2"), form("rows insert T!«t.a»")),
 	"rows delete":  forms(cells("rows delete «S»!«a»"), form("rows delete T!«t.a»"), form("rows delete «S»!«foot»"), cells("rows delete «S»!«i»:«j»")),
 	"cols insert":  forms(form("cols insert «S»![qty]"), form("cols insert «S»![rate] -n 2"), form("cols insert Deals[Half] =[@net]/2"), form("cols insert T![low]")),
 	"cols delete":  forms(form("cols delete «S»![rate]"), form("cols delete «S»![note]:[gap]")),
@@ -147,12 +160,12 @@ var everyForms = map[string][]everyForm{
 	"table add":    forms(form("table add «S»!A«head»:[note]«end» Goods"), form("table add «S»!A«i»:[note]«j» Goods --no-header")),
 	"table resize": forms(form("table resize Deals U!A1:[cut]«u.upto»"), form("table resize Deals U!A1:[ufree]«u.end»")), "table rename": forms(form("table rename Deals Sales")),
 	"table total": forms(form("table total Deals net=sum")), "table style": forms(form("table style Deals TableStyleMedium2")), "table remove": forms(form("table remove Deals")),
-	"check": forms(form("check")), "lint": forms(form("lint --sheet «S»")), "info": forms(form("info")), "find": forms(form("find «A» --sheet «S»")), "diff": nil, "agent-docs": forms(form("agent-docs sort")),
+	"check": forms(form("check")), "lint": forms(form("lint --sheet «S»")), "info": forms(form("info")), "find": forms(form("find «A» --sheet «S»")), "diff": forms(form("diff other.xlsx")), "agent-docs": forms(form("agent-docs sort")),
 	"query": forms(form("query SELECT~name,price~FROM~\"«S»\"~ORDER~BY~price --into Q"), form("query SELECT~*~FROM~Deals~ORDER~BY~net --into Z!D1"), order("query SELECT~_row~FROM~Deals --into Q"),
 		form("query SELECT~*~FROM~x --table x=T!A1:[high]«t.end» --into Q")),
 	// Those whose words do not tell: made again only where nothing moved.
 	"do": forms(everyForm{words: []string{"do"}, input: "set S!C3 1\n"}), "script": forms(everyForm{words: []string{"script"}, input: "workbook.getWorksheet('S').getRange('C3').setValue(1)"}),
-	"convert": nil,
+	"convert": forms(form("convert out.csv"), form("convert out.csv --sheet «S»")),
 }
 
 // An everyPick is what the holes of a form stand for: records by name.
@@ -161,6 +174,8 @@ type everyPick struct {
 	some []string // stand together where the change was made
 	t, u []string // two of each of the other sheets
 	n    int      // which of some it is, where they are said one by one
+	// all are those of a sheet that there were: "top" is the first, and "end" the last
+	all map[string][]string
 }
 
 // An everyPlace is where things are in one workbook.
@@ -282,7 +297,19 @@ func (p *everyPlace) fill(text string, pick everyPick, row string) (string, bool
 		if !two {
 			on, h = "s", on
 		}
-		return strconv.Itoa(map[string]map[string]int{"top": p.top, "end": p.end, "head": p.head}[h][on])
+		if h == "head" {
+			return strconv.Itoa(p.head[on])
+		}
+		lo, hi := 1<<30, 0
+		for _, n := range pick.all[on] {
+			if at := p.rows[n]; at > 0 {
+				lo, hi = min(lo, at), max(hi, at)
+			}
+		}
+		if h == "top" {
+			return strconv.Itoa(lo)
+		}
+		return strconv.Itoa(hi)
 	})
 	return strings.ReplaceAll(out, "~", " "), ok && p.s != ""
 }
@@ -297,6 +324,9 @@ func (p *everyPlace) command(f everyForm, pick everyPick, row string) (sheets.Co
 		}
 		x, there := p.fill(w, pick, row)
 		c.Words, ok = append(c.Words, x), ok && there
+	}
+	if f.words[0] == "diff" { // with a workbook that comes along
+		c.Files = map[string][]byte{"other.xlsx": everyFile()}
 	}
 	if f.input != "" {
 		x, there := p.fill(f.input, pick, row)
@@ -442,7 +472,14 @@ func everyTry(base *sheets.Workbook, r *rand.Rand, name string, early, late ever
 			}
 		}
 		slices.SortFunc(there, func(a, b string) int { return p.rows[a] - p.rows[b] })
-		x := everyPick{}
+		x := everyPick{all: map[string][]string{}}
+		for on, names := range everyNames {
+			for _, n := range names {
+				if p.rows[n] > 0 {
+					x.all[on] = append(x.all[on], n)
+				}
+			}
+		}
 		if len(there) < 3 {
 			return x
 		}
@@ -529,6 +566,10 @@ func everyTry(base *sheets.Workbook, r *rand.Rand, name string, early, late ever
 		c.fault = "it was made again, and goes by the order of rows, which is another"
 		return c
 	}
+	if onMoved(c.first, line) {
+		c.no = "it is about cells that were moved there, which have no name of their own"
+		return c
+	}
 	names := pick.some
 	cmds, ok := on.by(late, pick, names)
 	if !ok {
@@ -540,10 +581,47 @@ func everyTry(base *sheets.Workbook, r *rand.Rand, name string, early, late ever
 		c.fault = fmt.Sprintf("it was made again, and %v is refused there: %v", cmds, err)
 		return c
 	}
-	if diff := stateDiffers(everyState(want.After), everyState(again.Now())); diff != "" {
+	should, is := everyState(want.After), everyState(again.Now())
+	for name, row := range on.rows { // a rule goes on over a row that came back among its cells
+		if row > 0 && from.rows[name] == 0 {
+			for key := range is {
+				if at, _, ok := strings.Cut(key, " rules "); ok && should[key] == "" {
+					if p, _ := sheets.At(at); p.Row == row {
+						delete(is, key)
+					}
+				}
+			}
+		}
+	}
+	if diff := stateDiffers(should, is); diff != "" {
 		c.fault = fmt.Sprintf("%s\nby hand %v", diff, cmds)
 	}
 	return c
+}
+
+// onMoved tells whether a command names a place where cells were moved to: those are
+// the cells that went there, and not of the column they stand in. judge_test.go
+// follows them.
+func onMoved(first, last string) bool {
+	es, _ := sheets.Parse(first)
+	ls, _ := sheets.Parse(last)
+	for _, e := range es {
+		if e.Words[0] != "move" {
+			continue
+		}
+		src, _ := sheets.Over(e.Words[1])
+		dst, ok := sheets.Over(e.Words[2])
+		dst.Row2, dst.Col2 = dst.Row1+src.Row2-src.Row1, dst.Col1+src.Col2-src.Col1
+		for _, l := range ls {
+			for _, w := range l.Words[1:] {
+				a, is := sheets.Over(w)
+				if ok && is && a.Sheet == dst.Sheet && a.Row1 <= dst.Row2 && a.Row2 >= dst.Row1 && a.Col1 <= dst.Col2 && a.Col2 >= dst.Col1 {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 // TestJudgeEvery has every command there is made again after others were taken out,
@@ -563,10 +641,8 @@ func TestJudgeEvery(t *testing.T) {
 	known := map[string]cli.Known{}
 	for _, c := range cli.Commands() {
 		known[c.Name] = c
-		if some, ok := everyForms[c.Name]; !ok {
+		if len(everyForms[c.Name]) == 0 {
 			t.Errorf("%s: the judge has no form of it, and cannot judge it", c.Name)
-		} else if len(some) == 0 && c.Name != "diff" && c.Name != "convert" { // of two files
-			t.Errorf("%s: the judge has no form of it", c.Name)
 		}
 	}
 	each := 24 // EACH=60 for more
@@ -586,14 +662,11 @@ func TestJudgeEvery(t *testing.T) {
 			t.Run(name, func(t *testing.T) {
 				t.Parallel()
 				lates := everyForms[name]
-				for k := 0; k < each*len(lates)/3+each/2 && len(lates) > 0; k++ {
+				for k := 0; k < each*len(lates)/3+each/2; k++ {
 					r := rand.New(rand.NewSource(seed*1_000_003 + int64(i*10_000+k)))
 					early := everyForms["sort"][r.Intn(len(everyForms["sort"]))]
 					if k%3 > 0 { // any there is
 						some := everyForms[names[r.Intn(len(names))]]
-						if len(some) == 0 {
-							continue
-						}
 						early = some[r.Intn(len(some))]
 					}
 					results[i] = append(results[i], everyTry(base, r, name, early, lates[k%len(lates)], k%3 == 2))
@@ -642,7 +715,7 @@ func TestJudgeEvery(t *testing.T) {
 			}
 		}
 		t.Logf("%-13s made again %3d, over a sort %3d; refused %3d; no case %3d; under others %3d", name, n.again, n.sorted, n.refused, n.no, first[name])
-		if (sheets.RaceSlow > 1) || len(everyForms[name]) == 0 {
+		if sheets.RaceSlow > 1 {
 			continue
 		}
 		switch {

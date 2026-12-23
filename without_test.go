@@ -133,6 +133,8 @@ func TestWithoutByHand(t *testing.T) {
 		{"the one after that found", goods, []string{"sort t!A2:C6 A", "set u!A1 '=INDEX(t!B2:B6,MATCH(\"c\",t!A2:A6,0)+1)'"}, "", "order of the rows"},
 		{"the one found", goods, []string{"sort t!A2:C6 A", "set u!A1 '=INDEX(t!B2:B6,MATCH(\"c\",t!A2:A6,0))'"}, "set u!A1 '=INDEX(t!B2:B6,MATCH(\"c\",t!A2:A6,0))'", ""},
 		{"a row of which a part went down below a new header", goods, []string{"table add t!A3:C6 Goods --no-header", "rows insert t!5"}, "", "stand in another row"},
+		{"a query's result put over a row that was moved there", goods, []string{"move t!A6:C6 u!A1", "query 'select name from x' --table x=t!A1:C5 --into u!C1"}, "", "do not stand together"},
+		{"a block written over one", goods, []string{"move t!A2:C2 u!A1", "write u!A1 <<END\nx\ty\n1\t2\nEND"}, "", "places now"},
 		{"a script, over rows in another order", goods, []string{"sort t!A2:C6 A", "do <<'END'\nset t!B2 7\nEND"}, "", "cannot be told from its words"},
 	} {
 		t.Run(c.name, func(t *testing.T) {

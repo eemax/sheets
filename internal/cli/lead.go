@@ -254,7 +254,7 @@ func leadStep(step HeldStep, l leader) ([]HeldStep, error) {
 			later = append(later, flagged{len(flags) - 1, f.Name, 0})
 		}
 	}
-	if len(words) > 0 && isWorkbookPath(words[0]) && !strings.Contains(words[0], "!") {
+	if len(words) > 0 && name != "diff" && isWorkbookPath(words[0]) && !strings.Contains(words[0], "!") {
 		words = words[1:] // the file, written out of habit
 	}
 	kind := func(i int) wordKind {
@@ -390,14 +390,14 @@ func leadStep(step HeldStep, l leader) ([]HeldStep, error) {
 		}
 	case name == "replace" && slices.Contains(flags, "--formulas") && len(words) > 1 && (slices.Contains(flags, "--regex") || cellsNamed.MatchString(words[0]+" "+words[1])):
 		return nil, fmt.Errorf("replace --formulas: %q finds formulas by the cells they name, which stand elsewhere now", words[0])
-	case name == "replace" && slices.ContainsFunc(flags, func(f string) bool { return strings.HasPrefix(f, "--limit") }) && slices.ContainsFunc(l.was.Sheets, func(s *grid.Sheet) bool { return l.Sorted(s.Name) }):
-		return nil, errors.New("replace --limit: it takes the first cells it finds, and the rows are in another order now")
+	case name == "replace" && slices.ContainsFunc(flags, func(f string) bool { return strings.HasPrefix(f, "--limit") }):
+		return nil, errors.New("replace --limit: it takes the first cells it finds, and others may stand first now")
 	case name == "replace" && len(words) == 3:
 		lots, err := l.cells(words[2], said{})
 		if err != nil {
 			return nil, err
 		}
-		if len(lots) > maxLots || len(lots) > 1 && slices.ContainsFunc(flags, func(f string) bool { return strings.HasPrefix(f, "--limit") }) {
+		if len(lots) > maxLots {
 			return nil, apart(words[2], lots)
 		}
 		var out []HeldStep
@@ -448,6 +448,11 @@ func leadStep(step HeldStep, l leader) ([]HeldStep, error) {
 					wide = max(wide, len(row))
 				}
 				if len(lots) > 1 || n < len(rows)*wide { // its rows came apart: each lot of them by itself
+					for _, x := range lots { // but not its columns, as where a part was written over cells pasted there
+						if x.on != lots[0].on || x.at.C1-x.from.C1 != lots[0].at.C1-lots[0].from.C1 && x.from.R1 != lots[0].from.R1 && x.from.C1 <= lots[0].from.C2 && x.from.C2 >= lots[0].from.C1 {
+							return nil, apart(words[0], lots)
+						}
+					}
 					if slices.Contains(flags, "--clear") {
 						return nil, apart(words[0], lots)
 					}
@@ -1770,6 +1775,9 @@ func (l leader) word(k wordKind, w, sheet string, words []string) (string, error
 				n, err = l.frozen(sheet, n)
 				return strconv.Itoa(n), err
 			}
+			if err := l.across(sheet, grid.Range{R1: 1, C1: 1, R2: n, C2: grid.MaxCols}); n > 0 && err != nil {
+				return "", err
+			}
 			for row := n; row > 0; row-- {
 				if to, ok := l.Place(xlsx.CellAt{Sheet: sheet, Row: row}); ok {
 					return strconv.Itoa(to.Row), nil
@@ -1793,6 +1801,8 @@ func (l leader) word(k wordKind, w, sheet string, words []string) (string, error
 				return "", gone(w)
 			}
 			return grid.CellName(n+1, to.Col), nil
+		} else if err := l.across(on, grid.Range{R1: 1, C1: 1, R2: row, C2: grid.MaxCols}); err != nil {
+			return "", err
 		}
 		return l.word(isBlock, w, sheet, words)
 	case isAddr:
