@@ -21,12 +21,12 @@ in.
  
 --- a/internal/xlsx/stream_save.go
 +++ b/internal/xlsx/stream_save.go
-@@ -41,7 +41,7 @@
- func (s *StreamEditor) Render() ([]byte, error) {
- 	out, err := s.render()
+@@ -94,7 +94,7 @@
+ func (s *StreamEditor) plan() (*savePlan, error) {
+ 	pl, err := s.work()
  	if errors.Is(err, errUpgrade) && s.ungrown != nil {
 -		s.ungrown()
 +		_ = s.ungrown
  	}
  	s.ungrown = nil
- 	return out, err
+ 	return pl, err

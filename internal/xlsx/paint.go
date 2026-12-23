@@ -144,6 +144,12 @@ func Paint(wb *grid.Workbook, rules []Rule, sheet string, r grid.Range) *Paintin
 	return p
 }
 
+// Tired tells that rules were given up on, or may soon be, for the time they
+// take: another Painting begins afresh.
+func (p *Painting) Tired() bool {
+	return p.unknown > 0 || p.spent > paintTime/4 || slices.ContainsFunc(p.work, func(w *ruleWork) bool { return w.evals > paintEvals/2 })
+}
+
 // Why says why a rule cannot be worked out, for all its cells or for some that
 // were asked about; "" where it could.
 func (p *Painting) Why(rule int) string { return cmp.Or(p.Rules[rule].why, p.work[rule].said) }

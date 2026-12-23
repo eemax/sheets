@@ -169,6 +169,11 @@ func TestTyped(t *testing.T) {
 						t.Fatalf("%s: held, the report is\n%s\nreopened\n%s", what, x, y)
 					}
 				}
+				if n%6 == 3 {
+					if err := sameView(a.After, b.After); err != nil {
+						t.Fatalf("%s: held and reopened, %v", what, err)
+					}
+				}
 				if n%3 == 2 {
 					if err := sameWorkbook(a.After, b.After); err != nil {
 						t.Fatalf("%s: %v", what, err)

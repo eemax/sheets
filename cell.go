@@ -1,12 +1,15 @@
 package sheets
 
 import (
+	"cmp"
 	"iter"
+	"slices"
 	"strings"
 
 	"github.com/eemax/sheets/internal/book"
 	"github.com/eemax/sheets/internal/engine"
 	"github.com/eemax/sheets/internal/grid"
+	"github.com/eemax/sheets/internal/xlsx"
 )
 
 // Kind is what a cell holds.
@@ -217,4 +220,56 @@ func Over(ref string) (Area, bool) {
 		return Area{}, false
 	}
 	return areaOf(sheet, r), true
+}
+
+// Reads tells which cells the formula of a cell reads, itself: none when it has
+// no formula. all is false when it may read others too, which only computing it
+// tells (as OFFSET and INDIRECT do), or reads another workbook.
+func (w *Workbook) Reads(p Place) (areas []Area, all bool) {
+	if w.state == nil || w.kind != "xlsx" {
+		return nil, true
+	}
+	wb, err := w.grid()
+	if err != nil {
+		return nil, false
+	}
+	refs, all := w.state.Reads(p.Sheet, p.Row, p.Col)
+	for _, r := range refs {
+		if sh := wb.Sheet(r.Sheet); sh != nil {
+			areas = append(areas, areaOf(sh.Name, r.Range))
+		}
+	}
+	return areas, all
+}
+
+// ReadBy tells which formulas read a cell, themselves. maybe are those of which
+// that cannot be told.
+func (w *Workbook) ReadBy(p Place) (readers, maybe []Place) {
+	if w.state == nil || w.kind != "xlsx" {
+		return nil, nil
+	}
+	wb, err := w.grid()
+	if err != nil {
+		return nil, nil
+	}
+	by, perhaps, err := w.state.ReadBy(p.Sheet, p.Row, p.Col)
+	if err != nil {
+		return nil, nil
+	}
+	order := map[string]int{}
+	for i, sh := range wb.Sheets {
+		order[sh.Name] = i
+	}
+	places := func(from []xlsx.CellAt) (out []Place) {
+		for _, c := range from {
+			if sh := wb.Sheet(c.Sheet); sh != nil {
+				out = append(out, Place{sh.Name, c.Row, c.Col})
+			}
+		}
+		slices.SortFunc(out, func(a, b Place) int {
+			return cmp.Or(order[a.Sheet]-order[b.Sheet], a.Row-b.Row, a.Col-b.Col)
+		})
+		return slices.Compact(out)
+	}
+	return places(by), places(perhaps)
 }

@@ -30,6 +30,12 @@ type State struct {
 
 	factsMu sync.Mutex
 	facts   *facts
+
+	sightOnce sync.Once // see sight_state.go
+	sight     *Sight
+	sightErr  error
+	rulesMu   sync.Mutex
+	rules     map[string][]Rule // by lower-cased sheet
 }
 
 // NewState is a file read into memory.

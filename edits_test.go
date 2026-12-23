@@ -152,6 +152,11 @@ func TestEdits(t *testing.T) {
 					t.Fatalf("%s: held, the changes are\n%v\nreopened\n%v", what, a.Cells(), b.Cells())
 				}
 				led += wayHolds(t, what, a)
+				if n%4 == 1 {
+					if err := sameView(a.After, b.After); err != nil {
+						t.Fatalf("%s: held and reopened, %v", what, err)
+					}
+				}
 				if n%4 == 3 {
 					if x, y := a.Report(), b.Report(); x != y {
 						t.Fatalf("%s: held, the report is\n%s\nreopened\n%s", what, x, y)

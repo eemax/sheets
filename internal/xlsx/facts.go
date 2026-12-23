@@ -41,6 +41,7 @@ type facts struct {
 	book                  *sharedBook
 
 	reads *reading
+	told  *reading // where reads is not known: what is there to be told (see readsNow)
 	// slow says why typed cells are not quick here: "" when they are.
 	slow string
 }
@@ -283,7 +284,6 @@ func newDepIndex() *depIndex {
 // needs more than this knows.
 func readingOf(s *StreamEditor) *reading {
 	rs := s.resolver()
-	rs.told = &toldReads{}
 	for name, defs := range rs.names {
 		for _, d := range defs {
 			if rs.linked(d.text, d.scope) || rs.linked(name, d.scope) {
@@ -291,14 +291,27 @@ func readingOf(s *StreamEditor) *reading {
 			}
 		}
 	}
+	r, list := readFormulas(s, rs)
+	for _, f := range list {
+		if rs.linked(f.calc, f.sheet) {
+			return nil
+		}
+	}
+	reads := func(f *formulaAt) ([]formula.Ref, bool) { return rs.readsOf(f, calcOf(f)) }
+	if _, members := newCycleGraph(list, reads, s.arraysNow).cycles(); len(members) > 0 {
+		return nil
+	}
+	return r
+}
+
+// readFormulas reads what each formula of a workbook reads.
+func readFormulas(s *StreamEditor, rs *resolver) (*reading, []*formulaAt) {
+	rs.told = &toldReads{}
 	r := &reading{rs: rs, x: newDepIndex(), loose: map[int]bool{}, at: map[cellKey]int32{}}
 	all := s.formulasNow()
 	list := make([]*formulaAt, 0, len(all))
 	for k, f := range all {
 		f.calc = rs.calcText(f)
-		if rs.linked(f.calc, f.sheet) {
-			return nil
-		}
 		id := len(r.keys)
 		r.keys, r.calc = append(r.keys, k), append(r.calc, f.calc)
 		r.at[k] = int32(id)
@@ -315,10 +328,85 @@ func readingOf(s *StreamEditor) *reading {
 			r.x.add(id, ref.Sheet, ref.Range)
 		}
 	}
-	if _, members := newCycleGraph(list, func(f *formulaAt) ([]formula.Ref, bool) { return rs.readsOf(f, calcOf(f)) }, s.arraysNow).cycles(); len(members) > 0 {
-		return nil
+	return r, list
+}
+
+// readsNow is what the workbook's formulas read, whatever it holds; what is
+// known for typing says it, where that is known.
+func (st *State) readsNow() (*reading, error) {
+	f, err := st.factsOf()
+	if err != nil {
+		return nil, err
 	}
-	return r
+	if f.reads != nil {
+		return f.reads, nil
+	}
+	st.factsMu.Lock()
+	defer st.factsMu.Unlock()
+	if f.told == nil {
+		wb, err := st.Grid()
+		if err != nil {
+			return nil, err
+		}
+		s := &StreamEditor{wb: wb, p: f.p, zr: f.zr, data: f.data, wbPath: f.wbPath, parts: f.parts, tables: f.tables}
+		f.told, _ = readFormulas(s, s.resolver())
+	}
+	return f.told, nil
+}
+
+// Reads is what the formula of a cell reads: whole is false when it may read
+// more, which only computing it tells (OFFSET, INDIRECT), or reads another
+// workbook. No formula reads nothing.
+func (st *State) Reads(sheet string, row, col int) (refs []formula.Ref, whole bool) {
+	wb, err := st.Grid()
+	if err != nil {
+		return nil, false
+	}
+	sh := wb.Sheet(sheet)
+	if sh == nil {
+		return nil, true
+	}
+	c := sh.At(row, col)
+	if c == nil || c.Formula == "" {
+		return nil, true
+	}
+	r, err := st.readsNow()
+	if err != nil {
+		return nil, false
+	}
+	at := keyOf(sheet, row, col)
+	f := &formulaAt{sheet: sh.Name, row: row, col: col, text: c.Formula, calc: r.calcAt(at)}
+	o := r.formula(f)
+	return o.refs, !o.always && !o.loose && !r.rs.linked(calcOf(f), sh.Name)
+}
+
+// ReadBy are the formulas that read a cell, and those of which it cannot be
+// told whether they do.
+func (st *State) ReadBy(sheet string, row, col int) (readers, perhaps []CellAt, err error) {
+	r, err := st.readsNow()
+	if err != nil {
+		return nil, nil, err
+	}
+	add := func(to *[]CellAt, k cellKey) { *to = append(*to, CellAt{k.sheet, k.row, k.col}) }
+	k := keyOf(sheet, row, col)
+	base := &walk{x: r.x, found: func(id int) {
+		if _, over := r.own[r.keys[id]]; !over {
+			add(&readers, r.keys[id])
+		}
+	}}
+	base.readers(k)
+	for _, id := range r.x.always {
+		if _, over := r.own[r.keys[id]]; !over {
+			add(&perhaps, r.keys[id])
+		}
+	}
+	if r.ownX != nil {
+		(&walk{x: r.ownX, found: func(id int) { add(&readers, r.ownAt[id]) }}).readers(k)
+		for _, id := range r.ownX.always {
+			add(&perhaps, r.ownAt[id])
+		}
+	}
+	return readers, perhaps, nil
 }
 
 // formula is what one formula reads, as computeResults has it.

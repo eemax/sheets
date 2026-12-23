@@ -41,18 +41,26 @@ func TestBig(t *testing.T) {
 	t.Log(w.Sheets())
 	run("set", "Products!K10", "12.5")
 	run("set", "Products!K11", "13.5")
-	run("set", "Products!K12", "=K11*2")
+	run("set", "Products!K12", "=N12*2")
 	step("bytes", func() { _, err = w.Bytes() })
 	if err != nil {
 		t.Fatal(err)
 	}
 	run("set", "Products!K13", "13.5")
+	step("view", func() { _, err = w.View("Products") })
+	step("seen 60x30", func() {
+		v, _ := w.View("Products")
+		for range v.Seen(Area{"Products", 1, 1, 60, 30}) {
+		}
+	})
+	step("read by", func() { w.ReadBy(Place{"Products", 12, 11}) })
 	run("style", "Products!K13", "bold")
 	run("set", "Products!K14", "13.5")
 	run("rows", "insert", "Products!20:21")
-	run("sort", "Products!A5:AC3000", "K:desc")
-	run("sort", "Products!A5:AC3000", "A")
-	run("cols", "insert", "Products!D")
+	run("sort", "Products!A5:AC3216", "K:desc")
+	run("sort", "Products!A5:AC3216", "A")
+	run("cols", "insert", "Products!D:D")
+	run("set", "Products!L20", "4")
 	run("set", "Products!K14", "13.5")
 }
 

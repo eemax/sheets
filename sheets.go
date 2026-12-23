@@ -54,11 +54,6 @@ type Workbook struct {
 		csv    *grid.Workbook
 		worked *grid.Workbook // with the results worked out that the file lacks
 	}
-	sight struct {
-		sync.Once
-		*xlsx.Sight
-		err error
-	}
 }
 
 // Open reads a workbook from the bytes of its file. name is what the file is

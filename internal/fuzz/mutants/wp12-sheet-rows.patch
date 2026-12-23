@@ -5,7 +5,7 @@ order. Put back: writeWorkbook no longer drops the sheets excelize holds.
 
 --- a/internal/xlsx/package.go
 +++ b/internal/xlsx/package.go
-@@ -160,10 +160,6 @@
+@@ -267,10 +267,6 @@
  	if err != nil {
  		return nil, err
  	}
@@ -13,6 +13,6 @@ order. Put back: writeWorkbook no longer drops the sheets excelize holds.
 -		f.Sheet.Delete(k)
 -		return true
 -	})
- 	return buf, nil
+ 	return pw.list, nil
  }
  

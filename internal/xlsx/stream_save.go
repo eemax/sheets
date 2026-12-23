@@ -50,7 +50,7 @@ func (s *StreamEditor) saveHeld(b *Batch) error {
 	if err != nil {
 		return err
 	}
-	if s.facts != nil && s.facts.slow == "" && len(s.ops)+len(s.specs)+len(s.expand) == 0 {
+	if s.facts != nil && s.facts.slow == "" && s.sorted == nil && len(s.ops)+len(s.specs)+len(s.expand) == 0 {
 		st, err := s.next(pl)
 		if err != nil {
 			return err
