@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"text/tabwriter"
 
 	"github.com/eemax/sheets/internal/book"
@@ -4500,8 +4501,12 @@ func (r *report) followers(tr *xlsx.Tracer, unexplained []int, anchorOf func(can
 	return tr.SpreadUnless(sources(roots), holds), roots
 }
 
-// positional finds the calls that give where a formula stands.
-var positional = regexp.MustCompile(`(?i)(^|[^` + formula.NameChars + `])(ROW|COLUMN|CELL|OFFSET|INDIRECT|ADDRESS)\(`)
+// positional finds the calls that give where a formula stands. It is
+// made when first asked for: folding case over every letter
+// there is takes milliseconds of each start.
+var positional = sync.OnceValue(func() *regexp.Regexp {
+	return regexp.MustCompile(`(?i)(^|[^` + formula.NameChars + `])(ROW|COLUMN|CELL|OFFSET|INDIRECT|ADDRESS)\(`)
+})
 
 // image gives where lines added and removed put the old cells lo..hi of a
 // dimension (rows, or columns with cols): ok is false when lines were removed
@@ -4556,7 +4561,7 @@ func (r *report) readsAsBefore(c candidate) bool {
 	}
 	textWas, okTables := formula.ExpandTables(s.old, s.sheet, s.row, s.col, r.A.tables(), false)
 	text, okNow := formula.ExpandTables(s.now, c.at.Sheet, c.at.Row, c.at.Col, r.B.tables(), false)
-	if !okTables || !okNow || positional.MatchString(text) {
+	if !okTables || !okNow || positional().MatchString(text) {
 		return false
 	}
 	if _, _, array := r.arrays.anchor(home, c.at.Row, c.at.Col); array {
