@@ -1174,8 +1174,12 @@ func regexReplace(c *ctx, a []Value) Value {
 		matches = matches[len(matches)+n:][:1]
 	}
 	var b strings.Builder
+	tooLong := unsupported("a text longer than a cell holds is not supported from REGEXREPLACE")
 	at := 0
 	for _, g := range matches {
+		if b.Len() > 4*maxText { // bytes, at most three to a character counted
+			return tooLong
+		}
 		if g[0] == g[1] && stdslices.Contains(m.text, '\r') {
 			return unsupported("a pattern that matches nothing at all, in a text with a carriage return, is not supported")
 		}
@@ -1190,7 +1194,7 @@ func regexReplace(c *ctx, a []Value) Value {
 	}
 	b.WriteString(string(m.text[at:]))
 	if len16(b.String()) > maxText {
-		return unsupported("a text longer than a cell holds is not supported from REGEXREPLACE")
+		return tooLong
 	}
 	return str(b.String())
 }
