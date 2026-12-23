@@ -8,6 +8,17 @@ mode=${1:-full}
 
 stream_pkgs="./cmd/... ./internal/xlsx/... ./internal/cli/..."
 
+# The tests that hold a limit of time or memory. `full` runs them after the
+# rest, one stage and one package at a time: beside three other stages they
+# measure the machine, not sheets, and one of them over its limit costs the
+# whole check. Every one still runs in every stage it belongs to. A new test
+# with a limit is added here; a name no package has does no harm.
+timed="TestAgainstCausesWholeGrid|TestAgainstCausesWholeGridSort|TestAgainstCausesAddedRunsFast|TestAgainstCausesSortRunsFast"
+timed="$timed|TestCheckAgainstLarge|TestLostFeaturesMany|TestChangeLarge"
+timed="$timed|TestGroupManyLines|TestTypedAsExcel|TestLongTexts|TestFoldedAwayOfManyGroups"
+timed="$timed|TestSightLarge|TestPaintStripes|TestDamagedFiles|TestFuzz|TestEditsDeterministic|TestHangIsAFinding|TestSlowEditIsNoHang"
+timed="^($timed)\$"
+
 # -json for an exact count; the summary prints each package's line and a failing test's output.
 summarize() {
   python3 -I -c '
@@ -99,6 +110,8 @@ show() {
     total=$((total + ${n:-0}))
     [ "$(cat "$work/$label.rc")" = "0" ] || rc=1
   done
+  pids=()
+  labels=()
 }
 
 case $mode in
@@ -109,9 +122,16 @@ case $mode in
     ;;
   full)    # AGENTS.md's checks before calling work done, on every package
     go vet ./...
-    start plain -count=1 -timeout 30m ./...
-    SHEETS_STREAM=always start stream -count=1 -timeout 30m $stream_pkgs
-    start race -race -count=1 -timeout 30m ./...
+    start plain -skip "$timed" -count=1 -timeout 30m ./...
+    SHEETS_STREAM=always start stream -skip "$timed" -count=1 -timeout 30m $stream_pkgs
+    start race -race -skip "$timed" -count=1 -timeout 30m ./...
+    show
+    # Those with a limit, on their own (see timed).
+    start plain-timed -p 1 -run "$timed" -count=1 -timeout 30m ./...
+    show
+    SHEETS_STREAM=always start stream-timed -p 1 -run "$timed" -count=1 -timeout 30m $stream_pkgs
+    show
+    start race-timed -race -p 1 -run "$timed" -count=1 -timeout 30m ./...
     show
     ;;
   *) echo "usage: scripts/check.sh fast|full" >&2; exit 2 ;;
