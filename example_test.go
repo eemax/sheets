@@ -1,6 +1,7 @@
 package sheets_test
 
 import (
+	"encoding/json"
 	"fmt"
 
 	"github.com/eemax/sheets"
@@ -69,4 +70,52 @@ func ExampleChange_Again() {
 	// Costs!B3 9
 	// Costs!A4 Mug
 	// Costs!B4 3
+}
+
+// A history, any change of which comes out and goes back in with one call, and
+// which a program keeps over a restart.
+func ExampleHistory() {
+	h := sheets.NewHistory(costs())
+	for _, words := range [][]string{
+		{"sort", "Costs", "Price"},
+		{"set", "Costs!E2:E4", "=B2*2"}, // filled down, as in Excel
+		{"set", "Costs!B2", "3"},        // the mug's
+	} {
+		change, err := h.Now().Run(sheets.Cmd(words...))
+		if err != nil {
+			panic(err)
+		}
+		if h, err = h.Then(change); err != nil {
+			panic(err)
+		}
+	}
+	without, err := h.Without(0) // the sort
+	if err != nil {
+		fmt.Println(err) // it cannot come out, and why
+		return
+	}
+	for row := 2; row <= 4; row++ {
+		at := func(col int) sheets.Place { return sheets.Place{Sheet: "Costs", Row: row, Col: col} }
+		book := without.Now()
+		fmt.Println(book.Cell(at(1)), book.Cell(at(2)), book.Cell(at(5)).Formula, book.Cell(at(5)))
+	}
+	// What to keep: the workbook it began with, and the history as JSON.
+	kept, err := json.Marshal(without)
+	if err != nil {
+		panic(err)
+	}
+	again, err := sheets.OpenHistory(costs(), kept)
+	if err != nil {
+		panic(err)
+	}
+	back, err := again.With(0)
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(back.Now().Cell(sheets.Place{Sheet: "Costs", Row: 2, Col: 1}))
+	// Output:
+	// Cap 4 =B2*2 8
+	// Bag 9 =B3*2 18
+	// Mug 3 =B4*2 6
+	// Mug
 }
