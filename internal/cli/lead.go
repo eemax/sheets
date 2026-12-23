@@ -794,7 +794,8 @@ func (l leader) pasted(from, to, sheet string, formulas bool) ([]lot, error) {
 }
 
 // copied tells what is wrong when a copy of p in q, one of the cells of that are
-// pasted together, would not read there what it read.
+// pasted together, breaks there though it did not: what it read is gone, or the
+// two stand otherwise from each other. Else the same copy is what was asked for.
 func (l leader) copied(p, q xlsx.CellAt, of grid.Range) error {
 	sh := l.was.Sheet(p.Sheet)
 	if sh == nil {
@@ -809,14 +810,14 @@ func (l leader) copied(p, q xlsx.CellAt, of grid.Range) error {
 	if !ok || !there { // gone; or not there to copy, which the copy says
 		return nil
 	}
-	f := strings.TrimPrefix(x.Formula, "=")
-	want, err := l.Formula(formula.Shift(f, q.Row-p.Row, q.Col-p.Col), q, of)
-	if err != nil {
+	broken := func(f string) int { return strings.Count(f, "#REF!") }
+	f := formula.Shift(strings.TrimPrefix(x.Formula, "="), q.Row-p.Row, q.Col-p.Col)
+	if _, err := l.Formula(f, q, of); err != nil && strings.Contains(err.Error(), "not there") {
 		return fmt.Errorf("the copy of %s in %s %w", grid.CellName(p.Row, p.Col), grid.CellName(q.Row, q.Col), err)
 	}
 	if now := l.now.Sheet(from.Sheet); now != nil {
-		if y := now.At(from.Row, from.Col); y != nil && y.Formula != "" && formula.Shift(strings.TrimPrefix(y.Formula, "="), to.Row-from.Row, to.Col-from.Col) != want {
-			return fmt.Errorf("the copy of %s in %s would read other cells than it did", grid.CellName(p.Row, p.Col), grid.CellName(q.Row, q.Col))
+		if y := now.At(from.Row, from.Col); y != nil && broken(formula.Shift(strings.TrimPrefix(y.Formula, "="), to.Row-from.Row, to.Col-from.Col)) > broken(f) {
+			return fmt.Errorf("the copy of %s in %s reads what is not there", grid.CellName(p.Row, p.Col), grid.CellName(q.Row, q.Col))
 		}
 	}
 	return nil
@@ -1280,17 +1281,22 @@ func covers(to string, lots []lot) bool {
 // formula leads what the cell p, one of those of, has of a formula written for
 // the first of them; {r} is the row of each.
 func (l leader) formula(f string, of grid.Range, p xlsx.CellAt) (string, error) {
+	if !formula.HasRowPlaceholder(f) && p.Row > 0 && of.R1 > 0 {
+		f = formula.Shift(f, p.Row-of.R1, p.Col-of.C1)
+	}
+	return l.own(f, of, p)
+}
+
+// own is formula for one that is written for the cell itself.
+func (l leader) own(f string, of grid.Range, p xlsx.CellAt) (string, error) {
 	own, given := f, f
-	switch {
-	case formula.HasRowPlaceholder(f):
+	if formula.HasRowPlaceholder(f) {
 		if p.Row == 0 {
 			return "", fmt.Errorf("=%s: its row {r} cannot be told", f)
 		}
 		// A row written fixed is the cell's own all the same.
 		f = strings.ReplaceAll(f, "${r", "{r")
 		own = formula.FillRow(f, p.Row)
-	case p.Row > 0 && of.R1 > 0:
-		own = formula.Shift(f, p.Row-of.R1, p.Col-of.C1)
 	}
 	to, err := l.Formula(own, p, of)
 	if err != nil {
@@ -1427,13 +1433,18 @@ func (l leader) rows(step HeldStep, ref string, below bool) ([]byte, [][]string,
 	if below && l.isSheet(sheet) {
 		home.Row, home.Col = l.was.Sheet(sheet).Used().R2+1, 1
 	}
-	lead := func(f string, i, j int) (string, error) {
+	lead := func(f string, i, j int, of grid.Range) (string, error) {
 		if !strings.HasPrefix(f, "=") {
 			return f, nil
 		}
 		at := xlsx.CellAt{Sheet: sheet, Row: home.Row + i, Col: home.Col + j}
-		from := grid.Range{R1: at.Row, C1: at.Col, R2: at.Row, C2: at.Col}
-		to, err := l.formula(f[1:], from, at)
+		if _, ok := l.Place(at); !ok && !below && l.isSheet(sheet) {
+			return f, nil // gone: it is not written
+		}
+		if of.R1 == 0 {
+			of = grid.Range{R1: at.Row, C1: at.Col, R2: at.Row, C2: at.Col}
+		}
+		to, err := l.own(f[1:], of, at)
 		if err != nil || !below {
 			return "=" + to, err
 		}
@@ -1446,8 +1457,24 @@ func (l leader) rows(step HeldStep, ref string, below bool) ([]byte, [][]string,
 	}
 	trimmed := bytes.TrimSpace(step.Input)
 	if len(trimmed) > 0 && (trimmed[0] == '[' || trimmed[0] == '{') {
-		in, err := l.jsonRows(step.Input, lead)
+		in, err := l.jsonRows(step.Input, func(f string, i, j int) (string, error) { return lead(f, i, j, grid.Range{}) })
 		return in, nil, err
+	}
+	all := func(rows [][]string) error {
+		fills := writtenDown(rows, home)
+		for i := range rows {
+			for j := range rows[i] {
+				var of grid.Range
+				if from, ok := fills[[2]int{i, j}]; ok {
+					of = from
+				}
+				var err error
+				if rows[i][j], err = lead(rows[i][j], i, j, of); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
 	}
 	if first, _, _ := bytes.Cut(trimmed, []byte("\n")); !bytes.Contains(first, []byte("\t")) && bytes.Contains(first, []byte(",")) {
 		cr := csv.NewReader(bytes.NewReader(step.Input))
@@ -1456,36 +1483,64 @@ func (l leader) rows(step HeldStep, ref string, below bool) ([]byte, [][]string,
 		if err != nil {
 			return nil, nil, err
 		}
+		if err := all(recs); err != nil {
+			return nil, nil, err
+		}
 		var out bytes.Buffer
 		w := csv.NewWriter(&out)
-		for i, rec := range recs {
-			for j := range rec {
-				if rec[j], err = lead(rec[j], i, j); err != nil {
-					return nil, nil, err
-				}
-			}
-			if err := w.Write(rec); err != nil {
-				return nil, nil, err
-			}
+		if err := w.WriteAll(recs); err != nil {
+			return nil, nil, err
 		}
-		w.Flush()
-		return out.Bytes(), recs, w.Error()
+		return out.Bytes(), recs, nil
 	}
-	var rows [][]string
 	text := strings.Split(strings.ReplaceAll(string(step.Input), "\r\n", "\n"), "\n")
+	rows := make([][]string, len(text))
 	for i, line := range text {
-		cells := strings.Split(line, "\t")
-		for j := range cells {
-			if cells[j], err = lead(cells[j], i, j); err != nil {
-				return nil, nil, err
-			}
-		}
+		rows[i] = strings.Split(line, "\t")
+	}
+	if err := all(rows); err != nil {
+		return nil, nil, err
+	}
+	for i, cells := range rows {
 		text[i] = strings.Join(cells, "\t")
-		if i < len(text)-1 || line != "" {
-			rows = append(rows, cells)
-		}
+	}
+	if last := len(rows) - 1; text[last] == "" {
+		rows = rows[:last]
 	}
 	return []byte(strings.Join(text, "\n")), rows, nil
+}
+
+// writtenDown finds the formulas in rows given to write that are one, filled
+// down: by {r}, or each written out. They are led as a range's are, which the
+// cells below each other that have it are.
+func writtenDown(rows [][]string, home xlsx.CellAt) map[[2]int]grid.Range {
+	out := map[[2]int]grid.Range{}
+	wide := 0
+	for _, r := range rows {
+		wide = max(wide, len(r))
+	}
+	own := func(i, j int) string {
+		if i >= len(rows) || j >= len(rows[i]) || !strings.HasPrefix(rows[i][j], "=") {
+			return ""
+		}
+		return formula.FillRow(rows[i][j][1:], home.Row+i)
+	}
+	for j := range wide {
+		for i := 0; i < len(rows); i++ {
+			f, last := own(i, j), i
+			if f == "" {
+				continue
+			}
+			for next := own(last+1, j); next != "" && next == formula.Shift(f, 1, 0); next = own(last+1, j) {
+				f, last = next, last+1
+			}
+			for k := i; k <= last && last > i; k++ {
+				out[[2]int{k, j}] = grid.Range{R1: home.Row + i, C1: home.Col + j, R2: home.Row + last, C2: home.Col + j}
+			}
+			i = last
+		}
+	}
+	return out
 }
 
 func (l leader) jsonRows(data []byte, lead func(string, int, int) (string, error)) ([]byte, error) {

@@ -58,7 +58,8 @@ func LeadEnds(f string, to func(sheet string, from, till End) (string, Spot, Spo
 		if ps[i].qualified {
 			sheet = ps[i].sheet
 		}
-		on, a, b, ok := to(sheet, end(ps[first]), end(ps[last]))
+		from, till := end(ps[first]), end(ps[last])
+		on, a, b, ok := to(sheet, from, till)
 		if !ok {
 			ps[first].isRef, ps[first].text = false, "#REF!"
 			for j := first + 1; j <= last; j++ {
@@ -77,6 +78,15 @@ func LeadEnds(f string, to func(sheet string, from, till End) (string, Spot, Spo
 			}
 			if p.kind != rowRef {
 				p.col = x.Col
+			}
+		}
+		if last > first { // Excel writes the upper left end first
+			p, q := &ps[first], &ps[last]
+			if p.kind != colRef && p.row > q.row && from.Row <= till.Row {
+				p.row, q.row, p.rowAbs, q.rowAbs = q.row, p.row, q.rowAbs, p.rowAbs
+			}
+			if p.kind != rowRef && p.col > q.col && from.Col <= till.Col {
+				p.col, q.col, p.colAbs, q.colAbs = q.col, p.col, q.colAbs, p.colAbs
 			}
 		}
 		if on != sheet {

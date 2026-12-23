@@ -286,6 +286,26 @@ func lambdaParams(ts []token) map[string]bool {
 	return names
 }
 
+// inLambda tells whether a token stands within a LET or a LAMBDA: what they
+// declare is a name of the workbook again after them, =LET(Tax,2,Tax*3)+Tax.
+func inLambda(ts []token, i int) bool {
+	depth := 0
+	for k := i - 1; k > 0; k-- {
+		switch ts[k].text {
+		case ")", "}":
+			depth++
+		case "(", "{":
+			if depth--; depth < 0 {
+				if fn := strings.ToUpper(bare(ts[k-1].text)); ts[k-1].call && (fn == "LET" || fn == "LAMBDA") {
+					return true
+				}
+				depth = 0
+			}
+		}
+	}
+	return false
+}
+
 // topLevelArgs splits the arguments of the call whose '(' is ts[open],
 // dropping surrounding whitespace tokens.
 func topLevelArgs(ts []token, open int) [][]token {

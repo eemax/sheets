@@ -64,6 +64,7 @@ func flat(steps []step) (out []step) {
 // went, and a place is what stands there.
 type hull struct {
 	of     []int // the block of each row, from 1; 0: none
+	lo, hi int   // the rows sorted, whether they stand elsewhere now or not
 	blocks []block
 }
 
@@ -96,19 +97,20 @@ func (f *filler) hull(k int, sheet string, col int) *hull {
 		return h
 	}
 	var h *hull
-	last, more, mixed := 0, 0, false
+	first, last, more, mixed := MaxRows, 0, 0, false
 	for _, x := range flat([]step{s}) {
 		switch {
 		case x.Sorted != nil:
-			last = max(last, x.Sorted.Area.Row2)
+			first, last = min(first, x.Sorted.Area.Row1), max(last, x.Sorted.Area.Row2)
 		case x.Lines != nil && !x.Lines.Cols:
 			more += max(x.Lines.N, -x.Lines.N)
 		case x.Moved != nil:
-			mixed = true
+			mixed = mixed || strings.EqualFold(x.Moved.From.Sheet, sheet) || strings.EqualFold(x.Moved.Sheet, sheet)
 		}
 	}
 	if last > 0 {
 		h = hullOf(s, sheet, col, min(last+more, MaxRows), mixed)
+		h.lo, h.hi = first, last+more
 	}
 	f.hulls[key] = h
 	return h
@@ -354,7 +356,9 @@ func (c *copied) ref(sheet string, from, till formula.End) (Place, Place, error)
 		if err != nil {
 			return q, q, err
 		}
-		if !strings.EqualFold(p.Sheet, q.Sheet) || (p.Row-q.Row)*(a.Row-b.Row) < 0 || (p.Col-q.Col)*(a.Col-b.Col) < 0 {
+		// A sum from a fixed row to the cell's own may turn over in a sort.
+		turned := (p.Row-q.Row)*(a.Row-b.Row) < 0 && (!c.down || a.rowFixed == b.rowFixed)
+		if !strings.EqualFold(p.Sheet, q.Sheet) || turned || (p.Col-q.Col)*(a.Col-b.Col) < 0 {
 			return p, q, errMixed
 		}
 		a.Place, b.Place = p, q
@@ -369,15 +373,12 @@ func (c *copied) ref(sheet string, from, till formula.End) (Place, Place, error)
 // and not the others.
 func (f *filler) parted(k int, a, b Place) bool {
 	s := f.way.steps[k]
+	if a.Row == 0 || a.Col == 0 {
+		return false // whole columns or rows are the same ones, whatever is cut from them
+	}
 	r := Area{a.Sheet, min(a.Row, b.Row), min(a.Col, b.Col), max(a.Row, b.Row), max(a.Col, b.Col)}
-	if r.Row1 == 0 {
-		r.Row1, r.Row2 = 1, MaxRows
-	}
-	if r.Col1 == 0 {
-		r.Col1, r.Col2 = 1, MaxCols
-	}
 	for _, x := range flat([]step{s}) {
-		if x.Moved == nil {
+		if x.Moved == nil || !strings.EqualFold(x.Moved.From.Sheet, a.Sheet) && !strings.EqualFold(x.Moved.Sheet, a.Sheet) {
 			continue
 		}
 		if s.Moved != nil {
@@ -385,8 +386,34 @@ func (f *filler) parted(k int, a, b Place) bool {
 			_, over := shared(r, s.Moved.to())
 			return (some || over) && in != r
 		}
-		as := s.areas(r) // made at both ends of a way: the cells tell
-		return len(joined(as)) != 1
+		return s.Both.parted(r) // made at both ends of a way: the cells tell
+	}
+	return false
+}
+
+// parted tells whether the cells of an area are in other columns than those
+// above them now, or some are gone though their lines are not.
+func (b *bothStep) parted(a Area) bool {
+	if (a.Row2-a.Row1+1)*(a.Col2-a.Col1+1) > 50_000 {
+		return true
+	}
+	for col := a.Col1; col <= a.Col2; col++ {
+		var at Place
+		for row := a.Row1; row <= a.Row2; row++ {
+			p, ok := b.place(Place{a.Sheet, row, col}, false)
+			if !ok {
+				_, r := b.place(Place{Sheet: a.Sheet, Row: row}, false)
+				_, c := b.place(Place{Sheet: a.Sheet, Col: col}, false)
+				if r && c {
+					return true
+				}
+				continue
+			}
+			if at.Col > 0 && (p.Col != at.Col || p.Sheet != at.Sheet) {
+				return true
+			}
+			at = p
+		}
 	}
 	return false
 }
@@ -414,7 +441,7 @@ func (c *copied) step(k int, x, other end, one bool) (Place, error) {
 	// A block that a range takes in whole is the same one, sorted.
 	kept := func() (Place, bool) {
 		if one {
-			if c.hull(k, x.Sheet, x.Col).at(x.Row) == nil {
+			if h := c.hull(k, x.Sheet, x.Col); h == nil || len(h.blocks) == 0 || x.Row < h.lo || x.Row > h.hi {
 				p, err := c.place(k, x.Place)
 				return p, err == nil
 			}
@@ -437,8 +464,8 @@ func (c *copied) step(k int, x, other end, one bool) (Place, error) {
 			}
 			p.Row = now.Row
 			return p, nil
-		case ownRow || x.own && !x.rowFixed:
-			if p, ok := kept(); ok && (x.rowFixed == other.rowFixed || one) {
+		case x.own && !x.rowFixed:
+			if p, ok := kept(); ok && (!other.rowFixed || one || c.sorted(k, x, lo, hi)) {
 				return p, nil
 			}
 			return x.Place, errSorted
@@ -490,12 +517,24 @@ func (c *copied) step(k int, x, other end, one bool) (Place, error) {
 	return p, nil
 }
 
+// sorted tells whether a range has all rows that were sorted.
+func (c *copied) sorted(k int, x end, lo, hi int) bool {
+	h := c.hull(k, x.Sheet, x.Col)
+	return h != nil && lo <= h.lo && hi >= h.hi
+}
+
 // still leads an end where the cell itself was not sorted: to what stood there,
 // or in rows that were sorted to the place.
 func (c *copied) still(k int, x, other end, one bool) (Place, error) {
 	s, home := c.way.steps[k], c.at[k]
 	relRow, relCol := x.own && !x.rowFixed && x.Row > 0, x.own && !x.colFixed && x.Col > 0
 	p, err := c.place(k, x.Place)
+	if h := c.hull(k, x.Sheet, x.Col); !one && h != nil {
+		p, err = c.nearest(k, x, other) // the rows sorted within it are the same ones
+		if err == errGone {
+			_, err = c.place(k, x.Place)
+		}
+	}
 	if err == nil {
 		if c.down && relRow && c.lost(k, x, home) || c.across && relCol && c.lostAcross(k, x, home) {
 			return p, errAmong
@@ -508,15 +547,14 @@ func (c *copied) still(k int, x, other end, one bool) (Place, error) {
 		colThere := !c.columnGone(k, x)
 		next := x.Place
 		switch {
-		case c.down && relRow && (x.dr == 1 || x.dr == -1) && !rowThere && c.of.R1 <= x.was.Row && x.was.Row <= c.of.R2 && x.Row != home.Row:
-			filled := c.filled(k)
-			for next.Row > 0 && next.Row <= MaxRows && filled[next.Row] {
+		case c.down && relRow && (x.dr == 1 || x.dr == -1) && !rowThere && x.Row != home.Row && c.filled(k)[x.Row]:
+			for next.Row+x.dr > 0 && next.Row+x.dr <= MaxRows {
 				next.Row += x.dr
 				if p, ok := s.to(next); ok {
 					return p, nil
 				}
 			}
-		case c.across && relCol && (x.dc == 1 || x.dc == -1) && !colThere && c.of.C1 <= x.was.Col && x.was.Col <= c.of.C2 && x.Col != home.Col:
+		case c.across && relCol && (x.dc == 1 || x.dc == -1) && !colThere && x.Col != home.Col && c.filledAcross(k, x.Col):
 			for range c.of.Cols() {
 				next.Col += x.dc
 				if next.Col < 1 || next.Col > MaxCols {
@@ -614,12 +652,21 @@ func (c *copied) lost(k int, x end, home Place) bool {
 	return i < len(gone) && gone[i] < max(x.Row, home.Row)
 }
 
+// filledAcross tells whether a column, before the k-th step, is one of those of
+// the cells given the formula.
+func (c *copied) filledAcross(k, col int) bool {
+	upto := Way{steps: c.way.steps[:k]}
+	home := c.at[0]
+	p, ok := upto.From(Place{Sheet: c.at[k].Sheet, Col: col})
+	return ok && strings.EqualFold(p.Sheet, home.Sheet) && c.of.C1 <= p.Col && p.Col <= c.of.C2
+}
+
 func (c *copied) lostAcross(k int, x end, home Place) bool {
 	if x.dc >= -1 && x.dc <= 1 {
 		return false
 	}
 	for col := min(x.Col, home.Col) + 1; col < max(x.Col, home.Col); col++ {
-		if col >= c.of.C1 && col <= c.of.C2 {
+		if c.filledAcross(k, col) {
 			if _, ok := c.way.steps[k].to(Place{Sheet: home.Sheet, Col: col}); !ok {
 				return true
 			}
@@ -638,6 +685,9 @@ func (c *filler) nearest(k int, x, other end) (Place, error) {
 		b := c.hull(k, p.Sheet, p.Col).at(p.Row)
 		if b == nil {
 			to, err := c.place(k, p)
+			if err == nil && c.beside(k, x, other, to) {
+				return to, errAmong
+			}
 			if err == nil || err != errGone {
 				return to, err
 			}
@@ -673,6 +723,24 @@ func (c *filler) nearest(k int, x, other end) (Place, error) {
 			p.Col += dc
 		}
 	}
+}
+
+// beside tells whether a row that was put in stands right above or below a
+// range, where rows were sorted too: it may have been put in within it.
+func (c *filler) beside(k int, x, other end, to Place) bool {
+	s := c.way.steps[k]
+	h := c.hull(k, x.Sheet, x.Col)
+	if h == nil || s.Both == nil || x.Row == other.Row || x.Row < h.lo || x.Row > h.hi {
+		return false
+	}
+	if to.Row--; x.Row > other.Row {
+		to.Row += 2
+	}
+	if to.Row < 1 || to.Row > MaxRows {
+		return false
+	}
+	_, was := s.back().to(to)
+	return !was
 }
 
 // nearestColumn is for an end in a row that is known, whose column is gone.

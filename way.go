@@ -201,12 +201,194 @@ func (w Way) Along(was, now Way) Way {
 	if !was.Moves() && !now.Moves() || !w.Moves() && reflect.DeepEqual(was.steps, now.steps) {
 		return w
 	}
+	if out, ok := w.past(was.steps, now.steps); ok {
+		return out
+	}
 	b := &bothStep{Way: w}
 	if len(w.steps) == 1 && w.steps[0].Both != nil {
 		*b = *w.steps[0].Both
 	}
 	b.Was, b.Now = append(slices.Clone(b.Was), was.steps), append(slices.Clone(b.Now), now.steps)
 	return Way{steps: []step{{Both: b}}}
+}
+
+// past is the way on without looking back, where the change made at both its ends
+// was about other lines or sheets than those the way moves: the way then moves
+// what it did, by the numbers and names they have now. false where the two meet.
+func (w Way) past(was, now []step) (Way, bool) {
+	if len(was) != len(now) {
+		return w, false
+	}
+	out := slices.Clone(w.steps)
+	for k, by := range was {
+		for i := range out {
+			var ok bool
+			if out[i], by, ok = out[i].past(by); !ok {
+				return w, false
+			}
+		}
+		if !reflect.DeepEqual(by, now[k]) {
+			return w, false
+		}
+	}
+	return Way{steps: out}, true
+}
+
+// past gives a step as it is once by was made before it, and by as it is once the
+// step was.
+func (s step) past(by step) (step, step, bool) {
+	if s.Both != nil || by.Both != nil {
+		return s, by, false
+	}
+	if s.Sheet != nil || by.Sheet != nil {
+		a, b := s.Sheet, by.Sheet
+		switch {
+		case a != nil && b != nil:
+			for _, x := range []string{a.Was, a.Now} {
+				for _, y := range []string{b.Was, b.Now} {
+					if x != "" && strings.EqualFold(x, y) {
+						return s, by, false
+					}
+				}
+			}
+			return s, by, true
+		case a != nil:
+			to, ok := by.named(a)
+			return s, to, ok
+		}
+		to, ok := s.named(b)
+		return to, by, ok
+	}
+	if !slices.ContainsFunc(s.sheets(), func(a string) bool {
+		return slices.ContainsFunc(by.sheets(), func(b string) bool { return strings.EqualFold(a, b) })
+	}) {
+		return s, by, true
+	}
+	switch a, b := s.Lines, by.Lines; {
+	case a != nil && b != nil && a.To == 0 && b.To == 0:
+		if a.Cols != b.Cols {
+			return s, by, true
+		}
+		x, y := *a, *b
+		n, m := max(0, -a.N), max(0, -b.N) // lines taken out by each
+		switch {
+		case b.At > a.At && b.At >= a.At+n:
+			y.At += a.N
+		case b.At < a.At && b.At+m <= a.At:
+			x.At += b.N
+		default:
+			return s, by, false
+		}
+		return step{Lines: &x}, step{Lines: &y}, true
+	case b != nil && b.To == 0:
+		to, ok := s.pushed(b)
+		return to, by, ok
+	case a != nil && a.To == 0:
+		to, ok := by.pushed(a)
+		return s, to, ok
+	}
+	return s, by, false
+}
+
+// sheets are those a step is about.
+func (s step) sheets() []string {
+	switch {
+	case s.Lines != nil:
+		return []string{s.Lines.Sheet}
+	case s.Moved != nil:
+		return []string{s.Moved.From.Sheet, s.Moved.Sheet}
+	case s.Sorted != nil:
+		return []string{s.Sorted.Area.Sheet}
+	}
+	return nil
+}
+
+// named is a step on a sheet that got another name; false when it was made or
+// deleted.
+func (s step) named(by *sheetStep) (step, bool) {
+	is := func(name string) func(string) bool {
+		return func(x string) bool { return name != "" && strings.EqualFold(x, name) }
+	}
+	on := s.sheets()
+	if slices.ContainsFunc(on, is(by.Now)) {
+		return s, false
+	}
+	if !slices.ContainsFunc(on, is(by.Was)) {
+		return s, true
+	}
+	if by.Now == "" {
+		return s, false
+	}
+	put := func(n *string) {
+		if strings.EqualFold(*n, by.Was) {
+			*n = by.Now
+		}
+	}
+	switch {
+	case s.Lines != nil:
+		l := *s.Lines
+		put(&l.Sheet)
+		return step{Lines: &l}, true
+	case s.Moved != nil:
+		m := *s.Moved
+		put(&m.From.Sheet)
+		put(&m.Sheet)
+		return step{Moved: &m}, true
+	}
+	x := *s.Sorted
+	put(&x.Area.Sheet)
+	return step{Sorted: &x}, true
+}
+
+// pushed is a sort or a move once whole lines were put in or taken out beside
+// its cells, or columns among those sorted.
+func (s step) pushed(l *lineStep) (step, bool) {
+	taken := max(0, -l.N)
+	beyond := func(from, to int) (int, bool) { // how far the cells from there to there are pushed
+		switch {
+		case l.At > to:
+			return 0, true
+		case l.At+taken <= from && (l.N < 0 || l.At <= from):
+			return l.N, true
+		}
+		return 0, false
+	}
+	push := func(a *Area) (int, bool) {
+		if l.Cols {
+			n, ok := beyond(a.Col1, a.Col2)
+			a.Col1, a.Col2 = a.Col1+n, a.Col2+n
+			return n, ok
+		}
+		n, ok := beyond(a.Row1, a.Row2)
+		a.Row1, a.Row2 = a.Row1+n, a.Row2+n
+		return n, ok
+	}
+	switch {
+	case s.Sorted != nil:
+		x := *s.Sorted
+		a := &x.Area
+		if l.Cols && l.N > 0 {
+			// A column put in goes with the one to its left, and the first with the next.
+			if l.At > a.Col1 && l.At <= a.Col2+1 || l.At == 1 && a.Col1 == 1 {
+				a.Col2 += l.N
+				return step{Sorted: &x}, a.Col2 <= MaxCols
+			}
+		}
+		_, ok := push(a)
+		return step{Sorted: &x}, ok && a.Col2 <= MaxCols && a.Row2 <= MaxRows
+	case s.Moved != nil && strings.EqualFold(s.Moved.From.Sheet, s.Moved.Sheet):
+		m := *s.Moved
+		to := m.to()
+		n, ok := push(&m.From)
+		k, ok2 := push(&to)
+		if l.Cols {
+			m.Right += k - n
+		} else {
+			m.Down += k - n
+		}
+		return step{Moved: &m}, ok && ok2 && m.From.Row2 <= MaxRows && to.Row2 <= MaxRows && m.From.Col2 <= MaxCols && to.Col2 <= MaxCols
+	}
+	return s, false
 }
 
 // Areas is where the cells of an area stand in the workbook after, as the

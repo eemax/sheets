@@ -47,6 +47,8 @@ type app struct {
 	changed *changeReport
 	// hints wait for the change report, which comes before them.
 	hints []string
+	// offers are commands that the answer suggests, which run as they stand.
+	offers []toFinish
 	// filled are the columns each write said it filled in new rows.
 	filled []string
 }

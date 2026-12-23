@@ -75,7 +75,12 @@ func (a *app) paintedOver(file string, data []byte, wb *grid.Workbook, styled []
 			out = append(out, fmt.Sprintf("conditional formats paint over %d more of the looks given (sheets cond %s %s --list shows them)", len(covered)-i, shellQuote(file), shellQuote(c.Sheet)))
 			break
 		}
-		out = append(out, coveredText(file, c))
+		text, cmds := coveredText(file, c)
+		if len(cmds) > 0 {
+			what, _, _ := strings.Cut(text, " To take ")
+			a.offers = append(a.offers, toFinish{what, strings.Join(cmds, " && ")})
+		}
+		out = append(out, text)
 	}
 	return out
 }
@@ -100,7 +105,7 @@ func sheetPart(sheet string) string {
 	return sheet
 }
 
-func coveredText(file string, c xlsx.Covered) string {
+func coveredText(file string, c xlsx.Covered) (string, []string) {
 	ref := grid.QuoteSheet(c.Sheet) + "!" + asGiven(c.Areas[0])
 	if len(c.Areas) > 1 {
 		ref += fmt.Sprintf(" and %s more", plural(len(c.Areas)-1, "range"))
@@ -167,7 +172,7 @@ func coveredText(file string, c xlsx.Covered) string {
 		text += f + " may paint over " + cells + ", which could not be worked out: " + m.What + ". "
 	}
 	if c.Pivot {
-		return text + "It is a PivotTable's own: change it in Excel"
+		return text + "It is a PivotTable's own: change it in Excel", nil
 	}
 	out := "it"
 	if len(on) > 1 || len(c.Maybe) > 0 && len(on)+len(c.Maybe[0].On) > 1 {
@@ -183,11 +188,11 @@ func coveredText(file string, c xlsx.Covered) string {
 		what = "the cell"
 	}
 	if len(c.Areas) > paintedListed {
-		return text + "To take cells out of " + out + ": sheets cond " + shellQuote(file) + " <range> --clear"
+		return text + "To take cells out of " + out + ": sheets cond " + shellQuote(file) + " <range> --clear", nil
 	}
 	var cmds []string
 	for _, r := range c.Areas {
 		cmds = append(cmds, fmt.Sprintf("sheets cond %s %s --clear", shellQuote(file), shellQuote(sheetPart(c.Sheet)+"!"+asGiven(r))))
 	}
-	return text + "To take " + what + " out of " + out + ": " + strings.Join(cmds, " && ")
+	return text + "To take " + what + " out of " + out + ": " + strings.Join(cmds, " && "), cmds
 }

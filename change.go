@@ -42,6 +42,27 @@ type Said struct {
 	// Files are those the command wrote beside the workbook, by the name it was
 	// given for them: a drawing (render -o), another format (convert), a receipt.
 	Files map[string][]byte
+	// Fixes are what Text suggests to do, where it does.
+	Fixes []Fix
+}
+
+// A Fix is something a command left as it is, and the commands that see to it:
+// a look that a conditional format paints over, a new row without the looks of
+// those beside it. They run on the workbook the change left.
+type Fix struct {
+	What     string
+	Commands []Command
+}
+
+func fixes(some []cli.Offer) (out []Fix) {
+	for _, o := range some {
+		f := Fix{What: o.What}
+		for _, s := range o.Steps {
+			f.Commands = append(f.Commands, Command{Words: s.Args})
+		}
+		out = append(out, f)
+	}
+	return out
 }
 
 // Changed tells whether the workbook is another one now.
@@ -52,6 +73,9 @@ func (c *Change) Changed() bool { return c.After != c.Before }
 // with the command that does it. It compares the two files, so it takes longer
 // than the change itself did; "" when nothing changed.
 func (c *Change) Report() string { return c.run.Report() }
+
+// ToFinish is what the Report says is left to finish, with the commands for it.
+func (c *Change) ToFinish() []Fix { return fixes(c.run.Left()) }
 
 // A CellChange is a cell that is not as it was.
 type CellChange struct {

@@ -122,7 +122,7 @@ func DepsOf(f string) Deps {
 					continue
 				}
 				u := strings.ToUpper(bare(w))
-				if u == "TRUE" || u == "FALSE" || params[u] {
+				if u == "TRUE" || u == "FALSE" || params[u] && inLambda(ts, i) {
 					continue
 				}
 				d.addName(w, seen)

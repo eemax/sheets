@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 
 	"github.com/eemax/sheets/internal/book"
+	"github.com/eemax/sheets/internal/words"
 	"github.com/eemax/sheets/internal/xlsx"
 )
 
@@ -34,6 +36,8 @@ type HeldRun struct {
 	Failed []bool
 	// Made are the files each wrote, by the name it was told.
 	Made []map[string][]byte
+	// Offers are what each suggests to do, with the commands for it.
+	Offers [][]Offer
 	// After is the workbook they left: the one given when none changed it.
 	After *xlsx.State
 	// Note says what was wrong with the file before, if anything.
@@ -54,6 +58,7 @@ type HeldRun struct {
 	filled    []string
 	once      sync.Once
 	report    string
+	left      []Offer
 	rowsOnce  sync.Once
 	rows      map[cellPos]bool
 }
@@ -120,7 +125,7 @@ func runHeld(name string, st *xlsx.State, steps []HeldStep, led func(r *HeldRun,
 		for _, step := range as {
 			r.Steps, r.Starts = append(r.Steps, step), append(r.Starts, b.State())
 			files := &folder{dir: r.dir, name: r.name, given: step.Files, made: map[string][]byte{}}
-			out, filled, err := runHeldStep(r, step, files)
+			out, offers, filled, err := runHeldStep(r, step, files)
 			r.filled = append(r.filled, filled...)
 			failed := err == errSilent
 			if err != nil && !failed {
@@ -128,6 +133,7 @@ func runHeld(name string, st *xlsx.State, steps []HeldStep, led func(r *HeldRun,
 			}
 			r.Said, r.Failed = append(r.Said, r.clean(out)), append(r.Failed, failed)
 			r.Made, r.Upto = append(r.Made, files.made), append(r.Upto, len(r.session.went))
+			r.Offers = append(r.Offers, r.offered(offers))
 		}
 		upto = append(upto, len(r.session.went))
 	}
@@ -167,41 +173,41 @@ func (r *HeldRun) guard() error {
 	return nil
 }
 
-func runHeldStep(r *HeldRun, step HeldStep, files *folder) ([]byte, []string, error) {
+func runHeldStep(r *HeldRun, step HeldStep, files *folder) ([]byte, []toFinish, []string, error) {
 	var out bytes.Buffer
 	data := &heard{r: bytes.NewReader(step.Input)}
 	a := &app{stdin: data, stdout: &out, stderr: &out, batch: true, held: true, session: r.session, files: files}
 	root := a.root()
 	a.json = step.JSON // root() bound the flag, at its default
 	if len(step.Args) == 0 {
-		return nil, nil, errors.New("no command")
+		return nil, nil, nil, errors.New("no command")
 	}
 	cmd, rest, err := root.Find(step.Args)
 	if err != nil || cmd == root {
-		return nil, nil, fmt.Errorf("unknown command %q", step.Args[0])
+		return nil, nil, nil, fmt.Errorf("unknown command %q", step.Args[0])
 	}
 	top := cmd
 	for top.Parent() != root {
 		top = top.Parent()
 	}
 	if why, ok := notHeld[top.Name()]; ok {
-		return nil, nil, fmt.Errorf("%s: %s", top.Name(), why)
+		return nil, nil, nil, fmt.Errorf("%s: %s", top.Name(), why)
 	}
 	if cmd.HasSubCommands() {
-		return nil, nil, fmt.Errorf("%s needs one of: %s", cmd.Name(), subNames(cmd))
+		return nil, nil, nil, fmt.Errorf("%s needs one of: %s", cmd.Name(), subNames(cmd))
 	}
 	args := strings.Fields(cmd.CommandPath())[1:] // flags may stand before it
 	if top.Name() != "agent-docs" && top.Name() != "help" {
 		args = append(args, r.path)
 		if len(rest) > 0 && top.Name() != "do" && top.Name() != "convert" && top.Name() != "diff" && isWorkbookPath(rest[0]) {
 			if !sameFile(rest[0], r.name) {
-				return nil, nil, fmt.Errorf("the workbook held is %s; this command names %s", r.name, rest[0])
+				return nil, nil, nil, fmt.Errorf("the workbook held is %s; this command names %s", r.name, rest[0])
 			}
 			rest = rest[1:] // the file, written out of habit
 		}
 	}
 	if _, ok := files.given[r.name]; ok {
-		return nil, nil, fmt.Errorf("%s is the workbook held; give the other file another name", r.name)
+		return nil, nil, nil, fmt.Errorf("%s is the workbook held; give the other file another name", r.name)
 	}
 	defer files.hold()()
 	root.SetArgs(negatives(root, append(args, rest...)))
@@ -212,7 +218,7 @@ func runHeldStep(r *HeldRun, step HeldStep, files *folder) ([]byte, []string, er
 	if (err == nil || err == errSilent) && !data.read && step.Input != nil {
 		err = fmt.Errorf("%s did not read the input given with it", top.Name())
 	}
-	return out.Bytes(), a.filled, err
+	return out.Bytes(), a.offers, a.filled, err
 }
 
 // Report is the change report the command line prints after the commands, and
@@ -239,8 +245,55 @@ func (r *HeldRun) Report() string {
 		a.printChange(c)
 		a.printFinish(c)
 		r.report = string(r.clean(out.Bytes()))
+		if c != nil {
+			r.left = r.offered(c.ToFinish)
+		}
 	})
 	return r.report
+}
+
+// Left is what the report says is to finish.
+func (r *HeldRun) Left() []Offer {
+	r.Report()
+	return r.left
+}
+
+// An Offer is something left to do, and the commands that do it.
+type Offer struct {
+	What  string
+	Steps []HeldStep
+}
+
+// offered reads the commands suggested as they are printed: sheets cond FILE
+// S!A2 --clear && ....
+func (r *HeldRun) offered(some []toFinish) (out []Offer) {
+	for _, f := range some {
+		o := Offer{What: string(r.clean([]byte(f.What)))}
+		ws, err := words.Texts(f.Command)
+		if err != nil {
+			continue
+		}
+		for len(ws) > 0 {
+			end := slices.Index(ws, "&&")
+			if end < 0 {
+				end = len(ws)
+			}
+			var args []string
+			for _, w := range ws[:end] {
+				if w != r.path {
+					args = append(args, w)
+				}
+			}
+			if len(args) > 1 && args[0] == "sheets" {
+				o.Steps = append(o.Steps, HeldStep{Args: args[1:]})
+			}
+			ws = ws[min(end+1, len(ws)):]
+		}
+		if len(o.Steps) > 0 {
+			out = append(out, o)
+		}
+	}
+	return out
 }
 
 // clean takes the path the workbook was held under off what was printed.
