@@ -39,6 +39,7 @@ type quickEdit struct {
 	extent  map[string]grid.Range
 	styling []byte // the styles part, where the edit added to it
 	part    string // its name
+	depth   int    // how many such edits stand one on the other, this one the last
 }
 
 // OpenState opens a held workbook for editing, as OpenAuto does a file.
@@ -350,6 +351,12 @@ func (s *StreamEditor) next(pl *savePlan) (*State, error) {
 	}
 	q.wb = out
 	now.reads = f.reads.with(s.known.written())
+	q.depth = 1
+	s.st.mu.Lock()
+	if s.st.quick != nil {
+		q.depth += s.st.quick.depth
+	}
+	s.st.mu.Unlock()
 	next := &State{quick: q, grid: out}
 	if len(now.reads.own) <= quickMost { // else read anew when next asked
 		next.facts = &now

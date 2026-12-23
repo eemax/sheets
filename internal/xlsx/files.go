@@ -61,19 +61,15 @@ func StartBatch(path string) (*Batch, error) {
 // Hold routes every read and write of path to st (nil: a file that does not
 // exist yet) until End, without a file on disk. path is the program's own:
 // several workbooks are held at once, each by its path.
-func Hold(path string, st *State) *Batch {
-	b := &Batch{path: path, state: st, start: st, held: true}
-	batchMu.Lock()
-	defer batchMu.Unlock()
-	batches[path] = b
-	return b
-}
+func Hold(path string, st *State) *Batch { return Between(path, st, st) }
 
 // Between holds two versions of a workbook, for comparing them with what is
 // known of both.
 func Between(path string, before, after *State) *Batch {
-	b := Hold(path, after)
-	b.start = before
+	b := &Batch{path: path, state: after, start: before, held: true}
+	batchMu.Lock()
+	defer batchMu.Unlock()
+	batches[path] = b
 	return b
 }
 
@@ -102,7 +98,11 @@ func (b *Batch) State() *State { return b.state }
 // Changed reports whether a command of the batch saved the file.
 func (b *Batch) Changed() bool { return b.changed }
 
-func (b *Batch) put(st *State) { b.state, b.changed = st, true }
+func (b *Batch) put(st *State) {
+	batchMu.Lock() // stateOf looks through all of them
+	defer batchMu.Unlock()
+	b.state, b.changed = st, true
+}
 
 // Commit ends the batch and writes the file, once: one undo step.
 func (b *Batch) Commit() error {

@@ -60,6 +60,11 @@ func (s *StreamEditor) saveHeld(b *Batch) error {
 				pl.sb.changed, pl.sb.x.changed = false, false
 				st.keep(pl.sb)
 			}
+			if st.quick.depth >= quickDepth {
+				if _, err := st.Data(); err != nil {
+					return err
+				}
+			}
 			b.put(st)
 			return nil
 		}

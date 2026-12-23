@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/eemax/sheets/internal/grid"
@@ -257,4 +258,64 @@ func beside(s *grid.Sheet) string {
 		}
 	}
 	return out.String()
+}
+
+// Any number of goroutines work from one version, and from those it leads to:
+// each finds what it would have found alone.
+func TestTogether(t *testing.T) {
+	for _, name := range []string{"paint_openpyxl.xlsx", "orchard.xlsx", "calc.xlsx"} {
+		file := filepath.Join("internal/xlsx/testdata", name)
+		if _, err := os.Stat(file); err != nil {
+			continue
+		}
+		alone := func(w *Workbook, seed int64) string {
+			r := rand.New(rand.NewSource(seed))
+			var out strings.Builder
+			for range 8 {
+				var c *Change
+				var err error
+				if r.Intn(3) == 0 {
+					c, err = w.Run(anEdit(r, w))
+				} else if cell, v := something(r, w); v != "" {
+					c, err = w.Run(Cmd("set", cell, v))
+				}
+				if err != nil || c == nil {
+					fmt.Fprintln(&out, err)
+					continue
+				}
+				fmt.Fprintln(&out, c.Said, c.Cells(), c.Way.Steps())
+				if r.Intn(3) == 0 {
+					fmt.Fprintln(&out, c.Report())
+				}
+				if r.Intn(3) == 0 {
+					c.After.Bytes()
+				}
+				for _, sheet := range w.Sheets() {
+					if v, err := w.View(sheet); err == nil {
+						for p, s := range v.Seen(Area{sheet, 1, 1, 9, 9}) {
+							fmt.Fprint(&out, p, s.Fill, s.By)
+						}
+					}
+				}
+				fmt.Fprintln(&out, all(w))
+				w = c.After
+			}
+			return out.String()
+		}
+		const n = 8
+		want := make([]string, n)
+		for i := range want {
+			want[i] = alone(opened(t, file), int64(i))
+		}
+		w := opened(t, file)
+		var wg sync.WaitGroup
+		for i := range n {
+			wg.Go(func() {
+				if got := alone(w, int64(i)); got != want[i] {
+					t.Errorf("%s, %d: together it is\n%.900s\nalone\n%.900s", name, i, got, want[i])
+				}
+			})
+		}
+		wg.Wait()
+	}
 }

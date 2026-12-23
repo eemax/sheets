@@ -2,6 +2,7 @@ package sheets
 
 import (
 	"os"
+	"runtime"
 	"testing"
 	"time"
 )
@@ -83,4 +84,78 @@ func BenchmarkType(b *testing.B) {
 		}
 		c.Cells()
 	}
+}
+
+func BenchmarkEdit(b *testing.B) {
+	data, err := os.ReadFile(os.Getenv("BIG"))
+	if err != nil {
+		b.Skip(err)
+	}
+	w, err := Open("Range cost 2027.xlsx", data)
+	if err != nil {
+		b.Fatal(err)
+	}
+	w.Ready()
+	for _, c := range []Command{
+		Cmd("sort", "Products!A5:AC3216", "K:desc"),
+		Cmd("style", "Products!K13", "bold"),
+		Cmd("rows", "insert", "Products!20:21"),
+		Cmd("cols", "insert", "Products!D:D"),
+		Cmd("move", "Products!K13", "Products!AE13"),
+		Cmd("sheet", "add", "New"),
+	} {
+		b.Run(c.Words[0], func(b *testing.B) {
+			b.ReportAllocs()
+			for range b.N {
+				if _, err := w.Run(c); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
+func TestHistoryMemory(t *testing.T) {
+	data, err := os.ReadFile(os.Getenv("BIG"))
+	if err != nil {
+		t.Skip(err)
+	}
+	w, err := Open("Range cost 2027.xlsx", data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.Ready()
+	heap := func() float64 {
+		runtime.GC()
+		runtime.GC()
+		var m runtime.MemStats
+		runtime.ReadMemStats(&m)
+		return float64(m.HeapAlloc) / 1e6
+	}
+	t.Logf("open: %.0f MB", heap())
+	kept := []*Workbook{w}
+	do := func(what string, n int, cmd func(i int) Command, bytes bool) {
+		at := time.Now()
+		for i := range n {
+			c, err := w.Run(cmd(i))
+			if err != nil {
+				t.Fatal(err)
+			}
+			w = c.After
+			w.Cell(Place{"Products", 5, 5})
+			if bytes {
+				w.Bytes()
+			}
+			kept = append(kept, w)
+		}
+		t.Logf("%d %s: %.0f MB, %.0f ms each", n, what, heap(), float64(time.Since(at).Milliseconds())/float64(n))
+	}
+	typed := func(i int) Command { return Cmd("set", Place{"Products", 5 + i, 11}.String(), "2.5") }
+	do("typed", 300, typed, false)
+	do("typed and saved", 100, typed, true)
+	do("styled", 10, func(i int) Command { return Cmd("style", Place{"Products", 5 + i, 3}.String(), "bold") }, true)
+	at := time.Now()
+	kept[150].Bytes()
+	t.Logf("bytes of the 150th: %v", time.Since(at))
+	runtime.KeepAlive(kept)
 }

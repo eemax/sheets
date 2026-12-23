@@ -21,21 +21,23 @@ type State struct {
 	mu    sync.Mutex
 	data  []byte
 	err   error
-	quick *quickEdit // what writes data, while it is nil
+	quick *quickEdit // what writes data; nil when only data itself is known
 
-	gridOnce sync.Once
-	grid     *grid.Workbook
-	gridErr  error
-	lays     map[string]*layout // read with grid, where that was read
+	gridMu  sync.Mutex
+	grid    *grid.Workbook
+	gridErr error
+	lays    map[string]*layout // read with grid, where that was read
 
 	factsMu sync.Mutex
 	facts   *facts
 
-	sightOnce sync.Once // see sight_state.go
-	sight     *Sight
-	sightErr  error
-	rulesMu   sync.Mutex
-	rules     map[string][]Rule // by lower-cased sheet
+	sightMu  sync.Mutex // see sight_state.go
+	sight    *Sight
+	sightErr error
+	rulesMu  sync.Mutex
+	rules    map[string][]Rule // by lower-cased sheet
+
+	shelf *shelf
 }
 
 // NewState is a file read into memory.
@@ -49,11 +51,86 @@ func (st *State) Data() ([]byte, error) {
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	if st.data == nil && st.err == nil {
-		if st.data, st.err = st.quick.write(); st.err == nil {
+		st.data, st.err = st.quick.write()
+		if st.err == nil && st.quick.depth >= quickDepth {
 			st.quick = nil // the states before it need not be kept for it
 		}
+		st.shelf.use(st)
 	}
 	return st.data, st.err
+}
+
+// quickDepth is how many typed edits may stand one on the other before a file is
+// written to go on from.
+const quickDepth = 200
+
+// A shelf holds what is worked out of the versions of one workbook that were
+// used last. A program keeps a long history of them, and each may hold its file
+// (a typed cell's can be written again), its cells and what is known of its
+// formulas, tens of megabytes: of the others only what that comes from is kept.
+type shelf struct {
+	mu   sync.Mutex
+	list []*State // the last used last
+}
+
+// shelved is how many versions stay at hand whole.
+const shelved = 6
+
+// Follow puts a version of a workbook on the shelf of the one it was made from.
+func (st *State) Follow(before *State) {
+	if st == nil || st.shelf != nil {
+		return
+	}
+	if before != nil && before.shelf != nil {
+		st.shelf = before.shelf
+	} else {
+		st.shelf = &shelf{}
+	}
+	st.shelf.use(st)
+}
+
+func (sh *shelf) use(st *State) {
+	if sh == nil {
+		return
+	}
+	sh.mu.Lock()
+	var off *State
+	if i := slices.Index(sh.list, st); i >= 0 {
+		sh.list = slices.Delete(sh.list, i, i+1)
+	} else if len(sh.list) >= shelved {
+		off = sh.list[0]
+		sh.list = slices.Delete(sh.list, 0, 1)
+	}
+	sh.list = append(sh.list, st)
+	sh.mu.Unlock()
+	if off != nil {
+		go off.unload() // it may be at work: not for this one to wait for
+	}
+}
+
+// unload drops what can be worked out again. Who uses it now has it already.
+func (st *State) unload() {
+	st.mu.Lock()
+	typed := st.quick != nil
+	if typed {
+		st.data = nil
+	}
+	st.mu.Unlock()
+	if typed {
+		return // its cells are those of the state before but for a few rows
+	}
+	st.gridMu.Lock()
+	st.grid, st.lays = nil, nil
+	st.gridMu.Unlock()
+	st.factsMu.Lock()
+	st.facts = nil
+	st.factsMu.Unlock()
+	st.sightMu.Lock()
+	st.sight = nil
+	st.sightMu.Unlock()
+	st.rulesMu.Lock()
+	st.rules = nil
+	st.rulesMu.Unlock()
 }
 
 // bytes is Data for a caller that can do nothing about an error: nil then.
@@ -72,23 +149,22 @@ func (st *State) Written() bool { return st.written() }
 func (st *State) written() bool {
 	st.mu.Lock()
 	defer st.mu.Unlock()
-	return st.data != nil
+	return st.data != nil || st.quick == nil
 }
 
 // Grid is the workbook's cells, for reading only: whoever keeps the state
 // shares them. Cells is a copy of one's own.
 func (st *State) Grid() (*grid.Workbook, error) {
-	st.gridOnce.Do(func() {
-		if st.grid != nil {
-			return
-		}
+	st.gridMu.Lock()
+	defer st.gridMu.Unlock()
+	if st.grid == nil && st.gridErr == nil {
 		data, err := st.Data()
 		if err != nil {
-			st.gridErr = err
-			return
+			return nil, err
 		}
 		st.grid, st.lays, _, st.gridErr = parse(data)
-	})
+		st.shelf.use(st)
+	}
 	return st.grid, st.gridErr
 }
 
@@ -107,7 +183,9 @@ func (st *State) layouts() map[string]*layout {
 	if _, err := st.Grid(); err != nil {
 		return nil
 	}
+	st.gridMu.Lock()
 	lays := st.lays
+	st.gridMu.Unlock()
 	if lays == nil { // of a state typed into, whose file is read for them alone
 		data, err := st.Data()
 		if err != nil {

@@ -96,6 +96,7 @@ func RunHeld(name string, st *xlsx.State, steps []HeldStep) (*HeldRun, error) {
 			return nil, &StepError{len(steps) - 1, r.unnamed(err)}
 		}
 	}
+	r.After.Follow(r.before)
 	r.Went = r.session.went
 	return r, nil
 }

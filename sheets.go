@@ -65,6 +65,7 @@ func Open(name string, data []byte) (*Workbook, error) {
 		return nil, err
 	}
 	w.state = xlsx.NewState(data)
+	w.state.Follow(nil)
 	if _, err := w.grid(); err != nil {
 		return nil, fmt.Errorf("%s: %w", w.name, err)
 	}

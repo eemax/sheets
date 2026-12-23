@@ -12,27 +12,30 @@ import (
 // that of the state before with the cells written, so that a sheet can be drawn
 // anew after a typed cell without its file.
 func (st *State) Sight() (*Sight, error) {
-	st.sightOnce.Do(func() {
-		st.mu.Lock()
-		q := st.quick
-		st.mu.Unlock()
-		st.factsMu.Lock()
-		f := st.facts
-		st.factsMu.Unlock()
-		if q != nil && f != nil {
-			if was, err := q.prev.Sight(); err == nil {
-				if st.sight, err = was.typed(q, f); err == nil {
-					return
-				}
+	st.sightMu.Lock()
+	defer st.sightMu.Unlock()
+	if st.sight != nil || st.sightErr != nil {
+		return st.sight, st.sightErr
+	}
+	st.mu.Lock()
+	q := st.quick
+	st.mu.Unlock()
+	st.factsMu.Lock()
+	f := st.facts
+	st.factsMu.Unlock()
+	if q != nil && f != nil {
+		if was, err := q.prev.Sight(); err == nil {
+			if sight, err := was.typed(q, f); err == nil {
+				st.sight = sight
+				return sight, nil
 			}
 		}
-		data, err := st.Data()
-		if err != nil {
-			st.sightErr = err
-			return
-		}
-		st.sight, st.sightErr = Sights(data)
-	})
+	}
+	data, err := st.Data()
+	if err != nil {
+		return nil, err
+	}
+	st.sight, st.sightErr = Sights(data)
 	return st.sight, st.sightErr
 }
 
