@@ -134,7 +134,7 @@ func (e *Editor) Cond(sheet string, r grid.Range, ws []string) (string, error) {
 	}
 	text := Record{Kind: "cond", Args: ws}.Text()
 	for _, rec := range e.Records() {
-		if rec.Kind == "cond" && strings.EqualFold(rec.Sheet, sheet) && rec.Range() == at && rec.Text() == text {
+		if rec.Kind == "cond" && strings.EqualFold(rec.Sheet, sheet) && !rec.several() && rec.Range() == at && rec.Text() == text {
 			return grid.FormatRef(sheet, at), nil // there already
 		}
 	}
@@ -181,7 +181,7 @@ func (e *Editor) ClearCond(sheet string, r *grid.Range) (int, error) {
 	}
 	e.dropConds(sheet, hit)
 	for _, rec := range e.Records() {
-		if rec.Kind == "cond" && strings.EqualFold(rec.Sheet, sheet) && hit(rec.Range().String()) {
+		if rec.Kind == "cond" && strings.EqualFold(rec.Sheet, sheet) && hit(sqrefOfRanges(rec.Areas)) {
 			if err := dropRecords(e.f, rec.name); err != nil {
 				return n, err
 			}

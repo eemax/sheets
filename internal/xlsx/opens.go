@@ -500,7 +500,7 @@ func (s *sheetScan) cell(tag, body []byte) {
 		}
 		if err := formula.Loadable(text); err != nil {
 			s.add(Refusal{Row: s.row, Col: s.col, kind: "formula", what: text, formula: true,
-				Why: "Excel cannot load =" + brief(formula.FromFile(text)) + ": " + err.Error(), Do: "enter another formula there, or clear the cell"})
+				Why: "Excel cannot load =" + brief(formula.ShowAt(formula.FromFile(text))) + ": " + err.Error(), Do: "enter another formula there, or clear the cell"})
 		}
 	}
 	if typ == "inlineStr" {
@@ -639,7 +639,7 @@ func (s *sheetScan) tail(b []byte) {
 			}
 		}
 		s.add(Refusal{Where: where, kind: "formula", what: text,
-			Why: "Excel cannot load the " + kind + "'s formula =" + brief(formula.FromFile(text)) + ": " + err.Error(), Do: "write the " + kind + " again, or clear it"})
+			Why: "Excel cannot load the " + kind + "'s formula =" + brief(formula.ShowAt(formula.FromFile(text))) + ": " + err.Error(), Do: "write the " + kind + " again, or clear it"})
 	}
 }
 

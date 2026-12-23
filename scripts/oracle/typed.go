@@ -5,7 +5,6 @@ import (
 	"flag"
 	"fmt"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -15,7 +14,7 @@ import (
 
 // typedBatch is how many formulas are typed into one workbook: each batch is
 // one call, which other sessions wait for.
-const typedBatch = 250
+const typedBatch = excel.OwnBatch
 
 // recordTyped has desktop Excel take each formula of the case lists as if a
 // person typed it, and writes how it stored each (plain, or as a dynamic
@@ -56,6 +55,28 @@ func recordTyped(args []string) error {
 		forms = forms[:min(*limit, len(forms))]
 	}
 	out := &excel.TypedAnswers{}
+	// save writes what is recorded so far with --new, for the next one to go on
+	// from where Excel stopped answering.
+	save := func() error {
+		// The day is part of a source: what must be the same is Excel.
+		a, _, _ := strings.Cut(source, "; 20")
+		if b, _, _ := strings.Cut(out.Source, "; 20"); out.Source != "" && a != b {
+			return fmt.Errorf("the answers kept are from %s, and this is %s: record them all", source, out.Source)
+		}
+		now := &excel.TypedAnswers{Source: out.Source}
+		if now.Source == "" {
+			now.Source = source
+		}
+		for _, t := range out.Typed {
+			kept[t.Formula] = t
+		}
+		for _, f := range all {
+			if t, ok := kept[f]; ok {
+				now.Typed = append(now.Typed, t)
+			}
+		}
+		return os.WriteFile(excel.TypedFile, now.Bytes(), 0o644)
+	}
 	for len(forms) > 0 {
 		batch := forms[:min(typedBatch, len(forms))]
 		forms = forms[len(batch):]
@@ -66,24 +87,15 @@ func recordTyped(args []string) error {
 			return errors.Join(fmt.Errorf("after %d formulas", len(out.Typed)), err)
 		}
 		out.Typed = append(out.Typed, got...)
+		if *fresh && *limit == 0 {
+			if err := save(); err != nil {
+				return err
+			}
+		}
 		fmt.Printf("%d typed, the last %d in %s\n", len(out.Typed), len(batch), time.Since(start).Round(time.Second))
 	}
 	if *fresh && *limit == 0 {
-		// The day is part of a source: what must be the same is Excel.
-		a, _, _ := strings.Cut(source, "; 20")
-		if b, _, _ := strings.Cut(out.Source, "; 20"); out.Source != "" && a != b {
-			return fmt.Errorf("the answers kept are from %s, and this is %s: record them all", source, out.Source)
-		}
-		if out.Source == "" {
-			out.Source = source
-		}
-		for _, t := range out.Typed {
-			kept[t.Formula] = t
-		}
-		out.Typed = nil
-		for _, f := range all {
-			out.Typed = append(out.Typed, kept[f])
-		}
+		return save()
 	}
 	if *limit > 0 {
 		fmt.Print(string(out.Bytes()))
@@ -95,17 +107,11 @@ func recordTyped(args []string) error {
 // typeBatch types one batch while it holds the lock of desktop Excel, which
 // every session on this Mac shares (docs/excel-oracle.md).
 func typeBatch(data *excel.Data, batch []string) ([]excel.Typed, string, error) {
-	lock := filepath.Join(rawDir(), "desktop.lock")
-	for i := 0; os.Mkdir(lock, 0o755) != nil; i++ {
-		if i == 600 {
-			return nil, "", fmt.Errorf("%s has been taken for 20 minutes", lock)
-		}
-		time.Sleep(2 * time.Second)
-	}
-	defer os.RemoveAll(lock)
-	if err := os.WriteFile(filepath.Join(lock, "owner"), []byte("oracle record-typed\n"), 0o644); err != nil {
+	free, err := lockDesktop("oracle record-typed")
+	if err != nil {
 		return nil, "", err
 	}
+	defer free()
 	d, err := excel.NewDesktop()
 	if err != nil {
 		return nil, "", err

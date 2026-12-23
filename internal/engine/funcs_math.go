@@ -100,6 +100,16 @@ func sum(xs []float64) float64 {
 	return s
 }
 
+// ofCells is what a function that reads cells alone gives for an array:
+// #VALUE! for each of its values.
+func ofCells(a *Arr) Value {
+	out := newArr(a.Rows, a.Cols)
+	for i := range out.V {
+		out.V[i] = errv(ErrValue)
+	}
+	return arrOf(tailed(out, a.Full))
+}
+
 func mean(xs []float64) float64 { return sum(xs) / float64(len(xs)) }
 
 func variance(xs []float64, sample bool) Value {
@@ -343,6 +353,9 @@ func init() {
 		return num(float64(n))
 	}})
 	reg("COUNTBLANK", &fnSpec{min: 1, max: 1, args: []argKind{aRef}, f: func(c *ctx, a []Value) Value {
+		if a[0].Kind == Array {
+			return ofCells(a[0].Arr)
+		}
 		if a[0].Kind != Ref {
 			return errv(ErrValue)
 		}
@@ -778,6 +791,9 @@ func init() {
 		return ifs(c, "average", target, a[0:1], a[1:2])
 	}})
 	reg("COUNTIF", &fnSpec{min: 2, max: 2, args: []argKind{aRef, aRef}, f: func(c *ctx, a []Value) Value {
+		if a[0].Kind == Array && !isMulti(a[1]) {
+			return ofCells(a[0].Arr)
+		}
 		return ifs(c, "count", Value{}, a[0:1], a[1:2])
 	}})
 	multi := func(op string, hasTarget bool) *fnSpec {

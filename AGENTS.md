@@ -98,9 +98,15 @@ and CSV files without Excel. Module `github.com/eemax/sheets`.
   (`internal/engine/testdata/excel`) and both editors
   (`internal/cli/testdata/excel-edits`) to them. Never edit an answer; a
   fix removes its lines from the `known.txt` beside them, which also says what
-  sheets gives today (`ORACLE_KNOWN=<file>` rewrites it). To ask Excel
+  sheets gives today (`ORACLE_KNOWN=<file>` rewrites it). New cases take three steps:
+  `scripts/oracle.sh record <family>`, `record-typed --new`, and
+  `ORACLE_KNOWN=<file> go test ./internal/xlsx -run TestTypedAsExcel` for
+  `excel-typed-unknown.txt`. To ask Excel
   something: `scripts/oracle.sh` ([docs/excel-oracle.md](docs/excel-oracle.md),
   with its traps). Its differences: [docs/excel-findings.md](docs/excel-findings.md).
+  After a change to how the newer functions are stored, open what both editors write in
+  desktop Excel: `TestTypedBooks` (`internal/xlsx`) and `TestRangePlanAsExcel`
+  (`internal/cli`) write the workbooks, each with its commands at its head.
 - **The repo is public:** the oracle's tenant ids stay outside it.
 - **The agent guide** is `internal/cli/agent-docs.md`. The skill
   (`skills/sheets`) is generated from it with

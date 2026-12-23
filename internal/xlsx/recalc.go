@@ -844,6 +844,7 @@ func computeResults(st calcState) (calcResult, error) {
 	}, deadline)
 	j.oneCell = st.oneCell
 	j.blocked = st.blocked
+	j.dynamic = st.dynamic
 
 	var unsupported, unprefixed []string
 	left := 0
@@ -930,7 +931,7 @@ func computeResults(st calcState) (calcResult, error) {
 				ok, why = false, arrayNotFilled
 			}
 		}
-		if ok && st.dynamic != nil && st.dynamic(f.sheet, f.row, f.col) {
+		if (ok || why != "" && why == j.tooLarge(f)) && st.dynamic != nil && st.dynamic(f.sheet, f.row, f.col) {
 			if j.blocked != nil && j.blocked(f) {
 				// Its readers get #SPILL!; whether it still is, its result says.
 				eng.Eval(f.sheet, f.row, f.col, calcOf(f))

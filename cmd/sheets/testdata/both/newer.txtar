@@ -1,0 +1,76 @@
+# The newer functions live in a workbook as others do: names with a LAMBDA,
+# functions by their name, trimmed references, spills, a rule and a validation.
+fixture newer.xlsx
+exec sheets check --fix newer.xlsx
+exec sheets read newer.xlsx Sums!A1:B3
+stdout '^1	Alder	90$'
+stdout '^3	Total	150$'
+exec sheets read newer.xlsx Sums!I1:K3
+stdout '^1	2.5		120$'
+stdout '^3	7.5		300$'
+
+# Shown as a person types them.
+exec sheets info newer.xlsx
+stdout 'Tax=LAMBDA\(x,x\*Rate\)'
+exec sheets read newer.xlsx Sums!A1:K3 --formulas
+stdout '=GROUPBY\(Plan!B2:B6,Plan!D2:D6,SUM\)'
+stdout '=SUM\(Plan!D2:\.D99\)'
+! stdout '_xl|_TRO'
+
+# References follow a row, a column, a sheet's name and a name's.
+exec sheets rows insert newer.xlsx Plan!3
+exec sheets cols insert newer.xlsx Plan!A
+exec sheets sheet rename newer.xlsx Plan 'Range plan'
+exec sheets read newer.xlsx Sums!A1:K3 --formulas
+stdout '=GROUPBY\(''Range plan''!C2:C7,''Range plan''!E2:E7,SUM\)'
+stdout '=PIVOTBY\(''Range plan''!C1:C7,''Range plan''!B1:B7,''Range plan''!E1:E7,SUM,3\)'
+stdout '=SUM\(''Range plan''!E2:\.E100\)'
+part newer.xlsx xl/worksheets/sheet2.xml
+stdout '_xlfn\._TRO_TRAILING\(.*Range plan.*!E2:E100\)'
+stdout '_xleta\.SUM'
+part newer.xlsx xl/worksheets/sheet1.xml
+stdout '_xlfn\.REGEXTEST\(\$D2,'
+part newer.xlsx xl/workbook.xml
+stdout '_xlfn\.LAMBDA\(_xlpm\.x,_xlpm\.x\*Rate\)'
+stdout '_xlpm\.n\*Product_To\(_xlpm\.n-1\)'
+exec sheets sheet rename newer.xlsx 'Range plan' Plan
+exec sheets cols delete newer.xlsx Plan!A
+exec sheets rows delete newer.xlsx Plan!3
+
+# A result follows what it reads, its spill with it.
+exec sheets set newer.xlsx Plan!B2 Cedar
+exec sheets read newer.xlsx Sums!A1:B4
+stdout '^1	Alder	80$'
+stdout '^3	Cedar	10$'
+stdout '^4	Total	150$'
+
+# A LAMBDA's name used from a new formula; typed with and without its marks.
+exec sheets set newer.xlsx Sums!M1 '=MAP(Units,LAMBDA(u,Tax(u)+1))' Sums!N1 '=BYROW(Plan!D2:D6,SUM)' Sums!O1 '=LAMBDA(a,[b],IF(ISOMITTED(b),a,b))(3)'
+exec sheets read newer.xlsx Sums!M1:O5
+stdout '^1	3.5	10	3$'
+stdout '^5	13.5	50'
+exec sheets read newer.xlsx Sums!M1:O1 --formulas
+stdout '=MAP\(Units,LAMBDA\(u,Tax\(u\)\+1\)\)	=BYROW\(Plan!D2:D6,SUM\)	=LAMBDA\(a,\[b\],IF\(ISOMITTED\(b\),a,b\)\)\(3\)'
+part newer.xlsx xl/worksheets/sheet2.xml
+stdout '_xlfn\.LAMBDA\(_xlpm\.a,_xlop\.b,'
+
+# Blocked, and free again.
+exec sheets set newer.xlsx Sums!Q1 '=GROUPBY(Plan!A2:A6,Plan!D2:D6,SUM)' Sums!Q2 taken
+stdout '#SPILL!'
+exec sheets clear newer.xlsx Sums!Q2
+exec sheets read newer.xlsx Sums!Q1:R3
+stdout '^3	Total	150$'
+
+# A number of many digits is stored with an exponent: written out in full,
+# Excel calls the file damaged.
+exec sheets set newer.xlsx Sums!V1 '=BYROW({1;2},LAMBDA(r,10^(r*150)))'
+part newer.xlsx xl/worksheets/sheet2.xml
+stdout '<v>1[.0-9]*e.300</v>'
+
+# One that never ends says so, and what does not mean the same in every program is unknown.
+exec sheets set newer.xlsx Sums!T1 '=LET(f,LAMBDA(f,n,f(f,n+1)),f(f,1))'
+stdout '#NUM!'
+exec sheets set newer.xlsx Sums!T2 '=REGEXEXTRACT("ab","a(?=b)")'
+stdout 'unknown|cannot|not computed'
+! exec sheets check newer.xlsx
+stdout '1[12] agree, 0 differ'

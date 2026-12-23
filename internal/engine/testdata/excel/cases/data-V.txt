@@ -1,0 +1,8 @@
+# The sheet V beside D: a block with empty lines around it and holes in it, a formula-like
+# empty text, and single cells far off. As data.txt.
+C	General	blank	blank	blank	1	2	blank	4	5
+D	General	blank	blank	blank	"a"	blank	blank	"b"	""
+E	General	blank	blank	blank	blank	7	blank	blank	9
+G	General	blank	blank	blank	blank	""
+I	General	1	2	3
+J	General	blank	blank	5	blank	#N/A

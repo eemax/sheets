@@ -217,7 +217,7 @@ func formatBytes(data []byte, opts FormatOptions) (*formatter, *FormatResult, er
 	for _, rec := range keep {
 		// A conditional format deleted since (in Excel, say) leaves its
 		// entry behind.
-		if rec.Kind == "cond" && formatted(rec.Sheet) && !hasRange(found[rec.Sheet], rec.Range()) {
+		if rec.Kind == "cond" && formatted(rec.Sheet) && !onCells(found[rec.Sheet], rec.Areas) {
 			drop = append(drop, rec.name)
 			continue
 		}
@@ -866,9 +866,9 @@ func inMerge(s *grid.Sheet, r, c int) bool {
 }
 
 // hasRange tells whether a list of conditional format ranges holds r.
-func hasRange(sqrefs []string, r grid.Range) bool {
+func onCells(sqrefs []string, areas []grid.Range) bool {
 	for _, sq := range sqrefs {
-		if rs := sqrefRanges(sq); len(rs) == 1 && rs[0] == r {
+		if rs := sqrefRanges(sq); len(rs) > 0 && sameCells(rs, areas) {
 			return true
 		}
 	}

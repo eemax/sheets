@@ -192,7 +192,7 @@ func (e *Editor) AddTable(sheet string, r grid.Range, o TableOptions) (TableChan
 		if err := e.checkTableCells(sheet, grid.Range{R1: r.R1, C1: r.C1, R2: r.R1, C2: r.C2}, ""); err != nil {
 			return res, err
 		}
-		if err := e.checkBand(band{sheet, r.C1, r.C2, r.R2, ""}, "putting in the row a table needs below its header"); err != nil {
+		if err := e.checkBand(band{sheet, r.C1, r.C2, r.R2, ""}, 1, "putting in the row a table needs below its header"); err != nil {
 			return res, err
 		}
 	} else if err := e.checkTableCells(sheet, r, ""); err != nil {
@@ -203,7 +203,7 @@ func (e *Editor) AddTable(sheet string, r grid.Range, o TableOptions) (TableChan
 		return res, err
 	}
 	if o.NoHeader {
-		if err := e.checkBand(band{sheet, r.C1, r.C2, r.R1, ""}, "putting a header row in"); err != nil {
+		if err := e.checkBand(band{sheet, r.C1, r.C2, r.R1, ""}, 1, "putting a header row in"); err != nil {
 			return res, err
 		}
 		if filter != "" {
@@ -215,7 +215,7 @@ func (e *Editor) AddTable(sheet string, r grid.Range, o TableOptions) (TableChan
 		if o.NoHeader {
 			at++
 		}
-		if err := e.checkBand(band{sheet, r.C1, r.C2, r.R2 + 1, ""}, "adding a total row"); err != nil {
+		if err := e.checkBand(band{sheet, r.C1, r.C2, r.R2 + 1, ""}, 1, "adding a total row"); err != nil {
 			return res, err
 		}
 	}
@@ -709,7 +709,7 @@ func (e *Editor) totalRow(i int, on, bare bool, res *TableChange) error {
 		if b.at > grid.MaxRows {
 			return fmt.Errorf("Excel table %s ends at the sheet's last row; there is no room for a total row", tn)
 		}
-		if err := e.checkBand(b, "adding a total row to Excel table "+tn.String()); err != nil {
+		if err := e.checkBand(b, 1, "adding a total row to Excel table "+tn.String()); err != nil {
 			return err
 		}
 		// Excel moves cells of a filtered table only out of its way.
@@ -780,7 +780,7 @@ func (e *Editor) totalRow(i int, on, bare bool, res *TableChange) error {
 		cells = append(cells, v)
 	}
 	b := band{tn.sheet, tn.ref.C1, tn.ref.C2, row, tn.name}
-	if err := e.checkBand(b, "taking the total row off Excel table "+tn.String()); err != nil {
+	if err := e.checkBand(b, -1, "taking the total row off Excel table "+tn.String()); err != nil {
 		return err
 	}
 	readers, err := e.readersOf(tn, row)

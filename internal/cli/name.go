@@ -165,7 +165,7 @@ func setName(ed book.Editor, ref, name, sheet string) (nameResult, error) {
 	if err != nil {
 		return nameResult{}, err
 	}
-	res := nameResult{nameItem: nameItem{ch.Name, formula.FromFile(ch.Ref), ch.Sheet}, Was: formula.FromFile(ch.Was), Notes: ch.Notes}
+	res := nameResult{nameItem: nameItem{ch.Name, formula.Shown(ch.Ref), ch.Sheet}, Was: formula.Shown(ch.Was), Notes: ch.Notes}
 	res.Done = nameLine(res.nameItem)
 	switch {
 	case res.Was == res.RefersTo:
@@ -189,7 +189,7 @@ func renameName(ed book.Editor, name, sheet, to string) (nameResult, error) {
 	if err != nil {
 		return nameResult{}, err
 	}
-	res := nameResult{nameItem: nameItem{ch.Name, formula.FromFile(ch.Ref), ch.Sheet}, Renamed: ch.From, Notes: ch.Notes}
+	res := nameResult{nameItem: nameItem{ch.Name, formula.Shown(ch.Ref), ch.Sheet}, Renamed: ch.From, Notes: ch.Notes}
 	res.Formulas, res.Uses = countUses(ch.Uses)
 	res.Done = fmt.Sprintf("renamed %s to %s (%s updated)", ch.From, ch.Name, usesText(ch.Uses))
 	return res, nil
@@ -212,7 +212,7 @@ func (a *app) deleteName(ed book.Editor, file, name, sheet string, force bool) (
 	if err != nil {
 		return nameResult{}, err
 	}
-	res := nameResult{nameItem: nameItem{Name: ch.Name, Sheet: ch.Sheet}, Was: formula.FromFile(ch.Was), Formulas: n, Uses: places, Notes: ch.Notes}
+	res := nameResult{nameItem: nameItem{Name: ch.Name, Sheet: ch.Sheet}, Was: formula.Shown(ch.Was), Formulas: n, Uses: places, Notes: ch.Notes}
 	res.Done = fmt.Sprintf("deleted the name %s (%s)", ch.Name, res.Was)
 	if len(uses) > 0 {
 		res.Done += ", still used in " + plural(len(uses), "place") + ": " + strings.Join(places, ", ")
@@ -283,7 +283,7 @@ func (a *app) listNames(file, sheet string) error {
 	items := []nameItem{}
 	for _, n := range wb.Names {
 		if sheet == "" || strings.EqualFold(n.Scope, sheet) {
-			items = append(items, nameItem{n.Name, formula.FromFile(strings.TrimPrefix(n.Ref, "=")), n.Scope})
+			items = append(items, nameItem{n.Name, formula.Shown(strings.TrimPrefix(n.Ref, "=")), n.Scope})
 		}
 	}
 	if a.json {
@@ -434,7 +434,7 @@ func (s *scriptSession) addName(name string, reference goja.Value, comment, shee
 	ref := s.scriptRef(what, reference, home)
 	for _, n := range s.state().Names {
 		if strings.EqualFold(n.Name, name) && strings.EqualFold(n.Scope, sheet) {
-			s.fail("%s: the name exists already (=%s); setFormula changes what it refers to", what, strings.TrimPrefix(n.Ref, "="))
+			s.fail("%s: the name exists already (=%s); setFormula changes what it refers to", what, formula.Shown(strings.TrimPrefix(n.Ref, "=")))
 		}
 	}
 	ch, err := s.editor().SetName(name, sheet, ref, comment)
@@ -500,7 +500,7 @@ func (n *jsNamedItem) SetFormula(f string) {
 			ch, err := n.s.editor().SetName(n.n.Name, n.n.Scope, ref, "")
 			n.s.must(err)
 			n.n.Ref = ch.Ref
-			n.s.named(ch, "name "+ch.Name+" = "+ch.Ref)
+			n.s.named(ch, "name "+ch.Name+" = "+formula.Shown(ch.Ref))
 			return
 		}
 	}

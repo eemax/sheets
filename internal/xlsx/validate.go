@@ -59,7 +59,7 @@ func (c ValidationRule) dataValidation(r grid.Range) (*excelize.DataValidation, 
 			if err := formula.Check(src); err != nil {
 				return nil, fmt.Errorf("list =%s: %v", src, err)
 			}
-			dv.SetSqrefDropList(string(xmlEscape(src)))
+			dv.SetSqrefDropList(string(xmlEscape(formula.ToFile(src))))
 			break
 		}
 		for i, it := range items {
@@ -238,7 +238,7 @@ func boundText(kind, f string) string {
 		}
 	}
 	if strings.HasPrefix(f, "=") || strings.ContainsAny(f, "(!$") || !isNumber(f) {
-		return "=" + formula.FromFile(strings.TrimPrefix(f, "="))
+		return "=" + formula.ShowAt(formula.FromFile(strings.TrimPrefix(f, "=")))
 	}
 	return f
 }
@@ -265,10 +265,10 @@ func validations(f *excelize.File, sheet string) ([]Validation, error) {
 			if strings.HasPrefix(f1, `"`) {
 				v.Rule = "list " + strings.Trim(f1, `"`)
 			} else {
-				v.Rule = "list =" + f1
+				v.Rule = "list =" + formula.ShowAt(formula.FromFile(f1))
 			}
 		case "custom":
-			v.Rule = "formula =" + formula.FromFile(f1)
+			v.Rule = "formula =" + formula.ShowAt(formula.FromFile(f1))
 		case "":
 			v.Rule = "any"
 		default:

@@ -150,8 +150,10 @@ type jsNamedItem struct {
 	n grid.DefinedName
 }
 
-func (n *jsNamedItem) GetName() string    { return n.n.Name }
-func (n *jsNamedItem) GetFormula() string { return "=" + strings.TrimPrefix(n.n.Ref, "=") }
+func (n *jsNamedItem) GetName() string { return n.n.Name }
+func (n *jsNamedItem) GetFormula() string {
+	return "=" + formula.Shown(strings.TrimPrefix(n.n.Ref, "="))
+}
 func (n *jsNamedItem) GetRange() goja.Value {
 	sheet, rg, err := analyze.Resolve(n.s.state(), strings.TrimPrefix(n.n.Ref, "="))
 	if err != nil || rg == nil {

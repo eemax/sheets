@@ -316,6 +316,7 @@ func safeEdits(wb *grid.Workbook) []safeEdit {
 
 // seen is all a workbook holds, for telling what a command did to it.
 type seen struct {
+	spilled map[string]bool      // cells a dynamic array fills, by Sheet!A1
 	cells   map[string]grid.Cell // by Sheet!A1
 	codes   map[string]string    // number formats, of cells that hold something
 	rules   map[string][]string  // what each cell's rules say, by Sheet!A1
@@ -467,7 +468,7 @@ func lookAt(t *testing.T, path string) seen {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out := seen{cells: map[string]grid.Cell{}, codes: map[string]string{}, rules: map[string][]string{}, charts: map[string]string{}, refs: map[string][]string{}, names: map[string]string{}, rest: map[string]string{}, looks: map[string]look{}}
+	out := seen{spilled: map[string]bool{}, cells: map[string]grid.Cell{}, codes: map[string]string{}, rules: map[string][]string{}, charts: map[string]string{}, refs: map[string][]string{}, names: map[string]string{}, rest: map[string]string{}, looks: map[string]look{}}
 	parts := map[string][]byte{}
 	zr, err := zip.OpenReader(path)
 	if err != nil {
@@ -484,6 +485,13 @@ func lookAt(t *testing.T, path string) seen {
 	}
 	for _, s := range wb.Sheets {
 		out.sheets = append(out.sheets, s.Name)
+		for _, a := range s.Spills {
+			for r := a.R1; r <= a.R2; r++ {
+				for c := a.C1; c <= a.C2; c++ {
+					out.spilled[s.Name+"!"+grid.CellName(r, c)] = true
+				}
+			}
+		}
 		s.Each(s.Used(), func(r, c int, x *grid.Cell) {
 			if x.IsEmpty() && x.Formula == "" {
 				return
@@ -619,7 +627,7 @@ func (was seen) changed(now seen, f toFinish, cmds [][]string) (out []string) {
 		if b.Kind == grid.Error && a.Kind != grid.Error {
 			say("%s: %s became %s", at, a.Text, b.Text)
 		}
-		if same := xlsx.SameResult(a, b); !same && !written && (a.Formula == "" || !has("set") && !has("name")) {
+		if same := xlsx.SameResult(a, b); !same && !written && (a.Formula == "" && !now.spilled[at] || !has("set") && !has("name")) {
 			say("%s: %v became %v", at, a, b)
 		}
 		if x, y := was.codes[at], now.codes[at]; x != y && x != "General" && !on(at, "style", 2) && !strings.HasPrefix(x, fmt.Sprint(grid.General)) {
@@ -627,7 +635,8 @@ func (was seen) changed(now seen, f toFinish, cmds [][]string) (out []string) {
 		}
 	}
 	for at := range now.cells {
-		if _, ok := was.cells[at]; !ok {
+		// A result follows a name that grew, and spills further.
+		if _, ok := was.cells[at]; !ok && !(now.spilled[at] && (has("set") || has("name"))) {
 			say("%s is new", at)
 		}
 	}

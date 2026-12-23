@@ -32,7 +32,7 @@ var future = func() map[string]string {
 		QUARTILE.EXC QUARTILE.INC QUERYSTRING RANDARRAY RANK.AVG RANK.EQ REDUCE
 		REGEXEXTRACT REGEXREPLACE REGEXTEST RRI SCAN SEC SECH SEQUENCE SHEET SHEETS
 		SINGLE ANCHORARRAY SKEW.P SORTBY STDEV.P STDEV.S SWITCH T.DIST T.DIST.2T T.DIST.RT T.INV T.INV.2T
-		T.TEST TAKE TEXTAFTER TEXTBEFORE TEXTJOIN TEXTSPLIT TOCOL TOROW TRIMRANGE UNICHAR
+		T.TEST TAKE TEXTAFTER TEXTBEFORE TEXTJOIN TEXTSPLIT TOCOL TOROW TRIMRANGE _TRO_ALL _TRO_LEADING _TRO_TRAILING UNICHAR
 		UNICODE UNIQUE VALUETOTEXT VAR.P VAR.S VSTACK WEBSERVICE WEIBULL.DIST
 		WORKDAY.INTL WRAPCOLS WRAPROWS XLOOKUP XMATCH XOR Z.TEST`) {
 		m[f] = "_xlfn."
@@ -45,8 +45,8 @@ var future = func() map[string]string {
 var spilling = setOf(`
 	BYCOL BYROW CHOOSECOLS CHOOSEROWS DROP EXPAND FILTER FREQUENCY GROUPBY GROWTH
 	HSTACK LINEST LOGEST MAKEARRAY MAP MINVERSE MMULT MUNIT PIVOTBY RANDARRAY
-	REGEXEXTRACT SCAN SEQUENCE SORT SORTBY TAKE TEXTSPLIT TOCOL TOROW TRANSPOSE TREND
-	UNIQUE VSTACK WRAPCOLS WRAPROWS`)
+	REDUCE REGEXEXTRACT SCAN SEQUENCE SORT SORTBY TAKE TEXTSPLIT TOCOL TOROW TRANSPOSE TREND
+	TRIMRANGE _TRO_ALL _TRO_LEADING _TRO_TRAILING UNIQUE VSTACK WRAPCOLS WRAPROWS`)
 
 func setOf(s string) map[string]bool {
 	m := map[string]bool{}
@@ -61,6 +61,7 @@ const (
 	xlfn = "_xlfn."
 	xlws = "_xlws."
 	xlpm = "_xlpm."
+	xlop = "_xlop." // a parameter of LAMBDA that may be left out: [b]
 )
 
 type token struct {
@@ -124,19 +125,31 @@ func bare(w string) string {
 // format stores: future functions get their _xlfn. prefix and LET/LAMBDA
 // parameter names their _xlpm. prefix. Already-prefixed text is kept.
 func ToFile(f string) string {
-	f = atToFile(thisRowToFile(spillRefsToFile(f)))
+	f = atToFile(thisRowToFile(spillRefsToFile(untrimmed(f, xlfn))))
 	ts := lex(f)
-	params := lambdaParams(ts)
+	bound := boundWords(ts)
 	changed := false
+	if maybeTakes(f) {
+		for i := range functionWords(ts) {
+			ts[i].text = xleta + strings.ToUpper(ts[i].text)
+			changed = true
+		}
+	}
 	for i, t := range ts {
-		if !t.word || i > 0 && ts[i-1].text == "!" {
+		if bound[i] { // also when called: LET(f, LAMBDA(x, x+1), f(2))
+			if o := optional(t.text); o != "" {
+				ts[i].text = xlop + o
+			} else if !marked(t.text) {
+				ts[i].text = xlpm + bare(t.text)
+			}
+			changed = true
+			continue
+		}
+		if !t.word || !t.call || i > 0 && ts[i-1].text == "!" || ownCall(t) {
 			continue
 		}
 		name := strings.ToUpper(bare(t.text))
-		if params[name] { // also when called: LET(f, LAMBDA(x, x+1), f(2))
-			ts[i].text = xlpm + bare(t.text)
-			changed = true
-		} else if p, ok := future[name]; ok && t.call {
+		if p, ok := future[name]; ok {
 			ts[i].text = p + name
 			changed = true
 		}
@@ -246,11 +259,21 @@ func FromFile(f string) string {
 	f = anchorArray().ReplaceAllString(f, "$1#")
 	ts := lex(f)
 	for i, t := range ts {
-		if t.word {
+		if t.word && !ownCall(t) {
 			ts[i].text = bare(t.text)
 		}
 	}
 	return join(ts)
+}
+
+// ownCall tells whether a word is a name of LET that is something else without
+// its mark, and so keeps it: a function called, as only a file can have it
+// (LET(_xlpm.rate,…,_xlpm.rate(5))), or a cell (LET(_xlpm.k2,…,_xlpm.k2+1)).
+func ownCall(t token) bool {
+	if len(t.text) <= len(xlpm) || !strings.EqualFold(t.text[:len(xlpm)], xlpm) {
+		return false
+	}
+	return t.call && IsFunction(bare(t.text)) || !t.call && isCellWord(bare(t.text))
 }
 
 // Spills reports whether a formula uses a function that returns an array,
@@ -281,7 +304,14 @@ func lambdaParams(ts []token) map[string]bool {
 			if k == len(args)-1 || fn == "LET" && k%2 == 1 {
 				continue
 			}
-			if len(arg) == 1 && arg[0].word && !arg[0].call {
+			if len(arg) != 1 || arg[0].call {
+				continue
+			}
+			if o := optional(arg[0].text); fn == "LAMBDA" && o != "" {
+				names[strings.ToUpper(o)] = true
+			} else if o, ok := optionalStored(arg[0].text); ok {
+				names[strings.ToUpper(o)] = true
+			} else if arg[0].word {
 				names[strings.ToUpper(bare(arg[0].text))] = true
 			}
 		}

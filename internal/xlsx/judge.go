@@ -46,6 +46,9 @@ type judge struct {
 	// blocked tells whether a dynamic array shows #SPILL!, which is what
 	// other formulas then read there; nil where none is told.
 	blocked func(f *formulaAt) bool
+	// dynamic tells whether a cell holds a dynamic array, for tooLarge; nil
+	// where none is told.
+	dynamic func(sheet string, row, col int) bool
 
 	evals   map[*formulaAt]*judged
 	asking  map[*formulaAt]bool // being computed by doubt
@@ -121,6 +124,9 @@ func (j *judge) doubt(f *formulaAt) string {
 	if r.err != nil {
 		return r.note
 	}
+	if why := j.tooLarge(f); why != "" {
+		return why
+	}
 	return j.disagrees(f, r.v)
 }
 
@@ -174,6 +180,11 @@ func (j *judge) result(f *formulaAt) *judged {
 	if j.frozen[f] {
 		r = &judged{v: f.stored}
 	} else {
+		first := !j.asking[f]
+		if first { // it does not read itself: the doubt about it is asked below
+			j.asking[f] = true
+			defer delete(j.asking, f)
+		}
 		before := engine.EpochUses()
 		r = judgedOf(j.eng.Compute(f.sheet, f.row, f.col))
 		if j.eng.Date1904 && r.err == nil && engine.EpochUses() != before {
@@ -182,6 +193,21 @@ func (j *judge) result(f *formulaAt) *judged {
 		if r.err == nil && j.oneCell != nil && j.oneCell(f.sheet, f.row, f.col) {
 			if a, done := j.eng.ArrayOf(f.sheet, f.row, f.col); done && a.Rows*a.Cols > 1 {
 				r = &judged{note: oneCellNote(a), err: errUnsupported}
+			}
+		}
+		if r.err == nil {
+			why := j.tooLarge(f)
+			if why == "" && first && j.mayDoubt(f) {
+				if i, ok := j.g.id[f]; ok {
+					why = j.static(i)
+				}
+				if why == "" {
+					why = j.disagrees(f, r.v)
+				}
+			}
+			if why != "" {
+				r = &judged{note: why, err: errUnsupported}
+				j.eng.Forget(f.sheet, f.row, f.col, why) // what INDIRECT reads there is unknown too
 			}
 		}
 		if r.err == nil && r.v.Kind == grid.Error && r.v.Text == "#NAME?" {
@@ -324,6 +350,18 @@ func (j *judge) check(v int) string {
 		return r.note
 	}
 	return j.disagrees(f, r.v)
+}
+
+// tooLarge says why a dynamic array's result is not laid out: its cells would be
+// empty, and what reads them wrong, so its result is unknown.
+func (j *judge) tooLarge(f *formulaAt) string {
+	if j.dynamic == nil || !j.fresh[f] || !j.dynamic(f.sheet, f.row, f.col) || j.blocked != nil && j.blocked(f) {
+		return ""
+	}
+	if a, done := j.eng.ArrayOf(f.sheet, f.row, f.col); done && a.Rows*a.Cols > maxSpill {
+		return fmt.Sprintf("its result fills %d × %d cells, and sheets lays out at most %d", a.Rows, a.Cols, maxSpill)
+	}
+	return ""
 }
 
 // disagrees says how the engine's answer for f differs from the result Excel

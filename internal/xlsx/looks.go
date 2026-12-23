@@ -533,44 +533,27 @@ func (in lineInsert) into(le lineEdit) lineEdit {
 	return le
 }
 
-// record moves a record of styling or of a conditional format past the
-// insert, as the cells' looks and the rule itself go. ref is its ranges as
-// text, already moved with the cells; was, before.
-func (in lineInsert) record(rec Record, was, ref string) (string, []string) {
-	if rec.Kind != "style" && rec.Kind != "cond" {
-		return ref, rec.Args
-	}
+// record moves a record of styling past the insert, as the cells' looks go. ref
+// is its ranges as text, already moved with the cells; was, before.
+func (in lineInsert) record(was, ref string) string {
 	sheet, before, ok1 := parseAreas(was)
 	_, now, ok2 := parseAreas(ref)
 	if !ok1 || !ok2 || len(before) != len(now) {
-		return ref, rec.Args
+		return ref
 	}
-	args, changed := rec.Args, false
-	for i := range now {
-		r, lift := in.stretch(before[i], now[i])
-		if r == now[i] {
+	changed := false
+	for i, b := range before {
+		r, lift := in.stretch(b, now[i])
+		// A header's look is not its data's: only a block grows.
+		if r == now[i] || lift > 0 || in.cols && b.C1 == b.C2 || !in.cols && b.R1 == b.R2 {
 			continue
-		}
-		if rec.Kind == "style" {
-			// A header's look is not its data's: only a block grows.
-			b := before[i]
-			if lift > 0 || in.cols && b.C1 == b.C2 || !in.cols && b.R1 == b.R2 {
-				continue
-			}
-		}
-		if lift > 0 {
-			up := condFormulas(args, func(f string) string { return formula.Shift(f, -lift, 0) })
-			if strings.Contains(strings.Join(up, " "), "#REF!") {
-				continue // as moveRule leaves the rule
-			}
-			args = up
 		}
 		now[i], changed = r, true
 	}
 	if !changed {
-		return ref, args
+		return ref
 	}
-	return areasRef(sheet, now), args
+	return areasRef(sheet, now)
 }
 
 // rowLook is how a row of a sheet part looks: its own style and height, and

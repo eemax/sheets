@@ -116,6 +116,17 @@ func (c *calc) analyse() {
 		}
 		return seen[f]
 	}
+	c.j.dynamic = func(sheet string, row, col int) bool {
+		s := c.wb.Sheet(sheet)
+		if s == nil {
+			return false
+		}
+		if _, legacy := legacyArray(s, row, col); legacy {
+			return false
+		}
+		_, _, fill, ok := book.ArrayAt(sheet, row, col)
+		return ok && fill.R1 == row && fill.C1 == col
+	}
 	c.j.oneCell = func(sheet string, row, col int) bool {
 		s := c.wb.Sheet(sheet)
 		if s == nil {

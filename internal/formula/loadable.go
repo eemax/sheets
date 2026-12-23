@@ -244,6 +244,9 @@ func Loadable(stored string) error {
 			sheet := i > 0 && f[i-1] == '!'
 			ranged := next == ':' || i > 0 && f[i-1] == ':'
 			i = j
+			if n := len(xlpm); len(word) > n && strings.EqualFold(word[:n], xlpm) && isDigit(word[n]) {
+				return fmt.Errorf("%s cannot be a name of LET or LAMBDA: it starts with a digit", word[n:])
+			}
 			if rowZero(word) {
 				return fmt.Errorf("%s: there is no row 0", word)
 			}
@@ -262,6 +265,8 @@ func Loadable(stored string) error {
 					return fmt.Errorf("its calls stand more than %d deep in each other", maxNested)
 				}
 				i++
+			case ranged && next != '!' && trimmedEnd(word):
+				return fmt.Errorf("the file has %s as typed, and Excel stores such a reference as a function, TRIMRANGE's", word)
 			case next == '!' || sheet || ranged:
 				other()
 			case c >= '0' && c <= '9' || c == '.':
@@ -432,13 +437,19 @@ func rowZero(word string) bool {
 	return true
 }
 
+// trimmedEnd tells whether a word is an end of A2:.A9 or A2.:A9.
+func trimmedEnd(word string) bool {
+	bare := strings.Trim(word, ".")
+	return len(bare) == len(word)-1 && isRefWord(bare)
+}
+
 // sigOf is what Excel takes in a call of a function, as a file stores its
 // name: one newer than Excel 2007 stored without its prefix is a name
 // unknown to Excel, which it loads whatever the arguments.
 //
 // A LET's or a LAMBDA's own name passes too, whatever function it is spelled
-// like: Excel does not let a person type LET(rate,LAMBDA(x,x*2),rate(5)), and
-// opens it from a file, where the name has its own prefix.
+// like: typed, LET(rate,LAMBDA(x,x*2),rate(5)) calls the function RATE, which
+// Excel refuses for its arguments; a file can have the name with its prefix.
 func sigOf(word, name string) *callSig {
 	if len(word) > len(xlpm) && strings.EqualFold(word[:len(xlpm)], xlpm) {
 		return nil

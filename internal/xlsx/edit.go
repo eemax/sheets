@@ -326,7 +326,7 @@ func (e *Editor) Set(sheet string, row, col int, v input.Value) error {
 	case v.Kind == grid.Bool:
 		err = e.f.SetCellBool(sheet, cell, v.Bool)
 	case v.Kind == grid.Number:
-		err = e.f.SetCellFloat(sheet, cell, v.Num, -1, 64)
+		err = e.setNumber(sheet, cell, v.Num)
 	}
 	if err != nil {
 		return fmt.Errorf("%s: %w", grid.FormatRef(sheet, grid.Range{R1: row, C1: col, R2: row, C2: col}), err)

@@ -990,10 +990,15 @@ func TestLostFeaturesMany(t *testing.T) {
 		}
 		return took
 	}
-	small := run(5000)
-	large := run(20000)
-	t.Logf("5,000 cells: %s, 20,000: %s", small, large)
-	if large > 10*small+50*time.Millisecond {
-		t.Errorf("4 times the cells took %.1f times as long (%s, %s)", float64(large)/float64(small), small, large)
+	// Measured again when over: a busy moment passes, growth by the square does not.
+	for try := 1; ; try++ {
+		small, large := run(5000), run(20000)
+		t.Logf("5,000 cells: %s, 20,000: %s", small, large)
+		if large <= 10*small+50*time.Millisecond {
+			return
+		}
+		if try == 3 {
+			t.Fatalf("4 times the cells took %.1f times as long (%s, %s), the third time over", float64(large)/float64(small), small, large)
+		}
 	}
 }

@@ -135,3 +135,59 @@ func (b *Book) linked() []string {
 	sort.Strings(out)
 	return out
 }
+
+// rules lists each sheet's conditional formats by their rank among its rules,
+// which says which wins, the kind of each and what it says: "on Order: rule 2,
+// expression over A2:E10 says $B2>2".
+func (b *Book) rules() []string {
+	var out []string
+	var wb struct {
+		Sheets []struct {
+			Name string `xml:"name,attr"`
+			ID   string `xml:"http://schemas.openxmlformats.org/officeDocument/2006/relationships id,attr"`
+		} `xml:"sheets>sheet"`
+	}
+	_, top := b.rels("")
+	main := top["officeDocument"][0]
+	if xml.Unmarshal(b.files[main], &wb) != nil {
+		return nil
+	}
+	parts, _ := b.rels(main)
+	for _, s := range wb.Sheets {
+		var ws struct {
+			Rules []struct {
+				Sqref string `xml:"sqref,attr"`
+				Rule  []struct {
+					Type     string   `xml:"type,attr"`
+					Priority int      `xml:"priority,attr"`
+					Stop     string   `xml:"stopIfTrue,attr"`
+					F        []string `xml:"formula"`
+				} `xml:"cfRule"`
+			} `xml:"conditionalFormatting"`
+		}
+		xml.Unmarshal(b.files[parts[s.ID]], &ws)
+		type rule struct {
+			priority int
+			says     string
+		}
+		var all []rule
+		for _, el := range ws.Rules {
+			areas := strings.Fields(el.Sqref)
+			for _, r := range el.Rule {
+				says := r.Type + " over " + strings.Join(areas, " ")
+				if len(r.F) > 0 {
+					says += " says " + strings.Join(r.F, "; ")
+				}
+				if r.Stop == "1" || r.Stop == "true" {
+					says += ", and stops"
+				}
+				all = append(all, rule{r.Priority, says})
+			}
+		}
+		sort.SliceStable(all, func(i, j int) bool { return all[i].priority < all[j].priority })
+		for i, r := range all {
+			out = append(out, fmt.Sprintf("on %s: rule %d, %s", s.Name, i+1, r.says))
+		}
+	}
+	return out
+}

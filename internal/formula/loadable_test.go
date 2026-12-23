@@ -10,7 +10,6 @@ import (
 // (scripts/oracle/excel's Refusals has them too): Loadable lets them by. So
 // it does a text above 255 characters and calls 64 and 65 deep.
 var typedOnly = map[string]bool{"LET(x,1)": true, "LET(x,1,y,2)": true,
-	"LET(rate,LAMBDA(x,x*2),rate(5))": true, "LET(n,LAMBDA(x,y,x+y),n(1,2))": true, "LAMBDA(rate,rate(5))(LAMBDA(x,x*2))": true, "LET(round,LAMBDA(x,x*2),ROUND(5))": true,
 	"Nope[x]": true}
 
 // TestLoadableIsExcels holds Loadable to every answer of desktop Excel: it
@@ -93,6 +92,24 @@ func TestLoadableSaysWhy(t *testing.T) {
 		err := Loadable(f)
 		if err == nil || err.Error() != want {
 			t.Errorf("=%s: %v, want %s", f, err, want)
+		}
+	}
+}
+
+// A trimmed reference stored as typed: desktop Excel called a file with one in a
+// dropdown damaged (2026-12-23).
+func TestLoadableTrimmed(t *testing.T) {
+	for _, f := range []string{"$A$2:.$A$9", "D!$A$2:.$A$9", "SUM(A2.:A9)", "SUM(A2.:.A9)", "SUM(D!B:.B)"} {
+		if Loadable(f) == nil {
+			t.Errorf("=%s passes as stored", f)
+		}
+		if err := Loadable(ToFile(f)); err != nil {
+			t.Errorf("=%s: %v", ToFile(f), err)
+		}
+	}
+	for _, f := range []string{"SUM(A2:A9)", "x.y+1", "SUM(1.5,.5)", "SUM(A1:INDEX(A:A,3))", "a.b:c.d"} {
+		if err := Loadable(f); err != nil {
+			t.Errorf("=%s: %v", f, err)
 		}
 	}
 }

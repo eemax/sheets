@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
 )
 
@@ -203,7 +204,7 @@ func features(data []byte, maxRules int) ([]Feature, int, error) {
 		if strings.HasPrefix(n.Name, "_xlnm.") || strings.HasPrefix(n.Name, recordPrefix) {
 			continue
 		}
-		f := Feature{Kind: FeatureName, Where: n.Name, What: strings.TrimSpace(n.Ref)}
+		f := Feature{Kind: FeatureName, Where: n.Name, What: formula.Shown(strings.TrimSpace(n.Ref))}
 		if n.LocalSheetID != "" {
 			if i, err := strconv.Atoi(n.LocalSheetID); err == nil && i < len(wbx.Sheets) {
 				f.Sheet = wbx.Sheets[i].Name

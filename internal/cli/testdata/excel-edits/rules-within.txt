@@ -1,0 +1,219 @@
+# What desktop Excel does with the edit of this name in cases/, recorded by
+# scripts/oracle.sh record-edits. Never edit this file by hand (docs/excel-oracle.md):
+# the sum is of everything below it.
+sum	6facbd286185ad95a994bf0f7221a7f145d4b7a6c9ce900a2300f1f086ac42c7
+desktop	desktop Excel for Mac; 16.118 (build 1214); macOS en_US@rg=sezzzz, separators .,, currency $; 2026-12-23
+asked	8ff6089f184c5f96
+after
+sheet Cells
+A1	"Item"
+B1	"Units"
+C1	"Price"
+E1	"Beside"
+G1	21	plain =SUM(B2:B8)
+A2	"Apple"
+B2	3
+C2	1.5
+E2	10
+G2	450	plain =SUM(E2:E10)
+A3	"Pear"
+B3	1
+C3	2.5
+E3	20
+G3	5	plain =B6
+E4	30
+G4	40	plain =E5
+A5	"Plum"
+B5	2
+C5	3.5
+E5	40
+G5	9	plain =B11
+A6	"Fig"
+B6	5
+C6	4.5
+E6	50
+A7	"Lime"
+B7	4
+C7	5.5
+E7	60
+A8	"Kiwi"
+B8	6
+C8	6.5
+E8	70
+E9	80
+E10	90
+A11	"below"
+B11	9
+table WCells A1:C8 ["Item" "Units" "Price"]
+sheet Gone
+A1	"Item"
+B1	"Units"
+C1	"Price"
+E1	"Beside"
+G1	19	plain =SUM(B2:B6)
+A2	"Apple"
+B2	3
+C2	1.5
+E2	10
+G2	450	plain =SUM(E2:E10)
+A3	"Pear"
+B3	1
+C3	2.5
+E3	20
+G3	5	plain =B4
+A4	"Fig"
+B4	5
+C4	4.5
+E4	30
+G4	40	plain =E5
+A5	"Lime"
+B5	4
+C5	5.5
+E5	40
+G5	9	plain =B9
+A6	"Kiwi"
+B6	6
+C6	6.5
+E6	50
+E7	60
+E8	70
+A9	"below"
+B9	9
+E9	80
+E10	90
+table WGone A1:C6 ["Item" "Units" "Price"]
+sheet Rows
+A1	"Item"
+B1	"Units"
+C1	"Price"
+E1	"Beside"
+G1	21	plain =SUM(B2:B8)
+A2	"Apple"
+B2	3
+C2	1.5
+E2	10
+G2	450	plain =SUM(E2:E11)
+A3	"Pear"
+B3	1
+C3	2.5
+E3	20
+G3	5	plain =B6
+A5	"Plum"
+B5	2
+C5	3.5
+E5	30
+G5	40	plain =E6
+A6	"Fig"
+B6	5
+C6	4.5
+E6	40
+G6	9	plain =B11
+A7	"Lime"
+B7	4
+C7	5.5
+E7	50
+A8	"Kiwi"
+B8	6
+C8	6.5
+E8	60
+E9	70
+E10	80
+A11	"below"
+B11	9
+E11	90
+table WRows A1:C8 ["Item" "Units" "Price"]
+sheet Out
+A1	"Item"
+B1	"Units"
+C1	"Price"
+E1	"Beside"
+G1	19	plain =SUM(B2:B6)
+A2	"Apple"
+B2	3
+C2	1.5
+E2	10
+G2	420	plain =SUM(E2:E9)
+A3	"Pear"
+B3	1
+C3	2.5
+E3	20
+G3	5	plain =B4
+A4	"Fig"
+B4	5
+C4	4.5
+E4	40
+G4	9	plain =B9
+A5	"Lime"
+B5	4
+C5	5.5
+E5	50
+A6	"Kiwi"
+B6	6
+C6	6.5
+E6	60
+E7	70
+E8	80
+A9	"below"
+B9	9
+E9	90
+table WOut A1:C6 ["Item" "Units" "Price"]
+on Cells: rule over A2:C3 A6:C8 says $A2<>$A1
+on Cells: rule over A4:C5 says $A4<>$A2
+on Cells: rule over B2 B4:B8 says $B3>2
+on Cells: rule over B3 says $B5>2
+on Cells: rule over C4:C6 says $B1>2
+on Cells: rule over C7:C8 says $B5>2
+on Cells: validation over A2:C3 A6:C8 says $A2<>$A1
+on Cells: validation over A4:C5 says $A4<>$A2
+on Gone: rule over A2:C3 A5:C6 says $A2<>$A1
+on Gone: rule over A4:C4 says $A4<>#REF!
+on Gone: rule over B2 B4:B6 says $B3>2
+on Gone: rule over B3 says #REF!>2
+on Gone: rule over C4 says $B3>2
+on Gone: rule over C5 says #REF!>2
+on Gone: rule over C6 says $B4>2
+on Gone: validation over A2:C3 A5:C6 says $A2<>$A1
+on Gone: validation over A4:C4 says $A4<>#REF!
+on Out: rule over A2:C3 A5:C6 says $A2<>$A1
+on Out: rule over A4:C4 says $A4<>#REF!
+on Out: rule over B2 B4:B6 says $B3>2
+on Out: rule over B3 says #REF!>2
+on Out: rule over C4 says $B3>2
+on Out: rule over C5 says #REF!>2
+on Out: rule over C6 says $B4>2
+on Out: validation over A2:C3 A5:C6 says $A2<>$A1
+on Out: validation over A4:C4 says $A4<>#REF!
+on Rows: rule over A2:C4 A6:C8 says $A2<>$A1
+on Rows: rule over A5:C5 says $A5<>$A3
+on Rows: rule over B2 B5:B8 says $B3>2
+on Rows: rule over B3:B4 says $B5>2
+on Rows: rule over C5:C6 says $B2>2
+on Rows: rule over C7:C8 says $B5>2
+on Rows: validation over A2:C4 A6:C8 says $A2<>$A1
+on Rows: validation over A5:C5 says $A5<>$A3
+on Cells: rule 1, expression over A2:C3 A6:C8 says $A2<>$A1
+on Cells: rule 2, expression over C7:C8 says $B5>2
+on Cells: rule 3, expression over B2 B4:B8 says $B3>2
+on Cells: rule 4, expression over A4:C5 says $A4<>$A2
+on Cells: rule 5, expression over B3 says $B5>2
+on Cells: rule 6, expression over C4:C6 says $B1>2
+on Gone: rule 1, expression over A2:C3 A5:C6 says $A2<>$A1
+on Gone: rule 2, expression over C6 says $B4>2
+on Gone: rule 3, expression over B2 B4:B6 says $B3>2
+on Gone: rule 4, expression over A4:C4 says $A4<>#REF!
+on Gone: rule 5, expression over B3 says #REF!>2
+on Gone: rule 6, expression over C4 says $B3>2
+on Gone: rule 7, expression over C5 says #REF!>2
+on Rows: rule 1, expression over A2:C4 A6:C8 says $A2<>$A1
+on Rows: rule 2, expression over C7:C8 says $B5>2
+on Rows: rule 3, expression over B2 B5:B8 says $B3>2
+on Rows: rule 4, expression over A5:C5 says $A5<>$A3
+on Rows: rule 5, expression over B3:B4 says $B5>2
+on Rows: rule 6, expression over C5:C6 says $B2>2
+on Out: rule 1, expression over A2:C3 A5:C6 says $A2<>$A1
+on Out: rule 2, expression over C6 says $B4>2
+on Out: rule 3, expression over B2 B4:B6 says $B3>2
+on Out: rule 4, expression over A4:C4 says $A4<>#REF!
+on Out: rule 5, expression over B3 says #REF!>2
+on Out: rule 6, expression over C4 says $B3>2
+on Out: rule 7, expression over C5 says #REF!>2

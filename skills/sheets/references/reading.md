@@ -32,13 +32,16 @@
   result, so pandas, previews and other tools read current numbers, never
   stale ones. The calculator follows Excel: tested on 68,000 formulas of
   800 workbooks Excel saved, it gives Excel's result for 99.8% of those it
-  computes. It does about 250 functions, among them XLOOKUP, FILTER, SORT,
-  UNIQUE, LET, the financial ones (NPV, IRR, PMT, XIRR), table references
+  computes. It does about 270 functions, among them XLOOKUP, FILTER, SORT,
+  UNIQUE, LET, LAMBDA with MAP, REDUCE, SCAN, BYROW, BYCOL and MAKEARRAY,
+  GROUPBY and PIVOTBY, REGEXTEST, REGEXEXTRACT and REGEXREPLACE, TREND and
+  LINEST, the financial ones (NPV, IRR, PMT, XIRR), table references
   (`Sales[Units]`, `[@Price]`) and array arithmetic
   (`SUMPRODUCT((A2:A9="East")*B2:B9)`).
 - `?` marks a formula with no result yet, with the reason: a function the
-  calculator lacks (LAMBDA, CELL, statistical distributions such as
-  NORM.DIST, bond pricing), cells of another workbook the file keeps no
+  calculator lacks (CELL, statistical distributions such as NORM.DIST, bond
+  pricing), a pattern it does not follow (look-ahead `(?=…)`,
+  back-references `\1`), cells of another workbook the file keeps no
   values of, or a formula reading one. Excel computes it on open. A
   result that depends on Excel's language is not guessed either: text
   such as `1,200`,
