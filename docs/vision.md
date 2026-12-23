@@ -147,8 +147,7 @@ drive the roadmap more than any benchmark does.
   - evals that can fail: B's and C's tests;
   - the Excel check.
 - **Horizon 2, months:**
-  - no daemon: a program that keeps a workbook open holds it itself, through
-    the package `sheets`;
+  - session mode is deferred, with no measured need;
   - the Python client is a thin wrapper over the CLI;
   - history goes through git: `sheets diff` as a diff driver, receipts on
     pull requests, `check` as a CI step;

@@ -538,8 +538,7 @@ became a Business Standard one, which has desktop Excel too. As planned:
 
 ## Horizon 2, to be cut into packages after the gate
 
-- **Session mode:** no daemon; a program holds a workbook through the package
-  `sheets` (see [deferred.md](deferred.md)).
+- **Session mode:** deferred (see [deferred.md](deferred.md)).
 - **A Python client:** a thin wrapper over the CLI, not a client of a
   session.
 - **History:** through git: `sheets diff` as a diff driver for `.xlsx`,
