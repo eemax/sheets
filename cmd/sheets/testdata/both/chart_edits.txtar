@@ -74,6 +74,21 @@ exec sheets write six.xlsx Rang!A6
 stdout '^to check: .* is outside the chart at Rang!D1 .*, which would mislead with it: 7 slices are too many for a pie \(at most 6\); use a bar chart$'
 ! stdout 'to finish'
 
+# What the title speaks of comes out on the other side of its plan, or below
+# zero: the title was written before.
+stdin plan
+exec sheets write plan.xlsx P
+exec sheets chart add plan.xlsx P --y Utfall --against Budget --title 'Havsvik kom inte upp i budget'
+exec sheets set plan.xlsx P!C3 47
+! stdout 'to check'
+exec sheets set plan.xlsx P!C3 53
+stdout '^to check: Havsvik, which the title of the chart at P!E1 speaks of \("Havsvik kom inte upp i budget"\), is now over Budget$'
+exec sheets set plan.xlsx P!C3 54
+! stdout 'to check'
+exec sheets chart set plan.xlsx P!E1 --title 'Utfallet är stabilt'
+exec sheets set plan.xlsx P!C2 -4
+stdout '^to check: Utfall, which the title of the chart at P!E1 speaks of .*, now goes below zero$'
+
 # A sheet renamed, copied with its chart, the original's chart deleted: the
 # copy draws its own cells, with a name of its own.
 stdin rank
@@ -124,3 +139,8 @@ Finland	3100000
 Danmark	2
 Island	1
 Belgien	1
+-- plan --
+Varumärke	Budget	Utfall
+Nordfjäll	52	61
+Havsvik	48	41
+Lumen	31	23

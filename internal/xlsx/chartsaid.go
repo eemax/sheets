@@ -249,6 +249,9 @@ func (s *ChartSpec) saidOf(old *ChartSpec, at string) (left []Unfinished, check 
 			}
 		}
 	}
+	if kept {
+		check = append(check, s.turned(old, chart)...)
+	}
 	if kept && TitleNumber(s.Title) && !sameData(old, s) {
 		check = append(check, fmt.Sprintf("%s states a number in its title (%q), and its data changed", chart, s.Title))
 	}
@@ -256,6 +259,36 @@ func (s *ChartSpec) saidOf(old *ChartSpec, at string) (left []Unfinished, check 
 		check = append(check, fmt.Sprintf("%s would mislead now: %s", chart, err))
 	}
 	return left, check
+}
+
+// turned is what the title speaks of that has come out on the other side of
+// what it is held against, or has gone below zero, since the title was given.
+func (s *ChartSpec) turned(old *ChartSpec, chart string) (check []string) {
+	if s.Against > 0 && old.Against > 0 && len(s.Series) == 2 && len(old.Series) == 2 {
+		side := func(c *ChartSpec, name string) int {
+			i := slices.IndexFunc(c.CategoryText, func(t string) bool { return strings.EqualFold(t, name) })
+			plan, value := c.Series[c.Against-1].Data, c.Series[2-c.Against].Data
+			if i < 0 || i >= len(plan) || i >= len(value) || !isNum(plan[i]) || !isNum(value[i]) {
+				return 0
+			}
+			return cmp.Compare(value[i], plan[i])
+		}
+		for _, n := range namesAll(s.Title, s.CategoryText) {
+			if then, now := side(old, n), side(s, n); then*now < 0 {
+				check = append(check, fmt.Sprintf("%s, which the title of %s speaks of (%q), is now %s %s", n, chart, s.Title, map[bool]string{true: "over", false: "under"}[now > 0], s.Series[s.Against-1].Text))
+			}
+		}
+	}
+	below := func(d []float64) bool {
+		return slices.ContainsFunc(d, func(v float64) bool { return isNum(v) && v < 0 })
+	}
+	for _, sr := range s.Series {
+		i := slices.IndexFunc(old.Series, func(o SeriesSpec) bool { return strings.EqualFold(o.Text, sr.Text) })
+		if i >= 0 && below(sr.Data) && !below(old.Series[i].Data) && TitleNames(s.Title, []string{sr.Text}) != "" {
+			check = append(check, fmt.Sprintf("%s, which the title of %s speaks of (%q), now goes below zero", sr.Text, chart, s.Title))
+		}
+	}
+	return check
 }
 
 // putName puts a name in a title for the one it had, where that stands in it
