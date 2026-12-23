@@ -175,6 +175,9 @@ func TestWithoutByHand(t *testing.T) {
 			if err := sameCells(left.Now(), want); err != nil {
 				t.Fatal(err)
 			}
+			if a, b := run(left.Now(), "name --list").Said[0].Text, run(want, "name --list").Said[0].Text; a != b {
+				t.Errorf("its names: %s, by hand %s", a, b)
+			}
 			for _, s := range want.Sheets() {
 				a, _ := left.Now().View(s)
 				b, _ := want.View(s)

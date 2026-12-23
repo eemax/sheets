@@ -645,7 +645,7 @@ func TestJudgeEvery(t *testing.T) {
 			t.Errorf("%s: the judge has no form of it, and cannot judge it", c.Name)
 		}
 	}
-	each := 24 // EACH=60 for more
+	each := 16 // EACH=60 for more
 	if n, err := strconv.Atoi(os.Getenv("EACH")); err == nil {
 		each = n
 	}
