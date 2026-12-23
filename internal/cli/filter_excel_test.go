@@ -16,7 +16,7 @@ import (
 )
 
 var (
-	filterSays = regexp.MustCompile(`^on (\S+): autoFilter (ref="[^"]*") \((.*)\)$`)
+	filterSays = regexp.MustCompile(`^on (\S+): (?:table (\S+) )?autoFilter (ref="[^"]*") \((.*)\)$`)
 	hiddenSays = regexp.MustCompile(`^on (\S+): rows (\d+):(\d+) (?:level \d+ )?hidden$`)
 )
 
@@ -121,17 +121,17 @@ func TestFilterAsExcel(t *testing.T) {
 		}
 		for _, l := range want.After {
 			g := filterSays.FindStringSubmatch(l)
-			if g == nil || !strings.Contains(g[3], "filterColumn") || g[1] == "T06" { // T06: a table's filter over the same rows, set later
+			if g == nil || !strings.Contains(g[4], "filterColumn") || g[1] == "T06" && g[2] == "" { // T06: the table's filter over the same rows was set later
 				continue
 			}
-			text := "<autoFilter " + g[2] + ">" + inXML(g[3]) + "</autoFilter>"
+			text := "<autoFilter " + g[3] + ">" + inXML(g[4]) + "</autoFilter>"
 			f, err := filter.Parse(text)
 			if err != nil {
 				t.Errorf("%s: %s: %v in %s", e.Name, g[1], err, text)
 				continue
 			}
 			s := wb.Sheet(g[1])
-			on := filter.Over(wb, s, "", f)
+			on := filter.Over(wb, s, g[2], f)
 			show, err := on.Judge(nil)
 			if err != nil {
 				t.Logf("%s: %s: not judged: %v", e.Name, g[1], err)

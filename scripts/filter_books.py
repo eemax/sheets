@@ -150,7 +150,8 @@ def in_sheets(q):
         return [["fill", "BOOK", f"{sheet}!{c1}{r1}" + (f":{c2}{r2}" if c2 else ""), "--count", str(count)] + (["--right"] if right else [])]
     if g := re.fullmatch(r'set value of range "([A-Z]+\d+)" of worksheet "([^"]+)" of wb to "?([^"{]+)"?', q):
         return [["set", "BOOK", f"{g[2]}!{g[1]}", g[3]]]
-    return filtered(q) or edited(q)
+    done = filtered(q)
+    return edited(q) if done is None else done # [] is Excel refusing it, and sheets with nothing to do
 
 TABLES = {**{f"T{i:02d}": f"Orders{i}" for i in range(1, 7)}, "Totals": "Summed", "Totals2": "Summed2"}
 def quoted(v):
@@ -182,10 +183,10 @@ def filtered(q):
         if not rest:
             return [["filter", "BOOK", sheet, "--clear", col]]
         c = condition(rest)
-        return c and [["filter", "BOOK", f"{sheet}!{ref}", f"{col} {c}"]]
+        return None if c is None else [["filter", "BOOK", f"{sheet}!{ref}", f"{col} {c}"]]
     if g := re.fullmatch(r'autofilter range \(range object of list object 1 of worksheet "([^"]+)" of wb\) field (\d+) (.*)', q):
         c = condition(g[3])
-        return c and [["filter", "BOOK", TABLES[g[1]], f"{letter(int(g[2]))} {c}"]]
+        return None if c is None else [["filter", "BOOK", TABLES[g[1]], f"{letter(int(g[2]))} {c}"]]
     if q.startswith("show all data autofilter object of list object"):
         return []  # Excel's script refuses it
     for how, flag in (("show all data ", "--clear"), ("set autofilter mode of ", "--off"), ("apply filter ", "--reapply")):
@@ -323,6 +324,10 @@ case("filter-edit-clear-one", "One of two filtered columns cleared after a row w
     P("P01"), on(E, "P01", 1, 'criteria1 "=North"'), f'set value of {R("P01", "A10:C10")} to {{{{"West", "Closed", 5}}}}', on(E, "P01", 1, ""),
     P("P02"), on(E, "P02", 1, 'criteria1 "=North"'), f'set value of {R("P02", "A10:C10")} to {{{{"West", "Open", 5}}}}', on(E, "P02", 1, "", "A1"),
     P("P03"), f'set value of {R("P03", "A10:C10")} to {{{{"West", "Closed", 5}}}}', on(E, "P03", 2, "")], ("filters",))
+case("filter-folded", "A filter that lets all of a folded group's rows through, some of them, and one cleared by its column.", E, [
+    ("Folded", 1, 'criteria1 "=South"'), ("Folded2", 2, 'criteria1 "=Closed"')], ("filters",))
+case("filter-folded-clear", "A filter over a folded group cleared by its column, and taken off.", E, [
+    ("Folded", 2, 'criteria1 "=Open"'), ("Folded", 2, ""), ("Folded2", 2, 'criteria1 "=Open"'), 'set autofilter mode of worksheet "Folded2" of wb to false'], ("filters",))
 case("filter-edit-rows", "Whole rows put in and deleted under a filter in use.", E, [
     P("P01"), f'insert into range (entire row of {R("P01", "3:3")}) shift shift down', P("P02"), f'delete range (entire row of {R("P02", "3:3")}) shift shift up', P("P03"), f'delete range (entire row of {R("P03", "5:5")}) shift shift up',
     P("P04"), f'delete range (entire row of {R("P04", "4:6")}) shift shift up', P("P05"), f'insert into range (entire row of {R("P05", "10:10")}) shift shift down', P("P06"), f'delete range (entire row of {R("P06", "9:10")}) shift shift up',

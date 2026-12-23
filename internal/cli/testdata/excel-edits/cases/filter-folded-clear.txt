@@ -1,0 +1,11 @@
+# A filter over a folded group cleared by its column, and taken off.
+book: internal/cli/testdata/excel-edits/books/orders.xlsx
+show: filters
+excel: autofilter range range "A1:D9" of worksheet "Folded" of wb field 2 criteria1 "=Open"
+excel: autofilter range range "A1:D9" of worksheet "Folded" of wb field 2
+excel: autofilter range range "A1:D9" of worksheet "Folded2" of wb field 2 criteria1 "=Open"
+excel: set autofilter mode of worksheet "Folded2" of wb to false
+sheets: ["filter", "BOOK", "Folded!A1:D9", "B = Open"]
+sheets: ["filter", "BOOK", "Folded", "--clear", "B"]
+sheets: ["filter", "BOOK", "Folded2!A1:D9", "B = Open"]
+sheets: ["filter", "BOOK", "Folded2", "--off"]

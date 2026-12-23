@@ -303,7 +303,10 @@ Excel stored there over the same cells and compares the rows hidden.
 - **A column that is filtered deleted:** the others judge the rows again; the only
   one, and every row shows. In a table too.
 - **A filter shows rows hidden by hand or folded** that it lets through, and clearing it
-  shows every row of its range.
+  shows every row of its range. As soon as it shows one row of a folded group the group's
+  fold mark goes, though others of its rows stay hidden (`excel-edits/filter-folded`).
+- **filter-name-left**: taken off, a filter leaves its hidden name `_FilterDatabase` in the
+  file. sheets takes that away too.
 - **A sheet has one filter, each table its own.** Asked to filter another range inside
   the one there, Excel takes the one there; sheets refuses
   (**filter-one-range**).

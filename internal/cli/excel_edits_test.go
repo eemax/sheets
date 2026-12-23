@@ -197,13 +197,15 @@ func runEdit(t *testing.T, e *excel.Edit, answer *excel.EditAnswer) string {
 			return ""
 		}
 	}
-	for _, l := range want {
-		if !slices.Contains(got, l) {
+	wantAt, wanted := ofSheets(want)
+	gotAt, had := ofSheets(got)
+	for i, l := range want {
+		if !had[wantAt[i]+l] {
 			said.WriteString("- " + l + "\n")
 		}
 	}
-	for _, l := range got {
-		if !slices.Contains(want, l) {
+	for i, l := range got {
+		if !wanted[gotAt[i]+l] {
 			said.WriteString("+ " + l + "\n")
 		}
 	}
@@ -220,6 +222,24 @@ func runEdit(t *testing.T, e *excel.Edit, answer *excel.EditAnswer) string {
 		return "the same lines in another order"
 	}
 	return said.String()
+}
+
+// ofSheets gives what comes before each line to tell its sheet, whose cells stand
+// under "sheet <name>": B3 of one sheet is not B3 of another. The rest of the lines
+// name theirs.
+func ofSheets(lines []string) (at []string, have map[string]bool) {
+	at, have = make([]string, len(lines)), map[string]bool{}
+	sheet := ""
+	for i, l := range lines {
+		if name, ok := strings.CutPrefix(l, "sheet "); ok {
+			sheet = name + "\n"
+		}
+		if strings.Contains(l, "\t") {
+			at[i] = sheet
+		}
+		have[at[i]+l] = true
+	}
+	return at, have
 }
 
 // plainFormats writes number formats without the backslashes Excel puts before what

@@ -14,3 +14,14 @@ excel: autofilter range range "F1:F14" of worksheet "T06" of wb field 1 criteria
 excel: autofilter range (range object of list object 1 of worksheet "T06" of wb) field 2 criteria1 "=Open"
 excel: autofilter range (range object of list object 1 of worksheet "Totals" of wb) field 2 criteria1 "=Open"
 excel: autofilter range (range object of list object 1 of worksheet "Totals2" of wb) field 3 criteria1 filter above average operator filter dynamic
+sheets: ["filter", "BOOK", "Orders1", "B = Open"]
+sheets: ["filter", "BOOK", "Orders2", "B = Open"]
+sheets: ["filter", "BOOK", "Orders2", "C > 50"]
+sheets: ["filter", "BOOK", "Orders3", "C top 3"]
+sheets: ["filter", "BOOK", "Orders4", "B = Open"]
+sheets: ["filter", "BOOK", "Orders5", "B = Open"]
+sheets: ["filter", "BOOK", "Orders5", "--off"]
+sheets: ["filter", "BOOK", "T06!F1:F14", "F > 4"]
+sheets: ["filter", "BOOK", "Orders6", "B = Open"]
+sheets: ["filter", "BOOK", "Summed", "B = Open"]
+sheets: ["filter", "BOOK", "Summed2", "C above average"]

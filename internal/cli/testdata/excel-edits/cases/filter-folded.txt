@@ -1,0 +1,7 @@
+# A filter that lets all of a folded group's rows through, some of them, and one cleared by its column.
+book: internal/cli/testdata/excel-edits/books/orders.xlsx
+show: filters
+excel: autofilter range range "A1:D9" of worksheet "Folded" of wb field 1 criteria1 "=South"
+excel: autofilter range range "A1:D9" of worksheet "Folded2" of wb field 2 criteria1 "=Closed"
+sheets: ["filter", "BOOK", "Folded!A1:D9", "A = South"]
+sheets: ["filter", "BOOK", "Folded2!A1:D9", "B = Closed"]
