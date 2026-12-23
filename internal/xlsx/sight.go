@@ -116,7 +116,8 @@ type ChartSight struct {
 }
 
 // SeriesSight is what one series of a chart plots, as references
-// (Sheet!$B$2:$B$9).
+// (Sheet!$B$2:$B$9), or as Excel writes values the chart holds itself: "Rate",
+// {"Low","High"}, {0.05,0.25}.
 type SeriesSight struct {
 	Kind                     string // its own type, in a chart of more than one
 	Name, Categories, Values string
@@ -778,6 +779,9 @@ func (s *Sight) chart(p *pkg, part string) ChartSight {
 	color := func(v string) string { return s.palette.color(colorRef{RGB: v}) }
 	for _, x := range c.Series {
 		y := SeriesSight{Kind: x.Kind, Name: x.Name, Categories: x.Categories, Values: x.Values, Color: color(x.Color)}
+		if x.Fixed != nil {
+			y.fix(x.Fixed)
+		}
 		for _, v := range x.PointColors {
 			y.PointColors = append(y.PointColors, color(v))
 		}

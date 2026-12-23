@@ -113,6 +113,22 @@ func (p *painter) chart(sh *sheet, pc placedChart) {
 	var cats []string
 	for i, s := range c.Series {
 		sr := series{name: "Series " + itoa(i+1), kind: s.Kind, values: sh.numbers(s.Values), color: palette(i)}
+		if s.Fixed != nil {
+			if s.Fixed.Name != "" {
+				sr.name = s.Fixed.Name
+			}
+			if s.Fixed.Values != nil {
+				sr.values = s.Fixed.Values
+			}
+			if cats == nil && base != "scatter" && s.Fixed.Categories != nil {
+				cats = s.Fixed.Categories
+			}
+			for _, x := range s.Fixed.Categories {
+				if v, err := strconv.ParseFloat(x, 64); err == nil && base == "scatter" {
+					sr.xs = append(sr.xs, v)
+				}
+			}
+		}
 		if s.Name != "" {
 			if ls := sh.labels(s.Name); len(ls) > 0 && ls[0] != "" {
 				sr.name = ls[0]

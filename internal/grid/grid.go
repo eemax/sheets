@@ -176,6 +176,15 @@ type ChartSeries struct {
 	// Outline marks a line drawn along the edge of an area series of the
 	// same data: part of how the area looks, not data of its own.
 	Outline bool `json:"-"`
+	// Fixed is what the series draws from values of its own, without cells.
+	Fixed *FixedSeries `json:"-"`
+}
+
+// FixedSeries are values written into a chart, in the place of references.
+type FixedSeries struct {
+	Name       string
+	Categories []string
+	Values     []float64 // NaN for none
 }
 
 // Shown returns the chart as described to a reader: without the outline

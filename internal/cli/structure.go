@@ -349,6 +349,7 @@ sources. Deleting refuses while formulas elsewhere still refer to the sheet,
 unless --force (those references then become #REF!, as in Excel).`,
 	}
 	var before, after string
+	var from string
 	var first, last, force bool
 	report := func(ed book.Editor, res *structResult) {
 		res.Sheets = a.sheetList(ed)
@@ -427,8 +428,26 @@ unless --force (those references then become #REF!, as in Excel).`,
 	cp := &cobra.Command{
 		Use:   "copy <file> <sheet> <new-name>",
 		Short: "Duplicate a sheet's cells and formatting",
-		Args:  cobra.ExactArgs(3),
+		Long: `Copy a sheet, with its formatting, tables, rules, names, charts and pictures.
+
+  sheets sheet copy book.xlsx Sales Backup
+  sheets sheet copy book.xlsx Rates --from prices.xlsx   # of another workbook, only read
+
+A sheet of another workbook looks here as it does there: where the two themes
+or default fonts differ, its colours and fonts are written out, and no longer
+change with the theme. A formula that reads what stays behind (other sheets)
+becomes the value it shows, and the output says which. Of a CSV file the values
+come. The new name can be left out where its own is free.`,
+		Args: func(cmd *cobra.Command, args []string) error {
+			if from != "" {
+				return cobra.RangeArgs(2, 3)(cmd, args)
+			}
+			return cobra.ExactArgs(3)(cmd, args)
+		},
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if cmd.Flags().Changed("from") {
+				return a.bringSheet(from, args)
+			}
 			return a.edit(args[0], false, func(ed book.Editor, res *structResult) error {
 				notes, err := ed.CopySheet(args[1], args[2])
 				if err != nil {
@@ -441,6 +460,7 @@ unless --force (those references then become #REF!, as in Excel).`,
 			})
 		},
 	}
+	cp.Flags().StringVar(&from, "from", "", "take the sheet from this workbook or CSV file")
 	move := &cobra.Command{
 		Use:   "move <file> <sheet>",
 		Short: "Change a sheet's position",

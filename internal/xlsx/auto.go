@@ -322,6 +322,10 @@ func (a *Auto) CopySheet(from, to string) (notes []string, err error) {
 	err = a.on(func(e *Editor) error { notes, err = e.CopySheet(from, to); return err })
 	return
 }
+func (a *Auto) BringSheet(other Other, sheet, to string) (notes []string, err error) {
+	err = a.on(func(e *Editor) error { notes, err = e.BringSheet(other, sheet, to); return err })
+	return
+}
 func (a *Auto) MoveSheet(name, before, after string, first, last bool) error {
 	return a.on(func(e *Editor) error { return e.MoveSheet(name, before, after, first, last) })
 }

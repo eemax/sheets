@@ -71,6 +71,8 @@ type Editor interface {
 	RenameSheet(from, to string) error
 	DeleteSheet(name string) error
 	CopySheet(from, to string) (notes []string, err error)
+	// BringSheet copies a sheet of another workbook, under its own name for to "".
+	BringSheet(other xlsx.Other, sheet, to string) (notes []string, err error)
 	MoveSheet(name, before, after string, first, last bool) error
 	SetVisible(name string, visible bool) error
 	// References lists formulas and names elsewhere that refer to a sheet.

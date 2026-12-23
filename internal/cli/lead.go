@@ -87,7 +87,7 @@ var grammars = map[string]grammar{
 	"cols insert":  {words: []wordKind{isBlock, isText}, flags: map[string]wordKind{"before": isPlain}},
 	"sheet add":    {flags: map[string]wordKind{"after": isSheet, "before": isSheet}},
 	"sheet rename": {words: []wordKind{isSheet, isPlain}},
-	"sheet copy":   {words: []wordKind{isSheet, isPlain}},
+	"sheet copy":   {words: []wordKind{isSheet, isPlain}, flags: map[string]wordKind{"from": isPlain}},
 	"sheet delete": {words: []wordKind{isSheet}},
 	"sheet move":   {words: []wordKind{isSheet}, flags: map[string]wordKind{"after": isSheet, "before": isSheet}},
 	"sheet hide":   {words: []wordKind{isSheet}},

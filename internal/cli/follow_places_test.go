@@ -315,6 +315,7 @@ var editKinds = map[string]string{
 	"MoveRange": "move", "RenameSheet": "sheet rename", "DeleteSheet": "sheet delete", "MoveSheet": "sheet move", "SetVisible": "sheet hide", "AddSheet": "sheet add",
 	"SortRange": "sort", "Set": "set", "View": "view",
 	"CopySheet":   "- TestFollowCopiedSheet",
+	"BringSheet":  "- TestBringEverySheet",
 	"ExtendTable": "- TestFollowGrownTable",
 	"RenameName":  "- TestFollowNameRenamed",
 	"SetName":     "- TestFollowNothingMoved", "DeleteName": "- TestFollowNothingMoved",
