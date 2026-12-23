@@ -26,6 +26,8 @@ type Options struct {
 	Headers bool        // draw column letters and row numbers
 	MaxRows int         // cap on rows drawn (default 60)
 	MaxCols int         // cap on columns drawn (default 26)
+
+	open opening // for the tests
 }
 
 // Result describes what was drawn.
@@ -97,11 +99,6 @@ func load(path string, opts Options) (*sheet, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
-	f, err := excelize.OpenReader(bytes.NewReader(data))
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
 
 	var gs *grid.Sheet
 	if opts.Sheet == "" {
@@ -119,9 +116,6 @@ func load(path string, opts Options) (*sheet, error) {
 		opts.MaxCols = 26
 	}
 	sh := &sheet{name: gs.Name, cells: map[[2]int]*cell{}, wb: wb, gridlines: true}
-	if v, err := f.GetSheetView(gs.Name, 0); err == nil && v.ShowGridLines != nil {
-		sh.gridlines = *v.ShowGridLines
-	}
 
 	// What to draw: the range asked for, or the used range from A1 with
 	// the charts on the sheet.
@@ -151,6 +145,43 @@ func load(path string, opts Options) (*sheet, error) {
 	}
 	if sh.rg.Cols() > opts.MaxCols {
 		sh.rg.C2 = sh.rg.C1 + opts.MaxCols - 1
+	}
+
+	// The rest comes from excelize, given only the rows drawn: it holds all
+	// it opens, at many times the size of the file.
+	part, computable := data, true
+	if len(data) >= partFrom && opts.open != openAll || opts.open == openPart {
+		var rows xlsx.SheetRows
+		if rows, computable = rowsRead(wb, gs, sh.rg); !computable {
+			rows = xlsx.SheetRows{}
+			addDrawn(rows, gs, sh.rg)
+		}
+		part = xlsx.RowsOnly(data, rows)
+	}
+	f, err := excelize.OpenReader(bytes.NewReader(part))
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	// A formula to compute may read cells anywhere: then all is opened.
+	var all *excelize.File
+	defer func() {
+		if all != nil {
+			all.Close()
+		}
+	}()
+	computing := func(c *grid.Cell) (*excelize.File, error) {
+		if len(part) == len(data) || computable && computes(c) {
+			return f, nil
+		}
+		var err error
+		if all == nil {
+			all, err = excelize.OpenReader(bytes.NewReader(data))
+		}
+		return all, err
+	}
+	if v, err := f.GetSheetView(gs.Name, 0); err == nil && v.ShowGridLines != nil {
+		sh.gridlines = *v.ShowGridLines
 	}
 
 	// Geometry. Excel widths count characters of the default font
@@ -199,7 +230,7 @@ func load(path string, opts Options) (*sheet, error) {
 		if t.Range.Intersect(sh.rg).Empty() {
 			continue
 		}
-		with, left, err := xlsx.TableLooks(data, gs.Name, sh.rg.R1, sh.rg.R2)
+		with, left, err := xlsx.TableLooks(part, gs.Name, sh.rg.R1, sh.rg.R2)
 		if err != nil {
 			for _, t := range gs.Tables {
 				left = append(left, t.Name)
@@ -234,7 +265,9 @@ func load(path string, opts Options) (*sheet, error) {
 			}
 			text, _ := f.GetCellValue(gs.Name, name)
 			if raw.Formula != "" && (raw.Pending || text == "") {
-				if v, err := f.CalcCellValue(gs.Name, name); err == nil {
+				if from, err := computing(raw); err != nil {
+					return nil, err
+				} else if v, err := from.CalcCellValue(gs.Name, name); err == nil {
 					text = v
 				} else if strings.HasPrefix(err.Error(), "#") {
 					text = err.Error()
@@ -268,7 +301,7 @@ func load(path string, opts Options) (*sheet, error) {
 	}
 
 	// Banding and other conditional fills of the form sheets writes.
-	sh.banding(f, data)
+	sh.banding(f, part)
 	for r := sh.rg.R1; r <= sh.rg.R2; r++ {
 		if !auto[r-sh.rg.R1] {
 			continue
