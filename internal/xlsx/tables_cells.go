@@ -70,12 +70,20 @@ func (e *Editor) checkBand(b band, what string) error {
 		}
 		return grid.Range{}, false
 	}
-	const why = "%s over %s covers cells beside them too, and its formula reads cells by their address: it cannot hold for both"
+	// What Excel does with such a rule has not been asked (docs/deferred.md).
+	across := func(what, command string, r, clear grid.Range) error {
+		return &CannotDo{refuse("%s over %s covers cells beside them too, and its formula reads cells by their address: it cannot hold for both. Take it off and add it again after, once for these columns and once for those beside", what, r).Error(),
+			fmt.Sprintf("sheets %s %s --clear", command, cliRange(b.sheet, clear))}
+	}
 	if sec := e.patches.conds[b.sheet]; sec != nil {
 		sec.each(func(el []byte) []byte {
 			withSqref(el, func(sq string) string {
 				if r, ok := rule(sq); ok && err == nil && refersTo(el) {
-					err = refuse(why, "a conditional format", r)
+					clear := r
+					for _, o := range sqrefRanges(sq) {
+						clear = clear.Union(o)
+					}
+					err = across("a conditional format", "cond", r, clear)
 				}
 				return sq
 			})
@@ -85,7 +93,7 @@ func (e *Editor) checkBand(b band, what string) error {
 	for _, rec := range e.Records() {
 		if rec.Kind == "cond" && strings.EqualFold(rec.Sheet, b.sheet) && err == nil {
 			if r, ok := rule(rec.Range().String()); ok {
-				err = &CannotDo{refuse("a conditional format over %s, which sheets keeps through fmt, covers cells beside them too: remove it, and add it again after", r).Error(), "sheets cond --clear"}
+				err = &CannotDo{refuse("a conditional format over %s, which sheets keeps through fmt, covers cells beside them too: remove it, and add it again after", r).Error(), fmt.Sprintf("sheets cond %s --clear", cliRange(b.sheet, r))}
 			}
 		}
 	}
@@ -95,7 +103,7 @@ func (e *Editor) checkBand(b band, what string) error {
 	}
 	for _, dv := range dvs {
 		if r, ok := rule(dv.Sqref); ok && err == nil && (formula.HasRelativeRefs(unescapeXML(dv.Formula1)) || formula.HasRelativeRefs(unescapeXML(dv.Formula2))) {
-			err = refuse(why, "a validation", r)
+			err = across("a validation", "validate", r, r)
 		}
 	}
 	if err != nil {
@@ -105,7 +113,7 @@ func (e *Editor) checkBand(b band, what string) error {
 		for _, el := range x14DvEl.FindAll(part, -1) {
 			withSqref(el, func(sq string) string {
 				if r, ok := rule(sq); ok && err == nil {
-					err = refuse(why, "a validation", r)
+					err = across("a validation", "validate", r, r)
 				}
 				return sq
 			})

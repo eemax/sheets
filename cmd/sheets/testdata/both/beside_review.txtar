@@ -1,0 +1,113 @@
+# An Excel table and a list of its width: rows of values alone could be for either.
+stdin d.tsv
+exec sheets write a.xlsx D!A1
+exec sheets table add a.xlsx D!A1:C3 Sales
+cp a.xlsx start.xlsx
+stdin person.tsv
+! exec sheets write a.xlsx D --append
+stderr 'D holds several tables, and which one these rows are for is not clear: Excel table Sales \(A1:C3\), E1:G4; nothing was written'
+stdin two.tsv
+! exec sheets write a.xlsx D --append
+stderr 'Excel table Sales \(A1:C3\), E1:G4; nothing'
+cmp a.xlsx start.xlsx
+
+# What was chosen is said, where there was a choice to make.
+stdin person.tsv
+exec sheets write a.xlsx D!E1 --append
+stdout 'wrote 1 row × 3 cols to D!E5:G5 \(the table in E1:G4\)$'
+stdin sale.json
+exec sheets write a.xlsx D --append
+stdout 'wrote 1 row × 2 cols to D!A4:B4 \(Excel table Sales\)$'
+stdin sale.json
+exec sheets write a.xlsx D --append --json
+stdout '"table":"Excel table Sales"'
+stdin sale.json
+exec sheets write a.xlsx Sales --append
+stdout 'wrote 1 row × 2 cols to D!A6:B6$'
+
+# The names of records are never a row of values.
+cp a.xlsx start.xlsx
+stdin other.json
+! exec sheets write a.xlsx D --append
+stderr 'no table of D has the records'' columns \(Foo, Bar\): D!A1:C6 has Item, Qty, Net; D!E1:G5 has Owner, Age, City; nothing was written'
+stdin other.json
+! exec sheets write a.xlsx Sales --append
+stderr 'the table in D!A1:C6 has none of the records'' columns \(Foo, Bar\): its own are Item, Qty, Net; nothing was written'
+stdin d2.tsv
+exec sheets write one.xlsx D!A1
+stdin other.json
+! exec sheets write one.xlsx D --append
+stderr 'none of the records'' columns'
+stdin other.json
+exec sheets write new.xlsx D --append
+stdout 'to D!A1:B2'
+
+# A part of a table is not where rows go.
+! exec sheets write a.xlsx 'Sales[Net]' --append -i person.tsv
+stderr 'rows go to a table, not to a part of it: give Sales in place of Sales\[Net\]; nothing was written'
+! exec sheets write a.xlsx 'Sales[#Headers]' --append -i person.tsv
+stderr 'give Sales in place of'
+cmp a.xlsx start.xlsx
+
+# A rule over the table and what stands beside it, which reads cells by their
+# address: refused, with what helps.
+stdin notes.tsv
+exec sheets write s.xlsx D!A1
+exec sheets cond s.xlsx 'D!A2:E50' '=$B2>2' fill=lightyellow
+stdin two.tsv
+! exec sheets write s.xlsx D --append
+stderr '\(sheets cond ''D!A2:E50'' --clear\)$'
+exec sheets cond s.xlsx 'D!A2:E50' --clear
+exec sheets cond s.xlsx 'D!A2:B50' '=$B2>2' fill=lightyellow
+exec sheets cond s.xlsx 'D!D2:E50' '=$B2>2' fill=lightyellow
+exec sheets validate s.xlsx 'D!A2:E50' formula '=$B2>0'
+stdin two.tsv
+! exec sheets write s.xlsx D --append
+stderr '\(sheets validate ''D!A2:E50'' --clear\)$'
+exec sheets validate s.xlsx 'D!A2:E50' --clear
+stdin two.tsv
+exec sheets write s.xlsx D --append
+stdout 'to D!A5:B5'
+exec sheets read s.xlsx D!A5:E6
+stdout 'source ledger'
+
+# Rows deleted from a table with nothing beside it, and with only a rule, a
+# name or a look beside it.
+stdin d2.tsv
+exec sheets write solo.xlsx D!A1
+exec sheets table add solo.xlsx D!A1:C4 Solo
+exec sheets set solo.xlsx D!A6 below E!A1 '=SUM(D!B2:B4)'
+cp solo.xlsx look.xlsx
+exec sheets script solo.xlsx -e 'workbook.getTable("Solo").deleteRowsAt(1, 1)'
+exec sheets read solo.xlsx D!A1:C5
+stdout '^5\tbelow'
+exec sheets read solo.xlsx E!A1 --formulas
+stdout 'SUM\(D!B2:B3\)'
+exec sheets style look.xlsx D!E5 fill=yellow
+exec sheets script look.xlsx -e 'workbook.getTable("Solo").deleteRowsAt(1, 1)'
+exec sheets style look.xlsx D!E5 --list
+stdout 'yellow|FFFF00|FFFF99'
+-- d.tsv --
+Item	Qty	Net		Owner	Age	City
+a	1	10		Ann	30	Oslo
+b	2	20		Bo	40	Rome
+				Cy	50	Paris
+-- d2.tsv --
+Item	Qty	Net
+a	1	10
+b	2	20
+c	3	30
+-- person.tsv --
+Di	60	Berlin
+-- two.tsv --
+d	4
+-- sale.json --
+[{"Qty": 7, "Item": "rec"}]
+-- other.json --
+[{"Foo": "q", "Bar": 5}]
+-- notes.tsv --
+Item	Qty		Owner	Anna
+a	1
+b	2
+c	3		updated
+Total	=SUM(B2:B4)		source ledger

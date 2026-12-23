@@ -1199,7 +1199,7 @@ func (t *jsTable) AddRows(index goja.Value, values goja.Value) {
 		return
 	}
 	into := t.listed() // read before the editor opens: reading saves
-	res, err := writeRows(t.s.editor(), t.s.file, grid.QuoteSheet(sheet.Name), rows, false, true, false, into)
+	res, err := writeRows(t.s.editor(), t.s.file, grid.QuoteSheet(sheet.Name), rows, false, true, noNames, into)
 	t.s.must(err)
 	t.s.cells += res.Rows * res.Cols
 	t.s.written = append(t.s.written, res.written...)
@@ -1226,7 +1226,10 @@ func (t *jsTable) DeleteRowsAt(index int, howMany goja.Value) {
 	if index < 0 || index+count > body.Rows() {
 		t.s.fail("deleteRowsAt(%d, %d): the table has %d rows", index, count, body.Rows())
 	}
-	wb, sheet, all := t.s.state(), t.sheet(), t.listed().Range
+	wb, sheet, all := t.s.state(), t.sheet(), t.part("#All").r
+	if !t.excel {
+		all = t.listed().Range
+	}
 	alone, err := deleteTableRows(t.s.editor(), wb, sheet, all, body.R1+index, body.R1+index+count-1)
 	t.s.must(err)
 	done := fmt.Sprintf("%s deleted from %s", plural(count, "row"), t.name)

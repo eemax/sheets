@@ -36,7 +36,7 @@ exec sheets write b.xlsx D --append
 stdout 'wrote 1 row × 2 cols to D!D6:E6'
 stdin one.json
 exec sheets write b.xlsx D --append
-stdout 'wrote 1 row × 1 col to D!A6$'
+stdout 'wrote 1 row × 1 col to D!A6 \(Excel table One\)$'
 # A name both have says nothing; one neither has is refused.
 exec sheets set b.xlsx D!E1 Qty
 stdin both.json

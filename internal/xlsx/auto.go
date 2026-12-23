@@ -293,6 +293,9 @@ func (a *Auto) InsertTableRows(sheet string, all grid.Range, at, n int) error {
 	return a.on(func(e *Editor) error { return e.InsertTableRows(sheet, all, at, n) })
 }
 func (a *Auto) DeleteTableRows(sheet string, all grid.Range, from, to int) error {
+	if a.e == nil && a.s.nothingBeside(sheet, all) {
+		return a.DeleteRows(sheet, from, to) // the same, and streaming
+	}
 	return a.on(func(e *Editor) error { return e.DeleteTableRows(sheet, all, from, to) })
 }
 func (a *Auto) AddSheet(name, before, after string) error {

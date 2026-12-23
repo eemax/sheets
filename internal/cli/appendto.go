@@ -19,7 +19,15 @@ import (
 // listed is a table rows can be appended to.
 type listed struct {
 	analyze.Region
-	excel string // its name, for an Excel table
+	excel   string // its name, for an Excel table
+	several bool   // the sheet holds others
+}
+
+func (l *listed) String() string {
+	if l.excel != "" {
+		return "Excel table " + l.excel
+	}
+	return "the table in " + l.Range.String()
 }
 
 // lists are the tables of a sheet, Excel's and others, top to bottom.
@@ -29,7 +37,7 @@ func lists(wb *grid.Workbook, s *grid.Sheet) []listed {
 		t := s.TableAt(reg.Range)
 		if t == nil || t.Range != reg.Range {
 			if reg.IsTable() {
-				out = append(out, listed{reg, ""})
+				out = append(out, listed{Region: reg})
 			}
 			continue
 		}
@@ -50,42 +58,50 @@ func lists(wb *grid.Workbook, s *grid.Sheet) []listed {
 				reg.Body.R1++
 			}
 		}
-		out = append(out, listed{reg, t.Name})
+		out = append(out, listed{Region: reg, excel: t.Name})
+	}
+	for i := range out {
+		out[i].several = len(out) > 1
 	}
 	return out
 }
 
 // called finds the Excel table an append names in place of a sheet: Sales, or
 // Sales[#All] where a sheet has the name too.
-func called(wb *grid.Workbook, ref string) (sheet, table string, plain bool) {
+func called(wb *grid.Workbook, ref string) (sheet, table string, plain bool, err error) {
 	name, inner, bracket := strings.Cut(strings.TrimSpace(ref), "[")
-	if bracket && !strings.EqualFold(inner, "#All]") && !strings.EqualFold(inner, "#Data]") && inner != "]" {
-		return "", "", false
-	}
 	for _, s := range wb.Sheets {
 		for _, t := range s.Tables {
-			if strings.EqualFold(t.Name, name) {
-				return s.Name, t.Name, !bracket
+			if !strings.EqualFold(t.Name, name) {
+				continue
 			}
+			if bracket && !strings.EqualFold(inner, "#All]") && !strings.EqualFold(inner, "#Data]") && inner != "]" {
+				give := t.Name
+				if wb.Sheet(name) != nil {
+					give += "[#All]"
+				}
+				return "", "", false, fmt.Errorf("--append: rows go to a table, not to a part of it: give %s in place of %s; nothing was written", shellQuote(give), ref)
+			}
+			return s.Name, t.Name, !bracket, nil
 		}
 	}
-	return "", "", false
+	return "", "", false, nil
 }
 
 // appendList chooses the table an append means, nil for none, and maps the
 // input's columns to its own when the first row names them. named is an Excel
 // table that was named; sure, that it was not its sheet that was meant.
-func appendList(wb *grid.Workbook, s *grid.Sheet, anchor *grid.Range, named string, sure bool, rows [][]input.Value, header bool) (*listed, []int, error) {
+func appendList(wb *grid.Workbook, s *grid.Sheet, anchor *grid.Range, named string, sure bool, rows [][]input.Value, first firstRow) (*listed, []int, error) {
 	all := lists(wb, s)
 	match := func(l *listed) ([]int, bool, error) {
-		if !header {
+		if first == noNames {
 			return nil, false, nil
 		}
 		var reg *analyze.Region
 		if l != nil {
 			reg = &l.Region
 		}
-		return matchHeader(wb, s, reg, rows[0])
+		return matchHeader(wb, s, reg, rows[0], first == allNames)
 	}
 	only := func(l *listed) (*listed, []int, error) {
 		cols, ok, err := match(l)
@@ -137,10 +153,13 @@ func appendList(wb *grid.Workbook, s *grid.Sheet, anchor *grid.Range, named stri
 	var fits []*listed
 	var maps [][]int
 	var wrong error
+	var lacks []*noneOf // tables with none of the records' columns
 	for i := range among {
 		cols, ok, err := match(&among[i])
 		if ok {
 			fits, maps = append(fits, &among[i]), append(maps, cols)
+		} else if n := (*noneOf)(nil); errors.As(err, &n) {
+			lacks = append(lacks, n)
 		} else if err != nil {
 			wrong = errors.Join(wrong, err)
 		}
@@ -150,6 +169,9 @@ func appendList(wb *grid.Workbook, s *grid.Sheet, anchor *grid.Range, named stri
 	}
 	if len(fits) == 0 && wrong != nil {
 		return nil, nil, wrong
+	}
+	if len(fits) == 0 && len(lacks) > 0 {
+		return nil, nil, noneHas(s, lacks)
 	}
 	if i := slices.Index(fits, its); its != nil && i >= 0 {
 		return its, maps[i], nil
@@ -162,34 +184,35 @@ func appendList(wb *grid.Workbook, s *grid.Sheet, anchor *grid.Range, named stri
 		for _, r := range rows {
 			width = max(width, len(r))
 		}
-		var tables []*listed
-		excel := false
 		for i := range among {
-			l := &among[i]
-			excel = excel || l.excel != ""
-			if width <= l.Range.Cols() {
-				fits = append(fits, l)
-				if l.excel != "" {
-					tables = append(tables, l)
-				}
+			if width <= among[i].Range.Cols() {
+				fits = append(fits, &among[i])
 			}
 		}
-		// An Excel table before notes or a list beside it, unless the rows
-		// are as wide as the list and not as the table.
-		if len(tables) == 1 && (tables[0].Range.Cols() == width || !slices.ContainsFunc(fits, func(l *listed) bool { return l.excel == "" && l.Range.Cols() == width })) {
-			return tables[0], nil, nil
-		}
-		if len(fits) == 1 && !excel {
+		switch len(fits) {
+		case 1:
 			return fits[0], nil, nil
-		}
-		if len(fits) == 0 || excel && len(tables) == 0 {
-			fits = nil
+		case 0: // wider than all of them
 			for i := range among {
 				fits = append(fits, &among[i])
 			}
 		}
 	}
 	return nil, nil, whichList(wb, s, fits)
+}
+
+// noneHas refuses records none of whose columns any table has.
+func noneHas(s *grid.Sheet, lacks []*noneOf) error {
+	const most = 6
+	var has []string
+	for _, n := range lacks[:min(len(lacks), most)] {
+		has = append(has, n.table+" has "+strings.Join(n.has, ", "))
+	}
+	if n := len(lacks); n > most {
+		has = append(has, fmt.Sprintf("… %d more", n-most))
+	}
+	return fmt.Errorf("--append: no table of %s has the records' columns (%s): %s; nothing was written",
+		grid.QuoteSheet(s.Name), strings.Join(lacks[0].names, ", "), strings.Join(has, "; "))
 }
 
 // whichList refuses an append that could mean several tables.
