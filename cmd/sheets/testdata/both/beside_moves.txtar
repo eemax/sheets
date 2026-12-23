@@ -46,13 +46,14 @@ stdout 'whose formulas now cover the new rows$'
 exec sheets read c.xlsx D!A10:E12 --format tsv
 stdout '^Wide	list	of	five	cols$'
 
-# A hidden row in the way is refused.
+# A folded row stays where it is, and the cells pass through it.
 stdin d.tsv
 exec sheets write h.xlsx D!A1
 exec sheets table add h.xlsx D!A1:B5 One
 exec sheets rows group h.xlsx D!4 --fold
-! exec sheets script h.xlsx -e 'workbook.getTable("One").deleteRowsAt(0, 1)'
-stderr 'row 4 is hidden: show the rows first'
+exec sheets script h.xlsx -e 'workbook.getTable("One").deleteRowsAt(0, 1)'
+exec sheets info h.xlsx
+stdout 'grouped rows 4 \(folded\)|grouped row 4 \(folded\)|grouped rows 4:4 \(folded\)'
 
 # A total written by hand as an Excel table's last row counts as one.
 stdin d.tsv

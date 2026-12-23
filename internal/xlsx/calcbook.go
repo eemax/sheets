@@ -60,6 +60,16 @@ func (b *gridBook) Extent(sheet string) (int, int, bool) {
 	return max(u.R2, 0), max(u.C2, 0), true
 }
 
+// Start is the first row and column a sheet uses.
+func (b *gridBook) Start(sheet string) (int, int) {
+	s := b.sheet(sheet)
+	if s == nil {
+		return 1, 1
+	}
+	u := s.Used()
+	return u.R1, u.C1
+}
+
 func (b *gridBook) RowHidden(sheet string, row int) bool {
 	s := b.sheet(sheet)
 	return s != nil && s.RowHidden(row)

@@ -7,7 +7,7 @@ import (
 )
 
 // labelsOf draws a chart and gives its labels as they stand.
-func labelsOf(s ChartSpec) []box {
+func labelsOf(s ChartSpec) []labelBox {
 	s.Font, s.div = "Calibri", 1
 	d := &draw{spec: s, cells: s, id: 1, w: float64(s.Width), h: float64(s.Height), accent: rgb(Palette[0]), face: s.Font}
 	d.title()
@@ -25,7 +25,7 @@ func labelsOf(s ChartSpec) []box {
 func TestLabelsNeverOnEachOther(t *testing.T) {
 	r := rand.New(rand.NewSource(1))
 	names := []string{"IT", "Övriga poster", "Tull", "Marknad", "Lokaler", "Frakt och spedition", "Löner", "El"}
-	check := func(what string, s ChartSpec, bs []box) int {
+	check := func(what string, s ChartSpec, bs []labelBox) int {
 		moved := 0
 		for i, b := range bs {
 			if b.moved() && s.Type == "pie" {

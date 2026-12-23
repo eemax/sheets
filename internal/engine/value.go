@@ -26,6 +26,7 @@ const (
 	Error
 	Array // a grid of values, from an array constant or an array result
 	Ref   // a reference: one or more areas of a sheet
+	Func  // a function: a LAMBDA, or one given by its name (see lambda.go)
 )
 
 // Value is a formula value. Errors keep their code ("#N/A") in Str.
@@ -36,6 +37,7 @@ type Value struct {
 	Bool bool
 	Arr  *Arr
 	Ref  *RefV
+	Fn   *function
 }
 
 // Arr is an array, row by row.

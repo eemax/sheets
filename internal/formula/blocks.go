@@ -1,6 +1,7 @@
 package formula
 
 import (
+	"fmt"
 	"regexp"
 	"slices"
 	"strings"
@@ -364,4 +365,53 @@ func OffSheet(f, sheet string) string {
 		}
 	}
 	return b.String()
+}
+
+// RelativeRefs gives how far the relative references of a formula held in a
+// cell are from it, in rows and in columns, each number once; ranges tells
+// whether one of them is the end of a range.
+func RelativeRefs(f string, row, col int) (rows, cols []int, ranges bool) {
+	ps := tokenize(f)
+	for i, p := range ps {
+		if !p.isRef {
+			continue
+		}
+		if p.kind != colRef && !p.rowAbs && !slices.Contains(rows, p.row-row) {
+			rows = append(rows, p.row-row)
+		}
+		if p.kind != rowRef && !p.colAbs && !slices.Contains(cols, p.col-col) {
+			cols = append(cols, p.col-col)
+		}
+		ranges = ranges || i+2 < len(ps) && !ps[i+1].isRef && ps[i+1].text == ":" && ps[i+2].isRef
+	}
+	return rows, cols, ranges
+}
+
+// AsFrom writes a formula with its relative references as distances from the
+// cell that holds it: two cells hold the same formula, filled from one to the
+// other, where this is the same.
+func AsFrom(f string, row, col int) string {
+	var out strings.Builder
+	for _, p := range tokenize(f) {
+		if !p.isRef {
+			out.WriteString(p.text)
+			continue
+		}
+		out.WriteString("\x00" + p.sheet)
+		if p.kind != colRef {
+			if p.rowAbs {
+				fmt.Fprintf(&out, "\x00R%d", p.row)
+			} else {
+				fmt.Fprintf(&out, "\x00R[%d]", p.row-row)
+			}
+		}
+		if p.kind != rowRef {
+			if p.colAbs {
+				fmt.Fprintf(&out, "\x00C%d", p.col)
+			} else {
+				fmt.Fprintf(&out, "\x00C[%d]", p.col-col)
+			}
+		}
+	}
+	return out.String()
 }

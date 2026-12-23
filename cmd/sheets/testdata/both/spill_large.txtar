@@ -1,0 +1,48 @@
+# A result too large to lay out is unknown, with a reason, and so is what reads
+# a cell of its range: never a 0 for a cell left empty.
+stdin start.tsv
+exec sheets write b.xlsx Plan!A1
+exec sheets set b.xlsx Sums!Z1 x
+exec sheets set b.xlsx 'Plan!H1' '=SUM(Sums!B2:B9)' 'Plan!H2' '=Sums!C5+1' 'Plan!H3' '=H1*2' 'Plan!H4' '=SUM(Sums!ZZ1:ZZ9)'
+stdout 'Plan!H1 = 0'
+exec sheets clear b.xlsx Sums!Z1
+exec sheets set b.xlsx Sums!A1 '=SEQUENCE(Plan!B1,100)'
+stdout 'Sums!A1: its result fills 3001 × 100 cells, and sheets lays out at most 300000'
+exec sheets read b.xlsx Plan!H1:H4
+stdout '^1\t\?'
+stdout '^2\t\?'
+stdout '^3\t\?'
+stdout '^4\t0$'
+exec sheets set b.xlsx Plan!I1 '=SUM(Sums!A1#)' Plan!I2 '=INDEX(Sums!A1:CV3001,3,1)' Plan!I3 '=INDIRECT("Sums!C5")'
+stdout 'not evaluated: Plan!I1, Plan!I2, Plan!I3'
+exec sheets check b.xlsx
+stdout '8 formulas; results: 1 stored and vouched for, 7 missing'
+
+# Something in its way: that is known.
+exec sheets set b.xlsx Sums!D9 7
+stdout 'Sums!A1 #SPILL!'
+exec sheets read b.xlsx Plan!H1:H3
+stdout '^1\t0$'
+exec sheets clear b.xlsx Sums!D9
+exec sheets read b.xlsx Plan!H1:H3
+stdout '^1\t\?'
+stdout '^3\t\?'
+
+# Small enough again: laid out, and read.
+exec sheets set b.xlsx Plan!B1 5
+exec sheets read b.xlsx Plan!H1:I4
+stdout '^1\t1008\t'
+stdout '^2\t404\t201$'
+stdout '^3\t2016\t403$'
+
+# And too large again: nothing of the old result stays.
+exec sheets set b.xlsx Plan!B1 4000
+exec sheets read b.xlsx Sums!A1:C3
+! stdout '102'
+exec sheets read b.xlsx Plan!H1:H3
+stdout '^1\t\?'
+exec sheets check b.xlsx
+stdout '7 missing'
+
+-- start.tsv --
+rows	3001

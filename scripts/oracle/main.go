@@ -38,6 +38,7 @@ const usage = `oracle asks real Excel, and holds sheets to its answers.
   oracle check-cases                       find the case formulas Excel will not load (one spoils the workbook)
   oracle refusals [<text> ...]             ask again what makes Excel call a file damaged (excel/refusals.go)
   oracle loads [--web] [<function> ...]    type the formulas of excel_loads.txt again: which does Excel not take
+  oracle try --in <file>                   type a file's formulas into desktop Excel, and print how it stores and shows them
   oracle clean                             delete uploads a stopped run left behind
 `
 
@@ -55,7 +56,7 @@ func main() {
 			return err
 		}
 		return os.WriteFile(a[0], b, 0o644)
-	}, "desktop": desktop, "plant": plant, "check-cases": checkCases, "refusals": refusals, "loads": loads, "book": caseBook, "clean": clean}
+	}, "desktop": desktop, "try": try, "plant": plant, "check-cases": checkCases, "refusals": refusals, "loads": loads, "book": caseBook, "clean": clean}
 	f := cmds[os.Args[1]]
 	if f == nil {
 		fmt.Fprint(os.Stderr, usage)

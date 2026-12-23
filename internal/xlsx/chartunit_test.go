@@ -12,8 +12,8 @@ import (
 	"github.com/xuri/excelize/v2"
 )
 
-// tableOf is a workbook with one table on S, its number columns in formats.
-func tableOf(t *testing.T, rows [][]any, formats ...string) *grid.Workbook {
+// chartTable is a workbook with one table on S, its number columns in formats.
+func chartTable(t *testing.T, rows [][]any, formats ...string) *grid.Workbook {
 	t.Helper()
 	f := excelize.NewFile()
 	defer f.Close()
@@ -97,7 +97,7 @@ func TestScaleSaid(t *testing.T) {
 		{name: "title with an amount", header: "Omsättning", format: kr, title: "Omsättningen växte med 0,4 miljoner", stored: 850000, shows: "850", under: "Belopp i tkr"},
 		{name: "title that names the column", header: "Omsättning", format: kr, title: "Omsättning växte med 0,4 miljoner", stored: 850000, shows: "850", under: "Belopp i tkr"},
 	} {
-		wb := tableOf(t, [][]any{{"Månad", tt.header}, {"A", tt.stored}, {"B", tt.stored / 2}}, "", tt.format)
+		wb := chartTable(t, [][]any{{"Månad", tt.header}, {"A", tt.stored}, {"B", tt.stored / 2}}, "", tt.format)
 		s := chartOver(t, wb, ChartSpec{Title: tt.title, Subtitle: tt.sub})
 		if tt.title == "" {
 			s = chartOver(t, wb, ChartSpec{Title: "Den växer", Subtitle: tt.sub})
@@ -147,7 +147,7 @@ func TestUnitsApart(t *testing.T) {
 		{"tkr and tkr", []any{"Q", "Utfall (tkr)", "Budget (tkr)"}, nil, "column", false},
 		{"tkr and Mkr by format", []any{"Q", "Utfall", "Budget"}, []string{"", `#,##0 "tkr"`, `#,##0 "Mkr"`}, "column", true},
 	} {
-		s := chartOver(t, tableOf(t, [][]any{tt.headers, {"A", 5, 4}, {"B", 6, 3}}, tt.formats...), ChartSpec{Type: tt.typ})
+		s := chartOver(t, chartTable(t, [][]any{tt.headers, {"A", 5, 4}, {"B", 6, 3}}, tt.formats...), ChartSpec{Type: tt.typ})
 		if err := s.refused(); err != nil != tt.refused {
 			t.Errorf("%s: %v", tt.name, err)
 		}
@@ -177,7 +177,7 @@ func TestTitlesKeepToOneLanguage(t *testing.T) {
 			}
 			rows = append(rows, row)
 		}
-		s := chartOver(t, tableOf(t, rows, "", tt.format, tt.format), ChartSpec{})
+		s := chartOver(t, chartTable(t, rows, "", tt.format, tt.format), ChartSpec{})
 		if s.head != tt.title || s.sub != tt.under {
 			t.Errorf("%v: %q over %q, want %q over %q", tt.headers, s.head, s.sub, tt.title, tt.under)
 		}
@@ -188,7 +188,7 @@ func TestPieSaysShareOnce(t *testing.T) {
 	for header, want := range map[string]string{
 		"Andel": "Andel av totalen", "Andel av försäljningen": "Andel av försäljningen", "Kostnad": "Kostnad, andel av totalen",
 	} {
-		s := chartOver(t, tableOf(t, [][]any{{"Månad", header}, {"Löner", .6}, {"Övrigt", .4}}, "", "0%"), ChartSpec{Type: "pie", Title: "Lönerna är störst"})
+		s := chartOver(t, chartTable(t, [][]any{{"Månad", header}, {"Löner", .6}, {"Övrigt", .4}}, "", "0%"), ChartSpec{Type: "pie", Title: "Lönerna är störst"})
 		if s.sub != want {
 			t.Errorf("%s: %q, want %q", header, s.sub, want)
 		}
@@ -223,7 +223,7 @@ func TestFlatAxis(t *testing.T) {
 		for i, v := range tt.values {
 			rows = append(rows, []any{fmt.Sprint("M", i), v})
 		}
-		s := chartOver(t, tableOf(t, rows), ChartSpec{Type: "line"})
+		s := chartOver(t, chartTable(t, rows), ChartSpec{Type: "line"})
 		part, _ := chartXML(s, 1)
 		code, step := written(t, part, "l")
 		if step != tt.step {
@@ -253,7 +253,7 @@ func TestScatterTicks(t *testing.T) {
 		for i, v := range tt.values {
 			rows = append(rows, []any{v, 100 + 10*i})
 		}
-		s := chartOver(t, tableOf(t, rows, tt.format), ChartSpec{Type: "scatter"})
+		s := chartOver(t, chartTable(t, rows, tt.format), ChartSpec{Type: "scatter"})
 		part, _ := chartXML(s, 1)
 		code, step := written(t, part, "b")
 		f := code[0]
@@ -296,7 +296,7 @@ func TestHoursAreCategories(t *testing.T) {
 		for i, v := range tt.times {
 			rows = append(rows, []any{v, 40 + i})
 		}
-		s := chartOver(t, tableOf(t, rows, tt.code), ChartSpec{Type: "line"})
+		s := chartOver(t, chartTable(t, rows, tt.code), ChartSpec{Type: "line"})
 		part, _ := chartXML(s, 1)
 		if strings.Contains(part, "<c:dateAx>") != tt.date || !strings.Contains(part, `formatCode="`+tt.format+`"`) {
 			t.Errorf("%s: an axis of dates %v, want %v, as %s (%s)", tt.name, !tt.date, tt.date, tt.format, s.CategoryFormat)
@@ -340,7 +340,7 @@ func TestNoPlotIsNegative(t *testing.T) {
 					case "rate":
 						s.Type, s.Rate = "column", 2
 					}
-					s = chartOver(t, tableOf(t, rows, formats...), s)
+					s = chartOver(t, chartTable(t, rows, formats...), s)
 					part, _ := chartXML(s, 1)
 					if s.refused() != nil {
 						refused++

@@ -14,7 +14,8 @@ import (
 // checkCases finds the case formulas Excel cannot load: one is enough for it
 // to call the whole workbook damaged. It halves each family's list until it
 // has them, so it costs little when there are none.
-func checkCases([]string) error {
+// With names of families, only those.
+func checkCases(families []string) error {
 	data, err := excel.ReadData(filepath.Join(casesDir, "data.txt"))
 	if err != nil {
 		return err
@@ -22,6 +23,9 @@ func checkCases([]string) error {
 	cases, err := excel.ReadCases(casesDir)
 	if err != nil {
 		return err
+	}
+	if len(families) > 0 {
+		cases = slices.DeleteFunc(cases, func(c excel.Case) bool { return !slices.Contains(families, c.Family) })
 	}
 	g, err := newGraph()
 	if err != nil {

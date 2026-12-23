@@ -40,7 +40,7 @@ func operandEnd(ts []token, i int) int {
 	for i < len(ts) && strings.TrimSpace(ts[i].text) == "" {
 		i++
 	}
-	closing := func(i int) int { // after the bracket that closes ts[i]
+	once := func(i int) int { // after the bracket that closes ts[i]
 		depth := 0
 		for ; i < len(ts); i++ {
 			switch ts[i].text {
@@ -53,6 +53,12 @@ func operandEnd(ts []token, i int) int {
 			}
 		}
 		return 0
+	}
+	closing := func(i int) int { // with the calls of what it gives: LAMBDA(x,x)(A2:A9)
+		for i = once(i); i > 0 && i < len(ts) && ts[i].text == "("; {
+			i = once(i)
+		}
+		return i
 	}
 	one := func(i int) int {
 		if end, other := otherBook(ts, i); other && end+1 < len(ts) {
@@ -138,8 +144,16 @@ func HasAt(f string) bool {
 	return false
 }
 
-// ShowAt writes each SINGLE(A2:A9) as the @A2:A9 Excel shows for it.
+// Shown is a formula as a file stores it, in the form a person types.
+func Shown(stored string) string { return ShowAt(FromFile(stored)) }
+
+// ShowAt writes a formula as Excel shows it: @A2:A9 for SINGLE(A2:A9), and
+// the newer forms (modern.go) as a person types them.
 func ShowAt(f string) string {
+	return showSingle(showModern(f))
+}
+
+func showSingle(f string) string {
 	if !strings.Contains(strings.ToUpper(f), "SINGLE(") {
 		return f
 	}
@@ -148,7 +162,7 @@ func ShowAt(f string) string {
 	for i := 0; i < len(ts); i++ {
 		if ts[i].call && strings.EqualFold(bare(ts[i].text), "SINGLE") {
 			if end := operandEnd(ts, i); end > i+3 {
-				inner := ShowAt(join(ts[i+2 : end-1]))
+				inner := showSingle(join(ts[i+2 : end-1]))
 				if in := lex(inner); operandEnd(in, 0) != len(in) || in[0].text == "@" {
 					inner = "(" + inner + ")"
 				}

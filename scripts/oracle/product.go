@@ -36,8 +36,8 @@ func newCaseAnswers(data *excel.Data, cases []excel.Case) *caseAnswers {
 }
 
 func (a *caseAnswers) at(sheet string, row, col int) (excel.Value, bool) {
-	if strings.EqualFold(sheet, "D") {
-		return a.data.Cells[[2]int{row, col}], true
+	if v, ok := a.data.At(sheet, row, col); ok {
+		return v, true
 	}
 	return a.cells[key(sheet, row, col)], true
 }
@@ -55,6 +55,14 @@ func product(args []string) error {
 	data, err := excel.ReadData(filepath.Join(casesDir, "data.txt"))
 	if err != nil {
 		return err
+	}
+	listed, err := excel.ReadCases(casesDir)
+	if err != nil {
+		return err
+	}
+	own := map[string]bool{} // families whose workbook has more sheets of data
+	for _, c := range listed {
+		own[c.Family] = own[c.Family] || c.Own
 	}
 	files, _ := filepath.Glob(filepath.Join(answersDir, "*.txt"))
 	total := &Comparison{Counts: map[string]int{}}
@@ -108,6 +116,9 @@ func product(args []string) error {
 		a, err := excel.ParseAnswers(family, b)
 		if err != nil {
 			return err
+		}
+		for i := range a.Cases {
+			a.Cases[i].Own = own[family]
 		}
 		if err := look(a.Cases); err != nil {
 			return err

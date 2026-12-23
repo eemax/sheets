@@ -1,0 +1,12 @@
+# The sheet S beside D: made-up sales with a header row, ties, blanks, a text among the
+# numbers and an error, then codes to take apart. As data.txt.
+A	General	"Brand"	"Alfa"	"Cobra"	"Alfa"	"Bris"	"Cobra"	"Alfa"	"Bris"	"alfa"	"Cobra"	blank	"Bris"	"Alfa"
+B	General	"Season"	"SS25"	"AW25"	"AW25"	"SS25"	"SS25"	"SS25"	"AW25"	"SS25"	"AW25"	"SS25"	"SS25"	"AW24"
+C	General	"Units"	10	20	30	5	15	10	20	7	blank	3	"n/a"	12
+D	#,##0.00	"Net"	100.5	250	300.25	45	150	99.5	210	70	80	30	55	-12
+E	yyyy-mm-dd	"Date"	45658	45689	45717	45658	45689	45717	45748	45658	45689	45717	45748	45658
+F	General	"Cost"	1	2	#N/A	4	5	6	7	8	#DIV/0!	10	11	12
+G	General	"Region"	"North"	"South"	"North"	"North"	"South"	"South"	"North"	"North"	"South"	"South"	"North"	"South"
+H	General	"Year"	2025	2025	2024	2025	2024	2025	2025	2024	2024	2025	2025	2024
+I	General	"Open"	TRUE	FALSE	TRUE	TRUE	FALSE	TRUE	TRUE	TRUE	FALSE	TRUE	FALSE	TRUE
+K	General	"AB-1234-M"	"AB-1234-XL"	"CD-98-S"	"ef-5678-L"	"GH 4321 XXL"	"no code"	"AB-1234-M / CD-98-S"	"2025-03-01"	"01/03/2025"	"SS25 Jacket, navy"	"Size: 38-40"	"a.b*c"	""	"Åre-1200-M"

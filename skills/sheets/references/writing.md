@@ -105,13 +105,36 @@
   conditional formats only when there are up to 1,000 of them (else
   `rules not compared`).
   `sheets check --against` gives the whole report.
+- **Totals by one or more fields** (sales by brand and season, a pivot that
+  stays a formula):
+
+      sheets set plan.xlsx 'Sums!A1' '=GROUPBY(Plan!A1:B900,Plan!E1:E900,SUM,3)'
+      sheets set plan.xlsx 'Sums!E1' '=PIVOTBY(Plan!B1:B900,Plan!A1:A900,Plan!E1:E900,SUM,3)'
+
+  The first gives a row for each season and brand (columns A and B) with the
+  units (E) summed; the second a row for each brand and a column for each season.
+  The `3` says the ranges begin with headers, and shows them. After it come the
+  totals (`2` for subtotals too), the sort (`-3` by the third column, largest
+  first) and a filter (`Plan!H1:H900<>"Dropped"`). A function goes by its name
+  alone (`SUM`, `AVERAGE`, `COUNTA`, `PERCENTOF`), several with
+  `HSTACK(SUM,COUNT)`. The result keeps up with the data and grows by itself:
+  leave the cells below and to the right free.
+- **Which Excel has them.** GROUPBY, PIVOTBY, PERCENTOF, TRIMRANGE, references
+  such as `A2:.A999` and the REGEX functions need Microsoft 365; LAMBDA and what
+  goes with it, Microsoft 365 or Excel 2024. An older Excel shows `#NAME?`. For a
+  reader who may have one, write SUMIFS over a list of the keys instead.
 - All Excel functions work, including XLOOKUP, IFS, TEXTJOIN, LET and
-  LAMBDA. Functions that return several values (FILTER, UNIQUE, SORT,
+  LAMBDA. Type them as in Excel: `=BYROW(B2:D9,SUM)`,
+  `=MAP(A2:A9,LAMBDA(x,x*2))`; sheets stores what Excel's file format wants.
+  A LAMBDA under a name, for `=Margin(B2,C2)`, is a script's
+  `workbook.addNamedItem("Margin", "=LAMBDA(price,cost,(price-cost)/price)")`.
+  Functions that return several values (FILTER, UNIQUE, SORT,
   SEQUENCE, ...) are stored as dynamic arrays and spill: the file holds the
   whole result, as Excel saves it, so pandas and other readers see every
   value. Keep the cells below and to the right free: a result that would
   cover values is #SPILL!, as in Excel, and what you write into a spill area
-  stays, while the array shows #SPILL!.
+  stays, while the array shows #SPILL!. A result over 300,000 cells is not
+  filled in: it is `?`, as is what reads its cells, until Excel opens the file.
 - sheets saves nothing Excel would not open: a command that would says which
   cell, why and what to do. `check` finds the same in other programs' files.
 - A formula you type is stored as Excel 365 stores it: one that computes

@@ -558,22 +558,25 @@ func (s *StreamEditor) moveRecord(ref string, open []byte) (string, []byte) {
 		}
 	}
 	was := Record{Kind: rec.Kind, Args: rec.Args}.Text()
-	for _, op := range s.ops {
+	edits := s.ruleEdits(rec.Sheet) // one for each of ops
+	for i, op := range s.ops {
+		if rec.Kind == "cond" {
+			if _, areas, ok := parseAreas(ref); ok { // as its rule goes
+				rec.Areas = areas
+				if now, ok := edits[i].moveCond(rec); ok {
+					rec, ref = now, areasRef(rec.Sheet, now.Areas)
+					continue
+				}
+			}
+		}
 		if op.kind == 'x' {
 			ref = formula.ExtendRangesIn(ref, "", op.sheet, op.from, op.to, op.c1, op.c2)
-		} else {
-			before := ref
-			ref = op.moved(ref, "")
-			if rec.Kind == "cond" {
-				rec.Args = condFormulas(rec.Args, func(f string) string { return op.formula(f, rec.Sheet) })
-			}
-			if op.kind == 'i' && strings.EqualFold(op.sheet, rec.Sheet) {
-				ref, rec.Args = op.insert().record(rec, before, ref)
-			}
 			continue
 		}
-		if rec.Kind == "cond" {
-			rec.Args = condFormulas(rec.Args, func(f string) string { return op.formula(f, rec.Sheet) })
+		before := ref
+		ref = op.moved(ref, "")
+		if op.kind == 'i' && rec.Kind == "style" && strings.EqualFold(op.sheet, rec.Sheet) {
+			ref = op.insert().record(before, ref)
 		}
 	}
 	if now := (Record{Kind: rec.Kind, Args: rec.Args}).Text(); c != nil && now != was {

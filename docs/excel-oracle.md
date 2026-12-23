@@ -74,8 +74,9 @@ Once a month's subscription is bought, about 20 minutes, and 15 more for eval C
   Excel stored it (plain or as a dynamic array) and what it showed, in
   `internal/xlsx/testdata/excel-typed.txt`. `TestTypedAsExcel` types them all in
   both editors and holds them to it; what differs on purpose is in
-  `excel-typed-known.txt`, each line with why. It types 250 at a time, and
-  lets go of Excel in between.
+  `excel-typed-known.txt`, each line with why. It types a hundred at a time, saves each batch, and
+  lets go of Excel in between: started again with `--new`, it goes on where it
+  stopped.
 - `book <out.xlsx>`: the lists' data sheet, to try a finding's formula on.
 
 **A comparison is made twice:** with every stored result taken out, so that
@@ -91,6 +92,10 @@ within 1 part in 10^12 ("close", counted apart); everything else exactly.
   Every function the engine registers needs a case, or a test fails.
   A plain formula's row counts: `D!A1:A8` where one value goes is the cell of
   that row, so list lines 1 to 8 answer otherwise than the rest.
+- **A family that spoils others** (a sheet more, names of its own) has
+  the line `# In workbooks of its own.` in its list; `record <family>` asks one alone.
+- **What Excel makes of a formula, before it is a case:** `try --in <file>`, a formula a
+  line, types them into desktop Excel and prints how it stores and shows each.
 - **An edit:** a file in `internal/cli/testdata/excel-edits/cases/`, the edit
   written as AppleScript (`excel:`) and as sheets' commands (`sheets:`), then
   `record-edits <name>`. `repeat: 60` runs sheets that often, for an edit whose
@@ -99,7 +104,10 @@ within 1 part in 10^12 ("close", counted apart); everything else exactly.
   `show: tables` in a case also records the tables, their filters, totals and
   styles; `show: linked` its sparklines, drawings with the cells they show,
   filtered columns, hidden rows, names, rules and validations (the book
-  `linked.xlsx` has them around tables). A pattern asks several: `record-edits 'group-*'`.
+  `linked.xlsx` has them around tables, `beside.xlsx` cells beside tables,
+  `rules.xlsx` and `within.xlsx` several rules each: `scripts/beside_book.py`);
+  `show: rules` the conditional formats in the order Excel tries them. A case without `sheets:` lines is one no command
+  makes: `TestTableRowsAsExcel` holds the editor to it. A pattern asks several: `record-edits 'group-*'`.
 - **Where something that names a cell goes** (a sparkline, a page break, an
   anchor): a case in `internal/xlsx/testdata/follow/cases.txt`, then
   `record-follow --keep-before <case>` (desktop, 0 Graph calls, a few seconds a
@@ -114,12 +122,17 @@ within 1 part in 10^12 ("close", counted apart); everything else exactly.
 - **Desktop Excel is one program for every session on this Mac.** While several
   runs ask it, take `~/sheets-evals/excel/desktop.lock` with `mkdir` (it fails
   when taken), write your run's name into it, and remove it right after.
-  `record-typed` takes it itself, batch by batch: hold it around that one and it
-  waits for you, twenty minutes long. The others (`record`, `record-edits`,
-  `desktop`, `loads`, `refusals`) do not.
+  `record-typed`, `try` and `record` of a family with workbooks of its own take it
+  themselves, batch by batch: hold it around those and they wait for you, twenty
+  minutes long. The others (`record-edits`, `desktop`, `loads`, `refusals`) do not.
 - **Never put an ask under `timeout`,** nor kill one midway: on 2026-12-22 one was
   killed, and Excel then answered no call from anyone until it was restarted. The
   list held `=REPT("",2147483647)` too, the other suspect. Neither was tested.
+- **Deleting a row of a filtered table by script** (`delete list row`) opens a dialog,
+  alerts off or not, and blocks Excel. Do not ask it.
+- **Excel may answer nothing for minutes, at 0% CPU and with no dialog known**
+  (2026-12-23, several times in an afternoon). Keep the lock while it does, wait, and close your own workbook when it answers.
+  Whether files open can be asked of the web meanwhile (`fetch`, then `compare`).
 - **One formula Excel cannot load spoils the whole case workbook** ("corrupt").
   `check-cases` finds it by halving.
 - **Desktop Excel can open a file for minutes** (whole columns in array

@@ -64,6 +64,9 @@ func Has(name string) bool {
 // no further, whichever function it is.
 func (c *ctx) call(n *node) Value {
 	v := c.called(n)
+	if c.weigh(v); c.stopped() && c.depth > 0 {
+		return c.halted()
+	}
 	if c.whole != nil && c.whole.spans && strays(v) {
 		return c.unfollowed()
 	}
@@ -71,13 +74,17 @@ func (c *ctx) call(n *node) Value {
 }
 
 func (c *ctx) called(n *node) Value {
+	// LET(sum,5,SUM(1,2)) is 3: a function of Excel goes before a name of LET.
+	if v, ok := c.locals[n.str]; ok && (n.param || !formula.IsFunction(n.str)) {
+		return c.invoke(v, n.args)
+	}
 	s := fns[n.str]
 	if s == nil {
 		switch {
 		case formula.IsFunction(n.str):
 			return c.fail(unsupported(n.str + " is not supported by the sheets calculator"))
 		case c.hasName(n.str):
-			return c.fail(unsupported(n.str + " is a LAMBDA, which the sheets calculator cannot run"))
+			return c.invoke(c.name(&node{kind: nName, str: n.str}), n.args)
 		}
 		// A function Excel does not have: #NAME?, as there.
 		return errv(ErrName)
@@ -192,6 +199,10 @@ func (c *ctx) called(n *node) Value {
 		if v.Kind == Error && s.rules&errorsWhole != 0 {
 			return v
 		}
+	}
+	c.weigh(vals...)
+	if setFns[n.str] && stdslices.ContainsFunc(vals, func(v Value) bool { return v.Kind == Func }) {
+		return errv(ErrValue) // SUM(LAMBDA(x,x))
 	}
 	if c.plain() && !place.within && (n.str == "N" || n.str == "T") && vals[0].Kind == Array && dereferenced(n) {
 		return errv(ErrValue) // see plain.go
@@ -474,7 +485,10 @@ func init() {
 	// is the cell beside the formula, or #VALUE!, whose type is 16.
 	reg("TYPE", &fnSpec{min: 1, max: 1, noLift: true, args: []argKind{aRef}, rules: oneValueSlot, f: func(c *ctx, a []Value) Value {
 		v := a[0]
-		if c.lifts(v) && (v.Kind == Array || len(v.Ref.Areas) == 1) {
+		if v.Kind == Func {
+			return num(128)
+		}
+		if v.Kind == Array && c.within || c.lifts(v) && (v.Kind == Array || len(v.Ref.Areas) == 1) {
 			return num(64)
 		}
 		v = c.child(false).scalar(v)
@@ -783,6 +797,8 @@ func (ch choice) pick(c *ctx, i, j int) Value {
 func oneValue(n *node) bool {
 	args := n.args
 	switch n.kind {
+	case nValue:
+		return n.val.Kind != Array && n.val.Kind != Ref
 	case nNum, nStr, nBool, nErr, nMissing:
 		return true
 	case nRef:
@@ -827,7 +843,10 @@ func (c *ctx) oneArray(n *node) bool {
 	case nCall:
 		s := fns[n.str]
 		switch n.str {
-		case "INDEX", "TAKE", "DROP", "CHOOSEROWS", "CHOOSECOLS", "TOCOL", "TOROW", "EXPAND":
+		case "INDEX":
+			// Of a range a cell, and of an array of one its value.
+			return len(n.args) > 0 && n.args[0].kind != nRef && !(n.args[0].kind == nName && c.ones[strings.ToUpper(n.args[0].str)])
+		case "TAKE", "DROP", "CHOOSEROWS", "CHOOSECOLS", "TOCOL", "TOROW", "EXPAND":
 			return len(n.args) > 0 && n.args[0].kind != nRef // of a range, a cell
 		case "SORT", "SORTBY", "UNIQUE", "FILTER", "SEQUENCE", "TRANSPOSE", "TEXTSPLIT", "HSTACK", "VSTACK", "WRAPROWS", "WRAPCOLS":
 			return true
@@ -1085,6 +1104,7 @@ func lazyLet(c *ctx, a []*node) Value {
 	for k, v := range c.locals {
 		d.locals[k] = v
 	}
+	d.stack += len(a) / 2
 	for i := 0; i+1 < len(a); i += 2 {
 		if a[i].kind != nName {
 			return errv(ErrValue)

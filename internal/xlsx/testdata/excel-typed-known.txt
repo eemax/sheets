@@ -11,6 +11,9 @@
 #            none here.
 # place      The result depends on the row it is typed in, another in Excel's
 #            workbook than in the test's.
+# function   A function's name alone, not called and not given to a function that
+#            takes one (=SUM, LAMBDA(x,SUM)): sheets takes it for a name of the
+#            workbook, which it may as well be, and Excel for the function.
 # A result that is not Excel's stands after the formula (row: the one it is typed
 # in), and no other passes.
 #
@@ -63,3 +66,8 @@ place	=ROW()	row
 place	=ROW()-1	row-1
 place	=SUM(@D!A1:A1000,1)	#VALUE!
 iteration	=XIRR(IFERROR({-100;60;60},0),{45658;45700;45800})	1.1041367326097489
+function	=SUM	#NAME?
+function	=SUM(SUM)	#NAME?
+function	=TYPE(SUM)	16
+function	=ISERROR(SUM)	TRUE
+function	=GROUPBY(S!A2:A13,S!D2:D13,LAMBDA(x,SUM),,0)	{"Alfa",#NAME?;"Bris",#NAME?;"Cobra",#NAME?;0,#NAME?}

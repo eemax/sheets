@@ -1,0 +1,62 @@
+# Names of LET and LAMBDA spelled like a cell are Excel's own, and are shown as
+# typed; those Excel refuses are refused, with one to use.
+exec sheets set b.xlsx D!A1 '=LET(k2,5,k2+1)' D!A2 '=LET(tax2024,2,tax2024)+K2' D!A3 '=LAMBDA([q1],q1*2)(4)' D!K2 10
+stdout 'D!A1 = 6, D!A2 = 12, D!A3 = 8'
+exec sheets read b.xlsx D!A1:A3 --formulas
+stdout '=LET\(k2,5,k2\+1\)'
+stdout '=LET\(tax2024,2,tax2024\)\+K2'
+stdout '=LAMBDA\(\[q1\],q1\*2\)\(4\)'
+part b.xlsx xl/worksheets/sheet1.xml
+stdout '_xlfn\.LET\(_xlpm\.k2,5,_xlpm\.k2\+1\)'
+exec sheets rows insert b.xlsx D!1
+exec sheets read b.xlsx D!A2:A3 --formulas
+stdout '=LET\(k2,5,k2\+1\)'
+stdout '=LET\(tax2024,2,tax2024\)\+K3'
+# What is shown can be typed again.
+exec sheets script b.xlsx -e 'const s = workbook.getWorksheet("D"); s.getRange("B2").setFormula(s.getRange("A2").getFormula()); console.log(s.getRange("B2").getFormula())'
+stdout '^=LET\(k2,5,k2\+1\)$'
+exec sheets read b.xlsx D!B2
+stdout '6'
+! exec sheets set b.xlsx D!A9 '=LET(r2,5,r2+1)'
+stderr 'Excel does not take r2 for a name of LET or LAMBDA.*like r2_'
+! exec sheets set b.xlsx D!A9 '=LAMBDA(net.price,net.price*2)(3)'
+stderr 'like net_price_?'
+! exec sheets set b.xlsx D!A9 '=LET(TRUE,5,1)'
+stderr 'does not take TRUE'
+
+# A column of them is one pattern.
+exec sheets set b.xlsx E!A1:A6 '=ROW()' E!B1:B6 '=LET(k2,A1,k2+1)'
+exec sheets lint b.xlsx
+! stdout 'breaks the column pattern'
+
+# A LAMBDA under a name is shown as typed wherever a name is.
+exec sheets script b.xlsx -e 'workbook.addNamedItem("Margin", "=LAMBDA(price,cost,(price-cost)/price)"); console.log(workbook.getNamedItem("Margin").getFormula())'
+stdout '^=LAMBDA\(price,cost,\(price-cost\)/price\)$'
+cp b.xlsx was.xlsx
+exec sheets info b.xlsx --json
+stdout '"ref": *"LAMBDA\(price,cost,'
+! stdout '_xl'
+exec sheets script b.xlsx -e 'workbook.getNamedItem("Margin").setFormula("=LAMBDA(price,cost,price-cost)")'
+stdout 'LAMBDA\(price,cost,price-cost\)'
+! stdout '_xl'
+exec sheets diff was.xlsx b.xlsx
+stdout 'LAMBDA\(price,cost,price-cost\)'
+! stdout '_xl'
+! exec sheets script b.xlsx -e 'workbook.addNamedItem("Margin", "=1")'
+! stderr '_xl'
+exec sheets set b.xlsx F!A1 '=Margin(10,4)'
+stdout 'F!A1 = 6'
+
+# A trimmed reference: for a name, and a dropdown that grows.
+exec sheets set b.xlsx P!A1 Size P!A2 S P!A3 M
+exec sheets script b.xlsx -e 'workbook.addNamedItem("Sizes", "=P!$A$2:.$A$99")'
+exec sheets set b.xlsx F!A2 '=ROWS(Sizes)'
+stdout 'F!A2 = 2'
+exec sheets validate b.xlsx F!B1:B4 list '=P!$A$2:.$A$99'
+exec sheets validate b.xlsx F!C1:C4 list '=TRIMRANGE(P!$A$2:$A$99)'
+exec sheets validate b.xlsx F --list
+stdout '=P!\$A\$2:\.\$A\$99'
+stdout '=TRIMRANGE\(P!\$A\$2:\$A\$99\)'
+part b.xlsx xl/worksheets/sheet3.xml
+stdout '<formula1>_xlfn\._TRO_TRAILING\(P!\$A\$2:\$A\$99\)</formula1>'
+stdout '<formula1>_xlfn\.TRIMRANGE\(P!\$A\$2:\$A\$99\)</formula1>'

@@ -119,9 +119,9 @@ type draw struct {
 	axisFormat               string
 	low                      bool // numbers stand under the bars
 	keyTop                   float64
-	fixLo, fixHi             float64 // the value axis' ends, where they are set
-	hidden                   []int   // legend entries to leave out
-	names                    []box   // the figures and names of a pie or of two bands, as they stand
+	fixLo, fixHi             float64    // the value axis' ends, where they are set
+	hidden                   []int      // legend entries to leave out
+	names                    []labelBox // the figures and names of a pie or of two bands, as they stand
 }
 
 func (d *draw) color(i int) string {
@@ -1386,9 +1386,9 @@ func (d *draw) rate() string {
 		return !isNum(pct.Data[k]) || trough(k) && lineAt(k)+27 > d.h-d.bottom+4
 	})
 	// figures are the labels as they stand in Excel, those of the line first.
-	figures := func(bars []int) (out []box) {
+	figures := func(bars []int) (out []labelBox) {
 		for _, k := range lined {
-			b := box{at: k, x: d.left + (float64(k)+0.5)*slot, y: lineAt(k) - 16, w: textWidth(FormatNumber(pct.Data[k], pf), sizeText, lead == 1, s.Face) + 4, h: 16, loud: true}
+			b := labelBox{at: k, x: d.left + (float64(k)+0.5)*slot, y: lineAt(k) - 16, w: textWidth(FormatNumber(pct.Data[k], pf), sizeText, lead == 1, s.Face) + 4, h: 16, loud: true}
 			if trough(k) {
 				b.y += 35
 			}
@@ -1396,14 +1396,14 @@ func (d *draw) rate() string {
 		}
 		for _, k := range bars {
 			if isNum(col.Data[k]) {
-				out = append(out, box{at: k, x: d.left + (float64(k)+0.5)*slot, y: barAt(k) - 13, w: textWidth(FormatNumber(col.Data[k], vf), sizeText, lead == 0, s.Face) + 4, h: 16})
+				out = append(out, labelBox{at: k, x: d.left + (float64(k)+0.5)*slot, y: barAt(k) - 13, w: textWidth(FormatNumber(col.Data[k], vf), sizeText, lead == 0, s.Face) + 4, h: 16})
 			}
 		}
 		return out
 	}
 	// free tells whether a bar's figure stands clear of the line, and of its
 	// figures; and theirs of the bars.
-	free := func(b box) bool {
+	free := func(b labelBox) bool {
 		for i, v := range pct.Data {
 			if x := d.left + (float64(i)+0.5)*slot; isNum(v) && math.Abs(x-b.x) < b.w/2+slot/2 && lineAt(i)+3 > b.y-b.h/2 {
 				return false
@@ -1529,20 +1529,20 @@ func (d *draw) pie() string {
 	return pie + `<c:pieChart><c:varyColors val="0"/>` + d.cover(at[:], `<a:noFill/>`+unlined, slice(1, quietBar), "") + end
 }
 
-// box is a label where it stands: its middle, where Excel would put it (x0,
+// labelBox is a label where it stands: its middle, where Excel would put it (x0,
 // y0), and its size, in pixels.
-type box struct {
+type labelBox struct {
 	at           int
 	x, y, x0, y0 float64
 	w, h         float64
 	loud         bool
 }
 
-func (b box) moved() bool { return math.Abs(b.x-b.x0) >= 1 || math.Abs(b.y-b.y0) >= 1 }
+func (b labelBox) moved() bool { return math.Abs(b.x-b.x0) >= 1 || math.Abs(b.y-b.y0) >= 1 }
 
 // over is how far two boxes lie on each other, across and down; not at all
 // where either is 0 or less.
-func (b box) over(o box) (x, y float64) {
+func (b labelBox) over(o labelBox) (x, y float64) {
 	return (b.w+o.w)/2 - math.Abs(b.x-o.x), (b.h+o.h)/2 - math.Abs(b.y-o.y)
 }
 
@@ -1556,7 +1556,7 @@ func BesideSlice(w, h, angle float64) (x, y float64) {
 
 // sliceNames are the names round a pie of radius r, moved along it where two
 // neighbours would stand on each other.
-func (d *draw) sliceNames(r float64) []box {
+func (d *draw) sliceNames(r float64) []labelBox {
 	s := d.spec
 	sum := 0.0
 	for _, v := range s.Series[0].Data {
@@ -1568,18 +1568,18 @@ func (d *draw) sliceNames(r float64) []box {
 		return nil
 	}
 	cx, cy := d.w/2, d.top+r
-	stand := func(b *box, angle float64) (x, y float64) {
+	stand := func(b *labelBox, angle float64) (x, y float64) {
 		x, y = BesideSlice(b.w, b.h, angle)
 		return min(max(cx+r*math.Cos(angle)+x, b.w/2+1), d.w-b.w/2-1), min(cy+r*math.Sin(angle)+y, d.h-b.h/2-1)
 	}
-	var bs []box
+	var bs []labelBox
 	var angles []float64
 	turn := -math.Pi / 2
 	for i, v := range s.Series[0].Data {
 		if !isNum(v) || v == 0 {
 			continue
 		}
-		b := box{at: i, loud: s.Focus == FocusCategory && i == s.FocusAt, h: 33}
+		b := labelBox{at: i, loud: s.Focus == FocusCategory && i == s.FocusAt, h: 33}
 		b.w = math.Max(textWidth(s.CategoryText[i], sizeText, b.loud, s.Face), textWidth("100%", sizeText, b.loud, s.Face)) + 6
 		mid := turn + math.Pi*v/sum
 		turn += 2 * math.Pi * v / sum

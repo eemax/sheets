@@ -1,0 +1,19 @@
+# The sheet R beside D: numbers to fit a line to. As data.txt.
+A	General	1	2	3	4	5	6	7	8
+B	General	3.1	4.9	7.2	8.8	11.1	13	14.8	17.3
+C	General	2	1	4	3	6	5	8	7
+D	General	2.1	4.3	8.2	16.5	31.8	64.9	127	257
+E	General	9	10	11	12
+F	General	5	5	5	5	5	5	5	5
+G	General	1	2	blank	4	5	6	7	8
+H	General	1	2	"x"	4	5	6	7	8
+I	General	1	2	#N/A	4	5	6	7	8
+J	yyyy-mm-dd	45658	45689	45717	45748	45778	45809	45839	45870
+K	General	-1	2	3	4	5	6	7	8
+L	General	2	4	6	8	10	12	14	16
+name	Double	LAMBDA(x,x*2)
+name	AddUp	LAMBDA(a,b,a+b)
+name	Facto	LAMBDA(n,IF(n<2,1,n*Facto(n-1)))
+name	Greet	LAMBDA(a,[b],IF(ISOMITTED(b),"no b",a&b))
+name	Forever	LAMBDA(n,Forever(n+1))
+name	CountTo	LAMBDA(n,IF(n<1,0,1+CountTo(n-1)))

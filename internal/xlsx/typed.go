@@ -19,7 +19,7 @@ type definedAs func(name, sheet string) (string, bool)
 func dynamicFormula(stored, sheet string, names definedAs) bool {
 	dynamic, ok := engine.StoredDynamic(formula.TableShapes(stored), func(name string) (string, bool) { return names(name, sheet) })
 	if !ok {
-		return formula.Spills(stored) || formula.LambdaFamily(stored) != ""
+		return formula.Spills(stored)
 	}
 	return dynamic
 }

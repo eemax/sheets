@@ -35,12 +35,16 @@ func rawDir() string {
 }
 
 // record asks both Excels the case lists, and writes their answers as the
-// fixtures the tests hold sheets to.
+// fixtures the tests hold sheets to. With names of families, only those, which
+// have workbooks of their own (see own.go).
 func record(args []string) error {
 	fs := flag.NewFlagSet("record", flag.ExitOnError)
 	dir := fs.String("raw", "", "folder for the raw answers (outside the repo; with --from-raw, those kept in it)")
 	again := fs.Bool("from-raw", false, "write the fixtures from raw answers kept before, asking nothing")
-	parse(fs, args)
+	families := parse(fs, args)
+	if len(families) > 0 {
+		return recordOwn(families)
+	}
 	switch {
 	case *dir == "" && *again:
 		*dir = keptDir
@@ -55,6 +59,7 @@ func record(args []string) error {
 	if err != nil {
 		return err
 	}
+	cases, _ = excel.Batches(cases) // the families with workbooks of their own are asked by name
 	book, err := excel.CaseBook(data, cases)
 	if err != nil {
 		return err
@@ -156,13 +161,15 @@ func sameAsked(dir string, book []byte) error {
 	return nil
 }
 
-func keepRaw(dir string) error {
+func keepRaw(dir string) error { return keepRawIn(dir, keptDir) }
+
+func keepRawIn(dir, kept string) error {
 	if a, err := filepath.Abs(dir); err == nil {
-		if b, err := filepath.Abs(keptDir); err == nil && a == b {
+		if b, err := filepath.Abs(kept); err == nil && a == b {
 			return nil // they are the kept ones
 		}
 	}
-	if err := os.MkdirAll(keptDir, 0o755); err != nil {
+	if err := os.MkdirAll(kept, 0o755); err != nil {
 		return err
 	}
 	for _, f := range []string{"desktop.xlsx", "desktop.json", "web.json", askedName} {
@@ -171,7 +178,7 @@ func keepRaw(dir string) error {
 			b, err = excel.Anonymous(b)
 		}
 		if err == nil {
-			err = os.WriteFile(filepath.Join(keptDir, f), b, 0o644)
+			err = os.WriteFile(filepath.Join(kept, f), b, 0o644)
 		}
 		if err != nil {
 			return err
@@ -215,7 +222,7 @@ func writeAnswers(out string, cases []excel.Case, desk *excel.Book, src excel.So
 			return fmt.Errorf("%s!%s: no answer", c.Family, c.Cell)
 		}
 		c.Want = d.Result(r, col)
-		if got := webResult(w, r, col, c.Dynamic); excel.CompareGrids(c.Want, got) == excel.Differs {
+		if got := webResult(w, r, col, c); excel.CompareGrids(c.Want, got) == excel.Differs {
 			c.Web = got
 			differ++
 		}
@@ -226,9 +233,17 @@ func writeAnswers(out string, cases []excel.Case, desk *excel.Book, src excel.So
 			return err
 		}
 	}
+	all, err := excel.ReadCases(casesDir)
+	if err != nil {
+		return err
+	}
+	listed := map[string]bool{"known": true}
+	for _, c := range all {
+		listed[c.Family] = true
+	}
 	old, _ := filepath.Glob(filepath.Join(out, "*.txt"))
 	for _, f := range old {
-		if n := strings.TrimSuffix(filepath.Base(f), ".txt"); files[n] == nil && n != "known" {
+		if n := strings.TrimSuffix(filepath.Base(f), ".txt"); !listed[n] {
 			fmt.Printf("%s has no case list any more: delete it\n", f)
 		}
 	}
@@ -239,10 +254,10 @@ func writeAnswers(out string, cases []excel.Case, desk *excel.Book, src excel.So
 
 // webResult is what a formula spills to in Excel for the web, whose answers
 // do not say how far: the cells filled in the room its case has.
-func webResult(s *excel.ReplySheet, row, col int, dynamic bool) excel.Grid {
+func webResult(s *excel.ReplySheet, row, col int, of excel.Case) excel.Grid {
 	rows, cols := 1, 1
-	if dynamic {
-		for r := 0; r < 12; r++ {
+	if of.Dynamic {
+		for r := 0; r < of.Room(); r++ {
 			for c := 0; c < 40; c++ {
 				if s.At(row+r, col+c).Kind != excel.Blank {
 					rows, cols = max(rows, r+1), max(cols, c+1)

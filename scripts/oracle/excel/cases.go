@@ -20,6 +20,7 @@ type Case struct {
 	Cell    string // where it stands, on the sheet named as its family
 	Dynamic bool   // stored as a dynamic array, as typing it stores it
 	Formula string // as a person types it, with no = before it
+	Own     bool   // its family is asked in workbooks of its own (see OwnMark)
 	Want    Grid   // desktop Excel's answer
 	Web     Grid   // Excel for the web's, where it differs
 }
@@ -38,6 +39,10 @@ type Name struct{ Name, Ref string }
 
 // Data is the sheet D the cases read: by [row, column].
 type Data struct {
+	Sheet string // its name
+	// More are the other sheets of data, which only the families that go in
+	// workbooks of their own read (data-S.txt is the sheet S).
+	More    []*Data
 	Cells   map[[2]int]Value
 	Formats map[int]string // a column's number format
 	Names   []Name
@@ -45,6 +50,47 @@ type Data struct {
 
 // spillRoom is how many rows a dynamic array has before the next case.
 const spillRoom = 12
+
+// ownRoom is the same in the workbooks of a family's own.
+const ownRoom = 40
+
+// Room is how many rows a case has for its result.
+func (c Case) Room() int {
+	switch {
+	case !c.Dynamic:
+		return 1
+	case c.Own:
+		return ownRoom
+	}
+	return spillRoom
+}
+
+// Batches are the workbooks the cases are asked in: one for the lists that go
+// together, and OwnBatch cases each for a family that has its own.
+func Batches(cases []Case) (together []Case, own [][]Case) {
+	for _, c := range cases {
+		if !c.Own {
+			together = append(together, c)
+			continue
+		}
+		n := len(own) - 1
+		if n < 0 || own[n][0].Family != c.Family || len(own[n]) == OwnBatch {
+			own = append(own, nil)
+			n++
+		}
+		own[n] = append(own[n], c)
+	}
+	return together, own
+}
+
+// OwnMark, a line of a case list, says that its family is asked in workbooks
+// of its own, OwnBatch formulas each, with every sheet of data: it is recorded
+// without asking the other lists again.
+const OwnMark = "# In workbooks of its own."
+
+// OwnBatch is how many formulas such a workbook holds: desktop Excel is one
+// program that others wait for.
+const OwnBatch = 100
 
 // ReadCases reads the lists in a folder: a family per file, a formula per
 // line. A formula's place follows from the lines before it.
@@ -58,20 +104,20 @@ func ReadCases(dir string) ([]Case, error) {
 	seen := map[string]string{}
 	for _, f := range files {
 		family := strings.TrimSuffix(filepath.Base(f), ".txt")
-		if family == "data" {
+		if family == "data" || strings.HasPrefix(family, "data-") {
 			continue
 		}
 		b, err := os.ReadFile(f)
 		if err != nil {
 			return nil, err
 		}
-		row := 2
+		row, own := 2, strings.Contains(string(b), OwnMark+"\n")
 		for i, line := range strings.Split(string(b), "\n") {
 			line = strings.TrimRight(line, " \r")
 			if line == "" || strings.HasPrefix(line, "#") {
 				continue
 			}
-			c := Case{Family: family}
+			c := Case{Family: family, Own: own}
 			switch {
 			case strings.HasPrefix(line, "~="):
 				c.Dynamic, c.Formula = true, line[2:]
@@ -86,23 +132,62 @@ func ReadCases(dir string) ([]Case, error) {
 			seen[line] = fmt.Sprintf("%s:%d", f, i+1)
 			c.Cell = grid.CellName(row, 2)
 			out = append(out, c)
-			row++
-			if c.Dynamic {
-				row += spillRoom - 1
-			}
+			row += c.Room()
 		}
 	}
 	return out, nil
 }
 
+// At is a cell of the data; ok is false for a sheet that holds none.
+func (d *Data) At(sheet string, row, col int) (v Value, ok bool) {
+	for _, s := range append([]*Data{d}, d.More...) {
+		if strings.EqualFold(s.Sheet, sheet) {
+			return s.Cells[[2]int{row, col}], true
+		}
+	}
+	return v, false
+}
+
+// Extent is the last row and column of a sheet of data.
+func (d *Data) Extent(sheet string) (rows, cols int, ok bool) {
+	for _, s := range append([]*Data{d}, d.More...) {
+		if strings.EqualFold(s.Sheet, sheet) {
+			for at := range s.Cells {
+				rows, cols = max(rows, at[0]), max(cols, at[1])
+			}
+			return rows, cols, true
+		}
+	}
+	return 0, 0, false
+}
+
 // ReadData reads the sheet D from data.txt: a column per line (its letter,
 // its number format, its values), and the names (name, what it stands for).
+// The sheets beside it are in data-<name>.txt.
 func ReadData(file string) (*Data, error) {
+	d, err := readData(file, "D")
+	if err != nil {
+		return nil, err
+	}
+	stem := strings.TrimSuffix(file, ".txt") + "-"
+	more, _ := filepath.Glob(stem + "*.txt")
+	sort.Strings(more)
+	for _, f := range more {
+		m, err := readData(f, strings.TrimSuffix(strings.TrimPrefix(f, stem), ".txt"))
+		if err != nil {
+			return nil, err
+		}
+		d.More = append(d.More, m)
+	}
+	return d, nil
+}
+
+func readData(file, sheet string) (*Data, error) {
 	b, err := os.ReadFile(file)
 	if err != nil {
 		return nil, err
 	}
-	d := &Data{Cells: map[[2]int]Value{}, Formats: map[int]string{}}
+	d := &Data{Sheet: sheet, Cells: map[[2]int]Value{}, Formats: map[int]string{}}
 	for i, line := range strings.Split(string(b), "\n") {
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
@@ -136,10 +221,7 @@ func ReadData(file string) (*Data, error) {
 // family with its formulas in column B and no results.
 func CaseBook(d *Data, cases []Case) ([]byte, error) {
 	w := NewWriter()
-	w.Sheet("D")
-	for _, at := range d.sorted() {
-		w.Cell(at[0], at[1], d.Cells[at], d.Formats[at[1]])
-	}
+	w.data(d, len(cases) > 0 && cases[0].Own)
 	family := ""
 	for _, c := range cases {
 		if c.Family != family {
@@ -153,8 +235,22 @@ func CaseBook(d *Data, cases []Case) ([]byte, error) {
 		}
 		w.Formula(r, col, c.Formula, k)
 	}
-	w.Names = d.Names
 	return w.Bytes()
+}
+
+// data writes the sheets of data and the names; more, whether those beside D.
+func (w *Writer) data(d *Data, more bool) {
+	sheets := []*Data{d}
+	if more {
+		sheets = append(sheets, d.More...)
+	}
+	for _, s := range sheets {
+		w.Sheet(s.Sheet)
+		for _, at := range s.sorted() {
+			w.Cell(at[0], at[1], s.Cells[at], s.Formats[at[1]])
+		}
+		w.Names = append(w.Names, s.Names...)
+	}
 }
 
 func (d *Data) sorted() [][2]int {
@@ -293,7 +389,7 @@ func (w *Writer) Bytes() ([]byte, error) {
 		put(fmt.Sprintf("xl/worksheets/sheet%d.xml", n), `<worksheet `+mainNS+`><sheetData>`+body+`</sheetData>`+s.tail+w.Tail+`</worksheet>`)
 	}
 	for _, n := range w.Names {
-		names += fmt.Sprintf(`<definedName name="%s">%s</definedName>`, escape(n.Name), escape(n.Ref))
+		names += fmt.Sprintf(`<definedName name="%s">%s</definedName>`, escape(n.Name), escape(formula.ToFile(n.Ref)))
 	}
 	if names != "" {
 		names = "<definedNames>" + names + "</definedNames>"
