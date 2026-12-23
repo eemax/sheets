@@ -779,9 +779,7 @@ func (s *Sight) chart(p *pkg, part string) ChartSight {
 	color := func(v string) string { return s.palette.color(colorRef{RGB: v}) }
 	for _, x := range c.Series {
 		y := SeriesSight{Kind: x.Kind, Name: x.Name, Categories: x.Categories, Values: x.Values, Color: color(x.Color)}
-		if x.Fixed != nil {
-			y.fix(x.Fixed)
-		}
+		y.fix(x.Fixed)
 		for _, v := range x.PointColors {
 			y.PointColors = append(y.PointColors, color(v))
 		}

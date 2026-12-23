@@ -28,7 +28,7 @@ func (p *pkg) fixed(part string, c *grid.Chart) {
 		}
 		x := &c.Series[at]
 		at++
-		f := &grid.FixedSeries{}
+		f := &x.Fixed
 		if v := s.kid("tx").kid("v"); v != nil {
 			f.Name = v.text
 		}
@@ -60,14 +60,11 @@ func (p *pkg) fixed(part string, c *grid.Chart) {
 				}
 			}
 		}
-		if f.Name != "" || f.Categories != nil || f.Values != nil {
-			x.Fixed = f
-		}
 	})
 }
 
 // fix gives a series the values a chart holds itself, as Excel writes them.
-func (s *SeriesSight) fix(f *grid.FixedSeries) {
+func (s *SeriesSight) fix(f grid.FixedSeries) {
 	quoted := func(t string) string { return `"` + strings.ReplaceAll(t, `"`, `""`) + `"` }
 	if f.Name != "" && s.Name == "" {
 		s.Name = quoted(f.Name)

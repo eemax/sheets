@@ -177,7 +177,7 @@ type ChartSeries struct {
 	// same data: part of how the area looks, not data of its own.
 	Outline bool `json:"-"`
 	// Fixed is what the series draws from values of its own, without cells.
-	Fixed *FixedSeries `json:"-"`
+	Fixed FixedSeries `json:"-"`
 }
 
 // FixedSeries are values written into a chart, in the place of references.
@@ -186,6 +186,9 @@ type FixedSeries struct {
 	Categories []string
 	Values     []float64 // NaN for none
 }
+
+// None tells that a series has no values of its own.
+func (f FixedSeries) None() bool { return f.Name == "" && f.Categories == nil && f.Values == nil }
 
 // Shown returns the chart as described to a reader: without the outline
 // series, which only draw an area's edge.

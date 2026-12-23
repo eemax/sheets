@@ -133,6 +133,9 @@ from here when there is time; the reasons still apply unless noted.
   right.
 - `sheet copy` copies the shapes drawn on the sheet, but not charts, pictures
   and controls, and says so.
+- `sheet copy --from` leaves pivot tables, embedded objects, ActiveX controls
+  and slicers behind, and says so. A chart of a newer kind (a waterfall) that
+  reads another sheet does not come: it cannot hold values of its own.
 - Excel tables filled from a query or an XML map, and tables a slicer filters,
   are not resized or made a range: Excel does it.
 - A pivot table keeps a source by name: `table rename` rewrites it, and

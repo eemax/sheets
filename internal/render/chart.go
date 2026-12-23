@@ -113,7 +113,7 @@ func (p *painter) chart(sh *sheet, pc placedChart) {
 	var cats []string
 	for i, s := range c.Series {
 		sr := series{name: "Series " + itoa(i+1), kind: s.Kind, values: sh.numbers(s.Values), color: palette(i)}
-		if s.Fixed != nil {
+		if !s.Fixed.None() {
 			if s.Fixed.Name != "" {
 				sr.name = s.Fixed.Name
 			}

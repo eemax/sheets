@@ -375,6 +375,7 @@ type loss struct {
 	kind lossKind
 	what string
 	at   []string
+	seen map[string]bool
 }
 
 type lossKind int
@@ -417,13 +418,13 @@ var lossWords = [...]struct{ kind, one, more string }{
 func (b *bringing) lose(kind lossKind, what, at string) {
 	for _, l := range b.losses {
 		if l.kind == kind && l.what == what {
-			if at == "" || !slices.Contains(l.at, at) {
-				l.at = append(l.at, at)
+			if at == "" || !l.seen[at] {
+				l.at, l.seen[at] = append(l.at, at), true
 			}
 			return
 		}
 	}
-	b.losses = append(b.losses, &loss{kind, what, []string{at}})
+	b.losses = append(b.losses, &loss{kind, what, []string{at}, map[string]bool{at: true}})
 }
 
 func (l *loss) String() string {

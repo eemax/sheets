@@ -428,18 +428,18 @@ unless --force (those references then become #REF!, as in Excel).`,
 	cp := &cobra.Command{
 		Use:   "copy <file> <sheet> <new-name>",
 		Short: "Duplicate a sheet's cells and formatting",
-		Long: `Copy a sheet, with its formatting, tables, rules, names, charts and pictures.
+		Long: `Copy a sheet's cells and formatting, with its tables, rules and names.
 
   sheets sheet copy book.xlsx Sales Backup
   sheets sheet copy book.xlsx Rates --from prices.xlsx   # of another workbook, only read
 
-A sheet of another workbook looks here as it does there: where the two themes
-or default fonts differ, its colours and fonts are written out, and no longer
-change with the theme. A formula that reads what stays behind (other sheets)
+A sheet of another workbook comes with its charts and pictures, and looks here
+as it does there: where the two themes or default fonts differ, its colours and
+fonts are written out, and no longer change with the theme. A formula that reads what stays behind (other sheets)
 becomes the value it shows, and the output says which. Of a CSV file the values
 come. The new name can be left out where its own is free.`,
 		Args: func(cmd *cobra.Command, args []string) error {
-			if from != "" {
+			if cmd.Flags().Changed("from") {
 				return cobra.RangeArgs(2, 3)(cmd, args)
 			}
 			return cobra.ExactArgs(3)(cmd, args)
