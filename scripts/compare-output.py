@@ -70,6 +70,8 @@ def compare(name, cmds, files):
             said = [run(binary, cmd, tmp, stdin) for binary, tmp in zip(BUILDS, (a, b))]
             fa, fb = left(a), left(b)
             what = ""
+            if said[0] != said[1] and cmd[0] == "lint" and any(run(BUILDS[0], cmd, a, stdin) == said[1] for _ in range(40)):
+                said[0] = said[1]  # before 2026-12-23 findings on one cell came in any order
             if said[0] != said[1]:
                 what = f"    old: {said[0]}\n    new: {said[1]}"
             elif fa != fb:

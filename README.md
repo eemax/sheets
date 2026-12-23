@@ -233,10 +233,14 @@ was changed by something else since.
 
 ### Large files
 
+A CSV file is edited as it is: one cell of 200,000 rows takes about a second
+and 250 MB. `render` opens only the rows it draws, and those their formulas
+read.
+
 A workbook over 1 MB is kept parsed in the user cache after its first
 read, keyed by a hash of its contents and the `sheets` build. Later
-commands on the same file skip the parse: `info` on an 11 MB,
-200,000-row file goes from 1.4 s to 0.05 s. `SHEETS_CACHE=off` disables
+commands on the same file skip the parse: `info` on a 14 MB,
+200,000-row file goes from about 1.3 s to 0.2 s. `SHEETS_CACHE=off` disables
 the cache. It holds at most 32 files and 2 GB, dropping the least
 recently used.
 
@@ -398,8 +402,6 @@ differences stay plain numbers.
 ## Limitations
 
 - .xlsx, .xlsm, .csv and .tsv. Legacy .xls and .ods are not read.
-- A CSV file is edited through a workbook in memory, so a large one takes
-  as long to edit as an .xlsx of the same size.
 - `fmt` leaves merged cells alone. Excel tables (Insert › Table) keep their
   own style; `fmt` only sets their number formats and widths.
 - Custom row heights from other tools are kept.

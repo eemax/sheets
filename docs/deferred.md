@@ -198,8 +198,11 @@ from here when there is time; the reasons still apply unless noted.
 - A note that moves gets a fresh note box: a custom size, or a note set to
   always show, is reset. A hyperlink over a range moves as a link on its
   first cell.
-- CSV files are edited through an .xlsx workbook in memory, so editing a
-  large CSV costs what editing an .xlsx of its size does (see streaming).
+- CSV values are edited as they are (`xlsx.Values`), by the full editor's own
+  rules. What is not native to it (a formula, `copy`, `move`) replays the
+  session's edits on the full editor, at what that costs.
+- `do` on a CSV reads and writes it again in memory for each command: ten edits
+  of a 200,000-row file take about 11 s, where one takes 1.2.
 - `render` draws .xlsx only; a CSV file has no formatting to draw.
 
 ## Streaming edits (step 6)
@@ -213,11 +216,57 @@ from here when there is time; the reasons still apply unless noted.
   a workbook holding them, go to the full editor, which lays spilled
   results out (spill.go). Streaming them would mean writing new cells
   into rows as the sheet streams past.
-- The target was about 2 s and 300 MB for a one-cell edit on a
-  200,000-row file. It takes 1.2 s with the parse cache warm and 3 s
-  cold, in 0.7 GB: the parsed grid of the whole workbook is held in
-  memory. A reader that keeps only the edited sheet's formulas and the
-  cells formulas read would bring memory down.
+- What an edit of a large workbook costs is under Large files.
+
+## Large files
+
+What editing a large workbook costs, measured on 2026-12-23 with
+`scripts/measure.py`'s files (200,000 rows by 12 columns, 100 MB of sheet XML)
+and a processor profile of each. Nothing here is built; the shares hold, the
+seconds are those of a busy laptop.
+
+**One cell set** (`set`, streaming): 4.7 s of processor time, 0.7 GB.
+
+| Step | Share | What it is |
+|---|---|---|
+| Reading | 14% | unpacking the sheet, and storing 2.4 million cells |
+| The edit, formulas, writing | 23% | one pass: unpack, copy the rows, pack; formulas are 2% |
+| Checking that Excel will open it | 10% | a scan of the sheet as it will be saved |
+| Comparing, for the change report | 40% | the sheet is unpacked again, before and after, for the features and for the lines |
+| Garbage collection, and the rest | 13% | |
+
+A third of it all is unpacking the same sheet, five times over. Handing the
+unpacked sheet from step to step would save about a quarter of the time, and
+costs its 100 MB. Memory is the parsed cells (130 MB), the sheet unpacked
+twice (200 MB) and both packages.
+
+**A column inserted** (the full editor; styling, sorting and `copy` go the same way):
+55 s, 3 GB.
+
+| Step | Share | What it is |
+|---|---|---|
+| Reading | 20% | excelize decoding the sheet with encoding/xml; sheets' own reading is 2 to 4% |
+| The edit | 10% | excelize moving cells |
+| Formulas | 11% | setting up results for a workbook without any |
+| Writing | 25% | excelize encoding the sheet twice, for a look at it and for the save |
+| Comparing | 5% | |
+| Garbage collection, and the rest | 29% | every cell is a struct of excelize's, with strings of its own |
+
+Inserting and deleting columns while streaming is what would change this.
+
+**Sorting** (20,000 rows: 23 s; 200,000: over a quarter of an hour, stopped).
+61% is `FindUnfinished`: for each of the thousands of separate cells a sort writes, `finisher.run`
+walks the whole column up and down to see which block the cell goes on. That
+grows with the square of the rows. Remembering the runs of a line it has walked would
+make it one walk; the rest of a sort takes about 9 s at 20,000 rows.
+
+**`do`** runs each command as one of its own in memory: ten edits cost ten times one,
+less the reading.
+
+**Reading** holds every cell in 48 bytes, which is most of what a command that
+looks at a large file takes (about 200 MB of 2.4 million cells). A sheet that
+has something in column XFD of every row would need 800 KB a row; one such cell
+is fine.
 
 ## Left of what an edit leaves to finish
 
