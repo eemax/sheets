@@ -120,6 +120,13 @@ var oleMagic = []byte{0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1}
 // parse reads a package. stamped is sheets' stamp where it vouches for the
 // stored formula results though the file is flagged for recalculation.
 func parse(data []byte) (wb *grid.Workbook, layouts map[string]*layout, stamped *stamp, err error) {
+	return parseSheets(data, nil)
+}
+
+// parseSheets is parse down to the last row of each sheet that is wanted, all
+// of them where last is nil. A sheet of which none is stays there by name: a
+// result that has to be worked out (wb.Resolver) needs the whole file.
+func parseSheets(data []byte, last func(sheet string) int) (wb *grid.Workbook, layouts map[string]*layout, stamped *stamp, err error) {
 	if bytes.HasPrefix(data, oleMagic) {
 		return nil, nil, nil, fmt.Errorf("file is password-protected or in the legacy .xls format; save it as an unencrypted .xlsx")
 	}
@@ -194,6 +201,13 @@ func parse(data []byte) (wb *grid.Workbook, layouts map[string]*layout, stamped 
 		}
 		sh := grid.NewSheet(s.Name)
 		sh.Hidden = s.State == "hidden" || s.State == "veryHidden"
+		to := grid.MaxRows
+		if last != nil {
+			if to = last(s.Name); to == 0 {
+				wb.Sheets = append(wb.Sheets, sh)
+				continue
+			}
+		}
 		lay := &layout{spills: map[[2]int]grid.Range{}}
 		layouts[s.Name] = lay
 		old := func(int, int) bool { return true }
@@ -202,7 +216,7 @@ func parse(data []byte) (wb *grid.Workbook, layouts map[string]*layout, stamped 
 		} else if stamped != nil {
 			old = stamped.doubts(s.Name)
 		}
-		hasPending, err := p.worksheet(rel.Target, sh, lay, sst, xfFmt, rich, old)
+		hasPending, err := p.worksheet(rel.Target, to, sh, lay, sst, xfFmt, rich, old)
 		if err != nil {
 			return nil, nil, nil, fmt.Errorf("reading sheet %q: %w", s.Name, err)
 		}
@@ -498,7 +512,7 @@ type sharedFormula struct {
 
 // worksheet streams one sheet's XML into sh. It reports whether any formula
 // value is pending.
-func (p *pkg) worksheet(name string, sh *grid.Sheet, lay *layout, sst []string, xfFmt []uint16, rich map[int]string, stale func(row, col int) bool) (bool, error) {
+func (p *pkg) worksheet(name string, last int, sh *grid.Sheet, lay *layout, sst []string, xfFmt []uint16, rich map[int]string, stale func(row, col int) bool) (bool, error) {
 	r, err := p.open(name)
 	if err != nil {
 		return false, err
@@ -527,6 +541,9 @@ func (p *pkg) worksheet(name string, sh *grid.Sheet, lay *layout, sst []string, 
 				if n, err := strconv.Atoi(v); err == nil {
 					row = n
 				}
+			}
+			if row > last {
+				return pending, nil
 			}
 			col = 0
 			if st := attr(se, "s"); st != "" && st != "0" {

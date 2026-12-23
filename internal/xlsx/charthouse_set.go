@@ -40,10 +40,10 @@ func (p *pkg) setHouse(path string, data []byte, c houseChart, ed ChartEdit, dry
 	if err != nil {
 		return false, nil, err
 	}
-	wb, err := o.book()
-	if err != nil {
+	if o.wb, err = ReadBytes(data); err != nil { // whole: it may draw any sheet
 		return false, nil, err
 	}
+	wb := o.wb
 	if ours && c.id == 0 { // it lost its number: it gets one again
 		c.id = 1
 		for _, h := range o.charts {

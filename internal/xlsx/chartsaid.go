@@ -177,7 +177,7 @@ func (f *Findings) unfit(now *openedCharts) {
 			}
 		}
 		s, _, ok := now.spec(now.charts[i])
-		wb, err := now.book()
+		wb, err := ReadBytes(now.data) // whole: the cells it lacks may be further down
 		if !ok || err != nil {
 			return false
 		}

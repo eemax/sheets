@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/eemax/sheets/internal/grid"
 )
@@ -861,15 +862,83 @@ func openCharts(data []byte) (*openedCharts, error) {
 	return o, nil
 }
 
+// book is the workbook as the charts read it: it has the cells down to the last
+// row they draw, and may lack the others. An edit of a small sheet would
+// otherwise take as long as reading all of a large workbook twice over.
 func (o *openedCharts) book() (*grid.Workbook, error) {
 	if o.wb == nil {
-		wb, err := ReadBytes(o.data)
+		o.wb = booksRead.of(o.data)
+	}
+	if o.wb == nil {
+		wb, _, _, err := parseSheets(o.data, o.reads())
+		if err == nil && wb.Resolver != nil {
+			wb, err = ReadBytes(o.data)
+		}
 		if err != nil {
 			return nil, err
 		}
 		o.wb = wb
+		booksRead.keep(o.data, wb)
 	}
 	return o.wb, nil
+}
+
+// booksRead holds the workbooks last read for their charts: what is said of
+// an edit (ChartsSaid) reads the same two files as what settled them.
+var booksRead lastBooks
+
+type lastBooks struct {
+	sync.Mutex
+	last [3]struct {
+		data []byte
+		wb   *grid.Workbook
+	}
+}
+
+func (l *lastBooks) of(data []byte) *grid.Workbook {
+	l.Lock()
+	defer l.Unlock()
+	for _, b := range l.last {
+		if len(data) > 0 && len(b.data) == len(data) && &b.data[0] == &data[0] {
+			return b.wb
+		}
+	}
+	return nil
+}
+
+// keep holds a workbook as the one data has. One that works out results as
+// they are asked for changes when read, and is not shared.
+func (l *lastBooks) keep(data []byte, wb *grid.Workbook) {
+	if wb.Resolver != nil || len(data) == 0 {
+		return
+	}
+	l.Lock()
+	defer l.Unlock()
+	copy(l.last[1:], l.last[:2])
+	l.last[0].data, l.last[0].wb = data, wb
+}
+
+var chartRefEl = regexp.MustCompile(`<(?:\w+:)?f>([^<]*)</`)
+
+// reads tells down to which row of a sheet the charts draw, 0 for none of it.
+func (o *openedCharts) reads() func(sheet string) int {
+	last := map[string]int{}
+	for _, c := range o.charts {
+		raw, _ := o.p.raw(c.part)
+		for _, g := range chartRefEl.FindAllSubmatch(raw, -1) {
+			if sheet, r, ok := chartArea(html.UnescapeString(string(g[1]))); ok {
+				last[sheet] = max(last[sheet], r.R2)
+			}
+		}
+	}
+	return func(sheet string) (to int) {
+		for name, r := range last {
+			if strings.EqualFold(name, sheet) {
+				to = max(to, r)
+			}
+		}
+		return to
+	}
 }
 
 // spec reads a chart whole: its spec, filled from the file's cells, and its
@@ -1043,7 +1112,10 @@ func settleCharts(before, after []byte, added map[int]addedFocus, trail Trail) (
 			return nil, err
 		}
 	}
-	return nameCharts(out, set)
+	if out, err = nameCharts(out, set); err == nil {
+		booksRead.keep(out, wb) // no cell is another
+	}
+	return out, err
 }
 
 var pointsLook = regexp.MustCompile(`(?m)^points .*$`)
