@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -16,6 +17,15 @@ import (
 	"github.com/eemax/sheets/internal/xlsx"
 	"github.com/eemax/sheets/internal/xlsxtest"
 )
+
+// stock is a workbook to bring a sheet from.
+var stock = sync.OnceValue(func() []byte {
+	b, err := os.ReadFile("internal/xlsx/testdata/bring/stock_xlsxwriter.xlsx")
+	if err != nil {
+		panic(err)
+	}
+	return b
+})
 
 // anEdit is any of the commands that change a workbook, near what is there.
 func anEdit(r *rand.Rand, w *Workbook) Command {
@@ -113,6 +123,10 @@ func anEdit(r *rand.Rand, w *Workbook) Command {
 		return Cmd("note", cell(), "look here")
 	case 18:
 		return Cmd("clear", block())
+	case 19:
+		c := Cmd("sheet", "copy", "Stock", "Brought "+strconv.Itoa(r.Intn(1000)), "--from", "stock.xlsx")
+		c.Files = map[string][]byte{"stock.xlsx": stock()}
+		return c
 	}
 	c, v := something(r, w)
 	if v == "" {
@@ -253,7 +267,7 @@ func formulasHold(t *testing.T, what string, c *Change) (as, other int) {
 			if !ok || was.Formula == "" || written[q] {
 				continue
 			}
-			if want, now := c.Way.Formula(was.Formula, p), c.After.Cell(q).Formula; want == now {
+			if want, now := c.Way.Formula(was.Formula, p), c.After.Cell(q).Formula; want == now || now == overTable(c, want) {
 				as++
 			} else if other++; !strings.Contains(was.Formula, "[") { // a table's, by its name
 				t.Errorf("%s: %v %s, led to %v: %s, not %s", what, p, was.Formula, q, want, now)
@@ -261,6 +275,34 @@ func formulasHold(t *testing.T, what string, c *Change) (as, other int) {
 		}
 	}
 	return as, other
+}
+
+// overTable is a formula led by a change that put rows in at the top of an Excel
+// table: a range over the whole of its column takes them in, as in Excel.
+func overTable(c *Change, want string) string {
+	for _, sheet := range c.Before.Sheets() {
+		view, err := c.Before.View(sheet)
+		if err != nil {
+			continue
+		}
+		for _, t := range view.Tables {
+			first, last := t.Area.Row1, t.Area.Row2
+			if t.Header {
+				first++
+			}
+			if t.Totals {
+				last--
+			}
+			now, ok := c.Way.To(Place{Sheet: sheet, Row: first})
+			end, _ := c.Way.To(Place{Sheet: sheet, Row: last})
+			if !ok || now.Row == first {
+				continue
+			}
+			whole := regexp.MustCompile(fmt.Sprintf(`(\$?[A-Z]+\$?)%d(:\$?[A-Z]+\$?%d\b)`, now.Row, end.Row))
+			want = whole.ReplaceAllString(want, fmt.Sprintf("${1}%d${2}", first))
+		}
+	}
+	return want
 }
 
 // wayHolds checks a change's Way by the cells themselves: each value nobody
@@ -321,8 +363,18 @@ func beside(s *grid.Sheet) string {
 			fmt.Fprintf(&out, "%s %+v\n", f.Name, v.Field(i).Interface())
 		}
 	}
-	return out.String()
+	said := pointer.ReplaceAllString(out.String(), "Fixed")
+	for _, c := range s.Charts {
+		for _, x := range c.Series {
+			if x.Fixed != nil {
+				said += fmt.Sprintf("%+v\n", *x.Fixed)
+			}
+		}
+	}
+	return said
 }
+
+var pointer = regexp.MustCompile("Fixed:0x[0-9a-f]+")
 
 // Any number of goroutines work from one version, and from those it leads to:
 // each finds what it would have found alone.

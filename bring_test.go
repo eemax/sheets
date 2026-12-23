@@ -1,6 +1,7 @@
 package sheets
 
 import (
+	"encoding/json"
 	"os"
 	"strings"
 	"testing"
@@ -37,5 +38,41 @@ func TestBringSheet(t *testing.T) {
 	same := Cmd("sheet", "copy", "Costs", "Again", "--from", "Costs.xlsx")
 	if _, err := w.Run(same); err == nil || !strings.Contains(err.Error(), "leave --from out") {
 		t.Errorf("a copy from itself: %v", err)
+	}
+}
+
+// A sheet brought into a workbook stays when a change before it is taken out, and
+// comes back with the history after a restart.
+func TestBroughtHistory(t *testing.T) {
+	first := costs(t)
+	h := NewHistory(first)
+	for _, c := range []Command{
+		Cmd("sheet", "rename", "Costs", "Stock"),
+		{Words: []string{"sheet", "copy", "Stock", "Theirs", "--from", "stock.xlsx"}, Files: map[string][]byte{"stock.xlsx": stock()}},
+		Cmd("set", "Theirs!B4", "8"),
+	} {
+		change, err := h.Now().Run(c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if h, err = h.Then(change); err != nil {
+			t.Fatal(err)
+		}
+	}
+	kept, err := json.Marshal(h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h, err = OpenHistory(first, kept); err != nil {
+		t.Fatal(err)
+	}
+	if h, err = h.Without(0); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(h.Now().Sheets(), ", "); got != "Costs, Sum, Theirs" {
+		t.Errorf("its sheets: %s", got)
+	}
+	if got := run(t, h.Now(), "read", "Theirs!D4:D10").Said[0].Text; !strings.Contains(got, "4\t100") {
+		t.Errorf("it reads %s", got)
 	}
 }

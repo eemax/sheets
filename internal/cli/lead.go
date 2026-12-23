@@ -214,6 +214,9 @@ func leadStep(step HeldStep, l leader) ([]HeldStep, error) {
 		}
 		flags[f.at] = flags[f.at][:f.cut] + v
 	}
+	if name == "sheet copy" && slices.ContainsFunc(later, func(f flagged) bool { return f.name == "from" }) {
+		return []HeldStep{step}, nil // a sheet of another workbook
+	}
 	if name == "name" && slices.ContainsFunc(flags, func(f string) bool { return f == "--rename" || f == "--delete" || f == "--list" }) {
 		return []HeldStep{step}, nil // names, not cells
 	}
