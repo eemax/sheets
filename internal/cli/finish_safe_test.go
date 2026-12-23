@@ -206,6 +206,17 @@ func safeEdits(wb *grid.Workbook) []safeEdit {
 			continue
 		}
 		q := grid.QuoteSheet(s.Name) + "!"
+		// back is a formula that reads cells of this sheet, for a new line that
+		// reads it: a look-up, if there is one.
+		back := ""
+		for _, o := range wb.Sheets {
+			o.Each(o.Used(), func(r, c int, x *grid.Cell) {
+				reads := strings.Contains(x.Formula, ":") && (o == s || strings.Contains(x.Formula, s.Name+"!") || strings.Contains(x.Formula, q))
+				if look := strings.Contains(x.Formula, "LOOKUP(") || strings.Contains(x.Formula, "MATCH("); reads && (back == "" || look) {
+					back = grid.QuoteSheet(o.Name) + "!" + grid.CellName(r, c)
+				}
+			})
+		}
 		// text is a value like a cell's, for the same place dr and dc on.
 		text := func(row, col, dr, dc int, how string) string {
 			c := s.Get(row, col)
@@ -214,6 +225,8 @@ func safeEdits(wb *grid.Workbook) []safeEdit {
 			switch {
 			case c.Formula != "":
 				return "=" + formula.FromFile(formula.Shift(c.Formula, dr, dc))
+			case how == "back" && c.Kind == grid.Number && back != "":
+				return "=" + back + "+1"
 			case how == "error" && c.Kind == grid.Number:
 				return "=1/0"
 			case how == "gaps" && col%2 == 0:
@@ -261,7 +274,7 @@ func safeEdits(wb *grid.Workbook) []safeEdit {
 				c2++
 			}
 			if r > u.R1+1 {
-				for _, how := range []string{"", "error", "gaps", "zeros", "dates"} {
+				for _, how := range []string{"", "error", "gaps", "zeros", "dates", "back"} {
 					add("a row below row "+strconv.Itoa(r)+" ("+how+")", line(r, c1, c2, 1, how), "write", "@", "--from", "tsv", cell(r+1, c1))
 				}
 			}

@@ -91,6 +91,7 @@ type finisher struct {
 	fresh   map[string]bool            // the sheets there were not, lower-cased
 	moved   map[string]int             // months the dates in the rules of those are to move
 	tried   int                        // bytes of sheets read to try commands
+	untried map[string]bool            // commands given for their form alone (see sure)
 	movedOf map[string]period          // and which dates
 }
 

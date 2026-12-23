@@ -31,15 +31,18 @@ var TrialBytes = 2 << 20
 // harm says what the commands would do beside what they say: "" for nothing.
 // It reads on from the line: "put right, S!A2 would show #REF!".
 func (f *finisher) harm(cmds [][]string) string {
-	if f.sure(cmds) {
-		return ""
+	if size := f.now.sheetBytes() + f.work(cmds); f.tried+size <= TrialBytes {
+		f.tried += size
+		return f.trial(cmds)
 	}
-	size := f.now.sheetBytes() + f.work(cmds)
-	if f.tried+size > TrialBytes {
+	if !f.sure(cmds) {
 		return tooLarge
 	}
-	f.tried += size
-	return f.trial(cmds)
+	if f.untried == nil {
+		f.untried = map[string]bool{}
+	}
+	f.untried[fmt.Sprint(cmds)] = true
+	return ""
 }
 
 // work is what a trial of commands costs beside reading the file, in the bytes
@@ -208,16 +211,13 @@ func (f *finisher) tryOn(cmds [][]string, whole bool) (why string, told bool) {
 
 // judge takes the lines whose commands do harm out of what is left to do, and
 // says them with none. Those left are tried together too, for whoever is told
-// runs them all. Where none was tried, those given do nothing to what anything
-// reads (see sure), and so nothing to each other.
+// runs them all. Those given untried do nothing to what anything reads (see
+// sure), and so nothing to the others.
 func (f *finisher) judge() {
 	size := f.now.sheetBytes()
-	if size > TrialBytes || f.tried == 0 {
-		return
-	}
 	var on []int
 	for i, u := range f.Left {
-		if changes(u.Commands) {
+		if changes(u.Commands) && !f.untried[fmt.Sprint(u.Commands)] {
 			on = append(on, i)
 		}
 	}
@@ -352,7 +352,10 @@ func (f *finisher) sure(cmds [][]string) bool {
 					continue
 				}
 				was, now := s.formulaAt(w.row, w.col), formula.ToFile(w.v.Formula)
-				if firstMatch.MatchString(now) && !f.takesBefore(s.name, was, now) {
+				if c := s.cell(w.row, w.col); firstMatch.MatchString(now) && !f.takesBefore(s.name, was, now) && !f.takesFormula(s.name, was, now) {
+					if c.kind == grid.Empty || c.kind == grid.Error || !f.now.current() {
+						at(w.sheet, w.row, w.col) // it may find something now
+					}
 					continue // it goes on giving what it gave
 				}
 				if _, rs := pairs(s.name, was, now); slices.ContainsFunc(rs, func(x formula.CellRange) bool {
@@ -394,6 +397,31 @@ func (f *finisher) takesBefore(sheet, was, now string) bool {
 	return len(a) != len(b) || slices.ContainsFunc(b, func(x formula.CellRange) bool {
 		return !slices.ContainsFunc(a, func(y formula.CellRange) bool { return y.R1 == x.R1 && y.C1 == x.C1 && y.C2 == x.C2 })
 	})
+}
+
+// takesFormula tells whether the cells a formula takes in now hold formulas,
+// which may read it.
+func (f *finisher) takesFormula(sheet, was, now string) bool {
+	a, b := pairs(sheet, was, now)
+	for i, x := range b {
+		s := f.now.sheet(x.Sheet)
+		if s == nil || i >= len(a) {
+			return true
+		}
+		for _, r := range subtract(x.Range, a[i].Range) {
+			if r.Rows()*r.Cols() > 5000 {
+				return true // more than is worth looking at
+			}
+			for row := r.R1; row <= r.R2; row++ {
+				for col := r.C1; col <= r.C2; col++ {
+					if s.cell(row, col).formula != "" {
+						return true
+					}
+				}
+			}
+		}
+	}
+	return false
 }
 
 // takesError tells whether the cells a formula takes in now hold an error.

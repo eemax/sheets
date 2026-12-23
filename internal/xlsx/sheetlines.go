@@ -252,6 +252,7 @@ type sheetLines struct {
 type linesBook struct {
 	data   []byte // the file
 	size   int    // of its sheets' XML
+	asked  *bool  // what current told
 	p      *pkg
 	parts  map[string]string
 	x      *xfs
@@ -281,6 +282,30 @@ func readLines(data []byte) (*linesBook, error) {
 	}
 	return l, nil
 }
+
+// current tells whether the results stored are those the formulas give: not in
+// a file that says to compute them anew, unless sheets vouches for them all.
+func (l *linesBook) current() bool {
+	if l.asked == nil {
+		ok := l.vouched()
+		l.asked = &ok
+	}
+	return *l.asked
+}
+
+func (l *linesBook) vouched() bool {
+	if st := l.p.stamped(); st != nil {
+		return st.unsure == ""
+	}
+	at, _, _, err := l.p.workbookParts()
+	if err != nil {
+		return false
+	}
+	wb, err := l.p.raw(at)
+	return err == nil && !calcAnew.Match(wb)
+}
+
+var calcAnew = regexp.MustCompile(`\bfullCalcOnLoad="(?:1|true)"`)
 
 // sheetBytes is how much XML the sheets are.
 func (l *linesBook) sheetBytes() int {

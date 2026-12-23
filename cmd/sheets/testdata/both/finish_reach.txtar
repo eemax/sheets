@@ -6,12 +6,41 @@ stdin row
 exec sheets write reach.xlsx D!A8
 stdout '^to check: .*the name Units.*S!A1 would show #VALUE!'
 stdout '^to check: .*S!A5, S!A10.*(S!A6 would show #REF!|S!A10 would show #VALUE!)'
-stdout '^to finish: .*sheets set reach.xlsx ''S!A8'' ''=SUM\(D!B2:B8\)''$'
+stdout '^to finish: .*sheets set reach.xlsx ''S!A8'' ''=SUM\(D!B2:B8\)''.*S!A13.*'
 ! stdout '^to finish: .*Units'
 finish
 exec sheets read reach.xlsx S!A1:A8
 stdout '28'
 ! stdout '#'
+
+# A look-up goes on giving what it gave, unless the new line reads it, or it
+# gave nothing and finds the line now. At any size.
+stdin table
+exec sheets write look.xlsx D!A1
+exec sheets sheet add look.xlsx S
+exec sheets set look.xlsx S!A1 '=VLOOKUP("a",D!A2:B4,2,FALSE)' S!A2 '=S!A1*2' S!B1 '=MATCH("a",D!A2:A4,0)' S!C1 '=VLOOKUP("n",D!A2:B4,2,FALSE)' S!C2 '=IFERROR(S!C1,0)+1'
+cp look.xlsx back.xlsx
+cp look.xlsx match.xlsx
+cp look.xlsx found.xlsx
+stdin row
+exec sheets write look.xlsx D!A5
+stdout '^to finish: .*S!A1.*S!B1.*S!C1'
+finish
+exec sheets set back.xlsx D!A5 n D!B5 =S!A1+1
+! stdout '^to finish: .*S!A1'
+stdout '^to check: .*S!A1'
+finish
+exec sheets read back.xlsx S!A1:A2
+stdout '^2\t2'
+exec sheets set match.xlsx D!A5 '=S!B1&"x"' D!B5 1
+! stdout '^to finish: .*S!B1'
+stdout '^to check: .*S!B1'
+exec sheets set found.xlsx D!A5 n D!B5 abc
+! stdout '^to finish: .*S!C1'
+stdout '^to check: .*S!C1.*S!C2 would show #VALUE!'
+finish
+exec sheets read found.xlsx S!A1:C2
+! stdout '#VALUE!'
 
 # A workbook too large to try one on gets a command only where it cannot do harm.
 stdin list
@@ -20,11 +49,11 @@ exec sheets set big.xlsx D!A8:A60001 7 D!B8:B60001 7 D!C8:C60001 7
 exec sheets sheet add big.xlsx S
 exec sheets name big.xlsx D!B2:B60001 Units
 exec sheets name big.xlsx D!C2:C60001 Weights
-exec sheets set big.xlsx S!B1 =SUMPRODUCT(D!B2:B60001,Weights) S!B5 =SUMPRODUCT(Units,Weights) S!B2 =SUM(D!B2:B60001) S!B3 =COUNTA(D!A2:A60001) S!B4 =INDEX(D!A2:A60001,B3)
+exec sheets set big.xlsx S!B1 =SUMPRODUCT(D!B2:B60001,Weights) S!B5 =SUMPRODUCT(Units,Weights) S!B2 =SUM(D!B2:B60001) S!B3 =COUNTA(D!A2:A60001) S!B4 =INDEX(D!A2:A60001,B3) S!C1 '=VLOOKUP("a",D!A2:B60001,2,FALSE)' S!C2 =S!C1*2 S!D1 '=VLOOKUP("g",D!A2:B60001,2,FALSE)' S!D2 =IFERROR(S!D1,0)+1
 stdin row
 exec sheets write big.xlsx D!A60002
-stdout '^to finish: .*S!B2.*'
-! stdout '^to finish: .*(B1|B3|Units)'
+stdout '^to finish: .*S!B2.*S!C1.*'
+! stdout '^to finish: .*(B1|B3|D1|Units)'
 stdout '^to check: .*S!B1.*too large to try it'
 stdout '^to check: .*the name Units.*too large to try it'
 finish
@@ -38,5 +67,10 @@ c	3
 d	4
 e	5
 f	6
+-- table --
+Item	Units
+a	1
+b	2
+c	3
 -- row --
 g	7

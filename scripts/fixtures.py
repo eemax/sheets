@@ -1156,7 +1156,7 @@ wb.save(f"{out}/colored-table.xlsx")
 
 # reach.xlsx: what a longer range breaks further on: a name read through
 # another name that pairs it with six numbers, and cells that take a place or a
-# choice by a count. march_floor.xlsx: checks of March, by the days in it and by
+# choice by a count, or by a look-up that finds the line below. march_floor.xlsx: checks of March, by the days in it and by
 # the days beside it, with one from the day before on, which is not March's.
 wb = openpyxl.Workbook()
 ws = wb.active
@@ -1166,7 +1166,9 @@ for row in [("Item", "Units")] + [(x, i) for i, x in enumerate("abcdef", 1)]:
 ws = wb.create_sheet("S")
 for cell, f in [("A1", "=Total"), ("A2", "=A1*2"), ("A3", "=SUM(Units)"), ("A5", "=COUNTA(D!A2:A7)"), ("A6", "=INDEX(C1:C6,A5)"),
                 ("A7", "=CHOOSE(A5,1,2,3,4,5,6)"), ("A8", "=SUM(D!B2:B7)"),
-                ("A10", "=SUMPRODUCT(D!B2:B7,OFFSET(D!B1,1,0,6,1))")]:
+                ("A10", "=SUMPRODUCT(D!B2:B7,OFFSET(D!B1,1,0,6,1))"),
+                ("A11", '=VLOOKUP("New f",D!A2:B7,2,FALSE)'), ("A12", "=CHOOSE(IFERROR(A11,1),1,2,3,4,5,6)"),
+                ("A13", '=VLOOKUP("a",D!A2:B7,2,FALSE)'), ("A14", "=A13*2")]:
     ws[cell] = f
 for r in range(1, 7):
     ws.cell(r, 3, f"r{r}")
