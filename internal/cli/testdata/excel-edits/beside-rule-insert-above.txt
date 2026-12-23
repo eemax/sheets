@@ -1,0 +1,314 @@
+# What desktop Excel does with the edit of this name in cases/, recorded by
+# scripts/oracle.sh record-edits. Never edit this file by hand (docs/excel-oracle.md):
+# the sum is of everything below it.
+sum	1b7f93d6f20ede86b9dc0692a6b6cf8f8b72ecd143e9fb4cca623ef33a6c0c18
+desktop	desktop Excel for Mac; 16.118 (build 1214); macOS en_US@rg=sezzzz, separators .,, currency $; 2026-12-23
+asked	a005f2a520c55971
+after
+sheet Filtered
+A1	"Item"
+B1	"Units"
+C1	"Price"
+E1	"Beside"
+G1	21	plain =SUM(B2:B7)
+A2	"Apple"
+B2	3
+C2	1.5
+E2	10
+G2	450	plain =SUM(E2:E10)
+A3	"Pear"
+B3	1
+C3	2.5
+E3	20
+G3	5	plain =B5
+A4	"Plum"
+B4	2
+C4	3.5
+E4	30
+G4	40	plain =E5
+A5	"Fig"
+B5	5
+C5	4.5
+E5	40
+G5	9	plain =B10
+A6	"Lime"
+B6	4
+C6	5.5
+E6	50
+A7	"Kiwi"
+B7	6
+C7	6.5
+E7	60
+E8	70
+E9	80
+A10	"below"
+B10	9
+E10	90
+table Fruit A1:C7 ["Item" "Units" "Price"]
+sheet Folded
+A1	"Item"
+B1	"Units"
+C1	"Price"
+E1	"Beside"
+G1	21	plain =SUM(B2:B7)
+A2	"Apple"
+B2	3
+C2	1.5
+E2	10
+G2	450	plain =SUM(E2:E10)
+A3	"Pear"
+B3	1
+C3	2.5
+E3	20
+G3	5	plain =B5
+A4	"Plum"
+B4	2
+C4	3.5
+E4	30
+G4	40	plain =E5
+A5	"Fig"
+B5	5
+C5	4.5
+E5	40
+G5	9	plain =B10
+A6	"Lime"
+B6	4
+C6	5.5
+E6	50
+A7	"Kiwi"
+B7	6
+C7	6.5
+E7	60
+E8	70
+E9	80
+A10	"below"
+B10	9
+E10	90
+table Folds A1:C7 ["Item" "Units" "Price"]
+rows 4:5 level 1 hidden
+rows 6:6 folded
+sheet Own
+A1	"Item"
+B1	"Units"
+C1	"Price"
+E1	"Beside"
+G1	21	plain =SUM(B2:B7)
+A2	"Apple"
+B2	3
+C2	1.5
+E2	10
+G2	450	plain =SUM(E2:E10)
+A3	"Pear"
+B3	1
+C3	2.5
+E3	20
+G3	5	plain =B5
+A4	"Plum"
+B4	2
+C4	3.5
+E4	30
+G4	40	plain =E5
+A5	"Fig"
+B5	5
+C5	4.5
+E5	40
+G5	9	plain =B10
+A6	"Lime"
+B6	4
+C6	5.5
+E6	50
+A7	"Kiwi"
+B7	6
+C7	6.5
+E7	60
+E8	70
+E9	80
+A10	"below"
+B10	9
+E10	90
+table TOwn A1:C7 ["Item" "Units" "Price"]
+sheet Each
+A1	"Item"
+B1	"Units"
+C1	"Price"
+E1	"Beside"
+G1	21	plain =SUM(B2:B7)
+A2	"Apple"
+B2	3
+C2	1.5
+E2	10
+G2	450	plain =SUM(E2:E10)
+A3	"Pear"
+B3	1
+C3	2.5
+E3	20
+G3	5	plain =B5
+A4	"Plum"
+B4	2
+C4	3.5
+E4	30
+G4	40	plain =E5
+A5	"Fig"
+B5	5
+C5	4.5
+E5	40
+G5	9	plain =B10
+A6	"Lime"
+B6	4
+C6	5.5
+E6	50
+A7	"Kiwi"
+B7	6
+C7	6.5
+E7	60
+E8	70
+E9	80
+A10	"below"
+B10	9
+E10	90
+table TEach A1:C7 ["Item" "Units" "Price"]
+sheet Other
+A1	"Item"
+B1	"Units"
+C1	"Price"
+E1	"Beside"
+G1	21	plain =SUM(B2:B7)
+A2	"Apple"
+B2	3
+C2	1.5
+E2	10
+G2	450	plain =SUM(E2:E10)
+A3	"Pear"
+B3	1
+C3	2.5
+E3	20
+G3	5	plain =B5
+A4	"Plum"
+B4	2
+C4	3.5
+E4	30
+G4	40	plain =E5
+A5	"Fig"
+B5	5
+C5	4.5
+E5	40
+G5	9	plain =B10
+A6	"Lime"
+B6	4
+C6	5.5
+E6	50
+A7	"Kiwi"
+B7	6
+C7	6.5
+E7	60
+E8	70
+E9	80
+A10	"below"
+B10	9
+E10	90
+table TOther A1:C7 ["Item" "Units" "Price"]
+sheet Fixed
+A1	"Item"
+B1	"Units"
+C1	"Price"
+E1	"Beside"
+G1	21	plain =SUM(B2:B7)
+A2	"Apple"
+B2	3
+C2	1.5
+E2	10
+G2	450	plain =SUM(E2:E10)
+A3	"Pear"
+B3	1
+C3	2.5
+E3	20
+G3	5	plain =B5
+A4	"Plum"
+B4	2
+C4	3.5
+E4	30
+G4	40	plain =E5
+A5	"Fig"
+B5	5
+C5	4.5
+E5	40
+G5	9	plain =B10
+A6	"Lime"
+B6	4
+C6	5.5
+E6	50
+A7	"Kiwi"
+B7	6
+C7	6.5
+E7	60
+E8	70
+E9	80
+A10	"below"
+B10	9
+E10	90
+table TFixed A1:C7 ["Item" "Units" "Price"]
+sheet Above
+A1	"Item"
+B1	"Units"
+C1	"Price"
+E1	"Beside"
+G1	21	plain =SUM(B2:B8)
+A2	"Apple"
+B2	3
+C2	1.5
+E2	10
+G2	450	plain =SUM(E2:E10)
+A3	"Pear"
+B3	1
+C3	2.5
+E3	20
+G3	5	plain =B6
+E4	30
+G4	40	plain =E5
+A5	"Plum"
+B5	2
+C5	3.5
+E5	40
+G5	9	plain =B11
+A6	"Fig"
+B6	5
+C6	4.5
+E6	50
+A7	"Lime"
+B7	4
+C7	5.5
+E7	60
+A8	"Kiwi"
+B8	6
+C8	6.5
+E8	70
+E9	80
+E10	90
+A11	"below"
+B11	9
+table TAbove A1:C8 ["Item" "Units" "Price"]
+on Above: rule over A2:E3 D4:E4 A6:C11 says $B1>2
+on Above: rule over A4:C5 says $B2>2
+on Above: rule over D5:E10 says $B5>2
+on Above: validation over A2:E3 D4:E4 A6:C11 says $B1>2
+on Above: validation over A4:C5 says $B2>2
+on Above: validation over D5:E10 says $B5>2
+on Each: rule over A2:E10 says B2>2
+on Each: validation over A2:E10 says B2>2
+on Filtered: rows 3:3 hidden
+on Filtered: rows 5:5 hidden
+on Filtered: table Fruit filtered by its column 2
+on Fixed: rule over A2:E10 says $B$5>2
+on Fixed: validation over A2:E10 says $B$5>2
+on Folded: rows 4:5 level 1 hidden
+on Other: rule over A2:E10 says $E2>40
+on Other: validation over A2:E10 says $E2>40
+on Own: rule over A2:E10 says $B2>2
+on Own: validation over A2:E10 says $B2>2
+in Fruit: filter A1:C7, style TableStyleMedium2 rowStripes, totals [], filled ["" "" ""]
+in Folds: filter A1:C7, style TableStyleMedium2 rowStripes, totals [], filled ["" "" ""]
+in TOwn: filter A1:C7, style TableStyleMedium2 rowStripes, totals [], filled ["" "" ""]
+in TEach: filter A1:C7, style TableStyleMedium2 rowStripes, totals [], filled ["" "" ""]
+in TOther: filter A1:C7, style TableStyleMedium2 rowStripes, totals [], filled ["" "" ""]
+in TFixed: filter A1:C7, style TableStyleMedium2 rowStripes, totals [], filled ["" "" ""]
+in TAbove: filter A1:C8, style TableStyleMedium2 rowStripes, totals [], filled ["" "" ""]

@@ -438,6 +438,30 @@ for r in range(1, 7):
     u.write_formula(f"D{r}", f"=_xlfn.EXPAND(B{r},1)")
 xw.close()
 
+# newer.xlsx: the newer functions as Excel stores them, without results: a
+# LAMBDA in a name and one that calls itself, a function by its name, a trimmed
+# reference, and a rule and a validation that use a pattern.
+xw = xlsxwriter.Workbook(f"{out}/newer.xlsx")
+p = xw.add_worksheet("Plan")
+q = xw.add_worksheet("Sums")
+p.write_row(0, 0, ["Season", "Brand", "Style", "Units"])
+for i, r in enumerate([("SS26", "Alder", "AL-101", 10), ("SS26", "Birch", "BI-102", 20), ("AW26", "Alder", "AL-103", 30),
+                       ("AW26", "Birch", "104", 40), ("SS26", "Alder", "AL-105", 50)], 1):
+    p.write_row(i, 0, r)
+xw.define_name("Rate", "=0.25")
+xw.define_name("Tax", "=_xlfn.LAMBDA(_xlpm.x,_xlpm.x*Rate)")
+xw.define_name("Fact", "=_xlfn.LAMBDA(_xlpm.n,IF(_xlpm.n<2,1,_xlpm.n*Fact(_xlpm.n-1)))")
+xw.define_name("Units", "=Plan!$D$2:$D$6")
+q.write_dynamic_array_formula("A1:B4", "=_xlfn.GROUPBY(Plan!B2:B6,Plan!D2:D6,_xleta.SUM)")
+q.write_dynamic_array_formula("D1:G5", "=_xlfn.PIVOTBY(Plan!B1:B6,Plan!A1:A6,Plan!D1:D6,_xleta.SUM,3)")
+q.write_dynamic_array_formula("I1", "=Tax(Units)")
+q.write_formula("K1", "=Fact(5)")
+q.write_dynamic_array_formula("K2", "=SUM(_xlfn._TRO_TRAILING(Plan!D2:D99))")
+q.write_dynamic_array_formula("K3", "=SUM(_xlfn.ANCHORARRAY(A1))")
+p.conditional_format("C2:C6", {"type": "formula", "criteria": '=NOT(_xlfn.REGEXTEST($C2,"^[A-Z]{2}-\\d+$"))', "format": xw.add_format({"bg_color": "#FFC7CE"})})
+p.data_validation("C2:C6", {"validate": "custom", "value": '=_xlfn.REGEXTEST(C2,"^[A-Z]{2}-\\d+$")'})
+xw.close()
+
 # unlike_excel.xlsx: one formula of each class WP-01 found computed unlike
 # Excel (sheet Cases, A1:D12: the class, the formula, what Excel shows, and
 # a formula reading it), over sheet Data.

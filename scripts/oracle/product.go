@@ -36,8 +36,8 @@ func newCaseAnswers(data *excel.Data, cases []excel.Case) *caseAnswers {
 }
 
 func (a *caseAnswers) at(sheet string, row, col int) (excel.Value, bool) {
-	if strings.EqualFold(sheet, "D") {
-		return a.data.Cells[[2]int{row, col}], true
+	if v, ok := a.data.At(sheet, row, col); ok {
+		return v, true
 	}
 	return a.cells[key(sheet, row, col)], true
 }

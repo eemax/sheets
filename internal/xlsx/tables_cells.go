@@ -3,6 +3,7 @@ package xlsx
 import (
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 
 	"github.com/eemax/sheets/internal/formula"
@@ -25,8 +26,9 @@ func (b band) area() grid.Range {
 }
 
 // checkBand refuses a move of the cells of a band that cannot be made as
-// Excel would, before anything is changed. what says why they move.
-func (e *Editor) checkBand(b band, what string) error {
+// Excel would, before anything is changed: n rows of cells come in, or -n go.
+// what says why they move.
+func (e *Editor) checkBand(b band, n int, what string) error {
 	area := b.area()
 	refuse := func(why string, args ...any) error {
 		return fmt.Errorf("%s moves the cells below it, in columns %s:%s, and %s; nothing was changed", what, grid.ColName(b.c1), grid.ColName(b.c2), fmt.Sprintf(why, args...))
@@ -60,63 +62,48 @@ func (e *Editor) checkBand(b band, what string) error {
 	if s := e.wb.Sheet(b.sheet); s != nil && s.Filter.R1 > 0 && !e.patches.noFilter[b.sheet] && !s.Filter.Intersect(area).Empty() {
 		return refuse("the sheet's filter is over %s", s.Filter)
 	}
-	// A rule over cells that move and cells that stay is split, which is
-	// right only when nothing it says depends on where a cell stands.
-	rule := func(sqref string) (grid.Range, bool) {
-		for _, r := range sqrefRanges(sqref) {
-			if !r.Intersect(area).Empty() && (r.C1 < b.c1 || r.C2 > b.c2) {
-				return r, true
-			}
-		}
-		return grid.Range{}, false
-	}
-	// What Excel does with such a rule has not been asked (docs/deferred.md).
+	// A rule over cells that move and cells that stay parts (tables_rules.go),
+	// which cannot always be said, nor in Excel 2010's extension.
 	across := func(what, command string, r, clear grid.Range) error {
-		return &CannotDo{refuse("%s over %s covers cells beside them too, and its formula reads cells by their address: it cannot hold for both. Take it off and add it again after, once for these columns and once for those beside (the command takes off every "+strings.TrimPrefix(what, "a ")+" there)", what, r).Error(),
+		return &CannotDo{refuse("%s over %s covers cells beside them too, and its formula reads cells by their address, in a way that cannot be parted in two. Take it off and add it again after, once for these columns and once for those beside (the command takes off every "+strings.TrimPrefix(what, "a ")+" there)", what, r).Error(),
 			fmt.Sprintf("sheets %s %s --clear", command, cliRange(b.sheet, clear))}
 	}
-	if sec := e.patches.conds[b.sheet]; sec != nil {
-		sec.each(func(el []byte) []byte {
-			withSqref(el, func(sq string) string {
-				if r, ok := rule(sq); ok && err == nil && refersTo(el) {
-					clear := r
-					for _, o := range sqrefRanges(sq) {
-						clear = clear.Union(o)
-					}
-					err = across("a conditional format", "cond", r, clear)
-				}
-				return sq
-			})
-			return el
-		})
+	check := func(what, command string, rs []grid.Range, fs []string, ext bool) {
+		r, ok := b.refsAcross(rs, fs)
+		if !ok || err != nil {
+			return
+		}
+		if ext && !slices.ContainsFunc(fs, formula.HasRelativeRefs) {
+			return // it holds for both as it is
+		}
+		if !ext {
+			if _, ok := b.partRule(rs, fs, n); ok {
+				return
+			}
+		}
+		clear := r
+		for _, o := range rs {
+			clear = clear.Union(o)
+		}
+		err = across(what, command, r, clear)
 	}
-	for _, rec := range e.Records() {
-		if rec.Kind == "cond" && strings.EqualFold(rec.Sheet, b.sheet) && err == nil {
-			if r, ok := rule(rec.Range().String()); ok {
-				err = &CannotDo{refuse("a conditional format over %s, which sheets keeps through fmt, covers cells beside them too: remove it, and add it again after", r).Error(), fmt.Sprintf("sheets cond %s --clear", cliRange(b.sheet, r))}
+	if sec := e.patches.conds[b.sheet]; sec != nil {
+		for i, list := range [][][]byte{sec.blocks, sec.ext} {
+			for _, el := range list {
+				check("a conditional format", "cond", sqrefRanges(condSqref(el)), elFormulas(el), i == 1)
 			}
 		}
 	}
-	dvs, dverr := e.f.GetDataValidations(b.sheet)
+	dvs, dverr := e.validationsNow(b.sheet)
 	if dverr != nil {
 		return dverr
 	}
 	for _, dv := range dvs {
-		if r, ok := rule(dv.Sqref); ok && err == nil && (formula.HasRelativeRefs(unescapeXML(dv.Formula1)) || formula.HasRelativeRefs(unescapeXML(dv.Formula2))) {
-			err = across("a validation", "validate", r, r)
-		}
-	}
-	if err != nil {
-		return err
+		check("a validation", "validate", sqrefRanges(dv.Sqref), dvFormulas(dv), false)
 	}
 	if part, rerr := e.sheetPart(b.sheet); rerr == nil {
 		for _, el := range x14DvEl.FindAll(part, -1) {
-			withSqref(el, func(sq string) string {
-				if r, ok := rule(sq); ok && err == nil {
-					err = across("a validation", "validate", r, r)
-				}
-				return sq
-			})
+			check("a validation", "validate", sqrefRanges(condSqref(el)), elFormulas(el), true)
 		}
 	}
 	return err
@@ -226,6 +213,10 @@ func (e *Editor) shiftBand(b band, n int) error {
 		}
 		return strings.Join(out, " ")
 	}
+	putBack, err := e.takeAcross(b, n)
+	if err != nil {
+		return err
+	}
 	if err := e.splitRules(b.sheet, split); err != nil {
 		return err
 	}
@@ -289,7 +280,7 @@ func (e *Editor) shiftBand(b band, n int) error {
 	})
 	e.recordOp(LineOp{Sheet: b.sheet, At: b.at, N: n, C1: b.c1, C2: b.c2})
 	e.moveDrawnBand(b, n)
-	return nil
+	return putBack()
 }
 
 // splitRules rewrites what conditional formats, validations and recorded
@@ -454,8 +445,8 @@ func (r *Refused) Error() string { return r.err.Error() }
 func (r *Refused) Unwrap() error { return r.err }
 
 // tableBand is the cells of a table's columns, all, from row at on, where they
-// can move as Excel moves them; all is the table's range.
-func (e *Editor) tableBand(sheet string, all grid.Range, at int, what string) (band, *tableNow, error) {
+// can move as Excel moves them, by n rows; all is the table's range.
+func (e *Editor) tableBand(sheet string, all grid.Range, at, n int, what string) (band, *tableNow, error) {
 	b := band{sheet: sheet, c1: all.C1, c2: all.C2, at: at}
 	var own *tableNow
 	for _, t := range e.tablesOn(sheet) {
@@ -468,14 +459,18 @@ func (e *Editor) tableBand(sheet string, all grid.Range, at int, what string) (b
 		if err != nil {
 			return b, nil, err
 		}
-		for _, run := range wb.Sheet(sheet).HiddenRows {
-			if run.To >= at {
-				return b, nil, &Refused{fmt.Errorf("%s moves the cells below it in columns %s:%s alone, and row %d is hidden: show the rows first (clear the filter that hides them, or unfold them); nothing was changed",
+		// A row folded or hidden by hand stays where it is, and the cells pass
+		// through it, as in Excel, which refuses it under a filter
+		// (excel-edits/beside-folded-*, beside-hidden-*, beside-filtered-*).
+		now := wb.Sheet(sheet)
+		for _, run := range now.HiddenRows {
+			if run.To >= at && now.Filtered() {
+				return b, nil, &Refused{fmt.Errorf("%s moves the cells below it in columns %s:%s alone, and a filter hides row %d: clear the filter first (Excel refuses it too); nothing was changed",
 					what, grid.ColName(b.c1), grid.ColName(b.c2), max(run.From, at))}
 			}
 		}
 	}
-	if err := e.checkBand(b, what); err != nil {
+	if err := e.checkBand(b, n, what); err != nil {
 		return b, nil, &Refused{err}
 	}
 	return b, own, nil
@@ -485,7 +480,7 @@ func (e *Editor) tableBand(sheet string, all grid.Range, at int, what string) (b
 // columns alone, as Excel does: what stands beside it stays. all is the table's
 // range, of an Excel table or not.
 func (e *Editor) InsertTableRows(sheet string, all grid.Range, at, n int) error {
-	b, _, err := e.tableBand(sheet, all, at, "adding rows to the table in "+grid.FormatRef(sheet, all))
+	b, _, err := e.tableBand(sheet, all, at, n, "adding rows to the table in "+grid.FormatRef(sheet, all))
 	if err != nil {
 		return err
 	}
@@ -501,7 +496,7 @@ func (e *Editor) InsertTableRows(sheet string, all grid.Range, at, n int) error 
 // DeleteTableRows deletes data rows from..to of a table, in its own columns
 // alone (see InsertTableRows).
 func (e *Editor) DeleteTableRows(sheet string, all grid.Range, from, to int) error {
-	b, own, err := e.tableBand(sheet, all, from, "deleting rows of the table in "+grid.FormatRef(sheet, all))
+	b, own, err := e.tableBand(sheet, all, from, from-to-1, "deleting rows of the table in "+grid.FormatRef(sheet, all))
 	if err != nil {
 		return err
 	}

@@ -1,0 +1,6 @@
+# Filtered: a list row added at the end by the table itself.
+book: internal/cli/testdata/excel-edits/books/beside.xlsx
+show: tables
+show: linked
+excel: make new list row at list object 1 of worksheet "Filtered" of wb
+sheets: ["script", "BOOK", "-e", "workbook.getTable('Fruit').addRows(-1, [[null, null, null]])"]

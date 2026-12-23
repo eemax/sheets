@@ -53,6 +53,8 @@ var (
 		`IF(B{r}>1000,1,"")`, `IF(A{r}="Fig","x","")`, `IF(F{r},"yes","")`, `IF(B{r}>3,"big","")`,
 		// booleans
 		`B{r}>3`, `AND(B{r}>3,C{r}<50)`, `ISNUMBER(B{r})`, `NOT(F{r})`, `OR(F{r},D{r}>250)`,
+		// the newer functions
+		`REGEXTEST(A{r},"^[A-Z]")`, `REGEXREPLACE(A{r},"[aeiou]+","_")`, `REDUCE(0,B2:B6,LAMBDA(a,v,a+N(v)))`,
 	)
 	dynamicFormulas = marked(Dynamic,
 		`SEQUENCE(2)`, `B2:B4*2`, `SUM(IF(B2:B6>3,B2:B6))`, `SEQUENCE(1,2)`,
@@ -61,6 +63,9 @@ var (
 		`UPPER(A2:A4)`, `A2:A4&"!"`, `B2:B5>3`,
 		// empty texts in an array: cells of its result that show nothing
 		`IF(B2:B4>3,"",B2:B4)`,
+		// the newer functions
+		`GROUPBY(A2:A5,B2:B5,SUM)`, `MAP(B2:B4,LAMBDA(v,v*2))`, `BYROW(B2:D4,SUM)`, `SCAN(0,D2:D4,LAMBDA(a,v,a+v))`,
+		`LAMBDA(x,[y],IF(ISOMITTED(y),x,y))(B{r})`, `SUM(B2:.B9)`, `TRIMRANGE(D2:D4)`,
 	)
 	// What set, write and scripts type into a cell. The second half is text
 	// the writers must escape or quote: &, < and > and quotes (XML), spaces at

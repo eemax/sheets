@@ -5,12 +5,15 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/eemax/sheets/internal/grid"
+	"github.com/eemax/sheets/internal/xlsx"
 	"github.com/eemax/sheets/scripts/oracle/excel"
 )
 
@@ -76,6 +79,9 @@ func TestExcelEdits(t *testing.T) {
 		}
 		if want.Asked != e.Sum() {
 			t.Fatalf("%s: the scenario changed since Excel was asked: scripts/oracle.sh record-edits %s", e.Name, e.Name)
+		}
+		if len(e.Commands) == 0 {
+			continue // no command makes it: TestTableRowsAsExcel holds the editor to it
 		}
 		for _, editor := range []string{"always", "never"} {
 			key := e.Name + " " + editor
@@ -205,4 +211,89 @@ func runEdit(t *testing.T, e *excel.Edit, answer *excel.EditAnswer) string {
 		return "the same lines in another order"
 	}
 	return said.String()
+}
+
+// Rows put into the middle of a table's own columns, which no command does: the
+// editor is held to what Excel does with folded and hidden rows, and with rules
+// over the table and the cells beside it.
+func TestTableRowsAsExcel(t *testing.T) {
+	t.Setenv("SHEETS_CACHE", "off")
+	t.Setenv("SHEETS_UNDO", "off")
+	all := grid.Range{R1: 1, C1: 1, R2: 7, C2: 3}
+	held := 0
+	edits, err := excel.ReadEdits(filepath.Join(excelEdits, "cases"), "../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	insert := regexp.MustCompile(`^insert into range \(range "A(\d+):C\d+" of worksheet "(\w+)" of wb\)`)
+	for _, e := range edits {
+		if len(e.Commands) > 0 {
+			continue
+		}
+		held++
+		t.Run(e.Name, func(t *testing.T) {
+			b, err := os.ReadFile(filepath.Join(excelEdits, e.Name+".txt"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			want, err := excel.ParseEditAnswer(e.Name, b)
+			if err != nil {
+				t.Fatal(err)
+			}
+			book := filepath.Join(t.TempDir(), "book.xlsx")
+			if err := os.WriteFile(book, e.Before, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			run := func(args ...string) {
+				var out bytes.Buffer
+				if code := Main(args, strings.NewReader(""), &out, &out); code > 1 {
+					t.Fatalf("%v: %s", args, out.String())
+				}
+			}
+			if strings.Contains(e.Name, "-hidden-") {
+				run("view", book, "Fixed", "--hide", "5:5")
+			}
+			g := insert.FindStringSubmatch(e.Script[len(e.Script)-1])
+			if g == nil {
+				t.Fatalf("no row put in: %v", e.Script)
+			}
+			at, _ := strconv.Atoi(g[1])
+			ed, err := xlsx.OpenEditor(book, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = ed.InsertTableRows(g[2], all, at, 1)
+			if len(want.Refused) > 0 {
+				// Under a filter Excel refuses it anywhere; the editor where a
+				// hidden row would come to hide other cells.
+				if at < 6 && err == nil {
+					t.Fatal("Excel refuses it")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := ed.Save(false); err != nil {
+				t.Fatal(err)
+			}
+			run("check", book, "--fix")
+			if b, err = os.ReadFile(book); err != nil {
+				t.Fatal(err)
+			}
+			saved, err := excel.ReadBook(b)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := e.Shows(saved)
+			for i := range max(len(got), len(want.After)) {
+				if i >= len(got) || i >= len(want.After) || got[i] != want.After[i] {
+					t.Fatalf("not what Excel does:\ngot  %s\nwant %s", strings.Join(got[min(i, len(got)):], "\n     "), strings.Join(want.After[min(i, len(want.After)):], "\n     "))
+				}
+			}
+		})
+	}
+	if held < 11 {
+		t.Errorf("%d edits held, want 11", held)
+	}
 }

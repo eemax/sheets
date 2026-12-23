@@ -27,7 +27,7 @@ type Edit struct {
 	About    []string // the lines that start with #
 	Before   []byte
 	Script   []string   // AppleScript; wb is the workbook, s its first sheet
-	Commands [][]string // sheets' arguments; BOOK stands for the file, and what follows "<" is its input
+	Commands [][]string // sheets' arguments; BOOK stands for the file, and what follows "<" is its input; none for one asked to know
 	Tables   bool       // the answer tells of its tables' filters, styles, totals and formulas too
 	Linked   bool       // and of its sparklines, the shapes that show a cell, and its hidden rows
 	Looks    bool       // and of its cells' borders
@@ -123,8 +123,8 @@ func ReadEdit(file, root string) (*Edit, error) {
 			return nil, err
 		}
 	}
-	if e.Before == nil || len(e.Script) == 0 || len(e.Commands) == 0 {
-		return nil, fmt.Errorf("%s: wants a workbook, excel: and sheets: lines", file)
+	if e.Before == nil || len(e.Script) == 0 {
+		return nil, fmt.Errorf("%s: wants a workbook and excel: lines", file)
 	}
 	return e, nil
 }

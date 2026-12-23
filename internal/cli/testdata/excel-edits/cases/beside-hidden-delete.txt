@@ -1,0 +1,8 @@
+# A row taken out above a row hidden by hand, in a table's own columns.
+book: internal/cli/testdata/excel-edits/books/beside.xlsx
+show: tables
+show: linked
+excel: set hidden of (entire row of range "A5" of worksheet "Fixed" of wb) to true
+excel: delete range (range "A2:C2" of worksheet "Fixed" of wb) shift shift up
+sheets: ["view", "BOOK", "Fixed", "--hide", "5:5"]
+sheets: ["script", "BOOK", "-e", "workbook.getTable('TFixed').deleteRowsAt(0, 1)"]

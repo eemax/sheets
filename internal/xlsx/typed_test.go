@@ -326,3 +326,59 @@ func TestTypedNamesAndTables(t *testing.T) {
 		}
 	})
 }
+
+var newer = regexp.MustCompile(`(?i)\b(LAMBDA|MAP|REDUCE|SCAN|BYROW|BYCOL|MAKEARRAY|ISOMITTED|GROUPBY|PIVOTBY|PERCENTOF|REGEX\w+|TRIMRANGE|TREND|LINEST|GROWTH|LOGEST)\b|[.]:|:[.]`)
+
+// TestTypedBooks writes the newer functions' formulas, as both editors store
+// them, into workbooks of a hundred, for desktop Excel to open (docs/excel-oracle.md):
+//
+//	SHEETS_TYPED_OUT=/tmp/typed go test ./internal/xlsx -run TestTypedBooks
+//	scripts/oracle.sh desktop --no-pdf --timeout 3m --out /tmp/typed/excel /tmp/typed/*.xlsx
+func TestTypedBooks(t *testing.T) {
+	out := os.Getenv("SHEETS_TYPED_OUT")
+	if out == "" {
+		t.Skip("SHEETS_TYPED_OUT is not set")
+	}
+	b, err := os.ReadFile("testdata/excel-typed.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	answers, err := excel.ParseTyped(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var all []string
+	for _, x := range answers.Typed {
+		if x.Kind != excel.Constant && newer.MatchString(x.Formula) && !deep.MatchString(x.Formula) {
+			all = append(all, x.Formula)
+		}
+	}
+	book := typedBook(t)
+	for n := 0; len(all) > 0; n++ {
+		part := all[:min(100, len(all))]
+		all = all[len(part):]
+		// Every other book by the editor that streams, until it hands over.
+		open := func() (interface {
+			Set(sheet string, row, col int, v input.Value) error
+			Render() ([]byte, error)
+		}, error) {
+			if n%2 == 0 {
+				return OpenAuto("t.xlsx", book)
+			}
+			return OpenEditorData("t.xlsx", book)
+		}
+		e, err := open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, f := range part {
+			row, col := excel.TypedCell(i + 1)
+			must(t, e.Set("T", row, col, input.Value{Formula: "=" + f}))
+		}
+		b, err := e.Render()
+		if err != nil {
+			t.Fatal(err)
+		}
+		must(t, os.WriteFile(fmt.Sprintf("%s/typed-%02d.xlsx", out, n), b, 0o644))
+	}
+}

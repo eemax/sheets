@@ -279,6 +279,14 @@ func (p *pivot) read(rows, cols, vals, f, headers, filter *node) (bad Value, ok 
 	if !ok || c.stopped() {
 		return c.unfollowed(), false
 	}
+	for i, a := range arrs {
+		switch {
+		case a == nil: // columns of unequal length come before it
+			return errv(ErrValue), false
+		case full == 0 && a.Full != 0 && i != pick:
+			return c.unfollowed(), false
+		}
+	}
 	p.vals, p.full = arrs[val], full
 	p.length = p.vals.Rows
 	read := func(s *side, i int) bool {
@@ -292,7 +300,9 @@ func (p *pivot) read(rows, cols, vals, f, headers, filter *node) (bad Value, ok 
 		return errv(ErrValue), false
 	}
 	if p.has, p.show = head == 1 || head == 3, head >= 2; !told {
-		if p.has, ok = p.headed(); !ok {
+		if p.has, ok = p.headed(); p.c.stopped() {
+			return p.c.halted(), false
+		} else if !ok {
 			return errv(ErrValue), false
 		}
 	}
@@ -323,7 +333,9 @@ func (p *pivot) read(rows, cols, vals, f, headers, filter *node) (bad Value, ok 
 	}
 	first := 0
 	if p.has {
-		first = 1
+		if first = 1; p.full != 0 && p.length == 1 {
+			return c.unfollowed(), false
+		}
 	}
 	keep := func(int) (bool, bool) { return true, true }
 	if pick >= 0 {
@@ -378,10 +390,14 @@ func (p *pivot) read(rows, cols, vals, f, headers, filter *node) (bad Value, ok 
 // say: the first column of values starts with a text, and no other is below it.
 // ok is false where some are, with other values.
 func (p *pivot) headed() (yes, ok bool) {
+	if p.full != 0 && p.vals.has(func(v Value) bool { return isSpan(v) && math.IsNaN(v.Num) }) {
+		p.c.unfollowed() // a text or not, who knows
+		return false, false
+	}
 	if p.vals.At(0, 0).Kind != Text {
 		return false, true
 	}
-	text, other := false, false
+	text, other := p.full != 0 && p.vals.Rows == 1, false // the one row stands for all below it too
 	for i := 1; i < p.vals.Rows; i++ {
 		if p.vals.At(i, 0).Kind == Text {
 			text = true

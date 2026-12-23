@@ -1,0 +1,6 @@
+# Filtered: a row above the hidden ones taken out.
+book: internal/cli/testdata/excel-edits/books/beside.xlsx
+show: tables
+show: linked
+excel: delete range (range "A2:C2" of worksheet "Filtered" of wb) shift shift up
+sheets: ["script", "BOOK", "-e", "workbook.getTable('Fruit').deleteRowsAt(0, 1)"]
