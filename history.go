@@ -268,6 +268,12 @@ func bits(on []*Change) string {
 // MarshalJSON writes down the commands of every change, those taken out too, and
 // which are in. It does not hold the workbook the history begins at, which a
 // program keeps beside it as its file (Workbook.Bytes).
+//
+// The first time goes through every cell of every version, for the marks OpenHistory
+// checks them by: 0.2 to 0.4 s for a few changes to 45,000 formulas. After that only
+// new versions are gone through, 30 ms each there. A program that writes its history
+// down after every edit does it beside its other work: a History never changes, and
+// several goroutines may use it at once.
 func (h *History) MarshalJSON() ([]byte, error) {
 	out := storedHistory{First: h.first.holds(), Steps: []storedStep{}, In: bits(h.runs), Now: h.Now().holds()}
 	for i, s := range h.steps {

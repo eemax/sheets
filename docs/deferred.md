@@ -129,7 +129,10 @@ from here when there is time; the reasons still apply unless noted.
   and controls, and says so.
 - `sheet copy --from` leaves pivot tables, embedded objects, ActiveX controls
   and slicers behind, and says so. A chart of a newer kind (a waterfall) that
-  reads another sheet does not come: it cannot hold values of its own.
+  reads another sheet does not come: it cannot hold values of its own. A picture placed
+  in a cell and a linked data type stay behind too (`#VALUE!` stands there), and say so.
+- `cond --list` does not list the rules only Excel 2010 and later know (those a file has
+  in its extension alone); they are kept, and `--clear` counts them.
 - Excel tables filled from a query or an XML map, and tables a slicer filters,
   are not resized or made a range: Excel does it.
 - A pivot table keeps a source by name: `table rename` rewrites it, and
@@ -192,6 +195,10 @@ from here when there is time; the reasons still apply unless noted.
     could share one, and only the last work out what the formulas come to;
   - versions after the change taken out whose cells no formula of it reaches could be
     taken over as they are, led by the way, instead of made again.
+- **A `do` of many lines works out each.** Twenty `set D!C10 5` lines on 45,000 formulas,
+  3,000 of them `SUMIF`s over the column that changes, took 35 s, and one `set` with the
+  same twenty cells 2.3 s: each line ends in its own results. Until lines share one
+  reckoning, where nothing between reads a result, give cells to one `set`.
 - **More refused than has to be.** Once rows stand in another order, a formula that
   reads one of them from elsewhere, and a cell beside them with an empty column between
   (a rate), are refused, as nothing says whether the place was meant or the row. A
