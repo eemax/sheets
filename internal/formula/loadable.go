@@ -437,8 +437,8 @@ func rowZero(word string) bool {
 // unknown to Excel, which it loads whatever the arguments.
 //
 // A LET's or a LAMBDA's own name passes too, whatever function it is spelled
-// like: Excel does not let a person type LET(rate,LAMBDA(x,x*2),rate(5)), and
-// opens it from a file, where the name has its own prefix.
+// like: typed, LET(rate,LAMBDA(x,x*2),rate(5)) calls the function RATE, which
+// Excel refuses for its arguments; a file can have the name with its prefix.
 func sigOf(word, name string) *callSig {
 	if len(word) > len(xlpm) && strings.EqualFold(word[:len(xlpm)], xlpm) {
 		return nil

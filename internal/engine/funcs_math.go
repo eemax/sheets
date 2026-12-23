@@ -343,6 +343,14 @@ func init() {
 		return num(float64(n))
 	}})
 	reg("COUNTBLANK", &fnSpec{min: 1, max: 1, args: []argKind{aRef}, f: func(c *ctx, a []Value) Value {
+		if a[0].Kind == Array {
+			// It reads cells alone, and is #VALUE! for each of an array's.
+			out := newArr(a[0].Arr.Rows, a[0].Arr.Cols)
+			for i := range out.V {
+				out.V[i] = errv(ErrValue)
+			}
+			return arrOf(tailed(out, a[0].Arr.Full))
+		}
 		if a[0].Kind != Ref {
 			return errv(ErrValue)
 		}

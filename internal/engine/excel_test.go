@@ -22,17 +22,18 @@ import (
 
 const excelDir = "testdata/excel"
 
-// excelBook is the workbook of the cases: the sheet D, and a sheet of
-// formulas per family.
+// excelBook is the workbook of the cases: the sheet D and those beside it, and
+// a sheet of formulas per family.
 type excelBook struct {
 	data *excel.Data
 	at   map[string]*excel.Case // by "family!B2"
 	last map[string]int
+	size map[string][2]int // of the sheets of data, by their upper-case names
 }
 
 func (b *excelBook) Cell(sheet string, row, col int) (Value, string) {
-	if strings.EqualFold(sheet, "D") {
-		return fromExcel(b.data.Cells[[2]int{row, col}]), ""
+	if v, ok := b.data.At(sheet, row, col); ok {
+		return fromExcel(v), ""
 	}
 	if c := b.at[sheet+"!"+grid.CellName(row, col)]; c != nil {
 		kind := excel.Plain
@@ -46,28 +47,26 @@ func (b *excelBook) Cell(sheet string, row, col int) (Value, string) {
 }
 
 func (b *excelBook) Extent(sheet string) (int, int, bool) {
-	if strings.EqualFold(sheet, "D") {
-		rows, cols := 0, 0
-		for at := range b.data.Cells {
-			rows, cols = max(rows, at[0]), max(cols, at[1])
-		}
-		return rows, cols, true
+	if s, ok := b.size[strings.ToUpper(sheet)]; ok {
+		return s[0], s[1], true
 	}
 	n, ok := b.last[sheet]
 	return n, 2, ok
 }
 
 func (b *excelBook) Name(name, _ string) (string, bool) {
-	for _, n := range b.data.Names {
-		if strings.EqualFold(n.Name, name) {
-			return n.Ref, true
+	for _, d := range append([]*excel.Data{b.data}, b.data.More...) {
+		for _, n := range d.Names {
+			if strings.EqualFold(n.Name, name) {
+				return formula.FromFile(formula.ToFile(n.Ref)), true
+			}
 		}
 	}
 	return "", false
 }
 
 func (b *excelBook) ArrayAt(sheet string, row, col int) (int, int, Area, bool) {
-	for r := row; r > 0 && r > row-12; r-- { // the cases stand in column B, 12 rows apart when they spill
+	for r := row; r > 0 && r > row-40; r-- { // the cases stand in column B, up to 40 rows apart when they spill
 		c := b.at[sheet+"!"+grid.CellName(r, 2)]
 		if c == nil {
 			continue
@@ -118,7 +117,11 @@ func readExcel(t testing.TB) (*excelBook, []*excel.Answers) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b := &excelBook{data: data, at: map[string]*excel.Case{}, last: map[string]int{}}
+	b := &excelBook{data: data, at: map[string]*excel.Case{}, last: map[string]int{}, size: map[string][2]int{}}
+	for _, d := range append([]*excel.Data{data}, data.More...) {
+		rows, cols, _ := data.Extent(d.Sheet)
+		b.size[strings.ToUpper(d.Sheet)] = [2]int{rows, cols}
+	}
 	files, _ := filepath.Glob(filepath.Join(excelDir, "*.txt"))
 	var all []*excel.Answers
 	for _, f := range files {
@@ -163,6 +166,9 @@ func computed(e *Engine, c *excel.Case) (g excel.Grid, unknown string) {
 	a, ok := e.ArrayOf(c.Family, r, col)
 	if !c.Dynamic || !ok {
 		return excel.One(toExcel(v)), ""
+	}
+	if r+a.Rows-1 > maxRows || col+a.Cols-1 > grid.MaxCols {
+		return excel.One(excel.Err("#SPILL!")), "" // as sheets stores it
 	}
 	for i := range a.Rows {
 		var line []excel.Value
@@ -326,6 +332,11 @@ func TestExcelCoversEveryFunction(t *testing.T) {
 			recorded = append(recorded, c.Family+"!"+c.Cell+" "+c.Text())
 			for _, f := range formula.CalledFunctions(c.Formula) {
 				uses[f]++
+			}
+			for _, f := range []string{"_TRO_LEADING", "_TRO_TRAILING", "_TRO_ALL"} {
+				if strings.Contains(formula.ToFile(c.Formula), f+"(") {
+					uses[f]++
+				}
 			}
 			if strings.Contains(c.Formula, "@") {
 				uses["SINGLE"]++

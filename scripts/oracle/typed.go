@@ -5,7 +5,6 @@ import (
 	"flag"
 	"fmt"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -15,7 +14,7 @@ import (
 
 // typedBatch is how many formulas are typed into one workbook: each batch is
 // one call, which other sessions wait for.
-const typedBatch = 250
+const typedBatch = excel.OwnBatch
 
 // recordTyped has desktop Excel take each formula of the case lists as if a
 // person typed it, and writes how it stored each (plain, or as a dynamic
@@ -95,17 +94,11 @@ func recordTyped(args []string) error {
 // typeBatch types one batch while it holds the lock of desktop Excel, which
 // every session on this Mac shares (docs/excel-oracle.md).
 func typeBatch(data *excel.Data, batch []string) ([]excel.Typed, string, error) {
-	lock := filepath.Join(rawDir(), "desktop.lock")
-	for i := 0; os.Mkdir(lock, 0o755) != nil; i++ {
-		if i == 600 {
-			return nil, "", fmt.Errorf("%s has been taken for 20 minutes", lock)
-		}
-		time.Sleep(2 * time.Second)
-	}
-	defer os.RemoveAll(lock)
-	if err := os.WriteFile(filepath.Join(lock, "owner"), []byte("oracle record-typed\n"), 0o644); err != nil {
+	free, err := lockDesktop("oracle record-typed")
+	if err != nil {
 		return nil, "", err
 	}
+	defer free()
 	d, err := excel.NewDesktop()
 	if err != nil {
 		return nil, "", err

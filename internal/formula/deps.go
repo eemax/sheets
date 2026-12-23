@@ -118,6 +118,9 @@ func DepsOf(f string) Deps {
 				if p, ok := parseRef(w); ok && (p.kind == cellRef || text(i+1) == ":" || text(i-1) == ":") {
 					continue
 				}
+				if marked(w) {
+					continue
+				}
 				u := strings.ToUpper(bare(w))
 				if u == "TRUE" || u == "FALSE" || params[u] {
 					continue

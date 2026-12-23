@@ -205,6 +205,16 @@ func TestRecordedAnswersAreExcels(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	cases, own := excel.Batches(cases)
+	for i, name := range ownNames(own) {
+		book, err := excel.CaseBook(data, own[i])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := sameAsked(filepath.Join(keptDir, name), book); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
 	book, err := excel.CaseBook(data, cases)
 	if err != nil {
 		t.Fatal(err)
@@ -220,9 +230,12 @@ func TestRecordedAnswersAreExcels(t *testing.T) {
 	if err := writeAnswers(out, cases, desk, src, web); err != nil {
 		t.Fatal(err)
 	}
+	if err := writeOwn(out, keptDir, own); err != nil {
+		t.Fatal(err)
+	}
 	files, _ := filepath.Glob(filepath.Join(out, "*.txt"))
-	if len(files) < 13 {
-		t.Errorf("%d files, want 13", len(files))
+	if len(files) < 19 {
+		t.Errorf("%d files, want 19", len(files))
 	}
 	for _, f := range files {
 		a, _ := os.ReadFile(f)

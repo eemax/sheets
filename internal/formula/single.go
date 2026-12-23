@@ -138,8 +138,13 @@ func HasAt(f string) bool {
 	return false
 }
 
-// ShowAt writes each SINGLE(A2:A9) as the @A2:A9 Excel shows for it.
+// ShowAt writes a formula as Excel shows it: @A2:A9 for SINGLE(A2:A9), and
+// the newer forms (modern.go) as a person types them.
 func ShowAt(f string) string {
+	return showSingle(showModern(f))
+}
+
+func showSingle(f string) string {
 	if !strings.Contains(strings.ToUpper(f), "SINGLE(") {
 		return f
 	}
@@ -148,7 +153,7 @@ func ShowAt(f string) string {
 	for i := 0; i < len(ts); i++ {
 		if ts[i].call && strings.EqualFold(bare(ts[i].text), "SINGLE") {
 			if end := operandEnd(ts, i); end > i+3 {
-				inner := ShowAt(join(ts[i+2 : end-1]))
+				inner := showSingle(join(ts[i+2 : end-1]))
 				if in := lex(inner); operandEnd(in, 0) != len(in) || in[0].text == "@" {
 					inner = "(" + inner + ")"
 				}

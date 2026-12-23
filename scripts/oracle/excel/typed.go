@@ -18,6 +18,9 @@ type Typed struct {
 	Formula string
 	Kind    FormulaKind // Plain or Dynamic; Constant for one Excel refused
 	Shows   Grid
+	// Stored is the formula in Excel's file, and Refused what Excel said of one
+	// it did not take: neither is recorded.
+	Stored, Refused string
 }
 
 // TypedAnswers are all of them, as recorded.
@@ -50,12 +53,8 @@ func TypedFormulas(cases []Case) []string {
 func (d *Desktop) Type(data *Data, formulas []string) ([]Typed, error) {
 	w := NewWriter()
 	w.Kept = true
-	w.Sheet("D")
-	for _, at := range data.sorted() {
-		w.Cell(at[0], at[1], data.Cells[at], data.Formats[at[1]])
-	}
+	w.data(data, true)
 	w.Sheet("T")
-	w.Names = data.Names
 	book, err := w.Bytes()
 	if err != nil {
 		return nil, err
@@ -70,7 +69,7 @@ func (d *Desktop) Type(data *Data, formulas []string) ([]Typed, error) {
 		fmt.Fprintf(&lines, "try\nset formula2 of range \"%s\" of s to \"=%s\"\non error m\nset res to res & \"%d \" & m & linefeed\nend try\n", grid.CellName(r, c), quote.Replace(f), i)
 	}
 	lines.WriteString("set calculation to was\nset screen updating to true\n")
-	saved, _, err := d.Edit("typed.xlsx", book, lines.String(), "")
+	saved, res, err := d.Edit("typed.xlsx", book, lines.String(), "")
 	if err != nil {
 		return nil, err
 	}
@@ -82,15 +81,21 @@ func (d *Desktop) Type(data *Data, formulas []string) ([]Typed, error) {
 	if s == nil {
 		return nil, errors.New("Excel saved no sheet T")
 	}
+	refused := map[string]string{}
+	for _, l := range strings.Split(res, "\n") {
+		at, said, _ := strings.Cut(l, " ")
+		refused[at] = said
+	}
 	out := make([]Typed, len(formulas))
 	for i, f := range formulas {
 		r, c := TypedCell(i)
 		out[i].Formula = f
 		x := s.Cells[[2]int{r, c}]
 		if x == nil || x.Kind != Plain && x.Kind != Dynamic {
-			out[i].Shows = One(Value{})
+			out[i].Shows, out[i].Refused = One(Value{}), refused[fmt.Sprint(i)]
 			continue
 		}
+		out[i].Stored = x.Stored
 		out[i].Kind, out[i].Shows = x.Kind, s.Result(r, c)
 		if len(out[i].Shows) > spillRoom {
 			out[i].Shows = out[i].Shows[:spillRoom]
