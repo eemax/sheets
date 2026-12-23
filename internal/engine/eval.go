@@ -47,6 +47,12 @@ func (e *Engine) formulaIn(sheet string, row, col int) string {
 	return text
 }
 
+// StartBook is a Book that knows the first row and column a sheet uses, as
+// Extent gives the last: what a LAMBDA gives from before them is not known.
+type StartBook interface {
+	Start(sheet string) (row, col int)
+}
+
 // HiddenBook is a Book that knows which rows are hidden: SUBTOTAL and
 // AGGREGATE leave them out.
 type HiddenBook interface {
@@ -75,10 +81,9 @@ type Engine struct {
 	// Patterns read, by their texts, and the steps all matches took.
 	patterns map[string]*rxProgram
 	matching int
-	runaways int               // how many formulas went beyond the steps their LAMBDAs may take
-	naming   int               // how many names are being worked out, one within the other
-	starts   map[string][2]int // the first row and column a sheet uses (see beyond)
-	nested   int               // how deep the LAMBDAs at work are in parts of formulas
+	runaways int // how many formulas went beyond the steps their LAMBDAs may take
+	naming   int // how many names are being worked out, one within the other
+	nested   int // how deep the LAMBDAs at work are in parts of formulas
 	// cycle is set when a circular reference was met.
 	Cycle bool
 }
@@ -107,7 +112,6 @@ func (e *Engine) Reset() {
 	e.memo = map[cellKey]Value{}
 	e.arrays = map[cellKey]*Arr{}
 	e.busy = map[cellKey]bool{}
-	e.starts = nil
 }
 
 // ErrCycle is the value of a formula in a circular reference.

@@ -443,6 +443,12 @@ func (b *cellsBook) Extent(sheet string) (int, int, bool) {
 	return max(u.R2, 0), max(u.C2, 0), true
 }
 
+// Start is the first row and column a sheet uses.
+func (b *cellsBook) Start(sheet string) (int, int) {
+	u := b.used(b.sheets[strings.ToLower(sheet)])
+	return u.R1, u.C1
+}
+
 func (b *cellsBook) Name(name, sheet string) (string, bool) {
 	if def := b.rs.lookup(name, sheet); def != nil {
 		return def.text, true

@@ -84,102 +84,102 @@ WRAPROWS is not supported by the sheets calculator; Excel computes it on open	=W
 WRAPROWS is not supported by the sheets calculator; Excel computes it on open	=WRAPROWS(D!A1:A5,2,"-")
 WRAPROWS is not supported by the sheets calculator; Excel computes it on open	=WRAPROWS(D!A1:A8,2)
 WRAPROWS is not supported by the sheets calculator; Excel computes it on open	=WRAPROWS(D!A1:A8,3)
-it reads T!B101126, whose result is unknown here (OFFSET with several offsets at once gives several references, which the sheets calculator follows in SUMIF, SUBTOTAL and the like alone); Excel computes it on open	=SUM(OFFSET(D!A1,IF({1;1},{1;2}),0))
-it reads T!B101138, whose result is unknown here (OFFSET with several offsets at once gives several references, which the sheets calculator follows in SUMIF, SUBTOTAL and the like alone); Excel computes it on open	=SUM(OFFSET(D!A1,1,0,IF({1;1},{2;3}),1))
+it reads T!B101270, whose result is unknown here (OFFSET with several offsets at once gives several references, which the sheets calculator follows in SUMIF, SUBTOTAL and the like alone); Excel computes it on open	=SUM(OFFSET(D!A1,IF({1;1},{1;2}),0))
+it reads T!B101282, whose result is unknown here (OFFSET with several offsets at once gives several references, which the sheets calculator follows in SUMIF, SUBTOTAL and the like alone); Excel computes it on open	=SUM(OFFSET(D!A1,1,0,IF({1;1},{2;3}),1))
 it reads T!B10274, whose result is unknown here (whether N gives a lookup one value or an array of one is not known); Excel computes it on open	=SUMPRODUCT(MATCH(INDEX(D!A1:A3,5),N(D!O1:O3),0))
-it reads T!B105998, whose result is unknown here (a pattern with a look ahead or behind, (?=…) or (?<=…), is not supported by the sheets calculator); Excel computes it on open	=REGEXEXTRACT(S!K8,"\d{4}(?=-)")
-it reads T!B106718, whose result is unknown here (a replacement with a \ before anything but a digit or a $ is not supported by the sheets calculator); Excel computes it on open	=REGEXREPLACE("abc","(b)","\U$1")
-it reads T!B106730, whose result is unknown here (a replacement with such a ${…} is not supported by the sheets calculator); Excel computes it on open	=REGEXREPLACE("abc","(b)","[${1:+yes:no}]")
-it reads T!B106742, whose result is unknown here (a replacement with $* is not supported by the sheets calculator); Excel computes it on open	=REGEXREPLACE("abc","(b)","[$*MARK]")
-it reads T!B107294, whose result is unknown here (a pattern with \p{IsLatin} is not supported by the sheets calculator); Excel computes it on open	=REGEXTEST("a","\p{IsLatin}")
-it reads T!B107534, whose result is unknown here (a pattern that asks for the end of a line, in a text with a carriage return, is not supported); Excel computes it on open	=REGEXTEST("a"&CHAR(13)&CHAR(10)&"b","(?m)a$")
-it reads T!B107654, whose result is unknown here (a pattern with (?x…) is not supported by the sheets calculator); Excel computes it on open	=REGEXTEST("a c","(?x)a c")
-it reads T!B107666, whose result is unknown here (a pattern with (?x…) is not supported by the sheets calculator); Excel computes it on open	=REGEXTEST("ac","(?x)a c")
-it reads T!B107690, whose result is unknown here (a pattern with (?U…) is not supported by the sheets calculator); Excel computes it on open	=REGEXEXTRACT("aab","(?U)a+")
-it reads T!B107882, whose result is unknown here (a pattern with a [ inside a set (write \[ for the character) is not supported by the sheets calculator); Excel computes it on open	=REGEXTEST("[","[[]")
-it reads T!B107894, whose result is unknown here (a pattern with two & in a set, which Excel takes for an operator, is not supported by the sheets calculator); Excel computes it on open	=REGEXTEST("a","[a&&b]")
-it reads T!B107942, whose result is unknown here (a pattern with a possessive repeat (a++) is not supported by the sheets calculator); Excel computes it on open	=REGEXTEST("a","a++")
-it reads T!B107954, whose result is unknown here (a pattern with a possessive repeat (a++) is not supported by the sheets calculator); Excel computes it on open	=REGEXTEST("aaa","a++a")
-it reads T!B108110, whose result is unknown here (a pattern with \R is not supported by the sheets calculator); Excel computes it on open	=REGEXTEST("a"&CHAR(10)&"b","\R")
-it reads T!B108122, whose result is unknown here (a pattern with \N is not supported by the sheets calculator); Excel computes it on open	=REGEXTEST("a"&CHAR(10)&"b","\N")
-it reads T!B108170, whose result is unknown here (a pattern with \c is not supported by the sheets calculator); Excel computes it on open	=REGEXTEST("a","\cA")
-it reads T!B108218, whose result is unknown here (a pattern with a back reference (\1) or an octal number is not supported by the sheets calculator); Excel computes it on open	=REGEXTEST("a","\141")
-it reads T!B108230, whose result is unknown here (a pattern with \o is not supported by the sheets calculator); Excel computes it on open	=REGEXTEST("a","\o{141}")
-it reads T!B108302, whose result is unknown here (a pattern with a repeat of what may be empty is not supported by the sheets calculator); Excel computes it on open	=REGEXEXTRACT("xaaay","(a*)*")
-it reads T!B108350, whose result is unknown here (a pattern with a repeat of what may be empty is not supported by the sheets calculator); Excel computes it on open	=REGEXEXTRACT("aab","(a*)+",2)
-it reads T!B108362, whose result is unknown here (a pattern with a look ahead or behind, (?=…) or (?<=…), is not supported by the sheets calculator); Excel computes it on open	=REGEXEXTRACT("foobar","foo(?=bar)")
-it reads T!B108374, whose result is unknown here (a pattern with a look ahead or behind, (?=…) or (?<=…), is not supported by the sheets calculator); Excel computes it on open	=REGEXEXTRACT("foobar foobaz","foo(?!bar)\w+")
-it reads T!B108386, whose result is unknown here (a pattern with a look ahead or behind, (?=…) or (?<=…), is not supported by the sheets calculator); Excel computes it on open	=REGEXEXTRACT("price $45","(?<=\$)\d+")
-it reads T!B108398, whose result is unknown here (a pattern with a look ahead or behind, (?=…) or (?<=…), is not supported by the sheets calculator); Excel computes it on open	=REGEXEXTRACT("price $45","(?<!\$)\d+")
-it reads T!B108410, whose result is unknown here (a pattern with a back reference (\1) or an octal number is not supported by the sheets calculator); Excel computes it on open	=REGEXTEST("abab","(ab)\1")
-it reads T!B108422, whose result is unknown here (a pattern with \k is not supported by the sheets calculator); Excel computes it on open	=REGEXTEST("aa","(?<x>a)\k<x>")
-it reads T!B108434, whose result is unknown here (a pattern with (?>…) is not supported by the sheets calculator); Excel computes it on open	=REGEXEXTRACT("aaab","(?>a+)b")
-it reads T!B108446, whose result is unknown here (a pattern with (?R…) is not supported by the sheets calculator); Excel computes it on open	=REGEXTEST("(a(b)c)","\((?:[^()]|(?R))*\)")
-it reads T!B108458, whose result is unknown here (a pattern with (?#…) is not supported by the sheets calculator); Excel computes it on open	=REGEXTEST("abc","a(?#comment)b")
-it reads T!B108470, whose result is unknown here (a pattern with \K is not supported by the sheets calculator); Excel computes it on open	=REGEXEXTRACT("foobar","foo\Kbar")
-it reads T!B108482, whose result is unknown here (a pattern with (?(…) is not supported by the sheets calculator); Excel computes it on open	=REGEXTEST("a","(?(1)a|b)")
-it reads T!B108494, whose result is unknown here (a pattern with (?|…) is not supported by the sheets calculator); Excel computes it on open	=REGEXTEST("ab","(?|(a)|(b))")
-it reads T!B108506, whose result is unknown here (a pattern with \X is not supported by the sheets calculator); Excel computes it on open	=REGEXTEST("a1","\X")
-it reads T!B108518, whose result is unknown here (a pattern with \G is not supported by the sheets calculator); Excel computes it on open	=REGEXTEST("a","\G")
-it reads T!B108530, whose result is unknown here (a pattern with (*…) is not supported by the sheets calculator); Excel computes it on open	=REGEXTEST("a","(*UCP)a")
-it reads T!B108542, whose result is unknown here (a pattern with (?J…) is not supported by the sheets calculator); Excel computes it on open	=REGEXTEST("a","(?J)a")
-it reads T!B108566, whose result is unknown here (a pattern with (?P…) is not supported by the sheets calculator); Excel computes it on open	=REGEXTEST("a","(?P<n>a)(?P=n)?")
-it reads T!B108590, whose result is unknown here (a pattern with more than 1000 repeats is not supported by the sheets calculator); Excel computes it on open	=REGEXTEST("a","a{1001}")
-it reads T!B108602, whose result is unknown here (a pattern with more than 1000 repeats is not supported by the sheets calculator); Excel computes it on open	=REGEXTEST(REPT("a",1001),"^a{1001}$")
-it reads T!B108614, whose result is unknown here (a pattern that takes this long to match is not supported: Excel too gives up on some); Excel computes it on open	=REGEXTEST("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa!","^(a+)+$")
-it reads T!B108854, whose result is unknown here (a pattern with a look ahead or behind, (?=…) or (?<=…), is not supported by the sheets calculator); Excel computes it on open	=REGEXREPLACE("  many   spaces ","^\s+|\s+$|\s+(?=\s)","")
-it reads T!B115502, whose result is unknown here (it reads "0.5" as a number or date, which depends on Excel's language setting); Excel computes it on open	=MIN("0.5",2)
-it reads T!B116534, whose result is unknown here (it reads "0.5" as a number or date, which depends on Excel's language setting); Excel computes it on open	=PERCENTILE(D!A1:A8,"0.5")
-it reads T!B119726, whose result is unknown here (it is an array formula with a function the sheets calculator does not apply element by element); Excel computes it on open	=AGGREGATE(14,6,D!A1:A8,{1;2;3})
-it reads T!B121454, whose result is unknown here (DOLLAR's currency symbol and its place depend on Excel's language setting); Excel computes it on open	=DOLLAR(1234.567)
-it reads T!B121466, whose result is unknown here (DOLLAR's currency symbol and its place depend on Excel's language setting); Excel computes it on open	=DOLLAR(-1234.567,1)
-it reads T!B121478, whose result is unknown here (DOLLAR's currency symbol and its place depend on Excel's language setting); Excel computes it on open	=DOLLAR(1234.567,-2)
-it reads T!B121490, whose result is unknown here (DOLLAR's currency symbol and its place depend on Excel's language setting); Excel computes it on open	=DOLLAR(-0.001)
-it reads T!B121502, whose result is unknown here (it reads "12.5" as a number or date, which depends on Excel's language setting); Excel computes it on open	=DOLLAR("12.5",0)
-it reads T!B121514, whose result is unknown here (DOLLAR's currency symbol and its place depend on Excel's language setting); Excel computes it on open	=DOLLAR(1.5,128)
-it reads T!B121526, whose result is unknown here (DOLLAR's currency symbol and its place depend on Excel's language setting); Excel computes it on open	=RIGHT(DOLLAR(1234.567,3),9)
-it reads T!B122282, whose result is unknown here (MID cuts a character of two UTF-16 units (as an emoji) in half); Excel computes it on open	=LEN(MID("a😀b",2,1))
-it reads T!B124118, whose result is unknown here (it reads "(5)" as a number or date, which depends on Excel's language setting); Excel computes it on open	=VALUE("(5)")
-it reads T!B124130, whose result is unknown here (it reads "(-5)" as a number or date, which depends on Excel's language setting); Excel computes it on open	=VALUE("(-5)")
-it reads T!B124154, whose result is unknown here (it reads "1,23" as a number or date, which depends on Excel's language setting); Excel computes it on open	=VALUE("1,23")
-it reads T!B124166, whose result is unknown here (it reads "1,2345" as a number or date, which depends on Excel's language setting); Excel computes it on open	=VALUE("1,2345")
-it reads T!B124178, whose result is unknown here (it reads "5." as a number or date, which depends on Excel's language setting); Excel computes it on open	=VALUE("5.")
-it reads T!B124202, whose result is unknown here (it reads "1/2" as a number or date, which depends on Excel's language setting); Excel computes it on open	=VALUE("1/2")
-it reads T!B124286, whose result is unknown here (it reads "$5" as a number or date, which depends on Excel's language setting); Excel computes it on open	=VALUE("$5")
-it reads T!B124298, whose result is unknown here (it reads "-$1,234.50" as a number or date, which depends on Excel's language setting); Excel computes it on open	=VALUE("-$1,234.50")
-it reads T!B124310, whose result is unknown here (it reads "€5" as a number or date, which depends on Excel's language setting); Excel computes it on open	=VALUE("€5")
-it reads T!B124322, whose result is unknown here (it reads "1/2/2024" as a number or date, which depends on Excel's language setting); Excel computes it on open	=VALUE("1/2/2024")
-it reads T!B124334, whose result is unknown here (it reads "2.5" as a number or date, which depends on Excel's language setting); Excel computes it on open	=VALUE(D!N1:N8)
-it reads T!B124598, whose result is unknown here (it depends on the order of "-x" and ",x", which Excel on Windows and on the Mac sort differently); Excel computes it on open	=TEXTJOIN(" ",TRUE,SORT({"!x","""x","#x","$x","%x","&x","'x","(x",")x","*x","+x",",x","-x",".x","/x",":x",";x","<x","=x",">x","?x","@x","[x","\x","]x","^x","_x","`x","{x","|x","}x","~x","0x","9x","ax","zx","€x","£x","§x","°x"},,,TRUE))
-it reads T!B124610, whose result is unknown here (it depends on the order of "a-c" and "a.b", which Excel on Windows and on the Mac sort differently); Excel computes it on open	=TEXTJOIN(" ",TRUE,SORT({"a-b","ab","a b","abc","a-c","a'b","ac","a.b","a_b","a1","a–b"},,,TRUE))
-it reads T!B124622, whose result is unknown here (it depends on the order of "å" and "ä", which Excel on Windows and on the Mac sort differently); Excel computes it on open	=TEXTJOIN(" ",TRUE,SORT({"å","ä","á","à","â","ã","a","æ","ae","ą","ā","b","č","ç","c","ñ","n","ö","ø","o","œ","ß","ss","ü","u","z","ž","ý","y"},,,TRUE))
-it reads T!B124766, whose result is unknown here (it depends on the order of "(1)" and "$100", which Excel on Windows and on the Mac sort differently); Excel computes it on open	=TEXTJOIN(",",TRUE,SORT({"100%","100","$100","1.5","1,5","(1)"},,,TRUE))
-it reads T!B124982, whose result is unknown here (DOLLAR's currency symbol and its place depend on Excel's language setting); Excel computes it on open	=DOLLAR(1.256,1.9999999)
-it reads T!B124994, whose result is unknown here (it reads "2.4999999999999996" as a number or date, which depends on Excel's language setting); Excel computes it on open	=VALUE("2.4999999999999996")*1E+15
-it reads T!B127274, whose result is unknown here (the statistics of a line with a column that is the same all along are not supported); Excel computes it on open	=LINEST(R!B1:B8,R!F1:F8,TRUE,TRUE)
-it reads T!B127754, whose result is unknown here (the statistics of a line through every point are what rounding leaves in Excel, which is not known); Excel computes it on open	=LOGEST({1,2,4,8},{1,2,3,4},TRUE,TRUE)
-it reads T!B127874, whose result is unknown here (the statistics of a line with a column that is the same all along are not supported); Excel computes it on open	=LINEST(R!B1:B8,HSTACK(R!A1:A8,R!F1:F8),TRUE,TRUE)
-it reads T!B127886, whose result is unknown here (the statistics of a line with a column that is the same all along are not supported); Excel computes it on open	=LINEST(R!B1:B8,HSTACK(R!F1:F8,R!A1:A8),TRUE,TRUE)
-it reads T!B127922, whose result is unknown here (a line through fewer values than it has coefficients is not supported); Excel computes it on open	=LINEST(R!B1:B3,R!A1:C3,TRUE,TRUE)
-it reads T!B127934, whose result is unknown here (a line through fewer values than it has coefficients is not supported); Excel computes it on open	=LINEST(R!B1:B3,HSTACK(R!A1:A3,R!C1:C3,R!D1:D3),TRUE,TRUE)
+it reads T!B106142, whose result is unknown here (a pattern with a look ahead or behind, (?=…) or (?<=…), is not supported by the sheets calculator); Excel computes it on open	=REGEXEXTRACT(S!K8,"\d{4}(?=-)")
+it reads T!B106862, whose result is unknown here (a replacement with a \ before anything but a digit or a $ is not supported by the sheets calculator); Excel computes it on open	=REGEXREPLACE("abc","(b)","\U$1")
+it reads T!B106874, whose result is unknown here (a replacement with such a ${…} is not supported by the sheets calculator); Excel computes it on open	=REGEXREPLACE("abc","(b)","[${1:+yes:no}]")
+it reads T!B106886, whose result is unknown here (a replacement with $* is not supported by the sheets calculator); Excel computes it on open	=REGEXREPLACE("abc","(b)","[$*MARK]")
+it reads T!B107438, whose result is unknown here (a pattern with \p{IsLatin} is not supported by the sheets calculator); Excel computes it on open	=REGEXTEST("a","\p{IsLatin}")
+it reads T!B107678, whose result is unknown here (a pattern that asks for the end of a line, in a text with a carriage return, is not supported); Excel computes it on open	=REGEXTEST("a"&CHAR(13)&CHAR(10)&"b","(?m)a$")
+it reads T!B107798, whose result is unknown here (a pattern with (?x…) is not supported by the sheets calculator); Excel computes it on open	=REGEXTEST("a c","(?x)a c")
+it reads T!B107810, whose result is unknown here (a pattern with (?x…) is not supported by the sheets calculator); Excel computes it on open	=REGEXTEST("ac","(?x)a c")
+it reads T!B107834, whose result is unknown here (a pattern with (?U…) is not supported by the sheets calculator); Excel computes it on open	=REGEXEXTRACT("aab","(?U)a+")
+it reads T!B108026, whose result is unknown here (a pattern with a [ inside a set (write \[ for the character) is not supported by the sheets calculator); Excel computes it on open	=REGEXTEST("[","[[]")
+it reads T!B108038, whose result is unknown here (a pattern with two & in a set, which Excel takes for an operator, is not supported by the sheets calculator); Excel computes it on open	=REGEXTEST("a","[a&&b]")
+it reads T!B108086, whose result is unknown here (a pattern with a possessive repeat (a++) is not supported by the sheets calculator); Excel computes it on open	=REGEXTEST("a","a++")
+it reads T!B108098, whose result is unknown here (a pattern with a possessive repeat (a++) is not supported by the sheets calculator); Excel computes it on open	=REGEXTEST("aaa","a++a")
+it reads T!B108254, whose result is unknown here (a pattern with \R is not supported by the sheets calculator); Excel computes it on open	=REGEXTEST("a"&CHAR(10)&"b","\R")
+it reads T!B108266, whose result is unknown here (a pattern with \N is not supported by the sheets calculator); Excel computes it on open	=REGEXTEST("a"&CHAR(10)&"b","\N")
+it reads T!B108314, whose result is unknown here (a pattern with \c is not supported by the sheets calculator); Excel computes it on open	=REGEXTEST("a","\cA")
+it reads T!B108362, whose result is unknown here (a pattern with a back reference (\1) or an octal number is not supported by the sheets calculator); Excel computes it on open	=REGEXTEST("a","\141")
+it reads T!B108374, whose result is unknown here (a pattern with \o is not supported by the sheets calculator); Excel computes it on open	=REGEXTEST("a","\o{141}")
+it reads T!B108446, whose result is unknown here (a pattern with a repeat of what may be empty is not supported by the sheets calculator); Excel computes it on open	=REGEXEXTRACT("xaaay","(a*)*")
+it reads T!B108494, whose result is unknown here (a pattern with a repeat of what may be empty is not supported by the sheets calculator); Excel computes it on open	=REGEXEXTRACT("aab","(a*)+",2)
+it reads T!B108506, whose result is unknown here (a pattern with a look ahead or behind, (?=…) or (?<=…), is not supported by the sheets calculator); Excel computes it on open	=REGEXEXTRACT("foobar","foo(?=bar)")
+it reads T!B108518, whose result is unknown here (a pattern with a look ahead or behind, (?=…) or (?<=…), is not supported by the sheets calculator); Excel computes it on open	=REGEXEXTRACT("foobar foobaz","foo(?!bar)\w+")
+it reads T!B108530, whose result is unknown here (a pattern with a look ahead or behind, (?=…) or (?<=…), is not supported by the sheets calculator); Excel computes it on open	=REGEXEXTRACT("price $45","(?<=\$)\d+")
+it reads T!B108542, whose result is unknown here (a pattern with a look ahead or behind, (?=…) or (?<=…), is not supported by the sheets calculator); Excel computes it on open	=REGEXEXTRACT("price $45","(?<!\$)\d+")
+it reads T!B108554, whose result is unknown here (a pattern with a back reference (\1) or an octal number is not supported by the sheets calculator); Excel computes it on open	=REGEXTEST("abab","(ab)\1")
+it reads T!B108566, whose result is unknown here (a pattern with \k is not supported by the sheets calculator); Excel computes it on open	=REGEXTEST("aa","(?<x>a)\k<x>")
+it reads T!B108578, whose result is unknown here (a pattern with (?>…) is not supported by the sheets calculator); Excel computes it on open	=REGEXEXTRACT("aaab","(?>a+)b")
+it reads T!B108590, whose result is unknown here (a pattern with (?R…) is not supported by the sheets calculator); Excel computes it on open	=REGEXTEST("(a(b)c)","\((?:[^()]|(?R))*\)")
+it reads T!B108602, whose result is unknown here (a pattern with (?#…) is not supported by the sheets calculator); Excel computes it on open	=REGEXTEST("abc","a(?#comment)b")
+it reads T!B108614, whose result is unknown here (a pattern with \K is not supported by the sheets calculator); Excel computes it on open	=REGEXEXTRACT("foobar","foo\Kbar")
+it reads T!B108626, whose result is unknown here (a pattern with (?(…) is not supported by the sheets calculator); Excel computes it on open	=REGEXTEST("a","(?(1)a|b)")
+it reads T!B108638, whose result is unknown here (a pattern with (?|…) is not supported by the sheets calculator); Excel computes it on open	=REGEXTEST("ab","(?|(a)|(b))")
+it reads T!B108650, whose result is unknown here (a pattern with \X is not supported by the sheets calculator); Excel computes it on open	=REGEXTEST("a1","\X")
+it reads T!B108662, whose result is unknown here (a pattern with \G is not supported by the sheets calculator); Excel computes it on open	=REGEXTEST("a","\G")
+it reads T!B108674, whose result is unknown here (a pattern with (*…) is not supported by the sheets calculator); Excel computes it on open	=REGEXTEST("a","(*UCP)a")
+it reads T!B108686, whose result is unknown here (a pattern with (?J…) is not supported by the sheets calculator); Excel computes it on open	=REGEXTEST("a","(?J)a")
+it reads T!B108710, whose result is unknown here (a pattern with (?P…) is not supported by the sheets calculator); Excel computes it on open	=REGEXTEST("a","(?P<n>a)(?P=n)?")
+it reads T!B108734, whose result is unknown here (a pattern with more than 1000 repeats is not supported by the sheets calculator); Excel computes it on open	=REGEXTEST("a","a{1001}")
+it reads T!B108746, whose result is unknown here (a pattern with more than 1000 repeats is not supported by the sheets calculator); Excel computes it on open	=REGEXTEST(REPT("a",1001),"^a{1001}$")
+it reads T!B108758, whose result is unknown here (a pattern that takes this long to match is not supported: Excel too gives up on some); Excel computes it on open	=REGEXTEST("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa!","^(a+)+$")
+it reads T!B108998, whose result is unknown here (a pattern with a look ahead or behind, (?=…) or (?<=…), is not supported by the sheets calculator); Excel computes it on open	=REGEXREPLACE("  many   spaces ","^\s+|\s+$|\s+(?=\s)","")
+it reads T!B115646, whose result is unknown here (it reads "0.5" as a number or date, which depends on Excel's language setting); Excel computes it on open	=MIN("0.5",2)
+it reads T!B116678, whose result is unknown here (it reads "0.5" as a number or date, which depends on Excel's language setting); Excel computes it on open	=PERCENTILE(D!A1:A8,"0.5")
+it reads T!B119870, whose result is unknown here (it is an array formula with a function the sheets calculator does not apply element by element); Excel computes it on open	=AGGREGATE(14,6,D!A1:A8,{1;2;3})
+it reads T!B121598, whose result is unknown here (DOLLAR's currency symbol and its place depend on Excel's language setting); Excel computes it on open	=DOLLAR(1234.567)
+it reads T!B121610, whose result is unknown here (DOLLAR's currency symbol and its place depend on Excel's language setting); Excel computes it on open	=DOLLAR(-1234.567,1)
+it reads T!B121622, whose result is unknown here (DOLLAR's currency symbol and its place depend on Excel's language setting); Excel computes it on open	=DOLLAR(1234.567,-2)
+it reads T!B121634, whose result is unknown here (DOLLAR's currency symbol and its place depend on Excel's language setting); Excel computes it on open	=DOLLAR(-0.001)
+it reads T!B121646, whose result is unknown here (it reads "12.5" as a number or date, which depends on Excel's language setting); Excel computes it on open	=DOLLAR("12.5",0)
+it reads T!B121658, whose result is unknown here (DOLLAR's currency symbol and its place depend on Excel's language setting); Excel computes it on open	=DOLLAR(1.5,128)
+it reads T!B121670, whose result is unknown here (DOLLAR's currency symbol and its place depend on Excel's language setting); Excel computes it on open	=RIGHT(DOLLAR(1234.567,3),9)
+it reads T!B122426, whose result is unknown here (MID cuts a character of two UTF-16 units (as an emoji) in half); Excel computes it on open	=LEN(MID("a😀b",2,1))
+it reads T!B124262, whose result is unknown here (it reads "(5)" as a number or date, which depends on Excel's language setting); Excel computes it on open	=VALUE("(5)")
+it reads T!B124274, whose result is unknown here (it reads "(-5)" as a number or date, which depends on Excel's language setting); Excel computes it on open	=VALUE("(-5)")
+it reads T!B124298, whose result is unknown here (it reads "1,23" as a number or date, which depends on Excel's language setting); Excel computes it on open	=VALUE("1,23")
+it reads T!B124310, whose result is unknown here (it reads "1,2345" as a number or date, which depends on Excel's language setting); Excel computes it on open	=VALUE("1,2345")
+it reads T!B124322, whose result is unknown here (it reads "5." as a number or date, which depends on Excel's language setting); Excel computes it on open	=VALUE("5.")
+it reads T!B124346, whose result is unknown here (it reads "1/2" as a number or date, which depends on Excel's language setting); Excel computes it on open	=VALUE("1/2")
+it reads T!B124430, whose result is unknown here (it reads "$5" as a number or date, which depends on Excel's language setting); Excel computes it on open	=VALUE("$5")
+it reads T!B124442, whose result is unknown here (it reads "-$1,234.50" as a number or date, which depends on Excel's language setting); Excel computes it on open	=VALUE("-$1,234.50")
+it reads T!B124454, whose result is unknown here (it reads "€5" as a number or date, which depends on Excel's language setting); Excel computes it on open	=VALUE("€5")
+it reads T!B124466, whose result is unknown here (it reads "1/2/2024" as a number or date, which depends on Excel's language setting); Excel computes it on open	=VALUE("1/2/2024")
+it reads T!B124478, whose result is unknown here (it reads "2.5" as a number or date, which depends on Excel's language setting); Excel computes it on open	=VALUE(D!N1:N8)
+it reads T!B124742, whose result is unknown here (it depends on the order of "-x" and ",x", which Excel on Windows and on the Mac sort differently); Excel computes it on open	=TEXTJOIN(" ",TRUE,SORT({"!x","""x","#x","$x","%x","&x","'x","(x",")x","*x","+x",",x","-x",".x","/x",":x",";x","<x","=x",">x","?x","@x","[x","\x","]x","^x","_x","`x","{x","|x","}x","~x","0x","9x","ax","zx","€x","£x","§x","°x"},,,TRUE))
+it reads T!B124754, whose result is unknown here (it depends on the order of "a-c" and "a.b", which Excel on Windows and on the Mac sort differently); Excel computes it on open	=TEXTJOIN(" ",TRUE,SORT({"a-b","ab","a b","abc","a-c","a'b","ac","a.b","a_b","a1","a–b"},,,TRUE))
+it reads T!B124766, whose result is unknown here (it depends on the order of "å" and "ä", which Excel on Windows and on the Mac sort differently); Excel computes it on open	=TEXTJOIN(" ",TRUE,SORT({"å","ä","á","à","â","ã","a","æ","ae","ą","ā","b","č","ç","c","ñ","n","ö","ø","o","œ","ß","ss","ü","u","z","ž","ý","y"},,,TRUE))
+it reads T!B124910, whose result is unknown here (it depends on the order of "(1)" and "$100", which Excel on Windows and on the Mac sort differently); Excel computes it on open	=TEXTJOIN(",",TRUE,SORT({"100%","100","$100","1.5","1,5","(1)"},,,TRUE))
+it reads T!B125126, whose result is unknown here (DOLLAR's currency symbol and its place depend on Excel's language setting); Excel computes it on open	=DOLLAR(1.256,1.9999999)
+it reads T!B125138, whose result is unknown here (it reads "2.4999999999999996" as a number or date, which depends on Excel's language setting); Excel computes it on open	=VALUE("2.4999999999999996")*1E+15
+it reads T!B127418, whose result is unknown here (the statistics of a line with a column that is the same all along are not supported); Excel computes it on open	=LINEST(R!B1:B8,R!F1:F8,TRUE,TRUE)
+it reads T!B127898, whose result is unknown here (the statistics of a line through every point are what rounding leaves in Excel, which is not known); Excel computes it on open	=LOGEST({1,2,4,8},{1,2,3,4},TRUE,TRUE)
+it reads T!B128018, whose result is unknown here (the statistics of a line with a column that is the same all along are not supported); Excel computes it on open	=LINEST(R!B1:B8,HSTACK(R!A1:A8,R!F1:F8),TRUE,TRUE)
+it reads T!B128030, whose result is unknown here (the statistics of a line with a column that is the same all along are not supported); Excel computes it on open	=LINEST(R!B1:B8,HSTACK(R!F1:F8,R!A1:A8),TRUE,TRUE)
+it reads T!B128066, whose result is unknown here (a line through fewer values than it has coefficients is not supported); Excel computes it on open	=LINEST(R!B1:B3,R!A1:C3,TRUE,TRUE)
+it reads T!B128078, whose result is unknown here (a line through fewer values than it has coefficients is not supported); Excel computes it on open	=LINEST(R!B1:B3,HSTACK(R!A1:A3,R!C1:C3,R!D1:D3),TRUE,TRUE)
 it reads T!B1286, whose result is unknown here (it rounds to more digits than Excel can count); Excel computes it on open	=ROUND(1.5,1E+20)
-it reads T!B128666, whose result is unknown here (it reads "0.5" as a number or date, which depends on Excel's language setting); Excel computes it on open	=ASIN("0.5")
-it reads T!B128870, whose result is unknown here (it reads "2.5" as a number or date, which depends on Excel's language setting); Excel computes it on open	=ATAN(D!N2)
-it reads T!B131126, whose result is unknown here (INDIRECT of a trimmed reference is not supported); Excel computes it on open	=SUM(INDIRECT("V!C1:.C12"))
-it reads T!B131510, whose result is unknown here (it computes over a whole column in a way the sheets calculator does not follow past the last filled row; a range with an end is computed); Excel computes it on open	=SUMPRODUCT(1/(D!A:A+1))
-it reads T!B131918, whose result is unknown here (it computes over a whole column in a way the sheets calculator does not follow past the last filled row; a range with an end is computed); Excel computes it on open	=AVERAGE(D!A:A+0,1)
-it reads T!B132002, whose result is unknown here (it computes over a whole column in a way the sheets calculator does not follow past the last filled row; a range with an end is computed); Excel computes it on open	=MEDIAN(D!A:A+1)
-it reads T!B132086, whose result is unknown here (it computes over a whole column in a way the sheets calculator does not follow past the last filled row; a range with an end is computed); Excel computes it on open	=XOR(D!A:A>8)
-it reads T!B132278, whose result is unknown here (it computes over a whole column in a way the sheets calculator does not follow past the last filled row; a range with an end is computed); Excel computes it on open	=FILTER(D!A:A,D!A:A="",0)
-it reads T!B132362, whose result is unknown here (it computes over a whole column in a way the sheets calculator does not follow past the last filled row; a range with an end is computed); Excel computes it on open	=SUM(TOCOL(D!A:B*1,3))
-it reads T!B132374, whose result is unknown here (it computes over a whole column in a way the sheets calculator does not follow past the last filled row; a range with an end is computed); Excel computes it on open	=SUM(CHOOSECOLS(D!A:C*1,1))
-it reads T!B132386, whose result is unknown here (it computes over a whole column in a way the sheets calculator does not follow past the last filled row; a range with an end is computed); Excel computes it on open	=SUM(HSTACK(D!A:A*1,D!G:G))
-it reads T!B132458, whose result is unknown here (it computes over a whole column in a way the sheets calculator does not follow past the last filled row; a range with an end is computed); Excel computes it on open	=SUM(ROW(D!A:A))
-it reads T!B132602, whose result is unknown here (it computes over a whole column in a way the sheets calculator does not follow past the last filled row; a range with an end is computed); Excel computes it on open	=SUM(TRANSPOSE(D!A:A*1))
-it reads T!B132626, whose result is unknown here (its result fills a whole column, which Excel shows as #SPILL! below row 1: give the rows (A2:A100), or @A:A for the cell in the formula's row); Excel computes it on open	=D!A:A*2
-it reads T!B132638, whose result is unknown here (its result fills a whole column, which Excel shows as #SPILL! below row 1: give the rows (A2:A100), or @A:A for the cell in the formula's row); Excel computes it on open	=IF(D!A:A>2,1,0)
-it reads T!B132674, whose result is unknown here (it computes over a whole column in a way the sheets calculator does not follow past the last filled row; a range with an end is computed); Excel computes it on open	=FREQUENCY(D!A:A*1,{0;3})
-it reads T!B132770, whose result is unknown here (it computes over a whole column in a way the sheets calculator does not follow past the last filled row; a range with an end is computed); Excel computes it on open	=LOOKUP(2,1/(D!A:A=1),ROW(D!A:A))
+it reads T!B128810, whose result is unknown here (it reads "0.5" as a number or date, which depends on Excel's language setting); Excel computes it on open	=ASIN("0.5")
+it reads T!B129014, whose result is unknown here (it reads "2.5" as a number or date, which depends on Excel's language setting); Excel computes it on open	=ATAN(D!N2)
+it reads T!B131270, whose result is unknown here (INDIRECT of a trimmed reference is not supported); Excel computes it on open	=SUM(INDIRECT("V!C1:.C12"))
+it reads T!B131654, whose result is unknown here (it computes over a whole column in a way the sheets calculator does not follow past the last filled row; a range with an end is computed); Excel computes it on open	=SUMPRODUCT(1/(D!A:A+1))
+it reads T!B132062, whose result is unknown here (it computes over a whole column in a way the sheets calculator does not follow past the last filled row; a range with an end is computed); Excel computes it on open	=AVERAGE(D!A:A+0,1)
+it reads T!B132146, whose result is unknown here (it computes over a whole column in a way the sheets calculator does not follow past the last filled row; a range with an end is computed); Excel computes it on open	=MEDIAN(D!A:A+1)
+it reads T!B132230, whose result is unknown here (it computes over a whole column in a way the sheets calculator does not follow past the last filled row; a range with an end is computed); Excel computes it on open	=XOR(D!A:A>8)
+it reads T!B132422, whose result is unknown here (it computes over a whole column in a way the sheets calculator does not follow past the last filled row; a range with an end is computed); Excel computes it on open	=FILTER(D!A:A,D!A:A="",0)
+it reads T!B132506, whose result is unknown here (it computes over a whole column in a way the sheets calculator does not follow past the last filled row; a range with an end is computed); Excel computes it on open	=SUM(TOCOL(D!A:B*1,3))
+it reads T!B132518, whose result is unknown here (it computes over a whole column in a way the sheets calculator does not follow past the last filled row; a range with an end is computed); Excel computes it on open	=SUM(CHOOSECOLS(D!A:C*1,1))
+it reads T!B132530, whose result is unknown here (it computes over a whole column in a way the sheets calculator does not follow past the last filled row; a range with an end is computed); Excel computes it on open	=SUM(HSTACK(D!A:A*1,D!G:G))
+it reads T!B132602, whose result is unknown here (it computes over a whole column in a way the sheets calculator does not follow past the last filled row; a range with an end is computed); Excel computes it on open	=SUM(ROW(D!A:A))
+it reads T!B132746, whose result is unknown here (it computes over a whole column in a way the sheets calculator does not follow past the last filled row; a range with an end is computed); Excel computes it on open	=SUM(TRANSPOSE(D!A:A*1))
+it reads T!B132770, whose result is unknown here (its result fills a whole column, which Excel shows as #SPILL! below row 1: give the rows (A2:A100), or @A:A for the cell in the formula's row); Excel computes it on open	=D!A:A*2
+it reads T!B132782, whose result is unknown here (its result fills a whole column, which Excel shows as #SPILL! below row 1: give the rows (A2:A100), or @A:A for the cell in the formula's row); Excel computes it on open	=IF(D!A:A>2,1,0)
+it reads T!B132818, whose result is unknown here (it computes over a whole column in a way the sheets calculator does not follow past the last filled row; a range with an end is computed); Excel computes it on open	=FREQUENCY(D!A:A*1,{0;3})
+it reads T!B132914, whose result is unknown here (it computes over a whole column in a way the sheets calculator does not follow past the last filled row; a range with an end is computed); Excel computes it on open	=LOOKUP(2,1/(D!A:A=1),ROW(D!A:A))
 it reads T!B15698, whose result is unknown here (whether ROWS gives a lookup one value or an array of one is not known); Excel computes it on open	=SUMPRODUCT(IFS(LET(x,OFFSET(D!A1,0,0,3,1),x+x),MATCH(SUM({3;"x";1}),ROWS({1;2;3}),0),TRUE,INDEX(ABS("b"),0)))
 it reads T!B1598, whose result is unknown here (it reads "5/64" as a number or date, which depends on Excel's language setting); Excel computes it on open	="5/64"*1
 it reads T!B1610, whose result is unknown here (it reads "3/32" as a number or date, which depends on Excel's language setting); Excel computes it on open	=IFERROR("3/32"*1,"no")
@@ -325,127 +325,136 @@ it reads T!B55538, whose result is unknown here (it depends on the order of "a'c
 it reads T!B55922, whose result is unknown here (whether IF gives one value or an array of one is not known); Excel computes it on open	=GROUPBY(S!A2:A13,S!D2:D13,LAMBDA(x,[y],IF(ISOMITTED(y),"no y",ROWS(y))))
 it reads T!B55994, whose result is unknown here (an option of GROUPBY or PIVOTBY that is an array or a blank is not supported); Excel computes it on open	=GROUPBY(S!A2:A13,S!D2:D13,SUM,{1},{0},{-1})
 it reads T!B56102, whose result is unknown here (one function with a name beside it, for several columns of values, is not supported); Excel computes it on open	=GROUPBY(S!A2:A13,S!C2:D13,HSTACK(SUM,"a"))
-it reads T!B58970, whose result is unknown here (ARRAYTOTEXT is not supported by the sheets calculator); Excel computes it on open	=BYROW(D!A1:B3,ARRAYTOTEXT)
+it reads T!B56330, whose result is unknown here (a function that gives an array for a group, in a result another function reads, is not supported); Excel computes it on open	=SUM(GROUPBY(S!A2:A13,S!D2:D13,LAMBDA(x,INDEX(x,1)),0,0))
+it reads T!B56342, whose result is unknown here (a function that gives an array for a group, in a result another function reads, is not supported); Excel computes it on open	=COUNTA(GROUPBY(S!A2:A13,S!D2:D13,LAMBDA(x,x+1),0,0))
+it reads T!B56354, whose result is unknown here (a function that gives an array for a group, in a result another function reads, is not supported); Excel computes it on open	=SUM(INDEX(GROUPBY(S!A2:A13,S!D2:D13,LAMBDA(x,x+1),0,0),1,2))
+it reads T!B56366, whose result is unknown here (a function that gives an array for a group, in a result another function reads, is not supported); Excel computes it on open	=SUM(INDEX(GROUPBY(S!A2:A13,S!D2:D13,ABS,0,0),1,2))
+it reads T!B56378, whose result is unknown here (a function that gives an array for a group, in a result another function reads, is not supported); Excel computes it on open	=IFERROR(INDEX(GROUPBY(S!A2:A13,S!D2:D13,LAMBDA(x,TAKE(x,1)),0,0),1,2),"e")
+it reads T!B59030, whose result is unknown here (ARRAYTOTEXT is not supported by the sheets calculator); Excel computes it on open	=BYROW(D!A1:B3,ARRAYTOTEXT)
 it reads T!B5918, whose result is unknown here (it depends on the order of "-x" and ",x", which Excel on Windows and on the Mac sort differently); Excel computes it on open	=SORT({"!x";"""x";"#x";"$x";"%x";"&x";"'x";"(x";")x";"*x";"+x";",x";"-x";".x";"/x";":x";";x";"<x";"=x";">x";"?x";"@x";"[x";"\x";"]x";"^x";"_x";"`x";"{x";"|x";"}x";"~x";" x";"0x";"9x";"ax";"zx";"€x";"£x";"§x";"°x"})
-it reads T!B59786, whose result is unknown here (a size of MAKEARRAY that is several values is not supported); Excel computes it on open	=MAKEARRAY(D!A1:A2,2,LAMBDA(r,c,r))
+it reads T!B59846, whose result is unknown here (a size of MAKEARRAY that is several values is not supported); Excel computes it on open	=MAKEARRAY(D!A1:A2,2,LAMBDA(r,c,r))
+it reads T!B60362, whose result is unknown here (a LAMBDA that gives a blank cell beyond what its sheet uses, for another function to read, is not supported); Excel computes it on open	=SUM(MAP(V!A1:A3,LAMBDA(x,x)))
+it reads T!B60374, whose result is unknown here (a LAMBDA that gives a blank cell beyond what its sheet uses, for another function to read, is not supported); Excel computes it on open	=SUM(BYROW(V!A1:B3,LAMBDA(r,INDEX(r,1))))
+it reads T!B60398, whose result is unknown here (a LAMBDA that gives a blank cell beyond what its sheet uses, for another function to read, is not supported); Excel computes it on open	=COUNTA(BYROW(V!A1:A3,LAMBDA(r,INDEX(r,1))))
+it reads T!B60410, whose result is unknown here (a LAMBDA that gives a blank cell beyond what its sheet uses, for another function to read, is not supported); Excel computes it on open	=MAX(MAKEARRAY(2,2,LAMBDA(r,c,V!K1)))
 it reads T!B6050, whose result is unknown here (whether two of its texts are the same depends on the system Excel runs on); Excel computes it on open	=UNIQUE({"ß";"ss";"æ";"ae"})
-it reads T!B64238, whose result is unknown here (LOOKUP's result is past the end of its result range); Excel computes it on open	=LOOKUP(3,{1,2,3},{"a","b"})
-it reads T!B65486, whose result is unknown here (it depends on the order of "co-op" and "coop", which Excel on Windows and on the Mac sort differently); Excel computes it on open	=MATCH("coop",{"con","co-op","cop"},1)
-it reads T!B66938, whose result is unknown here (it depends on the order of "co-op" and "coop", which Excel on Windows and on the Mac sort differently); Excel computes it on open	=LOOKUP("coop",{"co-op","zebra"},{1,2})
+it reads T!B64382, whose result is unknown here (LOOKUP's result is past the end of its result range); Excel computes it on open	=LOOKUP(3,{1,2,3},{"a","b"})
+it reads T!B65630, whose result is unknown here (it depends on the order of "co-op" and "coop", which Excel on Windows and on the Mac sort differently); Excel computes it on open	=MATCH("coop",{"con","co-op","cop"},1)
+it reads T!B67082, whose result is unknown here (it depends on the order of "co-op" and "coop", which Excel on Windows and on the Mac sort differently); Excel computes it on open	=LOOKUP("coop",{"co-op","zebra"},{1,2})
 it reads T!B6734, whose result is unknown here (SORTBY with several orders for one key is not supported by the sheets calculator); Excel computes it on open	=SORTBY(D!A1:A3,D!Q1:Q3,D!K1:K3)
-it reads T!B68978, whose result is unknown here (it reads "2.675" as a number or date, which depends on Excel's language setting); Excel computes it on open	=ROUND("2.675",2)
-it reads T!B68990, whose result is unknown here (it reads "1,234" as a number or date, which depends on Excel's language setting); Excel computes it on open	=ROUND(D!N3,0)
-it reads T!B69398, whose result is unknown here (it reads "8.9" as a number or date, which depends on Excel's language setting); Excel computes it on open	=TRUNC("8.9")
-it reads T!B69542, whose result is unknown here (it reads "7.9" as a number or date, which depends on Excel's language setting); Excel computes it on open	=INT("7.9")
-it reads T!B69554, whose result is unknown here (it reads "2.5" as a number or date, which depends on Excel's language setting); Excel computes it on open	=INT(D!N2)
-it reads T!B69842, whose result is unknown here (it reads "2.1" as a number or date, which depends on Excel's language setting); Excel computes it on open	=CEILING("2.1","0.5")
-it reads T!B71090, whose result is unknown here (it reads "0.5" as a number or date, which depends on Excel's language setting); Excel computes it on open	=POWER("4","0.5")
-it reads T!B72590, whose result is unknown here (it reads "$5" as a number or date, which depends on Excel's language setting); Excel computes it on open	=SUM("10%","$5")
-it reads T!B75086, whose result is unknown here (OFFSET with several offsets at once gives several references, which the sheets calculator follows in SUMIF, SUBTOTAL and the like alone); Excel computes it on open	=SUM(OFFSET(D!A1,{0,1},0))
-it reads T!B75638, whose result is unknown here (XNPV of one blank cell is not worked out); Excel computes it on open	=SUM(XNPV(0.1,D!D1,45000))
-it reads T!B76934, whose result is unknown here (its format "0,K" holds K, not a format code of English (US) Excel: a code of another language's Excel); Excel computes it on open	=TEXT(1500,"0,K")
-it reads T!B77546, whose result is unknown here (its format "[Purple]0" holds [Purple], no colour or code of English (US) Excel); Excel computes it on open	=TEXT(5,"[Purple]0")
-it reads T!B77582, whose result is unknown here (its format "0 kg" holds kg, not a format code of English (US) Excel: a code of another language's Excel); Excel computes it on open	=TEXT(5,"0 kg")
-it reads T!B77714, whose result is unknown here (it reads "12.5" as a number or date, which depends on Excel's language setting); Excel computes it on open	=TEXT("12.5","0.00")
-it reads T!B77882, whose result is unknown here (its format "TRUE" holds TRUE, not a format code of English (US) Excel: a code of another language's Excel); Excel computes it on open	=TEXT(5,TRUE)
-it reads T!B77918, whose result is unknown here (its format "mmm" writes month names, which are in the language Excel is set to); Excel computes it on open	=TEXT(45322,"mmm")
-it reads T!B77930, whose result is unknown here (its format "mmmmm" writes month names, which are in the language Excel is set to); Excel computes it on open	=TEXT(45322,"mmmmm")
-it reads T!B77942, whose result is unknown here (its format "mmmmmm" writes month names, which are in the language Excel is set to); Excel computes it on open	=TEXT(45322,"mmmmmm")
-it reads T!B77954, whose result is unknown here (its format "ddd" writes day names, which are in the language Excel is set to); Excel computes it on open	=TEXT(45322,"ddd")
-it reads T!B78002, whose result is unknown here (its format "[$-40C]d mmmm yyyy" has the locale tag [$-40C], which sets a language other than English (US)); Excel computes it on open	=TEXT(45322,"[$-40C]d mmmm yyyy")
-it reads T!B78026, whose result is unknown here (its format "e" holds e, not a format code of English (US) Excel: a code of another language's Excel); Excel computes it on open	=TEXT(45322,"e")
-it reads T!B78050, whose result is unknown here (its format "ddd" writes day names, which are in the language Excel is set to); Excel computes it on open	=TEXT(0,"ddd")
-it reads T!B78062, whose result is unknown here (its format "yyyy-mm-dd ddd" writes day names, which are in the language Excel is set to); Excel computes it on open	=TEXT(1,"yyyy-mm-dd ddd")
-it reads T!B78074, whose result is unknown here (its format "yyyy-mm-dd ddd" writes day names, which are in the language Excel is set to); Excel computes it on open	=TEXT(59,"yyyy-mm-dd ddd")
-it reads T!B78086, whose result is unknown here (its format "yyyy-mm-dd ddd" writes day names, which are in the language Excel is set to); Excel computes it on open	=TEXT(60,"yyyy-mm-dd ddd")
-it reads T!B78098, whose result is unknown here (its format "yyyy-mm-dd ddd" writes day names, which are in the language Excel is set to); Excel computes it on open	=TEXT(61,"yyyy-mm-dd ddd")
-it reads T!B78170, whose result is unknown here (its format "h:mm AM/PM" writes AM/PM, which are in the language Excel is set to); Excel computes it on open	=TEXT(0.75,"h:mm AM/PM")
-it reads T!B78182, whose result is unknown here (its format "h:mm AM/PM" writes AM/PM, which are in the language Excel is set to); Excel computes it on open	=TEXT(0,"h:mm AM/PM")
-it reads T!B78194, whose result is unknown here (its format "hh:mm A/P" writes A/P, which are in the language Excel is set to); Excel computes it on open	=TEXT(0.5,"hh:mm A/P")
-it reads T!B78206, whose result is unknown here (its format "h am/pm" writes AM/PM, which are in the language Excel is set to); Excel computes it on open	=TEXT(0.25,"h am/pm")
-it reads T!B79346, whose result is unknown here (its format "0;-0;zero" holds zero, not a format code of English (US) Excel: a code of another language's Excel); Excel computes it on open	=TEXT(0,"0;-0;zero")
-it reads T!B79538, whose result is unknown here (its format "0_;;-0;zero" holds zero, not a format code of English (US) Excel: a code of another language's Excel); Excel computes it on open	=TEXT(0,"0_;;-0;zero")
-it reads T!B79550, whose result is unknown here (its format "0_;;-0;zero;<@>" holds z, not a format code of English (US) Excel); Excel computes it on open	=TEXT("a","0_;;-0;zero;<@>")
-it reads T!B79586, whose result is unknown here (its format "0__;(0);none" holds none, not a format code of English (US) Excel: a code of another language's Excel); Excel computes it on open	=TEXT(0,"0__;(0);none")
-it reads T!B79622, whose result is unknown here (its result fills a whole column, which Excel shows as #SPILL! below row 1: give the rows (A2:A100), or @A:A for the cell in the formula's row); Excel computes it on open	=D!B:B
-it reads T!B79802, whose result is unknown here (it reads "1,234" as a number or date, which depends on Excel's language setting); Excel computes it on open	="1,234"+0
-it reads T!B79814, whose result is unknown here (it reads "$5" as a number or date, which depends on Excel's language setting); Excel computes it on open	="$5"*2
-it reads T!B79850, whose result is unknown here (it reads "(5)" as a number or date, which depends on Excel's language setting); Excel computes it on open	="(5)"+0
-it reads T!B80114, whose result is unknown here (it reads "2.5" as a number or date, which depends on Excel's language setting); Excel computes it on open	=D!N1:N8*1
-it reads T!B80450, whose result is unknown here (it depends on the order of "co-op" and "coop", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="co-op"<"coop"
-it reads T!B80474, whose result is unknown here (it depends on the order of "a-b" and "ab", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="a-b"<"ab"
-it reads T!B80486, whose result is unknown here (it depends on the order of "a-c" and "ab", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="a-c"<"ab"
-it reads T!B81770, whose result is unknown here (it depends on the order of "a-b" and "a1", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="a-b"<"a1"
-it reads T!B81806, whose result is unknown here (it depends on the order of "co-op" and "coo", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="co-op"<"coo"
-it reads T!B81818, whose result is unknown here (it depends on the order of "don't" and "dont", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="don't"<"dont"
-it reads T!B81830, whose result is unknown here (it depends on the order of "don't" and "dons", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="don't"<"dons"
-it reads T!B81842, whose result is unknown here (it depends on the order of "dont" and "don'u", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="dont"<"don'u"
-it reads T!B81854, whose result is unknown here (it depends on the order of "-1" and "1", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="-1"<"1"
-it reads T!B81974, whose result is unknown here (it depends on the order of "æ" and "ae", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="æ"="ae"
-it reads T!B82046, whose result is unknown here (it depends on the order of "þ" and "u", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="þ"<"u"
-it reads T!B82070, whose result is unknown here (it depends on the order of "日" and "本", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="日"<"本"
-it reads T!B82106, whose result is unknown here (it depends on the order of "１" and "1", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="１"="1"
-it reads T!B82202, whose result is unknown here (it depends on the order of "_" and "-", which Excel on Windows and on the Mac sort differently); Excel computes it on open	=TEXTJOIN(" ",TRUE,SORT({"!","""","#","$","%","&","'","(",")","*","+",",","-",".","/",":",";","<","=",">","?","@","[","\","]","^","_","`","{","|","}","~","0","9","a","z","€","£","§","°"},,,TRUE))
-it reads T!B82418, whose result is unknown here (it depends on the order of "a
+it reads T!B69122, whose result is unknown here (it reads "2.675" as a number or date, which depends on Excel's language setting); Excel computes it on open	=ROUND("2.675",2)
+it reads T!B69134, whose result is unknown here (it reads "1,234" as a number or date, which depends on Excel's language setting); Excel computes it on open	=ROUND(D!N3,0)
+it reads T!B69542, whose result is unknown here (it reads "8.9" as a number or date, which depends on Excel's language setting); Excel computes it on open	=TRUNC("8.9")
+it reads T!B69686, whose result is unknown here (it reads "7.9" as a number or date, which depends on Excel's language setting); Excel computes it on open	=INT("7.9")
+it reads T!B69698, whose result is unknown here (it reads "2.5" as a number or date, which depends on Excel's language setting); Excel computes it on open	=INT(D!N2)
+it reads T!B69986, whose result is unknown here (it reads "2.1" as a number or date, which depends on Excel's language setting); Excel computes it on open	=CEILING("2.1","0.5")
+it reads T!B71234, whose result is unknown here (it reads "0.5" as a number or date, which depends on Excel's language setting); Excel computes it on open	=POWER("4","0.5")
+it reads T!B72734, whose result is unknown here (it reads "$5" as a number or date, which depends on Excel's language setting); Excel computes it on open	=SUM("10%","$5")
+it reads T!B75230, whose result is unknown here (OFFSET with several offsets at once gives several references, which the sheets calculator follows in SUMIF, SUBTOTAL and the like alone); Excel computes it on open	=SUM(OFFSET(D!A1,{0,1},0))
+it reads T!B75782, whose result is unknown here (XNPV of one blank cell is not worked out); Excel computes it on open	=SUM(XNPV(0.1,D!D1,45000))
+it reads T!B77078, whose result is unknown here (its format "0,K" holds K, not a format code of English (US) Excel: a code of another language's Excel); Excel computes it on open	=TEXT(1500,"0,K")
+it reads T!B77690, whose result is unknown here (its format "[Purple]0" holds [Purple], no colour or code of English (US) Excel); Excel computes it on open	=TEXT(5,"[Purple]0")
+it reads T!B77726, whose result is unknown here (its format "0 kg" holds kg, not a format code of English (US) Excel: a code of another language's Excel); Excel computes it on open	=TEXT(5,"0 kg")
+it reads T!B77858, whose result is unknown here (it reads "12.5" as a number or date, which depends on Excel's language setting); Excel computes it on open	=TEXT("12.5","0.00")
+it reads T!B78026, whose result is unknown here (its format "TRUE" holds TRUE, not a format code of English (US) Excel: a code of another language's Excel); Excel computes it on open	=TEXT(5,TRUE)
+it reads T!B78062, whose result is unknown here (its format "mmm" writes month names, which are in the language Excel is set to); Excel computes it on open	=TEXT(45322,"mmm")
+it reads T!B78074, whose result is unknown here (its format "mmmmm" writes month names, which are in the language Excel is set to); Excel computes it on open	=TEXT(45322,"mmmmm")
+it reads T!B78086, whose result is unknown here (its format "mmmmmm" writes month names, which are in the language Excel is set to); Excel computes it on open	=TEXT(45322,"mmmmmm")
+it reads T!B78098, whose result is unknown here (its format "ddd" writes day names, which are in the language Excel is set to); Excel computes it on open	=TEXT(45322,"ddd")
+it reads T!B78146, whose result is unknown here (its format "[$-40C]d mmmm yyyy" has the locale tag [$-40C], which sets a language other than English (US)); Excel computes it on open	=TEXT(45322,"[$-40C]d mmmm yyyy")
+it reads T!B78170, whose result is unknown here (its format "e" holds e, not a format code of English (US) Excel: a code of another language's Excel); Excel computes it on open	=TEXT(45322,"e")
+it reads T!B78194, whose result is unknown here (its format "ddd" writes day names, which are in the language Excel is set to); Excel computes it on open	=TEXT(0,"ddd")
+it reads T!B78206, whose result is unknown here (its format "yyyy-mm-dd ddd" writes day names, which are in the language Excel is set to); Excel computes it on open	=TEXT(1,"yyyy-mm-dd ddd")
+it reads T!B78218, whose result is unknown here (its format "yyyy-mm-dd ddd" writes day names, which are in the language Excel is set to); Excel computes it on open	=TEXT(59,"yyyy-mm-dd ddd")
+it reads T!B78230, whose result is unknown here (its format "yyyy-mm-dd ddd" writes day names, which are in the language Excel is set to); Excel computes it on open	=TEXT(60,"yyyy-mm-dd ddd")
+it reads T!B78242, whose result is unknown here (its format "yyyy-mm-dd ddd" writes day names, which are in the language Excel is set to); Excel computes it on open	=TEXT(61,"yyyy-mm-dd ddd")
+it reads T!B78314, whose result is unknown here (its format "h:mm AM/PM" writes AM/PM, which are in the language Excel is set to); Excel computes it on open	=TEXT(0.75,"h:mm AM/PM")
+it reads T!B78326, whose result is unknown here (its format "h:mm AM/PM" writes AM/PM, which are in the language Excel is set to); Excel computes it on open	=TEXT(0,"h:mm AM/PM")
+it reads T!B78338, whose result is unknown here (its format "hh:mm A/P" writes A/P, which are in the language Excel is set to); Excel computes it on open	=TEXT(0.5,"hh:mm A/P")
+it reads T!B78350, whose result is unknown here (its format "h am/pm" writes AM/PM, which are in the language Excel is set to); Excel computes it on open	=TEXT(0.25,"h am/pm")
+it reads T!B79490, whose result is unknown here (its format "0;-0;zero" holds zero, not a format code of English (US) Excel: a code of another language's Excel); Excel computes it on open	=TEXT(0,"0;-0;zero")
+it reads T!B79682, whose result is unknown here (its format "0_;;-0;zero" holds zero, not a format code of English (US) Excel: a code of another language's Excel); Excel computes it on open	=TEXT(0,"0_;;-0;zero")
+it reads T!B79694, whose result is unknown here (its format "0_;;-0;zero;<@>" holds z, not a format code of English (US) Excel); Excel computes it on open	=TEXT("a","0_;;-0;zero;<@>")
+it reads T!B79730, whose result is unknown here (its format "0__;(0);none" holds none, not a format code of English (US) Excel: a code of another language's Excel); Excel computes it on open	=TEXT(0,"0__;(0);none")
+it reads T!B79766, whose result is unknown here (its result fills a whole column, which Excel shows as #SPILL! below row 1: give the rows (A2:A100), or @A:A for the cell in the formula's row); Excel computes it on open	=D!B:B
+it reads T!B79946, whose result is unknown here (it reads "1,234" as a number or date, which depends on Excel's language setting); Excel computes it on open	="1,234"+0
+it reads T!B79958, whose result is unknown here (it reads "$5" as a number or date, which depends on Excel's language setting); Excel computes it on open	="$5"*2
+it reads T!B79994, whose result is unknown here (it reads "(5)" as a number or date, which depends on Excel's language setting); Excel computes it on open	="(5)"+0
+it reads T!B80258, whose result is unknown here (it reads "2.5" as a number or date, which depends on Excel's language setting); Excel computes it on open	=D!N1:N8*1
+it reads T!B80594, whose result is unknown here (it depends on the order of "co-op" and "coop", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="co-op"<"coop"
+it reads T!B80618, whose result is unknown here (it depends on the order of "a-b" and "ab", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="a-b"<"ab"
+it reads T!B80630, whose result is unknown here (it depends on the order of "a-c" and "ab", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="a-c"<"ab"
+it reads T!B81914, whose result is unknown here (it depends on the order of "a-b" and "a1", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="a-b"<"a1"
+it reads T!B81950, whose result is unknown here (it depends on the order of "co-op" and "coo", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="co-op"<"coo"
+it reads T!B81962, whose result is unknown here (it depends on the order of "don't" and "dont", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="don't"<"dont"
+it reads T!B81974, whose result is unknown here (it depends on the order of "don't" and "dons", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="don't"<"dons"
+it reads T!B81986, whose result is unknown here (it depends on the order of "dont" and "don'u", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="dont"<"don'u"
+it reads T!B81998, whose result is unknown here (it depends on the order of "-1" and "1", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="-1"<"1"
+it reads T!B82118, whose result is unknown here (it depends on the order of "æ" and "ae", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="æ"="ae"
+it reads T!B82190, whose result is unknown here (it depends on the order of "þ" and "u", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="þ"<"u"
+it reads T!B82214, whose result is unknown here (it depends on the order of "日" and "本", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="日"<"本"
+it reads T!B82250, whose result is unknown here (it depends on the order of "１" and "1", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="１"="1"
+it reads T!B82346, whose result is unknown here (it depends on the order of "_" and "-", which Excel on Windows and on the Mac sort differently); Excel computes it on open	=TEXTJOIN(" ",TRUE,SORT({"!","""","#","$","%","&","'","(",")","*","+",",","-",".","/",":",";","<","=",">","?","@","[","\","]","^","_","`","{","|","}","~","0","9","a","z","€","£","§","°"},,,TRUE))
+it reads T!B82562, whose result is unknown here (it depends on the order of "a
 b" and "a b", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="a"&CHAR(10)&"b"<"a b"
-it reads T!B82442, whose result is unknown here (it depends on the order of "a b" and "a b", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="a"&UNICHAR(160)&"b"="a b"
-it reads T!B82490, whose result is unknown here (it depends on the order of "a​b" and "ab", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="a"&UNICHAR(8203)&"b"="ab"
-it reads T!B82502, whose result is unknown here (it depends on the order of "ab" and "ab", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="a"&CHAR(1)&"b"="ab"
-it reads T!B82514, whose result is unknown here (it depends on the order of "x²" and "x2", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="x²"="x2"
-it reads T!B82538, whose result is unknown here (it depends on the order of "a–b" and "ab", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="a–b"<"ab"
-it reads T!B82766, whose result is unknown here (it depends on the order of "a.b" and "a-b", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="a.b"<"a-b"
-it reads T!B82778, whose result is unknown here (it depends on the order of "a,b" and "a-b", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="a,b"<"a-b"
-it reads T!B82838, whose result is unknown here (it depends on the order of "x-1" and "x1", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="x-1"<"x1"
-it reads T!B82862, whose result is unknown here (it depends on the order of "e-mail" and "email", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="e-mail"<"email"
-it reads T!B82874, whose result is unknown here (it depends on the order of "e-mail" and "else", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="e-mail"<"else"
-it reads T!B82922, whose result is unknown here (it depends on the order of "AB-100" and "AB100", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="AB-100"<"AB100"
-it reads T!B82958, whose result is unknown here (it depends on the order of "1-2" and "12", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="1-2"<"12"
-it reads T!B83234, whose result is unknown here (it depends on the order of "a‑b" and "a-b", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="a"&UNICHAR(8209)&"b"="a-b"
-it reads T!B83258, whose result is unknown here (it depends on the order of "a—b" and "ab", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="a—b"<"ab"
-it reads T!B83318, whose result is unknown here (it depends on the order of "µ" and "μ", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="µ"="μ"
-it reads T!B83330, whose result is unknown here (it depends on the order of "½" and "1/2", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="½"="1/2"
-it reads T!B83402, whose result is unknown here (it depends on the order of "ð" and "dz", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="ð"<"dz"
-it reads T!B83414, whose result is unknown here (it depends on the order of "ð" and "e", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="ð"<"e"
-it reads T!B83438, whose result is unknown here (it depends on the order of "þ" and "tb", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="þ"<"tb"
-it reads T!B83450, whose result is unknown here (it depends on the order of "þ" and "tz", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="þ"<"tz"
-it reads T!B83462, whose result is unknown here (it depends on the order of "þ" and "th", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="þ"="th"
-it reads T!B83510, whose result is unknown here (it depends on the order of "ı" and "j", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="ı"<"j"
-it reads T!B83522, whose result is unknown here (it depends on the order of "ĳ" and "ij", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="ĳ"="ij"
-it reads T!B83546, whose result is unknown here (it depends on the order of "ŋ" and "o", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="ŋ"<"o"
-it reads T!B83558, whose result is unknown here (it depends on the order of "ə" and "f", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="ə"<"f"
-it reads T!B83582, whose result is unknown here (it depends on the order of "№" and "No", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="№"="No"
-it reads T!B83594, whose result is unknown here (it depends on the order of "™" and "tm", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="™"="tm"
-it reads T!B83606, whose result is unknown here (it depends on the order of "ア" and "あ", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="ア"="あ"
-it reads T!B83642, whose result is unknown here (it depends on the order of "ｱ" and "ア", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="ｱ"="ア"
-it reads T!B83810, whose result is unknown here (it reads "0.12345678901234567" as a number or date, which depends on Excel's language setting); Excel computes it on open	="0.12345678901234567"*1E+17
-it reads T!B84050, whose result is unknown here (it depends on the order of "Ⅳ" and "iv", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="Ⅳ"="iv"
-it reads T!B84074, whose result is unknown here (it depends on the order of "ア" and "い", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="ア"<"い"
-it reads T!B84086, whose result is unknown here (it depends on the order of "ア" and "ァ", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="ア"="ァ"
-it reads T!B84098, whose result is unknown here (it depends on the order of "①" and "1", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="①"="1"
-it reads T!B84110, whose result is unknown here (it depends on the order of "㎏" and "kg", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="㎏"="kg"
-it reads T!B84122, whose result is unknown here (it depends on the order of "…" and "...", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="…"="..."
-it reads T!B84134, whose result is unknown here (it depends on the order of "¼" and "1/4", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="¼"="1/4"
-it reads T!B84146, whose result is unknown here (it depends on the order of "¼" and "2", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="¼"<"2"
-it reads T!B84158, whose result is unknown here (it depends on the order of "ﬃ" and "ffi", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="ﬃ"="ffi"
-it reads T!B84182, whose result is unknown here (it depends on the order of "ǆ" and "dž", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="ǆ"="dž"
-it reads T!B84650, whose result is unknown here (ARRAYTOTEXT is not supported by the sheets calculator); Excel computes it on open	=PIVOTBY(S!A2:A13,S!B2:B13,S!G2:G13,ARRAYTOTEXT)
-it reads T!B85430, whose result is unknown here (a filter of GROUPBY or PIVOTBY with a blank in it is not supported); Excel computes it on open	=PIVOTBY(S!A2:A13,S!B2:B13,S!D2:D13,SUM,,,,,,S!C2:C13)
-it reads T!B86930, whose result is unknown here (its format "0.0k" holds k, not a format code of English (US) Excel: a code of another language's Excel); Excel computes it on open	=TEXT(2.5,"0.0k")
-it reads T!B86942, whose result is unknown here (its format "0.0z" holds z, not a format code of English (US) Excel: a code of another language's Excel); Excel computes it on open	=TEXT(2.5,"0.0z")
-it reads T!B86954, whose result is unknown here (its format "0.0t" holds t, not a format code of English (US) Excel: a code of another language's Excel); Excel computes it on open	=TEXT(2.5,"0.0t")
-it reads T!B87002, whose result is unknown here (it reads "12.50" as a number or date, which depends on Excel's language setting); Excel computes it on open	=TEXT("12.50","@")
-it reads T!B87242, whose result is unknown here (it reads "1 1/2" as a number or date, which depends on Excel's language setting); Excel computes it on open	=NUMBERVALUE("1 1/2",".",",")
-it reads T!B87254, whose result is unknown here (it reads "11/2" as a number or date, which depends on Excel's language setting); Excel computes it on open	=NUMBERVALUE("11/2",".",",")
-it reads T!B87302, whose result is unknown here (it reads "Jan 5" as a number or date, which depends on Excel's language setting); Excel computes it on open	=NUMBERVALUE("Jan 5",".",",")
-it reads T!B87386, whose result is unknown here (it reads "25/12/2024" as a number or date, which depends on Excel's language setting); Excel computes it on open	=NETWORKDAYS("2024-12-01","2024-12-31","25/12/2024")
-it reads T!B97622, whose result is unknown here (whether + gives a lookup one value or an array of one is not known); Excel computes it on open	=MATCH(3,FILTER(D!A1:A3,D!A1:A3=3)+0,0)
-it reads T!B97646, whose result is unknown here (whether ABS gives a lookup one value or an array of one is not known); Excel computes it on open	=MATCH(3,ABS(FILTER(D!A1:A3,D!A1:A3=3)),0)
-it reads T!B97658, whose result is unknown here (whether IF gives a lookup one value or an array of one is not known); Excel computes it on open	=MATCH(3,IF({TRUE},3),0)
-it reads T!B97670, whose result is unknown here (whether * gives a lookup one value or an array of one is not known); Excel computes it on open	=MATCH(1,{1}*1,0)
-it reads T!B97682, whose result is unknown here (whether ABS gives a lookup one value or an array of one is not known); Excel computes it on open	=MATCH(1,ABS({1}),0)
-it reads T!B97706, whose result is unknown here (whether IF gives a lookup one value or an array of one is not known); Excel computes it on open	=MATCH(1,IF({1},1),0)
-it reads T!B97778, whose result is unknown here (whether LET gives a lookup one value or an array of one is not known); Excel computes it on open	=MATCH(1,LET(x,1,x),0)
-it reads T!B97934, whose result is unknown here (OFFSET with several offsets at once gives several references, which the sheets calculator follows in SUMIF, SUBTOTAL and the like alone); Excel computes it on open	=SUMPRODUCT(OFFSET(D!A1,{0;1;2},0))
-it reads T!B99626, whose result is unknown here (OFFSET with several offsets at once gives several references, which the sheets calculator follows in SUMIF, SUBTOTAL and the like alone); Excel computes it on open	=SUMPRODUCT(OFFSET(D!A1,N(IF(1,{0;1;2})),0))
+it reads T!B82586, whose result is unknown here (it depends on the order of "a b" and "a b", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="a"&UNICHAR(160)&"b"="a b"
+it reads T!B82634, whose result is unknown here (it depends on the order of "a​b" and "ab", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="a"&UNICHAR(8203)&"b"="ab"
+it reads T!B82646, whose result is unknown here (it depends on the order of "ab" and "ab", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="a"&CHAR(1)&"b"="ab"
+it reads T!B82658, whose result is unknown here (it depends on the order of "x²" and "x2", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="x²"="x2"
+it reads T!B82682, whose result is unknown here (it depends on the order of "a–b" and "ab", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="a–b"<"ab"
+it reads T!B82910, whose result is unknown here (it depends on the order of "a.b" and "a-b", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="a.b"<"a-b"
+it reads T!B82922, whose result is unknown here (it depends on the order of "a,b" and "a-b", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="a,b"<"a-b"
+it reads T!B82982, whose result is unknown here (it depends on the order of "x-1" and "x1", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="x-1"<"x1"
+it reads T!B83006, whose result is unknown here (it depends on the order of "e-mail" and "email", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="e-mail"<"email"
+it reads T!B83018, whose result is unknown here (it depends on the order of "e-mail" and "else", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="e-mail"<"else"
+it reads T!B83066, whose result is unknown here (it depends on the order of "AB-100" and "AB100", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="AB-100"<"AB100"
+it reads T!B83102, whose result is unknown here (it depends on the order of "1-2" and "12", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="1-2"<"12"
+it reads T!B83378, whose result is unknown here (it depends on the order of "a‑b" and "a-b", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="a"&UNICHAR(8209)&"b"="a-b"
+it reads T!B83402, whose result is unknown here (it depends on the order of "a—b" and "ab", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="a—b"<"ab"
+it reads T!B83462, whose result is unknown here (it depends on the order of "µ" and "μ", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="µ"="μ"
+it reads T!B83474, whose result is unknown here (it depends on the order of "½" and "1/2", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="½"="1/2"
+it reads T!B83546, whose result is unknown here (it depends on the order of "ð" and "dz", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="ð"<"dz"
+it reads T!B83558, whose result is unknown here (it depends on the order of "ð" and "e", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="ð"<"e"
+it reads T!B83582, whose result is unknown here (it depends on the order of "þ" and "tb", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="þ"<"tb"
+it reads T!B83594, whose result is unknown here (it depends on the order of "þ" and "tz", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="þ"<"tz"
+it reads T!B83606, whose result is unknown here (it depends on the order of "þ" and "th", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="þ"="th"
+it reads T!B83654, whose result is unknown here (it depends on the order of "ı" and "j", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="ı"<"j"
+it reads T!B83666, whose result is unknown here (it depends on the order of "ĳ" and "ij", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="ĳ"="ij"
+it reads T!B83690, whose result is unknown here (it depends on the order of "ŋ" and "o", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="ŋ"<"o"
+it reads T!B83702, whose result is unknown here (it depends on the order of "ə" and "f", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="ə"<"f"
+it reads T!B83726, whose result is unknown here (it depends on the order of "№" and "No", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="№"="No"
+it reads T!B83738, whose result is unknown here (it depends on the order of "™" and "tm", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="™"="tm"
+it reads T!B83750, whose result is unknown here (it depends on the order of "ア" and "あ", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="ア"="あ"
+it reads T!B83786, whose result is unknown here (it depends on the order of "ｱ" and "ア", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="ｱ"="ア"
+it reads T!B83954, whose result is unknown here (it reads "0.12345678901234567" as a number or date, which depends on Excel's language setting); Excel computes it on open	="0.12345678901234567"*1E+17
+it reads T!B84194, whose result is unknown here (it depends on the order of "Ⅳ" and "iv", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="Ⅳ"="iv"
+it reads T!B84218, whose result is unknown here (it depends on the order of "ア" and "い", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="ア"<"い"
+it reads T!B84230, whose result is unknown here (it depends on the order of "ア" and "ァ", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="ア"="ァ"
+it reads T!B84242, whose result is unknown here (it depends on the order of "①" and "1", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="①"="1"
+it reads T!B84254, whose result is unknown here (it depends on the order of "㎏" and "kg", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="㎏"="kg"
+it reads T!B84266, whose result is unknown here (it depends on the order of "…" and "...", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="…"="..."
+it reads T!B84278, whose result is unknown here (it depends on the order of "¼" and "1/4", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="¼"="1/4"
+it reads T!B84290, whose result is unknown here (it depends on the order of "¼" and "2", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="¼"<"2"
+it reads T!B84302, whose result is unknown here (it depends on the order of "ﬃ" and "ffi", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="ﬃ"="ffi"
+it reads T!B84326, whose result is unknown here (it depends on the order of "ǆ" and "dž", which Excel on Windows and on the Mac sort differently); Excel computes it on open	="ǆ"="dž"
+it reads T!B84794, whose result is unknown here (ARRAYTOTEXT is not supported by the sheets calculator); Excel computes it on open	=PIVOTBY(S!A2:A13,S!B2:B13,S!G2:G13,ARRAYTOTEXT)
+it reads T!B85574, whose result is unknown here (a filter of GROUPBY or PIVOTBY with a blank in it is not supported); Excel computes it on open	=PIVOTBY(S!A2:A13,S!B2:B13,S!D2:D13,SUM,,,,,,S!C2:C13)
+it reads T!B87074, whose result is unknown here (its format "0.0k" holds k, not a format code of English (US) Excel: a code of another language's Excel); Excel computes it on open	=TEXT(2.5,"0.0k")
+it reads T!B87086, whose result is unknown here (its format "0.0z" holds z, not a format code of English (US) Excel: a code of another language's Excel); Excel computes it on open	=TEXT(2.5,"0.0z")
+it reads T!B87098, whose result is unknown here (its format "0.0t" holds t, not a format code of English (US) Excel: a code of another language's Excel); Excel computes it on open	=TEXT(2.5,"0.0t")
+it reads T!B87146, whose result is unknown here (it reads "12.50" as a number or date, which depends on Excel's language setting); Excel computes it on open	=TEXT("12.50","@")
+it reads T!B87386, whose result is unknown here (it reads "1 1/2" as a number or date, which depends on Excel's language setting); Excel computes it on open	=NUMBERVALUE("1 1/2",".",",")
+it reads T!B87398, whose result is unknown here (it reads "11/2" as a number or date, which depends on Excel's language setting); Excel computes it on open	=NUMBERVALUE("11/2",".",",")
+it reads T!B87446, whose result is unknown here (it reads "Jan 5" as a number or date, which depends on Excel's language setting); Excel computes it on open	=NUMBERVALUE("Jan 5",".",",")
+it reads T!B87530, whose result is unknown here (it reads "25/12/2024" as a number or date, which depends on Excel's language setting); Excel computes it on open	=NETWORKDAYS("2024-12-01","2024-12-31","25/12/2024")
+it reads T!B97766, whose result is unknown here (whether + gives a lookup one value or an array of one is not known); Excel computes it on open	=MATCH(3,FILTER(D!A1:A3,D!A1:A3=3)+0,0)
+it reads T!B97790, whose result is unknown here (whether ABS gives a lookup one value or an array of one is not known); Excel computes it on open	=MATCH(3,ABS(FILTER(D!A1:A3,D!A1:A3=3)),0)
+it reads T!B97802, whose result is unknown here (whether IF gives a lookup one value or an array of one is not known); Excel computes it on open	=MATCH(3,IF({TRUE},3),0)
+it reads T!B97814, whose result is unknown here (whether * gives a lookup one value or an array of one is not known); Excel computes it on open	=MATCH(1,{1}*1,0)
+it reads T!B97826, whose result is unknown here (whether ABS gives a lookup one value or an array of one is not known); Excel computes it on open	=MATCH(1,ABS({1}),0)
+it reads T!B97850, whose result is unknown here (whether IF gives a lookup one value or an array of one is not known); Excel computes it on open	=MATCH(1,IF({1},1),0)
+it reads T!B97922, whose result is unknown here (whether LET gives a lookup one value or an array of one is not known); Excel computes it on open	=MATCH(1,LET(x,1,x),0)
+it reads T!B98078, whose result is unknown here (OFFSET with several offsets at once gives several references, which the sheets calculator follows in SUMIF, SUBTOTAL and the like alone); Excel computes it on open	=SUMPRODUCT(OFFSET(D!A1,{0;1;2},0))
+it reads T!B99770, whose result is unknown here (OFFSET with several offsets at once gives several references, which the sheets calculator follows in SUMIF, SUBTOTAL and the like alone); Excel computes it on open	=SUMPRODUCT(OFFSET(D!A1,N(IF(1,{0;1;2})),0))
 it reads several sheets at once, which the sheets calculator cannot; Excel computes it on open	=LAMBDA(x,SUM(x:D!A8))(D!A3)
 it reads several sheets at once, which the sheets calculator cannot; Excel computes it on open	=SUM(D!A1:A3:D!A5)

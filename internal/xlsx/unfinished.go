@@ -1060,9 +1060,11 @@ func (f *finisher) rules(b *addedBlock) {
 		word string
 		on   func(line, p int) bool
 		cond bool
-		bad  bool // Excel cannot load it, and sheets saves no more of it
+		bad  bool   // Excel cannot load it, and sheets saves no more of it
+		says string // what it says of each cell, "" where that hangs on where it stands
 	}
 	var rs []rule
+	twins := map[string][]grid.Range{} // a rule parted in two (tables_rules.go) still goes on
 	for _, fe := range f.fs {
 		if fe.Kind != FeatureCond && fe.Kind != FeatureValidation || !strings.EqualFold(fe.Sheet, b.sheet) || strings.Contains(fe.Rule, "MOD(ROW()") {
 			continue
@@ -1073,6 +1075,10 @@ func (f *finisher) rules(b *addedBlock) {
 			row, col := b.cell(line, p)
 			return slices.ContainsFunc(areas, func(r grid.Range) bool { return r.Contains(row, col) })
 		}}
+		if len(areas) > 0 && formula.HasRefs(fe.Rule) {
+			r.says = fe.Kind + "|" + fe.Type + "|" + formula.AsFrom(fe.Rule, areas[0].R1, areas[0].C1)
+			twins[r.says] = append(twins[r.says], areas...)
+		}
 		switch {
 		case r.cond && fe.Type == "dataBar":
 			r.word = "data bars"
@@ -1092,6 +1098,9 @@ func (f *finisher) rules(b *addedBlock) {
 		return slices.ContainsFunc(rs, func(r rule) bool { return !r.cond && r.on(b.from, p) })
 	}
 	ends := func(r rule, p int) bool { // on the line before, and not on this one
+		if row, col := b.cell(b.from, p); slices.ContainsFunc(twins[r.says], func(a grid.Range) bool { return a.Contains(row, col) }) {
+			return false
+		}
 		return r.on(b.from-1, p) && !r.on(b.from, p) && (r.cond || !checked(p))
 	}
 	var says []string

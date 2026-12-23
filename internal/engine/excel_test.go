@@ -54,6 +54,19 @@ func (b *excelBook) Extent(sheet string) (int, int, bool) {
 	return n, 2, ok
 }
 
+func (b *excelBook) Start(sheet string) (int, int) {
+	rows, cols, _ := b.Extent(sheet)
+	row, col := rows, cols
+	for r := 1; r <= rows; r++ {
+		for c := 1; c <= cols; c++ {
+			if v, text := b.Cell(sheet, r, c); v.Kind != Empty || text != "" {
+				row, col = min(row, r), min(col, c)
+			}
+		}
+	}
+	return row, col
+}
+
 func (b *excelBook) Name(name, _ string) (string, bool) {
 	for _, d := range append([]*excel.Data{b.data}, b.data.More...) {
 		for _, n := range d.Names {

@@ -50,26 +50,23 @@ stderr 'give Sales in place of'
 cmp a.xlsx start.xlsx
 
 # A rule over the table and what stands beside it, which reads cells by their
-# address: refused, with what helps.
+# address: it parts, as in Excel, and each cell keeps what it says. The new
+# row has it too, so nothing is left to finish.
 stdin notes.tsv
 exec sheets write s.xlsx D!A1
 exec sheets cond s.xlsx 'D!A2:E50' '=$B2>2' fill=lightyellow
-stdin two.tsv
-! exec sheets write s.xlsx D --append
-stderr 'takes off every conditional format there\).*\(sheets cond ''D!A2:E50'' --clear\)$'
-exec sheets cond s.xlsx 'D!A2:E50' --clear
-exec sheets cond s.xlsx 'D!A2:B50' '=$B2>2' fill=lightyellow
-exec sheets cond s.xlsx 'D!D2:E50' '=$B2>2' fill=lightyellow
 exec sheets validate s.xlsx 'D!A2:E50' formula '=$B2>0'
-stdin two.tsv
-! exec sheets write s.xlsx D --append
-stderr '\(sheets validate ''D!A2:E50'' --clear\)$'
-exec sheets validate s.xlsx 'D!A2:E50' --clear
 stdin two.tsv
 exec sheets write s.xlsx D --append
 stdout 'to D!A5:B5'
+! stdout 'to finish'
 exec sheets read s.xlsx D!A5:E6
 stdout 'source ledger'
+exec sheets cond s.xlsx D --list
+stdout 'A5:B51.*\$B5>2'
+stdout 'C5:E50.*\$B6>2'
+exec sheets validate s.xlsx D --list
+stdout 'C5:E50.*\$B6>0'
 
 # Rows deleted from a table with nothing beside it, and with only a rule, a
 # name or a look beside it.

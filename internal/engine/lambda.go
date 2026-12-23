@@ -295,39 +295,11 @@ func (e *Engine) beyond(sheet string, row, col int) bool {
 	if !ok || row > rows || col > cols {
 		return ok
 	}
-	first, ok := e.starts[sheet]
-	if !ok {
-		blank := func(r, c int) bool {
-			v, text := e.book.Cell(sheet, r, c)
-			return v.Kind == Empty && text == "" && e.formulaIn(sheet, r, c) == ""
-		}
-		first = [2]int{1, 1}
-		for ; first[0] < rows; first[0]++ {
-			if c := 1; until(&c, cols, func() bool { return !blank(first[0], c) }) {
-				break
-			}
-		}
-		for ; first[1] < cols; first[1]++ {
-			if r := first[0]; until(&r, rows, func() bool { return !blank(r, first[1]) }) {
-				break
-			}
-		}
-		if e.starts == nil {
-			e.starts = map[string][2]int{}
-		}
-		e.starts[sheet] = first
+	first := [2]int{1, 1}
+	if b, ok := e.book.(StartBook); ok {
+		first[0], first[1] = b.Start(sheet)
 	}
 	return row < first[0] || col < first[1]
-}
-
-// until counts i up to last, and tells whether it stopped where done said so.
-func until(i *int, last int, done func() bool) bool {
-	for ; *i <= last; *i++ {
-		if done() {
-			return true
-		}
-	}
-	return false
 }
 
 // callable evaluates the function given to MAP and its like, to be called with
