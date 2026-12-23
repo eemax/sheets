@@ -1509,6 +1509,7 @@ func (e *Editor) MoveRange(from string, src grid.Range, to string, at grid.Range
 		}
 	}
 	putName := keepNames(e.f)
+	var lost []excelize.DefinedName // names of cells that were pasted over
 	for _, n := range e.f.GetDefinedName() {
 		if strings.HasPrefix(n.Name, "_xlnm.") || strings.HasPrefix(n.Name, recordPrefix) {
 			continue
@@ -1520,8 +1521,20 @@ func (e *Editor) MoveRange(from string, src grid.Range, to string, at grid.Range
 		if err := e.f.DeleteDefinedName(&excelize.DefinedName{Name: n.Name, Scope: n.Scope}); err != nil {
 			return res, err
 		}
+		if strings.Count(ref, "#REF!") > strings.Count(n.RefersTo, "#REF!") {
+			lost = append(lost, n)
+		}
 		n.RefersTo = ref
 		if err := putName(&n); err != nil {
+			return res, err
+		}
+	}
+	for _, n := range lost { // the formulas that read them do not say so themselves
+		sheet := n.Scope
+		if strings.EqualFold(sheet, "Workbook") {
+			sheet = ""
+		}
+		if _, err := e.recomputeUsers(e.namesList(), n.Name, sheet); err != nil {
 			return res, err
 		}
 	}
