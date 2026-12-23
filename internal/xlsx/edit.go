@@ -212,7 +212,7 @@ func (e *Editor) openExcelize(data []byte) (*excelize.File, error) {
 		return nil, err
 	}
 	e.patches.conds, e.parts = held, parts
-	return excelize.OpenReader(bytes.NewReader(stripped))
+	return OpenExcelize(stripped)
 }
 
 // mergedAt finds the merged cells a cell lies hidden in: inside, not their

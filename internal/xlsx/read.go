@@ -62,7 +62,7 @@ func readLaid(data []byte) (wb *grid.Workbook, laid func() map[string]*layout, e
 		wb, err := st.Cells()
 		return wb, st.layouts, err
 	}
-	if len(data) < cache.MinSize || cache.Disabled() {
+	if len(data) < cache.MinSize || cache.Disabled() || inMemory() {
 		wb, lays, _, err := parse(data)
 		return wb, func() map[string]*layout { return lays }, err
 	}

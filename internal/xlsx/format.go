@@ -92,7 +92,7 @@ func Check(path string, opts FormatOptions) (bool, *FormatResult, error) {
 	if err != nil {
 		return false, nil, err
 	}
-	base, err := excelize.OpenReader(bytes.NewReader(data))
+	base, err := OpenExcelize(data)
 	if err != nil {
 		return false, nil, fmt.Errorf("%s: %w", path, err)
 	}
@@ -191,7 +191,7 @@ func formatBytes(data []byte, opts FormatOptions) (*formatter, *FormatResult, er
 	if err != nil {
 		return nil, nil, err
 	}
-	f, err := excelize.OpenReader(bytes.NewReader(data))
+	f, err := OpenExcelize(data)
 	if err != nil {
 		return nil, nil, err
 	}

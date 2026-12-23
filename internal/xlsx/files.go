@@ -1,11 +1,14 @@
 package xlsx
 
 import (
+	"bytes"
 	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"sync"
+
+	"github.com/xuri/excelize/v2"
 )
 
 // A Batch holds one workbook in memory in place of the file on disk: the
@@ -151,6 +154,38 @@ func anyHeld() bool {
 	batchMu.Lock()
 	defer batchMu.Unlock()
 	return len(batches) > 0
+}
+
+// inMemory tells whether a program holds a workbook in memory: nothing of it may be
+// written down then, not even for a moment, though it is not said whose data is
+// being read.
+func inMemory() bool {
+	batchMu.Lock()
+	defer batchMu.Unlock()
+	for _, b := range batches {
+		if b.held {
+			return true
+		}
+	}
+	return false
+}
+
+// OpenExcelize opens a workbook with excelize, which unpacks a large sheet into a
+// temporary file: not where a program holds workbooks in memory.
+func OpenExcelize(data []byte) (*excelize.File, error) {
+	if inMemory() {
+		return excelize.OpenReader(bytes.NewReader(data), excelize.Options{UnzipXMLSizeLimit: excelize.UnzipSizeLimit})
+	}
+	return excelize.OpenReader(bytes.NewReader(data))
+}
+
+// newExcelize is an empty workbook to stream rows into: a long sheet goes by way of a
+// temporary file, but where that cannot be made, as in a folder there is not.
+func newExcelize() *excelize.File {
+	if inMemory() {
+		return excelize.NewFile(excelize.Options{TmpDir: "/held-in-memory/nowhere"})
+	}
+	return excelize.NewFile()
 }
 
 // HeldState is the workbook a running batch holds for path; ok is false when

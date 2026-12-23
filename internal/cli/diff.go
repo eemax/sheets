@@ -48,7 +48,7 @@ with --ext-diff). Set it up once in a repository:
   sheets diff book.xlsx
   sheets diff before.xlsx after.xlsx`,
 		Args: func(cmd *cobra.Command, args []string) error {
-			if _, ok := gitDiffArgs(args); ok {
+			if _, ok := gitDiffArgs(args); ok && !a.held { // whose files are on the disk
 				return nil
 			}
 			return cobra.RangeArgs(1, 2)(cmd, args)
@@ -68,6 +68,9 @@ with --ext-diff). Set it up once in a repository:
 			var oldWB, newWB *grid.Workbook
 			res := diffResult{}
 			var head string
+			if a.held && len(args) == 1 { // the undo history is on the disk
+				return fmt.Errorf("no recorded changes to %s; give two files to compare", args[0])
+			}
 			if len(args) == 1 && os.Getenv("GIT_DIFF_PATH_TOTAL") != "" {
 				// git gives an unmerged path alone.
 				a.printf("* Unmerged path %s\n", args[0])

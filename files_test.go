@@ -53,7 +53,9 @@ func TestFiles(t *testing.T) {
 		{"script", "rows.csv"},
 		{"diff", "other.xlsx"},
 		{"check", "--against", "other.xlsx"},
-		{"undo"}, {"skill", "--install"},
+		{"undo"}, {"skill", "--install"}, {"diff"},
+		{"diff", "other.xlsx", ".", ".", "other.xlsx", ".", "."},
+		{"diff", "other.xlsx", ".", ".", "other.xlsx", ".", ".", "other.xlsx", "x"},
 	} {
 		if c, err := w.Run(Cmd(words...)); err == nil {
 			t.Errorf("%q: not refused; it says %s", words, c.Said[0].Text)

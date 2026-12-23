@@ -4,7 +4,6 @@
 package render
 
 import (
-	"bytes"
 	"fmt"
 	"image/color"
 	"math"
@@ -96,7 +95,7 @@ func load(path string, opts Options) (*sheet, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
-	f, err := excelize.OpenReader(bytes.NewReader(data))
+	f, err := xlsx.OpenExcelize(data)
 	if err != nil {
 		return nil, err
 	}

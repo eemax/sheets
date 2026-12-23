@@ -31,7 +31,7 @@ func WriteFile(path string, data []byte) error { return writeAtomic(path, data) 
 // formats; no formulas, styles or anything else) as an xlsx package. It
 // streams the rows, so large tables convert quickly.
 func FromWorkbook(wb *grid.Workbook) ([]byte, error) {
-	f := excelize.NewFile()
+	f := newExcelize()
 	defer f.Close()
 	if len(wb.Sheets) == 0 {
 		return nil, fmt.Errorf("the workbook has no sheets")
