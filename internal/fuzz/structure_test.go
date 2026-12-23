@@ -375,7 +375,7 @@ func TestStructureEdits(t *testing.T) {
 }
 
 // TestInherited: what a cell typed below a plain range takes, as measured in
-// desktop Excel (docs/roadmap.md, WP-19).
+// desktop Excel (docs/excel-findings.md, "Typed below a plain range").
 func TestInherited(t *testing.T) {
 	thin := [4]string{"thin", "thin", "thin", "thin"}
 	a := look{num: "0.000", fill: "E2EFDA", border: thin}

@@ -435,7 +435,7 @@ func (l *looks) set(rc *reach, k string, r, c int, v input.Value) {
 }
 
 // inherited is the look a cell typed below others takes from them, a formula
-// or a value (measured in desktop Excel, docs/roadmap.md, WP-19): the number
+// or a value (measured in desktop Excel, docs/excel-findings.md): the number
 // format, font and fill that the last three rows share, or four of the last
 // five with the one right above, and the left and right borders five share; the number format alone when
 // only that is shared so, or for a formula below a cell that holds none.

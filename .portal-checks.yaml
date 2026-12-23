@@ -8,7 +8,7 @@
 # TestEngineCorpus (SHEETS_CALC_CORPUS, Excel's results over ~/sheets-evals), the check corpus
 # (SHEETS_CHECK_CORPUS, LibreOffice), the probe (SHEETS_PROBE_FILE), STREAM_ROUNDS' longer
 # random comparison, the fuzzer's long mode (SHEETS_FUZZ=long, a timed run over fresh pools),
-# scripts/fuzz-mutants.sh (the fuzzer against wave 1's bugs put back), and
+# scripts/fuzz-mutants.sh (the fuzzer against old bugs put back), and
 # scripts/excel-check.sh and scripts/oracle.sh (real Excel; its recorded answers are tested).
 # No per-area check: the whole plain suite runs in ~71 s with the fuzzer (MacBook M4, 2026-11-20;
 # the fuzzer's package is the longest), so narrowing paths buys little. check full: 117 to 132 s

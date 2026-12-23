@@ -1,5 +1,5 @@
 # Typed below a plain range, as a person types in desktop Excel (measured,
-# docs/roadmap.md, WP-19): three rows alike right above, or four of the last
+# docs/excel-findings.md): three rows alike right above, or four of the last
 # five, give their number format, font and fill, without borders.
 stdin three.tsv
 exec sheets write t.xlsx Three
