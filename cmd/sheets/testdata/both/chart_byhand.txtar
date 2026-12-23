@@ -1,0 +1,58 @@
+# Charts sheets drew, edited by hand in desktop Excel (16.118) and saved
+# there. Excel is no part of these edits' promises: what it does to a chart is
+# measured here, and the next edit made with sheets puts the chart right.
+fixture chart_hand_sorted.xlsx chart_hand_renamed.xlsx chart_hand_copied.xlsx chart_hand_inserted.xlsx chart_hand_deleted.xlsx chart_hand_pie.xlsx
+
+# Rows sorted: Excel leaves the colour at its place, under the cover the hidden
+# name draws there. The colour goes to its bar again.
+part chart_hand_sorted.xlsx xl/charts/chart1.xml
+stdout '<c:dPt><c:idx val="0"/>'
+exec sheets set chart_hand_sorted.xlsx ranking!K40 1
+! stdout 'to check'
+part chart_hand_sorted.xlsx xl/workbook.xml
+stdout 'INDEX\(ranking!\$A\$2:\$A\$11,10\)=(&#34;|&quot;|")Tyskland'
+part chart_hand_sorted.xlsx xl/charts/chart1.xml
+stdout '<c:dPt><c:idx val="9"/>'
+
+# Its name typed over: in Excel nothing stands out, and here nothing is put
+# in its place. It is said, once.
+exec sheets set chart_hand_renamed.xlsx ranking!K40 1
+stdout '^to check: Tyskland, which stood out in the chart at ranking!D1, was not in it any more when it was opened: nothing does now; '
+part chart_hand_renamed.xlsx xl/workbook.xml
+! stdout '_sheets.chart'
+exec sheets set chart_hand_renamed.xlsx ranking!K41 1
+! stdout 'to check'
+
+# The sheet copied: Excel gives the copy the same number and a name of its
+# own, for its cells.
+exec sheets sort chart_hand_copied.xlsx 'ranking (2)' Land
+part chart_hand_copied.xlsx xl/charts/chart2.xml
+stdout '(&#39;|'')ranking \(2\)(&#39;|'')!_sheets.chart2.focus'
+part chart_hand_copied.xlsx xl/workbook.xml
+stdout 'name="_sheets.chart1.focus" localSheetId="0" hidden="1">IF\(INDEX\(ranking!'
+stdout 'name="_sheets.chart2.focus" localSheetId="1" hidden="1">IF\(INDEX\((&#39;|'')ranking \(2\)'
+
+# A row put in, without a date, and two lines brought together: Excel leaves
+# their names one on the other. Apart again, and by date, at point 11 of 0 to
+# 12: the row without a date is the last.
+part chart_hand_inserted.xlsx xl/charts/chart1.xml
+! stdout '<c:layout><c:manualLayout><c:x val="[^"]*"/><c:y val="[^"]*"/></c:manualLayout></c:layout><c:numFmt'
+exec sheets set chart_hand_inserted.xlsx trend!K40 1
+part chart_hand_inserted.xlsx xl/charts/chart1.xml
+stdout -count=4 '<c:dLbl><c:idx val="11"/>'
+stdout -count=2 '<c:dLbl><c:idx val="11"/><c:layout>'
+
+# The last row deleted: Excel loses every name at a line's end.
+part chart_hand_deleted.xlsx xl/charts/chart1.xml
+stdout '<c:idx val="11"/>'
+exec sheets set chart_hand_deleted.xlsx trend!K40 1
+part chart_hand_deleted.xlsx xl/charts/chart1.xml
+stdout -count=4 '<c:dLbl><c:idx val="10"/>'
+
+# A pie's rows sorted.
+exec sheets chart list chart_hand_pie.xlsx
+stdout '^whole!D1  pie "Materialet är nästan halva priset" · 1 series: '
+exec sheets rows delete chart_hand_pie.xlsx whole!2
+! stdout 'to check'
+part chart_hand_pie.xlsx xl/workbook.xml
+stdout '=(&#34;|&quot;|")Material'

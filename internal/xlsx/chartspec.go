@@ -1,6 +1,7 @@
 package xlsx
 
 import (
+	"cmp"
 	"fmt"
 	"math"
 	"slices"
@@ -47,6 +48,8 @@ type ChartSpec struct {
 	CategoryFormat string    // number format of the category axis (dates, scatter x)
 	TimeUnit       string    // days, months or years: the categories are dates, that far apart
 	FocusAt        int       // the category's place, now
+	lost           string    // what stood out, where the cells have it no more
+	byDate         bool      // the axis is one of dates (see inOrder)
 	FocusValue     string    // the category, as a formula has it
 	head, sub      string    // the title and the line under it
 	symbol         string    // the values' unit, as their cells write it
@@ -171,7 +174,7 @@ func (s *ChartSpec) fill(wb *grid.Workbook) error {
 	if s.Focus == FocusCategory {
 		s.FocusAt = slices.IndexFunc(s.CategoryText, func(t string) bool { return strings.EqualFold(t, s.FocusText) })
 		if s.FocusAt < 0 {
-			s.Focus, s.FocusText = FocusNone, ""
+			s.Focus, s.FocusText, s.lost = FocusNone, "", s.FocusText
 		} else if c := cats[s.FocusAt]; c.Kind == grid.Number {
 			s.FocusValue = strconv.FormatFloat(c.Num, 'g', -1, 64)
 		} else {
@@ -374,4 +377,57 @@ func (s *ChartSpec) Filled(wb *grid.Workbook) error {
 		return err
 	}
 	return s.refused()
+}
+
+// inOrder is a filled spec with its points as Excel counts them where the
+// axis is one of dates: by date, whichever order the rows are in, and those
+// without a date last, where no line reaches them. The label of point 11 is
+// the twelfth by date. Lines and areas have such an axis, and columns where
+// the rows are not in order (the newest first): time runs to the right.
+func (s ChartSpec) inOrder() ChartSpec {
+	line := s.Type == "line" || s.Type == "area"
+	if s.byDate = s.TimeUnit != "" && line; !s.byDate && (s.Type != "column" || s.TimeUnit != "months" && s.TimeUnit != "years") {
+		return s
+	}
+	date := func(i int) float64 {
+		if i < len(s.CategoryData) && isNum(s.CategoryData[i]) {
+			return s.CategoryData[i]
+		}
+		return math.Inf(1)
+	}
+	order := make([]int, s.Points)
+	for i := range order {
+		order[i] = i
+	}
+	slices.SortStableFunc(order, func(a, b int) int { return cmp.Compare(date(a), date(b)) })
+	if slices.IsSorted(order) && (s.Points == 0 || !math.IsInf(date(s.Points-1), 1)) {
+		return s
+	}
+	s.byDate = true
+	series := slices.Clone(s.Series)
+	for k := range series {
+		data := make([]float64, len(order))
+		for to, from := range order {
+			data[to] = math.NaN()
+			if from < len(series[k].Data) && !math.IsInf(date(from), 1) {
+				data[to] = series[k].Data[from]
+			}
+		}
+		series[k].Data = data
+	}
+	text, days := make([]string, len(order)), make([]float64, len(order))
+	for to, from := range order {
+		days[to] = math.NaN()
+		if from < len(s.CategoryText) {
+			text[to] = s.CategoryText[from]
+		}
+		if from < len(s.CategoryData) {
+			days[to] = s.CategoryData[from]
+		}
+	}
+	if s.Focus == FocusCategory {
+		s.FocusAt = max(slices.Index(order, s.FocusAt), 0)
+	}
+	s.Series, s.CategoryText, s.CategoryData = series, text, days
+	return s
 }

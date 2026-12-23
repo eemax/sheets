@@ -147,7 +147,14 @@ func pairDrawn(before, after []xlsx.Feature, kept, used []bool, nowOf func(xlsx.
 		}
 	}
 	// A chart of several kinds (columns and a line) that lost all series of
-	// one, or gained another, is the one that was, at its place.
+	// one, or gained another, is the one that was, at its place; so is one of
+	// another kind that draws some of the same cells (chart set --type).
+	sameCells := func(f, g xlsx.Feature, home string) bool {
+		return slices.ContainsFunc(f.Series, func(s string) bool {
+			at := refKey(shift(home, s))
+			return slices.ContainsFunc(g.Series, func(o string) bool { return refKey(o) == at })
+		})
+	}
 	for i, f := range before {
 		home, ok := nowOf(f)
 		if kept[i] || !ok || !drawn(f) || f.Kind != xlsx.FeatureChart {
@@ -155,7 +162,7 @@ func pairDrawn(before, after []xlsx.Feature, kept, used []bool, nowOf func(xlsx.
 		}
 		at := placeKey(shift(home, f.Where))
 		for j, g := range after {
-			if !used[j] && drawn(g) && g.Kind == f.Kind && strings.EqualFold(g.Sheet, home) && placeKey(g.Where) == at && partOf(f.Type, g.Type) {
+			if !used[j] && drawn(g) && g.Kind == f.Kind && strings.EqualFold(g.Sheet, home) && placeKey(g.Where) == at && (partOf(f.Type, g.Type) || sameCells(f, g, home)) {
 				used[j], kept[i] = true, true
 				pair(i, j)
 				break

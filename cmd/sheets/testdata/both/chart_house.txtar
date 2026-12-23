@@ -1,0 +1,50 @@
+# A chart that is there already, brought into the house style when asked, and
+# only then; and one in the style told to be about something else.
+fixture harbour.xlsx choir.xlsx orchard.xlsx ferry.xlsx
+
+! exec sheets chart set harbour.xlsx Berths!G3 --focus Paid
+stderr 'are for charts in the house style, which this one is not: add --house to draw it anew in it \(its own look goes\)'
+exec sheets chart set harbour.xlsx Berths!G3 --title 'Fees at the pier'
+part harbour.xlsx xl/charts/chart1.xml
+stdout '264653'
+exec sheets chart set harbour.xlsx Berths!G3 --house --focus Paid --title 'Most of the fees are paid'
+stdout '^Berths!G3: column "Most of the fees are paid" · 2 series'
+part harbour.xlsx xl/charts/chart1.xml
+! stdout '264653'
+stdout '1F5FA8'
+part harbour.xlsx xl/drawings/drawing1.xml
+stdout 'name="sheets chart 1"'
+exec sheets chart set choir.xlsx Attendance!B11 --house
+exec sheets chart set orchard.xlsx Picture!B2 --house --title 'Gala gives the most'
+exec sheets chart set ferry.xlsx Board!F2 --house --drop Trips --against Target --type column
+stdout '2 series'
+stdout ' 0 features lost'
+
+# Another type, another focus: the same chart, not one lost.
+stdin quarters
+exec sheets write book.xlsx Q
+exec sheets chart add book.xlsx Q --type column --title 'Webben växer'
+stdout 'Webb stands out, as the title names it'
+exec sheets chart set book.xlsx Q!F1 --type line
+stdout ' 0 features lost'
+exec sheets chart set book.xlsx Q!F1 --focus Butik
+stdout '^note: the title speaks of Webb, and Butik stands out: give it another --title, or --focus Webb$'
+! stdout 'to check'
+exec sheets chart set book.xlsx Q!F1 --focus none
+! stdout 'to check'
+# A series by its header or its letter.
+exec sheets chart set book.xlsx Q!F1 --drop Partner
+exec sheets chart set book.xlsx Q!F1 --add D
+stdout '3 series: Q!\$B\$2:\$B\$5, Q!\$C\$2:\$C\$5, Q!\$D\$2:\$D\$5'
+exec sheets chart set book.xlsx Q!F1 --drop D
+exec sheets chart set book.xlsx Q!F1 --add partner
+stdout '3 series'
+! exec sheets chart set book.xlsx Q!F1 --type pie
+stderr 'a pie shows one series'
+
+-- quarters --
+Kvartal	Butik	Webb	Partner
+Q1	4.1	2.2	1.1
+Q2	4.6	2.9	1.0
+Q3	4.3	3.8	1.3
+Q4	5.2	5.6	1.2

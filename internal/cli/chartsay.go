@@ -1,13 +1,13 @@
 package cli
 
 import (
+	"fmt"
 	"regexp"
-	"slices"
 	"strings"
-	"unicode"
 
 	"github.com/eemax/sheets/internal/book"
 	"github.com/eemax/sheets/internal/query"
+	"github.com/eemax/sheets/internal/xlsx"
 )
 
 // What a chart is about, and what is worth saying of it.
@@ -65,32 +65,25 @@ func inTime(cats []string) bool {
 	return len(cats) > 0
 }
 
-// namedIn finds the one of names a title speaks of: "E-handeln gick om
-// butikerna" is about E-handel. Where it names several, or none, "".
-func namedIn(title string, names []string) string {
-	words := strings.FieldsFunc(strings.ToLower(title), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '-' })
-	found := ""
-	for _, n := range names {
-		want := strings.FieldsFunc(strings.ToLower(n), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '-' })
-		if len([]rune(n)) < 3 || len(want) == 0 {
-			continue
-		}
-		for i := 0; i+len(want) <= len(words); i++ {
-			if !slices.Equal(words[i:i+len(want)-1], want[:len(want)-1]) {
-				continue
-			}
-			// The last may have an ending: Sverige, Sveriges; butik, butiken.
-			w, last := words[i+len(want)-1], want[len(want)-1]
-			if rest, ok := strings.CutPrefix(w, last); ok && len([]rune(rest)) <= 3 && (rest == "" || len([]rune(last)) >= 4) {
-				if found != "" && found != n {
-					return ""
-				}
-				found = n
-				break
-			}
-		}
+// atOdds says where a title is about one thing and another stands out.
+func atOdds(s book.ChartSpec) string {
+	var names []string
+	for _, sr := range s.Series {
+		names = append(names, sr.Text)
 	}
-	return found
+	loud := ""
+	switch s.Focus {
+	case xlsx.FocusSeries:
+		loud = names[s.FocusSeries]
+	case xlsx.FocusCategory:
+		names, loud = s.CategoryText, s.FocusText
+	default:
+		return ""
+	}
+	if n := xlsx.TitleNames(s.Title, names); n != "" && !strings.EqualFold(n, loud) {
+		return fmt.Sprintf("the title speaks of %s, and %s stands out: give it another --title, or --focus %s", n, loud, shellQuote(n))
+	}
+	return ""
 }
 
 // reconsider says what would make a chart read better, and what it could not
@@ -98,6 +91,9 @@ func namedIn(title string, names []string) string {
 func reconsider(s book.ChartSpec) []string {
 	var out []string
 	name := s.Series[0].Text
+	if n := atOdds(s); n != "" {
+		out = append(out, n)
+	}
 	if s.Unitless() {
 		out = append(out, "nothing says what "+name+" is counted in (kr, €, pieces): say it with --subtitle, or give the cells a format")
 	}
@@ -111,7 +107,7 @@ func reconsider(s book.ChartSpec) []string {
 			out = append(out, "the bars stand in the sheet's order; a ranking reads at once when the rows are sorted by "+name+", largest first (sheets sort)")
 		}
 	}
-	if regexp.MustCompile(`\d`).MatchString(s.Title) && !inTime(strings.Fields(regexp.MustCompile(`[^\d ]`).ReplaceAllString(s.Title, ""))) {
+	if xlsx.TitleNumber(s.Title) {
 		out = append(out, "the title states a number, which stays as written when the data changes")
 	}
 	return out

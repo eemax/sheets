@@ -167,6 +167,12 @@ type Chart struct {
 	ValueFormat string `json:"-"` // number format of the value axis
 	Reversed    bool   `json:"-"` // categories run from the far end (maxMin)
 	CrossesMax  bool   `json:"-"` // the value axis crosses at the last category
+	// Part is the chart's part in the file, which holds the rest of its look.
+	Part string `json:"-"`
+	// InAnchor and InTo are how far into its anchor cells the chart starts
+	// and ends, in pixels.
+	InAnchor [2]int `json:"-"`
+	InTo     [2]int `json:"-"`
 }
 
 // ChartSeries is the data of one series, as references (Sheet!$B$2:$B$9).

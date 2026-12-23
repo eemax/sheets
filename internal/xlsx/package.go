@@ -28,6 +28,9 @@ type patches struct {
 	// rangeRewrites update chart and table ranges for moved rows and
 	// columns, renamed sheets, and rows appended to a table, in order.
 	rangeRewrites []func(string) string
+	// chartFrom is where they begin for a chart part put in since the file
+	// was opened: what it reads was up to date with those before.
+	chartFrom map[string]int
 	// tables are the Excel tables of the file as opened; tableXML their
 	// parts as saved, by lower-cased part name (see fixTables).
 	tables   []tableSource
@@ -122,7 +125,7 @@ func (s sheetEdit) in(f string) string {
 }
 
 func newPatches() *patches {
-	return &patches{plainCols: map[string]bool{}, noFilter: map[string]bool{}, advanced: map[string]bool{}, dynamic: map[string]map[string]bool{}, plain: map[string]map[string]bool{}, noTabColor: map[string]bool{}, errorCells: map[string]map[string]bool{}, notesChanged: map[string]bool{}, conds: map[string]*condSection{}, x14Rules: map[string][]func([]byte) []byte{}, dvOrder: map[string]map[string]string{}}
+	return &patches{chartFrom: map[string]int{}, plainCols: map[string]bool{}, noFilter: map[string]bool{}, advanced: map[string]bool{}, dynamic: map[string]map[string]bool{}, plain: map[string]map[string]bool{}, noTabColor: map[string]bool{}, errorCells: map[string]map[string]bool{}, notesChanged: map[string]bool{}, conds: map[string]*condSection{}, x14Rules: map[string][]func([]byte) []byte{}, dvOrder: map[string]map[string]string{}}
 }
 
 // markCell records whether a cell holds a dynamic array formula.
@@ -359,7 +362,7 @@ func serialize(f *excelize.File, pt *patches) ([]byte, error) {
 		if !strings.HasPrefix(zp.name, "xl/charts/chart") || !strings.HasSuffix(zp.name, ".xml") {
 			continue
 		}
-		list[i].data = freshCaches(list[i].data, pt.rangeRewrites, pt.touched)
+		list[i].data = freshCaches(list[i].data, pt.rangeRewrites[pt.chartFrom[zp.name]:], pt.touched)
 	}
 
 	for name, part := range sheets {

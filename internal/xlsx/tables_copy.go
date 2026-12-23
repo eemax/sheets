@@ -128,7 +128,9 @@ func (e *Editor) copySheetTables(from, to string) (notes []string, rewrite func(
 // workbook that read the original, themselves or through another name. They
 // read the copy. The names copied are returned, but for those of printing.
 func (e *Editor) copyNames(from, to string, rewrite func(string) string) []string {
-	list := e.namesList()
+	list := slices.DeleteFunc(slices.Clone(e.namesList()), func(n nameNow) bool {
+		return chartNameID.MatchString(n.name) // made for the copied chart as it is saved (settleCharts)
+	})
 	texts := map[int]string{} // by place in the list
 	own := map[string]bool{}
 	for i, n := range list {

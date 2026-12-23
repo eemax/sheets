@@ -103,9 +103,12 @@ cells and in the same place: the look it had goes. --focus none and
 				}
 			}
 			ref := func(flag, v string) (string, error) {
+				if r := chartColumn(wb, sheet, cell, v); r != "" {
+					return r, nil
+				}
 				r, err := grid.ParseRef(v, func(n string) bool { return wb.Sheet(n) != nil })
 				if err != nil || r.Range == nil || r.Range.R2 == grid.MaxRows || r.Range.C2 == grid.MaxCols {
-					return "", fmt.Errorf("--%s %s: give its cells, like B4:B14 or Sales!B4:B14", flag, v)
+					return "", fmt.Errorf("--%s %s: give a column of the chart's table by its header or letter, or cells, like B4:B14 or Sales!B4:B14", flag, v)
 				}
 				on := home
 				if r.Sheet != "" {
@@ -153,16 +156,20 @@ cells and in the same place: the look it had goes. --focus none and
 			}
 			a.trackBytes(args[0], res.Before, res.After)
 			at := chartRefText(sheet, cell)
+			if res.Spec != nil {
+				if ed.House {
+					res.Notes = append(res.Notes, reconsider(*res.Spec)...)
+				} else if n := atOdds(*res.Spec); n != "" {
+					res.Notes = append(res.Notes, n)
+				}
+			}
 			if a.json {
 				return a.printJSON(chartSetResult{args[0], at, res.Was.Shown(), res.Now.Shown(), res.Notes, a.dryRun})
 			}
 			a.printDryRun()
 			a.printf("%s: %s\n", at, chartLine(res.Now.Shown()))
 			if res.Spec != nil {
-				res.Notes = append(res.Notes, reconsider(*res.Spec)...)
-				if ed.House {
-					a.hint("sheets render %s %s", shellQuote(args[0]), shellQuote(sheet))
-				}
+				a.hint("sheets render %s %s", shellQuote(args[0]), shellQuote(sheet))
 			}
 			for _, n := range res.Notes {
 				a.printf("note: %s\n", n)
@@ -175,7 +182,7 @@ cells and in the same place: the look it had goes. --focus none and
 	f.StringVar(&from, "from", "", "the first row or column of its data")
 	f.StringVar(&x, "x", "", "the cells of the categories")
 	f.StringSliceVar(&y, "y", nil, "the cells of every series' values (repeat or separate with commas)")
-	f.StringSliceVar(&add, "add", nil, "the cells of one more series")
+	f.StringSliceVar(&add, "add", nil, "one more series: a column of the table by its header or letter, or cells")
 	f.StringSliceVar(&drop, "drop", nil, "a series to leave out, by its name or cells")
 	f.StringVar(&title, "title", "", "the chart's title")
 	f.StringVar(&subtitle, "subtitle", "", "the line under the title")
@@ -214,4 +221,47 @@ func chartRefText(sheet, cell string) string {
 		return grid.QuoteSheet(sheet)
 	}
 	return grid.QuoteSheet(sheet) + "!" + cell
+}
+
+// chartColumn is the cells of another column of the table a chart reads,
+// named by its header or letter: "" where v is no such thing, or the chart's
+// series are rows.
+func chartColumn(wb *grid.Workbook, sheet, cell, v string) string {
+	s := wb.Sheet(sheet)
+	if s == nil {
+		return ""
+	}
+	for _, c := range s.Charts {
+		if !strings.EqualFold(c.Anchor, cell) || len(c.Series) == 0 {
+			continue
+		}
+		vals, err := grid.ParseRef(c.Series[0].Values, nil)
+		if err != nil || vals.Range == nil || vals.Range.C1 != vals.Range.C2 || vals.Range.R1 < 2 {
+			return ""
+		}
+		on, r := wb.Sheet(vals.Sheet), *vals.Range
+		if on == nil {
+			return ""
+		}
+		head := r.R1 - 1
+		if n, err := grid.ParseRef(c.Series[0].Name, nil); err == nil && n.Range != nil && strings.EqualFold(n.Sheet, vals.Sheet) {
+			head = n.Range.R1
+		}
+		col := 0
+		for k := 1; k <= on.Used().C2; k++ {
+			if h := wb.Value(on, head, k); h != nil && strings.EqualFold(strings.TrimSpace(grid.Display(h, wb.FormatOf(h), wb.Date1904)), strings.TrimSpace(v)) {
+				col = k
+				break
+			}
+		}
+		if col == 0 {
+			k, ok := grid.ColIndex(strings.ToUpper(strings.TrimSpace(v)))
+			if !ok || k > on.Used().C2 {
+				return ""
+			}
+			col = k
+		}
+		return xlsx.ChartRef(on.Name, grid.Range{R1: r.R1, C1: col, R2: r.R2, C2: col})
+	}
+	return ""
 }

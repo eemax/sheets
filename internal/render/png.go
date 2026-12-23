@@ -241,6 +241,7 @@ func (sh *sheet) verticalBorder(r, c int) bool {
 
 // painter draws in pixels at scale 1, offset by the headers.
 type painter struct {
+	clip   image.Rectangle // of the shapes drawn, in the image's own pixels; empty for all of it
 	img    *image.RGBA
 	scale  float64
 	ox, oy int

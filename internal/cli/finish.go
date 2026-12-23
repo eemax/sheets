@@ -161,6 +161,11 @@ func (s *session) finish(r *changeReport, was, now *xlsx.Lines, put xlsx.Added, 
 		r.NotLookedAt = []string{"what the change left to finish (" + err.Error() + ")"}
 		return
 	}
+	left, check, err := xlsx.ChartsSaid(s.before, s.after)
+	if err != nil {
+		found.Unread = append(found.Unread, "what the charts' titles say ("+err.Error()+")")
+	}
+	found.Left, found.Check = append(found.Left, left...), append(found.Check, check...)
 	r.took, r.ToCheck, r.NotLookedAt = found.Took, found.Check, found.Unread
 	seen := map[toFinish]bool{}
 	for _, u := range found.Left {

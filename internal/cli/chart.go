@@ -488,9 +488,9 @@ func chartSpec(wb *grid.Workbook, ask chartAsk) (book.ChartSpec, *chartResult, e
 		switch {
 		case typ == "scatter" || typ == "area" && !stacked:
 		case len(ys) > 1 && against < 0:
-			focus = namedIn(title, names)
+			focus = xlsx.TitleNames(title, names)
 		default:
-			focus = namedIn(title, cats)
+			focus = xlsx.TitleNames(title, cats)
 		}
 	}
 	if focus != "" && !strings.EqualFold(focus, "none") {

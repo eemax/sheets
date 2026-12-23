@@ -102,6 +102,7 @@ func (e *Editor) AddChart(spec ChartSpec) error {
 	for name := range chartParts(e.f) {
 		if !before[name] {
 			e.f.Pkg.Store(name, []byte(part))
+			e.patches.chartFrom[name] = len(e.patches.rangeRewrites)
 		}
 	}
 	e.f.Drawings.Range(func(k, v any) bool {
@@ -183,7 +184,7 @@ func (e *Editor) chartFont(spec *ChartSpec) {
 	face := ""
 	if ok {
 		if id, err := e.f.GetCellStyle(sheet, grid.CellName(r.R1, r.C1)); err == nil {
-			if s, err := e.f.GetStyle(id); err == nil && s.Font != nil {
+			if s, err := CellStyle(e.f, id); err == nil && s.Font != nil {
 				face = s.Font.Family
 			}
 		}

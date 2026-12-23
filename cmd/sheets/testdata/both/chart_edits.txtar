@@ -1,0 +1,113 @@
+# A chart in the house style says what its title says after every edit made
+# with sheets: names stand where lines end now, what stands out is the same
+# thing wherever its row goes, and what a title no longer fits is said.
+
+# Lines: months added until three of them meet, a name corrected, a column
+# gone.
+stdin months
+exec sheets write lines.xlsx Land
+exec sheets chart add lines.xlsx Land --title 'Sverige drog ifrån' --focus Sverige
+stdout 'under the title: Belopp i Mkr'
+part lines.xlsx xl/charts/chart1.xml
+stdout -count=3 '<c:dLbl><c:idx val="3"/>'
+stdin more
+exec sheets write lines.xlsx Land --append
+! finish
+part lines.xlsx xl/charts/chart1.xml
+stdout -count=3 '<c:dLbl><c:idx val="5"/>'
+stdout -count=2 '<c:dLbl><c:idx val="5"/><c:layout>'
+exec sheets set lines.xlsx Land!C1 'Danmark och Färöarna'
+part lines.xlsx xl/charts/chart1.xml
+stdout '<c:v>Danmark och Färöarna</c:v>'
+exec sheets cols delete lines.xlsx Land!D
+! stdout 'to check'
+part lines.xlsx xl/charts/chart1.xml
+stdout -count=2 '<c:dLbl>'
+# Newest first, a date axis still runs to the right: Excel counts its points
+# by date.
+exec sheets sort lines.xlsx Land Månad:desc
+part lines.xlsx xl/charts/chart1.xml
+stdout -count=2 '<c:dLbl><c:idx val="5"/>'
+exec sheets rows delete lines.xlsx Land!2:5
+part lines.xlsx xl/charts/chart1.xml
+stdout -count=2 '<c:dLbl><c:idx val="1"/>'
+
+# Bars: sorted, the one that stands out renamed, another grown past it.
+stdin rank
+exec sheets write bars.xlsx Rang
+exec sheets chart add bars.xlsx Rang --type bar --title 'Tyskland är störst'
+stdout 'Tyskland stands out, as the title names it'
+exec sheets sort bars.xlsx Rang Land
+part bars.xlsx xl/workbook.xml
+stdout 'name="_sheets.chart1.focus" localSheetId="0" hidden="1">IF\(INDEX\(Rang!\$A\$2:\$A\$5,4\)=(&#34;|&quot;)Tyskland'
+exec sheets set bars.xlsx Rang!A5 BRD
+stdout '^to finish: the title of the chart at Rang!D1 still says Tyskland, now called BRD: sheets chart set bars.xlsx .Rang!D1. --title .BRD är störst.$'
+part bars.xlsx xl/workbook.xml
+stdout '=(&#34;|&quot;)BRD(&#34;|&quot;),'
+exec sheets undo bars.xlsx
+exec sheets set bars.xlsx Rang!B3 21000000
+stdout '^to check: Tyskland stands out in the chart at Rang!D1, titled "Tyskland är störst", and is no longer the largest: Finland is$'
+exec sheets rows delete bars.xlsx Rang!5
+stdout '^to check: the chart at Rang!D1 is titled "Tyskland är störst" and draws Tyskland no more: --title gives it another \(sheets chart set\)$'
+# Nothing claims to stand out in its place, and no name is left behind.
+part bars.xlsx xl/workbook.xml
+! stdout '_sheets.chart'
+
+# A pie the same way: its slice is found by name too.
+stdin rank
+exec sheets write pie.xlsx Rang
+exec sheets chart add pie.xlsx Rang --type pie --title 'Tyskland är störst'
+part pie.xlsx xl/workbook.xml
+stdout 'CHOOSE\(\{1,2,3\},SUM\(INDEX\(Rang!\$B\$2:\$B\$5,1\):'
+exec sheets sort pie.xlsx Rang Land
+exec sheets chart list pie.xlsx
+stdout '^Rang!D1  pie .* 1 series: Rang!\$B\$2:\$B\$5$'
+exec sheets set pie.xlsx Rang!B3 -4
+stdout '^to check: the chart at Rang!D1 would mislead now: a pie cannot show values below zero; use a bar chart$'
+
+# A sheet renamed, copied with its chart, the original's chart deleted: the
+# copy draws its own cells, with a name of its own.
+stdin rank
+exec sheets write copy.xlsx Rang
+exec sheets chart add copy.xlsx Rang --type bar --title 'Tyskland är störst'
+exec sheets sheet copy copy.xlsx Rang 'Nästa år'
+! stdout 'not copied'
+exec sheets sheet rename copy.xlsx Rang 'I år'
+exec sheets chart list copy.xlsx
+stdout '^''I år''!D1  bar "Tyskland är störst" · 1 series: ''I år''!\$B\$2:\$B\$5$'
+stdout '^''Nästa år''!D1  bar "Tyskland är störst" · 1 series: ''Nästa år''!\$B\$2:\$B\$5$'
+part copy.xlsx xl/workbook.xml
+stdout 'name="_sheets.chart1.focus" localSheetId="0"'
+stdout 'name="_sheets.chart2.focus" localSheetId="1"'
+exec sheets chart delete copy.xlsx 'I år!D1'
+part copy.xlsx xl/workbook.xml
+! stdout '_sheets.chart1.focus'
+stdout '_sheets.chart2.focus'
+exec sheets check copy.xlsx
+stdout 'no problems found'
+
+# A number in a title stays as written: said when the data moves on.
+stdin rank
+exec sheets write number.xlsx Rang
+exec sheets chart add number.xlsx Rang --title 'Tyskland sålde för 18 miljoner 2026'
+stdout 'the title states a number'
+exec sheets set number.xlsx Rang!B3 9100000
+stdout '^to check: the chart at Rang!D1 states a number in its title \("Tyskland sålde för 18 miljoner 2026"\), and its data changed$'
+exec sheets set number.xlsx Rang!F40 klar
+! stdout 'to check'
+
+-- months --
+Månad	Sverige	Danmark	Norge
+2026-01-01	600000 kr	510000 kr	420000 kr
+2026-02-01	700000 kr	520000 kr	430000 kr
+2026-03-01	900000 kr	500000 kr	440000 kr
+2026-04-01	1100000 kr	530000 kr	420000 kr
+-- more --
+2026-05-01	1000000 kr	940000 kr	960000 kr
+2026-06-01	990000 kr	980000 kr	970000 kr
+-- rank --
+Land	Omsättning
+Tyskland	18400000
+Norge	8100000
+Danmark	5200000
+Finland	3100000

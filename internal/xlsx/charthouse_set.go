@@ -125,7 +125,7 @@ func (o *openedCharts) faceOf(ref string) string {
 	defer f.Close()
 	sheet, r, _ := chartArea(ref)
 	if id, err := f.GetCellStyle(sheet, grid.CellName(r.R1, r.C1)); err == nil {
-		if st, err := f.GetStyle(id); err == nil && st.Font != nil {
+		if st, err := CellStyle(f, id); err == nil && st.Font != nil {
 			return st.Font.Family
 		}
 	}
@@ -352,7 +352,6 @@ func (s *ChartSpec) edit(wb *grid.Workbook, ed ChartEdit, res *ChartChange) erro
 		if ed.Focus != "" {
 			return err
 		}
-		res.Notes = append(res.Notes, "what stood out is no longer drawn: say with --focus what the chart is about now")
 	}
 	return nil
 }
