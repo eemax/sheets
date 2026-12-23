@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/eemax/sheets/internal/formula"
@@ -39,11 +38,16 @@ type condCarry struct {
 
 // carryConds takes a sheet's conditional formats along. was is the source
 // sheet's as it was before anything of it moved. Those sheets cond recorded
-// and lying whole in the source are left to placeRecords, fmt's banding to
-// fmt.
-func (e *Editor) carryConds(was *condSection, c condCarry) error {
+// over one range are left to placeRecords and carryPartConds, fmt's banding to
+// fmt. Those over several are carried here like any other; the function given
+// brings their records along, and is called once the other records are done.
+func (e *Editor) carryConds(was *condSection, c condCarry) (func() error, error) {
 	same := strings.EqualFold(c.from, c.to)
-	leftAlone := func(el []byte, sq string) bool { return bandRule.Match(el) || recordedCond(c.recs, c.from, sq) }
+	single := func(recs []Record, rs []grid.Range) bool {
+		return slices.ContainsFunc(recs, func(rec Record) bool { return !rec.several() && sameCells(rec.Areas, rs) })
+	}
+	parted := e.partedRecords(c)
+	carried := make([]bool, len(c.recs)) // the records whose rule was found
 
 	// What each rule of the source puts down, before the cells it lands on
 	// leave the rules there.
@@ -51,6 +55,7 @@ func (e *Editor) carryConds(was *condSection, c condCarry) error {
 		el    []byte
 		cells []grid.Range
 		ext   bool
+		args  [][]string // of its records there, where they are of several ranges
 	}
 	var puts []put
 	if was != nil {
@@ -58,8 +63,21 @@ func (e *Editor) carryConds(was *condSection, c condCarry) error {
 			for _, el := range list {
 				sq := condSqref(el)
 				rs := sqrefRanges(sq)
-				if len(rs) == 0 || leftAlone(el, sq) {
+				if len(rs) == 0 || bandRule.Match(el) || single(c.recs, rs) {
 					continue
+				}
+				var recs []Record
+				if i == 0 {
+					for range cfRuleEl.FindAllIndex(el, -1) {
+						k := slices.IndexFunc(c.recs, func(rec Record) bool { return sameCells(rec.Areas, rs) })
+						for k >= 0 && k < len(c.recs) && (carried[k] || !sameCells(c.recs[k].Areas, rs)) {
+							k++
+						}
+						if k >= 0 && k < len(c.recs) {
+							carried[k] = true
+							recs = append(recs, c.recs[k])
+						}
+					}
 				}
 				var taken []grid.Range
 				for _, r := range rs {
@@ -78,12 +96,34 @@ func (e *Editor) carryConds(was *condSection, c condCarry) error {
 				}
 				// The first of the cells put down is the first taken.
 				q, at := topLeft(taken), topLeft(rs)
-				el = ruleFormulas(bytes.Clone(el), func(f string) string { return c.fix(formula.Shift(f, q[0]-at[0], q[1]-at[1])) })
-				puts = append(puts, put{withSqref(el, func(string) string { return sqrefOfRanges(cells) }), cells, i == 1})
+				there := func(f string) string { return c.fix(formula.Shift(f, q[0]-at[0], q[1]-at[1])) }
+				el = ruleFormulas(bytes.Clone(el), there)
+				p := put{el: withSqref(el, func(string) string { return sqrefOfRanges(cells) }), cells: cells, ext: i == 1}
+				for _, rec := range recs {
+					p.args = append(p.args, condFormulas(rec.Args, there))
+				}
+				puts = append(puts, p)
 			}
 		}
 	}
 
+	// What is left of a rule's ranges, and how far its first cell moves.
+	less := func(rs, gone []grid.Range) (left []grid.Range, dr, dc int) {
+		left = rs
+		for _, g := range gone {
+			var next []grid.Range
+			for _, r := range left {
+				next = append(next, subtract(r, g)...)
+			}
+			left = next
+		}
+		if len(left) == 0 {
+			return nil, 0, 0
+		}
+		slices.SortFunc(left, func(a, b grid.Range) int { return cmp.Or(a.R1-b.R1, a.C1-b.C1) })
+		was, now := topLeft(rs), topLeft(left)
+		return left, now[0] - was[0], now[1] - was[1]
+	}
 	// The cells pasted over, and those cut, leave the rules they were on.
 	leave := func(sheet string, gone []grid.Range) {
 		sec := e.patches.conds[sheet]
@@ -91,26 +131,24 @@ func (e *Editor) carryConds(was *condSection, c condCarry) error {
 			return
 		}
 		own := e.condRecords(sheet)
+		for _, p := range parted {
+			if !strings.EqualFold(p.Sheet, sheet) || !overlaps(p.Areas, gone) {
+				continue
+			}
+			left, dr, dc := less(p.Areas, gone)
+			p.Areas, p.changed = left, true
+			p.Args = condFormulas(p.Args, func(f string) string { return formula.Shift(f, dr, dc) })
+		}
 		sec.each(func(el []byte) []byte {
 			sq := condSqref(el)
 			rs := sqrefRanges(sq)
-			if len(rs) == 0 || !overlaps(rs, gone) || bandRule.Match(el) || recordedCond(own, sheet, sq) {
+			if len(rs) == 0 || !overlaps(rs, gone) || bandRule.Match(el) || single(own, rs) {
 				return el
 			}
-			left := rs
-			for _, g := range gone {
-				var next []grid.Range
-				for _, r := range left {
-					next = append(next, subtract(r, g)...)
-				}
-				left = next
-			}
+			left, dr, dc := less(rs, gone)
 			if len(left) == 0 {
 				return nil
 			}
-			slices.SortFunc(left, func(a, b grid.Range) int { return cmp.Or(a.R1-b.R1, a.C1-b.C1) })
-			was, now := topLeft(rs), topLeft(left)
-			dr, dc := now[0]-was[0], now[1]-was[1]
 			el = withSqref(el, func(string) string { return sqrefOfRanges(left) })
 			if dr != 0 || dc != 0 {
 				el = ruleFormulas(el, func(f string) string { return formula.Shift(f, dr, dc) })
@@ -124,8 +162,23 @@ func (e *Editor) carryConds(was *condSection, c condCarry) error {
 	if !c.add {
 		leave(c.to, c.dst)
 	}
-	if len(puts) == 0 {
+	note := func() error {
+		for _, p := range parted {
+			var err error
+			switch {
+			case p.name == "":
+				_, err = addRecord(e.f, p.Record)
+			case p.changed:
+				err = setAreas(e.f, p.Record, p.Areas)
+			}
+			if err != nil {
+				return err
+			}
+		}
 		return nil
+	}
+	if len(puts) == 0 {
+		return note, nil
 	}
 
 	sec := e.condsOf(c.to)
@@ -148,12 +201,44 @@ func (e *Editor) carryConds(was *condSection, c condCarry) error {
 			}
 			if all := joinRanges(append(slices.Clone(rs), p.cells...)); len(all) <= len(rs) {
 				(*list)[at] = withSqref((*list)[at], func(string) string { return sqrefOfRanges(all) })
+				for _, o := range parted {
+					if !p.ext && strings.EqualFold(o.Sheet, c.to) && sameCells(o.Areas, rs) {
+						o.Areas, o.changed = all, true
+					}
+				}
 				continue
 			}
 		}
-		*list = append(*list, ids(withSqref(p.el, func(string) string { return sqrefOfRanges(joinRanges(p.cells)) }), 0))
+		cells := joinRanges(p.cells)
+		*list = append(*list, ids(withSqref(p.el, func(string) string { return sqrefOfRanges(cells) })))
+		for _, args := range p.args {
+			parted = append(parted, &partedRecord{Record: Record{Kind: "cond", Sheet: c.to, Areas: cells, Args: args}})
+		}
 	}
-	return nil
+	return note, nil
+}
+
+// partedRecord is the record of a rule over several ranges, or of what a copy
+// puts down of one, as a copy or a move goes on.
+type partedRecord struct {
+	Record
+	changed bool
+}
+
+// partedRecords are the records of rules over several ranges on the sheets of a
+// copy or a move, saying what the rules say as it begins to carry them.
+func (e *Editor) partedRecords(c condCarry) (out []*partedRecord) {
+	for _, rec := range e.Records() {
+		if rec.Kind != "cond" || !rec.several() || !strings.EqualFold(rec.Sheet, c.from) && !strings.EqualFold(rec.Sheet, c.to) {
+			continue
+		}
+		if c.cut { // its rule was rewritten so already (movedRule)
+			on := sqrefOfRanges(rec.Areas)
+			rec.Args = condFormulas(rec.Args, func(f string) string { return movedIn(f, rec.Sheet, on, c.move) })
+		}
+		out = append(out, &partedRecord{Record: rec})
+	}
+	return out
 }
 
 // carryPartConds takes along the rules sheets cond made that lie only partly
@@ -162,14 +247,9 @@ func (e *Editor) carryConds(was *condSection, c condCarry) error {
 func (e *Editor) carryPartConds(c condCarry) error {
 	same := strings.EqualFold(c.from, c.to)
 	for _, rec := range c.recs {
-		at := topLeft(rec.Areas)
-		var parts []grid.Range
-		for _, r := range rec.Areas {
-			if x := r.Intersect(c.src); !x.Empty() {
-				parts = append(parts, x)
-			}
-		}
-		if len(parts) == 0 || within(rec.Areas, c.src) {
+		r := rec.Range()
+		part := r.Intersect(c.src)
+		if rec.several() || part.Empty() || part == r {
 			continue
 		}
 		args := func(dr, dc int, fix func(string) string) []string {
@@ -178,52 +258,46 @@ func (e *Editor) carryPartConds(c condCarry) error {
 		if c.cut {
 			// First what stays, which reads as it did, and what moved where it
 			// went; then what is put down, which may land on it.
-			if _, err := e.clearCondIn(c.from, rec.Areas); err != nil {
+			if err := e.clearRecorded(rec); err != nil {
 				return err
 			}
-			for _, r := range rec.Areas {
-				for _, left := range subtract(r, c.src) {
-					for _, left := range without(left, c.dst, same) {
-						stay := func(f string) string { return movedIn(f, c.from, left.String(), c.move) }
-						if _, err := e.Cond(c.from, left, args(left.R1-at[0], left.C1-at[1], stay)); err != nil {
-							return err
-						}
+			for _, left := range subtract(r, c.src) {
+				for _, left := range without(left, c.dst, same) {
+					stay := func(f string) string { return movedIn(f, c.from, left.String(), c.move) }
+					if _, err := e.Cond(c.from, left, args(left.R1-r.R1, left.C1-r.C1, stay)); err != nil {
+						return err
 					}
 				}
 			}
 		}
-		r := rec.Range()
-		for _, part := range parts {
-			for _, d := range c.dst {
-				to := grid.Range{R1: part.R1 + d.R1 - c.src.R1, C1: part.C1 + d.C1 - c.src.C1, R2: part.R2 + d.R1 - c.src.R1, C2: part.C2 + d.C1 - c.src.C1}
-				if same && !c.cut {
-					if within([]grid.Range{to}, r) || slices.ContainsFunc(rec.Areas, func(a grid.Range) bool { return within([]grid.Range{to}, a) }) {
-						continue
-					}
-					if j := joinRanges([]grid.Range{r, to}); len(rec.Areas) == 1 && len(j) == 1 && j[0].R1 == r.R1 && j[0].C1 == r.C1 {
-						was := r.String()
-						e.condsOf(c.from).each(func(el []byte) []byte {
-							return withSqref(el, func(sq string) string {
-								if strings.EqualFold(sq, was) {
-									return j[0].String()
-								}
-								return sq
-							})
+		for _, d := range c.dst {
+			to := grid.Range{R1: part.R1 + d.R1 - c.src.R1, C1: part.C1 + d.C1 - c.src.C1, R2: part.R2 + d.R1 - c.src.R1, C2: part.C2 + d.C1 - c.src.C1}
+			if same && !c.cut {
+				if within([]grid.Range{to}, r) {
+					continue
+				}
+				if j := joinRanges([]grid.Range{r, to}); len(j) == 1 && j[0].R1 == r.R1 && j[0].C1 == r.C1 {
+					e.condsOf(c.from).each(func(el []byte) []byte {
+						return withSqref(el, func(sq string) string {
+							if sameCells(sqrefRanges(sq), []grid.Range{r}) {
+								return j[0].String()
+							}
+							return sq
 						})
-						if err := setAreas(e.f, rec, j); err != nil {
-							return err
-						}
-						r = j[0]
-						continue
+					})
+					if err := setAreas(e.f, rec, j); err != nil {
+						return err
 					}
+					r = j[0]
+					continue
 				}
-				fix := func(f string) string { return formula.Shift(f, to.R1-part.R1, to.C1-part.C1) }
-				if c.cut {
-					fix = c.fix
-				}
-				if _, err := e.Cond(c.to, to, args(part.R1-at[0], part.C1-at[1], fix)); err != nil {
-					return err
-				}
+			}
+			fix := func(f string) string { return formula.Shift(f, to.R1-part.R1, to.C1-part.C1) }
+			if c.cut {
+				fix = c.fix
+			}
+			if _, err := e.Cond(c.to, to, args(part.R1-r.R1, part.C1-r.C1, fix)); err != nil {
+				return err
 			}
 		}
 	}
@@ -231,26 +305,65 @@ func (e *Editor) carryPartConds(c condCarry) error {
 }
 
 // pasteOver takes cells pasted over out of the rules sheets cond made there, as
-// Excel does; those that reach into the source are carryPartConds'.
+// Excel does; those that reach into the source are carryPartConds', and those
+// over several ranges carryConds'.
 func (e *Editor) pasteOver(sheet string, dst []grid.Range, src *grid.Range) error {
 	for _, rec := range e.condRecords(sheet) {
-		if src != nil && overlaps(rec.Areas, []grid.Range{*src}) || !overlaps(rec.Areas, dst) {
+		r := rec.Range()
+		if rec.several() || src != nil && !r.Intersect(*src).Empty() || !overlaps([]grid.Range{r}, dst) {
 			continue
 		}
-		if _, err := e.clearCondIn(sheet, rec.Areas); err != nil {
+		if err := e.clearRecorded(rec); err != nil {
 			return err
 		}
-		at := topLeft(rec.Areas)
-		for _, r := range rec.Areas {
-			for _, left := range without(r, dst, true) {
-				args := condFormulas(rec.Args, func(f string) string { return formula.Shift(f, left.R1-at[0], left.C1-at[1]) })
-				if _, err := e.Cond(sheet, left, args); err != nil {
-					return err
-				}
+		for _, left := range without(r, dst, true) {
+			args := condFormulas(rec.Args, func(f string) string { return formula.Shift(f, left.R1-r.R1, left.C1-r.C1) })
+			if _, err := e.Cond(sheet, left, args); err != nil {
+				return err
 			}
 		}
 	}
 	return nil
+}
+
+// clearRecorded takes one rule sheets cond made off, and its record. Of several
+// over the same cells it is the one as far from the last as its record is:
+// sheets puts its own after the others.
+func (e *Editor) clearRecorded(rec Record) error {
+	sec := e.patches.conds[rec.Sheet]
+	if sec == nil {
+		return dropRecords(e.f, rec.name)
+	}
+	from := 0
+	for _, o := range e.condRecords(rec.Sheet) {
+		if sameCells(o.Areas, rec.Areas) && o.Seq >= rec.Seq {
+			from++
+		}
+	}
+	type place struct{ el, at, end int }
+	var places []place
+	for i, el := range sec.blocks {
+		if rs := sqrefRanges(condSqref(el)); len(rs) == 0 || !sameCells(rs, rec.Areas) || bandRule.Match(el) {
+			continue
+		}
+		for _, m := range cfRuleEl.FindAllIndex(el, -1) {
+			places = append(places, place{i, m[0], m[1]})
+		}
+	}
+	if k := len(places) - from; k >= 0 {
+		p := places[k]
+		el := sec.blocks[p.el]
+		for _, m := range x14IDs.FindAllSubmatch(el[p.at:p.end], -1) {
+			sec.ext = slices.DeleteFunc(sec.ext, func(x []byte) bool { return bytes.Contains(bytes.ToUpper(x), bytes.ToUpper(m[2])) })
+		}
+		el = slices.Concat(el[:p.at], el[p.end:])
+		if cfRuleTag.Match(el) {
+			sec.blocks[p.el] = el
+		} else {
+			sec.blocks = slices.Delete(sec.blocks, p.el, p.el+1)
+		}
+	}
+	return dropRecords(e.f, rec.name)
 }
 
 // condRecords are the rules sheets cond made on a sheet.
@@ -336,10 +449,12 @@ func joinRanges(rs []grid.Range) []grid.Range {
 }
 
 // freshCondIDs gives copies of Excel 2010's rules ids of their own: a rule's
-// main part and its other one name each other by them. nth tells copies of one
-// rule apart.
-func (e *Editor) freshCondIDs() func(el []byte, nth int) []byte {
-	used, ids, next := map[string]bool{}, map[string]string{}, 0
+// main part and its other one name each other by them.
+func (e *Editor) freshCondIDs() func(el []byte) []byte { return freshIDs(e.condIDs()) }
+
+// condIDs are the ids of all the rules there are.
+func (e *Editor) condIDs() map[string]bool {
+	used := map[string]bool{}
 	for _, sec := range e.patches.conds {
 		for _, el := range slices.Concat(sec.blocks, sec.ext) {
 			for _, m := range x14IDs.FindAllSubmatch(el, -1) {
@@ -347,10 +462,16 @@ func (e *Editor) freshCondIDs() func(el []byte, nth int) []byte {
 			}
 		}
 	}
-	return func(el []byte, nth int) []byte {
+	return used
+}
+
+// freshIDs gives the rules of one copy ids not among those used, and adds them.
+func freshIDs(used map[string]bool) func(el []byte) []byte {
+	ids, next := map[string]string{}, 0
+	return func(el []byte) []byte {
 		return x14IDs.ReplaceAllFunc(el, func(m []byte) []byte {
 			g := x14IDs.FindSubmatch(m)
-			id := strings.ToUpper(string(g[2])) + strconv.Itoa(nth)
+			id := strings.ToUpper(string(g[2]))
 			for ids[id] == "" {
 				next++
 				if fresh := fmt.Sprintf("{5EE75000-0000-4000-9000-%012X}", next); !used[fresh] {

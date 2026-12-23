@@ -318,7 +318,11 @@ func (b *bringing) validations(x *node) error {
 				if !ok {
 					now, does := "", false
 					if v.get("type") == "list" {
-						now, does = b.listed(f.text)
+						if now, does = b.listed(f.text); !does {
+							if now = b.spread(f.text); now != f.text {
+								_, does = b.comes(now)
+							}
+						}
 					} else {
 						now, does = b.valued(f.text)
 					}

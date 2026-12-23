@@ -4,7 +4,6 @@ import (
 	"math"
 	"regexp"
 	stdslices "slices"
-	"sort"
 	"strconv"
 	"strings"
 
@@ -385,6 +384,10 @@ func init() {
 		if err != nil {
 			return *err
 		}
+		if a1 && trimSign(text) {
+			// Desktop Excel gives #NUM! for INDIRECT("A1:.A9"), the one for the web #REF!.
+			return c.fail(unsupported("INDIRECT of a trimmed reference is not supported"))
+		}
 		return c.indirect(text, a1)
 	}})
 	reg("ADDRESS", &fnSpec{min: 2, max: 5, f: func(c *ctx, a []Value) Value {
@@ -510,40 +513,9 @@ func init() {
 		if err != nil {
 			return *err
 		}
-		// A blank is a value of its own, beside 0 and "" (it shows as 0), and
-		// so is each error, and a number to its last bit. Texts are the same
-		// as = finds them.
 		items, n := slices(x, byCol)
-		maybe := map[string]string{}
-		keyOf := func(vs []Value) string {
-			var b, m strings.Builder
-			for _, v := range vs {
-				b.WriteByte(byte(v.Kind))
-				m.WriteByte(byte(v.Kind))
-				switch v.Kind {
-				case Number:
-					t := strconv.FormatFloat(v.Num+0, 'g', -1, 64)
-					b.WriteString(t)
-					m.WriteString(t)
-				case Text:
-					k, l := textKeys(v.Str)
-					b.WriteString(k)
-					m.WriteString(l)
-				default:
-					t, _ := toText(v)
-					b.WriteString(t + v.Str)
-					m.WriteString(t + v.Str)
-				}
-				b.WriteByte(0)
-				m.WriteByte(0)
-			}
-			k := b.String()
-			if was, ok := maybe[m.String()]; ok && was != k {
-				c.fail(unsupported("whether two of its texts are the same depends on the system Excel runs on"))
-			}
-			maybe[m.String()] = k
-			return k
-		}
+		same := &sameness{c: c}
+		keyOf := func(vs []Value) string { return same.key(vs...) }
 		count := map[string]int{}
 		for _, it := range items {
 			count[keyOf(it)]++
@@ -809,6 +781,9 @@ func init() {
 					rows = max(rows, x.Rows)
 				}
 			}
+			if rows > maxRows {
+				return errv(ErrNum)
+			}
 			out := newArr(rows, cols)
 			for i := range out.V {
 				out.V[i] = errv(ErrNA)
@@ -969,44 +944,9 @@ func (c *ctx) sorted(items [][]Value, n int, byCol bool, keys []sortKey) Value {
 			return errv(ErrValue) // SORT(A1:A8,1,0), SORT(A1:A8,1,2)
 		}
 	}
-	cmp := func(p, q int) (int, *sortKey) {
-		for i := range keys {
-			k := &keys[i]
-			if p >= len(k.vals) || q >= len(k.vals) {
-				continue
-			}
-			if r, _ := c.e.texts.sortCompare(k.vals[p], k.vals[q], k.order < 0); r != 0 {
-				return r, k
-			}
-		}
-		return 0, nil
-	}
-	order := make([]int, len(items))
-	for i := range order {
-		order[i] = i
-	}
-	sort.SliceStable(order, func(i, j int) bool {
-		r, _ := cmp(order[i], order[j])
-		return r < 0
-	})
-	// Where the systems order texts apart, some two that ended up side by
-	// side stand the other way round in one of them. So these alone say
-	// whether the order is known: {"co-op","apple","well-known"} is.
-	for i := 1; i < len(order); i++ {
-		p, q := order[i-1], order[i]
-		for j := range keys {
-			k := &keys[j]
-			if p >= len(k.vals) || q >= len(k.vals) {
-				break
-			}
-			r, sure := c.e.texts.sortCompare(k.vals[p], k.vals[q], k.order < 0)
-			if sure != certain {
-				return c.fail(languageOrder(k.vals[p].Str, k.vals[q].Str))
-			}
-			if r != 0 {
-				break
-			}
-		}
+	order := c.sortOrder(len(items), keys)
+	if c.stopped() {
+		return c.halted()
 	}
 	out := make([][]Value, len(items))
 	for i, k := range order {

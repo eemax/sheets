@@ -1,0 +1,6 @@
+# Folded: a list row deleted by the table itself.
+book: internal/cli/testdata/excel-edits/books/beside.xlsx
+show: tables
+show: linked
+excel: delete list row 1 of list object 1 of worksheet "Folded" of wb
+sheets: ["script", "BOOK", "-e", "workbook.getTable('Folds').deleteRowsAt(0, 1)"]

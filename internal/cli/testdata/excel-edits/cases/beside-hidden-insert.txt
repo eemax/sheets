@@ -1,0 +1,6 @@
+# A row put in above a row hidden by hand, in a table's own columns.
+book: internal/cli/testdata/excel-edits/books/beside.xlsx
+show: tables
+show: linked
+excel: set hidden of (entire row of range "A5" of worksheet "Fixed" of wb) to true
+excel: insert into range (range "A3:C3" of worksheet "Fixed" of wb) shift shift down

@@ -638,8 +638,10 @@ func (s *StreamEditor) Set(sheet string, row, col int, v input.Value) error {
 		if !v.Plain && dynamicFormula(stored, sheet, s.definedAs) {
 			return errUpgrade // a dynamic array: cell metadata
 		}
-		if formula.HasAt(v.Formula) {
-			v.Formula = formula.FromFile(withoutAt(stored))
+		// In memory it is as read from the file: without an @ that goes without
+		// saying, and with the marks of newer forms (BYROW(A1:B9,_xleta.SUM)).
+		if now := formula.FromFile(withoutAt(stored)); formula.HasAt(v.Formula) || strings.Contains(now, "_") {
+			v.Formula = now
 		}
 	}
 	if err := checkText(v.Text); err != nil {

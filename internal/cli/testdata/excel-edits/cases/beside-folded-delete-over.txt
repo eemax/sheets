@@ -1,0 +1,6 @@
+# Folded: rows taken out, hidden and shown.
+book: internal/cli/testdata/excel-edits/books/beside.xlsx
+show: tables
+show: linked
+excel: delete range (range "A4:C6" of worksheet "Folded" of wb) shift shift up
+sheets: ["script", "BOOK", "-e", "workbook.getTable('Folds').deleteRowsAt(2, 3)"]

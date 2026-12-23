@@ -134,6 +134,8 @@ var Refusals = []Refusal{
 	{Formula: nested(64)}, {Formula: nested(65)}, {Formula: nested(66), Refused: true},
 	{Formula: "_xlfn.LET(_xlpm.x,1)"}, {Formula: "_xlfn.LET(_xlpm.x)", Refused: true}, {Formula: "_xlfn.LET(_xlpm.x,1,_xlpm.y,2)"},
 	{Formula: "_xlfn.LET(_xlpm.rate,_xlfn.LAMBDA(_xlpm.x,_xlpm.x*2),_xlpm.rate(5))"}, {Formula: "_xlfn.LET(_xlpm.n,_xlfn.LAMBDA(_xlpm.x,_xlpm.y,_xlpm.x+_xlpm.y),_xlpm.n(1,2))"},
+	// A LET's name: typed, all but k2 and r1c1 are refused.
+	{Formula: "_xlfn.LET(_xlpm.k2,5,_xlpm.k2+1)"}, {Formula: "_xlfn.LET(_xlpm.r2,5,_xlpm.r2+1)"}, {Formula: "_xlfn.LET(_xlpm.c5,5,_xlpm.c5+1)"}, {Formula: "_xlfn.LET(_xlpm.rc2,5,_xlpm.rc2+1)"}, {Formula: "_xlfn.LET(_xlpm.r1c1,5,_xlpm.r1c1+1)"}, {Formula: "_xlfn.LET(_xlpm.x.y,5,_xlpm.x.y+1)"}, {Formula: "_xlfn.LET(_xlpm.true,5,_xlpm.true+1)"}, {Formula: "_xlfn.LET(_xlpm.2x,5,_xlpm.2x+1)", Refused: true},
 	{Formula: "_xlfn.LAMBDA()", Refused: true}, {Formula: "_xlfn.MAP(A1:A3)", Refused: true}, {Formula: "_xlfn._xlws.FILTER(A1:A3)", Refused: true},
 }
 

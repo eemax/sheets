@@ -44,9 +44,10 @@ type bringing struct {
 	texts    *textMerge
 	days     float64 // what a date's number becomes more
 	tables   []*broughtTable
-	stays    map[[2]int]string // formulas that cannot come, and what they lack
-	known    map[[2]int]bool   // formulas that come with a result that holds
-	again    [][2]int          // formulas whose result there is none here: SHEET()
+	stays    map[[2]int]string   // formulas that cannot come, and what they lack
+	arrays   map[[2]int][]string // the same, one by one
+	known    map[[2]int]bool     // formulas that come with a result that holds
+	again    [][2]int            // formulas whose result there is none here: SHEET()
 	losses   []*loss
 	rich     map[string]*node    // the lists that tell of these
 	apart    map[string][]string // what cells hold that is kept beside them, and where
@@ -224,14 +225,7 @@ func (b *bringing) read(values bool) error {
 	}
 	b.readNames()
 	b.nameTables(parts.tables)
-	b.sheet.Each(b.sheet.Used(), func(row, col int, c *grid.Cell) {
-		if c.Formula == "" {
-			return
-		}
-		if what, ok := b.comes(c.Formula); !ok {
-			b.stays[[2]int{row, col}] = what
-		}
-	})
+	b.stay()
 	return nil
 }
 

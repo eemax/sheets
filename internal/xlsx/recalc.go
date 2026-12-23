@@ -969,6 +969,7 @@ func computeResults(st calcState) (calcResult, error) {
 		j.oneCell = st.oneCell
 		j.g.loose = j.g.loose || st.known != nil && st.known.reads.anyLoose()
 		j.blocked = st.blocked
+		j.dynamic = st.dynamic
 	}
 	reads = nil // the graph has it: a large workbook's is much to keep while computing
 
@@ -1051,7 +1052,7 @@ func computeResults(st calcState) (calcResult, error) {
 				ok, why = false, arrayNotFilled
 			}
 		}
-		if ok && st.dynamic != nil && st.dynamic(f.sheet, f.row, f.col) {
+		if (ok || why != "" && why == j.tooLarge(f)) && st.dynamic != nil && st.dynamic(f.sheet, f.row, f.col) {
 			if j.blocked != nil && j.blocked(f) {
 				// Its readers get #SPILL!; whether it still is, its result says.
 				eng.Eval(f.sheet, f.row, f.col, calcOf(f))

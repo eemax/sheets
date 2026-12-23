@@ -73,22 +73,6 @@ func UnknownFunctions(f string, isName func(string) bool) []string {
 	return out
 }
 
-var lambdaFamily = setOf(`LAMBDA MAP REDUCE SCAN BYROW BYCOL MAKEARRAY ISOMITTED`)
-
-// LambdaFamily returns the first LAMBDA-style function a formula uses,
-// or "". The sheets calculator evaluates none of them.
-func LambdaFamily(f string) string {
-	buf := tokens.get()
-	ts := lexInto(*buf, f)
-	defer tokens.put(buf, ts)
-	for _, t := range ts {
-		if n := strings.ToUpper(bare(t.text)); t.call && lambdaFamily[n] {
-			return n
-		}
-	}
-	return ""
-}
-
 // Functions lists every function Excel knows, by its plain name.
 func Functions() []string {
 	out := make([]string, 0, len(classic)+len(future))

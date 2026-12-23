@@ -37,14 +37,24 @@ from here when there is time; the reasons still apply unless noted.
 ## Larger pieces of work
 
 - **The rest of Excel's functions.** The engine (`internal/engine`)
-  computes about 250; the others are unknown, so their results wait for
+  computes about 270; the others are unknown, so their results wait for
   Excel. Missing are mostly statistical distributions (NORM.DIST, T.DIST,
   BINOM.DIST, ...), engineering (BIN2DEC, IMSUM, BESSEL...), bond pricing
-  (PRICE, YIELD, COUP...), the database functions (DSUM, ...), regression
-  (LINEST, TREND), matrices (MINVERSE), REGEX*, and the LAMBDA family (MAP,
-  REDUCE, BYROW). Over 800 real workbooks they barely occur: CELL (15
+  (PRICE, YIELD, COUP...), the database functions (DSUM, ...), matrices
+  (MINVERSE), EXPAND and ARRAYTOTEXT (whose answers are there: `cases/expand.txt`). Over 800 real workbooks they barely occur: CELL (15
   formulas) and FILTERXML (8) are the only ones seen. Each new function
-  needs Excel's answers in `engine_test.go`.
+  needs Excel's answers in `internal/engine/testdata/excel`.
+- **More of the patterns Excel takes.** Look-ahead and look-behind, references
+  back to a group, atomic groups and possessive repeats are unknown in REGEXTEST,
+  REGEXEXTRACT and REGEXREPLACE: the matcher (`internal/engine/regex.go`) is
+  ours, and says so for what it does not follow. Excel's answers for them are
+  recorded (`cases/regex.txt`), and for the patterns of XLOOKUP and XMATCH.
+- **A result over 300,000 cells** (`PIVOTBY` with 20,000 styles by 52 weeks) is
+  unknown, with all that reads its cells: laid out, a million take 20 s and 3 GB.
+  Excel fills them in on open.
+- **A name for a LAMBDA from `sheets name`,** which names cells only. A script
+  makes one, and it is computed, kept and shown:
+  `workbook.addNamedItem("Margin", "=LAMBDA(price,cost,(price-cost)/price)")`.
 - **TEXT in Excel's language.** `TEXT(A2,"mmmm")` gives English month and
   day names; Excel writes them in its own language (186 cells of the
   corpus, mostly Spanish). The file does not say which language Excel
@@ -89,11 +99,14 @@ from here when there is time; the reasons still apply unless noted.
   They are shaped so a config file (TOML) could override them per project.
 
 - **Making pivot tables.** One that is there is kept and follows edits; sheets makes none.
-  A summary by formulas (SUMIFS, and GROUPBY once it is computed) covers what was asked for
+  A summary by formulas (SUMIFS, GROUPBY, PIVOTBY) covers what was asked for
   so far.
 
 ## Smaller gaps
 
+- **A rule `sheets cond` made over one range, and a copy that takes some of its cells and
+  lands on others of it:** cells pasted over by ones outside the rule keep it
+  (`cond B4:F8 bars`, then `copy F5:G7 C2`: D4 keeps its bar). Excel takes them out.
 - `to finish:` lists twelve things (`--json` all). It reads messages in English only when
   `sheet redate` moves the month they name. Next to merged cells it speaks only of the
   stretch without them. A formula counts as stopping short where its range begins with the
@@ -163,14 +176,18 @@ from here when there is time; the reasons still apply unless noted.
   span the sheet's used columns. Excel moves the range's cells alone, so what
   lies below the range moves in sheets and stays in Excel. `deleteRowsAt`,
   `addRows` and `write --append` move a table's own columns.
-- **Rows in a table's own columns with hidden rows in the way** (a filter in
-  use, a folded group) are refused where something stands beside the table:
-  a row is hidden whole, and what Excel does there was not asked.
-- **A conditional format or validation over a table and what stands beside it,
-  whose formula reads cells by their address** (`=$B2>2` over A2:E50), refuses
-  rows in the table's own columns: Excel was not asked what becomes of it. The
-  message names the command that takes the rule off, to add it again for each
-  side after.
+- **Rows in the own columns of a table under a filter in use** are refused where
+  a hidden row is in the way and something stands beside the table, as Excel
+  refuses them. (Folded rows and rows hidden by hand stay where they are, and the
+  cells pass through them, as in Excel.)
+- **A rule over a table and what stands beside it** parts as in Excel when rows
+  come into the table's own columns or go. Still refused: one in Excel 2010's
+  extension (it reads another sheet) whose references are relative, and one that
+  would part into over 2,000, or reads ranges where over 200 rows go. A rule that
+  stands and reads within the table, or on a plain sheet, and reads another row than its
+  own (`=$A2<>$A1`) stays one rule, where Excel parts it (`rule-reads-within` in
+  [excel-findings.md](excel-findings.md)). A column put into a table refuses a rule that also
+  covers cells above or below the table: that was not asked.
 - **Rows added with something beside the table take the full editor,** for only
   their columns move. On 150,000 rows one row takes about as long as any other
   edit there (some 7 s and 1 GB, where streaming takes 1 s), and so does

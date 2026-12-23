@@ -124,6 +124,14 @@ func (b storedBook) Extent(sheet string) (int, int, bool) {
 	return max(u.R2, 0), max(u.C2, 0), true
 }
 
+func (b storedBook) Start(sheet string) (int, int) {
+	if s := b.wb.Sheet(sheet); s != nil {
+		u := s.Used()
+		return u.R1, u.C1
+	}
+	return 1, 1
+}
+
 func (b storedBook) Name(name, sheet string) (string, bool) {
 	global, ok := "", false
 	for _, n := range b.wb.Names {

@@ -337,7 +337,7 @@ func renderOnSheet(ps []part) string {
 // with {r} standing for the current row, e.g. "D{r}-E{r}".
 func Pattern(f string, row, col int) (key, display string) {
 	var k, d strings.Builder
-	for _, p := range tokenize(f) {
+	for _, p := range tokenize(markCells(f)) {
 		if !p.isRef {
 			k.WriteString(p.text)
 			d.WriteString(p.text)
@@ -848,7 +848,7 @@ func Check(f string) error {
 	if err := Loadable(ToFile(f)); err != nil {
 		return notLoadable{err}
 	}
-	return nil
+	return checkParameters(f)
 }
 
 // notLoadable is why Excel cannot load a formula that reads well.

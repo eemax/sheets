@@ -36,7 +36,7 @@ func WithAt(text string, define func(name string) (string, bool)) string {
 	if !mayStore(text) {
 		return shown
 	}
-	now := shown
+	now := text // with the marks it has in memory, which Parse knows
 	for range 100 {
 		shapes, from := formula.TableShapesFrom(now)
 		n, err := Parse(shapes)
@@ -48,15 +48,15 @@ func WithAt(text string, define func(name string) (string, bool)) string {
 			break
 		}
 		at := from(s.spot.at - 1)
-		if strings.HasPrefix(now[at:], "@") {
+		if strings.HasPrefix(now[at:], "@") || strings.HasPrefix(strings.ToUpper(now[at:]), "SINGLE(") {
 			return shown
 		}
 		now = now[:at] + "@" + now[at:]
 	}
-	if now != shown && bare(now) != bare(text) {
+	if now != text && bare(now) != bare(text) {
 		return shown
 	}
-	return now
+	return formula.ShowAt(now)
 }
 
 // ShownPlain tells whether a text is what a plain formula is shown as: kept

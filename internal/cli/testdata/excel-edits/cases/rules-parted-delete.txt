@@ -1,0 +1,22 @@
+# Several rules over a table, beside it and over both: a row taken out of the table's own columns.
+book: internal/cli/testdata/excel-edits/books/rules.xlsx
+show: linked
+show: rules
+excel: delete range (range "A4:C4" of worksheet "Order" of wb) shift shift up
+excel: delete range (range "A4:C4" of worksheet "Mix" of wb) shift shift up
+excel: delete range (range "A4:C4" of worksheet "Wide" of wb) shift shift up
+excel: delete range (range "A4:C4" of worksheet "Multi" of wb) shift shift up
+excel: delete range (range "A4:C4" of worksheet "Side" of wb) shift shift up
+excel: delete range (range "A4:C4" of worksheet "Inside" of wb) shift shift up
+excel: delete range (range "A4:C4" of worksheet "Apart" of wb) shift shift up
+excel: delete range (range "A4:C4" of worksheet "Refs" of wb) shift shift up
+excel: delete range (range "A4:C4" of worksheet "Lost" of wb) shift shift up
+sheets: ["script", "BOOK", "-e", "workbook.getTable('ROrder').deleteRowsAt(2, 1)"]
+sheets: ["script", "BOOK", "-e", "workbook.getTable('RMix').deleteRowsAt(2, 1)"]
+sheets: ["script", "BOOK", "-e", "workbook.getTable('RWide').deleteRowsAt(2, 1)"]
+sheets: ["script", "BOOK", "-e", "workbook.getTable('RMulti').deleteRowsAt(2, 1)"]
+sheets: ["script", "BOOK", "-e", "workbook.getTable('RSide').deleteRowsAt(2, 1)"]
+sheets: ["script", "BOOK", "-e", "workbook.getTable('RInside').deleteRowsAt(2, 1)"]
+sheets: ["script", "BOOK", "-e", "workbook.getTable('RApart').deleteRowsAt(2, 1)"]
+sheets: ["script", "BOOK", "-e", "workbook.getTable('RRefs').deleteRowsAt(2, 1)"]
+sheets: ["script", "BOOK", "-e", "workbook.getTable('RLost').deleteRowsAt(2, 1)"]

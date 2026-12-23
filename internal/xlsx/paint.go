@@ -542,12 +542,26 @@ func (b *paintBook) Extent(sheet string) (int, int, bool) {
 	if s == nil {
 		return 0, 0, false
 	}
+	u := b.used(s)
+	return max(u.R2, 0), max(u.C2, 0), true
+}
+
+func (b *paintBook) Start(sheet string) (int, int) {
+	s := b.of(sheet)
+	if s == nil {
+		return 1, 1
+	}
+	u := b.used(s)
+	return u.R1, u.C1
+}
+
+func (b *paintBook) used(s *grid.Sheet) grid.Range {
 	u, ok := b.extents[s.Name]
 	if !ok {
 		u = s.Used()
 		b.extents[s.Name] = u
 	}
-	return max(u.R2, 0), max(u.C2, 0), true
+	return u
 }
 
 func (b *paintBook) ArrayAt(sheet string, row, col int) (int, int, engine.Area, bool) {

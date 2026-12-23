@@ -52,8 +52,9 @@ func (e *Editor) ClearCond(sheet string, r *grid.Range) (CondCleared, error) {
 	}
 	gone := []grid.Range{*r}
 	banding := false
-	var ids func([]byte, int) []byte
-	newer := map[*byte]int{} // before any block goes
+	var used map[string]bool
+	ids := map[int]func([]byte) []byte{} // of the second part a rule is left in, the third, …
+	newer := map[*byte]int{}             // before any block goes
 	for _, el := range sec.ext {
 		newer[&el[0]] = sec.newer(el)
 	}
@@ -86,10 +87,13 @@ func (e *Editor) ClearCond(sheet string, r *grid.Range) (CondCleared, error) {
 			for k, part := range partsOf(left, topLeft(was), refersTo(el)) {
 				x := ruleOn(bytes.Clone(el), topLeft(was), part)
 				if k > 0 {
-					if ids == nil {
-						ids = e.freshCondIDs()
+					if used == nil {
+						used = e.condIDs()
 					}
-					x = ids(x, k)
+					if ids[k] == nil {
+						ids[k] = freshIDs(used)
+					}
+					x = ids[k](x)
 				}
 				out = append(out, x)
 			}
@@ -230,11 +234,6 @@ func argsRefer(args []string) bool {
 	}
 	o := ru.opts
 	return slices.ContainsFunc([]string{o.Criteria, o.Value, o.MinValue, o.MaxValue}, formula.HasRelativeRefs)
-}
-
-// sameCells tells whether two lists of ranges name the same ones, in any order.
-func sameCells(a, b []grid.Range) bool {
-	return len(a) == len(b) && !slices.ContainsFunc(a, func(r grid.Range) bool { return !slices.Contains(b, r) })
 }
 
 // JoinRanges puts ranges that stand side by side together.

@@ -502,7 +502,7 @@ func describeRule(typ, op, rank string, pct, bottom bool, above, text, period st
 		"equal": "=", "notEqual": "<>", "between": "between", "notBetween": "not between"}
 	f := func(i int) string {
 		if i < len(fs) {
-			return formula.FromFile(fs[i])
+			return formula.ShowAt(formula.FromFile(fs[i]))
 		}
 		return ""
 	}
@@ -573,6 +573,9 @@ func sqrefRanges(sqref string) []grid.Range {
 // cond recorded, which fmt keeps.
 func recordedCond(recs []Record, sheet, sqref string) bool {
 	rs := sqrefRanges(sqref)
+	if len(rs) == 0 {
+		return false
+	}
 	for _, rec := range recs {
 		if rec.Kind == "cond" && strings.EqualFold(rec.Sheet, sheet) && sameCells(rec.Areas, rs) {
 			return true

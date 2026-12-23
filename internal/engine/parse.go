@@ -31,6 +31,9 @@ const (
 	nBinary  // arithmetic, &, comparisons, and : (range) and ' ' (intersection)
 	nUnion   // (A1,B2)
 	nMissing // an argument left out: IF(A1,,1)
+	nInvoke  // a value called: LAMBDA(x,x+1)(2); what is called, then its arguments
+	nFunc    // a function by its name: BYROW(A1:B9,SUM)
+	nValue   // a value worked out already, as a LAMBDA's helpers hand it on
 )
 
 type node struct {
@@ -45,6 +48,9 @@ type node struct {
 	plus  bool    // behind a +, which changes nothing but makes a range its values: EDATE(+A1:A4,1)
 	paren bool    // written in parentheses, which matters to a last + or - (see lastSum)
 	at    int     // where it starts in the text, from 1
+	param bool    // nName: marked as a parameter; nCall: of one, LET's f in f(2)
+	opt   bool    // nName: a parameter that may be left out, [x]
+	val   Value   // nValue
 }
 
 // ErrSyntax is returned for text that is not a formula the parser reads.
@@ -80,6 +86,9 @@ type token struct {
 	area  Area
 	spill bool // a reference with the spill operator: D2#
 	at    int  // where it starts in the text, from 1
+	param bool // marked as a parameter: _xlpm.x
+	opt   bool // as one that may be left out: _xlop.x
+	fn    bool // as a function by its name: _xleta.SUM
 }
 
 // Parse reads a formula.
@@ -288,7 +297,7 @@ func lex(s string) ([]token, error) {
 				i = j + 1 + n
 				continue
 			case j < len(s) && s[j] == '(':
-				out = append(out, token{kind: tFunc, text: bareName(word)})
+				out = append(out, wordToken(tFunc, word))
 				i = j
 				continue
 			}
@@ -303,7 +312,7 @@ func lex(s string) ([]token, error) {
 			case "FALSE":
 				out = append(out, token{kind: tBool, b: false})
 			default:
-				out = append(out, token{kind: tName, text: bareName(word)})
+				out = append(out, wordToken(tName, word))
 			}
 			i = j
 		}
@@ -333,6 +342,28 @@ func bareName(w string) string {
 	}
 	return w
 }
+
+// wordToken is a name or a function, with what its marks say of it.
+func wordToken(kind tokKind, word string) token {
+	t := token{kind: kind, text: bareName(word)}
+	low := strings.ToLower(word)
+	switch {
+	case strings.HasPrefix(low, "_xlpm."):
+		t.param = true
+	case strings.HasPrefix(low, optionalMark):
+		t.param, t.opt, t.text = true, true, word[len(optionalMark):]
+	case strings.HasPrefix(low, functionMark):
+		t.fn, t.text = true, word[len(functionMark):]
+	}
+	return t
+}
+
+// The marks files carry for a LAMBDA's parameter that may be left out and for
+// a function given by its name.
+const (
+	optionalMark = "_xlop."
+	functionMark = "_xleta."
+)
 
 func endsOperand(t token) bool {
 	switch t.kind {
@@ -589,6 +620,18 @@ func (p *parser) prefix() (*node, error) {
 }
 
 func (p *parser) operand() (*node, error) {
+	n, err := p.primary()
+	for err == nil && p.peek().kind == tLParen && (n.kind == nCall || n.kind == nInvoke || n.kind == nName || n.paren) {
+		// LAMBDA(x,x+1)(2): what comes before the parenthesis is called.
+		var of *node
+		if of, err = p.call(""); err == nil {
+			n = &node{kind: nInvoke, args: append([]*node{n}, of.args...)}
+		}
+	}
+	return n, err
+}
+
+func (p *parser) primary() (*node, error) {
 	t := p.next()
 	switch t.kind {
 	case tNum:
@@ -606,7 +649,10 @@ func (p *parser) operand() (*node, error) {
 		}
 		return n, nil
 	case tName:
-		return &node{kind: nName, str: t.text, sheet: t.sheet}, nil
+		if t.fn {
+			return &node{kind: nFunc, str: strings.ToUpper(t.text)}, nil
+		}
+		return &node{kind: nName, str: t.text, sheet: t.sheet, param: t.param, opt: t.opt}, nil
 	case tOp:
 		switch t.text {
 		case "-", "+":
@@ -630,7 +676,11 @@ func (p *parser) operand() (*node, error) {
 		}
 		return nil, ErrSyntax
 	case tFunc:
-		return p.call(t.text)
+		n, err := p.call(t.text)
+		if err == nil {
+			n.param = t.param
+		}
+		return n, err
 	case tLParen:
 		first, err := p.expr(0)
 		if err != nil {

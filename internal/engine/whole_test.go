@@ -6,6 +6,8 @@ import (
 	"math/rand/v2"
 	"strings"
 	"testing"
+
+	"github.com/eemax/sheets/internal/formula"
 )
 
 // longBook is a book whose sheets hold a cell in their last row, as far as the
@@ -33,7 +35,7 @@ func (g wholeFormulas) array(deep int) string {
 		return g.of(g.column(), g.column(), "ROW(A:A)", "ROW(B2:B100)")
 	}
 	x := func() string { return g.array(deep - 1) }
-	switch g.IntN(16) {
+	switch g.IntN(19) {
 	case 0, 1, 2:
 		return x() + g.of("+", "-", "*", "/", "=", "<>", "<", ">=", "&") + g.of(g.one(), x())
 	case 3:
@@ -60,6 +62,13 @@ func (g wholeFormulas) array(deep int) string {
 		return "SUBTOTAL(" + g.of("9", "2", "3", "4") + ",OFFSET(B1,ROW(" + g.of("B:B", "B1:B6") + ")-1,0))"
 	case 14:
 		return g.of("COUNTIF", "SUMIF") + "(" + g.column() + "," + g.of(x(), g.one()) + ")"
+	case 15:
+		return g.of("MAP("+x()+",LAMBDA(v,"+g.of("v*2", "v&\"\"", "ISBLANK(v)", "IF(v>1,v,0)")+"))", "SCAN("+g.one()+","+x()+",LAMBDA(a,v,"+g.of("N(a)+N(v)", "a&v")+"))",
+			"BYROW("+x()+","+g.of("SUM", "COUNTA", "LAMBDA(r,MAX(r))")+")", "BYCOL("+x()+","+g.of("SUM", "COUNT", "LAMBDA(c,ROWS(c))")+")")
+	case 16:
+		return g.of("TRIMRANGE("+g.column()+g.of("", ",1", ",2", ",0,3")+")", g.of("A1:.A100", "B1.:.B100", "A.:.B", "C:.C", "B3.:B100"), "REGEXREPLACE("+x()+",\"[01]\",\"y\")", "REGEXTEST("+x()+",\"^$|2\")")
+	case 17:
+		return g.of("GROUPBY("+x()+","+x()+","+g.of("SUM", "COUNTA", "MAX", "LAMBDA(v,ROWS(v))")+g.of("", ",0", ",,0", ",,,-1")+")", "PIVOTBY("+g.column()+","+g.column()+","+x()+","+g.of("SUM", "COUNT")+")")
 	}
 	return "XLOOKUP(" + g.of(x(), g.one()) + "," + g.column() + "," + g.column() + ",0)"
 }
@@ -76,7 +85,9 @@ func (g wholeFormulas) one() string { return g.of("0", "1", "2", "5", `""`, `"x"
 
 func (g wholeFormulas) formula() string {
 	x := func() string { return g.array(g.IntN(3)) }
-	switch g.IntN(12) {
+	switch g.IntN(13) {
+	case 11:
+		return g.of("REDUCE("+g.one()+","+x()+",LAMBDA(a,v,"+g.of("N(a)+N(v)", "a+1", "IF(v>a,v,a)")+"))", "PERCENTOF("+x()+","+x()+")", "SUM(TREND("+g.column()+","+g.column()+"))", "INDEX(LINEST("+g.column()+"),1)")
 	case 0, 1, 2:
 		return "SUM(" + x() + ")"
 	case 3, 4:
@@ -113,7 +124,7 @@ func TestWholeColumnsAsRowByRow(t *testing.T) {
 	known, unknown, bad := 0, map[string]int{}, 0
 	for i := range n {
 		g := wholeFormulas{rand.New(rand.NewPCG(1, uint64(i)))}
-		text := g.formula()
+		text := formula.FromFile(formula.ToFile(g.formula()))
 		for _, array := range []bool{true, false} {
 			b.arrays = map[string]Area{}
 			if array {

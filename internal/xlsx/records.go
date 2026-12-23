@@ -33,21 +33,51 @@ type Record struct {
 	Seq   int    `json:"seq"`
 	Kind  string `json:"kind"` // style, cond, view, unbanded
 	Sheet string `json:"sheet"`
-	// Areas are the cells it applies to: one range, or for styling and rules
-	// that moved or were cleared in part, several (Excel keeps a name over
-	// several areas, Sales!$A$1:$F$1,Sales!$A$3:$F$3).
+	// Areas are the cells it applies to: one range, or for styling that
+	// moved or was cleared in part, and for a rule that parted or that cells
+	// left, several (Excel keeps a name over several areas,
+	// Sales!$A$1:$F$1,Sales!$A$3:$F$3). A cond entry's are its rule's own
+	// ranges, cut as the rule's are: they then move and grow as the rule's do.
 	Areas []grid.Range `json:"-"`
 	Ref   string       `json:"range"`
 	Args  []string     `json:"args"`
 	name  string
 }
 
-// Range is the first of the record's areas, the only one of a view entry.
+// Range is where the record is: its only area, the first of a style entry's, or
+// the range the areas of a cond entry make up together (see several).
 func (r Record) Range() grid.Range {
 	if len(r.Areas) == 0 {
 		return grid.Range{}
 	}
+	if r.Kind == "cond" {
+		return box(r.Areas)
+	}
 	return r.Areas[0]
+}
+
+// several tells whether a cond entry's rule stands on cells no one range holds,
+// as one parted from a table's rows can.
+func (r Record) several() bool {
+	return len(r.Areas) > 1 && !sameCells([]grid.Range{box(r.Areas)}, r.Areas)
+}
+
+// sameCells tells whether two lists of ranges are the same cells, whatever way
+// they are cut (Excel cuts a rule's ranges its own way as it saves).
+func sameCells(a, b []grid.Range) bool {
+	if len(a) == 0 || len(b) == 0 {
+		return len(a) == len(b)
+	}
+	if slices.Equal(a, b) {
+		return true
+	}
+	if box(a) != box(b) {
+		return false
+	}
+	covers := func(over, rs []grid.Range) bool {
+		return !slices.ContainsFunc(rs, func(r grid.Range) bool { return len(without(r, over, true)) > 0 })
+	}
+	return covers(a, b) && covers(b, a)
 }
 
 // Text is the record as a command line: kind and arguments.
@@ -224,10 +254,10 @@ func dropRecords(f *excelize.File, names ...string) error {
 
 // addRecord appends an entry, first dropping older ones that it makes
 // pointless (see supersedes). It reports false, with nothing changed, when
-// the entry is too long for Excel to keep.
+// the entry is too long for Excel to keep, its text or its ranges.
 func addRecord(f *excelize.File, rec Record) (bool, error) {
 	text := rec.Text()
-	if len(text) > maxRecordText {
+	if len(text) > maxRecordText || tooManyAreas(rec, rec.Areas) {
 		return false, nil
 	}
 	recs, gone := readRecords(f)
@@ -250,13 +280,19 @@ func addRecord(f *excelize.File, rec Record) (bool, error) {
 	})
 }
 
+// tooManyAreas tells whether the ranges of a parted rule are more than a name's
+// formula holds in Excel (8,192 characters).
+func tooManyAreas(rec Record, areas []grid.Range) bool {
+	return rec.Kind == "cond" && len(areas) > 1 && len(areasRef(rec.Sheet, areas)) > 8000
+}
+
 // setAreas points an entry at other areas of its sheet, keeping its place
-// in the record; with none left, the entry goes.
+// in the record; with none left, or too many, the entry goes.
 func setAreas(f *excelize.File, rec Record, areas []grid.Range) error {
 	if err := dropRecords(f, rec.name); err != nil {
 		return err
 	}
-	if len(areas) == 0 {
+	if len(areas) == 0 || tooManyAreas(rec, areas) {
 		return nil
 	}
 	return f.SetDefinedName(&excelize.DefinedName{Name: rec.name, Comment: rec.Text(), RefersTo: areasRef(rec.Sheet, areas)})
@@ -390,14 +426,14 @@ func condFormulas(args []string, fn func(string) string) []string {
 
 // rewriteCondRecords keeps the formulas of recorded conditional formats in
 // step with their rules, which fn rewrites (for moved cells or renamed
-// sheets); home is the entry's sheet. A rule elsewhere re-made from its
+// sheets), given the entry too. A rule elsewhere re-made from its
 // entry (copied, or moved to another sheet) then reads the right cells.
-func (e *Editor) rewriteCondRecords(fn func(f, home string) string) error {
+func (e *Editor) rewriteCondRecords(fn func(f string, rec Record) string) error {
 	for _, rec := range e.Records() {
 		if rec.Kind != "cond" {
 			continue
 		}
-		args := condFormulas(rec.Args, func(f string) string { return fn(f, rec.Sheet) })
+		args := condFormulas(rec.Args, func(f string) string { return fn(f, rec) })
 		if words.Join(args) == words.Join(rec.Args) {
 			continue
 		}

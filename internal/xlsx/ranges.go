@@ -334,7 +334,7 @@ func (e *Editor) put(sheet string, row, col int, h *taken, text string, what pas
 		case h.cell.Kind == grid.Text:
 			err = setText(e.f, sheet, cell, h.cell.Text)
 		case h.cell.Kind == grid.Number:
-			err = e.f.SetCellFloat(sheet, cell, h.cell.Num, -1, 64)
+			err = e.setNumber(sheet, cell, h.cell.Num)
 		case h.cell.Kind == grid.Bool:
 			err = e.f.SetCellBool(sheet, cell, h.cell.Bool)
 		case h.cell.Kind == grid.Error:
@@ -888,7 +888,8 @@ func escapeXML(s string) string {
 }
 
 // recordsIn lists the recorded styling of a sheet over r: style entries
-// with their areas cut to r, and cond entries lying within it.
+// with their areas cut to r, and cond entries of one range lying within it
+// (a parted rule's go with the rule: carryConds).
 func (e *Editor) recordsIn(sheet string, r grid.Range) []Record {
 	var out []Record
 	for _, rec := range e.Records() {
@@ -908,7 +909,7 @@ func (e *Editor) recordsIn(sheet string, r grid.Range) []Record {
 				out = append(out, rec)
 			}
 		case "cond":
-			if within(rec.Areas, r) {
+			if !rec.several() && within(rec.Areas, r) {
 				out = append(out, rec)
 			}
 		}
@@ -1190,7 +1191,11 @@ func (e *Editor) CopyRange(from string, src grid.Range, to string, at grid.Range
 		if err := e.carryPartConds(c); err != nil {
 			return res, err
 		}
-		if err := e.carryConds(conds, c); err != nil {
+		note, err := e.carryConds(conds, c)
+		if err != nil {
+			return res, err
+		}
+		if err := note(); err != nil {
 			return res, err
 		}
 	}
@@ -1566,7 +1571,8 @@ func (e *Editor) MoveRange(from string, src grid.Range, to string, at grid.Range
 		}
 	}
 	carry := condCarry{from: from, to: to, src: src, dst: []grid.Range{dst}, cut: true, recs: e.condRecords(from), move: m, fix: func(f string) string { return formula.MoveRefs(f, from, to, m) }}
-	if err := e.carryConds(condsWere, carry); err != nil {
+	noteParted, err := e.carryConds(condsWere, carry)
+	if err != nil {
 		return res, err
 	}
 	if sec := e.patches.conds[from]; sec != nil && same {
@@ -1574,7 +1580,7 @@ func (e *Editor) MoveRange(from string, src grid.Range, to string, at grid.Range
 		sec.each(func(el []byte) []byte {
 			return withSqref(el, func(sq string) string {
 				rs := sqrefRanges(sq)
-				if !slices.ContainsFunc(conds, func(rec Record) bool { return sameCells(rec.Areas, rs) }) {
+				if len(rs) == 0 || !slices.ContainsFunc(conds, func(rec Record) bool { return sameCells(rec.Areas, rs) }) {
 					return sq
 				}
 				var out []string
@@ -1656,19 +1662,24 @@ func (e *Editor) MoveRange(from string, src grid.Range, to string, at grid.Range
 	if err := e.placeRecords(to, styles, m.DR, m.DC, fix); err != nil {
 		return res, err
 	}
+	movedAs := func(f string, rec Record) string { return movedIn(f, rec.Sheet, sqrefOfRanges(rec.Areas), m) } // as movedRule
 	if same {
 		for _, rec := range conds {
-			if err := setAreas(e.f, rec, []grid.Range{{R1: rec.Range().R1 + m.DR, C1: rec.Range().C1 + m.DC, R2: rec.Range().R2 + m.DR, C2: rec.Range().C2 + m.DC}}); err != nil {
+			areas := slices.Clone(rec.Areas)
+			for i, r := range areas {
+				areas[i] = grid.Range{R1: r.R1 + m.DR, C1: r.C1 + m.DC, R2: r.R2 + m.DR, C2: r.C2 + m.DC}
+			}
+			if err := setAreas(e.f, rec, areas); err != nil {
 				return res, err
 			}
 		}
-		if err := e.rewriteCondRecords(func(f, home string) string { return formula.MoveRefs(f, home, home, m) }); err != nil {
+		if err := e.rewriteCondRecords(movedAs); err != nil {
 			return res, err
 		}
 	} else {
 		// Rules already recorded first: the ones re-made on the other
 		// sheet take their formulas from fix.
-		if err := e.rewriteCondRecords(func(f, home string) string { return formula.MoveRefs(f, home, home, m) }); err != nil {
+		if err := e.rewriteCondRecords(movedAs); err != nil {
 			return res, err
 		}
 		if err := e.placeRecords(to, conds, m.DR, m.DC, fix); err != nil {
@@ -1682,6 +1693,9 @@ func (e *Editor) MoveRange(from string, src grid.Range, to string, at grid.Range
 	}
 
 	if err := e.carryPartConds(carry); err != nil {
+		return res, err
+	}
+	if err := noteParted(); err != nil {
 		return res, err
 	}
 	notes, err := e.carryLines(from, given, to, []grid.Range{dst}, true)

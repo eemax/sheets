@@ -621,19 +621,20 @@ func (e *Editor) relines(target string, cols, whole bool, ins *lineInsert, rewri
 		was := n.RefersTo
 		if recs, _ := recordsOf([]excelize.DefinedName{n}, func(string) bool { return true }); len(recs) == 1 {
 			switch rec := recs[0]; {
-			case ins != nil && strings.EqualFold(rec.Sheet, target) && (rec.Kind == "style" || rec.Kind == "cond"):
-				if rec.Kind == "cond" {
-					rec.Args = condFormulas(rec.Args, func(f string) string { return grown(f, rec.Sheet) })
-				}
-				ref, args := ins.record(rec, was, rewrite(was, ""))
-				n.RefersTo, n.Comment = ref, Record{Kind: rec.Kind, Args: args}.Text()
+			case ins != nil && strings.EqualFold(rec.Sheet, target) && rec.Kind == "style":
+				n.RefersTo = ins.record(was, rewrite(was, ""))
 				if err := e.f.SetDefinedName(&n); err != nil {
 					return err
 				}
 				continue
 			case rec.Kind == "cond":
-				// The formulas of a recorded rule follow as the rule's do.
-				n.Comment = Record{Kind: rec.Kind, Args: condFormulas(rec.Args, func(f string) string { return grown(f, rec.Sheet) })}.Text()
+				if now, ok := edit(rec.Sheet).moveCond(rec); ok {
+					n.RefersTo, n.Comment = areasRef(rec.Sheet, now.Areas), now.Text()
+					if err := e.f.SetDefinedName(&n); err != nil {
+						return err
+					}
+					continue
+				}
 			case rec.Kind == "view" && !viewMoves(rec.Args):
 				// A freeze moves with the pane (see movePanes); gridlines
 				// and the like are not cells.
@@ -1053,7 +1054,7 @@ func (e *Editor) RenameSheet(from, to string) error {
 		delete(e.hasDrawings, from)
 		e.hasDrawings[to] = v
 	}
-	if err := e.rewriteCondRecords(func(f, _ string) string { return formula.RenameSheet(f, from, to) }); err != nil {
+	if err := e.rewriteCondRecords(func(f string, _ Record) string { return formula.RenameSheet(f, from, to) }); err != nil {
 		return err
 	}
 	e.patches.sheetEdits = append(e.patches.sheetEdits, sheetEdit{from: from, to: to})

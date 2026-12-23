@@ -1,0 +1,13 @@
+# The same rules: a row of cells put in the table's own columns.
+book: internal/cli/testdata/excel-edits/books/rules.xlsx
+show: linked
+show: rules
+excel: insert into range (range "A4:C4" of worksheet "Order" of wb) shift shift down
+excel: insert into range (range "A4:C4" of worksheet "Mix" of wb) shift shift down
+excel: insert into range (range "A4:C4" of worksheet "Wide" of wb) shift shift down
+excel: insert into range (range "A4:C4" of worksheet "Multi" of wb) shift shift down
+excel: insert into range (range "A4:C4" of worksheet "Side" of wb) shift shift down
+excel: insert into range (range "A4:C4" of worksheet "Inside" of wb) shift shift down
+excel: insert into range (range "A4:C4" of worksheet "Apart" of wb) shift shift down
+excel: insert into range (range "A4:C4" of worksheet "Refs" of wb) shift shift down
+excel: insert into range (range "A4:C4" of worksheet "Lost" of wb) shift shift down

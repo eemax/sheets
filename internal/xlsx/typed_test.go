@@ -3,6 +3,7 @@ package xlsx
 import (
 	"fmt"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -23,7 +24,7 @@ func typedBook(t testing.TB) []byte {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := excel.CaseBook(data, []excel.Case{{Family: "T", Cell: "A1", Formula: "1"}})
+	b, err := excel.CaseBook(data, []excel.Case{{Family: "T", Cell: "A1", Formula: "1", Own: true}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,6 +59,11 @@ func (l listed) asListed(got excel.Grid, row int) bool {
 	return err == nil && l.gives != "" && excel.CompareGrids(got, g) != excel.Differs
 }
 
+// deep are the formulas that go as deep or as far as Excel does. TestExcelRecorded
+// computes them; here a workbook of thousands of formulas, worked out several times
+// over, would run out of the time a command takes for it.
+var deep = regexp.MustCompile(`CountTo\(\d{4}|Forever|f\(f,|104857|VSTACK\(a,a\)|1638[45]|SEQUENCE\(\d{6}`)
+
 // TestTypedAsExcel types every formula of the recorded cases, and holds both
 // editors to what desktop Excel did with it: the result it shows, or none
 // where the engine does not know it, and how it is stored.
@@ -79,6 +85,9 @@ func TestTypedAsExcel(t *testing.T) {
 		if excel.CompareGrids(shows, x.Shows) != excel.Differs {
 			return "as Excel"
 		}
+		if x.Shows.String() == "#SPILL!" && len(shows) > 12 {
+			return "as Excel" // whose workbook had room for twelve rows
+		}
 		l, ok := apart[x.Formula]
 		if !ok || l.gives == "" {
 			l, ok = known[x.Formula]
@@ -92,11 +101,26 @@ func TestTypedAsExcel(t *testing.T) {
 		return "known to differ"
 	}
 	names := map[string]string{"rate": "D!$S$1", "nums": "D!$A$1:$A$8", "ten": "10", "tot": "Ten*2", "twice": "D!$A$1:$A$8*2"}
+	data, err := excel.ReadData(casesDir + "cases/data.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range data.More {
+		for _, n := range d.Names {
+			names[strings.ToLower(n.Name)] = formula.ToFile(n.Ref)
+		}
+	}
 	define := func(name, _ string) (string, bool) { d, ok := names[strings.ToLower(name)]; return d, ok }
 	var plain, all []excel.Typed
 	for _, x := range answers.Typed {
 		if x.Kind == excel.Constant {
 			continue // Excel refused it
+		}
+		if deep.MatchString(x.Formula) {
+			if dynamic := dynamicFormula(formula.ToFile(x.Formula), "T", define); dynamic != (x.Kind == excel.Dynamic) {
+				t.Errorf("=%s: a dynamic array %v, Excel stores it %s", x.Formula, dynamic, x.Kind)
+			}
+			continue
 		}
 		all = append(all, x)
 		if !dynamicFormula(formula.ToFile(x.Formula), "T", define) {
@@ -301,4 +325,60 @@ func TestTypedNamesAndTables(t *testing.T) {
 			}
 		}
 	})
+}
+
+var newer = regexp.MustCompile(`(?i)\b(LAMBDA|MAP|REDUCE|SCAN|BYROW|BYCOL|MAKEARRAY|ISOMITTED|GROUPBY|PIVOTBY|PERCENTOF|REGEX\w+|TRIMRANGE|TREND|LINEST|GROWTH|LOGEST)\b|[.]:|:[.]`)
+
+// TestTypedBooks writes the newer functions' formulas, as both editors store
+// them, into workbooks of a hundred, for desktop Excel to open (docs/excel-oracle.md):
+//
+//	SHEETS_TYPED_OUT=/tmp/typed go test ./internal/xlsx -run TestTypedBooks
+//	scripts/oracle.sh desktop --no-pdf --timeout 3m --out /tmp/typed/excel /tmp/typed/*.xlsx
+func TestTypedBooks(t *testing.T) {
+	out := os.Getenv("SHEETS_TYPED_OUT")
+	if out == "" {
+		t.Skip("SHEETS_TYPED_OUT is not set")
+	}
+	b, err := os.ReadFile("testdata/excel-typed.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	answers, err := excel.ParseTyped(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var all []string
+	for _, x := range answers.Typed {
+		if x.Kind != excel.Constant && newer.MatchString(x.Formula) && !deep.MatchString(x.Formula) {
+			all = append(all, x.Formula)
+		}
+	}
+	book := typedBook(t)
+	for n := 0; len(all) > 0; n++ {
+		part := all[:min(100, len(all))]
+		all = all[len(part):]
+		// Every other book by the editor that streams, until it hands over.
+		open := func() (interface {
+			Set(sheet string, row, col int, v input.Value) error
+			Render() ([]byte, error)
+		}, error) {
+			if n%2 == 0 {
+				return OpenAuto("t.xlsx", book)
+			}
+			return OpenEditorData("t.xlsx", book)
+		}
+		e, err := open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, f := range part {
+			row, col := excel.TypedCell(i + 1)
+			must(t, e.Set("T", row, col, input.Value{Formula: "=" + f}))
+		}
+		b, err := e.Render()
+		if err != nil {
+			t.Fatal(err)
+		}
+		must(t, writeAtomic(fmt.Sprintf("%s/typed-%02d.xlsx", out, n), b)) // as a command saves it
+	}
 }

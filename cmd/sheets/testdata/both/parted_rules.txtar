@@ -1,0 +1,80 @@
+# A rule that parted as a table's row went stands on cells no one range holds.
+# What is pasted later colours no cell the rule never covered, and fmt keeps it.
+stdin fruit.tsv
+exec sheets write base.xlsx D!A1
+exec sheets table add base.xlsx D!A1:C7 Fruit
+exec sheets cond base.xlsx D!A2:E10 '=$B2>4' fill=lightyellow
+exec sheets script base.xlsx -e 'workbook.getTable("Fruit").deleteRowsAt(2, 1)'
+exec sheets cond base.xlsx D --list
+stdout '^D!A2:E3 A4:C9 .*=\$B2>4'
+exec sheets style base.xlsx --list
+stdout 'D!A2:E3,A4:C9 +cond'
+
+# An empty cell pasted on C5 takes C5 out, and nothing else.
+cp base.xlsx x.xlsx
+exec sheets copy x.xlsx D!G2 D!C5
+exec sheets cond x.xlsx D --list
+stdout -count=1 '=\$B2>4'
+stdout '^D!A2:E3 A4:C4 A5:B5 A6:C9 .*=\$B2>4'
+stdout '^D!D4:E4 .*#REF!>4'
+stdout '^D!D5:E10 .*=\$B4>4'
+! stdout '=\$B[56]>4'
+
+# So for cells moved away beside the table.
+cp base.xlsx x.xlsx
+exec sheets move x.xlsx D!E6:E7 D!H6
+exec sheets cond x.xlsx D --list
+stdout '^D!A2:E3 A4:C9 .*=\$B2>4'
+stdout '^D!H6:H7 .*=\$B5>4'
+! stdout '=\$B6>4'
+
+# A copy has the rule over the same cells, on another sheet too.
+cp base.xlsx x.xlsx
+exec sheets sheet add x.xlsx E
+exec sheets copy x.xlsx D!A2:E10 D!K2
+exec sheets copy x.xlsx D!A2:E10 E!A2
+exec sheets cond x.xlsx D --list
+stdout '^D!K2:O3 K4:M9 .*=\$B2>4.*kept by fmt'
+exec sheets cond x.xlsx E --list
+stdout '^E!A2:E3 A4:C9 .*=\$B2>4.*kept by fmt'
+
+# Rows deleted above and in it, then fmt: it stays.
+cp base.xlsx x.xlsx
+exec sheets rows delete x.xlsx D!2:3
+exec sheets cond x.xlsx D --list
+stdout '^D!A2:C7 .*=\$B2>4'
+exec sheets fmt x.xlsx
+! stdout 'lost: '
+exec sheets cond x.xlsx D --list
+stdout '^D!A2:C7 .*=\$B2>4.*kept by fmt'
+
+# --clear takes off what lies within its cells, and the record with it.
+cp base.xlsx x.xlsx
+exec sheets cond x.xlsx D!A2:E9 --clear
+exec sheets cond x.xlsx D --list
+! stdout '=\$B2>4'
+exec sheets style x.xlsx --list
+! stdout '=\$B2>4'
+
+# A rule whose first row goes, or some of whose cells read what moved, is put
+# down elsewhere as it reads now.
+stdin fruit.tsv
+exec sheets write y.xlsx D!A1
+exec sheets cond y.xlsx D!A3:E7 '=$B3>4' bold
+exec sheets rows delete y.xlsx D!3
+exec sheets copy y.xlsx D!A4:C5 D!K4
+exec sheets cond y.xlsx D --list
+stdout '^D!K4:M5 .*=\$L4>4|^D!K4:M5 .*=\$B4>4'
+! stdout '#REF!'
+
+-- fruit.tsv --
+Item	Units	Price		Beside
+Apple	3	1.5		10
+Pear	1	2.5		20
+Plum	2	3.5		30
+Fig	5	4.5		40
+Lime	4	5.5		50
+Kiwi	6	6.5		60
+				70
+				80
+				90

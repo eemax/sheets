@@ -47,6 +47,12 @@ func (e *Engine) formulaIn(sheet string, row, col int) string {
 	return text
 }
 
+// StartBook is a Book that knows the first row and column a sheet uses, as
+// Extent gives the last: what a LAMBDA gives from before them is not known.
+type StartBook interface {
+	Start(sheet string) (row, col int)
+}
+
 // HiddenBook is a Book that knows which rows are hidden: SUBTOTAL and
 // AGGREGATE leave them out.
 type HiddenBook interface {
@@ -72,6 +78,14 @@ type Engine struct {
 	parsed map[string]parsed
 	texts  textOrder
 	reads  map[string]*textRead
+	// Patterns read, by their texts, and the steps all matches took.
+	patterns map[string]*rxProgram
+	// patternSize is how many instructions they make together.
+	patternSize int
+	matching    int
+	runaways    int // how many formulas went beyond the steps their LAMBDAs may take
+	naming      int // how many names are being worked out, one within the other
+	nested      int // how deep the LAMBDAs at work are in parts of formulas
 	// cycle is set when a circular reference was met.
 	Cycle bool
 }
@@ -145,6 +159,11 @@ func (e *Engine) Compute(sheet string, row, col int) Value {
 	return v
 }
 
+// Forget has a formula's result unknown for all that reads it from now on.
+func (e *Engine) Forget(sheet string, row, col int, why string) {
+	e.memo[key(sheet, row, col)] = Unknown("it reads " + grid.FormatRef(sheet, grid.Range{R1: row, C1: col, R2: row, C2: col}) + ", whose result is unknown here (" + why + ")")
+}
+
 // ArrayOf gives the whole result of an array formula computed so far.
 func (e *Engine) ArrayOf(sheet string, row, col int) (*Arr, bool) {
 	a, ok := e.arrays[key(sheet, row, col)]
@@ -205,10 +224,13 @@ func (e *Engine) evalCell(sheet string, row, col int, text string) Value {
 // an array formula's whole result.
 func (e *Engine) evalOnce(sheet string, row, col int, n *node, array bool, fill Area) (Value, *Arr) {
 	var failed *Value
-	c := &ctx{e: e, sheet: sheet, row: row, col: col, arr: array, array: array, root: n, failed: &failed, whole: &wholeEnd{rows: -1}}
+	c := &ctx{e: e, sheet: sheet, row: row, col: col, arr: array, array: array, root: n, failed: &failed, calls: &effort{}, whole: &wholeEnd{rows: -1}}
 	v := c.eval(n)
 	if failed != nil {
 		return *failed, nil
+	}
+	if c.calls.near {
+		return unsupported("its LAMBDAs call themselves about as deep as Excel goes: whether it is #NUM! there is not known"), nil
 	}
 	if unknownValue(v) {
 		return v, nil
@@ -230,12 +252,14 @@ func (e *Engine) evalOnce(sheet string, row, col int, n *node, array bool, fill 
 			}
 			a = a.solid()
 		}
-		if refs(a) {
+		if refs(a) || a.has(func(x Value) bool { return x.Kind == Func }) {
 			// Elements that are references (INDEX over an array) show the
 			// values they refer to.
 			b := newArr(a.Rows, a.Cols)
 			for i, x := range a.V {
-				b.V[i] = c.child(false).scalar(x)
+				if b.V[i] = c.child(false).scalar(x); x.Kind == Func {
+					b.V[i] = finalScalar(x)
+				}
 			}
 			a = b
 		}
@@ -268,8 +292,11 @@ func sameArr(a, b *Arr) bool {
 // finalScalar is a formula's result as a cell holds it: a blank read
 // through a reference shows as 0.
 func finalScalar(v Value) Value {
-	if v.Kind == Empty {
+	switch v.Kind {
+	case Empty:
 		return num(0)
+	case Func:
+		return errv(ErrCalc) // =LAMBDA(x,x)
 	}
 	return v
 }
@@ -347,6 +374,13 @@ type ctx struct {
 	// failed holds the first thing met that the engine cannot compute,
 	// shared by the whole formula.
 	failed **Value
+	// calls counts what LAMBDAs do, shared likewise; depth is how many of them
+	// are at work, one within the other, here.
+	calls   *effort
+	depth   int
+	stack   int  // what they hold (see stackMost)
+	helpers int  // how many of MAP and its like are
+	handing bool // in one whose result another function reads
 }
 
 // cell reads a cell for the formula, noting a result the engine cannot
@@ -367,13 +401,20 @@ func (c *ctx) child(arr bool) *ctx {
 
 func (c *ctx) eval(n *node) Value {
 	if n.plus {
-		if v := c.evalNode(n); v.Kind != Ref {
+		if v := c.evaluated(n); v.Kind != Ref {
 			return v
 		} else if c.lifts(v) {
 			return arrOf(c.spread(v))
 		} else {
 			return c.scalar(v)
 		}
+	}
+	return c.evaluated(n)
+}
+
+func (c *ctx) evaluated(n *node) Value {
+	if c.depth > 0 {
+		return c.counted(n)
 	}
 	return c.evalNode(n)
 }
@@ -454,6 +495,12 @@ func (c *ctx) evalNode(n *node) Value {
 		return Value{Kind: Ref, Ref: &RefV{Sheet: sheet, Areas: areas}}
 	case nCall:
 		return c.call(n)
+	case nInvoke:
+		return c.invoke(c.eval(n.args[0]), n.args[1:])
+	case nFunc:
+		return Value{Kind: Func, Fn: &function{name: n.str}}
+	case nValue:
+		return n.val
 	}
 	return errv(ErrValue)
 }
@@ -492,7 +539,13 @@ func (c *ctx) name(n *node) Value {
 	if n.sheet != "" {
 		d.sheet = n.sheet // its own words are read on the sheet it was looked up on
 	}
-	return d.eval(p)
+	if c.e.naming++; c.e.naming > 64 {
+		c.e.naming--
+		return c.fail(unsupported("its names are defined through each other"))
+	}
+	v := d.eval(p)
+	c.e.naming--
+	return v
 }
 
 // ---- values of references ----

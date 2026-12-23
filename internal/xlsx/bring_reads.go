@@ -101,6 +101,12 @@ func (b *bringing) lacks(f string, uses *[]*broughtName) (out []string) {
 	for _, s := range d.Spans {
 		add(s.First + ":" + s.Last)
 	}
+	b.fills(f, func(_ string, at [2]int) string {
+		for _, what := range b.arrays[at] {
+			add(what)
+		}
+		return ""
+	})
 	elsewhere := map[string]bool{}
 	for _, n := range d.Scoped {
 		if other(n.Sheet) {
@@ -290,6 +296,51 @@ func (b *bringing) calls(f string, seen map[*broughtName]bool, fns ...string) bo
 	return false
 }
 
+// fills has fn rewrite what a formula reads of the sheet's dynamic arrays by where they
+// begin (D2#); "" leaves it.
+func (b *bringing) fills(f string, fn func(ref string, at [2]int) string) string {
+	if strings.Contains(f, "ANCHORARRAY(") { // as a rule's stands in the file
+		return formula.ToFile(b.fills(formula.FromFile(f), fn))
+	}
+	return formula.SpillRefs(f, b.own, func(ref, sheet string) string {
+		row, col, ok := grid.ParseCell(strings.ReplaceAll(ref[strings.LastIndexByte(ref, '!')+1:], "$", ""))
+		if ok && strings.EqualFold(sheet, b.own) {
+			if now := fn(ref, [2]int{row, col}); now != "" {
+				return now
+			}
+		}
+		return ref + "#"
+	})
+}
+
+// stay finds the formulas that cannot come. One that reads an array by where it begins
+// stays with it: only the array's values come, and D2# is #REF! over those.
+func (b *bringing) stay() {
+	b.arrays = map[[2]int][]string{}
+	for again := true; again; {
+		again = false
+		b.sheet.Each(b.sheet.Used(), func(row, col int, c *grid.Cell) {
+			at := [2]int{row, col}
+			if c.Formula == "" || b.arrays[at] != nil {
+				return
+			}
+			if lacks := b.lacks(strings.TrimPrefix(strings.TrimSpace(c.Formula), "="), nil); len(lacks) > 0 {
+				b.arrays[at], again = lacks, true
+				b.stays[at] = andList(lacks)
+			}
+		})
+		again = again && len(b.sheet.Spills) > 0 // which another may read
+		for _, n := range b.names {              // one may read an array that stays
+			n.asked = false
+		}
+	}
+	b.sheet.Each(b.sheet.Used(), func(row, col int, c *grid.Cell) {
+		if c.Formula != "" && b.arrays[[2]int{row, col}] == nil {
+			b.comes(c.Formula) // with the names it uses
+		}
+	})
+}
+
 // comes tells whether a formula can come as it is, and what it lacks where it
 // cannot. What it uses then comes too.
 func (b *bringing) comes(f string) (what string, ok bool) {
@@ -346,7 +397,7 @@ func (b *bringing) renamed(f string) string {
 // =A1>Rates!$B$1 is =A1>0.25. ok is false where that does not do.
 func (b *bringing) valued(f string) (string, bool) {
 	f = strings.TrimPrefix(strings.TrimSpace(f), "=")
-	f = b.unnamed(f)
+	f = b.spread(b.unnamed(f))
 	ok := true
 	f = formula.FixedRefs(f, b.own, func(ref, home string) string {
 		if strings.EqualFold(home, b.own) {
@@ -369,6 +420,24 @@ func (b *bringing) valued(f string) (string, bool) {
 	}
 	_, ok = b.comes(f)
 	return f, ok
+}
+
+// spread puts the cells an array filled where a formula reads it by where it begins and
+// only its values come: D2:D9 for D2#.
+func (b *bringing) spread(f string) string {
+	return b.fills(f, func(ref string, at [2]int) string {
+		i := slices.IndexFunc(b.sheet.Spills, func(r grid.Range) bool { return r.R1 == at[0] && r.C1 == at[1] })
+		if i < 0 || b.arrays[at] == nil {
+			return ""
+		}
+		// Its values are there, in the cells it filled.
+		r := b.sheet.Spills[i]
+		end := grid.CellName(r.R2, r.C2)
+		if strings.Contains(ref, "$") {
+			end = "$" + grid.ColName(r.C2) + "$" + strconv.Itoa(r.R2)
+		}
+		return ref + ":" + end
+	})
 }
 
 // inStead is a name's text as it stands in a formula for the name: in parentheses,
