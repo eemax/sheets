@@ -289,61 +289,84 @@ func sortPart(b []byte, r, used grid.Range, perm []int, text func(row, col int) 
 	if from < 0 {
 		return nil, nil, false
 	}
+	type madeRow struct {
+		xml   []byte
+		looks [][2]int // cells whose look went
+		ok    bool
+	}
+	made := make([]madeRow, len(perm))
+	sideBySideIn(len(perm), 64, func(first, last int) {
+		for i := first; i < last; i++ {
+			made[i].xml, made[i].looks, made[i].ok = sortedRow(rows, r, i, perm[i], text)
+		}
+	})
 	out := make([]byte, 0, len(b)+len(b)/16)
 	out = append(out, b[:from]...)
-	for i, p := range perm {
-		row, own, src := r.R1+i, rows[i], rows[p]
-		inside := func(c partCell) bool { return c.col >= r.C1 && c.col <= r.C2 }
-		cells := make([]partCell, 0, max(len(own.cells), len(src.cells)))
-		for _, c := range own.cells {
-			if c.col < r.C1 {
-				cells = append(cells, c)
-			}
+	for _, m := range made {
+		if !m.ok {
+			return nil, nil, false
 		}
-		for _, c := range src.cells {
-			if inside(c) {
-				xml, tag, looks, ok := movedCell(c, row, text(row, c.col))
-				if !ok {
-					return nil, nil, false
-				}
-				if looks {
-					touched[[2]int{row, c.col}], touched[[2]int{r.R1 + p, c.col}] = true, true
-				}
-				cells = append(cells, partCell{c.col, xml, tag})
-			}
+		for _, at := range m.looks {
+			touched[at] = true
 		}
-		for _, c := range own.cells {
-			if c.col > r.C2 {
-				cells = append(cells, c)
-			}
-		}
-		if own.tag == nil {
-			if len(cells) == 0 {
-				continue
-			}
-			own.tag = []byte(`<row r="` + strconv.Itoa(row) + `">`)
-		}
-		tag := own.tag
-		if p != i { // it is said to help reading, and may not hold now
-			tag = spansAttr.ReplaceAll(tag, nil)
-		}
-		if len(cells) == 0 {
-			if out = append(out, tag...); tag[len(tag)-2] != '/' {
-				out = append(out, "</row>"...)
-			}
-			continue
-		}
-		if tag[len(tag)-2] == '/' {
-			out = append(append(out, tag[:len(tag)-2]...), '>')
-		} else {
-			out = append(out, tag...)
-		}
-		for _, c := range cells {
-			out = append(out, c.xml...)
-		}
-		out = append(out, "</row>"...)
+		out = append(out, m.xml...)
 	}
 	return append(out, b[to:]...), touched, true
+}
+
+// sortedRow is the i-th row of those sorted, which was the p-th; ok is false
+// when its cells hold what the full editor has to move.
+func sortedRow(rows []partRow, r grid.Range, i, p int, text func(row, col int) string) (out []byte, touched [][2]int, ok bool) {
+	row, own, src := r.R1+i, rows[i], rows[p]
+	inside := func(c partCell) bool { return c.col >= r.C1 && c.col <= r.C2 }
+	cells := make([]partCell, 0, max(len(own.cells), len(src.cells)))
+	for _, c := range own.cells {
+		if c.col < r.C1 {
+			cells = append(cells, c)
+		}
+	}
+	for _, c := range src.cells {
+		if inside(c) {
+			xml, tag, looks, ok := movedCell(c, row, text(row, c.col))
+			if !ok {
+				return nil, nil, false
+			}
+			if looks {
+				touched = append(touched, [2]int{row, c.col}, [2]int{r.R1 + p, c.col})
+			}
+			cells = append(cells, partCell{c.col, xml, tag})
+		}
+	}
+	for _, c := range own.cells {
+		if c.col > r.C2 {
+			cells = append(cells, c)
+		}
+	}
+	if own.tag == nil {
+		if len(cells) == 0 {
+			return nil, nil, true
+		}
+		own.tag = []byte(`<row r="` + strconv.Itoa(row) + `">`)
+	}
+	tag := own.tag
+	if p != i { // it is said to help reading, and may not hold now
+		tag = spansAttr.ReplaceAll(tag, nil)
+	}
+	if len(cells) == 0 {
+		if out = append(out, tag...); tag[len(tag)-2] != '/' {
+			out = append(out, "</row>"...)
+		}
+		return out, touched, true
+	}
+	if tag[len(tag)-2] == '/' {
+		out = append(append(out, tag[:len(tag)-2]...), '>')
+	} else {
+		out = append(out, tag...)
+	}
+	for _, c := range cells {
+		out = append(out, c.xml...)
+	}
+	return append(out, "</row>"...), touched, true
 }
 
 // readRow takes a row apart into its cells; false when it holds more than

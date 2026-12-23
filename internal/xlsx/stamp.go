@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
@@ -346,6 +347,36 @@ func rewriteCells(b []byte, want func(ref string) bool, fn func(cell []byte, ref
 	return append(out, b[last:]...)
 }
 
+// rewriteAside is rewriteCells for a large sheet too, its rows in pieces side by
+// side: want and fn are called from several at once.
+func rewriteAside(b []byte, want func(ref string) bool, fn func(cell []byte, ref string) []byte) []byte {
+	if len(b) < 4*rowsPiece || bytes.Contains(b, []byte("<!")) {
+		return rewriteCells(b, want, fn)
+	}
+	cuts := []int{0}
+	for at := rowsPiece; at < len(b); at += rowsPiece {
+		j := bytes.Index(b[at:], []byte("<row "))
+		if j < 0 {
+			break
+		}
+		at += j
+		// Cells that do not say their row take it from the row's own number.
+		if e := bytes.IndexByte(b[at:], '>'); e < 0 || !bytes.Contains(b[at:at+e], []byte(` r="`)) {
+			return rewriteCells(b, want, fn)
+		}
+		cuts = append(cuts, at)
+	}
+	out := make([][]byte, len(cuts))
+	inTurn(len(cuts), func(i int) {
+		end := len(b)
+		if i+1 < len(cuts) {
+			end = cuts[i+1]
+		}
+		out[i] = rewriteCells(b[cuts[i]:end:end], want, fn)
+	})
+	return bytes.Join(out, nil)
+}
+
 // cellCounter gives the place of cells that do not say theirs: next to the
 // one before, in the row after the one before, as Excel counts them.
 type cellCounter struct{ at, row, col int }
@@ -394,10 +425,13 @@ func isLetter(c byte) bool { return c|0x20 >= 'a' && c|0x20 <= 'z' }
 // array holds.)
 func storeResults(b []byte, res map[string]grid.Cell) []byte {
 	var arrays []grid.Range
-	b = rewriteCells(b, func(ref string) bool { _, ok := res[ref]; return ok }, func(m []byte, ref string) []byte {
+	var mu sync.Mutex
+	b = rewriteAside(b, func(ref string) bool { _, ok := res[ref]; return ok }, func(m []byte, ref string) []byte {
 		out, array := storeResult(m, res[ref])
 		if array != nil && !res[ref].Computed {
+			mu.Lock()
 			arrays = append(arrays, *array)
+			mu.Unlock()
 		}
 		return out
 	})

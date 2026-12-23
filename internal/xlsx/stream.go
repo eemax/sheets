@@ -72,6 +72,7 @@ type StreamEditor struct {
 	// known of it, and known its formulas looked at (see facts.go, quick.go).
 	st     *State
 	facts  *facts
+	loose  bool // the file is written for the next command of a run (see loose.go)
 	known  *knownFormulas
 	shared bool // wb's cells are the held workbook's
 	path   string
@@ -867,11 +868,21 @@ func (s *StreamEditor) lines(sheet string, op streamOp) error {
 		m := op.moved(f.text, f.sheet)
 		return op.grown(m, f.sheet) != m
 	}
-	for k, f := range before {
-		if s.recompute[k] || grows(f) || movedResult(rs, f.sheet, f.row, f.col, f.text, name, hit) {
-			if k2, ok := rekey(k); ok {
-				recompute[k2] = true
-			}
+	keys := slices.Collect(maps.Keys(before))
+	reach := make([]bool, len(keys))
+	rs.linked("", "") // so that what rs notes of its names is noted
+	sideBySide(len(keys), func(from, to int) {
+		for i := from; i < to; i++ {
+			f := before[keys[i]]
+			reach[i] = s.recompute[keys[i]] || grows(f) || movedResult(rs, f.sheet, f.row, f.col, f.text, name, hit)
+		}
+	})
+	for i, k := range keys {
+		if !reach[i] {
+			continue
+		}
+		if k2, ok := rekey(k); ok {
+			recompute[k2] = true
 		}
 	}
 	changed := map[cellKey]string{}

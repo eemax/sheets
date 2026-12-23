@@ -433,12 +433,23 @@ func (e *Editor) relines(target string, cols, whole bool, ins *lineInsert, rewri
 	// Each formula goes back as it was: a dynamic array as one, any other
 	// as a plain formula, however its text reads.
 	dynamic := map[cellKey]bool{}
-	for _, f := range all {
+	// What the lines do to each formula takes longest, and none waits for
+	// another's.
+	texts, reach := make([]string, len(all)), make([]bool, len(all))
+	rs.linked("", "") // so that what rs notes of its names is noted
+	sideBySide(len(all), func(from, to int) {
+		for i := from; i < to; i++ {
+			f := all[i]
+			texts[i] = grown(f.text, f.sheet)
+			reach[i] = texts[i] != rewrite(f.text, f.sheet) || movedResult(rs, f.sheet, f.row, f.col, f.text, target, hit)
+		}
+	})
+	for i, f := range all {
 		wasDynamic := e.wasDynamic(f.sheet, grid.CellName(f.row, f.col))
 		if err := e.f.SetCellFormula(f.sheet, grid.CellName(f.row, f.col), ""); err != nil {
 			return err
 		}
-		m := formulaAt{sheet: f.sheet, row: f.row, col: f.col, text: grown(f.text, f.sheet), pending: f.pending, stored: f.stored, staleRes: f.staleRes, unprefixed: f.unprefixed,
+		m := formulaAt{sheet: f.sheet, row: f.row, col: f.col, text: texts[i], pending: f.pending, stored: f.stored, staleRes: f.staleRes, unprefixed: f.unprefixed,
 			written: f.written, prior: f.prior, priorKnown: f.priorKnown, priorBlank: f.priorBlank}
 		rg, isArray := arrays[keyOf(f.sheet, f.row, f.col)]
 		if strings.EqualFold(f.sheet, target) {
@@ -468,7 +479,7 @@ func (e *Editor) relines(target string, cols, whole bool, ins *lineInsert, rewri
 		// Lines that come or go below or right of a blocked array may take
 		// away what blocks it.
 		freed := wasDynamic && strings.EqualFold(f.sheet, target) && e.isBlocked(f) && hit(grid.Range{R1: f.row, C1: f.col, R2: grid.MaxRows, C2: grid.MaxCols})
-		if freed || e.recompute[keyOf(f.sheet, f.row, f.col)] || m.text != rewrite(f.text, f.sheet) || movedResult(rs, f.sheet, f.row, f.col, f.text, target, hit) {
+		if freed || e.recompute[keyOf(f.sheet, f.row, f.col)] || reach[i] {
 			recompute[keyOf(m.sheet, m.row, m.col)] = true
 		}
 	}

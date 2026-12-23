@@ -467,27 +467,47 @@ func (g *sorting) check() error {
 // other rows (a running total, a change from the row above) fill a column
 // alike, so the column means the same in the new order.
 func (g *sorting) checkFormulas(to []int) error {
-	s, r, sheet := g.s, g.r, g.s.Name
+	s, r := g.s, g.r
 	pattern := map[int]bool{} // columns filled alike with formulas
-	for col := r.C1; col <= r.C2; col++ {
-		key, alike := "", true
-		for row := r.R1; row <= r.R2 && alike; row++ {
+	alike := make([]bool, r.Cols())
+	inTurn(len(alike), func(i int) {
+		col, key := r.C1+i, ""
+		for row := r.R1; row <= r.R2; row++ {
 			c := s.At(row, col)
 			if c == nil || c.Formula == "" {
-				alike = false
-				break
+				return
 			}
 			k, _ := formula.Pattern(c.Formula, row, col)
 			if key == "" {
 				key = k
 			}
-			alike = k == key
+			if k != key {
+				return
+			}
 		}
-		pattern[col] = alike
+		alike[i] = true
+	})
+	for i, is := range alike {
+		pattern[r.C1+i] = is
 	}
+	// Rows some at a time, side by side: what is wrong first is said.
+	const each = 256
+	last := min(r.R2, max(r.R1, s.Used().R2))
+	wrong := make([]error, (last-r.R1)/each+1)
 	rs := g.names()
+	inTurn(len(wrong), func(i int) {
+		part := grid.Range{R1: r.R1 + i*each, C1: r.C1, C2: r.C2}
+		part.R2 = min(last, part.R1+each-1)
+		wrong[i] = g.checkRows(part, to, pattern, rs)
+	})
+	return cmp.Or(wrong...)
+}
+
+// checkRows is checkFormulas for some of the rows.
+func (g *sorting) checkRows(part grid.Range, to []int, pattern map[int]bool, rs *resolver) error {
+	s, r, sheet := g.s, g.r, g.s.Name
 	var bad error
-	s.Each(r, func(row, col int, c *grid.Cell) {
+	s.Each(part, func(row, col int, c *grid.Cell) {
 		if bad != nil || c.Formula == "" {
 			return
 		}
