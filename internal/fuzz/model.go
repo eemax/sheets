@@ -239,6 +239,10 @@ func (m *model) command(w []string, stdin string) {
 			fail("write: %v", w)
 			return
 		}
+		if t := m.r.tableNow(w[1]); t != nil && !m.isSheet(w[1]) && slices.Contains(w, "--append") {
+			m.appendRows(t.sheet, t, grid.Range{}, tsvLines(stdin))
+			return
+		}
 		k, rg, err := m.target(w[1], "")
 		if err != nil {
 			fail("write %s: %v", w[1], err)
@@ -246,7 +250,10 @@ func (m *model) command(w []string, stdin string) {
 		}
 		rows := tsvLines(stdin)
 		if slices.Contains(w, "--append") {
-			m.appendRows(k, rows)
+			if rg.Rows() == grid.MaxRows {
+				rg = grid.Range{}
+			}
+			m.appendRows(k, nil, rg, rows)
 			return
 		}
 		for i, line := range rows {
@@ -1026,6 +1033,9 @@ func checkTyped(e Edit, wb, before *grid.Workbook) string {
 			}
 		}
 	case "write":
+		if slices.Contains(e.Args, "--append") {
+			break // its cell says which table, not where the rows go
+		}
 		if len(e.Args) < 3 {
 			return ""
 		}

@@ -208,28 +208,81 @@ func totalWord(s string) bool {
 		!strings.ContainsAny(strings.TrimSpace(s)[:1], "0123456789(")
 }
 
-// appendsTo is the table rows added to a sheet go to, nil when it has none;
-// known is false when the model cannot tell.
-func (rc *reach) appendsTo(k string) (b *block, known bool) {
+// appendsTo is the table rows added to a sheet go to, nil when it has none:
+// the Excel table named, the one a cell given is in, the only one, or the only
+// one that has all the names the rows begin with. known is false when the model
+// cannot tell, which is where sheets may refuse too.
+func (rc *reach) appendsTo(k string, named *table, at grid.Range, names []string) (b *block, known bool) {
 	for p, c := range rc.now[k] {
 		if c.unsure || rc.holds(k, p).unsure {
 			return nil, false
 		}
 	}
 	found, unclear := rc.tablesOn(k)
-	for i := range found {
-		if b == nil || found[i].rg.R2 > b.rg.R2 {
-			b = &found[i]
+	cell := at.R1 > 0 && at.R1 == at.R2 && at.C1 == at.C2 // not a sheet alone, whose range is empty
+	for i, f := range found {
+		if named != nil && f.excel == named || named == nil && cell && f.rg.Contains(at.R1, at.C1) {
+			return &found[i], true
 		}
 	}
-	// Of two that end in one row it is the first, by their first row and column.
-	return b, !slices.ContainsFunc(unclear, func(rg grid.Range) bool {
-		return b == nil || rg.R2 > b.rg.R2 || rg.R2 == b.rg.R2 && (rg.R1 < b.rg.R1 || rg.R1 == b.rg.R1 && rg.C1 < b.rg.C1)
-	})
+	switch {
+	case named != nil || cell || len(unclear) > 0:
+		return nil, false
+	case len(found) == 0:
+		return nil, true
+	case len(found) == 1:
+		return &found[0], true
+	}
+	for i, f := range found {
+		has := map[string]bool{}
+		for c := f.rg.C1; c <= f.rg.C2; c++ {
+			has[strings.ToLower(strings.TrimSpace(rc.now[k][[2]int{f.rg.R1, c}].text))] = true
+		}
+		if len(names) == 0 || slices.ContainsFunc(names, func(n string) bool { return n == "" || !has[n] }) {
+			continue
+		}
+		if b != nil {
+			return nil, false
+		}
+		b = &found[i]
+	}
+	return b, b != nil
+}
+
+// room is how rows from at on make room in a block: in its columns alone where
+// what stands beside it would be parted; known is false where that hangs on
+// what lies below, or sheets may refuse.
+func (rc *reach) room(k string, b *block, at int) (alone, known bool) {
+	var above, near, beside, below, own bool
+	for p := range rc.now[k] {
+		if blank, _ := rc.blank(k, p); blank {
+			continue
+		}
+		if p[1] >= b.rg.C1 && p[1] <= b.rg.C2 {
+			own = own || p[0] > b.rg.R2
+			continue
+		}
+		above = above || p[0] >= b.rg.R1 && p[0] < at
+		near = near || p[0] == at-1
+		beside = beside || p[0] >= at && p[0] <= b.rg.R2
+		below = below || p[0] >= at
+	}
+	for _, t := range rc.tables {
+		if t.sheet == k && t != b.excel && t.rg.R2 >= at && (t.rg.C1 < b.rg.C1 || t.rg.C2 > b.rg.C2) {
+			return false, false
+		}
+	}
+	switch {
+	case !below || !above && !beside:
+		return false, true
+	case own || !beside:
+		return false, false
+	}
+	return true, true
 }
 
 // appendRows models `write Sheet --append` of the lines of a TSV.
-func (m *model) appendRows(k string, lines []string) {
+func (m *model) appendRows(k string, named *table, at grid.Range, lines []string) {
 	rc := m.r
 	if rc == nil {
 		m.why = "write --append, without the model of the reach"
@@ -243,7 +296,14 @@ func (m *model) appendRows(k string, lines []string) {
 		}
 		rows = append(rows, row)
 	}
-	b, known := rc.appendsTo(k)
+	var names []string
+	for _, v := range rows[0] {
+		names = append(names, strings.ToLower(strings.TrimSpace(v.Text)))
+	}
+	if slices.ContainsFunc(rows[0], func(v input.Value) bool { return v.Kind != grid.Text || v.Formula != "" }) {
+		names = nil
+	}
+	b, known := rc.appendsTo(k, named, at, names)
 	if !known {
 		m.why = "write --append: which table the rows go to is a guess"
 		return
@@ -253,9 +313,16 @@ func (m *model) appendRows(k string, lines []string) {
 	if used.R2 > 0 {
 		first, left = used.R2+1, used.C1
 	}
+	end := used.R2 // the last row in use, in the table's columns
 	var cols []int
 	if b != nil {
-		left = b.rg.C1
+		left, end = b.rg.C1, 0
+		for p := range rc.now[k] {
+			if blank, _ := rc.blank(k, p); !blank && p[1] >= b.rg.C1 && p[1] <= b.rg.C2 {
+				end = max(end, p[0])
+			}
+		}
+		first = end + 1
 		// A first row of the table's labels says which columns the values are.
 		named := map[string]int{}
 		for c := b.rg.C1; c <= b.rg.C2; c++ {
@@ -300,7 +367,7 @@ func (m *model) appendRows(k string, lines []string) {
 	n := len(rows)
 	if b != nil {
 		body, inserted := b.body(), 0
-		if b.total || b.rg.R2 < used.R2 {
+		if b.total || b.rg.R2 < end {
 			inserted = body.R2 + 1
 			if b.total {
 				for c := b.rg.C1; c <= used.C2; c++ {
@@ -312,7 +379,21 @@ func (m *model) appendRows(k string, lines []string) {
 					}
 				}
 			}
-			m.insertRows(k, inserted, n)
+			alone, known := rc.room(k, b, inserted)
+			switch {
+			case !known:
+				m.why = "write --append: what moves is a guess"
+				return
+			case alone:
+				for range n {
+					m.band(k, b.rg.C1, b.rg.C2, inserted, 1)
+				}
+				if b.excel != nil && b.total {
+					b.excel.rg.R2 += n
+				}
+			default:
+				m.insertRows(k, inserted, n)
+			}
 			first = inserted
 		} else if b.excel != nil {
 			if over := first + n - 1 - body.R2; over > 0 {
@@ -418,7 +499,7 @@ func (m *model) fillDown(k string, b block, first, n int, given map[[2]int]bool)
 
 // Generated edits.
 
-// appendEdit adds rows to a sheet's last table, plain or Excel's.
+// appendEdit adds rows to a table of a sheet, plain or Excel's.
 func (g *gen) appendEdit(e *Edit) {
 	s, _ := g.pickTable()
 	if s == nil || g.chance(0.5) {
@@ -426,7 +507,19 @@ func (g *gen) appendEdit(e *Edit) {
 	}
 	k := strings.ToLower(s.Name)
 	rc := newReach(g.wb)
-	b, _ := rc.appendsTo(k)
+	target := s.Name
+	found, _ := rc.tablesOn(k)
+	var b *block
+	if len(found) > 0 {
+		// Of several, one is named, as whoever adds rows is to.
+		b = &found[g.rng.IntN(len(found))]
+		switch {
+		case b.excel != nil && g.wb.Sheet(b.excel.name) == nil && g.chance(0.7):
+			target = b.excel.name
+		case len(found) > 1:
+			target = cell(s, b.rg.R1, b.rg.C1)
+		}
+	}
 	width, last := used(s).Cols(), used(s).R2
 	if b != nil {
 		width, last = b.rg.Cols(), b.body().R2
@@ -471,7 +564,7 @@ func (g *gen) appendEdit(e *Edit) {
 			lines = append(lines, "5")
 		}
 	}
-	e.Args, e.Stdin = []string{"write", FileArg, s.Name, "--append", "--from", "tsv"}, strings.Join(lines, "\n")+"\n"
+	e.Args, e.Stdin = []string{"write", FileArg, target, "--append", "--from", "tsv"}, strings.Join(lines, "\n")+"\n"
 }
 
 // belowEdit types rows right below a plain range with a header, as a person

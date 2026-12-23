@@ -53,6 +53,17 @@ exec sheets table add h.xlsx D!A1:B5 One
 exec sheets rows group h.xlsx D!4 --fold
 ! exec sheets script h.xlsx -e 'workbook.getTable("One").deleteRowsAt(0, 1)'
 stderr 'row 4 is hidden: show the rows first'
+
+# A total written by hand as an Excel table's last row counts as one.
+stdin d.tsv
+exec sheets write t.xlsx D!A1
+exec sheets set t.xlsx D!A6 Total D!B6 '=SUM(B2:B5)'
+exec sheets table add t.xlsx D!A1:B6 One
+stdin rows.tsv
+exec sheets write t.xlsx One --append
+stdout 'wrote 2 rows × 2 cols to D!A6:B7'
+exec sheets read t.xlsx D!A8:E8 --formulas
+stdout 'Total\t=SUM\(B2:B7\)'
 -- d.tsv --
 Item	Qty		Owner	Anna
 Item 1	1		Phone	555

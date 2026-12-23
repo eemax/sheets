@@ -151,9 +151,17 @@ from here when there is time; the reasons still apply unless noted.
   reported as unknown by `set` and `write`; Excel refuses to take it.
   `cols insert 'Sales[New]'` refuses it already.
 - **`write --append` leaves empty rows at a table's end** when anything lies
-  below the table or beside those rows (a value in A9 under a table A1:B5 with
+  below the table in its columns (a value in A9 under a table A1:B5 with
   data to row 3: the new row goes to row 6). With nothing there it fills them
-  first. The fuzzer's model of an append has to change with it.
+  first, whatever stands beside them.
+- **A script's `removeDuplicates`, and a range's `delete("Up")` or
+  `insert("Down")`,** move whole sheet rows, and refuse a range that does not
+  span the sheet's used columns. Excel moves the range's cells alone, so what
+  lies below the range moves in sheets and stays in Excel. `deleteRowsAt`,
+  `addRows` and `write --append` move a table's own columns.
+- **Rows in a table's own columns with hidden rows in the way** (a filter in
+  use, a folded group) are refused where something stands beside the table:
+  a row is hidden whole, and what Excel does there was not asked.
 
 ## Range operations and CSV (step 5)
 

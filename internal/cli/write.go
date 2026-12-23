@@ -66,9 +66,10 @@ In formulas, {r} stands for the row the value lands on, so the patterns
 'sheets peek' prints can be written back: =C{r}*D{r} on row 7 becomes
 =C7*D7. {r-1} and {r+1} work too.
 
---append writes below the last used row. When the first input row matches
-the sheet's header names, columns are matched by name and that row is
-skipped.
+--append adds rows to a table: name an Excel table in place of the sheet, or
+give the sheet. When the first input row matches a table's header names,
+columns are matched by name and that row is skipped. Where several tables
+could be meant, it refuses and names them; a cell in one says which.
 
 A range instead of a cell must be the size of the block (whole columns, its
 width).`,
@@ -130,7 +131,7 @@ width).`,
 	f.StringVar(&from, "from", "auto", "input format: auto, tsv, csv or json")
 	f.StringVarP(&inFile, "input", "i", "", "read input from this file instead of stdin")
 	f.BoolVar(&clear, "clear", false, "empty the sheet before writing")
-	f.BoolVar(&appendRows, "append", false, "write below the last used row")
+	f.BoolVar(&appendRows, "append", false, "add the rows to a table of the sheet, or to the Excel table named")
 	f.BoolVar(&raw, "raw", false, "write every value as text")
 	return cmd
 }

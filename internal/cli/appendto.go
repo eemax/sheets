@@ -26,8 +26,16 @@ type listed struct {
 func lists(wb *grid.Workbook, s *grid.Sheet) []listed {
 	var out []listed
 	for _, reg := range analyze.Regions(wb, s) {
-		if t := s.TableAt(reg.Range); t != nil && t.Range == reg.Range {
-			// Excel says what it is, whatever its cells look like.
+		t := s.TableAt(reg.Range)
+		if t == nil || t.Range != reg.Range {
+			if reg.IsTable() {
+				out = append(out, listed{reg, ""})
+			}
+			continue
+		}
+		if !reg.IsTable() || t.Headless {
+			// A table of empty rows, or of headers that do not look it: Excel
+			// says what it is.
 			reg.HeaderRow, reg.TotalRow = t.Range.R1, 0
 			if t.Headless {
 				reg.HeaderRow = 0
@@ -41,10 +49,8 @@ func lists(wb *grid.Workbook, s *grid.Sheet) []listed {
 			if !t.Headless {
 				reg.Body.R1++
 			}
-			out = append(out, listed{reg, t.Name})
-		} else if reg.IsTable() {
-			out = append(out, listed{reg, ""})
 		}
+		out = append(out, listed{reg, t.Name})
 	}
 	return out
 }
@@ -211,7 +217,7 @@ func whichList(wb *grid.Workbook, s *grid.Sheet, fits []*listed) error {
 	for i, g := range give {
 		give[i] = shellQuote(g)
 	}
-	return fmt.Errorf("--append: %s has several tables these rows could go to: %s; nothing was written. Name the one meant in place of the sheet (%s), or begin the rows with column names only it has",
+	return fmt.Errorf("--append: %s holds several tables, and which one these rows are for is not clear: %s; nothing was written. Name the one meant in place of the sheet (%s), or begin the rows with column names only it has",
 		grid.QuoteSheet(s.Name), strings.Join(where, ", "), strings.Join(give, " or "))
 }
 

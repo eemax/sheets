@@ -164,8 +164,9 @@ so every older seed, which known.txt lists, makes the edits it always made.
 - **Five classes of edit are theirs:** `name` (made, moved, renamed, deleted),
   `table-col` (`cols insert 'Sales[Net]' '=...' --before X`, `cols delete
   'Sales[Net]'`), `table-type` (rows typed right below a table, headers right
-  of it), `append` (`write --append`, to a plain range or an Excel table, by its
-  columns' order or their names, with fields left empty) and `range-type` (rows
+  of it), `append` (`write --append`, to a plain range or an Excel table, named
+  by its sheet, its own name or a cell in it, by its columns' order or their
+  names, with fields left empty) and `range-type` (rows
   typed right below a plain range). The other classes are mixed in. The test fails when both editors take
   fewer than 10 of one.
 - **known.txt lists none of them.** A finding that shows a bug it names is known
