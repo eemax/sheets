@@ -145,6 +145,14 @@ func held(path string) *Batch {
 	return nil
 }
 
+// anyHeld tells whether a workbook is held at all: what an edit worked out is
+// of no use to a next one else.
+func anyHeld() bool {
+	batchMu.Lock()
+	defer batchMu.Unlock()
+	return len(batches) > 0
+}
+
 // HeldState is the workbook a running batch holds for path; ok is false when
 // none does. A file that does not exist yet has no state.
 func HeldState(path string) (st *State, ok bool) {

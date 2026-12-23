@@ -830,7 +830,9 @@ func computeResults(st calcState) (calcResult, error) {
 			ready = func() { <-made }
 		}
 		reads = readThem(list, rs)
-		out.reads = reads
+		if anyHeld() {
+			out.reads = reads
+		}
 	}
 	values := func(i int, f *formulaAt) ([]formula.Ref, bool) {
 		if st.known != nil {
@@ -974,6 +976,7 @@ func computeResults(st calcState) (calcResult, error) {
 		j.g.loose = j.g.loose || st.known != nil && st.known.reads.anyLoose()
 		j.blocked = st.blocked
 	}
+	reads = nil // the graph has it: a large workbook's is much to keep while computing
 
 	var unsupported, unprefixed []string
 	left := 0

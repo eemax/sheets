@@ -58,10 +58,11 @@ type readAll struct {
 	linked bool // one of them, or a name, reads another workbook
 	spans  bool // one reads across sheets (Jan:Mar!B2)
 
-	once  sync.Once
-	reads []readFormula // until it is settled
-	x     *depIndex
-	at    map[cellKey]int32
+	once   sync.Once
+	reads  []readFormula // until it is settled
+	x      *depIndex
+	placed sync.Once
+	at     map[cellKey]int32 // see place
 }
 
 // formulasRead lists the formulas of a workbook as it was opened.
@@ -86,16 +87,19 @@ func (s *StreamEditor) formulasRead() []*formulaAt {
 	return out
 }
 
-// index makes what finds formulas by their cells, and by what they read.
+// place makes what finds formulas by their cells: for the versions to come.
+func (a *readAll) place() {
+	a.placed.Do(func() {
+		a.at = make(map[cellKey]int32, len(a.keys))
+		for id, k := range a.keys {
+			a.at[k] = int32(id)
+		}
+	})
+}
+
+// index makes what finds formulas by what they read.
 func (a *readAll) index() {
 	a.once.Do(func() {
-		var wg sync.WaitGroup
-		wg.Go(func() {
-			a.at = make(map[cellKey]int32, len(a.keys))
-			for id, k := range a.keys {
-				a.at[k] = int32(id)
-			}
-		})
 		a.x = newDepIndex()
 		for id := range a.reads {
 			f := &a.reads[id]
@@ -107,14 +111,16 @@ func (a *readAll) index() {
 				a.x.add(id, ref.Sheet, ref.Range)
 			}
 		}
-		wg.Wait()
 	})
 }
 
-// settle makes the index and lets go of what only it and the graph of circular
+// settle makes both and lets go of what only it and the graph of circular
 // references are made from.
 func (a *readAll) settle() {
+	var wg sync.WaitGroup
+	wg.Go(a.place)
 	a.index()
+	wg.Wait()
 	a.reads = nil
 }
 
@@ -196,7 +202,7 @@ func (r *reading) tells(fs []*formulaAt, rs *resolver) bool {
 	if r == nil || r.rs.moved && r.spans || !r.rs.same(rs) {
 		return false
 	}
-	r.index()
+	r.place()
 	n := len(r.at)
 	r.written(func(k cellKey, o *ownFormula) {
 		if _, had := r.at[k]; had && o == nil {
