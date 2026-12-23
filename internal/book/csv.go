@@ -12,9 +12,9 @@ import (
 	"github.com/eemax/sheets/internal/xlsx"
 )
 
-// A CSV file is a workbook of one sheet named after the file. It is edited
-// through an xlsx workbook in memory, written back as the file's own
-// dialect when saved; rows no edit changed stay as they were.
+// A CSV file is a workbook of one sheet named after the file. Its values are
+// edited as they are (xlsx.Values) and written back as the file's own dialect
+// when saved; rows no edit changed stay as they were.
 
 func openCSV(path string, data []byte) (*grid.Workbook, error) {
 	f, err := delim.Parse(data, path)
@@ -52,6 +52,10 @@ func editCSV(path string, create bool) (Editor, error) {
 		if c.orig, err = delim.Parse(data, path); err != nil {
 			return nil, err
 		}
+		if rows, cols := c.orig.Len(), c.orig.Cols(); rows > grid.MaxRows || cols > grid.MaxCols {
+			return nil, fmt.Errorf("%s has %d rows and %d columns, and a sheet holds %d and %d at most: split it before editing it",
+				path, rows, cols, grid.MaxRows, grid.MaxCols)
+		}
 		c.dialect = c.orig.Dialect
 		wb = c.orig.Editing(c.sheet)
 	case errors.Is(err, fs.ErrNotExist) && create:
@@ -59,10 +63,6 @@ func editCSV(path string, create bool) (Editor, error) {
 		wb = &grid.Workbook{Format: "csv", Formats: []grid.Format{{}}, Sheets: []*grid.Sheet{grid.NewSheet(c.sheet)}}
 	default:
 		return nil, err
-	}
-	if rows, cols := wb.Sheets[0].Rows(), wb.Sheets[0].Used().C2; rows > grid.MaxRows || cols > grid.MaxCols {
-		return nil, fmt.Errorf("%s has %d rows and %d columns, and a sheet holds %d and %d at most: it can be read, not edited; split it first",
-			path, rows, cols, grid.MaxRows, grid.MaxCols)
 	}
 	if c.Values, err = xlsx.OpenValues(path, wb, c.created); err != nil {
 		return nil, err

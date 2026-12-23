@@ -6,6 +6,7 @@ package delim
 
 import (
 	"bytes"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"unicode/utf8"
@@ -54,6 +55,7 @@ type span struct{ from, to, fields int }
 
 // Len is the number of rows, and Row the fields of one, from 0.
 func (f *File) Len() int           { return len(f.rows) }
+func (f *File) Cols() int          { return f.used } // up to the last field that holds something
 func (f *File) Row(i int) []string { return f.fields(i, nil) }
 
 func (f *File) fields(i int, buf []string) []string {
@@ -108,7 +110,9 @@ func Parse(data []byte, path string) (*File, error) {
 			break
 		}
 		var n int
-		row, n = splitRow(row[:0], text[at:], f.Dialect.Comma)
+		if row, n = splitRow(row[:0], text[at:], f.Dialect.Comma); n < 0 {
+			return nil, fmt.Errorf("%s has a line of more than %d columns, and a sheet holds %d: is it the right file, with the right delimiter?", path, mostFields, grid.MaxCols)
+		}
 		f.rows = append(f.rows, span{at, at + n, len(row)})
 		at += n
 		widths[len(row)]++

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"strconv"
+	"strings"
 	"unicode/utf8"
 )
 
@@ -52,6 +53,12 @@ type scanAttr struct {
 
 var errOdd = errors.New("not plain XML")
 
+// maxToken is as long as one text or tag may be: a cell holds 32,767
+// characters.
+const maxToken = 64 << 20
+
+var errHuge = errors.New("the file is damaged, or made to fill memory: it holds one text of more than 64 MB")
+
 // readPart runs read over a part, and once more with encoding/xml where the
 // scanner met something it does not know; read starts from nothing each
 // time.
@@ -64,6 +71,16 @@ func (p *pkg) readPart(name string, read func(*scanner) error) error {
 		s := &scanner{r: r}
 		if !plain {
 			s.dec = xml.NewDecoder(r)
+		} else if f := p.files[strings.ToLower(strings.TrimPrefix(name, "/"))]; f != nil && f.UncompressedSize64 > 1<<20 {
+			a := readAhead(r)
+			s.r = a
+			err = read(s)
+			a.Close()
+			r.Close()
+			if err != errOdd {
+				return err
+			}
+			continue
 		}
 		err = read(s)
 		r.Close()
@@ -113,6 +130,9 @@ func (s *scanner) next() error {
 			}
 		}
 		// The token goes on past what is held.
+		if s.pos == 0 && len(s.buf) >= maxToken && s.end == len(s.buf) {
+			return errHuge
+		}
 		if s.readErr != nil {
 			if s.readErr == io.EOF && s.pos == s.end {
 				return io.EOF

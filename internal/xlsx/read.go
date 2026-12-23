@@ -7,6 +7,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"io"
 	"path"
@@ -57,13 +58,16 @@ func ReadBytes(data []byte) (*grid.Workbook, error) {
 	if err != nil {
 		return nil, err
 	}
-	if b, err := wb.MarshalBinary(); err == nil {
+	cache.PutFrom(key, func(w io.Writer) error {
 		pending := byte(0)
 		if wb.Resolver != nil {
 			pending = 1
 		}
-		cache.Put(key, append([]byte{pending}, b...))
-	}
+		if _, err := w.Write([]byte{pending}); err != nil {
+			return err
+		}
+		return wb.WriteBinary(w)
+	})
 	return wb, nil
 }
 
@@ -131,6 +135,9 @@ func parseFor(data []byte, editing bool) (wb *grid.Workbook, layouts map[string]
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("not an xlsx file: %w", err)
 	}
+	if err := unpacks(zr, len(data)); err != nil {
+		return nil, nil, nil, err
+	}
 	p := &pkg{files: map[string]*zip.File{}, reading: !editing}
 	for _, f := range zr.File {
 		p.files[strings.ToLower(f.Name)] = f
@@ -177,7 +184,7 @@ func parseFor(data []byte, editing bool) (wb *grid.Workbook, layouts map[string]
 	var sst []string
 	if sstPath != "" {
 		if sst, err = p.sharedStrings(sstPath); err != nil {
-			return nil, nil, nil, fmt.Errorf("reading shared strings: %w", err)
+			return nil, nil, nil, fmt.Errorf("reading shared strings: %w", damaged(err))
 		}
 	}
 	var xfFmt []uint16 // cell style index → index into wb.Formats
@@ -208,7 +215,7 @@ func parseFor(data []byte, editing bool) (wb *grid.Workbook, layouts map[string]
 		}
 		hasPending, err := p.worksheet(rel.Target, sh, lay, sst, xfFmt, rich, old)
 		if err != nil {
-			return nil, nil, nil, fmt.Errorf("reading sheet %q: %w", s.Name, err)
+			return nil, nil, nil, fmt.Errorf("reading sheet %q: %w", s.Name, damaged(err))
 		}
 		parts := p.sheetParts(rel.Target)
 		for _, t := range parts.tables {
@@ -261,6 +268,31 @@ func parseFor(data []byte, editing bool) (wb *grid.Workbook, layouts map[string]
 	}
 	wb.Linked = p.linked()
 	return wb, layouts, stamped, nil
+}
+
+// unpacks refuses a file that would fill memory: a gigabyte and more from a
+// hundredth of that. What programs write unpacks to ten or twenty times its
+// size. A part that holds more than the file says fails as it is read.
+func unpacks(zr *zip.Reader, size int) error {
+	total := uint64(0)
+	for _, f := range zr.File {
+		total += f.UncompressedSize64
+	}
+	if total < 1<<30 || total/100 < uint64(size) {
+		return nil
+	}
+	return fmt.Errorf("the file is damaged, or made to fill memory: its %d KB unpack to %d MB; it was not read", size>>10, total>>20)
+}
+
+// damaged says in plain words what the zip package finds wrong with a part.
+func damaged(err error) error {
+	switch {
+	case errors.Is(err, zip.ErrFormat):
+		return errors.New("the file is damaged: this part holds more than the file says")
+	case errors.Is(err, zip.ErrChecksum):
+		return errors.New("the file is damaged: this part is not what was once saved (its checksum is wrong)")
+	}
+	return err
 }
 
 type pkg struct {

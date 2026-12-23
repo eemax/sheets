@@ -31,14 +31,21 @@ func line(s string) (body, nl string, n int) {
 	return strings.TrimSuffix(s[:i], "\r"), "\n", i + 1
 }
 
+// mostFields is the last column with a name of four letters, ZZZZ: far past a
+// sheet's last (XFD), and the end of what can be read.
+const mostFields = 26 + 26*26 + 26*26*26 + 26*26*26*26
+
 // splitRow adds the fields of the row that s starts with to fields, and
-// gives how long the row is, its line break included. s does not start with
-// a line break.
+// gives how long the row is, its line break included, or less than 0 for more than
+// mostFields. s does not start with a line break.
 func splitRow(fields []string, s string, comma rune) ([]string, int) {
 	body, nl, n := line(s)
 	width := utf8.RuneLen(comma)
 	sep := string(comma)
 	for {
+		if len(fields) > mostFields {
+			return fields, -1
+		}
 		if body == "" || body[0] != '"' {
 			i := indexSep(body, sep)
 			if i < 0 {
