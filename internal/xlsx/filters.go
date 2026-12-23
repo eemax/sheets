@@ -120,7 +120,7 @@ func (e *Editor) Filter(sheet string, o FilterOptions) (FilterResult, error) {
 			want.Ref.R2 = o.Range.R2
 		}
 	}
-	if has && o.Table == "" && want.Ref.R2 == on.Ref.R2 && (len(o.Set) > 0 || o.Reapply) {
+	if has && o.Table == "" && want.Ref.R2 == on.Ref.R2 && (len(o.Set) > 0 || len(o.Clear) > 0 || o.Reapply) {
 		if n := e.takeBelow(s, &want.Ref); n > 0 {
 			res.note("the filter takes in the %s below it, as in Excel: it is now over %s", map[bool]string{true: "row", false: countOf(n, "row")}[n == 1], want.Ref)
 		}

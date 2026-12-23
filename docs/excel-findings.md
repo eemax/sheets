@@ -291,7 +291,8 @@ Excel stored there over the same cells and compares the rows hidden.
   is the one of when it was applied.
 - **No edit judges the rows again.** Typing, inserting, deleting, a new row below: the
   rows stay as they are until Reapply or another condition. `to finish:` says so.
-- **Applied again, a filter takes in what stands right below it, a total too**
+- **Applied again, or one column cleared, a filter takes in what stands right below it, a
+  total too**
   (**filter-over-total**): then the total is judged as a row, and hidden. sheets
   stops at a formula summing the rows. Excel's hidden name `_FilterDatabase` stays
   behind at that, and with a new condition only that one judges the rows taken in

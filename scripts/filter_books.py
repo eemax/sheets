@@ -319,6 +319,10 @@ case("filter-edit-below", "Rows typed right below a filtered range, and Reapply 
     P("P01"), f'set value of {R("P01", "A10:C10")} to {{{{"West", "Closed", 5}}}}', P("P02"), f'set value of {R("P02", "A10:C10")} to {{{{"West", "Closed", 5}}}}', again("P02"),
     P("P03"), f'set value of {R("P03", "A10:C10")} to {{{{"West", "Open", 5}}}}', on(E, "P03", 1, 'criteria1 "=West"'), P("P04"), f'set value of {R("P04", "A10:C10")} to {{{{"West", "Closed", 5}}}}', 'show all data worksheet "P04" of wb', on(E, "P04", 2, 'criteria1 "=Open"', "A1"),
     T("T01", 2, 'criteria1 "=Open"'), f'set value of {R("T01", "A10:C10")} to {{{{"West", "Closed", 5}}}}'], ("filters",))
+case("filter-edit-clear-one", "One of two filtered columns cleared after a row was typed below.", E, [
+    P("P01"), on(E, "P01", 1, 'criteria1 "=North"'), f'set value of {R("P01", "A10:C10")} to {{{{"West", "Closed", 5}}}}', on(E, "P01", 1, ""),
+    P("P02"), on(E, "P02", 1, 'criteria1 "=North"'), f'set value of {R("P02", "A10:C10")} to {{{{"West", "Open", 5}}}}', on(E, "P02", 1, "", "A1"),
+    P("P03"), f'set value of {R("P03", "A10:C10")} to {{{{"West", "Closed", 5}}}}', on(E, "P03", 2, "")], ("filters",))
 case("filter-edit-rows", "Whole rows put in and deleted under a filter in use.", E, [
     P("P01"), f'insert into range (entire row of {R("P01", "3:3")}) shift shift down', P("P02"), f'delete range (entire row of {R("P02", "3:3")}) shift shift up', P("P03"), f'delete range (entire row of {R("P03", "5:5")}) shift shift up',
     P("P04"), f'delete range (entire row of {R("P04", "4:6")}) shift shift up', P("P05"), f'insert into range (entire row of {R("P05", "10:10")}) shift shift down', P("P06"), f'delete range (entire row of {R("P06", "9:10")}) shift shift up',

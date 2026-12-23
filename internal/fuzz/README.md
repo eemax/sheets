@@ -206,6 +206,18 @@ make the edits they always made. Alone: `SHEETS_FUZZ_PART=made`, in long mode to
   total row put below it: sheets leaves it, and the model says so. `table style`
   and tables made by a script are not generated.
 
+### The sequences under a filter
+
+`TestFilterEdits` (`filters_test.go`) makes 24 sequences of 16 edits, in both
+editors, under filters in use on a plain range and on an Excel table: values
+typed, rows put in, deleted and typed below, a column put in and deleted, a
+filtered column deleted, a sort, an undo, and the filter's own (a condition, one
+column cleared, all cleared, `--reapply`). It keeps the rows as a list and judges
+them by conditions of its own, not by `internal/filter`: no edit but a filter's
+own hides or shows a row or loses a hidden one, a filter's own judges every row,
+SUBTOTAL(109) adds up the rows that show, and a refusal changes nothing. Other
+sequences: `SHEETS_FUZZ_FILTERS=1000` begins at the thousandth.
+
 ## The invariants
 
 They judge files, never a command's output text.
