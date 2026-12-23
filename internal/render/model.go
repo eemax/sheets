@@ -357,13 +357,15 @@ func load(path string, opts Options) (*sheet, error) {
 
 // openSheet opens a workbook to draw a sheet of it, and reads that sheet:
 // what excelize answers later of one it cannot read is nothing, a blank
-// picture.
+// picture. It asks for a row's height, which needs the sheet and no more: for a
+// cell excelize also reads every merge and the cell's text, and one of those
+// being wrong is no reason not to draw the rest.
 func openSheet(data []byte, sheet string) (*excelize.File, error) {
 	f, err := excelize.OpenReader(bytes.NewReader(data))
 	if err != nil {
 		return nil, err
 	}
-	if _, err := f.GetCellValue(sheet, "A1"); err != nil {
+	if _, err := f.GetRowHeight(sheet, 1); err != nil {
 		f.Close()
 		return nil, fmt.Errorf("sheet %q cannot be drawn: %w", sheet, err)
 	}

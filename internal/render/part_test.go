@@ -139,8 +139,10 @@ func TestPartOfLargeSheet(t *testing.T) {
 	}
 }
 
-// A sheet that cannot be read is said to be so, not drawn as a blank one.
-func TestUnreadableSheetIsNoPicture(t *testing.T) {
+// withSheets is the workbook rich with each sheet's part replaced: rows, and
+// what follows them.
+func withSheets(t *testing.T, rows, after string) []byte {
+	t.Helper()
 	data, err := os.ReadFile(rich)
 	if err != nil {
 		t.Fatal(err)
@@ -162,20 +164,53 @@ func TestUnreadableSheetIsNoPicture(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		io.WriteString(w, `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><c r="A1"><v>1</v></c></row><row r="2"></row></sheetData></worksheet>`)
+		io.WriteString(w, `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>`+rows+`</sheetData>`+after+`</worksheet>`)
 	}
 	if err := zw.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if f, err := openSheet(out.Bytes(), "Data"); err == nil {
+	return out.Bytes()
+}
+
+// A sheet that cannot be read is said to be so, not drawn as a blank one.
+func TestUnreadableSheetIsNoPicture(t *testing.T) {
+	if f, err := openSheet(withSheets(t, `<row r="1"><c r="A1"><v>1</v></c></row><row r="2"></ro>`, ""), "Data"); err == nil {
 		f.Close()
 		t.Error("opened")
 	} else if !strings.Contains(err.Error(), `sheet "Data" cannot be drawn`) {
 		t.Error(err)
 	}
-	f, err := openSheet(data, "Data")
-	if err != nil {
-		t.Fatal(err)
+}
+
+// One thing wrong in a sheet, a merge or a cell, does not cost the picture of
+// the rest.
+func TestOddSheetIsDrawn(t *testing.T) {
+	const good, rest = `<c r="A1"><v>1</v></c>`, `</row><row r="2"><c r="B2"><v>4711</v></c></row><row r="90"><c r="B90"><v>5</v></c></row>`
+	merge := func(ref string) string {
+		return `<mergeCells count="1"><mergeCell ref="` + ref + `"/></mergeCells>`
 	}
-	f.Close()
+	for name, c := range map[string]struct{ first, after string }{
+		"plain":            {good, ""},
+		"merge of nothing": {good, merge("")},
+		"merge deleted":    {good, merge("#REF!")},
+		"merge of columns": {good, merge("A:C")},
+		"merge of rows":    {good, merge("1:2")},
+		"merge half given": {good, merge("A1:")},
+		"no such text":     {`<c r="A1" t="s"><v>99999</v></c>`, ""},
+		"no such style":    {`<c r="A1" s="9999"><v>1</v></c>`, ""},
+	} {
+		file := filepath.Join(t.TempDir(), "odd.xlsx")
+		if err := os.WriteFile(file, withSheets(t, `<row r="1">`+c.first+rest, c.after), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		for _, o := range []opening{openAll, openPart} {
+			var buf bytes.Buffer
+			rg := grid.Range{R1: 1, C1: 1, R2: 5, C2: 4}
+			if _, err := HTML(file, &buf, Options{Sheet: "Data", Range: &rg, open: o}); err != nil {
+				t.Errorf("%s, opening %d: %v", name, o, err)
+			} else if !strings.Contains(buf.String(), "4711") {
+				t.Errorf("%s, opening %d: B2 is not drawn", name, o)
+			}
+		}
+	}
 }
