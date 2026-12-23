@@ -15,6 +15,17 @@ type Went struct {
 	// to offset Rows[i].
 	Sorted bool
 	Rows   []int
+	// Put: a command brought the cells of Src, on Sheet, and chose where: rows
+	// added below a table, the rows of a query. Holds stands for what they are,
+	// where another run of the command may bring others.
+	// Into are the columns those of its input went to.
+	Put   bool
+	Holds string
+	Into  []int
+	// First and Last are the columns out to which the rows of Src hold nothing
+	// beside it, of what was sorted or put: 1 and grid.MaxCols where they hold
+	// nothing else at all. What is written there later belongs to those rows.
+	First, Last int
 }
 
 // recordOp notes a change of rows, columns or sheets.
@@ -24,7 +35,15 @@ func (e *Editor) recordOp(op LineOp) {
 }
 
 func (e *Editor) recordSort(sheet string, r grid.Range, to []int) {
-	e.went = append(e.went, Went{LineOp: LineOp{Sheet: sheet, Src: r}, Sorted: true, Rows: to})
+	e.went = append(e.went, wentSorted(e.wb.Sheet(sheet), sheet, r, to))
+}
+
+func wentSorted(sh *grid.Sheet, sheet string, r grid.Range, to []int) Went {
+	w := Went{LineOp: LineOp{Sheet: sheet, Src: r}, Sorted: true, Rows: to}
+	if sh != nil {
+		w.First, w.Last = sh.Beside(r)
+	}
+	return w
 }
 
 func (e *Editor) recordSheet(name, copied string) {

@@ -34,7 +34,13 @@ import (
 //     what it read through lines in or out; a neighbour of the same fill that is
 //     gone gives way to the next one; else what is gone is a reason to refuse;
 //   - one cell alone that a sort moved, reading another sorted row: refused;
-//   - a range goes as Excel has it;
+//   - a range goes as Excel has it; where a line came right beside it, it may
+//     have been meant too: refused. So is a formula filled down that reads some
+//     lines away, where one came in between: but a running total goes on;
+//   - a formula filled over some of the rows sorted, and not the others, reading
+//     other rows; one that spills, in a row sorted: refused;
+//   - cells beside those sorted, in rows that held nothing else, are of the rows;
+//   - a row written, of a block, where nothing stood, that is gone: refused;
 //   - conditional formats and dropdowns: the same, cell by cell; they may cover
 //     rows put in between their cells;
 //   - a constant, a look, a note, a cleared cell: on the same cells.
@@ -255,6 +261,15 @@ func (s *jstep) sorted(before, after *sheets.Workbook) {
 		name := before.Cell(sheets.Place{Sheet: s.sheet, Row: r, Col: 1}).String()
 		was[name] = append(was[name], r)
 	}
+	alone := true // nothing to the right of them
+	for r := s.r1; r <= s.r2; r++ {
+		for c := s.c2 + 1; c <= before.Used(s.sheet).Col2; c++ {
+			alone = alone && before.Cell(sheets.Place{Sheet: s.sheet, Row: r, Col: c}).String() == ""
+		}
+	}
+	if alone {
+		s.c2 = sheets.MaxCols
+	}
 	s.perm = map[int]int{}
 	for r := s.r1; r <= s.r2; r++ {
 		name := after.Cell(sheets.Place{Sheet: s.sheet, Row: r, Col: 1}).String()
@@ -345,6 +360,91 @@ type jcell struct {
 	or      string       // another reading: what the same copy gives there
 	must    string       // why it has to be refused
 	unclear string       // where the rules do not say
+	stop    string       // why it has to be refused, whatever else is said of it
+}
+
+// stops tells why a formula has to be refused though what it reads is all there:
+// at is where the cell stands after the step, q and now a reference before and
+// after it.
+func (s jstep) stops(j *jjob, t *jcell, q, now jref, at sheets.Place, rows, cols map[int]bool) string {
+	came := func(sheet string, row, col int) bool { // a line put in
+		return sheet == s.sheet && (s.op == "rows in" && s.at <= row && row < s.at+s.n || s.op == "cols in" && s.at <= col && col < s.at+s.n)
+	}
+	q, now = q.inOrder(), now.inOrder()
+	home := q.sheet == t.at.Sheet
+	if q.span && !q.cols {
+		top, bottom := !home || q.fr1 || q.r1 != t.at.Row, !home || q.fr2 || q.r2 != t.at.Row
+		left, right := !home || q.fc1 || q.c1 != t.at.Col, !home || q.fc2 || q.c2 != t.at.Col
+		if q.r1 != q.r2 && (top && came(q.sheet, now.r1-1, 0) || bottom && came(q.sheet, now.r2+1, 0)) ||
+			q.c1 != q.c2 && (left && came(q.sheet, 0, now.c1-1) || right && came(q.sheet, 0, now.c2+1)) {
+			return "a line came right beside a range it reads"
+		}
+	}
+	if j.fill && home && !q.cols {
+		// How many rows and columns it was given to.
+		deep, wide := map[int]bool{}, map[int]bool{}
+		for _, x := range j.cells {
+			deep[x.was.Row], wide[x.was.Col] = true, true
+		}
+		for _, e := range []struct {
+			fixed             bool
+			away, was, now, r int
+		}{{q.fc1, q.c1 - t.at.Col, q.c1, now.c1, q.r1}, {q.fc2, q.c2 - t.at.Col, q.c2, now.c2, q.r2}} {
+			if s.op != "cols in" || e.fixed || e.away == 0 || max(q.c1, q.c2)-t.at.Col <= -len(wide) || min(q.c1, q.c2)-t.at.Col >= len(wide) || max(e.away, -e.away) == 1 && cols[e.was] && rows[e.r] {
+				continue
+			}
+			for c := min(e.now, at.Col) + 1; c < max(e.now, at.Col); c++ {
+				if came(q.sheet, 0, c) {
+					return "a line came between a cell and what it reads"
+				}
+			}
+		}
+		for _, e := range []struct {
+			fixed        bool
+			away         int
+			was, from, c int
+		}{{q.fr1, q.d1, q.r1, now.r1, q.c1}, {q.fr2, q.d2, q.r2, now.r2, q.c2}} {
+			if e.fixed || e.away == 0 || len(deep) < 2 {
+				continue
+			}
+			next := (e.away == 1 || e.away == -1) && cols[e.c] && rows[e.was] // of the same fill
+			for r := min(e.from, at.Row) + 1; r < max(e.from, at.Row); r++ {
+				if !next && max(q.r1, q.r2)-t.at.Row > -len(deep) && min(q.r1, q.r2)-t.at.Row < len(deep) && s.op == "rows in" && came(q.sheet, r, 0) {
+					return "a line came between a cell and what it reads"
+				}
+			}
+			if s.op == "sort" && s.has(t.at.Sheet, t.at.Row, t.at.Col) {
+				first, last := s.among(t.at.Row)
+				for r := first; r <= last; r++ {
+					if !rows[r] {
+						return "it is given to some of the rows sorted, and reads others"
+					}
+				}
+			}
+		}
+	}
+	if s.op == "sort" && q.span && q.r1 != q.r2 && !strings.Contains(t.frame, "(") && j.what == "formula" && s.has(t.at.Sheet, t.at.Row, t.at.Col) {
+		if first, last := s.among(t.at.Row); first < last {
+			return "it spills, in a row that was sorted"
+		}
+	}
+	return ""
+}
+
+// among gives the least rows around one that a sort puts in another order among
+// themselves: that one alone where it stays, with those before it before it.
+func (s jstep) among(row int) (first, last int) {
+	first = s.r1
+	for r, most := s.r1, 0; r <= s.r2; r++ {
+		most = max(most, s.perm[r])
+		if most == r {
+			if first <= row && row <= r {
+				return first, r
+			}
+			first = r + 1
+		}
+	}
+	return first, s.r2
 }
 
 // A jjob is what one command does: the same kind of thing to all its cells.
@@ -520,6 +620,9 @@ func (j *jjob) lead(steps []jstep) {
 				var next []jref
 				for _, q := range readings {
 					out, must, unclear := s.ref(j, q, t.at, p, rows, cols)
+					if why := s.stops(j, t, q, out[0], p, rows, cols); why != "" && !j.copy {
+						t.stop = cmp.Or(t.stop, why)
+					}
 					if must != "" && len(readings) > 1 {
 						must, unclear = "", "one of two readings is gone"
 					}
@@ -1250,6 +1353,15 @@ func (v *jverdict) weigh(c jcase, l, again *sheets.Change, refusal error, on *sh
 		}
 		for _, t := range j.cells {
 			if t.gone != "" {
+				if len(l.Commands) == 1 && (j.what == "value" && j.from == nil && l.Commands[0].Words[0] == "copy" || l.Commands[0].Words[0] == "write") && !strings.HasPrefix(t.text, "=") {
+					blank := true
+					for c := 1; c <= l.Before.Used(t.was.Sheet).Col2; c++ {
+						blank = blank && l.Before.Cell(sheets.Place{Sheet: t.was.Sheet, Row: t.was.Row, Col: c}).String() == ""
+					}
+					if blank && t.gone == "rows out" {
+						v.asked = cmp.Or(v.asked, fmt.Sprintf("%v: a row of its own that it wrote is gone", t.was))
+					}
+				}
 				if !j.fill && !j.typed && len(jobs) > 1 || t.gone == "move" {
 					some = true
 				}
@@ -1278,7 +1390,7 @@ func (v *jverdict) weigh(c jcase, l, again *sheets.Change, refusal error, on *sh
 					open("a copy gives something else there than what the cell read")
 				}
 			}
-			if t.must != "" {
+			if t.must = cmp.Or(t.must, t.stop); t.must != "" {
 				v.asked = cmp.Or(v.asked, fmt.Sprintf("%s: %s", who(on, t.at), t.must))
 			}
 			if t.unclear != "" {
@@ -1781,7 +1893,11 @@ func (r jrand) earlier(rows int) string {
 			for _, c := range r.Perm(4)[:1+r.Intn(2)] {
 				keys += " " + jletters(col(1+c)) + r.of("", ":desc")
 			}
-			line = fmt.Sprintf("sort %s!A%d:%s%d%s", main, a, jletters(wide), b, keys)
+			upto := wide
+			if r.Intn(3) == 0 {
+				upto = max(col(4), col(6)) // what holds something, and not what stands empty beside
+			}
+			line = fmt.Sprintf("sort %s!A%d:%s%d%s", main, a, jletters(upto), b, keys)
 		case k < 10:
 			at := 2 + r.Intn(last-1)
 			line = fmt.Sprintf("rows insert %s!%d:%d", main, at, at+some-1)

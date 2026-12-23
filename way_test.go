@@ -30,7 +30,7 @@ func randomWay(r *rand.Rand, n int) Way {
 			w.steps = append(w.steps, step{Moved: &moveStep{a, names[r.Intn(len(names))], r.Intn(5), r.Intn(5)}})
 		case 4:
 			a := Area{sheet, 2, 2, 7, 5}
-			w.steps = append(w.steps, step{Sorted: &sortStep{a, r.Perm(6)}})
+			w.steps = append(w.steps, step{Sorted: &sortStep{Area: a, To: r.Perm(6)}})
 		case 5:
 			w.steps = append(w.steps, step{Sheet: &sheetStep{Now: "New"}})
 		case 6:
@@ -122,7 +122,7 @@ func TestWay(t *testing.T) {
 func TestWayLines(t *testing.T) {
 	w := Way{steps: []step{
 		{Lines: &lineStep{Sheet: "Costs", At: 5, N: 2}},
-		{Sorted: &sortStep{Area{"Costs", 2, 1, 4, 3}, []int{2, 0, 1}}},
+		{Sorted: &sortStep{Area: Area{"Costs", 2, 1, 4, 3}, To: []int{2, 0, 1}}},
 		{Lines: &lineStep{Sheet: "Costs", Cols: true, At: 2, N: -1}},
 		{Lines: &lineStep{Sheet: "Costs", Cols: true, At: 1, N: 1, From: 1, To: 3}},
 		{Sheet: &sheetStep{Was: "Costs", Now: "Net costs"}},

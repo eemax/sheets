@@ -1,6 +1,7 @@
 package sheets
 
 import (
+	"errors"
 	"slices"
 	"strings"
 
@@ -19,35 +20,94 @@ import (
 // Every cell then has what the same command would have given it there, had
 // what lies between never been made (or been made before it). A formula filled
 // down goes cell by cell: in its own row it reads its own row, at a fixed place
-// ($B$2) the place, and a running total goes on over a row that is gone. Where
-// that cannot be told it is refused, with an *Err that says why: where a cell it
-// is about or reads is there no more; where one cell alone, which a sort moved,
-// reads another of the rows sorted; where a rule judges cells together (top 10)
-// that came apart; and where the words do not tell which cells those are
-// (script, do), unless nothing moved.
+// ($B$2) the place, and a running total goes on over a row that is gone. Cells
+// beside rows that were sorted go with them where those rows held nothing else.
+// Rows added below a table and results of a query go where the command finds
+// their place then, and what was done to them after follows.
+//
+// Where that cannot be told it is refused, with an *Err that says why:
+//
+//   - a cell it is about or reads is there no more, or all of a row it wrote;
+//   - a cell alone, which a sort moved, reads another of the rows sorted, or a
+//     formula given to some of them only does;
+//   - a line came right beside a range it reads (a total whose last row is back),
+//     or between a cell and the ones above it that it reads;
+//   - a rule judges cells together (top 10) that came apart;
+//   - rows it adds would stand in other columns;
+//   - a name, a table or a column of one that it reads is not there then;
+//   - its words do not tell which cells they are about (script, do, replace
+//     --formulas of cells), unless nothing moved.
+//
+// Rows of Before that were gone when a column was filled, and are back, stay
+// empty in it: the command never gave them anything. And a number that counts
+// columns or rows in a formula (VLOOKUP(…,3,…), INDEX(…,4), OFFSET), or a
+// reference in a text (INDIRECT), stays as it was typed, as in Excel.
 func (c *Change) Again(on *Workbook, way Way) (*Change, error) {
 	steps := stepsOf(c.Commands)
-	if !way.Moves() {
+	if way.still() {
+		if at, err := c.run.Named(on.state, steps); err != nil {
+			return nil, &Err{Index: at, Command: c.Commands[at], Err: err}
+		}
 		r, err := cli.RunHeld(on.name, on.state, steps)
+		if err == nil {
+			ways := []Way{way}
+			for k := range len(steps) - 1 {
+				ways = append(ways, ways[k].Along(part(c.run.Went, c.run.Upto, k), part(r.Went, r.Upto, k)))
+			}
+			if at, err := c.put(r.Went, ways); err != nil {
+				return nil, &Err{Index: at, Command: c.Commands[at], Err: err}
+			}
+		}
 		return on.changed(r, c.Commands, err)
 	}
-	var at []Place
-	back := c.Way.Back()
-	for _, x := range c.Cells() {
-		if p, ok := back.To(x.Place); ok && x.Written {
-			at = append(at, p)
-		}
-	}
-	way, _ = way.widened(at)
+	ways := make([]Way, len(steps)) // before each
 	r, err := c.run.RunLed(on.state, steps, func(i int, went []xlsx.Went, upto []int) cli.Lead {
 		l := way
 		for k := range i {
 			l = l.Along(part(c.run.Went, c.run.Upto, k), part(went, upto, k))
 		}
+		ways[i] = l
 		return &lead{l, newFiller(l)}
 	})
+	if err == nil {
+		if at, err := c.put(r.Went, ways); err != nil {
+			return nil, &Err{Index: at, Command: c.Commands[at], Err: err}
+		}
+	}
 	return on.changed(r, c.Commands, err)
 }
+
+// put tells whether what the change added, where the commands found the place,
+// stands in the same columns now: went is what it did this time. It gives the
+// command of which it does not.
+func (c *Change) put(went []xlsx.Went, ways []Way) (int, error) {
+	puts := slices.DeleteFunc(slices.Clone(went), func(g xlsx.Went) bool { return !g.Put })
+	at := 0
+	for i, was := range c.run.Went {
+		for c.run.Upto[at] <= i {
+			at++
+		}
+		if !was.Put {
+			continue
+		}
+		if len(puts) == 0 {
+			return at, errColumns
+		}
+		now := puts[0]
+		puts = puts[1:]
+		if len(now.Into) != len(was.Into) || was.Holds == "" && now.Src.Rows() != was.Src.Rows() {
+			return at, errColumns
+		}
+		for k, col := range was.Into {
+			if to, ok := ways[at].To(Place{Sheet: was.Sheet, Col: col}); !ok || to.Col != now.Into[k] {
+				return at, errColumns
+			}
+		}
+	}
+	return 0, nil
+}
+
+var errColumns = errors.New("the rows it adds would not stand in the columns they were given to")
 
 // part is the way of the k-th of some commands.
 func part(went []xlsx.Went, upto []int, k int) Way {
@@ -56,55 +116,6 @@ func part(went []xlsx.Went, upto []int, k int) Way {
 		from = upto[k-1]
 	}
 	return wayOf(went[from:upto[k]])
-}
-
-// widened is a way whose sorts take along what a change wrote right beside the
-// rows sorted: a column filled next to a table belongs to its rows, though the
-// sort, made without it, did not reach so far. at are the cells written, as they
-// are before it and, given back, after.
-func (w Way) widened(at []Place) (Way, []Place) {
-	out := Way{steps: slices.Clone(w.steps)}
-	for i := range out.steps {
-		s := &out.steps[i]
-		if s.Both != nil {
-			b := *s.Both
-			var before []Place
-			for _, p := range at {
-				if q, ok := b.before(p); ok {
-					before = append(before, q)
-				}
-			}
-			b.Way, _ = b.Way.widened(before)
-			s.Both = &b
-		}
-		if s.Sorted != nil {
-			sorted := *s.Sorted
-			a := &sorted.Area
-			for wider := true; wider; {
-				wider = false
-				for _, p := range at {
-					if !strings.EqualFold(p.Sheet, a.Sheet) || p.Row < a.Row1 || p.Row > a.Row2 {
-						continue
-					}
-					switch p.Col {
-					case a.Col1 - 1:
-						a.Col1, wider = p.Col, true
-					case a.Col2 + 1:
-						a.Col2, wider = p.Col, true
-					}
-				}
-			}
-			s.Sorted = &sorted
-		}
-		var next []Place
-		for _, p := range at {
-			if q, ok := s.to(p); ok {
-				next = append(next, q)
-			}
-		}
-		at = next
-	}
-	return out, at
 }
 
 // lead is a way as the commands ask for it.
@@ -121,6 +132,8 @@ func (l *lead) Place(p xlsx.CellAt) (xlsx.CellAt, bool) {
 func (l *lead) Formula(f string, home xlsx.CellAt, of grid.Range) (string, error) {
 	return l.fills.cell(f, Place(home), of)
 }
+
+func (l *lead) Spread(f string, home xlsx.CellAt) error { return l.fills.spread(f, Place(home)) }
 
 // bothStep: a way, and changes made at both its ends since: Was are the steps of
 // each in the workbook it is from, Now in the one it leads to. Where one brought
@@ -192,8 +205,29 @@ func onward(p Place, steps [][]step, frame bool) (Place, bool) {
 func (b *bothStep) brought(p Place, was, now step) (Place, bool) {
 	switch {
 	case was.Sheet != nil && now.Sheet != nil && now.Sheet.Was == "":
+		if was.Sheet.Of != "" && now.Sheet.Of != "" && p.Row+p.Col > 0 { // a copy: as in the sheet it is of
+			q, ok := b.place(Place{was.Sheet.Of, p.Row, p.Col}, false)
+			if !ok || !strings.EqualFold(q.Sheet, now.Sheet.Of) {
+				return p, false
+			}
+			p = q
+		}
 		p.Sheet = now.Sheet.Now
 		return p, true
+	case was.Put != nil && now.Put != nil:
+		x, y := was.Put, now.Put
+		if x.Of.Row2-x.Of.Row1 != y.Of.Row2-y.Of.Row1 || x.Holds != y.Holds && p.Row > x.Of.Row1 {
+			return p, false
+		}
+		to := Place{Sheet: y.Of.Sheet, Row: p.Row - x.Of.Row1 + y.Of.Row1}
+		if p.Col > 0 {
+			q, ok := b.place(Place{Sheet: p.Sheet, Col: p.Col}, false)
+			if !ok {
+				return p, false
+			}
+			to.Col = q.Col
+		}
+		return to, true
 	case was.Lines != nil && now.Lines != nil && was.Lines.Cols == now.Lines.Cols && was.Lines.N == now.Lines.N:
 		// Which of the lines put in is plain; along them, it goes as what is beside.
 		to := Place{Sheet: now.Lines.Sheet}

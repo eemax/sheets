@@ -87,6 +87,7 @@ type step struct {
 	Moved  *moveStep  `json:"moved,omitempty"`
 	Sorted *sortStep  `json:"sorted,omitempty"`
 	Sheet  *sheetStep `json:"sheet,omitempty"`
+	Put    *putStep   `json:"put,omitempty"`
 	Both   *bothStep  `json:"both,omitempty"`
 }
 
@@ -110,17 +111,46 @@ type moveStep struct {
 	Right int    `json:"right,omitempty"`
 }
 
-// sortStep: the row at offset i of the area went to offset To[i].
+// sortStep: the row at offset i of the area went to offset To[i]. What was
+// sorted is Of, where the area is wider: the cells beside, which were empty, are
+// of those rows too, and what is written there later belongs to them.
 type sortStep struct {
 	Area Area  `json:"area"`
 	To   []int `json:"to"`
+	Of   *Area `json:"of,omitempty"`
 }
 
 // sheetStep: a sheet called Was is Now; "" for one that was not there before,
-// or is not any more.
+// or is not any more. One that was made is maybe a copy, of the sheet Of.
 type sheetStep struct {
 	Was string `json:"was,omitempty"`
 	Now string `json:"now,omitempty"`
+	Of  string `json:"of,omitempty"`
+}
+
+// putStep: a command brought the cells of the area, and chose where: rows added
+// below a table, the result of a query. Holds stands for what they are, where the
+// command may bring others another time.
+type putStep struct {
+	Area  Area   `json:"area"`
+	Of    Area   `json:"of"`
+	Holds string `json:"holds,omitempty"`
+	Out   bool   `json:"out,omitempty"` // they are taken away
+}
+
+// wider is an area of rows that were sorted or put, with the cells beside it that
+// are of those rows: all that held nothing, out to the next cells that did. Next
+// to cells at its left only the one column that borders on it, and that where it
+// is not theirs as well.
+func wider(a Area, g xlsx.Went) Area {
+	switch {
+	case g.First == 1:
+		a.Col1 = 1
+	case g.First > 0 && a.Col1-g.First > 1:
+		a.Col1--
+	}
+	a.Col2 = max(a.Col2, g.Last)
+	return a
 }
 
 func wayOf(went []xlsx.Went) Way {
@@ -128,13 +158,16 @@ func wayOf(went []xlsx.Went) Way {
 	for _, g := range went {
 		switch {
 		case g.New != "":
-			w.steps = append(w.steps, step{Sheet: &sheetStep{Now: g.New}})
+			w.steps = append(w.steps, step{Sheet: &sheetStep{Now: g.New, Of: g.Sheet}})
+		case g.Put:
+			of := areaOf(g.Sheet, g.Src)
+			w.steps = append(w.steps, step{Put: &putStep{Area: wider(of, g), Of: of, Holds: g.Holds}})
 		case g.Gone:
 			w.steps = append(w.steps, step{Sheet: &sheetStep{Was: g.Sheet}})
 		case g.Rename != "":
 			w.steps = append(w.steps, step{Sheet: &sheetStep{Was: g.Sheet, Now: g.Rename}})
 		case g.Sorted:
-			w.steps = append(w.steps, step{Sorted: &sortStep{areaOf(g.Sheet, g.Src), g.Rows}})
+			w.steps = append(w.steps, sorted(areaOf(g.Sheet, g.Src), g))
 		case g.Move:
 			if g.DR != 0 || g.DC != 0 || !strings.EqualFold(g.Sheet, g.To) {
 				w.steps = append(w.steps, step{Moved: &moveStep{areaOf(g.Sheet, g.Src), g.To, g.DR, g.DC}})
@@ -150,8 +183,21 @@ func wayOf(went []xlsx.Went) Way {
 	return w
 }
 
+func sorted(of Area, g xlsx.Went) step {
+	s := &sortStep{Area: wider(of, g), To: g.Rows}
+	if s.Area != of {
+		s.Of = &of
+	}
+	return step{Sorted: s}
+}
+
 // Moves tells whether any cell went anywhere.
-func (w Way) Moves() bool { return len(w.steps) > 0 }
+func (w Way) Moves() bool {
+	return slices.ContainsFunc(w.steps, func(s step) bool { return s.Put == nil })
+}
+
+// still tells whether nothing went anywhere, nor came where a command chose.
+func (w Way) still() bool { return len(w.steps) == 0 }
 
 // To is where a place of the workbook before stands in the one after; false
 // when it is there no more: deleted, or pasted over. A whole row or column goes
@@ -198,7 +244,7 @@ func (w Way) Then(next Way) Way { return Way{steps: slices.Concat(w.steps, next.
 //
 // A History does this for each change after one that is taken out.
 func (w Way) Along(was, now Way) Way {
-	if !was.Moves() && !now.Moves() || !w.Moves() && reflect.DeepEqual(was.steps, now.steps) {
+	if was.still() && now.still() || w.still() && sameSteps(was.steps, now.steps) {
 		return w
 	}
 	if out, ok := w.past(was.steps, now.steps); ok {
@@ -227,7 +273,7 @@ func (w Way) past(was, now []step) (Way, bool) {
 				return w, false
 			}
 		}
-		if !reflect.DeepEqual(by, now[k]) {
+		if !sameSteps([]step{by}, now[k:k+1]) {
 			return w, false
 		}
 	}
@@ -239,6 +285,15 @@ func (w Way) past(was, now []step) (Way, bool) {
 func (s step) past(by step) (step, step, bool) {
 	if s.Both != nil || by.Both != nil {
 		return s, by, false
+	}
+	if s.Put != nil || by.Put != nil || s.Sheet != nil && s.Sheet.Of != "" || by.Sheet != nil && by.Sheet.Of != "" {
+		for _, a := range s.sheets() {
+			for _, b := range by.sheets() {
+				if strings.EqualFold(a, b) {
+					return s, by, false
+				}
+			}
+		}
 	}
 	if s.Sheet != nil || by.Sheet != nil {
 		a, b := s.Sheet, by.Sheet
@@ -299,8 +354,22 @@ func (s step) sheets() []string {
 		return []string{s.Moved.From.Sheet, s.Moved.Sheet}
 	case s.Sorted != nil:
 		return []string{s.Sorted.Area.Sheet}
+	case s.Put != nil:
+		return []string{s.Put.Area.Sheet}
+	case s.Sheet != nil && s.Sheet.Of != "":
+		return []string{s.Sheet.Of}
 	}
 	return nil
+}
+
+// sameSteps tells whether steps lead alike. What a sort was asked for is only said.
+func sameSteps(a, b []step) bool {
+	return slices.EqualFunc(a, b, func(x, y step) bool {
+		if x.Sorted != nil && y.Sorted != nil {
+			return x.Sorted.Area == y.Sorted.Area && slices.Equal(x.Sorted.To, y.Sorted.To)
+		}
+		return reflect.DeepEqual(x, y)
+	})
 }
 
 // named is a step on a sheet that got another name; false when it was made or
@@ -334,9 +403,21 @@ func (s step) named(by *sheetStep) (step, bool) {
 		put(&m.From.Sheet)
 		put(&m.Sheet)
 		return step{Moved: &m}, true
+	case s.Put != nil:
+		p := *s.Put
+		put(&p.Area.Sheet)
+		put(&p.Of.Sheet)
+		return step{Put: &p}, true
+	case s.Sorted == nil:
+		return s, false
 	}
 	x := *s.Sorted
 	put(&x.Area.Sheet)
+	if x.Of != nil {
+		of := *x.Of
+		put(&of.Sheet)
+		x.Of = &of
+	}
 	return step{Sorted: &x}, true
 }
 
@@ -367,6 +448,14 @@ func (s step) pushed(l *lineStep) (step, bool) {
 	case s.Sorted != nil:
 		x := *s.Sorted
 		a := &x.Area
+		if x.Of != nil {
+			if as := l.areas(*x.Of); len(as) == 1 {
+				x.Of = &as[0]
+			}
+		}
+		if l.Cols && a.Col1 == 1 && a.Col2 == MaxCols {
+			return step{Sorted: &x}, true // whole rows
+		}
 		if l.Cols && l.N > 0 {
 			// A column put in goes with the one to its left, and the first with the next.
 			if l.At > a.Col1 && l.At <= a.Col2+1 || l.At == 1 && a.Col1 == 1 {
@@ -495,6 +584,18 @@ func (s step) to(p Place) (Place, bool) {
 		return p, true
 	case p.Row == 0 && p.Col == 0:
 		return p, true
+	case s.Put != nil:
+		a := s.Put.Area
+		if p.Row == 0 {
+			return p, true
+		}
+		if p.Col == 0 {
+			// Rows added to a table are new ones, whatever stands beside them; the
+			// result of a query is put in rows that are there.
+			part := s.Put.Holds != "" && (a.Col1 > 1 || a.Col2 < MaxCols)
+			return p, !strings.EqualFold(p.Sheet, a.Sheet) || p.Row < a.Row1 || p.Row > a.Row2 || part
+		}
+		return p, !a.Has(p)
 	case p.Row > 0 && p.Col > 0:
 		return s.cell(p)
 	}
@@ -554,6 +655,10 @@ func (s step) back() step {
 		l := *s.Lines
 		l.N = -l.N
 		return step{Lines: &l}
+	case s.Put != nil:
+		p := *s.Put
+		p.Out = !p.Out
+		return step{Put: &p}
 	case s.Moved != nil:
 		m := *s.Moved
 		return step{Moved: &moveStep{m.to(), m.From.Sheet, -m.Down, -m.Right}}
@@ -562,11 +667,50 @@ func (s step) back() step {
 		for i, n := range s.Sorted.To {
 			to[n] = i
 		}
-		return step{Sorted: &sortStep{s.Sorted.Area, to}}
+		return step{Sorted: &sortStep{s.Sorted.Area, to, s.Sorted.Of}}
 	case s.Sheet != nil:
 		return step{Sheet: &sheetStep{Was: s.Sheet.Now, Now: s.Sheet.Was}}
 	}
 	return s
+}
+
+// brings tells whether a place of the workbook after was brought by the way: a
+// line put in, a sheet made.
+func (w Way) brings(p Place) bool {
+	for _, s := range slices.Backward(w.steps) {
+		switch {
+		case s.Both != nil:
+			for _, some := range slices.Backward(s.Both.Now) {
+				for _, x := range slices.Backward(some) {
+					var ok bool
+					if p, ok = x.back().to(p); !ok {
+						return false // a change made at both ends did
+					}
+				}
+			}
+			if s.Both.Way.brings(p) {
+				return true
+			}
+			var ok bool
+			if p, ok = s.Both.Way.From(p); !ok {
+				return false
+			}
+			for _, some := range s.Both.Was {
+				if p, ok = (Way{steps: some}).To(p); !ok {
+					return false
+				}
+			}
+			continue
+		case s.Put != nil && s.Put.Out:
+			continue
+		}
+		q, ok := s.back().to(p)
+		if !ok {
+			return true
+		}
+		p = q
+	}
+	return false
 }
 
 func (m *moveStep) to() Area {
@@ -588,6 +732,11 @@ func (s step) areas(a Area) []Area {
 		return []Area{a}
 	case s.Lines != nil:
 		return s.Lines.areas(a)
+	case s.Put != nil:
+		if over, ok := shared(a, s.Put.Area); ok && (a.Row1 > 1 || a.Row2 < MaxRows) {
+			return without(a, over)
+		}
+		return []Area{a}
 	case s.Moved != nil:
 		m, dst := s.Moved, s.Moved.to()
 		var out []Area
@@ -774,7 +923,7 @@ func (w *Way) UnmarshalJSON(b []byte) error {
 func known(steps []step) error {
 	for i, s := range steps {
 		n := 0
-		for _, is := range []bool{s.Lines != nil, s.Moved != nil, s.Sorted != nil, s.Sheet != nil, s.Both != nil} {
+		for _, is := range []bool{s.Lines != nil, s.Moved != nil, s.Sorted != nil, s.Sheet != nil, s.Both != nil, s.Put != nil} {
 			if is {
 				n++
 			}
@@ -849,8 +998,15 @@ func (s step) String() string {
 		return fmt.Sprintf("%d %s in before %s", n, word, a)
 	case s.Moved != nil:
 		return fmt.Sprintf("%s moved to %s", s.Moved.From, s.Moved.to())
+	case s.Sorted != nil && s.Sorted.Of != nil:
+		return fmt.Sprintf("%s sorted", *s.Sorted.Of)
 	case s.Sorted != nil:
 		return fmt.Sprintf("%s sorted", s.Sorted.Area)
+	case s.Put != nil:
+		if s.Put.Out {
+			return fmt.Sprintf("%s taken away", s.Put.Of)
+		}
+		return fmt.Sprintf("%s added", s.Put.Of)
 	case s.Sheet != nil && s.Sheet.Was == "":
 		return "sheet " + s.Sheet.Now + " made"
 	case s.Sheet != nil && s.Sheet.Now == "":

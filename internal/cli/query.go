@@ -1,7 +1,9 @@
 package cli
 
 import (
+	"crypto/sha256"
 	"encoding/csv"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -270,6 +272,31 @@ func sqlStrings(r []any) []string {
 
 var isoDate = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}([ T]\d{2}:\d{2}(:\d{2})?)?$`)
 
+// sameRows stands for which rows a result has: by their texts, where those tell
+// them apart (the total of a region may change, and is that region's), else by
+// all they hold.
+func sameRows(res *query.Result) string {
+	names, all := sha256.New(), sha256.New()
+	seen := map[string]bool{}
+	fmt.Fprintf(names, "%q", res.Columns)
+	for _, row := range res.Rows {
+		var texts []string
+		for i, v := range row {
+			if s, ok := v.(string); ok {
+				texts = append(texts, fmt.Sprintf("%d%q", i, s))
+			}
+		}
+		name := strings.Join(texts, " ")
+		seen[name] = true
+		fmt.Fprintln(names, name)
+		fmt.Fprintf(all, "%q\n", row)
+	}
+	if len(seen) < len(res.Rows) {
+		names = all
+	}
+	return hex.EncodeToString(names.Sum(nil)[:8])
+}
+
 // queryInto writes a result into the workbook it came from.
 func (a *app) queryInto(file, into string, res *query.Result, tables []*query.Table) (*writeResult, error) {
 	// Number formats of source columns, by name, for result columns that
@@ -332,6 +359,7 @@ func (a *app) queryInto(file, into string, res *query.Result, tables []*query.Ta
 		return nil, err
 	}
 	a.track(file, ed)
+	a.put(ed, w, sameRows(res))
 	w.saved(ed)
 	return w, nil
 }

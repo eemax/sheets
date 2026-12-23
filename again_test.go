@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -13,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/eemax/sheets/internal/analyze"
+	"github.com/eemax/sheets/internal/grid"
 )
 
 // Two changes made one after the other come to the same whichever is first,
@@ -48,7 +50,7 @@ func TestAgainEither(t *testing.T) {
 			}
 			err := sameCells(ab.After, ba.After)
 			if err != nil {
-				if why := byNature(a, b, ab.After, ba.After); why != "" {
+				if why := byNature(a, b, ab, ba); why != "" {
 					other.Add(1)
 					kinds.Store(why, fmt.Sprintf("%v and %v: %v", x, y, err))
 					continue
@@ -75,7 +77,30 @@ func TestAgainEither(t *testing.T) {
 // byNature tells why two changes may come to different things as one or the other
 // is first, though each is about the same cells: "" where they may not. ab and
 // ba are what they come to.
-func byNature(a, b *Change, ab, ba *Workbook) string {
+func byNature(a, b, second, first *Change) string {
+	ab, ba := second.After, first.After
+	for _, x := range []struct{ alone, again, other *Change }{{a, first, b}, {b, second, a}} {
+		if elsewhere(x.alone, x.again, x.other) {
+			return "rows are added where the table ends then, and make room by what stands beside it"
+		}
+		if x.alone.Commands[0].Words[0] == "sort" && sortedRows(x.alone) != sortedRows(x.again) {
+			return "a sort tells a header by what stands around it"
+		}
+	}
+	if strings.Contains(fmt.Sprint(a.Commands, b.Commands), "--from") && knownOnly(ab, ba) {
+		return "the editor that brings a sheet over gives functions stored without their prefix theirs"
+	}
+	for _, x := range []*Change{first, second} {
+		if x.Commands[0].Words[0] == "copy" && pastedOnly(x, ab, ba) {
+			return "a formula copied reads as far from its cell as it did from the one it is of, as the two stand then"
+		}
+		if strings.Contains(fmt.Sprint(x.Commands[0].Words), "--append") && grownOnly(x, ab, ba) {
+			return "a range grows over rows added below it where it is all of the table's column then"
+		}
+	}
+	if fillsIn(a) && fillsIn(b) && sameValues(ab, ba) {
+		return "a cell without a number format takes that of the cells above it then, or of those it reads"
+	}
 	for _, x := range [][2]*Change{{a, b}, {b, a}} {
 		words, other := x[0].Commands[0].Words, x[1]
 		switch {
@@ -89,9 +114,11 @@ func byNature(a, b *Change, ab, ba *Workbook) string {
 				return "a copy of a sheet is of the sheet as it stands then"
 			}
 		case words[0] == "sort":
-			if touches(other, x[0].Before, words[1], 1) { // what is written beside its rows goes with them
+			if touches(other, x[0].Before, words[1], other.After.Used(areaIn(x[0].Before, words[1]).Sheet).Col2) { // what is written beside its rows goes with them
 				return "a sort orders what stands there then"
 			}
+		case words[0] == "write" && len(words) > 2 && words[2] == "--append" && bare(x[0].Before, words[1]):
+			return "the first rows of an empty sheet go to its top"
 		case words[0] == "copy":
 			if touches(other, x[0].Before, words[1], 0) {
 				return "a copy is of what stands there then"
@@ -294,4 +321,119 @@ func commands(cs []*Change) (out []string) {
 		}
 	}
 	return out
+}
+
+// elsewhere tells whether a change that adds rows to a table found another place
+// for them when it was made again, or made room for them otherwise: other is what
+// went before it then.
+func elsewhere(alone, again, other *Change) bool {
+	var puts [2]Area
+	var room [2]string
+	for i, c := range []*Change{alone, again} {
+		for _, s := range c.Way.steps {
+			switch {
+			case s.Put != nil:
+				puts[i] = s.Put.Of
+			case s.Lines != nil:
+				room[i] += fmt.Sprint(s.Lines.Cols, s.Lines.N, s.Lines.To > 0, " ")
+			}
+		}
+	}
+	if puts[0].Row1 == 0 || !strings.Contains(fmt.Sprint(alone.Commands[0].Words), "--append") {
+		return false
+	}
+	to, ok := other.Way.To(Place{Sheet: puts[0].Sheet, Row: puts[0].Row1})
+	return !ok || to.Row != puts[1].Row1 || room[0] != room[1]
+}
+
+// grownOnly tells whether two workbooks differ only in ranges that took in the rows
+// a change added, or did not, and what comes of those.
+func grownOnly(c *Change, a, b *Workbook) bool {
+	given := map[Place]bool{}
+	for _, x := range c.Cells() {
+		given[x.Place] = x.Written && x.After.Formula == ""
+	}
+	for _, sheet := range a.Sheets() {
+		if a.Used(sheet) != b.Used(sheet) {
+			return false
+		}
+		for p, x := range a.Cells(a.Used(sheet)) {
+			y := b.Cell(p)
+			if x != y && (given[p] || overAdded(c, p.Sheet, x.Formula) != overAdded(c, p.Sheet, y.Formula)) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// pastedOnly tells whether two workbooks differ only in the formulas a copy
+// pasted, and what comes of them.
+func pastedOnly(c *Change, a, b *Workbook) bool {
+	pasted := map[Place]bool{}
+	for _, x := range c.Cells() {
+		pasted[x.Place] = x.Written && x.After.Formula != ""
+	}
+	for _, sheet := range a.Sheets() {
+		if a.Used(sheet) != b.Used(sheet) {
+			return false
+		}
+		for p, x := range a.Cells(a.Used(sheet)) {
+			if y := b.Cell(p); x != y && (x.Formula == "" || y.Formula == "" || x.Formula != y.Formula && !pasted[p]) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// knownOnly tells whether two workbooks differ only in results that one of them
+// cannot tell.
+func knownOnly(a, b *Workbook) bool {
+	for _, sheet := range a.Sheets() {
+		for p, x := range a.Cells(a.Used(sheet)) {
+			if y := b.Cell(p); x != y && (x.Formula != y.Formula || !x.Unknown && !y.Unknown) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// fillsIn tells whether a change writes cells, or moves them only: neither gives
+// a look by its own words.
+func fillsIn(c *Change) bool {
+	return slices.Contains([]string{"set", "write", "copy", "rows", "cols", "move", "sort", "clear"}, c.Commands[0].Words[0])
+}
+
+// sameValues tells whether two workbooks hold the same, but for number formats.
+func sameValues(a, b *Workbook) bool {
+	for _, sheet := range a.Sheets() {
+		if a.Used(sheet) != b.Used(sheet) {
+			return false
+		}
+		for p, c := range a.Cells(a.Used(sheet)) {
+			d := b.Cell(p)
+			c.Format, d.Format, c.format, d.format = "", "", grid.Format{}, grid.Format{}
+			if c != d {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// sortedRows is how many rows a change sorted.
+func sortedRows(c *Change) (n int) {
+	for _, s := range c.Way.steps {
+		if s.Sorted != nil {
+			n += s.Sorted.Area.Row2 - s.Sorted.Area.Row1 + 1
+		}
+	}
+	return n
+}
+
+func bare(w *Workbook, ref string) bool {
+	a, ok := Over(ref)
+	return ok && w.Used(a.Sheet).Row2 == 0
 }

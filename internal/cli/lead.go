@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/eemax/sheets/internal/analyze"
@@ -35,6 +36,9 @@ type Lead interface {
 	// command gives one formula; with no Row that of a sheet. An error, when what
 	// it reads is gone or cannot be told.
 	Formula(f string, home xlsx.CellAt, of grid.Range) (string, error)
+	// Spread says what is wrong where a formula of the cell home, as it is led,
+	// gives values to others too, and those cannot be told any more.
+	Spread(f string, home xlsx.CellAt) error
 }
 
 type leader struct {
@@ -279,6 +283,8 @@ func leadStep(step HeldStep, l leader) ([]HeldStep, error) {
 		if err := l.whole(to, ""); err != nil {
 			return nil, err
 		}
+	case name == "replace" && slices.Contains(flags, "--formulas") && len(words) > 1 && (slices.Contains(flags, "--regex") || cellsNamed.MatchString(words[0]+" "+words[1])):
+		return nil, fmt.Errorf("replace --formulas: %q finds formulas by the cells they name, which stand elsewhere now", words[0])
 	case name == "replace" && len(words) == 3:
 		lots, err := l.cells(words[2], said{})
 		if err != nil {
@@ -317,6 +323,9 @@ func leadStep(step HeldStep, l leader) ([]HeldStep, error) {
 		if !below && rows != nil && !strings.Contains(words[0], "[") {
 			lots, err := l.written(words[0], rows)
 			if err != nil {
+				return nil, err
+			}
+			if err := l.lost(words[0], len(rows), rows, lots); err != nil {
 				return nil, err
 			}
 			if n := 0; len(lots) > 0 {
@@ -514,6 +523,12 @@ func (l leader) cells(ref string, of said) ([]lot, error) {
 				if out[k][i], err = l.formula(text[i], all, p); err != nil {
 					return nil, err
 				}
+				if of.rule || p.Row == 0 {
+					continue
+				}
+				if err := l.Spread(text[i], p); err != nil {
+					return nil, fmt.Errorf("=%s %w", text[i], err)
+				}
 			}
 		}
 		return out, nil
@@ -678,6 +693,13 @@ func (l leader) whole(ref, sheet string) error {
 	if err != nil {
 		return err
 	}
+	n := 0
+	for _, x := range lots {
+		n += x.at.Rows() * x.at.Cols()
+	}
+	if n < r.Rows()*r.Cols() {
+		return fmt.Errorf("some rows or columns of %s are not there any more", ref)
+	}
 	if len(lots) > 1 || lots[0].at.Rows() != r.Rows() || lots[0].at.Cols() != r.Cols() {
 		return fmt.Errorf("%s did not stay together", ref)
 	}
@@ -773,6 +795,12 @@ func (l leader) pasted(from, to, sheet string, formulas bool) ([]lot, error) {
 	}
 	if len(lots) == 0 {
 		return nil, gone(to)
+	}
+	for i := range at.Rows() {
+		row := at.R1 + i
+		if _, ok := l.Place(xlsx.CellAt{Sheet: dst, Row: row}); !ok && l.says(src, grid.Range{R1: a.R1 + i, C1: a.C1, R2: a.R1 + i, C2: a.C2}) && l.blank(dst, grid.Range{R1: row, C1: 1, R2: row, C2: grid.MaxCols}) {
+			return nil, lostRow(dst, row)
+		}
 	}
 	lots = together(lots)
 	if len(lots) > maxLots {
@@ -1239,19 +1267,26 @@ func (l leader) row(p, to xlsx.CellAt) (xlsx.CellAt, error) {
 	if sh == nil {
 		return to, nil
 	}
-	first := true
+	first, lost := true, false
+	apart := fmt.Errorf("the cells of %s are not in one row any more", grid.FormatRef(p.Sheet, grid.Range{R1: p.Row, C1: 1, R2: p.Row, C2: grid.MaxCols}))
 	for c := 1; c <= sh.RowLen(p.Row); c++ {
 		if x := sh.At(p.Row, c); x == nil || x.IsEmpty() {
 			continue
 		}
 		at, ok := l.Place(xlsx.CellAt{Sheet: p.Sheet, Row: p.Row, Col: c})
 		if !ok {
+			if _, col := l.Place(xlsx.CellAt{Sheet: p.Sheet, Col: c}); col {
+				lost = true // the cell itself, not its column
+			}
 			continue
 		}
 		if !first && (at.Row != to.Row || at.Sheet != to.Sheet) {
-			return to, fmt.Errorf("the cells of %s are not in one row any more", grid.FormatRef(p.Sheet, grid.Range{R1: p.Row, C1: 1, R2: p.Row, C2: grid.MaxCols}))
+			return to, apart
 		}
 		to.Row, to.Sheet, first = at.Row, at.Sheet, false
+	}
+	if lost && first {
+		return to, gone(fmt.Sprintf("what stood in row %d of %s", p.Row, grid.QuoteSheet(p.Sheet)))
 	}
 	return to, nil
 }
@@ -1301,6 +1336,9 @@ func (l leader) own(f string, of grid.Range, p xlsx.CellAt) (string, error) {
 		f = strings.ReplaceAll(f, "${r", "{r")
 		own = formula.FillRow(f, p.Row)
 	}
+	if err := l.named(own); err != nil {
+		return "", fmt.Errorf("=%s %w", own, err)
+	}
 	to, err := l.Formula(own, p, of)
 	if err != nil {
 		return "", fmt.Errorf("=%s %w", own, err)
@@ -1317,6 +1355,140 @@ func (l leader) own(f string, of grid.Range, p xlsx.CellAt) (string, error) {
 	}
 	return to, nil
 }
+
+// named tells what is wrong with a formula that reads by a name, or a table's,
+// which the workbook does not have now though it did.
+func (l leader) named(f string) error { return named(l.was, l.now, f) }
+
+// Named tells which of some commands reads by a name the workbook st does not
+// have, though the one they were run on did.
+func (was *HeldRun) Named(st *xlsx.State, steps []HeldStep) (int, error) {
+	before, err := was.before.Grid()
+	if err != nil {
+		return 0, nil // a CSV file: no names
+	}
+	now, err := st.Grid()
+	if err != nil {
+		return 0, nil
+	}
+	for i, step := range steps {
+		var fs []string
+		for _, w := range step.Args {
+			fs = append(fs, equalled.FindAllString(w, -1)...)
+		}
+		for _, f := range append(fs, equalled.FindAllString(string(step.Input), -1)...) {
+			f = strings.TrimSpace(f[1:])
+			if err := named(before, now, f); err != nil {
+				return i, fmt.Errorf("=%s %w", f, err)
+			}
+		}
+	}
+	return 0, nil
+}
+
+var equalled = regexp.MustCompile(`=[^\t\n]+`)
+
+func named(was, now *grid.Workbook, f string) error {
+	d := formula.DepsOf(f)
+	if len(d.Names)+len(d.Tables) == 0 {
+		return nil
+	}
+	has := func(wb *grid.Workbook, name string) bool {
+		return slices.ContainsFunc(wb.Names, func(n grid.DefinedName) bool { return strings.EqualFold(n.Name, name) })
+	}
+	for _, n := range d.Names {
+		if has(was, n) && !has(now, n) {
+			return fmt.Errorf("reads the name %s, which the workbook does not have then", n)
+		}
+	}
+	table := func(wb *grid.Workbook, name string) *grid.NamedTable {
+		for _, s := range wb.Sheets {
+			for i, t := range s.Tables {
+				if strings.EqualFold(t.Name, name) {
+					return &s.Tables[i]
+				}
+			}
+		}
+		return nil
+	}
+	for _, n := range d.Tables {
+		before, after := table(was, n), table(now, n)
+		if before != nil && after == nil {
+			return fmt.Errorf("reads the table %s, which the workbook does not have then", n)
+		}
+		if before == nil {
+			continue
+		}
+		for _, col := range before.Columns {
+			if strings.Contains(strings.ToLower(f), strings.ToLower(col)) && !slices.ContainsFunc(after.Columns, func(c string) bool { return strings.EqualFold(c, col) }) {
+				return fmt.Errorf("reads the column %s of the table %s, which has none of that name then", col, n)
+			}
+		}
+	}
+	return nil
+}
+
+// blank tells whether cells held nothing before the command.
+func (l leader) blank(sheet string, r grid.Range) bool {
+	sh := l.was.Sheet(sheet)
+	if sh == nil {
+		return true
+	}
+	for row := r.R1; row <= min(r.R2, sh.Rows()); row++ {
+		for c := r.C1; c <= min(r.C2, sh.RowLen(row)); c++ {
+			if x := sh.At(row, c); x != nil && !x.IsEmpty() {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// says tells whether cells of one row held anything typed.
+func (l leader) says(sheet string, r grid.Range) bool {
+	sh := l.was.Sheet(sheet)
+	if sh == nil || r.R1 > sh.Rows() {
+		return false
+	}
+	for c := r.C1; c <= min(r.C2, sh.RowLen(r.R1)); c++ {
+		if x := sh.At(r.R1, c); x != nil && !x.IsEmpty() && x.Formula == "" {
+			return true
+		}
+	}
+	return false
+}
+
+func lostRow(sheet string, row int) error {
+	return fmt.Errorf("row %d of %s, which it filled, is not there any more", row, grid.QuoteSheet(sheet))
+}
+
+// lost tells whether rows a command brought have no place now. A cell written in
+// a row of others goes with that row; a row that held nothing else was the
+// command's own, and dropping it would lose what it says.
+func (l leader) lost(ref string, n int, rows [][]string, lots []lot) error {
+	sheet, _, known, err := l.parse(ref)
+	if err != nil || !known {
+		return err
+	}
+	first, err := l.first(ref)
+	if err != nil {
+		return err
+	}
+	for i := range n {
+		row := first.R1 + i
+		if slices.ContainsFunc(lots, func(x lot) bool { return x.from.R1 <= row && row <= x.from.R2 }) ||
+			!slices.ContainsFunc(rows[i], func(s string) bool { return s != "" && s[0] != '=' }) {
+			continue
+		}
+		if l.blank(sheet, grid.Range{R1: row, C1: 1, R2: row, C2: grid.MaxCols}) {
+			return lostRow(sheet, row)
+		}
+	}
+	return nil
+}
+
+// cellsNamed is text that names cells, as a formula does.
+var cellsNamed = regexp.MustCompile(`(?i)(^|[^\p{L}\p{N}_])\$?[a-z]{1,3}\$?[0-9]+($|[^\p{L}\p{N}_(])`)
 
 var letters = regexp.MustCompile(`^[A-Z]{1,3}$`)
 
@@ -1336,6 +1508,16 @@ func (l leader) word(k wordKind, w, sheet string, words []string) (string, error
 		}
 		return l.block(w)
 	case isFreeze:
+		if n, err := strconv.Atoi(w); err == nil && sheet != "" { // so many rows
+			for row := n; row > 0; row-- {
+				if to, ok := l.Place(xlsx.CellAt{Sheet: sheet, Row: row}); ok {
+					return strconv.Itoa(to.Row), nil
+				}
+			}
+			if n > 0 {
+				return "", gone(fmt.Sprintf("rows 1 to %d of %s", n, grid.QuoteSheet(sheet)))
+			}
+		}
 		if _, _, ok := grid.ParseCell(w); !ok {
 			return w, nil
 		}
@@ -1448,6 +1630,11 @@ func (l leader) rows(step HeldStep, ref string, below bool) ([]byte, [][]string,
 			of = grid.Range{R1: at.Row, C1: at.Col, R2: at.Row, C2: at.Col}
 		}
 		to, err := l.own(f[1:], of, at)
+		if err == nil && !below {
+			if err = l.Spread(to, at); err != nil {
+				err = fmt.Errorf("=%s %w", f[1:], err)
+			}
+		}
 		if err != nil || !below {
 			return "=" + to, err
 		}

@@ -352,6 +352,25 @@ func (s *Sheet) RowLen(row int) int {
 	return len(s.rows[row-1])
 }
 
+// Beside gives the first and the last column out to which the rows of r hold
+// nothing but in r: 1 and MaxCols where they hold nothing else at all.
+func (s *Sheet) Beside(r Range) (first, last int) {
+	first, last = 1, MaxCols
+	for row := r.R1; row <= min(r.R2, s.Rows()); row++ {
+		for c := min(r.C1-1, s.RowLen(row)); c >= first; c-- {
+			if x := s.At(row, c); x != nil && !x.IsEmpty() {
+				first = c + 1
+			}
+		}
+		for c := r.C2 + 1; c <= min(last, s.RowLen(row)); c++ {
+			if x := s.At(row, c); x != nil && !x.IsEmpty() {
+				last = c - 1
+			}
+		}
+	}
+	return first, last
+}
+
 // Used returns the bounding box of all non-empty cells.
 func (s *Sheet) Used() Range {
 	used := Range{R1: 1, C1: 1}

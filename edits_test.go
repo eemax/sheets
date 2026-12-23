@@ -1,6 +1,7 @@
 package sheets
 
 import (
+	"cmp"
 	"fmt"
 	"math/rand"
 	"os"
@@ -72,10 +73,14 @@ func anEdit(r *rand.Rand, w *Workbook) Command {
 		}
 		return a.String(), f
 	}
-	switch r.Intn(28) {
+	switch r.Intn(30) {
 	case 22, 23, 24:
 		a, f := filled()
 		return Cmd("set", a, f)
+	case 28:
+		return Command{Words: []string{"write", q, "--append"}, Input: "a\t1\nb\t2\n"}
+	case 29:
+		return Cmd("query", "select 7 as n, 'x' as s union all select 8, 'y'", "--into", q+"!"+letters(u.Col2+2)+strconv.Itoa(row()))
 	case 25:
 		a, f := filled()
 		return Cmd("cond", a, []string{f + ">2", "> " + f, "between " + f + " and " + f + "+9"}[r.Intn(3)], "fill=red")
@@ -267,7 +272,7 @@ func formulasHold(t *testing.T, what string, c *Change) (as, other int) {
 			if !ok || was.Formula == "" || written[q] {
 				continue
 			}
-			if want, now := c.Way.Formula(was.Formula, p), c.After.Cell(q).Formula; want == now || now == overTable(c, want) {
+			if want, now := c.Way.Formula(was.Formula, p), c.After.Cell(q).Formula; want == now || now == overTable(c, want) || now == overAdded(c, q.Sheet, want) {
 				as++
 			} else if other++; !strings.Contains(was.Formula, "[") { // a table's, by its name
 				t.Errorf("%s: %v %s, led to %v: %s, not %s", what, p, was.Formula, q, want, now)
@@ -301,6 +306,27 @@ func overTable(c *Change, want string) string {
 			whole := regexp.MustCompile(fmt.Sprintf(`(\$?[A-Z]+\$?)%d(:\$?[A-Z]+\$?%d\b)`, now.Row, end.Row))
 			want = whole.ReplaceAllString(want, fmt.Sprintf("${1}%d${2}", first))
 		}
+	}
+	return want
+}
+
+// overAdded is a formula of a sheet, led by a change that added rows below a
+// table: a range down to its last row takes them in.
+func overAdded(c *Change, sheet, want string) string {
+	for _, s := range c.Way.steps {
+		if s.Put == nil {
+			continue
+		}
+		last := fmt.Sprint(s.Put.Of.Row1 - 1)
+		ranges := regexp.MustCompile(`((?:'[^']+'|[\p{L}\p{N}_.]+)!)?(\$?[A-Z]+\$?\d+:\$?[A-Z]+\$?)(\d+)\b`)
+		want = ranges.ReplaceAllStringFunc(want, func(x string) string {
+			m := ranges.FindStringSubmatch(x)
+			on := strings.Trim(strings.TrimSuffix(m[1], "!"), "'")
+			if m[3] != last || !strings.EqualFold(cmp.Or(on, sheet), s.Put.Of.Sheet) {
+				return x
+			}
+			return m[1] + m[2] + fmt.Sprint(s.Put.Of.Row2)
+		})
 	}
 	return want
 }

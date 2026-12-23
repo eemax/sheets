@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/eemax/sheets/internal/engine"
 	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
 )
@@ -132,10 +133,8 @@ func hullOf(s step, sheet string, col, n int, mixed bool) *hull {
 		}
 	}
 	h := &hull{of: make([]int, n+1)}
-	back := s.back()
 	new := func(p Place) bool { // it was not there before
-		_, ok := back.to(p)
-		return !ok && p.Row > 0 && p.Row <= MaxRows
+		return p.Row > 0 && p.Row <= MaxRows && (Way{steps: []step{s}}).brings(p)
 	}
 	for r := 1; r <= n; {
 		if to[r].Row == 0 {
@@ -171,6 +170,8 @@ var (
 	errSorted = errors.New("reads other rows of those that were sorted: whether the place is meant or what stood there cannot be told")
 	errAmong  = errors.New("reads other rows among which some came or went: which are meant now cannot be told")
 	errParted = errors.New("reads cells of which some were moved or pasted over, and others not")
+	errEdge   = errors.New("reads cells next to which others came: whether those are meant too cannot be told")
+	errSpill  = errors.New("gives several values, below or beside its cell, and a sort moved the cell: where they are to stand cannot be told")
 	errMixed  = errors.New("reads cells that were both sorted and moved: where they are now cannot be told")
 )
 
@@ -282,6 +283,31 @@ func (f *filler) cell(text string, p Place, of grid.Range) (string, error) {
 		}
 	}
 	return out, nil
+}
+
+// spread says what is wrong with a formula of the cell p that fills others too,
+// where a sort took that cell along.
+func (f *filler) spread(text string, p Place) error {
+	for k, s := range f.way.steps {
+		if f.hull(k, p.Sheet, p.Col).at(p.Row) != nil && spillsDown(text) {
+			return errSpill
+		}
+		var ok bool
+		if p, ok = s.to(p); !ok {
+			return nil
+		}
+	}
+	return nil
+}
+
+// spillsDown tells whether a formula gives several values, but for one that takes
+// apart what is in one row.
+func spillsDown(text string) bool {
+	if !strings.ContainsAny(text, ":(#") || !engine.Spills(formula.TableShapes(formula.ToFile(text))) {
+		return false
+	}
+	d := formula.DepsOf(text)
+	return len(d.Refs) == 0 || slices.ContainsFunc(d.Refs, func(r formula.Ref) bool { return r.Range.Rows() > 1 })
 }
 
 func written(sheet string, from, till formula.End) string {
@@ -488,6 +514,11 @@ func (c *copied) step(k int, x, other end, one bool) (Place, error) {
 		return p, nil
 	}
 	far := x.Row - home.Row
+	for r, rows := moved.first, c.filled(k); r <= moved.last; r++ {
+		if x.dr != 0 && !rows[r] { // the first of them has another formula, or none
+			return x.Place, errSorted
+		}
+	}
 	if moved.whole {
 		at, err := c.place(k, x.Place)
 		switch {
@@ -536,8 +567,11 @@ func (c *copied) still(k int, x, other end, one bool) (Place, error) {
 		}
 	}
 	if err == nil {
-		if c.down && relRow && c.lost(k, x, home) || c.across && relCol && c.lostAcross(k, x, home) {
+		if c.down && relRow && c.lost(k, x, home) || c.across && relCol && c.lostAcross(k, x, home) || c.came(k, x, other, home, p) {
 			return p, errAmong
+		}
+		if !one && home.Row > 0 && c.edge(k, x, other, p) {
+			return p, errEdge
 		}
 		return p, nil
 	}
@@ -573,6 +607,62 @@ func (c *copied) still(k int, x, other end, one bool) (Place, error) {
 		return p, err
 	}
 	return c.nearest(k, x, other)
+}
+
+// came tells whether, for a formula filled over several cells, lines came between
+// the cell and what it reads so many lines away. A running total, which reads what
+// the same command gave the cell beside it, goes on from that; and what lies
+// wholly before all the cells or after them is no part of a run they go along.
+func (c *copied) came(k int, x, other end, home, p Place) bool {
+	now := c.at[k+1]
+	if home.Row == 0 || !x.own || p.Sheet != now.Sheet {
+		return false
+	}
+	way := Way{steps: c.way.steps[k : k+1]}
+	between := func(from, to int, at func(int) Place) bool {
+		for i := min(from, to) + 1; i < max(from, to); i++ {
+			if way.brings(at(i)) {
+				return true
+			}
+		}
+		return false
+	}
+	inCols := c.of.C1 <= x.was.Col && x.was.Col <= c.of.C2
+	inRows := c.of.R1 <= x.was.Row && x.was.Row <= c.of.R2
+	return c.down && !x.rowFixed && x.Row > 0 && x.dr != 0 && min(x.dr, other.dr) < c.of.Rows() && max(x.dr, other.dr) > -c.of.Rows() && abs(p.Row-now.Row) != abs(x.Row-home.Row) &&
+		!(abs(x.dr) == 1 && inCols && c.filled(k)[x.Row]) &&
+		between(p.Row, now.Row, func(i int) Place { return Place{p.Sheet, i, p.Col} }) ||
+		c.across && !x.colFixed && x.Col > 0 && x.dc != 0 && min(x.dc, other.dc) < c.of.Cols() && max(x.dc, other.dc) > -c.of.Cols() && abs(p.Col-now.Col) != abs(x.Col-home.Col) &&
+			!(abs(x.dc) == 1 && inRows && c.filledAcross(k, x.Col)) &&
+			between(p.Col, now.Col, func(i int) Place { return Place{p.Sheet, p.Row, i} })
+}
+
+func abs(n int) int { return max(n, -n) }
+
+// edge tells whether a line came right beside a range, at its end x: a last row
+// put back below those a total adds up.
+func (c *copied) edge(k int, x, other end, p Place) bool {
+	way, home := Way{steps: c.way.steps[k : k+1]}, c.at[k]
+	if p.Row == 0 || p.Col == 0 {
+		return false
+	}
+	if x.Row != other.Row && (x.rowFixed || !x.own || x.Row != home.Row) {
+		q := p
+		if q.Row--; x.Row > other.Row {
+			q.Row += 2
+		}
+		if q.Row > 0 && q.Row <= MaxRows && way.brings(q) {
+			return true
+		}
+	}
+	if x.Col != other.Col && (x.colFixed || !x.own || x.Col != home.Col) {
+		q := p
+		if q.Col--; x.Col > other.Col {
+			q.Col += 2
+		}
+		return q.Col > 0 && q.Col <= MaxCols && way.brings(q)
+	}
+	return false
 }
 
 func (c *copied) columnGone(k int, x end) bool {
@@ -739,8 +829,7 @@ func (c *filler) beside(k int, x, other end, to Place) bool {
 	if to.Row < 1 || to.Row > MaxRows {
 		return false
 	}
-	_, was := s.back().to(to)
-	return !was
+	return (Way{steps: []step{s}}).brings(to)
 }
 
 // nearestColumn is for an end in a row that is known, whose column is gone.

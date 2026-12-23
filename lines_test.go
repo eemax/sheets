@@ -3,6 +3,7 @@ package sheets
 import (
 	"archive/zip"
 	"bytes"
+	"maps"
 	"math/rand"
 	"os"
 	"slices"
@@ -27,6 +28,7 @@ func TestLinesAsOne(t *testing.T) {
 			w := start
 			var cmds []Command
 			var said, lines []string
+			files := map[string][]byte{}
 			fixed := false
 			for range 6 {
 				cmd := anEdit(r, w)
@@ -35,6 +37,7 @@ func TestLinesAsOne(t *testing.T) {
 					continue // a refusal, which would stop them all
 				}
 				cmds = append(cmds, cmd)
+				maps.Copy(files, cmd.Files)
 				said, lines = append(said, c.Said[0].Text), append(lines, cmd.String())
 				data, err := c.After.Bytes()
 				if err != nil {
@@ -84,7 +87,7 @@ func TestLinesAsOne(t *testing.T) {
 					t.Fatalf("%s\nline %d says\n%s\nalone\n%s", script, k+1, s.Text, said[k])
 				}
 			}
-			same("a do", func() (*Change, error) { return start.Run(Command{Words: []string{"do"}, Input: script}) })
+			same("a do", func() (*Change, error) { return start.Run(Command{Words: []string{"do"}, Input: script, Files: files}) })
 			ran.Add(1)
 		}
 	})

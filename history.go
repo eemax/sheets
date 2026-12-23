@@ -186,7 +186,7 @@ func (h *History) WayTo(other *History) Way {
 	for ; i < min(len(h.steps), len(other.steps)) && h.steps[i] == other.steps[i]; i++ {
 		switch a, b := h.runs[i], other.runs[i]; {
 		case a == b:
-			if a != nil && way.Moves() {
+			if a != nil && !way.still() {
 				way = way.Along(a.Way, b.Way)
 			}
 		case a == nil:
