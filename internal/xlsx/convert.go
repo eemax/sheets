@@ -114,14 +114,27 @@ func FromWorkbook(wb *grid.Workbook) ([]byte, error) {
 // OpenEditorData opens a workbook held in memory for editing; path is
 // where Save writes it.
 func OpenEditorData(path string, data []byte) (*Editor, error) {
+	return openEditorOn(path, data, nil)
+}
+
+// openEditorOn is OpenEditorData for a file read already: read gives its
+// workbook, which is the editor's from then on, and its layouts, nil where it
+// must be read (again).
+func openEditorOn(path string, data []byte, read func() (*grid.Workbook, map[string]*layout)) (*Editor, error) {
 	e := &Editor{path: path, styles: map[string]int{}, unshare: map[string]bool{}, extent: map[string]grid.Range{}, patches: newPatches(), hasDrawings: map[string]bool{}}
+	was := data
 	var err error
 	if data, err = normalizeNotes(usualSheets(withStyles(data))); err != nil {
 		return nil, err
 	}
 	e.data = data
-	if e.wb, e.layouts, _, err = parse(data); err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
+	if read != nil && len(was) > 0 && len(was) == len(data) && &was[0] == &data[0] {
+		e.wb, e.layouts = read()
+	}
+	if e.layouts == nil {
+		if e.wb, e.layouts, _, err = parse(data); err != nil {
+			return nil, fmt.Errorf("%s: %w", path, err)
+		}
 	}
 	if e.f, err = e.openExcelize(data); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)

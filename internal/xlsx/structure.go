@@ -1,8 +1,6 @@
 package xlsx
 
 import (
-	"archive/zip"
-	"bytes"
 	"fmt"
 	"maps"
 	"path"
@@ -1207,19 +1205,14 @@ func (e *Editor) attachedTo(from string) (func(to string) error, error) {
 		return nil, nil
 	}
 	// Written out, the package holds the session's notes too.
-	buf, err := writeWorkbook(e.f)
+	list, err := writeWorkbook(e.f)
 	if err != nil {
 		return nil, err
 	}
-	zr, err := zip.NewReader(bytes.NewReader(buf.Bytes()), int64(buf.Len()))
-	if err != nil {
-		return nil, err
-	}
-	p := &pkg{files: map[string]*zip.File{}}
+	p := pkgOf(list)
 	comments := 0
-	for _, zf := range zr.File {
-		p.files[strings.ToLower(zf.Name)] = zf
-		if strings.HasPrefix(zf.Name, "xl/comments") {
+	for _, zp := range list {
+		if strings.HasPrefix(zp.name, "xl/comments") {
 			comments++
 		}
 	}

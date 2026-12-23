@@ -71,7 +71,7 @@ func OpenState(path string, st *State) (*Auto, error) {
 	}
 	wb.Path = path
 	s := newStream(path)
-	s.st, s.wb = st, wb
+	s.st, s.wb, s.laid, s.shared = st, wb, st.layouts, true
 	s.useFacts(f)
 	return &Auto{path: path, s: s}, nil
 }

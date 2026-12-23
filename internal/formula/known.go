@@ -78,7 +78,10 @@ var lambdaFamily = setOf(`LAMBDA MAP REDUCE SCAN BYROW BYCOL MAKEARRAY ISOMITTED
 // LambdaFamily returns the first LAMBDA-style function a formula uses,
 // or "". The sheets calculator evaluates none of them.
 func LambdaFamily(f string) string {
-	for _, t := range lex(f) {
+	buf := tokens.get()
+	ts := lexInto(*buf, f)
+	defer tokens.put(buf, ts)
+	for _, t := range ts {
 		if n := strings.ToUpper(bare(t.text)); t.call && lambdaFamily[n] {
 			return n
 		}
@@ -103,9 +106,11 @@ func Functions() []string {
 // case; names that are not Excel functions (a LAMBDA kept in a workbook
 // name) included.
 func CalledFunctions(f string) []string {
+	buf := tokens.get()
+	ts := lexInto(*buf, f)
+	defer tokens.put(buf, ts)
 	var out []string
 	seen := map[string]bool{}
-	ts := lex(f)
 	for i, t := range ts {
 		if !t.call || i > 0 && ts[i-1].text == "!" {
 			continue

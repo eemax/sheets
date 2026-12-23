@@ -48,7 +48,11 @@ func TestBig(t *testing.T) {
 	}
 	run("set", "Products!K13", "13.5")
 	run("style", "Products!K13", "bold")
-	run("rows", "insert", "Products", "20:21")
+	run("set", "Products!K14", "13.5")
+	run("rows", "insert", "Products!20:21")
+	run("sort", "Products!A5:AC3000", "K:desc")
+	run("sort", "Products!A5:AC3000", "A")
+	run("cols", "insert", "Products!D")
 	run("set", "Products!K14", "13.5")
 }
 

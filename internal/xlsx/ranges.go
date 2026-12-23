@@ -85,12 +85,19 @@ func (e *Editor) stretch(sheet string, r grid.Range) grid.Range {
 	if r.R2 < grid.MaxRows && r.C2 < grid.MaxCols {
 		return r
 	}
-	ext := e.used(sheet)
-	if lay := e.layouts[sheet]; lay != nil {
+	return stretched(r, e.used(sheet), e.layouts[sheet], e.wb.Sheet(sheet))
+}
+
+// stretched is stretch, of a sheet in use over ext.
+func stretched(r, ext grid.Range, lay *layout, s *grid.Sheet) grid.Range {
+	if r.R2 < grid.MaxRows && r.C2 < grid.MaxCols {
+		return r
+	}
+	if lay != nil {
 		for _, c := range lay.cells {
 			ext = ext.Union(c)
 		}
-		if s := e.wb.Sheet(sheet); s != nil {
+		if s != nil {
 			for _, n := range s.Notes {
 				ext = ext.Union(grid.Range{R1: n.Row, C1: n.Col, R2: n.Row, C2: n.Col})
 			}

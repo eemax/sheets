@@ -70,6 +70,14 @@ func (a *Auto) full() (*Editor, error) {
 		return nil, err
 	}
 	data := a.s.data
+	// Nothing edited yet: the workbook as read, which the full editor takes over.
+	read := func() (*grid.Workbook, map[string]*layout) {
+		if a.s.shared {
+			a.s.wb = ownCells(a.s.wb) // the editor changes them
+		}
+		a.s.wb.Path = ""
+		return a.s.wb, a.s.laid()
+	}
 	if len(a.s.ops) > 0 || len(a.s.changed) > 0 {
 		var err error
 		a.s.laysOut, a.s.written = true, map[cellKey]bool{}
@@ -78,9 +86,9 @@ func (a *Auto) full() (*Editor, error) {
 		}
 		a.warnings = append(a.warnings, a.s.warnings...)
 		ef := a.s.effects()
-		a.handed = &ef
+		a.handed, read = &ef, nil
 	}
-	e, err := OpenEditorData(a.path, data)
+	e, err := openEditorOn(a.path, data, read)
 	if err != nil {
 		return nil, err
 	}
@@ -197,9 +205,9 @@ func (a *Auto) DeleteRows(sheet string, from, to int) error {
 }
 
 func (a *Auto) ExtendTable(sheet string, body grid.Range, n int) {
-	if a.e == nil && (a.s.wroteBelow(sheet, body, n) || a.s.anySpills()) {
-		// Rows written before the table took them in, or dynamic arrays,
-		// whose results the full editor lays out.
+	if a.e == nil && (a.s.wroteBelow(sheet, body, n) || a.s.anySpills() || a.s.sorted != nil) {
+		// Rows written before the table took them in, rows sorted, or
+		// dynamic arrays, whose results the full editor lays out.
 		if _, err := a.full(); err != nil {
 			a.warnings = append(a.warnings, "could not extend the table: "+err.Error())
 			return
@@ -378,7 +386,8 @@ func (a *Auto) MoveRange(from string, src grid.Range, to string, at grid.Range) 
 	return
 }
 func (a *Auto) SortRange(sheet string, r grid.Range, keys []SortKey) (res SortResult, err error) {
-	err = a.on(func(e *Editor) error { res, err = e.SortRange(sheet, r, keys); return err })
+	err = a.try(func(s *StreamEditor) error { res, err = s.SortRange(sheet, r, keys); return err },
+		func(e *Editor) error { res, err = e.SortRange(sheet, r, keys); return err })
 	return
 }
 func (a *Auto) Replace(sheet string, r *grid.Range, fn func(string) (string, bool), formulas bool) (out []Replacement, err error) {

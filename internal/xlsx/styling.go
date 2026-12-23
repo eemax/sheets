@@ -1,6 +1,7 @@
 package xlsx
 
 import (
+	"bytes"
 	"cmp"
 	"fmt"
 	"maps"
@@ -766,6 +767,9 @@ func orderRules(b []byte) []byte {
 		at, end int
 		prio    int
 		band    bool
+	}
+	if !bytes.Contains(b, []byte("cfRule")) {
+		return b
 	}
 	var tags []tag
 	for _, loc := range cfRuleTag.FindAllIndex(b, -1) {

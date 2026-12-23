@@ -2,6 +2,8 @@ package xlsx
 
 import (
 	"io/fs"
+	"maps"
+	"slices"
 	"sync"
 
 	"github.com/eemax/sheets/internal/grid"
@@ -24,6 +26,7 @@ type State struct {
 	gridOnce sync.Once
 	grid     *grid.Workbook
 	gridErr  error
+	lays     map[string]*layout // read with grid, where that was read
 
 	factsMu sync.Mutex
 	facts   *facts
@@ -78,7 +81,7 @@ func (st *State) Grid() (*grid.Workbook, error) {
 			st.gridErr = err
 			return
 		}
-		st.grid, _, _, st.gridErr = parse(data)
+		st.grid, st.lays, _, st.gridErr = parse(data)
 	})
 	return st.grid, st.gridErr
 }
@@ -91,6 +94,32 @@ func (st *State) Cells() (*grid.Workbook, error) {
 		return nil, err
 	}
 	return ownCells(wb), nil
+}
+
+// layouts are the layouts of the sheets (see layout), one's own copy.
+func (st *State) layouts() map[string]*layout {
+	if _, err := st.Grid(); err != nil {
+		return nil
+	}
+	lays := st.lays
+	if lays == nil { // of a state typed into, whose file is read for them alone
+		data, err := st.Data()
+		if err != nil {
+			return nil
+		}
+		if _, lays, _, err = parse(data); err != nil {
+			return nil
+		}
+		return lays
+	}
+	out := make(map[string]*layout, len(lays))
+	for name, l := range lays {
+		c := *l
+		c.cells, c.rows, c.tables, c.links = slices.Clone(l.cells), slices.Clone(l.rows), slices.Clone(l.tables), slices.Clone(l.links)
+		c.spills = maps.Clone(l.spills)
+		out[name] = &c
+	}
+	return out
 }
 
 func ownCells(wb *grid.Workbook) *grid.Workbook {

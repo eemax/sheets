@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"unicode"
 	"unicode/utf8"
 
@@ -41,8 +42,35 @@ type part struct {
 // tokenize splits a formula into literal text and references. It skips
 // string literals, quoted sheet names, structured references and function
 // names; everything it does not recognise stays literal.
-func tokenize(f string) []part {
-	var parts []part
+func tokenize(f string) []part { return tokenizeInto(make([]part, 0, len(f)/8+2), f) }
+
+// scratch keeps the slices a formula is taken apart in for the next one, for
+// functions that hold on to none of it: a large workbook has every formula
+// taken apart several times in an edit.
+type scratch[T any] struct{ pool sync.Pool }
+
+func (s *scratch[T]) get() *[]T {
+	if b, ok := s.pool.Get().(*[]T); ok {
+		return b
+	}
+	b := make([]T, 0, 64)
+	return &b
+}
+
+// put gives back b, used as far as ts goes (which may have outgrown it).
+func (s *scratch[T]) put(b *[]T, ts []T) {
+	clear(ts)
+	*b = ts[:0]
+	s.pool.Put(b)
+}
+
+var (
+	tokens scratch[token]
+	pieces scratch[part]
+)
+
+// tokenizeInto is tokenize, with parts to append to.
+func tokenizeInto(parts []part, f string) []part {
 	lit := 0 // start of pending literal text
 	flush := func(end int) {
 		if end > lit {
@@ -700,7 +728,9 @@ type Ref struct {
 // Refs lists the cells and ranges a formula refers to. Whole rows and
 // columns extend to the sheet limits.
 func Refs(f string) []Ref {
-	ps := tokenize(f)
+	buf := pieces.get()
+	ps := tokenizeInto(*buf, f)
+	defer func() { pieces.put(buf, ps) }()
 	var out []Ref
 	bounds := func(p part) grid.Range {
 		switch p.kind {

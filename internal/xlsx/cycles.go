@@ -287,6 +287,12 @@ func valueDeps(text string) formula.Deps {
 	return d
 }
 
+// readsPlainly tells whether what a formula depends on is what it reads the
+// values of, no more and no less: valueReads then says the same as ranges.
+func readsPlainly(text string, d formula.Deps) bool {
+	return len(d.Stretches)+len(d.Joins)+len(d.Spans) == 0 && !d.Multi && !formula.AsksShape(text)
+}
+
 // valueReads is what a formula reads the values of. whole is false when it
 // may read more than that, which only computing it tells. Of a volatile
 // formula nothing is said: =IF(A1="",TODAY(),B1) in B1 refers to itself, and

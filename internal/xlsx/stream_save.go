@@ -110,12 +110,17 @@ func (s *StreamEditor) work() (*savePlan, error) {
 	} else {
 		s.unfilled = nil
 	}
-	if s.facts == nil || s.known == nil {
+	if (s.facts == nil || s.known == nil) && s.sorted == nil {
 		s.mayBeQuick()
 	}
-	res, err := computeResults(s.calcState())
-	if err != nil {
-		return nil, err
+	var err error
+	res := calcResult{}
+	if s.computed != nil {
+		res = *s.computed
+	} else {
+		if res, err = computeResults(s.calcState()); err != nil {
+			return nil, err
+		}
 	}
 	if !s.laysOut {
 		// An edit reached a legacy array over several cells: the full
@@ -315,13 +320,21 @@ func (s *StreamEditor) write(pl *savePlan) ([]byte, error) {
 				r.Close()
 				return nil, err
 			}
+			if s.sorted != nil && s.sorted.sheet == sheet {
+				r.Close()
+				r = io.NopCloser(bytes.NewReader(s.sorted.part))
+			}
 			h := sha256.New()
 			// What is read and written is kept for the guard, when it is large.
 			var in io.Reader = r
 			to := []io.Writer{w, h}
 			if n := zf.UncompressedSize64; n > 1<<20 && n < 1<<28 {
 				was, now := bytes.NewBuffer(make([]byte, 0, n)), bytes.NewBuffer(make([]byte, 0, n+n/16))
-				in, to = io.TeeReader(r, was), append(to, now)
+				if to = append(to, now); s.sorted != nil && s.sorted.sheet == sheet {
+					was = bytes.NewBuffer(s.sorted.was)
+				} else {
+					in = io.TeeReader(r, was)
+				}
 				defer func() { s.texts[zf.CRC32], s.texts[fh.CRC32] = was.Bytes(), now.Bytes() }()
 			}
 			err = rewriteSheet(in, io.MultiWriter(to...), job)

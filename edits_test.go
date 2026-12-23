@@ -1,0 +1,255 @@
+package sheets
+
+import (
+	"fmt"
+	"math/rand"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/eemax/sheets/internal/grid"
+	"github.com/eemax/sheets/internal/xlsx"
+	"github.com/eemax/sheets/internal/xlsxtest"
+)
+
+// anEdit is any of the commands that change a workbook, near what is there.
+func anEdit(r *rand.Rand, w *Workbook) Command {
+	names := w.Sheets()
+	sheet := names[r.Intn(len(names))]
+	u := w.Used(sheet)
+	row, col := func() int { return 1 + r.Intn(u.Row2+2) }, func() int { return 1 + r.Intn(u.Col2+2) }
+	cell := func() string { return Place{sheet, row(), col()}.String() }
+	block := func() string {
+		a := Area{Sheet: sheet, Row1: row(), Col1: col()}
+		a.Row2, a.Col2 = a.Row1+r.Intn(4), a.Col1+r.Intn(3)
+		return a.String()
+	}
+	lines := func(n int) string { return strconv.Itoa(n) + ":" + strconv.Itoa(n+r.Intn(3)) }
+	letters := func(n int) string {
+		s := Place{"S", 0, n}.String()
+		return s[strings.Index(s, "!")+1:]
+	}
+	q := Place{Sheet: sheet}.String()
+	switch r.Intn(22) {
+	case 0, 1:
+		return Cmd("rows", "insert", q+"!"+lines(row()))
+	case 2:
+		return Cmd("rows", "delete", q+"!"+lines(row()))
+	case 3:
+		return Cmd("cols", "insert", q+"!"+letters(col()))
+	case 4:
+		return Cmd("cols", "delete", q+"!"+letters(col()))
+	case 5, 6, 7:
+		if u.Row2 < 2 {
+			return Cmd("clear", block())
+		}
+		top := min(row(), u.Row2)
+		a := Area{sheet, top, 1, u.Row2, u.Col2}
+		return Cmd("sort", a.String(), letters(1 + r.Intn(u.Col2))[:1]+[]string{"", ":desc"}[r.Intn(2)])
+	case 8, 9:
+		return Cmd("move", block(), cell())
+	case 10:
+		return Cmd("copy", block(), cell())
+	case 11:
+		return Cmd("sheet", "rename", sheet, sheet+"2")
+	case 12:
+		return Cmd("sheet", "copy", sheet, "Copy "+strconv.Itoa(r.Intn(1000)))
+	case 13:
+		if len(names) > 1 {
+			return Cmd("sheet", "delete", sheet, "--force")
+		}
+		return Cmd("sheet", "add", "New "+strconv.Itoa(r.Intn(1000)))
+	case 14:
+		return Cmd("style", block(), "bold", "fill=yellow")
+	case 15:
+		return Cmd("cond", block(), ">", "3", "fill=red")
+	case 16:
+		return Command{Words: []string{"write", cell()}, Input: "a\t1\nb\t=1+1\n"}
+	case 17:
+		return Cmd("note", cell(), "look here")
+	case 18:
+		return Cmd("clear", block())
+	}
+	c, v := something(r, w)
+	if v == "" {
+		return Cmd("clear", c)
+	}
+	return Cmd("set", c, v)
+}
+
+// Edits of every kind, one on the version the other left, say and do what they
+// do to a file opened again; the Way tells where the cells went; and the
+// versions before stay as they were.
+func TestEdits(t *testing.T) {
+	seed := int64(0)
+	if s := os.Getenv("SEED"); s != "" {
+		seed, _ = strconv.ParseInt(s, 10, 64)
+	}
+	made, led := 0, 0
+	for i, file := range books(t) {
+		t.Run(filepath.Base(file), func(t *testing.T) {
+			w := opened(t, file)
+			if w == nil {
+				return
+			}
+			r := rand.New(rand.NewSource(seed*1000 + int64(i)))
+			steps := 12
+			if testing.Short() {
+				steps = 4
+			}
+			versions := []*Workbook{w}
+			for n := range steps {
+				cmd := anEdit(r, w)
+				what := fmt.Sprint("step ", n, ": ", cmd)
+				data, err := w.Bytes()
+				if err != nil {
+					t.Fatal(err)
+				}
+				again, err := Open(w.Name(), append([]byte(nil), data...))
+				if err != nil {
+					t.Fatalf("before %s: %v", what, err)
+				}
+				a, errA := w.Run(cmd)
+				b, errB := again.Run(cmd)
+				if fmt.Sprint(errA) != fmt.Sprint(errB) {
+					t.Fatalf("%s: held %v, reopened %v", what, errA, errB)
+				}
+				if errA != nil {
+					continue
+				}
+				made++
+				if a.Said[0] != b.Said[0] {
+					t.Fatalf("%s: held, it says\n%s\nreopened\n%s", what, a.Said[0].Text, b.Said[0].Text)
+				}
+				if err := sameCells(a.After, b.After); err != nil {
+					t.Fatalf("%s: held and reopened, %v", what, err)
+				}
+				x, errX := a.After.Bytes()
+				y, errY := b.After.Bytes()
+				if errX != nil || errY != nil {
+					t.Fatal(errX, errY)
+				}
+				// The full editor numbers new parts in no fixed order: one of a few
+				// more goes has to give the same file.
+				err = xlsxtest.SameParts(x, y)
+				for range 12 {
+					if err == nil {
+						break
+					}
+					if c, errC := w.Run(cmd); errC == nil {
+						if x, errC = c.After.Bytes(); errC == nil && xlsxtest.SameParts(x, y) == nil {
+							err = nil
+						}
+					}
+				}
+				if err != nil {
+					t.Fatalf("%s: held and reopened, %v", what, err)
+				}
+				if !reflect.DeepEqual(a.Cells(), b.Cells()) || !reflect.DeepEqual(a.Way, b.Way) {
+					t.Fatalf("%s: held, the changes are\n%v\nreopened\n%v", what, a.Cells(), b.Cells())
+				}
+				led += wayHolds(t, what, a)
+				if n%4 == 3 {
+					if x, y := a.Report(), b.Report(); x != y {
+						t.Fatalf("%s: held, the report is\n%s\nreopened\n%s", what, x, y)
+					}
+				}
+				w = a.After
+				versions = append(versions, w)
+			}
+			for n, v := range versions {
+				data, err := v.Bytes()
+				if err != nil {
+					t.Fatal(err)
+				}
+				now, err := v.state.Grid()
+				if err != nil {
+					t.Fatal(err)
+				}
+				read, err := xlsx.NewState(append([]byte(nil), data...)).Grid()
+				if err != nil {
+					t.Fatal(err)
+				}
+				for i, sh := range read.Sheets {
+					if a, b := beside(sh), beside(now.Sheets[i]); a != b {
+						t.Fatalf("version %d of %s is not as it was:\n%s\nnow\n%s", n, sh.Name, a, b)
+					}
+				}
+				if err := sameCells(v, opened2(t, v.Name(), data)); err != nil {
+					t.Fatalf("version %d is not as it was: %v", n, err)
+				}
+				if !reflect.DeepEqual(read.Names, now.Names) {
+					t.Fatalf("version %d has other names than it had: %v, not %v", n, now.Names, read.Names)
+				}
+			}
+		})
+	}
+	t.Logf("%d edits made, %d cells led", made, led)
+	if !testing.Short() && (made < 200 || led < 5000) {
+		t.Error("too few to tell")
+	}
+}
+
+// wayHolds checks a change's Way by the cells themselves: each value nobody
+// wrote stands where the Way leads.
+func wayHolds(t *testing.T, what string, c *Change) (led int) {
+	written := map[Place]bool{}
+	changed := map[Place]CellChange{}
+	for _, x := range c.Cells() {
+		changed[x.Place] = x
+		written[x.Place] = x.Written
+	}
+	for _, sheet := range c.Before.Sheets() {
+		for p, was := range c.Before.Cells(c.Before.Used(sheet)) {
+			q, ok := c.Way.To(p)
+			if !ok {
+				continue
+			}
+			if back, ok := c.Way.From(q); !ok || back != p {
+				t.Fatalf("%s: %v goes to %v, and from there to %v %v", what, p, q, back, ok)
+			}
+			now := c.After.Cell(q)
+			if _, listed := changed[q]; listed {
+				continue
+			}
+			if now.String() != was.String() {
+				t.Fatalf("%s: %v held %q, went to %v, and that holds %q, which no change tells of (%v)", what, p, was, q, now, c.Way.Steps())
+			}
+			led++
+		}
+	}
+	for _, sheet := range c.After.Sheets() {
+		for p, now := range c.After.Cells(c.After.Used(sheet)) {
+			if _, listed := changed[p]; listed {
+				continue
+			}
+			if was, ok := c.Way.From(p); !ok || c.Before.Cell(was).String() != now.String() {
+				t.Fatalf("%s: %v holds %q, which no change tells of (%v)", what, p, now, c.Way.Steps())
+			}
+		}
+	}
+	return led
+}
+
+func opened2(t *testing.T, name string, data []byte) *Workbook {
+	w, err := Open(name, append([]byte(nil), data...))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return w
+}
+
+// beside is what a sheet has beside its cells.
+func beside(s *grid.Sheet) string {
+	var out strings.Builder
+	v := reflect.ValueOf(*s)
+	for i := range v.NumField() {
+		if f := v.Type().Field(i); f.IsExported() {
+			fmt.Fprintf(&out, "%s %+v\n", f.Name, v.Field(i).Interface())
+		}
+	}
+	return out.String()
+}

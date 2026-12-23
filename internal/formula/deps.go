@@ -50,7 +50,10 @@ var (
 
 // DepsOf reads a formula's dependencies.
 func DepsOf(f string) Deps {
-	ts := lex(f)
+	buf := tokens.get()
+	all := lexInto(*buf, f)
+	defer tokens.put(buf, all)
+	ts := all
 	var d Deps
 	if strings.Contains(f, "!") && strings.Contains(f, ":") {
 		if rest, spans, outside := cutSpans(ts); len(spans) > 0 || outside {
@@ -148,11 +151,36 @@ func (d *Deps) addName(w string, seen map[string]bool) {
 // shapeFns read where their reference arguments are, not what they hold.
 var shapeFns = setOf(`ROW ROWS COLUMN COLUMNS ISREF AREAS`)
 
+// AsksShape tells whether a formula may call one of shapeFns, without taking it
+// apart: ValueRefs are its Refs where it does not.
+func AsksShape(f string) bool {
+	for i := 0; i < len(f); i++ {
+		if f[i] != '(' {
+			continue
+		}
+		end := i
+		for end > 0 && f[end-1] == ' ' {
+			end-- // ROW (A1)
+		}
+		j := end
+		for j > 0 && isAlpha(f[j-1]) {
+			j--
+		}
+		if shapeFns[strings.ToUpper(f[j:end])] {
+			return true
+		}
+	}
+	return false
+}
+
 // ValueRefs are the references whose values a formula reads: Refs, but
 // for a reference given whole to a function that reads only where it is
 // (=ROWS($A$2:A2) in A2 reads no cell, and refers to itself harmlessly).
 func ValueRefs(f string) []Ref {
-	ts := lex(f)
+	buf := tokens.get()
+	all := lexInto(*buf, f)
+	defer tokens.put(buf, all)
+	ts := all
 	changed := false
 	if strings.Contains(f, "!") && strings.Contains(f, ":") {
 		if rest, spans, outside := cutSpans(ts); len(spans) > 0 || outside {

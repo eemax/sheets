@@ -58,7 +58,7 @@ func (s *StreamEditor) calcState() calcState {
 	if s.known != nil {
 		return calcState{known: s.known, rs: s.facts.reads.rs, changed: s.changed, order: s.sheetOrder, calcFile: s.calcBook, within: s.withinArray, oneCell: s.oneCellArray, date1904: s.wb.Date1904}
 	}
-	return calcState{formulas: s.formulasNow(), rs: s.resolver(), changed: s.changed, recompute: s.recompute, shown: s.shown(),
+	return calcState{formulas: s.formulasNow(), rs: s.resolver(), changed: s.changed, carried: s.carried, recompute: s.recompute, shown: s.shown(),
 		edited: len(s.ops) > 0, order: s.sheetOrder, calcFile: s.calcBook, multi: s.multiArray, within: s.withinArray, oneCell: s.oneCellArray, deferArrays: s.laysOut, date1904: s.wb.Date1904}
 }
 
@@ -145,6 +145,7 @@ func (s *StreamEditor) calcBook(list []*formulaAt, rs *resolver, computing map[*
 			}
 		}
 		if plan.veto[f] != "" {
+			s.partial = true
 			continue
 		}
 		d := rs.depsOf(text)
@@ -157,7 +158,7 @@ func (s *StreamEditor) calcBook(list []*formulaAt, rs *resolver, computing map[*
 			refs, ok = rs.tableRanges(f, d)
 		}
 		if !ok || d.Multi || d.Between {
-			plan.veto[f] = "its references cannot be read off it"
+			plan.veto[f], s.partial = "its references cannot be read off it", true
 			continue
 		}
 		for _, ref := range refs {
@@ -277,7 +278,7 @@ type cellsBook struct {
 	used   func(sheet string) grid.Range
 	rs     *resolver
 	// arrays are a sheet's array formulas, where they are now; arrayAt
-	// finds them, by lower-cased sheet.
+	// finds them, by sheet as asked for.
 	arrays  func(sheet string) []grid.Range
 	arrayAt map[string]*arrayIndex
 	// hidden and filtered tell which rows are hidden, and where a filter
@@ -335,14 +336,13 @@ func (b *cellsBook) ArrayAt(sheet string, row, col int) (int, int, engine.Area, 
 	if b.arrays == nil {
 		return 0, 0, engine.Area{}, false
 	}
-	k := strings.ToLower(sheet)
-	x, ok := b.arrayAt[k]
+	x, ok := b.arrayAt[sheet]
 	if !ok {
 		x = newArrayIndex(b.arrays(sheet))
 		if b.arrayAt == nil {
 			b.arrayAt = map[string]*arrayIndex{}
 		}
-		b.arrayAt[k] = x
+		b.arrayAt[sheet] = x
 	}
 	if a, ok := x.at(row, col); ok {
 		return a.R1, a.C1, engine.Area{R1: a.R1, C1: a.C1, R2: a.R2, C2: a.C2}, true

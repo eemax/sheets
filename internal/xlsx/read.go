@@ -11,9 +11,11 @@ import (
 	"io"
 	"path"
 	"regexp"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/eemax/sheets/internal/cache"
@@ -48,37 +50,44 @@ func Read(filename string) (*grid.Workbook, error) {
 // ReadBytes parses an xlsx package held in memory. A large file is kept
 // parsed in the cache, so reading it again skips the parse.
 func ReadBytes(data []byte) (*grid.Workbook, error) {
+	wb, _, err := readLaid(data)
+	return wb, err
+}
+
+// readLaid is ReadBytes, and gives the sheets' layouts too: laid works them
+// out when they are asked for, nil where it cannot.
+func readLaid(data []byte) (wb *grid.Workbook, laid func() map[string]*layout, err error) {
 	if st := stateOf(data); st != nil {
-		return st.Cells()
+		wb, err := st.Cells()
+		return wb, st.layouts, err
 	}
 	if len(data) < cache.MinSize || cache.Disabled() {
-		wb, _, _, err := parse(data)
-		return wb, err
+		wb, lays, _, err := parse(data)
+		return wb, func() map[string]*layout { return lays }, err
 	}
 	key := cache.Key("xlsx", data)
 	if b, ok := cache.Get(key); ok {
 		wb := &grid.Workbook{}
-		if len(b) > 0 && wb.UnmarshalBinary(b[1:]) == nil {
-			if b[0] == 1 {
+		if pending, lays, rest, ok := cutLayouts(b); ok && wb.UnmarshalBinary(rest) == nil {
+			if pending {
 				wb.Resolver = &calc{wb: wb}
 			}
 			wb.Linked = linkedIn(data)
-			return wb, nil
+			lays = bytes.Clone(lays) // not all of b
+			return wb, func() map[string]*layout { return decodeLayouts(lays) }, nil
 		}
 		cache.Remove(key)
 	}
-	wb, _, _, err := parse(data)
+	wb, lays, _, err := parse(data)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	if b, err := wb.MarshalBinary(); err == nil {
-		pending := byte(0)
-		if wb.Resolver != nil {
-			pending = 1
+	if head, err := encodeLayouts(wb.Resolver != nil, lays); err == nil {
+		if b, err := wb.MarshalBinary(); err == nil {
+			cache.Put(key, append(head, b...))
 		}
-		cache.Put(key, append([]byte{pending}, b...))
 	}
-	return wb, nil
+	return wb, func() map[string]*layout { return lays }, nil
 }
 
 // layout is formatting the reader saw that the grid model does not carry:
@@ -143,7 +152,11 @@ func parse(data []byte) (wb *grid.Workbook, layouts map[string]*layout, stamped 
 	for _, f := range zr.File {
 		p.files[strings.ToLower(f.Name)] = f
 	}
+	return p.parse()
+}
 
+// parse is parse for a package opened.
+func (p *pkg) parse() (wb *grid.Workbook, layouts map[string]*layout, stamped *stamp, err error) {
 	wbPath := "xl/workbook.xml"
 	if rels, err := p.rels("_rels/.rels", ""); err == nil {
 		for _, r := range rels {
@@ -199,6 +212,16 @@ func parse(data []byte) (wb *grid.Workbook, layouts map[string]*layout, stamped 
 	pending := false
 	layouts = map[string]*layout{}
 	var people map[string]string // who wrote comment threads, read when needed
+	type reading struct {
+		part    string
+		sh      *grid.Sheet
+		lay     *layout
+		pending bool
+		err     error
+	}
+	var readings []*reading
+	var sheets sync.WaitGroup // the sheets' cells, several sheets at once
+	turn := make(chan struct{}, runtime.GOMAXPROCS(0))
 	for _, s := range wbx.Sheets {
 		rel, ok := relByID[s.relID()]
 		if !ok || !strings.HasSuffix(rel.Type, "/worksheet") {
@@ -214,11 +237,21 @@ func parse(data []byte) (wb *grid.Workbook, layouts map[string]*layout, stamped 
 		} else if stamped != nil {
 			old = stamped.doubts(s.Name)
 		}
-		hasPending, err := p.worksheet(rel.Target, sh, lay, sst, xfFmt, rich, old)
-		if err != nil {
-			return nil, nil, nil, fmt.Errorf("reading sheet %q: %w", s.Name, err)
+		rd := &reading{part: rel.Target, sh: sh, lay: lay}
+		readings = append(readings, rd)
+		sheets.Go(func() {
+			turn <- struct{}{}
+			defer func() { <-turn }()
+			rd.pending, rd.err = p.worksheet(rd.part, sh, lay, sst, xfFmt, rich, old)
+		})
+	}
+	sheets.Wait()
+	for _, rd := range readings {
+		sh, lay := rd.sh, rd.lay
+		if rd.err != nil {
+			return nil, nil, nil, fmt.Errorf("reading sheet %q: %w", sh.Name, rd.err)
 		}
-		parts := p.sheetParts(rel.Target)
+		parts := p.sheetParts(rd.part)
 		for _, t := range parts.tables {
 			sh.Tables = append(sh.Tables, grid.NamedTable{Name: t.name, Range: t.ref, Totals: t.totals, Headless: t.headers == 0, Filter: t.filter && t.headers > 0, Choice: t.choice, Columns: columnNames(t.xml), Calculated: calculatedFormulas(t.xml), Style: tableStyleName(t.xml)})
 		}
@@ -242,7 +275,7 @@ func parse(data []byte) (wb *grid.Workbook, layouts map[string]*layout, stamped 
 			a, b := sh.Spills[i], sh.Spills[j]
 			return a.R1 < b.R1 || a.R1 == b.R1 && a.C1 < b.C1
 		})
-		pending = pending || hasPending
+		pending = pending || rd.pending
 		wb.Sheets = append(wb.Sheets, sh)
 	}
 	for _, n := range wbx.Names {
@@ -500,7 +533,13 @@ func (p *pkg) raw(name string) ([]byte, error) {
 		return nil, err
 	}
 	defer r.Close()
-	return io.ReadAll(r)
+	size := uint64(0)
+	if f := p.files[strings.ToLower(strings.TrimPrefix(name, "/"))]; f != nil {
+		size = min(f.UncompressedSize64, 1<<26) // what the file says, which need not be so
+	}
+	buf := bytes.NewBuffer(make([]byte, 0, size+bytes.MinRead))
+	_, err = buf.ReadFrom(r)
+	return buf.Bytes(), err
 }
 
 type sharedFormula struct {

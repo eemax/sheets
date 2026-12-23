@@ -78,7 +78,7 @@ func newJudge(eng *engine.Engine, g *cycleGraph, rs *resolver, fresh map[*formul
 		if f == nil {
 			return engine.Value{}, false
 		}
-		if j.frozen[f] {
+		if j.isFrozen(f) {
 			return cellToCalc(f.stored), true
 		}
 		if j.blocked != nil && j.blocked(f) {
@@ -97,6 +97,16 @@ func newJudge(eng *engine.Engine, g *cycleGraph, rs *resolver, fresh map[*formul
 		return engine.Value{}, false
 	}
 	return j
+}
+
+// isFrozen tells whether f is taken at its stored result.
+func (j *judge) isFrozen(f *formulaAt) bool {
+	is, known := j.frozen[f]
+	if !known && j.plan.freezes != nil {
+		is = j.plan.freezes(f)
+		j.frozen[f] = is
+	}
+	return is
 }
 
 // mayDoubt tells whether f may have an answer from the engine that does not
@@ -170,7 +180,7 @@ func (j *judge) result(f *formulaAt) *judged {
 		return r
 	}
 	var r *judged
-	if j.frozen[f] {
+	if j.isFrozen(f) {
 		r = &judged{v: f.stored}
 	} else {
 		before := engine.EpochUses()
@@ -228,7 +238,7 @@ func (j *judge) node(v int) bool {
 	case 2, 3:
 		return false // 3: on the path, which cycles were marked to prevent
 	}
-	if v < j.g.n && j.frozen[j.g.fs[v]] {
+	if v < j.g.n && j.isFrozen(j.g.fs[v]) {
 		j.state[v] = 1 // its stored result stands, whatever it reads
 		return true
 	}

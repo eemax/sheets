@@ -313,6 +313,7 @@ type resolver struct {
 	// told keeps what valueReads and depsOf told of formulas, where the
 	// resolver serves one edit after another of a held workbook; nil: it does not.
 	told *toldReads
+	sums *bool // some name's text calls SUBTOTAL or AGGREGATE; nil until asked
 }
 
 type nameDef struct {
@@ -402,6 +403,19 @@ func wbResolver(wb *grid.Workbook) *resolver {
 // subtotals tells whether a formula leaves hidden rows out: by SUBTOTAL or
 // AGGREGATE, its own or that of a name it uses, however deep.
 func (rs *resolver) subtotals(f *formulaAt) bool {
+	if rs.sums == nil {
+		sums := false
+		for _, defs := range rs.names {
+			for _, d := range defs {
+				up := strings.ToUpper(d.text)
+				sums = sums || strings.Contains(up, "SUBTOTAL") || strings.Contains(up, "AGGREGATE")
+			}
+		}
+		rs.sums = &sums
+	}
+	if up := strings.ToUpper(calcOf(f)); !*rs.sums && !strings.Contains(up, "SUBTOTAL") && !strings.Contains(up, "AGGREGATE") {
+		return false // its names call neither, whatever they are
+	}
 	return rs.subtotalsIn(calcOf(f), map[string]bool{})
 }
 
@@ -560,6 +574,9 @@ type calcState struct {
 	oneCell func(sheet string, row, col int) bool
 	// blocked tells whether a formula is a dynamic array showing #SPILL!.
 	blocked func(f *formulaAt) bool
+	// arrayless tells whether the workbook is sure to hold no array formula;
+	// nil where it is not told.
+	arrayless func() bool
 }
 
 // calcResult is what working out results gives.
@@ -658,12 +675,27 @@ func (e *Editor) results() (calcResult, error) {
 		rg, ok := e.legacyArrays()[keyOf(sheet, row, col)]
 		return ok && rg.Rows()*rg.Cols() == 1
 	}
+	st.arrayless = e.arrayless
 	res, err := computeResults(st)
 	if err != nil {
 		return res, err
 	}
 	e.res, e.resAt, e.resFormulas = &res, e.edits, all
 	return res, nil
+}
+
+// arrayless tells whether the workbook holds no array formula, as opened or
+// entered since.
+func (e *Editor) arrayless() bool {
+	if len(e.legacyArrays()) > 0 || hasCells(e.patches.dynamic) {
+		return false
+	}
+	for _, lay := range e.layouts {
+		if lay != nil && len(lay.spills) > 0 {
+			return false
+		}
+	}
+	return !slices.ContainsFunc(e.wb.Sheets, func(s *grid.Sheet) bool { return len(s.Arrays) > 0 })
 }
 
 // calcFile is the workbook the engine works in: the one being edited, as
@@ -716,8 +748,9 @@ func computeResults(st calcState) (calcResult, error) {
 	// The formulas to recompute: those written or moved by an edit, and
 	// everything that reads what changed, transitively.
 	type depsOf struct {
-		refs []formula.Ref
-		ok   bool
+		refs  []formula.Ref
+		ok    bool
+		plain bool // it reads the values of all of refs, and of nothing else
 	}
 	// Dependencies are read off the text the calculator computes, where
 	// table references stand translated into their cells.
@@ -728,10 +761,21 @@ func computeResults(st calcState) (calcResult, error) {
 	deps := func(f *formulaAt) ([]formula.Ref, bool) {
 		d, seen := depCache[f]
 		if !seen {
-			d.refs, d.ok = rs.ranges(f.sheet, f.row, f.col, formula.DepsOf(calcOf(f)), 0)
+			fd := formula.DepsOf(calcOf(f))
+			d.refs, d.ok = rs.ranges(f.sheet, f.row, f.col, fd, 0)
+			d.plain = readsPlainly(calcOf(f), fd)
 			depCache[f] = d
 		}
 		return d.refs, d.ok
+	}
+	values := func(f *formulaAt) ([]formula.Ref, bool) {
+		if st.known != nil {
+			return rs.valueReads(f) // which keeps what it told
+		}
+		if refs, ok := deps(f); depCache[f].plain {
+			return refs, ok
+		}
+		return rs.valueReads(f)
 	}
 	must := map[*formulaAt]bool{}
 	if st.known != nil {
@@ -843,25 +887,36 @@ func computeResults(st calcState) (calcResult, error) {
 	for _, f := range all {
 		list = append(list, f)
 	}
-	book, plan, err := st.calcFile(list, rs, computing)
-	if err != nil {
-		return out, err
-	}
-	if st.known != nil {
-		list = plan.read // which has no link to another workbook
+	var eng *engine.Engine
+	var plan calcPlan
+	var j *judge
+	if len(list) > 0 && len(computing) == 0 && st.arrayless != nil && st.arrayless() {
+		// Nothing to compute: what is left to tell is which formulas refer to
+		// themselves, and that takes no workbook to compute in.
+		_, members := newCycleGraph(list, values, func(string) []grid.Range { return nil }).cycles()
+		j = &judge{members: members}
 	} else {
-		plan.keepLinked(list, rs, must)
+		book, p, err := st.calcFile(list, rs, computing)
+		if err != nil {
+			return out, err
+		}
+		plan = p
+		if st.known != nil {
+			list = plan.read // which has no link to another workbook
+		} else {
+			plan.keepLinked(list, rs, must)
+		}
+		eng = engine.New(book)
+		eng.Date1904 = st.date1904
+		deadline := time.Now().Add(recalcBudget)
+		arrays := book.(arraysBook).arraysIn
+		j = newJudge(eng, newCycleGraph(list, values, arrays), rs, computing, plan, func(f *formulaAt) (grid.Cell, bool) {
+			return f.stored, f.stored.Kind != grid.Empty && !f.pending
+		}, deadline)
+		j.oneCell = st.oneCell
+		j.g.loose = j.g.loose || st.known != nil && st.known.reads.anyLoose()
+		j.blocked = st.blocked
 	}
-	eng := engine.New(book)
-	eng.Date1904 = st.date1904
-	deadline := time.Now().Add(recalcBudget)
-	arrays := book.(arraysBook).arraysIn
-	j := newJudge(eng, newCycleGraph(list, rs.valueReads, arrays), rs, computing, plan, func(f *formulaAt) (grid.Cell, bool) {
-		return f.stored, f.stored.Kind != grid.Empty && !f.pending
-	}, deadline)
-	j.oneCell = st.oneCell
-	j.g.loose = j.g.loose || st.known != nil && st.known.reads.anyLoose()
-	j.blocked = st.blocked
 
 	var unsupported, unprefixed []string
 	left := 0
@@ -921,7 +976,7 @@ func computeResults(st calcState) (calcResult, error) {
 			if _, _, agg := aggregateOf(calcOf(f)); !done && ok && agg {
 				// An aggregate of references alone, taken natively: one
 				// value, which fills the range.
-				if r := j.result(f); r.err == nil && !j.frozen[f] {
+				if r := j.result(f); r.err == nil && !j.isFrozen(f) {
 					a, done = &engine.Arr{Rows: 1, Cols: 1, V: []engine.Value{cellToCalc(r.v)}}, true
 				}
 			}
@@ -1115,23 +1170,23 @@ func (e *Editor) stateNow() (*grid.Workbook, error) {
 	if e.calcWB != nil && e.calcAt == e.edits {
 		return e.calcWB, nil
 	}
-	var data []byte
+	var p *pkg
 	if e.patches.rewrites() {
 		pt := *e.patches
-		pt.stamp, pt.results, pt.touched = false, nil, nil
-		b, err := serialize(e.f, &pt)
+		pt.stamp, pt.results, pt.touched, pt.dimensions = false, nil, nil, nil
+		list, _, err := patched(e.f, &pt)
 		if err != nil {
 			return nil, err
 		}
-		data = b
+		p = pkgOf(list)
 	} else {
-		b, err := writeWorkbook(e.f)
+		list, err := writeWorkbook(e.f)
 		if err != nil {
 			return nil, err
 		}
-		data = b.Bytes()
+		p = pkgOf(list)
 	}
-	wb, _, _, err := parse(data)
+	wb, _, _, err := p.parse()
 	if err != nil {
 		return nil, err
 	}

@@ -70,8 +70,10 @@ type token struct {
 
 // lex splits a formula into words and everything else, keeping string
 // literals, quoted sheet names and structured references whole.
-func lex(f string) []token {
-	var out []token
+func lex(f string) []token { return lexInto(make([]token, 0, len(f)/3+2), f) }
+
+// lexInto is lex, with tokens to append to.
+func lexInto(out []token, f string) []token {
 	for i := 0; i < len(f); {
 		c := f[i]
 		switch {

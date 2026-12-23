@@ -1,0 +1,49 @@
+# Rows are sorted alike by both editors, and what comes after a sort, in the
+# same command or the next, finds the rows sorted.
+exec sheets write base.xlsx Orders!A1 -i orders.tsv --from tsv
+exec sheets set base.xlsx Top!A1 '=Orders!D2' Top!A2 '=SUM(Orders!D2:D6)' Orders!F1 Note Orders!F3 late
+
+cp base.xlsx b.xlsx
+exec sheets sort b.xlsx Orders!A1:F6 Units:desc Item
+stdout 'sorted Orders!A2:F6 by .*Units.* descending, .*Item.* \(5 rows; [0-9] rows moved\)'
+stdout 'note: 1 formula reads single cells of the sorted rows and now reads whatever row is there: Top!A1 \(=Orders!D2\)'
+exec sheets read b.xlsx Orders!A1:F6
+cmp stdout sorted.txt
+exec sheets read b.xlsx Top!A1:A2 --formulas
+stdout 'Orders!D2'
+exec sheets read b.xlsx Orders!D2:D6 --formulas
+stdout 'B2\*C2'
+stdout 'B6\*C6'
+exec sheets check b.xlsx
+
+# In order already: nothing moves.
+exec sheets sort b.xlsx Orders!A1:F6 Units:desc Item
+stdout 'already in order'
+
+# Refused, in the same words.
+exec sheets set b.xlsx Orders!H3 '=B4+1'
+! exec sheets sort b.xlsx Orders!A1:H6 Item
+stderr 'sorting A2:H6 would change what Orders!H3 means: =B4\+1 reads B4, another row, by its position'
+
+# A batch goes on from the rows as sorted.
+cp base.xlsx b.xlsx
+exec sheets do b.xlsx 'sort Orders!A1:F6 Units:desc Item' 'set Orders!B2 100' 'rows insert Orders!4'
+exec sheets read b.xlsx Orders!A2:D2
+stdout 'pear.*100.*200'
+
+-- orders.tsv --
+Item	Units	Price	Total
+fig	3	4	=B2*C2
+apple	7	1	=B3*C3
+plum		5	=B4*C4
+pear	9	2	=B5*C5
+Apple	7	3	=B6*C6
+-- sorted.txt --
+Orders!A1:F6
+	A	B	C	D	E	F
+1	Item	Units	Price	Total		Note
+2	pear	9	2	18
+3	apple	7	1	7		late
+4	Apple	7	3	21
+5	fig	3	4	12
+6	plum		5	0

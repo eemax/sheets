@@ -39,49 +39,64 @@ type sortValue struct {
 	key   []byte // text's collation key: case and width do not count
 }
 
-// SortRange sorts the rows of r by keys, as Excel sorts: whole rows of r
-// move together, with their formats, notes and links; ties keep their
-// order. Formulas move as Excel moves them, their relative references
-// shifting with the row; a sort that would change what one means (it
-// reads another row of the sorted ones by position, or a column outside
-// them in its row) is refused with the reason.
-func (e *Editor) SortRange(sheet string, r grid.Range, keys []SortKey) (SortResult, error) {
-	if err := e.asSaved(); err != nil {
-		return SortResult{}, err
-	}
-	sheet, err := e.sheetName(sheet)
-	if err != nil {
-		return SortResult{}, err
-	}
-	r = e.stretch(sheet, r)
-	res := SortResult{Range: grid.FormatRef(sheet, r), Rows: r.Rows()}
-	s := e.wb.Sheet(sheet)
-	if s == nil || r.Rows() < 2 {
-		return res, nil
+// sorting is what a sort asks of the workbook it is in. Each editor gives it
+// its own way, and both share the rest: what is refused and in which words, the
+// order, and what is said of it.
+type sorting struct {
+	wb     *grid.Workbook
+	s      *grid.Sheet
+	r      grid.Range
+	keys   []SortKey
+	merges []grid.Range
+	arrays []grid.Range                                // array formulas entered with Ctrl+Shift+Enter
+	spills map[[2]int]grid.Range                       // dynamic arrays: anchor to the range it fills
+	tables []tableNow                                  // the sheet's
+	whatIf func() (grid.Range, bool)                   // a what-if data table with cells in r
+	names  func() *resolver                            // what names point at
+	all    func() (calcResult, error)                  // the results of the formulas without one stored
+	value  func(row, col int) (grid.Cell, bool, error) // that of one of them
+	units  func() ([]sortUnit, *lines, error)          // what moves together
+}
+
+// sortPlan is a sort worked out.
+type sortPlan struct {
+	res  SortResult
+	perm []int // perm[i]: the row (offset) that lands at offset i
+	to   []int // to[i]: where the row at offset i goes
+	// outline is given when levels go with the rows.
+	outline *lines
+}
+
+// plan checks a sort and works out where its rows go.
+func (g *sorting) plan() (sortPlan, error) {
+	s, r, keys, sheet := g.s, g.r, g.keys, g.s.Name
+	p := sortPlan{res: SortResult{Range: grid.FormatRef(sheet, r), Rows: r.Rows()}}
+	if r.Rows() < 2 {
+		return p, nil
 	}
 	for _, k := range keys {
 		if k.Col < r.C1 || k.Col > r.C2 {
-			return res, fmt.Errorf("column %s is outside %s", grid.ColName(k.Col), r)
+			return p, fmt.Errorf("column %s is outside %s", grid.ColName(k.Col), r)
 		}
 	}
-	if err := e.checkSort(s, r); err != nil {
-		return res, err
+	if err := g.check(); err != nil {
+		return p, err
 	}
 	// Excel sorts no cell of an array formula over several cells, whole or
 	// in part; one in a single cell moves with its row.
-	for _, rg := range e.arraysOn(sheet) {
+	for _, rg := range g.arrays {
 		if rg.Rows()*rg.Cols() > 1 && !rg.Intersect(r).Empty() {
 			what := " takes in part of"
 			if within([]grid.Range{rg}, r) {
 				what = " takes in"
 			}
-			return res, fmt.Errorf("%s%s the array formula %s (entered with Ctrl+Shift+Enter), and Excel sorts no cell of an array: sort the cells around it",
+			return p, fmt.Errorf("%s%s the array formula %s (entered with Ctrl+Shift+Enter), and Excel sorts no cell of an array: sort the cells around it",
 				grid.FormatRef(sheet, r), what, grid.FormatRef(sheet, rg))
 		}
 	}
 
-	if rg, ok := e.whatIfIn(sheet, r); ok {
-		return res, partOfWhatIf(grid.FormatRef(sheet, r)+" takes in cells of", sheet, rg, "sort the cells around it")
+	if rg, ok := g.whatIf(); ok {
+		return p, partOfWhatIf(grid.FormatRef(sheet, r)+" takes in cells of", sheet, rg, "sort the cells around it")
 	}
 
 	// The order.
@@ -93,9 +108,12 @@ func (e *Editor) SortRange(sheet string, r grid.Range, keys []SortKey) (SortResu
 		vals[i] = make([]sortValue, r.Rows())
 		for row := r.R1; row <= r.R2; row++ {
 			v := sortValue{class: 4}
-			if c := e.wb.Value(s, row, k.Col); c != nil && !c.IsEmpty() {
+			if c := g.wb.Value(s, row, k.Col); c != nil && !c.IsEmpty() {
 				if c.Pending {
-					got, _, ok := e.Evaluate(sheet, row, k.Col)
+					got, ok, err := g.value(row, k.Col)
+					if err != nil {
+						return p, err
+					}
 					if !ok {
 						unknown = append(unknown, grid.CellName(row, k.Col))
 						continue
@@ -122,11 +140,11 @@ func (e *Editor) SortRange(sheet string, r grid.Range, keys []SortKey) (SortResu
 	}
 	if len(unknown) > 0 {
 		sort.Strings(unknown)
-		return res, fmt.Errorf("cannot sort: the sheets calculator cannot compute %s, so the order is unknown until Excel computes %s", listOf(unknown, 5), map[bool]string{true: "it", false: "them"}[len(unknown) == 1])
+		return p, fmt.Errorf("cannot sort: the sheets calculator cannot compute %s, so the order is unknown until Excel computes %s", listOf(unknown, 5), map[bool]string{true: "it", false: "them"}[len(unknown) == 1])
 	}
-	units, outline, err := e.sortUnits(sheet, r)
+	units, outline, err := g.units()
 	if err != nil {
-		return res, err
+		return p, err
 	}
 	sort.SliceStable(units, func(a, b int) bool {
 		for i, k := range keys {
@@ -142,26 +160,65 @@ func (e *Editor) SortRange(sheet string, r grid.Range, keys []SortKey) (SortResu
 		}
 		return false
 	})
-	perm := make([]int, 0, r.Rows()) // perm[i]: the row (offset) that lands at offset i
+	p.outline = outline
+	p.perm = make([]int, 0, r.Rows())
 	for _, u := range units {
 		for i := u.from; i <= u.to; i++ {
-			perm = append(perm, i)
+			p.perm = append(p.perm, i)
 		}
 	}
-	to := make([]int, len(perm)) // to[i]: where the row at offset i goes
-	for i, p := range perm {
-		to[p] = i
-		if p != i {
-			res.Moved++
+	p.to = make([]int, len(p.perm))
+	for i, from := range p.perm {
+		p.to[from] = i
+		if from != i {
+			p.res.Moved++
 		}
 	}
-	if res.Moved == 0 {
-		return res, nil
+	if p.res.Moved == 0 {
+		return p, nil
 	}
-	if err := e.checkSortFormulas(s, r, to); err != nil {
+	if err := g.checkFormulas(p.to); err != nil {
+		return p, err
+	}
+	p.res.Notes = append(p.res.Notes, g.readers()...)
+	return p, nil
+}
+
+// SortRange sorts the rows of r by keys, as Excel sorts: whole rows of r
+// move together, with their formats, notes and links; ties keep their
+// order. Formulas move as Excel moves them, their relative references
+// shifting with the row; a sort that would change what one means (it
+// reads another row of the sorted ones by position, or a column outside
+// them in its row) is refused with the reason.
+func (e *Editor) SortRange(sheet string, r grid.Range, keys []SortKey) (SortResult, error) {
+	if err := e.asSaved(); err != nil {
+		return SortResult{}, err
+	}
+	sheet, err := e.sheetName(sheet)
+	if err != nil {
+		return SortResult{}, err
+	}
+	r = e.stretch(sheet, r)
+	s := e.wb.Sheet(sheet)
+	if s == nil {
+		return SortResult{Range: grid.FormatRef(sheet, r), Rows: r.Rows()}, nil
+	}
+	g := &sorting{wb: e.wb, s: s, r: r, keys: keys, arrays: e.arraysOn(sheet), spills: e.spillsOn(sheet), tables: e.tablesOn(sheet),
+		whatIf: func() (grid.Range, bool) { return e.whatIfIn(sheet, r) },
+		names:  e.resolver, all: e.results,
+		value: func(row, col int) (grid.Cell, bool, error) {
+			v, _, ok := e.Evaluate(sheet, row, col)
+			return v, ok, nil
+		},
+		units: func() ([]sortUnit, *lines, error) { return e.sortUnits(sheet, r) }}
+	if g.merges, err = e.mergesOn(sheet); err != nil {
+		return SortResult{Range: grid.FormatRef(sheet, r), Rows: r.Rows()}, err
+	}
+	p, err := g.plan()
+	res, perm, to, outline := p.res, p.perm, p.to, p.outline
+	if err != nil || res.Moved == 0 {
 		return res, err
 	}
-	res.Notes = append(res.Notes, e.sortReaders(s, r)...)
 
 	// Move the rows.
 	if err := e.unshareSheet(sheet); err != nil {
@@ -205,6 +262,21 @@ func (e *Editor) SortRange(sheet string, r grid.Range, keys []SortKey) (SortResu
 		return row, col, true
 	}})
 	return res, nil
+}
+
+// mergesOn lists a sheet's merged cells as they are now.
+func (e *Editor) mergesOn(sheet string) ([]grid.Range, error) {
+	ms, err := e.f.GetMergeCells(sheet)
+	if err != nil {
+		return nil, err
+	}
+	var out []grid.Range
+	for _, m := range ms {
+		if mr, err := grid.ParseRange(m.GetStartAxis() + ":" + m.GetEndAxis()); err == nil {
+			out = append(out, mr)
+		}
+	}
+	return out, nil
 }
 
 // sortUnit is rows (offsets) that a sort keeps together, and the one whose
@@ -296,18 +368,13 @@ func compareSort(x, y sortValue) int {
 	return 0
 }
 
-// checkSort refuses ranges Excel would not sort, or that sorting would
+// check refuses ranges Excel would not sort, or that sorting would
 // break: merged cells, hidden rows, dynamic arrays over several cells (and
 // their results), and part of an Excel table.
-func (e *Editor) checkSort(s *grid.Sheet, r grid.Range) error {
-	sheet := s.Name
-	ms, err := e.f.GetMergeCells(sheet)
-	if err != nil {
-		return err
-	}
-	for _, m := range ms {
-		mr, err := grid.ParseRange(m.GetStartAxis() + ":" + m.GetEndAxis())
-		if err == nil && !mr.Intersect(r).Empty() {
+func (g *sorting) check() error {
+	s, r, sheet := g.s, g.r, g.s.Name
+	for _, mr := range g.merges {
+		if !mr.Intersect(r).Empty() {
 			return fmt.Errorf("%s holds the merged cells %s, which Excel cannot sort either; unmerge them first (sheets style %s unmerge)", grid.FormatRef(sheet, r), mr, cliRange(sheet, mr))
 		}
 	}
@@ -333,14 +400,14 @@ func (e *Editor) checkSort(s *grid.Sheet, r grid.Range) error {
 	// first one in the sheet's order is named, so the message is the same
 	// from one run to the next.
 	var spilled [][2]int
-	fills := maps.Clone(e.spillsOn(sheet))
+	fills := maps.Clone(g.spills)
 	// A dynamic array the file stores with no result yet (XlsxWriter's
 	// write_formula, with the range of its own cell) spills over cells the
 	// file does not say: work out how far, as Excel does on open.
 	var pending [][2]int
 	for a, sp := range fills {
 		if sp.Rows()*sp.Cols() == 1 {
-			if c := s.At(a[0], a[1]); c != nil && e.wb.AsRead(s, a[0], a[1], c).Pending {
+			if c := s.At(a[0], a[1]); c != nil && g.wb.AsRead(s, a[0], a[1], c).Pending {
 				pending = append(pending, a)
 			}
 		}
@@ -348,7 +415,7 @@ func (e *Editor) checkSort(s *grid.Sheet, r grid.Range) error {
 	if len(pending) > 0 {
 		// In the sheet's order, so the one named is the same on every run.
 		slices.SortFunc(pending, func(x, y [2]int) int { return cmp.Or(cmp.Compare(x[0], y[0]), cmp.Compare(x[1], y[1])) })
-		res, err := e.results()
+		res, err := g.all()
 		if err != nil {
 			return err
 		}
@@ -377,7 +444,7 @@ func (e *Editor) checkSort(s *grid.Sheet, r grid.Range) error {
 		sp := fills[a]
 		return fmt.Errorf("%s holds the dynamic array formula in %s or its result (%s), which cannot be sorted; sort its source instead, or wrap it in SORT()", grid.FormatRef(sheet, r), grid.CellName(a[0], a[1]), sp)
 	}
-	for _, t := range e.tablesOn(sheet) {
+	for _, t := range g.tables {
 		if t.ref.Intersect(r).Empty() {
 			continue
 		}
@@ -392,15 +459,15 @@ func (e *Editor) checkSort(s *grid.Sheet, r grid.Range) error {
 	return nil
 }
 
-// checkSortFormulas refuses a sort that would change what a formula in the
+// checkFormulas refuses a sort that would change what a formula in the
 // sorted rows means. Excel shifts a moved formula's relative references by
 // the rows it moved, so the sort is safe when each formula reads cells of
 // its own row within the sorted columns, cells outside the sorted rows by
 // absolute reference, or whole ranges of them, and when formulas reading
 // other rows (a running total, a change from the row above) fill a column
 // alike, so the column means the same in the new order.
-func (e *Editor) checkSortFormulas(s *grid.Sheet, r grid.Range, to []int) error {
-	sheet := s.Name
+func (g *sorting) checkFormulas(to []int) error {
+	s, r, sheet := g.s, g.r, g.s.Name
 	pattern := map[int]bool{} // columns filled alike with formulas
 	for col := r.C1; col <= r.C2; col++ {
 		key, alike := "", true
@@ -418,7 +485,7 @@ func (e *Editor) checkSortFormulas(s *grid.Sheet, r grid.Range, to []int) error 
 		}
 		pattern[col] = alike
 	}
-	rs := e.resolver()
+	rs := g.names()
 	var bad error
 	s.Each(r, func(row, col int, c *grid.Cell) {
 		if bad != nil || c.Formula == "" {
@@ -489,11 +556,12 @@ func (e *Editor) checkSortFormulas(s *grid.Sheet, r grid.Range, to []int) error 
 	return bad
 }
 
-// sortReaders lists the formulas elsewhere that read single cells or part
+// readers lists the formulas elsewhere that read single cells or part
 // of the sorted rows: after the sort, they read whatever row is there.
-func (e *Editor) sortReaders(s *grid.Sheet, r grid.Range) []string {
+func (g *sorting) readers() []string {
+	s, r := g.s, g.r
 	var hits []string
-	for _, sh := range e.wb.Sheets {
+	for _, sh := range g.wb.Sheets {
 		sh.Each(sh.Used(), func(row, col int, c *grid.Cell) {
 			if c.Formula == "" || strings.EqualFold(sh.Name, s.Name) && r.Contains(row, col) {
 				return

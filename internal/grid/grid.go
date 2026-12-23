@@ -4,6 +4,7 @@
 package grid
 
 import (
+	"slices"
 	"sort"
 	"strings"
 )
@@ -226,6 +227,17 @@ func (s *Sheet) Clone() *Sheet {
 	c.rows = make([][]Cell, len(s.rows))
 	for i, r := range s.rows {
 		c.rows[i] = append([]Cell(nil), r...)
+	}
+	return &c
+}
+
+// CloneRows copies a sheet with the cells of rows from..to, so that setting
+// those of one leaves the other; it shares the rest.
+func (s *Sheet) CloneRows(from, to int) *Sheet {
+	c := *s
+	c.rows = append([][]Cell(nil), s.rows...)
+	for i := max(from, 1); i <= min(to, len(c.rows)); i++ {
+		c.rows[i-1] = append([]Cell(nil), c.rows[i-1]...)
 	}
 	return &c
 }
@@ -469,9 +481,27 @@ func (w *Workbook) Copy() *Workbook {
 	c.Sheets = make([]*Sheet, len(w.Sheets))
 	for i, s := range w.Sheets {
 		c.Sheets[i] = s.Clone()
+		c.Sheets[i].ownLists()
 	}
+	c.Names, c.Formats = slices.Clone(w.Names), slices.Clone(w.Formats)
 	c.Resolver, c.resolved = nil, nil
 	return &c
+}
+
+// ownLists gives a sheet copied its own lists of what it has beside cells.
+func (s *Sheet) ownLists() {
+	s.Merges, s.HiddenRows, s.HiddenCols = slices.Clone(s.Merges), slices.Clone(s.HiddenRows), slices.Clone(s.HiddenCols)
+	s.Notes, s.Links = slices.Clone(s.Notes), slices.Clone(s.Links)
+	s.Spills, s.Arrays, s.WhatIf = slices.Clone(s.Spills), slices.Clone(s.Arrays), slices.Clone(s.WhatIf)
+	s.Tables, s.Charts = slices.Clone(s.Tables), slices.Clone(s.Charts)
+	for i := range s.Tables {
+		s.Tables[i].Columns, s.Tables[i].Calculated = slices.Clone(s.Tables[i].Columns), slices.Clone(s.Tables[i].Calculated)
+	}
+	for i := range s.Charts {
+		s.Charts[i].Series = slices.Clone(s.Charts[i].Series)
+	}
+	o := &s.Outline
+	o.Rows, o.Cols, o.FoldedRows, o.FoldedCols = slices.Clone(o.Rows), slices.Clone(o.Cols), slices.Clone(o.FoldedRows), slices.Clone(o.FoldedCols)
 }
 
 // With gives a sheet with some cells replaced (an empty one: cleared). The

@@ -225,7 +225,7 @@ func storeResult(t *testing.T, src, dst string, cells map[string]string) {
 	rewriteParts(t, src, dst, func(name string, b []byte) []byte {
 		switch name {
 		case "xl/workbook.xml":
-			return bytes.Replace(b, []byte(` fullCalcOnLoad="true"`), nil, 1)
+			return regexp.MustCompile(` fullCalcOnLoad="(?:true|1)"`).ReplaceAll(b, nil) // as either editor writes it
 		case "xl/worksheets/sheet2.xml":
 			for cell, v := range cells {
 				re := regexp.MustCompile(`(<c r="` + cell + `"[^>]*><f>[^<]*</f>)<v>[^<]*</v>`)

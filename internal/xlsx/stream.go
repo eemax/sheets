@@ -25,7 +25,8 @@ import (
 // copied as they are. Formula results are computed from the parsed cells
 // (see stream_calc.go).
 //
-// It does the edits large files mostly get: setting cells and rows. For
+// It does the edits large files mostly get: setting cells and rows, and a sort
+// of plain rows (see stream_sort.go). For
 // anything else it returns errUpgrade, and the caller (see Auto) hands
 // the work to the full editor.
 
@@ -72,6 +73,7 @@ type StreamEditor struct {
 	st     *State
 	facts  *facts
 	known  *knownFormulas
+	shared bool // wb's cells are the held workbook's
 	path   string
 	data   []byte
 	zr     *zip.Reader
@@ -79,7 +81,8 @@ type StreamEditor struct {
 	wbPath string
 	parts  map[string]string // sheet name → its part
 	wb     *grid.Workbook    // as opened
-	tables []tableSource     // Excel tables as opened
+	laid   func() map[string]*layout
+	tables []tableSource // Excel tables as opened
 
 	ops       []streamOp
 	edits     map[string]map[[2]int]*streamCell // lower-cased sheet → cell where it is now → content
@@ -115,6 +118,14 @@ type StreamEditor struct {
 	kept     []Kept          // cells that do not show what was typed (see kept.go)
 	own      map[cellKey]int // of those, the style the file gave it
 	wrote    int
+	// sorted is the sort made, if one was, and carried what the formulas it
+	// moved showed (see stream_sort.go).
+	sorted  *rowsSorted
+	carried map[cellKey]carryKind
+	// computed are its results, and partial says some could not be worked
+	// out here, for what their formulas read.
+	computed *calcResult
+	partial  bool
 	// ungrown undoes what growAll did, for a save the full editor takes over.
 	ungrown func()
 }
@@ -156,7 +167,7 @@ func openStream(path string, data []byte) (*StreamEditor, error) {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	var err error
-	if s.wb, err = ReadBytes(s.data); err != nil {
+	if s.wb, s.laid, err = readLaid(s.data); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	s.wb.Path = path
@@ -164,7 +175,12 @@ func openStream(path string, data []byte) (*StreamEditor, error) {
 }
 
 // Workbook returns the contents as they were when the file was opened.
-func (s *StreamEditor) Workbook() *grid.Workbook { return s.wb }
+func (s *StreamEditor) Workbook() *grid.Workbook {
+	if s.sorted != nil {
+		return s.sorted.wb
+	}
+	return s.wb
+}
 
 // Created is false: a new file has nothing to stream.
 func (s *StreamEditor) Created() bool { return false }
@@ -423,6 +439,14 @@ func (s *StreamEditor) formulasNow() map[cellKey]*formulaAt {
 				replaced[keyOf(sh.Name, now, c)] = &formulaAt{pending: cell.Pending, stored: valueOf(cell), staleRes: staleOf(cell)}
 				return
 			}
+			if s.sorted.in(sh.Name, r, c) {
+				nf := &formulaAt{sheet: sh.Name, row: r, col: c, text: cell.Formula, pending: true, written: true}
+				if was := s.sorted.wb.Sheet(sh.Name).Get(r, c); was.Formula != "" {
+					nf.notePrior(&formulaAt{pending: was.Pending, stored: valueOf(was), staleRes: staleOf(was)})
+				}
+				all[keyOf(sh.Name, r, c)] = nf
+				return
+			}
 			text := cell.Formula
 			if len(s.ops) > 0 {
 				text = s.rewrite(text, sh.Name)
@@ -599,6 +623,9 @@ func (s *StreamEditor) usedNow(sheet string) grid.Range {
 
 // Set writes one value, as Editor.Set does.
 func (s *StreamEditor) Set(sheet string, row, col int, v input.Value) error {
+	if s.sorted != nil {
+		return errUpgrade
+	}
 	s.typedAs.note(sheet, row, col, v.Num, v.Typed)
 	if v.Formula != "" {
 		if err := formula.Check(v.Formula); err != nil {
@@ -747,6 +774,9 @@ func (s *StreamEditor) lines(sheet string, op streamOp) error {
 		return err
 	}
 	op.sheet = name
+	if s.sorted != nil {
+		return errUpgrade
+	}
 	if s.anySpills() || s.anyLegacy() || s.anyWhatIf() {
 		return errUpgrade // arrays whose results move: the full editor
 	}

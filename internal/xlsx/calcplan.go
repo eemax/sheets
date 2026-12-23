@@ -21,6 +21,9 @@ type calcPlan struct {
 	// where they are not all of the workbook's.
 	read   []*formulaAt
 	frozen map[*formulaAt]bool
+	// freezes tells whether a formula not in frozen is to be, when it is
+	// come to; nil when frozen has them all.
+	freezes func(f *formulaAt) bool
 	// veto are formulas the engine is not to be trusted with here, and
 	// why.
 	veto map[*formulaAt]string
@@ -102,18 +105,18 @@ func (rs *resolver) table(name string) *tableNow {
 // newPlan works out the plan for fs; fresh are the formulas being
 // recomputed, whose stored results do not hold.
 func newPlan(fs []*formulaAt, rs *resolver, fresh map[*formulaAt]bool) calcPlan {
-	p := calcPlan{frozen: map[*formulaAt]bool{}}
 	for _, f := range fs {
 		if f.calc == "" {
 			f.calc = rs.calcText(f)
 		}
-		if !fresh[f] && !f.pending && freezable(f.stored) {
-			if ok, _ := computable(f.calc, rs, f.sheet); !ok || rs.linked(f.calc, f.sheet) {
-				p.frozen[f] = true
-			}
-		}
 	}
-	return p
+	return calcPlan{frozen: map[*formulaAt]bool{}, freezes: func(f *formulaAt) bool {
+		if fresh[f] || f.pending || !freezable(f.stored) {
+			return false
+		}
+		ok, _ := computable(f.calc, rs, f.sheet)
+		return !ok || rs.linked(f.calc, f.sheet)
+	}}
 }
 
 // freezable tells whether a stored result can stand in for its formula: a

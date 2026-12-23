@@ -285,6 +285,9 @@ func (s *StreamEditor) effects() Effects {
 	for _, op := range ef.Ops {
 		ef.Went = append(ef.Went, Went{LineOp: op})
 	}
+	if s.sorted != nil { // the first edit, and the last
+		ef.Went = append(ef.Went, Went{LineOp: LineOp{Sheet: s.sorted.sheet, Src: s.sorted.r}, Sorted: true, Rows: s.sorted.to})
+	}
 	if s.res != nil {
 		ef.Results = s.res.effects
 	}

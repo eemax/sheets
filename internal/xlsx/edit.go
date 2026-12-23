@@ -603,8 +603,8 @@ func (e *Editor) Evaluate(sheet string, row, col int) (v grid.Cell, note string,
 		return f.stored, "", true
 	}
 	// A value.
-	if e.calcWB != nil {
-		if s := e.calcWB.Sheet(sheet); s != nil {
+	if wb, err := e.stateNow(); err == nil {
+		if s := wb.Sheet(sheet); s != nil {
 			c := s.Get(row, col)
 			return grid.Cell{Kind: c.Kind, Num: c.Num, Text: c.Text, Bool: c.Bool}, "", true
 		}
@@ -653,25 +653,27 @@ func (e *Editor) Render() ([]byte, error) {
 		return nil, err
 	}
 	e.looks = e.newLooks()
-	// excelize does not maintain <dimension>; some readers trust it. Set
-	// after the results, which can fill the cells an array spills into.
+	// Set after the results, which can fill the cells an array spills into.
+	e.patches.dimensions = map[string]grid.Range{}
 	for sheet, ext := range e.extent {
 		if ext.Empty() {
 			ext = grid.Range{R1: 1, C1: 1, R2: 1, C2: 1}
 		}
-		if err := e.f.SetSheetDimension(sheet, ext.String()); err != nil {
-			return nil, err
-		}
+		e.patches.dimensions[strings.ToLower(sheet)] = ext
 	}
 	e.patches.stamp = true
-	buf, err := serialize(e.f, e.patches)
+	list, p, err := patched(e.f, e.patches)
+	if err != nil {
+		return nil, err
+	}
+	buf, err := zipped(list, p)
 	if err != nil {
 		return nil, err
 	}
 	e.warnings = append(e.warnings, e.patches.renameNotes()...)
-	if e.structural && e.data != nil {
+	if e.structural && e.data != nil && e.mayRefer(list) {
 		before, err1 := ReadBytes(e.data)
-		after, err2 := ReadBytes(buf)
+		after, _, _, err2 := pkgOf(list).parse()
 		if err1 == nil && err2 == nil {
 			if refs := newRefErrors(before, after); len(refs) > 0 {
 				e.warnings = append(e.warnings, fmt.Sprintf("%s now %s #REF! (a reference pointed into what was removed): %s",
@@ -681,6 +683,24 @@ func (e *Editor) Render() ([]byte, error) {
 	}
 	e.out = buf
 	return buf, nil
+}
+
+// mayRefer tells whether a formula of the workbook as written, the parts of
+// list, may hold a #REF!: one says so, or a filled-down one gives it where it
+// stands. Reading the workbook to look for them takes as long as the edit.
+func (e *Editor) mayRefer(list []zipPart) bool {
+	for _, zp := range list {
+		if strings.HasSuffix(zp.name, ".xml") && bytes.Contains(zp.data, []byte("#REF!")) {
+			return true
+		}
+	}
+	found := false
+	for _, s := range e.wb.Sheets {
+		s.Each(s.Used(), func(_, _ int, c *grid.Cell) {
+			found = found || c.Shared && strings.Contains(c.Formula, "#REF!")
+		})
+	}
+	return found
 }
 
 func countOf(n int, word string) string {

@@ -96,7 +96,7 @@ func (c *Change) compare() []CellChange {
 		if (a == nil || a.IsEmpty()) && (b == nil || b.IsEmpty()) && !wrote {
 			return
 		}
-		if a != nil && b != nil && !wrote && same(a, b) {
+		if a != nil && b != nil && !wrote && !a.Pending && same(a, b) {
 			return
 		}
 		ch := CellChange{Place: p, Was: was, Written: wrote}
