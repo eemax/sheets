@@ -75,7 +75,7 @@ func TestConditions(t *testing.T) {
 		{"contains open", words, "ad"}, {"not contains open", words, "bcefghi"}, {"begins with OPEN", words, "ad"}, {"ends with late", words, "d"},
 		{"contains *", words, "e"}, {"= a*b", words, "ef"}, {`= "a*b"`, words, "e"}, {`= "say ""x"""`, words, "h"},
 		{"= Salt and pepper", words, "i"}, {"blank", words, "c"}, {"not blank", words, "abdefghi"},
-		{"= open or = closed", words, "ab"}, {"begins with o and ends with e", words, "d"},
+		{"= open or = closed", words, "ab"}, {"blank or = closed", words, "bc"}, {"not blank and <> open", words, "bdefghi"}, {"begins with o and ends with e", words, "d"},
 		{"> 5", nums, "bcd"}, {">= 10 and < 20", nums, "bc"}, {"< 0 or > 10", nums, "de"}, {"between 5 and 10", nums, "abc"},
 		{"= 10", nums, "bc"}, {"<> 10", nums, "ade"}, {"top 1", nums, "d"}, {"top 2", nums, "bcd"}, {"bottom 1", nums, "e"}, {"top 1%", nums, "d"},
 		{"above average", nums, "bcd"}, {"below average", nums, "ae"},

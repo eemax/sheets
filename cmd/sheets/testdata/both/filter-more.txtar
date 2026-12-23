@@ -88,6 +88,10 @@ exec sheets filter fold.xlsx Orders --clear
 part fold.xlsx xl/worksheets/sheet1.xml
 ! stdout 'collapsed="(1|true)"'
 
+# A day over a column of texts is said as a day.
+exec sheets filter twice.xlsx Data --replace 'Name > 2026-03-03'
+stdout '^  Name > 2026-03-03$'
+
 # Scripts say what they cannot take.
 exec sheets filter book.xlsx Orders 'State = Open'
 exec sheets script book.xlsx keep.ts
