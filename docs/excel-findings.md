@@ -18,7 +18,8 @@ everything known that made Excel call a file corrupt (part 1), and the formulas
 | **31 files of the check pack** | desktop, and the web | every formula Excel computed, but one unknown | 1 | 2 files Excel called corrupt, which it opens now |
 | **14 known edit bugs** | desktop | – | – | **13 are bugs, 1 is not**; all 13 are fixed |
 
-(The corpus's other 101 formulas read the clock or random numbers.) The listed
+(The corpus's other 101 formulas read the clock or random numbers.) (The table is of 2026-12-22.
+The newer functions came the day after, with 1,818 formulas more: part 3.) The listed
 formulas are chosen to be hard: limits, blanks, errors, odd arguments. The
 corpus is what people write: there sheets is wrong in no workbook of 400.
 
@@ -237,6 +238,23 @@ result, so it is what a fix should give.
     was a formula, below rows that all looked alike. With every other row
     formatted, a typed formula did fill it.
 
+- **Rows of a table with cells beside it** (`excel-edits/beside-*`, 2026-12-23):
+  - **Under a filter in use** Excel puts no cells into a table's middle ("Parameter
+    error") and takes none out; asked to delete a row of the table, it offers to
+    delete the whole sheet row. A row at the table's end it adds. sheets refuses where a
+    hidden row is in the way, and otherwise takes the table's cells alone
+    (**filtered-table-rows**, on purpose).
+  - **Folded rows, and rows hidden by hand,** stay where they are. The cells pass
+    through them: what was in row 6 may come into a hidden row 5. sheets refused
+    these; **now it does the same**.
+  - **A rule over the table and the cells beside it,** reading cells by their
+    address (`=$B2>2` over A2:E10): each cell keeps its own formula, and that follows
+    what it reads as a cell's would. The rule parts into one for the cells that still say
+    the same and one for each lot that does not, `#REF!` where what they read is
+    gone. sheets refused these; **now it does the same** (`tables_rules.go`). Only the
+    order of the parts differs: Excel puts new ones after all other rules, sheets
+    keeps the rule's place.
+
 ### Tables and groups
 
 `sheets table`, `sheet copy` of a sheet with a table, and `rows|cols group` were
@@ -337,6 +355,65 @@ its score belongs here. The others were asked while the rules were being
 worked out: they show what is held.
 
 In the formulas, `~=` is a dynamic array and `=` a plain formula.
+
+### The newer functions
+
+LAMBDA and what goes with it, GROUPBY, PIVOTBY, PERCENTOF, the REGEX functions,
+TRIMRANGE and the trimmed references, TREND, LINEST, GROWTH and LOGEST: asked on
+2026-12-23, before they were built, of desktop Excel and the web. The cases
+(`cases/lambda.txt`, `groupby.txt`, `regex.txt`, `trimrange.txt`, `trend.txt`)
+hold each function this many times:
+
+| | | | |
+|---|---|---|---|
+| LAMBDA 438 | MAP 96 | REDUCE 54 | SCAN 23 |
+| BYROW 63 | BYCOL 13 | MAKEARRAY 27 | ISOMITTED 12 |
+| GROUPBY 484 | PIVOTBY 170 | PERCENTOF 60 | TRIMRANGE 70 |
+| REGEXTEST 183 | REGEXEXTRACT 109 | REGEXREPLACE 86 | LINEST 60 |
+| TREND 68 | GROWTH 19 | LOGEST 17 | trimmed references 79 |
+
+No answer sheets gives differs from desktop Excel's. All were typed too
+(`excel-typed.txt`), and the 1,678 typed ones whose work ends soon, stored by both editors in 17
+workbooks, open in Excel for the web without a repair and with the same values
+(`TestTypedBooks`). A made-up range plan of 3,000 rows, summed by brand and season,
+agrees cell by cell (`internal/cli/plan_test.go`; the 18 formulas take 0.4 s).
+
+**What is easy to get wrong:**
+
+- **How deep a LAMBDA goes.** Excel has room for 16,384: a call takes its
+  parameters and two more, a name of LET one. Past it the formula is `#NUM!`,
+  which IFERROR does not catch. The 21st MAP within a MAP is `#VALUE!`. sheets
+  stops a formula that works too long (4 million steps, some 2.4 s) as unknown.
+- **A name of LET that is also a function's** (`=LET(f,5,f(1))`): called, the
+  function comes first, so a LAMBDA named `sum` is not what `sum(1)` calls.
+- **A LAMBDA never called** is `#CALC!`, and its TYPE is 128.
+- **Headers are guessed** where GROUPBY is not told: the first value is a text and
+  no other is. A column with texts and numbers below is `#VALUE!`.
+- **Sorted by a column of values** with the totals left out, GROUPBY gives a
+  subtotal of every field. The sort goes by the function's own result, before it is
+  put in a table's form; blanks come first when a table goes downwards.
+- **A group of one row** is still an array: ABS or LEN by name is `#VALUE!`.
+- **Patterns are PCRE2's,** with a set's operators on: `[[]` is refused, `[a&&b]` is
+  an intersection. A dot does not take a carriage return. A pattern that tries
+  too much is `#VALUE!`.
+- **Columns that say the same** in LINEST: the longer one stays, the other
+  gets 0.
+- **A trimmed reference through INDIRECT or CELL** is `#NUM!` on the desktop, and
+  `#REF!` or an address on the web: unknown here.
+
+**linest-digits:** over the plan's 3,000 rows Excel's LINEST gives the intercept
+`0.44351548110165595`, the web `0.443515481101628`, and exact sums
+`0.4435154810942…`, which sheets gives. Excel rounds as it goes: from the 11th digit
+on its LINEST and TREND over long columns are its own. Over the cases' short ones
+the two agree.
+
+**Unknown on purpose** (some 80 of the 1,818), each with its reason: look-ahead,
+look-behind, references back to a group, atomic groups, possessive repeats and other
+patterns Go or this matcher might read otherwise; ARRAYTOTEXT, SKEW, KURT, AREAS and
+EXPAND, which sheets lacks, as a function by name; a filter with blanks, options given as
+arrays, and one function with a name beside it for several columns, in GROUPBY; the
+statistics of a LINEST with a constant column or an exact fit of numbers that are not
+whole; `=LAMBDA(x,SUM(x:D!A8))(D!A3)`; a REDUCE whose LAMBDA gives an array of one.
 
 ### Formulas that are no array formulas
 
@@ -537,6 +614,13 @@ use; the web's is beside it in the recorded files.
 - **SIN, COS and TAN near π** (`=SIN(PI())`: 1.2246E-16 against 1.2251E-16).
 - **`COLUMN(IF(…))`** in corpus workbook 1_42354: sheets and desktop agree.
 
+- **Of the newer functions,** 6 of 1,818: `=LET(f,5,f(1))` is `#VALUE!` on the
+  desktop and `#NAME?` on the web; `=IF({TRUE;FALSE},LAMBDA(x,x+1),LAMBDA(x,x+2))` is
+  `#CALC!` and `#VALUE!`; the two trimmed references above; and GROUPBY over texts
+  with a hyphen or an apostrophe, in the system's order.
+  `=LAMBDA(x,ROW(x))(D!A3)` stops Excel for the web (it answers 503), and is 3 on
+  the desktop.
+
 These follow the machine, so another desktop may differ again. A Windows Excel
 is worth asking once: what holds for Windows here is what the web says.
 
@@ -551,6 +635,9 @@ is worth asking once: what holds for Windows here is what the web says.
 - **The corpus's own files:** 1,377 formulas in 11 workbooks hold a result
   Excel does not give (1,031 of them a missing space at a text's end). A stored
   result is no proof of what Excel says.
+- **long-numbers** (**fixed** 2026-12-23): a result such as 1E+300, in a spill or
+  copied, was written out in 301 digits, and Excel called the file corrupt. It is
+  stored with an exponent now, as Excel does.
 - **Heavy, not wrong:** one eval answer (45896, python-hint) reads whole columns
   inside 27 array formulas. Desktop Excel needs 197 s and six cores to open it,
   the web gives up, and sheets takes 0.2 s. `check` could warn about it.

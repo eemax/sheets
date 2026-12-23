@@ -379,6 +379,6 @@ func TestTypedBooks(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		must(t, os.WriteFile(fmt.Sprintf("%s/typed-%02d.xlsx", out, n), b, 0o644))
+		must(t, writeAtomic(fmt.Sprintf("%s/typed-%02d.xlsx", out, n), b)) // as a command saves it
 	}
 }

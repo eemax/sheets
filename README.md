@@ -375,8 +375,8 @@ differences stay plain numbers.
     `SHEETS_CALC_CORPUS=dir go test ./internal/xlsx -run TestEngineCorpus`
     runs the comparison.
   - What it cannot compute is unknown, never guessed, and so is everything
-    reading it: links to other workbooks, the functions it lacks (LAMBDA,
-    CELL, statistical distributions, ...), and results depending on
+    reading it: links to other workbooks, the functions it lacks (CELL,
+    statistical distributions, ...), and results depending on
     Excel's language setting. Text reads as a number or date only when
     every Excel language reads it alike (digits, `12%`, `1E3`, ISO dates
     and times); `1,200`, `03/05/2026` or `May 2026` make the result

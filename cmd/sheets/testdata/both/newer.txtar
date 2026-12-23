@@ -61,10 +61,16 @@ exec sheets clear newer.xlsx Sums!Q2
 exec sheets read newer.xlsx Sums!Q1:R3
 stdout '^3	Total	150$'
 
+# A number of many digits is stored with an exponent: written out in full,
+# Excel calls the file damaged.
+exec sheets set newer.xlsx Sums!V1 '=BYROW({1;2},LAMBDA(r,10^(r*150)))'
+part newer.xlsx xl/worksheets/sheet2.xml
+stdout '<v>1[.0-9]*e.300</v>'
+
 # One that never ends says so, and what does not mean the same in every program is unknown.
 exec sheets set newer.xlsx Sums!T1 '=LET(f,LAMBDA(f,n,f(f,n+1)),f(f,1))'
 stdout '#NUM!'
 exec sheets set newer.xlsx Sums!T2 '=REGEXEXTRACT("ab","a(?=b)")'
 stdout 'unknown|cannot|not computed'
 ! exec sheets check newer.xlsx
-stdout '11 agree, 0 differ'
+stdout '12 agree, 0 differ'

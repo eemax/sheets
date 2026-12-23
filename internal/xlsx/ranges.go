@@ -327,7 +327,7 @@ func (e *Editor) put(sheet string, row, col int, h *taken, text string, what pas
 		case h.cell.Kind == grid.Text:
 			err = setText(e.f, sheet, cell, h.cell.Text)
 		case h.cell.Kind == grid.Number:
-			err = e.f.SetCellFloat(sheet, cell, h.cell.Num, -1, 64)
+			err = e.setNumber(sheet, cell, h.cell.Num)
 		case h.cell.Kind == grid.Bool:
 			err = e.f.SetCellBool(sheet, cell, h.cell.Bool)
 		case h.cell.Kind == grid.Error:

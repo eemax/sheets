@@ -27,6 +27,7 @@ Each output ends with a `next:` line suggesting what to run next.
     sheets write book.xlsx Sales --append -i rows.json   # into the last table, above its total row
     sheets set book.xlsx Sales!F1 Margin                 # a new column's header,
     sheets set book.xlsx 'Sales[Margin]' '=E{r}/D{r}'    # then its data rows; {r} is the row
+    sheets set book.xlsx Sums!A1 '=GROUPBY(Plan!A1:B900,Plan!E1:E900,SUM,3)' # sales by brand and season
     sheets rows delete book.xlsx 'Sales!5:9'             # also: rows insert, cols, sheet
     sheets cols insert book.xlsx 'Orders[Net]' '=[@Price]*2' # a column of an Excel table
     sheets table add book.xlsx 'Data!A1:E40' --name Orders # an Excel table; also: resize, total, remove

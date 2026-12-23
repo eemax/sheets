@@ -3,7 +3,9 @@ package xlsx
 import (
 	"cmp"
 	"maps"
+	"math"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/eemax/sheets/internal/engine"
@@ -428,7 +430,7 @@ func (e *Editor) putValue(sheet string, row, col int, v grid.Cell) error {
 	e.dropMeta(sheet, row, col)
 	switch v.Kind {
 	case grid.Number:
-		return e.f.SetCellFloat(sheet, cell, v.Num, -1, 64)
+		return e.setNumber(sheet, cell, v.Num)
 	case grid.Text:
 		return setText(e.f, sheet, cell, v.Text)
 	case grid.Bool:
@@ -444,4 +446,13 @@ func (e *Editor) putValue(sheet string, row, col int, v grid.Cell) error {
 		return nil
 	}
 	return e.f.SetCellDefault(sheet, cell, "")
+}
+
+// setNumber stores a number, one of many digits with an exponent: excelize
+// writes 1E+300 out in full, and Excel calls a file with it damaged.
+func (e *Editor) setNumber(sheet, cell string, n float64) error {
+	if a := math.Abs(n); a == 0 || a >= 1e-9 && a < 1e21 {
+		return e.f.SetCellFloat(sheet, cell, n, -1, 64)
+	}
+	return e.f.SetCellDefault(sheet, cell, strconv.FormatFloat(n, 'g', -1, 64))
 }

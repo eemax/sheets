@@ -56,6 +56,14 @@ func product(args []string) error {
 	if err != nil {
 		return err
 	}
+	listed, err := excel.ReadCases(casesDir)
+	if err != nil {
+		return err
+	}
+	own := map[string]bool{} // families whose workbook has more sheets of data
+	for _, c := range listed {
+		own[c.Family] = own[c.Family] || c.Own
+	}
 	files, _ := filepath.Glob(filepath.Join(answersDir, "*.txt"))
 	total := &Comparison{Counts: map[string]int{}}
 	var lines []string
@@ -108,6 +116,9 @@ func product(args []string) error {
 		a, err := excel.ParseAnswers(family, b)
 		if err != nil {
 			return err
+		}
+		for i := range a.Cases {
+			a.Cases[i].Own = own[family]
 		}
 		if err := look(a.Cases); err != nil {
 			return err
