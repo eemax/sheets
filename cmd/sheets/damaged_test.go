@@ -103,7 +103,7 @@ type outcome struct {
 	time time.Duration
 }
 
-// sheetsRun runs a command as a process of its own, a minute at most.
+// sheetsRun runs a command as a process of its own, two minutes at most.
 func sheetsRun(t *testing.T, dir string, args ...string) outcome {
 	t.Helper()
 	cmd := exec.Command("sheets", args...)
@@ -112,7 +112,7 @@ func sheetsRun(t *testing.T, dir string, args ...string) outcome {
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
 	start := time.Now()
-	stop := time.AfterFunc(2*time.Minute, func() { cmd.Process.Kill() })
+	stop := time.AfterFunc(2*time.Minute*raceMore, func() { cmd.Process.Kill() })
 	defer stop.Stop()
 	err := cmd.Run()
 	o := outcome{out: out.String(), ok: err == nil, time: time.Since(start)}
@@ -170,8 +170,8 @@ func TestDamagedFiles(t *testing.T) {
 				if o.ok != (f.says == "") || !strings.Contains(o.out, f.says) {
 					t.Errorf("%s: worked %v, want %q:\n%.600s", args[0], o.ok, f.says, o.out)
 				}
-				if o.mb > f.mb {
-					t.Errorf("%s took %d MB, more than %d", args[0], o.mb, f.mb)
+				if o.mb > f.mb*raceMore {
+					t.Errorf("%s took %d MB, more than %d", args[0], o.mb, f.mb*raceMore)
 				}
 			}
 			if now, err := os.ReadFile(at); f.says != "" && (err != nil || !bytes.Equal(now, f.data)) {
