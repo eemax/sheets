@@ -51,7 +51,7 @@ type bringing struct {
 	left     []string          // things on the sheet that do not come
 	look     *Sight            // of the other workbook, where the looks of its tables are needed
 	copied   map[string]string // parts of the other workbook, and where they are here
-	macros   bool               // something on it ran one
+	macros   bool              // something on it ran one
 	titles   map[*node]bool    // texts of a chart that are a title's
 	cm       *string           // the mark of a dynamic array here
 	fresh    map[string]string // threads' marks, where they had to be made anew
