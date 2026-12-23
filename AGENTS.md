@@ -90,9 +90,9 @@ and CSV files without Excel. Module `github.com/eemax/sheets`.
   sheets gives today (`ORACLE_KNOWN=<file>` rewrites it). To ask Excel
   something: `scripts/oracle.sh` ([docs/excel-oracle.md](docs/excel-oracle.md),
   with its traps). Its differences: [docs/excel-findings.md](docs/excel-findings.md).
-  `TestTypedBooks` and `TestRangePlanAsExcel` (`internal/cli`) hold what both editors
-  store of the newer functions; a workbook made with them is worth opening in Excel after
-  a change to what is stored.
+  After a change to how the newer functions are stored, open what both editors write in
+  desktop Excel: `TestTypedBooks` (`internal/xlsx`) and `TestRangePlanAsExcel`
+  (`internal/cli`) write the workbooks, each with its commands at its head.
 - **The repo is public:** the oracle's tenant ids stay outside it.
 - **The agent guide** is `internal/cli/agent-docs.md`. The skill
   (`skills/sheets`) is generated from it with
