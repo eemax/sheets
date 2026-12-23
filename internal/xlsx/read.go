@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"path"
 	"regexp"
 	"sort"
@@ -212,7 +213,7 @@ func parseSheets(data []byte, editing bool, last func(sheet string) int) (wb *gr
 		}
 		sh := grid.NewSheet(s.Name)
 		sh.Hidden = s.State == "hidden" || s.State == "veryHidden"
-		to := grid.MaxRows
+		to := math.MaxInt // a row past a sheet's end is read too, and refused
 		if last != nil {
 			if to = last(s.Name); to == 0 {
 				wb.Sheets = append(wb.Sheets, sh)
