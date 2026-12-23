@@ -338,8 +338,8 @@ func (a *Auto) CondFormats(sheet string) (cfs []CondFormat, err error) {
 	err = a.on(func(e *Editor) error { cfs, err = e.CondFormats(sheet); return err })
 	return
 }
-func (a *Auto) ClearCond(sheet string, r *grid.Range) (n int, err error) {
-	err = a.on(func(e *Editor) error { n, err = e.ClearCond(sheet, r); return err })
+func (a *Auto) ClearCond(sheet string, r *grid.Range) (res CondCleared, err error) {
+	err = a.on(func(e *Editor) error { res, err = e.ClearCond(sheet, r); return err })
 	return
 }
 func (a *Auto) Validate(sheet string, r grid.Range, rule ValidationRule) (ref string, err error) {

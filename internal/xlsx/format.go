@@ -217,7 +217,7 @@ func formatBytes(data []byte, opts FormatOptions) (*formatter, *FormatResult, er
 	for _, rec := range keep {
 		// A conditional format deleted since (in Excel, say) leaves its
 		// entry behind.
-		if rec.Kind == "cond" && formatted(rec.Sheet) && !hasRange(found[rec.Sheet], rec.Range()) {
+		if rec.Kind == "cond" && formatted(rec.Sheet) && !hasRange(found[rec.Sheet], rec.Areas) {
 			drop = append(drop, rec.name)
 			continue
 		}
@@ -799,11 +799,25 @@ func (fm *formatter) region(s *grid.Sheet, reg analyze.Region, w widths, listObj
 			return ft, err
 		}
 		rule := []excelize.ConditionalFormatOptions{{Type: "formula", Criteria: fmt.Sprintf("MOD(ROW()-%d,2)=1", reg.Body.R1), Format: &dxf}}
-		if err := fm.f.SetConditionalFormat(name, reg.Body.String(), rule); err != nil {
-			return ft, err
+		if on := fm.banded(name, reg.Body); len(on) > 0 {
+			if err := fm.f.SetConditionalFormat(name, sqrefOfRanges(on), rule); err != nil {
+				return ft, err
+			}
 		}
 	}
 	return ft, nil
+}
+
+// banded are the cells of a table's data the banding goes on: not those taken
+// out of it (sheets cond --clear).
+func (fm *formatter) banded(sheet string, body grid.Range) []grid.Range {
+	var out []grid.Range
+	for _, rec := range fm.recs {
+		if rec.Kind == unbanded && strings.EqualFold(rec.Sheet, sheet) {
+			out = append(out, rec.Areas...)
+		}
+	}
+	return lessCells([]grid.Range{body}, out)
 }
 
 func rowCells(s *grid.Sheet, row int, r grid.Range) int {
@@ -865,10 +879,10 @@ func inMerge(s *grid.Sheet, r, c int) bool {
 	return false
 }
 
-// hasRange tells whether a list of conditional format ranges holds r.
-func hasRange(sqrefs []string, r grid.Range) bool {
+// hasRange tells whether a list of conditional format ranges holds cells.
+func hasRange(sqrefs []string, cells []grid.Range) bool {
 	for _, sq := range sqrefs {
-		if rs := sqrefRanges(sq); len(rs) == 1 && rs[0] == r {
+		if sameCells(sqrefRanges(sq), cells) {
 			return true
 		}
 	}

@@ -470,12 +470,12 @@ func (e *Editor) condsOf(sheet string) *condSection {
 	return sec
 }
 
-// addConds adds the rules opts make over r to a sheet's conditional
+// addConds adds the rules opts make over cells to a sheet's conditional
 // formats, after its others. excelize draws them, on a sheet of its own.
-func (e *Editor) addConds(sheet string, r grid.Range, opts []excelize.ConditionalFormatOptions) error {
+func (e *Editor) addConds(sheet string, cells []grid.Range, opts []excelize.ConditionalFormatOptions) error {
 	sf := excelize.NewFile()
 	defer sf.Close()
-	if err := sf.SetConditionalFormat("Sheet1", r.String(), opts); err != nil {
+	if err := sf.SetConditionalFormat("Sheet1", sqrefOfRanges(cells), opts); err != nil {
 		return err
 	}
 	buf, err := sf.WriteToBuffer()
@@ -506,7 +506,7 @@ func (e *Editor) addConds(sheet string, r grid.Range, opts []excelize.Conditiona
 	made, _ := condsIn(part)
 	blocks, ext := made.blocks, made.ext
 	if made.empty() {
-		return fmt.Errorf("conditional format over %s not made", r)
+		return fmt.Errorf("conditional format over %s not made", sqrefOfRanges(cells))
 	}
 	sec := e.condsOf(sheet)
 	// After the sheet's others, which come first: priorities below theirs

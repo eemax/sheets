@@ -91,6 +91,9 @@ func newCycleGraph(fs []*formulaAt, deps func(f *formulaAt) ([]formula.Ref, bool
 		g.build(t, 0, 0, len(t.rows)-1)
 		sheetCols[k.sheet] = append(sheetCols[k.sheet], k.col)
 	}
+	for _, cs := range sheetCols {
+		sort.Ints(cs) // so that of two reasons the same one is given each time
+	}
 	for i, f := range fs {
 		refs, whole := deps(f)
 		g.loose = g.loose || !whole

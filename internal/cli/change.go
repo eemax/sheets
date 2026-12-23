@@ -258,8 +258,9 @@ type session struct {
 	// held: of a workbook a program holds. Its files before and after are
 	// asked for by the report alone (see held.go); tried is what a dry run of a
 	// batch would have left.
-	held  bool
-	tried *xlsx.State
+	held     bool
+	tried    *xlsx.State
+	restyled bool // cells were given a look
 }
 
 func newSession(path string) *session {

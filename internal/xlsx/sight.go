@@ -204,12 +204,12 @@ func Sights(data []byte) (*Sight, error) {
 			themePart = r.Target
 		}
 	}
-	s := &Sight{palette: p.sightPalette(themePart)}
+	s := &Sight{palette: p.sightPalette(themePart, stylesPart)}
 	if err := s.readLooks(p, stylesPart); err != nil {
 		return nil, err
 	}
-	for i := 4; i < 10 && i < len(s.palette.theme); i++ {
-		if c := s.palette.theme[i]; c != "" {
+	for i := 4; i < 10 && i < len(s.palette.scheme); i++ {
+		if c := s.palette.scheme[i]; c != "" {
 			s.Accents = append(s.Accents, "#"+c)
 		}
 	}
@@ -328,7 +328,7 @@ func (s *Sight) themed(c themed, accent int) string {
 		return ""
 	}
 	n, tint := c.theme(accent)
-	return s.palette.color(sightColor{Theme: strconv.Itoa(n), Tint: strconv.FormatFloat(tint, 'g', -1, 64)})
+	return s.palette.color(colorRef{Theme: strconv.Itoa(n), Tint: strconv.FormatFloat(tint, 'g', -1, 64)})
 }
 
 // sightRule is a conditional format's rule: Excel's first kind, or that of
@@ -348,11 +348,11 @@ type sightRule struct {
 	Formulas     []string `xml:"formula"`
 	Formulas2010 []string `xml:"f"`
 	Scale        *struct {
-		Colors []sightColor `xml:"color"`
+		Colors []colorRef `xml:"color"`
 	} `xml:"colorScale"`
 	Bar *struct {
-		Color sightColor `xml:"color"`
-		Fill  sightColor `xml:"fillColor"`
+		Color colorRef `xml:"color"`
+		Fill  colorRef `xml:"fillColor"`
 	} `xml:"dataBar"`
 	Icons *struct {
 		Set string `xml:"iconSet,attr"`
@@ -381,7 +381,7 @@ type sightValidation struct {
 
 // sightOutside is a sheet part without its cells.
 type sightOutside struct {
-	Tab     sightColor `xml:"sheetPr>tabColor"`
+	Tab     colorRef `xml:"sheetPr>tabColor"`
 	Outline struct {
 		Below string `xml:"summaryBelow,attr"`
 		Right string `xml:"summaryRight,attr"`
@@ -440,8 +440,8 @@ type sightOutside struct {
 	Valids     []sightValidation `xml:"dataValidations>dataValidation"`
 	Valids2010 []sightValidation `xml:"extLst>ext>dataValidations>dataValidation"`
 	Sparks     []struct {
-		Type  string     `xml:"type,attr"`
-		Color sightColor `xml:"colorSeries"`
+		Type  string   `xml:"type,attr"`
+		Color colorRef `xml:"colorSeries"`
 		Each  []struct {
 			F     string `xml:"f"`
 			Sqref string `xml:"sqref"`
@@ -585,7 +585,7 @@ func (s *Sight) conditional(sqref string, r sightRule) Conditional {
 	if len(fs) == 0 {
 		fs = r.Formulas2010
 	}
-	digits := func(c sightColor) string { return strings.TrimPrefix(s.palette.color(c), "#") }
+	digits := func(c colorRef) string { return strings.TrimPrefix(s.palette.color(c), "#") }
 	switch {
 	case r.Scale != nil:
 		var cs []string
@@ -775,7 +775,7 @@ func (s *Sight) chart(p *pkg, part string) ChartSight {
 	}
 	c := p.chart(part).Shown()
 	out := ChartSight{Type: c.Type, Title: c.Title, Legend: c.Legend, ValueFormat: c.ValueFormat, Reversed: c.Reversed, CrossesMax: c.CrossesMax}
-	color := func(v string) string { return s.palette.color(sightColor{RGB: v}) }
+	color := func(v string) string { return s.palette.color(colorRef{RGB: v}) }
 	for _, x := range c.Series {
 		y := SeriesSight{Kind: x.Kind, Name: x.Name, Categories: x.Categories, Values: x.Values, Color: color(x.Color)}
 		for _, v := range x.PointColors {

@@ -90,7 +90,8 @@ type Editor interface {
 	Unrecord(seqs []int) error
 	Cond(sheet string, r grid.Range, rule []string) (string, error)
 	CondFormats(sheet string) ([]CondFormat, error)
-	ClearCond(sheet string, r *grid.Range) (int, error)
+	// ClearCond takes cells out of the conditional formats on them.
+	ClearCond(sheet string, r *grid.Range) (CondCleared, error)
 	Validate(sheet string, r grid.Range, rule ValidationRule) (string, error)
 	Validations(sheet string) ([]Validation, error)
 	ClearValidation(sheet string, r *grid.Range) (int, error)
@@ -149,6 +150,7 @@ type (
 	StyleResult    = xlsx.StyleResult
 	Record         = xlsx.Record
 	CondFormat     = xlsx.CondFormat
+	CondCleared    = xlsx.CondCleared
 	ValidationRule = xlsx.ValidationRule
 	Validation     = xlsx.Validation
 	ViewOptions    = xlsx.ViewOptions

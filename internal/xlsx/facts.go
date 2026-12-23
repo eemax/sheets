@@ -80,6 +80,12 @@ func (st *State) factsOf() (*facts, error) {
 		f.slow = "it has no styles"
 	}
 	if f.slow == "" {
+		// What Excel would refuse of the file as it is, a save puts right.
+		if fixed, _, err := Guard(data, data); err != nil || len(fixed) != len(data) || &fixed[0] != &data[0] {
+			f.slow = "its file has to be put right first"
+		}
+	}
+	if f.slow == "" {
 		if f.xfFmt, err = f.p.styles(f.stylesPart, &grid.Workbook{Formats: []grid.Format{{}}}); err != nil {
 			return nil, err
 		}

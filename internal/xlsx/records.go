@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -30,10 +31,10 @@ const maxRecordText = 255
 // A Record is one entry of the record.
 type Record struct {
 	Seq   int    `json:"seq"`
-	Kind  string `json:"kind"` // style, cond, view
+	Kind  string `json:"kind"` // style, cond, view, unbanded
 	Sheet string `json:"sheet"`
-	// Areas are the cells it applies to: one range, or for styling that
-	// moved or was cleared in part, several (Excel keeps a name over
+	// Areas are the cells it applies to: one range, or for styling and rules
+	// that moved or were cleared in part, several (Excel keeps a name over
 	// several areas, Sales!$A$1:$F$1,Sales!$A$3:$F$3).
 	Areas []grid.Range `json:"-"`
 	Ref   string       `json:"range"`
@@ -41,8 +42,7 @@ type Record struct {
 	name  string
 }
 
-// Range is the first of the record's areas, the only one of a cond or view
-// entry.
+// Range is the first of the record's areas, the only one of a view entry.
 func (r Record) Range() grid.Range {
 	if len(r.Areas) == 0 {
 		return grid.Range{}
@@ -202,7 +202,7 @@ func recordsOf(defs []excelize.DefinedName, exists func(sheet string) bool) (rec
 		seq, err := strconv.Atoi(strings.TrimPrefix(d.Name, recordPrefix))
 		ws, err2 := words.Texts(d.Comment)
 		sheet, areas, ok := parseAreas(d.RefersTo)
-		if err != nil || err2 != nil || len(ws) == 0 || !ok || !exists(sheet) || ws[0] != "style" && len(areas) > 1 {
+		if err != nil || err2 != nil || len(ws) == 0 || !ok || !exists(sheet) || ws[0] == "view" && len(areas) > 1 {
 			gone = append(gone, d.Name)
 			continue
 		}
@@ -295,6 +295,8 @@ func supersedes(rec, old Record) bool {
 	switch rec.Kind {
 	case "view":
 		return len(rec.Args) > 0 && len(old.Args) > 0 && viewKey(rec.Args[0]) == viewKey(old.Args[0])
+	case unbanded:
+		return !slices.ContainsFunc(old.Areas, func(r grid.Range) bool { return !within([]grid.Range{r}, rec.Range()) })
 	case "style":
 		for _, oa := range old.Areas {
 			covered := false

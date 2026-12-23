@@ -49,6 +49,9 @@ type StyleResult struct {
 	Range    string   `json:"range"`    // the cells it styled
 	Recorded bool     `json:"recorded"` // fmt keeps it
 	Notes    []string `json:"notes,omitempty"`
+	// Ruled says that conditional formats are on some of the cells, which may
+	// paint over the look (see PaintedOver).
+	Ruled bool `json:"-"`
 }
 
 // Style lays a look over a range (whole rows or columns: their used part)
@@ -75,7 +78,7 @@ func (e *Editor) Style(sheet string, r grid.Range, l *Look) (StyleResult, error)
 	if l.Height > 0 {
 		e.rowsShown(sheet) // a row of no height was a hidden one
 	}
-	res := StyleResult{Range: grid.FormatRef(sheet, at), Notes: st.Notes()[before:]}
+	res := StyleResult{Range: grid.FormatRef(sheet, at), Notes: st.Notes()[before:], Ruled: e.ruled(sheet, r)}
 	// Merges stay through fmt on their own.
 	var kept []string
 	for _, w := range l.Words() {
@@ -91,6 +94,14 @@ func (e *Editor) Style(sheet string, r grid.Range, l *Look) (StyleResult, error)
 		res.Notes = append(res.Notes, "too long to record: fmt will not keep it")
 	}
 	return res, err
+}
+
+// ruled tells whether conditional formats are on some of the cells of r.
+func (e *Editor) ruled(sheet string, r grid.Range) bool {
+	sec := e.patches.conds[sheet]
+	return sec != nil && slices.ContainsFunc(slices.Concat(sec.blocks, sec.ext), func(el []byte) bool {
+		return overlaps(sqrefRanges(condSqref(el)), []grid.Range{r})
+	})
 }
 
 // Records lists the record, in order.
@@ -128,23 +139,28 @@ func (e *Editor) Cond(sheet string, r grid.Range, ws []string) (string, error) {
 		return "", err
 	}
 	at := clip(r, e.used(sheet))
-	ru, err := parseRule(ws, at)
+	return grid.FormatRef(sheet, at), e.condOn(sheet, []grid.Range{at}, ws)
+}
+
+// condOn is Cond over one range or several, its formulas written for their top
+// row and left column.
+func (e *Editor) condOn(sheet string, cells []grid.Range, ws []string) error {
+	first := topLeft(cells)
+	ru, err := parseRule(ws, grid.Range{R1: first[0], C1: first[1], R2: first[0], C2: first[1]})
 	if err != nil {
-		return "", err
+		return err
 	}
 	text := Record{Kind: "cond", Args: ws}.Text()
-	for _, rec := range e.Records() {
-		if rec.Kind == "cond" && strings.EqualFold(rec.Sheet, sheet) && rec.Range() == at && rec.Text() == text {
-			return grid.FormatRef(sheet, at), nil // there already
+	for _, rec := range e.condRecords(sheet) {
+		if sameCells(rec.Areas, cells) && rec.Text() == text {
+			return nil // there already
 		}
 	}
-	if err := e.addRule(sheet, at, ru); err != nil {
-		return "", err
+	if err := e.addRule(sheet, cells, ru); err != nil {
+		return err
 	}
-	if ok, err := addRecord(e.f, Record{Kind: "cond", Sheet: sheet, Areas: []grid.Range{at}, Args: ws}); err != nil || !ok {
-		return grid.FormatRef(sheet, at), err
-	}
-	return grid.FormatRef(sheet, at), nil
+	_, err = addRecord(e.f, Record{Kind: "cond", Sheet: sheet, Areas: cells, Args: ws})
+	return err
 }
 
 // CondFormats lists the conditional formats of a sheet.
@@ -158,36 +174,6 @@ func (e *Editor) CondFormats(sheet string) ([]CondFormat, error) {
 		return nil, nil
 	}
 	return condFormats(sec.xml(), sheet, e.Records())
-}
-
-// ClearCond removes the conditional formats that lie within r (all of the
-// sheet's when r is nil), and their records. It returns how many rules it
-// removed.
-func (e *Editor) ClearCond(sheet string, r *grid.Range) (int, error) {
-	sheet, err := e.sheetName(sheet)
-	if err != nil {
-		return 0, err
-	}
-	cfs, err := e.CondFormats(sheet)
-	if err != nil {
-		return 0, err
-	}
-	hit := func(ref string) bool { return r == nil || within(sqrefRanges(ref), *r) }
-	n := 0
-	for _, cf := range cfs {
-		if hit(cf.Range) {
-			n++
-		}
-	}
-	e.dropConds(sheet, hit)
-	for _, rec := range e.Records() {
-		if rec.Kind == "cond" && strings.EqualFold(rec.Sheet, sheet) && hit(rec.Range().String()) {
-			if err := dropRecords(e.f, rec.name); err != nil {
-				return n, err
-			}
-		}
-	}
-	return n, nil
 }
 
 // within tells whether every range lies inside r.

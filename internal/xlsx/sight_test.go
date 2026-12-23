@@ -34,18 +34,18 @@ func TestSightTint(t *testing.T) {
 		"44546A": "D6DCE4 ACB9CA 8497B0 333F4F 222B35",
 	} {
 		for i, w := range strings.Fields(want) {
-			if got := sightTint(base, themed("A"+tints[i]).tint()); got != w {
+			if got := tintedAsExcel(base, themed("A"+tints[i]).tint()); got != w {
 				t.Errorf("%s%s: %s, Excel shows %s", base, tints[i], got, w)
 			}
 		}
 	}
 	for tint, w := range map[float64]string{-0.0499893185216834: "F2F2F2", -0.14999847407452621: "D9D9D9", -0.249977111117893: "BFBFBF", -0.34998626667073579: "A6A6A6", -0.499984740745262: "808080"} {
-		if got := sightTint("FFFFFF", tint); got != w {
+		if got := tintedAsExcel("FFFFFF", tint); got != w {
 			t.Errorf("white %+.2f: %s, Excel shows %s", tint, got, w)
 		}
 	}
 	for tint, w := range map[float64]string{0.0499893185216834: "0D0D0D", 0.14999847407452621: "262626", 0.249977111117893: "404040", 0.34998626667073579: "595959", 0.499984740745262: "808080"} {
-		if got := sightTint("000000", tint); got != w {
+		if got := tintedAsExcel("000000", tint); got != w {
 			t.Errorf("black %+.2f: %s, Excel shows %s", tint, got, w)
 		}
 	}
@@ -596,7 +596,7 @@ func TestSightDrawn(t *testing.T) {
 }
 
 func TestSightChartColors(t *testing.T) {
-	pal := &sightPalette{theme: []string{"FFFFFF", "000000", "", "", "4F81BD"}}
+	pal := &sightPalette{themeColors: themeColors{scheme: [12]string{"FFFFFF", "000000", "", "", "4F81BD"}}}
 	in := `<a:schemeClr val="accent1"/><a:schemeClr val='tx1'><a:lumMod val="65000"/><a:lumOff val="35000"/></a:schemeClr><a:schemeClr val="accent1"><a:shade val="5"/></a:schemeClr>`
 	want := `<a:srgbClr val="4F81BD"/><a:srgbClr val="595959"/><a:schemeClr val="accent1"><a:shade val="5"/></a:schemeClr>`
 	if got := string(pal.ownColors([]byte(in))); got != want {

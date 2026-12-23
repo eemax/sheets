@@ -701,7 +701,7 @@ func (e *Editor) clearFormats(sheet string, r grid.Range) ([]string, error) {
 			kept++
 		}
 	}
-	if _, err := e.ClearCond(sheet, &r); err != nil {
+	if _, err := e.clearCondIn(sheet, []grid.Range{r}); err != nil {
 		return nil, err
 	}
 	if kept > 0 {
@@ -714,10 +714,10 @@ func (e *Editor) clearFormats(sheet string, r grid.Range) ([]string, error) {
 }
 
 // unrecordStyle takes r out of the recorded styling of a sheet, so fmt does
-// not lay it there again.
+// not lay it there again, and bands it again.
 func (e *Editor) unrecordStyle(sheet string, r grid.Range) error {
 	for _, rec := range e.Records() {
-		if rec.Kind != "style" || !strings.EqualFold(rec.Sheet, sheet) {
+		if rec.Kind != "style" && rec.Kind != unbanded || !strings.EqualFold(rec.Sheet, sheet) {
 			continue
 		}
 		var areas []grid.Range
@@ -889,7 +889,7 @@ func (e *Editor) recordsIn(sheet string, r grid.Range) []Record {
 			continue
 		}
 		switch rec.Kind {
-		case "style":
+		case "style", unbanded:
 			var areas []grid.Range
 			for _, a := range rec.Areas {
 				if x := a.Intersect(r); !x.Empty() {
@@ -919,8 +919,8 @@ func (e *Editor) placeRecords(sheet string, recs []Record, dr, dc int, fix func(
 			areas = append(areas, grid.Range{R1: a.R1 + dr, C1: a.C1 + dc, R2: a.R2 + dr, C2: a.C2 + dc})
 		}
 		switch rec.Kind {
-		case "style":
-			if _, err := addRecord(e.f, Record{Kind: "style", Sheet: sheet, Areas: areas, Args: rec.Args}); err != nil {
+		case "style", unbanded:
+			if _, err := addRecord(e.f, Record{Kind: rec.Kind, Sheet: sheet, Areas: areas, Args: rec.Args}); err != nil {
 				return err
 			}
 		case "cond":
@@ -930,7 +930,7 @@ func (e *Editor) placeRecords(sheet string, recs []Record, dr, dc int, fix func(
 					args[i] = "=" + fix(a[1:])
 				}
 			}
-			if _, err := e.Cond(sheet, areas[0], args); err != nil {
+			if err := e.condOn(sheet, areas, args); err != nil {
 				return err
 			}
 		}
@@ -1554,7 +1554,7 @@ func (e *Editor) MoveRange(from string, src grid.Range, to string, at grid.Range
 		sec.each(func(el []byte) []byte {
 			return withSqref(el, func(sq string) string {
 				rs := sqrefRanges(sq)
-				if len(rs) != 1 || !slices.ContainsFunc(conds, func(rec Record) bool { return rec.Range() == rs[0] }) {
+				if !slices.ContainsFunc(conds, func(rec Record) bool { return sameCells(rec.Areas, rs) }) {
 					return sq
 				}
 				var out []string
@@ -1655,8 +1655,7 @@ func (e *Editor) MoveRange(from string, src grid.Range, to string, at grid.Range
 			return res, err
 		}
 		for _, rec := range conds {
-			r := rec.Range()
-			if _, err := e.ClearCond(from, &r); err != nil {
+			if _, err := e.clearCondIn(from, rec.Areas); err != nil {
 				return res, err
 			}
 		}

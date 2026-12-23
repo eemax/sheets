@@ -12,25 +12,14 @@ import (
 	"github.com/xuri/excelize/v2"
 )
 
-// The colours of a workbook as they show. A file names a colour in one of
-// four ways: digits, a colour of the theme, a number of the old palette, or
-// "automatic"; and may lighten or darken it (a tint).
-
-// sightColor is a colour as a part stores it.
-type sightColor struct {
-	Auto    string `xml:"auto,attr"`
-	RGB     string `xml:"rgb,attr"`
-	Theme   string `xml:"theme,attr"`
-	Indexed string `xml:"indexed,attr"`
-	Tint    string `xml:"tint,attr"`
-}
+// The colours of a workbook as they show (see colors.go for how a file names
+// them), with the theme's fonts.
 
 // sightPalette is what a workbook's colours are looked up in.
 type sightPalette struct {
-	theme   []string // as cells number them: lt1 dk1 lt2 dk2, six accents, two of links
-	indexed []string
-	minor   sightFace // the font of the theme for text, and for headings
-	major   sightFace
+	themeColors
+	minor sightFace // the font of the theme for text, and for headings
+	major sightFace
 }
 
 // sightFace is a font of the theme: one for Latin letters, and one for every
@@ -82,8 +71,11 @@ func (c sightThemeColor) digits() string {
 
 // sightPalette reads the theme. A workbook without one has black and white
 // only: which colours the others would be is not for the file to say.
-func (p *pkg) sightPalette(themePart string) *sightPalette {
-	pal := &sightPalette{theme: []string{"FFFFFF", "000000"}, indexed: excelize.IndexedColorMapping}
+func (p *pkg) sightPalette(themePart, stylesPart string) *sightPalette {
+	pal := &sightPalette{}
+	styles, _ := p.read(stylesPart)
+	pal.palette = readThemeColors(nil, styles).palette
+	pal.scheme[0], pal.scheme[1] = "FFFFFF", "000000"
 	if themePart == "" {
 		return pal
 	}
@@ -110,14 +102,10 @@ func (p *pkg) sightPalette(themePart string) *sightPalette {
 	}
 	c := x.Colors
 	all := []sightThemeColor{c.Lt1, c.Dk1, c.Lt2, c.Dk2, c.A1, c.A2, c.A3, c.A4, c.A5, c.A6, c.Link, c.Going}
-	theme := make([]string, len(all))
 	for i, t := range all {
-		theme[i] = t.digits()
-		if theme[i] == "" && i < len(pal.theme) {
-			theme[i] = pal.theme[i]
-		}
+		pal.scheme[i] = cmp.Or(t.digits(), pal.scheme[i])
 	}
-	pal.theme, pal.minor, pal.major = theme, x.Minor, x.Major
+	pal.minor, pal.major = x.Minor, x.Major
 	return pal
 }
 
@@ -139,93 +127,14 @@ func sightDigits(v string) string {
 
 // color is a colour as #RRGGBB; "" for the automatic one, and for one the file
 // does not give.
-func (pal *sightPalette) color(c sightColor) string {
-	hex := ""
-	switch {
-	case truthy(c.Auto):
-		return ""
-	case c.RGB != "":
-		hex = sightDigits(c.RGB)
-	case c.Theme != "":
-		if i, err := strconv.Atoi(c.Theme); err == nil && i >= 0 && i < len(pal.theme) {
-			hex = pal.theme[i]
-		}
-	case c.Indexed != "":
-		// 64 and 65 are the window's text and background: automatic ones.
-		if i, err := strconv.Atoi(c.Indexed); err == nil && i >= 0 && i < min(64, len(pal.indexed)) {
-			hex = pal.indexed[i]
-		}
+func (pal *sightPalette) color(c colorRef) string {
+	if c.RGB == "" && c.Theme == "" && (c.Indexed == "64" || c.Indexed == "65") {
+		return "" // the window's text and background: automatic ones
 	}
-	if hex == "" {
-		return ""
+	if hex := pal.of(&c); hex != "" {
+		return "#" + hex
 	}
-	if t, err := strconv.ParseFloat(c.Tint, 64); err == nil {
-		hex = sightTint(hex, t)
-	}
-	return "#" + hex
-}
-
-// sightTint lightens a colour (tint above 0) or darkens it, to the digit as
-// Excel does: by its hue, lightness and saturation in whole steps of 240, as
-// Windows counts them. In fractions, or with red, green and blue each made
-// lighter, most colours come out one or two off.
-func sightTint(hex string, tint float64) string {
-	v, err := strconv.ParseUint(hex, 16, 32)
-	if err != nil || tint == 0 || math.IsNaN(tint) {
-		return hex
-	}
-	tint = max(-1, min(1, tint))
-	const top = 240
-	r, g, b := int(v>>16), int(v>>8&255), int(v&255)
-	hi, lo := max(r, g, b), min(r, g, b)
-	h, s, l := 0, 0, ((hi+lo)*top+255)/(2*255)
-	if d := hi - lo; d > 0 {
-		if l <= top/2 {
-			s = (d*top + (hi+lo)/2) / (hi + lo)
-		} else {
-			s = (d*top + (2*255-hi-lo)/2) / (2*255 - hi - lo)
-		}
-		off := func(x int) int { return ((hi-x)*(top/6) + d/2) / d }
-		switch hi {
-		case r:
-			h = off(b) - off(g)
-		case g:
-			h = top/3 + off(r) - off(b)
-		default:
-			h = top*2/3 + off(g) - off(r)
-		}
-		h = (h + top) % top
-	}
-	// Whole again downwards; the little added makes up for tints being
-	// stored as 0.3499… where 35% is meant.
-	light := float64(l) * (1 + tint)
-	if tint > 0 {
-		light = float64(l)*(1-tint) + top*tint
-	}
-	l = min(top, int(light+0.02))
-	if s == 0 {
-		x := (l*255 + top/2) / top
-		return fmt.Sprintf("%02X%02X%02X", x, x, x)
-	}
-	m2 := l + s - (l*s+top/2)/top
-	if l <= top/2 {
-		m2 = (l*(top+s) + top/2) / top
-	}
-	m1 := 2*l - m2
-	part := func(h int) int {
-		h = (h + top) % top
-		x := m1
-		switch {
-		case h < top/6:
-			x += ((m2-m1)*h + top/12) / (top / 6)
-		case h < top/2:
-			x = m2
-		case h < top*2/3:
-			x += ((m2-m1)*(top*2/3-h) + top/12) / (top / 6)
-		}
-		return max(0, min(255, (x*255+top/2)/top))
-	}
-	return fmt.Sprintf("%02X%02X%02X", part(h+top/3), part(h), part(h-top/3))
+	return ""
 }
 
 // sightMix is colour a over b, share of it.
@@ -266,10 +175,10 @@ func (pal *sightPalette) ownColors(chart []byte) []byte {
 			name = as
 		}
 		i := slices.Index(names, name)
-		if i < 0 || i >= len(pal.theme) || pal.theme[i] == "" {
+		if i < 0 || pal.scheme[i] == "" {
 			return m
 		}
-		hex := pal.theme[i]
+		hex := pal.scheme[i]
 		times, plus := 1.0, 0.0
 		for _, c := range sightChange.FindAllSubmatch(g[3], -1) {
 			n, _ := strconv.ParseFloat(string(c[2]), 64)

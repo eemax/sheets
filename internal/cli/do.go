@@ -30,6 +30,9 @@ type doResult struct {
 	Saved  bool      `json:"saved"`
 	DryRun bool      `json:"dry_run,omitempty"`
 	Steps  []doEntry `json:"steps"`
+	// Notes are what holds of the file as the batch left it: styling that
+	// conditional formats paint over.
+	Notes []string `json:"notes,omitempty"`
 }
 
 type doEntry struct {
@@ -139,6 +142,7 @@ far. --dry-run runs everything and saves nothing.`,
 				}
 			}
 			a.ended(b)
+			res.Notes = a.stylingPaintedOver(b)
 			if !a.dryRun {
 				if err := b.Commit(); err != nil {
 					return err
@@ -147,6 +151,9 @@ far. --dry-run runs everything and saves nothing.`,
 			}
 			if a.json {
 				return a.printJSON(res)
+			}
+			for _, n := range res.Notes {
+				a.printf("note: %s\n", n)
 			}
 			found := ""
 			if len(failed) > 0 {

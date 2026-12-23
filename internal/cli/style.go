@@ -163,6 +163,12 @@ entries (the styling stays until fmt runs again); fmt --reset clears it.
 			if err := a.save(args[0], ed); err != nil {
 				return err
 			}
+			if a.batch && !a.held {
+				a.session.restyled = true // said at its end, of the file it leaves
+			} else if res.Ruled {
+				given := []xlsx.Styled{{Sheet: sheet, Areas: []grid.Range{at}, Look: look}}
+				res.Notes = append(res.Notes, a.paintedOver(args[0], a.saved(args[0]), ed.Workbook(), given)...)
+			}
 			if a.json {
 				out := map[string]any{"range": res.Range, "recorded": res.Recorded, "notes": res.Notes}
 				if totals != nil {
@@ -317,8 +323,9 @@ Properties: color, fill, bold, italic, underline, strike, border, format (as in
 sheets style). Values: numbers, dates (2026-07-01), 10%, text, or =formula.
 
 fmt keeps conditional formats added here (and drops the rest, as it strips
-formatting). --list shows a sheet's conditional formats; --clear removes
-those within the target.`,
+formatting). --list shows a sheet's conditional formats; --clear takes the
+target's cells out of them, as Excel's Clear Rules from Selected Cells does:
+a rule stays on its other cells, and fmt leaves these out of its banding.`,
 		Args: func(cmd *cobra.Command, args []string) error {
 			if list || clear {
 				return cobra.RangeArgs(1, 2)(cmd, args)
@@ -388,7 +395,7 @@ those within the target.`,
 				}
 				return nil
 			case clear:
-				n, err := ed.ClearCond(sheet, r)
+				res, err := ed.ClearCond(sheet, r)
 				if err != nil {
 					return err
 				}
@@ -396,9 +403,24 @@ those within the target.`,
 					return err
 				}
 				if a.json {
-					return a.printJSON(map[string]any{"sheet": sheet, "removed": n})
+					out := map[string]any{"sheet": sheet, "removed": res.Removed}
+					if res.Left > 0 {
+						out["left"] = res.Left
+					}
+					if res.Pivots > 0 {
+						out["pivot_rules_kept"] = res.Pivots
+					}
+					return a.printJSON(out)
 				}
-				a.printf("removed %s from %s\n", plural(n, "conditional format"), targetText(sheet, r))
+				if res.Removed > 0 || res.Left == 0 {
+					a.printf("removed %s from %s\n", plural(res.Removed, "conditional format"), targetText(sheet, r))
+				}
+				if res.Left > 0 {
+					a.printf("took %s out of %s, kept on the other cells\n", targetText(sheet, r), plural(res.Left, "conditional format"))
+				}
+				if res.Pivots > 0 {
+					a.printf("note: kept %s that a PivotTable lays on its fields: change it in Excel\n", plural(res.Pivots, "conditional format"))
+				}
 				return nil
 			}
 			if r == nil {
@@ -429,7 +451,7 @@ those within the target.`,
 		},
 	}
 	cmd.Flags().BoolVar(&list, "list", false, "list the conditional formats of the sheet (within the target, if a range)")
-	cmd.Flags().BoolVar(&clear, "clear", false, "remove the conditional formats within the target")
+	cmd.Flags().BoolVar(&clear, "clear", false, "take the target's cells out of the conditional formats on them")
 	return cmd
 }
 

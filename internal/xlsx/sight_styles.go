@@ -54,19 +54,19 @@ type sightOn struct {
 func (o *sightOn) on() bool { return o != nil && o.Val != "0" && o.Val != "false" }
 
 type sightFont struct {
-	B      *sightOn   `xml:"b"`
-	I      *sightOn   `xml:"i"`
-	Strike *sightOn   `xml:"strike"`
-	U      *sightOn   `xml:"u"`
-	Color  sightColor `xml:"color"`
-	Size   sightOn    `xml:"sz"`
-	Name   sightOn    `xml:"name"`
-	Scheme sightOn    `xml:"scheme"`
+	B      *sightOn `xml:"b"`
+	I      *sightOn `xml:"i"`
+	Strike *sightOn `xml:"strike"`
+	U      *sightOn `xml:"u"`
+	Color  colorRef `xml:"color"`
+	Size   sightOn  `xml:"sz"`
+	Name   sightOn  `xml:"name"`
+	Scheme sightOn  `xml:"scheme"`
 }
 
 type sightEdge struct {
-	Style string     `xml:"style,attr"`
-	Color sightColor `xml:"color"`
+	Style string   `xml:"style,attr"`
+	Color colorRef `xml:"color"`
 }
 
 type sightStylesPart struct {
@@ -77,13 +77,13 @@ type sightStylesPart struct {
 	Fonts []sightFont `xml:"fonts>font"`
 	Fills []struct {
 		Pattern *struct {
-			Type string      `xml:"patternType,attr"`
-			Fg   *sightColor `xml:"fgColor"`
-			Bg   *sightColor `xml:"bgColor"`
+			Type string    `xml:"patternType,attr"`
+			Fg   *colorRef `xml:"fgColor"`
+			Bg   *colorRef `xml:"bgColor"`
 		} `xml:"patternFill"`
 		Gradient *struct {
 			Stops []struct {
-				Color sightColor `xml:"color"`
+				Color colorRef `xml:"color"`
 			} `xml:"stop"`
 		} `xml:"gradientFill"`
 	} `xml:"fills>fill"`
@@ -122,7 +122,6 @@ type sightStylesPart struct {
 			Locked string `xml:"locked,attr"`
 		} `xml:"protection"`
 	} `xml:"cellXfs>xf"`
-	Indexed []sightColor `xml:"colors>indexedColors>rgbColor"`
 }
 
 // readLooks reads the cell formats of a workbook and its own font: the one of the
@@ -136,14 +135,6 @@ func (s *Sight) readLooks(p *pkg, part string) error {
 		}
 	}
 	pal := s.palette
-	if len(x.Indexed) > 0 {
-		pal.indexed = slices.Clone(pal.indexed)
-		for i, c := range x.Indexed {
-			if d := sightDigits(c.RGB); d != "" && i < len(pal.indexed) {
-				pal.indexed[i] = d
-			}
-		}
-	}
 	codes := map[int]string{0: "General"}
 	for _, n := range x.NumFmts {
 		codes[n.ID] = n.Code
@@ -180,7 +171,7 @@ func (s *Sight) readLooks(p *pkg, part string) error {
 	}
 	own := faceOf(normal)
 	s.Font, s.Size = own.name, own.size
-	var plain sightColor // the colour of text nobody gave one
+	var plain colorRef // the colour of text nobody gave one
 	if len(x.Xfs) > 0 && x.Xfs[0].Font >= 0 && x.Xfs[0].Font < len(x.Fonts) {
 		plain = x.Fonts[x.Xfs[0].Font].Color
 	}

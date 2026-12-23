@@ -741,6 +741,7 @@ func (r *jsRange) style(words ...string) {
 	_, err = r.s.editor().Style(name, rg, &look)
 	r.s.must(err)
 	r.s.styled[grid.FormatRef(name, rg)] = true
+	r.s.a.session.restyled = true
 }
 
 func (r *jsRange) Clear(applyTo string) {

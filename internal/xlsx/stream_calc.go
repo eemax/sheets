@@ -406,7 +406,7 @@ func (b *cellsBook) arraysIn(sheet string) []grid.Range { return b.arrays(sheet)
 
 type cellEntry struct {
 	v       grid.Cell
-	formula string // to compute, as the calculator reads it
+	formula string     // to compute, as the calculator reads it
 	kept    *formulaAt // the formula v is the stored result of, not computed again
 }
 

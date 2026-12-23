@@ -92,7 +92,7 @@ func (e *Editor) checkBand(b band, what string) error {
 	}
 	for _, rec := range e.Records() {
 		if rec.Kind == "cond" && strings.EqualFold(rec.Sheet, b.sheet) && err == nil {
-			if r, ok := rule(rec.Range().String()); ok {
+			if r, ok := rule(sqrefOfRanges(rec.Areas)); ok {
 				err = &CannotDo{refuse("a conditional format over %s, which sheets keeps through fmt, covers cells beside them too: remove it, and add it again after", r).Error(), fmt.Sprintf("sheets cond %s --clear", cliRange(b.sheet, r))}
 			}
 		}
@@ -316,7 +316,7 @@ func (e *Editor) splitRules(sheet string, split func(string) string) error {
 		return err
 	}
 	for _, rec := range e.Records() {
-		if rec.Kind != "style" || !strings.EqualFold(rec.Sheet, sheet) {
+		if rec.Kind != "style" && rec.Kind != unbanded || !strings.EqualFold(rec.Sheet, sheet) {
 			continue
 		}
 		var areas []grid.Range
