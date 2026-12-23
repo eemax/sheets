@@ -3,7 +3,6 @@ package cli
 import (
 	"errors"
 	"fmt"
-	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -22,6 +21,7 @@ type chartResult struct {
 	Anchor   string        `json:"anchor"`
 	Type     string        `json:"type"`
 	Title    string        `json:"title"`
+	Subtitle string        `json:"subtitle,omitempty"`
 	X        string        `json:"x"`
 	Y        []string      `json:"y"`
 	Points   int           `json:"points"`
@@ -56,12 +56,15 @@ is the header. --x names the category column (default: the first column of
 labels or dates), --y the value columns (default: every number column).
 Total rows are left out.
 
-The type defaults to a line for dates, a bar chart for many or long
-labels, and columns otherwise. Series take the house palette in order (it
-stays distinguishable with colour-vision deficiency); a single series gets
-no legend; gridlines are hairlines; columns and bars stay thin. Charts that
-would mislead are refused: more than 8 series, pies over 6 slices, value
-columns in different units on one axis.`,
+Say what the chart is about, and leave the rest to it: --title is the point
+it makes, --focus the column or category that stands out (or name it in the
+title), --against the plan the values are held against. The type defaults to
+a line for dates, a bar chart for many or long labels, and columns
+otherwise; a sum of money and a percentage each get a band of their own.
+The unit comes from the cells' format.
+
+Charts that would mislead are refused, with the way out: more than 8 series,
+pies over 6 slices, value columns in different units on one axis.`,
 	}
 	var (
 		ask chartAsk
@@ -101,6 +104,9 @@ columns in different units on one axis.`,
 			}
 			a.printDryRun()
 			a.printf("added %s chart %q at %s: %s by %s, %s\n", res.Type, res.Title, grid.QuoteSheet(res.Sheet)+"!"+res.Anchor, strings.Join(res.Y, ", "), res.X, plural(res.Points, "point"))
+			if res.Subtitle != "" {
+				a.printf("  under the title: %s\n", res.Subtitle)
+			}
 			for _, d := range res.Drawn {
 				a.printf("  %s\n", d)
 			}
@@ -350,7 +356,7 @@ func chartSpec(wb *grid.Workbook, ask chartAsk) (book.ChartSpec, *chartResult, e
 	// One axis, one unit: different units on one axis mislead. A measure and
 	// its percentage each get a part of the chart instead.
 	rate := 0
-	if pair := unitPair(t, ys); pair > 0 && !stacked && (typ == "" || typ == "column") && ask.focus == "" {
+	if pair := unitPair(t, ys); pair > 0 && !stacked && (typ == "" || typ == "column") {
 		rate = pair
 	}
 	unit := unitOf
@@ -451,92 +457,74 @@ func chartSpec(wb *grid.Workbook, ask chartAsk) (book.ChartSpec, *chartResult, e
 		anchor = grid.CellName(row, col)
 	}
 
+	column := func(c query.Column) grid.Range {
+		return grid.Range{R1: body.R1, C1: c.Index(), R2: body.R2, C2: c.Index()}
+	}
+	header := func(c query.Column) string {
+		return xlsx.ChartRef(s.Name, grid.Range{R1: t.HeaderRow(), C1: c.Index(), R2: t.HeaderRow(), C2: c.Index()})
+	}
+	if rate == 1 { // the measure first, then its percentage
+		slices.Reverse(ys)
+		rate = 2
+	}
 	var names []string
 	for _, i := range ys {
 		names = append(names, t.Columns[i].Name)
 	}
-	subtitle := ask.subtitle
-	if title == "" {
-		title = strings.Join(names, " and ")
-		if against >= 0 {
-			title = names[0] + " against " + names[1]
-		} else if len(names) > 2 {
-			title = strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
-		}
-		if typ != "pie" {
-			title += " by " + xc.Name
-		}
-	} else if subtitle == "" && len(names) == 1 && typ != "scatter" {
-		subtitle = names[0] // the title says the point; this, what is measured
-	}
-
-	column := func(c query.Column) grid.Range {
-		return grid.Range{R1: body.R1, C1: c.Index(), R2: body.R2, C2: c.Index()}
-	}
-	values := func(i int) []float64 {
-		out := make([]float64, 0, points)
-		for r := body.R1; r <= body.R2; r++ {
-			if v := wb.Value(s, r, t.Columns[i].Index()); v != nil && v.Kind == grid.Number {
-				out = append(out, v.Num)
-			} else {
-				out = append(out, math.NaN())
-			}
-		}
-		return out
-	}
-	lead := t.Columns[ys[0]]
-	if rate == 1 {
-		lead = t.Columns[ys[1]]
-	}
 	spec = book.ChartSpec{
-		Sheet: placeSheet, Anchor: anchor, Type: typ, Stacked: stacked, Title: title, Subtitle: subtitle,
-		Width: w, Height: h, Points: points, CategoryText: cats, Rate: rate,
-		Categories:   xlsx.ChartRef(s.Name, column(xc)),
-		CategoryName: xlsx.ChartRef(s.Name, grid.Range{R1: t.HeaderRow(), C1: xc.Index(), R2: t.HeaderRow(), C2: xc.Index()}),
-		Percent:      lead.Kind == "percent",
-	}
-	if lead.Kind == "currency" {
-		spec.Symbol = lead.Symbol
-		if spec.Symbol == "" {
-			spec.Symbol = "$"
-		}
-		spec.Before = len([]rune(spec.Symbol)) == 1
+		Sheet: placeSheet, Anchor: anchor, Type: typ, Stacked: stacked, Title: title, Subtitle: ask.subtitle,
+		Width: w, Height: h, Rate: rate, Categories: xlsx.ChartRef(s.Name, column(xc)), CategoryName: header(xc),
 	}
 	if against >= 0 {
 		spec.Against = len(ys)
 	}
-	if dates {
-		spec.CategoryData = values(xi)
-		spec.TimeUnit, spec.CategoryFormat = dateSpan(spec.CategoryData)
-	}
-	if typ == "scatter" {
-		spec.CategoryData = values(xi)
-		spec.CategoryFormat = valueFormat(xc, wb, s, t, []int{xi})
-	}
-	drawn, err := focusOn(&spec, ask.focus, t, ys, cats, wb, s, xc, body)
-	if err != nil {
-		return spec, nil, err
-	}
 	for _, i := range ys {
-		c := t.Columns[i]
-		header := grid.Range{R1: t.HeaderRow(), C1: c.Index(), R2: t.HeaderRow(), C2: c.Index()}
-		spec.Series = append(spec.Series, book.SeriesSpec{Name: xlsx.ChartRef(s.Name, header), Values: xlsx.ChartRef(s.Name, column(c)), Text: c.Name, Data: values(i)})
+		spec.Series = append(spec.Series, book.SeriesSpec{Name: header(t.Columns[i]), Values: xlsx.ChartRef(s.Name, column(t.Columns[i]))})
 	}
-	for _, sr := range spec.Series {
-		for _, v := range sr.Data {
-			for !math.IsNaN(v) && spec.Decimals < 4 {
-				if k := v * math.Pow(10, float64(spec.Decimals)); math.Abs(k-math.Round(k)) < 1e-6 {
-					break
-				}
-				spec.Decimals++
-			}
+	// What the title names is what the chart is about, unless told otherwise.
+	focus, told := ask.focus, true
+	if focus == "" && title != "" {
+		told = false
+		switch {
+		case typ == "scatter" || typ == "area" && !stacked:
+		case len(ys) > 1 && against < 0:
+			focus = namedIn(title, names)
+		default:
+			focus = namedIn(title, cats)
 		}
 	}
+	if focus != "" && !strings.EqualFold(focus, "none") {
+		if err := spec.FocusOn(wb, focus, false); err != nil && told {
+			return spec, nil, err
+		}
+	}
+	if err := spec.Filled(wb); err != nil {
+		return spec, nil, err
+	}
+	var drawn []string
+	loud := ""
+	switch spec.Focus {
+	case xlsx.FocusSeries:
+		loud = names[spec.FocusSeries]
+	case xlsx.FocusCategory:
+		loud = spec.FocusText
+	}
+	switch {
+	case loud != "" && !told:
+		drawn = append(drawn, loud+" stands out, as the title names it (--focus none: nothing does)")
+	case loud != "":
+		drawn = append(drawn, loud+" stands out, the rest is quiet")
+	case rate > 0:
+		drawn = append(drawn, names[1]+" stands out over "+names[0]+" (--focus "+shellQuote(names[0])+" for the other way round)")
+	case ask.focus == "" && typ != "scatter" && (len(ys) > 1 && against < 0 || points > 1 && !dates && !inTime(cats)):
+		drawn = append(drawn, "nothing stands out: if the chart is about one of them, name it with --focus")
+	}
+	head, under := spec.Heading()
 	kind := typ
 	if stacked {
 		kind = "stacked " + typ
 	}
-	return spec, &chartResult{Sheet: placeSheet, Anchor: anchor, Type: kind, Title: title, X: xc.Name, Y: names, Points: points, Drawn: drawn}, nil
+	return spec, &chartResult{Sheet: placeSheet, Anchor: anchor, Type: kind, Title: head, Subtitle: under, X: xc.Name, Y: names, Points: points, Drawn: drawn}, nil
 }
 
 // chartTable finds the table a chart plots: by table name (as sheets query
@@ -571,41 +559,6 @@ func chartTable(wb *grid.Workbook, source string) (*query.Table, error) {
 		names = append(names, query.Quote(t.Name))
 	}
 	return nil, fmt.Errorf("no table %q (tables: %s)", source, strings.Join(names, ", "))
-}
-
-// valueFormat picks the axis number format of the plotted columns: their
-// unit, no decimals, thousands as K and millions as M.
-func valueFormat(c query.Column, wb *grid.Workbook, s *grid.Sheet, t *query.Table, cols []int) string {
-	if c.Kind == "percent" {
-		return "0%"
-	}
-	peak := 0.0
-	body := t.Body()
-	for _, i := range cols {
-		col := t.Columns[i].Index()
-		for r := body.R1; r <= body.R2; r++ {
-			if v := wb.Value(s, r, col); v != nil && v.Kind == grid.Number {
-				peak = math.Max(peak, math.Abs(v.Num))
-			}
-		}
-	}
-	prefix := ""
-	if c.Kind == "currency" {
-		sym := c.Symbol
-		if sym == "" {
-			sym = "$"
-		}
-		prefix = `"` + sym + `"`
-	}
-	switch {
-	case peak >= 10_000_000:
-		return prefix + `#,##0,,"M"`
-	case peak >= 10_000:
-		return prefix + `#,##0,"K"`
-	case peak < 10 && c.Kind == "decimal":
-		return prefix + "#,##0.0"
-	}
-	return prefix + "#,##0"
 }
 
 func parseSize(s string) (uint, uint, error) {

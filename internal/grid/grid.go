@@ -148,9 +148,11 @@ func AddRun(runs []Run, n, m int) []Run {
 
 // Chart is a chart placed on a sheet.
 type Chart struct {
-	Anchor string        `json:"anchor"` // top-left cell
-	Type   string        `json:"type"`   // column, bar, line, area, pie, scatter, ...; "stacked column"
-	Title  string        `json:"title,omitempty"`
+	Anchor string `json:"anchor"` // top-left cell
+	Type   string `json:"type"`   // column, bar, line, area, pie, scatter, ...; "stacked column"
+	Title  string `json:"title,omitempty"`
+	// Under is the line under the title, smaller and lighter.
+	Under  string        `json:"subtitle,omitempty"`
 	Series []ChartSeries `json:"series"`
 
 	// Helpers are series sheets draws over hidden names for the chart's looks
@@ -179,6 +181,7 @@ type ChartSeries struct {
 	// Outline marks a line drawn along the edge of an area series of the
 	// same data: part of how the area looks, not data of its own.
 	Outline bool `json:"-"`
+	Index   int  `json:"-"` // its place among the series, however they are drawn
 }
 
 // Shown returns the chart as described to a reader: without the outline

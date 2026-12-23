@@ -374,7 +374,9 @@ func (s *StreamEditor) render() ([]byte, error) {
 	if err := zw.Close(); err != nil {
 		return nil, err
 	}
-	s.out = out.Bytes()
+	if s.out, err = settleCharts(s.data, out.Bytes(), nil); err != nil {
+		return nil, err
+	}
 	return s.out, nil
 }
 

@@ -1,0 +1,974 @@
+package xlsx
+
+import (
+	"bytes"
+	"encoding/xml"
+	"fmt"
+	"html"
+	"path"
+	"reflect"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/eemax/sheets/internal/grid"
+)
+
+// The life of a chart in the house style after it was added. Its drawing is
+// named for it ("sheets chart 3"), which Excel keeps and nobody sees but in
+// the Selection pane; everything else is read from the chart itself.
+//
+// Every edit ends here (settleCharts), whichever editor made it, on the file
+// it leaves. A chart whose data, names or unit changed is drawn again from
+// its spec, so that names stand where lines now end and never on each other,
+// the unit is the one the figures now have, and what stood out still does.
+// A chart someone has restyled in Excel is theirs: only what would be untrue
+// is moved (a name left behind at a line's old end), and its look stays.
+// The hidden names (one for each chart with a bar that stands out) are made
+// and taken away here and nowhere else.
+
+var (
+	houseMark   = regexp.MustCompile(`\bname="sheets chart (\d+)"`)
+	chartNameID = regexp.MustCompile(`^` + regexp.QuoteMeta(recordPrefix) + `chart(\d+)\.focus$`)
+	chartNameEl = regexp.MustCompile(`<((?:\w+:)?)definedName\b[^>]*\bname="(` + regexp.QuoteMeta(recordPrefix) + `chart\d+\.focus)"[^>]*>([^<]*)</(?:\w+:)?definedName>`)
+	anchorExt   = regexp.MustCompile(`<(?:\w+:)?ext\b[^>]*\bcx="(\d+)"[^>]*\bcy="(\d+)"`)
+	namesClosed = regexp.MustCompile(`</(?:\w+:)?definedNames>`)
+	namesEmpty  = regexp.MustCompile(`<(?:\w+:)?definedNames>\s*</(?:\w+:)?definedNames>`)
+	namesAfter  = regexp.MustCompile(`</((?:\w+:)?)(?:sheets|functionGroups|externalReferences)>`)
+	sheetTag    = regexp.MustCompile(`<(?:\w+:)?sheet\b[^>]*>`)
+	focusIs     = regexp.MustCompile(`^IF\(.*?=("(?:[^"]|"")*"|-?[0-9.eE+-]+),`)
+)
+
+func houseName(id int) string { return fmt.Sprintf("sheets chart %d", id) }
+func focusName(id int) string { return fmt.Sprintf(recordPrefix+"chart%d.focus", id) }
+
+// houseChart is where a chart in the house style is in a file.
+type houseChart struct {
+	id            int
+	sheet, cell   string
+	part, drawing string
+	anchor        []byte
+	w, h          uint
+}
+
+func (c houseChart) at() string { return grid.QuoteSheet(c.sheet) + "!" + c.cell }
+
+// houseCharts finds the charts in the house style.
+func (p *pkg) houseCharts() []houseChart {
+	var out []houseChart
+	sheets := p.drawnSheets()
+	names := make([]string, 0, len(sheets))
+	for n := range sheets {
+		names = append(names, n)
+	}
+	slices.Sort(names)
+	for _, sheet := range names {
+		drawing := p.sheetParts(sheets[sheet]).drawing
+		if drawing == "" {
+			continue
+		}
+		b, err := p.raw(drawing)
+		if err != nil || !houseMark.Match(b) {
+			continue
+		}
+		rels, err := p.rels(path.Join(path.Dir(drawing), "_rels", path.Base(drawing)+".rels"), path.Dir(drawing))
+		if err != nil {
+			continue
+		}
+		for _, el := range chartAnchorEl.FindAll(b, -1) {
+			mark, ids := houseMark.FindSubmatch(el), chartID.FindAllSubmatch(el, -1)
+			if mark == nil || len(ids) != 1 || groupEl.Match(el) {
+				continue
+			}
+			c := houseChart{sheet: sheet, drawing: drawing, anchor: el}
+			c.id, _ = strconv.Atoi(string(mark[1]))
+			if g := fromEl.FindSubmatch(el); g != nil {
+				col, _ := strconv.Atoi(string(g[1]))
+				row, _ := strconv.Atoi(string(g[2]))
+				c.cell = grid.CellName(row+1, col+1)
+			}
+			c.w, c.h = anchorSize(el)
+			for _, r := range rels {
+				if r.ID == string(ids[0][1]) {
+					c.part = r.Target
+				}
+			}
+			if c.part != "" {
+				out = append(out, c)
+			}
+		}
+	}
+	return out
+}
+
+// anchorSize is a drawing's size in pixels, 0 where only cells say it.
+func anchorSize(el []byte) (w, h uint) {
+	const emuPerPixel = 9525
+	if g := anchorExt.FindSubmatch(el); g != nil {
+		cx, _ := strconv.Atoi(string(g[1]))
+		cy, _ := strconv.Atoi(string(g[2]))
+		w, h = uint(cx/emuPerPixel), uint(cy/emuPerPixel)
+	}
+	return w, h
+}
+
+// --- reading a chart back
+
+// xnode is an element of a chart, whatever its namespace's prefix.
+type xnode struct {
+	name string
+	attr map[string]string
+	kids []*xnode
+	text string
+}
+
+func parseNode(b []byte) *xnode {
+	dec := xml.NewDecoder(bytes.NewReader(b))
+	root := &xnode{}
+	stack := []*xnode{root}
+	for {
+		tok, err := dec.RawToken()
+		if err != nil {
+			break
+		}
+		top := stack[len(stack)-1]
+		switch t := tok.(type) {
+		case xml.StartElement:
+			n := &xnode{name: t.Name.Local, attr: map[string]string{}}
+			for _, a := range t.Attr {
+				n.attr[a.Name.Local] = a.Value
+			}
+			top.kids = append(top.kids, n)
+			stack = append(stack, n)
+		case xml.EndElement:
+			if len(stack) > 1 {
+				stack = stack[:len(stack)-1]
+			}
+		case xml.CharData:
+			top.text += string(t)
+		}
+	}
+	return root
+}
+
+// at follows a path of element names, nil where there is none.
+func (n *xnode) at(names ...string) *xnode {
+	for _, name := range names {
+		if n == nil {
+			return nil
+		}
+		i := slices.IndexFunc(n.kids, func(k *xnode) bool { return k.name == name })
+		if i < 0 {
+			return nil
+		}
+		n = n.kids[i]
+	}
+	return n
+}
+
+func (n *xnode) all(name string) (out []*xnode) {
+	if n != nil {
+		for _, k := range n.kids {
+			if k.name == name {
+				out = append(out, k)
+			}
+		}
+	}
+	return out
+}
+
+func (n *xnode) val(names ...string) string {
+	if n = n.at(names...); n == nil {
+		return ""
+	}
+	return n.attr["val"]
+}
+
+// colorOf names the colour in a solidFill: "tx1 alpha34000", "1F5FA8".
+func colorOf(fill *xnode) string {
+	if fill == nil || len(fill.kids) == 0 {
+		return ""
+	}
+	c := fill.kids[0]
+	out := strings.ToUpper(c.attr["val"])
+	if c.name == "schemeClr" {
+		out = c.attr["val"]
+	}
+	for _, m := range c.kids {
+		if m.attr["val"] != "100000" {
+			out += " " + m.name + m.attr["val"]
+		}
+	}
+	return out
+}
+
+func colorNamed(el string) string { return colorOf(parseNode([]byte(el))) }
+
+var (
+	quietInks = []string{colorNamed(quietLine), colorNamed(quietShades[0]), colorNamed(quietShades[1])}
+	planInks  = []string{colorNamed(planBar)}
+)
+
+// drawnSeries is one series of a chart that is there.
+type drawnSeries struct {
+	idx               int
+	name, cats, vals  string
+	color, line, dash string
+	node              *xnode
+}
+
+func (s drawnSeries) shown() string {
+	if s.color != "" {
+		return s.color
+	}
+	return s.line
+}
+
+type drawnGroup struct {
+	kind, dir, grouping string
+	ser                 []drawnSeries
+}
+
+func plotGroups(root *xnode) (out []drawnGroup) {
+	area := root.at("chartSpace", "chart", "plotArea")
+	if area == nil {
+		return nil
+	}
+	for _, k := range area.kids {
+		if !strings.HasSuffix(k.name, "Chart") {
+			continue
+		}
+		g := drawnGroup{kind: k.name, dir: k.val("barDir"), grouping: k.val("grouping")}
+		for _, s := range k.all("ser") {
+			d := drawnSeries{node: s}
+			d.idx, _ = strconv.Atoi(s.val("idx"))
+			ref := func(names ...string) string {
+				for _, n := range names {
+					for _, r := range []string{"strRef", "numRef", "multiLvlStrRef"} {
+						if f := s.at(n, r, "f"); f != nil {
+							return f.text
+						}
+					}
+				}
+				return ""
+			}
+			d.name, d.cats, d.vals = ref("tx"), ref("cat", "xVal"), ref("val", "yVal")
+			d.color, d.line = colorOf(s.at("spPr", "solidFill")), colorOf(s.at("spPr", "ln", "solidFill"))
+			d.dash = s.val("spPr", "ln", "prstDash")
+			g.ser = append(g.ser, d)
+		}
+		out = append(out, g)
+	}
+	return out
+}
+
+func isPercent(wb *grid.Workbook, ref string) bool {
+	cells, _ := cellsOf(wb, ref)
+	_, f := numbersOf(wb, cells)
+	return f.Kind == grid.Percent
+}
+
+// readHouse reads the spec of a chart in the house style back from it: false
+// where it is one no more (someone gave it another type in Excel). The words
+// are as drawn (see ownWords); a category that stands out is told by
+// FocusValue, or by its place alone.
+func readHouse(b []byte, c houseChart, names map[string]string) (s ChartSpec, ok bool) {
+	root := parseNode(b)
+	gs := plotGroups(root)
+	if len(gs) == 0 {
+		return s, false
+	}
+	s = ChartSpec{Sheet: c.sheet, Anchor: c.cell, Width: c.w, Height: c.h}
+	if s.Width == 0 || s.Height == 0 {
+		s.Width, s.Height = 640, 360
+	}
+	var title, sub []string
+	for _, p := range root.at("chartSpace", "chart", "title", "tx", "rich").all("p") {
+		text, bold := "", false
+		for _, r := range p.all("r") {
+			if t := r.at("t"); t != nil {
+				text += t.text
+			}
+			if pr := r.at("rPr"); pr != nil {
+				if v := pr.attr["b"]; v == "1" || v == "true" {
+					bold = true
+				}
+				if l := pr.at("latin"); l != nil && s.Font == "" {
+					s.Font = l.attr["typeface"]
+				}
+			}
+		}
+		if bold && len(sub) == 0 {
+			title = append(title, text)
+		} else {
+			sub = append(sub, text)
+		}
+	}
+	s.head, s.sub = strings.TrimSpace(strings.Join(title, " ")), strings.TrimSpace(strings.Join(sub, " "))
+
+	var ser []drawnSeries
+	helper := ""
+	take := func(list []drawnSeries) {
+		for _, d := range list {
+			if isHelper(d.vals) {
+				helper = d.vals[strings.LastIndexByte(d.vals, '!')+1:]
+				continue
+			}
+			ser = append(ser, d)
+		}
+	}
+	stacked := gs[0].grouping == "stacked"
+	kinds := ""
+	for _, g := range gs {
+		kinds += g.kind + " "
+	}
+	bar := map[string]string{"bar": "bar"}[gs[0].dir]
+	if bar == "" {
+		bar = "column"
+	}
+	switch strings.TrimSpace(kinds) {
+	case "barChart":
+		s.Type, s.Stacked = bar, stacked
+		take(gs[0].ser)
+	case "barChart barChart":
+		s.Type = bar
+		take(gs[1].ser)
+		take(gs[0].ser)
+		s.Against = len(ser)
+	case "barChart lineChart":
+		s.Type, s.Rate = "column", 2
+		take(gs[0].ser)
+		take(gs[1].ser)
+	case "lineChart":
+		s.Type = "line"
+		take(gs[0].ser)
+		slices.SortStableFunc(ser, func(a, b drawnSeries) int { return a.idx - b.idx })
+	case "areaChart":
+		s.Type, s.Stacked = "area", true
+		take(gs[0].ser)
+	case "areaChart lineChart":
+		s.Type = "area"
+		take(gs[0].ser)
+	case "pieChart":
+		s.Type = "pie"
+		take(gs[0].ser)
+	case "scatterChart":
+		s.Type = "scatter"
+		take(gs[0].ser)
+	default:
+		return s, false
+	}
+	if len(ser) == 0 || s.Rate > 0 && len(ser) != 2 || s.Against > 0 && len(ser) != 2 {
+		return s, false
+	}
+	s.Categories = ser[0].cats
+	s.CategoryName = beside(s.Categories, ser[0])
+	loud := -1
+	for i, d := range ser {
+		if _, _, ok := chartArea(d.vals); !ok && !strings.Contains(d.vals, "#REF!") {
+			return s, false
+		}
+		s.Series = append(s.Series, SeriesSpec{Name: d.name, Values: d.vals})
+		if s.Type == "line" && d.dash != "" && len(ser) == 2 {
+			s.Against = i + 1
+		}
+		if !slices.Contains(quietInks, d.shown()) && s.Against != i+1 {
+			if loud == -1 {
+				loud = i
+			} else {
+				loud = -2
+			}
+		}
+	}
+	switch {
+	case helper != "":
+		s.Focus = FocusCategory
+		if g := focusIs.FindStringSubmatch(names[helper]); g != nil {
+			s.FocusValue = g[1]
+		}
+	case s.Rate > 0:
+		if loud == 0 {
+			s.Focus = FocusSeries
+		}
+	case s.Type == "pie":
+		at := -1
+		for _, pt := range ser[0].node.all("dPt") {
+			if !strings.HasPrefix(colorOf(pt.at("spPr", "solidFill")), "tx1") {
+				if at >= 0 {
+					at = -2
+					break
+				}
+				at, _ = strconv.Atoi(pt.val("idx"))
+			}
+		}
+		if at >= 0 {
+			s.Focus, s.FocusAt = FocusCategory, at
+		}
+	case len(ser) > 1 && loud >= 0 && s.Against == 0:
+		s.Focus, s.FocusSeries = FocusSeries, loud
+	case s.Type == "line":
+		for _, l := range ser[0].node.at("dLbls").all("dLbl") {
+			if l.val("dLblPos") == "t" {
+				s.Focus = FocusCategory
+				s.FocusAt, _ = strconv.Atoi(l.val("idx"))
+			}
+		}
+	}
+	return s, true
+}
+
+// beside is the cell with the name of the categories: over them (or left of
+// them) on the line the series have their names on.
+func beside(cats string, d drawnSeries) string {
+	sheet, r, ok := chartArea(cats)
+	_, n, ok2 := chartArea(d.name)
+	if !ok || !ok2 {
+		return ""
+	}
+	switch {
+	case r.C1 == r.C2 && n.R1 < r.R1:
+		return ChartRef(sheet, grid.Range{R1: n.R1, C1: r.C1, R2: n.R1, C2: r.C1})
+	case r.R1 == r.R2 && n.C1 < r.C1:
+		return ChartRef(sheet, grid.Range{R1: r.R1, C1: n.C1, R2: r.R1, C2: n.C1})
+	}
+	return ""
+}
+
+// literal is a cell as a formula has it.
+func literal(c *grid.Cell) string {
+	switch {
+	case c == nil || c.Kind == grid.Empty:
+		return ""
+	case c.Kind == grid.Number:
+		return strconv.FormatFloat(c.Num, 'g', -1, 64)
+	}
+	return `"` + strings.ReplaceAll(c.Text, `"`, `""`) + `"`
+}
+
+// find has a category that stands out told by its text, in the cells of wb.
+func (s *ChartSpec) find(wb *grid.Workbook) {
+	if s.Focus != FocusCategory {
+		return
+	}
+	cells, _ := cellsOf(wb, s.Categories)
+	if s.FocusValue == "" && s.FocusAt < len(cells) {
+		s.FocusValue = literal(cells[s.FocusAt])
+	}
+	s.FocusText = strings.ReplaceAll(strings.Trim(s.FocusValue, `"`), `""`, `"`)
+	for _, c := range cells {
+		if l := literal(c); l != "" && strings.EqualFold(l, s.FocusValue) {
+			s.FocusText = shownText(wb, c)
+		}
+	}
+}
+
+// ownWords leaves the title and the line under it empty where they are what
+// the chart says by itself, so that they follow the names of the columns; and
+// takes off a line that was given the unit put after it.
+func (s *ChartSpec) ownWords(wb *grid.Workbook) {
+	head, sub := s.head, s.sub
+	try := *s
+	try.Title, try.Subtitle = "", ""
+	try.Series = slices.Clone(s.Series)
+	if try.fill(wb) != nil {
+		s.Title, s.Subtitle = head, sub
+		return
+	}
+	if head != try.head {
+		s.Title, try.Title = head, head
+		if try.fill(wb) != nil {
+			return
+		}
+	}
+	if sub == try.sub {
+		return
+	}
+	s.Subtitle = sub
+	if sub == "" {
+		return
+	}
+	if i := strings.LastIndex(sub, ", "); i > 0 {
+		try.Subtitle = sub[:i]
+		if try.fill(wb) == nil && try.sub == sub {
+			s.Subtitle = sub[:i]
+		}
+	}
+}
+
+// chartLook is what of a chart's look someone may have changed by hand: not where
+// things stand, nor what follows from the data.
+func chartLook(b []byte) string {
+	root := parseNode(b)
+	var out []string
+	add := func(v ...string) { out = append(out, strings.Join(v, " ")) }
+	text := func(pr *xnode) string {
+		if pr == nil {
+			return ""
+		}
+		face := ""
+		if l := pr.at("latin"); l != nil {
+			face = l.attr["typeface"]
+		}
+		bold := pr.attr["b"] == "1" || pr.attr["b"] == "true"
+		return fmt.Sprint(pr.attr["sz"], bold, face, colorOf(pr.at("solidFill")))
+	}
+	chart := root.at("chartSpace", "chart")
+	runs := map[string]bool{}
+	for _, p := range chart.at("title", "tx", "rich").all("p") {
+		for _, r := range p.all("r") {
+			runs[text(r.at("rPr"))] = true
+		}
+	}
+	add("title", fmt.Sprint(runs)) // sorted by fmt
+	add("paper", colorOf(root.at("chartSpace", "spPr", "solidFill")), colorOf(root.at("chartSpace", "spPr", "ln", "solidFill")))
+	add("legend", fmt.Sprint(chart.at("legend") != nil))
+	for _, g := range plotGroups(root) {
+		add(g.kind, g.dir, g.grouping)
+		for _, s := range g.ser {
+			w := ""
+			if s.line != "" {
+				w = s.node.at("spPr", "ln").attr["w"]
+			}
+			add("series", s.vals, s.color, s.line, w, s.dash, s.node.val("marker", "symbol"))
+			for _, pt := range s.node.all("dPt") {
+				add("point", colorOf(pt.at("spPr", "solidFill")))
+			}
+			seen := map[string]bool{}
+			labels := s.node.at("dLbls")
+			for _, l := range append(labels.all("dLbl"), labels) {
+				if l != nil && (l.val("showVal") == "1" || l.val("showSerName") == "1" || l.val("showPercent") == "1") {
+					if ps := l.at("txPr").all("p"); len(ps) > 0 {
+						seen[text(ps[0].at("pPr", "defRPr"))] = true
+					}
+				}
+			}
+			add("labels", fmt.Sprint(seen))
+		}
+	}
+	for _, kind := range []string{"catAx", "dateAx", "valAx"} {
+		for _, a := range chart.at("plotArea").all(kind) {
+			line := ""
+			if ln := a.at("majorGridlines"); ln != nil {
+				line = "grid " + colorOf(ln.at("spPr", "ln", "solidFill"))
+			}
+			txt := ""
+			if ps := a.at("txPr").all("p"); len(ps) > 0 {
+				txt = text(ps[0].at("pPr", "defRPr"))
+			}
+			add(kind, a.val("delete"), a.val("scaling", "orientation"), a.val("tickLblPos"), line, txt, fmt.Sprint(a.at("scaling", "max") != nil, a.at("title") != nil))
+		}
+	}
+	return strings.Join(out, "\n")
+}
+
+// --- after an edit
+
+// chartNames are the hidden names of charts in a workbook part.
+func chartNames(wb []byte) map[string]string {
+	out := map[string]string{}
+	for _, g := range chartNameEl.FindAllSubmatch(wb, -1) {
+		out[string(g[2])] = html.UnescapeString(string(g[3]))
+	}
+	return out
+}
+
+// themeLook is the font and the first accent colour of the workbook's theme.
+func (p *pkg) themeLook() (minor, accent string) {
+	for name := range p.files {
+		if strings.HasPrefix(name, "xl/theme/theme") && strings.HasSuffix(name, ".xml") {
+			b, err := p.raw(name)
+			if err != nil {
+				return "", ""
+			}
+			el := parseNode(b).at("theme", "themeElements")
+			if l := el.at("fontScheme", "minorFont", "latin"); l != nil {
+				minor = l.attr["typeface"]
+			}
+			if c := el.at("clrScheme", "accent1", "srgbClr"); c != nil {
+				accent = c.attr["val"]
+			}
+			return minor, accent
+		}
+	}
+	return "", ""
+}
+
+func (s *ChartSpec) dressAsDrawn(minor, accent string) {
+	face := s.Font
+	if face == "+mn-lt" {
+		face = minor
+	}
+	s.dress(face, minor, accent)
+}
+
+// openedCharts is a file opened to look after its charts.
+type openedCharts struct {
+	p             *pkg
+	data          []byte
+	charts        []houseChart
+	names         map[string]string
+	wbPart        string
+	minor, accent string
+	wb            *grid.Workbook // read when asked for
+}
+
+func openCharts(data []byte) (*openedCharts, error) {
+	p, _, err := openPkg(data)
+	if err != nil {
+		return nil, err
+	}
+	o := &openedCharts{p: p, data: data}
+	if o.wbPart, _, _, err = p.workbookParts(); err != nil {
+		return nil, err
+	}
+	b, err := p.raw(o.wbPart)
+	if err != nil {
+		return nil, err
+	}
+	o.names = chartNames(b)
+	o.charts = p.houseCharts()
+	if len(o.charts) > 0 {
+		o.minor, o.accent = p.themeLook()
+	}
+	return o, nil
+}
+
+func (o *openedCharts) book() (*grid.Workbook, error) {
+	if o.wb == nil {
+		wb, err := ReadBytes(o.data)
+		if err != nil {
+			return nil, err
+		}
+		o.wb = wb
+	}
+	return o.wb, nil
+}
+
+// spec reads a chart whole: its spec, filled from the file's cells, and its
+// part.
+func (o *openedCharts) spec(c houseChart) (s ChartSpec, raw []byte, ok bool) {
+	raw, err := o.p.raw(c.part)
+	if err != nil {
+		return s, nil, false
+	}
+	if s, ok = readHouse(raw, c, o.names); !ok {
+		return s, raw, false
+	}
+	wb, err := o.book()
+	if err != nil {
+		return s, raw, false
+	}
+	s.dressAsDrawn(o.minor, o.accent)
+	s.find(wb)
+	s.ownWords(wb)
+	return s, raw, s.fill(wb) == nil
+}
+
+// settleCharts brings the charts in the house style of a file an edit leaves
+// up to it. before is the file it was, nil for a new one; added are the
+// categories that stand out in charts put in since, by the chart's number.
+func settleCharts(before, after []byte, added map[int]string) ([]byte, error) {
+	now, err := openCharts(after)
+	if err != nil || len(now.charts) == 0 && len(now.names) == 0 {
+		return after, err
+	}
+	if len(now.charts) == 0 {
+		return nameCharts(after, nil)
+	}
+	was := &openedCharts{}
+	if before != nil {
+		if was, err = openCharts(before); err != nil {
+			return nil, err
+		}
+	}
+	wb, err := now.book()
+	if err != nil {
+		return nil, err
+	}
+	top, uses := 0, map[int]int{}
+	for _, c := range append(slices.Clone(now.charts), was.charts...) {
+		top = max(top, c.id)
+	}
+	for _, c := range now.charts {
+		uses[c.id]++
+	}
+	parts, set := map[string][]byte{}, map[string]string{}
+	for _, c := range now.charts {
+		raw, err := now.p.raw(c.part)
+		if err != nil {
+			continue
+		}
+		s, ok := readHouse(raw, c, now.names)
+		if !ok {
+			continue
+		}
+		s.dressAsDrawn(now.minor, now.accent)
+		// The same chart as it was, and what it was about then.
+		var old *ChartSpec
+		oldRaw := raw
+		if i := slices.IndexFunc(was.charts, func(o houseChart) bool { return o.id == c.id && strings.EqualFold(o.part, c.part) }); i >= 0 {
+			if o, b, ok := was.spec(was.charts[i]); ok {
+				old, oldRaw = &o, b
+			}
+		}
+		fresh := c // a copy of a chart is one of its own
+		if uses[c.id] > 1 && old == nil {
+			uses[c.id]--
+			top++
+			fresh.id = top
+			d := strings.ToLower(c.drawing)
+			if parts[d] == nil {
+				if parts[d], err = now.p.raw(c.drawing); err != nil {
+					return nil, err
+				}
+			}
+			mark := houseMark.ReplaceAll(c.anchor, []byte(`name="`+houseName(top)+`"`))
+			parts[d] = bytes.Replace(parts[d], c.anchor, mark, 1)
+		}
+		if old != nil {
+			s.Title, s.Subtitle = old.Title, old.Subtitle
+			if old.head != s.head || old.sub != s.sub { // given words by this edit
+				s.ownWords(wb)
+			}
+			if s.Focus == FocusCategory {
+				s.FocusValue = old.FocusValue
+			}
+		} else {
+			s.ownWords(wb)
+			if v := added[c.id]; v != "" && s.Focus == FocusCategory {
+				s.FocusValue = v
+			}
+		}
+		s.dropGone()
+		if len(s.Series) == 0 {
+			continue // nothing left to draw: Excel shows it empty, and an edit says so
+		}
+		if old != nil {
+			s.follow(old, wb)
+		}
+		s.find(wb)
+		if s.fill(wb) != nil {
+			continue
+		}
+		if old != nil && fresh.id == c.id && bytes.Equal(raw, oldRaw) && sameChart(*old, s) {
+			continue
+		}
+		base := s
+		if old != nil {
+			base = *old
+		}
+		if drawn, _ := chartXML(base, c.id); chartLook([]byte(drawn)) == chartLook(oldRaw) {
+			part, focus := chartXML(s, fresh.id)
+			if focus != "" {
+				set[focusName(fresh.id)] = focus
+			}
+			if part != string(raw) {
+				parts[strings.ToLower(c.part)] = []byte(part)
+			}
+			continue
+		}
+		b := raw
+		if fresh.id != c.id {
+			b = bytes.ReplaceAll(b, []byte(focusName(c.id)), []byte(focusName(fresh.id)))
+		}
+		if old != nil {
+			b = moveEnds(b, old, &s)
+		}
+		if s.Focus == FocusCategory && s.FocusValue != "" {
+			set[focusName(fresh.id)] = focusFormula(&s)
+		}
+		if !bytes.Equal(b, raw) {
+			parts[strings.ToLower(c.part)] = b
+		}
+	}
+	out := after
+	if len(parts) > 0 {
+		if out, err = now.p.repack(after, parts); err != nil {
+			return nil, err
+		}
+	}
+	return nameCharts(out, set)
+}
+
+func focusFormula(s *ChartSpec) string {
+	return fmt.Sprintf(`IF(%s=%s,%s,0)`, s.Categories, s.FocusValue, s.Series[0].Values)
+}
+
+// dropGone leaves out the series whose cells were deleted.
+func (s *ChartSpec) dropGone() {
+	for i := len(s.Series) - 1; i >= 0; i-- {
+		if strings.Contains(s.Series[i].Values, "#REF!") {
+			s.drop(i)
+		}
+	}
+}
+
+// drop leaves a series out, and with it what it was to the others.
+func (s *ChartSpec) drop(i int) {
+	s.Series = slices.Delete(slices.Clone(s.Series), i, i+1)
+	if s.Focus == FocusSeries {
+		switch {
+		case s.FocusSeries == i:
+			s.Focus, s.FocusSeries = FocusNone, 0
+		case s.FocusSeries > i:
+			s.FocusSeries--
+		}
+	}
+	if len(s.Series) == 1 && s.Focus == FocusSeries {
+		s.Focus, s.FocusSeries = FocusNone, 0
+	}
+	s.Against, s.Rate = 0, 0
+}
+
+// renamed finds what a category is called now: the one name that is gone, and
+// the one that has come in its place.
+func renamed(old, now []string) (from, to string, ok bool) {
+	var gone, come []string
+	has := func(l []string, t string) bool {
+		return slices.ContainsFunc(l, func(o string) bool { return strings.EqualFold(o, t) })
+	}
+	for _, t := range old {
+		if !has(now, t) {
+			gone = append(gone, t)
+		}
+	}
+	for _, t := range now {
+		if !has(old, t) {
+			come = append(come, t)
+		}
+	}
+	if len(old) == len(now) && len(gone) == 1 && len(come) == 1 && come[0] != "" {
+		return gone[0], come[0], true
+	}
+	return "", "", false
+}
+
+// follow has what stands out be the same category where its name was
+// corrected.
+func (s *ChartSpec) follow(old *ChartSpec, wb *grid.Workbook) {
+	if s.Focus != FocusCategory {
+		return
+	}
+	cells, _ := cellsOf(wb, s.Categories)
+	var now []string
+	for _, c := range cells {
+		now = append(now, shownText(wb, c))
+	}
+	if from, to, ok := renamed(old.CategoryText, now); ok && strings.EqualFold(from, old.FocusText) {
+		s.FocusValue = literal(cells[slices.Index(now, to)])
+	}
+}
+
+// sameChart tells whether two filled specs draw the same.
+func sameChart(a, b ChartSpec) bool {
+	key := func(s ChartSpec) string { // NaN is not equal to itself
+		s.lang = nil
+		return fmt.Sprintf("%#v", s)
+	}
+	return reflect.DeepEqual(len(a.Series), len(b.Series)) && key(a) == key(b)
+}
+
+// moveEnds moves the names at the ends of lines, in a chart someone has given
+// a look of their own, to where the lines end now.
+func moveEnds(b []byte, old, now *ChartSpec) []byte {
+	idx := regexp.MustCompile(`(<(?:\w+:)?dLbl>\s*<(?:\w+:)?idx val=")(\d+)(")`)
+	return serEl.ReplaceAllFunc(b, func(ser []byte) []byte {
+		found := idx.FindAllSubmatch(ser, -1)
+		if len(found) != 1 {
+			return ser
+		}
+		vals := serVal.Find(ser)
+		for i, sr := range now.Series {
+			if refIn(vals) != sr.Values || i >= len(old.Series) {
+				continue
+			}
+			if string(found[0][2]) == strconv.Itoa(lastOf(old.Series[i].Data)) {
+				return idx.ReplaceAll(ser, []byte("${1}"+strconv.Itoa(lastOf(sr.Data))+"${3}"))
+			}
+		}
+		return ser
+	})
+}
+
+// nameCharts has a workbook hold the hidden names its charts read, and none
+// besides: set are those made or changed.
+func nameCharts(data []byte, set map[string]string) ([]byte, error) {
+	p, _, err := openPkg(data)
+	if err != nil {
+		return nil, err
+	}
+	wbPart, _, _, err := p.workbookParts()
+	if err != nil {
+		return nil, err
+	}
+	wb, err := p.raw(wbPart)
+	if err != nil {
+		return nil, err
+	}
+	had := chartNames(wb)
+	if len(had) == 0 && len(set) == 0 {
+		return data, nil
+	}
+	// The names read, and the sheet each is read on.
+	read := regexp.MustCompile(`<(?:\w+:)?f>([^<]*)!(` + regexp.QuoteMeta(recordPrefix) + `chart\d+\.focus)</`)
+	want := map[string]string{}
+	for name := range p.files {
+		if !strings.HasPrefix(name, "xl/charts/") || !strings.HasSuffix(name, ".xml") {
+			continue
+		}
+		b, err := p.raw(name)
+		if err != nil {
+			return nil, err
+		}
+		for _, g := range read.FindAllSubmatch(b, -1) {
+			want[string(g[2])] = strings.ReplaceAll(strings.Trim(html.UnescapeString(string(g[1])), "'"), "''", "'")
+		}
+	}
+	sheets := map[string]int{}
+	for i, tag := range sheetTag.FindAll(wb, -1) {
+		n, _ := tagAttr(tag, "name")
+		sheets[strings.ToLower(html.UnescapeString(n))] = i
+	}
+	out := chartNameEl.ReplaceAll(wb, nil)
+	pre := ""
+	if g := namesAfter.FindSubmatch(wb); g != nil {
+		pre = string(g[1])
+	}
+	names := make([]string, 0, len(want))
+	for n := range want {
+		names = append(names, n)
+	}
+	slices.Sort(names)
+	var add strings.Builder
+	for _, n := range names {
+		f := set[n]
+		if f == "" {
+			f = had[n]
+		}
+		at, ok := sheets[strings.ToLower(want[n])]
+		if f == "" || !ok {
+			continue
+		}
+		fmt.Fprintf(&add, `<%sdefinedName name="%s" localSheetId="%d" hidden="1">%s</%sdefinedName>`, pre, n, at, xmlEscape(f), pre)
+	}
+	if add.Len() > 0 {
+		if at := namesClosed.FindIndex(out); at != nil {
+			out = slices.Concat(out[:at[0]], []byte(add.String()), out[at[0]:])
+		} else if all := namesAfter.FindAllIndex(out, -1); all != nil {
+			at := all[len(all)-1][1]
+			out = slices.Concat(out[:at], []byte("<"+pre+"definedNames>"+add.String()+"</"+pre+"definedNames>"), out[at:])
+		}
+	}
+	out = namesEmpty.ReplaceAll(out, nil)
+	if bytes.Equal(out, wb) {
+		return data, nil
+	}
+	parts := map[string][]byte{strings.ToLower(wbPart): out}
+	if st := p.stamped(); st != nil {
+		if err := p.restamp(parts, st.unsure); err != nil {
+			return nil, err
+		}
+	}
+	return p.repack(data, parts)
+}

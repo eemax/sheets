@@ -28,6 +28,7 @@ type Editor struct {
 	styles   map[string]int // existing style + number format → style id
 	unshare  map[string]bool
 	extent   map[string]grid.Range // used range per touched sheet
+	focused  map[int]string        // what stands out in charts added, by their number (charthouse.go)
 	layouts  map[string]*layout
 	patches  *patches
 	warnings []string
@@ -664,6 +665,9 @@ func (e *Editor) Render() ([]byte, error) {
 	e.patches.stamp = true
 	buf, err := serialize(e.f, e.patches)
 	if err != nil {
+		return nil, err
+	}
+	if buf, err = settleCharts(e.data, buf, e.focused); err != nil {
 		return nil, err
 	}
 	e.warnings = append(e.warnings, e.patches.renameNotes()...)

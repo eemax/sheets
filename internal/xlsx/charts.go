@@ -4,6 +4,7 @@ import (
 	"encoding/xml"
 	"io"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -34,6 +35,7 @@ func (p *pkg) charts(drawingPart string) []grid.Chart {
 	var out []grid.Chart
 	var in, col, row, toCol, toRow string // in: element whose text we collect
 	var cx, cy int
+	house := false
 	inFrom, inTo := false, false
 	for {
 		tok, err := dec.RawToken()
@@ -62,7 +64,9 @@ func (p *pkg) charts(drawingPart string) []grid.Chart {
 					cy = v
 				}
 			case "twoCellAnchor", "oneCellAnchor", "absoluteAnchor":
-				col, row, toCol, toRow, cx, cy = "", "", "", "", 0, 0
+				col, row, toCol, toRow, cx, cy, house = "", "", "", "", 0, 0, false
+			case "cNvPr":
+				house = house || strings.HasPrefix(attr(t, "name"), "sheets chart ")
 			case "chart":
 				id := attr(t, "id")
 				part, ok := target[id]
@@ -70,6 +74,9 @@ func (p *pkg) charts(drawingPart string) []grid.Chart {
 					continue
 				}
 				c := p.chart(part)
+				if house { // drawn with what stands out last: told in the table's order
+					slices.SortStableFunc(c.Series, func(a, b grid.ChartSeries) int { return a.Index - b.Index })
+				}
 				ci, err1 := strconv.Atoi(col)
 				ri, err2 := strconv.Atoi(row)
 				if err1 == nil && err2 == nil {
@@ -119,7 +126,7 @@ func (p *pkg) chart(part string) grid.Chart {
 	dec := xml.NewDecoder(r)
 	var (
 		types      []string
-		title      strings.Builder
+		paragraphs []titleLine
 		inTitle    int
 		inText     bool
 		ser        *grid.ChartSeries
@@ -155,6 +162,15 @@ func (p *pkg) chart(part string) grid.Chart {
 				inTitle++ // the chart's title; axis titles live in the plot area
 			case name == "t" && inTitle > 0:
 				inText = true
+			case name == "p" && inTitle > 0:
+				paragraphs = append(paragraphs, titleLine{})
+			case name == "rPr" && inTitle > 0 && len(paragraphs) > 0:
+				l := &paragraphs[len(paragraphs)-1]
+				l.size, _ = strconv.Atoi(attr(t, "sz"))
+				b := attr(t, "b")
+				l.bold = b == "1" || b == "true"
+			case name == "idx" && ser != nil && field == "" && skip == 0 && !inDPt:
+				ser.Index, _ = strconv.Atoi(attr(t, "val"))
 			case inPlotArea && strings.HasSuffix(name, "Chart") && name != "chart":
 				types = append(types, chartKind(name))
 				current = chartKind(name)
@@ -262,7 +278,10 @@ func (p *pkg) chart(part string) grid.Chart {
 			case inF:
 				f.Write(t)
 			case inText:
-				title.Write(t)
+				if len(paragraphs) == 0 {
+					paragraphs = append(paragraphs, titleLine{})
+				}
+				paragraphs[len(paragraphs)-1].text += string(t)
 			}
 		}
 	}
@@ -302,8 +321,29 @@ func (p *pkg) chart(part string) grid.Chart {
 		types = kept
 	}
 	c.Type = strings.Join(types, "+")
-	c.Title = strings.TrimSpace(title.String())
+	c.Title, c.Under = titleOf(paragraphs)
 	return c
+}
+
+type titleLine struct {
+	text string
+	size int
+	bold bool
+}
+
+// titleOf joins the lines of a title; those after a bold one that are neither
+// bold nor as large are the line under it.
+func titleOf(lines []titleLine) (title, under string) {
+	for i, l := range lines {
+		if t := strings.TrimSpace(l.text); t != "" {
+			if i > 0 && lines[0].bold && !l.bold && l.size > 0 && l.size < lines[0].size {
+				under = strings.TrimSpace(under + " " + t)
+			} else {
+				title = strings.TrimSpace(title + " " + t)
+			}
+		}
+	}
+	return title, under
 }
 
 // chartKind names a plot type element: barChart, line3DChart, ...

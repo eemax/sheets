@@ -1,9 +1,10 @@
 package xlsx
 
 import (
+	"encoding/xml"
 	"fmt"
 	"reflect"
-	"regexp"
+
 	"slices"
 	"strconv"
 	"strings"
@@ -11,61 +12,6 @@ import (
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/xuri/excelize/v2"
 )
-
-// ChartSpec describes a chart to add. References are sheet-qualified
-// absolute ranges ('Sales'!$B$2:$B$9); what they hold goes along, to lay the
-// chart out by and to show where nothing reads the cells (a preview, a slide).
-type ChartSpec struct {
-	Sheet           string // sheet the chart is placed on
-	Anchor          string // its top-left cell
-	Type            string // column, bar, line, area, pie, scatter
-	Stacked         bool
-	Title, Subtitle string
-	Width, Height   uint // pixels
-	Categories      string
-	CategoryName    string // the cell with the categories' name
-	CategoryText    []string
-	CategoryData    []float64 // of dates and numbers; nil for text
-	CategoryFormat  string    // number format of the category axis (dates, scatter x)
-	TimeUnit        string    // days, months or years: the categories are dates, that far apart
-	Series          []SeriesSpec
-	Points          int // number of categories
-
-	// Focus is what the chart is about, which stands out; the rest is quiet.
-	Focus       int // FocusNone, FocusSeries, FocusCategory
-	FocusSeries int
-	FocusAt     int    // the category's place, now
-	FocusValue  string // the category, as a formula has it
-	// Against and Rate are series by their number from 1, 0 for none: what
-	// the others are held against (a plan), and a percentage of its own scale.
-	Against, Rate int
-
-	Symbol  string // the values' unit, as their cells write it
-	Before  bool   // the unit stands before the number
-	Percent bool
-	// Decimals is how many the cells hold (of a percentage, as a fraction).
-	Decimals int
-
-	Font      string // the chart's font, as the file names it; "" for the theme's
-	Face      string // the font that is
-	Accent    string // a colour of the theme, for a workbook with its own; "" for the house's
-	AccentHex string // that colour now
-	Legend    bool   // set while drawing
-}
-
-// What a chart is about.
-const (
-	FocusNone = iota
-	FocusSeries
-	FocusCategory
-)
-
-// SeriesSpec is one series: its name (a header cell) and values.
-type SeriesSpec struct {
-	Name, Values string
-	Text         string    // the name
-	Data         []float64 // the values; NaN where a cell holds no number
-}
 
 // Palette is the house chart palette: a categorical order validated for
 // colour-vision deficiency and contrast (adjacent pairs), assigned to series
@@ -80,8 +26,8 @@ const (
 	MaxPieSlices     = 6
 )
 
-// AddChart adds a chart in the house style.
-func (e *Editor) AddChart(spec ChartSpec) error {
+// refused says why a chart would mislead, and the way out.
+func (spec *ChartSpec) refused() error {
 	n := len(spec.Series)
 	switch {
 	case n == 0:
@@ -100,27 +46,36 @@ func (e *Editor) AddChart(spec ChartSpec) error {
 		return fmt.Errorf("stacked lines read as separate trends but are not; use a stacked area")
 	case spec.Type == "scatter" && spec.Stacked:
 		return fmt.Errorf("a scatter plot cannot be stacked")
-	case spec.Type == "pie" && spec.Focus == FocusCategory:
-		return fmt.Errorf("a pie keeps its colours by place: sorted, another slice would stand out. Use --type bar, where %s stands out whatever moves", spec.CategoryText[spec.FocusAt])
 	case spec.Type == "pie" && slices.ContainsFunc(spec.Series[0].Data, func(v float64) bool { return v < 0 }):
 		return fmt.Errorf("a pie cannot show values below zero; use a bar chart")
 	case spec.Type == "pie" && spec.Stacked:
 		return fmt.Errorf("a pie shows one series, and stacks nothing")
-	}
-	if !slices.Contains([]string{"column", "bar", "line", "area", "pie", "scatter"}, spec.Type) {
+	case !slices.Contains([]string{"column", "bar", "line", "area", "pie", "scatter"}, spec.Type):
 		return fmt.Errorf("unknown chart type %q (column, bar, line, area, pie, scatter)", spec.Type)
+	}
+	return nil
+}
+
+// AddChart adds a chart in the house style.
+func (e *Editor) AddChart(spec ChartSpec) error {
+	if err := spec.fill(e.wb); err != nil {
+		return err
+	}
+	if err := spec.refused(); err != nil {
+		return err
 	}
 	if e.wb.Sheet(spec.Sheet) == nil {
 		return fmt.Errorf("sheet %q not found", spec.Sheet)
 	}
 	e.chartFont(&spec)
-	xml, names := chartXML(spec, e.nextChartID())
+	id := e.nextChartID()
+	part, focus := chartXML(spec, id)
 
 	// excelize puts the chart on its sheet; what is in it is ours.
 	ch := &excelize.Chart{
 		Type:      excelize.Col,
 		Dimension: excelize.ChartDimension{Width: spec.Width, Height: spec.Height},
-		Format:    excelize.GraphicOptions{Name: spec.Title, AltText: altText(spec)},
+		Format:    excelize.GraphicOptions{Name: houseName(id), AltText: altText(spec)},
 		Series:    []excelize.ChartSeries{{Name: spec.Series[0].Name, Values: spec.Series[0].Values}},
 	}
 	before := chartParts(e.f)
@@ -144,9 +99,9 @@ func (e *Editor) AddChart(spec ChartSpec) error {
 	if err := e.f.AddChart(spec.Sheet, spec.Anchor, ch); err != nil {
 		return err
 	}
-	for part := range chartParts(e.f) {
-		if !before[part] {
-			e.f.Pkg.Store(part, []byte(xml))
+	for name := range chartParts(e.f) {
+		if !before[name] {
+			e.f.Pkg.Store(name, []byte(part))
 		}
 	}
 	e.f.Drawings.Range(func(k, v any) bool {
@@ -156,25 +111,46 @@ func (e *Editor) AddChart(spec ChartSpec) error {
 		}
 		return true
 	})
-	home, _, _ := chartArea(spec.Series[0].Values)
-	for _, n := range names {
-		if err := e.f.SetDefinedName(&excelize.DefinedName{Name: n.Name, RefersTo: n.Formula, Scope: home}); err != nil {
-			return fmt.Errorf("naming %s: %w", n.Name, err)
+	if spec.Focus == FocusCategory {
+		if e.focused == nil {
+			e.focused = map[int]string{}
+		}
+		e.focused[id] = spec.FocusValue
+	}
+	if focus != "" {
+		home, _, _ := chartArea(spec.Series[0].Values)
+		if err := e.f.SetDefinedName(&excelize.DefinedName{Name: focusName(id), RefersTo: focus, Scope: home}); err != nil {
+			return fmt.Errorf("naming what stands out: %w", err)
 		}
 	}
 	return nil
 }
 
-var chartNameID = regexp.MustCompile(`^` + regexp.QuoteMeta(recordPrefix) + `chart(\d+)\.`)
-
-// nextChartID is a number no chart's hidden names have yet.
+// nextChartID is a number no chart of the house has yet.
 func (e *Editor) nextChartID() int {
 	id := 1
+	past := func(b []byte) {
+		for _, g := range houseMark.FindAllSubmatch(b, -1) {
+			v, _ := strconv.Atoi(string(g[1]))
+			id = max(id, v+1)
+		}
+	}
+	e.f.Pkg.Range(func(k, v any) bool {
+		if b, ok := v.([]byte); ok && strings.HasPrefix(k.(string), "xl/drawings/drawing") {
+			past(b)
+		}
+		return true
+	})
+	e.f.Drawings.Range(func(_, v any) bool {
+		if b, err := xml.Marshal(v); err == nil {
+			past(b)
+		}
+		return true
+	})
 	for _, n := range e.f.GetDefinedName() {
 		if g := chartNameID.FindStringSubmatch(n.Name); g != nil {
-			if v, err := strconv.Atoi(g[1]); err == nil {
-				id = max(id, v+1)
-			}
+			v, _ := strconv.Atoi(g[1])
+			id = max(id, v+1)
 		}
 	}
 	return id
@@ -187,15 +163,12 @@ func altText(s ChartSpec) string {
 	for _, sr := range s.Series {
 		names = append(names, sr.Text)
 	}
-	t := s.Title + ". " + strings.ToUpper(s.Type[:1]) + s.Type[1:] + " chart of " + strings.Join(names, ", ")
+	t := s.head + ". " + strings.ToUpper(s.Type[:1]) + s.Type[1:] + " chart of " + strings.Join(names, ", ")
 	return t + "."
 }
 
-// officeAccents are the first accent colours of the themes Excel comes with.
-var officeAccents = []string{"4472C4", "5B9BD5", "4F81BD", "156082", "0F9ED5"}
-
-// chartFont gives a chart the font of the table it draws, by the theme's name
-// for it where that is what it is, and the colour of a workbook's own theme.
+// chartFont gives a chart the font of the table it draws, and the colour of a
+// workbook's own theme.
 func (e *Editor) chartFont(spec *ChartSpec) {
 	minor, accent := "", ""
 	if t := e.f.Theme; t != nil {
@@ -203,7 +176,7 @@ func (e *Editor) chartFont(spec *ChartSpec) {
 			minor = l.Typeface
 		}
 		if c := t.ThemeElements.ClrScheme.Accent1.SrgbClr; c != nil && c.Val != nil {
-			accent = strings.ToUpper(*c.Val)
+			accent = *c.Val
 		}
 	}
 	sheet, r, ok := chartArea(spec.Series[0].Values)
@@ -218,13 +191,7 @@ func (e *Editor) chartFont(spec *ChartSpec) {
 	if face == "" {
 		face, _ = e.f.GetDefaultFont()
 	}
-	spec.Face, spec.Font = face, face
-	if face == "" || strings.EqualFold(face, minor) {
-		spec.Face, spec.Font = minor, "+mn-lt"
-	}
-	if accent != "" && !slices.Contains(officeAccents, accent) && darker(accent) == accent {
-		spec.Accent, spec.AccentHex = `<a:schemeClr val="accent1"/>`, accent
-	}
+	spec.dress(face, minor, accent)
 }
 
 // countCharts counts the chart parts as excelize does.

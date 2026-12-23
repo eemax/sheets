@@ -22,11 +22,12 @@ type chartSetResult struct {
 }
 
 func (a *app) chartSetCmd() *cobra.Command {
-	var title, x, from, through string
+	var title, x, from, through, subtitle, focus, against, typ string
+	var house bool
 	var y, add, drop []string
 	cmd := &cobra.Command{
 		Use:   "set <file> <Sheet!cell>",
-		Short: "Give a chart other data, series or a title; the rest stays",
+		Short: "Give a chart other data, series or a title, or the house style",
 		Long: `Change a chart where it stands: its ranges, its series, its title. Type,
 colours, axes, size and place stay as they are, whoever made it. <Sheet!cell>
 is the cell its top-left corner is on (sheets chart list shows it).
@@ -43,7 +44,15 @@ data another last or first line. --y lists the values of all its series: one
 over a column it draws already keeps its look, another takes the place of
 one left out, and one more is made like the last, in a colour of its own.
 A series' name is read from the cell the others have theirs in, the header.
-Ranges without a sheet are on the sheet the chart reads.`,
+Ranges without a sheet are on the sheet the chart reads.
+
+  sheets chart set book.xlsx Sales!H2 --focus Norway       # what it is about now
+  sheets chart set book.xlsx Old!B2 --house --title 'Norway leads' --focus Norway
+
+--focus, --against, --subtitle and --type are for charts in the house style
+(see sheets chart add). --house draws any chart anew in it, over the same
+cells and in the same place: the look it had goes. --focus none and
+--against none take them away.`,
 		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			wb, err := chartBook(args[0])
@@ -57,7 +66,7 @@ Ranges without a sheet are on the sheet the chart reads.`,
 			if cmd.Flags().Changed("title") && strings.TrimSpace(title) == "" {
 				return errors.New("--title is empty: give the text the chart is to have")
 			}
-			ed := xlsx.ChartEdit{Title: title}
+			ed := xlsx.ChartEdit{Title: title, Subtitle: subtitle, Focus: focus, Against: against, Type: typ, House: house}
 			for _, f := range []struct {
 				name, v string
 				to      *int
@@ -135,8 +144,8 @@ Ranges without a sheet are on the sheet the chart reads.`,
 				}
 				ed.Drop = append(ed.Drop, d)
 			}
-			if ed.Title == "" && ed.First+ed.Last == 0 && ed.Categories == "" && len(ed.Values)+len(ed.Add)+len(ed.Drop) == 0 {
-				return errors.New("nothing to change: give --through, --from, --x, --y, --add, --drop or --title")
+			if ed.Title == "" && ed.First+ed.Last == 0 && ed.Categories == "" && len(ed.Values)+len(ed.Add)+len(ed.Drop) == 0 && !house && subtitle+focus+against+typ == "" {
+				return errors.New("nothing to change: give --through, --from, --x, --y, --add, --drop, --title, --focus, --against, --subtitle, --type or --house")
 			}
 			res, err := xlsx.SetChart(args[0], sheet, cell, ed, a.dryRun)
 			if err != nil {
@@ -149,6 +158,12 @@ Ranges without a sheet are on the sheet the chart reads.`,
 			}
 			a.printDryRun()
 			a.printf("%s: %s\n", at, chartLine(res.Now.Shown()))
+			if res.Spec != nil {
+				res.Notes = append(res.Notes, reconsider(*res.Spec)...)
+				if ed.House {
+					a.hint("sheets render %s %s", shellQuote(args[0]), shellQuote(sheet))
+				}
+			}
 			for _, n := range res.Notes {
 				a.printf("note: %s\n", n)
 			}
@@ -163,6 +178,11 @@ Ranges without a sheet are on the sheet the chart reads.`,
 	f.StringSliceVar(&add, "add", nil, "the cells of one more series")
 	f.StringSliceVar(&drop, "drop", nil, "a series to leave out, by its name or cells")
 	f.StringVar(&title, "title", "", "the chart's title")
+	f.StringVar(&subtitle, "subtitle", "", "the line under the title")
+	f.StringVar(&focus, "focus", "", "what the chart is about: a series or a category (none: nothing stands out)")
+	f.StringVar(&against, "against", "", "the column the values are held against (none: nothing)")
+	f.StringVarP(&typ, "type", "t", "", "column, bar, line, area, pie, scatter, or stacked column, bar or area")
+	f.BoolVar(&house, "house", false, "draw it anew in the house style; the look it has goes")
 	return cmd
 }
 

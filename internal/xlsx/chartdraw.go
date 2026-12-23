@@ -1,8 +1,10 @@
 package xlsx
 
 import (
+	"cmp"
 	"fmt"
 	"math"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -12,14 +14,16 @@ import (
 // Writing a chart in the house style: the chart part itself, not through
 // excelize's chart API, which cannot say most of what makes a chart read well
 // (a label at a line's end, one bar that stands out, a plan behind its
-// outcome). Everything a chart says of the data is read from the cells by
-// Excel: what stands out, and where a line ends, are series over hidden names
-// (_sheets.chart3.focus) whose formulas find the place anew whenever the data
-// changes. No chart uses markers but a scatter plot: Excel for Mac draws them
-// out of place when it prints or saves a PDF.
-
-// helper is a series a chart draws for its looks, over a hidden name.
-type helper struct{ Name, Formula string }
+// outcome). It is drawn from the spec alone, so that the same data gives the
+// same chart: an edit draws it again (charthouse.go).
+//
+// The series are the table's own columns, and what stands on them Excel's own
+// labels: a name at a line's end is the label of its last point. The one thing
+// added is the bar that stands out, a second series over a hidden name
+// (_sheets.chart3.focus) whose formula finds the row by what it is called: a
+// colour given to a bar by its place would stay there when someone sorts the
+// rows in Excel, and say the wrong thing. No chart uses markers but a scatter
+// plot: Excel for Mac puts them out of place when it prints or saves a PDF.
 
 // Ink. Text and quiet marks are the theme's text colour, more or less of it,
 // so that they turn light where a chart is pasted on a dark slide.
@@ -101,12 +105,12 @@ const unlined = `<a:ln><a:noFill/></a:ln>`
 
 // draw is one chart being written.
 type draw struct {
-	spec    ChartSpec
-	id      int // of its hidden names
-	helpers []helper
-	n       int // series written so far
-	accent  string
-	face    string // the font, as the file names it
+	spec   ChartSpec
+	id     int    // of the chart, and so its hidden name
+	focus  string // the formula of that name, "" for none
+	n      int    // series written so far
+	accent string
+	face   string // the font, as the file names it
 
 	w, h                     float64
 	top, left, right, bottom float64 // the plot's margins
@@ -114,7 +118,8 @@ type draw struct {
 	axisFormat               string
 	low                      bool // numbers stand under the bars
 	keyTop                   float64
-	hidden                   []int // legend entries to leave out
+	fixLo, fixHi             float64 // the value axis' ends, where they are set
+	hidden                   []int   // legend entries to leave out
 }
 
 func (d *draw) color(i int) string {
@@ -172,26 +177,20 @@ func (d *draw) text(size int, bold bool, ink, body string) string {
 	return `<c:txPr>` + body + `<a:lstStyle/><a:p><a:pPr><a:defRPr` + d.run(size, bold, ink) + `</a:defRPr></a:pPr><a:endParaRPr lang="en-US"/></a:p></c:txPr>`
 }
 
-// label is what a series writes at its points.
+// label is what a series writes at its points, or at one of them.
 type label struct {
-	pos         string // outEnd, inBase, ctr, t, r, …; "" where the kind of chart has none
+	pos         string // outEnd, ctr, t, r, …; "" where the kind of chart has none
 	format      string
 	bold        bool
 	ink         string
 	value, name bool
 	boxed       bool    // on the paper's colour, over what is under it
 	inset       float64 // pixels between the point and the text
-	at          int     // the point moved by dy pixels, for now
-	dy          float64
+	at          int     // the point, for a label of one
+	dx, dy      float64 // pixels it is moved by
 }
 
-func (d *draw) labels(l label) string {
-	flag := func(b bool) string {
-		if b {
-			return `"1"`
-		}
-		return `"0"`
-	}
+func (d *draw) labelBody(l label) string {
 	fill := `<a:noFill/>`
 	if l.boxed {
 		fill = solid(paper)
@@ -204,12 +203,35 @@ func (d *draw) labels(l label) string {
 	if l.pos != "" {
 		in += `<c:dLblPos val="` + l.pos + `"/>`
 	}
-	in += `<c:showLegendKey val="0"/><c:showVal val=` + flag(l.value) + `/><c:showCatName val="0"/><c:showSerName val=` + flag(l.name) + `/><c:showPercent val="0"/><c:showBubbleSize val="0"/><c:separator>  </c:separator>`
-	one := ""
-	if math.Abs(l.dy) >= 1 {
-		one = `<c:dLbl><c:idx val="` + strconv.Itoa(l.at) + `"/><c:layout><c:manualLayout><c:x val="0"/><c:y val="` + frac(l.dy/d.h) + `"/></c:manualLayout></c:layout>` + in + `</c:dLbl>`
+	return in + shows(l.value, l.name) + `<c:separator>  </c:separator>`
+}
+
+func shows(value, name bool) string {
+	flag := map[bool]string{true: `"1"`, false: `"0"`}
+	return `<c:showLegendKey val="0"/><c:showVal val=` + flag[value] + `/><c:showCatName val="0"/><c:showSerName val=` + flag[name] + `/><c:showPercent val="0"/><c:showBubbleSize val="0"/>`
+}
+
+// labels writes a label at every point.
+func (d *draw) labels(l label) string { return `<c:dLbls>` + d.labelBody(l) + `</c:dLbls>` }
+
+// labelsAt writes labels at some points, and none at the others.
+func (d *draw) labelsAt(ls ...label) string {
+	slices.SortFunc(ls, func(a, b label) int { return a.at - b.at })
+	var b strings.Builder
+	for _, l := range ls {
+		if l.at < 0 {
+			continue
+		}
+		b.WriteString(`<c:dLbl><c:idx val="` + strconv.Itoa(l.at) + `"/>`)
+		if math.Abs(l.dx) >= 1 || math.Abs(l.dy) >= 1 {
+			b.WriteString(`<c:layout><c:manualLayout><c:x val="` + frac(l.dx/d.w) + `"/><c:y val="` + frac(l.dy/d.h) + `"/></c:manualLayout></c:layout>`)
+		}
+		b.WriteString(d.labelBody(l) + `</c:dLbl>`)
 	}
-	return `<c:dLbls>` + one + in + `</c:dLbls>`
+	if b.Len() == 0 {
+		return ""
+	}
+	return `<c:dLbls>` + b.String() + shows(false, false) + `</c:dLbls>`
 }
 
 func emu(px float64) string    { return strconv.Itoa(int(math.Round(px * 9525))) }
@@ -220,7 +242,6 @@ func isNum(v float64) bool     { return !math.IsNaN(v) && !math.IsInf(v, 0) }
 // mark is one series to write.
 type mark struct {
 	of     int    // the series of the spec whose name and categories it has
-	name   string // its name, when it is no series of the spec
 	ref    string // its values, when they are not the series' own
 	values []float64
 	shape  string // spPr's inside
@@ -230,20 +251,22 @@ type mark struct {
 	marker string
 	smooth bool
 	x      bool // xVal and yVal
+	edge   bool // a line over the area of the same series
 	points string
 }
 
 func (d *draw) ser(m mark) string {
 	s := d.spec.Series[m.of]
-	i := strconv.Itoa(d.n)
-	d.n++
-	var b strings.Builder
-	b.WriteString(`<c:ser><c:idx val="` + i + `"/><c:order val="` + i + `"/><c:tx>`)
-	if m.name != "" {
-		b.WriteString(`<c:v>` + esc(m.name) + `</c:v>`)
-	} else {
-		b.WriteString(`<c:strRef><c:f>` + esc(s.Name) + `</c:f><c:strCache><c:ptCount val="1"/><c:pt idx="0"><c:v>` + esc(s.Text) + `</c:v></c:pt></c:strCache></c:strRef>`)
+	// idx is the series' place among the columns, order in the drawing: what
+	// stands out is drawn last, over the rest.
+	idx := m.of
+	if m.ref != "" || m.edge {
+		idx = len(d.spec.Series) + m.of
 	}
+	var b strings.Builder
+	b.WriteString(`<c:ser><c:idx val="` + strconv.Itoa(idx) + `"/><c:order val="` + strconv.Itoa(d.n) + `"/><c:tx>`)
+	d.n++
+	b.WriteString(`<c:strRef><c:f>` + esc(s.Name) + `</c:f><c:strCache><c:ptCount val="1"/><c:pt idx="0"><c:v>` + esc(s.Text) + `</c:v></c:pt></c:strCache></c:strRef>`)
 	b.WriteString(`</c:tx><c:spPr>` + m.shape + `</c:spPr>`)
 	switch {
 	case m.bar && m.invert != "":
@@ -299,14 +322,6 @@ func (d *draw) categories() string {
 	return b.String() + `</c:strCache></c:strRef>`
 }
 
-// help makes a hidden name of this chart, and gives the reference to it.
-func (d *draw) help(role, f string) string {
-	name := fmt.Sprintf(recordPrefix+"chart%d.%s", d.id, role)
-	d.helpers = append(d.helpers, helper{name, f})
-	sheet, _, _ := strings.Cut(d.spec.Series[0].Values, "!$")
-	return sheet + "!" + name
-}
-
 func lastOf(v []float64) int {
 	for i := len(v) - 1; i >= 0; i-- {
 		if isNum(v[i]) {
@@ -316,20 +331,9 @@ func lastOf(v []float64) int {
 	return -1
 }
 
-func only(v []float64, at int) []float64 {
-	out := make([]float64, len(v))
-	for i := range out {
-		out[i] = math.NaN()
-	}
-	if at >= 0 {
-		out[at] = v[at]
-	}
-	return out
-}
-
-const lastRow = `ROW(%[1]s)=MAX(IF(ISNUMBER(%[1]s),ROW(%[1]s)))`
-
-func chartXML(spec ChartSpec, id int) (string, []helper) {
+// chartXML writes a chart whose spec is filled, and the formula of the hidden
+// name it needs, if any.
+func chartXML(spec ChartSpec, id int) (part, focus string) {
 	d := &draw{spec: spec, id: id, w: float64(spec.Width), h: float64(spec.Height), accent: rgb(Palette[0]), face: spec.Font}
 	if spec.Accent != "" {
 		d.accent = spec.Accent
@@ -358,7 +362,7 @@ func chartXML(spec ChartSpec, id int) (string, []helper) {
 	return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` + "\n" +
 		`<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><c:roundedCorners val="0"/><c:chart>` +
 		title + `<c:autoTitleDeleted val="0"/><c:plotArea>` + in + plot + `<c:spPr><a:noFill/>` + unlined + `</c:spPr></c:plotArea>` + legend +
-		`<c:plotVisOnly val="1"/><c:dispBlanksAs val="gap"/></c:chart><c:spPr>` + solid(paper) + unlined + `</c:spPr>` + d.text(sizeText, false, inkSoft, "") + `</c:chartSpace>`, d.helpers
+		`<c:plotVisOnly val="1"/><c:dispBlanksAs val="gap"/></c:chart><c:spPr>` + solid(paper) + unlined + `</c:spPr>` + d.text(sizeText, false, inkSoft, "") + `</c:chartSpace>`, d.focus
 }
 
 func (d *draw) title() string {
@@ -368,27 +372,15 @@ func (d *draw) title() string {
 		b.WriteString(`<a:p><a:pPr algn="l"><a:defRPr` + d.run(size, bold, ink) + `</a:defRPr></a:pPr><a:r><a:rPr lang="en-US"` + d.run(size, bold, ink) + `</a:rPr><a:t>` + esc(t) + `</a:t></a:r></a:p>`)
 		d.top += pt(size) * 96 / 72 * 1.22
 	}
-	if s := d.spec; s.Rate > 0 && s.Subtitle == "" {
-		m := s.Series[2-s.Rate].Text
-		if s.Symbol != "" && !s.Before {
-			m += ", " + s.Symbol
-		}
-		d.spec.Subtitle, d.spec.Symbol = m+" · "+s.Series[s.Rate-1].Text+", %", ""
-	} else if s.Rate > 0 {
-		d.spec.Legend = true
-	}
-	if u := d.spec.Symbol; u != "" && !d.spec.Before && !strings.Contains(d.spec.Title+" "+d.spec.Subtitle, u) {
-		d.spec.Subtitle = strings.TrimPrefix(d.spec.Subtitle+", "+u, ", ")
-	}
 	d.top = 14
 	// Excel folds a title at some four fifths of the chart, and centres what
 	// it folds in its own way: the lines are folded here.
-	for _, t := range wrap(d.spec.Title, sizeTitle, true, d.spec.Face, wide*0.8) {
+	for _, t := range wrap(d.spec.head, sizeTitle, true, d.spec.Face, wide*0.8) {
 		line(t, sizeTitle, true, inkStrong)
 	}
-	if d.spec.Subtitle != "" {
+	if d.spec.sub != "" {
 		d.top += 1
-		for _, t := range wrap(d.spec.Subtitle, sizeSub, false, d.spec.Face, wide*0.8) {
+		for _, t := range wrap(d.spec.sub, sizeSub, false, d.spec.Face, wide*0.8) {
 			line(t, sizeSub, false, inkSoft)
 		}
 	}
@@ -431,6 +423,8 @@ type axis struct {
 	mid                 bool // the first and last points are on the plot's edges
 	fixed               bool // the grid's step is given
 	rotated             bool
+	least               bool // the value axis stands at the first category
+	zero                bool // the category axis is a line at zero, unnamed
 }
 
 func (d *draw) axes(a axis) string {
@@ -469,16 +463,24 @@ func (d *draw) axes(a axis) string {
 	if a.rotated {
 		body = `<a:bodyPr rot="-2700000" vert="horz"/>`
 	}
+	catPlace := "low"
+	if a.zero {
+		catPlace = "none"
+	}
 	var b strings.Builder
 	b.WriteString(`<c:` + kind + `><c:axId val="` + a.cat + `"/><c:scaling><c:orientation val="` + orient + `"/></c:scaling><c:delete val="` + bool01[a.catDeleted] + `"/><c:axPos val="` + catPos +
-		`"/><c:numFmt formatCode="` + esc(format) + `" sourceLinked="` + linked + `"/><c:majorTickMark val="none"/><c:minorTickMark val="none"/><c:tickLblPos val="low"/><c:spPr>` + line + `</c:spPr>` +
+		`"/><c:numFmt formatCode="` + esc(format) + `" sourceLinked="` + linked + `"/><c:majorTickMark val="none"/><c:minorTickMark val="none"/><c:tickLblPos val="` + catPlace + `"/><c:spPr>` + line + `</c:spPr>` +
 		d.text(sizeText, false, inkSoft, body) + `<c:crossAx val="` + a.val + `"/><c:crosses val="autoZero"/>`)
 	if a.date {
 		b.WriteString(`<c:auto val="1"/><c:lblOffset val="100"/><c:baseTimeUnit val="` + d.spec.TimeUnit + `"/>` + d.dateStep())
 	} else {
 		b.WriteString(`<c:auto val="0"/><c:lblAlgn val="ctr"/><c:lblOffset val="` + offset + `"/>` + skip + `<c:noMultiLvlLbl val="1"/>`)
 	}
-	b.WriteString(`</c:` + kind + `><c:valAx><c:axId val="` + a.val + `"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="` + bool01[a.deleted] + `"/><c:axPos val="` + valPos + `"/>`)
+	ends := ""
+	if d.fixHi > d.fixLo {
+		ends = `<c:max val="` + numText(d.fixHi) + `"/><c:min val="` + numText(d.fixLo) + `"/>`
+	}
+	b.WriteString(`</c:` + kind + `><c:valAx><c:axId val="` + a.val + `"/><c:scaling><c:orientation val="minMax"/>` + ends + `</c:scaling><c:delete val="` + bool01[a.deleted] + `"/><c:axPos val="` + valPos + `"/>`)
 	if a.grid {
 		b.WriteString(`<c:majorGridlines><c:spPr><a:ln w="9525">` + solid(gridInk) + `</a:ln></c:spPr></c:majorGridlines>`)
 	}
@@ -489,6 +491,9 @@ func (d *draw) axes(a axis) string {
 	crosses, between := "autoZero", "between"
 	if a.far {
 		crosses = "max"
+	}
+	if a.least {
+		crosses = "min"
 	}
 	if a.mid {
 		between = "midCat"
@@ -519,7 +524,22 @@ func (d *draw) scale(lo, hi float64, zero bool) {
 	if lo != 0 {
 		d.lo = math.Floor((lo-span*0.05)/d.unit) * d.unit
 	}
-	d.axisFormat = d.spec.Money(d.unit, max(math.Abs(lo), math.Abs(hi)))
+	d.axisFormat = d.spec.money(d.unit)
+}
+
+// step sets the axis' step to about one in n of its reach, and the end Excel
+// then gives it.
+func (d *draw) step(n float64) {
+	lo, hi := d.reach(d.data())
+	lo, hi = min(lo, 0), max(hi, 0)
+	if hi == lo {
+		return
+	}
+	d.unit = niceStep((hi - lo) / n)
+	d.hi = math.Ceil((hi+(hi-lo)*0.05)/d.unit) * d.unit
+	if lo < 0 {
+		d.lo = math.Floor((lo-(hi-lo)*0.05)/d.unit) * d.unit
+	}
 }
 
 func niceStep(v float64) float64 {
@@ -532,34 +552,32 @@ func niceStep(v float64) float64 {
 	return 10 * p
 }
 
-// Money is the number format for values in steps of unit, up to peak: scaled
-// to thousands or millions, with the decimals the step needs. A unit written
-// before the number stands on each; one after it (kr) is said once, under the
-// title.
-func (s ChartSpec) Money(unit, peak float64) string {
-	div, tail := 1.0, ""
-	if s.Percent {
-		div = 0.01
-	} else if peak >= 1e6 {
-		div, tail = 1e6, `,,"M"`
-	} else if peak >= 1e4 {
-		div, tail = 1e3, `,"K"`
+// money is the number format of values in steps of unit, with the decimals
+// the step needs, counted in what the chart says they are (see fill).
+func (s ChartSpec) money(unit float64) string {
+	div, by := s.div, map[float64]string{1e3: ",", 1e6: ",,", 1e9: ",,,"}[s.div]
+	if s.percent {
+		div, by = 0.01, ""
 	}
 	dec := 0
-	for u := unit / div; dec < 3 && math.Abs(u-math.Round(u)) > 1e-6; dec++ {
+	for u := unit / max(div, 0.01); dec < 3 && math.Abs(u-math.Round(u)) > 1e-6; dec++ {
 		u *= 10
 	}
 	f := "#,##0"
 	if dec > 0 {
 		f += "." + strings.Repeat("0", dec)
 	}
-	f += tail
-	if s.Percent {
-		f += "%"
+	f += by
+	if s.percent {
+		return f + "%;-" + f + "%;0%"
 	}
-	if s.Before {
-		f = `"` + s.Symbol + `"` + f
+	quoted := func(t string) string {
+		if t == "" {
+			return ""
+		}
+		return `"` + t + `"`
 	}
+	f = quoted(s.pre) + f + quoted(s.post)
 	return f + ";-" + f + ";0"
 }
 
@@ -570,20 +588,15 @@ func (d *draw) valueFormat(peak float64) string {
 	if peak > 0 {
 		step = math.Pow(10, math.Floor(math.Log10(peak))-2)
 	}
-	if d.spec.Percent {
+	if d.spec.percent {
 		step = max(step, 0.001)
-		if peak >= 0.1 && d.spec.Decimals <= 2 {
+		if peak >= 0.1 && d.spec.decimals <= 2 {
 			step = 0.01
 		}
-	} else if peak < 1e4 {
-		step = max(step, math.Pow(10, -float64(d.spec.Decimals))) // no more than the cells hold
+	} else if d.spec.div == 1 {
+		step = max(step, math.Pow(10, -float64(d.spec.decimals))) // no more than the cells hold
 	}
-	return d.spec.Money(step, peak)
-}
-
-// written is about how a number shows in a format this file made.
-func (d *draw) written(v, peak float64) string {
-	return FormatNumber(v, d.valueFormat(peak))
+	return d.spec.money(step)
 }
 
 func (d *draw) reach(all [][]float64) (lo, hi float64) {
@@ -615,79 +628,56 @@ func stroke(color string, px float64) string {
 	return `<a:ln w="` + emu(px) + `" cap="rnd">` + solid(color) + `<a:round/></a:ln>`
 }
 
-// end is the label at a line's end.
-type end struct {
-	series int
-	ref    string
-	values []float64 // where it stands
-	at     int
-	name   bool
-	value  bool
-	bold   bool
-	ink    string
-	format string
-	inset  float64
-}
-
-// ends writes the names (and last values) of lines where they end, moved
-// apart where two would lie on each other.
-func (d *draw) ends(list []end) string {
+// spread moves labels, each at a height, up and down until none lies on
+// another, and says by how much.
+func (d *draw) spread(ls []label, height func(i int) float64) {
 	const line = 15.0
-	plot := d.h - d.top - d.bottom
-	type spot struct {
-		i    int
-		y, w float64
-	}
-	var spots []spot
-	for i, e := range list {
-		if e.at >= 0 {
-			spots = append(spots, spot{i, d.top + plot*(d.hi-e.values[e.at])/(d.hi-d.lo), 0})
+	var order []int
+	for i, l := range ls {
+		if l.at >= 0 {
+			order = append(order, i)
 		}
 	}
-	slices.SortFunc(spots, func(a, b spot) int {
-		if a.y != b.y {
-			return map[bool]int{true: -1, false: 1}[a.y < b.y]
-		}
-		return a.i - b.i
-	})
-	want := make([]float64, len(spots))
-	for i, s := range spots {
-		want[i] = s.y
+	slices.SortStableFunc(order, func(a, b int) int { return cmp.Compare(height(a), height(b)) })
+	want := make([]float64, len(order))
+	for k, i := range order {
+		want[k] = height(i)
 	}
-	for range 60 {
-		for i := 1; i < len(want); i++ {
-			if gap := want[i] - want[i-1]; gap < line {
-				want[i-1] -= (line - gap) / 2
-				want[i] += (line - gap) / 2
+	low := d.h - d.bottom - 6 // the last stays over the axis' own words
+	for range 80 {
+		for k := 1; k < len(want); k++ {
+			if gap := want[k] - want[k-1]; gap < line {
+				want[k-1] -= (line - gap) / 2
+				want[k] += (line - gap) / 2
 			}
 		}
+		if n := len(want); n > 0 && want[n-1] > low {
+			want[n-1] = low
+		}
 	}
-	moved := map[int]float64{}
-	for i, s := range spots {
-		moved[s.i] = want[i] - s.y
+	for k, i := range order {
+		ls[i].dy = want[k] - height(i)
 	}
-	var b strings.Builder
-	for i, e := range list {
-		b.WriteString(d.ser(mark{of: e.series, ref: e.ref, values: only(e.values, e.at), shape: unlined, marker: smoothNone, smooth: true,
-			labels: d.labels(label{pos: "r", format: e.format, bold: e.bold, ink: e.ink, name: e.name, value: e.value, inset: e.inset, at: e.at, dy: moved[i]})}))
-	}
-	return b.String()
 }
 
-// endRoom is the room the labels at the right need.
-func (d *draw) endRoom(list []end, peak float64) float64 {
-	wide := 0.0
-	for _, e := range list {
-		t := ""
-		if e.name {
-			t = d.spec.Series[e.series].Text + "  "
-		}
-		if e.value && e.at >= 0 {
-			t += d.written(e.values[e.at], peak)
-		}
-		wide = max(wide, textWidth(t, sizeText, e.bold, d.spec.Face)+e.inset)
+// yOf is how far down the chart a value stands.
+func (d *draw) yOf(v float64) float64 {
+	return d.top + (d.h-d.top-d.bottom)*(d.hi-v)/(d.hi-d.lo)
+}
+
+// labelWide is how wide the label of a series is.
+func (d *draw) labelWide(i int, l label) float64 {
+	t := ""
+	if l.name {
+		t = d.spec.Series[i].Text
 	}
-	return wide + 12
+	if l.value && l.at >= 0 {
+		if t != "" {
+			t += "  "
+		}
+		t += FormatNumber(d.spec.Series[i].Data[l.at], l.format)
+	}
+	return textWidth(t, sizeText, l.bold, d.spec.Face)
 }
 
 func (d *draw) peak() float64 {
@@ -720,54 +710,56 @@ func (d *draw) lines() string {
 	s := d.spec
 	lo, hi := d.reach(d.data())
 	d.scale(lo, hi, false)
-	peak := d.peak()
-	vf := d.valueFormat(peak)
-	order := make([]int, 0, len(s.Series))
+	vf := d.valueFormat(d.peak())
+	var order []int // the quiet ones first, under the rest
 	for i := range s.Series {
 		if d.quiet(i) {
 			order = append(order, i)
 		}
 	}
-	for i := len(s.Series) - 1; i >= 0; i-- {
+	for i := range s.Series {
 		if !d.quiet(i) {
 			order = append(order, i)
 		}
 	}
-	var list []end
-	var b strings.Builder
-	paint := 0
-	paints := map[int]int{}
+	paints, paint := map[int]int{}, 0
 	for i := range s.Series {
 		if !d.quiet(i) {
 			paints[i] = paint
 			paint++
 		}
 	}
+	ends := make([]label, len(s.Series))
+	wide := 0.0
+	for i, sr := range s.Series {
+		loud := !d.quiet(i)
+		l := label{pos: "r", at: lastOf(sr.Data), name: len(s.Series) > 1, format: vf, ink: inkSoft, inset: 6,
+			value: loud && len(s.Series) <= 4 || paint == 1 && loud, bold: loud && paint == 1}
+		if loud {
+			l.ink = d.inkFor(paints[i])
+		}
+		ends[i] = l
+		wide = max(wide, d.labelWide(i, l)+l.inset)
+	}
+	d.left = d.valueRoom()
+	d.right = max(wide+22-d.halfBand(), 16)
+	d.spread(ends, func(i int) float64 { return d.yOf(s.Series[i].Data[ends[i].at]) })
+	var b strings.Builder
 	for _, i := range order {
-		sr := s.Series[i]
-		shape, ink, bold := stroke(d.color(paints[i]), 2.5), d.inkFor(paints[i]), true
+		shape := stroke(d.color(paints[i]), 2.5)
 		if d.quiet(i) {
-			shape, ink, bold = stroke(quietLine, 1.75), inkSoft, false
+			shape = stroke(quietLine, 1.75)
 			if s.Against == i+1 {
 				shape = `<a:ln w="` + emu(1.75) + `" cap="flat">` + solid(axisInk) + `<a:prstDash val="sysDash"/><a:round/></a:ln>`
 			}
 		}
-		b.WriteString(d.ser(mark{of: i, shape: shape, marker: smoothNone, smooth: true}))
-		list = append(list, end{series: i, values: sr.Data, at: lastOf(sr.Data), name: len(s.Series) > 1, value: !d.quiet(i) || len(s.Series) <= 4, bold: bold, ink: ink, format: vf, inset: 6})
+		ls := []label{ends[i]}
+		if s.Focus == FocusCategory && s.FocusAt != ends[i].at {
+			ls = append(ls, label{pos: "t", at: s.FocusAt, format: vf, bold: true, ink: inkStrong, value: true})
+		}
+		b.WriteString(d.ser(mark{of: i, shape: shape, marker: smoothNone, smooth: true, labels: d.labelsAt(ls...)}))
 	}
-	for k := range list {
-		v := s.Series[list[k].series].Values
-		list[k].ref = d.help(fmt.Sprintf("end%d", list[k].series+1), fmt.Sprintf(`IF(`+lastRow+`,%[1]s,NA())`, v))
-	}
-	d.left = d.valueRoom()
-	d.right = d.endRoom(list, peak) - d.halfBand()
-	out := b.String() + d.ends(list)
-	if s.Focus == FocusCategory {
-		at := s.FocusAt
-		out += d.ser(mark{of: 0, ref: d.help("focus", fmt.Sprintf(`IF(%s=%s,%s,NA())`, s.Categories, s.FocusValue, s.Series[0].Values)), values: only(s.Series[0].Data, at), shape: unlined, marker: smoothNone, smooth: true,
-			labels: d.labels(label{pos: "t", format: vf, bold: true, ink: inkStrong, value: true})})
-	}
-	return `<c:lineChart><c:grouping val="standard"/><c:varyColors val="0"/>` + out + `<c:marker val="1"/><c:axId val="1"/><c:axId val="2"/></c:lineChart>` +
+	return `<c:lineChart><c:grouping val="standard"/><c:varyColors val="0"/>` + b.String() + `<c:marker val="1"/><c:axId val="1"/><c:axId val="2"/></c:lineChart>` +
 		d.axes(axis{cat: "1", val: "2", grid: true, labels: true, date: s.TimeUnit != "", fixed: true})
 }
 
@@ -783,17 +775,16 @@ func (d *draw) areas() string {
 	}
 	lo, hi := d.reach(d.data())
 	d.scale(lo, hi, true)
-	peak := d.peak()
-	list := []end{{series: 0, values: s.Series[0].Data, at: lastOf(s.Series[0].Data), value: true, bold: true, ink: d.inkFor(0), format: d.valueFormat(peak), inset: 6}}
-	list[0].ref = d.help("end1", fmt.Sprintf(`IF(`+lastRow+`,%[1]s,NA())`, s.Series[0].Values))
+	vf := d.valueFormat(d.peak())
+	end := label{pos: "r", at: lastOf(s.Series[0].Data), value: true, bold: true, ink: d.inkFor(0), format: vf, inset: 6}
 	d.left = d.valueRoom()
-	d.right = d.endRoom(list, peak)
+	d.right = d.labelWide(0, end) + end.inset + 20
 	wash := strings.Replace(d.accent, "/>", `><a:alpha val="14000"/></a:srgbClr>`, 1)
 	if strings.Contains(d.accent, "schemeClr") {
 		wash = strings.Replace(d.accent, "/>", `><a:alpha val="14000"/></a:schemeClr>`, 1)
 	}
 	return `<c:areaChart><c:grouping val="standard"/><c:varyColors val="0"/>` + d.ser(mark{of: 0, shape: solid(wash) + unlined}) + `<c:axId val="1"/><c:axId val="2"/></c:areaChart>` +
-		`<c:lineChart><c:grouping val="standard"/><c:varyColors val="0"/>` + d.ser(mark{of: 0, shape: stroke(d.accent, 2.5), marker: smoothNone, smooth: true}) + d.ends(list) +
+		`<c:lineChart><c:grouping val="standard"/><c:varyColors val="0"/>` + d.ser(mark{of: 0, edge: true, shape: stroke(d.accent, 2.5), marker: smoothNone, smooth: true, labels: d.labelsAt(end)}) +
 		`<c:marker val="1"/><c:axId val="1"/><c:axId val="2"/></c:lineChart>` + d.axes(axis{cat: "1", val: "2", grid: true, labels: true, date: s.TimeUnit != "", fixed: true, mid: true})
 }
 
@@ -898,30 +889,33 @@ func (d *draw) bars() string {
 	}
 	lo, hi := d.reach(d.data())
 	d.scale(lo, hi, true)
-	peak := d.peak()
-	vf := d.valueFormat(peak)
+	vf := d.valueFormat(d.peak())
 	if len(s.Series) > 1 {
 		d.key()
 	}
-	valueWide := max(textWidth(d.written(hi, peak), sizeText, true, s.Face), textWidth(d.written(lo, peak), sizeText, true, s.Face))
-	// Every bar says its value where there is room for the numbers; where
-	// there is none, an axis does.
+	valueWide := d.widest(vf, []float64{lo, hi}, true)
+	// Every bar says its value where there is room for the numbers and they
+	// are few enough to read as a chart; else an axis does.
 	slot := (d.w - 90) / float64(max(s.Points, 1))
 	bars := float64(len(s.Series))
 	if s.Against > 0 {
 		bars--
 	}
-	said := valueWide+6 <= slot/max(bars, 1) && bars <= 3
+	said := valueWide+6 <= slot/max(bars, 1) && bars*float64(s.Points) <= 12
 	if horizontal {
 		said = bars <= 2
 	}
 	aslant := false
 	if horizontal {
 		d.left, _ = d.catRoom(true)
-		d.right = valueWide + 14
+		d.step(10)
 		if lo < 0 {
 			d.left += valueWide // the numbers of bars that go left
 		}
+		// The longest bar ends short of the plot's edge: its number needs only
+		// the room that is left over.
+		over := (d.hi - max(hi, 0)) / (d.hi - d.lo)
+		d.right = max((valueWide+10-over*(d.w-d.left-18))/(1-over)+18, 18)
 		if !said {
 			d.right, d.bottom = 24, 28
 		}
@@ -940,15 +934,8 @@ func (d *draw) bars() string {
 	}
 	single := len(s.Series) == 1
 	colors := []string{d.accent}
-	if s.Focus == FocusNone && s.Against == 0 && len(s.Series) <= 3 {
-		colors = d.shades(3)
-		if len(s.Series) == 2 {
-			colors[1] = d.shades(6)[3]
-		}
-	} else {
-		for i := 1; i < len(s.Series); i++ {
-			colors = append(colors, d.color(i))
-		}
+	for i := 1; i < len(s.Series); i++ {
+		colors = append(colors, d.color(i))
 	}
 	var plan, main strings.Builder
 	paint := 0
@@ -965,19 +952,20 @@ func (d *draw) bars() string {
 			continue
 		}
 		m := mark{of: i, bar: true, shape: solid(colors[paint%len(colors)]) + unlined}
-		l := label{pos: "outEnd", format: vf, ink: inkStrong, value: true, bold: s.Against > 0}
+		l := label{pos: "outEnd", format: vf, ink: inkSoft, value: true}
 		switch {
 		case s.Focus == FocusCategory || d.quiet(i):
 			m.shape = solid(quietBar) + unlined
-			l.ink = inkSoft
 		case single:
 			m.invert = Negative
 			paint++
 		default:
 			paint++
-			l.bold = d.lead() == i
+			if l.bold = d.lead() == i; l.bold {
+				l.ink = inkStrong
+			}
 		}
-		if said {
+		if said || d.lead() == i && valueWide+6 <= slot/max(bars, 1)*1.4 {
 			m.labels = d.labels(l)
 		}
 		main.WriteString(d.ser(m))
@@ -990,15 +978,17 @@ func (d *draw) bars() string {
 			at := make([]float64, len(s.Series[i].Data))
 			at[s.FocusAt] = s.Series[i].Data[s.FocusAt]
 			d.hidden = append(d.hidden, d.n)
+			d.focus = fmt.Sprintf(`IF(%s=%s,%s,0)`, s.Categories, s.FocusValue, s.Series[i].Values)
+			sheet, _, _ := strings.Cut(s.Series[i].Values, "!$")
 			l := d.labels(label{pos: "outEnd", format: hideZero(vf), ink: inkStrong, value: true, bold: true, boxed: true})
 			if s.Against > 0 || !said {
 				l = "" // the number under it stands: a box would cover the plan
 			}
-			main.WriteString(d.ser(mark{of: i, bar: true, ref: d.help("focus", fmt.Sprintf(`IF(%s=%s,%s,0)`, s.Categories, s.FocusValue, s.Series[i].Values)), values: at,
+			main.WriteString(d.ser(mark{of: i, bar: true, ref: sheet + "!" + focusName(d.id), values: at,
 				shape: solid(d.accent) + unlined, labels: l}))
 		}
 	}
-	a := axis{cat: "1", val: "2", deleted: said, grid: !said, labels: !said, horizontal: horizontal, reverse: horizontal, fixed: !said, rotated: aslant}
+	a := axis{cat: "1", val: "2", deleted: said, grid: !said, labels: !said, horizontal: horizontal, reverse: horizontal, fixed: true, rotated: aslant}
 	if s.Against > 0 {
 		wide := d.gap(horizontal, 1, most)
 		thin := int((float64(100+wide)/0.56 - 100))
@@ -1022,204 +1012,229 @@ func (d *draw) bars() string {
 // hideZero is a format that writes nothing for zero.
 func hideZero(f string) string { return strings.TrimSuffix(f, "0") + ";" }
 
-// stack draws parts of a whole on each other, named at the side of the last,
-// with the whole written over each.
+// stack draws parts of a whole on each other, each named beside the last of
+// its own.
 func (d *draw) stack(kind string) string {
 	s := d.spec
 	n := len(s.Series)
-	horizontal := kind == "bar"
-	area := kind == "area"
+	horizontal, area := kind == "bar", kind == "area"
 	sum := make([]float64, s.Points)
-	below := make([][]float64, n)
+	below := make([]float64, n) // of each part, at the last point
+	last := s.Points - 1
 	whole := true // no part below zero
-	for i, sr := range s.Series {
-		below[i] = slices.Clone(sum)
-		for k, v := range sr.Data {
-			if isNum(v) {
-				sum[k] += v
+	lo, hi := 0.0, 0.0
+	for k := range sum {
+		neg, pos := 0.0, 0.0
+		for i, sr := range s.Series {
+			if k == last {
+				below[i] = pos
+			}
+			if v := sr.Data[k]; isNum(v) {
+				neg, pos = neg+min(v, 0), pos+max(v, 0)
 				whole = whole && v >= 0
 			}
 		}
-	}
-	_, hi := d.reach([][]float64{sum})
-	lo := 0.0
-	if !whole {
-		for k := range sum {
-			neg, pos := 0.0, 0.0
-			for _, sr := range s.Series {
-				if v := sr.Data[k]; isNum(v) {
-					neg, pos = neg+min(v, 0), pos+max(v, 0)
-				}
-			}
-			lo, hi = min(lo, neg), max(hi, pos)
-		}
+		lo, hi = min(lo, neg), max(hi, pos)
 	}
 	d.scale(lo, hi, true)
-	peak := max(hi, -lo)
-	vf := d.valueFormat(peak)
+	vf := d.valueFormat(d.peak())
 	shades := d.shades(n)
-	if d.spec.Focus == FocusSeries {
+	if s.Focus == FocusSeries {
+		quiet := 0
 		for i := range shades {
-			k := []int{32, 18}[i%2]
-			shades[i] = `<a:schemeClr val="tx1"><a:lumMod val="` + strconv.Itoa(k*1000) + `"/><a:lumOff val="` + strconv.Itoa((100-k)*1000) + `"/></a:schemeClr>`
+			if i != s.FocusSeries { // neighbours differ
+				shades[i] = quietShades[quiet%2]
+				quiet++
+			}
 		}
 		shades[s.FocusSeries] = d.accent
 	}
-	last := s.Points - 1
-	totals := !area && whole && textWidth(d.written(hi, peak), sizeText, true, s.Face)+6 <= (d.w-140)/float64(max(s.Points, 1))
-	if horizontal {
-		totals = whole
+	d.left = d.valueRoom()
+	names := make([]label, n)
+	wide := 0.0
+	for i := range names {
+		lead := d.lead() == i
+		names[i] = label{pos: "ctr", at: last, name: true, value: lead, bold: lead, ink: inkSoft, format: vf}
+		if area {
+			names[i].pos = ""
+		}
+		if lead {
+			names[i].ink = d.inkFor(0)
+		}
+		wide = max(wide, d.labelWide(i, names[i]))
 	}
 	// Named at the side where every part there is thick enough for its name.
-	plot := d.h - d.top - 60
-	side := whole && !horizontal
+	side := whole && !horizontal && wide < d.w*0.3
 	for i := range s.Series {
-		v := s.Series[i].Data[last]
-		if !isNum(v) || v/(d.hi-d.lo)*plot < 14 {
+		if v := s.Series[i].Data[last]; !isNum(v) || v/(d.hi-d.lo)*(d.h-d.top-60) < 12 {
 			side = false
 		}
 	}
 	if !side {
 		d.key()
 	}
-	d.bottom, _ = d.catRoom(false)
-	var list []end
-	names := 0.0
-	for _, sr := range s.Series {
-		names = max(names, textWidth(sr.Text, sizeText, true, s.Face))
-	}
-	if !totals {
-		d.left = d.valueRoom()
-	} else if !horizontal {
-		d.top += 10
-	}
-	band := 0.0
 	aslant := false
+	gap := 0
 	if horizontal {
 		d.left, _ = d.catRoom(true)
-		d.right = textWidth(d.written(hi, peak), sizeText, true, s.Face) + 16
-		d.bottom = 14
-	} else if side {
-		d.right = names + 14
-		if !area {
-			band = (d.w - d.left - d.right) / float64(s.Points)
+		d.right, d.bottom = 24, 28
+		gap = d.gap(true, 1, 26)
+	} else {
+		if side {
+			d.right = wide + 26
 		}
-	}
-	if !horizontal {
 		d.bottom, aslant = d.catRoom(false)
-	}
-	gap := d.gap(horizontal, 1, map[bool]float64{true: 26, false: 64}[horizontal])
-	var b strings.Builder
-	line := `<a:ln w="` + emu(1.25) + `">` + solid(paper) + `</a:ln>`
-	for i := range s.Series {
-		b.WriteString(d.ser(mark{of: i, bar: !area, shape: solid(shades[i]) + line}))
+		gap = d.gap(false, 1, 64)
 	}
 	if side {
-		for i, sr := range s.Series {
-			mid := make([]float64, s.Points)
-			for k := range mid {
-				mid[k] = below[i][k] + sr.Data[k]/2
-			}
-			sums := sr.Values + "/2"
-			for _, o := range s.Series[:i] {
-				sums += "+" + o.Values
-			}
-			ink, bold := inkSoft, false
-			if s.Focus == FocusSeries && i == s.FocusSeries {
-				ink, bold = d.inkFor(0), true
-			}
-			thick := band / (1 + float64(gap)/100) / 2
-			list = append(list, end{series: i, values: mid, at: last, name: true, bold: bold, ink: ink, format: vf, inset: thick + 7,
-				ref: d.help(fmt.Sprintf("side%d", i+1), fmt.Sprintf(`IF(ROW(%[1]s)=MAX(ROW(%[1]s)),%s,NA())`, sr.Values, sums))})
+		off := 0.0 // from the middle of a column to its side
+		if !area {
+			off = (d.w - d.left - d.right) / float64(s.Points) / (1 + float64(gap)/100) / 2
+			d.right -= min((d.w-d.left-d.right)/float64(s.Points)/2-off, 12)
 		}
-		d.right += 4
-	}
-	lines := d.ends(list)
-	a := axis{cat: "1", val: "2", deleted: totals, grid: !totals, labels: !totals, fixed: !totals, horizontal: horizontal, reverse: horizontal, date: area && s.TimeUnit != "", mid: area, rotated: aslant}
-	if totals && !horizontal {
-		sums := ""
-		for i, sr := range s.Series {
-			if i > 0 {
-				sums += "+"
-			}
-			sums += sr.Values
+		for i := range names {
+			names[i].dx = off + 9 + d.labelWide(i, names[i])/2
 		}
-		lines += d.ser(mark{of: 0, name: "Total", ref: d.help("total", sums), values: sum, shape: unlined, marker: smoothNone, smooth: true,
-			labels: d.labels(label{pos: "t", format: vf, bold: true, ink: inkStrong, value: true})})
+		d.spread(names, func(i int) float64 { return d.yOf(below[i] + s.Series[i].Data[last]/2) })
 	}
-	for i := n; i < d.n; i++ {
-		d.hidden = append(d.hidden, i)
-	}
-	var out string
-	switch {
-	case area:
-		out = `<c:areaChart><c:grouping val="stacked"/><c:varyColors val="0"/>` + b.String() + `<c:axId val="1"/><c:axId val="2"/></c:areaChart>`
-	default:
-		dir := "col"
-		if horizontal {
-			dir = "bar"
-			a.deleted, a.grid, a.labels, a.fixed = false, true, true, true
-			d.bottom, d.right = 28, 24
+	line := `<a:ln w="` + emu(1.25) + `">` + solid(paper) + `</a:ln>`
+	var b strings.Builder
+	for i := range s.Series {
+		m := mark{of: i, bar: !area, shape: solid(shades[i]) + line}
+		if side {
+			m.labels = d.labelsAt(names[i])
 		}
-		out = d.barGroup(b.String(), "stacked", dir, gap, 100, "1", "2")
+		b.WriteString(d.ser(m))
 	}
-	if lines != "" {
-		out += `<c:lineChart><c:grouping val="standard"/><c:varyColors val="0"/>` + lines + `<c:marker val="1"/><c:axId val="1"/><c:axId val="2"/></c:lineChart>`
+	a := axis{cat: "1", val: "2", grid: true, labels: true, fixed: true, horizontal: horizontal, reverse: horizontal, date: area && s.TimeUnit != "", mid: area, rotated: aslant}
+	if area {
+		return `<c:areaChart><c:grouping val="stacked"/><c:varyColors val="0"/>` + b.String() + `<c:axId val="1"/><c:axId val="2"/></c:areaChart>` + d.axes(a)
 	}
-	return out + d.axes(a)
+	dir := "col"
+	if horizontal {
+		dir = "bar"
+	}
+	return d.barGroup(b.String(), "stacked", dir, gap, 100, "1", "2") + d.axes(a)
+}
+
+var quietShades = []string{quietBar, `<a:schemeClr val="tx1"><a:lumMod val="15000"/><a:lumOff val="85000"/></a:schemeClr>`}
+
+// telling are the points of a course worth a figure: where it began, where it
+// is now, and where it turned. All of them, where they are few. Two closer
+// than apart leave the later one.
+func telling(v []float64, apart int) []int {
+	var all []int
+	for i, x := range v {
+		if isNum(x) {
+			all = append(all, i)
+		}
+	}
+	if len(all) <= 6 && apart <= 1 {
+		return all
+	}
+	if len(all) < 2 {
+		return all
+	}
+	first, last := all[0], all[len(all)-1]
+	lo, hi := first, first
+	for _, i := range all {
+		if v[i] < v[lo] {
+			lo = i
+		}
+		if v[i] > v[hi] {
+			hi = i
+		}
+	}
+	out := []int{last}
+	near := func(i int) bool {
+		return slices.ContainsFunc(out, func(o int) bool { return max(o-i, i-o) < apart })
+	}
+	span := v[hi] - v[lo]
+	turns := []int{lo, hi}
+	if v[hi]-max(v[first], v[last]) > min(v[first], v[last])-v[lo] {
+		turns = []int{hi, lo}
+	}
+	for k, i := range turns {
+		ends := []float64{min(v[first], v[last]) - v[i], v[i] - max(v[first], v[last])}
+		if i != first && i != last && max(ends[0], ends[1]) > span*[]float64{0.05, 0.25}[k] && !near(i) {
+			out = append(out, i)
+		}
+	}
+	if !near(first) {
+		out = append(out, first)
+	}
+	slices.Sort(out)
+	return out
 }
 
 // rate draws a measure as columns and its percentage as a line in a band of
-// its own above them. Each has its own scale and neither shows an axis: every
-// value is written. Two unseen series keep the bands apart, whatever the data
-// becomes: one asks for room over the columns, one for room under the line.
+// its own above them. Neither shows an axis: the figures that tell the course
+// are written, both of the same months. The two scales are set so that the
+// bands keep apart; an edit sets them anew.
 func (d *draw) rate() string {
 	s := d.spec
-	m, r := 0, s.Rate-1
-	if r == 0 {
-		m = 1
-	}
-	col, pct := s.Series[m], s.Series[r]
-	if s.Legend {
+	col, pct := s.Series[0], s.Series[1]
+	if s.Subtitle != "" {
 		d.key()
 	}
 	d.bottom, _ = d.catRoom(false)
 	lo, hi := d.reach([][]float64{col.Data})
 	plo, phi := d.reach([][]float64{pct.Data})
-	peak := max(math.Abs(lo), math.Abs(hi))
-	vf := d.valueFormat(peak)
+	vf := d.valueFormat(max(math.Abs(lo), math.Abs(hi)))
 	ps := *d
-	ps.spec.Percent, ps.spec.Symbol = true, ""
+	ps.spec.percent, ps.spec.decimals = true, s.rateDecimals
 	pf := ps.valueFormat(max(math.Abs(plo), math.Abs(phi)))
-	// Where the columns stand close, their numbers have fewer figures, and
-	// where not even those fit, only the percentages are written.
-	slot := (d.w-d.left-d.right)/float64(max(s.Points, 1)) - 5
-	vf = d.shorter(vf, col.Data, slot, false)
-	pf = d.shorter(pf, pct.Data, slot, true)
-	said := d.widest(vf, col.Data, false) <= slot
-	d.axisFormat = vf
-	fill := func(v float64) []float64 {
-		out := make([]float64, s.Points)
-		for i := range out {
-			out[i] = v
+	below := plo < 0 // its zero is shown
+	if below {
+		d.left += textWidth("0%", sizeText, false, s.Face) + 6
+	}
+	slot := (d.w - d.left - d.right) / float64(max(s.Points, 1))
+	lead := 1 // the percentage stands out, unless the other is asked for
+	if s.Focus == FocusSeries {
+		lead = s.FocusSeries
+	}
+	apart := int(math.Ceil((max(d.widest(vf, col.Data, true), d.widest(pf, pct.Data, true)) + 6) / slot))
+	at := telling(s.Series[lead].Data, apart)
+	shapes := []string{solid(quietBar), stroke(d.accent, 2.5)}
+	if lead == 0 {
+		shapes = []string{solid(d.accent), stroke(axisInk, 2)}
+	}
+	said := [2]string{}
+	for i, f := range []string{vf, pf} {
+		var ls []label
+		for _, k := range at {
+			if !isNum(s.Series[i].Data[k]) {
+				continue
+			}
+			l := label{pos: []string{"outEnd", "t"}[i], at: k, format: f, value: true, ink: inkSoft}
+			if i == lead {
+				l.bold, l.ink = true, d.accent
+			}
+			ls = append(ls, l)
 		}
-		return out
+		said[i] = d.labelsAt(ls...)
 	}
-	span := max(phi-plo, 0.4*math.Abs(phi))
-	quiet, strong := solid(quietBar), d.accent
-	colLabels := ""
-	if said {
-		colLabels = d.labels(label{pos: "outEnd", format: vf, ink: inkSoft, value: true})
+	lo = min(lo, 0) * 1.2
+	hi = max(hi, 0)
+	if hi == lo {
+		hi = 1
 	}
-	bars := d.barGroup(d.ser(mark{of: m, bar: true, shape: quiet + unlined, labels: colLabels}), "clustered", "col", d.gap(false, 1, 64), 0, "1", "2")
-	first := d.n
-	room := `<c:lineChart><c:grouping val="standard"/><c:varyColors val="0"/>` + d.ser(mark{of: m, name: "(room for " + pct.Text + ")", ref: d.help("above", fmt.Sprintf(`IF(ROW(%[1]s)>0,MAX(%[1]s,0)*1.5)`, col.Values)), values: fill(max(hi, 0) * 1.5), shape: unlined, marker: smoothNone, smooth: true}) +
-		`<c:marker val="1"/><c:axId val="1"/><c:axId val="2"/></c:lineChart>`
-	line := `<c:lineChart><c:grouping val="standard"/><c:varyColors val="0"/>` + d.ser(mark{of: r, shape: stroke(strong, 2.5), marker: smoothNone, smooth: true, labels: d.labels(label{pos: "t", format: pf, bold: true, ink: strong, value: true})}) +
-		d.ser(mark{of: r, name: "(room for " + col.Text + ")", ref: d.help("below", fmt.Sprintf(`IF(ROW(%[1]s)>0,MAX(%[1]s)-3.6*MAX(MAX(%[1]s)-MIN(%[1]s),0.4*ABS(MAX(%[1]s))))`, pct.Values)), values: fill(phi - 3.6*span), shape: unlined, marker: smoothNone, smooth: true}) +
+	d.axisFormat, d.unit = vf, niceStep((hi-lo)/4)
+	d.fixLo, d.fixHi = lo, lo+(hi-lo)/0.6
+	bars := d.barGroup(d.ser(mark{of: 0, bar: true, shape: shapes[0] + unlined, labels: said[0]}), "clustered", "col", d.gap(false, 1, 64), 0, "1", "2") // its axes come after both groups
+	axes := d.axes(axis{cat: "1", val: "2"})
+	line := `<c:lineChart><c:grouping val="standard"/><c:varyColors val="0"/>` + d.ser(mark{of: 1, shape: shapes[1], marker: smoothNone, smooth: true, labels: said[1]}) +
 		`<c:marker val="1"/><c:axId val="3"/><c:axId val="4"/></c:lineChart>`
-	d.hidden = append(d.hidden, first, first+2)
-	return bars + room + line + d.axes(axis{cat: "1", val: "2"}) + d.axes(axis{cat: "3", val: "4", catDeleted: true, far: true})
+	band := 0.17
+	if below {
+		plo, phi, band = min(plo, 0), max(phi, 0), 0.21
+	}
+	each := max(phi-plo, 0.25*math.Abs(phi), 0.001) / band // of the scale, from the bottom to the top
+	d.unit = niceStep(each * band / 2)
+	d.fixLo = math.Floor((phi-0.9*each)/d.unit) * d.unit
+	d.fixHi = phi + 0.1*each
+	d.axisFormat = `;;0%`
+	return bars + line + axes + d.axes(axis{cat: "3", val: "4", catDeleted: !below, zero: true, labels: below, fixed: true, far: !below, least: below})
 }
 
 func (d *draw) pie() string {
@@ -1229,12 +1244,29 @@ func (d *draw) pie() string {
 	size := d.h - d.top - d.bottom
 	d.left = (d.w - size) / 2
 	d.right = d.left
+	focused := s.Focus == FocusCategory
 	var pts strings.Builder
 	for i, c := range d.shades(max(s.Points, 1)) {
+		if focused {
+			c = quietShades[i%2]
+			if i == s.Points-1 && i%2 == 0 && s.FocusAt != 0 && s.FocusAt != i { // next to the first
+				c = `<a:schemeClr val="tx1"><a:lumMod val="35000"/><a:lumOff val="65000"/></a:schemeClr>`
+			}
+			if i == s.FocusAt {
+				c = d.accent
+			}
+		}
 		pts.WriteString(`<c:dPt><c:idx val="` + strconv.Itoa(i) + `"/><c:bubble3D val="0"/><c:spPr>` + solid(c) + `<a:ln w="` + emu(1.75) + `">` + solid(paper) + `</a:ln></c:spPr></c:dPt>`)
 	}
-	labels := `<c:dLbls><c:numFmt formatCode="0%" sourceLinked="0"/><c:spPr><a:noFill/>` + unlined + `</c:spPr>` + d.text(sizeText, false, inkStrong, "") +
-		`<c:dLblPos val="outEnd"/><c:showLegendKey val="0"/><c:showVal val="0"/><c:showCatName val="1"/><c:showSerName val="0"/><c:showPercent val="1"/><c:showBubbleSize val="0"/><c:separator>` + "\n" + `</c:separator><c:showLeaderLines val="0"/></c:dLbls>`
+	body := func(bold bool, ink string) string {
+		return `<c:numFmt formatCode="0%" sourceLinked="0"/><c:spPr><a:noFill/>` + unlined + `</c:spPr>` + d.text(sizeText, bold, ink, "") +
+			`<c:dLblPos val="outEnd"/><c:showLegendKey val="0"/><c:showVal val="0"/><c:showCatName val="1"/><c:showSerName val="0"/><c:showPercent val="1"/><c:showBubbleSize val="0"/><c:separator>` + "\n" + `</c:separator>`
+	}
+	one := ""
+	if focused {
+		one = `<c:dLbl><c:idx val="` + strconv.Itoa(s.FocusAt) + `"/>` + body(true, inkStrong) + `</c:dLbl>`
+	}
+	labels := `<c:dLbls>` + one + body(false, inkSoft) + `<c:showLeaderLines val="0"/></c:dLbls>`
 	return `<c:pieChart><c:varyColors val="1"/>` + d.ser(mark{of: 0, shape: solid(d.accent), points: pts.String(), labels: labels}) + `<c:firstSliceAng val="0"/></c:pieChart>`
 }
 
@@ -1270,23 +1302,20 @@ func (d *draw) scatter() string {
 		ax("1", "2", "b", s.CategoryFormat, false, s.CategoryName) + ax("2", "1", "l", d.axisFormat, true, s.Series[0].Name)
 }
 
+var numFormat = regexp.MustCompile(`^(?:"([^"]*)")?#,##0(?:\.(0+))?(,*)(%?)(?:"([^"]*)")?$`)
+
 // FormatNumber shows a number in one of the formats made here, for measuring.
 func FormatNumber(v float64, format string) string {
-	div := 1.0
 	f, _, _ := strings.Cut(format, ";")
-	switch {
-	case strings.Contains(f, `,,"M"`):
-		div = 1e6
-	case strings.Contains(f, `,"K"`):
-		div = 1e3
-	case strings.HasSuffix(f, "%"):
-		div = 0.01
+	g := numFormat.FindStringSubmatch(f)
+	if g == nil {
+		return strconv.FormatFloat(v, 'f', -1, 64)
 	}
-	dec := 0
-	if i := strings.LastIndexByte(f, '.'); i >= 0 {
-		dec = strings.Count(f[i:], "0")
+	v /= math.Pow(1000, float64(len(g[3])))
+	if g[4] != "" {
+		v *= 100
 	}
-	t := strconv.FormatFloat(math.Abs(v)/div, 'f', dec, 64)
+	t := strconv.FormatFloat(math.Abs(v), 'f', len(g[2]), 64)
 	whole, rest, _ := strings.Cut(t, ".")
 	for i := len(whole) - 3; i > 0; i -= 3 {
 		whole = whole[:i] + "," + whole[i:]
@@ -1294,21 +1323,11 @@ func FormatNumber(v float64, format string) string {
 	if rest != "" {
 		whole += "." + rest
 	}
+	t = g[1] + whole + g[4] + g[5]
 	if v < 0 {
-		whole = "-" + whole
+		t = "-" + t
 	}
-	q := strings.Split(f, `"`)
-	for i := 1; i < len(q); i += 2 {
-		if i == 1 && strings.HasPrefix(f, `"`) {
-			whole = q[i] + whole
-		} else {
-			whole += q[i]
-		}
-	}
-	if strings.HasSuffix(f, "%") {
-		whole += "%"
-	}
-	return whole
+	return t
 }
 
 func esc(s string) string { return string(xmlEscape(s)) }
@@ -1346,22 +1365,4 @@ func (d *draw) widest(format string, values []float64, bold bool) float64 {
 		}
 	}
 	return wide
-}
-
-// shorter takes decimals off a format until its numbers are no wider than
-// room.
-func (d *draw) shorter(format string, values []float64, room float64, bold bool) string {
-	for d.widest(format, values, bold) > room {
-		var cut string
-		switch {
-		case strings.Contains(format, ".00"):
-			cut = strings.ReplaceAll(format, ".00", ".0")
-		case strings.Contains(format, ".0"):
-			cut = strings.ReplaceAll(format, ".0", "")
-		default:
-			return format
-		}
-		format = cut
-	}
-	return format
 }

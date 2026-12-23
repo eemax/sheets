@@ -31,6 +31,15 @@ type ChartEdit struct {
 	// Values are the series from now on, Add ones to add and Drop ones to
 	// leave out, by their name or values.
 	Values, Add, Drop []string
+
+	// What only a chart in the house style has; House brings another into it.
+	House          bool
+	Type, Subtitle string
+	Focus, Against string // by name; "none" for nothing
+}
+
+func (ed ChartEdit) ofHouse() bool {
+	return ed.House || ed.Type != "" || ed.Subtitle != "" || ed.Focus != "" || ed.Against != ""
 }
 
 // ChartChange tells what became of a chart.
@@ -38,6 +47,7 @@ type ChartChange struct {
 	Before, After []byte // the file
 	Was, Now      grid.Chart
 	Notes         []string
+	Spec          *ChartSpec // of a chart in the house style, as it is now
 }
 
 var (
@@ -195,10 +205,7 @@ func (p *pkg) saveParts(path string, data []byte, parts map[string][]byte, dryRu
 	if err != nil {
 		return nil, err
 	}
-	if dryRun {
-		return out, wouldSave(path, out, nil)
-	}
-	return out, writeAtomic(path, out)
+	return out, saveWhole(path, out, dryRun)
 }
 
 // DeleteChart takes the chart anchored at a cell off its sheet, and the parts
@@ -227,8 +234,20 @@ func DeleteChart(path, sheet, cell string, dryRun bool) (*ChartChange, error) {
 	if err := p.dropRels(drawing, b, parts); err != nil {
 		return nil, err
 	}
-	res.After, err = p.saveParts(path, data, parts, dryRun)
-	return res, err
+	if res.After, err = p.repack(data, parts); err != nil {
+		return nil, err
+	}
+	if res.After, err = nameCharts(res.After, nil); err != nil {
+		return nil, err
+	}
+	return res, saveWhole(path, res.After, dryRun)
+}
+
+func saveWhole(path string, out []byte, dryRun bool) error {
+	if dryRun {
+		return wouldSave(path, out, nil)
+	}
+	return writeAtomic(path, out)
 }
 
 // dropRels takes the relationships of a part to charts it no longer names out
@@ -338,13 +357,16 @@ func SetChart(path, sheet, cell string, ed ChartEdit, dryRun bool) (*ChartChange
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
-	part, _, _, err := p.chartAt(sheet, cell)
+	part, drawing, anchor, err := p.chartAt(sheet, cell)
 	if err != nil {
 		return nil, err
 	}
 	b, err := p.raw(part)
 	if err != nil {
 		return nil, err
+	}
+	if done, res, err := p.setHouse(path, data, houseChart{sheet: sheet, cell: cell, part: part, drawing: drawing, anchor: anchor}, ed, dryRun); done || err != nil {
+		return res, err
 	}
 	if !chartRoot.Match(b) || bytes.Contains(b, []byte("drawing/2014/chartex")) {
 		return nil, fmt.Errorf("the chart is of a kind newer than Excel 2016's others (waterfall, treemap, funnel, …), which sheets does not change")
