@@ -1,0 +1,339 @@
+package xlsx
+
+import (
+	"io/fs"
+	"maps"
+	"slices"
+	"sync"
+	"sync/atomic"
+
+	"github.com/eemax/sheets/internal/grid"
+)
+
+// A State is a file as it is at one moment, held in memory. It never changes:
+// what a command saves is another State. So one can be kept, read from several
+// goroutines, and gone back to.
+//
+// What is worked out of a state stays with it: its parsed cells, and what the
+// next edit has to know of the workbook (see facts.go). Its bytes may not be
+// written yet: a typed cell gives the cells and results of the next state at
+// once, and the file when somebody asks for it (see quick.go).
+type State struct {
+	mu    sync.Mutex
+	data  []byte
+	loose []byte // the file not put together yet, or still at hand so (see loose.go)
+	err   error
+	sound bool       // known to hold nothing Excel refuses
+	quick *quickEdit // what writes data; nil when only data itself is known
+
+	gridMu  sync.Mutex
+	grid    *grid.Workbook
+	gridErr error
+	lays    map[string]*layout // read with grid, where that was read
+
+	factsMu sync.Mutex
+	facts   *facts
+	reads   atomic.Pointer[reading] // what the edit that made it knew of its formulas, until its facts are known
+
+	sightMu  sync.Mutex // see sight_state.go
+	sight    *Sight
+	sightErr error
+	rulesMu  sync.Mutex
+	rules    map[string][]Rule // by lower-cased sheet
+
+	shelf *shelf
+}
+
+// NewState is a file read into memory.
+func NewState(data []byte) *State { return &State{data: data} }
+
+// newLoose is a file a command of a run left for the next.
+func newLoose(data []byte) *State {
+	if isLoose(data) {
+		return &State{loose: data}
+	}
+	return NewState(data)
+}
+
+// Data is the file, written now if it was not yet.
+func (st *State) Data() ([]byte, error) { return st.file(true) }
+
+// now is Data for who only reads in it: a loose file as it is.
+func (st *State) now() ([]byte, error) { return st.file(false) }
+
+func (st *State) file(whole bool) ([]byte, error) {
+	if st == nil {
+		return nil, fs.ErrNotExist
+	}
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if st.data == nil && st.loose == nil && st.err == nil {
+		var b []byte
+		if b, st.err = st.quick.write(); st.err == nil {
+			if isLoose(b) {
+				st.loose = b
+			} else {
+				st.data = b
+			}
+			if st.quick.depth >= quickDepth {
+				st.quick = nil // the states before it need not be kept for it
+			}
+		}
+		st.shelf.use(st)
+	}
+	if whole && st.data == nil && st.err == nil {
+		st.data, st.err = tight(st.loose)
+	}
+	if !whole && st.loose != nil {
+		return st.loose, nil
+	}
+	return st.data, st.err
+}
+
+// quickDepth is how many typed edits may stand one on the other before a file is
+// written to go on from.
+const quickDepth = 200
+
+// A shelf holds what is worked out of the versions of one workbook that were
+// used last. A program keeps a long history of them, and each may hold its file
+// (a typed cell's can be written again), its cells and what is known of its
+// formulas, tens of megabytes: of the others only what that comes from is kept.
+type shelf struct {
+	mu   sync.Mutex
+	list []*State // the last used last
+	warm *warmer
+}
+
+// shelved is how many versions stay at hand whole.
+const shelved = 6
+
+// Follow puts a version of a workbook on the shelf of the one it was made from.
+func (st *State) Follow(before *State) {
+	if st == nil || st.onShelf() != nil {
+		return
+	}
+	sh := before.onShelf()
+	if sh != nil {
+		sh.use(before) // others may be made from it: a program tries things
+	} else {
+		sh = &shelf{warm: &warmer{}}
+	}
+	st.mu.Lock()
+	st.shelf = sh
+	st.mu.Unlock()
+	sh.use(st)
+}
+
+func (st *State) onShelf() *shelf {
+	if st == nil {
+		return nil
+	}
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	return st.shelf
+}
+
+func (sh *shelf) use(st *State) {
+	if sh == nil {
+		return
+	}
+	sh.mu.Lock()
+	var off *State
+	if i := slices.Index(sh.list, st); i >= 0 {
+		sh.list = slices.Delete(sh.list, i, i+1)
+	} else if len(sh.list) >= shelved {
+		off = sh.list[0]
+		sh.list = slices.Delete(sh.list, 0, 1)
+	}
+	sh.list = append(sh.list, st)
+	sh.mu.Unlock()
+	if off != nil {
+		go off.unload() // it may be at work: not for this one to wait for
+	}
+}
+
+// unload drops what can be worked out again. Who uses it now has it already.
+func (st *State) unload() {
+	st.mu.Lock()
+	typed := st.quick != nil
+	if typed {
+		st.data, st.loose = nil, nil
+	} else if st.data != nil {
+		st.loose = nil
+	}
+	st.mu.Unlock()
+	if typed {
+		return // its cells are those of the state before but for a few rows
+	}
+	st.gridMu.Lock()
+	st.grid, st.lays = nil, nil
+	st.gridMu.Unlock()
+	st.factsMu.Lock()
+	st.facts = nil
+	st.reads.Store(nil)
+	st.factsMu.Unlock()
+	st.sightMu.Lock()
+	st.sight = nil
+	st.sightMu.Unlock()
+	st.rulesMu.Lock()
+	st.rules = nil
+	st.rulesMu.Unlock()
+}
+
+// told is what is known already of what the state's formulas read.
+func (st *State) told() *reading {
+	if st == nil {
+		return nil
+	}
+	if !st.factsMu.TryLock() { // being worked out: not for an edit to wait for
+		return st.reads.Load()
+	}
+	defer st.factsMu.Unlock()
+	if st.facts != nil {
+		if st.facts.reads != nil {
+			return st.facts.reads
+		}
+		return st.facts.told
+	}
+	return st.reads.Load()
+}
+
+// from has a state take what the edit that made it knew of its formulas.
+func (st *State) from(res *calcResult) *State {
+	if res != nil && res.reads != nil {
+		r := *res.reads // it may be that of the state before, which others read
+		if !r.acyclic && !r.outside {
+			r.acyclic = !res.cycle && !r.linked
+		}
+		st.reads.Store(&r)
+	}
+	return st
+}
+
+// bytes is Data for a caller that can do nothing about an error: nil then.
+func (st *State) bytes() []byte {
+	if st == nil {
+		return nil
+	}
+	b, _ := st.Data()
+	return b
+}
+
+// Written is written, for the package cli.
+func (st *State) Written() bool { return st.written() }
+
+// whole tells whether the file is there, put together, without doing it.
+func (st *State) whole() bool {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	return st.data != nil
+}
+
+// written tells whether the file is there without writing it.
+func (st *State) written() bool {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	return st.data != nil || st.loose != nil || st.quick == nil
+}
+
+// Grid is the workbook's cells, for reading only: whoever keeps the state
+// shares them. Cells is a copy of one's own.
+func (st *State) Grid() (*grid.Workbook, error) {
+	st.gridMu.Lock()
+	defer st.gridMu.Unlock()
+	if st.grid == nil && st.gridErr == nil {
+		data, err := st.now()
+		if err != nil {
+			return nil, err
+		}
+		p, err := packageOf(data)
+		if err != nil {
+			st.gridErr = err
+			return nil, err
+		}
+		p.withLooks = true
+		st.grid, st.lays, _, st.gridErr = p.parse()
+		st.onShelf().use(st)
+	}
+	return st.grid, st.gridErr
+}
+
+// read is the workbook's cells where they were read already, else nil.
+func (st *State) read() *grid.Workbook {
+	if st == nil || !st.gridMu.TryLock() {
+		return nil
+	}
+	defer st.gridMu.Unlock()
+	return st.grid
+}
+
+// Cells is the workbook as ReadBytes gives it: the caller may change it, as
+// reading a formula without a result does.
+func (st *State) Cells() (*grid.Workbook, error) {
+	wb, err := st.Grid()
+	if err != nil {
+		return nil, err
+	}
+	return ownCells(wb), nil
+}
+
+// layouts are the layouts of the sheets (see layout), one's own copy.
+func (st *State) layouts() map[string]*layout {
+	if _, err := st.Grid(); err != nil {
+		return nil
+	}
+	st.gridMu.Lock()
+	lays := st.lays
+	st.gridMu.Unlock()
+	if lays == nil { // of a state typed into, whose file is read for them alone
+		data, err := st.now()
+		if err != nil {
+			return nil
+		}
+		if _, lays, _, err = parse(data); err != nil {
+			return nil
+		}
+		return lays
+	}
+	out := make(map[string]*layout, len(lays))
+	for name, l := range lays {
+		c := *l
+		c.cells, c.rows, c.tables, c.links = slices.Clone(l.cells), slices.Clone(l.rows), slices.Clone(l.tables), slices.Clone(l.links)
+		c.spills, c.looks = maps.Clone(l.spills), nil
+		out[name] = &c
+	}
+	return out
+}
+
+func ownCells(wb *grid.Workbook) *grid.Workbook {
+	c := wb.Copy()
+	if wb.Resolver != nil {
+		c.Resolver = &calc{wb: c}
+	}
+	return c
+}
+
+// stateOf is the state a running batch holds whose file is data: what is
+// known of it need not be worked out again.
+func stateOf(data []byte) *State {
+	if len(data) == 0 {
+		return nil
+	}
+	batchMu.Lock()
+	defer batchMu.Unlock()
+	for _, b := range batches {
+		for _, st := range [2]*State{b.state, b.start} {
+			if st != nil && st.mu.TryLock() {
+				same := sameBytes(st.data, data) || sameBytes(st.loose, data)
+				st.mu.Unlock()
+				if same {
+					return st
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// sameBytes tells whether a and b are one and the same slice.
+func sameBytes(a, b []byte) bool { return len(a) == len(b) && len(a) > 0 && &a[0] == &b[0] }

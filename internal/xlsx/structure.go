@@ -1,8 +1,6 @@
 package xlsx
 
 import (
-	"archive/zip"
-	"bytes"
 	"fmt"
 	"maps"
 	"path"
@@ -396,6 +394,7 @@ func (e *Editor) relines(target string, cols, whole bool, ins *lineInsert, rewri
 		}
 		return f
 	}
+	e.ready(e.f.GetSheetList()...)
 	rs := e.resolver()
 	spills := map[string]map[[2]int]grid.Range{}
 	for sheet, lay := range e.layouts {
@@ -434,12 +433,22 @@ func (e *Editor) relines(target string, cols, whole bool, ins *lineInsert, rewri
 	// Each formula goes back as it was: a dynamic array as one, any other
 	// as a plain formula, however its text reads.
 	dynamic := map[cellKey]bool{}
-	for _, f := range all {
+	// What the lines do to each formula takes longest, and none waits for
+	// another's.
+	texts, reach := make([]string, len(all)), make([]bool, len(all))
+	sideBySide(len(all), func(from, to int) {
+		for i := from; i < to; i++ {
+			f := all[i]
+			texts[i] = grown(f.text, f.sheet)
+			reach[i] = texts[i] != rewrite(f.text, f.sheet) || movedResult(rs, f.sheet, f.row, f.col, f.text, target, hit)
+		}
+	})
+	for i, f := range all {
 		wasDynamic := e.wasDynamic(f.sheet, grid.CellName(f.row, f.col))
 		if err := e.f.SetCellFormula(f.sheet, grid.CellName(f.row, f.col), ""); err != nil {
 			return err
 		}
-		m := formulaAt{sheet: f.sheet, row: f.row, col: f.col, text: grown(f.text, f.sheet), pending: f.pending, stored: f.stored, staleRes: f.staleRes, unprefixed: f.unprefixed,
+		m := formulaAt{sheet: f.sheet, row: f.row, col: f.col, text: texts[i], pending: f.pending, stored: f.stored, staleRes: f.staleRes, unprefixed: f.unprefixed,
 			written: f.written, prior: f.prior, priorKnown: f.priorKnown, priorBlank: f.priorBlank}
 		rg, isArray := arrays[keyOf(f.sheet, f.row, f.col)]
 		if strings.EqualFold(f.sheet, target) {
@@ -469,7 +478,7 @@ func (e *Editor) relines(target string, cols, whole bool, ins *lineInsert, rewri
 		// Lines that come or go below or right of a blocked array may take
 		// away what blocks it.
 		freed := wasDynamic && strings.EqualFold(f.sheet, target) && e.isBlocked(f) && hit(grid.Range{R1: f.row, C1: f.col, R2: grid.MaxRows, C2: grid.MaxCols})
-		if freed || e.recompute[keyOf(f.sheet, f.row, f.col)] || m.text != rewrite(f.text, f.sheet) || movedResult(rs, f.sheet, f.row, f.col, f.text, target, hit) {
+		if freed || e.recompute[keyOf(f.sheet, f.row, f.col)] || reach[i] {
 			recompute[keyOf(m.sheet, m.row, m.col)] = true
 		}
 	}
@@ -1208,19 +1217,14 @@ func (e *Editor) attachedTo(from string) (func(to string) error, error) {
 		return nil, nil
 	}
 	// Written out, the package holds the session's notes too.
-	buf, err := writeWorkbook(e.f)
+	list, err := writeWorkbook(e.f)
 	if err != nil {
 		return nil, err
 	}
-	zr, err := zip.NewReader(bytes.NewReader(buf.Bytes()), int64(buf.Len()))
-	if err != nil {
-		return nil, err
-	}
-	p := &pkg{files: map[string]*zip.File{}}
+	p := pkgOf(list)
 	comments := 0
-	for _, zf := range zr.File {
-		p.files[strings.ToLower(zf.Name)] = zf
-		if strings.HasPrefix(zf.Name, "xl/comments") {
+	for _, zp := range list {
+		if strings.HasPrefix(zp.name, "xl/comments") {
 			comments++
 		}
 	}
@@ -1301,7 +1305,6 @@ func (e *Editor) CopySheet(from, to string) ([]string, error) {
 			return nil, err
 		}
 	}
-	e.trail = append(e.trail, RowOp{LineOp: LineOp{Sheet: from, To: to}, Copied: true})
 	for _, m := range e.patches.cellMarks() {
 		if m[from] != nil {
 			m[to] = maps.Clone(m[from])
@@ -1362,6 +1365,7 @@ func (e *Editor) CopySheet(from, to string) ([]string, error) {
 		cp := s.Clone()
 		cp.Name, cp.Tables = to, nil
 		e.wb.Sheets = append(e.wb.Sheets, cp)
+		e.recordSheet(to, from)
 		e.extent[to] = s.Used()
 	}
 	// What its arrays fill is theirs, as on the original: not in their way.
@@ -1399,7 +1403,39 @@ func (e *Editor) SetVisible(name string, visible bool) error {
 			return fmt.Errorf("cannot hide %q: a workbook needs a visible sheet", name)
 		}
 	}
-	return e.f.SetSheetVisible(name, visible)
+	if err := e.f.SetSheetVisible(name, visible); err != nil {
+		return err
+	}
+	if visible {
+		return nil
+	}
+	// The sheet shown, or chosen with it, is not hidden like that: another is shown
+	// first, the next that can be, or else the one before, as in Excel.
+	v, _ := e.f.GetSheetVisible(name)
+	list := e.f.GetSheetList()
+	at := slices.Index(list, name)
+	if !v && e.f.GetActiveSheetIndex() != at {
+		return nil
+	}
+	seen := func(i int) bool { ok, _ := e.f.GetSheetVisible(list[i]); return ok }
+	next := at + 1
+	for next < len(list) && !seen(next) {
+		next++
+	}
+	if next == len(list) {
+		for next = at - 1; next >= 0 && !seen(next); next-- {
+		}
+	}
+	if next >= 0 {
+		e.f.SetActiveSheet(next)
+	}
+	if err := e.f.SetSheetVisible(name, false); err != nil {
+		return err
+	}
+	if v, _ := e.f.GetSheetVisible(name); v {
+		return fmt.Errorf("cannot hide %q: it is the sheet shown, and no other could be shown in its place", name)
+	}
+	return nil
 }
 
 // newRefErrors compares formulas before and after structural edits and

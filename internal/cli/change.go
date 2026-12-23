@@ -246,7 +246,6 @@ type session struct {
 	written    map[cellPos]string // sheet as spelled
 	results    map[cellPos]*resultTrack
 	ops        []xlsx.LineOp
-	trail      xlsx.Trail               // and all that moved rows
 	order      []string                 // sheet names, in order, for listing
 	apart      map[cellPos]xlsx.Apart   // cells below a plain range not as Excel leaves them
 	looks      map[cellPos]xlsx.NewLook // new cells unlike their column; col 0: a row like its header
@@ -256,6 +255,14 @@ type session struct {
 	names      []xlsx.NameOp // names renamed, in order
 	typed      map[cellPos]xlsx.TypedCell
 	outlined   bool // a file it changed has groups of rows or columns
+	went       []xlsx.Went
+	took       []Took // see tookColumn
+	// held: of a workbook a program holds. Its files before and after are
+	// asked for by the report alone (see held.go); tried is what a dry run of a
+	// batch would have left.
+	held     bool
+	tried    *xlsx.State
+	restyled bool // cells were given a look
 }
 
 func newSession(path string) *session {
@@ -270,10 +277,24 @@ func batchSession(path string, start []byte) *session {
 	return s
 }
 
+// begins follows a batch from the file as it began; on a workbook a program
+// holds, it goes on in the session of the whole change.
+func (a *app) begins(path string, b *xlsx.Batch) {
+	if a.session == nil || !a.session.held {
+		a.session = batchSession(path, b.Start())
+	}
+}
+
 // ended closes a batch's session on the file it left: none when it saved
 // nothing.
 func (a *app) ended(b *xlsx.Batch) {
 	if a.session == nil {
+		return
+	}
+	if a.session.held {
+		if b.Changed() {
+			a.session.tried = b.State() // what a dry run reports on
+		}
 		return
 	}
 	if !b.Changed() {
@@ -294,7 +315,9 @@ func (s *session) add(ed book.Editor) {
 	if !s.started {
 		s.before, s.started = t.Before(), true
 	}
-	s.after = t.After()
+	if out := t.After(); out != nil || !s.held {
+		s.after = out
+	}
 	if vo, ok := ed.(book.ValuesOnly); ok && vo.HoldsValues() {
 		s.valuesOnly = true
 	}
@@ -309,10 +332,22 @@ func (s *session) add(ed book.Editor) {
 	}
 }
 
+// eachWritten calls fn for the cells written, those of a sheet of values among
+// them.
+func (s *session) eachWritten(fn func(cellPos)) {
+	for p := range s.written {
+		fn(p)
+	}
+	if s.cells.Len() > 0 && len(s.order) > 0 {
+		sheet := strings.ToLower(s.order[0]) // the one there is
+		s.cells.Each(func(row, col int) { fn(cellPos{sheet: sheet, row: row, col: col}) })
+	}
+}
+
 // effects takes in one part of a session: its moves of rows, columns and
 // sheets carry what earlier parts found to where it is now.
 func (s *session) effects(ef xlsx.Effects) {
-	s.trail = append(s.trail, ef.Trail...)
+	s.went = append(s.went, ef.Went...)
 	for _, op := range ef.Names {
 		s.nameRenamed(op)
 	}
@@ -605,10 +640,12 @@ func (s *session) renamed() map[string]string {
 func (s *session) report() *changeReport {
 	r := &changeReport{ValuesOnly: s.valuesOnly, Uncounted: s.uncounted, Cells: len(s.written)}
 	if s.valuesOnly {
+		var cells xlsx.CellSet // s stays as it is: others may be reading it
+		cells.Join(&s.cells)
 		for p := range s.written { // by a step of the full editor
-			s.cells.Add(p.row, p.col)
+			cells.Add(p.row, p.col)
 		}
-		r.Cells = s.cells.Len()
+		r.Cells = cells.Len()
 		return r
 	}
 	order := map[string]int{}
@@ -1251,7 +1288,7 @@ func (a *app) printChange(r *changeReport) {
 	if len(r.FeaturesChangedList) > 0 {
 		var parts []string
 		for _, f := range r.FeaturesChangedList {
-			before, after := apart(f.Before, f.After, 60)
+			before, after := tellApart(f.Before, f.After, 60)
 			parts = append(parts, fmt.Sprintf("%s %s (%s → %s)", strings.ReplaceAll(f.Kind, "_", " "), f.Where, grid.Truncate(before, 60), grid.Truncate(after, 60)))
 		}
 		a.printf("changed: %s%s\n", strings.Join(parts, ", "), more(r.FeaturesChanged, len(r.FeaturesChangedList)))

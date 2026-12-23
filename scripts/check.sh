@@ -18,6 +18,7 @@ timed="$timed|TestCheckAgainstLarge|TestLostFeaturesMany|TestChangeLarge"
 timed="$timed|TestGroupManyLines|TestTypedAsExcel|TestLongTexts|TestFoldedAwayOfManyGroups"
 timed="$timed|TestSightLarge|TestPaintStripes|TestDamagedFiles|TestFuzz|TestEditsDeterministic|TestHangIsAFinding|TestSlowEditIsNoHang"
 timed="$timed|TestRunawaysStop|TestRunawaysTogether|TestCostsAreCounted"
+timed="$timed|TestTypedNamesAndTables|TestWarming" # 5 s for the work beside to end
 timed="^($timed)\$"
 
 # -json for an exact count; the summary prints each package's line and a failing test's output.

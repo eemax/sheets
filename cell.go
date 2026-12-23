@@ -1,0 +1,275 @@
+package sheets
+
+import (
+	"cmp"
+	"iter"
+	"slices"
+	"strings"
+
+	"github.com/eemax/sheets/internal/book"
+	"github.com/eemax/sheets/internal/engine"
+	"github.com/eemax/sheets/internal/grid"
+	"github.com/eemax/sheets/internal/xlsx"
+)
+
+// Kind is what a cell holds.
+type Kind string
+
+const (
+	Empty  Kind = ""
+	Text   Kind = "text"
+	Number Kind = "number" // dates and times too, as Excel has them
+	Bool   Kind = "bool"
+	Error  Kind = "error"
+)
+
+// A Cell is what one cell holds: a value, or a formula and its result.
+type Cell struct {
+	Kind   Kind
+	Text   string // a text, or an error's code (#DIV/0!)
+	Number float64
+	Bool   bool
+	// Formula is as Excel shows it, "=SUM(B2:B9)"; "" where there is none.
+	Formula string
+	// Unknown: the formula's result cannot be told without Excel. Kind is Empty.
+	Unknown bool
+	// Format is the cell's number format: "" for General, 0.00, yyyy-mm-dd.
+	Format string
+
+	format   grid.Format
+	date1904 bool
+}
+
+// String gives the value plainly, as `sheets read` does: ISO dates, numbers
+// without separators, and "?" for a result that is not known.
+func (c Cell) String() string {
+	if c.Unknown {
+		return "?"
+	}
+	g := c.grid()
+	return grid.Display(&g, c.format, c.date1904)
+}
+
+// Shown gives the value as Excel shows it, by the cell's number format.
+func (c Cell) Shown() string {
+	if c.Kind != Number || c.Unknown {
+		return c.String()
+	}
+	return engine.FormatNumber(c.Number, c.Format, c.date1904)
+}
+
+func (c Cell) grid() grid.Cell {
+	return grid.Cell{Kind: kindOf[c.Kind], Text: c.Text, Num: c.Number, Bool: c.Bool}
+}
+
+var kinds = map[grid.Kind]Kind{grid.Empty: Empty, grid.Text: Text, grid.Number: Number, grid.Bool: Bool, grid.Error: Error}
+var kindOf = map[Kind]grid.Kind{Empty: grid.Empty, Text: grid.Text, Number: grid.Number, Bool: grid.Bool, Error: grid.Error}
+
+// grid is the workbook's cells, shared and never changed.
+func (w *Workbook) grid() (*grid.Workbook, error) {
+	if w.state == nil {
+		return &grid.Workbook{}, nil
+	}
+	if w.kind == "xlsx" {
+		return w.state.Grid()
+	}
+	w.values.Lock()
+	defer w.values.Unlock()
+	if w.values.csv == nil {
+		data, err := w.state.Data()
+		if err != nil {
+			return nil, err
+		}
+		if w.values.csv, err = book.OpenBytes(w.name, data); err != nil {
+			return nil, err
+		}
+	}
+	return w.values.csv, nil
+}
+
+// cell is a cell of the grid. A formula without a result, or with one that is
+// out of date, is worked out now, once.
+func (w *Workbook) cell(wb *grid.Workbook, sh *grid.Sheet, row, col int) Cell {
+	c := sh.At(row, col)
+	if c == nil {
+		return Cell{}
+	}
+	if c.Pending {
+		w.values.Lock()
+		defer w.values.Unlock()
+		if w.values.worked == nil {
+			w.values.worked, _ = w.state.Cells()
+		}
+		if own := w.values.worked; own != nil {
+			if s := own.Sheet(sh.Name); s != nil {
+				c = own.Value(s, row, col)
+			}
+		}
+	}
+	f := wb.FormatOf(c)
+	out := Cell{Kind: kinds[c.Kind], Text: c.Text, Number: c.Num, Bool: c.Bool, Format: f.Code, format: f, date1904: wb.Date1904}
+	if c.Formula != "" {
+		out.Formula = "=" + c.Formula
+	}
+	if c.Pending {
+		out.Kind, out.Text, out.Number, out.Bool, out.Unknown = Empty, "", 0, false, true
+	}
+	return out
+}
+
+// Sheets lists the workbook's sheets, in order.
+func (w *Workbook) Sheets() []string {
+	wb, err := w.grid()
+	if err != nil {
+		return nil
+	}
+	return wb.SheetNames()
+}
+
+// Cell gives one cell; an empty one where the workbook has none.
+func (w *Workbook) Cell(p Place) Cell {
+	wb, err := w.grid()
+	if err != nil {
+		return Cell{}
+	}
+	sh := wb.Sheet(p.Sheet)
+	if sh == nil {
+		return Cell{}
+	}
+	return w.cell(wb, sh, p.Row, p.Col)
+}
+
+// Used is the block around the cells of a sheet that hold something; Row2 is 0
+// when none does.
+func (w *Workbook) Used(sheet string) Area {
+	wb, err := w.grid()
+	if err != nil {
+		return Area{Sheet: sheet}
+	}
+	sh := wb.Sheet(sheet)
+	if sh == nil {
+		return Area{Sheet: sheet}
+	}
+	used := areaOf(sh.Name, sh.Used())
+	if used.Row2 < used.Row1 {
+		return Area{Sheet: sh.Name}
+	}
+	return used
+}
+
+// Cells goes through the cells of an area that hold something, row by row.
+func (w *Workbook) Cells(a Area) iter.Seq2[Place, Cell] {
+	return func(yield func(Place, Cell) bool) {
+		wb, err := w.grid()
+		if err != nil {
+			return
+		}
+		sh := wb.Sheet(a.Sheet)
+		if sh == nil {
+			return
+		}
+		for row := max(a.Row1, 1); row <= min(a.Row2, sh.Rows()); row++ {
+			for col := max(a.Col1, 1); col <= min(a.Col2, sh.RowLen(row)); col++ {
+				if c := sh.At(row, col); c == nil || c.IsEmpty() {
+					continue
+				}
+				if !yield(Place{sh.Name, row, col}, w.cell(wb, sh, row, col)) {
+					return
+				}
+			}
+		}
+	}
+}
+
+// At reads a place as people write it: "Costs!B4", "'Net prices'!B4", "Costs!4:4",
+// "Costs!B:B", "Costs". false when it is none, or more than one cell or line.
+func At(ref string) (Place, bool) {
+	a, ok := Over(ref)
+	if !ok {
+		return Place{}, false
+	}
+	p := Place{a.Sheet, a.Row1, a.Col1}
+	rows, cols := a.Row1 == 1 && a.Row2 == MaxRows, a.Col1 == 1 && a.Col2 == MaxCols
+	if rows {
+		p.Row = 0
+	}
+	if cols {
+		p.Col = 0
+	}
+	return p, (rows || a.Row1 == a.Row2) && (cols || a.Col1 == a.Col2)
+}
+
+// Over reads an area as people write it: "Costs!B2:C9", "Costs!B:C", or a
+// sheet's name for all of it.
+func Over(ref string) (Area, bool) {
+	sheet, cells := ref, ""
+	if i := strings.LastIndex(ref, "!"); i >= 0 {
+		sheet, cells = ref[:i], ref[i+1:]
+	}
+	if len(sheet) > 1 && sheet[0] == '\'' && sheet[len(sheet)-1] == '\'' {
+		sheet = strings.ReplaceAll(sheet[1:len(sheet)-1], "''", "'")
+	}
+	if sheet == "" {
+		return Area{}, false
+	}
+	if cells == "" {
+		return Area{sheet, 1, 1, MaxRows, MaxCols}, !strings.HasSuffix(ref, "!")
+	}
+	r, err := grid.ParseRange(strings.ReplaceAll(cells, "$", ""))
+	if err != nil {
+		return Area{}, false
+	}
+	return areaOf(sheet, r), true
+}
+
+// Reads tells which cells the formula of a cell reads, itself: none when it has
+// no formula. all is false when it may read others too, which only computing it
+// tells (as OFFSET and INDIRECT do), or reads another workbook.
+func (w *Workbook) Reads(p Place) (areas []Area, all bool) {
+	if w.state == nil || w.kind != "xlsx" {
+		return nil, true
+	}
+	wb, err := w.grid()
+	if err != nil {
+		return nil, false
+	}
+	refs, all := w.state.Reads(p.Sheet, p.Row, p.Col)
+	for _, r := range refs {
+		if sh := wb.Sheet(r.Sheet); sh != nil {
+			areas = append(areas, areaOf(sh.Name, r.Range))
+		}
+	}
+	return areas, all
+}
+
+// ReadBy tells which formulas read a cell, themselves. maybe are those of which
+// that cannot be told.
+func (w *Workbook) ReadBy(p Place) (readers, maybe []Place) {
+	if w.state == nil || w.kind != "xlsx" {
+		return nil, nil
+	}
+	wb, err := w.grid()
+	if err != nil {
+		return nil, nil
+	}
+	by, perhaps, err := w.state.ReadBy(p.Sheet, p.Row, p.Col)
+	if err != nil {
+		return nil, nil
+	}
+	order := map[string]int{}
+	for i, sh := range wb.Sheets {
+		order[sh.Name] = i
+	}
+	places := func(from []xlsx.CellAt) (out []Place) {
+		for _, c := range from {
+			if sh := wb.Sheet(c.Sheet); sh != nil {
+				out = append(out, Place{sh.Name, c.Row, c.Col})
+			}
+		}
+		slices.SortFunc(out, func(a, b Place) int {
+			return cmp.Or(order[a.Sheet]-order[b.Sheet], a.Row-b.Row, a.Col-b.Col)
+		})
+		return slices.Compact(out)
+	}
+	return places(by), places(perhaps)
+}

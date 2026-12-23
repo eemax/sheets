@@ -1,0 +1,383 @@
+package cli
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"sync"
+
+	"github.com/eemax/sheets/internal/book"
+	"github.com/eemax/sheets/internal/words"
+	"github.com/eemax/sheets/internal/xlsx"
+)
+
+// Commands on a workbook a program holds (the package sheets at the module's
+// root). They are the command line's, run on a file that is nowhere on disk:
+// it is routed to the program's State under a path of its own, which is taken
+// off whatever is printed. So nothing here knows what any command does.
+
+// HeldStep is one command, without "sheets" and the file.
+type HeldStep struct {
+	Args  []string
+	Input []byte // what the command reads from stdin; nil for nothing
+	JSON  bool
+	Files map[string][]byte // those the command names, by the name it uses
+}
+
+// HeldRun is what commands did to a workbook.
+type HeldRun struct {
+	// Steps are the commands as they were run.
+	Steps []HeldStep
+	// Said is what each printed; Failed, whether a check found problems, for
+	// which the command line exits with 1.
+	Said   [][]byte
+	Failed []bool
+	// Made are the files each wrote, by the name it was told.
+	Made []map[string][]byte
+	// Offers are what each suggests to do, with the commands for it.
+	Offers [][]Offer
+	// After is the workbook they left: the one given when none changed it.
+	After *xlsx.State
+	// Note says what was wrong with the file before, if anything.
+	Note string
+	// Went is where they put the cells, in order; Effects, what they wrote and
+	// what was computed.
+	Went []xlsx.Went
+
+	name string
+	// Starts are the workbook each command began on, and Upto how many of Went had
+	// gone by its end.
+	Starts []*xlsx.State
+	Upto   []int
+	tookBy []int // of session.took
+
+	dir, path string // dir + name
+	before    *xlsx.State
+	session   *session
+	filled    []string
+	once      sync.Once
+	report    string
+	left      []Offer
+	rowsOnce  sync.Once
+	rows      map[cellPos]bool
+}
+
+// StepError is a command that failed: nothing was changed.
+type StepError struct {
+	Step int
+	Err  error
+}
+
+func (e *StepError) Error() string { return e.Err.Error() }
+func (e *StepError) Unwrap() error { return e.Err }
+
+// notHeld are the commands that mean nothing on a workbook in memory.
+var notHeld = map[string]string{
+	"undo":       "a workbook a program holds has no undo list: the program keeps the workbook as it was",
+	"skill":      "it is not about a workbook",
+	"completion": "it is not about a workbook",
+}
+
+// RunHeld runs commands on st, a workbook called name (nil: one that does not
+// exist yet), one after the other: all of them, or none.
+func RunHeld(name string, st *xlsx.State, steps []HeldStep) (*HeldRun, error) {
+	return runHeld(name, st, steps, nil)
+}
+
+// RunLed makes the commands of a run again on another version of its workbook.
+// lead gives what leads the i-th there, once those before it have gone as in went,
+// up to where upto says of each.
+func (was *HeldRun) RunLed(st *xlsx.State, steps []HeldStep, lead func(i int, went []xlsx.Went, upto []int) Lead) (*HeldRun, error) {
+	return runHeld(was.name, st, steps, func(r *HeldRun, i int, upto []int, now *xlsx.State) ([]HeldStep, error) {
+		wb, err := was.Starts[i].Grid()
+		if err != nil {
+			return nil, err
+		}
+		there, err := now.Grid()
+		if err != nil {
+			return nil, err
+		}
+		return leadStep(steps[i], leader{Lead: lead(i, r.session.went, upto), was: wb, now: there, by: &beside{heads: map[lineOf]int{}}, took: was.tookIn(i)})
+	})
+}
+
+func runHeld(name string, st *xlsx.State, steps []HeldStep, led func(r *HeldRun, i int, upto []int, now *xlsx.State) ([]HeldStep, error)) (run *HeldRun, err error) {
+	if _, err := book.FormatOf(name); err != nil {
+		return nil, err
+	}
+	r := &HeldRun{name: name, before: st, After: st}
+	r.dir = memoryDir()
+	r.path = r.dir + name
+	stopped := st.Begin()
+	defer func() {
+		if err != nil && stopped {
+			st.Warming(nil)
+		}
+	}()
+	b := xlsx.Hold(r.path, st)
+	defer b.End()
+	r.session = newSession(r.path)
+	r.session.held, r.session.started = true, true
+	var upto []int // of Went, by the end of each of steps
+	for i, step := range steps {
+		as := []HeldStep{step}
+		if led != nil {
+			var err error
+			if as, err = led(r, i, upto, b.State()); err != nil {
+				return nil, &StepError{i, err}
+			}
+		}
+		for _, step := range as {
+			r.Steps, r.Starts = append(r.Steps, step), append(r.Starts, b.State())
+			files := &folder{dir: r.dir, name: r.name, given: step.Files, made: map[string][]byte{}}
+			out, offers, filled, err := runHeldStep(r, step, files)
+			r.filled = append(r.filled, filled...)
+			failed := err == errSilent
+			if err != nil && !failed {
+				return nil, &StepError{i, r.unnamed(err)}
+			}
+			r.Said, r.Failed = append(r.Said, r.clean(out)), append(r.Failed, failed)
+			r.Made, r.Upto = append(r.Made, files.made), append(r.Upto, len(r.session.went))
+			r.tookBy = append(r.tookBy, len(r.session.took))
+			r.Offers = append(r.Offers, r.offered(offers))
+		}
+		upto = append(upto, len(r.session.went))
+	}
+	if b.Changed() {
+		r.After = b.State()
+		if err := r.guard(); err != nil {
+			return nil, &StepError{len(steps) - 1, r.unnamed(err)}
+		}
+	}
+	r.After.Follow(r.before)
+	if r.After != r.before || stopped {
+		var made []*xlsx.State
+		for _, s := range r.Starts {
+			if s != r.before && s != r.After && !slices.Contains(made, s) {
+				made = append(made, s)
+			}
+		}
+		if kind, _ := book.FormatOf(name); kind == "xlsx" {
+			r.After.Warming(made)
+		}
+	}
+	r.Went = r.session.went
+	return r, nil
+}
+
+// guard keeps from the program what Excel would refuse, as every save does.
+// What was not written yet passed it as it was typed (see xlsx.State).
+func (r *HeldRun) guard() error {
+	if kind, _ := book.FormatOf(r.name); kind != "xlsx" || !r.After.Written() {
+		return nil
+	}
+	after, note, err := xlsx.Guarded(r.before, r.After)
+	if err != nil {
+		return err
+	}
+	r.After, r.Note = after, note
+	return nil
+}
+
+func runHeldStep(r *HeldRun, step HeldStep, files *folder) ([]byte, []toFinish, []string, error) {
+	var out bytes.Buffer
+	data := &heard{r: bytes.NewReader(step.Input)}
+	a := &app{stdin: data, stdout: &out, stderr: &out, batch: true, held: true, session: r.session, files: files}
+	root := a.root()
+	a.json = step.JSON // root() bound the flag, at its default
+	if len(step.Args) == 0 {
+		return nil, nil, nil, errors.New("no command")
+	}
+	cmd, rest, err := root.Find(step.Args)
+	if err != nil || cmd == root {
+		return nil, nil, nil, fmt.Errorf("unknown command %q", step.Args[0])
+	}
+	top := cmd
+	for top.Parent() != root {
+		top = top.Parent()
+	}
+	if why, ok := notHeld[top.Name()]; ok {
+		return nil, nil, nil, fmt.Errorf("%s: %s", top.Name(), why)
+	}
+	if cmd.HasSubCommands() {
+		return nil, nil, nil, fmt.Errorf("%s needs one of: %s", cmd.Name(), subNames(cmd))
+	}
+	args := strings.Fields(cmd.CommandPath())[1:] // flags may stand before it
+	if top.Name() != "agent-docs" && top.Name() != "help" {
+		args = append(args, r.path)
+		if len(rest) > 0 && top.Name() != "do" && top.Name() != "convert" && top.Name() != "diff" && isWorkbookPath(rest[0]) {
+			if !sameFile(rest[0], r.name) {
+				return nil, nil, nil, fmt.Errorf("the workbook held is %s; this command names %s", r.name, rest[0])
+			}
+			rest = rest[1:] // the file, written out of habit
+		}
+	}
+	if _, ok := files.given[r.name]; ok {
+		return nil, nil, nil, fmt.Errorf("%s is the workbook held; give the other file another name", r.name)
+	}
+	defer files.hold()()
+	root.SetArgs(negatives(root, append(args, rest...)))
+	root.SetIn(data)
+	root.SetOut(&out)
+	root.SetErr(&out)
+	err = root.Execute()
+	if (err == nil || err == errSilent) && !data.read && step.Input != nil {
+		err = fmt.Errorf("%s did not read the input given with it", top.Name())
+	}
+	return out.Bytes(), a.offers, a.filled, err
+}
+
+// Report is the change report the command line prints after the commands, and
+// what they left to finish; "" when nothing changed.
+func (r *HeldRun) Report() string {
+	r.once.Do(func() {
+		s, after := r.session, r.After
+		if after == r.before { // a dry run may have something to say
+			if after = s.tried; after == nil && s.after != nil {
+				after = xlsx.NewState(s.after)
+			}
+			if after == nil {
+				return
+			}
+		}
+		// What is known of the two versions is known to the report too.
+		b := xlsx.Between(r.path, r.before, after)
+		defer b.End()
+		s.after, _ = after.Data()
+		s.before, _ = r.before.Data()
+		var out bytes.Buffer
+		a := &app{stdout: &out, stderr: &out, held: true, session: s, filled: r.filled}
+		c := a.changeReport()
+		a.printChange(c)
+		a.printFinish(c)
+		r.report = string(r.clean(out.Bytes()))
+		if c != nil {
+			r.left = r.offered(c.ToFinish)
+		}
+	})
+	return r.report
+}
+
+// Left is what the report says is to finish.
+func (r *HeldRun) Left() []Offer {
+	r.Report()
+	return r.left
+}
+
+// An Offer is something left to do, and the commands that do it.
+type Offer struct {
+	What  string
+	Steps []HeldStep
+}
+
+// offered reads the commands suggested as they are printed: sheets cond FILE
+// S!A2 --clear && ....
+func (r *HeldRun) offered(some []toFinish) (out []Offer) {
+	for _, f := range some {
+		o := Offer{What: string(r.clean([]byte(f.What)))}
+		ws, err := words.Texts(f.Command)
+		if err != nil {
+			continue
+		}
+		for len(ws) > 0 {
+			end := slices.Index(ws, "&&")
+			if end < 0 {
+				end = len(ws)
+			}
+			var args []string
+			for _, w := range ws[:end] {
+				if w != r.path {
+					args = append(args, w)
+				}
+			}
+			if len(args) > 1 && args[0] == "sheets" {
+				o.Steps = append(o.Steps, HeldStep{Args: args[1:]})
+			}
+			ws = ws[min(end+1, len(ws)):]
+		}
+		if len(o.Steps) > 0 {
+			out = append(out, o)
+		}
+	}
+	return out
+}
+
+// clean takes the path the workbook was held under off what was printed.
+func (r *HeldRun) clean(b []byte) []byte {
+	return bytes.ReplaceAll(b, []byte(r.dir), nil)
+}
+
+func (r *HeldRun) unnamed(err error) error {
+	if s := string(r.clean([]byte(err.Error()))); s != err.Error() {
+		return &cleanError{s, err}
+	}
+	return err
+}
+
+type cleanError struct {
+	text string
+	err  error
+}
+
+func (e *cleanError) Error() string { return e.text }
+func (e *cleanError) Unwrap() error { return e.err }
+
+// ParseSteps reads commands as `sheets do` does.
+func ParseSteps(script string) ([]HeldStep, error) {
+	steps, err := parseScript(script)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]HeldStep, len(steps))
+	for i, st := range steps {
+		out[i] = HeldStep{Args: st.args, Input: st.input}
+		if st.from != "" {
+			return nil, fmt.Errorf("line %d: < %s: a program's script reads no files; give the data in it (<<END ... END)", st.line, st.from)
+		}
+	}
+	return out, nil
+}
+
+// Written are the cells the commands wrote, where they stand now.
+func (r *HeldRun) Written() map[xlsx.CellAt]bool {
+	out := make(map[xlsx.CellAt]bool, len(r.session.written))
+	r.session.eachWritten(func(p cellPos) {
+		out[xlsx.CellAt{Sheet: p.sheet, Row: p.row, Col: p.col}] = true
+	})
+	return out
+}
+
+// WroteRow tells whether a command wrote in a row.
+func (r *HeldRun) WroteRow(sheet string, row int) bool {
+	r.rowsOnce.Do(func() {
+		r.rows = map[cellPos]bool{}
+		r.session.eachWritten(func(p cellPos) {
+			r.rows[cellPos{sheet: p.sheet, row: p.row}] = true
+		})
+	})
+	return r.rows[cellPos{sheet: strings.ToLower(sheet), row: row}]
+}
+
+// StepLine writes a step as a line of a script.
+func StepLine(s HeldStep) string {
+	words := make([]string, len(s.Args))
+	for i, w := range s.Args {
+		// A line break within quotes is written as the script has a line go on.
+		words[i] = strings.ReplaceAll(shellQuote(w), "\n", "\\\n")
+	}
+	line := strings.Join(words, " ")
+	if s.Input == nil {
+		return line
+	}
+	end := "END"
+	for strings.Contains("\n"+string(s.Input)+"\n", "\n"+end+"\n") {
+		end += "_"
+	}
+	text := string(s.Input)
+	if text != "" && !strings.HasSuffix(text, "\n") {
+		text += "\n"
+	}
+	return line + " <<" + end + "\n" + text + end
+}

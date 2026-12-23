@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"text/tabwriter"
 
 	"github.com/eemax/sheets/internal/book"
@@ -174,9 +175,9 @@ const (
 func clip(s string) string     { return grid.Truncate(s, againstWidth) }
 func clipNote(s string) string { return grid.Truncate(s, againstNote) }
 
-// apart leaves out what two long texts begin with alike, up to the last comma,
+// tellApart leaves out what two long texts begin with alike, up to the last comma,
 // where cutting them short would show the same of both.
-func apart(before, after string, width int) (string, string) {
+func tellApart(before, after string, width int) (string, string) {
 	if grid.Truncate(before, width) != grid.Truncate(after, width) || before == after {
 		return before, after
 	}
@@ -194,7 +195,7 @@ func apart(before, after string, width int) (string, string) {
 
 // change shows a value or formula before and after, each cut.
 func change(before, after string) string {
-	before, after = apart(before, after, againstWidth)
+	before, after = tellApart(before, after, againstWidth)
 	return orEmpty(clip(before)) + " → " + orEmpty(clip(after))
 }
 
@@ -389,7 +390,7 @@ func (a *app) readSide(path string, cr *xlsx.CheckResult) (*sideOf, error) {
 		x.wb, err = open(path)
 		return x, err
 	}
-	if x.data, err = xlsx.ReadFile(path); err != nil {
+	if x.data, err = xlsx.Peek(path); err != nil {
 		return nil, err
 	}
 	if cr == nil {
@@ -456,7 +457,7 @@ func (a *app) against(path, before string, res *checkResult, cr *xlsx.CheckResul
 			out.Summary.NewUnlike = out.Formats.Cells
 		}
 	}
-	rangeReads = r.reads
+	rangeReads.Store(int64(r.reads))
 	out.sides, out.renamed = [2]*sideOf{A, B}, r.renamed
 	if !out.ValuesOnly {
 		out.FeaturesLost, out.FeaturesChanged = compareFeatures(r.fa, r.fb, r.renamed, r.tables, r.shiftRef)
@@ -536,7 +537,7 @@ func (r *report) formats() (*changeFormats, error) {
 // rangeReads is how many cells the last check --against read one by one to
 // tell what a total over them gives (for a test: a column of running totals
 // must read each cell once, not once for each total).
-var rangeReads int
+var rangeReads atomic.Int64
 
 // report works out an againstResult.
 type report struct {

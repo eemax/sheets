@@ -89,6 +89,9 @@ func (c *csvEditor) DeleteSheet(name string) error     { return errCSV(c.path, "
 func (c *csvEditor) CopySheet(from, to string) ([]string, error) {
 	return nil, errCSV(c.path, "more sheets")
 }
+func (c *csvEditor) BringSheet(other xlsx.Other, sheet, to string) ([]string, error) {
+	return nil, errCSV(c.path, "more sheets")
+}
 func (c *csvEditor) MoveSheet(name, before, after string, first, last bool) error {
 	return errCSV(c.path, "more sheets")
 }

@@ -43,6 +43,7 @@ var (
 	fillEl      = regexp.MustCompile(`(?s)<(?:\w+:)?solidFill>.*?</(?:\w+:)?solidFill>`)
 	sheetTag    = regexp.MustCompile(`<(?:\w+:)?sheet\b[^>]*>`)
 	coverRef    = regexp.MustCompile(`(<(?:\w+:)?f>)[^<]*!` + regexp.QuoteMeta(recordPrefix) + `chart\d+\.focus(</)`)
+	coverName   = regexp.MustCompile(`!(` + regexp.QuoteMeta(recordPrefix) + `chart\d+\.focus)$`)
 	coverID     = regexp.MustCompile(`!` + regexp.QuoteMeta(recordPrefix) + `chart(\d+)\.focus</`)
 	figureIs    = regexp.MustCompile(`^(?:IF\(|CHOOSE\(.*?IF\()AND\(INDEX\(.*?\)=(?:"(?:[^"]|"")*"|-?[0-9.eE+-]+),INDEX\([^)]*\)=(-?[0-9.eE+-]+)\)`)
 	focusIs     = regexp.MustCompile(`^.*?=("(?:[^"]|"")*"|-?[0-9.eE+-]+)[,)]`)
@@ -801,25 +802,34 @@ func nameRead(ref string) string {
 	return nameKey(strings.ReplaceAll(strings.Trim(ref[:max(i, 0)], "'"), "''", "'"), ref[i+1:])
 }
 
-// themeLook is the font and the first accent colour of the workbook's theme.
+// themeLook is the font and the first accent colour of the workbook's theme:
+// the one the workbook names, for a chart pasted with its look has one besides.
 func (p *pkg) themeLook() (minor, accent string) {
-	for name := range p.files {
-		if strings.HasPrefix(name, "xl/theme/theme") && strings.HasSuffix(name, ".xml") {
-			b, err := p.raw(name)
-			if err != nil {
-				return "", ""
-			}
-			el := parseNode(b).at("theme", "themeElements")
-			if l := el.at("fontScheme", "minorFont", "latin"); l != nil {
-				minor = l.attr["typeface"]
-			}
-			if c := el.at("clrScheme", "accent1", "srgbClr"); c != nil {
-				accent = c.attr["val"]
-			}
-			return minor, accent
+	wbPath, relsPath, _, err := p.workbookParts()
+	if err != nil {
+		return "", ""
+	}
+	rels, err := p.rels(relsPath, path.Dir(wbPath))
+	if err != nil {
+		return "", ""
+	}
+	for _, r := range rels {
+		if !strings.HasSuffix(r.Type, "/theme") {
+			continue
+		}
+		b, err := p.raw(r.Target)
+		if err != nil {
+			return "", ""
+		}
+		el := parseNode(b).at("theme", "themeElements")
+		if l := el.at("fontScheme", "minorFont", "latin"); l != nil {
+			minor = l.attr["typeface"]
+		}
+		if c := el.at("clrScheme", "accent1", "srgbClr"); c != nil {
+			accent = c.attr["val"]
 		}
 	}
-	return "", ""
+	return minor, accent
 }
 
 func (s *ChartSpec) dressAsDrawn(minor, accent string) {
@@ -868,6 +878,11 @@ func openCharts(data []byte) (*openedCharts, error) {
 func (o *openedCharts) book() (*grid.Workbook, error) {
 	if o.wb == nil {
 		o.wb = booksRead.of(o.data)
+	}
+	if o.wb == nil {
+		if wb := stateOf(o.data).read(); wb != nil && wb.Resolver == nil {
+			o.wb = wb
+		}
 	}
 	if o.wb == nil {
 		wb, _, _, err := parseSheets(o.data, false, o.reads())
@@ -920,25 +935,34 @@ func (l *lastBooks) keep(data []byte, wb *grid.Workbook) {
 
 var chartRefEl = regexp.MustCompile(`<(?:\w+:)?f>([^<]*)</`)
 
+// drawnCells are cells a chart reads, their sheet in small letters.
+type drawnCells struct {
+	sheet string
+	r     grid.Range
+}
+
+func (p *pkg) readBy(charts []houseChart) (out []drawnCells) {
+	for _, c := range charts {
+		raw, _ := p.raw(c.part)
+		for _, g := range chartRefEl.FindAllSubmatch(raw, -1) {
+			if sheet, r, ok := chartArea(html.UnescapeString(string(g[1]))); ok {
+				out = append(out, drawnCells{strings.ToLower(sheet), r})
+			}
+		}
+	}
+	return out
+}
+
+// houseReads are the cells the charts in the house style read.
+func (p *pkg) houseReads() []drawnCells { return p.readBy(p.houseCharts()) }
+
 // reads tells down to which row of a sheet the charts draw, 0 for none of it.
 func (o *openedCharts) reads() func(sheet string) int {
 	last := map[string]int{}
-	for _, c := range o.charts {
-		raw, _ := o.p.raw(c.part)
-		for _, g := range chartRefEl.FindAllSubmatch(raw, -1) {
-			if sheet, r, ok := chartArea(html.UnescapeString(string(g[1]))); ok {
-				last[sheet] = max(last[sheet], r.R2)
-			}
-		}
+	for _, d := range o.p.readBy(o.charts) {
+		last[d.sheet] = max(last[d.sheet], d.r.R2)
 	}
-	return func(sheet string) (to int) {
-		for name, r := range last {
-			if strings.EqualFold(name, sheet) {
-				to = max(to, r)
-			}
-		}
-		return to
-	}
+	return func(sheet string) int { return last[strings.ToLower(sheet)] }
 }
 
 // spec reads a chart whole: its spec, filled from the file's cells, and its
@@ -1012,6 +1036,7 @@ func settleCharts(before, after []byte, added map[int]addedFocus, trail Trail) (
 		var old *ChartSpec
 		oldRaw := raw
 		given, isNew := added[c.id]
+		brought := !isNew && trail.brought(c.sheet)
 		if i := wasThere(c); i >= 0 && !isNew {
 			if o, b, ok := was.spec(was.charts[i]); ok {
 				old, oldRaw = &o, b
@@ -1053,7 +1078,7 @@ func settleCharts(before, after []byte, added map[int]addedFocus, trail Trail) (
 			s.follow(old, wb, trail)
 		case isNew && given.value != "":
 			s.followAdded(given, wb, trail)
-		case old == nil && !isNew && s.asIn(was, c.id, wb, trail):
+		case old == nil && !isNew && !brought && s.asIn(was, c.id, wb, trail):
 		default:
 			s.find(wb)
 		}
@@ -1080,7 +1105,9 @@ func settleCharts(before, after []byte, added map[int]addedFocus, trail Trail) (
 		if old != nil && old.lost == "" && !s.unnamed && (c.id == 0 || fresh.id == c.id) && bytes.Equal(raw, oldRaw) && sameChart(*old, s) && labelled(raw) == labelled([]byte(drawn)) {
 			continue
 		}
-		if looks([]byte(drawn)) == looks(oldRaw) {
+		// One brought from another workbook keeps the look it had there, while it
+		// shows the same.
+		if (!brought || old != nil && !sameChart(*old, s)) && looks([]byte(drawn)) == looks(oldRaw) {
 			part, focus := chartXML(s, fresh.id)
 			if focus != "" {
 				set[focusName(fresh.id)] = focus

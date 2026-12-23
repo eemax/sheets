@@ -1,0 +1,81 @@
+# A look given to cells that a conditional format paints over is not what is
+# seen: sheets style says so, with the command that has the cells leave the
+# rule, and that command does it.
+stdin b.csv
+exec sheets write b.xlsx Sales!A1
+exec sheets style b.xlsx Sales!C2:C7 fill=yellow
+! stdout '^note'
+exec sheets fmt b.xlsx
+
+exec sheets style b.xlsx Sales!B2:B7 fill=yellow
+stdout '^note: 3 of 6 cells of Sales!B2:B7 still show #F3F4F6: the conditional format on A2:C7 paints over a cell''s own fill, as in Excel. To take these cells out of it: sheets cond b.xlsx ''Sales!B2:B7'' --clear$'
+exec sheets style b.xlsx Sales!B2:B7 fill=yellow --json
+stdout '"notes":\["3 of 6 cells'
+# Not for what the rule leaves alone, nor where it does not hold.
+exec sheets style b.xlsx Sales!B2:B7 bold
+! stdout '^note'
+exec sheets style b.xlsx Sales!A2 fill=yellow
+! stdout '^note'
+
+exec sheets cond b.xlsx Sales!B2:B7 --clear
+stdout '^took Sales!B2:B7 out of 1 conditional format, kept on the other cells$'
+exec sheets cond b.xlsx Sales --list
+cmp stdout left.out
+exec sheets style b.xlsx Sales!B2:B7 fill=yellow
+! stdout '^note'
+# fmt does not band them again, rows put in between included.
+exec sheets fmt b.xlsx
+exec sheets cond b.xlsx Sales --list
+cmp stdout left.out
+exec sheets rows insert b.xlsx Sales!4
+exec sheets set b.xlsx Sales!A4 x Sales!B4 1 Sales!C4 2
+exec sheets fmt b.xlsx
+exec sheets cond b.xlsx Sales --list
+stdout '^Sales!A2:A8 C2:C8  =MOD\(ROW\(\)-2,2\)=1  \(fmt banding\)$'
+# Without the styling recorded, it bands them all.
+exec sheets clear b.xlsx Sales!B2:B8 --format
+exec sheets fmt b.xlsx
+exec sheets cond b.xlsx Sales --list
+stdout '^Sales!A2:C8  =MOD'
+
+# A rule reads what it read where the cells it is left on begin elsewhere.
+stdin b.csv
+exec sheets write r.xlsx Sales!A1
+exec sheets cond r.xlsx Sales!A2:C7 '=$B2>3' fill=red
+exec sheets cond r.xlsx Sales!A2:C3 --clear
+exec sheets cond r.xlsx Sales --list
+stdout '^Sales!A4:C7  =\$B4>3  \(kept by fmt\)$'
+exec sheets fmt r.xlsx
+exec sheets cond r.xlsx Sales --list
+stdout '^Sales!A4:C7  =\$B4>3  \(kept by fmt\)$'
+exec sheets cond r.xlsx Sales!A1:C9 --clear
+stdout '^removed 2 conditional formats from Sales!A1:C9$'
+
+# A batch says it of the file it leaves: a rule put there later counts, one
+# taken off does not.
+stdin b.csv
+exec sheets write d.xlsx Sales!A1
+exec sheets do d.xlsx 'style Sales!C2:C7 fill=yellow' 'cond Sales!A2:C7 "=$B2>3" fill=red' 'rows insert Sales!3'
+stdout '^note: 3 of 7 cells of Sales!C2:C8 still show #FF0000: '
+exec sheets do d.xlsx 'style Sales!C2:C8 fill=orange' 'cond Sales!C2:C8 --clear'
+! stdout '^note'
+exec sheets do d.xlsx 'set Sales!A2 z'
+! stdout '^note'
+
+# A whole column.
+exec sheets style d.xlsx Sales!A:A fill=yellow
+stdout '^note: 3 of 8 cells of Sales!A1:A8 still show #FF0000: .* sheets cond d.xlsx ''Sales!A1:A8'' --clear$'
+exec sheets cond d.xlsx Sales!A1:A8 --clear
+exec sheets style d.xlsx Sales!A:A fill=yellow
+! stdout '^note'
+
+-- b.csv --
+Item,Units,Price
+a,1,2
+b,2,3
+c,3,4
+d,4,5
+e,5,6
+f,6,7
+-- left.out --
+Sales!A2:A7 C2:C7  =MOD(ROW()-2,2)=1  (fmt banding)

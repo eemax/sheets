@@ -31,7 +31,6 @@ type judge struct {
 	cycle    map[*formulaAt]bool // in or reading a circular reference
 	members  []*formulaAt        // in one
 	rs       *resolver
-	ty       *typer
 	fresh    map[*formulaAt]bool // results being recomputed: none to check against
 	frozen   map[*formulaAt]bool // taken at their stored results (see calcPlan)
 	veto     map[*formulaAt]string
@@ -69,10 +68,10 @@ type judged struct {
 // newJudge judges the engine's answers for the formulas of g. The engine
 // takes formulas the plan freezes at their stored results, and computes
 // aggregates of long ranges natively (see nativeAggregates).
-func newJudge(eng *engine.Engine, g *cycleGraph, rs *resolver, ty *typer, fresh map[*formulaAt]bool, plan calcPlan,
+func newJudge(eng *engine.Engine, g *cycleGraph, rs *resolver, fresh map[*formulaAt]bool, plan calcPlan,
 	stored func(*formulaAt) (grid.Cell, bool), deadline time.Time) *judge {
 	cycle, members := g.cycles()
-	j := &judge{eng: eng, g: g, cycle: cycle, members: members, rs: rs, ty: ty, fresh: fresh, frozen: plan.frozen, veto: plan.veto, plan: plan, native: plan.native, stored: stored,
+	j := &judge{eng: eng, g: g, cycle: cycle, members: members, rs: rs, fresh: fresh, frozen: plan.frozen, veto: plan.veto, plan: plan, native: plan.native, stored: stored,
 		deadline: deadline, at: map[cellKey]*formulaAt{}, evals: map[*formulaAt]*judged{}, asking: map[*formulaAt]bool{}, state: make([]int8, len(g.edges)), why: make([]string, len(g.edges))}
 	for _, f := range g.fs {
 		j.at[keyOf(f.sheet, f.row, f.col)] = f
@@ -82,7 +81,7 @@ func newJudge(eng *engine.Engine, g *cycleGraph, rs *resolver, ty *typer, fresh 
 		if f == nil {
 			return engine.Value{}, false
 		}
-		if j.frozen[f] {
+		if j.isFrozen(f) {
 			return cellToCalc(f.stored), true
 		}
 		if j.blocked != nil && j.blocked(f) {
@@ -101,6 +100,16 @@ func newJudge(eng *engine.Engine, g *cycleGraph, rs *resolver, ty *typer, fresh 
 		return engine.Value{}, false
 	}
 	return j
+}
+
+// isFrozen tells whether f is taken at its stored result.
+func (j *judge) isFrozen(f *formulaAt) bool {
+	is, known := j.frozen[f]
+	if !known && j.plan.freezes != nil {
+		is = j.plan.freezes(f)
+		j.frozen[f] = is
+	}
+	return is
 }
 
 // mayDoubt tells whether f may have an answer from the engine that does not
@@ -177,7 +186,7 @@ func (j *judge) result(f *formulaAt) *judged {
 		return r
 	}
 	var r *judged
-	if j.frozen[f] {
+	if j.isFrozen(f) {
 		r = &judged{v: f.stored}
 	} else {
 		first := !j.asking[f]
@@ -255,7 +264,7 @@ func (j *judge) node(v int) bool {
 	case 2, 3:
 		return false // 3: on the path, which cycles were marked to prevent
 	}
-	if v < j.g.n && j.frozen[j.g.fs[v]] {
+	if v < j.g.n && j.isFrozen(j.g.fs[v]) {
 		j.state[v] = 1 // its stored result stands, whatever it reads
 		return true
 	}

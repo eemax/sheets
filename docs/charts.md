@@ -76,6 +76,10 @@ out of the chart part itself (`readHouse`): nothing is recorded beside it.
 - **The rows it draws are all it reads:** on a workbook of 100,000 rows an edit with a
   chart takes about a quarter of a second more than one without
   (`TestChartsReadTheirRows`).
+- **In a workbook a program holds** (the package `sheets`) a chart is an edit like any
+  other: said, taken out and put back (`TestHeldChart`). A cell typed there gives the
+  next version before its file is written, but not where a chart in the style reads it
+  (`facts.drawn`): that one is written, as the chart may be drawn otherwise.
 - **Given another look by someone in Excel:** it keeps it. Only the names at the
   ends of its lines move to where the lines end now, and the colour goes with its row.
 - **What changed under a title** is said after the edit (`ChartsSaid`), in one line per
@@ -97,7 +101,8 @@ A chart without the marker is someone else's, and is never drawn again unless as
   of its sheet. It has no name of its own to show, and is empty as long as the
   colour is where it belongs. Leave it out if you do not evaluate names.
 - **What stands out:** a `c:dPt` with the accent colour, on a bar or slice; a
-  line's own colour.
+  line's own colour. `View` of the package `sheets` gives it by the point's number
+  (`Series.PointColors`), and leaves the cover out.
 - **Names at the ends of lines** are a `c:dLbl` on the last point (`showSerName`,
   `showVal`), some moved by a `c:manualLayout`. On a date axis its `c:idx`
   counts points by date, not by row (below).

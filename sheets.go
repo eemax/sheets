@@ -1,0 +1,239 @@
+// Package sheets keeps a workbook (.xlsx or .csv) open in a program, and does
+// to it everything the command line does to a file, with the same words, the
+// same answers and the same refusals.
+//
+//	book, err := sheets.Open("Costs.xlsx", data)
+//	change, err := book.Run(sheets.Cmd("set", "Costs!B4", "12.50"))
+//	for _, c := range change.Cells() {
+//		fmt.Println(c.Place, c.Before, "→", c.After)
+//	}
+//	book = change.After
+//
+// # The words
+//
+// Said is what a command answered, as the command line prints it. Way tells where
+// every cell went, from one version of the workbook to another. Again makes a
+// change once more on another version, about the same cells. Along is a way on,
+// once the same change was made at both its ends. Seen is what a cell looks like
+// on the screen, conditional formats and all.
+//
+// # One workbook, many versions
+//
+// A Workbook is a workbook as it is at one moment, and never changes: Run gives
+// the next one beside it. So going back is keeping the one before, trying
+// something is running it and dropping the result, and any number of goroutines
+// can read a workbook while another is being made from it. Versions share what
+// is alike in them; one after a typed cell costs little more than the cell.
+//
+// There is no file on disk, and nothing to close.
+//
+// # A history
+//
+// A History is a workbook and the changes made to it, any of which can be taken
+// out and put back, whatever came after: Without(3), With(3). Those after it are
+// made again for the same cells, each formula led cell by cell, or it is refused
+// with all the changes that stand on it, and the reason for each.
+//
+// After a restart a program has its workbook back from the file it saved, at
+// once. The history comes back beside it where the program kept two things: the
+// file the history begins at, and the History as JSON, which holds the commands.
+// OpenHistory makes them once more, and takes as long as they took. Where one comes
+// to something else than it did, as it may after an update of this package, those
+// before it are kept, and it says which one and why.
+//
+// # Commands
+//
+// Run takes the commands of `sheets do`, without the file: sheets --help lists
+// them, and Cmd("agent-docs") gives the guide. Several in one Run are one
+// change: all of them, or none.
+//
+// No command touches the disk. The files one names come with it (Command.Files),
+// and those it writes come with its answer (Said.Files). What an answer suggests
+// to do comes as commands too (Said.Fixes, Change.ToFinish).
+//
+// # Where things went
+//
+// Change.Way tells where every cell went, so that whatever a program ties to a
+// cell can follow it, forward and back and over many changes.
+//
+// # What is on the screen
+//
+// Workbook.Cell and Cells give what cells hold, and View what is needed to draw a
+// sheet: sizes, freezes, looks, and what conditional formats paint over them.
+package sheets
+
+import (
+	"errors"
+	"fmt"
+	"strings"
+	"sync"
+
+	"github.com/eemax/sheets/internal/book"
+	"github.com/eemax/sheets/internal/cli"
+	"github.com/eemax/sheets/internal/grid"
+	"github.com/eemax/sheets/internal/xlsx"
+)
+
+// A Workbook is a workbook as it is at one moment. It never changes, and is
+// safe for use by several goroutines.
+type Workbook struct {
+	name, kind string
+	state      *xlsx.State // nil: no file yet
+	values     struct {
+		marked sync.Once
+		mark   string // what holds gives
+		sync.Mutex
+		csv    *grid.Workbook
+		worked *grid.Workbook // with the results worked out that the file lacks
+	}
+}
+
+// Open reads a workbook from the bytes of its file. name is what the file is
+// called: it tells the format (.xlsx, .csv and their kin), and commands that name
+// their file say it. The bytes are kept, not copied: leave them as they are.
+func Open(name string, data []byte) (*Workbook, error) {
+	w, err := New(name)
+	if err != nil {
+		return nil, err
+	}
+	w.state = xlsx.NewState(data)
+	w.state.Follow(nil)
+	if _, err := w.grid(); err != nil {
+		return nil, fmt.Errorf("%s: %w", w.name, err)
+	}
+	return w, nil
+}
+
+// New is a workbook with nothing in it yet, as a file that does not exist: the
+// first command that writes makes it.
+func New(name string) (*Workbook, error) {
+	if i := strings.LastIndexAny(name, `/\`); i >= 0 {
+		name = name[i+1:]
+	}
+	if name == "" {
+		return nil, errors.New("a workbook needs a name, like Costs.xlsx")
+	}
+	kind, err := book.FormatOf(name)
+	if err != nil {
+		return nil, err
+	}
+	return &Workbook{name: name, kind: kind}, nil
+}
+
+// Name is what the workbook's file is called.
+func (w *Workbook) Name() string { return w.name }
+
+// Bytes gives the workbook's file, for saving. After a typed cell it is written
+// when first asked for; so an error says that it could not be.
+func (w *Workbook) Bytes() ([]byte, error) { return w.state.Data() }
+
+// As is the workbook in another format, as `sheets convert` writes it, under the
+// name given: Costs.csv has the first sheet's values, or with "--sheet", "Net"
+// those of another. said is what the command answers: what it wrote, and left out.
+func (w *Workbook) As(name string, flags ...string) (as *Workbook, said string, err error) {
+	c, err := w.Run(Cmd(append([]string{"convert", name}, flags...)...))
+	if err != nil {
+		return nil, "", err
+	}
+	if as, err = Open(name, c.Said[0].Files[name]); err != nil {
+		return nil, "", err
+	}
+	return as, c.Said[0].Text, nil
+}
+
+// Ready works out ahead of time what a first typed cell needs to know of the
+// workbook (which formulas read which cells). Run does it by itself; a program
+// that has just opened a large workbook can have it done beside.
+func (w *Workbook) Ready() {
+	if w.state != nil && w.kind == "xlsx" {
+		w.state.Warm()
+	}
+}
+
+// A Command is one command of the command line, without "sheets" and the file.
+type Command struct {
+	Words []string
+	// Input is what the command reads from standard input, for those given
+	// "-": rows to append, a script.
+	Input string
+	// JSON asks for the answer as JSON, as --json does.
+	JSON bool
+	// Files are those the command names beside the workbook, by the name it uses:
+	// a version to compare with (diff, check --against), rows (write -i), a
+	// script. A command never reads the disk, nor writes to it: see Said.Files.
+	Files map[string][]byte
+}
+
+// Cmd is a command given by its words: Cmd("set", "Costs!B4", "12.50"). Each is
+// one word whatever is in it; nothing is quoted.
+func Cmd(words ...string) Command { return Command{Words: words} }
+
+// String writes the command as a line of a script, which Parse reads back.
+func (c Command) String() string { return cli.StepLine(cli.HeldStep{Args: c.Words, Input: c.input()}) }
+
+func (c Command) input() []byte {
+	if c.Input == "" {
+		return nil
+	}
+	return []byte(c.Input)
+}
+
+// Parse reads a script of commands, one to a line, as `sheets do` does.
+func Parse(script string) ([]Command, error) {
+	steps, err := cli.ParseSteps(script)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Command, len(steps))
+	for i, s := range steps {
+		out[i] = Command{Words: s.Args, Input: string(s.Input)}
+	}
+	return out, nil
+}
+
+// An Err is a command that was refused, or failed. Nothing was changed.
+type Err struct {
+	Index   int // of the command, among those run
+	Command Command
+	Err     error // what the command line says
+}
+
+func (e *Err) Error() string { return e.Err.Error() }
+func (e *Err) Unwrap() error { return e.Err }
+
+// Run runs commands, one after the other, as one change: when one is refused
+// none of them is made, and the error is an *Err. The workbook itself stays as
+// it is; the one they leave is the Change's After.
+func (w *Workbook) Run(cmds ...Command) (*Change, error) {
+	r, err := cli.RunHeld(w.name, w.state, stepsOf(cmds))
+	return w.changed(r, cmds, err)
+}
+
+func stepsOf(cmds []Command) []cli.HeldStep {
+	steps := make([]cli.HeldStep, len(cmds))
+	for i, c := range cmds {
+		steps[i] = cli.HeldStep{Args: c.Words, Input: c.input(), JSON: c.JSON, Files: c.Files}
+	}
+	return steps
+}
+
+func (w *Workbook) changed(r *cli.HeldRun, cmds []Command, err error) (*Change, error) {
+	if err != nil {
+		var at *cli.StepError
+		if errors.As(err, &at) {
+			return nil, &Err{at.Step, cmds[at.Step], at.Err}
+		}
+		return nil, err
+	}
+	c := &Change{Before: w, After: w, Note: r.Note, run: r}
+	for i, s := range r.Steps {
+		cmd := Command{Words: s.Args, Input: string(s.Input), JSON: s.JSON, Files: s.Files}
+		c.Commands = append(c.Commands, cmd)
+		c.Said = append(c.Said, Said{string(r.Said[i]), r.Failed[i], r.Made[i], fixes(r.Offers[i])})
+	}
+	if r.After != w.state {
+		c.After = &Workbook{name: w.name, kind: w.kind, state: r.After}
+		c.Way = wayOf(r.Went)
+	}
+	return c, nil
+}

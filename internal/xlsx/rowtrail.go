@@ -16,12 +16,32 @@ type RowOp struct {
 	// Sorted: the rows of Src on Sheet were put in another order; the row
 	// that was at offset Sorted[i] is at offset i.
 	Sorted []int
-	// Copied: Sheet was copied as To.
+	// Copied: Sheet was copied as To, or To made anew where Sheet is "".
 	Copied bool
 }
 
 // Trail is what an edit did to rows, columns and sheets, in the order done.
 type Trail []RowOp
+
+// trailOf is the trail of what moved cells. What a command put somewhere stands
+// where nothing was, and says nothing of where it came from.
+func trailOf(went []Went) (t Trail) {
+	for _, w := range went {
+		switch {
+		case w.New != "":
+			t = append(t, RowOp{LineOp: LineOp{Sheet: w.Sheet, To: w.New}, Copied: true})
+		case w.Sorted:
+			from := make([]int, len(w.Rows))
+			for i, to := range w.Rows {
+				from[to] = i
+			}
+			t = append(t, RowOp{LineOp: w.LineOp, Sorted: from})
+		case !w.Put:
+			t = append(t, RowOp{LineOp: w.LineOp})
+		}
+	}
+	return t
+}
 
 // whence is where a cell of the file an edit left stood before it: false for
 // one of a line put in since.
@@ -32,7 +52,9 @@ func (t Trail) whence(sheet string, row, col int) (string, int, int, bool) {
 		switch {
 		case op.Copied:
 			if strings.EqualFold(op.To, sheet) {
-				sheet = op.Sheet
+				if sheet = op.Sheet; sheet == "" {
+					return "", 0, 0, false
+				}
 			}
 			continue
 		case op.Sorted != nil:
@@ -73,6 +95,23 @@ func (t Trail) whence(sheet string, row, col int) (string, int, int, bool) {
 		}
 	}
 	return sheet, row, col, true
+}
+
+// brought tells whether a sheet was made by the edit, not as a copy of one here:
+// what is drawn on it came with it from another workbook.
+func (t Trail) brought(sheet string) bool {
+	for i := len(t) - 1; i >= 0; i-- {
+		switch op := t[i]; {
+		case op.Rename != "" && strings.EqualFold(op.Rename, sheet):
+			sheet = op.Sheet
+		case op.Copied && strings.EqualFold(op.To, sheet):
+			if op.Sheet == "" {
+				return true
+			}
+			sheet = op.Sheet
+		}
+	}
+	return false
 }
 
 // trailCell is the i-th cell of a row or column of cells.

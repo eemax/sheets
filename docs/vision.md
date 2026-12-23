@@ -38,7 +38,7 @@ have none of it outside Excel's window. sheets is that infrastructure:
 | a compiler and runtime | the engine |
 | a linter | `lint` |
 | tests | expectations the workbook carries, checked after every change |
-| version control | `diff` and `undo`; history across sessions through git (session mode is deferred) |
+| version control | `diff` and `undo`; history across sessions through git (sheets has no daemon; a program can hold a workbook open) |
 | code review | a receipt: what changed, rendered, with the checks that passed |
 | a debugger | the change report now; `what-if` as `set --dry-run --show` later; `explain` later |
 

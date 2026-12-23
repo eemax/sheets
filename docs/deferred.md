@@ -27,11 +27,6 @@ from here when there is time; the reasons still apply unless noted.
   - **The cost, from the 2026-11-18 review:** "reach for it first" is not
     possible while installing needs Go. A `uvx` or pip wheel would put
     sheets beside Python, where the position wants it.
-- **Session mode.** Deferred (2026-11-18, the review of sheets):
-  `sheets serve`, a long-lived process holding a workbook over stdio. The parse
-  cache already gives reads in about 0.05 s, and a daemon adds state and
-  failure modes with no measured need. Revisit if a measured workflow
-  needs it. History goes through git, not a session.
 - **WebAssembly.** Cut (2026-11-18, the review): the engine compiled for a
   browser that computes. Nothing in the reference workflows needs it.
 - **Charts in the house style** (built 2026-12-23, [charts.md](charts.md)) leave
@@ -148,6 +143,12 @@ from here when there is time; the reasons still apply unless noted.
 - `sheet copy` copies the shapes and charts drawn on the sheet, but not pictures,
   controls and charts drawn with other parts (a picture, a theme of their own), and
   says so.
+- `sheet copy --from` leaves pivot tables, embedded objects, ActiveX controls
+  and slicers behind, and says so. A chart of a newer kind (a waterfall) that
+  reads another sheet does not come: it cannot hold values of its own. A picture placed
+  in a cell and a linked data type stay behind too (`#VALUE!` stands there), and say so.
+- `cond --list` does not list the rules only Excel 2010 and later know (those a file has
+  in its extension alone); they are kept, and `--clear` counts them.
 - Excel tables filled from a query or an XML map, and tables a slicer filters,
   are not resized or made a range: Excel does it.
 - A pivot table keeps a source by name: `table rename` rewrites it, and
@@ -202,6 +203,33 @@ from here when there is time; the reasons still apply unless noted.
   with the rows an append puts in above a total row or notes; Excel leaves it.
   Where cells stand beside the table too, it stays.
 
+## A workbook held open
+
+- **Seconds in long histories.** On a workbook of 44,000 formulas, taking out one of
+  the first two of six changes takes 2.3 s, as the sort and the script after it are run
+  again; a script of three commands takes 1.1 to 1.3 s. What would close them:
+  - a sort made again knows from its first run which rows it is about and what each
+    comes to: with one key changed, it can place that row anew instead of reading,
+    sorting and writing all of them;
+  - a script's commands each end in a whole version of the workbook: those between
+    could share one, and only the last work out what the formulas come to;
+  - versions after the change taken out whose cells no formula of it reaches could be
+    taken over as they are, led by the way, instead of made again.
+- **A `do` of many lines works out each.** Twenty `set D!C10 5` lines on 45,000 formulas,
+  3,000 of them `SUMIF`s over the column that changes, took 35 s, and one `set` with the
+  same twenty cells 2.3 s: each line ends in its own results. Until lines share one
+  reckoning, where nothing between reads a result, give cells to one `set`.
+- **More refused than has to be.** Once rows stand in another order, a formula that
+  reads one of them from elsewhere, and a cell beside them with an empty column between
+  (a rate), are refused, as nothing says whether the place was meant or the row. A
+  program that asks the person which it is could pass the answer on (`Again` takes
+  none today). So is a command about cells beside the rows of which some held something
+  when the rows were sorted and others not, and one that would come upon such a cell:
+  a look on a column with one old remark in it. A formula that reads a name for some of the rows is refused too, also
+  where the name was given by a change that goes along.
+- **A stored history ends at the first change that comes out otherwise** after an update.
+  Those after it could be kept as one step, from what the program saved.
+
 ## Range operations and CSV (step 5)
 
 - `copy` and `move` carry conditional formats and validations, whoever made
@@ -235,8 +263,8 @@ from here when there is time; the reasons still apply unless noted.
 
 ## Streaming edits (step 6)
 
-- Streaming covers writing values, inserting and deleting rows and
-  appending to a table. Everything else hands the session to the full
+- Streaming covers writing values, inserting and deleting rows,
+  appending to a table and sorting. Everything else hands the session to the full
   editor, which loads the workbook into excelize. Column edits are the
   next candidate: every formula, merge, rule and table column would move
   sideways, as rows already do.
@@ -268,7 +296,7 @@ unpacked sheet from step to step would save about a quarter of the time, and
 costs its 100 MB. Memory is the parsed cells (130 MB), the sheet unpacked
 twice (200 MB) and both packages.
 
-**A column inserted** (the full editor; styling, sorting and `copy` go the same way):
+**A column inserted** (the full editor; styling and `copy` go the same way):
 55 s, 3 GB.
 
 | Step | Share | What it is |
@@ -282,11 +310,11 @@ twice (200 MB) and both packages.
 
 Inserting and deleting columns while streaming is what would change this.
 
-**Sorting** (20,000 rows: 23 s; 200,000: over a quarter of an hour, stopped).
-61% is `FindUnfinished`: for each of the thousands of separate cells a sort writes, `finisher.run`
-walks the whole column up and down to see which block the cell goes on. That
-grows with the square of the rows. Remembering the runs of a line it has walked would
-make it one walk; the rest of a sort takes about 9 s at 20,000 rows.
+**Sorting** streams since: 2 s of processor time at 20,000 rows, 19 s and 1.5 GB at
+200,000. In the full editor, where a sort the streaming one does not take still goes,
+20,000 rows took 23 s, 61% of it in `FindUnfinished`: `finisher.run` walked the whole
+column for each separate cell written. Remembering the runs it has walked would make
+that one walk.
 
 **`do`** runs each command as one of its own in memory: ten edits cost ten times one,
 less the reading.

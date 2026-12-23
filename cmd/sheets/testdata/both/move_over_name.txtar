@@ -1,0 +1,15 @@
+# What reads a cell by its name reads #REF! once the cell is pasted over, and
+# what reads the cells around it their new values.
+stdin data.tsv
+exec sheets write book.xlsx Data!A1
+exec sheets name book.xlsx Data!A3 Rate
+exec sheets name book.xlsx Data!A2:A3 Both
+exec sheets set book.xlsx Data!C1 =Rate*2 Data!C2 =C1+1 Data!C3 =SUM(Both)
+exec sheets move book.xlsx Data!E1 Data!A3
+stdout 'new errors: Data!C1 #REF! \(was 4\), Data!C2 #REF! \(was 5\)'
+! exec sheets check book.xlsx
+stdout ' 0 differ'
+-- data.tsv --
+v
+1
+2

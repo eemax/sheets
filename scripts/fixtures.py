@@ -13,7 +13,7 @@ from openpyxl import Workbook
 from openpyxl.chart import BarChart, Reference
 from openpyxl.comments import Comment
 from openpyxl.formatting.rule import CellIsRule, FormulaRule
-from openpyxl.styles import Border, Font, PatternFill, Side
+from openpyxl.styles import Border, Color, Font, PatternFill, Side
 from openpyxl.worksheet.datavalidation import DataValidation
 from openpyxl.worksheet.filters import AutoFilter
 from openpyxl.worksheet.table import Table, TableColumn, TableFormula, TableStyleInfo
@@ -1219,3 +1219,57 @@ red = Font(color="FF9C0006")
 ws.conditional_formatting.add("C2:C20", FormulaRule(formula=["AND($C2>=DATE(2026,3,1),$C2<DATE(2026,4,1))"], font=red))
 ws.conditional_formatting.add("D2:D20", FormulaRule(formula=["$D2<=DATE(2026,4,1)"], font=red))
 wb.save(f"{out}/march_floor.xlsx")
+
+
+# Conditional formats of every kind, for working out what they paint
+# (TestPaint). One rule to a column, over rows 2 to 11.
+wb = xlsxwriter.Workbook(f"{out}/paint_xlsxwriter.xlsx")
+ws = wb.add_worksheet("Rules")
+fill = lambda c, **k: wb.add_format({"bg_color": c, **k})
+red, blue = fill("#FF0000"), fill("#0000FF", bold=True)
+ten = list(range(1, 11))
+columns = [
+    ("Top 3", ten, [{"type": "top", "value": 3, "format": red}]),
+    ("Top 20%", [5, 5, 3, 8, 1, 9, 2, 7, "x", None], [{"type": "top", "value": 20, "criteria": "%", "format": red}]),
+    ("Above", ten, [{"type": "average", "criteria": "above", "format": red}]),
+    ("Twice", ["ann", "Bob", "ANN", "cy", None, "b*", "dan", "1", 1, 7], [{"type": "duplicate", "format": red}]),
+    ("Between", ten, [{"type": "cell", "criteria": "between", "minimum": 3, "maximum": 6, "format": red}]),
+    ("Late", ["Late", "on time", "too late", None, "latte", 5, "x", "LATER", "y", "z"], [{"type": "text", "criteria": "containing", "value": "late", "format": red}]),
+    ("Scale", [0, 25, 50, 75, 100, 100, "x", None, 0, 0], [{"type": "2_color_scale", "min_color": "#FFFFFF", "max_color": "#000000"}]),
+    ("Icons", list(range(0, 100, 10)), [{"type": "icon_set", "icon_style": "3_arrows"}]),
+    ("Bars", [-50, 0, 50, 150, "x", None, 25, 100, 75, 125], [{"type": "data_bar", "data_bar_2010": True, "bar_color": "#63BE7B"}]),
+    ("Order", ten, [{"type": "cell", "criteria": ">", "value": 5, "format": red, "stop_if_true": True},
+                    {"type": "cell", "criteria": ">", "value": 3, "format": blue},
+                    {"type": "cell", "criteria": "<", "value": 100, "format": fill("#00FF00", italic=True)}]),
+    ("Blank", ["a", None, "b", None, None, 1, 2, 3, 4, 5], [{"type": "blanks", "format": red}]),
+    ("Under 3", [1, None, 3, "x", 2, 9, 9, 9, 9, 9], [{"type": "cell", "criteria": "<", "value": 3, "format": red}]),
+    ("Early", [datetime.date(2020, 1, 1)] * 10, [{"type": "time_period", "criteria": "today", "format": red}]),
+    ("Spread", ten, [{"type": "average", "criteria": "1 std dev above", "format": red}]),
+]
+for c, (head, values, rules) in enumerate(columns):
+    ws.write(0, c, head)
+    for r, v in enumerate(values, 1):
+        if isinstance(v, datetime.date):
+            ws.write_datetime(r, c, datetime.datetime(v.year, v.month, v.day))
+        elif v is not None:
+            ws.write(r, c, v)
+    for rule in rules:
+        ws.conditional_format(1, c, 10, c, rule)
+wb.close()
+
+# And as openpyxl writes them: no results stored, colours of the theme and of
+# the old palette, stripes spelled several ways, a rule over two ranges.
+wb = Workbook()
+ws = wb.active
+ws.title = "Rules"
+shade = lambda c: PatternFill(bgColor=c)
+for r in range(1, 21):
+    ws.append([r, f"=A{r}*2", f"=WEBSERVICE(A{r})", "x", r % 3, r])
+cf = ws.conditional_formatting
+cf.add("A1:A20", FormulaRule(formula=["ISEVEN( ROW() )"], fill=shade(Color(theme=4, tint=0.79998168889431442))))
+cf.add("B1:B20", CellIsRule(operator="greaterThanOrEqual", formula=["$F$10"], fill=shade(Color(indexed=43))))
+cf.add("C1:C20", FormulaRule(formula=["$C1>3"], fill=shade("FFFF0000")))
+cf.add("D3:D8 D12:D20", FormulaRule(formula=["$E3=1"], fill=shade("FF00FF00")))
+cf.add("E1:E20", FormulaRule(formula=["MOD(ROW(E1)-ROW($A$1),3)=2"], font=Font(bold=True), fill=shade("FF123456")))
+cf.add("F1:F20", FormulaRule(formula=["0 = mod(row()+1, 2)"], fill=PatternFill("solid", fgColor="FFABCDEF")))
+wb.save(f"{out}/paint_openpyxl.xlsx")

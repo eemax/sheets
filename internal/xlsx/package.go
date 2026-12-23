@@ -4,13 +4,19 @@ import (
 	"archive/zip"
 	"bytes"
 	"encoding/xml"
+	"errors"
 	"fmt"
+	"hash/crc32"
 	"html"
 	"io"
+	"io/fs"
 	"path"
 	"regexp"
+	"runtime"
+	"slices"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
@@ -91,6 +97,9 @@ type patches struct {
 	// opened is the file as opened, for what excelize does not keep of it.
 	opened []byte
 	book   follower
+	// dimensions are the used ranges of the sheets the session changed, by
+	// lower-cased name.
+	dimensions map[string]grid.Range
 }
 
 // rewrites tells whether saving changes what formulas say, or the tables they
@@ -243,16 +252,85 @@ type zipPart struct {
 // rows out of order, or twice, which Excel repairs. Every worksheet was
 // just written to the package, so writeWorkbook drops them all, and each
 // is read back as a sheet from the file is.
-func writeWorkbook(f *excelize.File) (*bytes.Buffer, error) {
-	buf, err := f.WriteToBuffer()
+func writeWorkbook(f *excelize.File) ([]zipPart, error) {
+	rows := takeRows(f)
+	written := map[string][]byte{}
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	for part, write := range rows {
+		wg.Go(func() {
+			b := write()
+			mu.Lock()
+			defer mu.Unlock()
+			written[part] = b
+		})
+	}
+	pw := &partsWriter{f: f}
+	was := f.ZipWriter
+	f.ZipWriter = func(io.Writer) excelize.ZipWriter { return pw }
+	_, err := f.WriteToBuffer()
+	f.ZipWriter = was
+	wg.Wait()
 	if err != nil {
 		return nil, err
+	}
+	for i, zp := range pw.list {
+		if b, ok := written[zp.name]; ok {
+			pw.list[i].data = putRows(zp.data, b)
+			f.Pkg.Store(zp.name, pw.list[i].data)
+		}
 	}
 	f.Sheet.Range(func(k, _ any) bool {
 		f.Sheet.Delete(k)
 		return true
 	})
-	return buf, nil
+	return pw.list, nil
+}
+
+// partsWriter takes the parts excelize writes as they are, where a zip file
+// would have each deflated, only to be inflated again to go on with.
+type partsWriter struct {
+	f    *excelize.File
+	list []zipPart
+}
+
+func (w *partsWriter) Create(name string) (io.Writer, error) {
+	w.list = append(w.list, zipPart{name: name})
+	return partWriter{w, len(w.list) - 1}, nil
+}
+
+func (w *partsWriter) AddFS(fs.FS) error { return errors.ErrUnsupported }
+func (w *partsWriter) Close() error      { return nil }
+
+type partWriter struct {
+	w *partsWriter
+	i int
+}
+
+// Write keeps a part excelize holds in memory without copying it: excelize
+// puts a new one in its place rather than write into it, and so does
+// serialize. Any other write may reuse its buffer, and is copied.
+func (pw partWriter) Write(b []byte) (int, error) {
+	zp := &pw.w.list[pw.i]
+	if held, ok := pw.w.f.Pkg.Load(zp.name); ok && zp.data == nil && len(b) > 0 {
+		if h, _ := held.([]byte); len(h) == len(b) && &h[0] == &b[0] {
+			zp.data = b[:len(b):len(b)]
+			return len(b), nil
+		}
+	}
+	zp.data = append(zp.data, b...)
+	return len(b), nil
+}
+
+// pkgOf is a package of parts held in memory.
+func pkgOf(list []zipPart) *pkg {
+	p := &pkg{files: make(map[string]*zip.File, len(list)), now: make(map[string][]byte, len(list))}
+	for _, zp := range list {
+		k := strings.ToLower(zp.name)
+		p.files[k] = &zip.File{FileHeader: zip.FileHeader{Name: zp.name, UncompressedSize64: uint64(len(zp.data))}}
+		p.now[k] = zp.data
+	}
+	return p
 }
 
 // noteAdvanced notes the sheets an advanced filter hides rows of.
@@ -283,34 +361,28 @@ func (p *patches) keepsFilterMode(sheet string, choice bool) bool {
 //   - Dynamic array formulas need a cm attribute pointing at cell metadata,
 //     which excelize cannot set.
 func serialize(f *excelize.File, pt *patches) ([]byte, error) {
+	list, p, err := patched(f, pt)
+	if err != nil {
+		return nil, err
+	}
+	return zipped(list, p, false)
+}
+
+// patched is the workbook's parts as serialize writes them, and the package
+// they come from.
+func patched(f *excelize.File, pt *patches) ([]zipPart, *pkg, error) {
 	if pt != nil && pt.stamp {
 		if err := f.SetCustomProps(excelize.CustomProperty{Name: stampName, Value: strings.TrimSpace(stampNow + stampPlaceholder + " " + pt.unsure)}); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
-	buf, err := writeWorkbook(f)
+	list, err := writeWorkbook(f)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	data := buf.Bytes()
-	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
-	if err != nil {
-		return nil, err
-	}
-	var list []zipPart
 	byName := map[string]int{}
-	for _, zf := range zr.File {
-		r, err := zf.Open()
-		if err != nil {
-			return nil, err
-		}
-		b, err := io.ReadAll(r)
-		r.Close()
-		if err != nil {
-			return nil, err
-		}
-		byName[zf.Name] = len(list)
-		list = append(list, zipPart{zf.Name, b})
+	for i, zp := range list {
+		byName[zp.name] = i
 	}
 	if pt == nil {
 		pt = newPatches()
@@ -318,13 +390,10 @@ func serialize(f *excelize.File, pt *patches) ([]byte, error) {
 
 	// Resolve sheet names to their parts.
 	partOf := map[string]string{}
-	p := &pkg{files: map[string]*zip.File{}}
-	for _, zf := range zr.File {
-		p.files[strings.ToLower(zf.Name)] = zf
-	}
+	p := pkgOf(list)
 	wbPath, wbRels, sheets, err := p.workbookParts()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	for name, part := range sheets {
 		partOf[part] = name
@@ -333,7 +402,7 @@ func serialize(f *excelize.File, pt *patches) ([]byte, error) {
 	cm := ""
 	if hasCells(pt.dynamic) {
 		if cm, err = ensureMetadata(p, &list, byName, wbPath, wbRels); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 
@@ -419,7 +488,7 @@ func serialize(f *excelize.File, pt *patches) ([]byte, error) {
 	}
 	if len(pt.newTables)+len(pt.goneTables) > 0 {
 		if err := attachTables(pt, p, &list, byName, sheets); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 	for i, zp := range list {
@@ -444,6 +513,9 @@ func serialize(f *excelize.File, pt *patches) ([]byte, error) {
 			continue
 		}
 		b := zp.data
+		if d, ok := pt.dimensions[strings.ToLower(sheet)]; ok {
+			b = withDimension(b, d)
+		}
 		if !pt.keepsFilterMode(sheet, bytes.Contains(b, []byte("<filterColumn"))) {
 			b = bytes.Replace(b, []byte(` filterMode="true"`), nil, 1)
 			b = bytes.Replace(b, []byte(`<sheetPr></sheetPr>`), nil, 1)
@@ -500,7 +572,6 @@ func serialize(f *excelize.File, pt *patches) ([]byte, error) {
 
 	if pt.stamp {
 		// The tables made or gone are in the relationships as they are now.
-		p.now = map[string][]byte{}
 		for _, zp := range list {
 			if strings.HasSuffix(zp.name, ".rels") {
 				p.now[strings.ToLower(zp.name)] = zp.data
@@ -508,7 +579,7 @@ func serialize(f *excelize.File, pt *patches) ([]byte, error) {
 		}
 		names, err := p.valueParts(false)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		lower := map[string]int{}
 		for i, zp := range list {
@@ -522,22 +593,63 @@ func serialize(f *excelize.File, pt *patches) ([]byte, error) {
 		})
 		i, ok := lower["docprops/custom.xml"]
 		if !ok || !bytes.Contains(list[i].data, []byte(stampPlaceholder)) {
-			return nil, fmt.Errorf("internal error: the results stamp went missing")
+			return nil, nil, fmt.Errorf("internal error: the results stamp went missing")
 		}
 		list[i].data = bytes.Replace(list[i].data, []byte(stampPlaceholder), []byte(fp), 1)
 	}
 
+	return list, p, nil
+}
+
+// zipped writes parts as a file; loose, where it is for the next command of a
+// run to read (see loose.go).
+func zipped(list []zipPart, p *pkg, loose bool) ([]byte, error) {
 	var out bytes.Buffer
 	zw := zip.NewWriter(&out)
-	chain, chainRels := p.chainPart()
-	for _, zp := range list {
-		if chain != "" {
+	if chain, chainRels := p.chainPart(); chain != "" {
+		kept := make([]zipPart, 0, len(list))
+		for _, zp := range list {
 			switch strings.ToLower(zp.name) {
 			case chain:
 				continue // Excel makes it again (chain.go)
 			case contentTypes, chainRels:
 				zp.data = withoutChain(zp.data)
 			}
+			kept = append(kept, zp)
+		}
+		list = kept
+	}
+	if loose {
+		size := 0
+		for _, zp := range list {
+			size += len(zp.data) + 2*len(zp.name) + 300
+		}
+		if loose = size < looseMost; loose {
+			out.Grow(size)
+		}
+	}
+	var packed []packedPart
+	if !loose {
+		packed = deflated(list)
+	}
+	for i, zp := range list {
+		if loose {
+			if err := storeLoose(zw, zp); err != nil {
+				return nil, err
+			}
+			continue
+		}
+		if pk := packed[i]; pk.data != nil {
+			w, err := zw.CreateRaw(&zip.FileHeader{Name: zp.name, Method: zip.Deflate, CRC32: pk.crc,
+				CompressedSize64: uint64(len(pk.data)), UncompressedSize64: uint64(len(zp.data))})
+			if err != nil {
+				return nil, err
+			}
+			if _, err := w.Write(pk.data); err != nil {
+				return nil, err
+			}
+			packed[i].data = nil
+			continue
 		}
 		w, err := zw.CreateHeader(&zip.FileHeader{Name: zp.name, Method: zip.Deflate})
 		if err != nil {
@@ -551,6 +663,86 @@ func serialize(f *excelize.File, pt *patches) ([]byte, error) {
 		return nil, err
 	}
 	return out.Bytes(), nil
+}
+
+var (
+	dimensionTag = regexp.MustCompile(`<dimension\b[^>]*?(?:/>|>\s*</dimension>)`)
+	sheetPrEl    = regexp.MustCompile(`(?s)<sheetPr\b[^>]*/>|<sheetPr\b.*?</sheetPr>`)
+	worksheetTag = regexp.MustCompile(`<worksheet\b[^>]*>`)
+)
+
+// withDimension sets the used range a sheet's part gives, which excelize does
+// not maintain; some readers trust it. Through excelize it would take reading
+// the whole sheet again, once it was written to compute in.
+func withDimension(b []byte, r grid.Range) []byte {
+	head := bytes.Index(b, []byte("<sheetData"))
+	if head < 0 {
+		return b
+	}
+	el := []byte(`<dimension ref="` + r.String() + `"></dimension>`)
+	at := dimensionTag.FindIndex(b[:head])
+	if at == nil {
+		// After the sheet's properties, or first.
+		after := sheetPrEl.FindIndex(b[:head])
+		if after == nil {
+			after = worksheetTag.FindIndex(b[:head])
+		}
+		if after == nil {
+			return b
+		}
+		at = []int{after[1], after[1]}
+	}
+	return slices.Concat(b[:at[0]], el, b[at[1]:])
+}
+
+// packedPart is a part deflated, and the checksum of what it was; no data
+// where it is left to the zip writer.
+type packedPart struct {
+	data []byte
+	crc  uint32
+}
+
+// aside tells whether a part is deflated beside the others, not by the zip
+// writer.
+func aside(zp zipPart) bool {
+	return len(zp.data) >= 64<<10 && !strings.ContainsFunc(zp.name, func(r rune) bool { return r > 126 })
+}
+
+// storeLoose stores a part, with the header zipped gives it.
+func storeLoose(zw *zip.Writer, zp zipPart) error {
+	fh := looseHeader(zp.name, levelFull)
+	create := zw.CreateHeader
+	if aside(zp) {
+		fh.CRC32, fh.CompressedSize64, fh.UncompressedSize64 = crc32.ChecksumIEEE(zp.data), uint64(len(zp.data)), uint64(len(zp.data))
+		create = zw.CreateRaw
+	}
+	w, err := create(fh)
+	if err == nil {
+		_, err = w.Write(zp.data)
+	}
+	return err
+}
+
+// deflated deflates the large parts, several at once, as the zip writer
+// deflates them.
+func deflated(list []zipPart) []packedPart {
+	out := make([]packedPart, len(list))
+	var parts sync.WaitGroup
+	turn := make(chan struct{}, runtime.GOMAXPROCS(0))
+	for i, zp := range list {
+		if !aside(zp) {
+			continue
+		}
+		parts.Go(func() {
+			turn <- struct{}{}
+			defer func() { <-turn }()
+			if b := deflate(zp.data, levelFull); b != nil {
+				out[i] = packedPart{b, crc32.ChecksumIEEE(zp.data)}
+			}
+		})
+	}
+	parts.Wait()
+	return out
 }
 
 func hasCells(m map[string]map[string]bool) bool {

@@ -14,7 +14,7 @@ import (
 )
 
 func TestMain(m *testing.M) {
-	testscript.Main(m, map[string]func(){"sheets": main})
+	testscript.Main(m, map[string]func(){"sheets": heldMain})
 }
 
 // TestScripts runs the end-to-end scripts in testdata/*.txtar. Run with
@@ -29,12 +29,13 @@ func TestScriptsBothEditors(t *testing.T) {
 	}
 }
 
-func runScripts(t *testing.T, dir, stream string) {
+func runScripts(t *testing.T, dir, stream string, vars ...string) {
 	testscript.Run(t, testscript.Params{
 		Dir:           dir,
 		UpdateScripts: *update,
 		Setup: func(env *testscript.Env) error {
 			env.Setenv("SHEETS_CACHE_DIR", env.WorkDir+"/.cache")
+			env.Vars = append(env.Vars, vars...)
 			// SHEETS_STREAM=always runs every script through the streaming
 			// editor, as large files are edited.
 			if stream != "" {

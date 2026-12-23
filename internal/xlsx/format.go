@@ -95,7 +95,7 @@ func Check(path string, opts FormatOptions) (bool, *FormatResult, error) {
 	if err != nil {
 		return false, nil, err
 	}
-	base, err := excelize.OpenReader(bytes.NewReader(data))
+	base, err := OpenExcelize(data)
 	if err != nil {
 		return false, nil, fmt.Errorf("%s: %w", path, err)
 	}
@@ -194,7 +194,7 @@ func formatBytes(data []byte, opts FormatOptions) (*formatter, *FormatResult, er
 	if err != nil {
 		return nil, nil, err
 	}
-	f, err := excelize.OpenReader(bytes.NewReader(data))
+	f, err := OpenExcelize(data)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -802,11 +802,25 @@ func (fm *formatter) region(s *grid.Sheet, reg analyze.Region, w widths, listObj
 			return ft, err
 		}
 		rule := []excelize.ConditionalFormatOptions{{Type: "formula", Criteria: fmt.Sprintf("MOD(ROW()-%d,2)=1", reg.Body.R1), Format: &dxf}}
-		if err := fm.f.SetConditionalFormat(name, reg.Body.String(), rule); err != nil {
-			return ft, err
+		if on := fm.banded(name, reg.Body); len(on) > 0 {
+			if err := fm.f.SetConditionalFormat(name, sqrefOfRanges(on), rule); err != nil {
+				return ft, err
+			}
 		}
 	}
 	return ft, nil
+}
+
+// banded are the cells of a table's data the banding goes on: not those taken
+// out of it (sheets cond --clear).
+func (fm *formatter) banded(sheet string, body grid.Range) []grid.Range {
+	var out []grid.Range
+	for _, rec := range fm.recs {
+		if rec.Kind == unbanded && strings.EqualFold(rec.Sheet, sheet) {
+			out = append(out, rec.Areas...)
+		}
+	}
+	return lessCells([]grid.Range{body}, out)
 }
 
 func rowCells(s *grid.Sheet, row int, r grid.Range) int {
@@ -868,7 +882,7 @@ func inMerge(s *grid.Sheet, r, c int) bool {
 	return false
 }
 
-// hasRange tells whether a list of conditional format ranges holds r.
+// onCells tells whether a list of conditional format ranges holds areas.
 func onCells(sqrefs []string, areas []grid.Range) bool {
 	for _, sq := range sqrefs {
 		if rs := sqrefRanges(sq); len(rs) > 0 && sameCells(rs, areas) {

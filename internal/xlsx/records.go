@@ -31,13 +31,13 @@ const maxRecordText = 255
 // A Record is one entry of the record.
 type Record struct {
 	Seq   int    `json:"seq"`
-	Kind  string `json:"kind"` // style, cond, view
+	Kind  string `json:"kind"` // style, cond, view, unbanded
 	Sheet string `json:"sheet"`
 	// Areas are the cells it applies to: one range, or for styling that
-	// moved or was cleared in part, and for a rule that parted, several (Excel
-	// keeps a name over several areas, Sales!$A$1:$F$1,Sales!$A$3:$F$3). A
-	// cond entry's are its rule's own ranges, cut as the rule's are: they then
-	// move and grow as the rule's do.
+	// moved or was cleared in part, and for a rule that parted or that cells
+	// left, several (Excel keeps a name over several areas,
+	// Sales!$A$1:$F$1,Sales!$A$3:$F$3). A cond entry's are its rule's own
+	// ranges, cut as the rule's are: they then move and grow as the rule's do.
 	Areas []grid.Range `json:"-"`
 	Ref   string       `json:"range"`
 	Args  []string     `json:"args"`
@@ -331,6 +331,8 @@ func supersedes(rec, old Record) bool {
 	switch rec.Kind {
 	case "view":
 		return len(rec.Args) > 0 && len(old.Args) > 0 && viewKey(rec.Args[0]) == viewKey(old.Args[0])
+	case unbanded:
+		return !slices.ContainsFunc(old.Areas, func(r grid.Range) bool { return !within([]grid.Range{r}, rec.Range()) })
 	case "style":
 		for _, oa := range old.Areas {
 			covered := false

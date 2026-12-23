@@ -46,6 +46,7 @@ type Values struct {
 	took    map[cellKey]int
 	newRows map[int]bool // rows inserted
 	lined   bool         // rows or columns came or went
+	went    []Went       // where they put the cells, and a sort
 	created bool
 }
 
@@ -145,7 +146,7 @@ func (v *Values) settle() {
 	v.now, v.mine = now, make([]bool, now.Rows())
 	v.changed, v.fresh, v.blanks, v.typed = CellSet{}, CellSet{}, CellSet{}, CellSet{}
 	v.took, v.newRows, v.lined = map[cellKey]int{}, map[int]bool{}, false
-	v.like.lineOps, v.like.wb, v.like.appended = nil, v.opened, nil
+	v.like.lineOps, v.like.wb, v.like.appended, v.went = nil, v.opened, nil, nil
 }
 
 func (v *Values) asSaved() {
@@ -295,7 +296,9 @@ func (v *Values) Warnings() []string {
 	return nil
 }
 
-func (v *Values) effects() Effects { return Effects{Cells: v.changed, Ops: v.like.lineOps} }
+func (v *Values) effects() Effects {
+	return Effects{Cells: v.changed, Ops: v.like.lineOps, Went: v.went}
+}
 
 // Effects is what the session did; the cells written are in Cells.
 func (v *Values) Effects() []Effects {
@@ -461,6 +464,7 @@ func (v *Values) moveLines(op LineOp, move func(r, c int) (int, int, bool)) {
 	}
 	v.lined = true
 	v.like.lineOps = append(v.like.lineOps, op)
+	v.went = append(v.went, Went{LineOp: op})
 }
 
 // InsertRows is Editor.InsertRows.
@@ -728,6 +732,11 @@ func (v *Values) SortRange(sheet string, r grid.Range, keys []SortKey) (res Sort
 	if out.Moved == 0 {
 		return out, nil
 	}
+	to := make([]int, len(units))
+	for i, u := range units {
+		to[u.key] = i
+	}
+	v.went = append(v.went, wentSorted(s, v.sheet, at, to))
 	// The cells of each row, put down where it goes.
 	held := func(c grid.Cell) bool { return !c.IsEmpty() || c.Fmt != 0 }
 	for i, u := range units {
@@ -859,7 +868,7 @@ func (v *Values) CondFormats(sheet string) (cfs []CondFormat, err error) {
 	return cfs, err
 }
 
-func (v *Values) ClearCond(sheet string, r *grid.Range) (n int, err error) {
+func (v *Values) ClearCond(sheet string, r *grid.Range) (n CondCleared, err error) {
 	err = v.on(func(e *Editor) error { n, err = e.ClearCond(sheet, r); return err })
 	return n, err
 }

@@ -111,7 +111,7 @@ func Parse(text string) (*node, error) {
 // ---- lexer ----
 
 func lex(s string) ([]token, error) {
-	var out []token
+	out := make([]token, 0, len(s)/4+2)
 	i, start, placed := 0, 0, 0
 	place := func() {
 		for ; placed < len(out); placed++ {

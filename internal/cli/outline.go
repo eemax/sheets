@@ -103,7 +103,9 @@ is the one %[2]s it; --summary %[3]s puts it %[3]s, for every group of the sheet
 					done += fmt.Sprintf(" (still in a group, level %d)", g.Level)
 				}
 				if g.Hidden != "" {
-					done += fmt.Sprintf("; still hidden, as in Excel: %s (sheets view %s %s --show %s)", g.Hidden, shellQuote(args[0]), shellQuote(grid.QuoteSheet(sheet)), grid.LineText(cols, from, to))
+					show := fmt.Sprintf("sheets view %s %s --show %s", shellQuote(args[0]), shellQuote(grid.QuoteSheet(sheet)), grid.LineText(cols, from, to))
+					done += fmt.Sprintf("; still hidden, as in Excel: %s (%s)", g.Hidden, show)
+					a.offers = append(a.offers, toFinish{"still hidden, as in Excel: " + g.Hidden, show})
 				}
 				return g, done, nil
 			})

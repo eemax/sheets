@@ -145,7 +145,7 @@ func (e *Editor) AddChart(spec ChartSpec) error {
 	if e.focused == nil {
 		e.focused = map[int]addedFocus{}
 	}
-	focused := addedFocus{value: spec.FocusValue, after: len(e.trail)} // "" where it is not a category
+	focused := addedFocus{value: spec.FocusValue, after: len(trailOf(e.went))} // "" where it is not a category
 	focused.cell, _ = cellAt(spec.Categories, spec.FocusAt)
 	e.focused[id] = focused
 	if focus != "" {

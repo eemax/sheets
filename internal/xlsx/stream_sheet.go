@@ -210,7 +210,9 @@ func rewriteRows(w *window, out io.Writer, j *sheetJob) error {
 	var stale []grid.Range // multi-cell arrays whose other cells' values no longer hold
 	next := 0              // into editRows
 	lastRow := 0
+	q := rowQueue{to: bw}
 	newRow := func(r int) {
+		q.flush()
 		bw.WriteString(`<row r="` + strconv.Itoa(r) + `"` + j.rows[r] + `>`)
 		var cs []int
 		for c := range byRow[r] {
@@ -296,12 +298,20 @@ func rewriteRows(w *window, out io.Writer, j *sheetJob) error {
 			}
 			if rNow == rOrig && edits == nil && res == nil && !j.expand && len(stale) == 0 &&
 				(j.rewrite == nil || !bytes.Contains(row, []byte("<f"))) {
-				bw.Write(row)
+				q.write(row)
 				continue
 			}
-			bw.Write(j.row(row, len(start), rOrig, rNow, edits, res, cols, &stale))
+			if j.expand || len(stale) > 0 || bytes.Contains(row, []byte("array")) {
+				// What an array's cells held is found as its formula is passed.
+				q.flush()
+				bw.Write(j.row(row, len(start), rOrig, rNow, edits, res, cols, &stale))
+				continue
+			}
+			at := len(start)
+			q.add(row, func(row []byte) []byte { return j.row(row, at, rOrig, rNow, edits, res, cols, new([]grid.Range)) })
 		}
 	}
+	q.flush()
 	for ; next < len(editRows); next++ {
 		newRow(editRows[next])
 	}
@@ -312,6 +322,56 @@ func rewriteRows(w *window, out io.Writer, j *sheetJob) error {
 	}
 	bw.Write(j.rewriteTail(j.follow.tail(usualPrefixes(startOf(head), w.buf[w.pos:]))))
 	return bw.Flush()
+}
+
+// rowQueue writes rows in their order, those to be rewritten some at a time,
+// side by side: each is another's business only through an array over several
+// rows.
+type rowQueue struct {
+	to   io.Writer
+	held []byte // rows not written yet, one after the other: the part is read on
+	rows []queuedRow
+}
+
+type queuedRow struct {
+	from, to int                     // in held
+	now      func(row []byte) []byte // nil: as it is
+}
+
+// queueMost is how much of a sheet waits to be rewritten.
+const queueMost = 2 << 20
+
+func (q *rowQueue) write(row []byte) {
+	if len(q.rows) == 0 {
+		q.to.Write(row)
+		return
+	}
+	q.add(row, nil)
+}
+
+func (q *rowQueue) add(row []byte, now func([]byte) []byte) {
+	from := len(q.held)
+	q.held = append(q.held, row...)
+	q.rows = append(q.rows, queuedRow{from, len(q.held), now})
+	if len(q.held) >= queueMost {
+		q.flush()
+	}
+}
+
+func (q *rowQueue) flush() {
+	out := make([][]byte, len(q.rows))
+	sideBySideIn(len(q.rows), 32, func(from, to int) {
+		for i := from; i < to; i++ {
+			r := q.rows[i]
+			if out[i] = q.held[r.from:r.to:r.to]; r.now != nil {
+				out[i] = r.now(out[i])
+			}
+		}
+	})
+	for _, b := range out {
+		q.to.Write(b)
+	}
+	q.held, q.rows = q.held[:0], q.rows[:0]
 }
 
 // row rewrites one row: its number, its cells' references, formulas and

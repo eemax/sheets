@@ -230,8 +230,8 @@ func recFormulas(rec Record) (fs []string) {
 	return fs
 }
 
-// inTurn gives the formulas of a list one after the other.
-func inTurn(fs []string) func(string) string {
+// oneByOne gives the formulas of a list one after the other.
+func oneByOne(fs []string) func(string) string {
 	i := -1
 	return func(string) string { i++; return fs[i] }
 }
@@ -313,7 +313,7 @@ func (e *Editor) takeAcross(b band, n int) (func() error, error) {
 			for i, p := range parts {
 				one := withSqref(slices.Clone(el), func(string) string { return sqrefOfRanges(p.rs) })
 				if len(p.fs) > 0 {
-					one = ruleFormulas(one, inTurn(p.fs))
+					one = ruleFormulas(one, oneByOne(p.fs))
 				}
 				o := own{rs: p.rs, ids: func(el []byte) []byte { return el }}
 				if i > 0 {
@@ -364,7 +364,7 @@ func (e *Editor) takeAcross(b band, n int) (func() error, error) {
 				return nil, err
 			}
 			for _, p := range parts {
-				now := Record{Kind: "cond", Sheet: rec.Sheet, Areas: p.rs, Args: condFormulas(rec.Args, inTurn(p.fs))}
+				now := Record{Kind: "cond", Sheet: rec.Sheet, Areas: p.rs, Args: condFormulas(rec.Args, oneByOne(p.fs))}
 				after = append(after, func() error { _, err := addRecord(e.f, now); return err })
 			}
 		}

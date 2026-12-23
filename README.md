@@ -259,6 +259,43 @@ so far is rendered in memory and the editor opens that.
 from which to stream. A randomized test makes the same edits both ways on
 a set of workbooks and checks that a reader sees the same files.
 
+## In a program
+
+A Go program can keep a workbook open and do to it everything the command line
+does to a file, with the same words and the same answers. The package is
+`github.com/eemax/sheets`:
+
+```go
+book, err := sheets.Open("Costs.xlsx", data)
+change, err := book.Run(sheets.Cmd("set", "Costs!B4", "12.50"))
+for _, c := range change.Cells() {
+    fmt.Println(c.Place, c.Before, "→", c.After) // each cell that moved with it
+}
+book = change.After // the one before is still what it was: going back is keeping it
+```
+
+A `History` holds the workbook and its changes, and takes any of them out
+again, whatever came after it:
+
+```go
+history := sheets.NewHistory(book)
+history, err = history.Then(change)    // and so on, for each
+history, err = history.Without(2)      // as if the third had never been made
+```
+
+The changes after it are made again for the same cells, wherever they stand now,
+each formula of a filled column led by itself. Where that cannot be told it is
+refused, with every change that stands on it, each with its reason, and the
+history without them beside it. A history can be kept as JSON over a restart; if
+an update of sheets makes one of its changes come out otherwise, those before it
+are kept.
+
+A typed cell is answered in 30 to 50 ms in a workbook of 44,000 formulas.
+Each change says where every cell went (`Change.Way`), and `View` gives what is
+needed to draw a sheet. Nothing touches the disk, and there is no process beside
+the program's own. All of it is in the package's
+documentation: `go doc -all github.com/eemax/sheets`.
+
 ## The house style
 
 `sheets fmt` throws away existing cell formatting and rebuilds it from the

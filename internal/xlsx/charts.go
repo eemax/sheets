@@ -158,12 +158,16 @@ func (p *pkg) chart(part string) grid.Chart {
 		grouping   string
 		inPlotArea bool
 		inDPt      bool
+		point      int    // which of the series it is
 		current    string // plot type of the series being read
 		inLn       int    // inside a line's properties
 		skip       int    // inside a marker or data labels
 		pointSet   bool   // the current data point's fill was read
 		fillColor  string
 		lineColor  string
+		dotColor   string // of a series of points without a line, the only one it shows
+		inDot      bool
+		noLine     bool
 		inValAx    bool
 		inCatAx    bool
 		inLegend   bool
@@ -192,6 +196,8 @@ func (p *pkg) chart(part string) grid.Chart {
 				l.bold = b == "1" || b == "true"
 			case name == "idx" && ser != nil && field == "" && skip == 0 && !inDPt:
 				ser.Index, _ = strconv.Atoi(attr(t, "val"))
+			case name == "idx" && inDPt:
+				point, _ = strconv.Atoi(attr(t, "val"))
 			case inPlotArea && strings.HasSuffix(name, "Chart") && name != "chart":
 				types = append(types, chartKind(name))
 				current = chartKind(name)
@@ -207,18 +213,27 @@ func (p *pkg) chart(part string) grid.Chart {
 				inF = true
 				f.Reset()
 			case ser != nil && name == "dPt":
-				inDPt, pointSet = true, false
+				inDPt, pointSet, point = true, false, 0
 			case ser != nil && name == "ln":
 				inLn++
 			case ser != nil && (name == "marker" || name == "dLbls"):
 				skip++ // marker and label colours are not the series colour
+				inDot = name == "marker"
+			case ser != nil && name == "noFill" && inLn > 0 && skip == 0 && !inDPt:
+				noLine = true
+			case ser != nil && name == "srgbClr" && inDot && inLn == 0 && !inDPt && dotColor == "":
+				dotColor = strings.ToUpper(attr(t, "val"))
 			case ser != nil && name == "srgbClr" && field == "" && skip == 0:
 				// A shape's colour is its fill; a line series has only a line.
 				val := strings.ToUpper(attr(t, "val"))
 				switch {
 				case inDPt && inLn == 0 && !pointSet:
-					ser.PointColors = append(ser.PointColors, val)
-					pointSet = true
+					if pointSet = true; point >= 0 && point < grid.MaxRows {
+						for len(ser.PointColors) <= point {
+							ser.PointColors = append(ser.PointColors, "")
+						}
+						ser.PointColors[point] = val
+					}
 				case !inDPt && inLn == 0:
 					fillColor = val
 				case !inDPt && inLn > 0 && lineColor == "":
@@ -268,13 +283,16 @@ func (p *pkg) chart(part string) grid.Chart {
 					if ser.Color == "" {
 						ser.Color = lineColor
 					}
+					if ser.Color == "" && noLine {
+						ser.Color = dotColor
+					}
 					if isHelper(ser.Values) {
 						c.Helpers = append(c.Helpers, *ser)
 					} else {
 						c.Series = append(c.Series, *ser)
 					}
 				}
-				ser, fillColor, lineColor = nil, "", ""
+				ser, fillColor, lineColor, dotColor, noLine = nil, "", "", "", false
 			case "ln":
 				if ser != nil && inLn > 0 {
 					inLn--
@@ -282,6 +300,7 @@ func (p *pkg) chart(part string) grid.Chart {
 			case "marker", "dLbls":
 				if ser != nil && skip > 0 {
 					skip--
+					inDot = false
 				}
 			case "plotArea":
 				inPlotArea = false
@@ -320,13 +339,14 @@ func (p *pkg) chart(part string) grid.Chart {
 			c.Series[i].Kind = "column"
 		}
 	}
+	p.fixed(part, &c)
 	// A line on the same data as an area is the area's edge (sheets draws
 	// areas so): an area chart, not an area and a line.
 	lines := false
 	for i := range c.Series {
 		s := &c.Series[i]
 		for _, a := range c.Series {
-			if s.Kind == "line" && a.Kind == "area" && a.Values == s.Values && a.Categories == s.Categories {
+			if s.Kind == "line" && a.Kind == "area" && a.Values == s.Values && a.Categories == s.Categories && s.Fixed.None() {
 				s.Outline = true
 			}
 		}

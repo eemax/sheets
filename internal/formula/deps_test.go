@@ -25,6 +25,7 @@ func TestDepsOf(t *testing.T) {
 		{f: "OFFSET(A1,1,1)", refs: []string{"!A1"}, volatile: true},
 		{f: "LET(x,B2,y,C2,x*y+Tax)", refs: []string{"!B2", "!C2"}, names: []string{"Tax"}},
 		{f: "_xlfn.LET(_xlpm.x,B2,_xlpm.x*2)", refs: []string{"!B2"}},
+		{f: "LET(Tax,2,Tax*3)+Tax", names: []string{"Tax"}}, // the workbook's again after it
 		{f: "Double(B2)", refs: []string{"!B2"}, names: []string{"Double"}},
 		{f: "[1]Rates!B2*2", external: true},
 		{f: "'[Book.xlsx]Rates'!B2+A1", refs: []string{"!A1"}, external: true},

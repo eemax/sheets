@@ -40,6 +40,9 @@
   `whole|number|date|time|length OP X` or `... between X and Y`,
   `formula =...`; `--prompt`, `--error`, `--warn`.
   `--source =L!$A$2:$A$9` gives a dropdown another list.
-- `cond` and `validate` take `--list` (what a sheet has) and `--clear`
-  (remove what lies within the target). `view` with no flags reports the
-  sheet: frozen cell, gridlines, zoom, tab, filter, hidden rows/columns.
+- `cond` and `validate` take `--list` (what a sheet has) and `--clear`:
+  the target's cells leave a `cond` rule, which stays on the others (where
+  a rule hides what `style` set, its note gives this command); a
+  `validate` rule goes if it lies within the target. `view` with no flags
+  reports the sheet: frozen cell, gridlines, zoom, tab, filter, hidden
+  rows/columns.

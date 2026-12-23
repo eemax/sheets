@@ -90,20 +90,10 @@ cells and in the same place: the look it had goes. --focus none and
 				}
 				*f.to, ed.Cols = n, cols
 			}
-			home := sheet
-			if s := wb.Sheet(sheet); s != nil {
-				for _, c := range s.Charts {
-					if strings.EqualFold(c.Anchor, cell) {
-						for _, sr := range c.Series {
-							if r, err := grid.ParseRef(sr.Values, nil); err == nil && r.Sheet != "" {
-								home = r.Sheet
-							}
-						}
-					}
-				}
-			}
+			home := chartHome(wb, sheet, cell)
 			ref := func(flag, v string) (string, error) {
-				if r := chartColumn(wb, sheet, cell, v); r != "" {
+				if r, at, byName := chartColumn(wb, sheet, cell, v); r != "" {
+					a.tookColumn(at.Sheet, at.Row, at.Col, v, "", byName)
 					return r, nil
 				}
 				r, err := grid.ParseRef(v, func(n string) bool { return wb.Sheet(n) != nil })
@@ -141,6 +131,9 @@ cells and in the same place: the look it had goes. --focus none and
 					*l.out = append(*l.out, r)
 				}
 			}
+			if _, at, byName := chartColumn(wb, sheet, cell, against); byName {
+				a.tookColumn(at.Sheet, at.Row, at.Col, against, "", true)
+			}
 			for _, d := range drop {
 				if r, err := ref("drop", d); err == nil {
 					d = r
@@ -160,7 +153,7 @@ cells and in the same place: the look it had goes. --focus none and
 				if ed.House {
 					res.Notes = append(res.Notes, reconsider(*res.Spec)...)
 				} else {
-					for _, n := range []string{atOdds(*res.Spec), doubted(*res.Spec), alike(*res.Spec)} {
+					for _, n := range []string{atOdds(*res.Spec), doubted(*res.Spec), sameGreys(*res.Spec)} {
 						if n != "" {
 							res.Notes = append(res.Notes, n)
 						}
@@ -227,13 +220,31 @@ func chartRefText(sheet, cell string) string {
 	return grid.QuoteSheet(sheet) + "!" + cell
 }
 
-// chartColumn is the cells of another column of the table a chart reads,
-// named by its header or letter: "" where v is no such thing, or the chart's
-// series are rows.
-func chartColumn(wb *grid.Workbook, sheet, cell, v string) string {
+// chartHome is the sheet a chart reads.
+func chartHome(wb *grid.Workbook, sheet, cell string) string {
+	home := sheet
+	if s := wb.Sheet(sheet); s != nil {
+		for _, c := range s.Charts {
+			if !strings.EqualFold(c.Anchor, cell) {
+				continue
+			}
+			for _, sr := range c.Series {
+				if r, err := grid.ParseRef(sr.Values, nil); err == nil && r.Sheet != "" {
+					home = r.Sheet
+				}
+			}
+		}
+	}
+	return home
+}
+
+// chartColumn is the cells of another column of the table a chart reads, the
+// first of them, and whether v is its header or its letter: "" where v is no
+// such thing, or the chart's series are rows.
+func chartColumn(wb *grid.Workbook, sheet, cell, v string) (ref string, at xlsx.CellAt, byName bool) {
 	s := wb.Sheet(sheet)
-	if s == nil {
-		return ""
+	if s == nil || strings.TrimSpace(v) == "" {
+		return "", at, false
 	}
 	for _, c := range s.Charts {
 		if !strings.EqualFold(c.Anchor, cell) || len(c.Series) == 0 {
@@ -241,11 +252,11 @@ func chartColumn(wb *grid.Workbook, sheet, cell, v string) string {
 		}
 		vals, err := grid.ParseRef(c.Series[0].Values, nil)
 		if err != nil || vals.Range == nil || vals.Range.C1 != vals.Range.C2 || vals.Range.R1 < 2 {
-			return ""
+			return "", at, false
 		}
 		on, r := wb.Sheet(vals.Sheet), *vals.Range
 		if on == nil {
-			return ""
+			return "", at, false
 		}
 		head := r.R1 - 1
 		if n, err := grid.ParseRef(c.Series[0].Name, nil); err == nil && n.Range != nil && strings.EqualFold(n.Sheet, vals.Sheet) {
@@ -254,18 +265,18 @@ func chartColumn(wb *grid.Workbook, sheet, cell, v string) string {
 		col := 0
 		for k := 1; k <= on.Used().C2; k++ {
 			if h := wb.Value(on, head, k); h != nil && strings.EqualFold(strings.TrimSpace(grid.Display(h, wb.FormatOf(h), wb.Date1904)), strings.TrimSpace(v)) {
-				col = k
+				col, byName = k, true
 				break
 			}
 		}
 		if col == 0 {
 			k, ok := grid.ColIndex(strings.ToUpper(strings.TrimSpace(v)))
 			if !ok || k > on.Used().C2 {
-				return ""
+				return "", at, false
 			}
 			col = k
 		}
-		return xlsx.ChartRef(on.Name, grid.Range{R1: r.R1, C1: col, R2: r.R2, C2: col})
+		return xlsx.ChartRef(on.Name, grid.Range{R1: r.R1, C1: col, R2: r.R2, C2: col}), xlsx.CellAt{Sheet: on.Name, Row: r.R1, Col: col}, byName
 	}
-	return ""
+	return "", at, false
 }

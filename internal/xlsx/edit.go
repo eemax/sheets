@@ -11,6 +11,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
@@ -33,6 +34,8 @@ type Editor struct {
 	patches  *patches
 	warnings []string
 	data     []byte // the file as opened; nil for a new file
+	// budget is the time saving may take to compute results; 0: recalcBudget.
+	budget time.Duration
 	// structural is set once rows, columns or sheets were inserted,
 	// deleted or renamed.
 	structural  bool
@@ -136,12 +139,18 @@ type Editor struct {
 	resFormulas map[cellKey]*formulaAt
 	calcWB      *grid.Workbook // the workbook as it stood after calcAt changes
 	calcAt      int
+	// reads is what the formulas read when it was opened, where that is known.
+	reads *reading
+	// parts are the sheets' parts as opened, by name.
+	parts map[string]string
+	// loose has the file written for the next command of a run (see loose.go).
+	loose bool
 
 	// lineOps are the rows, columns and sheets inserted, deleted or
 	// renamed, and out the file as last rendered, for the change report
 	// (see effects.go).
 	lineOps []LineOp
-	trail   Trail // and with them all else that moved rows
+	went    []Went // and with them all else that moved cells (see went.go)
 	nameOps []NameOp
 	out     []byte
 	// earlier is what the session did before it settled its edits (see
@@ -199,12 +208,12 @@ func (e *Editor) openExcelize(data []byte) (*excelize.File, error) {
 			which[name] = true
 		}
 	}
-	stripped, held, err := holdConds(data, which, styled)
+	stripped, held, parts, err := holdConds(data, which, styled)
 	if err != nil {
 		return nil, err
 	}
-	e.patches.conds = held
-	return excelize.OpenReader(bytes.NewReader(stripped))
+	e.patches.conds, e.parts = held, parts
+	return OpenExcelize(stripped)
 }
 
 // mergedAt finds the merged cells a cell lies hidden in: inside, not their
@@ -273,12 +282,14 @@ func (e *Editor) EnsureSheet(name string) (string, bool, error) {
 		return "", false, fmt.Errorf("sheet name %q: %w", name, err)
 	}
 	e.wb.Sheets = append(e.wb.Sheets, grid.NewSheet(name))
+	e.recordSheet(name, "")
 	return name, true, nil
 }
 
 // Set writes one value. Typed values (dates, percentages, currency) get the
 // house number format while the rest of the cell's style is kept.
 func (e *Editor) Set(sheet string, row, col int, v input.Value) error {
+	e.ready(sheet)
 	e.typedAs.note(sheet, row, col, v.Num, v.Typed)
 	if v.Formula != "" {
 		if err := formula.Check(v.Formula); err != nil {
@@ -603,8 +614,8 @@ func (e *Editor) Evaluate(sheet string, row, col int) (v grid.Cell, note string,
 		return f.stored, "", true
 	}
 	// A value.
-	if e.calcWB != nil {
-		if s := e.calcWB.Sheet(sheet); s != nil {
+	if wb, err := e.stateNow(); err == nil {
+		if s := wb.Sheet(sheet); s != nil {
 			c := s.Get(row, col)
 			return grid.Cell{Kind: c.Kind, Num: c.Num, Text: c.Text, Bool: c.Bool}, "", true
 		}
@@ -616,12 +627,18 @@ func (e *Editor) Evaluate(sheet string, row, col int) (v grid.Cell, note string,
 // would change (warnings included). Excel and LibreOffice are told to
 // recalculate on open, since cached formula results may now be stale.
 func (e *Editor) Save(dryRun bool) error {
+	b := held(e.path)
+	e.loose = b != nil && !dryRun
 	buf, err := e.Render()
 	if err != nil {
 		return err
 	}
 	if dryRun {
 		return wouldSave(e.path, buf, nil)
+	}
+	if b != nil {
+		b.put(newLoose(buf).from(e.res))
+		return nil
 	}
 	return writeAtomic(e.path, buf)
 }
@@ -653,28 +670,30 @@ func (e *Editor) Render() ([]byte, error) {
 		return nil, err
 	}
 	e.looks = e.newLooks()
-	// excelize does not maintain <dimension>; some readers trust it. Set
-	// after the results, which can fill the cells an array spills into.
+	// Set after the results, which can fill the cells an array spills into.
+	e.patches.dimensions = map[string]grid.Range{}
 	for sheet, ext := range e.extent {
 		if ext.Empty() {
 			ext = grid.Range{R1: 1, C1: 1, R2: 1, C2: 1}
 		}
-		if err := e.f.SetSheetDimension(sheet, ext.String()); err != nil {
-			return nil, err
-		}
+		e.patches.dimensions[strings.ToLower(sheet)] = ext
 	}
 	e.patches.stamp = true
-	buf, err := serialize(e.f, e.patches)
+	list, p, err := patched(e.f, e.patches)
 	if err != nil {
 		return nil, err
 	}
-	if buf, err = settleCharts(e.data, buf, e.focused, e.trail); err != nil {
+	buf, err := zipped(list, p, e.loose)
+	if err != nil {
+		return nil, err
+	}
+	if buf, err = settleCharts(e.data, buf, e.focused, trailOf(e.went)); err != nil {
 		return nil, err
 	}
 	e.warnings = append(e.warnings, e.patches.renameNotes()...)
-	if e.structural && e.data != nil {
+	if e.structural && e.data != nil && e.mayRefer(list) {
 		before, err1 := ReadBytes(e.data)
-		after, err2 := ReadBytes(buf)
+		after, _, _, err2 := pkgOf(list).parse()
 		if err1 == nil && err2 == nil {
 			if refs := newRefErrors(before, after); len(refs) > 0 {
 				e.warnings = append(e.warnings, fmt.Sprintf("%s now %s #REF! (a reference pointed into what was removed): %s",
@@ -684,6 +703,24 @@ func (e *Editor) Render() ([]byte, error) {
 	}
 	e.out = buf
 	return buf, nil
+}
+
+// mayRefer tells whether a formula of the workbook as written, the parts of
+// list, may hold a #REF!: one says so, or a filled-down one gives it where it
+// stands. Reading the workbook to look for them takes as long as the edit.
+func (e *Editor) mayRefer(list []zipPart) bool {
+	for _, zp := range list {
+		if strings.HasSuffix(zp.name, ".xml") && bytes.Contains(zp.data, []byte("#REF!")) {
+			return true
+		}
+	}
+	found := false
+	for _, s := range e.wb.Sheets {
+		s.Each(s.Used(), func(_, _ int, c *grid.Cell) {
+			found = found || c.Shared && strings.Contains(c.Formula, "#REF!")
+		})
+	}
+	return found
 }
 
 func countOf(n int, word string) string {
@@ -724,12 +761,18 @@ func writeAtomic(path string, buf []byte) error { return writeKnown(path, buf, n
 // writeKnown is writeAtomic with parts of the file for the guard (see guard).
 func writeKnown(path string, buf []byte, known map[uint32][]byte) error {
 	if b := held(path); b != nil {
-		b.data, b.changed = buf, true
+		b.put(newLoose(buf))
 		return nil
 	}
 	dir := filepath.Dir(path)
 	if _, err := os.Stat(dir); err != nil {
 		return fmt.Errorf("cannot write %s: %w", path, err)
+	}
+	if isLoose(buf) { // made of parts of one a run holds
+		var err error
+		if buf, err = tight(buf); err != nil {
+			return err
+		}
 	}
 	before, err := os.ReadFile(path)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {

@@ -71,6 +71,8 @@ type Editor interface {
 	RenameSheet(from, to string) error
 	DeleteSheet(name string) error
 	CopySheet(from, to string) (notes []string, err error)
+	// BringSheet copies a sheet of another workbook, under its own name for to "".
+	BringSheet(other xlsx.Other, sheet, to string) (notes []string, err error)
 	MoveSheet(name, before, after string, first, last bool) error
 	SetVisible(name string, visible bool) error
 	// References lists formulas and names elsewhere that refer to a sheet.
@@ -90,7 +92,8 @@ type Editor interface {
 	Unrecord(seqs []int) error
 	Cond(sheet string, r grid.Range, rule []string) (string, error)
 	CondFormats(sheet string) ([]CondFormat, error)
-	ClearCond(sheet string, r *grid.Range) (int, error)
+	// ClearCond takes cells out of the conditional formats on them.
+	ClearCond(sheet string, r *grid.Range) (CondCleared, error)
 	Validate(sheet string, r grid.Range, rule ValidationRule) (string, error)
 	Validations(sheet string) ([]Validation, error)
 	ClearValidation(sheet string, r *grid.Range) (int, error)
@@ -149,6 +152,7 @@ type (
 	StyleResult    = xlsx.StyleResult
 	Record         = xlsx.Record
 	CondFormat     = xlsx.CondFormat
+	CondCleared    = xlsx.CondCleared
 	ValidationRule = xlsx.ValidationRule
 	Validation     = xlsx.Validation
 	ViewOptions    = xlsx.ViewOptions
@@ -244,6 +248,9 @@ func Edit(path string, create bool) (Editor, error) {
 	}
 	// A workbook streams its edits (see xlsx.Auto).
 	if from := xlsx.StreamFrom(); from >= 0 {
+		if st, ok := xlsx.HeldState(path); ok && st != nil {
+			return xlsx.OpenState(path, st)
+		}
 		if data, err := xlsx.ReadFile(path); err == nil && int64(len(data)) >= from {
 			return xlsx.OpenAuto(path, data)
 		}

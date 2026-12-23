@@ -11,6 +11,7 @@
     sheets sheet add book.xlsx Notes --after Sales
     sheets sheet rename book.xlsx Sales 'Sales 2026'
     sheets sheet copy book.xlsx Sales Backup
+    sheets sheet copy book.xlsx Rates --from prices.xlsx   # a sheet of another workbook, or CSV file
     sheets sheet redate book.xlsx April --months 1   # a copied month's rules: dates and messages
     sheets sheet move book.xlsx Summary --first
     sheets sheet hide book.xlsx Backup            # and: show
@@ -61,6 +62,9 @@
   in Excel, so `=SUM(Vals)` there reads the copy; the output names them. Its Excel
   tables come along under new names, as in Excel (`Sales3`), and the copy's
   formulas read them.
+- `sheet copy --from` brings a sheet looking as it does there: where the themes
+  differ, its colours no longer change with this one's. A formula that reads
+  another sheet of its workbook becomes the value it shows, and the output says which.
 - `sheet delete` refuses while formulas elsewhere still refer to the sheet,
   and lists them. `--force` deletes anyway; those references become #REF!.
 - `sheets name book.xlsx Rates!B2 Tax_Rate` names a cell or range, for

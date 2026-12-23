@@ -315,8 +315,8 @@ func recordsHeld(t *testing.T, data []byte) map[[2]int][]string {
 	return held
 }
 
-// said is what rulesHeld gives, as recordsHeld says it.
-func said(held cellRules) map[[2]int][]string {
+// asRecorded is what rulesHeld gives, as recordsHeld says it.
+func asRecorded(held cellRules) map[[2]int][]string {
 	out := map[[2]int][]string{}
 	for c, l := range held {
 		for _, s := range l {
@@ -474,7 +474,7 @@ func afterParting(t *testing.T, r *rand.Rand, i int, parted, reached *int, done 
 			if several && slices.ContainsFunc(recs, func(rec Record) bool { return rec.several() && overlaps(rec.Areas, []grid.Range{src, dst}) }) {
 				*reached++
 			}
-			a, b := said(was), said(now)
+			a, b := asRecorded(was), asRecorded(now)
 			want := map[[2]int][]string{}
 			for c, l := range a {
 				if !dst.Contains(c[0], c[1]) && (kind <= 1 || !src.Contains(c[0], c[1])) {
@@ -503,7 +503,7 @@ func afterParting(t *testing.T, r *rand.Rand, i int, parted, reached *int, done 
 			}
 			sameHeld(t, all4+"\nthe rules", b, want)
 		}
-		sameHeld(t, all4+"\nthe record", recordsHeld(t, data), said(now))
+		sameHeld(t, all4+"\nthe record", recordsHeld(t, data), asRecorded(now))
 		tidy := path + ".fmt.xlsx"
 		if err := os.WriteFile(tidy, data, 0o600); err != nil {
 			t.Fatal(err)
@@ -516,7 +516,7 @@ func afterParting(t *testing.T, r *rand.Rand, i int, parted, reached *int, done 
 			t.Fatal(err)
 		}
 		left, _ := rulesHeld(t, tidied)
-		sameHeld(t, all4+"\nafter fmt", said(left), said(now))
+		sameHeld(t, all4+"\nafter fmt", asRecorded(left), asRecorded(now))
 		if t.Failed() {
 			for _, b := range [][]byte{before, data} {
 				fs, _ := Features(b)

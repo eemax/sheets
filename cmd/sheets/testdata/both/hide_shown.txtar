@@ -1,0 +1,15 @@
+# The sheet the workbook opens on can be hidden: the next one that can be seen is
+# shown first then, as in Excel, else the one before.
+exec sheets set b.xlsx One!A1 1 Two!A1 2 Three!A1 3
+exec sheets sheet hide b.xlsx One
+exec sheets info b.xlsx
+stdout 'One.*hidden'
+exec sheets sheet hide b.xlsx Two
+exec sheets sheet show b.xlsx One
+exec sheets sheet hide b.xlsx Three
+exec sheets info b.xlsx
+stdout 'Two.*hidden'
+stdout 'Three.*hidden'
+! stdout 'One.*hidden'
+! exec sheets sheet hide b.xlsx One
+stderr 'visible'

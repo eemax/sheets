@@ -30,6 +30,9 @@ type doResult struct {
 	Saved  bool      `json:"saved"`
 	DryRun bool      `json:"dry_run,omitempty"`
 	Steps  []doEntry `json:"steps"`
+	// Notes are what holds of the file as the batch left it: styling that
+	// conditional formats paint over.
+	Notes []string `json:"notes,omitempty"`
 }
 
 type doEntry struct {
@@ -94,7 +97,7 @@ far. --dry-run runs everything and saves nothing.`,
 				}
 				src = []byte(strings.Join(args[1:], "\n"))
 			} else if script != "" {
-				src, err = os.ReadFile(script)
+				src, err = a.readFile(script)
 			} else if f, ok := a.stdin.(*os.File); ok && isTerminal(f) {
 				return errors.New("no script: pipe commands on stdin or pass -f <file>")
 			} else {
@@ -115,7 +118,7 @@ far. --dry-run runs everything and saves nothing.`,
 				return err
 			}
 			defer b.End()
-			a.session = batchSession(file, b.Start())
+			a.begins(file, b)
 			res := doResult{File: file, DryRun: a.dryRun}
 			var failed []string
 			for _, st := range steps {
@@ -139,6 +142,7 @@ far. --dry-run runs everything and saves nothing.`,
 				}
 			}
 			a.ended(b)
+			res.Notes = a.stylingPaintedOver(b)
 			if !a.dryRun {
 				if err := b.Commit(); err != nil {
 					return err
@@ -147,6 +151,9 @@ far. --dry-run runs everything and saves nothing.`,
 			}
 			if a.json {
 				return a.printJSON(res)
+			}
+			for _, n := range res.Notes {
+				a.printf("note: %s\n", n)
 			}
 			found := ""
 			if len(failed) > 0 {
@@ -193,10 +200,10 @@ func jsonOutput(b []byte) json.RawMessage {
 func (a *app) runStep(file string, st step) ([]byte, error) {
 	var out bytes.Buffer
 	data := &heard{r: bytes.NewReader(st.input)}
-	in := &app{stdin: data, stdout: &out, stderr: &out, json: a.json, batch: true, session: a.session}
+	in := &app{stdin: data, stdout: &out, stderr: &out, json: a.json, batch: true, session: a.session, files: a.files}
 	defer func() { a.filled = append(a.filled, in.filled...) }()
 	if st.from != "" {
-		b, err := os.ReadFile(st.from)
+		b, err := a.readFile(st.from)
 		if err != nil {
 			return nil, err
 		}

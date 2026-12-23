@@ -37,12 +37,18 @@ type app struct {
 	// batch is set for the commands of a batch (sheets do): they print no
 	// next-step hints, and no change report (the batch prints one).
 	batch bool
+	// held is set for the commands of a program on a workbook it holds.
+	held bool
+	// files are those a held command names; nil: they are on the disk.
+	files *folder
 	// session follows what the command's edits did, for the change report
 	// (see change.go); changed is the report, once worked out.
 	session *session
 	changed *changeReport
 	// hints wait for the change report, which comes before them.
 	hints []string
+	// offers are commands that the answer suggests, which run as they stand.
+	offers []toFinish
 	// filled are the columns each write said it filled in new rows.
 	filled []string
 }

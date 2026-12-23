@@ -282,22 +282,28 @@ func TestCondKeptByFmtAndOrdered(t *testing.T) {
 		if len(cfs) != 2 || cfs[0].Rule != "=MOD(ROW()-2,2)=1" || !cfs[0].Banding || cfs[1].Rule != "< 0" || !cfs[1].Recorded {
 			t.Errorf("CondFormats = %+v", cfs)
 		}
-		// Only what lies within the target goes: not the banding over it.
+		// Only the cells of the target leave: the banding over others stays.
 		n, err := e.ClearCond("Data", &grid.Range{R1: 3, C1: 4, R2: 3, C2: 4})
 		must(t, err)
-		if n != 0 {
-			t.Errorf("ClearCond(D3) removed %d rules", n)
+		if n != (CondCleared{Left: 2}) {
+			t.Errorf("ClearCond(D3): %+v", n)
+		}
+		cfs, err = e.CondFormats("Data")
+		must(t, err)
+		if len(cfs) != 2 || cfs[0].Range != "A2:D2 A3:C3 A4:D4" || cfs[1].Range != "D2 D4" || !cfs[1].Recorded {
+			t.Errorf("CondFormats after D3 left: %+v", cfs)
 		}
 		n, err = e.ClearCond("Data", &grid.Range{R1: 1, C1: 4, R2: 9, C2: 4})
 		must(t, err)
-		if n != 1 {
-			t.Errorf("ClearCond(D1:D9) removed %d rules", n)
+		if n != (CondCleared{Removed: 1, Left: 1}) {
+			t.Errorf("ClearCond(D1:D9): %+v", n)
 		}
-		if len(e.Records()) != 0 {
+		// fmt is told of the cells its banding leaves out.
+		if recs := e.Records(); len(recs) != 1 || recs[0].Ref != "Data!D1:D9" || recs[0].Text() != "unbanded" {
 			t.Errorf("records after clear: %+v", e.Records())
 		}
 	})
-	if x := sheetXML(t, path, dataPart); strings.Contains(x, `sqref="D2:D4"`) || !strings.Contains(x, `sqref="A2:D4"`) {
+	if x := sheetXML(t, path, dataPart); strings.Contains(x, `sqref="D2`) || !strings.Contains(x, `sqref="A2:C4"`) {
 		t.Errorf("after clearing D1:D9:\n%s", x)
 	}
 }

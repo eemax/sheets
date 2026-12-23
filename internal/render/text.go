@@ -1,7 +1,9 @@
 package render
 
 import (
+	"image"
 	"math"
+	"slices"
 	"strings"
 	"sync"
 
@@ -21,13 +23,59 @@ const fontScale = 0.88
 var (
 	fontsOnce sync.Once
 	fonts     [4]*opentype.Font // regular, bold, italic, bold italic
-	faceMu    sync.Mutex
-	faces     = map[faceKey]font.Face{}
+	// faces are shared by all that is drawn, at once too: see sharedFace.
+	faceMu sync.Mutex
+	faces  = map[faceKey]font.Face{}
 )
 
 type faceKey struct {
 	bold, italic bool
 	px           float64
+}
+
+// sharedFace is a font face for several goroutines: a face of opentype's works in
+// buffers of its own, and gives a glyph in one the next glyph is drawn into.
+type sharedFace struct {
+	mu sync.Mutex
+	f  font.Face
+}
+
+func (s *sharedFace) Close() error { return nil } // kept for the next
+
+func (s *sharedFace) Glyph(dot fixed.Point26_6, r rune) (dr image.Rectangle, mask image.Image, maskp image.Point, advance fixed.Int26_6, ok bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	dr, mask, maskp, advance, ok = s.f.Glyph(dot, r)
+	if a, is := mask.(*image.Alpha); is && a != nil {
+		own := *a
+		own.Pix = slices.Clone(a.Pix)
+		mask = &own
+	}
+	return dr, mask, maskp, advance, ok
+}
+
+func (s *sharedFace) GlyphBounds(r rune) (bounds fixed.Rectangle26_6, advance fixed.Int26_6, ok bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.f.GlyphBounds(r)
+}
+
+func (s *sharedFace) GlyphAdvance(r rune) (advance fixed.Int26_6, ok bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.f.GlyphAdvance(r)
+}
+
+func (s *sharedFace) Kern(r0, r1 rune) fixed.Int26_6 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.f.Kern(r0, r1)
+}
+
+func (s *sharedFace) Metrics() font.Metrics {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.f.Metrics()
 }
 
 func loadFonts() {
@@ -63,8 +111,9 @@ func face(bold, italic bool, pt, scale float64) font.Face {
 	if err != nil {
 		panic(err)
 	}
-	faces[k] = f
-	return f
+	shared := &sharedFace{f: f}
+	faces[k] = shared
+	return shared
 }
 
 func lookFace(lk *look, scale float64) font.Face {

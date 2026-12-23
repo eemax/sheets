@@ -92,9 +92,10 @@ func TitleNumber(title string) bool {
 }
 
 // ChartsSaid compares the charts in the house style of two files, and says in
-// one line for each what its title or its look may say no more. trail says where
+// one line for each what its title or its look may say no more. went says where
 // the edit put the rows.
-func (f *Findings) ChartsSaid(before, after []byte, trail Trail) error {
+func (f *Findings) ChartsSaid(before, after []byte, went []Went) error {
+	trail := trailOf(went)
 	if before == nil || after == nil {
 		return nil
 	}

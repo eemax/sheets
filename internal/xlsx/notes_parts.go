@@ -36,6 +36,8 @@ var (
 	relAttr       = regexp.MustCompile(`\b(Id|Type|Target|TargetMode)="([^"]*)"`)
 )
 
+var typedPart = regexp.MustCompile(`\bPartName="/([^"]*)"`)
+
 const farNumbers = 1001
 
 // notesPlan is how a package's notes parts are renamed.
@@ -122,9 +124,13 @@ func normalizeNotes(data []byte) ([]byte, error) {
 			b = c
 		}
 		if zf.Name == "[Content_Types].xml" {
-			for from, to := range plan.rename {
-				b = bytes.ReplaceAll(b, []byte(`PartName="/`+from+`"`), []byte(`PartName="/`+to+`"`))
-			}
+			// All at once: two parts may take each other's names.
+			b = typedPart.ReplaceAllFunc(b, func(at []byte) []byte {
+				if to, ok := plan.rename[string(typedPart.FindSubmatch(at)[1])]; ok {
+					return []byte(`PartName="/` + to + `"`)
+				}
+				return at
+			})
 		}
 		w, err := zw.CreateHeader(&zip.FileHeader{Name: name, Method: zip.Deflate})
 		if err != nil {
@@ -416,6 +422,9 @@ func planNotes(p *pkg, zr *zip.Reader) (notesPlan, bool) {
 		switch {
 		case sn.comments != "" && sn.vml != "":
 			withNotes = append(withNotes, sn)
+			if len(sn.otherVML) > 0 { // a header's picture beside its notes
+				others = append(others, sn)
+			}
 		case sn.vml != "" || len(sn.otherVML) > 0:
 			if sn.vml != "" {
 				sn.otherVML[sn.vmlID] = sn.vml

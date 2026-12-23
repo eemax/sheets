@@ -96,7 +96,7 @@ func reconsider(s book.ChartSpec) []string {
 			out = append(out, "the bars stand in the sheet's order; a ranking reads at once when the rows are sorted by "+name+", largest first (sheets sort)")
 		}
 	}
-	for _, d := range []string{doubted(s), alike(s)} {
+	for _, d := range []string{doubted(s), sameGreys(s)} {
 		if d != "" {
 			out = append(out, d)
 		}
@@ -115,8 +115,8 @@ func doubted(s book.ChartSpec) string {
 	return s.Doubt() + ": the figures are drawn as they stand in the cells; give the cells a format with their unit, or take the scale out of the words"
 }
 
-// alike says where more series are quiet than there are greys for.
-func alike(s book.ChartSpec) string {
+// sameGreys says where more series are quiet than there are greys for.
+func sameGreys(s book.ChartSpec) string {
 	n := s.Alike()
 	if n == 0 {
 		return ""

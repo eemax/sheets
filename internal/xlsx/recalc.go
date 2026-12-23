@@ -23,7 +23,8 @@ import (
 // number: each result is current, or absent until Excel computes it.
 
 // recalcBudget bounds the time spent computing results when saving; the
-// formulas left over lose their stored results.
+// formulas left over lose their stored results. An editor may be given another
+// (see Editor.budget): two workbooks are saved at once, each in its own time.
 var recalcBudget = 15 * time.Second
 
 // cellKey is a cell; sheet is lower-cased, as Excel compares sheet names.
@@ -299,7 +300,9 @@ func (t *rowTree) find(r int, fn func(id int)) {
 	}
 }
 
-// resolver turns the names and tables a formula uses into ranges.
+// resolver turns the names and tables a formula uses into ranges. It is made whole
+// (see placeNames) and then only read: the versions of a held workbook share one,
+// and several goroutines ask it at once.
 type resolver struct {
 	names  map[string][]nameDef // lower-cased name → definitions
 	tables []tableNow
@@ -307,9 +310,13 @@ type resolver struct {
 	// their headers this session, which it takes when saved (nil: none).
 	renames func(text, sheet string, row, col int) string
 	arrays  map[cellKey]bool // cells anchoring array formulas, where there are tables
-	links   linkNames        // which names lead to another workbook (see external.go)
+	links   bool             // some name's text may lead to another workbook (see external.go)
+	sums    bool             // some name's text calls SUBTOTAL or AGGREGATE
 	sheets  []string         // in order, for references across several (Jan:Mar!B2)
 	moved   bool             // rows, columns or sheets changed: such references may take in others now
+	// told keeps what valueReads and depsOf told of formulas, where the
+	// resolver serves one edit after another of a held workbook; nil: it does not.
+	told *toldReads
 }
 
 type nameDef struct {
@@ -399,6 +406,9 @@ func wbResolver(wb *grid.Workbook) *resolver {
 // subtotals tells whether a formula leaves hidden rows out: by SUBTOTAL or
 // AGGREGATE, its own or that of a name it uses, however deep.
 func (rs *resolver) subtotals(f *formulaAt) bool {
+	if up := strings.ToUpper(calcOf(f)); !rs.sums && !strings.Contains(up, "SUBTOTAL") && !strings.Contains(up, "AGGREGATE") {
+		return false // its names call neither, whatever they are
+	}
 	return rs.subtotalsIn(calcOf(f), map[string]bool{})
 }
 
@@ -517,6 +527,7 @@ func (rs *resolver) tableRanges(f *formulaAt, d formula.Deps) ([]formula.Ref, bo
 // calcState is what working out results needs from an editing session.
 type calcState struct {
 	formulas  map[cellKey]*formulaAt // the workbook's formulas as they stand
+	known     *knownFormulas         // what is known of them already, in place of formulas
 	rs        *resolver
 	changed   map[cellKey]string    // cells written, by sheet name
 	carried   map[cellKey]carryKind // formulas moved that showed an error, or had no result, already
@@ -524,6 +535,7 @@ type calcState struct {
 	shown     map[string]bool       // sheets, lower-cased, whose hidden rows or filter changed
 	regrown   map[cellKey]bool      // among changed, formulas only regrown as Excel would (see Editor.regrown)
 	edited    bool                  // rows, columns or sheets changed
+	budget    time.Duration         // for computing results; 0: recalcBudget
 	// restore stores again the results of formulas not recomputed: an
 	// edit of rows took them off with their formulas (see relines).
 	restore bool
@@ -534,7 +546,6 @@ type calcState struct {
 	// calcFile is the workbook to compute in, as the engine reads it, and
 	// the plan for the formulas being computed (see calcplan.go).
 	calcFile func(list []*formulaAt, rs *resolver, computing map[*formulaAt]bool) (engine.Book, calcPlan, error)
-	typer    func(all map[cellKey]*formulaAt, computing map[*formulaAt]bool, rs *resolver) *typer
 	date1904 bool
 	// dynamic tells whether a formula is a dynamic array, whose whole
 	// result is kept (see spill.go).
@@ -557,6 +568,15 @@ type calcState struct {
 	oneCell func(sheet string, row, col int) bool
 	// blocked tells whether a formula is a dynamic array showing #SPILL!.
 	blocked func(f *formulaAt) bool
+	// arrayless tells whether the workbook is sure to hold no array formula;
+	// nil where it is not told.
+	arrayless func() bool
+	// ahead begins to work out what calcFile needs, beside; nil where that is no
+	// use.
+	ahead func()
+	// was is what the workbook's formulas read before the edit, where that is
+	// known.
+	was *reading
 }
 
 // calcResult is what working out results gives.
@@ -571,6 +591,10 @@ type calcResult struct {
 	// effects are the results recomputed that moved, went or became
 	// errors, for the change report (see effects.go).
 	effects []ResultChange
+	// reads is what the formulas read, for the state after the edit, and cycle
+	// says some refer to each other.
+	reads *reading
+	cycle bool
 }
 
 // laidOut is a legacy array formula's whole result, over its range.
@@ -629,11 +653,8 @@ func (e *Editor) results() (calcResult, error) {
 	if err != nil {
 		return calcResult{}, err
 	}
-	st := calcState{formulas: all, rs: e.resolver(), changed: e.changed, carried: e.carried, recompute: e.recompute, regrown: e.regrown, shown: e.shown,
+	st := calcState{budget: e.budget, was: e.reads, formulas: all, rs: e.resolver(), changed: e.changed, carried: e.carried, recompute: e.recompute, regrown: e.regrown, shown: e.shown,
 		edited: e.structural || e.sheetsChanged, restore: e.lines != nil, unshared: e.unshared, order: e.sheetIndex, calcFile: e.calcFile,
-		typer: func(all map[cellKey]*formulaAt, computing map[*formulaAt]bool, rs *resolver) *typer {
-			return e.newTyper(all, computing, rs)
-		},
 		dynamic: func(sheet string, row, col int) bool { return e.wasDynamic(sheet, grid.CellName(row, col)) }}
 	if e.wb != nil {
 		st.date1904 = e.wb.Date1904
@@ -658,12 +679,28 @@ func (e *Editor) results() (calcResult, error) {
 		rg, ok := e.legacyArrays()[keyOf(sheet, row, col)]
 		return ok && rg.Rows()*rg.Cols() == 1
 	}
+	st.arrayless = e.arrayless
+	st.ahead = func() { _, _ = e.stateNow() }
 	res, err := computeResults(st)
 	if err != nil {
 		return res, err
 	}
 	e.res, e.resAt, e.resFormulas = &res, e.edits, all
 	return res, nil
+}
+
+// arrayless tells whether the workbook holds no array formula, as opened or
+// entered since.
+func (e *Editor) arrayless() bool {
+	if len(e.legacyArrays()) > 0 || hasCells(e.patches.dynamic) {
+		return false
+	}
+	for _, lay := range e.layouts {
+		if lay != nil && len(lay.spills) > 0 {
+			return false
+		}
+	}
+	return !slices.ContainsFunc(e.wb.Sheets, func(s *grid.Sheet) bool { return len(s.Arrays) > 0 })
 }
 
 // calcFile is the workbook the engine works in: the one being edited, as
@@ -705,59 +742,129 @@ func (st calcState) wrote(k cellKey) bool {
 	return ok && !st.regrown[k]
 }
 
+// store gives a formula's cell its result.
+func (r *calcResult) store(f *formulaAt, v grid.Cell) {
+	s := strings.ToLower(f.sheet)
+	if r.results[s] == nil {
+		r.results[s] = map[string]grid.Cell{}
+	}
+	r.results[s][grid.CellName(f.row, f.col)] = v
+}
+
+// storeAgain stores again the results of the formulas not computed, where
+// the edit took them off (see calcState.restore and unshared).
+func (st calcState) storeAgain(out *calcResult, all map[cellKey]*formulaAt, computing map[*formulaAt]bool) {
+	if !st.restore && len(st.unshared) == 0 {
+		return
+	}
+	for k, f := range all {
+		unshared := st.unshared[k]
+		if computing[f] || !st.restore && !unshared {
+			continue
+		}
+		v := f.stored
+		if f.pending {
+			v = grid.Cell{}
+		}
+		// An unshared formula without a result loses the text mark too.
+		if v.Kind == grid.Empty && !unshared {
+			continue
+		}
+		if _, done := out.results[k.sheet][grid.CellName(f.row, f.col)]; !done {
+			v.Computed = true // as stored: an array keeps the rest of its result
+			out.store(f, v)
+		}
+	}
+}
+
+// unchanged tells whether the session changed nothing that a formula reads, nor
+// any formula, in a workbook known to have all its results and no circular
+// reference: then there is nothing to work out, or say.
+func (st calcState) unchanged(fs []*formulaAt) bool {
+	if st.was == nil || len(st.changed)+len(st.recompute)+len(st.shown) > 0 || st.edited || st.was.linked || st.was.outside || !st.was.acyclic {
+		return false
+	}
+	return !slices.ContainsFunc(fs, func(f *formulaAt) bool { return f.pending }) && st.was.tells(fs, st.rs)
+}
+
 // computeResults works out the results to store for a session's state.
 func computeResults(st calcState) (calcResult, error) {
 	out := calcResult{results: map[string]map[string]grid.Cell{}, dropped: map[cellKey]string{}}
-	all, rs := st.formulas, st.rs
-	rs.moved = st.edited
+	all, rs, budget := st.formulas, st.rs, cmp.Or(st.budget, recalcBudget)
+	if st.known == nil {
+		rs.moved = st.edited
+	}
 
 	// The formulas to recompute: those written or moved by an edit, and
 	// everything that reads what changed, transitively.
-	type depsOf struct {
-		refs []formula.Ref
-		ok   bool
-	}
 	// Dependencies are read off the text the calculator computes, where
 	// table references stand translated into their cells.
-	for _, f := range all {
-		f.calc = rs.calcText(f)
-	}
-	depCache := map[*formulaAt]depsOf{}
-	deps := func(f *formulaAt) ([]formula.Ref, bool) {
-		d, seen := depCache[f]
-		if !seen {
-			d.refs, d.ok = rs.ranges(f.sheet, f.row, f.col, formula.DepsOf(calcOf(f)), 0)
-			depCache[f] = d
+	var list []*formulaAt
+	var reads *reading
+	ready := func() {}
+	if st.known == nil {
+		list = make([]*formulaAt, 0, len(all))
+		for _, f := range all {
+			list = append(list, f)
 		}
-		return d.refs, d.ok
+		setCalc(list, rs)
+		if st.unchanged(list) {
+			// Every result stands, and is there.
+			out.reads, out.touched = st.was, map[string][][2]int{}
+			st.storeAgain(&out, all, nil)
+			return out, nil
+		}
+		if st.ahead != nil && len(st.changed)+len(st.recompute) > 0 {
+			made := make(chan struct{})
+			go func() {
+				defer close(made)
+				st.ahead()
+			}()
+			defer func() { <-made }()
+			ready = func() { <-made }
+		}
+		reads = readThem(list, rs)
+		if anyHeld() {
+			out.reads = reads
+		}
+	}
+	values := func(i int, f *formulaAt) ([]formula.Ref, bool) {
+		if st.known != nil {
+			return rs.valueReads(f) // which keeps what it told
+		}
+		return reads.values(i, f)
 	}
 	must := map[*formulaAt]bool{}
-	if len(st.changed) > 0 || len(st.recompute) > 0 || len(st.shown) > 0 || st.edited {
+	if st.known != nil {
+		// Of all formulas, those this reaches or has to compute alone.
+		all = map[cellKey]*formulaAt{}
+		if len(st.changed) > 0 { // else not even what reads who knows what is reached
+			for k := range st.known.reached(st.changed) {
+				f := st.known.at(k)
+				all[k], must[f] = f, true
+			}
+		}
+		for _, k := range st.known.pending() {
+			if f := st.known.at(k); f != nil {
+				all[k] = f
+			}
+		}
+	} else if len(st.changed) > 0 || len(st.recompute) > 0 || len(st.shown) > 0 || st.edited {
 		var rowsRead []*formulaAt // those that leave hidden rows out, over sheets where they changed
-		x := &depIndex{cells: map[cellKey][]int{}, columns: map[cellKey]*rowTree{}, wide: map[string]map[grid.Range][]int{}}
-		for _, f := range all {
-			id := len(x.ids)
-			x.ids = append(x.ids, f)
-			refs, ok := deps(f)
-			if !ok && (f.stored.Kind != grid.Empty || f.staleRes.Kind != grid.Empty) && rs.linked(calcOf(f), f.sheet) {
-				_, refs, ok = rs.linkedReads(f)
+		for id, f := range list {
+			r := &reads.reads[id]
+			if reads.linked && (f.stored.Kind != grid.Empty || f.staleRes.Kind != grid.Empty) && rs.linked(calcOf(f), f.sheet) {
+				if _, ok := rs.ranges(f.sheet, f.row, f.col, formula.DepsOf(calcOf(f)), 0); !ok {
+					if _, refs, ok := rs.linkedReads(f); ok {
+						r.refs, r.always = refs, false
+					}
+				}
 			}
-			if !ok {
-				// A table reference not translated: it may read anything
-				// in its table, nothing more.
-				refs, ok = rs.tableRanges(f, formula.DepsOf(calcOf(f)))
-			}
-			if !ok {
-				x.always = append(x.always, id)
-				continue
-			}
-			for _, r := range refs {
-				x.add(id, r.Sheet, r.Range)
-			}
-			if st.shown != nil && slices.ContainsFunc(refs, func(r formula.Ref) bool { return st.shown[strings.ToLower(cmp.Or(r.Sheet, f.sheet))] }) && rs.subtotals(f) {
+			if !r.always && st.shown != nil && slices.ContainsFunc(r.refs, func(r formula.Ref) bool { return st.shown[strings.ToLower(cmp.Or(r.Sheet, f.sheet))] }) && rs.subtotals(f) {
 				rowsRead = append(rowsRead, f)
 			}
 		}
+		reads.index()
 		var queue []cellKey
 		reach := func(f *formulaAt) {
 			if !must[f] {
@@ -780,15 +887,18 @@ func computeResults(st calcState) (calcResult, error) {
 		for _, f := range rowsRead {
 			reach(f)
 		}
-		for _, id := range x.always {
-			reach(x.ids[id])
+		for _, id := range reads.x.always {
+			reach(list[id])
 		}
+		w := &walk{x: reads.x, found: func(id int) { reach(list[id]) }}
 		for len(queue) > 0 {
 			k := queue[0]
 			queue = queue[1:]
-			x.readers(k, func(id int) { reach(x.ids[id]) })
+			w.readers(k)
 		}
 	}
+
+	ready()
 
 	// Compute in a stable order: the ones that must change first, then
 	// the missing ones while time lasts.
@@ -825,36 +935,47 @@ func computeResults(st calcState) (calcResult, error) {
 	for _, f := range then {
 		computing[f] = true
 	}
-	var list []*formulaAt
-	for _, f := range all {
-		list = append(list, f)
+	if st.known != nil {
+		for _, f := range all {
+			list = append(list, f)
+		}
 	}
-	book, plan, err := st.calcFile(list, rs, computing)
-	if err != nil {
-		return out, err
+	var eng *engine.Engine
+	var plan calcPlan
+	var j *judge
+	if len(list) > 0 && len(computing) == 0 && st.arrayless != nil && st.arrayless() {
+		// Nothing to compute: what is left to tell is which formulas refer to
+		// themselves, and that takes no workbook to compute in.
+		_, members := newCycleGraph(list, values, func(string) []grid.Range { return nil }).cycles()
+		j = &judge{members: members}
+	} else {
+		book, p, err := st.calcFile(list, rs, computing)
+		if err != nil {
+			return out, err
+		}
+		plan = p
+		if st.known != nil {
+			list = plan.read // which has no link to another workbook
+		} else {
+			plan.keepLinked(list, rs, must)
+		}
+		eng = engine.New(book)
+		eng.Date1904 = st.date1904
+		deadline := time.Now().Add(budget)
+		arrays := book.(arraysBook).arraysIn
+		j = newJudge(eng, newCycleGraph(list, values, arrays), rs, computing, plan, func(f *formulaAt) (grid.Cell, bool) {
+			return f.stored, f.stored.Kind != grid.Empty && !f.pending
+		}, deadline)
+		j.oneCell = st.oneCell
+		j.g.loose = j.g.loose || st.known != nil && st.known.reads.anyLoose()
+		j.blocked = st.blocked
+		j.dynamic = st.dynamic
 	}
-	plan.keepLinked(list, rs, must)
-	eng := engine.New(book)
-	eng.Date1904 = st.date1904
-	ty := st.typer(all, computing, rs)
-	deadline := time.Now().Add(recalcBudget)
-	arrays := book.(arraysBook).arraysIn
-	j := newJudge(eng, newCycleGraph(list, rs.valueReads, arrays), rs, ty, computing, plan, func(f *formulaAt) (grid.Cell, bool) {
-		return f.stored, f.stored.Kind != grid.Empty && !f.pending
-	}, deadline)
-	j.oneCell = st.oneCell
-	j.blocked = st.blocked
-	j.dynamic = st.dynamic
+	reads = nil // the graph has it: a large workbook's is much to keep while computing
 
 	var unsupported, unprefixed []string
 	left := 0
-	store := func(f *formulaAt, v grid.Cell) {
-		s := strings.ToLower(f.sheet)
-		if out.results[s] == nil {
-			out.results[s] = map[string]grid.Cell{}
-		}
-		out.results[s][grid.CellName(f.row, f.col)] = v
-	}
+	store := out.store
 	var linked, kept []string
 	for i, f := range append(first, then...) {
 		ref := grid.FormatRef(f.sheet, grid.Range{R1: f.row, C1: f.col, R2: f.row, C2: f.col})
@@ -904,7 +1025,7 @@ func computeResults(st calcState) (calcResult, error) {
 			if _, _, agg := aggregateOf(calcOf(f)); !done && ok && agg {
 				// An aggregate of references alone, taken natively: one
 				// value, which fills the range.
-				if r := j.result(f); r.err == nil && !j.frozen[f] {
+				if r := j.result(f); r.err == nil && !j.isFrozen(f) {
 					a, done = &engine.Arr{Rows: 1, Cols: 1, V: []engine.Value{cellToCalc(r.v)}}, true
 				}
 			}
@@ -989,6 +1110,7 @@ func computeResults(st calcState) (calcResult, error) {
 			out.effects = append(out.effects, rc)
 		}
 	}
+	out.cycle = len(j.members) > 0
 	if cycle := j.members; len(cycle) > 0 {
 		var list []string
 		for _, f := range cycle[:min(len(cycle), 8)] {
@@ -1004,26 +1126,7 @@ func computeResults(st calcState) (calcResult, error) {
 				len(cycle), strings.Join(list, ", ")))
 		}
 	}
-	if st.restore || len(st.unshared) > 0 {
-		for _, f := range all {
-			unshared := st.unshared[keyOf(f.sheet, f.row, f.col)]
-			if computing[f] || !st.restore && !unshared {
-				continue
-			}
-			v := f.stored
-			if f.pending {
-				v = grid.Cell{}
-			}
-			// An unshared formula without a result loses the text mark too.
-			if v.Kind == grid.Empty && !unshared {
-				continue
-			}
-			if _, done := out.results[strings.ToLower(f.sheet)][grid.CellName(f.row, f.col)]; !done {
-				v.Computed = true // as stored: an array keeps the rest of its result
-				store(f, v)
-			}
-		}
-	}
+	st.storeAgain(&out, all, computing)
 	// Cells whose values changed, for charts drawing them.
 	out.touched = map[string][][2]int{}
 	for k := range st.changed {
@@ -1064,7 +1167,7 @@ func computeResults(st calcState) (calcResult, error) {
 	}
 	if left > 0 {
 		out.warnings = append(out.warnings, fmt.Sprintf("stopped computing formula results after %s; %s that this change reaches %s no stored result until Excel computes them",
-			recalcBudget, countOf(left, "formula"), map[bool]string{true: "has", false: "have"}[left == 1]))
+			budget, countOf(left, "formula"), map[bool]string{true: "has", false: "have"}[left == 1]))
 	}
 	return out, nil
 }
@@ -1098,23 +1201,23 @@ func (e *Editor) stateNow() (*grid.Workbook, error) {
 	if e.calcWB != nil && e.calcAt == e.edits {
 		return e.calcWB, nil
 	}
-	var data []byte
+	var p *pkg
 	if e.patches.rewrites() {
 		pt := *e.patches
-		pt.stamp, pt.results, pt.touched = false, nil, nil
-		b, err := serialize(e.f, &pt)
+		pt.stamp, pt.results, pt.touched, pt.dimensions = false, nil, nil, nil
+		list, _, err := patched(e.f, &pt)
 		if err != nil {
 			return nil, err
 		}
-		data = b
+		p = pkgOf(list)
 	} else {
-		b, err := writeWorkbook(e.f)
+		list, err := writeWorkbook(e.f)
 		if err != nil {
 			return nil, err
 		}
-		data = b.Bytes()
+		p = pkgOf(list)
 	}
-	wb, _, _, err := parse(data)
+	wb, _, _, err := p.parse()
 	if err != nil {
 		return nil, err
 	}
