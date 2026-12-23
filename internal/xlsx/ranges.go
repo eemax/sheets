@@ -969,6 +969,8 @@ type CopyOptions struct {
 	// Rules are the conditional formats and validation alone: added, a cell
 	// with a validation of its own keeps it.
 	Rules bool
+	// noNotes leaves the notes, as filling does.
+	noNotes bool
 }
 
 // CopyRange copies cells as Excel's copy and paste does: values and
@@ -1009,6 +1011,9 @@ func (e *Editor) CopyRange(from string, src grid.Range, to string, at grid.Range
 		what = pasteWhat{borders: o.Borders, look: o.Look, rules: o.Rules}
 	case o.Formulas:
 		what = pasteWhat{contents: true}
+	}
+	if o.noNotes {
+		what.notes = false
 	}
 	if what.contents && !o.Values {
 		if err := e.checkSpills(from, src, "copy"); err != nil {

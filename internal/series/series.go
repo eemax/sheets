@@ -109,8 +109,11 @@ type line struct {
 	next func(i int) (Value, error)
 }
 
-// New finds how seeds go on. d1904: the workbook counts days from 1904.
-func New(seeds []Seed, step Step, d1904 bool) (*Series, error) {
+// New finds how seeds go on. beside are the cells of the other lines filled at
+// once: Excel only copies a cell with one like it among them (5 | 7, Jan | Mar),
+// taking the two for a series the other way. d1904: the workbook counts days
+// from 1904.
+func New(seeds, beside []Seed, step Step, d1904 bool) (*Series, error) {
 	s := &Series{seeds: seeds, d904: d1904}
 	if step.N != 0 || step.Unit != "" {
 		if len(seeds) != 1 {
@@ -129,7 +132,10 @@ func New(seeds []Seed, step Step, d1904 bool) (*Series, error) {
 			j++
 		}
 		run := seeds[i:j]
-		next := s.goesOn(run, len(run) == len(seeds))
+		var next func(int) (Value, error)
+		if len(run) > 1 || !slices.ContainsFunc(beside, func(b Seed) bool { return together(run[0], b) }) {
+			next = s.goesOn(run, len(run) == len(seeds) && len(beside) == 0)
+		}
 		for k := range run {
 			if next == nil {
 				s.of, s.at = append(s.of, -1), append(s.at, 0)
@@ -237,10 +243,18 @@ func trend(run []Seed, step float64) func(int) (Value, error) {
 			first, step = run[0].Num, digits(step)
 		}
 	}
+	timed := run[0].Kind != Number
 	return func(i int) (Value, error) {
-		return Value{Kind: Number, Num: digits(first + float64(i)*step)}, nil
+		v := first + float64(i)*step
+		if timed {
+			v = math.Round(v*ms) / ms // 9:00, 9:30 comes to 12:00, not just past it
+		}
+		return Value{Kind: Number, Num: digits(v)}, nil
 	}
 }
+
+// ms is the milliseconds of a day.
+const ms = 24 * 60 * 60 * 1000
 
 func lastDay(t time.Time) int { return time.Date(t.Year(), t.Month()+1, 0, 0, 0, 0, 0, time.UTC).Day() }
 

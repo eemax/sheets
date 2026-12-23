@@ -6,3 +6,7 @@ excel: data series range "O3:O8" of worksheet "numbers" of wb rowcol by columns 
 excel: data series range "R2:R8" of worksheet "numbers" of wb rowcol by columns data series type chronological series date series date month increment 1
 excel: data series range "U2:U8" of worksheet "numbers" of wb rowcol by columns data series type chronological series date series date month increment 1
 excel: data series range "W2:W8" of worksheet "numbers" of wb rowcol by columns data series type data series linear increment 1
+sheets: ["fill", "BOOK", "numbers!O3", "--step", "month", "--count", "6"]
+sheets: ["fill", "BOOK", "numbers!R2", "--step", "month", "--count", "7"]
+sheets: ["fill", "BOOK", "numbers!U2", "--step", "month", "--count", "7"]
+sheets: ["fill", "BOOK", "numbers!W2", "--step", "1", "--count", "7"]

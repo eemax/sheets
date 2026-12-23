@@ -133,7 +133,8 @@ const unopened = "! Excel does not open the file: "
 // way (-), and what sheets refused (!), or "". Refusing an edit is right
 // where Excel, too, refused it or leaves the workbook as it was.
 func runEdit(t *testing.T, e *excel.Edit, answer *excel.EditAnswer) string {
-	want := answer.After
+	want := slices.Clone(answer.After)
+	plainFormats(want)
 	book := filepath.Join(t.TempDir(), "book.xlsx")
 	if err := os.WriteFile(book, e.Before, 0o644); err != nil {
 		t.Fatal(err)
@@ -159,7 +160,9 @@ func runEdit(t *testing.T, e *excel.Edit, answer *excel.EditAnswer) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(e.Shows(before), want) && len(answer.Refused) == 0 {
+	was := e.Shows(before)
+	plainFormats(was)
+	if !slices.Equal(was, want) && len(answer.Refused) == 0 {
 		said.WriteString(no.String())
 	}
 	b, err := os.ReadFile(book)
@@ -174,6 +177,7 @@ func runEdit(t *testing.T, e *excel.Edit, answer *excel.EditAnswer) string {
 		return said.String() + unopened + err.Error()
 	}
 	got := e.Shows(saved)
+	plainFormats(got)
 	if no.Len() > 0 && bytes.Equal(b, e.Before) {
 		// Refused, and not written: results the book never stored are not
 		// a difference.
@@ -211,6 +215,16 @@ func runEdit(t *testing.T, e *excel.Edit, answer *excel.EditAnswer) string {
 		return "the same lines in another order"
 	}
 	return said.String()
+}
+
+// plainFormats writes number formats without the backslashes Excel puts before what
+// needs none (yyyy\-mm\-dd): the same format, however the file spells it.
+func plainFormats(lines []string) {
+	for i, l := range lines {
+		if strings.Contains(l, " shows as ") {
+			lines[i] = strings.NewReplacer(`\-`, "-", `\ `, " ").Replace(l)
+		}
+	}
 }
 
 // Rows put into the middle of a table's own columns, which no command does: the

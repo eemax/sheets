@@ -984,11 +984,14 @@ func (w *follower) viewFilters(views []byte) []byte {
 	})
 }
 
-// sortedFilter is how the rows under a sheet's filter were last sorted, which
-// Excel shows on its buttons and excelize does not keep.
+// sortedFilter is what a sheet's filter says that excelize does not keep: how
+// the rows under it were last sorted, which Excel shows on its buttons, and the
+// whole of what is chosen in it (a button hidden, dates chosen by a script in
+// Excel for Mac, which stand in an extension).
 type sortedFilter struct {
 	ref   grid.Range
 	state []byte
+	cols  []byte // its filterColumn elements, nil for none
 }
 
 func sortedFilters(data []byte, wb *grid.Workbook) map[string]sortedFilter {
@@ -1018,8 +1021,9 @@ func sortedFilters(data []byte, wb *grid.Workbook) map[string]sortedFilter {
 		}
 		_, tail := outsideCells(b)
 		if el := filterEl.Find(customViews.ReplaceAll(tail, nil)); el != nil {
-			if state := sortStateEl.Find(el); state != nil {
-				out[s.Name] = sortedFilter{s.Filter, bytes.Clone(state)}
+			was := sortedFilter{ref: s.Filter, state: bytes.Clone(sortStateEl.Find(el)), cols: bytes.Join(filterColumnEl.FindAll(el, -1), nil)}
+			if was.state != nil || len(was.cols) > 0 {
+				out[s.Name] = was
 			}
 		}
 	}
@@ -1058,8 +1062,8 @@ func (pt *patches) wholeTags(b []byte, sheet string) []byte {
 	return append(b[:i:i], now...)
 }
 
-// resorted puts back how a filter's rows were sorted, when the filter is
-// still the one it was.
+// resorted puts back how a filter's rows were sorted, and what was chosen in
+// it, when the filter is still the one it was.
 func (w *follower) resorted(b []byte, was sortedFilter) []byte {
 	now, ok := was.ref, true
 	if w != nil {
@@ -1076,7 +1080,14 @@ func (w *follower) resorted(b []byte, was sortedFilter) []byte {
 			return el
 		}
 		done = true
-		return []byte("<autoFilter" + string(g[1]) + ">" + string(g[2]) + string(was.state) + "</autoFilter>")
+		cols := g[2]
+		if len(was.cols) > 0 {
+			cols = was.cols
+			if w != nil {
+				cols = filterColumnEl.ReplaceAllFunc(cols, func(c []byte) []byte { return w.column(c, was.ref, now) })
+			}
+		}
+		return []byte("<autoFilter" + string(g[1]) + ">" + string(cols) + string(was.state) + "</autoFilter>")
 	})
 }
 

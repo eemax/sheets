@@ -1,0 +1,61 @@
+# Several columns dragged down at once, and several rows to the right: what one number does beside others.
+book: internal/cli/testdata/excel-edits/books/blocks.xlsx
+show: formats
+excel: autofill range "A2:B2" of worksheet "B01" of wb destination range "A2:B6" of worksheet "B01" of wb
+excel: autofill range "A2:B2" of worksheet "B02" of wb destination range "A2:B6" of worksheet "B02" of wb
+excel: autofill range "A2:B2" of worksheet "B03" of wb destination range "A2:B6" of worksheet "B03" of wb
+excel: autofill range "A2:B2" of worksheet "B04" of wb destination range "A2:B6" of worksheet "B04" of wb
+excel: autofill range "A2:B2" of worksheet "B05" of wb destination range "A2:B6" of worksheet "B05" of wb
+excel: autofill range "A2:C2" of worksheet "B06" of wb destination range "A2:C6" of worksheet "B06" of wb
+excel: autofill range "A2:B2" of worksheet "B07" of wb destination range "A2:B6" of worksheet "B07" of wb
+excel: autofill range "A2:D2" of worksheet "B08" of wb destination range "A2:D6" of worksheet "B08" of wb
+excel: autofill range "A2:B3" of worksheet "B09" of wb destination range "A2:B7" of worksheet "B09" of wb
+excel: autofill range "A2:B3" of worksheet "B10" of wb destination range "A2:B7" of worksheet "B10" of wb
+excel: autofill range "A2:B3" of worksheet "B11" of wb destination range "A2:B7" of worksheet "B11" of wb
+excel: autofill range "A2:B2" of worksheet "B12" of wb destination range "A2:B6" of worksheet "B12" of wb
+excel: autofill range "A2:A3" of worksheet "B13" of wb destination range "A2:E3" of worksheet "B13" of wb
+excel: autofill range "A2:A3" of worksheet "B14" of wb destination range "A2:E3" of worksheet "B14" of wb
+excel: autofill range "A2:A3" of worksheet "B15" of wb destination range "A2:E3" of worksheet "B15" of wb
+excel: autofill range "A2:A3" of worksheet "B16" of wb destination range "A2:E3" of worksheet "B16" of wb
+excel: autofill range "A2:A3" of worksheet "B17" of wb destination range "A2:E3" of worksheet "B17" of wb
+excel: autofill range "A2:A3" of worksheet "B18" of wb destination range "A2:E3" of worksheet "B18" of wb
+excel: autofill range "A2:A3" of worksheet "B19" of wb destination range "A2:E3" of worksheet "B19" of wb
+excel: autofill range "A2:A3" of worksheet "B20" of wb destination range "A2:E3" of worksheet "B20" of wb
+excel: autofill range "A2:B3" of worksheet "B21" of wb destination range "A2:F3" of worksheet "B21" of wb
+excel: autofill range "A2:B3" of worksheet "B22" of wb destination range "A2:F3" of worksheet "B22" of wb
+excel: autofill range "A2:A4" of worksheet "B23" of wb destination range "A2:E4" of worksheet "B23" of wb
+excel: autofill range "A2:B2" of worksheet "B24" of wb destination range "A2:B6" of worksheet "B24" of wb
+excel: autofill range "A2:A3" of worksheet "B25" of wb destination range "A2:E3" of worksheet "B25" of wb
+excel: autofill range "A2:A4" of worksheet "B26" of wb destination range "A2:E4" of worksheet "B26" of wb
+excel: autofill range "A2:B2" of worksheet "B27" of wb destination range "A2:B6" of worksheet "B27" of wb
+excel: autofill range "A2:B2" of worksheet "B28" of wb destination range "A2:B6" of worksheet "B28" of wb
+excel: autofill range "A2:B2" of worksheet "B29" of wb destination range "A2:B6" of worksheet "B29" of wb
+sheets: ["fill", "BOOK", "B01!A2:B2", "--count", "5"]
+sheets: ["fill", "BOOK", "B02!A2:B2", "--count", "5"]
+sheets: ["fill", "BOOK", "B03!A2:B2", "--count", "5"]
+sheets: ["fill", "BOOK", "B04!A2:B2", "--count", "5"]
+sheets: ["fill", "BOOK", "B05!A2:B2", "--count", "5"]
+sheets: ["fill", "BOOK", "B06!A2:C2", "--count", "5"]
+sheets: ["fill", "BOOK", "B07!A2:B2", "--count", "5"]
+sheets: ["fill", "BOOK", "B08!A2:D2", "--count", "5"]
+sheets: ["fill", "BOOK", "B09!A2:B3", "--count", "6"]
+sheets: ["fill", "BOOK", "B10!A2:B3", "--count", "6"]
+sheets: ["fill", "BOOK", "B11!A2:B3", "--count", "6"]
+sheets: ["fill", "BOOK", "B12!A2:B2", "--count", "5"]
+sheets: ["fill", "BOOK", "B13!A2:A3", "--count", "5", "--right"]
+sheets: ["fill", "BOOK", "B14!A2:A3", "--count", "5", "--right"]
+sheets: ["fill", "BOOK", "B15!A2:A3", "--count", "5", "--right"]
+sheets: ["fill", "BOOK", "B16!A2:A3", "--count", "5", "--right"]
+sheets: ["fill", "BOOK", "B17!A2:A3", "--count", "5", "--right"]
+sheets: ["fill", "BOOK", "B18!A2:A3", "--count", "5", "--right"]
+sheets: ["fill", "BOOK", "B19!A2:A3", "--count", "5", "--right"]
+sheets: ["fill", "BOOK", "B20!A2:A3", "--count", "5", "--right"]
+sheets: ["fill", "BOOK", "B21!A2:B3", "--count", "6", "--right"]
+sheets: ["fill", "BOOK", "B22!A2:B3", "--count", "6", "--right"]
+sheets: ["fill", "BOOK", "B23!A2:A4", "--count", "5", "--right"]
+sheets: ["fill", "BOOK", "B24!A2:B2", "--count", "5"]
+sheets: ["fill", "BOOK", "B25!A2:A3", "--count", "5", "--right"]
+sheets: ["fill", "BOOK", "B26!A2:A4", "--count", "5", "--right"]
+sheets: ["fill", "BOOK", "B27!A2:B2", "--count", "5"]
+sheets: ["fill", "BOOK", "B28!A2:B2", "--count", "5"]
+sheets: ["fill", "BOOK", "B29!A2:B2", "--count", "5"]

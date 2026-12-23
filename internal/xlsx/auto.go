@@ -370,6 +370,14 @@ func (a *Auto) CopyRange(from string, src grid.Range, to string, at grid.Range, 
 	err = a.on(func(e *Editor) error { res, err = e.CopyRange(from, src, to, at, o); return err })
 	return
 }
+func (a *Auto) Fill(sheet string, start grid.Range, o FillOptions) (res FillResult, err error) {
+	err = a.on(func(e *Editor) error { res, err = e.Fill(sheet, start, o); return err })
+	return
+}
+func (a *Auto) Filter(sheet string, o FilterOptions) (res FilterResult, err error) {
+	err = a.on(func(e *Editor) error { res, err = e.Filter(sheet, o); return err })
+	return
+}
 func (a *Auto) MoveRange(from string, src grid.Range, to string, at grid.Range) (res RangeResult, err error) {
 	err = a.on(func(e *Editor) error { res, err = e.MoveRange(from, src, to, at); return err })
 	return

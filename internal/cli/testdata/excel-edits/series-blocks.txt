@@ -1,0 +1,403 @@
+# What desktop Excel does with the edit of this name in cases/, recorded by
+# scripts/oracle.sh record-edits. Never edit this file by hand (docs/excel-oracle.md):
+# the sum is of everything below it.
+sum	41491720133e0f52038037cc2005581df09d7c1a579812a35957859e5a49125f
+desktop	desktop Excel for Mac; 16.118 (build 1214); macOS en_US@rg=sezzzz, separators .,, currency $; 2026-12-24
+asked	9d1d88bf2d913ab9
+after
+sheet B01
+A2	1
+B2	2
+A3	1
+B3	2
+A4	1
+B4	2
+A5	1
+B5	2
+A6	1
+B6	2
+sheet B02
+A2	1
+B2	"Jan"
+A3	2
+B3	"Feb"
+A4	3
+B4	"Mar"
+A5	4
+B5	"Apr"
+A6	5
+B6	"May"
+sheet B03
+A2	5
+B2	"text"
+A3	6
+B3	"text"
+A4	7
+B4	"text"
+A5	8
+B5	"text"
+A6	9
+B6	"text"
+sheet B04
+A2	5
+B2	5	plain =A2
+A3	6
+B3	6	plain =A3
+A4	7
+B4	7	plain =A4
+A5	8
+B5	8	plain =A5
+A6	9
+B6	9	plain =A6
+sheet B05
+A2	5
+B2	46053
+A3	6
+B3	46054
+A4	7
+B4	46055
+A5	8
+B5	46056
+A6	9
+B6	46057
+sheet B06
+A2	5
+C2	7
+A3	5
+C3	7
+A4	5
+C4	7
+A5	5
+C5	7
+A6	5
+C6	7
+sheet B07
+A2	5
+B2	TRUE
+A3	6
+B3	TRUE
+A4	7
+B4	TRUE
+A5	8
+B5	TRUE
+A6	9
+B6	TRUE
+sheet B08
+A2	"a"
+B2	5
+C2	"b"
+D2	"Item 1"
+A3	"a"
+B3	6
+C3	"b"
+D3	"Item 2"
+A4	"a"
+B4	7
+C4	"b"
+D4	"Item 3"
+A5	"a"
+B5	8
+C5	"b"
+D5	"Item 4"
+A6	"a"
+B6	9
+C6	"b"
+D6	"Item 5"
+sheet B09
+A2	1
+B2	5
+A3	2
+A4	3
+B4	5
+A5	4
+A6	5
+B6	5
+A7	6
+sheet B10
+A2	1
+B2	5
+A3	2
+B3	5
+A4	3
+B4	5
+A5	4
+B5	5
+A6	5
+B6	5
+A7	6
+B7	5
+sheet B11
+A2	"x"
+B2	5
+A3	"y"
+B3	6
+A4	"x"
+B4	7
+A5	"y"
+B5	8
+A6	"x"
+B6	9
+A7	"y"
+B7	10
+sheet B12
+A2	46053
+B2	46081
+A3	46053
+B3	46081
+A4	46053
+B4	46081
+A5	46053
+B5	46081
+A6	46053
+B6	46081
+sheet B13
+A2	1
+B2	1
+C2	1
+D2	1
+E2	1
+A3	2
+B3	2
+C3	2
+D3	2
+E3	2
+sheet B14
+A2	46053
+B2	46053
+C2	46053
+D2	46053
+E2	46053
+A3	46081
+B3	46081
+C3	46081
+D3	46081
+E3	46081
+sheet B15
+A2	"Jan"
+B2	"Jan"
+C2	"Jan"
+D2	"Jan"
+E2	"Jan"
+A3	"Feb"
+B3	"Feb"
+C3	"Feb"
+D3	"Feb"
+E3	"Feb"
+sheet B16
+A2	"Item 1"
+B2	"Item 2"
+C2	"Item 3"
+D2	"Item 4"
+E2	"Item 5"
+A3	"x"
+B3	"x"
+C3	"x"
+D3	"x"
+E3	"x"
+sheet B17
+A2	5
+B2	6
+C2	7
+D2	8
+E2	9
+A3	46053
+B3	46054
+C3	46055
+D3	46056
+E3	46057
+sheet B18
+A2	"Head"
+B2	"Head"
+C2	"Head"
+D2	"Head"
+E2	"Head"
+A3	5
+B3	6
+C3	7
+D3	8
+E3	9
+sheet B19
+A2	"Head"
+B2	"Head"
+C2	"Head"
+D2	"Head"
+E2	"Head"
+A3	46053
+B3	46054
+C3	46055
+D3	46056
+E3	46057
+sheet B20
+A2	"Head"
+B2	"Head"
+C2	"Head"
+D2	"Head"
+E2	"Head"
+A3	"Jan"
+B3	"Feb"
+C3	"Mar"
+D3	"Apr"
+E3	"May"
+sheet B21
+A2	1
+B2	2
+C2	3
+D2	4
+E2	5
+F2	6
+A3	5
+B3	7
+C3	9
+D3	11
+E3	13
+F3	15
+sheet B22
+A2	1
+B2	2
+C2	3
+D2	4
+E2	5
+F2	6
+A3	"x"
+B3	"y"
+C3	"x"
+D3	"y"
+E3	"x"
+F3	"y"
+sheet B23
+A2	"Q1"
+B2	"Q2"
+C2	"Q3"
+D2	"Q4"
+E2	"Q1"
+A3	5
+B3	6
+C3	7
+D3	8
+E3	9
+A4	12	plain =B3*2
+B4	14	plain =C3*2
+C4	16	plain =D3*2
+D4	18	plain =E3*2
+E4	0	plain =F3*2
+sheet B24
+A2	0.1
+B2	"Mon"
+A3	1.1
+B3	"Tue"
+A4	2.1
+B4	"Wed"
+A5	3.1
+B5	"Thu"
+A6	4.1
+B6	"Fri"
+sheet B25
+A2	"09:00"
+B2	"09:01"
+C2	"09:02"
+D2	"09:03"
+E2	"09:04"
+A3	5
+B3	6
+C3	7
+D3	8
+E3	9
+sheet B26
+A2	46023
+B2	46023
+C2	46023
+D2	46023
+E2	46023
+A3	46024
+B3	46024
+C3	46024
+D3	46024
+E3	46024
+A4	46025
+B4	46025
+C4	46025
+D4	46025
+E4	46025
+sheet B27
+A2	"Jan"
+B2	"Jan1"	plain =A2&1
+A3	"Feb"
+B3	"Feb1"	plain =A3&1
+A4	"Mar"
+B4	"Mar1"	plain =A4&1
+A5	"Apr"
+B5	"Apr1"	plain =A5&1
+A6	"May"
+B6	"May1"	plain =A6&1
+sheet B28
+A2	1
+B2	1
+A3	1
+B3	1
+A4	1
+B4	1
+A5	1
+B5	1
+A6	1
+B6	1
+sheet B29
+A2	100
+B2	200	plain =A2*2
+A3	101
+B3	202	plain =A3*2
+A4	102
+B4	204	plain =A4*2
+A5	103
+B5	206	plain =A5*2
+A6	104
+B6	208	plain =A6*2
+on B05: B2 shows as yyyy\-mm\-dd
+on B05: B3 shows as yyyy\-mm\-dd
+on B05: B4 shows as yyyy\-mm\-dd
+on B05: B5 shows as yyyy\-mm\-dd
+on B05: B6 shows as yyyy\-mm\-dd
+on B12: A2 shows as yyyy\-mm\-dd
+on B12: B2 shows as yyyy\-mm\-dd
+on B12: A3 shows as yyyy\-mm\-dd
+on B12: B3 shows as yyyy\-mm\-dd
+on B12: A4 shows as yyyy\-mm\-dd
+on B12: B4 shows as yyyy\-mm\-dd
+on B12: A5 shows as yyyy\-mm\-dd
+on B12: B5 shows as yyyy\-mm\-dd
+on B12: A6 shows as yyyy\-mm\-dd
+on B12: B6 shows as yyyy\-mm\-dd
+on B14: A2 shows as yyyy\-mm\-dd
+on B14: B2 shows as yyyy\-mm\-dd
+on B14: C2 shows as yyyy\-mm\-dd
+on B14: D2 shows as yyyy\-mm\-dd
+on B14: E2 shows as yyyy\-mm\-dd
+on B14: A3 shows as yyyy\-mm\-dd
+on B14: B3 shows as yyyy\-mm\-dd
+on B14: C3 shows as yyyy\-mm\-dd
+on B14: D3 shows as yyyy\-mm\-dd
+on B14: E3 shows as yyyy\-mm\-dd
+on B17: A3 shows as yyyy\-mm\-dd
+on B17: B3 shows as yyyy\-mm\-dd
+on B17: C3 shows as yyyy\-mm\-dd
+on B17: D3 shows as yyyy\-mm\-dd
+on B17: E3 shows as yyyy\-mm\-dd
+on B19: A3 shows as yyyy\-mm\-dd
+on B19: B3 shows as yyyy\-mm\-dd
+on B19: C3 shows as yyyy\-mm\-dd
+on B19: D3 shows as yyyy\-mm\-dd
+on B19: E3 shows as yyyy\-mm\-dd
+on B26: A2 shows as yyyy\-mm\-dd
+on B26: B2 shows as yyyy\-mm\-dd
+on B26: C2 shows as yyyy\-mm\-dd
+on B26: D2 shows as yyyy\-mm\-dd
+on B26: E2 shows as yyyy\-mm\-dd
+on B26: A3 shows as yyyy\-mm\-dd
+on B26: B3 shows as yyyy\-mm\-dd
+on B26: C3 shows as yyyy\-mm\-dd
+on B26: D3 shows as yyyy\-mm\-dd
+on B26: E3 shows as yyyy\-mm\-dd
+on B26: A4 shows as yyyy\-mm\-dd
+on B26: B4 shows as yyyy\-mm\-dd
+on B26: C4 shows as yyyy\-mm\-dd
+on B26: D4 shows as yyyy\-mm\-dd
+on B26: E4 shows as yyyy\-mm\-dd

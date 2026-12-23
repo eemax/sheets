@@ -102,7 +102,11 @@ type Editor interface {
 	// Range operations, on a workbook as opened.
 	ClearRange(sheet string, r grid.Range, w ClearWhat) (RangeResult, error)
 	CopyRange(from string, src grid.Range, to string, at grid.Range, o CopyOptions) (RangeResult, error)
+	// Fill continues the cells of start, down or right, as Excel's fill handle.
+	Fill(sheet string, start grid.Range, o FillOptions) (FillResult, error)
 	MoveRange(from string, src grid.Range, to string, at grid.Range) (RangeResult, error)
+	// Filter sets, changes, clears or takes off a filter, and hides rows by it.
+	Filter(sheet string, o FilterOptions) (FilterResult, error)
 	SortRange(sheet string, r grid.Range, keys []SortKey) (SortResult, error)
 	// Replace runs fn over cell values (and formulas, when set); sheet ""
 	// means every sheet.
@@ -155,15 +159,22 @@ type (
 	ViewState      = xlsx.ViewState
 	LookRun        = xlsx.LookRun
 
-	ClearWhat   = xlsx.ClearWhat
-	CopyOptions = xlsx.CopyOptions
-	RangeResult = xlsx.RangeResult
-	SortKey     = xlsx.SortKey
-	SortResult  = xlsx.SortResult
-	Replacement = xlsx.Replacement
-	TableColumn = xlsx.TableColumn
-	GroupResult = xlsx.GroupResult
-	MovedCells  = xlsx.MovedCells
+	ClearWhat     = xlsx.ClearWhat
+	CopyOptions   = xlsx.CopyOptions
+	RangeResult   = xlsx.RangeResult
+	FillOptions   = xlsx.FillOptions
+	FilterOptions = xlsx.FilterOptions
+	FilterChoice  = xlsx.FilterChoice
+	FilterResult  = xlsx.FilterResult
+	FilterColumn  = xlsx.FilterColumn
+	FillResult    = xlsx.FillResult
+	FillLine      = xlsx.FillLine
+	SortKey       = xlsx.SortKey
+	SortResult    = xlsx.SortResult
+	Replacement   = xlsx.Replacement
+	TableColumn   = xlsx.TableColumn
+	GroupResult   = xlsx.GroupResult
+	MovedCells    = xlsx.MovedCells
 
 	TableOptions = xlsx.TableOptions
 	TableChange  = xlsx.TableChange

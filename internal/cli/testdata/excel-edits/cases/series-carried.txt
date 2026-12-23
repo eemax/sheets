@@ -9,3 +9,8 @@ excel: autofill range "B2" of worksheet "Carried" of wb destination range "B2:B8
 excel: autofill range "C2:C3" of worksheet "Carried" of wb destination range "C2:C8" of worksheet "Carried" of wb
 excel: autofill range "D2:D3" of worksheet "Carried" of wb destination range "D2:D8" of worksheet "Carried" of wb
 excel: autofill range "F2" of worksheet "Carried" of wb destination range "F2:F8" of worksheet "Carried" of wb
+sheets: ["fill", "BOOK", "Carried!A2:A3", "--count", "7"]
+sheets: ["fill", "BOOK", "Carried!B2", "--count", "7"]
+sheets: ["fill", "BOOK", "Carried!C2:C3", "--count", "7"]
+sheets: ["fill", "BOOK", "Carried!D2:D3", "--count", "7"]
+sheets: ["fill", "BOOK", "Carried!F2", "--count", "7"]

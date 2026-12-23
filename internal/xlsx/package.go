@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/eemax/sheets/internal/filter"
 	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/xuri/excelize/v2"
@@ -88,6 +89,8 @@ type patches struct {
 	// follow.go). nil for a new workbook.
 	follow map[string]*follower
 	sorted map[string]sortedFilter
+	// filters are filters set anew, by sheet.
+	filters map[string]*filter.Filter
 	// opened is the file as opened, for what excelize does not keep of it.
 	opened []byte
 	book   follower
@@ -455,6 +458,9 @@ func serialize(f *excelize.File, pt *patches) ([]byte, error) {
 			continue
 		}
 		b := zp.data
+		if f := pt.filters[sheet]; f != nil {
+			b = pt.setFilter(b, f)
+		}
 		if !pt.keepsFilterMode(sheet, bytes.Contains(b, []byte("<filterColumn"))) {
 			b = bytes.Replace(b, []byte(` filterMode="true"`), nil, 1)
 			b = bytes.Replace(b, []byte(`<sheetPr></sheetPr>`), nil, 1)
@@ -475,6 +481,9 @@ func serialize(f *excelize.File, pt *patches) ([]byte, error) {
 			b = orderValidations(b, order)
 		}
 		if was, ok := pt.sorted[sheet]; ok && !pt.noFilter[sheet] {
+			if pt.filters[sheet] != nil {
+				was.cols = nil
+			}
 			b = pt.follow[sheet].resorted(b, was)
 		}
 		b = pt.wholeTags(b, sheet)

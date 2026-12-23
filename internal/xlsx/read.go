@@ -208,7 +208,7 @@ func parse(data []byte) (wb *grid.Workbook, layouts map[string]*layout, stamped 
 		}
 		parts := p.sheetParts(rel.Target)
 		for _, t := range parts.tables {
-			sh.Tables = append(sh.Tables, grid.NamedTable{Name: t.name, Range: t.ref, Totals: t.totals, Headless: t.headers == 0, Filter: t.filter && t.headers > 0, Choice: t.choice, Columns: columnNames(t.xml), Calculated: calculatedFormulas(t.xml), Style: tableStyleName(t.xml)})
+			sh.Tables = append(sh.Tables, grid.NamedTable{Name: t.name, Range: t.ref, Totals: t.totals, Headless: t.headers == 0, Filter: t.filter && t.headers > 0, Choice: t.choice, FilterXML: chosenFilter(t), Columns: columnNames(t.xml), Calculated: calculatedFormulas(t.xml), Style: tableStyleName(t.xml)})
 		}
 		lay.tables = parts.tables
 		if parts.drawing != "" {
@@ -470,6 +470,47 @@ func readTable(part string, data []byte) (tablePart, bool) {
 	return tp, true
 }
 
+// chosenFilter is a table's filter as its part has it, "" for buttons alone.
+func chosenFilter(t tablePart) string {
+	if !t.choice {
+		return ""
+	}
+	return string(filterEl.Find(t.xml))
+}
+
+// filterToken writes one token of a filter's element, and tells whether the
+// element ends with it.
+func filterToken(b *strings.Builder, tok xml.Token) bool {
+	name := func(n xml.Name) string {
+		if n.Space != "" {
+			return n.Space + ":" + n.Local
+		}
+		return n.Local
+	}
+	switch t := tok.(type) {
+	case xml.StartElement:
+		if t.Name.Local == "autoFilter" {
+			t.Name.Space = ""
+		}
+		b.WriteString("<" + name(t.Name))
+		for _, a := range t.Attr {
+			b.WriteString(" " + name(a.Name) + `="`)
+			xml.EscapeText(b, []byte(a.Value))
+			b.WriteByte('"')
+		}
+		b.WriteByte('>')
+	case xml.EndElement:
+		if t.Name.Local == "autoFilter" {
+			b.WriteString("</autoFilter>")
+			return true
+		}
+		b.WriteString("</" + name(t.Name) + ">")
+	case xml.CharData:
+		xml.EscapeText(b, t)
+	}
+	return false
+}
+
 // read returns a part's bytes.
 // read reads a part. Its tags end at their first > (plainTags), so what is
 // hashed is read raw.
@@ -508,6 +549,7 @@ func (p *pkg) worksheet(name string, sh *grid.Sheet, lay *layout, sst []string, 
 	shared := map[string]sharedFormula{}
 	row, col := 0, 0
 	pending, custom := false, false
+	var filter *strings.Builder // the sheet's own, as it is read
 	for {
 		tok, err := dec.RawToken()
 		if err == io.EOF {
@@ -515,6 +557,14 @@ func (p *pkg) worksheet(name string, sh *grid.Sheet, lay *layout, sst []string, 
 		}
 		if err != nil {
 			return false, err
+		}
+		if filter != nil {
+			if filterToken(filter, tok) {
+				if sh.FilterChoice {
+					sh.FilterXML = filter.String()
+				}
+				filter = nil
+			}
 		}
 		se, ok := tok.(xml.StartElement)
 		if !ok {
@@ -551,6 +601,8 @@ func (p *pkg) worksheet(name string, sh *grid.Sheet, lay *layout, sst []string, 
 			// The sheet's own, not a custom view's.
 			if rg, err := grid.ParseRange(attr(se, "ref")); err == nil && !custom && sh.Filter.R1 == 0 {
 				sh.Filter = rg
+				filter = &strings.Builder{}
+				filterToken(filter, tok)
 			}
 
 		case "filters", "customFilters", "top10", "dynamicFilter", "colorFilter", "iconFilter":

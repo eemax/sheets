@@ -1,0 +1,289 @@
+# What desktop Excel does with the edit of this name in cases/, recorded by
+# scripts/oracle.sh record-edits. Never edit this file by hand (docs/excel-oracle.md):
+# the sum is of everything below it.
+sum	242cd07af8b00331f2f4c057e6544e3342427ddc001f910787f51ce53a252302
+desktop	desktop Excel for Mac; 16.118 (build 1214); macOS en_US@rg=sezzzz, separators .,, currency $; 2026-12-24
+asked	068d2c6f8a653106
+after
+sheet B01
+A2	"Item 1"
+B2	"Item 5"
+A3	"Item 1"
+B3	"Item 5"
+A4	"Item 1"
+B4	"Item 5"
+A5	"Item 1"
+B5	"Item 5"
+A6	"Item 1"
+B6	"Item 5"
+sheet B02
+A2	"Item 1"
+B2	"Thing 1"
+A3	"Item 2"
+B3	"Thing 2"
+A4	"Item 3"
+B4	"Thing 3"
+A5	"Item 4"
+B5	"Thing 4"
+A6	"Item 5"
+B6	"Thing 5"
+sheet B03
+A2	"Q1"
+B2	"Q3"
+A3	"Q1"
+B3	"Q3"
+A4	"Q1"
+B4	"Q3"
+A5	"Q1"
+B5	"Q3"
+A6	"Q1"
+B6	"Q3"
+sheet B04
+A2	"Jan"
+B2	"Mon"
+A3	"Feb"
+B3	"Tue"
+A4	"Mar"
+B4	"Wed"
+A5	"Apr"
+B5	"Thu"
+A6	"May"
+B6	"Fri"
+sheet B05
+A2	"Jan"
+B2	"Mar"
+A3	"Jan"
+B3	"Mar"
+A4	"Jan"
+B4	"Mar"
+A5	"Jan"
+B5	"Mar"
+A6	"Jan"
+B6	"Mar"
+sheet B06
+A2	"Jan"
+B2	"Item 1"
+A3	"Feb"
+B3	"Item 2"
+A4	"Mar"
+B4	"Item 3"
+A5	"Apr"
+B5	"Item 4"
+A6	"May"
+B6	"Item 5"
+sheet B07
+A2	0.375
+B2	0.416666666666667
+A3	0.375
+B3	0.416666666666667
+A4	0.375
+B4	0.416666666666667
+A5	0.375
+B5	0.416666666666667
+A6	0.375
+B6	0.416666666666667
+sheet B08
+A2	0.375
+B2	46023
+A3	0.416666666666667
+B3	46024
+A4	0.458333333333333
+B4	46025
+A5	0.5
+B5	46026
+A6	0.541666666666667
+B6	46027
+sheet B09
+A2	0.375
+B2	5
+A3	0.416666666666667
+B3	6
+A4	0.458333333333333
+B4	7
+A5	0.5
+B5	8
+A6	0.541666666666667
+B6	9
+sheet B10
+A2	46053
+A3	46054
+A4	46055
+A5	46056
+A6	46057
+sheet B11
+A2	"Jan"
+A3	"Feb"
+A4	"Mar"
+A5	"Apr"
+A6	"May"
+sheet B12
+A2	"Item 1"
+A3	"Item 2"
+A4	"Item 3"
+A5	"Item 4"
+A6	"Item 5"
+sheet B13
+A2	46023
+B2	46023.375
+A3	46023
+B3	46023.375
+A4	46023
+B4	46023.375
+A5	46023
+B5	46023.375
+A6	46023
+B6	46023.375
+sheet B14
+A2	46053
+B2	TRUE
+A3	46054
+B3	TRUE
+A4	46055
+B4	TRUE
+A5	46056
+B5	TRUE
+A6	46057
+B6	TRUE
+sheet B15
+A2	5
+B3	"x"
+A4	6
+B5	"x"
+A6	7
+B7	"x"
+sheet B16
+A2	"1st"
+B2	"2nd"
+A3	"1st"
+B3	"2nd"
+A4	"1st"
+B4	"2nd"
+A5	"1st"
+B5	"2nd"
+A6	"1st"
+B6	"2nd"
+sheet B17
+A2	"Jan"
+B2	"x"
+A3	"Feb"
+B3	"x"
+A4	"Mar"
+B4	"x"
+A5	"Apr"
+B5	"x"
+A6	"May"
+B6	"x"
+sheet B18
+A2	46053
+B2	46053	plain =A2
+A3	46054
+B3	46054	plain =A3
+A4	46055
+B4	46055	plain =A4
+A5	46056
+B5	46056	plain =A5
+A6	46057
+B6	46057	plain =A6
+sheet B19
+A2	5
+B2	5
+C2	10	plain =A2+B2
+A3	5
+B3	5
+C3	10	plain =A3+B3
+A4	5
+B4	5
+C4	10	plain =A4+B4
+A5	5
+B5	5
+C5	10	plain =A5+B5
+A6	5
+B6	5
+C6	10	plain =A6+B6
+sheet B20
+A2	"Jan"
+B2	"January"
+A3	"Feb"
+B3	"February"
+A4	"Mar"
+B4	"March"
+A5	"Apr"
+B5	"April"
+A6	"May"
+B6	"May"
+sheet B21
+A2	46023
+B2	5
+A3	46054
+A4	46082
+B4	6
+A5	46113
+A6	46143
+B6	7
+A7	46174
+sheet B22
+A2	5
+B2	"Jan"
+B3	"Feb"
+A4	6
+B4	"Mar"
+B5	"Apr"
+A6	7
+B6	"May"
+B7	"Jun"
+on B07: A2 shows as hh:mm
+on B07: B2 shows as hh:mm
+on B07: A3 shows as hh:mm
+on B07: B3 shows as hh:mm
+on B07: A4 shows as hh:mm
+on B07: B4 shows as hh:mm
+on B07: A5 shows as hh:mm
+on B07: B5 shows as hh:mm
+on B07: A6 shows as hh:mm
+on B07: B6 shows as hh:mm
+on B08: A2 shows as hh:mm
+on B08: B2 shows as yyyy\-mm\-dd
+on B08: A3 shows as hh:mm
+on B08: B3 shows as yyyy\-mm\-dd
+on B08: A4 shows as hh:mm
+on B08: B4 shows as yyyy\-mm\-dd
+on B08: A5 shows as hh:mm
+on B08: B5 shows as yyyy\-mm\-dd
+on B08: A6 shows as hh:mm
+on B08: B6 shows as yyyy\-mm\-dd
+on B09: A2 shows as hh:mm
+on B09: A3 shows as hh:mm
+on B09: A4 shows as hh:mm
+on B09: A5 shows as hh:mm
+on B09: A6 shows as hh:mm
+on B10: A2 shows as yyyy\-mm\-dd
+on B10: A3 shows as yyyy\-mm\-dd
+on B10: A4 shows as yyyy\-mm\-dd
+on B10: A5 shows as yyyy\-mm\-dd
+on B10: A6 shows as yyyy\-mm\-dd
+on B13: A2 shows as yyyy\-mm\-dd
+on B13: B2 shows as yyyy\-mm\-dd\ hh:mm
+on B13: A3 shows as yyyy\-mm\-dd
+on B13: B3 shows as yyyy\-mm\-dd\ hh:mm
+on B13: A4 shows as yyyy\-mm\-dd
+on B13: B4 shows as yyyy\-mm\-dd\ hh:mm
+on B13: A5 shows as yyyy\-mm\-dd
+on B13: B5 shows as yyyy\-mm\-dd\ hh:mm
+on B13: A6 shows as yyyy\-mm\-dd
+on B13: B6 shows as yyyy\-mm\-dd\ hh:mm
+on B14: A2 shows as yyyy\-mm\-dd
+on B14: A3 shows as yyyy\-mm\-dd
+on B14: A4 shows as yyyy\-mm\-dd
+on B14: A5 shows as yyyy\-mm\-dd
+on B14: A6 shows as yyyy\-mm\-dd
+on B18: A2 shows as yyyy\-mm\-dd
+on B18: A3 shows as yyyy\-mm\-dd
+on B18: A4 shows as yyyy\-mm\-dd
+on B18: A5 shows as yyyy\-mm\-dd
+on B18: A6 shows as yyyy\-mm\-dd
+on B21: A2 shows as yyyy\-mm\-dd
+on B21: A3 shows as yyyy\-mm\-dd
+on B21: A4 shows as yyyy\-mm\-dd
+on B21: A5 shows as yyyy\-mm\-dd
+on B21: A6 shows as yyyy\-mm\-dd
+on B21: A7 shows as yyyy\-mm\-dd

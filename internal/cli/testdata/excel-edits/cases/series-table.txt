@@ -8,3 +8,9 @@ excel: autofill range "C2:C3" of worksheet "T03" of wb destination range "C2:C9"
 excel: autofill range "C8:C9" of worksheet "Totals" of wb destination range "C8:C13" of worksheet "Totals" of wb
 excel: autofill range "A9:D9" of worksheet "T04" of wb destination range "A9:D11" of worksheet "T04" of wb
 excel: autofill range "D2:D9" of worksheet "T05" of wb destination range "D2:E9" of worksheet "T05" of wb
+sheets: ["fill", "BOOK", "T01!C8:C9", "--count", "5"]
+sheets: ["fill", "BOOK", "T02!D1", "--count", "2", "--right"]
+sheets: ["fill", "BOOK", "T03!C2:C3", "--count", "8"]
+sheets: ["fill", "BOOK", "Totals!C8:C9", "--count", "6"]
+sheets: ["fill", "BOOK", "T04!A9:D9", "--count", "3"]
+sheets: ["fill", "BOOK", "T05!D2:D9", "--count", "2", "--right"]

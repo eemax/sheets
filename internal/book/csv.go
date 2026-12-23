@@ -103,6 +103,9 @@ func (c *csvEditor) DeleteTableColumn(table, name string) (TableColumn, error) {
 func (c *csvEditor) AddTable(sheet string, r grid.Range, o TableOptions) (TableChange, error) {
 	return TableChange{}, errCSV(c.path, "Excel tables")
 }
+func (c *csvEditor) Filter(sheet string, o FilterOptions) (FilterResult, error) {
+	return FilterResult{}, errCSV(c.path, "filters (sheets query reads the rows that match)")
+}
 func (c *csvEditor) ResizeTable(table string, r grid.Range) (TableChange, error) {
 	return TableChange{}, errCSV(c.path, "Excel tables")
 }

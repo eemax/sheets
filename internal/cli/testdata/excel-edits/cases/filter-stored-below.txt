@@ -1,0 +1,10 @@
+# A filter the file holds, rows below it: Reapply, another condition, its last row amid the data.
+book: internal/cli/testdata/excel-edits/books/stored.xlsx
+show: filters
+show: no cells
+excel: apply filter (autofilter object of worksheet "R01" of wb)
+excel: autofilter range range "A1:D9" of worksheet "R02" of wb field 1 criteria1 "=East"
+excel: apply filter (autofilter object of worksheet "R03" of wb)
+excel: autofilter range range "A1:D5" of worksheet "R04" of wb field 1 criteria1 "=East"
+excel: apply filter (autofilter object of worksheet "R05" of wb)
+excel: apply filter (autofilter object of worksheet "R06" of wb)

@@ -20,3 +20,19 @@ excel: data series range "O2:O14" of worksheet "steps" of wb rowcol by columns d
 excel: data series range "P2:P14" of worksheet "steps" of wb rowcol by columns data series type chronological series date series date month increment 1
 excel: data series range "Q2:Q14" of worksheet "steps" of wb rowcol by columns data series type chronological series date series date weekday increment -1
 excel: data series range "R2:R5" of worksheet "steps" of wb rowcol by columns data series type data series linear increment 10 stop 1000
+sheets: ["fill", "BOOK", "steps!A2", "--step", "5", "--count", "13"]
+sheets: ["fill", "BOOK", "steps!B2", "--step", "5", "--until", "23"]
+sheets: ["fill", "BOOK", "steps!C2", "--step", "-3", "--until", "0"]
+sheets: ["fill", "BOOK", "steps!E2", "--step", "month", "--count", "13"]
+sheets: ["fill", "BOOK", "steps!F2", "--step", "quarter", "--count", "13"]
+sheets: ["fill", "BOOK", "steps!G2", "--step", "weekday", "--count", "13"]
+sheets: ["fill", "BOOK", "steps!H2", "--step", "year", "--count", "13"]
+sheets: ["fill", "BOOK", "steps!I2", "--step", "week", "--until", "2026-03-19"]
+sheets: ["fill", "BOOK", "steps!J2", "--step", "2 weekdays", "--count", "13"]
+sheets: ["fill", "BOOK", "steps!K2", "--count", "13"]
+sheets: ["fill", "BOOK", "steps!L2", "--count", "13"]
+sheets: ["fill", "BOOK", "steps!N2", "--step", "1", "--count", "13"]
+sheets: ["fill", "BOOK", "steps!O2", "--step", "month", "--until", "2026-06-27"]
+sheets: ["fill", "BOOK", "steps!P2", "--step", "month", "--count", "13"]
+sheets: ["fill", "BOOK", "steps!Q2", "--step", "-1 weekday", "--count", "13"]
+sheets: ["fill", "BOOK", "steps!R2", "--step", "10", "--count", "4"]

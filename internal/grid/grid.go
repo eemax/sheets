@@ -72,6 +72,9 @@ type Sheet struct {
 	// FilterMode and FilterChoice tell that the sheet's filter is in use:
 	// the file says it hides rows, or holds what was chosen in it.
 	FilterMode, FilterChoice bool
+	// FilterXML is that filter's element in the file, "" for buttons alone
+	// (see internal/filter).
+	FilterXML string
 	// Notes and Links are the notes and hyperlinks on cells, by row and
 	// column.
 	Notes []Note
@@ -197,9 +200,11 @@ type NamedTable struct {
 	Totals int // totals rows at the bottom of Range
 	// Headless is a table without a header row.
 	Headless bool
-	Filter   bool     // its header row shows filter buttons
-	Choice   bool     // something is chosen in them, which hides rows
-	Columns  []string // column names, left to right
+	Filter   bool // its header row shows filter buttons
+	Choice   bool // something is chosen in them, which hides rows
+	// FilterXML is the filter's element in the file, "" for buttons alone.
+	FilterXML string
+	Columns   []string // column names, left to right
 	// Calculated holds, per column, the formula Excel fills into its new
 	// rows (a calculated column); "" for columns without one.
 	Calculated []string

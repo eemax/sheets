@@ -553,6 +553,10 @@ func (e *Editor) filter(sheet string, at *grid.Range) error {
 		}
 	}
 	delete(e.patches.noFilter, sheet)
+	if was, ok := e.patches.sorted[sheet]; ok {
+		was.cols = nil // buttons alone, nothing chosen
+		e.patches.sorted[sheet] = was
+	}
 	// AutoFilter replaces all sheet properties (tab colour, fit to page,
 	// ...); put them back.
 	props, err := f.GetSheetProps(sheet)

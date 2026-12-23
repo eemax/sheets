@@ -5,7 +5,9 @@ that are alike, so that one workbook asks Excel twenty questions.
   uv run --with openpyxl python scripts/filter_books.py internal/cli/testdata/excel-edits
 """
 import datetime as dt
+import functools
 import json
+import re
 import sys
 from openpyxl import Workbook
 from openpyxl.worksheet.table import Table, TableStyleInfo
@@ -124,13 +126,30 @@ for name, make in (("filters", plain), ("orders", edges), ("shown", shown)):
     wb.properties.created = wb.properties.modified = at(2026, 12, 24)
     wb.save(f"{folder}/books/{name}.xlsx")
 
-# The cases: the question of each sheet, in AppleScript's words. The commands
-# that ask sheets the same follow a question after " => ".
+# The cases: the question of each sheet, in AppleScript's words, and the
+# commands that ask sheets the same.
 RANGE = {"filters": "A1:F21", "shown": "A1:A21", "orders": "A1:D9"}
 
 def on(book, sheet, field="", rest="", ref=None):
     s = f'autofilter range range "{ref or RANGE[book]}" of worksheet "{sheet}" of wb'
     return s + (f" field {field}" if field else "") + (f" {rest}" if rest else "")
+
+CELL = r"([A-Z]+)(\d+)(?::([A-Z]+)(\d+))?"
+number = lambda col: functools.reduce(lambda n, ch: n * 26 + ord(ch) - 64, col, 0)
+
+def in_sheets(q):
+    """The commands that do in sheets what a line of AppleScript does in Excel,
+    None where there are none."""
+    if g := re.fullmatch(f'autofill range "{CELL}" of worksheet "([^"]+)" of wb destination range "{CELL}" of worksheet .*? of wb', q):
+        c1, r1, c2, r2, sheet, d1, e1, d2, e2 = g.groups()
+        if (c1, r1) != (d1, e1):
+            return None # upwards
+        right = e2 == (r2 or r1)
+        count = number(d2) - number(c1) + 1 if right else int(e2) - int(r1) + 1
+        return [["fill", "BOOK", f"{sheet}!{c1}{r1}" + (f":{c2}{r2}" if c2 else ""), "--count", str(count)] + (["--right"] if right else [])]
+    if g := re.fullmatch(r'set value of range "([A-Z]+\d+)" of worksheet "([^"]+)" of wb to "?([^"{]+)"?', q):
+        return [["set", "BOOK", f"{g[2]}!{g[1]}", g[3]]]
+    return None
 
 def case(name, about, book, questions, show=("filters", "no cells")):
     """questions: (sheet, field, criteria) or a whole line of AppleScript."""
@@ -140,9 +159,11 @@ def case(name, about, book, questions, show=("filters", "no cells")):
         cmd = None
         if isinstance(q, dict):
             q, cmd = q["ask"], q["sheets"]
-        asked.append("excel: " + (q if isinstance(q, str) else on(book, *q)))
-        if cmd:
-            commands += ["sheets: " + json.dumps(c, ensure_ascii=False) for c in cmd]
+        q = q if isinstance(q, str) else on(book, *q)
+        asked.append("excel: " + q)
+        commands.append(cmd if cmd is not None else in_sheets(q))
+    # One question without a command, and the case is there to know alone.
+    commands = [] if None in commands else ["sheets: " + json.dumps(c, ensure_ascii=False) for cs in commands for c in cs]
     with open(f"{folder}/cases/{name}.txt", "w") as f:
         f.write("\n".join(lines + asked + commands) + "\n")
 
@@ -247,6 +268,36 @@ case("filter-edit-sort", "Sorted, copied and cleared under a filter in use.", E,
     P("P01"), SORT("P01", "A1:D9", "C1"), P("P02"), SORT("P02", "A1:D9", "B1"), P("P03"), f'clear contents {R("P03", "A2:D9")}', P("P04"), f'copy range {R("P04", "A1:D9")} destination {R("P04", "I1")}',
     P("P05"), f'fill down {R("P05", "C2:C9")}', P("P06"), f'clear range {R("P06", "B2:B6")}', T("T01", 2, 'criteria1 "=Open"'), SORT("T01", "A1:D9", "C1")], ("filters",))
 
+# Filters a file holds already, with rows below them: does Reapply, or another
+# condition, take those in?
+def stored():
+    from openpyxl.worksheet.filters import Filters, FilterColumn
+    from openpyxl.workbook.defined_name import DefinedName
+    wb = Workbook(); wb.remove(wb.active)
+    for i, last in enumerate((9, 9, 5, 5, 9, 9), 1):
+        n = f"R{i:02d}"; ws = wb.create_sheet(n); orders(ws)
+        if i != 5:
+            for c, v in enumerate(["West", "Closed", 5], 1):
+                ws.cell(10, c).value = v
+        if i == 6:
+            for c, v in enumerate(["South", "Open", 7], 1):
+                ws.cell(11, c).value = v
+        ws.auto_filter.ref = f"A1:D{last}"
+        ws.auto_filter.filterColumn.append(FilterColumn(colId=1, filters=Filters(filter=["Open"])))
+        ws.sheet_properties.filterMode = True
+        ws.defined_names["_xlnm._FilterDatabase"] = DefinedName("_xlnm._FilterDatabase", attr_text=f"{n}!$A$1:$D${last}", hidden=True)
+        for r in range(2, last + 1):
+            ws.row_dimensions[r].hidden = ws.cell(r, 2).value != "Open"
+    return wb
+
+wb = stored()
+wb.properties.creator = "sheets"
+wb.properties.created = wb.properties.modified = at(2026, 12, 24)
+wb.save(f"{folder}/books/stored.xlsx")
+RANGE["stored"] = "A1:D9"
+case("filter-stored-below", "A filter the file holds, rows below it: Reapply, another condition, its last row amid the data.", "stored",
+     [again("R01"), ("R02", 1, 'criteria1 "=East"'), again("R03"), ("R04", 1, 'criteria1 "=East"', "A1:D5"), again("R05"), again("R06")])
+
 # Filling: a question a column, on one sheet; the seeds stand in row 2 on.
 def month_ends():
     return [day(2026, 1, 31), day(2026, 2, 28)]
@@ -317,9 +368,17 @@ for i, t in enumerate(OF_TYPE):
 def steps(col, rest, to=14):
     return f'data series range "{col}2:{col}{to}" of worksheet "steps" of wb rowcol by columns {rest}'
 LINEAR, DATES = "data series type data series linear", "data series type chronological series date series date "
-series_case("series-steps", "Fill > Series, with a step and an end.", "steps", [steps("A", LINEAR + " increment 5"), steps("B", LINEAR + " increment 5 stop 23"), steps("C", LINEAR + " increment -3 stop 0"), steps("D", "data series type growth series increment 2 stop 100"),
+def stepped(q, *how):
+    col, first = re.search(r'range "([A-Z]+)(\d+):', q).groups()
+    sheet = re.search(r'worksheet "([^"]+)"', q)[1]
+    return {"ask": q, "sheets": [["fill", "BOOK", f"{sheet}!{col}{first}", *how]] if how else []}
+ALL = ("--count", "13")
+HOW = {"A": ("--step", "5", "--count", "13"), "B": ("--step", "5", "--until", "23"), "C": ("--step", "-3", "--until", "0"), "E": ("--step", "month", *("--count", "13")), "F": ("--step", "quarter", "--count", "13"),
+    "G": ("--step", "weekday", "--count", "13"), "H": ("--step", "year", "--count", "13"), "I": ("--step", "week", "--until", "2026-03-19"), "J": ("--step", "2 weekdays", "--count", "13"), "K": ALL, "L": ALL, "N": ("--step", "1", "--count", "13"), "O": ("--step", "month", "--until", "2026-06-27"),
+    "P": ("--step", "month", "--count", "13"), "Q": ("--step", "-1 weekday", "--count", "13"), "R": ("--step", "10", "--count", "4")}
+series_case("series-steps", "Fill > Series, with a step and an end.", "steps", [stepped(q, *HOW.get(q[19], ())) for q in [steps("A", LINEAR + " increment 5"), steps("B", LINEAR + " increment 5 stop 23"), steps("C", LINEAR + " increment -3 stop 0"), steps("D", "data series type growth series increment 2 stop 100"),
     steps("E", DATES + "month increment 1"), steps("F", DATES + "month increment 3"), steps("G", DATES + "weekday increment 1"), steps("H", DATES + "year increment 1"), steps("I", DATES + "day increment 7 stop 46100"), steps("J", DATES + "weekday increment 2"),
-    steps("K", "data series type autofill series"), steps("L", LINEAR + " increment 0"), steps("M", LINEAR + " increment 5 stop 50"), steps("N", LINEAR), steps("O", DATES + "month increment 1 stop 46200"), steps("P", DATES + "month increment 1"), steps("Q", DATES + "weekday increment -1"), steps("R", LINEAR + " increment 10 stop 1000", 5)])
+    steps("K", "data series type autofill series"), steps("L", LINEAR + " increment 0"), steps("M", LINEAR + " increment 5 stop 50"), steps("N", LINEAR), steps("O", DATES + "month increment 1 stop 46200"), steps("P", DATES + "month increment 1"), steps("Q", DATES + "weekday increment -1"), steps("R", LINEAR + " increment 10 stop 1000", 5)]])
 
 # Filling over what else a sheet holds: a table's edge, rows a filter or a person
 # hid, merged cells, and all a cell carries besides its value.
@@ -356,6 +415,42 @@ case("series-table", "Dragged past a table's last row, past its last column, and
      [drag("T01", "C8:C9", "C8:C12"), drag("T02", "D1", "D1:E1"), drag("T03", "C2:C3", "C2:C9"), drag("Totals", "C8:C9", "C8:C13"), drag("T04", "A9:D9", "A9:D11"), drag("T05", "D2:D9", "D2:E9")], ("tables", "formats"))
 case("series-hidden", "Dragged over rows a filter hides, and rows hidden by hand.", E,
      [P("P01"), drag("P01", "C2", "C2:C9"), P("P02"), drag("P02", "D2", "D2:D9"), P("P03"), drag("P03", "A2", "A2:A9"), drag("ByHand", "D2", "D2:D9"), P("P04"), f'set value of {R("P04", "E2")} to "Item 1"', drag("P04", "E2", "E2:E9"), T("T01", 2, 'criteria1 "=Open"'), drag("T01", "D2", "D2:D9")], ("filters", "formats"))
+
+# Blocks: what stands beside a series decides whether one number counts on.
+BLOCKS = [([[1, 2]], 0), ([[1, "Jan"]], 0), ([[5, "text"]], 0), ([[5, "=A2"]], 0), ([[5, day(2026, 1, 31)]], 0), ([[5, None, 7]], 0), ([[5, True]], 0), ([["a", 5, "b", "Item 1"]], 0), ([[1, 5], [2, None]], 0), ([[1, 5], [2, 5]], 0), ([["x", 5], ["y", 6]], 0), ([[day(2026, 1, 31), day(2026, 2, 28)]], 0),
+          ([[1], [2]], 1), ([[day(2026, 1, 31)], [day(2026, 2, 28)]], 1), ([["Jan"], ["Feb"]], 1), ([["Item 1"], ["x"]], 1), ([[5], [day(2026, 1, 31)]], 1), ([["Head"], [5]], 1), ([["Head"], [day(2026, 1, 31)]], 1), ([["Head"], ["Jan"]], 1), ([[1, 2], [5, 7]], 1), ([[1, 2], ["x", "y"]], 1), ([["Q1"], [5], ["=B3*2"]], 1), ([[0.1, "Mon"]], 0),
+          ([["09:00"], [5]], 1), ([[day(2026, 1, 1)], [day(2026, 1, 2)], [day(2026, 1, 3)]], 1), ([["Jan", "=A2&1"]], 0), ([[1, 1]], 0), ([[100, "=A2*2"]], 0)]
+
+def blocks():
+    wb = Workbook(); wb.remove(wb.active)
+    for i, (rows, _) in enumerate(BLOCKS, 1):
+        seeded(wb.create_sheet(f"B{i:02d}"), [[r[c] for r in rows] for c in range(len(rows[0]))])
+    return wb
+
+wb = blocks()
+wb.properties.creator = "sheets"
+wb.properties.created = wb.properties.modified = at(2026, 12, 24)
+wb.save(f"{folder}/books/blocks.xlsx")
+
+def block(i, rows, right):
+    a, b = f"A2:{letter(len(rows[0]))}{1 + len(rows)}", f"A2:{letter(len(rows[0]) + (4 if right else 0))}{1 + len(rows) + (0 if right else 4)}"
+    return drag(f"B{i:02d}", a, b)
+case("series-blocks", "Several columns dragged down at once, and several rows to the right: what one number does beside others.", "blocks", [block(i, *b) for i, b in enumerate(BLOCKS, 1)], ("formats",))
+
+KINDS = [([["Item 1", "Item 5"]], 0), ([["Item 1", "Thing 1"]], 0), ([["Q1", "Q3"]], 0), ([["Jan", "Mon"]], 0), ([["Jan", "Mar"]], 0), ([["Jan", "Item 1"]], 0), ([[dt.time(9, 0), dt.time(10, 0)]], 0), ([[dt.time(9, 0), day(2026, 1, 1)]], 0), ([[dt.time(9, 0), 5]], 0),
+         ([[day(2026, 1, 31), None]], 0), ([["Jan", None]], 0), ([["Item 1", None]], 0), ([[day(2026, 1, 1), at(2026, 1, 1, 9, 0)]], 0), ([[day(2026, 1, 31), True]], 0), ([[5, None], [None, "x"]], 0), ([["1st", "2nd"]], 0), ([["Jan", "x"]], 0), ([[day(2026, 1, 31), "=A2"]], 0), ([[5, 5, "=A2+B2"]], 0), ([["Jan", "January"]], 0), ([[day(2026, 1, 1), 5], [day(2026, 2, 1), None]], 0), ([[5, "Jan"], [None, "Feb"]], 0)]
+
+def kinds():
+    wb = Workbook(); wb.remove(wb.active)
+    for i, (rows, _) in enumerate(KINDS, 1):
+        seeded(wb.create_sheet(f"B{i:02d}"), [[r[c] for r in rows] for c in range(len(rows[0]))])
+    return wb
+
+wb = kinds()
+wb.properties.creator = "sheets"
+wb.properties.created = wb.properties.modified = at(2026, 12, 24)
+wb.save(f"{folder}/books/kinds.xlsx")
+case("series-kinds", "Columns dragged down at once whose cells are of one kind, and of two: which are copied.", "kinds", [block(i, *b) for i, b in enumerate(KINDS, 1)], ("formats",))
 
 # What is left to know before a condition may be judged: cells that hold spaces
 # alone, formats that pad, booleans among numbers, equal beside a comparison.
@@ -421,4 +516,4 @@ wb.properties.creator = "sheets"
 wb.properties.created = wb.properties.modified = at(2026, 12, 24)
 wb.save(f"{folder}/books/more.xlsx")
 case("series-more", "Dates whose format shows no day, month ends short of 31, texts that start with a number, and other corners.", "more", fills("more", MORE), ("only more", "formats"))
-case("series-more-weekdays", "The same dates by month and by year, from one: 28 February goes on as the 28th.", "series", [f'data series range "O3:O8" of worksheet "numbers" of wb rowcol by columns {DATES}month increment 1', f'data series range "R2:R8" of worksheet "numbers" of wb rowcol by columns {DATES}month increment 1', f'data series range "U2:U8" of worksheet "numbers" of wb rowcol by columns {DATES}month increment 1', f'data series range "W2:W8" of worksheet "numbers" of wb rowcol by columns {LINEAR} increment 1'], ("only numbers", "formats"))
+case("series-more-weekdays", "The same dates by month and by year, from one: 28 February goes on as the 28th.", "series", [stepped(q, *how) for q, how in zip([f'data series range "O3:O8" of worksheet "numbers" of wb rowcol by columns {DATES}month increment 1', f'data series range "R2:R8" of worksheet "numbers" of wb rowcol by columns {DATES}month increment 1', f'data series range "U2:U8" of worksheet "numbers" of wb rowcol by columns {DATES}month increment 1', f'data series range "W2:W8" of worksheet "numbers" of wb rowcol by columns {LINEAR} increment 1'], [("--step", "month", "--count", "6")] + [("--step", "month", "--count", "7")] * 2 + [("--step", "1", "--count", "7")])], ("only numbers", "formats"))

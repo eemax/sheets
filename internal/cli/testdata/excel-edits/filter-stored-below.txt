@@ -1,0 +1,42 @@
+# What desktop Excel does with the edit of this name in cases/, recorded by
+# scripts/oracle.sh record-edits. Never edit this file by hand (docs/excel-oracle.md):
+# the sum is of everything below it.
+sum	219da2e5bf0af790b8f9d7cbbb77ab79d3f5d214e16baffbc1201ab3f29ac27c
+desktop	desktop Excel for Mac; 16.118 (build 1214); macOS en_US@rg=sezzzz, separators .,, currency $; 2026-12-24
+asked	752bb1b226db5bbc
+after
+on R01: in filter mode
+on R01: autoFilter ref="A1:D10" (filterColumn colId="1" (filters (filter val="Open")))
+on R01: filter name is 'R01'!$A$1:$D$9, hidden
+on R01: rows 3:4 hidden
+on R01: rows 7:7 hidden
+on R01: rows 9:10 hidden
+on R02: in filter mode
+on R02: autoFilter ref="A1:D10" (filterColumn colId="0" (filters (filter val="East")), filterColumn colId="1" (filters (filter val="Open")))
+on R02: filter name is 'R02'!$A$1:$D$10, hidden
+on R02: rows 2:4 hidden
+on R02: rows 6:10 hidden
+on R03: in filter mode
+on R03: autoFilter ref="A1:D10" (filterColumn colId="1" (filters (filter val="Open")))
+on R03: filter name is 'R03'!$A$1:$D$5, hidden
+on R03: rows 3:4 hidden
+on R03: rows 7:7 hidden
+on R03: rows 9:10 hidden
+on R04: in filter mode
+on R04: autoFilter ref="A1:D10" (filterColumn colId="0" (filters (filter val="East")), filterColumn colId="1" (filters (filter val="Open")))
+on R04: filter name is 'R04'!$A$1:$D$10, hidden
+on R04: rows 2:4 hidden
+on R04: rows 6:6 hidden
+on R04: rows 8:10 hidden
+on R05: in filter mode
+on R05: autoFilter ref="A1:D9" (filterColumn colId="1" (filters (filter val="Open")))
+on R05: filter name is 'R05'!$A$1:$D$9, hidden
+on R05: rows 3:4 hidden
+on R05: rows 7:7 hidden
+on R05: rows 9:9 hidden
+on R06: in filter mode
+on R06: autoFilter ref="A1:D11" (filterColumn colId="1" (filters (filter val="Open")))
+on R06: filter name is 'R06'!$A$1:$D$9, hidden
+on R06: rows 3:4 hidden
+on R06: rows 7:7 hidden
+on R06: rows 9:10 hidden
