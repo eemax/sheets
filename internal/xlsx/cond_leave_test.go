@@ -1,8 +1,12 @@
 package xlsx
 
 import (
+	"bytes"
+	"encoding/xml"
 	"fmt"
+	"github.com/xuri/excelize/v2"
 	"os"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -141,6 +145,97 @@ func TestPaintedOver(t *testing.T) {
 		}
 		if got != c.want {
 			t.Errorf("%s %s: %q, want %q", c.on, c.look, got, c.want)
+		}
+	}
+}
+
+// Cells a merge hides show nothing: only where its first cell is styled does it.
+func TestPaintedOverMerged(t *testing.T) {
+	path := writeBook(t, [][]string{{"Item", "Units"}, {"a", "5"}, {"b", "2"}, {"c", "9"}, {"d", "1"}})
+	change(t, path, func(e *Editor) {
+		must(t, e.f.MergeCell("Data", "A3", "B5"))
+		_, err := e.Cond("Data", rng("A1:B5"), []string{"=MOD(ROW(),2)=1", "fill=yellow"})
+		must(t, err)
+	})
+	data, err := os.ReadFile(path)
+	must(t, err)
+	for on, want := range map[string]string{"B4:B5": "", "B3": "", "A3": "1 of 1", "A1:B5": "3 of 5", "A1:B4": "3 of 5", "B1:B5": "1 of 2"} {
+		cov, err := PaintedOver(data, nil, []Styled{{"Data", []grid.Range{rng(on)}, *look(t, "fill=red")}})
+		must(t, err)
+		got := ""
+		if len(cov) > 0 {
+			got = fmt.Sprintf("%d of %d", cov[0].Shows[0].N, cov[0].Cells)
+		}
+		if got != want {
+			t.Errorf("%s: %q, want %q", on, got, want)
+		}
+	}
+}
+
+// Rules that only Excel 2010 and later know are counted like the others, and one
+// told of in two parts once.
+func TestClearNewerConds(t *testing.T) {
+	const newer = `<extLst><ext uri="{78C0D931-6437-407d-A8EE-F0AAD7539E65}" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"><x14:conditionalFormattings>` +
+		`<x14:conditionalFormatting xmlns:xm="http://schemas.microsoft.com/office/excel/2006/main"><x14:cfRule type="expression" priority="1" id="{00000001-0000-4000-9000-000000000001}"><xm:f>$B2&gt;5</xm:f><x14:dxf><font><b/></font></x14:dxf></x14:cfRule><xm:sqref>A2:B5</xm:sqref></x14:conditionalFormatting></x14:conditionalFormattings></ext></extLst>`
+	for _, c := range []struct {
+		on   string
+		bars bool
+		want CondCleared
+	}{
+		{"A2:B5", false, CondCleared{Removed: 1}}, {"", false, CondCleared{Removed: 1}}, {"B2", false, CondCleared{Left: 1}},
+		{"D9", false, CondCleared{}}, {"A2:B5", true, CondCleared{Removed: 1}}, {"", true, CondCleared{Removed: 1}},
+	} {
+		path := writeBook(t, [][]string{{"Item", "Units"}, {"a", "5"}, {"b", "2"}, {"c", "9"}, {"d", "1"}})
+		change(t, path, func(e *Editor) {
+			if c.bars { // which Excel 2010 draws by more in a second part
+				must(t, e.f.SetConditionalFormat("Data", "A2:B5", []excelize.ConditionalFormatOptions{{Type: "data_bar", Criteria: "=", MinType: "min", MaxType: "max", BarColor: "#638EC6", BarSolid: true}}))
+			}
+		})
+		data, err := os.ReadFile(path)
+		must(t, err)
+		if !c.bars {
+			p, err := openParts(data)
+			must(t, err)
+			sheet, err := p.p.read("xl/worksheets/sheet1.xml")
+			must(t, err)
+			p.put("xl/worksheets/sheet1.xml", bytes.Replace(sheet, []byte("</worksheet>"), []byte(newer+"</worksheet>"), 1))
+			data, err = p.file()
+			must(t, err)
+		}
+		e, err := OpenEditorData("b.xlsx", data)
+		must(t, err)
+		var r *grid.Range
+		if c.on != "" {
+			x := rng(c.on)
+			r = &x
+		}
+		got, err := e.ClearCond("Data", r)
+		must(t, err)
+		if got != c.want {
+			t.Errorf("%q, bars %v: %+v, want %+v", c.on, c.bars, got, c.want)
+		}
+		e.Close()
+	}
+}
+
+// TestRuleLooks: a rule's gradient, pattern and underline are what a cell's own are.
+func TestRuleLooks(t *testing.T) {
+	const ns = `<dxf xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">`
+	for in, want := range map[string]RuleLook{
+		`<fill><gradientFill degree="90"><stop position="0"><color rgb="FFFF0000"/></stop><stop position="1"><color rgb="FF0000FF"/></stop></gradientFill></fill>`: {Fill: "800080", Pattern: "gradient"},
+		`<fill><patternFill patternType="darkGray"><fgColor rgb="FFFF0000"/><bgColor rgb="FFFFFFFF"/></patternFill></fill>`:                                        {Fill: "FF4040", Pattern: "darkGray"},
+		`<fill><patternFill patternType="lightUp"/></fill>`:                                  {Fill: "BFBFBF", Pattern: "lightUp"},
+		`<fill><patternFill><bgColor rgb="FF00FF00"/></patternFill></fill>`:                  {Fill: "00FF00"},
+		`<fill><patternFill patternType="darkUp"><fgColor theme="77"/></patternFill></fill>`: {Fill: "?", Pattern: "darkUp"},
+		`<font><u val="double"/></font>`:                                                     {Under: ptr(true), Line: "double"},
+		`<font><u/></font>`:                                                                  {Under: ptr(true), Line: "single"},
+		`<font><u val="none"/></font>`:                                                       {Under: ptr(false)},
+	} {
+		var d xDxf
+		must(t, xml.Unmarshal([]byte(ns+in+`</dxf>`), &d))
+		got, why := d.look(readThemeColors(nil, nil))
+		if !reflect.DeepEqual(got, want) || (got.Fill == "?") != (why != "") {
+			t.Errorf("%s: %+v (%s), want %+v", in, got, why, want)
 		}
 	}
 }

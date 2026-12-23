@@ -299,7 +299,7 @@ func (c *CellPaint) lay(l *RuleLook, rule int) {
 		c.Look.Italic = l.Italic
 	}
 	if win(PaintUnder, l.Under != nil) {
-		c.Look.Under = l.Under
+		c.Look.Under, c.Look.Line = l.Under, l.Line
 	}
 	if win(PaintStrike, l.Strike != nil) {
 		c.Look.Strike = l.Strike

@@ -464,9 +464,7 @@ func (s *Seen) painted(c xlsx.CellPaint, p *xlsx.Painting) {
 		s.Strike = *k.Strike
 	}
 	if k.Under != nil {
-		if s.Underline = ""; *k.Under {
-			s.Underline = "single"
-		}
+		s.Underline = k.Line
 	}
 	s.NumberFormat = cmp.Or(k.NumFmt, s.NumberFormat)
 	for side, e := range map[string]*Edge{"top": &s.Top, "bottom": &s.Bottom, "left": &s.Left, "right": &s.Right} {

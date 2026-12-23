@@ -36,17 +36,27 @@ func (e *Editor) ClearCond(sheet string, r *grid.Range) (CondCleared, error) {
 	if err != nil {
 		return res, err
 	}
-	if r == nil {
-		n, err := e.clearCondIn(sheet, []grid.Range{{R1: 1, C1: 1, R2: grid.MaxRows, C2: grid.MaxCols}})
-		return CondCleared{Removed: n}, err
-	}
 	sec := e.patches.conds[sheet]
+	if r == nil {
+		more := 0
+		if sec != nil {
+			for _, el := range sec.ext {
+				more += sec.newer(el)
+			}
+		}
+		n, err := e.clearCondIn(sheet, []grid.Range{{R1: 1, C1: 1, R2: grid.MaxRows, C2: grid.MaxCols}})
+		return CondCleared{Removed: n + more}, err
+	}
 	if sec == nil {
 		return res, nil
 	}
 	gone := []grid.Range{*r}
 	banding := false
 	var ids func([]byte, int) []byte
+	newer := map[*byte]int{} // before any block goes
+	for _, el := range sec.ext {
+		newer[&el[0]] = sec.newer(el)
+	}
 	for i, list := range []*[][]byte{&sec.blocks, &sec.ext} {
 		var out [][]byte
 		for _, el := range *list {
@@ -55,7 +65,7 @@ func (e *Editor) ClearCond(sheet string, r *grid.Range) (CondCleared, error) {
 				out = append(out, el)
 				continue
 			}
-			rules := 0
+			rules := newer[&el[0]]
 			if i == 0 {
 				rules = len(cfRuleTag.FindAll(el, -1))
 			}
@@ -120,6 +130,20 @@ func (e *Editor) ClearCond(sheet string, r *grid.Range) (CondCleared, error) {
 		}
 	}
 	return res, nil
+}
+
+var cfRuleID = regexp.MustCompile(`\sid="([^"]*)"`)
+
+// newer counts the rules of one of Excel 2010's blocks that are rules by themselves:
+// others hold more of one in the sheet's own blocks, which names them by their id.
+func (sec *condSection) newer(el []byte) (n int) {
+	for _, tag := range cfRuleTag.FindAll(el, -1) {
+		id := cfRuleID.FindSubmatch(tag)
+		if id == nil || !slices.ContainsFunc(sec.blocks, func(b []byte) bool { return bytes.Contains(b, id[1]) }) {
+			n++
+		}
+	}
+	return n
 }
 
 // clearCondIn removes the conditional formats that lie within cells, and their

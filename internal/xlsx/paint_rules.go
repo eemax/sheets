@@ -2,6 +2,7 @@ package xlsx
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/xml"
 	"sort"
 	"strconv"
@@ -42,12 +43,13 @@ type Rule struct {
 // A RuleLook is what a rule sets of a cell's look; what is empty or nil it
 // leaves as it is.
 type RuleLook struct {
-	Fill    string // six digits; "none" where it takes the fill away; "?" where the file does not tell
+	Fill    string // six digits (what a pattern or gradient comes to from afar); "none" where it takes the fill away; "?" where the file does not tell
 	Pattern string // the fill's pattern, where it is not solid; "gradient" for one
 	Color   string // of the text
 	Bold    *bool
 	Italic  *bool
 	Under   *bool
+	Line    string // the underline where Under is set: single, double, ...
 	Strike  *bool
 	NumFmt  string
 	Borders map[string]RuleLine // by side: left, right, top, bottom
@@ -129,7 +131,11 @@ type xDxf struct {
 			Fg   *colorRef `xml:"fgColor"`
 			Bg   *colorRef `xml:"bgColor"`
 		} `xml:"patternFill"`
-		Gradient *struct{} `xml:"gradientFill"`
+		Gradient *struct {
+			Stops []struct {
+				Color colorRef `xml:"color"`
+			} `xml:"stop"`
+		} `xml:"gradientFill"`
 	} `xml:"fill"`
 	Left   *xPaintLine `xml:"border>left"`
 	Right  *xPaintLine `xml:"border>right"`
@@ -140,6 +146,12 @@ type xDxf struct {
 // look reads a rule's look; why says what of it cannot be told.
 func (d *xDxf) look(colors themeColors) (l RuleLook, why string) {
 	l.Bold, l.Italic, l.Under, l.Strike = d.B.on(), d.I.on(), d.U.on(), d.Strike.on()
+	if l.Under != nil && *l.Under {
+		l.Line = cmp.Or(d.U.Val, "single")
+		if l.Line == "1" || l.Line == "true" {
+			l.Line = "single"
+		}
+	}
 	if d.Color != nil && *d.Color != (colorRef{}) { // excelize writes <color/> for none
 		if l.Color = colors.of(d.Color); l.Color == "" && !truthy(d.Color.Auto) {
 			l.Color, why = "?", "the colour of its text is one the file does not give"
@@ -151,7 +163,13 @@ func (d *xDxf) look(colors themeColors) (l RuleLook, why string) {
 		l.NumFmt = d.NumFmt.Code
 	}
 	if d.Fill != nil && d.Fill.Gradient != nil {
-		l.Fill, l.Pattern = "gradient", "gradient"
+		l.Fill, l.Pattern = "FFFFFF", "gradient"
+		if at := d.Fill.Gradient.Stops; len(at) > 0 {
+			from, to := colors.of(&at[0].Color), colors.of(&at[len(at)-1].Color)
+			if l.Fill = strings.TrimPrefix(sightMix(from, to, .5), "#"); l.Fill == "" {
+				l.Fill, why = "?", "its fill is a colour the file does not give"
+			}
+		}
 	}
 	if d.Fill != nil && d.Fill.Pattern != nil {
 		p := d.Fill.Pattern
@@ -172,6 +190,15 @@ func (d *xDxf) look(colors themeColors) (l RuleLook, why string) {
 		}
 		if !solid && p.Type != "none" {
 			l.Pattern = p.Type
+			fg := "000000"
+			if p.Fg != nil && !truthy(p.Fg.Auto) {
+				fg = colors.of(p.Fg)
+			}
+			if share, ok := sightPatterns[p.Type]; ok && l.Fill != "?" {
+				if l.Fill = strings.TrimPrefix(sightMix(fg, l.Fill, share), "#"); l.Fill == "" {
+					l.Fill, why = "?", "its fill is a colour the file does not give"
+				}
+			}
 		}
 	}
 	for side, x := range map[string]*xPaintLine{"left": d.Left, "right": d.Right, "top": d.Top, "bottom": d.Bottom} {
