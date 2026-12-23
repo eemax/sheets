@@ -269,7 +269,11 @@ func (c *ctx) element(v Value) (Value, bool) {
 		if isMulti(v) {
 			return v, false
 		}
-		return c.child(true).scalar(v), true
+		x := c.child(true).scalar(v)
+		if a := v.Ref.Areas[0]; x.Kind == Empty && c.handing && c.e.beyond(v.Ref.Sheet, a.R1, a.C1) {
+			c.fail(unsupported("a LAMBDA that gives a blank cell beyond what its sheet uses, for another function to read, is not supported"))
+		}
+		return x, true
 	case Array:
 		if !v.Arr.one() {
 			return v, false
@@ -277,6 +281,53 @@ func (c *ctx) element(v Value) (Value, bool) {
 		return c.element(v.Arr.V[0])
 	}
 	return v, true
+}
+
+// beyond tells whether a cell lies outside the rows and columns its sheet uses. A blank
+// one there, given by a LAMBDA of MAP and its like, makes SUM or MAX over the
+// result #N/A in Excel, where one between filled cells is a blank as any. Where
+// Excel's used range ends hangs on looks and on what was there once.
+func (e *Engine) beyond(sheet string, row, col int) bool {
+	if isExternal(sheet) {
+		return false
+	}
+	rows, cols, ok := e.book.Extent(sheet)
+	if !ok || row > rows || col > cols {
+		return ok
+	}
+	first, ok := e.starts[sheet]
+	if !ok {
+		blank := func(r, c int) bool {
+			v, text := e.book.Cell(sheet, r, c)
+			return v.Kind == Empty && text == "" && e.formulaIn(sheet, r, c) == ""
+		}
+		first = [2]int{1, 1}
+		for ; first[0] < rows; first[0]++ {
+			if c := 1; until(&c, cols, func() bool { return !blank(first[0], c) }) {
+				break
+			}
+		}
+		for ; first[1] < cols; first[1]++ {
+			if r := first[0]; until(&r, rows, func() bool { return !blank(r, first[1]) }) {
+				break
+			}
+		}
+		if e.starts == nil {
+			e.starts = map[string][2]int{}
+		}
+		e.starts[sheet] = first
+	}
+	return row < first[0] || col < first[1]
+}
+
+// until counts i up to last, and tells whether it stopped where done said so.
+func until(i *int, last int, done func() bool) bool {
+	for ; *i <= last; *i++ {
+		if done() {
+			return true
+		}
+	}
+	return false
 }
 
 // callable evaluates the function given to MAP and its like, to be called with
@@ -307,6 +358,7 @@ func init() {
 			if d.helpers++; d.helpers > helpersMost {
 				return c.fail(unsupported("more than 20 of MAP, REDUCE and their like stand one within the other, which Excel refuses"))
 			}
+			d.handing = c.root == nil || len(c.root.args) == 0 || &c.root.args[0] != &a[0]
 			return f(&d, a)
 		}})
 	}

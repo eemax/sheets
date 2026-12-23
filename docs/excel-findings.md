@@ -19,7 +19,7 @@ everything known that made Excel call a file corrupt (part 1), and the formulas
 | **14 known edit bugs** | desktop | – | – | **13 are bugs, 1 is not**; all 13 are fixed |
 
 (The corpus's other 101 formulas read the clock or random numbers.) (The table is of 2026-12-22.
-The newer functions came the day after, with 1,818 formulas more: part 3.) The listed
+The newer functions came the day after, with 1,832 formulas more: part 3.) The listed
 formulas are chosen to be hard: limits, blanks, errors, odd arguments. The
 corpus is what people write: there sheets is wrong in no workbook of 400.
 
@@ -366,20 +366,31 @@ hold each function this many times:
 
 | | | | |
 |---|---|---|---|
-| LAMBDA 438 | MAP 96 | REDUCE 54 | SCAN 23 |
-| BYROW 63 | BYCOL 13 | MAKEARRAY 27 | ISOMITTED 12 |
-| GROUPBY 484 | PIVOTBY 170 | PERCENTOF 60 | TRIMRANGE 70 |
+| LAMBDA 450 | MAP 100 | REDUCE 54 | SCAN 23 |
+| BYROW 66 | BYCOL 13 | MAKEARRAY 28 | ISOMITTED 12 |
+| GROUPBY 490 | PIVOTBY 170 | PERCENTOF 60 | TRIMRANGE 70 |
 | REGEXTEST 183 | REGEXEXTRACT 109 | REGEXREPLACE 86 | LINEST 60 |
 | TREND 68 | GROWTH 19 | LOGEST 17 | trimmed references 79 |
 
 No answer sheets gives differs from desktop Excel's. All were typed too
 (`excel-typed.txt`), and the 1,678 typed ones whose work ends soon, stored by both editors in 17
-workbooks, open in Excel for the web without a repair and with the same values
+workbooks, open in desktop Excel and in Excel for the web without a repair and with the same values
 (`TestTypedBooks`). A made-up range plan of 3,000 rows, summed by brand and season,
 agrees cell by cell (`internal/cli/plan_test.go`; the 18 formulas take 0.4 s).
 
+**Asked blind,** of the web: 1,500 formulas made at random from these functions within each
+other, over the lists' data. The first 900 had 2 wrong (the two rules that follow), and the
+600 made after those were fixed had none; 56 of the 1,500 are unknown.
+
 **What is easy to get wrong:**
 
+- **A function that gives an array for a group** (`LAMBDA(x,INDEX(x,1))`, `x+1`): the
+  cell shows `#VALUE!`, but the result holds the array. INDEX finds it again;
+  SUM and COUNTA over the result take each of its values on the desktop, and on
+  the web are `#N/A` and count one. Unknown where another function reads it.
+- **A blank cell a LAMBDA gives, from beyond what its sheet uses:** SUM and MAX
+  over the result are `#N/A`; one between filled cells counts as any blank. Unknown
+  too, for where the used range ends hangs on looks and on what was there once.
 - **How deep a LAMBDA goes.** Excel has room for 16,384: a call takes its
   parameters and two more, a name of LET one. Past it the formula is `#NUM!`,
   which IFERROR does not catch. The 21st MAP within a MAP is `#VALUE!`. sheets
@@ -407,7 +418,7 @@ agrees cell by cell (`internal/cli/plan_test.go`; the 18 formulas take 0.4 s).
 on its LINEST and TREND over long columns are its own. Over the cases' short ones
 the two agree.
 
-**Unknown on purpose** (some 80 of the 1,818), each with its reason: look-ahead,
+**Unknown on purpose** (some 80 of the 1,832), each with its reason: look-ahead,
 look-behind, references back to a group, atomic groups, possessive repeats and other
 patterns Go or this matcher might read otherwise; ARRAYTOTEXT, SKEW, KURT, AREAS and
 EXPAND, which sheets lacks, as a function by name; a filter with blanks, options given as
@@ -614,10 +625,11 @@ use; the web's is beside it in the recorded files.
 - **SIN, COS and TAN near π** (`=SIN(PI())`: 1.2246E-16 against 1.2251E-16).
 - **`COLUMN(IF(…))`** in corpus workbook 1_42354: sheets and desktop agree.
 
-- **Of the newer functions,** 6 of 1,818: `=LET(f,5,f(1))` is `#VALUE!` on the
+- **Of the newer functions,** 9 of 1,832: `=LET(f,5,f(1))` is `#VALUE!` on the
   desktop and `#NAME?` on the web; `=IF({TRUE;FALSE},LAMBDA(x,x+1),LAMBDA(x,x+2))` is
   `#CALC!` and `#VALUE!`; the two trimmed references above; and GROUPBY over texts
-  with a hyphen or an apostrophe, in the system's order.
+  with a hyphen or an apostrophe, in the system's order; and three that read an array
+  within GROUPBY's result.
   `=LAMBDA(x,ROW(x))(D!A3)` stops Excel for the web (it answers 503), and is 3 on
   the desktop.
 

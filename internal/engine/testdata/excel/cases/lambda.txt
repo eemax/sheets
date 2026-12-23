@@ -473,3 +473,13 @@
 =LET(a,1,b,2,c,3,CountTo(5450)+a+b+c)
 ~=MAKEARRAY(1048576,2,LAMBDA(r,c,1))
 ~=SUM(MAP(SEQUENCE(1000),LAMBDA(x,SUM(MAP(SEQUENCE(100),LAMBDA(y,x*y))))))
+
+# A blank cell given on, within the cells its sheet uses and beyond them
+~=SUM(MAP(D!D1:D8,LAMBDA(x,x)))
+~=MAP(V!A1:A3,LAMBDA(x,x))
+~=SUM(MAP(V!A1:A3,LAMBDA(x,x)))
+=SUM(MAP(V!A1:A3,LAMBDA(x,x)))
+~=SUM(BYROW(V!A1:B3,LAMBDA(r,INDEX(r,1))))
+~=SUM(BYROW(V!A1:B3,SUM))
+~=COUNTA(BYROW(V!A1:A3,LAMBDA(r,INDEX(r,1))))
+~=MAX(MAKEARRAY(2,2,LAMBDA(r,c,V!K1)))

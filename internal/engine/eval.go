@@ -75,9 +75,10 @@ type Engine struct {
 	// Patterns read, by their texts, and the steps all matches took.
 	patterns map[string]*rxProgram
 	matching int
-	runaways int // how many formulas went beyond the steps their LAMBDAs may take
-	naming   int // how many names are being worked out, one within the other
-	nested   int // how deep the LAMBDAs at work are in parts of formulas
+	runaways int               // how many formulas went beyond the steps their LAMBDAs may take
+	naming   int               // how many names are being worked out, one within the other
+	starts   map[string][2]int // the first row and column a sheet uses (see beyond)
+	nested   int               // how deep the LAMBDAs at work are in parts of formulas
 	// cycle is set when a circular reference was met.
 	Cycle bool
 }
@@ -106,6 +107,7 @@ func (e *Engine) Reset() {
 	e.memo = map[cellKey]Value{}
 	e.arrays = map[cellKey]*Arr{}
 	e.busy = map[cellKey]bool{}
+	e.starts = nil
 }
 
 // ErrCycle is the value of a formula in a circular reference.
@@ -365,8 +367,9 @@ type ctx struct {
 	// are at work, one within the other, here.
 	calls   *effort
 	depth   int
-	stack   int // what they hold (see stackMost)
-	helpers int // how many of MAP and its like are
+	stack   int  // what they hold (see stackMost)
+	helpers int  // how many of MAP and its like are
+	handing bool // in one whose result another function reads
 }
 
 // cell reads a cell for the formula, noting a result the engine cannot

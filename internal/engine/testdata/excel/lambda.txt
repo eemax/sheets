@@ -1,7 +1,7 @@
 # What Excel answers, recorded by scripts/oracle.sh record. Never edit this file by
 # hand: change the list in cases/ and record again (docs/excel-oracle.md). The
 # sum is of everything below it; the tests refuse a file whose sum is wrong.
-sum	a2dff4b05346107a29edfa070abfd35493cc1fad459c6aded51d9f56136676bc
+sum	8b57ec258beac288166d8b70ff92aba7a14e8d991089d107ae2657a6d6601b59
 desktop	desktop Excel for Mac; 16.118 (build 1214); macOS en_US@rg=sezzzz, separators .,, currency $; 2026-12-23
 web	Excel for the web, through Microsoft Graph; 16.0.20817.42308; en-US; 2026-12-23
 B2	=LAMBDA(x,x+1)(2)	3
@@ -452,3 +452,11 @@ B13004	~=SUM(MAP({1,2},LAMBDA(n,CountTo(5400))))	10800
 B13044	=LET(a,1,b,2,c,3,CountTo(5450)+a+b+c)	5456
 B13045	~=MAKEARRAY(1048576,2,LAMBDA(r,c,1))	#SPILL!
 B13085	~=SUM(MAP(SEQUENCE(1000),LAMBDA(x,SUM(MAP(SEQUENCE(100),LAMBDA(y,x*y))))))	2.527525E+09
+B13125	~=SUM(MAP(D!D1:D8,LAMBDA(x,x)))	0
+B13165	~=MAP(V!A1:A3,LAMBDA(x,x))	{0;0;0}
+B13205	~=SUM(MAP(V!A1:A3,LAMBDA(x,x)))	#N/A
+B13245	=SUM(MAP(V!A1:A3,LAMBDA(x,x)))	#N/A
+B13246	~=SUM(BYROW(V!A1:B3,LAMBDA(r,INDEX(r,1))))	#N/A
+B13286	~=SUM(BYROW(V!A1:B3,SUM))	0
+B13326	~=COUNTA(BYROW(V!A1:A3,LAMBDA(r,INDEX(r,1))))	3
+B13366	~=MAX(MAKEARRAY(2,2,LAMBDA(r,c,V!K1)))	#N/A

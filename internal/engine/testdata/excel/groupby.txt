@@ -1,7 +1,7 @@
 # What Excel answers, recorded by scripts/oracle.sh record. Never edit this file by
 # hand: change the list in cases/ and record again (docs/excel-oracle.md). The
 # sum is of everything below it; the tests refuse a file whose sum is wrong.
-sum	e37431004803b95816f5248ffdef1a7369e6fc6f88fb35373f76aeabe3bc0877
+sum	2e24e79d6fc044c742578d7c4c63a02a4e50990c3f65becb492dd3469b01d946
 desktop	desktop Excel for Mac; 16.118 (build 1214); macOS en_US@rg=sezzzz, separators .,, currency $; 2026-12-23
 web	Excel for the web, through Microsoft Graph; 16.0.20817.42308; en-US; 2026-12-23
 B2	~=GROUPBY(S!A2:A13,S!C2:C13,SUM)	{"Alfa",69;"Bris",25;"Cobra",35;0,3;"Total",132}
@@ -521,3 +521,9 @@ B19235	~=GROUPBY({"a";"b"},{"v";"x"},SUM,3)	{"a","v";"b",0;"Total",0}
 B19275	~=GROUPBY(VSTACK("k","a","b"),VSTACK("v",V!K1,V!K1),COUNTA)	{"a",1;"b",1;"Total",2}
 B19315	~=GROUPBY(VSTACK("k","a","b"),VSTACK("v",V!K1,"x"),COUNTA)	#VALUE!
 B19355	~=GROUPBY(VSTACK("k","a","b"),VSTACK(V!K1,1,2),COUNTA)	{"a",1;"b",1;"k",1;"Total",3}
+B19395	~=SUM(GROUPBY(S!A2:A13,S!D2:D13,LAMBDA(x,INDEX(x,1)),0,0))	425.5	web #N/A
+B19435	=SUM(GROUPBY(S!A2:A13,S!D2:D13,LAMBDA(x,INDEX(x,1)),0,0))	425.5	web #N/A
+B19436	~=COUNTA(GROUPBY(S!A2:A13,S!D2:D13,LAMBDA(x,x+1),0,0))	16	web 8
+B19476	~=SUM(INDEX(GROUPBY(S!A2:A13,S!D2:D13,LAMBDA(x,x+1),0,0),1,2))	563.25
+B19516	=SUM(INDEX(GROUPBY(S!A2:A13,S!D2:D13,ABS,0,0),1,2))	582.25
+B19517	~=IFERROR(INDEX(GROUPBY(S!A2:A13,S!D2:D13,LAMBDA(x,TAKE(x,1)),0,0),1,2),"e")	100.5

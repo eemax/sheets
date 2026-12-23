@@ -111,6 +111,8 @@ type pivot struct {
 
 	rows, cols side
 	relative   int
+
+	within bool // a function gave an array for a group, which the result keeps (see ends)
 }
 
 // aggregation is a function and the column of the values it is of.
@@ -168,7 +170,7 @@ func lazyGroupBy(c *ctx, a []*node) Value {
 		return bad
 	}
 	p.cols.none = true
-	return p.result()
+	return p.ends(a)
 }
 
 func lazyPivotBy(c *ctx, a []*node) Value {
@@ -196,7 +198,7 @@ func lazyPivotBy(c *ctx, a []*node) Value {
 		return errv(ErrValue)
 	}
 	p.relative = relative
-	return p.result()
+	return p.ends(a)
 }
 
 // whole reads an option that is a whole number; given is false where it is left
@@ -737,13 +739,40 @@ func (p *pivot) valueOf(both, row, rowParent, col, colParent []int, call int, ra
 	switch {
 	case unknownValue(v):
 		return p.c.fail(v)
-	case v.Kind == Array || v.Kind == Ref:
+	case v.Kind == Array || v.Kind == Ref || v.Kind != Error && p.arrayElsewhere(a.f, args):
+		p.within = true
 		return errv(ErrValue)
 	case v.Kind == Func:
 		return errv(ErrCalc)
 	case v.Kind == Error:
 	case a.f.Fn.name != "" && len(both) == 1 && oneByOne(a.f.Fn.name), a.f.Fn.name == "" && p.arrayOfOne(a.f.Fn, len(both) == 1):
+		p.within = true
 		return errv(ErrValue)
+	}
+	return v
+}
+
+// arrayElsewhere tells whether a LAMBDA that gives one value in a plain formula
+// gives an array in a dynamic one. GROUPBY keeps the array in both.
+func (p *pivot) arrayElsewhere(f Value, args []Value) bool {
+	if !p.c.plain() || f.Kind != Func || f.Fn.name != "" {
+		return false
+	}
+	g, env := *f.Fn, *f.Fn.env
+	env.array, g.env = true, &env
+	v := p.c.apply(Value{Kind: Func, Fn: &g}, args...)
+	return v.Kind == Array || v.Kind == Ref
+}
+
+// ends is the result of GROUPBY or PIVOTBY with the arguments a. Where the
+// function gave an array for a group, Excel keeps the array: a cell shows
+// #VALUE!, and INDEX has the array again. SUM and COUNTA over the result go through
+// every value of the array on the desktop, and on the web are #N/A and count
+// one. So it is known only where it is the formula's whole result.
+func (p *pivot) ends(a []*node) Value {
+	v := p.result()
+	if root := p.c.root; p.within && (root == nil || len(root.args) == 0 || &root.args[0] != &a[0]) {
+		return p.c.fail(unsupported("a function that gives an array for a group, in a result another function reads, is not supported"))
 	}
 	return v
 }

@@ -2,7 +2,7 @@
 # recorded by scripts/oracle.sh record-typed: how it stores it (plain, or as a
 # dynamic array; constant: it refused it), the formula, and what it shows. Never edit
 # this file by hand (docs/excel-oracle.md): the sum is of everything below it.
-sum	f01ec2031f183d118190d697fcac25ef93181bfbf0d15c365f18ee1f953b8cf4
+sum	4ba5ad36b25a3ee0d5dfd1156d9ce000d8d127b9084486b3b438a9502b8f0971
 desktop	desktop Excel for Mac; 16.118 (build 1214); macOS en_US@rg=sezzzz, separators .,, currency $; 2026-12-23
 plain	=SUM((D!A1:A3,D!G1:G3))	68
 dynamic	=TAKE((D!A1:A3,D!G1:G3),2)	#VALUE!
@@ -4699,6 +4699,11 @@ dynamic	=GROUPBY({"a";"b"},{"v";"x"},SUM,3)	{"a","v";"b",0;"Total",0}
 dynamic	=GROUPBY(VSTACK("k","a","b"),VSTACK("v",V!K1,V!K1),COUNTA)	{"a",1;"b",1;"Total",2}
 dynamic	=GROUPBY(VSTACK("k","a","b"),VSTACK("v",V!K1,"x"),COUNTA)	#VALUE!
 dynamic	=GROUPBY(VSTACK("k","a","b"),VSTACK(V!K1,1,2),COUNTA)	{"a",1;"b",1;"k",1;"Total",3}
+plain	=SUM(GROUPBY(S!A2:A13,S!D2:D13,LAMBDA(x,INDEX(x,1)),0,0))	425.5
+dynamic	=COUNTA(GROUPBY(S!A2:A13,S!D2:D13,LAMBDA(x,x+1),0,0))	16
+dynamic	=SUM(INDEX(GROUPBY(S!A2:A13,S!D2:D13,LAMBDA(x,x+1),0,0),1,2))	563.25
+plain	=SUM(INDEX(GROUPBY(S!A2:A13,S!D2:D13,ABS,0,0),1,2))	582.25
+plain	=IFERROR(INDEX(GROUPBY(S!A2:A13,S!D2:D13,LAMBDA(x,TAKE(x,1)),0,0),1,2),"e")	100.5
 dynamic	=LAMBDA(x,x+1)(2)	3
 dynamic	=LAMBDA(5)()	5
 dynamic	=LAMBDA(x,y,x&"-"&y)("a","b")	"a-b"
@@ -5133,6 +5138,13 @@ plain	=SUM(MAP({1,2},LAMBDA(n,CountTo(5400))))	10800
 dynamic	=LET(a,1,b,2,c,3,CountTo(5450)+a+b+c)	5456
 dynamic	=MAKEARRAY(1048576,2,LAMBDA(r,c,1))	#SPILL!
 dynamic	=SUM(MAP(SEQUENCE(1000),LAMBDA(x,SUM(MAP(SEQUENCE(100),LAMBDA(y,x*y))))))	2.527525E+09
+plain	=SUM(MAP(D!D1:D8,LAMBDA(x,x)))	0
+dynamic	=MAP(V!A1:A3,LAMBDA(x,x))	{0;0;0}
+plain	=SUM(MAP(V!A1:A3,LAMBDA(x,x)))	#N/A
+plain	=SUM(BYROW(V!A1:B3,LAMBDA(r,INDEX(r,1))))	#N/A
+plain	=SUM(BYROW(V!A1:B3,SUM))	0
+plain	=COUNTA(BYROW(V!A1:A3,LAMBDA(r,INDEX(r,1))))	3
+plain	=MAX(MAKEARRAY(2,2,LAMBDA(r,c,V!K1)))	#N/A
 dynamic	=IF(D!O1:O8,"yes","no")	{"yes";"no";"yes";"yes";"no";"yes";"no";"yes"}
 dynamic	=NOT(D!O1:O8)	{FALSE;TRUE;FALSE;FALSE;TRUE;FALSE;TRUE;FALSE}
 dynamic	=ISBLANK(D!B1:B8)	{FALSE;FALSE;FALSE;TRUE;FALSE;FALSE;FALSE;FALSE}

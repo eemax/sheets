@@ -557,3 +557,11 @@
 ~=GROUPBY(VSTACK("k","a","b"),VSTACK("v",V!K1,V!K1),COUNTA)
 ~=GROUPBY(VSTACK("k","a","b"),VSTACK("v",V!K1,"x"),COUNTA)
 ~=GROUPBY(VSTACK("k","a","b"),VSTACK(V!K1,1,2),COUNTA)
+
+# A function that gives an array for a group: a cell shows #VALUE!, others find the array
+~=SUM(GROUPBY(S!A2:A13,S!D2:D13,LAMBDA(x,INDEX(x,1)),0,0))
+=SUM(GROUPBY(S!A2:A13,S!D2:D13,LAMBDA(x,INDEX(x,1)),0,0))
+~=COUNTA(GROUPBY(S!A2:A13,S!D2:D13,LAMBDA(x,x+1),0,0))
+~=SUM(INDEX(GROUPBY(S!A2:A13,S!D2:D13,LAMBDA(x,x+1),0,0),1,2))
+=SUM(INDEX(GROUPBY(S!A2:A13,S!D2:D13,ABS,0,0),1,2))
+~=IFERROR(INDEX(GROUPBY(S!A2:A13,S!D2:D13,LAMBDA(x,TAKE(x,1)),0,0),1,2),"e")
