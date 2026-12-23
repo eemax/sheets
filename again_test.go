@@ -1,6 +1,7 @@
 package sheets
 
 import (
+	"encoding/json"
 	"fmt"
 	"math/rand"
 	"os"
@@ -198,4 +199,107 @@ func TestAgain(t *testing.T) {
 			}
 		})
 	}
+}
+
+// made makes changes again on w, one after the other, each led from where it
+// was: from is the way there from the version the first was made on.
+func made(w *Workbook, from Way, changes []*Change) (out []*Change, way Way, err error) {
+	for _, c := range changes {
+		again, err := c.Again(w, from)
+		if err != nil {
+			return nil, from, err
+		}
+		from, w = from.Along(c.Way, again.Way), again.After
+		out = append(out, again)
+	}
+	return out, from, nil
+}
+
+// A change taken out of the middle of a history, and put back in it, leaves the
+// workbook that was there: but for a few, where what tells two rows apart is lost
+// on the way.
+func TestAgainMiddle(t *testing.T) {
+	seed := int64(0)
+	if s := os.Getenv("SEED"); s != "" {
+		seed, _ = strconv.ParseInt(s, 10, 64)
+	}
+	same, other, refused := 0, 0, 0
+	for i, file := range books(t) {
+		t.Run(filepath.Base(file), func(t *testing.T) {
+			first := opened(t, file)
+			if first == nil {
+				return
+			}
+			r := rand.New(rand.NewSource(seed*1000 + int64(i)))
+			var all []*Change
+			w := first
+			for range 30 {
+				if c, err := w.Run(anEdit(r, w)); err == nil && c.Changed() {
+					all, w = append(all, c), c.After
+				}
+				if len(all) == 6 || testing.Short() && len(all) == 3 {
+					break
+				}
+			}
+			for k := range len(all) - 1 {
+				without, way, err := made(all[k].Before, all[k].Way.Back(), all[k+1:])
+				if err != nil {
+					refused++
+					continue
+				}
+				// Every cell is led from the one to the other, and back.
+				data, err := json.Marshal(way)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var read Way
+				if err := json.Unmarshal(data, &read); err != nil {
+					t.Fatal(err)
+				}
+				for _, sheet := range w.Sheets() {
+					for p := range w.Cells(w.Used(sheet)) {
+						q, ok := way.To(p)
+						if q2, ok2 := read.To(p); q != q2 || ok != ok2 {
+							t.Fatalf("%v goes to %v, and by the way written down to %v", p, q, q2)
+						}
+						if !ok {
+							continue
+						}
+						if back, ok := way.From(q); !ok || back != p {
+							t.Fatalf("without change %d of %v, %v is %v, which was %v (%v)", k, commands(all), p, q, back, ok)
+						}
+						if as := way.Areas(p.area()); len(as) != 1 || as[0] != q.area() {
+							t.Fatalf("without change %d of %v, %v is %v and %v", k, commands(all), p, q, as)
+						}
+					}
+				}
+				with, _, err := made(all[k].After, all[k].Way, without)
+				if err != nil {
+					refused++
+					continue
+				}
+				if err := sameCells(w, with[len(with)-1].After); err != nil {
+					other++
+					if os.Getenv("AGAIN") != "" {
+						t.Logf("change %d out of %v and back in: %v\n%v\n%v", k, commands(all), err, commands(without), commands(with))
+					}
+					continue
+				}
+				same++
+			}
+		})
+	}
+	if !testing.Short() && (same < 250 || other*40 > same || refused*5 > same) {
+		t.Errorf("%d histories are as they were, %d are not and %d are refused", same, other, refused)
+	}
+	t.Logf("%d histories are as they were, %d are not, %d are refused", same, other, refused)
+}
+
+func commands(cs []*Change) (out []string) {
+	for _, c := range cs {
+		for _, x := range c.Commands {
+			out = append(out, x.String())
+		}
+	}
+	return out
 }

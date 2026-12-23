@@ -8,8 +8,9 @@ type Spot struct{ Row, Col int }
 
 // Lead puts every reference of a formula where to says it stands: from one end
 // to the other, the same twice for a single cell. sheet is the one the reference
-// names, "" for the formula's own. false when to says of one that it is nowhere.
-func Lead(f string, to func(sheet string, from, till Spot) (Spot, Spot, bool)) (string, bool) {
+// names, "" for the formula's own. One of which to says that it is nowhere becomes
+// #REF!.
+func Lead(f string, to func(sheet string, from, till Spot) (Spot, Spot, bool)) string {
 	ps := tokenize(f)
 	spot := func(p part) Spot {
 		switch p.kind {
@@ -38,7 +39,12 @@ func Lead(f string, to func(sheet string, from, till Spot) (Spot, Spot, bool)) (
 		}
 		a, b, ok := to(sheet, spot(ps[first]), spot(ps[last]))
 		if !ok {
-			return f, false
+			ps[first].isRef, ps[first].text = false, "#REF!"
+			for j := first + 1; j <= last; j++ {
+				ps[j].isRef, ps[j].text = false, ""
+			}
+			i = last
+			continue
 		}
 		for _, x := range []struct {
 			at int
@@ -62,5 +68,5 @@ func Lead(f string, to func(sheet string, from, till Spot) (Spot, Spot, bool)) (
 			b.WriteString(p.text)
 		}
 	}
-	return b.String(), true
+	return b.String()
 }

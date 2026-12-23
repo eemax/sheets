@@ -196,8 +196,10 @@ func (w *Workbook) changed(r *cli.HeldRun, cmds []Command, err error) (*Change, 
 		}
 		return nil, err
 	}
-	c := &Change{Before: w, After: w, Commands: cmds, Note: r.Note, run: r}
-	for i := range cmds {
+	c := &Change{Before: w, After: w, Note: r.Note, run: r}
+	for i, s := range r.Steps {
+		cmd := Command{Words: s.Args, Input: string(s.Input), JSON: s.JSON, Files: s.Files}
+		c.Commands = append(c.Commands, cmd)
 		c.Said = append(c.Said, Said{string(r.Said[i]), r.Failed[i], r.Made[i]})
 	}
 	if r.After != w.state {

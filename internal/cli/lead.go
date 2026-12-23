@@ -210,9 +210,10 @@ func leadStep(step HeldStep, l leader) ([]HeldStep, error) {
 	made := func(ws []string, in []byte) HeldStep {
 		s := step
 		s.Args = append(strings.Fields(name), flags...)
-		if len(ws) > 0 {
-			s.Args = append(append(s.Args, "--"), ws...)
+		if slices.ContainsFunc(ws, func(w string) bool { return strings.HasPrefix(w, "-") && !negativeNumber.MatchString(w) }) {
+			s.Args = append(s.Args, "--")
 		}
+		s.Args = append(s.Args, ws...)
 		s.Input = in
 		return s
 	}

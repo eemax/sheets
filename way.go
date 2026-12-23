@@ -86,6 +86,7 @@ type step struct {
 	Moved  *moveStep  `json:"moved,omitempty"`
 	Sorted *sortStep  `json:"sorted,omitempty"`
 	Sheet  *sheetStep `json:"sheet,omitempty"`
+	Both   *bothStep  `json:"both,omitempty"`
 }
 
 // lineStep: N rows or columns put in before At (N > 0), or -N taken out from
@@ -189,6 +190,33 @@ func (w Way) Back() Way {
 // Then is this way and then another, from where this one ends.
 func (w Way) Then(next Way) Way { return Way{steps: slices.Concat(w.steps, next.steps)} }
 
+// Along is the way on, once the same change was made at both its ends: was is
+// what that moved in the workbook this way is from, now in the one it leads to.
+// So a row the change put in here is the row it put in there, which no way back
+// and forth would tell.
+//
+// With it a program takes a change out of the middle of its history, or puts one
+// back: from the version before it on, each later change is made Again on what
+// the others left, led by a way that goes Along with it.
+//
+//	way := gone.Way.Back()
+//	for _, c := range later {
+//		again, err := c.Again(now, way)
+//		...
+//		way, now = way.Along(c.Way, again.Way), again.After
+//	}
+func (w Way) Along(was, now Way) Way {
+	if !w.Moves() || !was.Moves() && !now.Moves() {
+		return w
+	}
+	b := &bothStep{Way: w}
+	if len(w.steps) == 1 && w.steps[0].Both != nil {
+		*b = *w.steps[0].Both
+	}
+	b.Was, b.Now = append(slices.Clone(b.Was), was.steps), append(slices.Clone(b.Now), now.steps)
+	return Way{steps: []step{{Both: b}}}
+}
+
 // Areas is where the cells of an area stand in the workbook after, as the
 // fewest blocks found: none when all of them are gone, several when rows were
 // put in between them or a sort spread them.
@@ -226,6 +254,8 @@ func (w Way) Formula(f string, at Place) string {
 
 func (s step) formula(f string, at Place) string {
 	switch home := at.Sheet; {
+	case s.Both != nil:
+		return s.Both.formula(f, at)
 	case s.Lines != nil:
 		l, last := s.Lines, s.Lines.At-s.Lines.N-1
 		switch in := l.N > 0; {
@@ -251,7 +281,7 @@ func (s step) formula(f string, at Place) string {
 		// References stay where they are, but those of a row that moves to the
 		// row itself go with it.
 		if to, _ := s.to(at); at.Col > 0 && at.Row > 0 && to.Row != at.Row {
-			f, _ = formula.Lead(f, func(sheet string, a, b formula.Spot) (formula.Spot, formula.Spot, bool) {
+			f = formula.Lead(f, func(sheet string, a, b formula.Spot) (formula.Spot, formula.Spot, bool) {
 				if (sheet == "" || strings.EqualFold(sheet, home)) && a.Row == at.Row && b.Row == at.Row {
 					a.Row, b.Row = to.Row, to.Row
 				}
@@ -269,6 +299,8 @@ func (s step) formula(f string, at Place) string {
 
 func (s step) to(p Place) (Place, bool) {
 	switch {
+	case s.Both != nil:
+		return s.Both.place(p, false)
 	case s.Sheet != nil:
 		switch {
 		case s.Sheet.Was == "" || !strings.EqualFold(p.Sheet, s.Sheet.Was):
@@ -334,6 +366,8 @@ func (s step) cell(p Place) (Place, bool) {
 
 func (s step) back() step {
 	switch {
+	case s.Both != nil:
+		return step{Both: &bothStep{s.Both.Way.Back(), s.Both.Now, s.Both.Was}}
 	case s.Lines != nil:
 		l := *s.Lines
 		l.N = -l.N
@@ -361,6 +395,8 @@ func (m *moveStep) to() Area {
 // areas is where the step puts the cells of an area.
 func (s step) areas(a Area) []Area {
 	switch {
+	case s.Both != nil:
+		return s.Both.areas(a)
 	case s.Sheet != nil:
 		p, ok := s.to(Place{Sheet: a.Sheet})
 		if !ok {
@@ -544,15 +580,34 @@ func (w *Way) UnmarshalJSON(b []byte) error {
 	if err := json.Unmarshal(b, &steps); err != nil {
 		return err
 	}
+	if err := known(steps); err != nil {
+		return err
+	}
+	w.steps = steps
+	return nil
+}
+
+// known tells what is wrong with steps that were read.
+func known(steps []step) error {
 	for i, s := range steps {
 		n := 0
-		for _, is := range []bool{s.Lines != nil, s.Moved != nil, s.Sorted != nil, s.Sheet != nil} {
+		for _, is := range []bool{s.Lines != nil, s.Moved != nil, s.Sorted != nil, s.Sheet != nil, s.Both != nil} {
 			if is {
 				n++
 			}
 		}
 		if n != 1 {
 			return fmt.Errorf("step %d of the way is of a kind not known here", i+1)
+		}
+		if s.Both != nil {
+			if len(s.Both.Was) != len(s.Both.Now) {
+				return fmt.Errorf("step %d of the way has not all of its changes at both ends", i+1)
+			}
+			for _, some := range slices.Concat(s.Both.Was, s.Both.Now) {
+				if err := known(some); err != nil {
+					return err
+				}
+			}
 		}
 		if s.Sorted != nil {
 			seen := make([]bool, len(s.Sorted.To))
@@ -564,7 +619,6 @@ func (w *Way) UnmarshalJSON(b []byte) error {
 			}
 		}
 	}
-	w.steps = steps
 	return nil
 }
 
@@ -573,6 +627,10 @@ func (w *Way) UnmarshalJSON(b []byte) error {
 func (w Way) Steps() []string {
 	var out []string
 	for _, s := range w.steps {
+		if s.Both != nil {
+			out = append(out, s.Both.Way.Steps()...)
+			continue
+		}
 		out = append(out, s.String())
 	}
 	return out
