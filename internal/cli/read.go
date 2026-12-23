@@ -123,14 +123,13 @@ func (a *app) read(file string, wb *grid.Workbook, s *grid.Sheet, rg grid.Range,
 		nr := grid.Range{R1: shown.R1, C1: shown.C2 + 1, R2: shown.R2, C2: min(rg.C2, shown.C2+max(o.maxCols, 1))}
 		next = fmt.Sprintf("sheets read %s %s", shellQuote(file), cliRef(s.Name, nr))
 	}
-	filters := filtersOver(wb, s, shown)
-	var hidden []string
+	filters, byHand := filtersOver(wb, s, shown)
+	var hidden, tells []string
 	if len(filters) > 0 {
 		hidden = hiddenRuns(s.HiddenRows, shown.R1, shown.R2, strconv.Itoa)
-	}
-	hides := ""
-	if len(hidden) > 0 {
-		hides = "; hidden here: " + listRuns(hidden)
+		if tells = filterSaid(filters, true); len(byHand) > 0 {
+			tells = append(tells, "hidden by hand: "+listRuns(byHand))
+		}
 	}
 	width := o.width
 	if o.full || o.format != "grid" {
@@ -170,7 +169,7 @@ func (a *app) read(file string, wb *grid.Workbook, s *grid.Sheet, rg grid.Range,
 		if cw != nil {
 			cw.Flush()
 		}
-		for _, f := range filterSaid(filters, hides) {
+		for _, f := range tells {
 			fmt.Fprintln(a.stderr, f)
 		}
 		if next != "" {
@@ -189,7 +188,7 @@ func (a *app) read(file string, wb *grid.Workbook, s *grid.Sheet, rg grid.Range,
 	if g := hiddenAndGrouped(nil, nil, groupsOf(s, shown)); len(g) > 0 {
 		head += " · " + strings.Join(g, " · ")
 	}
-	for _, f := range filterSaid(filters, hides) {
+	for _, f := range tells {
 		head += " · " + f
 	}
 	a.printf("%s\n", head)

@@ -1,6 +1,7 @@
 package filter
 
 import (
+	"cmp"
 	"fmt"
 	"regexp"
 	"slices"
@@ -17,20 +18,26 @@ import (
 func Split(s string, labels []string, first int) (col int, cond string, err error) {
 	s = strings.TrimSpace(s)
 	best, at := -1, 0
+	var twice []string // the columns of that name
 	try := func(i int, name string) {
-		if len(name) == 0 || len(name) <= at || len(s) < len(name) || !strings.EqualFold(s[:len(name)], name) {
+		if len(name) == 0 || len(name) < at || len(s) < len(name) || !strings.EqualFold(s[:len(name)], name) {
 			return
 		}
 		rest := s[len(name):]
 		if rest != "" && !strings.ContainsAny(rest[:1], " =<>") {
 			return // a longer word
 		}
-		best, at = i, len(name)
+		if len(name) == at && i != best {
+			twice = append(twice, grid.ColName(first+i))
+			return
+		}
+		best, at, twice = i, len(name), []string{grid.ColName(first + i)}
 	}
 	for i, l := range labels {
 		l = strings.Join(strings.Fields(l), " ")
 		try(i, l)
 		try(i, "["+l+"]")
+		try(i, l+" ("+grid.ColName(first+i)+")")
 	}
 	if best < 0 {
 		word := s
@@ -50,6 +57,10 @@ func Split(s string, labels []string, first int) (col int, cond string, err erro
 			have = append(have, l)
 		}
 		return 0, "", fmt.Errorf("%q starts with no column of the filter; they are: %s", s, strings.Join(have, ", "))
+	}
+	if len(twice) > 1 {
+		name := strings.Trim(s[:at], "[]")
+		return 0, "", fmt.Errorf("%d columns are called %s: %s; say which, like '%s (%s)%s'", len(twice), name, strings.Join(twice, ", "), name, twice[0], s[at:])
 	}
 	return best, strings.TrimSpace(s[at:]), nil
 }
@@ -108,6 +119,9 @@ func Build(id int, cond string, cells []Cell, d1904 bool) (Column, []string, err
 		c.Top = &Top{N: float64(n), Percent: g[3] != "", Bottom: g[1] == "bottom"}
 		return c, nil, nil
 	case strings.HasPrefix(low, "in "):
+		if err := b.oneNumber(text[3:]); err != nil {
+			return c, nil, err
+		}
 		err := b.list(&c, items(text[3:]))
 		return c, b.notes, err
 	}
@@ -130,7 +144,7 @@ func Build(id int, cond string, cells []Cell, d1904 bool) (Column, []string, err
 		if !slices.ContainsFunc(parts, func(p [2]string) bool { return p[0] != "=" || isWild(p[1]) && !quotedText(p[1]) }) {
 			var vals []string
 			for _, p := range parts {
-				vals = append(vals, p[1])
+				vals = append(vals, cmp.Or(p[1], "blank"))
 			}
 			err := b.list(&c, vals)
 			return c, b.notes, err
@@ -153,6 +167,9 @@ func Build(id int, cond string, cells []Cell, d1904 bool) (Column, []string, err
 			b.textOnly(v)
 			continue
 		case "=":
+			if v == "" {
+				return c, nil, unjudged("blank beside another test is not a pair Excel was asked about")
+			}
 			if isWild(v) && !quotedText(v) {
 				b.textOnly(v)
 				break
@@ -167,6 +184,10 @@ func Build(id int, cond string, cells []Cell, d1904 bool) (Column, []string, err
 			}
 			v = one.Values[0]
 		default:
+			if v == "" {
+				v = " " // not blank
+				break
+			}
 			if v, err = b.value(op, v); err != nil {
 				return c, nil, err
 			}
@@ -205,7 +226,24 @@ func unquote(s string) string {
 	return s
 }
 
-// items parts a list at its commas, but those in quotes and in numbers (1,234.50).
+var groupedAt = regexp.MustCompile(`(?:^|[ ,])(\d{1,3}(?:,\d{3})+(?:\.\d+)?)(?:$|[ ,])`)
+
+// oneNumber refuses a list like 1,234.5 where the column holds that number: it
+// may be the one value meant, or two.
+func (b *builder) oneNumber(s string) error {
+	for _, g := range groupedAt.FindAllStringSubmatch(quotedAt.ReplaceAllString(s, `"`), -1) {
+		plain := strings.ReplaceAll(g[1], ",", "")
+		n, err := strconv.ParseFloat(plain, 64)
+		if err == nil && slices.ContainsFunc(b.cells, func(c Cell) bool { return c.Kind == grid.Number && Same(c.Num, n) }) {
+			return fmt.Errorf("in %s: %s is one number or a list; write %s for the number, or a space after each comma for the list", s, g[1], plain)
+		}
+	}
+	return nil
+}
+
+var quotedAt = regexp.MustCompile(`"[^"]*"`)
+
+// items parts a list at its commas, but those in quotes.
 func items(s string) []string {
 	var out []string
 	start, in := 0, false
@@ -225,6 +263,12 @@ func items(s string) []string {
 func tests(s string) (parts [][2]string, and bool, err error) {
 	read := func(s string) ([2]string, bool) {
 		s = strings.TrimSpace(s)
+		switch strings.ToLower(strings.Join(strings.Fields(s), " ")) { // beside another test
+		case "blank":
+			return [2]string{"=", ""}, true
+		case "not blank":
+			return [2]string{"<>", ""}, true
+		}
 		if g := opAt.FindStringSubmatch(s); g != nil {
 			return [2]string{g[1], strings.TrimSpace(g[2])}, true
 		}
@@ -245,6 +289,11 @@ func tests(s string) (parts [][2]string, and bool, err error) {
 				return nil, false, fmt.Errorf("%s: Excel takes two tests on a column at most; for several values: in A, B, C", s)
 			}
 		}
+		for i, p := range [][2]string{a, b} {
+			if w := strings.Fields([]string{s[:at[0]], s[at[1]:]}[i]); p[1] == "" && !strings.EqualFold(w[len(w)-1], "blank") {
+				return nil, false, fmt.Errorf("%s: compared with nothing; for empty cells: blank, not blank", s)
+			}
+		}
 		parts, and = [][2]string{a, b}, strings.EqualFold(s[at[2]:at[3]], "and")
 		break
 	}
@@ -253,12 +302,10 @@ func tests(s string) (parts [][2]string, and bool, err error) {
 		if !ok {
 			return nil, false, fmt.Errorf("cannot read the condition %q; %s", s, grammar)
 		}
-		parts = [][2]string{one}
-	}
-	for _, p := range parts {
-		if p[1] == "" {
+		if one[1] == "" {
 			return nil, false, fmt.Errorf("%s: compared with nothing; for empty cells: blank, not blank", s)
 		}
+		parts = [][2]string{one}
 	}
 	return parts, and, nil
 }

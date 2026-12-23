@@ -3,11 +3,9 @@ package cli
 import (
 	"fmt"
 	"path/filepath"
-	"strconv"
 	"strings"
 
 	"github.com/eemax/sheets/internal/analyze"
-	"github.com/eemax/sheets/internal/filter"
 	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/spf13/cobra"
@@ -101,9 +99,8 @@ func describeSheet(wb *grid.Workbook, s *grid.Sheet) sheetInfo {
 	}
 	si.Used = used.String()
 	si.Merged = len(s.Merges)
-	si.HiddenRows = hiddenRuns(filter.ByHand(wb, s), used.R1, used.R2, strconv.Itoa)
 	si.HiddenCols = hiddenRuns(s.HiddenCols, used.C1, used.C2, grid.ColName)
-	si.Filters = filtersOver(wb, s, used)
+	si.Filters, si.HiddenRows = filtersOver(wb, s, used)
 	si.Groups = groupsOf(s, grid.Range{R1: 1, C1: 1, R2: grid.MaxRows, C2: grid.MaxCols})
 	for _, c := range s.Charts {
 		si.Charts = append(si.Charts, c.Shown())
@@ -197,7 +194,7 @@ func (a *app) printInfo(res infoResult) {
 			meta = append(meta, plural(s.Links, "link"))
 		}
 		meta = append(meta, hiddenAndGrouped(s.HiddenRows, s.HiddenCols, s.Groups)...)
-		meta = append(meta, filterSaid(s.Filters, "")...)
+		meta = append(meta, filterSaid(s.Filters, false)...)
 		a.printf("%s  %s\n", s.Name, strings.Join(meta, " · "))
 		for _, r := range s.Regions {
 			a.printf("  %s\n", regionLine(r))
@@ -303,16 +300,22 @@ func humanBytes(n int64) string {
 
 // hiddenRuns names the hidden runs that fall within lo..hi.
 func hiddenRuns(runs []grid.Run, lo, hi int, name func(int) string) []string {
+	var in []grid.Run
+	for _, r := range runs {
+		if from, to := max(r.From, lo), min(r.To, hi); from <= to {
+			in = append(in, grid.Run{From: from, To: to})
+		}
+	}
+	return runNames(in, name)
+}
+
+func runNames(runs []grid.Run, name func(int) string) []string {
 	var out []string
 	for _, r := range runs {
-		from, to := max(r.From, lo), min(r.To, hi)
-		if from > to {
-			continue
-		}
-		if from == to {
-			out = append(out, name(from))
+		if r.From == r.To {
+			out = append(out, name(r.From))
 		} else {
-			out = append(out, name(from)+":"+name(to))
+			out = append(out, name(r.From)+":"+name(r.To))
 		}
 	}
 	return out

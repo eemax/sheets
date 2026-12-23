@@ -311,8 +311,7 @@ func Workbooks(a, b *grid.Workbook, opts Options) Result {
 		if sa.Hidden != sb.Hidden {
 			d.Hidden = map[bool]string{true: "hidden", false: "shown"}[sb.Hidden]
 		}
-		d.Filters = filterChanges(a, sa, b, sb)
-		if d.RenamedFrom != "" || d.Hidden != "" || len(d.Filters) > 0 || !d.empty() {
+		if d.RenamedFrom != "" || d.Hidden != "" || !d.empty() {
 			d.Status = "changed"
 			res.Sheets = append(res.Sheets, d)
 		}
@@ -499,7 +498,7 @@ func indexOf(wb *grid.Workbook, s *grid.Sheet) int {
 }
 
 func (d Sheet) empty() bool {
-	return len(d.RowsAdded)+len(d.RowsRemoved)+len(d.RowsMoved)+len(d.ColsAdded)+len(d.ColsRemoved)+len(d.Cells)+len(d.Formats)+len(d.Outline)+len(d.Tables)+len(d.Merges)+d.MoreCells == 0
+	return len(d.RowsAdded)+len(d.RowsRemoved)+len(d.RowsMoved)+len(d.ColsAdded)+len(d.ColsRemoved)+len(d.Cells)+len(d.Formats)+len(d.Outline)+len(d.Tables)+len(d.Merges)+len(d.Filters)+d.MoreCells == 0
 }
 
 func usedString(s *grid.Sheet) string {
@@ -978,6 +977,7 @@ func sheet(wa *grid.Workbook, sa *grid.Sheet, wb *grid.Workbook, sb *grid.Sheet,
 	d.RowsMoved = movedRuns(al.moved)
 	d.Outline = append(outlineChanges(sa, sb, al.rows, false), outlineChanges(sa, sb, al.cols, true)...)
 	d.Tables, d.Merges = tableChanges(sa, sb, al.rows, al.cols), mergeChanges(sa, sb, al.rows, al.cols)
+	d.Filters = filterChanges(wa, sa, wb, sb, pairsOf(al.rows, al.placed, al.moved))
 	sort.SliceStable(d.Formats, func(i, j int) bool {
 		ri, _ := grid.ParseRange(d.Formats[i].Range)
 		rj, _ := grid.ParseRange(d.Formats[j].Range)

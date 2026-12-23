@@ -98,7 +98,7 @@ exec sheets info tab.xlsx
 stdout 'filtered: Units top 3 · 3 of 8 rows shown'
 exec sheets query tab.xlsx 'SELECT COUNT(*) FROM Sales'
 stdout '^8$'
-stdout 'note: Sales is filtered \(Units top 3\): the 5 rows it hides counted here too'
+stdout 'note: Sales is filtered \(Units top 3\): the 5 rows it hides are read too, unless the WHERE leaves them out'
 exec sheets cols delete tab.xlsx 'Sales[Units]'
 stdout 'the filter on column Units went with it.*8 of 8 rows show'
 

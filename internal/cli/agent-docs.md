@@ -484,8 +484,9 @@ naming a table that does not exist is refused.
 
 - As Excel's filter buttons: the other rows are hidden, not deleted, and a
   person sees the choice in the button. The target is a sheet, an Excel table,
-  or a range with its header row (`Sales!A3:F90`).
-- A condition is a header (or column letter) and: `= X`, `<> X`, `> 5`,
+  or a range with its header row (`Sales!A3:F90`); left out, the first sheet.
+- A condition is a header (or column letter; `Amount (C)` where two columns
+  share one) and: `= X`, `<> X`, `> 5`,
   `between 1 and 9`, `in A, B`, `contains x`, `begins with x`, `ends with x`,
   `blank`, `top 10`, `bottom 5%`, `above average`; two comparisons on a column
   join with `and` or `or`. Dates: `>= 2026-03-01`, `in 2026-03`, `in March`,
@@ -494,7 +495,8 @@ naming a table that does not exist is refused.
   out, and Excel's charts do unless told otherwise. The output names the formulas that count them.
 - Values changed under a filter leave the rows as they stand, as in Excel; a
   `to finish:` line says so. Sorting, and deleting shown and hidden rows
-  together, is refused until the filter is cleared.
+  together, is refused until the filter is cleared. `view --filter` over the
+  same rows keeps what is chosen.
 - To take rows out for good, or to another sheet, use `query --into`.
 
 ## Moving data: clear, copy, move, fill, sort, replace

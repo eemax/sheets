@@ -443,7 +443,7 @@ func (e *Editor) View(sheet string, o ViewOptions) error {
 			return err
 		}
 	}
-	if len(o.Hide)+len(o.Show) > 0 || o.Filter != nil || o.NoFilter {
+	if len(o.Hide)+len(o.Show) > 0 {
 		e.rowsShown(sheet)
 	}
 	for _, r := range o.Hide {
@@ -459,25 +459,10 @@ func (e *Editor) View(sheet string, o ViewOptions) error {
 		e.shows(sheet).lines(r, false)
 	}
 	if o.Filter != nil || o.NoFilter {
-		rec := Record{Kind: "view", Sheet: sheet, Areas: []grid.Range{{R1: 1, C1: 1, R2: 1, C2: 1}}, Args: []string{"nofilter"}}
-		if o.Filter != nil {
-			at := clip(*o.Filter, e.used(sheet)) // whole columns as far as they are used
-			if at.Empty() || at.Rows() == 1 && at.Cols() == 1 {
-				return fmt.Errorf("%s: a filter takes the header row and the rows under it, like A1:F200", o.Filter)
-			}
-			o.Filter = &at
-			rec.Areas, rec.Args = []grid.Range{*o.Filter}, []string{"filter"}
-		}
-		if err := e.filter(sheet, o.Filter); err != nil {
+		if err := e.viewFilter(sheet, o.Filter); err != nil {
 			return err
 		}
-		e.shows(sheet).filter = grid.Range{}
-		if o.Filter != nil {
-			e.shows(sheet).filter = *o.Filter
-		}
-		if _, err := addRecord(f, rec); err != nil {
-			return err
-		}
+		f = e.f
 	}
 	if o.Active {
 		idx, err := f.GetSheetIndex(sheet)
@@ -485,6 +470,32 @@ func (e *Editor) View(sheet string, o ViewOptions) error {
 			return err
 		}
 		f.SetActiveSheet(idx)
+	}
+	return nil
+}
+
+// buttons puts filter buttons on a range's first row, or takes the sheet's filter
+// away when at is nil; which rows show stays.
+func (e *Editor) buttons(sheet string, at *grid.Range) error {
+	e.rowsShown(sheet)
+	rec := Record{Kind: "view", Sheet: sheet, Areas: []grid.Range{{R1: 1, C1: 1, R2: 1, C2: 1}}, Args: []string{"nofilter"}}
+	if at != nil {
+		r := clip(*at, e.used(sheet)) // whole columns as far as they are used
+		if r.Empty() || r.Rows() == 1 && r.Cols() == 1 {
+			return fmt.Errorf("%s: a filter takes the header row and the rows under it, like A1:F200", at)
+		}
+		at = &r
+		rec.Areas, rec.Args = []grid.Range{*at}, []string{"filter"}
+	}
+	if err := e.filter(sheet, at); err != nil {
+		return err
+	}
+	e.shows(sheet).filter = grid.Range{}
+	if at != nil {
+		e.shows(sheet).filter = *at
+	}
+	if _, err := addRecord(e.f, rec); err != nil {
+		return err
 	}
 	return nil
 }

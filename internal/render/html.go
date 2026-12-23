@@ -32,6 +32,7 @@ td{padding:0 3px;white-space:nowrap;overflow:hidden;vertical-align:bottom;font-s
 th{background:#f3f3f1;color:#6b6a66;font:9pt system-ui,sans-serif;font-weight:normal;border:1px solid #cfcec9}
 .g td{border:1px solid #ddd}
 img.chart{position:absolute}
+th.f{color:#1f4ed8}
 td.fb{position:relative}
 td.fb::after{content:"";position:absolute;right:0;bottom:0;width:14px;height:14px;border:1px solid #ababab;background:#f7f7f7 no-repeat center/8px 4px url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 4'%3E%3Cpath d='M0 0h8L4 4z' fill='%23404040'/%3E%3C/svg%3E")}
 td.fb.on::after{background:#f7f7f7 no-repeat center/10px 8px url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 8'%3E%3Cpath d='M0 0h10L6 4v4H4V4z' fill='%23404040'/%3E%3C/svg%3E")}
@@ -73,7 +74,11 @@ td.fb.on::after{background:#f7f7f7 no-repeat center/10px 8px url("data:image/svg
 			b.WriteString(`<tr style="visibility:collapse">`)
 		}
 		if opts.Headers {
-			fmt.Fprintf(&b, "<th>%d</th>", r)
+			class := ""
+			if sh.underFilter(r) {
+				class = ` class="f"`
+			}
+			fmt.Fprintf(&b, "<th%s>%d</th>", class, r)
 		}
 		skip := 0 // cells a centre-across-selection label covers
 		for c := sh.rg.C1; c <= sh.rg.C2; c++ {

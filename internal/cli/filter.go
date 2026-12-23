@@ -3,7 +3,9 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/eemax/sheets/internal/analyze"
@@ -35,6 +37,7 @@ does: the other rows are hidden, not deleted, and Excel shows what is chosen.
 Without conditions, say what is filtered and how many rows show.
 
   sheets filter book.xlsx Sales 'State = Open' 'Units > 100'
+  sheets filter book.xlsx 'State = Open'              without a target, the first sheet
   sheets filter book.xlsx Sales 'Region in North, South'
   sheets filter book.xlsx Sales                       what is filtered now
   sheets filter book.xlsx Sales --clear State         that column lets all through
@@ -52,13 +55,18 @@ does not count. The rows shown meet the conditions of every column.
 
 A condition is added to those on other columns, and takes the place of one on its
 own; --replace has these alone. The target is a sheet, an Excel table, or a
-range with its header row; without one, the first sheet.
+range with its header row; without one, the first sheet. Of two columns with one
+header, say which by its letter: 'Amount (C) > 5'.
 
 After values change, the rows shown stay, as in Excel, until --reapply. SUM and
 its like count hidden rows too; SUBTOTAL(109,...) leaves them out.`,
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := oneOf(cmd, "clear", "off", "reapply", "replace"); err != nil {
+				return err
+			}
+			args, err := a.firstSheet(args, clear)
+			if err != nil {
 				return err
 			}
 			given := args[min(2, len(args)):]
@@ -102,10 +110,9 @@ its like count hidden rows too; SUBTOTAL(109,...) leaves them out.`,
 				}
 			}
 			if at.R1 > 0 {
-				var labels []string
-				for c := at.C1; c <= at.C2; c++ {
-					l := filter.Label(wb, s, at.R1, c)
-					labels = append(labels, l)
+				labels := make([]string, at.Cols())
+				for i := range labels {
+					labels[i] = filter.Label(wb, s, at.R1, at.C1+i)
 				}
 				for _, g := range given {
 					id, cond, err := filter.Split(g, labels, at.C1)
@@ -140,7 +147,11 @@ its like count hidden rows too; SUBTOTAL(109,...) leaves them out.`,
 			}
 			a.printDryRun()
 			if off {
-				a.printf("%s: the filter is off, all %s show\n", filterName(res), plural(res.Rows, "row"))
+				show := "all " + plural(res.Rows, "row") + " show"
+				if res.Hidden > 0 {
+					show = fmt.Sprintf("%d of %s hidden %s", res.Hidden, plural(res.Rows, "row"), res.HiddenBy)
+				}
+				a.printf("%s: the filter is off, %s\n", filterName(res), show)
 			} else {
 				a.printFilter(out)
 			}
@@ -156,6 +167,52 @@ its like count hidden rows too; SUBTOTAL(109,...) leaves them out.`,
 	return cmd
 }
 
+// startsCondition is what follows a column's name in a condition.
+var startsCondition = regexp.MustCompile(`(?i)[=<>]|\s(in|between|contains|begins\s+with|ends\s+with|top|bottom|above\s+average|below\s+average|not|blank)\b`)
+
+// firstSheet puts the first sheet in where the target is left out and a condition
+// follows the file, or with clear the name of a filtered column.
+func (a *app) firstSheet(args []string, clear bool) ([]string, error) {
+	if len(args) < 2 || !clear && !startsCondition.MatchString(args[1]) {
+		return args, nil
+	}
+	wb, err := book.Open(args[0])
+	if err != nil {
+		return nil, err
+	}
+	if tableNamed(wb, args[1]) != "" {
+		return args, nil
+	}
+	if _, _, err := analyze.Resolve(wb, args[1]); err == nil {
+		return args, nil
+	}
+	s := wb.FirstVisible()
+	if s == nil {
+		return args, nil
+	}
+	if clear {
+		on, ok := filterOf(wb, s)
+		if !ok {
+			return args, nil
+		}
+		labels := filter.Labels(wb, s, on.Ref)
+		if _, _, err := filter.Split(args[1], labels, on.Ref.C1); err != nil {
+			return args, nil
+		}
+	}
+	return append([]string{args[0], grid.QuoteSheet(s.Name)}, args[1:]...), nil
+}
+
+// filterOf finds the sheet's own filter.
+func filterOf(wb *grid.Workbook, s *grid.Sheet) (filter.On, bool) {
+	for _, on := range filter.Of(wb, s) {
+		if on.Table == "" {
+			return on, true
+		}
+	}
+	return filter.On{}, false
+}
+
 func filterName(r book.FilterResult) string {
 	if r.Table != "" {
 		return "table " + r.Table + " (" + r.Range + ")"
@@ -169,7 +226,7 @@ func (a *app) printFilter(r filterReport) {
 	case len(r.Columns) == 0 && r.Hidden == 0:
 		a.printf("%s: nothing filtered, all %s show\n", filterName(r.FilterResult), plural(r.Rows, "row"))
 	case len(r.Columns) == 0:
-		a.printf("%s: nothing filtered; %d of %s hidden by hand\n", filterName(r.FilterResult), r.Hidden, plural(r.Rows, "row"))
+		a.printf("%s: nothing filtered; %d of %s hidden %s\n", filterName(r.FilterResult), r.Hidden, plural(r.Rows, "row"), r.HiddenBy)
 	default:
 		a.printf("%s: %d of %s shown, %d hidden\n", filterName(r.FilterResult), r.Shown, plural(r.Rows, "row"), r.Hidden)
 	}
@@ -260,30 +317,50 @@ type filterInfo struct {
 	Where string `json:"where"`
 	Rows  int    `json:"rows"`
 	Shown int    `json:"shown"`
-	says  string
+	// Beside tells that it is over other columns, and hides rows here as well: a
+	// hidden row is hidden across the sheet.
+	Beside bool `json:"beside,omitempty"`
+	says   string
+	hidden []string // the rows it hides here
 }
 
-// filtersOver lists the filters in use over a range.
-func filtersOver(wb *grid.Workbook, s *grid.Sheet, r grid.Range) []filterInfo {
-	var out []filterInfo
-	for _, on := range filter.InUse(wb, s) {
-		if on.Ref.Intersect(r).Empty() {
+// filtersOver lists the filters in use over a range, and those beside it that hide
+// some of its rows; byHand are the rows hidden there by none of them.
+func filtersOver(wb *grid.Workbook, s *grid.Sheet, r grid.Range) (out []filterInfo, byHand []string) {
+	if len(s.HiddenRows) == 0 && !s.Filtered() {
+		return nil, nil
+	}
+	h := filter.HidingOf(wb, s).Within(r.R1, r.R2)
+	for _, on := range h.By {
+		beside := on.Ref.Intersect(r).Empty()
+		if beside && len(on.Hidden) == 0 {
 			continue
 		}
 		rows, shown := on.Counts()
-		out = append(out, filterInfo{on.Ref.String(), on.Table, on.Words(), rows, shown, on.Says()})
+		f := filterInfo{Range: on.Ref.String(), Table: on.Table, Where: on.Words(), Rows: rows, Shown: shown, Beside: beside, says: "filtered: " + on.Says(), hidden: runNames(on.Hidden, strconv.Itoa)}
+		if beside {
+			f.says = "the filter on " + on.Name() + " (" + on.Words() + ")"
+		}
+		out = append(out, f)
 	}
-	return out
+	return out, runNames(h.ByHand, strconv.Itoa)
 }
 
-func filterSaid(fs []filterInfo, with string) []string {
+// filterSaid says filters in words; with here, which rows of the range each hides.
+func filterSaid(fs []filterInfo, here bool) []string {
 	var out []string
 	for _, f := range fs {
-		s := "filtered: " + f.says
-		if len(fs) > 1 {
+		s := f.says
+		switch {
+		case f.Beside:
+			s += " hides here: " + listRuns(f.hidden)
+		case here && len(f.hidden) > 0:
+			s += "; hidden here: " + listRuns(f.hidden)
+		}
+		if len(fs) > 1 && !f.Beside {
 			s = f.Range + " " + s
 		}
-		out = append(out, s+with)
+		out = append(out, s)
 	}
 	return out
 }

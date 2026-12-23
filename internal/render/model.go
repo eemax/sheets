@@ -10,6 +10,7 @@ import (
 	"math"
 	"os"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -478,4 +479,10 @@ func hexColor(s string) (color.RGBA, bool) {
 		return color.RGBA{}, false
 	}
 	return color.RGBA{uint8(v >> 16), uint8(v >> 8), uint8(v), 255}, true
+}
+
+// underFilter tells whether a filter in use is over a row, whose number Excel
+// shows blue.
+func (sh *sheet) underFilter(row int) bool {
+	return slices.ContainsFunc(sh.filtered, func(r grid.Range) bool { return row >= r.R1 && row <= r.R2 })
 }

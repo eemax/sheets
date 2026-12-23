@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"image"
 	"image/png"
+	"maps"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -151,8 +152,8 @@ func TestGeometry(t *testing.T) {
 	if last := sh.continuous(2, 2); last != 4 {
 		t.Errorf("centre-across label spans to column %d, want 4", last)
 	}
-	if len(sh.buttons) != 2 || !sh.buttons[[2]int{3, 1}] || !sh.buttons[[2]int{3, 2}] {
-		t.Errorf("filter buttons at %v, want A3 and B3", sh.buttons)
+	if want := map[[2]int]bool{{3, 1}: false, {3, 2}: false}; !maps.Equal(sh.buttons, want) {
+		t.Errorf("filter buttons at %v, want A3 and B3, nothing chosen", sh.buttons)
 	}
 	if last := sh.runsOn(1, 1, "left"); last != 2 {
 		t.Errorf("title runs on to column %d, want 2", last)

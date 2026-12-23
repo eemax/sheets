@@ -192,11 +192,8 @@ type RefUse struct {
 	Text             string // as written, with its sheet
 }
 
-// RefUses lists the references a formula writes, outside strings, table
-// references and names. External references are left out.
-func RefUses(f string) []RefUse {
-	ps := tokenize(f)
-	var out []RefUse
+func refUses(ps []part) []useAt {
+	var out []useAt
 	for i := 0; i < len(ps); i++ {
 		p := ps[i]
 		if !p.isRef {
@@ -231,7 +228,7 @@ func RefUses(f string) []RefUse {
 			text += ":" + ps[j].render()
 		}
 		u.RelRows, u.AbsRows, u.Text = rel, abs, text
-		out = append(out, u)
+		out = append(out, useAt{i, u})
 		i = j
 	}
 	return out

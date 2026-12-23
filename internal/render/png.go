@@ -7,7 +7,6 @@ import (
 	"image/png"
 	"io"
 	"math"
-	"slices"
 	"strings"
 
 	"github.com/eemax/sheets/internal/grid"
@@ -354,7 +353,7 @@ func (p *painter) headers(sh *sheet, gw, gh int) {
 		}
 		num := itoa(sh.rg.R1 + i)
 		d.Src = image.NewUniform(headerInk)
-		if slices.ContainsFunc(sh.filtered, func(r grid.Range) bool { return sh.rg.R1+i >= r.R1 && sh.rg.R1+i <= r.R2 }) {
+		if sh.underFilter(sh.rg.R1 + i) {
 			d.Src = image.NewUniform(filteredInk)
 		}
 		x := ox/2 - textWidth(num, lk)/2

@@ -1,0 +1,154 @@
+# Filters beside each other, buttons put on again, headers twice, and the arguments
+# of scripts.
+stdin orders.tsv
+exec sheets write book.xlsx Orders!A1
+
+# The sheet left out: the first one.
+exec sheets filter book.xlsx 'State = Open'
+stdout '^Orders!A1:D9: 4 of 8 rows shown, 4 hidden$'
+exec sheets filter book.xlsx 'Units > 50' 'Region = South'
+stdout '1 of 8 rows shown'
+exec sheets filter book.xlsx --clear State
+stdout '2 of 8 rows shown'
+! stdout 'State'
+! exec sheets filter book.xlsx Ordrs 'State = Open'
+stderr 'Ordrs'
+
+# The buttons put on once more keep what is chosen; other rows are judged; another
+# range is refused; off, and all show.
+exec sheets filter book.xlsx Orders --replace 'State = Open'
+exec sheets view book.xlsx Orders --filter A1:D9
+exec sheets filter book.xlsx Orders
+stdout '^Orders!A1:D9: 4 of 8 rows shown'
+stdout 'State = Open'
+exec sheets view book.xlsx Orders --filter A1:D6
+exec sheets filter book.xlsx Orders
+stdout '^Orders!A1:D6: 3 of 5 rows shown'
+exec sheets read book.xlsx Orders!A1:D9
+stdout 'hidden here: 3:4$'
+! exec sheets view book.xlsx Orders --filter B1:C9
+stderr 'filter is over A1:D6'
+exec sheets view book.xlsx Orders --filter off
+exec sheets read book.xlsx Orders!A1:D9
+! stdout 'hidden'
+
+# Values changed and judged again: which rows show now, in diff too.
+exec sheets filter book.xlsx Orders 'State = Open'
+exec sheets set book.xlsx Orders!B2 Closed Orders!B3 Open
+cp book.xlsx was.xlsx
+exec sheets filter book.xlsx Orders --reapply
+stdout 'row 3 shows now, row 2 no longer shows'
+exec sheets diff was.xlsx book.xlsx
+stdout 'filtered as before \(State = Open\): row 3 shows now, row 2 no longer shows · 4 of 8 rows shown'
+exec sheets filter book.xlsx Orders --off
+
+# A total typed as a number stays out, whatever is asked next.
+stdin total.csv
+exec sheets write total.xlsx Orders!A1
+exec sheets filter total.xlsx Orders 'Units > 6'
+exec sheets set total.xlsx Orders!A5 Total Orders!B5 21
+exec sheets filter total.xlsx Orders 'Region = North'
+stdout '^Orders!A1:B4: 1 of 3 rows shown'
+exec sheets filter total.xlsx Orders --clear
+stdout '^Orders!A1:B4: '
+
+# Rows a table's filter hides are hidden for what stands beside it.
+stdin orders.tsv
+exec sheets write two.xlsx Data!A1
+stdin beside.csv
+exec sheets write two.xlsx Data!F1
+exec sheets table add two.xlsx Data!A1:D9 --name Big
+exec sheets table add two.xlsx Data!F1:G4 --name Small
+exec sheets filter two.xlsx Big 'State = Open'
+exec sheets filter two.xlsx Small
+stdout '^table Small \(Data!F1:G4\): nothing filtered; 2 of 3 rows hidden by the filter on table Big$'
+exec sheets read two.xlsx Data!F1:G4
+stdout 'the filter on table Big \(State = Open\) hides here: 3:4'
+! stdout 'by hand'
+exec sheets query two.xlsx 'SELECT COUNT(*) FROM Small'
+stdout 'the filter on table Big \(State = Open\) hides 2 rows of Small too'
+exec sheets filter two.xlsx Small --off
+stdout 'the filter is off, 2 of 3 rows hidden by the filter on table Big'
+
+# Two columns of one name are told apart by their letters.
+stdin twice.csv
+exec sheets write twice.xlsx Data!A1
+! exec sheets filter twice.xlsx Data 'Amount > 1'
+stderr 'Amount \(B\)'
+exec sheets filter twice.xlsx Data 'Amount (C) > 7'
+stdout '^Data!A1:C4: 2 of 3 rows shown'
+stdout '^  Amount \(C\) > 7$'
+
+# A folded group a filter shows is folded no more, as in Excel.
+stdin orders.tsv
+exec sheets write fold.xlsx Orders!A1
+exec sheets rows group fold.xlsx Orders!3:5 --fold
+exec sheets filter fold.xlsx Orders 'State = Open'
+exec sheets filter fold.xlsx Orders --clear
+part fold.xlsx xl/worksheets/sheet1.xml
+! stdout 'collapsed="(1|true)"'
+
+# Scripts say what they cannot take.
+exec sheets filter book.xlsx Orders 'State = Open'
+exec sheets script book.xlsx keep.ts
+stdout '^kept true true$'
+! exec sheets script book.xlsx column.ts
+stderr 'column 9 is outside A1:D9'
+! exec sheets script book.xlsx word.ts
+stderr 'give a whole number'
+! exec sheets script book.xlsx oper.ts
+stderr 'operator "xor"'
+! exec sheets script book.xlsx values.ts
+stderr 'needs a list of values'
+
+-- keep.ts --
+function main(workbook: ExcelScript.Workbook) {
+  const s = workbook.getWorksheet("Orders")!;
+  s.getAutoFilter().apply(s.getRange("A1:D9"));
+  const was = s.getAutoFilter().getIsDataFiltered();
+  s.getAutoFilter().clearCriteria();
+  console.log("kept", was, s.getRange("A2:A9").getRowHidden() === false);
+}
+-- column.ts --
+function main(workbook: ExcelScript.Workbook) {
+  workbook.getWorksheet("Orders")!.getAutoFilter().clearColumnCriteria(9);
+}
+-- word.ts --
+function main(workbook: ExcelScript.Workbook) {
+  workbook.getWorksheet("Orders")!.getAutoFilter().clearColumnCriteria("State" as any);
+}
+-- oper.ts --
+function main(workbook: ExcelScript.Workbook) {
+  const s = workbook.getWorksheet("Orders")!;
+  s.getAutoFilter().apply(s.getRange("A1:D9"), 2, { filterOn: ExcelScript.FilterOn.custom, criterion1: ">5", criterion2: "<3", operator: "xor" as any });
+}
+-- values.ts --
+function main(workbook: ExcelScript.Workbook) {
+  const s = workbook.getWorksheet("Orders")!;
+  s.getAutoFilter().apply(s.getRange("A1:D9"), 1, { filterOn: ExcelScript.FilterOn.values, values: "Open" as any });
+}
+-- total.csv --
+Region,Units
+North,5
+South,7
+North,9
+-- beside.csv --
+Name,Score
+Ann,1
+Bo,2
+Cy,3
+-- twice.csv --
+Name,Amount,Amount
+a,1,9
+b,2,8
+c,3,7
+-- orders.tsv --
+Region	State	Units	Date
+North	Open	120	2026-01-05
+South	Closed	80	2026-01-20
+North	Closed	45	2026-02-03
+East	Open	200	2026-02-14
+South	Open	60	2026-03-01
+East	Late	75	2026-03-09
+North	Open	30	2026-03-30
+West	Closed	150	2026-04-02

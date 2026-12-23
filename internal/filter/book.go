@@ -3,6 +3,7 @@ package filter
 import (
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/eemax/sheets/internal/engine"
@@ -83,7 +84,24 @@ func CountRows(s *grid.Sheet, r grid.Range) (rows, shown int) {
 }
 
 // Label is the header of a column of the filter, or its letter.
-func (o On) Label(id int) string { return Label(o.wb, o.sheet, o.Ref.R1, o.Ref.C1+id) }
+func (o On) Label(id int) string { return Labels(o.wb, o.sheet, o.Ref)[id] }
+
+// Labels are the headers of a filter's columns. One that several columns have
+// comes with its letter: Amount (C).
+func Labels(wb *grid.Workbook, s *grid.Sheet, r grid.Range) []string {
+	out := make([]string, r.Cols())
+	seen := map[string]int{}
+	for i := range out {
+		out[i] = Label(wb, s, r.R1, r.C1+i)
+		seen[strings.ToLower(out[i])]++
+	}
+	for i, l := range out {
+		if seen[strings.ToLower(l)] > 1 {
+			out[i] = l + " (" + grid.ColName(r.C1+i) + ")"
+		}
+	}
+	return out
+}
 
 // Label is what a header cell shows on one line, or its column's letter.
 func Label(wb *grid.Workbook, s *grid.Sheet, row, col int) string {
@@ -107,13 +125,23 @@ func (o On) Words() string {
 
 // ColumnWords say one column's choice.
 func (o On) ColumnWords(c Column) string {
-	dated := false
+	dated, numbers := false, false
 	r := o.Rows()
 	for row := r.R1; row <= min(r.R2, r.R1+200) && !dated; row++ {
-		if v := o.sheet.At(row, r.C1+c.ID); v != nil && v.Kind == grid.Number && int(v.Fmt) < len(o.wb.Formats) {
-			k := o.wb.Formats[v.Fmt].Kind
-			dated = k == grid.Date || k == grid.DateTime
+		if v := o.sheet.At(row, r.C1+c.ID); v != nil && v.Kind == grid.Number {
+			numbers = true
+			if int(v.Fmt) < len(o.wb.Formats) {
+				k := o.wb.Formats[v.Fmt].Kind
+				dated = k == grid.Date || k == grid.DateTime
+			}
 		}
+	}
+	// Over texts alone, a number of this century's days was a date to who wrote it.
+	if !numbers && len(c.Tests) > 0 {
+		dated = !slices.ContainsFunc(c.Tests, func(t Test) bool {
+			n, err := strconv.ParseFloat(t.Val, 64)
+			return err == nil && (n < 36526 || n > 73050)
+		})
 	}
 	return c.Words(dated, o.wb.Date1904)
 }
@@ -255,57 +283,91 @@ func (o On) Says() string {
 	return fmt.Sprintf("%s · %d of %d %s shown", o.Words(), shown, rows, what)
 }
 
-// ByHand are the hidden rows no filter in use is over: hidden by hand, or folded.
-func ByHand(wb *grid.Workbook, s *grid.Sheet) []grid.Run {
-	out := s.HiddenRows
-	for _, o := range InUse(wb, s) {
-		r := o.Rows()
-		var left []grid.Run
-		for _, h := range out {
-			if a := (grid.Run{From: h.From, To: min(h.To, r.R1-1)}); a.From <= a.To {
-				left = append(left, a)
+// MovedWords say which of rows r1 to r2 show now and did not, and the other way:
+// "row 3 shows now, row 2 no longer shows"; "" where the same rows show.
+func MovedWords(was, now []grid.Run, r1, r2 int) string {
+	came, went := differ(within(was, r1, r2), within(now, r1, r2)), differ(within(now, r1, r2), within(was, r1, r2))
+	return movedWords(came, went)
+}
+
+// differ gives the lines in a that are not in b.
+func differ(a, b []grid.Run) (out []int) {
+	at := 0
+	for _, r := range a {
+		for n := r.From; n <= r.To; n++ {
+			for at < len(b) && b[at].To < n {
+				at++
 			}
-			if a := (grid.Run{From: max(h.From, r.R2+1), To: h.To}); a.From <= a.To {
-				left = append(left, a)
+			if at == len(b) || b[at].From > n {
+				out = append(out, n)
 			}
 		}
-		out = left
 	}
 	return out
+}
+
+func movedWords(came, went []int) string {
+	var says []string
+	if len(came) > 0 {
+		s, one := rowList(came)
+		says = append(says, s+map[bool]string{true: " shows now", false: " show now"}[one])
+	}
+	if len(went) > 0 {
+		s, one := rowList(went)
+		says = append(says, s+map[bool]string{true: " no longer shows", false: " no longer show"}[one])
+	}
+	return strings.Join(says, ", ")
+}
+
+// PairedWords is MovedWords between two files, over the pairs of rows that are the
+// same in both; the rows are named as the second has them.
+func PairedWords(pairs [][2]int, was, now func(row int) bool) string {
+	var came, went []int
+	for _, p := range pairs {
+		switch a, b := was(p[0]), now(p[1]); {
+		case a && !b:
+			came = append(came, p[1])
+		case b && !a:
+			went = append(went, p[1])
+		}
+	}
+	return movedWords(came, went)
+}
+
+// rowList names rows, the first few runs of them; one tells that there is one.
+func rowList(rows []int) (said string, one bool) {
+	var refs []string
+	var runs []grid.Run
+	for _, r := range rows {
+		runs = grid.AddRun(runs, r, r)
+	}
+	for i, r := range runs {
+		if i == 5 {
+			refs[4] += fmt.Sprintf(" and %d more", len(runs)-5)
+			break
+		}
+		if r.From == r.To {
+			refs = append(refs, fmt.Sprint(r.From))
+		} else {
+			refs = append(refs, fmt.Sprintf("%d:%d", r.From, r.To))
+		}
+	}
+	if len(rows) == 1 {
+		return "row " + refs[0], true
+	}
+	return "rows " + strings.Join(refs, ", "), false
 }
 
 // StaleWords say which rows no longer stand as their filter would have them:
 // those it would show, and those it would hide.
 func StaleWords(show, hide []int) string {
-	list := func(rows []int) (string, bool) {
-		var refs []string
-		var runs []grid.Run
-		for _, r := range rows {
-			runs = grid.AddRun(runs, r, r)
-		}
-		for i, r := range runs {
-			if i == 5 {
-				refs[4] += fmt.Sprintf(" and %d more", len(runs)-5)
-				break
-			}
-			if r.From == r.To {
-				refs = append(refs, fmt.Sprint(r.From))
-			} else {
-				refs = append(refs, fmt.Sprintf("%d:%d", r.From, r.To))
-			}
-		}
-		if len(rows) == 1 {
-			return "row " + refs[0], true
-		}
-		return "rows " + strings.Join(refs, ", "), false
-	}
 	var says []string
 	if len(hide) > 0 {
-		s, one := list(hide)
+		s, one := rowList(hide)
 		says = append(says, s+map[bool]string{true: " shows but no longer meets the filter", false: " show but no longer meet the filter"}[one])
 	}
 	if len(show) > 0 {
-		s, one := list(show)
+		s, one := rowList(show)
 		it := "it"
 		if len(hide) == 0 {
 			it = "the filter"

@@ -1,6 +1,7 @@
 package diff
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/eemax/sheets/internal/filter"
@@ -8,8 +9,8 @@ import (
 )
 
 // filterChanges tells how the filters in use differ: what is chosen, and so
-// which rows show.
-func filterChanges(a *grid.Workbook, sa *grid.Sheet, b *grid.Workbook, sb *grid.Sheet) []string {
+// which rows show. rows are the rows as the two sheets pair them.
+func filterChanges(a *grid.Workbook, sa *grid.Sheet, b *grid.Workbook, sb *grid.Sheet, rows []Pair) []string {
 	was, now := filter.InUse(a, sa), filter.InUse(b, sb)
 	find := func(list []filter.On, o filter.On) (filter.On, bool) {
 		for i, x := range list {
@@ -20,30 +21,41 @@ func filterChanges(a *grid.Workbook, sa *grid.Sheet, b *grid.Workbook, sb *grid.
 		}
 		return filter.On{}, false
 	}
-	on := func(o filter.On) string {
-		if o.Table != "" {
-			return "table " + o.Table
+	// moved says which rows under a filter show now and did not, or no longer.
+	moved := func(old, o filter.On) string {
+		r0, r1 := old.Rows(), o.Rows()
+		var both [][2]int
+		for _, p := range rows {
+			if p.Old >= max(r0.R1, 1) && p.Old <= r0.R2 && p.New >= max(r1.R1, 1) && p.New <= r1.R2 {
+				both = append(both, [2]int{p.Old, p.New})
+			}
 		}
-		return o.Ref.String()
+		slices.SortFunc(both, func(x, y [2]int) int { return x[1] - y[1] })
+		return filter.PairedWords(both, sa.RowHidden, sb.RowHidden)
 	}
 	var out []string
 	for _, o := range now {
 		old, had := find(was, o)
 		switch {
 		case !had:
-			out = append(out, on(o)+" filtered: "+o.Says())
+			out = append(out, o.Name()+" filtered: "+o.Says())
 		case old.Words() != o.Words():
-			out = append(out, on(o)+" filtered: "+old.Words()+" → "+o.Says())
+			out = append(out, o.Name()+" filtered: "+old.Words()+" → "+o.Says())
 		default:
 			rows0, shown0 := old.Counts()
-			if rows, shown := o.Counts(); rows0-shown0 != rows-shown {
-				out = append(out, on(o)+" filtered as before ("+o.Words()+"), other rows show: "+strings.TrimPrefix(o.Says(), o.Words()+" · "))
+			rows, shown := o.Counts()
+			says := moved(old, o)
+			if says == "" && rows0-shown0 != rows-shown {
+				says = "other rows show"
+			}
+			if says != "" {
+				out = append(out, o.Name()+" filtered as before ("+o.Words()+"): "+says+" · "+strings.TrimPrefix(o.Says(), o.Words()+" · "))
 			}
 		}
 	}
 	for _, o := range was {
 		if _, has := find(now, o); !has {
-			out = append(out, on(o)+" no longer filtered (it was: "+o.Words()+")")
+			out = append(out, o.Name()+" no longer filtered (it was: "+o.Words()+")")
 		}
 	}
 	return out

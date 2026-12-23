@@ -73,7 +73,7 @@ func (f *jsAutoFilter) Apply(rng goja.Value, column goja.Value, criteria goja.Va
 	area := rg.bounded()
 	if !isGiven(criteria) {
 		if isGiven(column) {
-			f.ClearColumnCriteria(s.whole(column, "autoFilter.apply: the column"))
+			f.ClearColumnCriteria(column)
 			return
 		}
 		if f.t == nil {
@@ -110,9 +110,18 @@ func (f *jsAutoFilter) ClearCriteria() {
 	}
 }
 
-func (f *jsAutoFilter) ClearColumnCriteria(column int) {
+func (f *jsAutoFilter) ClearColumnCriteria(column goja.Value) {
+	n := f.w.s.whole(column, "autoFilter.clearColumnCriteria: the column")
+	o, ok := f.on()
+	if ok && (n < 0 || n >= o.Ref.Cols()) {
+		f.w.s.fail("autoFilter.clearColumnCriteria: column %d is outside %s, whose columns count from 0", n, o.Ref)
+	}
+	f.clearColumn(n)
+}
+
+func (f *jsAutoFilter) clearColumn(n int) {
 	if o, ok := f.on(); ok && o.Active() {
-		f.change(book.FilterOptions{Clear: []int{o.Ref.C1 + column}})
+		f.change(book.FilterOptions{Clear: []int{o.Ref.C1 + n}})
 	}
 }
 
@@ -145,7 +154,7 @@ func (f *jsFilter) set(cond string) {
 }
 
 func (f *jsFilter) Clear() {
-	f.c.t.GetAutoFilter().ClearColumnCriteria(f.c.GetRange().r.C1 - f.c.t.GetRange().r.C1)
+	f.c.t.GetAutoFilter().clearColumn(f.c.GetRange().r.C1 - f.c.t.GetRange().r.C1)
 }
 func (f *jsFilter) Apply(criteria goja.Value) {
 	if !isGiven(criteria) {
@@ -202,7 +211,10 @@ func (s *scriptSession) valuesCondition(v goja.Value) string {
 	if !isGiven(v) || v.ExportType() == nil {
 		s.fail("a values filter needs values, like [\"Open\", \"Late\"]")
 	}
-	arr := v.ToObject(s.vm)
+	arr, ok := v.(*goja.Object)
+	if !ok || arr.ClassName() != "Array" {
+		s.fail("a values filter needs a list of values, like [\"Open\", \"Late\"], not %s", v)
+	}
 	var out []string
 	for i := 0; i < int(arr.Get("length").ToInteger()); i++ {
 		item := arr.Get(fmt.Sprint(i))
@@ -254,11 +266,14 @@ func (s *scriptSession) customCondition(one string, two goja.Value, oper string)
 	if !isGiven(two) || two.String() == "" {
 		return cond
 	}
-	join := " and "
-	if strings.EqualFold(oper, "or") {
-		join = " or "
+	switch strings.ToLower(oper) {
+	case "", "and":
+		return cond + " and " + test(two.String())
+	case "or":
+		return cond + " or " + test(two.String())
 	}
-	return cond + join + test(two.String())
+	s.fail("the operator %q between two criteria: give ExcelScript.FilterOperator.and or .or", oper)
+	return ""
 }
 
 func (s *scriptSession) dynamicCondition(what string) string {

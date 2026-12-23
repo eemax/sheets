@@ -124,7 +124,7 @@ func continuations(wb *grid.Workbook, s *grid.Sheet, regs []Region) {
 			reg.Body.R1 = reg.Heading + 1
 		}
 		reg.TotalRow = 0
-		if isTotal(s, reg.Range.R2, reg.Range) && (reg.Body.Rows() >= 2 || reg.Range.Rows() == 1) {
+		if IsTotal(s, reg.Range.R2, reg.Range) && (reg.Body.Rows() >= 2 || reg.Range.Rows() == 1) {
 			reg.TotalRow = reg.Range.R2
 			reg.Body.R2--
 		}
@@ -305,7 +305,7 @@ func Classify(wb *grid.Workbook, s *grid.Sheet, b grid.Range) Region {
 		first = reg.HeaderRow + 1
 	}
 	reg.Body = grid.Range{R1: first, C1: b.C1, R2: b.R2, C2: b.C2}
-	if reg.Body.Rows() >= 2 && (isTotal(s, b.R2, b) || excelTotals(s, b)) {
+	if reg.Body.Rows() >= 2 && (IsTotal(s, b.R2, b) || excelTotals(s, b)) {
 		reg.TotalRow = b.R2
 		reg.Body.R2--
 	}
@@ -492,7 +492,9 @@ func excelTotals(s *grid.Sheet, b grid.Range) bool {
 	return false
 }
 
-func isTotal(s *grid.Sheet, row int, b grid.Range) bool {
+// IsTotal tells whether a row sums up the rows of a block: labelled Total, or
+// holding sums and no other number.
+func IsTotal(s *grid.Sheet, row int, b grid.Range) bool {
 	sums, other := 0, 0
 	labelled := false
 	firstSeen := false

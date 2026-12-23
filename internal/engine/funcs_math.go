@@ -1358,6 +1358,10 @@ func percentile(xs []float64, k float64, exclusive bool) Value {
 	return num(s[i] + frac*(s[i+1]-s[i]))
 }
 
+// AggregateLeavesHidden tells whether an option of AGGREGATE (0 to 7) leaves hidden
+// rows out.
+func AggregateLeavesHidden(option int) bool { return option%2 == 1 }
+
 // leaving says which cells SUBTOTAL and AGGREGATE leave out of the
 // references they are given.
 type leaving struct {
@@ -1470,7 +1474,7 @@ func aggregateFn(c *ctx, a []Value) Value {
 		return errv(ErrValue) // AGGREGATE(9,8,x), AGGREGATE(9,-0.5,x)
 	}
 	o := int(opt)
-	without := leaving{nested: o < 4, hidden: o%2 == 1, errors: o%4 >= 2}
+	without := leaving{nested: o < 4, hidden: AggregateLeavesHidden(o), errors: o%4 >= 2}
 	fi := int(f)
 	if fi >= 1 && fi <= 13 {
 		// These take references only: AGGREGATE(9,6,A1:A8*1) is #VALUE!.

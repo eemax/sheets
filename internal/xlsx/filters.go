@@ -7,8 +7,11 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
+	"github.com/eemax/sheets/internal/analyze"
+	"github.com/eemax/sheets/internal/engine"
 	"github.com/eemax/sheets/internal/filter"
 	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
@@ -53,7 +56,10 @@ type FilterResult struct {
 	Rows    int            `json:"rows"`
 	Shown   int            `json:"shown"`
 	Hidden  int            `json:"hidden"`
-	Notes   []string       `json:"notes,omitempty"`
+	// HiddenBy says who hides rows where nothing is chosen: by hand, or by the
+	// filter on a table beside it.
+	HiddenBy string   `json:"hidden_by,omitempty"`
+	Notes    []string `json:"notes,omitempty"`
 }
 
 func (r *FilterResult) note(format string, args ...any) {
@@ -170,6 +176,7 @@ func (e *Editor) Filter(sheet string, o FilterOptions) (FilterResult, error) {
 		}
 	}
 	judged := filter.Over(e.wb, s, o.Table, &want)
+	was := slices.Clone(s.HiddenRows)
 	show, err := judged.Judge(value)
 	if err != nil {
 		return res, err
@@ -177,7 +184,7 @@ func (e *Editor) Filter(sheet string, o FilterOptions) (FilterResult, error) {
 	if o.Table == "" && want.Active() {
 		if row := want.Ref.R2 + 1; !emptyIn(s, grid.Range{R1: row, C1: want.Ref.C1, R2: row, C2: want.Ref.C2}) {
 			what := "row"
-			if totalRow(s, want.Ref, row) {
+			if analyze.IsTotal(s, row, want.Ref) || totalRow(s, want.Ref, row) {
 				what = "the total in row"
 			}
 			res.note("%s %d stands right below the filter: Excel takes it in when someone reapplies the filter there; an empty row between them keeps it out", what, row)
@@ -187,6 +194,10 @@ func (e *Editor) Filter(sheet string, o FilterOptions) (FilterResult, error) {
 		return res, err
 	}
 	res = e.filterState(sheet, o.Table, res.Notes)
+	if o.Reapply {
+		says := filter.MovedWords(was, e.wb.Sheet(sheet).HiddenRows, rows.R1, rows.R2)
+		res.note("%s", cmp.Or(says, "the rows shown met the filter already"))
+	}
 	return res, nil
 }
 
@@ -196,7 +207,7 @@ func (e *Editor) Filter(sheet string, o FilterOptions) (FilterResult, error) {
 func (e *Editor) takeBelow(s *grid.Sheet, r *grid.Range) int {
 	n := 0
 	for row := r.R2 + 1; row <= s.Used().R2; row++ {
-		if emptyIn(s, grid.Range{R1: row, C1: r.C1, R2: row, C2: r.C2}) || totalRow(s, *r, row) {
+		if emptyIn(s, grid.Range{R1: row, C1: r.C1, R2: row, C2: r.C2}) || analyze.IsTotal(s, row, *r) || totalRow(s, *r, row) {
 			break
 		}
 		if _, _, ok := e.tableOver(s.Name, grid.Range{R1: row, C1: r.C1, R2: row, C2: r.C2}); ok {
@@ -259,24 +270,14 @@ func (e *Editor) setFilter(sheet, table string, has bool, was filter.On, want *f
 		}
 	}
 	// Excel shows every row the filter lets through, one hidden by hand too.
-	for i, yes := range show {
-		if row := rows.R1 + i; yes == s.RowHidden(row) {
-			if err := e.f.SetRowVisible(sheet, row, yes); err != nil {
-				return err
-			}
-		}
-	}
-	// Rows it no longer reaches show.
-	if has {
+	if has && was.Active() { // rows it no longer reaches show
 		for row := rows.R2 + 1; row <= was.Ref.R2; row++ {
-			if s.RowHidden(row) && was.Active() {
-				if err := e.f.SetRowVisible(sheet, row, true); err != nil {
-					return err
-				}
-			}
+			show = append(show, true)
 		}
 	}
-	e.rowsShown(sheet)
+	if err := e.showRows(sheet, rows.R1, show, s); err != nil {
+		return err
+	}
 	if table != "" {
 		_, i, err := e.tableIs(table)
 		if err != nil {
@@ -296,7 +297,7 @@ func (e *Editor) setFilter(sheet, table string, has bool, was filter.On, want *f
 	}
 	if !has || was.Ref != want.Ref {
 		r := want.Ref
-		if err := e.View(sheet, ViewOptions{Filter: &r}); err != nil {
+		if err := e.buttons(sheet, &r); err != nil {
 			return err
 		}
 	}
@@ -306,6 +307,82 @@ func (e *Editor) setFilter(sheet, table string, has bool, was filter.On, want *f
 	e.patches.filters[sheet] = want
 	e.edits++
 	return e.settleEdits()
+}
+
+// showRows shows the rows from first on, or hides them. was is the sheet with the
+// rows hidden now. A folded group one of whose rows comes to show is no longer
+// folded, as in Excel.
+func (e *Editor) showRows(sheet string, first int, show []bool, was *grid.Sheet) error {
+	var came []int
+	for i, yes := range show {
+		row := first + i
+		if yes != was.RowHidden(row) {
+			continue
+		}
+		if err := e.f.SetRowVisible(sheet, row, yes); err != nil {
+			return err
+		}
+		if yes {
+			came = append(came, row)
+		}
+	}
+	e.rowsShown(sheet)
+	if len(came) == 0 || len(was.Outline.FoldedRows) == 0 {
+		return nil
+	}
+	before, err := e.summaryBefore(sheet, false)
+	if err != nil {
+		return err
+	}
+	l, err := e.linesOf(sheet, false)
+	if err != nil {
+		return err
+	}
+	for _, mark := range was.Outline.FoldedRows {
+		st := l.get(mark)
+		if !st.folded {
+			continue
+		}
+		step := -1
+		if before {
+			step = 1
+		}
+		for k := mark + step; k > 0 && l.get(k).level > st.level; k += step {
+			if _, shows := slices.BinarySearch(came, k); shows {
+				st.folded = false
+				if err := l.set(mark, st); err != nil {
+					return err
+				}
+				break
+			}
+		}
+	}
+	return nil
+}
+
+// viewFilter puts filter buttons on a range for view and scripts, or takes them
+// off. A filter in use keeps its choice, over more rows or fewer too; another range
+// is refused, as filtering by it is.
+func (e *Editor) viewFilter(sheet string, at *grid.Range) error {
+	s := e.wb.Sheet(sheet)
+	if s == nil || e.patches.noFilter[sheet] {
+		return e.buttons(sheet, at)
+	}
+	on, has := filterOn(e.wb, s, "")
+	if !has || !on.Active() {
+		return e.buttons(sheet, at)
+	}
+	if at == nil {
+		_, err := e.Filter(sheet, FilterOptions{Off: true})
+		return err
+	}
+	r := clip(*at, e.used(sheet))
+	if r == on.Ref {
+		return nil
+	}
+	res, err := e.Filter(sheet, FilterOptions{Range: r, Reapply: true})
+	e.warnings = append(e.warnings, res.Notes...)
+	return err
 }
 
 // filterElement writes a filter's columns into its element; how its rows were
@@ -331,19 +408,15 @@ func (e *Editor) filterOff(sheet string, on filter.On) (FilterResult, error) {
 	res.Rows, res.Shown = rows.Rows(), rows.Rows()
 	s := e.wb.Sheet(sheet)
 	if on.Active() {
-		for row := rows.R1; row <= rows.R2; row++ {
-			if s.RowHidden(row) {
-				if err := e.f.SetRowVisible(sheet, row, true); err != nil {
-					return res, err
-				}
-			}
+		if err := e.showRows(sheet, rows.R1, slices.Repeat([]bool{true}, rows.Rows()), s); err != nil {
+			return res, err
 		}
 	} else if rows, shown := on.Counts(); shown < rows {
-		res.Shown, res.Hidden = shown, rows-shown // hidden by hand
+		res.Shown, res.Hidden, res.HiddenBy = shown, rows-shown, on.HiddenBy()
 	}
 	e.rowsShown(sheet)
 	if on.Table == "" {
-		return res, errors.Join(e.View(sheet, ViewOptions{NoFilter: true}), e.settleEdits())
+		return res, errors.Join(e.buttons(sheet, nil), e.settleEdits())
 	}
 	_, i, err := e.tableIs(on.Table)
 	if err != nil {
@@ -382,6 +455,9 @@ func StateOf(sheet string, on filter.On, ok bool) FilterResult {
 			res.Columns = append(res.Columns, FilterColumn{grid.ColName(on.Ref.C1 + c.ID), on.Label(c.ID), on.ColumnWords(c)})
 		}
 	}
+	if len(res.Columns) == 0 && res.Hidden > 0 {
+		res.HiddenBy = on.HiddenBy()
+	}
 	return res
 }
 
@@ -417,7 +493,8 @@ func (pt *patches) setFilter(b []byte, f *filter.Filter) []byte {
 
 // FilterReaders finds the formulas that work out many cells of which a filter
 // hides some: those that count the hidden ones all the same (SUM), and those that
-// leave them out (SUBTOTAL, AGGREGATE).
+// leave them out (SUBTOTAL, AGGREGATE with an odd option). One that does both
+// counts them.
 func FilterReaders(wb *grid.Workbook, sheet string, r grid.Range) (count, leave []string) {
 	s := wb.Sheet(sheet)
 	var tables []formula.Table
@@ -435,13 +512,7 @@ func FilterReaders(wb *grid.Workbook, sheet string, r grid.Range) (count, leave 
 	}
 	for _, on := range wb.Sheets {
 		on.Each(on.Used(), func(row, col int, c *grid.Cell) {
-			if c.Formula == "" {
-				return
-			}
-			calls := formula.Calls(c.Formula)
-			sums := slices.ContainsFunc(calls, func(f string) bool { return sumsUp[f] })
-			leaves := slices.ContainsFunc(calls, func(f string) bool { return f == "SUBTOTAL" || f == "AGGREGATE" })
-			if !sums && !leaves {
+			if c.Formula == "" || !strings.Contains(c.Formula, "(") {
 				return
 			}
 			text := c.Formula
@@ -450,32 +521,96 @@ func FilterReaders(wb *grid.Workbook, sheet string, r grid.Range) (count, leave 
 					text = formula.TableToCells(text, on.Name, row, col, t)
 				}
 			}
-			if !slices.ContainsFunc(formula.RefUses(text), func(u formula.RefUse) bool {
-				return strings.EqualFold(cmp.Or(u.Sheet, on.Name), sheet) && hides(u.Range)
-			}) {
-				return
+			for _, n := range wb.Names {
+				if !strings.Contains(n.Ref, "!") || strings.Contains(n.Ref, "(") {
+					continue // no cells written out
+				}
+				text = formula.NameToCells(text, on.Name, n, func(home string) bool {
+					ref, ok := wb.Defined(home)(n.Name)
+					return ok && strings.TrimPrefix(ref, "=") == strings.TrimPrefix(n.Ref, "=")
+				})
+			}
+			counts, leaves := false, false
+			for _, u := range formula.RefCalls(text) {
+				if !strings.EqualFold(cmp.Or(u.Sheet, on.Name), sheet) || !hides(u.Range) {
+					continue
+				}
+				switch readsHidden(u) {
+				case hiddenCounted:
+					counts = true
+				case hiddenLeft:
+					leaves = true
+				}
 			}
 			at := grid.CellName(row, col)
 			if on != s {
 				at = grid.FormatRef(on.Name, grid.Range{R1: row, C1: col, R2: row, C2: col})
 			}
-			if leaves {
-				leave = append(leave, at)
-			} else {
+			switch {
+			case counts:
 				count = append(count, at)
+			case leaves:
+				leave = append(leave, at)
 			}
 		})
 	}
 	return count, leave
 }
 
-var sumsUp = func() map[string]bool {
+const (
+	hiddenNot     = iota // it reads no values of the rows, or picks some out
+	hiddenCounted        // hidden rows with the others
+	hiddenLeft           // the rows shown alone
+)
+
+// readsHidden tells what the call a reference stands in does with rows a filter
+// hides.
+func readsHidden(u formula.CalledUse) int {
+	for i := len(u.In) - 1; i >= 0; i-- {
+		c := u.In[i]
+		switch {
+		case c.Name == "SUBTOTAL":
+			return hiddenLeft // by any of its functions, while a filter is in use
+		case c.Name == "AGGREGATE":
+			option := ""
+			if len(c.Args) > 1 {
+				option = strings.TrimSpace(c.Args[1])
+			}
+			switch n, err := strconv.Atoi(option); {
+			case option == "":
+				return hiddenCounted // 0
+			case err != nil:
+				return hiddenNot // worked out: which, it does not say
+			case engine.AggregateLeavesHidden(n):
+				return hiddenLeft
+			}
+			return hiddenCounted
+		case passesOn[c.Name]:
+			continue // what stands around it reads the cells
+		case picks[c.Name]:
+			return hiddenNot
+		case c.Within["SUBTOTAL"] && c.Within["OFFSET"]:
+			return hiddenLeft // SUMPRODUCT(SUBTOTAL(103,OFFSET(A2,ROW(A2:A9)-2,0))*B2:B9) weighs each row by whether it shows
+		}
+		return hiddenCounted
+	}
+	return hiddenNot // no function: each cell for itself
+}
+
+func wordSet(s string) map[string]bool {
 	m := map[string]bool{}
-	for _, f := range strings.Fields("SUM SUMIF SUMIFS SUMPRODUCT AVERAGE AVERAGEA AVERAGEIF AVERAGEIFS COUNT COUNTA COUNTBLANK COUNTIF COUNTIFS MIN MAX MINIFS MAXIFS MEDIAN MODE MODE.SNGL PRODUCT STDEV STDEV.S STDEV.P VAR VAR.S VAR.P LARGE SMALL PERCENTILE PERCENTILE.INC QUARTILE QUARTILE.INC GROUPBY PIVOTBY") {
+	for _, f := range strings.Fields(s) {
 		m[f] = true
 	}
 	return m
-}()
+}
+
+var (
+	// passesOn give cells to the function around them.
+	passesOn = wordSet("INDEX OFFSET CHOOSE INDIRECT")
+	// picks look one row up, or read where cells are and not what they hold.
+	picks = wordSet("ROW ROWS COLUMN COLUMNS AREAS ISREF SHEET SHEETS CELL ADDRESS FORMULATEXT ISFORMULA MATCH XMATCH LOOKUP VLOOKUP HLOOKUP XLOOKUP GETPIVOTDATA HYPERLINK")
+)
 
 // rejudge has the rows of a filter stand as its other columns' choices have
 // them, when columns from..to of the sheet go, as Excel does. Without do it only
@@ -544,17 +679,14 @@ func (e *Editor) rejudge(sheet, table string, from, to int, do bool) error {
 		return nil
 	}
 	n := 0
-	for i, yes := range show {
+	for _, yes := range show {
 		if yes {
 			n++
 		}
-		if row := rows.R1 + i; yes == s.RowHidden(row) {
-			if err := e.f.SetRowVisible(sheet, row, yes); err != nil {
-				return err
-			}
-		}
 	}
-	e.rowsShown(sheet)
+	if err := e.showRows(sheet, rows.R1, show, s); err != nil {
+		return err
+	}
 	if table != "" || len(left.Columns) > 0 {
 		e.warnings = append(e.warnings, fmt.Sprintf("the filter on column %s went with it, and the rows were judged by the rest again, as in Excel: %d of %s show", went, n, countOf(rows.Rows(), "row")))
 	}

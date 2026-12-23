@@ -94,6 +94,42 @@ func TestConditions(t *testing.T) {
 	}
 }
 
+// A number written in groups is not two numbers of a list.
+func TestGroupedNumber(t *testing.T) {
+	cells := numbersOf(1, 234.5, 1234.5, 5)
+	if got := shows(t, "in 1,234.5", cells); got[0] != '!' {
+		t.Errorf("in 1,234.5 shows %s", got)
+	}
+	if got := shows(t, "in 1, 5", cells); got != "ad" {
+		t.Errorf("in 1, 5 shows %s, want ad", got)
+	}
+}
+
+// Who hides a row: a filter, one beside it, or a hand.
+func TestHidingOf(t *testing.T) {
+	s := &grid.Sheet{Name: "S", HiddenRows: []grid.Run{{From: 3, To: 4}, {From: 8, To: 9}}}
+	for row, v := range []string{"State", "Open", "Shut", "Shut", "Open"} {
+		s.Set(row+1, 1, grid.Cell{Kind: grid.Text, Text: v})
+		s.Set(row+1, 5, grid.Cell{Kind: grid.Text, Text: v})
+	}
+	big := grid.Range{R1: 1, C1: 1, R2: 5, C2: 1}
+	xml := `<autoFilter ref="A1:A5"><filterColumn colId="0"><filters><filter val="Open"/></filters></filterColumn></autoFilter>`
+	s.Tables = []grid.NamedTable{{Name: "Big", Range: big, Filter: true, Choice: true, FilterXML: xml}, {Name: "Small", Range: grid.Range{R1: 1, C1: 5, R2: 9, C2: 5}, Filter: true}}
+	wb := &grid.Workbook{Sheets: []*grid.Sheet{s}}
+	h := HidingOf(wb, s)
+	if len(h.By) != 1 || h.By[0].Name() != "table Big" || CountRuns(h.By[0].Hidden) != 2 || len(h.ByHand) != 1 || h.ByHand[0] != (grid.Run{From: 8, To: 9}) {
+		t.Fatalf("hiding: %+v", h)
+	}
+	for _, on := range Of(wb, s) {
+		if on.Table == "Small" && on.HiddenBy() != "by hand and by the filter on table Big" {
+			t.Errorf("hidden %s", on.HiddenBy())
+		}
+	}
+	if says := MovedWords([]grid.Run{{From: 3, To: 4}}, []grid.Run{{From: 2, To: 2}, {From: 4, To: 4}}, 2, 5); says != "row 3 shows now, row 2 no longer shows" {
+		t.Error(says)
+	}
+}
+
 func TestSplit(t *testing.T) {
 	labels := []string{"Net", "Net sales", "Q1 / Units", "", "a = b"}
 	for in, want := range map[string]string{
@@ -103,6 +139,13 @@ func TestSplit(t *testing.T) {
 		if got := string(rune('0'+col)) + ":" + cond; err != nil || got != want {
 			t.Errorf("%q: %s %v, want %s", in, got, err, want)
 		}
+	}
+	twice := []string{"Name", "Amount", "Amount"}
+	if _, _, err := Split("Amount > 5", twice, 1); err == nil || !strings.Contains(err.Error(), "are called Amount: B, C") {
+		t.Errorf("one of two columns of one name is taken: %v", err)
+	}
+	if col, cond, err := Split("Amount (C) > 5", twice, 1); err != nil || col != 2 || cond != "> 5" {
+		t.Errorf("Amount (C) > 5: %d %q %v", col, cond, err)
 	}
 	if _, _, err := Split("Nets > 5", labels, 2); err == nil {
 		t.Error("a word that only begins with a header is taken for it")

@@ -8,7 +8,6 @@ import (
 	"text/tabwriter"
 
 	"github.com/eemax/sheets/internal/analyze"
-	"github.com/eemax/sheets/internal/filter"
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/spf13/cobra"
 )
@@ -114,9 +113,8 @@ written with {r} for the current row (D{r}-E{r}). A few sample rows follow.`,
 
 func profileTable(wb *grid.Workbook, s *grid.Sheet, reg analyze.Region, sample int) peekTable {
 	pt := peekTable{regionInfo: describeRegion(wb, s, reg), TotalRow: reg.TotalRow}
-	pt.HiddenRows = hiddenRuns(filter.ByHand(wb, s), reg.Range.R1, reg.Range.R2, strconv.Itoa)
 	pt.HiddenCols = hiddenRuns(s.HiddenCols, reg.Range.C1, reg.Range.C2, grid.ColName)
-	pt.Filters = filtersOver(wb, s, reg.Range)
+	pt.Filters, pt.HiddenRows = filtersOver(wb, s, reg.Range)
 	pt.Groups = groupsOf(s, reg.Range)
 	if pt.Kind == "cell" {
 		pt.Kind = "block"
@@ -268,7 +266,7 @@ func (a *app) printPeek(file string, wb *grid.Workbook, s *grid.Sheet, res peekR
 		}
 		head = append(head, rows)
 		head = append(head, hiddenAndGrouped(t.HiddenRows, t.HiddenCols, t.Groups)...)
-		head = append(head, filterSaid(t.Filters, "")...)
+		head = append(head, filterSaid(t.Filters, false)...)
 		a.printf("%s\n", strings.Join(head, " · "))
 
 		tw := tabwriter.NewWriter(a.stdout, 0, 0, 2, ' ', 0)

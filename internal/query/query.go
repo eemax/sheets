@@ -222,11 +222,19 @@ func Hidden(wb *grid.Workbook, tables []*Table, q string) []string {
 		if !mentioned(q, t.Name) || t.sheet == nil || len(t.parts) == 0 {
 			continue
 		}
-		for _, on := range filter.InUse(wb, t.sheet) {
-			rows, shown := on.Counts()
-			if hidden := rows - shown; hidden > 0 && !on.Rows().Intersect(t.parts[0].body).Empty() {
-				out = append(out, fmt.Sprintf("%s is filtered (%s): the %s it hides counted here too", Quote(t.Name), on.Words(), map[bool]string{true: "row", false: fmt.Sprintf("%d rows", hidden)}[hidden == 1]))
+		body := t.parts[0].body
+		h := filter.HidingOf(wb, t.sheet).Within(body.R1, body.R2)
+		for _, on := range h.By {
+			n := filter.CountRuns(on.Hidden)
+			if n == 0 {
+				continue
 			}
+			rows := map[bool]string{true: "row", false: fmt.Sprintf("%d rows", n)}[n == 1]
+			if on.Rows().Intersect(body).Empty() {
+				out = append(out, fmt.Sprintf("the filter on %s (%s) hides %s of %s too: read all the same, unless the WHERE leaves %s out", on.Name(), on.Words(), map[bool]string{true: "a row", false: rows}[n == 1], Quote(t.Name), map[bool]string{true: "it", false: "them"}[n == 1]))
+				continue
+			}
+			out = append(out, fmt.Sprintf("%s is filtered (%s): the %s it hides %s read too, unless the WHERE leaves %s out", Quote(t.Name), on.Words(), rows, map[bool]string{true: "is", false: "are"}[n == 1], map[bool]string{true: "it", false: "them"}[n == 1]))
 		}
 	}
 	return out
