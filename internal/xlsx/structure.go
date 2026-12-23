@@ -436,7 +436,6 @@ func (e *Editor) relines(target string, cols, whole bool, ins *lineInsert, rewri
 	// What the lines do to each formula takes longest, and none waits for
 	// another's.
 	texts, reach := make([]string, len(all)), make([]bool, len(all))
-	rs.linked("", "") // so that what rs notes of its names is noted
 	sideBySide(len(all), func(from, to int) {
 		for i := from; i < to; i++ {
 			f := all[i]

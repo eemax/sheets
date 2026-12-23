@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"text/tabwriter"
 
 	"github.com/eemax/sheets/internal/book"
@@ -436,7 +437,7 @@ func (a *app) against(path, before string, res *checkResult, cr *xlsx.CheckResul
 			out.Summary.NewUnlike = out.Formats.Cells
 		}
 	}
-	rangeReads = r.reads
+	rangeReads.Store(int64(r.reads))
 	out.sides, out.renamed = [2]*sideOf{A, B}, r.renamed
 	if !out.ValuesOnly {
 		out.FeaturesLost, out.FeaturesChanged = compareFeatures(r.fa, r.fb, r.renamed, r.tables, r.shiftRef)
@@ -516,7 +517,7 @@ func (r *report) formats() (*changeFormats, error) {
 // rangeReads is how many cells the last check --against read one by one to
 // tell what a total over them gives (for a test: a column of running totals
 // must read each cell once, not once for each total).
-var rangeReads int
+var rangeReads atomic.Int64
 
 // report works out an againstResult.
 type report struct {

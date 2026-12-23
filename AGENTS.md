@@ -52,6 +52,10 @@ and CSV files without Excel. Module `github.com/eemax/sheets`.
     case for one command. A command that reads
     or writes another file does it with `a.readFile`, `a.beside` and `a.makeFile`
     (`files.go`), never `os`: a held workbook's command may not touch the disk.
+  - Versions of a workbook share what is known of it, and other workbooks are at work
+    beside them: work a thing out before it is shared, or guard it, and keep no setting
+    of one command in a package's variable. `TestAtOnce` and `TestSharedAtOnce` under
+    `-race` hold it to that.
   - An edit that moves cells records it (`recordOp`, `recordSort`, `recordSheet` in
     `internal/xlsx/went.go`), or the package leads places wrongly. A command that
     finds by itself where its cells go says so with `a.put`, and one that gives

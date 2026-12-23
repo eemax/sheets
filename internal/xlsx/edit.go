@@ -11,6 +11,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
@@ -32,6 +33,8 @@ type Editor struct {
 	patches  *patches
 	warnings []string
 	data     []byte // the file as opened; nil for a new file
+	// budget is the time saving may take to compute results; 0: recalcBudget.
+	budget time.Duration
 	// structural is set once rows, columns or sheets were inserted,
 	// deleted or renamed.
 	structural  bool

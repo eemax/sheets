@@ -63,6 +63,7 @@ type readAll struct {
 	x      *depIndex
 	placed sync.Once
 	at     map[cellKey]int32 // see place
+	let    sync.Once
 }
 
 // formulasRead lists the formulas of a workbook as it was opened.
@@ -115,13 +116,13 @@ func (a *readAll) index() {
 }
 
 // settle makes both and lets go of what only it and the graph of circular
-// references are made from.
+// references are made from. Two versions of a workbook may ask it of one at once.
 func (a *readAll) settle() {
 	var wg sync.WaitGroup
 	wg.Go(a.place)
 	a.index()
 	wg.Wait()
-	a.reads = nil
+	a.let.Do(func() { a.reads = nil })
 }
 
 // readings counts the times all formulas of a workbook were read, for tests.
@@ -140,12 +141,11 @@ func setCalc(fs []*formulaAt, rs *resolver) {
 func readThem(fs []*formulaAt, rs *resolver) *reading {
 	readings.Add(1)
 	a := &readAll{keys: make([]cellKey, len(fs)), calc: make([]string, len(fs)), reads: make([]readFormula, len(fs)), loose: map[int]bool{}}
-	for name, defs := range rs.names { // first, so that what rs notes of its names is noted
+	for name, defs := range rs.names {
 		for _, d := range defs {
 			a.linked = a.linked || rs.linked(d.text, d.scope) || rs.linked(name, d.scope)
 		}
 	}
-	rs.linked("", "")
 	lower := map[string]string{}
 	for _, f := range fs {
 		if _, ok := lower[f.sheet]; !ok {

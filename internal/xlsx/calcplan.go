@@ -56,11 +56,18 @@ func (rs *resolver) calcText(f *formulaAt) string {
 	return text
 }
 
-// placeNames gives the names that stand for cells of a table those cells.
+// placeNames gives the names that stand for cells of a table those cells, and
+// notes what is asked of all names: the last step of making a resolver.
 func (rs *resolver) placeNames() {
 	for _, defs := range rs.names {
 		for i := range defs {
-			defs[i].text = rs.calcText(&formulaAt{text: defs[i].text})
+			text := rs.calcText(&formulaAt{text: defs[i].text})
+			defs[i].text = text
+			rs.links = rs.links || strings.Contains(text, "[")
+			if !rs.sums {
+				up := strings.ToUpper(text)
+				rs.sums = strings.Contains(up, "SUBTOTAL") || strings.Contains(up, "AGGREGATE")
+			}
 		}
 	}
 }

@@ -201,10 +201,11 @@ func (st *State) told() *reading {
 // from has a state take what the edit that made it knew of its formulas.
 func (st *State) from(res *calcResult) *State {
 	if res != nil && res.reads != nil {
-		if r := res.reads; !r.acyclic && !r.outside {
+		r := *res.reads // it may be that of the state before, which others read
+		if !r.acyclic && !r.outside {
 			r.acyclic = !res.cycle && !r.linked
 		}
-		st.reads.Store(res.reads)
+		st.reads.Store(&r)
 	}
 	return st
 }

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"strconv"
+	"time"
 
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/eemax/sheets/internal/input"
@@ -61,6 +62,18 @@ func OpenAuto(path string, data []byte) (*Auto, error) {
 // Streaming tells whether no edit has needed the full editor so far.
 func (a *Auto) Streaming() bool { return a.e == nil }
 
+// allow gives saving its time to compute results; 0: the usual.
+func (e *Editor) allow(budget time.Duration) { e.budget = budget }
+
+func (a *Auto) allow(budget time.Duration) {
+	if a.s != nil {
+		a.s.budget = budget
+	}
+	if a.e != nil {
+		a.e.allow(budget)
+	}
+}
+
 // full hands the session to the full editor.
 func (a *Auto) full() (*Editor, error) {
 	if a.e != nil {
@@ -92,6 +105,7 @@ func (a *Auto) full() (*Editor, error) {
 	if err != nil {
 		return nil, err
 	}
+	e.budget = a.s.budget
 	if a.handed == nil {
 		e.reads = a.s.st.told()
 	} else {

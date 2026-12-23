@@ -23,7 +23,8 @@ import (
 // number: each result is current, or absent until Excel computes it.
 
 // recalcBudget bounds the time spent computing results when saving; the
-// formulas left over lose their stored results.
+// formulas left over lose their stored results. An editor may be given another
+// (see Editor.budget): two workbooks are saved at once, each in its own time.
 var recalcBudget = 15 * time.Second
 
 // cellKey is a cell; sheet is lower-cased, as Excel compares sheet names.
@@ -299,7 +300,9 @@ func (t *rowTree) find(r int, fn func(id int)) {
 	}
 }
 
-// resolver turns the names and tables a formula uses into ranges.
+// resolver turns the names and tables a formula uses into ranges. It is made whole
+// (see placeNames) and then only read: the versions of a held workbook share one,
+// and several goroutines ask it at once.
 type resolver struct {
 	names  map[string][]nameDef // lower-cased name → definitions
 	tables []tableNow
@@ -307,13 +310,13 @@ type resolver struct {
 	// their headers this session, which it takes when saved (nil: none).
 	renames func(text, sheet string, row, col int) string
 	arrays  map[cellKey]bool // cells anchoring array formulas, where there are tables
-	links   linkNames        // which names lead to another workbook (see external.go)
+	links   bool             // some name's text may lead to another workbook (see external.go)
+	sums    bool             // some name's text calls SUBTOTAL or AGGREGATE
 	sheets  []string         // in order, for references across several (Jan:Mar!B2)
 	moved   bool             // rows, columns or sheets changed: such references may take in others now
 	// told keeps what valueReads and depsOf told of formulas, where the
 	// resolver serves one edit after another of a held workbook; nil: it does not.
 	told *toldReads
-	sums *bool // some name's text calls SUBTOTAL or AGGREGATE; nil until asked
 }
 
 type nameDef struct {
@@ -403,17 +406,7 @@ func wbResolver(wb *grid.Workbook) *resolver {
 // subtotals tells whether a formula leaves hidden rows out: by SUBTOTAL or
 // AGGREGATE, its own or that of a name it uses, however deep.
 func (rs *resolver) subtotals(f *formulaAt) bool {
-	if rs.sums == nil {
-		sums := false
-		for _, defs := range rs.names {
-			for _, d := range defs {
-				up := strings.ToUpper(d.text)
-				sums = sums || strings.Contains(up, "SUBTOTAL") || strings.Contains(up, "AGGREGATE")
-			}
-		}
-		rs.sums = &sums
-	}
-	if up := strings.ToUpper(calcOf(f)); !*rs.sums && !strings.Contains(up, "SUBTOTAL") && !strings.Contains(up, "AGGREGATE") {
+	if up := strings.ToUpper(calcOf(f)); !rs.sums && !strings.Contains(up, "SUBTOTAL") && !strings.Contains(up, "AGGREGATE") {
 		return false // its names call neither, whatever they are
 	}
 	return rs.subtotalsIn(calcOf(f), map[string]bool{})
@@ -542,6 +535,7 @@ type calcState struct {
 	shown     map[string]bool       // sheets, lower-cased, whose hidden rows or filter changed
 	regrown   map[cellKey]bool      // among changed, formulas only regrown as Excel would (see Editor.regrown)
 	edited    bool                  // rows, columns or sheets changed
+	budget    time.Duration         // for computing results; 0: recalcBudget
 	// restore stores again the results of formulas not recomputed: an
 	// edit of rows took them off with their formulas (see relines).
 	restore bool
@@ -659,7 +653,7 @@ func (e *Editor) results() (calcResult, error) {
 	if err != nil {
 		return calcResult{}, err
 	}
-	st := calcState{was: e.reads, formulas: all, rs: e.resolver(), changed: e.changed, carried: e.carried, recompute: e.recompute, regrown: e.regrown, shown: e.shown,
+	st := calcState{budget: e.budget, was: e.reads, formulas: all, rs: e.resolver(), changed: e.changed, carried: e.carried, recompute: e.recompute, regrown: e.regrown, shown: e.shown,
 		edited: e.structural || e.sheetsChanged, restore: e.lines != nil, unshared: e.unshared, order: e.sheetIndex, calcFile: e.calcFile,
 		dynamic: func(sheet string, row, col int) bool { return e.wasDynamic(sheet, grid.CellName(row, col)) }}
 	if e.wb != nil {
@@ -796,7 +790,7 @@ func (st calcState) unchanged(fs []*formulaAt) bool {
 // computeResults works out the results to store for a session's state.
 func computeResults(st calcState) (calcResult, error) {
 	out := calcResult{results: map[string]map[string]grid.Cell{}, dropped: map[cellKey]string{}}
-	all, rs := st.formulas, st.rs
+	all, rs, budget := st.formulas, st.rs, cmp.Or(st.budget, recalcBudget)
 	if st.known == nil {
 		rs.moved = st.edited
 	}
@@ -967,7 +961,7 @@ func computeResults(st calcState) (calcResult, error) {
 		}
 		eng = engine.New(book)
 		eng.Date1904 = st.date1904
-		deadline := time.Now().Add(recalcBudget)
+		deadline := time.Now().Add(budget)
 		arrays := book.(arraysBook).arraysIn
 		j = newJudge(eng, newCycleGraph(list, values, arrays), rs, computing, plan, func(f *formulaAt) (grid.Cell, bool) {
 			return f.stored, f.stored.Kind != grid.Empty && !f.pending
@@ -1172,7 +1166,7 @@ func computeResults(st calcState) (calcResult, error) {
 	}
 	if left > 0 {
 		out.warnings = append(out.warnings, fmt.Sprintf("stopped computing formula results after %s; %s that this change reaches %s no stored result until Excel computes them",
-			recalcBudget, countOf(left, "formula"), map[bool]string{true: "has", false: "have"}[left == 1]))
+			budget, countOf(left, "formula"), map[bool]string{true: "has", false: "have"}[left == 1]))
 	}
 	return out, nil
 }

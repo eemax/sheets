@@ -332,12 +332,12 @@ func TestAgainstCausesRunningTotalsFast(t *testing.T) {
 		{"insert two", 0, []string{"rows", "insert", "Data!5", "-n", "2"}},
 	} {
 		after := edited(t, before, filepath.Join(dir, "a.xlsx"), c.cmd)
-		rangeReads = 0
+		rangeReads.Store(0)
 		r, _ := against(t, after, before)
 		if len(r.Unexplained) != 0 || r.Summary.Moved < c.moved {
 			t.Errorf("%s: %+v", c.name, r.Summary)
 		}
-		if rangeReads > 20*rows {
+		if rangeReads := int(rangeReads.Load()); rangeReads > 20*rows {
 			t.Errorf("%s: %d cells read one by one to tell what the totals give: not linear in the %d rows (n²/2 is %d)", c.name, rangeReads, rows, rows*rows/2)
 		}
 	}

@@ -11,6 +11,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
@@ -67,6 +68,7 @@ type streamCell struct {
 
 // StreamEditor: see above.
 type StreamEditor struct {
+	budget  time.Duration // see Editor.budget
 	typedAs typedAs
 	// st is the held workbook edited, when a program holds it, facts what is
 	// known of it, and known its formulas looked at (see facts.go, quick.go).
@@ -870,7 +872,6 @@ func (s *StreamEditor) lines(sheet string, op streamOp) error {
 	}
 	keys := slices.Collect(maps.Keys(before))
 	reach := make([]bool, len(keys))
-	rs.linked("", "") // so that what rs notes of its names is noted
 	sideBySide(len(keys), func(from, to int) {
 		for i := from; i < to; i++ {
 			f := before[keys[i]]

@@ -246,9 +246,6 @@ func (k keptValues) ExternalExtent(book int, sheet string) (int, int, bool) {
 	return k.Linked.ExternalExtent(book, sheet)
 }
 
-// linkNames remembers whether any name of a workbook leads to another.
-type linkNames struct{ looked, any bool }
-
 // linked tells whether a formula reads another workbook, itself or through
 // a name (Rates, where that stands for [1]Data!$B$2:$B$9).
 func (rs *resolver) linked(text, sheet string) bool {
@@ -268,15 +265,7 @@ func (rs *resolver) reads(text, sheet string, depth int, is func(string) bool) b
 	if strings.Contains(text, "[") && is(text) {
 		return true
 	}
-	if !rs.links.looked {
-		rs.links.looked = true
-		for _, defs := range rs.names {
-			for _, d := range defs {
-				rs.links.any = rs.links.any || strings.Contains(d.text, "[")
-			}
-		}
-	}
-	if !rs.links.any || depth > 8 {
+	if !rs.links || depth > 8 {
 		return false
 	}
 	for _, n := range formula.DepsOf(text).Names {
