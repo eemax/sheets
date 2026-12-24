@@ -244,3 +244,30 @@ func ExampleWorkbook_Bytes_csv() {
 	// "Cap";1,50;"a; b"
 	// Bag;13,25;
 }
+
+// Two workbooks a program holds, asked together; the price was typed just now.
+func ExampleQuery() {
+	prices, err := sheets.Open("prices.csv", []byte("Item,Price\nCap,20\nBag,35\n"))
+	if err != nil {
+		panic(err)
+	}
+	change, err := prices.Run(sheets.Cmd("set", "B2", "25"))
+	if err != nil {
+		panic(err)
+	}
+	answer, err := sheets.Query(
+		"SELECT c.Item, p.Price - c.Price AS Margin FROM costs.Costs c JOIN list.prices p USING (Item) ORDER BY Margin",
+		map[string]*sheets.Workbook{"costs": costs(), "list": change.After})
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	fmt.Println(answer.Columns)
+	for _, row := range answer.Rows {
+		fmt.Println(row...)
+	}
+	// Output:
+	// [Item Margin]
+	// Cap 21
+	// Bag 26
+}

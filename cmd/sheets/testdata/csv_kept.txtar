@@ -1,0 +1,35 @@
+# A CSV file goes on being written the way it is: separator, decimal comma, quotes,
+# line ends, and a last line without one.
+exec sheets set semi.csv B3 9.75
+cmp semi.csv want.csv
+exec sheets convert want.csv copy.csv
+cmp copy.csv want.csv
+exec sheets convert want.csv plain.csv --delimiter ,
+cmp plain.csv plain.want
+
+# A workbook made of one is written back the way that one is.
+exec sheets convert want.csv book.xlsx
+exec sheets set book.xlsx B2 2.25
+exec sheets convert book.xlsx back.csv --like want.csv
+cmp back.csv back.want
+! exec sheets convert book.xlsx back.csv --like want.csv --delimiter ,
+stderr '--like'
+! exec sheets convert book.xlsx back.csv --like gone.csv
+stderr 'gone.csv'
+
+-- semi.csv --
+Item;Price;Note
+"Cap";1,50;"a; b"
+Bag;12,00;
+-- want.csv --
+Item;Price;Note
+"Cap";1,50;"a; b"
+Bag;9,75;
+-- back.want --
+Item;Price;Note
+"Cap";2,25;"a; b"
+Bag;9,75;
+-- plain.want --
+Item,Price,Note
+Cap,1.5,a; b
+Bag,9.75,

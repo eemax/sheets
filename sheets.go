@@ -55,6 +55,20 @@
 // one of its own, and has it for all with Run and the same words. Filters gives the
 // filters the file has, in those words.
 //
+// Functions lists the functions formulas are worked out with, and their arguments, for
+// a program that helps while one is typed. Why tells why the result of a cell is not
+// known, and which cell that comes from.
+//
+// Query asks several workbooks together, in SQL, each by the name it is given.
+//
+// # A CSV file
+//
+// A .csv file goes on being written the way it is: separator, decimal comma, quotes,
+// encoding and byte mark, line ends. A row no command touched stays as it is to the
+// byte, wherever it went, and so do the values left alone in one that was. What the
+// file's encoding has no letter for is refused, and named. AsLike writes a workbook
+// that was made of such a file the way the file is.
+//
 // # A history
 //
 // A History is a workbook and the changes made to it, any of which can be taken

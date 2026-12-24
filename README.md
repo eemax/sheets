@@ -110,7 +110,7 @@ instructions, and `sheets agent-docs TOPIC` for a topic.
 | `peek <file> [sheet\|range]` | Profiles each column: type, value range or distinct values, formula patterns, sample rows |
 | `read <file> [range]` | Prints cells with row numbers and column letters, paged; `--formulas`, `--format tsv\|csv\|json` |
 | `find <file> <text>` | Finds cells by value; `--regex`, `--exact`, `--formulas` |
-| `query <file> [sql]` | SQL (SQLite) over the detected tables; `--schema`, `--into Sheet` writes the result back |
+| `query <file> [sql]` | SQL (SQLite) over the detected tables; `--schema`, `--into Sheet` writes the result back, `--with other.xlsx` reads others beside it |
 | `lint <file>` | Finds error values, broken references, inconsistent formulas, totals that miss rows, numbers stored as text, ...; exits 1 on errors |
 | `diff <old> <new>`, `diff <file>` | Compares workbooks with rows and columns aligned first; with one file, shows what the last change did |
 | `chart add\|set\|list\|delete` | Adds charts in the house style, refusing ones that would mislead |
@@ -133,10 +133,11 @@ instructions, and `sheets agent-docs TOPIC` for a topic.
 | `clear <file> <target>` | Clears contents; `--format`, `--notes`, `--links`, `--all` |
 | `replace <file> <find> <with> [target]` | Find and replace in values, or `--formulas`; `--exact`, `--regex` |
 | `note`, `link` | Notes and hyperlinks on cells; `--list` |
-| `convert <from> <to>` | Between .xlsx and .csv/.tsv |
+| `convert <from> <to>` | Between .xlsx and .csv/.tsv; `--like original.csv` writes the way that file is written |
 | `do <file>` | Runs a script of commands against one file: one save, one undo step, nothing saved on an error |
 | `script <file> [script.ts]` | Runs an Office Script (TypeScript or JavaScript, Excel's ExcelScript API) against the file: reads give computed values, one save, one undo step |
 | `undo <file>` | Restores the file to before the last change sheets made; `--list` |
+| `functions [word]` | Lists the functions sheets calculates, with their arguments |
 | `agent-docs` | Prints the guide for agents: the skill's instructions, a topic (`agent-docs style`), or `all` ([agent-docs.md](internal/cli/agent-docs.md)) |
 | `skill` | Prints the agent skill's `SKILL.md`, or installs the skill folder (`--install`; see [The agent skill](#the-agent-skill)) |
 
@@ -304,6 +305,18 @@ rows, err := shown.Order("Price:desc")                               // in which
 change, err := book.Run(sheets.Cmd("filter", "Products", units.Words)) // for everybody
 ```
 
+Workbooks it holds are asked together in SQL, each by the name it is given; and it can
+offer the functions there are, and tell why a result is not known:
+
+```go
+answer, err := sheets.Query("SELECT o.Item, o.Units * p.Price FROM orders.Sheet1 o JOIN prices.List p USING (Item)",
+    map[string]*sheets.Workbook{"orders": orders, "prices": prices})
+for _, f := range sheets.Functions() { fmt.Println(f) } // SUMIFS(sum_range, criteria_range1, criteria1, ...)
+why, from := book.Why(place)                            // and the cell that comes from
+```
+
+A `.csv` file is written again the way it was, every row left alone to the byte.
+
 A typed cell is answered in 30 to 50 ms in a workbook of 44,000 formulas.
 Each change says where every cell went (`Change.Way`), and `View` gives what is
 needed to draw a sheet. Nothing touches the disk, and there is no process beside
@@ -372,7 +385,7 @@ differences stay plain numbers.
   format. Analysis and output only see this model. `internal/book` picks the
   implementation for a file's extension. CSV (`internal/delim`) is read
   straight into the model, and edited through an .xlsx workbook in memory
-  that is written back in the file's own dialect: rows whose values no edit
+  that is written back in the file's own dialect: rows and values no edit
   changed are written as they were, byte for byte.
 - `internal/xlsx` reads .xlsx with its own streaming XML parser. It is fast
   (`peek` on 20k rows with 20k formulas takes about half a second) and

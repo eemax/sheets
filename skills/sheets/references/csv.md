@@ -4,11 +4,13 @@
     sheets sort data.csv data Amount:desc
     sheets convert data.csv data.xlsx      # then: sheets fmt data.xlsx
     sheets convert book.xlsx sales.csv --sheet Sales
+    sheets convert book.xlsx sales.csv --like original.csv
 
 - A .csv or .tsv file is one sheet named after the file. Reading commands,
   `write`, `set`, `sort`, `replace`, `clear`, `copy`, `move`, `rows` and
-  `cols` work on it directly. Its delimiter (also `;` with decimal commas), encoding
-  and line breaks are kept, and rows no edit touched stay byte for byte.
+  `cols` work on it directly. Its delimiter (also `;` with decimal commas), quotes,
+  encoding and line breaks are kept, and rows no edit touched stay byte for
+  byte. A character its encoding lacks is refused, and named.
 - A CSV file holds values only: formulas are saved as their results, and
   formatting, charts or more sheets need `convert` to .xlsx first. Its
   change report counts the cells written, and nothing more.
@@ -17,4 +19,7 @@
   raises every price by 5%. New values take the style of their column
   (`1.311,45` in a `1.249,00` column).
 - `convert` to CSV writes plain values (1200, 2026-03-01, 12%); `--bom`
-  helps Excel read accented letters.
+  helps Excel read accented letters. `--like original.csv` writes the way
+  that file is written, and rows it holds too as they stand there: for a
+  workbook made of a CSV file that goes back where it came from. From CSV to
+  CSV all stays as it is, unless `--delimiter` or `--bom` ask otherwise.

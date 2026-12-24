@@ -114,7 +114,7 @@ func onKept(w *sheets.Workbook, late everyForm, last string) bool {
 
 var everyFile = sync.OnceValue(func() []byte {
 	w, _ := sheets.New("other.xlsx")
-	c, err := w.Run(sheets.Cmd("set", "S!A1", "name"))
+	c, err := w.Run(sheets.Cmd("set", "S!A1", "name", "S!B1", "rank", "S!A2", "xis", "S!B2", "1", "S!A3", "chi", "S!B3", "2"))
 	if err != nil {
 		panic(err)
 	}
@@ -272,7 +272,7 @@ var everyForms = map[string][]everyForm{
 	"table total": forms(form("table total Deals net=sum")), "table style": forms(form("table style Deals TableStyleMedium2")), "table remove": forms(form("table remove Deals")),
 	"check": forms(form("check"), form("check «S»![price]«a»")), "lint": forms(form("lint --sheet «S»")), "info": forms(form("info")), "find": forms(form("find «A» --sheet «S»")), "diff": forms(form("diff other.xlsx")), "agent-docs": forms(form("agent-docs sort")), "functions": forms(form("functions sum")),
 	"query": forms(form("query SELECT~name,price~FROM~\"«S»\"~ORDER~BY~price --into Q"), form("query SELECT~*~FROM~Deals~ORDER~BY~net --into Z!D1"), order("query SELECT~_row~FROM~Deals --into Q"),
-		form("query SELECT~*~FROM~x --table x=T!A1:[high]«t.end» --into Q")),
+		form("query SELECT~*~FROM~x --table x=T!A1:[high]«t.end» --into Q"), form("query SELECT~d.name,o.*~FROM~Deals~d,other.S~o --with other.xlsx --into Q")),
 	// Those whose words do not tell: made again only where nothing moved.
 	"do": forms(everyForm{words: []string{"do"}, input: "set S!C3 1\n"}), "script": forms(everyForm{words: []string{"script"}, input: "workbook.getWorksheet('S').getRange('C3').setValue(1)"},
 		everyForm{words: []string{"script"}, input: "workbook.getTable('Deals').deleteRowsAt(1, 1)"}, everyForm{words: []string{"script"}, input: "workbook.getTable('Deals').addRow(-1, ['xis', 5, 1])"}),
@@ -436,7 +436,7 @@ func (p *everyPlace) command(f everyForm, pick everyPick, row string) (sheets.Co
 		x, there := p.fill(w, pick, row)
 		c.Words, ok = append(c.Words, x), ok && there
 	}
-	if f.words[0] == "diff" { // with a workbook that comes along
+	if f.words[0] == "diff" || slices.Contains(f.words, "other.xlsx") { // with a workbook that comes along
 		c.Files = map[string][]byte{"other.xlsx": everyFile()}
 	}
 	if f.input != "" {
