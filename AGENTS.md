@@ -97,7 +97,8 @@ and CSV files without Excel. Module `github.com/eemax/sheets`.
   `~/portal/bin/portal check fast` runs vet and the tests while you work;
   `portal check full` (all three above, `-race` on everything) before a
   build reports. Each records a pass on the code, so no other role reruns
-  it (`.portal-checks.yaml`, `scripts/check.sh`).
+  it (`.portal-checks.yaml`, `scripts/check.sh`). Beside other builds,
+  `CHECK_STAGES=2 GOMAXPROCS=2` keeps it to about four cores.
 - **A test for both editors** goes in `cmd/sheets/testdata/both`: each
   script there runs with the streaming editor and with the full one. To run
   one: `go test ./cmd/sheets -run 'TestScriptsBothEditors/.*/<name>'` (without

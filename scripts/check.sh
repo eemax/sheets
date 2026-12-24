@@ -98,7 +98,17 @@ trap 'exit 130' INT TERM
 # 137 s with the stages one after the other (57 s plain, 4 s stream, 66 s
 # -race), the 110 s bar's reason (fuzzer-long's audit, f3.3).
 start() {
-  local label=$1; shift
+  local label=$1 p busy; shift
+  # Beside other work: CHECK_STAGES=2 has at most two of them at once, and GOMAXPROCS says
+  # how many processors each takes.
+  while [ -n "${CHECK_STAGES:-}" ]; do
+    busy=0
+    for p in ${pids[@]+"${pids[@]}"}; do
+      if kill -0 "$p" 2>/dev/null; then busy=$((busy + 1)); fi
+    done
+    [ "$busy" -ge "$CHECK_STAGES" ] || break
+    sleep 1
+  done
   echo "== $label: go test $*"
   (
     set +e
