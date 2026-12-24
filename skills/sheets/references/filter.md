@@ -16,6 +16,8 @@
   `blank`, `top 10`, `bottom 5%`, `above average`; two comparisons on a column
   join with `and` or `or`. Dates: `>= 2026-03-01`, `in 2026-03`, `in March`,
   `in Q1`. As in Excel, `=` and `in` go by what cells show, `>` by the value.
+  `blank` is the empty cells; `= "blank"` is the text blank, as any value may
+  stand in quotes.
 - **Hidden rows still count** in SUM and COUNTIF; `SUBTOTAL(109,…)` leaves them
   out, and Excel's charts do unless told otherwise. The output names the formulas that count them.
 - Values changed under a filter leave the rows as they stand, as in Excel; a

@@ -3,6 +3,7 @@ package xlsx
 import (
 	"bytes"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -117,5 +118,48 @@ func TestRowsOdd(t *testing.T) {
 		if whole != pieces || !strings.Contains(whole, "1.5") {
 			t.Errorf("%s\nwhole:  %s\npieces: %s", rows, whole, pieces)
 		}
+	}
+}
+
+// The sheet an array spills over is read in pieces before its cells are written, as it was
+// for the formula: working out the results had excelize let go of it. What is written is
+// the same as without.
+func TestSpillReadsAside(t *testing.T) {
+	was := wideRows
+	defer func() { wideRows = was }()
+	data := fixtures(t)["testdata/tables.xlsx"]
+	run := func(size int) (parts []zipPart, aside int64) {
+		wideRows = size
+		e, err := openEditorOn("tables.xlsx", data, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer e.Close()
+		sheet := e.f.GetSheetList()[0]
+		e.ready(sheet)
+		if err := e.Set(sheet, 20, 9, input.Value{Kind: grid.Text, Formula: "SEQUENCE(5,2)"}); err != nil {
+			t.Fatal(err)
+		}
+		before := rowsAside.Load()
+		if parts, _, err = e.written(); err != nil {
+			t.Fatal(err)
+		}
+		return parts, rowsAside.Load() - before
+	}
+	whole, none := run(1 << 40)
+	pieces, some := run(1)
+	if none != 0 || some == 0 {
+		t.Errorf("read in pieces %d times, and %d where no sheet is large enough", some, none)
+	}
+	if len(whole) != len(pieces) {
+		t.Fatalf("%d parts, in pieces %d", len(whole), len(pieces))
+	}
+	for i, p := range whole {
+		if q := pieces[i]; p.name != q.name || !bytes.Equal(p.data, q.data) {
+			t.Errorf("%s differs in pieces", p.name)
+		}
+	}
+	if !bytes.Contains(whole[slices.IndexFunc(whole, func(p zipPart) bool { return strings.HasSuffix(p.name, "sheet1.xml") })].data, []byte(`ref="I20:J24"`)) {
+		t.Error("the array is not laid out")
 	}
 }

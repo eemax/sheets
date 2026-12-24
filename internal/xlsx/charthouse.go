@@ -882,6 +882,9 @@ func labelled(b []byte) string {
 // chart reads it (nameKey): a sheet copied in Excel has its own of the same
 // name.
 func chartNames(wb []byte) map[string]string {
+	if !bytes.Contains(wb, []byte(`"`+recordPrefix+"chart")) {
+		return map[string]string{}
+	}
 	var sheets []string
 	for _, tag := range sheetTag.FindAll(wb, -1) {
 		n, _ := tagAttr(tag, "name")

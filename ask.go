@@ -107,7 +107,7 @@ type Choice struct {
 	Rows  int // how many show it
 	// Word says this line, and no other, in a condition's list. So
 	// "State in " + a.Word + ", " + b.Word has these two. "" is rare: a text that reads
-	// like a date beside that date, a cell that shows "blank" beside blank ones.
+	// like a date beside that date.
 	Word  string
 	Day   bool // a date
 	Blank bool // the line of the empty cells, which comes last

@@ -46,6 +46,11 @@ func Read(filename string) (*grid.Workbook, error) {
 	}
 	wb.Path = filename
 	wb.Size = int64(len(data))
+	if st, ok := HeldState(filename); ok && st != nil {
+		if n, there := st.size(); there { // data may be the file not packed yet
+			wb.Size = n
+		}
+	}
 	return wb, nil
 }
 

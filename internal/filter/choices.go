@@ -114,9 +114,6 @@ func Choices(cells []Cell, show []bool, d1904 bool) []Choice {
 		}
 		return nil
 	})
-	if texts.has("blank") || other[textKey("blank")] {
-		blanks.Word = ""
-	}
 	all = append(all, blanks)
 	return slices.DeleteFunc(all, func(c Choice) bool { return c.Rows == 0 })
 }

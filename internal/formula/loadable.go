@@ -297,6 +297,9 @@ func Loadable(stored string) error {
 				return err
 			}
 			if x.name == "" {
+				if x.n == 0 && x.kind == argEmpty && !x.sign && x.last == argEmpty {
+					return errors.New("a parenthesis has nothing in it")
+				}
 				// A parenthesis is what stands in it.
 				if err := x.union(); err != nil {
 					return err

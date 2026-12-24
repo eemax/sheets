@@ -351,6 +351,13 @@ func (st *State) whole() bool {
 	return st.data != nil
 }
 
+// size is how large the file is, where it is there, put together.
+func (st *State) size() (n int64, there bool) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	return int64(len(st.data)), st.data != nil
+}
+
 // written tells whether the file is there without writing it.
 func (st *State) written() bool {
 	st.mu.Lock()
