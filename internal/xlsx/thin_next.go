@@ -9,8 +9,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 
+	"github.com/eemax/sheets/internal/fault"
 	"github.com/eemax/sheets/internal/grid"
 )
 
@@ -23,7 +23,7 @@ import (
 // thinPart is a file's package without the rows of its sheets, made once for all the
 // versions that share it.
 type thinPart struct {
-	once sync.Once
+	once fault.Once
 	data []byte
 	err  error
 }
