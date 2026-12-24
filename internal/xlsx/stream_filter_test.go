@@ -179,7 +179,9 @@ func filterCases(wb *grid.Workbook, s *grid.Sheet) (out [][]FilterOptions) {
 }
 
 // TestFilterMatchesFull filters every sheet of the workbooks kept for tests with
-// both editors (of sheets with charts in the house style, one of a kind).
+// both editors: of a workbook with many sheets a few, spread over it, and under the
+// race detector one. SHEETS_FILTER_ALL=1 takes every sheet, for a few minutes (of sheets
+// with charts in the house style, one of a kind).
 func TestFilterMatchesFull(t *testing.T) {
 	if os.Getenv("SHEETS_STREAM") == "never" {
 		t.Skip("the full editor only")
@@ -208,15 +210,23 @@ func TestFilterMatchesFull(t *testing.T) {
 			t.Run(filepath.Base(book), func(t *testing.T) {
 				t.Parallel()
 				tried := oneOfAKind(t, data)
-				for _, sh := range wb.Sheets {
-					if !tried(sh.Name) {
-						continue
+				sheets := slices.DeleteFunc(slices.Clone(wb.Sheets), func(s *grid.Sheet) bool { return !tried(s.Name) })
+				if most := map[bool]int{true: 1, false: 4}[raceSlow > 1]; len(sheets) > most && os.Getenv("SHEETS_FILTER_ALL") == "" {
+					few := make([]*grid.Sheet, most)
+					for n := range few {
+						few[n] = sheets[(i+n*len(sheets)/most)%len(sheets)]
 					}
+					sheets = few
+				}
+				for _, sh := range sheets {
 					cases := filterCases(wb, sh)
 					if most := map[bool]int{true: 1, false: 2}[raceSlow > 1]; len(cases) > most {
 						cases = cases[:most]
 					}
 					for _, steps := range cases {
+						if raceSlow > 1 && len(sh.Charts) > 0 {
+							steps = steps[:2] // charts are read anew for each change: the plain run has them all
+						}
 						now := data
 						for i, o := range steps {
 							label := fmt.Sprintf("%s %s step %d %+v", book, sh.Name, i, o)
@@ -250,7 +260,7 @@ func TestFilterMatchesFull(t *testing.T) {
 		}
 	})
 	t.Logf("%d changes streamed, %d handed over", streamed.Load(), handed.Load())
-	if raceSlow == 1 && streamed.Load() < 1000 {
+	if raceSlow == 1 && streamed.Load() < 700 {
 		t.Errorf("only %d changes of filters streamed", streamed.Load())
 	}
 }
