@@ -791,8 +791,8 @@ func (p *pkg) workbookParts() (wbPath, relsPath string, sheets map[string]string
 			}
 		}
 	}
-	var wbx xWorkbook
-	if err := p.decode(wbPath, &wbx); err != nil {
+	list, err := p.sheetList(wbPath)
+	if err != nil {
 		return "", "", nil, fmt.Errorf("reading workbook: %w", err)
 	}
 	dir := path.Dir(wbPath)
@@ -806,12 +806,29 @@ func (p *pkg) workbookParts() (wbPath, relsPath string, sheets map[string]string
 		byID[r.ID] = r.Target
 	}
 	sheets = map[string]string{}
-	for _, s := range wbx.Sheets {
+	for _, s := range list {
 		if t, ok := byID[s.relID()]; ok {
 			sheets[s.Name] = t
 		}
 	}
 	return wbPath, relsPath, sheets, nil
+}
+
+// sheetList are the sheets the workbook part names. Its names are passed over, which may
+// be thousands (each style laid is recorded in one), and an edit asks several times.
+func (p *pkg) sheetList(wbPath string) ([]xSheet, error) {
+	if b, err := p.raw(wbPath); err == nil {
+		from, to := bytes.Index(b, []byte("<definedNames>")), bytes.LastIndex(b, []byte("</definedNames>"))
+		if from >= 0 && to > from && !bytes.Contains(b, []byte("<!--")) {
+			var wbx xWorkbook
+			if xml.Unmarshal(slices.Concat(b[:from], b[to+len("</definedNames>"):]), &wbx) == nil {
+				return wbx.Sheets, nil
+			}
+		}
+	}
+	var wbx xWorkbook
+	err := p.decode(wbPath, &wbx)
+	return wbx.Sheets, err
 }
 
 // ensureMetadata returns the cm index of dynamic array cell metadata,

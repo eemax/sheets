@@ -154,12 +154,15 @@ func (p *pkg) drawnSheets() map[string]string {
 	for name, part := range sheets {
 		out[name] = part
 	}
-	var wbx xWorkbook
 	rels, err := p.rels(relsPath, path.Dir(wbPath))
-	if err != nil || p.decode(wbPath, &wbx) != nil {
+	if err != nil {
 		return out
 	}
-	for _, s := range wbx.Sheets {
+	list, err := p.sheetList(wbPath)
+	if err != nil {
+		return out
+	}
+	for _, s := range list {
 		for _, r := range rels {
 			if r.ID == s.relID() && strings.HasSuffix(r.Type, "/chartsheet") {
 				out[s.Name] = r.Target
