@@ -249,6 +249,22 @@ func TestQueryNames(t *testing.T) {
 	if got := sum("SELECT COUNT(*) FROM ("+strings.Join(each[:10], " UNION ALL ")+")", many); got != "[[20]]" {
 		t.Error(got)
 	}
+	// A workbook is one named only where its whole name stands, before the table's.
+	letters := map[string]*Workbook{}
+	for c := 'a'; c <= 'z'; c++ {
+		letters[string(c)] = one
+	}
+	letters["b1"], letters["b2"], letters["b12"] = one, two, one
+	for _, c := range []struct{ sql, want string }{
+		{"SELECT Item FROM a.List ORDER BY Item", "[[Bag] [Cap]]"},
+		{"SELECT SUM(b2.List.Price) FROM b2 . List /* c.List */ WHERE Item <> 'd.List' -- e.List", "[[7]]"},
+		{"SELECT SUM(Price) FROM [b2].'List'", "[[7]]"},
+		{"SELECT SUM(x.Price) FROM `b12`.\"list\" x", "[[3]]"},
+	} {
+		if got := sum(c.sql, letters); got != c.want {
+			t.Errorf("%s\n got %s\nwant %s", c.sql, got, c.want)
+		}
+	}
 	// The command on a held workbook, with one beside it and with itself as it was.
 	was, _ := one.Bytes()
 	c, err := one.Run(Cmd("set", "List!B2", "10"), Command{Words: []string{"query", "SELECT n.Item, n.Price - o.Price AS Up FROM List n JOIN was.List o USING (Item)", "--with", "was=before.xlsx", "--into", "Up"},

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"math"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -245,11 +246,73 @@ func (t *Table) hidden() []string {
 	return out
 }
 
-// mentioned reports whether a query may refer to a table, or a workbook: its name
-// appears in the text.
-func mentioned(q, name string) bool {
-	q, name = strings.ToLower(q), strings.ToLower(name)
-	return strings.Contains(q, name) || strings.Contains(q, strings.ReplaceAll(name, `"`, `""`))
+// named is a name in SQL, or what could be one, and the one before it with a dot
+// between, both in lower case.
+type named struct{ before, name string }
+
+// namesIn are the names a query holds: words, and what stands in quotes, 'these' too,
+// which SQLite takes for a name where one has to stand. Comments hold none.
+func namesIn(q string) []named {
+	var out []named
+	last, dot := "", false // the name just before, and whether a dot came after it
+	add := func(name string) {
+		n := named{name: strings.ToLower(name)}
+		if dot {
+			n.before = last
+		}
+		out = append(out, n)
+		last, dot = n.name, false
+	}
+	for i := 0; i < len(q); {
+		c := q[i]
+		skip := func(end string, from int) int { // to after what ends it
+			if n := strings.Index(q[from:], end); n >= 0 {
+				return from + n + len(end)
+			}
+			return len(q)
+		}
+		switch {
+		case strings.HasPrefix(q[i:], "--"):
+			i = skip("\n", i+2)
+		case strings.HasPrefix(q[i:], "/*"):
+			i = skip("*/", i+2)
+		case strings.IndexByte(" \t\r\n\f", c) >= 0:
+			i++
+		case c == '.':
+			i, dot = i+1, last != ""
+		case c == '[':
+			end := skip("]", i+1)
+			add(strings.TrimSuffix(q[i+1:end], "]"))
+			i = end
+		case c == '"' || c == '`' || c == '\'':
+			var name strings.Builder
+			for i++; i < len(q); i++ {
+				if q[i] == c {
+					if i+1 == len(q) || q[i+1] != c {
+						break
+					}
+					i++ // a doubled quote is one of the name
+				}
+				name.WriteByte(q[i])
+			}
+			i++
+			add(name.String())
+		case inName(c):
+			from := i
+			for i < len(q) && inName(q[i]) {
+				i++
+			}
+			add(q[from:i])
+		default:
+			i++
+			last, dot = "", false
+		}
+	}
+	return out
+}
+
+func inName(c byte) bool {
+	return c == '_' || c == '$' || c >= 0x80 || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
 }
 
 // Said is the table as SQL names it.
@@ -293,31 +356,22 @@ func Name(name string, tables []*Table, lock sync.Locker) error {
 // those of several workbooks alike in name, where a query that does not say whose it
 // means has no answer: own, the workbook it is asked of, comes before the others.
 func reads(tables []*Table, q, own string) (read []*Table, shared [][]*Table) {
+	any, whose := map[string]bool{}, map[named]bool{}
+	for _, n := range namesIn(q) {
+		any[n.name], whose[n] = true, true
+	}
 	alike := map[string][]*Table{}
-	var names []string
 	for _, t := range tables {
-		if mentioned(q, t.Name) {
-			k := strings.ToLower(t.Name)
-			if alike[k] == nil {
-				names = append(names, k)
-			}
-			alike[k] = append(alike[k], t)
-		}
-	}
-	needed := map[*Table]bool{}
-	for _, k := range names {
-		of, owned := alike[k], false
-		for _, t := range of {
-			owned = owned || t.Book == own
-			needed[t] = len(of) == 1 || t.Book == own || mentioned(q, t.Book)
-		}
-		if len(of) > 1 && !owned {
-			shared = append(shared, of)
-		}
+		k := strings.ToLower(t.Name)
+		alike[k] = append(alike[k], t)
 	}
 	for _, t := range tables {
-		if needed[t] {
+		k := strings.ToLower(t.Name)
+		if any[k] && (len(alike[k]) == 1 || t.Book == own || whose[named{strings.ToLower(t.Book), k}]) {
 			read = append(read, t)
+		}
+		if of := alike[k]; any[k] && len(of) > 1 && t == of[0] && !slices.ContainsFunc(of, func(t *Table) bool { return t.Book == own }) {
+			shared = append(shared, of)
 		}
 	}
 	return read, shared
