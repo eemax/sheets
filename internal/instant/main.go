@@ -4,6 +4,7 @@
 //
 //	go run ./internal/instant              all files, 5 times each
 //	go run ./internal/instant -n 9 large.xlsx
+//	go run ./internal/instant -acts        every editing command (acts.go)
 //
 // It makes its files itself, in memory, and leaves none. Each time is a process of
 // its own. The numbers are milliseconds by the clock and of processor time, the
@@ -36,7 +37,14 @@ func main() {
 	times := flag.Int("n", 5, "times each")
 	one := flag.String("one", "", "")
 	questions := flag.Bool("questions", false, "")
+	acts := newActFlags()
 	flag.Parse()
+	if *acts.on {
+		if err := actsMain(acts, *times); err != nil {
+			fatal(err)
+		}
+		return
+	}
 	if *one != "" {
 		if err := json.NewEncoder(os.Stdout).Encode(measure(*one, *questions)); err != nil {
 			fatal(err)
