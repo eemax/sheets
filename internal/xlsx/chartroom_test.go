@@ -9,7 +9,7 @@ import (
 // labelsOf draws a chart and gives its labels as they stand.
 func labelsOf(s ChartSpec) []labelBox {
 	s.Font, s.div = "Calibri", 1
-	d := &draw{spec: s, cells: s, id: 1, w: float64(s.Width), h: float64(s.Height), accent: rgb(Palette[0]), face: s.Font}
+	d := &draw{spec: s, cells: s, whole: s, id: 1, w: float64(s.Width), h: float64(s.Height), accent: rgb(Palette[0]), face: s.Font}
 	d.title()
 	d.left, d.right, d.bottom = 16, 16, 28 // as body does
 	if s.Type == "pie" {

@@ -39,7 +39,7 @@ exec sheets chart add bars.xlsx Rang --type bar --title 'Tyskland är störst'
 stdout 'Tyskland stands out, as the title names it'
 exec sheets sort bars.xlsx Rang Land
 part bars.xlsx xl/workbook.xml
-stdout 'name="_sheets.chart1.focus" localSheetId="0" hidden="1">IF\(INDEX\(Rang!\$A\$2:\$A\$5,4\)=(&#34;|&quot;)Tyskland'
+stdout 'name="_sheets.chart1.focus" localSheetId="0" hidden="1">IF\(AND\(INDEX\(Rang!\$A\$2:\$A\$5,4\)=(&#34;|&quot;)Tyskland'
 exec sheets set bars.xlsx Rang!A5 BRD
 stdout '^to finish: the title of the chart at Rang!D1 still says Tyskland, now called BRD: sheets chart set bars.xlsx .Rang!D1. --title .BRD är störst.$'
 part bars.xlsx xl/workbook.xml

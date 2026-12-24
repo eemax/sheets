@@ -30,7 +30,7 @@ part chart_hand_copied.xlsx xl/charts/chart2.xml
 stdout '(&#39;|'')ranking \(2\)(&#39;|'')!_sheets.chart2.focus'
 part chart_hand_copied.xlsx xl/workbook.xml
 stdout 'name="_sheets.chart1.focus" localSheetId="0" hidden="1">IF\(INDEX\(ranking!'
-stdout 'name="_sheets.chart2.focus" localSheetId="1" hidden="1">IF\(INDEX\((&#39;|'')ranking \(2\)'
+stdout 'name="_sheets.chart2.focus" localSheetId="1" hidden="1">IF\(AND\(INDEX\((&#39;|'')ranking \(2\)'
 
 # A row put in, without a date, and two lines brought together: Excel leaves
 # their names one on the other. Apart again, and by date, at point 11 of 0 to

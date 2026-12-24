@@ -4,9 +4,10 @@ import (
 	"cmp"
 	"fmt"
 	"math"
+	"regexp"
 	"slices"
-	"strconv"
 	"strings"
+	"time"
 
 	"github.com/eemax/sheets/internal/grid"
 )
@@ -46,6 +47,11 @@ type ChartSpec struct {
 
 	// Worked out by fill.
 	Points         int
+	hidden         []bool // the points on lines out of sight, which Excel neither draws nor counts; nil for none (seen)
+	logical        bool   // the categories are TRUE and FALSE
+	date1904       bool
+	tally          string // cells to count the points by that are in sight: "" where neither the names nor the values have one for each
+	sums           bool   // some values are themselves subtotals, which SUBTOTAL leaves out
 	CategoryText   []string
 	CategoryData   []float64 // of dates and numbers; nil for text
 	CategoryFormat string    // number format of the category axis (dates, scatter x)
@@ -102,6 +108,17 @@ func cellsOf(wb *grid.Workbook, ref string) (cells []*grid.Cell, ok bool) {
 	return cells, true
 }
 
+// called is the name of a series: its cell's text, or what is typed.
+func (sr SeriesSpec) called(wb *grid.Workbook) string {
+	if c, ok := cellsOf(wb, sr.Name); ok && len(c) == 1 {
+		return shownText(wb, c[0])
+	}
+	if sr.Name != "" {
+		return ""
+	}
+	return sr.Text
+}
+
 func shownText(wb *grid.Workbook, c *grid.Cell) string {
 	if c == nil {
 		return ""
@@ -137,17 +154,25 @@ func (s *ChartSpec) fill(wb *grid.Workbook) error {
 		return fmt.Errorf("%s is not one row or column of cells", s.Categories)
 	}
 	s.CategoryText, s.CategoryData, s.CategoryFormat, s.TimeUnit = nil, nil, "", ""
-	numbers := 0
+	s.date1904 = wb.Date1904
+	numbers, logicals, others := 0, 0, 0
 	for _, c := range cats {
 		s.CategoryText = append(s.CategoryText, shownText(wb, c))
-		if c != nil && c.Kind == grid.Number {
+		switch {
+		case c == nil || c.IsEmpty():
+		case c.Kind == grid.Number:
 			numbers++
+		case c.Kind == grid.Bool:
+			logicals++
+		default:
+			others++
 		}
 	}
+	s.logical = logicals > 0 && numbers+others == 0
 	data, cf := numbersOf(wb, cats)
 	if cf.Kind.IsTemporal() && numbers > 0 && numbers*2 >= len(cats) {
 		s.CategoryData = data
-		if s.TimeUnit, s.CategoryFormat = dateSpan(data); s.Type != "scatter" && s.TimeUnit != "" {
+		if s.TimeUnit, s.CategoryFormat = dateSpan(data, wb.Date1904); s.Type != "scatter" && s.TimeUnit != "" {
 			// Excel's axis of dates knows no time of day: below one, each
 			// point has its place.
 			if f := clockSpan(data); f != "" {
@@ -187,6 +212,7 @@ func (s *ChartSpec) fill(wb *grid.Workbook) error {
 	if len(s.Series) == 0 {
 		return nil
 	}
+	s.outOfSight(wb)
 
 	if s.Focus == FocusCategory {
 		if s.placed && s.FocusAt < len(cats) && s.CategoryText[s.FocusAt] != "" {
@@ -197,10 +223,8 @@ func (s *ChartSpec) fill(wb *grid.Workbook) error {
 		if s.FocusAt < 0 {
 			s.Focus, s.FocusText, s.lost = FocusNone, "", s.FocusText
 			s.twins = s.FocusAt == -2
-		} else if c := cats[s.FocusAt]; c.Kind == grid.Number {
-			s.FocusValue = strconv.FormatFloat(c.Num, 'g', -1, 64)
 		} else {
-			s.FocusValue = `"` + strings.ReplaceAll(c.Text, `"`, `""`) + `"`
+			s.FocusValue = literal(cats[s.FocusAt])
 		}
 	}
 	if s.Focus != FocusCategory {
@@ -382,8 +406,8 @@ func decimalsOf(ss []SeriesSpec) int {
 	n := 0
 	for _, sr := range ss {
 		for _, v := range sr.Data {
-			for isNum(v) && n < 4 {
-				if k := v * math.Pow(10, float64(n)); math.Abs(k-math.Round(k)) < 1e-6 {
+			for isNum(v) && n < 10 {
+				if k := v * math.Pow(10, float64(n)); math.Abs(k-math.Round(k)) < 1e-6*min(1, math.Abs(k)) || k == 0 {
 					break
 				}
 				n++
@@ -394,29 +418,150 @@ func decimalsOf(ss []SeriesSpec) int {
 }
 
 // dateSpan is how far apart dates are, and how an axis writes them. Excel
-// writes the months in its own language.
-func dateSpan(days []float64) (unit, format string) {
-	least, last := math.Inf(1), math.NaN()
-	from, to := math.Inf(1), math.Inf(-1)
-	for _, v := range days {
-		if math.IsNaN(v) {
-			continue
+// writes the months in its own language. An axis in months has one place for all
+// the days of a month, and one in years for a year: they are counted in only where
+// no two dates share one, in whichever order they stand (weeks four by four begin
+// twice in some months, a year of 52 weeks twice in some years).
+func dateSpan(days []float64, date1904 bool) (unit, format string) {
+	at := slices.DeleteFunc(slices.Clone(days), func(v float64) bool { return !isNum(v) })
+	slices.Sort(at)
+	at = slices.Compact(at)
+	if len(at) == 0 {
+		return "days", "d mmm"
+	}
+	months, years := true, len(at) > 1
+	var was time.Time
+	for i, v := range at {
+		day := grid.SerialToTime(v, date1904)
+		if i > 0 {
+			months = months && v-at[i-1] >= 28 && (day.Year() != was.Year() || day.Month() != was.Month())
+			years = years && day.Year() != was.Year() && v-at[i-1] >= 360
 		}
-		from, to = min(from, v), max(to, v)
-		if gap := math.Abs(v - last); gap > 0 {
-			least = min(least, gap)
-		}
-		last = v
+		was = day
 	}
 	switch {
-	case least >= 360 && !math.IsInf(least, 1):
+	case years:
 		return "years", "yyyy"
-	case least >= 28:
+	case months:
 		return "months", "mmm yy"
-	case to-from > 300: // the same day comes round again
+	case at[len(at)-1]-at[0] > 300: // the same day comes round again
 		return "days", "mmm yy"
 	}
 	return "days", "d mmm"
+}
+
+// subtotals are formulas that SUBTOTAL takes no notice of.
+var subtotals = regexp.MustCompile(`(?i)\b(?:SUBTOTAL|AGGREGATE)\(`)
+
+// outOfSight notes which points stand on lines that are hidden, by a filter or by
+// hand. Excel leaves them out of the chart, and counts the points that are left:
+// the colour of point 4 is that of the fourth shown. Where nothing is shown there
+// is nothing to count, and the chart is written as if all were.
+func (s *ChartSpec) outOfSight(wb *grid.Workbook) {
+	s.hidden, s.tally, s.sums = nil, "", false
+	for _, ref := range []string{s.Series[0].Values, s.Categories} {
+		cells, _ := cellsOf(wb, ref)
+		full := len(cells) == s.Points
+		for _, c := range cells {
+			full = full && c != nil && !c.IsEmpty()
+			if c != nil && subtotals.MatchString(c.Formula) {
+				full, s.sums = false, s.sums || ref == s.Series[0].Values
+			}
+		}
+		if full {
+			s.tally = ref
+		}
+	}
+	name, r, ok := chartArea(s.Series[0].Values)
+	sh := wb.Sheet(name)
+	if !ok || sh == nil {
+		return
+	}
+	is := func(i int) bool { return sh.RowHidden(r.R1 + i) }
+	if r.R1 == r.R2 && r.C1 != r.C2 {
+		is = func(i int) bool { return sh.ColHidden(r.C1 + i) }
+	}
+	hidden, n := make([]bool, s.Points), 0
+	for i := range hidden {
+		if hidden[i] = is(i); hidden[i] {
+			n++
+		}
+	}
+	if n > 0 && n < s.Points {
+		s.hidden = hidden
+	}
+}
+
+// asidePoint, with the row of the chart added, is the number of a mark whose point is not
+// shown, or has another mark: past every point there can be, so that it stands on
+// none, and says which row it is of.
+const asidePoint = 1 << 20
+
+// seen is a filled spec with the points that are shown alone, as Excel draws and
+// counts them. FocusAt is -1 where what stands out is not among them.
+func (s ChartSpec) seen() ChartSpec {
+	if s.hidden == nil {
+		return s
+	}
+	kept := func(n int) (rows []int) {
+		for i := range n {
+			if i >= len(s.hidden) || !s.hidden[i] {
+				rows = append(rows, i)
+			}
+		}
+		return rows
+	}
+	series := slices.Clone(s.Series)
+	for k := range series {
+		var data []float64
+		for _, i := range kept(len(series[k].Data)) {
+			data = append(data, series[k].Data[i])
+		}
+		series[k].Data = data
+	}
+	var text []string
+	for _, i := range kept(len(s.CategoryText)) {
+		text = append(text, s.CategoryText[i])
+	}
+	if s.CategoryData != nil {
+		var days []float64
+		for _, i := range kept(len(s.CategoryData)) {
+			days = append(days, s.CategoryData[i])
+		}
+		s.CategoryData = days
+	}
+	if s.Focus == FocusCategory {
+		s.FocusAt = slices.Index(kept(s.Points), s.FocusAt)
+	}
+	s.Series, s.CategoryText, s.Points, s.hidden = series, text, len(kept(s.Points)), nil
+	return s
+}
+
+// rowOf is the row of the point with a number in the chart, -1 for none: the
+// reverse of seen and inOrder.
+func (s *ChartSpec) rowOf(point int) int {
+	if point >= asidePoint {
+		if point -= asidePoint; point < s.Points {
+			return point
+		}
+		return -1
+	}
+	if shown := s.seen(); point >= 0 {
+		if o := shown.order(); point < len(o) {
+			point = o[point]
+		}
+	}
+	for i, out := range s.hidden {
+		if !out {
+			if point--; point < 0 {
+				return i
+			}
+		}
+	}
+	if s.hidden != nil {
+		return -1
+	}
+	return point
 }
 
 // officeAccents are the first accent colours of the themes Excel comes with.
@@ -484,7 +629,7 @@ func (s ChartSpec) inOrder() ChartSpec {
 		}
 	}
 	if s.Focus == FocusCategory {
-		s.FocusAt = max(slices.Index(order, s.FocusAt), 0)
+		s.FocusAt = slices.Index(order, s.FocusAt) // -1 where it is out of sight
 	}
 	s.Series, s.CategoryText, s.CategoryData = series, text, days
 	return s

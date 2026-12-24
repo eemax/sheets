@@ -731,13 +731,26 @@ func (was seen) changed(now seen, f toFinish, cmds [][]string) (out []string) {
 			say("%s has new rules %s", at, b)
 		}
 	}
+	// A chart in the house style is drawn again where rows it reads are shown or hidden.
 	for part, a := range was.charts {
 		if b, ok := now.charts[part]; !ok {
 			say("%s is gone", part)
-		} else if a != b && (!has("chart") || was.drawn[part] == "" || was.drawn[part] != now.drawn[part]) {
+		} else if a != b && (!has("chart") && !has("filter") || was.drawn[part] == "" || was.drawn[part] != now.drawn[part]) {
 			say("%s: something but its ranges changed", part)
 		}
+		// What covers a colour (_sheets.chart1.focus) reads what the others do.
+		read := func(refs []string) (out []string) {
+			for _, r := range refs {
+				if !strings.Contains(r, "!_sheets.chart") && !slices.Contains(out, r) {
+					out = append(out, r)
+				}
+			}
+			return out
+		}
 		ra, rb := was.refs[part], now.refs[part]
+		if len(ra) != len(rb) {
+			ra, rb = read(ra), read(rb)
+		}
 		if !slices.Equal(ra, rb) && (!has("chart") || len(ra) != len(rb)) {
 			say("%s: it read %s and reads %s", part, ra, rb)
 		}

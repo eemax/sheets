@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"unicode/utf16"
 
 	"github.com/eemax/sheets/internal/grid"
 )
@@ -31,8 +32,8 @@ import (
 
 var (
 	houseMark   = regexp.MustCompile(`\bname="sheets chart (\d+)( \(focus chosen\))?"`)
-	chartNameID = regexp.MustCompile(`^` + regexp.QuoteMeta(recordPrefix) + `chart(\d+)\.focus$`)
-	chartNameEl = regexp.MustCompile(`<((?:\w+:)?)definedName\b[^>]*\bname="(` + regexp.QuoteMeta(recordPrefix) + `chart\d+\.focus)"[^>]*>([^<]*)</(?:\w+:)?definedName>`)
+	chartNameID = regexp.MustCompile(`^` + regexp.QuoteMeta(recordPrefix) + `chart(\d+)\.(?:focus|follow)$`)
+	chartNameEl = regexp.MustCompile(`<((?:\w+:)?)definedName\b[^>]*\bname="(` + regexp.QuoteMeta(recordPrefix) + `chart\d+\.(?:focus|follow))"[^>]*>([^<]*)</(?:\w+:)?definedName>`)
 	anchorExt   = regexp.MustCompile(`<(?:\w+:)?ext\b[^>]*\bcx="(\d+)"[^>]*\bcy="(\d+)"`)
 	namesOpened = regexp.MustCompile(`<(?:\w+:)?definedNames[\s/>]`)
 	namesClosed = regexp.MustCompile(`</(?:\w+:)?definedNames>`)
@@ -42,24 +43,46 @@ var (
 	pointEl     = regexp.MustCompile(`(?s)<(?:\w+:)?dPt>.*?</(?:\w+:)?dPt>`)
 	fillEl      = regexp.MustCompile(`(?s)<(?:\w+:)?solidFill>.*?</(?:\w+:)?solidFill>`)
 	sheetTag    = regexp.MustCompile(`<(?:\w+:)?sheet\b[^>]*>`)
-	coverRef    = regexp.MustCompile(`(<(?:\w+:)?f>)[^<]*!` + regexp.QuoteMeta(recordPrefix) + `chart\d+\.focus(</)`)
-	coverName   = regexp.MustCompile(`!(` + regexp.QuoteMeta(recordPrefix) + `chart\d+\.focus)$`)
-	coverID     = regexp.MustCompile(`!` + regexp.QuoteMeta(recordPrefix) + `chart(\d+)\.focus</`)
-	figureIs    = regexp.MustCompile(`^(?:IF\(|CHOOSE\(.*?IF\()AND\(INDEX\(.*?\)=(?:"(?:[^"]|"")*"|-?[0-9.eE+-]+),INDEX\([^)]*\)=(-?[0-9.eE+-]+)\)`)
-	focusIs     = regexp.MustCompile(`^.*?=("(?:[^"]|"")*"|-?[0-9.eE+-]+)[,)]`)
+	coverRef    = regexp.MustCompile(`(<(?:\w+:)?f>)[^<]*!` + regexp.QuoteMeta(recordPrefix) + `chart\d+\.(focus|follow)(</)`)
+	coverName   = regexp.MustCompile(`!(` + regexp.QuoteMeta(recordPrefix) + `chart\d+\.(?:focus|follow))$`)
+	coverID     = regexp.MustCompile(`!` + regexp.QuoteMeta(recordPrefix) + `chart(\d+)\.(?:focus|follow)</`)
+	figureIs    = regexp.MustCompile(`^(?:IF\(|CHOOSE\(.*?IF\()AND\(INDEX\(.*?\)=(?:` + literalIs + `),INDEX\([^)]*\)=(-?[0-9.eE+-]+)[,)]`)
+	focusIs     = regexp.MustCompile(`^.*?=(` + literalIs + `)[,)]`)
 )
+
+// literalIs is a cell as a formula has it (literal).
+const literalIs = `"(?:[^"]|"")*"(?:&"(?:[^"]|"")*")*|TRUE|FALSE|-?[0-9.eE+-]+`
 
 // houseName is what the drawing of a chart in the house style is called: its
 // number, and whether what stands out in it was chosen with --focus.
 func houseName(id int, chosen bool) string {
 	return fmt.Sprintf("sheets chart %d", id) + map[bool]string{true: " (focus chosen)"}[chosen]
 }
-func focusName(id int) string { return fmt.Sprintf(recordPrefix+"chart%d.focus", id) }
+func focusName(id int) string  { return fmt.Sprintf(recordPrefix+"chart%d.focus", id) }
+func followName(id int) string { return fmt.Sprintf(recordPrefix+"chart%d.follow", id) }
 
-// focusRef is that name as the chart reads it, on the sheet of its cells.
-func (s *ChartSpec) focusRef(id int) string {
+// focusRef and followRef are those names as the chart reads them, on the sheet of
+// its cells.
+func (s *ChartSpec) focusRef(id int) string  { return s.home() + "!" + focusName(id) }
+func (s *ChartSpec) followRef(id int) string { return s.home() + "!" + followName(id) }
+
+func (s *ChartSpec) home() string {
 	sheet, _, _ := strings.Cut(s.Series[0].Values, "!$")
-	return sheet + "!" + focusName(id)
+	return sheet
+}
+
+// focusNames are the formulas of the two hidden names of a chart, "" for none:
+// what lies over the bars in grey, and over that in colour.
+type focusNames struct {
+	cover, follow string
+	sure          bool // the second finds what the chart is about, wherever it is
+}
+
+// into notes them as the names of a chart.
+func (f focusNames) into(set map[string]string, id int) {
+	if f.cover != "" {
+		set[focusName(id)], set[followName(id)] = f.cover, f.follow
+	}
 }
 
 // houseChart is where a chart in the house style is in a file.
@@ -295,6 +318,7 @@ var (
 // drawnSeries is one series of a chart that is there.
 type drawnSeries struct {
 	idx               int
+	typed             string // its name where no cell has it
 	name, cats, vals  string
 	color, line, dash string
 	node              *xnode
@@ -343,6 +367,9 @@ func plotGroups(root *xnode) (out []drawnGroup) {
 				}
 				return ""
 			}
+			if v := s.at("tx", "v"); v != nil {
+				d.typed = v.text
+			}
 			d.name, d.cats, d.vals = ref("tx"), ref("cat", "xVal"), ref("val", "yVal")
 			d.color, d.line = colorOf(s.at("spPr", "solidFill")), colorOf(s.at("spPr", "ln", "solidFill"))
 			if g.kind == "scatterChart" { // its dots are all there is of it
@@ -372,6 +399,16 @@ func isPercent(wb *grid.Workbook, ref string) bool {
 func readHouse(b []byte, c houseChart, names map[string]string) (s ChartSpec, ok bool) {
 	root := parseNode(b)
 	gs := plotGroups(root)
+	helper := ""
+	gs = slices.DeleteFunc(gs, func(g drawnGroup) bool { // the covers of a pie
+		only := len(g.ser) > 0
+		for _, d := range g.ser {
+			if only = only && isHelper(d.vals); only && !strings.HasSuffix(d.vals, ".follow") {
+				helper = nameRead(d.vals)
+			}
+		}
+		return only
+	})
 	if len(gs) == 0 {
 		return s, false
 	}
@@ -405,11 +442,12 @@ func readHouse(b []byte, c houseChart, names map[string]string) (s ChartSpec, ok
 	s.head, s.sub = strings.TrimSpace(strings.Join(title, " ")), strings.TrimSpace(strings.Join(sub, " "))
 
 	var ser []drawnSeries
-	helper := ""
 	take := func(list []drawnSeries) {
 		for _, d := range list {
 			if isHelper(d.vals) {
-				helper = nameRead(d.vals)
+				if !strings.HasSuffix(d.vals, ".follow") {
+					helper = nameRead(d.vals)
+				}
 				continue
 			}
 			ser = append(ser, d)
@@ -450,10 +488,6 @@ func readHouse(b []byte, c houseChart, names map[string]string) (s ChartSpec, ok
 	case "pieChart":
 		s.Type = "pie"
 		take(gs[0].ser)
-	case "pieChart pieChart":
-		s.Type = "pie"
-		take(gs[0].ser)
-		take(gs[1].ser)
 	case "scatterChart":
 		s.Type = "scatter"
 		take(gs[0].ser)
@@ -464,13 +498,12 @@ func readHouse(b []byte, c houseChart, names map[string]string) (s ChartSpec, ok
 		return s, false
 	}
 	s.Categories = ser[0].cats
-	s.CategoryName = beside(s.Categories, ser[0])
 	loud := -1
 	for i, d := range ser {
 		if _, _, ok := chartArea(d.vals); !ok && !strings.Contains(d.vals, "#REF!") {
 			return s, false
 		}
-		s.Series = append(s.Series, SeriesSpec{Name: d.name, Values: d.vals})
+		s.Series = append(s.Series, SeriesSpec{Name: d.name, Values: d.vals, Text: d.typed})
 		if s.Type == "line" && d.dash != "" && len(ser) == 2 {
 			s.Against = i + 1
 		}
@@ -482,6 +515,7 @@ func readHouse(b []byte, c houseChart, names map[string]string) (s ChartSpec, ok
 			}
 		}
 	}
+	s.CategoryName = beside(s.Categories, s.headed())
 	switch {
 	case helper != "":
 		s.Focus = FocusCategory
@@ -538,16 +572,46 @@ func loudPoint(ser *xnode) int {
 // pointAlone has the one point with a colour, among quiet ones, stand out.
 func (s *ChartSpec) pointAlone(ser *xnode) {
 	at := loudPoint(ser)
-	if at >= 0 && (isQuiet(colorOf(ser.at("spPr", "solidFill"))) || s.Type == "pie" && len(ser.all("dPt")) > 1) {
+	quiet := isQuiet(colorOf(ser.at("spPr", "solidFill")))
+	if s.Type == "pie" { // one slice alone has a colour and does not stand out
+		quiet = len(ser.all("dPt")) > 1
+	}
+	if at >= 0 && quiet {
 		s.Focus, s.point = FocusCategory, at
 	}
 }
 
+// headed is a cell on the line the series have their names on: the first of those
+// names, or the cell before the values where all are typed.
+func (s *ChartSpec) headed() string {
+	for _, sr := range s.Series {
+		if _, _, ok := chartArea(sr.Name); ok {
+			return sr.Name
+		}
+	}
+	if len(s.Series) == 0 {
+		return ""
+	}
+	return headOver(s.Series[0].Values)
+}
+
+// headOver is the cell over a column of values, or left of a row of them.
+func headOver(values string) string {
+	sheet, r, ok := chartArea(values)
+	switch {
+	case ok && r.C1 == r.C2 && r.R1 > 1:
+		return ChartRef(sheet, grid.Range{R1: r.R1 - 1, C1: r.C1, R2: r.R1 - 1, C2: r.C1})
+	case ok && r.R1 == r.R2 && r.C1 > 1 && r.C2 > r.C1:
+		return ChartRef(sheet, grid.Range{R1: r.R1, C1: r.C1 - 1, R2: r.R1, C2: r.C1 - 1})
+	}
+	return ""
+}
+
 // beside is the cell with the name of the categories: over them (or left of
 // them) on the line the series have their names on.
-func beside(cats string, d drawnSeries) string {
+func beside(cats, head string) string {
 	sheet, r, ok := chartArea(cats)
-	_, n, ok2 := chartArea(d.name)
+	_, n, ok2 := chartArea(head)
 	if !ok || !ok2 {
 		return ""
 	}
@@ -567,8 +631,42 @@ func literal(c *grid.Cell) string {
 		return ""
 	case c.Kind == grid.Number:
 		return strconv.FormatFloat(c.Num, 'g', -1, 64)
+	case c.Kind == grid.Bool:
+		return strings.ToUpper(strconv.FormatBool(c.Bool))
 	}
-	return `"` + strings.ReplaceAll(c.Text, `"`, `""`) + `"`
+	// Excel takes no text of over 255 characters in a formula: it is put together.
+	var parts []string
+	for r := []rune(c.Text); ; {
+		n, size := 0, 0
+		for ; n < len(r) && size < 250; n++ { // as Excel counts them, two for an emoji
+			size += len(utf16.Encode(r[n : n+1]))
+		}
+		parts = append(parts, `"`+strings.ReplaceAll(string(r[:n]), `"`, `""`)+`"`)
+		if r = r[n:]; len(r) == 0 {
+			return strings.Join(parts, "&")
+		}
+	}
+}
+
+// spoken is the text of a cell as a formula has it.
+func spoken(lit string) string {
+	if !strings.HasPrefix(lit, `"`) {
+		return lit
+	}
+	var b strings.Builder
+	for i := 1; i < len(lit); i++ {
+		if lit[i] == '"' {
+			if i++; i < len(lit) && lit[i] == '&' { // `"&"`: the next piece
+				i++
+				continue
+			}
+			if i >= len(lit) {
+				break
+			}
+		}
+		b.WriteByte(lit[i])
+	}
+	return b.String()
 }
 
 // untold is what stood out where nothing says any more what it was.
@@ -576,15 +674,12 @@ const untold = "\x00"
 
 // rowAt is the row of the point with the colour, -1 for none.
 func (s *ChartSpec) rowAt(wb *grid.Workbook) int {
-	row := s.point
 	try := *s
 	try.Series = slices.Clone(s.Series)
 	if try.Focus = FocusNone; try.fill(wb) != nil {
 		return -1
 	}
-	if o := try.order(); row >= 0 && row < len(o) {
-		row = o[row]
-	}
+	row := try.rowOf(s.point)
 	if row >= len(try.CategoryText) || row >= 0 && try.CategoryText[row] == "" {
 		return -1
 	}
@@ -635,7 +730,7 @@ func (s *ChartSpec) find(wb *grid.Workbook) {
 		return
 	}
 	s.Focus, s.twins = FocusNone, row == -2
-	s.lost = strings.ReplaceAll(strings.Trim(s.FocusValue, `"`), `""`, `"`)
+	s.lost = spoken(s.FocusValue)
 }
 
 // place has the category of a row stand out.
@@ -702,6 +797,11 @@ func ChartLook(b []byte) string {
 	add("paper", colorOf(root.at("chartSpace", "spPr", "solidFill")), colorOf(root.at("chartSpace", "spPr", "ln", "solidFill")))
 	add("legend", fmt.Sprint(chart.at("legend") != nil))
 	for _, g := range plotGroups(root) {
+		// What covers a colour is empty or grey, and nobody's to change.
+		g.ser = slices.DeleteFunc(g.ser, func(s drawnSeries) bool { return isHelper(s.vals) })
+		if len(g.ser) == 0 {
+			continue
+		}
 		add(g.kind, g.dir, g.grouping)
 		for _, s := range g.ser {
 			w := ""
@@ -752,6 +852,9 @@ func labelled(b []byte) string {
 	var out []string
 	for _, g := range plotGroups(parseNode(b)) {
 		for _, s := range g.ser {
+			if isHelper(s.vals) { // it says of those under it what they say
+				continue
+			}
 			for _, pt := range s.node.all("dPt") {
 				if !isQuiet(colorOf(pt.at("spPr", "solidFill"))) {
 					out = append(out, s.vals+" "+pt.val("idx"))
@@ -1109,9 +1212,7 @@ func settleCharts(before, after []byte, added map[int]addedFocus, trail Trail) (
 		// shows the same.
 		if (!brought || old != nil && !sameChart(*old, s)) && looks([]byte(drawn)) == looks(oldRaw) {
 			part, focus := chartXML(s, fresh.id)
-			if focus != "" {
-				set[focusName(fresh.id)] = focus
-			}
+			focus.into(set, fresh.id)
 			if part != string(raw) {
 				parts[strings.ToLower(c.part)] = []byte(part)
 			}
@@ -1121,13 +1222,18 @@ func settleCharts(before, after []byte, added map[int]addedFocus, trail Trail) (
 		// original's.
 		b := coverRef.ReplaceAllFunc(raw, func(m []byte) []byte {
 			g := coverRef.FindSubmatch(m)
-			return slices.Concat(g[1], xmlEscape(s.focusRef(fresh.id)), g[2])
+			ref := s.focusRef(fresh.id)
+			if string(g[2]) == "follow" {
+				ref = s.followRef(fresh.id)
+			}
+			return slices.Concat(g[1], xmlEscape(ref), g[3])
 		})
 		b = moveEnds(b, &base, &s)
 		if s.Focus == FocusCategory && s.FocusValue != "" {
-			set[focusName(fresh.id)] = focusFormula(&s)
+			focusFormulas(&s).into(set, fresh.id)
 		} else if coverRef.Match(raw) { // nothing left to cover: the name stays, for the chart reads it
-			set[focusName(fresh.id)] = "ROW(" + s.Series[0].Values + ")*0"
+			none := "ROW(" + s.Series[0].Values + ")*0"
+			focusNames{cover: none, follow: none}.into(set, fresh.id)
 		}
 		if !bytes.Equal(b, raw) {
 			parts[strings.ToLower(c.part)] = b
@@ -1202,29 +1308,101 @@ func (s *ChartSpec) followAdded(a addedFocus, wb *grid.Workbook, trail Trail) {
 	s.find(wb)
 }
 
-// focusFormula is what the hidden name of a chart holds, for the cover of what
-// stands out (draw.cover): nothing while the point with the colour is the one
-// it was given for, else its value. For a pie that is one of three, with what
-// comes before it and after it: nothing, while it has no size, is drawn as a line
-// where the slice under it begins. A copy of the sheet made in Excel goes on
-// reading the original's name, and has no cover: nor any figure of another
+// focusFormulas is what the hidden names of a chart hold, for the covers of what
+// stands out (draw.cover). Both are nothing while the point with the colour is the
+// one it was given for: its row is called so, is shown, and has as many shown before
+// it as when the chart was drawn (SUBTOTAL counts the rows in sight, whether a
+// filter hides the others or a hand). Else the first is all the values, over every
+// bar in grey, and the second the value of the row called so, at the place it has
+// among those shown, or nothing where it is out of sight. Of a pie the second is what comes before
+// the slice, the slice, and what comes after. A copy of the sheet made in Excel goes
+// on reading the original's names, and has no cover: nor any figure of another
 // sheet's.
-func focusFormula(s *ChartSpec) string {
-	c, v, k := s.Categories, s.Series[0].Values, strconv.Itoa(s.FocusAt+1)
-	right := fmt.Sprintf(`INDEX(%s,%s)=%s`, c, k, s.FocusValue)
-	if d := s.Series[0].Data; s.named(s.FocusText) == -2 && s.FocusAt < len(d) && isNum(d[s.FocusAt]) {
+//
+// Excel knows no function for a column out of sight, so where the values lie along
+// a row only another name moves the colour.
+func focusFormulas(s *ChartSpec) focusNames {
+	c, v, k := s.Categories, s.Series[0].Values, s.FocusAt+1
+	at := func(ref string, n any) string { return fmt.Sprintf("INDEX(%s,%v)", ref, n) }
+	right := []string{at(c, k) + "=" + s.FocusValue}
+	place := fmt.Sprintf("MATCH(TRUE,INDEX(%s=%s,0),0)", c, s.FocusValue)
+	data := s.Series[0].Data
+	alike := 0
+	if s.named(s.FocusText) == -2 && s.FocusAt < len(data) && isNum(data[s.FocusAt]) {
 		// Others have its name: its figure tells it from them.
-		right = fmt.Sprintf(`AND(%s,INDEX(%s,%s)=%s)`, right, v, k, strconv.FormatFloat(d[s.FocusAt], 'g', -1, 64))
+		figure := strconv.FormatFloat(data[s.FocusAt], 'g', -1, 64)
+		right = append(right, at(v, k)+"="+figure)
+		place = fmt.Sprintf("MATCH(1,INDEX((%s=%s)*(%s=%s),0),0)", c, s.FocusValue, v, figure)
+		for i, d := range data {
+			if d == data[s.FocusAt] && i < len(s.CategoryText) && strings.EqualFold(s.CategoryText[i], s.FocusText) {
+				alike++
+			}
+		}
 	}
-	if s.Type == "pie" {
-		upTo := fmt.Sprintf(`SUM(INDEX(%s,1):INDEX(%s,%s))`, v, v, k)
-		return fmt.Sprintf(`CHOOSE({1,2,3},%[1]s-INDEX(%[2]s,%[3]s),IF(%[4]s,0,INDEX(%[2]s,%[3]s)),SUM(%[2]s)-%[1]s+IF(%[4]s,INDEX(%[2]s,%[3]s),0))`, upTo, v, k, right)
+	line, along := "ROW", false
+	if _, r, ok := chartArea(v); ok && r.R1 == r.R2 && r.C1 != r.C2 {
+		line, along = "COLUMN", true
 	}
-	line := "ROW"
-	if _, r, ok := chartArea(v); ok && r.R1 == r.R2 {
-		line = "COLUMN"
+	none := fmt.Sprintf("%s(%s)*0", line, v)
+	follow := none
+	if tally := s.tally; !along && tally != "" {
+		shown := func(ref string) string { return "SUBTOTAL(103," + ref + ")" }
+		// As many as are shown: one more, and the chart keeps an empty place for it.
+		each := fmt.Sprintf("ROW(%s:INDEX(%s,MAX(1,%s)))", at(v, 1), v, shown(tally))
+		none = each + "*0"
+		is, n := 0, 0
+		for i := range s.FocusAt + 1 {
+			if s.hidden == nil || !s.hidden[i] {
+				n++
+				if i == s.FocusAt {
+					is = 1
+				}
+			}
+		}
+		right = append(right, fmt.Sprintf("%s=%d", shown(at(tally, k)), is), fmt.Sprintf("%s=%d", shown(at(tally, 1)+":"+at(tally, k)), n))
+		if s.Type == "column" && s.TimeUnit != "" && s.order() != nil {
+			// The colour is counted by date there, and rows hidden after it move it too.
+			sum := 0.0
+			for i, d := range s.CategoryData {
+				if isNum(d) && (s.hidden == nil || !s.hidden[i]) {
+					sum += d
+				}
+			}
+			right = append(right, fmt.Sprintf("SUBTOTAL(109,%s)=%s", c, numText(sum)))
+		}
+		before := shown(at(tally, 1)+":"+at(tally, place)) + "*" + shown(at(tally, place))
+		follow = fmt.Sprintf("IF(%s-MIN(ROW(%s))+1=%s,%s,0)", each, v, before, at(v, place))
+		if s.Type == "pie" {
+			own, upTo := "SUBTOTAL(109,"+at(v, place)+")", "SUBTOTAL(109,"+at(v, 1)+":"+at(v, place)+")"
+			follow = fmt.Sprintf("CHOOSE({1,2,3},%[1]s-%[2]s,%[2]s,SUBTOTAL(109,%[3]s)-%[1]s)", upTo, own, v)
+		}
+		if alike > 1 || s.Type == "pie" && s.sums { // nothing tells which, or how large
+			follow = none
+		}
 	}
-	return fmt.Sprintf(`IF(%s,%s(%s)*0,IF(%s(%s)-MIN(%s(%s))=%d,%s,0))`, right, line, v, line, v, line, v, s.FocusAt, v)
+	is := right[0]
+	if len(right) > 1 {
+		is = "AND(" + strings.Join(right, ",") + ")"
+	}
+	f := focusNames{cover: fmt.Sprintf("IF(%s,%s,%s)", is, none, v), follow: none, sure: follow != none}
+	switch {
+	case s.Type == "pie":
+		// Excel writes the names of slices of no size too, so there is no nothing to
+		// draw: the grey slices always lie over the pie, and the one in colour over
+		// them. The condition says which that is, to who reads the chart (readHouse).
+		point := fmt.Sprintf("ROW(%s)*0", at(v, 1)) // one: the name belongs to the second
+		if along {
+			point = "0"
+		}
+		f.cover, f.follow = fmt.Sprintf("IF(%s,%s,%s)", is, point, v), point
+		if f.sure {
+			f.cover = fmt.Sprintf("IF(%s,%s,%s)", is, v, v)
+			f.follow = fmt.Sprintf("IFERROR(IF(%s=1,%s,%s),%s)", "SUBTOTAL(103,"+at(s.tally, place)+")", follow, point, point)
+		}
+	case f.sure:
+		f.follow = fmt.Sprintf("IF(%s,%s,IFERROR(%s,0))", is, none, follow)
+	}
+	return f
 }
 
 // dropGone leaves out the series whose cells were deleted.
@@ -1279,7 +1457,10 @@ func sameChart(a, b ChartSpec) bool {
 // moveEnds moves the names at the ends of lines, in a chart someone has given
 // a look of their own, to where the lines end now.
 func moveEnds(b []byte, before, after *ChartSpec) []byte {
-	old, now := before.inOrder(), after.inOrder()
+	old, now := before.seen().inOrder(), after.seen().inOrder()
+	if now.Focus == FocusCategory && now.FocusAt < 0 { // out of sight, and so its colour
+		now.FocusAt = asidePoint + after.FocusAt
+	}
 	idx := regexp.MustCompile(`(<(?:\w+:)?dLbl>\s*<(?:\w+:)?idx val=")(\d+)(")`)
 	return serEl.ReplaceAllFunc(b, func(ser []byte) []byte {
 		// The colour, from the point it has in the file to its row's.
@@ -1353,7 +1534,7 @@ func nameCharts(data []byte, set map[string]string) ([]byte, error) {
 		return data, nil
 	}
 	// The names read, and the sheet each is read on.
-	read := regexp.MustCompile(`<(?:\w+:)?f>([^<]*)!(` + regexp.QuoteMeta(recordPrefix) + `chart\d+\.focus)</`)
+	read := regexp.MustCompile(`<(?:\w+:)?f>([^<]*)!(` + regexp.QuoteMeta(recordPrefix) + `chart\d+\.(?:focus|follow))</`)
 	want := map[string]string{}
 	shown := p.chartsShown()
 	for name := range p.files {

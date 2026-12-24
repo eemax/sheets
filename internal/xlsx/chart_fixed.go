@@ -23,7 +23,7 @@ func (p *pkg) fixed(part string, c *grid.Chart) {
 	}
 	at := 0
 	n.each(func(s *node) {
-		if !s.is("ser") || at >= len(c.Series) {
+		if !s.is("ser") || at >= len(c.Series) || helps(s) {
 			return
 		}
 		x := &c.Series[at]
@@ -61,6 +61,12 @@ func (p *pkg) fixed(part string, c *grid.Chart) {
 			}
 		}
 	})
+}
+
+// helps tells a series that is not among those of a chart (grid.Chart.Helpers).
+func helps(ser *node) bool {
+	f := ser.kid("val").kid("numRef").kid("f")
+	return f != nil && isHelper(f.text)
 }
 
 // fix gives a series the values a chart holds itself, as Excel writes them.

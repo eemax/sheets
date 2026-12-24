@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"image/color"
 	"math"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -12,6 +11,7 @@ import (
 
 	"github.com/eemax/sheets/internal/engine"
 	"github.com/eemax/sheets/internal/grid"
+	"github.com/eemax/sheets/internal/xlsx"
 )
 
 // datum is what a chart plots of one cell.
@@ -768,14 +768,6 @@ func cached(n *node, numbers bool) []datum {
 
 func clampInt(v, lo, hi int) int { return min(hi, max(lo, v)) }
 
-// focusFormula is what the bar that stands out is drawn over (charts sheets
-// makes): the values of the rows called something, and zero for the others.
-var focusFormula = regexp.MustCompile(`^IF\((.+?!\$?[A-Z]+\$?\d+(?::\$?[A-Z]+\$?\d+)?)=("(?:[^"]|"")*"|[-0-9.eE+]+),(.+),0\)$`)
-
-// sliceFormula is the same of a pie: what comes before the slice, the slice,
-// and what comes after.
-var sliceFormula = regexp.MustCompile(`^CHOOSE\(\{1,2,3\},SUM\(INDEX\((.+?),1\):INDEX\(.+?,MATCH\(TRUE,INDEX\((.+?!\$?[A-Z]+\$?\d+(?::\$?[A-Z]+\$?\d+)?)=("(?:[^"]|"")*"|[-0-9.eE+]+),0\),0\)\)\)-`)
-
 func (r *chartReader) cells(f string, visible bool) ([]datum, bool) {
 	out, ok := r.areas(f, visible)
 	if ok {
@@ -789,57 +781,20 @@ func (r *chartReader) cells(f string, visible bool) ([]datum, bool) {
 	if out, ok := r.areas(text, visible); ok {
 		return out, true
 	}
-	where, want, vals := "", "", ""
-	slice := false
-	if m := focusFormula.FindStringSubmatch(text); m != nil {
-		where, want, vals = m[1], m[2], m[3]
-	} else if m := sliceFormula.FindStringSubmatch(text); m != nil {
-		vals, where, want, slice = m[1], m[2], m[3], true
-	} else {
+	// What covers the bar that stands out (charts sheets makes) is worked out as
+	// Excel does it.
+	values, area, ok := xlsx.ChartName(r.sh.wb, r.sh.name, text)
+	switch {
+	case !ok:
 		return nil, false
+	case area != "":
+		return r.areas(area, visible)
 	}
-	names, ok1 := r.areas(where, visible)
-	got, ok2 := r.areas(vals, visible)
-	if !ok1 || !ok2 || len(names) != len(got) {
-		return nil, false
+	out = make([]datum, len(values))
+	for i, v := range values {
+		out[i] = datum{num: v}
 	}
-	isText := strings.HasPrefix(want, `"`)
-	num, _ := strconv.ParseFloat(want, 64)
-	if isText {
-		want = strings.ReplaceAll(want[1:len(want)-1], `""`, `"`)
-	}
-	is := func(n datum) bool {
-		if isText {
-			return math.IsNaN(n.num) && strings.EqualFold(n.text, want)
-		}
-		return n.num == num
-	}
-	for _, v := range got {
-		if v.lost { // not worked out, or an error: the chart's own values tell
-			return nil, false
-		}
-	}
-	if slice {
-		parts := []datum{{}, {}, {}} // what comes before it, it, what comes after
-		at := 0
-		for i, v := range got {
-			if at == 0 && is(names[i]) {
-				at = 1
-			} else if at == 1 {
-				at = 2
-			}
-			if !math.IsNaN(v.num) {
-				parts[at].num += v.num
-			}
-		}
-		return parts, at > 0
-	}
-	for i, n := range names {
-		if !is(n) || math.IsNaN(got[i].num) {
-			got[i] = datum{num: 0, code: got[i].code}
-		}
-	}
-	return got, true
+	return out, true
 }
 
 // areas reads the cells of one or more ranges: Sheet!$B$2:$B$9.

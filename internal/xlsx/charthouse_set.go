@@ -106,9 +106,7 @@ func (p *pkg) setHouse(path string, data []byte, c houseChart, ed ChartEdit, dry
 		parts[strings.ToLower(c.drawing)] = slices.Concat(b[:at], named, b[at+len(c.anchor):])
 	}
 	set := map[string]string{}
-	if focus != "" {
-		set[focusName(c.id)] = focus
-	}
+	focus.into(set, c.id)
 	if res.After, err = p.repack(data, parts); err != nil {
 		return false, nil, err
 	}
@@ -172,11 +170,13 @@ func (p *pkg) specOf(c houseChart, data []byte, wb *grid.Workbook) (s ChartSpec,
 		if !ok {
 			return s, fmt.Errorf("the chart reads %s, not a plain range: make one of its table with sheets chart add", d.Values)
 		}
-		sr := SeriesSpec{Name: d.Name, Values: ChartRef(sheet, r)}
+		sr := SeriesSpec{Values: ChartRef(sheet, r)}
+		head := headOver(sr.Values)
+		sr.Text = typedName(d)
 		if ns, nr, ok := chartArea(d.Name); ok {
-			sr.Name = ChartRef(ns, nr)
-		} else if r.C1 == r.C2 && r.R1 > 1 { // named by hand: the cell over it
-			sr.Name = ChartRef(sheet, grid.Range{R1: r.R1 - 1, C1: r.C1, R2: r.R1 - 1, C2: r.C1})
+			sr.Name, sr.Text = ChartRef(ns, nr), ""
+		} else if c, ok := cellsOf(wb, head); ok && len(c) == 1 && (sr.Text == "" || strings.EqualFold(shownText(wb, c[0]), strings.TrimSpace(sr.Text))) {
+			sr.Name, sr.Text = head, "" // the cell over it says the same, or it has no name
 		}
 		if s.Categories == "" && d.Categories != "" {
 			if cs, cr, ok := chartArea(d.Categories); ok {
@@ -191,7 +191,7 @@ func (p *pkg) specOf(c houseChart, data []byte, wb *grid.Workbook) (s ChartSpec,
 	if s.Categories == "" {
 		return s, errors.New("the chart has no cells for its categories: give them with --x")
 	}
-	s.CategoryName = beside(s.Categories, drawnSeries{name: s.Series[0].Name})
+	s.CategoryName = beside(s.Categories, s.headed())
 	defer func() { // two scales made one would flatten what stood on the other
 		if b, e := p.raw(c.part); err == nil && e == nil && s.Rate == 0 {
 			err = s.oneScale(wb, b)
@@ -207,6 +207,22 @@ func (p *pkg) specOf(c houseChart, data []byte, wb *grid.Workbook) (s ChartSpec,
 		}
 	}
 	return s, nil
+}
+
+// typedName is the name of a series that is typed into the chart, "" for none: as
+// Excel has it, or as a text where a reference belongs, as excelize writes it.
+func typedName(d grid.ChartSeries) string {
+	if d.Fixed.Name != "" {
+		return d.Fixed.Name
+	}
+	n := strings.TrimPrefix(strings.TrimSpace(d.Name), "=")
+	if len(n) > 1 && n[0] == '"' && n[len(n)-1] == '"' {
+		return spoken(n)
+	}
+	if strings.ContainsAny(n, "!#[") {
+		return ""
+	}
+	return n
 }
 
 // oneScale refuses a chart with two value axes whose figures are too far apart
@@ -269,10 +285,7 @@ func betweenCells(data []byte, c houseChart) (w, h uint) {
 // edit changes a spec as asked.
 func (s *ChartSpec) edit(wb *grid.Workbook, ed ChartEdit, res *ChartChange) error {
 	name := func(i int) string {
-		if c, ok := cellsOf(wb, s.Series[i].Name); ok && len(c) == 1 {
-			return shownText(wb, c[0])
-		}
-		return ""
+		return s.Series[i].called(wb)
 	}
 	seriesAt := func(want string) int {
 		return slices.IndexFunc(s.Series, func(sr SeriesSpec) bool {
@@ -290,7 +303,7 @@ func (s *ChartSpec) edit(wb *grid.Workbook, ed ChartEdit, res *ChartChange) erro
 	of := func(ref string) SeriesSpec {
 		sr := SeriesSpec{Values: ref}
 		sheet, r, _ := chartArea(ref)
-		if _, n, ok := chartArea(s.Series[0].Name); ok {
+		if _, n, ok := chartArea(s.headed()); ok {
 			if r.C1 == r.C2 {
 				n = grid.Range{R1: n.R1, C1: r.C1, R2: n.R1, C2: r.C1}
 			} else {
@@ -308,7 +321,7 @@ func (s *ChartSpec) edit(wb *grid.Workbook, ed ChartEdit, res *ChartChange) erro
 	}
 	if ed.Categories != "" {
 		s.Categories = ed.Categories
-		s.CategoryName = beside(s.Categories, drawnSeries{name: s.Series[0].Name})
+		s.CategoryName = beside(s.Categories, s.headed())
 	}
 	focus, against := "", ""
 	switch {
@@ -475,10 +488,7 @@ func (s *ChartSpec) FocusOn(wb *grid.Workbook, want string, category bool) error
 	want = strings.TrimSpace(want)
 	var names []string
 	for i, sr := range s.Series {
-		text := ""
-		if c, ok := cellsOf(wb, sr.Name); ok && len(c) == 1 {
-			text = shownText(wb, c[0])
-		}
+		text := sr.called(wb)
 		names = append(names, text)
 		if category || !strings.EqualFold(text, want) && sr.Values != want {
 			continue
@@ -533,7 +543,7 @@ func (s *ChartSpec) FocusOn(wb *grid.Workbook, want string, category bool) error
 
 // columnNamed finds a column of the chart's table by its header.
 func (s *ChartSpec) columnNamed(wb *grid.Workbook, want string) (SeriesSpec, error) {
-	sheet, n, ok := chartArea(s.Series[0].Name)
+	sheet, n, ok := chartArea(s.headed())
 	_, v, ok2 := chartArea(s.Series[0].Values)
 	sh := wb.Sheet(sheet)
 	if ok && ok2 && sh != nil && v.C1 == v.C2 {

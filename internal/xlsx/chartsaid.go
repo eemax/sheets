@@ -589,7 +589,7 @@ func (s *ChartSpec) leads() (is [3]string) {
 			return is
 		}
 		ends := make([]float64, len(s.Series))
-		for i, sr := range s.inOrder().Series {
+		for i, sr := range s.seen().inOrder().Series {
 			ends[i] = math.NaN()
 			if k := lastOf(sr.Data); k >= 0 {
 				ends[i] = sr.Data[k]

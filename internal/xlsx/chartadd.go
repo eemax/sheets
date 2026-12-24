@@ -148,10 +148,12 @@ func (e *Editor) AddChart(spec ChartSpec) error {
 	focused := addedFocus{value: spec.FocusValue, after: len(trailOf(e.went))} // "" where it is not a category
 	focused.cell, _ = cellAt(spec.Categories, spec.FocusAt)
 	e.focused[id] = focused
-	if focus != "" {
+	if focus.cover != "" {
 		home, _, _ := chartArea(spec.Series[0].Values)
-		if err := e.f.SetDefinedName(&excelize.DefinedName{Name: focusName(id), RefersTo: focus, Scope: home}); err != nil {
-			return fmt.Errorf("naming what stands out: %w", err)
+		for name, to := range map[string]string{focusName(id): focus.cover, followName(id): focus.follow} {
+			if err := e.f.SetDefinedName(&excelize.DefinedName{Name: name, RefersTo: to, Scope: home}); err != nil {
+				return fmt.Errorf("naming what stands out: %w", err)
+			}
 		}
 	}
 	return nil
