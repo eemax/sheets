@@ -64,7 +64,10 @@ and CSV files without Excel. Module `github.com/eemax/sheets`.
     file (`TestNoTempFiles`).
   - What a program waits for is measured by `go run ./internal/instant` (`-n 9 large.xlsx`
     for one file): compare on a quiet machine, or by processor time, with a run of the
-    build before beside it.
+    build before beside it. `-acts` measures every editing command, held and on a file,
+    on books of 20,000 and 100,000 rows: `-json before.json` keeps a run, `-beside
+    before.json` prints it beside a new one (`-only 'rows|cols'` for some acts). A new
+    command needs an act in `actlist.go`: `TestActsAreAll`.
   - `Begin` gives cells while the sheet is read (`internal/xlsx/early.go`): what is asked at any
     moment is what `Open` would say, or is said to be unread. `xlsx.Pieces` has tests
     read in small pieces, slowly. A new thing read of a sheet that stands after its rows is
