@@ -160,7 +160,7 @@ func (e *Editor) condOn(sheet string, cells []grid.Range, ws []string) error {
 	if err := e.addRule(sheet, cells, ru); err != nil {
 		return err
 	}
-	_, err = addRecord(e.f, Record{Kind: "cond", Sheet: sheet, Areas: cells, Args: ws})
+	err = e.addRecord(Record{Kind: "cond", Sheet: sheet, Areas: cells, Args: ws})
 	return err
 }
 
@@ -481,7 +481,7 @@ func (e *Editor) buttons(sheet string, at *grid.Range) error {
 	if at != nil {
 		e.shows(sheet).filter = *at
 	}
-	if _, err := addRecord(e.f, rec); err != nil {
+	if err := e.addRecord(rec); err != nil {
 		return err
 	}
 	return nil
@@ -732,7 +732,7 @@ func (e *Editor) growRecords(sheet string, body grid.Range, n int) error {
 			})
 		}
 		if grew || changed {
-			if err := setAreas(e.f, rec, areas); err != nil {
+			if err := e.setAreas(rec, areas); err != nil {
 				return err
 			}
 		}
@@ -757,7 +757,8 @@ func (e *Editor) growRecords(sheet string, body grid.Range, n int) error {
 		le.grow = func(f string) string {
 			return formula.GrowRanges(f, home, sheet, body.R1, body.R2, body.R2+n, body.C1, body.C2)
 		}
-		sec.each(le.moveRule)
+		le.moveConds(sec, nil)
+		sec.dropGone()
 	}
 	held, err := e.holdValidations(sheet)
 	if err != nil {

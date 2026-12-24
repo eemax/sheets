@@ -739,7 +739,7 @@ func (e *Editor) unrecordStyle(sheet string, r grid.Range) error {
 			areas = append(areas, subtract(a, r)...)
 		}
 		if cut {
-			if err := setAreas(e.f, rec, areas); err != nil {
+			if err := e.setAreas(rec, areas); err != nil {
 				return err
 			}
 		}
@@ -929,7 +929,7 @@ func (e *Editor) placeRecords(sheet string, recs []Record, dr, dc int, fix func(
 		}
 		switch rec.Kind {
 		case "style", unbanded:
-			if _, err := addRecord(e.f, Record{Kind: rec.Kind, Sheet: sheet, Areas: areas, Args: rec.Args}); err != nil {
+			if err := e.addRecord(Record{Kind: rec.Kind, Sheet: sheet, Areas: areas, Args: rec.Args}); err != nil {
 				return err
 			}
 		case "cond":
@@ -1077,6 +1077,10 @@ func (e *Editor) CopyRange(from string, src grid.Range, to string, at grid.Range
 	}
 	var dvs []*excelize.DataValidation
 	var recs []Record
+	if what.formats || what.rules {
+		e.apartConds(from)
+		e.apartConds(to)
+	}
 	var conds *condSection // as they were before the copy
 	were := e.condRecords(from)
 	if what.formats || what.rules {
@@ -1326,13 +1330,13 @@ func (e *Editor) checkTableFormulas(b *block) error {
 		for _, name := range append(d.Tables, d.Names...) {
 			if name == "" {
 				if name = own; own == "" {
-					return fmt.Errorf("%s holds =%s, whose table reference names no table and stands in none; name the table first, or copy --values", cliRange(b.sheet, grid.Range{R1: row, C1: col, R2: row, C2: col}), h.formula)
+					return fmt.Errorf("%s holds =%s, whose table reference names no table and stands in none; name the table first, or copy --values", cliRange(b.sheet, grid.Range{R1: row, C1: col, R2: row, C2: col}), formula.ShowAt(h.formula))
 				}
 			}
 			for _, t := range tables {
 				if strings.EqualFold(t.name, name) && within([]grid.Range{t.ref}, b.r) {
 					return fmt.Errorf("%s holds the whole of Excel table %s, and its formulas name it (%s holds =%s): Excel makes the copy a table of its own, which formulas alone cannot be; copy it with its looks, the data rows without the header, or --values",
-						cliRange(b.sheet, b.r), t, grid.CellName(row, col), h.formula)
+						cliRange(b.sheet, b.r), t, grid.CellName(row, col), formula.ShowAt(h.formula))
 				}
 			}
 		}
@@ -1503,7 +1507,7 @@ func (e *Editor) MoveRange(from string, src grid.Range, to string, at grid.Range
 			}
 			if strings.EqualFold(sheet, from) && !u.Range.Intersect(src).Empty() && !within([]grid.Range{u.Range}, src) &&
 				!(same && within([]grid.Range{dst}, u.Range)) {
-				partial = append(partial, fmt.Sprintf("%s (=%s)", grid.FormatRef(f.sheet, grid.Range{R1: f.row, C1: f.col, R2: f.row, C2: f.col}), f.text))
+				partial = append(partial, fmt.Sprintf("%s (=%s)", grid.FormatRef(f.sheet, grid.Range{R1: f.row, C1: f.col, R2: f.row, C2: f.col}), formula.ShowAt(f.text)))
 				break
 			}
 		}
@@ -1551,6 +1555,8 @@ func (e *Editor) MoveRange(from string, src grid.Range, to string, at grid.Range
 			return res, err
 		}
 	}
+	e.apartConds(from)
+	e.apartConds(to)
 	var condsWere *condSection
 	if sec := e.patches.conds[from]; sec != nil {
 		condsWere = sec.copy()
@@ -1677,7 +1683,7 @@ func (e *Editor) MoveRange(from string, src grid.Range, to string, at grid.Range
 			for i, r := range areas {
 				areas[i] = grid.Range{R1: r.R1 + m.DR, C1: r.C1 + m.DC, R2: r.R2 + m.DR, C2: r.C2 + m.DC}
 			}
-			if err := setAreas(e.f, rec, areas); err != nil {
+			if err := e.setAreas(rec, areas); err != nil {
 				return res, err
 			}
 		}

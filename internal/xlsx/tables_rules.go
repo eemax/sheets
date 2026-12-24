@@ -286,102 +286,111 @@ func (e *Editor) takeAcross(b band, n int) (func() error, error) {
 	var after []func() error
 	if sec := e.patches.conds[b.sheet]; sec != nil {
 		var blocks, first, later, ext, extLater [][]byte
-		var taken [][]grid.Range  // the ranges of those that part
-		gone := map[string]bool{} // Excel 2010's parts of them, by id
-		type own struct {
-			id  string
-			rs  []grid.Range
-			ids func([]byte) []byte
-		}
-		var owns []own
 		used := e.condIDs()
-		for _, el := range sec.blocks {
-			rs, fs := sqrefRanges(condSqref(el)), elFormulas(el)
+		recs := e.condRecords(b.sheet)
+		at, of := sec.rulesOf(recs), sec.partsIn()
+		// part takes one element with what goes with it.
+		part := func(el []byte, more [][]byte, own []Record) (parted bool, err error) {
+			rs := sqrefRanges(condSqref(el))
 			if len(rs) == 0 {
-				blocks = append(blocks, el)
-				continue
+				return false, nil
 			}
+			fs, apart := condTexts(el, more, own)
 			parts, takes, ok := b.takes(rs, fs, n)
 			if !ok {
-				return nil, unsaid
+				return false, unsaid
 			}
 			if !takes {
-				blocks = append(blocks, el)
-				continue
+				return false, nil
 			}
-			taken = append(taken, rs)
+			for _, rec := range own {
+				if err := dropRecords(e.f, rec.name); err != nil {
+					return false, err
+				}
+			}
 			for i, p := range parts {
-				one := withSqref(slices.Clone(el), func(string) string { return sqrefOfRanges(p.rs) })
-				if len(p.fs) > 0 {
-					one = ruleFormulas(one, oneByOne(p.fs))
-				}
-				o := own{rs: p.rs, ids: func(el []byte) []byte { return el }}
+				ids := func(el []byte) []byte { return el }
 				if i > 0 {
-					o.ids = freshIDs(used)
+					ids = freshIDs(used)
 				}
-				for _, m := range x14IDs.FindAllSubmatch(el, -1) {
-					o.id = strings.ToUpper(string(m[2]))
-					gone[o.id] = true
-					owns = append(owns, o)
+				texts := apart(p.fs)
+				on := func(el []byte, fs []string) []byte {
+					el = withSqref(slices.Clone(el), func(string) string { return sqrefOfRanges(p.rs) })
+					return ids(ruleFormulas(el, oneByOne(fs)))
 				}
-				if one = o.ids(one); i == 0 {
+				if one := on(el, texts[0]); i == 0 {
 					first = append(first, one)
 				} else {
 					later = append(later, one)
 				}
-			}
-			if len(parts) == 0 {
-				for _, m := range x14IDs.FindAllSubmatch(el, -1) {
-					gone[strings.ToUpper(string(m[2]))] = true
+				for k, x := range more {
+					extLater = append(extLater, on(x, texts[1+k]))
+				}
+				for k, rec := range own {
+					now := Record{Kind: "cond", Sheet: rec.Sheet, Areas: p.rs, Args: condFormulas(rec.Args, oneByOne(texts[1+len(more)+k]))}
+					after = append(after, func() error { return e.addRecord(now) })
 				}
 			}
+			return true, nil
 		}
-		for _, el := range sec.ext {
-			id := ""
-			if m := x14IDs.FindSubmatch(el); m != nil {
-				id = strings.ToUpper(string(m[2]))
-			}
-			if !gone[id] {
-				ext = append(ext, el)
-				continue
-			}
-			for _, o := range owns {
-				if o.id == id {
-					extLater = append(extLater, o.ids(withSqref(slices.Clone(el), func(string) string { return sqrefOfRanges(o.rs) })))
+		for i, el := range sec.blocks {
+			var more [][]byte
+			for k, x := range sec.ext {
+				if of[k] == i {
+					more = append(more, x)
 				}
 			}
-		}
-		for _, rec := range e.condRecords(b.sheet) {
-			i := slices.IndexFunc(taken, func(rs []grid.Range) bool { return sameCells(rs, rec.Areas) })
-			if i < 0 {
-				continue
+			var own []Record
+			for k, rec := range recs {
+				if at[k].block == i {
+					own = append(own, rec)
+				}
 			}
-			parts, ok := b.partRule(taken[i], recFormulas(rec), n)
-			if !ok {
-				return nil, unsaid
-			}
-			if err := dropRecords(e.f, rec.name); err != nil {
+			parted, err := part(el, more, own)
+			if err != nil {
 				return nil, err
 			}
-			for _, p := range parts {
-				now := Record{Kind: "cond", Sheet: rec.Sheet, Areas: p.rs, Args: condFormulas(rec.Args, oneByOne(p.fs))}
-				after = append(after, func() error { _, err := addRecord(e.f, now); return err })
+			if !parted {
+				blocks, ext = append(blocks, el), append(ext, more...)
 			}
 		}
+		// Rules Excel 2010's part has by themselves.
+		mainFirst, mainLater := first, later
+		first, later = nil, nil
+		for k, x := range sec.ext {
+			if of[k] >= 0 {
+				continue
+			}
+			parted, err := part(x, nil, nil)
+			if err != nil {
+				return nil, err
+			}
+			if !parted {
+				ext = append(ext, x)
+			}
+		}
+		extFirst, extAfter := first, later
+		first, later = mainFirst, mainLater
 		sec.blocks, sec.ext = blocks, ext
 		after = append(after, func() error {
-			if len(first) == 0 {
+			if len(first)+len(extFirst) == 0 {
 				return nil
 			}
 			sec := e.condsOf(b.sheet)
 			sec.blocks = append(sec.blocks, first...)
-			sec.ext = append(sec.ext, extLater...)
+			sec.ext = slices.Concat(sec.ext, extLater, extFirst)
 			top := sec.lastPriority()
-			for _, el := range later {
-				sec.blocks = append(sec.blocks, priorityAt.ReplaceAllFunc(el, func([]byte) []byte {
+			last := func(el []byte) []byte {
+				return priorityAt.ReplaceAllFunc(el, func([]byte) []byte {
 					top++
 					return []byte(` priority="` + strconv.Itoa(top) + `"`)
-				}))
+				})
+			}
+			for _, el := range later {
+				sec.blocks = append(sec.blocks, last(el))
+			}
+			for _, el := range extAfter {
+				sec.ext = append(sec.ext, last(el))
 			}
 			return nil
 		})

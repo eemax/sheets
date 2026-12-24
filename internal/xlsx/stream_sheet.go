@@ -701,12 +701,34 @@ func (j *sheetJob) rewriteTail(t []byte) []byte {
 	// editor moves them (see lineEdit); the rest has followed (see follow.go).
 	var out []byte
 	last := 0
-	for _, loc := range ruleEl.FindAllIndex(t, -1) {
+	places := ruleEl.FindAllIndex(t, -1)
+	sec := &condSection{}
+	var list []*[][]byte // of which of the section's lists each is, nil for a validation
+	for _, loc := range places {
+		switch el := t[loc[0]:loc[1]:loc[1]]; {
+		case isValidation.Match(el):
+			list = append(list, nil)
+		case bytes.HasPrefix(el, []byte("<x14:")):
+			sec.ext, list = append(sec.ext, el), append(list, &sec.ext)
+		default:
+			sec.blocks, list = append(sec.blocks, el), append(list, &sec.blocks)
+		}
+	}
+	for _, le := range j.rules {
+		le.moveConds(sec, nil)
+	}
+	at := map[*[][]byte]int{}
+	for i, loc := range places {
 		out = append(out, t[last:loc[0]]...)
 		el := t[loc[0]:loc[1]]
-		for _, le := range j.rules {
-			if el = le.moveRule(el); el == nil {
-				break
+		if l := list[i]; l != nil {
+			el = (*l)[at[l]]
+			at[l]++
+		} else {
+			for _, le := range j.rules {
+				if el = le.moveRule(el); el == nil {
+					break
+				}
 			}
 		}
 		out = append(out, el...)

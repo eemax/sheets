@@ -333,7 +333,7 @@ func (e *Editor) regrow(refs func(f, home string) string) error {
 			continue
 		}
 		rec.Args = args
-		if err := setAreas(e.f, rec, rec.Areas); err != nil {
+		if err := e.setAreas(rec, rec.Areas); err != nil {
 			return err
 		}
 	}

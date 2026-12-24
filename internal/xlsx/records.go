@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/eemax/sheets/internal/words"
 	"github.com/xuri/excelize/v2"
@@ -201,6 +202,11 @@ func rawRecords(data []byte) (recs []Record, gone []string, err error) {
 	for _, zf := range zr.File {
 		p.files[strings.ToLower(zf.Name)] = zf
 	}
+	return p.records()
+}
+
+// records reads the record from a package's workbook part.
+func (p *pkg) records() (recs []Record, gone []string, err error) {
 	wbPath, _, sheets, err := p.workbookParts()
 	if err != nil {
 		return nil, nil, err
@@ -256,8 +262,7 @@ func dropRecords(f *excelize.File, names ...string) error {
 // pointless (see supersedes). It reports false, with nothing changed, when
 // the entry is too long for Excel to keep, its text or its ranges.
 func addRecord(f *excelize.File, rec Record) (bool, error) {
-	text := rec.Text()
-	if len(text) > maxRecordText || tooManyAreas(rec, rec.Areas) {
+	if rec.tooLong() != "" {
 		return false, nil
 	}
 	recs, gone := readRecords(f)
@@ -273,29 +278,19 @@ func addRecord(f *excelize.File, rec Record) (bool, error) {
 			}
 		}
 	}
-	return true, f.SetDefinedName(&excelize.DefinedName{
-		Name:     fmt.Sprintf("%s%06d", recordPrefix, seq+1),
-		Comment:  text,
-		RefersTo: areasRef(rec.Sheet, rec.Areas),
-	})
+	rec.name = fmt.Sprintf("%s%06d", recordPrefix, seq+1)
+	return true, f.SetDefinedName(rec.definedName())
 }
 
-// tooManyAreas tells whether the ranges of a parted rule are more than a name's
-// formula holds in Excel (8,192 characters).
+// tooManyAreas tells whether the ranges of an entry are more than a name's formula
+// holds in Excel (8,192 characters).
 func tooManyAreas(rec Record, areas []grid.Range) bool {
-	return rec.Kind == "cond" && len(areas) > 1 && len(areasRef(rec.Sheet, areas)) > 8000
+	return len(areas) > 1 && len(areasRef(rec.Sheet, areas)) > 8000
 }
 
-// setAreas points an entry at other areas of its sheet, keeping its place
-// in the record; with none left, or too many, the entry goes.
-func setAreas(f *excelize.File, rec Record, areas []grid.Range) error {
-	if err := dropRecords(f, rec.name); err != nil {
-		return err
-	}
-	if len(areas) == 0 || tooManyAreas(rec, areas) {
-		return nil
-	}
-	return f.SetDefinedName(&excelize.DefinedName{Name: rec.name, Comment: rec.Text(), RefersTo: areasRef(rec.Sheet, areas)})
+// definedName is the entry as the workbook holds it.
+func (r Record) definedName() *excelize.DefinedName {
+	return &excelize.DefinedName{Name: r.name, Comment: r.Text(), RefersTo: areasRef(r.Sheet, r.Areas)}
 }
 
 // subtract returns the parts of r outside c, as up to four ranges: the
@@ -408,12 +403,12 @@ func condFormulas(args []string, fn func(string) string) []string {
 		t := strings.TrimSpace(a)
 		switch {
 		case strings.HasPrefix(t, "=") && !strings.HasPrefix(t, "==") && !strings.HasPrefix(t, "= "):
-			out[i] = "=" + fn(t[1:])
+			out[i] = "=" + formula.Unmarked(fn(t[1:]))
 		case strings.Contains(a, " ="):
 			fs := strings.Fields(a)
 			for j, f := range fs {
 				if strings.HasPrefix(f, "=") && len(f) > 1 && f[1] != '=' {
-					fs[j] = "=" + fn(f[1:])
+					fs[j] = "=" + formula.Unmarked(fn(f[1:]))
 				}
 			}
 			out[i] = strings.Join(fs, " ")
@@ -438,7 +433,7 @@ func (e *Editor) rewriteCondRecords(fn func(f string, rec Record) string) error 
 			continue
 		}
 		rec.Args = args
-		if err := setAreas(e.f, rec, rec.Areas); err != nil {
+		if err := e.setAreas(rec, rec.Areas); err != nil {
 			return err
 		}
 	}

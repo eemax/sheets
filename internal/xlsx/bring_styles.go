@@ -148,6 +148,9 @@ func said(list string, n *node) string {
 					k.drop("val") // one that says no says it to the cell's
 				}
 			}
+			slices.SortStableFunc(f.kids, func(a, b *node) int { // excelize writes them in another order than Excel
+				return slices.Index(fontOrder, local(a.name)) - slices.Index(fontOrder, local(b.name))
+			})
 		}
 	case "borders":
 		n.attrs = slices.DeleteFunc(n.attrs, func(a nodeAttr) bool { return !truthy(a.value) })

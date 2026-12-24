@@ -360,32 +360,34 @@ var bandFormula = regexp.MustCompile(`^MOD\(ROW\(\)-\d+,2\)=1$`)
 
 // xCond is a conditional format as a sheet part stores it.
 type xCond struct {
-	Sqref string `xml:"sqref,attr"`
-	Rules []struct {
-		Type         string   `xml:"type,attr"`
-		Operator     string   `xml:"operator,attr"`
-		Rank         string   `xml:"rank,attr"`
-		Percent      string   `xml:"percent,attr"`
-		Bottom       string   `xml:"bottom,attr"`
-		AboveAverage string   `xml:"aboveAverage,attr"`
-		Text         string   `xml:"text,attr"`
-		TimePeriod   string   `xml:"timePeriod,attr"`
-		Formulas     []string `xml:"formula"`
-		Dxf          string   `xml:"dxfId,attr"`
-		ColorScale   *struct {
-			Colors []struct {
-				RGB string `xml:"rgb,attr"`
-			} `xml:"color"`
-		} `xml:"colorScale"`
-		DataBar *struct {
-			Color struct {
-				RGB string `xml:"rgb,attr"`
-			} `xml:"color"`
-		} `xml:"dataBar"`
-		IconSet *struct {
-			Set string `xml:"iconSet,attr"`
-		} `xml:"iconSet"`
-	} `xml:"cfRule"`
+	Sqref string      `xml:"sqref,attr"`
+	Rules []xCondRule `xml:"cfRule"`
+}
+
+type xCondRule struct {
+	Type         string   `xml:"type,attr"`
+	Operator     string   `xml:"operator,attr"`
+	Rank         string   `xml:"rank,attr"`
+	Percent      string   `xml:"percent,attr"`
+	Bottom       string   `xml:"bottom,attr"`
+	AboveAverage string   `xml:"aboveAverage,attr"`
+	Text         string   `xml:"text,attr"`
+	TimePeriod   string   `xml:"timePeriod,attr"`
+	Formulas     []string `xml:"formula"`
+	Dxf          string   `xml:"dxfId,attr"`
+	ColorScale   *struct {
+		Colors []struct {
+			RGB string `xml:"rgb,attr"`
+		} `xml:"color"`
+	} `xml:"colorScale"`
+	DataBar *struct {
+		Color struct {
+			RGB string `xml:"rgb,attr"`
+		} `xml:"color"`
+	} `xml:"dataBar"`
+	IconSet *struct {
+		Set string `xml:"iconSet,attr"`
+	} `xml:"iconSet"`
 }
 
 // A CondRule is one rule of a conditional format, as the file holds it.

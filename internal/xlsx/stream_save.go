@@ -12,6 +12,7 @@ import (
 	"io"
 	"path"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -596,7 +597,10 @@ func (s *StreamEditor) rewriteNames(b []byte) []byte {
 			}
 		}
 		if strings.HasPrefix(name, recordPrefix) {
-			ref, open := s.moveRecord(text, g[1])
+			ref, open := s.moveRecord(name, text, g[1])
+			if ref == "" {
+				return nil // it can be kept no more, which was said
+			}
 			if ref == text && bytes.Equal(open, g[1]) {
 				return m
 			}
@@ -627,9 +631,9 @@ var commentAttr = regexp.MustCompile(`(\scomment=")([^"]*)(")`)
 // moveRecord brings a record of styling or of a conditional format (its
 // ranges, and its name's opening tag, whose comment holds the rule) up to
 // the rows as they are now, as relines and growRecords do for the full
-// editor.
-func (s *StreamEditor) moveRecord(ref string, open []byte) (string, []byte) {
-	rec := Record{}
+// editor. No ranges are given for one a workbook cannot hold.
+func (s *StreamEditor) moveRecord(name, ref string, open []byte) (string, []byte) {
+	rec := Record{name: name}
 	if sheet, _, ok := parseAreas(ref); ok {
 		rec.Sheet = sheet
 	}
@@ -641,6 +645,9 @@ func (s *StreamEditor) moveRecord(ref string, open []byte) (string, []byte) {
 	}
 	was := Record{Kind: rec.Kind, Args: rec.Args}.Text()
 	edits := s.ruleEdits(rec.Sheet) // one for each of ops
+	if rec.Kind == "cond" {
+		edits = s.recordEdits(rec, edits)
+	}
 	for i, op := range s.ops {
 		if rec.Kind == "cond" {
 			if _, areas, ok := parseAreas(ref); ok { // as its rule goes
@@ -659,6 +666,14 @@ func (s *StreamEditor) moveRecord(ref string, open []byte) (string, []byte) {
 		ref = op.moved(ref, "")
 		if op.kind == 'i' && rec.Kind == "style" && strings.EqualFold(op.sheet, rec.Sheet) {
 			ref = op.insert().record(before, ref)
+		}
+	}
+	if _, areas, ok := parseAreas(ref); ok && len(s.ops) > 0 {
+		if rec.Areas = areas; rec.tooLong() != "" {
+			if what := rec.lost(); !slices.Contains(s.did, what) {
+				s.note(what)
+			}
+			return "", nil
 		}
 	}
 	if now := (Record{Kind: rec.Kind, Args: rec.Args}).Text(); c != nil && now != was {

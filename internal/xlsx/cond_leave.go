@@ -58,9 +58,31 @@ func (e *Editor) ClearCond(sheet string, r *grid.Range) (CondCleared, error) {
 	for _, el := range sec.ext {
 		newer[&el[0]] = sec.newer(el)
 	}
+	// The rules of an element are left on the same parts, with Excel 2010's part of
+	// them and their records.
+	recs := e.condRecords(sheet)
+	at, of := sec.rulesOf(recs), sec.partsIn()
+	refers := make([]bool, len(sec.blocks))
+	for i, el := range sec.blocks {
+		refers[i] = refersTo(el)
+	}
+	for k, el := range sec.ext {
+		if of[k] >= 0 && refersTo(el) {
+			refers[of[k]] = true
+		}
+	}
 	for i, list := range []*[][]byte{&sec.blocks, &sec.ext} {
 		var out [][]byte
-		for _, el := range *list {
+		for n, el := range *list {
+			relative := false
+			switch {
+			case i == 0:
+				relative = refers[n]
+			case of[n] >= 0:
+				relative = refers[of[n]]
+			default:
+				relative = refersTo(el)
+			}
 			was := sqrefRanges(condSqref(el))
 			if !overlaps(was, gone) {
 				out = append(out, el)
@@ -84,7 +106,7 @@ func (e *Editor) ClearCond(sheet string, r *grid.Range) (CondCleared, error) {
 				continue
 			}
 			res.Left += rules
-			for k, part := range partsOf(left, topLeft(was), refersTo(el)) {
+			for k, part := range partsOf(left, topLeft(was), relative) {
 				x := ruleOn(bytes.Clone(el), topLeft(was), part)
 				if k > 0 {
 					if used == nil {
@@ -100,12 +122,16 @@ func (e *Editor) ClearCond(sheet string, r *grid.Range) (CondCleared, error) {
 		}
 		*list = out
 	}
-	for _, rec := range e.condRecords(sheet) {
+	for i, rec := range recs {
 		if !overlaps(rec.Areas, gone) {
 			continue
 		}
+		relative := argsRefer(rec.Args)
+		if k := at[i].block; k >= 0 {
+			relative = refers[k]
+		}
 		at := topLeft(rec.Areas)
-		parts := partsOf(lessCells(rec.Areas, gone), at, argsRefer(rec.Args))
+		parts := partsOf(lessCells(rec.Areas, gone), at, relative)
 		if len(parts) == 0 {
 			if err := dropRecords(e.f, rec.name); err != nil {
 				return res, err
@@ -117,9 +143,9 @@ func (e *Editor) ClearCond(sheet string, r *grid.Range) (CondCleared, error) {
 			x.Areas = part
 			x.Args = condFormulas(rec.Args, func(f string) string { return formula.Shift(f, now[0]-at[0], now[1]-at[1]) })
 			if k == 0 {
-				err = setAreas(e.f, x, part)
+				err = e.setAreas(x, part)
 			} else {
-				_, err = addRecord(e.f, x)
+				err = e.addRecord(x)
 			}
 			if err != nil {
 				return res, err
@@ -129,7 +155,7 @@ func (e *Editor) ClearCond(sheet string, r *grid.Range) (CondCleared, error) {
 	if banding && !slices.ContainsFunc(e.Records(), func(rec Record) bool {
 		return rec.Kind == unbanded && strings.EqualFold(rec.Sheet, sheet) && within(gone, rec.Range())
 	}) {
-		if _, err := addRecord(e.f, Record{Kind: unbanded, Sheet: sheet, Areas: gone}); err != nil {
+		if err := e.addRecord(Record{Kind: unbanded, Sheet: sheet, Areas: gone}); err != nil {
 			return res, err
 		}
 	}
