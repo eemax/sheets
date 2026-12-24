@@ -565,9 +565,13 @@ func shownValue(v string, dated, d1904 bool) string {
 	return grid.ShowNumber(n)
 }
 
-// Words say a column's choice, as Build reads it. dated tells that the column
-// holds dates.
-func (c *Column) Words(dated, d1904 bool) string {
+// Words say a column's choice, as Build reads it, but for a long list, of which they
+// say how many more values it has. dated tells that the column holds dates.
+func (c *Column) Words(dated, d1904 bool) string { return c.words(dated, d1904, 8, false) }
+
+// words has the first most values of a list, all where that is 0, and those in quotes
+// where a condition would read them otherwise, or with quoted all of them.
+func (c *Column) words(dated, d1904 bool, most int, quoted bool) string {
 	switch {
 	case c.Other != "":
 		return "by " + c.Other
@@ -590,7 +594,7 @@ func (c *Column) Words(dated, d1904 bool) string {
 	}
 	var out []string
 	for _, v := range c.Values {
-		if strings.ContainsAny(v, `,"*?`) {
+		if quoted || strings.ContainsAny(v, `,"*?`) {
 			v = `"` + strings.ReplaceAll(v, `"`, `""`) + `"`
 		}
 		out = append(out, v)
@@ -613,8 +617,8 @@ func (c *Column) Words(dated, d1904 bool) string {
 	case len(out) == 1 && len(c.Dates) == 0:
 		return "= " + out[0]
 	}
-	if len(out) > 8 {
-		out = append(out[:8], fmt.Sprintf("… (%d more)", len(out)-8))
+	if most > 0 && len(out) > most {
+		out = append(out[:most], fmt.Sprintf("… (%d more)", len(out)-most))
 	}
 	return "in " + strings.Join(out, ", ")
 }

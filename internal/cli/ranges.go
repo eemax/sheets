@@ -310,41 +310,16 @@ rows are listed, since they now read whatever row is there.`,
 				return err
 			}
 			s := wb.Sheet(sheet)
-			var keys []book.SortKey
-			var by []string
-			for _, k := range args[2:] {
-				// The direction follows the last colon; a header may hold
-				// colons of its own (Ratio: A/B).
-				name, desc := k, false
-				if i := strings.LastIndex(k, ":"); i >= 0 {
-					switch strings.ToLower(k[i+1:]) {
-					case "asc", "ascending":
-						name = k[:i]
-					case "desc", "descending":
-						name, desc = k[:i], true
-					}
-				}
-				col, label, byName, err := sortColumn(wb, s, r, header, name)
-				if err != nil && name != k {
-					// A header such as "x:desc" itself.
-					if c, l, is, err2 := sortColumn(wb, s, r, header, k); err2 == nil {
-						col, label, byName, err, desc, name = c, l, is, nil, false, k
-					}
-				}
-				if err != nil && name == k && strings.Contains(k, ":") {
-					return fmt.Errorf("%v; a direction goes after a colon: asc or desc", err)
-				}
-				if err != nil {
-					return err
-				}
-				if slices.ContainsFunc(keys, func(k book.SortKey) bool { return k.Col == col && k.Desc != desc }) {
-					return fmt.Errorf("%q: column %s is given already, the other way round, and would sort by that alone; give each column once", k, grid.ColName(col))
-				}
-				keys = append(keys, book.SortKey{Col: col, Desc: desc})
-				a.tookColumn(sheet, r.R1, col, k, k[len(name):], byName)
-				by = append(by, label+map[bool]string{true: " descending", false: ""}[desc])
+			keys, err := sortKeys(wb, s, r, header, args[2:])
+			if err != nil {
+				return err
 			}
-			res, err := ed.SortRange(sheet, r, keys)
+			var by []string
+			for _, k := range keys {
+				a.tookColumn(sheet, r.R1, k.Col, k.word, k.word[k.name:], k.byName)
+				by = append(by, k.label+map[bool]string{true: " descending", false: ""}[k.Desc])
+			}
+			res, err := ed.SortRange(sheet, r, plainKeys(keys))
 			if err != nil {
 				return err
 			}
@@ -373,6 +348,58 @@ rows are listed, since they now read whatever row is there.`,
 		},
 	}
 	return cmd
+}
+
+// sortKey is a key as a word gave it: Price:desc.
+type sortKey struct {
+	book.SortKey
+	word, label string
+	name        int  // how much of the word is the column's name
+	byName      bool // by its header, not by its letter
+}
+
+func plainKeys(keys []sortKey) []book.SortKey {
+	out := make([]book.SortKey, len(keys))
+	for i, k := range keys {
+		out[i] = k.SortKey
+	}
+	return out
+}
+
+// sortKeys reads the columns to sort the rows of r by, header being their header row.
+func sortKeys(wb *grid.Workbook, s *grid.Sheet, r grid.Range, header int, words []string) ([]sortKey, error) {
+	var keys []sortKey
+	for _, k := range words {
+		// The direction follows the last colon; a header may hold
+		// colons of its own (Ratio: A/B).
+		name, desc := k, false
+		if i := strings.LastIndex(k, ":"); i >= 0 {
+			switch strings.ToLower(k[i+1:]) {
+			case "asc", "ascending":
+				name = k[:i]
+			case "desc", "descending":
+				name, desc = k[:i], true
+			}
+		}
+		col, label, byName, err := sortColumn(wb, s, r, header, name)
+		if err != nil && name != k {
+			// A header such as "x:desc" itself.
+			if c, l, is, err2 := sortColumn(wb, s, r, header, k); err2 == nil {
+				col, label, byName, err, desc, name = c, l, is, nil, false, k
+			}
+		}
+		if err != nil && name == k && strings.Contains(k, ":") {
+			return nil, fmt.Errorf("%v; a direction goes after a colon: asc or desc", err)
+		}
+		if err != nil {
+			return nil, err
+		}
+		if slices.ContainsFunc(keys, func(k sortKey) bool { return k.Col == col && k.Desc != desc }) {
+			return nil, fmt.Errorf("%q: column %s is given already, the other way round, and would sort by that alone; give each column once", k, grid.ColName(col))
+		}
+		keys = append(keys, sortKey{book.SortKey{Col: col, Desc: desc}, k, label, len(name), byName})
+	}
+	return keys, nil
 }
 
 // sortTarget resolves what to sort: the data rows of a table (header and

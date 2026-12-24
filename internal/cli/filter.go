@@ -96,38 +96,21 @@ its like count hidden rows too; SUBTOTAL(109,...) leaves them out.`,
 			}
 			s := wb.Sheet(sheet)
 			o.Off, o.Reapply, o.Alone, o.All = off, reapply, alone, clear && len(given) == 0
-			at := o.Range
-			for _, on := range filter.Of(wb, s) {
-				if strings.EqualFold(on.Table, o.Table) && (o.Table != "" || at.R1 == 0) {
-					at = on.Ref
-				}
-			}
-			if at.R1 == 0 {
-				for _, t := range s.Tables {
-					if o.Table != "" && strings.EqualFold(t.Name, o.Table) {
-						at = t.Range
-					}
-				}
-			}
-			if at.R1 > 0 {
-				labels := make([]string, at.Cols())
-				for i := range labels {
-					labels[i] = filter.Label(wb, s, at.R1, at.C1+i)
-				}
+			if at := filterOver(wb, s, o); at.R1 > 0 {
 				for _, g := range given {
-					id, cond, err := filter.Split(g, labels, at.C1)
+					col, cond, err := filterWords(wb, s, at, g)
 					if err != nil {
 						return err
 					}
-					a.tookFiltered(wb, sheet, at.R1, at.C1+id, g)
+					a.tookFiltered(wb, sheet, at.R1, col, g)
 					if clear {
 						if cond != "" {
 							return fmt.Errorf("%q: --clear takes the names of columns alone", g)
 						}
-						o.Clear = append(o.Clear, at.C1+id)
+						o.Clear = append(o.Clear, col)
 						continue
 					}
-					o.Set = append(o.Set, book.FilterChoice{Col: at.C1 + id, Cond: cond})
+					o.Set = append(o.Set, book.FilterChoice{Col: col, Cond: cond})
 				}
 			}
 			res, err := ed.Filter(sheet, o)
@@ -166,6 +149,36 @@ its like count hidden rows too; SUBTOTAL(109,...) leaves them out.`,
 	f.BoolVar(&alone, "replace", false, "have these conditions alone, none set before")
 	f.BoolVar(&reapply, "reapply", false, "judge the rows again, after values changed")
 	return cmd
+}
+
+// filterOver is the range of the filter o is about, as it stands or is to be put on;
+// none where there is nothing to filter.
+func filterOver(wb *grid.Workbook, s *grid.Sheet, o book.FilterOptions) grid.Range {
+	at := o.Range
+	for _, on := range filter.Of(wb, s) {
+		if strings.EqualFold(on.Table, o.Table) && (o.Table != "" || at.R1 == 0) {
+			at = on.Ref
+		}
+	}
+	if at.R1 == 0 {
+		for _, t := range s.Tables {
+			if o.Table != "" && strings.EqualFold(t.Name, o.Table) {
+				at = t.Range
+			}
+		}
+	}
+	return at
+}
+
+// filterWords parts "Units > 100" into the column of a filter over at that it names,
+// and the condition.
+func filterWords(wb *grid.Workbook, s *grid.Sheet, at grid.Range, words string) (col int, cond string, err error) {
+	labels := make([]string, at.Cols())
+	for i := range labels {
+		labels[i] = filter.Label(wb, s, at.R1, at.C1+i)
+	}
+	id, cond, err := filter.Split(words, labels, at.C1)
+	return at.C1 + id, cond, err
 }
 
 // startsCondition is what follows a column's name in a condition.

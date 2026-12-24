@@ -453,43 +453,6 @@ func groupUnits(sheet string, r grid.Range, level func(i int) int, before bool) 
 	return out, true, nil
 }
 
-// OrderRows gives the rows of r in the order a sort by keys would put them, moving
-// none; rows, where given, are those to order, each for itself, and the others are
-// left out. value gives a formula's result where the workbook holds none.
-func OrderRows(wb *grid.Workbook, sheet string, r grid.Range, rows []int, keys []SortKey, value func(row, col int) (grid.Cell, bool)) ([]int, error) {
-	s := wb.Sheet(sheet)
-	g := &sorting{wb: wb, s: s, r: r, keys: keys, value: func(row, col int) (grid.Cell, bool, error) {
-		c, ok := value(row, col)
-		return c, ok, nil
-	}}
-	units := make([]sortUnit, 0, len(rows))
-	if rows == nil {
-		var err error
-		if units, _, err = groupUnits(sheet, r, func(i int) int { return s.Outline.LevelOf(false, r.R1+i) }, s.Outline.Above); err != nil {
-			return nil, err
-		}
-	}
-	for _, row := range rows {
-		if row < r.R1 || row > r.R2 {
-			return nil, fmt.Errorf("row %d is outside %s", row, grid.FormatRef(sheet, r))
-		}
-		units = append(units, sortUnit{row - r.R1, row - r.R1, row - r.R1})
-	}
-	g.only = rows
-	vals, err := g.values()
-	if err != nil {
-		return nil, err
-	}
-	sortBy(units, keys, vals)
-	out := make([]int, 0, max(len(rows), len(units)))
-	for _, u := range units {
-		for i := u.from; i <= u.to; i++ {
-			out = append(out, r.R1+i)
-		}
-	}
-	return out, nil
-}
-
 // reorder puts the levels of rows, from row at down, in a new order.
 func (l *lines) reorder(at int, perm []int) error {
 	was := l.states(at, at+len(perm)-1)

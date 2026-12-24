@@ -88,6 +88,7 @@ type Workbook struct {
 		csv     *grid.Workbook
 		err     error          // that of reading it
 		worked  *grid.Workbook // with the results worked out that the file lacks
+		kept    *xlsx.Kept     // of questions; the versions share it
 	}
 }
 
@@ -238,6 +239,12 @@ func (w *Workbook) changed(r *cli.HeldRun, cmds []Command, err error) (*Change, 
 	}
 	if r.After != w.state {
 		c.After = &Workbook{name: w.name, kind: w.kind, state: r.After}
+		w.values.Lock()
+		if w.values.kept == nil {
+			w.values.kept = &xlsx.Kept{}
+		}
+		c.After.values.kept = w.values.kept
+		w.values.Unlock()
 		c.Way = wayOf(r.Went)
 	}
 	return c, nil

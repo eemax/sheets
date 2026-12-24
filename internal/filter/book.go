@@ -124,7 +124,21 @@ func (o On) Words() string {
 }
 
 // ColumnWords say one column's choice.
-func (o On) ColumnWords(c Column) string {
+func (o On) ColumnWords(c Column) string { return c.Words(o.dated(c), o.wb.Date1904) }
+
+// Conditions are ways to say one column's choice whole, for Build to read. What it
+// makes of them may still be another: that is for the caller to see.
+func (o On) Conditions(c Column) []string {
+	dated := o.dated(c)
+	out := []string{c.words(dated, o.wb.Date1904, 0, false)}
+	if len(c.Values) > 0 {
+		out = append(out, c.words(dated, o.wb.Date1904, 0, true))
+	}
+	return out
+}
+
+// dated tells whether the numbers of a column's choice are dates.
+func (o On) dated(c Column) bool {
 	dated, numbers := false, false
 	r := o.Rows()
 	for row := r.R1; row <= min(r.R2, r.R1+200) && !dated; row++ {
@@ -143,7 +157,7 @@ func (o On) ColumnWords(c Column) string {
 			return err == nil && (n < 36526 || n > 73050)
 		})
 	}
-	return c.Words(dated, o.wb.Date1904)
+	return dated
 }
 
 // CellOf is a cell as a filter sees it; false where its value is not known.

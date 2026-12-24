@@ -101,10 +101,7 @@ func (w *Workbook) cell(wb *grid.Workbook, sheet string, c *grid.Cell, row, col 
 	if c.Pending {
 		w.values.Lock()
 		defer w.values.Unlock()
-		if w.values.worked == nil {
-			w.values.worked, _ = w.state.Cells()
-		}
-		if own := w.values.worked; own != nil {
+		if own, _ := w.workedOut(); own != nil {
 			if s := own.Sheet(sheet); s != nil {
 				c = own.Value(s, row, col)
 			}
