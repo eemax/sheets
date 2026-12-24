@@ -28,7 +28,11 @@ func TestRecordsGoWithTheirRules(t *testing.T) {
 		}
 		return or
 	}
-	seed, rounds := number("SEED", 1), number("ROUNDS", 10)
+	few := 10
+	if raceSlow > 1 { // wrong answers are the plain run's to find: a round is 30 s here
+		few = 1
+	}
+	seed, rounds := number("SEED", 1), number("ROUNDS", few)
 	for i := range rounds {
 		for _, book := range []string{"excel_r1.xlsx", "excel_r2.xlsx", "excel_r3.xlsx"} {
 			recordsRound(t, book, int64(seed*1000+i))

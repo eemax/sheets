@@ -609,9 +609,20 @@ func (b *Book) sheet(sh *Sheet, sst []xmlText, formats []string, rich map[string
 }
 
 // typed is a stored formula as the answers hold it: as sheets holds it in memory,
-// but for the marks of LET's and LAMBDA's names.
+// but for the marks of LET's and LAMBDA's names that read as columns. One that is
+// called keeps its mark, LET(_xlpm.rate,…,_xlpm.rate(5)): without it, it is RATE.
 func typed(stored string) string {
-	return paramMark.ReplaceAllString(formula.FromFile(stored), "")
+	f := formula.FromFile(stored)
+	var out strings.Builder
+	at := 0
+	for _, m := range columnMark.FindAllStringSubmatchIndex(f, -1) {
+		if m[1] < len(f) && f[m[1]] == '(' {
+			continue
+		}
+		out.WriteString(f[at:m[0]])
+		at = m[2]
+	}
+	return out.String() + f[at:]
 }
 
-var paramMark = regexp.MustCompile(`(?i)\b_xlpm\.`)
+var columnMark = regexp.MustCompile(`(?i)\b_xlpm\.([a-z]{1,3})\b`)

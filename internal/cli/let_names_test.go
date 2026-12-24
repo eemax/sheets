@@ -27,7 +27,11 @@ func TestLetNamesThroughEdits(t *testing.T) {
 		}
 		return or
 	}
-	seed, rounds := number("SEED", 1), number("ROUNDS", 6)
+	few := 6
+	if raceSlow > 1 {
+		few = 2
+	}
+	seed, rounds := number("SEED", 1), number("ROUNDS", few)
 	for _, editor := range []string{"always", "never"} {
 		t.Run(editor, func(t *testing.T) {
 			t.Setenv("SHEETS_STREAM", editor)
