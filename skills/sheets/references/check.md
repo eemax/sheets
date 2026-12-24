@@ -21,6 +21,10 @@
   open), and reports:
   - `missing-result` and `stale-result` (errors): results `--fix` would
     store, with an example;
+  - `broken-rows` (error): a sheet whose rows or cells are not well formed,
+    which sheets reads and does not edit;
+  - `no-value` (warning): cells that hold what is no value, like a date that
+    is none. They read as `?` too, and are not sorted, copied or moved;
   - `unknown-result` (warning): formulas whose results sheets cannot know,
     grouped by why (a function the calculator lacks, cells of another
     workbook the file keeps no values of, a circular reference, a formula

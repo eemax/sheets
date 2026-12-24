@@ -112,6 +112,9 @@ from here when there is time; the reasons still apply unless noted.
 - **Two sheets whose names differ only in a dotted or dotless I** (`İzmir` and `izmir`) are two to
   Excel and to sheets, but results are kept by the small-lettered name, where they are
   one: a formula's result on one may be taken for the other's. No workbook seen has it.
+- **A workbook whose root relations (`_rels/.rels`) are gone** is read all the same, and saved without
+  a place for the mark that vouches for results: once reopened they count as out of date and
+  are worked out again. Excel does not open such a file.
 - **Whether a rule of conditional formatting "above average"** compares to 15 digits, as a filter
   does, was not asked of Excel.
 - **A number written `<v>28</v >` or as CDATA** is read rightly, and said to be one Excel

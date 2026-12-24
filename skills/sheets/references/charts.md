@@ -32,7 +32,8 @@
 - A chart that would mislead is refused, with the way out: more than 8
   series, pies over 6 slices, columns in different units on one axis.
 - After an edit the chart is drawn again over the data as it is: names
-  stay at the ends of their lines, the colour goes with its row. Where rows
+  stay at the ends of their lines, the colour goes with its row, also when
+  someone filters or sorts in Excel. Where rows
   of one name cannot be told apart, nothing stands out and a line says so:
   give them names of their own, then `chart set --focus`.
 - When figures under a title you wrote change, one `to check:` line per

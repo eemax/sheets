@@ -605,6 +605,10 @@ cells. Excel 365 comment threads are listed but cannot be changed.
   open), and reports:
   - `missing-result` and `stale-result` (errors): results `--fix` would
     store, with an example;
+  - `broken-rows` (error): a sheet whose rows or cells are not well formed,
+    which sheets reads and does not edit;
+  - `no-value` (warning): cells that hold what is no value, like a date that
+    is none. They read as `?` too, and are not sorted, copied or moved;
   - `unknown-result` (warning): formulas whose results sheets cannot know,
     grouped by why (a function the calculator lacks, cells of another
     workbook the file keeps no values of, a circular reference, a formula
@@ -921,7 +925,8 @@ cells. Excel 365 comment threads are listed but cannot be changed.
 - A chart that would mislead is refused, with the way out: more than 8
   series, pies over 6 slices, columns in different units on one axis.
 - After an edit the chart is drawn again over the data as it is: names
-  stay at the ends of their lines, the colour goes with its row. Where rows
+  stay at the ends of their lines, the colour goes with its row, also when
+  someone filters or sorts in Excel. Where rows
   of one name cannot be told apart, nothing stands out and a line says so:
   give them names of their own, then `chart set --focus`.
 - When figures under a title you wrote change, one `to check:` line per
