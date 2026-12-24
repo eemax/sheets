@@ -429,8 +429,14 @@ func (b *bothStep) brought(p Place, was, now step, as reading) (Place, bool) {
 			}
 		}
 		if p.Col > 0 {
+			// What the command was given is the same there, whatever stands above it:
+			// cells that were moved over it here stand elsewhere there.
+			if k := slices.Index(x.Into, p.Col); k >= 0 && len(x.Into) == len(y.Into) {
+				to.Col = y.Into[k]
+				return to, true
+			}
 			q, ok := b.column(Place{Sheet: p.Sheet, Row: x.Of.Row1, Col: p.Col})
-			if !ok {
+			if !ok || slices.Contains(y.Into, q.Col) {
 				return p, false
 			}
 			to.Col = q.Col

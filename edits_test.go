@@ -14,7 +14,6 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/eemax/sheets/internal/xlsx"
 	"github.com/eemax/sheets/internal/xlsxtest"
@@ -299,8 +298,6 @@ func formulasHold(t *testing.T, what string, c *Change) (as, other int) {
 			}
 			if want, now := c.Way.Formula(was.Formula, p), c.After.Cell(q).Formula; want == now || now == overTable(c, want) || now == overAdded(c, q.Sheet, want) {
 				as++
-			} else if c.Commands[0].Words[0] == "sort" && now == "="+formula.Shift(strings.TrimPrefix(was.Formula, "="), q.Row-p.Row, 0) {
-				other++ // a column filled alike, which reads the rows below too: it goes on as it was filled, as in Excel
 			} else if other++; !strings.Contains(was.Formula, "[") { // a table's, by its name
 				t.Errorf("%s: %v %s, led to %v: %s, not %s", what, p, was.Formula, q, want, now)
 			}
