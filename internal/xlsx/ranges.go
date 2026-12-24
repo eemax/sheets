@@ -419,7 +419,7 @@ func (e *Editor) put(sheet string, row, col int, h *taken, text string, what pas
 			if err := e.addHeldNote(sheet, heldNote{row, col, c}); err != nil {
 				return err
 			}
-		} else if err := e.deleteNote(sheet, cell); err != nil {
+		} else if _, err := e.deleteNote(sheet, cell); err != nil {
 			return err
 		}
 	}

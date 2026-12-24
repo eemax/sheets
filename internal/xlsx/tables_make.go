@@ -763,6 +763,7 @@ func (e *Editor) totalRow(i int, on, bare bool, res *TableChange) error {
 	row := tn.ref.R2
 	var gone []string
 	var cells []input.Value
+	var held []int // the columns of those with something
 	for c := tn.ref.C1; c <= tn.ref.C2; c++ {
 		v := input.Value{Formula: e.formulaNow(tn.sheet, row, c)}
 		if v.Formula == "" {
@@ -776,6 +777,9 @@ func (e *Editor) totalRow(i int, on, bare bool, res *TableChange) error {
 			}
 		} else {
 			gone = append(gone, fmt.Sprintf("%s =%s", grid.CellName(row, c), formula.ShowAt(v.Formula)))
+		}
+		if v.Formula != "" || v.Text != "" {
+			held = append(held, c)
 		}
 		cells = append(cells, v)
 	}
@@ -818,6 +822,11 @@ func (e *Editor) totalRow(i int, on, bare bool, res *TableChange) error {
 	t.xml = tableRoot.ReplaceAllFunc(t.xml, func(m []byte) []byte { return []byte(setAttr(string(m), "totalsRowCount", "")) })
 	if err := e.shiftSaid(b, -1, res); err != nil {
 		return err
+	}
+	for _, c := range held { // emptied, where no cell came up from below
+		if !e.contentNow(b.sheet, row, c) {
+			e.give(b.sheet, grid.Range{R1: row, C1: c, R2: row, C2: c})
+		}
 	}
 	if len(gone) > 0 {
 		res.note("the total row held %s", strings.Join(gone, ", "))

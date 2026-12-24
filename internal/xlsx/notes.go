@@ -36,10 +36,13 @@ func (e *Editor) SetNote(sheet string, row, col int, text, author string) error 
 			}
 		}
 	}
-	if err := e.deleteNote(sheet, cell); err != nil {
+	had, err := e.deleteNote(sheet, cell)
+	if err != nil {
 		return err
 	}
-	e.give(sheet, grid.Range{R1: row, C1: col, R2: row, C2: col})
+	if had || text != "" {
+		e.give(sheet, grid.Range{R1: row, C1: col, R2: row, C2: col})
+	}
 	if text == "" {
 		return nil
 	}
@@ -51,19 +54,19 @@ func (e *Editor) SetNote(sheet string, row, col int, text, author string) error 
 	return e.f.AddComment(sheet, excelize.Comment{Cell: cell, Author: author, Text: text, Width: w, Height: h})
 }
 
-// deleteNote removes the note on a cell, if any.
-func (e *Editor) deleteNote(sheet, cell string) error {
+// deleteNote removes the note on a cell, and tells whether there was one.
+func (e *Editor) deleteNote(sheet, cell string) (bool, error) {
 	cs, err := e.f.GetComments(sheet)
 	if err != nil {
-		return err
+		return false, err
 	}
 	for _, c := range cs {
 		if c.Cell == cell {
 			e.patches.notesChanged[sheet] = true
-			return e.f.DeleteComment(sheet, cell)
+			return true, e.f.DeleteComment(sheet, cell)
 		}
 	}
-	return nil
+	return false, nil
 }
 
 // noteSize is a box size, in points, that shows a note's text: about 30
@@ -86,13 +89,28 @@ func (e *Editor) SetLink(sheet string, row, col int, l *grid.Link, text string) 
 		return err
 	}
 	cell := grid.CellName(row, col)
-	e.give(sheet, grid.Range{R1: row, C1: col, R2: row, C2: col})
+	at := grid.Range{R1: row, C1: col, R2: row, C2: col}
 	if l == nil {
+		had, _, err := e.f.GetCellHyperLink(sheet, cell)
+		if err != nil {
+			return err
+		}
 		if err := e.f.SetCellHyperLink(sheet, cell, "", "None"); err != nil {
 			return err
 		}
-		return e.unlinkLook(sheet, row, col)
+		was, err := e.f.GetCellStyle(sheet, cell)
+		if err != nil {
+			return err
+		}
+		if err := e.unlinkLook(sheet, row, col); err != nil {
+			return err
+		}
+		if now, err := e.f.GetCellStyle(sheet, cell); had || err != nil || now != was {
+			e.give(sheet, at)
+		}
+		return nil
 	}
+	e.give(sheet, at)
 	// One link per cell: drop the old one, whatever its kind.
 	if err := e.f.SetCellHyperLink(sheet, cell, "", "None"); err != nil {
 		return err
@@ -228,7 +246,7 @@ func (e *Editor) moveNotes(sheet string, move func(r, c int) (int, int, bool)) e
 
 // addHeldNote puts back a note excelize read, replacing one on its cell.
 func (e *Editor) addHeldNote(sheet string, n heldNote) error {
-	if err := e.deleteNote(sheet, n.c.Cell); err != nil {
+	if _, err := e.deleteNote(sheet, n.c.Cell); err != nil {
 		return err
 	}
 	c := n.c

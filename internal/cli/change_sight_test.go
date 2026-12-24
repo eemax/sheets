@@ -19,8 +19,9 @@ import (
 
 // sightForms are each command there is, over cells some of which are out of sight:
 // the lines of a do, after the book. Data has rows 3 and 5 hidden (or columns B and
-// C), Deals is an Excel table with row 3 hidden, Away is a hidden sheet. A command
-// that changes no cell has "" and why.
+// C), Deals is an Excel table with row 3 hidden, Away is a hidden
+// sheet with a table Bare and one with a total row, Summed. A command
+// that says nothing of sight is in sightExempt.
 var sightForms = map[string][]string{
 	"set":          {"set B Data!C2:C6 7", "set B Data!C3 '=B3*2'", "set B Data!C2 1 Data!E5 y", "set B Deals!B3 9", "set B Away!A1 5"},
 	"write":        {"write B Data!B2", "write B Data --append"},
@@ -31,9 +32,9 @@ var sightForms = map[string][]string{
 	"style":        {"style B Data!A2:C6 bold", "style B Data!A2:C6 fill=#12AB34", "style B 3:3 italic", "style B Data!B:B format=0.00", "style B Deals[Units] bold", "style B Data!A3:B3 border=all", "style B Away!A1:B2 bold"},
 	"cond":         {"cond B Data!B2:C6 '> 3' fill=#12AB34", "cond B Data!B2:B6 bars", "cond B Data!A2:A9 --clear", "cond B Data --clear"},
 	"validate":     {"validate B Data!B2:B6 whole between 1 and 900", "validate B Data!D2:D9 --clear", "validate B Data --clear", "validate B Data!D2:D9 --source '=Data!$A$2:$A$4'"},
-	"note":         {"note B Data!B3 look", "note B Data!A3 ''"},
-	"link":         {"link B Data!B3 https://example.com", "link B Data!A5 ''"},
-	"replace":      {"replace B n5 changed", "replace B Open Shut Data", "replace B n changed Away"},
+	"note":         {"note B Data!B3 look", "note B Data!A3 ''", "note B Data!C3 ''"},
+	"link":         {"link B Data!B3 https://example.com", "link B Data!A5 ''", "link B Data!C3 ''"},
+	"replace":      {"replace B n5 changed", "replace B Open Shut Data", "replace B Name Title Away"},
 	"fmt":          {"fmt B", "fmt B --sheet Data"},
 	"sort":         {"sort B Data!A2:E9 B:desc"},
 	"cols insert":  {"cols insert B Deals[Half] '=[@Units]/2'"},
@@ -42,21 +43,29 @@ var sightForms = map[string][]string{
 	"do":           {"do B"},
 	"sheet redate": {"sheet redate B Data --months 1"},
 	"rows insert":  {"rows insert B Data!4", "rows insert B Deals!4"},
+	"table total":  {"table total B Summed --off", "table total B Bare", "table total B Summed Units=max", "table total B Summed Name=none Units=none"},
+}
 
-	"rows delete":  {"", "the cells below move, and hold what they held"},
-	"cols delete":  {"", "the same"},
-	"sheet add":    {"", "a sheet of its own, whose cells are new"},
-	"sheet copy":   {"", "the same"},
-	"sheet delete": {"", "no cell is left"}, "sheet hide": {"", "no cell"}, "sheet show": {"", "no cell"}, "sheet move": {"", "no cell"}, "sheet rename": {"", "no cell"},
-	"rows group": {"", "no cell"}, "rows ungroup": {"", "no cell"}, "rows fold": {"", "no cell"}, "rows unfold": {"", "no cell"},
-	"cols group": {"", "no cell"}, "cols ungroup": {"", "no cell"}, "cols fold": {"", "no cell"}, "cols unfold": {"", "no cell"},
-	"filter": {"", "rows, not cells"}, "view": {"", "rows, not cells"}, "name": {"", "no cell"},
-	"table add": {"", "the table's look, not its cells'"}, "table remove": {"", "the same"}, "table resize": {"", "the same"}, "table total": {"", "a row of its own, below"},
-	"table rename": {"", "a table's name"}, "table style": {"", "the table's look, not its cells'"},
-	"chart add": {"", "over the cells"}, "chart set": {"", "over the cells"}, "chart delete": {"", "over the cells"},
-	"check": {"", "stores results alone"}, "convert": {"", "another file"},
-	"agent-docs": {"", "reads"}, "chart list": {"", "reads"}, "diff": {"", "reads"}, "find": {"", "reads"}, "info": {"", "reads"}, "lint": {"", "reads"},
-	"peek": {"", "reads"}, "read": {"", "reads"}, "render": {"", "reads"},
+// sightExempt are the commands that change no cell out of sight, a form of each and
+// what it does: nothing at all, or what is said there, which the test then allows it.
+// It is run over the hidden cells all the same; what stands before a ; is done first.
+var sightExempt = map[string][2]string{
+	"rows delete":  {"rows delete B Data!4", "moves"},
+	"cols delete":  {"cols delete B Data!D", "moves"},
+	"sheet add":    {"sheet add B New", ""},
+	"sheet copy":   {"sheet copy B Data Twin", ""},
+	"sheet delete": {"sheet delete B Deals", ""}, "sheet hide": {"sheet hide B Deals", ""}, "sheet show": {"sheet show B Away", ""},
+	"sheet move": {"sheet move B Data --last", ""}, "sheet rename": {"sheet rename B Away Off", ""},
+	"rows group": {"rows group B Data!2:6", ""}, "rows ungroup": {"rows ungroup B Data!3:3", ""}, "rows fold": {"rows fold B Data!3:3", ""}, "rows unfold": {"rows unfold B Data!3:3", ""},
+	"cols group": {"cols group B Data!B:C", ""}, "cols ungroup": {"cols group B Data!B:C; cols ungroup B Data!B:C", ""}, "cols fold": {"cols group B Data!B:C; cols fold B Data!B:C", ""}, "cols unfold": {"cols group B Data!B:C; cols unfold B Data!B:C", ""},
+	"filter": {"filter B Data!A1:E9 State=Open", ""}, "view": {"view B Data --freeze B2", ""}, "name": {"name B Data!C2:C6 Total", ""},
+	"table add": {"table add B Away!A1:C6 --name Second", ""}, "table resize": {"table resize B Deals A1:C5", ""},
+	"table remove": {"table remove B Deals", "looks"}, // the cells look the same: what the table gave them is their own
+	"table rename": {"table rename B Deals Sold", ""}, "table style": {"table style B Deals TableStyleLight9", ""},
+	"chart add": {"chart add B Data!A1:C9 --type bar --at H2", ""}, "chart set": {"", "takes a chart: over the cells"}, "chart delete": {"", "takes a chart: over the cells"},
+	"check": {"check B", ""}, "convert": {"", "another file"}, "agent-docs": {"", "no file"}, "render": {"", "another file"},
+	"chart list": {"chart list B", ""}, "diff": {"diff B B", ""}, "find": {"find B n5", ""}, "info": {"info B", ""}, "lint": {"lint B", ""},
+	"peek": {"peek B", ""}, "read": {"read B Data", ""},
 }
 
 var sightInput = map[string]string{"write B Data!B2": "1\n2\n3\n4\n5\n", "write B Data --append": "Name\tState\nn9\tOpen\n",
@@ -117,9 +126,22 @@ func sightBook(t *testing.T, how string) []byte {
 	case "columns":
 		do(f.SetColVisible("Data", "B:C", false))
 	}
-	b, err := f.WriteToBuffer()
+	for at, name := range map[string]string{"H": "Bare", "K": "Summed"} {
+		to, _ := grid.ColIndex(at)
+		for r, row := range [][]any{{"Name", "Units"}, {"a", 1}, {"b", 2}} {
+			do(f.SetSheetRow("Away", fmt.Sprint(at, r+1), &row))
+		}
+		do(f.AddTable("Away", &excelize.Table{Range: at + "1:" + grid.CellName(3, to+1), Name: name}))
+	}
+	path := filepath.Join(t.TempDir(), "book.xlsx")
+	do(f.SaveAs(path))
+	var out bytes.Buffer
+	if Main([]string{"table", "total", path, "Summed"}, strings.NewReader(""), &out, &out) != 0 {
+		t.Fatal(out.String())
+	}
+	b, err := os.ReadFile(path)
 	do(err)
-	return b.Bytes()
+	return b
 }
 
 // sightCellsOf is what each cell out of sight holds, looks like and is under, as
@@ -223,11 +245,11 @@ func TestEveryCommandSaysWhatIsOutOfSight(t *testing.T) {
 	}
 	for _, c := range Commands() {
 		forms, ok := sightForms[c.Name]
-		if !ok {
-			t.Errorf("%s: say in sightForms how it changes cells out of sight, or why it does not", c.Name)
+		if x, exempt := sightExempt[c.Name]; exempt && !ok {
+			sightNothing(t, x[0], x[1], books)
 			continue
-		}
-		if len(forms) == 0 || forms[0] == "" {
+		} else if !ok || exempt {
+			t.Errorf("%s: say in sightForms how it changes cells out of sight, or in sightExempt that it does not", c.Name)
 			continue
 		}
 		if raceSlow > 1 { // the plain run has them all
@@ -332,9 +354,93 @@ func TestEveryCommandSaysWhatIsOutOfSight(t *testing.T) {
 			}
 			if ran == 0 {
 				t.Errorf("%s: refused whatever hides the rows", form)
-			} else if !said && c.Name != "rows insert" && !strings.Contains(form, "--source") {
+			} else if !said && c.Name != "rows insert" && !strings.Contains(form, "--source") && !strings.HasSuffix(form, "!C3 ''") { // no note, no link there
 				t.Errorf("%s: it never says anything: is it over cells out of sight?", form)
 			}
 		}
 	}
+}
+
+// sightNothing holds a command that says nothing of sight to what sightExempt says of
+// it, with either editor: the hidden cells are as they were.
+func sightNothing(t *testing.T, form, does string, books map[string][]byte) {
+	t.Helper()
+	if form == "" {
+		return
+	}
+	ran := false
+	for how, book := range books {
+		if raceSlow > 1 && how != "folded" {
+			continue
+		}
+		was := sightCellsOf(t, book)
+		for _, stream := range []string{"always", "never"} {
+			t.Setenv("SHEETS_STREAM", stream)
+			path := filepath.Join(t.TempDir(), "book.xlsx")
+			if err := os.WriteFile(path, book, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			do := func(line string, out *bytes.Buffer) int {
+				args, err := words.Texts(line)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for i, w := range args {
+					if w == "B" {
+						args[i] = path
+					}
+				}
+				return Main(args, strings.NewReader(""), out, out)
+			}
+			first, last, two := strings.Cut(form, "; ")
+			var out bytes.Buffer
+			if !two {
+				last = first
+			} else if do(first, &out) != 0 {
+				t.Fatal(out.String())
+			}
+			out.Reset()
+			if code := do(last, &out); code == 2 {
+				t.Errorf("%s: not a command: %s", form, out.String())
+			} else if code != 0 && !strings.HasPrefix(form, "lint") {
+				continue // refused, over what hides these
+			}
+			ran = true
+			b, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			now := sightCellsOf(t, b)
+			held := map[string]bool{}
+			for _, x := range was {
+				held[unruled(x)] = true
+			}
+			for at, x := range now {
+				y, there := was[at]
+				switch {
+				case !there || x == y || strings.Contains(out.String(), "out of sight:"):
+					continue
+				case does == "moves" && held[unruled(x)]: // from another line; rules read on
+					continue
+				case does == "looks" && cut(x, 2) == cut(y, 2):
+					continue
+				}
+				t.Errorf("%s, %s, stream %s: %s changed from %q to %q, and it says\n%s", form, how, stream, at, y, x, out.String())
+			}
+		}
+	}
+	if !ran {
+		t.Errorf("%s: refused whatever hides the rows", form)
+	}
+}
+
+// unruled leaves the rules out of what sightCellsOf says of a cell.
+func unruled(says string) string {
+	return strings.Join(strings.Split(says, "\x00")[:5], "\x00")
+}
+
+// cut leaves the look out of what sightCellsOf says of a cell.
+func cut(says string, look int) string {
+	parts := strings.Split(says, "\x00")
+	return strings.Join(slices.Delete(parts, look, look+1), "\x00")
 }
