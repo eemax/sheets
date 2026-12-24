@@ -22,6 +22,7 @@ import (
 	"github.com/eemax/sheets/internal/filter"
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/eemax/sheets/internal/input"
+	"github.com/xuri/excelize/v2"
 )
 
 // filteredWith makes one change of a filter on a workbook and gives the file, what
@@ -651,6 +652,56 @@ func TestLinesRespelled(t *testing.T) {
 	}
 	if tried < 20 {
 		t.Errorf("only %d tried", tried)
+	}
+}
+
+// Rows and cells may do without their numbers, each then standing after the one before. An
+// edit gives them, and goes by them.
+func TestEditsWithoutNumbers(t *testing.T) {
+	f := excelize.NewFile()
+	defer f.Close()
+	for row := 1; row <= 4; row++ {
+		must(t, f.SetSheetRow("Sheet1", grid.CellName(row, 1), &[]any{row, row * 10, row * 100}))
+	}
+	must(t, f.SetCellFormula("Sheet1", "D4", "SUM(A1:C3)"))
+	var b bytes.Buffer
+	must(t, f.Write(&b))
+	for what, r := range map[string]*regexp.Regexp{
+		"rows":  regexp.MustCompile(`(<row) r="\d+"`),
+		"cells": regexp.MustCompile(`(<c) r="\w+"`),
+		"both":  regexp.MustCompile(`(<row|<c) r="\w+"`),
+		"some":  regexp.MustCompile(`(<c) r="[B-D]\d+"`),
+	} {
+		data := patchZip(t, b.Bytes(), "xl/worksheets/sheet1.xml", func(s string) string { return r.ReplaceAllString(s, "$1") })
+		for how, edit := range map[string]func(e *Auto) error{
+			"a cell emptied": func(e *Auto) error { return e.Set("Sheet1", 2, 2, input.Value{}) },
+			"a row put in":   func(e *Auto) error { return e.InsertRows("Sheet1", 2, 1) },
+			"rows hidden": func(e *Auto) error {
+				_, err := e.Filter("Sheet1", FilterOptions{Range: grid.Range{R1: 1, C1: 1, R2: 4, C2: 3}, Set: []FilterChoice{{Col: 1, Cond: "> 2"}}})
+				return err
+			},
+		} {
+			says := func(data []byte) (out string) {
+				at := filepath.Join(t.TempDir(), "a.xlsx")
+				must(t, os.WriteFile(at, data, 0o644))
+				e, err := OpenAuto(at, data)
+				must(t, err)
+				defer e.Close()
+				must(t, edit(e))
+				must(t, e.Save(false))
+				now, err := os.ReadFile(at)
+				must(t, err)
+				wb, err := ReadBytes(now)
+				must(t, err)
+				s := wb.Sheets[0]
+				out = fmt.Sprintln(s.HiddenRows)
+				s.Each(s.Used(), func(r, c int, x *grid.Cell) { out += fmt.Sprintln(r, c, x.Num, x.Formula) })
+				return out
+			}
+			if got, want := says(data), says(b.Bytes()); got != want {
+				t.Errorf("%s without numbers, %s: %s", what, how, firstApart(got, want))
+			}
+		}
 	}
 }
 

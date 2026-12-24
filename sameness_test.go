@@ -254,22 +254,14 @@ type samenessDiff struct {
 	step    int // counted from 1; 0 for the start
 	what    string
 	cmds    []sheets.Command
-	bare    bool // rows without a number were in the file, and some were put in among them
 	refused bool // the start is the test workbook Excel would not open
-	hides   bool // rows without a number were in it, and some were hidden, or given a look or a group
-	gap     bool // cells without a number were in it, and one was emptied by a set
 }
 
 // judge makes a run and gives the first thing that is not the same.
 func (p *samenessRun) judge(n *samenessCounts) (d *samenessDiff) {
 	defer func() {
 		if d != nil {
-			d.bare = p.did(d.step, bareRow, func(c sheets.Command) bool { return len(c.Words) > 1 && c.Words[0] == "rows" && c.Words[1] == "insert" })
-			d.hides = p.did(d.step, bareRow, func(c sheets.Command) bool {
-				return slices.Contains([]string{"filter", "view", "style", "rows"}, c.Words[0])
-			})
 			d.refused = p.start.name == "refused.xlsx"
-			d.gap = p.did(d.step, bareCell, func(c sheets.Command) bool { return c.Words[0] == "set" && slices.Contains(c.Words, "") })
 		}
 	}()
 	at := 0
@@ -427,24 +419,6 @@ func (p *samenessRun) judge(n *samenessCounts) (d *samenessDiff) {
 	}
 	return nil
 }
-
-// did tells whether a command of a kind was run, up to a step, on a workbook that has
-// something in the XML of its sheets.
-func (p *samenessRun) did(step int, has *regexp.Regexp, is func(c sheets.Command) bool) bool {
-	if !slices.ContainsFunc(p.steps[:step], func(s samenessStep) bool { return slices.ContainsFunc(s.cmds, is) }) {
-		return false
-	}
-	parts, _ := partsOf(p.start.data)
-	for name, text := range parts {
-		if strings.HasPrefix(name, "xl/worksheets/") && has.MatchString(text) {
-			return true
-		}
-	}
-	return false
-}
-
-var bareRow = regexp.MustCompile(`<row(?: (?:[a-qs-zA-Z][a-zA-Z:]*="[^"]*" ?)*)?/?>`)
-var bareCell = regexp.MustCompile(`<c(?: (?:[a-qs-zA-Z][a-zA-Z:]*="[^"]*" ?)*)?/?>`)
 
 // okForExcel tells what Excel would stumble on, though sheets reads it.
 func okForExcel(data []byte) error {
@@ -980,20 +954,6 @@ type faultOfToday struct {
 }
 
 var faultsOfToday = []faultOfToday{
-	{"the streaming editor puts rows in without moving those that have no number, though it leads the formulas", func(d *samenessDiff) bool {
-		// <row><c><v>1</v></c></row><row><c><f>A1</f></c></row>: rows insert S!1 leaves both where
-		// they are, the second reading A2. (rows delete is right.)
-		return d.bare && (d.kind == "editors" || d.kind == "file")
-	}},
-	{"the full editor loses that a row without a number is hidden, and its height, style and group, which the streaming one gives such rows", func(d *samenessDiff) bool {
-		// <row><c><v>1</v></c></row> three times: filter S!A1:A3 "A > 5", style S!C1 bold, and
-		// the rows hidden show again. Such rows in the file to begin with: unnumbered.
-		return d.kind == "editors" && d.hides
-	}},
-	{"a cell emptied by a set, in a row whose cells have no number, is left out of the file: those after it move to the left", func(d *samenessDiff) bool {
-		// <row r="1"><c><v>1</v></c><c><v>2</v></c><c><v>3</v></c></row>: set S!B1 "" has 3 in B1.
-		return d.gap
-	}},
 	{"a refusal names one of several dynamic arrays, another each time", func(d *samenessDiff) bool {
 		// internal/fuzz/testdata/pool/xlsxwriter-29.xlsx: move Data!4:5 Data!21:22, some times over;
 		// so does copy --values onto part of several.

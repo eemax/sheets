@@ -583,8 +583,9 @@ type Workbook struct {
 	// --list), kept as hidden names that Names leaves out.
 	Styled int
 	// Respelled: a sheet's part is valid XML, and written otherwise than Excel writes it:
-	// comments among its rows, values in single quotes, a blank in an end tag. Or a
-	// table's part is, or the one that lists the sheets and the names.
+	// comments among its rows, values in single quotes, a blank in an end tag, a row or a
+	// cell without its number. Or a table's part is, or the one that lists the sheets and
+	// the names.
 	Respelled bool
 	// Torn are the sheets whose rows are not well formed (one that does not end, a cell in
 	// none). They are read as far as they go; an edit of the sheet is refused.

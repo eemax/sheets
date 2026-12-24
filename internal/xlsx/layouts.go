@@ -2,8 +2,10 @@ package xlsx
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/binary"
 	"encoding/gob"
+	"slices"
 
 	"github.com/eemax/sheets/internal/grid"
 )
@@ -72,7 +74,7 @@ func decodeLayouts(b []byte) map[string]*layout {
 	}
 	lays := map[string]*layout{}
 	for name, k := range kept {
-		l := &layout{drawing: k.Drawing, conds: k.Conds, styled: k.Styled, valueMeta: k.ValueMeta, cells: k.Cells, rows: k.Rows, spills: k.Spills}
+		l := &layout{drawing: k.Drawing, conds: k.Conds, styled: k.Styled, valueMeta: k.ValueMeta, cells: k.Cells, jumbled: !slices.IsSortedFunc(k.Cells, func(a, b grid.Range) int { return cmp.Compare(a.R1, b.R1) }), rows: k.Rows, spills: k.Spills}
 		if l.spills == nil {
 			l.spills = map[[2]int]grid.Range{}
 		}

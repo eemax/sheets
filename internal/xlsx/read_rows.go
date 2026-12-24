@@ -77,8 +77,10 @@ func (p *pkg) worksheet(name string, last int, sh *grid.Sheet, lay *layout, sst 
 	sighted, over := lay.sight != nil, false // over: too much to hold at once
 	read := func(rd *rowsRead, s *scanner) error {
 		rd.pending, rd.err = readRows(&sheetScanner{scanner: s, sst: sst, reading: p.reading, date1904: p.date1904}, rd, xfFmt, rich, stale)
-		if rd.lay.respelled = s.respelled; s.dec != nil {
-			rd.lay.respelled = p.oddlySpelled(name)
+		if s.dec != nil {
+			rd.lay.respelled = rd.lay.respelled || p.oddlySpelled(name)
+		} else if s.respelled {
+			rd.lay.respelled = true
 		}
 		return rd.err
 	}
@@ -330,6 +332,10 @@ func cutRows(b []byte, before map[string]sharedFormula) (at int, shared map[stri
 
 // take adds what was read of the rows that follow.
 func (l *layout) take(o *layout) {
+	if n := len(l.cells); n > 0 && len(o.cells) > 0 && l.cells[n-1].R1 > o.cells[0].R1 {
+		l.jumbled = true
+	}
+	l.jumbled = l.jumbled || o.jumbled
 	l.cells = append(l.cells, o.cells...)
 	l.rows = append(l.rows, o.rows...)
 	l.links = append(l.links, o.links...)

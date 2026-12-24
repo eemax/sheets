@@ -248,7 +248,7 @@ func (e *Editor) take(sheet string, r grid.Range) (*block, error) {
 		styled.Add(k[0]+1, k[1]+1)
 	}
 	if lay := e.layouts[sheet]; lay != nil {
-		for _, run := range lay.cells {
+		for _, run := range lay.cellsOver(r) {
 			x := run.Intersect(r)
 			for row := x.R1; row <= x.R2 && !x.Empty(); row++ {
 				for col := x.C1; col <= x.C2; col++ {
@@ -540,7 +540,7 @@ func (e *Editor) wipe(sheet string, r grid.Range, keep *heldCells, what pasteWha
 		return err
 	}
 	if lay := e.layouts[sheet]; lay != nil && (what.formats || what.look) {
-		for _, run := range lay.cells {
+		for _, run := range lay.cellsOver(r) {
 			x := run.Intersect(r)
 			for row := x.R1; row <= x.R2 && !x.Empty(); row++ {
 				for col := x.C1; col <= x.C2; col++ {
@@ -657,7 +657,7 @@ func (e *Editor) ClearRange(sheet string, r grid.Range, w ClearWhat) (RangeResul
 	}
 	if w.Formats {
 		if lay := e.layouts[sheet]; lay != nil {
-			for _, run := range lay.cells {
+			for _, run := range lay.cellsOver(r) {
 				x := run.Intersect(r)
 				for row := x.R1; row <= x.R2 && !x.Empty(); row++ {
 					for col := x.C1; col <= x.C2; col++ {

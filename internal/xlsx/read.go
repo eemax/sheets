@@ -6,6 +6,7 @@ package xlsx
 import (
 	"archive/zip"
 	"bytes"
+	"cmp"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -14,6 +15,7 @@ import (
 	"path"
 	"regexp"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -102,7 +104,9 @@ func readLaid(data []byte, editing bool) (wb *grid.Workbook, laid func() map[str
 type layout struct {
 	drawing bool         // the sheet has charts or pictures
 	cells   []grid.Range // runs of styled cells within one row
-	rows    []int        // rows with a row-level style
+	// jumbled: a row of cells stands above one before it.
+	jumbled bool
+	rows    []int // rows with a row-level style
 	// spills maps the anchor cell of each dynamic array formula (Excel 365
 	// spilling formulas) to the range its result currently fills.
 	spills map[[2]int]grid.Range
@@ -120,6 +124,16 @@ type layout struct {
 	looks *sheetLooks
 	// sight is what of the part a Sight is made of, where that was asked for.
 	sight *sightPart
+}
+
+// cellsOver are the runs of styled cells in the rows of r.
+func (l *layout) cellsOver(r grid.Range) []grid.Range {
+	if l.jumbled {
+		return l.cells
+	}
+	from, _ := slices.BinarySearchFunc(l.cells, r.R1, func(c grid.Range, row int) int { return cmp.Compare(c.R1, row) })
+	n, _ := slices.BinarySearchFunc(l.cells[from:], r.R2+1, func(c grid.Range, row int) int { return cmp.Compare(c.R1, row) })
+	return l.cells[from : from+n]
 }
 
 // tablePart is an Excel table (Insert › Table) as stored: its part, its
@@ -862,6 +876,8 @@ func readRows(x *sheetScanner, rd *rowsRead, xfFmt []uint16, rich map[int]string
 				if n, err := strconv.Atoi(v); err == nil {
 					row = n
 				}
+			} else {
+				lay.respelled = true // what edits text goes by the numbers
 			}
 			if row > rd.last {
 				x.endRow()
@@ -942,10 +958,11 @@ func readRows(x *sheetScanner, rd *rowsRead, xfFmt []uint16, rich map[int]string
 		case "c":
 			col++
 			var typ cellType
-			style, dynamic, vm := 0, false, 0
+			style, dynamic, vm, named := 0, false, 0, false
 			for _, a := range x.attrs {
 				switch string(a.name) {
 				case "r":
+					named = true
 					if rr, cc, ok := grid.ParseCell(string(a.value)); ok {
 						row, col = rr, cc
 					}
@@ -959,6 +976,7 @@ func readRows(x *sheetScanner, rd *rowsRead, xfFmt []uint16, rich map[int]string
 					vm, _ = strconv.Atoi(string(a.value))
 				}
 			}
+			lay.respelled = lay.respelled || !named
 			if looks != nil && len(looks.rows) > 0 {
 				for len(line) < col {
 					line = append(line, -1)
@@ -1004,6 +1022,7 @@ func readRows(x *sheetScanner, rd *rowsRead, xfFmt []uint16, rich map[int]string
 				} else if n := len(lay.cells); n > 0 && lay.cells[n-1].R1 == row && lay.cells[n-1].C2 == col-1 {
 					lay.cells[n-1].C2 = col
 				} else {
+					lay.jumbled = lay.jumbled || n > 0 && lay.cells[n-1].R1 > row
 					lay.cells = append(lay.cells, grid.Range{R1: row, C1: col, R2: row, C2: col})
 				}
 			}

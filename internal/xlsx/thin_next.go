@@ -224,7 +224,7 @@ func thinly(path string, st *State, by *Thin) (*Editor, error) {
 		}
 		for name, l := range own {
 			if o := lays[name]; o != nil {
-				l.cells, l.rows, l.spills, l.valueMeta = o.cells, o.rows, o.spills, o.valueMeta
+				l.cells, l.jumbled, l.rows, l.spills, l.valueMeta = o.cells, o.jumbled, o.rows, o.spills, o.valueMeta
 			}
 		}
 		lays = own
