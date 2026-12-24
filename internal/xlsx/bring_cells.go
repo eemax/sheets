@@ -255,7 +255,10 @@ func (b *bringing) cell(out *bytes.Buffer, tag *rawTag, inner []byte, row, col i
 	}
 	typ := tag.get("t")
 	if len(inner) == 0 {
-		open("")
+		if typ != "inlineStr" { // openpyxl's empty text, which is one there too
+			typ = ""
+		}
+		open(typ)
 		out.WriteString("/>")
 		return nil
 	}

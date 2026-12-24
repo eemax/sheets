@@ -34,8 +34,8 @@ Each output ends with a `next:` line suggesting what to run next.
     sheets rows group book.xlsx 'Sales!5:9' --fold       # also: ungroup, fold, unfold; and cols
     sheets name book.xlsx Rates!B2 Tax_Rate              # also: --rename, --delete, --list
     sheets sort book.xlsx Sales Revenue:desc             # also: copy, move, clear, replace
-    sheets filter book.xlsx Sales 'State = Open'         # hides the other rows; --clear shows them
-    sheets fill book.xlsx Plan!A2:A13 Jan                # a series: Jan, Feb, … Dec
+    sheets filter book.xlsx Sales 'State = Open'         # hides other rows; --clear
+    sheets fill book.xlsx Plan!A2:A13 Jan                # Jan, Feb, … Dec
     sheets fmt book.xlsx                                 # the house style
     sheets style book.xlsx 'Sales[Revenue]' format=currency decimals=0
     sheets cond book.xlsx 'Sales[Margin]' '< 0' color=red
@@ -43,8 +43,7 @@ Each output ends with a `next:` line suggesting what to run next.
 
 A chart's title is its point, in the sheet's own language: what it names
 stands out in colour. A plan goes behind with `--against Budget`. When
-its figures change later, a `to check:` line says so: whether the title
-still holds is yours to judge, and no line is no guarantee.
+its figures change later, whether the title still holds is yours to judge.
 
 Put more than two or three changes in one batch. It is saved once, as
 one undo step, and nothing is saved if a line fails:
@@ -126,9 +125,8 @@ reads give computed values, and it saves once, as one undo step.
 - New rows, columns and cells take the look of their neighbours, as in
   Excel. A `formats:` line names those unlike their column, or a row put
   under a header that looks like it, with the command that fixes it.
-- A cell keeps a number format someone chose, whatever is typed in it, as in
-  Excel. A line names a cell whose format hides what you wrote, or a row that
-  is folded away.
+- A cell keeps a number format someone chose. A line names a cell whose
+  format hides what you wrote, or a row that is folded away.
 - In formulas, `Sales[Revenue]` naming a sheet's table is written as its
   range, since Excel knows only Excel tables by name.
 - `fmt` replaces the look of a whole sheet with the house style, keeping
@@ -139,9 +137,8 @@ reads give computed values, and it saves once, as one undo step.
 - In merged cells, only the first cell takes a value.
 - A CSV file holds values only. For formatting, charts or more sheets,
   `sheets convert data.csv data.xlsx` first.
-- On files of hundreds of thousands of rows, writing values and inserting
-  or deleting rows stay quick. Styling, column and sheet edits load the
-  whole workbook, seconds each: put them in one `do` batch.
+- With hundreds of thousands of rows, styling, column and sheet edits take
+  seconds each: put them in one `do` batch.
 - Every command takes `--json`, and every command that changes a file
   takes `--dry-run`. A command that fails exits with status 1.
 
@@ -158,14 +155,14 @@ Before a task, read its part of the guide:
 | Batches (`do`) | [[do]] |
 | Scripts in TypeScript or JavaScript (Office Scripts) | [[script]] |
 | Making and changing Excel tables | [[tables]] |
-| Inserting, deleting or grouping rows and columns; sheets; names | [[structure]] |
-| Showing only the rows that meet conditions (`filter`) | [[filter]] |
-| Clearing, copying, moving, sorting, filling a series, find and replace | [[ranges]] |
+| Rows, columns, groups; sheets; names | [[structure]] |
+| Filters | [[filter]] |
+| Clearing, copying, moving, sorting, series, replacing | [[ranges]] |
 | Notes and hyperlinks | [[notes]] |
 | CSV and TSV files, converting | [[csv]] |
 | Checking a workbook (`check`, `lint`, `diff`) | [[check]] |
 | Charts | [[charts]] |
-| Looking at a sheet as an image (`render`) | [[render]] |
+| A sheet as an image (`render`) | [[render]] |
 | Dry runs and undo | [[safety]] |
 | The house style (`fmt`), column types | [[fmt]] |
 | Styling, highlights, dropdowns, frozen panes | [[style]] |
