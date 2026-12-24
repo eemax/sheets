@@ -97,7 +97,7 @@ func (e *Editor) copySheetTables(from, to string) (notes []string, rewrite func(
 	if err != nil {
 		return nil, nil, err
 	}
-	eachHeldFormula(ws, func(f reflect.Value) {
+	e.eachHeldFormula(ws, func(f reflect.Value) {
 		if text := f.String(); text != "" {
 			if now := rewrite(text); now != text {
 				f.SetString(now)
@@ -139,7 +139,7 @@ func (e *Editor) copyNames(from, to string, rewrite func(string) string) []strin
 		}
 	}
 	macro := func(n nameNow) bool {
-		d := e.f.WorkBook.DefinedNames.DefinedName[n.at]
+		d := e.f.beside().WorkBook.DefinedNames.DefinedName[n.at]
 		return d.Function || d.VbProcedure || d.Xlm
 	}
 	for i, n := range list {
@@ -172,10 +172,10 @@ func (e *Editor) copyNames(from, to string, rewrite func(string) string) []strin
 	var named []string
 	for _, i := range slices.Sorted(maps.Keys(texts)) {
 		n := list[i]
-		d := e.f.WorkBook.DefinedNames.DefinedName[n.at]
+		d := e.f.beside().WorkBook.DefinedNames.DefinedName[n.at]
 		sheet := at
 		d.LocalSheetID, d.Data = &sheet, formula.ToFile(texts[i])
-		e.f.WorkBook.DefinedNames.DefinedName = append(e.f.WorkBook.DefinedNames.DefinedName, d)
+		e.f.beside().WorkBook.DefinedNames.DefinedName = append(e.f.beside().WorkBook.DefinedNames.DefinedName, d)
 		if !strings.HasPrefix(n.name, "_xlnm.") {
 			named = append(named, n.name)
 		}
@@ -217,7 +217,7 @@ func (e *Editor) copiedValidations(sheet string, rewrite func(string) string) er
 	for _, dv := range held {
 		c := *dv
 		c.Formula1, c.Formula2 = escapeXML(mine(unescapeXML(dv.Formula1))), escapeXML(mine(unescapeXML(dv.Formula2)))
-		if err := e.f.AddDataValidation(sheet, &c); err != nil {
+		if err := e.f.beside().AddDataValidation(sheet, &c); err != nil {
 			return err
 		}
 	}
@@ -226,8 +226,8 @@ func (e *Editor) copiedValidations(sheet string, rewrite func(string) string) er
 
 // eachHeldFormula gives fn the text of each cell formula of a sheet as
 // excelize holds it.
-func eachHeldFormula(ws reflect.Value, fn func(reflect.Value)) {
-	rows := ws.FieldByName("SheetData").FieldByName("Row")
+func (e *Editor) eachHeldFormula(ws reflect.Value, fn func(reflect.Value)) {
+	rows := e.f.sheetData(ws).FieldByName("Row")
 	for i := 0; i < rows.Len(); i++ {
 		cells := rows.Index(i).FieldByName("C")
 		for j := 0; j < cells.Len(); j++ {

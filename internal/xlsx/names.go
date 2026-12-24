@@ -98,10 +98,10 @@ type nameNow struct {
 func (e *Editor) namesList() []nameNow {
 	e.f.GetDefinedName() // reads the workbook part, if nothing has yet
 	var out []nameNow
-	if e.f.WorkBook == nil || e.f.WorkBook.DefinedNames == nil {
+	if e.f.beside().WorkBook == nil || e.f.beside().WorkBook.DefinedNames == nil {
 		return nil
 	}
-	for i, d := range e.f.WorkBook.DefinedNames.DefinedName {
+	for i, d := range e.f.beside().WorkBook.DefinedNames.DefinedName {
 		n := nameNow{at: i, name: d.Name, text: strings.TrimPrefix(strings.TrimSpace(d.Data), "=")}
 		if strings.HasPrefix(n.name, recordPrefix) {
 			continue
@@ -309,11 +309,11 @@ func (e *Editor) SetName(name, sheet, ref, comment string) (NameChange, error) {
 	}
 	stored := formula.ToFile(ref)
 	if old == nil {
-		if err := e.f.SetDefinedName(&excelize.DefinedName{Name: name, RefersTo: stored, Comment: comment, Scope: sheet}); err != nil {
+		if err := e.f.beside().SetDefinedName(&excelize.DefinedName{Name: name, RefersTo: stored, Comment: comment, Scope: sheet}); err != nil {
 			return NameChange{}, fmt.Errorf("naming %s: %w", name, err)
 		}
 	} else {
-		d := &e.f.WorkBook.DefinedNames.DefinedName[old.at]
+		d := &e.f.beside().WorkBook.DefinedNames.DefinedName[old.at]
 		d.Data = stored
 		if comment != "" {
 			d.Comment = comment
@@ -355,7 +355,7 @@ func (e *Editor) DeleteName(name, sheet string) (NameChange, error) {
 	if text := e.namedAsText(n.name); len(text) > 0 {
 		notes = append(notes, fmt.Sprintf("INDIRECT still names %s as text, and gives #REF! without it: %s", n.name, firstFew(text)))
 	}
-	ds := &e.f.WorkBook.DefinedNames.DefinedName
+	ds := &e.f.beside().WorkBook.DefinedNames.DefinedName
 	*ds = append((*ds)[:n.at], (*ds)[n.at+1:]...)
 	e.namesChanged()
 	ch := NameChange{Name: n.name, Sheet: n.sheet, Was: n.text, Notes: notes}
@@ -404,7 +404,7 @@ func (e *Editor) RenameName(name, sheet, to string) (NameChange, error) {
 	}
 
 	rewrite := func(f, home string) string { return formula.RenameName(f, home, name, to, mine) }
-	ds := e.f.WorkBook.DefinedNames.DefinedName
+	ds := e.f.beside().WorkBook.DefinedNames.DefinedName
 	for _, d := range list {
 		// Another name's text, a print area's too.
 		if text := rewrite(ds[d.at].Data, d.sheet); text != ds[d.at].Data {

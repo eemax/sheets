@@ -228,7 +228,7 @@ func (e *Editor) holdValidations(sheet string) (heldValidations, error) {
 	if err != nil || len(dvs) == 0 {
 		return nil, err
 	}
-	return dvs, e.f.DeleteDataValidation(sheet)
+	return dvs, e.f.beside().DeleteDataValidation(sheet)
 }
 
 // putBack adds held validations again, moved by le; a validation whose
@@ -251,7 +251,7 @@ func (h heldValidations) putBack(e *Editor, sheet string, le lineEdit) error {
 		if c.Formula2 != "" {
 			c.Formula2 = escapeXML(fix(unescapeXML(c.Formula2)))
 		}
-		if err := e.f.AddDataValidation(sheet, &c); err != nil {
+		if err := e.f.beside().AddDataValidation(sheet, &c); err != nil {
 			return err
 		}
 	}
@@ -268,7 +268,7 @@ type condSection struct {
 // holdConds takes the conditional formats out of the given sheets of a
 // package, for excelize to open it without them, and returns them by sheet
 // name, and the sheets' parts.
-func holdConds(data []byte, which, styled map[string]bool) ([]byte, map[string]*condSection, map[string]string, error) {
+func holdConds(data []byte, which, styled map[string]bool, plainToo bool) ([]byte, map[string]*condSection, map[string]string, error) {
 	held := map[string]*condSection{}
 	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
@@ -282,7 +282,7 @@ func holdConds(data []byte, which, styled map[string]bool) ([]byte, map[string]*
 	if err != nil {
 		return data, held, nil, nil
 	}
-	if len(which) == 0 && len(styled) == 0 {
+	if len(which) == 0 && len(styled) == 0 && !plainToo {
 		return data, held, sheets, nil
 	}
 	stripped := map[string][]byte{}
@@ -308,6 +308,9 @@ func holdConds(data []byte, which, styled map[string]bool) ([]byte, map[string]*
 				stripped["xl/styles.xml"] = styles
 			}
 		}
+	}
+	if plainToo && plain > 0 { // cells that are not in data have it
+		stripped["xl/styles.xml"] = styles
 	}
 	if len(stripped) == 0 {
 		return data, held, sheets, nil

@@ -5,10 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"maps"
 	"os"
 	"path/filepath"
-	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -23,7 +21,7 @@ import (
 // callers can look at what is there before writing.
 type Editor struct {
 	path     string
-	f        *excelize.File
+	f        *sheetFile
 	wb       *grid.Workbook // contents as of opening
 	created  bool
 	styles   map[string]int // existing style + number format → style id
@@ -34,6 +32,10 @@ type Editor struct {
 	patches  *patches
 	warnings []string
 	data     []byte // the file as opened; nil for a new file
+	// thin are the rows of a held workbook, which are not in data then (see
+	// thin_next.go), and thinPlain the sheets given a style for cells that have none.
+	thin      *thinRows
+	thinPlain map[string]bool
 	// budget is the time saving may take to compute results; 0: recalcBudget.
 	budget time.Duration
 	// structural is set once rows, columns or sheets were inserted,
@@ -176,20 +178,12 @@ func OpenEditor(path string, create bool) (*Editor, error) {
 		if e.wb, e.layouts, _, err = parse(data); err != nil {
 			return nil, fmt.Errorf("%s: %w", path, err)
 		}
-		if e.f, err = e.openExcelize(data); err != nil {
+		if e.f, err = asFile(e.openExcelize(data)); err != nil {
 			return nil, fmt.Errorf("%s: %w", path, err)
 		}
-		e.patches.noteAdvanced(e.wb)
-		e.startFollowing(data)
-		for _, name := range slices.Sorted(maps.Keys(e.layouts)) {
-			l := e.layouts[name]
-			e.hasDrawings[name] = l.drawing
-			for _, t := range l.tables {
-				e.patches.tables = append(e.patches.tables, tableSource{sheet: name, tablePart: t})
-			}
-		}
+		e.follows(data)
 	case errors.Is(err, fs.ErrNotExist) && create:
-		e.f = excelize.NewFile()
+		e.f = plainFile(excelize.NewFile())
 		e.wb = &grid.Workbook{Format: "xlsx", Formats: []grid.Format{{}}}
 		e.created = true
 	default:
@@ -210,7 +204,7 @@ func (e *Editor) openExcelize(data []byte) (*excelize.File, error) {
 			which[name] = true
 		}
 	}
-	stripped, held, parts, err := holdConds(data, which, styled)
+	stripped, held, parts, err := holdConds(data, which, styled, len(e.thinPlain) > 0)
 	if err != nil {
 		return nil, err
 	}
@@ -464,7 +458,7 @@ func (e *Editor) generalNumFmt(sheet, cell string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	st, err := CellStyle(e.f, id)
+	st, err := CellStyle(e.f.beside(), id)
 	if err != nil {
 		return false, err
 	}
@@ -494,6 +488,7 @@ func (e *Editor) unshareSheet(sheet string) error {
 		return nil
 	}
 	e.unshare[s.Name] = true
+	s = e.ownShared(s)
 	type fc struct {
 		row, col int
 		f        string
@@ -630,6 +625,13 @@ func (e *Editor) Evaluate(sheet string, row, col int) (v grid.Cell, note string,
 // recalculate on open, since cached formula results may now be stale.
 func (e *Editor) Save(dryRun bool) error {
 	b := held(e.path)
+	if e.thin != nil {
+		st, err := e.thinNext()
+		if err == nil && !dryRun {
+			b.put(st)
+		}
+		return err
+	}
 	e.loose = b != nil && !dryRun
 	buf, err := e.Render()
 	if err != nil {
@@ -648,40 +650,11 @@ func (e *Editor) Save(dryRun bool) error {
 // Render works out the file as Save would write it, results stored and
 // warnings noted.
 func (e *Editor) Render() ([]byte, error) {
-	on := true
-	if err := e.f.SetCalcProps(&excelize.CalcPropsOptions{FullCalcOnLoad: &on}); err != nil {
-		return nil, err
+	if e.thin != nil {
+		e.thin.whole("the file is asked for in the midst of the act")
+		return nil, errThin
 	}
-	if err := e.growAll(); err != nil {
-		return nil, err
-	}
-	if err := e.qualifyWritten(); err != nil {
-		return nil, err
-	}
-	own := e.stillOwn()
-	if err := e.restyleWritten(); err != nil {
-		return nil, err
-	}
-	if err := e.settleOwn(own); err != nil {
-		return nil, err
-	}
-	if err := e.fixTables(); err != nil {
-		return nil, err
-	}
-	if err := e.recalc(); err != nil {
-		return nil, err
-	}
-	e.looks = e.newLooks()
-	// Set after the results, which can fill the cells an array spills into.
-	e.patches.dimensions = map[string]grid.Range{}
-	for sheet, ext := range e.extent {
-		if ext.Empty() {
-			ext = grid.Range{R1: 1, C1: 1, R2: 1, C2: 1}
-		}
-		e.patches.dimensions[strings.ToLower(sheet)] = ext
-	}
-	e.patches.stamp = true
-	list, p, err := patched(e.f, e.patches)
+	list, p, err := e.written()
 	if err != nil {
 		return nil, err
 	}
@@ -697,14 +670,61 @@ func (e *Editor) Render() ([]byte, error) {
 		before, err1 := ReadBytes(e.data)
 		after, _, _, err2 := pkgOf(list).parse()
 		if err1 == nil && err2 == nil {
-			if refs := newRefErrors(before, after); len(refs) > 0 {
-				e.warnings = append(e.warnings, fmt.Sprintf("%s now %s #REF! (a reference pointed into what was removed): %s",
-					countOf(len(refs), "formula"), map[bool]string{true: "contains", false: "contain"}[len(refs) == 1], strings.Join(refs[:min(len(refs), 10)], ", ")))
-			}
+			e.warnOfRefs(before, after)
 		}
 	}
 	e.out = buf
 	return buf, nil
+}
+
+// warnOfRefs says which formulas lost what they refer to.
+func (e *Editor) warnOfRefs(before, after *grid.Workbook) {
+	if refs := newRefErrors(before, after); len(refs) > 0 {
+		e.warnings = append(e.warnings, fmt.Sprintf("%s now %s #REF! (a reference pointed into what was removed): %s",
+			countOf(len(refs), "formula"), map[bool]string{true: "contains", false: "contain"}[len(refs) == 1], strings.Join(refs[:min(len(refs), 10)], ", ")))
+	}
+}
+
+// written ends the edits, works out the results to store, and gives the parts of the
+// file with all that in them.
+func (e *Editor) written() ([]zipPart, *pkg, error) {
+	on := true
+	if err := e.f.beside().SetCalcProps(&excelize.CalcPropsOptions{FullCalcOnLoad: &on}); err != nil {
+		return nil, nil, err
+	}
+	if err := e.growAll(); err != nil {
+		return nil, nil, err
+	}
+	if err := e.qualifyWritten(); err != nil {
+		return nil, nil, err
+	}
+	own := e.stillOwn()
+	if err := e.restyleWritten(); err != nil {
+		return nil, nil, err
+	}
+	if err := e.settleOwn(own); err != nil {
+		return nil, nil, err
+	}
+	if err := e.fixTables(); err != nil {
+		return nil, nil, err
+	}
+	if err := e.recalc(); err != nil {
+		return nil, nil, err
+	}
+	e.looks = e.newLooks()
+	// Set after the results, which can fill the cells an array spills into.
+	e.patches.dimensions = map[string]grid.Range{}
+	for sheet, ext := range e.extent {
+		if ext.Empty() {
+			ext = grid.Range{R1: 1, C1: 1, R2: 1, C2: 1}
+		}
+		e.patches.dimensions[strings.ToLower(sheet)] = ext
+	}
+	e.patches.stamp = true
+	if e.thin != nil {
+		e.thin.noteLoaded(e)
+	}
+	return patched(e.f.beside(), e.patches)
 }
 
 // mayRefer tells whether a formula of the workbook as written, the parts of

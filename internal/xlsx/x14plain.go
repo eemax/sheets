@@ -41,7 +41,7 @@ func (e *Editor) plainValidations(sheet string) error {
 		list.SetString(string(b))
 	}
 	for _, dv := range dvs {
-		if err := e.f.AddDataValidation(sheet, dv); err != nil {
+		if err := e.f.beside().AddDataValidation(sheet, dv); err != nil {
 			return err
 		}
 	}

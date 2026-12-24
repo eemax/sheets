@@ -37,7 +37,7 @@ type newLine struct {
 
 func (e *Editor) xfsNow() *xfs {
 	if e.xf == nil {
-		e.xf = newXfs(e.f)
+		e.xf = newXfs(e.f.beside())
 	}
 	return e.xf
 }
@@ -88,7 +88,9 @@ func (e *Editor) rowsAsOpened(sheet string) map[int]*rowLook {
 		e.rowLooks = map[string]map[int]*rowLook{}
 	}
 	rows := map[int]*rowLook{}
-	if e.data != nil {
+	if e.thin != nil {
+		rows = e.thin.rowsOpened(sheet)
+	} else if e.data != nil {
 		if p, parts, err := openPkg(e.data); err == nil {
 			if zf := p.files[strings.ToLower(parts[sheet])]; zf != nil {
 				if r, err := zf.Open(); err == nil {
@@ -468,7 +470,7 @@ func (e *Editor) withNumFmt(cur int, code string) (int, error) {
 	if id, ok := e.styles[key]; ok {
 		return id, nil
 	}
-	st, err := CellStyle(e.f, cur)
+	st, err := CellStyle(e.f.beside(), cur)
 	if err != nil {
 		return 0, err
 	}

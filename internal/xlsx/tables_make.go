@@ -535,7 +535,7 @@ func (e *Editor) shownAs(sheet, cell string, n float64) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	st, err := CellStyle(e.f, id)
+	st, err := CellStyle(e.f.beside(), id)
 	if err != nil {
 		return "", err
 	}
@@ -1104,7 +1104,7 @@ func (e *Editor) RenameTable(table, to string) (TableChange, error) {
 func (e *Editor) rewriteEverywhere(rewrite func(f, home string) string) {
 	for _, n := range e.namesList() {
 		if text := rewrite(n.text, n.sheet); text != n.text {
-			e.f.WorkBook.DefinedNames.DefinedName[n.at].Data = text
+			e.f.beside().WorkBook.DefinedNames.DefinedName[n.at].Data = text
 			defer e.namesChanged()
 		}
 	}
@@ -1196,7 +1196,7 @@ func (e *Editor) RemoveTable(table string) (TableChange, error) {
 	}
 	for _, n := range e.namesList() {
 		if text := rewrite(n.text, n.sheet, 0, 0); text != n.text {
-			e.f.WorkBook.DefinedNames.DefinedName[n.at].Data = text
+			e.f.beside().WorkBook.DefinedNames.DefinedName[n.at].Data = text
 			defer e.namesChanged()
 		}
 	}

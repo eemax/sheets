@@ -31,7 +31,7 @@ func (st *State) Sight() (*Sight, error) {
 			}
 		}
 	}
-	data, err := st.now()
+	data, _, err := st.side()
 	if err != nil {
 		return nil, err
 	}
@@ -109,7 +109,7 @@ func (st *State) Rules(sheet string) ([]Rule, error) {
 	if rs, ok := st.rules[k]; ok {
 		return rs, nil
 	}
-	data, err := st.now()
+	data, _, err := st.side()
 	if err != nil {
 		return nil, err
 	}

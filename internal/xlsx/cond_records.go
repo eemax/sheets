@@ -296,7 +296,7 @@ func (r Record) lost() string {
 
 // addRecord is addRecord for an edit: what cannot be kept is said.
 func (e *Editor) addRecord(rec Record) error {
-	kept, err := addRecord(e.f, rec)
+	kept, err := addRecord(e.f.beside(), rec)
 	if err == nil && !kept {
 		e.lostRecord(rec)
 	}
@@ -312,7 +312,7 @@ func (e *Editor) lostRecord(rec Record) {
 // setAreas points an entry at other areas of its sheet, keeping its place
 // in the record; with none left the entry goes, and with too many it goes and is said.
 func (e *Editor) setAreas(rec Record, areas []grid.Range) error {
-	if err := dropRecords(e.f, rec.name); err != nil || len(areas) == 0 {
+	if err := dropRecords(e.f.beside(), rec.name); err != nil || len(areas) == 0 {
 		return err
 	}
 	rec.Areas = areas
@@ -323,9 +323,9 @@ func (e *Editor) setAreas(rec Record, areas []grid.Range) error {
 func (e *Editor) putRecord(rec Record) error {
 	if rec.tooLong() != "" {
 		e.lostRecord(rec)
-		return dropRecords(e.f, rec.name)
+		return dropRecords(e.f.beside(), rec.name)
 	}
-	return e.f.SetDefinedName(rec.definedName())
+	return e.f.beside().SetDefinedName(rec.definedName())
 }
 
 // apartConds gives the rules of people their own elements where Excel put them in

@@ -321,7 +321,7 @@ func (e *Editor) slideBand(b band, n int) error {
 	if err != nil {
 		return err
 	}
-	list := func() reflect.Value { return ws.FieldByName("SheetData").FieldByName("Row") }
+	list := func() reflect.Value { return e.f.sheetData(ws).FieldByName("Row") }
 	at := map[int]int{} // row number → place in the list
 	last := 0
 	index := func() {

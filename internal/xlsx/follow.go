@@ -1114,16 +1114,16 @@ func (e *Editor) moveDrawn(sheet string, s followStep) error {
 	if part == "" {
 		return nil
 	}
-	if d, ok := e.f.Drawings.Load(part); ok && d != nil {
+	if d, ok := e.f.beside().Drawings.Load(part); ok && d != nil {
 		b, err := xml.Marshal(d)
 		if err != nil {
 			return err
 		}
-		e.f.Pkg.Store(part, append([]byte(xml.Header), b...))
-		e.f.Drawings.Delete(part) // read again when it is next drawn on
+		e.f.beside().Pkg.Store(part, append([]byte(xml.Header), b...))
+		e.f.beside().Drawings.Delete(part) // read again when it is next drawn on
 	}
-	if b, ok := e.f.Pkg.Load(part); ok {
-		e.f.Pkg.Store(part, (&follower{home: sheet, steps: []followStep{s}}).anchors(b.([]byte)))
+	if b, ok := e.f.beside().Pkg.Load(part); ok {
+		e.f.beside().Pkg.Store(part, (&follower{home: sheet, steps: []followStep{s}}).anchors(b.([]byte)))
 	}
 	return nil
 }
@@ -1175,7 +1175,7 @@ func (e *Editor) unseen(sheet string, s followStep, op func() error) error {
 			_, ok = w.line(was.R1, false)
 		}
 		if ok {
-			showRows(ws, now, head || now == was)
+			e.showHeld(ws, now, head || now == was)
 		}
 		return nil
 	}
@@ -1193,15 +1193,15 @@ func (e *Editor) unseen(sheet string, s followStep, op func() error) error {
 		kept = reflect.Append(kept, c)
 	}
 	if cols.Len() > 0 && kept.Len() == 0 {
-		showRows(ws, now, true)
+		e.showHeld(ws, now, true)
 	}
 	cols.Set(kept)
 	return nil
 }
 
-// showRows unhides a filter's rows, below its header row if r has it (headed).
-func showRows(ws reflect.Value, r grid.Range, headed bool) {
-	rows := ws.FieldByName("SheetData").FieldByName("Row")
+// showHeld unhides a filter's rows, below its header row if r has it (headed).
+func (e *Editor) showHeld(ws reflect.Value, r grid.Range, headed bool) {
+	rows := e.f.sheetData(ws).FieldByName("Row")
 	if headed {
 		r.R1++
 	}

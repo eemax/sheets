@@ -610,7 +610,7 @@ func escapeOOXML(s string) []byte { return xmlEscape(grid.EscapedText(s)) }
 // holds another text, and is written again with its escapes in lower case,
 // which read the same and which excelize files nothing under (what it adds
 // is in upper case).
-func setText(f *excelize.File, sheet, cell, text string) error {
+func setText(f *sheetFile, sheet, cell, text string) error {
 	escaped := grid.EscapedText(text)
 	if err := checkText(escaped); err != nil {
 		return err // excelize would cut it

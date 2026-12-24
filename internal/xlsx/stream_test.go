@@ -516,7 +516,7 @@ func TestBuiltInNames(t *testing.T) {
 		path := writeBook(t, [][]string{{"Region", "Units"}, {"East", "5"}, {"West", "2"}, {"North", "9"}})
 		format(t, path) // a filter, with its hidden name
 		change(t, path, func(e *Editor) {
-			must(t, e.f.SetDefinedName(&excelize.DefinedName{Name: "_xlnm.Print_Area", RefersTo: "Data!$A$2:$B$3", Scope: "Data"}))
+			must(t, e.f.beside().SetDefinedName(&excelize.DefinedName{Name: "_xlnm.Print_Area", RefersTo: "Data!$A$2:$B$3", Scope: "Data"}))
 		})
 		full, stream, _ := both(t, path, ops)
 		names := func(p string) string {

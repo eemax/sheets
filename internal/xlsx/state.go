@@ -27,6 +27,12 @@ type State struct {
 	err   error
 	sound bool       // known to hold nothing Excel refuses
 	quick *quickEdit // what writes data; nil when only data itself is known
+	// rowless is the package without its rows, of a version an act made without the
+	// file (see thin_next.go), and by whether that is allowed still. again is that act
+	// on the version before: its file, or, where that is not asked for, its cells.
+	rowless []byte
+	by      *Thin
+	again   func(file bool) (*State, error)
 
 	gridMu  sync.Mutex
 	grid    *grid.Workbook
@@ -103,7 +109,19 @@ func (st *State) file(whole bool) ([]byte, error) {
 	defer st.mu.Unlock()
 	if st.data == nil && st.loose == nil && st.err == nil {
 		var b []byte
-		if b, st.err = st.quick.write(); st.err == nil {
+		if st.quick == nil {
+			if st.again == nil {
+				st.by.whole("the file is asked for before the act is done")
+				return nil, errThin
+			}
+			if made, err := st.again(true); err != nil {
+				st.err = err
+			} else if b, st.err = made.file(whole); st.err == nil && isLoose(b) {
+				st.loose = b
+			} else {
+				st.data = b
+			}
+		} else if b, st.err = st.quick.write(); st.err == nil {
 			if isLoose(b) {
 				st.loose = b
 			} else {
@@ -122,6 +140,30 @@ func (st *State) file(whole bool) ([]byte, error) {
 		return st.loose, nil
 	}
 	return st.data, st.err
+}
+
+// side is the file for who does not look at the rows of its sheets: without them where
+// it was not written.
+func (st *State) side() (data []byte, rowless bool, err error) {
+	if st != nil && st.rowless != nil {
+		return st.rowless, true, nil
+	}
+	data, err = st.now()
+	return data, false, err
+}
+
+// Rowless tells whether edits of the version may leave its rows out of what they read and
+// write: they may of a workbook that was read, not of a file still to be made.
+func (st *State) Rowless() bool { return st != nil }
+
+// Again tells how the version is made of the one before it, where its file was not
+// written: an act that is not run again on a file gives none.
+func (st *State) Again(fn func(file bool) (*State, error)) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if st.rowless != nil && st.again == nil {
+		st.again = fn
+	}
 }
 
 // quickDepth is how many typed edits may stand one on the other before a file is
@@ -208,7 +250,12 @@ func (sh *shelf) others(st *State) (out []*grid.Workbook) {
 func (st *State) unload() {
 	st.mu.Lock()
 	typed := st.quick != nil
-	if typed {
+	if st.rowless != nil {
+		if st.data == nil && st.loose == nil && st.again == nil {
+			st.mu.Unlock()
+			return // nothing else tells of it yet
+		}
+	} else if typed {
 		st.data, st.loose = nil, nil
 	} else if st.data != nil {
 		st.loose = nil
@@ -285,7 +332,7 @@ func (st *State) whole() bool {
 func (st *State) written() bool {
 	st.mu.Lock()
 	defer st.mu.Unlock()
-	return st.data != nil || st.loose != nil || st.quick == nil
+	return st.data != nil || st.loose != nil || st.quick == nil && st.rowless == nil
 }
 
 // Grid is the workbook's cells, for reading only: whoever keeps the state
@@ -328,6 +375,18 @@ func (st *State) readGrid(ahead bool) (*grid.Workbook, error) {
 // parse reads the file into st, whose gridMu is held.
 func (st *State) parse(e *early) (err error) {
 	defer fault.Caught(&err)
+	if st.rowless != nil && !st.written() {
+		made, err := st.again(false) // its act again, which leaves the same
+		if err != nil {
+			return err
+		}
+		if st.grid, err = made.Grid(); err == nil {
+			made.gridMu.Lock()
+			st.lays = made.lays
+			made.gridMu.Unlock()
+		}
+		return err
+	}
 	data, err := st.now()
 	if err != nil {
 		return err

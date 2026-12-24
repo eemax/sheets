@@ -1,0 +1,156 @@
+package cli
+
+import (
+	"cmp"
+	"fmt"
+	"maps"
+	"math/rand/v2"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/eemax/sheets/internal/fault"
+	"github.com/eemax/sheets/internal/grid"
+	"github.com/eemax/sheets/internal/xlsx"
+)
+
+// thinBooks are the workbooks the tests here change.
+func thinBooks(t *testing.T) []string {
+	t.Helper()
+	var files []string
+	for _, pattern := range []string{"../xlsx/testdata/*.xlsx", "../xlsx/testdata/edits/*.xlsx", "../xlsx/testdata/sight/*.xlsx", "../xlsx/testdata/follow/*.xlsx", "../fuzz/testdata/pool/*.xlsx"} {
+		found, err := filepath.Glob(pattern)
+		if err != nil {
+			t.Fatal(err)
+		}
+		files = append(files, found...)
+	}
+	if only := os.Getenv("BOOK"); only != "" {
+		files = slices.DeleteFunc(files, func(f string) bool { return !strings.Contains(f, only) })
+	}
+	return files
+}
+
+// thinActs are acts of the hand on a sheet, by kind; at is where it holds something.
+func thinActs(sheet string, at grid.Range) map[string][][]string {
+	q := grid.QuoteSheet(sheet)
+	r, c := (at.R1+at.R2+1)/2, (at.C1+at.C2+1)/2
+	col := grid.ColName(c)
+	return map[string][][]string{
+		"view": {
+			{"view", sheet, "--freeze", "B2"},
+			{"view", sheet, "--hide", col + ":" + col},
+			{"view", sheet, "--hide", fmt.Sprintf("%d:%d", r, r+1)},
+			{"view", sheet, "--show", fmt.Sprintf("%d:%d", at.R1, at.R2+3)},
+			{"view", sheet, "--gridlines", "off"},
+			{"view", sheet, "--zoom", "120"},
+			{"view", sheet, "--active"},
+		},
+		"rows": {
+			{"rows", "insert", fmt.Sprintf("%s!%d", q, r)},
+			{"rows", "insert", fmt.Sprintf("%s!%d:%d", q, at.R1+1, at.R1+3)},
+			{"rows", "delete", fmt.Sprintf("%s!%d", q, r)},
+			{"rows", "delete", fmt.Sprintf("%s!%d:%d", q, at.R2, at.R2+2)},
+		},
+		"cols": {
+			{"cols", "insert", q + "!" + col},
+			{"cols", "delete", q + "!" + col},
+		},
+		"style": {
+			{"style", q + "!" + grid.CellName(r, c), "bold"},
+			{"style", q + "!" + col + ":" + col, "bold"},
+			{"style", fmt.Sprintf("%s!%d:%d", q, r, r), "fill=yellow"},
+		},
+		"note": {{"note", q + "!" + grid.CellName(r, c), "seen"}},
+		"block": {
+			{"clear", q + "!" + grid.CellName(r, c) + ":" + grid.CellName(r+2, c+1)},
+			{"copy", q + "!" + grid.CellName(r, c) + ":" + grid.CellName(r+2, c+1), q + "!" + grid.CellName(at.R2+3, at.C2+2)},
+			{"move", q + "!" + grid.CellName(r, c) + ":" + grid.CellName(r+2, c+1), q + "!" + grid.CellName(at.R2+3, at.C2+2)},
+		},
+	}
+}
+
+// TestThinAsFile does acts of the hand on the test workbooks without the rows of their
+// files, and holds the version each leaves to the file the same command makes.
+func TestThinAsFile(t *testing.T) {
+	kinds := strings.Fields(os.Getenv("ACTS"))
+	seed, _ := strconv.ParseUint(cmp.Or(os.Getenv("SEED"), "1"), 10, 64)
+	var mu sync.Mutex
+	thin, whys := map[string]int{}, map[string]int{}
+	t.Cleanup(func() {
+		for k, n := range whys {
+			t.Logf("%4d the full way: %s", n, k)
+		}
+		t.Logf("without rows: %v", thin)
+	})
+	for _, file := range thinBooks(t) {
+		t.Run(filepath.Base(filepath.Dir(file))+"/"+filepath.Base(file), func(t *testing.T) {
+			t.Parallel()
+			st := xlsx.NewState(mustRead(t, file))
+			wb, err := st.Grid()
+			if err != nil {
+				t.Skip(err)
+			}
+			// Once saved by sheets, its formulas have their results.
+			if first, _, err := runOn("a.xlsx", st, []HeldStep{{Args: []string{"view", wb.Sheets[0].Name, "--zoom", "90"}}}, nil, runKind{again: true}); err == nil {
+				st = first.After
+			}
+			pick := rand.New(rand.NewPCG(seed, uint64(len(file)))) // of each kind one act, or all of them with ALL=1
+			for i, sh := range wb.Sheets {
+				if i > 2 {
+					break
+				}
+				at := sh.Used()
+				if at.Empty() {
+					continue
+				}
+				all := thinActs(sh.Name, at)
+				for _, kind := range slices.Sorted(maps.Keys(all)) {
+					acts := all[kind]
+					if len(kinds) > 0 && !slices.Contains(kinds, kind) {
+						continue
+					}
+					if os.Getenv("ALL") == "" {
+						acts = [][]string{acts[pick.IntN(len(acts))]}
+					}
+					for _, args := range acts {
+						run, by, err := runOn("a.xlsx", st, []HeldStep{{Args: args}}, nil, runKind{thin: true})
+						if why := by.Why(); why != "" {
+							mu.Lock()
+							whys[why]++
+							mu.Unlock()
+							continue
+						}
+						_, _, err2 := runOn("a.xlsx", st, []HeldStep{{Args: args}}, nil, runKind{again: true})
+						if (err != nil) != (err2 != nil) || err != nil && err.Error() != err2.Error() {
+							t.Errorf("%q: %v, the full way %v", args, err, err2)
+							if fault.Is(err) {
+								t.Logf("%+v", err)
+							}
+							continue
+						}
+						if err == nil && !run.After.Unwritten() {
+							mu.Lock()
+							whys["kept: "+by.Kept()]++
+							mu.Unlock()
+						}
+						if err != nil || !run.After.Unwritten() {
+							continue
+						}
+						mu.Lock()
+						thin[kind]++
+						mu.Unlock()
+						run.tell()
+						if err := run.After.AsWritten(); err != nil {
+							t.Errorf("%q: %v", args, err)
+						}
+					}
+				}
+			}
+		})
+	}
+}

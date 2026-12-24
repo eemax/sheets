@@ -75,7 +75,7 @@ const (
 func OpenValues(path string, wb *grid.Workbook, created bool) (*Values, error) {
 	f := excelize.NewFile()
 	v := &Values{path: path, sheet: wb.Sheets[0].Name, base: wb, created: created, fmts: map[int]uint16{}}
-	v.like = &Editor{f: f, styles: map[string]int{}}
+	v.like = &Editor{f: plainFile(f), styles: map[string]int{}}
 	for _, fm := range wb.Formats {
 		id, err := styleFor(f, fm)
 		if err != nil {

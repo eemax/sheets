@@ -215,7 +215,7 @@ type bakeKey struct {
 
 func (b *tableBake) rgb(c themed) string {
 	n, tint := c.theme(b.accent)
-	return strings.TrimPrefix(excelize.ThemeColor(b.e.f.GetBaseColor("", 0, &n), tint), "FF")
+	return strings.TrimPrefix(excelize.ThemeColor(b.e.f.beside().GetBaseColor("", 0, &n), tint), "FF")
 }
 
 func (b *tableBake) styleOf(sheet string, row, col int) (int, *excelize.Style, error) {
@@ -226,7 +226,7 @@ func (b *tableBake) styleOf(sheet string, row, col int) (int, *excelize.Style, e
 	if s, ok := b.styles[id]; ok {
 		return id, s, nil
 	}
-	s, err := CellStyle(b.e.f, id)
+	s, err := CellStyle(b.e.f.beside(), id)
 	if err == nil {
 		b.styles[id] = s
 	}
@@ -257,7 +257,7 @@ func (b *tableBake) laid(id int, l cellBake) (int, error) {
 	if made, ok := b.made[key]; ok {
 		return made, nil
 	}
-	s, err := CellStyle(b.e.f, id) // a copy to change
+	s, err := CellStyle(b.e.f.beside(), id) // a copy to change
 	if err != nil {
 		return 0, err
 	}
@@ -319,7 +319,7 @@ func TableLooks(data []byte, sheet string, r1, r2 int) (f *excelize.File, left [
 			left = append(left, t.name)
 		}
 	}
-	return e.f, left, nil
+	return e.f.beside(), left, nil
 }
 
 // bakeRows is bakeLook for the rows of r1..r2 the table has. done is false
@@ -337,7 +337,7 @@ func (e *Editor) bakeRows(t tableNow, r1, r2 int) (done bool, note string, err e
 		return false, "its look (" + style + ") went with it, which Excel leaves in the cells (sheets fmt or style gives them one)", nil
 	}
 	b := &tableBake{e: e, accent: accent, styles: map[int]*excelize.Style{}, made: map[bakeKey]int{}}
-	normal, err := CellStyle(e.f, 0)
+	normal, err := CellStyle(e.f.beside(), 0)
 	if err != nil {
 		return false, "", err
 	}

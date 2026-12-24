@@ -40,7 +40,7 @@ func TestCopyRenamedLinks(t *testing.T) {
 		if strings.Contains(strings.Join(notes, "\n"), "not copied") {
 			t.Errorf("%s: notes %q", c.sheet, notes)
 		}
-		b, err := serialize(e.f, e.patches)
+		b, err := serialize(e.f.beside(), e.patches)
 		if err != nil {
 			t.Fatal(err)
 		}

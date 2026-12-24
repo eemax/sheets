@@ -37,6 +37,7 @@ type lines struct {
 	cols  bool
 	ws    reflect.Value
 	at    map[int]reflect.Value
+	rows  *thinSheet // in place of at, where excelize has no rows
 }
 
 func (e *Editor) linesOf(sheet string, cols bool) (*lines, error) {
@@ -45,11 +46,17 @@ func (e *Editor) linesOf(sheet string, cols bool) (*lines, error) {
 		return nil, err
 	}
 	l := &lines{e: e, sheet: sheet, cols: cols, ws: ws}
+	if !cols {
+		l.rows = e.f.on(sheet)
+	}
 	l.index()
 	return l, nil
 }
 
 func (l *lines) index() {
+	if l.rows != nil {
+		return
+	}
 	l.at = map[int]reflect.Value{}
 	if l.cols {
 		cols := l.ws.FieldByName("Cols")
@@ -66,7 +73,7 @@ func (l *lines) index() {
 		}
 		return
 	}
-	list := l.ws.FieldByName("SheetData").FieldByName("Row")
+	list := l.e.f.sheetData(l.ws).FieldByName("Row")
 	for i := 0; i < list.Len(); i++ {
 		r := reflect.Indirect(list.Index(i))
 		if n := int(r.FieldByName("R").Int()); n > 0 {
@@ -78,6 +85,9 @@ func (l *lines) index() {
 }
 
 func (l *lines) get(n int) lineState {
+	if l.rows != nil {
+		return l.rows.lineState(n)
+	}
 	v, ok := l.at[n]
 	if !ok {
 		return lineState{}
@@ -92,6 +102,10 @@ func (l *lines) set(n int, st lineState) error {
 	}
 	if !l.cols && was.hidden != st.hidden {
 		l.e.rowsShown(l.sheet) // SUBTOTAL leaves out rows hidden
+	}
+	if l.rows != nil {
+		l.rows.setLine(n, st)
+		return nil
 	}
 	if err := l.hold(n, n, nil); err != nil {
 		return err
@@ -108,6 +122,9 @@ func (l *lines) set(n int, st lineState) error {
 // columns held together apart. Told of all it will change, a caller waits for
 // that once, not for each line.
 func (l *lines) hold(from, to int, want func(n int) bool) error {
+	if l.rows != nil {
+		return nil
+	}
 	apart := func(n int) bool {
 		v, ok := l.at[n]
 		return ok && (!l.cols || v.FieldByName("Min").Int() == v.FieldByName("Max").Int())
@@ -184,6 +201,9 @@ func (l *lines) usualWidth() float64 {
 // last is the last line with a state, or 0.
 func (l *lines) last() int {
 	last := 0
+	if l.rows != nil {
+		return l.rows.lastLine()
+	}
 	for n := range l.at {
 		if n > last && l.get(n) != (lineState{}) {
 			last = n
@@ -196,6 +216,9 @@ func (l *lines) last() int {
 // beside the rows.
 func (l *lines) depth() error {
 	deep := 0
+	if l.rows != nil {
+		deep = l.rows.deepest()
+	}
 	for _, v := range l.at {
 		deep = max(deep, int(v.FieldByName("OutlineLevel").Uint()))
 	}
@@ -227,7 +250,7 @@ func summary(from, to int, before, cols bool) int {
 }
 
 func (e *Editor) summaryBefore(sheet string, cols bool) (bool, error) {
-	p, err := e.f.GetSheetProps(sheet)
+	p, err := e.f.beside().GetSheetProps(sheet)
 	if err != nil {
 		return false, err
 	}
@@ -337,7 +360,7 @@ func (e *Editor) sumUp(l *lines, before bool, res *GroupResult) error {
 			return err
 		}
 	}
-	p, err := e.f.GetSheetProps(l.sheet)
+	p, err := e.f.beside().GetSheetProps(l.sheet)
 	if err != nil {
 		return err
 	}
@@ -350,7 +373,7 @@ func (e *Editor) sumUp(l *lines, before bool, res *GroupResult) error {
 	if last > 0 {
 		res.Notes = append(res.Notes, "it goes for every group of the sheet, those there were too")
 	}
-	return e.f.SetSheetProps(l.sheet, &p)
+	return e.f.beside().SetSheetProps(l.sheet, &p)
 }
 
 // regrouped ends a change of levels.

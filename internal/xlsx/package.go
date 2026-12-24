@@ -1037,7 +1037,7 @@ func rewriteFormulas(b []byte, fn func(string) string) []byte {
 
 // stripStyles resets the style of every cell and row the reader saw
 // styled. Column styles are dropped at save time (see serialize).
-func stripStyles(f *excelize.File, sheet string, lay *layout) error {
+func stripStyles(f *sheetFile, sheet string, lay *layout) error {
 	if lay == nil {
 		return nil
 	}

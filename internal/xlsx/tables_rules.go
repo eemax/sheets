@@ -304,7 +304,7 @@ func (e *Editor) takeAcross(b band, n int) (func() error, error) {
 				return false, nil
 			}
 			for _, rec := range own {
-				if err := dropRecords(e.f, rec.name); err != nil {
+				if err := dropRecords(e.f.beside(), rec.name); err != nil {
 					return false, err
 				}
 			}
@@ -421,12 +421,12 @@ func (e *Editor) takeAcross(b band, n int) (func() error, error) {
 		}
 	}
 	if len(stay) < len(dvs) {
-		if err := e.f.DeleteDataValidation(b.sheet); err != nil {
+		if err := e.f.beside().DeleteDataValidation(b.sheet); err != nil {
 			return nil, err
 		}
 		add := func(list []*excelize.DataValidation) error {
 			for _, dv := range list {
-				if err := e.f.AddDataValidation(b.sheet, dv); err != nil {
+				if err := e.f.beside().AddDataValidation(b.sheet, dv); err != nil {
 					return err
 				}
 			}

@@ -272,7 +272,7 @@ func (s *StreamEditor) next(pl *savePlan) (*State, error) {
 			return nil, nil // the cells' formats are numbered otherwise now
 		}
 		formats = w.Formats
-		now.p, now.book = &p, &sharedBook{}
+		now.p, now.book, now.thin = &p, &sharedBook{}, &thinPart{}
 	}
 	cells := map[string]map[[2]int]grid.Cell{}
 	pending := false
@@ -369,7 +369,7 @@ func (s *StreamEditor) next(pl *savePlan) (*State, error) {
 		q.depth += s.st.quick.depth
 	}
 	s.st.mu.Unlock()
-	next := &State{quick: q, grid: out}
+	next := &State{quick: q, grid: out, lays: s.st.laidAs(now.looks)}
 	if len(now.reads.laid) <= layersMost { // else read anew when next asked
 		next.facts = &now
 	}
@@ -507,6 +507,11 @@ func (q *quickEdit) write() ([]byte, error) {
 		prev.mu.Unlock()
 		if err != nil {
 			return nil, err
+		}
+		if data == nil && more == nil {
+			if data, err = prev.now(); err != nil {
+				return nil, err
+			}
 		}
 		if data == nil {
 			steps = append(steps, more)

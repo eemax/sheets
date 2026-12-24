@@ -188,7 +188,7 @@ func TestClearNewerConds(t *testing.T) {
 		path := writeBook(t, [][]string{{"Item", "Units"}, {"a", "5"}, {"b", "2"}, {"c", "9"}, {"d", "1"}})
 		change(t, path, func(e *Editor) {
 			if c.bars { // which Excel 2010 draws by more in a second part
-				must(t, e.f.SetConditionalFormat("Data", "A2:B5", []excelize.ConditionalFormatOptions{{Type: "data_bar", Criteria: "=", MinType: "min", MaxType: "max", BarColor: "#638EC6", BarSolid: true}}))
+				must(t, e.f.beside().SetConditionalFormat("Data", "A2:B5", []excelize.ConditionalFormatOptions{{Type: "data_bar", Criteria: "=", MinType: "min", MaxType: "max", BarColor: "#638EC6", BarSolid: true}}))
 			}
 		})
 		data, err := os.ReadFile(path)

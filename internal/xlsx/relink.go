@@ -36,18 +36,18 @@ func (e *Editor) rewriteDrawn(part string, fn func([]byte) []byte) {
 	if kind, _ := elsewhere(part); kind != "shape" && kind != "form control" {
 		return
 	}
-	if d, ok := e.f.Drawings.Load(part); ok && d != nil {
+	if d, ok := e.f.beside().Drawings.Load(part); ok && d != nil {
 		b, err := xml.Marshal(d)
 		if err != nil {
 			return
 		}
-		e.f.Pkg.Store(part, append([]byte(xml.Header), b...))
-		e.f.Drawings.Delete(part) // read again when it is next drawn on
+		e.f.beside().Pkg.Store(part, append([]byte(xml.Header), b...))
+		e.f.beside().Drawings.Delete(part) // read again when it is next drawn on
 	}
-	if v, ok := e.f.Pkg.Load(part); ok {
+	if v, ok := e.f.beside().Pkg.Load(part); ok {
 		was, _ := v.([]byte)
 		if now := fn(was); !bytes.Equal(now, was) {
-			e.f.Pkg.Store(part, now)
+			e.f.beside().Pkg.Store(part, now)
 		}
 	}
 }
@@ -123,13 +123,13 @@ func (e *Editor) copyShapes(from, to string) (left string, err error) {
 	}
 	// The original's drawing is not the copy's.
 	rels := path.Join(path.Dir(own), "_rels", path.Base(own)+".rels")
-	held, ok := e.f.Pkg.Load(rels)
+	held, ok := e.f.beside().Pkg.Load(rels)
 	part := e.drawingPart(from)
 	if !ok || part == "" {
 		return charts, nil
 	}
 	e.rewriteDrawn(part, func(b []byte) []byte { return b })
-	v, ok := e.f.Pkg.Load(part)
+	v, ok := e.f.beside().Pkg.Load(part)
 	if !ok {
 		return charts, nil
 	}
@@ -162,24 +162,24 @@ func (e *Editor) copyShapes(from, to string) (left string, err error) {
 		return nil
 	})
 	if n == 0 || id == "" {
-		e.f.Pkg.Store(rels, list)
+		e.f.beside().Pkg.Store(rels, list)
 		return charts, nil
 	}
 	name := ""
 	for k := 1; ; k++ {
 		name = "xl/drawings/drawing" + strconv.Itoa(k) + ".xml"
-		_, held := e.f.Pkg.Load(name)
-		if _, open := e.f.Drawings.Load(name); !held && !open {
+		_, held := e.f.beside().Pkg.Load(name)
+		if _, open := e.f.beside().Drawings.Load(name); !held && !open {
 			break
 		}
 	}
 	// The cells they show become its own as it is saved, with all else it says
 	// (patches.follow).
-	e.f.Pkg.Store(name, drawn)
+	e.f.beside().Pkg.Store(name, drawn)
 	if dirRels != "" {
-		e.f.Pkg.Store("xl/drawings/_rels/"+path.Base(name)+".rels", []byte(xml.Header+`<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">`+dirRels+`</Relationships>`))
+		e.f.beside().Pkg.Store("xl/drawings/_rels/"+path.Base(name)+".rels", []byte(xml.Header+`<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">`+dirRels+`</Relationships>`))
 	}
-	e.f.Pkg.Store(rels, beforeEnd(list, "Relationships", `<Relationship Id="`+id+`" Type="`+docRelNS+`/drawing" Target="../drawings/`+path.Base(name)+`"/>`))
+	e.f.beside().Pkg.Store(rels, beforeEnd(list, "Relationships", `<Relationship Id="`+id+`" Type="`+docRelNS+`/drawing" Target="../drawings/`+path.Base(name)+`"/>`))
 	e.sameType(name, part)
 	f := ws.FieldByName("Drawing")
 	d := reflect.New(f.Type().Elem())
@@ -191,10 +191,10 @@ func (e *Editor) copyShapes(from, to string) (left string, err error) {
 
 // sameType gives a new part the content type of the one it is a copy of.
 func (e *Editor) sameType(name, of string) {
-	for _, o := range e.f.ContentTypes.Overrides {
+	for _, o := range e.f.beside().ContentTypes.Overrides {
 		if strings.EqualFold(o.PartName, "/"+of) {
 			o.PartName = "/" + name
-			e.f.ContentTypes.Overrides = append(e.f.ContentTypes.Overrides, o)
+			e.f.beside().ContentTypes.Overrides = append(e.f.beside().ContentTypes.Overrides, o)
 			return
 		}
 	}
@@ -210,7 +210,7 @@ func (e *Editor) copyChart(drawing string, el []byte, from, to string) string {
 		return ""
 	}
 	load := func(name string) []byte {
-		v, _ := e.f.Pkg.Load(name)
+		v, _ := e.f.beside().Pkg.Load(name)
 		b, _ := v.([]byte)
 		return b
 	}
@@ -256,7 +256,7 @@ func (e *Editor) copyChart(drawing string, el []byte, from, to string) string {
 		if own != nil {
 			return ""
 		}
-		e.f.Pkg.Store(relsOf(name), relEl.ReplaceAllFunc(held, func(r []byte) []byte {
+		e.f.beside().Pkg.Store(relsOf(name), relEl.ReplaceAllFunc(held, func(r []byte) []byte {
 			was, stem := resolve(part, tagText(r, " Target")), "xl/charts/style"
 			if strings.HasSuffix(tagText(r, " Type"), "/chartColorStyle") {
 				stem = "xl/charts/colors"
@@ -265,13 +265,13 @@ func (e *Editor) copyChart(drawing string, el []byte, from, to string) string {
 				return nil
 			}
 			now := free(stem)
-			e.f.Pkg.Store(now, bytes.Clone(load(was)))
+			e.f.beside().Pkg.Store(now, bytes.Clone(load(was)))
 			e.sameType(now, was)
 			return []byte(`<Relationship Id="` + tagText(r, " Id") + `" Type="` + tagText(r, " Type") + `" Target="` + path.Base(now) + `"/>`)
 		}))
 	}
 	since := e.patches.rangeRewrites[e.patches.chartFrom[part]:]
-	e.f.Pkg.Store(name, chartFormula.ReplaceAllFunc(freshCaches(bytes.Clone(body), since, nil), func(m []byte) []byte {
+	e.f.beside().Pkg.Store(name, chartFormula.ReplaceAllFunc(freshCaches(bytes.Clone(body), since, nil), func(m []byte) []byte {
 		return rewriteGroup(chartFormula, m, func(f string) string { return formula.RenameSheet(f, from, to) })
 	}))
 	e.patches.chartFrom[name] = len(e.patches.rangeRewrites)
@@ -283,12 +283,12 @@ func (e *Editor) copyChart(drawing string, el []byte, from, to string) string {
 // those it has read apart from the package.
 func (e *Editor) drawingRels(part string) []byte {
 	name := path.Join(path.Dir(part), "_rels", path.Base(part)+".rels")
-	if v, ok := e.f.Relationships.Load(name); ok && v != nil {
+	if v, ok := e.f.beside().Relationships.Load(name); ok && v != nil {
 		if b, err := xml.Marshal(v); err == nil {
 			return b
 		}
 	}
-	v, _ := e.f.Pkg.Load(name)
+	v, _ := e.f.beside().Pkg.Load(name)
 	b, _ := v.([]byte)
 	return b
 }
@@ -301,7 +301,7 @@ func (e *Editor) regrow(refs func(f, home string) string) error {
 	for i, n := range names {
 		if text := refs(n.text, ""); text != n.text {
 			names[i].text = text
-			e.f.WorkBook.DefinedNames.DefinedName[n.at].Data = text
+			e.f.beside().WorkBook.DefinedNames.DefinedName[n.at].Data = text
 			if _, err := e.recomputeUsers(names, n.name, n.sheet); err != nil {
 				return err
 			}

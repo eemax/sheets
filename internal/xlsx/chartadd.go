@@ -108,34 +108,34 @@ func (e *Editor) AddChart(spec ChartSpec) error {
 		Format:    excelize.GraphicOptions{Name: houseName(id, spec.FocusGiven), AltText: altText(spec)},
 		Series:    []excelize.ChartSeries{{Name: spec.Series[0].Name, Values: spec.Series[0].Values}},
 	}
-	before := chartParts(e.f)
+	before := chartParts(e.f.beside())
 	counts := map[any]int{}
 	anchors := func(v any) int { return reflect.ValueOf(v).Elem().FieldByName("TwoCellAnchor").Len() }
-	e.f.Drawings.Range(func(k, v any) bool { counts[k] = anchors(v); return true })
+	e.f.beside().Drawings.Range(func(k, v any) bool { counts[k] = anchors(v); return true })
 	// excelize names a new chart by how many parts there are, and would write
 	// over one where the numbers have gaps (a chart deleted): parts that stand
 	// in for the missing ones, while it counts, lead it past the last.
 	var stand []string
 	for n := e.countCharts() + 1; before[fmt.Sprintf("xl/charts/chart%d.xml", n)]; n++ {
 		k := fmt.Sprintf("xl/charts/chart-%d", n)
-		e.f.Pkg.Store(k, []byte{})
+		e.f.beside().Pkg.Store(k, []byte{})
 		stand = append(stand, k)
 	}
 	defer func() {
 		for _, k := range stand {
-			e.f.Pkg.Delete(k)
+			e.f.beside().Pkg.Delete(k)
 		}
 	}()
-	if err := e.f.AddChart(spec.Sheet, spec.Anchor, ch); err != nil {
+	if err := e.f.beside().AddChart(spec.Sheet, spec.Anchor, ch); err != nil {
 		return err
 	}
-	for name := range chartParts(e.f) {
+	for name := range chartParts(e.f.beside()) {
 		if !before[name] {
-			e.f.Pkg.Store(name, []byte(part))
+			e.f.beside().Pkg.Store(name, []byte(part))
 			e.patches.chartFrom[name] = len(e.patches.rangeRewrites)
 		}
 	}
-	e.f.Drawings.Range(func(k, v any) bool {
+	e.f.beside().Drawings.Range(func(k, v any) bool {
 		if n, had := counts[k]; anchors(v) > n && (had || anchors(v) > 0) {
 			e.keepSize(k.(string), spec.Width, spec.Height)
 			return false
@@ -151,7 +151,7 @@ func (e *Editor) AddChart(spec ChartSpec) error {
 	if focus.cover != "" {
 		home, _, _ := chartArea(spec.Series[0].Values)
 		for name, to := range map[string]string{focusName(id): focus.cover, followName(id): focus.follow} {
-			if err := e.f.SetDefinedName(&excelize.DefinedName{Name: name, RefersTo: to, Scope: home}); err != nil {
+			if err := e.f.beside().SetDefinedName(&excelize.DefinedName{Name: name, RefersTo: to, Scope: home}); err != nil {
 				return fmt.Errorf("naming what stands out: %w", err)
 			}
 		}
@@ -168,13 +168,13 @@ func (e *Editor) nextChartID() int {
 			id = max(id, v+1)
 		}
 	}
-	e.f.Pkg.Range(func(k, v any) bool {
+	e.f.beside().Pkg.Range(func(k, v any) bool {
 		if b, ok := v.([]byte); ok && strings.HasPrefix(k.(string), "xl/drawings/drawing") {
 			past(b)
 		}
 		return true
 	})
-	e.f.Drawings.Range(func(_, v any) bool {
+	e.f.beside().Drawings.Range(func(_, v any) bool {
 		if b, err := xml.Marshal(v); err == nil {
 			past(b)
 		}
@@ -204,7 +204,7 @@ func altText(s ChartSpec) string {
 // workbook's own theme.
 func (e *Editor) chartFont(spec *ChartSpec) {
 	minor, accent := "", ""
-	if t := e.f.Theme; t != nil {
+	if t := e.f.beside().Theme; t != nil {
 		if l := t.ThemeElements.FontScheme.MinorFont.Latin; l != nil {
 			minor = l.Typeface
 		}
@@ -216,13 +216,13 @@ func (e *Editor) chartFont(spec *ChartSpec) {
 	face := ""
 	if ok {
 		if id, err := e.f.GetCellStyle(sheet, grid.CellName(r.R1, r.C1)); err == nil {
-			if s, err := CellStyle(e.f, id); err == nil && s.Font != nil {
+			if s, err := CellStyle(e.f.beside(), id); err == nil && s.Font != nil {
 				face = s.Font.Family
 			}
 		}
 	}
 	if face == "" {
-		face, _ = e.f.GetDefaultFont()
+		face, _ = e.f.beside().GetDefaultFont()
 	}
 	spec.dress(face, minor, accent)
 }
@@ -230,7 +230,7 @@ func (e *Editor) chartFont(spec *ChartSpec) {
 // countCharts counts the chart parts as excelize does.
 func (e *Editor) countCharts() int {
 	n := 0
-	e.f.Pkg.Range(func(k, _ any) bool {
+	e.f.beside().Pkg.Range(func(k, _ any) bool {
 		if strings.Contains(k.(string), "xl/charts/chart") {
 			n++
 		}
@@ -266,7 +266,7 @@ func ChartRef(sheet string, r grid.Range) string {
 // every Excel's: the chart comes out wider than it was laid out for, and is
 // stretched when rows go in behind it.
 func (e *Editor) keepSize(part string, width, height uint) {
-	at, ok := e.f.Drawings.Load(part)
+	at, ok := e.f.beside().Drawings.Load(part)
 	if !ok {
 		return
 	}

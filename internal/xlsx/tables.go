@@ -503,7 +503,7 @@ func (e *Editor) fixTables() error {
 // it need not be read for the names, and stays as it was in the file.
 func (e *Editor) namedAlready(t tableSource, tn tableNow) bool {
 	part, sh := e.parts[tn.sheet], e.wb.Sheet(tn.sheet)
-	if _, read := e.f.Sheet.Load(part); read || part == "" || sh == nil || e.out != nil || e.structural || e.sheetsChanged || t.from > 0 || len(tn.columns) != tn.ref.Cols() {
+	if _, read := e.f.beside().Sheet.Load(part); read || part == "" || sh == nil || e.out != nil || e.structural || e.sheetsChanged || t.from > 0 || len(tn.columns) != tn.ref.Cols() {
 		return false
 	}
 	for i, name := range tn.columns {

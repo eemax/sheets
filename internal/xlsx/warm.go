@@ -164,7 +164,10 @@ func (st *State) layDown() {
 	if st.onShelf() != nil {
 		return // one of its own by now
 	}
-	if _, err := st.Data(); err == nil {
-		st.unload()
+	if st.written() || st.rowless == nil {
+		if _, err := st.Data(); err != nil {
+			return
+		}
 	}
+	st.unload()
 }

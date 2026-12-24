@@ -286,7 +286,7 @@ func (e *Editor) movePanes(sheet string, cols bool, from, to int, insert bool) e
 			}
 		}
 	}
-	p, err := e.f.GetPanes(sheet)
+	p, err := e.f.beside().GetPanes(sheet)
 	if err != nil || !p.Freeze {
 		return err
 	}
@@ -305,7 +305,7 @@ func (e *Editor) movePanes(sheet string, cols bool, from, to int, insert bool) e
 			kept = append(kept, s)
 		}
 	}
-	return freeze(e.f, sheet, grid.Range{R1: p.YSplit + 1, C1: p.XSplit + 1, R2: p.YSplit + 1, C2: p.XSplit + 1}, kept...)
+	return freeze(e.f.beside(), sheet, grid.Range{R1: p.YSplit + 1, C1: p.XSplit + 1, R2: p.YSplit + 1, C2: p.XSplit + 1}, kept...)
 }
 
 // paneThere tells whether a sheet frozen after x columns and y rows has the
@@ -523,10 +523,10 @@ func (e *Editor) relines(target string, cols, whole bool, ins *lineInsert, rewri
 	// moved. A filter goes with its header row (excelize drops it), and so
 	// does its name; serialize hides the name again (see hideRecords).
 	var names []excelize.DefinedName
-	putName := keepNames(e.f)
+	putName := keepNames(e.f.beside())
 	for _, n := range e.f.GetDefinedName() {
 		names = append(names, n)
-		if err := e.f.DeleteDefinedName(&excelize.DefinedName{Name: n.Name, Scope: n.Scope}); err != nil {
+		if err := e.f.beside().DeleteDefinedName(&excelize.DefinedName{Name: n.Name, Scope: n.Scope}); err != nil {
 			return err
 		}
 	}
@@ -936,9 +936,43 @@ func (e *Editor) forgetPositions() {
 		l.spills = map[[2]int]grid.Range{}
 	}
 	e.unshare = map[string]bool{}
-	for _, s := range e.wb.Sheets {
-		s.Each(s.Used(), func(_, _ int, c *grid.Cell) { c.Shared = false })
+	for _, s := range slices.Clone(e.wb.Sheets) {
+		s = e.ownShared(s)
+		s.Each(s.Used(), func(_, _ int, c *grid.Cell) {
+			if c.Shared {
+				c.Shared = false
+			}
+		})
 	}
+}
+
+// ownShared gives a sheet as opened whose cells with a filled-down formula may be
+// changed: a held workbook's are its version's, and other versions have them too.
+func (e *Editor) ownShared(s *grid.Sheet) *grid.Sheet {
+	if e.thin == nil {
+		return s
+	}
+	var own *grid.Sheet
+	last := 0
+	s.Each(s.Used(), func(row, _ int, c *grid.Cell) {
+		if !c.Shared || row == last {
+			return
+		}
+		if own == nil {
+			own = s.Share()
+		}
+		own.OwnRow(row)
+		last = row
+	})
+	if own == nil {
+		return s
+	}
+	for i, o := range e.wb.Sheets {
+		if o == s {
+			e.wb.Sheets[i] = own
+		}
+	}
+	return own
 }
 
 func (e *Editor) shiftExtent(sheet string, fn func(grid.Range) grid.Range) {
@@ -1007,7 +1041,7 @@ func (e *Editor) moveBefore(name, target string) error {
 	e.makeViews()
 	e.sheetsChanged = true // what Jan:Mar!B2 reads, by which sheets stand between
 	e.edits++
-	return moveSheet(e.f, name, target)
+	return moveSheet(e.f.beside(), name, target)
 }
 
 // makeViews gives every sheet the <sheetViews> some programs leave out:
@@ -1015,7 +1049,7 @@ func (e *Editor) moveBefore(name, target string) error {
 // them when asked for one.
 func (e *Editor) makeViews() {
 	for _, name := range e.f.GetSheetList() {
-		e.f.GetSheetView(name, 0) // a chart's sheet has none to make
+		e.f.beside().GetSheetView(name, 0) // a chart's sheet has none to make
 	}
 }
 
@@ -1189,7 +1223,7 @@ func (e *Editor) DeleteSheet(name string) error {
 	}
 	for _, rec := range e.Records() {
 		if strings.EqualFold(rec.Sheet, name) {
-			if err := dropRecords(e.f, rec.name); err != nil {
+			if err := dropRecords(e.f.beside(), rec.name); err != nil {
 				return err
 			}
 		}
@@ -1240,13 +1274,13 @@ func (e *Editor) attachedTo(from string) (func(to string) error, error) {
 		some = some || strings.HasPrefix(k.(string), "xl/worksheets/_rels/")
 		return !some
 	}
-	e.f.Pkg.Range(see)
-	e.f.Relationships.Range(see)
+	e.f.beside().Pkg.Range(see)
+	e.f.beside().Relationships.Range(see)
 	if !some {
 		return nil, nil
 	}
 	// Written out, the package holds the session's notes too.
-	list, err := writeWorkbook(e.f)
+	list, err := writeWorkbook(e.f.beside())
 	if err != nil {
 		return nil, err
 	}
@@ -1277,19 +1311,19 @@ func (e *Editor) attachedTo(from string) (func(to string) error, error) {
 		return b, err == nil
 	}, comments+1)
 	return func(to string) error {
-		for id, name := range e.f.GetSheetMap() {
+		for id, name := range e.f.beside().GetSheetMap() {
 			if name == to {
-				e.f.Pkg.Store(fmt.Sprintf("xl/worksheets/_rels/sheet%d.xml.rels", id), rels)
+				e.f.beside().Pkg.Store(fmt.Sprintf("xl/worksheets/_rels/sheet%d.xml.rels", id), rels)
 			}
 		}
 		for _, zp := range parts {
-			e.f.Pkg.Store(zp.name, zp.data)
+			e.f.beside().Pkg.Store(zp.name, zp.data)
 		}
 		for _, name := range slices.Sorted(maps.Keys(copyOf)) {
-			for _, o := range e.f.ContentTypes.Overrides {
+			for _, o := range e.f.beside().ContentTypes.Overrides {
 				if strings.EqualFold(o.PartName, "/"+copyOf[name]) {
 					o.PartName = "/" + name
-					e.f.ContentTypes.Overrides = append(e.f.ContentTypes.Overrides, o)
+					e.f.beside().ContentTypes.Overrides = append(e.f.beside().ContentTypes.Overrides, o)
 					break
 				}
 			}
@@ -1433,7 +1467,7 @@ func (e *Editor) SetVisible(name string, visible bool) error {
 			return fmt.Errorf("cannot hide %q: a workbook needs a visible sheet", name)
 		}
 	}
-	if err := e.f.SetSheetVisible(name, visible); err != nil {
+	if err := e.f.beside().SetSheetVisible(name, visible); err != nil {
 		return err
 	}
 	if visible {
@@ -1444,7 +1478,7 @@ func (e *Editor) SetVisible(name string, visible bool) error {
 	v, _ := e.f.GetSheetVisible(name)
 	list := e.f.GetSheetList()
 	at := slices.Index(list, name)
-	if !v && e.f.GetActiveSheetIndex() != at {
+	if !v && e.f.beside().GetActiveSheetIndex() != at {
 		return nil
 	}
 	seen := func(i int) bool { ok, _ := e.f.GetSheetVisible(list[i]); return ok }
@@ -1457,9 +1491,9 @@ func (e *Editor) SetVisible(name string, visible bool) error {
 		}
 	}
 	if next >= 0 {
-		e.f.SetActiveSheet(next)
+		e.f.beside().SetActiveSheet(next)
 	}
-	if err := e.f.SetSheetVisible(name, false); err != nil {
+	if err := e.f.beside().SetSheetVisible(name, false); err != nil {
 		return err
 	}
 	if v, _ := e.f.GetSheetVisible(name); v {

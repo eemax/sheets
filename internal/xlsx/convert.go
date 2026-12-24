@@ -148,7 +148,7 @@ func openEditorOn(path string, data []byte, read func() (*grid.Workbook, map[str
 		if early = make(chan error, 1); e.layouts != nil {
 			fault.Go("opening the full editor", func() {
 				var err error
-				e.f, err = e.openExcelize(was)
+				e.f, err = asFile(e.openExcelize(was))
 				early <- err
 			}, func(f *fault.Fault) { early <- f })
 		} else {
@@ -185,10 +185,16 @@ func openEditorOn(path string, data []byte, read func() (*grid.Workbook, map[str
 		}
 	}
 	if e.f == nil {
-		if e.f, err = e.openExcelize(data); err != nil {
+		if e.f, err = asFile(e.openExcelize(data)); err != nil {
 			return nil, fmt.Errorf("%s: %w", path, err)
 		}
 	}
+	e.follows(data)
+	return e, nil
+}
+
+// follows notes what of the file as opened the edits have to look after.
+func (e *Editor) follows(data []byte) {
 	e.patches.noteAdvanced(e.wb)
 	e.startFollowing(data)
 	for _, name := range slices.Sorted(maps.Keys(e.layouts)) {
@@ -198,5 +204,4 @@ func openEditorOn(path string, data []byte, read func() (*grid.Workbook, map[str
 			e.patches.tables = append(e.patches.tables, tableSource{sheet: name, tablePart: t})
 		}
 	}
-	return e, nil
 }

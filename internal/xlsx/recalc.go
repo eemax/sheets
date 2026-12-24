@@ -1200,22 +1200,35 @@ func (e *Editor) stateNow() (*grid.Workbook, error) {
 		return e.calcWB, nil
 	}
 	var p *pkg
+	if e.thin != nil {
+		e.thin.noteLoaded(e)
+	}
 	if e.patches.rewrites() {
 		pt := *e.patches
 		pt.stamp, pt.results, pt.touched, pt.dimensions = false, nil, nil, nil
-		list, _, err := patched(e.f, &pt)
+		list, _, err := patched(e.f.beside(), &pt)
 		if err != nil {
 			return nil, err
 		}
 		p = pkgOf(list)
 	} else {
-		list, err := writeWorkbook(e.f)
+		list, err := writeWorkbook(e.f.beside())
 		if err != nil {
 			return nil, err
 		}
 		p = pkgOf(list)
 	}
-	wb, _, _, err := p.parse()
+	var wb *grid.Workbook
+	var err error
+	if e.thin != nil {
+		if e.patches.touchesRows() {
+			e.thin.whole("what is written into the file at the end changes its cells")
+			return nil, errThin
+		}
+		wb, _, _, err = e.thin.workbook(p, e.wb)
+	} else {
+		wb, _, _, err = p.parse()
+	}
 	if err != nil {
 		return nil, err
 	}

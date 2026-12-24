@@ -137,7 +137,7 @@ func (e *Editor) ClearCond(sheet string, r *grid.Range) (CondCleared, error) {
 		at := topLeft(rec.Areas)
 		parts := partsOf(lessCells(rec.Areas, gone), at, relative)
 		if len(parts) == 0 {
-			if err := dropRecords(e.f, rec.name); err != nil {
+			if err := dropRecords(e.f.beside(), rec.name); err != nil {
 				return res, err
 			}
 		}
@@ -201,7 +201,7 @@ func (e *Editor) clearCondIn(sheet string, cells []grid.Range) (int, error) {
 	e.dropConds(sheet, func(sqref string) bool { return hit(sqrefRanges(sqref)) })
 	for _, rec := range e.condRecords(sheet) {
 		if hit(rec.Areas) {
-			if err := dropRecords(e.f, rec.name); err != nil {
+			if err := dropRecords(e.f.beside(), rec.name); err != nil {
 				return n, err
 			}
 		}

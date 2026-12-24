@@ -339,7 +339,7 @@ func (l *Look) dxf() *excelize.Style {
 func (e *Editor) addRule(sheet string, cells []grid.Range, ru rule) error {
 	opts := ru.opts
 	if ru.look != nil {
-		id, err := e.f.NewConditionalStyle(ru.look.dxf())
+		id, err := e.f.beside().NewConditionalStyle(ru.look.dxf())
 		if err != nil {
 			return err
 		}

@@ -483,7 +483,7 @@ func dropValueMeta(f *excelize.File, sheet string, row, col int) {
 func (e *Editor) dropMeta(sheet string, row, col int) {
 	for _, lay := range e.layouts {
 		if lay != nil && lay.valueMeta {
-			dropValueMeta(e.f, sheet, row, col)
+			dropValueMeta(e.f.whole("a cell's value has metadata"), sheet, row, col)
 			return
 		}
 	}

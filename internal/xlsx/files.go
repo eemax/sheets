@@ -26,6 +26,25 @@ type Batch struct {
 	// outer is the batch this one runs in: a script run on a held workbook.
 	outer *Batch
 	held  bool // by a program: no file stands behind it
+	thin  *Thin
+}
+
+// Thinly lets the edits of the run leave the rows out of what they read and write; what
+// it gives tells, when they are done, whether one could not.
+func (b *Batch) Thinly() *Thin {
+	batchMu.Lock()
+	defer batchMu.Unlock()
+	b.thin = &Thin{}
+	return b.thin
+}
+
+// thinOf is what the run that holds path says of that, nil where the file is to be read.
+func thinOf(path string) *Thin {
+	b := held(path)
+	if b == nil {
+		return nil
+	}
+	return b.thin
 }
 
 var (
@@ -45,7 +64,7 @@ func StartBatch(path string) (*Batch, error) {
 		if !outer.held {
 			return nil, errors.New("a batch is already running")
 		}
-		b.outer, b.state, b.start = outer, outer.state, outer.state
+		b.outer, b.state, b.start, b.thin = outer, outer.state, outer.state, outer.thin
 	} else {
 		data, err := os.ReadFile(abs)
 		switch {
@@ -96,15 +115,25 @@ func (b *Batch) End() {
 func (b *Batch) Start() []byte { return b.start.bytes() }
 func (b *Batch) Data() []byte  { return b.state.bytes() }
 
-// Peek gives both for who only looks into them, as the function Peek does.
+// Peek gives both for who only looks into them, as the function Peek does, and not at
+// the rows of the sheets: they are missing where the file was not written.
 func (b *Batch) Peek() (start, now []byte) {
 	if b.start != nil {
-		start, _ = b.start.now()
+		start, _, _ = b.start.side()
 	}
 	if b.state != nil {
-		now, _ = b.state.now()
+		now, _, _ = b.state.side()
 	}
 	return start, now
+}
+
+// PeekBeside is Peek without the rows of the sheets, as Batch.Peek gives it.
+func PeekBeside(path string) ([]byte, error) {
+	if st, ok := HeldState(path); ok && st != nil {
+		b, _, err := st.side()
+		return b, err
+	}
+	return readFile(path)
 }
 
 // State is the workbook as the batch's commands have left it.

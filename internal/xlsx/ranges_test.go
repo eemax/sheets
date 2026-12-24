@@ -150,7 +150,7 @@ func TestMoveRange(t *testing.T) {
 			r, c, _ := grid.ParseCell(cell)
 			must(t, e.Set("Calc", r, c, input.Parse(f, false)))
 		}
-		must(t, e.f.SetDefinedName(&excelize.DefinedName{Name: "Total", RefersTo: "Data!$D$4"}))
+		must(t, e.f.beside().SetDefinedName(&excelize.DefinedName{Name: "Total", RefersTo: "Data!$D$4"}))
 	})
 	var res RangeResult
 	change(t, path, func(e *Editor) {

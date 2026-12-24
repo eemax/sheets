@@ -13,7 +13,7 @@ import (
 // A styler lays looks over the cells of a workbook, keeping what each cell
 // has that the look does not set.
 type styler struct {
-	f     *excelize.File
+	f     *sheetFile
 	cache map[styleKey]int
 	notes map[string]bool
 	order []string
@@ -33,7 +33,7 @@ const (
 	edgeRight
 )
 
-func newStyler(f *excelize.File) *styler {
+func newStyler(f *sheetFile) *styler {
 	return &styler{f: f, cache: map[styleKey]int{}, notes: map[string]bool{}}
 }
 
@@ -222,7 +222,7 @@ func (st *styler) restyle(cur int, l *Look, edges uint8) (int, error) {
 	if id, ok := st.cache[key]; ok {
 		return id, nil
 	}
-	s, err := CellStyle(st.f, cur)
+	s, err := CellStyle(st.f.beside(), cur)
 	if err != nil {
 		return 0, err
 	}

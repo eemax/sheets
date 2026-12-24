@@ -56,14 +56,14 @@ func (e *Editor) SetNote(sheet string, row, col int, text, author string) error 
 
 // deleteNote removes the note on a cell, and tells whether there was one.
 func (e *Editor) deleteNote(sheet, cell string) (bool, error) {
-	cs, err := e.f.GetComments(sheet)
+	cs, err := e.f.beside().GetComments(sheet)
 	if err != nil {
 		return false, err
 	}
 	for _, c := range cs {
 		if c.Cell == cell {
 			e.patches.notesChanged[sheet] = true
-			return true, e.f.DeleteComment(sheet, cell)
+			return true, e.f.beside().DeleteComment(sheet, cell)
 		}
 	}
 	return false, nil
@@ -91,11 +91,11 @@ func (e *Editor) SetLink(sheet string, row, col int, l *grid.Link, text string) 
 	cell := grid.CellName(row, col)
 	at := grid.Range{R1: row, C1: col, R2: row, C2: col}
 	if l == nil {
-		had, _, err := e.f.GetCellHyperLink(sheet, cell)
+		had, _, err := e.f.beside().GetCellHyperLink(sheet, cell)
 		if err != nil {
 			return err
 		}
-		if err := e.f.SetCellHyperLink(sheet, cell, "", "None"); err != nil {
+		if err := e.f.beside().SetCellHyperLink(sheet, cell, "", "None"); err != nil {
 			return err
 		}
 		was, err := e.f.GetCellStyle(sheet, cell)
@@ -112,7 +112,7 @@ func (e *Editor) SetLink(sheet string, row, col int, l *grid.Link, text string) 
 	}
 	e.give(sheet, at)
 	// One link per cell: drop the old one, whatever its kind.
-	if err := e.f.SetCellHyperLink(sheet, cell, "", "None"); err != nil {
+	if err := e.f.beside().SetCellHyperLink(sheet, cell, "", "None"); err != nil {
 		return err
 	}
 	var opts []excelize.HyperlinkOpts
@@ -121,9 +121,9 @@ func (e *Editor) SetLink(sheet string, row, col int, l *grid.Link, text string) 
 		opts = append(opts, excelize.HyperlinkOpts{Tooltip: &tip})
 	}
 	if l.URL != "" {
-		err = e.f.SetCellHyperLink(sheet, cell, l.URL, "External", opts...)
+		err = e.f.beside().SetCellHyperLink(sheet, cell, l.URL, "External", opts...)
 	} else {
-		err = e.f.SetCellHyperLink(sheet, cell, l.Location, "Location", opts...)
+		err = e.f.beside().SetCellHyperLink(sheet, cell, l.Location, "Location", opts...)
 	}
 	if err != nil {
 		return err
@@ -176,7 +176,7 @@ func (e *Editor) unlinkLook(sheet string, row, col int) error {
 	if err != nil {
 		return err
 	}
-	s, err := CellStyle(e.f, id)
+	s, err := CellStyle(e.f.beside(), id)
 	if err != nil || s.Font == nil || s.Font.Underline != "single" || !strings.EqualFold(strings.TrimPrefix(s.Font.Color, "FF"), linkColor) {
 		return err
 	}
@@ -185,12 +185,12 @@ func (e *Editor) unlinkLook(sheet string, row, col int) error {
 }
 
 // fillOf is a cell's solid fill colour, "" for none.
-func fillOf(f *excelize.File, sheet string, row, col int) string {
+func fillOf(f *sheetFile, sheet string, row, col int) string {
 	id, err := f.GetCellStyle(sheet, grid.CellName(row, col))
 	if err != nil {
 		return ""
 	}
-	s, err := CellStyle(f, id)
+	s, err := CellStyle(f.beside(), id)
 	if err != nil || s.Fill.Type != "pattern" || s.Fill.Pattern != 1 || len(s.Fill.Color) == 0 {
 		return ""
 	}
@@ -213,7 +213,7 @@ type heldNote struct {
 // move. Comment threads (Excel 365) follow at save (see moveThreads).
 func (e *Editor) moveNotes(sheet string, move func(r, c int) (int, int, bool)) error {
 	e.patches.threadMoves = append(e.patches.threadMoves, threadMove{sheet: sheet, move: move})
-	cs, err := e.f.GetComments(sheet)
+	cs, err := e.f.beside().GetComments(sheet)
 	if err != nil || len(cs) == 0 {
 		return err
 	}
@@ -228,7 +228,7 @@ func (e *Editor) moveNotes(sheet string, move func(r, c int) (int, int, bool)) e
 			continue
 		}
 		e.patches.notesChanged[sheet] = true
-		if err := e.f.DeleteComment(sheet, c.Cell); err != nil {
+		if err := e.f.beside().DeleteComment(sheet, c.Cell); err != nil {
 			return err
 		}
 		if keep {

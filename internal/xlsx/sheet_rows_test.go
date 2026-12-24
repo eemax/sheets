@@ -53,7 +53,7 @@ func TestRowsAside(t *testing.T) {
 				return nil, nil, err.Error()
 			}
 			aside += int(rowsAside.Load() - before)
-			if parts, err = writeWorkbook(e.f); err != nil {
+			if parts, err = writeWorkbook(e.f.beside()); err != nil {
 				return nil, nil, err.Error()
 			}
 			return parts, e.warnings, ""

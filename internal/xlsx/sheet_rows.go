@@ -36,9 +36,12 @@ var rowsAside atomic.Int64
 
 // ready has excelize hold a sheet it is about to be asked about.
 func (e *Editor) ready(sheets ...string) {
+	if e.thin != nil {
+		return // its rows are in memory
+	}
 	for _, sheet := range sheets {
 		if part := e.parts[sheet]; part != "" {
-			loadRows(e.f, sheet, part)
+			loadRows(e.f.beside(), sheet, part)
 		}
 	}
 }

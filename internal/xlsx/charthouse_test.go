@@ -198,7 +198,7 @@ func TestEveryHouseChartIsReadBack(t *testing.T) {
 	if n < 100 {
 		t.Fatalf("%d charts drawn, want them all", n)
 	}
-	b, err := serialize(e.f, e.patches)
+	b, err := serialize(e.f.beside(), e.patches)
 	if err != nil {
 		t.Fatal(err)
 	}

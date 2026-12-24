@@ -347,12 +347,12 @@ func (e *Editor) pasteOver(sheet string, dst []grid.Range, src *grid.Range) erro
 func (e *Editor) clearRecorded(rec Record) error {
 	sec := e.patches.conds[rec.Sheet]
 	if sec == nil {
-		return dropRecords(e.f, rec.name)
+		return dropRecords(e.f.beside(), rec.name)
 	}
 	recs := e.condRecords(rec.Sheet)
 	k := slices.IndexFunc(recs, func(o Record) bool { return o.name == rec.name })
 	if k < 0 {
-		return dropRecords(e.f, rec.name)
+		return dropRecords(e.f.beside(), rec.name)
 	}
 	if at := sec.rulesOf(recs)[k]; at.block >= 0 {
 		rest := onlyRules(sec.blocks[at.block], func(k int) bool { return k != at.rule })
@@ -368,7 +368,7 @@ func (e *Editor) clearRecorded(rec Record) error {
 			sec.blocks = slices.Delete(sec.blocks, at.block, at.block+1)
 		}
 	}
-	return dropRecords(e.f, rec.name)
+	return dropRecords(e.f.beside(), rec.name)
 }
 
 // condRecords are the rules sheets cond made on a sheet.
@@ -554,7 +554,7 @@ func (e *Editor) copyValidations(sheet string, dvs []*excelize.DataValidation, s
 		c.Sqref = sqrefOfRanges(joinRanges(cells))
 		now = append(now, &c)
 		if !joined {
-			if err := e.f.AddDataValidation(sheet, &c); err != nil {
+			if err := e.f.beside().AddDataValidation(sheet, &c); err != nil {
 				return err
 			}
 		}
@@ -562,11 +562,11 @@ func (e *Editor) copyValidations(sheet string, dvs []*excelize.DataValidation, s
 	if !joined {
 		return nil
 	}
-	if err := e.f.DeleteDataValidation(sheet); err != nil {
+	if err := e.f.beside().DeleteDataValidation(sheet); err != nil {
 		return err
 	}
 	for _, dv := range now {
-		if err := e.f.AddDataValidation(sheet, dv); err != nil {
+		if err := e.f.beside().AddDataValidation(sheet, dv); err != nil {
 			return err
 		}
 	}

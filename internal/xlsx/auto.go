@@ -79,6 +79,22 @@ func (a *Auto) full() (*Editor, error) {
 	if a.e != nil {
 		return a.e, nil
 	}
+	if by := thinOf(a.path); by != nil && a.s.st != nil {
+		switch {
+		case len(a.s.ops)+len(a.s.changed) > 0 || a.s.filtered != nil || a.s.sorted != nil:
+			by.whole("the edit began with rows")
+		case by.Why() == "":
+			e, err := thinly(a.path, a.s.st, by)
+			if err != nil {
+				return nil, err
+			}
+			if e != nil {
+				e.budget, e.reads = a.s.budget, a.s.st.told()
+				a.e, a.s = e, nil
+				return e, nil
+			}
+		}
+	}
 	if err := a.s.settle(); err != nil {
 		return nil, err
 	}

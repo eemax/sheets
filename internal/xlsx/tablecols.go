@@ -381,7 +381,7 @@ func (e *Editor) checkShift(t tableNow, from, to int, insert bool) (string, erro
 			}
 		}
 	}
-	dvs, dverr := e.f.GetDataValidations(t.sheet)
+	dvs, dverr := e.f.beside().GetDataValidations(t.sheet)
 	if dverr != nil {
 		return "", dverr
 	}
@@ -529,7 +529,7 @@ func (e *Editor) slide(sheet string, r1, r2, at, n int) error {
 		return err
 	}
 	columns, wide := columnStyles(ws)
-	rows := ws.FieldByName("SheetData").FieldByName("Row")
+	rows := e.f.sheetData(ws).FieldByName("Row")
 	if len(columns) > 0 && rows.Len() < r2 {
 		// Rows that hold nothing have looks to move too: excelize makes them.
 		if err := e.f.SetRowVisible(sheet, r2, true); err != nil {
@@ -673,17 +673,17 @@ func (e *Editor) worksheet(sheet string) (reflect.Value, error) {
 
 // worksheetPart is worksheet, with the name of its part.
 func (e *Editor) worksheetPart(sheet string) (string, reflect.Value, error) {
-	was, err := e.f.GetSheetDimension(sheet)
+	was, err := e.f.beside().GetSheetDimension(sheet)
 	if err != nil {
 		return "", reflect.Value{}, err
 	}
 	const mark = "XFC1048575:XFD1048576"
-	if err := e.f.SetSheetDimension(sheet, mark); err != nil {
+	if err := e.f.beside().SetSheetDimension(sheet, mark); err != nil {
 		return "", reflect.Value{}, err
 	}
 	var found reflect.Value
 	part := ""
-	e.f.Sheet.Range(func(k, v any) bool {
+	e.f.beside().Sheet.Range(func(k, v any) bool {
 		p := reflect.ValueOf(v)
 		if p.Kind() != reflect.Pointer || p.Elem().Kind() != reflect.Struct {
 			return true
@@ -694,7 +694,7 @@ func (e *Editor) worksheetPart(sheet string) (string, reflect.Value, error) {
 		}
 		return true
 	})
-	if err := e.f.SetSheetDimension(sheet, was); err != nil {
+	if err := e.f.beside().SetSheetDimension(sheet, was); err != nil {
 		return "", reflect.Value{}, err
 	}
 	if !found.IsValid() || !found.FieldByName("SheetData").IsValid() || !found.FieldByName("Hyperlinks").IsValid() {
@@ -731,7 +731,7 @@ func (e *Editor) dropColumnRefs(t tableNow, from, to int) error {
 	}
 	for _, n := range e.namesList() {
 		if text := drop(n.text, false); text != n.text {
-			e.f.WorkBook.DefinedNames.DefinedName[n.at].Data = text
+			e.f.beside().WorkBook.DefinedNames.DefinedName[n.at].Data = text
 			defer e.namesChanged()
 		}
 	}
@@ -828,13 +828,13 @@ func (e *Editor) rebase(i, at, n int, name string) error {
 // headers where its own copy says they are.
 func (e *Editor) syncTables() {
 	for _, t := range e.patches.tables {
-		if _, held := e.f.Pkg.Load(t.part); !held {
+		if _, held := e.f.beside().Pkg.Load(t.part); !held {
 			continue
 		}
 		if b, ok := tablePartNow(t, e.patches.rangeRewrites); ok {
-			e.f.Pkg.Store(t.part, b)
+			e.f.beside().Pkg.Store(t.part, b)
 		} else {
-			e.f.Pkg.Store(t.part, t.xml)
+			e.f.beside().Pkg.Store(t.part, t.xml)
 		}
 	}
 }

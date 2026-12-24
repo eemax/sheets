@@ -47,6 +47,12 @@ type facts struct {
 	// drawn are the cells the charts in the house style read: what is typed there
 	// may change how they are drawn (settleCharts), which takes writing the file.
 	drawn []drawnCells
+	// rowless: data and p are the package without the rows of its sheets (see
+	// thin_next.go). thin is that, made of one with rows, whose sheets' beginnings and
+	// ends are ends, by lower-cased part, where they are known.
+	rowless bool
+	thin    *thinPart
+	ends    map[string][2][]byte
 	// slow says why typed cells are not quick here: "" when they are.
 	slow string
 }
@@ -62,7 +68,7 @@ func (st *State) factsOf() (*facts, error) {
 	if err != nil {
 		return nil, err
 	}
-	data, err := st.now()
+	data, rowless, err := st.side()
 	if err != nil {
 		return nil, err
 	}
@@ -70,7 +76,7 @@ func (st *State) factsOf() (*facts, error) {
 	if err := s.openParts(data); err != nil {
 		return nil, err
 	}
-	f := &facts{zr: s.zr, data: s.data, p: s.p, wbPath: s.wbPath, parts: s.parts, tables: s.tables, prefixed: s.prefixed()}
+	f := &facts{zr: s.zr, data: s.data, p: s.p, wbPath: s.wbPath, parts: s.parts, tables: s.tables, prefixed: s.prefixed(), rowless: rowless, thin: &thinPart{}}
 	f.recs, _, _ = rawRecords(s.data)
 	f.stylesPart, f.themePart = s.styleParts()
 	switch {
@@ -112,6 +118,9 @@ func (st *State) factsOf() (*facts, error) {
 		st.gridMu.Unlock()
 		if err := f.readStyles(wb, lays); err != nil {
 			return nil, err
+		}
+		if !rowless {
+			f.noteEnds(lays)
 		}
 		f.book = &sharedBook{}
 		var quick bool
@@ -304,22 +313,7 @@ func (l *sheetLooks) with(cells map[[2]int]int32) *sheetLooks {
 	}
 	maps.Copy(out.over, cells)
 	if len(out.over) > 2000 { // looked through at every edit
-		rows := slices.Clone(out.rows)
-		own := map[int]bool{}
-		for pos, id := range out.over {
-			for len(rows) < pos[0] {
-				rows = append(rows, lineLook{style: -1})
-			}
-			rl := &rows[pos[0]-1]
-			if !own[pos[0]] {
-				own[pos[0]], rl.cells = true, slices.Clone(rl.cells)
-			}
-			for len(rl.cells) < pos[1] {
-				rl.cells = append(rl.cells, -1)
-			}
-			rl.cells[pos[1]-1] = id
-		}
-		out.rows, out.over = rows, nil
+		return out.flat()
 	}
 	return out
 }

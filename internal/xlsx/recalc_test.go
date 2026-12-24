@@ -627,7 +627,7 @@ func TestResultsAfterColumnRename(t *testing.T) {
 		{"West", "2", "40"},
 	})
 	change(t, path, func(e *Editor) {
-		must(t, e.f.AddTable("Data", &excelize.Table{Range: "A1:C3", Name: "Sales"}))
+		must(t, e.f.beside().AddTable("Data", &excelize.Table{Range: "A1:C3", Name: "Sales"}))
 		must(t, e.Set("Data", 5, 1, input.Parse("=SUM(Sales[Units])", false)))
 	})
 	change(t, path, func(e *Editor) {

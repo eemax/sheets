@@ -202,7 +202,7 @@ func formatBytes(data []byte, opts FormatOptions) (*formatter, *FormatResult, er
 	fm := &formatter{
 		f: f, wb: wb, p: opts.Preset, layouts: layouts, patches: newPatches(),
 		styles: map[cellStyle]int{}, overrides: opts.Overrides, matched: make([]bool, len(opts.Overrides)),
-		st: newStyler(f),
+		st: newStyler(plainFile(f)),
 	}
 	fm.patches.noteAdvanced(wb)
 	// Formatting changes no results: ones the stamp vouched for still
@@ -472,7 +472,7 @@ func (fm *formatter) sheet(s *grid.Sheet) (FormattedSheet, error) {
 	// Strip: cell, row and column styles. (Conditional formats are gone
 	// already, but the ones sheets cond recorded.)
 	lay := fm.layouts[name]
-	if err := stripStyles(f, name, lay); err != nil {
+	if err := stripStyles(plainFile(f), name, lay); err != nil {
 		return out, err
 	}
 	if lay != nil {

@@ -91,7 +91,7 @@ func (e *Editor) Style(sheet string, r grid.Range, l *Look) (StyleResult, error)
 	if len(kept) == 0 {
 		return res, nil
 	}
-	res.Recorded, err = addRecord(e.f, Record{Kind: "style", Sheet: sheet, Areas: []grid.Range{r}, Args: kept})
+	res.Recorded, err = addRecord(e.f.beside(), Record{Kind: "style", Sheet: sheet, Areas: []grid.Range{r}, Args: kept})
 	if err == nil && !res.Recorded {
 		res.Notes = append(res.Notes, "too long to record: fmt will not keep it")
 	}
@@ -108,20 +108,20 @@ func (e *Editor) ruled(sheet string, r grid.Range) bool {
 
 // Records lists the record, in order.
 func (e *Editor) Records() []Record {
-	recs, _ := readRecords(e.f)
+	recs, _ := readRecords(e.f.beside())
 	return recs
 }
 
 // Unrecord removes entries of the record by number; the styling stays
 // until fmt runs.
 func (e *Editor) Unrecord(seqs []int) error {
-	recs, _ := readRecords(e.f)
+	recs, _ := readRecords(e.f.beside())
 	for _, seq := range seqs {
 		found := false
 		for _, r := range recs {
 			if r.Seq == seq {
 				found = true
-				if err := dropRecords(e.f, r.name); err != nil {
+				if err := dropRecords(e.f.beside(), r.name); err != nil {
 					return err
 				}
 			}
@@ -212,7 +212,7 @@ func (e *Editor) Validate(sheet string, r grid.Range, rule ValidationRule) (stri
 		return "", err
 	}
 	e.give(sheet, at)
-	return grid.FormatRef(sheet, at), e.f.AddDataValidation(sheet, dv)
+	return grid.FormatRef(sheet, at), e.f.beside().AddDataValidation(sheet, dv)
 }
 
 // Validations lists the data validation rules of a sheet.
@@ -221,7 +221,7 @@ func (e *Editor) Validations(sheet string) ([]Validation, error) {
 	if err != nil {
 		return nil, err
 	}
-	return validations(e.f, sheet)
+	return validations(e.f.beside(), sheet)
 }
 
 // ClearValidation takes the cells of r out of every rule's range, as
@@ -251,7 +251,7 @@ func (e *Editor) ClearValidation(sheet string, r *grid.Range) (int, error) {
 		return 0, nil
 	}
 	if r == nil {
-		return n, e.f.DeleteDataValidation(sheet)
+		return n, e.f.beside().DeleteDataValidation(sheet)
 	}
 	return n, e.cutValidations(sheet, dvs, *r)
 }
@@ -262,7 +262,7 @@ func (e *Editor) ClearValidation(sheet string, r *grid.Range) (int, error) {
 // of its first range: so the order each rule had is noted, for reading them
 // (see validationsNow) and saving them (see orderValidations).
 func (e *Editor) cutValidations(sheet string, dvs []*excelize.DataValidation, r grid.Range) error {
-	if err := e.f.DeleteDataValidation(sheet, r.String()); err != nil {
+	if err := e.f.beside().DeleteDataValidation(sheet, r.String()); err != nil {
 		return err
 	}
 	order := e.patches.dvOrder[sheet]
@@ -318,7 +318,7 @@ func cellsKey(sqref string) string {
 // validationsNow lists a sheet's validations as they stand, each rule's
 // ranges in the order the file gave them.
 func (e *Editor) validationsNow(sheet string) ([]*excelize.DataValidation, error) {
-	dvs, err := e.f.GetDataValidations(sheet)
+	dvs, err := e.f.beside().GetDataValidations(sheet)
 	if err != nil {
 		return nil, err
 	}
@@ -399,14 +399,14 @@ func (e *Editor) View(sheet string, o ViewOptions) error {
 	}
 	f := e.f
 	if o.Freeze != nil {
-		if err := freeze(f, sheet, *o.Freeze); err != nil {
+		if err := freeze(f.beside(), sheet, *o.Freeze); err != nil {
 			return err
 		}
 		arg := "freeze"
 		if o.Freeze.R1 == 1 && o.Freeze.C1 == 1 {
 			arg = "nofreeze"
 		}
-		if _, err := addRecord(f, Record{Kind: "view", Sheet: sheet, Areas: []grid.Range{*o.Freeze}, Args: []string{arg}}); err != nil {
+		if _, err := addRecord(f.beside(), Record{Kind: "view", Sheet: sheet, Areas: []grid.Range{*o.Freeze}, Args: []string{arg}}); err != nil {
 			return err
 		}
 	}
@@ -416,23 +416,23 @@ func (e *Editor) View(sheet string, o ViewOptions) error {
 		} else {
 			delete(e.patches.noTabColor, sheet)
 			rgb := "FF" + *o.Tab
-			if err := f.SetSheetProps(sheet, &excelize.SheetPropsOptions{TabColorRGB: &rgb}); err != nil {
+			if err := f.beside().SetSheetProps(sheet, &excelize.SheetPropsOptions{TabColorRGB: &rgb}); err != nil {
 				return err
 			}
 		}
 	}
 	if o.Gridlines != nil {
-		if err := f.SetSheetView(sheet, 0, &excelize.ViewOptions{ShowGridLines: o.Gridlines}); err != nil {
+		if err := f.beside().SetSheetView(sheet, 0, &excelize.ViewOptions{ShowGridLines: o.Gridlines}); err != nil {
 			return err
 		}
 		arg := map[bool]string{true: "gridlines=on", false: "gridlines=off"}[*o.Gridlines]
-		if _, err := addRecord(f, Record{Kind: "view", Sheet: sheet, Areas: []grid.Range{{R1: 1, C1: 1, R2: 1, C2: 1}}, Args: []string{arg}}); err != nil {
+		if _, err := addRecord(f.beside(), Record{Kind: "view", Sheet: sheet, Areas: []grid.Range{{R1: 1, C1: 1, R2: 1, C2: 1}}, Args: []string{arg}}); err != nil {
 			return err
 		}
 	}
 	if o.Zoom != nil {
 		z := float64(*o.Zoom)
-		if err := f.SetSheetView(sheet, 0, &excelize.ViewOptions{ZoomScale: &z}); err != nil {
+		if err := f.beside().SetSheetView(sheet, 0, &excelize.ViewOptions{ZoomScale: &z}); err != nil {
 			return err
 		}
 	}
@@ -462,7 +462,7 @@ func (e *Editor) View(sheet string, o ViewOptions) error {
 		if err != nil {
 			return err
 		}
-		f.SetActiveSheet(idx)
+		f.beside().SetActiveSheet(idx)
 	}
 	return nil
 }
@@ -516,7 +516,7 @@ func freeze(f *excelize.File, sheet string, at grid.Range, selected ...excelize.
 }
 
 // setVisible hides or shows whole rows or columns.
-func setVisible(f *excelize.File, sheet string, r grid.Range, visible bool) error {
+func setVisible(f *sheetFile, sheet string, r grid.Range, visible bool) error {
 	if r.R1 == 1 && r.R2 == grid.MaxRows {
 		return f.SetColVisible(sheet, grid.ColName(r.C1)+":"+grid.ColName(r.C2), visible)
 	}
@@ -566,7 +566,7 @@ func (e *Editor) filter(sheet string, at *grid.Range) error {
 	if at == nil {
 		e.patches.noFilter[sheet] = true
 		for { // a file excelize saved may have two
-			if err := f.DeleteDefinedName(&excelize.DefinedName{Name: "_xlnm._FilterDatabase", Scope: sheet}); err != nil {
+			if err := f.beside().DeleteDefinedName(&excelize.DefinedName{Name: "_xlnm._FilterDatabase", Scope: sheet}); err != nil {
 				if strings.Contains(err.Error(), "no defined name") {
 					return nil
 				}
@@ -587,14 +587,14 @@ func (e *Editor) filter(sheet string, at *grid.Range) error {
 	}
 	// AutoFilter replaces all sheet properties (tab colour, fit to page,
 	// ...); put them back.
-	props, err := f.GetSheetProps(sheet)
+	props, err := f.beside().GetSheetProps(sheet)
 	if err != nil {
 		return err
 	}
-	if err := autoFilterOn(f, sheet, r.String()); err != nil {
+	if err := autoFilterOn(f.beside(), sheet, r.String()); err != nil {
 		return err
 	}
-	return f.SetSheetProps(sheet, &props)
+	return f.beside().SetSheetProps(sheet, &props)
 }
 
 // shown is what a sheet hides and filters now: as opened, and as View has
@@ -656,14 +656,14 @@ func (e *Editor) ViewOf(sheet string) (ViewState, error) {
 	}
 	f := e.f
 	v := ViewState{Sheet: sheet, Gridlines: true, Zoom: 100}
-	if p, err := f.GetPanes(sheet); err == nil && p.Freeze && (p.XSplit > 0 || p.YSplit > 0) {
+	if p, err := f.beside().GetPanes(sheet); err == nil && p.Freeze && (p.XSplit > 0 || p.YSplit > 0) {
 		v.Freeze = grid.CellName(p.YSplit+1, p.XSplit+1)
 	}
-	if props, err := f.GetSheetProps(sheet); err == nil && props.TabColorRGB != nil && *props.TabColorRGB != "" && !e.patches.noTabColor[sheet] {
+	if props, err := f.beside().GetSheetProps(sheet); err == nil && props.TabColorRGB != nil && *props.TabColorRGB != "" && !e.patches.noTabColor[sheet] {
 		c := *props.TabColorRGB
 		v.Tab = "#" + c[max(len(c)-6, 0):]
 	}
-	if so, err := f.GetSheetView(sheet, 0); err == nil {
+	if so, err := f.beside().GetSheetView(sheet, 0); err == nil {
 		if so.ShowGridLines != nil {
 			v.Gridlines = *so.ShowGridLines
 		}
@@ -682,7 +682,7 @@ func (e *Editor) ViewOf(sheet string) (ViewState, error) {
 		v.Filter = s.filter.String()
 	}
 	if idx, err := f.GetSheetIndex(sheet); err == nil {
-		v.Active = idx == f.GetActiveSheetIndex()
+		v.Active = idx == f.beside().GetActiveSheetIndex()
 	}
 	return v, nil
 }
@@ -897,7 +897,7 @@ func (e *Editor) Looks(sheet string, r grid.Range) ([]LookRun, error) {
 	if r.Rows()*r.Cols() > 100000 {
 		return nil, fmt.Errorf("%s has %d cells; show a smaller range", r, r.Rows()*r.Cols())
 	}
-	font, _ := e.f.GetDefaultFont()
+	font, _ := e.f.beside().GetDefaultFont()
 	memo := map[int][]string{}
 	desc := func(row, col int) (string, error) {
 		id, err := e.f.GetCellStyle(sheet, grid.CellName(row, col))
@@ -905,12 +905,12 @@ func (e *Editor) Looks(sheet string, r grid.Range) ([]LookRun, error) {
 			return "", err
 		}
 		if _, ok := memo[id]; !ok {
-			s, err := CellStyle(e.f, id)
+			s, err := CellStyle(e.f.beside(), id)
 			if err != nil {
 				return "", err
 			}
 			if s.Font != nil && s.Font.ColorTheme != nil {
-				s.Font.Color = excelize.ThemeColor(e.f.GetBaseColor("", 0, s.Font.ColorTheme), s.Font.ColorTint)
+				s.Font.Color = excelize.ThemeColor(e.f.beside().GetBaseColor("", 0, s.Font.ColorTheme), s.Font.ColorTint)
 			}
 			memo[id] = describeStyle(s, font)
 		}

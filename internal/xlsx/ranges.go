@@ -282,7 +282,7 @@ func (e *Editor) take(sheet string, r grid.Range) (*block, error) {
 			at(r.R1+k[0], r.C1+k[1]).style = id
 		}
 	}
-	cs, err := e.f.GetComments(sheet)
+	cs, err := e.f.beside().GetComments(sheet)
 	if err != nil {
 		return nil, err
 	}
@@ -439,7 +439,7 @@ func (e *Editor) put(sheet string, row, col int, h *taken, text string, what pas
 		}
 	}
 	if what.links {
-		if err := e.f.SetCellHyperLink(sheet, cell, "", "None"); err != nil {
+		if err := e.f.beside().SetCellHyperLink(sheet, cell, "", "None"); err != nil {
 			return err
 		}
 		if l := h.link; l != nil {
@@ -450,9 +450,9 @@ func (e *Editor) put(sheet string, row, col int, h *taken, text string, what pas
 			}
 			var err error
 			if l.URL != "" {
-				err = e.f.SetCellHyperLink(sheet, cell, l.URL, "External", opts...)
+				err = e.f.beside().SetCellHyperLink(sheet, cell, l.URL, "External", opts...)
 			} else {
-				err = e.f.SetCellHyperLink(sheet, cell, l.Location, "Location", opts...)
+				err = e.f.beside().SetCellHyperLink(sheet, cell, l.Location, "Location", opts...)
 			}
 			if err != nil {
 				return err
@@ -829,11 +829,11 @@ func (e *Editor) moveValidationRefs(m formula.Move) error {
 		if !changed {
 			continue
 		}
-		if err := e.f.DeleteDataValidation(sheet); err != nil {
+		if err := e.f.beside().DeleteDataValidation(sheet); err != nil {
 			return err
 		}
 		for _, dv := range dvs {
-			if err := e.f.AddDataValidation(sheet, dv); err != nil {
+			if err := e.f.beside().AddDataValidation(sheet, dv); err != nil {
 				return err
 			}
 		}
@@ -892,7 +892,7 @@ func (e *Editor) placeValidations(sheet string, dvs []*excelize.DataValidation, 
 		c.Sqref = strings.Join(parts, " ")
 		c.Formula1 = escapeXML(fix(unescapeXML(dv.Formula1)))
 		c.Formula2 = escapeXML(fix(unescapeXML(dv.Formula2)))
-		if err := e.f.AddDataValidation(sheet, &c); err != nil {
+		if err := e.f.beside().AddDataValidation(sheet, &c); err != nil {
 			return err
 		}
 	}
@@ -1555,7 +1555,7 @@ func (e *Editor) MoveRange(from string, src grid.Range, to string, at grid.Range
 			rewritten++
 		}
 	}
-	putName := keepNames(e.f)
+	putName := keepNames(e.f.beside())
 	var lost []excelize.DefinedName // names of cells that were pasted over
 	for _, n := range e.f.GetDefinedName() {
 		if strings.HasPrefix(n.Name, "_xlnm.") || strings.HasPrefix(n.Name, recordPrefix) {
@@ -1565,7 +1565,7 @@ func (e *Editor) MoveRange(from string, src grid.Range, to string, at grid.Range
 		if ref == strings.TrimPrefix(n.RefersTo, "=") {
 			continue
 		}
-		if err := e.f.DeleteDefinedName(&excelize.DefinedName{Name: n.Name, Scope: n.Scope}); err != nil {
+		if err := e.f.beside().DeleteDefinedName(&excelize.DefinedName{Name: n.Name, Scope: n.Scope}); err != nil {
 			return res, err
 		}
 		if strings.Count(ref, "#REF!") > strings.Count(n.RefersTo, "#REF!") {

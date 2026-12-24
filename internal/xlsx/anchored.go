@@ -68,13 +68,13 @@ func crosses(r grid.Range, cols bool, from, to int, insert bool) bool {
 func (e *Editor) partRels(part string) []xRel {
 	rels := path.Join(path.Dir(part), "_rels", path.Base(part)+".rels")
 	var list []xRel
-	if v, ok := e.f.Relationships.Load(rels); ok && !reflect.ValueOf(v).IsNil() {
+	if v, ok := e.f.beside().Relationships.Load(rels); ok && !reflect.ValueOf(v).IsNil() {
 		of := reflect.ValueOf(v).Elem().FieldByName("Relationships")
 		for i := 0; i < of.Len(); i++ {
 			r := of.Index(i)
 			list = append(list, xRel{ID: r.FieldByName("ID").String(), Type: r.FieldByName("Type").String(), Target: r.FieldByName("Target").String()})
 		}
-	} else if b, ok := e.f.Pkg.Load(rels); ok {
+	} else if b, ok := e.f.beside().Pkg.Load(rels); ok {
 		var x struct {
 			Rels []xRel `xml:"Relationship"`
 		}
@@ -103,7 +103,7 @@ func (e *Editor) pivotsOn(sheet string) []pivotAt {
 		if !strings.HasSuffix(r.Type, "/pivotTable") {
 			continue
 		}
-		if b, ok := e.f.Pkg.Load(r.Target); ok {
+		if b, ok := e.f.beside().Pkg.Load(r.Target); ok {
 			if p, ok := pivotIn(b.([]byte), sheet, e.patches.follow[sheet]); ok {
 				out = append(out, p)
 			}
@@ -186,7 +186,7 @@ func (e *Editor) checkSlicers(t tableNow, from, to int) error {
 		}
 	}
 	var err error
-	e.f.Pkg.Range(func(k, v any) bool {
+	e.f.beside().Pkg.Range(func(k, v any) bool {
 		if !strings.Contains(strings.ToLower(k.(string)), "slicercache") {
 			return true
 		}
