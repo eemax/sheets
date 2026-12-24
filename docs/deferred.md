@@ -260,10 +260,15 @@ from here when there is time; the reasons still apply unless noted.
 - A tab or `|` file with `1,5` in it is read as text there: its commas may be
   decimal, or part of a list. It is written back as it was.
 - `convert --like` cannot tell rows of equal values apart: the first are taken
-  for the first.
+  for the first. A changed row is taken for the one it shares most values with; where
+  a gap has thousands of changed rows and one was deleted too, for the next one, so a
+  value may get the look of another row's.
 - `Why`, asked of a total before its cell was, finds the first unknown result among the
-  first 3,000 formulas in milliseconds. One further down takes what `Cell` takes, and so
-  does a circular reference anywhere in the workbook.
+  first 3,000 formulas in microseconds. It takes what `Cell` takes (about 0.7 s on
+  100,000 rows), and again after each edit, where the first unknown comes further down:
+  `=SUM(A:D)`, where a whole column of known formulas comes before the one with an
+  unknown. So does a total asked right after `Open` with no `Ready`, and one in a
+  workbook with a circular reference anywhere, or that reads another workbook.
 - `query` loads the tables it names anew each time (about 1 s for 100,000 rows),
   and reads at most ten workbooks in one statement. `--table` names cells of the
   query's own workbook only.
