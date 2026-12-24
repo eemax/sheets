@@ -779,7 +779,11 @@ func ratio(a, b outcome, of func(sample) float64) string {
 	if !a.measured() || !b.measured() || of(a.Middle) == 0 {
 		return "-"
 	}
-	return fmt.Sprintf("%.2f", of(b.Middle)/of(a.Middle))
+	r := of(b.Middle) / of(a.Middle)
+	if r >= 100 {
+		return fmt.Sprintf("%.0f", r)
+	}
+	return fmt.Sprintf("%.2f", r)
 }
 
 func number(ms float64) string {
