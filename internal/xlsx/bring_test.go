@@ -104,7 +104,8 @@ func allBooks(t testing.TB) (files []string) {
 }
 
 // TestBringEverySheet brings every sheet of every test workbook into three
-// others: it has to look, and say, what it does at home.
+// others: it has to look, and say, what it does at home. Of sheets with charts in
+// the house style, one of a kind (oneOfAKind).
 func TestBringEverySheet(t *testing.T) {
 	targets := bringTargets(t)
 	order := slices.Sorted(maps.Keys(targets))
@@ -126,8 +127,9 @@ func TestBringEverySheet(t *testing.T) {
 			if err != nil {
 				t.Skip(err)
 			}
+			tried := oneOfAKind(t, data)
 			for _, s := range wb.Sheets {
-				if was.Sheet(s.Name) == nil { // a chart sheet
+				if was.Sheet(s.Name) == nil || !tried(s.Name) { // a chart sheet
 					continue
 				}
 				for j, into := range order {

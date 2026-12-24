@@ -122,6 +122,7 @@ func TestTitleNames(t *testing.T) {
 // Whatever sheets draws it reads back as its own, and draws the same again:
 // each type with each kind of data, and each thing that can stand out.
 func TestEveryHouseChartIsReadBack(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "book.xlsx")
 	f := excelize.NewFile()
 	rows := [][]any{{"Land", "Månad", "Intäkter", "Kostnader", "Budget", "Marginal", "Resultat", "Tillväxt"}}
@@ -265,5 +266,50 @@ func TestChartNameWithAnEmptyList(t *testing.T) {
 	two := with(`<definedNames /><definedNames><definedName name="a">1</definedName></definedNames>`)
 	if r, _ := Refusals(two); len(r) != 1 || r[0].kind != "names" {
 		t.Errorf("two lists of names: %v", r)
+	}
+}
+
+// oneOfAKind is for the tests that try every sheet of every workbook: each edit
+// looks after all charts of the file, so a book with a sheet for every kind of
+// chart costs the square of them. The rule: of the sheets that hold a chart in
+// the house style, the first by name of each kind is tried, a kind being what an
+// edit has to follow: whether a series, a category or nothing stands out, in a pie,
+// a scatter or another chart. Sheets without such a chart are all tried.
+func oneOfAKind(t *testing.T, data []byte) func(sheet string) bool {
+	t.Helper()
+	o, err := openCharts(data)
+	if err != nil {
+		return func(string) bool { return true } // a file others open and refuse
+	}
+	left, seen := map[string]bool{}, map[string]bool{}
+	for _, c := range o.charts {
+		if _, had := left[c.sheet]; had {
+			continue
+		}
+		s, _, _ := o.spec(c)
+		kind := fmt.Sprint(s.Focus)
+		if s.Type == "pie" || s.Type == "scatter" {
+			kind += s.Type
+		}
+		left[c.sheet] = seen[kind]
+		seen[kind] = true
+	}
+	return func(sheet string) bool { return !left[sheet] }
+}
+
+// The rule leaves few sheets of the book with every kind, and no kind out.
+func TestOneOfAKind(t *testing.T) {
+	data, err := os.ReadFile("testdata/charts/house_excel.xlsx")
+	must(t, err)
+	wb, err := ReadBytes(data)
+	must(t, err)
+	tried, got := oneOfAKind(t, data), []string{}
+	for _, sh := range wb.Sheets {
+		if tried(sh.Name) {
+			got = append(got, sh.Name)
+		}
+	}
+	if want := "compare whole area scatter barplan"; strings.Join(got, " ") != want {
+		t.Errorf("sheets %q, want %q", strings.Join(got, " "), want)
 	}
 }

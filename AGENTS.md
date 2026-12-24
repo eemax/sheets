@@ -102,6 +102,9 @@ and CSV files without Excel. Module `github.com/eemax/sheets`.
   colours stop working things out after some seconds, which a busy machine reaches: the
   root's tests stretch those limits (`xlsx.Patient`), an editor's test gives it an hour
   (`allow`). A test that is about a limit belongs in `timed` (`scripts/check.sh`).
+- **A test that edits every sheet of every test workbook** asks `oneOfAKind`
+  (`internal/xlsx`) which sheets to try: each edit looks after all charts of the file,
+  so `house_excel.xlsx`, with a sheet for every kind, costs minutes under `-race`.
 - **Pictures of charts are drawn one at a time:** the fonts are shared, so a test
   that draws in parallel gives other bytes from run to run.
 - **How Excel edits** (looks of new rows, tables growing) is recorded in

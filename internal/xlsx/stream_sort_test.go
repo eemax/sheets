@@ -63,7 +63,7 @@ func sortedBy(t *testing.T, data []byte, sheet string, r grid.Range, keys []Sort
 }
 
 // TestSortMatchesFull sorts every sheet of the workbooks kept for tests with
-// both editors.
+// both editors (of sheets with charts in the house style, one of a kind).
 func TestSortMatchesFull(t *testing.T) {
 	var books []string
 	for _, at := range []string{"testdata/*.xlsx", "testdata/*/*.xlsx", "../fuzz/testdata/pool/*.xlsx"} {
@@ -85,7 +85,11 @@ func TestSortMatchesFull(t *testing.T) {
 			}
 			t.Run(filepath.Base(book), func(t *testing.T) {
 				t.Parallel()
+				tried := oneOfAKind(t, data)
 				for _, sh := range wb.Sheets {
+					if !tried(sh.Name) {
+						continue
+					}
 					areas := []grid.Range{}
 					for _, tb := range sh.Tables {
 						areas = append(areas, grid.Range{R1: tb.Range.R1 + 1, C1: tb.Range.C1, R2: tb.Range.R2, C2: tb.Range.C2})
@@ -95,8 +99,12 @@ func TestSortMatchesFull(t *testing.T) {
 						areas = append(areas, u, grid.Range{R1: u.R1, C1: u.C1, R2: u.R2 - 1, C2: max(u.C1, u.C2-1)},
 							grid.Range{R1: u.R1, C1: u.C1, R2: grid.MaxRows, C2: u.C2})
 					}
+					cols := 2
+					if raceSlow > 1 && len(sh.Charts) > 0 && len(areas) > 0 {
+						areas, cols = areas[:1], 1 // charts are read anew for each sort: the plain run has them all
+					}
 					for _, r := range areas {
-						for col := r.C1; col <= min(r.C2, r.C1+1); col++ {
+						for col := r.C1; col <= min(r.C2, r.C1+cols-1); col++ {
 							full, stream, ok := sortedBy(t, data, sh.Name, r, []SortKey{{Col: col, Desc: col%2 == 0}})
 							if ok {
 								sorted.Add(1)
