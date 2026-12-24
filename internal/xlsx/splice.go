@@ -12,16 +12,18 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 
 	"github.com/eemax/sheets/internal/fault"
+	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
-	"github.com/eemax/sheets/internal/input"
 )
 
-// The file of an act made without its rows, where the act changed no cell's value: what
-// the act wrote, around the rows as the file before has them. Of those only the looks,
-// the heights and what hides or groups them are written anew, where they are others now.
-// Anything not spelled as expected is left to the full way.
+// The file of an act made without its rows: what the act wrote, around the rows as the
+// file before has them. Of those only what is otherwise now is written anew: a cell's
+// value, formula, result or look, a row's height, and what hides or groups it. Anything not
+// spelled as expected is left to the full way, and so are cells moved in great number: each
+// row is then another one.
 
 // splice gives the file of st, the version the edits left.
 func (e *Editor) splice(st *State) ([]byte, map[uint32][]byte, error) {
@@ -30,7 +32,8 @@ func (e *Editor) splice(st *State) ([]byte, map[uint32][]byte, error) {
 		r.whole(why)
 		return nil, nil, errThin
 	}
-	data, err := r.from.Data()
+	first := cmp.Or(r.first, r)
+	data, err := first.from.Data()
 	if err != nil {
 		return nil, nil, err
 	}
@@ -92,11 +95,22 @@ func (e *Editor) splice(st *State) ([]byte, map[uint32][]byte, error) {
 			if zf == nil {
 				return no("a sheet is new")
 			}
-			patches, same := r.rowPatches(r.was.Sheet(name), wb.Sheet(name), r.looks[strings.ToLower(name)], lays[name].looks)
-			if !same {
-				return no("the act changed what cells hold")
+			before, looks, from := first.was.Sheet(name), first.looks[strings.ToLower(name)], old
+			if s := r.sheet(name); s != nil && len(s.moves) > 0 {
+				before, looks = withColumns(r.by, before, looks, s.moves)
+				if from, ok = columnsMoved(old, s.moves); !ok {
+					return no("the rows are not spelled as Excel spells them")
+				}
 			}
-			b, ok := aroundRows(old, zp.data, patches, e.patches.dimensions[strings.ToLower(name)])
+			patches, ok := r.rowPatches(before, wb.Sheet(name), looks, lays[name].looks)
+			if !ok {
+				return no("a cell holds what only the file's own rows tell how to write")
+			}
+			dim, ok := e.patches.dimensions[strings.ToLower(name)]
+			if !ok {
+				dim = r.dims[strings.ToLower(name)]
+			}
+			b, ok := aroundRows(from, zp.data, patches, dim)
 			if !ok {
 				return no("the rows are not spelled as Excel spells them")
 			}
@@ -217,33 +231,43 @@ type rowPatch struct {
 	row       int
 	was, now  lineLook
 	old, line lineState
-	typed     map[int]grid.Cell // values written, by column; nothing else a cell holds is new
+	// had and has are the cells, where one of them holds something else now; whole, where
+	// no formula of the sheet is part of a group filled down any more.
+	had, has []grid.Cell
+	whole    bool
 }
 
-// rowPatches are the rows that look otherwise in now than in was, in order; same is false
-// where a cell holds something else that is not a plain value written into it.
-func (r *thinRows) rowPatches(was, now *grid.Sheet, before, after *sheetLooks) (out []rowPatch, same bool) {
-	var typed map[int]map[int]grid.Cell
-	for row := 1; row <= max(was.Rows(), now.Rows()); row++ {
-		if now.SharesRow(was, row) {
-			continue
-		}
-		for col := 1; col <= max(was.RowLen(row), now.RowLen(row)); col++ {
-			a, b := was.Get(row, col), now.Get(row, col)
-			if a.Fmt = b.Fmt; a == b {
+// rowPatches are the rows that are otherwise in now than in was, in order; ok is false
+// where a cell holds something now that is left to the full way.
+func (r *thinRows) rowPatches(was, now *grid.Sheet, before, after *sheetLooks) (out []rowPatch, ok bool) {
+	rows := max(was.Rows(), now.Rows())
+	other := make([]bool, rows)
+	var no, shared atomic.Bool
+	sideBySideIn(rows, 2048, func(from, to int) {
+		for i := from; i < to; i++ {
+			for _, c := range now.Row(i + 1) {
+				if c.Shared {
+					shared.Store(true)
+					break
+				}
+			}
+			if now.SharesRow(was, i+1) {
 				continue
 			}
-			if a.Formula != "" || b != (grid.Cell{Kind: b.Kind, Num: b.Num, Text: b.Text, Bool: b.Bool, Fmt: b.Fmt}) || b.Kind != grid.Text && b.Kind != grid.Number && b.Kind != grid.Bool {
-				return nil, false
+			a, b := was.Row(i+1), now.Row(i+1)
+			for c := range max(len(a), len(b)) {
+				x, y := cellIn(a, c), cellIn(b, c)
+				if sameContent(x, y) {
+					continue
+				}
+				if other[i] = true; !writable(x, y) {
+					no.Store(true)
+				}
 			}
-			if typed == nil {
-				typed = map[int]map[int]grid.Cell{}
-			}
-			if typed[row] == nil {
-				typed[row] = map[int]grid.Cell{}
-			}
-			typed[row][col] = b
 		}
+	})
+	if no.Load() {
+		return nil, false
 	}
 	look := func(l []lineLook, row int) lineLook {
 		if row <= len(l) {
@@ -265,16 +289,20 @@ func (r *thinRows) rowPatches(was, now *grid.Sheet, before, after *sheetLooks) (
 		}
 		return lineState{}
 	}
-	for row := 1; row <= max(len(a), len(b), len(old), len(line), now.Rows()); row++ {
-		p := rowPatch{row, look(a, row), look(b, row), state(old, row), state(line, row), typed[row]}
-		if p.typed != nil || p.was.style != p.now.style || p.was.height != p.now.height || p.old != p.line || !sameCellLooks(p.was.cells, p.now.cells) {
+	for row := 1; row <= max(len(a), len(b), len(old), len(line), rows); row++ {
+		p := rowPatch{row, look(a, row), look(b, row), state(old, row), state(line, row), nil, nil, !shared.Load()}
+		if row <= rows && other[row-1] {
+			p.had, p.has = was.Row(row), now.Row(row)
+		}
+		if p.changed() || p.was.style != p.now.style || p.was.height != p.now.height || p.old != p.line || !sameCellLooks(p.was.cells, p.now.cells) {
 			out = append(out, p)
 		}
 	}
 	return out, true
 }
 
-// sameCellLooks compares the styles of a row's cells; one there is not has none.
+// sameCellLooks compares the styles of a row's cells. A cell that is there and has none is
+// not one that is not: that shows the look of its row or column.
 func sameCellLooks(a, b []int32) bool {
 	if len(a) == len(b) && (len(a) == 0 || &a[0] == &b[0]) {
 		return true
@@ -287,11 +315,12 @@ func sameCellLooks(a, b []int32) bool {
 	return true
 }
 
+// styleIn is the style of a cell, by its column from 0: -1 where there is no cell.
 func styleIn(cells []int32, i int) int32 {
 	if i < len(cells) {
-		return max(cells[i], 0)
+		return cells[i]
 	}
-	return 0
+	return -1
 }
 
 // statesOf is what hides and groups the rows of a sheet, by row from 1.
@@ -375,6 +404,132 @@ func aroundRows(was, now []byte, patches []rowPatch, dim grid.Range) ([]byte, bo
 		return nil, false
 	}
 	return slices.Concat(head, []byte("<sheetData>"), rows, []byte("</sheetData>"), tail), true
+}
+
+// withColumns is a sheet with whole columns put in and taken out, and nothing else done.
+func withColumns(by *Thin, sh *grid.Sheet, looks *sheetLooks, moves []colMove) (*grid.Sheet, *sheetLooks) {
+	s := newThinSheet(by, sh, looks)
+	for _, m := range moves {
+		if m.n > 0 {
+			s.putCols(m.at, m.n)
+		} else {
+			s.takeCols(m.at, m.at-m.n-1)
+		}
+	}
+	return s.sh, &sheetLooks{rows: s.looks}
+}
+
+// columnsMoved is a sheet's part with its cells where such moves take them. What their
+// formulas say is left as it was.
+func columnsMoved(b []byte, moves []colMove) ([]byte, bool) {
+	head, rows, tail, ok := sheetEnds(b)
+	if !ok || bytes.Contains(rows, []byte("<!")) {
+		return nil, false
+	}
+	names := make([]string, 0, 64) // where a column goes, from 0; "" for one that is gone
+	for col := 1; col <= grid.MaxCols; col++ {
+		to := col
+		for _, m := range moves {
+			switch {
+			case m.n > 0 && to >= m.at:
+				to += m.n
+			case m.n < 0 && to >= m.at-m.n:
+				to += m.n
+			case m.n < 0 && to >= m.at:
+				to = -1 << 30
+			}
+		}
+		name := ""
+		if to > grid.MaxCols {
+			name = "-"
+		} else if to > 0 {
+			name = grid.ColName(to)
+		}
+		names = append(names, name)
+	}
+	const piece = 1 << 20
+	var pieces [][]byte
+	for len(rows) > 0 {
+		to := len(rows)
+		if piece < to {
+			if i := bytes.Index(rows[piece:], []byte("<row ")); i >= 0 {
+				to = piece + i
+			}
+		}
+		pieces, rows = append(pieces, rows[:to]), rows[to:]
+	}
+	var no atomic.Bool
+	sideBySideIn(len(pieces), 1, func(from, to int) {
+		for i := from; i < to; i++ {
+			var ok bool
+			if pieces[i], ok = cellsMoved(pieces[i], names); !ok {
+				no.Store(true)
+			}
+		}
+	})
+	if no.Load() {
+		return nil, false
+	}
+	out := make([][]byte, 0, len(pieces)+4)
+	out = append(append(out, head, []byte("<sheetData>")), pieces...)
+	return slices.Concat(append(out, []byte("</sheetData>"), tail)...), true
+}
+
+func cellsMoved(b []byte, names []string) ([]byte, bool) {
+	out := make([]byte, 0, len(b)+len(b)/32)
+	done := 0
+	for at := 0; ; {
+		i := bytes.IndexByte(b[at:], '<')
+		if i < 0 {
+			return append(out, b[done:]...), true
+		}
+		i += at
+		at = i + 1
+		row := bytes.HasPrefix(b[i:], []byte("<row"))
+		if !row && !(b[i+1] == 'c' && cellBegins(b[i:])) {
+			continue
+		}
+		end := bytes.IndexByte(b[i:], '>')
+		if end < 0 {
+			return nil, false
+		}
+		end += i + 1
+		at = end
+		if row {
+			if from, to, ok := attrSpan(b[i:end], "spans"); ok { // it says how far the cells reach, and need not be there
+				out = append(out, b[done:i+from]...)
+				done = i + to
+			}
+			continue
+		}
+		from, to, ok := attrSpan(b[i:end], "r")
+		if !ok {
+			return nil, false
+		}
+		ref := b[i+from+len(` r="`) : i+to-1]
+		n, col := 0, 0
+		for n < len(ref) && ref[n] >= 'A' && ref[n] <= 'Z' {
+			col = col*26 + int(ref[n]-'A'+1)
+			n++
+		}
+		if n == 0 || n > 3 || n == len(ref) || col > len(names) || names[col-1] == "-" {
+			return nil, false
+		}
+		if name := names[col-1]; name != "" {
+			out = append(append(out, b[done:i+from+len(` r="`)]...), name...)
+			done = i + from + len(` r="`) + n
+			continue
+		}
+		out = append(out, b[done:i]...)
+		if done = end; b[end-2] != '/' {
+			n := bytes.Index(b[end:], []byte("</c>"))
+			if n < 0 {
+				return nil, false
+			}
+			done = end + n + len("</c>")
+		}
+		at = done
+	}
 }
 
 // sameSpaces tells whether what rows may be spelled with is declared in now as in was.
@@ -510,7 +665,10 @@ func patchRows(b []byte, patches []rowPatch) ([]byte, bool) {
 			if i < 0 {
 				out = append(out, b[done:]...)
 				done, at = len(b), len(b)
-				out = p.whole(out)
+				var ok bool
+				if out, ok = p.made(out); !ok {
+					return nil, false
+				}
 				break
 			}
 			i += at
@@ -521,7 +679,9 @@ func patchRows(b []byte, patches []rowPatch) ([]byte, bool) {
 			if row > p.row {
 				out = append(out, b[done:i]...)
 				done, at = i, i
-				out = p.whole(out)
+				if out, ok = p.made(out); !ok {
+					return nil, false
+				}
 				break
 			}
 			last, end = row, i+end
@@ -549,8 +709,19 @@ func patchRows(b []byte, patches []rowPatch) ([]byte, bool) {
 	return append(out, b[done:]...), true
 }
 
-// whole writes a row there was not.
-func (p *rowPatch) whole(out []byte) []byte {
+// put writes a cell that is not in the file, if there is to be one.
+func (p *rowPatch) put(out []byte, i int) ([]byte, bool) {
+	if p.changed() && !sameContent(cellIn(p.had, i), cellIn(p.has, i)) {
+		return p.value(out, nil, i)
+	}
+	if styleIn(p.was.cells, i) >= 0 {
+		return nil, false // not the cells the version was read from
+	}
+	return p.newCell(out, i), true
+}
+
+// made writes a row there was not.
+func (p *rowPatch) made(out []byte) ([]byte, bool) {
 	n := len(out)
 	out = append(out, `<row r="`...)
 	out = strconv.AppendInt(out, int64(p.row), 10)
@@ -561,15 +732,18 @@ func (p *rowPatch) whole(out []byte) []byte {
 	out = append(out, '>')
 	cells := len(out)
 	for i := range p.wide() {
-		out = p.newCell(out, i)
+		var ok bool
+		if out, ok = p.put(out, i); !ok {
+			return nil, false
+		}
 	}
 	if len(out) == cells {
 		if !said {
-			return out[:n]
+			return out[:n], true
 		}
-		return append(out[:cells-1], "/>"...)
+		return append(out[:cells-1], "/>"...), true
 	}
-	return append(out, "</row>"...)
+	return append(out, "</row>"...), true
 }
 
 // attrs writes what the row says of itself that it did not say before.
@@ -601,27 +775,143 @@ func (p *rowPatch) attrs(out []byte) []byte {
 // wide is how far the row reaches, in columns.
 func (p *rowPatch) wide() int {
 	n := len(p.now.cells)
-	for col := range p.typed {
-		n = max(n, col)
+	if p.changed() {
+		n = max(n, len(p.has))
 	}
 	return n
 }
 
-// newCell writes a cell there was not.
+// changed tells whether a cell of the row holds something else.
+func (p *rowPatch) changed() bool { return p.had != nil || p.has != nil }
+
+func cellIn(cells []grid.Cell, i int) *grid.Cell {
+	if i < len(cells) {
+		return &cells[i]
+	}
+	return &grid.Cell{}
+}
+
+// sameContent compares what two cells hold.
+func sameContent(a, b *grid.Cell) bool {
+	x, y := *a, *b
+	x.Fmt, y.Fmt, x.Computed, y.Computed = 0, 0, false, false
+	return x == y
+}
+
+// writable tells whether b can be written where a stood.
+func writable(a, b *grid.Cell) bool {
+	switch {
+	case a.Pending && a.Formula == "":
+		return false // a day that is none, say
+	case b.Formula != "":
+		return !b.Unprefixed && (!b.Shared || a.Shared && a.Formula == b.Formula)
+	case b.Pending || b.Shared:
+		return false
+	}
+	return b.Kind != grid.Error || classicErrors[b.Text]
+}
+
+// value writes a cell that holds something else now: was is the cell in the file, nil
+// where there is none.
+func (p *rowPatch) value(out, was []byte, i int) ([]byte, bool) {
+	a, b := cellIn(p.had, i), cellIn(p.has, i)
+	if len(was) > 0 {
+		head := was[:bytes.IndexByte(was, '>')+1]
+		if _, _, ok := attrSpan(head, "vm"); ok {
+			return nil, false // metadata of the value it had
+		}
+		if _, _, ok := attrSpan(head, "cm"); ok {
+			return nil, false
+		}
+		if b.Formula != "" && a.Formula == b.Formula && a.Shared == b.Shared { // its result alone
+			cell, _ := storeResult(append(cellStyled(nil, head, styleIn(p.now.cells, i)), was[len(head):]...), storedOf(b))
+			return append(out, cell...), true
+		}
+		if f := formulaEl.Find(was); f != nil {
+			tag := f[:bytes.IndexByte(f, '>')+1]
+			if _, _, ok := attrSpan(tag, "ref"); ok && !(p.whole && a.Shared) {
+				return nil, false // others are filled down from it
+			}
+		}
+	} else if !a.IsEmpty() {
+		return nil, false // not the cells the version was read from
+	}
+	if b.IsEmpty() {
+		return p.newCell(out, i), true
+	}
+	out = p.begin(out, i)
+	if b.Kind == grid.Text && b.Formula == "" {
+		out = append(out, ` t="inlineStr"><is><t`...)
+		if strings.TrimSpace(b.Text) != b.Text {
+			out = append(out, ` xml:space="preserve"`...)
+		}
+		out = append(out, '>')
+		out = append(out, escapeOOXML(b.Text)...)
+		return append(out, "</t></is></c>"...), true
+	}
+	v := storedOf(b)
+	switch v.Kind {
+	case grid.Text:
+		out = append(out, ` t="str"`...)
+	case grid.Bool:
+		out = append(out, ` t="b"`...)
+	case grid.Error:
+		out = append(out, ` t="e"`...)
+	}
+	out = append(out, '>')
+	if b.Formula != "" {
+		out = append(out, "<f>"...)
+		out = append(out, xmlEscape(formula.ToFile(b.Formula))...)
+		out = append(out, "</f>"...)
+	}
+	switch v.Kind {
+	case grid.Number:
+		out = append(out, "<v>"...)
+		out = strconv.AppendFloat(out, v.Num, 'g', -1, 64)
+		out = append(out, "</v>"...)
+	case grid.Bool:
+		out = append(out, "<v>"...)
+		out = append(out, map[bool]byte{true: '1', false: '0'}[v.Bool])
+		out = append(out, "</v>"...)
+	case grid.Text:
+		out = append(out, "<v>"...)
+		out = append(out, escapeOOXML(v.Text)...)
+		out = append(out, "</v>"...)
+	case grid.Error:
+		out = append(out, "<v>"...)
+		out = append(out, xmlEscape(v.Text)...)
+		out = append(out, "</v>"...)
+	}
+	return append(out, "</c>"...), true
+}
+
+// storedOf is what is stored as a cell's value: nothing of a formula whose result is not known.
+func storedOf(c *grid.Cell) grid.Cell {
+	if c.Pending {
+		return grid.Cell{}
+	}
+	return grid.Cell{Kind: c.Kind, Num: c.Num, Text: c.Text, Bool: c.Bool}
+}
+
+// newCell writes a cell that has a look and nothing else.
 func (p *rowPatch) newCell(out []byte, i int) []byte {
 	id := styleIn(p.now.cells, i)
-	if v, ok := p.typed[i+1]; ok {
-		return append(out, (*sheetJob)(nil).newCell(p.row, i+1, &streamCell{v: input.Value{Kind: v.Kind, Text: v.Text, Num: v.Num, Bool: v.Bool}}, strconv.Itoa(int(id)), nil)...)
-	}
-	if id == 0 {
+	if id < 0 {
 		return out
 	}
+	return append(p.begin(out, i), "/>"...)
+}
+
+// begin writes the tag of a cell, but for its end.
+func (p *rowPatch) begin(out []byte, i int) []byte {
 	out = append(out, `<c r="`...)
 	out = append(out, grid.ColName(i+1)...)
 	out = strconv.AppendInt(out, int64(p.row), 10)
-	out = append(out, `" s="`...)
-	out = strconv.AppendInt(out, int64(id), 10)
-	return append(out, `"/>`...)
+	if id := styleIn(p.now.cells, i); id > 0 {
+		out = append(out, `" s="`...)
+		out = strconv.AppendInt(out, int64(id), 10)
+	}
+	return append(out, '"')
 }
 
 // lay writes a row there was with what changed of it: tag is its tag, and inner its cells.
@@ -642,7 +932,7 @@ func (p *rowPatch) lay(out, tag, inner []byte, closed bool) ([]byte, bool) {
 	if p.old.folded != p.line.folded {
 		gone = append(gone, "collapsed")
 	}
-	if p.typed != nil || !sameCellLooks(p.was.cells, p.now.cells) {
+	if p.changed() || !sameCellLooks(p.was.cells, p.now.cells) {
 		gone = append(gone, "spans") // it says how far the cells reach, and need not be there
 	}
 	tag = slices.Clone(bytes.TrimRight(tag[:len(tag)-1], "/ "))
@@ -669,7 +959,10 @@ func (p *rowPatch) lay(out, tag, inner []byte, closed bool) ([]byte, bool) {
 		}
 		if i < 0 {
 			for ; next < p.wide(); next++ {
-				out = p.newCell(out, next)
+				var ok bool
+				if out, ok = p.put(out, next); !ok {
+					return nil, false
+				}
 			}
 			out = append(out, inner[at:]...)
 			break
@@ -690,10 +983,9 @@ func (p *rowPatch) lay(out, tag, inner []byte, closed bool) ([]byte, bool) {
 			return nil, false
 		}
 		for ; next < col-1; next++ {
-			if styleIn(p.was.cells, next) > 0 {
-				return nil, false // not the cells the version was read from
+			if out, ok = p.put(out, next); !ok {
+				return nil, false
 			}
-			out = p.newCell(out, next)
 		}
 		next = col
 		to := end
@@ -703,16 +995,15 @@ func (p *rowPatch) lay(out, tag, inner []byte, closed bool) ([]byte, bool) {
 			if n < 0 {
 				return nil, false
 			}
-			to = end + n + len("</c>")
+			to, empty = end+n+len("</c>"), n == 0
 		}
-		if _, ok := p.typed[col]; ok {
-			if bytes.Contains(tag, []byte("m=")) { // metadata, of a value it had
+		if p.changed() && !sameContent(cellIn(p.had, col-1), cellIn(p.has, col-1)) {
+			if out, ok = p.value(out, inner[at:at+to], col-1); !ok {
 				return nil, false
 			}
-			out = p.newCell(out, col-1)
 		} else if id := styleIn(p.now.cells, col-1); id == styleIn(p.was.cells, col-1) {
 			out = append(out, inner[at:at+to]...)
-		} else if id > 0 || !empty {
+		} else if id >= 0 || !empty {
 			out = cellStyled(out, tag, id)
 			out = append(out, inner[at+end:at+to]...)
 		}

@@ -6,6 +6,7 @@ import (
 	"cmp"
 	"errors"
 	"hash/maphash"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -737,6 +738,43 @@ func (e *Editor) thinNext() (*State, error) {
 		e.warnOfRefs(e.wb, st.grid)
 	}
 	return st.from(e.res), nil
+}
+
+// settleThin is settleEdits without the rows: the edits go on from the version the changes
+// so far leave, and the file is written around the rows of the first.
+func (e *Editor) settleThin() error {
+	r := e.thin
+	st, err := e.thinNext()
+	if err != nil {
+		return err
+	}
+	if r.files && e.patches.unsure != "" {
+		r.whole("a result is not sure in the midst of the act")
+		return errThin
+	}
+	now, err := thinly(e.path, st, r.by)
+	if err != nil {
+		return err
+	}
+	if now == nil {
+		r.whole(cmp.Or(r.by.Kept(), "the act goes on with the file"))
+		return errThin
+	}
+	now.earlier = append(e.earlier, e.effects())
+	now.warnings, now.created = e.warnings, e.created
+	now.opened = &openedFile{e.Before()}
+	now.budget, now.reads = e.budget, st.told()
+	now.thin.files, now.thin.first, now.thin.dims = r.files, cmp.Or(r.first, r), map[string]grid.Range{}
+	maps.Copy(now.thin.dims, r.dims)
+	maps.Copy(now.thin.dims, e.patches.dimensions)
+	for k, s := range now.thin.sheets {
+		if o := r.sheets[k]; o != nil {
+			s.moves = o.moves
+		}
+	}
+	was := e.f
+	*e = *now
+	return was.Close()
 }
 
 func (r *thinRows) noTime(dropped map[cellKey]string) {

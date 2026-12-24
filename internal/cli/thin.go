@@ -8,15 +8,26 @@ import (
 	"github.com/eemax/sheets/internal/xlsx"
 )
 
-// thinCommands are those that change nothing of what cells hold, most often: on a file
-// they are run without its rows, too, and write what they did around them (see
-// xlsx.OnDisk).
-var thinCommands = map[string]bool{"view": true, "style": true, "note": true, "link": true}
+// thinCommands are those the full editor does and that leave most rows of a file as they
+// are: on a file they are run without its rows, too, and write what they did around them
+// (see xlsx.OnDisk). Rows put in or taken out are streamed.
+var thinCommands = map[string]bool{"view": true, "style": true, "note": true, "link": true,
+	"clear": true, "copy": true, "move": true, "fill": true, "replace": true, "cond": true, "validate": true,
+	"rows": true, "cols": true, "table": true, "chart": true}
 
 func thinOnDisk(args []string) bool {
+	rows := false
 	for _, a := range args {
-		if len(a) > 0 && a[0] != '-' {
-			return thinCommands[a]
+		switch {
+		case len(a) > 0 && a[0] == '-':
+		case rows:
+			return a != "insert" && a != "delete"
+		case !thinCommands[a]:
+			return false
+		case a != "rows":
+			return true
+		default:
+			rows = true
 		}
 	}
 	return false

@@ -1,0 +1,8 @@
+# Rows sorted into a row above the first that held anything are computed from the
+# cells they came with.
+exec sheets set a.xlsx A2 5 B2 '=A2*2' C2 x
+exec sheets sort a.xlsx A1:C2 C
+exec sheets read a.xlsx
+stdout '^1	5	10	x$'
+exec sheets read a.xlsx --formulas
+stdout '^1	5	=A1\*2	x$'

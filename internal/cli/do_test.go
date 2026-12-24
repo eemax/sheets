@@ -181,7 +181,7 @@ func TestDoOnDisk(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := xlsxtest.SameParts(b, a); err != nil {
+	if err := xlsxtest.SameSpelledOut(b, a); err != nil {
 		t.Error(err)
 	}
 	zr, err := zip.NewReader(bytes.NewReader(b), int64(len(b)))

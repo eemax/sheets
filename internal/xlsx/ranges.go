@@ -57,6 +57,9 @@ func (e *Editor) asSaved() error {
 // they were saved and it was opened again. What the session did, its report
 // and what undo goes back to stay.
 func (e *Editor) settleEdits() error {
+	if e.thin != nil {
+		return e.settleThin()
+	}
 	data, err := e.Render()
 	if err != nil {
 		return err

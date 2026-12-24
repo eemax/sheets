@@ -161,7 +161,7 @@ func (s *StreamEditor) SortRange(sheet string, r grid.Range, keys []SortKey) (So
 	s.wb, s.carried, s.known = &wb, carried, nil
 	k := strings.ToLower(sheet)
 	s.changed.JoinSheet(k, sheet, touched)
-	s.extent[k] = used
+	s.extent[k] = used.Union(now.Used()) // rows may have come above the first there was
 	s.expand[k] = hasShared(sh)
 	// The results, now: where they need more of the workbook than is read
 	// here, the full editor sorts it instead.

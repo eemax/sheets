@@ -206,7 +206,7 @@ func chainFile(t *testing.T, held, file *xlsx.State, said []string) {
 	if err := cmp.Or(err1, err2); err != nil {
 		t.Fatalf("%s\n%v", strings.Join(said, "\n"), err)
 	}
-	if err := xlsxtest.SameParts(b, a); err != nil {
+	if err := xlsxtest.SameSpelledOut(b, a); err != nil {
 		t.Fatalf("%s\nthe files: %v", strings.Join(said, "\n"), err)
 	}
 	if err := held.AsWritten(); err != nil {

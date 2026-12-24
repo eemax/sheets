@@ -171,6 +171,13 @@ func (a *Auto) full() (*Editor, error) {
 	return e, nil
 }
 
+// Fully hands the session to the full editor now: what it does in the end alone is best
+// begun with it, as it has no rows to be told of then.
+func (a *Auto) Fully() error {
+	_, err := a.full()
+	return err
+}
+
 // try runs fn on the streaming editor, and on the full editor when it
 // cannot.
 func (a *Auto) try(stream func(*StreamEditor) error, full func(*Editor) error) error {

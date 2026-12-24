@@ -74,6 +74,27 @@ func thinActs(sheet string, at grid.Range) map[string][][]string {
 			{"link", q + "!" + grid.CellName(r, c+1), "https://example.com/c", "--text", " a <word> & another"},
 		},
 		"note": {{"note", q + "!" + grid.CellName(r, c), "seen"}},
+		"fill": {
+			{"fill", q + "!" + grid.CellName(r, c) + ":" + grid.CellName(r+4, c)},
+			{"fill", q + "!" + grid.CellName(at.R2, at.C1) + ":" + grid.CellName(at.R2, at.C2+2)},
+			{"fill", q + "!" + grid.CellName(at.R1+1, at.C2+2) + ":" + grid.CellName(at.R1+5, at.C2+2), "2026-01-31"},
+			{"fill", q + "!" + grid.CellName(at.R1, at.C2+2), "3", "--step", "2", "--count", "9"},
+			{"fill", q + "!" + grid.CellName(at.R1+1, at.C1), "Jan", "--count", "5", "--right"},
+			{"fill", q + "!" + grid.CellName(at.R2+2, at.C1), "=ROW()*2", "--count", "4"},
+			{"replace", "a", "o", sheet},
+			{"replace", "1", "2", sheet, "--formulas"},
+		},
+		"rules": {
+			{"cond", q + "!" + col + fmt.Sprintf("%d:", at.R1) + col + strconv.Itoa(at.R2), ">3", "fill=yellow"},
+			{"validate", q + "!" + col + fmt.Sprintf("%d:", at.R1) + col + strconv.Itoa(at.R2), "whole", ">= 0"},
+			{"rows", "group", fmt.Sprintf("%s!%d:%d", q, r, r+1)},
+			{"cols", "group", q + "!" + col + ":" + col, "--fold"},
+		},
+		"things": {
+			{"table", "add", q + "!" + at.String(), "Zz_1"},
+			{"chart", "add", q + "!" + at.String()},
+			{"fmt", sheet},
+		},
 		"sort": {
 			{"sort", q + "!" + at.String(), col},
 			{"sort", q + "!" + at.String(), grid.ColName(at.C2) + ":desc", col},

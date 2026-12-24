@@ -487,6 +487,7 @@ func (x *sheetFile) InsertCols(sheet, col string, n int) error {
 			return excelize.ErrColumnNumber
 		}
 		s.putCols(at, n)
+		s.moves = append(s.moves, colMove{at, n})
 	}
 	return x.f.InsertCols(sheet, col, n)
 }
@@ -498,6 +499,7 @@ func (x *sheetFile) RemoveCol(sheet, col string) error {
 			x.rows.whole("a filter's only column goes, and with it the filter")
 		}
 		s.takeCols(at, at)
+		s.moves = append(s.moves, colMove{at, -1})
 	}
 	return x.f.RemoveCol(sheet, col)
 }

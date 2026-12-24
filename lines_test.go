@@ -97,7 +97,7 @@ func TestLinesAsOne(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
-					if differs = xlsxtest.SameParts(inOrder(t, data), want); differs == nil {
+					if differs = xlsxtest.SameSpelledOut(inOrder(t, data), want); differs == nil {
 						break
 					}
 				}

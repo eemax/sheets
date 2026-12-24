@@ -401,6 +401,9 @@ func patched(f *excelize.File, pt *patches) ([]zipPart, *pkg, error) {
 	}
 	byName := map[string]int{}
 	for i, zp := range list {
+		if zp.name == "[Content_Types].xml" {
+			list[i].data = sortedDefaults(zp.data)
+		}
 		byName[zp.name] = i
 	}
 	if pt == nil {
@@ -1052,4 +1055,18 @@ func stripStyles(f *sheetFile, sheet string, lay *layout) error {
 		}
 	}
 	return nil
+}
+
+var defaultType = regexp.MustCompile(`<Default [^>]*>(?:</Default>)?`)
+
+// sortedDefaults has the types of file extensions in order: excelize adds those of all
+// pictures there are, each time in another.
+func sortedDefaults(b []byte) []byte {
+	all := defaultType.FindAll(b, -1)
+	if len(all) < 4 {
+		return b
+	}
+	slices.SortStableFunc(all, bytes.Compare)
+	i := 0
+	return defaultType.ReplaceAllFunc(b, func([]byte) []byte { i++; return all[i-1] })
 }

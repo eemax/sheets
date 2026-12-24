@@ -111,6 +111,11 @@ A range of one row is filled to the right, others down; with --count or
 				}
 				start = firstOf(r, len(starts), o.Right)
 				values, _ := ed.(book.ValuesOnly)
+				if f, ok := ed.(interface{ Fully() error }); ok { // which fills
+					if err := f.Fully(); err != nil {
+						return err
+					}
+				}
 				for i, text := range starts {
 					v := input.Parse(text, false)
 					if v.Formula != "" && values != nil && values.HoldsValues() {

@@ -26,6 +26,8 @@ type thinRows struct {
 	was    *grid.Workbook         // as it was then
 	from   *State                 // the version it began with
 	files  bool                   // the file is written at once (see splice)
+	first  *thinRows              // those the act began with, where it was settled in its midst: the file has them
+	dims   map[string]grid.Range  // what the sheets it changed until then reach, by lower-cased name
 	metas  bool                   // a cell carries value metadata, which only the file has
 }
 
@@ -118,6 +120,7 @@ type thinSheet struct {
 	// restyled tells that cells have other styles than the version's: their number
 	// formats are read again (see thinNext).
 	restyled bool
+	moves    []colMove // whole columns put in and taken out, since the act began
 	// far and long are how far excelize would hold cells in a row, and how many rows,
 	// where it made some to look at them: what is given to a whole row or column goes to
 	// those too.
@@ -128,6 +131,9 @@ type thinSheet struct {
 	mergesKnown bool
 	cols        map[int]int // the styles of columns asked for
 }
+
+// colMove is n columns put in before at, or -n taken out from it on.
+type colMove struct{ at, n int }
 
 const (
 	ownCellsOf uint8 = 1 << iota
