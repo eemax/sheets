@@ -470,6 +470,24 @@ func attr(se xml.StartElement, name string) string {
 	return ""
 }
 
+// CompareEditors compares what the streaming and the full editor saved, for the
+// tests of other packages: what compareEditors does, and then the looks and sizes.
+// "" when nothing differs.
+func CompareEditors(stream, full []byte) string {
+	if _, d := compareEditors(stream, full); d != "" {
+		return d
+	}
+	a, err := readLooks(stream)
+	if err != nil {
+		return "the looks of the streaming editor's file do not read: " + err.Error()
+	}
+	b, err := readLooks(full)
+	if err != nil {
+		return "the looks of the full editor's file do not read: " + err.Error()
+	}
+	return compareLooks(a, b, func(k string) string { return k })
+}
+
 // compareEditors compares what the two editors saved: sheets, cells,
 // formulas, kinds and values. It returns the first difference, "" when
 // there is none, and the streaming editor's workbook, parsed.
