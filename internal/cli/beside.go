@@ -113,6 +113,14 @@ func (l leader) about(name string, words []string, kind func(int) wordKind, flag
 			add(words[0], len(rows), wide, said...)
 		}
 		return mine, texts
+	case name == "fill":
+		if t, ok := l.series(); ok { // which goes on past the cells it names
+			add(grid.FormatRef(t.At.Sheet, t.all), 0, 0, words[1:]...)
+		}
+		return mine, texts
+	case name == "filter": // its conditions are no formulas
+		add(words[0], 0, 0)
+		return mine, texts
 	case (name == "copy" || name == "move") && len(words) == 2:
 		add(words[0], 0, 0)
 		if _, r, _, err := l.parse(words[0]); err == nil && r != nil {

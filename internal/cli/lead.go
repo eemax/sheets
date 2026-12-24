@@ -133,6 +133,8 @@ var grammars = map[string]grammar{
 	"link":         {words: []wordKind{isCells, isAddr}, plain: "list text tip"},
 	"name":         {words: []wordKind{isBlock, isPlain}, flags: map[string]wordKind{"sheet": isSheet}, plain: "delete force list rename"},
 	"replace":      {words: []wordKind{isPlain, isPlain, isCells}, plain: "case exact formulas limit regex"},
+	"fill":         {words: []wordKind{isBlock, isText}, plain: "count right step until"},
+	"filter":       {words: []wordKind{isBlock, isKey}, plain: "clear off reapply replace"},
 	"fmt":          {flags: map[string]wordKind{"sheet": isSheet, "as": isColumn}, plain: "check list-presets preset reset"},
 	"view":         {words: []wordKind{isSheet}, flags: map[string]wordKind{"freeze": isFreeze, "filter": isBlock, "hide": isBlock, "show": isBlock}, plain: "active gridlines tab zoom"},
 	"read":         {words: []wordKind{isBlock}, plain: "format formulas full limit max-cols width"},
@@ -277,6 +279,9 @@ func leadStep(step HeldStep, l leader) ([]HeldStep, error) {
 	}
 	if len(words) > 0 && name != "diff" && isWorkbookPath(words[0]) && !strings.Contains(words[0], "!") {
 		words = words[1:] // the file, written out of habit
+	}
+	if name == "filter" && len(words) == len(l.took) { // all are conditions, or there are none
+		words = slices.Insert(words, 0, grid.QuoteSheet(l.ownSheet()))
 	}
 	kind := func(i int) wordKind {
 		switch {
@@ -446,6 +451,12 @@ func leadStep(step HeldStep, l leader) ([]HeldStep, error) {
 			out = append(out, made([]string{words[0], words[1], x.to}, step.Input))
 		}
 		return out, nil
+	case name == "fill" && len(words) > 0:
+		ws, err := l.filled(words)
+		if err != nil {
+			return nil, err
+		}
+		return []HeldStep{made(ws, step.Input)}, nil
 	case (name == "rows insert" || name == "cols insert") && len(words) == 1 && !strings.Contains(words[0], "["):
 		to, err := l.before(words[0], name == "cols insert")
 		if err != nil {
@@ -570,7 +581,7 @@ func leadStep(step HeldStep, l leader) ([]HeldStep, error) {
 		if ws[i], err = l.word(kind(i), w, sheet, words); err != nil {
 			return nil, err
 		}
-		if kind(i) == isBlock && slices.Contains([]string{"sort", "name", "table add", "table resize", "chart add"}, name) {
+		if kind(i) == isBlock && slices.Contains([]string{"sort", "name", "table add", "table resize", "chart add", "filter"}, name) {
 			if err := l.edged(w, ws[i]); err != nil {
 				return nil, err
 			}
@@ -1934,19 +1945,22 @@ func (l leader) word(k wordKind, w, sheet string, words []string) (string, error
 }
 
 // A Took is the column that a word of a command stood for when it ran (a key of a
-// sort, --x and --y of a chart): said by the command itself, so that what leads it
+// sort, --x and --y of a chart, a condition of a filter): said by the command itself, so that what leads it
 // and what finds it cannot come to two answers.
 type Took struct {
 	At   xlsx.CellAt // the first cell of the column among those it was about
 	word string      // as it was given
+	pre  string      // what stands before the column in it: "price (" of "price (C) > 5"
 	rest string      // what follows the column in it: ":desc"
 	name bool        // it is the column's header, not its letter
+	// Of a fill: the cells it starts from, and all of the series. At is the first.
+	from, all grid.Range
 }
 
 // tookColumn notes the column a word stood for.
 func (a *app) tookColumn(sheet string, row, col int, word, rest string, name bool) {
 	if a.session != nil {
-		a.session.took = append(a.session.took, Took{xlsx.CellAt{Sheet: sheet, Row: row, Col: col}, word, rest, name})
+		a.session.took = append(a.session.took, Took{At: xlsx.CellAt{Sheet: sheet, Row: row, Col: col}, word: word, rest: rest, name: name})
 	}
 }
 
@@ -1964,10 +1978,10 @@ func (l leader) key(w string) (string, error) {
 		to, ok := l.Place(t.At)
 		if !ok {
 			if to, ok = l.Place(xlsx.CellAt{Sheet: t.At.Sheet, Col: t.At.Col}); !ok {
-				return "", gone("column " + strings.TrimSuffix(w, t.rest))
+				return "", gone("column " + strings.TrimSuffix(strings.TrimPrefix(w, t.pre), t.rest))
 			}
 		}
-		return grid.ColName(to.Col) + t.rest, nil
+		return t.pre + grid.ColName(to.Col) + t.rest, nil
 	}
 	return "", fmt.Errorf("%s: which column that was is not known", w)
 }
@@ -1992,6 +2006,18 @@ func (r *HeldRun) tookIn(step int) []Took {
 		from = r.tookBy[step-1]
 	}
 	return r.session.took[from:r.tookBy[step]]
+}
+
+// SameFirst tells whether the sheet that a command is about where it names none is
+// called the same in another version as in the one the run began with.
+func (r *HeldRun) SameFirst(st *xlsx.State) bool {
+	a, errA := r.before.Grid()
+	b, errB := st.Grid()
+	if errA != nil || errB != nil {
+		return true // no file yet, or a CSV file: one sheet
+	}
+	x, y := a.FirstVisible(), b.FirstVisible()
+	return x != nil && y != nil && strings.EqualFold(x.Name, y.Name)
 }
 
 // SameSheet tells whether what a run's commands take where they name no sheet was

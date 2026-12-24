@@ -119,6 +119,7 @@ its like count hidden rows too; SUBTOTAL(109,...) leaves them out.`,
 					if err != nil {
 						return err
 					}
+					a.tookFiltered(wb, sheet, at.R1, at.C1+id, g)
 					if clear {
 						if cond != "" {
 							return fmt.Errorf("%q: --clear takes the names of columns alone", g)

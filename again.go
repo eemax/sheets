@@ -100,6 +100,9 @@ func (c *Change) asItWas(on *Workbook, way Way) (again *Change, err error, ok bo
 		return nil, &Err{Index: at, Command: c.Commands[at], Err: err}, true
 	}
 	r, err := cli.RunHeld(on.name, on.state, steps)
+	if err != nil && !c.run.SameFirst(on.state) {
+		return nil, nil, false // it may be wrong of that sheet alone
+	}
 	if err == nil {
 		if !r.SameSheet(c.run) {
 			return nil, nil, false

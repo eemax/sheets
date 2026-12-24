@@ -146,6 +146,7 @@ A range of one row is filled to the right, others down; with --count or
 			if err != nil {
 				return err
 			}
+			a.tookSeries(sheet, start, res)
 			if err := ed.Save(a.dryRun); err != nil {
 				return err
 			}

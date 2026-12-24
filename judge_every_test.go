@@ -171,7 +171,7 @@ var bareForms = map[string][]everyForm{
 	"cols insert": forms(form("cols insert T![low]")), "cols delete": forms(form("cols delete T![low]")), "replace": forms(cells("replace 1 5 T![low]«t.top»:[low]«t.end»")),
 	"chart add": forms(form("chart add T!A1:[high]«t.end» --y [high] --at H«t.end» --type line")), "chart delete": forms(form("chart delete T!«F»2")),
 	"chart set": forms(form("chart set T!«F»2 --title Other")), "rows fold": forms(form("rows fold T!«t.top»:«t.end»")), "cols fold": forms(form("cols fold T![low]:[high]")),
-	"rows ungroup": forms(form("rows ungroup T!«t.a»")), "read": forms(form("read T!A«t.a»"), form("read T")), "peek": forms(form("peek T")), "render": forms(form("render T -o x.html")),
+	"rows ungroup": forms(form("rows ungroup T!«t.a»")), "read": forms(form("read T!A«t.a»"), form("read T")), "filter": forms(form("filter T [low]~>~1"), form("filter T!A1:[high]«t.end» low~>~1")), "fill": forms(form("fill T![low]«t.top»:[low]«t.end» 1 3")), "peek": forms(form("peek T")), "render": forms(form("render T -o x.html")),
 }
 
 // toFront are changes that put another sheet first, in place of S.
@@ -234,7 +234,14 @@ var everyForms = map[string][]everyForm{
 	"name": forms(form("name «S»!A«a»:[qty]«a» Top"), form("name «S»![price]«a» One"), form("name «S»![price]«top»:[price]«end» Prices"), form("name «S»![price]«i»:[price]«j» Some"),
 		form("name --rename Highs Tops"), form("name «S»![gap]«a» Gap"), form("name Deals[net] Nets"), form("name «S»![price]«foot» Sum")),
 	"replace": forms(cells("replace e EE «S»!A«i»:[note]«j»"), form("replace «A» Changed «S»"), order("replace 1 9 «S» --limit 1"), form("replace SUM MAX «S» --formulas")),
-	"fmt":     forms(form("fmt --sheet T"), form("fmt --sheet U"), form("fmt --sheet T --as low=number"), form("fmt --sheet T --as B=number")),
+	"fill": forms(form("fill «S»![price]«a»:[rate]«a» 1 2"), form("fill «S»![qty]«a»:[note]«a» =[price]«a»*2"), form("fill «S»![price]«a»:[qty]«a» --count 4 --right"),
+		form("fill «S»![price]«a» Mon --until Wed --right"), form("fill «S»![free]«top»:[free]«end» 1 2"), form("fill «S»![note]«i»:[note]«j» Jan"), form("fill «S»![free]«i»:[free]«j» =[price]«i»*2"),
+		form("fill «S»![far]«top» Mon --count 4"), form("fill T![low]«t.top»:[low]«t.end» 1 3"), form("fill T![tfree]«t.top»:[tfree]«t.end» =[low]«t.top»*2"),
+		form("fill U!A«u.top»:[cut]«u.top» --count 7"), form("fill Deals[cut] 5 7"), form("fill Z!A1 2026-01-31 --step month --count 4"), form("fill Z!A1 =«S»![price]«top» --count 3")),
+	"filter": forms(form("filter «S»!A«head»:[note]«end» price~>~3"), form("filter «S»!A«head»:[note]«end» [price]~>~3 qty~>~1"), form("filter «S»!A«head»:[note]«end» price~top~2"),
+		form("filter «S»!A«head»:[note]«end»"), form("filter «S»!A«head»:[note]«end» name~=~«A» price~([price])~<~99"), form("filter Deals net~>~5"), form("filter Deals [cut]~not~blank"), form("filter T low~>~1"),
+		form("filter T [high]~>~2 --replace"), form("filter «S»!A«top» [qty]~>~1"), form("filter T --reapply")),
+	"fmt": forms(form("fmt --sheet T"), form("fmt --sheet U"), form("fmt --sheet T --as low=number"), form("fmt --sheet T --as B=number")),
 	"view": forms(form("view «S» --freeze «head»"), form("view «S» --freeze «a»"), form("view «S» --freeze [price]«top»"), form("view «S» --hide «a»:«a»"), form("view «S» --hide [qty]:[qty]"),
 		form("view «S» --hide «i»:«j»"), form("view «S» --filter A«head»:[note]«end»"), form("view «S» --show «a»:«a»"), form("view T --zoom 80 --tab red")),
 	"read": forms(form("read «S»!A«top»:[note]«end»"), form("read «S»!A«a»:[note]«a»"), form("read «S»")), "peek": forms(form("peek «S»"), form("peek «S»!A«i»:[qty]«j»")),
@@ -541,6 +548,9 @@ func everyState(w *sheets.Workbook, but ...string) map[string]string {
 					}
 				}
 			}
+		}
+		if c, err := w.Run(sheets.Cmd("filter", s)); err == nil {
+			out[s+" filter"] = c.Said[0].Text
 		}
 		out[s+" view"] = fmt.Sprint(v.State, v.TabColor, v.Zoom, v.FrozenRows, v.FrozenCols, v.Filter)
 	}

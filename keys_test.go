@@ -115,6 +115,22 @@ func TestNoSheetNamed(t *testing.T) {
 			}
 		}
 	}
+	// Conditions name columns that the first sheet there has not.
+	const others = "sheet add one\nsheet add two\nset one!A1 cost one!A2 7 one!A3 8 two!A1 price two!A2 6 two!A3 9"
+	for _, line := range []string{"filter 'price > 7'", "filter 'A > 7'", "filter two 'price > 7'\nfilter --clear price\nfilter 'price > 7'", "filter two!A1:A3 'price > 7'\nfilter --off\nfilter 'price > 7'"} {
+		g, err := ledHistory(t, others, "sheet move two --first", line).Without(0)
+		if err != nil {
+			t.Errorf("%s: %v", line, err)
+			continue
+		}
+		c, err := g.Now().Run(sheets.Cmd("filter", "two"), sheets.Cmd("filter", "one"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if a, b := c.Said[0].Text, c.Said[1].Text; !strings.Contains(a, "two!A1:A3: 1 of 2 rows shown") || !strings.Contains(b, "has no filter") {
+			t.Errorf("%s: it is about another sheet:\n%s%s", line, a, b)
+		}
+	}
 	// A sheet put before them all, and those that find their sheets by themselves.
 	if g, err := ledHistory(t, two, "sheet add New --before one", "set A1 99").Without(0); err == nil {
 		t.Errorf("a cell of a sheet that is not there: %v", g.Changes()[1].Commands)

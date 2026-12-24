@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/eemax/sheets/internal/xlsx"
 	"github.com/eemax/sheets/internal/xlsxtest"
@@ -73,7 +74,31 @@ func anEdit(r *rand.Rand, w *Workbook) Command {
 		}
 		return a.String(), f
 	}
-	switch r.Intn(30) {
+	switch r.Intn(36) {
+	case 30, 31: // one more condition, or a filter where there was none
+		top := min(row(), u.Row2)
+		a := Area{sheet, max(1, top), 1, max(1, u.Row2), max(1, u.Col2)}
+		return Cmd("filter", []string{q, a.String()}[r.Intn(2)], letters(1+r.Intn(max(1, u.Col2)))+[]string{" > 2", " not blank", " <> x", " top 3", " contains a", " blank"}[r.Intn(6)])
+	case 32:
+		return Cmd("filter", q, []string{"--clear", "--reapply", "--off"}[r.Intn(3)])
+	case 33:
+		return Cmd("fill", block())
+	case 34:
+		a := Area{Sheet: sheet, Row1: row(), Col1: col()}
+		a.Row2, a.Col2 = a.Row1, a.Col1
+		if r.Intn(3) == 0 {
+			a.Col2 += 1 + r.Intn(3)
+		} else {
+			a.Row2 += 1 + r.Intn(5)
+		}
+		c := Cmd("fill", a.String(), []string{"Jan", "1", "2026-01-31", "Week 1"}[r.Intn(4)])
+		if r.Intn(2) == 0 {
+			_, f := filled()
+			c.Words[2] = f
+		}
+		return c
+	case 35:
+		return Cmd("fill", cell(), []string{"1", "2026-01-31", "Mon"}[r.Intn(3)], "--count", strconv.Itoa(2+r.Intn(6)), []string{"--right", "--right=false"}[r.Intn(2)])
 	case 22, 23, 24:
 		a, f := filled()
 		return Cmd("set", a, f)
@@ -274,6 +299,8 @@ func formulasHold(t *testing.T, what string, c *Change) (as, other int) {
 			}
 			if want, now := c.Way.Formula(was.Formula, p), c.After.Cell(q).Formula; want == now || now == overTable(c, want) || now == overAdded(c, q.Sheet, want) {
 				as++
+			} else if c.Commands[0].Words[0] == "sort" && now == "="+formula.Shift(strings.TrimPrefix(was.Formula, "="), q.Row-p.Row, 0) {
+				other++ // a column filled alike, which reads the rows below too: it goes on as it was filled, as in Excel
 			} else if other++; !strings.Contains(was.Formula, "[") { // a table's, by its name
 				t.Errorf("%s: %v %s, led to %v: %s, not %s", what, p, was.Formula, q, want, now)
 			}

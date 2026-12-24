@@ -106,10 +106,13 @@ func (e *Editor) Filter(sheet string, o FilterOptions) (FilterResult, error) {
 			return res, fmt.Errorf("Excel table %s shows no header row, and its filter is on it", t)
 		}
 	}
-	if o.Off {
-		if !has {
-			return res, fmt.Errorf("%s has no filter", cliSheet(sheet))
+	if !has && (o.Off || o.All || o.Reapply || len(o.Clear) > 0) {
+		if o.Table != "" {
+			return res, fmt.Errorf("Excel table %s has no filter", o.Table)
 		}
+		return res, fmt.Errorf("sheet %s has no filter", grid.QuoteSheet(sheet))
+	}
+	if o.Off {
 		return e.filterOff(sheet, on)
 	}
 	// What is chosen now, and what will be.
