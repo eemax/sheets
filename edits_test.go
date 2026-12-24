@@ -156,7 +156,7 @@ func TestEdits(t *testing.T) {
 		}
 		r := rand.New(rand.NewSource(seed*1000 + int64(i)))
 		steps := 12
-		if testing.Short() {
+		if testing.Short() || raceSlow > 1 {
 			steps = 4
 		}
 		versions := []*Workbook{w}

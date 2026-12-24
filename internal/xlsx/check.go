@@ -522,7 +522,7 @@ func compare(wb *grid.Workbook, res *CheckResult, budget time.Duration) {
 	if budget <= 0 {
 		budget = 10 * time.Second
 	}
-	deadline := time.Now().Add(budget)
+	deadline := time.Now().Add(budget * patience)
 	rs := wbResolver(wb)
 	book := &gridBook{wb: wb, text: func(sheet string, row, col int, f string) string {
 		return rs.calcText(&formulaAt{sheet: sheet, row: row, col: col, text: f})

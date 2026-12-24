@@ -147,7 +147,7 @@ func Paint(wb *grid.Workbook, rules []Rule, sheet string, r grid.Range) *Paintin
 // Tired tells that rules were given up on, or may soon be, for the time they
 // take: another Painting begins afresh.
 func (p *Painting) Tired() bool {
-	return p.unknown > 0 || p.spent > paintTime/4 || slices.ContainsFunc(p.work, func(w *ruleWork) bool { return w.evals > paintEvals/2 })
+	return p.unknown > 0 || p.spent > paintTime*patience/4 || slices.ContainsFunc(p.work, func(w *ruleWork) bool { return w.evals > paintEvals/2 })
 }
 
 // Why says why a rule cannot be worked out, for all its cells or for some that
@@ -455,7 +455,7 @@ func (p *Painting) formula(ru *Rule, w *ruleWork, text string, row, col int) tru
 	v, why := p.eval(f, row, col)
 	t := no
 	switch {
-	case p.spent > paintTime:
+	case p.spent > paintTime*patience:
 		return p.giveUp(ru, "it takes too long to work out here")
 	case why != "":
 		if w.evals == 1 && !strings.Contains(why, unknownCells) {

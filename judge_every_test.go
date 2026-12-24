@@ -771,7 +771,7 @@ func TestJudgeEvery(t *testing.T) {
 		each = n
 	}
 	if sheets.RaceSlow > 1 {
-		each = 4
+		each = 2 // it looks for what runs at once: the plain run has them all
 	}
 	type tally struct{ again, sorted, refused, no int }
 	names := jsorted(known)

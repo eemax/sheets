@@ -24,7 +24,11 @@ func TestLinesAsOne(t *testing.T) {
 			return
 		}
 		r := rand.New(rand.NewSource(int64(7000 + i)))
-		for range 3 {
+		rounds := 3
+		if raceSlow > 1 {
+			rounds = 1
+		}
+		for range rounds {
 			w := start
 			var cmds []Command
 			var said, lines []string

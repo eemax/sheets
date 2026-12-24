@@ -790,7 +790,7 @@ func (st calcState) unchanged(fs []*formulaAt) bool {
 // computeResults works out the results to store for a session's state.
 func computeResults(st calcState) (calcResult, error) {
 	out := calcResult{results: map[string]map[string]grid.Cell{}, dropped: map[cellKey]string{}}
-	all, rs, budget := st.formulas, st.rs, cmp.Or(st.budget, recalcBudget)
+	all, rs, budget := st.formulas, st.rs, cmp.Or(st.budget, recalcBudget)*patience
 	if st.known == nil {
 		rs.moved = st.edited
 	}
