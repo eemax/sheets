@@ -267,8 +267,6 @@ func thinNo(f *facts, wb *grid.Workbook) string {
 		return f.slow
 	case wb.Resolver != nil:
 		return "it has formulas without a result"
-	case len(f.drawn) > 0:
-		return "its charts are drawn from the cells"
 	case f.reads == nil:
 		return "what its formulas read is not known"
 	case len(f.reads.x.always) > 0:
@@ -583,7 +581,7 @@ func (s *thinSheet) rowSizes(rows []lineLook) []RowSize {
 
 // next is the version of the workbook an act without its rows left. list are the parts
 // it wrote.
-func (r *thinRows) next(list []zipPart, was *grid.Workbook, results map[string]map[string]grid.Cell) (*State, error) {
+func (r *thinRows) next(list []zipPart, was []byte, results map[string]map[string]grid.Cell, added map[int]addedFocus, trail Trail) (*State, error) {
 	p := pkgOf(list)
 	_, _, sheets, err := p.workbookParts()
 	if err != nil {
@@ -617,9 +615,31 @@ func (r *thinRows) next(list []zipPart, was *grid.Workbook, results map[string]m
 		}
 	}
 	p = pkgOf(list)
-	wb, lays, _, err := r.workbook(p, was)
+	wb, lays, _, err := r.workbook(p, r.was)
 	if err != nil {
 		return nil, err
+	}
+	data, err := thinZip(list)
+	if err != nil {
+		return nil, err
+	}
+	// The charts in the house style are drawn from the cells as they are now.
+	if wb.Resolver != nil && len(pkgOf(list).houseCharts()) > 0 {
+		r.whole("a chart is drawn, and a formula has no result")
+		return nil, errThin
+	}
+	settled, err := settleChartsOf(was, data, r.was, wb, added, trail)
+	if err != nil {
+		return nil, err
+	}
+	if !sameBytes(settled, data) {
+		if list, err = allParts(settled); err != nil {
+			return nil, err
+		}
+		if wb, lays, _, err = r.workbook(pkgOf(list), r.was); err != nil {
+			return nil, err
+		}
+		data = settled
 	}
 	for _, sh := range wb.Sheets {
 		s, l := r.sheet(sh.Name), lays[sh.Name]
@@ -631,10 +651,6 @@ func (r *thinRows) next(list []zipPart, was *grid.Workbook, results map[string]m
 			}
 		}
 		l.sight = s.sight(rows, ends[sh.Name][0], ends[sh.Name][1])
-	}
-	data, err := thinZip(list)
-	if err != nil {
-		return nil, err
 	}
 	return &State{grid: wb, lays: lays, rowless: data, sound: true}, nil
 }
@@ -711,11 +727,8 @@ func (e *Editor) thinNext() (*State, error) {
 	if e.patches.touchesRows() {
 		r.whole("what is written into the file at the end changes its cells")
 	}
-	if len(e.focused) > 0 {
-		r.whole("a chart is drawn from the cells")
-	}
 	r.noTime(e.dropped)
-	st, err := r.version(list, e.data, e.patches.results)
+	st, err := r.version(list, e.data, e.patches.results, e.focused, trailOf(e.went))
 	if err != nil {
 		return nil, err
 	}
@@ -735,14 +748,11 @@ func (r *thinRows) noTime(dropped map[cellKey]string) {
 }
 
 // version is the next one, of the parts an edit wrote of data, if all it did is known.
-func (r *thinRows) version(list []zipPart, data []byte, results map[string]map[string]grid.Cell) (*State, error) {
-	if len(pkgOf(list).houseReads()) > 0 {
-		r.whole("a chart is drawn from the cells")
-	}
+func (r *thinRows) version(list []zipPart, data []byte, results map[string]map[string]grid.Cell, added map[int]addedFocus, trail Trail) (*State, error) {
 	if r.by.Why() != "" {
 		return nil, errThin
 	}
-	st, err := r.next(list, r.was, results)
+	st, err := r.next(list, data, results, added, trail)
 	if err != nil {
 		return nil, err
 	}

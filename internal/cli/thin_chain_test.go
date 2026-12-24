@@ -61,6 +61,8 @@ func chainForms(t *testing.T) (all [][]HeldStep) {
 	} {
 		add(form)
 	}
+	add("chart add B Deals --x Name --y Units --type line --at Calc!H20")
+	add("sort B Data!A1:F9 C:desc")
 	return all
 }
 
@@ -73,6 +75,7 @@ func chainBook(t *testing.T, how string) *xlsx.State {
 		{"set", "Data!F2", "=C2*2", "Data!F3", "=C3*2", "Data!F4", "=C4+F3", "Data!F5", "=SUM(C$2:C5)"},
 		{"name", "Data!C2:C6", "Some"},
 		{"set", "Calc!C1", "=SUM(Some)"},
+		{"chart", "add", "Data!A1:C9", "--x", "Name", "--y", "Units", "--type", "bar", "--at", "Calc!H2", "--title", "Units by name", "--focus", "n7"},
 	} {
 		r, _, err := runOn("a.xlsx", st, []HeldStep{{Args: args}}, nil, runKind{again: true})
 		if err != nil {

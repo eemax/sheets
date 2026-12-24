@@ -92,6 +92,7 @@ type StreamEditor struct {
 	edits     map[string]map[[2]int]*streamCell // lower-cased sheet → cell where it is now → content
 	expand    map[string]bool                   // lower-cased sheets whose shared formulas are written out
 	changed   map[cellKey]string
+	unsettled bool // its charts are looked after by who has the cells they read
 	recompute map[cellKey]bool
 	extent    map[string]grid.Range // used range by lower-cased sheet, where edits grew it
 	warnings  []string

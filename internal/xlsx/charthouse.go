@@ -1093,6 +1093,12 @@ func (o *openedCharts) spec(c houseChart) (s ChartSpec, raw []byte, ok bool) {
 // put in since, by number, each with the category that stands out in it; trail
 // says where the edit put the rows.
 func settleCharts(before, after []byte, added map[int]addedFocus, trail Trail) ([]byte, error) {
+	return settleChartsOf(before, after, nil, nil, added, trail)
+}
+
+// settleChartsOf is settleCharts, with the workbooks of the two files, nil where they are
+// to be read: of a package without the rows of its sheets they cannot be.
+func settleChartsOf(before, after []byte, wasBook, nowBook *grid.Workbook, added map[int]addedFocus, trail Trail) ([]byte, error) {
 	now, err := openCharts(after)
 	if err != nil || len(now.charts) == 0 && len(now.names) == 0 {
 		return after, err
@@ -1106,6 +1112,7 @@ func settleCharts(before, after []byte, added map[int]addedFocus, trail Trail) (
 			return nil, err
 		}
 	}
+	was.wb, now.wb = wasBook, nowBook
 	wb, err := now.book()
 	if err != nil {
 		return nil, err

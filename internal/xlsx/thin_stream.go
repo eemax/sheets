@@ -54,7 +54,7 @@ func (s *StreamEditor) thinly(by *Thin, pl *savePlan) (*State, error) {
 		plan.looks[k], made[k], at[k] = r.sheet(sh.Name).settled(nl, edits)
 	}
 	w := *s
-	w.st, w.facts, w.known, w.loose = nil, nil, nil, true
+	w.st, w.facts, w.known, w.loose, w.unsettled = nil, nil, nil, true, true
 	if err := w.openZip(data); err != nil {
 		return nil, err
 	}
@@ -70,7 +70,7 @@ func (s *StreamEditor) thinly(by *Thin, pl *savePlan) (*State, error) {
 		return nil, err
 	}
 	r.noTime(s.res.dropped)
-	return r.version(list, data, s.res.results)
+	return r.version(list, data, s.res.results, nil, trailOf(s.wentTo()))
 }
 
 // stands tells whether the file has something of a row.

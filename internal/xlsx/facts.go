@@ -104,7 +104,11 @@ func (st *State) factsOf() (*facts, error) {
 	if f.slow == "" {
 		if f.drawn = f.p.houseReads(); len(f.drawn) > 0 {
 			// Charts a hand in Excel left untrue are put right by the next save, whatever it is of.
-			if as, err := settleCharts(data, data, nil, nil); err != nil || !bytes.Equal(as, data) {
+			var book *grid.Workbook
+			if rowless {
+				book = wb
+			}
+			if as, err := settleChartsOf(data, data, book, book, nil, nil); err != nil || !bytes.Equal(as, data) {
 				f.slow = "its charts have to be put right first"
 			}
 		}

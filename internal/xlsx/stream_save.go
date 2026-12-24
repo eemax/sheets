@@ -489,6 +489,10 @@ func (s *StreamEditor) write(pl *savePlan) ([]byte, error) {
 	if err := zw.Close(); err != nil {
 		return nil, err
 	}
+	if s.unsettled {
+		s.out = out.Bytes()
+		return s.out, nil
+	}
 	if s.out, err = settleCharts(s.data, out.Bytes(), nil, trailOf(s.wentTo())); err != nil {
 		return nil, err
 	}
