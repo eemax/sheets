@@ -135,6 +135,43 @@ func TestLongCategoryFitsAFormula(t *testing.T) {
 	}
 }
 
+// Nor a formula of over 8,192: a name too long to follow its row in one is only covered,
+// or stays at its place. The chart is read back with the same bar in colour, and
+// comes through a filter and an insert with it.
+func TestLongCategoryFitsAWholeFormula(t *testing.T) {
+	for _, kind := range []string{"bar", "column", "pie"} {
+		for _, c := range []struct {
+			length         int
+			covers, follow bool
+		}{{1000, true, true}, {2500, true, false}, {7600, true, false}, {8150, false, false}} {
+			long := strings.Repeat("nobody answered the phone ", 400)[:c.length-1] + "z"
+			path, parts := chartParts(t, "Answer,Votes\nBad,2\n"+long+",4\nFine,9\n", "chart;add;FILE;Data;--type;"+kind+";--focus;"+long)
+			for round, edit := range [][]string{nil, {"rows", "insert", path, "Data!2"}, {"filter", path, "Data!A1:B5", "Votes > 3"}} {
+				if edit != nil {
+					sheetsRun(t, "never", "", edit...)
+					rezip(t, path, func(name, part string) string { parts[name] = part; return part })
+				}
+				names := regexp.MustCompile(`chart1\.(focus|follow)"[^>]*>([^<]*)<`).FindAllStringSubmatch(parts["xl/workbook.xml"], -1)
+				if len(names) != 2 {
+					t.Fatalf("%s, %d: %d hidden names", kind, c.length, len(names))
+				}
+				for _, g := range names {
+					f := html.UnescapeString(g[2])
+					if len(f) >= 8192 {
+						t.Errorf("%s, %d, edit %d: %s is a formula of %d characters", kind, c.length, round, g[1], len(f))
+					}
+					if says := strings.Contains(f, "nobody"); says != map[string]bool{"focus": c.covers, "follow": c.follow}[g[1]] {
+						t.Errorf("%s, %d, edit %d: %s names the row: %v", kind, c.length, round, g[1], says)
+					}
+				}
+				if at := regexp.MustCompile(`<c:dPt><c:idx val="(\d+)"/>`).FindAllStringSubmatch(parts[chart1], -1); len(at) == 0 {
+					t.Errorf("%s, %d, edit %d: no mark stands out", kind, c.length, round)
+				}
+			}
+		}
+	}
+}
+
 // A chart whose series are named by hand keeps the names in the house style, and
 // every reference written is one.
 func TestHouseKeepsTypedNames(t *testing.T) {

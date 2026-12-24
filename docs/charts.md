@@ -136,6 +136,9 @@ them, which `render` is held to).
   does again. What they cannot follow, until the next edit with sheets:
   - the row renamed: nothing stands out;
   - two rows with the same name and the same figures: nothing tells them apart;
+  - a name of some 1,500 characters or more: a formula has no room to find it (8,192 at most),
+    so all bars are grey once the row is elsewhere, and from about 7,800 on the colour stays
+    at its place;
   - columns hidden where the categories run along a row: no function of Excel tells;
   - **the name at a line's end, and a line's one bold figure:** they stay with
     the number of their point. With the last row out of sight the name is gone, or

@@ -1321,7 +1321,28 @@ func (s *ChartSpec) followAdded(a addedFocus, wb *grid.Workbook, trail Trail) {
 //
 // Excel knows no function for a column out of sight, so where the values lie along
 // a row only another name moves the colour.
+//
+// The second names the row up to five times, which a long name has no room for in a
+// formula: the first alone is there then, and all are grey once the row is elsewhere.
+// Where that has no room either the colour stays at its place, as Excel leaves it.
 func focusFormulas(s *ChartSpec) focusNames {
+	f := focusFollowing(s, true)
+	if !fitsFormula(f.follow) {
+		f = focusFollowing(s, false)
+	}
+	if !fitsFormula(f.cover) {
+		none := "ROW(" + s.Series[0].Values + ")*0"
+		return focusNames{cover: none, follow: none}
+	}
+	return f
+}
+
+// fitsFormula tells whether Excel takes a formula of this length: 8,192 characters.
+func fitsFormula(f string) bool { return len(f) < 8192 || len(utf16.Encode([]rune(f))) < 8192 }
+
+// focusFollowing is focusFormulas whatever their length; without follows the second is
+// nothing.
+func focusFollowing(s *ChartSpec, follows bool) focusNames {
 	c, v, k := s.Categories, s.Series[0].Values, s.FocusAt+1
 	at := func(ref string, n any) string { return fmt.Sprintf("INDEX(%s,%v)", ref, n) }
 	right := []string{at(c, k) + "=" + s.FocusValue}
@@ -1376,7 +1397,7 @@ func focusFormulas(s *ChartSpec) focusNames {
 			own, upTo := "SUBTOTAL(109,"+at(v, place)+")", "SUBTOTAL(109,"+at(v, 1)+":"+at(v, place)+")"
 			follow = fmt.Sprintf("CHOOSE({1,2,3},%[1]s-%[2]s,%[2]s,SUBTOTAL(109,%[3]s)-%[1]s)", upTo, own, v)
 		}
-		if alike > 1 || s.Type == "pie" && s.sums { // nothing tells which, or how large
+		if !follows || alike > 1 || s.Type == "pie" && s.sums { // nothing tells which, or how large
 			follow = none
 		}
 	}
