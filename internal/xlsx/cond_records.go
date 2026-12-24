@@ -432,7 +432,7 @@ func (s *StreamEditor) recordEdits(rec Record, edits []lineEdit) []lineEdit {
 		}
 		sec := &condSection{}
 		for name, part := range s.parts {
-			if strings.EqualFold(name, rec.Sheet) && len(recs) > 1 {
+			if strings.EqualFold(name, rec.Sheet) && len(recs) > 0 {
 				if b, err := s.p.read(part); err == nil {
 					sec, _ = condsIn(b)
 				}
