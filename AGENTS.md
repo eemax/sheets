@@ -96,6 +96,10 @@ and CSV files without Excel. Module `github.com/eemax/sheets`.
   in `TestScanAnything`.
 - **CSV edits** (`internal/xlsx/values.go`) are held to the full editor by
   `TestValuesAsFull`; `SHEETS_VALUES_ROUNDS=5000` runs it longer.
+- **A test that compares answers may not hang on the clock.** Saving, checking and
+  colours stop working things out after some seconds, which a busy machine reaches: the
+  root's tests stretch those limits (`xlsx.Patient`), an editor's test gives it an hour
+  (`allow`). A test that is about a limit belongs in `timed` (`scripts/check.sh`).
 - **Pictures of charts are drawn one at a time:** the fonts are shared, so a test
   that draws in parallel gives other bytes from run to run.
 - **How Excel edits** (looks of new rows, tables growing) is recorded in

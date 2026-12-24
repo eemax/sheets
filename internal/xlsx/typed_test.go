@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
@@ -180,6 +181,13 @@ func TestTypedAsExcel(t *testing.T) {
 			e, err := c.open()
 			if err != nil {
 				t.Fatal(err)
+			}
+			// What the results are is asked here, not how soon they come.
+			switch e := e.(type) {
+			case *StreamEditor:
+				e.budget = time.Hour
+			case interface{ allow(time.Duration) }:
+				e.allow(time.Hour)
 			}
 			for i, x := range c.of {
 				row, col := excel.TypedCell(i + 1)

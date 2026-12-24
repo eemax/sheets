@@ -15,7 +15,11 @@ import (
 // cells themselves.
 func TestCSVSaysWhatABookDoes(t *testing.T) {
 	seen := map[string]int{}
-	for seed := range int64(60) {
+	seeds, least := int64(60), 50
+	if raceSlow > 1 {
+		seeds, least = 8, 5
+	}
+	for seed := range seeds {
 		r := rand.New(rand.NewSource(seed))
 		var text strings.Builder
 		text.WriteString("Name,Of,Cost\n")
@@ -81,7 +85,7 @@ func TestCSVSaysWhatABookDoes(t *testing.T) {
 			csv, book = of.After, as.After
 		}
 	}
-	if seen["moved"] < 50 {
+	if seen["moved"] < least {
 		t.Errorf("too little was tried: %v", seen)
 	}
 }

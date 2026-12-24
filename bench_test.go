@@ -108,6 +108,9 @@ func TestHistoryMemory(t *testing.T) {
 	if testing.Short() {
 		t.Skip("a large workbook")
 	}
+	if raceSlow > 1 {
+		t.Skip("it measures memory, which the race detector takes for itself: the plain run does")
+	}
 	w, err := large()
 	if err != nil {
 		t.Fatal(err)

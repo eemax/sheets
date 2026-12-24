@@ -133,12 +133,30 @@ func TestAtOnce(t *testing.T) {
 		for n := range each {
 			wg.Go(func() {
 				if got := somethingAtOnce(v.w, v.before, int64(i*each+n)); got != want[i][n] {
-					t.Errorf("%s, %d: at once with others it finds\n%.1500s\nalone\n%.1500s", v.name, n, got, want[i][n])
+					a, b := firstApart(got, want[i][n])
+					t.Errorf("%s, %d: at once with others it finds\n%s\nalone\n%s", v.name, n, a, b)
 				}
 			})
 		}
 	}
 	wg.Wait()
+}
+
+// firstApart is the first line in which two texts differ, from a little before
+// where they do.
+func firstApart(a, b string) (string, string) {
+	as, bs := strings.Split(a, "\n"), strings.Split(b, "\n")
+	for i := range min(len(as), len(bs)) {
+		if x, y := as[i], bs[i]; x != y {
+			at := 0
+			for at < min(len(x), len(y)) && x[at] == y[at] {
+				at++
+			}
+			from := max(at-200, 0)
+			return fmt.Sprintf("line %d, from %d: %.600s", i+1, from, x[from:]), fmt.Sprintf("line %d, from %d: %.600s", i+1, from, y[from:])
+		}
+	}
+	return fmt.Sprintf("%d lines", len(as)), fmt.Sprintf("%d lines", len(bs))
 }
 
 // What is known of a workbook's formulas goes from version to version as it is.
