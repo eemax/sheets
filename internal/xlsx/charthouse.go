@@ -1050,8 +1050,31 @@ type drawnCells struct {
 func (p *pkg) readBy(charts []houseChart) (out []drawnCells) {
 	for _, c := range charts {
 		raw, _ := p.raw(c.part)
+		var refs []string
 		for _, g := range chartRefEl.FindAllSubmatch(raw, -1) {
-			if sheet, r, ok := chartArea(html.UnescapeString(string(g[1]))); ok {
+			if ref := html.UnescapeString(string(g[1])); !slices.Contains(refs, ref) {
+				refs = append(refs, ref)
+			}
+		}
+		// The names of the values and of the categories say its unit and its language, and
+		// its part need not name them (see headed, beside).
+		all := slices.Clone(refs)
+		for _, ref := range refs {
+			if head := headOver(ref); head != "" {
+				all = append(all, head)
+			}
+		}
+		for _, ref := range refs {
+			for _, head := range all {
+				if _, n, ok := chartArea(head); ok && n.Rows() == 1 && n.Cols() == 1 {
+					if name := beside(ref, head); name != "" && !slices.Contains(all, name) {
+						all = append(all, name)
+					}
+				}
+			}
+		}
+		for _, ref := range all {
+			if sheet, r, ok := chartArea(ref); ok {
 				out = append(out, drawnCells{strings.ToLower(sheet), r})
 			}
 		}

@@ -230,3 +230,49 @@ func all(w *Workbook) string {
 	}
 	return b.String()
 }
+
+// TestTypedOverCategories types the name over a chart's categories, which says its language
+// and is named nowhere in its part: the chart is drawn anew at once, not when its file is
+// written.
+func TestTypedOverCategories(t *testing.T) {
+	data, err := os.ReadFile("internal/xlsx/testdata/chart_saved_openpyxl.xlsx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, err := Open("book.xlsx", data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := w.Run(Cmd("set", "Course!A3", "a word")) // the first has the workbook known
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := run.After.View("Course"); err != nil {
+		t.Fatal(err)
+	}
+	if run, err = run.After.Run(Cmd("set", "Rank!H20", "1")); err != nil {
+		t.Fatal(err)
+	}
+	if run, err = run.After.Run(Cmd("set", "Course!A1", "yes")); err != nil {
+		t.Fatal(err)
+	}
+	held, err := run.After.View("Course")
+	if err != nil {
+		t.Fatal(err)
+	}
+	format := func(v *View) string { return v.Charts[0].ValueFormat }
+	was, now := format(held), ""
+	file, err := run.After.Bytes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w, err = Open("book.xlsx", file); err != nil {
+		t.Fatal(err)
+	}
+	if held, err = w.View("Course"); err != nil {
+		t.Fatal(err)
+	}
+	if now = format(held); was != now || !strings.Contains(now, `"M"`) {
+		t.Errorf("the chart's values are written %s, and in the file %s", was, now)
+	}
+}
