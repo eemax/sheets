@@ -104,10 +104,30 @@ func AskChoices(q xlsx.Asking, target, column string, conds []Condition) ([]filt
 	return q.Choices(to.sheet, to.o, col)
 }
 
-// AskOrder tells the order a sort would give.
-func AskOrder(q xlsx.Asking, target string, rows []int, words []string) ([]int, error) {
+var errNoKeys = errors.New("name the columns to order by, like Price:desc")
+
+// AskOrderOf tells it for some rows under the header row of at.
+func AskOrderOf(q xlsx.Asking, sheet string, at grid.Range, rows []int, words []string) ([]int, error) {
+	s := q.WB.Sheet(sheet)
+	if s == nil {
+		return nil, fmt.Errorf("no sheet %q", sheet)
+	}
 	if len(words) == 0 {
-		return nil, errors.New("name the columns to order by, like Price:desc")
+		return nil, errNoKeys
+	}
+	r := at
+	r.R1++
+	keys, err := sortKeys(q.WB, s, r, at.R1, words)
+	if err != nil {
+		return nil, err
+	}
+	return q.OrderOf(s.Name, r, rows, plainKeys(keys))
+}
+
+// AskOrder tells the order a sort would give.
+func AskOrder(q xlsx.Asking, target string, words []string) ([]int, error) {
+	if len(words) == 0 {
+		return nil, errNoKeys
 	}
 	type sortAim struct {
 		sheet  string
@@ -127,7 +147,7 @@ func AskOrder(q xlsx.Asking, target string, rows []int, words []string) ([]int, 
 	if err != nil {
 		return nil, err
 	}
-	return q.Order(to.sheet, to.r, rows, plainKeys(keys))
+	return q.Order(to.sheet, to.r, plainKeys(keys))
 }
 
 // Conditions are what is chosen in a filter a file has, each in words that, read

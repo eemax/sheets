@@ -90,7 +90,7 @@ func ExampleWorkbook_Filter() {
 	for _, c := range items {
 		fmt.Println(c.Shown, c.Rows, "Item in "+c.Word)
 	}
-	rows, err := book.Order("Costs", shown.Rows, "Pieces:desc")
+	rows, err := shown.Order("Pieces:desc")
 	if err != nil {
 		panic(err)
 	}

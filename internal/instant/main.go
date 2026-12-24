@@ -160,22 +160,22 @@ func measure(at string, questions bool) (steps []step) {
 				fatal(err)
 			}
 		})
-		sheet := b.Sheets()[0]
+		sheet := b.Sheets()[len(b.Sheets())-1]
 		first := sheets.Condition{Words: f.column + " " + f.cond}
 		do("a filter asked, the first", func() { must(b.Filter(sheet, first)) })
 		do("  the next of that column", func() { must(b.Filter(sheet, sheets.Condition{Words: f.column + " not blank"})) })
 		do("the choices of another", func() { must(b.Choices(sheet, f.choices, first)) })
 		do("  the next of that column", func() { must(b.Choices(sheet, f.choices)) })
 		whole := sheets.Area{Sheet: sheet, Row1: 1, Col1: 1, Row2: f.rows, Col2: f.cols}
-		do("an order asked, the first", func() { must(b.Order(whole.String(), nil, f.sort)) })
-		do("  the next by that column", func() { must(b.Order(whole.String(), nil, f.sort+":desc")) })
+		do("an order asked, the first", func() { must(b.Order(whole.String(), f.sort)) })
+		do("  the next by that column", func() { must(b.Order(whole.String(), f.sort+":desc")) })
 		held("held after the questions")
 		runtime.KeepAlive(b)
 		return steps
 	}
 	var w *sheets.Workbook
 	do("open", func() { w = must(sheets.Open(name, data)) })
-	sheet := w.Sheets()[0]
+	sheet := w.Sheets()[len(w.Sheets())-1]
 	do("what the sheet looks like", func() { must(w.View(sheet)) })
 	do("600 cells", func() { screen(w, sheet) })
 	held("held, opened and drawn")

@@ -92,10 +92,8 @@ func (q Asking) cells(s *grid.Sheet, rows grid.Range, col int) ([]filter.Cell, e
 	return is.([]filter.Cell), nil
 }
 
-// planned works out a filter as Editor.Filter does, for a question: over whatever
-// range is asked about, and to have the conditions asked alone.
-func (q Asking) planned(sheet string, o FilterOptions) (*filterPlan, error) {
-	s := q.WB.Sheet(sheet)
+// filtering is Editor.Filter's, for a question.
+func (q Asking) filtering(s *grid.Sheet) *filtering {
 	g := &filtering{wb: q.WB, s: s, cells: func(rows grid.Range, col int) ([]filter.Cell, error) { return q.cells(s, rows, col) }}
 	for _, t := range s.Tables {
 		g.tables = append(g.tables, tableNow{name: t.Name, sheet: s.Name, ref: t.Range, headers: map[bool]int{false: 1}[t.Headless], totals: t.Totals})
@@ -106,8 +104,15 @@ func (q Asking) planned(sheet string, o FilterOptions) (*filterPlan, error) {
 				return t, nil
 			}
 		}
-		return tableNow{}, fmt.Errorf("no Excel table %q on sheet %s", name, grid.QuoteSheet(sheet))
+		return tableNow{}, fmt.Errorf("no Excel table %q on sheet %s", name, grid.QuoteSheet(s.Name))
 	}
+	return g
+}
+
+// planned works out a filter as Editor.Filter does, for a question: over whatever
+// range is asked about, and to have the conditions asked alone.
+func (q Asking) planned(sheet string, o FilterOptions) (*filterPlan, error) {
+	g := q.filtering(q.WB.Sheet(sheet))
 	o.Alone, o.asked = true, true
 	return g.plan(o)
 }
@@ -177,18 +182,19 @@ func (q Asking) Choices(sheet string, o FilterOptions, col int) ([]filter.Choice
 var errSome = errors.New("some rows alone")
 
 // Order gives the rows of r in the order a sort by keys would put them, moving none,
-// each group with the row that sums it up. rows, where given, are those to order,
-// each for itself.
-func (q Asking) Order(sheet string, r grid.Range, rows []int, keys []SortKey) ([]int, error) {
+// each group with the row that sums it up.
+func (q Asking) Order(sheet string, r grid.Range, keys []SortKey) ([]int, error) {
 	s := q.WB.Sheet(sheet)
-	g := &sorting{wb: q.WB, s: s, r: r, value: func(int, int) (grid.Cell, bool, error) { return grid.Cell{}, false, nil }}
-	units := make([]sortUnit, 0, len(rows))
-	if rows == nil {
-		var err error
-		if units, _, err = groupUnits(sheet, r, func(i int) int { return s.Outline.LevelOf(false, r.R1+i) }, s.Outline.Above); err != nil {
-			return nil, err
-		}
+	units, _, err := groupUnits(sheet, r, func(i int) int { return s.Outline.LevelOf(false, r.R1+i) }, s.Outline.Above)
+	if err != nil {
+		return nil, err
 	}
+	return q.order(s, r, units, nil, keys)
+}
+
+// OrderOf gives rows of r in that order, each for itself.
+func (q Asking) OrderOf(sheet string, r grid.Range, rows []int, keys []SortKey) ([]int, error) {
+	units := make([]sortUnit, 0, len(rows))
 	met := make([]bool, r.Rows())
 	for _, row := range rows {
 		i := row - r.R1
@@ -201,6 +207,12 @@ func (q Asking) Order(sheet string, r grid.Range, rows []int, keys []SortKey) ([
 		met[i] = true
 		units = append(units, sortUnit{i, i, i})
 	}
+	return q.order(q.WB.Sheet(sheet), r, units, rows, keys)
+}
+
+// order puts units of r in order; only are the rows they are of, where not all.
+func (q Asking) order(s *grid.Sheet, r grid.Range, units []sortUnit, only []int, keys []SortKey) ([]int, error) {
+	g := &sorting{wb: q.WB, s: s, r: r, value: func(int, int) (grid.Cell, bool, error) { return grid.Cell{}, false, nil }}
 	vals := make([][]sortValue, len(keys))
 	for i, k := range keys {
 		of := orderKept{r, k.Col}
@@ -209,8 +221,8 @@ func (q Asking) Order(sheet string, r grid.Range, rows []int, keys []SortKey) ([
 			g := *g
 			g.keys = []SortKey{k}
 			v, err := g.values()
-			if err != nil && rows != nil { // what others show does not matter
-				g.only = rows
+			if err != nil && len(only) > 0 { // what others show does not matter
+				g.only = only
 				var some [][]sortValue
 				if some, err = g.values(); err == nil {
 					vals[i] = some[0]
@@ -231,7 +243,7 @@ func (q Asking) Order(sheet string, r grid.Range, rows []int, keys []SortKey) ([
 		}
 	}
 	sortBy(units, keys, vals)
-	out := make([]int, 0, max(len(rows), len(units)))
+	out := make([]int, 0, len(units))
 	for _, u := range units {
 		for i := u.from; i <= u.to; i++ {
 			out = append(out, r.R1+i)
@@ -241,9 +253,14 @@ func (q Asking) Order(sheet string, r grid.Range, rows []int, keys []SortKey) ([
 }
 
 // Say gives a column's choice in a filter as a condition in words, where what is built
-// of them lets the same cells through.
+// of them lets the same cells through, those of rows written below the filter since
+// among them: asking takes them in.
 func (q Asking) Say(s *grid.Sheet, on filter.On, c *filter.Column) (string, bool) {
-	cells, err := q.cells(s, on.Rows(), on.Ref.C1+c.ID)
+	over := filter.Filter{Ref: on.Ref}
+	if on.Table == "" {
+		q.filtering(s).takeBelow(&over.Ref)
+	}
+	cells, err := q.cells(s, over.Rows(), on.Ref.C1+c.ID)
 	if err != nil {
 		return "", false
 	}

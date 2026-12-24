@@ -38,7 +38,7 @@ func TestSortAsPlainly(t *testing.T) {
 		wb := &grid.Workbook{Sheets: []*grid.Sheet{s}}
 		keys := []SortKey{{Col: 1, Desc: round%3 == 0}, {Col: 2, Desc: round%2 == 0}}[:1+round%2]
 		q := Asking{WB: wb, Recent: &Recent{}}
-		got, err := q.Order("S", grid.Range{R1: 1, C1: 1, R2: n, C2: 2}, nil, keys)
+		got, err := q.Order("S", grid.Range{R1: 1, C1: 1, R2: n, C2: 2}, keys)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -78,7 +78,7 @@ func TestSortAsPlainly(t *testing.T) {
 		if some == nil {
 			continue
 		}
-		if got, err = q.Order("S", grid.Range{R1: 1, C1: 1, R2: n, C2: 2}, some, keys); err != nil || !slices.Equal(got, left) {
+		if got, err = q.OrderOf("S", grid.Range{R1: 1, C1: 1, R2: n, C2: 2}, some, keys); err != nil || !slices.Equal(got, left) {
 			t.Fatalf("round %d: %d of %d rows by %v stand otherwise (%v)", round, len(some), n, keys, err)
 		}
 	}

@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"fmt"
+	"io"
 	"strings"
 )
 
@@ -45,6 +46,38 @@ func product(i int) []cell {
 		c[11].text = "check " + fmt.Sprint(n%60)
 	}
 	return c
+}
+
+// covered puts a sheet of three rows before a workbook's own, as many have: a
+// program that opens one draws that first.
+func covered(data []byte) []byte {
+	in, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		fatal(err)
+	}
+	var out bytes.Buffer
+	z := zip.NewWriter(&out)
+	put := func(name, s string) {
+		w, _ := z.Create(name)
+		_, _ = w.Write([]byte(s))
+	}
+	for _, f := range in.File {
+		r := must(f.Open())
+		s := string(must(io.ReadAll(r)))
+		for _, x := range [][2]string{
+			{`<sheets>`, `<sheets><sheet name="Cover" sheetId="2" r:id="rId9"/>`},
+			{`</Relationships>`, `<Relationship Id="rId9" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/></Relationships>`},
+			{`</Types>`, `<Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>`},
+		} {
+			if x[0] != `</Relationships>` || f.Name == "xl/_rels/workbook.xml.rels" {
+				s = strings.Replace(s, x[0], x[1], 1)
+			}
+		}
+		put(f.Name, s)
+	}
+	put("xl/worksheets/sheet2.xml", `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>Products</t></is></c></row><row r="3"><c r="A3"><v>2026</v></c></row></sheetData></worksheet>`)
+	_ = z.Close()
+	return out.Bytes()
 }
 
 // xlsxOf writes a workbook of one sheet, Products, of rows under heads.
@@ -164,6 +197,7 @@ type file struct {
 
 var files = []file{
 	{"large.xlsx", "100,000 by 12", func() []byte { return xlsxOf(heads, 100_000, product) }, 100_001, 12, "Group", "= Birch", "Name", "Price"},
+	{"cover.xlsx", "the same after a sheet of 3 rows", func() []byte { return covered(xlsxOf(heads, 100_000, product)) }, 100_001, 12, "Group", "= Birch", "Name", "Price"},
 	{"large.csv", "100,000 by 12", func() []byte { return csvOf(100_000) }, 100_001, 12, "Group", "= Birch", "Name", "Price"},
 	{"formulas.xlsx", "40,000 formulas", func() []byte { return sums(4_000) }, 4_001, 12, "Step 9", "> 60", "Units", "Step 10"},
 	{"ordinary.xlsx", "300 by 12", func() []byte { return xlsxOf(heads, 300, product) }, 301, 12, "Group", "= Birch", "Name", "Price"},

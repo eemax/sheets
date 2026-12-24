@@ -1,6 +1,7 @@
 package sheets
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/eemax/sheets/internal/cli"
@@ -22,14 +23,17 @@ type Filter struct {
 	// Notes are what the filter command says beside: that no cell shows a value
 	// asked for, that rows below were taken in.
 	Notes []string
+
+	of *Workbook
 }
 
 // A Condition is what is chosen in one column of a filter. To ask with one, its
 // Words are enough: Condition{Words: "Units > 100"}.
 type Condition struct {
 	// Words are as `sheets filter` takes them, the column's header or letter
-	// first. They are "" for a choice of a file's that no words say (by colour, this
-	// month): such a Condition can be asked with only as Filters gave it.
+	// first. They are "" for a choice of a file's that no words say, such as the top
+	// 12.5%, or a value no cell shows: such a Condition can be asked with only as Filters
+	// gave it. What sheets does not judge (by colour, this month) is refused then too.
 	Words string
 	// Says is the condition for people, where the file has it: "Units > 100", "Due
 	// this month". It leaves out the end of a long list.
@@ -59,7 +63,7 @@ func (w *Workbook) Filter(target string, conditions ...Condition) (*Filter, erro
 	if err != nil {
 		return nil, err
 	}
-	return &Filter{Area: areaOf(sheet, a.On.Ref), Table: a.On.Table, Conditions: conditions, Rows: a.Rows, Notes: a.Notes}, nil
+	return &Filter{Area: areaOf(sheet, a.On.Ref), Table: a.On.Table, Conditions: conditions, Rows: a.Rows, Notes: a.Notes, of: w}, nil
 }
 
 // Filters are the filters a sheet has in the file, its own first, then those of its
@@ -79,7 +83,7 @@ func (w *Workbook) Filters(sheet string) ([]Filter, error) {
 	}
 	var out []Filter
 	for _, on := range filter.Of(q.WB, s) {
-		f := Filter{Area: areaOf(s.Name, on.Ref), Table: on.Table}
+		f := Filter{Area: areaOf(s.Name, on.Ref), Table: on.Table, of: w}
 		for _, c := range cli.Conditions(q, s.Name, on) {
 			f.Conditions = append(f.Conditions, Condition{c.Words, c.Says, c.Col, c.Header, c.Own})
 		}
@@ -130,19 +134,35 @@ func (w *Workbook) Choices(target, column string, conditions ...Condition) ([]Ch
 
 // Order tells in which order a sort would put rows, and moves none: it gives their
 // numbers, the one that would come first first. target and keys are those of `sheets
-// sort`: "Sales", "Region", "Price:desc". rows are the rows to order, each for
-// itself, such as those of a Filter; nil is all the target has, where a group of rows stays
-// together with the row that sums it up.
+// sort`: "Sales", "Region", "Price:desc". It is of all rows the target has, a group of
+// rows staying together with the row that sums it up; Filter.Order is of those a filter
+// shows.
 //
 // A sort that Run refuses since moving the rows would break something (merged cells,
 // a formula that reads the row above) has an order all the same.
-func (w *Workbook) Order(target string, rows []int, keys ...string) ([]int, error) {
+func (w *Workbook) Order(target string, keys ...string) ([]int, error) {
 	q, done, err := w.asking()
 	if err != nil {
 		return nil, err
 	}
 	defer done()
-	return cli.AskOrder(q, target, rows, keys)
+	return cli.AskOrder(q, target, keys)
+}
+
+// Order gives the filter's Rows as a sort by keys would put them, each for itself, and
+// none where it shows none. A key is a header in the filter's Area, or a letter, as in
+// Workbook.Order.
+func (f *Filter) Order(keys ...string) ([]int, error) {
+	if f.of == nil {
+		return nil, errors.New("only a Filter that Workbook.Filter or Filters gave has an order")
+	}
+	q, done, err := f.of.asking()
+	if err != nil {
+		return nil, err
+	}
+	defer done()
+	a := f.Area
+	return cli.AskOrderOf(q, a.Sheet, grid.Range{R1: a.Row1, C1: a.Col1, R2: a.Row2, C2: a.Col2}, f.Rows, keys)
 }
 
 func asked(conditions []Condition) []cli.Condition {

@@ -24,6 +24,7 @@ type Choice struct {
 func Choices(cells []Cell, show []bool, d1904 bool) []Choice {
 	const blank = -1
 	line := make([]int, len(cells)) // of each cell
+	far := map[int]bool{}           // days after 9999, which no list says
 	var all []Choice
 	texts, days, exact := textIndex{}, map[Dates]int{}, map[string]int{}
 	other := map[string]bool{} // what cells that hold a day show
@@ -52,7 +53,7 @@ func Choices(cells []Cell, show []bool, d1904 bool) []Choice {
 			d := datesOf(c.When, "day")
 			if in, met = days[d]; !met {
 				in = len(all)
-				days[d] = in
+				days[d], far[in] = in, d.Parts[0] > 9999
 				all = append(all, Choice{Shown: fmt.Sprintf("%04d-%02d-%02d", d.Parts[0], d.Parts[1], d.Parts[2]), Day: true, Cell: i})
 			}
 			other[keys[i]] = true
@@ -95,7 +96,7 @@ func Choices(cells []Cell, show []bool, d1904 bool) []Choice {
 			at, held := nums[digits(n)]
 			alone := !isNum || !held || at == i // as a number, it is of this line's cells alone
 			if c.Day {
-				if alone && !texts.has(c.Shown) {
+				if alone && !texts.has(c.Shown) && !far[i] {
 					c.Word = c.Shown
 				}
 				continue

@@ -186,7 +186,7 @@ func TestAskedAsRun(t *testing.T) {
 					letter := strings.TrimRight(strings.SplitAfter(Place{"S", 1, u.Col1 + k}.String(), "!")[1], "1")
 					keys = append(keys, letter+[]string{"", ":desc"}[r.Intn(2)])
 				}
-				order, err := w.Order(target, nil, keys...)
+				order, err := w.Order(target, keys...)
 				c, ran := w.Run(Cmd(append([]string{"sort", target}, keys...)...))
 				if err != nil && ran == nil {
 					t.Errorf("%s: the order of %s by %q: %v, and it sorts", name, target, keys, err)
@@ -195,6 +195,8 @@ func TestAskedAsRun(t *testing.T) {
 					continue
 				}
 				ordered++
+				v, _ := w.View(sheet)
+				grouped := slices.ContainsFunc(v.Rows, func(r Lines) bool { return r.Level > 0 }) // rows then go with those that sum them up
 				first := slices.Min(order)
 				for i, row := range order {
 					if to, ok := c.Way.To(Place{sheet, row, u.Col1}); !ok || to.Row != first+i {
@@ -202,10 +204,23 @@ func TestAskedAsRun(t *testing.T) {
 						break
 					}
 				}
-				if f != nil && len(f.Rows) > 0 && f.Rows[0] >= first && f.Rows[len(f.Rows)-1] <= slices.Max(order) {
-					some, err := w.Order(target, f.Rows, keys...)
+				// Of the rows a filter shows, all of them and none.
+				if f == nil {
+					continue
+				}
+				none, err := w.Filter(target, append(slices.Clip(conds), Condition{Words: keys[0][:1] + ` = "no cell shows this"`})...)
+				if err != nil || len(none.Rows) > 0 {
+					continue
+				}
+				for _, f := range []*Filter{f, none} {
+					some, err := f.Order(keys...)
 					if back := slices.Sorted(slices.Values(some)); err != nil || !slices.Equal(back, f.Rows) {
 						t.Errorf("%s: %s by %q: the order of %v is %v (%v)", name, target, keys, f.Rows, some, err)
+						continue
+					}
+					both := slices.DeleteFunc(slices.Clone(some), func(row int) bool { return !slices.Contains(order, row) })
+					if want := slices.DeleteFunc(slices.Clone(order), func(row int) bool { return !slices.Contains(some, row) }); !grouped && !slices.Equal(both, want) {
+						t.Errorf("%s: %s by %q: those shown come as %v, and all as %v", name, target, keys, both, want)
 					}
 				}
 			}
@@ -266,13 +281,30 @@ func TestAsked(t *testing.T) {
 		is("choices", list, err, `[{Done, sent 1 "Done, sent" false false} {Held 1 Held false false} {Open 1 Open false false} { 1 blank false true}]`)
 		list, err = w.Choices(sheet, "Due")
 		is("days", list, err, `[{2026-03-05 2 2026-03-05 true false} {2026-03-09 1 2026-03-09 true false} {2026-04-01 1 2026-04-01 true false} { 1 blank false true}]`)
-		order, err := w.Order(sheet, nil, "Units:desc", "Name")
+		order, err := w.Order(sheet, "Units:desc", "Name")
 		is("order", order, err, "[3 5 4 2 6]")
-		order, err = w.Order(sheet, []int{6, 2, 3}, "Units")
-		is("order of some", order, err, "[6 2 3]")
-		_, err = w.Order(sheet, []int{9}, "Units")
+		some, err := w.Filter(sheet, Condition{Words: "Units < 9"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		order, err = some.Order("Units")
+		is("order of some", order, err, "[2 6 4]")
+		some.Rows = []int{9}
+		_, err = some.Order("Units")
 		is("a row outside", nil, err, "row 9 is outside "+sheet+"!A2:D6")
-		_, err = w.Order(sheet, nil)
+		some, err = w.Filter(sheet, Condition{Words: "Units > 100"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		order, err = some.Order("Units")
+		is("order of none", order, err, "[]")
+		_, err = some.Order("Colour")
+		if err == nil {
+			t.Error("a column there is not has an order")
+		}
+		_, err = (&Filter{Area: some.Area}).Order("Units")
+		is("a filter of no workbook", nil, err, "only a Filter that Workbook.Filter or Filters gave has an order")
+		_, err = w.Order(sheet)
 		is("no key", nil, err, "name the columns to order by, like Price:desc")
 		if fs, err := w.Filters(sheet); err != nil || len(fs) != 0 {
 			t.Errorf("%s has filters: %v, %v", name, fs, err)
@@ -298,7 +330,7 @@ func TestAskedOfVersions(t *testing.T) {
 		if err != nil {
 			return err.Error()
 		}
-		order, _ := w.Order("S", f.Rows, "Units:desc")
+		order, _ := f.Order("Units:desc")
 		list, _ := w.Choices("S", "Units")
 		return fmt.Sprint(f.Rows, order, list)
 	}
@@ -344,7 +376,7 @@ func TestAskedWhileRead(t *testing.T) {
 		for i := range said {
 			wg.Go(func() {
 				for _, sheet := range w.Sheets() {
-					order, err := w.Order(sheet, nil, "B")
+					order, err := w.Order(sheet, "B")
 					list, err2 := w.Choices(sheet, "B")
 					said[i] += fmt.Sprint(order, err, list, err2)
 				}
@@ -353,6 +385,81 @@ func TestAskedWhileRead(t *testing.T) {
 		wg.Wait()
 		if len(slices.Compact(slices.Clone(said))) != 1 {
 			t.Errorf("they differ: %q", said)
+		}
+	}
+}
+
+// The order of a filter's rows is over the filter's own area, whatever a sort of the same
+// range would leave out or not reach: a total in it, rows written below.
+func TestAskedOrderOfFilter(t *testing.T) {
+	w := asks(t, "t.xlsx", "Name\tUnits\ncap\t4\nmug\t2\npen\t9\nTotal\t=SUM(B2:B4)\n")
+	f, err := w.Filter("S!A1:B5", Condition{Words: "Units > 3"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := f.Order("Units:desc"); err != nil || fmt.Sprint(got) != "[5 4 2]" {
+		t.Errorf("with a total %v, %v", got, err)
+	}
+	c, err := asks(t, "t.xlsx", "Name\tUnits\nb\t5\nc\t7\n").Run(Cmd("filter", "S!A1:B3", "Units = 5"), Cmd("set", "S!A4", "a", "S!B4", "5"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f, err = c.After.Filter("S!A1:B3", Condition{Words: "Units = 5"}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := f.Order("Name"); err != nil || fmt.Sprint(got) != "[4 2]" {
+		t.Errorf("with a row below %v, %v", got, err)
+	}
+	fs, err := c.After.Filters("S")
+	if err != nil || len(fs) != 1 {
+		t.Fatal(fs, err)
+	}
+	if got, err := fs[0].Order("Name:desc"); err != nil || fmt.Sprint(got) != fmt.Sprint(fs[0].Rows) {
+		t.Errorf("the file's own %v, %v", got, err)
+	}
+}
+
+// A filter's words give the rows its own choice gives, of rows written below too; a
+// choice whose words would not has none.
+func TestAskedBelow(t *testing.T) {
+	c, err := asks(t, "t.xlsx", "Name\tUnits\na\t5\nb\t7\n").Run(Cmd("filter", "S!A1:B3", "Units = 5"),
+		Cmd("set", "S!A4", "c", "S!B4", "5"), Cmd("style", "S!B4", "format=0.00"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fs, err := c.After.Filters("S")
+	if err != nil || len(fs) != 1 || len(fs[0].Conditions) != 1 {
+		t.Fatal(fs, err)
+	}
+	f, err := c.After.Filter("S", fs[0].Conditions...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := c.After.Run(Cmd("filter", "S", "--reapply"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := showing(t, again.After, f.Area); !slices.Equal(f.Rows, want) {
+		t.Errorf("%+v shows %v, and applied again %v", fs[0].Conditions, f.Rows, want)
+	}
+}
+
+// A day no list can say has no word.
+func TestAskedFarDay(t *testing.T) {
+	c, err := asks(t, "t.xlsx", fruit).Run(Cmd("set", "S!D4", "20260305"), Cmd("style", "S!D4", "format=yyyy-mm-dd"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	list, err := c.After.Choices("S", "Due")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, x := range list {
+		f, err := c.After.Filter("S", Condition{Words: "Due in " + x.Word})
+		if far := len(x.Shown) > len("2026-03-05"); far != (x.Word == "") {
+			t.Errorf("%+v", x)
+		} else if !far && (err != nil || len(f.Rows) != x.Rows) {
+			t.Errorf("%+v gives %v, %v", x, f, err)
 		}
 	}
 }

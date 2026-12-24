@@ -272,6 +272,8 @@ from here when there is time; the reasons still apply unless noted.
   passes over them.
 - **A total right below a filter:** Excel takes it in as a row when a filter is
   applied again. sheets stops at one, and says so.
+- **A list without some values** (`not in`): to take one line off a long list a program
+  names all the others, 200,000 of which take most of a second.
 - **Advanced filters** (criteria in cells) are Excel's to make. One that is there is
   kept.
 - **Growth** (2, 4, 8) as a series, Excel's custom lists beyond months and weekdays,

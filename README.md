@@ -300,7 +300,7 @@ book, err := sheets.Begin("Products.xlsx", data) // its first rows are there at 
 units := sheets.Condition{Words: "Units > 100"}
 shown, err := book.Filter("Products", units)                      // which rows
 states, err := book.Choices("Products", "State", units)           // what the button offers, and how often
-rows, err := book.Order("Products", shown.Rows, "Price:desc")     // in which order
+rows, err := shown.Order("Price:desc")                               // in which order
 change, err := book.Run(sheets.Cmd("filter", "Products", units.Words)) // for everybody
 ```
 

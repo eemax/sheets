@@ -50,9 +50,10 @@
 //
 // Filter, Choices and Order tell what the commands filter and sort would do, and
 // change nothing: which rows a filter shows, what its button offers, in which order
-// a sort puts them. They read the words the commands read and are judged by the same code, so a
-// program shows a person's own filter without one of its own, and has it for all
-// with Run and the same words. Filters gives the filters the file has, in those words.
+// a sort puts them (Filter.Order: those a filter shows). They read the words the commands
+// read and are judged by the same code, so a program shows a person's own filter without
+// one of its own, and has it for all with Run and the same words. Filters gives the
+// filters the file has, in those words.
 //
 // # A history
 //
