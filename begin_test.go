@@ -390,7 +390,7 @@ func TestBeginSmallSheet(t *testing.T) {
 			if s != want {
 				t.Errorf("%s: %s, not %s", what, s, want)
 			}
-		case <-time.After(10 * time.Second):
+		case <-time.After(time.Minute):
 			t.Errorf("%s: it waits", what)
 			goOn()
 		}

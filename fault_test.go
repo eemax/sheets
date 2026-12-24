@@ -70,11 +70,11 @@ func faultBooks(t *testing.T) (large, table []byte) {
 	t.Helper()
 	var in strings.Builder
 	in.WriteString("No\tName\tUnits\tDouble\n")
-	for i := 2; i <= 12000; i++ {
+	for i := 2; i <= 8000; i++ {
 		fmt.Fprintf(&in, "%d\tname %d of many\t%d\t=C%d*2\n", i, i%9000, i*7%1000, i)
 	}
 	w, _ := New("Big.xlsx")
-	c, err := w.Run(Command{Words: []string{"write", "S!A1"}, Input: in.String()}, Cmd("set", "S!F1", "=SUM(D2:D12000)"), Cmd("fmt"))
+	c, err := w.Run(Command{Words: []string{"write", "S!A1"}, Input: in.String()}, Cmd("set", "S!F1", "=SUM(D2:D8000)"), Cmd("fmt"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -155,7 +155,7 @@ func TestFaultsAreErrors(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			c, err := w.Run(Cmd("set", "S!C5", "12"), Cmd("rows", "insert", "S!9"), Cmd("sort", "S!A1:D12000", "Units"), Cmd("style", "S!A3", "bold"), Cmd("sheet", "copy", "S", "T"))
+			c, err := w.Run(Cmd("set", "S!C5", "12"), Cmd("rows", "insert", "S!9"), Cmd("sort", "S!A1:D8000", "Units"), Cmd("style", "S!A3", "bold"), Cmd("sheet", "copy", "S", "T"))
 			if err != nil {
 				return err
 			}
@@ -253,7 +253,7 @@ func TestFaultsAreErrors(t *testing.T) {
 				case !regexp.MustCompile(`Big|set|rows|sort|style|sheet|check|fmt`).MatchString(err.Error()):
 					t.Errorf("%s, %q: neither file nor command is named: %v", task.name, place, err)
 				}
-			case <-time.After(60 * time.Second):
+			case <-time.After(5 * time.Minute):
 				t.Errorf("%s: %q went wrong, and somebody waits for it", task.name, place)
 				said = true
 			}

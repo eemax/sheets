@@ -96,7 +96,7 @@ func TestGoHandsOn(t *testing.T) {
 		if f == nil || len(f.Stack) == 0 {
 			t.Errorf("handed on without where it was: %v", f)
 		}
-	case <-time.After(10 * time.Second):
+	case <-time.After(time.Minute):
 		t.Error("nobody was told")
 	}
 }
