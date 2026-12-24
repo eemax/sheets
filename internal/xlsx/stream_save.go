@@ -548,6 +548,9 @@ func hashPart(zf *zip.File) ([32]byte, error) {
 
 // copyRaw copies a part as it is, compressed.
 func copyRaw(zw *zip.Writer, zf *zip.File) error {
+	if isFolder(zf.Name) {
+		return nil
+	}
 	fh := zf.FileHeader
 	w, err := zw.CreateRaw(&fh)
 	if err != nil {
@@ -560,6 +563,10 @@ func copyRaw(zw *zip.Writer, zf *zip.File) error {
 	_, err = io.Copy(w, r)
 	return err
 }
+
+// isFolder tells an entry for a folder ("xl/"), which some programs write: it is no part
+// of the workbook, and no file sheets writes has one.
+func isFolder(name string) bool { return strings.HasSuffix(name, "/") }
 
 // extends tells whether rows were appended to a table on a sheet.
 func (s *StreamEditor) extends(sheet string) bool {

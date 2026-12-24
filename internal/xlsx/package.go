@@ -631,6 +631,7 @@ func patched(f *excelize.File, pt *patches) ([]zipPart, *pkg, error) {
 func zipped(list []zipPart, p *pkg, loose bool) ([]byte, error) {
 	var out bytes.Buffer
 	zw := zip.NewWriter(&out)
+	list = slices.DeleteFunc(slices.Clip(list), func(zp zipPart) bool { return isFolder(zp.name) })
 	if chain, chainRels := p.chainPart(); chain != "" {
 		kept := make([]zipPart, 0, len(list))
 		for _, zp := range list {

@@ -181,7 +181,7 @@ func (p *pkg) repack(data []byte, parts map[string][]byte) ([]byte, error) {
 		b, changed := parts[strings.ToLower(zf.Name)]
 		switch {
 		case !changed:
-			err = zw.Copy(zf)
+			err = copyRaw(zw, zf)
 		case b != nil:
 			w, e := zw.CreateHeader(&zip.FileHeader{Name: zf.Name, Method: zip.Deflate, Modified: zf.Modified})
 			if err = e; err == nil {

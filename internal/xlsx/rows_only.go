@@ -51,7 +51,7 @@ func RowsOnly(data []byte, keep SheetRows) (part []byte, cut bool) {
 	for _, f := range zr.File {
 		name, isSheet := names[strings.ToLower(f.Name)]
 		if !isSheet {
-			if err := zw.Copy(f); err != nil {
+			if err := copyRaw(zw, f); err != nil {
 				return data, false
 			}
 			continue

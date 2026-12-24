@@ -84,6 +84,9 @@ func normalizeNotes(data []byte) ([]byte, error) {
 	var out bytes.Buffer
 	zw := zip.NewWriter(&out)
 	for _, zf := range zr.File {
+		if isFolder(zf.Name) {
+			continue
+		}
 		name := zf.Name
 		if to, ok := plan.rename[name]; ok {
 			name = to
