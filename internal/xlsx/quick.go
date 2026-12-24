@@ -50,6 +50,12 @@ func OpenState(path string, st *State) (*Auto, error) {
 		f = st.facts
 		st.factsMu.Unlock()
 	}
+	if f == nil && st != nil && st.rowless != nil { // sooner told than its file is written
+		var err error
+		if f, err = st.factsOf(); err != nil {
+			return nil, err
+		}
+	}
 	if f == nil || f.slow != "" {
 		data, err := st.now()
 		if err != nil {

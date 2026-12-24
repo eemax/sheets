@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/eemax/sheets/internal/words"
 	"github.com/eemax/sheets/internal/xlsx"
@@ -100,6 +101,9 @@ func TestThinChains(t *testing.T) {
 	if raceSlow > 1 {
 		rounds = min(rounds, 6)
 	}
+	// Files are written ahead all the while, beside the acts.
+	was := xlsx.WriteAfter.Swap(int64(time.Millisecond))
+	t.Cleanup(func() { xlsx.WriteAfter.Store(was) })
 	forms := chainForms(t)
 	if only := os.Getenv("ACTS"); only != "" {
 		forms = slices.DeleteFunc(forms, func(f []HeldStep) bool { return !strings.Contains(StepLine(f[len(f)-1]), only) })
@@ -198,5 +202,50 @@ func chainFile(t *testing.T, held, file *xlsx.State, said []string) {
 	}
 	if err := held.AsWritten(); err != nil {
 		t.Fatalf("%s\n%v", strings.Join(said, "\n"), err)
+	}
+}
+
+// An act does not wait for the file of the version it is done on, being written.
+func TestActWhileWriting(t *testing.T) {
+	st := chainBook(t, "by hand")
+	first := HeldStep{Args: []string{"view", "Data", "--zoom", "80"}}
+	run, by, err := runOn("a.xlsx", st, []HeldStep{first}, nil, runKind{thin: true})
+	if err != nil || by.Why() != "" {
+		t.Fatal(err, by.Why())
+	}
+	begun, goOn := make(chan bool), make(chan bool)
+	run.After.Again(func(file bool) (*xlsx.State, error) {
+		close(begun)
+		<-goOn
+		again, _, err := runOn("a.xlsx", st, []HeldStep{first}, nil, runKind{again: true})
+		return again.After, err
+	})
+	var file []byte
+	done := make(chan error)
+	go func() {
+		var err error
+		file, err = run.After.Data()
+		done <- err
+	}()
+	<-begun
+	next := make(chan error)
+	go func() {
+		r, err := RunHeld("a.xlsx", run.After, []HeldStep{{Args: []string{"rows", "insert", "Data!4"}}})
+		if err == nil && !r.After.Unwritten() {
+			err = fmt.Errorf("it was made of the file")
+		}
+		next <- err
+	}()
+	select {
+	case err := <-next:
+		if err != nil {
+			t.Error(err)
+		}
+	case <-time.After(time.Minute):
+		t.Error("the act waits for the file")
+	}
+	close(goOn)
+	if err := <-done; err != nil || len(file) == 0 {
+		t.Error("the file:", err)
 	}
 }

@@ -2,6 +2,8 @@ package xlsx
 
 import (
 	"sync"
+	"sync/atomic"
+	"time"
 	"weak"
 
 	"github.com/eemax/sheets/internal/fault"
@@ -21,7 +23,15 @@ type warmer struct {
 	next weak.Pointer[State]   // to be made ready
 	rest []weak.Pointer[State] // versions in the middle of a run, to be laid down
 	busy bool
+	idle *time.Timer // until the file of the version made last is written
 }
+
+// WriteAfter is how long nothing is done to a workbook before the file of its last
+// version is written ahead, where an act left it to be: an act that comes meanwhile does
+// not wait for it, and has less of the machine. For tests to change.
+var WriteAfter atomic.Int64
+
+func init() { WriteAfter.Store(int64(2 * time.Second)) }
 
 // warmed is told of each version made ready beside, in tests.
 var warmed func(*State)
@@ -38,6 +48,7 @@ func (w *warmer) start(st *State, made []*State) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.next = weak.Make(st)
+	w.rested()
 	for _, m := range made {
 		w.rest = append(w.rest, weak.Make(m))
 	}
@@ -63,8 +74,49 @@ func (st *State) Begin() bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	had := w.next.Value() != nil
+	w.rested()
 	w.next = weak.Pointer[State]{}
 	return had
+}
+
+// rested ends the wait for a quiet moment; w.mu is held.
+func (w *warmer) rested() {
+	if w.idle != nil {
+		w.idle.Stop()
+		w.idle = nil
+	}
+}
+
+// later has the file of a version written, should nothing come between; w.mu is held.
+func (w *warmer) later(st *State) {
+	w.rested()
+	act := st.act()
+	if act == nil || act.written() {
+		return
+	}
+	at := weak.Make(act)
+	w.idle = time.AfterFunc(time.Duration(WriteAfter.Load()), func() {
+		fault.Go("a file written ahead", func() {
+			if act := at.Value(); act != nil {
+				_, _ = act.Data()
+			}
+		}, func(*fault.Fault) {}) // who asks for it writes it again, and is told
+	})
+}
+
+// act is the version whose file an act left to be written, under cells typed since: those
+// are quick to write. nil where there is none.
+func (st *State) act() *State {
+	for st != nil && st.rowless == nil {
+		st.mu.Lock()
+		q := st.quick
+		st.mu.Unlock()
+		if q == nil {
+			return nil
+		}
+		st = q.prev
+	}
+	return st
 }
 
 func (w *warmer) work() {
@@ -97,6 +149,7 @@ func (w *warmer) step() bool {
 		w.mu.Lock()
 		if w.next == weak.Make(st) {
 			w.next = weak.Pointer[State]{}
+			w.later(st)
 		}
 		w.mu.Unlock()
 		if warmed != nil {

@@ -21,12 +21,13 @@ import (
 // written yet: a typed cell gives the cells and results of the next state at
 // once, and the file when somebody asks for it (see quick.go).
 type State struct {
-	mu    sync.Mutex
-	data  []byte
-	loose []byte // the file not put together yet, or still at hand so (see loose.go)
-	err   error
-	sound bool       // known to hold nothing Excel refuses
-	quick *quickEdit // what writes data; nil when only data itself is known
+	fileMu sync.Mutex // held while its file is written, which nothing else waits for
+	mu     sync.Mutex
+	data   []byte
+	loose  []byte // the file not put together yet, or still at hand so (see loose.go)
+	err    error
+	sound  bool       // known to hold nothing Excel refuses
+	quick  *quickEdit // what writes data; nil when only data itself is known
 	// rowless is the package without its rows, of a version an act made without the
 	// file (see thin_next.go), and by whether that is allowed still. again is that act
 	// on the version before: its file, or, where that is not asked for, its cells.
@@ -105,41 +106,48 @@ func (st *State) file(whole bool) ([]byte, error) {
 	if st == nil {
 		return nil, fs.ErrNotExist
 	}
+	st.fileMu.Lock()
+	defer st.fileMu.Unlock()
 	st.mu.Lock()
-	defer st.mu.Unlock()
-	if st.data == nil && st.loose == nil && st.err == nil {
+	data, loose, err, quick, again := st.data, st.loose, st.err, st.quick, st.again
+	st.mu.Unlock()
+	if data == nil && loose == nil && err == nil {
 		var b []byte
-		if st.quick == nil {
-			if st.again == nil {
-				st.by.whole("the file is asked for before the act is done")
-				return nil, errThin
+		switch {
+		case quick != nil:
+			b, err = quick.write()
+		case again != nil:
+			var made *State
+			if made, err = again(true); err == nil {
+				b, err = made.file(whole)
 			}
-			if made, err := st.again(true); err != nil {
-				st.err = err
-			} else if b, st.err = made.file(whole); st.err == nil && isLoose(b) {
-				st.loose = b
-			} else {
-				st.data = b
-			}
-		} else if b, st.err = st.quick.write(); st.err == nil {
-			if isLoose(b) {
-				st.loose = b
-			} else {
-				st.data = b
-			}
-			if st.quick.depth >= quickDepth {
-				st.quick = nil // the states before it need not be kept for it
-			}
+		default:
+			st.by.whole("the file is asked for before the act is done")
+			return nil, errThin
 		}
-		st.shelf.use(st)
+		if err == nil && isLoose(b) {
+			loose = b
+		} else if err == nil {
+			data = b
+		}
+		st.mu.Lock()
+		st.data, st.loose, st.err = data, loose, err
+		if quick != nil && quick.depth >= quickDepth {
+			st.quick = nil // the states before it need not be kept for it
+		}
+		st.mu.Unlock()
+		st.onShelf().use(st)
 	}
-	if whole && st.data == nil && st.err == nil {
-		st.data, st.err = tight(st.loose)
+	if whole && data == nil && err == nil {
+		data, err = tight(loose)
+		st.mu.Lock()
+		st.data, st.err = data, err
+		st.mu.Unlock()
 	}
-	if !whole && st.loose != nil {
-		return st.loose, nil
+	if !whole && loose != nil {
+		return loose, nil
 	}
-	return st.data, st.err
+	return data, err
 }
 
 // side is the file for who does not look at the rows of its sheets: without them where
