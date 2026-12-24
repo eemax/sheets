@@ -261,6 +261,9 @@ from here when there is time; the reasons still apply unless noted.
   decimal, or part of a list. It is written back as it was.
 - `convert --like` cannot tell rows of equal values apart: the first are taken
   for the first.
+- `Why`, asked of a total before its cell was, finds the first unknown result among the
+  first 3,000 formulas in milliseconds. One further down takes what `Cell` takes, and so
+  does a circular reference anywhere in the workbook.
 - `query` loads the tables it names anew each time (about 1 s for 100,000 rows),
   and reads at most ten workbooks in one statement. `--table` names cells of the
   query's own workbook only.

@@ -297,7 +297,10 @@ func (w *Workbook) Reads(p Place) (areas []Area, all bool) {
 //
 // Once the cell was asked for (Cell) this is looked up, in microseconds, whatever the
 // size of the workbook. Asked first, it goes through the formulas the cell stands on
-// alone; only where those are thousands through all, as Cell does.
+// alone, in milliseconds; of a total over thousands up to the first that is unknown,
+// where it is known already that no formulas read each other in a circle: after Ready,
+// or a Run. Only where that finds none among the first thousands are all gone through,
+// as Cell does.
 //
 // A formula Excel does not allow, such as one inside another's array, has its
 // reason too, though Cell gives what it comes to.
@@ -314,7 +317,7 @@ func (w *Workbook) Why(p Place) (says string, from Place) {
 	if w.values.worked != nil {
 		wb = w.values.worked
 	}
-	says, at := xlsx.WhyUnknown(wb, p.Sheet, p.Row, p.Col)
+	says, at := xlsx.WhyUnknown(wb, p.Sheet, p.Row, p.Col, w.state.Acyclic)
 	if says == "" {
 		return "", Place{}
 	}

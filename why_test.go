@@ -19,7 +19,7 @@ func unknownRows(t testing.TB, rows int) *Workbook {
 	for i := 2; i <= rows+1; i++ {
 		fmt.Fprintf(&in, "%d\t=A%d*2\t=CUBEVALUE(\"x\",A%d)\t=C%d+B%d\n", i, i, i, i, i)
 	}
-	c, err := b.Run(Command{Words: []string{"write", "S!A1"}, Input: in.String()}, Cmd("set", "F1", "=SUM(D:D)"))
+	c, err := b.Run(Command{Words: []string{"write", "S!A1"}, Input: in.String()}, Cmd("set", "F1", "=SUM(D:D)", "F2", fmt.Sprintf("=SUM(D2:D%d)", rows/2), "F3", "=F2+F1", "F4", "=MAX(A:B)"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,14 +60,37 @@ func TestWhyAtOnce(t *testing.T) {
 		}
 	}
 	middle := rows / 2
-	ask("asked first", fmt.Sprintf("S!D%d", middle), fmt.Sprintf("S!C%d", middle))
-	ask("asked first", fmt.Sprintf("S!C%d", middle), fmt.Sprintf("S!C%d", middle))
+	each := func(what string) {
+		ask(what, fmt.Sprintf("S!D%d", middle), fmt.Sprintf("S!C%d", middle))
+		ask(what, fmt.Sprintf("S!C%d", middle), fmt.Sprintf("S!C%d", middle))
+	}
+	totals := func(what string) {
+		ask(what, "S!F1", "S!C2")
+		ask(what, "S!F2", "S!C2")
+		ask(what, "S!F3", "S!C2")
+	}
+	each("asked first")
 	if why, _ := w.Why(Place{"S", middle, 2}); why != "" {
 		t.Errorf("a result that is known: %q", why)
+	}
+	w.Ready()
+	each("once ready")
+	totals("once ready") // no cell was asked for
+	for _, cmd := range []Command{Cmd("set", "S!H1", "5"), Cmd("set", "S!A9", "=1+1"), Cmd("set", "S!H2", "=H1*2")} {
+		c, err := w.Run(cmd)
+		if err != nil {
+			t.Fatal(err)
+		}
+		w = c.After
+		each("after " + cmd.String())
+		totals("after " + cmd.String())
 	}
 	if c := w.Cell(Place{"S", 1, 6}); !c.Unknown {
 		t.Fatalf("F1 is %+v", c)
 	}
-	ask("after Cell", "S!F1", "S!C2")
-	ask("after Cell", fmt.Sprintf("S!D%d", rows), fmt.Sprintf("S!C%d", rows))
+	totals("after Cell")
+	each("after Cell")
+	if why, _ := w.Why(Place{"S", 4, 6}); why != "" {
+		t.Errorf("a result that is known: %q", why)
+	}
 }

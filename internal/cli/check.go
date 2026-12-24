@@ -257,7 +257,7 @@ func (a *app) whyUnknown(path, ref string) error {
 	if c := s.At(rg.R1, rg.C1); c != nil && c.Formula != "" {
 		res.Formula = "=" + formula.ShowAt(c.Formula)
 	}
-	why, from := xlsx.WhyUnknown(wb, s.Name, rg.R1, rg.C1)
+	why, from := xlsx.WhyUnknown(wb, s.Name, rg.R1, rg.C1, nil)
 	if why != "" {
 		res.Unknown, res.Why, res.From = true, why, name(from.Sheet, from.Row, from.Col)
 	}
