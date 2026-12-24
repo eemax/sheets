@@ -138,7 +138,7 @@ and CSV files without Excel. Module `github.com/eemax/sheets`.
   in one place (`internal/cli/change_sight.go`), from what its session wrote and gave.
   An edit that gives cells something other than a value (a look, a rule, a note) says
   so with `e.give`, or `a.gave` for a change made without an editor. A new command needs
-  its forms in `sightForms`: `TestEveryCommandSaysWhatIsOutOfSight` goes over the
+  its forms in `sightForms`, or one in `sightExempt` that is run to show it changes none: `TestEveryCommandSaysWhatIsOutOfSight` goes over the
   program's own list, and compares the hidden cells as excelize reads them.
 - **A rule's record** (`_sheets.NNNNNN`) is matched to its rule by what both say
   (`rulesOf`, `internal/xlsx/cond_records.go`): Excel saves the rules over the same
@@ -152,8 +152,10 @@ and CSV files without Excel. Module `github.com/eemax/sheets`.
   mark `_xlpm.` in memory too, where it is declared and where it is used; other names
   have none. So a formula that is shown goes through `formula.ShowAt` or
   `formula.Unmarked`, and one that is typed again through `formula.ToEnter`.
-  `TestLetNamesThroughEdits` (`internal/cli`) holds random edits to the same formulas
-  with long names (`SEED=n ROUNDS=n`).
+  What moves references gives a formula back in the form it was given, typed or held
+  (`asGiven`): a new one starts with that line and stands in `TestFormsComeBack`.
+  `TestLetNamesThroughEdits` (`internal/cli`) and `TestLetNamesHeld` (the root) hold
+  edits to the same formulas with long names (`SEED=n ROUNDS=n` for the first).
 - **A filter in use** is judged by `internal/filter` alone, a series by
   `internal/series`. `TestFilterAsExcel` holds the first to every filter Excel stored;
   `TestFilterEdits` (`internal/fuzz`) makes random edits under one. Cases for Excel
