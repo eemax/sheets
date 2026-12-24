@@ -563,12 +563,17 @@ func (s *sheetLines) parse(i int) (*lineRow, int) {
 
 func (s *sheetLines) content(c *lineCell, typ string, b []byte) {
 	if bytes.Contains(b, []byte("<f")) {
-		g := lineFormula.FindSubmatch(b)
-		if g == nil {
-			return
+		var text []byte
+		if end := bytes.Index(b, []byte("</f>")); end > 0 && bytes.HasPrefix(b, []byte("<f>")) {
+			text = b[len("<f>"):end] // most of them: a formula of its own
+		} else {
+			g := lineFormula.FindSubmatch(b)
+			if g == nil {
+				return
+			}
+			c.shared, text = attrsOf("<f " + string(g[1]) + ">")["si"], g[2]
 		}
-		c.shared = attrsOf("<f " + string(g[1]) + ">")["si"]
-		if c.formula = html.UnescapeString(string(g[2])); c.formula == "" {
+		if c.formula = html.UnescapeString(string(text)); c.formula == "" {
 			c.formula = "="
 		}
 	}

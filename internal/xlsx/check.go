@@ -118,6 +118,7 @@ type fixEditor interface {
 	Evaluate(sheet string, row, col int) (grid.Cell, string, bool)
 	Warnings() []string
 	Close() error
+	allow(budget time.Duration)
 }
 
 // CheckResults checks a workbook (data, read from path) and works out what fixing
@@ -162,18 +163,14 @@ func CheckResults(path string, data []byte, opts CheckOptions) (*CheckResult, er
 	if res.Missing+res.Stale == 0 {
 		return res, res.restoreErrors(data)
 	}
-	if opts.Budget > 0 {
-		defer func(b time.Duration) { recalcBudget = b }(recalcBudget)
-		recalcBudget = opts.Budget
-	}
-	err = fix(path, data, before, res, res.Unprefixed > 0)
+	err = fix(path, data, before, res, res.Unprefixed > 0, opts.Budget)
 	var broke *brokenPromise
 	if errors.As(err, &broke) && res.Unprefixed > 0 {
 		// Adding prefixes would change what Excel vouches for (results
 		// reading the formulas, computed from #NAME?): results only.
 		res.Withheld = "adding it would change results Excel stored (" + broke.example + ")"
 		res.Changes, res.Unknown, res.Skipped, res.Confirmed, res.Warnings = nil, nil, nil, 0, nil
-		err = fix(path, data, before, res, false)
+		err = fix(path, data, before, res, false, opts.Budget)
 	}
 	if err != nil {
 		// What was found holds; the fix cannot be made.
@@ -241,7 +238,7 @@ func (b *brokenPromise) Error() string {
 
 // fix works the fix out in an editor, and compares the file it gives with
 // the one read.
-func fix(path string, data []byte, before *grid.Workbook, res *CheckResult, prefix bool) (err error) {
+func fix(path string, data []byte, before *grid.Workbook, res *CheckResult, prefix bool, budget time.Duration) (err error) {
 	var ed fixEditor
 	if from := StreamFrom(); from >= 0 && int64(len(data)) >= from && !needsFull(before) {
 		ed, err = OpenAuto(path, data)
@@ -252,6 +249,7 @@ func fix(path string, data []byte, before *grid.Workbook, res *CheckResult, pref
 		return err
 	}
 	defer ed.Close()
+	ed.allow(budget)
 	if prefix {
 		for _, s := range before.Sheets {
 			s.Each(s.Used(), func(r, c int, cell *grid.Cell) {
@@ -524,7 +522,7 @@ func compare(wb *grid.Workbook, res *CheckResult, budget time.Duration) {
 	if budget <= 0 {
 		budget = 10 * time.Second
 	}
-	deadline := time.Now().Add(budget)
+	deadline := time.Now().Add(budget * patience)
 	rs := wbResolver(wb)
 	book := &gridBook{wb: wb, text: func(sheet string, row, col int, f string) string {
 		return rs.calcText(&formulaAt{sheet: sheet, row: row, col: col, text: f})

@@ -1,0 +1,147 @@
+# A sheet of another workbook, which is only read: its formulas read the copy,
+# and what reads a sheet that stays behind has its value.
+fixture museum.xlsx
+fixture bring/stock_xlsxwriter.xlsx
+fixture bring/plan_openpyxl.xlsx
+cp museum.xlsx book.xlsx
+cp stock_xlsxwriter.xlsx was.xlsx
+exec sheets sheet copy book.xlsx Stock --from stock_xlsxwriter.xlsx
+cmp stdout copied.out
+! finish
+cmp stock_xlsxwriter.xlsx was.xlsx
+exec sheets read book.xlsx Stock!A3:G14 --formulas
+cmp stdout formulas.out
+exec sheets read book.xlsx Stock!A3:G14
+cmp stdout values.out
+exec sheets lint book.xlsx
+! stdout Stock
+
+# Its table's formulas, its names and its rules follow it.
+exec sheets set book.xlsx Stock!B4 1000
+exec sheets read book.xlsx Stock!D4:D12
+stdout '^4	12500$'
+stdout '^12	5000$'
+exec sheets undo book.xlsx
+exec sheets undo book.xlsx
+cmp book.xlsx museum.xlsx
+
+# Under another name; again, and its table gets a name of its own.
+exec sheets sheet copy book.xlsx stock 'Old stock' --from stock_xlsxwriter.xlsx
+stdout '^copied stock from stock_xlsxwriter.xlsx to ''Old stock''$'
+exec sheets sheet copy book.xlsx Stock --from stock_xlsxwriter.xlsx
+stdout '^warning: its Excel table Stock_T is Stock_T[0-9]+ here$'
+exec sheets read book.xlsx Stock!D4 --formulas
+stdout 'Stock_T[0-9]+\[\[#This Row\],\[Qty\]\]|\[@Qty\]'
+
+# One line of a batch, with what is done to it after.
+cp museum.xlsx book.xlsx
+exec sheets do book.xlsx -f plan.txt
+stdout '^copied Plan from plan_openpyxl.xlsx to March$'
+exec sheets read book.xlsx March!A1:B8
+cmp stdout march.out
+exec sheets read book.xlsx Visits!H1
+stdout '1	123$'
+exec sheets undo book.xlsx
+cmp book.xlsx museum.xlsx
+
+# Tried only, and as JSON.
+exec sheets sheet copy book.xlsx Plan --from plan_openpyxl.xlsx --dry-run
+stdout '^dry run'
+stdout '^copied Plan from plan_openpyxl.xlsx$'
+cmp book.xlsx museum.xlsx
+exec sheets sheet copy book.xlsx Codes --from plan_openpyxl.xlsx --json
+stdout '"done":"copied Codes from plan_openpyxl.xlsx"'
+
+# Of a CSV file, the values, in the look of this workbook.
+exec sheets sheet copy book.xlsx rates Rates --from rates.csv
+stdout '^copied rates from rates.csv$'
+exec sheets read book.xlsx Rates
+cmp stdout rates.out
+
+# Refused, and nothing changed.
+cp museum.xlsx book.xlsx
+! exec sheets sheet copy book.xlsx Visits --from museum.xlsx
+stderr 'sheet "Visits" already exists: give the one from museum.xlsx a name of its own, as the last word'
+! exec sheets sheet copy book.xlsx Plan visits --from plan_openpyxl.xlsx
+stderr 'sheet "Visits" already exists'
+! exec sheets sheet copy book.xlsx Plan a/b --from plan_openpyxl.xlsx
+stderr 'sheet name "a/b"'
+! exec sheets sheet copy book.xlsx Nope --from plan_openpyxl.xlsx
+stderr 'sheet "Nope" not found in plan_openpyxl.xlsx \(sheets: Plan, Lists, Codes\)'
+! exec sheets sheet copy book.xlsx Plan --from none.xlsx
+stderr 'none.xlsx'
+! exec sheets sheet copy book.xlsx Visits Again --from book.xlsx
+stderr 'book.xlsx is the workbook itself: leave --from out'
+! exec sheets sheet copy rates.csv Plan --from plan_openpyxl.xlsx
+stderr 'CSV'
+! exec sheets sheet copy book.xlsx Visits
+stderr 'accepts 3 arg\(s\), received 2'
+cmp book.xlsx museum.xlsx
+
+-- plan.txt --
+sheet copy Plan March --from plan_openpyxl.xlsx
+set March!B2 5
+clear March!B6
+set Visits!H1 '=SUM(March!B2:B8)+38'
+-- rates.csv --
+Code,Rate,From
+A1,0.5,2026-01-05
+B2,1.25,2026-02-01
+-- copied.out --
+copied Stock from stock_xlsxwriter.xlsx
+sheets: Visits, Year so far, Stock
+warning: 2 formulas read Rates, which did not come: their values did (D11, D14)
+warning: 1 conditional format reads Rates, which did not come: the value read stands in it (C4:C8)
+warning: 2 validations read Rates, which did not come: the values read stand in them (E4:E8, B4:B8)
+warning: 1 sparkline reads Rates, which did not come: it is left out (H5)
+warning: 1 chart reads Rates, which did not come: it has the values as they were, and no longer follows them (Rates)
+warning: 1 link leads to Rates, which did not come: it is taken off (A18)
+warning: names came along as the copy's own: Floor, Qties
+change: 0 cells written, 0 values moved, 0 new errors, 0 new unknowns, 0 features lost, lint as before
+-- formulas.out --
+Stock!A3:G14 · grouped rows 12 · grouped columns F (folded)
+	A	B	C	D	E	F	G
+3	Item	Qty	Price	Value	Kind
+4	Anchor	4	12.5	=Stock_T[[#This Row],[Qty]]*Stock_T[[#This Row],[Price]]	Mid		=B4:B8*2
+5	Buoy	10	3.25	=Stock_T[[#This Row],[Qty]]*Stock_T[[#This Row],[Price]]	Mid		20
+6	Cleat	25	1.8	=Stock_T[[#This Row],[Qty]]*Stock_T[[#This Row],[Price]]	Mid		50
+7	Davit	1	480	=Stock_T[[#This Row],[Qty]]*Stock_T[[#This Row],[Price]]	Mid		2
+8	Eyelet	200	0.15	=Stock_T[[#This Row],[Qty]]*Stock_T[[#This Row],[Price]]	Mid		400
+9
+10	Total			=SUM(D4:D8)
+11	With tax			701.25
+12	Most			=MAX(Qties)*Floor
+13	Counted			2026-03-02
+14	Kind of it			Mid
+-- values.out --
+Stock!A3:G14 · grouped rows 12 · grouped columns F (folded)
+	A	B	C	D	E	F	G
+3	Item	Qty	Price	Value	Kind
+4	Anchor	4	12.5	50	Mid		8
+5	Buoy	10	3.25	32.5	Mid		20
+6	Cleat	25	1.8	45	Mid		50
+7	Davit	1	480	480	Mid		2
+8	Eyelet	200	0.15	30	Mid		400
+9
+10	Total			637.5
+11	With tax			701.25
+12	Most			1000
+13	Counted			2026-03-02
+14	Kind of it			Mid
+-- march.out --
+March!A1:B8
+	A	B
+1	Task	Hours
+2	Anchor	5
+3	Buoy	10
+4	Cleat	25
+5	Davit	1
+6	Eyelet
+7	sum of hours	41
+8		3
+-- rates.out --
+Rates!A1:C3
+	A	B	C
+1	Code	Rate	From
+2	A1	0.5	2026-01-05
+3	B2	1.25	2026-02-01

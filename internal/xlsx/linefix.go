@@ -267,15 +267,12 @@ type condSection struct {
 
 // holdConds takes the conditional formats out of the given sheets of a
 // package, for excelize to open it without them, and returns them by sheet
-// name.
-func holdConds(data []byte, which, styled map[string]bool) ([]byte, map[string]*condSection, error) {
+// name, and the sheets' parts.
+func holdConds(data []byte, which, styled map[string]bool) ([]byte, map[string]*condSection, map[string]string, error) {
 	held := map[string]*condSection{}
-	if len(which) == 0 && len(styled) == 0 {
-		return data, held, nil
-	}
 	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
-		return data, held, nil // the reader says what is wrong
+		return data, held, nil, nil // the reader says what is wrong
 	}
 	p := &pkg{files: map[string]*zip.File{}}
 	for _, zf := range zr.File {
@@ -283,7 +280,10 @@ func holdConds(data []byte, which, styled map[string]bool) ([]byte, map[string]*
 	}
 	_, _, sheets, err := p.workbookParts()
 	if err != nil {
-		return data, held, nil
+		return data, held, nil, nil
+	}
+	if len(which) == 0 && len(styled) == 0 {
+		return data, held, sheets, nil
 	}
 	stripped := map[string][]byte{}
 	styles, plain := p.withPlain()
@@ -310,7 +310,7 @@ func holdConds(data []byte, which, styled map[string]bool) ([]byte, map[string]*
 		}
 	}
 	if len(stripped) == 0 {
-		return data, held, nil
+		return data, held, sheets, nil
 	}
 	var out bytes.Buffer
 	zw := zip.NewWriter(&out)
@@ -319,21 +319,21 @@ func holdConds(data []byte, which, styled map[string]bool) ([]byte, map[string]*
 			// Stored: excelize reads it once, now.
 			w, err := zw.CreateHeader(&zip.FileHeader{Name: zf.Name, Method: zip.Store})
 			if err != nil {
-				return nil, nil, err
+				return nil, nil, nil, err
 			}
 			if _, err := w.Write(b); err != nil {
-				return nil, nil, err
+				return nil, nil, nil, err
 			}
 			continue
 		}
 		if err := copyRaw(zw, zf); err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 	}
 	if err := zw.Close(); err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
-	return out.Bytes(), held, nil
+	return out.Bytes(), held, sheets, nil
 }
 
 var (
@@ -500,12 +500,12 @@ func (e *Editor) condsOf(sheet string) *condSection {
 	return sec
 }
 
-// addConds adds the rules opts make over r to a sheet's conditional
+// addConds adds the rules opts make over cells to a sheet's conditional
 // formats, after its others. excelize draws them, on a sheet of its own.
-func (e *Editor) addConds(sheet string, r grid.Range, opts []excelize.ConditionalFormatOptions) error {
+func (e *Editor) addConds(sheet string, cells []grid.Range, opts []excelize.ConditionalFormatOptions) error {
 	sf := excelize.NewFile()
 	defer sf.Close()
-	if err := sf.SetConditionalFormat("Sheet1", r.String(), opts); err != nil {
+	if err := sf.SetConditionalFormat("Sheet1", sqrefOfRanges(cells), opts); err != nil {
 		return err
 	}
 	buf, err := sf.WriteToBuffer()
@@ -536,7 +536,7 @@ func (e *Editor) addConds(sheet string, r grid.Range, opts []excelize.Conditiona
 	made, _ := condsIn(part)
 	blocks, ext := made.blocks, made.ext
 	if made.empty() {
-		return fmt.Errorf("conditional format over %s not made", r)
+		return fmt.Errorf("conditional format over %s not made", sqrefOfRanges(cells))
 	}
 	sec := e.condsOf(sheet)
 	// After the sheet's others, which come first: priorities below theirs

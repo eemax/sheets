@@ -11,6 +11,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
@@ -25,7 +26,8 @@ import (
 // copied as they are. Formula results are computed from the parsed cells
 // (see stream_calc.go).
 //
-// It does the edits large files mostly get: setting cells and rows. For
+// It does the edits large files mostly get: setting cells and rows, and a sort
+// of plain rows (see stream_sort.go). For
 // anything else it returns errUpgrade, and the caller (see Auto) hands
 // the work to the full editor.
 
@@ -66,15 +68,24 @@ type streamCell struct {
 
 // StreamEditor: see above.
 type StreamEditor struct {
+	budget  time.Duration // see Editor.budget
 	typedAs typedAs
-	path    string
-	data    []byte
-	zr      *zip.Reader
-	p       *pkg
-	wbPath  string
-	parts   map[string]string // sheet name → its part
-	wb      *grid.Workbook    // as opened
-	tables  []tableSource     // Excel tables as opened
+	// st is the held workbook edited, when a program holds it, facts what is
+	// known of it, and known its formulas looked at (see facts.go, quick.go).
+	st     *State
+	facts  *facts
+	loose  bool // the file is written for the next command of a run (see loose.go)
+	known  *knownFormulas
+	shared bool // wb's cells are the held workbook's
+	path   string
+	data   []byte
+	zr     *zip.Reader
+	p      *pkg
+	wbPath string
+	parts  map[string]string // sheet name → its part
+	wb     *grid.Workbook    // as opened
+	laid   func() map[string]*layout
+	tables []tableSource // Excel tables as opened
 
 	ops       []streamOp
 	edits     map[string]map[[2]int]*streamCell // lower-cased sheet → cell where it is now → content
@@ -110,6 +121,14 @@ type StreamEditor struct {
 	kept     []Kept          // cells that do not show what was typed (see kept.go)
 	own      map[cellKey]int // of those, the style the file gave it
 	wrote    int
+	// sorted is the sort made, if one was, and carried what the formulas it
+	// moved showed (see stream_sort.go).
+	sorted  *rowsSorted
+	carried map[cellKey]carryKind
+	// computed are its results, and partial says some could not be worked
+	// out here, for what their formulas read.
+	computed *calcResult
+	partial  bool
 	// ungrown undoes what growAll did, for a save the full editor takes over.
 	ungrown func()
 }
@@ -140,38 +159,31 @@ func (s *StreamEditor) mergesNow(sheet string) []grid.Range {
 	return ms
 }
 
-func openStream(path string, data []byte) (*StreamEditor, error) {
-	s := &StreamEditor{path: path, data: data, edits: map[string]map[[2]int]*streamCell{}, expand: map[string]bool{},
+func newStream(path string) *StreamEditor {
+	return &StreamEditor{path: path, edits: map[string]map[[2]int]*streamCell{}, expand: map[string]bool{},
 		changed: map[cellKey]string{}, recompute: map[cellKey]bool{}, extent: map[string]grid.Range{}}
+}
+
+func openStream(path string, data []byte) (*StreamEditor, error) {
+	s := newStream(path)
+	if err := s.openParts(data); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
 	var err error
-	if data, err = splitNotes(withStyles(data)); err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
-	}
-	s.data = data
-	if s.zr, err = zip.NewReader(bytes.NewReader(data), int64(len(data))); err != nil {
-		return nil, fmt.Errorf("%s: not an xlsx file: %w", path, err)
-	}
-	s.p = &pkg{files: map[string]*zip.File{}}
-	for _, zf := range s.zr.File {
-		s.p.files[strings.ToLower(zf.Name)] = zf
-	}
-	if s.wbPath, _, s.parts, err = s.p.workbookParts(); err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
-	}
-	if s.wb, err = ReadBytes(data); err != nil {
+	if s.wb, s.laid, err = readLaid(s.data, true); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	s.wb.Path = path
-	for _, name := range slices.Sorted(maps.Keys(s.parts)) {
-		for _, t := range s.p.sheetParts(s.parts[name]).tables {
-			s.tables = append(s.tables, tableSource{sheet: name, tablePart: t})
-		}
-	}
 	return s, nil
 }
 
 // Workbook returns the contents as they were when the file was opened.
-func (s *StreamEditor) Workbook() *grid.Workbook { return s.wb }
+func (s *StreamEditor) Workbook() *grid.Workbook {
+	if s.sorted != nil {
+		return s.sorted.wb
+	}
+	return s.wb
+}
 
 // Created is false: a new file has nothing to stream.
 func (s *StreamEditor) Created() bool { return false }
@@ -430,6 +442,14 @@ func (s *StreamEditor) formulasNow() map[cellKey]*formulaAt {
 				replaced[keyOf(sh.Name, now, c)] = &formulaAt{pending: cell.Pending, stored: valueOf(cell), staleRes: staleOf(cell)}
 				return
 			}
+			if s.sorted.in(sh.Name, r, c) {
+				nf := &formulaAt{sheet: sh.Name, row: r, col: c, text: cell.Formula, pending: true, written: true}
+				if was := s.sorted.wb.Sheet(sh.Name).Get(r, c); was.Formula != "" {
+					nf.notePrior(&formulaAt{pending: was.Pending, stored: valueOf(was), staleRes: staleOf(was)})
+				}
+				all[keyOf(sh.Name, r, c)] = nf
+				return
+			}
 			text := cell.Formula
 			if len(s.ops) > 0 {
 				text = s.rewrite(text, sh.Name)
@@ -606,6 +626,9 @@ func (s *StreamEditor) usedNow(sheet string) grid.Range {
 
 // Set writes one value, as Editor.Set does.
 func (s *StreamEditor) Set(sheet string, row, col int, v input.Value) error {
+	if s.sorted != nil {
+		return errUpgrade
+	}
 	s.typedAs.note(sheet, row, col, v.Num, v.Typed)
 	if v.Formula != "" {
 		if err := formula.Check(v.Formula); err != nil {
@@ -759,6 +782,9 @@ func (s *StreamEditor) lines(sheet string, op streamOp) error {
 		return err
 	}
 	op.sheet = name
+	if s.sorted != nil {
+		return errUpgrade
+	}
 	if s.anySpills() || s.anyLegacy() || s.anyWhatIf() {
 		return errUpgrade // arrays whose results move: the full editor
 	}
@@ -849,11 +875,20 @@ func (s *StreamEditor) lines(sheet string, op streamOp) error {
 		m := op.moved(f.text, f.sheet)
 		return op.grown(m, f.sheet) != m
 	}
-	for k, f := range before {
-		if s.recompute[k] || grows(f) || movedResult(rs, f.sheet, f.row, f.col, f.text, name, hit) {
-			if k2, ok := rekey(k); ok {
-				recompute[k2] = true
-			}
+	keys := slices.Collect(maps.Keys(before))
+	reach := make([]bool, len(keys))
+	sideBySide(len(keys), func(from, to int) {
+		for i := from; i < to; i++ {
+			f := before[keys[i]]
+			reach[i] = s.recompute[keys[i]] || grows(f) || movedResult(rs, f.sheet, f.row, f.col, f.text, name, hit)
+		}
+	})
+	for i, k := range keys {
+		if !reach[i] {
+			continue
+		}
+		if k2, ok := rekey(k); ok {
+			recompute[k2] = true
 		}
 	}
 	changed := map[cellKey]string{}

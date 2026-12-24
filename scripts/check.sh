@@ -18,6 +18,7 @@ timed="$timed|TestCheckAgainstLarge|TestLostFeaturesMany|TestChangeLarge"
 timed="$timed|TestGroupManyLines|TestTypedAsExcel|TestLongTexts|TestFoldedAwayOfManyGroups"
 timed="$timed|TestSightLarge|TestPaintStripes|TestDamagedFiles|TestFuzz|TestEditsDeterministic|TestHangIsAFinding|TestSlowEditIsNoHang"
 timed="$timed|TestRunawaysStop|TestRunawaysTogether|TestCostsAreCounted"
+timed="$timed|TestTypedNamesAndTables|TestWarming" # 5 s for the work beside to end
 timed="^($timed)\$"
 
 # -json for an exact count; the summary prints each package's line and a failing test's output.
@@ -125,7 +126,15 @@ case $mode in
     go vet ./...
     start plain -skip "$timed" -count=1 -timeout 30m ./...
     SHEETS_STREAM=always start stream -skip "$timed" -count=1 -timeout 30m $stream_pkgs
-    start race -race -skip "$timed" -count=1 -timeout 30m ./...
+    # internal/cli is the longest under -race and goes test by test: in three
+    # parts of about the same length (TestFinish… and TestFollow…; TestExcelEdits
+    # and TestEverySaveOpens), the last all that the others are not. On a busy
+    # machine each takes four times as long, and has 30 minutes.
+    first='^TestF' second='^TestE'
+    start race -race -skip "$timed" -count=1 -timeout 30m $(go list ./... | grep -v '/internal/cli$')
+    start race-cli-1 -race -run "$first" -skip "$timed" -count=1 -timeout 30m ./internal/cli
+    start race-cli-2 -race -run "$second" -skip "$timed" -count=1 -timeout 30m ./internal/cli
+    start race-cli-3 -race -skip "$first|$second|$timed" -count=1 -timeout 30m ./internal/cli
     show
     # Those with a limit, on their own (see timed).
     start plain-timed -p 1 -run "$timed" -count=1 -timeout 30m ./...

@@ -1,0 +1,41 @@
+# What is said of a look painted over is what is seen, and what will be.
+
+# A rule that judges its cells together says so where others change with it.
+stdin n.csv
+exec sheets write t.xlsx S!A1
+exec sheets cond t.xlsx S!A2:A8 'top 3' 'fill=#FF0000'
+exec sheets style t.xlsx S!A2:A3 fill=yellow
+stdout '^note: both cells of S!A2:A3 still show #FF0000: .* as in Excel. It judges its cells together: without these, A5, A6 look different. To take these cells out of it: sheets cond t.xlsx ''S!A2:A3'' --clear$'
+exec sheets style t.xlsx S!A5:A6 fill=yellow
+! stdout '^note'
+exec sheets cond t.xlsx 'S!A2:A3' --clear
+exec sheets style t.xlsx S!A5:A6 fill=yellow
+stdout '^note: both cells of S!A5:A6 still show #FF0000'
+exec sheets style t.xlsx S!A2:A3 fill=yellow
+! stdout '^note'
+# Not where every cell leaves, nor where the others look as they did.
+exec sheets style t.xlsx S!A4:A8 fill=yellow
+stdout '^note: 3 of 5 cells of S!A4:A8 .* as in Excel. To take these'
+exec sheets cond t.xlsx S!B2:B8 'top 3' 'fill=#FF0000'
+exec sheets style t.xlsx S!B2 fill=yellow
+! stdout '^note'
+
+# One rule in doubt leaves what is certain of another as it is.
+stdin n.csv
+exec sheets write x.xlsx S!A1
+exec sheets cond x.xlsx S!A2:B8 '=MOD(ROW(),2)=1' 'fill=#F2F2F2'
+exec sheets cond x.xlsx S!A2:B8 '=RAND()>0.5' bold
+exec sheets style x.xlsx S!A2:B8 fill=yellow bold=false
+stdout '^note: 6 of 14 cells of S!A2:B8 still show #F2F2F2: the conditional format on A2:B8 paints over a cell''s own fill, as in Excel. The conditional format on A2:B8 may paint over the bold of 14 cells, which could not be worked out: it is by chance. To take these cells out of them: '
+exec sheets style x.xlsx S!A2:B8 fill=yellow
+stdout '^note: 6 of 14 cells of S!A2:B8 still show #F2F2F2: .* own fill, as in Excel. To take'
+
+-- n.csv --
+One,Two
+9,1
+8,2
+7,3
+6,4
+5,5
+4,6
+3,7

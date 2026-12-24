@@ -12,9 +12,12 @@ import (
 	"io"
 	"path"
 	"regexp"
+	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/eemax/sheets/internal/cache"
 	"github.com/eemax/sheets/internal/grid"
@@ -22,6 +25,15 @@ import (
 
 // Read loads a workbook from disk.
 func Read(filename string) (*grid.Workbook, error) {
+	if st, ok := HeldState(filename); ok && st != nil && !st.whole() {
+		// Its size is asked for by few: the file is not written for it.
+		wb, err := st.Cells()
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", filename, err)
+		}
+		wb.Path, wb.Size = filename, -1
+		return wb, nil
+	}
 	data, err := readFile(filename)
 	if err != nil {
 		return nil, err
@@ -38,37 +50,49 @@ func Read(filename string) (*grid.Workbook, error) {
 // ReadBytes parses an xlsx package held in memory. A large file is kept
 // parsed in the cache, so reading it again skips the parse.
 func ReadBytes(data []byte) (*grid.Workbook, error) {
-	if len(data) < cache.MinSize || cache.Disabled() {
-		wb, _, _, err := parseFor(data, false)
-		return wb, err
+	wb, _, err := readLaid(data, false)
+	return wb, err
+}
+
+// readLaid is ReadBytes, and gives the sheets' layouts too: laid works them
+// out when they are asked for, nil where it cannot. For who does not edit they are
+// without the styled cells, but where the file is kept in the cache: the edit
+// that follows takes them from there.
+func readLaid(data []byte, editing bool) (wb *grid.Workbook, laid func() map[string]*layout, err error) {
+	if st := stateOf(data); st != nil {
+		wb, err := st.Cells()
+		return wb, st.layouts, err
+	}
+	if len(data) < cache.MinSize || cache.Disabled() || inMemory() {
+		wb, lays, _, err := parseFor(data, editing)
+		return wb, func() map[string]*layout { return lays }, err
 	}
 	key := cache.Key("xlsx", data)
 	if b, ok := cache.Get(key); ok {
 		wb := &grid.Workbook{}
-		if len(b) > 0 && wb.UnmarshalBinary(b[1:]) == nil {
-			if b[0] == 1 {
+		if pending, lays, rest, ok := cutLayouts(b); ok && wb.UnmarshalBinary(rest) == nil {
+			if pending {
 				wb.Resolver = &calc{wb: wb}
 			}
 			wb.Linked = linkedIn(data)
-			return wb, nil
+			lays = bytes.Clone(lays) // not all of b
+			return wb, func() map[string]*layout { return decodeLayouts(lays) }, nil
 		}
 		cache.Remove(key)
 	}
-	wb, _, _, err := parseFor(data, false)
+	wb, lays, _, err := parseFor(data, true)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	cache.PutFrom(key, func(w io.Writer) error {
-		pending := byte(0)
-		if wb.Resolver != nil {
-			pending = 1
-		}
-		if _, err := w.Write([]byte{pending}); err != nil {
-			return err
-		}
-		return wb.WriteBinary(w)
-	})
-	return wb, nil
+	if head, err := encodeLayouts(wb.Resolver != nil, lays); err == nil {
+		cache.PutFrom(key, func(w io.Writer) error {
+			if _, err := w.Write(head); err != nil {
+				return err
+			}
+			return wb.WriteBinary(w)
+		})
+	}
+	return wb, func() map[string]*layout { return lays }, nil
 }
 
 // layout is formatting the reader saw that the grid model does not carry:
@@ -88,6 +112,8 @@ type layout struct {
 	styled bool      // a column has a style
 	// valueMeta: a cell carries value metadata (see richerrors.go).
 	valueMeta bool
+	// looks are the styles of its rows and cells, where they were asked for.
+	looks *sheetLooks
 }
 
 // tablePart is an Excel table (Insert › Table) as stored: its part, its
@@ -128,21 +154,34 @@ func parse(data []byte) (wb *grid.Workbook, layouts map[string]*layout, stamped 
 // parseFor is parse, without the styled cells of the layouts when nothing is
 // to be edited.
 func parseFor(data []byte, editing bool) (wb *grid.Workbook, layouts map[string]*layout, stamped *stamp, err error) {
+	p, err := packageOf(data)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	p.reading = !editing
+	return p.parse()
+}
+
+func packageOf(data []byte) (*pkg, error) {
 	if bytes.HasPrefix(data, oleMagic) {
-		return nil, nil, nil, fmt.Errorf("file is password-protected or in the legacy .xls format; save it as an unencrypted .xlsx")
+		return nil, fmt.Errorf("file is password-protected or in the legacy .xls format; save it as an unencrypted .xlsx")
 	}
 	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
-		return nil, nil, nil, fmt.Errorf("not an xlsx file: %w", err)
+		return nil, fmt.Errorf("not an xlsx file: %w", err)
 	}
 	if err := unpacks(zr, len(data)); err != nil {
-		return nil, nil, nil, err
+		return nil, err
 	}
-	p := &pkg{files: map[string]*zip.File{}, reading: !editing}
+	p := &pkg{files: map[string]*zip.File{}}
 	for _, f := range zr.File {
 		p.files[strings.ToLower(f.Name)] = f
 	}
+	return p, nil
+}
 
+// parse is parse for a package opened.
+func (p *pkg) parse() (wb *grid.Workbook, layouts map[string]*layout, stamped *stamp, err error) {
 	wbPath := "xl/workbook.xml"
 	if rels, err := p.rels("_rels/.rels", ""); err == nil {
 		for _, r := range rels {
@@ -177,9 +216,11 @@ func parseFor(data []byte, editing bool) (wb *grid.Workbook, layouts map[string]
 		wb.Date1904 = wbx.Pr.Date1904 == "1" || wbx.Pr.Date1904 == "true"
 	}
 	stale := wbx.Calc != nil && truthy(wbx.Calc.FullCalcOnLoad)
+	var stamping sync.WaitGroup // while the sheets are read
 	if stale {
-		stamped = p.stamped()
+		stamping.Go(func() { stamped = p.stamped() })
 	}
+	defer stamping.Wait()
 
 	var sst []string
 	if sstPath != "" {
@@ -198,6 +239,16 @@ func parseFor(data []byte, editing bool) (wb *grid.Workbook, layouts map[string]
 	pending := false
 	layouts = map[string]*layout{}
 	var people map[string]string // who wrote comment threads, read when needed
+	type reading struct {
+		part    string
+		sh      *grid.Sheet
+		lay     *layout
+		pending bool
+		err     error
+	}
+	var readings []*reading
+	var sheets sync.WaitGroup // the sheets' cells, several sheets at once
+	turn := make(chan struct{}, runtime.GOMAXPROCS(0))
 	for _, s := range wbx.Sheets {
 		rel, ok := relByID[s.relID()]
 		if !ok || !strings.HasSuffix(rel.Type, "/worksheet") {
@@ -206,18 +257,35 @@ func parseFor(data []byte, editing bool) (wb *grid.Workbook, layouts map[string]
 		sh := grid.NewSheet(s.Name)
 		sh.Hidden = s.State == "hidden" || s.State == "veryHidden"
 		lay := &layout{spills: map[[2]int]grid.Range{}}
+		if p.withLooks {
+			lay.looks = &sheetLooks{}
+		}
 		layouts[s.Name] = lay
-		old := func(int, int) bool { return true }
-		if !stale {
-			old = nil
-		} else if stamped != nil {
-			old = stamped.doubts(s.Name)
+		rd := &reading{part: rel.Target, sh: sh, lay: lay}
+		readings = append(readings, rd)
+		sheets.Go(func() {
+			turn <- struct{}{}
+			defer func() { <-turn }()
+			rd.pending, rd.err = p.worksheet(rd.part, sh, lay, sst, xfFmt, rich, nil)
+		})
+	}
+	sheets.Wait()
+	stamping.Wait()
+	for _, rd := range readings {
+		sh, lay := rd.sh, rd.lay
+		if rd.err != nil {
+			return nil, nil, nil, fmt.Errorf("reading sheet %q: %w", sh.Name, damaged(rd.err))
 		}
-		hasPending, err := p.worksheet(rel.Target, sh, lay, sst, xfFmt, rich, old)
-		if err != nil {
-			return nil, nil, nil, fmt.Errorf("reading sheet %q: %w", s.Name, damaged(err))
+		if stale {
+			old := func(int, int) bool { return true }
+			if stamped != nil {
+				old = stamped.doubts(sh.Name)
+			}
+			if old != nil && sh.Doubt(old) {
+				rd.pending = true
+			}
 		}
-		parts := p.sheetParts(rel.Target)
+		parts := p.sheetParts(rd.part)
 		for _, t := range parts.tables {
 			sh.Tables = append(sh.Tables, grid.NamedTable{Name: t.name, Range: t.ref, Totals: t.totals, Headless: t.headers == 0, Filter: t.filter && t.headers > 0, Choice: t.choice, FilterXML: chosenFilter(t), Columns: columnNames(t.xml), Calculated: calculatedFormulas(t.xml), Style: tableStyleName(t.xml)})
 		}
@@ -241,7 +309,7 @@ func parseFor(data []byte, editing bool) (wb *grid.Workbook, layouts map[string]
 			a, b := sh.Spills[i], sh.Spills[j]
 			return a.R1 < b.R1 || a.R1 == b.R1 && a.C1 < b.C1
 		})
-		pending = pending || hasPending
+		pending = pending || rd.pending
 		wb.Sheets = append(wb.Sheets, sh)
 	}
 	for _, n := range wbx.Names {
@@ -299,6 +367,8 @@ type pkg struct {
 	files map[string]*zip.File
 	// now holds parts that differ by now from the files, by lower-cased name.
 	now map[string][]byte
+	// withLooks has parse read the styles of all rows and cells too.
+	withLooks bool
 	// reading: which cells have a style is of no use to who reads this.
 	reading bool
 }
@@ -322,6 +392,18 @@ func (p *pkg) decode(name string, v any) error {
 	}
 	defer r.Close()
 	return xml.NewDecoder(r).Decode(v)
+}
+
+// size is how long a part is, as far as its package says.
+func (p *pkg) size(name string) int {
+	k := strings.ToLower(strings.TrimPrefix(name, "/"))
+	if b, ok := p.now[k]; ok {
+		return len(b)
+	}
+	if f := p.files[k]; f != nil {
+		return int(min(f.UncompressedSize64, 1<<40))
+	}
+	return 0
 }
 
 type xRel struct {
@@ -578,7 +660,13 @@ func (p *pkg) raw(name string) ([]byte, error) {
 		return nil, err
 	}
 	defer r.Close()
-	return io.ReadAll(r)
+	size := uint64(0)
+	if f := p.files[strings.ToLower(strings.TrimPrefix(name, "/"))]; f != nil {
+		size = min(f.UncompressedSize64, 1<<26) // what the file says, which need not be so
+	}
+	buf := bytes.NewBuffer(make([]byte, 0, size+bytes.MinRead))
+	_, err = buf.ReadFrom(r)
+	return buf.Bytes(), err
 }
 
 type sharedFormula struct {
@@ -586,28 +674,26 @@ type sharedFormula struct {
 	text     string
 }
 
-// worksheet streams one sheet's XML into sh. It reports whether any formula
-// value is pending.
-func (p *pkg) worksheet(name string, sh *grid.Sheet, lay *layout, sst []string, xfFmt []uint16, rich map[int]string, stale func(row, col int) bool) (pending bool, err error) {
-	emptySheet, emptyLayout := *sh, *lay
-	err = p.readPart(name, func(x *scanner) error {
-		*sh, *lay = emptySheet, emptyLayout
-		lay.spills = map[[2]int]grid.Range{}
-		pending, err = readSheet(&sheetScanner{scanner: x, sst: sst, shared: map[string]sharedFormula{}, sheet: sh, reading: p.reading}, lay, xfFmt, rich, stale)
-		return err
-	})
-	return pending, err
-}
-
-func readSheet(x *sheetScanner, lay *layout, xfFmt []uint16, rich map[int]string, stale func(row, col int) bool) (bool, error) {
-	sh := x.sheet
+// readRows reads a sheet's XML, or a piece of it, into rd.
+func readRows(x *sheetScanner, rd *rowsRead, xfFmt []uint16, rich map[int]string, stale func(row, col int) bool) (bool, error) {
+	sh, lay := rd.sh, rd.lay
+	x.sheet, x.base, x.shared = sh, rd.base, rd.shared
 	row, col := 0, 0
 	pending, custom := false, false
 	attr := func(name string) string { return string(x.attr(name)) }
 	var filter *strings.Builder // the sheet's own, as it is read
+	looks := lay.looks
+	var line []int32 // the styles of the row's cells, where they are asked for
+	endRow := func() {
+		if looks != nil && len(line) > 0 {
+			looks.rows[len(looks.rows)-1].cells = slices.Clone(line)
+			line = line[:0]
+		}
+	}
 	for {
 		if err := x.next(); err == io.EOF {
 			x.endRow()
+			endRow()
 			return pending, nil
 		} else if err != nil {
 			return false, err
@@ -619,6 +705,10 @@ func readSheet(x *sheetScanner, lay *layout, xfFmt []uint16, rich map[int]string
 				}
 				filter = nil
 			}
+		}
+		if looks != nil && x.kind == endToken && string(x.name) == "sheetData" {
+			endRow()
+			looks = nil // what follows has rows of its own: where a control stands
 		}
 		if x.kind != startToken {
 			continue
@@ -632,6 +722,12 @@ func readSheet(x *sheetScanner, lay *layout, xfFmt []uint16, rich map[int]string
 				}
 			}
 			col = 0
+			if looks != nil {
+				endRow()
+				if !looks.begin(row-rd.base, attr) {
+					return false, errRowOrder
+				}
+			}
 			if st := attr("s"); st != "" && st != "0" {
 				lay.rows = append(lay.rows, row)
 			}
@@ -676,6 +772,10 @@ func readSheet(x *sheetScanner, lay *layout, xfFmt []uint16, rich map[int]string
 			if err1 != nil || err2 != nil || lo < 1 || hi < lo {
 				continue
 			}
+			if looks != nil {
+				id, _ := strconv.Atoi(attr("style"))
+				looks.cols = append(looks.cols, colLook{lo, hi, id})
+			}
 			hi = min(hi, grid.MaxCols)
 			if truthy(attr("hidden")) {
 				sh.HiddenCols = grid.AddRun(sh.HiddenCols, lo, hi)
@@ -709,6 +809,12 @@ func readSheet(x *sheetScanner, lay *layout, xfFmt []uint16, rich map[int]string
 				case "vm":
 					vm, _ = strconv.Atoi(string(a.value))
 				}
+			}
+			if looks != nil && len(looks.rows) > 0 {
+				for len(line) < col {
+					line = append(line, -1)
+				}
+				line[col-1] = int32(max(style, 0))
 			}
 			c, arrayRef, whatIf, err := x.cell(typ, row, col)
 			if err != nil {
@@ -758,6 +864,9 @@ func readSheet(x *sheetScanner, lay *layout, xfFmt []uint16, rich map[int]string
 				pending = true
 			}
 			if !c.IsEmpty() {
+				if rd.base > 0 && row <= rd.base {
+					return false, errRowOrder
+				}
 				if err := x.set(row, col, c); err != nil {
 					return false, err
 				}

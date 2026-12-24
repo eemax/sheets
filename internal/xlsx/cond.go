@@ -335,8 +335,8 @@ func (l *Look) dxf() *excelize.Style {
 	return s
 }
 
-// addRule adds a conditional format to a range.
-func (e *Editor) addRule(sheet string, r grid.Range, ru rule) error {
+// addRule adds a conditional format to ranges.
+func (e *Editor) addRule(sheet string, cells []grid.Range, ru rule) error {
 	opts := ru.opts
 	if ru.look != nil {
 		id, err := e.f.NewConditionalStyle(ru.look.dxf())
@@ -345,7 +345,7 @@ func (e *Editor) addRule(sheet string, r grid.Range, ru rule) error {
 		}
 		opts.Format = &id
 	}
-	return e.addConds(sheet, r, []excelize.ConditionalFormatOptions{opts})
+	return e.addConds(sheet, cells, []excelize.ConditionalFormatOptions{opts})
 }
 
 // A CondFormat is a conditional format as it stands in a sheet.

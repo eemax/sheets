@@ -83,7 +83,7 @@ columns in different units on one axis.`,
 			if cmd.Flags().Changed("title") && strings.TrimSpace(title) == "" {
 				return errors.New("--title is empty: every chart has a title; leave the flag out for the columns' names")
 			}
-			spec, res, err := chartSpec(ed.Workbook(), args[1], x, y, typ, stacked, title, at, size)
+			spec, res, err := a.chartSpec(ed.Workbook(), args[1], x, y, typ, stacked, title, at, size)
 			if err != nil {
 				return err
 			}
@@ -212,7 +212,7 @@ func chartLine(c grid.Chart) string {
 }
 
 // chartSpec works out a chart of a table from the flags.
-func chartSpec(wb *grid.Workbook, source, x string, y []string, typ string, stacked bool, title, at, size string) (book.ChartSpec, *chartResult, error) {
+func (a *app) chartSpec(wb *grid.Workbook, source, x string, y []string, typ string, stacked bool, title, at, size string) (book.ChartSpec, *chartResult, error) {
 	var spec book.ChartSpec
 	t, err := chartTable(wb, source)
 	if err != nil {
@@ -224,12 +224,14 @@ func chartSpec(wb *grid.Workbook, source, x string, y []string, typ string, stac
 	find := func(name string) (int, bool) {
 		for i, c := range t.Columns {
 			if strings.EqualFold(c.Name, strings.TrimSpace(name)) {
+				a.tookColumn(t.Sheet, t.Body().R1, c.Index(), name, "", true)
 				return i, true
 			}
 		}
 		if col, ok := grid.ColIndex(strings.TrimSpace(name)); ok {
 			for i, c := range t.Columns {
 				if c.Index() == col {
+					a.tookColumn(t.Sheet, t.Body().R1, col, name, "", false)
 					return i, true
 				}
 			}

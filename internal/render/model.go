@@ -4,11 +4,9 @@
 package render
 
 import (
-	"bytes"
 	"fmt"
 	"image/color"
 	"math"
-	"os"
 	"regexp"
 	"slices"
 	"strconv"
@@ -97,7 +95,7 @@ var defaultLook = &look{size: 11, ink: color.RGBA{0, 0, 0, 255}}
 
 // load builds the drawing model of a sheet.
 func load(path string, opts Options) (*sheet, error) {
-	data, err := os.ReadFile(path)
+	data, err := xlsx.Peek(path)
 	if err != nil {
 		return nil, err
 	}
@@ -188,7 +186,7 @@ func load(path string, opts Options) (*sheet, error) {
 		}
 		var err error
 		if all == nil {
-			all, err = excelize.OpenReader(bytes.NewReader(data))
+			all, err = xlsx.OpenExcelize(data)
 		}
 		return all, err
 	}
@@ -360,7 +358,7 @@ func load(path string, opts Options) (*sheet, error) {
 // cell excelize also reads every merge and the cell's text, and one of those
 // being wrong is no reason not to draw the rest.
 func openSheet(data []byte, sheet string) (*excelize.File, error) {
-	f, err := excelize.OpenReader(bytes.NewReader(data))
+	f, err := xlsx.OpenExcelize(data)
 	if err != nil {
 		return nil, err
 	}

@@ -35,6 +35,7 @@ type scriptResult struct {
 	Done     []string        `json:"done,omitempty"` // what else it changed: rows, sheets, styling
 	Formulas *formulaReport  `json:"formulas,omitempty"`
 	Warnings []string        `json:"warnings,omitempty"`
+	Notes    []string        `json:"notes,omitempty"` // styling that conditional formats paint over
 }
 
 func (a *app) scriptCmd() *cobra.Command {
@@ -91,7 +92,7 @@ for at most --timeout.
 				src = []byte(code)
 			case len(argv) == 2:
 				name = filepath.Base(argv[1])
-				if src, err = os.ReadFile(argv[1]); err != nil {
+				if src, err = a.readFile(argv[1]); err != nil {
 					return err
 				}
 			default:
@@ -111,7 +112,7 @@ for at most --timeout.
 				return err
 			}
 			defer b.End()
-			a.session = batchSession(file, b.Start())
+			a.begins(file, b)
 			s := newScriptSession(a, file)
 			defer s.close()
 			res := scriptResult{File: file, DryRun: a.dryRun}
@@ -135,6 +136,7 @@ for at most --timeout.
 			}
 			res.Formulas, res.Warnings = s.report, s.warningList()
 			a.ended(b)
+			res.Notes = a.stylingPaintedOver(b)
 			if !a.dryRun {
 				if err := b.Commit(); err != nil {
 					return err
@@ -176,6 +178,9 @@ func (a *app) printScript(res scriptResult) {
 	}
 	a.printFormulaReport(res.Formulas)
 	a.printWarnings(res.Warnings)
+	for _, n := range res.Notes {
+		a.printf("note: %s\n", n)
+	}
 	if res.Saved {
 		a.hint("sheets diff %s", shellQuote(res.File))
 	}

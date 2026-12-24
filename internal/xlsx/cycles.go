@@ -41,7 +41,7 @@ type columnTree struct {
 // formula to each formula it reads (through the column trees for ranges).
 // The cells an array formula fills stand for that formula (arrays gives a
 // sheet's).
-func newCycleGraph(fs []*formulaAt, deps func(f *formulaAt) ([]formula.Ref, bool), arrays func(sheet string) []grid.Range) *cycleGraph {
+func newCycleGraph(fs []*formulaAt, deps func(i int, f *formulaAt) ([]formula.Ref, bool), arrays func(sheet string) []grid.Range) *cycleGraph {
 	g := &cycleGraph{n: len(fs), fs: fs, id: map[*formulaAt]int{}, at: map[cellKey]int{}, fills: map[*formulaAt]bool{}}
 	g.edges = make([][]int32, len(fs))
 	at := g.at
@@ -91,8 +91,11 @@ func newCycleGraph(fs []*formulaAt, deps func(f *formulaAt) ([]formula.Ref, bool
 		g.build(t, 0, 0, len(t.rows)-1)
 		sheetCols[k.sheet] = append(sheetCols[k.sheet], k.col)
 	}
+	for _, cs := range sheetCols {
+		sort.Ints(cs) // so that of two reasons the same one is given each time
+	}
 	for i, f := range fs {
-		refs, whole := deps(f)
+		refs, whole := deps(i, f)
 		g.loose = g.loose || !whole
 		for _, r := range refs {
 			sheet := strings.ToLower(r.Sheet)
@@ -284,12 +287,25 @@ func valueDeps(text string) formula.Deps {
 	return d
 }
 
+// readsPlainly tells whether what a formula depends on is what it reads the
+// values of, no more and no less: valueReads then says the same as ranges.
+func readsPlainly(text string, d formula.Deps) bool {
+	return len(d.Stretches)+len(d.Joins)+len(d.Spans) == 0 && !d.Multi && !formula.AsksShape(text)
+}
+
 // valueReads is what a formula reads the values of. whole is false when it
 // may read more than that, which only computing it tells. Of a volatile
 // formula nothing is said: =IF(A1="",TODAY(),B1) in B1 refers to itself, and
 // Excel shows the date.
 func (rs *resolver) valueReads(f *formulaAt) (refs []formula.Ref, whole bool) {
 	text := calcOf(f)
+	if rs.told != nil {
+		return rs.told.reads(rs, f, text)
+	}
+	return rs.readsOf(f, text)
+}
+
+func (rs *resolver) readsOf(f *formulaAt, text string) (refs []formula.Ref, whole bool) {
 	d := valueDeps(text)
 	_, loose, ok := rs.beyond(f.sheet, f.row, f.col, d, 0)
 	if loose || !ok {

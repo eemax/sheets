@@ -17,6 +17,7 @@ type sheetScanner struct {
 	sst    []string
 	shared map[string]sharedFormula
 	sheet  *grid.Sheet
+	base   int // the row before the sheet's first: it may be a piece of one
 	// reading leaves out what only editing needs (see parseFor).
 	reading bool
 
@@ -38,7 +39,7 @@ func (x *sheetScanner) set(row, col int, c grid.Cell) error {
 	if row != x.row {
 		x.endRow()
 		// A row stored before, in a file that comes back to it.
-		x.row, x.cells = row, append(x.cells[:0], x.sheet.Row(row)...)
+		x.row, x.cells = row, append(x.cells[:0], x.sheet.Row(row-x.base)...)
 	}
 	for len(x.cells) < col {
 		x.cells = append(x.cells, grid.Cell{})
@@ -57,7 +58,7 @@ func (x *sheetScanner) endRow() {
 	}
 	copy(x.room, x.cells)
 	// Capped, so growing a row copies it instead of overwriting the next.
-	x.sheet.SetRow(x.row, x.room[:n:n])
+	x.sheet.SetRow(x.row-x.base, x.room[:n:n])
 	x.room, x.cells, x.row = x.room[n:], x.cells[:0], 0
 }
 

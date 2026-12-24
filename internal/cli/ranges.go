@@ -324,11 +324,11 @@ rows are listed, since they now read whatever row is there.`,
 						name, desc = k[:i], true
 					}
 				}
-				col, label, err := sortColumn(wb, s, r, header, name)
+				col, label, byName, err := sortColumn(wb, s, r, header, name)
 				if err != nil && name != k {
 					// A header such as "x:desc" itself.
-					if c, l, err2 := sortColumn(wb, s, r, header, k); err2 == nil {
-						col, label, err, desc = c, l, nil, false
+					if c, l, is, err2 := sortColumn(wb, s, r, header, k); err2 == nil {
+						col, label, byName, err, desc, name = c, l, is, nil, false, k
 					}
 				}
 				if err != nil && name == k && strings.Contains(k, ":") {
@@ -341,6 +341,7 @@ rows are listed, since they now read whatever row is there.`,
 					return fmt.Errorf("%q: column %s is given already, the other way round, and would sort by that alone; give each column once", k, grid.ColName(col))
 				}
 				keys = append(keys, book.SortKey{Col: col, Desc: desc})
+				a.tookColumn(sheet, r.R1, col, k, k[len(name):], byName)
 				by = append(by, label+map[bool]string{true: " descending", false: ""}[desc])
 			}
 			res, err := ed.SortRange(sheet, r, keys)
@@ -456,33 +457,33 @@ func headerAbove(wb *grid.Workbook, sheet string, r grid.Range) (int, bool) {
 }
 
 // sortColumn finds a column to sort by: a header name, or a letter.
-func sortColumn(wb *grid.Workbook, s *grid.Sheet, r grid.Range, header int, name string) (int, string, error) {
+func sortColumn(wb *grid.Workbook, s *grid.Sheet, r grid.Range, header int, name string) (col int, label string, byName bool, err error) {
 	var labels []string
 	if header > 0 {
 		for c := r.C1; c <= r.C2; c++ {
 			l := analyze.Label(wb, s, header, c)
 			labels = append(labels, l)
 			if strings.EqualFold(strings.TrimSpace(l), strings.TrimSpace(name)) {
-				return c, l, nil
+				return c, l, true, nil
 			}
 		}
 	}
 	if c, ok := grid.ColIndex(strings.ToUpper(strings.TrimSpace(name))); ok {
 		if c < r.C1 || c > r.C2 {
-			return 0, "", fmt.Errorf("column %s is outside %s", strings.ToUpper(name), r)
+			return 0, "", false, fmt.Errorf("column %s is outside %s", strings.ToUpper(name), r)
 		}
-		label := grid.ColName(c)
+		label = grid.ColName(c)
 		if header > 0 {
 			if l := analyze.Label(wb, s, header, c); l != "" {
 				label = l
 			}
 		}
-		return c, label, nil
+		return c, label, false, nil
 	}
 	if len(labels) > 0 {
-		return 0, "", fmt.Errorf("no column %q; the columns are %s (or give letters %s to %s)", name, strings.Join(labels, ", "), grid.ColName(r.C1), grid.ColName(r.C2))
+		return 0, "", false, fmt.Errorf("no column %q; the columns are %s (or give letters %s to %s)", name, strings.Join(labels, ", "), grid.ColName(r.C1), grid.ColName(r.C2))
 	}
-	return 0, "", fmt.Errorf("no column %q: %s has no header row, so give letters %s to %s", name, r, grid.ColName(r.C1), grid.ColName(r.C2))
+	return 0, "", false, fmt.Errorf("no column %q: %s has no header row, so give letters %s to %s", name, r, grid.ColName(r.C1), grid.ColName(r.C2))
 }
 
 type replaceResult struct {

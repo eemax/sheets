@@ -276,13 +276,14 @@ func (p *pkg) chart(part string) grid.Chart {
 			c.Series[i].Kind = "column"
 		}
 	}
+	p.fixed(part, &c)
 	// A line on the same data as an area is the area's edge (sheets draws
 	// areas so): an area chart, not an area and a line.
 	lines := false
 	for i := range c.Series {
 		s := &c.Series[i]
 		for _, a := range c.Series {
-			if s.Kind == "line" && a.Kind == "area" && a.Values == s.Values && a.Categories == s.Categories {
+			if s.Kind == "line" && a.Kind == "area" && a.Values == s.Values && a.Categories == s.Categories && s.Fixed.None() {
 				s.Outline = true
 			}
 		}

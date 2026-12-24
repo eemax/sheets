@@ -61,7 +61,7 @@ func newStyleBook(styles, theme []byte) (*styleBook, error) {
 	if err := zw.Close(); err != nil {
 		return nil, err
 	}
-	f, err := excelize.OpenReader(bytes.NewReader(out.Bytes()))
+	f, err := OpenExcelize(out.Bytes())
 	if err != nil {
 		return nil, err
 	}

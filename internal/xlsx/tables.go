@@ -470,7 +470,7 @@ func (e *Editor) fixTables() error {
 			data = totalsAttr.ReplaceAll(data, nil)
 		}
 		data = tn.partFilter(tn.partFormulas(data))
-		if tn.headers > 0 {
+		if tn.headers > 0 && !e.namedAlready(t, tn) {
 			var err error
 			if data, err = e.nameColumns(tn, data); err != nil {
 				return err
@@ -496,6 +496,23 @@ func (e *Editor) fixTables() error {
 		}
 	}
 	return nil
+}
+
+// namedAlready tells whether a table's columns are named after its header
+// cells and excelize has not read its sheet, so that nothing in it changed:
+// it need not be read for the names, and stays as it was in the file.
+func (e *Editor) namedAlready(t tableSource, tn tableNow) bool {
+	part, sh := e.parts[tn.sheet], e.wb.Sheet(tn.sheet)
+	if _, read := e.f.Sheet.Load(part); read || part == "" || sh == nil || e.out != nil || e.structural || e.sheetsChanged || t.from > 0 || len(tn.columns) != tn.ref.Cols() {
+		return false
+	}
+	for i, name := range tn.columns {
+		c := sh.Get(tn.ref.R1, tn.ref.C1+i)
+		if c.Kind != grid.Text || c.Formula != "" || c.Text != name || headerText(name) != name {
+			return false
+		}
+	}
+	return slices.Equal(headerNames(tn.columns), tn.columns)
 }
 
 // columnRename is a table's columns renamed after their headers.

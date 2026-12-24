@@ -407,6 +407,7 @@ naming a table that does not exist is refused.
     sheets sheet add book.xlsx Notes --after Sales
     sheets sheet rename book.xlsx Sales 'Sales 2026'
     sheets sheet copy book.xlsx Sales Backup
+    sheets sheet copy book.xlsx Rates --from prices.xlsx   # a sheet of another workbook, or CSV file
     sheets sheet redate book.xlsx April --months 1   # a copied month's rules: dates and messages
     sheets sheet move book.xlsx Summary --first
     sheets sheet hide book.xlsx Backup            # and: show
@@ -458,6 +459,9 @@ naming a table that does not exist is refused.
   in Excel, so `=SUM(Vals)` there reads the copy; the output names them. Its Excel
   tables come along under new names, as in Excel (`Sales3`), and the copy's
   formulas read them.
+- `sheet copy --from` brings a sheet looking as it does there: where the themes
+  differ, its colours no longer change with this one's. A formula that reads
+  another sheet of its workbook becomes the value it shows, and the output says which.
 - `sheet delete` refuses while formulas elsewhere still refer to the sheet,
   and lists them. `--force` deletes anyway; those references become #REF!.
 - `sheets name book.xlsx Rates!B2 Tax_Rate` names a cell or range, for
@@ -1014,9 +1018,12 @@ Detection rules:
   `whole|number|date|time|length OP X` or `... between X and Y`,
   `formula =...`; `--prompt`, `--error`, `--warn`.
   `--source =L!$A$2:$A$9` gives a dropdown another list.
-- `cond` and `validate` take `--list` (what a sheet has) and `--clear`
-  (remove what lies within the target). `view` with no flags reports the
-  sheet: frozen cell, gridlines, zoom, tab, filter, hidden rows/columns.
+- `cond` and `validate` take `--list` (what a sheet has) and `--clear`:
+  the target's cells leave a `cond` rule, which stays on the others (where
+  a rule hides what `style` set, its note gives this command); a
+  `validate` rule goes if it lies within the target. `view` with no flags
+  reports the sheet: frozen cell, gridlines, zoom, tab, filter, hidden
+  rows/columns.
 
 ## Large files
 

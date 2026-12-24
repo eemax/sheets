@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -15,6 +16,7 @@ import (
 	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/eemax/sheets/internal/input"
+	"github.com/eemax/sheets/internal/xlsx"
 	"github.com/spf13/cobra"
 )
 
@@ -34,6 +36,20 @@ type writeResult struct {
 	Warnings     []string          `json:"warnings,omitempty"`
 	written      []cellRef         // formulas written, reported once saved
 	appended     bool              // rows went below existing data
+	at           grid.Range        // Range, and the columns filled beside it
+	cols         []int             // the column each of the input's went to
+}
+
+// put notes where a command that chooses it put its rows; holds is what they
+// are, when they may be others another time.
+func (a *app) put(ed book.Editor, res *writeResult, holds string) {
+	sh := ed.Workbook().Sheet(res.Sheet)
+	if a.session == nil || sh == nil || res.Rows == 0 {
+		return
+	}
+	w := xlsx.Went{LineOp: xlsx.LineOp{Sheet: sh.Name, Src: res.at}, Put: true, Holds: holds, Into: res.cols}
+	w.Beside(sh)
+	a.session.went = append(a.session.went, w)
 }
 
 // saved completes the result after saving: the formula results the file
@@ -78,12 +94,11 @@ width).`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			var r io.Reader = a.stdin
 			if inFile != "" {
-				f, err := os.Open(inFile)
+				f, err := a.readFile(inFile)
 				if err != nil {
 					return err
 				}
-				defer f.Close()
-				r = f
+				r = bytes.NewReader(f)
 			} else if f, ok := a.stdin.(*os.File); ok && isTerminal(f) {
 				return errors.New("no input: pipe data on stdin or pass -i <file>")
 			}
@@ -126,6 +141,9 @@ width).`,
 				return err
 			}
 			a.track(args[0], ed)
+			if res.appended {
+				a.put(ed, res, "")
+			}
 			res.saved(ed)
 			if a.json {
 				return a.printJSON(res)
@@ -408,7 +426,14 @@ func writeRows(ed book.Editor, file, ref string, rows [][]input.Value, clear, ap
 		formulas = append(formulas, changed...)
 	}
 	res.Rows, res.Cols = len(rows), maxCol-minCol+1
-	res.Range = grid.Range{R1: row0, C1: minCol, R2: row0 + len(rows) - 1, C2: maxCol}.String()
+	res.cols = cols
+	res.at = grid.Range{R1: row0, C1: minCol, R2: row0 + len(rows) - 1, C2: maxCol}
+	res.Range = res.at.String()
+	for _, f := range formulas { // those filled in beside are of the rows too
+		if f.sheet == sheet && res.at.R1 <= f.row && f.row <= res.at.R2 {
+			res.at.C1, res.at.C2 = min(res.at.C1, f.col), max(res.at.C2, f.col)
+		}
+	}
 	res.Types = map[string]string{}
 	for col, counts := range types {
 		// Whole numbers among decimals are still a decimal column.

@@ -31,6 +31,39 @@ and CSV files without Excel. Module `github.com/eemax/sheets`.
 - **The engine** (`internal/engine`) computes formulas. `internal/xlsx`
   reads and edits files. `internal/cli` holds the commands, and
   `internal/delim` CSV.
+- **The package at the root** (`sheets.go` and the files beside it) is what other
+  programs build on: a workbook held in memory. It has no commands of its own:
+  `internal/cli/held.go` runs the command line's. So it stays small, and what is
+  exported stays: add to it, and rename nothing. It says nothing of any one program.
+  - `TestScriptsHeld` (`cmd/sheets`) runs every command of every script through it
+    too, and compares what is said and the file, to the byte. `TestEdits`, `TestTyped`,
+    `TestAgainEither` and `TestHistories` (the root) make random changes on all
+    fixtures: `SEED=n` for others.
+  - A change made again (`again.go`, `fill.go`) gives each cell what the same command
+    would have given it, or is refused; never a third thing. `judge_test.go` holds it
+    to that and shares no code with it: keep it so, and name in `byNature`
+    (`again_test.go`) any kind of difference that is right.
+  - A new command, flag or kind of word needs its line in `grammars`
+    (`internal/cli/lead.go`): which of its words are places. Without one it is refused
+    once rows moved. It needs forms in `everyForms` (`judge_every_test.go`) too:
+    `TestJudgeEvery` makes every command there is again, after others and under them, and
+    compares with the same command run by hand (`EACH=60 SEED=n` for more). Which rows a
+    word is about is said by one rule for all (the comment above `Again`): do not add a
+    case for one command. A command that reads
+    or writes another file does it with `a.readFile`, `a.beside` and `a.makeFile`
+    (`files.go`), never `os`: a held workbook's command may not touch the disk.
+  - Versions of a workbook share what is known of it, and other workbooks are at work
+    beside them: work a thing out before it is shared, or guard it, and keep no setting
+    of one command in a package's variable. `TestAtOnce` and `TestSharedAtOnce` under
+    `-race` hold it to that.
+  - A word that a command takes for a column by looking at the cells (a sort's key, a
+    chart's `--x`) is recorded where it is taken (`a.tookColumn`), and led from there.
+    Excelize is opened with `OpenExcelize`: what a program holds goes to no temporary
+    file (`TestNoTempFiles`).
+  - An edit that moves cells records it (`recordOp`, `recordSort`, `recordSheet` in
+    `internal/xlsx/went.go`), or the package leads places wrongly. A command that
+    finds by itself where its cells go says so with `a.put`, and one that gives
+    cells something is told of in `about` (`internal/cli/beside.go`).
 - **Command tests** are txtar scripts in `cmd/sheets/testdata`.
 - **Fixtures** from other producers come from `scripts/fixtures.py`
   (openpyxl, XlsxWriter). To add one without churning the others,
@@ -63,6 +96,10 @@ and CSV files without Excel. Module `github.com/eemax/sheets`.
   in `TestScanAnything`.
 - **CSV edits** (`internal/xlsx/values.go`) are held to the full editor by
   `TestValuesAsFull`; `SHEETS_VALUES_ROUNDS=5000` runs it longer.
+- **A test that compares answers may not hang on the clock.** Saving, checking and
+  colours stop working things out after some seconds, which a busy machine reaches: the
+  root's tests stretch those limits (`xlsx.Patient`), an editor's test gives it an hour
+  (`allow`). A test that is about a limit belongs in `timed` (`scripts/check.sh`).
 - **Pictures of charts are drawn one at a time:** the fonts are shared, so a test
   that draws in parallel gives other bytes from run to run.
 - **How Excel edits** (looks of new rows, tables growing) is recorded in

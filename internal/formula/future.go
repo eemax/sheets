@@ -72,8 +72,10 @@ type token struct {
 
 // lex splits a formula into words and everything else, keeping string
 // literals, quoted sheet names and structured references whole.
-func lex(f string) []token {
-	var out []token
+func lex(f string) []token { return lexInto(make([]token, 0, len(f)/3+2), f) }
+
+// lexInto is lex, with tokens to append to.
+func lexInto(out []token, f string) []token {
 	for i := 0; i < len(f); {
 		c := f[i]
 		switch {
@@ -213,6 +215,13 @@ var spillRef = regexp.MustCompile(`^((?:'(?:[^']|'')+'|[` + NameChars + `]+)!)?\
 // spillRefsToFile writes D2# as the file format stores it,
 // _xlfn.ANCHORARRAY(D2).
 func spillRefsToFile(f string) string {
+	return SpillRefs(f, "", func(ref, _ string) string { return xlfn + "ANCHORARRAY(" + ref + ")" })
+}
+
+// SpillRefs has fn rewrite, one by one, the references of a formula with the spill
+// operator: fn is given D2 or Sheet1!$D$2 of D2# or Sheet1!$D$2#, with the sheet it is
+// on (home where it names none), and what it gives stands for all of it.
+func SpillRefs(f, home string, fn func(ref, sheet string) string) string {
 	if !strings.Contains(f, "#") {
 		return f
 	}
@@ -223,15 +232,22 @@ func spillRefsToFile(f string) string {
 			continue
 		}
 		// The reference may carry its sheet: Sheet1 ! D2, or 'My Sheet' ! D2.
-		start := i
+		start, sheet := i, home
 		if i >= 2 && ts[i-1].text == "!" {
-			start = i - 2
+			start, sheet = i-2, ts[i-2].text
+			if strings.HasPrefix(sheet, "'") {
+				sheet = strings.ReplaceAll(strings.Trim(sheet, "'"), "''", "'")
+			}
 		}
 		ref := join(ts[start : i+1])
 		if !spillRef.MatchString(ref) {
 			continue
 		}
-		ts[start].text = xlfn + "ANCHORARRAY(" + ref + ")"
+		now := fn(ref, sheet)
+		if now == ref+"#" {
+			continue
+		}
+		ts[start].text = now
 		for k := start + 1; k <= i+1; k++ {
 			ts[k].text = ""
 		}
@@ -317,6 +333,26 @@ func lambdaParams(ts []token) map[string]bool {
 		}
 	}
 	return names
+}
+
+// inLambda tells whether a token stands within a LET or a LAMBDA: what they
+// declare is a name of the workbook again after them, =LET(Tax,2,Tax*3)+Tax.
+func inLambda(ts []token, i int) bool {
+	depth := 0
+	for k := i - 1; k > 0; k-- {
+		switch ts[k].text {
+		case ")", "}":
+			depth++
+		case "(", "{":
+			if depth--; depth < 0 {
+				if fn := strings.ToUpper(bare(ts[k-1].text)); ts[k-1].call && (fn == "LET" || fn == "LAMBDA") {
+					return true
+				}
+				depth = 0
+			}
+		}
+	}
+	return false
 }
 
 // topLevelArgs splits the arguments of the call whose '(' is ts[open],

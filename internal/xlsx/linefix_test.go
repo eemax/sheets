@@ -123,21 +123,21 @@ func TestRulesAfterEditsInOneSession(t *testing.T) {
 		must(t, e.DeleteRows("Data", 3, 3))
 		n, err := e.ClearCond("Data", &grid.Range{R1: 1, C1: 1, R2: 100, C2: 1})
 		must(t, err)
-		if n != 0 {
-			t.Errorf("cleared %d formats within column A, which none lies within", n)
+		if n != (CondCleared{Left: 1}) {
+			t.Errorf("column A: %+v, want it out of one rule", n)
 		}
 	})
-	if got, want := condsOn(t, path, "Data"), "A3:C5 =$B3>4; B3:B5 =$B3>1; valid C3:C5 formula =C3>$B3"; got != want {
+	if got, want := condsOn(t, path, "Data"), "B3:C5 =$B3>4; B3:B5 =$B3>1; valid C3:C5 formula =C3>$B3"; got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
 	change(t, path, func(e *Editor) {
 		n, err := e.ClearCond("Data", &grid.Range{R1: 3, C1: 2, R2: 5, C2: 2})
 		must(t, err)
-		if n != 1 {
-			t.Errorf("cleared %d, want 1", n)
+		if n != (CondCleared{Removed: 1, Left: 1}) {
+			t.Errorf("column B: %+v", n)
 		}
 	})
-	if got, want := condsOn(t, path, "Data"), "A3:C5 =$B3>4; valid C3:C5 formula =C3>$B3"; got != want {
+	if got, want := condsOn(t, path, "Data"), "C3:C5 =$B3>4; valid C3:C5 formula =C3>$B3"; got != want {
 		t.Errorf("after clearing: got %q, want %q", got, want)
 	}
 }

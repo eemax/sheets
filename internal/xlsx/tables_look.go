@@ -159,6 +159,55 @@ type cellBake struct {
 	left, right, top, bottom line
 }
 
+// tableLaid is a pattern laid over a table.
+type tableLaid struct {
+	pattern              tablePattern
+	ref                  grid.Range
+	headers, totals      int
+	stripes, first, last bool // banded rows; a first or last column that stands out
+}
+
+// at is what the pattern gives a cell of the table.
+func (t *tableLaid) at(row, col int) cellBake {
+	p, r := &t.pattern, t.ref
+	l := cellBake{font: p.font, fill: p.fill, top: p.row}
+	data := row - r.R1 - t.headers // from 0
+	total := t.totals > 0 && row == r.R2
+	switch {
+	case data < 0:
+		l = cellBake{font: p.headFont, fill: p.headFill, bold: !p.headPlain, top: p.head}
+	case total:
+		l = cellBake{font: p.totalFont, fill: p.totalFill, bold: !p.totalPlain, top: p.total}
+	default:
+		if data == 0 {
+			l.top = p.first
+		}
+		if !t.stripes && p.lined {
+			l.top = line{}
+		}
+		if t.stripes && data%2 == 0 && p.stripe != "" {
+			l.fill = p.stripe
+		}
+	}
+	if row == r.R2 {
+		l.bottom = p.bottom
+	}
+	l.left = p.inner
+	if col == r.C1 {
+		l.left = p.left
+	}
+	if col == r.C2 {
+		l.right = p.right
+	}
+	if data >= 0 && (col == r.C1 && t.first || col == r.C2 && t.last) && (!total || p.emphTotal) {
+		l.bold = true
+		if p.emphFont != "" {
+			l.font, l.fill = p.emphFont, p.emphFill
+		}
+	}
+	return l
+}
+
 type bakeKey struct {
 	style int
 	look  cellBake
@@ -296,50 +345,15 @@ func (e *Editor) bakeRows(t tableNow, r1, r2 int) (done bool, note string, err e
 	if b.base == nil {
 		b.base = &excelize.Font{}
 	}
-	stripes := on("showRowStripes")
 	r := t.ref
 	// Every format is worked out before any is written: a border of a cell
 	// beside is seen as it was.
 	type run struct{ row, c1, c2, id int }
 	var runs []run
+	laid := tableLaid{pattern: p, ref: r, headers: t.headers, totals: t.totals, stripes: on("showRowStripes"), first: on("showFirstColumn"), last: on("showLastColumn")}
 	for row := max(r.R1, r1); row <= min(r.R2, r2); row++ {
-		l := cellBake{font: p.font, fill: p.fill, top: p.row}
-		data := row - r.R1 - t.headers // from 0
-		total := t.totals > 0 && row == r.R2
-		switch {
-		case data < 0:
-			l = cellBake{font: p.headFont, fill: p.headFill, bold: !p.headPlain, top: p.head}
-		case total:
-			l = cellBake{font: p.totalFont, fill: p.totalFill, bold: !p.totalPlain, top: p.total}
-		default:
-			if data == 0 {
-				l.top = p.first
-			}
-			if !stripes && p.lined {
-				l.top = line{}
-			}
-			if stripes && data%2 == 0 && p.stripe != "" {
-				l.fill = p.stripe
-			}
-		}
-		if row == r.R2 {
-			l.bottom = p.bottom
-		}
 		for col := r.C1; col <= r.C2; col++ {
-			c := l
-			c.left, c.right = p.inner, line{}
-			if col == r.C1 {
-				c.left = p.left
-			}
-			if col == r.C2 {
-				c.right = p.right
-			}
-			if data >= 0 && (col == r.C1 && on("showFirstColumn") || col == r.C2 && on("showLastColumn")) && (!total || p.emphTotal) {
-				c.bold = true
-				if p.emphFont != "" {
-					c.font, c.fill = p.emphFont, p.emphFill
-				}
-			}
+			c := laid.at(row, col)
 			// A border the cell beside has of its own stands in for the table's.
 			for _, x := range []struct {
 				at       *line

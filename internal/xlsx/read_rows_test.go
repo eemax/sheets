@@ -1,0 +1,186 @@
+package xlsx
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/eemax/sheets/internal/grid"
+)
+
+// fixtures are the workbooks of the repository's tests.
+func fixtures(t *testing.T) map[string][]byte {
+	out := map[string][]byte{}
+	for _, dir := range []string{"testdata/*.xlsx", "testdata/*/*.xlsx", "../fuzz/testdata/*/*.xlsx", "../cli/testdata/excel-edits/books/*.xlsx"} {
+		list, _ := filepath.Glob(dir)
+		for _, f := range list {
+			b, err := os.ReadFile(f)
+			if err != nil {
+				t.Fatal(err)
+			}
+			out[f] = b
+		}
+	}
+	if len(out) < 100 {
+		t.Fatalf("only %d workbooks", len(out))
+	}
+	return out
+}
+
+// A sheet read in pieces reads as it does in one go, wherever it is cut.
+func TestReadInPieces(t *testing.T) {
+	was := rowsPiece
+	defer func() { rowsPiece = was }()
+	cut := 0
+	for name, data := range fixtures(t) {
+		rowsPiece = 1 << 30
+		whole, lays, _, err1 := parse(data)
+		sizes := []int{600, 1500, 5000}
+		if len(data) > 100<<10 {
+			sizes = []int{50000}
+		}
+		for _, rowsPiece = range sizes {
+			got, gotLays, _, err2 := parse(data)
+			if fmt.Sprint(err1) != fmt.Sprint(err2) {
+				t.Fatalf("%s: %v, in pieces %v", name, err1, err2)
+			}
+			if err1 != nil {
+				continue
+			}
+			if !reflect.DeepEqual(bookRead(got), bookRead(whole)) {
+				t.Errorf("%s: other cells in pieces of %d", name, rowsPiece)
+			}
+			if !reflect.DeepEqual(gotLays, lays) {
+				t.Errorf("%s: other layouts in pieces of %d", name, rowsPiece)
+			}
+			cut++
+		}
+	}
+	if cut < 300 {
+		t.Errorf("only %d read", cut)
+	}
+}
+
+func bookRead(wb *grid.Workbook) *grid.Workbook {
+	c := *wb
+	c.Resolver = nil
+	return &c
+}
+
+// What a piece cannot know by itself: a filled-down formula begun rows before,
+// rows without a number or out of order, a comment, a broken tag.
+func TestReadPiecesUneven(t *testing.T) {
+	was := rowsPiece
+	defer func() { rowsPiece = was }()
+	rows := func(n int, fn func(i int) string) string {
+		var b strings.Builder
+		for i := 1; i <= n; i++ {
+			b.WriteString(fn(i))
+		}
+		return b.String()
+	}
+	for what, body := range map[string]string{
+		"shared": rows(60, func(i int) string {
+			f := `<f t="shared" si="0"/>`
+			if i%20 == 1 { // the same number begun again
+				f = fmt.Sprintf(`<f t="shared" ref="B%d:B%d" si="0">A%d*%d</f>`, i, i+19, i, i)
+			}
+			return fmt.Sprintf(`<row r="%d"><c r="A%d"><v>%d</v></c><c r="B%d">%s<v>1</v></c><c r="C%d" t="inlineStr"><is><t>a shared &lt;f</t></is></c></row>`, i, i, i, i, f, i)
+		}),
+		"no numbers": rows(60, func(i int) string { return `<row><c><v>1</v></c><c><f>A1</f></c></row>` }),
+		"out of order": rows(60, func(i int) string {
+			return fmt.Sprintf(`<row r="%d"><c r="A%d"><v>%d</v></c></row>`, 61-i, 61-i, i)
+		}),
+		"twice": rows(60, func(i int) string {
+			return fmt.Sprintf(`<row r="%d"><c r="A%d" s="1"><v>%d</v></c></row>`, (i+1)/2, (i+1)/2, i)
+		}),
+		"comment": rows(60, func(i int) string {
+			return fmt.Sprintf(`<row r="%d"><c r="A%d"><v>%d</v></c></row><!-- <row r="9"><c r="A9"><v>5</v></c></row> -->`, i, i, i)
+		}),
+		"broken": rows(60, func(i int) string {
+			if i == 40 {
+				return `<row r="40"><c r="A40"><v>4</v</c></row>`
+			}
+			return fmt.Sprintf(`<row r="%d" hidden="1" outlineLevel="1"><c r="A%d"><v>%d</v></c></row>`, i, i, i)
+		}),
+		"grouped": rows(60, func(i int) string {
+			return fmt.Sprintf(`<row r="%d" hidden="%d" outlineLevel="%d"><c r="A%d" s="1"><f t="array" ref="A%d">1</f></c></row>`, i, i%7/3, i%9/4, i, i)
+		}),
+	} {
+		part := `<?xml version="1.0"?><worksheet><sheetPr filterMode="1"/><cols><col min="1" max="3" style="1"/></cols><sheetData>` + body +
+			`</sheetData><autoFilter ref="A1:B9"/><mergeCells><mergeCell ref="E1:F1"/></mergeCells><conditionalFormatting/></worksheet>`
+		read := func(n int) string {
+			rowsPiece = n
+			sh, lay := grid.NewSheet("S"), &layout{spills: map[[2]int]grid.Range{}}
+			p := &pkg{now: map[string][]byte{"s.xml": []byte(part)}}
+			pending, err := p.worksheet("s.xml", sh, lay, nil, []uint16{0, 1}, nil, nil)
+			if err != nil {
+				return fmt.Sprint(err)
+			}
+			return fmt.Sprintf("%+v %+v %v", *sh, *lay, pending)
+		}
+		whole := read(1 << 30)
+		for _, n := range []int{200, 400, 900, 2000} {
+			if got := read(n); got != whole {
+				t.Errorf("%s, in pieces of %d:\n%.900s\nwhole:\n%.900s", what, n, got, whole)
+			}
+		}
+	}
+}
+
+// The styles a held workbook's cells are read with are those its parts have.
+func TestLooksRead(t *testing.T) {
+	was := rowsPiece
+	defer func() { rowsPiece = was }()
+	rowsPiece = 1500
+	read := 0
+	for name, data := range fixtures(t) {
+		if strings.Contains(name, "/refuse/") {
+			continue // rows out of order, and the like
+		}
+		st := NewState(data)
+		wb, err := st.Grid()
+		if err != nil {
+			continue
+		}
+		s := newStream("")
+		if err := s.openZip(data); err != nil {
+			t.Fatal(name, err)
+		}
+		if s.prefixed() {
+			continue
+		}
+		for n, l := range st.lays {
+			read++
+			if l.looks == nil {
+				t.Errorf("%s, %s: no styles", name, n)
+			}
+		}
+		one, two := &facts{p: s.p, parts: s.parts}, &facts{p: s.p, parts: s.parts}
+		if err := one.readStyles(wb, st.lays); err != nil {
+			t.Fatal(name, err)
+		}
+		if err := two.readStyles(wb, nil); err != nil {
+			t.Fatal(name, err)
+		}
+		for n, a := range one.looks {
+			b := two.looks[n]
+			if !reflect.DeepEqual(a.cols, b.cols) || len(a.rows) != len(b.rows) {
+				t.Errorf("%s, %s: %d rows, columns %v; its part has %d, %v", name, n, len(a.rows), a.cols, len(b.rows), b.cols)
+				continue
+			}
+			for i := range a.rows {
+				x, y := fmt.Sprintf("%+v", a.rows[i]), fmt.Sprintf("%+v", b.rows[i])
+				if x != y {
+					t.Errorf("%s, %s, row %d: %s, its part has %s", name, n, i+1, x, y)
+				}
+			}
+		}
+	}
+	if read < 100 {
+		t.Errorf("only %d sheets", read)
+	}
+}

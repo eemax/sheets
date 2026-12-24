@@ -4,6 +4,7 @@
 package grid
 
 import (
+	"slices"
 	"sort"
 	"strings"
 )
@@ -178,7 +179,19 @@ type ChartSeries struct {
 	// Outline marks a line drawn along the edge of an area series of the
 	// same data: part of how the area looks, not data of its own.
 	Outline bool `json:"-"`
+	// Fixed is what the series draws from values of its own, without cells.
+	Fixed FixedSeries `json:"-"`
 }
+
+// FixedSeries are values written into a chart, in the place of references.
+type FixedSeries struct {
+	Name       string
+	Categories []string
+	Values     []float64 // NaN for none
+}
+
+// None tells that a series has no values of its own.
+func (f FixedSeries) None() bool { return f.Name == "" && f.Categories == nil && f.Values == nil }
 
 // Shown returns the chart as described to a reader: without the outline
 // series, which only draw an area's edge.
@@ -235,6 +248,17 @@ func (s *Sheet) Clone() *Sheet {
 	return &c
 }
 
+// CloneRows copies a sheet with the cells of rows from..to, so that setting
+// those of one leaves the other; it shares the rest.
+func (s *Sheet) CloneRows(from, to int) *Sheet {
+	c := *s
+	c.rows = append([][]Cell(nil), s.rows...)
+	for i := max(from, 1); i <= min(to, len(c.rows)); i++ {
+		c.rows[i-1] = append([]Cell(nil), c.rows[i-1]...)
+	}
+	return &c
+}
+
 // Set stores a cell, growing the sheet as needed.
 func (s *Sheet) Set(row, col int, c Cell) {
 	for len(s.rows) < row {
@@ -255,6 +279,55 @@ func (s *Sheet) Set(row, col int, c Cell) {
 	s.maxCol = max(s.maxCol, col)
 }
 
+// Take adds what was read of the rows of a sheet that follow s's: row 1 of o
+// is the one after base.
+func (s *Sheet) Take(o *Sheet, base int) {
+	for i, r := range o.rows {
+		row := base + i + 1
+		if r == nil {
+			continue
+		}
+		for len(s.rows) < row {
+			s.rows = append(s.rows, nil)
+		}
+		if s.rows[row-1] == nil {
+			s.rows[row-1] = r
+			continue
+		}
+		for c := range r {
+			if !r[c].IsEmpty() {
+				s.Set(row, c+1, r[c])
+			}
+		}
+	}
+	s.maxCol = max(s.maxCol, o.maxCol)
+	for _, x := range o.HiddenRows {
+		s.HiddenRows = AddRun(s.HiddenRows, x.From, x.To)
+	}
+	for _, l := range o.Outline.Rows {
+		s.Outline.Rows = AddLevel(s.Outline.Rows, l.From, l.To, l.Level)
+	}
+	s.Outline.FoldedRows = append(s.Outline.FoldedRows, o.Outline.FoldedRows...)
+	s.Merges, s.Arrays, s.WhatIf = append(s.Merges, o.Merges...), append(s.Arrays, o.Arrays...), append(s.WhatIf, o.WhatIf...)
+	if s.Filter.R1 == 0 {
+		s.Filter = o.Filter
+	}
+	s.FilterMode, s.FilterChoice = s.FilterMode || o.FilterMode, s.FilterChoice || o.FilterChoice
+}
+
+// Doubt marks the formulas a file's results do not hold for as pending, and
+// tells whether there are any.
+func (s *Sheet) Doubt(old func(row, col int) bool) (any bool) {
+	for r, cells := range s.rows {
+		for c := range cells {
+			if cells[c].Formula != "" && old(r+1, c+1) {
+				cells[c].Pending, any = true, true
+			}
+		}
+	}
+	return any
+}
+
 // SetRow stores a whole row, from column A on, in place of what it held. The
 // sheet keeps the slice.
 func (s *Sheet) SetRow(row int, cells []Cell) {
@@ -264,9 +337,6 @@ func (s *Sheet) SetRow(row int, cells []Cell) {
 	s.rows[row-1] = cells
 	s.maxCol = max(s.maxCol, len(cells))
 }
-
-// Rows is how many rows the sheet stores.
-func (s *Sheet) Rows() int { return len(s.rows) }
 
 // Row gives the cells of a row as the sheet stores them, from column A on.
 func (s *Sheet) Row(row int) []Cell {
@@ -303,6 +373,51 @@ func (s *Sheet) RowLen(row int) int {
 		return 0
 	}
 	return len(s.rows[row-1])
+}
+
+// Beside gives the first and the last column out to which the rows of r hold
+// nothing but in r: 1 and MaxCols where they hold nothing else at all.
+func (s *Sheet) Beside(r Range) (first, last int) {
+	first, last = 1, MaxCols
+	for row := r.R1; row <= min(r.R2, s.Rows()); row++ {
+		for c := min(r.C1-1, s.RowLen(row)); c >= first; c-- {
+			if x := s.At(row, c); x != nil && !x.IsEmpty() {
+				first = c + 1
+			}
+		}
+		for c := r.C2 + 1; c <= min(last, s.RowLen(row)); c++ {
+			if x := s.At(row, c); x != nil && !x.IsEmpty() {
+				last = c - 1
+			}
+		}
+	}
+	return first, last
+}
+
+// Held gives the cells beside r, in its rows, that hold something: runs down a
+// column, {column, first row, last row}, by columns and then by rows.
+func (s *Sheet) Held(r Range) (out [][3]int) {
+	var runs [][3]int
+	open := map[int]int{} // the run each column is in, by its number in runs
+	for row := r.R1; row <= min(r.R2, s.Rows()); row++ {
+		for c := 1; c <= s.RowLen(row); c++ {
+			if c == r.C1 {
+				c = r.C2
+				continue
+			}
+			if x := s.At(row, c); x == nil || x.IsEmpty() {
+				continue
+			}
+			if i, ok := open[c]; ok && runs[i][2] == row-1 {
+				runs[i][2] = row
+				continue
+			}
+			open[c] = len(runs)
+			runs = append(runs, [3]int{c, row, row})
+		}
+	}
+	slices.SortFunc(runs, func(a, b [3]int) int { return slices.Compare(a[:], b[:]) })
+	return runs
 }
 
 // Used returns the bounding box of all non-empty cells.
@@ -487,6 +602,67 @@ func (w *Workbook) Value(s *Sheet, row, col int) *Cell {
 	c.Kind, c.Text, c.Num, c.Bool = v.Kind, v.Text, v.Num, v.Bool
 	return c
 }
+
+// Copy copies a workbook with its cells: changing one leaves the other. The
+// resolver is left out, as it works on the workbook it was made for.
+func (w *Workbook) Copy() *Workbook {
+	c := *w
+	c.Sheets = make([]*Sheet, len(w.Sheets))
+	for i, s := range w.Sheets {
+		c.Sheets[i] = s.Clone()
+		c.Sheets[i].ownLists()
+	}
+	c.Names, c.Formats = slices.Clone(w.Names), slices.Clone(w.Formats)
+	c.Resolver, c.resolved = nil, nil
+	return &c
+}
+
+// ownLists gives a sheet copied its own lists of what it has beside cells.
+func (s *Sheet) ownLists() {
+	s.Merges, s.HiddenRows, s.HiddenCols = slices.Clone(s.Merges), slices.Clone(s.HiddenRows), slices.Clone(s.HiddenCols)
+	s.Notes, s.Links = slices.Clone(s.Notes), slices.Clone(s.Links)
+	s.Spills, s.Arrays, s.WhatIf = slices.Clone(s.Spills), slices.Clone(s.Arrays), slices.Clone(s.WhatIf)
+	s.Tables, s.Charts = slices.Clone(s.Tables), slices.Clone(s.Charts)
+	for i := range s.Tables {
+		s.Tables[i].Columns, s.Tables[i].Calculated = slices.Clone(s.Tables[i].Columns), slices.Clone(s.Tables[i].Calculated)
+	}
+	for i := range s.Charts {
+		s.Charts[i].Series = slices.Clone(s.Charts[i].Series)
+	}
+	o := &s.Outline
+	o.Rows, o.Cols, o.FoldedRows, o.FoldedCols = slices.Clone(o.Rows), slices.Clone(o.Cols), slices.Clone(o.FoldedRows), slices.Clone(o.FoldedCols)
+}
+
+// With gives a sheet with some cells replaced (an empty one: cleared). The
+// rows without one are shared with s, which stays as it is.
+func (s *Sheet) With(cells map[[2]int]Cell) *Sheet {
+	c := *s
+	c.rows = append(make([][]Cell, 0, len(s.rows)), s.rows...)
+	own := map[int]bool{}
+	for pos, v := range cells {
+		if i := pos[0] - 1; i < len(c.rows) && !own[i] {
+			c.rows[i] = append([]Cell(nil), c.rows[i]...)
+		}
+		own[pos[0]-1] = true
+		if pos[0] > len(c.rows) || pos[1] > len(c.rows[pos[0]-1]) {
+			if v.IsEmpty() {
+				continue
+			}
+		}
+		c.Set(pos[0], pos[1], v)
+	}
+	return &c
+}
+
+// SharesRow tells whether a row's cells are those of another sheet, not only
+// alike: a sheet made by With shares the rows it left alone.
+func (s *Sheet) SharesRow(o *Sheet, row int) bool {
+	n := s.RowLen(row)
+	return n == o.RowLen(row) && (n == 0 || &s.rows[row-1][0] == &o.rows[row-1][0])
+}
+
+// Rows is how many rows the sheet holds cells for, from the first.
+func (s *Sheet) Rows() int { return len(s.rows) }
 
 // AsRead is cell c of a sheet as the file holds it. A formula whose value
 // Value worked out is Pending again, with the result the file held, if any:

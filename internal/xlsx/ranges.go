@@ -85,12 +85,19 @@ func (e *Editor) stretch(sheet string, r grid.Range) grid.Range {
 	if r.R2 < grid.MaxRows && r.C2 < grid.MaxCols {
 		return r
 	}
-	ext := e.used(sheet)
-	if lay := e.layouts[sheet]; lay != nil {
+	return stretched(r, e.used(sheet), e.layouts[sheet], e.wb.Sheet(sheet))
+}
+
+// stretched is stretch, of a sheet in use over ext.
+func stretched(r, ext grid.Range, lay *layout, s *grid.Sheet) grid.Range {
+	if r.R2 < grid.MaxRows && r.C2 < grid.MaxCols {
+		return r
+	}
+	if lay != nil {
 		for _, c := range lay.cells {
 			ext = ext.Union(c)
 		}
-		if s := e.wb.Sheet(sheet); s != nil {
+		if s != nil {
 			for _, n := range s.Notes {
 				ext = ext.Union(grid.Range{R1: n.Row, C1: n.Col, R2: n.Row, C2: n.Col})
 			}
@@ -702,7 +709,7 @@ func (e *Editor) clearFormats(sheet string, r grid.Range) ([]string, error) {
 			kept++
 		}
 	}
-	if _, err := e.ClearCond(sheet, &r); err != nil {
+	if _, err := e.clearCondIn(sheet, []grid.Range{r}); err != nil {
 		return nil, err
 	}
 	if kept > 0 {
@@ -715,10 +722,10 @@ func (e *Editor) clearFormats(sheet string, r grid.Range) ([]string, error) {
 }
 
 // unrecordStyle takes r out of the recorded styling of a sheet, so fmt does
-// not lay it there again.
+// not lay it there again, and bands it again.
 func (e *Editor) unrecordStyle(sheet string, r grid.Range) error {
 	for _, rec := range e.Records() {
-		if rec.Kind != "style" || !strings.EqualFold(rec.Sheet, sheet) {
+		if rec.Kind != "style" && rec.Kind != unbanded || !strings.EqualFold(rec.Sheet, sheet) {
 			continue
 		}
 		var areas []grid.Range
@@ -891,7 +898,7 @@ func (e *Editor) recordsIn(sheet string, r grid.Range) []Record {
 			continue
 		}
 		switch rec.Kind {
-		case "style":
+		case "style", unbanded:
 			var areas []grid.Range
 			for _, a := range rec.Areas {
 				if x := a.Intersect(r); !x.Empty() {
@@ -921,8 +928,8 @@ func (e *Editor) placeRecords(sheet string, recs []Record, dr, dc int, fix func(
 			areas = append(areas, grid.Range{R1: a.R1 + dr, C1: a.C1 + dc, R2: a.R2 + dr, C2: a.C2 + dc})
 		}
 		switch rec.Kind {
-		case "style":
-			if _, err := addRecord(e.f, Record{Kind: "style", Sheet: sheet, Areas: areas, Args: rec.Args}); err != nil {
+		case "style", unbanded:
+			if _, err := addRecord(e.f, Record{Kind: rec.Kind, Sheet: sheet, Areas: areas, Args: rec.Args}); err != nil {
 				return err
 			}
 		case "cond":
@@ -932,7 +939,7 @@ func (e *Editor) placeRecords(sheet string, recs []Record, dr, dc int, fix func(
 					args[i] = "=" + fix(a[1:])
 				}
 			}
-			if _, err := e.Cond(sheet, box(areas), args); err != nil {
+			if err := e.condOn(sheet, areas, args); err != nil {
 				return err
 			}
 		}
@@ -1471,6 +1478,7 @@ func (e *Editor) MoveRange(from string, src grid.Range, to string, at grid.Range
 	if err := e.pasteOver(to, []grid.Range{dst}, own); err != nil {
 		return res, err
 	}
+	e.went = append(e.went, Went{LineOp: LineOp{Sheet: from, Move: true, Src: src, To: to, DR: m.DR, DC: m.DC}})
 
 	// What reads the cells: formulas, names, charts and conditional
 	// formats follow them. Formulas reading a range the move took cells
@@ -1514,6 +1522,7 @@ func (e *Editor) MoveRange(from string, src grid.Range, to string, at grid.Range
 		}
 	}
 	putName := keepNames(e.f)
+	var lost []excelize.DefinedName // names of cells that were pasted over
 	for _, n := range e.f.GetDefinedName() {
 		if strings.HasPrefix(n.Name, "_xlnm.") || strings.HasPrefix(n.Name, recordPrefix) {
 			continue
@@ -1525,8 +1534,20 @@ func (e *Editor) MoveRange(from string, src grid.Range, to string, at grid.Range
 		if err := e.f.DeleteDefinedName(&excelize.DefinedName{Name: n.Name, Scope: n.Scope}); err != nil {
 			return res, err
 		}
+		if strings.Count(ref, "#REF!") > strings.Count(n.RefersTo, "#REF!") {
+			lost = append(lost, n)
+		}
 		n.RefersTo = ref
 		if err := putName(&n); err != nil {
+			return res, err
+		}
+	}
+	for _, n := range lost { // the formulas that read them do not say so themselves
+		sheet := n.Scope
+		if strings.EqualFold(sheet, "Workbook") {
+			sheet = ""
+		}
+		if _, err := e.recomputeUsers(e.namesList(), n.Name, sheet); err != nil {
 			return res, err
 		}
 	}
@@ -1673,8 +1694,7 @@ func (e *Editor) MoveRange(from string, src grid.Range, to string, at grid.Range
 			return res, err
 		}
 		for _, rec := range conds {
-			r := rec.Range()
-			if _, err := e.ClearCond(from, &r); err != nil {
+			if _, err := e.clearCondIn(from, rec.Areas); err != nil {
 				return res, err
 			}
 		}

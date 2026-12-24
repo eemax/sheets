@@ -12,7 +12,16 @@ import (
 
 // ReadFile reads a file sheets works on: from disk, or from the batch
 // holding it (see files.go).
-func ReadFile(path string) ([]byte, error) { return readFile(path) }
+func ReadFile(path string) ([]byte, error) {
+	if st, ok := HeldState(path); ok && st != nil {
+		return st.Data()
+	}
+	return readFile(path)
+}
+
+// Peek is ReadFile for who only looks into the file: it may be one a run has
+// not put together yet (see loose.go), which is no file to keep.
+func Peek(path string) ([]byte, error) { return readFile(path) }
 
 // WriteFile replaces a file atomically, keeping its undo history (or
 // hands it to the batch holding it).
@@ -22,7 +31,7 @@ func WriteFile(path string, data []byte) error { return writeAtomic(path, data) 
 // formats; no formulas, styles or anything else) as an xlsx package. It
 // streams the rows, so large tables convert quickly.
 func FromWorkbook(wb *grid.Workbook) ([]byte, error) {
-	f := excelize.NewFile()
+	f := newExcelize()
 	defer f.Close()
 	if len(wb.Sheets) == 0 {
 		return nil, fmt.Errorf("the workbook has no sheets")
@@ -120,17 +129,64 @@ func FromWorkbook(wb *grid.Workbook) ([]byte, error) {
 // OpenEditorData opens a workbook held in memory for editing; path is
 // where Save writes it.
 func OpenEditorData(path string, data []byte) (*Editor, error) {
+	return openEditorOn(path, data, nil)
+}
+
+// openEditorOn is OpenEditorData for a file read already: read gives its
+// workbook, which is the editor's from then on, and its layouts, nil where it
+// must be read (again).
+func openEditorOn(path string, data []byte, read func() (*grid.Workbook, map[string]*layout)) (*Editor, error) {
 	e := &Editor{path: path, styles: map[string]int{}, unshare: map[string]bool{}, extent: map[string]grid.Range{}, patches: newPatches(), hasDrawings: map[string]bool{}}
+	was := data
 	var err error
-	if data, err = normalizeNotes(usualSheets(withStyles(data))); err != nil {
+	// The file of a held workbook has mostly been put right already: excelize
+	// opens it while that is looked at.
+	var early chan error
+	if read != nil && held(path) != nil && len(data) < looseMost {
+		e.wb, e.layouts = read()
+		if early = make(chan error, 1); e.layouts != nil {
+			go func() {
+				var err error
+				e.f, err = e.openExcelize(was)
+				early <- err
+			}()
+		} else {
+			early = nil
+		}
+		read = nil
+	}
+	data, err = normalizeNotes(usualSheets(withStyles(data)))
+	if early != nil {
+		errEarly := <-early
+		if err == nil && sameBytes(was, data) {
+			if errEarly != nil {
+				return nil, fmt.Errorf("%s: %w", path, errEarly)
+			}
+		} else {
+			if errEarly == nil {
+				e.f.Close()
+			}
+			e.f, e.wb, e.layouts, e.patches = nil, nil, nil, newPatches()
+		}
+	}
+	if err != nil {
 		return nil, err
 	}
 	e.data = data
-	if e.wb, e.layouts, _, err = parse(data); err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
+	if !sameBytes(was, data) {
+		e.wb, e.layouts = nil, nil
+	} else if read != nil {
+		e.wb, e.layouts = read()
 	}
-	if e.f, err = e.openExcelize(data); err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
+	if e.layouts == nil {
+		if e.wb, e.layouts, _, err = parse(data); err != nil {
+			return nil, fmt.Errorf("%s: %w", path, err)
+		}
+	}
+	if e.f == nil {
+		if e.f, err = e.openExcelize(data); err != nil {
+			return nil, fmt.Errorf("%s: %w", path, err)
+		}
 	}
 	e.patches.noteAdvanced(e.wb)
 	e.startFollowing(data)

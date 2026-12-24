@@ -30,6 +30,9 @@ import (
 
 // Save writes the workbook, or with dryRun only works out the outcome.
 func (s *StreamEditor) Save(dryRun bool) error {
+	if b := held(s.path); b != nil && !dryRun {
+		return s.saveHeld(b)
+	}
 	buf, err := s.Render()
 	if err != nil {
 		return err
@@ -40,17 +43,72 @@ func (s *StreamEditor) Save(dryRun bool) error {
 	return writeKnown(s.path, buf, s.texts)
 }
 
+// saveHeld gives a held workbook its next state: at once for typed cells,
+// written for the rest.
+func (s *StreamEditor) saveHeld(b *Batch) error {
+	pl, err := s.plan()
+	if err != nil {
+		return err
+	}
+	if s.facts != nil && s.facts.slow == "" && s.sorted == nil && len(s.ops)+len(s.specs)+len(s.expand) == 0 {
+		st, err := s.next(pl)
+		if err != nil {
+			return err
+		}
+		if st != nil {
+			if pl.sb != nil { // the styles it made are the next state's
+				pl.sb.changed, pl.sb.x.changed = false, false
+				st.keep(pl.sb)
+			}
+			if st.quick.depth >= quickDepth {
+				if _, err := st.Data(); err != nil {
+					return err
+				}
+			}
+			b.put(st)
+			return nil
+		}
+	}
+	s.doneWith(pl.sb)
+	s.loose = true
+	buf, err := s.write(pl)
+	s.loose = false
+	if err != nil {
+		return err
+	}
+	b.put(newLoose(buf).from(s.res))
+	return nil
+}
+
 // Render works out the file as saved.
 func (s *StreamEditor) Render() ([]byte, error) {
-	out, err := s.render()
+	pl, err := s.plan()
+	if err != nil {
+		return nil, err
+	}
+	s.doneWith(pl.sb)
+	return s.write(pl)
+}
+
+// savePlan is what a save worked out before it writes the file.
+type savePlan struct {
+	looks     map[string]*newLooks // by lower-cased sheet
+	styles    string               // the styles part
+	stylesXML []byte               // as it is to be, where that differs
+	sb        *styleBook           // of the styles, where cells were given any
+}
+
+// plan works out what is to be written.
+func (s *StreamEditor) plan() (*savePlan, error) {
+	pl, err := s.work()
 	if errors.Is(err, errUpgrade) && s.ungrown != nil {
 		s.ungrown()
 	}
 	s.ungrown = nil
-	return out, err
+	return pl, err
 }
 
-func (s *StreamEditor) render() ([]byte, error) {
+func (s *StreamEditor) work() (*savePlan, error) {
 	if !s.laysOut { // else the full editor takes over, and does it
 		if err := s.growAll(); err != nil {
 			return nil, err
@@ -59,9 +117,17 @@ func (s *StreamEditor) render() ([]byte, error) {
 	} else {
 		s.unfilled = nil
 	}
-	res, err := computeResults(s.calcState())
-	if err != nil {
-		return nil, err
+	if (s.facts == nil || s.known == nil) && s.sorted == nil {
+		s.mayBeQuick()
+	}
+	var err error
+	res := calcResult{}
+	if s.computed != nil {
+		res = *s.computed
+	} else {
+		if res, err = computeResults(s.calcState()); err != nil {
+			return nil, err
+		}
 	}
 	if !s.laysOut {
 		// An edit reached a legacy array over several cells: the full
@@ -82,31 +148,26 @@ func (s *StreamEditor) render() ([]byte, error) {
 	// styling laid over cells written that were empty (see
 	// Editor.restyleWritten), each over the cell's own format. So the
 	// cells' formats are read first.
-	stylesPart, themePart := "", ""
-	if rels, err := s.p.rels(path.Join(path.Dir(s.wbPath), "_rels", path.Base(s.wbPath)+".rels"), path.Dir(s.wbPath)); err == nil {
-		for _, r := range rels {
-			switch {
-			case strings.HasSuffix(r.Type, "/styles"):
-				stylesPart = r.Target
-			case strings.HasSuffix(r.Type, "/theme"):
-				themePart = r.Target
-			}
-		}
-	}
-	newStyle, sb, err := s.cellFormats(stylesPart, themePart)
-	if err != nil {
+	stylesPart, themePart := s.styleParts()
+	pl := &savePlan{styles: stylesPart}
+	if pl.looks, pl.sb, err = s.cellFormats(stylesPart, themePart); err != nil {
 		return nil, err
 	}
-	if sb != nil {
-		defer sb.close()
-	}
-	var stylesXML []byte
-	if sb != nil && sb.changed {
-		if stylesXML, err = sb.styles(); err != nil {
+	if pl.sb != nil && pl.sb.changed {
+		if pl.stylesXML, err = pl.sb.styles(); err != nil {
+			pl.sb.close()
 			return nil, err
 		}
 	}
+	return pl, nil
+}
 
+// write writes the package as planned.
+func (s *StreamEditor) write(pl *savePlan) ([]byte, error) {
+	if err := s.settle(); err != nil {
+		return nil, err
+	}
+	res, newStyle, stylesPart, stylesXML := s.res, pl.looks, pl.styles, pl.stylesXML
 	partSheet := map[string]string{} // part → sheet
 	for name, part := range s.parts {
 		if s.wb.Sheet(name) != nil { // else a chart sheet, which has no cells
@@ -186,10 +247,24 @@ func (s *StreamEditor) render() ([]byte, error) {
 
 	s.texts = map[uint32][]byte{}
 	var out bytes.Buffer
+	size := uint64(0)
+	for _, zf := range s.zr.File {
+		size += zf.UncompressedSize64 + 2*uint64(len(zf.Name)) + 300
+	}
+	loose := s.loose && size < looseMost
+	if loose {
+		out.Grow(int(size + size/16))
+	}
 	zw := zip.NewWriter(&out)
-	zw.RegisterCompressor(zip.Deflate, func(w io.Writer) (io.WriteCloser, error) { return flate.NewWriter(w, flate.BestSpeed) })
+	zw.RegisterCompressor(zip.Deflate, func(w io.Writer) (io.WriteCloser, error) { return flate.NewWriter(w, levelStream) })
+	header := func(name string) *zip.FileHeader {
+		if loose {
+			return looseHeader(name, levelStream)
+		}
+		return &zip.FileHeader{Name: name, Method: zip.Deflate}
+	}
 	write := func(name string, b []byte) error {
-		w, err := zw.CreateHeader(&zip.FileHeader{Name: name, Method: zip.Deflate})
+		w, err := zw.CreateHeader(header(name))
 		if err != nil {
 			return err
 		}
@@ -260,19 +335,27 @@ func (s *StreamEditor) render() ([]byte, error) {
 			if err != nil {
 				return nil, err
 			}
-			fh := &zip.FileHeader{Name: name, Method: zip.Deflate}
+			fh := header(name)
 			w, err := zw.CreateHeader(fh)
 			if err != nil {
 				r.Close()
 				return nil, err
 			}
+			if s.sorted != nil && s.sorted.sheet == sheet {
+				r.Close()
+				r = io.NopCloser(bytes.NewReader(s.sorted.part))
+			}
 			h := sha256.New()
 			// What is read and written is kept for the guard, when it is large.
 			var in io.Reader = r
 			to := []io.Writer{w, h}
-			if n := zf.UncompressedSize64; n > 1<<20 && n < 1<<28 {
+			if n := zf.UncompressedSize64; n > 1<<20 && n < 1<<28 && !loose {
 				was, now := bytes.NewBuffer(make([]byte, 0, n)), bytes.NewBuffer(make([]byte, 0, n+n/16))
-				in, to = io.TeeReader(r, was), append(to, now)
+				if to = append(to, now); s.sorted != nil && s.sorted.sheet == sheet {
+					was = bytes.NewBuffer(s.sorted.was)
+				} else {
+					in = io.TeeReader(r, was)
+				}
 				defer func() { s.texts[zf.CRC32], s.texts[fh.CRC32] = was.Bytes(), now.Bytes() }()
 			}
 			err = rewriteSheet(in, io.MultiWriter(to...), job)
@@ -841,9 +924,11 @@ func setStamp(b []byte, stamp, unsure string) []byte {
 // cells that were empty, in the record's order. The style book is nil when
 // no format changes.
 func (s *StreamEditor) cellFormats(stylesPart, themePart string) (map[string]*newLooks, *styleBook, error) {
-	recs, _, err := rawRecords(s.data)
-	if err != nil {
-		recs = nil
+	var recs []Record
+	if s.facts != nil {
+		recs = s.facts.recs
+	} else if rs, _, err := rawRecords(s.data); err == nil {
+		recs = rs
 	}
 	looks := map[string][]styled{} // lower-cased sheet → recorded looks, where they are now
 	for _, rec := range recs {
@@ -984,15 +1069,7 @@ func (s *StreamEditor) cellFormats(stylesPart, themePart string) (map[string]*ne
 			continue
 		}
 		if sb == nil {
-			styles, err := s.p.read(stylesPart)
-			if err != nil {
-				return nil, nil, err
-			}
-			var theme []byte
-			if themePart != "" {
-				theme, _ = s.p.read(themePart)
-			}
-			if sb, err = newStyleBook(styles, theme); err != nil {
+			if sb, err = s.styleBook(stylesPart, themePart); err != nil {
 				return nil, nil, err
 			}
 		}

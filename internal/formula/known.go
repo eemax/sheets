@@ -90,9 +90,11 @@ func Functions() []string {
 // case; names that are not Excel functions (a LAMBDA kept in a workbook
 // name) included.
 func CalledFunctions(f string) []string {
+	buf := tokens.get()
+	ts := lexInto(*buf, f)
+	defer tokens.put(buf, ts)
 	var out []string
 	seen := map[string]bool{}
-	ts := lex(f)
 	for i, t := range ts {
 		if !t.call || i > 0 && ts[i-1].text == "!" {
 			continue
@@ -103,4 +105,16 @@ func CalledFunctions(f string) []string {
 		}
 	}
 	return out
+}
+
+// GivesArg tells whether a formula gives a function an n-th argument, somewhere:
+// ADDRESS(1,1,1,1,B1) its fifth, a sheet's name.
+func GivesArg(f, fn string, n int) bool {
+	ts := lex(f)
+	for i, t := range ts {
+		if t.call && strings.EqualFold(bare(t.text), fn) && len(topLevelArgs(ts, i+1)) >= n {
+			return true
+		}
+	}
+	return false
 }

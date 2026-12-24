@@ -1,0 +1,31 @@
+# A sheet brought from another workbook: of an array that reads what stays behind only
+# the values come, and what reads it by where it begins (A1#) stays with it, or reads
+# the cells it filled. An array of the sheet's own comes, and what reads that too.
+exec sheets sheet add src.xlsx Rates
+exec sheets set src.xlsx Rates!A1 3
+exec sheets set src.xlsx Rates!A2 1
+exec sheets set src.xlsx Rates!A3 2
+exec sheets sheet add src.xlsx Src
+exec sheets set src.xlsx Src!B1 5
+exec sheets set src.xlsx Src!B2 4
+exec sheets set src.xlsx Src!A1 '=SORT(Rates!A1:A3)'
+exec sheets set src.xlsx Src!C1 '=SUM(A1#)'
+exec sheets set src.xlsx Src!D1 '=SORT(B1:B2)'
+exec sheets set src.xlsx Src!E1 '=SUM(D1#)'
+exec sheets set src.xlsx Src!G5 '=SORT(A1#)'
+exec sheets set src.xlsx Src!H5 '=MAX(G5#)'
+exec sheets validate src.xlsx Src!J1 list '=$A$1#'
+exec sheets cond src.xlsx Src!K1:K3 '=K1>MAX($A$1#)' bold
+exec sheets sheet add dst.xlsx Own
+exec sheets sheet copy dst.xlsx --from src.xlsx Src Copy
+stdout '4 formulas read Rates, which did not come: their values did \(A1, C1, G5, H5\)'
+exec sheets read dst.xlsx Copy!A1:H7 --formulas
+! stdout '#REF!'
+stdout '^1\t1\t5\t6\t=SORT\(B1:B2\)\t=SUM\(D1#\)'
+stdout '^5\t.*1\t3$'
+exec sheets validate dst.xlsx Copy --list
+stdout 'A\$1:\$A\$3'
+exec sheets cond dst.xlsx Copy --list
+stdout 'MAX\(\$A\$1:\$A\$3\)'
+exec sheets check dst.xlsx
+stdout 'no problems found'

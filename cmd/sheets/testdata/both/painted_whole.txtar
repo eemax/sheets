@@ -1,0 +1,28 @@
+# A whole sheet, column or row is styled as far as it goes, and the command offered
+# takes no other cells out of a rule that goes further.
+stdin b.csv
+exec sheets write b.xlsx S!A1
+exec sheets cond b.xlsx S!A2:E9 '=MOD(ROW(),2)=0' 'fill=#F2F2F2'
+cp b.xlsx c.xlsx
+cp b.xlsx d.xlsx
+exec sheets style b.xlsx S fill=yellow
+stdout '^note: 6 of 15 cells of S!A1:C5 still show #F2F2F2: .* To take these cells out of it: sheets cond b.xlsx ''S!A1:C5'' --clear$'
+exec sheets cond b.xlsx 'S!A1:C5' --clear
+exec sheets cond b.xlsx S --list
+stdout '^S!D2:E5 A6:E9  =MOD'
+exec sheets style b.xlsx S fill=yellow
+! stdout '^note'
+exec sheets style c.xlsx S!B:C fill=yellow
+stdout '^note: 4 of 10 cells of S!B1:C5 .* ''S!B1:C5'' --clear$'
+exec sheets style c.xlsx S!4:4 fill=yellow
+stdout '^note: all 3 cells of S!A4:C4 .* ''S!A4:C4'' --clear$'
+# In a batch, of the file it leaves.
+exec sheets do d.xlsx 'style S!A:A fill=yellow' 'set S!A6 z'
+stdout '^note: 3 of 6 cells of S!A1:A6 .* ''S!A1:A6'' --clear$'
+
+-- b.csv --
+Item,Units,Price
+a,1,2
+b,2,3
+c,3,4
+d,4,5

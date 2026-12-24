@@ -165,7 +165,11 @@ show (a validation, a shape lost) it says in words.
 				fail = fail || f.Severity >= threshold
 			}
 			if against != "" {
-				r, err := a.against(args[0], against, res, cr)
+				earlier, err := a.beside(against)
+				if err != nil {
+					return err
+				}
+				r, err := a.against(args[0], earlier, res, cr)
 				if err != nil {
 					return err
 				}
@@ -229,7 +233,7 @@ func (a *app) checkFile(path string, fix bool) (*checkResult, *xlsx.CheckResult,
 		res.Findings = lintFindings(lint.Check(wb, lint.Options{}))
 		return res, nil, nil
 	}
-	data, err := xlsx.ReadFile(path)
+	data, err := xlsx.Peek(path)
 	if err != nil {
 		return nil, nil, err
 	}

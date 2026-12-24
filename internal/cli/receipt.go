@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -295,7 +296,9 @@ func regions(spots []spot) (out []*region, left int, where []string) {
 
 // writeReceipt writes the receipt to path, and its pictures beside it.
 func (a *app) writeReceipt(path string, r *againstResult) (*receiptInfo, error) {
-	if fi, err := os.Stat(path); err == nil {
+	if a.files != nil {
+		// A name of the program's own: no file of the disk.
+	} else if fi, err := os.Stat(path); err == nil {
 		for _, f := range []string{r.File, r.Against} {
 			if g, err := os.Stat(f); err == nil && os.SameFile(fi, g) {
 				return nil, fmt.Errorf("--receipt %s is %s, which it would overwrite: name a .md file", path, f)
@@ -431,7 +434,7 @@ func (a *app) writeReceipt(path string, r *againstResult) (*receiptInfo, error) 
 	if err := a.receiptPreviews(&b, base, r, info); err != nil {
 		return nil, err
 	}
-	if err := writeFileAtomic(path, b.Bytes()); err != nil {
+	if err := a.makeFile(path, func(w io.Writer) error { _, err := w.Write(b.Bytes()); return err }); err != nil {
 		return nil, err
 	}
 	return info, nil
@@ -475,7 +478,9 @@ func (a *app) receiptPreviews(b *bytes.Buffer, base string, r *againstResult, in
 	// this one's.
 	for i := 1; i <= receiptPreviews; i++ {
 		for _, side := range []string{"before", "after"} {
-			os.Remove(fmt.Sprintf("%s-%d-%s.png", base, i, side))
+			if a.files == nil {
+				os.Remove(fmt.Sprintf("%s-%d-%s.png", base, i, side))
+			}
 		}
 	}
 	if r.ValuesOnly {
@@ -490,19 +495,13 @@ func (a *app) receiptPreviews(b *bytes.Buffer, base string, r *againstResult, in
 	if len(regs) > 0 {
 		w("The pictures are drawn by `sheets render`, from each version with the results sheets computed where the file stores none, as the tables above give them.\n\n")
 	}
-	dir, err := os.MkdirTemp("", "sheets-receipt-")
-	if err != nil {
-		return err
-	}
-	defer os.RemoveAll(dir)
 	files := [2]string{}
 	for i, side := range r.sides {
 		files[i] = side.path
 		if side.fixed != nil {
-			files[i] = filepath.Join(dir, fmt.Sprintf("%d.xlsx", i))
-			if err := os.WriteFile(files[i], side.fixed, 0o600); err != nil {
-				return err
-			}
+			files[i] = memoryDir() + fmt.Sprintf("%d.xlsx", i)
+			b := xlsx.Hold(files[i], xlsx.NewState(side.fixed))
+			defer b.End()
 		}
 	}
 	for i, g := range regs {
@@ -526,7 +525,7 @@ func (a *app) receiptPreviews(b *bytes.Buffer, base string, r *againstResult, in
 			}
 			*side.ref = grid.FormatRef(side.sheet, side.rg)
 			img := fmt.Sprintf("%s-%d-%s.png", base, n, side.label)
-			res, err := renderTo(side.file, img, render.Options{Sheet: side.sheet, Range: &side.rg, Scale: 2, Headers: true, MaxRows: receiptRows + 4, MaxCols: receiptCols + 4})
+			res, err := a.renderTo(side.file, img, render.Options{Sheet: side.sheet, Range: &side.rg, Scale: 2, Headers: true, MaxRows: receiptRows + 4, MaxCols: receiptCols + 4})
 			if err != nil {
 				cells[k] = "*could not be drawn: " + mdText(err.Error()) + "*"
 				continue
@@ -593,29 +592,12 @@ func (a *app) receiptPreviews(b *bytes.Buffer, base string, r *againstResult, in
 }
 
 // renderTo draws a range of a workbook to a PNG file.
-func renderTo(file, out string, opts render.Options) (*render.Result, error) {
-	tmp := out + ".tmp"
-	fh, err := os.Create(tmp)
-	if err != nil {
-		return nil, err
-	}
-	res, err := render.PNG(file, fh, opts)
-	if cerr := fh.Close(); err == nil {
-		err = cerr
-	}
-	if err != nil {
-		os.Remove(tmp)
-		return nil, err
-	}
-	return res, os.Rename(tmp, out)
-}
-
-func writeFileAtomic(path string, data []byte) error {
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o644); err != nil {
+func (a *app) renderTo(file, out string, opts render.Options) (res *render.Result, err error) {
+	err = a.makeFile(out, func(w io.Writer) (err error) {
+		res, err = render.PNG(file, w, opts)
 		return err
-	}
-	return os.Rename(tmp, path)
+	})
+	return res, err
 }
 
 // mdCode is a value as a code span in a Markdown table: as it is, pipes

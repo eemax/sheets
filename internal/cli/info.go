@@ -8,6 +8,7 @@ import (
 	"github.com/eemax/sheets/internal/analyze"
 	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
+	"github.com/eemax/sheets/internal/xlsx"
 	"github.com/spf13/cobra"
 )
 
@@ -74,7 +75,7 @@ func (a *app) infoCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			res := infoResult{File: args[0], Format: wb.Format, Bytes: wb.Size, Styled: wb.Styled}
+			res := infoResult{File: args[0], Format: wb.Format, Bytes: sizeOf(args[0], wb), Styled: wb.Styled}
 			for _, s := range wb.Sheets {
 				res.Sheets = append(res.Sheets, describeSheet(wb, s))
 			}
@@ -327,4 +328,13 @@ func listRuns(runs []string) string {
 		return strings.Join(runs[:4], ", ") + fmt.Sprintf(" and %d more", len(runs)-4)
 	}
 	return strings.Join(runs, ", ")
+}
+
+// sizeOf is the file's size: a held workbook is written to tell it.
+func sizeOf(path string, wb *grid.Workbook) int64 {
+	if wb.Size >= 0 {
+		return wb.Size
+	}
+	data, _ := xlsx.ReadFile(path)
+	return int64(len(data))
 }
