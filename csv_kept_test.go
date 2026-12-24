@@ -508,3 +508,48 @@ func TestAsLikeLooks(t *testing.T) {
 		}
 	}
 }
+
+// A row that was changed is still itself where others were deleted, put in or changed
+// beside it: --like writes what an edit in place writes.
+func TestAsLikeAmongLostRows(t *testing.T) {
+	const was = "Nr|Namn|Pris|Antal\n1|Malmo|1.5|12\n2|Koln|0.25|900.00\n3|\"Ystad\"|80.50|7\n4|Lund|1.50|80.50\n5|Umea|7|1249.00\n"
+	csv, err := Open("P.csv", []byte(was))
+	if err != nil {
+		t.Fatal(err)
+	}
+	book, _, err := csv.As("P.xlsx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, cmds := range [][]Command{
+		{Cmd("set", "B3", "Lund"), Cmd("rows", "delete", "2")},
+		{Cmd("rows", "delete", "2"), Cmd("set", "B2", "Lund")},
+		{Cmd("set", "B3", "Lund"), Cmd("set", "B5", "Kiruna"), Cmd("rows", "delete", "4")},
+		{Cmd("set", "B3", "Lund"), Cmd("set", "B4", "Lund"), Cmd("rows", "delete", "2")},
+		{Cmd("set", "B3", "Lund"), Cmd("set", "B4", "Boden"), Cmd("set", "B6", "Lund"), Cmd("rows", "delete", "5"), Cmd("rows", "delete", "2")},
+		{Cmd("rows", "insert", "3"), Cmd("set", "A3", "9", "B3", "Boden", "C3", "2.75", "D3", "4"), Cmd("set", "B4", "Lund")},
+		{Cmd("set", "B2", "Lund", "B3", "Lund", "B4", "Lund", "B5", "Boden", "B6", "Lund")},
+	} {
+		one, two := csv, book
+		for _, cmd := range cmds {
+			a, err := one.Run(cmd)
+			if err != nil {
+				t.Fatal(err)
+			}
+			b, err := two.Run(cmd)
+			if err != nil {
+				t.Fatal(err)
+			}
+			one, two = a.After, b.After
+		}
+		back, _, err := two.AsLike(csv)
+		if err != nil {
+			t.Fatal(err)
+		}
+		a, _ := one.Bytes()
+		b, _ := back.Bytes()
+		if string(a) != string(b) {
+			t.Errorf("%v\n in place %q\nand back %q", cmds, a, b)
+		}
+	}
+}

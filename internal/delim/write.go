@@ -153,7 +153,7 @@ func (w *writer) over(rows int, o *Origin) error {
 
 // align finds which row of the file each of the sheet is, where nobody followed
 // them: the same ones from the top and from the bottom, between them those of the same
-// values, and one of other values that comes right after its like is the next.
+// values, and those of other values are the free ones after the row before them.
 func (w *writer) align(rows int) ([]int32, error) {
 	f := w.f
 	n := len(f.rows)
@@ -197,23 +197,94 @@ func (w *writer) align(rows int) ([]int32, error) {
 				from[r] = m.take(keys[r]) + 1
 			}
 		}
-		for r := top; r < rows-end; r++ {
-			next := 0
-			if r > 0 {
-				next = int(from[r-1])
-				for k := r - 1; next == 0 && k > 0; k-- {
-					next = int(from[k-1])
-				}
+		for r := top; r < rows-end; {
+			if from[r] > 0 {
+				r++
+				continue
 			}
-			if from[r] == 0 && next < n && !taken[next] && len(keys[r]) == 0 == f.blank(next) {
-				from[r], taken[next] = int32(next+1), true
+			first := r
+			for r < rows-end && from[r] == 0 {
+				r++
 			}
+			free := 0
+			if first > 0 {
+				free = int(from[first-1])
+			}
+			last := free
+			for last < n && !taken[last] {
+				last++
+			}
+			w.pair(keys[first:r], from[first:r], free, last)
 		}
 	}
 	for i := n; i < len(f.rows); i++ { // empty rows at the end
 		from = append(from, int32(i+1))
 	}
 	return from, nil
+}
+
+// pairAtMost is how many values pair compares, some hundredths of a second's work.
+const pairAtMost = 16_000_000
+
+// pair finds which of the file's rows from first up to last, all free, each of some rows
+// that follow each other is, and leaves 0 where it is none. They keep their order, and
+// as many values as can be stand where they stood: with a row deleted, one that was
+// changed is still itself, not the deleted one. Of too many rows, the first is the first.
+func (w *writer) pair(keys [][]key, from []int32, first, last int) {
+	n, m := len(keys), last-first
+	if n == 0 || m == 0 {
+		return
+	}
+	if n == 1 && m == 1 || n > pairAtMost/m/max(w.cols, 8) {
+		for r, i := 0, first; r < n && i < last; r++ {
+			if (len(keys[r]) == 0) == w.f.blank(i) {
+				i++
+				from[r] = int32(i)
+			}
+		}
+		return
+	}
+	was := make([][]key, m)
+	for i := range was {
+		was[i] = w.f.keysOf(first+i, nil)
+	}
+	// What a pair is worth: any value alike more than all pairs there can be.
+	each := min(n, m) + 1
+	worth := func(r, i int) int {
+		if (len(keys[r]) == 0) != (len(was[i]) == 0) {
+			return -1
+		}
+		alike := 0
+		for c := range min(len(keys[r]), len(was[i])) {
+			if keys[r][c] == was[i][c] && keys[r][c] != (key{}) {
+				alike++
+			}
+		}
+		return alike*each + 1
+	}
+	// best[r*(m+1)+i] is the most that the rows from r and the file's from i can come to.
+	best := make([]int, (n+1)*(m+1))
+	for r := n - 1; r >= 0; r-- {
+		for i := m - 1; i >= 0; i-- {
+			at := r*(m+1) + i
+			best[at] = max(best[at+1], best[at+m+1])
+			if x := worth(r, i); x > 0 {
+				best[at] = max(best[at], x+best[at+m+2])
+			}
+		}
+	}
+	for r, i := 0, 0; r < n && i < m; {
+		at := r*(m+1) + i
+		switch x := worth(r, i); {
+		case x > 0 && best[at] == x+best[at+m+2]:
+			from[r] = int32(first + i + 1)
+			r, i = r+1, i+1
+		case best[at] == best[at+1]:
+			i++
+		default:
+			r++
+		}
+	}
 }
 
 func upTo(n int) []int32 {
