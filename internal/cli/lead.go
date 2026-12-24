@@ -625,7 +625,7 @@ func (p phrase) from(q phrase, dr, dc int) bool {
 		return false
 	}
 	for i := range p {
-		if i%2 == 0 && p[i] != q[i] || i%2 == 1 && p[i] != formula.Shift(q[i], dr, dc) {
+		if i%2 == 0 && p[i] != q[i] || i%2 == 1 && p[i] != formula.Unmarked(formula.Shift(q[i], dr, dc)) {
 			return false
 		}
 	}
@@ -1614,6 +1614,7 @@ func (l leader) own(f string, of grid.Range, p xlsx.CellAt) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("=%s %w", own, err)
 	}
+	to = formula.Unmarked(to) // given with a mark where it was led from a cell's
 	if strings.Contains(to, "#REF!") && !strings.Contains(own, "#REF!") {
 		return "", fmt.Errorf("=%s reads what is not there any more", own)
 	}

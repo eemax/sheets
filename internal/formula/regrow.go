@@ -17,7 +17,8 @@ type CellRange struct {
 // MapRanges gives the ranges of cells in a formula (B2:C9, not B:C or 2:9,
 // nor one written backwards) the cells fn answers, each $ staying. home is
 // the sheet holding the formula.
-func MapRanges(f, home string, fn func(CellRange) grid.Range) string {
+func MapRanges(f, home string, fn func(CellRange) grid.Range) (gives string) {
+	defer asGiven(f, &gives)
 	if !strings.Contains(f, ":") {
 		return f
 	}

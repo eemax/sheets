@@ -4,6 +4,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/eemax/sheets/internal/grid"
 )
 
 // letNames are the formulas desktop Excel was asked about, each as typed, its
@@ -84,5 +86,51 @@ func TestLetNamesBesideColumns(t *testing.T) {
 	}
 	if got := RenameTable(FromFile("_xlfn.LET(_xlpm.tax,2,_xlpm.tax*3)"), "tax", "Levy"); ShowAt(got) != "LET(tax,2,tax*3)" {
 		t.Errorf("a name of LET renamed with a table: %s", got)
+	}
+}
+
+// What moves references gives a formula back in the form it was given: typed without
+// marks, held with the same ones. A name that is called has none in either, a1(5).
+func TestFormsComeBack(t *testing.T) {
+	moves := map[string]func(f string) string{
+		"Shift":           func(f string) string { return Shift(f, 1, 1) },
+		"ShiftRows":       func(f string) string { return ShiftRows(f, 1, 1) },
+		"InsertLines":     func(f string) string { return InsertLines(f, "S", "S", false, 2, 1) },
+		"DeleteLines":     func(f string) string { return DeleteLines(f, "S", "S", false, 1, 1) },
+		"InsertCells":     func(f string) string { return InsertCells(f, "S", "S", 1, 9, 1, 1) },
+		"DeleteCells":     func(f string) string { return DeleteCells(f, "S", "S", 1, 9, 1, 1) },
+		"InsertCellsDown": func(f string) string { return InsertCellsDown(f, "S", "S", 1, 9, 2, 1) },
+		"DeleteCellsUp":   func(f string) string { return DeleteCellsUp(f, "S", "S", 1, 9, 1, 1) },
+		"MoveTotal":       func(f string) string { return MoveTotal(f, "S", "S", 1, 9, 5, 7) },
+		"ExtendRanges":    func(f string) string { return ExtendRanges(f, "S", "S", 5, 7) },
+		"GrowRanges":      func(f string) string { return GrowRanges(f, "S", "S", 2, 5, 7, 1, 9) },
+		"GrowUp":          func(f string) string { return GrowUp(f, "S", "S", 1, 1, 4, 1, 9) },
+		"MoveRefs": func(f string) string {
+			return MoveRefs(f, "S", "S", Move{From: "S", Src: grid.Range{R1: 1, C1: 1, R2: 9, C2: 9}, To: "S", DR: 1})
+		},
+		"OnSheet": func(f string) string { return OnSheet(f, "T") },
+		"Lead": func(f string) string {
+			return Lead(f, func(_ string, a, b Spot) (Spot, Spot, bool) {
+				return Spot{a.Row + 1, a.Col}, Spot{b.Row + 1, b.Col}, true
+			})
+		},
+		"FixedRefs": func(f string) string { return FixedRefs(f, "S", func(string, string) string { return "Q9" }) },
+		"MapRanges": func(f string) string {
+			return MapRanges(f, "S", func(r CellRange) grid.Range { return grid.Range{R1: 3, C1: 3, R2: 8, C2: 3} })
+		},
+	}
+	for name, move := range moves {
+		changed := false
+		for _, typed := range []string{"LET(s,$B$2,e,B5,SUM(B2:B5)+SUM(s:e))", "LET(a1,LAMBDA(row,SUM($D$4:row)),a1(D7)+SUM(B2:B5))", "LAMBDA(c,[k],SUM(c:k)+SUM(B2:B5))($B$2)"} {
+			held := FromFile(ToFile(typed))
+			a, b := move(typed), move(held)
+			changed = changed || a != typed
+			if strings.Contains(a, "_xl") || FromFile(ToFile(a)) != b {
+				t.Errorf("%s: =%s gives\n%s, and as held\n%s", name, typed, a, b)
+			}
+		}
+		if !changed {
+			t.Errorf("%s moves nothing here", name)
+		}
 	}
 }

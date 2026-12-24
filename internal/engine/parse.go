@@ -2,6 +2,7 @@ package engine
 
 import (
 	"errors"
+	"github.com/eemax/sheets/internal/formula"
 	"strconv"
 	"strings"
 	"unicode"
@@ -92,7 +93,11 @@ type token struct {
 }
 
 // Parse reads a formula.
-func Parse(text string) (*node, error) {
+func Parse(text string) (*node, error) { return parseAsIs(formula.Marked(text)) }
+
+// parseAsIs is Parse for a text as memory holds it: what its parts say of where they
+// stand is of that very text.
+func parseAsIs(text string) (*node, error) {
 	toks, err := lex(strings.TrimPrefix(text, "="))
 	if err != nil {
 		return nil, err

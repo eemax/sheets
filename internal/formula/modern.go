@@ -373,6 +373,9 @@ func markNames(f string) string {
 	ts := lex(f)
 	changed := false
 	for i := range boundWords(ts) {
+		if ts[i].call {
+			continue // a1(5) is no cell; in memory it has no mark (ownCall)
+		}
 		if readsAsRef(ts[i].text) {
 			ts[i].text, changed = xlpm+ts[i].text, true
 		} else if o := optional(ts[i].text); readsAsRef(o) {
@@ -383,6 +386,20 @@ func markNames(f string) string {
 		return f
 	}
 	return join(ts)
+}
+
+// Marked is a formula, typed or not, as memory holds it: its names of LET and LAMBDA
+// that read as references are marked.
+func Marked(f string) string { return markNames(f) }
+
+// asGiven gives a formula that was taken apart and changed the form it came in: of
+// one as typed, with a name of LET or LAMBDA that reads as a reference unmarked, the
+// marks it was read by come off again (see Unmarked). All that moves references
+// ends with it, so nobody who hands over a text has to think of them.
+func asGiven(f string, out *string) {
+	if *out != f && markNames(f) != f {
+		*out = Unmarked(*out)
+	}
 }
 
 // Unmarked takes off the marks of LET's and LAMBDA's names that memory keeps

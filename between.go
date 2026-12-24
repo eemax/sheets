@@ -108,7 +108,7 @@ func (c *Change) emptyIn(wb *grid.Workbook, sh *grid.Sheet, col int, rows []int)
 		at := func(r int) Cell { return tried.After.Cell(Place{sh.Name, r, col}) }
 		for r := from; r <= to; r++ {
 			got, want := at(r), at(by)
-			if strings.HasPrefix(what, "=") && got.Formula != "="+formula.Shift(what[1:], r-from, 0) ||
+			if strings.HasPrefix(what, "=") && got.Formula != "="+formula.Unmarked(formula.Shift(what[1:], r-from, 0)) ||
 				!strings.HasPrefix(what, "=") && (got.Kind != want.Kind || got.String() != want.String()) {
 				return
 			}

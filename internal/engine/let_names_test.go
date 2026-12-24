@@ -23,7 +23,7 @@ func TestLetNamesValues(t *testing.T) {
 			continue
 		}
 		n++
-		for _, held := range []string{formula.FromFile(f[3]), formula.FromFile(formula.ToFile(f[1][1:]))} {
+		for _, held := range []string{f[1][1:], formula.FromFile(f[3]), formula.FromFile(formula.ToFile(f[1][1:]))} {
 			e := New(asked{b, held})
 			got := inWords(e.Compute("T", 5, 30))
 			if arr, ok := e.ArrayOf("T", 5, 30); ok && len(arr.V) > 1 {

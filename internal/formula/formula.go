@@ -263,7 +263,8 @@ func (p part) render() string {
 // Shift moves every relative reference by (dr, dc), as copying the formula
 // that many rows and columns away would. References pushed off the sheet
 // become #REF!, and so does a range with one end off it.
-func Shift(f string, dr, dc int) string {
+func Shift(f string, dr, dc int) (gives string) {
+	defer asGiven(f, &gives)
 	if dr == 0 && dc == 0 {
 		return f
 	}
@@ -282,7 +283,8 @@ func Shift(f string, dr, dc int) string {
 
 // ShiftRows is Shift by rows alone, by one number for the references to the
 // formula's own sheet, which name none, and by another for those that do.
-func ShiftRows(f string, own, other int) string {
+func ShiftRows(f string, own, other int) (gives string) {
+	defer asGiven(f, &gives)
 	if own == 0 && other == 0 {
 		return f
 	}
@@ -459,7 +461,8 @@ func Calls(f string) []string {
 // deleted lines become #REF!, ranges partly inside shrink, and references
 // beyond move up (or left). home is the sheet holding the formula ("" for
 // names, which are always qualified).
-func DeleteLines(f, home, target string, cols bool, from, to int) string {
+func DeleteLines(f, home, target string, cols bool, from, to int) (gives string) {
+	defer asGiven(f, &gives)
 	ps := tokenize(f)
 	changed := false
 	sheetOf := func(p part) string {
@@ -555,7 +558,8 @@ func DeleteLines(f, home, target string, cols bool, from, to int) string {
 // cols set) before line at of sheet target: references at or beyond it move
 // down (or right), so ranges spanning the insertion grow. home is the sheet
 // holding the formula ("" for names).
-func InsertLines(f, home, target string, cols bool, at, n int) string {
+func InsertLines(f, home, target string, cols bool, at, n int) (gives string) {
+	defer asGiven(f, &gives)
 	ps := tokenize(f)
 	changed := false
 	for i := range ps {
@@ -611,7 +615,8 @@ func GrowAllRanges(f, home, target string, r1, from, to, c1, c2 int) string {
 	return growRanges(f, home, target, r1, from, to, c1, c2, true)
 }
 
-func growRanges(f, home, target string, r1, from, to, c1, c2 int, all bool) string {
+func growRanges(f, home, target string, r1, from, to, c1, c2 int, all bool) (gives string) {
+	defer asGiven(f, &gives)
 	if !strings.Contains(f, ":") {
 		return f
 	}
@@ -651,7 +656,8 @@ func growRanges(f, home, target string, r1, from, to, c1, c2 int, all bool) stri
 // ranges on sheet target over all of its data rows (at..last, before the
 // insert) and only its columns c1..c2: a formula InsertLines moved past them
 // reads them too, as Excel has it. Other ranges move as with any insert.
-func GrowUp(f, home, target string, at, n, last, c1, c2 int) string {
+func GrowUp(f, home, target string, at, n, last, c1, c2 int) (gives string) {
+	defer asGiven(f, &gives)
 	if !strings.Contains(f, ":") {
 		return f
 	}
@@ -688,7 +694,8 @@ func GrowUp(f, home, target string, at, n, last, c1, c2 int) string {
 }
 
 // ExtendRangesIn is ExtendRanges for the ranges within columns c1..c2 only.
-func ExtendRangesIn(f, home, target string, from, to, c1, c2 int) string {
+func ExtendRangesIn(f, home, target string, from, to, c1, c2 int) (gives string) {
+	defer asGiven(f, &gives)
 	ps := tokenize(f)
 	changed := false
 	for i := 0; i+2 < len(ps); i++ {

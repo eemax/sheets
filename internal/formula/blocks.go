@@ -40,7 +40,8 @@ func DeleteCellsUp(f, home, target string, c1, c2, from, to int) string {
 // FixedRefs has fn rewrite, one by one, the references of a formula whose rows
 // are fixed ($B$6, $B$2:$B$5): those that say the same for each cell of a rule.
 // fn is given each as a formula's own text would be, with home as its sheet.
-func FixedRefs(f, home string, fn func(ref, home string) string) string {
+func FixedRefs(f, home string, fn func(ref, home string) string) (gives string) {
+	defer asGiven(f, &gives)
 	ps := tokenize(f)
 	var out strings.Builder
 	for i := 0; i < len(ps); i++ {
@@ -70,7 +71,8 @@ func FixedRefs(f, home string, fn func(ref, home string) string) string {
 // down to row to, over empty cells of columns c1..c2 of sheet target, as Excel
 // resizes a table: references to it follow it, and the cells it passes move up
 // a row. A range that held the row and where it goes keeps its end.
-func MoveTotal(f, home, target string, c1, c2, from, to int) string {
+func MoveTotal(f, home, target string, c1, c2, from, to int) (gives string) {
+	defer asGiven(f, &gives)
 	at := func(row int) int {
 		switch {
 		case row == from:
@@ -113,7 +115,8 @@ func inCols(f, home, target string, c1, c2 int, fn func(ref string) string) stri
 	return inBand(f, home, target, func(p part) bool { return p.kind == cellRef && p.col >= c1 && p.col <= c2 }, fn)
 }
 
-func inBand(f, home, target string, within func(part) bool, fn func(ref string) string) string {
+func inBand(f, home, target string, within func(part) bool, fn func(ref string) string) (gives string) {
+	defer asGiven(f, &gives)
 	ps := tokenize(f)
 	var out strings.Builder
 	changed := false
@@ -333,7 +336,8 @@ func AsTyped(f, table string) string {
 }
 
 // OnSheet names the sheet in a formula's references that name none.
-func OnSheet(f, sheet string) string {
+func OnSheet(f, sheet string) (gives string) {
+	defer asGiven(f, &gives)
 	var b strings.Builder
 	ps := tokenize(f)
 	for i, p := range ps {
@@ -351,7 +355,8 @@ func OnSheet(f, sheet string) string {
 }
 
 // OffSheet undoes OnSheet.
-func OffSheet(f, sheet string) string {
+func OffSheet(f, sheet string) (gives string) {
+	defer asGiven(f, &gives)
 	var b strings.Builder
 	ps := tokenize(f)
 	for i, p := range ps {

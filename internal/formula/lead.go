@@ -30,7 +30,8 @@ func Lead(f string, to func(sheet string, from, till Spot) (Spot, Spot, bool)) s
 
 // LeadEnds is Lead for one that has to know which ends are fixed, and that may
 // say a reference is on another sheet now.
-func LeadEnds(f string, to func(sheet string, from, till End) (string, Spot, Spot, bool)) string {
+func LeadEnds(f string, to func(sheet string, from, till End) (string, Spot, Spot, bool)) (gives string) {
+	defer asGiven(f, &gives)
 	ps := tokenize(f)
 	end := func(p part) End {
 		e := End{Spot{p.row, p.col}, p.rowAbs, p.colAbs}

@@ -39,7 +39,7 @@ func WithAt(text string, define func(name string) (string, bool)) string {
 	now := text // with the marks it has in memory, which Parse knows
 	for range 100 {
 		shapes, from := formula.TableShapesFrom(now)
-		n, err := Parse(shapes)
+		n, err := parseAsIs(shapes)
 		if err != nil || n.kind == nUnion {
 			return shown
 		}

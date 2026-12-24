@@ -124,7 +124,7 @@ func (l leader) filled(words []string) ([]string, error) {
 			}
 			if j == i {
 				first = led
-			} else if !strings.EqualFold(formula.Shift(first, dr, dc), led) {
+			} else if !strings.EqualFold(formula.Unmarked(formula.Shift(first, dr, dc)), led) {
 				return nil, fmt.Errorf("%s filled on to %s would read other cells now", w, grid.CellName(p.Row, p.Col))
 			}
 		}
