@@ -20,6 +20,7 @@ type early struct {
 
 	book   *grid.Workbook // its sheets without cells; nil until they are known
 	stale  bool           // the results the file holds stand only where stamp says
+	said   bool           // by stamp
 	stamp  *stamp
 	sheets map[string]*earlySheet
 	done   bool // all is read, or it failed
@@ -50,8 +51,8 @@ func (e *early) sheet(sh *grid.Sheet, part string) *earlySheet {
 	return s
 }
 
-// named says which sheets there are, and which of their results stand.
-func (e *early) named(wb *grid.Workbook, names []*grid.Sheet, stale bool, stamp *stamp) {
+// named says which sheets there are, before any is read.
+func (e *early) named(wb *grid.Workbook, names []*grid.Sheet, stale bool) {
 	if e == nil {
 		return
 	}
@@ -63,8 +64,19 @@ func (e *early) named(wb *grid.Workbook, names []*grid.Sheet, stale bool, stamp 
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	e.book, e.stale, e.stamp = book, stale, stamp
+	e.book, e.stale = book, stale
 	e.more.Broadcast()
+}
+
+// judged says which results of a file that says to work them out anew stand all the
+// same; nil: none.
+func (e *early) judged(s *stamp) {
+	if e == nil {
+		return
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.said, e.stamp = true, s
 }
 
 // end says that the reading is over.
@@ -200,7 +212,7 @@ func (st *State) EarlyValue(sheet string, row, col int, c *grid.Cell) bool {
 	if !e.stale {
 		return true
 	}
-	if e.stamp == nil || e.stamp.early { // see doubtHidden
+	if !e.said || e.stamp == nil || e.stamp.early { // see doubtHidden
 		return false
 	}
 	doubt := e.stamp.doubts(sheet)

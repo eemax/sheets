@@ -225,9 +225,6 @@ func (p *pkg) parse() (wb *grid.Workbook, layouts map[string]*layout, stamped *s
 	}
 	stale := wbx.Calc != nil && truthy(wbx.Calc.FullCalcOnLoad)
 	var stamping sync.WaitGroup // while the sheets are read
-	if stale {
-		stamping.Go(func() { stamped = p.stamped() })
-	}
 	defer stamping.Wait()
 
 	sst := newSharedTexts() // read beside the sheets, which wait for those they name
@@ -301,12 +298,29 @@ func (p *pkg) parse() (wb *grid.Workbook, layouts map[string]*layout, stamped *s
 	for i, rd := range readings {
 		names[i] = rd.sh
 	}
+	p.early.named(wb, names, stale)
+	if v := p.stampOn(); stale && v != nil {
+		p.sums = map[string]*partSum{}
+		for _, rd := range readings {
+			if k := strings.ToLower(strings.TrimPrefix(rd.part, "/")); !rd.bare && p.sums[k] == nil {
+				p.sums[k] = newPartSum()
+				go p.sums[k].take()
+			}
+		}
+		stamping.Go(func() {
+			if p.vouches(v) {
+				stamped = &stamp{unsure: v.unsure, early: v.early}
+			}
+			p.early.judged(stamped)
+		})
+	} else {
+		p.early.judged(nil)
+	}
 	for _, read := range each {
 		sheets.Go(read)
 	}
-	stamping.Wait()
-	p.early.named(wb, names, stale, stamped)
 	sheets.Wait()
+	stamping.Wait()
 	if err := sst.wait(); err != nil {
 		return nil, nil, nil, fmt.Errorf("reading shared strings: %w", damaged(err))
 	}
@@ -422,6 +436,10 @@ type pkg struct {
 	last func(sheet string) int
 	// early, unless nil, is told what is read as it is (see early.go).
 	early *early
+	// shared, unless nil, has parts unpacked for others too.
+	shared *Unpacked
+	// sums are those of sheets' parts being read, by lower-cased name.
+	sums map[string]*partSum
 }
 
 func (p *pkg) open(name string) (io.ReadCloser, error) {

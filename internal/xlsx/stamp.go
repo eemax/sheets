@@ -191,6 +191,10 @@ func pathDir(p string) string {
 
 // fingerprint hashes the given parts, read through read.
 func fingerprint(names []string, read func(name string) []byte) string {
+	return fingerprintOf(names, func(n string) [sha256.Size]byte { return sha256.Sum256(read(n)) })
+}
+
+func fingerprintOf(names []string, sumOf func(name string) [sha256.Size]byte) string {
 	sorted := make([]string, len(names))
 	for i, n := range names {
 		sorted[i] = strings.ToLower(strings.TrimPrefix(n, "/"))
@@ -201,7 +205,7 @@ func fingerprint(names []string, read func(name string) []byte) string {
 		if i > 0 && n == sorted[i-1] {
 			continue
 		}
-		sum := sha256.Sum256(read(n))
+		sum := sumOf(n)
 		h.Write([]byte(n))
 		h.Write([]byte{0})
 		h.Write(sum[:])
@@ -212,6 +216,14 @@ func fingerprint(names []string, read func(name string) []byte) string {
 // stamped is the stamp a package carries, nil when it has none that matches
 // its parts.
 func (p *pkg) stamped() *stamp {
+	if v := p.stampOn(); v != nil && p.vouches(v) {
+		return &stamp{unsure: v.unsure, early: v.early}
+	}
+	return nil
+}
+
+// stampOn is the stamp a package carries, whether or not it matches.
+func (p *pkg) stampOn() *carried {
 	rels, err := p.rels("_rels/.rels", "")
 	if err != nil {
 		return nil
@@ -245,17 +257,19 @@ func (p *pkg) stamped() *stamp {
 	if len(want) != 64 {
 		return nil
 	}
-	names, err := p.valueParts(early)
-	if err != nil {
-		return nil
-	}
-	if fingerprint(names, func(n string) []byte {
-		b, _ := p.raw(n)
-		return b
-	}) != want {
-		return nil
-	}
-	return &stamp{unsure: unsure, early: early}
+	return &carried{want: want, unsure: unsure, early: early}
+}
+
+// carried is a stamp as the file has it: want is the fingerprint it is for.
+type carried struct {
+	want, unsure string
+	early        bool
+}
+
+// vouches tells whether a stamp is that of the package's parts.
+func (p *pkg) vouches(v *carried) bool {
+	names, err := p.valueParts(v.early)
+	return err == nil && fingerprintOf(names, p.sumOf) == v.want
 }
 
 // restamp renews the stamp for a package whose parts change and whose results

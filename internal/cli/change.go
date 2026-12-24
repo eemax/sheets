@@ -939,8 +939,9 @@ func (s *session) compare(r *changeReport) (before, after *grid.Workbook) {
 		wg.Add(1)
 		go func() { defer wg.Done(); fn() }()
 	}
+	old, saved := xlsx.Unpack(s.before), xlsx.Unpack(s.after)
 	if s.before != nil && isXLSX(s.before) {
-		run(func() { fa, na, _ = xlsx.FeaturesWithin(s.before, featureRules) })
+		run(func() { fa, na, _ = old.FeaturesWithin(featureRules) })
 		if lintable {
 			run(func() {
 				if wb, err := xlsx.ReadBytes(s.before); err == nil {
@@ -950,7 +951,7 @@ func (s *session) compare(r *changeReport) (before, after *grid.Workbook) {
 			})
 		}
 	}
-	run(func() { fb, nb, _ = xlsx.FeaturesWithin(s.after, featureRules) })
+	run(func() { fb, nb, _ = saved.FeaturesWithin(featureRules) })
 	failed := false
 	if lintable {
 		run(func() {
@@ -967,7 +968,7 @@ func (s *session) compare(r *changeReport) (before, after *grid.Workbook) {
 	var was, now *xlsx.Lines
 	if s.finishes() {
 		sheets, long := put.Sheets(), put.Long()
-		run(func() { now = xlsx.OpenLines(s.after, sheets, long...) })
+		run(func() { now = saved.Lines(sheets, long...) })
 		run(func() {
 			named := func(names []string) []string {
 				out := make([]string, len(names))
@@ -976,7 +977,7 @@ func (s *session) compare(r *changeReport) (before, after *grid.Workbook) {
 				}
 				return out
 			}
-			was = xlsx.OpenLines(s.before, named(sheets), named(long)...)
+			was = old.Lines(named(sheets), named(long)...)
 		})
 	}
 	wg.Wait()

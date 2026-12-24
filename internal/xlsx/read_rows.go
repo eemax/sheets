@@ -7,6 +7,7 @@ import (
 	"io"
 	"maps"
 	"runtime"
+	"strings"
 	"sync"
 
 	"github.com/eemax/sheets/internal/grid"
@@ -65,6 +66,8 @@ func (p *pkg) worksheet(name string, last int, sh *grid.Sheet, lay *layout, sst 
 		rd.pending, rd.err = readRows(&sheetScanner{scanner: s, sst: sst, reading: p.reading}, rd, xfFmt, rich, stale)
 		return rd.err
 	}
+	sum := p.sums[strings.ToLower(strings.TrimPrefix(name, "/"))].claim()
+	defer sum.close()
 	r, err := p.open(name)
 	if err != nil {
 		return false, err
@@ -89,6 +92,7 @@ func (p *pkg) worksheet(name string, last int, sh *grid.Sheet, lay *layout, sst 
 		}
 		n, err := io.ReadFull(r, buf[len(kept):])
 		buf, left = buf[:len(kept)+n], left-n
+		sum.add(buf[len(kept):], err == io.EOF || err == io.ErrUnexpectedEOF)
 		if err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
 			wg.Wait()
 			return false, err
@@ -103,6 +107,7 @@ func (p *pkg) worksheet(name string, last int, sh *grid.Sheet, lay *layout, sst 
 		if !ok {
 			if err == nil && sighted { // the looks are read from it as well
 				rest, restErr := io.ReadAll(r)
+				sum.add(rest, restErr == nil)
 				if buf, err = append(buf, rest...), io.EOF; restErr != nil {
 					wg.Wait()
 					return false, restErr

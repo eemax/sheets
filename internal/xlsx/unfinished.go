@@ -105,10 +105,15 @@ type Lines struct {
 // part on a large one, which can go on beside other work. long are those an
 // edit was on from top to bottom, or nearly.
 func OpenLines(data []byte, sheets []string, long ...string) *Lines {
-	b, err := readLines(data)
+	return Unpack(data).Lines(sheets, long...)
+}
+
+func openLines(u *Unpacked, sheets, long []string) *Lines {
+	b, err := readLines(u.data)
 	if err != nil {
 		return &Lines{err: err}
 	}
+	b.p.shared = u
 	for _, n := range sheets {
 		b.sheet(n)
 	}

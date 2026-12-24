@@ -345,7 +345,7 @@ func (l *linesBook) sheet(name string) *sheetLines {
 			}
 			return nil // or empty
 		}
-		s := &sheetLines{name: n, head: b[:at], b: b[at:end], tail: b[end:], rows: map[int]*lineRow{}, book: l}
+		s := &sheetLines{name: n, head: b[:at:at], b: b[at:end:end], tail: b[end:], rows: map[int]*lineRow{}, book: l}
 		for _, m := range colEl.FindAll(b[:at], -1) {
 			s.cols = append(s.cols, colLook{tagNumber(m, " min"), tagNumber(m, " max"), tagNumber(m, " style")})
 		}

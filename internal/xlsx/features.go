@@ -111,7 +111,11 @@ func Features(data []byte) ([]Feature, error) {
 // there are; the rest (charts, shapes, pictures, names, tables) is
 // listed as ever.
 func FeaturesWithin(data []byte, maxRules int) ([]Feature, int, error) {
-	fs, n, err := features(data, maxRules)
+	return Unpack(data).FeaturesWithin(maxRules)
+}
+
+func featuresWithin(u *Unpacked, maxRules int) ([]Feature, int, error) {
+	fs, n, err := features(u, maxRules)
 	if maxRules >= 0 && n > maxRules {
 		kept := fs[:0]
 		for _, f := range fs {
@@ -126,7 +130,8 @@ func FeaturesWithin(data []byte, maxRules int) ([]Feature, int, error) {
 
 // features lists them, and counts the rules the sheets hold (the rules
 // are read until there are more than maxRules).
-func features(data []byte, maxRules int) ([]Feature, int, error) {
+func features(u *Unpacked, maxRules int) ([]Feature, int, error) {
+	data := u.data
 	if bytes.HasPrefix(data, oleMagic) {
 		return nil, 0, fmt.Errorf("file is password-protected or in the legacy .xls format; save it as an unencrypted .xlsx")
 	}
@@ -134,7 +139,7 @@ func features(data []byte, maxRules int) ([]Feature, int, error) {
 	if err != nil {
 		return nil, 0, fmt.Errorf("not an xlsx file: %w", err)
 	}
-	p := &pkg{files: map[string]*zip.File{}}
+	p := &pkg{files: map[string]*zip.File{}, shared: u}
 	for _, f := range zr.File {
 		p.files[strings.ToLower(f.Name)] = f
 	}
@@ -300,6 +305,13 @@ func outsideCells(b []byte) (head, tail []byte) {
 
 // readSized reads a part whole, in one allocation of the size it unpacks to.
 func (p *pkg) readSized(name string) ([]byte, error) {
+	if p.shared != nil {
+		return p.shared.part(name, func() ([]byte, error) { return p.unpack(name) })
+	}
+	return p.unpack(name)
+}
+
+func (p *pkg) unpack(name string) ([]byte, error) {
 	f := p.files[strings.ToLower(strings.TrimPrefix(name, "/"))]
 	if f == nil {
 		return p.read(name)
