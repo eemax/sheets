@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -210,6 +211,9 @@ func TestFaultsAreErrors(t *testing.T) {
 	beside := []string{"reading a .csv file", "what the next edit needs", "letting go of a version", "reading the cells next", "unpacking the largest sheet"}
 	for _, place := range places {
 		if place == "packing a part" { // of the command line's files: a held one is put together otherwise
+			continue
+		}
+		if place == "work side by side" && runtime.GOMAXPROCS(0) == 1 { // done in turn there
 			continue
 		}
 		if len(by[place]) == 0 {

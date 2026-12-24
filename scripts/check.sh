@@ -21,6 +21,15 @@ timed="$timed|TestRunawaysStop|TestRunawaysTogether|TestCostsAreCounted"
 timed="$timed|TestTypedNamesAndTables|TestWarming" # 5 s for the work beside to end
 timed="^($timed)\$"
 
+# The tests of what is done in pieces, side by side: they run once more on one processor
+# (a small container), where work beside is done in turn and a large sheet once lost
+# rows. A new test over pieces is added here.
+pieces="TestBegin.*|TestParted|TestAtOnce|TestSharedAtOnce|TestRowsKeptOnOneProcessor|TestWorkbookInParts|TestAgainstPlain"
+pieces="$pieces|TestReadInPieces|TestReadPiecesUneven|TestLooksRead|TestReadUncut|TestSightBesideCells|TestBrokenRowsInPieces"
+pieces="^($pieces|TestListsAsPlainly|TestInParts)\$"
+# start_one <go test args…>: that stage. Only the tests have one processor, not go's own work.
+start_one() { start one-processor -exec "env GOMAXPROCS=1" -run "$pieces" "$@" . ./internal/xlsx ./internal/filter ./internal/delim; }
+
 # -json for an exact count; the summary prints each package's line and a failing test's output.
 summarize() {
   python3 -I -c '
@@ -120,11 +129,13 @@ case $mode in
   fast)    # go's own test cache stays on: a working loop reruns only what changed
     go vet ./...
     start plain ./...
+    start_one
     show
     ;;
   full)    # AGENTS.md's checks before calling work done, on every package
     go vet ./...
     start plain -skip "$timed" -count=1 -timeout 30m ./...
+    start_one -count=1 -timeout 30m
     SHEETS_STREAM=always start stream -skip "$timed" -count=1 -timeout 30m $stream_pkgs
     # internal/cli is the longest under -race and goes test by test: in three
     # parts of about the same length (TestFinish… and TestFollow…; TestExcelEdits

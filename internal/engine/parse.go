@@ -116,6 +116,9 @@ func parseAsIs(text string) (*node, error) {
 // ---- lexer ----
 
 func lex(s string) ([]token, error) {
+	if len(s) > formula.Longest {
+		return nil, ErrSyntax
+	}
 	out := make([]token, 0, len(s)/4+2)
 	i, start, placed := 0, 0, 0
 	place := func() {

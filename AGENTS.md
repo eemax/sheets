@@ -65,6 +65,13 @@ and CSV files without Excel. Module `github.com/eemax/sheets`.
   - What a program waits for is measured by `go run ./internal/instant` (`-n 9 large.xlsx`
     for one file): compare on a quiet machine, or by processor time, with a run of the
     build before beside it.
+  - A panic must not end a program that holds workbooks: a goroutine is started with
+    `fault.Go` or `fault.Group` (`internal/fault`), never `go` (`TestNoBareGoroutines`), and what
+    a program can call ends in `fault.Caught`. Each place has a name, and
+    `TestFaultsAreErrors` has every one go wrong. That catches a fault, and does not mend it:
+    tests set `fault.Loud`, where one still ends the run.
+  - A cell with `Pending` and no formula holds what cannot be read. What takes cells elsewhere
+    asks `checkTold` first, or it would lose it.
   - `Begin` gives cells while the sheet is read (`internal/xlsx/early.go`): what is asked at any
     moment is what `Open` would say, or is said to be unread. `xlsx.Pieces` has tests
     read in small pieces, slowly. A new thing read of a sheet that stands after its rows is
@@ -95,6 +102,8 @@ and CSV files without Excel. Module `github.com/eemax/sheets`.
   script there runs with the streaming editor and with the full one. To run
   one: `go test ./cmd/sheets -run 'TestScriptsBothEditors/.*/<name>'` (without
   the level between, nothing runs and it still says `ok`).
+- **On one processor** work beside is done in turn, and other code runs: the tests over
+  pieces run once more so (`pieces` in `scripts/check.sh`). Add a new one there.
 - **Old build against new:** `scripts/compare-builds.py OLD NEW FOLDER` edits
   real workbooks with both, and with both editors (200 books take about a
   minute).
@@ -122,6 +131,10 @@ and CSV files without Excel. Module `github.com/eemax/sheets`.
 - **A test that edits every sheet of every test workbook** asks `oneOfAKind`
   (`internal/xlsx`) which sheets to try: each edit looks after all charts of the file,
   so `house_excel.xlsx`, with a sheet for every kind, costs minutes under `-race`.
+- **What stands out in a chart** is drawn right after a sort or filter in Excel by two hidden
+  names (`_sheets.chartN.focus` and `.follow`; docs/charts.md). After a change to them or to
+  how points are numbered, ask desktop Excel: `EDIT='<AppleScript>' scripts/excel-charts.sh
+  OUT book.xlsx`. `TestColourFollowsItsRowInExcel` holds what it answered.
 - **Pictures of charts are drawn one at a time:** the fonts are shared, so a test
   that draws in parallel gives other bytes from run to run.
 - **How Excel edits** (looks of new rows, tables growing) is recorded in

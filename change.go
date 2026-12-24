@@ -246,7 +246,7 @@ func (c *Change) compare() []CellChange {
 		}
 		if !moves && old != nil {
 			for row := 1; row <= max(sh.Rows(), old.Rows()); row++ {
-				if sh.SharesRow(old, row) && !c.run.WroteRow(sh.Name, row) {
+				if sh.SharesRow(old, row) && !sh.RowPending(row) && !c.run.WroteRow(sh.Name, row) {
 					continue
 				}
 				for col := 1; col <= max(sh.RowLen(row), old.RowLen(row)); col++ {

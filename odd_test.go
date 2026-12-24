@@ -200,7 +200,8 @@ func TestFirstSaysProtectionIsUnread(t *testing.T) {
 // What a held workbook took can be saved.
 func TestWhatIsTakenIsSaved(t *testing.T) {
 	const a1 = `<row r="1"><c r="A1"><v>1</v></c></row>`
-	for _, rows := range []string{a1 + `<row r="2"><c r="A2"><v>2</v></c>`, a1 + `<c r="A2"><v>2</v></c>`, a1 + `x<row r="2"><c r="A2"><v>2</v></c></row>`} {
+	for _, rows := range []string{a1 + `</row><row r="2"><c r="A2"><v>2</v></c></row>`, a1 + `</v></c><row r="2"><c r="A2"><v>2</v></c></row>`, `<row r="1"><c r="A1"><v>1</v></v></c></row>`, `<row r="1"><c r="A1"><v>1</c></row>`,
+		`<row r="1"><c r="A1"><c r="B1"><v>1</v></c></c></row>`, `<row r="1"><c r="A1"><f>1+1<v>2</v></f></c></row>`, a1 + `<row r="2"><c r="A2"><v>2</v></c>`, a1 + `<c r="A2"><v>2</v></c>`, a1 + `x<row r="2"><c r="A2"><v>2</v></c></row>`} {
 		c, err := mustOpen(t, rawBook(t, plainStyles, "S", data(rows))).Run(Cmd("set", "S!C1", "5"))
 		if err != nil {
 			continue // refused, as the command line does
@@ -470,6 +471,70 @@ func TestDatesToTheLastDay(t *testing.T) {
 			} else if !slices.Equal(f.Rows, []int{2}) {
 				t.Errorf("Due = %s finds %v", day, f.Rows)
 			}
+		}
+	}
+}
+
+// A formula nested without end, which no program writes, is not worked out: what calls
+// itself for each level would end the program, and nothing catches that.
+func TestFormulaNestedWithoutEnd(t *testing.T) {
+	const n = 400_000
+	for name, f := range map[string]string{
+		"IF":     strings.Repeat("IF(1,", n) + "1" + strings.Repeat(")", n),
+		"(":      strings.Repeat("(", n) + "1" + strings.Repeat(")", n),
+		"-":      strings.Repeat("-", 2*n) + "1",
+		"+":      "1" + strings.Repeat("+1", 2*n),
+		"{":      strings.Repeat("{", n),
+		"LAMBDA": strings.Repeat("LAMBDA(x,", n) + "1" + strings.Repeat(")", n),
+	} {
+		b := rawBook(t, plainStyles, "S", data(`<row r="1"><c r="A1"><f>`+f+`</f><v>1</v></c><c r="B1"><v>1</v></c></row>`))
+		w, err := Open("S.xlsx", b)
+		if err != nil {
+			continue
+		}
+		w.ReadBy(Place{"S", 1, 2})
+		c, err := w.Run(Cmd("set", "S!B1", "5"), Cmd("rows", "insert", "S!1"))
+		if err != nil {
+			t.Logf("%s: %.100v", name, err)
+			continue
+		}
+		if _, err := c.After.Bytes(); err != nil {
+			t.Logf("%s: %.100v", name, err)
+		}
+	}
+}
+
+// Two versions may hold a row once where its formula has no result in the file, which each
+// works out for itself: what it comes to in each is compared all the same.
+func TestSharedRowIsComparedByItsValues(t *testing.T) {
+	const row = `<row r="%d"><c r="A%[1]d"><f>B1*%[1]d</f></c></row>`
+	b := rawBook(t, plainStyles, "S", data(`<row r="1"><c r="B1"><v>2</v></c></row>`+fmt.Sprintf(row, 2)+fmt.Sprintf(row, 3)))
+	c, err := mustOpen(t, b).Run(Cmd("set", "S!B1", "5"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, err := c.Before.grid()
+	if err != nil {
+		t.Fatal(err)
+	}
+	now, err := c.After.grid()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for r := 2; r <= 3; r++ { // as where the results are not kept
+		now.Sheet("S").Set(r, 1, *before.Sheet("S").At(r, 1))
+	}
+	now.ShareRows(before)
+	if !now.Sheet("S").SharesRow(before.Sheet("S"), 2) {
+		t.Fatal("the row is not shared, and nothing is tried")
+	}
+	var told []Place
+	for _, x := range c.Cells() {
+		told = append(told, x.Place)
+	}
+	for r := 2; r <= 3; r++ {
+		if !slices.Contains(told, Place{"S", r, 1}) {
+			t.Errorf("A%d reads what was typed, and is not among the changes %v", r, told)
 		}
 	}
 }

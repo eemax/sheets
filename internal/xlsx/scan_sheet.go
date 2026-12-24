@@ -22,6 +22,7 @@ type sheetScanner struct {
 	// reading leaves out what only editing needs (see parseFor).
 	reading  bool
 	date1904 bool
+	torn     bool // a cell is not well formed: see grid.Workbook.Torn
 
 	// The row being read, stored in the sheet once it is whole, and room
 	// for the rows to come.
@@ -150,7 +151,10 @@ loop:
 		}
 		switch x.kind {
 		case startToken:
+			x.torn = x.torn || where != nowhere // within a value, a formula or a text
 			switch string(x.name) {
+			case "c", "row":
+				x.torn = true
 			case "v":
 				where, hasV = inValue, true
 			case "f":
@@ -171,7 +175,14 @@ loop:
 		case endToken:
 			switch string(x.name) {
 			case "c":
+				x.torn = x.torn || where != nowhere
 				break loop
+			case "row", "sheetData":
+				x.torn = true
+			case "v":
+				x.torn = x.torn || where != inValue
+			case "f":
+				x.torn = x.torn || where != inFormula
 			case "rPh":
 				inRPh--
 			case "is":

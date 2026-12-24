@@ -354,14 +354,16 @@ func readsAsRef(w string) bool {
 	return w != "" && isAlpha(w[0]) && isRefWord(w)
 }
 
-// mayDeclare is a quick look for LET and LAMBDA.
+// mayDeclare is a quick look for LET and LAMBDA. One with more of them than fit in a
+// formula of Excel is none (8,192 letters), and following its names would take hours.
 func mayDeclare(f string) bool {
-	for i := 3; i < len(f); i++ {
+	n := 0
+	for i := 3; i < len(f) && n <= 1500; i++ {
 		if f[i] == '(' && (strings.EqualFold(f[i-3:i], "LET") || i >= 6 && strings.EqualFold(f[i-6:i], "LAMBDA")) {
-			return true
+			n++
 		}
 	}
-	return false
+	return n > 0 && n <= 1500
 }
 
 // markNames marks the names of LET and LAMBDA that read as references, which are

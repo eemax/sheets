@@ -33,7 +33,8 @@ from here when there is time; the reasons still apply unless noted.
   out: small multiples, a waterfall, a map, notes on single points, more
   than one chart from one command, and two or three things that stand out together:
   the cover that hides a colour gone wrong in Excel holds one name, and the title
-  names the others. A pie's bold name is not covered after a sort by hand in Excel.
+  names the others. A name at a line's end does not follow a filter set in Excel
+  ([charts.md](charts.md), "What desktop Excel does").
 
 ## Larger pieces of work
 
@@ -105,6 +106,14 @@ from here when there is time; the reasons still apply unless noted.
 
 ## Smaller gaps
 
+- **A tiny bar beside a huge one** may be marked `0B`: its figure is rounded to the unit the
+  chart's figures are written in. Right, and of little use; a format of its own for small
+  figures would touch every label measured for room.
+- **Two sheets whose names differ only in a dotted or dotless I** (`İzmir` and `izmir`) are two to
+  Excel and to sheets, but results are kept by the small-lettered name, where they are
+  one: a formula's result on one may be taken for the other's. No workbook seen has it.
+- **Whether a rule of conditional formatting "above average"** compares to 15 digits, as a filter
+  does, was not asked of Excel.
 - **A number written `<v>28</v >` or as CDATA** is read rightly, and said to be one Excel
   would not open: that look at a file (`opens.go`) reads the text. No program is known to
   write either.

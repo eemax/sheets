@@ -810,11 +810,12 @@ func readRows(x *sheetScanner, rd *rowsRead, xfFmt []uint16, rich map[int]string
 		}
 	}
 	within, open := rd.base > 0, false // the sheet's rows, one of them
+	none := false                      // a worksheet, and no rows seen
 	for {
 		if err := x.next(); err == io.EOF {
 			x.endRow()
 			endRow()
-			lay.torn = lay.torn || open
+			lay.torn = lay.torn || open || none
 			return pending, nil
 		} else if err != nil {
 			return false, err
@@ -833,17 +834,23 @@ func readRows(x *sheetScanner, rd *rowsRead, xfFmt []uint16, rich map[int]string
 		}
 		switch {
 		case !within:
-			within = x.kind == startToken && string(x.name) == "sheetData"
+			if x.kind == startToken && string(x.name) == "worksheet" {
+				none = true
+			} else if x.kind == startToken && string(x.name) == "sheetData" {
+				within, none = true, false
+			}
 		case x.kind == textToken:
 			lay.torn = lay.torn || len(bytes.TrimSpace(x.text)) > 0
 		case x.kind == endToken && string(x.name) == "row":
-			open = false
+			lay.torn, open = lay.torn || !open, false
 		case x.kind == endToken && string(x.name) == "sheetData":
 			lay.torn, within = lay.torn || open, false
 		case x.kind == startToken && string(x.name) == "row":
 			lay.torn, open = lay.torn || open, true
-		case x.kind == startToken && string(x.name) == "c":
-			lay.torn = lay.torn || !open
+		case string(x.name) == "c": // the end of one is read with it
+			lay.torn = lay.torn || !open || x.kind == endToken
+		case string(x.name) == "v", string(x.name) == "f":
+			lay.torn = true
 		}
 		if x.kind != startToken {
 			continue
@@ -962,6 +969,7 @@ func readRows(x *sheetScanner, rd *rowsRead, xfFmt []uint16, rich map[int]string
 			if err != nil {
 				return false, err
 			}
+			lay.torn = lay.torn || x.torn
 			if vm > 0 {
 				lay.valueMeta = true
 				if code := rich[vm]; code != "" && c.Kind == grid.Error && c.Text == "#VALUE!" {

@@ -634,9 +634,9 @@ func (w Way) Areas(a Area) []Area {
 	return out
 }
 
-// Formula is how a formula of the workbook before reads in the one after, as
-// Excel rewrites it: at is the cell that held it, or for text that is in no cell
-// its sheet. What it reads that is gone becomes #REF!; an
+// Formula is how a formula of the workbook before reads in the one after, as Excel
+// rewrites it, "" where sheets itself went wrong: at is the cell that held it, or for
+// text that is in no cell its sheet. What it reads that is gone becomes #REF!; an
 // Excel table named in it (Sales[Net]) stays as it is. So what a program keeps as
 // a formula or a reference (a command to run again: "=C4*D4", "Costs!B2:B9")
 // goes along with the cells. As Excel has it, a sort moves rows within the places

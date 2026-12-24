@@ -32,7 +32,7 @@ func TestBroughtChart(t *testing.T) {
 			if on == "Fruit" && about == "none" {
 				continue
 			}
-			if n := strings.Count(files, "=&#34;"+map[string]string{"Sales": "Norway", "Fruit": about}[on]+"&#34;,ROW("+on+"!"); n != 1 {
+			if n := strings.Count(files, "=&#34;"+map[string]string{"Sales": "Norway", "Fruit": about}[on]+"&#34;,SUBTOTAL(103,INDEX("+on+"!"); n != 2 { // the cover and the follow
 				t.Errorf("%s: %d hidden names cover what stands out on %s", about, n, on)
 			}
 		}

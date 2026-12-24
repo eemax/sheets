@@ -96,10 +96,18 @@ A chart without the marker is someone else's, and is never drawn again unless as
 
 - **The marker:** the drawing's `xdr:cNvPr` has `name="sheets chart N"`, or
   `name="sheets chart N (focus chosen)"` where `--focus` chose what stands out.
-- **Every series reads cells**, but for one: a chart where one bar or slice stands
-  out has a *cover*, the last series, which reads the hidden name `_sheets.chartN.focus`
-  of its sheet. It has no name of its own to show, and is empty as long as the
-  colour is where it belongs. Leave it out if you do not evaluate names.
+- **Every series reads cells**, but for two: a chart where one bar or slice stands
+  out has two helpers after them, which read hidden names of its sheet. The *cover*
+  (`_sheets.chartN.focus`) draws grey over every bar where the colour in the file is on
+  another row than its own; the *follow* (`_sheets.chartN.follow`) draws the colour,
+  and the bold figure, on the right one. Both find the row by what its cells say, among
+  the rows that show. They have no name of their own, and are empty as long as the
+  colour is where it belongs. Leave them out if you do not evaluate names.
+- **Marks count the points that show.** Excel gives a hidden row's point no number, so
+  the `c:idx` of a colour, of a name at a line's end and of any other single mark
+  counts from the first row shown. A mark whose own point is hidden is kept under a
+  number no point has (2^20 and its row): it draws nothing, and is there again when
+  the row is.
 - **What stands out:** a `c:dPt` with the accent colour, on a bar or slice; a
   line's own colour. `View` of the package `sheets` gives it by the point's number
   (`Series.PointColors`), and leaves the cover out.
@@ -121,17 +129,29 @@ them, which `render` is held to).
 
 - **On a date axis a label's `idx` counts points by date**, whatever the order of
   the rows; rows without a date come last. On a category axis it is the row.
-- **Sorting the rows** moves neither a point's colour nor its label: they stay at
-  their place. That is what the cover is for: it draws the bar grey where another
-  name has come under the colour. Nothing is then singled out, until the next edit with
-  sheets puts the colour on its bar again. In bars the bold figure is covered too, by a
-  plain one; a pie's bold name stays at its place, on another slice, until then.
+- **A filter, a sort, or rows hidden in Excel** keep the colour with its row: Excel draws
+  only the rows shown, numbers its points anew and leaves the mark where it was, and the
+  two hidden names see that and draw the bar right, with its bold figure, or a pie's
+  slice with its name. Hide the row itself and nothing stands out; show it and it
+  does again. What they cannot follow, until the next edit with sheets:
+  - the row renamed: nothing stands out;
+  - two rows with the same name and the same figures: nothing tells them apart;
+  - columns hidden where the categories run along a row: no function of Excel tells;
+  - **the name at a line's end, and a line's one bold figure:** they stay with
+    the number of their point. With the last row out of sight the name is gone, or
+    stands inside the line where the rows after it are fewer. Following them takes OFFSET,
+    which would be worked out at every change of the workbook.
 - **A row inserted** moves them. **A row deleted** does not: a name at the end of a
   line that got shorter is gone, until the next edit with sheets.
 - **A sheet copied** in Excel: the copy's chart reads the copy's cells, but still the
-  *original* sheet's hidden name. So a copy sorted by hand keeps its colour at the
+  *original* sheet's hidden names. So a copy sorted by hand keeps its colour at the
   place, on another bar. The next edit with sheets puts it right.
 - **A column deleted** drops its series.
+- **TRUE and FALSE as categories** are the numbers 1 and 0 to Excel, which names them by the
+  axis's format (`"TRUE";;"FALSE"`). A pie has no axis: its labels say 1 and 0.
+- **Text among the figures** is drawn as 0. sheets says so (`to check:`) when an edit puts it there.
+- **A formula holds a text of at most 255 characters:** a longer category is joined in the
+  hidden name from pieces.
 - **A label's format counts only with `sourceLinked="0"`.** openpyxl leaves that out as
   it saves, and Excel then writes 18400000 where 18.4 stood. openpyxl also names every
   drawing "Chart 1"; the chart is then known by its hidden name, or by the ink
@@ -163,8 +183,8 @@ seconds (`TestRenderHostileCharts`).
   Aptos or Calibri as installed), so a title may fold a word earlier or later than
   here, and a name at a line's end stand a pixel or two nearer. Room is left for
   it: lines are folded at four fifths of the width.
-- **LibreOffice** draws the charts, but does not work out the hidden name: the cover
-  is not there, which only matters after a sort. A workbook *saved* by it has no
+- **LibreOffice** draws the charts, but does not work out the hidden names: the
+  helpers are not there, which only matters after a sort or a filter. A workbook *saved* by it has no
   cover, its greys are written out as colours, and a plan's bars take a colour of
   their own and the width of the others. sheets then takes the chart for one
   restyled: the colour goes with its bar and names with the ends of their

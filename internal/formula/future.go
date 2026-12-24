@@ -70,12 +70,21 @@ type token struct {
 	call bool // word directly followed by '('
 }
 
+// Longest is how long a formula may be to be read at all, eight times what Excel takes. A
+// file with one of millions of levels would end the program in what calls itself for
+// each (nothing catches a stack that runs over), or keep it busy for hours. A longer
+// one stays as it is and reads nothing; the engine cannot work it out.
+const Longest = 1 << 16
+
 // lex splits a formula into words and everything else, keeping string
 // literals, quoted sheet names and structured references whole.
 func lex(f string) []token { return lexInto(make([]token, 0, len(f)/3+2), f) }
 
 // lexInto is lex, with tokens to append to.
 func lexInto(out []token, f string) []token {
+	if len(f) > Longest {
+		return append(out, token{text: f})
+	}
 	for i := 0; i < len(f); {
 		c := f[i]
 		switch {

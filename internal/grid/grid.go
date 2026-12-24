@@ -730,6 +730,20 @@ func (s *Sheet) SharesRow(o *Sheet, row int) bool {
 	return n == o.RowLen(row) && (n == 0 || &s.rows[row-1][0] == &o.rows[row-1][0])
 }
 
+// RowPending tells whether a formula of a row has no result, or one out of date: each
+// workbook works it out for itself, so one that shares the row may show another.
+func (s *Sheet) RowPending(row int) bool {
+	if row < 1 || row > len(s.rows) {
+		return false
+	}
+	for i := range s.rows[row-1] {
+		if s.rows[row-1][i].Pending {
+			return true
+		}
+	}
+	return false
+}
+
 // Rows is how many rows the sheet holds cells for, from the first.
 func (s *Sheet) Rows() int { return len(s.rows) }
 
