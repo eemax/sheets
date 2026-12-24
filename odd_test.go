@@ -200,7 +200,7 @@ func TestFirstSaysProtectionIsUnread(t *testing.T) {
 // What a held workbook took can be saved.
 func TestWhatIsTakenIsSaved(t *testing.T) {
 	const a1 = `<row r="1"><c r="A1"><v>1</v></c></row>`
-	for _, rows := range []string{a1 + `</row><row r="2"><c r="A2"><v>2</v></c></row>`, a1 + `</v></c><row r="2"><c r="A2"><v>2</v></c></row>`, `<row r="1"><c r="A1"><v>1</v></v></c></row>`, `<row r="1"><c r="A1"><v>1</c></row>`,
+	for _, rows := range []string{`<x/>` + a1, a1 + `</row><row r="2"><c r="A2"><v>2</v></c></row>`, a1 + `</v></c><row r="2"><c r="A2"><v>2</v></c></row>`, `<row r="1"><c r="A1"><v>1</v></v></c></row>`, `<row r="1"><c r="A1"><v>1</c></row>`,
 		`<row r="1"><c r="A1"><c r="B1"><v>1</v></c></c></row>`, `<row r="1"><c r="A1"><f>1+1<v>2</v></f></c></row>`, a1 + `<row r="2"><c r="A2"><v>2</v></c>`, a1 + `<c r="A2"><v>2</v></c>`, a1 + `x<row r="2"><c r="A2"><v>2</v></c></row>`} {
 		c, err := mustOpen(t, rawBook(t, plainStyles, "S", data(rows))).Run(Cmd("set", "S!C1", "5"))
 		if err != nil {

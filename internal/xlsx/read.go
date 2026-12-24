@@ -849,7 +849,7 @@ func readRows(x *sheetScanner, rd *rowsRead, xfFmt []uint16, rich map[int]string
 			lay.torn, open = lay.torn || open, true
 		case string(x.name) == "c": // the end of one is read with it
 			lay.torn = lay.torn || !open || x.kind == endToken
-		case string(x.name) == "v", string(x.name) == "f":
+		case string(x.name) == "v", string(x.name) == "f", x.kind == startToken && !open: // sheetData holds rows alone
 			lay.torn = true
 		}
 		if x.kind != startToken {
