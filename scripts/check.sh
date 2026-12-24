@@ -90,6 +90,7 @@ trap 'exit 130' INT TERM
 # -race), the 110 s bar's reason (fuzzer-long's audit, f3.3).
 start() {
   local label=$1; shift
+  room
   echo "== $label: go test $*"
   (
     set +e
@@ -99,6 +100,12 @@ start() {
   ) &
   pids+=($!)
   labels+=("$label")
+}
+# room: with SHEETS_CHECK_STAGES=n, no more than n stages run at a time (all, by default). On a
+# machine shared with other work: SHEETS_CHECK_STAGES=1 GOMAXPROCS=3 GOFLAGS=-p=1 keeps to 3 cores.
+room() {
+  [ -n "${SHEETS_CHECK_STAGES:-}" ] || return 0
+  while [ "$(jobs -pr | wc -l)" -ge "$SHEETS_CHECK_STAGES" ]; do sleep 1; done
 }
 # show: wait for the stages, print each one's output in the order started, and
 # count its tests.
