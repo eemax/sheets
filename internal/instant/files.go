@@ -158,12 +158,13 @@ type file struct {
 	data         func() []byte
 	rows, cols   int
 	column, cond string // a filter
+	choices      string // a column whose choices are asked
 	sort         string
 }
 
 var files = []file{
-	{"large.xlsx", "100,000 by 12", func() []byte { return xlsxOf(heads, 100_000, product) }, 100_001, 12, "Group", "= Birch", "Price"},
-	{"large.csv", "100,000 by 12", func() []byte { return csvOf(100_000) }, 100_001, 12, "Group", "= Birch", "Price"},
-	{"formulas.xlsx", "40,000 formulas", func() []byte { return sums(4_000) }, 4_001, 12, "Step 9", "> 60", "Step 10"},
-	{"ordinary.xlsx", "300 by 12", func() []byte { return xlsxOf(heads, 300, product) }, 301, 12, "Group", "= Birch", "Price"},
+	{"large.xlsx", "100,000 by 12", func() []byte { return xlsxOf(heads, 100_000, product) }, 100_001, 12, "Group", "= Birch", "Name", "Price"},
+	{"large.csv", "100,000 by 12", func() []byte { return csvOf(100_000) }, 100_001, 12, "Group", "= Birch", "Name", "Price"},
+	{"formulas.xlsx", "40,000 formulas", func() []byte { return sums(4_000) }, 4_001, 12, "Step 9", "> 60", "Units", "Step 10"},
+	{"ordinary.xlsx", "300 by 12", func() []byte { return xlsxOf(heads, 300, product) }, 301, 12, "Group", "= Birch", "Name", "Price"},
 }

@@ -369,7 +369,15 @@ func (s *StreamEditor) write(pl *savePlan) ([]byte, error) {
 				}
 				defer func() { s.texts[zf.CRC32], s.texts[fh.CRC32] = was.Bytes(), now.Bytes() }()
 			}
-			err = rewriteSheet(in, io.MultiWriter(to...), job)
+			if zf.UncompressedSize64 < 1<<20 {
+				err = rewriteSheet(in, io.MultiWriter(to...), job)
+			} else {
+				// Unpacked, rewritten and packed at the same time.
+				from, out := readAhead(in), writeBehind(w, io.MultiWriter(to[1:]...))
+				err = rewriteSheet(from, out, job)
+				from.Close()
+				err = errors.Join(err, out.Close())
+			}
 			r.Close()
 			if err != nil {
 				return nil, fmt.Errorf("writing sheet %q: %w", sheet, err)

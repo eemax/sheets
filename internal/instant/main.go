@@ -35,9 +35,10 @@ type step struct {
 func main() {
 	times := flag.Int("n", 5, "times each")
 	one := flag.String("one", "", "")
+	questions := flag.Bool("questions", false, "")
 	flag.Parse()
 	if *one != "" {
-		if err := json.NewEncoder(os.Stdout).Encode(measure(*one)); err != nil {
+		if err := json.NewEncoder(os.Stdout).Encode(measure(*one, *questions)); err != nil {
 			fatal(err)
 		}
 		return
@@ -58,13 +59,17 @@ func main() {
 		}
 		var runs [][]step
 		for range *times {
-			cmd := exec.Command(os.Args[0], "-one", at)
-			cmd.Stderr = os.Stderr
-			out, err := cmd.Output()
 			var steps []step
-			if err = errors.Join(err, json.Unmarshal(out, &steps)); err != nil {
-				os.RemoveAll(dir)
-				fatal(err)
+			for _, part := range []string{"-questions=false", "-questions"} {
+				cmd := exec.Command(os.Args[0], "-one", at, part)
+				cmd.Stderr = os.Stderr
+				out, err := cmd.Output()
+				var more []step
+				if err = errors.Join(err, json.Unmarshal(out, &more)); err != nil {
+					os.RemoveAll(dir)
+					fatal(err)
+				}
+				steps = append(steps, more...)
 			}
 			runs = append(runs, steps)
 		}
@@ -115,7 +120,8 @@ func used() (cpu time.Duration, most float64) {
 	return time.Duration(u.Utime.Nano() + u.Stime.Nano()), most / 1e6
 }
 
-func measure(at string) (steps []step) {
+// measure is one process's: the edits, or what is asked of a workbook that is begun.
+func measure(at string, questions bool) (steps []step) {
 	data := must(os.ReadFile(at))
 	name := filepath.Base(at)
 	var f file
@@ -142,6 +148,31 @@ func measure(at string) (steps []step) {
 	settle := func(w *sheets.Workbook) { w.Ready(); time.Sleep(100 * time.Millisecond) }
 
 	runtime.GC()
+	if questions {
+		var b *sheets.Workbook
+		do("begin: the sheets are known", func() { b = must(sheets.Begin(name, data)) })
+		do("  and the first screen is there", func() {
+			must(b.First(b.Sheets()[0]))
+			screen(b, b.Sheets()[0])
+		})
+		do("  and all of it", func() {
+			if err := b.Wait(); err != nil {
+				fatal(err)
+			}
+		})
+		sheet := b.Sheets()[0]
+		first := sheets.Condition{Words: f.column + " " + f.cond}
+		do("a filter asked, the first", func() { must(b.Filter(sheet, first)) })
+		do("  the next of that column", func() { must(b.Filter(sheet, sheets.Condition{Words: f.column + " not blank"})) })
+		do("the choices of another", func() { must(b.Choices(sheet, f.choices, first)) })
+		do("  the next of that column", func() { must(b.Choices(sheet, f.choices)) })
+		whole := sheets.Area{Sheet: sheet, Row1: 1, Col1: 1, Row2: f.rows, Col2: f.cols}
+		do("an order asked, the first", func() { must(b.Order(whole.String(), nil, f.sort)) })
+		do("  the next by that column", func() { must(b.Order(whole.String(), nil, f.sort+":desc")) })
+		held("held after the questions")
+		runtime.KeepAlive(b)
+		return steps
+	}
 	var w *sheets.Workbook
 	do("open", func() { w = must(sheets.Open(name, data)) })
 	sheet := w.Sheets()[0]
