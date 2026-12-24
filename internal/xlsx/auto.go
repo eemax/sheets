@@ -91,7 +91,7 @@ func (a *Auto) full() (*Editor, error) {
 		a.s.wb.Path = ""
 		return a.s.wb, a.s.laid()
 	}
-	if len(a.s.ops) > 0 || len(a.s.changed) > 0 {
+	if len(a.s.ops) > 0 || len(a.s.changed) > 0 || a.s.filtered != nil {
 		var err error
 		a.s.laysOut, a.s.written = true, map[cellKey]bool{}
 		if data, err = a.s.Render(); err != nil {
@@ -223,8 +223,8 @@ func (a *Auto) DeleteRows(sheet string, from, to int) error {
 }
 
 func (a *Auto) ExtendTable(sheet string, body grid.Range, n int) {
-	if a.e == nil && (a.s.wroteBelow(sheet, body, n) || a.s.anySpills() || a.s.sorted != nil) {
-		// Rows written before the table took them in, rows sorted, or
+	if a.e == nil && (a.s.wroteBelow(sheet, body, n) || a.s.anySpills() || a.s.sorted != nil || a.s.filtered != nil) {
+		// Rows written before the table took them in, rows sorted or filtered, or
 		// dynamic arrays, whose results the full editor lays out.
 		if _, err := a.full(); err != nil {
 			a.warnings = append(a.warnings, "could not extend the table: "+err.Error())
@@ -255,7 +255,7 @@ func (a *Auto) SheetList() []string {
 // Records lists the recorded styling; before any edit, straight from the
 // package.
 func (a *Auto) Records() []Record {
-	if a.e == nil && len(a.s.ops) == 0 {
+	if a.e == nil && len(a.s.ops) == 0 && a.s.filtered == nil {
 		if recs, _, err := rawRecords(a.s.data); err == nil {
 			return recs
 		}
@@ -408,7 +408,8 @@ func (a *Auto) Fill(sheet string, start grid.Range, o FillOptions) (res FillResu
 	return
 }
 func (a *Auto) Filter(sheet string, o FilterOptions) (res FilterResult, err error) {
-	err = a.on([]string{sheet}, func(e *Editor) error { res, err = e.Filter(sheet, o); return err })
+	err = a.try(func(s *StreamEditor) error { res, err = s.Filter(sheet, o); return err },
+		func(e *Editor) error { e.ready(sheet); res, err = e.Filter(sheet, o); return err })
 	return
 }
 func (a *Auto) MoveRange(from string, src grid.Range, to string, at grid.Range) (res RangeResult, err error) {

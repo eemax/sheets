@@ -11,7 +11,7 @@ stdout '^  State = Open$'
 stdout '1 formula counts the hidden rows too: H1; SUBTOTAL\(109,...\) leaves them out \(as H2, H3 do\)'
 stdout 'Orders!H2 760 → 410, Orders!H3 760 → 410'
 part book.xlsx xl/worksheets/sheet1.xml
-stdout 'filterMode="true"'
+stdout 'filterMode="(1|true)"'
 stdout '<autoFilter ref="A1:D9"><filterColumn colId="1"><filters><filter val="Open"/></filters></filterColumn></autoFilter>'
 # Another joins it, its own column's is replaced, --replace has it alone.
 exec sheets filter book.xlsx Orders 'Units > 50' 'Region in North, East'

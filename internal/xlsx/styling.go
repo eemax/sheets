@@ -465,14 +465,12 @@ func (e *Editor) View(sheet string, o ViewOptions) error {
 // away when at is nil; which rows show stays.
 func (e *Editor) buttons(sheet string, at *grid.Range) error {
 	e.rowsShown(sheet)
-	rec := Record{Kind: "view", Sheet: sheet, Areas: []grid.Range{{R1: 1, C1: 1, R2: 1, C2: 1}}, Args: []string{"nofilter"}}
 	if at != nil {
 		r := clip(*at, e.used(sheet)) // whole columns as far as they are used
 		if r.Empty() || r.Rows() == 1 && r.Cols() == 1 {
 			return fmt.Errorf("%s: a filter takes the header row and the rows under it, like A1:F200", at)
 		}
 		at = &r
-		rec.Areas, rec.Args = []grid.Range{*at}, []string{"filter"}
 	}
 	if err := e.filter(sheet, at); err != nil {
 		return err
@@ -481,10 +479,17 @@ func (e *Editor) buttons(sheet string, at *grid.Range) error {
 	if at != nil {
 		e.shows(sheet).filter = *at
 	}
-	if _, err := addRecord(e.f, rec); err != nil {
-		return err
+	_, err := addRecord(e.f, filterRecord(sheet, at))
+	return err
+}
+
+// filterRecord is the record's entry for filter buttons put on a range, or taken
+// off the sheet when at is nil.
+func filterRecord(sheet string, at *grid.Range) Record {
+	if at == nil {
+		return Record{Kind: "view", Sheet: sheet, Areas: []grid.Range{{R1: 1, C1: 1, R2: 1, C2: 1}}, Args: []string{"nofilter"}}
 	}
-	return nil
+	return Record{Kind: "view", Sheet: sheet, Areas: []grid.Range{*at}, Args: []string{"filter"}}
 }
 
 // freeze keeps the rows above and the columns left of a cell in view; A1
@@ -539,10 +544,14 @@ func (e *Editor) filter(sheet string, at *grid.Range) error {
 	f := e.f
 	if at == nil {
 		e.patches.noFilter[sheet] = true
-		if err := f.DeleteDefinedName(&excelize.DefinedName{Name: "_xlnm._FilterDatabase", Scope: sheet}); err != nil && !strings.Contains(err.Error(), "no defined name") {
-			return err
+		for { // a file excelize saved may have two
+			if err := f.DeleteDefinedName(&excelize.DefinedName{Name: "_xlnm._FilterDatabase", Scope: sheet}); err != nil {
+				if strings.Contains(err.Error(), "no defined name") {
+					return nil
+				}
+				return err
+			}
 		}
-		return nil
 	}
 	r := *at
 	for _, t := range e.tablesOn(sheet) {

@@ -240,7 +240,7 @@ func (s *StreamEditor) calcBook(list []*formulaAt, rs *resolver, computing map[*
 		}
 	}
 
-	book := &cellsBook{keptValues: keptValues{s.wb.Linked}, cells: cells, sheets: map[string]string{}, used: s.usedNow, rs: rs, arrays: s.arraysNow, hidden: s.hiddenNow, filtered: s.filtered,
+	book := &cellsBook{keptValues: keptValues{s.wb.Linked}, cells: cells, sheets: map[string]string{}, used: s.usedNow, rs: rs, arrays: s.arraysNow, hidden: s.hiddenNow, filtered: s.filterOn,
 		read: func(sheet string, row, col int) bool {
 			sp := covered[colKey{sheet, col}]
 			return sp != nil && sp.has(row) || !s.usedNow(sheet).Contains(row, col)
@@ -293,6 +293,9 @@ func (b *cellsBook) Filtered(sheet string) bool { return b.filtered(sheet) }
 
 // hiddenNow tells whether a row, numbered as rows are now, is hidden.
 func (s *StreamEditor) hiddenNow(sheet string, row int) bool {
+	if s.filtered.on(sheet) {
+		return s.filtered.now.RowHidden(row)
+	}
 	sh := s.wb.Sheet(sheet)
 	if sh == nil || len(sh.HiddenRows) == 0 {
 		return false
@@ -304,7 +307,10 @@ func (s *StreamEditor) hiddenNow(sheet string, row int) bool {
 	return ok && sh.RowHidden(r)
 }
 
-func (s *StreamEditor) filtered(sheet string) bool {
+func (s *StreamEditor) filterOn(sheet string) bool {
+	if s.filtered.on(sheet) {
+		return s.filtered.now.Filtered()
+	}
 	sh := s.wb.Sheet(sheet)
 	if sh == nil {
 		return false
@@ -317,10 +323,13 @@ func (s *StreamEditor) filtered(sheet string) bool {
 	return sh.Filtered()
 }
 
-// shown are the sheets, lower-cased, whose rows moved: a filter may have
-// gone with its header.
+// shown are the sheets, lower-cased, whose rows moved, as a filter may have
+// gone with its header, and one whose filter changed.
 func (s *StreamEditor) shown() map[string]bool {
 	var out map[string]bool
+	if s.filtered != nil {
+		out = map[string]bool{strings.ToLower(s.filtered.now.Name): true}
+	}
 	for _, op := range s.ops {
 		if out == nil {
 			out = map[string]bool{}

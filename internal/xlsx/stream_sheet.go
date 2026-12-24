@@ -46,10 +46,12 @@ type sheetJob struct {
 	unhide     *grid.Range // rows, where they are now, a filter that went hid
 	// follow moves what else names cells (see follow.go).
 	follow *follower
+	// filtered is a change of the sheet's filter, or of one of its tables'.
+	filtered *rowsFiltered
 }
 
 func (j *sheetJob) needed() bool {
-	return len(j.edits) > 0 || len(j.rows) > 0 || len(j.results) > 0 || j.expand || j.rewrite != nil || j.rowNow != nil || j.dimension != nil
+	return len(j.edits) > 0 || len(j.rows) > 0 || len(j.results) > 0 || j.expand || j.rewrite != nil || j.rowNow != nil || j.dimension != nil || j.filtered != nil
 }
 
 // window reads a part through a buffer it can look back into.
@@ -176,6 +178,7 @@ func rewriteRows(w *window, out io.Writer, j *sheetJob) error {
 	if j.panes != nil {
 		head = j.panes(head)
 	}
+	head = j.filtered.head(head)
 	bw.Write(head)
 	bw.WriteString("<sheetData>")
 	w.pos = end + 1
@@ -271,6 +274,7 @@ func rewriteRows(w *window, out io.Writer, j *sheetJob) error {
 			if m := rowNumAttr.FindSubmatch(start); m != nil {
 				rOrig, _ = strconv.Atoi(string(m[1]))
 			}
+			j.filtered.missing(&q, lastRow+1, rOrig-1)
 			lastRow = rOrig
 			w.pos = rowEnd
 			rNow := rOrig
@@ -296,8 +300,17 @@ func rewriteRows(w *window, out io.Writer, j *sheetJob) error {
 				row = append(append([]byte{}, shown...), row[len(start):]...)
 				start = shown
 			}
-			if rNow == rOrig && edits == nil && res == nil && !j.expand && len(stale) == 0 &&
-				(j.rewrite == nil || !bytes.Contains(row, []byte("<f"))) {
+			same := rNow == rOrig && edits == nil && res == nil && !j.expand && len(stale) == 0 &&
+				(j.rewrite == nil || !bytes.Contains(row, []byte("<f")))
+			if tag := j.filtered.row(rOrig, start); tag != nil {
+				if same {
+					q.write(tag)
+					q.write(row[len(start):])
+					continue
+				}
+				row, start = append(tag, row[len(start):]...), tag
+			}
+			if same {
 				q.write(row)
 				continue
 			}
@@ -311,6 +324,7 @@ func rewriteRows(w *window, out io.Writer, j *sheetJob) error {
 			q.add(row, func(row []byte) []byte { return j.row(row, at, rOrig, rNow, edits, res, cols, new([]grid.Range)) })
 		}
 	}
+	j.filtered.missing(&q, lastRow+1, grid.MaxRows)
 	q.flush()
 	for ; next < len(editRows); next++ {
 		newRow(editRows[next])
@@ -320,7 +334,7 @@ func rewriteRows(w *window, out io.Writer, j *sheetJob) error {
 	// Tail: what follows the rows.
 	for w.fill() {
 	}
-	bw.Write(j.rewriteTail(j.follow.tail(usualPrefixes(startOf(head), w.buf[w.pos:]))))
+	bw.Write(j.filtered.tail(j.rewriteTail(j.follow.tail(usualPrefixes(startOf(head), w.buf[w.pos:])))))
 	return bw.Flush()
 }
 

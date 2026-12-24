@@ -264,20 +264,27 @@ func addRecord(f *excelize.File, rec Record) (bool, error) {
 	if err := dropRecords(f, gone...); err != nil {
 		return false, err
 	}
-	seq := 0
-	for _, old := range recs {
-		seq = max(seq, old.Seq)
-		if supersedes(rec, old) {
-			if err := dropRecords(f, old.name); err != nil {
-				return false, err
-			}
-		}
+	name, old := rec.among(recs)
+	if err := dropRecords(f, old...); err != nil {
+		return false, err
 	}
 	return true, f.SetDefinedName(&excelize.DefinedName{
-		Name:     fmt.Sprintf("%s%06d", recordPrefix, seq+1),
+		Name:     name,
 		Comment:  text,
 		RefersTo: areasRef(rec.Sheet, rec.Areas),
 	})
+}
+
+// among gives the name a new entry gets beside those there are, and the names of
+// those it makes pointless.
+func (r Record) among(recs []Record) (name string, drop []string) {
+	seq := 0
+	for _, old := range recs {
+		if seq = max(seq, old.Seq); supersedes(r, old) {
+			drop = append(drop, old.name)
+		}
+	}
+	return fmt.Sprintf("%s%06d", recordPrefix, seq+1), drop
 }
 
 // tooManyAreas tells whether the ranges of a parted rule are more than a name's

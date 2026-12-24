@@ -80,6 +80,35 @@ func filterOn(wb *grid.Workbook, s *grid.Sheet, table string) (filter.On, bool) 
 	return filter.On{}, false
 }
 
+// filtering is a change of a filter as both editors see it: they supply the
+// workbook and write what plan decides.
+type filtering struct {
+	wb     *grid.Workbook
+	s      *grid.Sheet
+	tables []tableNow // the sheet's
+	// table finds an Excel table by its name, or says why it cannot.
+	table func(name string) (tableNow, error)
+	// value is a formula's result where the workbook holds none.
+	value func(row, col int) (grid.Cell, bool)
+}
+
+// filterPlan is what a change of a filter does.
+type filterPlan struct {
+	FilterOptions
+	on  filter.On // the filter as it was
+	has bool      // there was one
+	// want is the filter to be, nil when it goes; anew, that its buttons are put on
+	// its range, new or another than it was.
+	want *filter.Filter
+	anew bool
+	// show tells which rows from first on show; none where the rows stay.
+	first int
+	show  []bool
+	notes []string
+	off   FilterResult // what to say of one that goes
+	was   []grid.Run   // the rows hidden before
+}
+
 // Filter sets, changes, clears or removes a filter and hides the rows it does
 // not let through, as Excel does.
 func (e *Editor) Filter(sheet string, o FilterOptions) (FilterResult, error) {
@@ -91,39 +120,79 @@ func (e *Editor) Filter(sheet string, o FilterOptions) (FilterResult, error) {
 	if err != nil {
 		return res, err
 	}
-	s := e.wb.Sheet(sheet)
-	on, has := filterOn(e.wb, s, o.Table)
+	g := &filtering{wb: e.wb, s: e.wb.Sheet(sheet), tables: e.tablesOn(sheet),
+		table: func(name string) (tableNow, error) { t, _, err := e.tableIs(name); return t, err },
+		value: func(row, col int) (grid.Cell, bool) {
+			v, _, ok := e.Evaluate(sheet, row, col)
+			return v, ok
+		}}
+	p, err := g.plan(o)
+	if err != nil {
+		return res, err
+	}
+	if p.want == nil {
+		return p.off, e.filterOff(sheet, p)
+	}
+	if err := e.setFilter(sheet, p); err != nil {
+		return res, err
+	}
+	return p.done(e.wb, e.wb.Sheet(sheet)), nil
+}
+
+// done tells the filter as it stands on the sheet after the change.
+func (p *filterPlan) done(wb *grid.Workbook, s *grid.Sheet) FilterResult {
+	if p.want == nil {
+		return p.off
+	}
+	on, ok := filterOn(wb, s, p.Table)
+	res := StateOf(s.Name, on, ok)
+	res.Notes = p.notes
+	if p.Reapply {
+		rows := p.want.Rows()
+		res.note("%s", cmp.Or(filter.MovedWords(p.was, s.HiddenRows, rows.R1, rows.R2), "the rows shown met the filter already"))
+	}
+	return res
+}
+
+// plan works out a change of a filter: what is chosen after it, which rows show,
+// and what is said of it, or why it is refused.
+func (g *filtering) plan(o FilterOptions) (*filterPlan, error) {
+	sheet, s := g.s.Name, g.s
+	on, has := filterOn(g.wb, s, o.Table)
+	p := &filterPlan{FilterOptions: o, on: on, has: has, was: slices.Clone(s.HiddenRows)}
+	var res FilterResult // of which the notes are kept
 	if o.Table == "" {
 		if has && o.Range.R1 > 0 && o.Range != on.Ref && (o.Range.R1 != on.Ref.R1 || o.Range.C1 != on.Ref.C1 || o.Range.C2 != on.Ref.C2) && !o.Off {
-			return res, &CannotDo{fmt.Sprintf("the sheet's filter is over %s, and a sheet has one (an Excel table has its own): filter that, or take it off first", on.Ref), fmt.Sprintf("sheets filter <file> %s --off", cliSheet(sheet))}
+			return nil, &CannotDo{fmt.Sprintf("the sheet's filter is over %s, and a sheet has one (an Excel table has its own): filter that, or take it off first", on.Ref), fmt.Sprintf("sheets filter <file> %s --off", cliSheet(sheet))}
 		}
 	} else if !has {
-		t, _, err := e.tableIs(o.Table)
+		t, err := g.table(o.Table)
 		if err != nil {
-			return res, err
+			return nil, err
 		}
 		if t.headers == 0 {
-			return res, fmt.Errorf("Excel table %s shows no header row, and its filter is on it", t)
+			return nil, fmt.Errorf("Excel table %s shows no header row, and its filter is on it", t)
 		}
 	}
 	if !has && (o.Off || o.All || o.Reapply || len(o.Clear) > 0) {
 		if o.Table != "" {
-			return res, fmt.Errorf("Excel table %s has no filter", o.Table)
+			return nil, fmt.Errorf("Excel table %s has no filter", o.Table)
 		}
-		return res, fmt.Errorf("sheet %s has no filter", grid.QuoteSheet(sheet))
+		return nil, fmt.Errorf("sheet %s has no filter", grid.QuoteSheet(sheet))
 	}
 	if o.Off {
-		return e.filterOff(sheet, on)
+		p.goes(sheet)
+		return p, nil
 	}
 	// What is chosen now, and what will be.
 	want := filter.Filter{Ref: on.Filter.RefOr(o.Range)}
 	if o.Table != "" && !has {
-		t, _, _ := e.tableIs(o.Table)
+		t, _ := g.table(o.Table)
 		want.Ref = t.ref
 		want.Ref.R2 -= t.totals
 	}
 	if want.Ref.R1 == 0 {
-		return res, fmt.Errorf("sheet %s has no filter: say what to filter by (sheets filter <file> %s 'Column = value')", grid.QuoteSheet(sheet), cliSheet(sheet))
+		return nil, fmt.Errorf("sheet %s has no filter: say what to filter by (sheets filter <file> %s 'Column = value')", grid.QuoteSheet(sheet), cliSheet(sheet))
 	}
 	if has {
 		want.Columns = slices.Clone(on.Columns)
@@ -132,16 +201,16 @@ func (e *Editor) Filter(sheet string, o FilterOptions) (FilterResult, error) {
 		}
 	}
 	if has && o.Table == "" && want.Ref.R2 == on.Ref.R2 && (len(o.Set) > 0 || len(o.Clear) > 0 || o.Reapply) {
-		if n := e.takeBelow(s, &want.Ref); n > 0 {
+		if n := g.takeBelow(&want.Ref); n > 0 {
 			res.note("the filter takes in the %s below it, as in Excel: it is now over %s", map[bool]string{true: "row", false: countOf(n, "row")}[n == 1], want.Ref)
 		}
 	}
 	if want.Ref.Rows() < 2 {
-		return res, fmt.Errorf("%s holds a header row alone: a filter needs rows under it", grid.FormatRef(sheet, want.Ref))
+		return nil, fmt.Errorf("%s holds a header row alone: a filter needs rows under it", grid.FormatRef(sheet, want.Ref))
 	}
 	if o.Table == "" {
-		if t, _, ok := e.tableOver(sheet, want.Ref); ok {
-			return res, fmt.Errorf("%s overlaps Excel table %s, which has a filter of its own: filter %s", want.Ref, t, t.name)
+		if t, ok := g.tableOver(want.Ref); ok {
+			return nil, fmt.Errorf("%s overlaps Excel table %s, which has a filter of its own: filter %s", want.Ref, t, t.name)
 		}
 	}
 	for i := range want.Columns {
@@ -149,29 +218,25 @@ func (e *Editor) Filter(sheet string, o FilterOptions) (FilterResult, error) {
 			want.Set(filter.Column{ID: c.ID})
 		}
 	}
-	value := func(row, col int) (grid.Cell, bool) {
-		v, _, ok := e.Evaluate(sheet, row, col)
-		return v, ok
-	}
 	rows := want.Rows()
 	built := map[int]filter.Column{}
 	for _, x := range o.Set {
 		id := x.Col - want.Ref.C1
 		if id < 0 || id >= want.Ref.Cols() {
-			return res, fmt.Errorf("column %s is outside the filter's %s", grid.ColName(x.Col), want.Ref)
+			return nil, fmt.Errorf("column %s is outside the filter's %s", grid.ColName(x.Col), want.Ref)
 		}
-		label := filter.Label(e.wb, s, want.Ref.R1, x.Col)
-		cells, err := filter.Cells(e.wb, s, rows, x.Col, value)
+		label := filter.Label(g.wb, s, want.Ref.R1, x.Col)
+		cells, err := filter.Cells(g.wb, s, rows, x.Col, g.value)
 		if err != nil {
-			return res, fmt.Errorf("%s: %w", label, err)
+			return nil, fmt.Errorf("%s: %w", label, err)
 		}
-		c, notes, err := filter.Build(id, x.Cond, cells, e.wb.Date1904)
+		c, notes, err := filter.Build(id, x.Cond, cells, g.wb.Date1904)
 		if err != nil {
-			return res, fmt.Errorf("%s: %w", label, err)
+			return nil, fmt.Errorf("%s: %w", label, err)
 		}
 		if was, twice := built[id]; twice {
 			if c, err = filter.Join(was, c); err != nil {
-				return res, fmt.Errorf("%s: %w", label, err)
+				return nil, fmt.Errorf("%s: %w", label, err)
 			}
 		}
 		built[id] = c
@@ -180,11 +245,9 @@ func (e *Editor) Filter(sheet string, o FilterOptions) (FilterResult, error) {
 			res.note("%s: %s", label, n)
 		}
 	}
-	judged := filter.Over(e.wb, s, o.Table, &want)
-	was := slices.Clone(s.HiddenRows)
-	show, err := judged.Judge(value)
+	show, err := filter.Over(g.wb, s, o.Table, &want).Judge(g.value)
 	if err != nil {
-		return res, err
+		return nil, err
 	}
 	if o.Table == "" && want.Active() {
 		if row := want.Ref.R2 + 1; !emptyIn(s, grid.Range{R1: row, C1: want.Ref.C1, R2: row, C2: want.Ref.C2}) {
@@ -195,27 +258,45 @@ func (e *Editor) Filter(sheet string, o FilterOptions) (FilterResult, error) {
 			res.note("%s %d stands right below the filter: Excel takes it in when someone reapplies the filter there; an empty row between them keeps it out", what, row)
 		}
 	}
-	if err := e.setFilter(sheet, o.Table, has, on, &want, show); err != nil {
-		return res, err
+	if !has { // a header merged over several columns has one button, on its last
+		for i := range want.Columns {
+			c := &want.Columns[i]
+			if col := want.Ref.C1 + c.ID; slices.ContainsFunc(s.Merges, func(m grid.Range) bool { return m.Contains(want.Ref.R1, col) && m.C2 > col }) {
+				c.HideButton()
+			}
+		}
 	}
-	res = e.filterState(sheet, o.Table, res.Notes)
-	if o.Reapply {
-		says := filter.MovedWords(was, e.wb.Sheet(sheet).HiddenRows, rows.R1, rows.R2)
-		res.note("%s", cmp.Or(says, "the rows shown met the filter already"))
+	// Excel shows every row the filter lets through, one hidden by hand too.
+	if has && on.Active() { // rows it no longer reaches show
+		for row := rows.R2 + 1; row <= on.Ref.R2; row++ {
+			show = append(show, true)
+		}
 	}
-	return res, nil
+	p.want, p.anew, p.first, p.show, p.notes = &want, !has || on.Ref != want.Ref, rows.R1, show, res.Notes
+	return p, nil
+}
+
+// goes has the filter go, and every row it was over show.
+func (p *filterPlan) goes(sheet string) {
+	rows := p.on.Rows()
+	p.off = FilterResult{Range: grid.FormatRef(sheet, p.on.Ref), Table: p.on.Table, Rows: rows.Rows(), Shown: rows.Rows()}
+	if p.on.Active() {
+		p.first, p.show = rows.R1, slices.Repeat([]bool{true}, rows.Rows())
+	} else if rows, shown := p.on.Counts(); shown < rows {
+		p.off.Shown, p.off.Hidden, p.off.HiddenBy = shown, rows-shown, p.on.HiddenBy()
+	}
 }
 
 // takeBelow has a filter take in the rows written right below it, as Excel does
 // when it is applied again; unlike Excel not a total, which nobody means as a row
 // of data. It gives how many.
-func (e *Editor) takeBelow(s *grid.Sheet, r *grid.Range) int {
-	n := 0
+func (g *filtering) takeBelow(r *grid.Range) int {
+	s, n := g.s, 0
 	for row := r.R2 + 1; row <= s.Used().R2; row++ {
 		if emptyIn(s, grid.Range{R1: row, C1: r.C1, R2: row, C2: r.C2}) || analyze.IsTotal(s, row, *r) || totalRow(s, *r, row) {
 			break
 		}
-		if _, _, ok := e.tableOver(s.Name, grid.Range{R1: row, C1: r.C1, R2: row, C2: r.C2}); ok {
+		if _, ok := g.tableOver(grid.Range{R1: row, C1: r.C1, R2: row, C2: r.C2}); ok {
 			break
 		}
 		n++
@@ -253,55 +334,25 @@ func totalRow(s *grid.Sheet, r grid.Range, row int) bool {
 }
 
 // tableOver finds an Excel table that shares cells with r.
-func (e *Editor) tableOver(sheet string, r grid.Range) (tableNow, int, bool) {
-	for i, t := range e.tablesOn(sheet) {
+func (g *filtering) tableOver(r grid.Range) (tableNow, bool) {
+	for _, t := range g.tables {
 		if !t.ref.Intersect(r).Empty() {
-			return t, i, true
+			return t, true
 		}
 	}
-	return tableNow{}, 0, false
+	return tableNow{}, false
 }
 
 // setFilter writes a filter: its element, and which rows are hidden.
-func (e *Editor) setFilter(sheet, table string, has bool, was filter.On, want *filter.Filter, show []bool) error {
-	rows := want.Rows()
-	s := e.wb.Sheet(sheet)
-	if !has { // a header merged over several columns has one button, on its last
-		for i := range want.Columns {
-			c := &want.Columns[i]
-			if col := want.Ref.C1 + c.ID; slices.ContainsFunc(s.Merges, func(m grid.Range) bool { return m.Contains(want.Ref.R1, col) && m.C2 > col }) {
-				c.HideButton()
-			}
-		}
-	}
-	// Excel shows every row the filter lets through, one hidden by hand too.
-	if has && was.Active() { // rows it no longer reaches show
-		for row := rows.R2 + 1; row <= was.Ref.R2; row++ {
-			show = append(show, true)
-		}
-	}
-	if err := e.showRows(sheet, rows.R1, show, s); err != nil {
+func (e *Editor) setFilter(sheet string, p *filterPlan) error {
+	if err := e.showRows(sheet, p.first, p.show, e.wb.Sheet(sheet)); err != nil {
 		return err
 	}
-	if table != "" {
-		_, i, err := e.tableIs(table)
-		if err != nil {
-			return err
-		}
-		t, _, err := e.settle(i)
-		if err != nil {
-			return err
-		}
-		if !has { // buttons a person took off
-			t.xml = bytes.Replace(t.xml, []byte("<tableColumns"), []byte(`<autoFilter ref="`+want.Ref.String()+`"/><tableColumns`), 1)
-		}
-		t.xml = filterEl.ReplaceAllFunc(t.xml, func(el []byte) []byte { return filterElement(el, want) })
-		t.choice = want.Active()
-		e.edits++
-		return e.settleEdits()
+	if p.Table != "" {
+		return e.tableFilter(p)
 	}
-	if !has || was.Ref != want.Ref {
-		r := want.Ref
+	if p.anew {
+		r := p.want.Ref
 		if err := e.buttons(sheet, &r); err != nil {
 			return err
 		}
@@ -309,26 +360,87 @@ func (e *Editor) setFilter(sheet, table string, has bool, was filter.On, want *f
 	if e.patches.filters == nil {
 		e.patches.filters = map[string]*filter.Filter{}
 	}
-	e.patches.filters[sheet] = want
+	e.patches.filters[sheet] = p.want
 	e.edits++
 	return e.settleEdits()
 }
 
+// tableFilter writes the filter of an Excel table into its part.
+func (e *Editor) tableFilter(p *filterPlan) error {
+	_, i, err := e.tableIs(p.Table)
+	if err != nil {
+		return err
+	}
+	t, _, err := e.settle(i)
+	if err != nil {
+		return err
+	}
+	t.xml = p.tablePart(t.xml)
+	if t.choice = p.want != nil && p.want.Active(); p.want == nil {
+		t.filter = false
+	}
+	e.edits++
+	return e.settleEdits()
+}
+
+// tablePart is an Excel table's part with its filter as planned.
+func (p *filterPlan) tablePart(b []byte) []byte {
+	if p.want == nil {
+		return filterEl.ReplaceAll(b, nil)
+	}
+	if !p.has { // buttons a person took off
+		b = bytes.Replace(b, []byte("<tableColumns"), []byte(`<autoFilter ref="`+p.want.Ref.String()+`"/><tableColumns`), 1)
+	}
+	return filterEl.ReplaceAllFunc(b, func(el []byte) []byte { return filterElement(el, p.want) })
+}
+
+// turned gives the rows from first on that show and were hidden (came), and those
+// the other way (went), where show says which are to. s is the sheet before.
+func turned(s *grid.Sheet, first int, show []bool) (came, went []int) {
+	for i, yes := range show {
+		switch row := first + i; {
+		case yes != s.RowHidden(row):
+		case yes:
+			came = append(came, row)
+		default:
+			went = append(went, row)
+		}
+	}
+	return came, went
+}
+
+// unfolded are those of the rows marked as summing up a folded group whose group
+// is no longer folded, as in Excel, once one of its rows, those of came, shows.
+// before tells that such a row stands above its group.
+func unfolded(marks []int, level func(row int) int, before bool, came []int) (out []int) {
+	step := -1
+	if before {
+		step = 1
+	}
+	for _, mark := range marks {
+		if len(came) == 0 {
+			break
+		}
+		for k := mark + step; k > 0 && level(k) > level(mark); k += step {
+			if _, shows := slices.BinarySearch(came, k); shows {
+				out = append(out, mark)
+				break
+			}
+		}
+	}
+	return out
+}
+
 // showRows shows the rows from first on, or hides them. was is the sheet with the
 // rows hidden now. A folded group one of whose rows comes to show is no longer
-// folded, as in Excel.
+// folded.
 func (e *Editor) showRows(sheet string, first int, show []bool, was *grid.Sheet) error {
-	var came []int
-	for i, yes := range show {
-		row := first + i
-		if yes != was.RowHidden(row) {
-			continue
-		}
-		if err := e.f.SetRowVisible(sheet, row, yes); err != nil {
-			return err
-		}
-		if yes {
-			came = append(came, row)
+	came, went := turned(was, first, show)
+	for i, rows := range [][]int{came, went} {
+		for _, row := range rows {
+			if err := e.f.SetRowVisible(sheet, row, i == 0); err != nil {
+				return err
+			}
 		}
 	}
 	e.rowsShown(sheet)
@@ -343,23 +455,11 @@ func (e *Editor) showRows(sheet string, first int, show []bool, was *grid.Sheet)
 	if err != nil {
 		return err
 	}
-	for _, mark := range was.Outline.FoldedRows {
+	for _, mark := range unfolded(was.Outline.FoldedRows, func(row int) int { return l.get(row).level }, before, came) {
 		st := l.get(mark)
-		if !st.folded {
-			continue
-		}
-		step := -1
-		if before {
-			step = 1
-		}
-		for k := mark + step; k > 0 && l.get(k).level > st.level; k += step {
-			if _, shows := slices.BinarySearch(came, k); shows {
-				st.folded = false
-				if err := l.set(mark, st); err != nil {
-					return err
-				}
-				break
-			}
+		st.folded = false
+		if err := l.set(mark, st); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -405,45 +505,18 @@ func filterElement(el []byte, f *filter.Filter) []byte {
 	return []byte(open + inner + "</autoFilter>")
 }
 
-// filterOff takes a filter away: every row it was over shows.
-func (e *Editor) filterOff(sheet string, on filter.On) (FilterResult, error) {
-	var res FilterResult
-	rows := on.Rows()
-	res.Range, res.Table = grid.FormatRef(sheet, on.Ref), on.Table
-	res.Rows, res.Shown = rows.Rows(), rows.Rows()
-	s := e.wb.Sheet(sheet)
-	if on.Active() {
-		if err := e.showRows(sheet, rows.R1, slices.Repeat([]bool{true}, rows.Rows()), s); err != nil {
-			return res, err
+// filterOff takes a filter away.
+func (e *Editor) filterOff(sheet string, p *filterPlan) error {
+	if len(p.show) > 0 {
+		if err := e.showRows(sheet, p.first, p.show, e.wb.Sheet(sheet)); err != nil {
+			return err
 		}
-	} else if rows, shown := on.Counts(); shown < rows {
-		res.Shown, res.Hidden, res.HiddenBy = shown, rows-shown, on.HiddenBy()
 	}
 	e.rowsShown(sheet)
-	if on.Table == "" {
-		return res, errors.Join(e.buttons(sheet, nil), e.settleEdits())
+	if p.Table != "" {
+		return e.tableFilter(p)
 	}
-	_, i, err := e.tableIs(on.Table)
-	if err != nil {
-		return res, err
-	}
-	t, _, err := e.settle(i)
-	if err != nil {
-		return res, err
-	}
-	t.xml = filterEl.ReplaceAll(t.xml, nil)
-	t.choice, t.filter = false, false
-	e.edits++
-	return res, e.settleEdits()
-}
-
-// filterState tells a filter as it stands, and what reads the rows it hides.
-func (e *Editor) filterState(sheet, table string, notes []string) FilterResult {
-	s := e.wb.Sheet(sheet)
-	on, ok := filterOn(e.wb, s, table)
-	res := StateOf(sheet, on, ok)
-	res.Notes = notes
-	return res
+	return errors.Join(e.buttons(sheet, nil), e.settleEdits())
 }
 
 // StateOf tells a filter as it stands.
@@ -490,10 +563,19 @@ func (pt *patches) setFilter(b []byte, f *filter.Filter) []byte {
 	if !f.Active() {
 		return b
 	}
-	if m := sheetPrOpen.Find(b[:i]); m != nil {
-		return bytes.Replace(b, m, []byte(setAttr(string(m), "filterMode", "true")), 1)
+	at := bytes.Index(b, []byte("<sheetData"))
+	return append(filterInUse(b[:at:at], "true"), b[at:]...)
+}
+
+// filterInUse says in a sheet's part, of which head is what stands before its
+// rows, that a filter hides some; yes is how the editor writes that.
+func filterInUse(head []byte, yes string) []byte {
+	if m := sheetPrOpen.Find(head); m != nil {
+		return bytes.Replace(head, m, []byte(setAttr(string(m), "filterMode", yes)), 1)
 	}
-	return worksheetEl.ReplaceAllFunc(b, func(m []byte) []byte { return append(bytes.Clone(m), `<sheetPr filterMode="true"></sheetPr>`...) })
+	return worksheetEl.ReplaceAllFunc(head, func(m []byte) []byte {
+		return append(bytes.Clone(m), `<sheetPr filterMode="`+yes+`"></sheetPr>`...)
+	})
 }
 
 // FilterReaders finds the formulas that work out many cells of which a filter

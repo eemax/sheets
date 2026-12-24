@@ -42,7 +42,7 @@ func (o *rowsSorted) in(sheet string, row, col int) bool {
 func (s *StreamEditor) SortRange(sheet string, r grid.Range, keys []SortKey) (SortResult, error) {
 	none := SortResult{}
 	sh := s.wb.Sheet(sheet)
-	if sh == nil || s.sorted != nil || len(s.ops) > 0 || len(s.changed) > 0 || len(s.edits) > 0 {
+	if sh == nil || s.sorted != nil || s.filtered != nil || len(s.ops) > 0 || len(s.changed) > 0 || len(s.edits) > 0 {
 		return none, errUpgrade
 	}
 	if s.anySpills() || s.anyLegacy() || s.anyWhatIf() {
