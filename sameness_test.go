@@ -964,11 +964,6 @@ var faultsOfToday = []faultOfToday{
 		// arrays_inside.xlsx: link S!F3 https://example.com/, set S!A3 "=SUM(D2:E2)": E1 is, or is not.
 		return d.kind == "answer" && strings.HasPrefix(d.what, unknownLeftOut)
 	}},
-	{"the full editor refuses to put rows in where the record of a style reaches the last row of the sheet", func(d *samenessDiff) bool {
-		// style Data!C:E fill=yellow, move Data!B:D Data!C:E (the record is of C3:E1048576 and more
-		// now), rows insert Data!1. A name of such cells becomes #REF! then, with both editors.
-		return d.kind == "editors" && strings.HasPrefix(d.what, "the streaming editor's refusal is \"\"\nthe full editor's \"error: parameter is invalid")
-	}},
 	{"cells a table takes in as they are typed have the line below them with the full editor alone", func(d *samenessDiff) bool {
 		// Of a table to row 61, whose cells have a bottom border: set S!A61:E63 5.
 		m := twoLooks.FindStringSubmatch(d.what)

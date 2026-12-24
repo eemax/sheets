@@ -603,3 +603,21 @@ func TestNumFmtWidens(t *testing.T) {
 		t.Errorf("notes: %q then %q", first, second)
 	}
 }
+
+// TestBlankTakesNoLook: nothing typed into a cell that was not there leaves it without the
+// look recorded for the whole sheet, as the streaming editor leaves it.
+func TestBlankTakesNoLook(t *testing.T) {
+	path := budget(t)
+	change(t, path, func(e *Editor) {
+		_, err := e.Style("Data", rng("A1:Z1048576"), look(t, "bold"))
+		must(t, err)
+	})
+	change(t, path, func(e *Editor) { must(t, e.Set("Data", 60, 6, input.Value{Kind: grid.Number, Num: 5})) })
+	change(t, path, func(e *Editor) { must(t, e.Set("Data", 50, 6, input.Value{})) })
+	if s := cellLook(t, path, "Data", "F50"); s.Font != nil && s.Font.Bold {
+		t.Errorf("an empty cell has the font %+v", s.Font)
+	}
+	if s := cellLook(t, path, "Data", "F60"); s.Font == nil || !s.Font.Bold {
+		t.Errorf("the look is not recorded: %+v", s.Font)
+	}
+}

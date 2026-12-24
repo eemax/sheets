@@ -450,6 +450,11 @@ func withoutBare(rows []byte, last int) []byte {
 		if rest := string(rows[i+end:]); !ok || row <= last || rest != "</row>" && (rest != "" || rows[i+end-2] != '/') {
 			return rows
 		}
+		if says := bytes.Count(rows[i:i+end], []byte{'='}); says > 1 { // hidden, say
+			if _, _, spans := attrSpan(rows[i:i+end], "spans"); says > 2 || !spans {
+				return rows
+			}
+		}
 		rows = rows[:i]
 	}
 }

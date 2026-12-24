@@ -584,6 +584,14 @@ func InsertLines(f, home, target string, cols bool, at, n int) (gives string) {
 			p.row += n
 			changed = true
 		}
+		// A range to the end of the sheet still goes to its end, while its first cell is on it.
+		if i >= 2 && !ps[i-1].isRef && ps[i-1].text == ":" && ps[i-2].isRef {
+			if from := &ps[i-2]; !cols && p.kind != colRef && from.kind != colRef && from.row <= grid.MaxRows {
+				p.row = min(p.row, grid.MaxRows)
+			} else if cols && p.kind != rowRef && from.kind != rowRef && from.col <= grid.MaxCols {
+				p.col = min(p.col, grid.MaxCols)
+			}
+		}
 	}
 	if !changed {
 		return f

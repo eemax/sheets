@@ -708,7 +708,7 @@ func (e *Editor) restyleWritten() error {
 	fresh := map[cellKey]bool{}
 	box := map[string]grid.Range{}
 	for k := range e.changed.all() {
-		if !e.wasEmpty.has(k) {
+		if !e.wasEmpty.has(k) || e.blanks.has(k) { // nothing typed where nothing stood
 			continue
 		}
 		fresh[k] = true

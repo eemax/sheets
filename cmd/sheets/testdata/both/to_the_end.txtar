@@ -1,0 +1,20 @@
+# The record of a style, a name and a formula that go to the last row of a sheet still do
+# when rows are put in above.
+exec sheets write book.xlsx Data!A1 -i data.csv
+exec sheets set book.xlsx Data!D1 '=SUM(B2:B1048576)'
+exec sheets name book.xlsx 'Data!B2:B1048576' Rest
+exec sheets style book.xlsx 'Data!B:C' size=16
+exec sheets copy book.xlsx 'Data!3:4' 'Data!1:2' --format
+exec sheets rows insert book.xlsx 'Data!1:2'
+exec sheets read book.xlsx Data!D3 --formulas
+stdout '=SUM\(B4:B1048576\)'
+exec sheets name book.xlsx --list
+stdout 'Data.*\$B\$4:\$B\$1048576'
+! stdout '#REF!'
+
+
+-- data.csv --
+Item,Units,Price
+Bolts,5,2
+Nuts,7,3
+Pins,9,4

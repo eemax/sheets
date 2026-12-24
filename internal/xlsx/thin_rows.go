@@ -177,7 +177,7 @@ func (s *thinSheet) first(x *sheetFile, row, col int) (int, int) {
 }
 
 // rowsHeld is how many rows excelize would hold.
-func (s *thinSheet) rowsHeld() int { return max(s.long, len(s.looks)) }
+func (s *thinSheet) rowsHeld() int { return max(s.long, len(s.looks), s.lastLine()) }
 
 // wide is the last column with a cell.
 func (s *thinSheet) wide() int {

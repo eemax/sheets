@@ -148,7 +148,12 @@ func TestInsertLines(t *testing.T) {
 		{"B4", "Other", "B4"},
 		{"SUM(3:4)", "Data", "SUM(5:6)"},
 		{"LET(x,B4,x*2)", "Data", "LET(x,B6,x*2)"},
-		{"SUM(B1:B1048576)", "Data", "SUM(#REF!)"},
+		{"SUM(B1048575:B1048576)", "Data", "SUM(#REF!)"},
+		// One to the last row still goes there.
+		{"SUM(B1:B1048576)", "Data", "SUM(B1:B1048576)"},
+		{"SUM($B$5:$C$1048576)", "Data", "SUM($B$7:$C$1048576)"},
+		{"SUM(Data!B5:B1048575)", "Other", "SUM(Data!B7:B1048576)"},
+		{"B1048576", "Data", "#REF!"},
 	}
 	for _, tt := range tests {
 		if got := InsertLines(tt.f, tt.home, "Data", false, 3, 2); got != tt.want {
