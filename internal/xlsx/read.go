@@ -881,7 +881,7 @@ func readRows(x *sheetScanner, rd *rowsRead, xfFmt []uint16, rich map[int]string
 				if n, err := strconv.Atoi(v); err == nil {
 					row = n
 				}
-			} else {
+			} else if within { // a control says a row it stands in, too
 				lay.respelled = true // what edits text goes by the numbers
 			}
 			if row > rd.last {
@@ -981,7 +981,7 @@ func readRows(x *sheetScanner, rd *rowsRead, xfFmt []uint16, rich map[int]string
 					vm, _ = strconv.Atoi(string(a.value))
 				}
 			}
-			lay.respelled = lay.respelled || !named
+			lay.respelled = lay.respelled || within && !named
 			if looks != nil && len(looks.rows) > 0 {
 				for len(line) < col {
 					line = append(line, -1)
