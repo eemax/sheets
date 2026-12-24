@@ -158,39 +158,67 @@ func thinZip(list []zipPart) ([]byte, error) {
 	return out.Bytes(), nil
 }
 
-// thinly opens a held workbook without its rows; nil where it has to be the file: why is
-// told to by, for who measures.
-func thinly(path string, st *State, by *Thin) (*Editor, error) {
-	if by == nil || st == nil {
-		return nil, nil
-	}
+// openThin gives the rows of a held workbook as they are in memory, and the rest of its
+// file; nil where an act has to have the file, for the reason told to by.
+func openThin(st *State, by *Thin) (*thinRows, *facts, []byte, error) {
 	f, err := st.factsOf()
 	if err != nil {
-		return nil, err
+		return nil, nil, nil, err
 	}
 	wb, err := st.Grid()
 	if err != nil {
-		return nil, err
+		return nil, nil, nil, err
 	}
 	if why := thinNo(f, wb); why != "" {
 		by.not(why)
-		return nil, nil
+		return nil, nil, nil, nil
+	}
+	data, err := f.thinData()
+	if err != nil { // it is no package as known here: the file tells
+		by.not(err.Error())
+		return nil, nil, nil, nil
+	}
+	r := &thinRows{by: by, sheets: map[string]*thinSheet{}, looks: f.looks, was: wb}
+	st.gridMu.Lock()
+	kept := st.lays
+	st.gridMu.Unlock()
+	for _, sh := range wb.Sheets {
+		k := strings.ToLower(sh.Name)
+		s := newThinSheet(by, sh, f.looks[k])
+		if l := kept[sh.Name]; l != nil && l.sight != nil && l.sight.err == nil && !l.sight.cells.every {
+			s.fits(l.sight.cells.sizes)
+		} else if s.sizes, err = f.sizesOf(st, sh.Name); err != nil {
+			by.not(err.Error())
+			return nil, nil, nil, nil
+		}
+		r.sheets[k] = s
+	}
+	by.mu.Lock()
+	by.open = true
+	by.mu.Unlock()
+	return r, f, data, nil
+}
+
+// thinly opens a held workbook without its rows; nil where it has to be the file.
+func thinly(path string, st *State, by *Thin) (*Editor, error) {
+	r, f, data, err := openThin(st, by)
+	if r == nil {
+		return nil, err
 	}
 	lays := st.layouts()
 	if lays == nil {
+		by.not("its sheets are not known")
 		return nil, nil
-	}
-	data, err := f.thinData()
-	if err != nil {
-		return nil, nil // it is no package as known here: the file tells
 	}
 	was := data
 	if data, err = normalizeNotes(usualSheets(withStyles(data))); err != nil {
+		by.not(err.Error())
 		return nil, nil
 	}
 	if !sameBytes(was, data) { // its parts are others now
 		_, own, _, err := parse(data)
 		if err != nil {
+			by.not(err.Error())
 			return nil, nil
 		}
 		for name, l := range own {
@@ -200,45 +228,32 @@ func thinly(path string, st *State, by *Thin) (*Editor, error) {
 		}
 		lays = own
 	}
-	now := *wb
-	now.Path, now.Sheets = "", slices.Clone(wb.Sheets)
-	e := &Editor{path: path, styles: map[string]int{}, unshare: map[string]bool{}, extent: map[string]grid.Range{}, patches: newPatches(), hasDrawings: map[string]bool{}}
-	e.thin = &thinRows{by: by, sheets: map[string]*thinSheet{}, looks: f.looks}
-	st.gridMu.Lock()
-	kept := st.lays
-	st.gridMu.Unlock()
-	plain := map[string]bool{}
-	for _, sh := range wb.Sheets {
-		k := strings.ToLower(sh.Name)
-		s := newThinSheet(by, sh, f.looks[k])
-		if l := kept[sh.Name]; l != nil && l.sight != nil && l.sight.err == nil {
-			if l.sight.cells.every {
-				return nil, nil // rows the file does not list are hidden
-			}
-			s.fits(l.sight.cells.sizes)
-		} else if s.sizes, err = f.sizesOf(st, sh.Name); err != nil {
-			return nil, nil
-		}
-		s.styled = lays[sh.Name] != nil && lays[sh.Name].styled || slices.ContainsFunc(s.looks, func(l lineLook) bool { return l.style > 0 })
-		if s.styled && s.plain(f.looks[k], 0) {
-			plain[sh.Name] = true
-		}
-		e.thin.sheets[k] = s
+	now := *r.was
+	now.Path, now.Sheets, now.Names = "", slices.Clone(now.Sheets), slices.Clone(now.Names)
+	for i, sh := range now.Sheets { // the editor changes what it knows of them
+		now.Sheets[i] = sh.Share()
 	}
-	e.wb, e.layouts, e.data = &now, lays, data
-	e.thinPlain = plain
+	e := &Editor{path: path, styles: map[string]int{}, unshare: map[string]bool{}, extent: map[string]grid.Range{}, patches: newPatches(), hasDrawings: map[string]bool{}}
+	e.wb, e.layouts, e.data, e.thin, e.thinPlain = &now, lays, data, r, map[string]bool{}
+	for _, sh := range now.Sheets {
+		s := r.sheet(sh.Name)
+		styled := lays[sh.Name] != nil && lays[sh.Name].styled || slices.ContainsFunc(s.looks, func(l lineLook) bool { return l.style > 0 })
+		if styled && s.plain(f.looks[strings.ToLower(sh.Name)], 0) {
+			e.thinPlain[sh.Name] = true
+		}
+	}
 	x, err := e.openExcelize(data)
 	if err != nil {
 		return nil, err
 	}
-	e.f = &sheetFile{f: x, rows: e.thin}
-	if len(plain) > 0 {
+	e.f = &sheetFile{f: x, rows: r}
+	if len(e.thinPlain) > 0 {
 		id, err := lastStyle(x)
 		if err != nil {
-			return nil, nil
+			return nil, err
 		}
-		for name := range plain {
-			e.thin.sheet(name).plain(f.looks[strings.ToLower(name)], int32(id))
+		for name := range e.thinPlain {
+			r.sheet(name).plain(f.looks[strings.ToLower(name)], int32(id))
 		}
 	}
 	e.follows(data)
@@ -420,7 +435,7 @@ func (s *thinSheet) store(res map[string]grid.Cell) bool {
 // have no look, and without rows that say nothing at the end.
 func (s *thinSheet) kept() []lineLook {
 	rows := slices.Clone(s.looks)
-	if s.loaded || s.touched {
+	if s.loaded {
 		sideBySideIn(len(rows), 4096, func(from, to int) {
 			lines := &lineStyles{}
 			var line []int32
@@ -693,33 +708,49 @@ func (e *Editor) thinNext() (*State, error) {
 		return nil, err
 	}
 	r := e.thin
-	switch {
-	case e.patches.touchesRows():
+	if e.patches.touchesRows() {
 		r.whole("what is written into the file at the end changes its cells")
-	case len(e.focused) > 0 || len(pkgOf(list).houseReads()) > 0:
+	}
+	if len(e.focused) > 0 {
 		r.whole("a chart is drawn from the cells")
 	}
-	for _, why := range e.dropped {
-		if strings.HasPrefix(why, "not computed in the time") {
-			r.whole("there was no time to compute all")
-		}
-	}
-	if r.by.Why() != "" {
-		return nil, errThin
-	}
-	st, err := r.next(list, e.wb, e.patches.results)
+	r.noTime(e.dropped)
+	st, err := r.version(list, e.data, e.patches.results)
 	if err != nil {
 		return nil, err
 	}
-	// What Excel would refuse of it is said now, by the full way, not when it is saved.
-	if fixed, clean, err := guardSaying("", e.data, st.rowless, nil, true, func(_, _ string) {}); err != nil || !clean || !sameBytes(fixed, st.rowless) {
-		r.whole("Excel would refuse the file as it is")
-		return nil, errThin
-	}
-	st.by = r.by
 	e.warnings = append(e.warnings, e.patches.renameNotes()...)
 	if e.structural {
 		e.warnOfRefs(e.wb, st.grid)
 	}
 	return st.from(e.res), nil
+}
+
+func (r *thinRows) noTime(dropped map[cellKey]string) {
+	for _, why := range dropped {
+		if strings.HasPrefix(why, "not computed in the time") {
+			r.whole("there was no time to compute all")
+		}
+	}
+}
+
+// version is the next one, of the parts an edit wrote of data, if all it did is known.
+func (r *thinRows) version(list []zipPart, data []byte, results map[string]map[string]grid.Cell) (*State, error) {
+	if len(pkgOf(list).houseReads()) > 0 {
+		r.whole("a chart is drawn from the cells")
+	}
+	if r.by.Why() != "" {
+		return nil, errThin
+	}
+	st, err := r.next(list, r.was, results)
+	if err != nil {
+		return nil, err
+	}
+	// What Excel would refuse of it is said now, by the full way, not when it is saved.
+	if fixed, clean, err := guardSaying("", data, st.rowless, nil, true, func(_, _ string) {}); err != nil || !clean || !sameBytes(fixed, st.rowless) {
+		r.whole("Excel would refuse the file as it is")
+		return nil, errThin
+	}
+	st.by = r.by
+	return st, nil
 }

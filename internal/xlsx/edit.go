@@ -488,7 +488,7 @@ func (e *Editor) unshareSheet(sheet string) error {
 		return nil
 	}
 	e.unshare[s.Name] = true
-	s = e.ownShared(s)
+	e.ownShared(s)
 	type fc struct {
 		row, col int
 		f        string
@@ -641,6 +641,7 @@ func (e *Editor) Save(dryRun bool) error {
 		return wouldSave(e.path, buf, nil)
 	}
 	if b != nil {
+		b.thin.wrote()
 		b.put(newLoose(buf).from(e.res))
 		return nil
 	}

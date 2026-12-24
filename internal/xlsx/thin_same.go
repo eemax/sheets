@@ -166,7 +166,7 @@ func sameSight(a, b *Sight) error {
 var (
 	wholeDimension = regexp.MustCompile(`<dimension [^>]*>(</dimension>)?`)
 	textsType      = regexp.MustCompile(`<Override [^>]*sharedStrings\+xml"[^>]*>(</Override>)?`)
-	stampText    = regexp.MustCompile(`(?s)<vt:lpwstr>.*?</vt:lpwstr>`)
+	stampText      = regexp.MustCompile(`(?s)<vt:lpwstr>.*?</vt:lpwstr>`)
 )
 
 // sameButRows compares a package without rows with a file.

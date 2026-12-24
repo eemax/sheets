@@ -423,11 +423,7 @@ func (e *Editor) RenameName(name, sheet, to string) (NameChange, error) {
 	}
 	e.patches.renameName = rewrite
 	for _, s := range e.wb.Sheets {
-		s.Each(s.Used(), func(_, _ int, c *grid.Cell) {
-			if c.Formula != "" {
-				c.Formula = rewrite(c.Formula, s.Name)
-			}
-		})
+		e.asRewritten(s, func(f string, _, _ int) string { return rewrite(f, s.Name) })
 	}
 	e.namesChanged()
 	return ch, nil

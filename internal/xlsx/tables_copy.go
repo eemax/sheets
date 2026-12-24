@@ -108,11 +108,7 @@ func (e *Editor) copySheetTables(from, to string) (notes []string, rewrite func(
 		sec.formulas(rewrite)
 	}
 	if s := e.wb.Sheet(to); s != nil {
-		s.Each(s.Used(), func(_, _ int, c *grid.Cell) {
-			if c.Formula != "" {
-				c.Formula = rewrite(c.Formula)
-			}
-		})
+		e.asRewritten(s, func(f string, _, _ int) string { return rewrite(f) })
 	}
 	for i := range e.lines {
 		if l := &e.lines[i]; strings.EqualFold(l.sheet, to) {

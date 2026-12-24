@@ -22,6 +22,7 @@ type thinRows struct {
 	by     *Thin
 	sheets map[string]*thinSheet  // by lower-cased name
 	looks  map[string]*sheetLooks // as they were when it began
+	was    *grid.Workbook         // as it was then
 }
 
 // Thin is whether the edits of a run may leave out the rows of the workbook a program
@@ -30,6 +31,21 @@ type Thin struct {
 	mu   sync.Mutex
 	why  string
 	kept string // why the workbook was opened with its rows
+	open bool   // it was opened without
+}
+
+// wrote is told of a file written with its rows, or so it seems: none may be once the
+// workbook was opened without.
+func (t *Thin) wrote() {
+	if t != nil && t.opened() {
+		t.whole("a file is written in the midst of acts without its rows")
+	}
+}
+
+func (t *Thin) opened() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.open
 }
 
 // Kept says why the edits had the whole file from the first, "" where they had not.
@@ -40,6 +56,9 @@ func (t *Thin) Kept() string {
 }
 
 func (t *Thin) not(why string) {
+	if t == nil {
+		return
+	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.kept = why
@@ -89,7 +108,6 @@ type thinSheet struct {
 	looks   []lineLook
 	touched bool // something was changed at all
 	loaded  bool // excelize would have read it, and written it anew
-	styled  bool // a row or a column has a style
 	// sizes are the rows whose height is what their text took when Excel last showed it.
 	sizes []RowSize
 	// restyled tells that cells have other styles than the version's: their number
@@ -537,6 +555,12 @@ func (l *sheetLooks) flat() *sheetLooks {
 			rl.cells = append(rl.cells, -1)
 		}
 		rl.cells[pos[1]-1] = id
+	}
+	for row := range own { // as reading them has it: to the last cell there is
+		rl := &rows[row-1]
+		for n := len(rl.cells); n > 0 && rl.cells[n-1] < 0; n-- {
+			rl.cells = rl.cells[:n-1]
+		}
 	}
 	return &sheetLooks{cols: l.cols, rows: rows}
 }

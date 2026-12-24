@@ -70,6 +70,14 @@ func (s *StreamEditor) saveHeld(b *Batch) error {
 			return nil
 		}
 	}
+	if st, err := s.thinly(b.thin, pl); st != nil || err != nil {
+		s.doneWith(pl.sb)
+		if err == nil {
+			b.put(st.from(s.res))
+		}
+		return err
+	}
+	b.thin.wrote()
 	s.doneWith(pl.sb)
 	s.loose = true
 	buf, err := s.write(pl)

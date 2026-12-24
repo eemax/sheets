@@ -1,6 +1,7 @@
 package xlsx
 
 import (
+	"cmp"
 	"fmt"
 	"reflect"
 	"strconv"
@@ -25,6 +26,10 @@ import (
 type sheetFile struct {
 	f    *excelize.File
 	rows *thinRows // nil: excelize has them
+
+	aside  *excelize.File // see shown
+	styles map[int]int    // its styles, by the file's
+	texts  map[shownAs]string
 }
 
 func plainFile(f *excelize.File) *sheetFile { return &sheetFile{f: f} }
@@ -120,14 +125,120 @@ func (x *sheetFile) isStyle(id int) error {
 }
 
 func (x *sheetFile) GetCellValue(sheet, cell string, opts ...excelize.Options) (string, error) {
+	raw := len(opts) > 0 && opts[0].RawCellValue
 	s, row, col, err := x.at(sheet, cell, true)
-	if s == nil {
-		if err == nil {
-			return x.f.GetCellValue(sheet, cell, opts...)
-		}
+	switch {
+	case err != nil:
+		return "", err
+	case s == nil && !raw:
+		return x.shownOf(sheet, cell)
+	case s == nil:
+		return x.f.GetCellValue(sheet, cell, opts...)
+	}
+	text := s.text(row, col, raw)
+	c := s.sh.At(row, col)
+	if raw || c == nil || c.Kind != grid.Number && (c.Kind != grid.Text || c.Formula != "") {
+		return text, nil
+	}
+	id := 0 // its own, no row's
+	if l := s.look(row); col <= len(l.cells) {
+		id = int(max(l.cells[col-1], 0))
+	}
+	return x.shown(shownAs{id, c.Kind, text})
+}
+
+// shownOf is the value of a cell of the file as excelize shows it. Asked for that of a
+// number, excelize writes into the cell what it made of it: rounded to 15 digits, or a
+// day told in letters as a number. What the cell had is put back.
+func (x *sheetFile) shownOf(sheet, cell string) (string, error) {
+	was, err := x.f.GetCellValue(sheet, cell, excelize.Options{RawCellValue: true})
+	if err != nil {
 		return "", err
 	}
-	return s.text(row, col, len(opts) > 0 && opts[0].RawCellValue), nil
+	out, err := x.f.GetCellValue(sheet, cell)
+	if err != nil {
+		return "", err
+	}
+	if now, err := x.f.GetCellValue(sheet, cell, excelize.Options{RawCellValue: true}); err != nil || now == was {
+		return out, err
+	}
+	row, col, _ := grid.ParseCell(cell)
+	merged, err := x.f.GetMergeCells(sheet, true)
+	if err != nil {
+		return "", err
+	}
+	for _, m := range merged {
+		if r, err := grid.ParseRange(m.GetStartAxis() + ":" + m.GetEndAxis()); err == nil && r.Contains(row, col) {
+			row, col = r.R1, r.C1
+		}
+	}
+	_, ws, err := worksheetIn(x.f, sheet)
+	if err != nil {
+		return "", err
+	}
+	name := grid.CellName(row, col)
+	rows := ws.FieldByName("SheetData").FieldByName("Row")
+	for i := min(row, rows.Len()) - 1; i >= 0; i-- {
+		cells := rows.Index(i).FieldByName("C")
+		if n := min(col, cells.Len()) - 1; n >= 0 && cells.Index(n).FieldByName("R").String() == name {
+			cells.Index(n).FieldByName("V").SetString(was)
+			return out, nil
+		}
+	}
+	return "", fmt.Errorf("%s!%s cannot be kept as it is", sheet, cell)
+}
+
+// shownAs is a value in a style.
+type shownAs struct {
+	style int
+	kind  grid.Kind
+	text  string
+}
+
+// shown is a value as excelize shows it in a style, in a workbook for that alone.
+func (x *sheetFile) shown(v shownAs) (string, error) {
+	if out, ok := x.texts[v]; ok {
+		return out, nil
+	}
+	if x.aside == nil {
+		x.aside, x.styles, x.texts = excelize.NewFile(), map[int]int{0: 0}, map[shownAs]string{}
+		if on := x.is1904(); on {
+			if err := x.aside.SetWorkbookProps(&excelize.WorkbookPropsOptions{Date1904: &on}); err != nil {
+				return "", err
+			}
+		}
+	}
+	const sheet, cell = "Sheet1", "A1"
+	id, ok := x.styles[v.style]
+	if !ok {
+		st, err := CellStyle(x.f, v.style)
+		if err != nil {
+			return "", err
+		}
+		if id, err = x.aside.NewStyle(&excelize.Style{NumFmt: st.NumFmt, CustomNumFmt: st.CustomNumFmt}); err != nil {
+			return "", err
+		}
+		x.styles[v.style] = id
+	}
+	var err error
+	if v.kind == grid.Number {
+		err = x.aside.SetCellDefault(sheet, cell, v.text)
+	} else {
+		err = x.aside.SetCellStr(sheet, cell, grid.EscapedText(v.text))
+	}
+	if err = cmp.Or(err, x.aside.SetCellStyle(sheet, cell, cell, id)); err != nil {
+		return "", err
+	}
+	out, err := x.aside.GetCellValue(sheet, cell)
+	if err == nil {
+		x.texts[v] = out
+	}
+	return out, err
+}
+
+func (x *sheetFile) is1904() bool {
+	p, err := x.f.GetWorkbookProps()
+	return err == nil && p.Date1904 != nil && *p.Date1904
 }
 
 func (x *sheetFile) GetCellType(sheet, cell string) (excelize.CellType, error) {

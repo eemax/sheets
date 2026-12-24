@@ -1114,11 +1114,7 @@ func (e *Editor) rewriteEverywhere(rewrite func(f, home string) string) {
 		})
 	}
 	for _, s := range e.wb.Sheets {
-		s.Each(s.Used(), func(_, _ int, c *grid.Cell) {
-			if c.Formula != "" {
-				c.Formula = rewrite(c.Formula, s.Name)
-			}
-		})
+		e.asRewritten(s, func(f string, _, _ int) string { return rewrite(f, s.Name) })
 	}
 	e.edits++
 }
@@ -1213,11 +1209,7 @@ func (e *Editor) RemoveTable(table string) (TableChange, error) {
 		})
 	}
 	for _, s := range e.wb.Sheets {
-		s.Each(s.Used(), func(r, c int, cell *grid.Cell) {
-			if cell.Formula != "" {
-				cell.Formula = rewrite(cell.Formula, s.Name, r, c)
-			}
-		})
+		e.asRewritten(s, func(f string, row, col int) string { return rewrite(f, s.Name, row, col) })
 	}
 	// The formulas read what they read before: their results stand.
 	e.patches.cellFormulas = rewrite

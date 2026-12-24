@@ -97,6 +97,10 @@ func (e *Editor) BringSheet(other Other, sheet, to string) (notes []string, err 
 	if err := e.asSaved(); err != nil {
 		return nil, err
 	}
+	if e.thin != nil {
+		e.thin.whole("a sheet is brought into the file")
+		return nil, errThin
+	}
 	data := e.data
 	if data == nil { // a new workbook
 		if err := e.settleEdits(); err != nil {

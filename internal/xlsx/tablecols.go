@@ -15,6 +15,7 @@ import (
 	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/eemax/sheets/internal/input"
+	"github.com/xuri/excelize/v2"
 )
 
 // Columns of an Excel table added and removed, as Excel does it from the
@@ -673,17 +674,21 @@ func (e *Editor) worksheet(sheet string) (reflect.Value, error) {
 
 // worksheetPart is worksheet, with the name of its part.
 func (e *Editor) worksheetPart(sheet string) (string, reflect.Value, error) {
-	was, err := e.f.beside().GetSheetDimension(sheet)
+	return worksheetIn(e.f.beside(), sheet)
+}
+
+func worksheetIn(f *excelize.File, sheet string) (string, reflect.Value, error) {
+	was, err := f.GetSheetDimension(sheet)
 	if err != nil {
 		return "", reflect.Value{}, err
 	}
 	const mark = "XFC1048575:XFD1048576"
-	if err := e.f.beside().SetSheetDimension(sheet, mark); err != nil {
+	if err := f.SetSheetDimension(sheet, mark); err != nil {
 		return "", reflect.Value{}, err
 	}
 	var found reflect.Value
 	part := ""
-	e.f.beside().Sheet.Range(func(k, v any) bool {
+	f.Sheet.Range(func(k, v any) bool {
 		p := reflect.ValueOf(v)
 		if p.Kind() != reflect.Pointer || p.Elem().Kind() != reflect.Struct {
 			return true
@@ -694,7 +699,7 @@ func (e *Editor) worksheetPart(sheet string) (string, reflect.Value, error) {
 		}
 		return true
 	})
-	if err := e.f.beside().SetSheetDimension(sheet, was); err != nil {
+	if err := f.SetSheetDimension(sheet, was); err != nil {
 		return "", reflect.Value{}, err
 	}
 	if !found.IsValid() || !found.FieldByName("SheetData").IsValid() || !found.FieldByName("Hyperlinks").IsValid() {

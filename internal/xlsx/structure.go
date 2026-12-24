@@ -936,8 +936,8 @@ func (e *Editor) forgetPositions() {
 		l.spills = map[[2]int]grid.Range{}
 	}
 	e.unshare = map[string]bool{}
-	for _, s := range slices.Clone(e.wb.Sheets) {
-		s = e.ownShared(s)
+	for _, s := range e.wb.Sheets {
+		e.ownShared(s)
 		s.Each(s.Used(), func(_, _ int, c *grid.Cell) {
 			if c.Shared {
 				c.Shared = false
@@ -946,33 +946,39 @@ func (e *Editor) forgetPositions() {
 	}
 }
 
-// ownShared gives a sheet as opened whose cells with a filled-down formula may be
-// changed: a held workbook's are its version's, and other versions have them too.
-func (e *Editor) ownShared(s *grid.Sheet) *grid.Sheet {
+// ownShared has the editor alone hold the rows with a filled-down formula of a sheet as
+// opened, which may be changed then: a held workbook's are its version's, and other
+// versions have them too.
+func (e *Editor) ownShared(s *grid.Sheet) {
 	if e.thin == nil {
-		return s
+		return
 	}
-	var own *grid.Sheet
 	last := 0
 	s.Each(s.Used(), func(row, _ int, c *grid.Cell) {
-		if !c.Shared || row == last {
+		if c.Shared && row != last {
+			s.OwnRow(row)
+			last = row
+		}
+	})
+}
+
+// asRewritten changes the formulas of a sheet as opened.
+func (e *Editor) asRewritten(s *grid.Sheet, fn func(f string, row, col int) string) {
+	last := 0
+	s.Each(s.Used(), func(row, col int, c *grid.Cell) {
+		if c.Formula == "" {
 			return
 		}
-		if own == nil {
-			own = s.Share()
+		f := fn(c.Formula, row, col)
+		if f == c.Formula {
+			return
 		}
-		own.OwnRow(row)
-		last = row
+		if e.thin != nil && row != last { // the version's (see ownShared)
+			s.OwnRow(row)
+			last = row
+		}
+		s.At(row, col).Formula = f
 	})
-	if own == nil {
-		return s
-	}
-	for i, o := range e.wb.Sheets {
-		if o == s {
-			e.wb.Sheets[i] = own
-		}
-	}
-	return own
 }
 
 func (e *Editor) shiftExtent(sheet string, fn func(grid.Range) grid.Range) {
@@ -1135,11 +1141,7 @@ func (e *Editor) RenameSheet(from, to string) error {
 // recorded at open, so later edits in the session see current names.
 func (e *Editor) rewriteSnapshot(fn func(string) string) {
 	for _, s := range e.wb.Sheets {
-		s.Each(s.Used(), func(_, _ int, c *grid.Cell) {
-			if c.Formula != "" {
-				c.Formula = fn(c.Formula)
-			}
-		})
+		e.asRewritten(s, func(f string, _, _ int) string { return fn(f) })
 	}
 	for i, n := range e.wb.Names {
 		e.wb.Names[i].Ref = fn(n.Ref)
