@@ -138,8 +138,9 @@ and CSV files without Excel. Module `github.com/eemax/sheets`.
   in one place (`internal/cli/change_sight.go`), from what its session wrote and gave.
   An edit that gives cells something other than a value (a look, a rule, a note) says
   so with `e.give`, or `a.gave` for a change made without an editor. A new command needs
-  its forms in `sightForms`, or one in `sightExempt` that is run to show it changes none: `TestEveryCommandSaysWhatIsOutOfSight` goes over the
-  program's own list, and compares the hidden cells as excelize reads them.
+  its forms in `sightForms`, or one in `sightExempt` that is run to show it changes none:
+  `TestEveryCommandSaysWhatIsOutOfSight` goes over the program's own list, and compares
+  the hidden cells as excelize reads them.
 - **A rule's record** (`_sheets.NNNNNN`) is matched to its rule by what both say
   (`rulesOf`, `internal/xlsx/cond_records.go`): Excel saves the rules over the same
   cells in one element (`testdata/rules`). Move or part an element with all its rules,
