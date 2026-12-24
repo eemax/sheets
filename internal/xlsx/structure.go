@@ -281,7 +281,7 @@ func (e *Editor) movePanes(sheet string, cols bool, from, to int, insert bool) e
 			y = splitAfter(y, from, to, insert)
 		}
 		if moved := (grid.Range{R1: y + 1, C1: x + 1, R2: y + 1, C2: x + 1}); moved != at {
-			if err := setAreas(e.f, rec, []grid.Range{moved}); err != nil {
+			if err := e.setAreas(rec, []grid.Range{moved}); err != nil {
 				return err
 			}
 		}
@@ -604,8 +604,13 @@ func (e *Editor) relines(target string, cols, whole bool, ins *lineInsert, rewri
 			return err
 		}
 	}
+	recorded := map[string]Record{}                                // of the conditional formats, where they are now
+	recs, _ := recordsOf(names, func(string) bool { return true }) // the names are off the workbook as its cells move
 	for home, sec := range e.patches.conds {
-		sec.each(edit(home).moveRule)
+		maps.Copy(recorded, edit(home).moveConds(sec, slices.DeleteFunc(slices.Clone(recs), func(rec Record) bool {
+			return rec.Kind != "cond" || !strings.EqualFold(rec.Sheet, home)
+		})))
+		sec.dropGone()
 	}
 	e.x14Rule(func(home string) func([]byte) []byte { return edit(home).moveRule })
 	if err := e.moveNotes(target, move); err != nil {
@@ -630,15 +635,18 @@ func (e *Editor) relines(target string, cols, whole bool, ins *lineInsert, rewri
 		if recs, _ := recordsOf([]excelize.DefinedName{n}, func(string) bool { return true }); len(recs) == 1 {
 			switch rec := recs[0]; {
 			case ins != nil && strings.EqualFold(rec.Sheet, target) && rec.Kind == "style":
-				n.RefersTo = ins.record(was, rewrite(was, ""))
-				if err := e.f.SetDefinedName(&n); err != nil {
+				_, rec.Areas, _ = parseAreas(ins.record(was, rewrite(was, "")))
+				if err := e.putRecord(rec); err != nil {
 					return err
 				}
 				continue
 			case rec.Kind == "cond":
-				if now, ok := edit(rec.Sheet).moveCond(rec); ok {
-					n.RefersTo, n.Comment = areasRef(rec.Sheet, now.Areas), now.Text()
-					if err := e.f.SetDefinedName(&n); err != nil {
+				now, ok := recorded[rec.name]
+				if !ok {
+					now, ok = edit(rec.Sheet).moveCond(rec)
+				}
+				if ok {
+					if err := e.putRecord(now); err != nil {
 						return err
 					}
 					continue
@@ -653,6 +661,12 @@ func (e *Editor) relines(target string, cols, whole bool, ins *lineInsert, rewri
 			}
 		}
 		n.RefersTo = rewrite(n.RefersTo, "")
+		if recs, _ := recordsOf([]excelize.DefinedName{n}, func(string) bool { return true }); len(recs) == 1 && recs[0].tooLong() != "" {
+			if err := e.putRecord(recs[0]); err != nil { // which says so
+				return err
+			}
+			continue
+		}
 		if err := putName(&n); err != nil {
 			return err
 		}
@@ -1073,6 +1087,13 @@ func (e *Editor) RenameSheet(from, to string) error {
 	e.rewriteSnapshot(func(f string) string { return formula.RenameSheet(f, from, to) })
 	e.sheetEdit(from, to, false, func(f string) string { return formula.RenameSheet(f, from, to) })
 	e.recordOp(LineOp{Sheet: from, Rename: to})
+	for _, rec := range e.Records() { // a longer name makes the ranges longer
+		if rec.tooLong() != "" {
+			if err := e.putRecord(rec); err != nil {
+				return err
+			}
+		}
+	}
 	return nil
 }
 
@@ -1354,7 +1375,7 @@ func (e *Editor) CopySheet(from, to string) ([]string, error) {
 	for _, rec := range e.Records() {
 		if strings.EqualFold(rec.Sheet, from) {
 			rec.Sheet = to
-			if _, err := addRecord(e.f, rec); err != nil {
+			if err := e.addRecord(rec); err != nil {
 				return nil, err
 			}
 		}
@@ -1396,6 +1417,7 @@ func (e *Editor) CopySheet(from, to string) ([]string, error) {
 
 // SetVisible hides or shows a sheet.
 func (e *Editor) SetVisible(name string, visible bool) error {
+	defer func() { e.hid = true }()
 	name, err := e.sheetName(name)
 	if err != nil {
 		return err

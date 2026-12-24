@@ -24,11 +24,10 @@ stdout '3:7'
 
 # What is written in a folded row is said to be out of sight.
 exec sheets set b.xlsx Data!C6 99
-stdout 'folded away'
-stdout 'sheets rows unfold'
+stdout '^out of sight: 1 cell changed \(C6\) on Data, row 6, folded away in 3:7 \(sheets rows unfold b.xlsx .Data!3:7.\)$'
 exec sheets rows unfold b.xlsx Data!3
 exec sheets set b.xlsx Data!C6 98
-! stdout 'folded away: C6'
+! stdout 'out of sight'
 
 # Taken apart, and back: diff and undo.
 cp b.xlsx was.xlsx

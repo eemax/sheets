@@ -520,7 +520,7 @@ func (b *Book) sheet(sh *Sheet, sst []xmlText, formats []string, rich map[string
 			}
 			if c.F != nil {
 				k.Marked = dynamic[c.CM]
-				k.Kind, k.Formula, k.Stored = Plain, formula.FromFile(c.F.Text), c.F.Text
+				k.Kind, k.Formula, k.Stored = Plain, typed(c.F.Text), c.F.Text
 				switch c.F.T {
 				case "array":
 					k.Kind = Legacy
@@ -598,12 +598,31 @@ func (b *Book) sheet(sh *Sheet, sst []xmlText, formats []string, rich map[string
 		}
 		for _, c := range t.Cols {
 			tb.Columns = append(tb.Columns, unescape(c.Name))
-			tb.Filled = append(tb.Filled, formula.FromFile(c.Fill))
+			tb.Filled = append(tb.Filled, typed(c.Fill))
 			if t.Rows > 0 {
-				tb.Totals = append(tb.Totals, strings.TrimSpace(c.Label+" "+c.Func+" "+formula.FromFile(c.Total)))
+				tb.Totals = append(tb.Totals, strings.TrimSpace(c.Label+" "+c.Func+" "+typed(c.Total)))
 			}
 		}
 		sh.Tables = append(sh.Tables, tb)
 	}
 	return nil
 }
+
+// typed is a stored formula as the answers hold it: as sheets holds it in memory,
+// but for the marks of LET's and LAMBDA's names that read as columns. One that is
+// called keeps its mark, LET(_xlpm.rate,…,_xlpm.rate(5)): without it, it is RATE.
+func typed(stored string) string {
+	f := formula.FromFile(stored)
+	var out strings.Builder
+	at := 0
+	for _, m := range columnMark.FindAllStringSubmatchIndex(f, -1) {
+		if m[1] < len(f) && f[m[1]] == '(' {
+			continue
+		}
+		out.WriteString(f[at:m[0]])
+		at = m[2]
+	}
+	return out.String() + f[at:]
+}
+
+var columnMark = regexp.MustCompile(`(?i)\b_xlpm\.([a-z]{1,3})\b`)

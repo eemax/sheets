@@ -625,7 +625,7 @@ func (p phrase) from(q phrase, dr, dc int) bool {
 		return false
 	}
 	for i := range p {
-		if i%2 == 0 && p[i] != q[i] || i%2 == 1 && p[i] != formula.Shift(q[i], dr, dc) {
+		if i%2 == 0 && p[i] != q[i] || i%2 == 1 && p[i] != formula.Unmarked(formula.Shift(q[i], dr, dc)) {
 			return false
 		}
 	}
@@ -1046,7 +1046,7 @@ func (l leader) copied(p, q xlsx.CellAt, of grid.Range) error {
 	}
 	if now := l.now.Sheet(from.Sheet); now != nil {
 		y := now.At(from.Row, from.Col)
-		if y == nil || !strings.EqualFold(formula.Shift(strings.TrimPrefix(y.Formula, "="), to.Row-from.Row, to.Col-from.Col), want) {
+		if y == nil || !strings.EqualFold(formula.Unmarked(formula.Shift(strings.TrimPrefix(y.Formula, "="), to.Row-from.Row, to.Col-from.Col)), formula.Unmarked(want)) {
 			return fmt.Errorf("the copy of %s in %s would read other cells now", grid.CellName(p.Row, p.Col), grid.CellName(q.Row, q.Col))
 		}
 	}
@@ -1614,6 +1614,7 @@ func (l leader) own(f string, of grid.Range, p xlsx.CellAt) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("=%s %w", own, err)
 	}
+	to = formula.Unmarked(to) // given with a mark where it was led from a cell's
 	if strings.Contains(to, "#REF!") && !strings.Contains(own, "#REF!") {
 		return "", fmt.Errorf("=%s reads what is not there any more", own)
 	}

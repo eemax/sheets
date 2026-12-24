@@ -420,7 +420,7 @@ func compareFiles(before, after *grid.Workbook, ed fixEditor, res *CheckResult) 
 				return
 			}
 			if b.Formula != a.Formula {
-				brk(sb.Name, r, c, "formula ="+b.Formula+" → ="+a.Formula)
+				brk(sb.Name, r, c, "formula ="+formula.ShowAt(b.Formula)+" → ="+formula.ShowAt(a.Formula))
 				return
 			}
 			if b.Unprefixed && !a.Unprefixed {

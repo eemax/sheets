@@ -24,8 +24,13 @@ func TestToFile(t *testing.T) {
 			t.Errorf("round trip of %s gave %s", want, back)
 		}
 	}
-	if got := FromFile(`_xlfn.LET(_xlpm.x,_xlfn._xlws.SORT(A1:A3),_xlpm.x)`); got != `LET(x,SORT(A1:A3),x)` {
+	// In memory a name that is a column too keeps its mark; shown it has none.
+	in := `_xlfn.LET(_xlpm.x,_xlfn._xlws.SORT(A1:A3),_xlpm.tax5,1,_xlpm.long,2,_xlpm.x)`
+	if got := FromFile(in); got != `LET(_xlpm.x,SORT(A1:A3),_xlpm.tax5,1,long,2,_xlpm.x)` {
 		t.Errorf("FromFile = %s", got)
+	}
+	if got := Shown(in); got != `LET(x,SORT(A1:A3),tax5,1,long,2,x)` {
+		t.Errorf("Shown = %s", got)
 	}
 }
 

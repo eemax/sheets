@@ -66,6 +66,7 @@ func (e *Editor) Style(sheet string, r grid.Range, l *Look) (StyleResult, error)
 	if l.Merge != nil && *l.Merge && at.Rows() == 1 && at.Cols() == 1 {
 		return StyleResult{}, fmt.Errorf("%s is one cell: merge joins the cells of a range", grid.FormatRef(sheet, at))
 	}
+	e.give(sheet, at)
 	st := e.styler()
 	before := len(st.Notes())
 	err = st.apply(sheet, at, l, nil)
@@ -160,7 +161,8 @@ func (e *Editor) condOn(sheet string, cells []grid.Range, ws []string) error {
 	if err := e.addRule(sheet, cells, ru); err != nil {
 		return err
 	}
-	_, err = addRecord(e.f, Record{Kind: "cond", Sheet: sheet, Areas: cells, Args: ws})
+	e.give(sheet, cells...)
+	err = e.addRecord(Record{Kind: "cond", Sheet: sheet, Areas: cells, Args: ws})
 	return err
 }
 
@@ -209,6 +211,7 @@ func (e *Editor) Validate(sheet string, r grid.Range, rule ValidationRule) (stri
 	if _, err := e.ClearValidation(sheet, &at); err != nil {
 		return "", err
 	}
+	e.give(sheet, at)
 	return grid.FormatRef(sheet, at), e.f.AddDataValidation(sheet, dv)
 }
 
@@ -238,9 +241,11 @@ func (e *Editor) ClearValidation(sheet string, r *grid.Range) (int, error) {
 	}
 	n := 0
 	for _, dv := range dvs {
-		if r == nil || overlaps(sqrefRanges(dv.Sqref), []grid.Range{*r}) {
+		on := partsOver(sqrefRanges(dv.Sqref), r)
+		if len(on) > 0 {
 			n++
 		}
+		e.give(sheet, on...)
 	}
 	if n == 0 {
 		return 0, nil
@@ -387,6 +392,7 @@ type ViewState struct {
 // View changes how a sheet shows. Freeze, gridlines and filter are
 // recorded, since fmt sets them too.
 func (e *Editor) View(sheet string, o ViewOptions) error {
+	defer func() { e.hid = true }()
 	sheet, err := e.sheetName(sheet)
 	if err != nil {
 		return err
@@ -479,8 +485,7 @@ func (e *Editor) buttons(sheet string, at *grid.Range) error {
 	if at != nil {
 		e.shows(sheet).filter = *at
 	}
-	_, err := addRecord(e.f, filterRecord(sheet, at))
-	return err
+	return e.addRecord(filterRecord(sheet, at))
 }
 
 // filterRecord is the record's entry for filter buttons put on a range, or taken
@@ -757,7 +762,7 @@ func (e *Editor) growRecords(sheet string, body grid.Range, n int) error {
 			})
 		}
 		if grew || changed {
-			if err := setAreas(e.f, rec, areas); err != nil {
+			if err := e.setAreas(rec, areas); err != nil {
 				return err
 			}
 		}
@@ -782,7 +787,8 @@ func (e *Editor) growRecords(sheet string, body grid.Range, n int) error {
 		le.grow = func(f string) string {
 			return formula.GrowRanges(f, home, sheet, body.R1, body.R2, body.R2+n, body.C1, body.C2)
 		}
-		sec.each(le.moveRule)
+		le.moveConds(sec, nil)
+		sec.dropGone()
 	}
 	held, err := e.holdValidations(sheet)
 	if err != nil {

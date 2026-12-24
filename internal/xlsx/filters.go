@@ -117,6 +117,7 @@ type filterPlan struct {
 // Filter sets, changes, clears or removes a filter and hides the rows it does
 // not let through, as Excel does.
 func (e *Editor) Filter(sheet string, o FilterOptions) (FilterResult, error) {
+	defer func() { e.hid = true }()
 	var res FilterResult
 	if err := e.tablesFresh(); err != nil {
 		return res, err
@@ -882,27 +883,4 @@ func shownRuns(runs []grid.Run) string {
 		}
 	}
 	return strings.Join(out, ", ")
-}
-
-// saysHidden tells that an edit took in rows a filter hides, which Excel's own
-// commands pass over: sheets does as it was told, cell by cell.
-func (e *Editor) saysHidden(sheet string, r grid.Range, done string) {
-	s := e.wb.Sheet(sheet)
-	if s == nil || r.Rows() < 2 {
-		return
-	}
-	for _, on := range filter.InUse(e.wb, s) {
-		var hidden []grid.Run
-		n := 0
-		at := on.Rows().Intersect(r)
-		for row := at.R1; row <= at.R2 && !at.Empty(); row++ {
-			if s.RowHidden(row) {
-				hidden = grid.AddRun(hidden, row, row)
-				n++
-			}
-		}
-		if n > 0 {
-			e.warnings = append(e.warnings, fmt.Sprintf("the filter over %s hides row%s %s, %s too: Excel passes over hidden rows there", grid.FormatRef(sheet, on.Ref), map[bool]string{false: "s"}[n == 1], shownRuns(hidden), done))
-		}
-	}
 }

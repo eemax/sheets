@@ -28,7 +28,8 @@ func (m Move) Dst() grid.Range {
 // keeps pointing at the cells it read, so its references to its old sheet
 // get the sheet's name. A formula whose references cannot be told apart
 // (across sheets, Jan:Dec!B2) is returned as it is.
-func MoveRefs(f, home, newHome string, m Move) string {
+func MoveRefs(f, home, newHome string, m Move) (gives string) {
+	defer asGiven(f, &gives)
 	if strings.Contains(f, ":") && DepsOf(f).Multi {
 		return f
 	}

@@ -73,7 +73,7 @@ func (c *Change) emptyIn(wb *grid.Workbook, sh *grid.Sheet, col int, rows []int)
 	text := func(r int) (string, bool) {
 		x := sh.At(r, col)
 		if x.Formula != "" {
-			return "=" + x.Formula, true
+			return "=" + formula.Unmarked(x.Formula), true
 		}
 		return "", false
 	}
@@ -84,7 +84,7 @@ func (c *Change) emptyIn(wb *grid.Workbook, sh *grid.Sheet, col int, rows []int)
 			return false
 		}
 		if isFormula {
-			return formula.Shift(f[1:], b-a, 0) == g[1:]
+			return formula.Unmarked(formula.Shift(f[1:], b-a, 0)) == g[1:]
 		}
 		x, y := c.After.cellAt(wb, sh, a, col), c.After.cellAt(wb, sh, b, col)
 		return x.Kind == y.Kind && x.String() == y.String()
@@ -92,7 +92,7 @@ func (c *Change) emptyIn(wb *grid.Workbook, sh *grid.Sheet, col int, rows []int)
 	fill := func(from, to, by int) {
 		what, ok := text(by)
 		if ok {
-			what = "=" + formula.Shift(what[1:], from-by, 0)
+			what = "=" + formula.Unmarked(formula.Shift(what[1:], from-by, 0))
 		} else {
 			what = c.After.cellAt(wb, sh, by, col).input()
 		}
@@ -108,7 +108,7 @@ func (c *Change) emptyIn(wb *grid.Workbook, sh *grid.Sheet, col int, rows []int)
 		at := func(r int) Cell { return tried.After.Cell(Place{sh.Name, r, col}) }
 		for r := from; r <= to; r++ {
 			got, want := at(r), at(by)
-			if strings.HasPrefix(what, "=") && got.Formula != "="+formula.Shift(what[1:], r-from, 0) ||
+			if strings.HasPrefix(what, "=") && got.Formula != "="+formula.Unmarked(formula.Shift(what[1:], r-from, 0)) ||
 				!strings.HasPrefix(what, "=") && (got.Kind != want.Kind || got.String() != want.String()) {
 				return
 			}

@@ -88,6 +88,7 @@ type StreamEditor struct {
 	tables []tableSource // Excel tables as opened
 
 	ops       []streamOp
+	condsRead map[string][]map[string]lineEdit  // see recordEdits
 	edits     map[string]map[[2]int]*streamCell // lower-cased sheet → cell where it is now → content
 	expand    map[string]bool                   // lower-cased sheets whose shared formulas are written out
 	changed   map[cellKey]string

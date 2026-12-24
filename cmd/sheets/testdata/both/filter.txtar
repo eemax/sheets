@@ -74,7 +74,7 @@ exec sheets filter book.xlsx Orders
 stdout '^Orders!A1:D9: 3 of 8 rows shown'
 # Copied and cleared with the hidden rows, and said.
 exec sheets copy book.xlsx Orders!A1:D9 Copy!A1 --values
-stdout 'hides rows 2, 4:5, 7, 9, copied too: Excel passes over hidden rows'
+stdout '^out of sight: 20 cells copied \(A2, B2, C2, D2, A4 and 15 more\) on Orders, rows 2, 4:5, 7, 9, hidden by the filter on A1:D9 \(sheets filter book.xlsx Orders --clear\)$'
 # A filtered column gone: the others judge again; the last, and all show.
 exec sheets filter book.xlsx Orders 'Units > 70'
 stdout '1 of 8 rows shown'

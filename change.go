@@ -287,5 +287,5 @@ func same(a, b *grid.Cell) bool {
 // followed tells whether a cell's formula is the one it had, where it is now.
 func followed(c CellChange) bool {
 	return c.Before.Formula == c.After.Formula ||
-		formula.Shift(strings.TrimPrefix(c.Before.Formula, "="), c.Place.Row-c.Was.Row, c.Place.Col-c.Was.Col) == strings.TrimPrefix(c.After.Formula, "=")
+		formula.Unmarked(formula.Shift(strings.TrimPrefix(c.Before.Formula, "="), c.Place.Row-c.Was.Row, c.Place.Col-c.Was.Col)) == strings.TrimPrefix(c.After.Formula, "=")
 }

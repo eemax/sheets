@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/eemax/sheets/internal/cache"
+	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/eemax/sheets/internal/input"
 	"github.com/eemax/sheets/internal/style"
@@ -414,7 +415,7 @@ func TestModernFormulas(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := wb.Sheets[0].Get(1, 6).Formula; got != "LET(x,B2,x*2)" {
+	if got := formula.ShowAt(wb.Sheets[0].Get(1, 6).Formula); got != "LET(x,B2,x*2)" {
 		t.Errorf("read back %q", got)
 	}
 }

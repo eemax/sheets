@@ -630,7 +630,7 @@ func (g *sorting) checkRows(part grid.Range, to []int, pattern map[int]bool, rs 
 		moves := to[row-r.R1] != row-r.R1
 		at := grid.FormatRef(sheet, grid.Range{R1: row, C1: col, R2: row, C2: col})
 		why := func(problem, fix string) {
-			bad = fmt.Errorf("sorting %s would change what %s means: =%s %s. %s", r, at, c.Formula, problem, fix)
+			bad = fmt.Errorf("sorting %s would change what %s means: =%s %s. %s", r, at, formula.ShowAt(c.Formula), problem, fix)
 		}
 		for _, u := range formula.RefUses(c.Formula) {
 			if u.Sheet != "" && !strings.EqualFold(u.Sheet, sheet) {
@@ -711,7 +711,7 @@ func (g *sorting) readers() []string {
 				if !strings.EqualFold(sheet, s.Name) || rg.Intersect(r).Empty() || rg.R1 <= r.R1 && rg.R2 >= r.R2 {
 					continue
 				}
-				hits = append(hits, fmt.Sprintf("%s (=%s)", grid.FormatRef(sh.Name, grid.Range{R1: row, C1: col, R2: row, C2: col}), c.Formula))
+				hits = append(hits, fmt.Sprintf("%s (=%s)", grid.FormatRef(sh.Name, grid.Range{R1: row, C1: col, R2: row, C2: col}), formula.ShowAt(c.Formula)))
 				return
 			}
 		})

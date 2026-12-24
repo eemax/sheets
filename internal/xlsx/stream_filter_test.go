@@ -61,6 +61,9 @@ func filteredWith(t *testing.T, data []byte, sheet string, o FilterOptions, full
 	says := []string{fmt.Sprintf("%+v", res)}
 	seen := map[string]bool{}
 	for _, ef := range e.Effects() {
+		if ef.Hid {
+			seen["hides rows"] = true
+		}
 		for _, c := range ef.Results {
 			seen[fmt.Sprintf("result %+v", c)] = true
 		}

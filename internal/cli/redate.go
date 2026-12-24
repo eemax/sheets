@@ -36,6 +36,9 @@ listed and stays, as do cells, and rules that read a cell for their date.`,
 				return err
 			}
 			a.trackBytes(args[0], res.Before, res.After)
+			for _, r := range res.Rules {
+				a.gave(res.Sheet, r.Range)
+			}
 			if a.json {
 				out := map[string]any{"file": args[0], "sheet": res.Sheet, "rules": res.Rules}
 				if len(res.Messages) > 0 {

@@ -872,7 +872,7 @@ func (r *report) overwritten(old, made, now, from, home, inTable string) string 
 	}
 	for _, w := range r.te.otherwise(old, from, inTable, anyEdit, true) {
 		if folded(w) != folded(made) && folded(r.replayed(w, home)) == folded(now) {
-			return "it follows as if a whole sheet column had come or gone, though only the cells in the table's rows moved: Excel writes =" + r.replayed(made, home)
+			return "it follows as if a whole sheet column had come or gone, though only the cells in the table's rows moved: Excel writes =" + formula.ShowAt(r.replayed(made, home))
 		}
 	}
 	return ""

@@ -524,7 +524,7 @@ func totals(s *grid.Sheet, reg analyze.Region) []Finding {
 			}
 			body := grid.Range{R1: reg.Body.R1, C1: col, R2: reg.Body.R2, C2: col}
 			out = append(out, Finding{Rule: "total-range", Severity: Warning, Sheet: s.Name, Cells: []string{ref(reg.TotalRow, col)}, row: reg.TotalRow, col: col,
-				Message: fmt.Sprintf("total =%s covers %s but the column's data runs %s: %s left out", cell.Formula, rg, body, strings.Join(missing, " and "))})
+				Message: fmt.Sprintf("total =%s covers %s but the column's data runs %s: %s left out", formula.ShowAt(cell.Formula), rg, body, strings.Join(missing, " and "))})
 		}
 	}
 	return out

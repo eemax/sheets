@@ -115,6 +115,8 @@ type Editor struct {
 	settled  map[cellKey]bool
 	handed   map[cellKey]string
 	did      []string
+	given    []Given // see Effects.Given
+	hid      bool
 	looks    []NewLook
 	apart    []Apart
 	unfilled []Apart

@@ -171,8 +171,12 @@ naming a table that does not exist is refused.
   date, `500%` for a 5) and gives the command that shows it. In a cell formatted
   as text (`@`), what you type is text, which sums leave out: give it a number
   format, then write it again.
-- **Rows folded away:** a line says when an edit wrote to a row nobody sees
-  (`folded away: B2 is in the folded Sales!2:3`), with the command that opens it.
+- **Cells out of sight:** a line says how many of the cells an edit changed, by a
+  value, a look, a rule or a note, nobody sees, and what hides them: a filter, a
+  fold, a hand, a hidden sheet
+  (`out of sight: 12 cells changed (A3, B3, …) on Sales, rows 3, 5, hidden by the filter on A1:C13`),
+  with the command that shows them. Excel's own commands pass over the rows a filter hides;
+  sheets changes the cells you name. `--json` has them in `change.out_of_sight`.
 - `--clear` empties the sheet first.
 - In formulas, `{r}` stands for the row the value lands on. `=C{r}*D{r}`
   written to row 7 becomes `=C7*D7`. This is the notation `peek` prints,

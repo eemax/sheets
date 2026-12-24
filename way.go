@@ -136,13 +136,15 @@ type sheetStep struct {
 
 // putStep: a command brought the cells of the area, and chose where: rows added
 // below a table, the result of a query. Holds stands for what they are, where the
-// command may bring others another time.
+// command may bring others another time. Into are the columns those it was given
+// went to, in their order.
 type putStep struct {
 	Area  Area     `json:"area"`
 	Of    Area     `json:"of"`
 	Holds string   `json:"holds,omitempty"`
 	Out   bool     `json:"out,omitempty"`  // they are taken away
 	Held  [][3]int `json:"held,omitempty"` // as of a sort, where rows were added
+	Into  []int    `json:"into,omitempty"`
 }
 
 // wider is an area of rows that were sorted or put, with the cells beside it that
@@ -168,7 +170,7 @@ func wayOf(went []xlsx.Went) Way {
 			w.steps = append(w.steps, step{Sheet: &sheetStep{Now: g.New, Of: g.Sheet}})
 		case g.Put:
 			of := areaOf(g.Sheet, g.Src)
-			put := &putStep{Area: of, Of: of, Holds: g.Holds}
+			put := &putStep{Area: of, Of: of, Holds: g.Holds, Into: g.Into}
 			if g.Holds == "" { // rows added: what stands beside them later is theirs
 				put.Area, put.Held = wider(of, g), g.Held
 			}
@@ -496,7 +498,7 @@ func sameSteps(a, b []step) bool {
 		}
 		if x.Put != nil && y.Put != nil {
 			a, b := x.Put, y.Put
-			return a.Area == b.Area && a.Of == b.Of && a.Holds == b.Holds && a.Out == b.Out
+			return a.Area == b.Area && a.Of == b.Of && a.Holds == b.Holds && a.Out == b.Out && slices.Equal(a.Into, b.Into)
 		}
 		return reflect.DeepEqual(x, y)
 	})
@@ -637,7 +639,9 @@ func (w Way) Areas(a Area) []Area {
 // Excel table named in it (Sales[Net]) stays as it is. So what a program keeps as
 // a formula or a reference (a command to run again: "=C4*D4", "Costs!B2:B9")
 // goes along with the cells. As Excel has it, a sort moves rows within the places
-// a formula names: it reads the same places after, but for its own row.
+// a formula names: it reads the same places after. But one that was sorted itself is
+// shifted by the rows it went: its own row stays its own row, and the row below it
+// (B3 in B2, of a column filled alike) the row below.
 func (w Way) Formula(f string, at Place) string {
 	body, eq := strings.CutPrefix(f, "=")
 	for _, s := range w.steps {
@@ -646,6 +650,7 @@ func (w Way) Formula(f string, at Place) string {
 			at = to
 		}
 	}
+	body = formula.Unmarked(body)
 	if eq {
 		body = "=" + body
 	}
@@ -685,9 +690,15 @@ func (s step) formula(f string, at Place) string {
 		}
 		return formula.MoveRefs(f, home, now, formula.Move{From: m.From.Sheet, Src: m.From.cells(), To: m.Sheet, DR: m.Down, DC: m.Right})
 	case s.Sorted != nil:
+		to, _ := s.to(at)
+		if at.Col > 0 && at.Row > 0 && s.Sorted.of().Has(at) {
+			// It was sorted with its row, which shifts all it reads by its row, as Excel
+			// has it: one of a column filled alike goes on as the column was filled.
+			return formula.Shift(f, to.Row-at.Row, 0)
+		}
 		// References stay where they are, but those of a row that moves to the
 		// row itself go with it.
-		if to, _ := s.to(at); at.Col > 0 && at.Row > 0 && to.Row != at.Row {
+		if at.Col > 0 && at.Row > 0 && to.Row != at.Row {
 			f = formula.Lead(f, func(sheet string, a, b formula.Spot) (formula.Spot, formula.Spot, bool) {
 				if (sheet == "" || strings.EqualFold(sheet, home)) && a.Row == at.Row && b.Row == at.Row {
 					a.Row, b.Row = to.Row, to.Row

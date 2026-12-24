@@ -105,7 +105,7 @@ func (l leader) about(name string, words []string, kind func(int) wordKind, flag
 			wide = max(wide, len(row))
 			for _, v := range row {
 				if v.Formula != "" { // as the first row would have it
-					said = append(said, "="+formula.Shift(strings.TrimPrefix(v.Formula, "="), -i, 0))
+					said = append(said, "="+formula.Unmarked(formula.Shift(strings.TrimPrefix(v.Formula, "="), -i, 0)))
 				}
 			}
 		}

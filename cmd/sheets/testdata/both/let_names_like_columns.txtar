@@ -1,0 +1,15 @@
+# Names of LET and LAMBDA spelled like columns are names, in a range too.
+stdin d.tsv
+exec sheets write b.xlsx D!A1
+exec sheets set b.xlsx D!X1 '=LET(s,B2,e,B5,SUM(s:e))'
+exec sheets read b.xlsx D!X1 --format tsv
+stdout '^100$'
+exec sheets cols insert b.xlsx D!A
+exec sheets read b.xlsx D!Y1 --formulas
+stdout 'LET\(s,C2,e,C5,SUM\(s:e\)\)'
+-- d.tsv --
+Name	Units
+a	10
+b	20
+c	30
+d	40

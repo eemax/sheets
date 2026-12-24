@@ -227,7 +227,7 @@ func (o *opening) refusals(seen map[string]seenPart) []Refusal {
 	}
 	each(o.wbPath, "", func(b []byte) []Refusal {
 		var list []Refusal
-		for _, m := range definedNameEl.FindAllSubmatch(b, -1) {
+		for _, m := range definedNameEl.FindAllSubmatch(plainTags(b), -1) { // a record's comment can hold a bare >
 			name, text := html.UnescapeString(string(m[2])), html.UnescapeString(string(m[3]))
 			if err := formula.Loadable(text); err != nil {
 				list = append(list, Refusal{Where: "name " + name, kind: "formula", what: text, part: o.wbPath,

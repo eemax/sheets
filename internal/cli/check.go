@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/eemax/sheets/internal/book"
+	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/eemax/sheets/internal/lint"
 	"github.com/eemax/sheets/internal/xlsx"
@@ -574,7 +575,7 @@ func differFindings(ds []xlsx.Difference) []checkFinding {
 		for i, d := range list {
 			cells = append(cells, grid.CellName(d.Row, d.Col))
 			if i < 2 {
-				ex = append(ex, fmt.Sprintf("%s =%s: Excel %s, sheets %s", grid.CellName(d.Row, d.Col), d.Formula, showCell(d.Excel), showCell(d.Calc)))
+				ex = append(ex, fmt.Sprintf("%s =%s: Excel %s, sheets %s", grid.CellName(d.Row, d.Col), formula.ShowAt(d.Formula), showCell(d.Excel), showCell(d.Calc)))
 			}
 		}
 		n := len(list)

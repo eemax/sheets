@@ -546,6 +546,9 @@ within the target. fmt leaves validation alone.`,
 					return err
 				}
 				a.trackBytes(args[0], res.Before, res.After)
+				for _, x := range res.Rules {
+					a.gave(sheet, x.Range)
+				}
 				if a.json {
 					return a.printJSON(map[string]any{"sheet": sheet, "rules": res.Rules})
 				}

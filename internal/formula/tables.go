@@ -11,6 +11,9 @@ import (
 // ("" for [@Price], which names none), its specifier ("" for the name alone)
 // and the last token of it.
 func tableAt(ts []token, i int) (name, spec string, end int, ok bool) {
+	if isMarked(ts[i].text) {
+		return "", "", i, false // a name of LET or LAMBDA
+	}
 	t := ts[i]
 	switch {
 	case t.word && !t.call && (i == 0 || ts[i-1].text != "!"):

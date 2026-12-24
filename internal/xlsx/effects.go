@@ -88,6 +88,10 @@ type Effects struct {
 	// Typed are numbers as typed, where that is not how they are written.
 	Typed   []TypedCell
 	Written []EffectCell
+	// Given are the cells changed otherwise: a look, a rule, a note.
+	Given []Given
+	// Hid: rows, columns or a sheet may have been hidden.
+	Hid     bool
 	Results []ResultChange
 	Ops     []LineOp
 	Went    []Went // Ops, with what else moved cells (see went.go)
@@ -253,7 +257,7 @@ func (e *Editor) remapNotes(move func(cellKey) (cellKey, bool)) {
 func (e *Editor) Effects() []Effects { return append(slices.Clone(e.earlier), e.effects()) }
 
 func (e *Editor) effects() Effects {
-	ef := Effects{Typed: e.typedAs.list(), Written: writtenCells(e.changed, e.spilled, e.regrown), Ops: e.lineOps, Went: e.went, Names: e.nameOps, Looks: e.looks, Apart: slices.Concat(e.apart, e.unfilled), Kept: e.kept, Did: e.did}
+	ef := Effects{Typed: e.typedAs.list(), Written: writtenCells(e.changed, e.spilled, e.regrown), Given: e.given, Hid: e.hid, Ops: e.lineOps, Went: e.went, Names: e.nameOps, Looks: e.looks, Apart: slices.Concat(e.apart, e.unfilled), Kept: e.kept, Did: e.did}
 	if e.res != nil {
 		ef.Results = append(ef.Results, e.res.effects...)
 	}
@@ -276,7 +280,7 @@ func (e *Editor) After() []byte { return e.out }
 func (s *StreamEditor) Effects() []Effects { return []Effects{s.effects()} }
 
 func (s *StreamEditor) effects() Effects {
-	ef := Effects{Typed: s.typedAs.list(), Written: writtenCells(s.changed, nil, nil), Looks: s.looks, Apart: slices.Concat(s.apart, s.unfilled), Kept: s.kept, Did: s.did}
+	ef := Effects{Typed: s.typedAs.list(), Written: writtenCells(s.changed, nil, nil), Hid: s.filtered != nil, Looks: s.looks, Apart: slices.Concat(s.apart, s.unfilled), Kept: s.kept, Did: s.did}
 	ef.Ops, ef.Went = s.lineOps(), s.wentTo()
 	if s.res != nil {
 		ef.Results = s.res.effects

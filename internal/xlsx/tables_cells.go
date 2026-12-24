@@ -79,9 +79,9 @@ func (e *Editor) checkBand(b band, n int, what string) error {
 		err = across(what, command, rs[0], box(rs))
 	}
 	if sec := e.patches.conds[b.sheet]; sec != nil {
-		for i, list := range [][][]byte{sec.blocks, sec.ext} {
+		for _, list := range [][][]byte{sec.blocks, sec.ext} {
 			for _, el := range list {
-				check("a conditional format", "cond", sqrefRanges(condSqref(el)), elFormulas(el), i == 1)
+				check("a conditional format", "cond", sqrefRanges(condSqref(el)), elFormulas(el), false)
 			}
 		}
 	}
@@ -306,7 +306,7 @@ func (e *Editor) splitRules(sheet string, split func(string) string) error {
 			areas = append(areas, sqrefRanges(split(a.String()))...)
 		}
 		if len(areas) != len(rec.Areas) {
-			if err := setAreas(e.f, rec, areas); err != nil {
+			if err := e.setAreas(rec, areas); err != nil {
 				return err
 			}
 		}

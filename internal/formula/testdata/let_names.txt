@@ -1,0 +1,24 @@
+# What desktop Excel does with names of LET and LAMBDA that read as columns or
+# cells, asked on 2026-12-24 (scripts/oracle.sh try, beside the sheet D of
+# internal/engine/testdata/excel/cases/data.txt): how it stores the formula typed, what
+# that gives, and the text in the file. "constant" is one it refused. Never edit an answer.
+plain	=LET(s,D!A1,e,D!A4,SUM(s:e))	9	_xlfn.LET(_xlpm.s,D!A1,_xlpm.e,D!A4,SUM(_xlpm.s:_xlpm.e))
+plain	=LET(S,D!A1,E,D!A4,SUM(S:E))	9	_xlfn.LET(_xlpm.S,D!A1,_xlpm.E,D!A4,SUM(_xlpm.S:_xlpm.E))
+plain	=LET(c,D!A1,SUM(c:D!A4))	9	_xlfn.LET(_xlpm.c,D!A1,SUM(_xlpm.c:'D'!A4))
+plain	=LET(c,D!A1,SUM(D!A4:c))	9	_xlfn.LET(_xlpm.c,D!A1,SUM(D!A4:_xlpm.c))
+plain	=LET(first,D!A1,last,D!A4,SUM(first:last))	9	_xlfn.LET(_xlpm.first,D!A1,_xlpm.last,D!A4,SUM(_xlpm.first:_xlpm.last))
+plain	=LET(c,5,c+1)	6	_xlfn.LET(_xlpm.c,5,_xlpm.c+1)
+plain	=LET(r,5,r+1)	6	_xlfn.LET(_xlpm.r,5,_xlpm.r+1)
+plain	=LET(x,D!A1,y,D!A4,SUM(x:y))	9	_xlfn.LET(_xlpm.x,D!A1,_xlpm.y,D!A4,SUM(_xlpm.x:_xlpm.y))
+plain	=LET(ab,D!A1,xfd,D!A4,SUM(ab:xfd))	9	_xlfn.LET(_xlpm.ab,D!A1,_xlpm.xfd,D!A4,SUM(_xlpm.ab:_xlpm.xfd))
+plain	=LET(xfe,D!A1,xfz,D!A4,SUM(xfe:xfz))	9	_xlfn.LET(_xlpm.xfe,D!A1,_xlpm.xfz,D!A4,SUM(_xlpm.xfe:_xlpm.xfz))
+plain	=LET(a1,5,a1+1)	6	_xlfn.LET(_xlpm.a1,5,_xlpm.a1+1)
+constant	=LET(true,5,true+1)	blank	
+plain	=LET(_c,D!A1,_e,D!A4,SUM(_c:_e))	9	_xlfn.LET(_xlpm._c,D!A1,_xlpm._e,D!A4,SUM(_xlpm._c:_xlpm._e))
+plain	=LET(s,D!A1,LET(s,D!A2,SUM(s:D!A4)))	6	_xlfn.LET(_xlpm.s,D!A1,_xlfn.LET(_xlpm.s,D!A2,SUM(_xlpm.s:'D'!A4)))
+plain	=LET(s,D!A1,SUM(s:s))	3	_xlfn.LET(_xlpm.s,D!A1,SUM(_xlpm.s:_xlpm.s))
+dynamic	=MAP(D!A1:A4,LAMBDA(c,SUM(D!$A$1:c)))	{3;4;8;9}	_xlfn.MAP(D!A1:A4,_xlfn.LAMBDA(_xlpm.c,SUM(D!$A$1:_xlpm.c)))
+dynamic	=SCAN(0,D!A1:A4,LAMBDA(a,c,a+c))	{3;4;8;9}	_xlfn.SCAN(0,D!A1:A4,_xlfn.LAMBDA(_xlpm.a,_xlpm.c,_xlpm.a+_xlpm.c))
+dynamic	=BYROW(D!A1:B4,LAMBDA(r,SUM(r)))	{13;1;4;1}	_xlfn.BYROW(D!A1:B4,_xlfn.LAMBDA(_xlpm.r,SUM(_xlpm.r)))
+dynamic	=LAMBDA(c,SUM(c:D!A4))(D!A1)	9	_xlfn.LAMBDA(_xlpm.c,SUM(_xlpm.c:'D'!A4))(D!A1)
+plain	=SUM(LET(s,D!A1,s):D!A4)	9	SUM(_xlfn.LET(_xlpm.s,D!A1,_xlpm.s):'D'!A4)
