@@ -646,6 +646,7 @@ func (w Way) Formula(f string, at Place) string {
 			at = to
 		}
 	}
+	body = formula.Unmarked(body)
 	if eq {
 		body = "=" + body
 	}

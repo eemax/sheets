@@ -251,9 +251,14 @@ func boundWords(ts []token) map[int]bool {
 			out = map[int]bool{}
 		}
 		out[at] = true
+		_, opt := optionalStored(ts[at].text)
+		told := opt || isMarked(ts[at].text)
 		for i := from; i < to; i++ {
 			if ts[i].call && IsFunction(name) {
 				continue // LET(sum,5,SUM(1,2)): the function goes before
+			}
+			if told && !ts[i].call && !isMarked(ts[i].text) && refAt(ts, i) {
+				continue // LET(_xlpm.k,2,SUM(K:K)): the column, as the mark tells
 			}
 			if ts[i].word && strings.EqualFold(bare(ts[i].text), name) && (i+1 >= len(ts) || ts[i+1].text != "!") && ts[i-1].text != "!" {
 				out[i] = true
@@ -297,6 +302,18 @@ func boundWords(ts []token) map[int]bool {
 	return out
 }
 
+// isMarked tells whether a word has the mark of a name of LET or LAMBDA.
+func isMarked(w string) bool {
+	return len(w) > len(xlpm) && strings.EqualFold(w[:len(xlpm)], xlpm)
+}
+
+// refAt tells whether the word at ts[i] is a reference where it stands: a cell, or
+// a column beside a :.
+func refAt(ts []token, i int) bool {
+	p, ok := parseRef(ts[i].text)
+	return ok && (p.kind == cellRef || i > 0 && ts[i-1].text == ":" || i+1 < len(ts) && ts[i+1].text == ":")
+}
+
 // closing is the ) of the ( at ts[open], or the end.
 func closing(ts []token, open int) int {
 	depth := 0
@@ -328,32 +345,75 @@ func isRefWord(w string) bool {
 	return ok
 }
 
-// isCellWord tells whether a word is a cell, B2.
-func isCellWord(w string) bool {
-	return w != "" && isDigit(w[len(w)-1]) && !isDigit(w[0]) && isRefWord(w)
+// readsAsRef tells whether a name of LET or LAMBDA is a cell or a column too: k2,
+// s, tax. Excel takes it for the name wherever that is in scope, on both sides of a
+// : as well, LET(s,B2,e,B5,SUM(s:e)). So in memory it keeps its mark wherever it
+// stands: all that reads or moves references then passes it by, and K:K beside it
+// is the column still.
+func readsAsRef(w string) bool {
+	return w != "" && isAlpha(w[0]) && isRefWord(w)
 }
 
 // mayDeclare is a quick look for LET and LAMBDA.
 func mayDeclare(f string) bool {
-	up := strings.ToUpper(f)
-	return strings.Contains(up, "LET(") || strings.Contains(up, "LAMBDA(")
+	for i := 3; i < len(f); i++ {
+		if f[i] == '(' && (strings.EqualFold(f[i-3:i], "LET") || i >= 6 && strings.EqualFold(f[i-6:i], "LAMBDA")) {
+			return true
+		}
+	}
+	return false
 }
 
-// markCells marks the names of LET and LAMBDA spelled like cells, which are not
-// marked in the text shown.
-func markCells(f string) string {
+// markNames marks the names of LET and LAMBDA that read as references, which are
+// not marked in a text as typed or shown.
+func markNames(f string) string {
 	if !mayDeclare(f) {
 		return f
 	}
 	ts := lex(f)
 	changed := false
 	for i := range boundWords(ts) {
-		if isCellWord(ts[i].text) {
+		if readsAsRef(ts[i].text) {
 			ts[i].text, changed = xlpm+ts[i].text, true
+		} else if o := optional(ts[i].text); readsAsRef(o) {
+			ts[i].text, changed = xlop+o, true
 		}
 	}
 	if !changed {
 		return f
+	}
+	return join(ts)
+}
+
+// Unmarked takes off the marks of LET's and LAMBDA's names that memory keeps
+// (_xlpm.s), for a text that is entered again. They stay where a column is called as
+// a name is by now, LET(_xlpm.k,2,SUM(K:K)): entered without, K would be the name.
+func Unmarked(f string) string {
+	if out := unmarked(f); markNames(out) == markNames(f) {
+		return out
+	}
+	return f
+}
+
+// ToEnter is ShowAt for a text that is entered again: see Unmarked.
+func ToEnter(f string) string {
+	if Unmarked(f) == f && unmarked(f) != f {
+		return f
+	}
+	return ShowAt(f)
+}
+
+func unmarked(f string) string {
+	if !strings.Contains(f, "_xl") {
+		return f
+	}
+	ts := lex(f)
+	for i, t := range ts {
+		if isMarked(t.text) && !t.call && readsAsRef(bare(t.text)) {
+			ts[i].text = bare(t.text)
+		} else if o, ok := optionalStored(t.text); ok && readsAsRef(o) {
+			ts[i].text = "[" + o + "]"
+		}
 	}
 	return join(ts)
 }
@@ -396,7 +456,7 @@ func checkParameters(f string) error {
 		if o := optional(name); o != "" {
 			name = o
 		}
-		if len(name) > len(xlpm) && strings.EqualFold(name[:len(xlpm)], xlpm) {
+		if isMarked(name) {
 			continue
 		}
 		if why := parameterFault(name); why != "" {

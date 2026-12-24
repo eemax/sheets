@@ -8,6 +8,7 @@ import (
 
 	"github.com/eemax/sheets/internal/book"
 	"github.com/eemax/sheets/internal/engine"
+	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/eemax/sheets/internal/xlsx"
 )
@@ -109,7 +110,7 @@ func (w *Workbook) cell(wb *grid.Workbook, sh *grid.Sheet, row, col int) Cell {
 	f := wb.FormatOf(c)
 	out := Cell{Kind: kinds[c.Kind], Text: c.Text, Number: c.Num, Bool: c.Bool, Format: f.Code, format: f, date1904: wb.Date1904}
 	if c.Formula != "" {
-		out.Formula = "=" + c.Formula
+		out.Formula = "=" + formula.Unmarked(c.Formula)
 	}
 	if c.Pending {
 		out.Kind, out.Text, out.Number, out.Bool, out.Unknown = Empty, "", 0, false, true

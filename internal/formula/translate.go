@@ -42,6 +42,7 @@ func ExpandTables(f, sheet string, row, col int, tables []Table, array bool) (ou
 	var b strings.Builder
 	changed := false
 	ts := lex(f)
+	bound := boundWords(ts) // LET(sales,2,sales*2): not the table's
 	for i := 0; i < len(ts); i++ {
 		t := ts[i]
 		if end, other := otherBook(ts, i); other {
@@ -68,7 +69,7 @@ func ExpandTables(f, sheet string, row, col int, tables []Table, array bool) (ou
 				return f, false
 			}
 			spec = t.text
-		case t.word && !t.call && (i == 0 || ts[i-1].text != "!") && (i+1 >= len(ts) || ts[i+1].text != "!") && find(bare(t.text)) != nil:
+		case t.word && !t.call && !bound[i] && (i == 0 || ts[i-1].text != "!") && (i+1 >= len(ts) || ts[i+1].text != "!") && find(bare(t.text)) != nil:
 			tbl, spec = find(bare(t.text)), "[#Data]" // the table's name alone: its data
 		default:
 			b.WriteString(t.text)

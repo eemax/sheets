@@ -1046,7 +1046,7 @@ func (l leader) copied(p, q xlsx.CellAt, of grid.Range) error {
 	}
 	if now := l.now.Sheet(from.Sheet); now != nil {
 		y := now.At(from.Row, from.Col)
-		if y == nil || !strings.EqualFold(formula.Shift(strings.TrimPrefix(y.Formula, "="), to.Row-from.Row, to.Col-from.Col), want) {
+		if y == nil || !strings.EqualFold(formula.Unmarked(formula.Shift(strings.TrimPrefix(y.Formula, "="), to.Row-from.Row, to.Col-from.Col)), formula.Unmarked(want)) {
 			return fmt.Errorf("the copy of %s in %s would read other cells now", grid.CellName(p.Row, p.Col), grid.CellName(q.Row, q.Col))
 		}
 	}

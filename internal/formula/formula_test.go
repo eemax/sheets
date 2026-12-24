@@ -146,7 +146,7 @@ func TestInsertLines(t *testing.T) {
 		{"SUM(Data!B2:B4)", "Other", "SUM(Data!B2:B6)"},
 		{"B4", "Other", "B4"},
 		{"SUM(3:4)", "Data", "SUM(5:6)"},
-		{"LET(x,B4,x*2)", "Data", "LET(x,B6,x*2)"},
+		{"LET(x,B4,x*2)", "Data", "LET(_xlpm.x,B6,_xlpm.x*2)"},
 		{"SUM(B1:B1048576)", "Data", "SUM(#REF!)"},
 	}
 	for _, tt := range tests {

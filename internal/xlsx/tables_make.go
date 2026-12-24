@@ -502,7 +502,7 @@ func (e *Editor) headerTexts(sheet string, r grid.Range, keep func(col int) bool
 		if f != "" {
 			v, why, ok := e.Evaluate(sheet, r.R1, c)
 			if !ok {
-				return nil, fmt.Errorf("the header %s holds =%s, whose result is unknown (%s), and a table's header is text: write the header first", grid.FormatRef(sheet, grid.Range{R1: r.R1, C1: c, R2: r.R1, C2: c}), f, why)
+				return nil, fmt.Errorf("the header %s holds =%s, whose result is unknown (%s), and a table's header is text: write the header first", grid.FormatRef(sheet, grid.Range{R1: r.R1, C1: c, R2: r.R1, C2: c}), formula.ShowAt(f), why)
 			}
 			text = grid.Display(&v, grid.Format{}, false)
 			if v.Kind == grid.Number {
@@ -510,7 +510,7 @@ func (e *Editor) headerTexts(sheet string, r grid.Range, keep func(col int) bool
 					return nil, err
 				}
 			}
-			res.note("header %s was =%s; it is now the text %q", cell, f, text)
+			res.note("header %s was =%s; it is now the text %q", cell, formula.ShowAt(f), text)
 		} else {
 			if text, err = e.f.GetCellValue(sheet, cell); err != nil {
 				return nil, err
@@ -775,7 +775,7 @@ func (e *Editor) totalRow(i int, on, bare bool, res *TableChange) error {
 				gone = append(gone, fmt.Sprintf("%s %q", grid.CellName(row, c), raw))
 			}
 		} else {
-			gone = append(gone, fmt.Sprintf("%s =%s", grid.CellName(row, c), v.Formula))
+			gone = append(gone, fmt.Sprintf("%s =%s", grid.CellName(row, c), formula.ShowAt(v.Formula)))
 		}
 		cells = append(cells, v)
 	}

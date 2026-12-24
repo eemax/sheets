@@ -71,7 +71,8 @@ var (
 
 // tokenizeInto is tokenize, with parts to append to.
 func tokenizeInto(parts []part, f string) []part {
-	lit := 0 // start of pending literal text
+	f = markNames(f) // of a text as typed
+	lit := 0         // start of pending literal text
 	flush := func(end int) {
 		if end > lit {
 			parts = append(parts, part{text: f[lit:end]})
@@ -337,7 +338,7 @@ func renderOnSheet(ps []part) string {
 // with {r} standing for the current row, e.g. "D{r}-E{r}".
 func Pattern(f string, row, col int) (key, display string) {
 	var k, d strings.Builder
-	for _, p := range tokenize(markCells(f)) {
+	for _, p := range tokenize(f) {
 		if !p.isRef {
 			k.WriteString(p.text)
 			d.WriteString(p.text)
@@ -370,7 +371,7 @@ func Pattern(f string, row, col int) (key, display string) {
 			}
 		}
 	}
-	return k.String(), d.String()
+	return k.String(), showModern(d.String())
 }
 
 var rowPlaceholder = regexp.MustCompile(`\{r([+-]\d+)?\}`)

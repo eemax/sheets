@@ -284,12 +284,12 @@ func FromFile(f string) string {
 
 // ownCall tells whether a word is a name of LET that is something else without
 // its mark, and so keeps it: a function called, as only a file can have it
-// (LET(_xlpm.rate,…,_xlpm.rate(5))), or a cell (LET(_xlpm.k2,…,_xlpm.k2+1)).
+// (LET(_xlpm.rate,…,_xlpm.rate(5))), or a cell or a column (readsAsRef).
 func ownCall(t token) bool {
-	if len(t.text) <= len(xlpm) || !strings.EqualFold(t.text[:len(xlpm)], xlpm) {
+	if !isMarked(t.text) {
 		return false
 	}
-	return t.call && IsFunction(bare(t.text)) || !t.call && isCellWord(bare(t.text))
+	return t.call && IsFunction(bare(t.text)) || !t.call && readsAsRef(bare(t.text))
 }
 
 // Spills reports whether a formula uses a function that returns an array,

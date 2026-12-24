@@ -3611,7 +3611,7 @@ func (r *report) cell(sa *grid.Sheet, ra, ca int, sb *grid.Sheet, rb, cb int) {
 				}
 				if !r.regrown(want, old, sb.Name) && !r.cur.movedAt(ra, ca) {
 					changed(changedCell{Cell: here, Was: was, Kind: "formula", Before: before(old), After: repr(y, vb, B.wb, sb, rb, cb),
-						Flag: "its text is as it was, though " + tableMoved + " it reads: Excel writes =" + want})
+						Flag: "its text is as it was, though " + tableMoved + " it reads: Excel writes =" + formula.ShowAt(want)})
 					return
 				}
 			}
@@ -3624,7 +3624,7 @@ func (r *report) cell(sa *grid.Sheet, ra, ca int, sb *grid.Sheet, rb, cb int) {
 			// for a copy: where it reads is its own business.)
 			if want, ok := r.stale(x.Formula, sb.Name); ok && !r.cur.movedAt(ra, ca) {
 				changed(changedCell{Cell: here, Was: was, Kind: "formula", Before: before(x.Formula), After: repr(y, vb, B.wb, sb, rb, cb),
-					Flag: "its text is as it was, though " + r.staleWhy(x.Formula, sb.Name) + ": Excel writes =" + want})
+					Flag: "its text is as it was, though " + r.staleWhy(x.Formula, sb.Name) + ": Excel writes =" + formula.ShowAt(want)})
 				return
 			}
 			if ra != rb || ca != cb {

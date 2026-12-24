@@ -128,7 +128,7 @@ func (f *finisher) formulas(blocks []addedBlock) {
 				return
 			}
 			r.key, _ = formula.Pattern(r.now, row, col)
-			r.now = formula.ShowAt(formula.FromFile(r.now))
+			r.now = formula.ToEnter(formula.FromFile(r.now))
 			if !array {
 				r.now = f.typedPlain(s, r.now)
 			}
