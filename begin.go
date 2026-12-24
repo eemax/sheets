@@ -149,7 +149,11 @@ func (w *Workbook) early(sheet string, whole bool) (v *View, ok bool, err error)
 
 // whole is the View a first one becomes.
 func (v *View) whole() *View {
-	v.rest.once.Do(func() { v.rest.view, _ = v.w.View(v.Sheet) })
+	v.rest.once.Do(func() {
+		var err error
+		v.rest.view, err = v.w.View(v.Sheet)
+		must(err)
+	})
 	return v.rest.view
 }
 

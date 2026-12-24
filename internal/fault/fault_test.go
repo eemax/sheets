@@ -63,17 +63,41 @@ func TestCaughtAcrossGoroutines(t *testing.T) {
 	}
 }
 
-// What went wrong while it was made is not taken for made by who asks next.
+// What went wrong once is done again for who asks next, from its beginning.
+func TestOnceIsDoneAgain(t *testing.T) {
+	defer Loud(false)()
+	var o Once
+	n := 0
+	do := func() error {
+		return caught(func() {
+			o.Do(func() {
+				if n++; n < 3 {
+					boom()
+				}
+			})
+		})
+	}
+	for i, wrong := range []bool{true, true, false, false} {
+		if err := do(); Is(err) != wrong {
+			t.Errorf("who asks as number %d is told %v", i+1, err)
+		}
+	}
+	if n != 3 {
+		t.Errorf("done %d times", n)
+	}
+}
+
+// What goes wrong each time is not taken for made by anybody, nor tried for ever.
 func TestOnceGoesWrongForAll(t *testing.T) {
 	defer Loud(false)()
 	var o Once
 	half := 0
-	for i := range 3 {
+	for i := range 9 {
 		if err := caught(func() { o.Do(func() { half++; boom() }) }); !Is(err) || !strings.Contains(err.Error(), "nil map") {
 			t.Errorf("who asks as number %d is told %v", i+1, err)
 		}
 	}
-	if half != 1 {
+	if half != triesMost {
 		t.Errorf("done %d times", half)
 	}
 	var fine Once

@@ -22,7 +22,8 @@ type faults struct {
 // Fault tells what went wrong in an answer that has no error to give (Cell, Cells,
 // Used, Reads, View.Look and the like), nil where nothing did, as it should be: the
 // first there was of this Workbook. It is a fault of this package, not of the file, and
-// what those answers gave from then on may lack something.
+// what those answers gave may lack something. It stays here when what is asked again is
+// answered whole, as it is where the fault was of the moment.
 func (w *Workbook) Fault() error {
 	w.values.faults.mu.Lock()
 	defer w.values.faults.mu.Unlock()

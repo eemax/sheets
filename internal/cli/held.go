@@ -59,7 +59,6 @@ type HeldRun struct {
 	filled    []string
 	once      fault.Once
 	report    string
-	unmade    error // why there is none
 	left      []Offer
 	rowsOnce  fault.Once
 	rows      map[cellPos]bool
@@ -250,15 +249,15 @@ func runHeldStep(r *HeldRun, step HeldStep, files *folder) ([]byte, []toFinish, 
 
 // Report is the change report the command line prints after the commands, and
 // what they left to finish; "" when nothing changed.
-func (r *HeldRun) Report() string {
+// Where it could not be made it says so, and err why: the change is made all the same.
+func (r *HeldRun) Report() (report string, err error) {
+	defer func() {
+		if err != nil {
+			report = "the report could not be made: " + err.Error() + "\n"
+		}
+	}()
+	defer fault.Caught(&err)
 	r.once.Do(func() {
-		var err error
-		defer func() {
-			if err != nil { // the change is made all the same
-				r.report, r.unmade = "the report could not be made: "+err.Error()+"\n", err
-			}
-		}()
-		defer fault.Caught(&err)
 		fault.At("a report")
 		s, after := r.session, r.After
 		if after == r.before { // a dry run may have something to say
@@ -284,19 +283,13 @@ func (r *HeldRun) Report() string {
 			r.left = r.offered(c.ToFinish)
 		}
 	})
-	return r.report
-}
-
-// Unmade is why the report could not be made, nil where it was.
-func (r *HeldRun) Unmade() error {
-	r.Report()
-	return r.unmade
+	return r.report, nil
 }
 
 // Left is what the report says is to finish.
-func (r *HeldRun) Left() []Offer {
-	r.Report()
-	return r.left
+func (r *HeldRun) Left() ([]Offer, error) {
+	_, err := r.Report()
+	return r.left, err
 }
 
 // An Offer is something left to do, and the commands that do it.
