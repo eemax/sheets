@@ -1,6 +1,8 @@
 package delim
 
 import (
+	"math/rand"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -252,5 +254,38 @@ func TestSniffAddedDecimalColumn(t *testing.T) {
 	text := "A;B;C\r\n" + strings.Repeat("x;4,03;y;4,23\r\n", 9)
 	if c := sniff(text, "f.csv"); c != ';' {
 		t.Errorf("sniffed %q", c)
+	}
+}
+
+// A file read some rows at a time is the workbook it is read as in one go, its
+// formats numbered alike.
+func TestWorkbookInParts(t *testing.T) {
+	was := rowsAtOnce
+	defer func() { rowsAtOnce = was }()
+	rnd := rand.New(rand.NewSource(11))
+	fields := []string{"", "a", "12", "1,200", "12%", "$5.50", "2026-03-01", "2026-03-01 10:20", "TRUE", "1.25", "=A1", "'x"}
+	for range 300 {
+		var b strings.Builder
+		for range rnd.Intn(40) {
+			for c := range rnd.Intn(5) {
+				if c > 0 {
+					b.WriteByte(';')
+				}
+				b.WriteString(fields[rnd.Intn(len(fields))])
+			}
+			b.WriteByte('\n')
+		}
+		f, err := Parse([]byte(b.String()), "a.csv")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, decimals := range []bool{false, true} {
+			rowsAtOnce = 1 << 20
+			whole := f.workbook("a", decimals)
+			rowsAtOnce = 1 + rnd.Intn(9)
+			if got := f.workbook("a", decimals); !reflect.DeepEqual(got, whole) {
+				t.Fatalf("%q, %d rows at a time:\n%+v\nnot\n%+v", b.String(), rowsAtOnce, got, whole)
+			}
+		}
 	}
 }

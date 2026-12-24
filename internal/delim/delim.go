@@ -8,7 +8,9 @@ import (
 	"bytes"
 	"fmt"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"sync"
 	"unicode/utf8"
 
 	"github.com/eemax/sheets/internal/grid"
@@ -313,9 +315,64 @@ func (f *File) workbook(sheet string, decimals bool) *grid.Workbook {
 	wb := &grid.Workbook{Format: "csv", Formats: []grid.Format{{}}}
 	formats := map[grid.Format]uint16{{}: 0}
 	s := grid.NewSheet(sheet)
+	// Many rows are read side by side, some thousand at a time. A format has its
+	// number by where it is first met, as if they were read one after the other.
+	parts := make([]rowsMade, (len(f.rows)+rowsAtOnce-1)/rowsAtOnce)
+	if len(parts) == 1 {
+		parts[0] = f.make(0, len(f.rows), decimals)
+	} else {
+		var wg sync.WaitGroup
+		turn := make(chan struct{}, runtime.GOMAXPROCS(0))
+		for i := range parts {
+			turn <- struct{}{}
+			wg.Go(func() {
+				defer func() { <-turn }()
+				parts[i] = f.make(i*rowsAtOnce, min((i+1)*rowsAtOnce, len(f.rows)), decimals)
+			})
+		}
+		wg.Wait()
+	}
+	for i, p := range parts {
+		now, same := make([]uint16, len(p.formats)), true
+		for k, fm := range p.formats {
+			n, ok := formats[fm]
+			if !ok {
+				n = uint16(len(wb.Formats))
+				formats[fm] = n
+				wb.Formats = append(wb.Formats, fm)
+			}
+			now[k], same = n, same && int(n) == k
+		}
+		for k, cells := range p.rows {
+			if cells == nil {
+				continue
+			}
+			for c := 0; !same && c < len(cells); c++ {
+				cells[c].Fmt = now[cells[c].Fmt]
+			}
+			s.SetRow(i*rowsAtOnce+k+1, cells)
+		}
+	}
+	wb.Sheets = []*grid.Sheet{s}
+	return wb
+}
+
+var rowsAtOnce = 4096 // fewer in tests
+
+// rowsMade are rows as cells, nil for one with nothing in it, and the formats their
+// Fmt counts in.
+type rowsMade struct {
+	rows    [][]grid.Cell
+	formats []grid.Format
+}
+
+// make reads rows from..to as cells.
+func (f *File) make(from, to int, decimals bool) rowsMade {
+	out := rowsMade{rows: make([][]grid.Cell, to-from), formats: []grid.Format{{}}}
+	formats := map[grid.Format]uint16{{}: 0}
 	var row []string
 	var room []grid.Cell // for the rows to come: one allocation for many
-	for r := range f.rows {
+	for r := from; r < to; r++ {
 		row = f.fields(r, row)
 		n := len(row)
 		for n > 0 && row[n-1] == "" {
@@ -325,7 +382,7 @@ func (f *File) workbook(sheet string, decimals bool) *grid.Workbook {
 			continue
 		}
 		if len(room) < n {
-			room = make([]grid.Cell, max(n, min(4096, n*(len(f.rows)-r))))
+			room = make([]grid.Cell, max(n, min(grid.Room, n*(to-r))))
 		}
 		cells := room[:n:n]
 		room = room[n:]
@@ -343,17 +400,16 @@ func (f *File) workbook(sheet string, decimals bool) *grid.Workbook {
 			if v.Kind == grid.Number && fm.Kind != grid.General {
 				i, ok := formats[fm]
 				if !ok {
-					i = uint16(len(wb.Formats))
+					i = uint16(len(out.formats))
 					formats[fm] = i
-					wb.Formats = append(wb.Formats, fm)
+					out.formats = append(out.formats, fm)
 				}
 				cell.Fmt = i
 			}
 		}
-		s.SetRow(r+1, cells)
+		out.rows[r-from] = cells
 	}
-	wb.Sheets = []*grid.Sheet{s}
-	return wb
+	return out
 }
 
 // look is the format a field shows its number in: as typed (1,200,

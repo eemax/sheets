@@ -55,7 +55,7 @@ func (x *sheetScanner) endRow() {
 		return
 	}
 	if len(x.room) < n {
-		x.room = make([]grid.Cell, max(n, min(4096, 2*x.sheet.Rows()*n)))
+		x.room = make([]grid.Cell, max(n, min(grid.Room, 2*x.sheet.Rows()*n)))
 	}
 	copy(x.room, x.cells)
 	// Capped, so growing a row copies it instead of overwriting the next.

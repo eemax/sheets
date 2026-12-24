@@ -48,6 +48,11 @@ type Cell struct {
 	Formula    string  // without the leading '='; empty for constants
 }
 
+// Room is how many cells to make at a time for the rows of a sheet: what Go hands
+// out without a rest. What rows leave of the last is lost while the sheet is held, so
+// it is not many.
+const Room = 32760 / 48
+
 // IsEmpty reports whether the cell has neither value nor formula.
 func (c *Cell) IsEmpty() bool { return c.Kind == Empty && c.Formula == "" }
 
@@ -270,6 +275,26 @@ func (s *Sheet) CloneRows(from, to int) *Sheet {
 		c.rows[i-1] = append([]Cell(nil), c.rows[i-1]...)
 	}
 	return &c
+}
+
+// ShareRows has the rows of wb that are the same as in o be o's, so that the two hold them
+// once. The sheets are told by their names.
+func (wb *Workbook) ShareRows(o *Workbook) {
+	n := min(len(wb.Formats), len(o.Formats))
+	if !slices.Equal(wb.Formats[:n], o.Formats[:n]) {
+		return // a cell's Fmt says something else there
+	}
+	for _, s := range wb.Sheets {
+		was := o.Sheet(s.Name)
+		if was == nil || was == s {
+			continue
+		}
+		for i := range min(len(s.rows), len(was.rows)) {
+			if len(s.rows[i]) > 0 && slices.Equal(s.rows[i], was.rows[i]) {
+				s.rows[i] = was.rows[i]
+			}
+		}
+	}
 }
 
 // Set stores a cell, growing the sheet as needed.

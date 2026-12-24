@@ -6,6 +6,7 @@ import (
 	"slices"
 	"sync"
 	"sync/atomic"
+	"weak"
 
 	"github.com/eemax/sheets/internal/grid"
 )
@@ -102,7 +103,7 @@ const quickDepth = 200
 // formulas, tens of megabytes: of the others only what that comes from is kept.
 type shelf struct {
 	mu   sync.Mutex
-	list []*State // the last used last
+	list []weak.Pointer[State] // the last used last; one its program let go is gone
 	warm *warmer
 }
 
@@ -141,17 +142,35 @@ func (sh *shelf) use(st *State) {
 	}
 	sh.mu.Lock()
 	var off *State
-	if i := slices.Index(sh.list, st); i >= 0 {
-		sh.list = slices.Delete(sh.list, i, i+1)
-	} else if len(sh.list) >= shelved {
-		off = sh.list[0]
+	own := weak.Make(st)
+	sh.list = slices.DeleteFunc(sh.list, func(p weak.Pointer[State]) bool { return p == own || p.Value() == nil })
+	if len(sh.list) >= shelved {
+		off = sh.list[0].Value()
 		sh.list = slices.Delete(sh.list, 0, 1)
 	}
-	sh.list = append(sh.list, st)
+	sh.list = append(sh.list, own)
 	sh.mu.Unlock()
 	if off != nil {
 		go off.unload() // it may be at work: not for this one to wait for
 	}
+}
+
+// others are the versions at hand whose cells are read, but for st.
+func (sh *shelf) others(st *State) (out []*grid.Workbook) {
+	if sh == nil {
+		return nil
+	}
+	sh.mu.Lock()
+	list := slices.Clone(sh.list)
+	sh.mu.Unlock()
+	for _, p := range slices.Backward(list) {
+		if o := p.Value(); o != nil && o != st {
+			if wb := o.read(); wb != nil {
+				out = append(out, wb)
+			}
+		}
+	}
+	return out
 }
 
 // unload drops what can be worked out again. Who uses it now has it already.
@@ -253,6 +272,12 @@ func (st *State) Grid() (*grid.Workbook, error) {
 		if err == nil {
 			p.withLooks, p.early = true, e
 			st.grid, st.lays, _, err = p.parse()
+		}
+		if err == nil {
+			// Most rows are those of the version it was made from.
+			if from := st.onShelf().others(st); len(from) > 0 {
+				st.grid.ShareRows(from[0])
+			}
 		}
 		if st.gridErr = err; err != nil {
 			st.grid = nil
