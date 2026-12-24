@@ -524,15 +524,31 @@ func setVisible(f *excelize.File, sheet string, r grid.Range, visible bool) erro
 }
 
 // autoFilterOn is excelize's AutoFilter, with the name it defines written as
-// Excel reads it: excelize leaves an apostrophe in a sheet's name single.
+// Excel reads it, once: excelize leaves an apostrophe in a sheet's name single, and
+// adds a second name beside one whose sheet it would write otherwise.
 func autoFilterOn(f *excelize.File, sheet, at string) error {
-	if err := f.AutoFilter(sheet, at, nil); err != nil || !strings.Contains(sheet, "'") || f.WorkBook.DefinedNames == nil {
+	if err := f.AutoFilter(sheet, at, nil); err != nil || f.WorkBook.DefinedNames == nil {
 		return err
 	}
-	names := f.WorkBook.DefinedNames.DefinedName
-	for i, n := range names {
-		if rest, ok := strings.CutPrefix(n.Data, "'"+sheet+"'!"); ok && n.Name == "_xlnm._FilterDatabase" {
-			names[i].Data = grid.QuoteSheet(sheet) + "!" + rest
+	const own = "_xlnm._FilterDatabase"
+	index, err := f.GetSheetIndex(sheet)
+	if err != nil {
+		return err
+	}
+	names, had := f.WorkBook.DefinedNames, false
+	for i := 0; i < len(names.DefinedName); i++ {
+		n := &names.DefinedName[i]
+		if n.Name != own || n.LocalSheetID == nil || *n.LocalSheetID != index {
+			continue
+		}
+		if had {
+			names.DefinedName = slices.Delete(names.DefinedName, i, i+1)
+			i--
+			continue
+		}
+		had = true
+		if rest, ok := strings.CutPrefix(n.Data, "'"+sheet+"'!"); ok {
+			n.Data = grid.QuoteSheet(sheet) + "!" + rest
 		}
 	}
 	return nil
