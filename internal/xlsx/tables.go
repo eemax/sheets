@@ -338,8 +338,7 @@ func (e *Editor) ExtendTable(sheet string, body grid.Range, n int) {
 				continue
 			}
 			k := keyOf(f.sheet, f.row, f.col)
-			_, wrote := e.changed[k]
-			wrote = wrote && !e.regrown[k]
+			wrote := e.changed.has(k) && !e.regrown[k]
 			e.touch(f.sheet, f.row, f.col)
 			if !wrote {
 				// Excel grows it; the command did not write it. Its result
@@ -360,7 +359,7 @@ func (e *Editor) ExtendTable(sheet string, body grid.Range, n int) {
 // handing over as written now, as an Excel table takes them in: only from
 // then on does what reads the table read them.
 func (e *Editor) touchHanded(sheet string, r grid.Range) {
-	for k, name := range e.handed {
+	for k, name := range e.handed.all() {
 		if k.sheet == strings.ToLower(sheet) && r.Contains(k.row, k.col) {
 			e.touch(name, k.row, k.col)
 		}

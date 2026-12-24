@@ -177,6 +177,10 @@ func (s *StreamEditor) work() (*savePlan, error) {
 
 // write writes the package as planned.
 func (s *StreamEditor) write(pl *savePlan) ([]byte, error) {
+	if o := s.sorted; o != nil && o.part == nil { // sorted in memory alone
+		o.thin.rows.whole("a sort is written into the file")
+		return nil, errThin
+	}
 	if err := s.settle(); err != nil {
 		return nil, err
 	}
@@ -410,7 +414,7 @@ func (s *StreamEditor) write(pl *savePlan) ([]byte, error) {
 		case tables[lower] != nil:
 			change = func([]byte) []byte { return tables[lower] }
 		case strings.HasPrefix(name, "xl/charts/chart") && strings.HasSuffix(name, ".xml"):
-			change = func(b []byte) []byte { return freshCaches(b, s.rangeRewrites(), res.touched) }
+			change = func(b []byte) []byte { return freshCaches(b, s.rangeRewrites(), &res.touched) }
 		case attached[name] != nil:
 			change = attached[name]
 		case !hasCustom && name == "[Content_Types].xml":

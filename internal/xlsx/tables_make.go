@@ -1344,8 +1344,7 @@ func (e *Editor) ResizeTable(table string, r grid.Range) (TableChange, error) {
 		if err != nil {
 			return res, err
 		}
-		for _, k := range inOrder(b.cells) {
-			h := b.cells[k]
+		for k, h := range b.cells.all() {
 			if err := e.put(t.sheet, r.R2, row.C1+k[1], h, h.formula, pasteAll); err != nil {
 				return res, err
 			}

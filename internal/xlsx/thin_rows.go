@@ -21,6 +21,7 @@ import (
 type thinRows struct {
 	by     *Thin
 	sheets map[string]*thinSheet  // by lower-cased name
+	names  map[string]*thinSheet  // as spelled, most often asked for so
 	looks  map[string]*sheetLooks // as they were when it began
 	was    *grid.Workbook         // as it was then
 }
@@ -92,7 +93,7 @@ func (r *thinRows) whole(why string) {
 }
 
 func (r *thinRows) sheet(name string) *thinSheet {
-	if s, ok := r.sheets[name]; ok {
+	if s, ok := r.names[name]; ok {
 		return s
 	}
 	return r.sheets[strings.ToLower(name)]
@@ -101,9 +102,10 @@ func (r *thinRows) sheet(name string) *thinSheet {
 // thinSheet is a sheet's rows. Its cells and looks are those of the version the edit
 // began with but for the rows that are its own.
 type thinSheet struct {
-	by  *Thin
-	sh  *grid.Sheet
-	own []uint8 // by row: which of what it holds is this edit's alone
+	by   *Thin
+	sh   *grid.Sheet
+	made grid.Own
+	own  []uint8 // by row: which of what it holds is this edit's alone
 	// looks are by row, from 1; what a file says of its columns is the head's.
 	looks   []lineLook
 	touched bool // something was changed at all
@@ -202,7 +204,7 @@ func (s *thinSheet) mark(row int, what uint8) (had bool) {
 
 func (s *thinSheet) set(row, col int, c grid.Cell) {
 	if !s.mark(row, ownCellsOf) {
-		s.sh.OwnRow(row)
+		s.sh.OwnRowOf(&s.made, row, col)
 	}
 	if c.IsEmpty() && col > s.sh.RowLen(row) {
 		return
@@ -233,6 +235,14 @@ func (s *thinSheet) formula(row, col int) string {
 		return ""
 	}
 	return formula.ToFile(c.Formula)
+}
+
+// formulaAt tells whether a cell may show a formula, its own or that of the first of
+// those it is merged with.
+func (s *thinSheet) formulaAt(x *sheetFile, row, col int) bool {
+	s.first(x, row, col)
+	c := s.sh.At(row, col)
+	return len(s.merges) > 0 || c != nil && c.Formula != ""
 }
 
 // text is what GetCellValue gives: raw, as the file has it.

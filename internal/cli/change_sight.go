@@ -128,12 +128,12 @@ type sightCells struct {
 // outOfSight finds what the command changed where nobody can see it. after is the
 // file it left, where that was read anyway.
 func (s *session) outOfSight(order map[string]int, after *grid.Workbook) []outOfSight {
-	if !s.hides || s.after == nil || !isXLSX(s.after) || len(s.written)+len(s.given) == 0 {
+	if !s.hides || s.after == nil || !isXLSX(s.after) || s.written.Len()+len(s.given) == 0 {
 		return nil
 	}
 	on := map[string]bool{}
-	for p := range s.written {
-		on[p.sheet] = true
+	for sheet := range s.written.Sheets() {
+		on[sheet] = true
 	}
 	for _, g := range s.given {
 		on[strings.ToLower(g.Sheet)] = true
@@ -161,17 +161,19 @@ func (s *session) outOfSight(order map[string]int, after *grid.Workbook) []outOf
 	}
 	// The cells of the sheets asked for that are in lines hidden.
 	find := func(only func(sheet string) bool) (out []sightCells) {
-		for p := range s.written {
-			sh := sights[p.sheet]
-			if sh == nil || !only(p.sheet) {
+		for sheet, cells := range s.written.Sheets() {
+			sh := sights[sheet]
+			if sh == nil || !only(sheet) {
 				continue
 			}
-			w := lineAt(sh.rows, p.row)
-			if w < 0 {
-				w = lineAt(sh.cols, p.col)
-			}
-			if w >= 0 {
-				out = append(out, sightCells{p.sheet, false, w, p.row, p.col, p.col})
+			for row, col := range cells.All() {
+				w := lineAt(sh.rows, row)
+				if w < 0 {
+					w = lineAt(sh.cols, col)
+				}
+				if w >= 0 {
+					out = append(out, sightCells{sheet, false, w, row, col, col})
+				}
 			}
 		}
 		for _, g := range s.given {

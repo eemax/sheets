@@ -37,6 +37,20 @@ func inParts(n, piece int, fn func(k, from, to int)) {
 	g.Wait()
 }
 
+// inLots gathers what fn adds for each of n, in their order.
+func inLots[T any](n int, fn func(out []T, i int) []T) []T {
+	const piece = 2048
+	parts := make([][]T, (n+piece-1)/piece)
+	inParts(n, piece, func(k, from, to int) {
+		var out []T
+		for i := from; i < to; i++ {
+			out = fn(out, i)
+		}
+		parts[k] = out
+	})
+	return slices.Concat(parts...)
+}
+
 // trail leads the cells of whole rows along a way.
 type trail struct {
 	way        Way
@@ -236,7 +250,7 @@ func (c *Change) unlike(before *grid.Workbook, sh *grid.Sheet, back Way) []cellP
 	if n == 0 {
 		return nil
 	}
-	c.run.WroteRow(sh.Name, 1) // known before it is asked side by side
+	wrote, low := c.run.Wrote(), strings.ToLower(sh.Name) // known before it is asked side by side
 	parts := make([][]cellPair, (n+piece-1)/piece)
 	way := newTrail(back)
 	inParts(n, piece, func(k, from, to int) {
@@ -248,12 +262,12 @@ func (c *Change) unlike(before *grid.Workbook, sh *grid.Sheet, back Way) []cellP
 			if len(cells) == 0 {
 				continue
 			}
-			wrote := c.run.WroteRow(sh.Name, row)
+			any := wrote.HasRow(low, row)
 			at := l.row(row)
 			for i := range cells {
 				a, was := &cells[i], at.to[i]
 				if was == (Place{}) {
-					if !a.IsEmpty() || wrote {
+					if !a.IsEmpty() || any && wrote.Has(low, row, i+1) {
 						out = append(out, cellPair{Place{sh.Name, row, i + 1}, was})
 					}
 					continue
@@ -265,7 +279,7 @@ func (c *Change) unlike(before *grid.Workbook, sh *grid.Sheet, back Way) []cellP
 				if old != nil {
 					b = old.At(was.Row, was.Col)
 				}
-				if !wrote && (b == nil && a.IsEmpty() || b != nil && !a.Pending && same(a, b)) {
+				if !(any && wrote.Has(low, row, i+1)) && (b == nil && a.IsEmpty() || b != nil && !a.Pending && same(a, b)) {
 					continue
 				}
 				out = append(out, cellPair{Place{sh.Name, row, i + 1}, was})
@@ -280,7 +294,7 @@ func (c *Change) unlike(before *grid.Workbook, sh *grid.Sheet, back Way) []cellP
 func (c *Change) leftBehind(before, after *grid.Workbook, w Way) []cellPair {
 	var out []cellPair
 	way := newTrail(w)
-	c.run.WroteRow("", 1) // known before it is asked side by side
+	wrote := c.run.Wrote() // known before it is asked side by side
 	ends := map[string]*grid.Sheet{}
 	for _, sh := range after.Sheets {
 		ends[sh.Name] = sh
@@ -306,7 +320,7 @@ func (c *Change) leftBehind(before, after *grid.Workbook, w Way) []cellPair {
 				at := l.row(row)
 				for i := range cells {
 					p := at.to[i]
-					if p == (Place{}) || cells[i].IsEmpty() && !c.run.WroteRow(p.Sheet, p.Row) {
+					if p == (Place{}) || cells[i].IsEmpty() && !wrote.Has(strings.ToLower(p.Sheet), p.Row, p.Col) {
 						continue
 					}
 					if p.Sheet != name {

@@ -67,12 +67,12 @@ func (st *styler) apply(sheet string, r grid.Range, l *Look, only func(row, col 
 				if runID < 0 {
 					return nil
 				}
-				return f.SetCellStyle(sheet, grid.CellName(row, runFrom), grid.CellName(row, to), runID)
+				return f.styleOver(sheet, grid.Range{R1: row, C1: runFrom, R2: row, C2: to}, runID)
 			}
 			for col := r.C1; col <= r.C2; col++ {
 				id := -1
 				if only == nil || only(row, col) {
-					cur, err := f.GetCellStyle(sheet, grid.CellName(row, col))
+					cur, err := f.styleAt(sheet, row, col)
 					if err != nil {
 						return err
 					}

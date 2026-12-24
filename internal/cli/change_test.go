@@ -25,7 +25,7 @@ func TestSessionCompose(t *testing.T) {
 	s := newSession("book.xlsx")
 	s.started = true
 	s.effects(xlsx.Effects{
-		Written: []xlsx.EffectCell{{Sheet: "Data", Row: 2, Col: 2}},
+		Written: marksOf("Data", 2, 2),
 		Results: []xlsx.ResultChange{
 			{Sheet: "Data", Row: 2, Col: 4, Before: num(6), Was: true, After: num(0), Now: true},
 			{Sheet: "Data", Row: 9, Col: 4, Before: num(1), Was: true, After: num(2), Now: true},
@@ -51,19 +51,19 @@ func TestSessionCompose(t *testing.T) {
 	if r.Errors != 0 || r.Unknown != 0 {
 		t.Errorf("errors %d, unknown %d, want none", r.Errors, r.Unknown)
 	}
-	if s.written[cellPos{"data", 4, 2}] == "" {
+	if !s.written.Has("data", 4, 2) {
 		t.Errorf("the cell written is not where the rows put it: %v", s.written)
 	}
 
 	// Written over with a value: its error goes with the formula.
 	s = newSession("book.xlsx")
 	s.started = true
-	s.effects(xlsx.Effects{Written: []xlsx.EffectCell{{Sheet: "A", Row: 1, Col: 1}},
+	s.effects(xlsx.Effects{Written: marksOf("A", 1, 1),
 		Results: []xlsx.ResultChange{{Sheet: "A", Row: 1, Col: 1, Written: true, After: grid.Cell{Kind: grid.Error, Text: "#N/A"}, Now: true}}})
 	if r := s.report(); r.Errors != 1 || r.ErrorList[0].Before != "" {
 		t.Errorf("a formula written that shows an error: %+v", r)
 	}
-	s.effects(xlsx.Effects{Written: []xlsx.EffectCell{{Sheet: "A", Row: 1, Col: 1}}})
+	s.effects(xlsx.Effects{Written: marksOf("A", 1, 1)})
 	if r := s.report(); r.Errors != 0 || r.Cells != 1 {
 		t.Errorf("written over with a value: %+v", r)
 	}
@@ -338,4 +338,9 @@ func TestChangeManyRules(t *testing.T) {
 	if !strings.Contains(out.String(), `"rules_not_compared":1200`) || !strings.Contains(out.String(), `"features_lost":0`) {
 		t.Errorf("json: %s", out.String())
 	}
+}
+
+func marksOf(sheet string, row, col int) (m xlsx.Marks) {
+	m.Add(strings.ToLower(sheet), sheet, row, col)
+	return m
 }

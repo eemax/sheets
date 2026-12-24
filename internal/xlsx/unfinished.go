@@ -87,12 +87,16 @@ type finisher struct {
 	add      Added
 	fs       []Feature // of the file now
 	Findings
-	cells   map[string]map[[2]int]bool // written, by lower-cased sheet
-	fresh   map[string]bool            // the sheets there were not, lower-cased
-	moved   map[string]int             // months the dates in the rules of those are to move
-	tried   int                        // bytes of sheets read to try commands
-	untried map[string]bool            // commands given for their form alone (see sure)
-	movedOf map[string]period          // and which dates
+	cells map[string]map[[2]int]bool // written, by lower-cased sheet
+	fresh map[string]bool            // the sheets there were not, lower-cased
+	moved map[string]int             // months the dates in the rules of those are to move
+	tried int                        // bytes of sheets read to try commands
+	runs  map[struct {
+		s   *sheetLines
+		col int
+	}]*columnRuns
+	untried map[string]bool   // commands given for their form alone (see sure)
+	movedOf map[string]period // and which dates
 }
 
 // Lines is a saved workbook opened to look for what is unfinished in it.
@@ -478,6 +482,18 @@ func freshBlocks(s *sheetLines, cells []AddedCell) []grid.Range {
 // run is the run of cells of a line a new block goes on, and how many of
 // them hold something, all and beside the block.
 func (f *finisher) run(s *sheetLines, cols bool, line, lo, hi int) (from, to, held, met int) {
+	if cols {
+		if c := f.columnRuns(s, line); c != nil && hi <= s.final {
+			from, to = lo, hi
+			if lo > 1 && c.first[lo-1] > 0 {
+				from = int(c.first[lo-1])
+			}
+			if hi < s.final && c.last[hi+1] > 0 {
+				to = int(c.last[hi+1])
+			}
+			return from, to, int(c.held[to] - c.held[from-1]), int(c.held[hi] - c.held[lo-1])
+		}
+	}
 	from, to = lo, hi
 	// The format of a whole column, or row, goes on past the cells there are.
 	end := s.final
@@ -501,6 +517,56 @@ func (f *finisher) run(s *sheetLines, cols bool, line, lo, hi int) (from, to, he
 	return
 }
 
+// columnRuns is where the runs of cells of a column begin and end, and how many hold
+// something down to each row.
+type columnRuns struct {
+	asked             int
+	first, last, held []int32 // by row; first and last are 0 where no cell is
+}
+
+// columnRuns gives the runs of a column many blocks ask for (a sort's), nil for the first
+// few: one block needs its own run alone.
+func (f *finisher) columnRuns(s *sheetLines, col int) *columnRuns {
+	type key = struct {
+		s   *sheetLines
+		col int
+	}
+	if f.runs == nil {
+		f.runs = map[key]*columnRuns{}
+	}
+	c := f.runs[key{s, col}]
+	if c == nil {
+		c = &columnRuns{}
+		f.runs[key{s, col}] = c
+	}
+	if c.asked++; c.asked < 4 {
+		return nil
+	}
+	if c.held != nil {
+		return c
+	}
+	n := s.final
+	c.first, c.last, c.held = make([]int32, n+2), make([]int32, n+2), make([]int32, n+2)
+	for row := 1; row <= n; row++ {
+		if c.held[row] = c.held[row-1]; !at(s, true, col, row).blank() {
+			c.held[row]++
+		}
+		if f.there(s, true, col, row) {
+			if c.first[row] = c.first[row-1]; c.first[row] == 0 {
+				c.first[row] = int32(row)
+			}
+		}
+	}
+	for row := n; row >= 1; row-- {
+		if c.first[row] > 0 {
+			if c.last[row] = c.last[row+1]; c.last[row] == 0 {
+				c.last[row] = int32(row)
+			}
+		}
+	}
+	return c
+}
+
 // beside tells which block new cells go on: the one above them, or the one
 // left of them. They are most of a line of it, or they are something else (a
 // source under a table, a remark beside it).
@@ -520,11 +586,10 @@ func (f *finisher) beside(s *sheetLines, r grid.Range) (addedBlock, bool) {
 		b.lo, b.hi = lo, hi
 		return b, true
 	}
-	if b, ok := fits(false); ok {
-		return b, true
+	if b, ok := fits(false); ok || r.Rows() == 1 {
+		return b, ok
 	}
-	b, ok := fits(true)
-	return b, ok && r.Rows() > 1
+	return fits(true)
 }
 
 // endLabel is what a line that closes a block is called, and endStart what it

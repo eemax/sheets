@@ -64,28 +64,29 @@ type formulaAt struct {
 func (e *Editor) noteFresh(sheet string, row, col int) {
 	e.dropMeta(sheet, row, col)
 	k := keyOf(sheet, row, col)
-	if _, seen := e.changed[k]; seen {
+	if e.changed.has(k) {
 		return
-	}
-	if e.wasEmpty == nil {
-		e.wasEmpty = map[cellKey]bool{}
 	}
 	cell := grid.CellName(row, col)
 	v, _ := e.f.GetCellValue(sheet, cell, excelize.Options{RawCellValue: true})
 	f, _ := e.f.GetCellFormula(sheet, cell)
-	e.wasEmpty[k] = v == "" && f == ""
+	if v == "" && f == "" {
+		e.wasEmpty.add(k, sheet)
+	} else {
+		e.wasEmpty.drop(k)
+	}
 }
 
 // touch records that a cell's content changed in this session.
 func (e *Editor) touch(sheet string, row, col int) {
-	if e.changed == nil {
-		e.changed = map[cellKey]string{}
-	}
-	k := keyOf(sheet, row, col)
-	e.changed[k] = sheet
+	e.touchKey(keyOf(sheet, row, col), sheet)
+}
+
+func (e *Editor) touchKey(k cellKey, sheet string) {
+	e.changed.add(k, sheet)
 	delete(e.spilled, k) // written, whatever else it was
 	delete(e.regrown, k)
-	delete(e.blanks, k)
+	e.blanks.drop(k)
 	delete(e.ownFmt, k)
 	delete(e.asText, k)
 	e.edits++
@@ -102,7 +103,7 @@ func (e *Editor) touchSpill(sheet string, row, col int, was, now grid.Cell) {
 		e.edits++
 		return
 	}
-	if _, written := e.changed[k]; written {
+	if e.changed.has(k) {
 		e.edits++
 		return
 	}
@@ -135,20 +136,30 @@ func (e *Editor) formulasNow() (map[cellKey]*formulaAt, error) {
 		}
 	} else {
 		for _, s := range e.wb.Sheets {
-			s.Each(s.Used(), func(r, c int, now *grid.Cell) {
-				if now.Formula != "" {
-					cell := e.wb.AsRead(s, r, c, now)
-					all[keyOf(s.Name, r, c)] = &formulaAt{sheet: s.Name, row: r, col: c, text: cell.Formula, pending: cell.Pending, stored: valueOf(cell), staleRes: staleOf(cell), unprefixed: cell.Unprefixed}
-				}
-			})
+			for _, at := range s.Formulas(lots) {
+				r, c := at[0], at[1]
+				cell := e.wb.AsRead(s, r, c, s.At(r, c))
+				all[keyOf(s.Name, r, c)] = &formulaAt{sheet: s.Name, row: r, col: c, text: cell.Formula, pending: cell.Pending, stored: valueOf(cell), staleRes: staleOf(cell), unprefixed: cell.Unprefixed}
+			}
 		}
 	}
-	for k, sheet := range e.changed {
-		if i, err := e.f.GetSheetIndex(sheet); err != nil || i < 0 {
+	was, there, thin := "", false, (*thinSheet)(nil)
+	for k, sheet := range e.changed.all() {
+		if sheet != was {
+			i, err := e.f.GetSheetIndex(sheet)
+			was, there = sheet, err == nil && i >= 0
+			if thin = nil; there {
+				thin = e.f.on(sheet)
+			}
+		}
+		if !there {
 			delete(all, k)
 			continue
 		}
-		text, err := e.f.GetCellFormula(sheet, grid.CellName(k.row, k.col))
+		text, err := "", error(nil)
+		if thin == nil || thin.formulaAt(e.f, k.row, k.col) {
+			text, err = e.f.GetCellFormula(sheet, grid.CellName(k.row, k.col))
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -171,6 +182,40 @@ type depIndex struct {
 	columns map[cellKey]*rowTree            // narrow ranges, by sheet and column (row 0)
 	wide    map[string]map[grid.Range][]int // ranges over many columns, by sheet
 	always  []int                           // volatile: read anything
+}
+
+// hot tells, by sheet, which columns hold one of the formulas or a cell one reads.
+func (x *depIndex) hot(fs []*formulaAt) map[string][]bool {
+	out := map[string][]bool{}
+	mark := func(sheet string, c1, c2 int) {
+		cols := out[sheet]
+		if c2 >= len(cols) {
+			cols = append(cols, make([]bool, c2+1-len(cols))...)
+			out[sheet] = cols
+		}
+		for c := c1; c <= c2; c++ {
+			cols[c] = true
+		}
+	}
+	name, key := "", ""
+	for _, f := range fs {
+		if f.sheet != name {
+			name, key = f.sheet, strings.ToLower(f.sheet)
+		}
+		mark(key, f.col, f.col)
+	}
+	for k := range x.cells {
+		mark(k.sheet, k.col, k.col)
+	}
+	for k := range x.columns {
+		mark(k.sheet, k.col, k.col)
+	}
+	for sheet, ranges := range x.wide {
+		for rg := range ranges {
+			mark(sheet, rg.C1, rg.C2)
+		}
+	}
+	return out
 }
 
 func (x *depIndex) add(id int, sheet string, rg grid.Range) {
@@ -351,14 +396,12 @@ func (e *Editor) resolver() *resolver {
 	if len(rs.tables) > 0 {
 		rs.arrays = map[cellKey]bool{}
 		for k := range e.legacyArrays() {
-			_, written := e.changed[k]
-			rs.arrays[k] = !written
+			rs.arrays[k] = !e.changed.has(k)
 		}
 		for sheet, lay := range e.layouts {
 			for at := range lay.spills {
 				k := keyOf(sheet, at[0], at[1])
-				_, written := e.changed[k]
-				rs.arrays[k] = !written
+				rs.arrays[k] = !e.changed.has(k)
 			}
 		}
 		for sheet, cells := range e.patches.dynamic {
@@ -530,7 +573,7 @@ type calcState struct {
 	formulas  map[cellKey]*formulaAt // the workbook's formulas as they stand
 	known     *knownFormulas         // what is known of them already, in place of formulas
 	rs        *resolver
-	changed   map[cellKey]string    // cells written, by sheet name
+	changed   *Marks                // cells written, by sheet name
 	carried   map[cellKey]carryKind // formulas moved that showed an error, or had no result, already
 	recompute map[cellKey]bool      // formulas an edit of rows, columns or sheets reached
 	shown     map[string]bool       // sheets, lower-cased, whose hidden rows or filter changed
@@ -585,7 +628,7 @@ type calcResult struct {
 	results  map[string]map[string]grid.Cell // by lower-cased sheet and cell; Empty removes a result
 	dropped  map[cellKey]string              // why a formula has no stored result, or what its error means
 	warnings []string
-	touched  map[string][][2]int // cells whose values changed, by lower-cased sheet
+	touched  Marks               // cells whose values changed, by lower-cased sheet
 	arrays   map[cellKey]spilled // whole results of dynamic arrays computed
 	legacy   map[cellKey]laidOut // whole results of legacy array formulas over several cells
 	unsure   map[cellKey]bool    // results kept though out of date, which the stamp leaves out (see external.go)
@@ -654,7 +697,7 @@ func (e *Editor) results() (calcResult, error) {
 	if err != nil {
 		return calcResult{}, err
 	}
-	st := calcState{budget: e.budget, was: e.reads, formulas: all, rs: e.resolver(), changed: e.changed, carried: e.carried, recompute: e.recompute, regrown: e.regrown, shown: e.shown,
+	st := calcState{budget: e.budget, was: e.reads, formulas: all, rs: e.resolver(), changed: &e.changed, carried: e.carried, recompute: e.recompute, regrown: e.regrown, shown: e.shown,
 		edited: e.structural || e.sheetsChanged, restore: e.lines != nil, unshared: e.unshared, order: e.sheetIndex, calcFile: e.calcFile,
 		dynamic: func(sheet string, row, col int) bool { return e.wasDynamic(sheet, grid.CellName(row, col)) }}
 	if e.wb != nil {
@@ -739,8 +782,7 @@ func (e *Editor) calcFile(list []*formulaAt, rs *resolver, computing map[*formul
 // wrote tells whether the command wrote the cell: changed, and not only
 // a formula whose references were regrown as Excel would.
 func (st calcState) wrote(k cellKey) bool {
-	_, ok := st.changed[k]
-	return ok && !st.regrown[k]
+	return st.changed.has(k) && !st.regrown[k]
 }
 
 // store gives a formula's cell its result.
@@ -782,7 +824,7 @@ func (st calcState) storeAgain(out *calcResult, all map[cellKey]*formulaAt, comp
 // any formula, in a workbook known to have all its results and no circular
 // reference: then there is nothing to work out, or say.
 func (st calcState) unchanged(fs []*formulaAt) bool {
-	if st.was == nil || len(st.changed)+len(st.recompute)+len(st.shown) > 0 || st.edited || st.was.linked || st.was.outside || !st.was.acyclic {
+	if st.was == nil || st.changed.Len()+len(st.recompute)+len(st.shown) > 0 || st.edited || st.was.linked || st.was.outside || !st.was.acyclic {
 		return false
 	}
 	return !slices.ContainsFunc(fs, func(f *formulaAt) bool { return f.pending }) && st.was.tells(fs, st.rs)
@@ -811,11 +853,11 @@ func computeResults(st calcState) (calcResult, error) {
 		setCalc(list, rs)
 		if st.unchanged(list) {
 			// Every result stands, and is there.
-			out.reads, out.touched = st.was, map[string][][2]int{}
+			out.reads = st.was
 			st.storeAgain(&out, all, nil)
 			return out, nil
 		}
-		if st.ahead != nil && len(st.changed)+len(st.recompute) > 0 {
+		if st.ahead != nil && st.changed.Len()+len(st.recompute) > 0 {
 			var made fault.Group
 			made.Go("what is needed ahead of a calculation", st.ahead)
 			defer made.Wait()
@@ -836,7 +878,7 @@ func computeResults(st calcState) (calcResult, error) {
 	if st.known != nil {
 		// Of all formulas, those this reaches or has to compute alone.
 		all = map[cellKey]*formulaAt{}
-		if len(st.changed) > 0 { // else not even what reads who knows what is reached
+		if st.changed.Len() > 0 { // else not even what reads who knows what is reached
 			for k := range st.known.reached(st.changed) {
 				f := st.known.at(k)
 				all[k], must[f] = f, true
@@ -847,7 +889,7 @@ func computeResults(st calcState) (calcResult, error) {
 				all[k] = f
 			}
 		}
-	} else if len(st.changed) > 0 || len(st.recompute) > 0 || len(st.shown) > 0 || st.edited {
+	} else if st.changed.Len() > 0 || len(st.recompute) > 0 || len(st.shown) > 0 || st.edited {
 		var rowsRead []*formulaAt // those that leave hidden rows out, over sheets where they changed
 		for id, f := range list {
 			r := &reads.reads[id]
@@ -870,11 +912,18 @@ func computeResults(st calcState) (calcResult, error) {
 				queue = append(queue, keyOf(f.sheet, f.row, f.col))
 			}
 		}
-		for k := range st.changed {
-			if f := all[k]; f != nil {
-				reach(f)
-			} else {
-				queue = append(queue, k)
+		hot := reads.x.hot(list) // of a column without formulas that none reads, no cell reaches one
+		for key, cells := range st.changed.Sheets() {
+			cols := hot[key]
+			for row, col := range cells.All() {
+				if col >= len(cols) || !cols[col] {
+					continue
+				}
+				if k := (cellKey{key, row, col}); all[k] != nil {
+					reach(all[k])
+				} else {
+					queue = append(queue, k)
+				}
 			}
 		}
 		for k := range st.recompute {
@@ -1126,14 +1175,11 @@ func computeResults(st calcState) (calcResult, error) {
 	}
 	st.storeAgain(&out, all, computing)
 	// Cells whose values changed, for charts drawing them.
-	out.touched = map[string][][2]int{}
-	for k := range st.changed {
-		out.touched[k.sheet] = append(out.touched[k.sheet], [2]int{k.row, k.col})
-	}
+	out.touched = st.changed.clone()
 	for sheet, cells := range out.results {
 		for cell := range cells {
 			r, c, _ := grid.ParseCell(cell)
-			out.touched[sheet] = append(out.touched[sheet], [2]int{r, c})
+			out.touched.Add(strings.ToLower(sheet), sheet, r, c)
 		}
 	}
 	if len(unsupported) > 0 {
@@ -1205,7 +1251,7 @@ func (e *Editor) stateNow() (*grid.Workbook, error) {
 	}
 	if e.patches.rewrites() {
 		pt := *e.patches
-		pt.stamp, pt.results, pt.touched, pt.dimensions = false, nil, nil, nil
+		pt.stamp, pt.results, pt.touched, pt.dimensions = false, nil, Marks{}, nil
 		list, _, err := patched(e.f.beside(), &pt)
 		if err != nil {
 			return nil, err

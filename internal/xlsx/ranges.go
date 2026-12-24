@@ -40,7 +40,7 @@ func (h *taken) empty() bool {
 type block struct {
 	sheet  string
 	r      grid.Range
-	cells  map[[2]int]*taken
+	cells  *heldCells
 	merges []grid.Range // merges inside r
 }
 
@@ -77,7 +77,7 @@ func (e *Editor) settleEdits() error {
 // openedFile is the file a session began with (nil for a new one).
 type openedFile struct{ data []byte }
 
-func (e *Editor) fresh() bool { return len(e.changed) == 0 && !e.structural && !e.sheetsChanged }
+func (e *Editor) fresh() bool { return e.changed.Len() == 0 && !e.structural && !e.sheetsChanged }
 
 // stretch limits a range given as whole rows or columns to the part of the
 // sheet in use, styled cells included.
@@ -212,15 +212,9 @@ func (e *Editor) tableEdge(sheet string, r grid.Range) (tableNow, int, bool) {
 // array's result are not the cells' own and are left out), styles, notes
 // and links.
 func (e *Editor) take(sheet string, r grid.Range) (*block, error) {
-	b := &block{sheet: sheet, r: r, cells: map[[2]int]*taken{}}
+	b := &block{sheet: sheet, r: r, cells: &heldCells{}}
 	at := func(row, col int) *taken {
-		k := [2]int{row - r.R1, col - r.C1}
-		h := b.cells[k]
-		if h == nil {
-			h = &taken{}
-			b.cells[k] = h
-		}
-		return h
+		return b.cells.make([2]int{row - r.R1, col - r.C1})
 	}
 	spills := e.spillsOn(sheet)
 	if s := e.wb.Sheet(sheet); s != nil {
@@ -246,16 +240,16 @@ func (e *Editor) take(sheet string, r grid.Range) (*block, error) {
 		}
 	}
 	// Styles: of the cells with content, and of styled empty cells.
-	styled := map[[2]int]bool{}
-	for k := range b.cells {
-		styled[k] = true
+	var styled CellSet // by offset, from 1
+	for k := range b.cells.all() {
+		styled.Add(k[0]+1, k[1]+1)
 	}
 	if lay := e.layouts[sheet]; lay != nil {
 		for _, run := range lay.cells {
 			x := run.Intersect(r)
 			for row := x.R1; row <= x.R2 && !x.Empty(); row++ {
 				for col := x.C1; col <= x.C2; col++ {
-					styled[[2]int{row - r.R1, col - r.C1}] = true
+					styled.Add(row-r.R1+1, col-r.C1+1)
 				}
 			}
 		}
@@ -270,16 +264,17 @@ func (e *Editor) take(sheet string, r grid.Range) (*block, error) {
 			last = min(last, e.lastRow(sheet))
 		}
 		for row := r.R1; row <= last && id != 0; row++ {
-			styled[[2]int{row - r.R1, col - r.C1}] = true
+			styled.Add(row-r.R1+1, col-r.C1+1)
 		}
 	}
-	for k := range styled {
-		id, err := e.f.GetCellStyle(sheet, grid.CellName(r.R1+k[0], r.C1+k[1]))
+	for i, j := range styled.All() {
+		row, col := r.R1+i-1, r.C1+j-1
+		id, err := e.f.styleAt(sheet, row, col)
 		if err != nil {
 			return nil, err
 		}
 		if id != 0 {
-			at(r.R1+k[0], r.C1+k[1]).style = id
+			at(row, col).style = id
 		}
 	}
 	cs, err := e.f.beside().GetComments(sheet)
@@ -296,9 +291,9 @@ func (e *Editor) take(sheet string, r grid.Range) (*block, error) {
 	if b.merges, err = e.checkMerges(sheet, r); err != nil {
 		return nil, err
 	}
-	for k, h := range b.cells {
+	for k, h := range b.cells.all() {
 		if h.empty() {
-			delete(b.cells, k)
+			b.cells.drop(k)
 		}
 	}
 	return b, nil
@@ -499,7 +494,7 @@ func inOrder[V any](cells map[[2]int]V) [][2]int {
 // behind: the cells a block does not cover. The result of a dynamic array
 // in r goes before anything is pasted: gone with its formula, when a cell
 // lands there (see clearSpill), it would take the cells pasted over it too.
-func (e *Editor) wipe(sheet string, r grid.Range, keep map[[2]int]*taken, what pasteWhat) error {
+func (e *Editor) wipe(sheet string, r grid.Range, keep *heldCells, what pasteWhat) error {
 	if what.contents {
 		for _, a := range inOrder(e.spillsOn(sheet)) {
 			if r.Contains(a[0], a[1]) {
@@ -511,21 +506,26 @@ func (e *Editor) wipe(sheet string, r grid.Range, keep map[[2]int]*taken, what p
 	}
 	empty := &taken{}
 	s := e.wb.Sheet(sheet)
+	quick, err := e.blockPut(sheet, what)
+	if err != nil {
+		return err
+	}
 	clear := func(row, col int) error {
-		if keep[[2]int{row - r.R1, col - r.C1}] != nil {
+		if keep.at([2]int{row - r.R1, col - r.C1}) != nil {
 			return nil
+		}
+		if done, err := quick.put(row, col, empty, ""); done {
+			return err
 		}
 		return e.put(sheet, row, col, empty, "", what)
 	}
-	seen := map[[2]int]bool{}
+	var seen CellSet
 	visit := func(row, col int) error {
-		if !r.Contains(row, col) || seen[[2]int{row, col}] {
+		if !r.Contains(row, col) || !seen.put(row, col) {
 			return nil
 		}
-		seen[[2]int{row, col}] = true
 		return clear(row, col)
 	}
-	var err error
 	if s != nil && what.contents {
 		s.Each(r, func(row, col int, _ *grid.Cell) {
 			if err == nil {
@@ -629,7 +629,7 @@ func (e *Editor) ClearRange(sheet string, r grid.Range, w ClearWhat) (RangeResul
 			return res, fmt.Errorf("%s!%s holds a comment thread (Excel 365); sheets cannot remove those: delete it in Excel, or leave out --notes", grid.QuoteSheet(sheet), cell)
 		}
 	}
-	changed := map[[2]int]bool{}
+	var changed CellSet
 	what := pasteWhat{contents: w.Contents, formats: w.Formats, notes: w.Notes, links: w.Links}
 	if w.Contents {
 		if err := e.unshareSheet(sheet); err != nil {
@@ -639,7 +639,7 @@ func (e *Editor) ClearRange(sheet string, r grid.Range, w ClearWhat) (RangeResul
 			spills := e.spillsOn(sheet)
 			s.Each(r, func(row, col int, c *grid.Cell) {
 				if c.Formula != "" || !ghost(spills, row, col) {
-					changed[[2]int{row, col}] = true
+					changed.Add(row, col)
 				}
 			})
 		}
@@ -658,7 +658,7 @@ func (e *Editor) ClearRange(sheet string, r grid.Range, w ClearWhat) (RangeResul
 				x := run.Intersect(r)
 				for row := x.R1; row <= x.R2 && !x.Empty(); row++ {
 					for col := x.C1; col <= x.C2; col++ {
-						changed[[2]int{row, col}] = true
+						changed.Add(row, col)
 					}
 				}
 			}
@@ -667,20 +667,20 @@ func (e *Editor) ClearRange(sheet string, r grid.Range, w ClearWhat) (RangeResul
 	if s := e.wb.Sheet(sheet); s != nil {
 		for _, n := range s.Notes {
 			if w.Notes && r.Contains(n.Row, n.Col) {
-				changed[[2]int{n.Row, n.Col}] = true
+				changed.Add(n.Row, n.Col)
 			}
 		}
 		for _, l := range s.Links {
 			if w.Links && r.Contains(l.Row, l.Col) {
-				changed[[2]int{l.Row, l.Col}] = true
+				changed.Add(l.Row, l.Col)
 			}
 		}
 	}
 	if err := e.wipe(sheet, r, nil, what); err != nil {
 		return res, err
 	}
-	res.Cells = len(changed)
-	e.giveCells(sheet, changed)
+	res.Cells = changed.Len()
+	e.giveCells(sheet, &changed)
 	if w.Formats {
 		n, err := e.clearFormats(sheet, r)
 		if err != nil {
@@ -1182,17 +1182,26 @@ func (e *Editor) CopyRange(from string, src grid.Range, to string, at grid.Range
 		if err := e.wipe(to, d, b.cells, what); err != nil {
 			return res, err
 		}
-		for _, k := range inOrder(b.cells) {
-			h, text := b.cells[k], ""
+		quick, err := e.blockPut(to, what)
+		if err != nil {
+			return res, err
+		}
+		for k, h := range b.cells.all() {
+			text := ""
 			if h.formula != "" && !o.Values {
 				text = tableNames(tables, formula.Shift(h.formula, dr, dc), from, src.R1+k[0], src.C1+k[1], to, d.R1+k[0], d.C1+k[1])
 				text = renamed(text)
+			}
+			if done, err := quick.put(d.R1+k[0], d.C1+k[1], h, text); err != nil {
+				return res, err
+			} else if done {
+				continue
 			}
 			if err := e.put(to, d.R1+k[0], d.C1+k[1], h, text, what); err != nil {
 				return res, err
 			}
 		}
-		res.Cells += len(b.cells)
+		res.Cells += b.cells.len()
 		if what != (pasteWhat{contents: true}) && !o.Values {
 			e.give(to, d)
 		}
@@ -1292,16 +1301,13 @@ func (e *Editor) valuesOf(b *block) error {
 				}
 				if c := s.At(row, col); c != nil && !c.IsEmpty() {
 					k := [2]int{row - b.r.R1, col - b.r.C1}
-					if b.cells[k] == nil {
-						b.cells[k] = &taken{}
-					}
-					b.cells[k].cell = *c
+					b.cells.make(k).cell = *c
 				}
 			}
 		}
 	}
 	var unknown []string
-	for k, h := range b.cells {
+	for k, h := range b.cells.all() {
 		if h.formula == "" {
 			continue
 		}
@@ -1336,8 +1342,7 @@ func (e *Editor) valuesOf(b *block) error {
 // name.
 func (e *Editor) checkTableFormulas(b *block) error {
 	tables := e.tablesOn(b.sheet)
-	for _, k := range inOrder(b.cells) {
-		h := b.cells[k]
+	for k, h := range b.cells.all() {
 		if h.formula == "" {
 			continue
 		}
@@ -1388,8 +1393,8 @@ func tableNames(tables []tableNow, text, from string, row, col int, to string, t
 func (e *Editor) noRowThere(sheet string, d grid.Range, b *block) []string {
 	var tables []formula.Table
 	var out []string
-	for _, k := range inOrder(b.cells) {
-		if !strings.Contains(b.cells[k].formula, "[") {
+	for k, h := range b.cells.all() {
+		if !strings.Contains(h.formula, "[") {
 			continue
 		}
 		if tables == nil {
@@ -1653,10 +1658,19 @@ func (e *Editor) MoveRange(from string, src grid.Range, to string, at grid.Range
 	if err := e.wipe(to, dst, b.cells, pasteAll); err != nil {
 		return res, err
 	}
-	for _, k := range inOrder(b.cells) {
-		h, text := b.cells[k], ""
+	quick, err := e.blockPut(to, pasteAll)
+	if err != nil {
+		return res, err
+	}
+	for k, h := range b.cells.all() {
+		text := ""
 		if h.formula != "" {
 			text = formula.MoveRefs(h.formula, from, to, m)
+		}
+		if done, err := quick.put(dst.R1+k[0], dst.C1+k[1], h, text); err != nil {
+			return res, err
+		} else if done {
+			continue
 		}
 		if err := e.put(to, dst.R1+k[0], dst.C1+k[1], h, text, pasteAll); err != nil {
 			return res, err
@@ -1678,7 +1692,7 @@ func (e *Editor) MoveRange(from string, src grid.Range, to string, at grid.Range
 		}
 		e.dropMerges()
 	}
-	res.Cells = len(b.cells)
+	res.Cells = b.cells.len()
 
 	fix := func(f string) string { return formula.MoveRefs(f, from, to, m) }
 	if err := e.dropValidation(from, src); err != nil {

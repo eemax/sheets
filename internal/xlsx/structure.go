@@ -491,10 +491,9 @@ func (e *Editor) relines(target string, cols, whole bool, ins *lineInsert, rewri
 		}
 	}
 	// Cells written earlier in the session move with their rows too.
-	changed := map[cellKey]string{}
-	fresh := map[cellKey]bool{}
-	for k, sheet := range e.changed {
-		was := e.wasEmpty[k]
+	var changed, fresh Marks
+	for k, sheet := range e.changed.all() {
+		was := e.wasEmpty.has(k)
 		if k.sheet == strings.ToLower(target) {
 			r, c, ok := move(k.row, k.col)
 			if !ok {
@@ -502,9 +501,9 @@ func (e *Editor) relines(target string, cols, whole bool, ins *lineInsert, rewri
 			}
 			k.row, k.col = r, c
 		}
-		changed[k] = sheet
+		changed.add(k, sheet)
 		if was {
-			fresh[k] = true
+			fresh.add(k, sheet)
 		}
 	}
 	e.moveArrays(func(k cellKey) (cellKey, bool) {
@@ -779,7 +778,7 @@ func (e *Editor) dropResult(sheet string, anchor [2]int, rg grid.Range, move fun
 			if !ok {
 				continue
 			}
-			if _, written := e.changed[keyOf(sheet, r, c)]; written {
+			if e.changed.has(keyOf(sheet, r, c)) {
 				continue
 			}
 			cell := grid.CellName(r, c)
@@ -865,15 +864,16 @@ func (e *Editor) sheetEdit(from, to string, copy bool, rewrite func(string) stri
 		k.sheet = strings.ToLower(to)
 		return k, to != ""
 	}
-	changed := map[cellKey]string{}
-	wasEmpty := map[cellKey]bool{}
-	for k, sheet := range e.changed {
+	var changed, wasEmpty Marks
+	for k, sheet := range e.changed.all() {
 		if k2, ok := move(k); ok {
 			if k2 != k {
 				sheet = to
 			}
-			changed[k2] = sheet
-			wasEmpty[k2] = e.wasEmpty[k]
+			changed.add(k2, sheet)
+			if e.wasEmpty.has(k) {
+				wasEmpty.add(k2, sheet)
+			}
 		}
 	}
 	e.wasEmpty = wasEmpty

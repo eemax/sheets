@@ -343,7 +343,7 @@ func (e *Editor) spillAgain() bool {
 		if e.recompute[keyOf(sheet, a[0], a[1])] {
 			return
 		}
-		for k := range e.changed {
+		for k := range e.changed.all() {
 			if strings.EqualFold(k.sheet, sheet) && k.row >= a[0] && k.col >= a[1] && (k.row != a[0] || k.col != a[1]) {
 				e.mustRecompute(sheet, a[0], a[1])
 				found = true

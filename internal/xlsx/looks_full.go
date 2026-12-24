@@ -381,7 +381,7 @@ func (e *Editor) typedLook(sheet string, row, col int, v input.Value, first bool
 		own = 0
 	}
 	tc := e.typed[k]
-	if tc == nil && first && e.wasEmpty[k] && !v.IsEmpty() {
+	if tc == nil && first && e.wasEmpty.has(k) && !v.IsEmpty() {
 		took, beyond := -1, ApartKind("")
 		if _, ok := e.newRows[keyOf(sheet, row, 0)]; ok || e.settled[keyOf(sheet, row, 0)] {
 			if cur != 0 {

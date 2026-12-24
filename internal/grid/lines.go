@@ -23,6 +23,47 @@ func (s *Sheet) OwnRow(row int) {
 	}
 }
 
+// Rows made anew one after another take their cells of Own, which makes many at a time
+// once there are some.
+type Own struct {
+	room []Cell
+	made int
+}
+
+// OwnRowOf is OwnRow with room for the cells to column col.
+func (s *Sheet) OwnRowOf(own *Own, row, col int) {
+	if row < 1 || row > len(s.rows) {
+		return
+	}
+	was := s.rows[row-1]
+	now := own.Cells(max(len(was), col))[:len(was)]
+	copy(now, was)
+	s.rows[row-1] = now
+}
+
+// Cells makes room for n cells.
+func (o *Own) Cells(n int) []Cell {
+	if len(o.room) < n {
+		o.room = make([]Cell, max(n, min(o.made, Room)))
+	}
+	out := o.room[:n:n]
+	o.room = o.room[n:]
+	o.made += n
+	return out
+}
+
+// PutRow has a row be these cells, which another sheet may hold too.
+func (s *Sheet) PutRow(row int, cells []Cell) {
+	if len(cells) == 0 && row > len(s.rows) {
+		return
+	}
+	for len(s.rows) < row {
+		s.rows = append(s.rows, nil)
+	}
+	s.rows[row-1] = cells
+	s.maxCol = max(s.maxCol, len(cells))
+}
+
 // PutRows puts n empty rows before row at, and TakeRows takes rows from..to out: the
 // cells alone, not what the sheet says of its rows.
 func (s *Sheet) PutRows(at, n int) {

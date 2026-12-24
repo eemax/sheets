@@ -286,3 +286,6 @@ func (r *reading) cyclic(fs []*formulaAt, arrays func(sheet string) []grid.Range
 func (r *reading) values(i int, _ *formulaAt) ([]formula.Ref, bool) {
 	return r.reads[i].values, r.reads[i].whole
 }
+
+// lots is sideBySide for work that is large each time.
+func lots(n int, fn func(from, to int)) { sideBySideIn(n, 1, fn) }

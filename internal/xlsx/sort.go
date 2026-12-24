@@ -322,28 +322,14 @@ func (e *Editor) SortRange(sheet string, r grid.Range, keys []SortKey) (SortResu
 	if err := e.unshareSheet(sheet); err != nil {
 		return res, err
 	}
-	b, err := e.take(sheet, r)
+	done, err := e.sortRows(sheet, r, perm, to)
 	if err != nil {
 		return res, err
 	}
-	e.dropArrays(sheet, r) // arrays in one cell go with their rows (see put)
-	moved := map[[2]int]*taken{}
-	for k, h := range b.cells {
-		moved[[2]int{to[k[0]], k[1]}] = h
-	}
-	if err := e.wipe(sheet, r, moved, pasteAll); err != nil {
-		return res, err
-	}
-	for _, k := range inOrder(moved) {
-		h, text := moved[k], ""
-		row := r.R1 + k[0]
-		if h.formula != "" {
-			text = formula.Shift(h.formula, row-(r.R1+perm[k[0]]), 0)
-		}
-		if err := e.put(sheet, row, r.C1+k[1], h, text, pasteAll); err != nil {
+	if !done {
+		if err := e.sortCells(sheet, r, perm, to); err != nil {
 			return res, err
 		}
-		e.carry(keyOf(sheet, row, r.C1+k[1]), h, text)
 	}
 	if outline != nil {
 		if err := outline.reorder(r.R1, perm); err != nil {
@@ -360,6 +346,43 @@ func (e *Editor) SortRange(sheet string, r grid.Range, keys []SortKey) (SortResu
 		return row, col, true
 	}})
 	return res, nil
+}
+
+// sortCells puts the cells of r in their new order one by one.
+func (e *Editor) sortCells(sheet string, r grid.Range, perm, to []int) error {
+	b, err := e.take(sheet, r)
+	if err != nil {
+		return err
+	}
+	e.dropArrays(sheet, r) // arrays in one cell go with their rows (see put)
+	moved := &heldCells{}
+	for k, h := range b.cells.all() {
+		moved.put([2]int{to[k[0]], k[1]}, h)
+	}
+	if err := e.wipe(sheet, r, moved, pasteAll); err != nil {
+		return err
+	}
+	quick, err := e.blockPut(sheet, pasteAll)
+	if err != nil {
+		return err
+	}
+	for k, h := range moved.all() {
+		text := ""
+		row := r.R1 + k[0]
+		if h.formula != "" {
+			text = formula.Shift(h.formula, row-(r.R1+perm[k[0]]), 0)
+		}
+		if done, err := quick.put(row, r.C1+k[1], h, text); err != nil {
+			return err
+		} else if done {
+			continue
+		}
+		if err := e.put(sheet, row, r.C1+k[1], h, text, pasteAll); err != nil {
+			return err
+		}
+		e.carry(keyOf(sheet, row, r.C1+k[1]), h, text)
+	}
+	return nil
 }
 
 // mergesOn lists a sheet's merged cells as they are now.

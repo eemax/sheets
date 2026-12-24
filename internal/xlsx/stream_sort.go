@@ -28,6 +28,7 @@ type rowsSorted struct {
 	r     grid.Range
 	to    []int          // to[i]: where the row at offset i of r went
 	wb    *grid.Workbook // as opened
+	thin  *thinSort      // without the file: then neither of these
 	// part is the sheet's part with the rows in their new order, was as the
 	// file has it.
 	part, was []byte
@@ -42,14 +43,11 @@ func (o *rowsSorted) in(sheet string, row, col int) bool {
 func (s *StreamEditor) SortRange(sheet string, r grid.Range, keys []SortKey) (SortResult, error) {
 	none := SortResult{}
 	sh := s.wb.Sheet(sheet)
-	if sh == nil || s.sorted != nil || s.filtered != nil || len(s.ops) > 0 || len(s.changed) > 0 || len(s.edits) > 0 {
+	if sh == nil || s.sorted != nil || s.filtered != nil || len(s.ops) > 0 || s.changed.Len() > 0 || len(s.edits) > 0 {
 		return none, errUpgrade
 	}
 	if s.anySpills() || s.anyLegacy() || s.anyWhatIf() {
 		return none, errUpgrade // arrays, whose results may move or be laid out anew
-	}
-	if err := s.settle(); err != nil { // the sheet's part is read here
-		return none, err
 	}
 	sheet = sh.Name
 	used := sh.Used()
@@ -107,9 +105,16 @@ func (s *StreamEditor) SortRange(sheet string, r grid.Range, keys []SortKey) (So
 	}
 
 	// The cells as they stand after it.
-	now := sh.CloneRows(r.R1, r.R2)
+	now := sh.Share()
+	var made grid.Own
 	carried := map[cellKey]carryKind{}
 	for i, from := range p.perm {
+		src := sh.Row(r.R1 + from)
+		if r.C1 == 1 && len(src) <= r.C2 && sh.RowLen(r.R1+i) <= r.C2 && !slices.ContainsFunc(src, func(c grid.Cell) bool { return c.Formula != "" }) {
+			now.PutRow(r.R1+i, src) // the row itself
+			continue
+		}
+		now.OwnRowOf(&made, r.R1+i, max(min(len(src), r.C2), sh.RowLen(r.R1+i)))
 		for col := r.C1; col <= r.C2; col++ {
 			was := sh.At(r.R1+from, col)
 			if was == nil && sh.At(r.R1+i, col) == nil {
@@ -129,26 +134,33 @@ func (s *StreamEditor) SortRange(sheet string, r grid.Range, keys []SortKey) (So
 			now.Set(r.R1+i, col, c)
 		}
 	}
-	read, err := s.p.read(s.parts[sheet])
+	var read, part []byte
+	thin, touched, ok, err := s.sortRows(sheet, r, used, p.perm)
 	if err != nil {
 		return none, err
 	}
-	part, touched, ok := sortPart(read, r, used, p.perm, func(row, col int) string { return now.Get(row, col).Formula })
+	if thin == nil && ok {
+		if err := s.settle(); err != nil { // the sheet's part is read here
+			return none, err
+		}
+		if read, err = s.p.read(s.parts[sheet]); err != nil {
+			return none, err
+		}
+		part, touched, ok = sortPart(read, r, used, p.perm, func(row, col int) string { return now.Get(row, col).Formula })
+	}
 	if !ok || s.restyles(sheet, sh, touched) {
 		return none, errUpgrade
 	}
 
 	before := *s
-	before.changed, before.extent, before.expand = maps.Clone(s.changed), maps.Clone(s.extent), maps.Clone(s.expand)
-	s.sorted = &rowsSorted{sheet: sheet, r: r, to: p.to, wb: s.wb, part: part, was: read}
+	before.changed, before.extent, before.expand = s.changed.clone(), maps.Clone(s.extent), maps.Clone(s.expand)
+	s.sorted = &rowsSorted{sheet: sheet, r: r, to: p.to, wb: s.wb, thin: thin, part: part, was: read}
 	wb := *s.wb
 	wb.Sheets = slices.Clone(wb.Sheets)
 	wb.Sheets[slices.Index(wb.Sheets, sh)] = now
 	s.wb, s.carried, s.known = &wb, carried, nil
 	k := strings.ToLower(sheet)
-	for pos := range touched {
-		s.changed[cellKey{k, pos[0], pos[1]}] = sheet
-	}
+	s.changed.JoinSheet(k, sheet, touched)
 	s.extent[k] = used
 	s.expand[k] = hasShared(sh)
 	// The results, now: where they need more of the workbook than is read
@@ -185,7 +197,7 @@ func qualified(ts []tableNow, text string, row, col int) string {
 
 // restyles tells whether recorded styling is over a cell the sort reached that
 // was empty: it is laid over it anew (see Editor.restyleWritten).
-func (s *StreamEditor) restyles(sheet string, sh *grid.Sheet, touched map[[2]int]bool) bool {
+func (s *StreamEditor) restyles(sheet string, sh *grid.Sheet, touched *CellSet) bool {
 	recs, _, err := rawRecords(s.data)
 	if err != nil {
 		return true
@@ -194,9 +206,9 @@ func (s *StreamEditor) restyles(sheet string, sh *grid.Sheet, touched map[[2]int
 		if rec.Kind != "style" || !strings.EqualFold(rec.Sheet, sheet) {
 			continue
 		}
-		for pos := range touched {
-			if c := sh.At(pos[0], pos[1]); (c == nil || c.IsEmpty()) &&
-				slices.ContainsFunc(rec.Areas, func(a grid.Range) bool { return a.Contains(pos[0], pos[1]) }) {
+		for row, col := range touched.All() {
+			if c := sh.At(row, col); (c == nil || c.IsEmpty()) &&
+				slices.ContainsFunc(rec.Areas, func(a grid.Range) bool { return a.Contains(row, col) }) {
 				return true
 			}
 		}
@@ -221,24 +233,14 @@ type partCell struct {
 // without its result. It gives the cells reached too, where content or a look
 // went or came from. False when the part holds something a sort does not carry
 // this way.
-func sortPart(b []byte, r, used grid.Range, perm []int, text func(row, col int) string) ([]byte, map[[2]int]bool, bool) {
+func sortPart(b []byte, r, used grid.Range, perm []int, text func(row, col int) string) ([]byte, *CellSet, bool) {
 	at := bytes.Index(b, []byte("<sheetData>"))
 	if at < 0 {
 		return nil, nil, false
 	}
 	at += len("<sheetData>")
-	touched := map[[2]int]bool{}
-	for _, c := range colStyles(b[:at]) { // every cell there shows its column's look, or has one of its own
-		for col := max(c[0], r.C1); col <= min(c[1], r.C2); col++ {
-			last := r.R2
-			if r.Rows() > 10000 {
-				last = min(last, used.R2)
-			}
-			for row := r.R1; row <= last; row++ {
-				touched[[2]int{row, col}] = true
-			}
-		}
-	}
+	touched := &CellSet{}
+	columnsReached(touched, b[:at], r, used)
 	rows := make([]partRow, r.Rows())
 	from, to, before := -1, at, 0 // where the rows of r are in b
 	for i := at; ; {
@@ -307,11 +309,27 @@ func sortPart(b []byte, r, used grid.Range, perm []int, text func(row, col int) 
 			return nil, nil, false
 		}
 		for _, at := range m.looks {
-			touched[at] = true
+			touched.Add(at[0], at[1])
 		}
 		out = append(out, m.xml...)
 	}
 	return append(out, b[to:]...), touched, true
+}
+
+// columnsReached adds the cells of r in columns that have a look: every cell there
+// shows it, or has one of its own.
+func columnsReached(touched *CellSet, head []byte, r, used grid.Range) {
+	for _, c := range colStyles(head) {
+		for col := max(c[0], r.C1); col <= min(c[1], r.C2); col++ {
+			last := r.R2
+			if r.Rows() > 10000 {
+				last = min(last, used.R2)
+			}
+			for row := r.R1; row <= last; row++ {
+				touched.Add(row, col)
+			}
+		}
+	}
 }
 
 // sortedRow is the i-th row of those sorted, which was the p-th; ok is false
@@ -374,7 +392,7 @@ func sortedRow(rows []partRow, r grid.Range, i, p int, text func(row, col int) s
 // are.
 func readRow(b []byte, tag int) (partRow, bool) {
 	row := partRow{tag: b[:tag]}
-	if _, _, _, styled := attrIn(row.tag, "s"); styled || bytes.Contains(row.tag, []byte(" customFormat=")) {
+	if own, _, _, _ := attrIn(row.tag, "customFormat"); truthy(string(own)) {
 		return row, false
 	}
 	if tag == len(b) {

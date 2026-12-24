@@ -93,6 +93,26 @@ func (x *sheetFile) GetCellStyle(sheet, cell string) (int, error) {
 	return s.styleOf(x, row, col)
 }
 
+// styleAt and styleOver are GetCellStyle and SetCellStyle by the numbers of rows and
+// columns: a whole column asks for its cells one by one.
+func (x *sheetFile) styleAt(sheet string, row, col int) (int, error) {
+	if s := x.on(sheet); s != nil {
+		return s.styleOf(x, row, col)
+	}
+	return x.f.GetCellStyle(sheet, grid.CellName(row, col))
+}
+
+func (x *sheetFile) styleOver(sheet string, r grid.Range, id int) error {
+	if s := x.on(sheet); s != nil {
+		if err := x.isStyle(id); err != nil {
+			return err
+		}
+		s.style(r, int32(id))
+		return nil
+	}
+	return x.f.SetCellStyle(sheet, grid.CellName(r.R1, r.C1), grid.CellName(r.R2, r.C2), id)
+}
+
 func (x *sheetFile) SetCellStyle(sheet, from, to string, id int) error {
 	s, r1, c1, err := x.at(sheet, from, false)
 	if s == nil {

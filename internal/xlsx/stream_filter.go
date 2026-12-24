@@ -55,7 +55,7 @@ func (f *rowsFiltered) on(sheet string) bool {
 func (s *StreamEditor) Filter(sheet string, o FilterOptions) (FilterResult, error) {
 	none := FilterResult{}
 	sh := s.wb.Sheet(sheet)
-	if sh == nil || s.sorted != nil || s.filtered != nil || len(s.ops) > 0 || len(s.changed) > 0 || len(s.edits) > 0 {
+	if sh == nil || s.sorted != nil || s.filtered != nil || len(s.ops) > 0 || s.changed.Len() > 0 || len(s.edits) > 0 {
 		return none, errUpgrade
 	}
 	unknown := false

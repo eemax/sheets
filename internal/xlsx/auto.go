@@ -81,7 +81,7 @@ func (a *Auto) full() (*Editor, error) {
 	}
 	if by := thinOf(a.path); by != nil && a.s.st != nil {
 		switch {
-		case len(a.s.ops)+len(a.s.changed) > 0 || a.s.filtered != nil || a.s.sorted != nil:
+		case len(a.s.ops)+a.s.changed.Len() > 0 || a.s.filtered != nil || a.s.sorted != nil:
 			by.whole("the edit began with rows")
 		case by.Why() == "":
 			e, err := thinly(a.path, a.s.st, by)
@@ -107,7 +107,7 @@ func (a *Auto) full() (*Editor, error) {
 		a.s.wb.Path = ""
 		return a.s.wb, a.s.laid()
 	}
-	if len(a.s.ops) > 0 || len(a.s.changed) > 0 || a.s.filtered != nil {
+	if len(a.s.ops) > 0 || a.s.changed.Len() > 0 || a.s.filtered != nil {
 		var err error
 		a.s.laysOut, a.s.written = true, map[cellKey]bool{}
 		if data, err = a.s.Render(); err != nil {
@@ -131,7 +131,7 @@ func (a *Auto) full() (*Editor, error) {
 		// What the streaming part wrote is still this session's.
 		e.appended, e.handed = a.s.appended, a.s.changed
 		e.typed, e.settled = a.s.typedCells(e), map[cellKey]bool{}
-		e.blanks = map[cellKey]bool{}
+		e.blanks = Marks{}
 		for sheet, cells := range a.s.edits {
 			for pos, c := range cells {
 				if sh := e.wb.Sheet(sheet); sh != nil && c.v.Kind == grid.Number {
@@ -154,7 +154,7 @@ func (a *Auto) full() (*Editor, error) {
 					}
 				}
 				if c.blank {
-					e.blanks[cellKey{sheet, pos[0], pos[1]}] = true
+					e.blanks.Add(sheet, sheet, pos[0], pos[1])
 				}
 			}
 		}

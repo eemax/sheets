@@ -33,8 +33,10 @@ func (c *Change) findEmpty() []Fix {
 		col   int
 	}
 	filled := map[column][]int{}
-	for p := range c.run.Written() {
-		filled[column{p.Sheet, p.Col}] = append(filled[column{p.Sheet, p.Col}], p.Row)
+	for sheet, cells := range c.run.Wrote().Sheets() {
+		for row, col := range cells.All() {
+			filled[column{sheet, col}] = append(filled[column{sheet, col}], row)
+		}
 	}
 	var out []Fix
 	for _, sh := range wb.Sheets {

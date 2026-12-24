@@ -2,7 +2,6 @@ package xlsx
 
 import (
 	"math"
-	"slices"
 	"strings"
 
 	"github.com/eemax/sheets/internal/grid"
@@ -29,21 +28,42 @@ func (e *Editor) give(sheet string, rs ...grid.Range) {
 	}
 }
 
-// giveCells is give for single cells, their rows run by run.
-func (e *Editor) giveCells(sheet string, cells map[[2]int]bool) {
-	keys := make([][2]int, 0, len(cells))
-	for k := range cells {
-		keys = append(keys, k)
-	}
-	slices.SortFunc(keys, func(a, b [2]int) int { return slices.Compare(a[:], b[:]) })
-	for i := 0; i < len(keys); {
-		j := i + 1
-		for j < len(keys) && keys[j][0] == keys[i][0] && keys[j][1] == keys[j-1][1]+1 {
-			j++
+// giveCells is give for single cells: each run of them in a row, with the same run of
+// the rows below.
+func (e *Editor) giveCells(sheet string, cells *CellSet) {
+	var row, below []grid.Range // the runs of the row looked at; those still going down
+	at := 0
+	flush := func() {
+		same := len(row) == len(below) && len(row) > 0 && below[0].R2 == at-1
+		for i := range row {
+			same = same && row[i].C1 == below[i].C1 && row[i].C2 == below[i].C2
 		}
-		e.give(sheet, grid.Range{R1: keys[i][0], C1: keys[i][1], R2: keys[i][0], C2: keys[j-1][1]})
-		i = j
+		if same {
+			for i := range below {
+				below[i].R2 = at
+			}
+		} else {
+			for _, r := range below {
+				e.give(sheet, r)
+			}
+			below = append(below[:0], row...)
+		}
+		row = row[:0]
 	}
+	for r, c := range cells.All() {
+		if r != at {
+			flush()
+			at = r
+		}
+		if n := len(row); n > 0 && row[n-1].C2 == c-1 {
+			row[n-1].C2 = c
+		} else {
+			row = append(row, grid.Range{R1: r, C1: c, R2: r, C2: c})
+		}
+	}
+	flush()
+	at++
+	flush()
 }
 
 // partsOver are the ranges as far as they are in r: whole for none.

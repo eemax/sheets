@@ -69,7 +69,7 @@ func filteredWith(t *testing.T, data []byte, sheet string, o FilterOptions, full
 		for _, c := range ef.Results {
 			seen[fmt.Sprintf("result %+v", c)] = true
 		}
-		if len(ef.Written)+len(ef.Ops)+len(ef.Looks)+len(ef.Kept)+len(ef.Apart)+len(ef.Went) > 0 {
+		if ef.Written.Len()+len(ef.Ops)+len(ef.Looks)+len(ef.Kept)+len(ef.Apart)+len(ef.Went) > 0 {
 			seen[fmt.Sprintf("other %+v", ef)] = true
 		}
 	}

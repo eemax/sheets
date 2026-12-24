@@ -64,8 +64,8 @@ type HeldRun struct {
 	report    string
 	unmade    error // why there is none
 	left      []Offer
-	rowsOnce  fault.Once
-	rows      map[cellPos]bool
+	wroteOnce fault.Once
+	wrote     xlsx.Marks
 }
 
 // StepError is a command that failed: nothing was changed.
@@ -449,24 +449,16 @@ func ParseSteps(script string) ([]HeldStep, error) {
 	return out, nil
 }
 
-// Written are the cells the commands wrote, where they stand now.
-func (r *HeldRun) Written() map[xlsx.CellAt]bool {
-	out := make(map[xlsx.CellAt]bool, len(r.session.written))
-	r.session.eachWritten(func(p cellPos) {
-		out[xlsx.CellAt{Sheet: p.sheet, Row: p.row, Col: p.col}] = true
+// Wrote are the cells the commands wrote, where they stand now, those of a sheet of
+// values among them.
+func (r *HeldRun) Wrote() *xlsx.Marks {
+	r.wroteOnce.Do(func() {
+		r.wrote.Join(&r.session.written)
+		if s := r.session; s.cells.Any() && len(s.order) > 0 {
+			r.wrote.JoinSheet(strings.ToLower(s.order[0]), s.order[0], &s.cells) // the one there is
+		}
 	})
-	return out
-}
-
-// WroteRow tells whether a command wrote in a row.
-func (r *HeldRun) WroteRow(sheet string, row int) bool {
-	r.rowsOnce.Do(func() {
-		r.rows = map[cellPos]bool{}
-		r.session.eachWritten(func(p cellPos) {
-			r.rows[cellPos{sheet: p.sheet, row: p.row}] = true
-		})
-	})
-	return r.rows[cellPos{sheet: strings.ToLower(sheet), row: row}]
+	return &r.wrote
 }
 
 // StepLine writes a step as a line of a script.

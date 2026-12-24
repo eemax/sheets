@@ -369,7 +369,7 @@ func (e *Editor) DeleteName(name, sheet string) (NameChange, error) {
 // formulas on all sheets (each as it is stored: plain, shared, array),
 // conditional formats, validations, charts, other names and table formulas.
 func (e *Editor) RenameName(name, sheet, to string) (NameChange, error) {
-	if len(e.changed) > 0 || e.lines != nil || e.patches.renameName != nil || e.sheetsChanged {
+	if e.changed.Len() > 0 || e.lines != nil || e.patches.renameName != nil || e.sheetsChanged {
 		return NameChange{}, errors.New("internal error: a name is renamed in the workbook as saved")
 	}
 	list := e.namesList()

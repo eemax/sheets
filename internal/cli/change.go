@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"sort"
@@ -242,9 +243,9 @@ type session struct {
 	after      []byte
 	started    bool
 	valuesOnly bool
-	cells      xlsx.CellSet       // what it wrote of a sheet of values, by Effects.Cells
-	uncounted  bool               // an undo: nothing counted, only features and lint compared
-	written    map[cellPos]string // sheet as spelled
+	cells      xlsx.CellSet // what it wrote of a sheet of values, by Effects.Cells
+	uncounted  bool         // an undo: nothing counted, only features and lint compared
+	written    xlsx.Marks
 	results    map[cellPos]*resultTrack
 	ops        []xlsx.LineOp
 	order      []string                 // sheet names, in order, for listing
@@ -268,7 +269,7 @@ type session struct {
 }
 
 func newSession(path string) *session {
-	return &session{path: path, written: map[cellPos]string{}, results: map[cellPos]*resultTrack{}, looks: map[cellPos]xlsx.NewLook{}, apart: map[cellPos]xlsx.Apart{}, kept: map[cellPos]xlsx.Kept{}}
+	return &session{path: path, results: map[cellPos]*resultTrack{}, looks: map[cellPos]xlsx.NewLook{}, apart: map[cellPos]xlsx.Apart{}, kept: map[cellPos]xlsx.Kept{}}
 }
 
 // batchSession follows a batch (sheets do, sheets script) from the file as
@@ -334,18 +335,6 @@ func (s *session) add(ed book.Editor) {
 	}
 }
 
-// eachWritten calls fn for the cells written, those of a sheet of values among
-// them.
-func (s *session) eachWritten(fn func(cellPos)) {
-	for p := range s.written {
-		fn(p)
-	}
-	if s.cells.Len() > 0 && len(s.order) > 0 {
-		sheet := strings.ToLower(s.order[0]) // the one there is
-		s.cells.Each(func(row, col int) { fn(cellPos{sheet: sheet, row: row, col: col}) })
-	}
-}
-
 // effects takes in one part of a session: its moves of rows, columns and
 // sheets carry what earlier parts found to where it is now.
 func (s *session) effects(ef xlsx.Effects) {
@@ -363,10 +352,13 @@ func (s *session) effects(ef xlsx.Effects) {
 				return q.row, q.col, ok
 			})
 		}
-		written := map[cellPos]string{}
-		for p, sheet := range s.written {
-			if q, name, ok := opMove(op, p, sheet); ok {
-				written[q] = name
+		var written xlsx.Marks
+		for key, cells := range s.written.Sheets() {
+			sheet := s.written.Name(key)
+			for row, col := range cells.All() {
+				if q, name, ok := opMove(op, cellPos{key, row, col}, sheet); ok {
+					written.Add(q.sheet, name, q.row, q.col)
+				}
 			}
 		}
 		results := map[cellPos]*resultTrack{}
@@ -418,19 +410,16 @@ func (s *session) effects(ef xlsx.Effects) {
 	}
 	s.cells.Join(&ef.Cells)
 	s.given, s.hides = append(s.given, ef.Given...), s.hides || ef.Hid
-	for _, c := range ef.Written {
-		delete(s.typed, cellPos{strings.ToLower(c.Sheet), c.Row, c.Col})
-	}
+	maps.DeleteFunc(s.typed, func(p cellPos, _ xlsx.TypedCell) bool { return ef.Written.Has(p.sheet, p.row, p.col) })
 	for _, c := range ef.Typed {
 		if s.typed == nil {
 			s.typed = map[cellPos]xlsx.TypedCell{}
 		}
 		s.typed[cellPos{c.Sheet, c.Row, c.Col}] = c
 	}
-	for _, c := range ef.Written { // left empty before, and written since
-		delete(s.apart, cellPos{strings.ToLower(c.Sheet), c.Row, c.Col})
-		delete(s.kept, cellPos{strings.ToLower(c.Sheet), c.Row, c.Col})
-	}
+	// Left empty before, and written since.
+	maps.DeleteFunc(s.apart, func(p cellPos, _ xlsx.Apart) bool { return ef.Written.Has(p.sheet, p.row, p.col) })
+	maps.DeleteFunc(s.kept, func(p cellPos, _ xlsx.Kept) bool { return ef.Written.Has(p.sheet, p.row, p.col) })
 	for _, c := range ef.Kept {
 		s.kept[cellPos{strings.ToLower(c.Sheet), c.Row, c.Col}] = c
 	}
@@ -457,15 +446,11 @@ func (s *session) effects(ef xlsx.Effects) {
 		}
 		s.results[p] = &resultTrack{sheet: rc.Sheet, written: rc.Written, carried: rc.Carried, blank: rc.Blank, reached: rc.Reached, before: rc.Before, was: rc.Was, stale: rc.Stale, after: rc.After, now: rc.Now, why: rc.Why}
 	}
-	for _, w := range ef.Written {
-		p := cellPos{strings.ToLower(w.Sheet), w.Row, w.Col}
-		s.written[p] = w.Sheet
-		if !mine[p] {
-			// Written over with something else: what it computed before is
-			// gone with it.
-			delete(s.results, p)
-		}
-	}
+	s.written.Join(&ef.Written)
+	// Written over with something else: what it computed before is gone with it.
+	maps.DeleteFunc(s.results, func(p cellPos, _ *resultTrack) bool {
+		return !mine[p] && ef.Written.Has(p.sheet, p.row, p.col)
+	})
 }
 
 // follows tells whether the session holds a result for the cell (s may be
@@ -642,12 +627,12 @@ func (s *session) renamed() map[string]string {
 
 // report works out the short form.
 func (s *session) report() *changeReport {
-	r := &changeReport{ValuesOnly: s.valuesOnly, Uncounted: s.uncounted, Cells: len(s.written)}
+	r := &changeReport{ValuesOnly: s.valuesOnly, Uncounted: s.uncounted, Cells: s.written.Len()}
 	if s.valuesOnly {
 		var cells xlsx.CellSet // s stays as it is: others may be reading it
 		cells.Join(&s.cells)
-		for p := range s.written { // by a step of the full editor
-			cells.Add(p.row, p.col)
+		for _, own := range s.written.Sheets() { // by a step of the full editor
+			cells.Join(own)
 		}
 		r.Cells = cells.Len()
 		return r
@@ -678,8 +663,7 @@ func (s *session) report() *changeReport {
 	var whyOrder []string
 	for _, p := range keys {
 		t := s.results[p]
-		_, w := s.written[p]
-		w = w || t.written
+		w := t.written || s.written.Has(p.sheet, p.row, p.col)
 		ref := grid.FormatRef(t.sheet, grid.Range{R1: p.row, C1: p.col, R2: p.row, C2: p.col})
 		before := ""
 		if !w && t.was {

@@ -100,8 +100,8 @@ func writtenIn(ed Editor) int {
 			})
 		}
 		set.Join(&ef.Cells)
-		for _, c := range ef.Written {
-			set.Add(c.Row, c.Col)
+		for _, own := range ef.Written.Sheets() {
+			set.Join(own)
 		}
 	}
 	return set.Len()

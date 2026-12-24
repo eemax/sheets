@@ -376,7 +376,7 @@ func TestFreshCaches(t *testing.T) {
 		`<c:cat><c:strRef><c:f>Data!$A$2:$A$4</c:f><c:strCache><c:ptCount val="3"/></c:strCache></c:strRef></c:cat>` +
 		`<c:val><c:numRef><c:f>Data!$B$2:$B$4</c:f><c:numCache><c:formatCode>General</c:formatCode><c:ptCount val="3"/></c:numCache></c:numRef></c:val></c:ser>` +
 		`<val><numRef><f>Other!$B$2:$B$4</f><numCache/></numRef></val>`
-	out := string(freshCaches([]byte(in), nil, map[string][][2]int{"data": {{3, 2}}}))
+	out := string(freshCaches([]byte(in), nil, marksOf("data", 3, 2)))
 	// The values took in the changed B3 and lose their cache; the series
 	// name and categories keep theirs, as does the other sheet's series.
 	want := `<c:ser><c:tx><c:strRef><c:f>Data!$B$1</c:f><c:strCache><c:ptCount val="1"/><c:pt idx="0"><c:v>Units</c:v></c:pt></c:strCache></c:strRef></c:tx>` +
@@ -741,4 +741,10 @@ func TestNativeAggregatesRunning(t *testing.T) {
 	if v, ok := native(nil, &formulaAt{sheet: "S", text: "SUM(A$1:A5)"}); !ok || v.Num != 15 {
 		t.Errorf("SUM(A$1:A5) after the rest = %+v %v", v, ok)
 	}
+}
+
+func marksOf(sheet string, row, col int) *Marks {
+	m := &Marks{}
+	m.Add(sheet, sheet, row, col)
+	return m
 }

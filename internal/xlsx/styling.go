@@ -698,7 +698,7 @@ func runText(r grid.Run, name func(int) string) string {
 // wrote that were empty before: rows appended to a styled table get its
 // look, as they would in Excel.
 func (e *Editor) restyleWritten() error {
-	if len(e.changed) == 0 {
+	if e.changed.Len() == 0 {
 		return nil
 	}
 	recs := e.Records()
@@ -707,8 +707,8 @@ func (e *Editor) restyleWritten() error {
 	}
 	fresh := map[cellKey]bool{}
 	box := map[string]grid.Range{}
-	for k := range e.changed {
-		if !e.wasEmpty[k] {
+	for k := range e.changed.all() {
+		if !e.wasEmpty.has(k) {
 			continue
 		}
 		fresh[k] = true

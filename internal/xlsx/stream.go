@@ -91,7 +91,7 @@ type StreamEditor struct {
 	condsRead map[string][]map[string]lineEdit  // see recordEdits
 	edits     map[string]map[[2]int]*streamCell // lower-cased sheet → cell where it is now → content
 	expand    map[string]bool                   // lower-cased sheets whose shared formulas are written out
-	changed   map[cellKey]string
+	changed   Marks
 	unsettled bool // its charts are looked after by who has the cells they read
 	recompute map[cellKey]bool
 	extent    map[string]grid.Range // used range by lower-cased sheet, where edits grew it
@@ -165,7 +165,7 @@ func (s *StreamEditor) mergesNow(sheet string) []grid.Range {
 
 func newStream(path string) *StreamEditor {
 	return &StreamEditor{path: path, edits: map[string]map[[2]int]*streamCell{}, expand: map[string]bool{},
-		changed: map[cellKey]string{}, recompute: map[cellKey]bool{}, extent: map[string]grid.Range{}}
+		recompute: map[cellKey]bool{}, extent: map[string]grid.Range{}}
 }
 
 func openStream(path string, data []byte) (*StreamEditor, error) {
@@ -612,7 +612,7 @@ func (s *StreamEditor) spilling(sheet string, row, col int) bool {
 }
 
 func (s *StreamEditor) touch(sheet string, row, col int) {
-	s.changed[keyOf(sheet, row, col)] = sheet
+	s.changed.add(keyOf(sheet, row, col), sheet)
 	k := strings.ToLower(sheet)
 	x, ok := s.extent[k]
 	if !ok {
@@ -759,7 +759,7 @@ func (s *StreamEditor) InsertRows(sheet string, at, n int) error {
 func (s *StreamEditor) checkpoint() (back func()) {
 	was := *s
 	was.ops, was.warnings, was.did = slices.Clone(s.ops), slices.Clone(s.warnings), slices.Clone(s.did)
-	was.expand, was.changed, was.recompute = maps.Clone(s.expand), maps.Clone(s.changed), maps.Clone(s.recompute)
+	was.expand, was.changed, was.recompute = maps.Clone(s.expand), s.changed.clone(), maps.Clone(s.recompute)
 	was.extent, was.appended = maps.Clone(s.extent), maps.Clone(s.appended)
 	was.edits = make(map[string]map[[2]int]*streamCell, len(s.edits))
 	for k, cells := range s.edits {
@@ -917,10 +917,10 @@ func (s *StreamEditor) lines(sheet string, op streamOp) error {
 			recompute[k2] = true
 		}
 	}
-	changed := map[cellKey]string{}
-	for k, v := range s.changed {
+	var changed Marks
+	for k, v := range s.changed.all() {
 		if k2, ok := rekey(k); ok {
-			changed[k2] = v
+			changed.add(k2, v)
 		}
 	}
 	s.recompute, s.changed, s.typedAs = recompute, changed, s.typedAs.moved(rekey)

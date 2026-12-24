@@ -73,7 +73,7 @@ func TestEditsKeepTheRest(t *testing.T) {
 						if strings.Contains(err.Error(), "internal error") {
 							t.Errorf("%s: %v", name, err)
 						}
-						if n := len(e.Effects()[0].Ops); n != 0 || len(e.changed) != 0 {
+						if n := len(e.Effects()[0].Ops); n != 0 || e.changed.Len() != 0 {
 							t.Errorf("%s: refused (%v), with changes made", name, err)
 						}
 						e.Close()

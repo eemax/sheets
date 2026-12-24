@@ -63,7 +63,9 @@ func chainForms(t *testing.T) (all [][]HeldStep) {
 		add(form)
 	}
 	add("chart add B Deals --x Name --y Units --type line --at Calc!H20")
-	add("sort B Data!A1:F9 C:desc")
+	for _, form := range []string{"Data!A1:F9 C:desc", "Data!B2:C9 C", "Deals Units:desc", "Deals!A2:C6 B", "Away!A1:C6 A:desc", "Calc!D5:E9 D"} {
+		add("sort B " + form)
+	}
 	return all
 }
 

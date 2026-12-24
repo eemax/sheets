@@ -547,7 +547,7 @@ var (
 // follow moved rows and columns, and a reference whose range moved or
 // takes in a changed cell loses its cached copy of the data, which Excel
 // rebuilds on open, rather than show old numbers.
-func freshCaches(b []byte, rewrites []func(string) string, touched map[string][][2]int) []byte {
+func freshCaches(b []byte, rewrites []func(string) string, touched *Marks) []byte {
 	return chartRef.ReplaceAllFunc(b, func(m []byte) []byte {
 		stale := false
 		m = chartF.ReplaceAllFunc(m, func(el []byte) []byte {
@@ -558,10 +558,8 @@ func freshCaches(b []byte, rewrites []func(string) string, touched map[string][]
 				moved = fn(moved)
 			}
 			for _, r := range formula.Refs(moved) {
-				for _, cell := range touched[strings.ToLower(r.Sheet)] {
-					if r.Range.Contains(cell[0], cell[1]) {
-						stale = true
-					}
+				if cells := touched.On(strings.ToLower(r.Sheet)); cells != nil && cells.AnyIn(r.Range) {
+					stale = true
 				}
 			}
 			if moved == f {

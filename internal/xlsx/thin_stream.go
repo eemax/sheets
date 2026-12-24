@@ -19,12 +19,19 @@ import (
 // thinly gives the next version of what was planned without writing the file; nil where
 // the file has to be written.
 func (s *StreamEditor) thinly(by *Thin, pl *savePlan) (*State, error) {
-	if by == nil || by.Why() != "" || s.st == nil || s.filtered != nil || s.sorted != nil {
+	if by == nil || by.Why() != "" || s.st == nil || s.filtered != nil || s.sorted != nil && s.sorted.thin == nil {
 		return nil, nil
 	}
-	r, _, data, err := openThin(s.st, by)
-	if r == nil {
-		return nil, err
+	var r *thinRows
+	var data []byte
+	if o := s.sorted; o != nil {
+		r, data = o.thin.rows, o.thin.data
+		o.put(s.wb.Sheet(o.sheet))
+	} else {
+		var err error
+		if r, _, data, err = openThin(s.st, by); r == nil {
+			return nil, err
+		}
 	}
 	for _, op := range s.ops {
 		f := s.wb.Sheet(op.sheet).Filter
@@ -55,6 +62,11 @@ func (s *StreamEditor) thinly(by *Thin, pl *savePlan) (*State, error) {
 	}
 	w := *s
 	w.st, w.facts, w.known, w.loose, w.unsettled = nil, nil, nil, true, true
+	if o := s.sorted; o != nil {
+		own := *o
+		own.part, own.was = o.thin.part, o.thin.part
+		w.sorted = &own
+	}
 	if err := w.openZip(data); err != nil {
 		return nil, err
 	}
@@ -153,7 +165,7 @@ func (s *StreamEditor) overlay(r *thinRows, list []zipPart, made map[string]map[
 			r.whole("what was written does not read as it was")
 			return errThin
 		}
-		if len(s.ops) > 0 {
+		if len(s.ops) > 0 || s.sorted != nil {
 			t.rewrite(s, sh.Name, s.expand[k])
 		}
 		looks := lay.looks.flat()

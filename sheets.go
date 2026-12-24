@@ -137,6 +137,7 @@ type Workbook struct {
 		err     error          // that of reading it
 		worked  *grid.Workbook // with the results worked out that the file lacks
 		recent  *xlsx.Recent   // of questions; the versions share it
+		marked  *lastMarked    // of marks: the versions share it too
 	}
 }
 
@@ -333,7 +334,10 @@ func (w *Workbook) changed(r *cli.HeldRun, cmds []Command, err error) (*Change, 
 		if w.values.recent == nil {
 			w.values.recent = &xlsx.Recent{}
 		}
-		c.After.values.recent = w.values.recent
+		if w.values.marked == nil {
+			w.values.marked = &lastMarked{}
+		}
+		c.After.values.recent, c.After.values.marked = w.values.recent, w.values.marked
 		w.values.Unlock()
 		c.Way = wayOf(r.Went)
 	}

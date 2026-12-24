@@ -15,12 +15,6 @@ import (
 // full one) can follow cells from one to the next. All of it is what the
 // save worked out anyway: nothing is computed again for the report.
 
-// EffectCell is a cell where it stands after the session.
-type EffectCell struct {
-	Sheet    string
-	Row, Col int
-}
-
 // ResultChange is a formula's stored result before and after a session,
 // where the formula stands after it.
 type ResultChange struct {
@@ -87,7 +81,7 @@ type Effects struct {
 	Cells CellSet
 	// Typed are numbers as typed, where that is not how they are written.
 	Typed   []TypedCell
-	Written []EffectCell
+	Written Marks
 	// Given are the cells changed otherwise: a look, a rule, a note.
 	Given []Given
 	// Hid: rows, columns or a sheet may have been hidden.
@@ -173,13 +167,16 @@ func effectOf(f *formulaAt, written bool, carried carryKind, must bool, v grid.C
 // writtenCells lists cells written, from a session's changed map; the
 // cells a dynamic array's result fills or leaves, and the formulas only
 // regrown as Excel would, are not among them.
-func writtenCells(changed map[cellKey]string, spilled map[cellKey]*spillCell, regrown map[cellKey]bool) []EffectCell {
-	out := make([]EffectCell, 0, len(changed))
-	for k, sheet := range changed {
-		if _, ok := spilled[k]; ok || regrown[k] {
-			continue
-		}
-		out = append(out, EffectCell{Sheet: sheet, Row: k.row, Col: k.col})
+func writtenCells(changed Marks, spilled map[cellKey]*spillCell, regrown map[cellKey]bool) Marks {
+	if len(spilled)+len(regrown) == 0 {
+		return changed
+	}
+	out := changed.clone()
+	for k := range spilled {
+		out.drop(k)
+	}
+	for k := range regrown {
+		out.drop(k)
 	}
 	return out
 }
@@ -233,11 +230,11 @@ func (e *Editor) remapNotes(move func(cellKey) (cellKey, bool)) {
 		}
 		e.ownFmt = m
 	}
-	if len(e.blanks) > 0 {
-		m := map[cellKey]bool{}
-		for k := range e.blanks {
+	if e.blanks.Len() > 0 {
+		var m Marks
+		for k, name := range e.blanks.all() {
 			if k2, ok := move(k); ok {
-				m[k2] = true
+				m.add(k2, name)
 			}
 		}
 		e.blanks = m

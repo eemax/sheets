@@ -26,8 +26,8 @@ func sortedBy(t *testing.T, data []byte, sheet string, r grid.Range, keys []Sort
 	said := func(res SortResult, err error, effects []Effects, warnings []string) string {
 		var out []string
 		for _, ef := range effects {
-			for _, w := range ef.Written {
-				out = append(out, fmt.Sprintf("wrote %v", w))
+			for k, name := range ef.Written.all() {
+				out = append(out, fmt.Sprintf("wrote %v %s", k, name))
 			}
 			for _, c := range ef.Results {
 				out = append(out, fmt.Sprintf("result %+v", c))
@@ -240,8 +240,8 @@ func TestSortPart(t *testing.T) {
 		t.Errorf("got\n%s\nwant\n%s", out, want)
 	}
 	var at []string
-	for pos := range touched {
-		at = append(at, grid.CellName(pos[0], pos[1]))
+	for row, col := range touched.All() {
+		at = append(at, grid.CellName(row, col))
 	}
 	if slices.Sort(at); strings.Join(at, " ") != "A2 A4 B2 B4" {
 		t.Errorf("reached %v", at)

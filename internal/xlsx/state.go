@@ -186,6 +186,9 @@ type shelf struct {
 	mu   sync.Mutex
 	list []weak.Pointer[State] // the last used last; one its program let go is gone
 	warm *warmer
+	// first is the version all others come from, which stays at hand beside them: what is
+	// taken back or taken out leads there, and its rows are mostly theirs.
+	first weak.Pointer[State]
 }
 
 // shelved is how many versions stay at hand whole.
@@ -200,7 +203,7 @@ func (st *State) Follow(before *State) {
 	if sh != nil {
 		sh.use(before) // others may be made from it: a program tries things
 	} else {
-		sh = &shelf{warm: &warmer{}}
+		sh = &shelf{warm: &warmer{}, first: weak.Make(st)}
 	}
 	st.mu.Lock()
 	st.shelf = sh
@@ -224,6 +227,10 @@ func (sh *shelf) use(st *State) {
 	sh.mu.Lock()
 	var off *State
 	own := weak.Make(st)
+	if own == sh.first {
+		sh.mu.Unlock()
+		return
+	}
 	sh.list = slices.DeleteFunc(sh.list, func(p weak.Pointer[State]) bool { return p == own || p.Value() == nil })
 	if len(sh.list) >= shelved {
 		off = sh.list[0].Value()
@@ -244,7 +251,7 @@ func (sh *shelf) others(st *State) (out []*grid.Workbook) {
 	sh.mu.Lock()
 	list := slices.Clone(sh.list)
 	sh.mu.Unlock()
-	for _, p := range slices.Backward(list) {
+	for _, p := range slices.Backward(append([]weak.Pointer[State]{sh.first}, list...)) {
 		if o := p.Value(); o != nil && o != st {
 			if wb := o.read(); wb != nil {
 				out = append(out, wb)
@@ -282,9 +289,7 @@ func (st *State) unload() {
 	st.sightMu.Lock()
 	st.sight = nil
 	st.sightMu.Unlock()
-	st.rulesMu.Lock()
-	st.rules = nil
-	st.rulesMu.Unlock()
+	// Its rules stay: they are few, and each typed cell after it asks for them.
 }
 
 // told is what is known already of what the state's formulas read.

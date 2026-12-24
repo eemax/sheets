@@ -231,6 +231,9 @@ func (e *Editor) SetLike(sheet string, row, col, from int, v input.Value) error 
 func (e *Editor) note(what string) { e.did = append(e.did, what) }
 
 func (e *Editor) formulaNow(sheet string, row, col int) string {
+	if t := e.f.on(sheet); t != nil && !t.formulaAt(e.f, row, col) {
+		return ""
+	}
 	f, err := e.f.GetCellFormula(sheet, grid.CellName(row, col))
 	if err != nil {
 		return ""
@@ -385,11 +388,12 @@ func (e *Editor) qualifyWritten() error {
 			continue
 		}
 		var written []cellKey
-		for _, cells := range []map[cellKey]string{e.changed, e.handed} {
-			for c := range cells {
-				if c.sheet == strings.ToLower(sheet) {
-					written = append(written, c)
-				}
+		for _, cells := range []*CellSet{e.changed.On(strings.ToLower(sheet)), e.handed.On(strings.ToLower(sheet))} {
+			if cells == nil {
+				continue
+			}
+			for row, col := range cells.All() {
+				written = append(written, cellKey{strings.ToLower(sheet), row, col})
 			}
 		}
 		for _, c := range written {

@@ -2,15 +2,11 @@ package sheets
 
 import (
 	"cmp"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
 	"strings"
-
-	"github.com/eemax/sheets/internal/grid"
 )
 
 // A History is a workbook and the changes made to it since, any of which can be
@@ -270,11 +266,12 @@ func bits(on []*Change) string {
 // which are in. It does not hold the workbook the history begins at, which a
 // program keeps beside it as its file (Workbook.Bytes).
 //
-// The first time goes through every cell of every version, for the marks OpenHistory
-// checks them by: 0.2 to 0.4 s for a few changes to 45,000 formulas. After that only
-// new versions are gone through, 30 ms each there. A program that writes its history
-// down after every edit does it beside its other work: a History never changes, and
-// several goroutines may use it at once.
+// The first time goes through every cell of the workbook, for the marks OpenHistory
+// checks the versions by, and then through the rows each change gave something else:
+// 0.1 s and a millisecond a change for 100,000 rows. A version whose cells were let go
+// (see Workbook) is made again for it. A program that writes its history down after
+// every edit does it beside its other work: a History never changes, and several
+// goroutines may use it at once.
 func (h *History) MarshalJSON() (b []byte, err error) {
 	defer h.first.caught(&err)
 	out := storedHistory{First: h.first.holds(), Steps: []storedStep{}, In: bits(h.runs), Now: h.Now().holds()}
@@ -326,7 +323,7 @@ func OpenHistory(first *Workbook, data []byte) (h *History, err error) {
 	if err := json.Unmarshal(data, &in); err != nil {
 		return nil, fmt.Errorf("the history cannot be read: %w", err)
 	}
-	if first.holds() != in.First {
+	if !first.is(in.First) {
 		return nil, errors.New("the history is of another workbook: what it begins at holds something else")
 	}
 	bits := func(s string, n int) ([]bool, error) {
@@ -376,7 +373,7 @@ func OpenHistory(first *Workbook, data []byte) (h *History, err error) {
 			cmds[k] = Command(c)
 		}
 		c, err := at.Now().Run(cmds...)
-		if err == nil && s.First != "" && c.After.holds() != s.First {
+		if err == nil && s.First != "" && !c.After.is(s.First) {
 			err = errOther
 		}
 		if err != nil {
@@ -397,7 +394,7 @@ func OpenHistory(first *Workbook, data []byte) (h *History, err error) {
 			continue
 		}
 		for i, run := range out.runs {
-			if want := cmp.Or(in.Steps[i].Here, in.Steps[i].First); run != nil && want != "" && run.After.holds() != want {
+			if want := cmp.Or(in.Steps[i].Here, in.Steps[i].First); run != nil && want != "" && !run.After.is(want) {
 				stop(i, errOther)
 				break
 			}
@@ -407,7 +404,7 @@ func OpenHistory(first *Workbook, data []byte) (h *History, err error) {
 			continue
 		case stopped != nil:
 			return out, stopped
-		case out.Now().holds() != in.Now: // of before each change had its mark
+		case !out.Now().is(in.Now): // of before each change had its mark
 			return nil, errors.New("the changes come to something else than they did when the history was written down")
 		}
 		return out, nil
@@ -433,27 +430,11 @@ func (w *Workbook) holds() string {
 	return w.values.mark
 }
 
-func (w *Workbook) markOf() string {
-	sum := sha256.New()
-	wb, err := w.grid()
-	if err != nil {
-		must(err)
-		return ""
+// is tells whether the cells hold what a mark was made of, by this package or by one
+// that made its marks cell by cell.
+func (w *Workbook) is(mark string) bool {
+	if strings.HasPrefix(mark, markedByRows) {
+		return w.holds() == mark
 	}
-	for _, sheet := range w.Sheets() {
-		fmt.Fprintf(sum, "%q\n", sheet)
-		var filled []grid.Range // by the formula in their first cell
-		if sh := wb.Sheet(sheet); sh != nil {
-			filled = sh.Arrays
-		}
-		for p, c := range w.Cells(w.Used(sheet)) {
-			switch {
-			case c.Formula != "":
-				fmt.Fprintf(sum, "%d %d %q\n", p.Row, p.Col, c.Formula)
-			case !slices.ContainsFunc(filled, func(r grid.Range) bool { return r.Contains(p.Row, p.Col) }):
-				fmt.Fprintf(sum, "%d %d %v %q\n", p.Row, p.Col, c.Kind, c.String())
-			}
-		}
-	}
-	return hex.EncodeToString(sum.Sum(nil))
+	return w.markByCells() == mark
 }

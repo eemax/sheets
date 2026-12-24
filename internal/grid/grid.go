@@ -485,26 +485,46 @@ func (s *Sheet) Held(r Range) (out [][3]int) {
 func (s *Sheet) Used() Range {
 	used := Range{R1: 1, C1: 1}
 	minCol := 0
-	for r := range s.rows {
-		for c := range s.rows[r] {
-			if s.rows[r][c].IsEmpty() {
-				continue
-			}
-			if used.R2 == 0 {
-				used.R1 = r + 1
-			}
-			used.R2 = r + 1
-			used.C2 = max(used.C2, c+1)
-			if minCol == 0 || c+1 < minCol {
-				minCol = c + 1
-			}
+	for r, row := range s.rows {
+		first, last := 0, len(row)-1
+		for first <= last && row[first].IsEmpty() {
+			first++
 		}
+		if first > last {
+			continue
+		}
+		for row[last].IsEmpty() {
+			last--
+		}
+		if used.R2 == 0 {
+			used.R1, minCol = r+1, first+1
+		}
+		used.R2, used.C2, minCol = r+1, max(used.C2, last+1), min(minCol, first+1)
 	}
 	if used.R2 == 0 {
 		return Range{1, 1, 0, 0}
 	}
 	used.C1 = minCol
 	return used
+}
+
+// Formulas are the places of the formulas, row by row. work does a job of so many rows
+// in parts, side by side if it will.
+func (s *Sheet) Formulas(work func(n int, part func(from, to int))) [][2]int {
+	const lot = 512
+	found := make([][][2]int, (len(s.rows)+lot-1)/lot)
+	work(len(found), func(from, to int) {
+		for i := from; i < to; i++ {
+			for r := i * lot; r < min((i+1)*lot, len(s.rows)); r++ {
+				for c := range s.rows[r] {
+					if s.rows[r][c].Formula != "" {
+						found[i] = append(found[i], [2]int{r + 1, c + 1})
+					}
+				}
+			}
+		}
+	})
+	return slices.Concat(found...)
 }
 
 // Each calls fn for every non-empty cell inside r in row-major order.

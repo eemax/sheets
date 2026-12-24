@@ -117,7 +117,12 @@ func (c *Change) comparePlain() []CellChange {
 		must(err)
 		return nil
 	}
-	written := c.run.Written()
+	written, inRow := map[Place]bool{}, map[Place]bool{}
+	for sheet, cells := range c.run.Wrote().Sheets() {
+		for row, col := range cells.All() {
+			written[Place{sheet, row, col}], inRow[Place{sheet, row, 0}] = true, true
+		}
+	}
 	back, moves := c.Way.Back(), c.Way.Moves()
 	sorted := map[string]bool{} // sheets where rows were: one that stayed is no change either
 	for _, sh := range after.Sheets {
@@ -134,7 +139,7 @@ func (c *Change) comparePlain() []CellChange {
 		if old != nil {
 			b = old.At(was.Row, was.Col)
 		}
-		wrote := written[xlsx.CellAt{Sheet: strings.ToLower(p.Sheet), Row: p.Row, Col: p.Col}]
+		wrote := written[Place{strings.ToLower(p.Sheet), p.Row, p.Col}]
 		if (a == nil || a.IsEmpty()) && (b == nil || b.IsEmpty()) && !wrote {
 			return
 		}
@@ -166,7 +171,7 @@ func (c *Change) comparePlain() []CellChange {
 		}
 		if !moves && old != nil {
 			for row := 1; row <= max(sh.Rows(), old.Rows()); row++ {
-				if sh.SharesRow(old, row) && !sh.RowPending(row) && !c.run.WroteRow(sh.Name, row) {
+				if sh.SharesRow(old, row) && !sh.RowPending(row) && !inRow[Place{strings.ToLower(sh.Name), row, 0}] {
 					continue
 				}
 				for col := 1; col <= max(sh.RowLen(row), old.RowLen(row)); col++ {

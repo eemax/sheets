@@ -55,7 +55,7 @@ type patches struct {
 	unsure string
 	// touched are the cells whose values changed, by lower-cased sheet;
 	// charts drawing them lose their cached copy of the data.
-	touched map[string][][2]int
+	touched Marks
 	// advanced are sheets whose rows a filter hides that keeps no range or
 	// choices of its own (Excel's advanced filter).
 	advanced map[string]bool
@@ -450,7 +450,7 @@ func patched(f *excelize.File, pt *patches) ([]zipPart, *pkg, error) {
 		if !strings.HasPrefix(zp.name, "xl/charts/chart") || !strings.HasSuffix(zp.name, ".xml") {
 			continue
 		}
-		list[i].data = freshCaches(list[i].data, pt.rangeRewrites[pt.chartFrom[zp.name]:], pt.touched)
+		list[i].data = freshCaches(list[i].data, pt.rangeRewrites[pt.chartFrom[zp.name]:], &pt.touched)
 	}
 
 	for name, part := range sheets {

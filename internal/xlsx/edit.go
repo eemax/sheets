@@ -48,7 +48,7 @@ type Editor struct {
 	// sheets may have changed, and, after such an edit of rows or
 	// columns, every formula where it now stands (nil before one; empty
 	// when none is left).
-	changed   map[cellKey]string
+	changed   Marks
 	recompute map[cellKey]bool
 	// shown are the sheets, lower-cased, whose rows or filter were hidden
 	// or shown: SUBTOTAL and AGGREGATE read them anew.
@@ -60,10 +60,10 @@ type Editor struct {
 	// wasEmpty are the cells written this session that were empty before
 	// it (where they are now), which recorded styling reaches (see
 	// restyleWritten).
-	wasEmpty map[cellKey]bool
+	wasEmpty Marks
 	// blanks are those of them only left empty so far: the first value
 	// written to one is still its first (see typedLook).
-	blanks map[cellKey]bool
+	blanks Marks
 	// carried are formulas a sort or a move put where they stand that
 	// showed an error (or had no result) where they came from: a problem
 	// already there, not a new one. spilled are the cells a dynamic array's result fills or
@@ -115,7 +115,7 @@ type Editor struct {
 	// settled are the rows new, and handed the cells written, before the
 	// full editor took over.
 	settled  map[cellKey]bool
-	handed   map[cellKey]string
+	handed   Marks
 	did      []string
 	given    []Given // see Effects.Given
 	hid      bool
@@ -308,10 +308,7 @@ func (e *Editor) Set(sheet string, row, col int, v input.Value) error {
 	}
 	cell := grid.CellName(row, col)
 	k := keyOf(sheet, row, col)
-	_, seen := e.changed[k]
-	if _, ok := e.handed[k]; ok {
-		seen = true
-	}
+	seen := e.changed.has(k) || e.handed.has(k)
 	e.noteFresh(sheet, row, col)
 	if e.wb.Date1904 && (v.Fmt.Kind == grid.Date || v.Fmt.Kind == grid.DateTime) {
 		v.Num -= 1462 // days between the 1900 and 1904 epochs
@@ -340,13 +337,10 @@ func (e *Editor) Set(sheet string, row, col int, v input.Value) error {
 	if err != nil {
 		return fmt.Errorf("%s: %w", grid.FormatRef(sheet, grid.Range{R1: row, C1: col, R2: row, C2: col}), err)
 	}
-	first := !seen || e.blanks[k]
+	first := !seen || e.blanks.has(k)
 	e.touch(sheet, row, col)
-	if v.IsEmpty() && first && e.wasEmpty[k] {
-		if e.blanks == nil {
-			e.blanks = map[cellKey]bool{}
-		}
-		e.blanks[k] = true
+	if v.IsEmpty() && first && e.wasEmpty.has(k) {
+		e.blanks.add(k, sheet)
 	}
 	if !v.IsEmpty() {
 		e.grow(sheet, grid.Range{R1: row, C1: col, R2: row, C2: col})

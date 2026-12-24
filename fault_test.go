@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/eemax/sheets/internal/fault"
+	"github.com/eemax/sheets/internal/xlsx"
 )
 
 // sources goes through the module's own code.
@@ -112,6 +113,7 @@ func TestFaultsAreErrors(t *testing.T) {
 		return b.String()
 	}
 	want := shows(sound)
+	defer xlsx.WriteAfter.Store(xlsx.WriteAfter.Swap(int64(20 * time.Millisecond)))
 
 	// What a program does in a session; each gives what was said to be wrong.
 	quick := func(w *Workbook) error { _, err := w.Run(Cmd("set", "S!C5", "12")); return err }
@@ -182,6 +184,19 @@ func TestFaultsAreErrors(t *testing.T) {
 			_, err = c.After.Bytes()
 			return err
 		}},
+		{"rest", func() error { // the file is written while nobody works
+			w, err := Open("Big.xlsx", large)
+			if err != nil {
+				return err
+			}
+			c, err := w.Run(Cmd("style", "S!A3", "bold"))
+			if err != nil {
+				return err
+			}
+			time.Sleep(300 * time.Millisecond)
+			_, err = c.After.Bytes()
+			return err
+		}},
 		{"ask", func() error {
 			w, err := Open("Big.xlsx", large)
 			if err != nil {
@@ -214,7 +229,7 @@ func TestFaultsAreErrors(t *testing.T) {
 		back()
 	}
 	// What only makes the next thing sooner says nothing where it fails.
-	beside := []string{"reading a .csv file", "what the next edit needs", "letting go of a version", "reading the cells next", "unpacking the largest sheet"}
+	beside := []string{"reading a .csv file", "what the next edit needs", "letting go of a version", "reading the cells next", "unpacking the largest sheet", "a file written ahead"}
 	for _, place := range places {
 		if place == "packing a part" { // of the command line's files: a held one is put together otherwise
 			continue

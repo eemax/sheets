@@ -178,7 +178,7 @@ func openThin(st *State, by *Thin) (*thinRows, *facts, []byte, error) {
 		by.not(err.Error())
 		return nil, nil, nil, nil
 	}
-	r := &thinRows{by: by, sheets: map[string]*thinSheet{}, looks: f.looks, was: wb}
+	r := &thinRows{by: by, sheets: map[string]*thinSheet{}, names: map[string]*thinSheet{}, looks: f.looks, was: wb}
 	st.gridMu.Lock()
 	kept := st.lays
 	st.gridMu.Unlock()
@@ -191,7 +191,7 @@ func openThin(st *State, by *Thin) (*thinRows, *facts, []byte, error) {
 			by.not(err.Error())
 			return nil, nil, nil, nil
 		}
-		r.sheets[k] = s
+		r.sheets[k], r.names[s.sh.Name] = s, s
 	}
 	by.mu.Lock()
 	by.open = true

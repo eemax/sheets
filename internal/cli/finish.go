@@ -68,8 +68,10 @@ func (s *session) added() xlsx.Added {
 		}
 	}
 	out.Lines = joinLines(out.Lines)
-	for p, sheet := range s.written {
-		out.Cells = append(out.Cells, xlsx.AddedCell{Sheet: sheet, Row: p.row, Col: p.col})
+	for key, cells := range s.written.Sheets() {
+		for row, col := range cells.All() {
+			out.Cells = append(out.Cells, xlsx.AddedCell{Sheet: s.written.Name(key), Row: row, Col: col})
+		}
 	}
 	slices.SortFunc(out.Cells, func(a, b xlsx.AddedCell) int {
 		return cmp.Or(cmp.Compare(a.Sheet, b.Sheet), cmp.Compare(a.Row, b.Row), cmp.Compare(a.Col, b.Col))

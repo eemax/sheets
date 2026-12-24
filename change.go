@@ -183,7 +183,7 @@ func (c *Change) compare() []CellChange {
 		must(err)
 		return nil
 	}
-	written := c.run.Written()
+	wrote := c.run.Wrote() // known before it is asked side by side
 	back, moves := c.Way.Back(), c.Way.Moves()
 	sorted := map[string]bool{} // sheets where rows were: one that stayed is no change either
 	for _, sh := range after.Sheets {
@@ -191,8 +191,7 @@ func (c *Change) compare() []CellChange {
 			return s.Sorted != nil && strings.EqualFold(s.Sorted.Area.Sheet, sh.Name)
 		})
 	}
-	var out []CellChange
-	look := func(sh, old *grid.Sheet, p, was Place) {
+	look := func(out []CellChange, sh, old *grid.Sheet, low string, p, was Place) []CellChange {
 		var a, b *grid.Cell
 		if sh != nil {
 			a = sh.At(p.Row, p.Col)
@@ -200,12 +199,12 @@ func (c *Change) compare() []CellChange {
 		if old != nil {
 			b = old.At(was.Row, was.Col)
 		}
-		wrote := written[xlsx.CellAt{Sheet: strings.ToLower(p.Sheet), Row: p.Row, Col: p.Col}]
+		wrote := wrote.Has(low, p.Row, p.Col)
 		if (a == nil || a.IsEmpty()) && (b == nil || b.IsEmpty()) && !wrote {
-			return
+			return out
 		}
 		if a != nil && b != nil && !wrote && !a.Pending && same(a, b) {
-			return
+			return out
 		}
 		ch := CellChange{Place: p, Was: was, Written: wrote}
 		if old != nil {
@@ -218,52 +217,58 @@ func (c *Change) compare() []CellChange {
 		switch {
 		case !alike || a == nil || b == nil:
 		case !wrote:
-			return // its formula follows what it reads
+			return out // its formula follows what it reads
 		case moves && (was != p || sorted[p.Sheet]) && followed(ch):
-			return // it went with its row, or was cut and pasted
+			return out // it went with its row, or was cut and pasted
 		}
-		out = append(out, ch)
+		return append(out, ch)
 	}
 	var left []cellPair
 	if moves {
 		left = c.leftBehind(before, after, c.Way)
 	}
+	var all [][]CellChange
 	for _, sh := range after.Sheets {
-		first := len(out)
+		low := strings.ToLower(sh.Name)
 		var old *grid.Sheet
 		if at, ok := back.To(Place{Sheet: sh.Name}); ok {
 			old = before.Sheet(at.Sheet)
 		}
 		if !moves && old != nil {
-			for row := 1; row <= max(sh.Rows(), old.Rows()); row++ {
-				if sh.SharesRow(old, row) && !sh.RowPending(row) && !c.run.WroteRow(sh.Name, row) {
-					continue
+			all = append(all, inLots(max(sh.Rows(), old.Rows()), func(out []CellChange, i int) []CellChange {
+				row := i + 1
+				if sh.SharesRow(old, row) && !sh.RowPending(row) && !wrote.HasRow(low, row) {
+					return out
 				}
 				for col := 1; col <= max(sh.RowLen(row), old.RowLen(row)); col++ {
 					p := Place{sh.Name, row, col}
-					look(sh, old, p, p)
+					out = look(out, sh, old, low, p, p)
 				}
-			}
+				return out
+			}))
 			continue
 		}
-		for _, x := range c.unlike(before, sh, back) {
-			if x.was == (Place{}) {
-				look(sh, nil, x.now, x.was)
-			} else {
-				look(sh, before.Sheet(x.was.Sheet), x.now, x.was)
-			}
-		}
+		pairs := c.unlike(before, sh, back)
 		// Those past the end of its rows now: cleared, or left behind empty.
 		for _, x := range left {
 			if x.now.Sheet == sh.Name {
-				look(sh, before.Sheet(x.was.Sheet), x.now, x.was)
+				pairs = append(pairs, x)
 			}
 		}
-		slices.SortFunc(out[first:], func(a, b CellChange) int {
-			return cmp.Or(a.Place.Row-b.Place.Row, a.Place.Col-b.Place.Col)
-		})
+		inOrder := func(a, b cellPair) int { return cmp.Or(a.now.Row-b.now.Row, a.now.Col-b.now.Col) }
+		if !slices.IsSortedFunc(pairs, inOrder) {
+			slices.SortStableFunc(pairs, inOrder)
+		}
+		all = append(all, inLots(len(pairs), func(out []CellChange, i int) []CellChange {
+			x := pairs[i]
+			var old *grid.Sheet
+			if x.was != (Place{}) {
+				old = before.Sheet(x.was.Sheet)
+			}
+			return look(out, sh, old, low, x.now, x.was)
+		}))
 	}
-	return out
+	return slices.Concat(all...)
 }
 
 func same(a, b *grid.Cell) bool {

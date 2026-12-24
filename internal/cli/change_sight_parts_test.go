@@ -66,7 +66,7 @@ func TestOutOfSightLargeAsSmall(t *testing.T) {
 		}
 		s := newSession("book.xlsx")
 		s.after, s.hides = book, true
-		s.written[cellPos{"data", 5, 2}] = "Data"
+		s.written.Add("data", "Data", 5, 2)
 		s.given = []xlsx.Given{{Sheet: "Data", Range: grid.Range{R1: 2, C1: 1, R2: 9, C2: 4}}, {Sheet: "Data", Range: grid.Range{R1: 4, C1: 1, R2: 7, C2: 5}, Copied: true},
 			{Sheet: "Deals", Range: grid.Range{R1: 1, C1: 1, R2: 9, C2: 2}}, {Sheet: "Away", Range: grid.Range{R1: 1, C1: 1, R2: 1, C2: 2}}}
 		order := map[string]int{"data": 1, "deals": 2, "away": 3}

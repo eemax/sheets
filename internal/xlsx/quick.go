@@ -36,7 +36,7 @@ type quickEdit struct {
 	edits   map[string]map[[2]int]*streamCell
 	styles  map[string]map[[2]int]string // of every cell written
 	results map[string]map[string]grid.Cell
-	touched map[string][][2]int
+	touched Marks
 	extent  map[string]grid.Range
 	styling []byte // the styles part, where the edit added to it
 	part    string // its name
@@ -111,7 +111,7 @@ func (s *StreamEditor) settle() error {
 
 // mayBeQuick tells whether what was edited so far is typed cells alone.
 func (s *StreamEditor) mayBeQuick() bool {
-	if s.st == nil || s.laysOut || len(s.ops)+len(s.specs)+len(s.expand) > 0 || len(s.changed) == 0 || len(s.changed) > quickMost {
+	if s.st == nil || s.laysOut || len(s.ops)+len(s.specs)+len(s.expand) > 0 || s.changed.Len() == 0 || s.changed.Len() > quickMost {
 		return false
 	}
 	if s.facts == nil {
@@ -131,14 +131,14 @@ type knownFormulas struct {
 	seen  map[cellKey]*formulaAt // nil: none there
 }
 
-func (k *knownFormulas) reached(changed map[cellKey]string) map[cellKey]bool {
+func (k *knownFormulas) reached(changed *Marks) map[cellKey]bool {
 	return k.reads.with(k.written()).reached(changed, func(at cellKey) bool { return k.at(at) != nil })
 }
 
 // written are the formulas this session wrote, or wrote over (nil).
 func (k *knownFormulas) written() map[cellKey]*formulaAt {
 	out := map[cellKey]*formulaAt{}
-	for at := range k.s.changed {
+	for at := range k.s.changed.all() {
 		if f := k.at(at); f != nil || k.reads.calcAt(at) != "" {
 			out[at] = f
 		}
@@ -528,7 +528,7 @@ func (q *quickEdit) write() ([]byte, error) {
 		return nil, err
 	}
 	s.wb = q.wb
-	res := calcResult{results: map[string]map[string]grid.Cell{}, touched: map[string][][2]int{}}
+	res := calcResult{results: map[string]map[string]grid.Cell{}}
 	pl := &savePlan{looks: map[string]*newLooks{}, styles: q.part}
 	for _, st := range slices.Backward(steps) {
 		for k, edits := range st.edits {
@@ -547,9 +547,7 @@ func (q *quickEdit) write() ([]byte, error) {
 			}
 			maps.Copy(res.results[k], r)
 		}
-		for k, at := range st.touched {
-			res.touched[k] = append(res.touched[k], at...)
-		}
+		res.touched.Join(&st.touched)
 		maps.Copy(s.extent, st.extent)
 		if st.styling != nil {
 			pl.stylesXML = st.styling

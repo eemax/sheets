@@ -66,6 +66,13 @@ func thinActs(sheet string, at grid.Range) map[string][][]string {
 			{"style", fmt.Sprintf("%s!%d:%d", q, r, r), "fill=yellow"},
 		},
 		"note": {{"note", q + "!" + grid.CellName(r, c), "seen"}},
+		"sort": {
+			{"sort", q + "!" + at.String(), col},
+			{"sort", q + "!" + at.String(), grid.ColName(at.C2) + ":desc", col},
+			{"sort", q + "!" + grid.Range{R1: at.R1 + 1, C1: at.C1, R2: at.R2, C2: at.C2}.String(), grid.ColName(at.C1) + ":desc"},
+			{"sort", q + "!" + grid.Range{R1: at.R1, C1: c, R2: at.R2, C2: min(c+1, at.C2)}.String(), col + ":desc"},
+			{"sort", q + "!" + grid.ColName(at.C1) + ":" + grid.ColName(at.C2), col + ":desc"},
+		},
 		"block": {
 			{"clear", q + "!" + grid.CellName(r, c) + ":" + grid.CellName(r+2, c+1)},
 			{"copy", q + "!" + grid.CellName(r, c) + ":" + grid.CellName(r+2, c+1), q + "!" + grid.CellName(at.R2+3, at.C2+2)},

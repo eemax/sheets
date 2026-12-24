@@ -52,12 +52,28 @@ func ColIndex(s string) (int, bool) {
 
 // CellName formats a 1-based (row, col) as A1 notation.
 func CellName(row, col int) string {
-	return ColName(col) + strconv.Itoa(row)
+	var b [24]byte // the last of it
+	i := len(b)
+	if row <= 0 {
+		return ColName(col) + strconv.Itoa(row)
+	}
+	for ; row > 0; row /= 10 {
+		i--
+		b[i] = byte('0' + row%10)
+	}
+	for ; col > 0; col /= 26 {
+		col--
+		i--
+		b[i] = byte('A' + col%26)
+	}
+	return string(b[i:])
 }
 
 // ParseCell parses A1 notation (with optional $ markers) into 1-based row, col.
 func ParseCell(s string) (row, col int, ok bool) {
-	s = strings.ReplaceAll(s, "$", "")
+	if strings.IndexByte(s, '$') >= 0 {
+		s = strings.ReplaceAll(s, "$", "")
+	}
 	i := 0
 	for i < len(s) && isLetter(s[i]) {
 		i++
