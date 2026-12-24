@@ -478,14 +478,14 @@ var escapeTexts = []string{
 
 func TestEscapesReadBackAsTyped(t *testing.T) {
 	for _, text := range escapeTexts {
-		if got := unescapeOOXML(ooxmlText(text)); got != text {
-			t.Errorf("%q is escaped as %q, which reads as %q", text, ooxmlText(text), got)
+		if got := grid.UnescapedText(grid.EscapedText(text)); got != text {
+			t.Errorf("%q is escaped as %q, which reads as %q", text, grid.EscapedText(text), got)
 		}
 	}
 	// What was escaped right stays as it was.
 	for in, want := range map[string]string{"_x0041_": "_x005F_x0041_", "a_b": "a_b", "x\x01": "x_x0001_", "_x005F_x0041_": "_x005F_x005F_x005F_x0041_"} {
-		if got := ooxmlText(in); got != want {
-			t.Errorf("ooxmlText(%q) = %q, want %q", in, got, want)
+		if got := grid.EscapedText(in); got != want {
+			t.Errorf("grid.EscapedText(%q) = %q, want %q", in, got, want)
 		}
 	}
 	inEditors(t, func(t *testing.T, open func(string) bothEditor) {
@@ -515,7 +515,7 @@ func TestEscapesReadBackAsTyped(t *testing.T) {
 func TestEscapesTypedTogether(t *testing.T) {
 	texts := append([]string{"_x0041_", "_x005F_x0041_", "_x005F_x005F_x005F_x0041_"}, escapeTexts...)
 	for i := range 3 {
-		texts = append(texts, ooxmlText(texts[i]), ooxmlText(ooxmlText(texts[i])))
+		texts = append(texts, grid.EscapedText(texts[i]), grid.EscapedText(grid.EscapedText(texts[i])))
 	}
 	back := slices.Clone(texts)
 	slices.Reverse(back)

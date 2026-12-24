@@ -525,7 +525,7 @@ func (s *sheetScan) cell(tag, body []byte) {
 				R []string `xml:"r>t"`
 			}
 			xml.Unmarshal([]byte("<is>"+string(bytes.TrimSuffix(bytes.TrimPrefix(body, []byte("<is>")), []byte("</is>")))+"</is>"), &is)
-			if n := len(utf16.Encode([]rune(unescapeOOXML(strings.Join(append(is.T, is.R...), ""))))); n > maxCellText {
+			if n := len(utf16.Encode([]rune(grid.UnescapedText(strings.Join(append(is.T, is.R...), ""))))); n > maxCellText {
 				s.add(Refusal{Row: s.row, Col: s.col, kind: "text", Why: fmt.Sprintf("its text has %d characters, above the 32,767 a cell can hold", n), Do: "shorten it, or split it over cells"})
 			}
 		}

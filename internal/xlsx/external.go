@@ -213,7 +213,7 @@ func keptCell(typ string, v *string) (grid.Cell, bool) {
 	}
 	switch typ {
 	case "str", "inlineStr":
-		return grid.Cell{Kind: grid.Text, Text: unescapeOOXML(text)}, true
+		return grid.Cell{Kind: grid.Text, Text: grid.UnescapedText(text)}, true
 	case "", "n":
 		if v == nil {
 			return grid.Cell{}, true // kept, and blank: <cell r="B80"/>

@@ -657,7 +657,7 @@ func (sh *SheetSight) table(t tablePart) {
 	}
 	calculated := false
 	for _, c := range x.Columns {
-		n.Columns = append(n.Columns, unescapeOOXML(c.Name))
+		n.Columns = append(n.Columns, grid.UnescapedText(c.Name))
 		n.Calculated = append(n.Calculated, strings.TrimPrefix(c.Formula, "="))
 		calculated = calculated || c.Formula != ""
 	}

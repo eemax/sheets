@@ -246,7 +246,7 @@ func (w *Workbook) View(sheet string) (v *View, err error) {
 	}
 	sh := wb.Sheet(sheet)
 	if sh == nil {
-		return nil, fmt.Errorf("%s has no sheet %s: it has %s", w.name, sheet, strings.Join(wb.SheetNames(), ", "))
+		return nil, w.noSheet(sheet, wb.SheetNames())
 	}
 	if w.kind != "xlsx" {
 		return &View{Sheet: sh.Name, State: "visible", Font: "Calibri", FontSize: 11, GridLines: true, Headings: true, Zeros: true, Zoom: 100, Width: 8.43, Height: 15, w: w}, nil
@@ -260,6 +260,10 @@ func (w *Workbook) View(sheet string) (v *View, err error) {
 		return nil, err
 	}
 	return w.viewOf(s, sh.Name, rules)
+}
+
+func (w *Workbook) noSheet(sheet string, names []string) error {
+	return fmt.Errorf("%s has no sheet %s: it has %s", w.name, sheet, strings.Join(names, ", "))
 }
 
 func (w *Workbook) viewOf(s *xlsx.Sight, sheet string, rules []xlsx.Rule) (*View, error) {

@@ -115,6 +115,7 @@ type layout struct {
 	// respelled: its XML is not written as Excel writes it (see scanner), or encoding/xml
 	// had to read it.
 	respelled bool
+	torn      bool // see grid.Workbook.Torn
 	// looks are the styles of its rows and cells, where they were asked for.
 	looks *sheetLooks
 	// sight is what of the part a Sight is made of, where that was asked for.
@@ -360,7 +361,7 @@ func (p *pkg) parse() (wb *grid.Workbook, layouts map[string]*layout, stamped *s
 				rd.pending = true
 			}
 		}
-		wb.Respelled = wb.Respelled || lay.respelled
+		wb.Respelled, wb.Torn = wb.Respelled || lay.respelled, wb.Torn || lay.torn
 		parts := p.sheetParts(rd.part)
 		for _, t := range parts.tables {
 			wb.Respelled = wb.Respelled || !asExcel(t.xml)
@@ -612,7 +613,7 @@ func readStrings(x *scanner, soFar func([]string)) ([]string, error) {
 		case endToken:
 			switch string(x.name) {
 			case "si":
-				out = append(out, unescapeOOXML(string(cur)))
+				out = append(out, grid.UnescapedText(string(cur)))
 				if soFar != nil && len(out)&1023 == 0 {
 					soFar(out)
 				}
@@ -805,10 +806,12 @@ func readRows(x *sheetScanner, rd *rowsRead, xfFmt []uint16, rich map[int]string
 			line = line[:0]
 		}
 	}
+	within, open := rd.base > 0, false // the sheet's rows, one of them
 	for {
 		if err := x.next(); err == io.EOF {
 			x.endRow()
 			endRow()
+			lay.torn = lay.torn || open
 			return pending, nil
 		} else if err != nil {
 			return false, err
@@ -824,6 +827,20 @@ func readRows(x *sheetScanner, rd *rowsRead, xfFmt []uint16, rich map[int]string
 		if looks != nil && x.kind == endToken && string(x.name) == "sheetData" {
 			endRow()
 			looks = nil // what follows has rows of its own: where a control stands
+		}
+		switch {
+		case !within:
+			within = x.kind == startToken && string(x.name) == "sheetData"
+		case x.kind == textToken:
+			lay.torn = lay.torn || len(bytes.TrimSpace(x.text)) > 0
+		case x.kind == endToken && string(x.name) == "row":
+			open = false
+		case x.kind == endToken && string(x.name) == "sheetData":
+			lay.torn, within = lay.torn || open, false
+		case x.kind == startToken && string(x.name) == "row":
+			lay.torn, open = lay.torn || open, true
+		case x.kind == startToken && string(x.name) == "c":
+			lay.torn = lay.torn || !open
 		}
 		if x.kind != startToken {
 			continue
@@ -1003,27 +1020,6 @@ func readRows(x *sheetScanner, rd *rowsRead, xfFmt []uint16, rich map[int]string
 			lay.conds = true
 		}
 	}
-}
-
-// unescapeOOXML decodes the _xHHHH_ escapes Excel uses for characters XML
-// cannot hold (such as carriage returns, _x000D_). _x005F_ escapes a
-// literal underscore.
-func unescapeOOXML(s string) string {
-	if !strings.Contains(s, "_x") {
-		return s
-	}
-	var b strings.Builder
-	for i := 0; i < len(s); i++ {
-		if s[i] == '_' && i+6 < len(s) && s[i+1] == 'x' && s[i+6] == '_' {
-			if n, err := strconv.ParseUint(s[i+2:i+6], 16, 16); err == nil {
-				b.WriteRune(rune(n))
-				i += 6
-				continue
-			}
-		}
-		b.WriteByte(s[i])
-	}
-	return b.String()
 }
 
 func attr(se xml.StartElement, name string) string {

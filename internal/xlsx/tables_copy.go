@@ -134,7 +134,7 @@ func (e *Editor) copyNames(from, to string, rewrite func(string) string) []strin
 	texts := map[int]string{} // by place in the list
 	own := map[string]bool{}
 	for i, n := range list {
-		if strings.EqualFold(n.sheet, from) && n.name != "_xlnm._FilterDatabase" {
+		if strings.EqualFold(n.sheet, from) {
 			texts[i], own[strings.ToLower(n.name)] = rewrite(n.text), true
 		}
 	}

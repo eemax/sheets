@@ -566,6 +566,9 @@ type Workbook struct {
 	// comments among its rows, values in single quotes, a blank in an end tag. Or a
 	// table's part is, or the one that lists the sheets and the names.
 	Respelled bool
+	// Torn: the rows of a sheet are not well formed (one that does not end, a cell in
+	// none). They are read as far as they go; an edit of the sheet is refused.
+	Torn bool
 	// Resolver computes values of Pending formula cells. Nil when the
 	// format cannot evaluate formulas.
 	Resolver Resolver

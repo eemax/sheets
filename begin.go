@@ -2,6 +2,8 @@ package sheets
 
 import (
 	"fmt"
+	"slices"
+	"strings"
 	"sync/atomic"
 
 	"github.com/eemax/sheets/internal/delim"
@@ -120,6 +122,13 @@ func (w *Workbook) First(sheet string) (v *View, err error) {
 // early is the View of a sheet while the workbook is read; ok is false when it is
 // read by now, or has no such sheet.
 func (w *Workbook) early(sheet string, whole bool) (v *View, ok bool, err error) {
+	names, err := w.state.Names()
+	if err != nil {
+		return nil, true, err
+	}
+	if !slices.ContainsFunc(names, func(n string) bool { return strings.EqualFold(n, sheet) }) {
+		return nil, true, w.noSheet(sheet, names) // which is known before any is read
+	}
 	s, rules, read, ended, ok, err := w.state.EarlySight(sheet, whole)
 	if !ok || err != nil {
 		return nil, ok, err

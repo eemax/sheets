@@ -221,10 +221,10 @@ loop:
 		}
 	case stringCell:
 		if hasV {
-			c.Kind, c.Text = grid.Text, unescapeOOXML(x.keep(value))
+			c.Kind, c.Text = grid.Text, grid.UnescapedText(x.keep(value))
 		}
 	case inlineCell:
-		c.Kind, c.Text = grid.Text, unescapeOOXML(x.keep(plain))
+		c.Kind, c.Text = grid.Text, grid.UnescapedText(x.keep(plain))
 	case boolCell:
 		if hasV {
 			c.Kind, c.Bool = grid.Bool, truthy(string(bytes.TrimSpace(value)))

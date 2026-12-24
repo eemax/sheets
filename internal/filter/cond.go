@@ -68,14 +68,14 @@ func Split(s string, labels []string, first int) (col int, cond string, err erro
 const grammar = "a condition is one of: = X, <> X, > X, >= X, < X, <= X (two of them with and, or), between X and Y, in A, B, C, in 2026-03, in March, in Q1, contains X, not contains X, begins with X, ends with X, blank, not blank, top 10, bottom 5, top 10%, above average, below average"
 
 var (
-	opAt     = regexp.MustCompile(`^(<>|>=|<=|=|<|>)\s*(.*)$`)
+	opAt     = regexp.MustCompile(`(?s)^(<>|>=|<=|=|<|>)\s*(.*)$`)
 	topAt    = regexp.MustCompile(`(?i)^(top|bottom)\s+(\d+)\s*(%|percent)?$`)
 	joinAt   = regexp.MustCompile(`(?i)\s+(and|or)\s+`)
-	betweenA = regexp.MustCompile(`(?i)^between\s+(.+?)\s+and\s+(.+)$`)
+	betweenA = regexp.MustCompile(`(?is)^between\s+(.+?)\s+and\s+(.+)$`)
 	yearAt   = regexp.MustCompile(`^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?$`)
 	dateLike = regexp.MustCompile(`^\d{1,4}[/.]\d{1,2}([/.]\d{2,4})?$`)
 	quarterA = regexp.MustCompile(`(?i)^Q([1-4])$`)
-	wordsAt  = regexp.MustCompile(`(?i)^(not\s+contains|contains|begins\s+with|ends\s+with)\s+(.+)$`)
+	wordsAt  = regexp.MustCompile(`(?is)^(not\s+contains|contains|begins\s+with|ends\s+with)\s+(.+)$`)
 )
 
 var months = []string{"January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"}
@@ -154,7 +154,7 @@ func Build(id int, cond string, cells []Cell, d1904 bool) (Column, []string, err
 		op, v := p[0], p[1]
 		switch op {
 		case "contains", "not contains", "begins with", "ends with":
-			v = strings.NewReplacer("~", "~~", "*", "~*", "?", "~?").Replace(unquote(v))
+			v = literal(unquote(v))
 			switch op {
 			case "begins with":
 				v += "*"
@@ -188,8 +188,12 @@ func Build(id int, cond string, cells []Cell, d1904 bool) (Column, []string, err
 				v = " " // not blank
 				break
 			}
+			quoted := quotedText(v)
 			if v, err = b.value(op, v); err != nil {
 				return c, nil, err
+			}
+			if quoted && op == "<>" { // that text, as under =
+				v = literal(v)
 			}
 		}
 		c.Tests = append(c.Tests, Test{op, v})
@@ -216,6 +220,9 @@ func (b *builder) note(format string, args ...any) {
 	b.notes = append(b.notes, fmt.Sprintf(format, args...))
 }
 
+// literal is a pattern that a text alone meets.
+func literal(s string) string { return strings.NewReplacer("~", "~~", "*", "~*", "?", "~?").Replace(s) }
+
 func quotedText(s string) bool { return len(s) > 1 && s[0] == '"' && s[len(s)-1] == '"' }
 
 func unquote(s string) string {
@@ -240,6 +247,9 @@ func (b *builder) oneNumber(s string) error {
 	}
 	return nil
 }
+
+// quotesAt is a value in quotes, "" standing for one in it.
+var quotesAt = regexp.MustCompile(`(?:^|[\s=<>])("(?:[^"]|"")*")`)
 
 var quotedAt = regexp.MustCompile(`"[^"]*"`)
 
@@ -278,7 +288,11 @@ func tests(s string) (parts [][2]string, and bool, err error) {
 		return [2]string{}, false
 	}
 	// "= Salt and pepper" is one value: it parts only where a test follows.
+	quoted := quotesAt.FindAllStringSubmatchIndex(s, -1)
 	for _, at := range joinAt.FindAllStringSubmatchIndex(s, -1) {
+		if slices.ContainsFunc(quoted, func(q []int) bool { return q[2] < at[2] && at[3] < q[3] }) {
+			continue // it is in a value
+		}
 		a, ok1 := read(s[:at[0]])
 		b, ok2 := read(s[at[1]:])
 		if !ok1 || !ok2 {
@@ -588,7 +602,7 @@ func (c *Column) words(dated, d1904 bool, most int, quoted bool) string {
 	case len(c.Tests) > 0:
 		var out []string
 		for _, t := range c.Tests {
-			out = append(out, t.words(dated, d1904))
+			out = append(out, t.words(dated, d1904, quoted))
 		}
 		return strings.Join(out, map[bool]string{true: " and ", false: " or "}[c.And])
 	}
@@ -623,13 +637,18 @@ func (c *Column) words(dated, d1904 bool, most int, quoted bool) string {
 	return "in " + strings.Join(out, ", ")
 }
 
-func (t Test) words(dated, d1904 bool) string {
+// words has the text in quotes where that is asked, for one that would be read
+// otherwise without: a number, a condition, a space at its end.
+func (t Test) words(dated, d1904, quoted bool) string {
 	if t.Op == "<>" && trimmed(t.Val) == "" {
 		return "not blank"
 	}
 	inner := strings.TrimSuffix(strings.TrimPrefix(t.Val, "*"), "*")
 	plain := !strings.ContainsAny(strings.NewReplacer("~~", "", "~*", "", "~?", "").Replace(inner), "*?") && inner != "" && !strings.HasSuffix(inner, "~")
 	text := strings.NewReplacer("~~", "~", "~*", "*", "~?", "?").Replace(inner)
+	if quoted {
+		text = `"` + strings.ReplaceAll(text, `"`, `""`) + `"`
+	}
 	starts, ends := strings.HasPrefix(t.Val, "*"), strings.HasSuffix(t.Val, "*") && len(t.Val) > 1
 	switch {
 	case plain && starts && ends && t.Op == "=":
@@ -640,6 +659,8 @@ func (t Test) words(dated, d1904 bool) string {
 		return "begins with " + text
 	case plain && starts && t.Op == "=":
 		return "ends with " + text
+	case plain && quoted && !starts && !ends:
+		return t.Op + " " + text
 	}
 	return t.Op + " " + shownValue(t.Val, dated, d1904)
 }

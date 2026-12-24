@@ -157,14 +157,14 @@ func (c *Column) read(kids []node) {
 				case truthy(k.attr("blank")):
 					c.Blank = true
 				default:
-					c.Values = append(c.Values, k.attr("val"))
+					c.Values = append(c.Values, grid.UnescapedText(k.attr("val")))
 				}
 			}
 		case "customFilters":
 			c.And = truthy(n.attr("and"))
 			for _, k := range n.Kids {
 				op := map[string]string{"": "=", "equal": "=", "notEqual": "<>", "lessThan": "<", "lessThanOrEqual": "<=", "greaterThan": ">", "greaterThanOrEqual": ">="}[k.attr("operator")]
-				c.Tests = append(c.Tests, Test{op, k.attr("val")})
+				c.Tests = append(c.Tests, Test{op, grid.UnescapedText(k.attr("val"))})
 			}
 		case "top10":
 			t := &Top{Percent: truthy(n.attr("percent")), Bottom: n.attr("top") != "" && !truthy(n.attr("top"))}
@@ -244,7 +244,7 @@ func (c *Column) inner() string {
 			if op := map[string]string{"<>": "notEqual", "<": "lessThan", "<=": "lessThanOrEqual", ">": "greaterThan", ">=": "greaterThanOrEqual"}[t.Op]; op != "" {
 				fmt.Fprintf(&b, ` operator="%s"`, op)
 			}
-			fmt.Fprintf(&b, ` val="%s"/>`, escape(t.Val))
+			fmt.Fprintf(&b, ` val="%s"/>`, escape(grid.EscapedText(t.Val)))
 		}
 		b.WriteString("</customFilters>")
 	case c.Active():
@@ -258,7 +258,7 @@ func (c *Column) inner() string {
 		}
 		b.WriteString(">")
 		for _, v := range c.Values {
-			fmt.Fprintf(&b, `<filter val="%s"/>`, escape(v))
+			fmt.Fprintf(&b, `<filter val="%s"/>`, escape(grid.EscapedText(v)))
 		}
 		for _, d := range c.Dates {
 			b.WriteString("<dateGroupItem")

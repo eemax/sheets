@@ -368,7 +368,7 @@ func resultOf(c *grid.Cell) (typ string, v []byte) {
 	case grid.Number:
 		text = strconv.FormatFloat(c.Num, 'g', -1, 64)
 	case grid.Text:
-		typ, text = "str", ooxmlText(c.Text)
+		typ, text = "str", grid.EscapedText(c.Text)
 	case grid.Bool:
 		typ, text = "b", map[bool]string{true: "1", false: "0"}[c.Bool]
 	case grid.Error:

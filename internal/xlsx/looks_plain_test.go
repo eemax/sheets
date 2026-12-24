@@ -49,14 +49,14 @@ func TestMovePlainOntoStyledColumn(t *testing.T) {
 
 func TestTextThatReadsAsAnEscape(t *testing.T) {
 	for _, s := range []string{"_x0041_", "_x005F_x0041_", "_x0041_x0042_", "_x_x0041_", "a_b", "_x00_"} {
-		if got := unescapeOOXML(ooxmlText(s)); got != s {
+		if got := grid.UnescapedText(grid.EscapedText(s)); got != s {
 			t.Errorf("%q reads back as %q", s, got)
 		}
-		if got := unescapeOOXML(encodeColumnName(s)); got != s {
+		if got := grid.UnescapedText(encodeColumnName(s)); got != s {
 			t.Errorf("column %q reads back as %q", s, got)
 		}
 	}
-	if got := unescapeOOXML(encodeColumnName("a\nb\tc")); got != "a\nb\tc" {
+	if got := grid.UnescapedText(encodeColumnName("a\nb\tc")); got != "a\nb\tc" {
 		t.Errorf("%q", got)
 	}
 }

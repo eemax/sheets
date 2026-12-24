@@ -166,7 +166,7 @@ func parts(data []byte) (map[string][]byte, error) {
 }
 
 func formatBytes(data []byte, opts FormatOptions) (*formatter, *FormatResult, error) {
-	data = withStyles(data)
+	data = numberedSheets(withStyles(data))
 	wb, layouts, stamped, err := parse(data)
 	if err != nil {
 		return nil, nil, err

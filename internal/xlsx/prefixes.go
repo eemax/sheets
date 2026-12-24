@@ -201,7 +201,8 @@ func startOf(b []byte) []byte {
 	return nil
 }
 
-// usualSheets gives a package with the sheets named so (usualPrefixes) and the
+// usualSheets gives a package with the sheets named so (usualPrefixes), their rows and
+// cells numbered (numberedRows), and the
 // tags of the other parts plain (plainTags): the package itself when they are.
 func usualSheets(data []byte) []byte {
 	p, sheets, err := openPkg(data)
@@ -214,9 +215,14 @@ func usualSheets(data []byte) []byte {
 		if err != nil {
 			continue
 		}
+		was := b
+		b = numberedRows(b)
 		head, tail := outsideCells(b)
 		if now := usualPrefixes(startOf(head), tail); !bytes.Equal(now, tail) {
-			changed[strings.ToLower(part)] = append(bytes.Clone(b[:len(b)-len(tail)]), now...)
+			b = append(bytes.Clone(b[:len(b)-len(tail)]), now...)
+		}
+		if !sameBytes(was, b) {
+			changed[strings.ToLower(part)] = b
 		}
 	}
 	isSheet := map[string]bool{}
@@ -281,6 +287,25 @@ func spelledSheets(data []byte) []byte {
 	for _, part := range parts {
 		if b, err := p.readSized(part); err == nil && !asExcel(b) {
 			changed[strings.ToLower(strings.TrimPrefix(part, "/"))] = spelledTags(b)
+		}
+	}
+	return withParts(data, changed)
+}
+
+// numberedSheets gives a package with the rows and cells of its sheets numbered, and
+// spelled as Excel spells them.
+func numberedSheets(data []byte) []byte {
+	data = spelledSheets(data)
+	p, sheets, err := openPkg(data)
+	if err != nil {
+		return data
+	}
+	changed := map[string][]byte{}
+	for _, part := range sheets {
+		if b, err := p.readSized(part); err == nil {
+			if now := numberedRows(b); !sameBytes(now, b) {
+				changed[strings.ToLower(strings.TrimPrefix(part, "/"))] = now
+			}
 		}
 	}
 	return withParts(data, changed)

@@ -203,6 +203,9 @@ func (s *Series) goesOn(run []Seed, alone bool) func(int) (Value, error) {
 			for _, r := range run[1:] {
 				ls = slices.DeleteFunc(slices.Clone(ls), func(l int) bool { return !slices.Contains(listsOf(r.Text), l) })
 			}
+			if len(ls) == 0 {
+				return nil // May, June, Jul: no list has them all
+			}
 			return s.names(run, lists[ls[0]])
 		}
 		return s.counted(run)

@@ -131,7 +131,7 @@ func (o On) ColumnWords(c Column) string { return c.Words(o.dated(c), o.wb.Date1
 func (o On) Conditions(c Column) []string {
 	dated := o.dated(c)
 	out := []string{c.words(dated, o.wb.Date1904, 0, false)}
-	if len(c.Values) > 0 {
+	if len(c.Values)+len(c.Tests) > 0 {
 		out = append(out, c.words(dated, o.wb.Date1904, 0, true))
 	}
 	return out

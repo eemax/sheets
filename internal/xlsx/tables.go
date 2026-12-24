@@ -242,7 +242,7 @@ func columnNames(data []byte) []string {
 	var out []string
 	for _, tag := range tableColumn.FindAll(data, -1) {
 		if m := nameAttr.FindSubmatch(tag); m != nil {
-			out = append(out, unescapeOOXML(html.UnescapeString(string(m[2]))))
+			out = append(out, grid.UnescapedText(html.UnescapeString(string(m[2]))))
 		}
 	}
 	return out
@@ -643,7 +643,7 @@ func (e *Editor) nameColumns(t tableNow, data []byte) ([]byte, error) {
 			continue
 		}
 		stored := html.UnescapeString(string(tag[sub[4]:sub[5]]))
-		old, want := unescapeOOXML(stored), encodeColumnName(names[i])
+		old, want := grid.UnescapedText(stored), encodeColumnName(names[i])
 		if old == names[i] {
 			continue
 		}
@@ -679,14 +679,14 @@ func headerText(s string) string {
 // file's own stay as they are, control characters too, as Excel opens them.
 func namedSo(tag []byte, name string) bool {
 	m := nameAttr.FindSubmatch(tag)
-	return m != nil && unescapeOOXML(html.UnescapeString(string(m[2]))) == name
+	return m != nil && grid.UnescapedText(html.UnescapeString(string(m[2]))) == name
 }
 
 // encodeColumnName writes a table column's name the way Excel stores it:
 // line breaks, tabs and control characters, and what would read as one of
 // those escaped, as _xHHHH_.
 func encodeColumnName(s string) string {
-	return escapeChars(s, "_x%04x_", func(r rune) bool { return r < 0x20 || r == 0xFFFE || r == 0xFFFF })
+	return grid.EscapeChars(s, "_x%04x_", func(r rune) bool { return r < 0x20 || r == 0xFFFE || r == 0xFFFF })
 }
 
 func xmlEscape(s string) []byte {

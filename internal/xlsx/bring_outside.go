@@ -849,7 +849,7 @@ func (b *bringing) tableHere(part string, data []byte) ([]byte, error) {
 					if f.is("totalsRowFormula") {
 						k.drop("totalsRowFunction")
 					} else {
-						b.lose(lostTableFormula, what, t.name+"["+unescapeOOXML(k.get("name"))+"]")
+						b.lose(lostTableFormula, what, t.name+"["+grid.UnescapedText(k.get("name"))+"]")
 					}
 					return false
 				}

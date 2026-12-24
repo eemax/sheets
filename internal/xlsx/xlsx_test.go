@@ -326,8 +326,8 @@ func TestUnescapeOOXML(t *testing.T) {
 		"plain_text":        "plain_text",
 		"_xZZZZ_":           "_xZZZZ_",
 	} {
-		if got := unescapeOOXML(in); got != want {
-			t.Errorf("unescapeOOXML(%q) = %q, want %q", in, got, want)
+		if got := grid.UnescapedText(in); got != want {
+			t.Errorf("grid.UnescapedText(%q) = %q, want %q", in, got, want)
 		}
 	}
 }

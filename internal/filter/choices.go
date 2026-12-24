@@ -53,7 +53,7 @@ func Choices(cells []Cell, show []bool, d1904 bool) []Choice {
 			d := datesOf(c.When, "day")
 			if in, met = days[d]; !met {
 				in = len(all)
-				days[d], far[in] = in, d.Parts[0] > 9999
+				days[d], far[in] = in, d.Parts[0] > 9999 || d.Parts[0] < 1
 				all = append(all, Choice{Shown: fmt.Sprintf("%04d-%02d-%02d", d.Parts[0], d.Parts[1], d.Parts[2]), Day: true, Cell: i})
 			}
 			other[keys[i]] = true

@@ -174,10 +174,15 @@ func inMemory() bool {
 // OpenExcelize opens a workbook with excelize, which unpacks a large sheet into a
 // temporary file: not where a program holds workbooks in memory.
 func OpenExcelize(data []byte) (*excelize.File, error) {
+	var with []excelize.Options
 	if inMemory() {
-		return excelize.OpenReader(bytes.NewReader(data), excelize.Options{UnzipXMLSizeLimit: excelize.UnzipSizeLimit})
+		with = append(with, excelize.Options{UnzipXMLSizeLimit: excelize.UnzipSizeLimit})
 	}
-	return excelize.OpenReader(bytes.NewReader(data))
+	f, err := excelize.OpenReader(bytes.NewReader(data), with...)
+	if err == nil {
+		fillStyles(f)
+	}
+	return f, err
 }
 
 // newExcelize is an empty workbook to stream rows into: a long sheet goes by way of a

@@ -680,7 +680,9 @@ func scanLooks(r io.Reader, want map[int]bool, each func(row int, rl *rowLook, c
 				rl.style = tagNumber(tag, " s")
 			}
 			if v := tagText(tag, " customHeight"); v == "1" || v == "true" {
-				rl.height = tagText(tag, " ht")
+				if ht := tagText(tag, " ht"); !noHeight(ht) {
+					rl.height = ht
+				}
 			}
 			if each == nil && (want != nil || rl.style > 0 || rl.height != "") {
 				out.rows[row] = rl

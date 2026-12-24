@@ -73,7 +73,7 @@ func (x xRichText) String() string {
 	for _, r := range x.Runs {
 		b.WriteString(r.T)
 	}
-	return unescapeOOXML(b.String())
+	return grid.UnescapedText(b.String())
 }
 
 // comments reads a notes part. Excel starts a note's text with its
@@ -131,7 +131,7 @@ func (p *pkg) threads(name string, people map[string]string) []grid.Note {
 	byID := map[string]int{}
 	var out []grid.Note
 	for _, c := range x.Comments {
-		text := unescapeOOXML(c.Text)
+		text := grid.UnescapedText(c.Text)
 		if c.ParentID != "" {
 			if i, ok := byID[c.ParentID]; ok {
 				who := people[c.PersonID]

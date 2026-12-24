@@ -78,6 +78,8 @@ func (st *State) factsOf() (*facts, error) {
 		f.slow = "its package has to be put right first" // parts split or added
 	case f.prefixed:
 		f.slow = "its sheets are written with a prefix"
+	case wb.Torn:
+		f.slow = "the rows of a sheet are broken"
 	case wb.Respelled:
 		f.slow = "its sheets are not written as Excel writes them"
 	case wb.Linked != nil:
@@ -209,7 +211,9 @@ func (l *sheetLooks) begin(row int, attr func(name string) string) bool {
 		x.style = int32(n)
 	}
 	if truthy(attr("customHeight")) {
-		x.height = attr("ht")
+		if ht := attr("ht"); !noHeight(ht) { // one dragged shut gives new rows no height
+			x.height = ht
+		}
 	}
 	return true
 }
