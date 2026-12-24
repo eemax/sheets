@@ -39,6 +39,7 @@ func (e *Editor) SetNote(sheet string, row, col int, text, author string) error 
 	if err := e.deleteNote(sheet, cell); err != nil {
 		return err
 	}
+	e.give(sheet, grid.Range{R1: row, C1: col, R2: row, C2: col})
 	if text == "" {
 		return nil
 	}
@@ -85,6 +86,7 @@ func (e *Editor) SetLink(sheet string, row, col int, l *grid.Link, text string) 
 		return err
 	}
 	cell := grid.CellName(row, col)
+	e.give(sheet, grid.Range{R1: row, C1: col, R2: row, C2: col})
 	if l == nil {
 		if err := e.f.SetCellHyperLink(sheet, cell, "", "None"); err != nil {
 			return err

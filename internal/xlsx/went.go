@@ -40,6 +40,7 @@ func (w *Went) Beside(sh *grid.Sheet) {
 // recordOp notes a change of rows, columns or sheets.
 func (e *Editor) recordOp(op LineOp) {
 	e.lineOps = append(e.lineOps, op)
+	e.given = op.MoveGiven(e.given)
 	e.went = append(e.went, Went{LineOp: op})
 }
 

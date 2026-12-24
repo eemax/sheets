@@ -48,6 +48,7 @@ type FormattedSheet struct {
 	Tables []FormattedTable `json:"tables,omitempty"`
 	Blocks int              `json:"blocks,omitempty"` // regions without a header
 	Notes  []string         `json:"notes,omitempty"`
+	Used   string           `json:"-"` // the cells it went over
 }
 
 // FormattedTable lists the types fmt chose for a table's columns.
@@ -236,6 +237,9 @@ func formatBytes(data []byte, opts FormatOptions) (*formatter, *FormatResult, er
 		fs, err := fm.sheet(s)
 		if err != nil {
 			return fail(fmt.Errorf("sheet %q: %w", s.Name, err))
+		}
+		if used := s.Used(); !used.Empty() {
+			fs.Used = used.String()
 		}
 		res.Sheets = append(res.Sheets, fs)
 	}

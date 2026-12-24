@@ -120,7 +120,8 @@ func (e *Editor) Fill(sheet string, start grid.Range, o FillOptions) (FillResult
 	} else {
 		rest.R1 = start.R2 + 1
 	}
-	over, hidden := e.heldIn(sheet, rest)
+	over := e.heldIn(sheet, rest)
+	e.give(sheet, rest)
 	if err := e.checkTotals(sheet, rest); err != nil {
 		return res, err
 	}
@@ -177,9 +178,6 @@ func (e *Editor) Fill(sheet string, start grid.Range, o FillOptions) (FillResult
 	}
 	if over > 0 {
 		res.Notes = append(res.Notes, fmt.Sprintf("%s that held something %s written over", countOf(over, "cell"), map[bool]string{true: "was", false: "were"}[over == 1]))
-	}
-	if hidden > 0 {
-		res.Notes = append(res.Notes, fmt.Sprintf("%s of what was filled %s hidden", countOf(hidden, "row"), map[bool]string{true: "is", false: "are"}[hidden == 1]))
 	}
 	return res, nil
 }
@@ -428,8 +426,8 @@ func until(runs []fillRun, along int, end input.Value, d1904 bool) (int, error) 
 	}
 }
 
-// heldIn counts the cells of r that hold something, and its hidden rows.
-func (e *Editor) heldIn(sheet string, r grid.Range) (cells, hidden int) {
+// heldIn counts the cells of r that hold something.
+func (e *Editor) heldIn(sheet string, r grid.Range) (cells int) {
 	s := e.wb.Sheet(sheet)
 	in := r.Intersect(s.Used())
 	for row := in.R1; row <= in.R2 && !in.Empty(); row++ {
@@ -439,10 +437,7 @@ func (e *Editor) heldIn(sheet string, r grid.Range) (cells, hidden int) {
 			}
 		}
 	}
-	for _, run := range s.HiddenRows {
-		hidden += max(0, min(run.To, r.R2)-max(run.From, r.R1)+1)
-	}
-	return cells, hidden
+	return cells
 }
 
 // checkTotals refuses to fill over an Excel table's total row, where Excel puts
@@ -484,7 +479,7 @@ func (e *Editor) growFilled(sheet string, start, all grid.Range, right bool) (no
 		} else {
 			free.R1 = t.ref.R2 + 1
 		}
-		if held, _ := e.heldIn(sheet, free); held > 0 {
+		if held := e.heldIn(sheet, free); held > 0 {
 			continue
 		}
 		if _, err := e.ResizeTable(t.name, to); err != nil {

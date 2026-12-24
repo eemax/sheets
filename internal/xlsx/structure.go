@@ -1411,6 +1411,7 @@ func (e *Editor) CopySheet(from, to string) ([]string, error) {
 
 // SetVisible hides or shows a sheet.
 func (e *Editor) SetVisible(name string, visible bool) error {
+	defer func() { e.hid = true }()
 	name, err := e.sheetName(name)
 	if err != nil {
 		return err

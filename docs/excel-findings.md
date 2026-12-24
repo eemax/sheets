@@ -301,7 +301,7 @@ Excel stored there over the same cells and compares the rows hidden.
   (**filter-new-rows**); sheets writes both as Reapply leaves them.
 - **Rows shown and hidden together:** deleting, sorting, clearing, copying and filling
   touch the rows shown alone. sheets refuses to delete or sort them so
-  (**filter-hidden-among**), and otherwise names the hidden rows it took in.
+  (**filter-hidden-among**), and otherwise says how many cells out of sight it took in.
 - **A column that is filtered deleted:** the others judge the rows again; the only
   one, and every row shows. In a table too.
 - **A filter shows rows hidden by hand or folded** that it lets through, and clearing it

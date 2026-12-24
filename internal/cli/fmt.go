@@ -105,6 +105,9 @@ Types: integer, decimal, currency[:symbol], percent, date, datetime, time, text.
 				return err
 			}
 			a.trackBytes(file, fr.Before, fr.After)
+			for _, s := range fr.Sheets {
+				a.gave(s.Name, s.Used)
+			}
 			if a.json {
 				return a.printJSON(fmtResult{File: file, Preset: p.Name, Formatted: true, FormatResult: fr})
 			}

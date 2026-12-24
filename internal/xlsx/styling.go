@@ -66,6 +66,7 @@ func (e *Editor) Style(sheet string, r grid.Range, l *Look) (StyleResult, error)
 	if l.Merge != nil && *l.Merge && at.Rows() == 1 && at.Cols() == 1 {
 		return StyleResult{}, fmt.Errorf("%s is one cell: merge joins the cells of a range", grid.FormatRef(sheet, at))
 	}
+	e.give(sheet, at)
 	st := e.styler()
 	before := len(st.Notes())
 	err = st.apply(sheet, at, l, nil)
@@ -160,6 +161,7 @@ func (e *Editor) condOn(sheet string, cells []grid.Range, ws []string) error {
 	if err := e.addRule(sheet, cells, ru); err != nil {
 		return err
 	}
+	e.give(sheet, cells...)
 	err = e.addRecord(Record{Kind: "cond", Sheet: sheet, Areas: cells, Args: ws})
 	return err
 }
@@ -209,6 +211,7 @@ func (e *Editor) Validate(sheet string, r grid.Range, rule ValidationRule) (stri
 	if _, err := e.ClearValidation(sheet, &at); err != nil {
 		return "", err
 	}
+	e.give(sheet, at)
 	return grid.FormatRef(sheet, at), e.f.AddDataValidation(sheet, dv)
 }
 
@@ -238,9 +241,11 @@ func (e *Editor) ClearValidation(sheet string, r *grid.Range) (int, error) {
 	}
 	n := 0
 	for _, dv := range dvs {
-		if r == nil || overlaps(sqrefRanges(dv.Sqref), []grid.Range{*r}) {
+		on := partsOver(sqrefRanges(dv.Sqref), r)
+		if len(on) > 0 {
 			n++
 		}
+		e.give(sheet, on...)
 	}
 	if n == 0 {
 		return 0, nil
@@ -387,6 +392,7 @@ type ViewState struct {
 // View changes how a sheet shows. Freeze, gridlines and filter are
 // recorded, since fmt sets them too.
 func (e *Editor) View(sheet string, o ViewOptions) error {
+	defer func() { e.hid = true }()
 	sheet, err := e.sheetName(sheet)
 	if err != nil {
 		return err

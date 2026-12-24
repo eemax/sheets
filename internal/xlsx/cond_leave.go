@@ -43,6 +43,9 @@ func (e *Editor) ClearCond(sheet string, r *grid.Range) (CondCleared, error) {
 			for _, el := range sec.ext {
 				more += sec.newer(el)
 			}
+			for _, el := range slices.Concat(sec.blocks, sec.ext) {
+				e.give(sheet, sqrefRanges(condSqref(el))...)
+			}
 		}
 		n, err := e.clearCondIn(sheet, []grid.Range{{R1: 1, C1: 1, R2: grid.MaxRows, C2: grid.MaxCols}})
 		return CondCleared{Removed: n + more}, err
@@ -101,6 +104,7 @@ func (e *Editor) ClearCond(sheet string, r *grid.Range) (CondCleared, error) {
 				continue
 			}
 			banding = banding || bandRule.Match(el)
+			e.give(sheet, partsOver(was, r)...)
 			if len(left) == 0 {
 				res.Removed += rules
 				continue

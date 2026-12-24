@@ -484,6 +484,7 @@ func (l *lines) groupsAt(from, to int, before bool) []grid.Run {
 // Fold hides the groups rows (or columns) from..to belong to, or shows them
 // again. Groups folded within one that is shown stay folded.
 func (e *Editor) Fold(sheet string, cols bool, from, to int, fold bool) (GroupResult, error) {
+	defer func() { e.hid = true }()
 	res := GroupResult{Lines: grid.LineText(cols, from, to)}
 	if err := checkLines(cols, from, to); err != nil {
 		return res, err

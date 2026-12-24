@@ -73,8 +73,9 @@ type changeReport struct {
 	// Unlike are the cells typed or appended below a plain range that are
 	// not as Excel leaves what a person types there, by what differs.
 	Unlike []unlikeExcel `json:"unlike_excel,omitempty"`
-	// Folded are the cells written in rows or columns folded away.
-	Folded []foldedWrite `json:"folded_away,omitempty"`
+	// OutOfSight are the cells it changed, or copied, where nobody sees them: rows a
+	// filter hides, those folded away, a hidden sheet.
+	OutOfSight []outOfSight `json:"out_of_sight,omitempty"`
 	// Kept are the cells that do not show what was typed in them, for the
 	// number format they keep, a run at a time.
 	Kept []keptCells `json:"kept_formats,omitempty"`
@@ -254,7 +255,8 @@ type session struct {
 	parts      int           // the editing sessions taken in
 	names      []xlsx.NameOp // names renamed, in order
 	typed      map[cellPos]xlsx.TypedCell
-	outlined   bool // a file it changed has groups of rows or columns
+	given      []xlsx.Given // cells it changed otherwise
+	hides      bool         // something may be hidden in the file
 	went       []xlsx.Went
 	took       []Took // see tookColumn
 	// held: of a workbook a program holds. Its files before and after are
@@ -324,7 +326,7 @@ func (s *session) add(ed book.Editor) {
 	if wb := ed.Workbook(); wb != nil {
 		s.order = wb.SheetNames()
 		for _, sh := range wb.Sheets {
-			s.outlined = s.outlined || len(sh.Outline.Rows)+len(sh.Outline.Cols) > 0
+			s.hides = s.hides || sh.Hidden || len(sh.HiddenRows)+len(sh.HiddenCols) > 0
 		}
 	}
 	for _, ef := range t.Effects() {
@@ -353,6 +355,7 @@ func (s *session) effects(ef xlsx.Effects) {
 	}
 	for _, op := range ef.Ops {
 		s.ops = append(s.ops, op)
+		s.given = op.MoveGiven(s.given)
 		if s.cells.Len() > 0 {
 			sheet := strings.ToLower(op.Sheet)
 			s.cells = s.cells.Moved(func(row, col int) (int, int, bool) {
@@ -414,6 +417,7 @@ func (s *session) effects(ef xlsx.Effects) {
 		s.kept = kept
 	}
 	s.cells.Join(&ef.Cells)
+	s.given, s.hides = append(s.given, ef.Given...), s.hides || ef.Hid
 	for _, c := range ef.Written {
 		delete(s.typed, cellPos{strings.ToLower(c.Sheet), c.Row, c.Col})
 	}
@@ -729,9 +733,9 @@ func (s *session) report() *changeReport {
 	}
 	r.Did = s.tookIn()
 	r.Unlike = groupApart(s.apart, order)
-	r.Folded = s.foldedAway(order)
 	r.Kept, r.MoreKept = s.keptFormats(order)
 	before, after := s.compare(r)
+	r.OutOfSight = s.outOfSight(order, after)
 	r.Formats = s.formats(order, before, after)
 	s.underHeaders(r)
 	r.Did = append(slices.DeleteFunc(slices.Clip(r.took), func(string) bool { return false }), r.Did...)
@@ -1183,6 +1187,17 @@ func (a *app) trackBytes(path string, before, after []byte, results ...xlsx.Resu
 	a.changed = nil
 }
 
+// gave tells the session of cells a change made without an editor gave something,
+// their ranges apart by blanks.
+func (a *app) gave(sheet, ranges string) {
+	for _, r := range strings.Fields(ranges) {
+		if rg, err := grid.ParseRange(r); err == nil {
+			a.session.given = append(a.session.given, xlsx.Given{Sheet: sheet, Range: rg})
+		}
+	}
+	a.session.hides = true
+}
+
 var filledColumn = regexp.MustCompile(`(?:^|, )([A-Z]{1,3}) =`)
 
 // filledColumns are the columns of "D =[@Price]*2, F =B{r}": "D F".
@@ -1217,7 +1232,7 @@ func (a *app) printChange(r *changeReport) {
 	}
 	a.printUnlike(r.Unlike)
 	a.printFormats(r.Formats)
-	a.printFolded(r.Folded)
+	a.printOutOfSight(r.OutOfSight)
 	a.printKept(r.Kept, r.MoreKept)
 	head := "change: " + plural(r.Cells, "cell") + " written"
 	if r.ValuesOnly && !r.Uncounted {

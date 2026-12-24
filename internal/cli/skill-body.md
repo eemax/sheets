@@ -125,8 +125,8 @@ reads give computed values, and it saves once, as one undo step.
 - New rows, columns and cells take the look of their neighbours, as in
   Excel. A `formats:` line names those unlike their column, or a row put
   under a header that looks like it, with the command that fixes it.
-- A cell keeps a number format someone chose. A line names a cell whose
-  format hides what you wrote, or a row that is folded away.
+- A cell keeps a format someone chose. A line names a cell whose
+  format hides what you wrote, or cells changed out of sight.
 - In formulas, `Sales[Revenue]` naming a sheet's table is written as its
   range, since Excel knows only Excel tables by name.
 - `fmt` replaces the look of a whole sheet with the house style, keeping
