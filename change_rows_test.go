@@ -140,8 +140,8 @@ func (c *Change) comparePlain() []CellChange {
 			b = old.At(was.Row, was.Col)
 		}
 		wrote := written[Place{strings.ToLower(p.Sheet), p.Row, p.Col}]
-		if (a == nil || a.IsEmpty()) && (b == nil || b.IsEmpty()) && !wrote {
-			return
+		if (a == nil || a.IsEmpty()) && (b == nil || b.IsEmpty()) {
+			return // written or not, there was nothing and there is nothing
 		}
 		if a != nil && b != nil && !wrote && !a.Pending && same(a, b) {
 			return

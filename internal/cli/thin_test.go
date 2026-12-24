@@ -64,6 +64,13 @@ func thinActs(sheet string, at grid.Range) map[string][][]string {
 			{"style", q + "!" + grid.CellName(r, c), "bold"},
 			{"style", q + "!" + col + ":" + col, "bold"},
 			{"style", fmt.Sprintf("%s!%d:%d", q, r, r), "fill=yellow"},
+			{"style", fmt.Sprintf("%s!%d:%d", q, r, r+1), "height=31"},
+			{"style", q + "!" + grid.CellName(at.R2+4, at.C2+2) + ":" + grid.CellName(at.R2+5, at.C2+3), "fill=yellow", "border=thin"},
+			{"style", q + "!" + grid.CellName(at.R1, at.C1) + "," + grid.CellName(r, c) + "," + grid.CellName(at.R2, at.C2), "plain", "italic"},
+		},
+		"link": {
+			{"link", q + "!" + grid.CellName(r, c), "https://example.com/a"},
+			{"link", q + "!" + grid.CellName(at.R2+3, at.C2+2), "https://example.com/b"},
 		},
 		"note": {{"note", q + "!" + grid.CellName(r, c), "seen"}},
 		"sort": {
@@ -132,7 +139,7 @@ func TestThinAsFile(t *testing.T) {
 							mu.Unlock()
 							continue
 						}
-						_, _, err2 := runOn("a.xlsx", st, []HeldStep{{Args: args}}, nil, runKind{again: true})
+						full, _, err2 := runOn("a.xlsx", st, []HeldStep{{Args: args}}, nil, runKind{again: true})
 						if (err != nil) != (err2 != nil) || err != nil && err.Error() != err2.Error() {
 							t.Errorf("%q: %v, the full way %v", args, err, err2)
 							if fault.Is(err) {
@@ -155,9 +162,34 @@ func TestThinAsFile(t *testing.T) {
 						if err := run.After.AsWritten(); err != nil {
 							t.Errorf("%q: %v", args, err)
 						}
+						if !thinOnDisk(args) {
+							continue
+						}
+						// Its file has the rows of the one before, not those the editor writes.
+						b := mustData(t, full.After)
+						if err := run.After.AsFile(b); err != nil {
+							t.Errorf("%q, the full way: %v", args, err)
+						}
+						_, by, _ = runOn("a.xlsx", st, []HeldStep{{Args: args}}, nil, runKind{thin: true, again: true, files: true})
+						mu.Lock()
+						if why := by.Why(); why != "" {
+							whys["to write its file: "+why]++
+						} else {
+							thin["written around its rows"]++
+						}
+						mu.Unlock()
 					}
 				}
 			}
 		})
 	}
+}
+
+func mustData(t *testing.T, st *xlsx.State) []byte {
+	t.Helper()
+	data, err := st.Data()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
 }

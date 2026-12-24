@@ -55,7 +55,6 @@ type app struct {
 
 // Main runs the CLI and returns the process exit code.
 func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
-	a := &app{stdin: stdin, stdout: stdout, stderr: stderr, tty: isTerminal(stdout)}
 	// Keep the previous version of every file sheets overwrites.
 	command := "sheets " + strings.Join(args, " ")
 	xlsx.Journal = func(path string, before, after []byte) {
@@ -64,9 +63,18 @@ func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		}
 	}
 	xlsx.Opening = func(_, note string) { fmt.Fprintln(stderr, "warning:", note) }
+	if code, done := mainThin(args, stdin, stdout, stderr); done {
+		return code
+	}
+	return run(&app{stdin: stdin, stdout: stdout, stderr: stderr, tty: isTerminal(stdout)}, args)
+}
+
+// run runs a command, and prints what it says at its end.
+func run(a *app, args []string) int {
+	stdout, stderr := a.stdout, a.stderr
 	root := a.root()
 	root.SetArgs(negatives(root, args))
-	root.SetIn(stdin)
+	root.SetIn(a.stdin)
 	root.SetOut(stdout)
 	root.SetErr(stderr)
 	err := root.Execute()
@@ -82,16 +90,20 @@ func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 	if err != nil {
 		if err != errSilent {
-			if a.json {
-				enc := json.NewEncoder(stderr)
-				enc.Encode(map[string]string{"error": err.Error()})
-			} else {
-				fmt.Fprintln(stderr, "error:", err)
-			}
+			a.printError(err)
 		}
 		return 1
 	}
 	return 0
+}
+
+func (a *app) printError(err error) {
+	if a.json {
+		enc := json.NewEncoder(a.stderr)
+		enc.Encode(map[string]string{"error": err.Error()})
+	} else {
+		fmt.Fprintln(a.stderr, "error:", err)
+	}
 }
 
 func isTerminal(w io.Writer) bool {

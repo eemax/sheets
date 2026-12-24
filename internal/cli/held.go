@@ -58,6 +58,8 @@ type HeldRun struct {
 
 	dir, path string // dir + name
 	before    *xlsx.State
+	saves     []*xlsx.State // the versions it went through (see tell)
+	saved     []int         // how many of them there were by the end of each of Steps
 	session   *session
 	filled    []string
 	once      fault.Once
@@ -122,29 +124,36 @@ var (
 	WentWhole func(why string)
 )
 
-// tell says of each version the run went through how it is made of the one it began on.
+// tell says of each version the run went through how it is made of the one it began on:
+// by the commands up to the one that left it, of which it is the same save. A script or a
+// batch leaves several.
 func (r *HeldRun) tell() {
-	at := func(n int) func(file bool) (*xlsx.State, error) {
-		name, before, steps := r.name, r.before, r.Steps[:n:n]
-		return func(file bool) (*xlsx.State, error) {
-			again, by, err := runOn(name, before, steps, nil, runKind{thin: !file, again: true})
+	name, before := r.name, r.before
+	step := 0
+	for i, s := range r.saves {
+		for r.saved[step] <= i {
+			step++
+		}
+		steps := r.Steps[: step+1 : step+1]
+		s.Again(func(file bool) (*xlsx.State, error) {
+			// The file is the one the command line gives, by the same way.
+			thin := !file || len(steps) == 1 && thinOnDisk(steps[0].Args)
+			again, by, err := runOn(name, before, steps, nil, runKind{thin: thin, again: true, files: file})
 			if by.Why() != "" {
 				again, _, err = runOn(name, before, steps, nil, runKind{again: true})
 			}
-			if err != nil {
+			switch {
+			case err != nil:
 				return nil, err
+			case i >= len(again.saves):
+				return nil, errors.New("the commands leave another version when they are made again")
+			case i == len(again.saves)-1:
+				return again.After, nil // which the guard may have put right
 			}
-			return again.After, nil
-		}
+			return again.saves[i], nil
+		})
 	}
-	for i, s := range r.Starts {
-		if i > 0 && s != r.before {
-			s.Again(at(i))
-		}
-	}
-	if r.After != r.before {
-		r.After.Again(at(len(r.Steps)))
-	}
+	r.saves = nil
 }
 
 // RunLed makes the commands of a run again on another version of its workbook.
@@ -168,8 +177,9 @@ func (was *HeldRun) RunLed(st *xlsx.State, steps []HeldStep, lead func(i int, we
 type ledSteps func(r *HeldRun, i int, upto []int, now *xlsx.State) ([]HeldStep, error)
 
 // runKind is how a run is made: without the rows of the file (see xlsx.Batch.Thinly), and
-// for a version there is already, which nobody waits on or works on ahead for.
-type runKind struct{ thin, again bool }
+// for a version there is already, which nobody waits on or works on ahead for; files, where
+// that is for its file (see xlsx.Batch.WithFiles).
+type runKind struct{ thin, again, files bool }
 
 func runOn(name string, st *xlsx.State, steps []HeldStep, led ledSteps, kind runKind) (run *HeldRun, by *xlsx.Thin, err error) {
 	if _, err := book.FormatOf(name); err != nil {
@@ -188,6 +198,9 @@ func runOn(name string, st *xlsx.State, steps []HeldStep, led ledSteps, kind run
 	defer b.End()
 	if kind.thin {
 		by = b.Thinly()
+		if kind.files {
+			b.WithFiles()
+		}
 	}
 	defer fault.Caught(&err)
 	r.session = newSession(r.path)
@@ -219,11 +232,12 @@ func runOn(name string, st *xlsx.State, steps []HeldStep, led ledSteps, kind run
 			}
 			r.Said, r.Failed = append(r.Said, r.clean(out)), append(r.Failed, failed)
 			r.Made, r.Ways, r.Upto = append(r.Made, files.made), append(r.Ways, files.ways), append(r.Upto, len(r.session.went))
-			r.tookBy = append(r.tookBy, len(r.session.took))
+			r.tookBy, r.saved = append(r.tookBy, len(r.session.took)), append(r.saved, len(b.Saves()))
 			r.Offers = append(r.Offers, r.offered(offers))
 		}
 		upto = append(upto, len(r.session.went))
 	}
+	r.saves = b.Saves()
 	if b.Changed() {
 		r.After = b.State()
 		if err := r.guard(); err != nil {

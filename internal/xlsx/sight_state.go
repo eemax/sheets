@@ -131,13 +131,12 @@ func (st *State) Rules(sheet string) ([]Rule, error) {
 
 // sightParts are what the reading of the cells found for a Sight, by sheet.
 func (st *State) sightParts() map[string]*sightPart {
-	if _, err := st.Grid(); err != nil {
+	_, lays, err := st.laid()
+	if err != nil {
 		return nil // Sights and SheetRules say what they find
 	}
-	st.gridMu.Lock()
-	defer st.gridMu.Unlock()
 	out := map[string]*sightPart{}
-	for name, l := range st.lays {
+	for name, l := range lays {
 		if l.sight != nil {
 			out[name] = l.sight
 		}

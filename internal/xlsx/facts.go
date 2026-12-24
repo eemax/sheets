@@ -64,7 +64,7 @@ func (st *State) factsOf() (*facts, error) {
 	if st.facts != nil {
 		return st.facts, nil
 	}
-	wb, err := st.Grid()
+	wb, lays, err := st.laid()
 	if err != nil {
 		return nil, err
 	}
@@ -117,9 +117,6 @@ func (st *State) factsOf() (*facts, error) {
 		if f.xfFmt, err = f.p.styles(f.stylesPart, &grid.Workbook{Formats: []grid.Format{{}}}); err != nil {
 			return nil, err
 		}
-		st.gridMu.Lock()
-		lays := st.lays
-		st.gridMu.Unlock()
 		if err := f.readStyles(wb, lays); err != nil {
 			return nil, err
 		}

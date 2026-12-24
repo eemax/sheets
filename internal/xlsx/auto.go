@@ -89,6 +89,9 @@ func (a *Auto) full() (*Editor, error) {
 				return nil, err
 			}
 			if e != nil {
+				if b := held(a.path); b != nil {
+					e.thin.files = b.files
+				}
 				e.budget, e.reads = a.s.budget, a.s.st.told()
 				a.e, a.s = e, nil
 				return e, nil

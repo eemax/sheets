@@ -268,6 +268,9 @@ func (e *Editor) Before() []byte {
 	if e.opened != nil {
 		return e.opened.data
 	}
+	if e.thin != nil && e.thin.files {
+		return e.thin.from.bytes()
+	}
 	return e.data
 }
 

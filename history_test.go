@@ -288,7 +288,7 @@ func TestHistoryStops(t *testing.T) {
 	}
 
 	// One written down before each change had its mark.
-	old := regexp.MustCompile(`,"(first|here)":"[0-9a-f]+"`).ReplaceAllString(string(data), "")
+	old := regexp.MustCompile(`,"(first|here)":"[^"]+"`).ReplaceAllString(string(data), "")
 	if strings.Contains(old, "here") || old == string(data) {
 		t.Fatal(old)
 	}

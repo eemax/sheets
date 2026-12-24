@@ -139,6 +139,13 @@ func TestThinChains(t *testing.T) {
 				for range r.IntN(2) {
 					steps = slices.Concat(steps, forms[r.IntN(len(forms))])
 				}
+				if len(steps) > 1 && r.IntN(2) == 0 && !slices.ContainsFunc(steps, func(s HeldStep) bool { return len(s.Input)+len(s.Files) > 0 || s.JSON }) {
+					all := []string{"do"} // in one command, which leaves versions of its own on the way
+					for _, s := range steps {
+						all = append(all, StepLine(s))
+					}
+					steps = []HeldStep{{Args: all}}
+				}
 				for _, s := range steps {
 					said = append(said, StepLine(s))
 				}

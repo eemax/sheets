@@ -621,6 +621,12 @@ func (e *Editor) Save(dryRun bool) error {
 	b := held(e.path)
 	if e.thin != nil {
 		st, err := e.thinNext()
+		if err == nil && b.files {
+			if st.data, st.texts, err = e.splice(st); err == nil && dryRun {
+				err = wouldSave(e.path, st.data, st.texts)
+			}
+			e.out = st.data
+		}
 		if err == nil && !dryRun {
 			b.put(st)
 		}
@@ -762,7 +768,7 @@ func save(f *excelize.File, path string, pt *patches) error {
 
 // wouldSave tells what the guard would say to a save, for a dry run.
 func wouldSave(path string, buf []byte, known map[uint32][]byte) error {
-	if held(path) != nil {
+	if b := held(path); b != nil && !b.files {
 		return nil
 	}
 	before, err := os.ReadFile(path)

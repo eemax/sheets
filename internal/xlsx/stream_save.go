@@ -51,6 +51,17 @@ func (s *StreamEditor) saveHeld(b *Batch) error {
 	if err != nil {
 		return err
 	}
+	if b.files {
+		s.doneWith(pl.sb)
+		buf, err := s.write(pl)
+		if err != nil {
+			return err
+		}
+		st := NewState(buf).from(s.res)
+		st.texts = s.texts
+		b.put(st)
+		return nil
+	}
 	if s.facts != nil && s.facts.slow == "" && s.sorted == nil && s.filtered == nil && len(s.ops)+len(s.specs)+len(s.expand) == 0 {
 		st, err := s.next(pl)
 		if err != nil {

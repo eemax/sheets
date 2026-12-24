@@ -27,6 +27,10 @@ type Batch struct {
 	outer *Batch
 	held  bool // by a program: no file stands behind it
 	thin  *Thin
+	files bool // see WithFiles
+	// saves are the versions its commands left, those of a batch within it too, one for
+	// each time one saved.
+	saves []*State
 }
 
 // Thinly lets the edits of the run leave the rows out of what they read and write; what
@@ -146,7 +150,15 @@ func (b *Batch) put(st *State) {
 	batchMu.Lock() // stateOf looks through all of them
 	defer batchMu.Unlock()
 	b.state, b.changed = st, true
+	for b.outer != nil {
+		b = b.outer
+	}
+	b.saves = append(b.saves, st)
 }
+
+// Saves are the versions the run went through, one for each time a command of it saved,
+// a script's and a batch's among them: the same commands on the same workbook have as many.
+func (b *Batch) Saves() []*State { return b.saves }
 
 // Commit ends the batch and writes the file, once: one undo step.
 func (b *Batch) Commit() error {
@@ -159,7 +171,11 @@ func (b *Batch) Commit() error {
 		return nil
 	}
 	data := b.Data()
-	return writeKnown(b.path, data, looseParts(b.state.loose))
+	known := b.state.texts
+	if known == nil {
+		known = looseParts(b.state.loose)
+	}
+	return writeKnown(b.path, data, known)
 }
 
 // held returns the running batch that holds path, if one does.

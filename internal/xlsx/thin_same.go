@@ -22,6 +22,11 @@ func (st *State) AsWritten() error {
 	if err != nil {
 		return fmt.Errorf("its file: %w", err)
 	}
+	return st.AsFile(data)
+}
+
+// AsFile is AsWritten for the file the same acts gave another way.
+func (st *State) AsFile(data []byte) error {
 	now := NewState(data)
 	a, err := st.Grid()
 	if err != nil {
@@ -251,3 +256,7 @@ func apart(a, b string) string {
 
 // Unwritten tells of a version an act made without its file.
 func (st *State) Unwritten() bool { return st != nil && st.rowless != nil }
+
+// PutAside has a version let go of what can be worked out again, as the shelf does. It is
+// for tests.
+func (st *State) PutAside() { st.unload() }

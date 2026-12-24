@@ -27,7 +27,10 @@ func (e *Editor) blockPut(sheet string, what pasteWhat) (*blockPut, error) {
 	if what.numFmt || what.borders || what.look || !what.contents && !what.formats {
 		return nil, nil
 	}
-	s := e.f.on(sheet)
+	if e.thin == nil {
+		return nil, nil
+	}
+	s := e.thin.sheet(sheet)
 	if s == nil || len(e.patches.errorCells[sheet])+len(e.patches.dynamic[sheet])+len(e.legacyArrays())+len(e.typedAs)+len(e.spilled) > 0 {
 		return nil, nil
 	}
@@ -49,6 +52,7 @@ func (b *blockPut) ready() (bool, error) {
 		return !b.not, nil
 	}
 	b.looked = true
+	b.e.f.on(b.s.sh.Name)
 	if b.s.first(b.e.f, 1, 1); len(b.s.merges) > 0 {
 		b.not = true
 		return false, nil

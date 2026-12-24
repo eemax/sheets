@@ -109,7 +109,8 @@ type CellChange struct {
 }
 
 // Cells lists the cells that hold something else than before, and those written
-// with what they held already, in the order of the sheets. A cell that only went
+// with what they held already, in the order of the sheets. One that was empty and is
+// is not among them, whatever was written there. A cell that only went
 // elsewhere, or whose formula only follows cells that did, is not among them: Way
 // tells of those.
 func (c *Change) Cells() []CellChange {
@@ -200,8 +201,8 @@ func (c *Change) compare() []CellChange {
 			b = old.At(was.Row, was.Col)
 		}
 		wrote := wrote.Has(low, p.Row, p.Col)
-		if (a == nil || a.IsEmpty()) && (b == nil || b.IsEmpty()) && !wrote {
-			return out
+		if (a == nil || a.IsEmpty()) && (b == nil || b.IsEmpty()) {
+			return out // written or not: how far a row goes in memory is no change
 		}
 		if a != nil && b != nil && !wrote && !a.Pending && same(a, b) {
 			return out

@@ -24,6 +24,9 @@ type thinRows struct {
 	names  map[string]*thinSheet  // as spelled, most often asked for so
 	looks  map[string]*sheetLooks // as they were when it began
 	was    *grid.Workbook         // as it was then
+	from   *State                 // the version it began with
+	files  bool                   // the file is written at once (see splice)
+	metas  bool                   // a cell carries value metadata, which only the file has
 }
 
 // Thin is whether the edits of a run may leave out the rows of the workbook a program

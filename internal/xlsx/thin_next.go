@@ -165,7 +165,7 @@ func openThin(st *State, by *Thin) (*thinRows, *facts, []byte, error) {
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	wb, err := st.Grid()
+	wb, kept, err := st.laid()
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -178,10 +178,10 @@ func openThin(st *State, by *Thin) (*thinRows, *facts, []byte, error) {
 		by.not(err.Error())
 		return nil, nil, nil, nil
 	}
-	r := &thinRows{by: by, sheets: map[string]*thinSheet{}, names: map[string]*thinSheet{}, looks: f.looks, was: wb}
-	st.gridMu.Lock()
-	kept := st.lays
-	st.gridMu.Unlock()
+	r := &thinRows{by: by, sheets: map[string]*thinSheet{}, names: map[string]*thinSheet{}, looks: f.looks, was: wb, from: st}
+	for _, l := range st.layouts() {
+		r.metas = r.metas || l != nil && l.valueMeta
+	}
 	for _, sh := range wb.Sheets {
 		k := strings.ToLower(sh.Name)
 		s := newThinSheet(by, sh, f.looks[k])
@@ -223,7 +223,7 @@ func thinly(path string, st *State, by *Thin) (*Editor, error) {
 		}
 		for name, l := range own {
 			if o := lays[name]; o != nil {
-				l.cells, l.rows, l.spills = o.cells, o.rows, o.spills
+				l.cells, l.rows, l.spills, l.valueMeta = o.cells, o.rows, o.spills, o.valueMeta
 			}
 		}
 		lays = own
@@ -644,7 +644,7 @@ func (r *thinRows) next(list []zipPart, was []byte, results map[string]map[strin
 	for _, sh := range wb.Sheets {
 		s, l := r.sheet(sh.Name), lays[sh.Name]
 		rows := s.kept()
-		l.looks.rows = rows
+		l.looks.rows, l.valueMeta = rows, r.metas
 		for i := range rows {
 			if rows[i].style > 0 {
 				l.rows = append(l.rows, i+1)
