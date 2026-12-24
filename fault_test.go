@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"maps"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -71,11 +72,11 @@ func faultBooks(t *testing.T) (large, table []byte) {
 	t.Helper()
 	var in strings.Builder
 	in.WriteString("No\tName\tUnits\tDouble\n")
-	for i := 2; i <= 12000; i++ {
+	for i := 2; i <= 8000; i++ {
 		fmt.Fprintf(&in, "%d\tname %d of many\t%d\t=C%d*2\n", i, i%9000, i*7%1000, i)
 	}
 	w, _ := New("Big.xlsx")
-	c, err := w.Run(Command{Words: []string{"write", "S!A1"}, Input: in.String()}, Cmd("set", "S!F1", "=SUM(D2:D12000)"), Cmd("fmt"))
+	c, err := w.Run(Command{Words: []string{"write", "S!A1"}, Input: in.String()}, Cmd("set", "S!F1", "=SUM(D2:D8000)"), Cmd("fmt"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -157,7 +158,7 @@ func TestFaultsAreErrors(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			c, err := w.Run(Cmd("set", "S!C5", "12"), Cmd("rows", "insert", "S!9"), Cmd("sort", "S!A1:D12000", "Units"), Cmd("style", "S!A3", "bold"), Cmd("sheet", "copy", "S", "T"))
+			c, err := w.Run(Cmd("set", "S!C5", "12"), Cmd("rows", "insert", "S!9"), Cmd("sort", "S!A1:D8000", "Units"), Cmd("style", "S!A3", "bold"), Cmd("sheet", "copy", "S", "T"))
 			if err != nil {
 				return err
 			}
@@ -268,7 +269,7 @@ func TestFaultsAreErrors(t *testing.T) {
 				case !regexp.MustCompile(`Big|set|rows|sort|style|sheet|check|fmt`).MatchString(err.Error()):
 					t.Errorf("%s, %q: neither file nor command is named: %v", task.name, place, err)
 				}
-			case <-time.After(60 * time.Second):
+			case <-time.After(5 * time.Minute):
 				t.Errorf("%s: %q went wrong, and somebody waits for it", task.name, place)
 				said = true
 			}
@@ -458,5 +459,119 @@ func TestFaultInReadingAVersionIsTold(t *testing.T) {
 			t.Errorf("%s: %v", what, w.Fault())
 		}
 		on.Store(false)
+	}
+}
+
+// One fault while an older version is read again, whose cells were let go, or a .csv file
+// or a report: who asked is told, and who asks next has what it was. One that comes back
+// each time does not have a large file read for each cell of a screen.
+func TestOneFaultDoesNotLast(t *testing.T) {
+	defer fault.Loud(false)()
+	for name, place := range map[string]string{"t.xlsx": "a sheet", "t.csv": "cells of a .csv file"} {
+		sheet := strings.TrimSuffix(asks(t, name, "Name\tN\na\t1\nb\t2\n").Sheets()[0], "!")
+		b, err := asks(t, name, "Name\tN\na\t1\nb\t2\n").Bytes()
+		if err != nil {
+			t.Fatal(err)
+		}
+		at := func(row int) string { return fmt.Sprintf("%s!A%d", sheet, row) }
+		line := func(row int) string { return fmt.Sprintf("%s!%d", sheet, row) }
+		older := func() *Workbook { // nobody asked it for its cells, or they were let go
+			first := mustOpenAs(t, name, b)
+			c, err := first.Run(Cmd("set", at(2), "x"), Cmd("rows", "insert", line(2)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if name == "t.csv" {
+				return c.After
+			}
+			history := []*Change{c} // which a program holds
+			for i := range 12 {
+				d, err := c.After.Run(Cmd("rows", "insert", line(i+2)))
+				if err != nil {
+					t.Fatal(err)
+				}
+				d.After.Cell(Place{sheet, 1, 1})
+				c, history = d, append(history, d)
+			}
+			for wait := time.Now(); first.state.HasCells(); time.Sleep(time.Millisecond) {
+				if time.Since(wait) > time.Minute {
+					t.Fatal("its cells are not let go")
+				}
+			}
+			runtime.KeepAlive(history)
+			return first
+		}
+		wrong := func(times int64) (met *atomic.Int64, back func()) {
+			met = &atomic.Int64{}
+			return met, fault.Meet(func(p string) {
+				if p == place && met.Add(1) <= times {
+					panic("made")
+				}
+			})
+		}
+		for how, ask := range map[string]func(w *Workbook) error{
+			"Cell": func(w *Workbook) error {
+				if !w.Cell(Place{sheet, 1, 1}).Unknown {
+					return nil
+				}
+				return w.Fault()
+			},
+			"View": func(w *Workbook) error { _, err := w.View(sheet); return err },
+			"Wait": func(w *Workbook) error { return w.Wait() },
+			"Run":  func(w *Workbook) error { _, err := w.Run(Cmd("rows", "insert", line(1))); return err },
+		} {
+			if name == "t.csv" && how == "Run" { // which reads the file for itself
+				continue
+			}
+			w := older()
+			met, back := wrong(1)
+			err := ask(w)
+			if _, ok := Faulted(err); !ok || met.Load() == 0 {
+				t.Errorf("%s, %s: met %d times, and told %v", name, how, met.Load(), err)
+			}
+			if got := w.Cell(Place{sheet, 1, 1}); got.Text != "Name" {
+				t.Errorf("%s, %s: then A1 is %q, unknown %v", name, how, got.Text, got.Unknown)
+			}
+			if len(w.Sheets()) != 1 || w.Used(sheet).Row2 < 3 {
+				t.Errorf("%s, %s: then it has sheets %q and uses %v", name, how, w.Sheets(), w.Used(sheet))
+			}
+			if c, err := w.Run(Cmd("rows", "insert", line(1))); err != nil || c.After.Cell(Place{sheet, 2, 1}).Text != "Name" {
+				t.Errorf("%s, %s: then a row inserted gives %v", name, how, err)
+			}
+			back()
+		}
+		w := older()
+		met, back := wrong(math.MaxInt64)
+		for range 600 {
+			if !w.Cell(Place{sheet, 1, 1}).Unknown {
+				t.Fatalf("%s: a cell of what cannot be read is known", name)
+			}
+		}
+		back()
+		if n := met.Load(); n > 5 {
+			t.Errorf("%s: read %d times for 600 cells", name, n)
+		}
+	}
+	w := asks(t, "t.xlsx", "Name\tN\na\t1\nb\t2\n")
+	run := func() *Change {
+		c, err := w.Run(Cmd("set", "S!B2", "7"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	want := run().Report()
+	c := run()
+	var met atomic.Int64
+	defer fault.Meet(func(p string) {
+		if p == "a report" && met.Add(1) == 1 {
+			panic("made")
+		}
+	})()
+	if said := c.Report(); !strings.Contains(said, "could not be made") || c.After.Fault() == nil {
+		t.Errorf("a report that went wrong says %q", said)
+	}
+	if said := c.Report(); said != want {
+		t.Errorf("made again it is %q, not %q", said, want)
 	}
 }

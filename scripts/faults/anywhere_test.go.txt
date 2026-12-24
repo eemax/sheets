@@ -6,6 +6,7 @@ import (
 	"math/rand"
 	"os"
 	"regexp"
+	"runtime"
 	"runtime/debug"
 	"strconv"
 	"strings"
@@ -115,7 +116,7 @@ func TestFaultAnywhere(t *testing.T) {
 		is[l] = result{everything(c.After), c.Report()}
 	}
 	ours := regexp.MustCompile(`(?m)^github.com/eemax/sheets\S*`)
-	runs, met, unsaid := 0, 0, 0
+	runs, met, unsaid, old := 0, 0, 0, 0
 	for stop := time.Now().Add(time.Duration(number("SECS", 45)) * time.Second); time.Now().Before(stop); runs++ {
 		l := lines[r.Intn(len(lines))]
 		var n atomic.Int64
@@ -126,6 +127,19 @@ func TestFaultAnywhere(t *testing.T) {
 		w := open()
 		if r.Intn(2) == 0 {
 			_, _ = run(w, strings.Replace(lines[0], "C5", "B2", 1)) // another version beside
+		}
+		var history []*Change
+		if rows < 1000 && r.Intn(3) == 0 { // it is an old one by now, whose cells were let go
+			for on := w; len(history) < 9; {
+				c, err := run(on, lines[1])
+				if err != nil {
+					t.Fatal(err)
+				}
+				c.Cells()
+				history, on = append(history, c), c.After
+			}
+			time.Sleep(20 * time.Millisecond)
+			old++
 		}
 		n.Store(0)
 		var stack atomic.Pointer[string]
@@ -164,6 +178,7 @@ func TestFaultAnywhere(t *testing.T) {
 		if everything(w) != want {
 			t.Errorf("%s, call %d (%.90v): the workbook held shows something else", l, at, a.err)
 		}
+		runtime.KeepAlive(history)
 		c, err := run(w, l)
 		if err != nil {
 			t.Errorf("%s, call %d (%.90v): made again it is refused: %v", l, at, a.err, err)
@@ -181,5 +196,5 @@ func TestFaultAnywhere(t *testing.T) {
 			t.Errorf("%s, call %d: what is saved then is something else: %v", l, at, err)
 		}
 	}
-	t.Logf("%s of %d rows: %d runs, %d with a panic; nothing said of %d, which changed nothing but where it is told above", name, rows, runs, met, unsaid)
+	t.Logf("%s of %d rows: %d runs, %d on an old version, %d with a panic; nothing said of %d, which changed nothing but where it is told above", name, rows, runs, old, met, unsaid)
 }

@@ -18,7 +18,7 @@ timed="$timed|TestCheckAgainstLarge|TestLostFeaturesMany|TestChangeLarge"
 timed="$timed|TestGroupManyLines|TestTypedAsExcel|TestLongTexts|TestFoldedAwayOfManyGroups"
 timed="$timed|TestSightLarge|TestPaintStripes|TestDamagedFiles|TestFuzz|TestEditsDeterministic|TestHangIsAFinding|TestSlowEditIsNoHang"
 timed="$timed|TestRunawaysStop|TestRunawaysTogether|TestCostsAreCounted"
-timed="$timed|TestTypedNamesAndTables|TestWhyAtOnce|TestWarming" # 5 s for the work beside to end
+timed="$timed|TestTypedNamesAndTables|TestWhyAtOnce|TestFormatSparseSheet|TestWarming" # 5 s for the work beside to end
 timed="^($timed)\$"
 
 # The tests of what is done in pieces, side by side: they run once more on one processor

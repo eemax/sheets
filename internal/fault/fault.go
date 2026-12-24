@@ -135,20 +135,60 @@ func (g *Group) Wait() {
 	}
 }
 
-// A Once does a thing once, for all who ask. Where that went wrong it goes wrong for
-// each of them: a sync.Once would have it done, and what was made half be taken for whole.
+// Tries says for how long what goes wrong is tried again. A fault may be of the moment,
+// and what it broke off is whole when it is done anew: so it is not kept, and who asks
+// next has it done again. One that comes back every time is kept in the end: a screen of
+// cells would have a large file read again for each of them.
+type Tries struct{ n int }
+
+const triesMost = 3
+
+// Keep tells whether err, nil for none, is the answer from now on.
+func (t *Tries) Keep(err error) bool {
+	if !Is(err) {
+		t.n = 0
+		return true
+	}
+	t.n++
+	return t.n >= triesMost
+}
+
+// A Once does a thing once, for all who ask. Where that goes wrong who asked is told, and
+// the next has it done from its beginning (see Tries): a sync.Once would have it done, and
+// what was made half be taken for whole. So what it does starts anew each time.
 type Once struct {
-	once sync.Once
-	went *Fault
+	mu    sync.Mutex
+	done  atomic.Bool
+	tries Tries
+	went  *Fault
 }
 
 // Do has fn done, by the first who comes; the others wait for it.
 func (o *Once) Do(fn func()) {
-	o.once.Do(func() {
-		defer func() { o.went = Of(recover()) }()
-		fn()
-	})
+	if !o.done.Load() {
+		o.do(fn)
+	}
 	if o.went != nil {
 		panic(o.went)
 	}
+}
+
+func (o *Once) do(fn func()) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.done.Load() {
+		return
+	}
+	defer func() {
+		f := Of(recover())
+		switch {
+		case f == nil:
+		case o.tries.Keep(f):
+			o.went = f
+		default:
+			panic(f)
+		}
+		o.done.Store(true)
+	}()
+	fn()
 }

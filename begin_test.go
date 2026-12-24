@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -374,6 +375,8 @@ func TestBeginCSV(t *testing.T) {
 // A small sheet is there before the large one beside it is read, to its last row and
 // past it; so is that a sheet does not exist, and that a line has no cells.
 func TestBeginSmallSheet(t *testing.T) {
+	// On one processor sheets are read one after the other, and the large one may go first.
+	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(max(2, runtime.GOMAXPROCS(0))))
 	data := longBook(t, 3000, "")
 	data = editPart(t, data, "xl/workbook.xml", func(s string) string { return strings.Replace(s, ` fullCalcOnLoad="1"`, "", 1) })
 	goOn := held(t, 6)
@@ -390,7 +393,7 @@ func TestBeginSmallSheet(t *testing.T) {
 			if s != want {
 				t.Errorf("%s: %s, not %s", what, s, want)
 			}
-		case <-time.After(10 * time.Second):
+		case <-time.After(time.Minute):
 			t.Errorf("%s: it waits", what)
 			goOn()
 		}

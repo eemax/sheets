@@ -134,7 +134,8 @@ type Workbook struct {
 		sync.Mutex
 		reading *atomic.Bool // of a .csv file Begin gave
 		csv     *grid.Workbook
-		err     error          // that of reading it
+		err     error // that of reading it
+		tries   fault.Tries
 		worked  *grid.Workbook // with the results worked out that the file lacks
 		recent  *xlsx.Recent   // of questions; the versions share it
 		marked  *lastMarked    // of marks: the versions share it too

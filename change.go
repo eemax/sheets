@@ -79,8 +79,8 @@ func (c *Change) Changed() bool { return c.After != c.Before }
 // than the change itself did; "" when nothing changed.
 func (c *Change) Report() (out string) {
 	defer c.After.met(nil)
-	out = c.run.Report()
-	if err := c.run.Unmade(); err != nil { // out says so
+	out, err := c.run.Report()
+	if err != nil { // out says so
 		c.After.keep(fmt.Errorf("%s: %w", c.After.name, err))
 	}
 	for _, f := range c.leftEmpty() {
@@ -92,8 +92,9 @@ func (c *Change) Report() (out string) {
 // ToFinish is what the Report says is left to finish, with the commands for it.
 func (c *Change) ToFinish() (fs []Fix) {
 	defer c.After.met(nil)
-	fs = fixes(c.run.Left())
-	return append(fs, c.leftEmpty()...)
+	left, err := c.run.Left()
+	must(err)
+	return append(fixes(left), c.leftEmpty()...)
 }
 
 // A CellChange is a cell that is not as it was.
@@ -114,8 +115,8 @@ type CellChange struct {
 // elsewhere, or whose formula only follows cells that did, is not among them: Way
 // tells of those.
 func (c *Change) Cells() []CellChange {
+	defer c.After.met(nil)
 	c.once.Do(func() {
-		defer c.After.met(nil)
 		if c.Changed() {
 			c.cells = c.compare()
 		}

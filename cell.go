@@ -82,14 +82,16 @@ func (w *Workbook) grid() (*grid.Workbook, error) {
 		if err != nil {
 			return nil, err
 		}
-		func() {
-			defer fault.Caught(&w.values.err)
+		csv, err := func() (wb *grid.Workbook, err error) {
+			defer fault.Caught(&err)
 			fault.At("cells of a .csv file")
-			w.values.csv, w.values.err = book.OpenKnown(w.name, data, w.state.Manner())
+			return book.OpenKnown(w.name, data, w.state.Manner())
 		}()
-		if w.values.reading != nil {
-			w.values.reading.Store(false)
+		begun := w.values.reading != nil && w.values.reading.Swap(false)
+		if !begun && !w.values.tries.Keep(err) {
+			return nil, err // who asks next has it read again
 		}
+		w.values.csv, w.values.err = csv, err
 	}
 	return w.values.csv, w.values.err
 }

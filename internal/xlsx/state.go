@@ -40,6 +40,7 @@ type State struct {
 	gridMu  sync.Mutex
 	grid    *grid.Workbook
 	gridErr error
+	tries   fault.Tries           // of a grid read again
 	lays    map[string]*layout    // read with grid, where that was read
 	early   atomic.Pointer[early] // while a program that does not wait has it read
 	broken  atomic.Bool           // gridErr is not nil
@@ -389,7 +390,12 @@ func (st *State) readGrid(ahead bool) (*grid.Workbook, map[string]*layout, error
 	if st.grid == nil && st.gridErr == nil {
 		e := st.early.Load()
 		err := st.parse(e)
-		if ahead && fault.Is(err) {
+		if err != nil {
+			st.grid, st.lays = nil, nil
+		}
+		// A version whose cells were let go is as it was once they are read again. One that is
+		// read for the first time, while a program waits, is given up at once.
+		if ahead && fault.Is(err) || e == nil && !st.tries.Keep(err) {
 			return nil, nil, err
 		}
 		if err == nil {
@@ -399,7 +405,6 @@ func (st *State) readGrid(ahead bool) (*grid.Workbook, map[string]*layout, error
 			}
 		}
 		if st.gridErr = err; err != nil {
-			st.grid = nil
 			st.broken.Store(true)
 		}
 		e.end()
@@ -407,6 +412,13 @@ func (st *State) readGrid(ahead bool) (*grid.Workbook, map[string]*layout, error
 		st.onShelf().use(st)
 	}
 	return st.grid, st.lays, st.gridErr
+}
+
+// HasCells tells whether the cells are at hand, or a fault that is kept; for tests.
+func (st *State) HasCells() bool {
+	st.gridMu.Lock()
+	defer st.gridMu.Unlock()
+	return st.grid != nil || st.gridErr != nil
 }
 
 // parse reads the file into st, whose gridMu is held.
