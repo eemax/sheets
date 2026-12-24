@@ -70,7 +70,10 @@ and CSV files without Excel. Module `github.com/eemax/sheets`.
     made once and shared with `fault.Once`, never `sync.Once` (which takes half made for made), and what
     a program can call ends in `fault.Caught`. Each place has a name, and
     `TestFaultsAreErrors` has every one go wrong. That catches a fault, and does not mend it:
-    tests set `fault.Loud`, where one still ends the run.
+    tests set `fault.Loud`, where one still ends the run. What is worked out ahead of a question
+    keeps no fault (`State.ahead`): who asks works it out again and is told. A method with no error
+    to give passes one it gets to `must`, so that `Fault` tells. `scripts/faults.sh [SEED]` has any
+    function go wrong in the middle of edits, in a copy: run it after a change to any of this.
   - A cell with `Pending` and no formula holds what cannot be read. What takes cells elsewhere
     asks `checkTold` first, or it would lose it.
   - `Begin` gives cells while the sheet is read (`internal/xlsx/early.go`): what is asked at any

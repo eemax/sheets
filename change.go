@@ -2,6 +2,7 @@ package sheets
 
 import (
 	"cmp"
+	"fmt"
 	"slices"
 	"strings"
 
@@ -79,6 +80,9 @@ func (c *Change) Changed() bool { return c.After != c.Before }
 func (c *Change) Report() (out string) {
 	defer c.After.met(nil)
 	out = c.run.Report()
+	if err := c.run.Unmade(); err != nil { // out says so
+		c.After.keep(fmt.Errorf("%s: %w", c.After.name, err))
+	}
 	for _, f := range c.leftEmpty() {
 		out += "to finish: " + f.What + ": " + f.Commands[0].String() + "\n"
 	}
@@ -144,10 +148,12 @@ func (c *Change) Restyled() (areas []Area) {
 	}
 	before, err := c.Before.state.Sight()
 	if err != nil {
+		must(err)
 		return nil
 	}
 	after, err := c.After.state.Sight()
 	if err != nil {
+		must(err)
 		return nil
 	}
 	back := c.Way.Back()
@@ -191,10 +197,12 @@ func (c *Change) Restyled() (areas []Area) {
 func (c *Change) compare() []CellChange {
 	before, err := c.Before.grid()
 	if err != nil {
+		must(err)
 		return nil
 	}
 	after, err := c.After.grid()
 	if err != nil {
+		must(err)
 		return nil
 	}
 	written := c.run.Written()

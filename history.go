@@ -437,6 +437,7 @@ func (w *Workbook) markOf() string {
 	sum := sha256.New()
 	wb, err := w.grid()
 	if err != nil {
+		must(err)
 		return ""
 	}
 	for _, sheet := range w.Sheets() {

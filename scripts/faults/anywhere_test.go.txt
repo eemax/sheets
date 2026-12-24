@@ -1,0 +1,185 @@
+package sheets
+
+import (
+	"errors"
+	"fmt"
+	"math/rand"
+	"os"
+	"regexp"
+	"runtime/debug"
+	"strconv"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/eemax/sheets/internal/fault"
+)
+
+func number(name string, or int) int {
+	if n, err := strconv.Atoi(os.Getenv(name)); err == nil {
+		return n
+	}
+	return or
+}
+
+// everything is what a workbook shows.
+func everything(w *Workbook) string {
+	var b strings.Builder
+	for _, s := range w.Sheets() {
+		for p, c := range w.Cells(w.Used(s)) {
+			fmt.Fprintln(&b, p, c.Shown(), c.Formula, c.Unknown)
+		}
+		v, err := w.View(s)
+		if err != nil {
+			fmt.Fprintln(&b, err)
+			continue
+		}
+		fmt.Fprintln(&b, v.Rows, v.Cols, len(v.Charts), v.Merged, len(v.Rules))
+	}
+	return b.String()
+}
+
+// One panic, in any function, in the middle of an edit: something says so where the
+// version it leaves shows anything else; the workbook held shows what it did, and the
+// same command run on it again gives what it always does.
+func TestFaultAnywhere(t *testing.T) {
+	defer fault.Loud(false)()
+	name, rows := os.Getenv("BOOK"), number("ROWS", 40)
+	r := rand.New(rand.NewSource(int64(number("SEED", 1))))
+	var in strings.Builder
+	in.WriteString("No\tName\tUnits\tDouble\n")
+	for i := 2; i <= rows; i++ {
+		double := fmt.Sprintf("=C%d*2", i)
+		if strings.HasSuffix(name, ".csv") {
+			double = "x"
+		}
+		fmt.Fprintf(&in, "%d\tn%d\t%d\t%s\n", i, i%7, i*7%100, double)
+	}
+	empty, err := New(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := []Command{{Words: []string{"write", "S!A1"}, Input: in.String()}}
+	lines := []string{"set S!C5 12", "rows insert S!9", "sort S!A1:D40 Units", fmt.Sprintf("fill S!A%d:A%d", rows-1, rows+5), "copy S!A2:D4 S!H2"}
+	if strings.HasSuffix(name, ".csv") {
+		first[0].Words[1] = "A1"
+		for i, l := range lines {
+			lines[i] = strings.ReplaceAll(l, "S!", "")
+		}
+	} else {
+		first = append(first, Cmd("set", "S!F1", "=SUM(D2:D40)"), Cmd("chart", "add", "S!A1:C10", "--x", "Name", "--y", "Units", "--type", "column"), Cmd("note", "S!A3", "hi"))
+		lines = append(lines, "style S!A3 bold", "sheet copy S T", "filter S 'Units > 30'", "note S!B4 x", "chart set S --title Hey", "table add S!A1:D40")
+	}
+	c, err := empty.Run(first...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := c.After.Bytes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	open := func() *Workbook {
+		w, err := Open(name, data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return w
+	}
+	run := func(w *Workbook, line string) (*Change, error) {
+		cmds, err := Parse(line)
+		if err != nil {
+			return nil, err
+		}
+		return w.Run(cmds...)
+	}
+	// What a program does with a change; the error is whatever says that something went wrong.
+	use := func(w *Workbook, line string) (*Change, error) {
+		c, err := run(w, line)
+		if err != nil {
+			return nil, err
+		}
+		_, err = c.After.Bytes()
+		c.Report()
+		c.Cells()
+		return c, errors.Join(err, c.After.Fault())
+	}
+	type result struct{ shows, report string }
+	is := map[string]result{}
+	want := everything(open())
+	for _, l := range lines {
+		c, err := run(open(), l)
+		if err != nil {
+			t.Fatalf("%s: %v", l, err)
+		}
+		is[l] = result{everything(c.After), c.Report()}
+	}
+	ours := regexp.MustCompile(`(?m)^github.com/eemax/sheets\S*`)
+	runs, met, unsaid := 0, 0, 0
+	for stop := time.Now().Add(time.Duration(number("SECS", 45)) * time.Second); time.Now().Before(stop); runs++ {
+		l := lines[r.Intn(len(lines))]
+		var n atomic.Int64
+		back := fault.Meet(func(string) { n.Add(1) })
+		_, _ = use(open(), l)
+		back()
+		at := 1 + r.Int63n(n.Load())
+		w := open()
+		if r.Intn(2) == 0 {
+			_, _ = run(w, strings.Replace(lines[0], "C5", "B2", 1)) // another version beside
+		}
+		n.Store(0)
+		var stack atomic.Pointer[string]
+		back = fault.Meet(func(string) {
+			if n.Add(1) == at {
+				s := strings.Join(ours.FindAllString(string(debug.Stack()), 12), " < ")
+				stack.Store(&s)
+				panic("made")
+			}
+		})
+		type answer struct {
+			c   *Change
+			err error
+		}
+		done := make(chan answer, 1)
+		go func() {
+			c, err := use(w, l)
+			done <- answer{c, err}
+		}()
+		var a answer
+		select {
+		case a = <-done:
+		case <-time.After(60 * time.Second):
+			t.Fatalf("%s, call %d: somebody waits; %s", l, at, *stack.Load())
+		}
+		back()
+		if where := stack.Load(); where != nil {
+			met++
+			if a.err == nil {
+				unsaid++
+				if everything(a.c.After) != is[l].shows && a.c.After.Fault() == nil {
+					t.Errorf("%s, call %d: the version left shows something else, and nothing says so\n   %s", l, at, *where)
+				}
+			}
+		}
+		if everything(w) != want {
+			t.Errorf("%s, call %d (%.90v): the workbook held shows something else", l, at, a.err)
+		}
+		c, err := run(w, l)
+		if err != nil {
+			t.Errorf("%s, call %d (%.90v): made again it is refused: %v", l, at, a.err, err)
+			continue
+		}
+		if everything(c.After) != is[l].shows || c.Report() != is[l].report {
+			t.Errorf("%s, call %d (%.90v): made again it gives something else", l, at, a.err)
+		}
+		b, err := c.After.Bytes()
+		if err != nil {
+			t.Errorf("%s, call %d: then it is not saved: %v", l, at, err)
+			continue
+		}
+		if again, err := Open(name, b); err != nil || everything(again) != is[l].shows {
+			t.Errorf("%s, call %d: what is saved then is something else: %v", l, at, err)
+		}
+	}
+	t.Logf("%s of %d rows: %d runs, %d with a panic; nothing said of %d, which changed nothing but where it is told above", name, rows, runs, met, unsaid)
+}

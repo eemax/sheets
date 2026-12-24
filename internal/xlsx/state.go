@@ -265,12 +265,24 @@ func (st *State) written() bool {
 
 // Grid is the workbook's cells, for reading only: whoever keeps the state
 // shares them. Cells is a copy of one's own.
-func (st *State) Grid() (*grid.Workbook, error) {
+func (st *State) Grid() (*grid.Workbook, error) { return st.readGrid(false) }
+
+// ahead is Grid for who reads the cells before anybody asks for them. A fault of
+// sheets' own is not kept then: nobody was told of it, and who asks reads again.
+func (st *State) ahead() error {
+	_, err := st.readGrid(true)
+	return err
+}
+
+func (st *State) readGrid(ahead bool) (*grid.Workbook, error) {
 	st.gridMu.Lock()
 	defer st.gridMu.Unlock()
 	if st.grid == nil && st.gridErr == nil {
 		e := st.early.Load()
 		err := st.parse(e)
+		if ahead && fault.Is(err) {
+			return nil, err
+		}
 		if err == nil {
 			// Most rows are those of the version it was made from.
 			if from := st.onShelf().others(st); len(from) > 0 {

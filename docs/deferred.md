@@ -115,6 +115,12 @@ from here when there is time; the reasons still apply unless noted.
 - **A workbook whose root relations (`_rels/.rels`) are gone** is read all the same, and saved without
   a place for the mark that vouches for results: once reopened they count as out of date and
   are worked out again. Excel does not open such a file.
+- **A small file that unpacks to dozens of megabytes of XML** in a chart or its styles (100 KB can)
+  is read whole at every edit, which takes half a minute. Nothing breaks. A bound would
+  have to stand in each place that parses a part, and no real workbook seen comes near.
+- **One place to hear of faults** of sheets' own: `Workbook.Fault` belongs to a version, and a
+  program asks each. A function it sets once would do, when a program wants it: `Faulted`
+  tells a fault from a refusal, and gives its stack.
 - **Whether a rule of conditional formatting "above average"** compares to 15 digits, as a filter
   does, was not asked of Excel.
 - **A number written `<v>28</v >` or as CDATA** is read rightly, and said to be one Excel

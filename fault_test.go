@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -12,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -246,7 +248,7 @@ func TestFaultsAreErrors(t *testing.T) {
 				said = err != nil
 				switch {
 				case err == nil:
-				case !fault.Is(err) && !strings.Contains(err.Error(), "sheets itself went wrong"):
+				case !fault.Is(err) && !strings.Contains(err.Error(), "could not be made"):
 					t.Errorf("%s, %q: %v", task.name, place, err)
 				case !regexp.MustCompile(`Big|set|rows|sort|style|sheet|check|fmt`).MatchString(err.Error()):
 					t.Errorf("%s, %q: neither file nor command is named: %v", task.name, place, err)
@@ -279,5 +281,167 @@ func TestFaultsAreErrors(t *testing.T) {
 			t.Errorf("after %q nothing is saved: %v", place, err)
 		}
 		t.Logf("%q: %v", place, time.Since(began).Round(time.Millisecond))
+	}
+}
+
+// One fault, at the nth piece of work of its kind that begins after a workbook was
+// opened: Run, Bytes or Fault says so, or the version left is what it would have been.
+// The one held is as it was, and the same commands made again give what they do.
+func TestFaultDuringAnEditIsTold(t *testing.T) {
+	defer fault.Loud(false)()
+	shows := func(w *Workbook) string {
+		var b strings.Builder
+		for _, s := range w.Sheets() {
+			fmt.Fprintln(&b, s, w.Used(s))
+			for p, c := range w.Cells(w.Used(s)) {
+				fmt.Fprintln(&b, p, c.Shown(), c.Formula, c.Unknown)
+			}
+		}
+		return b.String()
+	}
+	var in strings.Builder
+	in.WriteString("Name\tUnits\tDouble\n")
+	for i := 2; i <= 30; i++ {
+		fmt.Fprintf(&in, "n%d\t%d\t=B%d*2\n", i%7, i*7%100, i)
+	}
+	told := map[string]bool{}
+	for _, name := range []string{"Book.xlsx", "Book.csv"} {
+		empty, _ := New(name)
+		c, err := empty.Run(Command{Words: []string{"write", "A1"}, Input: in.String()})
+		if name == "Book.xlsx" {
+			c, err = empty.Run(Command{Words: []string{"write", "S!A1"}, Input: in.String()})
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := c.After.Bytes()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, line := range []string{"set B3 12", "sort A1:C30 Units", "rows insert 9", "style A3 bold"} {
+			cmds, err := Parse(line)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if name == "Book.csv" && line == "style A3 bold" {
+				continue
+			}
+			w := mustOpenAs(t, name, data)
+			held := shows(w)
+			var mu sync.Mutex
+			times := map[string]int{}
+			back := fault.Meet(func(place string) { mu.Lock(); times[place]++; mu.Unlock() })
+			c, err := w.Run(cmds...)
+			if err != nil {
+				t.Fatalf("%s, %s: %v", name, line, err)
+			}
+			want := shows(c.After)
+			_, _ = c.After.Bytes()
+			c.Cells()
+			back()
+			mu.Lock()
+			places := maps.Clone(times)
+			mu.Unlock()
+			for place, n := range places {
+				if place == "a cell" { // as many as there are
+					n = 1
+				}
+				for nth := 1; nth <= min(n, 4); nth++ {
+					w := mustOpenAs(t, name, data)
+					var met atomic.Int64
+					back := fault.Meet(func(at string) {
+						if at == place && met.Add(1) == int64(nth) {
+							panic("made")
+						}
+					})
+					c, err := w.Run(cmds...)
+					if err == nil {
+						_, err = c.After.Bytes()
+						got := shows(c.After)
+						c.Cells()
+						if err = errors.Join(err, c.After.Fault()); err == nil && got != want {
+							t.Errorf("%s, %s: %q, number %d, went wrong, nothing says so, and the workbook left shows\n%s", name, line, place, nth, got)
+						}
+					}
+					back()
+					if err != nil {
+						told[place] = true
+						if stack, ok := Faulted(err); !ok || !bytes.Contains(stack, []byte("fault_test.go")) {
+							t.Errorf("%s, %s, %q: not told to be a fault, or not where: %v", name, line, place, err)
+						}
+					}
+					if shows(w) != held {
+						t.Errorf("%s, %s: after %q the workbook held shows something else", name, line, place)
+					}
+					if c, err := w.Run(cmds...); err != nil || shows(c.After) != want {
+						t.Errorf("%s, %s: after %q the same gives something else: %v", name, line, place, err)
+					}
+				}
+			}
+		}
+	}
+	if len(told) < 4 {
+		t.Errorf("only %v were told of", told)
+	}
+	_, err := mustOpenAs(t, "Book.csv", []byte("a,b\n1,2\n")).Run(Cmd("nonsense"))
+	if _, ok := Faulted(err); ok || err == nil {
+		t.Errorf("a refusal is taken for a fault: %v", err)
+	}
+}
+
+func mustOpenAs(t *testing.T, name string, data []byte) *Workbook {
+	t.Helper()
+	w, err := Open(name, data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return w
+}
+
+// What a version is read for before anybody asks is read again by who asks, where that
+// went wrong; and where it goes wrong again, what has no error to give is told by Fault.
+func TestFaultInReadingAVersionIsTold(t *testing.T) {
+	defer fault.Loud(false)()
+	w := asks(t, "t.xlsx", "Name\tN\na\t1\nb\t2\n")
+	var on atomic.Bool
+	defer fault.Meet(func(place string) {
+		if on.Load() && place == "a sheet" {
+			panic("made")
+		}
+	})()
+	c, err := w.Run(Cmd("set", "S!A1", "Title"), Cmd("style", "S!A1", "bold"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := c.After.Bytes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for what, ask := range map[string]func(w *Workbook) bool{ // whether the answer owns up by itself
+		"Cell": func(w *Workbook) bool { return w.Cell(Place{"S", 1, 1}).Unknown },
+		"Cells": func(w *Workbook) bool {
+			n := 0
+			for range w.Cells(Area{"S", 1, 1, 9, 9}) {
+				n++
+			}
+			return n == 0
+		},
+		"Used":   func(w *Workbook) bool { return w.Used("S").Row2 == 0 },
+		"Reads":  func(w *Workbook) bool { _, all := w.Reads(Place{"S", 1, 1}); return !all },
+		"ReadBy": func(w *Workbook) bool { w.ReadBy(Place{"S", 1, 1}); return true },
+		"Sheets": func(w *Workbook) bool { return len(w.Sheets()) == 0 },
+	} {
+		on.Store(true)
+		w, err := Begin("t.xlsx", b) // its reading goes wrong, once the names are known or before
+		if err != nil {
+			t.Fatalf("%s: %v", what, err)
+		}
+		_ = w.Wait()
+		if !ask(w) || w.Fault() == nil {
+			t.Errorf("%s: it gives an answer, and Fault says %v", what, w.Fault())
+		} else if _, ok := Faulted(w.Fault()); !ok || !strings.HasPrefix(w.Fault().Error(), "t.xlsx: ") {
+			t.Errorf("%s: %v", what, w.Fault())
+		}
+		on.Store(false)
 	}
 }

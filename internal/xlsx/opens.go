@@ -679,7 +679,7 @@ func Guarded(before, after *State) (out *State, note string, err error) {
 	if err != nil {
 		return nil, "", err
 	}
-	fault.Go("reading the cells next", func() { _, _ = after.Grid() }, func(*fault.Fault) {}) // Grid says what is wrong; the program asks for its cells next, and waits for them the less
+	fault.Go("reading the cells next", func() { _ = after.ahead() }, func(*fault.Fault) {}) // the program asks for them next, and waits the less; Grid says what is wrong
 	known := looseParts(now)
 	fixed, clean, err := guardSaying("", was, now, known, before.isSound(), func(_, s string) { note = s })
 	if err != nil {

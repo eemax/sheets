@@ -59,6 +59,7 @@ type HeldRun struct {
 	filled    []string
 	once      fault.Once
 	report    string
+	unmade    error // why there is none
 	left      []Offer
 	rowsOnce  fault.Once
 	rows      map[cellPos]bool
@@ -254,7 +255,7 @@ func (r *HeldRun) Report() string {
 		var err error
 		defer func() {
 			if err != nil { // the change is made all the same
-				r.report = "the report could not be made: " + err.Error() + "\n"
+				r.report, r.unmade = "the report could not be made: "+err.Error()+"\n", err
 			}
 		}()
 		defer fault.Caught(&err)
@@ -284,6 +285,12 @@ func (r *HeldRun) Report() string {
 		}
 	})
 	return r.report
+}
+
+// Unmade is why the report could not be made, nil where it was.
+func (r *HeldRun) Unmade() error {
+	r.Report()
+	return r.unmade
 }
 
 // Left is what the report says is to finish.

@@ -473,16 +473,18 @@ func (v *View) seen(row, from, to int) (line []Seen) {
 	v.paint.Lock()
 	defer v.paint.Unlock()
 	if v.paint.wb == nil {
-		v.paint.wb, _ = v.w.state.Grid()
-		if v.paint.wb != nil && v.paint.wb.Resolver != nil {
-			v.paint.wb, _ = v.w.state.Cells() // results it lacks are worked out in place
+		var err error
+		if v.paint.wb, err = v.w.state.Grid(); err == nil && v.paint.wb.Resolver != nil {
+			v.paint.wb, err = v.w.state.Cells() // results it lacks are worked out in place
 		}
+		must(err)
 		if v.paint.wb == nil {
 			return out
 		}
 	}
 	if v.paint.Painting == nil || v.paint.Tired() {
-		rules, _ := v.w.state.Rules(v.Sheet)
+		rules, err := v.w.state.Rules(v.Sheet)
+		must(err)
 		v.paint.Painting = xlsx.PaintOn(v.paint.wb, rules, v.Sheet)
 	}
 	for i := range out {

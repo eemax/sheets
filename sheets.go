@@ -9,6 +9,10 @@
 //	}
 //	book = change.After
 //
+// An error is a refusal, something wrong with the file, or a fault of this package's own:
+// Faulted tells the last from the others, and gives what a log needs to mend it. An answer
+// that has no error to give is told of by Workbook.Fault.
+//
 // # The words
 //
 // Said is what a command answered, as the command line prints it. Way tells where

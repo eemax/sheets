@@ -1,6 +1,7 @@
 package sheets
 
 import (
+	"errors"
 	"fmt"
 	"sync"
 
@@ -28,6 +29,16 @@ func (w *Workbook) Fault() error {
 	return w.values.faults.first
 }
 
+// Faulted tells whether an error is a fault of this package's own, and not a refusal or
+// something wrong with a file: what a person is told of the one is not what they are told
+// of the other. stack is where it happened, for a log: the fault is mended from that.
+func Faulted(err error) (stack []byte, ok bool) {
+	if f := (*fault.Fault)(nil); errors.As(err, &f) {
+		return f.Stack, true
+	}
+	return nil, false
+}
+
 // caught, deferred, makes a panic the error of a method, under the file's name.
 // It is the first a method defers: those after it let go of what is locked before.
 func (w *Workbook) caught(err *error) {
@@ -48,14 +59,26 @@ func (w *Workbook) met(instead func()) {
 	if f == nil {
 		return
 	}
-	err := w.told(f)
+	w.keep(w.told(f))
+	if instead != nil {
+		instead()
+	}
+}
+
+// keep has Fault tell of an error, unless there was one before.
+func (w *Workbook) keep(err error) {
 	w.values.faults.mu.Lock()
+	defer w.values.faults.mu.Unlock()
 	if w.values.faults.first == nil {
 		w.values.faults.first = err
 	}
-	w.values.faults.mu.Unlock()
-	if instead != nil {
-		instead()
+}
+
+// must raises an error that is a fault again, in a method that has no error to give:
+// met keeps it for Fault then, and what the method answers is not taken for an empty sheet.
+func must(err error) {
+	if f := (*fault.Fault)(nil); errors.As(err, &f) {
+		panic(f)
 	}
 }
 

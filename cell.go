@@ -114,7 +114,9 @@ func (w *Workbook) cell(wb *grid.Workbook, sheet string, c *grid.Cell, row, col 
 	if c.Pending {
 		w.values.Lock()
 		defer w.values.Unlock()
-		if own, _ := w.workedOut(); own != nil {
+		own, err := w.workedOut()
+		must(err)
+		if own != nil {
 			if s := own.Sheet(sheet); s != nil {
 				c = own.Value(s, row, col)
 			}
@@ -136,13 +138,15 @@ func (w *Workbook) Sheets() (names []string) {
 	defer w.met(nil)
 	switch {
 	case w.state != nil && w.kind == "xlsx":
-		names, _ := w.state.Names()
+		names, err := w.state.Names()
+		must(err)
 		return names
 	case w.state != nil && w.values.reading != nil:
 		return []string{w.csvSheet()}
 	}
 	wb, err := w.grid()
 	if err != nil {
+		must(err)
 		return nil
 	}
 	return wb.SheetNames()
@@ -164,6 +168,7 @@ func (w *Workbook) Cell(p Place) (c Cell) {
 	}
 	wb, err := w.grid()
 	if err != nil {
+		must(err)
 		return Cell{}
 	}
 	sh := wb.Sheet(p.Sheet)
@@ -179,6 +184,7 @@ func (w *Workbook) Used(sheet string) (a Area) {
 	defer w.met(func() { a = Area{Sheet: sheet} })
 	wb, err := w.grid()
 	if err != nil {
+		must(err)
 		return Area{Sheet: sheet}
 	}
 	sh := wb.Sheet(sheet)
@@ -190,6 +196,18 @@ func (w *Workbook) Used(sheet string) (a Area) {
 		return Area{Sheet: sh.Name}
 	}
 	return used
+}
+
+// whole is grid for Cells, where a fault is kept for Fault: one of the program's own, in
+// what it does with a cell, is not to be met there.
+func (w *Workbook) whole() (wb *grid.Workbook) {
+	defer w.met(nil)
+	wb, err := w.grid()
+	if err != nil {
+		must(err)
+		return nil
+	}
+	return wb
 }
 
 // Cells goes through the cells of an area that hold something, row by row.
@@ -224,8 +242,8 @@ func (w *Workbook) Cells(a Area) iter.Seq2[Place, Cell] {
 		if first > a.Row2 {
 			return
 		}
-		wb, err := w.grid()
-		if err != nil {
+		wb := w.whole()
+		if wb == nil {
 			return
 		}
 		sh := wb.Sheet(a.Sheet)
@@ -296,6 +314,7 @@ func (w *Workbook) Reads(p Place) (areas []Area, all bool) {
 	}
 	wb, err := w.grid()
 	if err != nil {
+		must(err)
 		return nil, false
 	}
 	refs, all := w.state.Reads(p.Sheet, p.Row, p.Col)
@@ -316,10 +335,12 @@ func (w *Workbook) ReadBy(p Place) (readers, maybe []Place) {
 	}
 	wb, err := w.grid()
 	if err != nil {
+		must(err)
 		return nil, nil
 	}
 	by, perhaps, err := w.state.ReadBy(p.Sheet, p.Row, p.Col)
 	if err != nil {
+		must(err)
 		return nil, nil
 	}
 	order := map[string]int{}

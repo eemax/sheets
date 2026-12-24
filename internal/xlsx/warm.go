@@ -112,8 +112,7 @@ func (st *State) warmStep() bool {
 	cells := st.grid != nil || st.gridErr != nil
 	st.gridMu.Unlock()
 	if !cells {
-		_, _ = st.Grid()
-		return true
+		return st.ahead() == nil
 	}
 	st.factsMu.Lock()
 	known := st.facts != nil

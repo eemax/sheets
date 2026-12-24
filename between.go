@@ -25,6 +25,7 @@ func (c *Change) findEmpty() []Fix {
 	}
 	wb, err := c.After.grid()
 	if err != nil {
+		must(err)
 		return nil
 	}
 	type column struct {
