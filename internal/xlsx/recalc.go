@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/eemax/sheets/internal/engine"
+	"github.com/eemax/sheets/internal/fault"
 	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/xuri/excelize/v2"
@@ -815,13 +816,10 @@ func computeResults(st calcState) (calcResult, error) {
 			return out, nil
 		}
 		if st.ahead != nil && len(st.changed)+len(st.recompute) > 0 {
-			made := make(chan struct{})
-			go func() {
-				defer close(made)
-				st.ahead()
-			}()
-			defer func() { <-made }()
-			ready = func() { <-made }
+			var made fault.Group
+			made.Go("what is needed ahead of a calculation", st.ahead)
+			defer made.Wait()
+			ready = made.Wait
 		}
 		reads = readThem(list, rs)
 		if anyHeld() {
@@ -1184,7 +1182,7 @@ func staleOf(c grid.Cell) grid.Cell {
 
 func valueOf(c grid.Cell) grid.Cell {
 	if c.Pending {
-		return grid.Cell{}
+		return grid.Cell{Pending: c.Formula == ""}
 	}
 	return grid.Cell{Kind: c.Kind, Bool: c.Bool, Num: c.Num, Text: c.Text}
 }

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/eemax/sheets/internal/fault"
 	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
 )
@@ -406,8 +407,8 @@ func readingOf(s *StreamEditor, was *reading) (r *reading, quick bool) {
 		r = was.on(rs)
 	} else {
 		r = readThem(list, rs)
-		var wg sync.WaitGroup
-		wg.Go(r.index)
+		var wg fault.Group
+		wg.Go("indexing formulas", r.index)
 		r.acyclic = !r.linked && !r.cyclic(list, s.arraysNow)
 		wg.Wait()
 	}

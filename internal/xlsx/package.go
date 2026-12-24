@@ -18,6 +18,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/eemax/sheets/internal/fault"
 	"github.com/eemax/sheets/internal/filter"
 	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
@@ -258,10 +259,10 @@ type zipPart struct {
 func writeWorkbook(f *excelize.File) ([]zipPart, error) {
 	rows := takeRows(f)
 	written := map[string][]byte{}
-	var wg sync.WaitGroup
+	var wg fault.Group
 	var mu sync.Mutex
 	for part, write := range rows {
-		wg.Go(func() {
+		wg.Go("writing rows", func() {
 			b := write()
 			mu.Lock()
 			defer mu.Unlock()
@@ -751,13 +752,13 @@ func storeLoose(zw *zip.Writer, zp zipPart) error {
 // deflates them.
 func deflated(list []zipPart) []packedPart {
 	out := make([]packedPart, len(list))
-	var parts sync.WaitGroup
+	var parts fault.Group
 	turn := make(chan struct{}, runtime.GOMAXPROCS(0))
 	for i, zp := range list {
 		if !aside(zp) {
 			continue
 		}
-		parts.Go(func() {
+		parts.Go("packing a part", func() {
 			turn <- struct{}{}
 			defer func() { <-turn }()
 			if b := deflate(zp.data, levelFull); b != nil {

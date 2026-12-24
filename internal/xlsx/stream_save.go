@@ -374,10 +374,14 @@ func (s *StreamEditor) write(pl *savePlan) ([]byte, error) {
 				err = rewriteSheet(in, io.MultiWriter(to...), job)
 			} else {
 				// Unpacked, rewritten and packed at the same time.
-				from, out := readAhead(in), writeBehind(w, io.MultiWriter(to[1:]...))
-				err = rewriteSheet(from, out, job)
-				from.Close()
-				err = errors.Join(err, out.Close())
+				err = func() (err error) {
+					from, out := readAhead(in), writeBehind(w, io.MultiWriter(to[1:]...))
+					defer func() {
+						from.Close()
+						err = errors.Join(err, out.Close())
+					}()
+					return rewriteSheet(from, out, job)
+				}()
 			}
 			r.Close()
 			if err != nil {

@@ -146,7 +146,11 @@ func firstAgainst(v, want *View, a Area) string {
 		}
 		return out
 	}
-	x.Rows, y.Rows = to(x.Rows), to(y.Rows)
+	y.Rows = to(y.Rows)
+	if !x.ProtectedUnread || x.Protected {
+		return "it says that the sheet is protected or not"
+	}
+	x.ProtectedUnread, y.Protected = false, false
 	if p, q := told(x), told(y); p != q {
 		return "it is\n" + p + "\nand not\n" + q
 	}

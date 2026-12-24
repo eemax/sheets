@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"hash/maphash"
 	"io"
+	"regexp"
 	"slices"
 	"strconv"
 
@@ -645,15 +646,18 @@ func (s *sightCells) take(o *sightCells) {
 	s.outline.FoldedRows = append(s.outline.FoldedRows, o.outline.FoldedRows...)
 }
 
+// rowsTag begins the element of a sheet's rows; its bare name may be a code name too.
+var rowsTag = regexp.MustCompile(`<(?:[\w.-]+:)?sheetData[\s/>]`)
+
 // restHidden tells whether a sheet's part, of which b is the beginning, says that rows
 // it does not list are hidden.
 func restHidden(b []byte) bool {
-	i := bytes.Index(b, []byte("sheetData"))
-	if i < 0 {
+	at := rowsTag.FindIndex(b)
+	if at == nil {
 		return false
 	}
 	s := sightCells{cut: true}
-	_, _, _ = s.read(b[:bytes.LastIndexByte(b[:i], '<')])
+	_, _, _ = s.read(b[:at[0]])
 	return s.every
 }
 

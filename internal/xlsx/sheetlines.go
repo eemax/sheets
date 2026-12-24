@@ -8,9 +8,9 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
-	"sync"
 
 	"github.com/eemax/sheets/internal/engine"
+	"github.com/eemax/sheets/internal/fault"
 	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
 )
@@ -483,11 +483,9 @@ func (s *sheetLines) readAll() {
 		r []*lineRow
 	}
 	parts := make([]part, max(1, min(runtime.GOMAXPROCS(0), len(s.b)>>20)))
-	var wg sync.WaitGroup
+	var wg fault.Group
 	for i := range parts {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go("reading lines", func() {
 			size := len(s.b)/len(parts) + 1
 			for at, stop := i*size, min((i+1)*size, len(s.b)); ; {
 				k := bytes.Index(s.b[at:], []byte("<row "))
@@ -500,7 +498,7 @@ func (s *sheetLines) readAll() {
 				parts[i].n, parts[i].r = append(parts[i].n, n), append(parts[i].r, r)
 				at = max(at+1, end)
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	s.rows = make(map[int]*lineRow, s.final)

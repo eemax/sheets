@@ -53,7 +53,8 @@ type Condition struct {
 // one 0 high, which no filter shows).
 //
 //	w.Filter("Sales", sheets.Condition{Words: "Region in North, South"}, sheets.Condition{Words: "Units > 100"})
-func (w *Workbook) Filter(target string, conditions ...Condition) (*Filter, error) {
+func (w *Workbook) Filter(target string, conditions ...Condition) (f *Filter, err error) {
+	defer w.caught(&err)
 	q, done, err := w.asking()
 	if err != nil {
 		return nil, err
@@ -71,7 +72,8 @@ func (w *Workbook) Filter(target string, conditions ...Condition) (*Filter, erro
 // in words where they let the very same rows through. Where values changed since the
 // filter was set, Rows are those that still show, as in Excel, and Filter with its
 // Conditions gives those that would.
-func (w *Workbook) Filters(sheet string) ([]Filter, error) {
+func (w *Workbook) Filters(sheet string) (fs []Filter, err error) {
+	defer w.caught(&err)
 	q, done, err := w.asking()
 	if err != nil {
 		return nil, err
@@ -115,7 +117,8 @@ type Choice struct {
 // of the rows that the conditions on other columns let through. Conditions on the
 // column itself do not count, as in Excel. target is that of Filter, column a header
 // or a letter.
-func (w *Workbook) Choices(target, column string, conditions ...Condition) ([]Choice, error) {
+func (w *Workbook) Choices(target, column string, conditions ...Condition) (offers []Choice, err error) {
+	defer w.caught(&err)
 	q, done, err := w.asking()
 	if err != nil {
 		return nil, err
@@ -140,7 +143,8 @@ func (w *Workbook) Choices(target, column string, conditions ...Condition) ([]Ch
 //
 // A sort that Run refuses since moving the rows would break something (merged cells,
 // a formula that reads the row above) has an order all the same.
-func (w *Workbook) Order(target string, keys ...string) ([]int, error) {
+func (w *Workbook) Order(target string, keys ...string) (rows []int, err error) {
+	defer w.caught(&err)
 	q, done, err := w.asking()
 	if err != nil {
 		return nil, err
@@ -152,10 +156,11 @@ func (w *Workbook) Order(target string, keys ...string) ([]int, error) {
 // Order gives the filter's Rows as a sort by keys would put them, each for itself, and
 // none where it shows none. A key is a header in the filter's Area, or a letter, as in
 // Workbook.Order.
-func (f *Filter) Order(keys ...string) ([]int, error) {
+func (f *Filter) Order(keys ...string) (rows []int, err error) {
 	if f.of == nil {
 		return nil, errors.New("only a Filter that Workbook.Filter or Filters gave has an order")
 	}
+	defer f.of.caught(&err)
 	q, done, err := f.of.asking()
 	if err != nil {
 		return nil, err
@@ -190,10 +195,16 @@ func (w *Workbook) asking() (q xlsx.Asking, done func(), err error) {
 		w.values.Unlock()
 		return q, func() {}, nil
 	}
+	ready := false
+	defer func() {
+		if !ready {
+			w.values.Unlock()
+		}
+	}()
 	if q.WB, err = w.workedOut(); err != nil {
-		w.values.Unlock()
 		return q, nil, err
 	}
+	ready = true
 	return q, w.values.Unlock, nil
 }
 

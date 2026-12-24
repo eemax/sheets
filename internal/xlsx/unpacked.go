@@ -5,6 +5,8 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+
+	"github.com/eemax/sheets/internal/fault"
 )
 
 // Unpacked is a file whose sheets are unpacked once for all who look at it side
@@ -54,6 +56,7 @@ type partSum struct {
 	sum  [sha256.Size]byte
 	ok   bool // the part went by whole
 	mine atomic.Bool
+	at   *fault.Fault
 }
 
 // claim gives the sum to the first who reads the part: a file may have two sheets of one.
@@ -68,8 +71,17 @@ func newPartSum() *partSum {
 	return &partSum{todo: make(chan []byte, 16), done: make(chan struct{})}
 }
 
+// begin takes the sum beside; what goes wrong in it is raised in who asks for it.
+func (s *partSum) begin() {
+	fault.Go("the sum of a part", s.take, func(f *fault.Fault) {
+		s.at = f
+		close(s.done)
+		for range s.todo {
+		}
+	})
+}
+
 func (s *partSum) take() {
-	defer close(s.done)
 	h := sha256.New()
 	for b := range s.todo {
 		if b == nil {
@@ -81,6 +93,7 @@ func (s *partSum) take() {
 	for range s.todo { // who reads does not wait
 	}
 	h.Sum(s.sum[:0])
+	close(s.done)
 }
 
 // add has what was read next of the part go by; end says that this was all.
@@ -105,7 +118,9 @@ func (s *partSum) close() {
 // sumOf is the checksum of a part.
 func (p *pkg) sumOf(name string) [sha256.Size]byte {
 	if s := p.sums[strings.ToLower(strings.TrimPrefix(name, "/"))]; s != nil {
-		if <-s.done; s.ok {
+		if <-s.done; s.at != nil {
+			panic(s.at)
+		} else if s.ok {
 			return s.sum
 		}
 	}

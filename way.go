@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/eemax/sheets/internal/fault"
 	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/eemax/sheets/internal/xlsx"
@@ -642,7 +643,13 @@ func (w Way) Areas(a Area) []Area {
 // a formula names: it reads the same places after. But one that was sorted itself is
 // shifted by the rows it went: its own row stays its own row, and the row below it
 // (B3 in B2, of a column filled alike) the row below.
-func (w Way) Formula(f string, at Place) string {
+func (w Way) Formula(f string, at Place) (led string) {
+	defer func() {
+		if f := fault.Of(recover()); f != nil {
+			_ = fault.Told(f)
+			led = ""
+		}
+	}()
 	body, eq := strings.CutPrefix(f, "=")
 	for _, s := range w.steps {
 		body = s.formula(body, at)

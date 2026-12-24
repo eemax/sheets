@@ -9,9 +9,9 @@ import (
 	"slices"
 	"sort"
 	"strings"
-	"sync"
 
 	"github.com/eemax/sheets/internal/book"
+	"github.com/eemax/sheets/internal/fault"
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/eemax/sheets/internal/lint"
 	"github.com/eemax/sheets/internal/xlsx"
@@ -934,14 +934,13 @@ func (s *session) compare(r *changeReport) (before, after *grid.Workbook) {
 	if s.after == nil || !isXLSX(s.after) {
 		return nil, nil
 	}
-	var wg sync.WaitGroup
+	var wg fault.Group
 	var fa, fb []xlsx.Feature
 	var na, nb int // rules past the bound, on each side
 	var lintA, lintB []lint.Finding
 	lintable := sheetBytes(s.before) <= lintBytes && sheetBytes(s.after) <= lintBytes
 	run := func(fn func()) {
-		wg.Add(1)
-		go func() { defer wg.Done(); fn() }()
+		wg.Go("comparing two versions", fn)
 	}
 	old, saved := xlsx.Unpack(s.before), xlsx.Unpack(s.after)
 	if s.before != nil && isXLSX(s.before) {

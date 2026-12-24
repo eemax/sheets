@@ -5,6 +5,7 @@ import (
 	"maps"
 	"slices"
 
+	"github.com/eemax/sheets/internal/fault"
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/eemax/sheets/internal/style"
 	"github.com/xuri/excelize/v2"
@@ -145,11 +146,11 @@ func openEditorOn(path string, data []byte, read func() (*grid.Workbook, map[str
 	if read != nil && held(path) != nil && len(data) < looseMost {
 		e.wb, e.layouts = read()
 		if early = make(chan error, 1); e.layouts != nil {
-			go func() {
+			fault.Go("opening the full editor", func() {
 				var err error
 				e.f, err = e.openExcelize(was)
 				early <- err
-			}()
+			}, func(f *fault.Fault) { early <- f })
 		} else {
 			early = nil
 		}

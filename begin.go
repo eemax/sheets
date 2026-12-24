@@ -5,6 +5,7 @@ import (
 	"sync/atomic"
 
 	"github.com/eemax/sheets/internal/delim"
+	"github.com/eemax/sheets/internal/fault"
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/eemax/sheets/internal/xlsx"
 )
@@ -39,7 +40,14 @@ func Begin(name string, data []byte) (*Workbook, error) {
 	if w.kind != "xlsx" {
 		w.values.reading = &atomic.Bool{}
 		w.values.reading.Store(true)
-		go func() { _, _ = w.grid() }()
+		fault.Go("reading a .csv file", func() { _, _ = w.grid() }, func(f *fault.Fault) {
+			w.values.Lock()
+			defer w.values.Unlock()
+			if w.values.csv == nil && w.values.err == nil {
+				w.values.err = f
+			}
+			w.values.reading.Store(false)
+		})
 		return w, nil
 	}
 	w.state.BeginReading()
@@ -61,7 +69,8 @@ func (w *Workbook) Wait() error {
 // Has tells whether what the cells of an area hold is known by now, so that asking
 // for them waits for nothing. It is always so but while a workbook is read that
 // Begin gave, and after that failed.
-func (w *Workbook) Has(a Area) bool {
+func (w *Workbook) Has(a Area) (has bool) {
+	defer w.met(func() { has = false })
 	if w.state == nil {
 		return true
 	}
@@ -94,10 +103,12 @@ func (w *Workbook) Has(a Area) bool {
 // Else Read says how far the sheet is read, and Rows lists no row after it. A sheet's file has its
 // merged cells, filter, links, validations, sparklines and conditional formats after
 // the cells: Merged, Filter, Links, Validations, Sparklines and Rules are then empty because they
-// are not known yet, as are Charts, Drawings and Notes. The rest holds. Look answers as
+// are not known yet, as are Charts, Drawings and Notes. Whether the sheet is protected
+// stands there too: Protected is false, and ProtectedUnread true. The rest holds. Look answers as
 // ever, and waits for a row that is not read; Seen gives the look without what
 // conditional formats may paint over it, and says so in Why.
-func (w *Workbook) First(sheet string) (*View, error) {
+func (w *Workbook) First(sheet string) (v *View, err error) {
+	defer w.caught(&err)
 	if w.state != nil && w.kind == "xlsx" {
 		if v, ok, err := w.early(sheet, false); ok {
 			return v, err
@@ -115,6 +126,14 @@ func (w *Workbook) early(sheet string, whole bool) (v *View, ok bool, err error)
 	}
 	if v, err = w.viewOf(s, s.Sheets[0].Name, rules); err == nil && !ended {
 		v.Read = read - 1 // what a table draws under a row depends on the next
+		v.ProtectedUnread = true
+		for n := len(v.Rows); n > 0 && v.Rows[n-1].To > v.Read; n-- {
+			if v.Rows[n-1].From <= v.Read {
+				v.Rows[n-1].To = v.Read
+				break
+			}
+			v.Rows = v.Rows[:n-1]
+		}
 	}
 	return v, true, err
 }

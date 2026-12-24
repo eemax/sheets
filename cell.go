@@ -8,6 +8,7 @@ import (
 
 	"github.com/eemax/sheets/internal/book"
 	"github.com/eemax/sheets/internal/engine"
+	"github.com/eemax/sheets/internal/fault"
 	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/eemax/sheets/internal/xlsx"
@@ -81,7 +82,11 @@ func (w *Workbook) grid() (*grid.Workbook, error) {
 		if err != nil {
 			return nil, err
 		}
-		w.values.csv, w.values.err = book.OpenBytes(w.name, data)
+		func() {
+			defer fault.Caught(&w.values.err)
+			fault.At("cells of a .csv file")
+			w.values.csv, w.values.err = book.OpenBytes(w.name, data)
+		}()
 		if w.values.reading != nil {
 			w.values.reading.Store(false)
 		}
@@ -95,10 +100,17 @@ func (w *Workbook) cellAt(wb *grid.Workbook, sh *grid.Sheet, row, col int) Cell 
 
 // cell is a cell of the grid. A formula without a result, or with one that is
 // out of date, is worked out now, once.
-func (w *Workbook) cell(wb *grid.Workbook, sheet string, c *grid.Cell, row, col int) Cell {
+func (w *Workbook) cell(wb *grid.Workbook, sheet string, c *grid.Cell, row, col int) (out Cell) {
 	if c == nil {
 		return Cell{}
 	}
+	defer w.met(func() {
+		out = Cell{Unknown: true}
+		if c.Formula != "" {
+			out.Formula = "=" + strings.TrimPrefix(c.Formula, "=")
+		}
+	})
+	fault.At("a cell")
 	if c.Pending {
 		w.values.Lock()
 		defer w.values.Unlock()
@@ -109,7 +121,7 @@ func (w *Workbook) cell(wb *grid.Workbook, sheet string, c *grid.Cell, row, col 
 		}
 	}
 	f := wb.FormatOf(c)
-	out := Cell{Kind: kinds[c.Kind], Text: c.Text, Number: c.Num, Bool: c.Bool, Format: f.Code, format: f, date1904: wb.Date1904}
+	out = Cell{Kind: kinds[c.Kind], Text: c.Text, Number: c.Num, Bool: c.Bool, Format: f.Code, format: f, date1904: wb.Date1904}
 	if c.Formula != "" {
 		out.Formula = "=" + formula.Unmarked(c.Formula)
 	}
@@ -120,7 +132,8 @@ func (w *Workbook) cell(wb *grid.Workbook, sheet string, c *grid.Cell, row, col 
 }
 
 // Sheets lists the workbook's sheets, in order.
-func (w *Workbook) Sheets() []string {
+func (w *Workbook) Sheets() (names []string) {
+	defer w.met(nil)
 	switch {
 	case w.state != nil && w.kind == "xlsx":
 		names, _ := w.state.Names()
@@ -136,7 +149,8 @@ func (w *Workbook) Sheets() []string {
 }
 
 // Cell gives one cell; an empty one where the workbook has none.
-func (w *Workbook) Cell(p Place) Cell {
+func (w *Workbook) Cell(p Place) (c Cell) {
+	defer w.met(func() { c = Cell{Unknown: true} })
 	if p.Row < 1 || p.Col < 1 {
 		return Cell{}
 	}
@@ -161,7 +175,8 @@ func (w *Workbook) Cell(p Place) Cell {
 
 // Used is the block around the cells of a sheet that hold something; Row2 is 0
 // when none does.
-func (w *Workbook) Used(sheet string) Area {
+func (w *Workbook) Used(sheet string) (a Area) {
+	defer w.met(func() { a = Area{Sheet: sheet} })
 	wb, err := w.grid()
 	if err != nil {
 		return Area{Sheet: sheet}
@@ -275,6 +290,7 @@ func Over(ref string) (Area, bool) {
 // no formula. all is false when it may read others too, which only computing it
 // tells (as OFFSET and INDIRECT do), or reads another workbook.
 func (w *Workbook) Reads(p Place) (areas []Area, all bool) {
+	defer w.met(func() { areas, all = nil, false })
 	if w.state == nil || w.kind != "xlsx" {
 		return nil, true
 	}
@@ -294,6 +310,7 @@ func (w *Workbook) Reads(p Place) (areas []Area, all bool) {
 // ReadBy tells which formulas read a cell, themselves. maybe are those of which
 // that cannot be told.
 func (w *Workbook) ReadBy(p Place) (readers, maybe []Place) {
+	defer w.met(func() { readers, maybe = nil, nil })
 	if w.state == nil || w.kind != "xlsx" {
 		return nil, nil
 	}

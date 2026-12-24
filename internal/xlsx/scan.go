@@ -76,10 +76,12 @@ func (p *pkg) readPart(name string, read func(*scanner) error) error {
 		if !plain {
 			s.dec = xml.NewDecoder(r)
 		} else if f := p.files[strings.ToLower(strings.TrimPrefix(name, "/"))]; f != nil && f.UncompressedSize64 > 1<<20 {
-			a := readAhead(r)
-			s.r = a
-			err = read(s)
-			a.Close()
+			err = func() error {
+				a := readAhead(r)
+				defer a.Close()
+				s.r = a
+				return read(s)
+			}()
 			r.Close()
 			if err != errOdd {
 				return err
@@ -242,6 +244,9 @@ func (s *scanner) tag(b []byte) int {
 	}
 	switch b[1] {
 	case '?':
+		if len(b) < 4 { // <?> is none, and as short
+			return 0
+		}
 		return s.instruction(b)
 	case '/':
 		n := s.word(b[2:])

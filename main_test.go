@@ -4,6 +4,7 @@ import (
 	"os"
 	"testing"
 
+	"github.com/eemax/sheets/internal/fault"
 	"github.com/eemax/sheets/internal/xlsx"
 )
 
@@ -11,5 +12,6 @@ import (
 // part in them.
 func TestMain(m *testing.M) {
 	xlsx.Patient()
+	fault.Loud(true) // else a panic would pass for a refusal
 	os.Exit(m.Run())
 }

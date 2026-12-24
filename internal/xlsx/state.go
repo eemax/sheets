@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 	"weak"
 
+	"github.com/eemax/sheets/internal/fault"
 	"github.com/eemax/sheets/internal/grid"
 )
 
@@ -156,7 +157,7 @@ func (sh *shelf) use(st *State) {
 	sh.list = append(sh.list, own)
 	sh.mu.Unlock()
 	if off != nil {
-		go off.unload() // it may be at work: not for this one to wait for
+		fault.Go("letting go of a version", off.unload, func(*fault.Fault) {}) // it may be at work: not for this one to wait for
 	}
 }
 
@@ -268,16 +269,8 @@ func (st *State) Grid() (*grid.Workbook, error) {
 	st.gridMu.Lock()
 	defer st.gridMu.Unlock()
 	if st.grid == nil && st.gridErr == nil {
-		data, err := st.now()
-		if err != nil {
-			return nil, err
-		}
-		p, err := packageOf(data)
 		e := st.early.Load()
-		if err == nil {
-			p.withLooks, p.early = true, e
-			st.grid, st.lays, _, err = p.parse()
-		}
+		err := st.parse(e)
 		if err == nil {
 			// Most rows are those of the version it was made from.
 			if from := st.onShelf().others(st); len(from) > 0 {
@@ -293,6 +286,22 @@ func (st *State) Grid() (*grid.Workbook, error) {
 		st.onShelf().use(st)
 	}
 	return st.grid, st.gridErr
+}
+
+// parse reads the file into st, whose gridMu is held.
+func (st *State) parse(e *early) (err error) {
+	defer fault.Caught(&err)
+	data, err := st.now()
+	if err != nil {
+		return err
+	}
+	p, err := packageOf(data)
+	if err != nil {
+		return err
+	}
+	p.withLooks, p.early = true, e
+	st.grid, st.lays, _, err = p.parse()
+	return err
 }
 
 // read is the workbook's cells where they were read already, else nil.

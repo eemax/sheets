@@ -5,10 +5,10 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/eemax/sheets/internal/engine"
+	"github.com/eemax/sheets/internal/fault"
 	"github.com/eemax/sheets/internal/grid"
 )
 
@@ -28,9 +28,9 @@ func inParts(n int, fn func(from, to int) error) error {
 		next <- i
 	}
 	close(next)
-	var wg sync.WaitGroup
+	var wg fault.Group
 	for range min(len(errs), runtime.GOMAXPROCS(0)) {
-		wg.Go(func() {
+		wg.Go("values of a filter", func() {
 			for i := range next {
 				errs[i] = fn(i*partRows, min(n, (i+1)*partRows))
 			}

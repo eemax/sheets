@@ -9,8 +9,8 @@ import (
 	"regexp"
 	"runtime"
 	"strings"
-	"sync"
 
+	"github.com/eemax/sheets/internal/fault"
 	"github.com/eemax/sheets/internal/grid"
 )
 
@@ -59,6 +59,14 @@ type rowsRead struct {
 	err     error
 }
 
+// inRowsTurn waits for a turn to read at, and gives it back whatever comes of it: the
+// next workbook waits for one too.
+func inRowsTurn(fn func()) {
+	rowsTurn <- struct{}{}
+	defer func() { <-rowsTurn }()
+	fn()
+}
+
 // restMost is how much of a part that cannot be cut is held at once for its looks to be
 // read too. A larger one is read as it comes, and its looks when they are asked for.
 var restMost = 64 << 20
@@ -68,7 +76,7 @@ var restMost = 64 << 20
 func (p *pkg) worksheet(name string, last int, sh *grid.Sheet, lay *layout, sst *sharedTexts, xfFmt []uint16, rich map[int]string, stale func(row, col int) bool, tell *earlySheet) (bool, error) {
 	sighted, over := lay.sight != nil, false // over: too much to hold at once
 	read := func(rd *rowsRead, s *scanner) error {
-		rd.pending, rd.err = readRows(&sheetScanner{scanner: s, sst: sst, reading: p.reading}, rd, xfFmt, rich, stale)
+		rd.pending, rd.err = readRows(&sheetScanner{scanner: s, sst: sst, reading: p.reading, date1904: p.date1904}, rd, xfFmt, rich, stale)
 		if rd.lay.respelled = s.respelled; s.dec != nil {
 			rd.lay.respelled = p.oddlySpelled(name)
 		}
@@ -84,7 +92,7 @@ func (p *pkg) worksheet(name string, last int, sh *grid.Sheet, lay *layout, sst 
 	was, wasLay := *sh, *lay
 	head := &rowsRead{sh: sh, lay: lay, last: last, shared: map[string]sharedFormula{}}
 	pieces := []*rowsRead{head}
-	var wg sync.WaitGroup
+	var wg fault.Group
 	defer wg.Wait()
 	shared := head.shared // of the pieces before
 	next := head
@@ -126,22 +134,22 @@ func (p *pkg) worksheet(name string, last int, sh *grid.Sheet, lay *layout, sst 
 					over = true
 				}
 			}
-			rowsTurn <- struct{}{}
-			if err != nil {
-				if read(next, scannerOf(buf)) == nil && sighted {
-					next.sight = readSight(buf, next == head, next.base, every, true)
-					if tell != nil && next.sight.err == nil {
-						now := *next.sh
-						next.cells, next.to = &now, grid.MaxRows // no row comes after
-						tell.read(len(pieces)-1, next)
+			inRowsTurn(func() {
+				if err != nil {
+					if read(next, scannerOf(buf)) == nil && sighted {
+						next.sight = readSight(buf, next == head, next.base, every, true)
+						if tell != nil && next.sight.err == nil {
+							now := *next.sh
+							next.cells, next.to = &now, grid.MaxRows // no row comes after
+							tell.read(len(pieces)-1, next)
+						}
 					}
+				} else {
+					a := readAhead(r)
+					defer a.Close()
+					read(next, &scanner{r: io.MultiReader(bytes.NewReader(buf), a)})
 				}
-			} else {
-				a := readAhead(r)
-				read(next, &scanner{r: io.MultiReader(bytes.NewReader(buf), a)})
-				a.Close()
-			}
-			<-rowsTurn
+			})
 			break
 		}
 		rd, b, n := next, buf[:at], len(pieces)-1
@@ -149,8 +157,7 @@ func (p *pkg) worksheet(name string, last int, sh *grid.Sheet, lay *layout, sst 
 		first, _ := tagAttr(kept[:bytes.IndexByte(kept, '>')], "r")
 		row := atoi(first)
 		rowsTurn <- struct{}{}
-		wg.Go(func() {
-			defer func() { <-rowsTurn }()
+		wg.Go("a piece of a sheet", func() {
 			if read(rd, scannerOf(b)) != nil || !sighted {
 				return
 			}
@@ -160,7 +167,7 @@ func (p *pkg) worksheet(name string, last int, sh *grid.Sheet, lay *layout, sst 
 				rd.cells, rd.to = &now, row-1
 				tell.read(n, rd)
 			}
-		})
+		}, func() { <-rowsTurn })
 		if row > last {
 			break
 		}
@@ -271,12 +278,15 @@ func cutRows(b []byte, before map[string]sharedFormula) (at int, shared map[stri
 		if at = bytes.LastIndex(b[:at], []byte("<row ")); at <= 0 {
 			return 0, nil, false
 		}
-		end = bytes.IndexByte(b[at:], '>')
+		if end = bytes.IndexByte(b[at:], '>'); end < 0 { // as is this one: it is broken
+			return 0, nil, false
+		}
 	}
 	if n, has := tagAttr(b[at:at+end], "r"); !has || atoi(n) < 1 {
 		return 0, nil, false
 	}
 	shared = before
+	own := false // shared is no longer that of the pieces before
 	for i := 0; ; {
 		k := bytes.Index(b[i:at], []byte("shared"))
 		if k < 0 {
@@ -295,8 +305,8 @@ func cutRows(b []byte, before map[string]sharedFormula) (at int, shared map[stri
 			continue
 		}
 		stop := bytes.Index(b[i:at], []byte("</f>"))
-		cell := bytes.LastIndex(b[:tag], []byte("<c "))
-		if stop < 0 || cell < 0 {
+		cell := bytes.LastIndex(b[:tag], []byte("<c"))
+		if stop < 0 || cell < 0 || !bytes.HasPrefix(b[cell:], []byte("<c ")) { // one that does not say where it is
 			return 0, nil, false
 		}
 		var f struct {
@@ -310,8 +320,8 @@ func cutRows(b []byte, before map[string]sharedFormula) (at int, shared map[stri
 			return 0, nil, false
 		}
 		if f.T == "shared" && f.Text != "" {
-			if len(shared) == len(before) {
-				shared = maps.Clone(before)
+			if !own {
+				shared, own = maps.Clone(before), true
 			}
 			shared[f.SI] = sharedFormula{row, col, f.Text}
 		}

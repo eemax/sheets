@@ -76,8 +76,9 @@ func (c *Change) Changed() bool { return c.After != c.Before }
 // new errors and unknown results, features lost, what is left to finish, each
 // with the command that does it. It compares the two files, so it takes longer
 // than the change itself did; "" when nothing changed.
-func (c *Change) Report() string {
-	out := c.run.Report()
+func (c *Change) Report() (out string) {
+	defer c.After.met(nil)
+	out = c.run.Report()
 	for _, f := range c.leftEmpty() {
 		out += "to finish: " + f.What + ": " + f.Commands[0].String() + "\n"
 	}
@@ -85,7 +86,11 @@ func (c *Change) Report() string {
 }
 
 // ToFinish is what the Report says is left to finish, with the commands for it.
-func (c *Change) ToFinish() []Fix { return append(fixes(c.run.Left()), c.leftEmpty()...) }
+func (c *Change) ToFinish() (fs []Fix) {
+	defer c.After.met(nil)
+	fs = fixes(c.run.Left())
+	return append(fs, c.leftEmpty()...)
+}
 
 // A CellChange is a cell that is not as it was.
 type CellChange struct {
@@ -105,6 +110,7 @@ type CellChange struct {
 // tells of those.
 func (c *Change) Cells() []CellChange {
 	c.once.Do(func() {
+		defer c.After.met(nil)
 		if c.Changed() {
 			c.cells = c.compare()
 		}
@@ -116,6 +122,7 @@ func (c *Change) Cells() []CellChange {
 // stand now: what the change stands on. all is false when some may read others
 // too (see Workbook.Reads).
 func (c *Change) Reads() (areas []Area, all bool) {
+	defer c.After.met(func() { all = false })
 	all = true
 	for _, cell := range c.Cells() {
 		if cell.Written && cell.After.Formula != "" {
@@ -130,7 +137,8 @@ func (c *Change) Reads() (areas []Area, all bool) {
 // themselves (see View.Look) than they did before: another font, fill, line,
 // number format. New rows and columns are not among them, nor what a conditional
 // format paints: View.Rules has those.
-func (c *Change) Restyled() []Area {
+func (c *Change) Restyled() (areas []Area) {
+	defer c.After.met(nil)
 	if !c.Changed() || c.Before.state == nil || c.After.kind != "xlsx" {
 		return nil
 	}

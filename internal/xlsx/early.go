@@ -4,9 +4,9 @@ import (
 	"bytes"
 	"math"
 	"slices"
-	"strings"
 	"sync"
 
+	"github.com/eemax/sheets/internal/fault"
 	"github.com/eemax/sheets/internal/grid"
 )
 
@@ -48,10 +48,19 @@ func (e *early) sheet(sh *grid.Sheet, part string) *earlySheet {
 		return nil
 	}
 	s := &earlySheet{in: e, name: sh.Name, part: part, wait: map[int]*rowsRead{}}
-	if k := strings.ToLower(sh.Name); e.sheets[k] == nil { // of two the first, as ever
-		e.sheets[k] = s
+	if e.sheets[sh.Name] == nil { // of two the first, as ever
+		e.sheets[sh.Name] = s
 	}
 	return s
+}
+
+// find gives a sheet by the name asked for, as the workbook does once it is read; nil
+// where there is none. book is known, and mu held.
+func (e *early) find(name string) *earlySheet {
+	if sh := e.book.Sheet(name); sh != nil {
+		return e.sheets[sh.Name]
+	}
+	return nil
 }
 
 // named says which sheets there are, before any is read.
@@ -146,7 +155,16 @@ func (s *earlySheet) row(row int) []grid.Cell {
 // before all is; Grid waits for all, and says what was wrong.
 func (st *State) BeginReading() {
 	st.early.Store(newEarly())
-	go func() { _, _ = st.Grid() }()
+	fault.Go("reading a workbook", func() { _, _ = st.Grid() }, func(f *fault.Fault) {
+		st.gridMu.Lock()
+		defer st.gridMu.Unlock()
+		if st.grid == nil && st.gridErr == nil {
+			st.gridErr = f
+			st.broken.Store(true)
+		}
+		st.early.Load().end()
+		st.early.Store(nil)
+	})
 }
 
 // Broken tells whether the file was found to be at fault.
@@ -183,7 +201,7 @@ func (st *State) EarlyEnd(sheet string) int {
 	if e.done || e.book == nil {
 		return math.MaxInt
 	}
-	s := e.sheets[strings.ToLower(sheet)]
+	s := e.find(sheet)
 	if s == nil {
 		return 0
 	}
@@ -211,7 +229,7 @@ func (st *State) EarlyRow(sheet string, row int, wait bool) (wb *grid.Workbook, 
 	defer e.mu.Unlock()
 	for !e.done {
 		if e.book != nil {
-			s := e.sheets[strings.ToLower(sheet)]
+			s := e.find(sheet)
 			if s == nil {
 				return e.book, "", nil, true, true
 			}
@@ -267,7 +285,7 @@ func (st *State) EarlySight(sheet string, whole bool) (s *Sight, rules []Rule, u
 	var es *earlySheet
 	for !e.done {
 		if e.book != nil {
-			if es = e.sheets[strings.ToLower(sheet)]; es == nil || es.ended != nil || !whole && es.upTo() > 1 {
+			if es = e.find(sheet); es == nil || es.ended != nil || !whole && es.upTo() > 1 {
 				break
 			}
 		}
@@ -291,11 +309,11 @@ func (st *State) EarlySight(sheet string, whole bool) (s *Sight, rules []Rule, u
 		}
 		part.close()
 		if !part.whole {
-			s, err = sightsOf(data, map[string]*sightPart{es.name: part}, sheet, false)
+			s, err = sightsOf(data, map[string]*sightPart{es.name: part}, es.name, false)
 			return s, nil, upTo, false, true, err
 		}
 	}
-	if s, err = sightsOf(data, map[string]*sightPart{es.name: part}, sheet, true); err == nil {
+	if s, err = sightsOf(data, map[string]*sightPart{es.name: part}, es.name, true); err == nil {
 		rules, err = rulesOf(data, part)
 	}
 	return s, rules, grid.MaxRows, true, true, err

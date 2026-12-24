@@ -36,6 +36,9 @@ type View struct {
 	// FrozenRows and FrozenCols stay in place, counted from the first.
 	FrozenRows, FrozenCols int
 	Protected              bool // only cells whose look is Unlocked can be typed into
+	// ProtectedUnread is only of a View that First gives while the sheet is read: whether
+	// it is protected is not known yet, and Protected says nothing.
+	ProtectedUnread bool
 
 	// The sizes of what Rows and Cols do not list; RestHidden hides those rows.
 	Width, Height float64
@@ -230,7 +233,8 @@ type Icon struct {
 
 // View gives what is needed to draw a sheet. A .csv file looks like nothing: its
 // View is that of a new workbook.
-func (w *Workbook) View(sheet string) (*View, error) {
+func (w *Workbook) View(sheet string) (v *View, err error) {
+	defer w.caught(&err)
 	if w.state != nil && w.kind == "xlsx" {
 		if v, ok, err := w.early(sheet, true); ok {
 			return v, err
@@ -373,7 +377,8 @@ func grouped(runs []Lines, levels []grid.Level, folded []int, size float64) []Li
 
 // Look is how a cell looks of itself: its format, and what the style of its
 // Excel table gives it.
-func (v *View) Look(row, col int) Look {
+func (v *View) Look(row, col int) (l Look) {
+	defer v.w.met(func() { l = Look{Font: v.Font, Size: v.FontSize, NumberFormat: "General"} })
 	if v.sheet == nil {
 		return Look{Font: v.Font, Size: v.FontSize, NumberFormat: "General", Unlocked: false}
 	}
@@ -394,7 +399,8 @@ func lookOf(l xlsx.CellLook) Look {
 
 // Reach is the block around all cells that hold something or have a look of
 // their own; Row2 is 0 when there is none.
-func (v *View) Reach() Area {
+func (v *View) Reach() (a Area) {
+	defer v.w.met(func() { a = Area{Sheet: v.Sheet} })
 	if v.Read > 0 {
 		if all := v.whole(); all != nil {
 			return all.Reach()
@@ -430,7 +436,17 @@ func (v *View) Seen(a Area) iter.Seq2[Place, Seen] {
 	}
 }
 
-func (v *View) seen(row, from, to int) []Seen {
+func (v *View) seen(row, from, to int) (line []Seen) {
+	defer v.w.met(func() { // the cells as they are, and why no more is known
+		v.paint.Lock()
+		v.paint.Painting, v.paint.wb = nil, nil
+		v.paint.Unlock()
+		line = nil
+		for col := from; col <= to; col++ {
+			l := v.Look(row, col)
+			line = append(line, Seen{Look: l, Own: l, Why: v.w.Fault().Error()})
+		}
+	})
 	if v.Read > 0 && row > v.Read {
 		if all := v.whole(); all != nil {
 			return all.seen(row, from, to)

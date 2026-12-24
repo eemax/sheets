@@ -99,6 +99,7 @@ import (
 
 	"github.com/eemax/sheets/internal/book"
 	"github.com/eemax/sheets/internal/cli"
+	"github.com/eemax/sheets/internal/fault"
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/eemax/sheets/internal/xlsx"
 )
@@ -109,8 +110,9 @@ type Workbook struct {
 	name, kind string
 	state      *xlsx.State // nil: no file yet
 	values     struct {
-		marked sync.Once
-		mark   string // what holds gives
+		marking sync.Mutex
+		mark    string // what holds gives, once it did
+		faults  faults
 		sync.Mutex
 		reading *atomic.Bool // of a .csv file Begin gave
 		csv     *grid.Workbook
@@ -159,7 +161,10 @@ func (w *Workbook) Name() string { return w.name }
 
 // Bytes gives the workbook's file, for saving. After a typed cell it is written
 // when first asked for; so an error says that it could not be.
-func (w *Workbook) Bytes() ([]byte, error) { return w.state.Data() }
+func (w *Workbook) Bytes() (file []byte, err error) {
+	defer w.caught(&err)
+	return w.state.Data()
+}
 
 // As is the workbook in another format, as `sheets convert` writes it, under the
 // name given: Costs.csv has the first sheet's values, or with "--sheet", "Net"
@@ -179,6 +184,7 @@ func (w *Workbook) As(name string, flags ...string) (as *Workbook, said string, 
 // workbook (which formulas read which cells). Run does it by itself; a program
 // that has just opened a large workbook can have it done beside.
 func (w *Workbook) Ready() {
+	defer w.met(nil)
 	if w.state != nil && w.kind == "xlsx" {
 		w.state.Warm()
 	}
@@ -213,7 +219,8 @@ func (c Command) input() []byte {
 }
 
 // Parse reads a script of commands, one to a line, as `sheets do` does.
-func Parse(script string) ([]Command, error) {
+func Parse(script string) (cmds []Command, err error) {
+	defer fault.Caught(&err)
 	steps, err := cli.ParseSteps(script)
 	if err != nil {
 		return nil, err
@@ -238,7 +245,8 @@ func (e *Err) Unwrap() error { return e.Err }
 // Run runs commands, one after the other, as one change: when one is refused
 // none of them is made, and the error is an *Err. The workbook itself stays as
 // it is; the one they leave is the Change's After.
-func (w *Workbook) Run(cmds ...Command) (*Change, error) {
+func (w *Workbook) Run(cmds ...Command) (c *Change, err error) {
+	defer w.caught(&err)
 	r, err := cli.RunHeld(w.name, w.state, stepsOf(cmds))
 	return w.changed(r, cmds, err)
 }

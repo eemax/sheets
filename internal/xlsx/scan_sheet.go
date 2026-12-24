@@ -20,7 +20,8 @@ type sheetScanner struct {
 	sheet  *grid.Sheet
 	base   int // the row before the sheet's first: it may be a piece of one
 	// reading leaves out what only editing needs (see parseFor).
-	reading bool
+	reading  bool
+	date1904 bool
 
 	// The row being read, stored in the sheet once it is whole, and room
 	// for the rows to come.
@@ -226,21 +227,24 @@ loop:
 		c.Kind, c.Text = grid.Text, unescapeOOXML(x.keep(plain))
 	case boolCell:
 		if hasV {
-			c.Kind, c.Bool = grid.Bool, string(bytes.TrimSpace(value)) == "1"
+			c.Kind, c.Bool = grid.Bool, truthy(string(bytes.TrimSpace(value)))
 		}
 	case errorCell:
 		c.Kind, c.Text = grid.Error, x.keep(value)
 	case dateCell:
-		v := strings.TrimSpace(string(value))
-		if t, err := time.Parse(time.RFC3339Nano, v); err == nil {
-			c.Kind, c.Num = grid.Number, grid.TimeToSerial(t)
-		} else if t, err := time.Parse("2006-01-02", v); err == nil {
-			c.Kind, c.Num = grid.Number, grid.TimeToSerial(t)
+		if v := strings.TrimSpace(string(value)); v != "" {
+			if n, ok := isoSerial(v, x.date1904); ok {
+				c.Kind, c.Num = grid.Number, n
+			} else {
+				c.Pending = true // something is there, and what cannot be told
+			}
 		}
 	default:
 		if v := bytes.TrimSpace(value); len(v) > 0 {
 			if n, err := strconv.ParseFloat(string(v), 64); err == nil {
 				c.Kind, c.Num = grid.Number, n
+			} else {
+				c.Pending = true
 			}
 		}
 	}
@@ -254,4 +258,27 @@ loop:
 		return c, "", fRef, nil
 	}
 	return c, "", "", nil
+}
+
+// isoSerial is the number of a day, a moment or a time of day as ISO 8601 writes it
+// (openpyxl does where it is told to). A zone is passed over: Excel has none.
+func isoSerial(v string, date1904 bool) (float64, bool) {
+	for _, form := range []string{"15:04:05", "15:04"} { // a fraction of a second is taken unasked
+		if t, err := time.Parse(form, strings.TrimSuffix(v, "Z")); err == nil {
+			of := t.Sub(time.Date(0, 1, 1, 0, 0, 0, 0, time.UTC))
+			return float64(of) / float64(24*time.Hour), true
+		}
+	}
+	for _, form := range []string{time.RFC3339, "2006-01-02T15:04:05", "2006-01-02T15:04", "2006-01-02"} {
+		t, err := time.Parse(form, v)
+		if err != nil {
+			continue
+		}
+		n := grid.TimeToSerial(t)
+		if date1904 {
+			n -= 1462
+		}
+		return n, n >= 0 && t.Year() <= 9999
+	}
+	return 0, false
 }

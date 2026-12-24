@@ -63,7 +63,8 @@ import (
 // it filled, or right beside, Report says so and ToFinish has the command that fills
 // them too. A number that counts columns in a formula (VLOOKUP(…,3,FALSE)), or a
 // reference in a text (INDIRECT), stays as it was typed, as in Excel.
-func (c *Change) Again(on *Workbook, way Way) (*Change, error) {
+func (c *Change) Again(on *Workbook, way Way) (again *Change, err error) {
+	defer on.caught(&err)
 	if way.still() {
 		if again, err, ok := c.asItWas(on, way); ok {
 			return again, err
@@ -84,7 +85,7 @@ func (c *Change) Again(on *Workbook, way Way) (*Change, error) {
 			return nil, &Err{Index: at, Command: c.Commands[at], Err: err}
 		}
 	}
-	again, err := on.changed(r, c.Commands, err)
+	again, err = on.changed(r, c.Commands, err)
 	if again != nil && !way.still() {
 		again.along = &way
 	}

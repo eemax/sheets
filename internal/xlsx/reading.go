@@ -8,6 +8,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/eemax/sheets/internal/fault"
 	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
 )
@@ -27,9 +28,9 @@ func sideBySideIn(n, part int, fn func(from, to int)) {
 		return
 	}
 	var next atomic.Int64
-	var wg sync.WaitGroup
+	var wg fault.Group
 	for range workers {
-		wg.Go(func() {
+		wg.Go("work side by side", func() {
 			for {
 				from := int(next.Add(int64(part))) - part
 				if from >= n {
@@ -118,8 +119,8 @@ func (a *readAll) index() {
 // settle makes both and lets go of what only it and the graph of circular
 // references are made from. Two versions of a workbook may ask it of one at once.
 func (a *readAll) settle() {
-	var wg sync.WaitGroup
-	wg.Go(a.place)
+	var wg fault.Group
+	wg.Go("placing formulas", a.place)
 	a.index()
 	wg.Wait()
 	a.let.Do(func() { a.reads = nil })

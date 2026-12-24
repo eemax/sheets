@@ -10,9 +10,9 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
-	"sync"
 	"unicode/utf8"
 
+	"github.com/eemax/sheets/internal/fault"
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/eemax/sheets/internal/input"
 	"golang.org/x/text/encoding"
@@ -321,14 +321,13 @@ func (f *File) workbook(sheet string, decimals bool) *grid.Workbook {
 	if len(parts) == 1 {
 		parts[0] = f.make(0, len(f.rows), decimals)
 	} else {
-		var wg sync.WaitGroup
+		var wg fault.Group
 		turn := make(chan struct{}, runtime.GOMAXPROCS(0))
 		for i := range parts {
 			turn <- struct{}{}
-			wg.Go(func() {
-				defer func() { <-turn }()
+			wg.Go("rows of a .csv file", func() {
 				parts[i] = f.make(i*rowsAtOnce, min((i+1)*rowsAtOnce, len(f.rows)), decimals)
-			})
+			}, func() { <-turn })
 		}
 		wg.Wait()
 	}

@@ -17,9 +17,9 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"sync"
 
 	"github.com/eemax/sheets/internal/cache"
+	"github.com/eemax/sheets/internal/fault"
 	"github.com/eemax/sheets/internal/grid"
 )
 
@@ -225,22 +225,23 @@ func (p *pkg) parse() (wb *grid.Workbook, layouts map[string]*layout, stamped *s
 	wb = &grid.Workbook{Format: "xlsx", Formats: []grid.Format{{}}}
 	if wbx.Pr != nil {
 		wb.Date1904 = wbx.Pr.Date1904 == "1" || wbx.Pr.Date1904 == "true"
+		p.date1904 = wb.Date1904
 	}
 	if b, err := p.raw(wbPath); err == nil {
 		wb.Respelled = !asExcel(b)
 	}
 	stale := wbx.Calc != nil && truthy(wbx.Calc.FullCalcOnLoad)
-	var stamping sync.WaitGroup // while the sheets are read
+	var stamping fault.Group // while the sheets are read
 	defer stamping.Wait()
 
 	sst := newSharedTexts() // read beside the sheets, which wait for those they name
-	go func() {
+	fault.Go("the shared strings", func() {
 		if sstPath == "" {
 			sst.end(nil)
 			return
 		}
 		sst.end(p.readPart(sstPath, func(x *scanner) error { return sst.read(x) }))
-	}()
+	}, func(f *fault.Fault) { sst.end(f) })
 	defer sst.wait()   // nothing of the package is read once this returns
 	var xfFmt []uint16 // cell style index → index into wb.Formats
 	if stylesPath != "" {
@@ -265,7 +266,7 @@ func (p *pkg) parse() (wb *grid.Workbook, layouts map[string]*layout, stamped *s
 		err     error
 	}
 	var readings []*reading
-	var sheets sync.WaitGroup // the sheets' cells, several sheets at once
+	var sheets fault.Group // the sheets' cells, several sheets at once
 	turn := make(chan struct{}, runtime.GOMAXPROCS(0))
 	var each []func()
 	for _, s := range wbx.Sheets {
@@ -313,10 +314,10 @@ func (p *pkg) parse() (wb *grid.Workbook, layouts map[string]*layout, stamped *s
 		for _, rd := range readings {
 			if k := strings.ToLower(strings.TrimPrefix(rd.part, "/")); !rd.bare && p.sums[k] == nil {
 				p.sums[k] = newPartSum()
-				go p.sums[k].take()
+				p.sums[k].begin()
 			}
 		}
-		stamping.Go(func() {
+		stamping.Go("checking the stamp", func() {
 			if p.vouches(v) {
 				stamped = &stamp{unsure: v.unsure, early: v.early}
 			}
@@ -326,8 +327,13 @@ func (p *pkg) parse() (wb *grid.Workbook, layouts map[string]*layout, stamped *s
 		p.early.judged(nil)
 	}
 	for _, read := range each {
-		sheets.Go(read)
+		sheets.Go("a sheet", read)
 	}
+	defer func() { // one that went wrong before its part was read has a sum that waits
+		for _, s := range p.sums {
+			s.claim().close()
+		}
+	}()
 	sheets.Wait()
 	stamping.Wait()
 	if err := sst.wait(); err != nil {
@@ -439,7 +445,8 @@ func damaged(err error) error {
 type pkg struct {
 	files map[string]*zip.File
 	// now holds parts that differ by now from the files, by lower-cased name.
-	now map[string][]byte
+	now      map[string][]byte
+	date1904 bool // days are counted from 1904: what a day written as ISO text comes to
 	// withLooks has parse read the styles of all rows and cells too.
 	withLooks bool
 	// reading: which cells have a style is of no use to who reads this.
@@ -465,8 +472,27 @@ func (p *pkg) open(name string) (io.ReadCloser, error) {
 	if !ok {
 		return nil, fmt.Errorf("missing part %s", name)
 	}
-	return f.Open()
+	r, err := f.Open()
+	if err != nil {
+		return nil, err
+	}
+	return wholePart{r}, nil
 }
+
+// wholePart is a part of the file. Where it holds less than the file says, the zip
+// package gives io.ErrUnexpectedEOF, by which io.ReadFull tells that what it was asked for
+// was more than there was: a part cut short would pass for one at its end.
+type wholePart struct{ io.ReadCloser }
+
+func (r wholePart) Read(b []byte) (int, error) {
+	n, err := r.ReadCloser.Read(b)
+	if err == io.ErrUnexpectedEOF {
+		err = errShort
+	}
+	return n, err
+}
+
+var errShort = errors.New("the file is damaged: this part holds less than the file says")
 
 func (p *pkg) decode(name string, v any) error {
 	r, err := p.open(name)

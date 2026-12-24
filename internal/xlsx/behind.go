@@ -4,6 +4,8 @@ import (
 	"io"
 	"sync"
 	"sync/atomic"
+
+	"github.com/eemax/sheets/internal/fault"
 )
 
 // behind writes what it is given to several writers, each at its own pace beside who
@@ -34,18 +36,37 @@ func writeBehind(to ...io.Writer) *behind {
 	for i, out := range to {
 		c := make(chan *behindChunk, most) // has room for every chunk there is
 		w.to = append(w.to, c)
-		w.done.Go(func() {
+		w.done.Add(1)
+		take := func() {
 			for x := range c {
 				if w.errs[i] == nil {
-					_, w.errs[i] = out.Write(x.b)
+					w.errs[i] = writeOut(out, x.b)
 				}
 				if x.left.Add(-1) == 0 {
 					w.free <- x
 				}
 			}
+			w.done.Done()
+		}
+		fault.Go("writing behind", take, func(f *fault.Fault) {
+			w.errs[i] = f
+			take()
 		})
 	}
 	return w
+}
+
+// writeOut writes, and gives a fault as an error: who writes behind goes on taking
+// what it is given, or who gives it would wait for ever.
+func writeOut(out io.Writer, b []byte) (err error) {
+	defer func() {
+		if f := fault.Of(recover()); f != nil {
+			err = f
+		}
+	}()
+	fault.At("writing out")
+	_, err = out.Write(b)
+	return err
 }
 
 func (w *behind) Write(b []byte) (int, error) {
@@ -85,6 +106,9 @@ func (w *behind) Close() error {
 	}
 	w.done.Wait()
 	for _, err := range w.errs {
+		if f, ok := err.(*fault.Fault); ok {
+			panic(f)
+		}
 		if err != nil {
 			return err
 		}

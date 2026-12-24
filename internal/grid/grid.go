@@ -31,7 +31,8 @@ type Cell struct {
 	Kind Kind
 	Bool bool
 	// Pending marks a formula whose value is unknown: the file holds no
-	// cached result, or the cached result is stale. See Workbook.Value.
+	// cached result, or the cached result is stale. See Workbook.Value. One without a
+	// formula holds something that cannot be told: a date that is none.
 	Pending bool
 	// Computed marks a formula value calculated by sheets rather than read
 	// from the file (or an attempt to, when Pending is still set).
@@ -54,7 +55,7 @@ type Cell struct {
 const Room = 32760 / 48
 
 // IsEmpty reports whether the cell has neither value nor formula.
-func (c *Cell) IsEmpty() bool { return c.Kind == Empty && c.Formula == "" }
+func (c *Cell) IsEmpty() bool { return c.Kind == Empty && c.Formula == "" && !c.Pending }
 
 // Sheet is one worksheet. Cells are stored in ragged rows: rows[r-1] holds
 // columns 1..len(rows[r-1]).

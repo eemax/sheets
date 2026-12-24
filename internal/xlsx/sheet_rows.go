@@ -145,7 +145,13 @@ func loadRows(f *excelize.File, sheet, part string) {
 }
 
 // inTurn calls fn for 0..n, several at once.
-func inTurn(n int, fn func(i int)) { sideBySideIn(n, 1, func(from, _ int) { fn(from) }) }
+func inTurn(n int, fn func(i int)) {
+	sideBySideIn(n, 1, func(from, to int) {
+		for i := from; i < to; i++ { // all of them at once, on one processor
+			fn(i)
+		}
+	})
+}
 
 // wholeRows fills in the cells that rows leave out before their last, as
 // excelize does; false when a row, or a cell, does not say where it is or

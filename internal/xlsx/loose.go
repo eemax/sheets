@@ -9,7 +9,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
+
+	"github.com/eemax/sheets/internal/fault"
 )
 
 // The commands of one run hand the workbook to one another in memory, and
@@ -92,14 +93,14 @@ func tight(data []byte) ([]byte, error) {
 		return nil, err
 	}
 	packed := make([][]byte, len(zr.File))
-	var wg sync.WaitGroup
+	var wg fault.Group
 	turn := make(chan struct{}, runtime.GOMAXPROCS(0))
 	for i, zf := range zr.File {
 		level := looseLevel(zf)
 		if level == 0 {
 			continue
 		}
-		wg.Go(func() {
+		wg.Go("packing a loose part", func() {
 			turn <- struct{}{}
 			defer func() { <-turn }()
 			b := storedPart(data, zf)

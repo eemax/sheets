@@ -13,9 +13,9 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"unicode/utf16"
 
+	"github.com/eemax/sheets/internal/fault"
 	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
 )
@@ -98,7 +98,7 @@ func (o *opening) readEarly(other *opening) {
 	}
 	c := make(chan []byte, 1)
 	o.early = map[string]chan []byte{strings.ToLower(big.Name): c}
-	go func() { c <- inflate(big) }()
+	fault.Go("unpacking the largest sheet", func() { c <- inflate(big) }, func(*fault.Fault) { close(c) })
 }
 
 func openPackage(data []byte) (*opening, error) {
@@ -185,7 +185,9 @@ func (o *opening) refusals(seen map[string]seenPart) []Refusal {
 		}
 		if b != nil {
 		} else if early, ok := o.early[key]; ok {
-			b = <-early
+			if b = <-early; b == nil {
+				b = inflate(f)
+			}
 		} else {
 			b = inflate(f)
 		}
@@ -379,14 +381,14 @@ func (s *sheetScan) scan(b []byte) {
 		}
 	}
 	parts := make([]*sheetScan, len(cuts))
-	var wg sync.WaitGroup
+	var wg fault.Group
 	for k := range cuts {
 		to := len(b)
 		if k+1 < len(cuts) {
 			to = cuts[k+1]
 		}
 		parts[k] = &sheetScan{sheet: s.sheet, part: s.part, styles: s.styles, metas: s.metas}
-		wg.Go(func() { parts[k].rows(b[:to], cuts[k]) })
+		wg.Go("checking rows", func() { parts[k].rows(b[:to], cuts[k]) })
 	}
 	wg.Wait()
 	last, end := 0, len(b)
@@ -677,7 +679,7 @@ func Guarded(before, after *State) (out *State, note string, err error) {
 	if err != nil {
 		return nil, "", err
 	}
-	go after.Grid() // the program asks for its cells next, and waits for them the less
+	fault.Go("reading the cells next", func() { _, _ = after.Grid() }, func(*fault.Fault) {}) // Grid says what is wrong; the program asks for its cells next, and waits for them the less
 	known := looseParts(now)
 	fixed, clean, err := guardSaying("", was, now, known, before.isSound(), func(_, s string) { note = s })
 	if err != nil {

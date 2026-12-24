@@ -17,6 +17,7 @@ import (
 	"github.com/eemax/sheets"
 	"github.com/eemax/sheets/internal/book"
 	"github.com/eemax/sheets/internal/cli"
+	"github.com/eemax/sheets/internal/fault"
 	"github.com/eemax/sheets/internal/xlsxtest"
 )
 
@@ -34,6 +35,7 @@ func TestScriptsHeld(t *testing.T) {
 
 // heldMain is main, comparing.
 func heldMain() {
+	fault.Loud(true) // else a panic would pass for a refusal
 	args := os.Args[1:]
 	held := os.Getenv("SHEETS_HELD") != "" && os.Getenv("SHEETS_STREAM") == "always"
 	var stdin []byte

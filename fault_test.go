@@ -1,0 +1,261 @@
+package sheets
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/eemax/sheets/internal/fault"
+)
+
+// sources goes through the module's own code.
+func sources(t *testing.T, fn func(file, text string)) {
+	t.Helper()
+	err := filepath.WalkDir(".", func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			switch filepath.ToSlash(p) {
+			case "scripts", "internal/fuzz", "internal/fault", "internal/instant", "internal/xlsxtest", ".claude", ".git":
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if strings.HasSuffix(p, ".go") && !strings.HasSuffix(p, "_test.go") {
+			b, err := os.ReadFile(p)
+			if err != nil {
+				return err
+			}
+			fn(p, string(b))
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A panic in a goroutine ends the program whoever waits for it: each is started
+// where that is seen to.
+func TestNoBareGoroutines(t *testing.T) {
+	bare := regexp.MustCompile(`(?m)^.*(\bgo func\b|\bgo [\w.]+\(|sync\.WaitGroup\)?\.Go|\.Go\(func).*$`)
+	sources(t, func(file, text string) {
+		for _, line := range bare.FindAllString(text, -1) {
+			if !strings.HasPrefix(strings.TrimSpace(line), "//") {
+				t.Errorf("%s: %s: start it with internal/fault, which sees to a panic in it", file, strings.TrimSpace(line))
+			}
+		}
+	})
+}
+
+// faultBooks are workbooks that have every goroutine there is at work.
+func faultBooks(t *testing.T) (large, table []byte) {
+	t.Helper()
+	var in strings.Builder
+	in.WriteString("No\tName\tUnits\tDouble\n")
+	for i := 2; i <= 12000; i++ {
+		fmt.Fprintf(&in, "%d\tname %d of many\t%d\t=C%d*2\n", i, i%9000, i*7%1000, i)
+	}
+	w, _ := New("Big.xlsx")
+	c, err := w.Run(Command{Words: []string{"write", "S!A1"}, Input: in.String()}, Cmd("set", "S!F1", "=SUM(D2:D12000)"), Cmd("fmt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if large, err = c.After.Bytes(); err != nil {
+		t.Fatal(err)
+	}
+	return large, []byte(strings.ReplaceAll(in.String(), "\t", ","))
+}
+
+// Whatever goes wrong within sheets, in a goroutine of its own too, the program goes on:
+// it is told in an error with the name of the file or the command, and the
+// workbook is as it was.
+func TestFaultsAreErrors(t *testing.T) {
+	defer fault.Loud(false)()
+	var places []string
+	named := regexp.MustCompile(`(?:\.Go|fault\.At)\(\s*"([^"]+)"`)
+	sources(t, func(_, text string) {
+		for _, m := range named.FindAllStringSubmatch(text, -1) {
+			places = append(places, m[1])
+		}
+	})
+	slices.Sort(places)
+	places = slices.Compact(places)
+	large, table := faultBooks(t)
+	sound, err := Open("Big.xlsx", large)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := Area{"S", 1, 1, 40, 6}
+	shows := func(w *Workbook) string {
+		var b strings.Builder
+		for p, c := range w.Cells(first) {
+			fmt.Fprintln(&b, p, c.Shown(), c.Formula)
+		}
+		return b.String()
+	}
+	want := shows(sound)
+
+	// What a program does in a session; each gives what was said to be wrong.
+	quick := func(w *Workbook) error { _, err := w.Run(Cmd("set", "S!C5", "12")); return err }
+	tasks := []struct {
+		name string
+		do   func() error
+	}{
+		{"open", func() error { _, err := Open("Big.xlsx", large); return err }},
+		{"begin", func() error {
+			w, err := Begin("Big.xlsx", large)
+			if err != nil {
+				return err
+			}
+			_, err = w.First("S")
+			w.Cell(Place{"S", 3, 4})
+			return errors.Join(err, w.Wait(), w.Fault())
+		}},
+		{"csv", func() error {
+			w, err := Begin("Big.csv", table)
+			if err != nil {
+				return err
+			}
+			return w.Wait()
+		}},
+		{"type", func() error {
+			w, err := Open("Big.xlsx", large)
+			if err != nil {
+				return err
+			}
+			for i := range 8 { // more versions than stay at hand
+				c, err := w.Run(Cmd("set", "S!C5", fmt.Sprint(i)))
+				if err != nil {
+					return err
+				}
+				w = c.After
+			}
+			return nil
+		}},
+		{"edit", func() error {
+			w, err := Open("Big.xlsx", large)
+			if err != nil {
+				return err
+			}
+			c, err := w.Run(Cmd("set", "S!C5", "12"), Cmd("rows", "insert", "S!9"), Cmd("sort", "S!A1:D12000", "Units"), Cmd("style", "S!A3", "bold"), Cmd("sheet", "copy", "S", "T"))
+			if err != nil {
+				return err
+			}
+			_, err = c.After.Bytes()
+			said := c.Report()
+			if strings.Contains(said, "could not be made") {
+				err = errors.Join(err, errors.New("Big.xlsx: "+said))
+			}
+			_, more := c.After.Run(Cmd("check"))
+			c.Cells()
+			return errors.Join(err, more, c.After.Fault(), c.Before.Fault())
+		}},
+		{"full", func() error {
+			t.Setenv("SHEETS_STREAM", "never")
+			defer os.Unsetenv("SHEETS_STREAM")
+			w, err := Open("Big.xlsx", large)
+			if err != nil {
+				return err
+			}
+			c, err := w.Run(Cmd("set", "S!C5", "12"), Cmd("style", "S!A3", "bold"))
+			if err != nil {
+				return err
+			}
+			_, err = c.After.Bytes()
+			return err
+		}},
+		{"ask", func() error {
+			w, err := Open("Big.xlsx", large)
+			if err != nil {
+				return err
+			}
+			_, a := w.Filter("S", Condition{Words: "Units > 100"})
+			_, b := w.Choices("S", "Name")
+			_, c := w.Order("S", "Units")
+			w.ReadBy(Place{"S", 3, 3})
+			return errors.Join(a, b, c, w.Fault())
+		}},
+	}
+	// Which place each task goes by.
+	by := map[string][]int{}
+	for i, task := range tasks {
+		started := time.Now()
+		var mu sync.Mutex
+		back := fault.Meet(func(place string) {
+			mu.Lock()
+			defer mu.Unlock()
+			if !slices.Contains(by[place], i) {
+				by[place] = append(by[place], i)
+			}
+		})
+		if err := task.do(); err != nil {
+			t.Fatalf("%s: %v", task.name, err)
+		}
+		t.Logf("%s: %v", task.name, time.Since(started).Round(time.Millisecond))
+		time.Sleep(200 * time.Millisecond) // what goes on beside
+		back()
+	}
+	// What only makes the next thing sooner says nothing where it fails.
+	beside := []string{"reading a .csv file", "what the next edit needs", "letting go of a version", "reading the cells next", "unpacking the largest sheet"}
+	for _, place := range places {
+		if place == "packing a part" { // of the command line's files: a held one is put together otherwise
+			continue
+		}
+		if len(by[place]) == 0 {
+			t.Errorf("no task goes by %q", place)
+			continue
+		}
+		began := time.Now()
+		task := tasks[by[place][0]]
+		done := make(chan error, 1)
+		back := fault.Meet(func(at string) {
+			if at == place {
+				var m map[string]int
+				m[place]++ // a nil map: a panic of Go's own
+			}
+		})
+		go func() { done <- task.do() }()
+		select {
+		case err := <-done:
+			switch {
+			case slices.Contains(beside, place):
+			case err == nil:
+				t.Errorf("%s: %q went wrong, and nothing was said", task.name, place)
+			case !fault.Is(err) && !strings.Contains(err.Error(), "sheets itself went wrong"):
+				t.Errorf("%s, %q: %v", task.name, place, err)
+			case !regexp.MustCompile(`Big|set|rows|sort|style|sheet|check|fmt`).MatchString(err.Error()):
+				t.Errorf("%s, %q: neither file nor command is named: %v", task.name, place, err)
+			}
+		case <-time.After(20 * time.Second):
+			t.Errorf("%s: %q went wrong, and somebody waits for it", task.name, place)
+		}
+		// The one held meanwhile.
+		if place != "a cell" {
+			_ = quick(sound)
+		}
+		back()
+		if got := shows(sound); got != want {
+			t.Errorf("after %q the workbook held shows something else", place)
+		}
+		c, err := sound.Run(Cmd("set", "S!C5", "12"))
+		if err != nil {
+			t.Errorf("after %q nothing can be typed: %v", place, err)
+			continue
+		}
+		if b, err := c.After.Bytes(); err != nil || bytes.Equal(b, large) {
+			t.Errorf("after %q nothing is saved: %v", place, err)
+		}
+		t.Logf("%q: %v", place, time.Since(began).Round(time.Millisecond))
+	}
+}

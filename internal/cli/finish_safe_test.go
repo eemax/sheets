@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/eemax/sheets/internal/book"
+	"github.com/eemax/sheets/internal/fault"
 	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/eemax/sheets/internal/words"
@@ -37,6 +38,7 @@ func TestMain(m *testing.M) {
 		}
 		os.Exit(Main(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
 	}
+	fault.Loud(true)
 	os.Exit(m.Run())
 }
 

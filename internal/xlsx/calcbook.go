@@ -46,6 +46,9 @@ func (b *gridBook) Cell(sheet string, row, col int) (engine.Value, string) {
 		f = b.text(s.Name, row, col, f)
 	}
 	if c.Pending {
+		if f == "" { // who reads it cannot be told either
+			return cellToCalc(c), ""
+		}
 		return engine.Value{}, f
 	}
 	return cellToCalc(c), f
@@ -143,6 +146,9 @@ func cellToCalc(c grid.Cell) engine.Value {
 		return engine.Value{Kind: engine.Bool, Bool: c.Bool}
 	case grid.Error:
 		return engine.Value{Kind: engine.Error, Str: c.Text}
+	}
+	if c.Pending && c.Formula == "" { // it holds what cannot be told, and so does who reads it
+		return engine.Unknown("it reads a cell whose value cannot be read")
 	}
 	return engine.Value{}
 }

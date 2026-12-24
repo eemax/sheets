@@ -3,6 +3,8 @@ package xlsx
 import (
 	"sync"
 	"weak"
+
+	"github.com/eemax/sheets/internal/fault"
 )
 
 // What a typed cell has to know of a workbook (see facts.go) is worked out
@@ -41,7 +43,12 @@ func (w *warmer) start(st *State, made []*State) {
 	}
 	if !w.busy {
 		w.busy = true
-		go w.work()
+		fault.Go("what the next edit needs", w.work, func(*fault.Fault) {
+			// The edit that needs it says what is wrong; nothing more is done ahead.
+			w.mu.Lock()
+			defer w.mu.Unlock()
+			w.next, w.rest, w.busy = weak.Pointer[State]{}, nil, false
+		})
 	}
 }
 

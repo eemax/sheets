@@ -1,0 +1,68 @@
+package sheets
+
+import (
+	"fmt"
+	"sync"
+
+	"github.com/eemax/sheets/internal/fault"
+)
+
+// A fault of this package's own, which Go calls a panic, does not end the program that
+// holds workbooks: where a method returns an error it is that, with the name of the
+// file or the command. What returns none gives nothing then, or an unknown result, and
+// Workbook.Fault tells.
+
+// faults keeps the first fault of answers that have no error to give.
+type faults struct {
+	mu    sync.Mutex
+	first error
+}
+
+// Fault tells what went wrong in an answer that has no error to give (Cell, Cells,
+// Used, Reads, View.Look and the like), nil where nothing did, as it should be: the
+// first there was of this Workbook. It is a fault of this package, not of the file, and
+// what those answers gave from then on may lack something.
+func (w *Workbook) Fault() error {
+	w.values.faults.mu.Lock()
+	defer w.values.faults.mu.Unlock()
+	return w.values.faults.first
+}
+
+// caught, deferred, makes a panic the error of a method, under the file's name.
+// It is the first a method defers: those after it let go of what is locked before.
+func (w *Workbook) caught(err *error) {
+	if f := fault.Of(recover()); f != nil {
+		*err = w.told(f)
+	}
+}
+
+func (w *Workbook) told(f *fault.Fault) error {
+	err := fmt.Errorf("%s: %w", w.name, fault.Told(f))
+	w.afresh()
+	return err
+}
+
+// met, deferred, keeps a panic for Fault, and has the method answer as instead says.
+func (w *Workbook) met(instead func()) {
+	f := fault.Of(recover())
+	if f == nil {
+		return
+	}
+	err := w.told(f)
+	w.values.faults.mu.Lock()
+	if w.values.faults.first == nil {
+		w.values.faults.first = err
+	}
+	w.values.faults.mu.Unlock()
+	if instead != nil {
+		instead()
+	}
+}
+
+// afresh drops the cells results are worked out in: a calculation that broke off may have
+// left them half done.
+func (w *Workbook) afresh() {
+	w.values.Lock()
+	defer w.values.Unlock()
+	w.values.worked = nil
+}

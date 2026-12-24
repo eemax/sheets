@@ -64,10 +64,12 @@ func RowsOnly(data []byte, keep SheetRows) (part []byte, cut bool) {
 		if err != nil {
 			return data, false
 		}
-		from := readAhead(r)
-		some, err := copyRows(w, from, keep[name])
+		some, err := func() (bool, error) {
+			from := readAhead(r)
+			defer from.Close()
+			return copyRows(w, from, keep[name])
+		}()
 		cut = cut || some
-		from.Close()
 		r.Close()
 		if err != nil {
 			return data, false

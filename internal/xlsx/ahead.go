@@ -3,6 +3,8 @@ package xlsx
 import (
 	"io"
 	"sync"
+
+	"github.com/eemax/sheets/internal/fault"
 )
 
 // ahead reads a part a few buffers ahead of who asks for it: unpacking a
@@ -22,6 +24,7 @@ type aheadChunk struct {
 	b   []byte
 	n   int
 	err error
+	at  *fault.Fault // what went wrong here is raised in who reads
 }
 
 const aheadSize = 128 << 10
@@ -31,24 +34,33 @@ func readAhead(r io.Reader) *ahead {
 	for range cap(a.free) {
 		a.free <- make([]byte, aheadSize)
 	}
-	a.done.Go(func() {
-		for {
-			var c aheadChunk
-			select {
-			case c.b = <-a.free:
-			case <-a.stop:
-				return
-			}
-			if c.n, c.err = io.ReadFull(r, c.b); c.err == io.ErrUnexpectedEOF {
-				c.err = io.EOF
-			}
-			a.full <- c // has room for every buffer there is
-			if c.err != nil {
-				return
-			}
-		}
+	a.done.Add(1)
+	fault.Go("reading ahead", func() {
+		a.fill(r)
+		a.done.Done()
+	}, func(f *fault.Fault) {
+		a.full <- aheadChunk{at: f} // room is left: of this one a buffer was not given back
+		a.done.Done()
 	})
 	return a
+}
+
+func (a *ahead) fill(r io.Reader) {
+	for {
+		var c aheadChunk
+		select {
+		case c.b = <-a.free:
+		case <-a.stop:
+			return
+		}
+		if c.n, c.err = io.ReadFull(r, c.b); c.err == io.ErrUnexpectedEOF {
+			c.err = io.EOF
+		}
+		a.full <- c // has room for every buffer there is
+		if c.err != nil {
+			return
+		}
+	}
 }
 
 func (a *ahead) Read(b []byte) (int, error) {
@@ -60,6 +72,10 @@ func (a *ahead) Read(b []byte) (int, error) {
 			a.free <- a.held
 		}
 		c := <-a.full
+		if c.at != nil {
+			a.held, a.err = nil, c.at
+			panic(c.at)
+		}
 		a.held, a.left, a.err = c.b, c.b[:c.n], c.err
 	}
 	n := copy(b, a.left)

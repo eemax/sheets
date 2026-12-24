@@ -9,6 +9,7 @@ import (
 	"sync"
 
 	"github.com/eemax/sheets/internal/book"
+	"github.com/eemax/sheets/internal/fault"
 	"github.com/eemax/sheets/internal/words"
 	"github.com/eemax/sheets/internal/xlsx"
 )
@@ -118,21 +119,26 @@ func runHeld(name string, st *xlsx.State, steps []HeldStep, led func(r *HeldRun,
 	}()
 	b := xlsx.Hold(r.path, st)
 	defer b.End()
+	defer fault.Caught(&err)
 	r.session = newSession(r.path)
 	r.session.held, r.session.started = true, true
 	var upto []int // of Went, by the end of each of steps
 	for i, step := range steps {
 		as := []HeldStep{step}
 		if led != nil {
-			var err error
-			if as, err = led(r, i, upto, b.State()); err != nil {
+			err := func() (err error) {
+				defer fault.Caught(&err)
+				as, err = led(r, i, upto, b.State())
+				return err
+			}()
+			if err != nil {
 				return nil, &StepError{i, err}
 			}
 		}
 		for _, step := range as {
 			r.Steps, r.Starts = append(r.Steps, step), append(r.Starts, b.State())
 			files := &folder{dir: r.dir, name: r.name, given: step.Files, made: map[string][]byte{}}
-			out, offers, filled, err := runHeldStep(r, step, files)
+			out, offers, filled, err := runHeldSafely(r, step, files)
 			r.filled = append(r.filled, filled...)
 			failed := err == errSilent
 			if err != nil && !failed {
@@ -179,6 +185,19 @@ func (r *HeldRun) guard() error {
 	}
 	r.After, r.Note = after, note
 	return nil
+}
+
+// runHeldSafely is runHeldStep, whose panic is the command's error: the workbook stays
+// as it was before the run, as it does after any other.
+func runHeldSafely(r *HeldRun, step HeldStep, files *folder) (out []byte, offers []toFinish, filled []string, err error) {
+	defer func() {
+		if fault.Is(err) && len(step.Args) > 0 {
+			err = fmt.Errorf("%s: %w", step.Args[0], err)
+		}
+	}()
+	defer fault.Caught(&err)
+	fault.At("a command")
+	return runHeldStep(r, step, files)
 }
 
 func runHeldStep(r *HeldRun, step HeldStep, files *folder) ([]byte, []toFinish, []string, error) {
@@ -233,6 +252,14 @@ func runHeldStep(r *HeldRun, step HeldStep, files *folder) ([]byte, []toFinish, 
 // what they left to finish; "" when nothing changed.
 func (r *HeldRun) Report() string {
 	r.once.Do(func() {
+		var err error
+		defer func() {
+			if err != nil { // the change is made all the same
+				r.report = "the report could not be made: " + err.Error() + "\n"
+			}
+		}()
+		defer fault.Caught(&err)
+		fault.At("a report")
 		s, after := r.session, r.After
 		if after == r.before { // a dry run may have something to say
 			if after = s.tried; after == nil && s.after != nil {

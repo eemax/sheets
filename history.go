@@ -100,7 +100,8 @@ func (h *History) Without(changes ...int) (*History, error) { return h.turned(ch
 // With puts changes back that were taken out.
 func (h *History) With(changes ...int) (*History, error) { return h.turned(changes, true) }
 
-func (h *History) turned(changes []int, in bool) (*History, error) {
+func (h *History) turned(changes []int, in bool) (to *History, err error) {
+	defer h.first.caught(&err)
 	on := h.on()
 	for _, i := range changes {
 		if i < 0 || i >= len(on) {
@@ -274,7 +275,8 @@ func bits(on []*Change) string {
 // new versions are gone through, 30 ms each there. A program that writes its history
 // down after every edit does it beside its other work: a History never changes, and
 // several goroutines may use it at once.
-func (h *History) MarshalJSON() ([]byte, error) {
+func (h *History) MarshalJSON() (b []byte, err error) {
+	defer h.first.caught(&err)
 	out := storedHistory{First: h.first.holds(), Steps: []storedStep{}, In: bits(h.runs), Now: h.Now().holds()}
 	for i, s := range h.steps {
 		step := storedStep{First: s.change.After.holds()}
@@ -318,7 +320,8 @@ var errOther = errors.New("comes to something else than it did when the history 
 // the one the program saved, which stays what it is: from there a NewHistory goes on.
 // Any other error, as where first is not the workbook it began at, comes without a
 // History.
-func OpenHistory(first *Workbook, data []byte) (*History, error) {
+func OpenHistory(first *Workbook, data []byte) (h *History, err error) {
+	defer first.caught(&err)
 	var in storedHistory
 	if err := json.Unmarshal(data, &in); err != nil {
 		return nil, fmt.Errorf("the history cannot be read: %w", err)
@@ -348,7 +351,7 @@ func OpenHistory(first *Workbook, data []byte) (*History, error) {
 		return nil, err
 	}
 
-	h := NewHistory(first)
+	h = NewHistory(first)
 	var stopped *Stopped
 	stop := func(i int, err error) {
 		var on *Stands
@@ -422,7 +425,11 @@ func (h *History) set(on []bool) (*History, error) {
 // holds is a mark of what the cells hold: values typed, and formulas without
 // what they come to, which may be another thing tomorrow.
 func (w *Workbook) holds() string {
-	w.values.marked.Do(func() { w.values.mark = w.markOf() })
+	w.values.marking.Lock()
+	defer w.values.marking.Unlock()
+	if w.values.mark == "" {
+		w.values.mark = w.markOf()
+	}
 	return w.values.mark
 }
 
