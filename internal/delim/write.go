@@ -1,0 +1,656 @@
+package delim
+
+import (
+	"slices"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/eemax/sheets/internal/grid"
+)
+
+// writer writes a sheet as a delimited file, over the one it was read from where
+// there is one.
+type writer struct {
+	d        Dialect
+	sep, nl  string
+	inner    string // the line break within a field
+	date1904 bool
+	value    func(row, col int) (grid.Cell, grid.Format, error)
+	cols     int // up to the last with a value
+	width    int // how many fields a new row has
+	out      []byte
+
+	f       *File
+	rowFrom []int32
+	colFrom []int32
+	moved   bool // columns came or went
+	anyLook bool
+	full    int  // the usual number of fields, where the columns are now
+	wider   bool // columns were added beyond any there was
+	texts   *texts
+	quotes  *quoting
+	raws    []string // of the row being written
+}
+
+// fresh writes a file that was none before.
+func (w *writer) fresh(rows int) error {
+	for r := 1; r <= rows; r++ {
+		for c := 1; c <= w.width; c++ {
+			v, f, err := w.value(r, c)
+			if err != nil {
+				return err
+			}
+			if c > 1 {
+				w.out = append(w.out, w.sep...)
+			}
+			t := Text(v, f, w.d, w.date1904)
+			w.field(t, mustQuote(t, w.sep))
+		}
+		w.out = append(w.out, w.nl...)
+	}
+	if !w.d.FinalNewline && rows > 0 {
+		w.out = w.out[:len(w.out)-len(w.nl)]
+	}
+	return nil
+}
+
+// field writes one, in quotes or as it is.
+func (w *writer) field(t string, quoted bool) {
+	if !quoted {
+		w.out = append(w.out, t...)
+		return
+	}
+	if w.inner != "\n" && strings.Contains(t, "\n") {
+		t = strings.ReplaceAll(strings.ReplaceAll(t, "\r\n", "\n"), "\n", w.inner)
+	}
+	w.out = append(w.out, '"')
+	w.out = append(w.out, strings.ReplaceAll(t, `"`, `""`)...)
+	w.out = append(w.out, '"')
+}
+
+// mustQuote tells whether a field would be read otherwise without quotes; or
+// may be, by other programs. The rule is that of encoding/csv.
+func mustQuote(t, sep string) bool {
+	if t == "" {
+		return false
+	}
+	if t == `\.` || strings.Contains(t, sep) || strings.ContainsAny(t, "\"\r\n") {
+		return true
+	}
+	r, _ := utf8.DecodeRuneInString(t)
+	return unicode.IsSpace(r)
+}
+
+// rowNow is what a row to write is.
+type rowNow struct {
+	from int32 // the row of the file it is, from 0, or -1
+	same bool  // with all it held
+}
+
+// over writes the sheet over the file it came from.
+func (w *writer) over(rows int, o *Origin) error {
+	f := o.File
+	if f.sheet == nil {
+		f.Editing("")
+	}
+	w.f, w.anyLook, w.rowFrom, w.colFrom = f, o.AnyLook, o.Rows, o.Cols
+	w.out = make([]byte, 0, len(f.text)+len(f.text)/16)
+	for c, k := range w.colFrom {
+		w.moved = w.moved || int(k) != c+1
+		if k > 0 && int(k) <= f.width {
+			w.full = c + 1
+		}
+	}
+	w.moved = w.moved || w.colFrom != nil && len(w.colFrom) < f.most()
+	if !w.moved {
+		w.full, w.colFrom = f.width, upTo(f.most())
+	} else {
+		// Columns put in right after the last are the table's too.
+		for w.full < len(w.colFrom) && w.colFrom[w.full] == 0 {
+			w.full++
+		}
+	}
+	w.wider = w.cols > max(w.full, len(w.colFrom))
+	w.width = max(w.cols, w.full)
+
+	if w.rowFrom == nil {
+		var err error
+		if w.rowFrom, err = w.align(rows); err != nil {
+			return err
+		}
+	}
+	is, err := w.recognise(rows)
+	if err != nil {
+		return err
+	}
+	// Rows of the file with nothing in them, after the last one that holds
+	// something, and those put in between.
+	for r, end := rows+1, len(is); r <= len(w.rowFrom); r++ {
+		i := w.rowFrom[r-1] - 1
+		if i >= 0 && !f.blank(int(i)) {
+			break
+		}
+		if is = append(is, rowNow{i, i >= 0}); i >= 0 {
+			end = len(is)
+		}
+		if r == len(w.rowFrom) || w.rowFrom[r] > 0 && !f.blank(int(w.rowFrom[r]-1)) {
+			is = is[:end]
+			break
+		}
+	}
+	for r, now := range is {
+		last := r == len(is)-1 && f.tail == ""
+		if err := w.row(r+1, now, last); err != nil {
+			return err
+		}
+	}
+	w.out = append(w.out, f.tail...)
+	return nil
+}
+
+// align finds which row of the file each of the sheet is, where nobody followed
+// them: the same ones from the top and from the bottom, between them those of the same
+// values, and one of other values that comes right after its like is the next.
+func (w *writer) align(rows int) ([]int32, error) {
+	f := w.f
+	n := len(f.rows)
+	for n > 0 && f.blank(n-1) {
+		n--
+	}
+	from := make([]int32, rows, rows+len(f.rows)-n)
+	keys := make([][]key, 0, rows)
+	for r := 1; r <= rows; r++ {
+		row := make([]key, w.cols)
+		for c := range row {
+			v, _, err := w.value(r, c+1)
+			if err != nil {
+				return nil, err
+			}
+			row[c] = keyOf(&v)
+		}
+		keys = append(keys, trimmed(row))
+	}
+	taken := make([]bool, len(f.rows))
+	var buf []key
+	is := func(r, i int) bool {
+		if buf = f.keysOf(i, buf); !equalKeys(buf, keys[r]) {
+			return false
+		}
+		from[r], taken[i] = int32(i+1), true
+		return true
+	}
+	top := 0
+	for top < min(rows, n) && is(top, top) {
+		top++
+	}
+	end := 0
+	for end < min(rows, n)-top && is(rows-1-end, n-1-end) {
+		end++
+	}
+	if top+end < min(rows, n) {
+		m := newMatcher(f, taken)
+		for r := top; r < rows-end; r++ {
+			if len(keys[r]) > 0 {
+				from[r] = m.take(keys[r]) + 1
+			}
+		}
+		for r := top; r < rows-end; r++ {
+			next := 0
+			if r > 0 {
+				next = int(from[r-1])
+				for k := r - 1; next == 0 && k > 0; k-- {
+					next = int(from[k-1])
+				}
+			}
+			if from[r] == 0 && next < n && !taken[next] && len(keys[r]) == 0 == f.blank(next) {
+				from[r], taken[next] = int32(next+1), true
+			}
+		}
+	}
+	for i := n; i < len(f.rows); i++ { // empty rows at the end
+		from = append(from, int32(i+1))
+	}
+	return from, nil
+}
+
+func upTo(n int) []int32 {
+	out := make([]int32, n)
+	for i := range out {
+		out[i] = int32(i + 1)
+	}
+	return out
+}
+
+// blank tells whether a row of the file holds no value.
+func (f *File) blank(i int) bool {
+	for _, c := range f.sheet.Row(i + 1) {
+		if !c.IsEmpty() {
+			return false
+		}
+	}
+	return true
+}
+
+// colOf is the column of the file, from 0, that a column of the sheet, from 1, is;
+// -1 for a new one.
+func (w *writer) colOf(c int) int {
+	if !w.moved {
+		return c - 1
+	}
+	if c > len(w.colFrom) {
+		return -1
+	}
+	return int(w.colFrom[c-1]) - 1
+}
+
+// recognise tells of each row up to rows which of the file's it is: the one it is
+// known to be, or else one of the same values that is no other's.
+func (w *writer) recognise(rows int) ([]rowNow, error) {
+	f := w.f
+	is := make([]rowNow, rows)
+	taken := make([]bool, len(f.rows))
+	var others []int
+	var keys []key
+	keysAt := func(r int) error {
+		keys = keys[:0]
+		for c := 1; c <= w.cols; c++ {
+			v, _, err := w.value(r, c)
+			if err != nil {
+				return err
+			}
+			keys = append(keys, keyOf(&v))
+		}
+		return nil
+	}
+	for r := range is {
+		is[r].from = -1
+		if r < len(w.rowFrom) {
+			is[r].from = w.rowFrom[r] - 1
+		}
+		i := is[r].from
+		if i < 0 {
+			others = append(others, r)
+			continue
+		}
+		if err := keysAt(r + 1); err != nil {
+			return nil, err
+		}
+		was := f.sheet.Row(int(i) + 1)
+		differ, seen := 0, 0
+		for c, k := range keys {
+			old := key{}
+			if at := w.colOf(c + 1); at >= 0 && at < len(was) {
+				old = keyOf(&was[at])
+				if old != (key{}) {
+					seen++
+				}
+			}
+			if old != k {
+				differ++
+			}
+		}
+		if !w.moved { // what it held right of the sheet's last value
+			for c := len(keys); c < len(was); c++ {
+				if keyOf(&was[c]) != (key{}) {
+					differ++
+				}
+			}
+		}
+		is[r].same = differ == 0
+		if differ < 2 {
+			taken[i] = true
+		} else {
+			others = append(others, r)
+		}
+	}
+	if w.moved {
+		others = nil // its rows hold other columns
+	}
+	// Rows with other values than theirs, and new ones: are they the file's?
+	var m *matcher
+	want, many := map[key]bool{}, 0
+	for _, r := range others {
+		if err := keysAt(r + 1); err != nil {
+			return nil, err
+		}
+		if len(trimmed(keys)) > 0 {
+			if m == nil {
+				m = newMatcher(f, taken)
+			}
+			if i := m.take(trimmed(keys)); i >= 0 {
+				is[r] = rowNow{i, true}
+			}
+		}
+	}
+	for r, now := range is {
+		if now.same && !w.moved {
+			continue
+		}
+		if many += w.cols; many > fewCells {
+			want = nil
+			break
+		}
+		if err := keysAt(r + 1); err != nil {
+			return nil, err
+		}
+		for _, k := range keys {
+			want[k] = true
+		}
+	}
+	if many > 0 {
+		w.texts = f.textsFor(want, w.d, w.date1904)
+	}
+	return is, nil
+}
+
+// row writes one; last tells that the file ends with it.
+func (w *writer) row(r int, now rowNow, last bool) error {
+	var body, end string
+	var open bool
+	w.raws = w.raws[:0]
+	if now.from >= 0 {
+		w.raws, body, end, open = rawFields(w.raws, w.f.raw(int(now.from)), w.sep)
+	}
+	n := len(w.raws)
+	// Another line break after it, or another field, would be read as its own.
+	breaks := open && (!last || w.wider) || strings.HasSuffix(body, "\r") && !last && !strings.HasSuffix(end, "\n")
+	switch {
+	case now.same && !w.moved && !breaks:
+		w.out = append(w.out, body...)
+		if w.wider && n >= w.full && n > 0 {
+			for range w.width - n {
+				w.out = append(w.out, w.sep...)
+			}
+		}
+	default:
+		if err := w.fields(r, now, n, open); err != nil {
+			return err
+		}
+	}
+	if open && last && now.same && !w.moved && !w.wider {
+		return nil
+	}
+	switch broken := strings.HasSuffix(end, "\n"); { // the last line of a file may end with less
+	case last && !w.d.FinalNewline && broken:
+		return nil
+	case (!last || w.d.FinalNewline) && !broken:
+		end = w.nl
+	}
+	w.out = append(w.out, end...)
+	return nil
+}
+
+// fields writes a row field by field: those of the file it still has as they
+// were.
+func (w *writer) fields(r int, now rowNow, n int, open bool) error {
+	f := w.f
+	width := w.width
+	var was []grid.Cell
+	if now.from >= 0 {
+		was = f.sheet.Row(int(now.from) + 1)
+	}
+	if n > 0 { // as many fields as it had
+		width = n
+		if w.moved {
+			width = 0
+			for c := range w.colFrom {
+				if k := w.colFrom[c]; k > 0 && int(k) <= n {
+					width = c + 1
+				}
+			}
+		}
+		if n >= f.width {
+			width = max(width, w.full)
+			if w.wider {
+				width = w.width
+			}
+		}
+	} else if now.from >= 0 && w.moved && len(was) == 0 {
+		width = 0 // a blank line
+	}
+	for c := 1; c <= max(width, w.cols); c++ {
+		v, fm := grid.Cell{}, grid.Format{}
+		if c <= w.cols {
+			var err error
+			if v, fm, err = w.value(r, c); err != nil {
+				return err
+			}
+		}
+		k := keyOf(&v)
+		if c > width {
+			if k == (key{}) {
+				continue
+			}
+			for ; width < c; width++ { // those between
+				if width > 0 {
+					w.out = append(w.out, w.sep...)
+				}
+			}
+		} else if c > 1 {
+			w.out = append(w.out, w.sep...)
+		}
+		at := w.colOf(c)
+		raw, old := "", key{}
+		if at >= 0 && at < n {
+			raw = w.raws[at]
+			if at < len(was) {
+				old = keyOf(&was[at])
+			}
+			broken := open && at == n-1 || strings.HasSuffix(raw, "\r") // it stands so at the end of a row alone
+			if old == k && !broken && (w.anyLook || k == (key{}) || sameLook(f.looks[was[at].Fmt], fm, v.Kind)) {
+				w.out = append(w.out, raw...)
+				continue
+			}
+		}
+		// A value the file held keeps the text it had, when that text shows
+		// the value as the cell now does.
+		t, ok := "", false
+		if k != (key{}) {
+			if w.texts != nil {
+				t, ok = w.texts.keep(max(at, 0), &v, fm)
+			}
+			if !ok {
+				t = Text(v, fm, w.d, w.date1904)
+			}
+		}
+		quoted := w.likes(int(now.from), at, k.kind, old.kind, raw)
+		w.field(t, quoted || mustQuote(t, w.sep))
+	}
+	return nil
+}
+
+// quoting is which fields of a file stand in quotes that need none: how many do,
+// and how many do not.
+type quoting struct {
+	head, body map[quoteKind][2]int
+}
+
+// quoteKind is a kind of value in a column; -1 for all of them, and all columns.
+type quoteKind struct{ col, kind int }
+
+// rowsLookedAt is how many rows tell how a file quotes.
+const rowsLookedAt = 5000
+
+func (w *writer) quoted() *quoting {
+	if w.quotes != nil {
+		return w.quotes
+	}
+	q := &quoting{map[quoteKind][2]int{}, map[quoteKind][2]int{}}
+	w.quotes = q
+	if !strings.Contains(w.f.text, `"`) {
+		return q
+	}
+	crlf, lf := false, false
+	var raws []string
+	for i := range min(len(w.f.rows), rowsLookedAt) {
+		raws, _, _, _ = rawFields(raws[:0], w.f.raw(i), w.sep)
+		cells := w.f.sheet.Row(i + 1)
+		at := q.body
+		if i == 0 {
+			at = q.head
+		}
+		for c, raw := range raws {
+			kind := grid.Empty
+			if c < len(cells) {
+				kind = cells[c].Kind
+			}
+			in := 1
+			if strings.HasPrefix(raw, `"`) {
+				in = 0
+				if strings.Contains(raw, "\r\n") {
+					crlf = true
+				} else if strings.Contains(raw, "\n") {
+					lf = true
+				}
+				if len(raw) > 1 && mustQuote(raw[1:len(raw)-1], w.sep) {
+					continue // it has to
+				}
+			}
+			kinds := []quoteKind{{c, int(kind)}, {-1, int(kind)}}
+			if kind != grid.Empty {
+				kinds = append(kinds, quoteKind{-1, -1})
+			}
+			for _, k := range kinds {
+				n := at[k]
+				n[in]++
+				at[k] = n
+			}
+		}
+	}
+	if crlf != lf {
+		w.inner = map[bool]string{true: "\r\n", false: "\n"}[crlf]
+	}
+	return q
+}
+
+// likes tells whether the file would put a new field in quotes that needs none:
+// as the one it takes the place of, as those of its kind in its column, as those of
+// its kind, or as all.
+func (w *writer) likes(row, col int, kind, old grid.Kind, raw string) bool {
+	q := w.quoted()
+	if raw != "" && kind == old {
+		if raw[0] != '"' {
+			return false
+		}
+		if len(raw) > 1 && !mustQuote(raw[1:len(raw)-1], w.sep) {
+			return true
+		}
+	}
+	at := q.body
+	if row == 0 || len(at) == 0 {
+		at = q.head
+	}
+	asked := []quoteKind{{-1, int(kind)}, {-1, -1}}
+	if kind == grid.Empty {
+		asked = asked[:1] // what holds something tells nothing of it
+	}
+	if col >= 0 {
+		asked = append([]quoteKind{{col, int(kind)}}, asked...)
+	}
+	for _, k := range asked {
+		if n := at[k]; n[0]+n[1] > 0 {
+			return n[0] > n[1]
+		}
+	}
+	return false
+}
+
+// rawFields adds the fields of a row, as splitRow finds them, as they stand in
+// the file, quotes and all. body is the row without its line break, end. open: the
+// file ends within the quotes of its last field.
+func rawFields(fields []string, s, sep string) (_ []string, body, end string, open bool) {
+	if n := lineBreak(s); n > 0 {
+		return fields, "", s, false
+	}
+	p := 0
+	// ends gives where the line that p is on ends, without its break, and with it.
+	ends := func() (int, int) {
+		i := strings.IndexByte(s[p:], '\n')
+		if i < 0 {
+			return p + len(strings.TrimSuffix(s[p:], "\r")), len(s)
+		}
+		return p + len(strings.TrimSuffix(s[p:p+i], "\r")), p + i + 1
+	}
+	stop, next := ends()
+	for {
+		from := p
+		if p == stop || s[p] != '"' {
+			i := indexSep(s[p:stop], sep)
+			if i < 0 {
+				return append(fields, s[from:stop]), s[:stop], s[stop:next], false
+			}
+			fields = append(fields, s[from:p+i])
+			p += i + len(sep)
+			continue
+		}
+		p++
+		for {
+			i := strings.IndexByte(s[p:stop], '"')
+			if i < 0 {
+				if next == len(s) {
+					return append(fields, s[from:]), s, "", true
+				}
+				p = next
+				stop, next = ends()
+				continue
+			}
+			p += i + 1
+			if strings.HasPrefix(s[p:stop], `"`) {
+				p++
+				continue
+			}
+			if p == stop {
+				return append(fields, s[from:stop]), s[:stop], s[stop:next], false
+			}
+			if strings.HasPrefix(s[p:stop], sep) {
+				fields = append(fields, s[from:p])
+				p += len(sep)
+				break
+			}
+		}
+	}
+}
+
+// Trail follows the lines of a file through edits, for Origin.
+type Trail struct{ Rows, Cols []int32 }
+
+// Trail begins where the file's lines are.
+func (f *File) Trail() *Trail { return &Trail{upTo(len(f.rows)), upTo(f.most())} }
+
+// most is how many fields the longest row has.
+func (f *File) most() int {
+	n := 0
+	for _, r := range f.rows {
+		n = max(n, r.fields)
+	}
+	return n
+}
+
+// Lines is n lines put in before at, or -n taken out from there.
+func (t *Trail) Lines(cols bool, at, n int) {
+	list := &t.Rows
+	if cols {
+		list = &t.Cols
+	}
+	i := at - 1
+	switch {
+	case i < 0 || i >= len(*list):
+	case n > 0:
+		*list = slices.Insert(*list, i, make([]int32, n)...)
+	default:
+		*list = slices.Delete(*list, i, min(i-n, len(*list)))
+	}
+}
+
+// Sorted is rows from the given one on that changed places: the i-th went to
+// where the to[i]-th was.
+func (t *Trail) Sorted(from int, to []int) {
+	for len(t.Rows) < from-1+len(to) {
+		t.Rows = append(t.Rows, 0)
+	}
+	was := slices.Clone(t.Rows)
+	for i, k := range to {
+		t.Rows[from-1+k] = was[from-1+i]
+	}
+}

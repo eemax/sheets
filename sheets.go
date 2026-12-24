@@ -164,6 +164,7 @@ func (w *Workbook) Bytes() ([]byte, error) { return w.state.Data() }
 // As is the workbook in another format, as `sheets convert` writes it, under the
 // name given: Costs.csv has the first sheet's values, or with "--sheet", "Net"
 // those of another. said is what the command answers: what it wrote, and left out.
+// A CSV file as another CSV file stays as it is written; see AsLike for a workbook.
 func (w *Workbook) As(name string, flags ...string) (as *Workbook, said string, err error) {
 	c, err := w.Run(Cmd(append([]string{"convert", name}, flags...)...))
 	if err != nil {
@@ -171,6 +172,33 @@ func (w *Workbook) As(name string, flags ...string) (as *Workbook, said string, 
 	}
 	if as, err = Open(name, c.Said[0].Files[name]); err != nil {
 		return nil, "", err
+	}
+	return as, c.Said[0].Text, nil
+}
+
+// AsLike is the workbook's values as a CSV file, under the name of another and
+// written the way that one is: separator, decimal comma, quoting, encoding, line
+// breaks. Rows and values the other holds too are written as they stand there. So
+// a program that made a workbook of a CSV file, to have formulas and looks in it,
+// writes the file again with only what changed. flags and said are as in As.
+//
+// A .csv file a program holds as such needs none of this: its Bytes are so after
+// every Run.
+func (w *Workbook) AsLike(csv *Workbook, flags ...string) (as *Workbook, said string, err error) {
+	data, err := csv.Bytes()
+	if err != nil {
+		return nil, "", err
+	}
+	like := "like " + csv.name
+	c, err := w.Run(Command{Words: append([]string{"convert", csv.name, "--like", like}, flags...), Files: map[string][]byte{like: data}})
+	if err != nil {
+		return nil, "", err
+	}
+	as = &Workbook{name: csv.name, kind: csv.kind, state: xlsx.NewState(c.Said[0].Files[csv.name])}
+	as.state.CarryManner(csv.state)
+	as.state.Follow(nil)
+	if _, err := as.grid(); err != nil {
+		return nil, "", fmt.Errorf("%s: %w", as.name, err)
 	}
 	return as, c.Said[0].Text, nil
 }

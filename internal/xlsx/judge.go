@@ -55,6 +55,7 @@ type judge struct {
 	out     []int8              // per node: 0 not asked, 1 reads another workbook, 2 does not (see outside)
 	state   []int8              // per node: 0 not seen, 1 holds, 2 does not, 3 working
 	why     []string            // per node that does not hold: why
+	cause   []int32             // and which node it comes from, itself or one it reads
 }
 
 // judged is the engine's answer for a formula: a value, or err with a
@@ -72,7 +73,7 @@ func newJudge(eng *engine.Engine, g *cycleGraph, rs *resolver, fresh map[*formul
 	stored func(*formulaAt) (grid.Cell, bool), deadline time.Time) *judge {
 	cycle, members := g.cycles()
 	j := &judge{eng: eng, g: g, cycle: cycle, members: members, rs: rs, fresh: fresh, frozen: plan.frozen, veto: plan.veto, plan: plan, native: plan.native, stored: stored,
-		deadline: deadline, at: map[cellKey]*formulaAt{}, evals: map[*formulaAt]*judged{}, asking: map[*formulaAt]bool{}, state: make([]int8, len(g.edges)), why: make([]string, len(g.edges))}
+		deadline: deadline, at: map[cellKey]*formulaAt{}, evals: map[*formulaAt]*judged{}, asking: map[*formulaAt]bool{}, state: make([]int8, len(g.edges)), why: make([]string, len(g.edges)), cause: make([]int32, len(g.edges))}
 	for _, f := range g.fs {
 		j.at[keyOf(f.sheet, f.row, f.col)] = f
 	}
@@ -269,13 +270,14 @@ func (j *judge) node(v int) bool {
 		return true
 	}
 	j.state[v] = 3
+	j.cause[v] = int32(v)
 	// What it reads first: a failure there is the cause, and the
 	// engine's answer for this formula would be built on it.
 	why := j.static(v)
 	if why == "" {
 		for _, w := range j.g.edges[v] {
 			if !j.node(int(w)) {
-				why = j.why[w]
+				why, j.cause[v] = j.why[w], j.cause[w]
 				if int(w) < j.g.n && !strings.HasPrefix(why, "it reads ") {
 					f := j.g.fs[w]
 					why = "it reads " + refOf(f) + ", whose result is unknown here (" + why + ")"

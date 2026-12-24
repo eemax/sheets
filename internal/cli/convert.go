@@ -24,7 +24,7 @@ type convertResult struct {
 }
 
 func (a *app) convertCmd() *cobra.Command {
-	var sheet, delimiter string
+	var sheet, delimiter, like string
 	var bom bool
 	cmd := &cobra.Command{
 		Use:   "convert <from> <to>",
@@ -34,6 +34,7 @@ func (a *app) convertCmd() *cobra.Command {
   sheets convert data.csv data.xlsx        # values typed: numbers, dates, %, currency
   sheets convert book.xlsx sales.csv --sheet Sales
   sheets convert export.csv export.tsv
+  sheets convert book.xlsx sales.csv --like export.csv
 
 From CSV, the sheet is named after the file, and values are typed as sheets
 types input (1,200 is a number, 2026-03-01 a date, 00123 stays text); run
@@ -42,6 +43,12 @@ sheets fmt on the result for the house style. To CSV, one sheet is written
 percentages with %, formulas as their results. CSV is written as UTF-8,
 with commas (tabs for .tsv) unless --delimiter; --bom adds the byte order
 mark Excel needs to read accented letters in a UTF-8 CSV.
+
+--like writes it as another CSV file is written: its separator, decimal
+comma, quoting, encoding and line breaks. Rows and values that file holds
+too are written as they stand there, so an .xlsx made from a CSV goes back
+to it with only what changed. A CSV converted to a CSV stays as it is,
+byte for byte, unless --delimiter or --bom asks for another way.
 
 sheets reads, edits and writes CSV files directly too (read, peek, query,
 lint, diff, write, set, sort, replace, ...), keeping their delimiter,
@@ -64,7 +71,7 @@ encoding and line breaks; formatting needs .xlsx.`,
 			var out []byte
 			switch kind {
 			case "xlsx":
-				if err := idle(cmd, "here: it is about writing a CSV file, and "+to+" is a workbook", "sheet", "delimiter", "bom"); err != nil {
+				if err := idle(cmd, "here: it is about writing a CSV file, and "+to+" is a workbook", "sheet", "delimiter", "bom", "like"); err != nil {
 					return err
 				}
 				if wb.Format == "xlsx" {
@@ -91,6 +98,14 @@ encoding and line breaks; formatting needs .xlsx.`,
 					return fmt.Errorf("%s has no sheets", from)
 				}
 				res.Sheet = s.Name
+				if like == "" && delimiter == "" && !bom && wb.Format == "csv" && strings.EqualFold(filepath.Ext(from), filepath.Ext(to)) {
+					like = from // it stays as it is
+				}
+				if like != "" {
+					if err := idle(cmd, "with --like, which takes these from the file it names", "delimiter", "bom"); err != nil {
+						return err
+					}
+				}
 				d := delim.DefaultDialect(to)
 				d.BOM, d.Plain = bom, true
 				if delimiter != "" {
@@ -116,8 +131,17 @@ encoding and line breaks; formatting needs .xlsx.`,
 					}
 					return *cell, wb.FormatOf(cell), nil
 				}
-				if out, err = delim.Encode(res.Rows, res.Cols, value, d, nil, wb.Date1904); err != nil {
-					return err
+				var orig *delim.Origin
+				if like != "" {
+					if d, orig, err = a.likeFile(like, like == from); err != nil {
+						return err
+					}
+					if orig.File.Broken {
+						res.Warnings = append(res.Warnings, fmt.Sprintf("%s is %s text with characters cut in half, which are written as U+FFFD", like, d.Encoding))
+					}
+				}
+				if out, err = delim.Encode(res.Rows, res.Cols, value, d, orig, wb.Date1904); err != nil {
+					return fmt.Errorf("%s: %w", to, err)
 				}
 				if len(unknown) > 0 {
 					res.Warnings = append(res.Warnings, fmt.Sprintf("the sheets calculator cannot compute %s, left empty: %s (open the workbook in Excel and save it, so it stores their results)",
@@ -155,8 +179,33 @@ encoding and line breaks; formatting needs .xlsx.`,
 	f := cmd.Flags()
 	f.StringVar(&sheet, "sheet", "", "the sheet to write to CSV (default: the first)")
 	f.StringVar(&delimiter, "delimiter", "", `field delimiter for CSV output: ',', ';', '\t' or '|'`)
+	f.StringVar(&like, "like", "", "write the CSV as this one is written: separator, decimal comma, quoting, encoding, line breaks")
 	f.BoolVar(&bom, "bom", false, "start a UTF-8 CSV with a byte order mark, for Excel")
 	return cmd
+}
+
+// likeFile is the CSV file another is to be written like. own: it is the one
+// converted.
+func (a *app) likeFile(path string, own bool) (delim.Dialect, *delim.Origin, error) {
+	if kind, err := book.FormatOf(path); err != nil || kind != "csv" {
+		return delim.Dialect{}, nil, fmt.Errorf("--like %s: name a .csv or .tsv file", path)
+	}
+	read := a.readFile
+	var known *delim.Dialect
+	if own {
+		read, known = xlsx.ReadFile, book.DialectOf(path)
+	}
+	data, err := read(path)
+	if err != nil {
+		return delim.Dialect{}, nil, err
+	}
+	f, err := delim.ParseAs(data, path, known)
+	if err != nil {
+		return delim.Dialect{}, nil, err
+	}
+	d := f.Dialect
+	d.Plain = !own
+	return d, &delim.Origin{File: f, AnyLook: true}, nil
 }
 
 // listCells shows the first few cells of a list.

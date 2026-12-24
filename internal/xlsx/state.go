@@ -45,7 +45,32 @@ type State struct {
 	rules    map[string][]Rule // by lower-cased sheet
 
 	shelf *shelf
+
+	// manner is how a file of values is written (its separator, its decimal
+	// comma), where the version it was made from told: this one may hold too little
+	// to tell it by. Set before the state is given away.
+	manner any
 }
+
+// Manner is how a CSV file is written, as SetManner was told; nil where the file
+// alone tells.
+func (st *State) Manner() any {
+	if st == nil {
+		return nil
+	}
+	return st.manner
+}
+
+// SetManner notes how the file just written to a path is written, where memory
+// holds it: on the disk the file alone tells.
+func SetManner(path string, manner any) {
+	if st, ok := HeldState(path); ok && st != nil {
+		st.manner = manner
+	}
+}
+
+// CarryManner has a state, not given away yet, take that of another.
+func (st *State) CarryManner(of *State) { st.manner = of.Manner() }
 
 // NewState is a file read into memory.
 func NewState(data []byte) *State {
