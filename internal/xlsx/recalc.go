@@ -640,7 +640,7 @@ func (e *Editor) recalc() error {
 		return err
 	}
 	e.keepSpills(res)
-	e.warnings = append(append(e.warnings, res.warnings...), e.inWayWarnings(res)...)
+	e.warnings = append(warnedOnce(e.warnings, res.warnings), e.inWayWarnings(res)...)
 	return nil
 }
 
@@ -1431,3 +1431,14 @@ func arrayElem(a *engine.Arr, i, j int) engine.Value {
 // arrayNotFilled says why a legacy array over several cells has no result
 // from the streaming editor, which does not lay arrays out.
 const arrayNotFilled = "an array formula over several cells (entered with Ctrl+Shift+Enter), whose other cells this edit does not fill"
+
+// warnedOnce adds warnings to those there are: one session may work results out
+// twice, for a filter and as it saves, and finds the same again.
+func warnedOnce(have, more []string) []string {
+	for _, w := range more {
+		if !slices.Contains(have, w) {
+			have = append(have, w)
+		}
+	}
+	return have
+}

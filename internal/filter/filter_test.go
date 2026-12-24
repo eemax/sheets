@@ -151,3 +151,23 @@ func TestSplit(t *testing.T) {
 		t.Error("a word that only begins with a header is taken for it")
 	}
 }
+
+// Above average compares to 15 digits, as Excel does: of six times 0.1 none is above
+// the average and none below, though it comes to 0.09999999999999999.
+func TestAverageOfEqualFigures(t *testing.T) {
+	for _, c := range []struct {
+		vals         []float64
+		above, below string
+	}{
+		{[]float64{0.1, 0.1, 0.1, 0.1, 0.1, 0.1}, "", ""},
+		{[]float64{0.1, 0.1, 0.1, 0.1, 0.1, 0.2}, "f", "abcde"},
+		{[]float64{1, 2, 3}, "c", "a"},
+	} {
+		if got := shows(t, "above average", numbersOf(c.vals...)); got != c.above {
+			t.Errorf("%v: %q are above average, not %q", c.vals, got, c.above)
+		}
+		if got := shows(t, "below average", numbersOf(c.vals...)); got != c.below {
+			t.Errorf("%v: %q are below average, not %q", c.vals, got, c.below)
+		}
+	}
+}

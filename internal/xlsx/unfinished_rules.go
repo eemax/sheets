@@ -90,7 +90,9 @@ func (e epoch) day(n float64) time.Time {
 	return dayZero.AddDate(0, 0, int(math.Floor(n))+int(e))
 }
 
-func (e epoch) serial(d time.Time) float64 { return d.Sub(dayZero).Hours()/24 - float64(e) }
+func (e epoch) serial(d time.Time) float64 {
+	return float64(d.Unix()-dayZero.Unix())/86400 - float64(e)
+}
 
 var dayZero = time.Date(1899, 12, 30, 0, 0, 0, 0, time.UTC)
 

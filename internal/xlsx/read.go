@@ -361,7 +361,10 @@ func (p *pkg) parse() (wb *grid.Workbook, layouts map[string]*layout, stamped *s
 				rd.pending = true
 			}
 		}
-		wb.Respelled, wb.Torn = wb.Respelled || lay.respelled, wb.Torn || lay.torn
+		wb.Respelled = wb.Respelled || lay.respelled
+		if lay.torn {
+			wb.Torn = append(wb.Torn, sh.Name)
+		}
 		parts := p.sheetParts(rd.part)
 		for _, t := range parts.tables {
 			wb.Respelled = wb.Respelled || !asExcel(t.xml)

@@ -189,6 +189,9 @@ func (g *sorting) plan() (sortPlan, error) {
 		return p, partOfWhatIf(grid.FormatRef(sheet, r)+" takes in cells of", sheet, rg, "sort the cells around it")
 	}
 
+	if err := checkTold(g.s, r, g.spills, "sort"); err != nil {
+		return p, err
+	}
 	vals, err := g.values()
 	if err != nil {
 		return p, err
@@ -254,6 +257,10 @@ func (g *sorting) values() ([][]sortValue, error) {
 			// One at a time: working out a result may give others theirs.
 			row := r.R1 + n
 			c := g.wb.Value(g.s, row, k.Col)
+			if c != nil && c.Pending && c.Formula == "" { // no value, and no formula to work out
+				unknown = append(unknown, grid.CellName(row, k.Col))
+				continue
+			}
 			if c != nil && !c.IsEmpty() && c.Pending {
 				got, ok, err := g.value(row, k.Col)
 				if err != nil {

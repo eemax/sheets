@@ -380,6 +380,9 @@ func (s *scanner) instruction(b []byte) int {
 		}
 		return 0
 	}
+	if n < 2 { // <?>
+		return -1
+	}
 	switch string(bytes.ReplaceAll(b[2:n], []byte("'"), []byte(`"`))) {
 	case `xml version="1.0" encoding="UTF-8" standalone="yes"`,
 		`xml version="1.0" encoding="utf-8" standalone="yes"`,

@@ -104,10 +104,14 @@ encoding and line breaks; formatting needs .xlsx.`,
 				if !u.Empty() {
 					res.Rows, res.Cols = u.R2, u.C2
 				}
-				var unknown []string
+				var unknown, untold []string
 				value := func(r, c int) (grid.Cell, grid.Format, error) {
 					cell := wb.Value(s, r, c)
 					if cell == nil || cell.IsEmpty() {
+						return grid.Cell{}, grid.Format{}, nil
+					}
+					if cell.Pending && cell.Formula == "" {
+						untold = append(untold, grid.CellName(r, c))
 						return grid.Cell{}, grid.Format{}, nil
 					}
 					if cell.Pending {
@@ -122,6 +126,9 @@ encoding and line breaks; formatting needs .xlsx.`,
 				if len(unknown) > 0 {
 					res.Warnings = append(res.Warnings, fmt.Sprintf("the sheets calculator cannot compute %s, left empty: %s (open the workbook in Excel and save it, so it stores their results)",
 						plural(len(unknown), "formula"), listCells(unknown, 8)))
+				}
+				if len(untold) > 0 {
+					res.Warnings = append(res.Warnings, fmt.Sprintf("the file holds something in %s that is no value, left empty: %s", plural(len(untold), "cell"), listCells(untold, 8)))
 				}
 				if others := len(wb.Sheets) - 1; others > 0 && sheet == "" {
 					res.Warnings = append(res.Warnings, fmt.Sprintf("wrote sheet %s only; a CSV file holds one sheet (the others: --sheet NAME)", s.Name))

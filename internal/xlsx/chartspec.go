@@ -91,6 +91,7 @@ type SeriesSpec struct {
 	Name, Values string
 	Text         string    // the name
 	Data         []float64 // the values; NaN where a cell holds no number
+	words        []int     // the points whose cell holds text, which Excel draws as 0
 }
 
 // cellsOf gives the cells of a chart's reference, in order.
@@ -194,6 +195,12 @@ func (s *ChartSpec) fill(wb *grid.Workbook) error {
 		}
 		var f grid.Format
 		sr.Data, f = numbersOf(wb, cells)
+		sr.words = nil
+		for i, c := range cells {
+			if c != nil && c.Kind == grid.Text && c.Text != "" && !c.Pending {
+				sr.words = append(sr.words, i)
+			}
+		}
 		formats = append(formats, amountFormat(wb, sr.Values, f))
 		if c, ok := cellsOf(wb, sr.Name); ok && len(c) == 1 {
 			sr.Text = shownText(wb, c[0])

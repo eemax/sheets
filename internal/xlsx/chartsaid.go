@@ -307,6 +307,18 @@ func (s *ChartSpec) saidOf(old *ChartSpec, at string, copied bool, trail Trail) 
 			facts = append([]string{d}, facts...)
 		}
 	}
+	for i, sr := range s.Series {
+		if series[i] < 0 || len(sr.words) <= len(old.Series[series[i]].words) {
+			continue
+		}
+		if at, ok := cellAt(sr.Values, sr.words[len(sr.words)-1]); ok {
+			more := ""
+			if n := len(sr.words) - 1; n > 0 {
+				more = fmt.Sprintf(" (and %d more)", n)
+			}
+			say("", "%s%s holds text now, which Excel draws as 0", grid.FormatRef(at.sheet, grid.Range{R1: at.row, C1: at.col, R2: at.row, C2: at.col}), more)
+		}
+	}
 	if err := s.refused(); err != nil && old.refused() == nil {
 		say("", "it would mislead now: %s", err)
 	}
@@ -429,11 +441,10 @@ func (s *ChartSpec) differs(old *ChartSpec, from, series []int) string {
 	}
 	var out []string
 	if len(changed) > 0 {
-		o := old.Series[pairs[most.series]]
 		row := from[most.row]
-		a, b := old.figure(pairs[most.series], o.Data[row], false), s.figure(most.series, s.Series[most.series].Data[most.row], false)
+		a, b := old.figureAt(pairs[most.series], row, false), s.figureAt(most.series, most.row, false)
 		if a == b {
-			a, b = old.figure(pairs[most.series], o.Data[row], true), s.figure(most.series, s.Series[most.series].Data[most.row], true)
+			a, b = old.figureAt(pairs[most.series], row, true), s.figureAt(most.series, most.row, true)
 		}
 		one := fmt.Sprintf("%s %s → %s", label(s, most), a, b)
 		if len(changed) > 1 {
@@ -468,6 +479,14 @@ func reachOf(all ...[]float64) (lo, hi float64) {
 		}
 	}
 	return lo, hi
+}
+
+// figureAt is figure of a point; one whose cell holds text is that.
+func (s *ChartSpec) figureAt(series, row int, whole bool) string {
+	if slices.Contains(s.Series[series].words, row) {
+		return "text"
+	}
+	return s.figure(series, s.Series[series].Data[row], whole)
 }
 
 // figure writes a value of a series as its cells do, or whole.

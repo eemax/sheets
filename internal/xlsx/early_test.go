@@ -2,7 +2,9 @@ package xlsx
 
 import (
 	"fmt"
+	"math"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/eemax/sheets/internal/grid"
@@ -79,5 +81,38 @@ func TestSightBesideCells(t *testing.T) {
 	}
 	if n < 200 {
 		t.Errorf("only %d sheets", n)
+	}
+}
+
+// Rows that break off, and a part that is no XML, are an error wherever a piece ends,
+// and never a panic: the goroutine that reads them has nobody to catch it.
+func TestBrokenRowsInPieces(t *testing.T) {
+	was := rowsPiece
+	defer func() { rowsPiece = was }()
+	read := func(part string, piece int) (err error) {
+		defer func() {
+			if p := recover(); p != nil {
+				err = fmt.Errorf("%.60q in pieces of %d: panic: %v", part, piece, p)
+				t.Error(err)
+			}
+		}()
+		rowsPiece = piece
+		lay := &layout{spills: map[[2]int]grid.Range{}, looks: &sheetLooks{}, sight: &sightPart{}}
+		p := &pkg{now: map[string][]byte{"s.xml": []byte(part)}}
+		_, err = p.worksheet("s.xml", math.MaxInt, grid.NewSheet("S"), lay, nil, []uint16{0, 1}, nil, nil, nil)
+		return err
+	}
+	const start = `<worksheet><sheetData><row r="1"><c r="A1"><v>1</v></c></row>`
+	for _, broken := range []string{`<row <row `, `<row r="2"`, `<row r="2"><c `, `<row r="2"><c r="A2"><f t="shared"`, `<row r="2"><c><f t="shared" si="0">A1</f>`, `<row r="2"><f>shared`, `<?>`, `<`, `</`, `<!`} {
+		part := start + broken
+		for pad := range 24 { // the piece ends at, before and after each
+			read(strings.Repeat(" ", pad)+part+strings.Repeat(" ", 600), len(part)+12)
+		}
+		read(part, len(part))
+		read(broken+start, len(start))
+	}
+	for _, none := range []string{"sheetData", "sheetData>", ">", "<sheetData", ""} {
+		read(none, 1000)
+		read(none, 1)
 	}
 }

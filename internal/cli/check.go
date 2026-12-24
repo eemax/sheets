@@ -3,6 +3,7 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"text/tabwriter"
@@ -287,7 +288,12 @@ func (a *app) checkFile(path string, fix bool) (*checkResult, *xlsx.CheckResult,
 		own = append(own, checkFinding{Rule: "fix-failed", Severity: lint.Error,
 			Message: "sheets cannot work out what --fix would store, so the results above are not checked: " + cr.FixError})
 	}
+	for _, sheet := range wb.Torn {
+		own = append(own, checkFinding{Rule: "broken-rows", Severity: lint.Error, Sheet: sheet,
+			Message: grid.QuoteSheet(sheet) + " is damaged: a row or cell of it does not end, or stands in none. Excel would offer to repair the file, and may then leave out what sheets reads here (sheets does not edit it)"})
+	}
 	own = append(refusedFindings(refused), own...)
+	own = append(own, untoldFindings(wb, own)...)
 	own = append(own, unknownFindings(cr.Unknown, !fix)...)
 	own = append(own, skippedFindings(cr)...)
 	own = append(own, differFindings(cr.Differ)...)
@@ -720,6 +726,31 @@ func (a *app) printCheck(res *checkResult, fix bool) {
 	case !fix && f != nil && (len(res.Changes) > 0):
 		a.hint("sheets check --fix %s", shellQuote(res.File))
 	}
+}
+
+// untoldFindings are the cells that hold what sheets cannot read, and Excel hardly (a
+// date that is none), but for those said already.
+func untoldFindings(wb *grid.Workbook, said []checkFinding) (out []checkFinding) {
+	for _, s := range wb.Sheets {
+		f := checkFinding{Rule: "no-value", Severity: lint.Warning, Sheet: s.Name,
+			Message: "the file holds something here that is no value, so it reads as ? and what refers to it cannot be told: write a value"}
+		s.Each(s.Used(), func(row, col int, c *grid.Cell) {
+			if !c.Pending || c.Formula != "" {
+				return
+			}
+			at := grid.CellName(row, col)
+			if slices.ContainsFunc(said, func(o checkFinding) bool { return o.Sheet == s.Name && slices.Contains(o.Cells, at) }) {
+				return
+			}
+			if f.Count++; len(f.Cells) < maxCellsListed {
+				f.Cells = append(f.Cells, at)
+			}
+		})
+		if f.Count > 0 {
+			out = append(out, f)
+		}
+	}
+	return out
 }
 
 func changeCells(c checkChange) string {

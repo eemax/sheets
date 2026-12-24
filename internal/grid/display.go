@@ -25,8 +25,10 @@ func SerialToTime(serial float64, date1904 bool) time.Time {
 func TimeToSerial(t time.Time) float64 {
 	epoch := time.Date(1899, 12, 30, 0, 0, 0, 0, time.UTC)
 	t = time.Date(t.Year(), t.Month(), t.Day(), t.Hour(), t.Minute(), t.Second(), t.Nanosecond(), time.UTC)
-	d := t.Sub(epoch)
-	serial := float64(d/(24*time.Hour)) + float64(d%(24*time.Hour))/float64(24*time.Hour)
+	// Not t.Sub(epoch): a Duration holds 292 years, and dates go to 9999-12-31.
+	seconds := t.Unix() - epoch.Unix()
+	rest := time.Duration(seconds%86400)*time.Second + time.Duration(t.Nanosecond())
+	serial := float64(seconds/86400) + float64(rest)/float64(24*time.Hour)
 	if serial < 61 {
 		serial--
 	}

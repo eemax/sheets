@@ -233,6 +233,8 @@ func (e *Editor) seriesOf(sheet string, along, lines int, at func(k, i int) (int
 			some = some || !c.IsEmpty()
 			seed := series.Seed{}
 			switch {
+			case c.Pending && c.Formula == "":
+				return nil, fmt.Errorf("the file holds something in %s that is no value (it reads as ?): write a value there first", grid.CellName(row, col))
 			case c.Formula != "":
 				seed.Kind = series.Formula
 				formulas++

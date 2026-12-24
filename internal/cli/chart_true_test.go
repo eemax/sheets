@@ -35,6 +35,14 @@ func sheetsRun(t *testing.T, editor, stdin string, args ...string) string {
 	return out.String()
 }
 
+// sheetsRefuse runs a command that may be refused.
+func sheetsRefuse(editor string, args ...string) (string, error) {
+	cmd := exec.Command(os.Args[0], args...)
+	cmd.Env = append(os.Environ(), "SHEETS_TEST_MAIN=1", "SHEETS_UNDO=off", "SHEETS_STREAM="+editor, "GORACE=atexit_sleep_ms=0")
+	out, err := cmd.CombinedOutput()
+	return string(out), err
+}
+
 // rezip writes a workbook again with its parts changed.
 func rezip(t *testing.T, path string, change func(name, part string) string) {
 	t.Helper()

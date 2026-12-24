@@ -134,6 +134,21 @@ func ghost(spills map[[2]int]grid.Range, row, col int) bool {
 	return false
 }
 
+// checkTold refuses to take cells elsewhere that hold something sheets cannot read (a
+// date that is none, a number of letters): they would come out empty there.
+func checkTold(s *grid.Sheet, r grid.Range, spills map[[2]int]grid.Range, verb string) error {
+	var untold []string
+	s.Each(r, func(row, col int, c *grid.Cell) {
+		if c.Pending && c.Formula == "" && !ghost(spills, row, col) {
+			untold = append(untold, grid.CellName(row, col))
+		}
+	})
+	if len(untold) == 0 {
+		return nil
+	}
+	return fmt.Errorf("cannot %s %s: the file holds something in %s that is no value (it reads as ?), and would be lost; write a value there first", verb, grid.FormatRef(s.Name, r), listOf(untold, 5))
+}
+
 // checkSpills refuses a range that holds part of a dynamic array's result
 // without the formula, or the formula without all of its result.
 func (e *Editor) checkSpills(sheet string, r grid.Range, verb string) error {
@@ -1036,6 +1051,11 @@ func (e *Editor) CopyRange(from string, src grid.Range, to string, at grid.Range
 			return res, err
 		}
 	}
+	if s := e.wb.Sheet(from); what.contents && s != nil {
+		if err := checkTold(s, src, e.spillsOn(from), "copy"); err != nil {
+			return res, err
+		}
+	}
 	if cell, ok := e.threadIn(from, src); ok && what.notes {
 		return res, fmt.Errorf("%s holds a comment thread (Excel 365) in %s, which sheets cannot copy; copy around it, or copy --values", grid.FormatRef(from, src), cell)
 	}
@@ -1434,6 +1454,11 @@ func (e *Editor) MoveRange(from string, src grid.Range, to string, at grid.Range
 	}
 	if cell, ok := e.threadIn(from, src); ok {
 		return res, fmt.Errorf("%s holds a comment thread (Excel 365) in %s, which sheets cannot move; move it in Excel", grid.FormatRef(from, src), cell)
+	}
+	if s := e.wb.Sheet(from); s != nil {
+		if err := checkTold(s, src, e.spillsOn(from), "move"); err != nil {
+			return res, err
+		}
 	}
 	if err := e.checkSpills(from, src, "move"); err != nil {
 		return res, err

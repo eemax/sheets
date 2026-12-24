@@ -58,7 +58,7 @@ stdin rank
 exec sheets write pie.xlsx Rang
 exec sheets chart add pie.xlsx Rang --type pie --title 'Tyskland är störst'
 part pie.xlsx xl/workbook.xml
-stdout 'CHOOSE\(\{1,2,3\},SUM\(INDEX\(Rang!\$B\$2:\$B\$5,1\):'
+stdout 'INDEX\(Rang!\$A\$2:\$A\$5,[^<]*(&#34;|&quot;)Tyskland(&#34;|&quot;)'
 exec sheets sort pie.xlsx Rang Land
 exec sheets chart list pie.xlsx
 stdout '^Rang!D1  pie .* 1 series: Rang!\$B\$2:\$B\$5$'

@@ -164,6 +164,15 @@ func (s *Series) At(i int) (Value, error) {
 	l := s.lines[s.of[k]]
 	v, err := l.next(i/len(s.seeds)*l.n + s.at[k])
 	v.From = k
+	// The last date is 9999-12-31: Excel writes the first ones over again from there,
+	// which nobody asked for.
+	last := 2958466.0
+	if s.d904 {
+		last -= 1462
+	}
+	if err == nil && s.seeds[k].Kind == Date && (v.Num < 0 || v.Num >= last) {
+		return Value{}, fmt.Errorf("the series leaves the dates Excel has, at its cell %d", i+1)
+	}
 	return v, err
 }
 

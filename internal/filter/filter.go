@@ -529,8 +529,11 @@ func (c *Column) dynamic(cells []Cell, out []bool) error {
 			d.Val, c.raw = v, ""
 		}
 		c.Dynamic = &d
+		// To 15 digits, as Excel does: six times 0.1 comes to 0.09999999999999999 on
+		// average, and none of the six is above it.
+		mean := fifteen(avg)
 		for i, cell := range cells {
-			out[i] = cell.Kind == grid.Number && (d.Type == "aboveAverage" && cell.Num > avg || d.Type == "belowAverage" && cell.Num < avg)
+			out[i] = cell.Kind == grid.Number && (d.Type == "aboveAverage" && fifteen(cell.Num) > mean || d.Type == "belowAverage" && fifteen(cell.Num) < mean)
 		}
 		return nil
 	case len(d.Type) > 1 && d.Type[0] == 'M':
@@ -554,4 +557,13 @@ func excelNumber(v float64) string {
 		s = strconv.FormatFloat(v, 'G', 17, 64)
 	}
 	return s
+}
+
+// fifteen is a number to the 15 digits Excel compares by.
+func fifteen(v float64) float64 {
+	r, err := strconv.ParseFloat(strconv.FormatFloat(v, 'e', 14, 64), 64)
+	if err != nil {
+		return v
+	}
+	return r
 }

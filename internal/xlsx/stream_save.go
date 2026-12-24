@@ -146,7 +146,7 @@ func (s *StreamEditor) work() (*savePlan, error) {
 		}
 	}
 	s.res = &res
-	s.warnings = append(s.warnings, res.warnings...)
+	s.warnings = warnedOnce(s.warnings, res.warnings)
 	s.noteBrokenRefs()
 
 	// Cell formats: number formats cells are given, and the recorded

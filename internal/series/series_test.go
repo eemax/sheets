@@ -71,3 +71,29 @@ func TestPastExcelsDates(t *testing.T) {
 		t.Errorf("a month after 9999-12-31 is %v", v)
 	}
 }
+
+// A series ends with the last date there is, 9999-12-31, in either date system: Excel
+// begins with the first ones again from there.
+func TestSeriesEndsWithTheLastDate(t *testing.T) {
+	for d904, last := range map[bool]float64{false: 2958465, true: 2958465 - 1462} {
+		for _, step := range []string{"", "day", "week"} {
+			var by Step
+			if step != "" {
+				var err error
+				if by, err = ParseStep(step); err != nil {
+					t.Fatal(err)
+				}
+			}
+			s, err := New([]Seed{{Kind: Date, Num: last - 1}}, nil, by, d904)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if v, err := s.At(1); step != "week" && (err != nil || v.Num != last) {
+				t.Errorf("step %q, 1904 %v: %v (%v), not the last date %v", step, d904, v.Num, err, last)
+			}
+			if v, err := s.At(2); err == nil {
+				t.Errorf("step %q, 1904 %v: %v after the last date", step, d904, v.Num)
+			}
+		}
+	}
+}

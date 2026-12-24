@@ -895,5 +895,5 @@ func dayOf(v float64, d1904 bool) time.Time {
 }
 
 func serialOf(t time.Time, d1904 bool) float64 {
-	return math.Round(t.Sub(dayOf(0, d1904)).Hours() / 24)
+	return math.Round(float64(t.Unix()-dayOf(0, d1904).Unix()) / 86400)
 }
