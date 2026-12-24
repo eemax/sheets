@@ -309,7 +309,7 @@ func (b *bringing) readLook(part string) error {
 		return nil
 	}
 	s := b.styles.src.sight
-	sh, err := s.sheet(b.src.p, part)
+	sh, err := s.sheet(b.src.p.sightPart(part))
 	if err != nil {
 		return err
 	}

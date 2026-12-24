@@ -24,14 +24,34 @@ var rowsPiece = 256 << 10
 // reading at once: pieces of all sheets, of all workbooks.
 var rowsTurn = make(chan struct{}, runtime.GOMAXPROCS(0))
 
+// beforePiece is called before a piece is unpacked, in tests.
+var beforePiece func()
+
+// Pieces has sheets read in pieces of a size, and before called ahead of each; what it
+// gives puts that back. It is for tests.
+func Pieces(size int, before func()) (back func()) {
+	was, wasBefore := rowsPiece, beforePiece
+	rowsPiece, beforePiece = size, before
+	return func() { rowsPiece, beforePiece = was, wasBefore }
+}
+
 var errRowOrder = errors.New("rows out of order")
+
+// errOrderEarly is a sheet that comes back to a row whose cells may have been given
+// before all of it was read: what was given may not be all there is.
+var errOrderEarly = errors.New("its rows are not in order, which Excel would repair, and the first of them were given before that was known: open the file whole")
 
 // rowsRead is what a piece of a sheet holds.
 type rowsRead struct {
-	sh      *grid.Sheet // its rows from base on
-	lay     *layout
-	base    int // the row before its first
-	last    int // the last row wanted
+	sh    *grid.Sheet // its rows from base on
+	lay   *layout
+	base  int // the row before its first
+	last  int // the last row wanted
+	sight *sightPart
+	// For who reads the sheet before all of it is there (see early.go): its rows as
+	// they were when it was read, and the last of them.
+	cells   *grid.Sheet
+	to      int
 	shared  map[string]sharedFormula
 	pending bool
 	err     error
@@ -39,7 +59,8 @@ type rowsRead struct {
 
 // worksheet reads one sheet's XML into sh. It reports whether any formula
 // value is pending. No row after last is read.
-func (p *pkg) worksheet(name string, last int, sh *grid.Sheet, lay *layout, sst []string, xfFmt []uint16, rich map[int]string, stale func(row, col int) bool) (bool, error) {
+func (p *pkg) worksheet(name string, last int, sh *grid.Sheet, lay *layout, sst *sharedTexts, xfFmt []uint16, rich map[int]string, stale func(row, col int) bool, tell *earlySheet) (bool, error) {
+	sighted := lay.sight != nil
 	read := func(rd *rowsRead, s *scanner) error {
 		rd.pending, rd.err = readRows(&sheetScanner{scanner: s, sst: sst, reading: p.reading}, rd, xfFmt, rich, stale)
 		return rd.err
@@ -56,12 +77,16 @@ func (p *pkg) worksheet(name string, last int, sh *grid.Sheet, lay *layout, sst 
 	defer wg.Wait()
 	shared := head.shared // of the pieces before
 	next := head
+	every := false  // the rows the part does not list are hidden
 	var kept []byte // read, and not given to a piece
 	left := p.size(name) + 1
 	for {
 		// The part's size is the file's word: a piece is read on whatever it says.
 		buf := make([]byte, len(kept)+max(min(left, rowsPiece), 512))
 		copy(buf, kept)
+		if beforePiece != nil {
+			beforePiece()
+		}
 		n, err := io.ReadFull(r, buf[len(kept):])
 		buf, left = buf[:len(kept)+n], left-n
 		if err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
@@ -72,10 +97,22 @@ func (p *pkg) worksheet(name string, last int, sh *grid.Sheet, lay *layout, sst 
 		if err == nil {
 			at, defs, ok = cutRows(buf, shared)
 		}
+		if sighted && next == head {
+			every = restHidden(buf)
+		}
 		if !ok {
+			if err == nil && sighted { // the looks are read from it as well
+				rest, restErr := io.ReadAll(r)
+				if buf, err = append(buf, rest...), io.EOF; restErr != nil {
+					wg.Wait()
+					return false, restErr
+				}
+			}
 			rowsTurn <- struct{}{}
 			if err != nil {
-				read(next, scannerOf(buf))
+				if read(next, scannerOf(buf)) == nil && sighted {
+					next.sight = readSight(buf, next == head, next.base, every, true)
+				}
 			} else {
 				a := readAhead(r)
 				read(next, &scanner{r: io.MultiReader(bytes.NewReader(buf), a)})
@@ -84,15 +121,23 @@ func (p *pkg) worksheet(name string, last int, sh *grid.Sheet, lay *layout, sst 
 			<-rowsTurn
 			break
 		}
-		rd, b := next, buf[:at]
-		rowsTurn <- struct{}{}
-		wg.Go(func() {
-			defer func() { <-rowsTurn }()
-			read(rd, scannerOf(b))
-		})
+		rd, b, n := next, buf[:at], len(pieces)-1
 		kept, shared = buf[at:], defs
 		first, _ := tagAttr(kept[:bytes.IndexByte(kept, '>')], "r")
 		row := atoi(first)
+		rowsTurn <- struct{}{}
+		wg.Go(func() {
+			defer func() { <-rowsTurn }()
+			if read(rd, scannerOf(b)) != nil || !sighted {
+				return
+			}
+			rd.sight = readSight(b, rd == head, rd.base, every, false)
+			if tell != nil && rd.sight.err == nil && rd.base+rd.sh.Rows() < row {
+				now := *rd.sh // the first goes on to take the others
+				rd.cells, rd.to = &now, row-1
+				tell.read(n, rd)
+			}
+		})
 		if row > last {
 			break
 		}
@@ -100,15 +145,30 @@ func (p *pkg) worksheet(name string, last int, sh *grid.Sheet, lay *layout, sst 
 		pieces = append(pieces, next)
 	}
 	wg.Wait()
+	end := 0 // the last row of the pieces before
 	for _, rd := range pieces {
+		if rd.lay.looks != nil && rd.err == nil {
+			if rd.base < end { // it goes back to rows before it
+				rd.err = errRowOrder
+			}
+			end = max(end, rd.base+len(rd.lay.looks.rows))
+		}
 		if rd.err == errRowOrder || rd.err == errOdd || rd.err != nil && len(pieces) > 1 {
+			if rd.err == errRowOrder && tell.given() {
+				return false, errOrderEarly
+			}
 			// Read as it stands, and what is wrong with it is said as ever. The
 			// styles are left to readStyles where the rows are out of order.
 			looks := lay.looks.empty()
 			for {
 				var one *rowsRead
+				var sight *sightPart
+				if sighted {
+					sight = p.sightPart(name)
+				}
 				err := p.readPart(name, func(s *scanner) error {
 					*sh, *lay = was, wasLay
+					lay.sight = sight
 					lay.spills, lay.looks = map[[2]int]grid.Range{}, looks.empty()
 					one = &rowsRead{sh: sh, lay: lay, last: last, shared: map[string]sharedFormula{}}
 					return read(one, s)
@@ -119,6 +179,13 @@ func (p *pkg) worksheet(name string, last int, sh *grid.Sheet, lay *layout, sst 
 				looks = nil
 			}
 		}
+	}
+	if sighted && head.err == nil {
+		lay.sight = &sightPart{}
+		for _, rd := range pieces {
+			lay.sight.take(rd.sight)
+		}
+		lay.sight.close()
 	}
 	for _, rd := range pieces[1:] {
 		head.pending = head.pending || rd.pending

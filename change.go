@@ -215,10 +215,10 @@ func (c *Change) compare() []CellChange {
 		}
 		ch := CellChange{Place: p, Was: was, Written: wrote}
 		if old != nil {
-			ch.Before = c.Before.cell(before, old, was.Row, was.Col)
+			ch.Before = c.Before.cellAt(before, old, was.Row, was.Col)
 		}
 		if sh != nil {
-			ch.After = c.After.cell(after, sh, p.Row, p.Col)
+			ch.After = c.After.cellAt(after, sh, p.Row, p.Col)
 		}
 		alike := ch.Before.Kind == ch.After.Kind && ch.Before.Unknown == ch.After.Unknown && xlsx.SameResult(ch.Before.grid(), ch.After.grid())
 		switch {

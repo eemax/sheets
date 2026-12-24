@@ -14,7 +14,8 @@ import (
 // sheetScanner reads the cells of a sheet.
 type sheetScanner struct {
 	*scanner
-	sst    []string
+	sst    *sharedTexts
+	held   []string // of sst, as many as were read when last asked
 	shared map[string]sharedFormula
 	sheet  *grid.Sheet
 	base   int // the row before the sheet's first: it may be a piece of one
@@ -207,8 +208,13 @@ loop:
 	}
 	switch typ {
 	case sharedCell:
-		if i, err := strconv.Atoi(string(bytes.TrimSpace(value))); err == nil && i >= 0 && i < len(x.sst) {
-			c.Kind, c.Text = grid.Text, x.sst[i]
+		if i, err := strconv.Atoi(string(bytes.TrimSpace(value))); err == nil && i >= 0 {
+			if i >= len(x.held) {
+				x.held = x.sst.upTo(i)
+			}
+			if i < len(x.held) {
+				c.Kind, c.Text = grid.Text, x.held[i]
+			}
 		}
 	case stringCell:
 		if hasV {

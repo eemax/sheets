@@ -430,7 +430,7 @@ func (s *StreamEditor) readBack(sheet string, edits map[[2]int]*streamCell, styl
 	scan.scan(b.Bytes())
 	const part = "typed.xml"
 	sh, p := grid.NewSheet(sheet), &pkg{now: map[string][]byte{part: b.Bytes()}}
-	if _, err := p.worksheet(part, math.MaxInt, sh, &layout{spills: map[[2]int]grid.Range{}}, nil, xfFmt, nil, nil); err != nil {
+	if _, err := p.worksheet(part, math.MaxInt, sh, &layout{spills: map[[2]int]grid.Range{}}, nil, xfFmt, nil, nil, nil); err != nil {
 		return nil, nil, fmt.Errorf("reading what was typed: %w", err)
 	}
 	out := make(map[[2]int]grid.Cell, len(at))

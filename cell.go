@@ -75,22 +75,26 @@ func (w *Workbook) grid() (*grid.Workbook, error) {
 	}
 	w.values.Lock()
 	defer w.values.Unlock()
-	if w.values.csv == nil {
+	if w.values.csv == nil && w.values.err == nil {
 		data, err := w.state.Data()
 		if err != nil {
 			return nil, err
 		}
-		if w.values.csv, err = book.OpenBytes(w.name, data); err != nil {
-			return nil, err
+		w.values.csv, w.values.err = book.OpenBytes(w.name, data)
+		if w.values.reading != nil {
+			w.values.reading.Store(false)
 		}
 	}
-	return w.values.csv, nil
+	return w.values.csv, w.values.err
+}
+
+func (w *Workbook) cellAt(wb *grid.Workbook, sh *grid.Sheet, row, col int) Cell {
+	return w.cell(wb, sh.Name, sh.At(row, col), row, col)
 }
 
 // cell is a cell of the grid. A formula without a result, or with one that is
 // out of date, is worked out now, once.
-func (w *Workbook) cell(wb *grid.Workbook, sh *grid.Sheet, row, col int) Cell {
-	c := sh.At(row, col)
+func (w *Workbook) cell(wb *grid.Workbook, sheet string, c *grid.Cell, row, col int) Cell {
 	if c == nil {
 		return Cell{}
 	}
@@ -101,7 +105,7 @@ func (w *Workbook) cell(wb *grid.Workbook, sh *grid.Sheet, row, col int) Cell {
 			w.values.worked, _ = w.state.Cells()
 		}
 		if own := w.values.worked; own != nil {
-			if s := own.Sheet(sh.Name); s != nil {
+			if s := own.Sheet(sheet); s != nil {
 				c = own.Value(s, row, col)
 			}
 		}
@@ -119,6 +123,13 @@ func (w *Workbook) cell(wb *grid.Workbook, sh *grid.Sheet, row, col int) Cell {
 
 // Sheets lists the workbook's sheets, in order.
 func (w *Workbook) Sheets() []string {
+	switch {
+	case w.state != nil && w.kind == "xlsx":
+		names, _ := w.state.Names()
+		return names
+	case w.state != nil && w.values.reading != nil:
+		return []string{w.csvSheet()}
+	}
 	wb, err := w.grid()
 	if err != nil {
 		return nil
@@ -128,6 +139,14 @@ func (w *Workbook) Sheets() []string {
 
 // Cell gives one cell; an empty one where the workbook has none.
 func (w *Workbook) Cell(p Place) Cell {
+	if wb, name, cells, ok := w.row(p.Sheet, p.Row); ok && p.Row > 0 {
+		if p.Col < 1 || p.Col > len(cells) {
+			return Cell{}
+		}
+		if c := &cells[p.Col-1]; w.state.EarlyValue(name, p.Row, p.Col, c) {
+			return w.cell(wb, name, c, p.Row, p.Col)
+		}
+	}
 	wb, err := w.grid()
 	if err != nil {
 		return Cell{}
@@ -136,7 +155,7 @@ func (w *Workbook) Cell(p Place) Cell {
 	if sh == nil {
 		return Cell{}
 	}
-	return w.cell(wb, sh, p.Row, p.Col)
+	return w.cellAt(wb, sh, p.Row, p.Col)
 }
 
 // Used is the block around the cells of a sheet that hold something; Row2 is 0
@@ -160,6 +179,32 @@ func (w *Workbook) Used(sheet string) Area {
 // Cells goes through the cells of an area that hold something, row by row.
 func (w *Workbook) Cells(a Area) iter.Seq2[Place, Cell] {
 	return func(yield func(Place, Cell) bool) {
+		first := max(a.Row1, 1)
+		for ; first <= a.Row2; first++ { // while the workbook is read
+			wb, name, cells, ok := w.row(a.Sheet, first)
+			if !ok {
+				break
+			}
+			for col := max(a.Col1, 1); col <= min(a.Col2, len(cells)); col++ {
+				c := &cells[col-1]
+				if c.IsEmpty() {
+					continue
+				}
+				at := Place{name, first, col}
+				seen := Cell{}
+				if w.state.EarlyValue(name, first, col, c) {
+					seen = w.cell(wb, name, c, first, col)
+				} else {
+					seen = w.Cell(at)
+				}
+				if !yield(at, seen) {
+					return
+				}
+			}
+		}
+		if first > a.Row2 {
+			return
+		}
 		wb, err := w.grid()
 		if err != nil {
 			return
@@ -168,12 +213,12 @@ func (w *Workbook) Cells(a Area) iter.Seq2[Place, Cell] {
 		if sh == nil {
 			return
 		}
-		for row := max(a.Row1, 1); row <= min(a.Row2, sh.Rows()); row++ {
+		for row := first; row <= min(a.Row2, sh.Rows()); row++ {
 			for col := max(a.Col1, 1); col <= min(a.Col2, sh.RowLen(row)); col++ {
 				if c := sh.At(row, col); c == nil || c.IsEmpty() {
 					continue
 				}
-				if !yield(Place{sh.Name, row, col}, w.cell(wb, sh, row, col)) {
+				if !yield(Place{sh.Name, row, col}, w.cellAt(wb, sh, row, col)) {
 					return
 				}
 			}

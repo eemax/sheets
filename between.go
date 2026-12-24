@@ -86,7 +86,7 @@ func (c *Change) emptyIn(wb *grid.Workbook, sh *grid.Sheet, col int, rows []int)
 		if isFormula {
 			return formula.Shift(f[1:], b-a, 0) == g[1:]
 		}
-		x, y := c.After.cell(wb, sh, a, col), c.After.cell(wb, sh, b, col)
+		x, y := c.After.cellAt(wb, sh, a, col), c.After.cellAt(wb, sh, b, col)
 		return x.Kind == y.Kind && x.String() == y.String()
 	}
 	fill := func(from, to, by int) {
@@ -94,7 +94,7 @@ func (c *Change) emptyIn(wb *grid.Workbook, sh *grid.Sheet, col int, rows []int)
 		if ok {
 			what = "=" + formula.Shift(what[1:], from-by, 0)
 		} else {
-			what = c.After.cell(wb, sh, by, col).input()
+			what = c.After.cellAt(wb, sh, by, col).input()
 		}
 		ref := grid.FormatRef(sh.Name, grid.Range{R1: from, C1: col, R2: to, C2: col})
 		cmd := Cmd("set", ref, what)

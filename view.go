@@ -53,8 +53,16 @@ type View struct {
 	Validations []Validation
 	Rules       []Rule // the conditional formats, the first to win first
 
+	// Read is 0. Only First gives a View of a sheet that is still being read: then
+	// the last row whose look is known.
+	Read int
+
 	w     *Workbook
 	sheet *xlsx.Sight
+	rest  struct { // once it is read
+		once sync.Once
+		view *View
+	}
 	paint struct {
 		sync.Mutex
 		*xlsx.Painting
@@ -223,6 +231,11 @@ type Icon struct {
 // View gives what is needed to draw a sheet. A .csv file looks like nothing: its
 // View is that of a new workbook.
 func (w *Workbook) View(sheet string) (*View, error) {
+	if w.state != nil && w.kind == "xlsx" {
+		if v, ok, err := w.early(sheet, true); ok {
+			return v, err
+		}
+	}
 	wb, err := w.grid()
 	if err != nil {
 		return nil, err
@@ -238,13 +251,17 @@ func (w *Workbook) View(sheet string) (*View, error) {
 	if err != nil {
 		return nil, err
 	}
-	x := s.Sheet(sh.Name)
-	if x == nil {
-		return nil, fmt.Errorf("%s is a chart sheet, which has no cells", sh.Name)
-	}
 	rules, err := w.state.Rules(sh.Name)
 	if err != nil {
 		return nil, err
+	}
+	return w.viewOf(s, sh.Name, rules)
+}
+
+func (w *Workbook) viewOf(s *xlsx.Sight, sheet string, rules []xlsx.Rule) (*View, error) {
+	x := s.Sheet(sheet)
+	if x == nil {
+		return nil, fmt.Errorf("%s is a chart sheet, which has no cells", sheet)
 	}
 	name := x.Name
 	v := &View{Sheet: name, State: x.State, TabColor: x.TabColor, Font: s.Font, FontSize: s.Size,
@@ -360,6 +377,11 @@ func (v *View) Look(row, col int) Look {
 	if v.sheet == nil {
 		return Look{Font: v.Font, Size: v.FontSize, NumberFormat: "General", Unlocked: false}
 	}
+	if v.Read > 0 && row > v.Read {
+		if all := v.whole(); all != nil {
+			return all.Look(row, col)
+		}
+	}
 	return lookOf(v.sheet.LookAt(v.Sheet, row, col))
 }
 
@@ -373,6 +395,11 @@ func lookOf(l xlsx.CellLook) Look {
 // Reach is the block around all cells that hold something or have a look of
 // their own; Row2 is 0 when there is none.
 func (v *View) Reach() Area {
+	if v.Read > 0 {
+		if all := v.whole(); all != nil {
+			return all.Reach()
+		}
+	}
 	out := v.w.Used(v.Sheet)
 	if v.sheet == nil {
 		return out
@@ -404,10 +431,20 @@ func (v *View) Seen(a Area) iter.Seq2[Place, Seen] {
 }
 
 func (v *View) seen(row, from, to int) []Seen {
+	if v.Read > 0 && row > v.Read {
+		if all := v.whole(); all != nil {
+			return all.seen(row, from, to)
+		}
+	}
 	out := make([]Seen, 0, max(to-from+1, 0))
 	for col := from; col <= to; col++ {
 		l := v.Look(row, col)
 		out = append(out, Seen{Look: l, Own: l})
+	}
+	if v.Read > 0 {
+		for i := range out {
+			out[i].Why = notReadYet
+		}
 	}
 	if len(v.Rules) == 0 {
 		return out

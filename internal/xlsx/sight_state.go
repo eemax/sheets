@@ -35,7 +35,7 @@ func (st *State) Sight() (*Sight, error) {
 	if err != nil {
 		return nil, err
 	}
-	st.sight, st.sightErr = Sights(data)
+	st.sight, st.sightErr = sightsOf(data, st.sightParts(), "", true)
 	return st.sight, st.sightErr
 }
 
@@ -113,7 +113,12 @@ func (st *State) Rules(sheet string) ([]Rule, error) {
 	if err != nil {
 		return nil, err
 	}
-	rs, err := SheetRules(data, sheet)
+	var rs []Rule
+	if part := st.sightParts()[sheet]; part != nil && part.err == nil {
+		rs, err = rulesOf(data, part)
+	} else {
+		rs, err = SheetRules(data, sheet)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -122,6 +127,22 @@ func (st *State) Rules(sheet string) ([]Rule, error) {
 	}
 	st.rules[k] = rs
 	return rs, nil
+}
+
+// sightParts are what the reading of the cells found for a Sight, by sheet.
+func (st *State) sightParts() map[string]*sightPart {
+	if _, err := st.Grid(); err != nil {
+		return nil // Sights and SheetRules say what they find
+	}
+	st.gridMu.Lock()
+	defer st.gridMu.Unlock()
+	out := map[string]*sightPart{}
+	for name, l := range st.lays {
+		if l.sight != nil {
+			out[name] = l.sight
+		}
+	}
+	return out
 }
 
 // PaintOn works out what rules paint on a sheet, over cells with their results.

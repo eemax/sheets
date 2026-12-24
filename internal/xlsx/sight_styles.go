@@ -368,6 +368,10 @@ type sightCells struct {
 	sizes   []RowSize
 	outline grid.Outline
 	every   bool // sizes has every row: the rest are hidden
+	// Of a piece of a part: it begins among the rows, after row, and is cut
+	// before one, to go on in the next.
+	within, cut bool
+	row         int
 
 	runs  []sightRun
 	seen  map[uint64]uint32
@@ -412,12 +416,13 @@ func (s *sightCells) read(b []byte) (head, tail []byte, err error) {
 		return nil, nil, fmt.Errorf("its XML breaks off: %w", io.ErrUnexpectedEOF)
 	}
 	var (
-		in, inRow, sorted bool
-		row, style        int // of the row being read
-		col               int
-		open              bool // a cell is being read:
-		cell              uint32
-		empty             bool
+		in            = s.within
+		inRow, sorted bool
+		row, style    = s.row, 0 // of the row being read
+		col           int
+		open          bool // a cell is being read:
+		cell          uint32
+		empty         bool
 	)
 	endCell := func() {
 		if !open {
@@ -606,10 +611,50 @@ func (s *sightCells) read(b []byte) (head, tail []byte, err error) {
 			}
 		}
 	}
-	if in {
+	if in && !s.cut {
 		return broken()
 	}
+	if in {
+		endRow()
+		return head, nil, nil
+	}
 	return b, nil, nil
+}
+
+// take adds the rows of the piece that follows.
+func (s *sightCells) take(o *sightCells) {
+	s.every = s.every || o.every
+	to := make([]uint32, len(o.kinds))
+	for i, k := range o.kinds {
+		// Pieces are alike: what a kind is was mostly met among the first.
+		at := slices.IndexFunc(s.kinds[:min(len(s.kinds), 256)], func(x []sightRun) bool { return slices.Equal(x, k) })
+		if at < 0 {
+			at = len(s.kinds)
+			s.kinds = append(s.kinds, k)
+		}
+		to[i] = uint32(at)
+	}
+	for _, r := range o.rows {
+		r.kind = to[r.kind]
+		s.rows = append(s.rows, r)
+	}
+	s.sizes = append(s.sizes, o.sizes...)
+	for _, l := range o.outline.Rows {
+		s.outline.Rows = grid.AddLevel(s.outline.Rows, l.From, l.To, l.Level)
+	}
+	s.outline.FoldedRows = append(s.outline.FoldedRows, o.outline.FoldedRows...)
+}
+
+// restHidden tells whether a sheet's part, of which b is the beginning, says that rows
+// it does not list are hidden.
+func restHidden(b []byte) bool {
+	i := bytes.Index(b, []byte("sheetData"))
+	if i < 0 {
+		return false
+	}
+	s := sightCells{cut: true}
+	_, _, _ = s.read(b[:bytes.LastIndexByte(b[:i], '<')])
+	return s.every
 }
 
 // sort puts the rows in order, should the file not have them so, and those

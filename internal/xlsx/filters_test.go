@@ -92,7 +92,7 @@ func TestFilterXML(t *testing.T) {
 		}
 		p := &pkg{files: map[string]*zip.File{"s.xml": zr.File[0]}}
 		sh := grid.NewSheet("S")
-		if _, err := p.worksheet("s.xml", math.MaxInt, sh, &layout{}, nil, nil, nil, func(int, int) bool { return false }); err != nil {
+		if _, err := p.worksheet("s.xml", math.MaxInt, sh, &layout{}, nil, nil, nil, func(int, int) bool { return false }, nil); err != nil {
 			t.Fatal(err)
 		}
 		f, err := filter.Parse(sh.FilterXML)

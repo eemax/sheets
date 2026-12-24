@@ -29,7 +29,9 @@ type State struct {
 	gridMu  sync.Mutex
 	grid    *grid.Workbook
 	gridErr error
-	lays    map[string]*layout // read with grid, where that was read
+	lays    map[string]*layout    // read with grid, where that was read
+	early   atomic.Pointer[early] // while a program that does not wait has it read
+	broken  atomic.Bool           // gridErr is not nil
 
 	factsMu sync.Mutex
 	facts   *facts
@@ -247,12 +249,17 @@ func (st *State) Grid() (*grid.Workbook, error) {
 			return nil, err
 		}
 		p, err := packageOf(data)
-		if err != nil {
-			st.gridErr = err
-			return nil, err
+		e := st.early.Load()
+		if err == nil {
+			p.withLooks, p.early = true, e
+			st.grid, st.lays, _, err = p.parse()
 		}
-		p.withLooks = true
-		st.grid, st.lays, _, st.gridErr = p.parse()
+		if st.gridErr = err; err != nil {
+			st.grid = nil
+			st.broken.Store(true)
+		}
+		e.end()
+		st.early.Store(nil)
 		st.onShelf().use(st)
 	}
 	return st.grid, st.gridErr
@@ -285,6 +292,12 @@ func (st *State) layouts() map[string]*layout {
 	st.gridMu.Lock()
 	lays := st.lays
 	st.gridMu.Unlock()
+	for _, l := range lays {
+		if l.looks != nil && len(l.cells) > 0 {
+			lays = nil // a cell's style is no number: the looks do not tell
+			break
+		}
+	}
 	if lays == nil { // of a state typed into, whose file is read for them alone
 		data, err := st.now()
 		if err != nil {
@@ -299,7 +312,10 @@ func (st *State) layouts() map[string]*layout {
 	for name, l := range lays {
 		c := *l
 		c.cells, c.rows, c.tables, c.links = slices.Clone(l.cells), slices.Clone(l.rows), slices.Clone(l.tables), slices.Clone(l.links)
-		c.spills, c.looks = maps.Clone(l.spills), nil
+		if l.looks != nil {
+			c.cells = l.looks.styled()
+		}
+		c.spills, c.looks, c.sight = maps.Clone(l.spills), nil, nil
 		out[name] = &c
 	}
 	return out

@@ -165,7 +165,12 @@ type sightTable struct {
 
 // Sights reads what a workbook looks like. It goes through every sheet once,
 // for its rows and the format of each cell, and does not read what they hold.
-func Sights(data []byte) (*Sight, error) {
+func Sights(data []byte) (*Sight, error) { return sightsOf(data, nil, "", true) }
+
+// sightsOf is Sights, of the sheet named alone unless only is "", with what was
+// read of the sheets already. all is false for a sheet still being read: what other
+// parts hold that lies on it is left out but for its tables.
+func sightsOf(data []byte, read map[string]*sightPart, only string, all bool) (*Sight, error) {
 	if bytes.HasPrefix(data, oleMagic) {
 		return nil, fmt.Errorf("file is password-protected or in the legacy .xls format; save it as an unencrypted .xlsx")
 	}
@@ -220,7 +225,14 @@ func Sights(data []byte) (*Sight, error) {
 		if !ok || !strings.HasSuffix(rel.Type, "/worksheet") {
 			continue
 		}
-		sh, err := s.sheet(p, rel.Target)
+		if only != "" && !strings.EqualFold(only, xs.Name) {
+			continue
+		}
+		have := read[xs.Name]
+		if have == nil {
+			have = p.sightPart(rel.Target)
+		}
+		sh, err := s.sheet(have)
 		if err != nil {
 			return nil, fmt.Errorf("reading sheet %q: %w", xs.Name, err)
 		}
@@ -231,7 +243,7 @@ func Sights(data []byte) (*Sight, error) {
 		}
 		parts := p.sheetParts(rel.Target)
 		sh.Links = linksOf(sh.links, parts.links)
-		if parts.comments != "" || parts.threads != "" {
+		if all && (parts.comments != "" || parts.threads != "") {
 			if people == nil {
 				people = p.people(rels)
 			}
@@ -240,7 +252,7 @@ func Sights(data []byte) (*Sight, error) {
 		for _, t := range parts.tables {
 			sh.table(t)
 		}
-		if parts.drawing != "" {
+		if all && parts.drawing != "" {
 			s.drawing(p, parts.drawing, &sh.SheetSight)
 		}
 		s.Sheets = append(s.Sheets, sh.SheetSight)
@@ -455,17 +467,21 @@ type readSheet struct {
 	links []rawLink
 }
 
-// sheet reads a sheet part.
-func (s *Sight) sheet(p *pkg, part string) (*readSheet, error) {
-	b, err := p.readSized(part)
+// sightPart reads a sheet's part at once.
+func (p *pkg) sightPart(name string) *sightPart {
+	b, err := p.readSized(name)
 	if err != nil {
-		return nil, err
+		return &sightPart{err: err}
 	}
-	cells := &sightCells{}
-	head, tail, err := cells.read(b)
-	if err != nil {
-		return nil, err
+	return readSight(b, true, 0, false, true)
+}
+
+// sheet makes of a sheet's part what is to be drawn.
+func (s *Sight) sheet(part *sightPart) (*readSheet, error) {
+	if part.err != nil {
+		return nil, part.err
 	}
+	cells, head, tail := &part.cells, part.head, part.tail
 	var x sightOutside
 	if err := xml.NewDecoder(io.MultiReader(bytes.NewReader(head), bytes.NewReader(tail))).Decode(&x); err != nil {
 		return nil, err
@@ -529,8 +545,7 @@ func (s *Sight) sheet(p *pkg, part string) (*readSheet, error) {
 			sh.Outline.FoldedCols = append(sh.Outline.FoldedCols, n)
 		}
 	}
-	cells.cols = sh.Cols
-	sh.cells = &Styles{rows: cells.rows, kinds: cells.kinds, cols: cells.cols}
+	sh.cells = &Styles{rows: cells.rows, kinds: cells.kinds, cols: sh.Cols}
 
 	if r, err := grid.ParseRange(x.Filter.Ref); err == nil {
 		sh.Filter = r

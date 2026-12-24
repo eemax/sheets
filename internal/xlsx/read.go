@@ -14,7 +14,6 @@ import (
 	"path"
 	"regexp"
 	"runtime"
-	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -115,6 +114,8 @@ type layout struct {
 	valueMeta bool
 	// looks are the styles of its rows and cells, where they were asked for.
 	looks *sheetLooks
+	// sight is what of the part a Sight is made of, where that was asked for.
+	sight *sightPart
 }
 
 // tablePart is an Excel table (Insert › Table) as stored: its part, its
@@ -229,15 +230,21 @@ func (p *pkg) parse() (wb *grid.Workbook, layouts map[string]*layout, stamped *s
 	}
 	defer stamping.Wait()
 
-	var sst []string
-	if sstPath != "" {
-		if sst, err = p.sharedStrings(sstPath); err != nil {
-			return nil, nil, nil, fmt.Errorf("reading shared strings: %w", damaged(err))
+	sst := newSharedTexts() // read beside the sheets, which wait for those they name
+	go func() {
+		if sstPath == "" {
+			sst.end(nil)
+			return
 		}
-	}
+		sst.end(p.readPart(sstPath, func(x *scanner) error { return sst.read(x) }))
+	}()
+	defer sst.wait()   // nothing of the package is read once this returns
 	var xfFmt []uint16 // cell style index → index into wb.Formats
 	if stylesPath != "" {
 		if xfFmt, err = p.styles(stylesPath, wb); err != nil {
+			if err := sst.wait(); err != nil {
+				return nil, nil, nil, fmt.Errorf("reading shared strings: %w", damaged(err))
+			}
 			return nil, nil, nil, fmt.Errorf("reading styles: %w", err)
 		}
 	}
@@ -257,6 +264,7 @@ func (p *pkg) parse() (wb *grid.Workbook, layouts map[string]*layout, stamped *s
 	var readings []*reading
 	var sheets sync.WaitGroup // the sheets' cells, several sheets at once
 	turn := make(chan struct{}, runtime.GOMAXPROCS(0))
+	var each []func()
 	for _, s := range wbx.Sheets {
 		rel, ok := relByID[s.relID()]
 		if !ok || !strings.HasSuffix(rel.Type, "/worksheet") {
@@ -270,7 +278,7 @@ func (p *pkg) parse() (wb *grid.Workbook, layouts map[string]*layout, stamped *s
 		}
 		lay := &layout{spills: map[[2]int]grid.Range{}}
 		if p.withLooks {
-			lay.looks = &sheetLooks{}
+			lay.looks, lay.sight = &sheetLooks{}, &sightPart{}
 		}
 		layouts[s.Name] = lay
 		rd := &reading{part: rel.Target, sh: sh, lay: lay}
@@ -279,14 +287,29 @@ func (p *pkg) parse() (wb *grid.Workbook, layouts map[string]*layout, stamped *s
 			rd.bare = true
 			continue
 		}
-		sheets.Go(func() {
+		tell := p.early.sheet(sh, rel.Target)
+		each = append(each, func() {
 			turn <- struct{}{}
 			defer func() { <-turn }()
-			rd.pending, rd.err = p.worksheet(rd.part, to, sh, lay, sst, xfFmt, rich, nil)
+			rd.pending, rd.err = p.worksheet(rd.part, to, sh, lay, sst, xfFmt, rich, nil, tell)
+			if rd.err == nil {
+				tell.whole(lay.sight)
+			}
 		})
 	}
-	sheets.Wait()
+	names := make([]*grid.Sheet, len(readings))
+	for i, rd := range readings {
+		names[i] = rd.sh
+	}
+	for _, read := range each {
+		sheets.Go(read)
+	}
 	stamping.Wait()
+	p.early.named(wb, names, stale, stamped)
+	sheets.Wait()
+	if err := sst.wait(); err != nil {
+		return nil, nil, nil, fmt.Errorf("reading shared strings: %w", damaged(err))
+	}
 	for _, rd := range readings {
 		sh, lay := rd.sh, rd.lay
 		if rd.bare {
@@ -397,6 +420,8 @@ type pkg struct {
 	// there. One of which none is stays by name. A result that has to be
 	// worked out (Workbook.Resolver) needs the whole file.
 	last func(sheet string) int
+	// early, unless nil, is told what is read as it is (see early.go).
+	early *early
 }
 
 func (p *pkg) open(name string) (io.ReadCloser, error) {
@@ -495,13 +520,15 @@ func (s xSheet) relID() string {
 
 func (p *pkg) sharedStrings(name string) (out []string, err error) {
 	err = p.readPart(name, func(x *scanner) error {
-		out, err = readStrings(x)
+		out, err = readStrings(x, nil)
 		return err
 	})
 	return out, err
 }
 
-func readStrings(x *scanner) ([]string, error) {
+// readStrings reads the shared strings; so far, unless nil, is told now and then
+// of those read.
+func readStrings(x *scanner, soFar func([]string)) ([]string, error) {
 	var (
 		out     []string
 		cur     []byte
@@ -528,6 +555,9 @@ func readStrings(x *scanner) ([]string, error) {
 			switch string(x.name) {
 			case "si":
 				out = append(out, unescapeOOXML(string(cur)))
+				if soFar != nil && len(out)&1023 == 0 {
+					soFar(out)
+				}
 			case "t":
 				inT = false
 			case "rPh":
@@ -710,9 +740,10 @@ func readRows(x *sheetScanner, rd *rowsRead, xfFmt []uint16, rich map[int]string
 	var filter *strings.Builder // the sheet's own, as it is read
 	looks := lay.looks
 	var line []int32 // the styles of the row's cells, where they are asked for
+	lines := &lineStyles{}
 	endRow := func() {
 		if looks != nil && len(line) > 0 {
-			looks.rows[len(looks.rows)-1].cells = slices.Clone(line)
+			looks.rows[len(looks.rows)-1].cells = lines.keep(line)
 			line = line[:0]
 		}
 	}
@@ -879,8 +910,8 @@ func readRows(x *sheetScanner, rd *rowsRead, xfFmt []uint16, rich map[int]string
 				if style > 0 && style < len(xfFmt) {
 					c.Fmt = xfFmt[style]
 				}
-				if x.reading {
-					// Nobody asks which cells have a style.
+				if x.reading || looks != nil && style > 0 {
+					// Nobody asks which cells have a style, or the looks tell (styled).
 				} else if n := len(lay.cells); n > 0 && lay.cells[n-1].R1 == row && lay.cells[n-1].C2 == col-1 {
 					lay.cells[n-1].C2 = col
 				} else {

@@ -117,7 +117,7 @@ func TestReadPiecesUneven(t *testing.T) {
 			rowsPiece = n
 			sh, lay := grid.NewSheet("S"), &layout{spills: map[[2]int]grid.Range{}}
 			p := &pkg{now: map[string][]byte{"s.xml": []byte(part)}}
-			pending, err := p.worksheet("s.xml", math.MaxInt, sh, lay, nil, []uint16{0, 1}, nil, nil)
+			pending, err := p.worksheet("s.xml", math.MaxInt, sh, lay, nil, []uint16{0, 1}, nil, nil, nil)
 			if err != nil {
 				return fmt.Sprint(err)
 			}

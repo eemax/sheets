@@ -67,6 +67,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/eemax/sheets/internal/book"
 	"github.com/eemax/sheets/internal/cli"
@@ -83,14 +84,18 @@ type Workbook struct {
 		marked sync.Once
 		mark   string // what holds gives
 		sync.Mutex
-		csv    *grid.Workbook
-		worked *grid.Workbook // with the results worked out that the file lacks
+		reading *atomic.Bool // of a .csv file Begin gave
+		csv     *grid.Workbook
+		err     error          // that of reading it
+		worked  *grid.Workbook // with the results worked out that the file lacks
 	}
 }
 
 // Open reads a workbook from the bytes of its file. name is what the file is
 // called: it tells the format (.xlsx, .csv and their kin), and commands that name
 // their file say it. The bytes are kept, not copied: leave them as they are.
+// It returns once all of the workbook is read, and an error where anything in it is
+// at fault; Begin does not wait.
 func Open(name string, data []byte) (*Workbook, error) {
 	w, err := New(name)
 	if err != nil {

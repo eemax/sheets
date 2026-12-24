@@ -286,6 +286,18 @@ func SheetRules(data []byte, sheet string) ([]Rule, error) {
 	return p.rulesIn(b)
 }
 
+// rulesOf is SheetRules, with what was read of the sheet already.
+func rulesOf(data []byte, part *sightPart) ([]Rule, error) {
+	p, _, err := openPkg(data)
+	if err != nil {
+		return nil, err
+	}
+	if part.tail == nil {
+		return p.rulesIn(part.head)
+	}
+	return p.rulesIn(part.tail)
+}
+
 // sheetPartOf is the part a sheet is in.
 func sheetPartOf(parts map[string]string, sheet string) (string, bool) {
 	if part, ok := parts[sheet]; ok {
