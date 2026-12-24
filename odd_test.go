@@ -227,11 +227,11 @@ func TestSheetsFoundByNameWhileRead(t *testing.T) {
 			p := Place{c.ask, 1, 1}
 			want := mustOpen(t, b).Cell(p).Shown()
 			goOn := held(t, 40)
-			defer goOn()
 			w, err := Begin("S.xlsx", b)
 			if err != nil {
 				t.Fatal(err)
 			}
+			defer func() { goOn(); w.Wait() }()
 			time.Sleep(50 * time.Millisecond)
 			if has, got := w.Has(Area{c.ask, 1, 1, 1, 1}), w.Cell(p).Shown(); has && got != want {
 				t.Errorf("%q asked of %q: %q while read, %q once read", c.ask, c.sheets, got, want)
@@ -387,11 +387,12 @@ func TestFirstListsNoRowUnread(t *testing.T) {
 	for i := 1; i <= 3000; i++ {
 		fmt.Fprintf(&b, `<row r="%d" ht="%d" customHeight="1"><c r="A%d"><v>1</v></c></row>`, i, 15+i%2, i)
 	}
-	defer held(t, 4)()
+	goOn := held(t, 4)
 	w, err := Begin("S.xlsx", rawBook(t, plainStyles, "S", data(b.String())))
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer func() { goOn(); w.Wait() }()
 	v, err := w.First("S")
 	if err != nil {
 		t.Fatal(err)

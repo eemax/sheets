@@ -26,12 +26,12 @@ var rowsPiece = 256 << 10
 // reading at once: pieces of all sheets, of all workbooks.
 var rowsTurn = make(chan struct{}, runtime.GOMAXPROCS(0))
 
-// beforePiece is called before a piece is unpacked, in tests.
-var beforePiece func()
+// beforePiece is called before a piece of a sheet is unpacked, in tests.
+var beforePiece func(sheet string)
 
 // Pieces has sheets read in pieces of a size, and before called ahead of each; what it
 // gives puts that back. It is for tests.
-func Pieces(size int, before func()) (back func()) {
+func Pieces(size int, before func(sheet string)) (back func()) {
 	was, wasBefore := rowsPiece, beforePiece
 	rowsPiece, beforePiece = size, before
 	return func() { rowsPiece, beforePiece = was, wasBefore }
@@ -104,7 +104,7 @@ func (p *pkg) worksheet(name string, last int, sh *grid.Sheet, lay *layout, sst 
 		buf := make([]byte, len(kept)+max(min(left, rowsPiece), 512))
 		copy(buf, kept)
 		if beforePiece != nil {
-			beforePiece()
+			beforePiece(sh.Name)
 		}
 		n, err := io.ReadFull(r, buf[len(kept):])
 		buf, left = buf[:len(kept)+n], left-n

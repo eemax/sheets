@@ -5,9 +5,9 @@ import (
 	"encoding/xml"
 	"reflect"
 	"strings"
-	"sync"
 	"sync/atomic"
 
+	"github.com/eemax/sheets/internal/fault"
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/xuri/excelize/v2"
 )
@@ -26,7 +26,7 @@ import (
 var wideRows = 256 << 10
 
 var wsType struct {
-	once sync.Once
+	once fault.Once
 	t    reflect.Type
 	ok   bool
 }

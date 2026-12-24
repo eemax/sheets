@@ -4,9 +4,9 @@ import (
 	"cmp"
 	"slices"
 	"strings"
-	"sync"
 
 	"github.com/eemax/sheets/internal/cli"
+	"github.com/eemax/sheets/internal/fault"
 	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/eemax/sheets/internal/xlsx"
@@ -29,11 +29,11 @@ type Change struct {
 	Note string
 
 	run   *cli.HeldRun
-	once  sync.Once
+	once  fault.Once
 	cells []CellChange
 
 	along *Way // made Again: from where it was first made
-	left  sync.Once
+	left  fault.Once
 	empty []Fix
 }
 

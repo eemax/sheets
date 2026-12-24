@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/eemax/sheets/internal/fault"
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/eemax/sheets/internal/xlsx"
 )
@@ -63,7 +64,7 @@ type View struct {
 	w     *Workbook
 	sheet *xlsx.Sight
 	rest  struct { // once it is read
-		once sync.Once
+		once fault.Once
 		view *View
 	}
 	paint struct {

@@ -63,6 +63,29 @@ func TestCaughtAcrossGoroutines(t *testing.T) {
 	}
 }
 
+// What went wrong while it was made is not taken for made by who asks next.
+func TestOnceGoesWrongForAll(t *testing.T) {
+	defer Loud(false)()
+	var o Once
+	half := 0
+	for i := range 3 {
+		if err := caught(func() { o.Do(func() { half++; boom() }) }); !Is(err) || !strings.Contains(err.Error(), "nil map") {
+			t.Errorf("who asks as number %d is told %v", i+1, err)
+		}
+	}
+	if half != 1 {
+		t.Errorf("done %d times", half)
+	}
+	var fine Once
+	n := 0
+	for range 3 {
+		fine.Do(func() { n++ })
+	}
+	if n != 1 {
+		t.Errorf("done %d times", n)
+	}
+}
+
 // One nobody waits for is handed on.
 func TestGoHandsOn(t *testing.T) {
 	defer Loud(false)()

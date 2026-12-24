@@ -5,7 +5,6 @@ import (
 	"runtime"
 	"slices"
 	"strings"
-	"sync"
 	"sync/atomic"
 
 	"github.com/eemax/sheets/internal/fault"
@@ -59,12 +58,12 @@ type readAll struct {
 	linked bool // one of them, or a name, reads another workbook
 	spans  bool // one reads across sheets (Jan:Mar!B2)
 
-	once   sync.Once
+	once   fault.Once
 	reads  []readFormula // until it is settled
 	x      *depIndex
-	placed sync.Once
+	placed fault.Once
 	at     map[cellKey]int32 // see place
-	let    sync.Once
+	let    fault.Once
 }
 
 // formulasRead lists the formulas of a workbook as it was opened.

@@ -2,10 +2,10 @@ package xlsx
 
 import (
 	"errors"
-	"sync"
 	"time"
 
 	"github.com/eemax/sheets/internal/engine"
+	"github.com/eemax/sheets/internal/fault"
 	"github.com/eemax/sheets/internal/grid"
 )
 
@@ -14,7 +14,7 @@ import (
 // answer counts only when the judge says it holds (see judge.go).
 type calc struct {
 	wb   *grid.Workbook
-	once sync.Once
+	once fault.Once
 
 	at map[cellKey]*formulaAt
 	j  *judge

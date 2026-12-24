@@ -45,7 +45,7 @@ func TestBeginAsOpen(t *testing.T) {
 			views[s], _ = whole.View(s)
 		}
 		r := rand.New(rand.NewSource(int64(i)))
-		back := xlsx.Pieces(200+r.Intn(1000), func() { time.Sleep(200 * time.Microsecond) })
+		back := xlsx.Pieces(200+r.Intn(1000), func(string) { time.Sleep(200 * time.Microsecond) })
 		w, err := Begin(name, data)
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
@@ -242,12 +242,12 @@ func editPart(t *testing.T, data []byte, part string, edit func(string) string) 
 
 // held is a reading stopped after its first pieces, until go on is called.
 func held(t *testing.T, pieces int) (goOn func()) {
-	gate, n := make(chan struct{}), 0
+	gate, n := make(chan struct{}), map[string]int{}
 	var mu sync.Mutex
-	back := xlsx.Pieces(4000, func() {
+	back := xlsx.Pieces(4000, func(sheet string) {
 		mu.Lock()
-		n++
-		stop := n > pieces
+		n[sheet]++
+		stop := n[sheet] > pieces
 		mu.Unlock()
 		if stop {
 			<-gate

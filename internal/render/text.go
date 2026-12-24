@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/eemax/sheets/internal/fault"
 	"golang.org/x/image/font"
 	"golang.org/x/image/font/gofont/gobold"
 	"golang.org/x/image/font/gofont/gobolditalic"
@@ -21,7 +22,7 @@ import (
 const fontScale = 0.88
 
 var (
-	fontsOnce sync.Once
+	fontsOnce fault.Once
 	fonts     [4]*opentype.Font // regular, bold, italic, bold italic
 	// faces are shared by all that is drawn, at once too: see sharedFace.
 	faceMu sync.Mutex

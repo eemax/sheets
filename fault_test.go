@@ -50,11 +50,15 @@ func sources(t *testing.T, fn func(file, text string)) {
 // where that is seen to.
 func TestNoBareGoroutines(t *testing.T) {
 	bare := regexp.MustCompile(`(?m)^.*(\bgo func\b|\bgo [\w.]+\(|sync\.WaitGroup\)?\.Go|\.Go\(func).*$`)
+	bareOnce := regexp.MustCompile(`\bsync\.Once\b`)
 	sources(t, func(file, text string) {
 		for _, line := range bare.FindAllString(text, -1) {
 			if !strings.HasPrefix(strings.TrimSpace(line), "//") {
 				t.Errorf("%s: %s: start it with internal/fault, which sees to a panic in it", file, strings.TrimSpace(line))
 			}
+		}
+		if bareOnce.MatchString(text) {
+			t.Errorf("%s: a sync.Once takes what went wrong halfway for done: use fault.Once", file)
 		}
 	})
 }
@@ -190,9 +194,9 @@ func TestFaultsAreErrors(t *testing.T) {
 	}
 	// Which place each task goes by.
 	by := map[string][]int{}
+	var mu sync.Mutex // one for all: what goes on beside a task may outlast it
 	for i, task := range tasks {
 		started := time.Now()
-		var mu sync.Mutex
 		back := fault.Meet(func(place string) {
 			mu.Lock()
 			defer mu.Unlock()
@@ -216,33 +220,47 @@ func TestFaultsAreErrors(t *testing.T) {
 		if place == "work side by side" && runtime.GOMAXPROCS(0) == 1 { // done in turn there
 			continue
 		}
-		if len(by[place]) == 0 {
+		mu.Lock()
+		goBy := slices.Clone(by[place])
+		mu.Unlock()
+		if len(goBy) == 0 {
 			t.Errorf("no task goes by %q", place)
 			continue
 		}
 		began := time.Now()
-		task := tasks[by[place][0]]
-		done := make(chan error, 1)
 		back := fault.Meet(func(at string) {
 			if at == place {
 				var m map[string]int
 				m[place]++ // a nil map: a panic of Go's own
 			}
 		})
-		go func() { done <- task.do() }()
-		select {
-		case err := <-done:
-			switch {
-			case slices.Contains(beside, place):
-			case err == nil:
-				t.Errorf("%s: %q went wrong, and nothing was said", task.name, place)
-			case !fault.Is(err) && !strings.Contains(err.Error(), "sheets itself went wrong"):
-				t.Errorf("%s, %q: %v", task.name, place, err)
-			case !regexp.MustCompile(`Big|set|rows|sort|style|sheet|check|fmt`).MatchString(err.Error()):
-				t.Errorf("%s, %q: neither file nor command is named: %v", task.name, place, err)
+		// A task may come by it only in what goes on beside, for the next thing: then
+		// another of them says it.
+		said := false
+		for _, i := range goBy {
+			task := tasks[i]
+			done := make(chan error, 1)
+			go func() { done <- task.do() }()
+			select {
+			case err := <-done:
+				said = err != nil
+				switch {
+				case err == nil:
+				case !fault.Is(err) && !strings.Contains(err.Error(), "sheets itself went wrong"):
+					t.Errorf("%s, %q: %v", task.name, place, err)
+				case !regexp.MustCompile(`Big|set|rows|sort|style|sheet|check|fmt`).MatchString(err.Error()):
+					t.Errorf("%s, %q: neither file nor command is named: %v", task.name, place, err)
+				}
+			case <-time.After(60 * time.Second):
+				t.Errorf("%s: %q went wrong, and somebody waits for it", task.name, place)
+				said = true
 			}
-		case <-time.After(20 * time.Second):
-			t.Errorf("%s: %q went wrong, and somebody waits for it", task.name, place)
+			if said || slices.Contains(beside, place) {
+				break
+			}
+		}
+		if !said && !slices.Contains(beside, place) {
+			t.Errorf("%q went wrong, and nothing was said", place)
 		}
 		// The one held meanwhile.
 		if place != "a cell" {

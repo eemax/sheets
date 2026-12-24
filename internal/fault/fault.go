@@ -134,3 +134,21 @@ func (g *Group) Wait() {
 		panic(f)
 	}
 }
+
+// A Once does a thing once, for all who ask. Where that went wrong it goes wrong for
+// each of them: a sync.Once would have it done, and what was made half be taken for whole.
+type Once struct {
+	once sync.Once
+	went *Fault
+}
+
+// Do has fn done, by the first who comes; the others wait for it.
+func (o *Once) Do(fn func()) {
+	o.once.Do(func() {
+		defer func() { o.went = Of(recover()) }()
+		fn()
+	})
+	if o.went != nil {
+		panic(o.went)
+	}
+}

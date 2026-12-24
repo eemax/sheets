@@ -66,7 +66,8 @@ and CSV files without Excel. Module `github.com/eemax/sheets`.
     for one file): compare on a quiet machine, or by processor time, with a run of the
     build before beside it.
   - A panic must not end a program that holds workbooks: a goroutine is started with
-    `fault.Go` or `fault.Group` (`internal/fault`), never `go` (`TestNoBareGoroutines`), and what
+    `fault.Go` or `fault.Group` (`internal/fault`), never `go` (`TestNoBareGoroutines`), what is
+    made once and shared with `fault.Once`, never `sync.Once` (which takes half made for made), and what
     a program can call ends in `fault.Caught`. Each place has a name, and
     `TestFaultsAreErrors` has every one go wrong. That catches a fault, and does not mend it:
     tests set `fault.Loud`, where one still ends the run.

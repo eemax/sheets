@@ -15,8 +15,9 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
+
+	"github.com/eemax/sheets/internal/fault"
 )
 
 // Dir returns the directory for one kind of cached data: name under
@@ -46,7 +47,7 @@ const (
 func Disabled() bool { return strings.EqualFold(os.Getenv("SHEETS_CACHE"), "off") }
 
 var (
-	buildOnce sync.Once
+	buildOnce fault.Once
 	build     string
 )
 

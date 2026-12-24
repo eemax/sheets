@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"sync"
 
 	"github.com/eemax/sheets/internal/book"
 	"github.com/eemax/sheets/internal/fault"
@@ -58,10 +57,10 @@ type HeldRun struct {
 	before    *xlsx.State
 	session   *session
 	filled    []string
-	once      sync.Once
+	once      fault.Once
 	report    string
 	left      []Offer
-	rowsOnce  sync.Once
+	rowsOnce  fault.Once
 	rows      map[cellPos]bool
 }
 
