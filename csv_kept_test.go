@@ -347,6 +347,72 @@ func TestCSVWayIsHeld(t *testing.T) {
 	}
 }
 
+// And so it is by whatever way a program makes the file: edited as it is, as another
+// CSV file, or from a workbook made of it; and once more after that.
+func TestCSVWayGoesAlong(t *testing.T) {
+	run := func(w *Workbook, words ...string) *Workbook {
+		t.Helper()
+		c, err := w.Run(Cmd(words...))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c.After
+	}
+	as := func(w *Workbook, _ string, err error) *Workbook {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return w
+	}
+	for _, c := range []struct{ was, one, two, first, second string }{
+		{"Namn;Pris\r\nK\xf6ln;1,5\r\n", "Malmö", "Växjö", "Namn;Pris\r\nMalm\xf6;2,75\r\n", "Namn;Pris\r\nMalm\xf6;2,75\r\nV\xe4xj\xf6;1,25\r\n"},
+		{"Namn;Pris\nKöln;1,5", "Malmö", "Växjö", "Namn;Pris\nMalmö;2,75", "Namn;Pris\nMalmö;2,75\nVäxjö;1,25"},
+		{"\xef\xbb\xbfNamn|Pris\r\nx|1.5\r\n", "Malmö", "Växjö", "\xef\xbb\xbfNamn|Pris\r\nMalmö|2.75\r\n", "\xef\xbb\xbfNamn|Pris\r\nMalmö|2.75\r\nVäxjö|1.25\r\n"},
+	} {
+		held, err := Open("K.csv", []byte(c.was))
+		if err != nil {
+			t.Fatal(err)
+		}
+		held = run(run(held, "set", "A2", "x"), "clear", "B2") // now the file does not tell
+		for how, w := range map[string]func(cmd ...string) *Workbook{
+			"edited as it is": func(cmd ...string) *Workbook { return run(held, cmd...) },
+			"As":              func(cmd ...string) *Workbook { return run(as(held.As("K.csv")), cmd...) },
+			"edited, then As": func(cmd ...string) *Workbook { return as(run(held, cmd...).As("Copy.csv")) },
+			"AsLike":          func(cmd ...string) *Workbook { return as(run(as(held.As("K.xlsx")), cmd...).AsLike(held)) },
+			"AsLike of a As": func(cmd ...string) *Workbook {
+				return as(run(as(held.As("K.xlsx")), cmd...).AsLike(as(held.As("K.csv"))))
+			},
+		} {
+			now := w("set", "A2", c.one, "B2", "2.75")
+			sheet := now.Sheets()[0]
+			if b, _ := now.Bytes(); string(b) != c.first || now.Cell(Place{sheet, 2, 1}).Text != c.one || now.Cell(Place{sheet, 2, 2}).Number != 2.75 {
+				t.Errorf("%s: %q, read as %v and %v; not %q", how, b, now.Cell(Place{sheet, 2, 1}), now.Cell(Place{sheet, 2, 2}), c.first)
+			}
+			now = run(now, "set", "A3", c.two, "B3", "1.25")
+			if b, _ := now.Bytes(); string(b) != c.second || now.Cell(Place{sheet, 3, 1}).Text != c.two {
+				t.Errorf("%s, and edited: %q, not %q", how, b, c.second)
+			}
+		}
+	}
+}
+
+// Bytes a file's encoding has no letter for stay as they are.
+func TestCSVBytesWithoutLetter(t *testing.T) {
+	const was = "a,b\n\x81\xe9\x9d,2\n1,2\n"
+	w, err := Open("a.csv", []byte(was))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := w.Run(Cmd("set", "B3", "5"), Cmd("set", "B2", "3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := c.After.Bytes(); string(b) != "a,b\n\x81\xe9\x9d,3\n1,5\n" {
+		t.Errorf("%q", b)
+	}
+}
+
 // Columns put in and taken out leave every other field as it stands.
 func TestCSVColumns(t *testing.T) {
 	for _, c := range []struct{ was, now, cmd string }{
@@ -369,7 +435,8 @@ func TestCSVColumns(t *testing.T) {
 	}
 }
 
-// A workbook made of a CSV file goes back to it with only what changed.
+// A workbook made of a CSV file goes back to it with only what changed, and that written
+// as an edit of the file itself writes it.
 func TestAsLike(t *testing.T) {
 	const was = "\xef\xbb\xbf\"Nr\";\"Name\";\"Price\"\r\n1;\"b\";1,50\r\n1;\"b\";1,5\r\n2;\"c\";1.234,5\n;;\r\n"
 	csv, err := Open("Costs.csv", []byte(was))
@@ -379,7 +446,7 @@ func TestAsLike(t *testing.T) {
 	for _, c := range []struct{ now, script string }{
 		{was, "set E1 x\nclear E1"},
 		{was, "fmt"},
-		{strings.Replace(was, "\n2;\"c\";1.234,5", "\n2;\"d\";2469", 1), "set B4 d C4 =1234.5*2"},
+		{strings.Replace(was, "\n2;\"c\";1.234,5", "\n2;\"d\";2.469,0", 1), "set B4 d C4 =1234.5*2"},
 		{strings.Replace(was, "1;\"b\";1,50\r\n", "1;\"b\";1,50\r\n7;\"new\";2,5\r\n", 1), "rows insert 3\nset A3 7 B3 new C3 2.5"},
 		{strings.Replace(was, "2;\"c\";1.234,5\n", "", 1), "rows delete 4"},
 	} {
@@ -401,6 +468,43 @@ func TestAsLike(t *testing.T) {
 		}
 		if b, _ := as.Bytes(); string(b) != c.now {
 			t.Errorf("%s: %q, not %q", c.script, b, c.now)
+		}
+	}
+}
+
+// What changed in a workbook made of a CSV file is written in the look its cell had there.
+func TestAsLikeLooks(t *testing.T) {
+	for _, was := range []string{
+		"\"Nr\";\"Price\";\"Share\"\n1;1.249,00;4%\n2;900,00;4,5%\n3;80,50;12%\n",
+		"Nr,Price,Share\n1,\"$1,249.00\",2026-03-01\n2,$900.00,2026-04-01\n3,$80.50,2026-05-01\n",
+		"Nr,Price,Share\n1,\"1,249\",0.5\n2,900,0.25\n3,80,1.5\n",
+	} {
+		csv, err := Open("P.csv", []byte(was))
+		if err != nil {
+			t.Fatal(err)
+		}
+		book, _, err := csv.As("P.xlsx")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, cmd := range []Command{Cmd("set", "B3", "950"), Cmd("set", "B3", "1950.5"), Cmd("set", "B4", "=B2*2"), Cmd("set", "C3", "0.25"), Cmd("set", "A3", "7000"), Cmd("set", "A5", "4", "B5", "12.5")} {
+			one, err := csv.Run(cmd)
+			if err != nil {
+				t.Fatal(err)
+			}
+			two, err := book.Run(cmd)
+			if err != nil {
+				t.Fatal(err)
+			}
+			back, _, err := two.After.AsLike(csv)
+			if err != nil {
+				t.Fatal(err)
+			}
+			a, _ := one.After.Bytes()
+			b, _ := back.Bytes()
+			if string(a) != string(b) {
+				t.Errorf("%s\n in place %q\nand back %q", cmd, a, b)
+			}
 		}
 	}
 }

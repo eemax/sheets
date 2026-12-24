@@ -263,6 +263,13 @@ func Encode(rows, cols int, value func(row, col int) (grid.Cell, grid.Format, er
 
 // bytes is a text in the file's encoding.
 func (d Dialect) bytes(b []byte) ([]byte, error) {
+	if d.Encoding == "windows-1252" {
+		out, no, ok := toANSI(b)
+		if !ok {
+			return nil, fmt.Errorf("the file is %s text, which cannot hold %q; leave it out, or convert the file to .xlsx", d.Encoding, no)
+		}
+		return out, nil
+	}
 	if e := encoder(d); e != nil {
 		enc, err := e.Bytes(b)
 		if err != nil {

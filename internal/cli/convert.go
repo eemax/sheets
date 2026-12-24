@@ -47,8 +47,9 @@ mark Excel needs to read accented letters in a UTF-8 CSV.
 --like writes it as another CSV file is written: its separator, decimal
 comma, quoting, encoding and line breaks. Rows and values that file holds
 too are written as they stand there, so an .xlsx made from a CSV goes back
-to it with only what changed. A CSV converted to a CSV stays as it is,
-byte for byte, unless --delimiter or --bom asks for another way.
+to it with only what changed, in the look it had there (950,00 for 900,00).
+A CSV converted to a CSV stays as it is, byte for byte, unless --delimiter or
+--bom asks for another way.
 
 sheets reads, edits and writes CSV files directly too (read, peek, query,
 lint, diff, write, set, sort, replace, ...), keeping their delimiter,
@@ -69,6 +70,7 @@ encoding and line breaks; formatting needs .xlsx.`,
 			}
 			res := convertResult{From: from, To: to, DryRun: a.dryRun}
 			var out []byte
+			var way any // how the CSV file it makes is written
 			switch kind {
 			case "xlsx":
 				if err := idle(cmd, "here: it is about writing a CSV file, and "+to+" is a workbook", "sheet", "delimiter", "bom", "like"); err != nil {
@@ -143,6 +145,8 @@ encoding and line breaks; formatting needs .xlsx.`,
 				if out, err = delim.Encode(res.Rows, res.Cols, value, d, orig, wb.Date1904); err != nil {
 					return fmt.Errorf("%s: %w", to, err)
 				}
+				d.Plain = false // what is typed there next is written as the file has it
+				way = &d
 				if len(unknown) > 0 {
 					res.Warnings = append(res.Warnings, fmt.Sprintf("the sheets calculator cannot compute %s, left empty: %s (open the workbook in Excel and save it, so it stores their results)",
 						plural(len(unknown), "formula"), listCells(unknown, 8)))
@@ -160,6 +164,9 @@ encoding and line breaks; formatting needs .xlsx.`,
 				}
 				if err := a.makeBook(to, out); err != nil {
 					return err
+				}
+				if way != nil && a.files != nil {
+					a.files.ways[to] = way
 				}
 			}
 			if a.json {
@@ -190,16 +197,15 @@ func (a *app) likeFile(path string, own bool) (delim.Dialect, *delim.Origin, err
 	if kind, err := book.FormatOf(path); err != nil || kind != "csv" {
 		return delim.Dialect{}, nil, fmt.Errorf("--like %s: name a .csv or .tsv file", path)
 	}
-	read := a.readFile
-	var known *delim.Dialect
-	if own {
-		read, known = xlsx.ReadFile, book.DialectOf(path)
-	}
-	data, err := read(path)
+	at, err := a.beside(path)
 	if err != nil {
 		return delim.Dialect{}, nil, err
 	}
-	f, err := delim.ParseAs(data, path, known)
+	data, err := xlsx.ReadFile(at)
+	if err != nil {
+		return delim.Dialect{}, nil, err
+	}
+	f, err := delim.ParseAs(data, path, book.DialectOf(at))
 	if err != nil {
 		return delim.Dialect{}, nil, err
 	}

@@ -176,8 +176,41 @@ func decode(data []byte, known *Dialect) (text, enc string, bom bool, err error)
 	case utf8.Valid(data) && (known == nil || known.Encoding != "windows-1252"):
 		return string(data), "utf-8", false, nil
 	}
-	b, err := charmap.Windows1252.NewDecoder().Bytes(data)
-	return string(b), "windows-1252", false, err
+	return fromANSI(data), "windows-1252", false, nil
+}
+
+// fromANSI reads windows-1252 text. The five bytes it has no letter for are the
+// control characters of their number, as Windows and Excel read them, so that they
+// are written again as they were.
+func fromANSI(data []byte) string {
+	var b strings.Builder
+	b.Grow(len(data) + len(data)/8)
+	for _, c := range data {
+		if r := charmap.Windows1252.DecodeByte(c); r != utf8.RuneError {
+			b.WriteRune(r)
+		} else {
+			b.WriteRune(rune(c))
+		}
+	}
+	return b.String()
+}
+
+// toANSI writes it; the first letter it has no byte for is given where there is one.
+func toANSI(text []byte) (out []byte, no rune, ok bool) {
+	out = make([]byte, 0, len(text))
+	for len(text) > 0 {
+		r, n := utf8.DecodeRune(text)
+		text = text[n:]
+		switch c, is := charmap.Windows1252.EncodeRune(r); {
+		case is:
+			out = append(out, c)
+		case r >= 0x80 && r < 0xA0 && charmap.Windows1252.DecodeByte(byte(r)) == utf8.RuneError:
+			out = append(out, byte(r))
+		default:
+			return nil, r, false
+		}
+	}
+	return out, 0, true
 }
 
 func encoder(d Dialect) *encoding.Encoder {
@@ -186,8 +219,6 @@ func encoder(d Dialect) *encoding.Encoder {
 		return unicode.UTF16(unicode.LittleEndian, unicode.UseBOM).NewEncoder()
 	case "utf-16be":
 		return unicode.UTF16(unicode.BigEndian, unicode.UseBOM).NewEncoder()
-	case "windows-1252":
-		return charmap.Windows1252.NewEncoder()
 	}
 	return nil
 }

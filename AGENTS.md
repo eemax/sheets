@@ -91,7 +91,8 @@ and CSV files without Excel. Module `github.com/eemax/sheets`.
   `portal check full` (all three above, `-race` on everything) before a
   build reports. Each records a pass on the code, so no other role reruns
   it (`.portal-checks.yaml`, `scripts/check.sh`). On a machine others work on, keep it to
-  three cores: `SHEETS_CHECK_STAGES=1 GOMAXPROCS=3 GOFLAGS=-p=1` before it, some half an hour.
+  three cores: `SHEETS_CHECK_STAGES=1 GOMAXPROCS=3 GOFLAGS=-p=1` before it. Beside other builds
+  that took two hours.
 - **A test for both editors** goes in `cmd/sheets/testdata/both`: each
   script there runs with the streaming editor and with the full one. To run
   one: `go test ./cmd/sheets -run 'TestScriptsBothEditors/.*/<name>'` (without
@@ -119,14 +120,18 @@ and CSV files without Excel. Module `github.com/eemax/sheets`.
   How a file is written again is `internal/delim/write.go`: it is told where each row and
   column came from (`Origin`, from `went.go`'s record; `Trail`), and only where nobody knows
   (`convert --like`) matches rows by their values. The way (`Dialect`) goes along with a
-  State (`Manner`), and is not guessed anew from what an edit left. `TestCSVWrittenAsItWas`
+  State (`Manner`) and with the files of a command (`HeldStep.Ways`), and is not guessed anew
+  from what an edit left. `TestCSVWrittenAsItWas`
   (the root) makes files of every kind and changes them.
 - **A function the engine gets** needs its arguments, as Excel writes them, in
   `internal/engine/signatures.txt`: `sheets functions` and the package's `Functions` give them,
   and `TestSignatures` fails without.
 - **Why a result is unknown** is said by the judge (`internal/xlsx/judge.go`), for `check` over a
   workbook and for one cell (`why.go`), which judges only the formulas it stands on.
-  `TestWhyAsCheck` holds the two to the same words over all test workbooks.
+  Where those are thousands it goes in the judge's order up to the first unknown
+  (`firstUnknown`), once the workbook is known to have no circle (`State.Acyclic`): change the
+  order in `judge.node`, and change it there. `TestWhyAsCheck` (all test workbooks) and
+  `TestFirstUnknown` (made-up ones) hold them to the same words.
 - **A query over several workbooks** makes a schema of each (`internal/query`), loads only the
   tables its text names, and holds a workbook's lock only while one of its tables is read: never
   two at once. The SQL gets no way to the disk (`apart`).

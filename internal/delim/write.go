@@ -30,7 +30,8 @@ type writer struct {
 	wider   bool // columns were added beyond any there was
 	texts   *texts
 	quotes  *quoting
-	raws    []string // of the row being written
+	raws    []string             // of the row being written
+	own     map[grid.Format]bool // whether the file has a number of that look
 }
 
 // fresh writes a file that was none before.
@@ -94,6 +95,7 @@ func (w *writer) over(rows int, o *Origin) error {
 	if f.sheet == nil {
 		f.Editing("")
 	}
+	w.own = map[grid.Format]bool{}
 	w.f, w.anyLook, w.rowFrom, w.colFrom = f, o.AnyLook, o.Rows, o.Cols
 	w.out = make([]byte, 0, len(f.text)+len(f.text)/16)
 	for c, k := range w.colFrom {
@@ -339,9 +341,44 @@ func (w *writer) recognise(rows int) ([]rowNow, error) {
 		}
 	}
 	if many > 0 {
-		w.texts = f.textsFor(want, w.d, w.date1904)
+		own := w.d
+		own.Plain = false
+		w.texts = f.textsFor(want, own, w.date1904)
 	}
 	return is, nil
+}
+
+// styled is how a value of format fm is written, and in which format. Where the others
+// are to be plain, it is still as the file writes its own if one of them has that look
+// (1.249,00); and a number of no format takes the decimals of the field whose place it
+// has (900,00), which a workbook made of the file has as plain numbers. was is the look
+// of that field.
+func (w *writer) styled(v *grid.Cell, fm, was grid.Format) (Dialect, grid.Format) {
+	d := w.d
+	if !d.Plain || v.Kind != grid.Number {
+		return d, fm
+	}
+	if fm.Kind == grid.General && (was.Kind == grid.Integer || was.Kind == grid.Decimal) && !groups(was) {
+		fm = was
+	}
+	is, ok := w.own[fm]
+	if !ok {
+		is = slices.ContainsFunc(w.f.looks, func(l grid.Format) bool { return sameLook(l, fm, v.Kind) })
+		w.own[fm] = is
+	}
+	d.Plain = !is
+	return d, fm
+}
+
+// lookOf is the format a field of the file was written in, if it is a number's.
+func (w *writer) lookOf(row int32, at int) grid.Format {
+	if row < 0 || at < 0 {
+		return grid.Format{}
+	}
+	if x := w.f.sheet.At(int(row)+1, at+1); x != nil && x.Kind == grid.Number {
+		return w.f.looks[x.Fmt]
+	}
+	return grid.Format{}
 }
 
 // row writes one; last tells that the file ends with it.
@@ -451,7 +488,8 @@ func (w *writer) fields(r int, now rowNow, n int, open bool) error {
 				t, ok = w.texts.keep(max(at, 0), &v, fm)
 			}
 			if !ok {
-				t = Text(v, fm, w.d, w.date1904)
+				d, fm := w.styled(&v, fm, w.lookOf(now.from, at))
+				t = Text(v, fm, d, w.date1904)
 			}
 		}
 		quoted := w.likes(int(now.from), at, k.kind, old.kind, raw)

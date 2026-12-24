@@ -69,8 +69,8 @@ func SetManner(path string, manner any) {
 	}
 }
 
-// CarryManner has a state, not given away yet, take that of another.
-func (st *State) CarryManner(of *State) { st.manner = of.Manner() }
+// SetManner tells it of a state not given away yet.
+func (st *State) SetManner(manner any) { st.manner = manner }
 
 // NewState is a file read into memory.
 func NewState(data []byte) *State {

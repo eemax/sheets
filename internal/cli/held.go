@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -24,6 +25,7 @@ type HeldStep struct {
 	Input []byte // what the command reads from stdin; nil for nothing
 	JSON  bool
 	Files map[string][]byte // those the command names, by the name it uses
+	Ways  map[string]any    // how those of them that are CSV files are written, where that is known
 }
 
 // HeldRun is what commands did to a workbook.
@@ -36,6 +38,7 @@ type HeldRun struct {
 	Failed []bool
 	// Made are the files each wrote, by the name it was told.
 	Made []map[string][]byte
+	Ways []map[string]any // how those of them that are CSV files are written
 	// Offers are what each suggests to do, with the commands for it.
 	Offers [][]Offer
 	// After is the workbook they left: the one given when none changed it.
@@ -134,7 +137,10 @@ func runHeld(name string, st *xlsx.State, steps []HeldStep, led func(r *HeldRun,
 		}
 		for _, step := range as {
 			r.Steps, r.Starts = append(r.Steps, step), append(r.Starts, b.State())
-			files := &folder{dir: r.dir, name: r.name, given: step.Files, made: map[string][]byte{}}
+			files := &folder{dir: r.dir, name: r.name, given: step.Files, made: map[string][]byte{}, ways: maps.Clone(step.Ways)}
+			if files.ways == nil {
+				files.ways = map[string]any{}
+			}
 			out, offers, filled, err := runHeldStep(r, step, files)
 			r.filled = append(r.filled, filled...)
 			failed := err == errSilent
@@ -142,7 +148,7 @@ func runHeld(name string, st *xlsx.State, steps []HeldStep, led func(r *HeldRun,
 				return nil, &StepError{i, r.unnamed(err)}
 			}
 			r.Said, r.Failed = append(r.Said, r.clean(out)), append(r.Failed, failed)
-			r.Made, r.Upto = append(r.Made, files.made), append(r.Upto, len(r.session.went))
+			r.Made, r.Ways, r.Upto = append(r.Made, files.made), append(r.Ways, files.ways), append(r.Upto, len(r.session.went))
 			r.tookBy = append(r.tookBy, len(r.session.took))
 			r.Offers = append(r.Offers, r.offered(offers))
 		}
