@@ -630,3 +630,14 @@ func arrayConstant(f string, i int) (int, error) {
 	}
 	return len(f), nil
 }
+
+// ArgCounts tells how many arguments Excel was seen to take in a call of a function,
+// and by how many they go up; most is 255 for as many as any. ok is false for one it was
+// not asked about.
+func ArgCounts(name string) (least, most, step int, ok bool) {
+	s := callSigs()[strings.ToUpper(name)]
+	if s == nil {
+		return 0, 0, 0, false
+	}
+	return s.min, s.max, s.step, true
+}

@@ -80,6 +80,9 @@ var notHeld = map[string]string{
 	"completion": "it is not about a workbook",
 }
 
+// bookless are those that are given without the workbook, whatever they are run on.
+var bookless = map[string]bool{"agent-docs": true, "functions": true, "help": true}
+
 // RunHeld runs commands on st, a workbook called name (nil: one that does not
 // exist yet), one after the other: all of them, or none.
 func RunHeld(name string, st *xlsx.State, steps []HeldStep) (*HeldRun, error) {
@@ -205,7 +208,7 @@ func runHeldStep(r *HeldRun, step HeldStep, files *folder) ([]byte, []toFinish, 
 		return nil, nil, nil, fmt.Errorf("%s needs one of: %s", cmd.Name(), subNames(cmd))
 	}
 	args := strings.Fields(cmd.CommandPath())[1:] // flags may stand before it
-	if top.Name() != "agent-docs" && top.Name() != "help" {
+	if !bookless[top.Name()] {
 		args = append(args, r.path)
 		if len(rest) > 0 && top.Name() != "do" && top.Name() != "convert" && top.Name() != "diff" && isWorkbookPath(rest[0]) {
 			if !sameFile(rest[0], r.name) {

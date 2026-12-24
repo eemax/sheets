@@ -170,7 +170,7 @@ var grammars = map[string]grammar{
 	"cols ungroup": {words: []wordKind{isBlock}},
 	"cols fold":    {words: []wordKind{isBlock}},
 	"cols unfold":  {words: []wordKind{isBlock}},
-	"check":        {plain: "against fail-on fix receipt"},
+	"check":        {words: []wordKind{isBlock}, plain: "against fail-on fix receipt"},
 	"lint":         {flags: map[string]wordKind{"sheet": isSheet}, plain: "fail-on rules"},
 	"info":         {},
 	"find":         {flags: map[string]wordKind{"sheet": isSheet}, plain: "case exact formulas limit regex"},
@@ -178,6 +178,7 @@ var grammars = map[string]grammar{
 	"query":        {flags: map[string]wordKind{"into": isBlock, "table": isTable}, plain: "format limit schema"},
 	"diff":         {plain: "exit-code limit since"},
 	"agent-docs":   {},
+	"functions":    {},
 }
 
 // notLed are the commands that are made again only where nothing moved: which cells
