@@ -32,6 +32,7 @@ type sheetHeader struct {
 	Tables                 []NamedTable
 	Charts                 []Chart
 	HiddenRows, HiddenCols []Run
+	FlatRows               []Run
 	Outline                Outline
 	Filter                 Range
 	FilterMode             bool
@@ -81,7 +82,7 @@ func (w *Workbook) WriteBinary(to io.Writer) error {
 	}
 	for _, s := range w.Sheets {
 		sh := sheetHeader{Name: s.Name, Hidden: s.Hidden, Merges: s.Merges, Tables: s.Tables, Charts: s.Charts,
-			HiddenRows: s.HiddenRows, HiddenCols: s.HiddenCols, Outline: s.Outline, Filter: s.Filter, FilterMode: s.FilterMode, FilterChoice: s.FilterChoice, FilterXML: s.FilterXML, Notes: s.Notes, Links: s.Links, Spills: s.Spills, Arrays: s.Arrays, WhatIf: s.WhatIf, Rows: len(s.rows), MaxCol: s.maxCol}
+			HiddenRows: s.HiddenRows, FlatRows: s.FlatRows, HiddenCols: s.HiddenCols, Outline: s.Outline, Filter: s.Filter, FilterMode: s.FilterMode, FilterChoice: s.FilterChoice, FilterXML: s.FilterXML, Notes: s.Notes, Links: s.Links, Spills: s.Spills, Arrays: s.Arrays, WhatIf: s.WhatIf, Rows: len(s.rows), MaxCol: s.maxCol}
 		for _, row := range s.rows {
 			sh.Cells += len(row)
 			for i := range row {
@@ -248,7 +249,7 @@ func (w *Workbook) UnmarshalBinary(data []byte) error {
 			return errCorrupt
 		}
 		s := &Sheet{Name: sh.Name, Hidden: sh.Hidden, Merges: sh.Merges, Tables: sh.Tables, Charts: sh.Charts,
-			HiddenRows: sh.HiddenRows, HiddenCols: sh.HiddenCols, Outline: sh.Outline, Filter: sh.Filter, FilterMode: sh.FilterMode, FilterChoice: sh.FilterChoice, FilterXML: sh.FilterXML, Notes: sh.Notes, Links: sh.Links, Spills: sh.Spills, Arrays: sh.Arrays, WhatIf: sh.WhatIf, maxCol: sh.MaxCol}
+			HiddenRows: sh.HiddenRows, FlatRows: sh.FlatRows, HiddenCols: sh.HiddenCols, Outline: sh.Outline, Filter: sh.Filter, FilterMode: sh.FilterMode, FilterChoice: sh.FilterChoice, FilterXML: sh.FilterXML, Notes: sh.Notes, Links: sh.Links, Spills: sh.Spills, Arrays: sh.Arrays, WhatIf: sh.WhatIf, maxCol: sh.MaxCol}
 		s.rows = make([][]Cell, sh.Rows)
 		cells := make([]Cell, sh.Cells)
 		for r := range s.rows {

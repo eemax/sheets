@@ -45,7 +45,8 @@ type Condition struct {
 // "" for the first sheet) and its conditions, alone, as with --replace: what the file
 // has chosen counts only where it is given too. Run with the same words then shows
 // these rows, or the answer is the refusal, the same one. But a question may be of any
-// range, where a sheet has one filter; and one without conditions gives every row.
+// range, where a sheet has one filter; and one without conditions gives every row (but
+// one 0 high, which no filter shows).
 //
 //	w.Filter("Sales", sheets.Condition{Words: "Region in North, South"}, sheets.Condition{Words: "Units > 100"})
 func (w *Workbook) Filter(target string, conditions ...Condition) (*Filter, error) {
@@ -161,10 +162,10 @@ func (w *Workbook) asking() (q xlsx.Asking, done func(), err error) {
 		return q, nil, err
 	}
 	w.values.Lock()
-	if w.values.kept == nil {
-		w.values.kept = &xlsx.Kept{}
+	if w.values.recent == nil {
+		w.values.recent = &xlsx.Recent{}
 	}
-	q = xlsx.Asking{WB: wb, Kept: w.values.kept}
+	q = xlsx.Asking{WB: wb, Recent: w.values.recent}
 	if wb.Resolver == nil || w.state == nil {
 		w.values.Unlock()
 		return q, func() {}, nil

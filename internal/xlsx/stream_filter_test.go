@@ -148,13 +148,13 @@ func filterCases(wb *grid.Workbook, s *grid.Sheet) (out [][]FilterOptions) {
 		alone := with(func(o *FilterOptions) { o.Range = grid.Range{} })
 		on := func(f func(o *FilterOptions)) FilterOptions { x := alone; f(&x); return x }
 		out = append(out, []FilterOptions{
-			with(func(o *FilterOptions) { o.Set = []FilterChoice{{col(0), shown(col(0))}} }),
-			on(func(o *FilterOptions) { o.Set = []FilterChoice{{col(1), "not blank"}} }),
+			with(func(o *FilterOptions) { o.Set = []FilterChoice{{Col: col(0), Cond: shown(col(0))}} }),
+			on(func(o *FilterOptions) { o.Set = []FilterChoice{{Col: col(1), Cond: "not blank"}} }),
 			on(func(o *FilterOptions) { o.Reapply = true }),
-			on(func(o *FilterOptions) { o.Alone, o.Set = true, []FilterChoice{{col(2), "bottom 2"}} }),
+			on(func(o *FilterOptions) { o.Alone, o.Set = true, []FilterChoice{{Col: col(2), Cond: "bottom 2"}} }),
 			on(func(o *FilterOptions) { o.Clear = []int{col(1)} }),
 			on(func(o *FilterOptions) { o.All = true }),
-			on(func(o *FilterOptions) { o.Set = []FilterChoice{{col(1), shown(col(1))}} }),
+			on(func(o *FilterOptions) { o.Set = []FilterChoice{{Col: col(1), Cond: shown(col(1))}} }),
 			on(func(o *FilterOptions) { o.Off = true }),
 			on(func(o *FilterOptions) { o.Reapply = true }), // refused
 		})
@@ -338,7 +338,7 @@ func TestFilterParts(t *testing.T) {
 	must(t, zw.Close())
 	data := zipped.Bytes()
 	own := grid.Range{R1: 1, C1: 1, R2: 9, C2: 2}
-	set := func(col int, cond string) []FilterChoice { return []FilterChoice{{col, cond}} }
+	set := func(col int, cond string) []FilterChoice { return []FilterChoice{{Col: col, Cond: cond}} }
 	for _, of := range []struct {
 		sheet string
 		steps []FilterOptions

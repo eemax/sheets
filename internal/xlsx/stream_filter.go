@@ -223,7 +223,7 @@ func (s *StreamEditor) filterDone(f *rowsFiltered, sh *grid.Sheet) error {
 		if f.want != nil {
 			const part = "filter.xml"
 			p := &pkg{now: map[string][]byte{part: slices.Concat([]byte(`<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData></sheetData>`), f.element([]byte(sh.FilterXML)), []byte(`</worksheet>`))}}
-			if _, err := p.worksheet(part, math.MaxInt, read, &layout{spills: map[[2]int]grid.Range{}}, nil, nil, nil, nil); err != nil {
+			if _, err := p.worksheet(part, math.MaxInt, read, &layout{spills: map[[2]int]grid.Range{}}, nil, nil, nil, nil, nil); err != nil {
 				return err
 			}
 			if read.Filter != f.want.Ref || read.FilterChoice != f.want.Active() {

@@ -70,6 +70,8 @@ type Sheet struct {
 	// HiddenRows and HiddenCols are the rows and columns hidden in the
 	// file (filtered out, or hidden by hand), as sorted runs.
 	HiddenRows, HiddenCols []Run
+	// FlatRows are those of HiddenRows that are 0 high: no filter shows them.
+	FlatRows []Run
 	// Outline is how rows and columns are grouped.
 	Outline Outline
 	// Filter is the range of the sheet's filter, whose first row shows
@@ -122,6 +124,9 @@ type Run struct{ From, To int }
 
 // RowHidden reports whether row r is hidden.
 func (s *Sheet) RowHidden(r int) bool { return inRuns(s.HiddenRows, r) }
+
+// RowFlat tells whether row r is hidden by its height alone.
+func (s *Sheet) RowFlat(r int) bool { return inRuns(s.FlatRows, r) }
 
 // Filtered reports whether a filter is in use on the sheet, its own or a
 // table's.
@@ -341,6 +346,9 @@ func (s *Sheet) Take(o *Sheet, base int) {
 	s.maxCol = max(s.maxCol, o.maxCol)
 	for _, x := range o.HiddenRows {
 		s.HiddenRows = AddRun(s.HiddenRows, x.From, x.To)
+	}
+	for _, x := range o.FlatRows {
+		s.FlatRows = AddRun(s.FlatRows, x.From, x.To)
 	}
 	for _, l := range o.Outline.Rows {
 		s.Outline.Rows = AddLevel(s.Outline.Rows, l.From, l.To, l.Level)
@@ -661,6 +669,7 @@ func (w *Workbook) Copy() *Workbook {
 // ownLists gives a sheet copied its own lists of what it has beside cells.
 func (s *Sheet) ownLists() {
 	s.Merges, s.HiddenRows, s.HiddenCols = slices.Clone(s.Merges), slices.Clone(s.HiddenRows), slices.Clone(s.HiddenCols)
+	s.FlatRows = slices.Clone(s.FlatRows)
 	s.Notes, s.Links = slices.Clone(s.Notes), slices.Clone(s.Links)
 	s.Spills, s.Arrays, s.WhatIf = slices.Clone(s.Spills), slices.Clone(s.Arrays), slices.Clone(s.WhatIf)
 	s.Tables, s.Charts = slices.Clone(s.Tables), slices.Clone(s.Charts)

@@ -810,8 +810,11 @@ func readRows(x *sheetScanner, rd *rowsRead, xfFmt []uint16, rich map[int]string
 			if st := attr("s"); st != "" && st != "0" {
 				lay.rows = append(lay.rows, row)
 			}
-			if truthy(attr("hidden")) || noHeight(attr("ht")) {
+			if flat := noHeight(attr("ht")); flat || truthy(attr("hidden")) {
 				sh.HiddenRows = grid.AddRun(sh.HiddenRows, row, row)
+				if flat {
+					sh.FlatRows = grid.AddRun(sh.FlatRows, row, row)
+				}
 			}
 			if v := attr("outlineLevel"); v != "" {
 				n, _ := strconv.Atoi(v)

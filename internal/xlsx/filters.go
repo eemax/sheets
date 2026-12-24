@@ -23,6 +23,7 @@ import (
 type FilterChoice struct {
 	Col  int // the sheet's column
 	Cond string
+	Is   *filter.Column // the choice itself, where Cond is ""
 }
 
 // FilterOptions say what to change in a filter.
@@ -41,6 +42,8 @@ type FilterOptions struct {
 	Reapply bool
 	// Off takes the buttons away too, and every row shows.
 	Off bool
+	// asked is a question, which puts no filter on the sheet (see Asking).
+	asked bool
 }
 
 // FilterColumn is what is chosen in one column.
@@ -90,6 +93,8 @@ type filtering struct {
 	table func(name string) (tableNow, error)
 	// value is a formula's result where the workbook holds none.
 	value func(row, col int) (grid.Cell, bool)
+	// cells are a column's; plan has them read once.
+	cells func(rows grid.Range, col int) ([]filter.Cell, error)
 }
 
 // filterPlan is what a change of a filter does.
@@ -159,6 +164,19 @@ func (p *filterPlan) done(wb *grid.Workbook, s *grid.Sheet) FilterResult {
 func (g *filtering) plan(o FilterOptions) (*filterPlan, error) {
 	sheet, s := g.s.Name, g.s
 	on, has := filterOn(g.wb, s, o.Table)
+	if o.asked && has && o.Table == "" && o.Range.R1 > 0 && (o.Range.R1 != on.Ref.R1 || o.Range.C1 != on.Ref.C1 || o.Range.C2 != on.Ref.C2) {
+		on, has = filter.On{}, false // a question may be of another range than the filter's
+	}
+	if g.cells == nil {
+		read := map[int][]filter.Cell{}
+		g.cells = func(rows grid.Range, col int) ([]filter.Cell, error) {
+			var err error
+			if read[col] == nil {
+				read[col], err = filter.Cells(g.wb, s, rows, col, g.value)
+			}
+			return read[col], err
+		}
+	}
 	p := &filterPlan{FilterOptions: o, on: on, has: has, was: slices.Clone(s.HiddenRows)}
 	var res FilterResult // of which the notes are kept
 	if o.Table == "" {
@@ -200,7 +218,7 @@ func (g *filtering) plan(o FilterOptions) (*filterPlan, error) {
 			want.Ref.R2 = o.Range.R2
 		}
 	}
-	if has && o.Table == "" && want.Ref.R2 == on.Ref.R2 && (len(o.Set) > 0 || len(o.Clear) > 0 || o.Reapply) {
+	if has && o.Table == "" && want.Ref.R2 == on.Ref.R2 && (len(o.Set) > 0 || len(o.Clear) > 0 || o.Reapply || o.asked) {
 		if n := g.takeBelow(&want.Ref); n > 0 {
 			res.note("the filter takes in the %s below it, as in Excel: it is now over %s", map[bool]string{true: "row", false: countOf(n, "row")}[n == 1], want.Ref)
 		}
@@ -226,7 +244,13 @@ func (g *filtering) plan(o FilterOptions) (*filterPlan, error) {
 			return nil, fmt.Errorf("column %s is outside the filter's %s", grid.ColName(x.Col), want.Ref)
 		}
 		label := filter.Label(g.wb, s, want.Ref.R1, x.Col)
-		cells, err := filter.Cells(g.wb, s, rows, x.Col, g.value)
+		if x.Is != nil {
+			c := *x.Is
+			c.ID = id
+			want.Set(c)
+			continue
+		}
+		cells, err := g.cells(rows, x.Col)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", label, err)
 		}
@@ -245,7 +269,7 @@ func (g *filtering) plan(o FilterOptions) (*filterPlan, error) {
 			res.note("%s: %s", label, n)
 		}
 	}
-	show, err := filter.Over(g.wb, s, o.Table, &want).Judge(g.value)
+	show, err := filter.Over(g.wb, s, o.Table, &want).JudgeBy(func(col int) ([]filter.Cell, error) { return g.cells(rows, col) })
 	if err != nil {
 		return nil, err
 	}

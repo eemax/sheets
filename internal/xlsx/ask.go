@@ -18,13 +18,13 @@ import (
 
 // Asking is a workbook asked, and what is kept of the questions before.
 type Asking struct {
-	WB   *grid.Workbook
-	Kept *Kept
+	WB     *grid.Workbook
+	Recent *Recent
 }
 
-// Kept keeps what was last worked out of columns, for the next question about them.
+// Recent keeps what was last worked out of columns, for the next question about them.
 // Versions of a workbook share one: it holds a few columns whatever their number.
-type Kept struct {
+type Recent struct {
 	mu   sync.Mutex
 	list []keptAnswer // the last used last
 }
@@ -42,7 +42,7 @@ const keptSize = 1 << 18
 
 // Of gives what make worked out before of the same thing, or has it work now. of is
 // weak: a version let go goes.
-func (k *Kept) Of(of, what any, make func() (is any, size int, err error)) (any, error) {
+func (k *Recent) Of(of, what any, make func() (is any, size int, err error)) (any, error) {
 	k.mu.Lock()
 	i := slices.IndexFunc(k.list, func(a keptAnswer) bool { return a.of == of && a.what == what })
 	if i >= 0 {
@@ -82,7 +82,7 @@ type (
 
 func (q Asking) cells(s *grid.Sheet, rows grid.Range, col int) ([]filter.Cell, error) {
 	rows.C1, rows.C2 = col, col
-	is, err := q.Kept.Of(weak.Make(s), cellsKept{rows, col}, func() (any, int, error) {
+	is, err := q.Recent.Of(weak.Make(s), cellsKept{rows, col}, func() (any, int, error) {
 		c, err := filter.Cells(q.WB, s, rows, col, nil)
 		return c, len(c), err
 	})
@@ -126,8 +126,9 @@ func (q Asking) Filter(sheet string, o FilterOptions) (FilterAnswer, error) {
 		return FilterAnswer{}, err
 	}
 	a := FilterAnswer{On: filter.Over(q.WB, q.WB.Sheet(sheet), o.Table, p.want), Notes: p.notes}
+	s := q.WB.Sheet(sheet)
 	for i, yes := range p.show[:p.want.Rows().Rows()] {
-		if yes {
+		if yes && !s.RowFlat(p.first+i) {
 			a.Rows = append(a.Rows, p.first+i)
 		}
 	}
@@ -148,7 +149,11 @@ func (q Asking) Choices(sheet string, o FilterOptions, col int) ([]filter.Choice
 		return nil, err
 	}
 	show := p.show[:rows.Rows()]
-	if !p.want.Active() {
+	if len(s.FlatRows) > 0 {
+		for i := range show {
+			show[i] = show[i] && !s.RowFlat(rows.R1+i)
+		}
+	} else if !p.want.Active() {
 		show = nil
 	}
 	list := filter.Choices(cells, show, q.WB.Date1904)
@@ -200,7 +205,7 @@ func (q Asking) Order(sheet string, r grid.Range, rows []int, keys []SortKey) ([
 	for i, k := range keys {
 		of := orderKept{r, k.Col}
 		of.rows.C1, of.rows.C2 = 1, 1
-		is, err := q.Kept.Of(weak.Make(s), of, func() (any, int, error) {
+		is, err := q.Recent.Of(weak.Make(s), of, func() (any, int, error) {
 			g := *g
 			g.keys = []SortKey{k}
 			v, err := g.values()

@@ -177,7 +177,14 @@ func CellOf(wb *grid.Workbook, c *grid.Cell) (Cell, bool) {
 		if int(c.Fmt) < len(wb.Formats) && wb.Formats[c.Fmt].Code != "" {
 			f = wb.Formats[c.Fmt]
 		}
-		out.Shown = engine.FormatNumber(c.Num, f.Code, wb.Date1904)
+		if int(c.Fmt) < len(wb.Formats) && wb.Formats[c.Fmt].Code == "" && wb.Formats[c.Fmt].Kind != grid.General {
+			// Of a CSV file, which has no formats: it shows what is written there.
+			f = wb.Formats[c.Fmt]
+			out.Shown = grid.Display(c, f, wb.Date1904)
+			f.Code = map[grid.FormatKind]string{grid.Date: "yyyy-mm-dd", grid.DateTime: "yyyy-mm-dd hh:mm:ss", grid.Time: "hh:mm:ss"}[f.Kind]
+		} else {
+			out.Shown = engine.FormatNumber(c.Num, f.Code, wb.Date1904)
+		}
 		if f.Kind.IsTemporal() {
 			p := engine.DatePartsOf(c.Num, f.Code)
 			if clock := p.Hour || p.Minute || p.Second; p.Year || p.Month || p.Day || !clock {
@@ -240,6 +247,11 @@ func Cells(wb *grid.Workbook, s *grid.Sheet, r grid.Range, col int, value func(r
 
 // Judge tells which of the filter's rows its choices show.
 func (o On) Judge(value func(row, col int) (grid.Cell, bool)) ([]bool, error) {
+	return o.JudgeBy(func(col int) ([]Cell, error) { return Cells(o.wb, o.sheet, o.Rows(), col, value) })
+}
+
+// JudgeBy is Judge over cells read by the caller.
+func (o On) JudgeBy(cells func(col int) ([]Cell, error)) ([]bool, error) {
 	r := o.Rows()
 	if r.Empty() {
 		return nil, nil
@@ -256,7 +268,7 @@ func (o On) Judge(value func(row, col int) (grid.Cell, bool)) ([]bool, error) {
 		if c.ID >= r.Cols() {
 			return nil, unjudged("the file filters by column %d of %s, which has %d", c.ID+1, o.Ref, r.Cols())
 		}
-		cells, err := Cells(o.wb, o.sheet, r, r.C1+c.ID, value)
+		cells, err := cells(r.C1 + c.ID)
 		if err != nil {
 			return nil, err
 		}

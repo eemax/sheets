@@ -12,6 +12,7 @@ import (
 	"github.com/eemax/sheets/internal/book"
 	"github.com/eemax/sheets/internal/filter"
 	"github.com/eemax/sheets/internal/grid"
+	"github.com/eemax/sheets/internal/xlsx"
 	"github.com/eemax/sheets/scripts/oracle/excel"
 )
 
@@ -84,7 +85,7 @@ func TestFilterAsExcel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	judged := 0
+	judged, unsaid := 0, []string{}
 	for _, e := range edits {
 		if !slices.Contains(names, strings.TrimPrefix(e.Name, "filter-")) {
 			continue
@@ -138,6 +139,40 @@ func TestFilterAsExcel(t *testing.T) {
 				continue
 			}
 			judged++
+			// The same asked of a held workbook: with the choices as they are, and in words.
+			q := xlsx.Asking{WB: wb, Recent: &xlsx.Recent{}}
+			target := grid.FormatRef(g[1], f.Ref)
+			conds := Conditions(q, g[1], on)
+			for _, inWords := range []bool{false, true} {
+				if inWords {
+					if slices.ContainsFunc(conds, func(c Condition) bool { return c.Words == "" }) {
+						unsaid = append(unsaid, e.Name+": "+on.Words())
+						break
+					}
+					for i := range conds {
+						conds[i].Own = nil
+					}
+				} else {
+					for i := range conds {
+						conds[i].Words, conds[i].Says = "", conds[i].Words
+					}
+				}
+				_, a, err := AskFilter(q, target, conds)
+				if !inWords {
+					for i := range conds {
+						conds[i].Words = conds[i].Says
+					}
+				}
+				if err != nil {
+					t.Errorf("%s: %s by %+v: %v", e.Name, target, conds, err)
+					continue
+				}
+				for i, yes := range show {
+					if _, in := slices.BinarySearch(a.Rows, on.Rows().R1+i); in != yes {
+						t.Errorf("%s: %s by %+v: asked, row %d shows: %v", e.Name, target, conds, on.Rows().R1+i, in)
+					}
+				}
+			}
 			for i, yes := range show {
 				if row := on.Rows().R1 + i; yes == hidden[g[1]][row] {
 					cell := func(id int) string {
@@ -152,6 +187,10 @@ func TestFilterAsExcel(t *testing.T) {
 				}
 			}
 		}
+	}
+	t.Logf("%d judged; %d without words: %q", judged, len(unsaid), unsaid)
+	if len(unsaid)*6 > judged {
+		t.Error("too many filters have no words: only those of a value that no cell shows should")
 	}
 	if judged < 200 {
 		t.Errorf("%d filters judged: the answers are not read", judged)
