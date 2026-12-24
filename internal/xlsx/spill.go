@@ -101,12 +101,22 @@ func (e *Editor) spillResults(res calcResult) (bool, error) {
 			changed = true
 		}
 		laid[strings.ToLower(sheet)] = append(laid[strings.ToLower(sheet)], want)
+		// Working out the results had excelize write the sheet and let go of it: before
+		// a cell is written it is read again, in pieces side by side.
+		loaded := false
+		load := func() {
+			if !loaded {
+				loaded = true
+				e.ready(sheet)
+			}
+		}
 		// The cells the old result filled and the new one leaves.
 		var clearErr error
 		s.Each(old, func(r, c int, cell *grid.Cell) {
 			if clearErr != nil || r == k.row && c == k.col || want.Contains(r, c) && !large || cell.Formula != "" || cell.IsEmpty() {
 				return
 			}
+			load()
 			clearErr = e.f.SetCellDefault(sheet, grid.CellName(r, c), "")
 			e.touchSpill(sheet, r, c, *cell, grid.Cell{})
 			changed = true
@@ -126,6 +136,7 @@ func (e *Editor) spillResults(res calcResult) (bool, error) {
 					if now.Kind == v.Kind && now.Num == v.Num && now.Text == v.Text && now.Bool == v.Bool && now.Formula == "" {
 						continue
 					}
+					load()
 					if err := e.putValue(sheet, r, c, v); err != nil {
 						return false, err
 					}
@@ -136,6 +147,7 @@ func (e *Editor) spillResults(res calcResult) (bool, error) {
 			}
 		}
 		if want != old {
+			load()
 			cell := grid.CellName(k.row, k.col)
 			f, err := e.f.GetCellFormula(sheet, cell)
 			if err != nil {
