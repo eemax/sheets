@@ -26,8 +26,9 @@ import (
 // all, a password). A fault further on (a part broken off, a cell past a sheet's
 // end) is told by Wait, and by whatever returns an error; Cells and the like give
 // nothing from then on, and Has is false. What they gave before was in the file.
-// One kind of file Open takes is refused by Wait: a sheet that comes back to rows it
-// had before, as no program should write it, since those were given already.
+// Two kinds of file Open takes are refused by Wait, since rows were given already: a
+// sheet that comes back to rows it had before, as no program should write it, and one
+// whose part ends after a row, where more may have followed.
 func Begin(name string, data []byte) (*Workbook, error) {
 	w, err := New(name)
 	if err != nil {
@@ -71,14 +72,15 @@ func (w *Workbook) Has(a Area) bool {
 		_, err := w.grid()
 		return err == nil
 	}
-	for row := max(a.Row2, 1); row >= max(a.Row1, 1); row-- {
+	for row := max(min(a.Row2, w.state.EarlyEnd(a.Sheet)), 1); row >= max(a.Row1, 1); row-- {
 		_, _, cells, known, early := w.state.EarlyRow(a.Sheet, row, false)
 		if !early {
 			return known && !w.state.Broken()
 		}
 		for col := max(a.Col1, 1); col <= min(a.Col2, len(cells)); col++ {
 			if !w.state.EarlyValue(a.Sheet, row, col, &cells[col-1]) {
-				return false
+				_, _, _, known, early := w.state.EarlyRow(a.Sheet, row, false)
+				return !early && known && !w.state.Broken() // it was read meanwhile
 			}
 		}
 	}

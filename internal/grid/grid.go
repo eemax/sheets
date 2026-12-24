@@ -364,6 +364,17 @@ func (s *Sheet) Take(o *Sheet, base int) {
 	s.FilterMode, s.FilterChoice = s.FilterMode || o.FilterMode, s.FilterChoice || o.FilterChoice
 }
 
+// Unshare has the sheet hold its formulas' rows alone: others may go on reading those
+// they were given.
+func (s *Sheet) Unshare() {
+	s.rows = slices.Clone(s.rows)
+	for r, cells := range s.rows {
+		if slices.ContainsFunc(cells, func(c Cell) bool { return c.Formula != "" }) {
+			s.rows[r] = slices.Clone(cells)
+		}
+	}
+}
+
 // Doubt marks the formulas a file's results do not hold for as pending, and
 // tells whether there are any.
 func (s *Sheet) Doubt(old func(row, col int) bool) (any bool) {
@@ -550,6 +561,9 @@ type Workbook struct {
 	// Styled counts the entries of styling sheets recorded (sheets style
 	// --list), kept as hidden names that Names leaves out.
 	Styled int
+	// Respelled: a sheet's part is valid XML, and written otherwise than Excel writes it:
+	// comments, values in single quotes.
+	Respelled bool
 	// Resolver computes values of Pending formula cells. Nil when the
 	// format cannot evaluate formulas.
 	Resolver Resolver

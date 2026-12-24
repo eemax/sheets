@@ -505,21 +505,39 @@ func (s *StreamEditor) prefixed() bool {
 		head := make([]byte, 4096)
 		n, _ := io.ReadFull(r, head)
 		r.Close()
-		for head = head[:n]; ; {
-			k := bytes.IndexByte(head, '<')
-			if k < 0 || k+1 >= len(head) {
-				break
-			}
-			if head = head[k+1:]; head[0] == '?' || head[0] == '!' {
-				continue
-			}
-			if e := bytes.IndexAny(head, " \t\r\n/>"); e > 0 && bytes.IndexByte(head[:e], ':') > 0 {
-				return true
-			}
-			break
+		if prefixedRoot(head[:n]) {
+			return true
 		}
 	}
 	return false
+}
+
+// prefixedRoot tells whether a part's first element is written with a prefix.
+func prefixedRoot(b []byte) bool {
+	for {
+		k := bytes.IndexByte(b, '<')
+		if k < 0 || k+1 >= len(b) {
+			return false
+		}
+		if b = b[k+1:]; b[0] == '?' || b[0] == '!' {
+			continue
+		}
+		e := bytes.IndexAny(b, " \t\r\n/>")
+		return e > 0 && bytes.IndexByte(b[:e], ':') > 0
+	}
+}
+
+// asExcel tells whether a part is spelled as Excel spells one, as what looks for its
+// tags in the text takes it to be.
+func asExcel(b []byte) bool {
+	s := scannerOf(b)
+	for {
+		if err := s.next(); err == io.EOF {
+			return !s.respelled && !prefixedRoot(b)
+		} else if err != nil {
+			return false
+		}
+	}
 }
 
 // anySpills tells whether the workbook holds dynamic arrays.

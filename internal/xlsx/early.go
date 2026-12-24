@@ -2,6 +2,7 @@ package xlsx
 
 import (
 	"bytes"
+	"math"
 	"slices"
 	"strings"
 	"sync"
@@ -47,7 +48,9 @@ func (e *early) sheet(sh *grid.Sheet, part string) *earlySheet {
 		return nil
 	}
 	s := &earlySheet{in: e, name: sh.Name, part: part, wait: map[int]*rowsRead{}}
-	e.sheets[strings.ToLower(sh.Name)] = s
+	if k := strings.ToLower(sh.Name); e.sheets[k] == nil { // of two the first, as ever
+		e.sheets[k] = s
+	}
 	return s
 }
 
@@ -90,7 +93,7 @@ func (e *early) end() {
 	e.more.Broadcast()
 }
 
-// read says that piece n of a sheet is read, one that others follow.
+// read says that piece n of a sheet is read.
 func (s *earlySheet) read(n int, rd *rowsRead) {
 	if s == nil {
 		return
@@ -168,8 +171,35 @@ func (st *State) Names() ([]string, error) {
 	return wb.SheetNames(), nil
 }
 
-// EarlyRow gives the cells of a row, and the workbook their formats are of. ok is
-// false once all of the workbook is read, or for a sheet there is not: Grid has
+// EarlyEnd is the last row of a sheet that holds something, where that is known before
+// all of the workbook is read, else math.MaxInt; 0 for a sheet there is not.
+func (st *State) EarlyEnd(sheet string) int {
+	e := st.early.Load()
+	if e == nil {
+		return math.MaxInt
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.done || e.book == nil {
+		return math.MaxInt
+	}
+	s := e.sheets[strings.ToLower(sheet)]
+	if s == nil {
+		return 0
+	}
+	if s.upTo() < grid.MaxRows {
+		return math.MaxInt
+	}
+	for _, p := range slices.Backward(s.pieces) {
+		if n := p.cells.Rows(); n > 0 {
+			return p.base + n
+		}
+	}
+	return 0
+}
+
+// EarlyRow gives the cells of a row, and the workbook their formats are of; none for a
+// sheet there is not. ok is false once all of the workbook is read: Grid has
 // the row then. With wait, it waits for one or the other; without, known tells whether
 // the row is there.
 func (st *State) EarlyRow(sheet string, row int, wait bool) (wb *grid.Workbook, name string, cells []grid.Cell, known, ok bool) {
@@ -183,7 +213,7 @@ func (st *State) EarlyRow(sheet string, row int, wait bool) (wb *grid.Workbook, 
 		if e.book != nil {
 			s := e.sheets[strings.ToLower(sheet)]
 			if s == nil {
-				return nil, "", nil, true, false
+				return e.book, "", nil, true, true
 			}
 			if row <= s.upTo() {
 				return e.book, s.name, s.row(row), true, true
@@ -197,18 +227,24 @@ func (st *State) EarlyRow(sheet string, row int, wait bool) (wb *grid.Workbook, 
 	return nil, "", nil, true, false
 }
 
-// EarlyValue tells whether what a cell holds is known before all of the workbook
-// is read.
+// EarlyValue tells whether what a cell EarlyRow gave holds is known before all of the
+// workbook is read. Of a formula it is not once that is so: Grid may hold it in doubt.
 func (st *State) EarlyValue(sheet string, row, col int, c *grid.Cell) bool {
 	if c.Pending {
 		return false
 	}
-	e := st.early.Load()
-	if c.Formula == "" || e == nil {
+	if c.Formula == "" {
 		return true
+	}
+	e := st.early.Load()
+	if e == nil {
+		return false
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	if e.done {
+		return false
+	}
 	if !e.stale {
 		return true
 	}
@@ -254,8 +290,10 @@ func (st *State) EarlySight(sheet string, whole bool) (s *Sight, rules []Rule, u
 			part.take(rd.sight)
 		}
 		part.close()
-		s, err = sightsOf(data, map[string]*sightPart{es.name: part}, sheet, false)
-		return s, nil, upTo, false, true, err
+		if !part.whole {
+			s, err = sightsOf(data, map[string]*sightPart{es.name: part}, sheet, false)
+			return s, nil, upTo, false, true, err
+		}
 	}
 	if s, err = sightsOf(data, map[string]*sightPart{es.name: part}, sheet, true); err == nil {
 		rules, err = rulesOf(data, part)

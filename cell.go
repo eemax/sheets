@@ -136,8 +136,11 @@ func (w *Workbook) Sheets() []string {
 
 // Cell gives one cell; an empty one where the workbook has none.
 func (w *Workbook) Cell(p Place) Cell {
-	if wb, name, cells, ok := w.row(p.Sheet, p.Row); ok && p.Row > 0 {
-		if p.Col < 1 || p.Col > len(cells) {
+	if p.Row < 1 || p.Col < 1 {
+		return Cell{}
+	}
+	if wb, name, cells, ok := w.row(p.Sheet, p.Row); ok {
+		if p.Col > len(cells) {
 			return Cell{}
 		}
 		if c := &cells[p.Col-1]; w.state.EarlyValue(name, p.Row, p.Col, c) {
@@ -181,6 +184,9 @@ func (w *Workbook) Cells(a Area) iter.Seq2[Place, Cell] {
 			wb, name, cells, ok := w.row(a.Sheet, first)
 			if !ok {
 				break
+			}
+			if len(cells) == 0 && first > w.state.EarlyEnd(a.Sheet) {
+				return
 			}
 			for col := max(a.Col1, 1); col <= min(a.Col2, len(cells)); col++ {
 				c := &cells[col-1]

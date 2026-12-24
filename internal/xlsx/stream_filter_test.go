@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -422,4 +423,75 @@ func TestFilterThenEdit(t *testing.T) {
 		must(t, e.Close())
 	}
 	sameFile(t, out[0], out[1], "a filter, then a cell")
+}
+
+// A workbook spelled otherwise than Excel spells it, and valid, is filtered and edited
+// as the one it is the same as.
+func TestFilterRespelled(t *testing.T) {
+	plain, err := os.ReadFile("testdata/choir.xlsx")
+	must(t, err)
+	wb, err := ReadBytes(plain)
+	must(t, err)
+	sheet := wb.Sheets[0].Name
+	tags := regexp.MustCompile(`<[a-zA-Z][^>]*>`)
+	inTags := func(from, to string) func(string) string {
+		return func(s string) string {
+			return tags.ReplaceAllStringFunc(s, func(tag string) string { return strings.ReplaceAll(tag, from, to) })
+		}
+	}
+	const sheetXML, book = "xl/worksheets/sheet1.xml", "xl/workbook.xml"
+	o := FilterOptions{Range: grid.Range{R1: 2, C1: 1, R2: 8, C2: 3}, Set: []FilterChoice{{Col: 1, Cond: "<> Bo"}}}
+	cells := func(data []byte) (out string) {
+		wb, err := ReadBytes(data)
+		must(t, err)
+		wb.Sheets[0].Each(wb.Sheets[0].Used(), func(r, c int, x *grid.Cell) { out += fmt.Sprintln(r, c, x.Kind, x.Num, x.Text, x.Formula) })
+		return out
+	}
+	for _, name := range []string{"filter", "set"} {
+		for what, c := range map[string]struct {
+			part string
+			edit func(string) string
+		}{
+			"single quotes":    {sheetXML, inTags(`"`, `'`)},
+			"a line for each":  {sheetXML, inTags(` `, "\n")},
+			"tabs":             {sheetXML, inTags(` `, "\t")},
+			"hidden before":    {sheetXML, func(s string) string { return strings.ReplaceAll(s, `<row `, "<row hidden='0' ") }},
+			"comments":         {sheetXML, func(s string) string { return strings.ReplaceAll(s, `</row><row`, "</row><!-- x --><row") }},
+			"names in singles": {book, inTags(`"`, `'`)},
+		} {
+			odd := patchZip(t, plain, c.part, c.edit)
+			if name == "set" {
+				var now [2]string
+				for i, data := range [][]byte{plain, odd} {
+					at := filepath.Join(t.TempDir(), "a.xlsx")
+					must(t, os.WriteFile(at, data, 0o644))
+					e, err := OpenAuto(at, data)
+					must(t, err)
+					must(t, e.Set(sheet, 3, 2, input.Value{Kind: grid.Number, Num: 41}))
+					must(t, e.Save(false))
+					e.Close()
+					out, err := os.ReadFile(at)
+					must(t, err)
+					now[i] = cells(out)
+				}
+				if now[0] != now[1] {
+					t.Errorf("set, %s:\n%s\nand not\n%s", what, now[1], now[0])
+				}
+				continue
+			}
+			var shown [2]string
+			for i, data := range [][]byte{plain, odd} {
+				out, said, _ := filteredWith(t, data, sheet, o, false)
+				again, err := ReadBytes(out)
+				must(t, err)
+				shown[i] = fmt.Sprint(said, again.Sheets[0].HiddenRows, again.Sheets[0].Filter)
+				if hits := strings.Count(partOf(t, out, book), "_FilterDatabase"); hits != 1 {
+					t.Errorf("%s: the filter is named %d times", what, hits)
+				}
+			}
+			if shown[0] != shown[1] {
+				t.Errorf("%s:\n%s\nand not\n%s", what, shown[1], shown[0])
+			}
+		}
+	}
 }

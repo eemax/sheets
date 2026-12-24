@@ -32,7 +32,10 @@ type scanner struct {
 	// closing: the element just read closed itself (<c/>), so its end comes
 	// next.
 	closing bool
-	spare   []byte // texts with something to replace in them
+	// respelled: an element was met that is well written, and otherwise than Excel
+	// writes it: a value in single quotes, a line end before an attribute.
+	respelled bool
+	spare     []byte // texts with something to replace in them
 
 	dec *xml.Decoder // reads instead, for a part with something odd in it
 	tok xml.Token    // the token as dec gives it
@@ -284,6 +287,7 @@ func (s *scanner) tag(b []byte) int {
 		if from == i {
 			return -1 // no space before an attribute
 		}
+		odd := i > from+1 || b[from] != ' '
 		n := s.word(b[i:])
 		if n <= 0 {
 			return n
@@ -296,6 +300,9 @@ func (s *scanner) tag(b []byte) int {
 		quote := b[i+1]
 		if b[i] != '=' || quote != '"' && quote != '\'' {
 			return -1
+		}
+		if odd || quote != '"' { // the root names its namespaces on lines of their own
+			s.respelled = s.respelled || string(name) != "worksheet" && string(name) != "workbook"
 		}
 		i += 2
 		at, plain := i, true

@@ -140,6 +140,9 @@ func (s *StreamEditor) filterFits(f *rowsFiltered, sh *grid.Sheet) (bool, error)
 		return true, nil
 	}
 	// Its name, and what the record says of it.
+	if b, err := s.p.raw(s.wbPath); err != nil || !asExcel(b) {
+		return false, err
+	}
 	var wbx xWorkbook
 	if err := s.p.decode(s.wbPath, &wbx); err != nil {
 		return false, err

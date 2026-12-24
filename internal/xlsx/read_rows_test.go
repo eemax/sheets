@@ -185,3 +185,42 @@ func TestLooksRead(t *testing.T) {
 		t.Errorf("only %d sheets", read)
 	}
 }
+
+// A sheet that cannot be cut, and is too large to hold, is read as it comes: the same
+// cells, and its looks when they are asked for.
+func TestReadUncut(t *testing.T) {
+	data, err := os.ReadFile("testdata/choir.xlsx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pad := strings.Repeat(`<x a="  "/>`, 150_000)
+	for what, edit := range map[string]func(string) string{
+		"one row":     func(s string) string { return strings.Replace(s, `<c r="A1"`, pad+`<c r="A1"`, 1) },
+		"and comment": func(s string) string { return strings.Replace(s, `<c r="A1"`, "<!-- x -->"+pad+`<c r="A1"`, 1) },
+	} {
+		long := patchZip(t, data, "xl/worksheets/sheet1.xml", edit)
+		var said [2]string
+		for i, most := range []int{restMost, 1000} {
+			was := restMost
+			restMost = most
+			st := NewState(long)
+			wb, err := st.Grid()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if held := st.lays[wb.Sheets[0].Name].sight != nil; held != (i == 0) {
+				t.Errorf("%s: its looks are held: %v", what, held)
+			}
+			wb.Sheets[0].Each(wb.Sheets[0].Used(), func(r, c int, x *grid.Cell) { said[i] += fmt.Sprintf("%d %d %+v\n", r, c, *x) })
+			sight, err := st.Sight()
+			if err != nil {
+				t.Fatal(err)
+			}
+			said[i] += fmt.Sprintf("%+v", sight.Sheets[0].Rows)
+			restMost = was
+		}
+		if said[0] != said[1] {
+			t.Errorf("%s: read as it comes\n%s\nand not\n%s", what, said[1], said[0])
+		}
+	}
+}

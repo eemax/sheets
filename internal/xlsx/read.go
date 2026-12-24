@@ -112,6 +112,9 @@ type layout struct {
 	styled bool      // a column has a style
 	// valueMeta: a cell carries value metadata (see richerrors.go).
 	valueMeta bool
+	// respelled: its XML is not written as Excel writes it (see scanner), or encoding/xml
+	// had to read it.
+	respelled bool
 	// looks are the styles of its rows and cells, where they were asked for.
 	looks *sheetLooks
 	// sight is what of the part a Sight is made of, where that was asked for.
@@ -289,6 +292,9 @@ func (p *pkg) parse() (wb *grid.Workbook, layouts map[string]*layout, stamped *s
 			turn <- struct{}{}
 			defer func() { <-turn }()
 			rd.pending, rd.err = p.worksheet(rd.part, to, sh, lay, sst, xfFmt, rich, nil, tell)
+			if rd.err == nil && tell != nil && lay.sight != nil {
+				rd.err = lay.sight.err // it breaks off after a row: some were given, and more may be missing
+			}
 			if rd.err == nil {
 				tell.whole(lay.sight)
 			}
@@ -338,10 +344,14 @@ func (p *pkg) parse() (wb *grid.Workbook, layouts map[string]*layout, stamped *s
 			if stamped != nil {
 				old = stamped.doubts(sh.Name)
 			}
+			if p.early != nil {
+				sh.Unshare() // who reads early may hold them
+			}
 			if old != nil && sh.Doubt(old) {
 				rd.pending = true
 			}
 		}
+		wb.Respelled = wb.Respelled || lay.respelled
 		parts := p.sheetParts(rd.part)
 		for _, t := range parts.tables {
 			sh.Tables = append(sh.Tables, grid.NamedTable{Name: t.name, Range: t.ref, Totals: t.totals, Headless: t.headers == 0, Filter: t.filter && t.headers > 0, Choice: t.choice, FilterXML: chosenFilter(t), Columns: columnNames(t.xml), Calculated: calculatedFormulas(t.xml), Style: tableStyleName(t.xml)})

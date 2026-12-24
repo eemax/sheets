@@ -58,12 +58,17 @@ type rowsRead struct {
 	err     error
 }
 
+// restMost is how much of a part that cannot be cut is held at once for its looks to be
+// read too. A larger one is read as it comes, and its looks when they are asked for.
+var restMost = 64 << 20
+
 // worksheet reads one sheet's XML into sh. It reports whether any formula
 // value is pending. No row after last is read.
 func (p *pkg) worksheet(name string, last int, sh *grid.Sheet, lay *layout, sst *sharedTexts, xfFmt []uint16, rich map[int]string, stale func(row, col int) bool, tell *earlySheet) (bool, error) {
-	sighted := lay.sight != nil
+	sighted, over := lay.sight != nil, false // over: too much to hold at once
 	read := func(rd *rowsRead, s *scanner) error {
 		rd.pending, rd.err = readRows(&sheetScanner{scanner: s, sst: sst, reading: p.reading}, rd, xfFmt, rich, stale)
+		rd.lay.respelled = s.respelled || s.dec != nil
 		return rd.err
 	}
 	sum := p.sums[strings.ToLower(strings.TrimPrefix(name, "/"))].claim()
@@ -106,17 +111,27 @@ func (p *pkg) worksheet(name string, last int, sh *grid.Sheet, lay *layout, sst 
 		}
 		if !ok {
 			if err == nil && sighted { // the looks are read from it as well
-				rest, restErr := io.ReadAll(r)
-				sum.add(rest, restErr == nil)
-				if buf, err = append(buf, rest...), io.EOF; restErr != nil {
+				rest, restErr := io.ReadAll(io.LimitReader(r, int64(restMost)))
+				if restErr != nil {
 					wg.Wait()
 					return false, restErr
+				}
+				if buf = append(buf, rest...); len(rest) < restMost {
+					sum.add(rest, true)
+					err = io.EOF
+				} else {
+					over = true
 				}
 			}
 			rowsTurn <- struct{}{}
 			if err != nil {
 				if read(next, scannerOf(buf)) == nil && sighted {
 					next.sight = readSight(buf, next == head, next.base, every, true)
+					if tell != nil && next.sight.err == nil {
+						now := *next.sh
+						next.cells, next.to = &now, grid.MaxRows // no row comes after
+						tell.read(len(pieces)-1, next)
+					}
 				}
 			} else {
 				a := readAhead(r)
@@ -168,7 +183,7 @@ func (p *pkg) worksheet(name string, last int, sh *grid.Sheet, lay *layout, sst 
 			for {
 				var one *rowsRead
 				var sight *sightPart
-				if sighted {
+				if sighted && p.size(name) <= restMost {
 					sight = p.sightPart(name)
 				}
 				err := p.readPart(name, func(s *scanner) error {
@@ -185,7 +200,9 @@ func (p *pkg) worksheet(name string, last int, sh *grid.Sheet, lay *layout, sst 
 			}
 		}
 	}
-	if sighted && head.err == nil {
+	if over {
+		lay.sight = nil
+	} else if sighted && head.err == nil {
 		lay.sight = &sightPart{}
 		for _, rd := range pieces {
 			lay.sight.take(rd.sight)
@@ -284,4 +301,5 @@ func (l *layout) take(o *layout) {
 	l.links = append(l.links, o.links...)
 	maps.Copy(l.spills, o.spills)
 	l.conds, l.styled, l.valueMeta = l.conds || o.conds, l.styled || o.styled, l.valueMeta || o.valueMeta
+	l.respelled = l.respelled || o.respelled
 }

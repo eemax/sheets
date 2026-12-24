@@ -304,11 +304,15 @@ func TestBeginHeld(t *testing.T) {
 // A fault late in a file is told by Wait, and by what returns an error.
 func TestBeginFaults(t *testing.T) {
 	for what, c := range map[string]struct{ end, says string }{
-		"past the end": {`<row r="1048577"><c r="A1048577"><v>1</v></c></row>`, "damaged"},
-		"broken":       {`<row r="9000"><c r="A9000"><v>1</`, ""},
-		"back":         {`<row r="2"><c r="C2"><v>1</v></c></row>`, "not in order"},
+		"past the end":        {`<row r="1048577"><c r="A1048577"><v>1</v></c></row>`, "damaged"},
+		"broken":              {`<row r="9000"><c r="A9000"><v>1</`, ""},
+		"back":                {`<row r="2"><c r="C2"><v>1</v></c></row>`, "not in order"},
+		"cut off after a row": {"</sheetData></worksheet>", "breaks off"},
 	} {
 		data := longBook(t, 3000, c.end)
+		if what == "cut off after a row" {
+			data = editPart(t, data, "xl/worksheets/sheet1.xml", func(s string) string { return s[:strings.Index(s, c.end)] })
+		}
 		goOn := held(t, 4)
 		w, err := Begin("Long.xlsx", data)
 		if err != nil {
@@ -322,7 +326,7 @@ func TestBeginFaults(t *testing.T) {
 		if err == nil || !strings.HasPrefix(err.Error(), "Long.xlsx: ") || !strings.Contains(err.Error(), c.says) {
 			t.Errorf("%s: %v", what, err)
 		}
-		if _, open := Open("Long.xlsx", data); (open == nil) != (what == "back") {
+		if _, open := Open("Long.xlsx", data); (open == nil) != (what == "back" || what == "cut off after a row") {
 			t.Errorf("%s: opened whole: %v", what, open)
 		}
 		if w.Has(Area{"Stock", 3, 1, 3, 1}) {
@@ -360,5 +364,114 @@ func TestBeginCSV(t *testing.T) {
 	}
 	if _, err := w.First(s); err != nil {
 		t.Error(err)
+	}
+}
+
+// A small sheet is there before the large one beside it is read, to its last row and
+// past it; so is that a sheet does not exist, and that a line has no cells.
+func TestBeginSmallSheet(t *testing.T) {
+	data := longBook(t, 3000, "")
+	data = editPart(t, data, "xl/workbook.xml", func(s string) string { return strings.Replace(s, ` fullCalcOnLoad="1"`, "", 1) })
+	goOn := held(t, 6)
+	w, err := Begin("Long.xlsx", data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	soon := func(what string, ask func() string, want string) {
+		t.Helper()
+		got := make(chan string, 1)
+		go func() { got <- ask() }()
+		select {
+		case s := <-got:
+			if s != want {
+				t.Errorf("%s: %s, not %s", what, s, want)
+			}
+		case <-time.After(10 * time.Second):
+			t.Errorf("%s: it waits", what)
+			goOn()
+		}
+	}
+	all := func(sheet string) Area { return Area{sheet, 1, 1, MaxRows, MaxCols} }
+	count := func(a Area) string {
+		n := 0
+		for range w.Cells(a) {
+			n++
+		}
+		return fmt.Sprint(n, w.Has(a))
+	}
+	soon("first", func() string { v, err := w.First("Other"); return fmt.Sprint(err, v.Read) }, "<nil> 0")
+	soon("all its cells", func() string { return count(all("Other")) }, "1 true")
+	soon("past its end", func() string { return fmt.Sprint(w.Cell(Place{"Other", 500, 2}).Shown() == "") }, "true")
+	soon("no such sheet", func() string { return count(all("Nope")) }, "0 true")
+	soon("a column", func() string { p, _ := At("Stock!B:B"); return fmt.Sprintf("%q", w.Cell(p).Shown()) }, `""`)
+	if w.Has(all("Stock")) {
+		t.Error("the large sheet is said to be read")
+	}
+	goOn()
+	if err := w.Wait(); err != nil {
+		t.Error(err)
+	}
+}
+
+// Texts that cannot be read are never given as empty.
+func TestBeginBrokenTexts(t *testing.T) {
+	data := longBook(t, 3000, "")
+	data = editPart(t, data, "xl/worksheets/sheet1.xml", func(s string) string {
+		return strings.Replace(s, `<c r="A3" t="inlineStr"><is><t>P0</t></is></c>`, `<c r="A3" t="s"><v>900</v></c>`, 1)
+	})
+	data = editPart(t, data, "xl/sharedStrings.xml", func(s string) string { return s[:strings.Index(s, "</sst>")] + "<si><t>x</" })
+	w, err := Begin("Long.xlsx", data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := w.Cell(Place{"Stock", 3, 2}); got.Shown() != "" || w.Has(Area{"Stock", 3, 1, 3, 1}) {
+		t.Errorf("given beside a text that is not known: %v", got)
+	}
+	if err := w.Wait(); err == nil || !strings.Contains(err.Error(), "shared strings") {
+		t.Errorf("Wait: %v", err)
+	}
+}
+
+// What was given early is not changed when a result comes to be doubted.
+func TestBeginDoubt(t *testing.T) {
+	data := longBook(t, 3000, "")
+	w, err := Begin("Long.xlsx", data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	over := make(chan struct{})
+	var wg sync.WaitGroup
+	for range 3 {
+		wg.Go(func() {
+			for {
+				w.Has(Area{"Stock", 2, 1, 2, 4})
+				select {
+				case <-over:
+					return
+				default:
+				}
+			}
+		})
+	}
+	if err := w.Wait(); err != nil {
+		t.Error(err)
+	}
+	close(over)
+	wg.Wait()
+}
+
+// An empty file is one, however it is given.
+func TestOpenNothing(t *testing.T) {
+	for _, open := range []func(string, []byte) (*Workbook, error){Open, Begin} {
+		if _, err := open("a.xlsx", nil); err == nil {
+			t.Error("no bytes are a workbook")
+		}
+		w, err := open("a.csv", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := w.Wait(); err != nil || cellsOf(w, Area{w.Sheets()[0], 1, 1, 9, 9}) != "" {
+			t.Errorf("an empty .csv file: %v", err)
+		}
 	}
 }

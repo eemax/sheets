@@ -62,23 +62,26 @@ func (s *sharedTexts) wait() error {
 	return s.err
 }
 
-// upTo gives the strings read, once i is among them or there is no such.
-func (s *sharedTexts) upTo(i int) []string {
+// upTo gives the strings read, once i is among them or there is no such; an error
+// where it may be among those that could not be read.
+func (s *sharedTexts) upTo(i int) ([]string, error) {
 	if s == nil {
-		return nil
+		return nil, nil
 	}
 	if l := s.have.Load(); l != nil && i < len(*l) {
-		return *l
+		return *l, nil
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for {
 		l := s.have.Load()
-		if l != nil && i < len(*l) || s.done {
-			if l == nil {
-				return nil
-			}
-			return *l
+		switch {
+		case l != nil && i < len(*l):
+			return *l, nil
+		case s.done && (l == nil || s.err != nil):
+			return nil, s.err
+		case s.done:
+			return *l, nil
 		}
 		s.more.Wait()
 	}

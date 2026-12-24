@@ -77,6 +77,8 @@ func (st *State) factsOf() (*facts, error) {
 		f.slow = "its package has to be put right first" // parts split or added
 	case f.prefixed:
 		f.slow = "its sheets are written with a prefix"
+	case wb.Respelled:
+		f.slow = "its sheets are not written as Excel writes them"
 	case wb.Linked != nil:
 		f.slow = "it links to another workbook"
 	case s.anySpills() || s.anyLegacy() || s.anyWhatIf():

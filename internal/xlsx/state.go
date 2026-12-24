@@ -48,7 +48,12 @@ type State struct {
 }
 
 // NewState is a file read into memory.
-func NewState(data []byte) *State { return &State{data: data} }
+func NewState(data []byte) *State {
+	if data == nil {
+		data = []byte{} // an empty file: nil is one not written yet
+	}
+	return &State{data: data}
+}
 
 // newLoose is a file a command of a run left for the next.
 func newLoose(data []byte) *State {

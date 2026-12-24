@@ -210,7 +210,9 @@ loop:
 	case sharedCell:
 		if i, err := strconv.Atoi(string(bytes.TrimSpace(value))); err == nil && i >= 0 {
 			if i >= len(x.held) {
-				x.held = x.sst.upTo(i)
+				if x.held, err = x.sst.upTo(i); err != nil {
+					return c, "", "", err
+				}
 			}
 			if i < len(x.held) {
 				c.Kind, c.Text = grid.Text, x.held[i]

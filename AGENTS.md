@@ -68,7 +68,8 @@ and CSV files without Excel. Module `github.com/eemax/sheets`.
   - `Begin` gives cells while the sheet is read (`internal/xlsx/early.go`): what is asked at any
     moment is what `Open` would say, or is said to be unread. `xlsx.Pieces` has tests
     read in small pieces, slowly. A new thing read of a sheet that stands after its rows is
-    not known early, and `First` has to say so.
+    not known early, and `First` has to say so. What was given early is never changed: the
+    grid goes its own way (`Unshare`), and vouches alone once it is there (`EarlyValue`).
   - `Filter`, `Choices` and `Order` (`ask.go`) go through `filtering.plan` and `sorting.values`,
     as the edits do: a rule goes there, never in the question. `TestAskedAsRun`
     holds them to the commands over all test workbooks. What finds values by an index or
@@ -107,6 +108,10 @@ and CSV files without Excel. Module `github.com/eemax/sheets`.
 - **The scanner of sheets** (`internal/xlsx/scan.go`) knows plain XML only and
   leaves the rest to encoding/xml. Teach it something new only with a piece for it
   in `TestScanAnything`.
+  It notes a sheet that is valid and not spelled as Excel spells it (single quotes, a
+  line end before an attribute, a comment): the streaming editor and the quick edits look
+  for tags in the text, so `Workbook.Respelled` sends it to the full editor
+  (`TestFilterRespelled`).
 - **CSV edits** (`internal/xlsx/values.go`) are held to the full editor by
   `TestValuesAsFull`; `SHEETS_VALUES_ROUNDS=5000` runs it longer.
 - **A test that compares answers may not hang on the clock.** Saving, checking and
