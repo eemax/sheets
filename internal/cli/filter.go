@@ -51,7 +51,8 @@ Conditions, after a column's header or letter:
   top 10    bottom 5    top 10%    above average    below average
 Two comparisons on one column join with and, or: 'Units < 10 or > 100'. As in
 Excel, = and in go by what a cell shows (10%), > and < by its value, and case
-does not count. The rows shown meet the conditions of every column.
+does not count. A value may stand in quotes: = "blank" is that text, blank the
+empty cells. The rows shown meet the conditions of every column.
 
 A condition is added to those on other columns, and takes the place of one on its
 own; --replace has these alone. The target is a sheet, an Excel table, or a

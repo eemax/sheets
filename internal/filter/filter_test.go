@@ -94,6 +94,30 @@ func TestConditions(t *testing.T) {
 	}
 }
 
+// The word blank is the empty cells whatever the others hold, and in quotes that text.
+func TestTextBlank(t *testing.T) {
+	cells := texts("Open", "blank", "", "Blank", "x")
+	for cond, want := range map[string]string{
+		"blank": "c", "= blank": "c", "in blank, Open": "ac", "blank or = Open": "ac", "= Open or =blank": "ac",
+		"not blank": "abde", "<> blank": "abde", "<> Open and <> blank": "bde",
+		`= "blank"`: "bd", `in "Blank", Open`: "abd", `in "blank", blank`: "bcd", `<> "blank"`: "ace", `= "blank" and <> x`: "bd",
+	} {
+		if got := shows(t, cond, cells); got != want {
+			t.Errorf("%s shows %s, want %s", cond, got, want)
+		}
+		c, notes, err := Build(0, cond, cells, false)
+		if err != nil {
+			t.Fatal(cond, err)
+		}
+		if said := strings.Contains(c.Words(false, false), `"blank"`); said != strings.Contains(strings.ToLower(cond), `"blank"`) {
+			t.Errorf("%s is said as %s", cond, c.Words(false, false))
+		}
+		if doubt := strings.Contains(cond, "blank") && cond != "blank" && cond != "not blank" && strings.Contains(strings.ReplaceAll(strings.ToLower(cond), `"blank"`, ""), "blank"); doubt != (len(notes) > 0) {
+			t.Errorf("%s: notes %q", cond, notes)
+		}
+	}
+}
+
 // A number written in groups is not two numbers of a list.
 func TestGroupedNumber(t *testing.T) {
 	cells := numbersOf(1, 234.5, 1234.5, 5)

@@ -41,7 +41,8 @@ func (b *builder) listPlainly(c *Column, vals []string) error {
 	}
 	var missing []string
 	for _, v := range vals {
-		if strings.EqualFold(v, "blank") && !shows("blank") {
+		if strings.EqualFold(v, "blank") {
+			b.textBlank()
 			c.Blank = true
 			continue
 		}

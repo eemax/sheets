@@ -247,6 +247,12 @@ func (s *scriptSession) valuesCondition(v goja.Value) string {
 }
 
 func (s *scriptSession) customCondition(one string, two goja.Value, oper string) string {
+	text := func(v string) string {
+		if strings.EqualFold(v, "blank") { // the word alone is the empty cells
+			return `"` + v + `"`
+		}
+		return v
+	}
 	test := func(c string) string {
 		c = strings.TrimSpace(c)
 		switch c {
@@ -257,10 +263,10 @@ func (s *scriptSession) customCondition(one string, two goja.Value, oper string)
 		}
 		for _, op := range []string{"<>", ">=", "<=", "=", ">", "<"} {
 			if strings.HasPrefix(c, op) {
-				return op + " " + strings.TrimSpace(c[len(op):])
+				return op + " " + text(strings.TrimSpace(c[len(op):]))
 			}
 		}
-		return "= " + c
+		return "= " + text(c)
 	}
 	cond := test(one)
 	if !isGiven(two) || two.String() == "" {

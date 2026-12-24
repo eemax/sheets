@@ -185,6 +185,7 @@ func Build(id int, cond string, cells []Cell, d1904 bool) (Column, []string, err
 			v = one.Values[0]
 		default:
 			if v == "" {
+				b.textBlank()
 				v = " " // not blank
 				break
 			}
@@ -280,12 +281,20 @@ func tests(s string) (parts [][2]string, and bool, err error) {
 			return [2]string{"<>", ""}, true
 		}
 		if g := opAt.FindStringSubmatch(s); g != nil {
-			return [2]string{g[1], strings.TrimSpace(g[2])}, true
+			v := strings.TrimSpace(g[2])
+			if (g[1] == "=" || g[1] == "<>") && strings.EqualFold(v, "blank") {
+				v = ""
+			}
+			return [2]string{g[1], v}, true
 		}
 		if g := wordsAt.FindStringSubmatch(s); g != nil {
 			return [2]string{strings.ToLower(strings.Join(strings.Fields(g[1]), " ")), strings.TrimSpace(g[2])}, true
 		}
 		return [2]string{}, false
+	}
+	nothing := func(p [2]string, s string) bool {
+		w := strings.Fields(s)
+		return p[1] == "" && !strings.EqualFold(strings.TrimLeft(w[len(w)-1], "=<>"), "blank")
 	}
 	// "= Salt and pepper" is one value: it parts only where a test follows.
 	quoted := quotesAt.FindAllStringSubmatchIndex(s, -1)
@@ -304,7 +313,7 @@ func tests(s string) (parts [][2]string, and bool, err error) {
 			}
 		}
 		for i, p := range [][2]string{a, b} {
-			if w := strings.Fields([]string{s[:at[0]], s[at[1]:]}[i]); p[1] == "" && !strings.EqualFold(w[len(w)-1], "blank") {
+			if nothing(p, []string{s[:at[0]], s[at[1]:]}[i]) {
 				return nil, false, fmt.Errorf("%s: compared with nothing; for empty cells: blank, not blank", s)
 			}
 		}
@@ -316,7 +325,7 @@ func tests(s string) (parts [][2]string, and bool, err error) {
 		if !ok {
 			return nil, false, fmt.Errorf("cannot read the condition %q; %s", s, grammar)
 		}
-		if one[1] == "" {
+		if nothing(one, s) {
 			return nil, false, fmt.Errorf("%s: compared with nothing; for empty cells: blank, not blank", s)
 		}
 		parts = [][2]string{one}
@@ -338,6 +347,19 @@ func (b *builder) numberOf(s string) (float64, input.Value, bool) {
 		n -= 1462
 	}
 	return n, v, true
+}
+
+// textBlank notes cells that hold the text blank, where the word was read as the empty ones.
+func (b *builder) textBlank() {
+	n := 0
+	for _, c := range b.cells {
+		if strings.EqualFold(trimmed(c.Shown), "blank") {
+			n++
+		}
+	}
+	if n > 0 {
+		b.note(`blank is the empty cells; %s %s the text blank, which is written "blank"`, count(n, "cell"), map[bool]string{true: "shows", false: "show"}[n == 1])
+	}
 }
 
 // value is what a comparison's value is in the file.
@@ -425,7 +447,8 @@ func (b *builder) list(c *Column, vals []string) error {
 	var in textIndex // c.Values
 	var missing []string
 	for _, v := range vals {
-		if strings.EqualFold(v, "blank") && !all.shown.has("blank") {
+		if strings.EqualFold(v, "blank") { // in quotes it is that text
+			b.textBlank()
 			c.Blank = true
 			continue
 		}
@@ -608,7 +631,7 @@ func (c *Column) words(dated, d1904 bool, most int, quoted bool) string {
 	}
 	var out []string
 	for _, v := range c.Values {
-		if quoted || strings.ContainsAny(v, `,"*?`) {
+		if quoted || strings.ContainsAny(v, `,"*?`) || strings.EqualFold(v, "blank") {
 			v = `"` + strings.ReplaceAll(v, `"`, `""`) + `"`
 		}
 		out = append(out, v)
@@ -646,10 +669,10 @@ func (t Test) words(dated, d1904, quoted bool) string {
 	inner := strings.TrimSuffix(strings.TrimPrefix(t.Val, "*"), "*")
 	plain := !strings.ContainsAny(strings.NewReplacer("~~", "", "~*", "", "~?", "").Replace(inner), "*?") && inner != "" && !strings.HasSuffix(inner, "~")
 	text := strings.NewReplacer("~~", "~", "~*", "*", "~?", "?").Replace(inner)
-	if quoted {
-		text = `"` + strings.ReplaceAll(text, `"`, `""`) + `"`
-	}
 	starts, ends := strings.HasPrefix(t.Val, "*"), strings.HasSuffix(t.Val, "*") && len(t.Val) > 1
+	if quoted || !starts && !ends && strings.EqualFold(text, "blank") {
+		text, quoted = `"`+strings.ReplaceAll(text, `"`, `""`)+`"`, true
+	}
 	switch {
 	case plain && starts && ends && t.Op == "=":
 		return "contains " + text
