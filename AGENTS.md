@@ -109,7 +109,7 @@ and CSV files without Excel. Module `github.com/eemax/sheets`.
   leaves the rest to encoding/xml. Teach it something new only with a piece for it
   in `TestScanAnything`.
   It notes a sheet that is valid and not spelled as Excel spells it (single quotes, a
-  line end before an attribute, a comment): the streaming editor and the quick edits look
+  line end before an attribute, a comment among its rows): the streaming editor and the quick edits look
   for tags in the text, so `Workbook.Respelled` sends it to the full editor
   (`TestFilterRespelled`).
 - **CSV edits** (`internal/xlsx/values.go`) are held to the full editor by

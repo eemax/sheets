@@ -45,7 +45,7 @@ func TestBeginAsOpen(t *testing.T) {
 			views[s], _ = whole.View(s)
 		}
 		r := rand.New(rand.NewSource(int64(i)))
-		back := xlsx.Pieces(300+r.Intn(3000), func() { time.Sleep(50 * time.Microsecond) })
+		back := xlsx.Pieces(200+r.Intn(1000), func() { time.Sleep(200 * time.Microsecond) })
 		w, err := Begin(name, data)
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)

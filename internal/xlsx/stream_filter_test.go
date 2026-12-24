@@ -452,11 +452,14 @@ func TestFilterRespelled(t *testing.T) {
 			part string
 			edit func(string) string
 		}{
-			"single quotes":    {sheetXML, inTags(`"`, `'`)},
-			"a line for each":  {sheetXML, inTags(` `, "\n")},
-			"tabs":             {sheetXML, inTags(` `, "\t")},
-			"hidden before":    {sheetXML, func(s string) string { return strings.ReplaceAll(s, `<row `, "<row hidden='0' ") }},
-			"comments":         {sheetXML, func(s string) string { return strings.ReplaceAll(s, `</row><row`, "</row><!-- x --><row") }},
+			"single quotes":   {sheetXML, inTags(`"`, `'`)},
+			"a line for each": {sheetXML, inTags(` `, "\n")},
+			"tabs":            {sheetXML, inTags(` `, "\t")},
+			"hidden before":   {sheetXML, func(s string) string { return strings.ReplaceAll(s, `<row `, "<row hidden='0' ") }},
+			"comments":        {sheetXML, func(s string) string { return strings.ReplaceAll(s, `</row><row`, "</row><!-- x --><row") }},
+			"quotes after": {sheetXML, func(s string) string {
+				return strings.Replace(s, "</sheetData>", "</sheetData><!-- x --><phoneticPr fontId='1'/>", 1)
+			}},
 			"names in singles": {book, inTags(`"`, `'`)},
 		} {
 			odd := patchZip(t, plain, c.part, c.edit)

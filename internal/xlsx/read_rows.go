@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"maps"
+	"regexp"
 	"runtime"
 	"strings"
 	"sync"
@@ -68,7 +69,9 @@ func (p *pkg) worksheet(name string, last int, sh *grid.Sheet, lay *layout, sst 
 	sighted, over := lay.sight != nil, false // over: too much to hold at once
 	read := func(rd *rowsRead, s *scanner) error {
 		rd.pending, rd.err = readRows(&sheetScanner{scanner: s, sst: sst, reading: p.reading}, rd, xfFmt, rich, stale)
-		rd.lay.respelled = s.respelled || s.dec != nil
+		if rd.lay.respelled = s.respelled; s.dec != nil {
+			rd.lay.respelled = p.oddlySpelled(name)
+		}
 		return rd.err
 	}
 	sum := p.sums[strings.ToLower(strings.TrimPrefix(name, "/"))].claim()
@@ -217,6 +220,26 @@ func (p *pkg) worksheet(name string, last int, sh *grid.Sheet, lay *layout, sst 
 	}
 	return head.pending, head.err
 }
+
+// oddlySpelled tells whether a sheet's part that encoding/xml had to read is spelled as
+// what edits its text does not expect. After its rows that is at home with more than
+// the scanner is, as comments, but not with values in single quotes.
+func (p *pkg) oddlySpelled(name string) bool {
+	if p.size(name) > restMost {
+		return true
+	}
+	b, err := p.readSized(name)
+	if err != nil {
+		return true
+	}
+	end := bytes.Index(b, []byte("</sheetData>"))
+	if end < 0 {
+		end = bytes.Index(b, []byte("<sheetData/>"))
+	}
+	return end < 0 || !asExcel(b[:end]) || singleQuoted.Match(b[end:])
+}
+
+var singleQuoted = regexp.MustCompile(`\s[\w:.-]+='`)
 
 // scannerOf reads a piece held whole.
 func scannerOf(b []byte) *scanner { return &scanner{buf: b, end: len(b), readErr: io.EOF} }
