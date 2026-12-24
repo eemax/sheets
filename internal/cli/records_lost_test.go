@@ -46,6 +46,7 @@ func TestRecordsLostAreSaid(t *testing.T) {
 	long += ")"
 	many, refs := ranges()
 	kinds := map[string]struct{ rule, sqref, refs, why string }{
+		"style":  {"", "", strings.ReplaceAll(refs, "$B$", "$Z$"), "its cells are too many ranges for a workbook to remember"},
 		"ranges": {"=$B202>3", many, refs, "its cells are too many ranges for a workbook to remember"},
 		"text":   {long, "A9:C12", "Data!$A$9:$C$12", "it is too long for a workbook to remember"},
 	}
@@ -57,6 +58,8 @@ func TestRecordsLostAreSaid(t *testing.T) {
 		{"ranges", []string{"cond", "Data!B203", "--clear"}},
 		{"ranges", []string{"sheet", "rename", "Data", "A longer name"}},
 		{"text", []string{"rows", "insert", "Data!2", "--count", "900"}},
+		{"style", []string{"rows", "insert", "Data!2", "--count", "900"}},
+		{"style", []string{"cols", "insert", "Data!D"}},
 	} {
 		for _, stream := range []string{"always", "never"} {
 			t.Setenv("SHEETS_STREAM", stream)
@@ -71,10 +74,13 @@ func TestRecordsLostAreSaid(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if err := f.SetConditionalFormat("Data", k.sqref, []excelize.ConditionalFormatOptions{{Type: "formula", Criteria: k.rule, Format: &bold}}); err != nil {
+				comment, says := `cond "`+k.rule+`" bold`, "but sheets fmt will take it off: "
+				if c.kind == "style" {
+					comment, says = "style fill=#12AB34", "but sheets fmt will not keep it: "
+				} else if err := f.SetConditionalFormat("Data", k.sqref, []excelize.ConditionalFormatOptions{{Type: "formula", Criteria: k.rule, Format: &bold}}); err != nil {
 					t.Fatal(err)
 				}
-				if err := f.SetDefinedName(&excelize.DefinedName{Name: "_sheets.000001", RefersTo: k.refs, Comment: `cond "` + k.rule + `" bold`}); err != nil {
+				if err := f.SetDefinedName(&excelize.DefinedName{Name: "_sheets.000001", RefersTo: k.refs, Comment: comment}); err != nil {
 					t.Fatal(err)
 				}
 				book := filepath.Join(t.TempDir(), "book.xlsx")
@@ -95,7 +101,7 @@ func TestRecordsLostAreSaid(t *testing.T) {
 					args = append(args, "--json")
 				}
 				out := run(args...)
-				if n := strings.Count(out, "but sheets fmt will take it off: "+k.why); n != 1 {
+				if n := strings.Count(out, says+k.why); n != 1 {
 					t.Errorf("%s: said %d times\n%.1500s", what, n, out)
 				}
 				if asJSON && !json.Valid([]byte(out)) {
@@ -110,7 +116,7 @@ func TestRecordsLostAreSaid(t *testing.T) {
 						t.Errorf("%s: a record of %d letters over %d is left", what, len(n.Comment), len(n.RefersTo))
 					}
 				}
-				if cfs, err := g.GetConditionalFormats(g.GetSheetName(0)); err != nil || len(cfs) == 0 {
+				if cfs, err := g.GetConditionalFormats(g.GetSheetName(0)); err != nil || c.kind != "style" && len(cfs) == 0 {
 					t.Errorf("%s: the rule is gone: %v", what, err)
 				}
 				g.Close()

@@ -661,6 +661,12 @@ func (e *Editor) relines(target string, cols, whole bool, ins *lineInsert, rewri
 			}
 		}
 		n.RefersTo = rewrite(n.RefersTo, "")
+		if recs, _ := recordsOf([]excelize.DefinedName{n}, func(string) bool { return true }); len(recs) == 1 && recs[0].tooLong() != "" {
+			if err := e.putRecord(recs[0]); err != nil { // which says so
+				return err
+			}
+			continue
+		}
 		if err := putName(&n); err != nil {
 			return err
 		}
