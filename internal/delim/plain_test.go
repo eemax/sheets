@@ -1,7 +1,6 @@
 package delim
 
 import (
-	"bytes"
 	"encoding/csv"
 	"fmt"
 	"io"
@@ -14,9 +13,8 @@ import (
 	"github.com/eemax/sheets/internal/grid"
 )
 
-// The plain way to read and write a CSV file: encoding/csv, and every field
-// looked up by its value. It is what the fast way (split.go, encode.go) is
-// held to, byte for byte.
+// The plain way to read a CSV file: encoding/csv. It is what the fast way
+// (split.go) is held to, byte for byte.
 
 type plainFile struct {
 	Dialect Dialect
@@ -27,7 +25,7 @@ type plainFile struct {
 }
 
 func plainParse(data []byte, path string) (*plainFile, error) {
-	text, enc, bom, err := decode(data)
+	text, enc, bom, err := decode(data, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -116,149 +114,6 @@ func plainKey(v grid.Cell) string {
 	return ""
 }
 
-func plainRowKey(keys []string) string {
-	for len(keys) > 0 && keys[len(keys)-1] == "" {
-		keys = keys[:len(keys)-1]
-	}
-	return strings.Join(keys, "\x1f")
-}
-
-func plainEncode(rows, cols int, value func(row, col int) (grid.Cell, grid.Format, error), d Dialect, orig *plainFile, date1904 bool) ([]byte, error) {
-	// Rows of the original file by their values; texts by value, per column
-	// first.
-	byKey := map[string][]int{}
-	textByCol := map[[2]string]string{}
-	textByKey := map[string]string{}
-	// Rows are as wide as the sheet's values, or as the file's rows were
-	// when its columns did not change (a file can end each row with an
-	// empty field).
-	width := cols
-	origUsed := cols // columns the original file used
-	if orig != nil {
-		used := 0
-		for _, row := range orig.Rows {
-			for c := len(row); c > used; c-- {
-				if row[c-1] != "" {
-					used = c
-					break
-				}
-			}
-		}
-		if used == cols {
-			width = max(cols, orig.width)
-		}
-		origUsed = used
-		for i, row := range orig.Rows {
-			keys := make([]string, len(row))
-			for c, field := range row {
-				v := orig.Dialect.Value(field)
-				k := plainKey(grid.Cell{Kind: v.Kind, Text: v.Text, Num: v.Num, Bool: v.Bool})
-				keys[c] = k
-				if k == "" {
-					continue
-				}
-				if _, ok := textByCol[[2]string{strconv.Itoa(c), k}]; !ok {
-					textByCol[[2]string{strconv.Itoa(c), k}] = field
-				}
-				if _, ok := textByKey[k]; !ok {
-					textByKey[k] = field
-				}
-			}
-			rk := plainRowKey(keys)
-			byKey[rk] = append(byKey[rk], i)
-		}
-	}
-	nl := "\n"
-	if d.CRLF {
-		nl = "\r\n"
-	}
-	var out bytes.Buffer
-	var line bytes.Buffer
-	cw := csv.NewWriter(&line)
-	cw.Comma = d.Comma
-	cw.UseCRLF = d.CRLF
-	for r := 1; r <= rows; r++ {
-		keys := make([]string, cols)
-		fields := make([]string, cols)
-		for c := 1; c <= cols; c++ {
-			v, f, err := value(r, c)
-			if err != nil {
-				return nil, err
-			}
-			k := plainKey(v)
-			keys[c-1] = k
-			// A value the file held keeps the text it had, when that text
-			// shows the value as the cell now does.
-			shows := func(t string, ok bool) bool {
-				return ok && sameLook(look(orig.Dialect.Value(t)), f, v.Kind)
-			}
-			switch t, ok := textByCol[[2]string{strconv.Itoa(c - 1), k}]; {
-			case k == "":
-			case shows(t, ok):
-				fields[c-1] = t
-			default:
-				if t, ok := textByKey[k]; shows(t, ok) {
-					fields[c-1] = t
-				} else {
-					fields[c-1] = Text(v, f, d, date1904)
-				}
-			}
-		}
-		if q := byKey[plainRowKey(keys)]; len(q) > 0 {
-			raw := orig.raw[q[0]]
-			byKey[plainRowKey(keys)] = q[1:]
-			line := string(bytes.TrimRight(raw, "\r\n"))
-			n := len(orig.Rows[q[0]])
-			switch {
-			case cols > origUsed && n > 0 && n < width:
-				// The file gained columns: the row as it was, with empty
-				// fields for them.
-				line += strings.Repeat(string(d.Comma), width-n)
-			case cols < origUsed && n > width:
-				// It lost them: the empty fields at the end go.
-				for k := 0; k < n-width && strings.HasSuffix(line, string(d.Comma)); k++ {
-					line = line[:len(line)-len(string(d.Comma))]
-				}
-			}
-			out.WriteString(line)
-			out.WriteString(nl)
-			continue
-		}
-		for len(fields) < width {
-			fields = append(fields, "")
-		}
-		line.Reset()
-		if err := cw.Write(fields); err != nil {
-			return nil, err
-		}
-		cw.Flush()
-		out.Write(line.Bytes())
-	}
-	b := out.Bytes()
-	if orig != nil {
-		b = append(b, orig.tail...)
-	}
-	if !d.FinalNewline {
-		b = bytes.TrimSuffix(b, []byte(nl))
-	}
-	if e := encoder(d); e != nil {
-		enc, err := e.Bytes(b)
-		if err != nil {
-			for _, r := range string(b) {
-				if _, err := encoder(d).String(string(r)); err != nil {
-					return nil, fmt.Errorf("the file is %s text, which cannot hold %q; leave it out, or convert the file to .xlsx", d.Encoding, r)
-				}
-			}
-			return nil, fmt.Errorf("writing %s: %w", d.Encoding, err)
-		}
-		return enc, nil
-	}
-	if d.BOM {
-		b = append([]byte{0xEF, 0xBB, 0xBF}, b...)
-	}
-	return b, nil
-}
-
 // oddCSV makes a file up, with what CSV files get wrong.
 func oddCSV(rnd *rand.Rand) string {
 	sep := []string{",", ",", ";", "\t", "|"}[rnd.Intn(5)]
@@ -316,6 +171,23 @@ func TestAgainstPlain(t *testing.T) {
 				t.Fatalf("%q, row %d:\nplain %q %q\ngot   %q %q", text, r+1, row, want.raw[r], got.Row(r), got.raw(r))
 			}
 		}
+		// Nothing edited: the file.
+		wb0 := got.Editing("a")
+		u := wb0.Sheets[0].Used()
+		same, err := Encode(max(u.R2, 0), max(u.C2, 0), func(r, c int) (grid.Cell, grid.Format, error) {
+			x := wb0.Sheets[0].Get(r, c)
+			return x, wb0.FormatOf(&x), nil
+		}, got.Dialect, &Origin{File: got}, false)
+		if err != nil || string(same) != text {
+			t.Fatalf("round %d, %q written back as %q (%v)", i, text, same, err)
+		}
+		// Every field as it stands.
+		for r := range got.rows {
+			raws, body, end, _ := rawFields(nil, got.raw(r), string(got.Dialect.Comma))
+			if len(raws) != got.rows[r].fields || body+end != got.raw(r) || strings.Join(raws, string(got.Dialect.Comma)) != body {
+				t.Fatalf("%q: row %q is %q, %q, %q", text, got.raw(r), raws, body, end)
+			}
+		}
 		// The sheet, edited: cells set, rows and columns that moved.
 		wb := got.Editing("a")
 		s := wb.Sheets[0].Clone()
@@ -350,10 +222,27 @@ func TestAgainstPlain(t *testing.T) {
 			cell := s.Get(r, c)
 			return cell, wb.FormatOf(&cell), nil
 		}
-		a, _ := plainEncode(rows, cols, value, want.Dialect, want, false)
-		b, _ := Encode(rows, cols, value, got.Dialect, got, false)
-		if string(a) != string(b) {
-			t.Fatalf("round %d, %q edited:\nplain %q\ngot   %q", i, text, a, b)
+		out, err := Encode(rows, cols, value, got.Dialect, &Origin{File: got}, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// It reads as the sheet: the same values, where a text reads as itself.
+		back, err := ParseAs(out, name, &got.Dialect)
+		if err != nil {
+			t.Fatal(err)
+		}
+		as := back.Workbook("a").Sheets[0]
+		for r := 1; r <= rows; r++ {
+			for c := 1; c <= cols; c++ {
+				v, f, _ := value(r, c)
+				x := as.Get(r, c)
+				v.Text = strings.ReplaceAll(v.Text, "\r\n", "\n") // a line break, however it is written
+				x.Text = strings.ReplaceAll(x.Text, "\r\n", "\n")
+				v.Num, x.Num = v.Num+0, x.Num+0 // -0 is written 0
+				if keyOf(&v) != keyOf(&x) && !(f.Kind != grid.General && v.Kind == grid.Number) {
+					t.Fatalf("round %d, %q edited: %s holds %+v, and the file %q has %+v", i, text, grid.CellName(r, c), v, out, x)
+				}
+			}
 		}
 		// Every value looked up by what is odd in the file alone.
 		few := got.textsFor(nil, got.Dialect, false)

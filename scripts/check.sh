@@ -18,7 +18,7 @@ timed="$timed|TestCheckAgainstLarge|TestLostFeaturesMany|TestChangeLarge"
 timed="$timed|TestGroupManyLines|TestTypedAsExcel|TestLongTexts|TestFoldedAwayOfManyGroups"
 timed="$timed|TestSightLarge|TestPaintStripes|TestDamagedFiles|TestFuzz|TestEditsDeterministic|TestHangIsAFinding|TestSlowEditIsNoHang"
 timed="$timed|TestRunawaysStop|TestRunawaysTogether|TestCostsAreCounted"
-timed="$timed|TestTypedNamesAndTables|TestWarming" # 5 s for the work beside to end
+timed="$timed|TestTypedNamesAndTables|TestWhyAtOnce|TestWarming" # 5 s for the work beside to end
 timed="^($timed)\$"
 
 # The tests of what is done in pieces, side by side: they run once more on one processor
@@ -118,6 +118,12 @@ start() {
   ) &
   pids+=($!)
   labels+=("$label")
+}
+# room: with SHEETS_CHECK_STAGES=n, no more than n stages run at a time (all, by default). On a
+# machine shared with other work: SHEETS_CHECK_STAGES=1 GOMAXPROCS=3 GOFLAGS=-p=1 keeps to 3 cores.
+room() {
+  [ -n "${SHEETS_CHECK_STAGES:-}" ] || return 0
+  while [ "$(jobs -pr | wc -l)" -ge "$SHEETS_CHECK_STAGES" ]; do sleep 1; done
 }
 # show: wait for the stages, print each one's output in the order started, and
 # count its tests.

@@ -45,6 +45,64 @@ stdout 'sections West, East, named in _section'
 exec sheets query report.xlsx 'SELECT _section, SUM(Sales) FROM Sheet1 GROUP BY 1 ORDER BY 1'
 cmp stdout sections.out
 
+# Several workbooks: each table by its workbook's name, or alone where only one
+# has it, or the query's own.
+stdin orders.tsv
+exec sheets write orders.xlsx Orders
+stdin prices.tsv
+exec sheets write prices.xlsx List
+exec sheets query orders.xlsx --with prices.xlsx --with old=last.csv
+cmp stdout beside.out
+exec sheets query orders.xlsx --with prices.xlsx --with old=last.csv 'SELECT o.Item, o.Units * p.Price AS Price, l.Price AS Was FROM Orders o JOIN prices.List p USING (Item) JOIN old.last l USING (Item) ORDER BY 1'
+cmp stdout joined.out
+cp prices.xlsx prices.orig
+exec sheets query orders.xlsx --with prices.xlsx 'SELECT o.Item, o.Units * Price AS Price FROM orders.Orders o JOIN List USING (Item)' --into Sums
+stdout 'types: B currency'
+cmp prices.xlsx prices.orig
+! exec sheets query orders.xlsx --with a=prices.xlsx --with b=prices.xlsx 'SELECT * FROM List'
+stderr '^error: several workbooks have a table of that name: say whose, a.List, b.List$'
+exec sheets query orders.xlsx --with prices.xlsx --with now=orders.xlsx 'SELECT COUNT(*) FROM Orders'
+stdout '^2$'
+! exec sheets query orders.xlsx --with orders.xlsx 'SELECT 1'
+stderr 'goes by the name "orders" already: give this one another, --with name=orders.xlsx'
+! exec sheets query orders.xlsx --with main=prices.xlsx 'SELECT 1'
+stderr 'cannot go by "main"'
+! exec sheets query orders.xlsx --with gone.xlsx 'SELECT 1'
+stderr 'gone.xlsx: no such file'
+! exec sheets query orders.xlsx --with prices.xlsx 'SELECT * FROM prices.Orders'
+stderr 'no such table: prices.Orders \(tables: orders.Orders, orders.Sums, prices.List\)'
+stdin batch.txt
+exec sheets do orders.xlsx
+stdout '^Bag	9$'
+! exec sheets query orders.xlsx 'ATTACH ''x.db'' AS x'
+stderr 'opens no other database'
+! exists x.db
+
+-- batch.txt --
+query 'SELECT Item, Price FROM prices.List' --with prices.xlsx
+-- orders.tsv --
+Item	Units
+Cap	3
+Bag	4
+-- prices.tsv --
+Item	Price
+Cap	$2.50
+Bag	$9.00
+-- last.csv --
+Item;Price
+Cap;1,5
+Bag;8,0
+-- beside.out --
+orders.Orders  Orders!A1:B3 · 2 rows
+  _row INTEGER, Item TEXT, Units INTEGER
+prices.List  List!A1:B3 · 2 rows
+  _row INTEGER, Item TEXT, Price REAL (currency)
+old.last  last!A1:B3 · 2 rows
+  _row INTEGER, Item TEXT, Price REAL
+-- joined.out --
+Item	Price	Was
+Bag	36	8
+Cap	7.5	1.5
 -- report.tsv --
 Product	Units	Sales
 West

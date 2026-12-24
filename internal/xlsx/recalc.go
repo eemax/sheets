@@ -1006,11 +1006,11 @@ func computeResults(st calcState) (calcResult, error) {
 			if v.Kind == grid.Empty {
 				// A formula shows a value; none means the calculator lost
 				// its way.
-				ok, why = false, "the sheets calculator gets no value for it"
+				ok, why = false, noValue
 			}
 		}
 		if ok && st.within != nil && st.within(f.sheet, f.row, f.col) {
-			ok, why = false, "it lies inside another cell's array formula (entered with Ctrl+Shift+Enter), which Excel does not allow"
+			ok, why = false, withinArray
 		}
 		if ok && st.multi != nil && st.multi(f.sheet, f.row, f.col) {
 			// Its other cells hold the rest of its result: laid out, or
@@ -1038,7 +1038,7 @@ func computeResults(st calcState) (calcResult, error) {
 			}
 			switch {
 			case inside != "":
-				ok, why = false, "an array formula over several cells, one of which ("+inside+") holds a formula of its own, which Excel does not allow"
+				ok, why = false, holdsFormula(inside)
 			case can && done:
 				if out.legacy == nil {
 					out.legacy = map[cellKey]laidOut{}

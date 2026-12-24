@@ -2,6 +2,7 @@ package xlsx
 
 import (
 	"errors"
+	"sync/atomic"
 	"time"
 
 	"github.com/eemax/sheets/internal/engine"
@@ -18,6 +19,8 @@ type calc struct {
 
 	at map[cellKey]*formulaAt
 	j  *judge
+	// known is set once they are there.
+	known atomic.Bool
 }
 
 func (c *calc) Resolve(sheet string, row, col int) (grid.Cell, error) {
@@ -34,8 +37,6 @@ func (c *calc) Resolve(sheet string, row, col int) (grid.Cell, error) {
 
 // analyse prepares the engine and the judge over the workbook's formulas.
 func (c *calc) analyse() {
-	c.at = map[cellKey]*formulaAt{}
-	pending := map[*formulaAt]bool{}
 	var list []*formulaAt
 	if c.wb == nil {
 		c.wb = &grid.Workbook{}
@@ -45,16 +46,31 @@ func (c *calc) analyse() {
 			if cell.Formula == "" {
 				return
 			}
-			f := &formulaAt{sheet: s.Name, row: r, col: col, text: cell.Formula, pending: cell.Pending, stored: valueOf(*cell), staleRes: staleOf(*cell), unprefixed: cell.Unprefixed}
-			c.at[keyOf(s.Name, r, col)] = f
-			list = append(list, f)
-			if cell.Pending {
-				pending[f] = true
-			}
+			list = append(list, formulaCell(s.Name, r, col, cell))
 		})
 	}
 	rs := wbResolver(c.wb)
 	setCalc(list, rs)
+	c.over(list, rs)
+}
+
+// formulaCell is a formula cell as the calculator takes it.
+func formulaCell(sheet string, row, col int, cell *grid.Cell) *formulaAt {
+	return &formulaAt{sheet: sheet, row: row, col: col, text: cell.Formula, pending: cell.Pending, stored: valueOf(*cell), staleRes: staleOf(*cell), unprefixed: cell.Unprefixed}
+}
+
+// over prepares them over some formulas, whose calc is set: all, or those that
+// one of them stands on.
+func (c *calc) over(list []*formulaAt, rs *resolver) {
+	defer c.known.Store(true)
+	c.at = map[cellKey]*formulaAt{}
+	pending := map[*formulaAt]bool{}
+	for _, f := range list {
+		c.at[keyOf(f.sheet, f.row, f.col)] = f
+		if f.pending {
+			pending[f] = true
+		}
+	}
 	plan := newPlan(list, rs, pending)
 	book := &gridBook{wb: c.wb, text: func(sheet string, row, col int, text string) string {
 		if f := c.at[keyOf(sheet, row, col)]; f != nil {

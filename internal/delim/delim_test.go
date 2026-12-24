@@ -28,7 +28,7 @@ func encodeSame(t *testing.T, f *File, change func(s *grid.Sheet)) string {
 	out, err := Encode(rows, cols, func(r, c int) (grid.Cell, grid.Format, error) {
 		x := s.Get(r, c)
 		return x, wb.FormatOf(&x), nil
-	}, f.Dialect, f, false)
+	}, f.Dialect, &Origin{File: f}, false)
 	if err != nil {
 		t.Fatal(err)
 	}

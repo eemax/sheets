@@ -23,6 +23,7 @@ type folder struct {
 	name  string            // and what it is called
 	given map[string][]byte // by the name the command uses
 	made  map[string][]byte
+	ways  map[string]any // how those that are CSV files are written, where that is known (xlsx.State.Manner)
 }
 
 // readFile reads a file a command names.
@@ -101,7 +102,9 @@ func (f *folder) hold() (end func()) {
 	var held []*xlsx.Batch
 	for name, data := range f.given {
 		if isWorkbookPath(name) {
-			held = append(held, xlsx.Hold(f.dir+name, xlsx.NewState(data)))
+			st := xlsx.NewState(data)
+			st.SetManner(f.ways[name])
+			held = append(held, xlsx.Hold(f.dir+name, st))
 		}
 	}
 	return func() {

@@ -63,7 +63,7 @@ var sightExempt = map[string][2]string{
 	"table remove": {"table remove B Deals", "looks"}, // the cells look the same: what the table gave them is their own
 	"table rename": {"table rename B Deals Sold", ""}, "table style": {"table style B Deals TableStyleLight9", ""},
 	"chart add": {"chart add B Data!A1:C9 --type bar --at H2", ""}, "chart set": {"", "takes a chart: over the cells"}, "chart delete": {"", "takes a chart: over the cells"},
-	"check": {"check B", ""}, "convert": {"", "another file"}, "agent-docs": {"", "no file"}, "render": {"", "another file"},
+	"check": {"check B", ""}, "convert": {"", "another file"}, "agent-docs": {"", "no file"}, "functions": {"", "no file"}, "render": {"", "another file"},
 	"chart list": {"chart list B", ""}, "diff": {"diff B B", ""}, "find": {"find B n5", ""}, "info": {"info B", ""}, "lint": {"lint B", ""},
 	"peek": {"peek B", ""}, "read": {"read B Data", ""},
 }

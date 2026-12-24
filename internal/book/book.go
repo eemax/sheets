@@ -224,19 +224,25 @@ func Open(path string) (*grid.Workbook, error) {
 		if err != nil {
 			return nil, err
 		}
-		return openCSV(path, data)
+		return openCSV(path, data, mannerOf(path))
 	}
 	return xlsx.Read(path)
 }
 
 // OpenBytes reads a workbook held in memory; name gives its format.
 func OpenBytes(name string, data []byte) (*grid.Workbook, error) {
+	return OpenKnown(name, data, nil)
+}
+
+// OpenKnown is OpenBytes of a version whose manner is known (see
+// xlsx.State.Manner).
+func OpenKnown(name string, data []byte, manner any) (*grid.Workbook, error) {
 	kind, err := format(name)
 	if err != nil {
 		return nil, err
 	}
 	if kind == "csv" {
-		return openCSV(name, data)
+		return openCSV(name, data, manner)
 	}
 	wb, err := xlsx.ReadBytes(data)
 	if err != nil {

@@ -96,6 +96,13 @@ edit with `to finish:` lines: run those commands, or the edit is half done.
 - `--into Sheet` replaces that sheet with the result, `--into Sheet!C5`
   writes it at that cell. Columns named like a source column keep its
   number format.
+- `--with prices.xlsx` reads another workbook beside it (again for more, a
+  CSV file too), by its file's name, or by one given: `--with old=jan.xlsx`.
+  Its tables are `prices.List`; a table named alone is the first file's, or
+  that of the only workbook that has it. Nothing is written to the others.
+
+      sheets query orders.xlsx --with prices.xlsx 'SELECT o.Item, o.Units * p.Price AS Total FROM Orders o JOIN prices.List p USING (Item)'
+
 - Prefer `query` over reading rows to aggregate, filter or join: the
   answer is a few lines whatever the size of the table.
 
@@ -567,11 +574,13 @@ cells. Excel 365 comment threads are listed but cannot be changed.
     sheets sort data.csv data Amount:desc
     sheets convert data.csv data.xlsx      # then: sheets fmt data.xlsx
     sheets convert book.xlsx sales.csv --sheet Sales
+    sheets convert book.xlsx sales.csv --like original.csv
 
 - A .csv or .tsv file is one sheet named after the file. Reading commands,
   `write`, `set`, `sort`, `replace`, `clear`, `copy`, `move`, `rows` and
-  `cols` work on it directly. Its delimiter (also `;` with decimal commas), encoding
-  and line breaks are kept, and rows no edit touched stay byte for byte.
+  `cols` work on it directly. Its delimiter (also `;` with decimal commas), quotes,
+  encoding and line breaks are kept, and rows no edit touched stay byte for
+  byte. A character its encoding lacks is refused, and named.
 - A CSV file holds values only: formulas are saved as their results, and
   formatting, charts or more sheets need `convert` to .xlsx first. Its
   change report counts the cells written, and nothing more.
@@ -580,7 +589,10 @@ cells. Excel 365 comment threads are listed but cannot be changed.
   raises every price by 5%. New values take the style of their column
   (`1.311,45` in a `1.249,00` column).
 - `convert` to CSV writes plain values (1200, 2026-03-01, 12%); `--bom`
-  helps Excel read accented letters.
+  helps Excel read accented letters. `--like original.csv` writes the way
+  that file is written, and rows it holds too as they stand there: for a
+  workbook made of a CSV file that goes back where it came from. From CSV to
+  CSV all stays as it is, unless `--delimiter` or `--bom` ask otherwise.
 
 ## Checking: check, lint and diff
 
@@ -618,6 +630,9 @@ cells. Excel 365 comment threads are listed but cannot be changed.
   - everything `lint` finds, formula errors and missing prefixes included.
 
   It exits 1 on errors, as `lint` does (`--fail-on warning|note|never`).
+- `sheets check book.xlsx Sales!D5` says of one cell alone why its result is
+  not known, and which cell that comes from. `sheets functions` lists what the
+  calculator has, with arguments; `sheets functions sum` those named so.
 - `check --fix` stores every result sheets can compute and adds missing
   prefixes, as one change (`undo` takes it back), and lists what it
   changed, then what is left. A result Excel stored is never replaced, and

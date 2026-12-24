@@ -16,8 +16,8 @@ import (
 // edited as they are (xlsx.Values) and written back as the file's own dialect
 // when saved; rows no edit changed stay as they were.
 
-func openCSV(path string, data []byte) (*grid.Workbook, error) {
-	f, err := delim.Parse(data, path)
+func openCSV(path string, data []byte, manner any) (*grid.Workbook, error) {
+	f, err := delim.ParseAs(data, path, dialectOf(manner))
 	if err != nil {
 		return nil, err
 	}
@@ -26,6 +26,22 @@ func openCSV(path string, data []byte) (*grid.Workbook, error) {
 	wb.Size = int64(len(data))
 	return wb, nil
 }
+
+// dialectOf is what a version held in memory is known to be written in.
+func dialectOf(manner any) *delim.Dialect {
+	d, _ := manner.(*delim.Dialect)
+	return d
+}
+
+// mannerOf is that of the version held under a path, if one is.
+func mannerOf(path string) any {
+	st, _ := xlsx.HeldState(path)
+	return st.Manner()
+}
+
+// DialectOf is what the version of a CSV file held under a path is known to be
+// written in, else nil.
+func DialectOf(path string) *delim.Dialect { return dialectOf(mannerOf(path)) }
 
 // errCSV refuses what a CSV file cannot hold.
 func errCSV(path, what string) error {
@@ -49,7 +65,7 @@ func editCSV(path string, create bool) (Editor, error) {
 	var wb *grid.Workbook
 	switch {
 	case err == nil:
-		if c.orig, err = delim.Parse(data, path); err != nil {
+		if c.orig, err = delim.ParseAs(data, path, dialectOf(mannerOf(path))); err != nil {
 			return nil, err
 		}
 		if rows, cols := c.orig.Len(), c.orig.Cols(); rows > grid.MaxRows || cols > grid.MaxCols {
@@ -214,7 +230,7 @@ func (c *csvEditor) Save(dryRun bool) error {
 		}
 		return *cell, wb.FormatOf(cell), nil
 	}
-	out, err := delim.Encode(rows, cols, value, c.dialect, c.orig, wb.Date1904)
+	out, err := delim.Encode(rows, cols, value, c.dialect, c.origin(), wb.Date1904)
 	if err != nil {
 		return fmt.Errorf("%s: %w", c.path, err)
 	}
@@ -234,10 +250,37 @@ func (c *csvEditor) Save(dryRun bool) error {
 		c.warnings = append(c.warnings, fmt.Sprintf("%s is a CSV file, which holds values: %s saved as %s, not as %s (convert the file to .xlsx to keep formulas)",
 			c.path, strings.Join(list, ", "), map[bool]string{true: "its result", false: "their results"}[len(formulas) == 1], map[bool]string{true: "a formula", false: "formulas"}[len(formulas) == 1]))
 	}
+	if c.orig != nil && c.orig.Broken {
+		c.warnings = append(c.warnings, fmt.Sprintf("%s is %s text with characters cut in half, which are written as U+FFFD", c.path, c.dialect.Encoding))
+	}
 	if dryRun {
 		return nil
 	}
-	return xlsx.WriteFile(c.path, out)
+	if err := xlsx.WriteFile(c.path, out); err != nil {
+		return err
+	}
+	xlsx.SetManner(c.path, &c.dialect)
+	return nil
+}
+
+// origin is the file as it was, and where the edits put its rows and columns.
+func (c *csvEditor) origin() *delim.Origin {
+	if c.orig == nil {
+		return nil
+	}
+	t := c.orig.Trail()
+	for _, ef := range c.Values.Effects() {
+		for _, w := range ef.Went {
+			whole := w.R1 == 0 && w.C1 == 0
+			switch {
+			case w.Sorted && w.First == 1 && w.Last == grid.MaxCols:
+				t.Sorted(w.Src.R1, w.Rows)
+			case !w.Sorted && !w.Put && w.N != 0 && whole:
+				t.Lines(w.Cols, w.At, w.N)
+			}
+		}
+	}
+	return &delim.Origin{File: c.orig, Rows: t.Rows, Cols: t.Cols}
 }
 
 func (c *csvEditor) Warnings() []string {

@@ -1,0 +1,19 @@
+# The functions sheets calculates, as Excel shows them while one is typed.
+exec sheets functions lookup
+cmp stdout lookup.out
+exec sheets functions --json sumifs
+stdout '^\[{"name":"SUMIFS","forms":\["SUMIFS\(sum_range, criteria_range1, criteria1, ...\)"\]}\]$'
+exec sheets functions
+stdout '^SUM\(number1, \[number2\], ...\)$'
+stdout '^TODAY\(\)$'
+! stdout ANCHORARRAY
+! stdout CUBEVALUE
+! exec sheets functions cube
+stderr 'sheets calculates no function named like "cube"'
+
+-- lookup.out --
+HLOOKUP(lookup_value, table_array, row_index_num, [range_lookup])
+LOOKUP(lookup_value, lookup_vector, [result_vector])
+LOOKUP(lookup_value, array)
+VLOOKUP(lookup_value, table_array, col_index_num, [range_lookup])
+XLOOKUP(lookup_value, lookup_array, return_array, [if_not_found], [match_mode], [search_mode])

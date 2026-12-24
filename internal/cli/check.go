@@ -93,7 +93,7 @@ func (a *app) checkCmd() *cobra.Command {
 		receipt string
 	)
 	cmd := &cobra.Command{
-		Use:   "check <file>",
+		Use:   "check <file> [cell]",
 		Short: "Check formula results and problems; --fix stores every result sheets can compute",
 		Long: `Check a workbook, whatever wrote it, before handing it over: formulas with
 no stored result (openpyxl stores none, so pandas and previews read blanks)
@@ -108,6 +108,11 @@ nothing else changes. Running it again changes nothing.
 
 Exits 1 on errors, as lint does (--fail-on warning|note|never). On a CSV
 file it runs lint.
+
+With a cell, it says of that one alone why its result is not known, and which
+cell that comes from, without checking the rest: it exits 0.
+
+  sheets check book.xlsx Sales!D5
 
 --against before.xlsx reports what changed since that version, whoever
 wrote either file: inputs and formulas that changed; computed values that
@@ -131,8 +136,14 @@ show (a validation, a shape lost) it says in words.
 
   sheets check book.xlsx --against before.xlsx
   sheets check book.xlsx --against before.xlsx --receipt receipt.md`,
-		Args: cobra.ExactArgs(1),
+		Args: cobra.RangeArgs(1, 2),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if len(args) == 2 {
+				if err := idle(cmd, "with a cell, of which it only says why its result is not known", "fix", "against", "receipt", "fail-on"); err != nil {
+					return err
+				}
+				return a.whyUnknown(args[0], args[1])
+			}
 			threshold := lint.Severity(99)
 			if failOn != "never" {
 				s, ok := lint.ParseSeverity(failOn)
@@ -216,6 +227,59 @@ show (a validation, a shape lost) it says in words.
 	f.StringVar(&receipt, "receipt", "", "with --against: write the report as Markdown for a person, with before and after pictures beside it")
 	f.StringVar(&failOn, "fail-on", "error", "exit 1 on findings this severe: error, warning, note or never")
 	return cmd
+}
+
+// cellReason is what check says of one cell.
+type cellReason struct {
+	Cell    string `json:"cell"`
+	Formula string `json:"formula,omitempty"`
+	Unknown bool   `json:"unknown"`
+	Why     string `json:"why,omitempty"`
+	From    string `json:"from,omitempty"` // the cell that comes from
+}
+
+// whyUnknown says why the result of one cell is not known.
+func (a *app) whyUnknown(path, ref string) error {
+	wb, err := open(path)
+	if err != nil {
+		return err
+	}
+	s, rg, _, err := target(wb, ref)
+	if err != nil {
+		return err
+	}
+	if rg.R1 != rg.R2 || rg.C1 != rg.C2 {
+		return fmt.Errorf("%s is more than one cell: give one, or none to check the whole workbook", ref)
+	}
+	name := func(sheet string, row, col int) string {
+		return grid.FormatRef(sheet, grid.Range{R1: row, C1: col, R2: row, C2: col})
+	}
+	res := cellReason{Cell: name(s.Name, rg.R1, rg.C1)}
+	if c := s.At(rg.R1, rg.C1); c != nil && c.Formula != "" {
+		res.Formula = "=" + formula.ShowAt(c.Formula)
+	}
+	why, from := xlsx.WhyUnknown(wb, s.Name, rg.R1, rg.C1, nil)
+	if why != "" {
+		res.Unknown, res.Why, res.From = true, why, name(from.Sheet, from.Row, from.Col)
+	}
+	switch {
+	case a.json:
+		return a.printJSON(res)
+	case res.Formula == "":
+		a.printf("%s holds no formula\n", res.Cell)
+	case !res.Unknown:
+		v := wb.Value(s, rg.R1, rg.C1)
+		a.printf("%s %s has a result: %s\n", res.Cell, res.Formula, grid.Display(v, wb.FormatOf(v), wb.Date1904))
+	case res.From == res.Cell:
+		a.printf("%s %s has no result sheets can know: %s\n", res.Cell, res.Formula, res.Why)
+	default:
+		at, there := wb.Sheet(from.Sheet), ""
+		if at != nil {
+			there = " =" + formula.ShowAt(at.Get(from.Row, from.Col).Formula)
+		}
+		a.printf("%s %s has no result sheets can know, for it reads %s%s: %s\n", res.Cell, res.Formula, res.From, there, res.Why)
+	}
+	return nil
 }
 
 // checkFile checks a file, fixing it with fix; it gives the results too
@@ -595,32 +659,8 @@ func differFindings(ds []xlsx.Difference) []checkFinding {
 // rootReason is why a result is unknown at its source: "it reads X,
 // whose result is unknown here (why)" gives why, and via.
 func rootReason(why string) (root string, via bool) {
-	const mark = ", whose result is unknown here ("
-	for strings.HasPrefix(why, "it reads ") {
-		i := strings.Index(why, mark)
-		if i < 0 {
-			break
-		}
-		// The parenthesis that closes the one the mark opens.
-		inner, depth, end := why[i+len(mark):], 1, -1
-		for k, r := range inner {
-			switch r {
-			case '(':
-				depth++
-			case ')':
-				depth--
-			}
-			if depth == 0 {
-				end = k
-				break
-			}
-		}
-		if end < 0 {
-			break
-		}
-		why, via = inner[:end], true
-	}
-	return why, via
+	root, from := xlsx.RootReason(why)
+	return root, from != ""
 }
 
 // whenExcel says when Excel gives formulas unknown for a reason their

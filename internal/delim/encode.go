@@ -1,13 +1,10 @@
 package delim
 
 import (
-	"bytes"
-	"encoding/csv"
 	"errors"
 	"fmt"
 	"hash/maphash"
 	"math"
-	"strings"
 
 	"github.com/eemax/sheets/internal/grid"
 )
@@ -84,8 +81,8 @@ type matcher struct {
 	buf   []key
 }
 
-func newMatcher(f *File) *matcher {
-	m := &matcher{f: f, first: make(map[uint64]int32, len(f.rows)), next: make([]int32, len(f.rows)), taken: make([]bool, len(f.rows))}
+func newMatcher(f *File, taken []bool) *matcher {
+	m := &matcher{f: f, first: make(map[uint64]int32, len(f.rows)), next: make([]int32, len(f.rows)), taken: taken}
 	for i := len(f.rows) - 1; i >= 0; i-- {
 		m.buf = f.keysOf(i, m.buf)
 		h := rowHash(m.buf)
@@ -224,122 +221,54 @@ func (t *texts) keep(col int, v *grid.Cell, fm grid.Format) (string, bool) {
 	return "", false
 }
 
+// Origin is the file a sheet was read from (with Editing), and where its lines
+// went since: what of it is still there is written as it was.
+type Origin struct {
+	File *File
+	// Rows and Cols tell of each row and column of the sheet which of the
+	// file's it is, from 1, 0 for a new one; beyond their end all are new. nil:
+	// each is where it was.
+	Rows, Cols []int32
+	// AnyLook: a value that is the one the file has keeps its text whatever
+	// format its cell has now. Else 0.12 no longer stands for a cell shown as 12%.
+	AnyLook bool
+}
+
 // Encode writes the values of a sheet as a file of dialect d: every row
-// from row 1, every column from A. orig, when given, is the file the
-// sheet was read from (with Editing): a row whose values are those of one of
-// its rows is written as that row was, byte for byte, and other values keep
-// the text they had in it (1,200 stays 1,200). value gives a cell's value,
-// more than once if asked; it returns ErrUnknown for one sheets cannot know.
-func Encode(rows, cols int, value func(row, col int) (grid.Cell, grid.Format, error), d Dialect, orig *File, date1904 bool) ([]byte, error) {
-	// Rows are as wide as the sheet's values, or as the file's rows were
-	// when its columns did not change (a file can end each row with an
-	// empty field).
-	width := cols
-	origUsed := cols    // columns the original file used
-	var same []int32    // the row of the file each row is, -1 for none
-	var fields *texts   // what the others' values were written as
-	keys := []key(nil)  // of a row
-	size := rows * cols // about
-	if orig != nil {
-		if orig.sheet == nil {
-			orig.Editing("")
-		}
-		size = len(orig.text) + len(orig.text)/16
-		if origUsed = orig.used; origUsed == cols {
-			width = max(cols, orig.width)
-		}
-		m := newMatcher(orig)
-		same = make([]int32, rows)
-		want, other := map[key]bool{}, 0
-		for r := range same {
-			keys = keys[:0]
-			for c := 1; c <= cols; c++ {
-				v, _, err := value(r+1, c)
-				if err != nil {
-					return nil, err
-				}
-				keys = append(keys, keyOf(&v))
-			}
-			if same[r] = m.take(trimmed(keys)); same[r] >= 0 {
-				continue
-			}
-			if other += cols; other > fewCells {
-				want = nil
-				continue
-			}
-			for _, k := range keys {
-				want[k] = true
-			}
-		}
-		if other > 0 {
-			fields = orig.textsFor(want, d, date1904)
-		}
-	}
-	nl := "\n"
+// from row 1, every column from A. value gives a cell's value, more than once if
+// asked; it returns ErrUnknown for one sheets cannot know.
+//
+// orig, when given, is where the sheet comes from. A row that holds what it held
+// there is written byte for byte, its line break included, and so is every
+// field of the others that does: "a" keeps its quotes and 1,200 its comma. What
+// is new is quoted as its neighbours are. A row that is not known to be one of the
+// file's, and has the values of one that is gone, is written as that was.
+func Encode(rows, cols int, value func(row, col int) (grid.Cell, grid.Format, error), d Dialect, orig *Origin, date1904 bool) ([]byte, error) {
+	w := &writer{d: d, sep: string(d.Comma), nl: "\n", date1904: date1904, value: value, cols: cols, width: cols}
 	if d.CRLF {
-		nl = "\r\n"
+		w.nl = "\r\n"
 	}
-	var out bytes.Buffer
-	out.Grow(size)
-	cw := csv.NewWriter(&out)
-	cw.Comma = d.Comma
-	cw.UseCRLF = d.CRLF
-	record := make([]string, width)
-	for r := 1; r <= rows; r++ {
-		if orig != nil && same[r-1] >= 0 {
-			i := int(same[r-1])
-			line := strings.TrimRight(orig.raw(i), "\r\n")
-			n := orig.rows[i].fields
-			more := 0
-			switch {
-			case cols > origUsed && n > 0 && n < width:
-				// The file gained columns: the row as it was, with empty
-				// fields for them.
-				more = width - n
-			case cols < origUsed && n > width:
-				// It lost them: the empty fields at the end go.
-				for k := 0; k < n-width && strings.HasSuffix(line, string(d.Comma)); k++ {
-					line = line[:len(line)-len(string(d.Comma))]
-				}
-			}
-			out.WriteString(line)
-			for range more {
-				out.WriteRune(d.Comma)
-			}
-			out.WriteString(nl)
-			continue
-		}
-		for c := 1; c <= cols; c++ {
-			v, f, err := value(r, c)
-			if err != nil {
-				return nil, err
-			}
-			record[c-1] = ""
-			if keyOf(&v) == (key{}) {
-				continue
-			}
-			// A value the file held keeps the text it had, when that text
-			// shows the value as the cell now does.
-			t, ok := "", false
-			if fields != nil {
-				t, ok = fields.keep(c-1, &v, f)
-			}
-			if !ok {
-				t = Text(v, f, d, date1904)
-			}
-			record[c-1] = t
-		}
-		if err := cw.Write(record); err != nil {
-			return nil, err
-		}
-		cw.Flush()
+	w.inner = w.nl
+	var err error
+	if orig == nil {
+		err = w.fresh(rows)
+	} else {
+		err = w.over(rows, orig)
 	}
-	b := out.Bytes()
-	if orig != nil {
-		b = append(b, orig.tail...)
+	if err != nil {
+		return nil, err
 	}
-	if !d.FinalNewline {
-		b = bytes.TrimSuffix(b, []byte(nl))
+	return d.bytes(w.out)
+}
+
+// bytes is a text in the file's encoding.
+func (d Dialect) bytes(b []byte) ([]byte, error) {
+	if d.Encoding == "windows-1252" {
+		out, no, ok := toANSI(b)
+		if !ok {
+			return nil, fmt.Errorf("the file is %s text, which cannot hold %q; leave it out, or convert the file to .xlsx", d.Encoding, no)
+		}
+		return out, nil
 	}
 	if e := encoder(d); e != nil {
 		enc, err := e.Bytes(b)

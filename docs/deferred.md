@@ -274,6 +274,17 @@ from here when there is time; the reasons still apply unless noted.
   these refuse a file with such a text; a `copy` native to CSV would not have to.
 - `do` on a CSV reads and writes it again in memory for each command: ten edits
   of a 200,000-row file take about 11 s, where one takes 1.2.
+- A CSV file whose rows end in a bare CR (Macs before 2001) is read as one row.
+- A tab or `|` file with `1,5` in it is read as text there: its commas may be
+  decimal, or part of a list. It is written back as it was.
+- `convert --like` cannot tell rows of equal values apart: the first are taken
+  for the first.
+- `Why`, asked of a total before its cell was, finds the first unknown result among the
+  first 3,000 formulas in milliseconds. One further down takes what `Cell` takes, and so
+  does a circular reference anywhere in the workbook.
+- `query` loads the tables it names anew each time (about 1 s for 100,000 rows),
+  and reads at most ten workbooks in one statement. `--table` names cells of the
+  query's own workbook only.
 - `render` draws .xlsx only; a CSV file has no formatting to draw.
 - `render` takes the text of formulas without a result from excelize, not from
   sheets' own engine, which has them already. Using those would save opening the
