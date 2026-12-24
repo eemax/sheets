@@ -3,8 +3,10 @@ package xlsx
 import (
 	"archive/zip"
 	"bytes"
+	"encoding/xml"
 	"fmt"
 	"html"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -463,6 +465,15 @@ func TestFilterRespelled(t *testing.T) {
 			"quotes after": {sheetXML, func(s string) string {
 				return strings.Replace(s, "</sheetData>", "</sheetData><!-- x --><phoneticPr fontId='1'/>", 1)
 			}},
+			"a blank in the end of rows": {sheetXML, func(s string) string { return strings.ReplaceAll(s, "</row>", "</row >") }},
+			"a > in a value": {sheetXML, func(s string) string {
+				return strings.NewReplacer("<row ", `<row x="a>b" `).Replace(s)
+			}},
+			"and of cells":    {sheetXML, func(s string) string { return strings.ReplaceAll(s, "</c>", "</c\n>") }},
+			"and of all rows": {sheetXML, func(s string) string { return strings.ReplaceAll(s, "</sheetData>", "</sheetData >") }},
+			"and of the sheets": {book, func(s string) string {
+				return strings.NewReplacer("</sheets>", "</sheets >", "</definedNames>", "</definedNames >").Replace(s)
+			}},
 			"names in singles": {book, inTags(`"`, `'`)},
 		} {
 			odd := patchZip(t, plain, c.part, c.edit)
@@ -500,4 +511,156 @@ func TestFilterRespelled(t *testing.T) {
 			}
 		}
 	}
+}
+
+// A filter there already, on a sheet spelled otherwise: applied again, chosen anew and
+// cleared, it leaves the part an XML reader opens, and what the plain sheet has.
+func TestFilterRespelledAgain(t *testing.T) {
+	plain, err := os.ReadFile("testdata/choir.xlsx")
+	must(t, err)
+	wb, err := ReadBytes(plain)
+	must(t, err)
+	sheet := wb.Sheets[0].Name
+	const sheetXML = "xl/worksheets/sheet1.xml"
+	o := FilterOptions{Range: grid.Range{R1: 2, C1: 1, R2: 8, C2: 3}, Set: []FilterChoice{{Col: 1, Cond: "<> Bo"}}}
+	plain, _, _ = filteredWith(t, plain, sheet, o, false)
+	// Changed by a hand too, as the others are: its results are nobody's word.
+	plain = patchZip(t, plain, sheetXML, func(s string) string { return strings.Replace(s, "<sheetData>", "<sheetData >", 1) })
+	tags := regexp.MustCompile(`<[a-zA-Z/][^>]*>`)
+	spell := func(from ...string) func(string) string {
+		return func(s string) string { return tags.ReplaceAllStringFunc(s, strings.NewReplacer(from...).Replace) }
+	}
+	ends := regexp.MustCompile(`</([a-zA-Z]+)>`)
+	for what, edit := range map[string]func(string) string{
+		"single quotes": spell(`"`, `'`),
+		"lines":         spell(` `, "\n"),
+		"blanks at =":   spell(`="`, ` = "`),
+		"ends":          func(s string) string { return ends.ReplaceAllString(s, "</$1 >") },
+		"all": func(s string) string {
+			return ends.ReplaceAllString(spell(`="`, " =\t'", `"`, `'`, ` `, "\n ")(s), "</$1\n>")
+		},
+	} {
+		odd := patchZip(t, plain, sheetXML, edit)
+		for how, o := range map[string]FilterOptions{"again": {Reapply: true}, "the same": o, "off": {Off: true}, "clear": {All: true},
+			"another": {Range: o.Range, Set: []FilterChoice{{Col: 1, Cond: "= Bo"}}}} {
+			var got [2]string
+			for i, data := range [][]byte{plain, odd} {
+				out, said, _ := filteredWith(t, data, sheet, o, false)
+				part := partOf(t, out, sheetXML)
+				d := xml.NewDecoder(strings.NewReader(part))
+				for {
+					tok, err := d.Token()
+					if err == io.EOF {
+						break
+					}
+					must(t, err)
+					el, _ := tok.(xml.StartElement)
+					met := map[xml.Name]bool{}
+					for _, a := range el.Attr {
+						if met[a.Name] {
+							t.Errorf("%s, %s: <%s> has %s twice", what, how, el.Name.Local, a.Name.Local)
+						}
+						met[a.Name] = true
+					}
+				}
+				again, err := ReadBytes(out)
+				must(t, err)
+				s := again.Sheets[0]
+				got[i] = fmt.Sprint(said, s.HiddenRows, s.Filter, strings.Contains(part, "filterMode"), strings.Count(part, "<filterColumn"))
+			}
+			if got[0] != got[1] {
+				t.Errorf("%s, %s:\n%s\nand not\n%s", what, how, got[1], got[0])
+			}
+		}
+	}
+}
+
+// Rows put in and taken out move the filter, the names and the tables of a workbook
+// however its parts are spelled.
+func TestLinesRespelled(t *testing.T) {
+	filtered, err := os.ReadFile("testdata/choir.xlsx")
+	must(t, err)
+	o := FilterOptions{Range: grid.Range{R1: 2, C1: 1, R2: 8, C2: 3}, Set: []FilterChoice{{Col: 1, Cond: "<> Bo"}}}
+	filtered, _, _ = filteredWith(t, filtered, "Attendance", o, false)
+	tables, err := os.ReadFile("testdata/tables.xlsx")
+	must(t, err)
+	named, err := os.ReadFile("testdata/names.xlsx")
+	must(t, err)
+	tags := regexp.MustCompile(`<[a-zA-Z][^>]*>`)
+	parts := regexp.MustCompile(`^xl/(?:workbook|worksheets/sheet\d+|tables/table\d+)\.xml$`)
+	tried := 0
+	for file, data := range map[string][]byte{"filtered": filtered, "tables": tables, "named": named} {
+		zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+		must(t, err)
+		moved := func(data []byte) (out string) {
+			for _, del := range []bool{false, true} {
+				at := filepath.Join(t.TempDir(), "a.xlsx")
+				must(t, os.WriteFile(at, data, 0o644))
+				e, err := OpenAuto(at, data)
+				must(t, err)
+				e.allow(time.Hour)
+				for _, s := range e.Workbook().Sheets {
+					if del {
+						err = e.DeleteRows(s.Name, 4, 4)
+					} else {
+						err = e.InsertRows(s.Name, 4, 2)
+					}
+					if err != nil {
+						out += fmt.Sprintln(err)
+					}
+				}
+				must(t, e.Save(false))
+				e.Close()
+				b, err := os.ReadFile(at)
+				must(t, err)
+				wb, err := ReadBytes(b)
+				must(t, err)
+				out += fmt.Sprintln(wb.Names, strings.Count(partOf(t, b, "xl/workbook.xml"), "_FilterDatabase"))
+				for _, m := range definedNameEl.FindAllStringSubmatch(partOf(t, b, "xl/workbook.xml"), -1) {
+					if strings.Contains(m[2], "_FilterDatabase") {
+						out += m[3] + "\n"
+					}
+				}
+				for _, s := range wb.Sheets {
+					out += fmt.Sprintln(s.Name, s.Filter, s.HiddenRows)
+					for _, x := range s.Tables {
+						out += fmt.Sprintln(x.Name, x.Range, x.FilterXML)
+					}
+					s.Each(s.Used(), func(r, c int, x *grid.Cell) { out += fmt.Sprintln(r, c, x.Kind, x.Num, x.Text, x.Formula) })
+				}
+			}
+			return out
+		}
+		want := moved(data)
+		for _, f := range zr.File {
+			if !parts.MatchString(f.Name) {
+				continue
+			}
+			for what, r := range map[string]*strings.Replacer{
+				"single quotes": strings.NewReplacer(`="`, `='`, `"`, `'`),
+				"blanks at =":   strings.NewReplacer(`="`, ` = "`),
+				"lines":         strings.NewReplacer(` `, "\n"),
+			} {
+				tried++
+				odd := patchZip(t, data, f.Name, func(s string) string { return tags.ReplaceAllStringFunc(s, r.Replace) })
+				if got := moved(odd); got != want {
+					t.Errorf("%s, %s of %s: %s", file, what, f.Name, firstApart(got, want))
+				}
+			}
+		}
+	}
+	if tried < 20 {
+		t.Errorf("only %d tried", tried)
+	}
+}
+
+// firstApart is the first line two texts differ in.
+func firstApart(got, want string) string {
+	g, w := strings.Split(got, "\n"), strings.Split(want, "\n")
+	for i := range min(len(g), len(w)) {
+		if g[i] != w[i] {
+			return fmt.Sprintf("line %d is %q and not %q", i+1, g[i], w[i])
+		}
+	}
+	return fmt.Sprintf("%d lines and not %d", len(g), len(w))
 }

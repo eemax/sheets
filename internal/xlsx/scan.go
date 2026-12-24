@@ -33,7 +33,7 @@ type scanner struct {
 	// next.
 	closing bool
 	// respelled: an element was met that is well written, and otherwise than Excel
-	// writes it: a value in single quotes, a line end before an attribute.
+	// writes it: a value in single quotes, a line end before an attribute, a blank in an end tag, a bare > in a value.
 	respelled bool
 	spare     []byte // texts with something to replace in them
 
@@ -255,6 +255,7 @@ func (s *scanner) tag(b []byte) int {
 		if b[i] != '>' {
 			return -1
 		}
+		s.respelled = s.respelled || i > 2+n
 		s.kind = endToken
 		return i + 1
 	}
@@ -315,6 +316,12 @@ func (s *scanner) tag(b []byte) int {
 			return 0
 		}
 		a.value = b[at:i]
+		if bytes.IndexByte(a.value, '>') >= 0 { // after the rows plainTags sees to it
+			switch string(name) {
+			case "row", "c", "f", "sheetPr":
+				s.respelled = true
+			}
+		}
 		if !plain {
 			v, ok := plainText(nil, a.value)
 			if !ok {

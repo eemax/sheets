@@ -609,9 +609,10 @@ func (t *tableSource) setRef(r grid.Range) {
 	})
 }
 
-// setAttr sets an attribute of a tag, or with value "" takes it off.
+// setAttr sets an attribute of a tag, or with value "" takes it off, whichever quotes
+// it stands in.
 func setAttr(tag, name, value string) string {
-	re := regexp.MustCompile(`\s` + name + `="[^"]*"`)
+	re := regexp.MustCompile(`\s+` + name + `\s*=\s*(?:"[^"]*"|'[^']*')`)
 	tag = re.ReplaceAllString(tag, "")
 	if value == "" {
 		return tag

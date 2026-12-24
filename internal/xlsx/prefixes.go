@@ -233,6 +233,61 @@ func usualSheets(data []byte) []byte {
 			}
 		}
 	}
+	return withParts(data, changed)
+}
+
+var attrSpelled = regexp.MustCompile(`\s+([^\s=<>"']+)\s*=\s*(?:"([^"]*)"|'([^']*)')`)
+
+// spelledTags writes a part's tags as Excel does: one space before an attribute, its
+// value in double quotes with no bare > in it, no blank in an end tag. What they say stays.
+func spelledTags(b []byte) []byte {
+	return anyTag.ReplaceAllFunc(b, func(tag []byte) []byte {
+		switch tag[1] {
+		case '!', '?':
+			return tag
+		case '/':
+			return append(bytes.TrimRight(tag[:len(tag)-1:len(tag)-1], " \t\r\n"), '>')
+		}
+		return attrSpelled.ReplaceAllFunc(tag, func(m []byte) []byte {
+			g := attrSpelled.FindSubmatch(m)
+			v := g[2]
+			if g[3] != nil {
+				v = bytes.ReplaceAll(g[3], []byte(`"`), []byte("&quot;"))
+			}
+			v = bytes.ReplaceAll(v, []byte(">"), []byte("&gt;"))
+			return slices.Concat([]byte(" "), g[1], []byte(`="`), v, []byte(`"`))
+		})
+	})
+}
+
+// spelledSheets gives a package with the tags of its sheets, their tables and the part
+// that lists them written so where they are not.
+func spelledSheets(data []byte) []byte {
+	p, sheets, err := openPkg(data)
+	if err != nil {
+		return data
+	}
+	book, _, _, err := p.workbookParts()
+	if err != nil {
+		return data
+	}
+	changed := map[string][]byte{}
+	parts := append(slices.Collect(maps.Values(sheets)), book)
+	for _, part := range sheets {
+		for _, t := range p.sheetParts(part).tables {
+			parts = append(parts, t.part)
+		}
+	}
+	for _, part := range parts {
+		if b, err := p.readSized(part); err == nil && !asExcel(b) {
+			changed[strings.ToLower(strings.TrimPrefix(part, "/"))] = spelledTags(b)
+		}
+	}
+	return withParts(data, changed)
+}
+
+// withParts gives a package with some parts, by lower-cased name, put in place of its own.
+func withParts(data []byte, changed map[string][]byte) []byte {
 	if len(changed) == 0 {
 		return data
 	}

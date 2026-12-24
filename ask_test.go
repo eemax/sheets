@@ -417,6 +417,17 @@ func TestAskedOrderOfFilter(t *testing.T) {
 	if got, err := fs[0].Order("Name:desc"); err != nil || fmt.Sprint(got) != fmt.Sprint(fs[0].Rows) {
 		t.Errorf("the file's own %v, %v", got, err)
 	}
+	// Of no rows there is an order, whatever the column holds.
+	w = asks(t, "t.xlsx", "Name\tUnits\nb\t5\nc\t=CUBEVALUE(1,2)\n")
+	if f, err = w.Filter("S!A1:B3", Condition{Words: "Name begins with zz"}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := f.Order("Units"); err != nil || len(got) != 0 {
+		t.Errorf("of none %v, %v", got, err)
+	}
+	if _, err := f.Order("Colour"); err == nil {
+		t.Error("a column there is not is taken")
+	}
 }
 
 // A filter's words give the rows its own choice gives, of rows written below too; a

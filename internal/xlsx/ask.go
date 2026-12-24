@@ -207,6 +207,9 @@ func (q Asking) OrderOf(sheet string, r grid.Range, rows []int, keys []SortKey) 
 		met[i] = true
 		units = append(units, sortUnit{i, i, i})
 	}
+	if len(rows) == 0 { // whatever the cells hold
+		return []int{}, nil
+	}
 	return q.order(q.WB.Sheet(sheet), r, units, rows, keys)
 }
 

@@ -226,6 +226,9 @@ func (p *pkg) parse() (wb *grid.Workbook, layouts map[string]*layout, stamped *s
 	if wbx.Pr != nil {
 		wb.Date1904 = wbx.Pr.Date1904 == "1" || wbx.Pr.Date1904 == "true"
 	}
+	if b, err := p.raw(wbPath); err == nil {
+		wb.Respelled = !asExcel(b)
+	}
 	stale := wbx.Calc != nil && truthy(wbx.Calc.FullCalcOnLoad)
 	var stamping sync.WaitGroup // while the sheets are read
 	defer stamping.Wait()
@@ -354,6 +357,7 @@ func (p *pkg) parse() (wb *grid.Workbook, layouts map[string]*layout, stamped *s
 		wb.Respelled = wb.Respelled || lay.respelled
 		parts := p.sheetParts(rd.part)
 		for _, t := range parts.tables {
+			wb.Respelled = wb.Respelled || !asExcel(t.xml)
 			sh.Tables = append(sh.Tables, grid.NamedTable{Name: t.name, Range: t.ref, Totals: t.totals, Headless: t.headers == 0, Filter: t.filter && t.headers > 0, Choice: t.choice, FilterXML: chosenFilter(t), Columns: columnNames(t.xml), Calculated: calculatedFormulas(t.xml), Style: tableStyleName(t.xml)})
 		}
 		lay.tables = parts.tables

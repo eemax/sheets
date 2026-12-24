@@ -223,7 +223,7 @@ func (p *pkg) worksheet(name string, last int, sh *grid.Sheet, lay *layout, sst 
 
 // oddlySpelled tells whether a sheet's part that encoding/xml had to read is spelled as
 // what edits its text does not expect. After its rows that is at home with more than
-// the scanner is, as comments, but not with values in single quotes.
+// the scanner is, as comments, but not with values in single quotes, or a blank beside their =.
 func (p *pkg) oddlySpelled(name string) bool {
 	if p.size(name) > restMost {
 		return true
@@ -236,10 +236,11 @@ func (p *pkg) oddlySpelled(name string) bool {
 	if end < 0 {
 		end = bytes.Index(b, []byte("<sheetData/>"))
 	}
-	return end < 0 || !asExcel(b[:end]) || singleQuoted.Match(b[end:])
+	return end < 0 || !asExcel(b[:end]) || oddValue.Match(b[end:])
 }
 
-var singleQuoted = regexp.MustCompile(`\s[\w:.-]+='`)
+// oddValue is a value in single quotes, or with a blank beside its =.
+var oddValue = regexp.MustCompile(`\s[\w:.-]+(?:='|\s+=\s*["']|=\s+["'])`)
 
 // scannerOf reads a piece held whole.
 func scannerOf(b []byte) *scanner { return &scanner{buf: b, end: len(b), readErr: io.EOF} }

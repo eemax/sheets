@@ -105,6 +105,9 @@ from here when there is time; the reasons still apply unless noted.
 
 ## Smaller gaps
 
+- **A number written `<v>28</v >` or as CDATA** is read rightly, and said to be one Excel
+  would not open: that look at a file (`opens.go`) reads the text. No program is known to
+  write either.
 - **A rule `sheets cond` made over one range, and a copy that takes some of its cells and
   lands on others of it:** cells pasted over by ones outside the rule keep it
   (`cond B4:F8 bars`, then `copy F5:G7 C2`: D4 keeps its bar). Excel takes them out.

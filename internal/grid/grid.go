@@ -562,7 +562,8 @@ type Workbook struct {
 	// --list), kept as hidden names that Names leaves out.
 	Styled int
 	// Respelled: a sheet's part is valid XML, and written otherwise than Excel writes it:
-	// comments among its rows, values in single quotes.
+	// comments among its rows, values in single quotes, a blank in an end tag. Or a
+	// table's part is, or the one that lists the sheets and the names.
 	Respelled bool
 	// Resolver computes values of Pending formula cells. Nil when the
 	// format cannot evaluate formulas.

@@ -82,7 +82,7 @@ func (a *Auto) full() (*Editor, error) {
 	if err := a.s.settle(); err != nil {
 		return nil, err
 	}
-	data := a.s.data
+	data, odd := a.s.data, a.s.wb.Respelled
 	// Nothing edited yet: the workbook as read, which the full editor takes over.
 	read := func() (*grid.Workbook, map[string]*layout) {
 		if a.s.shared {
@@ -100,6 +100,9 @@ func (a *Auto) full() (*Editor, error) {
 		a.warnings = append(a.warnings, a.s.warnings...)
 		ef := a.s.effects()
 		a.handed, read = &ef, nil
+	} else if odd {
+		// What the full editor does not write anew it edits as text, too.
+		data, read = spelledSheets(data), nil
 	}
 	e, err := openEditorOn(a.path, data, read)
 	if err != nil {

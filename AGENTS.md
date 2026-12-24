@@ -109,9 +109,10 @@ and CSV files without Excel. Module `github.com/eemax/sheets`.
   leaves the rest to encoding/xml. Teach it something new only with a piece for it
   in `TestScanAnything`.
   It notes a sheet that is valid and not spelled as Excel spells it (single quotes, a
-  line end before an attribute, a comment among its rows): the streaming editor and the quick edits look
-  for tags in the text, so `Workbook.Respelled` sends it to the full editor
-  (`TestFilterRespelled`).
+  line end before an attribute, a blank in an end tag, a comment among its rows); a table's part
+  and `workbook.xml` are looked at too. The streaming editor and the quick edits look for tags in
+  the text, so `Workbook.Respelled` sends such a file to the full editor, which edits text as well
+  and is given it with Excel's spelling (`spelledSheets`; `TestFilterRespelled`, `TestLinesRespelled`).
 - **CSV edits** (`internal/xlsx/values.go`) are held to the full editor by
   `TestValuesAsFull`; `SHEETS_VALUES_ROUNDS=5000` runs it longer.
 - **A test that compares answers may not hang on the clock.** Saving, checking and
