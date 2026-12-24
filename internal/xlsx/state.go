@@ -335,6 +335,14 @@ func (st *State) bytes() []byte {
 // Written is written, for the package cli.
 func (st *State) Written() bool { return st.written() }
 
+// FromFile tells whether what is known of the version was read from its file, and not
+// what an act or a typed cell left of the version before.
+func (st *State) FromFile() bool {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	return st.quick == nil && st.rowless == nil
+}
+
 // whole tells whether the file is there, put together, without doing it.
 func (st *State) whole() bool {
 	st.mu.Lock()

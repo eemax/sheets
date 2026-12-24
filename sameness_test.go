@@ -491,7 +491,7 @@ func answersApart(a *sheets.Change, errA error, b *sheets.Change, errB error) st
 
 // movesApart compares what two changes say they did to the cells.
 func movesApart(a, b *sheets.Change) string {
-	x, y := toldOf(a.Cells()), toldOf(b.Cells())
+	x, y := a.Cells(), b.Cells()
 	if !slices.Equal(x, y) && slices.Equal(without(x, y), without(y, x)) {
 		return fmt.Sprintf("%s: there are, held, %d, by the book %d", unknownLeftOut, len(x), len(y))
 	}
@@ -516,14 +516,6 @@ func movesApart(a, b *sheets.Change) string {
 		return fmt.Sprintf("held, the way is\n%s %v\nby the book\n%s %v", p, errP, q, errQ)
 	}
 	return ""
-}
-
-// toldOf leaves out of a change the cells that were empty and are.
-//
-// A fault of today: a cell emptied that was empty stays with the held version, not in its
-// file, and a sort that moves it tells of it: set S!B3 "", sort S!A1:B9 A.
-func toldOf(some []sheets.CellChange) []sheets.CellChange {
-	return slices.DeleteFunc(slices.Clone(some), func(c sheets.CellChange) bool { return c.Before == sheets.Cell{} && c.After == sheets.Cell{} })
 }
 
 const unknownLeftOut = "cells whose result is not known now are left out"
@@ -1038,6 +1030,10 @@ var faultsOfToday = []faultOfToday{
 	{"merged cells that lie over one another, which Excel refuses, stay with the streaming editor and are joined or dropped by the full one", func(d *samenessDiff) bool {
 		// refused.xlsx, the one start with such cells: set Data!B1 5.
 		return d.kind == "editors" && d.refused
+	}},
+	{"a fill into the row below an Excel table has the table take the row in with the full editor alone", func(d *samenessDiff) bool {
+		// A table A1:G10: fill Data!C11:G11 2026-01-31.
+		return d.kind == "editors" && strings.Contains(d.what, "file holds table ") && slices.ContainsFunc(d.cmds, func(c sheets.Command) bool { return c.Words[0] == "fill" })
 	}},
 	{"by nature: a formula's result the streaming editor does not vouch for, and says so, where the full one computes it again", func(d *samenessDiff) bool {
 		return d.kind == "editors" && oneUnknown.MatchString(d.what)

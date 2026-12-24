@@ -129,7 +129,7 @@ var (
 // batch leaves several.
 func (r *HeldRun) tell() {
 	name, before := r.name, r.before
-	step := 0
+	step, only := 0, len(r.Steps) == 1 // else they are a batch there
 	for i, s := range r.saves {
 		for r.saved[step] <= i {
 			step++
@@ -137,8 +137,16 @@ func (r *HeldRun) tell() {
 		steps := r.Steps[: step+1 : step+1]
 		s.Again(func(file bool) (*xlsx.State, error) {
 			// The file is the one the command line gives, by the same way.
-			thin := !file || len(steps) == 1 && thinOnDisk(steps[0].Args)
-			again, by, err := runOn(name, before, steps, nil, runKind{thin: thin, again: true, files: file})
+			thin := !file || only && len(steps) == 1 && thinOnDisk(steps[0].Args)
+			on := before
+			if file && thin && !before.FromFile() { // the package it has in memory is spelled otherwise
+				data, err := before.Data()
+				if err != nil {
+					return nil, err
+				}
+				on = xlsx.NewState(data)
+			}
+			again, by, err := runOn(name, on, steps, nil, runKind{thin: thin, again: true, files: file})
 			if by.Why() != "" {
 				again, _, err = runOn(name, before, steps, nil, runKind{again: true})
 			}

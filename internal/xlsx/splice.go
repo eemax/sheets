@@ -15,6 +15,7 @@ import (
 
 	"github.com/eemax/sheets/internal/fault"
 	"github.com/eemax/sheets/internal/grid"
+	"github.com/eemax/sheets/internal/input"
 )
 
 // The file of an act made without its rows, where the act changed no cell's value: what
@@ -59,6 +60,9 @@ func (e *Editor) splice(st *State) ([]byte, map[uint32][]byte, error) {
 		sums[strings.ToLower(strings.TrimPrefix(n, "/"))] = [32]byte{}
 	}
 	texts := now.textsPart()
+	if texts != was.textsPart() {
+		return no("the texts of its cells are kept elsewhere")
+	}
 	custom := ""
 	wb, lays, err := st.laid()
 	if err != nil {
@@ -99,7 +103,7 @@ func (e *Editor) splice(st *State) ([]byte, map[uint32][]byte, error) {
 			s.data = b
 		} else if lower == texts && texts != "" {
 			if zf == nil {
-				return no("the workbook holds texts now")
+				return no("the texts of its cells are missing")
 			}
 			s.data = old
 		}
@@ -213,20 +217,32 @@ type rowPatch struct {
 	row       int
 	was, now  lineLook
 	old, line lineState
+	typed     map[int]grid.Cell // values written, by column; nothing else a cell holds is new
 }
 
 // rowPatches are the rows that look otherwise in now than in was, in order; same is false
-// where a cell holds something else.
+// where a cell holds something else that is not a plain value written into it.
 func (r *thinRows) rowPatches(was, now *grid.Sheet, before, after *sheetLooks) (out []rowPatch, same bool) {
+	var typed map[int]map[int]grid.Cell
 	for row := 1; row <= max(was.Rows(), now.Rows()); row++ {
 		if now.SharesRow(was, row) {
 			continue
 		}
 		for col := 1; col <= max(was.RowLen(row), now.RowLen(row)); col++ {
 			a, b := was.Get(row, col), now.Get(row, col)
-			if a.Fmt = b.Fmt; a != b {
+			if a.Fmt = b.Fmt; a == b {
+				continue
+			}
+			if a.Formula != "" || b != (grid.Cell{Kind: b.Kind, Num: b.Num, Text: b.Text, Bool: b.Bool, Fmt: b.Fmt}) || b.Kind != grid.Text && b.Kind != grid.Number && b.Kind != grid.Bool {
 				return nil, false
 			}
+			if typed == nil {
+				typed = map[int]map[int]grid.Cell{}
+			}
+			if typed[row] == nil {
+				typed[row] = map[int]grid.Cell{}
+			}
+			typed[row][col] = b
 		}
 	}
 	look := func(l []lineLook, row int) lineLook {
@@ -249,9 +265,9 @@ func (r *thinRows) rowPatches(was, now *grid.Sheet, before, after *sheetLooks) (
 		}
 		return lineState{}
 	}
-	for row := 1; row <= max(len(a), len(b), len(old), len(line)); row++ {
-		p := rowPatch{row, look(a, row), look(b, row), state(old, row), state(line, row)}
-		if p.was.style != p.now.style || p.was.height != p.now.height || p.old != p.line || !sameCellLooks(p.was.cells, p.now.cells) {
+	for row := 1; row <= max(len(a), len(b), len(old), len(line), now.Rows()); row++ {
+		p := rowPatch{row, look(a, row), look(b, row), state(old, row), state(line, row), typed[row]}
+		if p.typed != nil || p.was.style != p.now.style || p.was.height != p.now.height || p.old != p.line || !sameCellLooks(p.was.cells, p.now.cells) {
 			out = append(out, p)
 		}
 	}
@@ -544,7 +560,7 @@ func (p *rowPatch) whole(out []byte) []byte {
 	said := len(out) > bare
 	out = append(out, '>')
 	cells := len(out)
-	for i := range p.now.cells {
+	for i := range p.wide() {
 		out = p.newCell(out, i)
 	}
 	if len(out) == cells {
@@ -582,9 +598,21 @@ func (p *rowPatch) attrs(out []byte) []byte {
 	return out
 }
 
-// newCell writes a cell there was not, which has a look and nothing else.
+// wide is how far the row reaches, in columns.
+func (p *rowPatch) wide() int {
+	n := len(p.now.cells)
+	for col := range p.typed {
+		n = max(n, col)
+	}
+	return n
+}
+
+// newCell writes a cell there was not.
 func (p *rowPatch) newCell(out []byte, i int) []byte {
 	id := styleIn(p.now.cells, i)
+	if v, ok := p.typed[i+1]; ok {
+		return append(out, (*sheetJob)(nil).newCell(p.row, i+1, &streamCell{v: input.Value{Kind: v.Kind, Text: v.Text, Num: v.Num, Bool: v.Bool}}, strconv.Itoa(int(id)), nil)...)
+	}
 	if id == 0 {
 		return out
 	}
@@ -614,7 +642,7 @@ func (p *rowPatch) lay(out, tag, inner []byte, closed bool) ([]byte, bool) {
 	if p.old.folded != p.line.folded {
 		gone = append(gone, "collapsed")
 	}
-	if !sameCellLooks(p.was.cells, p.now.cells) {
+	if p.typed != nil || !sameCellLooks(p.was.cells, p.now.cells) {
 		gone = append(gone, "spans") // it says how far the cells reach, and need not be there
 	}
 	tag = slices.Clone(bytes.TrimRight(tag[:len(tag)-1], "/ "))
@@ -640,7 +668,7 @@ func (p *rowPatch) lay(out, tag, inner []byte, closed bool) ([]byte, bool) {
 			i += 2 + n
 		}
 		if i < 0 {
-			for ; next < len(p.now.cells); next++ {
+			for ; next < p.wide(); next++ {
 				out = p.newCell(out, next)
 			}
 			out = append(out, inner[at:]...)
@@ -677,7 +705,12 @@ func (p *rowPatch) lay(out, tag, inner []byte, closed bool) ([]byte, bool) {
 			}
 			to = end + n + len("</c>")
 		}
-		if id := styleIn(p.now.cells, col-1); id == styleIn(p.was.cells, col-1) {
+		if _, ok := p.typed[col]; ok {
+			if bytes.Contains(tag, []byte("m=")) { // metadata, of a value it had
+				return nil, false
+			}
+			out = p.newCell(out, col-1)
+		} else if id := styleIn(p.now.cells, col-1); id == styleIn(p.was.cells, col-1) {
 			out = append(out, inner[at:at+to]...)
 		} else if id > 0 || !empty {
 			out = cellStyled(out, tag, id)

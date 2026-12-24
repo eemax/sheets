@@ -71,6 +71,7 @@ func thinActs(sheet string, at grid.Range) map[string][][]string {
 		"link": {
 			{"link", q + "!" + grid.CellName(r, c), "https://example.com/a"},
 			{"link", q + "!" + grid.CellName(at.R2+3, at.C2+2), "https://example.com/b"},
+			{"link", q + "!" + grid.CellName(r, c+1), "https://example.com/c", "--text", " a <word> & another"},
 		},
 		"note": {{"note", q + "!" + grid.CellName(r, c), "seen"}},
 		"sort": {
