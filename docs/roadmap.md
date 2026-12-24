@@ -26,6 +26,8 @@ files without Excel, and says what each change did.
 - **A workbook held open by a program:** the Go package `github.com/eemax/sheets` runs the
   commands on a workbook in memory, says where every cell went, and takes one change out of
   the middle of a history, or refuses and says why. There is no process of sheets' own.
+  A large one shows its first rows while the rest is read, and what a filter or a sort
+  would do is asked without doing it.
 - **Against Python:** not shown to be better. In the last test on tasks it had not been
   prepared for, sheets made more mistakes than plain Python (9.1% against 4.9%),
   nearly all of one kind, which is fixed since; that is not a comparison

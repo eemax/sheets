@@ -292,6 +292,18 @@ history without them beside it. A history can be kept as JSON over a restart; if
 an update of sheets makes one of its changes come out otherwise, those before it
 are kept.
 
+A large workbook need not be waited for, and what a filter or a sort would do can be
+asked without doing it, in the words of the commands:
+
+```go
+book, err := sheets.Begin("Products.xlsx", data) // its first rows are there at once
+units := sheets.Condition{Words: "Units > 100"}
+shown, err := book.Filter("Products", units)                      // which rows
+states, err := book.Choices("Products", "State", units)           // what the button offers, and how often
+rows, err := book.Order("Products", shown.Rows, "Price:desc")     // in which order
+change, err := book.Run(sheets.Cmd("filter", "Products", units.Words)) // for everybody
+```
+
 A typed cell is answered in 30 to 50 ms in a workbook of 44,000 formulas.
 Each change says where every cell went (`Change.Way`), and `View` gives what is
 needed to draw a sheet. Nothing touches the disk, and there is no process beside

@@ -62,6 +62,17 @@ and CSV files without Excel. Module `github.com/eemax/sheets`.
     word names: a fill is made again only where they stand together as they did.
     Excelize is opened with `OpenExcelize`: what a program holds goes to no temporary
     file (`TestNoTempFiles`).
+  - What a program waits for is measured by `go run ./internal/instant` (`-n 9 large.xlsx`
+    for one file): compare on a quiet machine, or by processor time, with a run of the
+    build before beside it.
+  - `Begin` gives cells while the sheet is read (`internal/xlsx/early.go`): what is asked at any
+    moment is what `Open` would say, or is said to be unread. `xlsx.Pieces` has tests
+    read in small pieces, slowly. A new thing read of a sheet that stands after its rows is
+    not known early, and `First` has to say so.
+  - `Filter`, `Choices` and `Order` (`ask.go`) go through `filtering.plan` and `sorting.values`,
+    as the edits do: a rule goes there, never in the question. `TestAskedAsRun`
+    holds them to the commands over all test workbooks. What finds values by an index or
+    in parts (`internal/filter/quick.go`) is held to the plain reading in its test.
   - An edit that moves cells records it (`recordOp`, `recordSort`, `recordSheet` in
     `internal/xlsx/went.go`), or the package leads places wrongly. A command that
     finds by itself where its cells go says so with `a.put`, and one that gives

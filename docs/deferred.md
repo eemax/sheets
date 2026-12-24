@@ -297,7 +297,8 @@ from here when there is time; the reasons still apply unless noted.
 What editing a large workbook costs, measured on 2026-12-23 with
 `scripts/measure.py`'s files (200,000 rows by 12 columns, 100 MB of sheet XML)
 and a processor profile of each. Nothing here is built; the shares hold, the
-seconds are those of a busy laptop.
+seconds are those of a busy laptop. What a program that holds a workbook waits for is
+measured by `go run ./internal/instant`, in about a minute.
 
 **One cell set** (`set`, streaming): 4.7 s of processor time, 0.7 GB.
 
@@ -309,10 +310,16 @@ seconds are those of a busy laptop.
 | Comparing, for the change report | 40% | the sheet is unpacked again, before and after, for the features and for the lines |
 | Garbage collection, and the rest | 13% | |
 
-A third of it all is unpacking the same sheet, five times over. Handing the
-unpacked sheet from step to step would save about a quarter of the time, and
-costs its 100 MB. Memory is the parsed cells (130 MB), the sheet unpacked
+A third of it all was unpacking the same sheet, five times over. Since 2026-12-24 the
+change report unpacks each version once for the features and the lines, the stamp that
+vouches for the results is summed as the cells are read, and a save unpacks,
+rewrites and packs at the same time. What is left of it: the check that Excel will open
+the file, and the comparison, read the sheet once more each; they could take
+what the save wrote. Memory is the parsed cells (130 MB), the sheet unpacked
 twice (200 MB) and both packages.
+
+**A CSV file held by a program** is read anew for each typed cell, where a workbook's
+next version comes of the one before.
 
 **A column inserted** (the full editor; styling and `copy` go the same way):
 55 s, 3 GB.

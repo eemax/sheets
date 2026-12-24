@@ -72,6 +72,79 @@ func ExampleChange_Again() {
 	// Costs!B4 3
 }
 
+// What a filter would show, what its button offers and the order of a sort, of a
+// workbook that stays as it is; and then the same filter in the file, for all to see.
+func ExampleWorkbook_Filter() {
+	book := costs()
+	cheap := sheets.Condition{Words: "Price < 9"}
+	shown, err := book.Filter("Costs", cheap)
+	if err != nil {
+		fmt.Println(err) // as the filter command says it
+		return
+	}
+	fmt.Println(shown.Area, shown.Rows)
+	items, err := book.Choices("Costs", "Item", cheap)
+	if err != nil {
+		panic(err)
+	}
+	for _, c := range items {
+		fmt.Println(c.Shown, c.Rows, "Item in "+c.Word)
+	}
+	rows, err := book.Order("Costs", shown.Rows, "Pieces:desc")
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(rows)
+
+	change, err := book.Run(sheets.Cmd("filter", "Costs", cheap.Words))
+	if err != nil {
+		panic(err)
+	}
+	filters, err := change.After.Filters("Costs")
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(filters[0].Conditions[0].Words, filters[0].Rows)
+	// Output:
+	// Costs!A1:D4 [2 4]
+	// Cap 1 Item in Cap
+	// Mug 1 Item in Mug
+	// [4 2]
+	// Price < 9 [2 4]
+}
+
+// A workbook drawn before it is read.
+func ExampleBegin() {
+	data, err := costs().Bytes()
+	if err != nil {
+		panic(err)
+	}
+	book, err := sheets.Begin("Costs.xlsx", data)
+	if err != nil {
+		fmt.Println(err) // no workbook at all
+		return
+	}
+	sheet := book.Sheets()[0]
+	view, err := book.First(sheet)
+	if err != nil {
+		panic(err)
+	}
+	for p, c := range book.Cells(sheets.Area{Sheet: view.Sheet, Row1: 1, Col1: 1, Row2: 2, Col2: 2}) {
+		fmt.Println(p, c)
+	}
+	if err := book.Wait(); err != nil { // a fault further on in the file
+		fmt.Println(err)
+		return
+	}
+	fmt.Println(book.Has(book.Used(sheet)), book.Used(sheet))
+	// Output:
+	// Costs!A1 Item
+	// Costs!B1 Price
+	// Costs!A2 Cap
+	// Costs!B2 4
+	// true Costs!A1:D4
+}
+
 // A history, any change of which comes out and goes back in with one call, and
 // which a program keeps over a restart.
 func ExampleHistory() {

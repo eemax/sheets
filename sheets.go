@@ -27,6 +27,33 @@
 //
 // There is no file on disk, and nothing to close.
 //
+// # A large workbook
+//
+// Open returns once all is read. Begin returns at once and reads on: the names of the
+// sheets are there, some milliseconds later the look of one (First) and its first rows
+// (Cells), and whatever else is asked waits for what it needs and no more. What is not
+// read yet is never given as empty: Has tells whether an area is there, and Wait waits
+// for the end and tells a fault in the file.
+//
+//	book, err := sheets.Begin("Products.xlsx", data)
+//	view, err := book.First(book.Sheets()[0])  // draw it, with Cells
+//	err = book.Wait()                          // and then View, which has the rest
+//
+// Of a workbook a program holds, memory has its file's bytes, a parsed cell of 48 bytes
+// for each (texts and rows that are alike once), and which look each has. Versions
+// share all rows that are alike in them. The six used last are kept whole; of an
+// older one what can be worked out again goes, and one the program lets go is gone.
+// Questions keep the columns asked about last, 20 MB at most for all versions together, or
+// one column where that is larger.
+//
+// # Questions
+//
+// Filter, Choices and Order tell what the commands filter and sort would do, and
+// change nothing: which rows a filter shows, what its button offers, in which order
+// a sort puts them. They read the words the commands read and are judged by the same code, so a
+// program shows a person's own filter without one of its own, and has it for all
+// with Run and the same words. Filters gives the filters the file has, in those words.
+//
 // # A history
 //
 // A History is a workbook and the changes made to it, any of which can be taken
