@@ -15,7 +15,7 @@ import (
 type infoResult struct {
 	File   string      `json:"file"`
 	Format string      `json:"format"`
-	Bytes  int64       `json:"bytes"`
+	Bytes  *int64      `json:"bytes,omitempty"` // left out of one not written yet
 	Sheets []sheetInfo `json:"sheets"`
 	Names  []nameInfo  `json:"names,omitempty"`
 	// Styled counts the entries of recorded styling (sheets style --list).
@@ -75,7 +75,14 @@ func (a *app) infoCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			res := infoResult{File: args[0], Format: wb.Format, Bytes: sizeOf(args[0], wb), Styled: wb.Styled}
+			res := infoResult{File: args[0], Format: wb.Format, Styled: wb.Styled}
+			if wb.Size < 0 && !a.held { // a script's, which writes it at its end
+				data, _ := xlsx.ReadFile(args[0])
+				wb.Size = int64(len(data))
+			}
+			if wb.Size >= 0 {
+				res.Bytes = &wb.Size
+			}
 			for _, s := range wb.Sheets {
 				res.Sheets = append(res.Sheets, describeSheet(wb, s))
 			}
@@ -167,7 +174,11 @@ func describeRegion(wb *grid.Workbook, s *grid.Sheet, reg analyze.Region) region
 }
 
 func (a *app) printInfo(res infoResult) {
-	a.printf("%s · %s · %s · %s\n", filepath.Base(res.File), res.Format, humanBytes(res.Bytes), plural(len(res.Sheets), "sheet"))
+	size := "not written yet" // a workbook held in memory, whose file nobody asked for
+	if res.Bytes != nil {
+		size = humanBytes(*res.Bytes)
+	}
+	a.printf("%s · %s · %s · %s\n", filepath.Base(res.File), res.Format, size, plural(len(res.Sheets), "sheet"))
 	best, bestCells := "", -1
 	for _, s := range res.Sheets {
 		var meta []string
@@ -328,13 +339,4 @@ func listRuns(runs []string) string {
 		return strings.Join(runs[:4], ", ") + fmt.Sprintf(" and %d more", len(runs)-4)
 	}
 	return strings.Join(runs, ", ")
-}
-
-// sizeOf is the file's size: a held workbook is written to tell it.
-func sizeOf(path string, wb *grid.Workbook) int64 {
-	if wb.Size >= 0 {
-		return wb.Size
-	}
-	data, _ := xlsx.ReadFile(path)
-	return int64(len(data))
 }

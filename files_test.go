@@ -2,6 +2,7 @@ package sheets
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"os"
 	"strings"
@@ -140,5 +141,45 @@ func TestTouched(t *testing.T) {
 	}
 	if got := c.Way.Formula("Costs!B2:C3", Place{Sheet: "Sum"}); got != "Costs!B3:C4" {
 		t.Errorf("a reference led: %s", got)
+	}
+}
+
+// info says the size of the file as it is packed, where it is written, and else that it
+// is not: it does not write it to tell.
+func TestInfoSize(t *testing.T) {
+	w := opened(t, "internal/xlsx/testdata/tables.xlsx")
+	at := "'" + w.Sheets()[0] + "'"
+	for _, words := range [][]string{{"set", at + "!A2", "7"}, {"style", at + "!A1:B2", "bold"}} {
+		c, err := w.Run(Cmd(words...))
+		if err != nil {
+			t.Fatal(err)
+		}
+		tells := func(want string, size int) {
+			t.Helper()
+			written := c.After.state.Written()
+			info, err := c.After.Run(Cmd("info"), Command{Words: []string{"info"}, JSON: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if line, _, _ := strings.Cut(info.Said[0].Text, "\n"); !strings.Contains(line, want) {
+				t.Errorf("%s: info says %q, want %s", words[0], line, want)
+			}
+			var of struct{ Bytes *int }
+			if err := json.Unmarshal([]byte(info.Said[1].Text), &of); err != nil {
+				t.Fatal(err)
+			}
+			if (size > 0) != (of.Bytes != nil) || size > 0 && *of.Bytes != size {
+				t.Errorf("%s: info --json gives another size than %d: %s", words[0], size, info.Said[1].Text)
+			}
+			if c.After.state.Written() != written {
+				t.Errorf("%s: info wrote the file", words[0])
+			}
+		}
+		tells("· not written yet ·", 0)
+		data, err := c.After.Bytes()
+		if err != nil {
+			t.Fatal(err)
+		}
+		tells(fmt.Sprintf("· %d KB ·", (len(data)+512)>>10), len(data))
 	}
 }

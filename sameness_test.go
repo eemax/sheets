@@ -475,8 +475,7 @@ func answersApart(a *sheets.Change, errA error, b *sheets.Change, errB error) st
 	for i := range a.Said {
 		x, y := a.Said[i], b.Said[i]
 		if a.Commands[i].Words[0] == "info" {
-			// A fault of today: info gives a held workbook's size as it was before its file
-			// was packed, 45 KB for one of 14.
+			// The size of a held workbook is said where its file is written, and only there.
 			x.Text, y.Text = sizeSaid.ReplaceAllString(x.Text, "SIZE"), sizeSaid.ReplaceAllString(y.Text, "SIZE")
 		}
 		if x.Text != y.Text {
@@ -681,7 +680,7 @@ func harmless(s string) string { return savedAt.ReplaceAllString(s, "TIME") }
 
 var savedAt = regexp.MustCompile(`\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ`)
 
-var sizeSaid = regexp.MustCompile(`· [\d.,]+ (?:B|KB|MB) ·|"(?:size|bytes)": ?\d+`)
+var sizeSaid = regexp.MustCompile(`· (?:[\d.,]+ (?:B|KB|MB)|not written yet) ·|\s*"bytes": ?\d+,?`)
 
 var (
 	textItem  = regexp.MustCompile(`(?s)<si(?:/>|>.*?</si>)`)
