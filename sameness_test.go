@@ -493,8 +493,8 @@ func answersApart(a *sheets.Change, errA error, b *sheets.Change, errB error) st
 // movesApart compares what two changes say they did to the cells.
 func movesApart(a, b *sheets.Change) string {
 	x, y := toldOf(a.Cells()), toldOf(b.Cells())
-	if len(x) < len(y) && slices.Equal(x, without(y, x)) {
-		return fmt.Sprintf("%s: of %d changed cells there are, held, %d", unknownLeftOut, len(y), len(x))
+	if !slices.Equal(x, y) && slices.Equal(without(x, y), without(y, x)) {
+		return fmt.Sprintf("%s: there are, held, %d, by the book %d", unknownLeftOut, len(x), len(y))
 	}
 	for i := range max(len(x), len(y)) {
 		var p, q any = "nothing more", "nothing more"
@@ -1009,14 +1009,20 @@ var faultsOfToday = []faultOfToday{
 		m := arrayNamed.FindAllString(d.what, -1)
 		return (d.kind == "answer" || d.kind == "disk" || d.kind == "editors") && len(m) == 2 && m[0] != m[1]
 	}},
-	{"Change.Cells leaves out formulas whose result is not known now, once the version before was let go and read again", func(d *samenessDiff) bool {
+	{"Change.Cells leaves out formulas whose result is not known now, at times", func(d *samenessDiff) bool {
 		// review.xlsx: set Side!D3 =B9/0, six more changes, After.Bytes(), Cells(): B9 to B12 are not in it.
+		// arrays_inside.xlsx: link S!F3 https://example.com/, set S!A3 "=SUM(D2:E2)": E1 is, or is not.
 		return d.kind == "answer" && strings.HasPrefix(d.what, unknownLeftOut)
 	}},
 	{"the full editor refuses to put rows in where the record of a style reaches the last row of the sheet", func(d *samenessDiff) bool {
 		// style Data!C:E fill=yellow, move Data!B:D Data!C:E (the record is of C3:E1048576 and more
 		// now), rows insert Data!1. A name of such cells becomes #REF! then, with both editors.
 		return d.kind == "editors" && strings.HasPrefix(d.what, "the streaming editor's refusal is \"\"\nthe full editor's \"error: parameter is invalid")
+	}},
+	{"cells a table takes in as they are typed have the line below them with the full editor alone", func(d *samenessDiff) bool {
+		// Of a table to row 61, whose cells have a bottom border: set S!A61:E63 5.
+		m := twoLooks.FindStringSubmatch(d.what)
+		return d.kind == "editors" && m != nil && lineSaid.ReplaceAllString(m[1], "") == lineSaid.ReplaceAllString(m[2], "")
 	}},
 	{"rows deleted out of merged cells leave a merge of one cell with the streaming editor", func(d *samenessDiff) bool {
 		// style S!B5:B6 merge, rows delete S!2:5: <mergeCell ref="B2"/>.
@@ -1030,6 +1036,11 @@ var faultsOfToday = []faultOfToday{
 		return d.kind == "editors" && oneUnknown.MatchString(d.what)
 	}},
 }
+
+var (
+	twoLooks = regexp.MustCompile(`the streaming editor's file styles it \[([^]]*)\], the full editor's \[([^]]*)\]`)
+	lineSaid = regexp.MustCompile(`(?:, )?(?:top|bottom) \w+ [0-9A-F]+|^plain$`)
+)
 
 var oneMerged = regexp.MustCompile(`the streaming editor's file holds merge [A-Z]+[0-9]+ `)
 
