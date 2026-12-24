@@ -622,7 +622,7 @@ func (e *Editor) Save(dryRun bool) error {
 	if e.thin != nil {
 		st, err := e.thinNext()
 		if err == nil && b.files {
-			if st.data, st.texts, err = e.splice(st); err == nil && dryRun {
+			if st.data, st.texts, err = st.splice(); err == nil && dryRun {
 				err = wouldSave(e.path, st.data, st.texts)
 			}
 			e.out = st.data

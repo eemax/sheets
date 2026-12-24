@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"slices"
 	"strings"
@@ -128,8 +129,8 @@ var (
 // by the commands up to the one that left it, of which it is the same save. A script or a
 // batch leaves several.
 func (r *HeldRun) tell() {
-	name, before := r.name, r.before
-	step, only := 0, len(r.Steps) == 1 // else they are a batch there
+	name, before, last := r.name, r.before, len(r.saves)-1
+	step, thinly := 0, spliced(r.Steps) || thinOnDisk(r.Steps[0].Args) && len(r.Steps) == 1
 	for i, s := range r.saves {
 		for r.saved[step] <= i {
 			step++
@@ -137,7 +138,7 @@ func (r *HeldRun) tell() {
 		steps := r.Steps[: step+1 : step+1]
 		s.Again(func(file bool) (*xlsx.State, error) {
 			// The file is the one the command line gives, by the same way.
-			thin := !file || only && len(steps) == 1 && thinOnDisk(steps[0].Args)
+			thin := !file || i == last && thinly
 			on := before
 			if file && thin && !before.FromFile() { // the package it has in memory is spelled otherwise
 				data, err := before.Data()
@@ -164,6 +165,19 @@ func (r *HeldRun) tell() {
 	r.saves = nil
 }
 
+// spliced tells whether the steps are, on the command line, a batch that goes without the
+// rows and is written once.
+func spliced(steps []HeldStep) bool {
+	if len(steps) == 1 {
+		return thinBatch(steps[0].Args, steps[0].script)
+	}
+	lines := make([][]string, len(steps))
+	for i, s := range steps {
+		lines[i] = s.Args
+	}
+	return thinLines(lines)
+}
+
 // RunLed makes the commands of a run again on another version of its workbook.
 // lead gives what leads the i-th there, once those before it have gone as in went,
 // up to where upto says of each.
@@ -183,6 +197,17 @@ func (was *HeldRun) RunLed(st *xlsx.State, steps []HeldStep, lead func(i int, we
 
 // ledSteps gives the commands to run in place of the i-th.
 type ledSteps func(r *HeldRun, i int, upto []int, now *xlsx.State) ([]HeldStep, error)
+
+// script is a file the step was given, or for "" what stands on its input.
+func (s HeldStep) script(name string) ([]byte, error) {
+	if name == "" {
+		return s.Input, nil
+	}
+	if b, ok := s.Files[name]; ok {
+		return b, nil
+	}
+	return nil, fs.ErrNotExist
+}
 
 // runKind is how a run is made: without the rows of the file (see xlsx.Batch.Thinly), and
 // for a version there is already, which nobody waits on or works on ahead for; files, where
@@ -206,8 +231,11 @@ func runOn(name string, st *xlsx.State, steps []HeldStep, led ledSteps, kind run
 	defer b.End()
 	if kind.thin {
 		by = b.Thinly()
+		if spliced(steps) {
+			b.AsBatch()
+		}
 		if kind.files {
-			b.WithFiles()
+			b.WithFiles(len(steps) > 1 || !thinOnDisk(steps[0].Args))
 		}
 	}
 	defer fault.Caught(&err)
@@ -244,6 +272,11 @@ func runOn(name string, st *xlsx.State, steps []HeldStep, led ledSteps, kind run
 			r.Offers = append(r.Offers, r.offered(offers))
 		}
 		upto = append(upto, len(r.session.went))
+	}
+	if kind.files && kind.thin && by.Why() == "" {
+		if err := b.Settle(); err != nil {
+			return nil, by, err
+		}
 	}
 	r.saves = b.Saves()
 	if b.Changed() {

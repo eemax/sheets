@@ -6,7 +6,6 @@ import (
 	"cmp"
 	"errors"
 	"hash/maphash"
-	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -461,7 +460,9 @@ func (s *thinSheet) kept() []lineLook {
 			}
 		})
 	}
-	for n := len(rows); n > 0 && rows[n-1].style < 0 && rows[n-1].height == "" && len(rows[n-1].cells) == 0; n-- {
+	// Rows at the end that say nothing stay in a file, and count as rows of the sheet, until
+	// excelize writes it.
+	for n := len(rows); s.loaded && n > 0 && rows[n-1].style < 0 && rows[n-1].height == "" && len(rows[n-1].cells) == 0 && s.lineState(n) == (lineState{}) && !s.fitted(n) && !s.sh.RowFlat(n); n-- {
 		rows = rows[:n-1]
 	}
 	return rows
@@ -729,7 +730,7 @@ func (e *Editor) thinNext() (*State, error) {
 		r.whole("what is written into the file at the end changes its cells")
 	}
 	r.noTime(e.dropped)
-	st, err := r.version(list, e.data, e.patches.results, e.focused, trailOf(e.went))
+	st, err := r.version(list, e.data, e.patches.results, e.focused, trailOf(e.went), madeSince{dims: e.patches.dimensions, unsure: e.patches.unsure})
 	if err != nil {
 		return nil, err
 	}
@@ -748,10 +749,6 @@ func (e *Editor) settleThin() error {
 	if err != nil {
 		return err
 	}
-	if r.files && e.patches.unsure != "" {
-		r.whole("a result is not sure in the midst of the act")
-		return errThin
-	}
 	now, err := thinly(e.path, st, r.by)
 	if err != nil {
 		return err
@@ -764,14 +761,7 @@ func (e *Editor) settleThin() error {
 	now.warnings, now.created = e.warnings, e.created
 	now.opened = &openedFile{e.Before()}
 	now.budget, now.reads = e.budget, st.told()
-	now.thin.files, now.thin.first, now.thin.dims = r.files, cmp.Or(r.first, r), map[string]grid.Range{}
-	maps.Copy(now.thin.dims, r.dims)
-	maps.Copy(now.thin.dims, e.patches.dimensions)
-	for k, s := range now.thin.sheets {
-		if o := r.sheets[k]; o != nil {
-			s.moves = o.moves
-		}
-	}
+	now.thin.files = r.files
 	was := e.f
 	*e = *now
 	return was.Close()
@@ -786,7 +776,7 @@ func (r *thinRows) noTime(dropped map[cellKey]string) {
 }
 
 // version is the next one, of the parts an edit wrote of data, if all it did is known.
-func (r *thinRows) version(list []zipPart, data []byte, results map[string]map[string]grid.Cell, added map[int]addedFocus, trail Trail) (*State, error) {
+func (r *thinRows) version(list []zipPart, data []byte, results map[string]map[string]grid.Cell, added map[int]addedFocus, trail Trail, since madeSince) (*State, error) {
 	if r.by.Why() != "" {
 		return nil, errThin
 	}
@@ -800,5 +790,10 @@ func (r *thinRows) version(list []zipPart, data []byte, results map[string]map[s
 		return nil, errThin
 	}
 	st.by = r.by
+	if r.by.file {
+		if st.since = r.since(since); st.since == nil {
+			return nil, errThin
+		}
+	}
 	return st, nil
 }

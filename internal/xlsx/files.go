@@ -28,6 +28,7 @@ type Batch struct {
 	held  bool // by a program: no file stands behind it
 	thin  *Thin
 	files bool // see WithFiles
+	many  bool // it has a batch run in it (see OnDisk)
 	// saves are the versions its commands left, those of a batch within it too, one for
 	// each time one saved.
 	saves []*State
@@ -65,7 +66,7 @@ func StartBatch(path string) (*Batch, error) {
 	}
 	b := &Batch{path: abs}
 	if outer := held(path); outer != nil {
-		if !outer.held {
+		if !outer.held && !outer.many {
 			return nil, errors.New("a batch is already running")
 		}
 		b.outer, b.state, b.start, b.thin = outer, outer.state, outer.state, outer.thin

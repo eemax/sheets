@@ -63,7 +63,7 @@ func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		}
 	}
 	xlsx.Opening = func(_, note string) { fmt.Fprintln(stderr, "warning:", note) }
-	if code, done := mainThin(args, stdin, stdout, stderr); done {
+	if code, done := mainThin(args, &stdin, stdout, stderr); done {
 		return code
 	}
 	return run(&app{stdin: stdin, stdout: stdout, stderr: stderr, tty: isTerminal(stdout)}, args)

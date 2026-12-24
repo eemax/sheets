@@ -26,8 +26,6 @@ type thinRows struct {
 	was    *grid.Workbook         // as it was then
 	from   *State                 // the version it began with
 	files  bool                   // the file is written at once (see splice)
-	first  *thinRows              // those the act began with, where it was settled in its midst: the file has them
-	dims   map[string]grid.Range  // what the sheets it changed until then reach, by lower-cased name
 	metas  bool                   // a cell carries value metadata, which only the file has
 }
 
@@ -37,7 +35,11 @@ type Thin struct {
 	mu   sync.Mutex
 	why  string
 	kept string // why the workbook was opened with its rows
+	file bool   // the file is written when they are done (see splice)
 	open bool   // it was opened without
+	// batch: the file of what they leave is made by them all in one go, so none leaves it
+	// to be written of typed cells alone.
+	batch bool
 }
 
 // wrote is told of a file written with its rows, or so it seems: none may be once the
@@ -120,7 +122,7 @@ type thinSheet struct {
 	// restyled tells that cells have other styles than the version's: their number
 	// formats are read again (see thinNext).
 	restyled bool
-	moves    []colMove // whole columns put in and taken out, since the act began
+	moves    []lineMove // whole rows and columns put in and taken out
 	// far and long are how far excelize would hold cells in a row, and how many rows,
 	// where it made some to look at them: what is given to a whole row or column goes to
 	// those too.
@@ -132,8 +134,11 @@ type thinSheet struct {
 	cols        map[int]int // the styles of columns asked for
 }
 
-// colMove is n columns put in before at, or -n taken out from it on.
-type colMove struct{ at, n int }
+// lineMove is n rows, or columns, put in before at, or -n taken out from it on.
+type lineMove struct {
+	cols  bool
+	at, n int
+}
 
 const (
 	ownCellsOf uint8 = 1 << iota
@@ -172,7 +177,7 @@ func (s *thinSheet) first(x *sheetFile, row, col int) (int, int) {
 }
 
 // rowsHeld is how many rows excelize would hold.
-func (s *thinSheet) rowsHeld() int { return max(s.long, s.sh.Rows(), len(s.looks)) }
+func (s *thinSheet) rowsHeld() int { return max(s.long, len(s.looks)) }
 
 // wide is the last column with a cell.
 func (s *thinSheet) wide() int {
@@ -423,6 +428,7 @@ func (s *thinSheet) show(row int, visible bool) {
 // Lines.
 
 func (s *thinSheet) putRows(at, n int) {
+	s.moves = append(s.moves, lineMove{false, at, n})
 	s.touched, s.mergesKnown = true, false
 	s.sh.PutRows(at, n)
 	if at <= len(s.looks) {
@@ -435,6 +441,7 @@ func (s *thinSheet) putRows(at, n int) {
 }
 
 func (s *thinSheet) takeRows(from, to int) {
+	s.moves = append(s.moves, lineMove{false, from, from - to - 1})
 	s.touched, s.mergesKnown = true, false
 	s.sh.TakeRows(from, to)
 	if from <= len(s.looks) {
@@ -487,6 +494,7 @@ func (s *thinSheet) moveRows(at, n int) {
 }
 
 func (s *thinSheet) putCols(at, n int) {
+	s.moves = append(s.moves, lineMove{true, at, n})
 	s.sh = s.eachCols(func(sh *grid.Sheet, from, to int) {
 		sh.PutCols(at, n, from, to)
 	}, at, func(cells []int32) []int32 {
@@ -505,6 +513,7 @@ func (s *thinSheet) putCols(at, n int) {
 }
 
 func (s *thinSheet) takeCols(c1, c2 int) {
+	s.moves = append(s.moves, lineMove{true, c1, c1 - c2 - 1})
 	s.sh = s.eachCols(func(sh *grid.Sheet, from, to int) {
 		sh.TakeCols(c1, c2, from, to)
 	}, c1, func(cells []int32) []int32 {

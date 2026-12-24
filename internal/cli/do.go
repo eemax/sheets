@@ -141,6 +141,9 @@ far. --dry-run runs everything and saves nothing.`,
 					return fmt.Errorf("line %d (%s): %w; nothing was saved", st.line, st.text, err)
 				}
 			}
+			if err := b.Settle(); err != nil {
+				return err
+			}
 			a.ended(b)
 			res.Notes = a.stylingPaintedOver(b)
 			if !a.dryRun {

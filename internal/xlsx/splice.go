@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"hash/crc32"
+	"maps"
 	"regexp"
 	"slices"
 	"strconv"
@@ -25,14 +26,47 @@ import (
 // spelled as expected is left to the full way, and so are cells moved in great number: each
 // row is then another one.
 
-// splice gives the file of st, the version the edits left.
-func (e *Editor) splice(st *State) ([]byte, map[uint32][]byte, error) {
-	r := e.thin
+// madeSince is what the acts since the file told of their versions' rows, beside what those
+// hold. One that goes on from a version not written takes over what that one had.
+type madeSince struct {
+	first  *thinRows             // the rows of the file, as the first act found them
+	moves  map[string][]lineMove // by lower-cased sheet, as are dims
+	dims   map[string]grid.Range // how far its cells reach, of the sheets written to
+	unsure string                // the results the last one does not vouch for
+}
+
+// since adds what an act did to what was done before it; nil where the file cannot tell it.
+func (r *thinRows) since(did madeSince) *madeSince {
+	out := &madeSince{first: r, moves: map[string][]lineMove{}, dims: map[string]grid.Range{}, unsure: did.unsure}
+	if was := r.from.since; was != nil {
+		if was.unsure != "" {
+			r.whole("a result was not sure before the last act")
+			return nil
+		}
+		out.first = was.first
+		maps.Copy(out.moves, was.moves)
+		maps.Copy(out.dims, was.dims)
+	}
+	maps.Copy(out.dims, did.dims)
+	for k, s := range r.sheets {
+		if len(s.moves) > 0 {
+			out.moves[k] = slices.Concat(out.moves[k], s.moves)
+		}
+	}
+	return out
+}
+
+// splice gives the file of a version acts left without theirs, and the parts it shares with
+// the one before (see State.texts).
+func (st *State) splice() ([]byte, map[uint32][]byte, error) {
 	no := func(why string) ([]byte, map[uint32][]byte, error) {
-		r.whole(why)
+		st.by.whole(why)
 		return nil, nil, errThin
 	}
-	first := cmp.Or(r.first, r)
+	if st.since == nil {
+		return no("how it came from the file is not known")
+	}
+	first := st.since.first
 	data, err := first.from.Data()
 	if err != nil {
 		return nil, nil, err
@@ -96,21 +130,17 @@ func (e *Editor) splice(st *State) ([]byte, map[uint32][]byte, error) {
 				return no("a sheet is new")
 			}
 			before, looks, from := first.was.Sheet(name), first.looks[strings.ToLower(name)], old
-			if s := r.sheet(name); s != nil && len(s.moves) > 0 {
-				before, looks = withColumns(r.by, before, looks, s.moves)
-				if from, ok = columnsMoved(old, s.moves); !ok {
+			if moves := st.since.moves[strings.ToLower(name)]; len(moves) > 0 {
+				before, looks = withLines(st.by, before, looks, moves)
+				if from, ok = linesMoved(old, moves); !ok {
 					return no("the rows are not spelled as Excel spells them")
 				}
 			}
-			patches, ok := r.rowPatches(before, wb.Sheet(name), looks, lays[name].looks)
+			patches, ok := rowPatches(before, wb.Sheet(name), looks, lays[name].looks)
 			if !ok {
 				return no("a cell holds what only the file's own rows tell how to write")
 			}
-			dim, ok := e.patches.dimensions[strings.ToLower(name)]
-			if !ok {
-				dim = r.dims[strings.ToLower(name)]
-			}
-			b, ok := aroundRows(from, zp.data, patches, dim)
+			b, ok := aroundRows(from, zp.data, patches, st.since.dims[strings.ToLower(name)], len(lays[name].looks.flat().rows))
 			if !ok {
 				return no("the rows are not spelled as Excel spells them")
 			}
@@ -146,7 +176,7 @@ func (e *Editor) splice(st *State) ([]byte, map[uint32][]byte, error) {
 	}
 	for i := range parts {
 		if s := &parts[i]; custom != "" && strings.ToLower(s.name) == custom {
-			s.data = setStamp(s.data, fingerprintSums(sums), e.patches.unsure)
+			s.data = setStamp(s.data, fingerprintSums(sums), st.since.unsure)
 			s.pack(&work)
 			work.Wait()
 		}
@@ -239,7 +269,7 @@ type rowPatch struct {
 
 // rowPatches are the rows that are otherwise in now than in was, in order; ok is false
 // where a cell holds something now that is left to the full way.
-func (r *thinRows) rowPatches(was, now *grid.Sheet, before, after *sheetLooks) (out []rowPatch, ok bool) {
+func rowPatches(was, now *grid.Sheet, before, after *sheetLooks) (out []rowPatch, ok bool) {
 	rows := max(was.Rows(), now.Rows())
 	other := make([]bool, rows)
 	var no, shared atomic.Bool
@@ -380,7 +410,7 @@ func sheetEnds(b []byte) (head, rows, tail []byte, ok bool) {
 
 // aroundRows is a sheet's part with what stands around the rows as in now, which has none,
 // and the rows as in was but for the patches.
-func aroundRows(was, now []byte, patches []rowPatch, dim grid.Range) ([]byte, bool) {
+func aroundRows(was, now []byte, patches []rowPatch, dim grid.Range, last int) ([]byte, bool) {
 	oldHead, rows, oldTail, ok := sheetEnds(was)
 	if !ok {
 		return nil, false
@@ -389,16 +419,19 @@ func aroundRows(was, now []byte, patches []rowPatch, dim grid.Range) ([]byte, bo
 	if !ok {
 		return nil, false
 	}
-	if len(patches) == 0 && bytes.Equal(head, oldHead) && bytes.Equal(tail, oldTail) {
+	all := len(rows)
+	rows = withoutBare(rows, last)
+	if len(patches) == 0 && len(rows) == all && bytes.Equal(head, oldHead) && bytes.Equal(tail, oldTail) {
 		return was, true
 	}
 	if !sameSpaces(oldHead, head) {
 		return nil, false
 	}
-	if dim == (grid.Range{}) { // it had no rows to tell it by
-		if was := dimensionEl.Find(oldHead); was != nil {
-			head = dimensionEl.ReplaceAllLiteral(head, was)
-		}
+	// An act that had no rows to tell it by may have written another.
+	if dim != (grid.Range{}) {
+		head = dimensionEl.ReplaceAllLiteral(head, []byte(`<dimension ref="`+dim.String()+`"`))
+	} else if was := dimensionEl.Find(oldHead); was != nil {
+		head = dimensionEl.ReplaceAllLiteral(head, was)
 	}
 	if rows, ok = patchedRows(rows, patches); !ok {
 		return nil, false
@@ -406,46 +439,68 @@ func aroundRows(was, now []byte, patches []rowPatch, dim grid.Range) ([]byte, bo
 	return slices.Concat(head, []byte("<sheetData>"), rows, []byte("</sheetData>"), tail), true
 }
 
-// withColumns is a sheet with whole columns put in and taken out, and nothing else done.
-func withColumns(by *Thin, sh *grid.Sheet, looks *sheetLooks, moves []colMove) (*grid.Sheet, *sheetLooks) {
+// withoutBare leaves out the rows at the end, after last, that say nothing.
+func withoutBare(rows []byte, last int) []byte {
+	for {
+		i := bytes.LastIndex(rows, []byte("<row "))
+		if i < 0 {
+			return rows
+		}
+		row, end, ok := rowTagAt(rows[i:])
+		if rest := string(rows[i+end:]); !ok || row <= last || rest != "</row>" && (rest != "" || rows[i+end-2] != '/') {
+			return rows
+		}
+		rows = rows[:i]
+	}
+}
+
+// withLines is a sheet with whole rows and columns put in and taken out, and nothing else
+// done.
+func withLines(by *Thin, sh *grid.Sheet, looks *sheetLooks, moves []lineMove) (*grid.Sheet, *sheetLooks) {
 	s := newThinSheet(by, sh, looks)
 	for _, m := range moves {
-		if m.n > 0 {
+		switch {
+		case m.cols && m.n > 0:
 			s.putCols(m.at, m.n)
-		} else {
+		case m.cols:
 			s.takeCols(m.at, m.at-m.n-1)
+		case m.n > 0:
+			s.putRows(m.at, m.n)
+		default:
+			s.takeRows(m.at, m.at-m.n-1)
 		}
 	}
 	return s.sh, &sheetLooks{rows: s.looks}
 }
 
-// columnsMoved is a sheet's part with its cells where such moves take them. What their
-// formulas say is left as it was.
-func columnsMoved(b []byte, moves []colMove) ([]byte, bool) {
+// lineTo is where a row or column goes; 0 for one that is gone.
+func lineTo(line int, moves []lineMove, cols bool) int {
+	for _, m := range moves {
+		switch {
+		case m.cols != cols || line < m.at:
+		case m.n < 0 && line < m.at-m.n:
+			return 0
+		default:
+			line += m.n
+		}
+	}
+	return line
+}
+
+// linesMoved is a sheet's part with its rows and cells where such moves take them. What
+// their formulas say is left as it was.
+func linesMoved(b []byte, moves []lineMove) ([]byte, bool) {
 	head, rows, tail, ok := sheetEnds(b)
 	if !ok || bytes.Contains(rows, []byte("<!")) {
 		return nil, false
 	}
-	names := make([]string, 0, 64) // where a column goes, from 0; "" for one that is gone
-	for col := 1; col <= grid.MaxCols; col++ {
-		to := col
-		for _, m := range moves {
-			switch {
-			case m.n > 0 && to >= m.at:
-				to += m.n
-			case m.n < 0 && to >= m.at-m.n:
-				to += m.n
-			case m.n < 0 && to >= m.at:
-				to = -1 << 30
-			}
-		}
-		name := ""
-		if to > grid.MaxCols {
-			name = "-"
+	names := make([]string, grid.MaxCols) // where a column goes, from 0; "" for one that is gone
+	for i := range names {
+		if to := lineTo(i+1, moves, true); to > grid.MaxCols {
+			names[i] = "-"
 		} else if to > 0 {
-			name = grid.ColName(to)
+			names[i] = grid.ColName(to)
 		}
-		names = append(names, name)
 	}
 	const piece = 1 << 20
 	var pieces [][]byte
@@ -462,7 +517,7 @@ func columnsMoved(b []byte, moves []colMove) ([]byte, bool) {
 	sideBySideIn(len(pieces), 1, func(from, to int) {
 		for i := from; i < to; i++ {
 			var ok bool
-			if pieces[i], ok = cellsMoved(pieces[i], names); !ok {
+			if pieces[i], ok = cellsMoved(pieces[i], names, moves); !ok {
 				no.Store(true)
 			}
 		}
@@ -475,9 +530,9 @@ func columnsMoved(b []byte, moves []colMove) ([]byte, bool) {
 	return slices.Concat(append(out, []byte("</sheetData>"), tail)...), true
 }
 
-func cellsMoved(b []byte, names []string) ([]byte, bool) {
+func cellsMoved(b []byte, names []string, moves []lineMove) ([]byte, bool) {
 	out := make([]byte, 0, len(b)+len(b)/32)
-	done := 0
+	done, row, to := 0, 0, 0 // what is in out, the row met last and where it goes
 	for at := 0; ; {
 		i := bytes.IndexByte(b[at:], '<')
 		if i < 0 {
@@ -485,8 +540,39 @@ func cellsMoved(b []byte, names []string) ([]byte, bool) {
 		}
 		i += at
 		at = i + 1
-		row := bytes.HasPrefix(b[i:], []byte("<row"))
-		if !row && !(b[i+1] == 'c' && cellBegins(b[i:])) {
+		isRow := bytes.HasPrefix(b[i:], []byte("<row"))
+		if !isRow && !(b[i+1] == 'c' && cellBegins(b[i:])) {
+			continue
+		}
+		if isRow {
+			n, end, ok := rowTagAt(b[i:])
+			if !ok {
+				return nil, false
+			}
+			end += i
+			if row, to, at = n, lineTo(n, moves, false), end; to > grid.MaxRows {
+				return nil, false
+			}
+			out = append(out, b[done:i]...)
+			if to == 0 {
+				if done = end; b[end-2] != '/' {
+					n := bytes.Index(b[end:], []byte("</row>"))
+					if n < 0 {
+						return nil, false
+					}
+					done = end + n + len("</row>")
+				}
+				at = done
+				continue
+			}
+			tag := b[i:end]
+			if from, to, ok := attrSpan(tag, "spans"); ok { // it says how far the cells reach, and need not be there
+				tag = slices.Concat(tag[:from], tag[to:])
+			}
+			from, till, _ := attrSpan(tag, "r")
+			out = append(append(out, tag[:from]...), ` r="`...)
+			out = append(append(strconv.AppendInt(out, int64(to), 10), '"'), tag[till:]...)
+			done = end
 			continue
 		}
 		end := bytes.IndexByte(b[i:], '>')
@@ -495,32 +581,21 @@ func cellsMoved(b []byte, names []string) ([]byte, bool) {
 		}
 		end += i + 1
 		at = end
-		if row {
-			if from, to, ok := attrSpan(b[i:end], "spans"); ok { // it says how far the cells reach, and need not be there
-				out = append(out, b[done:i+from]...)
-				done = i + to
-			}
-			continue
-		}
-		from, to, ok := attrSpan(b[i:end], "r")
+		from, till, ok := attrSpan(b[i:end], "r")
 		if !ok {
 			return nil, false
 		}
-		ref := b[i+from+len(` r="`) : i+to-1]
-		n, col := 0, 0
-		for n < len(ref) && ref[n] >= 'A' && ref[n] <= 'Z' {
-			col = col*26 + int(ref[n]-'A'+1)
-			n++
-		}
-		if n == 0 || n > 3 || n == len(ref) || col > len(names) || names[col-1] == "-" {
+		n, col, ok := grid.ParseCell(string(b[i+from+len(` r="`) : i+till-1]))
+		if !ok || n != row || names[col-1] == "-" {
 			return nil, false
 		}
+		out = append(out, b[done:i]...)
 		if name := names[col-1]; name != "" {
-			out = append(append(out, b[done:i+from+len(` r="`)]...), name...)
-			done = i + from + len(` r="`) + n
+			out = append(append(append(out, b[i:i+from]...), ` r="`...), name...)
+			out = append(strconv.AppendInt(out, int64(to), 10), '"')
+			done = i + till
 			continue
 		}
-		out = append(out, b[done:i]...)
 		if done = end; b[end-2] != '/' {
 			n := bytes.Index(b[end:], []byte("</c>"))
 			if n < 0 {
@@ -1038,8 +1113,8 @@ var nameSpace = regexp.MustCompile(`xmlns(?::\w+)?="[^"]*"`)
 // OnDisk has a command read and write a workbook on the disk as one held in memory, and
 // without its rows where it can; the file is written by Commit. What it gives tells, when
 // the command is done, whether it could not: nothing was written then, and it is to be
-// run again as ever.
-func OnDisk(path string) (*Batch, *Thin, error) {
+// run again as ever. A batch goes from version to version without a file, until Settle.
+func OnDisk(path string, batch bool) (*Batch, *Thin, error) {
 	if held(path) != nil {
 		return nil, nil, errors.New("the file is held already")
 	}
@@ -1051,13 +1126,38 @@ func OnDisk(path string) (*Batch, *Thin, error) {
 		b.End()
 		return nil, nil, errors.New("there is no such file")
 	}
-	b.WithFiles()
-	return b, b.Thinly(), nil
+	by := b.Thinly()
+	b.WithFiles(batch)
+	return b, by, nil
 }
 
-// WithFiles has an act that leaves out the rows give its file at once (see splice).
-func (b *Batch) WithFiles() {
+// WithFiles has an act that leaves out the rows give its file at once (see splice); a
+// batch only when it is done.
+func (b *Batch) WithFiles(batch bool) {
 	batchMu.Lock()
 	defer batchMu.Unlock()
-	b.files = true
+	b.files, b.many, b.thin.file = !batch, batch, true
+}
+
+// AsBatch tells that the commands stand for a batch of the command line (see Thin).
+func (b *Batch) AsBatch() {
+	batchMu.Lock()
+	defer batchMu.Unlock()
+	b.thin.batch = true
+}
+
+// Settle writes the file of what the commands left, where they did without its rows. It is
+// for a batch that is done: the next command would have the file read.
+func (b *Batch) Settle() error {
+	st := b.state
+	if st == nil || st.rowless == nil || st.since == nil {
+		return nil
+	}
+	data, texts, err := st.splice()
+	if err != nil {
+		return err
+	}
+	b.state = NewState(data)
+	b.state.texts = texts
+	return nil
 }

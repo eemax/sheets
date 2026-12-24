@@ -62,7 +62,8 @@ func (s *StreamEditor) saveHeld(b *Batch) error {
 		b.put(st)
 		return nil
 	}
-	if s.facts != nil && s.facts.slow == "" && s.sorted == nil && s.filtered == nil && len(s.ops)+len(s.specs)+len(s.expand) == 0 {
+	// Typed cells: the file is written of them when it is asked for.
+	if (b.thin == nil || !b.thin.file && !b.thin.batch) && s.facts != nil && s.facts.slow == "" && s.sorted == nil && s.filtered == nil && len(s.ops)+len(s.specs)+len(s.expand) == 0 {
 		st, err := s.next(pl)
 		if err != nil {
 			return err

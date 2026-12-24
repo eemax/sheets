@@ -82,7 +82,23 @@ func (s *StreamEditor) thinly(by *Thin, pl *savePlan) (*State, error) {
 		return nil, err
 	}
 	r.noTime(s.res.dropped)
-	return r.version(list, data, s.res.results, nil, trailOf(s.wentTo()))
+	since := madeSince{dims: map[string]grid.Range{}, unsure: unsureText(s.res.unsure)}
+	for _, op := range s.ops {
+		s.extent[strings.ToLower(op.sheet)] = s.extent[strings.ToLower(op.sheet)]
+	}
+	for _, zp := range list {
+		for name, part := range s.parts {
+			if _, written := s.extent[strings.ToLower(name)]; !written || !strings.EqualFold(part, zp.name) {
+				continue
+			}
+			if m := dimensionEl.Find(zp.data); m != nil {
+				if ref, ok := plainAttr(m, "ref"); ok {
+					since.dims[strings.ToLower(name)], _ = grid.ParseRange(string(ref))
+				}
+			}
+		}
+	}
+	return r.version(list, data, s.res.results, nil, trailOf(s.wentTo()), since)
 }
 
 // stands tells whether the file has something of a row.

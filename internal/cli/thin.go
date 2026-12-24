@@ -2,7 +2,11 @@ package cli
 
 import (
 	"bytes"
+	"errors"
 	"io"
+	"os"
+	"slices"
+	"strings"
 
 	"github.com/eemax/sheets/internal/book"
 	"github.com/eemax/sheets/internal/xlsx"
@@ -33,23 +37,88 @@ func thinOnDisk(args []string) bool {
 	return false
 }
 
+// batchedThin are the other commands a batch may have a line of and go from line to line
+// without the rows: they are streamed when they stand alone, or change nothing.
+var batchedThin = map[string]bool{"set": true, "write": true, "name": true, "sort": true, "read": true, "peek": true, "info": true, "find": true}
+
+// thinBatch is thinOnDisk for a batch: args are those of do, and read gives a file it names,
+// or what stands on its input for "".
+func thinBatch(args []string, read func(name string) ([]byte, error)) bool {
+	if !slices.Contains(args, "do") {
+		return false
+	}
+	root := (&app{}).root()
+	cmd, rest, err := root.Find(negatives(root, args))
+	if err != nil || cmd == root || cmd.Name() != "do" || cmd.ParseFlags(rest) != nil {
+		return false
+	}
+	words := cmd.Flags().Args()
+	if len(words) > 0 && isWorkbookPath(words[0]) {
+		words = words[1:]
+	}
+	script, _ := cmd.Flags().GetString("file")
+	src := []byte(strings.Join(words, "\n"))
+	if len(words) == 0 {
+		if src, err = read(script); err != nil {
+			return false
+		}
+	}
+	steps, err := parseScript(string(src))
+	if err != nil {
+		return false
+	}
+	lines := make([][]string, len(steps))
+	for i, st := range steps {
+		lines[i] = st.args
+	}
+	return thinLines(lines)
+}
+
+// thinLines tells whether a batch of these commands goes without the rows: all can, and
+// there is one that needs the full editor.
+func thinLines(lines [][]string) bool {
+	return !slices.ContainsFunc(lines, func(l []string) bool { return len(l) == 0 || !thinCommands[l[0]] && !batchedThin[l[0]] }) &&
+		slices.ContainsFunc(lines, thinOnDisk)
+}
+
 // mainThin runs a command on a file without its rows. It is not done where that cannot
-// be: nothing was written or said then.
-func mainThin(args []string, stdin io.Reader, stdout, stderr io.Writer) (code int, done bool) {
-	if !thinOnDisk(args) || xlsx.StreamFrom() < 0 || Whole {
+// be: nothing was written or said then, and in has still to be read.
+func mainThin(args []string, in *io.Reader, stdout, stderr io.Writer) (code int, done bool) {
+	if xlsx.StreamFrom() < 0 || Whole {
 		return 0, false
 	}
+	var input []byte // of a batch, for each time it is run
+	batch := thinBatch(args, func(name string) ([]byte, error) {
+		if name != "" {
+			return os.ReadFile(name)
+		}
+		if f, ok := (*in).(*os.File); ok && isTerminal(f) {
+			return nil, errors.New("there is no script")
+		}
+		var err error
+		input, err = io.ReadAll(*in)
+		*in = bytes.NewReader(input)
+		return input, err
+	})
+	if !batch && !thinOnDisk(args) {
+		return 0, false
+	}
+	defer func() {
+		if input != nil {
+			*in = bytes.NewReader(input)
+		}
+	}()
 	file := (&app{}).fileOf(args)
 	if kind, err := book.FormatOf(file); err != nil || kind != "xlsx" {
 		return 0, false
 	}
-	b, by, err := xlsx.OnDisk(file)
+	b, by, err := xlsx.OnDisk(file, batch)
 	if err != nil {
 		return 0, false // the command says it
 	}
 	defer b.End()
 	var out, errs bytes.Buffer
-	a := &app{stdin: stdin, stdout: &out, stderr: &errs, tty: isTerminal(stdout)}
+	a := &app{stdin: *in, stdout: &out, stderr: &errs, tty: isTerminal(stdout)}
 	code = run(a, args)
 	if why := by.Why(); why != "" {
 		if WentWhole != nil {

@@ -35,6 +35,7 @@ type State struct {
 	rowless []byte
 	by      *Thin
 	again   func(file bool) (*State, error)
+	since   *madeSince // what the acts since the file did to its rows, where that is written around them
 
 	gridMu  sync.Mutex
 	grid    *grid.Workbook
