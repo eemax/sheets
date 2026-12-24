@@ -2,6 +2,7 @@ package formula
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/eemax/sheets/internal/grid"
@@ -213,6 +214,21 @@ func TestCheck(t *testing.T) {
 	} {
 		if err := Check(f); (err == nil) != ok {
 			t.Errorf("Check(%q) = %v, want ok=%v", f, err, ok)
+		}
+	}
+}
+
+// Parentheses with nothing in them are no value to Excel, but for those of a call.
+func TestCheckEmptyParentheses(t *testing.T) {
+	for _, f := range []string{"=()", "=SUM(())", "=SUM( ( ) )", "=1+()", "=SUM(A1,())", "=(())", "=IF(A1,(),1)", "=ABS(1)*()"} {
+		if err := Check(f); err == nil || !strings.Contains(err.Error(), "nothing in it") {
+			t.Errorf("Check(%q) = %v", f, err)
+		}
+	}
+	for _, f := range []string{"=SUM((A1,B1))", "=(A1)", "=RAND()", "=NOW( )", "=(RAND())", "=((A1))", "=(1)", "=(-A1)", "=(\"\")", "=({1,2})", "=(#REF!)",
+		"=LAMBDA(5)()", "=NOPE()", "='()'!A1", "=\"()\"", "=Sales[()]", "=INDEX((A1:A3,C1:C3),1,1,2)", "=ROW()+(COLUMN())"} {
+		if err := Check(f); err != nil {
+			t.Errorf("Check(%q) = %v", f, err)
 		}
 	}
 }
