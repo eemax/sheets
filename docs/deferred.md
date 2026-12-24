@@ -334,6 +334,12 @@ Inserting and deleting columns while streaming is what would change this.
 column for each separate cell written. Remembering the runs it has walked would make
 that one walk.
 
+**Filtering** streams since, a table's filter too: a filter chosen, changed, judged
+again, cleared or taken off costs about what a typed cell does, on 100,000 rows by 12
+a quarter to a fifth of the time. The full editor filters after another edit
+of the same session, and where a result it changes reads what an edit cannot follow
+(INDIRECT, OFFSET), or is an array's.
+
 **`do`** runs each command as one of its own in memory: ten edits cost ten times one,
 less the reading.
 

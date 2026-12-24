@@ -26,8 +26,8 @@ import (
 // copied as they are. Formula results are computed from the parsed cells
 // (see stream_calc.go).
 //
-// It does the edits large files mostly get: setting cells and rows, and a sort
-// of plain rows (see stream_sort.go). For
+// It does the edits large files mostly get: setting cells and rows, a sort
+// of plain rows (see stream_sort.go), and filters (see stream_filter.go). For
 // anything else it returns errUpgrade, and the caller (see Auto) hands
 // the work to the full editor.
 
@@ -125,6 +125,8 @@ type StreamEditor struct {
 	// moved showed (see stream_sort.go).
 	sorted  *rowsSorted
 	carried map[cellKey]carryKind
+	// filtered is the change of a filter made, if one was (see stream_filter.go).
+	filtered *rowsFiltered
 	// computed are its results, and partial says some could not be worked
 	// out here, for what their formulas read.
 	computed *calcResult
@@ -177,8 +179,12 @@ func openStream(path string, data []byte) (*StreamEditor, error) {
 	return s, nil
 }
 
-// Workbook returns the contents as they were when the file was opened.
+// Workbook returns the contents as they were when the file was opened, but with
+// the change of a filter made, as the full editor's are after one.
 func (s *StreamEditor) Workbook() *grid.Workbook {
+	if s.filtered != nil {
+		return s.filtered.wb
+	}
 	if s.sorted != nil {
 		return s.sorted.wb
 	}
@@ -626,7 +632,7 @@ func (s *StreamEditor) usedNow(sheet string) grid.Range {
 
 // Set writes one value, as Editor.Set does.
 func (s *StreamEditor) Set(sheet string, row, col int, v input.Value) error {
-	if s.sorted != nil {
+	if s.sorted != nil || s.filtered != nil {
 		return errUpgrade
 	}
 	s.typedAs.note(sheet, row, col, v.Num, v.Typed)
@@ -782,7 +788,7 @@ func (s *StreamEditor) lines(sheet string, op streamOp) error {
 		return err
 	}
 	op.sheet = name
-	if s.sorted != nil {
+	if s.sorted != nil || s.filtered != nil {
 		return errUpgrade
 	}
 	if s.anySpills() || s.anyLegacy() || s.anyWhatIf() {

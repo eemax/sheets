@@ -248,13 +248,13 @@ commands on the same file skip the parse: `info` on a 14 MB,
 the cache. It holds at most 32 files and 2 GB, dropping the least
 recently used.
 
-Edits stream. Writing values, inserting and deleting rows and appending
-to a table rewrite only the sheets that change, row by row, and copy every
+Edits stream. Writing values, inserting and deleting rows, appending to a
+table, sorting plain rows and filtering rewrite only the sheets that change, row by row, and copy every
 other part of the file as it is. On the 200,000-row file a one-cell edit
 takes 1.2 s with the parse cached, 3 s on a first read (10 s through
 excelize), and deleting 1,000 rows 3.1 s (4.6 s); on a 20,000-row file
 deleting 1,000 rows takes 0.8 s instead of 19 s. The first edit that
-streaming does not cover (styling, columns, sheets, copy/move/sort, notes;
+streaming does not cover (styling, columns, sheets, copy/move, notes;
 also listing styling) hands the session to the full editor: what was done
 so far is rendered in memory and the editor opens that.
 `SHEETS_STREAM=never` turns streaming off, or gives a file size in bytes

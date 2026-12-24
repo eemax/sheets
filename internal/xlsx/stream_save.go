@@ -50,7 +50,7 @@ func (s *StreamEditor) saveHeld(b *Batch) error {
 	if err != nil {
 		return err
 	}
-	if s.facts != nil && s.facts.slow == "" && s.sorted == nil && len(s.ops)+len(s.specs)+len(s.expand) == 0 {
+	if s.facts != nil && s.facts.slow == "" && s.sorted == nil && s.filtered == nil && len(s.ops)+len(s.specs)+len(s.expand) == 0 {
 		st, err := s.next(pl)
 		if err != nil {
 			return err
@@ -76,7 +76,11 @@ func (s *StreamEditor) saveHeld(b *Batch) error {
 	if err != nil {
 		return err
 	}
-	b.put(newLoose(buf).from(s.res))
+	st := newLoose(buf).from(s.res)
+	if s.filtered != nil {
+		s.filtered.known(st, s.st)
+	}
+	b.put(st)
 	return nil
 }
 
@@ -117,7 +121,7 @@ func (s *StreamEditor) work() (*savePlan, error) {
 	} else {
 		s.unfilled = nil
 	}
-	if (s.facts == nil || s.known == nil) && s.sorted == nil {
+	if (s.facts == nil || s.known == nil) && s.sorted == nil && s.filtered == nil {
 		s.mayBeQuick()
 	}
 	var err error
@@ -229,6 +233,10 @@ func (s *StreamEditor) write(pl *savePlan) ([]byte, error) {
 		}
 	}
 
+	if s.filtered != nil && s.filtered.part != "" {
+		tables[strings.ToLower(s.filtered.part)] = s.filtered.table
+	}
+
 	homes := map[string]string{}
 	if len(s.ops) > 0 {
 		homes = s.p.partHomes(s.parts)
@@ -292,6 +300,9 @@ func (s *StreamEditor) write(pl *savePlan) ([]byte, error) {
 					}
 					job.edits = nl.cells
 				}
+			}
+			if s.filtered.on(sheet) {
+				job.filtered = s.filtered
 			}
 			if rewrite {
 				job.follow = s.follower(sheet)
@@ -372,7 +383,7 @@ func (s *StreamEditor) write(pl *savePlan) ([]byte, error) {
 		var change func([]byte) []byte
 		switch {
 		case name == s.wbPath:
-			change = func(b []byte) []byte { return fullCalc(s.rewriteNames(b)) }
+			change = func(b []byte) []byte { return fullCalc(s.filtered.names(s.rewriteNames(b))) }
 		case lower == strings.ToLower(stylesPart) && stylesXML != nil:
 			change = func([]byte) []byte { return stylesXML }
 		case tables[lower] != nil:

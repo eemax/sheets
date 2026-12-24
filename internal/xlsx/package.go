@@ -351,6 +351,21 @@ func (p *patches) keepsFilterMode(sheet string, choice bool) bool {
 	return !p.noFilter[sheet] && (choice || p.advanced[sheet])
 }
 
+// noFilterMode takes the mark away as excelize writes it, or as the file had it
+// in a sheet excelize never read.
+func noFilterMode(b []byte) []byte {
+	head := b
+	if i := bytes.Index(b, []byte("<sheetData")); i >= 0 {
+		head = b[:i]
+	}
+	if at := filterModeOn.FindIndex(head); at != nil {
+		return slices.Concat(b[:at[0]], b[at[1]:])
+	}
+	return b
+}
+
+var filterModeOn = regexp.MustCompile(` filterMode="(?:true|1)"`)
+
 // serialize writes the workbook and applies the patches:
 //
 //   - AutoFilter marks a sheet as having a filter applied (filterMode)
@@ -523,7 +538,7 @@ func patched(f *excelize.File, pt *patches) ([]zipPart, *pkg, error) {
 			b = withDimension(b, d)
 		}
 		if !pt.keepsFilterMode(sheet, bytes.Contains(b, []byte("<filterColumn"))) {
-			b = bytes.Replace(b, []byte(` filterMode="true"`), nil, 1)
+			b = noFilterMode(b)
 			b = bytes.Replace(b, []byte(`<sheetPr></sheetPr>`), nil, 1)
 		}
 		if pt.plainCols[sheet] {
