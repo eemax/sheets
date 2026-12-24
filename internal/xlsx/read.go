@@ -312,7 +312,9 @@ func (p *pkg) parse() (wb *grid.Workbook, layouts map[string]*layout, stamped *s
 		lay.tables = parts.tables
 		if parts.drawing != "" {
 			lay.drawing = true
-			sh.Charts = p.charts(parts.drawing)
+			if p.last == nil { // who reads some of the rows wants cells
+				sh.Charts = p.charts(parts.drawing)
+			}
 		}
 		if parts.comments != "" || parts.threads != "" {
 			if people == nil {

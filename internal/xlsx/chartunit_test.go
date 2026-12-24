@@ -281,7 +281,11 @@ func TestScatterTicks(t *testing.T) {
 
 // A tick between two years would be written as one of them.
 func TestScatterOfYears(t *testing.T) {
-	for from := 1995.0; from <= 2020; from++ {
+	next := 1.0
+	if raceSlow > 1 {
+		next = 13 // arithmetic on one goroutine: the plain run has every year
+	}
+	for from := 1995.0; from <= 2020; from += next {
 		for span := 0.0; span <= 80; span++ {
 			s := chartOver(t, chartTable(t, [][]any{{"Year", "Count"}, {from, 9}, {from + math.Floor(span/2), 14}, {from + span, 19}}), ChartSpec{Type: "scatter"})
 			part, _ := chartXML(s, 1)
@@ -332,6 +336,7 @@ func TestHoursAreCategories(t *testing.T) {
 // Whatever its size and its names, a chart that is not refused has a plot, and
 // no part of it a negative place or size.
 func TestNoPlotIsNegative(t *testing.T) {
+	t.Parallel()
 	long := "A header as long as nobody should write one, but somebody did with all its conditions in it as well"
 	place := regexp.MustCompile(`<c:([xywh]) val="([^"]*)"/>`)
 	drawn, refused := 0, 0
