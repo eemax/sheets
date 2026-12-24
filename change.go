@@ -156,40 +156,18 @@ func (c *Change) Restyled() (areas []Area) {
 		must(err)
 		return nil
 	}
-	back := c.Way.Back()
 	var out []Area
 	for i := range after.Sheets {
-		name := after.Sheets[i].Name
+		name, back := after.Sheets[i].Name, c.Way.Back()
 		was, ok := back.To(Place{Sheet: name})
 		if !ok {
 			continue
 		}
 		used := after.Styles(name).Used()
 		if !c.Way.Moves() { // cells cleared may be gone from the file
-			used = used.Union(before.Styles(was.Sheet).Used())
+			used, back = used.Union(before.Styles(was.Sheet).Used()), Way{}
 		}
-		var rows []Area
-		for row := used.R1; row <= used.R2; row++ {
-			from := 0
-			for col := used.C1; col <= used.C2+1; col++ {
-				other := false
-				if col <= used.C2 {
-					at, ok := Place{name, row, col}, true
-					if c.Way.Moves() {
-						at, ok = back.To(at)
-					}
-					other = ok && after.LookAt(name, row, col) != before.LookAt(cmp.Or(at.Sheet, name), at.Row, at.Col)
-				}
-				switch {
-				case other && from == 0:
-					from = col
-				case !other && from > 0:
-					rows = append(rows, Area{name, row, from, row, col - 1})
-					from = 0
-				}
-			}
-		}
-		out = append(out, joined(rows)...)
+		out = append(out, joined(restyled(before, after, back, name, used))...)
 	}
 	return out
 }
@@ -246,6 +224,10 @@ func (c *Change) compare() []CellChange {
 		}
 		out = append(out, ch)
 	}
+	var left []cellPair
+	if moves {
+		left = c.leftBehind(before, after, c.Way)
+	}
 	for _, sh := range after.Sheets {
 		first := len(out)
 		var old *grid.Sheet
@@ -264,29 +246,17 @@ func (c *Change) compare() []CellChange {
 			}
 			continue
 		}
-		for row := 1; row <= sh.Rows(); row++ {
-			for col := 1; col <= sh.RowLen(row); col++ {
-				p := Place{sh.Name, row, col}
-				was, ok := back.To(p)
-				if !ok {
-					look(sh, nil, p, Place{})
-					continue
-				}
-				look(sh, before.Sheet(was.Sheet), p, was)
+		for _, x := range c.unlike(before, sh, back) {
+			if x.was == (Place{}) {
+				look(sh, nil, x.now, x.was)
+			} else {
+				look(sh, before.Sheet(x.was.Sheet), x.now, x.was)
 			}
 		}
 		// Those past the end of its rows now: cleared, or left behind empty.
-		for _, old := range before.Sheets {
-			if !moves {
-				break
-			}
-			for row := 1; row <= old.Rows(); row++ {
-				for col := 1; col <= old.RowLen(row); col++ {
-					was := Place{old.Name, row, col}
-					if p, ok := c.Way.To(was); ok && p.Sheet == sh.Name && p.Col > sh.RowLen(p.Row) {
-						look(sh, old, p, was)
-					}
-				}
+		for _, x := range left {
+			if x.now.Sheet == sh.Name {
+				look(sh, before.Sheet(x.was.Sheet), x.now, x.was)
 			}
 		}
 		slices.SortFunc(out[first:], func(a, b CellChange) int {
