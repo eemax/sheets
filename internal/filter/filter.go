@@ -338,37 +338,51 @@ func (c *Column) Shows(cells []Cell) ([]bool, error) {
 	case c.Dynamic != nil:
 		return out, c.dynamic(cells, out)
 	case len(c.Tests) > 0:
-		for i, cell := range cells {
-			for k, t := range c.Tests {
-				ok, err := t.meets(cell)
-				if err != nil {
-					return nil, err
-				}
-				if k == 0 {
-					out[i] = ok
-				} else if c.And {
-					out[i] = out[i] && ok
-				} else {
-					out[i] = out[i] || ok
+		return out, inParts(len(cells), func(from, to int) error {
+			for i := from; i < to; i++ {
+				for k, t := range c.Tests {
+					ok, err := t.meets(cells[i])
+					if err != nil {
+						return err
+					}
+					if k == 0 {
+						out[i] = ok
+					} else if c.And {
+						out[i] = out[i] && ok
+					} else {
+						out[i] = out[i] || ok
+					}
 				}
 			}
-		}
-		return out, nil
+			return nil
+		})
 	case !c.Active():
 		for i := range out {
 			out[i] = true
 		}
 		return out, nil
 	}
-	for i, cell := range cells {
-		if cell.blank() {
-			out[i] = c.Blank
-			continue
+	var in textIndex // those of the list; no cell is read with a space before it
+	for i, v := range c.Values {
+		if !strings.HasPrefix(v, " ") {
+			in.add(v, i)
 		}
-		out[i] = slices.ContainsFunc(c.Values, func(v string) bool { return !strings.HasPrefix(v, " ") && same(v, cell.Shown) }) ||
-			cell.Dated && slices.ContainsFunc(c.Dates, func(d Dates) bool { return d.has(cell.When) })
 	}
-	return out, nil
+	var dates dateIndex
+	for _, d := range c.Dates {
+		dates.add(d)
+	}
+	return out, inParts(len(cells), func(from, to int) error {
+		for i, cell := range cells[from:to] {
+			if cell.blank() {
+				out[from+i] = c.Blank
+				continue
+			}
+			out[from+i] = in.has(cell.Shown) ||
+				cell.Dated && dates.has(cell.When)
+		}
+		return nil
+	})
 }
 
 func (d Dates) has(t time.Time) bool {
@@ -443,7 +457,10 @@ func (t Test) meets(c Cell) (bool, error) {
 
 // Same tells whether two numbers are one to Excel: alike in 15 digits.
 func Same(a, b float64) bool {
-	return a == b || strconv.FormatFloat(a, 'e', 14, 64) == strconv.FormatFloat(b, 'e', 14, 64)
+	if a == b || math.Abs(a-b) > 1e-13*math.Abs(a) { // more than one in the 15th digit
+		return a == b
+	}
+	return digits(a) == digits(b)
 }
 
 // numbers are the cells' numbers; Excel takes no top and no average of cells

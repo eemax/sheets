@@ -397,56 +397,63 @@ func (b *builder) list(c *Column, vals []string) error {
 			dated++
 		}
 	}
+	all := kindsOf(b.near(vals))
 	if len(vals) == 1 && dated > 0 && !quotedText(vals[0]) {
 		m := month(vals[0])
 		if g := quarterA.FindStringSubmatch(vals[0]); g != nil {
 			c.Dynamic = &Dynamic{Type: "Q" + g[1]}
 			return nil
-		} else if m > 0 && !b.shows(vals[0]) {
+		} else if m > 0 && !all.shown.has(vals[0]) {
 			c.Dynamic = &Dynamic{Type: "M" + strconv.Itoa(m)}
 			return nil
 		}
 	}
+	var in textIndex // c.Values
 	var missing []string
 	for _, v := range vals {
-		if strings.EqualFold(v, "blank") && !b.shows("blank") {
+		if strings.EqualFold(v, "blank") && !all.shown.has("blank") {
 			c.Blank = true
 			continue
 		}
 		found := false
-		if g := yearAt.FindStringSubmatch(v); g != nil && dated > 0 {
-			d := Dates{Unit: "year"}
-			for i, p := range g[1:] {
-				if p != "" {
-					d.Parts[i], _ = strconv.Atoi(p)
-					d.Unit = units[i]
-				}
-			}
-			if slices.ContainsFunc(b.cells, func(x Cell) bool { return x.Dated && d.has(x.When) }) {
-				c.Dates, found = append(c.Dates, d), true
-			}
+		if d, ok := datesIn(v); ok && all.dates[d] {
+			c.Dates, found = append(c.Dates, d), true
 		}
 		// What the cells that hold the number show, or that very text.
 		n, _, isNum := b.numberOf(v)
 		want := trimmed(unquote(v))
-		var beside []string
-		for _, x := range b.cells {
-			if x.blank() || found && x.Dated {
+		here := all.shown.like(want)
+		var alike []int // the cells that hold the number
+		if isNum {
+			alike = all.nums[digits(n)]
+			here = append(here, alike...)
+			slices.Sort(here)
+		}
+		for _, i := range slices.Compact(here) {
+			x := all.cells[i]
+			if found && x.Dated {
 				continue
 			}
-			if isNum && x.Kind == grid.Number && Same(x.Num, n) || same(x.Shown, want) {
-				if s := trimmed(x.Shown); !slices.ContainsFunc(c.Values, func(v string) bool { return same(v, s) }) {
-					c.Values = append(c.Values, s)
-				}
-				found = true
+			if s := trimmed(x.Shown); !in.has(s) {
+				in.add(s, 0)
+				c.Values = append(c.Values, s)
 			}
+			found = true
 		}
 		if isNum && found {
-			for _, x := range b.cells {
-				if x.Kind == grid.Number && !x.Dated && !Same(x.Num, n) && slices.ContainsFunc(c.Values, func(v string) bool { return same(v, x.Shown) }) && slices.ContainsFunc(b.cells, func(y Cell) bool {
-					return y.Kind == grid.Number && Same(y.Num, n) && y.Shown == x.Shown
-				}) && !slices.Contains(beside, grid.ShowNumber(x.Num)) {
-					beside = append(beside, grid.ShowNumber(x.Num))
+			var others []int // that show as one of those does
+			for _, i := range alike {
+				for _, k := range all.shown.like(all.cells[i].Shown) {
+					if x := all.cells[k]; x.Kind == grid.Number && !x.Dated && !Same(x.Num, n) && x.Shown == all.cells[i].Shown && in.has(x.Shown) {
+						others = append(others, k)
+					}
+				}
+			}
+			slices.Sort(others)
+			var beside []string
+			for _, k := range slices.Compact(others) {
+				if s := grid.ShowNumber(all.cells[k].Num); !slices.Contains(beside, s) {
+					beside = append(beside, s)
 				}
 			}
 			if len(beside) > 0 {
@@ -467,8 +474,58 @@ func (b *builder) list(c *Column, vals []string) error {
 	return nil
 }
 
-func (b *builder) shows(s string) bool {
-	return slices.ContainsFunc(b.cells, func(c Cell) bool { return same(c.Shown, s) })
+// datesIn reads 2026, 2026-03 or 2026-03-05.
+func datesIn(v string) (Dates, bool) {
+	g := yearAt.FindStringSubmatch(v)
+	if g == nil {
+		return Dates{}, false
+	}
+	d := Dates{Unit: "year"}
+	for i, p := range g[1:] {
+		if p != "" {
+			d.Parts[i], _ = strconv.Atoi(p)
+			d.Unit = units[i]
+		}
+	}
+	return d, true
+}
+
+// near are the cells that values of a list may be about, or that show what one of
+// those does; of a large column mostly few.
+func (b *builder) near(vals []string) []Cell {
+	var texts textIndex
+	var dates dateIndex
+	nums := map[string]bool{}
+	for i, v := range vals {
+		texts.add(unquote(v), i)
+		if n, _, ok := b.numberOf(v); ok {
+			nums[digits(n)] = true
+		}
+		if d, ok := datesIn(v); ok {
+			dates.add(d)
+		}
+	}
+	in := make([]bool, len(b.cells))
+	_ = inParts(len(in), func(from, to int) error {
+		for i := from; i < to; i++ {
+			c := &b.cells[i]
+			in[i] = !c.blank() && (len(nums) > 0 && c.Kind == grid.Number && nums[digits(c.Num)] || c.Dated && dates.has(c.When) || texts.has(c.Shown))
+		}
+		return nil
+	})
+	show := map[string]bool{}
+	for i, yes := range in {
+		if yes {
+			show[b.cells[i].Shown] = true
+		}
+	}
+	var out []Cell
+	for i, c := range b.cells {
+		if in[i] || len(nums) > 0 && show[c.Shown] {
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 // sample lists the first few values a column shows.

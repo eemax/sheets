@@ -711,18 +711,12 @@ func (v *Values) SortRange(sheet string, r grid.Range, keys []SortKey) (res Sort
 		}
 	}
 	s := v.opened.Sheets[0]
-	vals := newSortValues()
-	by := make([][]sortValue, len(keys))
-	for i, k := range keys {
-		by[i] = make([]sortValue, at.Rows())
-		for row := at.R1; row <= at.R2; row++ {
-			by[i][row-at.R1] = vals.of(s.At(row, k.Col))
-		}
+	g := &sorting{wb: v.opened, s: s, r: at, keys: keys, value: func(int, int) (grid.Cell, bool, error) { return grid.Cell{}, false, nil }}
+	by, err := g.values()
+	if err != nil {
+		return out, err
 	}
-	units := make([]sortUnit, at.Rows())
-	for i := range units {
-		units[i] = sortUnit{i, i, i}
-	}
+	units := rowUnits(at.Rows())
 	sortBy(units, keys, by)
 	for i, u := range units {
 		if u.key != i {

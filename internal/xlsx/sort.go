@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"fmt"
 	"maps"
+	"runtime"
 	"slices"
 	"sort"
 	"strconv"
@@ -82,11 +83,15 @@ func (o *sortValues) of(c *grid.Cell) sortValue {
 }
 
 // sortBy puts units in the order of their keys' values: vals holds them by
-// key, then by row.
+// key, then by row. Those that tie stay in the order they were in.
 func sortBy(units []sortUnit, keys []SortKey, vals [][]sortValue) {
-	sort.SliceStable(units, func(a, b int) bool {
+	type placed struct {
+		sortUnit
+		at int
+	}
+	order := func(a, b placed) int {
 		for i, k := range keys {
-			x, y := vals[i][units[a].key], vals[i][units[b].key]
+			x, y := &vals[i][a.key], &vals[i][b.key]
 			c := compareSort(x, y)
 			if c == 0 {
 				continue
@@ -94,10 +99,33 @@ func sortBy(units []sortUnit, keys []SortKey, vals [][]sortValue) {
 			if k.Desc && x.class != 4 && y.class != 4 {
 				c = -c
 			}
-			return c < 0
+			return c
 		}
-		return false
-	})
+		return a.at - b.at
+	}
+	list := make([]placed, len(units))
+	for i, u := range units {
+		list[i] = placed{u, i}
+	}
+	// Runs of them side by side, then each two runs into one.
+	run := max(2048, len(list)/runtime.GOMAXPROCS(0)+1)
+	sideBySideIn(len(list), run, func(from, to int) { slices.SortFunc(list[from:to], order) })
+	for other := make([]placed, len(list)); run < len(list); run *= 2 {
+		sideBySideIn(len(list), 2*run, func(from, to int) {
+			a, b := list[from:min(from+run, to)], list[min(from+run, to):to]
+			for i := from; i < to; i++ {
+				if len(b) == 0 || len(a) > 0 && order(a[0], b[0]) < 0 {
+					other[i], a = a[0], a[1:]
+				} else {
+					other[i], b = b[0], b[1:]
+				}
+			}
+		})
+		list, other = other, list
+	}
+	for i, p := range list {
+		units[i] = p.sortUnit
+	}
 }
 
 // sorting is what a sort asks of the workbook it is in. Each editor gives it
@@ -108,6 +136,7 @@ type sorting struct {
 	s      *grid.Sheet
 	r      grid.Range
 	keys   []SortKey
+	only   []int // rows whose values count; nil for all
 	merges []grid.Range
 	arrays []grid.Range                                // array formulas entered with Ctrl+Shift+Enter
 	spills map[[2]int]grid.Range                       // dynamic arrays: anchor to the range it fills
@@ -130,7 +159,7 @@ type sortPlan struct {
 
 // plan checks a sort and works out where its rows go.
 func (g *sorting) plan() (sortPlan, error) {
-	s, r, keys, sheet := g.s, g.r, g.keys, g.s.Name
+	r, keys, sheet := g.r, g.keys, g.s.Name
 	p := sortPlan{res: SortResult{Range: grid.FormatRef(sheet, r), Rows: r.Rows()}}
 	if r.Rows() < 2 {
 		return p, nil
@@ -160,31 +189,9 @@ func (g *sorting) plan() (sortPlan, error) {
 		return p, partOfWhatIf(grid.FormatRef(sheet, r)+" takes in cells of", sheet, rg, "sort the cells around it")
 	}
 
-	// The order.
-	order := newSortValues()
-	vals := make([][]sortValue, len(keys))
-	var unknown []string
-	for i, k := range keys {
-		vals[i] = make([]sortValue, r.Rows())
-		for row := r.R1; row <= r.R2; row++ {
-			c := g.wb.Value(s, row, k.Col)
-			if c != nil && !c.IsEmpty() && c.Pending {
-				got, ok, err := g.value(row, k.Col)
-				if err != nil {
-					return p, err
-				}
-				if !ok {
-					unknown = append(unknown, grid.CellName(row, k.Col))
-					continue
-				}
-				c = &got
-			}
-			vals[i][row-r.R1] = order.of(c)
-		}
-	}
-	if len(unknown) > 0 {
-		sort.Strings(unknown)
-		return p, fmt.Errorf("cannot sort: the sheets calculator cannot compute %s, so the order is unknown until Excel computes %s", listOf(unknown, 5), map[bool]string{true: "it", false: "them"}[len(unknown) == 1])
+	vals, err := g.values()
+	if err != nil {
+		return p, err
 	}
 	units, outline, err := g.units()
 	if err != nil {
@@ -213,6 +220,59 @@ func (g *sorting) plan() (sortPlan, error) {
 	}
 	p.res.Notes = append(p.res.Notes, g.readers()...)
 	return p, nil
+}
+
+// values are what the rows are ordered by: by key, then by row.
+func (g *sorting) values() ([][]sortValue, error) {
+	const part = 4096
+	r, vals := g.r, make([][]sortValue, len(g.keys))
+	var unknown []string
+	for i, k := range g.keys {
+		vals[i] = make([]sortValue, r.Rows())
+		asked := make([]bool, r.Rows())
+		sideBySideIn(r.Rows(), part, func(from, to int) {
+			order := newSortValues()
+			for n := from; n < to; n++ {
+				c := g.s.At(r.R1+n, k.Col)
+				if asked[n] = c != nil && c.Pending; !asked[n] {
+					vals[i][n] = order.of(c)
+				}
+			}
+		})
+		if g.only != nil { // what others show does not matter
+			was := asked
+			asked = make([]bool, len(was))
+			for _, row := range g.only {
+				asked[row-r.R1] = was[row-r.R1]
+			}
+		}
+		order := newSortValues()
+		for n, yes := range asked {
+			if !yes {
+				continue
+			}
+			// One at a time: working out a result may give others theirs.
+			row := r.R1 + n
+			c := g.wb.Value(g.s, row, k.Col)
+			if c != nil && !c.IsEmpty() && c.Pending {
+				got, ok, err := g.value(row, k.Col)
+				if err != nil {
+					return nil, err
+				}
+				if !ok {
+					unknown = append(unknown, grid.CellName(row, k.Col))
+					continue
+				}
+				c = &got
+			}
+			vals[i][n] = order.of(c)
+		}
+	}
+	if len(unknown) > 0 {
+		sort.Strings(unknown)
+		return nil, fmt.Errorf("cannot sort: the sheets calculator cannot compute %s, so the order is unknown until Excel computes %s", listOf(unknown, 5), map[bool]string{true: "it", false: "them"}[len(unknown) == 1])
+	}
+	return vals, nil
 }
 
 // SortRange sorts the rows of r by keys, as Excel sorts: whole rows of r
@@ -314,64 +374,120 @@ func (e *Editor) mergesOn(sheet string) ([]grid.Range, error) {
 // values place them.
 type sortUnit struct{ from, to, key int }
 
-// sortUnits gives what a sort of the rows of r moves. Rows in a group stay with
-// the row that sums the group up, and go where that one goes; a group whose
-// summary lies outside r is sorted row by row, the levels staying where they
-// are (both as Excel does: group-sort*). The outline is given when levels go
-// with the rows.
-func (e *Editor) sortUnits(sheet string, r grid.Range) ([]sortUnit, *lines, error) {
-	alone := make([]sortUnit, r.Rows())
-	for i := range alone {
-		alone[i] = sortUnit{i, i, i}
+// rowUnits are n rows each for itself.
+func rowUnits(n int) []sortUnit {
+	out := make([]sortUnit, n)
+	for i := range out {
+		out[i] = sortUnit{i, i, i}
 	}
+	return out
+}
+
+// sortUnits gives what a sort of the rows of r moves (see groupUnits). The outline
+// is given when levels go with the rows.
+func (e *Editor) sortUnits(sheet string, r grid.Range) ([]sortUnit, *lines, error) {
 	l, err := e.linesOf(sheet, false)
 	if err != nil {
 		return nil, nil, err
 	}
 	was := l.states(r.R1, r.R2)
-	base, deep := maxLevel, 0
-	for _, st := range was {
-		base, deep = min(base, st.level), max(deep, st.level)
-	}
-	if deep <= base {
-		return alone, nil, nil
+	if len(was) == 0 {
+		return rowUnits(r.Rows()), nil, nil
 	}
 	before, err := e.summaryBefore(sheet, false)
 	if err != nil {
 		return nil, nil, err
 	}
+	out, whole, err := groupUnits(sheet, r, func(i int) int { return was[i].level }, before)
+	if !whole {
+		l = nil
+	}
+	return out, l, err
+}
+
+// groupUnits gives what a sort of the rows of r keeps together, level being those of
+// its rows. Rows in a group stay with the row that sums the group up, and go where
+// that one goes: whole tells that there is such a group. One whose summary lies
+// outside r is sorted row by row, the levels staying where they are (both as Excel
+// does: group-sort*). before tells that a summary stands above its group.
+func groupUnits(sheet string, r grid.Range, level func(i int) int, before bool) (units []sortUnit, whole bool, err error) {
+	n := r.Rows()
+	base, deep := maxLevel, 0
+	for i := range n {
+		base, deep = min(base, level(i)), max(deep, level(i))
+	}
+	if deep <= base {
+		return rowUnits(n), false, nil
+	}
 	var out []sortUnit
-	whole, cut := false, false
-	for i := 0; i < len(was); i++ {
+	cut, more := false, false
+	for i := 0; i < n; i++ {
 		u := sortUnit{i, i, i}
 		if before {
-			if was[i].level > base {
+			if level(i) > base {
 				cut = true // the row over the range sums it up
 			} else {
-				for u.to+1 < len(was) && was[u.to+1].level > base {
+				for u.to+1 < n && level(u.to+1) > base {
 					u.to++
 				}
 			}
 		} else {
-			for u.to < len(was) && was[u.to].level > base {
+			for u.to < n && level(u.to) > base {
 				u.to++
 			}
-			if u.key = u.to; u.to == len(was) {
-				cut, out = true, append(out, alone[i:]...)
+			if u.key = u.to; u.to == n {
+				cut = true
 				break
 			}
 		}
-		whole = whole || u.to > u.from
+		more = more || u.to > u.from
 		out = append(out, u)
 		i = u.to
 	}
 	switch {
-	case cut && whole:
-		return nil, nil, fmt.Errorf("%s cuts a group of rows apart from the row that sums it up; sort all of the group with that row, or ungroup it (sheets rows ungroup)", grid.FormatRef(sheet, r))
+	case cut && more:
+		return nil, false, fmt.Errorf("%s cuts a group of rows apart from the row that sums it up; sort all of the group with that row, or ungroup it (sheets rows ungroup)", grid.FormatRef(sheet, r))
 	case cut:
-		return alone, nil, nil
+		return rowUnits(n), false, nil
 	}
-	return out, l, nil
+	return out, true, nil
+}
+
+// OrderRows gives the rows of r in the order a sort by keys would put them, moving
+// none; rows, where given, are those to order, each for itself, and the others are
+// left out. value gives a formula's result where the workbook holds none.
+func OrderRows(wb *grid.Workbook, sheet string, r grid.Range, rows []int, keys []SortKey, value func(row, col int) (grid.Cell, bool)) ([]int, error) {
+	s := wb.Sheet(sheet)
+	g := &sorting{wb: wb, s: s, r: r, keys: keys, value: func(row, col int) (grid.Cell, bool, error) {
+		c, ok := value(row, col)
+		return c, ok, nil
+	}}
+	units := make([]sortUnit, 0, len(rows))
+	if rows == nil {
+		var err error
+		if units, _, err = groupUnits(sheet, r, func(i int) int { return s.Outline.LevelOf(false, r.R1+i) }, s.Outline.Above); err != nil {
+			return nil, err
+		}
+	}
+	for _, row := range rows {
+		if row < r.R1 || row > r.R2 {
+			return nil, fmt.Errorf("row %d is outside %s", row, grid.FormatRef(sheet, r))
+		}
+		units = append(units, sortUnit{row - r.R1, row - r.R1, row - r.R1})
+	}
+	g.only = rows
+	vals, err := g.values()
+	if err != nil {
+		return nil, err
+	}
+	sortBy(units, keys, vals)
+	out := make([]int, 0, max(len(rows), len(units)))
+	for _, u := range units {
+		for i := u.from; i <= u.to; i++ {
+			out = append(out, r.R1+i)
+		}
+	}
+	return out, nil
 }
 
 // reorder puts the levels of rows, from row at down, in a new order.
@@ -385,7 +501,7 @@ func (l *lines) reorder(at int, perm []int) error {
 	return nil
 }
 
-func compareSort(x, y sortValue) int {
+func compareSort(x, y *sortValue) int {
 	switch {
 	case x.class != y.class:
 		return x.class - y.class

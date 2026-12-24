@@ -183,9 +183,22 @@ func CellOf(wb *grid.Workbook, c *grid.Cell) (Cell, bool) {
 // Cells reads the filter's cells of one column. value gives a formula's result
 // where the workbook holds none (nil: there is no other way to it).
 func Cells(wb *grid.Workbook, s *grid.Sheet, r grid.Range, col int, value func(row, col int) (grid.Cell, bool)) ([]Cell, error) {
-	var out []Cell
+	out := make([]Cell, max(0, r.Rows()))
+	asked := make([]bool, len(out))
+	_ = inParts(len(out), func(from, to int) error {
+		for i := from; i < to; i++ {
+			c, ok := CellOf(wb, s.At(r.R1+i, col))
+			out[i], asked[i] = c, !ok
+		}
+		return nil
+	})
 	var unknown []string
-	for row := r.R1; row <= r.R2; row++ {
+	for i := range out {
+		if !asked[i] {
+			continue
+		}
+		// One at a time: working out a result may give others theirs.
+		row := r.R1 + i
 		c, ok := CellOf(wb, wb.Value(s, row, col))
 		if !ok && value != nil {
 			if v, known := value(row, col); known {
@@ -199,7 +212,7 @@ func Cells(wb *grid.Workbook, s *grid.Sheet, r grid.Range, col int, value func(r
 		if !ok {
 			unknown = append(unknown, grid.CellName(row, col))
 		}
-		out = append(out, c)
+		out[i] = c
 	}
 	if len(unknown) > 0 {
 		more := ""
