@@ -3,7 +3,7 @@ stdin data.tsv
 exec sheets write book.xlsx Sales
 exec sheets chart add book.xlsx Sales --y Units
 exec sheets render book.xlsx Sales
-stdout '^drew Sales!A1:N21 → book-Sales.png \(\d+x\d+ at 2x\), 1 chart$'
+stdout '^drew Sales!A1:N19 → book-Sales.png \(\d+x\d+ at 2x\), 1 chart$'
 exists book-Sales.png
 
 exec sheets render book.xlsx 'Sales!A1:B3' -o out.html

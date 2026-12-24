@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"path"
 	"regexp"
 	"runtime"
@@ -154,11 +155,17 @@ func parse(data []byte) (wb *grid.Workbook, layouts map[string]*layout, stamped 
 // parseFor is parse, without the styled cells of the layouts when nothing is
 // to be edited.
 func parseFor(data []byte, editing bool) (wb *grid.Workbook, layouts map[string]*layout, stamped *stamp, err error) {
+	return parseSheets(data, editing, nil)
+}
+
+// parseSheets is parseFor down to the last row of each sheet that is wanted,
+// all of them where last is nil (see pkg.last).
+func parseSheets(data []byte, editing bool, last func(sheet string) int) (wb *grid.Workbook, layouts map[string]*layout, stamped *stamp, err error) {
 	p, err := packageOf(data)
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	p.reading = !editing
+	p.reading, p.last = !editing, last
 	return p.parse()
 }
 
@@ -244,6 +251,7 @@ func (p *pkg) parse() (wb *grid.Workbook, layouts map[string]*layout, stamped *s
 		sh      *grid.Sheet
 		lay     *layout
 		pending bool
+		bare    bool // it stands there by name
 		err     error
 	}
 	var readings []*reading
@@ -256,6 +264,10 @@ func (p *pkg) parse() (wb *grid.Workbook, layouts map[string]*layout, stamped *s
 		}
 		sh := grid.NewSheet(s.Name)
 		sh.Hidden = s.State == "hidden" || s.State == "veryHidden"
+		to := math.MaxInt // a row past a sheet's end is read too, and refused
+		if p.last != nil {
+			to = p.last(s.Name)
+		}
 		lay := &layout{spills: map[[2]int]grid.Range{}}
 		if p.withLooks {
 			lay.looks = &sheetLooks{}
@@ -263,16 +275,24 @@ func (p *pkg) parse() (wb *grid.Workbook, layouts map[string]*layout, stamped *s
 		layouts[s.Name] = lay
 		rd := &reading{part: rel.Target, sh: sh, lay: lay}
 		readings = append(readings, rd)
+		if to == 0 {
+			rd.bare = true
+			continue
+		}
 		sheets.Go(func() {
 			turn <- struct{}{}
 			defer func() { <-turn }()
-			rd.pending, rd.err = p.worksheet(rd.part, sh, lay, sst, xfFmt, rich, nil)
+			rd.pending, rd.err = p.worksheet(rd.part, to, sh, lay, sst, xfFmt, rich, nil)
 		})
 	}
 	sheets.Wait()
 	stamping.Wait()
 	for _, rd := range readings {
 		sh, lay := rd.sh, rd.lay
+		if rd.bare {
+			wb.Sheets = append(wb.Sheets, sh)
+			continue
+		}
 		if rd.err != nil {
 			return nil, nil, nil, fmt.Errorf("reading sheet %q: %w", sh.Name, damaged(rd.err))
 		}
@@ -371,6 +391,10 @@ type pkg struct {
 	withLooks bool
 	// reading: which cells have a style is of no use to who reads this.
 	reading bool
+	// last, when set, is the last row of a sheet that is wanted: it is read down to
+	// there. One of which none is stays by name. A result that has to be
+	// worked out (Workbook.Resolver) needs the whole file.
+	last func(sheet string) int
 }
 
 func (p *pkg) open(name string) (io.ReadCloser, error) {
@@ -720,6 +744,10 @@ func readRows(x *sheetScanner, rd *rowsRead, xfFmt []uint16, rich map[int]string
 				if n, err := strconv.Atoi(v); err == nil {
 					row = n
 				}
+			}
+			if row > rd.last {
+				x.endRow()
+				return pending, nil
 			}
 			col = 0
 			if looks != nil {

@@ -12,13 +12,16 @@ import (
 const linksBook = "../cli/testdata/excel-edits/books/linked.xlsx"
 
 // A sheet renamed and then copied in one go: the copy's sparklines and shapes
-// read the copy, and what is drawn from a part of its own is said to be left.
+// read the copy, and so does a chart, which comes along.
 func TestCopyRenamedLinks(t *testing.T) {
 	data, err := os.ReadFile(linksBook)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, c := range []struct{ sheet, left string }{{"N", ""}, {"T", "charts and pictures are not copied"}} {
+	for _, c := range []struct {
+		sheet  string
+		charts int
+	}{{"N", 0}, {"T", 1}} {
 		file := filepath.Join(t.TempDir(), "book.xlsx")
 		if err := os.WriteFile(file, data, 0o644); err != nil {
 			t.Fatal(err)
@@ -34,8 +37,8 @@ func TestCopyRenamedLinks(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := strings.Contains(strings.Join(notes, "\n"), "not copied"); got != (c.left != "") {
-			t.Errorf("%s: notes %q, want %q", c.sheet, notes, c.left)
+		if strings.Contains(strings.Join(notes, "\n"), "not copied") {
+			t.Errorf("%s: notes %q", c.sheet, notes)
 		}
 		b, err := serialize(e.f, e.patches)
 		if err != nil {
@@ -63,8 +66,15 @@ func TestCopyRenamedLinks(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: the copy has no drawing: %v", c.sheet, err)
 		}
-		if s := string(d); !strings.Contains(s, `textlink="Copy!`) || strings.Contains(s, `textlink="`+c.sheet+"!") || strings.Contains(s, "graphicFrame") {
+		if s := string(d); !strings.Contains(s, `textlink="Copy!`) || strings.Contains(s, `textlink="`+c.sheet+"!") || strings.Count(s, "<xdr:graphicFrame") != c.charts {
 			t.Errorf("%s: the copy's drawing is %s", c.sheet, s)
+		}
+		for _, g := range p.charts(sp.drawing) {
+			for _, sr := range g.Series {
+				if !strings.HasPrefix(sr.Values, "Copy!") {
+					t.Errorf("%s: the copy's chart draws %s", c.sheet, sr.Values)
+				}
+			}
 		}
 	}
 }

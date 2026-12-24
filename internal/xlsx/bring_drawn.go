@@ -183,6 +183,12 @@ func (b *bringing) chartHere(data []byte, part string, rels *[]*node) ([]byte, e
 				if f == nil {
 					continue
 				}
+				if g := coverName.FindStringSubmatch(f.text); g != nil {
+					// Of a sheet copied there by hand it is the original's: here its
+					// own, which it is given as the chart settles (settleCharts).
+					f.text = grid.QuoteSheet(b.to) + "!" + g[1]
+					continue
+				}
 				own := strings.TrimPrefix(strings.TrimSpace(f.text), "[0]!") // this workbook's, before a name
 				if what, ok := b.comes(own); !ok {
 					k.kids[i] = b.drawnValues(k, c, b.unnamed(own), pfx)

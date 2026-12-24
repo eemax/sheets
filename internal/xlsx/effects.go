@@ -277,24 +277,35 @@ func (s *StreamEditor) Effects() []Effects { return []Effects{s.effects()} }
 
 func (s *StreamEditor) effects() Effects {
 	ef := Effects{Typed: s.typedAs.list(), Written: writtenCells(s.changed, nil, nil), Looks: s.looks, Apart: slices.Concat(s.apart, s.unfilled), Kept: s.kept, Did: s.did}
-	for _, op := range s.ops {
-		switch op.kind {
-		case 'i':
-			ef.Ops = append(ef.Ops, LineOp{Sheet: op.sheet, At: op.at, N: op.n})
-		case 'd':
-			ef.Ops = append(ef.Ops, LineOp{Sheet: op.sheet, At: op.from, N: -(op.to - op.from + 1)})
-		}
-	}
-	for _, op := range ef.Ops {
-		ef.Went = append(ef.Went, Went{LineOp: op})
-	}
-	if s.sorted != nil { // the first edit, and the last
-		ef.Went = append(ef.Went, wentSorted(s.sorted.wb.Sheet(s.sorted.sheet), s.sorted.sheet, s.sorted.r, s.sorted.to))
-	}
+	ef.Ops, ef.Went = s.lineOps(), s.wentTo()
 	if s.res != nil {
 		ef.Results = s.res.effects
 	}
 	return ef
+}
+
+// lineOps are the rows put in and taken out.
+func (s *StreamEditor) lineOps() (ops []LineOp) {
+	for _, op := range s.ops {
+		switch op.kind {
+		case 'i':
+			ops = append(ops, LineOp{Sheet: op.sheet, At: op.at, N: op.n})
+		case 'd':
+			ops = append(ops, LineOp{Sheet: op.sheet, At: op.from, N: -(op.to - op.from + 1)})
+		}
+	}
+	return ops
+}
+
+// wentTo is those, and the sort.
+func (s *StreamEditor) wentTo() (went []Went) {
+	for _, op := range s.lineOps() {
+		went = append(went, Went{LineOp: op})
+	}
+	if s.sorted != nil { // the first edit, and the last
+		went = append(went, wentSorted(s.sorted.wb.Sheet(s.sorted.sheet), s.sorted.sheet, s.sorted.r, s.sorted.to))
+	}
+	return went
 }
 
 func (s *StreamEditor) Before() []byte { return s.data }

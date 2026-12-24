@@ -5,6 +5,7 @@ import (
 	"image"
 	"image/png"
 	"maps"
+	"math"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -67,24 +68,26 @@ func TestHTML(t *testing.T) {
 	}
 }
 
-func TestAxisLabel(t *testing.T) {
+// The ends and steps Excel was seen to choose.
+func TestAutoScale(t *testing.T) {
+	no := math.NaN()
 	for _, tt := range []struct {
-		v    float64
-		code string
-		want string
+		lo, hi, step float64
+		most         int
+		a, b, by     float64
 	}{
-		{25000, `"$"#,##0,"K"`, "$25K"},
-		{1500, "#,##0", "1,500"},
-		{2e6, `#,##0,,"M"`, "2M"},
-		{0.25, "0%", "25%"},
-		{7, "General", "7"},
+		{0.31, 1.21, 0.5, 10, 0, 1.5, 0.5},
+		{618, 812, 250, 10, 0, 1000, 250},
+		{1210, 1990, 500, 10, 0, 2500, 500},
+		{70, 230, no, 10, 0, 250, 50},
+		{55, 133, no, 10, 0, 140, 20},
+		{40, 360, no, 10, 0, 400, 50},
+		{3, 7, no, 10, 0, 8, 1},
+		{310, 4800, no, 10, 0, 6000, 1000},
 	} {
-		if got := axisLabel(tt.v, tt.code); got != tt.want {
-			t.Errorf("axisLabel(%v, %s) = %s, want %s", tt.v, tt.code, got, tt.want)
+		if a, b, by := autoScale(reach{tt.lo, tt.hi, true}, no, no, tt.step, tt.most, false); a != tt.a || b != tt.b || by != tt.by {
+			t.Errorf("%v to %v: %v to %v by %v, want %v to %v by %v", tt.lo, tt.hi, a, b, by, tt.a, tt.b, tt.by)
 		}
-	}
-	if got := niceTicks(0, 37425, 5); got[0] != 0 || got[len(got)-1] < 37425 {
-		t.Errorf("niceTicks = %v", got)
 	}
 }
 

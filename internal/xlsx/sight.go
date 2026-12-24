@@ -122,7 +122,7 @@ type SeriesSight struct {
 	Kind                     string // its own type, in a chart of more than one
 	Name, Categories, Values string
 	Color                    string
-	PointColors              []string // by point (the slices of a pie), those that have one
+	PointColors              []string // by point, the slices of a pie or the bar that stands out: "" for one without
 }
 
 // Drawn is a thing on a sheet other than a chart.

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"maps"
+	"math"
 	"slices"
 	"sort"
 	"strconv"
@@ -329,6 +330,13 @@ func (s *StreamEditor) next(pl *savePlan) (*State, error) {
 			cells[k][[2]int{r, c}] = withResult(s.wb.AsRead(sh, r, c, x), v)
 		}
 	}
+	for _, d := range f.drawn {
+		for pos := range cells[d.sheet] {
+			if d.r.Contains(pos[0], pos[1]) {
+				return nil, nil // a chart may be drawn otherwise now
+			}
+		}
+	}
 	wb := *s.wb
 	wb.Path, wb.Size, wb.Resolver = "", 0, nil
 	wb.Sheets = make([]*grid.Sheet, len(s.wb.Sheets))
@@ -422,7 +430,7 @@ func (s *StreamEditor) readBack(sheet string, edits map[[2]int]*streamCell, styl
 	scan.scan(b.Bytes())
 	const part = "typed.xml"
 	sh, p := grid.NewSheet(sheet), &pkg{now: map[string][]byte{part: b.Bytes()}}
-	if _, err := p.worksheet(part, sh, &layout{spills: map[[2]int]grid.Range{}}, nil, xfFmt, nil, nil); err != nil {
+	if _, err := p.worksheet(part, math.MaxInt, sh, &layout{spills: map[[2]int]grid.Range{}}, nil, xfFmt, nil, nil); err != nil {
 		return nil, nil, fmt.Errorf("reading what was typed: %w", err)
 	}
 	out := make(map[[2]int]grid.Cell, len(at))

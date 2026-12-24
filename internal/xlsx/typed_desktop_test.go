@@ -19,6 +19,7 @@ import (
 // cell is not as in Excel, the report says so. The tab "3 of last 5" is left
 // out: a formula was typed there first.
 func TestTypedAsDesktopExcel(t *testing.T) {
+	noClock(t)
 	values := func(sheet string, row int) func(oracleEditor) error {
 		return func(ed oracleEditor) error {
 			if err := ed.Set(sheet, row, 1, input.Value{Kind: grid.Text, Text: "new"}); err != nil {

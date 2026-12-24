@@ -112,3 +112,39 @@ func typed(c Column) grid.Format {
 	}
 	return grid.Format{}
 }
+
+// AmountOf is the money a formula cell counts in by what it computes from,
+// as Propagate has it for a column: =Units*Price is dollars where Price is.
+func AmountOf(wb *grid.Workbook, s *grid.Sheet, row, col int) (symbol string, ok bool) {
+	return amountOf(wb, s, row, col, 3)
+}
+
+func amountOf(wb *grid.Workbook, s *grid.Sheet, row, col, deep int) (string, bool) {
+	c := s.At(row, col)
+	if c == nil {
+		return "", false
+	}
+	switch f := wb.FormatOf(c); {
+	case f.Kind == grid.Currency:
+		return f.Symbol, true
+	case f.Kind == grid.Percent || f.Kind.IsTemporal() || c.Formula == "" || deep == 0:
+		return "", false
+	}
+	if formula.Divides(c.Formula) || !callsOnly(c.Formula, keepsAmount) {
+		return "", false
+	}
+	symbol, found := "", false
+	for _, rc := range formula.SameRowColumns(c.Formula, row) {
+		at := s.At(row, rc)
+		if rc == col || at == nil {
+			continue
+		}
+		if wb.FormatOf(at).Kind.IsTemporal() {
+			return "", false
+		}
+		if sym, ok := amountOf(wb, s, row, rc, deep-1); ok && !found {
+			symbol, found = sym, true
+		}
+	}
+	return symbol, found
+}

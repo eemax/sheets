@@ -1,0 +1,51 @@
+# Charts sheets drew, in a workbook another program has read and saved since.
+# openpyxl names every drawing anew, and LibreOffice leaves out what covers a
+# bar that stands out: the colour still goes with its bar, and names with the
+# ends of their lines. openpyxl also leaves out what has Excel take a label's
+# format (18400000 for 18.4): any edit puts that right.
+fixture chart_saved_openpyxl.xlsx chart_saved_libreoffice.xlsx
+
+part chart_saved_openpyxl.xlsx xl/charts/chart4.xml
+stdout '<numFmt formatCode="[^"]*,," ?/>|<numFmt formatCode="[^"]*,,;[^"]*" ?/>'
+exec sheets sort chart_saved_openpyxl.xlsx Rank Land
+part chart_saved_openpyxl.xlsx xl/charts/chart4.xml
+! stdout '<(c:)?numFmt formatCode="[^"]*" ?/>'
+part chart_saved_openpyxl.xlsx xl/charts/chart1.xml
+stdout '<(c:)?dPt><(c:)?idx val="3" ?/>'
+part chart_saved_openpyxl.xlsx xl/charts/chart2.xml
+stdout '<(c:)?dPt><(c:)?idx val="1" ?/>'
+part chart_saved_openpyxl.xlsx xl/workbook.xml
+stdout 'INDEX\(Rank!\$A\$2:\$A\$5,4\)=(&#34;|&quot;|")Tyskland'
+exec sheets set chart_saved_openpyxl.xlsx Rank!A5 Germany
+stdout '^to finish: the title of the chart at Rank!E1 still says Tyskland, now called Germany'
+stdin month.csv
+exec sheets write chart_saved_openpyxl.xlsx Course --append
+part chart_saved_openpyxl.xlsx xl/charts/chart4.xml
+stdout -count=3 '<(c:)?dLbl><(c:)?idx val="4" ?/>'
+
+exec sheets sort chart_saved_libreoffice.xlsx Rank Land
+part chart_saved_libreoffice.xlsx xl/charts/chart1.xml
+stdout '<c:dPt><c:idx val="3"/>'
+exec sheets set chart_saved_libreoffice.xlsx Rank!A5 Germany
+stdout '^to finish: the title of the chart at Rank!E1 still says Tyskland, now called Germany'
+stdin month.csv
+exec sheets write chart_saved_libreoffice.xlsx Course --append
+
+# Another title leaves the line under it, with its unit; a column read to
+# another row is still the plan, and what stood out still does.
+exec sheets chart set chart_saved_libreoffice.xlsx Course!F1 --title 'Sverige i topp'
+part chart_saved_libreoffice.xlsx xl/charts/chart4.xml
+stdout '<a:t>Sverige i topp</a:t>'
+stdout '<a:t>I miljoner</a:t>'
+exec sheets chart set chart_saved_openpyxl.xlsx Rank!E22 --y Rank!C2:C6 --y Rank!B2:B6
+! stdout 'no longer drawn'
+part chart_saved_openpyxl.xlsx xl/charts/chart2.xml
+stdout '_sheets.chart2.focus'
+
+# A chart put in beside them has a name of its own, and Excel's list is one.
+exec sheets chart add chart_saved_openpyxl.xlsx Rank --y Budget --title 'Norge planerar mest' --at E50
+exec sheets check chart_saved_openpyxl.xlsx
+stdout 'no problems found'
+
+-- month.csv --
+2026-05-01,1200000,720000,540000

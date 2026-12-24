@@ -25,6 +25,7 @@ import (
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/eemax/sheets/internal/words"
 	"github.com/eemax/sheets/internal/xlsx"
+	"github.com/xuri/excelize/v2"
 )
 
 // TestMain lets a test run sheets as the process it is: what a save tells is
@@ -73,7 +74,7 @@ func TestFinishSafe(t *testing.T) {
 	if raceSlow > 1 {
 		return
 	}
-	for _, k := range []string{"copy --look", "copy --borders", "copy --rules", "set", "set --raw", "name", "validate", "chart", "sheet redate", "filter"} {
+	for _, k := range []string{"copy --look", "copy --borders", "copy --rules", "set", "set --raw", "name", "validate", "chart", "chart --title", "sheet redate", "filter"} {
 		if n[k] == 0 {
 			t.Errorf("no command of the kind %q was tried", k)
 		}
@@ -186,7 +187,7 @@ func finishSafe(t *testing.T, file string, did func(kind string)) {
 // kindOf names a command by what it does.
 func kindOf(c []string) string {
 	k := c[0]
-	for _, f := range []string{"--look", "--borders", "--rules", "--format", "--raw"} {
+	for _, f := range []string{"--look", "--borders", "--rules", "--format", "--raw", "--title"} {
 		if slices.Contains(c, f) {
 			k += " " + f
 		}
@@ -316,6 +317,14 @@ func safeEdits(wb *grid.Workbook) []safeEdit {
 					"\nset "+words.Quote(cell(u.R1+1, u.C1))+" ''\n", "do", "@")
 			}
 		}
+		// A name in a chart's title corrected.
+		for _, c := range s.Charts {
+			s.Each(u, func(r, col int, x *grid.Cell) {
+				if (r == u.R1 || col == u.C1) && x.Kind == grid.Text && x.Formula == "" && len(x.Text) > 3 && strings.Contains(c.Title, x.Text) {
+					add("a name in the title of the chart at "+c.Anchor+" corrected", "", "set", "@", cell(r, col), x.Text[:len(x.Text)-1]+"a"+x.Text[len(x.Text)-1:])
+				}
+			})
+		}
 		add("copied", "", "sheet", "copy", "@", s.Name, "Copy of it")
 	}
 	return out
@@ -336,6 +345,7 @@ type seen struct {
 	rules   map[string][]string  // what each cell's rules say, by Sheet!A1
 	sheets  []string
 	charts  map[string]string // by part: all but its ranges
+	drawn   map[string]string // the look of a chart in the house style, which an edit draws anew
 	refs    map[string][]string
 	names   map[string]string
 	rest    map[string]string // merges, widths, filters by sheet part; tables, notes
@@ -350,6 +360,7 @@ var (
 	safeFormula = regexp.MustCompile(`(<(?:x14:)?formula[123]?>\s*(?:<xm:f>)?|<xm:f>)([^<]*)(</xm:f>\s*</x14:formula[123]?>|</xm:f>|</formula[123]?>)`)
 	emptyF      = strings.NewReplacer("<f >|</>", "", "<formula1 ></>", "", "<formula2 ></>", "")
 	safeID      = regexp.MustCompile(`\{[0-9A-Fa-f-]{36}\}`)
+	safeHouse   = regexp.MustCompile(`(?s)\bname="sheets chart \d+[^>]*>(?:.*?)<(?:\w+:)?chart\b[^>]*\br:id="([^"]+)"`)
 	safeChartF  = regexp.MustCompile(`<(?:\w+:)?f>([^<]*)</(?:\w+:)?f>`)
 	safeCache   = regexp.MustCompile(`(?s)<((?:\w+:)?(?:num|str|multiLvlStr)Cache)>.*?</(?:\w+:)?(?:num|str|multiLvlStr)Cache>|<(?:\w+:)?(?:num|str|multiLvlStr)Cache/>`)
 	safeDefined = regexp.MustCompile(`(?s)<definedName\b([^>]*)>([^<]*)</definedName>`)
@@ -482,7 +493,7 @@ func lookAt(t *testing.T, path string) seen {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out := seen{spilled: map[string]bool{}, cells: map[string]grid.Cell{}, codes: map[string]string{}, rules: map[string][]string{}, charts: map[string]string{}, refs: map[string][]string{}, names: map[string]string{}, rest: map[string]string{}, looks: map[string]look{}}
+	out := seen{spilled: map[string]bool{}, cells: map[string]grid.Cell{}, codes: map[string]string{}, rules: map[string][]string{}, charts: map[string]string{}, drawn: map[string]string{}, refs: map[string][]string{}, names: map[string]string{}, rest: map[string]string{}, looks: map[string]look{}}
 	parts := map[string][]byte{}
 	zr, err := zip.OpenReader(path)
 	if err != nil {
@@ -570,6 +581,20 @@ func lookAt(t *testing.T, path string) seen {
 	for _, rs := range out.rules {
 		sort.Strings(rs)
 	}
+	house := map[string]bool{} // the charts sheets draws
+	for name, b := range parts {
+		if !strings.HasPrefix(name, "xl/drawings/drawing") {
+			continue
+		}
+		rels := parts["xl/drawings/_rels/"+name[strings.LastIndexByte(name, '/')+1:]+".rels"]
+		for _, m := range safeHouse.FindAllSubmatch(b, -1) {
+			if g := regexp.MustCompile(`<Relationship\b[^>]*\bId="` + string(m[1]) + `"[^>]*>`).Find(rels); g != nil {
+				if to := regexp.MustCompile(`charts/chart\d*\.xml`).Find(g); to != nil {
+					house["xl/"+string(to)] = true
+				}
+			}
+		}
+	}
 	kept := map[string][]string{} // by kind: a save may name the parts anew
 	for name, b := range parts {
 		if g := safePart.FindStringSubmatch(name); g != nil {
@@ -578,6 +603,9 @@ func lookAt(t *testing.T, path string) seen {
 		if strings.HasPrefix(name, "xl/charts/chart") {
 			for _, g := range safeChartF.FindAllSubmatch(b, -1) {
 				out.refs[name] = append(out.refs[name], html.UnescapeString(string(g[1])))
+			}
+			if house[name] || xlsx.HouseDrawn(b) || bytes.Contains(b, []byte("!_sheets.chart")) {
+				out.drawn[name] = regexp.MustCompile(`![$A-Z0-9:]+|points map\[[^\]]*\]`).ReplaceAllString(xlsx.ChartLook(b), "!")
 			}
 			out.charts[name] = canon(safeChartF.ReplaceAll(safeCache.ReplaceAll(b, nil), nil))
 		}
@@ -704,7 +732,7 @@ func (was seen) changed(now seen, f toFinish, cmds [][]string) (out []string) {
 	for part, a := range was.charts {
 		if b, ok := now.charts[part]; !ok {
 			say("%s is gone", part)
-		} else if a != b {
+		} else if a != b && (!has("chart") || was.drawn[part] == "" || was.drawn[part] != now.drawn[part]) {
 			say("%s: something but its ranges changed", part)
 		}
 		ra, rb := was.refs[part], now.refs[part]
@@ -743,6 +771,34 @@ func (was seen) changed(now seen, f toFinish, cmds [][]string) (out []string) {
 		}
 	}
 	return out
+}
+
+// The guard sees a trendline lost from a chart someone made, though its look in
+// words is the same: only a chart in the house style is drawn anew by an edit.
+func TestFinishSafeSeesAnothersChart(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "book.xlsx")
+	f := excelize.NewFile()
+	f.SetSheetRow("Sheet1", "A1", &[]any{"", "Units"})
+	for r := 2; r < 6; r++ {
+		f.SetSheetRow("Sheet1", grid.CellName(r, 1), &[]any{r, r * r})
+	}
+	if err := f.AddChart("Sheet1", "D2", &excelize.Chart{Type: excelize.Line, Series: []excelize.ChartSeries{{Name: "Sheet1!$B$1", Categories: "Sheet1!$A$2:$A$5", Values: "Sheet1!$B$2:$B$5"}}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.SaveAs(path); err != nil {
+		t.Fatal(err)
+	}
+	was := lookAt(t, path)
+	rezip(t, path, func(name, part string) string {
+		if strings.HasPrefix(name, "xl/charts/chart") {
+			return regexp.MustCompile(`<(c:)?cat>`).ReplaceAllString(part, `<${1}trendline><${1}trendlineType val="linear"/></${1}trendline>$0`)
+		}
+		return part
+	})
+	cmd := [][]string{{"chart", "set", path, "Sheet1!D2", "--title", "Units"}}
+	if got := was.changed(lookAt(t, path), toFinish{}, cmd); len(got) == 0 {
+		t.Error("a part of a chart someone made is another, and it is not seen")
+	}
 }
 
 // unlike finds the cells whose look a command changed and should not have:

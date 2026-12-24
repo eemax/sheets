@@ -29,10 +29,11 @@ from here when there is time; the reasons still apply unless noted.
     sheets beside Python, where the position wants it.
 - **WebAssembly.** Cut (2026-11-18, the review): the engine compiled for a
   browser that computes. Nothing in the reference workflows needs it.
-- **Better-looking charts.** Parked by the owner (2026-10-23). The plan when
-  it comes up: write the chart XML ourselves rather than use excelize's
-  chart API, so the house dataviz style (thin marks, recessive axes, direct
-  labels) is fully ours.
+- **Charts in the house style** (built 2026-12-23, [charts.md](charts.md)) leave
+  out: small multiples, a waterfall, a map, notes on single points, more
+  than one chart from one command, and two or three things that stand out together:
+  the cover that hides a colour gone wrong in Excel holds one name, and the title
+  names the others. A pie's bold name is not covered after a sort by hand in Excel.
 
 ## Larger pieces of work
 
@@ -120,7 +121,8 @@ from here when there is time; the reasons still apply unless noted.
 - `check` and `check --against` do not list what an earlier edit left to finish: only the
   report of the edit does. Finding it afterwards needs the lines added told from the two
   files, which `--against` works out for its own report.
-- `chart set` does not change a chart's type, nor a chart grouped with shapes, nor
+- `chart set` changes the type only of a chart in the house style (`--house` brings
+  another into it), and does not change a chart grouped with shapes, nor
   the newer kinds (waterfall, treemap, …), which it refuses by name.
 - Cells cut to another sheet are not recognised by `check --against`, which
   reports what read them as changed; the report after the move itself does.
@@ -138,8 +140,9 @@ from here when there is time; the reasons still apply unless noted.
   inserted, and flags a total that reaches past it (`=SUM(B2:B20)` over
   rows 2 to 9) as one that should have grown. Nothing moved; the formula is
   right.
-- `sheet copy` copies the shapes drawn on the sheet, but not charts, pictures
-  and controls, and says so.
+- `sheet copy` copies the shapes and charts drawn on the sheet, but not pictures,
+  controls and charts drawn with other parts (a picture, a theme of their own), and
+  says so.
 - `sheet copy --from` leaves pivot tables, embedded objects, ActiveX controls
   and slicers behind, and says so. A chart of a newer kind (a waterfall) that
   reads another sheet does not come: it cannot hold values of its own. A picture placed

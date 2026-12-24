@@ -175,8 +175,27 @@ const (
 func clip(s string) string     { return grid.Truncate(s, againstWidth) }
 func clipNote(s string) string { return grid.Truncate(s, againstNote) }
 
+// tellApart leaves out what two long texts begin with alike, up to the last comma,
+// where cutting them short would show the same of both.
+func tellApart(before, after string, width int) (string, string) {
+	if grid.Truncate(before, width) != grid.Truncate(after, width) || before == after {
+		return before, after
+	}
+	n := 0
+	for n < min(len(before), len(after)) && before[n] == after[n] {
+		n++
+	}
+	if k := strings.LastIndex(before[:n], ", "); k > 0 {
+		n = k + 2
+	} else {
+		return before, after
+	}
+	return "…" + before[n:], "…" + after[n:]
+}
+
 // change shows a value or formula before and after, each cut.
 func change(before, after string) string {
+	before, after = tellApart(before, after, againstWidth)
 	return orEmpty(clip(before)) + " → " + orEmpty(clip(after))
 }
 

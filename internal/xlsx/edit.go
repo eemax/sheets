@@ -29,6 +29,7 @@ type Editor struct {
 	styles   map[string]int // existing style + number format → style id
 	unshare  map[string]bool
 	extent   map[string]grid.Range // used range per touched sheet
+	focused  map[int]addedFocus    // what stands out in charts added, by their number (charthouse.go)
 	layouts  map[string]*layout
 	patches  *patches
 	warnings []string
@@ -149,7 +150,7 @@ type Editor struct {
 	// renamed, and out the file as last rendered, for the change report
 	// (see effects.go).
 	lineOps []LineOp
-	went    []Went
+	went    []Went // and with them all else that moved cells (see went.go)
 	nameOps []NameOp
 	out     []byte
 	// earlier is what the session did before it settled its edits (see
@@ -684,6 +685,9 @@ func (e *Editor) Render() ([]byte, error) {
 	}
 	buf, err := zipped(list, p, e.loose)
 	if err != nil {
+		return nil, err
+	}
+	if buf, err = settleCharts(e.data, buf, e.focused, trailOf(e.went)); err != nil {
 		return nil, err
 	}
 	e.warnings = append(e.warnings, e.patches.renameNotes()...)

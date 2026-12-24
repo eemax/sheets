@@ -31,14 +31,15 @@ type rowsRead struct {
 	sh      *grid.Sheet // its rows from base on
 	lay     *layout
 	base    int // the row before its first
+	last    int // the last row wanted
 	shared  map[string]sharedFormula
 	pending bool
 	err     error
 }
 
 // worksheet reads one sheet's XML into sh. It reports whether any formula
-// value is pending.
-func (p *pkg) worksheet(name string, sh *grid.Sheet, lay *layout, sst []string, xfFmt []uint16, rich map[int]string, stale func(row, col int) bool) (bool, error) {
+// value is pending. No row after last is read.
+func (p *pkg) worksheet(name string, last int, sh *grid.Sheet, lay *layout, sst []string, xfFmt []uint16, rich map[int]string, stale func(row, col int) bool) (bool, error) {
 	read := func(rd *rowsRead, s *scanner) error {
 		rd.pending, rd.err = readRows(&sheetScanner{scanner: s, sst: sst, reading: p.reading}, rd, xfFmt, rich, stale)
 		return rd.err
@@ -49,7 +50,7 @@ func (p *pkg) worksheet(name string, sh *grid.Sheet, lay *layout, sst []string, 
 	}
 	defer r.Close()
 	was, wasLay := *sh, *lay
-	head := &rowsRead{sh: sh, lay: lay, shared: map[string]sharedFormula{}}
+	head := &rowsRead{sh: sh, lay: lay, last: last, shared: map[string]sharedFormula{}}
 	pieces := []*rowsRead{head}
 	var wg sync.WaitGroup
 	defer wg.Wait()
@@ -92,7 +93,10 @@ func (p *pkg) worksheet(name string, sh *grid.Sheet, lay *layout, sst []string, 
 		kept, shared = buf[at:], defs
 		first, _ := tagAttr(kept[:bytes.IndexByte(kept, '>')], "r")
 		row := atoi(first)
-		next = &rowsRead{sh: grid.NewSheet(sh.Name), lay: &layout{spills: map[[2]int]grid.Range{}, looks: lay.looks.empty()}, base: row - 1, shared: maps.Clone(shared)}
+		if row > last {
+			break
+		}
+		next = &rowsRead{sh: grid.NewSheet(sh.Name), lay: &layout{spills: map[[2]int]grid.Range{}, looks: lay.looks.empty()}, base: row - 1, last: last, shared: maps.Clone(shared)}
 		pieces = append(pieces, next)
 	}
 	wg.Wait()
@@ -106,7 +110,7 @@ func (p *pkg) worksheet(name string, sh *grid.Sheet, lay *layout, sst []string, 
 				err := p.readPart(name, func(s *scanner) error {
 					*sh, *lay = was, wasLay
 					lay.spills, lay.looks = map[[2]int]grid.Range{}, looks.empty()
-					one = &rowsRead{sh: sh, lay: lay, shared: map[string]sharedFormula{}}
+					one = &rowsRead{sh: sh, lay: lay, last: last, shared: map[string]sharedFormula{}}
 					return read(one, s)
 				})
 				if err != errRowOrder || looks == nil {

@@ -108,14 +108,15 @@ func (e *Editor) moveDrawnBand(b band, n int) {
 
 var (
 	drawnLinks = regexp.MustCompile(`\sr:\w+="|<(?:\w+:)?(?:pic|graphicFrame|AlternateContent)\b`)
+	relID      = regexp.MustCompile(`\sr:\w+="`)
 	drawnShape = regexp.MustCompile(`<(?:\w+:)?(?:sp|cxnSp|grpSp)\b`)
 )
 
-// copyShapes gives a sheet just copied the shapes drawn on the original, the
-// cells they show its own, and says what it leaves out: what is drawn from a
-// part of its own (a chart, a picture, a control).
+// copyShapes gives a sheet just copied the shapes and charts drawn on the
+// original, the cells they show its own, and says what it leaves out: what is
+// drawn from another part of its own (a picture, a control).
 func (e *Editor) copyShapes(from, to string) (left string, err error) {
-	const charts = "charts and pictures are not copied"
+	const charts = "charts and pictures are not copied" // none of them could be
 	own, ws, err := e.worksheetPart(to)
 	if err != nil {
 		return "", err
@@ -132,20 +133,25 @@ func (e *Editor) copyShapes(from, to string) (left string, err error) {
 	if !ok {
 		return charts, nil
 	}
-	n, shapes := 0, 0
+	n, shapes, dirRels := 0, 0, ""
 	drawn := drawnEl.ReplaceAllFunc(v.([]byte), func(el []byte) []byte {
 		if !drawnLinks.Match(el) {
 			n++
 			return el
 		}
+		if rel := e.copyChart(part, el, from, to); rel != "" {
+			n++
+			dirRels += rel
+			return el
+		}
 		if drawnShape.Match(el) {
 			shapes++
 		}
-		left = charts
+		left = "pictures, and charts drawn with other parts, are not copied"
 		return nil
 	})
 	if shapes > 0 {
-		left = "charts, pictures, controls and shapes with a link or a picture are not copied"
+		left = "pictures, controls and shapes with a link or a picture are not copied"
 	}
 	id := ""
 	list := relEl.ReplaceAllFunc(held.([]byte), func(el []byte) []byte {
@@ -170,20 +176,121 @@ func (e *Editor) copyShapes(from, to string) (left string, err error) {
 	// The cells they show become its own as it is saved, with all else it says
 	// (patches.follow).
 	e.f.Pkg.Store(name, drawn)
-	e.f.Pkg.Store(rels, beforeEnd(list, "Relationships", `<Relationship Id="`+id+`" Type="`+docRelNS+`/drawing" Target="../drawings/`+path.Base(name)+`"/>`))
-	for _, o := range e.f.ContentTypes.Overrides {
-		if strings.EqualFold(o.PartName, "/"+part) {
-			o.PartName = "/" + name
-			e.f.ContentTypes.Overrides = append(e.f.ContentTypes.Overrides, o)
-			break
-		}
+	if dirRels != "" {
+		e.f.Pkg.Store("xl/drawings/_rels/"+path.Base(name)+".rels", []byte(xml.Header+`<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">`+dirRels+`</Relationships>`))
 	}
+	e.f.Pkg.Store(rels, beforeEnd(list, "Relationships", `<Relationship Id="`+id+`" Type="`+docRelNS+`/drawing" Target="../drawings/`+path.Base(name)+`"/>`))
+	e.sameType(name, part)
 	f := ws.FieldByName("Drawing")
 	d := reflect.New(f.Type().Elem())
 	d.Elem().FieldByName("RID").SetString(id)
 	f.Set(d)
 	e.hasDrawings[to] = true
 	return left, nil
+}
+
+// sameType gives a new part the content type of the one it is a copy of.
+func (e *Editor) sameType(name, of string) {
+	for _, o := range e.f.ContentTypes.Overrides {
+		if strings.EqualFold(o.PartName, "/"+of) {
+			o.PartName = "/" + name
+			e.f.ContentTypes.Overrides = append(e.f.ContentTypes.Overrides, o)
+			return
+		}
+	}
+}
+
+// copyChart copies the chart a drawing's element shows, with the parts that
+// hold its style, to a sheet copied from another, whose cells it then reads
+// instead, as Excel's does. It gives the relationship of the copy, under the
+// id the element has: "" for an element that shows something else, or more.
+func (e *Editor) copyChart(drawing string, el []byte, from, to string) string {
+	ids := chartID.FindAllSubmatch(el, -1)
+	if len(ids) != 1 || len(relID.FindAll(el, -1)) != 1 || bytes.Contains(el, []byte("AlternateContent")) {
+		return ""
+	}
+	load := func(name string) []byte {
+		v, _ := e.f.Pkg.Load(name)
+		b, _ := v.([]byte)
+		return b
+	}
+	relsOf := func(part string) string { return path.Join(path.Dir(part), "_rels", path.Base(part)+".rels") }
+	resolve := func(from, target string) string {
+		if strings.HasPrefix(target, "/") {
+			return target[1:]
+		}
+		return path.Join(path.Dir(from), target)
+	}
+	find := func(rels []byte, want func(el []byte) bool) (hit []byte) {
+		for _, r := range relEl.FindAll(rels, -1) {
+			if want(r) {
+				return r
+			}
+		}
+		return nil
+	}
+	rel := find(e.drawingRels(drawing), func(r []byte) bool {
+		return tagText(r, " Id") == string(ids[0][1]) && strings.HasSuffix(tagText(r, " Type"), "/chart")
+	})
+	if rel == nil {
+		return ""
+	}
+	part := resolve(drawing, tagText(rel, " Target"))
+	body := load(part)
+	if body == nil {
+		return ""
+	}
+	free := func(stem string) string {
+		for k := 1; ; k++ {
+			if name := stem + strconv.Itoa(k) + ".xml"; load(name) == nil {
+				return name
+			}
+		}
+	}
+	name := free("xl/charts/chart")
+	if held := load(relsOf(part)); held != nil {
+		own := find(held, func(r []byte) bool {
+			t := tagText(r, " Type")
+			return !strings.HasSuffix(t, "/chartStyle") && !strings.HasSuffix(t, "/chartColorStyle")
+		})
+		if own != nil {
+			return ""
+		}
+		e.f.Pkg.Store(relsOf(name), relEl.ReplaceAllFunc(held, func(r []byte) []byte {
+			was, stem := resolve(part, tagText(r, " Target")), "xl/charts/style"
+			if strings.HasSuffix(tagText(r, " Type"), "/chartColorStyle") {
+				stem = "xl/charts/colors"
+			}
+			if load(was) == nil {
+				return nil
+			}
+			now := free(stem)
+			e.f.Pkg.Store(now, bytes.Clone(load(was)))
+			e.sameType(now, was)
+			return []byte(`<Relationship Id="` + tagText(r, " Id") + `" Type="` + tagText(r, " Type") + `" Target="` + path.Base(now) + `"/>`)
+		}))
+	}
+	since := e.patches.rangeRewrites[e.patches.chartFrom[part]:]
+	e.f.Pkg.Store(name, chartFormula.ReplaceAllFunc(freshCaches(bytes.Clone(body), since, nil), func(m []byte) []byte {
+		return rewriteGroup(chartFormula, m, func(f string) string { return formula.RenameSheet(f, from, to) })
+	}))
+	e.patches.chartFrom[name] = len(e.patches.rangeRewrites)
+	e.sameType(name, part)
+	return `<Relationship Id="` + string(ids[0][1]) + `" Type="` + docRelNS + `/chart" Target="../charts/` + path.Base(name) + `"/>`
+}
+
+// drawingRels are a drawing's relationships as they are now: excelize holds
+// those it has read apart from the package.
+func (e *Editor) drawingRels(part string) []byte {
+	name := path.Join(path.Dir(part), "_rels", path.Base(part)+".rels")
+	if v, ok := e.f.Relationships.Load(name); ok && v != nil {
+		if b, err := xml.Marshal(v); err == nil {
+			return b
+		}
+	}
+	v, _ := e.f.Pkg.Load(name)
+	b, _ := v.([]byte)
+	return b
 }
 
 // regrow rewrites what names (home ""), conditional formats and validations of

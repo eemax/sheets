@@ -178,10 +178,7 @@ td.fb.on::after{background:#f7f7f7 no-repeat center/10px 8px url("data:image/svg
 		ox, oy = headerW+1, headerH+1
 	}
 	for _, c := range sh.charts {
-		img := image.NewRGBA(image.Rect(0, 0, c.w*2, c.h*2))
-		draw.Draw(img, img.Bounds(), image.NewUniform(white), image.Point{}, draw.Src)
-		p := &painter{img: img, scale: 2, ox: -c.x, oy: -c.y}
-		p.chart(sh, c)
+		img := sh.chartImage(c, 2)
 		var buf bytes.Buffer
 		if err := png.Encode(&buf, img); err != nil {
 			return nil, err
@@ -195,4 +192,13 @@ td.fb.on::after{background:#f7f7f7 no-repeat center/10px 8px url("data:image/svg
 		return nil, err
 	}
 	return sh.result(gw+ox, gh+oy), nil
+}
+
+// chartImage draws one chart by itself.
+func (sh *sheet) chartImage(c placedChart, scale float64) *image.RGBA {
+	img := image.NewRGBA(image.Rect(0, 0, int(float64(c.w)*scale), int(float64(c.h)*scale)))
+	draw.Draw(img, img.Bounds(), image.NewUniform(white), image.Point{}, draw.Src)
+	p := &painter{img: img, scale: scale, ox: -c.x, oy: -c.y}
+	p.chart(sh, c)
+	return img
 }

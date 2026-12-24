@@ -41,19 +41,18 @@ func TestAddChart(t *testing.T) {
 	spec := ChartSpec{
 		Sheet: "Data", Anchor: "H2", Type: "column", Title: "Units", Width: 640, Height: 360, Points: 3,
 		Categories: "Data!$A$2:$A$4", Series: []SeriesSpec{{Name: "Data!$B$1", Values: "Data!$B$2:$B$4"}},
-		ValueFormat: "#,##0",
 	}
 	addChart(t, path, spec)
 	xml := sheetXML(t, path, "xl/charts/chart2.xml")
-	for _, want := range []string{`val="2A78D6"`, `<a:ln w="19050"><a:solidFill><a:srgbClr val="FFFFFF">`, `formatCode="#,##0"`} {
+	for _, want := range []string{`val="1F5FA8"`, `val="outEnd"`, `<c:showVal val="1"/>`} {
 		if !strings.Contains(xml, want) {
 			t.Errorf("new chart lacks %s", want)
 		}
 	}
-	if strings.Contains(xml, "<legend>") {
+	if strings.Contains(xml, "<c:legend>") {
 		t.Error("a single series got a legend")
 	}
-	if old := sheetXML(t, path, "xl/charts/chart1.xml"); strings.Contains(old, `w="19050"`) {
+	if old := sheetXML(t, path, "xl/charts/chart1.xml"); strings.Contains(old, `1F5FA8`) {
 		t.Error("existing chart restyled")
 	}
 	wb, _ := Read(path)
@@ -115,10 +114,10 @@ func TestChartColors(t *testing.T) {
 	wb, _ := Read(path)
 	cs := wb.Sheet("Data").Charts
 	pie, line := cs[1], cs[2]
-	if got := strings.Join(pie.Series[0].PointColors, ","); got != "2A78D6,EB6834,1BAF7A" {
+	if got := strings.Join(pie.Series[0].PointColors, ","); got != "1F5FA8,7FA4CD,C5D5E8" {
 		t.Errorf("pie colours = %s", got)
 	}
-	if line.Series[0].Color != "2A78D6" {
+	if line.Series[0].Color != "1F5FA8" {
 		t.Errorf("line colour = %s", line.Series[0].Color)
 	}
 }

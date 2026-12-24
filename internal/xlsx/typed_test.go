@@ -69,6 +69,7 @@ var deep = regexp.MustCompile(`CountTo\(\d{4}|Forever|f\(f,|104857|VSTACK\(a,a\)
 // editors to what desktop Excel did with it: the result it shows, or none
 // where the engine does not know it, and how it is stored.
 func TestTypedAsExcel(t *testing.T) {
+	noClock(t)
 	b, err := os.ReadFile("testdata/excel-typed.txt")
 	if err != nil {
 		t.Fatal(err)
@@ -286,6 +287,7 @@ func writeUnknown(t *testing.T, file string, all []excel.Typed, book []byte) {
 // Names and table columns are what they stand for: a formula over several of
 // their cells at once is a dynamic array, and @ is the row's cell.
 func TestTypedNamesAndTables(t *testing.T) {
+	noClock(t)
 	path := writeBook(t, [][]string{{"Region", "Units"}, {"North", "4"}, {"South", "7"}, {"East", "9"}})
 	f, err := excelize.OpenFile(path)
 	must(t, err)
@@ -343,6 +345,7 @@ var newer = regexp.MustCompile(`(?i)\b(LAMBDA|MAP|REDUCE|SCAN|BYROW|BYCOL|MAKEAR
 //	SHEETS_TYPED_OUT=/tmp/typed go test ./internal/xlsx -run TestTypedBooks
 //	scripts/oracle.sh desktop --no-pdf --timeout 3m --out /tmp/typed/excel /tmp/typed/*.xlsx
 func TestTypedBooks(t *testing.T) {
+	noClock(t)
 	out := os.Getenv("SHEETS_TYPED_OUT")
 	if out == "" {
 		t.Skip("SHEETS_TYPED_OUT is not set")

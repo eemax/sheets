@@ -86,6 +86,8 @@ and `check` names the same in another program's file (`will-not-open`).
   that overlap; a style or a value metadata index the workbook does not have; a
   text above 32,767 characters; a boolean that is neither 0 nor 1; a number that
   is none (`NaN`); a table named like a cell.
+- **Two lists of names** in the workbook (`<definedNames />`, as openpyxl leaves
+  it empty, and another beside it; 2026-12-23).
 - **The list of formula cells** (`calcChain`): one that names a cell with no
   formula and in no array's results, or a sheet that is not there, or is empty.
   One that is short, says a cell twice, or is missing is taken.

@@ -98,6 +98,7 @@ const (
 	isSpot   // the cell a chart stands on: a place, of no row
 	isTable  // name=cells: a table for a query
 	isColumn // a column by its header, with =something
+	isDrawn  // what a chart draws: a column, as isKey, or its cells
 )
 
 type grammar struct {
@@ -147,8 +148,8 @@ var grammars = map[string]grammar{
 	"sheet hide":   {words: []wordKind{isSheet}},
 	"sheet show":   {words: []wordKind{isSheet}},
 	"sheet redate": {words: []wordKind{isSheet}, plain: "months"},
-	"chart add":    {words: []wordKind{isBlock}, flags: map[string]wordKind{"at": isSpot, "x": isKey, "y": isKey}, plain: "size stacked title type"},
-	"chart set":    {words: []wordKind{isSpot}, flags: map[string]wordKind{"add": isBlock, "drop": isHeld, "from": isHeld, "through": isHeld, "x": isBlock, "y": isBlock}, plain: "title"},
+	"chart add":    {words: []wordKind{isBlock}, flags: map[string]wordKind{"against": isKey, "at": isSpot, "x": isKey, "y": isKey}, plain: "focus size stacked subtitle title type"},
+	"chart set":    {words: []wordKind{isSpot}, flags: map[string]wordKind{"add": isDrawn, "against": isDrawn, "drop": isDrawn, "from": isHeld, "through": isHeld, "x": isDrawn, "y": isDrawn}, plain: "focus house subtitle title type"},
 	"chart delete": {words: []wordKind{isSpot}},
 	"chart list":   {words: []wordKind{isSheet}},
 	"table add":    {words: []wordKind{isBlock, isPlain}, plain: "name no-header style total"},
@@ -300,12 +301,20 @@ func leadStep(step HeldStep, l leader) ([]HeldStep, error) {
 			return nil, fmt.Errorf("%s: it does not say which sheet it is about", name)
 		}
 	}
+	if name == "chart set" && len(words) > 0 { // cells without a sheet are of the one it reads
+		if at, r, known, err := l.parse(words[0]); err == nil && known && r != nil {
+			sheet = chartHome(l.was, at, grid.CellName(r.R1, r.C1))
+		}
+	}
 	mine, texts := l.about(name, words, kind, flags, step.Input)
 	source := -1 // the flag that holds a list's formula
 	for _, f := range later {
 		k, _ := g.flag(f.name)
-		if k == isBlock {
+		if k == isBlock || k == isDrawn {
 			for _, ref := range strings.Split(flags[f.at][f.cut:], ",") {
+				if _, err := l.key(ref); k == isDrawn && err == nil {
+					continue
+				}
 				if _, r, known, err := l.parse(l.on(ref, sheet)); err == nil && known && r != nil && r.R2 < grid.MaxRows && r.C2 < grid.MaxCols {
 					mine, texts = append(mine, block{l.sheetOf(ref, sheet), *r}), append(texts, nil)
 				}
@@ -1883,6 +1892,30 @@ func (l leader) word(k wordKind, w, sheet string, words []string) (string, error
 			to = "#" + to
 		}
 		return to, err
+	case isDrawn:
+		if _, err := l.key(w); err == nil {
+			return l.word(isKey, w, sheet, words)
+		}
+		var out []string
+		for _, one := range strings.Split(w, ",") {
+			to, err := l.key(one)
+			if err != nil {
+				_, r, known, wrong := l.parse(l.on(one, sheet))
+				switch {
+				case strings.EqualFold(one, "none"):
+					to, err = one, nil
+				case wrong != nil || !known || r == nil:
+					to, err = l.word(isHeld, one, sheet, words) // the name of a series, wherever that is read
+				default:
+					to, err = l.word(isBlock, one, sheet, words)
+				}
+			}
+			if err != nil {
+				return "", err
+			}
+			out = append(out, to)
+		}
+		return strings.Join(out, ","), nil
 	case isKey:
 		if to, err := l.key(w); err == nil {
 			return to, nil

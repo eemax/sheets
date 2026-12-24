@@ -258,6 +258,15 @@ func (st *State) Grid() (*grid.Workbook, error) {
 	return st.grid, st.gridErr
 }
 
+// read is the workbook's cells where they were read already, else nil.
+func (st *State) read() *grid.Workbook {
+	if st == nil || !st.gridMu.TryLock() {
+		return nil
+	}
+	defer st.gridMu.Unlock()
+	return st.grid
+}
+
 // Cells is the workbook as ReadBytes gives it: the caller may change it, as
 // reading a formula without a result does.
 func (st *State) Cells() (*grid.Workbook, error) {

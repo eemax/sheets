@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/eemax/sheets/internal/input"
@@ -315,6 +316,15 @@ func TestUncertainNotStored(t *testing.T) {
 	if got := stored(t, path, dataPart, "C2"); got != "" {
 		t.Errorf("C2 stores %q from text Excel may read as a number", got)
 	}
+}
+
+// noClock is for a test of values: however busy the machine, no result is left
+// out for want of time. What the limit does is TestRecalcBudget's. Not for a test
+// that runs beside others: the limit is one for all.
+func noClock(t *testing.T) {
+	old := recalcBudget
+	recalcBudget = 24 * time.Hour // the test's own -timeout ends one that hangs
+	t.Cleanup(func() { recalcBudget = old })
 }
 
 // Out of time, results not computed are removed rather than left stale.

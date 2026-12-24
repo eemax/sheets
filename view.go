@@ -144,7 +144,7 @@ type Series struct {
 	Kind                     string // its own type, in a chart of several
 	Name, Categories, Values string
 	Color                    string   // "" for the next of the theme's accents
-	PointColors              []string // of a pie's slices, where they have some
+	PointColors              []string // of its points, by their number: a pie's slices, the bar that stands out; "" for the series' own
 }
 
 // Drawing is a picture, a shape or another thing on a sheet that is no chart.

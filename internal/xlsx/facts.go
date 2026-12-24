@@ -43,6 +43,9 @@ type facts struct {
 
 	reads *reading
 	told  *reading // where reads is not known: what is there to be told (see readsNow)
+	// drawn are the cells the charts in the house style read: what is typed there
+	// may change how they are drawn (settleCharts), which takes writing the file.
+	drawn []drawnCells
 	// slow says why typed cells are not quick here: "" when they are.
 	slow string
 }
@@ -85,6 +88,14 @@ func (st *State) factsOf() (*facts, error) {
 		// What Excel would refuse of the file as it is, a save puts right.
 		if fixed, _, err := Guard(data, data); err != nil || len(fixed) != len(data) || &fixed[0] != &data[0] {
 			f.slow = "its file has to be put right first"
+		}
+	}
+	if f.slow == "" {
+		if f.drawn = f.p.houseReads(); len(f.drawn) > 0 {
+			// Charts a hand in Excel left untrue are put right by the next save, whatever it is of.
+			if as, err := settleCharts(data, data, nil, nil); err != nil || !bytes.Equal(as, data) {
+				f.slow = "its charts have to be put right first"
+			}
 		}
 	}
 	if f.slow == "" {

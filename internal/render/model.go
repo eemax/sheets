@@ -4,6 +4,7 @@
 package render
 
 import (
+	"bytes"
 	"fmt"
 	"image/color"
 	"math"
@@ -89,6 +90,8 @@ type sheet struct {
 	filtered  []grid.Range    // rows under filters in use, whose numbers Excel shows blue
 	wb        *grid.Workbook
 	missing   []string
+	data      []byte     // the file
+	book      *chartBook // read with the first chart drawn
 }
 
 var defaultLook = &look{size: 11, ink: color.RGBA{0, 0, 0, 255}}
@@ -121,7 +124,7 @@ func load(path string, opts Options) (*sheet, error) {
 	if opts.MaxCols <= 0 {
 		opts.MaxCols = 26
 	}
-	sh := &sheet{name: gs.Name, cells: map[[2]int]*cell{}, wb: wb, gridlines: true}
+	sh := &sheet{name: gs.Name, cells: map[[2]int]*cell{}, wb: wb, gridlines: true, data: data}
 
 	// What to draw: the range asked for, or the used range from A1 with
 	// the charts on the sheet.
@@ -338,18 +341,41 @@ func load(path string, opts Options) (*sheet, error) {
 		if !ok || !sh.rg.Contains(r, col) {
 			continue
 		}
-		x, y := sh.colX[col-sh.rg.C1], sh.rowY[r-sh.rg.R1]
+		x, y := sh.colX[col-sh.rg.C1]+c.InAnchor[0], sh.rowY[r-sh.rg.R1]+c.InAnchor[1]
 		w, h := c.Width, c.Height
 		if tr, tc, ok := grid.ParseCell(c.To); ok {
-			w = sh.edgeX(tc) - x
-			h = sh.edgeY(tr) - y
+			w = sh.edgeX(tc) + c.InTo[0] - x
+			h = sh.edgeY(tr) + c.InTo[1] - y
 		}
 		if w <= 0 || h <= 0 {
 			w, h = 480, 288
 		}
 		sh.charts = append(sh.charts, placedChart{x: x, y: y, w: w, h: h, chart: c})
 	}
+	if bytes.Contains(data, []byte("charts/chartEx")) {
+		if files, err := xlsx.OpenChartFiles(data); err == nil {
+			if n := files.Newer(gs.Name); n > 0 {
+				sh.missing = append(sh.missing, fmt.Sprintf("%d charts of the kinds Excel 2016 brought (waterfall, treemap, histogram, …)", n))
+			}
+		}
+	}
 	return sh, nil
+}
+
+// resolve reads a range reference (Sheet!$B$2:$B$9) from the workbook.
+func (sh *sheet) resolve(ref string) (*grid.Sheet, grid.Range, bool) {
+	r, err := grid.ParseRef(ref, nil)
+	if err != nil || r.Range == nil {
+		return nil, grid.Range{}, false
+	}
+	s := sh.wb.Sheet(r.Sheet)
+	if r.Sheet == "" {
+		s = sh.wb.Sheet(sh.name)
+	}
+	if s == nil {
+		return nil, grid.Range{}, false
+	}
+	return s, *r.Range, true
 }
 
 // openSheet opens a workbook to draw a sheet of it, and reads that sheet:

@@ -152,10 +152,16 @@ func AddRun(runs []Run, n, m int) []Run {
 
 // Chart is a chart placed on a sheet.
 type Chart struct {
-	Anchor string        `json:"anchor"` // top-left cell
-	Type   string        `json:"type"`   // column, bar, line, area, pie, scatter, ...; "stacked column"
-	Title  string        `json:"title,omitempty"`
+	Anchor string `json:"anchor"` // top-left cell
+	Type   string `json:"type"`   // column, bar, line, area, pie, scatter, ...; "stacked column"
+	Title  string `json:"title,omitempty"`
+	// Under is the line under the title, smaller and lighter.
+	Under  string        `json:"subtitle,omitempty"`
 	Series []ChartSeries `json:"series"`
+
+	// Helpers are series sheets draws over hidden names for the chart's looks
+	// (a line's end, the bar that stands out): not data of their own.
+	Helpers []ChartSeries `json:"-"`
 
 	// For drawing it.
 	To          string `json:"-"` // bottom-right cell, when anchored to two cells
@@ -165,6 +171,12 @@ type Chart struct {
 	ValueFormat string `json:"-"` // number format of the value axis
 	Reversed    bool   `json:"-"` // categories run from the far end (maxMin)
 	CrossesMax  bool   `json:"-"` // the value axis crosses at the last category
+	// Part is the chart's part in the file, which holds the rest of its look.
+	Part string `json:"-"`
+	// InAnchor and InTo are how far into its anchor cells the chart starts
+	// and ends, in pixels.
+	InAnchor [2]int `json:"-"`
+	InTo     [2]int `json:"-"`
 }
 
 // ChartSeries is the data of one series, as references (Sheet!$B$2:$B$9).
@@ -174,11 +186,12 @@ type ChartSeries struct {
 	Values     string `json:"values"`
 
 	Color       string   `json:"-"` // hex RGB, "" when themed
-	PointColors []string `json:"-"` // per data point (pie slices)
+	PointColors []string `json:"-"` // per data point (pie slices, the bar that stands out); "" for none of its own
 	Kind        string   `json:"-"` // plot type of this series (in combined charts)
 	// Outline marks a line drawn along the edge of an area series of the
 	// same data: part of how the area looks, not data of its own.
 	Outline bool `json:"-"`
+	Index   int  `json:"-"` // its place among the series, however they are drawn
 	// Fixed is what the series draws from values of its own, without cells.
 	Fixed FixedSeries `json:"-"`
 }
