@@ -27,6 +27,27 @@ func showing(t *testing.T, w *Workbook, a Area) []int {
 	return nil
 }
 
+func reopened(t *testing.T, w *Workbook) *Workbook {
+	data, err := w.Bytes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := Open(w.Name(), data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return again
+}
+
+// looksNow is what a filter may change of a sheet's look.
+func looksNow(t *testing.T, w *Workbook, sheet string) string {
+	v, err := w.View(sheet)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return fmt.Sprintf("%v %v %+v %+v %+v %+v", v.Filter, v.RestHidden, v.Rows, v.Cols, v.Tables, v.Merged)
+}
+
 func words(cs []Condition) (out []string) {
 	for _, c := range cs {
 		out = append(out, c.Words)
@@ -124,6 +145,9 @@ func TestAskedAsRun(t *testing.T) {
 						filtered++
 						if rows := showing(t, c.After, f.Area); !slices.Equal(rows, f.Rows) {
 							t.Errorf("%s: %s by %q shows %v, and the answer was %v", name, target, words(conds), rows, f.Rows)
+						}
+						if held, read := looksNow(t, c.After, sheet), looksNow(t, reopened(t, c.After), sheet); held != read {
+							t.Errorf("%s: %s by %q: held, it looks\n%s\nand read back\n%s", name, target, words(conds), held, read)
 						}
 						if cellsOf(w, f.Area) != cellsOf(c.After, f.Area) {
 							continue // a SUBTOTAL among them, which the filter itself changes

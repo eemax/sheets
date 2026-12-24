@@ -289,6 +289,11 @@ func (f *rowsFiltered) known(st, was *State) {
 		return
 	}
 	st.lays = maps.Clone(was.lays)
+	if l := st.lays[f.now.Name]; l != nil && l.sight != nil {
+		c := *l
+		c.sight = f.sight(l.sight)
+		st.lays[f.now.Name] = &c
+	}
 	if l := st.lays[f.now.Name]; l != nil && f.Table != "" {
 		c := *l
 		c.tables = slices.Clone(l.tables)
@@ -299,6 +304,54 @@ func (f *rowsFiltered) known(st, was *State) {
 		}
 		st.lays[f.now.Name] = &c
 	}
+}
+
+// sight is what the sheet looks like after it, as reading its part would give it;
+// nil where that has to be read.
+func (f *rowsFiltered) sight(was *sightPart) *sightPart {
+	if was.err != nil || !was.whole || was.cells.every {
+		return nil
+	}
+	p := *was
+	p.head, p.tail = f.head(bytes.Clone(was.head)), f.tail(was.tail)
+	c := &p.cells
+	c.sizes = make([]RowSize, 0, len(was.cells.sizes)+16)
+	last := f.first + len(f.turn) - 1
+	// Rows first to last one by one, those before and after as they are.
+	keep := func(z RowSize, from, to int) {
+		if z.From, z.To = max(z.From, from), min(z.To, to); z.From <= z.To {
+			c.sizes = append(c.sizes, z)
+		}
+	}
+	for _, z := range was.cells.sizes {
+		keep(z, 1, f.first-1)
+	}
+	at := 0
+	for i, turn := range f.turn {
+		row := f.first + i
+		for at < len(was.cells.sizes) && was.cells.sizes[at].To < row {
+			at++
+		}
+		z := RowSize{Style: -1}
+		if at < len(was.cells.sizes) && was.cells.sizes[at].From <= row {
+			z = was.cells.sizes[at]
+		}
+		z.From, z.To = row, row
+		if turn != 0 {
+			z.Hidden = turn < 0
+		}
+		if z.Hidden || z.Height > 0 || z.Style >= 0 {
+			c.sizes = append(c.sizes, z)
+		}
+	}
+	for _, z := range was.cells.sizes {
+		keep(z, last+1, grid.MaxRows)
+	}
+	c.sort()
+	if len(f.open) > 0 {
+		c.outline.FoldedRows = slices.DeleteFunc(slices.Clone(c.outline.FoldedRows), func(row int) bool { return slices.Contains(f.open, row) })
+	}
+	return &p
 }
 
 // The parts, as they are written. A nil rowsFiltered leaves them as they are.
