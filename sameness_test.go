@@ -1024,6 +1024,14 @@ var faultsOfToday = []faultOfToday{
 		m := twoLooks.FindStringSubmatch(d.what)
 		return d.kind == "editors" && m != nil && lineSaid.ReplaceAllString(m[1], "") == lineSaid.ReplaceAllString(m[2], "")
 	}},
+	{"a number format given to cells of a filtered sheet widens their column with the full editor alone", func(d *samenessDiff) bool {
+		// SEED=61072: filter Sum "E contains a" hides all rows of A3:G12, then style Sum!12:13
+		// format=general: column A, of texts alone, is 9.15 wide.
+		return d.kind == "editors" && strings.Contains(d.what, "the edit should leave column ") && strings.Contains(d.what, " with the width ") &&
+			slices.ContainsFunc(d.cmds, func(c sheets.Command) bool {
+				return c.Words[0] == "style" && slices.ContainsFunc(c.Words, func(w string) bool { return strings.HasPrefix(w, "format=") })
+			})
+	}},
 	{"rows deleted out of merged cells leave a merge of one cell with the streaming editor", func(d *samenessDiff) bool {
 		// style S!B5:B6 merge, rows delete S!2:5: <mergeCell ref="B2"/>.
 		return d.kind == "editors" && oneMerged.MatchString(d.what)
