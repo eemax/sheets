@@ -325,6 +325,9 @@ func (s *Sheet) Take(o *Sheet, base int) {
 	if s.Filter.R1 == 0 {
 		s.Filter = o.Filter
 	}
+	if s.FilterXML == "" {
+		s.FilterXML = o.FilterXML
+	}
 	s.FilterMode, s.FilterChoice = s.FilterMode || o.FilterMode, s.FilterChoice || o.FilterChoice
 }
 

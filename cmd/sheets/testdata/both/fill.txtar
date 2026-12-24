@@ -2,6 +2,14 @@
 exec sheets fill book.xlsx Plan!A2:A13 Jan
 stdout 'A2:A13: Jan, Feb, Mar … Dec'
 exec sheets fill book.xlsx Plan!B2:B13 2026-01-31 --step month
+! stdout note:
+# From the end of a shorter month the day stays, and it says how to have the ends.
+exec sheets fill ends.xlsx A1 2026-04-30 --step month --count 3
+stdout 'A1:A3: 2026-04-30, 2026-05-30, 2026-06-30'
+stdout '^note: A1 keeps its day from month to month, as in Excel''s Series dialog: for the end of each month, give the next one too \(2026-05-31\)$'
+exec sheets fill ends.xlsx B1 2026-04-30 2026-05-31 --count 4
+stdout 'B1:B4: 2026-04-30, 2026-05-31, 2026-06-30 … 2026-07-31'
+! stdout note:
 exec sheets fill book.xlsx Plan!C2 5 10 --count 12
 exec sheets fill book.xlsx Plan!D1:G1 Q3
 exec sheets fill book.xlsx Plan!D2 2026-01-01 --step weekday --until 2026-01-09

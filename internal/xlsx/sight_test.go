@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -116,7 +117,11 @@ func TestSightAsExcelize(t *testing.T) {
 			same("hidden", v.State != "visible", sh.Hidden)
 			same("merges", v.Merges, sh.Merges)
 			same("filter", v.Filter, sh.Filter)
-			same("tables", v.Tables, sh.Tables)
+			tables := slices.Clone(sh.Tables)
+			for i := range tables {
+				tables[i].FilterXML = "" // what is chosen is for those who judge rows
+			}
+			same("tables", v.Tables, tables)
 			same("notes", v.Notes, sh.Notes)
 			same("links", v.Links, sh.Links)
 			same("outline", v.Outline, sh.Outline)

@@ -261,6 +261,17 @@ const ms = 24 * 60 * 60 * 1000
 
 func lastDay(t time.Time) int { return time.Date(t.Year(), t.Month()+1, 0, 0, 0, 0, 0, time.UTC).Day() }
 
+// ShortEnd tells whether a date is the last day of a month that has fewer than 31,
+// and gives the last day of the month n months on. By months such a date keeps its
+// day, 30 April, 30 May, as Excel's Series dialog has it.
+func ShortEnd(v float64, n int, date1904 bool) (next string, is bool) {
+	t := grid.SerialToTime(v, date1904)
+	if t.Day() == 31 || t.Day() != lastDay(t) {
+		return "", false
+	}
+	return addMonths(t, n, 31).Format("2006-01-02"), true
+}
+
 // addMonths goes n months on, to that day or the month's last.
 func addMonths(t time.Time, n, day int) time.Time {
 	to := time.Date(t.Year(), t.Month()+time.Month(n), 1, t.Hour(), t.Minute(), t.Second(), t.Nanosecond(), time.UTC)

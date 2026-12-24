@@ -324,8 +324,10 @@ Asked the same day (`excel-edits/series-*`), by script's `autofill`.
   `Q1`, `Week 9` by `Week 10`, `Item 009` by `Item 010`.
 - **Months end as they began:** from 31 January by months: 28 February, 31 March. A date
   shown as `mmm-yy` goes on by months by itself. Excel's Series dialog, and `--step month`,
-  keep the day: 28 February goes on as 28 March. The menu's Fill Months took 29 February to
-  31 March (not asked from the 28th or a 30th); for month ends start from a 31st.
+  keep the day: 28 February goes on as 28 March. The menu's Fill Months goes
+  by month ends from a month's last day, however short the month: 28 February, 31 March;
+  30 April, 31 May (`excel-edits/series-short-months`); 30 January goes on as the 30th.
+  sheets keeps the day and says so: two month ends, or a 31st, give month ends.
 - **growth-not-filled**: 2, 4, 8 by growth is asked for by name in Excel, and not in
   sheets.
 - **fill-over-total**: filled over a table's total row Excel writes a text there; sheets

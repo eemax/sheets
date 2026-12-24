@@ -192,6 +192,8 @@ type fillRun struct {
 	s     *series.Series
 	what  string // "formulas", "dates", "" or what is only copied
 	byDay bool   // dates that show no day, going on by days
+	// ends is the month end after a date that is one, and goes on by its day.
+	ends string
 }
 
 func (r fillRun) shown(v series.Value, d1904 bool) string {
@@ -257,6 +259,9 @@ func (e *Editor) seriesOf(sheet string, along, lines int, at func(k, i int) (int
 		r.at = grid.CellName(row, col)
 		all = append(all, seeds)
 		r.byDay = noDay == 1 && len(seeds) == 1 && !seeds[0].Months && o.Step.Unit == ""
+		if o.Step.Unit == "month" && len(seeds) == 1 && dates == 1 {
+			r.ends, _ = series.ShortEnd(seeds[0].Num, int(o.Step.N), e.wb.Date1904)
+		}
 		if formulas == len(seeds) {
 			r.what = "formulas"
 		} else if dates == len(seeds) {
@@ -304,6 +309,9 @@ func runNotes(runs []fillRun, o FillOptions) []string {
 		held := slices.ContainsFunc(r.seeds, func(c grid.Cell) bool { return !c.IsEmpty() })
 		if r.byDay && r.what == "dates" {
 			notes = append(notes, r.at+" goes on by days, as in Excel, though its format shows none: --step month (or year) for the next one")
+		}
+		if r.ends != "" && r.what == "dates" {
+			notes = append(notes, r.at+" keeps its day from month to month, as in Excel's Series dialog: for the end of each month, give the next one too ("+r.ends+")")
 		}
 		if r.what != "copied" || !held {
 			continue

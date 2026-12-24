@@ -589,3 +589,7 @@ wb.properties.created = wb.properties.modified = at(2026, 12, 24)
 wb.save(f"{folder}/books/more.xlsx")
 case("series-more", "Dates whose format shows no day, month ends short of 31, texts that start with a number, and other corners.", "more", fills("more", MORE), ("only more", "formats"))
 case("series-more-weekdays", "The same dates by month and by year, from one: 28 February goes on as the 28th.", "series", [stepped(q, *how) for q, how in zip([f'data series range "O3:O8" of worksheet "numbers" of wb rowcol by columns {DATES}month increment 1', f'data series range "R2:R8" of worksheet "numbers" of wb rowcol by columns {DATES}month increment 1', f'data series range "U2:U8" of worksheet "numbers" of wb rowcol by columns {DATES}month increment 1', f'data series range "W2:W8" of worksheet "numbers" of wb rowcol by columns {LINEAR} increment 1'], [("--step", "month", "--count", "6")] + [("--step", "month", "--count", "7")] * 2 + [("--step", "1", "--count", "7")])], ("only numbers", "formats"))
+# The menu's months from the short ends of months.
+SHORT = {"C": 46081, "D": 46142, "H": 46052, "I": 46051}
+series_case("series-short-months", "The fill handle's menu, fill months, one date each: 28 February, 30 April, 30 January, 29 January 2026.", "type05",
+            [f'set value of range "{c}2" of worksheet "type05" of wb to {v}' for c, v in SHORT.items()] + [f'autofill range "{c}2:{c}2" of worksheet "type05" of wb destination range "{c}2:{c}14" of worksheet "type05" of wb type fill months' for c in SHORT])

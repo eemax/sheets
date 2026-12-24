@@ -1,0 +1,12 @@
+# The fill handle's menu, fill months, one date each: 28 February, 30 April, 30 January, 29 January 2026.
+book: internal/cli/testdata/excel-edits/books/series.xlsx
+show: only type05
+show: formats
+excel: set value of range "C2" of worksheet "type05" of wb to 46081
+excel: set value of range "D2" of worksheet "type05" of wb to 46142
+excel: set value of range "H2" of worksheet "type05" of wb to 46052
+excel: set value of range "I2" of worksheet "type05" of wb to 46051
+excel: autofill range "C2:C2" of worksheet "type05" of wb destination range "C2:C14" of worksheet "type05" of wb type fill months
+excel: autofill range "D2:D2" of worksheet "type05" of wb destination range "D2:D14" of worksheet "type05" of wb type fill months
+excel: autofill range "H2:H2" of worksheet "type05" of wb destination range "H2:H14" of worksheet "type05" of wb type fill months
+excel: autofill range "I2:I2" of worksheet "type05" of wb destination range "I2:I14" of worksheet "type05" of wb type fill months
