@@ -65,9 +65,11 @@ type HeldRun struct {
 	filled    []string
 	once      fault.Once
 	report    string
-	left      []Offer
-	wroteOnce fault.Once
-	wrote     xlsx.Marks
+	// unmadeReport is why there is none: a file it compares could not be written.
+	unmadeReport error
+	left         []Offer
+	wroteOnce    fault.Once
+	wrote        xlsx.Marks
 }
 
 // StepError is a command that failed: nothing was changed.
@@ -128,16 +130,17 @@ var (
 // by the commands up to the one that left it, of which it is the same save. A script or a
 // batch leaves several.
 func (r *HeldRun) tell() {
-	name, before, last := r.name, r.before, len(r.saves)-1
+	name, before := r.name, r.before
 	step, thinly := 0, spliced(r.Steps) || thinOnDisk(r.Steps[0].Args) && len(r.Steps) == 1
 	for i, s := range r.saves {
+		last := s == r.saves[len(r.saves)-1] // it may be there twice
 		for r.saved[step] <= i {
 			step++
 		}
 		steps := r.Steps[: step+1 : step+1]
 		s.Again(func(file bool) (*xlsx.State, error) {
 			// The file is the one the command line gives, by the same way.
-			thin := !file || i == last && thinly
+			thin := !file || last && thinly
 			on := before
 			if file && thin && !before.FromFile() { // the package it has in memory is spelled otherwise
 				data, err := before.Data()
@@ -155,7 +158,7 @@ func (r *HeldRun) tell() {
 				return nil, err
 			case i >= len(again.saves):
 				return nil, errors.New("the commands leave another version when they are made again")
-			case i == len(again.saves)-1:
+			case last || i == len(again.saves)-1:
 				return again.After, nil // which the guard may have put right
 			}
 			return again.saves[i], nil
@@ -402,8 +405,14 @@ func (r *HeldRun) Report() (report string, err error) {
 		// What is known of the two versions is known to the report too.
 		b := xlsx.Between(r.path, r.before, after)
 		defer b.End()
-		s.after, _ = after.Data()
-		s.before, _ = r.before.Data()
+		if s.after, r.unmadeReport = after.Data(); r.unmadeReport != nil {
+			return
+		}
+		if s.before, r.unmadeReport = r.before.Data(); errors.Is(r.unmadeReport, fs.ErrNotExist) {
+			r.unmadeReport = nil
+		} else if r.unmadeReport != nil {
+			return
+		}
 		var out bytes.Buffer
 		a := &app{stdout: &out, stderr: &out, held: true, session: s, filled: r.filled}
 		c := a.changeReport()
@@ -414,7 +423,7 @@ func (r *HeldRun) Report() (report string, err error) {
 			r.left = r.offered(c.ToFinish)
 		}
 	})
-	return r.report, nil
+	return r.report, r.unmadeReport
 }
 
 // Left is what the report says is to finish.

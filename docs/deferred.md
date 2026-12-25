@@ -104,7 +104,20 @@ from here when there is time; the reasons still apply unless noted.
   A summary by formulas (SUMIFS, GROUPBY, PIVOTBY) covers what was asked for
   so far.
 
+- **Commands that still read and write the whole file:** `fmt` (it gives every cell its look),
+  `sheet copy` and `sheet rename` (a sheet's rows, and every part that may name it), a query
+  written into a sheet, and a dynamic array over many rows, whose results the full editor lays
+  out in three passes. On 100,000 rows by 12 they take 4 to 14 s, where a value takes under one.
+  So does any command on a workbook that already holds array formulas, or formulas with no
+  stored result: what they give is only known with all of the file at hand.
+
 ## Smaller gaps
+
+- **Taking back a sort moves cells typed right beside the table** with their rows: they count as
+  part of the lines (the comment above `Again`). Whether they should stay is a decision, and
+  `judge_test.go` would have to follow it.
+- **A look made again where one of its cells is torn apart** by a sort is refused whole. Laying it
+  on the others would be a third thing between done and refused.
 
 - **A tiny bar beside a huge one** may be marked `0B`: its figure is rounded to the unit the
   chart's figures are written in. Right, and of little use; a format of its own for small

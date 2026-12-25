@@ -81,6 +81,29 @@ and CSV files without Excel. Module `github.com/eemax/sheets`.
     function go wrong in the middle of edits, in a copy: run it after a change to any of this.
   - A cell with `Pending` and no formula holds what cannot be read. What takes cells elsewhere
     asks `checkTold` first, or it would lose it.
+  - **An act runs without the rows of the file** (`internal/xlsx/thin_*.go`): they are most of
+    it, and in memory already. The editors are the same; the full one works on a
+    `sheetFile`, which answers for cells and rows from memory (`thinRows`) and leaves the rest
+    to excelize. What memory cannot answer calls `whole(why)`: the run is thrown away, with all
+    it said, and made again on the whole file. So a new call to excelize goes
+    through `sheetFile`; one about rows gets an answer there or a `whole`, and one that is not
+    about them goes in the list of `TestThinCalls`. `TestThinAsks` asks each method with
+    and without the rows. `cli.WentWhole` tells why a run went the full way.
+  - The version an act leaves is not written: `State.again` has its file made when it is asked
+    for, by the same commands on the version before, and the way the command line's go. On
+    disk (`mainThin`, `internal/cli/thin.go`) the file is written at once: `State.splice` puts
+    what the act wrote around the rows as they stand, and writes only rows that are
+    otherwise now. A batch goes from version to version and is spliced once (`madeSince`,
+    `Batch.Settle`). A new command goes the full way until it stands in `thinCommands`.
+  - The cells and the layouts of a version are asked for together (`State.laid`): it may be put
+    aside between two questions.
+  - `TestSameness` (the root) holds all of it: random chains of acts, their files asked for at
+    random, against the same commands on a file, to the byte, and both editors against each
+    other. Run it after any change to an edit
+    (`GOMAXPROCS=4 SEED=1000 ROUNDS=500 STARTS=1 go test -run 'TestSameness$' -timeout 0 -v .`);
+    the comment above it says the rest. A fault it knows stands in `faultsOfToday`: mend it and
+    take its line out. Where two files say the same in other words, a test compares them with
+    `xlsxtest.SameSpelledOut`.
   - `Begin` gives cells while the sheet is read (`internal/xlsx/early.go`): what is asked at any
     moment is what `Open` would say, or is said to be unread. `xlsx.Pieces` has tests
     read in small pieces, slowly. A new thing read of a sheet that stands after its rows is
