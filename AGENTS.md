@@ -151,6 +151,11 @@ and CSV files without Excel. Module `github.com/eemax/sheets`.
   make the same random edits (looks, notes, links, rules, views, copies, moves, lines) and
   compares what they say and every part of the file. 600 take half a minute; a difference is
   printed with the seed that makes it again.
+- **Old build against new, formulas:** `scripts/compare-formulas.py OLD NEW [SEED [BOOKS]]` makes
+  workbooks with columns of lookups, sums and counts over odd data (names of LET spelled as
+  functions, defined names, a second sheet, array formulas) and compares each result, and why one
+  is unknown. The default takes about a minute. Run it after a change to the engine's quick ways:
+  `TestKeptAsPlain` compares two ways of one build, this two builds.
 - **Two builds, looking:** `scripts/compare-output.py OLD NEW FOLDER` compares
   every byte that reading, converting and drawing give, and random edits of
   made-up CSV files.
@@ -192,7 +197,10 @@ and CSV files without Excel. Module `github.com/eemax/sheets`.
   `TestWithinEndsAll` ends each at random places and asks again.
 - **What there was no time for stays out** (`State.late`, `grid.Workbook.Late`, `judge.leave`): it is
   unknown at once for who asks again, and only `WithTime` tries it once more. A new place that
-  calculates takes its limit from `limitOf`.
+  calculates takes its limit from `limitOf`. That is of an edit. A question that has no time left
+  leaves nothing out for the next (`calc.ask`, `internal/xlsx/calc.go`): only results are kept,
+  and `judge.resume` judges the rest again; what is made of cells (a filter's choices, colours)
+  is kept only where `cuts` tells that none was cut short.
 - **A function the engine gets** needs its arguments, as Excel writes them, in
   `internal/engine/signatures.txt`: `sheets functions` and the package's `Functions` give them,
   and `TestSignatures` fails without.
@@ -301,7 +309,10 @@ and CSV files without Excel. Module `github.com/eemax/sheets`.
   `xlsxtest.OwnCache` (`TestNoTestInThePersonsJournal`); a script sets `SHEETS_CACHE_DIR`, or
   `SHEETS_UNDO=off`; so does who tries a build by hand. Its bounds (`bounds.go`) are kept by
   edits in passing, a slice of 30 ms at a time: nothing there may fail an edit, count on being
-  alone, or ask a disk without a limit of time.
+  alone, or ask a disk without a limit of time. It removes for good what nothing else has: where
+  it is not sure (a file it cannot see, a clock that jumped, a round long ago) it lets go of
+  nothing, and a version's number is never given again (`next`), for a look beside may be about
+  to remove the one that had it.
 - **Eval data** lives in `~/sheets-evals`, never in a session scratchpad
   (macOS empties `/private/tmp`).
 
