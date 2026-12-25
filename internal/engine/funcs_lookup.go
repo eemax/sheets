@@ -1416,7 +1416,7 @@ func (c *ctx) r1c1(text string) Value {
 		}
 		return errv(ErrRef)
 	}
-	if _, _, ok := c.e.book.Extent(sheet); !ok {
+	if !c.e.hasSheet(sheet) {
 		return errv(ErrRef)
 	}
 	return Value{Kind: Ref, Ref: &RefV{Sheet: sheet, Areas: []Area{{min(a.R1, b.R1), min(a.C1, b.C1), max(a.R2, b.R2), max(a.C2, b.C2)}}}}

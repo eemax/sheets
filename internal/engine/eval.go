@@ -23,6 +23,20 @@ type Book interface {
 	Name(name, sheet string) (string, bool)
 }
 
+// SheetsBook is a Book that knows at once whether there is a sheet of a name. Extent may go
+// through all of its cells, which every reference with a sheet's name would ask for.
+type SheetsBook interface {
+	HasSheet(sheet string) bool
+}
+
+func (e *Engine) hasSheet(sheet string) bool {
+	if b, ok := e.book.(SheetsBook); ok {
+		return b.HasSheet(sheet)
+	}
+	_, _, ok := e.book.Extent(sheet)
+	return ok
+}
+
 // ArrayBook is a Book that knows array formulas.
 type ArrayBook interface {
 	// ArrayAt gives the array formula covering a cell: its anchor and the
@@ -441,7 +455,7 @@ func (c *ctx) evalNode(n *node) Value {
 			if _, _, why := c.e.externalSheet(sheet); why != "" {
 				return c.fail(unsupported(why))
 			}
-		} else if _, _, ok := c.e.book.Extent(sheet); !ok {
+		} else if !c.e.hasSheet(sheet) {
 			return errv(ErrRef)
 		}
 		return Value{Kind: Ref, Ref: &RefV{Sheet: sheet, Areas: []Area{n.area}}}

@@ -63,6 +63,9 @@ func (b *gridBook) Extent(sheet string) (int, int, bool) {
 	return max(u.R2, 0), max(u.C2, 0), true
 }
 
+// HasSheet is there for a reference that only asks whether there is such a sheet.
+func (b *gridBook) HasSheet(sheet string) bool { return b.sheet(sheet) != nil }
+
 // Start is the first row and column a sheet uses.
 func (b *gridBook) Start(sheet string) (int, int) {
 	s := b.sheet(sheet)
