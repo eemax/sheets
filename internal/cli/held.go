@@ -163,7 +163,7 @@ var (
 // batch leaves several.
 func (r *HeldRun) tell() {
 	name, before := r.name, r.before
-	step, thinly := 0, spliced(r.Steps) || thinOnDisk(r.Steps[0].Args) && len(r.Steps) == 1
+	step, thinly := 0, spliced(r.Steps) || len(r.Steps) == 1 && thinOnDisk(r.Steps[0].Args)
 	for i, s := range r.saves {
 		last := s == r.saves[len(r.saves)-1] // it may be there twice
 		for r.saved[step] <= i {
@@ -271,7 +271,7 @@ func runOn(name string, st *xlsx.State, steps []HeldStep, led ledSteps, kind run
 			b.AsBatch()
 		}
 		if kind.files {
-			b.WithFiles(len(steps) > 1 || !thinOnDisk(steps[0].Args))
+			b.WithFiles(len(steps) != 1 || !thinOnDisk(steps[0].Args))
 		}
 	}
 	defer fault.Caught(&err)
