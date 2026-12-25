@@ -18,7 +18,7 @@ timed="$timed|TestCheckAgainstLarge|TestLostFeaturesMany|TestChangeLarge"
 timed="$timed|TestGroupManyLines|TestTypedAsExcel|TestLongTexts|TestFoldedAwayOfManyGroups"
 timed="$timed|TestSightLarge|TestPaintStripes|TestDamagedFiles|TestFuzz|TestEditsDeterministic|TestHangIsAFinding|TestSlowEditIsNoHang"
 timed="$timed|TestRunawaysStop|TestRunawaysTogether|TestCostsAreCounted"
-timed="$timed|TestTypedNamesAndTables|TestWhyAtOnce|TestFormatSparseSheet|TestWarming" # 5 s for the work beside to end
+timed="$timed|TestTypedNamesAndTables|TestFormatSparseSheet|TestWhyAtOnce|TestWarming" # 5 s for the work beside to end
 timed="^($timed)\$"
 
 # The tests of what is done in pieces, side by side: they run once more on one processor
@@ -98,17 +98,8 @@ trap 'exit 130' INT TERM
 # 137 s with the stages one after the other (57 s plain, 4 s stream, 66 s
 # -race), the 110 s bar's reason (fuzzer-long's audit, f3.3).
 start() {
-  local label=$1 p busy; shift
-  # Beside other work: CHECK_STAGES=2 has at most two of them at once, and GOMAXPROCS says
-  # how many processors each takes.
-  while [ -n "${CHECK_STAGES:-}" ]; do
-    busy=0
-    for p in ${pids[@]+"${pids[@]}"}; do
-      if kill -0 "$p" 2>/dev/null; then busy=$((busy + 1)); fi
-    done
-    [ "$busy" -ge "$CHECK_STAGES" ] || break
-    sleep 1
-  done
+  local label=$1; shift
+  room
   echo "== $label: go test $*"
   (
     set +e

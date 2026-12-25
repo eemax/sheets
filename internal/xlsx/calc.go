@@ -62,7 +62,6 @@ func formulaCell(sheet string, row, col int, cell *grid.Cell) *formulaAt {
 // over prepares them over some formulas, whose calc is set: all, or those that
 // one of them stands on.
 func (c *calc) over(list []*formulaAt, rs *resolver) {
-	defer c.known.Store(true)
 	c.at = map[cellKey]*formulaAt{}
 	pending := map[*formulaAt]bool{}
 	for _, f := range list {
@@ -147,6 +146,15 @@ func (c *calc) over(list []*formulaAt, rs *resolver) {
 		}
 		rg, ok := legacyArray(s, row, col)
 		return ok && rg.Rows()*rg.Cols() == 1
+	}
+	c.known.Store(true) // not where a fault broke it off
+}
+
+// afresh has what was worked out done again by who asks next: a fault on the way may have
+// left it half done. One caller at a time.
+func (c *calc) afresh() {
+	if c.known.Swap(false) {
+		c.once = fault.Once{}
 	}
 }
 

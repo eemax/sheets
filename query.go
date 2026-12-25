@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/eemax/sheets/internal/fault"
 	"github.com/eemax/sheets/internal/query"
 )
 
@@ -35,7 +36,18 @@ type Answer struct {
 //
 // To have a result in a workbook, run the command query with --into on it; --with and
 // Command.Files give it others.
-func Query(sql string, books map[string]*Workbook) (*Answer, error) {
+func Query(sql string, books map[string]*Workbook) (answer *Answer, err error) {
+	defer func() {
+		if f := fault.Of(recover()); f != nil {
+			answer, err = nil, fmt.Errorf("query: %w", fault.Told(f))
+			for _, w := range books {
+				if w != nil {
+					w.afresh()
+				}
+			}
+		}
+	}()
+	fault.At("a query")
 	names := slices.SortedFunc(maps.Keys(books), func(a, b string) int {
 		return cmp.Or(strings.Compare(strings.ToLower(a), strings.ToLower(b)), strings.Compare(a, b))
 	})

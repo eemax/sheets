@@ -342,11 +342,13 @@ func (w *Workbook) Reads(p Place) (areas []Area, all bool) {
 // A formula Excel does not allow, such as one inside another's array, has its
 // reason too, though Cell gives what it comes to.
 func (w *Workbook) Why(p Place) (says string, from Place) {
+	defer w.met(func() { says, from = "", Place{} })
 	if w.state == nil || w.kind != "xlsx" || p.Row < 1 || p.Col < 1 {
 		return "", Place{}
 	}
 	wb, err := w.grid()
 	if err != nil {
+		must(err)
 		return "", Place{}
 	}
 	w.values.Lock()

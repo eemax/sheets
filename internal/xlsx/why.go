@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/eemax/sheets/internal/fault"
 	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
 )
@@ -32,6 +33,13 @@ func WhyUnknown(wb *grid.Workbook, sheet string, row, col int, acyclic func(work
 	if c == nil {
 		c = &calc{wb: wb}
 	}
+	whole := false
+	defer func(own *calc) {
+		if !whole {
+			own.afresh()
+		}
+	}(c)
+	fault.At("why a result is unknown")
 	at := keyOf(sheet, row, col)
 	if !c.known.Load() {
 		var few *calc
@@ -55,6 +63,13 @@ func WhyUnknown(wb *grid.Workbook, sheet string, row, col int, acyclic func(work
 			c.once.Do(c.analyse)
 		}
 	}
+	why, from = c.why(wb, s, at)
+	whole = true
+	return why, from
+}
+
+// why is WhyUnknown over the formulas c knows.
+func (c *calc) why(wb *grid.Workbook, s *grid.Sheet, at cellKey) (why string, from CellAt) {
 	f := c.at[at]
 	if f == nil {
 		return "", CellAt{}
