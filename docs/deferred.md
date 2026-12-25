@@ -108,6 +108,9 @@ from here when there is time; the reasons still apply unless noted.
   `sheet copy` and `sheet rename` (a sheet's rows, and every part that may name it), a query
   written into a sheet, and a dynamic array over many rows, whose results the full editor lays
   out in three passes. On 100,000 rows by 12 they take 4 to 14 s, where a value takes under one.
+  A column put into or taken out of an Excel table alone (`cols insert 'Sales[Net]'`) and its
+  total row take 15 to 25 s there: they move cells beside rows that stay, with every
+  attribute, in the rows as excelize holds them. A column of the sheet goes the quick way.
   So does any command on a workbook that already holds array formulas, or formulas with no
   stored result: what they give is only known with all of the file at hand.
 
