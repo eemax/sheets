@@ -149,7 +149,11 @@ case $mode in
     # and TestEverySaveOpens), the last all that the others are not. On a busy
     # machine each takes four times as long, and has 30 minutes.
     first='^TestF' second='^TestE'
-    start race -race -skip "$timed" -count=1 -timeout 30m $(go list ./... | grep -v '/internal/cli$')
+    # The package at the root goes one by one too, 17 minutes alone: in two halves.
+    half='^Test[A-H]'
+    start race -race -skip "$timed" -count=1 -timeout 30m $(go list ./... | grep -v -e '/internal/cli$' -e '/sheets$') ./cmd/sheets
+    start race-root-1 -race -run "$half" -skip "$timed" -count=1 -timeout 30m .
+    start race-root-2 -race -skip "$half|$timed" -count=1 -timeout 30m .
     start race-cli-1 -race -run "$first" -skip "$timed" -count=1 -timeout 30m ./internal/cli
     start race-cli-2 -race -run "$second" -skip "$timed" -count=1 -timeout 30m ./internal/cli
     start race-cli-3 -race -skip "$first|$second|$timed" -count=1 -timeout 30m ./internal/cli
