@@ -232,7 +232,7 @@ func (c *ctx) called(n *node) Value {
 		}
 		return place.narrowed(s, v)
 	}
-	v := c.known(s.apply(c, vals))
+	v := c.known(c.applied(s, n.str, vals))
 	if n.str == "OFFSET" && v.Kind != Error && stdslices.ContainsFunc(n.args[1:], c.oneArray) {
 		// SUM(1*OFFSET(A1,SORT(2),0)) is #VALUE!, and in a plain formula
 		// SUMPRODUCT(OFFSET(A1,TAKE({1;2},1),0,2)) is 0: an array of one counts.

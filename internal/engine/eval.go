@@ -102,6 +102,19 @@ type Engine struct {
 	nested      int // how deep the LAMBDAs at work are in parts of formulas
 	// cycle is set when a circular reference was met.
 	Cycle bool
+
+	// Watch, when set, is asked now and then while a formula is worked out: true
+	// ends that, and the formula is unknown for want of time (OutOfTime), as are all
+	// after it.
+	Watch func() bool
+	// Plain has every formula read its cells one by one, with nothing kept of them
+	// (see columns.go): what the quick ways are held to.
+	Plain bool
+
+	kept             kept
+	work, look       int // see tick
+	late             bool
+	lowerOf, lowered string // see lower
 }
 
 type parsed struct {
@@ -128,6 +141,7 @@ func (e *Engine) Reset() {
 	e.memo = map[cellKey]Value{}
 	e.arrays = map[cellKey]*Arr{}
 	e.busy = map[cellKey]bool{}
+	e.kept = kept{}
 }
 
 // ErrCycle is the value of a formula in a circular reference.
@@ -147,7 +161,7 @@ type Result struct {
 
 // Compute gives the value of a formula cell, as Excel shows it.
 func (e *Engine) Compute(sheet string, row, col int) Value {
-	k := key(sheet, row, col)
+	k := cellKey{e.lower(sheet), row, col}
 	if v, ok := e.memo[k]; ok {
 		return v
 	}
@@ -175,6 +189,7 @@ func (e *Engine) Compute(sheet string, row, col int) Value {
 
 // Forget has a formula's result unknown for all that reads it from now on.
 func (e *Engine) Forget(sheet string, row, col int, why string) {
+	e.kept.forget(key(sheet, row, col))
 	e.memo[key(sheet, row, col)] = Unknown("it reads " + grid.FormatRef(sheet, grid.Range{R1: row, C1: col, R2: row, C2: col}) + ", whose result is unknown here (" + why + ")")
 }
 
@@ -198,7 +213,18 @@ func (e *Engine) parse(text string) (*node, error) {
 	return n, err
 }
 
-func (e *Engine) evalCell(sheet string, row, col int, text string) Value {
+func (e *Engine) evalCell(sheet string, row, col int, text string) (v Value) {
+	defer func(naming, nested int) {
+		switch p := recover(); p.(type) {
+		case nil:
+		case outOfTime:
+			e.naming, e.nested = naming, nested
+			v = unsupported(OutOfTime)
+		default:
+			panic(p)
+		}
+	}(e.naming, e.nested)
+	e.tick(1)
 	n, err := e.parse(text)
 	if err != nil {
 		return unsupported(err.Error())
@@ -340,6 +366,7 @@ func (e *Engine) cellValue(sheet string, row, col int) Value {
 	if isExternal(sheet) {
 		return e.externalCell(sheet, row, col)
 	}
+	e.tick(1)
 	v, text := e.book.Cell(sheet, row, col)
 	if text != "" {
 		return e.Compute(sheet, row, col)
@@ -652,6 +679,9 @@ func (c *ctx) toArr(v Value) *Arr {
 			// Past the last cell filled: one row of blanks.
 			return newArr(1, max(cols, 1))
 		}
+		if a := c.keptArr(r.Sheet, ar); a != nil {
+			return a
+		}
 		a := newArr(rows, cols)
 		for i := 0; i < rows; i++ {
 			for j := 0; j < cols; j++ {
@@ -713,6 +743,12 @@ func (c *ctx) each(v Value, fn func(x Value, fromRef bool) bool) {
 	case Ref:
 		for _, area := range v.Ref.Areas {
 			a := c.bounded(v.Ref.Sheet, area)
+			if ks := c.e.columnsOf(v.Ref.Sheet, a, false); ks != nil {
+				if !c.eachKept(ks, a, fn) {
+					return
+				}
+				continue
+			}
 			for r := a.R1; r <= a.R2; r++ {
 				for col := a.C1; col <= a.C2; col++ {
 					if !fn(c.cell(v.Ref.Sheet, r, col), true) {
@@ -732,12 +768,31 @@ func (c *ctx) each(v Value, fn func(x Value, fromRef bool) bool) {
 	}
 }
 
+// eachKept is each over columns that are kept; false where fn ended it.
+func (c *ctx) eachKept(ks []*column, a Area, fn func(x Value, fromRef bool) bool) bool {
+	c.e.tick(a.Rows() * a.Cols() / 8)
+	odd, _ := oddest(ks, a)
+	for r := a.R1; r <= a.R2; r++ {
+		for _, k := range ks {
+			v := k.v[r-k.r1]
+			if odd > 0 && unknownValue(v) {
+				c.fail(v)
+			}
+			if !fn(v, true) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 // ---- operators ----
 
 func (c *ctx) lift1(v Value, fn func(Value) Value) Value {
 	if c.lifts(v) {
 		a := c.spread(v)
 		out := newArr(a.Rows, a.Cols)
+		c.e.tick(len(a.V) / 4)
 		for i, x := range a.V {
 			if out.V[i] = unfollowedSpan; !isSpan(x) {
 				out.V[i] = fn(x)
@@ -774,6 +829,7 @@ func (c *ctx) lift2(a, b Value, fn func(x, y Value) Value) Value {
 		rows, cols := max(x.Rows, y.Rows), max(x.Cols, y.Cols)
 		out := newArr(rows, cols)
 		for i := 0; i < rows; i++ {
+			c.e.tick(cols/4 + i&3/3)
 			for j := 0; j < cols; j++ {
 				out.V[i*cols+j] = fn(pick(x, i, j), pick(y, i, j))
 			}

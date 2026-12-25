@@ -447,6 +447,26 @@ func textKeys(s string) (sure, maybe string) {
 	return b.String(), m.String()
 }
 
+// strangeText tells whether a text has a character whose order beside others is not known
+// (see orderRunes): a ² or a full-width 1, whose text may then not be told from one that
+// shares nothing with it.
+func strangeText(s string) bool {
+	for i := 0; ; i++ {
+		if i == len(s) {
+			return false
+		}
+		if s[i] >= utf8.RuneSelf {
+			break
+		}
+	}
+	for _, e := range textElements(s) {
+		if e.variant && e.class != classLatin || e.r == 'þ' {
+			return true
+		}
+	}
+	return false
+}
+
 // languageOrder is the unknown value where the systems order text apart.
 func languageOrder(a, b string) Value {
 	return unsupported("it depends on the order of " + quoteShort(a) + " and " + quoteShort(b) + ", which Excel on Windows and on the Mac sort differently").marked()

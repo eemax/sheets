@@ -454,57 +454,22 @@ func ifs(c *ctx, op string, target Value, ranges, crits []Value) Value {
 		rows, cols = max(rows, b.R2-a.R1+1), max(cols, b.C2-a.C1+1)
 	}
 	rows, cols = min(rows, shape.Rows()), min(cols, shape.Cols())
-	run := func(cs []criterion) Value {
-		var lang languageDoubt
-		var unordered [2]string
-		for k := range cs {
-			cs[k].lang, cs[k].unordered, cs[k].e = &lang, &unordered, c.e
+	run := func(cs []criterion, given []Value) Value {
+		qs := make([]condition, len(ranges))
+		for k, r := range ranges {
+			qs[k] = condition{sheet: r.Ref.Sheet, Area: r.Ref.Areas[0], criterion: cs[k]}
 		}
-		defer func() {
-			if unordered[1] != "" {
-				c.fail(languageOrder(unordered[0], unordered[1]))
-			}
-			if why := lang.why(); why != "" {
-				c.fail(unsupported(why))
-			}
-		}()
-		var acc []float64
-		count := 0
-		for i := 0; i < rows; i++ {
-			for j := 0; j < cols; j++ {
-				ok := true
-				for k, r := range ranges {
-					a := r.Ref.Areas[0]
-					if !cs[k].match(c.cell(r.Ref.Sheet, a.R1+i, a.C1+j)) {
-						ok = false
-						break
-					}
-				}
-				if !ok {
-					continue
-				}
-				count++
-				if op == "count" {
-					continue
-				}
-				a := target.Ref.Areas[0]
-				if a.R1+i > maxRows || a.C1+j > grid.MaxCols {
-					continue // stretched past the sheet's edge
-				}
-				v := c.cell(target.Ref.Sheet, a.R1+i, a.C1+j)
-				switch v.Kind {
-				case Error:
-					return v
-				case Number:
-					acc = append(acc, v.Num)
-				}
-			}
+		var to *condition
+		if op != "count" {
+			to = &condition{sheet: target.Ref.Sheet, Area: target.Ref.Areas[0]}
 		}
+		t := c.totalled(to, qs, given, rows, cols)
+		count := t.count
 		// Blank rows past the data match a blank criterion too.
 		if (rows < shape.Rows() || cols < shape.Cols()) && op == "count" {
 			blank := true
-			for k := range cs {
-				if !cs[k].match(Value{}) {
+			for k := range qs {
+				if !qs[k].match(Value{}) {
 					blank = false
 				}
 			}
@@ -512,29 +477,29 @@ func ifs(c *ctx, op string, target Value, ranges, crits []Value) Value {
 				count += shape.Rows()*shape.Cols() - rows*cols
 			}
 		}
-		switch op {
-		case "count":
-			return num(float64(count))
-		case "sum":
-			return num(sum(acc))
-		case "average":
-			if len(acc) == 0 {
-				return errv(ErrDiv0)
-			}
-			return num(mean(acc))
-		case "max", "min":
-			if len(acc) == 0 {
-				return num(0)
-			}
-			m := acc[0]
-			for _, x := range acc[1:] {
-				if op == "max" && x > m || op == "min" && x < m {
-					m = x
-				}
-			}
-			return num(m)
+		if t.unordered[1] != "" {
+			c.fail(languageOrder(t.unordered[0], t.unordered[1]))
 		}
-		return errv(ErrValue)
+		if why := t.lang.why(); why != "" {
+			c.fail(unsupported(why))
+		}
+		switch {
+		case t.err != nil:
+			return *t.err
+		case op == "count":
+			return num(float64(count))
+		case op == "sum":
+			return num(t.sum())
+		case op == "average" && t.n == 0:
+			return errv(ErrDiv0)
+		case op == "average":
+			return num(t.sum() / float64(t.n))
+		case t.n == 0:
+			return num(0)
+		case op == "max":
+			return num(t.high)
+		}
+		return num(t.low)
 	}
 	// Criteria that are arrays apply one by one, giving an array. A range
 	// of criteria does so in array evaluation; in a normal formula it
@@ -581,20 +546,21 @@ func ifs(c *ctx, op string, target Value, ranges, crits []Value) Value {
 		return cr, nil
 	}
 	if rr == 1 && cc == 1 && full == 0 {
-		cs := make([]criterion, len(crits))
+		cs, given := make([]criterion, len(crits)), make([]Value, len(crits))
 		for k, cv := range crits {
-			cr, err := known(c.scalar(cv))
+			given[k] = c.scalar(cv)
+			cr, err := known(given[k])
 			if err != nil {
 				return *err
 			}
 			cs[k] = cr
 		}
-		return run(cs)
+		return run(cs, given)
 	}
 	out := newArr(rr, cc)
 	for i := 0; i < rr; i++ {
 		for j := 0; j < cc; j++ {
-			cs := make([]criterion, len(crits))
+			cs, given := make([]criterion, len(crits)), make([]Value, len(crits))
 			for k, cv := range crits {
 				if arrs[k] != nil {
 					cv = pick(arrs[k], i, j)
@@ -605,9 +571,9 @@ func ifs(c *ctx, op string, target Value, ranges, crits []Value) Value {
 				if err != nil {
 					return *err
 				}
-				cs[k] = cr
+				cs[k], given[k] = cr, cv
 			}
-			out.V[i*cc+j] = run(cs)
+			out.V[i*cc+j] = run(cs, given)
 		}
 	}
 	return arrOf(tailed(out, full))

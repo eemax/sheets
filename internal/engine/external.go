@@ -154,7 +154,14 @@ func (e *Engine) externalSheet(sheet string) (rows, cols int, why string) {
 // not known, so a formula that reads on to it is not either.
 func (e *Engine) extent(sheet string) (rows, cols int, ok bool) {
 	if !isExternal(sheet) {
-		return e.book.Extent(sheet)
+		x, known := e.kept.extents[sheet]
+		if !known {
+			if x.rows, x.cols, x.ok = e.book.Extent(sheet); e.kept.extents == nil {
+				e.kept.extents = map[string]extentOf{}
+			}
+			e.kept.extents[sheet] = x
+		}
+		return x.rows, x.cols, x.ok
 	}
 	rows, cols, why := e.externalSheet(sheet)
 	return min(rows+1, maxRows), min(cols+1, grid.MaxCols), why == ""

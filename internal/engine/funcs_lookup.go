@@ -179,10 +179,9 @@ func init() {
 		}
 		switch {
 		case typ == 0:
-			for i, v := range vals {
-				if lookupEq(x, v, true) {
-					return num(float64(i + 1))
-				}
+			k, first := c.columnOf(a[1])
+			if i := c.find(k, first, vals, x, true); i >= 0 {
+				return num(float64(i + 1))
 			}
 			return errv(ErrNA)
 		case typ > 0:
@@ -227,6 +226,11 @@ func init() {
 			if tooLong(x) {
 				return errv(ErrValue)
 			}
+			if vertical {
+				if v, ok := c.lookedUp(a[1], x, int(whole(idx)), approx); ok {
+					return v
+				}
+			}
 			t := c.toArr(a[1])
 			n := int(whole(idx))
 			width := t.Cols
@@ -252,12 +256,7 @@ func init() {
 			if approx {
 				pos = min(c.approxOver(a[1], key, length, x), len(key)-1)
 			} else {
-				for i, v := range key {
-					if lookupEq(x, v, true) {
-						pos = i
-						break
-					}
-				}
+				pos = c.find(nil, 0, key, x, true)
 			}
 			// The value is looked for before the column is looked at:
 			// VLOOKUP(99,A1:G8,9,FALSE) is #N/A where 99 is not found.
@@ -352,7 +351,8 @@ func init() {
 		if !ok {
 			return errv(ErrValue)
 		}
-		i, bad := c.xfind(vals, x, a, 2)
+		k, first := c.columnOf(a[1])
+		i, bad := c.xfind(k, first, vals, x, a, 2)
 		if bad != nil {
 			return *bad
 		}
@@ -1108,7 +1108,7 @@ func indexFn(c *ctx, a []Value) Value {
 // matches a blank alone: XMATCH(D1,B1:B8) with D1 blank passes over a 0. The
 // next smaller or larger is in SORT's order, across types, a blank last:
 // XMATCH("a",{1,2,TRUE},-1) is 2.
-func (c *ctx) xfind(vals []Value, x Value, a []Value, at int) (int, *Value) {
+func (c *ctx) xfind(k *column, first int, vals []Value, x Value, a []Value, at int) (int, *Value) {
 	m, err := numArg(a, at, 0)
 	if err != nil {
 		return 0, err
@@ -1172,21 +1172,46 @@ func (c *ctx) xfind(vals []Value, x Value, a []Value, at int) (int, *Value) {
 		}
 		return found, nil
 	}
-	order := make([]int, len(vals))
-	for i := range order {
-		order[i] = i
+	at0 := func(i int) int { // the i-th looked at
+		if search == -1 {
+			return len(vals) - 1 - i
+		}
+		return i
 	}
-	if search == -1 {
-		stdslices.Reverse(order)
-	}
-	for _, i := range order {
-		if eq(vals[i]) {
-			return i, nil
+	if some, ok := c.mayEqual(k, x, mode == 2, first, first+len(vals)-1); ok {
+		for i := range some {
+			if search == -1 {
+				i = len(some) - 1 - i
+			}
+			if at := int(some[i]) - first; eq(vals[at]) {
+				return at, nil
+			}
+		}
+	} else {
+		c.e.tick(len(vals) / 4)
+		if x.Kind == Text && mode == 2 {
+			same := equalTo(x, true)
+			was := eq
+			eq = func(v Value) bool {
+				if v.Kind == Text {
+					return same(v)
+				}
+				return was(v)
+			}
+		}
+		for i := range vals {
+			if i = at0(i); eq(vals[i]) {
+				return i, nil
+			}
 		}
 	}
 	if mode != -1 && mode != 1 {
 		return -1, nil
 	}
+	if i, ok := c.nearest(k, x, mode, search, first, first+len(vals)-1); ok {
+		return i, nil
+	}
+	c.e.tick(len(vals) / 4)
 	best := -1
 	before := func(p, q Value) bool { // p comes before q in the direction looked in
 		r, sure := c.e.texts.sortCompare(p, q, false)
@@ -1195,7 +1220,8 @@ func (c *ctx) xfind(vals []Value, x Value, a []Value, at int) (int, *Value) {
 		}
 		return mode == -1 && r < 0 || mode == 1 && r > 0
 	}
-	for _, i := range order {
+	for i := range vals {
+		i = at0(i)
 		if v := vals[i]; before(v, x) && (best < 0 || before(vals[best], v)) {
 			best = i
 		}
@@ -1226,7 +1252,8 @@ func xlookup(c *ctx, a []Value) Value {
 	if !vertical && (rows != 1 || cols != retCols) {
 		return errv(ErrValue)
 	}
-	i, bad := c.xfind(look.V, x, a, 4)
+	k, first := c.columnOf(a[1])
+	i, bad := c.xfind(k, first, look.V, x, a, 4)
 	if bad != nil {
 		return *bad
 	}

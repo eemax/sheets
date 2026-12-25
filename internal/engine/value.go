@@ -32,9 +32,9 @@ const (
 // Value is a formula value. Errors keep their code ("#N/A") in Str.
 type Value struct {
 	Kind Kind
+	Bool bool
 	Num  float64
 	Str  string
-	Bool bool
 	Arr  *Arr
 	Ref  *RefV
 	Fn   *function

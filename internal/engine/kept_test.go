@@ -1,0 +1,196 @@
+package engine
+
+import (
+	"fmt"
+	"math/rand"
+	"os"
+	"regexp"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+)
+
+// keptBook is a sheet of made-up cells.
+type keptBook struct {
+	cells      map[[2]int]Value
+	formulas   map[[2]int]string
+	rows, cols int
+}
+
+func (b *keptBook) Cell(_ string, row, col int) (Value, string) {
+	return b.cells[[2]int{row, col}], b.formulas[[2]int{row, col}]
+}
+func (b *keptBook) Extent(sheet string) (int, int, bool) {
+	return b.rows, b.cols, strings.EqualFold(sheet, "Data")
+}
+func (b *keptBook) Name(string, string) (string, bool) { return "", false }
+
+// oddTexts are texts that read, fold or sort in a way of their own.
+var oddTexts = strings.Split("a|A|b|abc|ABC|abcd|a*|a~*|~|*|?|a?c|ß|ss|SS|ẞ|ς|σ|Σ|İ|i|ı|I|é|e|É|æ|ae|co-op|coop|co op|x-1|x-2|"+
+	"1|01|1.0|1.10|2.3|2,3|1 200|1,200|1e3|1000|10%|0.1|$5|5 kr|(3)|1/2/2024|2/1/2024|2024-01-02|45293|Jan 2|2 Jan 2024|1-2|10-20|12:30|0.5|13.30|March|mars 5|"+
+	"TRUE|true|FALSE|#N/A|#n/a|<5|=5|>5|<>|=||\u00a0|²|2|１|x\u200bx|xx|q'r|qr|"+strings.Repeat("k", 255)+"|"+strings.Repeat("k", 256)+"|"+strings.Repeat("K", 300), "|")
+
+func oddValue(r *rand.Rand, kind int) Value {
+	switch kind {
+	case 0: // few whole numbers, as people have them
+		return num(float64(r.Intn(12)))
+	case 1:
+		return str(oddTexts[r.Intn(len(oddTexts))])
+	case 2:
+		return num([]float64{0.1 + 0.2, 0.3, 0.30000000000000001, -0.0, 0, 1, 1000, 1200, 2.3, 45293, 43831, 0.5, 0.1, 1e15, 1e15 + 1, 1e-320, 5, 1.1, -3, 1462, 60, 61}[r.Intn(22)])
+	case 3:
+		return boolean(r.Intn(2) == 0)
+	case 4:
+		return errv([]string{ErrNA, ErrDiv0, ErrRef, ErrValue}[r.Intn(4)])
+	case 5:
+		return str("key " + strconv.Itoa(r.Intn(20)))
+	case 6:
+		return str("KEY " + strconv.Itoa(r.Intn(20)))
+	}
+	return Value{}
+}
+
+func madeBook(r *rand.Rand) *keptBook {
+	b := &keptBook{cells: map[[2]int]Value{}, formulas: map[[2]int]string{}, rows: 40 + r.Intn(60), cols: 8}
+	for c := 1; c <= 6; c++ {
+		// What a column holds: mostly one or two kinds of thing.
+		kinds := [][]int{{0}, {5}, {0, 7}, {5, 6}, {1}, {1, 2}, {2}, {0, 1, 2, 3, 4, 5, 6, 7}, {5, 7, 4}, {0, 5}}[r.Intn(10)]
+		sorted := r.Intn(4) == 0
+		for row := 1; row <= b.rows; row++ {
+			at := [2]int{row, c}
+			if b.cells[at] = oddValue(r, kinds[r.Intn(len(kinds))]); sorted {
+				b.cells[at] = num(float64(row / 2))
+			}
+			switch n := r.Intn(400); {
+			case n < 40 && c > 1: // its value by a formula, and what the file kept of it none
+				b.formulas[at], b.cells[at] = fmt.Sprintf("%c%d", 'A'+c-2, row), Value{}
+			case n == 40:
+				b.formulas[at], b.cells[at] = `CUBEVALUE("x","y")`, Value{}
+			case n == 41:
+				b.formulas[at], b.cells[at] = fmt.Sprintf("%c%d+1", 'A'+c-1, row), Value{} // itself
+			}
+		}
+	}
+	return b
+}
+
+// madeFormula is a formula of row at that looks through columns.
+func madeFormula(r *rand.Rand, b *keptBook, at int, form string) string {
+	col := func() string { return string(rune('A' + r.Intn(6))) }
+	c1, r1 := col(), 1+r.Intn(3)
+	r2 := b.rows - r.Intn(3)
+	span := func(c string) string {
+		switch form[0] {
+		case 'g': // growing
+			return fmt.Sprintf("%s$1:%s%d", c, c, max(at, 1))
+		case 's': // shrinking
+			return fmt.Sprintf("%s%d:%s$%d", c, at, c, b.rows)
+		case 'w':
+			return c + ":" + c
+		}
+		return fmt.Sprintf("$%s$%d:$%s$%d", c, r1, c, r2)
+	}
+	x := fmt.Sprintf("$%s%d", col(), at)
+	if r.Intn(3) == 0 {
+		x = fmt.Sprintf("$%s%d", c1, at)
+	}
+	switch r.Intn(12) {
+	case 0:
+		x = strconv.Quote(strings.ReplaceAll(oddTexts[r.Intn(len(oddTexts))], `"`, ""))
+	case 1:
+		x = x + `&"*"`
+	case 2:
+		x = `"*"&` + x + `&"?"`
+	case 3:
+		x = fmt.Sprintf(`"%s"&%s`, []string{">", "<", ">=", "<=", "<>", "="}[r.Intn(6)], x)
+	}
+	a, d, e := span(c1), span(col()), span(col())
+	table := fmt.Sprintf("$A$%d:$F$%d", r1, r2)
+	forms := []string{
+		"MATCH(X,A,0)", "MATCH(X,A,0)", "MATCH(X,A,1)", "MATCH(X,A,-1)", "VLOOKUP(X,T,3,FALSE)", "VLOOKUP(X,T,2,TRUE)", "VLOOKUP(X,T,9,0)",
+		"HLOOKUP(X,T,3,FALSE)", "XLOOKUP(X,A,D)", `XLOOKUP(X,A,D,"none",0,-1)`, "XMATCH(X,A)", "XMATCH(X,A,0,-1)", "XMATCH(X,A,2)", "XMATCH(X,A,-1)", "XMATCH(X,A,1,-1)",
+		"XLOOKUP(X,A,D,,1)", "INDEX(D,MATCH(X,A,0))", "LOOKUP(X,A,D)",
+		"COUNTIF(A,X)", "COUNTIF(A,X)", "COUNTIFS(A,X,D,Y)", "COUNTIFS(A,Y,D,X,E,Y)", "SUMIF(A,X,D)", "SUMIF(A,X)", "SUMIFS(D,A,X)", "SUMIFS(D,A,X,E,Y)",
+		"AVERAGEIF(A,X,D)", "AVERAGEIFS(D,A,X)", "MINIFS(D,A,X)", "MAXIFS(D,A,X,E,Y)", "COUNTIF(T,X)", "SUMIF(T,X)",
+		"SUM(A)", "AVERAGE(A)", "MIN(A)", "MAX(A)", "COUNT(A)", "COUNTA(A)", "SUM(T)", "MEDIAN(A)", "MODE(A)", "STDEV(A)", "COUNTBLANK(A)", "SUM(A,D)", "SUBTOTAL(9,A)",
+		"RANK(X,A)", "RANK(X,A,1)", "RANK.AVG(X,A)", "LARGE(A,3)", "SMALL(A,ROW())", "PERCENTILE(A,0.3)", "QUARTILE.EXC(A,1)", "SUMPRODUCT((A=X)*1)", "SUMPRODUCT(--(A=X),D)", "SUMPRODUCT((A=X)*(D=Y)*E)",
+		"SUMPRODUCT((A=X)*(D>Y))", "SUMPRODUCT((A=X)/COUNTIF(A,A))", "SUM(COUNTIF(A,{1,2,\"a\"}))", "CONCAT(A)", "FREQUENCY(A,D)", "SUMPRODUCT(A,D)",
+		"ROWS(UNIQUE(A))", "SUM(A)/COUNT(A)+N(X)",
+	}
+	s := forms[r.Intn(len(forms))]
+	y := fmt.Sprintf("$%s%d", col(), at)
+	return letters.ReplaceAllStringFunc(s, func(l string) string {
+		return map[string]string{"X": x, "Y": y, "A": a, "D": d, "E": e, "T": table}[l]
+	})
+}
+
+var letters = regexp.MustCompile(`\b[XYADET]\b`)
+
+// TestKeptAsPlain holds what is kept of columns to reading each cell for each formula:
+// the same results, the same words of why one is unknown. SEED=n ROUNDS=n for others.
+func TestKeptAsPlain(t *testing.T) {
+	seed, rounds := int64(1), 200
+	if s := os.Getenv("SEED"); s != "" {
+		seed, _ = strconv.ParseInt(s, 10, 64)
+	}
+	if s := os.Getenv("ROUNDS"); s != "" {
+		rounds, _ = strconv.Atoi(s)
+	}
+	if testing.Short() {
+		rounds /= 4
+	}
+	now := time.Date(2024, 5, 6, 0, 0, 0, 0, time.UTC)
+	asked, unknown, wrong := 0, 0, 0
+	for round := range rounds {
+		r := rand.New(rand.NewSource(seed*1_000_003 + int64(round)))
+		b := madeBook(r)
+		quick, plain := New(b), New(b)
+		plain.Plain = true
+		for _, e := range []*Engine{quick, plain} {
+			e.Now, e.Date1904 = func() time.Time { return now }, round%5 == 0
+		}
+		// As the judge does: what formulas read is there before they are worked out.
+		for c := 1; c <= b.cols; c++ {
+			for row := 1; row <= b.rows; row++ {
+				quick.Compute("Data", row, c)
+				plain.Compute("Data", row, c)
+			}
+		}
+		for range 12 {
+			// One formula, filled down.
+			form := []string{"fixed", "fixed", "growing", "shrinking", "whole"}[r.Intn(5)]
+			pick := r.Int63()
+			for at := 1; at <= b.rows; at++ {
+				text := madeFormula(rand.New(rand.NewSource(pick)), b, at, form)
+				v, w := quick.Eval("Data", at, 8, text), plain.Eval("data", at, 8, text)
+				asked++
+				if unknownValue(w) {
+					unknown++
+				}
+				if v.Kind != w.Kind || v.Num != w.Num || v.Str != w.Str || v.Bool != w.Bool || v.Why() != w.Why() {
+					if wrong++; wrong < 12 {
+						t.Errorf("round %d (SEED=%d), row %d of %d: =%s\n kept:  %s\n plain: %s", round, seed, at, b.rows, short(text), told(v), told(w))
+					}
+					break
+				}
+			}
+			if r.Intn(6) == 0 { // a result found to be wrong after all
+				row, c := 1+r.Intn(b.rows), 1+r.Intn(6)
+				quick.Forget("Data", row, c, "forgotten")
+				plain.Forget("Data", row, c, "forgotten")
+				if _, text := b.Cell("Data", row, c); text == "" {
+					b.formulas[[2]int{row, c}] = "1" // only formulas are
+				}
+			}
+		}
+	}
+	t.Logf("%d formulas, %d unknown", asked, unknown)
+	if unknown > asked/2 {
+		t.Error("most of them unknown: that says little")
+	}
+}
+
+func told(v Value) string { return fmt.Sprintf("%v %v %q %v %s", v.Kind, v.Num, v.Str, v.Bool, v.Why()) }
+
+func short(s string) string { return s[:min(len(s), 300)] }

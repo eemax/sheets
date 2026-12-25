@@ -193,7 +193,7 @@ func (c *ctx) lastRows(n *node, sheet string, depth int) {
 		if n.sheet != "" {
 			sheet = n.sheet
 		}
-		if rows, _, ok := c.e.book.Extent(sheet); ok {
+		if rows, _, ok := c.e.extent(sheet); ok {
 			c.whole.rows = max(c.whole.rows, rows)
 		}
 	}
@@ -233,6 +233,9 @@ func (c *ctx) spread(v Value) *Arr {
 	if a.C2 == grid.MaxCols && a.Rows()*a.Cols() > 1<<21 {
 		c.unfollowed()
 		return newArr(1, 1)
+	}
+	if k := c.keptArr(v.Ref.Sheet, a); k != nil {
+		return tailed(&Arr{Rows: k.Rows, Cols: k.Cols, V: k.V}, full)
 	}
 	out := newArr(a.Rows(), a.Cols())
 	if out.Full = full; full == out.Rows {

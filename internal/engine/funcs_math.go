@@ -206,15 +206,13 @@ func init() {
 		return num(s[n/2-1]/2 + s[n/2]/2) // MEDIAN(9E+307,9E+307)
 	}))
 	mode := func(xs []float64) Value {
+		times := make(map[float64]int, len(xs))
+		for _, x := range xs {
+			times[x]++
+		}
 		best, count := 0.0, 1
-		for i, x := range xs {
-			n := 0
-			for _, y := range xs[i:] {
-				if y == x {
-					n++
-				}
-			}
-			if n > count {
+		for _, x := range xs { // the first of those there as often
+			if n := times[x]; n > count {
 				best, count = x, n
 			}
 		}
@@ -378,7 +376,7 @@ func init() {
 	}})
 	kth := func(largest bool) *fnSpec {
 		return &fnSpec{min: 2, max: 2, args: []argKind{aRef, aVal}, f: func(c *ctx, a []Value) Value {
-			xs, err := c.numbers(a[:1], false)
+			s, err := c.inOrder(a[0])
 			if err != nil {
 				return *err
 			}
@@ -389,15 +387,13 @@ func init() {
 			// k runs from 1 to the count, and a fraction goes to the smaller
 			// number: LARGE(x,1.5) is the second largest, SMALL(x,1.5) the
 			// smallest, LARGE(x,0.5) #NUM!.
-			if !(k >= 1 && k <= float64(len(xs))) {
+			if !(k >= 1 && k <= float64(len(s))) {
 				return errv(ErrNum)
 			}
 			ki := int(k)
 			if largest {
 				ki = int(math.Ceil(k))
 			}
-			s := append([]float64(nil), xs...)
-			sort.Float64s(s)
 			if largest {
 				return num(s[len(s)-ki])
 			}
@@ -412,7 +408,7 @@ func init() {
 			if err != nil {
 				return *err
 			}
-			xs, err := c.numbers(a[1:2], false)
+			xs, err := c.inOrder(a[1])
 			if err != nil {
 				return *err
 			}
@@ -423,14 +419,11 @@ func init() {
 			if err != nil {
 				return *err
 			}
-			before, same := 0, 0
-			for _, y := range xs {
-				switch {
-				case y == x:
-					same++
-				case asc == 0 && y > x || asc != 0 && y < x:
-					before++
-				}
+			less := sort.SearchFloat64s(xs, x)
+			same := sort.Search(len(xs)-less, func(i int) bool { return xs[less+i] > x })
+			before := less
+			if asc == 0 {
+				before = len(xs) - less - same
 			}
 			if same == 0 {
 				return errv(ErrNA)
@@ -447,7 +440,7 @@ func init() {
 	reg("RANK.AVG", rank(true))
 	pct := func(exclusive bool, quart bool) *fnSpec {
 		return &fnSpec{min: 2, max: 2, args: []argKind{aRef, aVal}, f: func(c *ctx, a []Value) Value {
-			xs, err := c.numbers(a[:1], false)
+			xs, err := c.inOrder(a[0])
 			if err != nil {
 				return *err
 			}
@@ -738,15 +731,9 @@ func init() {
 		sort.SliceStable(order, func(i, j int) bool { return bins[order[i]] < bins[order[j]] })
 		counts := make([]float64, len(bins)+1)
 		for _, x := range data {
-			placed := false
-			for _, i := range order {
-				if x <= bins[i] {
-					counts[i]++
-					placed = true
-					break
-				}
-			}
-			if !placed {
+			if at := sort.Search(len(order), func(i int) bool { return x <= bins[order[i]] }); at < len(order) {
+				counts[order[at]]++
+			} else {
 				counts[len(bins)]++
 			}
 		}
@@ -1330,13 +1317,12 @@ func mathRound(a []Value, ceil bool) Value {
 	return num(r * s)
 }
 
-func percentile(xs []float64, k float64, exclusive bool) Value {
-	n := float64(len(xs))
+// percentile is that of numbers in order.
+func percentile(s []float64, k float64, exclusive bool) Value {
+	n := float64(len(s))
 	if n == 0 || k < 0 || k > 1 {
 		return errv(ErrNum)
 	}
-	s := append([]float64(nil), xs...)
-	sort.Float64s(s)
 	var pos float64
 	if exclusive {
 		// The bounds are 1/(n+1) and n/(n+1) themselves, so the product is
