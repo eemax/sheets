@@ -38,6 +38,8 @@ type Editor struct {
 	thinPlain map[string]bool
 	// budget is the time saving may take to compute results; 0: recalcBudget.
 	budget time.Duration
+	// clocked: the time was up before all results were worked out.
+	clocked bool
 	// structural is set once rows, columns or sheets were inserted,
 	// deleted or renamed.
 	structural  bool
@@ -94,7 +96,8 @@ type Editor struct {
 	dropped map[cellKey]string
 	// entered numbers the dynamic arrays entered this session, in order, and
 	// inWay notes the cells written into an array's results (see spill.go).
-	entered map[cellKey]int
+	entered     map[cellKey]int
+	enteredLast int
 	// blocked tells, of the dynamic arrays laid out this session, which show
 	// #SPILL!.
 	blocked map[cellKey]bool
@@ -405,6 +408,7 @@ func (e *Editor) clearSpill(sheet string, row, col int) error {
 		return nil
 	}
 	delete(lay.spills, [2]int{row, col})
+	delete(lay.wide, [2]int{row, col})
 	e.patches.markCell(sheet, grid.CellName(row, col), false)
 	s := e.wb.Sheet(sheet)
 	var err error
@@ -552,7 +556,7 @@ func (e *Editor) Clear(sheet string) error {
 		for anchor := range lay.spills {
 			e.patches.markCell(sheet, grid.CellName(anchor[0], anchor[1]), false)
 		}
-		lay.spills = map[[2]int]grid.Range{}
+		lay.spills, lay.wide = map[[2]int]grid.Range{}, nil
 		e.patches.plainCols[sheet] = true
 		return stripStyles(e.f, sheet, lay)
 	}

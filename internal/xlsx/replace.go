@@ -55,7 +55,7 @@ func (e *Editor) Replace(sheet string, r *grid.Range, fn func(string) (string, b
 		if area.Empty() {
 			continue
 		}
-		spills := e.spillsOn(s.Name)
+		ghost := ghosts(e.spillsOn(s.Name))
 		headers := map[[2]int]string{} // header cells of Excel tables
 		for _, t := range e.tablesOn(s.Name) {
 			if t.headers > 0 {
@@ -85,7 +85,7 @@ func (e *Editor) Replace(sheet string, r *grid.Range, fn func(string) (string, b
 					return
 				}
 				old = "=" + engine.Shown(e.wb, s, row, col)
-			case ghost(spills, row, col):
+			case ghost(row, col):
 				return
 			default:
 				old = grid.Display(c, e.wb.FormatOf(c), e.wb.Date1904)

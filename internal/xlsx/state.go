@@ -63,6 +63,11 @@ type State struct {
 
 	shelf *shelf
 
+	// late tells that results were left out for want of time in what made it: they are not
+	// tried again unless a program gives more time (work.Work.More). settled: what made it
+	// went through all formulas without a result, so that late is of now, not of before.
+	late, settled bool
+
 	// manner is how a file of values is written (its separator, its decimal
 	// comma), where the version it was made from told: this one may hold too little
 	// to tell it by. Set before the state is given away.
@@ -134,6 +139,9 @@ func (st *State) file(whole bool) ([]byte, error) {
 			st.by.whole("the file is asked for before the act is done")
 			return nil, errThin
 		}
+		if fault.Ended(err) {
+			return nil, err // who asks next has it written
+		}
 		if err == nil && isLoose(b) {
 			loose = b
 		} else if err == nil {
@@ -148,7 +156,9 @@ func (st *State) file(whole bool) ([]byte, error) {
 		st.onShelf().use(st)
 	}
 	if whole && data == nil && err == nil {
-		data, err = tight(loose)
+		if data, err = tight(loose); fault.Ended(err) {
+			return nil, err
+		}
 		st.mu.Lock()
 		st.data, st.err = data, err
 		st.mu.Unlock()
@@ -329,6 +339,21 @@ func (st *State) from(res *calcResult) *State {
 		st.reads.Store(&r)
 		st.still = res.still
 	}
+	if res != nil && !res.untouched {
+		st.late, st.settled = res.late, true
+	}
+	return st
+}
+
+// LateAs has a state not given away yet leave out what the one it stands for left out for
+// want of time.
+func (st *State) LateAs(before *State) *State {
+	if before != nil && before.late && !st.settled {
+		st.late = true
+	}
+	if st.grid != nil {
+		st.grid.Late = st.late
+	}
 	return st
 }
 
@@ -433,6 +458,9 @@ func (st *State) readGrid(ahead bool) (*grid.Workbook, map[string]*layout, error
 				st.grid.ShareRows(from[0])
 			}
 		}
+		if st.grid != nil {
+			st.grid.Late = st.late
+		}
 		if st.gridErr = err; err != nil {
 			st.broken.Store(true)
 		}
@@ -490,7 +518,9 @@ func (st *State) Cells() (*grid.Workbook, error) {
 	if err != nil {
 		return nil, err
 	}
-	return ownCells(wb), nil
+	own := ownCells(wb)
+	own.Late = own.Late && !moreTime()
+	return own, nil
 }
 
 // layouts are the layouts of the sheets (see layout), one's own copy.
@@ -522,7 +552,7 @@ func (st *State) layouts() map[string]*layout {
 		if l.looks != nil {
 			c.runs = &styledRuns{looks: l.looks}
 		}
-		c.spills, c.looks, c.sight, c.unseen, c.fitted = maps.Clone(l.spills), nil, nil, nil, nil
+		c.spills, c.wide, c.looks, c.sight, c.unseen, c.fitted = maps.Clone(l.spills), nil, nil, nil, nil, nil
 		out[name] = &c
 	}
 	return out

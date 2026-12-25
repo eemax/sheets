@@ -150,7 +150,7 @@ func (b *Batch) Changed() bool { return b.changed }
 func (b *Batch) put(st *State) {
 	batchMu.Lock() // stateOf looks through all of them
 	defer batchMu.Unlock()
-	b.state, b.changed = st, true
+	b.state, b.changed = st.LateAs(b.state), true
 	for b.outer != nil {
 		b = b.outer
 	}

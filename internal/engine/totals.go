@@ -97,11 +97,11 @@ func (q *condition) pure(c *ctx, a, b int) bool {
 	case Text:
 		return q.op == "=" || q.op == "<>"
 	}
+	if q.op != "=" && q.op != "<>" {
+		return true // it reads no text as a number
+	}
 	if q.why != "" || !q.read.certain {
 		return false
-	}
-	if q.op != "=" && q.op != "<>" {
-		return true
 	}
 	// A text beside it that is a number in some languages.
 	return len(q.k.readRows(c.e).rows) == 0 && len(q.k.read.any) == 0 && len(q.k.read.met) == 0

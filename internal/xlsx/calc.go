@@ -19,8 +19,28 @@ type calc struct {
 
 	at map[cellKey]*formulaAt
 	j  *judge
+	// spent is how long was calculated already, over all that was asked.
+	spent time.Duration
 	// known is set once they are there.
 	known atomic.Bool
+}
+
+// askedTime is how long what is asked of a workbook may calculate, all questions taken
+// together: once it is up, what is not worked out is unknown, at once, whoever asks.
+const askedTime = time.Minute
+
+// timed gives what is asked the time that is left, until what it returns is called.
+func (c *calc) timed() (done func()) {
+	start := time.Now()
+	c.j.deadline = start.Add(limitOf(askedTime) - c.spent)
+	return func() { c.spent += time.Since(start) }
+}
+
+// LeftOut tells whether a workbook has formulas whose results were left out for want of
+// time, as far as anybody asked.
+func LeftOut(wb *grid.Workbook) bool {
+	c, _ := wb.Resolver.(*calc)
+	return c != nil && (wb.Late || c.known.Load() && c.j.late)
 }
 
 func (c *calc) Resolve(sheet string, row, col int) (grid.Cell, error) {
@@ -29,6 +49,7 @@ func (c *calc) Resolve(sheet string, row, col int) (grid.Cell, error) {
 	if f == nil {
 		return grid.Cell{}, errUnsupported
 	}
+	defer c.timed()()
 	if ok, _ := c.j.holds(f); !ok {
 		return grid.Cell{}, errUnsupported
 	}
@@ -102,7 +123,11 @@ func (c *calc) over(list []*formulaAt, rs *resolver) {
 	eng.Date1904 = c.wb.Date1904
 	c.j = newJudge(eng, g, rs, pending, plan, func(f *formulaAt) (grid.Cell, bool) {
 		return f.stored, f.stored.Kind != grid.Empty && !f.pending
-	}, time.Now().Add(24*time.Hour))
+	}, time.Time{})
+	if c.wb.Late {
+		c.j.leave = func(f *formulaAt) bool { return f.pending }
+	}
+	c.j.work.Begin(len(pending))
 	// A dynamic array whose result finds no room shows #SPILL!, and what
 	// reads it reads that.
 	seen := map[*formulaAt]bool{}

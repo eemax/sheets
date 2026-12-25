@@ -646,7 +646,9 @@ func (w Way) Areas(a Area) []Area {
 func (w Way) Formula(f string, at Place) (led string) {
 	defer func() {
 		if f := fault.Of(recover()); f != nil {
-			_ = fault.Told(f)
+			if err := fault.Told(f); fault.Ended(err) {
+				panic(f)
+			}
 			led = ""
 		}
 	}()

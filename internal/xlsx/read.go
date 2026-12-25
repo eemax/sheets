@@ -23,6 +23,7 @@ import (
 	"github.com/eemax/sheets/internal/cache"
 	"github.com/eemax/sheets/internal/fault"
 	"github.com/eemax/sheets/internal/grid"
+	"github.com/eemax/sheets/internal/work"
 )
 
 // Read loads a workbook from disk.
@@ -116,6 +117,9 @@ type layout struct {
 	// spills maps the anchor cell of each dynamic array formula (Excel 365
 	// spilling formulas) to the range its result currently fills.
 	spills map[[2]int]grid.Range
+	// wide are those of spills that fill more than their own cell, once an edit has asked
+	// (wideSpills); nil before.
+	wide   map[[2]int]grid.Range
 	tables []tablePart
 	links  []rawLink // while reading
 	conds  bool      // the sheet has conditional formats
@@ -926,7 +930,9 @@ func readRows(x *sheetScanner, rd *rowsRead, xfFmt []uint16, rich map[int]string
 		}
 		switch string(x.name) {
 		case "row":
-			row++
+			if row++; row&255 == 0 {
+				work.Poll()
+			}
 			if v := attr("r"); v != "" {
 				if n, err := strconv.Atoi(v); err == nil {
 					row = n

@@ -1,6 +1,7 @@
 package xlsx
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"math"
@@ -333,30 +334,23 @@ func needsFull(wb *grid.Workbook) bool {
 // legacyArray finds the legacy array formula (not a dynamic array)
 // anchored at a cell.
 func legacyArray(s *grid.Sheet, row, col int) (grid.Range, bool) {
-	for _, sp := range s.Spills {
-		if sp.R1 == row && sp.C1 == col {
-			return grid.Range{}, false
-		}
+	if _, dynamic := s.SpillFrom(row, col); dynamic {
+		return grid.Range{}, false
 	}
-	for _, a := range s.Arrays {
-		if a.R1 == row && a.C1 == col {
-			return a, true
-		}
-	}
-	return grid.Range{}, false
+	return s.ArrayFrom(row, col)
 }
 
 // anchorVouched tells whether a cell lies in the range of an array
 // formula whose result Excel stored and vouches for.
 func anchorVouched(s *grid.Sheet, row, col int) bool {
-	for _, a := range append(append([]grid.Range{}, s.Arrays...), s.Spills...) {
-		if a.Contains(row, col) {
-			if c := s.At(a.R1, a.C1); c != nil && c.Formula != "" && !c.Pending {
-				return true
-			}
+	vouched := func(a grid.Range, in bool) bool {
+		if !in {
+			return false
 		}
+		c := s.At(a.R1, a.C1)
+		return c != nil && c.Formula != "" && !c.Pending
 	}
-	return false
+	return vouched(s.ArrayAt(row, col)) || vouched(s.SpillAt(row, col))
 }
 
 // arrayChange names the change of a cell of an array formula's result.
@@ -372,17 +366,9 @@ func arrayChange(b, a grid.Cell) string {
 
 // inArray tells whether a cell lies in a legacy array formula's range.
 func inArray(s *grid.Sheet, row, col int) bool {
-	for _, a := range s.Arrays {
-		if a.Contains(row, col) {
-			return true
-		}
-	}
-	for _, a := range s.Spills {
-		if a.Contains(row, col) {
-			return true
-		}
-	}
-	return false
+	_, array := s.ArrayAt(row, col)
+	_, spill := s.SpillAt(row, col)
+	return array || spill
 }
 
 // compareFiles lists what changed from before to after, cell by cell, and
@@ -519,10 +505,7 @@ func sameValue(a, b grid.Cell) bool {
 // one formula at a time: the other formulas read as the results Excel
 // stored, so a difference is the formula's own.
 func compare(wb *grid.Workbook, res *CheckResult, budget time.Duration) {
-	if budget <= 0 {
-		budget = 10 * time.Second
-	}
-	deadline := time.Now().Add(budget * patience)
+	deadline := time.Now().Add(limitOf(cmp.Or(max(budget, 0), 10*time.Second)))
 	rs := wbResolver(wb)
 	book := &gridBook{wb: wb, text: func(sheet string, row, col int, f string) string {
 		return rs.calcText(&formulaAt{sheet: sheet, row: row, col: col, text: f})

@@ -22,6 +22,9 @@ func (s *StreamEditor) thinly(by *Thin, pl *savePlan) (*State, error) {
 	if by == nil || by.Why() != "" || s.st == nil || s.filtered != nil || s.sorted != nil && s.sorted.thin == nil {
 		return nil, nil
 	}
+	if s.res != nil && s.res.clocked {
+		return nil, nil // made again, it might come further, or less far
+	}
 	var r *thinRows
 	var data []byte
 	if o := s.sorted; o != nil {
@@ -81,7 +84,7 @@ func (s *StreamEditor) thinly(by *Thin, pl *savePlan) (*State, error) {
 	if err := s.overlay(r, list, made, at); err != nil {
 		return nil, err
 	}
-	r.noTime(s.res.dropped)
+	r.noTime(s.res.clocked)
 	since := madeSince{dims: map[string]grid.Range{}, unsure: unsureText(s.res.unsure)}
 	for _, op := range s.ops {
 		s.extent[strings.ToLower(op.sheet)] = s.extent[strings.ToLower(op.sheet)]

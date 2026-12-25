@@ -35,6 +35,16 @@ type finder struct {
 		x    []float64
 		row  []int32
 	}
+	unlike struct { // see unlikeNumbers
+		upto                int
+		texts, wrong, large []int32
+	}
+	plain struct { // see plainSum
+		upto  int
+		x     []float64
+		n     []int32 // how many numbers there are up to each row
+		first int     // the first row of an error, -1 for none
+	}
 	wilds map[string]wildRows
 	names []string // the keys of folded, sorted, for patterns
 }

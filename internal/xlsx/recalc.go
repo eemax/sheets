@@ -12,6 +12,7 @@ import (
 	"github.com/eemax/sheets/internal/fault"
 	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
+	"github.com/eemax/sheets/internal/work"
 	"github.com/xuri/excelize/v2"
 )
 
@@ -585,6 +586,9 @@ type calcState struct {
 	regrown   map[cellKey]bool      // among changed, formulas only regrown as Excel would (see Editor.regrown)
 	edited    bool                  // rows, columns or sheets changed
 	budget    time.Duration         // for computing results; 0: recalcBudget
+	// late: the workbook has formulas left out for want of time, which are not tried again
+	// but for those the edit reaches, or where a program gives more time.
+	late bool
 	// restore stores again the results of formulas not recomputed: an
 	// edit of rows took them off with their formulas (see relines).
 	restore bool
@@ -644,6 +648,9 @@ type calcResult struct {
 	// says some refer to each other.
 	reads *reading
 	cycle bool
+	// late: some formula has no result for want of time, now or before; clocked: it was now.
+	// untouched: nothing was gone through at all.
+	late, clocked, untouched bool
 	// still: nothing a formula reads changed, nor any formula, and all have their results.
 	still bool
 }
@@ -701,7 +708,7 @@ func (e *Editor) results() (calcResult, error) {
 		return *e.res, nil
 	}
 	if e.untouched() {
-		res := calcResult{results: map[string]map[string]grid.Cell{}, dropped: map[cellKey]string{}, reads: e.reads, still: true}
+		res := calcResult{results: map[string]map[string]grid.Cell{}, dropped: map[cellKey]string{}, reads: e.reads, still: true, untouched: true}
 		e.res, e.resAt, e.resFormulas = &res, e.edits, nil
 		return res, nil
 	}
@@ -737,7 +744,9 @@ func (e *Editor) results() (calcResult, error) {
 	}
 	st.arrayless = e.arrayless
 	st.ahead = func() { _, _ = e.stateNow() }
+	st.late = lateAt(e.path)
 	res, err := computeResults(st)
+	e.clocked = e.clocked || res.clocked
 	if err != nil {
 		return res, err
 	}
@@ -858,10 +867,31 @@ func (st calcState) unchanged(fs []*formulaAt) bool {
 	return !slices.ContainsFunc(fs, func(f *formulaAt) bool { return f.pending }) && st.was.tells(fs, st.rs)
 }
 
+// limitOf is how long a calculation may take: what is usual, or what a program gave.
+func limitOf(usual time.Duration) time.Duration {
+	if w := work.Now(); w != nil && w.Time > 0 {
+		return w.Time
+	}
+	return usual * patience
+}
+
+// moreTime tells whether a program gave the time itself: what was left out before is tried
+// again then.
+func moreTime() bool {
+	w := work.Now()
+	return w != nil && w.More
+}
+
+// lateAt tells whether the workbook held at a path has formulas left out for want of time.
+func lateAt(path string) bool {
+	st, ok := HeldState(path)
+	return ok && st != nil && st.late
+}
+
 // computeResults works out the results to store for a session's state.
 func computeResults(st calcState) (calcResult, error) {
 	out := calcResult{results: map[string]map[string]grid.Cell{}, dropped: map[cellKey]string{}}
-	all, rs, budget := st.formulas, st.rs, cmp.Or(st.budget, recalcBudget)*patience
+	all, rs, budget := st.formulas, st.rs, limitOf(cmp.Or(st.budget, recalcBudget))
 	if st.known == nil {
 		rs.moved = st.edited
 	}
@@ -881,6 +911,7 @@ func computeResults(st calcState) (calcResult, error) {
 		setCalc(list, rs)
 		if st.unchanged(list) {
 			// Every result stands, and is there.
+			out.untouched = true
 			out.reads = st.was
 			st.storeAgain(&out, all, nil)
 			return out, nil
@@ -1045,6 +1076,10 @@ func computeResults(st calcState) (calcResult, error) {
 		j.g.loose = j.g.loose || st.known != nil && st.known.reads.anyLoose()
 		j.blocked = st.blocked
 		j.dynamic = st.dynamic
+		if st.late && !moreTime() {
+			j.leave = func(f *formulaAt) bool { return f.pending && !must[f] }
+		}
+		j.work.Begin(len(computing))
 	}
 	reads = nil // the graph has it: a large workbook's is much to keep while computing
 
@@ -1159,6 +1194,7 @@ func computeResults(st calcState) (calcResult, error) {
 			// No stored result rather than a wrong or stale one.
 			store(f, grid.Cell{})
 			out.dropped[key] = why
+			out.late = out.late || strings.HasPrefix(why, engine.OutOfTime)
 			if !(why == arrayNotFilled && st.deferArrays) {
 				if rc, keep := effectOf(f, written, st.carried[key], i < len(first), grid.Cell{}, false, why); keep {
 					out.effects = append(out.effects, rc)
@@ -1168,7 +1204,7 @@ func computeResults(st calcState) (calcResult, error) {
 			case i >= len(first) || written:
 			case why == arrayNotFilled && st.deferArrays:
 				// The full editor computes it (see Auto.full).
-			case strings.HasPrefix(why, "not computed in the time"):
+			case strings.HasPrefix(why, engine.OutOfTime):
 				left++
 			case f.unprefixed:
 				unprefixed = append(unprefixed, ref)
@@ -1185,7 +1221,7 @@ func computeResults(st calcState) (calcResult, error) {
 			out.effects = append(out.effects, rc)
 		}
 	}
-	out.cycle = len(j.members) > 0
+	out.cycle, out.clocked = len(j.members) > 0, j.late
 	if cycle := j.members; len(cycle) > 0 {
 		var list []string
 		for _, f := range cycle[:min(len(cycle), 8)] {
@@ -1461,15 +1497,7 @@ func (e *Editor) legacyArrayIn(sheet string, row, col int) (grid.Range, bool) {
 // multiArrayAt finds the legacy array formula over several cells a sheet
 // (as read) anchors at a cell.
 func multiArrayAt(s *grid.Sheet, row, col int) (grid.Range, bool) {
-	for _, a := range s.Arrays {
-		if a.R1 != row || a.C1 != col || a.Rows()*a.Cols() < 2 {
-			continue
-		}
-		for _, sp := range s.Spills {
-			if sp.R1 == row && sp.C1 == col {
-				return grid.Range{}, false // a dynamic array
-			}
-		}
+	if a, ok := legacyArray(s, row, col); ok && a.Rows()*a.Cols() > 1 {
 		return a, true
 	}
 	return grid.Range{}, false

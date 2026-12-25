@@ -10,6 +10,7 @@ import (
 	"github.com/eemax/sheets/internal/fault"
 	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
+	"github.com/eemax/sheets/internal/work"
 )
 
 // Reading what all formulas of a workbook read takes longer than most edits do
@@ -134,7 +135,10 @@ var readings atomic.Int64
 // setCalc works out the text the calculator computes of each formula.
 func setCalc(fs []*formulaAt, rs *resolver) {
 	sideBySide(len(fs), func(from, to int) {
-		for _, f := range fs[from:to] {
+		for i, f := range fs[from:to] {
+			if i&255 == 0 {
+				work.Poll()
+			}
 			f.calc = rs.calcText(f)
 		}
 	})
@@ -158,7 +162,9 @@ func readThem(fs []*formulaAt, rs *resolver) *reading {
 	var linked, spans atomic.Bool
 	sideBySide(len(fs), func(from, to int) {
 		for i, f := range fs[from:to] {
-			i += from
+			if i += from; i&255 == 0 {
+				work.Poll()
+			}
 			calc := calcOf(f)
 			a.keys[i], a.calc[i] = cellKey{lower[f.sheet], f.row, f.col}, calc
 			d := formula.DepsOf(calc)

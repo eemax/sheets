@@ -603,12 +603,8 @@ func (s *StreamEditor) spilling(sheet string, row, col int) bool {
 	if !ok {
 		return false
 	}
-	for _, sp := range sh.Spills {
-		if sp.Contains(r, col) {
-			return true
-		}
-	}
-	return false
+	_, in := sh.SpillAt(r, col)
+	return in
 }
 
 func (s *StreamEditor) touch(sheet string, row, col int) {

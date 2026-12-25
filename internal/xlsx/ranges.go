@@ -126,23 +126,75 @@ func (e *Editor) spillsOn(sheet string) map[[2]int]grid.Range {
 	return nil
 }
 
-// ghost tells whether a cell shows part of a dynamic array's result: a
-// value the file stores but that is not the cell's own.
-func ghost(spills map[[2]int]grid.Range, row, col int) bool {
-	for a, sp := range spills {
-		if sp.Contains(row, col) && (a[0] != row || a[1] != col) {
-			return true
+// setSpill notes the range a dynamic array fills.
+func (l *layout) setSpill(anchor [2]int, r grid.Range) {
+	l.spills[anchor] = r
+	if l.wide == nil {
+		return
+	}
+	if r.Rows()*r.Cols() > 1 {
+		l.wide[anchor] = r
+	} else {
+		delete(l.wide, anchor)
+	}
+}
+
+// wideSpills are the dynamic arrays that fill more than their own cell: each cell written
+// asks about them, and a sheet may have a formula that gives one value in every row.
+func (l *layout) wideSpills() map[[2]int]grid.Range {
+	if l.wide == nil {
+		l.wide = map[[2]int]grid.Range{}
+		for a, r := range l.spills {
+			if r.Rows()*r.Cols() > 1 {
+				l.wide[a] = r
+			}
 		}
 	}
-	return false
+	return l.wide
+}
+
+// ghosts gives what tells whether a cell shows part of a dynamic array's result: a
+// value the file stores but that is not the cell's own.
+func ghosts(spills map[[2]int]grid.Range) func(row, col int) bool {
+	var wide []grid.Range
+	starts := map[[2]int]bool{}
+	for a, sp := range spills {
+		if sp.Rows()*sp.Cols() > 1 {
+			wide = append(wide, sp)
+			starts[a] = true
+		}
+	}
+	if len(wide) == 0 {
+		return func(int, int) bool { return false }
+	}
+	var on grid.Areas
+	for _, sp := range wide {
+		on.Add(sp)
+	}
+	return func(row, col int) bool {
+		if !starts[[2]int{row, col}] {
+			return on.Meet(grid.Range{R1: row, C1: col, R2: row, C2: col})
+		}
+		// An array starts here: another may reach it all the same.
+		return slices.ContainsFunc(wide, func(sp grid.Range) bool {
+			return sp.Contains(row, col) && (sp.R1 != row || sp.C1 != col)
+		})
+	}
 }
 
 // checkTold refuses to take cells elsewhere that hold something sheets cannot read (a
 // date that is none, a number of letters): they would come out empty there.
 func checkTold(s *grid.Sheet, r grid.Range, spills map[[2]int]grid.Range, verb string) error {
 	var untold []string
+	var ghost func(row, col int) bool
 	s.Each(r, func(row, col int, c *grid.Cell) {
-		if c.Pending && c.Formula == "" && !ghost(spills, row, col) {
+		if !c.Pending || c.Formula != "" {
+			return
+		}
+		if ghost == nil {
+			ghost = ghosts(spills)
+		}
+		if !ghost(row, col) {
 			untold = append(untold, grid.CellName(row, col))
 		}
 	})
@@ -221,8 +273,9 @@ func (e *Editor) take(sheet string, r grid.Range) (*block, error) {
 	}
 	spills := e.spillsOn(sheet)
 	if s := e.wb.Sheet(sheet); s != nil {
+		ghost := ghosts(spills)
 		s.Each(r, func(row, col int, c *grid.Cell) {
-			if c.Formula == "" && ghost(spills, row, col) {
+			if c.Formula == "" && ghost(row, col) {
 				return
 			}
 			h := at(row, col)
@@ -639,9 +692,9 @@ func (e *Editor) ClearRange(sheet string, r grid.Range, w ClearWhat) (RangeResul
 			return res, err
 		}
 		if s := e.wb.Sheet(sheet); s != nil {
-			spills := e.spillsOn(sheet)
+			ghost := ghosts(e.spillsOn(sheet))
 			s.Each(r, func(row, col int, c *grid.Cell) {
-				if c.Formula != "" || !ghost(spills, row, col) {
+				if c.Formula != "" || !ghost(row, col) {
 					changed.Add(row, col)
 				}
 			})

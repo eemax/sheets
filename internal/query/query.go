@@ -17,6 +17,7 @@ import (
 	"github.com/eemax/sheets/internal/analyze"
 	"github.com/eemax/sheets/internal/filter"
 	"github.com/eemax/sheets/internal/grid"
+	"github.com/eemax/sheets/internal/work"
 	"modernc.org/sqlite"
 	sqlite3 "modernc.org/sqlite/lib"
 )
@@ -453,8 +454,9 @@ func Run(tables []*Table, q string, limit int, own string) (*Result, error) {
 	if err := apart(db); err != nil {
 		return nil, err
 	}
-	rows, err := db.Query(q)
+	rows, err := db.QueryContext(work.Context(), q)
 	if err != nil {
+		work.Poll() // which tells whether it was ended
 		return nil, explain(err, tables, read)
 	}
 	defer rows.Close()

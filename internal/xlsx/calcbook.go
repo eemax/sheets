@@ -118,10 +118,8 @@ func (b *gridBook) ArrayAt(sheet string, row, col int) (int, int, engine.Area, b
 	if s == nil {
 		return 0, 0, engine.Area{}, false
 	}
-	for _, a := range s.Arrays {
-		if a.Contains(row, col) {
-			return a.R1, a.C1, engine.Area{R1: a.R1, C1: a.C1, R2: a.R2, C2: a.C2}, true
-		}
+	if a, ok := s.ArrayAt(row, col); ok {
+		return a.R1, a.C1, engine.Area{R1: a.R1, C1: a.C1, R2: a.R2, C2: a.C2}, true
 	}
 	return 0, 0, engine.Area{}, false
 }

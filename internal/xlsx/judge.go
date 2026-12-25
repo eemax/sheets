@@ -10,6 +10,7 @@ import (
 	"github.com/eemax/sheets/internal/engine"
 	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
+	"github.com/eemax/sheets/internal/work"
 )
 
 // The engine's answer for a formula holds only when it holds for
@@ -38,7 +39,10 @@ type judge struct {
 	native   func(j *judge, f *formulaAt) (grid.Cell, bool)
 	stored   func(f *formulaAt) (grid.Cell, bool)
 	deadline time.Time
-	at       map[cellKey]*formulaAt
+	late     bool // the deadline passed while there was still something to work out
+	// leave tells of the formulas left out before, which are not tried again; nil: none.
+	leave func(f *formulaAt) bool
+	at    map[cellKey]*formulaAt
 	// oneCell tells whether a cell anchors a legacy array formula in one
 	// cell (see oneCellNote); nil where none is told.
 	oneCell func(sheet string, row, col int) bool
@@ -49,6 +53,7 @@ type judge struct {
 	// where none is told.
 	dynamic func(sheet string, row, col int) bool
 
+	work    *work.Work // which is told how far it is
 	evals   map[*formulaAt]*judged
 	asking  map[*formulaAt]bool // being computed by doubt
 	statics []*string           // per formula: what static says
@@ -72,10 +77,14 @@ type judged struct {
 func newJudge(eng *engine.Engine, g *cycleGraph, rs *resolver, fresh map[*formulaAt]bool, plan calcPlan,
 	stored func(*formulaAt) (grid.Cell, bool), deadline time.Time) *judge {
 	cycle, members := g.cycles()
-	j := &judge{eng: eng, g: g, cycle: cycle, members: members, rs: rs, fresh: fresh, frozen: plan.frozen, veto: plan.veto, plan: plan, native: plan.native, stored: stored,
+	j := &judge{work: work.Now(), eng: eng, g: g, cycle: cycle, members: members, rs: rs, fresh: fresh, frozen: plan.frozen, veto: plan.veto, plan: plan, native: plan.native, stored: stored,
 		deadline: deadline, at: map[cellKey]*formulaAt{}, evals: map[*formulaAt]*judged{}, asking: map[*formulaAt]bool{}, state: make([]int8, len(g.edges)), why: make([]string, len(g.edges)), cause: make([]int32, len(g.edges))}
 	for _, f := range g.fs {
 		j.at[keyOf(f.sheet, f.row, f.col)] = f
+	}
+	eng.Watch = func() bool {
+		work.Poll()
+		return j.over()
 	}
 	eng.Override = func(sheet string, row, col int) (engine.Value, bool) {
 		f := j.at[keyOf(sheet, row, col)]
@@ -127,6 +136,9 @@ func (j *judge) doubt(f *formulaAt) string {
 		if why := j.static(i); why != "" {
 			return why
 		}
+	}
+	if j.leave != nil && j.leave(f) {
+		return engine.OutOfTime
 	}
 	j.asking[f] = true
 	defer delete(j.asking, f)
@@ -353,14 +365,30 @@ func (j *judge) check(v int) string {
 		return ""
 	}
 	f := j.g.fs[v]
-	if time.Now().After(j.deadline) {
-		return "not computed in the time allowed"
+	if j.left(f) {
+		return engine.OutOfTime
+	}
+	if j.fresh[f] {
+		defer j.work.Did()
 	}
 	r := j.result(f)
 	if r.err != nil {
 		return r.note
 	}
 	return j.disagrees(f, r.v)
+}
+
+// over tells whether the time is up.
+func (j *judge) over() bool {
+	if !j.late && time.Now().After(j.deadline) {
+		j.late = true
+	}
+	return j.late
+}
+
+// left tells whether f is not worked out for want of time, now or before.
+func (j *judge) left(f *formulaAt) bool {
+	return j.leave != nil && j.leave(f) || !j.isFrozen(f) && j.over()
 }
 
 // tooLarge says why a dynamic array's result is not laid out: its cells would be

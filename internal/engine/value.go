@@ -344,7 +344,8 @@ func cmpFloat(a, b float64) int {
 	if a == b {
 		return 0
 	}
-	if roundSig(a, 15) == roundSig(b, 15) {
+	// Rounded alike they are no further apart than one in the last of 15 digits.
+	if math.Abs(a-b) <= 1.1e-14*max(math.Abs(a), math.Abs(b)) && roundSig(a, 15) == roundSig(b, 15) {
 		return 0
 	}
 	if a < b {

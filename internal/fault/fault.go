@@ -11,6 +11,8 @@ import (
 	"runtime/debug"
 	"sync"
 	"sync/atomic"
+
+	"github.com/eemax/sheets/internal/work"
 )
 
 // A Fault is a panic, as an error.
@@ -20,7 +22,20 @@ type Fault struct {
 }
 
 func (f *Fault) Error() string {
+	if f.ended() {
+		return work.Ended{}.String()
+	}
 	return fmt.Sprintf("sheets itself went wrong here, which is a fault of its own to mend: %v", f.Value)
+}
+
+// ended tells that nothing went wrong: a program ended what it had asked for (see the
+// package work). It unwinds as a fault does, and is kept by nobody.
+func (f *Fault) ended() bool { return f.Value == any(work.Ended{}) }
+
+// Ended tells whether an error is that of something a program ended.
+func Ended(err error) bool {
+	var f *Fault
+	return errors.As(err, &f) && f.ended()
 }
 
 // Of is what recover gave as a Fault, nil for nil. One raised again stays what it was.
@@ -30,6 +45,13 @@ func Of(p any) *Fault {
 		return nil
 	case *Fault:
 		return p
+	case work.Ended:
+		return &Fault{Value: p}
+	}
+	if err, ok := p.(error); ok {
+		if f := (*Fault)(nil); errors.As(err, &f) {
+			return f // raised with what was said of it on the way
+		}
 	}
 	return &Fault{Value: p, Stack: debug.Stack()}
 }
@@ -63,7 +85,7 @@ func Caught(err *error) {
 
 // Told is a fault that is given as an error; where faults are Loud it is raised.
 func Told(f *Fault) error {
-	if loud.Load() {
+	if loud.Load() && !f.ended() {
 		panic(fmt.Sprintf("%v\n%s", f.Value, f.Stack))
 	}
 	return f
@@ -78,14 +100,16 @@ func Meet(fn func(place string)) (back func()) {
 	return func() { met.Store(was) }
 }
 
-// At names a place that a test can have go wrong.
+// At names a place that a test can have go wrong, and where work that a program ended stops.
 func At(place string) {
 	if fn := met.Load(); fn != nil && *fn != nil {
 		(*fn)(place)
 	}
+	work.Poll()
 }
 
-// Go runs fn beside. failed is given what went wrong in it, and has to see to it that
+// Go runs fn beside, for nobody in particular: who asked for it may end what it asked
+// for, and this goes on. failed is given what went wrong in it, and has to see to it that
 // nobody waits for what fn would have done.
 func Go(place string, fn func(), failed func(*Fault)) {
 	go func() {
@@ -110,6 +134,7 @@ type Group struct {
 // Go runs fn beside, and after when it is over, whatever came of it.
 func (g *Group) Go(place string, fn func(), after ...func()) {
 	g.wg.Add(1)
+	of := work.Now()
 	go func() {
 		defer g.wg.Done()
 		defer func() {
@@ -123,7 +148,7 @@ func (g *Group) Go(place string, fn func(), after ...func()) {
 			}
 		}()
 		At(place)
-		fn()
+		work.In(of, fn)
 	}()
 }
 
@@ -148,6 +173,9 @@ func (t *Tries) Keep(err error) bool {
 	if !Is(err) {
 		t.n = 0
 		return true
+	}
+	if Ended(err) {
+		return false
 	}
 	t.n++
 	return t.n >= triesMost

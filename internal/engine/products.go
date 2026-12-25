@@ -1,0 +1,288 @@
+package engine
+
+import (
+	"math"
+	"strings"
+
+	"github.com/eemax/sheets/internal/grid"
+)
+
+// Products of conditions. =SUMPRODUCT((A$2:A$9=A2)*(B$2:B$9=B2)*C$2:C$9), and SUM of the
+// same in an array formula, is how sums by several conditions were written before
+// SUMIFS, and still are. It makes several arrays as long as the columns for each
+// formula. Where one of the conditions is that a column equals something, only the
+// rows where it may need looking at: the product is 0 in all others, as long as
+// nothing there is an error, or no number. That is seen from the columns, and where
+// it is otherwise the formula goes the plain way.
+
+// factors is a product as it is worked out for a row.
+type factors struct {
+	c     *ctx
+	rows  int
+	cols  map[*node]standing // the columns in it
+	ones  map[*node]Value    // and its single values
+	leads [][]int32          // by row of the range: where the conditions that may lead can be met
+}
+
+type standing struct {
+	k     *column
+	first int
+}
+
+const tooLargeToMultiply = 1e60 // five of them are still a number
+
+// product is SUMPRODUCT or SUM of such products; ok is false where it is to be worked out
+// as any other.
+func (c *ctx) product(n *node) (v Value, ok bool) {
+	if c.e.Plain || len(n.args) > 4 || c.stopped() || n.str == "SUM" && (!c.array || len(n.args) != 1) {
+		return Value{}, false
+	}
+	for _, a := range n.args {
+		// Told at a glance for nearly all there are.
+		if a.kind != nBinary && a.kind != nUnary && a.kind != nRef && a.kind != nName {
+			return Value{}, false
+		}
+	}
+	d := c.child(true)
+	f := &factors{c: d, cols: map[*node]standing{}, ones: map[*node]Value{}}
+	for _, a := range n.args {
+		if a.kind == nBinary && a.str != "*" || !f.reads(a, false) {
+			return Value{}, false
+		}
+	}
+	if len(f.leads) == 0 {
+		return Value{}, false
+	}
+	some := f.leads[0]
+	for _, l := range f.leads[1:] {
+		if len(l) < len(some) {
+			some = l
+		}
+	}
+	c.e.tick(len(some)*len(f.cols) + 1)
+	total, was, last := 0.0, 0.0, 0.0
+	for _, r := range some {
+		p := num(1)
+		for i, a := range n.args {
+			x := f.at(a, int(r))
+			switch {
+			case x.Kind == Error: // unknown among them
+				return Value{}, false
+			case n.str == "SUM" && i == 0:
+				p = x
+			case x.Kind != Number:
+				p.Num *= 0
+			default:
+				p.Num *= x.Num
+			}
+		}
+		was, last = total, p.Num
+		total += p.Num
+	}
+	if n.str == "SUM" {
+		if len(some) > 0 && int(some[len(some)-1]) == f.rows-1 {
+			return num(nearZero(was, last)), true
+		}
+		return num(total), true
+	}
+	return num(flush(total)), true
+}
+
+// reads takes a part of a product: factors that are columns, conditions on one and single
+// numbers; false for anything else. number: its value is multiplied, or negated.
+func (f *factors) reads(n *node, number bool) bool {
+	c := f.c
+	if n.plus {
+		return false
+	}
+	switch n.kind {
+	case nNum:
+		f.ones[n] = num(n.num)
+		return math.Abs(n.num) < tooLargeToMultiply
+	case nUnary:
+		return f.reads(n.args[0], true)
+	case nRef, nName:
+		k, one, ok := f.ref(n)
+		if !ok || one {
+			return false
+		}
+		texts, wrong, large := k.k.unlikeNumbers()
+		a, b := k.first, k.first+f.rows-1
+		return len(within(wrong, a, b)) == 0 && len(within(large, a, b)) == 0 && (!number || len(within(texts, a, b)) == 0)
+	case nBinary:
+		if n.str == "*" {
+			return f.reads(n.args[0], true) && f.reads(n.args[1], true)
+		}
+	default:
+		return false
+	}
+	switch n.str {
+	case "=", "<>", "<", ">", "<=", ">=":
+	default:
+		return false
+	}
+	x, y := n.args[0], n.args[1]
+	if f.single(x) {
+		x, y = y, x
+	}
+	if !f.single(y) || x.kind != nRef && x.kind != nName {
+		return false
+	}
+	k, one, ok := f.ref(x)
+	if !ok || one {
+		return false
+	}
+	v := f.ones[y]
+	texts, wrong, _ := k.k.unlikeNumbers()
+	a, b := k.first, k.first+f.rows-1
+	if v.Kind == Error || len(within(wrong, a, b)) > 0 {
+		return false
+	}
+	if v.Kind == Text || v.Kind == Empty {
+		if n.str != "=" && n.str != "<>" && len(within(texts, a, b)) > 0 {
+			return false // their order may not be known
+		}
+		if k.k.orderedRows(c.e); len(k.k.strange) > 0 || strangeText(v.Str) {
+			return false
+		}
+	}
+	if n.str == "=" && k.k.ready() {
+		rows := within(k.k.equals(c.e, v), a, b)
+		if k.first > 0 {
+			moved := make([]int32, len(rows))
+			for i, r := range rows {
+				moved[i] = r - int32(k.first)
+			}
+			rows = moved
+		}
+		f.leads = append(f.leads, rows)
+	}
+	return true
+}
+
+// single takes a constant or a reference to one cell.
+func (f *factors) single(n *node) bool {
+	if n.plus {
+		return false
+	}
+	switch n.kind {
+	case nNum:
+		f.ones[n] = num(n.num)
+	case nStr:
+		f.ones[n] = str(n.str)
+	case nBool:
+		f.ones[n] = boolean(n.b)
+	case nRef:
+		if n.area.R1 != n.area.R2 || n.area.C1 != n.area.C2 || isExternal(n.sheet) || n.sheet != "" && !f.c.e.hasSheet(n.sheet) {
+			return false
+		}
+		sheet := n.sheet
+		if sheet == "" {
+			sheet = f.c.sheet
+		}
+		f.ones[n] = f.c.e.cellValue(sheet, n.area.R1, n.area.C1)
+	default:
+		return false
+	}
+	return true
+}
+
+// ref finds the column a reference reads, or a name for one.
+func (f *factors) ref(n *node) (at standing, one, ok bool) {
+	c := f.c
+	sheet, area := n.sheet, n.area
+	if n.kind == nName {
+		if _, local := c.locals[strings.ToUpper(n.str)]; local {
+			return standing{}, false, false
+		}
+		if sheet == "" {
+			sheet = c.sheet
+		}
+		text, known := c.e.book.Name(n.str, sheet)
+		if !known {
+			return standing{}, false, false
+		}
+		p, err := c.e.parse(text)
+		if err != nil || p.kind != nRef || p.sheet == "" || p.plus {
+			return standing{}, false, false
+		}
+		sheet, area = p.sheet, p.area
+	}
+	if sheet == "" {
+		sheet = c.sheet
+	}
+	if area.C1 != area.C2 || area.Rows() < keptFrom || area.R2 == maxRows || area.C2 > grid.MaxCols || isExternal(sheet) || !c.e.hasSheet(sheet) {
+		return standing{}, area.R1 == area.R2, false
+	}
+	if f.rows == 0 {
+		f.rows = area.Rows()
+	}
+	if area.Rows() != f.rows {
+		return standing{}, false, false
+	}
+	k := c.e.column(sheet, area.C1, area.R1, area.R2, true)
+	if k == nil || k.oddIn(area.R1, area.R2) > 0 {
+		return standing{}, false, false
+	}
+	at = standing{k, area.R1 - k.r1}
+	f.cols[n] = at
+	return at, false, true
+}
+
+// at works a part out for a row, as the operators do.
+func (f *factors) at(n *node, row int) Value {
+	if v, ok := f.ones[n]; ok {
+		return v
+	}
+	if k, ok := f.cols[n]; ok {
+		return k.k.v[k.first+row]
+	}
+	if n.kind == nUnary {
+		x, err := toNumber(f.at(n.args[0], row))
+		if err != nil {
+			return *err
+		}
+		return num(-x)
+	}
+	return f.c.binop(n.str, f.at(n.args[0], row), f.at(n.args[1], row))
+}
+
+// unlikeNumbers are the rows of a column that hold a text, an error, and a number so large
+// that a product may be none.
+func (k *column) unlikeNumbers() (texts, wrong, large []int32) {
+	x := &k.unlike
+	for ; x.upto < len(k.v); x.upto++ {
+		switch v := &k.v[x.upto]; {
+		case v.Kind == Text:
+			x.texts = append(x.texts, int32(x.upto))
+		case v.Kind == Error:
+			x.wrong = append(x.wrong, int32(x.upto))
+		case v.Kind == Number && !(math.Abs(v.Num) < tooLargeToMultiply):
+			x.large = append(x.large, int32(x.upto))
+		}
+	}
+	return x.texts, x.wrong, x.large
+}
+
+// equals are the rows that = may find equal to a value: a blank equals 0, "" and FALSE.
+func (k *column) equals(e *Engine, x Value) []int32 {
+	blank, bools, _ := k.otherRows()
+	switch x.Kind {
+	case Number:
+		rows := k.nearRows(e).of(nearKey(x.Num))
+		if x.Num == 0 {
+			rows = merged(rows, blank)
+		}
+		return rows
+	case Text:
+		_, maybe := textKeys(x.Str)
+		rows := k.orderedRows(e).of(maybe)
+		if maybe == "" {
+			rows = merged(rows, blank)
+		}
+		return rows
+	case Bool:
+		return merged(bools, blank)
+	}
+	return merged(blank, bools, k.nearRows(e).of(0), k.orderedRows(e).of(""))
+}

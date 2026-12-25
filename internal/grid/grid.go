@@ -7,6 +7,8 @@ import (
 	"slices"
 	"sort"
 	"strings"
+
+	"github.com/eemax/sheets/internal/work"
 )
 
 // Kind is the type of a cell's value.
@@ -101,6 +103,7 @@ type Sheet struct {
 	rows   [][]Cell
 	maxCol int
 	lent   bool // the list rows is another sheet's too: see Lend
+	finds  *finds
 }
 
 // Note is a note on a cell: an Excel note, or a comment thread (Excel
@@ -260,12 +263,13 @@ func (s *Sheet) TableAt(r Range) *NamedTable {
 }
 
 // NewSheet returns an empty sheet.
-func NewSheet(name string) *Sheet { return &Sheet{Name: name} }
+func NewSheet(name string) *Sheet { return &Sheet{Name: name, finds: &finds{}} }
 
 // Clone copies a sheet with its cells, so that setting cells of one leaves
 // the other.
 func (s *Sheet) Clone() *Sheet {
 	c := *s
+	c.finds = &finds{}
 	c.rows, c.lent = make([][]Cell, len(s.rows)), false
 	for i, r := range s.rows {
 		c.rows[i] = append([]Cell(nil), r...)
@@ -535,6 +539,9 @@ func (s *Sheet) Formulas(work func(n int, part func(from, to int))) [][2]int {
 // Each calls fn for every non-empty cell inside r in row-major order.
 func (s *Sheet) Each(r Range, fn func(row, col int, c *Cell)) {
 	for row := max(r.R1, 1); row <= min(r.R2, len(s.rows)); row++ {
+		if row&255 == 0 {
+			work.Poll()
+		}
 		cells := s.rows[row-1]
 		for col := max(r.C1, 1); col <= min(r.C2, len(cells)); col++ {
 			if c := &cells[col-1]; !c.IsEmpty() {
@@ -598,6 +605,9 @@ type Workbook struct {
 	// Resolver computes values of Pending formula cells. Nil when the
 	// format cannot evaluate formulas.
 	Resolver Resolver
+	// Late tells that what has no result here had no time to be worked out before, and
+	// is not tried again: Resolver says it is unknown at once.
+	Late bool
 	// Linked gives the values the file keeps of the workbooks its formulas
 	// link to; nil when it links to none.
 	Linked Linked

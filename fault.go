@@ -34,7 +34,7 @@ func (w *Workbook) Fault() error {
 // something wrong with a file: what a person is told of the one is not what they are told
 // of the other. stack is where it happened, for a log: the fault is mended from that.
 func Faulted(err error) (stack []byte, ok bool) {
-	if f := (*fault.Fault)(nil); errors.As(err, &f) {
+	if f := (*fault.Fault)(nil); errors.As(err, &f) && !fault.Ended(err) {
 		return f.Stack, true
 	}
 	return nil, false
@@ -49,9 +49,8 @@ func (w *Workbook) caught(err *error) {
 }
 
 func (w *Workbook) told(f *fault.Fault) error {
-	err := fmt.Errorf("%s: %w", w.name, fault.Told(f))
 	w.afresh()
-	return err
+	return fmt.Errorf("%s: %w", w.name, fault.Told(f))
 }
 
 // met, deferred, keeps a panic for Fault, and has the method answer as instead says.
@@ -66,8 +65,12 @@ func (w *Workbook) met(instead func()) {
 	}
 }
 
-// keep has Fault tell of an error, unless there was one before.
+// keep has Fault tell of an error, unless there was one before. That a program ended what
+// it asked for is none: it is raised, for Within.
 func (w *Workbook) keep(err error) {
+	if fault.Ended(err) {
+		panic(err)
+	}
 	w.values.faults.mu.Lock()
 	defer w.values.faults.mu.Unlock()
 	if w.values.faults.first == nil {

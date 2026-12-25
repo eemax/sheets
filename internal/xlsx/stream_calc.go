@@ -56,9 +56,9 @@ func (s *StreamEditor) calcState() calcState {
 		s.known = nil // formulas moved: all of them are looked at
 	}
 	if s.known != nil {
-		return calcState{budget: s.budget, known: s.known, rs: s.facts.reads.rs, changed: &s.changed, order: s.sheetOrder, calcFile: s.calcBook, within: s.withinArray, oneCell: s.oneCellArray, date1904: s.wb.Date1904}
+		return calcState{late: s.st != nil && s.st.late, budget: s.budget, known: s.known, rs: s.facts.reads.rs, changed: &s.changed, order: s.sheetOrder, calcFile: s.calcBook, within: s.withinArray, oneCell: s.oneCellArray, date1904: s.wb.Date1904}
 	}
-	return calcState{budget: s.budget, was: s.st.told(), formulas: s.formulasNow(), rs: s.resolver(), changed: &s.changed, carried: s.carried, recompute: s.recompute, shown: s.shown(),
+	return calcState{late: s.st != nil && s.st.late, budget: s.budget, was: s.st.told(), formulas: s.formulasNow(), rs: s.resolver(), changed: &s.changed, carried: s.carried, recompute: s.recompute, shown: s.shown(),
 		edited: len(s.ops) > 0, order: s.sheetOrder, calcFile: s.calcBook, multi: s.multiArray, within: s.withinArray, oneCell: s.oneCellArray, deferArrays: s.laysOut, date1904: s.wb.Date1904}
 }
 
@@ -631,6 +631,7 @@ func nativeAggregates(usedNow func(sheet string) grid.Range, value func(j *judge
 		r1, c1, c2 int
 	}
 	scans := map[scanKey]*aggScan{}
+	begun := map[scanKey]int{} // from row 0: how often a scan of these columns began anew
 	return func(j *judge, f *formulaAt) (grid.Cell, bool) {
 		fn, uses, ok := aggregateOf(calcOf(f))
 		if !ok {
@@ -652,6 +653,13 @@ func nativeAggregates(usedNow func(sheet string) grid.Range, value func(j *judge
 			k := scanKey{strings.ToLower(sheet), rg.R1, rg.C1, rg.C2}
 			sc := scans[k]
 			if sc == nil || sc.r2 > rg.R2 {
+				from := k
+				from.r1 = 0
+				if begun[from]++; begun[from] > beginsMost && rg.Rows() > crossCheck {
+					// Each from a row of its own (=SUM(B2:B$9)): the engine keeps the
+					// column, and need not look each cell up again.
+					return grid.Cell{}, false
+				}
 				sc = &aggScan{r2: rg.R1 - 1}
 			}
 			if !sc.extend(rg, func(r, c int) (grid.Cell, bool) {
@@ -669,6 +677,8 @@ func nativeAggregates(usedNow func(sheet string) grid.Range, value func(j *judge
 		return total.result(fn)
 	}
 }
+
+const beginsMost = 8
 
 // aggScan is what an aggregate has read of a range, rows R1 to r2.
 type aggScan struct {
@@ -802,12 +812,10 @@ func (s *StreamEditor) withinArray(sheet string, row, col int) bool {
 	if !ok {
 		return false
 	}
-	for _, a := range sh.Arrays {
-		if a.Contains(r, col) && (a.R1 != r || a.C1 != col) {
-			if _, legacy := legacyArray(sh, a.R1, a.C1); legacy {
-				return true
-			}
-		}
+	a, ok := sh.ArrayAt(r, col)
+	if !ok || a.R1 == r && a.C1 == col {
+		return false
 	}
-	return false
+	_, legacy := legacyArray(sh, a.R1, a.C1)
+	return legacy
 }

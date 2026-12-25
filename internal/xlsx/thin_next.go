@@ -229,7 +229,7 @@ func thinly(path string, st *State, by *Thin) (*Editor, error) {
 		}
 		for name, l := range own {
 			if o := lays[name]; o != nil {
-				l.cells, l.runs, l.jumbled, l.rows, l.spills, l.valueMeta = o.cells, o.runs, o.jumbled, o.rows, o.spills, o.valueMeta
+				l.cells, l.runs, l.jumbled, l.rows, l.spills, l.wide, l.valueMeta = o.cells, o.runs, o.jumbled, o.rows, o.spills, nil, o.valueMeta
 			}
 		}
 		lays = own
@@ -796,7 +796,7 @@ func (e *Editor) thinNext() (*State, error) {
 	if e.patches.touchesRows() {
 		r.whole("what is written into the file at the end changes its cells")
 	}
-	r.noTime(e.dropped)
+	r.noTime(e.clocked)
 	st, err := r.version(list, e.data, e.patches.results, e.focused, trailOf(e.went), madeSince{dims: e.patches.dimensions, unsure: e.patches.unsure})
 	if err != nil {
 		return nil, err
@@ -830,18 +830,18 @@ func (e *Editor) settleThin() error {
 	now.earlier = append(e.earlier, e.effects())
 	now.warnings, now.created = e.warnings, e.created
 	now.opened = &openedFile{e.Before()}
-	now.budget, now.reads = e.budget, st.told()
+	now.budget, now.reads, now.clocked = e.budget, st.told(), e.clocked
 	now.thin.files = r.files
 	was := e.f
 	*e = *now
 	return was.Close()
 }
 
-func (r *thinRows) noTime(dropped map[cellKey]string) {
-	for _, why := range dropped {
-		if strings.HasPrefix(why, "not computed in the time") {
-			r.whole("there was no time to compute all")
-		}
+// noTime has the act run on the file where the time was up: made again, it might come
+// further, or less far. What was left out before is left out again.
+func (r *thinRows) noTime(clocked bool) {
+	if clocked {
+		r.whole("there was no time to compute all")
 	}
 }
 

@@ -1162,7 +1162,7 @@ func (b *Batch) Settle() error {
 	if err != nil {
 		return err
 	}
-	now := NewState(data)
+	now := NewState(data).LateAs(st)
 	now.texts = texts
 	batchMu.Lock() // stateOf looks through all batches
 	b.state = now

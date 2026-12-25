@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -121,7 +122,8 @@ func TestReadPiecesUneven(t *testing.T) {
 			if err != nil {
 				return fmt.Sprint(err)
 			}
-			return fmt.Sprintf("%+v %+v %v", *sh, *lay, pending)
+			said := fmt.Sprintf("%+v %+v %v", *sh, *lay, pending)
+			return regexp.MustCompile(`finds:0x[0-9a-f]+`).ReplaceAllString(said, "") // where it is in memory
 		}
 		whole := read(1 << 30)
 		for _, n := range []int{200, 400, 900, 2000} {

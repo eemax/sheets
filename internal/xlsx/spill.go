@@ -48,7 +48,7 @@ func (e *Editor) spillResults(res calcResult) (bool, error) {
 	keys := slices.SortedFunc(maps.Keys(res.arrays), func(a, b cellKey) int {
 		return cmp.Or(cmp.Compare(e.entered[a], e.entered[b]), cmp.Compare(e.sheetIndex(res.arrays[a].sheet), e.sheetIndex(res.arrays[b].sheet)), cmp.Compare(a.row, b.row), cmp.Compare(a.col, b.col))
 	})
-	laid := map[string][]grid.Range{} // by lower-cased sheet, those laid out in this pass
+	laid := map[string]*grid.Areas{} // by lower-cased sheet, those laid out in this pass
 	for _, k := range keys {
 		sp := res.arrays[k]
 		a := sp.arr
@@ -80,7 +80,12 @@ func (e *Editor) spillResults(res calcResult) (bool, error) {
 		want := grid.Range{R1: k.row, C1: k.col, R2: k.row + a.Rows - 1, C2: k.col + a.Cols - 1}
 		blocked, merged := spillBlocked(s, e.tableRanges(sheet), want, old, k.row, k.col)
 		// What this pass laid out is not in s yet.
-		if !blocked && overlaps(laid[strings.ToLower(sheet)], []grid.Range{want}) {
+		before := laid[strings.ToLower(sheet)]
+		if before == nil {
+			before = &grid.Areas{}
+			laid[strings.ToLower(sheet)] = before
+		}
+		if !blocked && before.Meet(want) {
 			blocked = true
 		}
 		if blocked {
@@ -100,7 +105,7 @@ func (e *Editor) spillResults(res calcResult) (bool, error) {
 			e.edits++
 			changed = true
 		}
-		laid[strings.ToLower(sheet)] = append(laid[strings.ToLower(sheet)], want)
+		before.Add(want)
 		// Working out the results had excelize write the sheet and let go of it: before
 		// a cell is written it is read again, in pieces side by side.
 		loaded := false
@@ -157,7 +162,7 @@ func (e *Editor) spillResults(res calcResult) (bool, error) {
 				return false, err
 			}
 			e.patches.markCell(sheet, cell, true)
-			lay.spills[anchor] = want
+			lay.setSpill(anchor, want)
 			if large && !blocked {
 				e.rereadArea(sheet, want)
 			}
@@ -229,8 +234,8 @@ func (e *Editor) tookSpills(sheet string) {
 		return
 	}
 	tables := e.tableRanges(sheet)
-	for a, rg := range lay.spills {
-		if rg.Rows()*rg.Cols() > 1 && overlaps(tables, []grid.Range{rg}) {
+	for a, rg := range lay.wideSpills() {
+		if overlaps(tables, []grid.Range{rg}) {
 			e.mustRecompute(sheet, a[0], a[1])
 		}
 	}
@@ -277,12 +282,8 @@ func (e *Editor) enteredArray(sheet, cell string) {
 	}
 	row, col, _ := grid.ParseCell(cell)
 	k := keyOf(sheet, row, col)
-	delete(e.entered, k)
-	n := 0
-	for _, i := range e.entered {
-		n = max(n, i)
-	}
-	e.entered[k] = n + 1
+	e.enteredLast++
+	e.entered[k] = e.enteredLast
 }
 
 // yieldSpill makes the dynamic array whose result fills a cell give way to
@@ -294,7 +295,7 @@ func (e *Editor) yieldSpill(sheet string, row, col int) error {
 	if lay == nil {
 		return nil
 	}
-	for a, rg := range lay.spills {
+	for a, rg := range lay.wideSpills() {
 		if !rg.Contains(row, col) || a[0] == row && a[1] == col {
 			continue
 		}
@@ -336,7 +337,7 @@ func (e *Editor) yieldSpill(sheet string, row, col int) error {
 				return err
 			}
 		}
-		lay.spills[a] = grid.Range{R1: a[0], C1: a[1], R2: a[0], C2: a[1]}
+		lay.setSpill(a, grid.Range{R1: a[0], C1: a[1], R2: a[0], C2: a[1]})
 		e.mustRecompute(sheet, a[0], a[1])
 		e.edits++
 		e.inWay = append(e.inWay, cellInWay{sheet, grid.CellName(row, col), keyOf(sheet, a[0], a[1]), at})

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,6 +15,7 @@ import (
 	"github.com/dop251/goja"
 	"github.com/eemax/sheets/internal/book"
 	"github.com/eemax/sheets/internal/grid"
+	"github.com/eemax/sheets/internal/work"
 	"github.com/eemax/sheets/internal/xlsx"
 	"github.com/evanw/esbuild/pkg/api"
 	"github.com/spf13/cobra"
@@ -363,7 +365,10 @@ func (s *scriptSession) run(name, js string, args []string, timeout time.Duratio
 		t := time.AfterFunc(timeout, func() { vm.Interrupt(fmt.Sprintf("the script ran longer than %s (--timeout)", timeout)) })
 		defer t.Stop()
 	}
+	// Where a program ends it, no line of the script runs any more.
+	defer context.AfterFunc(work.Context(), func() { vm.Interrupt(work.Ended{}.String()) })()
 	if _, err := vm.RunScript(name, js); err != nil {
+		work.Poll()
 		return nil, scriptError(err)
 	}
 	main := vm.Get("main")

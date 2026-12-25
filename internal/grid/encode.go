@@ -249,7 +249,7 @@ func (w *Workbook) UnmarshalBinary(data []byte) error {
 			return errCorrupt
 		}
 		s := &Sheet{Name: sh.Name, Hidden: sh.Hidden, Merges: sh.Merges, Tables: sh.Tables, Charts: sh.Charts,
-			HiddenRows: sh.HiddenRows, FlatRows: sh.FlatRows, HiddenCols: sh.HiddenCols, Outline: sh.Outline, Filter: sh.Filter, FilterMode: sh.FilterMode, FilterChoice: sh.FilterChoice, FilterXML: sh.FilterXML, Notes: sh.Notes, Links: sh.Links, Spills: sh.Spills, Arrays: sh.Arrays, WhatIf: sh.WhatIf, maxCol: sh.MaxCol}
+			HiddenRows: sh.HiddenRows, FlatRows: sh.FlatRows, HiddenCols: sh.HiddenCols, Outline: sh.Outline, Filter: sh.Filter, FilterMode: sh.FilterMode, FilterChoice: sh.FilterChoice, FilterXML: sh.FilterXML, Notes: sh.Notes, Links: sh.Links, Spills: sh.Spills, Arrays: sh.Arrays, WhatIf: sh.WhatIf, maxCol: sh.MaxCol, finds: &finds{}}
 		s.rows = make([][]Cell, sh.Rows)
 		cells := make([]Cell, sh.Cells)
 		for r := range s.rows {

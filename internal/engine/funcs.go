@@ -95,6 +95,11 @@ func (c *ctx) called(n *node) Value {
 	if s.lazy != nil {
 		return c.narrowed(s, s.lazy(c, n.args))
 	}
+	if n.str == "SUMPRODUCT" || n.str == "SUM" {
+		if v, ok := c.product(n); ok {
+			return v
+		}
+	}
 	place := c // where the result goes
 	if c.over && n.str != "ROW" && n.str != "COLUMN" {
 		c = c.at(false, false) // see plain.go

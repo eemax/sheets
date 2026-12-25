@@ -7,6 +7,7 @@ import (
 	"github.com/eemax/sheets/internal/cli"
 	"github.com/eemax/sheets/internal/filter"
 	"github.com/eemax/sheets/internal/grid"
+	"github.com/eemax/sheets/internal/work"
 	"github.com/eemax/sheets/internal/xlsx"
 )
 
@@ -211,7 +212,11 @@ func (w *Workbook) asking() (q xlsx.Asking, done func(), err error) {
 // workedOut is the workbook to work results out in; w.values is locked.
 func (w *Workbook) workedOut() (*grid.Workbook, error) {
 	var err error
+	if by := work.Now(); by != nil && by.More && by != w.values.tried && w.values.worked != nil && xlsx.LeftOut(w.values.worked) {
+		w.values.worked = nil // it is given more time, and tries once more
+	}
 	if w.values.worked == nil {
+		w.values.tried = work.Now()
 		w.values.worked, err = w.state.Cells()
 	}
 	return w.values.worked, err

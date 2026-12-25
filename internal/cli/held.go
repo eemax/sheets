@@ -8,11 +8,13 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/eemax/sheets/internal/book"
 	"github.com/eemax/sheets/internal/fault"
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/eemax/sheets/internal/words"
+	"github.com/eemax/sheets/internal/work"
 	"github.com/eemax/sheets/internal/xlsx"
 )
 
@@ -163,6 +165,7 @@ var (
 // batch leaves several.
 func (r *HeldRun) tell() {
 	name, before := r.name, r.before
+	more := work.Now() != nil && work.Now().More
 	step, thinly := 0, spliced(r.Steps) || len(r.Steps) == 1 && thinOnDisk(r.Steps[0].Args)
 	for i, s := range r.saves {
 		last := s == r.saves[len(r.saves)-1] // it may be there twice
@@ -170,7 +173,7 @@ func (r *HeldRun) tell() {
 			step++
 		}
 		steps := r.Steps[: step+1 : step+1]
-		s.Again(func(file bool) (*xlsx.State, error) {
+		remade := func(file bool) (*xlsx.State, error) {
 			// The file is the one the command line gives, by the same way.
 			thin := !file || last && thinly
 			on := before
@@ -179,7 +182,7 @@ func (r *HeldRun) tell() {
 				if err != nil {
 					return nil, err
 				}
-				on = xlsx.NewState(data)
+				on = xlsx.NewState(data).LateAs(before)
 			}
 			again, by, err := runOn(name, on, steps, nil, runKind{thin: thin, again: true, files: file})
 			if by.Why() != "" {
@@ -194,6 +197,14 @@ func (r *HeldRun) tell() {
 				return again.After, nil // which the guard may have put right
 			}
 			return again.saves[i], nil
+		}
+		s.Again(func(file bool) (st *xlsx.State, err error) {
+			// Its results had all the time they needed, or it would not be made again: it is not
+			// held to any now, and what was left out before is left out again.
+			w := work.Now().With(24 * time.Hour)
+			w.More = more
+			work.In(w, func() { st, err = remade(file) })
+			return st, err
 		})
 	}
 	r.saves = nil
@@ -430,7 +441,7 @@ func (r *HeldRun) Report() (report string, err error) {
 		s, after := r.session, r.After
 		if after == r.before { // a dry run may have something to say
 			if after = s.tried; after == nil && s.after != nil {
-				after = xlsx.NewState(s.after)
+				after = xlsx.NewState(s.after).LateAs(r.After)
 			}
 			if after == nil {
 				return

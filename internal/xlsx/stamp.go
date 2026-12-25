@@ -452,17 +452,14 @@ func storeResults(b []byte, res map[string]grid.Cell) []byte {
 	if len(arrays) == 0 {
 		return b
 	}
+	index := newArrayIndex(arrays)
 	inArray := func(ref string) bool {
 		if _, ok := res[ref]; ok {
 			return false // a spilled value just written
 		}
 		r, c, _ := grid.ParseCell(ref)
-		for _, rg := range arrays {
-			if rg.Contains(r, c) {
-				return true
-			}
-		}
-		return false
+		_, in := index.at(r, c)
+		return in
 	}
 	return rewriteCells(b, inArray, func(m []byte, _ string) []byte {
 		if formulaEl.Match(m) {

@@ -127,6 +127,11 @@ func (c *ctx) ran(name string, v Value) (Value, bool) {
 	key := blockKey{c.e.lower(v.Ref.Sheet), Area{a.R1, a.C1, -int(b2f(counts)), a.C2}}
 	t := c.e.kept.scans[key]
 	if t == nil || t.upto > a.R2 {
+		if name == "SUM" || name == "AVERAGE" || name == "COUNT" {
+			if v, ok := c.plainSum(name, v.Ref.Sheet, a); ok {
+				return v, true
+			}
+		}
 		t = &scan{total: total{upto: a.R1 - 1}}
 	}
 	if t.upto < a.R2 && t.err == nil {
@@ -215,4 +220,65 @@ func (c *ctx) inOrder(v Value) ([]float64, *Value) {
 		c.e.kept.sorted[key] = s
 	}
 	return s.xs, s.err
+}
+
+// plainSum adds up a run of a column that starts where none did before, as =SUM(B2:B$9)
+// does in every row: from its own first number on, for the last digit of a sum hangs on
+// the order.
+func (c *ctx) plainSum(name, sheet string, a Area) (Value, bool) {
+	if a.C1 != a.C2 {
+		return Value{}, false
+	}
+	k := c.e.column(sheet, a.C1, a.R1, a.R2, false)
+	if k == nil || k.oddIn(a.R1, a.R2) > 0 {
+		return Value{}, false
+	}
+	p := &k.plain
+	if p.upto == 0 {
+		p.first = -1
+	}
+	n := int32(0)
+	if p.upto > 0 {
+		n = p.n[p.upto-1]
+	}
+	for ; p.upto < len(k.v); p.upto++ {
+		x := 0.0
+		switch v := &k.v[p.upto]; v.Kind {
+		case Number:
+			x = v.Num
+			n++
+		case Error:
+			if p.first < 0 {
+				p.first = p.upto
+			}
+		}
+		p.x, p.n = append(p.x, x), append(p.n, n)
+	}
+	from, to := a.R1-k.r1, a.R2-k.r1
+	count := p.n[to]
+	if from > 0 {
+		count -= p.n[from-1]
+	}
+	if name == "COUNT" {
+		return num(float64(count)), true
+	}
+	if p.first >= 0 {
+		return Value{}, false
+	}
+	if count == 0 {
+		if name == "AVERAGE" {
+			return errv(ErrDiv0), true
+		}
+		return num(0), true
+	}
+	last := from + sort.Search(to-from, func(i int) bool { return p.n[from+i] == p.n[to] })
+	c.e.tick((last - from) / 32)
+	s := 0.0
+	for _, x := range p.x[from:last] {
+		s += x
+	}
+	if s = nearZero(s, p.x[last]); name == "AVERAGE" {
+		s /= float64(count)
+	}
+	return num(s), true
 }

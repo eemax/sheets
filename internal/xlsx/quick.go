@@ -288,11 +288,9 @@ func (s *StreamEditor) next(pl *savePlan) (*State, error) {
 		if len(edits) == 0 {
 			continue
 		}
-		for _, a := range sh.Arrays {
-			for pos := range edits {
-				if a.Contains(pos[0], pos[1]) {
-					return nil, nil
-				}
+		for pos := range edits {
+			if _, in := sh.ArrayAt(pos[0], pos[1]); in {
+				return nil, nil
 			}
 		}
 		if nl := pl.looks[k]; nl != nil && len(nl.cells)+len(nl.rows) > 0 {
@@ -375,7 +373,7 @@ func (s *StreamEditor) next(pl *savePlan) (*State, error) {
 		q.depth += s.st.quick.depth
 	}
 	s.st.mu.Unlock()
-	next := &State{quick: q, grid: out, lays: s.st.laidAs(now.looks)}
+	next := &State{quick: q, grid: out, lays: s.st.laidAs(now.looks), late: s.res.late, settled: !s.res.untouched}
 	if len(now.reads.laid) <= layersMost { // else read anew when next asked
 		next.facts = &now
 	}

@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/eemax/sheets/internal/fault"
 	"github.com/eemax/sheets/internal/grid"
 )
 
@@ -44,7 +45,11 @@ func (st *State) Sight() (*Sight, error) {
 		}
 		parts = nil
 	}
-	st.sight, st.sightErr = sightsOf(data, parts, "", true)
+	sight, err := sightsOf(data, parts, "", true)
+	if fault.Ended(err) {
+		return nil, err
+	}
+	st.sight, st.sightErr = sight, err
 	return st.sight, st.sightErr
 }
 

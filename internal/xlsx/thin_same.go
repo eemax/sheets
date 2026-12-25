@@ -91,7 +91,7 @@ func sameBooks(a, b *grid.Workbook) error {
 	}
 	x, y := *a, *b
 	for _, w := range []*grid.Workbook{&x, &y} {
-		w.Path, w.Size, w.Sheets, w.Resolver, w.Linked = "", 0, nil, nil, nil
+		w.Path, w.Size, w.Sheets, w.Resolver, w.Linked, w.Late = "", 0, nil, nil, nil, false
 	}
 	if s, t := fmt.Sprintf("%+v", x), fmt.Sprintf("%+v", y); s != t {
 		return fmt.Errorf("the workbook: %s", apart(s, t))
@@ -112,7 +112,7 @@ func sameBooks(a, b *grid.Workbook) error {
 		// All else a sheet says, by its fields.
 		v, w := reflect.ValueOf(s).Elem(), reflect.ValueOf(t).Elem()
 		for k := range v.NumField() {
-			if name := v.Type().Field(k).Name; name != "rows" && name != "maxCol" && name != "lent" {
+			if name := v.Type().Field(k).Name; name != "rows" && name != "maxCol" && name != "lent" && name != "finds" {
 				if x, y := fmt.Sprintf("%+v", v.Field(k)), fmt.Sprintf("%+v", w.Field(k)); x != y {
 					return fmt.Errorf("%s: %s %s", s.Name, name, apart(x, y))
 				}

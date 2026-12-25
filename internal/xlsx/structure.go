@@ -745,7 +745,7 @@ func (e *Editor) moveSpills(before map[string]map[[2]int]grid.Range, target stri
 					e.mustRecompute(sheet, r, c)
 				}
 			}
-			lay.spills[[2]int{now.R1, now.C1}] = now
+			lay.setSpill([2]int{now.R1, now.C1}, now)
 			if now.Rows()*now.Cols() == 1 {
 				continue
 			}
@@ -933,7 +933,7 @@ func intersects(text string, d formula.Deps, refs []formula.Ref) bool {
 // later edits in the same session work from what excelize holds.
 func (e *Editor) forgetPositions() {
 	for _, l := range e.layouts {
-		l.spills = map[[2]int]grid.Range{}
+		l.spills, l.wide = map[[2]int]grid.Range{}, nil
 	}
 	e.unshare = map[string]bool{}
 	for _, s := range e.wb.Sheets {
@@ -1436,7 +1436,7 @@ func (e *Editor) CopySheet(from, to string) ([]string, error) {
 	// What its arrays fill is theirs, as on the original: not in their way.
 	if l := e.layouts[from]; l != nil {
 		cp := *l
-		cp.spills = maps.Clone(l.spills)
+		cp.spills, cp.wide = maps.Clone(l.spills), nil
 		cp.drawing = false
 		e.layouts[to] = &cp
 	}

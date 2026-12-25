@@ -74,6 +74,7 @@ func (c *calc) why(wb *grid.Workbook, s *grid.Sheet, at cellKey) (why string, fr
 	if f == nil {
 		return "", CellAt{}
 	}
+	defer c.timed()()
 	ok, why := c.j.holds(f)
 	if ok {
 		if why = notStored(wb, s, f, c.j); why == "" {
@@ -104,7 +105,7 @@ func notStored(wb *grid.Workbook, s *grid.Sheet, f *formulaAt, j *judge) string 
 	if formula.DepsOf(calcOf(f)).Between && StreamFrom() >= 0 && !needsFull(wb) {
 		return unreadable
 	}
-	for _, a := range s.Arrays {
+	if a, in := s.ArrayAt(f.row, f.col); in {
 		switch rg, legacy := legacyArray(s, a.R1, a.C1); {
 		case !legacy || !rg.Contains(f.row, f.col) || rg.Rows()*rg.Cols() < 2:
 		case rg.R1 != f.row || rg.C1 != f.col:
@@ -334,12 +335,9 @@ func firstUnknown(wb *grid.Workbook, sheet string, row, col int) (c *calc, at ce
 		if x := s.At(r, c); x != nil && x.Formula != "" {
 			return r, c, true
 		}
-		cells += len(s.Arrays)
-		for _, a := range s.Arrays {
-			if a.Contains(r, c) && a.Rows()*a.Cols() > 1 {
-				if x := s.At(a.R1, a.C1); x != nil && x.Formula != "" {
-					return a.R1, a.C1, true
-				}
+		if a, in := s.ArrayAt(r, c); in && a.Rows()*a.Cols() > 1 {
+			if x := s.At(a.R1, a.C1); x != nil && x.Formula != "" {
+				return a.R1, a.C1, true
 			}
 		}
 		return 0, 0, false
