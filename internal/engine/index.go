@@ -113,20 +113,21 @@ func nearKey(x float64) uint64 {
 
 // readKey is a number a text may be read as, by the mark it is read with, or a day.
 type readKey struct {
-	kind uint8 // 0 and 1: a number with that mark; 2: a day
+	kind uint8 // 0 and 1: a number with that mark; 2: the day of a date; 3: the day a number is as a serial
 	of   uint64
 }
 
 func dayKey(m, d int) uint32 { return uint32(m*32 + d) }
 
-// keysOf are the keys of a reading: two readings that meet share one. Where the
-// month is not known (0) that is asked by who looks.
+// keysOf are the keys of a reading. Two readings that meet share one, but that the day of a
+// date meets a serial's too; two serials meet as numbers, or not at all. Where the month is
+// not known (0) that is asked by who looks.
 func (r *textRead) keysOf(d1904 bool, fn func(readKey)) {
 	for i, list := range r.nums {
 		for _, n := range list {
 			fn(readKey{uint8(i), nearKey(n)})
 			if _, m, d, ok := serialDay(n, d1904); ok {
-				fn(readKey{2, uint64(dayKey(m, d))})
+				fn(readKey{3, uint64(dayKey(m, d))})
 			}
 		}
 	}

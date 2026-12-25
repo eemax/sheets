@@ -2,6 +2,7 @@ package engine
 
 import (
 	"fmt"
+	stdslices "slices"
 	"strings"
 )
 
@@ -22,7 +23,7 @@ var ignoring = map[string]bool{"SUM": true, "MAX": true, "MIN": true, "AVERAGE":
 // narrowly gives a call over the rows where its condition holds; ok is false where it is to
 // be worked out as any other.
 func (c *ctx) narrowly(n *node) (v Value, ok bool) {
-	if c.e.Plain || c.depth > 0 || c.over || c.stopped() {
+	if c.e.Plain || n.param || c.depth > 0 || c.over || c.stopped() {
 		return Value{}, false
 	}
 	switch n.str {
@@ -113,7 +114,7 @@ func listOf(vals []Value) *node {
 func (c *ctx) ifWhere(n *node, i int, texts bool) (Value, bool) {
 	var conds []*node
 	x, none := n.args[i], boolean(false)
-	for x.kind == nCall && x.str == "IF" && !x.plus {
+	for x.excels("IF") && !x.plus {
 		if len(x.args) < 2 || len(x.args) > 3 || texts && len(x.args) != 3 {
 			return Value{}, false
 		}
@@ -214,8 +215,8 @@ func (c *ctx) lastWhere(n *node) (Value, bool) {
 		return Value{}, false
 	}
 	f, rows, ok := c.where(by)
-	if !ok || !f.value(n.args[2], false) {
-		return Value{}, false
+	if !ok || !f.value(n.args[2], false) || !f.column(n.args[2]) {
+		return Value{}, false // one cell to take the result from is not as long as the condition
 	}
 	if len(rows) == 0 {
 		return errv(ErrNA), true
@@ -357,7 +358,7 @@ func (f *factors) value(n *node, number bool) bool {
 		return f.value(n.args[0], true)
 	case nCall:
 		// ROW(A$2:A$9)-ROW(A$2)+1
-		if n.str != "ROW" || len(n.args) != 1 || n.args[0].kind != nRef || n.args[0].plus {
+		if !n.excels("ROW") || len(n.args) != 1 || n.args[0].kind != nRef || n.args[0].plus {
 			return false
 		}
 		a := n.args[0]
@@ -377,6 +378,16 @@ func (f *factors) value(n *node, number bool) bool {
 		}
 	}
 	return false
+}
+
+// column tells whether what value took has a value of its own for each row.
+func (f *factors) column(n *node) bool {
+	if _, one := f.ones[n]; one {
+		return false
+	}
+	_, col := f.cols[n]
+	_, rows := f.firsts[n]
+	return col || rows || stdslices.ContainsFunc(n.args, f.column)
 }
 
 // ---- the same for every row ----
@@ -502,10 +513,14 @@ func (c *ctx) written(b *strings.Builder, n *node, areas *[]blockKey) bool {
 		writeInts(b, a.R1, a.C1, a.R2, a.C2)
 		return true
 	case nCall:
-		if moody[n.str] || fns[n.str] == nil || len(n.args) == 0 {
+		if n.param || moody[n.str] || fns[n.str] == nil || len(n.args) == 0 {
 			return false
 		}
-	case nUnary, nPercent, nBinary:
+	case nBinary:
+		if n.str == ":" {
+			return false // it reads cells between its two sides, which no part of it names
+		}
+	case nUnary, nPercent:
 	default:
 		return false
 	}

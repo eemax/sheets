@@ -117,7 +117,7 @@ func (c *ctx) called(n *node) Value {
 			}
 			continue
 		}
-		if s.rules&offsets != 0 && a.kind == nCall && a.str == "OFFSET" {
+		if s.rules&offsets != 0 && a.excels("OFFSET") {
 			if v := c.offsets(a); v.Kind == Array {
 				vals[i], lift = v, true
 				continue
@@ -126,7 +126,7 @@ func (c *ctx) called(n *node) Value {
 		switch s.kind(i) {
 		case aArr:
 			if s.rules&crossesPlain != 0 && !c.array {
-				if a.kind == nCall && (a.str == "IF" || a.str == "CHOOSE" || a.str == "IFERROR" || a.str == "IFNA") {
+				if a.excels("IF") || a.excels("CHOOSE") || a.excels("IFERROR") || a.excels("IFNA") {
 					// SUM(IF({1;1;1},A1:A3)) reads the range whole, and
 					// SUM(TRANSPOSE(IF({1;1;1},A1:A3))) does not.
 					return c.fail(unsupported("how Excel reads " + a.str + " inside TRANSPOSE in a formula that is no array formula is not known"))

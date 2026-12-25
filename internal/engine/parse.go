@@ -54,6 +54,10 @@ type node struct {
 	val   Value   // nValue
 }
 
+// excels tells whether a part of a formula is a call of this function of Excel's, and not
+// of a name of LET's or LAMBDA's that is spelled alike.
+func (n *node) excels(name string) bool { return n.kind == nCall && !n.param && n.str == name }
+
 // ErrSyntax is returned for text that is not a formula the parser reads.
 var ErrSyntax = errors.New("formula not understood")
 

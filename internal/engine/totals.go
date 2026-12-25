@@ -140,12 +140,12 @@ func (q *condition) mayMeet(c *ctx, a, b int) (rows []int32, ok bool) {
 		if len(texts.rows) > 0 || len(k.read.any) > 0 || len(k.read.met) > 0 {
 			lists = append(lists, k.read.any)
 		}
-		days := func(day uint32) {
+		days := func(day uint32, serial bool) { // serial: the criterion's day is that of a number
 			if len(texts.rows) > 0 {
 				lists = append(lists, texts.of(readKey{2, uint64(day)}))
 			}
-			if !q.read.certain {
-				lists = append(lists, k.serialRows(e).of(day))
+			if !serial {
+				lists = append(lists, texts.of(readKey{3, uint64(day)}), k.serialRows(e).of(day))
 			}
 		}
 		if len(texts.rows) > 0 || !q.read.certain {
@@ -157,14 +157,14 @@ func (q *condition) mayMeet(c *ctx, a, b int) (rows []int32, ok bool) {
 					}
 					return
 				}
-				m, d := int(key.of)/32, int(key.of)%32
+				m, d, serial := int(key.of)/32, int(key.of)%32, key.kind == 3
 				if m > 0 {
-					days(dayKey(m, d))
-					days(dayKey(0, d))
+					days(dayKey(m, d), serial)
+					days(dayKey(0, d), serial)
 					return
 				}
 				for m := range 13 {
-					days(dayKey(m, d))
+					days(dayKey(m, d), serial)
 				}
 			})
 		}

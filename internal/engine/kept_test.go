@@ -15,6 +15,7 @@ import (
 type keptBook struct {
 	cells      map[[2]int]Value
 	formulas   map[[2]int]string
+	forgotten  map[[2]int]bool // cells of Data that are formulas since
 	rows, cols int
 	array      bool // the formulas looked at are array formulas
 }
@@ -23,13 +24,24 @@ func (b *keptBook) ArrayAt(_ string, row, col int) (int, int, Area, bool) {
 	return row, col, Area{row, col, row, col}, b.array && col == b.cols
 }
 
-func (b *keptBook) Cell(_ string, row, col int) (Value, string) {
+func (b *keptBook) Cell(sheet string, row, col int) (Value, string) {
+	if b.forgotten[[2]int{row, col}] && !strings.EqualFold(sheet, "Other") {
+		return Value{}, "1"
+	}
 	return b.cells[[2]int{row, col}], b.formulas[[2]int{row, col}]
 }
 func (b *keptBook) Extent(sheet string) (int, int, bool) {
-	return b.rows, b.cols, strings.EqualFold(sheet, "Data")
+	return b.rows, b.cols, strings.EqualFold(sheet, "Data") || strings.EqualFold(sheet, "Other") // which holds the same
 }
-func (b *keptBook) Name(string, string) (string, bool) { return "", false }
+
+// Name gives names for columns: rows_B_2_40 is Data!$B$2:$B$40.
+func (b *keptBook) Name(name, _ string) (string, bool) {
+	p := strings.Split(strings.ToUpper(name), "_")
+	if len(p) != 4 || p[0] != "ROWS" {
+		return "", false
+	}
+	return fmt.Sprintf("Data!$%s$%s:$%s$%s", p[1], p[2], p[1], p[3]), true
+}
 
 // oddTexts are texts that read, fold or sort in a way of their own.
 var oddTexts = strings.Split("a|A|b|abc|ABC|abcd|a*|a~*|~|*|?|a?c|ß|ss|SS|ẞ|ς|σ|Σ|İ|i|ı|I|é|e|É|æ|ae|co-op|coop|co op|x-1|x-2|"+
@@ -43,7 +55,7 @@ func oddValue(r *rand.Rand, kind int) Value {
 	case 1:
 		return str(oddTexts[r.Intn(len(oddTexts))])
 	case 2:
-		return num([]float64{0.1 + 0.2, 0.3, 0.30000000000000001, -0.0, 0, 1, 1000, 1200, 2.3, 45293, 43831, 0.5, 0.1, 1e15, 1e15 + 1, 1e-320, 5, 1.1, -3, 1462, 60, 61}[r.Intn(22)])
+		return num([]float64{0.1 + 0.2, 0.3, 0.30000000000000001, -0.0, 0, 1, 1000, 1200, 2.3, 45293, 43831, 0.5, 0.1, 1e15, 1e15 + 1, 1e-320, 5, 1.1, -3, 1462, 60, 61, 9e59, -8e59}[r.Intn(24)])
 	case 3:
 		return boolean(r.Intn(2) == 0)
 	case 4:
@@ -94,6 +106,12 @@ func madeFormula(r *rand.Rand, b *keptBook, at int, form string) string {
 		case 'w':
 			return c + ":" + c
 		}
+		switch r.Intn(12) {
+		case 0:
+			return fmt.Sprintf("Other!$%s$%d:$%s$%d", c, r1, c, r2)
+		case 1:
+			return fmt.Sprintf("rows_%s_%d_%d", c, r1, r2)
+		}
 		return fmt.Sprintf("$%s$%d:$%s$%d", c, r1, c, r2)
 	}
 	x := fmt.Sprintf("$%s%d", col(), at)
@@ -111,6 +129,18 @@ func madeFormula(r *rand.Rand, b *keptBook, at int, form string) string {
 		x = fmt.Sprintf(`"%s"&%s`, []string{">", "<", ">=", "<=", "<>", "="}[r.Intn(6)], x)
 	}
 	a, d, e := span(c1), span(col()), span(col())
+	switch r.Intn(24) { // one cell or a value where a column is looked for
+	case 0:
+		d = fmt.Sprintf("$%s$%d", col(), r1)
+	case 1:
+		d = "5"
+	case 2:
+		e = fmt.Sprintf("Other!$%s$%d", col(), r1)
+	case 3:
+		x = fmt.Sprintf("Other!$%s$%d", col(), at)
+	case 4:
+		x = fmt.Sprintf("$%s$%d", c1, r1)
+	}
 	table := fmt.Sprintf("$A$%d:$F$%d", r1, r2)
 	forms := []string{
 		"MATCH(X,A,0)", "MATCH(X,A,0)", "MATCH(X,A,1)", "MATCH(X,A,-1)", "VLOOKUP(X,T,3,FALSE)", "VLOOKUP(X,T,2,TRUE)", "VLOOKUP(X,T,9,0)",
@@ -132,6 +162,14 @@ func madeFormula(r *rand.Rand, b *keptBook, at int, form string) string {
 		"XLOOKUP(X&Y,A&D,E)", "MATCH(X&Y,A&D,0)", "INDEX(E,MATCH(X&\"-\"&Y,A&\"-\"&D,0))", "XMATCH(X,A&\"\")", "INDEX(SORTBY(A,D),ROW())", "INDEX(SORT(A),ROW())", "SUM(A*D)", "SUM(A*D)-X", "SUM(HSTACK(A,D))", "INDEX(CHOOSECOLS(T,2),ROW())", "SUMPRODUCT(1/COUNTIF(A,A))", "SUM(LEN(A))", "SUM(LEN(A))+LEN(X)", "MAX(LEN(A))",
 		"SUBTOTAL(1,A)", "SUBTOTAL(4,A)", "SUBTOTAL(109,A)", "SUBTOTAL(3,A)", "SUBTOTAL(2,A)", "FORECAST(Y,A,D)", "TREND(A,D,Y)", "GROWTH(A,D,Y)", "INDEX(LINEST(A,D),1,2)", "SUM(LINEST(A,D,TRUE,TRUE))", "PERCENTOF(X,A)", "SUM(FREQUENCY(A,X))", "INDEX(FREQUENCY(A,D),2)", "SLOPE(A,D)",
 		"ROWS(UNIQUE(A))", "SUM(A)/COUNT(A)+N(X)",
+		"LOOKUP(2,1/(A=X),Y)", "LOOKUP(2,1/(A=X),5)", "LOOKUP(2,1/(A=X),ROW(A))", "LOOKUP(2,1/(A=X),D*2)", "LOOKUP(2,1/(A=X),Y+1)",
+		"SUMPRODUCT(D*D*D*D*D*D*(A=X))", "SUMPRODUCT((A=X)*D*D*D*E*E*E)", "SUMPRODUCT(D,D,(A=X)*D*E*E*E)", "SUMPRODUCT((A=X)*D*D*D*D*D)", "MAX(IF((A=X)*D*D*D*E*E*E,D))",
+		"SUM(INDEX(D,2):INDEX(D,9))+LEN(X)", "SUM(LEN(INDEX(D,2):INDEX(D,9)))",
+		// Names of LET that are spelled as functions of Excel's, which files mark.
+		"SUM(LEN(A))+LET(_xlpm.len,LAMBDA(_xlpm.x,9),SUM(_xlpm.len(A)))", "LET(_xlpm.sort,LAMBDA(_xlpm.x,9),SUM(_xlpm.sort(A)))+SUM(SORT(A))",
+		"LET(_xlpm.if,LAMBDA(_xlpm.p,_xlpm.q,9),MAX(_xlpm.if(A=X,D)))", "LET(_xlpm.row,LAMBDA(_xlpm.p,9),AGGREGATE(14,6,_xlpm.row(D)/(A=X),1))", "LET(_xlpm.row,LAMBDA(_xlpm.p,9),MAX(IF(A=X,_xlpm.row(A))))",
+		"LET(_xlpm.max,LAMBDA(_xlpm.p,9),_xlpm.max(IF(A=X,D)))", "LET(_xlpm.sumproduct,LAMBDA(_xlpm.p,9),_xlpm.sumproduct((A=X)*D))", "LET(_xlpm.filter,LAMBDA(_xlpm.p,_xlpm.q,9),_xlpm.filter(D,A=X))", "LET(_xlpm.countif,LAMBDA(_xlpm.p,_xlpm.q,9),_xlpm.countif(A,X))",
+		"LET(_xlpm.p,A,COUNTIF(_xlpm.p,X))", "LET(_xlpm.p,A,SUM(IF(_xlpm.p=X,D)))", "LET(_xlpm.p,X,SUMPRODUCT((A=_xlpm.p)*D))", "LET(_xlpm.if,X,MAX(IF(A=_xlpm.if,D)))",
 	}
 	s := forms[r.Intn(len(forms))]
 	y := fmt.Sprintf("$%s%d", col(), at)
@@ -198,7 +236,10 @@ func TestKeptAsPlain(t *testing.T) {
 				quick.Forget("Data", row, c, "forgotten")
 				plain.Forget("Data", row, c, "forgotten")
 				if _, text := b.Cell("Data", row, c); text == "" {
-					b.formulas[[2]int{row, c}] = "1" // only formulas are
+					if b.forgotten == nil {
+						b.forgotten = map[[2]int]bool{}
+					}
+					b.forgotten[[2]int{row, c}] = true // only formulas are
 				}
 			}
 		}

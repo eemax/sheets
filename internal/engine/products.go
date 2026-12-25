@@ -24,6 +24,7 @@ type factors struct {
 	ones   map[*node]Value    // and its single values
 	firsts map[*node]int      // the first row, of ROW(range)
 	leads  [][]int32          // by row of the range: where the conditions that may lead can be met
+	many   int                // how many numbers are multiplied, conditions left aside
 }
 
 type standing struct {
@@ -33,7 +34,12 @@ type standing struct {
 	col   int
 }
 
-const tooLargeToMultiply = 1e60 // five of them are still a number
+// A product of mostMultiplied numbers under tooLargeToMultiply is a number still: with more
+// or larger ones, a row where a condition does not hold may be an error and not 0.
+const (
+	tooLargeToMultiply = 1e60
+	mostMultiplied     = 5
+)
 
 // product is SUMPRODUCT or SUM of such products; ok is false where it is to be worked out
 // as any other.
@@ -146,7 +152,7 @@ func (f *factors) key(n *node) string {
 			return true
 		case nUnary, nBinary:
 		case nCall:
-			if n.str != "IF" {
+			if !n.excels("IF") {
 				return false
 			}
 		default:
@@ -194,13 +200,14 @@ func (f *factors) reads(n *node, number bool) bool {
 	}
 	switch n.kind {
 	case nNum:
+		f.many++
 		f.ones[n] = num(n.num)
-		return math.Abs(n.num) < tooLargeToMultiply
+		return math.Abs(n.num) < tooLargeToMultiply && f.many <= mostMultiplied
 	case nUnary:
 		return f.reads(n.args[0], true)
 	case nRef, nName:
 		k, one, ok := f.ref(n)
-		if !ok || one {
+		if f.many++; !ok || one || f.many > mostMultiplied {
 			return false
 		}
 		texts, wrong, large := k.k.unlikeNumbers()

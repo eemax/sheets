@@ -14,7 +14,7 @@ import (
 
 // growthForms are functions as they are written in a column of a large sheet, in place of
 // what their arguments' names give (formOf). R is a whole column, S another one, each of
-// numbers, T one of texts, G one of texts that twenty rows share, D one of dates; r, s, t, g, d the cell of
+// numbers, T one of texts, C one of numbers with decimals kept as text, G one of texts that twenty rows share, D one of dates; r, s, t, g, d the cell of
 // it in the formula's own row.
 var growthForms = map[string]string{
 	"AGGREGATE": "AGGREGATE(9,6,R)", "BYCOL": "BYCOL(R,LAMBDA(x,SUM(x)))", "BYROW": "SUM(BYROW(R,LAMBDA(x,x+r)))",
@@ -36,7 +36,7 @@ var growthMore = []string{
 	"IF(COUNTIF(T,t)>1,\"Yes\",\"No\")", "r/SUM(R)", "r/SUMIF(G,g,R)", "COUNTIF(R,\">\"&r)", "SUMIF(D,\"<=\"&d,R)", "SUMIFS(R,D,\">=\"&d,D,\"<\"&d+30)", "SUMPRODUCT((G=g)*(D=d)*R)", "SUMPRODUCT((G=g)*(R>r))", "SUMPRODUCT(--(R>r))", "SUMPRODUCT((R=r)/COUNTIF(R,R))",
 	"INDEX(R,MATCH(t,T,0))", "INDEX(R,MATCH(1,(T=t)*(D=d),0))", "XLOOKUP(1,(T=t)*(D=d),R)", "XLOOKUP(t&d,T&D,R)", "MATCH(t&\"*\",T,0)", "COUNTIF(T,\"*\"&t&\"*\")", "MATCH(ROW(),$H$2:$H$N,1)", "MATCH(ROW(),$H$2:$H$N)", "XLOOKUP(t,T,R,,0,-1)", "XLOOKUP(r,R,S,,-1)", "ISNUMBER(MATCH(t,T,0))",
 	"ISNUMBER(SEARCH(t,T))", "SUMPRODUCT(--ISNUMBER(SEARCH(t,T)))", "MAX(IF(G=g,R))", "SUM((G=g)*R)", "SUM(FILTER(R,G=g))", "TEXTJOIN(\",\",TRUE,FILTER(T,G=g))", "ROWS(UNIQUE(FILTER(D,G=g)))", "COUNTIFS(G,g,R,\">\"&r)+1", "SUBTOTAL(9,$D$2:r)", "LARGE(R,ROW()-1)", "SMALL(R,ROW()-1)", "PERCENTILE(R,0.9)", "(r-AVERAGE(R))/STDEV(R)",
-	"N(j)+r", "IF(ROW()=2,r,j+r)", "MAX(j,r)", "LOOKUP(2,1/(G=g),R)", "SUMPRODUCT(R,S)", "AVERAGEIF(G,\"<>\"&g,R)",
+	"N(j)+r", "IF(ROW()=2,r,j+r)", "MAX(j,r)", "LOOKUP(2,1/(G=g),R)", "SUMPRODUCT(R,S)", "AVERAGEIF(G,\"<>\"&g,R)", "COUNTIF(C,c)", "SUMIF(C,c,R)", "MATCH(c,C,0)",
 }
 
 // growsByNature are those of the forms above of which each row looks at every row, and
@@ -105,6 +105,10 @@ func growthFormula(form string, row, n int) string {
 			return all("B")
 		case "D":
 			return all("F")
+		case "C":
+			return all("C")
+		case "c":
+			return at("C")
 		case "r":
 			return at("D")
 		case "s":
@@ -136,6 +140,7 @@ func growthBook(n int, form string) *keptBook {
 		x := row * 7919 % n
 		b.cells[[2]int{row, 1}] = str(fmt.Sprintf("item %d", x))
 		b.cells[[2]int{row, 2}] = str(fmt.Sprintf("group %d", x%(n/20)))
+		b.cells[[2]int{row, 3}] = str(fmt.Sprintf("%d.%02d", x*7919%10000/100, x*7919%100)) // 38.98, kept as text
 		b.cells[[2]int{row, 4}] = num(float64(x*31%n) + 1)
 		b.cells[[2]int{row, 5}] = num(float64(x*17%n) + 0.5)
 		b.cells[[2]int{row, 6}] = num(float64(45000 + x%(n/2)))

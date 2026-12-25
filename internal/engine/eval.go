@@ -144,6 +144,19 @@ func (e *Engine) Reset() {
 	e.kept = kept{}
 }
 
+// Resume has the engine go on after it was stopped, by Watch or by a panic: the results it
+// came to stay, and what it could not tell is worked out again when it is next asked for,
+// for want of time may have been why. What it kept of columns may be half made: that goes.
+func (e *Engine) Resume() {
+	for k, v := range e.memo {
+		if unknownValue(v) {
+			delete(e.memo, k)
+		}
+	}
+	e.busy, e.kept = map[cellKey]bool{}, kept{}
+	e.late, e.look, e.naming, e.nested = false, 0, 0, 0
+}
+
 // ErrCycle is the value of a formula in a circular reference.
 const ErrCycle = "#CYCLE!"
 
