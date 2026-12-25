@@ -261,7 +261,7 @@ func TestFaultsAreErrors(t *testing.T) {
 		if place == "packing a part" { // of the command line's files: a held one is put together otherwise
 			continue
 		}
-		if place == "work side by side" && runtime.GOMAXPROCS(0) == 1 { // done in turn there
+		if (place == "work side by side" || place == "what a change did") && runtime.GOMAXPROCS(0) == 1 { // done in turn there
 			continue
 		}
 		mu.Lock()

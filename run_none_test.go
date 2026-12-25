@@ -7,7 +7,11 @@ import (
 
 // No commands change nothing, and that is no fault.
 func TestRunNothing(t *testing.T) {
-	w, err := New("none.xlsx")
+	data, err := os.ReadFile("internal/xlsx/testdata/greenhouse.xlsx") // a new one has no file to go without the rows of
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, err := Open("greenhouse.xlsx", data)
 	if err != nil {
 		t.Fatal(err)
 	}
