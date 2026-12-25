@@ -286,6 +286,10 @@ from here when there is time; the reasons still apply unless noted.
 - **A chart or picture alone beside a table** (no cell there) moves or grows
   with the rows an append puts in above a total row or notes; Excel leaves it.
   Where cells stand beside the table too, it stays.
+- **The undo journal's 1 GB** is counted once a round. Versions that `undo` or the
+  limit of 20 let go of while the oldest are being dropped are not taken off, so a
+  few more may go than had to; after a day all is counted again. Every edit would
+  have to write down what it lets go of.
 
 ## A workbook held open
 

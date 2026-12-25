@@ -90,7 +90,7 @@ func record(dir, abs string, before, after []byte, command string) error {
 		return err
 	}
 	now := time.Now()
-	e := Entry{Seq: next(entries, now), Path: abs, Command: command, Time: now.UTC(), After: digest(after), Existed: before != nil}
+	e := Entry{Seq: next(dir, entries, now), Path: abs, Command: command, Time: now.UTC(), After: digest(after), Existed: before != nil}
 	if before != nil {
 		if err := os.WriteFile(filepath.Join(dir, name(e.Seq, ".xlsx")), before, 0o600); err != nil {
 			return err
@@ -111,13 +111,20 @@ func record(dir, abs string, before, after []byte, command string) error {
 // maxSeq is the highest number bounds.go writes down.
 const maxSeq = 1<<32 - 1
 
-// next is the number of a version recorded now: higher than any there is, and by the clock,
-// so that it is none that was there before either. A look over the journal beside this may be
-// about to remove an old version by its number, and that has to be nobody else's.
-func next(entries []Entry, now time.Time) int {
+// next is the number of a version recorded now: higher than any in the folder, a file that
+// undo moved there among them, and by the clock, so that it is none of a second before this
+// one either. A look over the journal beside this may be about to remove an old version by its
+// number, and that has to be nobody else's.
+func next(dir string, entries []Entry, now time.Time) int {
 	seq := 1
 	if n := len(entries); n > 0 {
 		seq = entries[n-1].Seq + 1
+	}
+	files, _ := os.ReadDir(dir)
+	for _, f := range files {
+		if n, ok := seqOf(f.Name(), undoneExt); ok {
+			seq = max(seq, n+1)
+		}
 	}
 	if t := now.Unix(); t <= maxSeq/2 { // a clock set to another century would use them up
 		seq = max(seq, int(t))

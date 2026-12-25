@@ -311,8 +311,8 @@ and CSV files without Excel. Module `github.com/eemax/sheets`.
   edits in passing, a slice of 30 ms at a time: nothing there may fail an edit, count on being
   alone, or ask a disk without a limit of time. It removes for good what nothing else has: where
   it is not sure (a file it cannot see, a clock that jumped, a round long ago) it lets go of
-  nothing, and a version's number is never given again (`next`), for a look beside may be about
-  to remove the one that had it.
+  nothing, and the number of a version there is or was a second ago is never given again
+  (`next`), for a look beside may be about to remove the one that had it.
 - **Eval data** lives in `~/sheets-evals`, never in a session scratchpad
   (macOS empties `/private/tmp`).
 

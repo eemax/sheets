@@ -574,8 +574,35 @@ func TestNumbersAreNew(t *testing.T) {
 		t.Errorf("%d of %d versions lost", lost, n)
 	}
 	t.Logf("%d tries", n)
-	if s := next([]Entry{{Seq: 7}}, time.Unix(1<<40, 0)); s != 8 {
+	if s := next(dir, []Entry{{Seq: 7}}, time.Unix(1<<40, 0)); s != 8 {
 		t.Errorf("under a clock of another age the next is %d", s)
+	}
+}
+
+// A file made and taken back, time after time within a second: each is kept where undo says.
+func TestUndoneAreKept(t *testing.T) {
+	_, files := own(t)
+	path := filepath.Join(files, "new.xlsx")
+	at := map[string]string{}
+	for i := range 5 {
+		text := fmt.Sprintf("made %d", i)
+		write(t, path, text, time.Now())
+		if err := Record(path, nil, []byte(text), "sheets new"); err != nil {
+			t.Fatal(err)
+		}
+		_, moved, err := Undo(path, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		at[moved] = text
+	}
+	for moved, text := range at {
+		if b, err := os.ReadFile(moved); err != nil || string(b) != text {
+			t.Errorf("%s holds %q, %v; want %q", moved, b, err, text)
+		}
+	}
+	if len(at) != 5 {
+		t.Errorf("5 files went to %d places", len(at))
 	}
 }
 
