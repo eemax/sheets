@@ -181,6 +181,14 @@ func TestThinAsFile(t *testing.T) {
 						thin[kind]++
 						mu.Unlock()
 						run.tell()
+						if pick.IntN(2) == 0 { // and one that was put aside, made again before its file is
+							run.After.PutAside()
+							_, err1 := run.After.Grid()
+							_, err2 := run.After.Sight()
+							if err := cmp.Or(err1, err2); err != nil {
+								t.Errorf("%q, put aside: %v", args, err)
+							}
+						}
 						if err := run.After.AsWritten(); err != nil {
 							t.Errorf("%q: %v", args, err)
 						}
