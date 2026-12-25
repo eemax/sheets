@@ -977,7 +977,8 @@ cells. Excel 365 comment threads are listed but cannot be changed.
 - `--dry-run` works with every command that changes a file.
 - Every change keeps the previous version of the file (the last 20 per
   file, for 30 days; past 1 GB in all the oldest go). `undo` restores it;
-  run it again to go further back. It refuses if something else changed the
+  run it again to go further back. Undoing the change that made a file moves
+  the file away, for 30 days at most: it says where. It refuses if something else changed the
   file since; `--force` restores anyway.
 
 ## Formatting

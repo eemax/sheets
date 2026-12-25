@@ -20,13 +20,19 @@ import (
 // The bounds of the journal, beside Keep for each file. A version goes once it is older
 // than MaxAge; all of a file's do once it has been seen gone for GoneAge; and while all of
 // them together are over MaxBytes the oldest go first. The latest version of a file that is
-// there and was changed within Recent stays whatever the rest say.
+// there and was changed within Recent stays whatever the rest say, and so does that of one
+// of which nobody can tell whether it is there, for AwayAge.
 const (
 	MaxAge   = 30 * 24 * time.Hour
 	GoneAge  = 7 * 24 * time.Hour
 	MaxBytes = 1 << 30
 	Recent   = 24 * time.Hour
+	AwayAge  = 90 * 24 * time.Hour
 )
+
+// sightGap is how far apart two rounds may be that both saw a file gone, for it to have
+// been gone in between: it may have been back, and only be gone again since today.
+const sightGap = 3 * 24 * time.Hour
 
 // A look over the whole journal is a round. One begins at most once every roundEvery, and
 // is made by edits in passing: each gives it a slice at most, and an edit within
@@ -48,7 +54,7 @@ const (
 	namesFile = ".round.names" // the folders, as they were when it began, 16 letters each
 	keptFile  = ".round.kept"  // the versions seen so far (see held)
 	overFile  = ".round.over"  // those of them that go for MaxBytes, the oldest first
-	goneFile  = "gone"         // in a file's folder: its file was seen gone, first at this one's time
+	goneFile  = "gone"         // in a file's folder: its file was seen gone, first when it says, last at its own time
 	undoneExt = ".undone.xlsx"
 )
 
@@ -56,14 +62,20 @@ const (
 type round struct {
 	Begun time.Time `json:"begun"`
 	Next  time.Time `json:"next"` // when the next slice is due
+	// Shy: it lets go of nothing. The first after a long time is, for the clock may be wrong,
+	// and all would be past its time at once.
+	Shy bool `json:"shy,omitempty"`
 	// Looked is how much of namesFile was looked at; Kept is how much of keptFile counts.
 	Looked int64 `json:"looked,omitempty"`
 	Kept   int64 `json:"kept,omitempty"`
 	// Over tells that the folders are done and overFile is being gone through; Dropped is
-	// how much of it was.
-	Over    bool  `json:"over,omitempty"`
-	Dropped int64 `json:"dropped,omitempty"`
-	Done    bool  `json:"done,omitempty"`
+	// how much of it was. Total is what all versions take, as they were at Summed and
+	// without what went since.
+	Over    bool      `json:"over,omitempty"`
+	Dropped int64     `json:"dropped,omitempty"`
+	Total   int64     `json:"total,omitempty"`
+	Summed  time.Time `json:"summed,omitzero"`
+	Done    bool      `json:"done,omitempty"`
 }
 
 // limits are what a test sets otherwise than a run.
@@ -122,7 +134,8 @@ func (r round) write(root string) error {
 }
 
 // lock takes the round for this run. Should two runs both take one that was left behind,
-// they do the same work twice: nothing in it may be done only once.
+// they do the same work twice: nothing in it may be done only once. An edit that records a
+// version beside it needs no lock: its number was never another's (see next).
 func lock(root string, now time.Time) (free func(), ok bool) {
 	path := filepath.Join(root, lockFile)
 	if st, err := os.Stat(path); err == nil {
@@ -143,7 +156,7 @@ func lock(root string, now time.Time) (free func(), ok bool) {
 func (r round) goOn(root string, l limits) error {
 	now := l.now()
 	if r.Done || r.Begun.IsZero() || r.Begun.After(now) {
-		r = round{Begun: now}
+		r = round{Begun: now, Shy: !r.Begun.IsZero() && now.Sub(r.Begun).Abs() >= MaxAge}
 	}
 	// Written before anything is done: where that cannot be, no edit is given the work of a
 	// slice time after time.
@@ -190,7 +203,7 @@ func (r *round) folders(root string, l limits, end time.Time) error {
 	for first := true; len(names) >= nameLen && (first || l.now().Before(end)); names = names[nameLen:] {
 		first = false
 		folder := string(names[:nameLen])
-		for _, h := range look(filepath.Join(root, folder), l.now()) {
+		for _, h := range look(filepath.Join(root, folder), l.now(), r.Shy) {
 			kept = h.append(kept, folder)
 		}
 		r.Looked += nameLen
@@ -216,15 +229,15 @@ func (r *round) folders(root string, l limits, end time.Time) error {
 	if _, err := f.ReadAt(b, 0); err != nil && err != io.EOF {
 		return err
 	}
-	over := tooMany(b, l.bytes)
-	if len(over) == 0 {
+	over, total := tooMany(b, l.bytes)
+	if len(over) == 0 || r.Shy {
 		r.end(root)
 		return nil
 	}
 	if err := os.WriteFile(filepath.Join(root, overFile), over, 0o600); err != nil {
 		return err
 	}
-	r.Over = true
+	r.Over, r.Total, r.Summed = true, total, l.now()
 	return nil
 }
 
@@ -315,14 +328,13 @@ func readHeld(b []byte) (h held, folder string) {
 }
 
 // tooMany gives of the versions in b those that go for all to take no more than limit, the
-// oldest first.
-func tooMany(b []byte, limit int64) []byte {
+// oldest first, and what all of them take.
+func tooMany(b []byte, limit int64) (out []byte, total int64) {
 	type at struct {
 		time, size int64
 		i          int
 	}
 	all := make([]at, 0, len(b)/recordLen)
-	var total int64
 	for i := 0; i+recordLen <= len(b); i += recordLen {
 		h, _ := readHeld(b[i:])
 		total += h.size
@@ -331,25 +343,27 @@ func tooMany(b []byte, limit int64) []byte {
 		}
 	}
 	if total <= limit {
-		return nil
+		return nil, total
 	}
 	sort.Slice(all, func(i, j int) bool { return all[i].time < all[j].time })
-	var out []byte
+	left := total
 	for _, a := range all {
-		if total <= limit {
+		if left <= limit {
 			break
 		}
 		out = append(out, b[a.i:a.i+recordLen]...)
-		total -= a.size
+		left -= a.size
 	}
-	return out
+	return out, total
 }
 
-// drop lets go of the versions of overFile, each only if it still is what it was.
+// drop lets go of the versions of overFile, each only if it still is what it was, and only
+// while they are too many: edits and undo let go of some too, so after a day a new round
+// counts them all again.
 func (r *round) drop(root string, l limits, end time.Time) error {
 	b, more, err := part(filepath.Join(root, overFile), r.Dropped, recordLen)
-	if err != nil {
-		r.end(root) // lost: the next round finds them again
+	if err != nil || l.now().Sub(r.Summed).Abs() >= roundEvery {
+		r.end(root) // lost, or old: the next round finds them again
 		return nil
 	}
 	for first := true; len(b) >= recordLen; b, r.Dropped = b[recordLen:], r.Dropped+recordLen {
@@ -357,7 +371,12 @@ func (r *round) drop(root string, l limits, end time.Time) error {
 			return nil
 		}
 		first = false
+		if r.Total <= l.bytes {
+			r.end(root)
+			return nil
+		}
 		h, folder := readHeld(b)
+		r.Total -= h.size // it goes, or is gone
 		dir := filepath.Join(root, folder)
 		have, path := versions(dir, l.now())
 		for i, v := range have {
@@ -365,7 +384,9 @@ func (r *round) drop(root string, l limits, end time.Time) error {
 				continue
 			}
 			// Its file may have been changed since it was looked at.
-			if st, there := statFile(path); !recent(have, i, st, there, l.now()) {
+			if st, there := statFile(path); needed(have, i, st, there, l.now()) {
+				r.Total += h.size
+			} else {
 				v.remove(dir)
 				have = append(have[:i:i], have[i+1:]...)
 			}
@@ -379,9 +400,10 @@ func (r *round) drop(root string, l limits, end time.Time) error {
 	return nil
 }
 
-// recent tells whether version i is the latest of a file that is there, or may be, and was
-// changed in the last day, by sheets or by anything else.
-func recent(have []held, i int, st os.FileInfo, there there, now time.Time) bool {
+// needed tells whether version i stays whatever its age and size: the latest of a file that
+// is there and was changed in the last day, by sheets or by anything else, or of one that
+// nobody can tell of.
+func needed(have []held, i int, st os.FileInfo, there there, now time.Time) bool {
 	if there == no || have[i].undone {
 		return false
 	}
@@ -390,11 +412,16 @@ func recent(have []held, i int, st os.FileInfo, there there, now time.Time) bool
 			return false
 		}
 	}
-	return now.Sub(time.Unix(0, have[i].time)) < Recent || st != nil && now.Sub(st.ModTime()) < Recent
+	age := now.Sub(time.Unix(0, have[i].time))
+	if there == unsure {
+		return age < AwayAge
+	}
+	return age < Recent || st != nil && now.Sub(st.ModTime()) < Recent
 }
 
-// look lets go of what is past its time in one file's folder, and gives what stays.
-func look(dir string, now time.Time) []held {
+// look lets go of what is past its time in one file's folder, and gives what stays; shy, it
+// only marks what is gone.
+func look(dir string, now time.Time, shy bool) []held {
 	have, path := versions(dir, now)
 	there := unsure
 	var st os.FileInfo
@@ -404,28 +431,21 @@ func look(dir string, now time.Time) []held {
 	mark := filepath.Join(dir, goneFile)
 	gone := false
 	if there == no {
-		if m, err := os.Stat(mark); err != nil {
-			if f, err := os.OpenFile(mark, os.O_CREATE|os.O_WRONLY, 0o600); err == nil {
-				f.Close()
-				os.Chtimes(mark, now, now)
+		since := goneSince(mark, now)
+		for _, v := range have { // it was there again since, and changed
+			if t := time.Unix(0, v.time); !v.undone && t.After(since) {
+				since = t
 			}
-		} else {
-			since := m.ModTime()
-			for _, v := range have { // it was there again since, and changed
-				if t := time.Unix(0, v.time); !v.undone && t.After(since) {
-					since = t
-				}
-			}
-			gone = now.Sub(since) >= GoneAge
 		}
+		gone = now.Sub(since) >= GoneAge
 	} else if there == yes {
 		os.Remove(mark)
 	}
 	var stay []held
 	for i, v := range have {
 		age := now.Sub(time.Unix(0, v.time))
-		v.stays = recent(have, i, st, there, now)
-		if !v.stays && (age >= MaxAge || gone && !v.undone) {
+		v.stays = needed(have, i, st, there, now)
+		if !shy && !v.stays && (age >= MaxAge || gone && !v.undone) {
 			v.remove(dir)
 			continue
 		}
@@ -433,6 +453,26 @@ func look(dir string, now time.Time) []held {
 	}
 	leave(dir, stay)
 	return stay
+}
+
+// goneSince notes in a file's mark that it is gone now, and tells since when it has been, as
+// far as rounds saw: from now on where the last that did is too long ago.
+func goneSince(mark string, now time.Time) time.Time {
+	since := now
+	if m, err := os.Stat(mark); err == nil && now.Sub(m.ModTime()).Abs() <= sightGap {
+		if b, err := os.ReadFile(mark); err == nil {
+			if t, err := time.Parse(time.RFC3339Nano, string(b)); err == nil && t.Before(now) {
+				since = t
+			}
+		}
+	}
+	if since.Equal(now) {
+		if os.WriteFile(mark, []byte(now.UTC().Format(time.RFC3339Nano)), 0o600) != nil {
+			return now
+		}
+	}
+	os.Chtimes(mark, now, now)
+	return since
 }
 
 // leave takes away the folder of a file nothing is kept of. Record makes it again should it
@@ -518,7 +558,7 @@ func seqOf(file, ext string) (int, bool) {
 		return 0, false
 	}
 	seq, err := strconv.Atoi(n)
-	return seq, err == nil && seq >= 0 && seq <= 1<<31
+	return seq, err == nil && seq >= 0 && seq <= maxSeq
 }
 
 // Whether a file is there: a disk that is not in, or does not answer, says neither.
@@ -542,7 +582,7 @@ func statFile(path string) (os.FileInfo, there) {
 	got := make(chan answer, 1)
 	fault.Go("asking a disk for a file", func() {
 		st, err := os.Stat(path)
-		if errors.Is(err, os.ErrNotExist) && !diskIn(path) {
+		if errors.Is(err, os.ErrNotExist) && !(diskIn(path) && besideSome(path)) {
 			err = os.ErrInvalid
 		}
 		got <- answer{st, err}
@@ -572,19 +612,43 @@ func diskIn(path string) bool {
 	var under []string
 	switch runtime.GOOS {
 	case "darwin":
-		under = []string{"/Volumes/"}
+		under = []string{"/Volumes/", "/Users/*/Library/CloudStorage/"}
 	default:
-		under = []string{"/run/media/*/", "/media/*/", "/media/", "/mnt/"}
+		under = []string{"/run/media/*/", "/run/user/*/gvfs/", "/media/*/", "/media/", "/mnt/"}
 	}
+under:
 	for _, u := range under {
 		have, want := strings.Split(path, "/"), strings.Split(u, "/")
-		n := len(want) // the folder of the disk itself is the part after
-		if len(have) <= n || !strings.HasPrefix(path, strings.SplitN(u, "*", 2)[0]) {
+		n := len(want) // the folder of the disk itself is the last part
+		if len(have) <= n {
 			continue
+		}
+		for i, w := range want[:n-1] {
+			if w != "*" && w != have[i] {
+				continue under
+			}
 		}
 		if _, err := os.Stat(strings.Join(have[:n], "/")); err != nil {
 			return false
 		}
 	}
 	return true
+}
+
+// besideSome tells whether something is left where a file was: in its folder or, where that
+// is gone too, the nearest above it that is there. A folder that is empty may be where a
+// disk goes that is not in.
+func besideSome(path string) bool {
+	for dir := filepath.Dir(path); ; dir = filepath.Dir(dir) {
+		f, err := os.Open(dir)
+		if errors.Is(err, os.ErrNotExist) && dir != filepath.Dir(dir) {
+			continue
+		}
+		if err != nil {
+			return false
+		}
+		names, _ := f.Readdirnames(1)
+		f.Close()
+		return len(names) > 0
+	}
 }

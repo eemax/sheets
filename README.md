@@ -240,14 +240,18 @@ What is kept has bounds:
 
 - 20 versions per file, none older than 30 days;
 - nothing of a file that has been gone for 7 days, counted from when sheets
-  first sees that it is gone (a file on a disk that is not connected is not
-  gone);
+  first sees that it is gone, and anew where it last looked more than 3 days
+  ago;
 - 1 GB in all: past it the oldest versions go first, of whichever file.
 
 The latest version of a file that is still there and was changed in the last
-day stays, whatever its size. sheets looks over what it keeps at most once a
+day stays, whatever its size. So does, for 90 days, that of a file sheets
+cannot tell of: its disk is not connected or does not answer, or its folder
+is there and empty, as one is where a disk goes. sheets looks over what it keeps at most once a
 day, a small part at a time while it saves other changes, so for a while
-there may be more than that. `sheets undo --list` shows what a file has.
+there may be more than that. After a month without a change to look over, or
+a clock that jumped as far, the first look lets go of nothing.
+`sheets undo --list` shows what a file has.
 
 ### Large files
 

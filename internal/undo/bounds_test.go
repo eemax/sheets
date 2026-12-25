@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -78,6 +77,19 @@ func after(d time.Duration) limits {
 	return l
 }
 
+// daily has a round made on each of these days from now.
+func daily(journal string, from, to int) {
+	for d := from; d <= to; d++ {
+		tidy(journal, after(time.Duration(d)*day+time.Duration(d)*time.Minute))
+	}
+}
+
+// seenGone marks a file as gone since a time, and seen so last at another.
+func seenGone(t *testing.T, dir string, since, last time.Time) {
+	t.Helper()
+	write(t, filepath.Join(dir, goneFile), since.UTC().Format(time.RFC3339Nano), last)
+}
+
 // left names the versions in a file's folder.
 func left(t *testing.T, dir string) string {
 	t.Helper()
@@ -124,19 +136,20 @@ func TestTidyAges(t *testing.T) {
 		want(t, away, "2.json 2.xlsx")
 	}
 
-	// Seven days from when it was seen gone; not on the sixth.
-	tidy(journal, after(6*day))
+	// Seven days from when it was seen gone, day by day; not on the sixth.
+	daily(journal, 1, 6)
 	want(t, gone, "2.json 2.xlsx gone") // the first is past thirty days by now
 	if _, there := statFile(out); there == unsure {
-		tidy(journal, after(8*day))
+		daily(journal, 7, 8)
 		want(t, away, "2.json 2.xlsx")
 	} else {
-		tidy(journal, after(8*day))
+		daily(journal, 7, 8)
 	}
 	want(t, gone, "no folder")
 	want(t, fresh, "1.json 1.xlsx")
-	tidy(journal, after(40*day))
+	tidy(journal, after(37*day))
 	want(t, fresh, "no folder")
+	os.RemoveAll(away)
 	if got, _ := os.ReadDir(journal); len(got) != 1 || got[0].Name() != stateFile {
 		t.Errorf("left in the journal: %v", got)
 	}
@@ -148,24 +161,69 @@ func TestTidyBack(t *testing.T) {
 	journal, files := own(t)
 	path := filepath.Join(files, "book.xlsx")
 	dir := file(t, path, -1, 10, day)
+	write(t, filepath.Join(files, "other.xlsx"), "", time.Now())
 	tidy(journal, after(0))
 	want(t, dir, "1.json 1.xlsx gone")
 	write(t, path, "now", time.Now())
 	tidy(journal, after(2*day))
 	want(t, dir, "1.json 1.xlsx")
 	os.Remove(path)
-	tidy(journal, after(4*day))
-	tidy(journal, after(10*day))
+	write(t, filepath.Join(files, "other.xlsx"), "", time.Now()) // its folder is no empty one
+	daily(journal, 4, 10)
 	want(t, dir, "1.json 1.xlsx gone")
-	tidy(journal, after(12*day))
+	daily(journal, 11, 12)
 	want(t, dir, "no folder")
 
 	// There and gone again between two rounds.
 	dir = file(t, path, -1, 10, -5*day) // recorded five days from now
 	os.Chtimes(filepath.Join(dir, name(1, ".json")), time.Now().Add(5*day), time.Now().Add(5*day))
-	write(t, filepath.Join(dir, goneFile), "", time.Now())
-	tidy(journal, after(10*day))
+	seenGone(t, dir, time.Now(), time.Now().Add(12*day))
+	tidy(journal, after(11*day))
 	want(t, dir, "1.json 1.xlsx gone")
+
+	// Away when one round looked, back a moment later, and deleted when the next does.
+	path = filepath.Join(files, "back.xlsx")
+	dir = file(t, path, -1, 10, 2*day, day)
+	os.Remove(filepath.Join(journal, stateFile))
+	tidy(journal, after(0))
+	want(t, dir, "1.json 1.xlsx 2.json 2.xlsx gone")
+	tidy(journal, after(8*day))
+	want(t, dir, "1.json 1.xlsx 2.json 2.xlsx gone")
+	daily(journal, 9, 14)
+	want(t, dir, "1.json 1.xlsx 2.json 2.xlsx gone")
+	daily(journal, 15, 15)
+	want(t, dir, "no folder")
+}
+
+// Where nobody can tell whether a file is there, its latest version stays: in a folder that
+// may not be read, and in an empty one, where a disk may go that is not in.
+func TestTidyUnsure(t *testing.T) {
+	journal, files := own(t)
+	shut := filepath.Join(files, "shut")
+	locked := file(t, filepath.Join(shut, "a.xlsx"), time.Hour, 10, 40*day, 35*day)
+	os.Chmod(shut, 0)
+	defer os.Chmod(shut, 0o700)
+	mount := filepath.Join(files, "mount")
+	away := file(t, filepath.Join(mount, "in", "b.xlsx"), 0, 10, 2*day)
+	os.Rename(mount, mount+".disk")
+	os.Mkdir(mount, 0o700)
+	// The folder of a file is gone with it, and what was above is there.
+	gone := file(t, filepath.Join(files, "x", "y", "c.xlsx"), -1, 10, 2*day)
+	readable := os.Geteuid() == 0
+	l := after(0)
+	l.bytes = 0
+	tidy(journal, l)
+	if !readable {
+		want(t, locked, "2.json 2.xlsx")
+	}
+	want(t, away, "1.json 1.xlsx")
+	want(t, gone, "no folder") // for the size
+	daily(journal, 1, 28)
+	want(t, away, "1.json 1.xlsx")
+	for d := 29; d < 95; d += 20 {
+		tidy(journal, after(time.Duration(d)*day))
+	}
+	want(t, away, "no folder")
 }
 
 // Past the size the oldest go, of whichever file; the latest of a file changed in the last
@@ -286,9 +344,9 @@ func TestTidyOdd(t *testing.T) {
 		t.Fatal(err)
 	}
 	os.Remove(filepath.Join(journal, stateFile))
-	dir := filepath.Dir(moved)
+	dir, made := filepath.Dir(moved), filepath.Base(moved)
 	tidy(journal, after(20*day)) // no entry says which file it was: thirty days
-	want(t, dir, "1.undone.xlsx")
+	want(t, dir, made)
 
 	odd := file(t, filepath.Join(files, "odd.xlsx"), 2*day, 10, 3*day)
 	write(t, filepath.Join(odd, name(2, ".json")), "{", now.Add(-40*day))     // cannot be read
@@ -304,11 +362,11 @@ func TestTidyOdd(t *testing.T) {
 	want(t, filepath.Join(journal, "0123456789abcdef"), "mine.txt")
 	want(t, filepath.Join(journal, "0123"), "mine.txt")
 	want(t, filepath.Join(journal, "00000000000000aa"), "no folder")
-	want(t, dir, "1.undone.xlsx")
+	want(t, dir, made)
 	if _, err := os.Stat(filepath.Join(journal, "notes.txt")); err != nil {
 		t.Error(err)
 	}
-	tidy(journal, after(31*day))
+	daily(journal, 31, 32) // the first look after a month lets go of nothing
 	want(t, dir, "no folder")
 }
 
@@ -316,9 +374,21 @@ func TestTidyOdd(t *testing.T) {
 func TestTidyClock(t *testing.T) {
 	journal, files := own(t)
 	dir := file(t, filepath.Join(files, "a.xlsx"), -1, 10, 40*day)
+	write(t, filepath.Join(files, "other.xlsx"), "", time.Now())
 	(round{Begun: time.Now().Add(900 * day), Next: time.Now().Add(901 * day), Done: true}).write(journal)
 	tidy(journal, after(0))
+	want(t, dir, "1.json 1.xlsx gone")
+	tidy(journal, after(day))
 	want(t, dir, "no folder")
+
+	// A clock set far ahead, for a while: nothing goes.
+	dir = file(t, filepath.Join(files, "b.xlsx"), day, 10, 2*day)
+	l := after(400 * day)
+	l.bytes = 0
+	tidy(journal, l)
+	want(t, dir, "1.json 1.xlsx")
+	tidy(journal, after(day))
+	want(t, dir, "1.json 1.xlsx")
 }
 
 // Nothing that goes wrong with it is told to the edit, which records its version still.
@@ -354,7 +424,7 @@ func TestTidyFault(t *testing.T) {
 	path := filepath.Join(files, "a.xlsx")
 	write(t, path, "after", time.Now())
 	dir := file(t, filepath.Join(files, "gone.xlsx"), -1, 10, 10*day)
-	write(t, filepath.Join(dir, goneFile), "", time.Now().Add(-9*day))
+	seenGone(t, dir, time.Now().Add(-9*day), time.Now().Add(-day))
 	defer fault.Loud(false)()
 	defer fault.Meet(func(place string) {
 		if place == "asking a disk for a file" {
@@ -460,6 +530,89 @@ func TestRecordFolderTaken(t *testing.T) {
 	}
 }
 
+// A version recorded while a look removes an old one is not taken for it: no number is
+// used twice, whatever was undone or let go of.
+func TestNumbersAreNew(t *testing.T) {
+	_, files := own(t)
+	path := filepath.Join(files, "a.xlsx")
+	dir := file(t, path, 40*day, 10, 40*day)
+	have, _ := versions(dir, time.Now()) // a look has read the folder
+	if _, _, err := Undo(path, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := Record(path, []byte("before"), []byte("after"), "edit"); err != nil {
+		t.Fatal(err)
+	}
+	have[0].remove(dir) // and goes on
+	if b, _, _, err := Before(path, 1); err != nil || string(b) != "before" {
+		t.Errorf("the version just recorded is %q, %v", b, err)
+	}
+	os.RemoveAll(dir)
+
+	lost, n := 0, 0
+	for end := time.Now().Add(2 * time.Second); time.Now().Before(end); n++ {
+		dir := file(t, path, 40*day, 10, 40*day)
+		write(t, path+".new", "after", time.Now())
+		var both sync.WaitGroup
+		both.Add(2)
+		go func() { defer both.Done(); look(dir, time.Now(), false) }()
+		go func() {
+			defer both.Done()
+			time.Sleep(time.Duration(n%200) * time.Microsecond)
+			os.Rename(path+".new", path)
+			if err := Record(path, []byte("before"), []byte("after"), "edit"); err != nil {
+				t.Error(err)
+			}
+		}()
+		both.Wait()
+		if b, _, _, err := Before(path, 1); err != nil || string(b) != "before" {
+			lost++
+		}
+		os.RemoveAll(dir)
+	}
+	if lost > 0 {
+		t.Errorf("%d of %d versions lost", lost, n)
+	}
+	t.Logf("%d tries", n)
+	if s := next([]Entry{{Seq: 7}}, time.Unix(1<<40, 0)); s != 8 {
+		t.Errorf("under a clock of another age the next is %d", s)
+	}
+}
+
+// Dropping for the size ends once all is under it, and a list a day old is made anew.
+func TestTidyCountsAgain(t *testing.T) {
+	journal, files := own(t)
+	a := file(t, filepath.Join(files, "a.xlsx"), 2*day, 1000, 20*day, 19*day, 18*day)
+	b := file(t, filepath.Join(files, "b.xlsx"), 2*day, 4000, 17*day, 4*day)
+	at := time.Now()
+	l := limits{now: func() time.Time { return at }, bytes: 5000} // no slice: one thing at a time
+	step := func(until func(round) bool) {
+		for range 50 {
+			if until(readRound(journal)) {
+				return
+			}
+			tidy(journal, l)
+			at = at.Add(sliceEvery)
+		}
+		t.Fatal("no end")
+	}
+	step(func(r round) bool { return r.Over })
+	drop(b, 1) // as undo does
+	drop(b, 2)
+	at = at.Add(25 * time.Hour)
+	step(func(r round) bool { return r.Done })
+	want(t, a, "1.json 1.xlsx 2.json 2.xlsx 3.json 3.xlsx")
+
+	c := file(t, filepath.Join(files, "c.xlsx"), 2*day, 4000, 21*day, 4*day)
+	at = at.Add(25 * time.Hour)
+	step(func(r round) bool { return r.Over })
+	r := readRound(journal)
+	r.Total = 0 // what the list said is gone
+	r.write(journal)
+	step(func(r round) bool { return r.Done })
+	want(t, c, "1.json 1.xlsx 2.json 2.xlsx")
+}
+
 // What a round writes down of a version it reads again.
 func TestHeldComesBack(t *testing.T) {
 	for _, h := range []held{{1, false, false, 1, 0}, {999999, true, false, time.Now().UnixNano(), 1 << 40}, {7, false, true, -5, 3}} {
@@ -469,7 +622,7 @@ func TestHeldComesBack(t *testing.T) {
 			t.Errorf("%v comes back as %v of %s, in %d bytes", h, got, folder, len(b))
 		}
 	}
-	if !slices.Equal(tooMany(nil, 0), nil) {
+	if over, total := tooMany(nil, 0); over != nil || total != 0 {
 		t.Error("nothing is too many")
 	}
 }

@@ -531,8 +531,9 @@ by something else since, unless --force.
 
 Kept are the last 20 versions per file, for 30 days, and for 7 days once the
 file is seen to be gone; past 1 GB in all the oldest go first. The latest
-version of a file that is there and was changed in the last day always stays.
-sheets looks over them at most once a day, in small parts as it saves.`,
+version of a file that is there and was changed in the last day always stays,
+and for 90 days that of one on a disk that is away. sheets looks over them at
+most once a day, in small parts as it saves.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if list {
@@ -550,7 +551,7 @@ sheets looks over them at most once a day, in small parts as it saves.`,
 					return a.printJSON(entries)
 				}
 				if len(entries) == 0 {
-					a.printf("no recorded changes to %s\n", args[0])
+					a.printf("no recorded changes to %s (they are kept for %d days, and past %d GB in all the oldest go)\n", args[0], undo.MaxAge/(24*time.Hour), undo.MaxBytes>>30)
 					return nil
 				}
 				for i := len(entries) - 1; i >= 0; i-- {
@@ -587,7 +588,7 @@ sheets looks over them at most once a day, in small parts as it saves.`,
 				return a.printJSON(map[string]any{"undone": e, "moved_to": moved})
 			}
 			if moved != "" {
-				a.printf("undid %s (%s): the file did not exist before, so it was moved to %s\n", e.Command, e.Time.Local().Format(time.DateTime), moved)
+				a.printf("undid %s (%s): the file did not exist before, so it was moved to %s, where it stays for %d days at most\n", e.Command, e.Time.Local().Format(time.DateTime), moved, undo.MaxAge/(24*time.Hour))
 				return nil
 			}
 			a.printf("undid %s (%s)\n", e.Command, e.Time.Local().Format(time.DateTime))

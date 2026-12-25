@@ -89,10 +89,8 @@ func record(dir, abs string, before, after []byte, command string) error {
 	if err != nil {
 		return err
 	}
-	e := Entry{Seq: 1, Path: abs, Command: command, Time: time.Now().UTC(), After: digest(after), Existed: before != nil}
-	if n := len(entries); n > 0 {
-		e.Seq = entries[n-1].Seq + 1
-	}
+	now := time.Now()
+	e := Entry{Seq: next(entries, now), Path: abs, Command: command, Time: now.UTC(), After: digest(after), Existed: before != nil}
 	if before != nil {
 		if err := os.WriteFile(filepath.Join(dir, name(e.Seq, ".xlsx")), before, 0o600); err != nil {
 			return err
@@ -108,6 +106,23 @@ func record(dir, abs string, before, after []byte, command string) error {
 		entries = entries[1:]
 	}
 	return nil
+}
+
+// maxSeq is the highest number bounds.go writes down.
+const maxSeq = 1<<32 - 1
+
+// next is the number of a version recorded now: higher than any there is, and by the clock,
+// so that it is none that was there before either. A look over the journal beside this may be
+// about to remove an old version by its number, and that has to be nobody else's.
+func next(entries []Entry, now time.Time) int {
+	seq := 1
+	if n := len(entries); n > 0 {
+		seq = entries[n-1].Seq + 1
+	}
+	if t := now.Unix(); t <= maxSeq/2 { // a clock set to another century would use them up
+		seq = max(seq, int(t))
+	}
+	return seq
 }
 
 func name(seq int, ext string) string { return fmt.Sprintf("%06d%s", seq, ext) }
@@ -147,7 +162,7 @@ func List(path string) ([]Entry, error) {
 }
 
 // ErrNothing means no change to take back.
-var ErrNothing = errors.New("nothing to undo")
+var ErrNothing = errors.New("nothing to undo: no change is recorded (they are kept for 30 days)")
 
 // Undo restores path to its state before the last recorded change. Unless
 // force is set it refuses when the file changed since sheets wrote it. A
