@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"os"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -158,7 +159,7 @@ func TestThinChains(t *testing.T) {
 					said = append(said, "(refused)")
 					continue
 				}
-				if !slices.EqualFunc(a.Said, b.Said, bytes.Equal) {
+				if !slices.EqualFunc(a.Said, b.Said, sameSaid) {
 					t.Fatalf("%s\nheld it says %q\non the file %q", strings.Join(said, "\n"), a.Said, b.Said)
 				}
 				if (a.After == at.held) != (b.After == at.file) {
@@ -198,6 +199,17 @@ func TestThinChains(t *testing.T) {
 		})
 	}
 }
+
+// sameSaid compares what a command said held and on a file. How large its file is `info` knows
+// of a version held only once it is written, which here is done beside the acts, sooner or later.
+func sameSaid(held, file []byte) bool {
+	if unwritten := []byte("· not written yet ·"); bytes.Contains(held, unwritten) {
+		file = sizeOfFile.ReplaceAll(file, unwritten)
+	}
+	return bytes.Equal(held, file)
+}
+
+var sizeOfFile = regexp.MustCompile(`· [\d.,]+ (?:B|KB|MB) ·`)
 
 func chainFile(t *testing.T, held, file *xlsx.State, said []string) {
 	t.Helper()
