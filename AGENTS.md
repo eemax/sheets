@@ -174,6 +174,25 @@ and CSV files without Excel. Module `github.com/eemax/sheets`.
   State (`Manner`) and with the files of a command (`HeldStep.Ways`), and is not guessed anew
   from what an edit left. `TestCSVWrittenAsItWas`
   (the root) makes files of every kind and changes them.
+- **Columns the engine keeps** (`internal/engine`: `columns.go`, `index.go`, `totals.go`, `calls.go`,
+  `products.go`, `narrow.go`): what every row looks for in a column is found by an index. An index
+  gives rows that may be equal, and the code the plain way goes by decides; where something could
+  be unknown or in error elsewhere, the formula goes the plain way. `Engine.Plain` switches it all
+  off, and `TestKeptAsPlain` holds one to the other (`SEED=n ROUNDS=700`): a new quick way needs
+  its forms there. What reads the formula's own row asks `ctx.here`, or `constant` keeps for all
+  rows what is one row's. `TestGrowth` counts the work a row costs (`Engine.Work`, so no clock) in a
+  sheet and in one of four times the rows: a new function needs a form there if its arguments do
+  not say it. What grows by nature is named in `growsByNature` and in `docs/deferred.md`
+  (`TIMES=1 go test -v` prints times). Work that is not counted with `tick` is work no limit sees.
+- **Whatever is asked can be ended** (`within.go`, `internal/work`): a loop that may take long calls
+  `work.Poll`, which ends the goroutine of a call that was ended; the engine does by itself. That is a
+  `fault.Fault` nobody may keep: ask `fault.Ended` before storing an error or a half worked out
+  thing. Work others wait for is started with `fault.Group`, which hands on what may end it. A
+  new public method stands in `workCalls` (`within_test.go`), or `TestWithinKnowsAll` fails;
+  `TestWithinEndsAll` ends each at random places and asks again.
+- **What there was no time for stays out** (`State.late`, `grid.Workbook.Late`, `judge.leave`): it is
+  unknown at once for who asks again, and only `WithTime` tries it once more. A new place that
+  calculates takes its limit from `limitOf`.
 - **A function the engine gets** needs its arguments, as Excel writes them, in
   `internal/engine/signatures.txt`: `sheets functions` and the package's `Functions` give them,
   and `TestSignatures` fails without.

@@ -17,3 +17,18 @@ Formula results missing from a file (written by a tool that does not
 calculate, such as openpyxl) are computed on demand. On a large sheet the
 first such value takes a few seconds. Files saved by Excel carry their
 results.
+
+In a column of formulas, a lookup, a `COUNTIF`, a `SUMIFS` or a running total
+over the whole column is quick in every row. What costs a look at all rows for
+each row is slow from some 10,000 rows on:
+
+- a text anywhere in others (`COUNTIF(B:B,"*"&B2&"*")`, `SEARCH` over a
+  column): put what is looked for in a helper column and compare with `=`;
+- `MAP`, `BYROW`, `REDUCE` or `SCAN` over a column within every row: write the
+  row's own formula, or one array formula for the column;
+- `(A$2:A$9=A2)/COUNTIF(A$2:A$9,A$2:A$9)`: `COUNTIF` in a helper column, then
+  divide by it.
+
+Try such a column on a few hundred rows first. Calculating stops after about 15
+seconds: what is left has no result in the file, the answer says how many, and
+Excel works them out when it opens it.

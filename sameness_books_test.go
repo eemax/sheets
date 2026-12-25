@@ -193,6 +193,21 @@ func madeBook(r *rand.Rand) ([]byte, error) {
 				must(f.SetCellFormula(s, at(7, row), []string{"1/0", "NA()", fmt.Sprintf("G%d", row+1), "SUM(C:C)", "COUNTIF(B:B,\"North\")"}[r.Intn(5)]))
 			}
 		}
+		// In some sheets a column that looks through whole columns in every row. It has a
+		// chance of its own, so that all else is what it was.
+		units, _ := f.GetCellValue(s, at(3, top+1))
+		price, _ := f.GetCellValue(s, at(4, top+1))
+		more, _ := strconv.ParseFloat(price, 64)
+		if own := rand.New(rand.NewSource(int64(rows*7919+top*31+i+len(units)) + int64(more*8)*1_000_003)); own.Intn(100) < 45 {
+			forms := []string{`IF(MATCH(A#,$A$F:$A$L,0)=ROW()-T,"No","Yes")`, "COUNTIF($B$F:$B$L,B#)", "COUNTIF(B$F:B#,B#)", "SUMIFS($D$F:$D$L,$B$F:$B$L,B#,$C$F:$C$L,\">\"&C#)",
+				"VLOOKUP(A#,$A$F:$E$L,3,FALSE)", "SUM(C$F:C#)", "SUMPRODUCT(($B$F:$B$L=B#)*$C$F:$C$L)", "LOOKUP(2,1/($B$F:$B$L=B#),$A$F:$A$L)", "RANK(C#,$C$F:$C$L)", "SUBTOTAL(9,C$F:C#)",
+				"COUNTIF(B:B,B#)", "INDEX($D$F:$D$L,MATCH(A#,A$F:A$L,0))", "SUMIF(B:B,B#,D:D)", "C#/SUM($C$F:$C$L)", "SUMPRODUCT(--($C$F:$C$L>C#))", "AVERAGEIF($B$F:$B$L,B#,$E$F:$E$L)"}
+			form := forms[own.Intn(len(forms))]
+			for row := top + 1; row <= last; row++ {
+				must(f.SetCellValue(s, at(7, row), nil))
+				must(f.SetCellFormula(s, at(7, row), strings.NewReplacer("#", strconv.Itoa(row), "$F", "$"+strconv.Itoa(top+1), "$L", "$"+strconv.Itoa(last), "T,", strconv.Itoa(top)+",").Replace(form)))
+			}
+		}
 		block := fmt.Sprintf("A%d:G%d", top, last)
 		switch {
 		case table:

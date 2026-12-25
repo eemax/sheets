@@ -1,9 +1,12 @@
 package sheets_test
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/eemax/sheets"
 )
@@ -270,4 +273,43 @@ func ExampleQuery() {
 	// [Item Margin]
 	// Cap 21
 	// Bag 26
+}
+
+// A column that would take minutes: a program ends it, or lets it have so much time and
+// no more, and hears how far it is.
+func ExampleWithin() {
+	var in strings.Builder
+	in.WriteString("Units\n")
+	for i := range 5000 {
+		fmt.Fprintln(&in, i%97)
+	}
+	book, _ := sheets.New("Units.xlsx")
+	change, err := book.Run(sheets.Command{Words: []string{"write", "Units!A1"}, Input: in.String()})
+	if err != nil {
+		panic(err)
+	}
+	book = change.After
+	slow := sheets.Cmd("set", "Units!B2:B5001", "=SUM(MAP($A$2:$A$5001,LAMBDA(x,ABS(x-A2))))")
+
+	// Ended: the workbook is as it was.
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	_, err = sheets.Within(ctx, func() (*sheets.Change, error) { return book.Run(slow) })
+	fmt.Println(errors.Is(err, sheets.ErrEnded), book.Used("Units"))
+
+	// Half a second for the formulas: what there was no time for is unknown, and says so.
+	heard := false
+	ctx = sheets.WithTime(context.Background(), 500*time.Millisecond)
+	ctx = sheets.WithProgress(ctx, func(done, of int) { heard = heard || of > 0 && done <= of })
+	change, err = sheets.Within(ctx, func() (*sheets.Change, error) { return book.Run(slow) })
+	if err != nil {
+		panic(err)
+	}
+	last := sheets.Place{Sheet: "Units", Row: 5001, Col: 2}
+	why, _ := change.After.Why(last)
+	fmt.Println(change.After.Cell(last).Unknown, why, heard)
+
+	// Output:
+	// true Units!A1:A5001
+	// true not computed in the time allowed true
 }

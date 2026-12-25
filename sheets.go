@@ -65,6 +65,17 @@
 //
 // Query asks several workbooks together, in SQL, each by the name it is given.
 //
+// # What takes long
+//
+// Any of it can be ended: Within runs calls of this package until a context is done, and
+// gives ErrEnded then. WithTime gives formulas more time than the usual limit, or less, and
+// WithProgress tells how many are worked out. What there was no time for has no result,
+// which Cell.Unknown and Why say, and is not tried again until it is asked for so.
+//
+//	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+//	defer cancel()
+//	change, err := sheets.Within(ctx, func() (*sheets.Change, error) { return book.Run(cmds...) })
+//
 // # A CSV file
 //
 // A .csv file goes on being written the way it is: separator, decimal comma, quotes,
