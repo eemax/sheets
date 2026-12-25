@@ -405,11 +405,14 @@ func (r *HeldRun) Report() (report string, err error) {
 		// What is known of the two versions is known to the report too.
 		b := xlsx.Between(r.path, r.before, after)
 		defer b.End()
-		if s.after, r.unmadeReport = after.Data(); r.unmadeReport != nil {
-			return
+		s.after, r.unmadeReport = after.Data()
+		if r.unmadeReport == nil {
+			if s.before, r.unmadeReport = r.before.Data(); errors.Is(r.unmadeReport, fs.ErrNotExist) {
+				r.unmadeReport = nil
+			}
 		}
-		if s.before, r.unmadeReport = r.before.Data(); errors.Is(r.unmadeReport, fs.ErrNotExist) {
-			r.unmadeReport = nil
+		if fault.Is(r.unmadeReport) {
+			panic(r.unmadeReport) // of the moment, perhaps: who asks next has it made anew
 		} else if r.unmadeReport != nil {
 			return
 		}
