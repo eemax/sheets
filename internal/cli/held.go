@@ -11,6 +11,7 @@ import (
 
 	"github.com/eemax/sheets/internal/book"
 	"github.com/eemax/sheets/internal/fault"
+	"github.com/eemax/sheets/internal/grid"
 	"github.com/eemax/sheets/internal/words"
 	"github.com/eemax/sheets/internal/xlsx"
 )
@@ -102,7 +103,7 @@ func RunHeld(name string, st *xlsx.State, steps []HeldStep) (*HeldRun, error) {
 // commands on the file of the version before. Once one of them needed the file, they are
 // all run again on it, whatever they said and did.
 func runHeld(name string, st *xlsx.State, steps []HeldStep, led ledSteps) (*HeldRun, error) {
-	if st.Rowless() && !Whole {
+	if st.Rowless() && !Whole && !addsSheet(st, steps) {
 		r, by, err := runOn(name, st, steps, led, runKind{thin: true})
 		why := by.Why()
 		if why == "" {
@@ -117,6 +118,37 @@ func runHeld(name string, st *xlsx.State, steps []HeldStep, led ledSteps) (*Held
 	}
 	r, _, err := runOn(name, st, steps, led, runKind{})
 	return r, err
+}
+
+// addsSheet tells of one command that will need the whole file for sure, for it makes a sheet
+// or takes one's name or rows: run without the rows first, it would do its work twice, a
+// query's SQL too. What it does not see is found by the run itself.
+func addsSheet(st *xlsx.State, steps []HeldStep) bool {
+	if len(steps) != 1 || len(steps[0].Args) < 2 {
+		return false
+	}
+	args := steps[0].Args
+	switch args[0] {
+	case "sheet":
+		return slices.Contains([]string{"add", "copy", "rename", "delete"}, args[1])
+	case "query":
+		for i, a := range args {
+			into, ok := strings.CutPrefix(a, "--into=")
+			if a == "--into" && i+1 < len(args) {
+				into, ok = args[i+1], true
+			}
+			if !ok {
+				continue
+			}
+			wb, err := st.Cells()
+			if err != nil {
+				return false
+			}
+			r, err := grid.ParseRef(into, func(n string) bool { return wb.Sheet(n) != nil })
+			return err == nil && r.Sheet != "" && wb.Sheet(r.Sheet) == nil
+		}
+	}
+	return false
 }
 
 // Whole has every command run on the workbook's file, and WentWhole is told why one was:
