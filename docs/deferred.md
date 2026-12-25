@@ -111,6 +111,8 @@ from here when there is time; the reasons still apply unless noted.
   A column put into or taken out of an Excel table alone (`cols insert 'Sales[Net]'`) and its
   total row take 15 to 25 s there: they move cells beside rows that stay, with every
   attribute, in the rows as excelize holds them. A column of the sheet goes the quick way.
+  A sort of a file whose rows hold formulas is written by the full editor cell by cell: 20 to
+  30 s there (1.5 s on a workbook held in memory).
   So does any command on a workbook that already holds array formulas, or formulas with no
   stored result: what they give is only known with all of the file at hand.
 
