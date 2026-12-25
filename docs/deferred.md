@@ -112,7 +112,9 @@ from here when there is time; the reasons still apply unless noted.
   total row take 7 to 10 s there: they move cells beside rows that stay, with every
   attribute, in the rows as excelize holds them. A column of the sheet goes the quick way.
   A sort of a file whose rows hold formulas is written by the full editor cell by cell: 8 s
-  there (0.8 s on a workbook held in memory).
+  there (0.8 s on a workbook held in memory). Where every row holds a formula, deleting,
+  moving or hiding a sheet and making a table a range take 3.7 to 5.5 s on a file, 3 to 4.5
+  times a value: every formula may name what goes.
 - **A workbook that holds an array formula, or a formula with no stored result,** goes the full way
   whatever the command: what such formulas give is only known with all of the file at hand. On
   60,000 rows a cell made bold takes 1.3 s. One without results (openpyxl writes none) is over
