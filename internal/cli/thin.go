@@ -38,8 +38,9 @@ func thinOnDisk(args []string) bool {
 }
 
 // batchedThin are the other commands a batch may have a line of and go from line to line
-// without the rows: they are streamed when they stand alone, or change nothing.
-var batchedThin = map[string]bool{"set": true, "write": true, "name": true, "sort": true, "read": true, "peek": true, "info": true, "find": true}
+// without the rows: they are streamed when they stand alone, or change nothing. Not info,
+// which says how large the file is.
+var batchedThin = map[string]bool{"set": true, "write": true, "name": true, "sort": true, "read": true, "peek": true, "find": true}
 
 // thinBatch is thinOnDisk for a batch: args are those of do, and read gives a file it names,
 // or what stands on its input for "".
