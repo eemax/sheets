@@ -11,14 +11,32 @@ import "slices"
 // OwnRow comes before a cell is set.
 func (s *Sheet) Share() *Sheet {
 	c := *s
-	c.rows = slices.Clone(s.rows)
+	c.rows, c.lent = slices.Clone(s.rows), false
 	c.ownLists()
 	return &c
+}
+
+// Lend is Share of a sheet that is not changed any more, as those of a version are: the
+// list of its rows is copied once one of them is changed, which most acts do in no sheet.
+func (s *Sheet) Lend() *Sheet {
+	c := *s
+	c.lent = true
+	c.ownLists()
+	return &c
+}
+
+// OwnList has the sheet hold the list of its rows alone. All that changes the list does so
+// first; work side by side has it done before.
+func (s *Sheet) OwnList() {
+	if s.lent {
+		s.rows, s.lent = slices.Clone(s.rows), false
+	}
 }
 
 // OwnRow has the sheet hold the cells of a row alone.
 func (s *Sheet) OwnRow(row int) {
 	if row >= 1 && row <= len(s.rows) {
+		s.OwnList()
 		s.rows[row-1] = slices.Clone(s.rows[row-1])
 	}
 }
@@ -35,6 +53,7 @@ func (s *Sheet) OwnRowOf(own *Own, row, col int) {
 	if row < 1 || row > len(s.rows) {
 		return
 	}
+	s.OwnList()
 	was := s.rows[row-1]
 	now := own.Cells(max(len(was), col))[:len(was)]
 	copy(now, was)
@@ -57,6 +76,7 @@ func (s *Sheet) PutRow(row int, cells []Cell) {
 	if len(cells) == 0 && row > len(s.rows) {
 		return
 	}
+	s.OwnList()
 	for len(s.rows) < row {
 		s.rows = append(s.rows, nil)
 	}
@@ -68,12 +88,14 @@ func (s *Sheet) PutRow(row int, cells []Cell) {
 // cells alone, not what the sheet says of its rows.
 func (s *Sheet) PutRows(at, n int) {
 	if at <= len(s.rows) {
+		s.OwnList()
 		s.rows = slices.Insert(s.rows, at-1, make([][]Cell, n)...)
 	}
 }
 
 func (s *Sheet) TakeRows(from, to int) {
 	if from <= len(s.rows) {
+		s.OwnList()
 		s.rows = slices.Delete(s.rows, from-1, min(to, len(s.rows)))
 	}
 }
@@ -108,6 +130,7 @@ func (s *Sheet) TakeCols(c1, c2, from, to int) {
 }
 
 func (s *Sheet) eachAnew(from, to int, size func(row []Cell) int, fill func(now, row []Cell)) {
+	s.OwnList()
 	var room []Cell
 	for i := max(from, 1) - 1; i < min(to, len(s.rows)); i++ {
 		n := size(s.rows[i])
@@ -241,8 +264,9 @@ func PutLevel(levels []Level, n, level int) []Level {
 // Hold has the sheet hold the rows of o, cells and what is said of rows, in place of its
 // own: o may be changed after, having shared its rows (Share), and s with it is not.
 func (s *Sheet) Hold(o *Sheet) {
-	c := o.Share()
-	s.rows, s.maxCol = c.rows, 0
+	o.lent = true // whichever of them is changed first has a list of its own
+	c := o.Lend()
+	s.rows, s.lent, s.maxCol = c.rows, true, 0
 	for _, row := range s.rows {
 		s.maxCol = max(s.maxCol, len(row))
 	}

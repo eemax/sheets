@@ -123,7 +123,7 @@ func (e *Editor) lineOwn(sheet string, row int) newLine {
 		to := e.styledTo[s.Name]
 		if to == nil {
 			to = map[int]int{}
-			for _, c := range lay.cells {
+			for _, c := range lay.styledCells() {
 				to[c.R1] = max(to[c.R1], c.C2)
 			}
 			e.styledTo[s.Name] = to
@@ -243,7 +243,7 @@ func (e *Editor) lastRow(sheet string) int {
 	}
 	for name, lay := range e.layouts {
 		if lay != nil && strings.EqualFold(name, sheet) {
-			for _, c := range lay.cells {
+			for _, c := range lay.styledCells() {
 				last = max(last, c.R1+grow)
 			}
 			for _, r := range lay.rows {

@@ -165,7 +165,7 @@ func openThin(st *State, by *Thin) (*thinRows, *facts, []byte, error) {
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	wb, kept, err := st.laid()
+	wb, lays, err := st.laid()
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -179,13 +179,19 @@ func openThin(st *State, by *Thin) (*thinRows, *facts, []byte, error) {
 		return nil, nil, nil, nil
 	}
 	r := &thinRows{by: by, sheets: map[string]*thinSheet{}, names: map[string]*thinSheet{}, looks: f.looks, was: wb, from: st}
-	for _, l := range st.layouts() {
+	kept := lays
+	if lays == nil {
+		lays = st.layouts() // of a state typed into
+	}
+	for _, l := range lays {
 		r.metas = r.metas || l != nil && l.valueMeta
 	}
 	for _, sh := range wb.Sheets {
 		k := strings.ToLower(sh.Name)
 		s := newThinSheet(by, sh, f.looks[k])
-		if l := kept[sh.Name]; l != nil && l.sight != nil && l.sight.err == nil && !l.sight.cells.every {
+		if l := kept[sh.Name]; l != nil && l.unseen != nil {
+			s.sizes = l.fitted
+		} else if l != nil && l.sight != nil && l.sight.err == nil && !l.sight.cells.every {
 			s.fits(l.sight.cells.sizes)
 		} else if s.sizes, err = f.sizesOf(st, sh.Name); err != nil {
 			by.not(err.Error())
@@ -223,7 +229,7 @@ func thinly(path string, st *State, by *Thin) (*Editor, error) {
 		}
 		for name, l := range own {
 			if o := lays[name]; o != nil {
-				l.cells, l.jumbled, l.rows, l.spills, l.valueMeta = o.cells, o.jumbled, o.rows, o.spills, o.valueMeta
+				l.cells, l.runs, l.jumbled, l.rows, l.spills, l.valueMeta = o.cells, o.runs, o.jumbled, o.rows, o.spills, o.valueMeta
 			}
 		}
 		lays = own
@@ -231,7 +237,7 @@ func thinly(path string, st *State, by *Thin) (*Editor, error) {
 	now := *r.was
 	now.Path, now.Sheets, now.Names = "", slices.Clone(now.Sheets), slices.Clone(now.Names)
 	for i, sh := range now.Sheets { // the editor changes what it knows of them
-		now.Sheets[i] = sh.Share()
+		now.Sheets[i] = sh.Lend()
 	}
 	e := &Editor{path: path, styles: map[string]int{}, unshare: map[string]bool{}, extent: map[string]grid.Range{}, patches: newPatches(), hasDrawings: map[string]bool{}}
 	e.wb, e.layouts, e.data, e.thin, e.thinPlain = &now, lays, data, r, map[string]bool{}
@@ -262,24 +268,33 @@ func thinly(path string, st *State, by *Thin) (*Editor, error) {
 
 // thinNo tells why a workbook is one whose acts need its file, "" where they do not.
 func thinNo(f *facts, wb *grid.Workbook) string {
+	if why := thinNoCells(wb); why != "" {
+		return why
+	}
 	switch {
 	case f.slow != "":
 		return f.slow
-	case wb.Resolver != nil:
-		return "it has formulas without a result"
 	case f.reads == nil:
 		return "what its formulas read is not known"
 	case len(f.reads.x.always) > 0:
 		return "a formula gives something else each time" // when the file is written, too
 	}
-	for _, sh := range wb.Sheets {
-		if len(sh.Arrays)+len(sh.WhatIf)+len(sh.Spills) > 0 {
-			return "it holds array formulas"
-		}
-	}
 	for name := range f.parts {
 		if wb.Sheet(name) == nil {
 			return "a sheet of it is none of cells"
+		}
+	}
+	return ""
+}
+
+// thinNoCells is what of that its cells tell alone.
+func thinNoCells(wb *grid.Workbook) string {
+	if wb.Resolver != nil {
+		return "it has formulas without a result"
+	}
+	for _, sh := range wb.Sheets {
+		if len(sh.Arrays)+len(sh.WhatIf)+len(sh.Spills) > 0 {
+			return "it holds array formulas"
 		}
 	}
 	return ""
@@ -314,7 +329,7 @@ func (f *facts) sizesOf(st *State, sheet string) ([]RowSize, error) {
 // workbook is the workbook as it stands, as reading its file would give it: p is its
 // package without rows.
 func (r *thinRows) workbook(p *pkg, was *grid.Workbook) (*grid.Workbook, map[string]*layout, []uint16, error) {
-	p.withLooks = true
+	p.withLooks, p.rowless = true, true
 	wb, lays, _, err := p.parse()
 	if err != nil {
 		return nil, nil, nil, err
@@ -369,7 +384,7 @@ func (s *thinSheet) format(fmts []uint16) {
 		return
 	}
 	s.restyled = false
-	sideBySideIn(min(len(s.own), s.sh.Rows()), 2048, func(from, to int) {
+	s.eachRow(min(len(s.own), s.sh.Rows()), ownCellsOf|ownLooksOf, func(from, to int) {
 		for i := from; i < to; i++ {
 			if s.own[i]&(ownCellsOf|ownLooksOf) == 0 {
 				continue
@@ -398,12 +413,34 @@ func (s *thinSheet) format(fmts []uint16) {
 	})
 }
 
-func (s *thinSheet) pending() bool {
-	found := false
-	for row := 1; row <= s.sh.Rows() && !found; row++ {
-		found = s.sh.RowPending(row)
+// eachRow has work go over the rows from 0 to n of which some have one of the marks what:
+// one by one where they are few, for starting work beside takes longer then, and otherwise
+// all of them, in parts.
+func (s *thinSheet) eachRow(n int, what uint8, work func(from, to int)) {
+	const few = 512
+	at := make([]int, 0, few)
+	for i, own := range s.own[:min(n, len(s.own))] {
+		if own&what == 0 {
+			continue
+		}
+		if len(at) == few {
+			sideBySideIn(n, 2048, work)
+			return
+		}
+		at = append(at, i)
 	}
-	return found
+	for _, i := range at {
+		work(i, i+1)
+	}
+}
+
+func (s *thinSheet) pending() bool {
+	for row := 1; row <= s.sh.Rows(); row++ {
+		if (s.moved || row > len(s.own) || s.own[row-1]&changedOf != 0) && s.sh.RowPending(row) {
+			return true // no other is: the version before had all its results (see thinNo)
+		}
+	}
+	return false
 }
 
 // store gives formulas the results a save stores; false where one is no formula's.
@@ -430,11 +467,20 @@ func (s *thinSheet) store(res map[string]grid.Cell) bool {
 }
 
 // kept are the looks of the rows as a file has them: without cells that hold nothing and
-// have no look, and without rows that say nothing at the end.
+// have no look, and without rows that say nothing at the end. The edit is over then: the
+// list of looks is the next version's.
 func (s *thinSheet) kept() []lineLook {
-	rows := slices.Clone(s.looks)
-	if s.loaded {
-		sideBySideIn(len(rows), 4096, func(from, to int) {
+	if s.loaded && (s.touched || !s.clean) {
+		s.ownList()
+	}
+	s.lent = true
+	rows := s.looks
+	if s.loaded && (s.touched || !s.clean) {
+		each := func(work func(from, to int)) { sideBySideIn(len(rows), 4096, work) }
+		if s.clean && !s.moved { // the others are as the version before had them
+			each = func(work func(from, to int)) { s.eachRow(len(rows), changedOf, work) }
+		}
+		each(func(from, to int) {
 			lines := &lineStyles{}
 			var line []int32
 			for i := from; i < to; i++ {
@@ -466,6 +512,24 @@ func (s *thinSheet) kept() []lineLook {
 		rows = rows[:n-1]
 	}
 	return rows
+}
+
+// stillFitted are the rows as high as their text took, but for those given a height since.
+func (s *thinSheet) stillFitted(rows []lineLook) (out []RowSize) {
+	for _, z := range s.sizes {
+		for row := z.From; row <= z.To; row++ {
+			if row <= len(rows) && rows[row-1].height != "" {
+				if z.From < row {
+					out = append(out, RowSize{From: z.From, To: row - 1, Height: z.Height, Hidden: z.Hidden, Fitted: true, Style: z.Style})
+				}
+				z.From = row + 1
+			}
+		}
+		if z.From <= z.To {
+			out = append(out, z)
+		}
+	}
+	return out
 }
 
 // sight is what a Sight is made of (see sightPart), as reading the sheet's part would
@@ -646,13 +710,16 @@ func (r *thinRows) next(list []zipPart, was []byte, results map[string]map[strin
 	for _, sh := range wb.Sheets {
 		s, l := r.sheet(sh.Name), lays[sh.Name]
 		rows := s.kept()
-		l.looks.rows, l.valueMeta = rows, r.metas
+		l.looks.rows, l.looks.clean, l.valueMeta = rows, s.loaded || s.clean && !s.touched, r.metas
 		for i := range rows {
 			if rows[i].style > 0 {
 				l.rows = append(l.rows, i+1)
 			}
 		}
-		l.sight = s.sight(rows, ends[sh.Name][0], ends[sh.Name][1])
+		// Of a version in the midst of a batch nobody asks what it looks like.
+		l.fitted = s.stillFitted(rows)
+		as, head, tail := &thinSheet{sh: sh, sizes: l.fitted}, ends[sh.Name][0], ends[sh.Name][1]
+		l.sight, l.unseen = nil, &unseenSight{make: func() *sightPart { return as.sight(rows, head, tail) }}
 	}
 	return &State{grid: wb, lays: lays, rowless: data, sound: true}, nil
 }
@@ -682,7 +749,7 @@ func (st *State) laidAs(looks map[string]*sheetLooks) map[string]*layout {
 			return nil
 		}
 		c := *l
-		c.looks, c.sight = looks[strings.ToLower(name)].flat(), nil
+		c.looks, c.sight, c.unseen, c.fitted = looks[strings.ToLower(name)].flat(), nil, nil, nil
 		out[name] = &c
 	}
 	return out
@@ -737,6 +804,9 @@ func (e *Editor) thinNext() (*State, error) {
 	e.warnings = append(e.warnings, e.patches.renameNotes()...)
 	if e.structural {
 		e.warnOfRefs(e.wb, st.grid)
+	}
+	if e.res.still {
+		st.as(r.from)
 	}
 	return st.from(e.res), nil
 }

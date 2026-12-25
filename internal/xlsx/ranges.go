@@ -97,7 +97,7 @@ func stretched(r, ext grid.Range, lay *layout, s *grid.Sheet) grid.Range {
 		return r
 	}
 	if lay != nil {
-		for _, c := range lay.cells {
+		for _, c := range lay.styledCells() {
 			ext = ext.Union(c)
 		}
 		if s != nil {

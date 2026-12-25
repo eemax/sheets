@@ -152,8 +152,8 @@ func (st *State) sightParts() map[string]*sightPart {
 	}
 	out := map[string]*sightPart{}
 	for name, l := range lays {
-		if l.sight != nil {
-			out[name] = l.sight
+		if s := l.sighted(); s != nil {
+			out[name] = s
 		}
 	}
 	return out

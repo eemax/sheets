@@ -1067,7 +1067,7 @@ func stripStyles(f *sheetFile, sheet string, lay *layout) error {
 			return err
 		}
 	}
-	for _, c := range lay.cells {
+	for _, c := range lay.styledCells() {
 		if err := f.SetCellStyle(sheet, grid.CellName(c.R1, c.C1), grid.CellName(c.R1, c.C2), 0); err != nil {
 			return err
 		}

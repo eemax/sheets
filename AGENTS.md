@@ -95,6 +95,12 @@ and CSV files without Excel. Module `github.com/eemax/sheets`.
     what the act wrote around the rows as they stand, and writes only rows that are
     otherwise now. A batch goes from version to version and is spliced once (`madeSince`,
     `Batch.Settle`). A new command goes the full way until it stands in `thinCommands`.
+  - What one act costs may not grow with the rows it leaves alone: thirty cells made bold are
+    thirty commands. So a list by row is lent and copied before it is first written
+    (`grid.Sheet.Lend`, `thinSheet.ownList`: whoever writes to one asks for its own first), what
+    a version looks like is worked out when asked (`layout.sighted`, `styledCells`), and an act
+    that changed no value and no formula hands on what is known of them (`State.still`).
+    `TestLooksOfABatchAreHandedOn` holds it.
   - The cells and the layouts of a version are asked for together (`State.laid`): it may be put
     aside between two questions.
   - `TestSameness` (the root) holds all of it: random chains of acts, their files asked for at
@@ -141,6 +147,10 @@ and CSV files without Excel. Module `github.com/eemax/sheets`.
 - **Old build against new:** `scripts/compare-builds.py OLD NEW FOLDER` edits
   real workbooks with both, and with both editors (200 books take about a
   minute).
+- **Old build against new, any command:** `go run ./internal/compare OLD NEW FOLDER` has both
+  make the same random edits (looks, notes, links, rules, views, copies, moves, lines) and
+  compares what they say and every part of the file. 600 take half a minute; a difference is
+  printed with the seed that makes it again.
 - **Two builds, looking:** `scripts/compare-output.py OLD NEW FOLDER` compares
   every byte that reading, converting and drawing give, and random edits of
   made-up CSV files.

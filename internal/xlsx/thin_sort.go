@@ -132,7 +132,7 @@ func (s *thinSheet) sortedLooks(r grid.Range, perm []int, touched *CellSet) ([]l
 // put gives the sheet of a sort its rows.
 func (o *rowsSorted) put(now *grid.Sheet) {
 	t := o.thin.rows.sheet(o.sheet)
-	t.touched, t.looks = true, o.thin.looks
+	t.touched, t.moved, t.looks, t.lent = true, true, o.thin.looks, false
 	for row := o.r.R1; row <= min(o.r.R2, now.Rows()); row++ {
 		t.sh.PutRow(row, now.Row(row))
 	}
@@ -264,7 +264,7 @@ func (e *Editor) sortRows(sheet string, r grid.Range, perm, to []int) (bool, err
 			t.own[row-1] |= ownCellsOf
 		}
 	}
-	t.sh, t.looks, t.touched = now, looks, true
+	t.sh, t.looks, t.lent, t.touched, t.moved = now, looks, false, true, true
 	t.long = max(t.long, r.R2)
 	e.changed.JoinSheet(key, sheet, touched)
 	e.edits++

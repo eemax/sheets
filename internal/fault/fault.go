@@ -173,6 +173,9 @@ func (o *Once) Do(fn func()) {
 	}
 }
 
+// Done tells whether it was, well or not.
+func (o *Once) Done() bool { return o.done.Load() }
+
 func (o *Once) do(fn func()) {
 	o.mu.Lock()
 	defer o.mu.Unlock()

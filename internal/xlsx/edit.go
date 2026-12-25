@@ -595,7 +595,7 @@ func (e *Editor) Evaluate(sheet string, row, col int) (v grid.Cell, note string,
 	}
 	// A formula not reached by this session's changes: the result the
 	// file stores, if it holds one.
-	if f := e.resFormulas[keyOf(sheet, row, col)]; f != nil {
+	if f := e.formulaThen(sheet, row, col); f != nil {
 		if f.unprefixed {
 			return grid.Cell{}, unprefixedNote(f.text), false
 		}
@@ -612,6 +612,19 @@ func (e *Editor) Evaluate(sheet string, row, col int) (v grid.Cell, note string,
 		}
 	}
 	return grid.Cell{}, "no such sheet", false
+}
+
+// formulaThen is the formula of a cell as the results were worked out, nil for none.
+func (e *Editor) formulaThen(sheet string, row, col int) *formulaAt {
+	if !e.res.still {
+		return e.resFormulas[keyOf(sheet, row, col)]
+	}
+	if s := e.wb.Sheet(sheet); s != nil {
+		if c := s.At(row, col); c != nil && c.Formula != "" {
+			return formulaOf(e.wb, s, row, col, c)
+		}
+	}
+	return nil
 }
 
 // Save writes the workbook atomically, or with dryRun only works out what

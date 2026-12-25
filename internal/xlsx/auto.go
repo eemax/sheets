@@ -79,24 +79,8 @@ func (a *Auto) full() (*Editor, error) {
 	if a.e != nil {
 		return a.e, nil
 	}
-	if by := thinOf(a.path); by != nil && a.s.st != nil {
-		switch {
-		case len(a.s.ops)+a.s.changed.Len() > 0 || a.s.filtered != nil || a.s.sorted != nil:
-			by.whole("the edit began with rows")
-		case by.Why() == "":
-			e, err := thinly(a.path, a.s.st, by)
-			if err != nil {
-				return nil, err
-			}
-			if e != nil {
-				if b := held(a.path); b != nil {
-					e.thin.files = b.files
-				}
-				e.budget, e.reads = a.s.budget, a.s.st.told()
-				a.e, a.s = e, nil
-				return e, nil
-			}
-		}
+	if e, err := a.thin(); e != nil || err != nil {
+		return e, err
 	}
 	if err := a.s.settle(); err != nil {
 		return nil, err
@@ -171,10 +155,41 @@ func (a *Auto) full() (*Editor, error) {
 	return e, nil
 }
 
-// Fully hands the session to the full editor now: what it does in the end alone is best
-// begun with it, as it has no rows to be told of then.
+// thin hands the session to the full editor without the rows of the workbook; nil where it
+// has to have them.
+func (a *Auto) thin() (*Editor, error) {
+	by := thinOf(a.path)
+	if by == nil || a.s.st == nil || by.Why() != "" {
+		return nil, nil
+	}
+	if why := thinNoCells(a.s.wb); why != "" { // told of what is read, before more is worked out
+		by.not(why)
+		return nil, nil
+	}
+	if len(a.s.ops)+a.s.changed.Len() > 0 || a.s.filtered != nil || a.s.sorted != nil {
+		by.whole("the edit began with rows")
+		return nil, nil
+	}
+	e, err := thinly(a.path, a.s.st, by)
+	if e == nil || err != nil {
+		return nil, err
+	}
+	if b := held(a.path); b != nil {
+		e.thin.files = b.files
+	}
+	e.budget, e.reads = a.s.budget, a.s.st.told()
+	a.e, a.s = e, nil
+	return e, nil
+}
+
+// Fully hands the session to the full editor now, where that goes without the rows of the
+// workbook: what it does in the end alone is best begun with it, as it has no rows to be
+// told of then. With them it costs more than streaming, which goes on.
 func (a *Auto) Fully() error {
-	_, err := a.full()
+	if a.e != nil {
+		return nil
+	}
+	_, err := a.thin()
 	return err
 }
 

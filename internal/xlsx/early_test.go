@@ -71,6 +71,7 @@ func TestSightBesideCells(t *testing.T) {
 		for sheet, l := range st.layouts() {
 			w := *lays[sheet]
 			w.looks, w.sight = nil, nil
+			l.cells, l.runs = l.styledCells(), nil
 			if len(w.cells) == 0 && len(l.cells) == 0 {
 				w.cells, l.cells = nil, nil
 			}

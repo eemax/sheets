@@ -48,6 +48,12 @@ type State struct {
 	factsMu sync.Mutex
 	facts   *facts
 	reads   atomic.Pointer[reading] // what the edit that made it knew of its formulas, until its facts are known
+	// still tells that the act that made it left every formula as it was, and reads is what
+	// they read then: they are not gone through again to find that out.
+	still bool
+
+	usedMu sync.Mutex
+	used   map[string]grid.Range // what of its sheets is in use, by name, as it was asked for
 
 	sightMu  sync.Mutex // see sight_state.go
 	sight    *Sight
@@ -321,7 +327,30 @@ func (st *State) from(res *calcResult) *State {
 			r.acyclic = !res.cycle && !r.linked
 		}
 		st.reads.Store(&r)
+		st.still = res.still
 	}
+	return st
+}
+
+// usedOf is what of a sheet is in use, found once.
+func (st *State) usedOf(s *grid.Sheet) grid.Range {
+	st.usedMu.Lock()
+	defer st.usedMu.Unlock()
+	r, ok := st.used[s.Name]
+	if !ok {
+		if r = s.Used(); st.used == nil {
+			st.used = map[string]grid.Range{}
+		}
+		st.used[s.Name] = r
+	}
+	return r
+}
+
+// as has a state take what is known of the one before, whose cells it has.
+func (st *State) as(before *State) *State {
+	before.usedMu.Lock()
+	defer before.usedMu.Unlock()
+	st.used = maps.Clone(before.used)
 	return st
 }
 
@@ -491,9 +520,9 @@ func (st *State) layouts() map[string]*layout {
 		c := *l
 		c.cells, c.rows, c.tables, c.links = slices.Clone(l.cells), slices.Clone(l.rows), slices.Clone(l.tables), slices.Clone(l.links)
 		if l.looks != nil {
-			c.cells = l.looks.styled()
+			c.runs = &styledRuns{looks: l.looks}
 		}
-		c.spills, c.looks, c.sight = maps.Clone(l.spills), nil, nil
+		c.spills, c.looks, c.sight, c.unseen, c.fitted = maps.Clone(l.spills), nil, nil, nil, nil
 		out[name] = &c
 	}
 	return out

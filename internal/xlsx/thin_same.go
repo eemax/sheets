@@ -65,7 +65,17 @@ func (st *State) AsFile(data []byte) error {
 			return fmt.Errorf("%s: %w", k, err)
 		}
 	}
+	// What an act that changed no cell handed on is what would be found.
+	if f.reads != nil && g.reads != nil && !(f.reads.rs.moved && f.reads.spans) {
+		list := (&StreamEditor{wb: b}).formulasRead()
+		if setCalc(list, g.reads.rs); !f.reads.tells(list, g.reads.rs) {
+			return errors.New("what its formulas read is not what those of its file do")
+		}
+	}
 	for _, sh := range b.Sheets {
+		if r := st.usedOf(sh); r != sh.Used() {
+			return fmt.Errorf("%s: %v is in use, in its file %v", sh.Name, r, sh.Used())
+		}
 		r1, err1 := st.Rules(sh.Name)
 		r2, err2 := now.Rules(sh.Name)
 		if fmt.Sprint(err1) != fmt.Sprint(err2) || !reflect.DeepEqual(r1, r2) {
@@ -102,7 +112,7 @@ func sameBooks(a, b *grid.Workbook) error {
 		// All else a sheet says, by its fields.
 		v, w := reflect.ValueOf(s).Elem(), reflect.ValueOf(t).Elem()
 		for k := range v.NumField() {
-			if name := v.Type().Field(k).Name; name != "rows" && name != "maxCol" {
+			if name := v.Type().Field(k).Name; name != "rows" && name != "maxCol" && name != "lent" {
 				if x, y := fmt.Sprintf("%+v", v.Field(k)), fmt.Sprintf("%+v", w.Field(k)); x != y {
 					return fmt.Errorf("%s: %s %s", s.Name, name, apart(x, y))
 				}

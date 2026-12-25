@@ -191,6 +191,9 @@ func (s *StreamEditor) overlay(r *thinRows, list []zipPart, made map[string]map[
 			}
 			return lineLook{style: -1}
 		}
+		if len(made[k]) > 0 {
+			t.ownList()
+		}
 		for row := range made[k] {
 			l := lookOf(row)
 			for len(t.looks) < row {

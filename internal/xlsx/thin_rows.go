@@ -115,8 +115,15 @@ type thinSheet struct {
 	own  []uint8 // by row: which of what it holds is this edit's alone
 	// looks are by row, from 1; what a file says of its columns is the head's.
 	looks   []lineLook
+	lent    bool // the list looks is a version's: see ownList
 	touched bool // something was changed at all
-	loaded  bool // excelize would have read it, and written it anew
+	// clean tells that the looks were what a save leaves of them (see kept) but for the rows
+	// written to since.
+	clean bool
+	// moved tells that rows, or what they hold, went elsewhere: which of them were written
+	// to does not tell any more which are otherwise.
+	moved  bool
+	loaded bool // excelize would have read it, and written it anew
 	// sizes are the rows whose height is what their text took when Excel last showed it.
 	sizes []RowSize
 	// restyled tells that cells have other styles than the version's: their number
@@ -143,15 +150,23 @@ type lineMove struct {
 const (
 	ownCellsOf uint8 = 1 << iota
 	ownLooksOf
+	changedOf // something of it was written, whose it is by now
 )
 
 func newThinSheet(by *Thin, sh *grid.Sheet, looks *sheetLooks) *thinSheet {
-	s := &thinSheet{by: by, sh: sh.Share(), far: map[int]int{}}
+	s := &thinSheet{by: by, sh: sh.Lend(), far: map[int]int{}}
 	if looks != nil {
-		s.looks = slices.Clone(looks.flat().rows)
+		s.looks, s.lent, s.clean = looks.flat().rows, true, looks.clean && len(looks.over) == 0
 	}
 	s.own = make([]uint8, max(sh.Rows(), len(s.looks)))
 	return s
+}
+
+// ownList has the list of looks be this edit's alone, before it is changed.
+func (s *thinSheet) ownList() {
+	if s.lent {
+		s.looks, s.lent = slices.Clone(s.looks), false
+	}
 }
 
 // first is where the value of a cell is: in the first of the merged cells it lies in.
@@ -211,7 +226,7 @@ func (s *thinSheet) mark(row int, what uint8) (had bool) {
 		s.own = append(s.own, ownCellsOf|ownLooksOf)
 	}
 	had = s.own[row-1]&what != 0
-	s.own[row-1] |= what
+	s.own[row-1] |= what | changedOf
 	s.touched = true
 	return had
 }
@@ -307,6 +322,7 @@ func (s *thinSheet) look(row int) lineLook {
 
 // ownLook is a row's look to change, its cells reaching to column to.
 func (s *thinSheet) ownLook(row, to int) *lineLook {
+	s.ownList()
 	for len(s.looks) < row {
 		s.looks = append(s.looks, lineLook{style: -1})
 	}
@@ -428,6 +444,8 @@ func (s *thinSheet) show(row int, visible bool) {
 // Lines.
 
 func (s *thinSheet) putRows(at, n int) {
+	s.moved = true
+	s.ownList()
 	s.moves = append(s.moves, lineMove{false, at, n})
 	s.touched, s.mergesKnown = true, false
 	s.sh.PutRows(at, n)
@@ -441,6 +459,8 @@ func (s *thinSheet) putRows(at, n int) {
 }
 
 func (s *thinSheet) takeRows(from, to int) {
+	s.moved = true
+	s.ownList()
 	s.moves = append(s.moves, lineMove{false, from, from - to - 1})
 	s.touched, s.mergesKnown = true, false
 	s.sh.TakeRows(from, to)
@@ -528,7 +548,8 @@ func (s *thinSheet) takeCols(c1, c2 int) {
 
 // eachCols changes the rows that reach column at, several at once.
 func (s *thinSheet) eachCols(cells func(sh *grid.Sheet, from, to int), at int, looks func([]int32) []int32) *grid.Sheet {
-	s.touched, s.mergesKnown, s.cols = true, false, nil
+	s.touched, s.moved, s.mergesKnown, s.cols = true, true, false, nil
+	s.sh.OwnList()
 	sideBySideIn(s.sh.Rows(), 4096, func(from, to int) { cells(s.sh, from+1, to) })
 	s.eachLooks(func(l *lineLook, kept func([]int32, func([]int32) []int32) []int32) {
 		if len(l.cells) >= at {
@@ -541,6 +562,8 @@ func (s *thinSheet) eachCols(cells func(sh *grid.Sheet, from, to int), at int, l
 // eachLooks changes the looks of all rows, several at once. Rows that look the same hold
 // one list between them: kept gives what fn makes of such a list, made once.
 func (s *thinSheet) eachLooks(fn func(l *lineLook, kept func(cells []int32, make func([]int32) []int32) []int32)) {
+	s.moved = true
+	s.ownList()
 	sideBySideIn(len(s.looks), 4096, func(from, to int) {
 		made := map[*int32][]int32{}
 		lines := &lineStyles{}

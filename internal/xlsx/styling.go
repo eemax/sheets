@@ -31,11 +31,19 @@ func (e *Editor) used(sheet string) grid.Range {
 		}
 	}
 	if s := e.wb.Sheet(sheet); s != nil {
-		if u := s.Used(); !u.Empty() {
+		if u := e.extentOf(s); !u.Empty() {
 			return u
 		}
 	}
 	return grid.Range{R1: 1, C1: 1, R2: 1, C2: 1}
+}
+
+// extentOf is what of a sheet as read is in use.
+func (e *Editor) extentOf(s *grid.Sheet) grid.Range {
+	if e.thin != nil && e.sameCells() {
+		return e.thin.from.usedOf(s)
+	}
+	return s.Used()
 }
 
 func (e *Editor) styler() *styler {

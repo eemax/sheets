@@ -100,6 +100,7 @@ type Sheet struct {
 	WhatIf []Range
 	rows   [][]Cell
 	maxCol int
+	lent   bool // the list rows is another sheet's too: see Lend
 }
 
 // Note is a note on a cell: an Excel note, or a comment thread (Excel
@@ -265,7 +266,7 @@ func NewSheet(name string) *Sheet { return &Sheet{Name: name} }
 // the other.
 func (s *Sheet) Clone() *Sheet {
 	c := *s
-	c.rows = make([][]Cell, len(s.rows))
+	c.rows, c.lent = make([][]Cell, len(s.rows)), false
 	for i, r := range s.rows {
 		c.rows[i] = append([]Cell(nil), r...)
 	}
@@ -276,7 +277,7 @@ func (s *Sheet) Clone() *Sheet {
 // those of one leaves the other; it shares the rest.
 func (s *Sheet) CloneRows(from, to int) *Sheet {
 	c := *s
-	c.rows = append([][]Cell(nil), s.rows...)
+	c.rows, c.lent = append([][]Cell(nil), s.rows...), false
 	for i := max(from, 1); i <= min(to, len(c.rows)); i++ {
 		c.rows[i-1] = append([]Cell(nil), c.rows[i-1]...)
 	}
@@ -296,7 +297,8 @@ func (wb *Workbook) ShareRows(o *Workbook) {
 			continue
 		}
 		for i := range min(len(s.rows), len(was.rows)) {
-			if len(s.rows[i]) > 0 && slices.Equal(s.rows[i], was.rows[i]) {
+			if len(s.rows[i]) > 0 && !s.SharesRow(was, i+1) && slices.Equal(s.rows[i], was.rows[i]) {
+				s.OwnList()
 				s.rows[i] = was.rows[i]
 			}
 		}
@@ -305,6 +307,7 @@ func (wb *Workbook) ShareRows(o *Workbook) {
 
 // Set stores a cell, growing the sheet as needed.
 func (s *Sheet) Set(row, col int, c Cell) {
+	s.OwnList()
 	for len(s.rows) < row {
 		s.rows = append(s.rows, nil)
 	}
@@ -326,6 +329,7 @@ func (s *Sheet) Set(row, col int, c Cell) {
 // Take adds what was read of the rows of a sheet that follow s's: row 1 of o
 // is the one after base.
 func (s *Sheet) Take(o *Sheet, base int) {
+	s.OwnList()
 	for i, r := range o.rows {
 		row := base + i + 1
 		if r == nil {
@@ -368,7 +372,7 @@ func (s *Sheet) Take(o *Sheet, base int) {
 // Unshare has the sheet hold its formulas' rows alone: others may go on reading those
 // they were given.
 func (s *Sheet) Unshare() {
-	s.rows = slices.Clone(s.rows)
+	s.rows, s.lent = slices.Clone(s.rows), false
 	for r, cells := range s.rows {
 		if slices.ContainsFunc(cells, func(c Cell) bool { return c.Formula != "" }) {
 			s.rows[r] = slices.Clone(cells)
@@ -392,6 +396,7 @@ func (s *Sheet) Doubt(old func(row, col int) bool) (any bool) {
 // SetRow stores a whole row, from column A on, in place of what it held. The
 // sheet keeps the slice.
 func (s *Sheet) SetRow(row int, cells []Cell) {
+	s.OwnList()
 	for len(s.rows) < row {
 		s.rows = append(s.rows, nil)
 	}
@@ -727,7 +732,7 @@ func (s *Sheet) ownLists() {
 // rows without one are shared with s, which stays as it is.
 func (s *Sheet) With(cells map[[2]int]Cell) *Sheet {
 	c := *s
-	c.rows = append(make([][]Cell, 0, len(s.rows)), s.rows...)
+	c.rows, c.lent = append(make([][]Cell, 0, len(s.rows)), s.rows...), false
 	own := map[int]bool{}
 	for pos, v := range cells {
 		if i := pos[0] - 1; i < len(c.rows) && !own[i] {

@@ -36,7 +36,7 @@ type keptTable struct {
 func encodeLayouts(pending bool, lays map[string]*layout) ([]byte, error) {
 	kept := map[string]keptLayout{}
 	for name, l := range lays {
-		k := keptLayout{Drawing: l.drawing, Conds: l.conds, Styled: l.styled, ValueMeta: l.valueMeta, Cells: l.cells, Rows: l.rows, Spills: l.spills}
+		k := keptLayout{Drawing: l.drawing, Conds: l.conds, Styled: l.styled, ValueMeta: l.valueMeta, Cells: l.styledCells(), Rows: l.rows, Spills: l.spills}
 		for _, t := range l.tables {
 			k.Tables = append(k.Tables, keptTable{t.part, t.name, t.ref, t.headers, t.totals, t.filter, t.choice, t.xml})
 		}

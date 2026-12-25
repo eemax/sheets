@@ -125,7 +125,7 @@ func (st *State) factsOf() (*facts, error) {
 		}
 		f.book = &sharedBook{}
 		var quick bool
-		if f.reads, quick = readingOf(s, st.reads.Load()); !quick {
+		if f.reads, quick = readingOf(s, st.reads.Load(), st.still); !quick {
 			f.told, f.reads, f.slow = f.reads, nil, "it has a circular reference, or reads another workbook"
 		}
 	}
@@ -190,6 +190,8 @@ type sheetLooks struct {
 	cols []colLook
 	rows []lineLook // by row, from 1
 	over map[[2]int]int32
+	// clean: they are without what a save leaves out (see thinSheet.kept).
+	clean bool
 }
 
 type lineLook struct {
@@ -399,10 +401,14 @@ func newDepIndex() *depIndex {
 
 // readingOf is what the formulas of a workbook as opened read: was, where that
 // says it. quick is false where a typed cell needs more than this knows.
-func readingOf(s *StreamEditor, was *reading) (r *reading, quick bool) {
-	rs, list := s.resolver(), s.formulasRead()
-	setCalc(list, rs)
-	if was.tells(list, rs) {
+func readingOf(s *StreamEditor, was *reading, still bool) (r *reading, quick bool) {
+	rs := s.resolver()
+	var list []*formulaAt
+	if still = still && was != nil && !(was.rs.moved && was.spans) && was.rs.same(rs); !still {
+		list = s.formulasRead()
+		setCalc(list, rs)
+	}
+	if still || was.tells(list, rs) {
 		r = was.on(rs)
 	} else {
 		r = readThem(list, rs)
@@ -436,7 +442,7 @@ func (st *State) readsNow() (*reading, error) {
 			return nil, err
 		}
 		s := &StreamEditor{wb: wb, p: f.p, zr: f.zr, data: f.data, wbPath: f.wbPath, parts: f.parts, tables: f.tables}
-		f.told, _ = readingOf(s, st.reads.Load())
+		f.told, _ = readingOf(s, st.reads.Load(), st.still)
 	}
 	return f.told, nil
 }

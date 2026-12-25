@@ -108,7 +108,8 @@ func readLaid(data []byte, editing bool) (wb *grid.Workbook, laid func() map[str
 // millions of cells.
 type layout struct {
 	drawing bool         // the sheet has charts or pictures
-	cells   []grid.Range // runs of styled cells within one row
+	cells   []grid.Range // runs of styled cells within one row, but for those of runs
+	runs    *styledRuns  // those, of a version whose looks are at hand (see styledCells)
 	// jumbled: a row of cells stands above one before it.
 	jumbled bool
 	rows    []int // rows with a row-level style
@@ -129,16 +130,54 @@ type layout struct {
 	looks *sheetLooks
 	// sight is what of the part a Sight is made of, where that was asked for.
 	sight *sightPart
+	// unseen is a sight not made yet, of a version nobody may ever look at (see sighted),
+	// and fitted what of it an act has to know: the rows as high as their text took.
+	unseen *unseenSight
+	fitted []RowSize
+}
+
+// styledRuns are the runs of styled cells of a version, made of its looks once somebody
+// asks: they are as many as the cells, and most acts do not.
+type styledRuns struct {
+	once  fault.Once
+	looks *sheetLooks
+	cells []grid.Range
+}
+
+// styledCells are the runs of styled cells within one row.
+func (l *layout) styledCells() []grid.Range {
+	if l.runs == nil {
+		return l.cells
+	}
+	l.runs.once.Do(func() { l.runs.cells, l.runs.looks = l.runs.looks.styled(), nil })
+	return l.runs.cells
+}
+
+// unseenSight makes a sight when it is first asked for.
+type unseenSight struct {
+	once fault.Once
+	make func() *sightPart
+	made *sightPart
+}
+
+// sighted is what of the sheet a Sight is made of, nil where that was not asked for.
+func (l *layout) sighted() *sightPart {
+	if l.unseen == nil {
+		return l.sight
+	}
+	l.unseen.once.Do(func() { l.unseen.made, l.unseen.make = l.unseen.make(), nil })
+	return l.unseen.made
 }
 
 // cellsOver are the runs of styled cells in the rows of r.
 func (l *layout) cellsOver(r grid.Range) []grid.Range {
+	cells := l.styledCells()
 	if l.jumbled {
-		return l.cells
+		return cells
 	}
-	from, _ := slices.BinarySearchFunc(l.cells, r.R1, func(c grid.Range, row int) int { return cmp.Compare(c.R1, row) })
-	n, _ := slices.BinarySearchFunc(l.cells[from:], r.R2+1, func(c grid.Range, row int) int { return cmp.Compare(c.R1, row) })
-	return l.cells[from : from+n]
+	from, _ := slices.BinarySearchFunc(cells, r.R1, func(c grid.Range, row int) int { return cmp.Compare(c.R1, row) })
+	n, _ := slices.BinarySearchFunc(cells[from:], r.R2+1, func(c grid.Range, row int) int { return cmp.Compare(c.R1, row) })
+	return cells[from : from+n]
 }
 
 // tablePart is an Excel table (Insert › Table) as stored: its part, its
@@ -255,7 +294,11 @@ func (p *pkg) parse() (wb *grid.Workbook, layouts map[string]*layout, stamped *s
 	defer stamping.Wait()
 
 	sst := newSharedTexts() // read beside the sheets, which wait for those they name
-	fault.Go("the shared strings", func() {
+	beside := func(place string, fn func(), failed func(*fault.Fault)) { fault.Go(place, fn, failed) }
+	if p.rowless {
+		beside = func(_ string, fn func(), _ func(*fault.Fault)) { fn() }
+	}
+	beside("the shared strings", func() {
 		if sstPath == "" {
 			sst.end(nil)
 			return
@@ -329,7 +372,7 @@ func (p *pkg) parse() (wb *grid.Workbook, layouts map[string]*layout, stamped *s
 		names[i] = rd.sh
 	}
 	p.early.named(wb, names, stale)
-	if v := p.stampOn(); stale && v != nil {
+	if v := p.stampOn(); stale && v != nil && !p.rowless { // it vouches for results, and here are none
 		p.sums = map[string]*partSum{}
 		for _, rd := range readings {
 			if k := strings.ToLower(strings.TrimPrefix(rd.part, "/")); !rd.bare && p.sums[k] == nil {
@@ -347,6 +390,10 @@ func (p *pkg) parse() (wb *grid.Workbook, layouts map[string]*layout, stamped *s
 		p.early.judged(nil)
 	}
 	for _, read := range each {
+		if p.rowless {
+			read()
+			continue
+		}
 		sheets.Go("a sheet", read)
 	}
 	defer func() { // one that went wrong before its part was read has a sum that waits
@@ -472,6 +519,9 @@ type pkg struct {
 	date1904 bool // days are counted from 1904: what a day written as ISO text comes to
 	// withLooks has parse read the styles of all rows and cells too.
 	withLooks bool
+	// rowless: the package is one without the rows of its sheets, so what is left to read is
+	// little, and is read in turn: starting work beside takes longer.
+	rowless bool
 	// reading: which cells have a style is of no use to who reads this.
 	reading bool
 	// last, when set, is the last row of a sheet that is wanted: it is read down to

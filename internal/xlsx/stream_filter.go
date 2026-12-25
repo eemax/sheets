@@ -292,9 +292,11 @@ func (f *rowsFiltered) known(st, was *State) {
 		return
 	}
 	st.lays = maps.Clone(was.lays)
-	if l := st.lays[f.now.Name]; l != nil && l.sight != nil {
+	if l := st.lays[f.now.Name]; l != nil {
 		c := *l
-		c.sight = f.sight(l.sight)
+		if c.sight, c.unseen, c.fitted = nil, nil, nil; l.sighted() != nil {
+			c.sight = f.sight(l.sighted())
+		}
 		st.lays[f.now.Name] = &c
 	}
 	if l := st.lays[f.now.Name]; l != nil && f.Table != "" {

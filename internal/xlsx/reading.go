@@ -118,6 +118,9 @@ func (a *readAll) index() {
 // settle makes both and lets go of what only it and the graph of circular
 // references are made from. Two versions of a workbook may ask it of one at once.
 func (a *readAll) settle() {
+	if a.let.Done() {
+		return
+	}
 	var wg fault.Group
 	wg.Go("placing formulas", a.place)
 	a.index()

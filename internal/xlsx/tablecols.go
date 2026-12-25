@@ -343,7 +343,7 @@ func (e *Editor) checkShift(t tableNow, from, to int, insert bool) (string, erro
 	}
 	ext := e.used(t.sheet)
 	if lay := e.layouts[t.sheet]; lay != nil {
-		for _, c := range lay.cells {
+		for _, c := range lay.styledCells() {
 			ext.C2 = max(ext.C2, c.C2)
 		}
 	}

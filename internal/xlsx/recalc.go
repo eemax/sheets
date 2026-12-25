@@ -138,8 +138,7 @@ func (e *Editor) formulasNow() (map[cellKey]*formulaAt, error) {
 		for _, s := range e.wb.Sheets {
 			for _, at := range s.Formulas(lots) {
 				r, c := at[0], at[1]
-				cell := e.wb.AsRead(s, r, c, s.At(r, c))
-				all[keyOf(s.Name, r, c)] = &formulaAt{sheet: s.Name, row: r, col: c, text: cell.Formula, pending: cell.Pending, stored: valueOf(cell), staleRes: staleOf(cell), unprefixed: cell.Unprefixed}
+				all[keyOf(s.Name, r, c)] = formulaOf(e.wb, s, r, c, s.At(r, c))
 			}
 		}
 	}
@@ -172,6 +171,12 @@ func (e *Editor) formulasNow() (map[cellKey]*formulaAt, error) {
 		}
 	}
 	return all, nil
+}
+
+// formulaOf is a formula as the workbook was read with it.
+func formulaOf(wb *grid.Workbook, s *grid.Sheet, row, col int, c *grid.Cell) *formulaAt {
+	cell := wb.AsRead(s, row, col, c)
+	return &formulaAt{sheet: s.Name, row: row, col: col, text: cell.Formula, pending: cell.Pending, stored: valueOf(cell), staleRes: staleOf(cell), unprefixed: cell.Unprefixed}
 }
 
 // depIndex finds the formulas that read a cell. Each formula is wanted
@@ -639,6 +644,8 @@ type calcResult struct {
 	// says some refer to each other.
 	reads *reading
 	cycle bool
+	// still: nothing a formula reads changed, nor any formula, and all have their results.
+	still bool
 }
 
 // laidOut is a legacy array formula's whole result, over its range.
@@ -693,6 +700,11 @@ func (e *Editor) results() (calcResult, error) {
 	if e.res != nil && e.resAt == e.edits {
 		return *e.res, nil
 	}
+	if e.untouched() {
+		res := calcResult{results: map[string]map[string]grid.Cell{}, dropped: map[cellKey]string{}, reads: e.reads, still: true}
+		e.res, e.resAt, e.resFormulas = &res, e.edits, nil
+		return res, nil
+	}
 	all, err := e.formulasNow()
 	if err != nil {
 		return calcResult{}, err
@@ -731,6 +743,22 @@ func (e *Editor) results() (calcResult, error) {
 	}
 	e.res, e.resAt, e.resFormulas = &res, e.edits, all
 	return res, nil
+}
+
+// untouched is calcState.unchanged of an act on a version held in memory, told without
+// going through its formulas: reads is what is known of that very version, whose formulas
+// all have their results (see thinNo).
+func (e *Editor) untouched() bool {
+	if e.thin == nil || e.reads == nil || !e.sameCells() || len(e.recompute)+len(e.shown)+len(e.unshared) > 0 || e.lines != nil {
+		return false
+	}
+	r := e.reads
+	return !r.linked && !r.outside && r.acyclic && !(r.rs.moved && r.spans) && r.rs.same(e.resolver())
+}
+
+// sameCells tells whether the edits so far left every cell what it holds, where it stands.
+func (e *Editor) sameCells() bool {
+	return e.changed.Len() == 0 && !e.structural && !e.sheetsChanged
 }
 
 // arrayless tells whether the workbook holds no array formula, as opened or
