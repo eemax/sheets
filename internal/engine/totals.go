@@ -309,6 +309,10 @@ func (c *ctx) through(t *total, target *condition, cs []condition, rows, cols in
 	}
 	from := t.upto
 	if quick && cols == 1 && from < rows {
+		if n, ok := c.countedIn(target, cs, from, rows); ok {
+			t.count += n
+			return rows
+		}
 		// The criterion that leaves the fewest rows leads, where those before it, which
 		// would be asked first, have nothing to say of the rows passed over.
 		var lead *condition
@@ -355,6 +359,113 @@ func (c *ctx) through(t *total, target *condition, cs []condition, rows, cols in
 	return (rows - from) * cols
 }
 
+// countedIn counts the numbers over one and under another, of one column, in the rows
+// where another equals something: COUNTIFS(A$2:A$9,A2,B$2:B$9,">"&B2), a rank within a
+// group, and COUNTIFS(B$2:B$9,">="&B2,B$2:B$9,"<"&B2+7). The numbers of each group are kept
+// sorted once they are asked for again.
+func (c *ctx) countedIn(target *condition, cs []condition, from, rows int) (n int, ok bool) {
+	if target != nil || from != 0 || len(cs) < 2 || len(cs) > 3 {
+		return 0, false
+	}
+	var group, of *condition
+	for i := range cs {
+		q := &cs[i]
+		switch {
+		case q.k == nil:
+			return 0, false
+		case q.op == "=" && group == nil && (q.kind == Text && !q.wild || q.kind == Number):
+			group = q
+		case q.kind != Number || q.op == "=" || q.op == "<>" || of != nil && (q.k != of.k || q.at != of.at):
+			return 0, false
+		default:
+			of = q
+		}
+	}
+	if of == nil || of.k.asked <= 2 && !of.k.ready() {
+		return 0, false
+	}
+	for i := range cs {
+		if !cs[i].pure(c, 0, rows-1) || cs[i].metIn(c, 0, rows-1) {
+			return 0, false
+		}
+	}
+	var xs []float64
+	if group == nil {
+		if of.at != 0 || rows != len(of.k.v) {
+			return 0, false
+		}
+		xs, _ = of.k.numbersInOrder(c.e)
+	} else {
+		some, found := group.mayMeet(c, 0, rows-1)
+		if !found || len(some) < 4*fewRows {
+			return 0, false // as quick one by one
+		}
+		var b strings.Builder
+		b.WriteString("in ")
+		for _, q := range []*condition{group, of} {
+			b.WriteString(c.e.lower(q.sheet))
+			b.WriteByte(0)
+			writeInts(&b, q.R1, q.C1)
+		}
+		writeInts(&b, rows, int(group.kind), int(c.e.texts.system))
+		if group.kind == Number {
+			writeValue(&b, num(group.num))
+		} else {
+			b.WriteString(group.text)
+		}
+		key := b.String()
+		kept, again := c.e.kept.sorted[key]
+		if kept == nil {
+			if again {
+				kept = &sortedNumbers{}
+				c.e.tick(len(some) * 2)
+				for _, r := range some {
+					i := int(r) - group.at
+					if v := of.k.v[of.at+i]; v.Kind == Number && group.match(group.k.v[r]) {
+						kept.xs = append(kept.xs, v.Num)
+					}
+				}
+				sort.Float64s(kept.xs)
+			}
+			for _, q := range []*condition{group, of} {
+				c.e.kept.standsOn(blockKey{c.e.lower(q.sheet), Area{q.R1, q.C1, maxRows, q.C1}})
+			}
+			if c.e.kept.sorted == nil || len(c.e.kept.sorted) >= 1<<14 {
+				c.e.kept.sorted = map[string]*sortedNumbers{}
+			}
+			if c.e.kept.sorted[key] = kept; kept == nil {
+				return 0, false // the first time: a range that grows is never asked for again
+			}
+		}
+		xs = kept.xs
+	}
+	lo, hi := 0, len(xs)
+	for i := range cs {
+		q := &cs[i]
+		if q == group {
+			continue
+		}
+		below, upto := around(xs, q.num)
+		switch q.op {
+		case "<":
+			hi = min(hi, below)
+		case "<=":
+			hi = min(hi, upto)
+		case ">":
+			lo = max(lo, upto)
+		default:
+			lo = max(lo, below)
+		}
+	}
+	return max(hi-lo, 0), true
+}
+
+// around tells how many of some numbers in order are below x, and how many below or equal.
+func around(xs []float64, x float64) (below, upto int) {
+	below = sort.Search(len(xs), func(i int) bool { return cmpFloat(xs[i], x) >= 0 })
+	return below, below + sort.Search(len(xs)-below, func(i int) bool { return cmpFloat(xs[below+i], x) > 0 })
+}
+
 // counted1 counts the numbers over or under one, in the whole of a kept column.
 func (c *ctx) counted1(t *total, target *condition, cs []condition, from, rows int) (n int, ok bool) {
 	q := &cs[0]
@@ -363,8 +474,7 @@ func (c *ctx) counted1(t *total, target *condition, cs []condition, from, rows i
 		return 0, false
 	}
 	xs, _ := q.k.numbersInOrder(c.e)
-	below := sort.Search(len(xs), func(i int) bool { return cmpFloat(xs[i], q.num) >= 0 })
-	upto := below + sort.Search(len(xs)-below, func(i int) bool { return cmpFloat(xs[below+i], q.num) > 0 })
+	below, upto := around(xs, q.num)
 	switch q.op {
 	case "<":
 		return below, true

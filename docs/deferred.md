@@ -134,6 +134,25 @@ from here when there is time; the reasons still apply unless noted.
   100 on a held workbook of 100,000 rows by 12 it takes 0.35 to 0.45 s, the 50th 0.24 s, where 0.3 s
   was the goal. Not tried: leaving a typed cell as it stands where none of those after it reads or
   writes what the one taken out did.
+- **Formulas that look at every row for every row.** Most keep an index or what they came to and are
+  worked out in step with the rows (`internal/engine`, `TestGrowth`). These are not, measured on
+  2026-12-25 as a column of each (processor time of the whole command, 5,000 rows; at 20,000 most
+  pass the 15 seconds a command calculates, and what is left has no result):
+
+  | Formula in each row | 5,000 rows | Why it stays |
+  |---|---|---|
+  | `SUMPRODUCT(--ISNUMBER(SEARCH(B2,B$2:B$5001)))` | 18 s | a text within others: no order helps |
+  | `COUNTIF(B$2:B$5001,"*"&B2&"*")` | 1.1 s, 11 s at 20,000 | the same, by a quicker comparison |
+  | `SUM(MAP(E$2:E$5001,LAMBDA(x,x*E2)))`, `BYROW`, `REDUCE`, `SCAN` | 20 s | a LAMBDA is run for each row |
+  | `GROUPBY`, `PIVOTBY` with a LAMBDA in every row | 17 s | the same, for each group |
+  | `SUMPRODUCT((A$2:A$5001=A2)/COUNTIF(A$2:A$5001,A$2:A$5001))` | 9 s | a quotient for each row; the `COUNTIF` is kept |
+  | `WORKDAY(D2,30,D$2:D$5001)`, `NETWORKDAYS` | 2 s | holidays as long as the sheet, read anew |
+  | `SUMIF(D$2:D$5001,"<="&D2,F$2:F$5001)` with all dates different | 1 s | adding up in another order may give another last digit |
+
+  Not tried: keeping the holidays, and sums by date where all numbers are whole.
+- **What a limit costs.** The 15 seconds are by the clock, so a busy machine gets less done in them. A
+  command that meets the limit in the full editor's way without the rows makes its run again on the
+  whole file, and may take twice as long.
 - **A large workbook with a formula in every row** (100,000 rows by 12, held in memory) is slower to
   edit than one without: a row put in or taken out takes 0.26 to 0.29 s, where a sheet without
   formulas takes 0.02 s; a column 0.36 s, a sort 0.8 s, a block cleared or copied 0.12 to 0.14 s.

@@ -11,6 +11,10 @@ import (
 // 20,000 times, and =SUM($B$2:B9) for one that grows. The first is kept by what the
 // function was given, the second goes on from the row it stopped at.
 
+// fewRows are gone through again for each formula rather than keeping what they come to;
+// tests keep it for fewer.
+var fewRows = 16
+
 // samely are the functions that give the same for the same references and values,
 // wherever the formula stands, and look at all or most of the cells they are given.
 var samely = map[string]bool{}

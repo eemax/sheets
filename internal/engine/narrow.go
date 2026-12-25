@@ -132,6 +132,14 @@ func (c *ctx) ifWhere(n *node, i int, texts bool) (Value, bool) {
 	if !ok || !f.value(x, false) {
 		return Value{}, false
 	}
+	key := ""
+	if len(rows) > fewRows {
+		if key = f.key(n); key != "" {
+			if v, ok := c.e.kept.calls[key]; ok {
+				return v, true
+			}
+		}
+	}
 	vals := make([]Value, 0, len(rows)+1)
 	for _, r := range rows {
 		v := f.at(x, int(r))
@@ -143,7 +151,11 @@ func (c *ctx) ifWhere(n *node, i int, texts bool) (Value, bool) {
 	if len(rows) < f.rows {
 		vals = append(vals, none) // one for all that are left out
 	}
-	return c.again(n, map[int]*node{i: listOf(vals)})
+	v, ok := c.again(n, map[int]*node{i: listOf(vals)})
+	if key != "" && ok && !c.stopped() {
+		f.hold(key, v)
+	}
+	return v, ok
 }
 
 // filtered is FILTER by a condition.

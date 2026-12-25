@@ -120,7 +120,7 @@ func madeFormula(r *rand.Rand, b *keptBook, at int, form string) string {
 		"AVERAGEIF(A,X,D)", "AVERAGEIFS(D,A,X)", "MINIFS(D,A,X)", "MAXIFS(D,A,X,E,Y)", "COUNTIF(T,X)", "SUMIF(T,X)",
 		"SUM(A)", "AVERAGE(A)", "MIN(A)", "MAX(A)", "COUNT(A)", "COUNTA(A)", "SUM(T)", "MEDIAN(A)", "MODE(A)", "STDEV(A)", "COUNTBLANK(A)", "SUM(A,D)", "SUBTOTAL(9,A)",
 		"RANK(X,A)", "RANK(X,A,1)", "RANK.AVG(X,A)", "LARGE(A,3)", "SMALL(A,ROW())", "PERCENTILE(A,0.3)", "QUARTILE.EXC(A,1)", "SUMPRODUCT((A=X)*1)", "SUMPRODUCT(--(A=X),D)", "SUMPRODUCT((A=X)*(D=Y)*E)",
-		"SUMPRODUCT((A=X)*(D>Y))", "SUMPRODUCT((A=X)*(D=Y))", "SUMPRODUCT(--(A=X))", "SUMPRODUCT(--(D<>X),--(A=Y),E)", "SUMPRODUCT((X=A)*D)", "SUMPRODUCT((A=\"\")*(D<Y)*2)", "COUNTIF(A,\">\"&Y)", "COUNTIFS(A,X,D,\"<=\"&Y)", "SUMIFS(D,A,\">\"&Y)", "SUMPRODUCT((A=X)/COUNTIF(A,A))", "SUM(COUNTIF(A,{1,2,\"a\"}))", "CONCAT(A)", "FREQUENCY(A,D)", "SUMPRODUCT(A,D)",
+		"SUMPRODUCT((A=X)*(D>Y))", "SUMPRODUCT((A=X)*(D=Y))", "SUMPRODUCT(--(A=X))", "SUMPRODUCT(--(D<>X),--(A=Y),E)", "SUMPRODUCT((X=A)*D)", "SUMPRODUCT((A=\"\")*(D<Y)*2)", "COUNTIF(A,\">\"&Y)", "COUNTIFS(A,X,D,\"<=\"&Y)", "COUNTIFS(A,X,D,\">\"&Y)+1", "COUNTIFS(D,\">=\"&Y,D,\"<\"&Y+3)", "COUNTIFS(A,X,D,\">=\"&Y,D,\"<\"&Y+3)", "COUNTIFS(D,\">\"&Y,A,X)", "SUMIFS(D,A,\">\"&Y)", "SUMPRODUCT((A=X)/COUNTIF(A,A))", "SUM(COUNTIF(A,{1,2,\"a\"}))", "CONCAT(A)", "FREQUENCY(A,D)", "SUMPRODUCT(A,D)",
 		"MAX(IF(A=X,D))", "MIN(IF(A=X,IF(D=Y,E)))", "SUM(IF(A=X,D,\"\"))", "AVERAGE(IF((A=X)*(D=Y),E))", "COUNT(IF(A=X,D))", "MEDIAN(IF(A=X,D*2-1))", "LARGE(IF(A=X,D),2)", "SMALL(IF(A=X,ROW(A)-ROW(A)+D),1)", "STDEV(IF(A=X,D))", "PRODUCT(IF(A=X,D,\"x\"))",
 		"SMALL(IF(A=X,ROW(A)),2)", "PERCENTILE(IF(A=X,D),0.5)", "MAX(IF(A=X,5))", "MAX(IF(A=X,Y))", "MIN(IF(A=X,D,0))",
 		`TEXTJOIN(",",TRUE,IF(A=X,D,""))`, `CONCAT(IF(A=X,D,""))`, `TEXTJOIN(",",TRUE,IF(A=X,D))`, `TEXTJOIN("-",FALSE,IF(A=X,D,""))`,
@@ -145,6 +145,8 @@ var letters = regexp.MustCompile(`\b[XYADET]\b`)
 // TestKeptAsPlain holds what is kept of columns to reading each cell for each formula:
 // the same results, the same words of why one is unknown. SEED=n ROUNDS=n for others.
 func TestKeptAsPlain(t *testing.T) {
+	defer func(n int) { fewRows = n }(fewRows)
+	fewRows = 1
 	seed, rounds := int64(1), 200
 	if s := os.Getenv("SEED"); s != "" {
 		seed, _ = strconv.ParseInt(s, 10, 64)

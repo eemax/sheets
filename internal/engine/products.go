@@ -29,6 +29,8 @@ type factors struct {
 type standing struct {
 	k     *column
 	first int
+	sheet string // as key has it
+	col   int
 }
 
 const tooLargeToMultiply = 1e60 // five of them are still a number
@@ -61,6 +63,19 @@ func (c *ctx) product(n *node) (v Value, ok bool) {
 	if !ok {
 		return Value{}, false
 	}
+	key := ""
+	if len(some) > fewRows { // asked again for each row of a group
+		if key = f.key(n); key != "" {
+			if v, ok := c.e.kept.calls[key]; ok {
+				return v, true
+			}
+			defer func() {
+				if ok && !c.stopped() {
+					f.hold(key, v)
+				}
+			}()
+		}
+	}
 	c.e.tick(len(some)*len(f.cols) + 1)
 	total, was, last := 0.0, 0.0, 0.0
 	for _, r := range some {
@@ -88,6 +103,86 @@ func (c *ctx) product(n *node) (v Value, ok bool) {
 		return num(total), true
 	}
 	return num(flush(total)), true
+}
+
+// key names a call by what its parts read, "" where that is not all told: the columns by
+// where they are, the single cells by their values.
+func (f *factors) key(n *node) string {
+	var b strings.Builder
+	b.WriteString("by rows ")
+	b.WriteString(n.str)
+	b.WriteByte('0' + byte(b2f(f.c.array)))
+	writeInts(&b, int(f.c.e.texts.system), len(n.args))
+	var part func(n *node) bool
+	part = func(n *node) bool {
+		if v, ok := f.ones[n]; ok {
+			b.WriteByte('1')
+			return writeValue(&b, v)
+		}
+		if k, ok := f.cols[n]; ok {
+			b.WriteByte('c')
+			b.WriteString(k.sheet)
+			b.WriteByte(0)
+			writeInts(&b, k.col, k.first+k.k.r1, f.rows)
+			return true
+		}
+		if first, ok := f.firsts[n]; ok {
+			b.WriteByte('f')
+			writeInts(&b, first)
+			return true
+		}
+		switch n.kind {
+		case nNum:
+			b.WriteByte('1')
+			return writeValue(&b, num(n.num))
+		case nStr:
+			b.WriteByte('1')
+			return writeValue(&b, str(n.str))
+		case nBool:
+			b.WriteByte('1')
+			return writeValue(&b, boolean(n.b))
+		case nMissing:
+			b.WriteByte('-')
+			return true
+		case nUnary, nBinary:
+		case nCall:
+			if n.str != "IF" {
+				return false
+			}
+		default:
+			return false
+		}
+		b.WriteByte('(')
+		b.WriteString(n.str)
+		writeInts(&b, len(n.args))
+		for _, a := range n.args {
+			if !part(a) {
+				return false
+			}
+		}
+		return true
+	}
+	for _, a := range n.args {
+		if !part(a) {
+			return ""
+		}
+	}
+	return b.String()
+}
+
+// hold keeps what a call came to by its key.
+func (f *factors) hold(key string, v Value) {
+	if unknownValue(v) || v.Kind == Ref || v.Kind == Func || v.Kind == Array && len(v.Arr.V) > 1<<12 {
+		return
+	}
+	k := &f.c.e.kept
+	for _, x := range f.cols {
+		k.standsOn(blockKey{x.sheet, Area{x.first + x.k.r1, x.col, x.first + x.k.r1 + f.rows - 1, x.col}})
+	}
+	if k.calls == nil || len(k.calls) >= 1<<14 {
+		k.calls = map[string]Value{}
+	}
+	k.calls[key] = v
 }
 
 // reads takes a part of a product: factors that are columns, conditions on one and single
@@ -233,7 +328,7 @@ func (f *factors) ref(n *node) (at standing, one, ok bool) {
 	if k == nil || k.oddIn(area.R1, area.R2) > 0 {
 		return standing{}, false, false
 	}
-	at = standing{k, area.R1 - k.r1}
+	at = standing{k, area.R1 - k.r1, c.e.lower(sheet), area.C1}
 	f.cols[n] = at
 	return at, false, true
 }
