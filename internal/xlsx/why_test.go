@@ -216,8 +216,7 @@ func TestFirstUnknown(t *testing.T) {
 				if cell.Formula == "" || !cell.Pending {
 					return
 				}
-				defer all.timed()()
-				ok, why := all.j.holds(all.at[keyOf(s.Name, row, col)])
+				ok, why := all.ask(all.at[keyOf(s.Name, row, col)])
 				c, k := firstUnknown(wb, s.Name, row, col)
 				if c == nil {
 					t.Fatalf("seed %d, %s!%s: nothing found", seed, s.Name, grid.CellName(row, col))

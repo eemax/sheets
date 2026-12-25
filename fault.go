@@ -49,7 +49,7 @@ func (w *Workbook) caught(err *error) {
 }
 
 func (w *Workbook) told(f *fault.Fault) error {
-	w.afresh()
+	w.afterFault(f)
 	return fmt.Errorf("%s: %w", w.name, fault.Told(f))
 }
 
@@ -86,9 +86,12 @@ func must(err error) {
 	}
 }
 
-// afresh drops the cells results are worked out in: a calculation that broke off may have
+// afterFault drops the cells results are worked out in: a calculation that broke off may have
 // left them half done.
-func (w *Workbook) afresh() {
+func (w *Workbook) afterFault(f *fault.Fault) {
+	if fault.Ended(f) {
+		return // the calculator goes on from what it had (xlsx, calc.ask)
+	}
 	w.values.Lock()
 	defer w.values.Unlock()
 	w.values.worked = nil

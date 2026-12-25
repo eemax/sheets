@@ -42,6 +42,7 @@ type judge struct {
 	late     bool // the deadline passed while there was still something to work out
 	// leave tells of the formulas left out before, which are not tried again; nil: none.
 	leave func(f *formulaAt) bool
+	did   int // how many of fresh have a result
 	at    map[cellKey]*formulaAt
 	// oneCell tells whether a cell anchors a legacy array formula in one
 	// cell (see oneCellNote); nil where none is told.
@@ -375,7 +376,30 @@ func (j *judge) check(v int) string {
 	if r.err != nil {
 		return r.note
 	}
+	if j.fresh[f] {
+		j.did++
+	}
 	return j.disagrees(f, r.v)
+}
+
+// resume has the judge go on after its time was up, or after a panic: what holds stays, and
+// all else is judged again when it is asked for.
+func (j *judge) resume() {
+	for f, r := range j.evals {
+		if r.err != nil {
+			delete(j.evals, f)
+		}
+	}
+	j.did = 0
+	for v, s := range j.state {
+		if s != 1 {
+			j.state[v] = 0
+		} else if v < j.g.n && j.fresh[j.g.fs[v]] {
+			j.did++
+		}
+	}
+	j.out, j.late, j.asking = nil, false, map[*formulaAt]bool{}
+	j.eng.Resume()
 }
 
 // over tells whether the time is up.

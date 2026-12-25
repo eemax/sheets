@@ -21,6 +21,8 @@ type Work struct {
 	Time time.Duration
 	More bool
 
+	used *sync.Map // of what was asked, how long was calculated for it
+
 	ended    *atomic.Bool
 	ctx      context.Context // done once it is ended, or over
 	stop     context.CancelFunc
@@ -41,7 +43,7 @@ var (
 // New is a work not begun.
 func New(limit time.Duration) *Work {
 	ctx, stop := context.WithCancel(context.Background())
-	return &Work{ctx: ctx, stop: stop, Time: limit, More: limit > 0, ended: &atomic.Bool{}, done: &atomic.Int64{}, of: &atomic.Int64{}}
+	return &Work{ctx: ctx, stop: stop, Time: limit, More: limit > 0, used: &sync.Map{}, ended: &atomic.Bool{}, done: &atomic.Int64{}, of: &atomic.Int64{}}
 }
 
 // With is the same work, with another limit; More stays as it was.
@@ -53,6 +55,16 @@ func (w *Work) With(limit time.Duration) *Work {
 	c.Time = limit
 	return &c
 }
+
+// Used is how long was calculated in w already for one thing asked of, by one caller at a
+// time; Use adds to it.
+func (w *Work) Used(of any) time.Duration {
+	d, _ := w.used.Load(of)
+	used, _ := d.(time.Duration)
+	return used
+}
+
+func (w *Work) Use(of any, d time.Duration) { w.used.Store(of, w.Used(of)+d) }
 
 // Run is In for the goroutine a program's question is answered in: once it returns, the
 // work is over, ended or not.

@@ -18,7 +18,10 @@ var ErrEnded = errors.New("ended before it was done")
 // methods, one or several, called in fn. Once ctx is done Within returns at once, with an
 // ErrEnded and nothing else: no workbook was changed, for none ever is, and what fn had
 // come to is dropped. What was at work stops as soon as it sees that, and in the meantime
-// no other question waits for it longer than for one that is not ended.
+// no other question waits for it longer than for one that is not ended. Results a workbook
+// had worked out stay, those of the ended question too: asked again, it goes on from them.
+// (Before the first there is a look over all formulas, a moment for some 100,000: a
+// question ended within that begins it anew.)
 //
 //	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 //	defer cancel()
@@ -26,7 +29,7 @@ var ErrEnded = errors.New("ended before it was done")
 //		return book.Run(sheets.Cmd("set", "Data!C2", "=B2*2"))
 //	})
 //	if errors.Is(err, sheets.ErrEnded) {
-//		// book is as it was, and as quick to answer
+//		// book is as it was, with the results it had
 //	}
 //
 // A call that returns no error goes in it as well:
@@ -40,7 +43,8 @@ var ErrEnded = errors.New("ended before it was done")
 //	})
 //
 // fn runs in a goroutine of its own, and may go on for a moment after Within returned: what
-// it writes to is its own, and it hands on what it returns. WithTime and WithProgress say
+// it writes to is its own, and it hands on what it returns. Only what is asked in that
+// goroutine is ended: one that fn starts itself needs a Within of its own. WithTime and WithProgress say
 // more of how it is done. Outside Within everything works as it does without it.
 func Within[T any](ctx context.Context, fn func() (T, error)) (T, error) {
 	var none T
@@ -115,16 +119,19 @@ type (
 )
 
 // WithTime gives what is asked Within ctx another limit for working out formulas than the
-// usual one: 15 seconds for a Run, and a minute for all that is asked of one Workbook whose
-// file holds no results. What there is no time for is left out: such a formula has no
-// result (Cell.Unknown, and Why says so), nor has what reads it, in the Change and in the
-// workbook after it. Asked again it is unknown at once, and a next Run leaves it alone but
-// where it changes what the formula reads.
+// usual one, which is 15 seconds for a Run, and a minute that all questions to one Workbook
+// share whose file holds no results. The limit is this question's own: what others took does
+// not count, and what it has no time for is not left out for them.
+//
+// What there is no time for has no result (Cell.Unknown, and Why says so), nor has what
+// reads it. A Run leaves it out, in the Change and in the workbook after it: there it is
+// unknown at once for who asks, and a next Run leaves it alone but where it changes what the
+// formula reads.
 //
 // With WithTime it is tried once more: by a Run, of which Cmd("check", "--fix") stores all
 // results there are, and by Cells, Cell or View, which have them for this Workbook alone. The
-// time is for each calculation, and a Run may need more than one: ctx's own end is what
-// bounds it all.
+// limit is for all that fn asks of one Workbook, and for each calculation of a Run, which
+// may need more than one: ctx's own end is what bounds it all.
 func WithTime(ctx context.Context, limit time.Duration) context.Context {
 	return context.WithValue(ctx, timeKey{}, limit)
 }

@@ -4,6 +4,7 @@
 package grid
 
 import (
+	"errors"
 	"slices"
 	"sort"
 	"strings"
@@ -683,16 +684,28 @@ func (w *Workbook) FormatOf(c *Cell) Format {
 	return Format{}
 }
 
+// ErrLater is what a Resolver gives where there was no time for a result, which there may be
+// for who asks next.
+var ErrLater = errors.New("not evaluated yet")
+
 // Value returns the cell with its formula value resolved when needed. The
 // cell in the sheet is updated so each formula is evaluated at most once.
-// A formula the resolver cannot evaluate stays Pending (shown as "?").
+// A formula the resolver cannot evaluate stays Pending (shown as "?"), and one it has not
+// come to (ErrLater, or a panic) is evaluated when it is asked for again.
 func (w *Workbook) Value(s *Sheet, row, col int) *Cell {
 	c := s.At(row, col)
 	if c == nil || !c.Pending || c.Computed || w.Resolver == nil {
 		return c
 	}
 	c.Computed = true // attempted, whatever the outcome
+	tried := false
+	defer func() {
+		if !tried {
+			c.Computed = false
+		}
+	}()
 	v, err := w.Resolver.Resolve(s.Name, row, col)
+	tried = err != ErrLater
 	if err != nil {
 		return c
 	}

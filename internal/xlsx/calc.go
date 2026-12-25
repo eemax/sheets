@@ -2,12 +2,14 @@ package xlsx
 
 import (
 	"errors"
+	"strings"
 	"sync/atomic"
 	"time"
 
 	"github.com/eemax/sheets/internal/engine"
 	"github.com/eemax/sheets/internal/fault"
 	"github.com/eemax/sheets/internal/grid"
+	"github.com/eemax/sheets/internal/work"
 )
 
 // calc computes formulas whose results a file does not hold, with the
@@ -17,31 +19,77 @@ type calc struct {
 	wb   *grid.Workbook
 	once fault.Once
 
-	at map[cellKey]*formulaAt
-	j  *judge
-	// spent is how long was calculated already, over all that was asked.
-	spent time.Duration
+	at    map[cellKey]*formulaAt
+	j     *judge
+	clock *clock
+	// open: a question is at work, or was broken off by a panic. leaving: it leaves alone
+	// what was left out before the workbook was given away; left tells that one did.
+	open, leaving, left bool
+	cut                 int    // how many answers there was no time for
+	anew                func() // makes anew what is half made, if open
 	// known is set once they are there.
 	known atomic.Bool
 }
 
 // askedTime is how long what is asked of a workbook may calculate, all questions taken
-// together: once it is up, what is not worked out is unknown, at once, whoever asks.
+// together that were given no time of their own: once it is up, what is not worked out is
+// unknown at once.
 const askedTime = time.Minute
 
-// timed gives what is asked the time that is left, until what it returns is called.
-func (c *calc) timed() (done func()) {
-	start := time.Now()
-	c.j.deadline = start.Add(limitOf(askedTime) - c.spent)
-	return func() { c.spent += time.Since(start) }
+// A clock is how much of askedTime is spent.
+type clock struct{ spent time.Duration }
+
+func (c *calc) clockOf() *clock {
+	if c.clock == nil {
+		c.clock = &clock{}
+	}
+	return c.clock
 }
 
-// LeftOut tells whether a workbook has formulas whose results were left out for want of
-// time, as far as anybody asked.
-func LeftOut(wb *grid.Workbook) bool {
-	c, _ := wb.Resolver.(*calc)
-	return c != nil && (wb.Late || c.known.Load() && c.j.late)
+// ask is judge.holds within the time there is: what is left of the minute all share, or of
+// what the program gave this question. Only what is sure is kept of an answer. What there was no
+// time for is tried again by who comes with time, and what a program ended goes on
+// from the results that were there.
+func (c *calc) ask(f *formulaAt) (ok bool, why string) {
+	w, t := work.Now(), c.clockOf()
+	given := w != nil && w.Time > 0
+	left := askedTime*patience - t.spent
+	if given {
+		left = w.Time - w.Used(t)
+	}
+	c.leaving = c.wb.Late && !(w != nil && w.More)
+	if left > 0 && (c.open || c.j.late || c.left && !c.leaving) {
+		c.j.resume()
+		c.anew()
+		c.open, c.left = false, false
+	}
+	if w != c.j.work {
+		c.j.work = w
+		w.Begin(len(c.j.fresh) - c.j.did)
+	}
+	if i, known := c.j.g.id[f]; !known || c.j.state[i] == 1 || c.j.state[i] == 2 && !c.open {
+		ok, why = c.j.holds(f)
+	} else if left <= 0 {
+		why = engine.OutOfTime
+	} else {
+		start := time.Now()
+		c.j.deadline, c.open = start.Add(left), true
+		ok, why = c.j.holds(f)
+		c.open = false // not where a panic leaves
+		if d := time.Since(start); given {
+			w.Use(t, d)
+		} else {
+			t.spent += d
+		}
+	}
+	if !ok && outOfTime(why) {
+		c.cut++
+	}
+	return ok, why
 }
+
+// outOfTime tells whether a reason comes down to the time there was.
+func outOfTime(why string) bool { return strings.Contains(why, engine.OutOfTime) }
 
 func (c *calc) Resolve(sheet string, row, col int) (grid.Cell, error) {
 	c.once.Do(c.analyse)
@@ -49,11 +97,22 @@ func (c *calc) Resolve(sheet string, row, col int) (grid.Cell, error) {
 	if f == nil {
 		return grid.Cell{}, errUnsupported
 	}
-	defer c.timed()()
-	if ok, _ := c.j.holds(f); !ok {
+	if ok, why := c.ask(f); !ok {
+		if outOfTime(why) {
+			return grid.Cell{}, grid.ErrLater
+		}
 		return grid.Cell{}, errUnsupported
 	}
 	return c.j.result(f).v, nil
+}
+
+// cuts is how many answers of a workbook's calculator there was no time for so far: what
+// is made of its cells is to be kept only where there were none.
+func cuts(wb *grid.Workbook) int {
+	if c, _ := wb.Resolver.(*calc); c != nil {
+		return c.cut
+	}
+	return 0
 }
 
 // analyse prepares the engine and the judge over the workbook's formulas.
@@ -108,16 +167,19 @@ func (c *calc) over(list []*formulaAt, rs *resolver) {
 		}
 		return grid.Range{R1: 1, C1: 1}
 	}
-	plan.native = nativeAggregates(used, func(j *judge, sheet string, r, col int) (grid.Cell, bool) {
-		if f := c.at[keyOf(sheet, r, col)]; f != nil {
-			res := j.result(f)
-			return res.v, res.err == nil
-		}
-		if s := c.wb.Sheet(sheet); s != nil {
-			return s.Get(r, col), true
-		}
-		return grid.Cell{}, true
-	})
+	native := func() func(j *judge, f *formulaAt) (grid.Cell, bool) {
+		return nativeAggregates(used, func(j *judge, sheet string, r, col int) (grid.Cell, bool) {
+			if f := c.at[keyOf(sheet, r, col)]; f != nil {
+				res := j.result(f)
+				return res.v, res.err == nil
+			}
+			if s := c.wb.Sheet(sheet); s != nil {
+				return s.Get(r, col), true
+			}
+			return grid.Cell{}, true
+		})
+	}
+	plan.native = native()
 	plan.keepLinked(list, rs, nil)
 	eng := engine.New(book)
 	eng.Date1904 = c.wb.Date1904
@@ -125,12 +187,22 @@ func (c *calc) over(list []*formulaAt, rs *resolver) {
 		return f.stored, f.stored.Kind != grid.Empty && !f.pending
 	}, time.Time{})
 	if c.wb.Late {
-		c.j.leave = func(f *formulaAt) bool { return f.pending }
+		c.j.leave = func(f *formulaAt) bool {
+			if !c.leaving || !f.pending {
+				return false
+			}
+			c.left = true
+			return true
+		}
 	}
 	c.j.work.Begin(len(pending))
 	// A dynamic array whose result finds no room shows #SPILL!, and what
 	// reads it reads that.
 	seen := map[*formulaAt]bool{}
+	c.anew = func() {
+		clear(seen)
+		c.j.native = native()
+	}
 	c.j.blocked = func(f *formulaAt) bool {
 		if b, ok := seen[f]; ok || !f.pending {
 			return b

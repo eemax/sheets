@@ -472,6 +472,12 @@ func (v *View) seen(row, from, to int) (line []Seen) {
 	}
 	v.paint.Lock()
 	defer v.paint.Unlock()
+	whole := false
+	defer func() {
+		if !whole { // broken off: its rules begin anew, over the results there are
+			v.paint.Painting = nil
+		}
+	}()
 	if v.paint.wb == nil {
 		var err error
 		if v.paint.wb, err = v.w.state.Grid(); err == nil && v.paint.wb.Resolver != nil {
@@ -490,6 +496,7 @@ func (v *View) seen(row, from, to int) (line []Seen) {
 	for i := range out {
 		out[i].painted(v.paint.At(row, from+i), v.paint.Painting)
 	}
+	whole = true
 	return out
 }
 

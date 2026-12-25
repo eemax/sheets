@@ -518,9 +518,7 @@ func (st *State) Cells() (*grid.Workbook, error) {
 	if err != nil {
 		return nil, err
 	}
-	own := ownCells(wb)
-	own.Late = own.Late && !moreTime()
-	return own, nil
+	return ownCells(wb), nil
 }
 
 // layouts are the layouts of the sheets (see layout), one's own copy.

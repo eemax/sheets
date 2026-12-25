@@ -69,6 +69,24 @@ func (k *Recent) Of(of, what any, make func() (is any, size int, err error)) (an
 	return is, nil
 }
 
+// Of is Recent.Of, where nothing is kept of what lacks a result for want of time: who
+// asks next may have it.
+func (q Asking) Of(of, what any, make func() (is any, size int, err error)) (any, error) {
+	var cut any
+	is, err := q.Recent.Of(of, what, func() (any, int, error) {
+		before := cuts(q.WB)
+		is, size, err := make()
+		if err == nil && cuts(q.WB) > before {
+			cut, err = is, grid.ErrLater
+		}
+		return is, size, err
+	})
+	if cut != nil {
+		return cut, nil
+	}
+	return is, err
+}
+
 type (
 	cellsKept struct {
 		rows grid.Range
@@ -82,7 +100,7 @@ type (
 
 func (q Asking) cells(s *grid.Sheet, rows grid.Range, col int) ([]filter.Cell, error) {
 	rows.C1, rows.C2 = col, col
-	is, err := q.Recent.Of(weak.Make(s), cellsKept{rows, col}, func() (any, int, error) {
+	is, err := q.Of(weak.Make(s), cellsKept{rows, col}, func() (any, int, error) {
 		c, err := filter.Cells(q.WB, s, rows, col, nil)
 		return c, len(c), err
 	})
@@ -220,7 +238,7 @@ func (q Asking) order(s *grid.Sheet, r grid.Range, units []sortUnit, only []int,
 	for i, k := range keys {
 		of := orderKept{r, k.Col}
 		of.rows.C1, of.rows.C2 = 1, 1
-		is, err := q.Recent.Of(weak.Make(s), of, func() (any, int, error) {
+		is, err := q.Of(weak.Make(s), of, func() (any, int, error) {
 			g := *g
 			g.keys = []SortKey{k}
 			v, err := g.values()

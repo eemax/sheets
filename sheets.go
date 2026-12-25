@@ -130,7 +130,6 @@ import (
 	"github.com/eemax/sheets/internal/cli"
 	"github.com/eemax/sheets/internal/fault"
 	"github.com/eemax/sheets/internal/grid"
-	"github.com/eemax/sheets/internal/work"
 	"github.com/eemax/sheets/internal/xlsx"
 )
 
@@ -149,7 +148,6 @@ type Workbook struct {
 		err     error // that of reading it
 		tries   fault.Tries
 		worked  *grid.Workbook // with the results worked out that the file lacks
-		tried   *work.Work     // that had them worked out, where a program may end it
 		recent  *xlsx.Recent   // of questions; the versions share it
 		marked  *lastMarked    // of marks: the versions share it too
 	}

@@ -42,7 +42,7 @@ func Query(sql string, books map[string]*Workbook) (answer *Answer, err error) {
 			answer, err = nil, fmt.Errorf("query: %w", fault.Told(f))
 			for _, w := range books {
 				if w != nil {
-					w.afresh()
+					w.afterFault(f)
 				}
 			}
 		}

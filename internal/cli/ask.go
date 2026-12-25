@@ -42,7 +42,7 @@ type filterAim struct {
 // aim finds what a filter is to be on, once per version and target.
 func aim(q xlsx.Asking, target string) (filterAim, error) {
 	target = firstWhere(q, target)
-	is, err := q.Recent.Of(weak.Make(q.WB), "filter "+target, func() (any, int, error) {
+	is, err := q.Of(weak.Make(q.WB), "filter "+target, func() (any, int, error) {
 		sheet, o, err := filterTarget(q.WB, target)
 		if err != nil {
 			return nil, 0, err
@@ -135,7 +135,7 @@ func AskOrder(q xlsx.Asking, target string, words []string) ([]int, error) {
 		header int
 	}
 	target = firstWhere(q, target)
-	is, err := q.Recent.Of(weak.Make(q.WB), "sort "+target, func() (any, int, error) {
+	is, err := q.Of(weak.Make(q.WB), "sort "+target, func() (any, int, error) {
 		sheet, r, header, err := sortTarget(q.WB, target)
 		return sortAim{sheet, r, header}, 1, err
 	})

@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/eemax/sheets/internal/engine"
 	"github.com/eemax/sheets/internal/fault"
 	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
@@ -33,12 +34,12 @@ func WhyUnknown(wb *grid.Workbook, sheet string, row, col int, acyclic func(work
 	if c == nil {
 		c = &calc{wb: wb}
 	}
-	whole := false
 	defer func(own *calc) {
-		if !whole {
-			own.afresh()
-		} else if c != own {
-			own.spent = max(own.spent, c.spent)
+		if f := fault.Of(recover()); f != nil {
+			if !fault.Ended(f) {
+				own.afresh()
+			}
+			panic(f)
 		}
 	}(c)
 	fault.At("why a result is unknown")
@@ -65,9 +66,7 @@ func WhyUnknown(wb *grid.Workbook, sheet string, row, col int, acyclic func(work
 			c.once.Do(c.analyse)
 		}
 	}
-	why, from = c.why(wb, s, at)
-	whole = true
-	return why, from
+	return c.why(wb, s, at)
 }
 
 // why is WhyUnknown over the formulas c knows.
@@ -76,12 +75,14 @@ func (c *calc) why(wb *grid.Workbook, s *grid.Sheet, at cellKey) (why string, fr
 	if f == nil {
 		return "", CellAt{}
 	}
-	defer c.timed()()
-	ok, why := c.j.holds(f)
+	ok, why := c.ask(f)
 	if ok {
 		if why = notStored(wb, s, f, c.j); why == "" {
 			return "", CellAt{}
 		}
+		return why, CellAt{f.sheet, f.row, f.col}
+	}
+	if why == engine.OutOfTime { // it was not looked at: what it reads may be known
 		return why, CellAt{f.sheet, f.row, f.col}
 	}
 	src := c.j.origin(f)
@@ -275,7 +276,7 @@ func overFew(wb *grid.Workbook, list []*formulaAt, rs *resolver) *calc {
 	c := &calc{wb: wb}
 	c.over(list, rs)
 	if own, _ := wb.Resolver.(*calc); own != nil {
-		c.spent = own.spent // the workbook's questions share their time
+		c.clock = own.clockOf() // the workbook's questions share their time
 	}
 	return c
 }
@@ -410,9 +411,8 @@ func firstUnknown(wb *grid.Workbook, sheet string, row, col int) (c *calc, at ce
 		return nil, cellKey{}
 	}
 	c = overFew(wb, slices.Clone(list), rs)
-	defer c.timed()()
 	for _, f := range list {
-		if ok, _ := c.j.holds(f); !ok {
+		if ok, _ := c.ask(f); !ok {
 			return c, keyOf(f.sheet, f.row, f.col)
 		}
 	}
