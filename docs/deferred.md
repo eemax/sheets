@@ -130,6 +130,10 @@ from here when there is time; the reasons still apply unless noted.
   for each command: the small parts of the package read again, excelize opened on them, the
   charts looked after. One editor open over several commands would save most of it, and each
   command would still need its own version, report and refusal.
+- **The oldest of many typed cells taken out of a history** has all those after it typed again: with
+  100 on a held workbook of 100,000 rows by 12 it takes 0.35 to 0.45 s, the 50th 0.24 s, where 0.3 s
+  was the goal. Not tried: leaving a typed cell as it stands where none of those after it reads or
+  writes what the one taken out did.
 - **A large workbook with a formula in every row** (100,000 rows by 12, held in memory) is slower to
   edit than one without: a row put in or taken out takes 0.26 to 0.29 s, where a sheet without
   formulas takes 0.02 s; a column 0.36 s, a sort 0.8 s, a block cleared or copied 0.12 to 0.14 s.
