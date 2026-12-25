@@ -146,7 +146,7 @@ var acts = []act{
 }
 
 // notActs are the commands that change no workbook.
-var notActs = []string{"read", "peek", "render", "info", "find", "lint", "diff", "help", "agent-docs", "chart list", "convert", "skill", "completion"}
+var notActs = []string{"read", "peek", "render", "info", "find", "lint", "diff", "help", "agent-docs", "chart list", "convert", "functions", "skill", "completion"}
 
 // richWith makes the rich book of one with a formula in every row: an Excel table
 // with its buttons, a chart, notes, rules, a dropdown, groups, names, and two small

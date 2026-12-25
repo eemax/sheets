@@ -4,7 +4,7 @@ alone: those of the others keep the old name, and Excel shows #NAME? there.
 
 --- a/internal/xlsx/names.go
 +++ b/internal/xlsx/names.go
-@@ -388,7 +388,13 @@ func (e *Editor) RenameName(name, sheet, to string) (NameChange, error) {
+@@ -403,7 +403,13 @@ func (e *Editor) RenameName(name, sheet, to string) (NameChange, error) {
  		}
  	}
  
@@ -16,6 +16,6 @@ alone: those of the others keep the old name, and Excel shows #NAME? there.
 +		}
 +		return formula.RenameName(f, home, name, to, mine)
 +	}
- 	ds := e.f.WorkBook.DefinedNames.DefinedName
+ 	ds := e.f.beside().WorkBook.DefinedNames.DefinedName
  	for _, d := range list {
  		// Another name's text, a print area's too.
