@@ -109,12 +109,17 @@ from here when there is time; the reasons still apply unless noted.
   written into a sheet, and a dynamic array over many rows, whose results the full editor lays
   out in three passes. On 100,000 rows by 12 they take 4 to 14 s, where a value takes under one.
   A column put into or taken out of an Excel table alone (`cols insert 'Sales[Net]'`) and its
-  total row take 15 to 25 s there: they move cells beside rows that stay, with every
+  total row take 10 to 17 s there: they move cells beside rows that stay, with every
   attribute, in the rows as excelize holds them. A column of the sheet goes the quick way.
   A sort of a file whose rows hold formulas is written by the full editor cell by cell: 20 to
   30 s there (1.5 s on a workbook held in memory).
   So does any command on a workbook that already holds array formulas, or formulas with no
   stored result: what they give is only known with all of the file at hand.
+- **A large workbook with a formula in every row** (100,000 rows by 12, held in memory) is slower to
+  edit than one without: a row put in takes 0.5 to 0.8 s, where a sheet without formulas takes
+  0.04 s; a column 0.8 to 0.9 s, a sort 1.5 s, a block cleared or copied 0.3 to 0.4 s, and a history
+  of 100 changes 6.5 s to write and read. Every formula is led, compared and written anew, in a
+  dozen steps of about the same length. Not tried: keeping formulas relative to their cell.
 
 ## Smaller gaps
 
