@@ -107,19 +107,34 @@ from here when there is time; the reasons still apply unless noted.
 - **Commands that still read and write the whole file:** `fmt` (it gives every cell its look),
   `sheet copy` and `sheet rename` (a sheet's rows, and every part that may name it), a query
   written into a sheet, and a dynamic array over many rows, whose results the full editor lays
-  out in three passes. On 100,000 rows by 12 they take 4 to 14 s, where a value takes under one.
+  out in three passes. On 100,000 rows by 12 they take 1.3 to 3.9 s, where a value takes 0.5 s.
   A column put into or taken out of an Excel table alone (`cols insert 'Sales[Net]'`) and its
-  total row take 10 to 17 s there: they move cells beside rows that stay, with every
+  total row take 7 to 10 s there: they move cells beside rows that stay, with every
   attribute, in the rows as excelize holds them. A column of the sheet goes the quick way.
-  A sort of a file whose rows hold formulas is written by the full editor cell by cell: 20 to
-  30 s there (1.5 s on a workbook held in memory).
-  So does any command on a workbook that already holds array formulas, or formulas with no
-  stored result: what they give is only known with all of the file at hand.
+  A sort of a file whose rows hold formulas is written by the full editor cell by cell: 8 s
+  there (0.8 s on a workbook held in memory).
+- **A workbook that holds an array formula, or a formula with no stored result,** goes the full way
+  whatever the command: what such formulas give is only known with all of the file at hand. On
+  60,000 rows a cell made bold takes 1.3 s. One without results (openpyxl writes none) is over
+  that after its first edit of a value, which stores them: then the same takes 0.3 s. One with array
+  formulas stays so. Next: let what changes no value and moves no cell (a look, a note, a freeze)
+  go without the rows there too. A row that holds an array formula and is written anew then needs
+  its `t="array"`, its reach and its metadata, which memory does not keep.
+- **A column of formulas typed at once** takes 4.3 times what a value does on a file of 100,000 rows
+  (2.0 against 0.46 s): 100,000 formulas are read, computed and written.
+- **Many small commands in one batch, held in memory,** cost about 2 ms each on 100,000 rows by 12,
+  and 6 ms where every row holds a formula and there are charts and tables: 30 cells made bold
+  here and there take 54 and 193 ms. It hardly grows with the rows any more. What is left is made
+  for each command: the small parts of the package read again, excelize opened on them, the
+  charts looked after. One editor open over several commands would save most of it, and each
+  command would still need its own version, report and refusal.
 - **A large workbook with a formula in every row** (100,000 rows by 12, held in memory) is slower to
-  edit than one without: a row put in takes 0.5 to 0.8 s, where a sheet without formulas takes
-  0.04 s; a column 0.8 to 0.9 s, a sort 1.5 s, a block cleared or copied 0.3 to 0.4 s, and a history
-  of 100 changes 6.5 s to write and read. Every formula is led, compared and written anew, in a
-  dozen steps of about the same length. Not tried: keeping formulas relative to their cell.
+  edit than one without: a row put in or taken out takes 0.26 to 0.29 s, where a sheet without
+  formulas takes 0.02 s; a column 0.36 s, a sort 0.8 s, a block cleared or copied 0.12 to 0.14 s.
+  Every formula is led, compared and written anew, in a dozen steps of about the same length. Where
+  100 cells were typed that totals over all rows read, a history is read in 2.4 s, and the
+  oldest is taken out in 2.3 s: each cell typed again has the totals summed anew, 23 ms. Not tried:
+  keeping formulas relative to their cell, and working out the totals once for the whole history.
 
 ## Smaller gaps
 
