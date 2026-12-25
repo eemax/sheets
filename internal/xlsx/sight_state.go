@@ -31,11 +31,20 @@ func (st *State) Sight() (*Sight, error) {
 			}
 		}
 	}
-	data, _, err := st.side()
+	data, rowless, err := st.side()
 	if err != nil {
 		return nil, err
 	}
-	st.sight, st.sightErr = sightsOf(data, st.sightParts(), "", true)
+	parts := st.sightParts()
+	if rowless && !st.tellRows(parts) {
+		// A sheet whose rows the cells tell nothing of: its package has none, and would say
+		// that no row is hidden, grouped or of a height.
+		if data, err = st.now(); err != nil {
+			return nil, err
+		}
+		parts = nil
+	}
+	st.sight, st.sightErr = sightsOf(data, parts, "", true)
 	return st.sight, st.sightErr
 }
 
@@ -127,6 +136,12 @@ func (st *State) Rules(sheet string) ([]Rule, error) {
 	}
 	st.rules[k] = rs
 	return rs, nil
+}
+
+// tellRows tells whether parts have the rows of every sheet.
+func (st *State) tellRows(parts map[string]*sightPart) bool {
+	wb, err := st.Grid()
+	return err == nil && !slices.ContainsFunc(wb.Sheets, func(sh *grid.Sheet) bool { return parts[sh.Name] == nil })
 }
 
 // sightParts are what the reading of the cells found for a Sight, by sheet.

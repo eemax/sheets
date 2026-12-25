@@ -265,7 +265,9 @@ func runOn(name string, st *xlsx.State, steps []HeldStep, led ledSteps, kind run
 	defer b.End()
 	if kind.thin {
 		by = b.Thinly()
-		if spliced(steps) {
+		if spliced(steps) || kind.again && !kind.files {
+			// A version made again is made as it was: without the rows, not of typed cells, which
+			// one run can find and the next not, by what is worked out by then.
 			b.AsBatch()
 		}
 		if kind.files {

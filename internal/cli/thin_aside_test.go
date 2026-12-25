@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"fmt"
 	"sync/atomic"
 	"testing"
 
@@ -49,5 +50,49 @@ func TestPutAsideAtWork(t *testing.T) {
 		if aside.Wait(); t.Failed() {
 			return
 		}
+	}
+}
+
+// A version made without the rows of its file has its groups, heights and hidden rows
+// whenever it is asked: made again once it was put aside, by a run that finds its cell
+// to be a typed one, it said that no row had any.
+func TestRowsOfAVersionMadeAgain(t *testing.T) {
+	st := xlsx.NewState(mustRead(t, "../xlsx/testdata/march_floor.xlsx"))
+	run, by, err := runOn("a.xlsx", st, []HeldStep{{Args: []string{"rows", "group", "March!4:6"}}, {Args: []string{"view", "March", "--hide", "9:9"}}}, nil, runKind{thin: true})
+	if err != nil || by.Why() != "" {
+		t.Fatal(err, by.Why())
+	}
+	run.tell()
+	says := func(st *xlsx.State) string {
+		s, err := st.Sight()
+		if err != nil {
+			t.Fatal(err)
+		}
+		sh := s.Sheet("March")
+		return fmt.Sprint(sh.Rows, sh.Outline)
+	}
+	want := says(run.After)
+	step := []HeldStep{{Args: []string{"set", "March!B4", "5"}}}
+	set := func(kind runKind) *xlsx.State {
+		r, by, err := runOn("a.xlsx", run.After, step, nil, kind)
+		if err != nil || by.Why() != "" {
+			t.Fatal(err, by.Why())
+		}
+		return r.After
+	}
+	if set(runKind{thin: true}).Unwritten() {
+		t.Fatal("the cell is no typed one: this tests nothing")
+	}
+	now := set(runKind{thin: true, again: true})
+	if !now.Unwritten() {
+		t.Error("made again it is a version of typed cells")
+	}
+	now.Again(func(file bool) (*xlsx.State, error) { return set(runKind{thin: !file}), nil })
+	if got := says(now); got != want {
+		t.Errorf("the rows are %s, not %s", got, want)
+	}
+	now.PutAside()
+	if got := says(now); got != want {
+		t.Errorf("put aside and made again, the rows are %s, not %s", got, want)
 	}
 }
