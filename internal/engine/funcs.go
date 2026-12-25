@@ -100,6 +100,9 @@ func (c *ctx) called(n *node) Value {
 			return v
 		}
 	}
+	if v, ok := c.narrowly(n); ok {
+		return c.known(v)
+	}
 	place := c // where the result goes
 	if c.over && n.str != "ROW" && n.str != "COLUMN" {
 		c = c.at(false, false) // see plain.go
@@ -544,10 +547,11 @@ func parity(v Value, want int) Value {
 
 func rowCol(c *ctx, a []Value, row bool) Value {
 	if len(a) == 0 || isMissing(a[0]) {
+		r, col := c.here()
 		if row {
-			return num(float64(c.row))
+			return num(float64(r))
 		}
-		return num(float64(c.col))
+		return num(float64(col))
 	}
 	v := a[0]
 	if v.Kind == Error {

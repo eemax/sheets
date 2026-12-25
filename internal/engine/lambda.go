@@ -34,6 +34,15 @@ const omitted = "\x00omitted"
 type effort struct {
 	work int
 	near bool // they went about as deep as Excel goes
+	here int  // how often the formula's own row or column was asked for
+}
+
+// here is the formula's row and column, for what hangs on them (see constant).
+func (c *ctx) here() (row, col int) {
+	if c.calls != nil {
+		c.calls.here++
+	}
+	return c.row, c.col
 }
 
 // A LAMBDA may call itself without end, or go through more than fits in memory.

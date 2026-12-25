@@ -26,9 +26,11 @@ import (
 // column is a run of a column's cells, from row r1 on. The values are shared by all
 // who read them and never written to; more rows are added at the end.
 type column struct {
-	r1  int
-	v   []Value
-	odd []int32 // of v, those whose value is unknown
+	r1 int
+	v  []Value
+	// ranked are runs of it that hold numbers alone, from the lowest up (see counted).
+	ranked map[blockKey][]float64
+	odd    []int32 // of v, those whose value is unknown
 	finder
 }
 
@@ -63,6 +65,13 @@ type kept struct {
 	totals  map[string]*total // see totals.go
 	areas   map[blockKey]bool // that calls, scans, sorted and totals stand on
 	extents map[string]extentOf
+	fits    map[fitKey]fitted // see trend.go
+	// made are parts of formulas that are the same in every row (see constant), asked those
+	// met once, and madeOf the columns of the first by where their values are.
+	made     map[string]Value
+	madeOf   map[*Value]*column
+	madeSize int
+	asked    map[string]bool
 }
 
 type extentOf struct {
@@ -85,8 +94,10 @@ func (k *kept) forget(at cellKey) {
 			delete(k.blocks, b)
 		}
 	}
+	k.fits = nil
 	for b := range k.areas {
 		if in(b) {
+			k.made, k.madeOf, k.madeSize = nil, nil, 0
 			k.calls, k.scans, k.sorted, k.totals, k.areas = nil, nil, nil, nil, nil
 			break
 		}
@@ -103,6 +114,7 @@ func (k *kept) standsOn(b blockKey) {
 			// Ranges that grow or move, one for each formula: what stood on the
 			// ones before is not asked again but by chance.
 			k.calls, k.scans, k.sorted, k.totals = nil, nil, nil, nil
+			k.made, k.madeOf, k.madeSize = nil, nil, 0
 			k.areas = map[blockKey]bool{}
 		}
 		k.areas[b] = true

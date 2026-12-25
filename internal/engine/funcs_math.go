@@ -560,8 +560,8 @@ func init() {
 		if err != nil {
 			return *err
 		}
-		s := fns["SLOPE"].f(c, a[1:])
-		i := fns["INTERCEPT"].f(c, a[1:])
+		s := c.applied(fns["SLOPE"], "SLOPE", a[1:])
+		i := c.applied(fns["INTERCEPT"], "INTERCEPT", a[1:])
 		if s.Kind == Error {
 			return s
 		}
@@ -704,7 +704,7 @@ func init() {
 		return arrOf(out)
 	}})
 	reg("FREQUENCY", &fnSpec{min: 2, max: 2, args: []argKind{aArr, aArr}, f: func(c *ctx, a []Value) Value {
-		data, err := c.numbers(a[:1], false)
+		data, err := c.inOrder(a[0])
 		if err != nil {
 			return *err
 		}
@@ -729,14 +729,12 @@ func init() {
 			order[i] = i
 		}
 		sort.SliceStable(order, func(i, j int) bool { return bins[order[i]] < bins[order[j]] })
-		counts := make([]float64, len(bins)+1)
-		for _, x := range data {
-			if at := sort.Search(len(order), func(i int) bool { return x <= bins[order[i]] }); at < len(order) {
-				counts[order[at]]++
-			} else {
-				counts[len(bins)]++
-			}
+		counts, below := make([]float64, len(bins)+1), 0
+		for _, i := range order {
+			upTo := below + sort.Search(len(data)-below, func(j int) bool { return data[below+j] > bins[i] })
+			counts[i], below = float64(upTo-below), upTo
 		}
+		counts[len(bins)] = float64(len(data) - below)
 		out := newArr(len(counts), 1)
 		for i, n := range counts {
 			out.V[i] = num(n)
@@ -1405,6 +1403,11 @@ func (e *Engine) subtotals(text string) bool {
 // subtotal is SUBTOTAL's function f (1-11) over references, without the
 // cells it leaves out.
 func subtotal(c *ctx, f int, refs []Value, without leaving) Value {
+	if len(refs) == 1 && f > 0 && f < 12 {
+		if v, ok := c.ranLeft(subtotalNames[f], refs[0], without); ok {
+			return v
+		}
+	}
 	var vals []Value
 	for _, r := range refs {
 		if r.Kind == Error {
@@ -1418,15 +1421,16 @@ func subtotal(c *ctx, f int, refs []Value, without leaving) Value {
 			vals = append(vals, arrOf(c.left(r.Ref.Sheet, area, without)))
 		}
 	}
-	names := []string{"", "AVERAGE", "COUNT", "COUNTA", "MAX", "MIN", "PRODUCT", "STDEV", "STDEVP", "SUM", "VAR", "VARP"}
 	if f < 1 || f > 11 {
 		return errv(ErrValue)
 	}
 	if f == 3 {
 		dropBlanks(vals)
 	}
-	return fns[names[f]].f(c, vals)
+	return fns[subtotalNames[f]].f(c, vals)
 }
+
+var subtotalNames = []string{"", "AVERAGE", "COUNT", "COUNTA", "MAX", "MIN", "PRODUCT", "STDEV", "STDEVP", "SUM", "VAR", "VARP"}
 
 // dropBlanks takes the blanks out of ranges read as arrays, for COUNTA,
 // which counts an array's and no range's.

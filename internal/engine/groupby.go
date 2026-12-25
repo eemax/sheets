@@ -81,7 +81,7 @@ func (c *ctx) sumFor(v Value) (n float64, stop *Value) {
 	if v.Kind != Ref && v.Kind != Array {
 		return toNumber(v)
 	}
-	r := fns["SUM"].f(c, []Value{v})
+	r := c.applied(fns["SUM"], "SUM", []Value{v})
 	if v.Kind == Array && v.Arr.Full != 0 {
 		if s, done := c.settle(fns["SUM"], "SUM", []Value{v}); done {
 			r = s

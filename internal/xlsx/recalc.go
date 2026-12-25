@@ -888,6 +888,27 @@ func lateAt(path string) bool {
 	return ok && st != nil && st.late
 }
 
+// firstWithin is the first formula but f that stands in a range of f's sheet, nil for none.
+func firstWithin(all map[cellKey]*formulaAt, f *formulaAt, rg grid.Range) (first *formulaAt) {
+	if rg.Rows() > len(all) || rg.Rows()*rg.Cols() > len(all) {
+		for _, g := range all {
+			if strings.EqualFold(g.sheet, f.sheet) && g != f && rg.Contains(g.row, g.col) &&
+				(first == nil || g.row < first.row || g.row == first.row && g.col < first.col) {
+				first = g
+			}
+		}
+		return first
+	}
+	for r := rg.R1; r <= rg.R2; r++ {
+		for c := rg.C1; c <= rg.C2; c++ {
+			if g := all[keyOf(f.sheet, r, c)]; g != nil && g != f {
+				return g
+			}
+		}
+	}
+	return nil
+}
+
 // computeResults works out the results to store for a session's state.
 func computeResults(st calcState) (calcResult, error) {
 	out := calcResult{results: map[string]map[string]grid.Cell{}, dropped: map[cellKey]string{}}
@@ -1141,11 +1162,8 @@ func computeResults(st calcState) (calcResult, error) {
 			}
 			inside := ""
 			if can {
-				for _, g := range all {
-					if strings.EqualFold(g.sheet, f.sheet) && g != f && rg.Contains(g.row, g.col) {
-						inside = grid.CellName(g.row, g.col)
-						break
-					}
+				if g := firstWithin(all, f, rg); g != nil {
+					inside = grid.CellName(g.row, g.col)
 				}
 			}
 			switch {

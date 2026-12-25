@@ -224,6 +224,14 @@ func TestFaultsAreErrors(t *testing.T) {
 			_, err = Query("SELECT Units FROM S LIMIT 3", map[string]*Workbook{"big": w})
 			return err
 		}},
+		{"within", func() error {
+			w, err := Open("Big.xlsx", large)
+			if err != nil {
+				return err
+			}
+			_, err = Within(t.Context(), func() (*Change, error) { return w.Run(Cmd("set", "S!C5", "12")) })
+			return err
+		}},
 		{"why", func() error {
 			w, _ := New("Big.xlsx")
 			c, err := w.Run(Cmd("set", "Sheet1!A1", `=CUBEVALUE("x",1)`), Cmd("set", "Sheet1!A2", "=A1+1"))

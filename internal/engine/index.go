@@ -18,6 +18,7 @@ type finder struct {
 
 	folded  rowsBy[string] // texts, by foldCase
 	ordered rowsBy[string] // texts, by what they share when compareText may find them equal
+	alike   []alike        // of each key of ordered, whether its texts are one
 	strange []int32        // texts that compareText may not tell from ones quite unlike them
 	exact   rowsBy[uint64] // numbers, to the last bit
 	near    rowsBy[uint64] // numbers, by 15 digits: cmpFloat
@@ -47,6 +48,12 @@ type finder struct {
 	}
 	wilds map[string]wildRows
 	names []string // the keys of folded, sorted, for patterns
+}
+
+// alike is the text of some rows, folded, and whether there is another among them.
+type alike struct {
+	folded string
+	mixed  bool
 }
 
 type wildRows struct {
@@ -147,7 +154,13 @@ func (k *column) orderedRows(e *Engine) *rowsBy[string] {
 		if v := &k.v[x.upto]; v.Kind == Text {
 			e.tick(1)
 			_, maybe := textKeys(v.Str)
-			if x.add(maybe, x.upto); strangeText(v.Str) {
+			x.add(maybe, x.upto)
+			if i, folded := int(x.at[maybe]), foldCase(v.Str); i == len(k.alike) {
+				k.alike = append(k.alike, alike{folded: folded})
+			} else if k.alike[i].folded != folded {
+				k.alike[i].mixed = true
+			}
+			if strangeText(v.Str) {
 				k.strange = append(k.strange, int32(x.upto))
 			}
 		}
@@ -451,6 +464,9 @@ func equalTo(x Value, wildly bool) func(v Value) bool {
 // columnOf is the kept column a reference to one column's cells reads, and which of
 // its rows is the reference's first.
 func (c *ctx) columnOf(v Value) (*column, int) {
+	if k := c.madeColumn(v); k != nil {
+		return k, 0
+	}
 	if v.Kind != Ref || len(v.Ref.Areas) != 1 || c.e.Plain {
 		return nil, 0
 	}

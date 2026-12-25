@@ -69,7 +69,7 @@ func Within[T any](ctx context.Context, fn func() (T, error)) (T, error) {
 			a.v, a.err = fn()
 			a.whole = true
 		})
-	}, func(*fault.Fault) {})
+	}, func(f *fault.Fault) { back <- answer{err: f, whole: true} }) // before it began
 
 	var tick <-chan time.Time
 	if tell != nil {

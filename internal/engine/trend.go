@@ -221,6 +221,33 @@ func init() {
 	reg("LOGEST", &fnSpec{min: 1, max: 4, args: []argKind{aArr, aArr, aVal}, lazy: func(c *ctx, a []*node) Value { return lazyFit(c, a, false, true) }})
 }
 
+// fitKey names a line by where the values it goes through are in memory: those of a kept
+// column stay where they are, and while the key is kept nothing else can be there.
+type fitKey struct {
+	y, x       *Value
+	n, m, rows int
+	constant   bool
+	logs       bool
+}
+
+type fitted struct {
+	line line
+	why  string
+}
+
+// fitted tells whether a line was put through some values, which are all numbers then.
+func (c *ctx) fitted(x *Arr) bool {
+	if len(x.V) < keptFrom {
+		return false
+	}
+	for k := range c.e.kept.fits {
+		if k.y == &x.V[0] && k.n == len(x.V) || k.x == &x.V[0] && k.m == len(x.V) {
+			return true
+		}
+	}
+	return false
+}
+
 // lazyFit is TREND, and with logs GROWTH, which read a line on; or LINEST, and
 // with logs LOGEST, which give what it is made of.
 func lazyFit(c *ctx, a []*node, on, logs bool) Value {
@@ -247,6 +274,9 @@ func lazyFit(c *ctx, a []*node, on, logs bool) Value {
 			return c.unfollowed()
 		}
 		x := c.toArr(v)
+		if given[i] = x; c.fitted(x) {
+			continue
+		}
 		c.spend(len(x.V))
 		for _, e := range x.V {
 			if unknownValue(e) || e.Kind == Error && e.Str == ErrCycle {
@@ -254,7 +284,6 @@ func lazyFit(c *ctx, a []*node, on, logs bool) Value {
 			}
 			bad = bad || e.Kind != Number
 		}
-		given[i] = x
 	}
 	var flags [2]bool
 	for i := range flags {
@@ -279,20 +308,28 @@ func lazyFit(c *ctx, a []*node, on, logs bool) Value {
 	constant, stats := flags[0], flags[1]
 	ys := given[0]
 	n := len(ys.V)
-	y := make([]float64, n)
-	for i, v := range ys.V {
-		if y[i] = v.Num; logs {
-			if v.Num <= 0 {
-				return errv(ErrNum)
+	key, xs := fitKey{y: &ys.V[0], n: n, constant: constant, logs: logs}, given[1]
+	if xs != nil {
+		key.x, key.m, key.rows = &xs.V[0], len(xs.V), xs.Rows
+	}
+	kept, known := c.e.kept.fits[key]
+	var y []float64
+	if !known {
+		c.spend(n)
+		y = make([]float64, n)
+		for i, v := range ys.V {
+			if y[i] = v.Num; logs {
+				if v.Num <= 0 {
+					return errv(ErrNum)
+				}
+				y[i] = math.Log(v.Num)
 			}
-			y[i] = math.Log(v.Num)
 		}
 	}
 	// variables reads the variables from an array: each its values. It has
 	// one of the shape of the values, or several beside a column of values, or
 	// below a row of them.
 	k, several, byRow := 1, false, ys.Rows == 1
-	xs := given[1]
 	switch {
 	case xs == nil:
 		xs = newArr(ys.Rows, ys.Cols)
@@ -332,7 +369,17 @@ func lazyFit(c *ctx, a []*node, on, logs bool) Value {
 	if k*k*n > 10_000_000 {
 		return c.fail(unsupported("a line through this many values is not supported"))
 	}
-	l, why := fit(y, variables(xs), constant)
+	l, why := kept.line, kept.why
+	if !known {
+		c.spend(k * k * n)
+		l, why = fit(y, variables(xs), constant)
+		if key.x != nil && n >= keptFrom && !c.e.Plain && !c.stopped() {
+			if c.e.kept.fits == nil || len(c.e.kept.fits) >= 8 {
+				c.e.kept.fits = map[fitKey]fitted{}
+			}
+			c.e.kept.fits[key] = fitted{l, why}
+		}
+	}
 	if why != "" {
 		return c.fail(unsupported(why))
 	}

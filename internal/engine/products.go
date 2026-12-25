@@ -2,6 +2,7 @@ package engine
 
 import (
 	"math"
+	"sort"
 	"strings"
 
 	"github.com/eemax/sheets/internal/grid"
@@ -17,11 +18,12 @@ import (
 
 // factors is a product as it is worked out for a row.
 type factors struct {
-	c     *ctx
-	rows  int
-	cols  map[*node]standing // the columns in it
-	ones  map[*node]Value    // and its single values
-	leads [][]int32          // by row of the range: where the conditions that may lead can be met
+	c      *ctx
+	rows   int
+	cols   map[*node]standing // the columns in it
+	ones   map[*node]Value    // and its single values
+	firsts map[*node]int      // the first row, of ROW(range)
+	leads  [][]int32          // by row of the range: where the conditions that may lead can be met
 }
 
 type standing struct {
@@ -50,14 +52,14 @@ func (c *ctx) product(n *node) (v Value, ok bool) {
 			return Value{}, false
 		}
 	}
-	if len(f.leads) == 0 {
-		return Value{}, false
-	}
-	some := f.leads[0]
-	for _, l := range f.leads[1:] {
-		if len(l) < len(some) {
-			some = l
+	if n.str == "SUMPRODUCT" && len(n.args) == 1 {
+		if v, ok := f.counted(n.args[0]); ok {
+			return v, true
 		}
+	}
+	some, ok := f.lead()
+	if !ok {
+		return Value{}, false
 	}
 	c.e.tick(len(some)*len(f.cols) + 1)
 	total, was, last := 0.0, 0.0, 0.0
@@ -142,7 +144,14 @@ func (f *factors) reads(n *node, number bool) bool {
 		if n.str != "=" && n.str != "<>" && len(within(texts, a, b)) > 0 {
 			return false // their order may not be known
 		}
-		if k.k.orderedRows(c.e); len(k.k.strange) > 0 || strangeText(v.Str) {
+		texts := k.k.orderedRows(c.e)
+		if len(k.k.strange) > 0 || strangeText(v.Str) {
+			return false
+		}
+		// "ae" beside "æ": whether they are equal is not known, whatever else is asked of
+		// their rows.
+		_, maybe := textKeys(v.Str)
+		if i, ok := texts.at[maybe]; ok && (k.k.alike[i].mixed || k.k.alike[i].folded != foldCase(v.Str)) {
 			return false
 		}
 	}
@@ -237,6 +246,9 @@ func (f *factors) at(n *node, row int) Value {
 	if k, ok := f.cols[n]; ok {
 		return k.k.v[k.first+row]
 	}
+	if first, ok := f.firsts[n]; ok {
+		return num(float64(first + row))
+	}
 	if n.kind == nUnary {
 		x, err := toNumber(f.at(n.args[0], row))
 		if err != nil {
@@ -245,6 +257,69 @@ func (f *factors) at(n *node, row int) Value {
 		return num(-x)
 	}
 	return f.c.binop(n.str, f.at(n.args[0], row), f.at(n.args[1], row))
+}
+
+// counted is SUMPRODUCT(--(B$2:B$9>B2)): how many numbers of a column stand above one.
+func (f *factors) counted(n *node) (Value, bool) {
+	for n.kind == nUnary && n.args[0].kind == nUnary {
+		n = n.args[0].args[0]
+	}
+	if n.kind == nBinary && n.str == "*" && n.args[1].kind == nNum && n.args[1].num == 1 {
+		n = n.args[0]
+	}
+	if n.kind != nBinary || n.str != "<" && n.str != ">" && n.str != "<=" && n.str != ">=" {
+		return Value{}, false
+	}
+	x, y, op := n.args[0], n.args[1], n.str
+	if _, ok := f.ones[x]; ok {
+		x, y = y, x
+		op = map[string]string{"<": ">", ">": "<", "<=": ">=", ">=": "<="}[op]
+	}
+	k, ok := f.cols[x]
+	v, one := f.ones[y]
+	if !ok || !one || v.Kind != Number {
+		return Value{}, false
+	}
+	a := Area{k.first + k.k.r1, 1, k.first + k.k.r1 + f.rows - 1, 1}
+	blank, bools, _ := k.k.otherRows()
+	texts, _, _ := k.k.unlikeNumbers()
+	from, to := k.first, k.first+f.rows-1
+	if len(within(blank, from, to))+len(within(bools, from, to))+len(within(texts, from, to)) > 0 {
+		return Value{}, false // which are more than any number, or 0
+	}
+	key := blockKey{"", a}
+	xs := k.k.ranked[key]
+	if xs == nil {
+		xs = make([]float64, 0, f.rows)
+		for _, v := range k.k.v[from : to+1] {
+			xs = append(xs, v.Num)
+		}
+		f.c.e.tick(f.rows)
+		sort.Float64s(xs)
+		if k.k.ranked == nil || len(k.k.ranked) >= 16 {
+			k.k.ranked = map[blockKey][]float64{}
+		}
+		k.k.ranked[key] = xs
+	}
+	// Two numbers alike to 15 digits are equal, though their bits differ: those near are
+	// compared as the operator does.
+	lo := sort.SearchFloat64s(xs, v.Num-math.Abs(v.Num)*1e-13)
+	hi := lo + sort.Search(len(xs)-lo, func(i int) bool { return xs[lo+i] > v.Num+math.Abs(v.Num)*1e-13 })
+	if hi-lo > 4096 {
+		return Value{}, false
+	}
+	count := lo
+	if op[0] == '>' {
+		count = len(xs) - hi
+	}
+	for _, x := range xs[lo:hi] {
+		if r := f.c.binop(op, num(x), v); r.Kind != Bool {
+			return Value{}, false
+		} else if r.Bool {
+			count++
+		}
+	}
+	return num(float64(count)), true
 }
 
 // unlikeNumbers are the rows of a column that hold a text, an error, and a number so large

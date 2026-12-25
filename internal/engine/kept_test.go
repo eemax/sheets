@@ -16,6 +16,11 @@ type keptBook struct {
 	cells      map[[2]int]Value
 	formulas   map[[2]int]string
 	rows, cols int
+	array      bool // the formulas looked at are array formulas
+}
+
+func (b *keptBook) ArrayAt(_ string, row, col int) (int, int, Area, bool) {
+	return row, col, Area{row, col, row, col}, b.array && col == b.cols
 }
 
 func (b *keptBook) Cell(_ string, row, col int) (Value, string) {
@@ -116,6 +121,16 @@ func madeFormula(r *rand.Rand, b *keptBook, at int, form string) string {
 		"SUM(A)", "AVERAGE(A)", "MIN(A)", "MAX(A)", "COUNT(A)", "COUNTA(A)", "SUM(T)", "MEDIAN(A)", "MODE(A)", "STDEV(A)", "COUNTBLANK(A)", "SUM(A,D)", "SUBTOTAL(9,A)",
 		"RANK(X,A)", "RANK(X,A,1)", "RANK.AVG(X,A)", "LARGE(A,3)", "SMALL(A,ROW())", "PERCENTILE(A,0.3)", "QUARTILE.EXC(A,1)", "SUMPRODUCT((A=X)*1)", "SUMPRODUCT(--(A=X),D)", "SUMPRODUCT((A=X)*(D=Y)*E)",
 		"SUMPRODUCT((A=X)*(D>Y))", "SUMPRODUCT((A=X)*(D=Y))", "SUMPRODUCT(--(A=X))", "SUMPRODUCT(--(D<>X),--(A=Y),E)", "SUMPRODUCT((X=A)*D)", "SUMPRODUCT((A=\"\")*(D<Y)*2)", "COUNTIF(A,\">\"&Y)", "COUNTIFS(A,X,D,\"<=\"&Y)", "SUMIFS(D,A,\">\"&Y)", "SUMPRODUCT((A=X)/COUNTIF(A,A))", "SUM(COUNTIF(A,{1,2,\"a\"}))", "CONCAT(A)", "FREQUENCY(A,D)", "SUMPRODUCT(A,D)",
+		"MAX(IF(A=X,D))", "MIN(IF(A=X,IF(D=Y,E)))", "SUM(IF(A=X,D,\"\"))", "AVERAGE(IF((A=X)*(D=Y),E))", "COUNT(IF(A=X,D))", "MEDIAN(IF(A=X,D*2-1))", "LARGE(IF(A=X,D),2)", "SMALL(IF(A=X,ROW(A)-ROW(A)+D),1)", "STDEV(IF(A=X,D))", "PRODUCT(IF(A=X,D,\"x\"))",
+		"SMALL(IF(A=X,ROW(A)),2)", "PERCENTILE(IF(A=X,D),0.5)", "MAX(IF(A=X,5))", "MAX(IF(A=X,Y))", "MIN(IF(A=X,D,0))",
+		`TEXTJOIN(",",TRUE,IF(A=X,D,""))`, `CONCAT(IF(A=X,D,""))`, `TEXTJOIN(",",TRUE,IF(A=X,D))`, `TEXTJOIN("-",FALSE,IF(A=X,D,""))`,
+		"FILTER(D,A=X)", `FILTER(D,(A=X)*(D=Y),"none")`, "SUM(FILTER(D,A=X))", "ROWS(FILTER(T,A=X))", "ROWS(UNIQUE(FILTER(D,A=X,0)))", `TEXTJOIN("|",TRUE,FILTER(D,A=X))`,
+		"LOOKUP(2,1/(A=X),D)", "LOOKUP(2,1/((A=X)*(D=Y)),E)", "LOOKUP(2,1/(A=X)/(D<>Y),E)", "LOOKUP(9,1/(A=X),D&\"\")", "LOOKUP(1,1/(A=X),D)", "LOOKUP(2,1/(A=X)/2,D)",
+		"MATCH(1,(A=X)*(D=Y),0)", "MATCH(TRUE,A=X,0)", "XMATCH(1,(A=X)*(D=Y),0,-1)", "XLOOKUP(1,(A=X)*(D=Y),E)", `XLOOKUP(1,(A=X)*(D=Y),E,"none",0,-1)`, "XLOOKUP(TRUE,A=X,T)", "INDEX(E,MATCH(1,(A=X)*(D=Y),0))", "MATCH(1,(A=X)*1)", "MATCH(2,(A=X)*2,0)",
+		"AGGREGATE(14,6,D/(A=X),1)", "AGGREGATE(15,6,ROW(A)/(A=X)/(D=Y),2)", "AGGREGATE(15,6,D/((A=X)*(E=Y)),1)", "AGGREGATE(16,6,D/(A=X),0.5)", "AGGREGATE(14,4,D/(A=X),1)", "AGGREGATE(9,6,A)", "AGGREGATE(9,5,A)",
+		"SUMPRODUCT(--(A>X))", "SUMPRODUCT(--(A<=Y))", "SUMPRODUCT((Y<A)*1)", "SUMPRODUCT(--(A>=D))",
+		"XLOOKUP(X&Y,A&D,E)", "MATCH(X&Y,A&D,0)", "INDEX(E,MATCH(X&\"-\"&Y,A&\"-\"&D,0))", "XMATCH(X,A&\"\")", "INDEX(SORTBY(A,D),ROW())", "INDEX(SORT(A),ROW())", "SUM(A*D)", "SUM(A*D)-X", "SUM(HSTACK(A,D))", "INDEX(CHOOSECOLS(T,2),ROW())", "SUMPRODUCT(1/COUNTIF(A,A))", "SUM(LEN(A))", "SUM(LEN(A))+LEN(X)", "MAX(LEN(A))",
+		"SUBTOTAL(1,A)", "SUBTOTAL(4,A)", "SUBTOTAL(109,A)", "SUBTOTAL(3,A)", "SUBTOTAL(2,A)", "FORECAST(Y,A,D)", "TREND(A,D,Y)", "GROWTH(A,D,Y)", "INDEX(LINEST(A,D),1,2)", "SUM(LINEST(A,D,TRUE,TRUE))", "PERCENTOF(X,A)", "SUM(FREQUENCY(A,X))", "INDEX(FREQUENCY(A,D),2)", "SLOPE(A,D)",
 		"ROWS(UNIQUE(A))", "SUM(A)/COUNT(A)+N(X)",
 	}
 	s := forms[r.Intn(len(forms))]
@@ -160,6 +175,7 @@ func TestKeptAsPlain(t *testing.T) {
 		for range 12 {
 			// One formula, filled down.
 			form := []string{"fixed", "fixed", "growing", "shrinking", "whole"}[r.Intn(5)]
+			b.array = r.Intn(2) == 0
 			pick := r.Int63()
 			for at := 1; at <= b.rows; at++ {
 				text := madeFormula(rand.New(rand.NewSource(pick)), b, at, form)
@@ -168,9 +184,9 @@ func TestKeptAsPlain(t *testing.T) {
 				if unknownValue(w) {
 					unknown++
 				}
-				if v.Kind != w.Kind || v.Num != w.Num || v.Str != w.Str || v.Bool != w.Bool || v.Why() != w.Why() {
+				if v.Kind != w.Kind || v.Num != w.Num || v.Str != w.Str || v.Bool != w.Bool || v.Why() != w.Why() || arrayTold(quick, at) != arrayTold(plain, at) {
 					if wrong++; wrong < 12 {
-						t.Errorf("round %d (SEED=%d), row %d of %d: =%s\n kept:  %s\n plain: %s", round, seed, at, b.rows, short(text), told(v), told(w))
+						t.Errorf("round %d (SEED=%d), row %d of %d: =%s\n kept:  %s\n plain: %s", round, seed, at, b.rows, short(text), told(v)+arrayTold(quick, at), told(w)+arrayTold(plain, at))
 					}
 					break
 				}
@@ -189,6 +205,18 @@ func TestKeptAsPlain(t *testing.T) {
 	if unknown > asked/2 {
 		t.Error("most of them unknown: that says little")
 	}
+}
+
+func arrayTold(e *Engine, row int) string {
+	var b strings.Builder
+	if a, ok := e.ArrayOf("Data", row, 8); ok {
+		fmt.Fprintf(&b, " %d×%d", a.Rows, a.Cols)
+		for _, v := range a.V {
+			b.WriteString(" " + told(v))
+		}
+		delete(e.arrays, key("Data", row, 8)) // the next formula stands there too
+	}
+	return b.String()
 }
 
 func told(v Value) string {

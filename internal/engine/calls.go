@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"fmt"
 	stdslices "slices"
 	"sort"
 	"strings"
@@ -17,6 +18,9 @@ var samely = map[string]bool{}
 // running are those that go through one range from its top and can go on from there.
 var running = map[string]bool{"SUM": true, "AVERAGE": true, "MIN": true, "MAX": true, "COUNT": true, "COUNTA": true}
 
+// glancing are those that look at a few values of an array, or at none.
+var glancing = map[string]bool{"INDEX": true, "ROWS": true, "COLUMNS": true, "ISREF": true, "MATCH": true, "XMATCH": true, "XLOOKUP": true, "LOOKUP": true, "VLOOKUP": true}
+
 func init() {
 	for f := range numeric {
 		samely[f] = true
@@ -31,6 +35,13 @@ func init() {
 
 // applied is a function's result, for a function that is not called element by element.
 func (c *ctx) applied(s *fnSpec, name string, vals []Value) Value {
+	if !glancing[name] {
+		for _, v := range vals {
+			if v.Kind == Array {
+				c.e.tick(len(v.Arr.V) / 8)
+			}
+		}
+	}
 	if c.e.Plain || !samely[name] || c.stopped() {
 		return s.apply(c, vals)
 	}
@@ -164,25 +175,72 @@ func (c *ctx) ran(name string, v Value) (Value, bool) {
 		}
 		c.e.kept.scans[key] = t
 	}
+	return t.of(name), true
+}
+
+// ranLeft is ran for SUBTOTAL and AGGREGATE, without the cells they leave out.
+func (c *ctx) ranLeft(name string, v Value, without leaving) (Value, bool) {
+	if c.e.Plain || !running[name] || v.Kind != Ref || len(v.Ref.Areas) != 1 || isExternal(v.Ref.Sheet) {
+		return Value{}, false
+	}
+	a := c.bounded(v.Ref.Sheet, v.Ref.Areas[0])
+	if a.Rows()*a.Cols() < keptFrom || a.Cols() < 1 || a.Rows() < 1 {
+		return Value{}, false
+	}
+	counts := name == "COUNT" || name == "COUNTA"
+	sheet := c.e.lower(v.Ref.Sheet)
+	key := blockKey{fmt.Sprintf("%s\x00%v", sheet, without), Area{a.R1, a.C1, -int(b2f(counts)), a.C2}}
+	t := &scan{total: total{upto: a.R1 - 1}}
+	if was := c.e.kept.scans[key]; was != nil && was.upto <= a.R2 {
+		*t = *was
+	}
+	if t.upto < a.R2 {
+		// All of it is read, an error or not, as something further down may be unknown.
+		for _, x := range c.left(v.Ref.Sheet, Area{t.upto + 1, a.C1, a.R2, a.C2}, without).V {
+			if x.Kind != Empty {
+				t.filled++
+			}
+			switch {
+			case x.Kind == Number:
+				t.add(x.Num)
+			case x.Kind == Error && !counts && t.err == nil:
+				t.err = &x
+			}
+		}
+		if c.stopped() {
+			return Value{}, true
+		}
+		t.upto = a.R2
+		c.e.kept.standsOn(blockKey{sheet, Area{a.R1, a.C1, maxRows, a.C2}})
+		if c.e.kept.scans == nil || len(c.e.kept.scans) >= 1<<14 {
+			c.e.kept.scans = map[blockKey]*scan{}
+		}
+		c.e.kept.scans[key] = t
+	}
+	return t.of(name), true
+}
+
+// of is what one of the functions gives for what was gone through.
+func (t *scan) of(name string) Value {
 	switch {
 	case t.err != nil:
-		return *t.err, true
+		return *t.err
 	case name == "COUNT":
-		return num(float64(t.n)), true
+		return num(float64(t.n))
 	case name == "COUNTA":
-		return num(float64(t.filled)), true
+		return num(float64(t.filled))
 	case name == "SUM":
-		return num(t.sum()), true
+		return num(t.sum())
 	case name == "AVERAGE" && t.n == 0:
-		return errv(ErrDiv0), true
+		return errv(ErrDiv0)
 	case name == "AVERAGE":
-		return num(t.sum() / float64(t.n)), true
+		return num(t.sum() / float64(t.n))
 	case t.n == 0:
-		return num(0), true
+		return num(0)
 	case name == "MIN":
-		return num(t.low), true
+		return num(t.low)
 	}
-	return num(t.high), true
+	return num(t.high)
 }
 
 // sortedNumbers are the numbers of a range from the lowest up, or the error it holds.

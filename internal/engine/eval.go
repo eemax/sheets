@@ -457,6 +457,11 @@ func (c *ctx) evaluated(n *node) Value {
 	if c.depth > 0 {
 		return c.counted(n)
 	}
+	if n.kind == nCall || n.kind == nBinary && c.arr {
+		if v, ok := c.constant(n); ok {
+			return v
+		}
+	}
 	return c.evalNode(n)
 }
 
@@ -634,11 +639,12 @@ func (c *ctx) scalar(v Value) Value {
 		}
 		// Implicit intersection: the cell of a column in the formula's
 		// row, or of a row in its column (whatever the sheet).
+		row, col := c.here()
 		switch {
-		case a.C1 == a.C2 && c.row >= a.R1 && c.row <= a.R2:
-			return c.cell(r.Sheet, c.row, a.C1)
-		case a.R1 == a.R2 && c.col >= a.C1 && c.col <= a.C2:
-			return c.cell(r.Sheet, a.R1, c.col)
+		case a.C1 == a.C2 && row >= a.R1 && row <= a.R2:
+			return c.cell(r.Sheet, row, a.C1)
+		case a.R1 == a.R2 && col >= a.C1 && col <= a.C2:
+			return c.cell(r.Sheet, a.R1, col)
 		}
 		return errv(ErrValue)
 	case Array:
@@ -714,7 +720,8 @@ func (c *ctx) intersects(v Value) bool {
 		return false
 	}
 	a := v.Ref.Areas[0]
-	return a.C1 == a.C2 && c.row >= a.R1 && c.row <= a.R2 || a.R1 == a.R2 && c.col >= a.C1 && c.col <= a.C2
+	row, col := c.here()
+	return a.C1 == a.C2 && row >= a.R1 && row <= a.R2 || a.R1 == a.R2 && col >= a.C1 && col <= a.C2
 }
 
 // isMulti tells whether a value holds several values (an array, or a

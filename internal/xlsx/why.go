@@ -37,6 +37,8 @@ func WhyUnknown(wb *grid.Workbook, sheet string, row, col int, acyclic func(work
 	defer func(own *calc) {
 		if !whole {
 			own.afresh()
+		} else if c != own {
+			own.spent = max(own.spent, c.spent)
 		}
 	}(c)
 	fault.At("why a result is unknown")
@@ -272,6 +274,9 @@ func overFew(wb *grid.Workbook, list []*formulaAt, rs *resolver) *calc {
 	})
 	c := &calc{wb: wb}
 	c.over(list, rs)
+	if own, _ := wb.Resolver.(*calc); own != nil {
+		c.spent = own.spent // the workbook's questions share their time
+	}
 	return c
 }
 
@@ -405,6 +410,7 @@ func firstUnknown(wb *grid.Workbook, sheet string, row, col int) (c *calc, at ce
 		return nil, cellKey{}
 	}
 	c = overFew(wb, slices.Clone(list), rs)
+	defer c.timed()()
 	for _, f := range list {
 		if ok, _ := c.j.holds(f); !ok {
 			return c, keyOf(f.sheet, f.row, f.col)
