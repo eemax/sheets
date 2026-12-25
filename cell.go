@@ -132,6 +132,9 @@ func (w *Workbook) cell(wb *grid.Workbook, sheet string, c *grid.Cell, row, col 
 	if c.Pending {
 		out.Kind, out.Text, out.Number, out.Bool, out.Unknown = Empty, "", 0, false, true
 	}
+	if out == (Cell{date1904: true}) {
+		return Cell{} // memory may hold one that was emptied, or none: either way there is none
+	}
 	return out
 }
 
