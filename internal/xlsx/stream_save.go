@@ -1237,9 +1237,10 @@ func (s *StreamEditor) cellFormats(stylesPart, themePart string) (map[string]*ne
 				codes[pos] = x.code(cur[pos])
 			}
 		}
+		at := inOrder(fresh) // the styles made are numbered as they come
 		for _, st := range under {
 			for _, a := range st.areas {
-				for pos := range fresh {
+				for _, pos := range at {
 					if !a.Contains(pos[0], pos[1]) {
 						continue
 					}

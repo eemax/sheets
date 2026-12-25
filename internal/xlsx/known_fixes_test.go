@@ -429,6 +429,37 @@ func TestSameEditSameFile(t *testing.T) {
 	}
 }
 
+// TestStylesNumberedAlike: values typed under a look recorded for cells that were not there
+// get styles of their own, one for each edge, numbered the same on every run.
+func TestStylesNumberedAlike(t *testing.T) {
+	start := budget(t)
+	change(t, start, func(e *Editor) {
+		_, _, err := e.EnsureSheet("Blank")
+		must(t, err)
+		_, err = e.Style("Blank", rng("A1:XFD3"), look(t, "border=inner"))
+		must(t, err)
+	})
+	inEditors(t, func(t *testing.T, open func(string) bothEditor) {
+		var first []byte
+		for i := range 12 {
+			path := copyOfFile(t, start)
+			e := open(path)
+			for n, cell := range []string{"A1", "B1", "C1", "A2", "B2", "C2"} {
+				r := rng(cell)
+				must(t, e.Set("Blank", r.R1, r.C1, input.Value{Kind: grid.Number, Num: float64(n)}))
+			}
+			must(t, e.Save(false))
+			b, err := os.ReadFile(path)
+			must(t, err)
+			if first == nil {
+				first = b
+			} else if !bytes.Equal(first, b) {
+				t.Fatalf("run %d saved another file than the first", i+1)
+			}
+		}
+	})
+}
+
 // TestResultsSeenAreStored: a result sheets worked out to show or sort by is
 // not one the file stores, so an edit stores it like any other missing one,
 // whatever a command looked at first.
