@@ -484,6 +484,12 @@ func TestOneFaultDoesNotLast(t *testing.T) {
 			if name == "t.csv" {
 				return c.After
 			}
+			// Not the first of all: its cells stay at hand. Of one that was not written they
+			// are made again by its commands.
+			old := c.After
+			if _, err := old.Bytes(); err != nil {
+				t.Fatal(err)
+			}
 			history := []*Change{c} // which a program holds
 			for i := range 12 {
 				d, err := c.After.Run(Cmd("rows", "insert", line(i+2)))
@@ -493,13 +499,13 @@ func TestOneFaultDoesNotLast(t *testing.T) {
 				d.After.Cell(Place{sheet, 1, 1})
 				c, history = d, append(history, d)
 			}
-			for wait := time.Now(); first.state.HasCells(); time.Sleep(time.Millisecond) {
+			for wait := time.Now(); old.state.HasCells(); time.Sleep(time.Millisecond) {
 				if time.Since(wait) > time.Minute {
 					t.Fatal("its cells are not let go")
 				}
 			}
 			runtime.KeepAlive(history)
-			return first
+			return old
 		}
 		wrong := func(times int64) (met *atomic.Int64, back func()) {
 			met = &atomic.Int64{}
