@@ -20,5 +20,12 @@
 - `--into Sheet` replaces that sheet with the result, `--into Sheet!C5`
   writes it at that cell. Columns named like a source column keep its
   number format.
+- `--with prices.xlsx` reads another workbook beside it (again for more, a
+  CSV file too), by its file's name, or by one given: `--with old=jan.xlsx`.
+  Its tables are `prices.List`; a table named alone is the first file's, or
+  that of the only workbook that has it. Nothing is written to the others.
+
+      sheets query orders.xlsx --with prices.xlsx 'SELECT o.Item, o.Units * p.Price AS Total FROM Orders o JOIN prices.List p USING (Item)'
+
 - Prefer `query` over reading rows to aggregate, filter or join: the
   answer is a few lines whatever the size of the table.

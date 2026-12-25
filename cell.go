@@ -85,7 +85,7 @@ func (w *Workbook) grid() (*grid.Workbook, error) {
 		csv, err := func() (wb *grid.Workbook, err error) {
 			defer fault.Caught(&err)
 			fault.At("cells of a .csv file")
-			return book.OpenBytes(w.name, data)
+			return book.OpenKnown(w.name, data, w.state.Manner())
 		}()
 		begun := w.values.reading != nil && w.values.reading.Swap(false)
 		if !begun && !w.values.tries.Keep(err) {
@@ -326,6 +326,44 @@ func (w *Workbook) Reads(p Place) (areas []Area, all bool) {
 		}
 	}
 	return areas, all
+}
+
+// Why tells why the result of a cell's formula is not known, in the words of the
+// command check, and which cell that comes from: this one, or one it reads, by
+// however many steps. says is "" where the result is known, or there is no formula.
+//
+// Once the cell was asked for (Cell) this is looked up, in microseconds, whatever the
+// size of the workbook. Asked first, it goes through the formulas the cell stands on
+// alone, in milliseconds; of a total over thousands up to the first that is unknown,
+// where it is known already that no formulas read each other in a circle: after Ready,
+// or a Run. Only where that finds none among the first thousands are all gone through,
+// as Cell does.
+//
+// A formula Excel does not allow, such as one inside another's array, has its
+// reason too, though Cell gives what it comes to.
+func (w *Workbook) Why(p Place) (says string, from Place) {
+	defer w.met(func() { says, from = "", Place{} })
+	if w.state == nil || w.kind != "xlsx" || p.Row < 1 || p.Col < 1 {
+		return "", Place{}
+	}
+	wb, err := w.grid()
+	if err != nil {
+		must(err)
+		return "", Place{}
+	}
+	w.values.Lock()
+	defer w.values.Unlock()
+	if w.values.worked != nil {
+		wb = w.values.worked
+	}
+	says, at := xlsx.WhyUnknown(wb, p.Sheet, p.Row, p.Col, w.state.Acyclic)
+	if says == "" {
+		return "", Place{}
+	}
+	if sh := wb.Sheet(at.Sheet); sh != nil {
+		at.Sheet = sh.Name
+	}
+	return says, Place{at.Sheet, at.Row, at.Col}
 }
 
 // ReadBy tells which formulas read a cell, themselves. maybe are those of which

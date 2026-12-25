@@ -3,22 +3,29 @@
 package query
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
 	"math"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/eemax/sheets/internal/analyze"
 	"github.com/eemax/sheets/internal/filter"
 	"github.com/eemax/sheets/internal/grid"
-	_ "modernc.org/sqlite"
+	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
 )
 
 // Table is a block of a sheet exposed to SQL.
 type Table struct {
+	// Book is the name its workbook goes by, where a query reads several: the
+	// table is prices.List then. "" for the only one.
+	Book  string `json:"book,omitempty"`
 	Name  string `json:"name"`
 	Sheet string `json:"sheet"`
 	Range string `json:"range"` // the whole table, header included
@@ -30,6 +37,8 @@ type Table struct {
 	Sections []string `json:"sections,omitempty"`
 	Columns  []Column `json:"columns"`
 
+	wb     *grid.Workbook
+	lock   sync.Locker // held while its cells are read; nil for none
 	sheet  *grid.Sheet
 	parts  []part // the blocks of data rows, the table's own first
 	header int
@@ -130,7 +139,7 @@ func Tables(wb *grid.Workbook, extras []Extra) ([]*Table, error) {
 }
 
 func build(wb *grid.Workbook, s *grid.Sheet, reg analyze.Region, name string, more ...analyze.Region) *Table {
-	t := &Table{Name: name, Sheet: s.Name, Range: reg.Range.String(), Total: reg.TotalRow > 0, sheet: s, header: reg.HeaderRow}
+	t := &Table{Name: name, Sheet: s.Name, Range: reg.Range.String(), Total: reg.TotalRow > 0, wb: wb, sheet: s, header: reg.HeaderRow}
 	whole := reg.Range
 	for _, r := range append([]analyze.Region{reg}, more...) {
 		whole = whole.Union(r.Range)
@@ -214,16 +223,13 @@ type Result struct {
 	Notes []string `json:"notes,omitempty"`
 }
 
-// Hidden says of the tables a query reads which are filtered: their hidden rows
-// are read with the rest.
-func Hidden(wb *grid.Workbook, tables []*Table, q string) []string {
+// hidden says of a table a query reads that it is filtered: its hidden rows are
+// read with the rest.
+func (t *Table) hidden() []string {
 	var out []string
-	for _, t := range tables {
-		if !mentioned(q, t.Name) || t.sheet == nil || len(t.parts) == 0 {
-			continue
-		}
+	if t.sheet != nil && len(t.parts) > 0 {
 		body := t.parts[0].body
-		h := filter.HidingOf(wb, t.sheet).Within(body.R1, body.R2)
+		h := filter.HidingOf(t.wb, t.sheet).Within(body.R1, body.R2)
 		for _, on := range h.By {
 			n := filter.CountRuns(on.Hidden)
 			if n == 0 {
@@ -231,24 +237,199 @@ func Hidden(wb *grid.Workbook, tables []*Table, q string) []string {
 			}
 			rows := map[bool]string{true: "row", false: fmt.Sprintf("%d rows", n)}[n == 1]
 			if on.Rows().Intersect(body).Empty() {
-				out = append(out, fmt.Sprintf("the filter on %s (%s) hides %s of %s too: read all the same, unless the WHERE leaves %s out", on.Name(), on.Words(), map[bool]string{true: "a row", false: rows}[n == 1], Quote(t.Name), map[bool]string{true: "it", false: "them"}[n == 1]))
+				out = append(out, fmt.Sprintf("the filter on %s (%s) hides %s of %s too: read all the same, unless the WHERE leaves %s out", on.Name(), on.Words(), map[bool]string{true: "a row", false: rows}[n == 1], t.Said(), map[bool]string{true: "it", false: "them"}[n == 1]))
 				continue
 			}
-			out = append(out, fmt.Sprintf("%s is filtered (%s): the %s it hides %s read too, unless the WHERE leaves %s out", Quote(t.Name), on.Words(), rows, map[bool]string{true: "is", false: "are"}[n == 1], map[bool]string{true: "it", false: "them"}[n == 1]))
+			out = append(out, fmt.Sprintf("%s is filtered (%s): the %s it hides %s read too, unless the WHERE leaves %s out", t.Said(), on.Words(), rows, map[bool]string{true: "is", false: "are"}[n == 1], map[bool]string{true: "it", false: "them"}[n == 1]))
 		}
 	}
 	return out
 }
 
-// mentioned reports whether a query may refer to a table: its name appears
-// in the text. Only those tables are loaded.
-func mentioned(q, name string) bool {
-	return strings.Contains(strings.ToLower(q), strings.ToLower(name))
+// named is a name in SQL, or what could be one, and the one before it with a dot
+// between, both in lower case.
+type named struct{ before, name string }
+
+// namesIn are the names a query holds: words, and what stands in quotes, 'these' too,
+// which SQLite takes for a name where one has to stand. Comments hold none.
+func namesIn(q string) []named {
+	var out []named
+	last, dot := "", false // the name just before, and whether a dot came after it
+	add := func(name string) {
+		n := named{name: strings.ToLower(name)}
+		if dot {
+			n.before = last
+		}
+		out = append(out, n)
+		last, dot = n.name, false
+	}
+	for i := 0; i < len(q); {
+		c := q[i]
+		skip := func(end string, from int) int { // to after what ends it
+			if n := strings.Index(q[from:], end); n >= 0 {
+				return from + n + len(end)
+			}
+			return len(q)
+		}
+		switch {
+		case strings.HasPrefix(q[i:], "--"):
+			i = skip("\n", i+2)
+		case strings.HasPrefix(q[i:], "/*"):
+			i = skip("*/", i+2)
+		case strings.IndexByte(" \t\r\n\f", c) >= 0:
+			i++
+		case c == '.':
+			i, dot = i+1, last != ""
+		case c == '[':
+			end := skip("]", i+1)
+			add(strings.TrimSuffix(q[i+1:end], "]"))
+			i = end
+		case c == '"' || c == '`' || c == '\'':
+			var name strings.Builder
+			for i++; i < len(q); i++ {
+				if q[i] == c {
+					if i+1 == len(q) || q[i+1] != c {
+						break
+					}
+					i++ // a doubled quote is one of the name
+				}
+				name.WriteByte(q[i])
+			}
+			i++
+			add(name.String())
+		case inName(c):
+			from := i
+			for i < len(q) && inName(q[i]) {
+				i++
+			}
+			add(q[from:i])
+		default:
+			i++
+			last, dot = "", false
+		}
+	}
+	return out
+}
+
+func inName(c byte) bool {
+	return c == '_' || c == '$' || c >= 0x80 || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
+}
+
+// Said is the table as SQL names it.
+func (t *Table) Said() string {
+	if t.Book == "" {
+		return Quote(t.Name)
+	}
+	return Quote(t.Book) + "." + Quote(t.Name)
+}
+
+// locked has the table's workbook to itself until what it returns is called.
+func (t *Table) locked() (done func()) {
+	if t.lock == nil {
+		return func() {}
+	}
+	t.lock.Lock()
+	return t.lock.Unlock
+}
+
+// Taken tells whether SQL itself has a use for a name, so that no workbook can go by it.
+func Taken(name string) bool {
+	return strings.EqualFold(name, "main") || strings.EqualFold(name, "temp")
+}
+
+// Name gives the tables of a workbook the name it goes by among others. lock, if
+// any, is held while its cells are read.
+func Name(name string, tables []*Table, lock sync.Locker) error {
+	switch {
+	case strings.TrimSpace(name) == "" || strings.ContainsRune(name, 0):
+		return errors.New("a workbook a query reads needs a name to go by")
+	case Taken(name):
+		return fmt.Errorf("a workbook a query reads cannot go by %q, which SQL has a use for: give it another name", name)
+	}
+	for _, t := range tables {
+		t.Book, t.lock = name, lock
+	}
+	return nil
+}
+
+// reads tells which tables a query may read: only those are loaded. shared are
+// those of several workbooks alike in name, where a query that does not say whose it
+// means has no answer: own, the workbook it is asked of, comes before the others.
+func reads(tables []*Table, q, own string) (read []*Table, shared [][]*Table) {
+	any, whose := map[string]bool{}, map[named]bool{}
+	for _, n := range namesIn(q) {
+		any[n.name], whose[n] = true, true
+	}
+	alike := map[string][]*Table{}
+	for _, t := range tables {
+		k := strings.ToLower(t.Name)
+		alike[k] = append(alike[k], t)
+	}
+	for _, t := range tables {
+		k := strings.ToLower(t.Name)
+		if any[k] && (len(alike[k]) == 1 || t.Book == own || whose[named{strings.ToLower(t.Book), k}]) {
+			read = append(read, t)
+		}
+		if of := alike[k]; any[k] && len(of) > 1 && t == of[0] && !slices.ContainsFunc(of, func(t *Table) bool { return t.Book == own }) {
+			shared = append(shared, of)
+		}
+	}
+	return read, shared
+}
+
+// inSeveral begins the name of what is not there, for a table several workbooks have.
+const inSeveral = "in several workbooks: "
+
+// attach makes a schema of each workbook that is read, in their order: SQLite takes a
+// table named alone from the first that has it. One that is shared is a view on
+// nothing before them all, which fails when it is read, and tells whose there are.
+func attach(db *sql.DB, read []*Table, shared [][]*Table) error {
+	there := map[string]bool{"": true}
+	for _, t := range read {
+		if there[t.Book] {
+			continue
+		}
+		there[t.Book] = true
+		if _, err := db.Exec("ATTACH ':memory:' AS " + Quote(t.Book)); err != nil {
+			if strings.Contains(err.Error(), "too many attached") {
+				return fmt.Errorf("the SQL names tables of more than %d workbooks, and no more can be read at once", len(there)-2)
+			}
+			return err
+		}
+	}
+	for _, of := range shared {
+		var names []string
+		for _, t := range of {
+			names = append(names, t.Said())
+		}
+		nothing := `"` + strings.ReplaceAll(inSeveral+strings.Join(names, ", "), `"`, `""`) + `"`
+		if _, err := db.Exec("CREATE VIEW " + Quote(of[0].Name) + " AS SELECT * FROM " + nothing); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// apart keeps a query from the disk: what is too large to sort stays in memory, and
+// no other database is opened, or written.
+func apart(db *sql.DB) error {
+	if _, err := db.Exec("PRAGMA temp_store = MEMORY"); err != nil {
+		return err
+	}
+	c, err := db.Conn(context.Background())
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	_, err = sqlite.Limit(c, sqlite3.SQLITE_LIMIT_ATTACHED, 0)
+	return err
 }
 
 // Run executes one SQL statement against the tables. At most limit rows are
-// returned (all when limit <= 0); More counts the rest.
-func Run(wb *grid.Workbook, tables []*Table, q string, limit int) (*Result, error) {
+// returned (all when limit <= 0); More counts the rest. The tables are those of one
+// workbook, or of several that each have a name (Name). A table named without its
+// workbook is that of the only one that has it, or of own.
+func Run(tables []*Table, q string, limit int, own string) (*Result, error) {
 	if several(q) {
 		return nil, errors.New("the SQL holds more than one statement, and only one result can be given: run them one by one, or join them (WITH ..., UNION ALL)")
 	}
@@ -258,23 +439,30 @@ func Run(wb *grid.Workbook, tables []*Table, q string, limit int) (*Result, erro
 	}
 	defer db.Close()
 	db.SetMaxOpenConns(1) // one connection: :memory: databases are per connection
-	for _, t := range tables {
-		if mentioned(q, t.Name) {
-			if err := load(db, wb, t); err != nil {
-				return nil, fmt.Errorf("loading %s: %w", t.Name, err)
-			}
+	read, shared := reads(tables, q, own)
+	if err := attach(db, read, shared); err != nil {
+		return nil, err
+	}
+	var notes []string
+	for _, t := range read {
+		if err := load(db, t); err != nil {
+			return nil, fmt.Errorf("loading %s: %w", t.Said(), err)
 		}
+		notes = append(notes, t.noted()...)
+	}
+	if err := apart(db); err != nil {
+		return nil, err
 	}
 	rows, err := db.Query(q)
 	if err != nil {
-		return nil, explain(err, q, tables)
+		return nil, explain(err, tables, read)
 	}
 	defer rows.Close()
 	cols, err := rows.Columns()
 	if err != nil {
 		return nil, err
 	}
-	res := &Result{Columns: cols, Rows: [][]any{}}
+	res := &Result{Columns: cols, Rows: [][]any{}, Notes: notes}
 	for rows.Next() {
 		if limit > 0 && len(res.Rows) >= limit {
 			res.More++
@@ -296,7 +484,7 @@ func Run(wb *grid.Workbook, tables []*Table, q string, limit int) (*Result, erro
 		res.Rows = append(res.Rows, vals)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, explain(err, q, tables)
+		return nil, explain(err, tables, read)
 	}
 	return res, nil
 }
@@ -335,7 +523,13 @@ func several(q string) bool {
 	return false
 }
 
-func load(db *sql.DB, wb *grid.Workbook, t *Table) error {
+func (t *Table) noted() []string {
+	defer t.locked()()
+	return t.hidden()
+}
+
+func load(db *sql.DB, t *Table) error {
+	defer t.locked()()
 	defs := []string{Quote(RowColumn) + " INTEGER"}
 	marks := []string{"?"}
 	sections := t.Sections != nil
@@ -347,7 +541,7 @@ func load(db *sql.DB, wb *grid.Workbook, t *Table) error {
 		defs = append(defs, strings.TrimSpace(Quote(c.Name)+" "+c.Type))
 		marks = append(marks, "?")
 	}
-	if _, err := db.Exec(fmt.Sprintf("CREATE TABLE %s (%s)", Quote(t.Name), strings.Join(defs, ", "))); err != nil {
+	if _, err := db.Exec(fmt.Sprintf("CREATE TABLE %s (%s)", t.Said(), strings.Join(defs, ", "))); err != nil {
 		return err
 	}
 	tx, err := db.Begin()
@@ -355,7 +549,7 @@ func load(db *sql.DB, wb *grid.Workbook, t *Table) error {
 		return err
 	}
 	defer tx.Rollback()
-	stmt, err := tx.Prepare(fmt.Sprintf("INSERT INTO %s VALUES (%s)", Quote(t.Name), strings.Join(marks, ", ")))
+	stmt, err := tx.Prepare(fmt.Sprintf("INSERT INTO %s VALUES (%s)", t.Said(), strings.Join(marks, ", ")))
 	if err != nil {
 		return err
 	}
@@ -372,7 +566,7 @@ func load(db *sql.DB, wb *grid.Workbook, t *Table) error {
 				args[1] = p.heading
 			}
 			for i, c := range t.Columns {
-				args[first+i] = value(wb, t.sheet, r, c)
+				args[first+i] = value(t.wb, t.sheet, r, c)
 			}
 			if _, err := stmt.Exec(args...); err != nil {
 				return err
@@ -412,30 +606,35 @@ func value(wb *grid.Workbook, s *grid.Sheet, row int, c Column) any {
 
 var sqliteNoise = regexp.MustCompile(`^SQL logic error: | \(\d+\)$`)
 
+// ErrNoTables: the SQL asks for a table where there is none at all.
+var ErrNoTables = errors.New("no tables (blocks with a header row)")
+
 // explain adds the available tables or columns to SQL errors about them.
-func explain(err error, q string, tables []*Table) error {
+func explain(err error, tables, read []*Table) error {
 	msg := sqliteNoise.ReplaceAllString(err.Error(), "")
 	switch {
+	case strings.Contains(msg, inSeveral):
+		_, names, _ := strings.Cut(msg, inSeveral)
+		return fmt.Errorf("several workbooks have a table of that name: say whose, %s", names)
+	case strings.Contains(msg, "too many attached"):
+		return errors.New("a query reads the workbooks it is given: it opens no other database, and writes none")
 	case strings.Contains(msg, "no such table"):
 		var names []string
 		for _, t := range tables {
-			names = append(names, Quote(t.Name))
+			names = append(names, t.Said())
 		}
 		if len(names) == 0 {
-			return fmt.Errorf("%s; the workbook has no tables (blocks with a header row); define one with --table name=Sheet!A1:D20", msg)
+			return fmt.Errorf("%s; the workbook has %w", msg, ErrNoTables)
 		}
 		return fmt.Errorf("%s (tables: %s)", msg, strings.Join(names, ", "))
 	case strings.Contains(msg, "no such column"):
 		var parts []string
-		for _, t := range tables {
-			if !mentioned(q, t.Name) {
-				continue
-			}
+		for _, t := range read {
 			var cols []string
 			for _, c := range t.Columns {
 				cols = append(cols, Quote(c.Name))
 			}
-			parts = append(parts, Quote(t.Name)+"("+strings.Join(cols, ", ")+")")
+			parts = append(parts, t.Said()+"("+strings.Join(cols, ", ")+")")
 		}
 		sort.Strings(parts)
 		return fmt.Errorf("%s (columns: %s)", msg, strings.Join(parts, "; "))

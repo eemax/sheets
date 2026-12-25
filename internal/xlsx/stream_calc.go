@@ -158,7 +158,7 @@ func (s *StreamEditor) calcBook(list []*formulaAt, rs *resolver, computing map[*
 			refs, ok = rs.tableRanges(f, d)
 		}
 		if !ok || d.Multi || d.Between {
-			plan.veto[f], s.partial = "its references cannot be read off it", true
+			plan.veto[f], s.partial = unreadable, true
 			continue
 		}
 		for _, ref := range refs {

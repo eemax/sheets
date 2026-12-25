@@ -194,6 +194,32 @@ func TestFaultsAreErrors(t *testing.T) {
 			w.ReadBy(Place{"S", 3, 3})
 			return errors.Join(a, b, c, w.Fault())
 		}},
+		{"other", func() error {
+			w, err := Open("Big.xlsx", large)
+			if err != nil {
+				return err
+			}
+			as, _, err := w.As("Big.csv")
+			if err != nil {
+				return err
+			}
+			if _, _, err = w.AsLike(as); err != nil {
+				return err
+			}
+			_, err = Query("SELECT Units FROM S LIMIT 3", map[string]*Workbook{"big": w})
+			return err
+		}},
+		{"why", func() error {
+			w, _ := New("Big.xlsx")
+			c, err := w.Run(Cmd("set", "Sheet1!A1", `=CUBEVALUE("x",1)`), Cmd("set", "Sheet1!A2", "=A1+1"))
+			if err != nil {
+				return err
+			}
+			if why, from := c.After.Why(Place{"Sheet1", 2, 1}); why == "" || from.Row != 1 {
+				err = errors.New("no reason was given")
+			}
+			return errors.Join(c.After.Fault(), err)
+		}},
 	}
 	// Which place each task goes by.
 	by := map[string][]int{}
@@ -251,7 +277,7 @@ func TestFaultsAreErrors(t *testing.T) {
 				case err == nil:
 				case !fault.Is(err) && !strings.Contains(err.Error(), "could not be made"):
 					t.Errorf("%s, %q: %v", task.name, place, err)
-				case !regexp.MustCompile(`Big|set|rows|sort|style|sheet|check|fmt`).MatchString(err.Error()):
+				case !regexp.MustCompile(`Big|set|rows|sort|style|sheet|check|fmt|query`).MatchString(err.Error()):
 					t.Errorf("%s, %q: neither file nor command is named: %v", task.name, place, err)
 				}
 			case <-time.After(5 * time.Minute):
@@ -558,5 +584,57 @@ func TestOneFaultDoesNotLast(t *testing.T) {
 	}
 	if said := c.Report(); said != want {
 		t.Errorf("made again it is %q, not %q", said, want)
+	}
+}
+
+// Why and Query after a fault answer as they would have without one, and say it meanwhile.
+func TestWhyAndQueryAfterAFault(t *testing.T) {
+	defer fault.Loud(false)()
+	empty, _ := New("Book.xlsx")
+	c, err := empty.Run(Command{Words: []string{"write", "S!A1"}, Input: "Nr\tCube\tOn\n5\t=CUBEVALUE(\"x\",A2)\t=B2+1\n"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := c.After.Bytes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := mustOpenAs(t, "Book.xlsx", data)
+	at := Place{"S", 2, 3}
+	want, from := w.Why(at)
+	if want == "" || from != (Place{"S", 2, 2}) {
+		t.Fatalf("%q from %v", want, from)
+	}
+	ask := func(w *Workbook) (*Answer, error) {
+		return Query("SELECT Nr FROM S", map[string]*Workbook{"book": w})
+	}
+	breaks := func(place string) func() {
+		return fault.Meet(func(at string) {
+			if at == place {
+				panic("made to fail")
+			}
+		})
+	}
+	for _, seen := range []bool{false, true} { // whether its results were worked out before
+		w := mustOpenAs(t, "Book.xlsx", data)
+		if seen {
+			w.Cell(at)
+		}
+		back := breaks("why a result is unknown")
+		if says, _ := w.Why(at); says != "" || w.Fault() == nil {
+			t.Errorf("a fault in Why: %q, %v", says, w.Fault())
+		}
+		back()
+		if says, of := w.Why(at); says != want || of != from {
+			t.Errorf("after a fault: %q from %v", says, of)
+		}
+		back = breaks("a query")
+		if a, err := ask(w); a != nil || !fault.Is(err) {
+			t.Errorf("a fault in Query: %v, %v", a, err)
+		}
+		back()
+		if a, err := ask(w); err != nil || len(a.Rows) != 1 {
+			t.Errorf("after a fault: %v, %v", a, err)
+		}
 	}
 }

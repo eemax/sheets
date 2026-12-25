@@ -39,11 +39,14 @@ type Dialect struct {
 // fields are split again when they are wanted (see split.go).
 type File struct {
 	Dialect Dialect
-	text    string
-	rows    []span
-	tail    string // blank lines after the last row
-	width   int    // the usual number of fields in a row
-	used    int    // the last column with a field that is not empty
+	// Broken: its text holds characters cut in half, as UTF-16 can, which are
+	// read as U+FFFD and written so.
+	Broken bool
+	text   string
+	rows   []span
+	tail   string // blank lines after the last row
+	width  int    // the usual number of fields in a row
+	used   int    // the last column with a field that is not empty
 	// sheet and looks are its values, once made to be edited (Editing), and
 	// the format each was written in, by its cell's Fmt. Encode compares
 	// with them: nothing may change them.
@@ -84,14 +87,27 @@ func DefaultDialect(path string) Dialect {
 // Parse reads a delimited file. path's extension decides between commas
 // and tabs (.tsv); a .csv file using semicolons, tabs or pipes instead is
 // recognised by its first lines.
-func Parse(data []byte, path string) (*File, error) {
-	text, enc, bom, err := decode(data)
+func Parse(data []byte, path string) (*File, error) { return ParseAs(data, path, nil) }
+
+// ParseAs reads a file whose dialect is known, as that of the version it was
+// written over: what is left in it may no longer show it. nil: it is not.
+func ParseAs(data []byte, path string, known *Dialect) (*File, error) {
+	text, enc, bom, err := decode(data, known)
 	if err != nil {
 		return nil, err
 	}
 	f := &File{Dialect: Dialect{Encoding: enc, BOM: bom}}
-	f.Dialect.Comma = sniff(text, path)
-	f.Dialect.CRLF = strings.Contains(firstLine(text), "\r\n")
+	if enc == "utf-16le" || enc == "utf-16be" {
+		again, err := f.Dialect.bytes([]byte(text))
+		f.Broken = err != nil || !bytes.Equal(again, data)
+	}
+	if known != nil {
+		f.Dialect = *known
+		f.Dialect.Encoding, f.Dialect.BOM = enc, bom
+	} else {
+		f.Dialect.Comma = sniff(text, path)
+		f.Dialect.CRLF = strings.Contains(firstLine(text), "\r\n")
+	}
 	f.Dialect.FinalNewline = text == "" || strings.HasSuffix(text, "\n")
 	f.text = text
 	widths := map[int]int{}
@@ -125,7 +141,9 @@ func Parse(data []byte, path string) (*File, error) {
 			}
 		}
 	}
-	f.Dialect.DecimalComma = f.Dialect.Comma == ';' && f.decimalComma()
+	if known == nil {
+		f.Dialect.DecimalComma = f.Dialect.Comma == ';' && f.decimalComma()
+	}
 	for w, n := range widths {
 		if n > widths[f.width] || n == widths[f.width] && w > f.width {
 			f.width = w
@@ -143,8 +161,9 @@ func firstLine(s string) string {
 
 // decode turns a file's bytes into text: UTF-8 (with or without a byte
 // order mark), UTF-16 with one, or else Windows-1252, the usual encoding
-// of CSV files Excel saves on Windows.
-func decode(data []byte) (text, enc string, bom bool, err error) {
+// of CSV files Excel saves on Windows, which it stays where it is known to be:
+// one without a letter beyond ASCII left reads as UTF-8 too.
+func decode(data []byte, known *Dialect) (text, enc string, bom bool, err error) {
 	switch {
 	case bytes.HasPrefix(data, []byte{0xEF, 0xBB, 0xBF}):
 		return string(data[3:]), "utf-8", true, nil
@@ -154,11 +173,44 @@ func decode(data []byte) (text, enc string, bom bool, err error) {
 	case bytes.HasPrefix(data, []byte{0xFE, 0xFF}):
 		b, err := unicode.UTF16(unicode.BigEndian, unicode.ExpectBOM).NewDecoder().Bytes(data)
 		return string(b), "utf-16be", true, err
-	case utf8.Valid(data):
+	case utf8.Valid(data) && (known == nil || known.Encoding != "windows-1252"):
 		return string(data), "utf-8", false, nil
 	}
-	b, err := charmap.Windows1252.NewDecoder().Bytes(data)
-	return string(b), "windows-1252", false, err
+	return fromANSI(data), "windows-1252", false, nil
+}
+
+// fromANSI reads windows-1252 text. The five bytes it has no letter for are the
+// control characters of their number, as Windows and Excel read them, so that they
+// are written again as they were.
+func fromANSI(data []byte) string {
+	var b strings.Builder
+	b.Grow(len(data) + len(data)/8)
+	for _, c := range data {
+		if r := charmap.Windows1252.DecodeByte(c); r != utf8.RuneError {
+			b.WriteRune(r)
+		} else {
+			b.WriteRune(rune(c))
+		}
+	}
+	return b.String()
+}
+
+// toANSI writes it; the first letter it has no byte for is given where there is one.
+func toANSI(text []byte) (out []byte, no rune, ok bool) {
+	out = make([]byte, 0, len(text))
+	for len(text) > 0 {
+		r, n := utf8.DecodeRune(text)
+		text = text[n:]
+		switch c, is := charmap.Windows1252.EncodeRune(r); {
+		case is:
+			out = append(out, c)
+		case r >= 0x80 && r < 0xA0 && charmap.Windows1252.DecodeByte(byte(r)) == utf8.RuneError:
+			out = append(out, byte(r))
+		default:
+			return nil, r, false
+		}
+	}
+	return out, 0, true
 }
 
 func encoder(d Dialect) *encoding.Encoder {
@@ -167,8 +219,6 @@ func encoder(d Dialect) *encoding.Encoder {
 		return unicode.UTF16(unicode.LittleEndian, unicode.UseBOM).NewEncoder()
 	case "utf-16be":
 		return unicode.UTF16(unicode.BigEndian, unicode.UseBOM).NewEncoder()
-	case "windows-1252":
-		return charmap.Windows1252.NewEncoder()
 	}
 	return nil
 }

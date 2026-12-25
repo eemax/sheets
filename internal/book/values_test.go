@@ -218,7 +218,7 @@ func TestValuesKeepOddText(t *testing.T) {
 		t.Fatal(err)
 	}
 	b, _ := os.ReadFile(file)
-	if want := "a,b\n7,\"\x0bv\"\n7,_x0041_\n7," + long + "\n"; string(b) != want {
+	if want := "a,b\n7,\x0bv\n7,_x0041_\n7," + long + "\n"; string(b) != want {
 		t.Errorf("got %.60q", b)
 	}
 }

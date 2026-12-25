@@ -1,0 +1,25 @@
+# check with a cell: why its result is not known, and where that comes from.
+stdin rows.tsv
+exec sheets write book.xlsx S!A1
+exec sheets check book.xlsx S!B2
+cmp stdout b2.out
+exec sheets check book.xlsx C2
+cmp stdout c2.out
+exec sheets check --json book.xlsx C2
+stdout '"unknown":true'
+stdout '"from":"S!B2"'
+exec sheets check book.xlsx S!D2
+stdout '^S!D2 =A2\*2 has a result: 10$'
+exec sheets check book.xlsx S!A2
+! stdout unknown
+! exec sheets check book.xlsx S!A1:B2
+! exec sheets check book.xlsx Nope!A1
+! exec sheets check book.xlsx S!A1 --fix
+
+-- rows.tsv --
+Nr	Cube	On	Twice
+5	=CUBEVALUE("x",A2)	=B2+1	=A2*2
+-- b2.out --
+S!B2 =CUBEVALUE("x",A2) has no result sheets can know: CUBEVALUE is not supported by the sheets calculator
+-- c2.out --
+S!C2 =B2+1 has no result sheets can know, for it reads S!B2 =CUBEVALUE("x",A2): CUBEVALUE is not supported by the sheets calculator

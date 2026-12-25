@@ -18,7 +18,7 @@ timed="$timed|TestCheckAgainstLarge|TestLostFeaturesMany|TestChangeLarge"
 timed="$timed|TestGroupManyLines|TestTypedAsExcel|TestLongTexts|TestFoldedAwayOfManyGroups"
 timed="$timed|TestSightLarge|TestPaintStripes|TestDamagedFiles|TestFuzz|TestEditsDeterministic|TestHangIsAFinding|TestSlowEditIsNoHang"
 timed="$timed|TestRunawaysStop|TestRunawaysTogether|TestCostsAreCounted"
-timed="$timed|TestTypedNamesAndTables|TestFormatSparseSheet|TestWarming" # 5 s for the work beside to end
+timed="$timed|TestTypedNamesAndTables|TestFormatSparseSheet|TestWhyAtOnce|TestWarming" # 5 s for the work beside to end
 timed="^($timed)\$"
 
 # The tests of what is done in pieces, side by side: they run once more on one processor
@@ -98,17 +98,8 @@ trap 'exit 130' INT TERM
 # 137 s with the stages one after the other (57 s plain, 4 s stream, 66 s
 # -race), the 110 s bar's reason (fuzzer-long's audit, f3.3).
 start() {
-  local label=$1 p busy; shift
-  # Beside other work: CHECK_STAGES=2 has at most two of them at once, and GOMAXPROCS says
-  # how many processors each takes.
-  while [ -n "${CHECK_STAGES:-}" ]; do
-    busy=0
-    for p in ${pids[@]+"${pids[@]}"}; do
-      if kill -0 "$p" 2>/dev/null; then busy=$((busy + 1)); fi
-    done
-    [ "$busy" -ge "$CHECK_STAGES" ] || break
-    sleep 1
-  done
+  local label=$1; shift
+  room
   echo "== $label: go test $*"
   (
     set +e
@@ -118,6 +109,12 @@ start() {
   ) &
   pids+=($!)
   labels+=("$label")
+}
+# room: with SHEETS_CHECK_STAGES=n, no more than n stages run at a time (all, by default). On a
+# machine shared with other work: SHEETS_CHECK_STAGES=1 GOMAXPROCS=3 GOFLAGS=-p=1 keeps to 3 cores.
+room() {
+  [ -n "${SHEETS_CHECK_STAGES:-}" ] || return 0
+  while [ "$(jobs -pr | wc -l)" -ge "$SHEETS_CHECK_STAGES" ]; do sleep 1; done
 }
 # show: wait for the stages, print each one's output in the order started, and
 # count its tests.

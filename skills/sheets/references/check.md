@@ -34,6 +34,9 @@
   - everything `lint` finds, formula errors and missing prefixes included.
 
   It exits 1 on errors, as `lint` does (`--fail-on warning|note|never`).
+- `sheets check book.xlsx Sales!D5` says of one cell alone why its result is
+  not known, and which cell that comes from. `sheets functions` lists what the
+  calculator has, with arguments; `sheets functions sum` those named so.
 - `check --fix` stores every result sheets can compute and adds missing
   prefixes, as one change (`undo` takes it back), and lists what it
   changed, then what is left. A result Excel stored is never replaced, and

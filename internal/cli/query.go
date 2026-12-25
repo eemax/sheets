@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"text/tabwriter"
@@ -31,6 +32,7 @@ func (a *app) queryCmd() *cobra.Command {
 		into   string
 		extra  []string
 		schema bool
+		with   []string
 	)
 	cmd := &cobra.Command{
 		Use:   "query <file> [sql]",
@@ -55,7 +57,15 @@ lines of every section, with a _section column naming each line's.
 
 --into Sheet writes the result there as a new table (replacing what the
 sheet held); --into Sheet!C5 writes it at that cell. Result columns named
-like a source column keep its number format.`,
+like a source column keep its number format.
+
+--with reads another workbook beside it, by the name of its file without the
+extension, or by one given; and further ones. A table is then named with its
+workbook's name; alone, it is this workbook's, or that of the only one that has it.
+Nothing is written to the others.
+
+  sheets query orders.xlsx --with prices.xlsx 'SELECT o.Item, o.Units * p.Price AS Total FROM Orders o JOIN prices.List p ON p.Item = o.Item'
+  sheets query orders.xlsx --with old=archive/orders.csv 'SELECT Item FROM Orders EXCEPT SELECT Item FROM old.orders'`,
 		Args: cobra.RangeArgs(1, 2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := a.queryFlags(cmd, args, format, into, schema); err != nil {
@@ -83,6 +93,12 @@ like a source column keep its number format.`,
 			if err != nil {
 				return err
 			}
+			own := ""
+			if len(with) > 0 {
+				if own, tables, err = a.queryWith(args[0], tables, with); err != nil {
+					return err
+				}
+			}
 			if len(args) == 1 || schema {
 				return a.printSchema(tables)
 			}
@@ -90,11 +106,13 @@ like a source column keep its number format.`,
 			if into != "" {
 				n = 0 // write every row
 			}
-			res, err := query.Run(wb, tables, args[1], n)
+			res, err := query.Run(tables, args[1], n, own)
+			if errors.Is(err, query.ErrNoTables) {
+				return fmt.Errorf("%w; define one with --table name=Sheet!A1:D20", err)
+			}
 			if err != nil {
 				return err
 			}
-			res.Notes = query.Hidden(wb, tables, args[1])
 			if into != "" {
 				w, err := a.queryInto(args[0], into, res, tables)
 				if err != nil {
@@ -121,8 +139,53 @@ like a source column keep its number format.`,
 	f.StringVar(&format, "format", "grid", "grid, tsv, csv or json")
 	f.StringVar(&into, "into", "", "write the result to Sheet (replacing it) or Sheet!A1")
 	f.StringArrayVar(&extra, "table", nil, "define a table: name=Sheet!A1:D20 (first row is the header)")
+	f.StringArrayVar(&with, "with", nil, "read another workbook too: file, or name=file")
 	f.BoolVar(&schema, "schema", false, "list tables and columns")
 	return cmd
+}
+
+// queryWith adds the tables of other workbooks, each with the name it goes by, and
+// gives that of the query's own; its own come first.
+func (a *app) queryWith(file string, tables []*query.Table, with []string) (own string, all []*query.Table, err error) {
+	plain := func(path string) string {
+		name := filepath.Base(path)
+		return strings.TrimSuffix(name, filepath.Ext(name))
+	}
+	own = plain(file)
+	if query.Taken(own) {
+		own = "" // main.xlsx: its tables have no other name than their own
+	} else if err := query.Name(own, tables, nil); err != nil {
+		return "", nil, err
+	}
+	taken := map[string]string{strings.ToLower(own): file}
+	for _, spec := range with {
+		name, path, named := strings.Cut(spec, "=")
+		if named = named && !strings.ContainsAny(name, `./\`); !named { // a file's name may have a = in it
+			name, path = plain(spec), spec
+		}
+		name = strings.TrimSpace(name)
+		if other, ok := taken[strings.ToLower(name)]; ok {
+			return "", nil, fmt.Errorf("--with %s: %s goes by the name %q already: give this one another, --with name=%s", spec, filepath.Base(other), name, path)
+		}
+		taken[strings.ToLower(name)] = path
+		at, err := a.beside(path)
+		if err != nil {
+			return "", nil, fmt.Errorf("--with %s: %w", spec, err)
+		}
+		wb, err := open(at)
+		if err != nil {
+			return "", nil, fmt.Errorf("--with %s: %w", spec, err)
+		}
+		more, err := query.Tables(wb, nil)
+		if err != nil {
+			return "", nil, fmt.Errorf("--with %s: %w", spec, err)
+		}
+		if err := query.Name(name, more, nil); err != nil {
+			return "", nil, fmt.Errorf("--with %s: %w", spec, err)
+		}
+		tables = append(tables, more...)
+	}
+	return own, tables, nil
 }
 
 // queryFlags refuses what a query would leave aside.
@@ -173,7 +236,7 @@ func (a *app) printSchema(tables []*query.Table) error {
 		return nil
 	}
 	for _, t := range tables {
-		line := fmt.Sprintf("%s  %s · %s", query.Quote(t.Name), grid.QuoteSheet(t.Sheet)+"!"+t.Range, plural(t.Rows, "row"))
+		line := fmt.Sprintf("%s  %s · %s", t.Said(), grid.QuoteSheet(t.Sheet)+"!"+t.Range, plural(t.Rows, "row"))
 		switch {
 		case t.Total && len(t.Sections) > 0:
 			line += " (total rows left out)"
@@ -310,10 +373,16 @@ func (a *app) queryInto(file, into string, res *query.Result, tables []*query.Ta
 	// Number formats of source columns, by name, for result columns that
 	// keep a source column's name (SUM(Revenue) AS Revenue).
 	formats := map[string]grid.Format{}
+	of := map[string]string{} // the workbook each is of: the query's own come first
 	for _, t := range tables {
 		for _, c := range t.Columns {
+			name := strings.ToLower(c.Name)
+			if b, ok := of[name]; ok && b != t.Book {
+				continue
+			}
+			of[name] = t.Book
 			if k, ok := grid.ParseFormatKind(c.Kind); ok {
-				formats[strings.ToLower(c.Name)] = grid.Format{Kind: k, Symbol: c.Symbol}
+				formats[name] = grid.Format{Kind: k, Symbol: c.Symbol}
 			}
 		}
 	}

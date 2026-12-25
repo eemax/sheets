@@ -3,6 +3,7 @@ package sheets_test
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"github.com/eemax/sheets"
 )
@@ -191,4 +192,82 @@ func ExampleHistory() {
 	// Bag 9 =B3*2 18
 	// Mug 3 =B4*2 6
 	// Mug
+}
+
+// What a program offers while a formula is typed.
+func ExampleFunctions() {
+	for _, f := range sheets.Functions() {
+		if strings.HasPrefix(f.Name, "SUMI") {
+			fmt.Println(f)
+		}
+	}
+	// Output:
+	// SUMIF(range, criteria, [sum_range])
+	// SUMIFS(sum_range, criteria_range1, criteria1, ...)
+}
+
+// Why a result is not known, asked of a cell that only reads the one it comes from.
+func ExampleWorkbook_Why() {
+	change, err := costs().Run(
+		sheets.Cmd("set", "Costs!E2", `=CUBEVALUE("Sales",A2)`),
+		sheets.Cmd("set", "Costs!F2", "=E2*2"))
+	if err != nil {
+		panic(err)
+	}
+	book := change.After
+	cell := sheets.Place{Sheet: "Costs", Row: 2, Col: 6}
+	if book.Cell(cell).Unknown {
+		why, from := book.Why(cell)
+		fmt.Printf("%s: %s\n", from, why)
+	}
+	// Output:
+	// Costs!E2: CUBEVALUE is not supported by the sheets calculator
+}
+
+// A CSV file with one cell changed: all else is as it was, to the byte.
+func ExampleWorkbook_Bytes_csv() {
+	book, err := sheets.Open("prices.csv", []byte("Item;Price;Note\r\n\"Cap\";1,50;\"a; b\"\r\nBag;12,00;\r\n"))
+	if err != nil {
+		panic(err)
+	}
+	change, err := book.Run(sheets.Cmd("set", "B3", "13.25"))
+	if err != nil {
+		panic(err)
+	}
+	data, err := change.After.Bytes()
+	if err != nil {
+		panic(err)
+	}
+	fmt.Print(strings.ReplaceAll(string(data), "\r\n", "\n"))
+	// Output:
+	// Item;Price;Note
+	// "Cap";1,50;"a; b"
+	// Bag;13,25;
+}
+
+// Two workbooks a program holds, asked together; the price was typed just now.
+func ExampleQuery() {
+	prices, err := sheets.Open("prices.csv", []byte("Item,Price\nCap,20\nBag,35\n"))
+	if err != nil {
+		panic(err)
+	}
+	change, err := prices.Run(sheets.Cmd("set", "B2", "25"))
+	if err != nil {
+		panic(err)
+	}
+	answer, err := sheets.Query(
+		"SELECT c.Item, p.Price - c.Price AS Margin FROM costs.Costs c JOIN list.prices p USING (Item) ORDER BY Margin",
+		map[string]*sheets.Workbook{"costs": costs(), "list": change.After})
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	fmt.Println(answer.Columns)
+	for _, row := range answer.Rows {
+		fmt.Println(row...)
+	}
+	// Output:
+	// [Item Margin]
+	// Cap 21
+	// Bag 26
 }
