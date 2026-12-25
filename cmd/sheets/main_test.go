@@ -13,8 +13,13 @@ import (
 	"github.com/rogpeppe/go-internal/testscript"
 )
 
+// ownCache runs the tests with a cache of their own, those that set none too.
+type ownCache struct{ *testing.M }
+
+func (m ownCache) Run() int { return xlsxtest.OwnCache(m.M.Run) }
+
 func TestMain(m *testing.M) {
-	testscript.Main(m, map[string]func(){"sheets": heldMain})
+	testscript.Main(ownCache{m}, map[string]func(){"sheets": heldMain})
 }
 
 // TestScripts runs the end-to-end scripts in testdata/*.txtar. Run with

@@ -524,10 +524,15 @@ func (a *app) undoCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "undo <file>",
 		Short: "Restore a file to before the last change sheets made to it",
-		Long: `Every write by sheets keeps the previous version of the file (the last 20
-per file, in the user cache directory; SHEETS_UNDO=off disables this).
-undo restores the last one; run it again to step further back. It refuses
-when the file was changed by something else since, unless --force.`,
+		Long: `Every write by sheets keeps the previous version of the file (in the user
+cache directory; SHEETS_UNDO=off disables this). undo restores the last
+one; run it again to step further back. It refuses when the file was changed
+by something else since, unless --force.
+
+Kept are the last 20 versions per file, for 30 days, and for 7 days once the
+file is seen to be gone; past 1 GB in all the oldest go first. The latest
+version of a file that is there and was changed in the last day always stays.
+sheets looks over them at most once a day, in small parts as it saves.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if list {

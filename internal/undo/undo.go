@@ -14,12 +14,13 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/eemax/sheets/internal/cache"
 )
 
-// Keep is how many versions are kept per file.
+// Keep is how many versions are kept per file (bounds.go has the other bounds).
 const Keep = 20
 
 // Entry describes one recorded change.
@@ -68,6 +69,19 @@ func Record(path string, before, after []byte, command string) error {
 	if err != nil {
 		return err
 	}
+	err = record(dir, abs, before, after, command)
+	// Another run may take the folder away, empty as it was, before anything is in it (see
+	// leave): macOS calls that an invalid argument while it is at it.
+	for try := 0; try < 10 && (errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.EINVAL)); try++ {
+		err = record(dir, abs, before, after, command)
+	}
+	if err == nil {
+		tidy(filepath.Dir(dir), usual())
+	}
+	return err
+}
+
+func record(dir, abs string, before, after []byte, command string) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}

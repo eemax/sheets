@@ -269,6 +269,9 @@ func TestFaultsAreErrors(t *testing.T) {
 		if place == "packing a part" { // of the command line's files: a held one is put together otherwise
 			continue
 		}
+		if place == "asking a disk for a file" { // of the undo journal, which a held workbook has none of (TestTidyFault)
+			continue
+		}
 		if (place == "work side by side" || place == "what a change did") && runtime.GOMAXPROCS(0) == 1 { // done in turn there
 			continue
 		}

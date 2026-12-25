@@ -29,7 +29,8 @@ def run(query, folder, model, sheets):
            "--max-budget-usd", "0.30", "--no-session-persistence", "--setting-sources", "project",
            "--strict-mcp-config", "--allowedTools", "Skill", "Bash", "Read", "Glob", "Grep",
            "--disallowedTools", "Write", "Edit", "WebFetch", "WebSearch", "Task", "Agent"]
-    env = dict(os.environ, PATH=os.pathsep.join([os.path.dirname(sheets), os.environ.get("PATH", "")]))
+    env = dict(os.environ, PATH=os.pathsep.join([os.path.dirname(sheets), os.environ.get("PATH", "")]),
+               SHEETS_CACHE_DIR=os.path.join(folder, ".cache"))
     p = subprocess.Popen(cmd, cwd=folder, env=env, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
     first, calls = None, 0
     for line in p.stdout:

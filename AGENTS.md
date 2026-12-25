@@ -296,6 +296,12 @@ and CSV files without Excel. Module `github.com/eemax/sheets`.
   (`skills/sheets`) is generated from it with
   `go run ./cmd/sheets skill --install --dir skills`, and a test fails
   when they drift. Code spans must not break across lines.
+- **The undo journal** (`internal/undo`) is the person's: a test, tool or trial of this repo
+  writes to one of its own. A package whose tests run commands has a `TestMain` with
+  `xlsxtest.OwnCache` (`TestNoTestInThePersonsJournal`); a script sets `SHEETS_CACHE_DIR`, or
+  `SHEETS_UNDO=off`; so does who tries a build by hand. Its bounds (`bounds.go`) are kept by
+  edits in passing, a slice of 30 ms at a time: nothing there may fail an edit, count on being
+  alone, or ask a disk without a limit of time.
 - **Eval data** lives in `~/sheets-evals`, never in a session scratchpad
   (macOS empties `/private/tmp`).
 

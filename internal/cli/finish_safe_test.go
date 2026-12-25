@@ -26,6 +26,7 @@ import (
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/eemax/sheets/internal/words"
 	"github.com/eemax/sheets/internal/xlsx"
+	"github.com/eemax/sheets/internal/xlsxtest"
 	"github.com/xuri/excelize/v2"
 )
 
@@ -39,7 +40,7 @@ func TestMain(m *testing.M) {
 		os.Exit(Main(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
 	}
 	fault.Loud(true)
-	os.Exit(m.Run())
+	os.Exit(xlsxtest.OwnCache(m.Run))
 }
 
 // TestFinishSafe holds every printed `to finish:` command to its line: over the
