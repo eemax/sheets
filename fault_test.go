@@ -31,7 +31,7 @@ func sources(t *testing.T, fn func(file, text string)) {
 		}
 		if d.IsDir() {
 			switch filepath.ToSlash(p) {
-			case "scripts", "internal/fuzz", "internal/fault", "internal/instant", "internal/xlsxtest", ".claude", ".git":
+			case "scripts", "internal/fuzz", "internal/fault", "internal/instant", "internal/compare", "internal/xlsxtest", ".claude", ".git":
 				return fs.SkipDir
 			}
 			return nil

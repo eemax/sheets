@@ -171,6 +171,9 @@ func spelledOut(part, s string, parts map[string]string) (out []string, err erro
 			out = append(out, "<"+t.Name.Space+" "+t.Name.Local+" "+strings.Join(attrs, " ")+">")
 		case xml.EndElement:
 			end := t.Name.Local
+			if end == "c" {
+				shown = false // what follows the cells, a rule's 0, is a number
+			}
 			if inCell && end == "v" {
 				end, inCell = "is", false
 			}

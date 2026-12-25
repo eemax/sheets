@@ -54,4 +54,25 @@ func TestSameSpelledOut(t *testing.T) {
 	if err := SameSpelledOut(text("", " a"), text(` xml:space="preserve"`, " a")); err == nil {
 		t.Error("a text whose blank Excel drops is taken for one it keeps")
 	}
+	// A number after the last cell, in a rule, is none of a shared text.
+	book := func(cell, texts string) []byte {
+		var b bytes.Buffer
+		z := zip.NewWriter(&b)
+		for _, p := range [][2]string{{"xl/worksheets/sheet1.xml", `<ws` + ns + `><row r="1"><c r="A1" ` + cell + `</c></row><formula1>0</formula1></ws>`}, {"xl/sharedStrings.xml", texts}} {
+			w, err := z.Create(p[0])
+			if err == nil {
+				_, err = w.Write([]byte(p[1]))
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := z.Close(); err != nil {
+			t.Fatal(err)
+		}
+		return b.Bytes()
+	}
+	if err := SameSpelledOut(book(`t="s"><v>0</v>`, `<sst`+ns+`><si><t>Item</t></si></sst>`), book(`t="inlineStr"><is><t>Item</t></is>`, `<sst`+ns+`></sst>`)); err != nil {
+		t.Errorf("a rule's number after a shared text: %v", err)
+	}
 }
