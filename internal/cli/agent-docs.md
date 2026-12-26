@@ -205,6 +205,8 @@ naming a table that does not exist is refused.
   (`out of sight: 12 cells changed (A3, B3, …) on Sales, rows 3, 5, hidden by the filter on A1:C13`),
   with the command that shows them. Excel's own commands pass over the rows a filter hides;
   sheets changes the cells you name. `--json` has them in `change.out_of_sight`.
+- **Protected sheets:** sheets changes locked cells too, and a `warning:` says what
+  Excel would have refused: the cells, or rows and columns put in or deleted.
 - `--clear` empties the sheet first.
 - In formulas, `{r}` stands for the row the value lands on. `=C{r}*D{r}`
   written to row 7 becomes `=C7*D7`. This is the notation `peek` prints,

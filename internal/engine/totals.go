@@ -225,6 +225,9 @@ func writeInts(b *strings.Builder, ns ...int) {
 func writeValue(b *strings.Builder, v Value) bool {
 	switch v.Kind {
 	case Empty, Text, Error:
+		if v.ofNumber {
+			b.WriteByte('w')
+		}
 		b.WriteByte('0' + byte(v.Kind))
 		writeInts(b, len(v.Str))
 		b.WriteString(v.Str)

@@ -466,6 +466,12 @@ func (a *Auto) SetVisible(name string, visible bool) error {
 func (a *Auto) AddChart(spec ChartSpec) error {
 	return a.on(nil, func(e *Editor) error { return e.AddChart(spec) })
 }
+func (a *Auto) Spans(sheet string, row, col, width, height int) (r grid.Range) {
+	if err := a.on(nil, func(e *Editor) error { r = e.Spans(sheet, row, col, width, height); return nil }); err != nil {
+		return grid.Range{R1: row, C1: col, R2: row, C2: col}
+	}
+	return r
+}
 func (a *Auto) Style(sheet string, r grid.Range, l *Look) (res StyleResult, err error) {
 	err = a.on([]string{sheet}, func(e *Editor) error { res, err = e.Style(sheet, r, l); return err })
 	return

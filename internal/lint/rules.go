@@ -373,7 +373,7 @@ func textNumbers(wb *grid.Workbook, s *grid.Sheet, regs []analyze.Region) []Find
 	var cells []string
 	first, firstCol := 0, 0
 	s.Each(s.Used(), func(r, c int, cell *grid.Cell) {
-		if cell.Kind != grid.Text || cell.Formula != "" || inTable(r, c) || !numberText(cell.Text) {
+		if cell.Kind != grid.Text || cell.Formula != "" || inTable(r, c) || !numberText(cell.Text, wb.Date1904) {
 			return
 		}
 		if !(isNumber(r, c-1) && isNumber(r, c+1) || isNumber(r-1, c) && isNumber(r+1, c)) {
@@ -393,12 +393,13 @@ func textNumbers(wb *grid.Workbook, s *grid.Sheet, regs []analyze.Region) []Find
 
 // numberText reports whether text reads as a number, not as an identifier
 // with leading zeros or a long code.
-func numberText(text string) bool {
+func numberText(text string, date1904 bool) bool {
 	t := strings.TrimSpace(text)
 	if t == "" || len(t) > 15 || len(t) > 1 && t[0] == '0' && t[1] != '.' && t[1] != ',' {
 		return false
 	}
-	return input.Parse(t, false).Kind == grid.Number
+	v := input.Parse(t, false)
+	return v.Kind == grid.Number && !(date1904 && v.Before1904())
 }
 
 // legacyArrays finds formulas that compute over a range where one value

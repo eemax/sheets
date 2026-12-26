@@ -1,0 +1,53 @@
+# Rows added above a total row: what is said of its totals is true of each. One typed in
+# as a number counts nothing, and a formula of single cells leaves the new ones out.
+stdin typed.tsv
+exec sheets write r.xlsx S!A1
+stdin more.tsv
+exec sheets write r.xlsx S --append
+stdout '^inserted above the total row$'
+stdout '^warning: S!B5: the total 3 is typed in, and does not count the new rows; a formula would \(=SUM\(B2:B4\)\)$'
+! stdout 'now cover'
+
+stdin mixed.tsv
+exec sheets write m.xlsx S!A1
+stdin wide.tsv
+exec sheets write m.xlsx S --append --json
+stdout '"note":"inserted above the total row, whose formulas now cover the new rows"'
+stdout '"warnings":\["S!C5: the total 6 is typed in, .*","S!D5: the total.s formula does not take in the new rows: =D2\+D3"\]'
+# A column the new rows leave empty has nothing to count, and one worked out of the
+# other totals counts what they do.
+stdin more.tsv
+exec sheets write m.xlsx S --append
+stdout '^inserted above the total row, whose formulas now cover the new rows$'
+! stdout warning
+exec sheets read m.xlsx S!A6:E6 --formulas
+stdout '=SUM\(B2:B5\)	6	=D2\+D3	=B6/2'
+
+# A file of values has typed totals alone.
+exec sheets write t.csv --append --input more.csv
+stdout '^warning: t!B4: the total 3 is typed in'
+! stdout 'now cover'
+
+-- typed.tsv --
+k	v
+a	1
+b	2
+Total	3
+-- more.tsv --
+k	v
+c	9
+-- mixed.tsv --
+k	v	w	x	y
+a	1	2	3	
+b	2	4	5	
+Total	=SUM(B2:B3)	6	=D2+D3	=B4/2
+-- wide.tsv --
+k	v	w	x
+c	9	1	1
+-- t.csv --
+k,v
+a,3
+Total,3
+-- more.csv --
+k,v
+c,9

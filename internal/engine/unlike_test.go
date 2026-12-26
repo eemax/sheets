@@ -101,6 +101,54 @@ func TestCriteriaUnlikeExcel(t *testing.T) {
 	}
 }
 
+// A criterion written from a number is that number, however its digits look: what
+// is typed, or stands in a cell as text, may be a date (19.09) in some language.
+func TestCriterionOfANumber(t *testing.T) {
+	b := newBook(map[string]any{
+		"A1": 19.09, "A2": 20.5, "A3": 1.02, "A4": -3.04,
+		"B1": 1, "B2": 2, "B3": 4, "B4": 8,
+		"C2": "19.09", "C3": "19.09",
+	})
+	b.forms["Sheet1!D1"] = `">"&A1`
+	e := New(b)
+	unknown := func(crit string) string {
+		return `unknown: its criterion "` + crit + `" holds a date written as text, which Excel reads by its language setting (write it as a DATE, or as 2020-01-02)`
+	}
+	for _, c := range []struct{ formula, want string }{
+		{`COUNTIF(A1:A2,">"&A1)`, "1"},
+		{`COUNTIF(A1:A4,"="&A1)`, "1"},
+		{`COUNTIF(A1:A4,A1&"")`, "1"},
+		{`COUNTIF(A1:A4,"<>"&A1)`, "3"},
+		{`COUNTIF(A1:A4,"> "&A1)`, "1"},
+		{`COUNTIF(A1:A4,"<="&A4)`, "1"},
+		{`COUNTIF(A1:A4,"<=-"&A3)`, "1"},
+		{`COUNTIF(A1:A4,"="&(A1&""))`, "1"},
+		{`COUNTIF(A1:A4,"<"&19.09)`, "2"},
+		{`COUNTIFS(A1:A4,">="&A3,B1:B4,"<"&B1*2.05)`, "2"},
+		{`SUMIF(A1:A4,"<="&A3*1.5,B1:B4)`, "12"},
+		{`SUMIFS(B1:B4,A1:A4,">"&A3)`, "3"},
+		{`AVERAGEIF(A1:A4,">="&A1,B1:B4)`, "1.5"},
+		{`AVERAGEIFS(B1:B4,A1:A4,"<"&A1)`, "6"},
+		{`MAXIFS(B1:B4,A1:A4,"<"&A1)`, "8"},
+		{`MINIFS(B1:B4,A1:A4,"<"&A1)`, "4"},
+		{`LET(x,">"&A1,COUNTIF(A1:A4,x))`, "1"},
+		{`LET(x,A1,COUNTIF(A1:A4,IF(x>1,">"&x,"")))`, "1"},
+		{`COUNTIF(A1:A4,CONCATENATE(">",A1))`, "1"},
+		{`COUNTIF(A1:A4,CONCAT(">",A1))`, "1"},
+		{`SUMPRODUCT(COUNTIF(A1:A4,">"&A1:A4))`, "6"},
+		// A text that reads as the number in some languages is none in others.
+		{`COUNTIF(C2:C3,"="&A1)>=0`, `unknown: it compares "19.09" with a number, which depends on Excel's language setting`},
+		{`COUNTIF(A1:A4,">19.09")`, unknown(">19.09")},
+		{`COUNTIF(A1:A4,">"&C2)`, unknown(">19.09")},
+		{`COUNTIF(A1:A4,D1)`, unknown(">19.09")},
+		{`COUNTIF(A1:A4,">"&19&".09")`, unknown(">19.09")},
+	} {
+		if got := show(e.Eval("Sheet1", 1, 9, c.formula)); got != c.want {
+			t.Errorf("=%s: got %s, want %s", c.formula, got, c.want)
+		}
+	}
+}
+
 // In the 1904 date system serials count from 1904-01-01 (2020-01-01 is
 // 42369): the date functions read and give serials of it. Only a date
 // written as text and read as a number (arithmetic, VALUE) is read in the

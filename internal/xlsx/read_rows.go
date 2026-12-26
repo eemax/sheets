@@ -341,5 +341,6 @@ func (l *layout) take(o *layout) {
 	l.links = append(l.links, o.links...)
 	maps.Copy(l.spills, o.spills)
 	l.conds, l.styled, l.valueMeta = l.conds || o.conds, l.styled || o.styled, l.valueMeta || o.valueMeta
+	l.unread.take(o.unread, "")
 	l.respelled, l.torn = l.respelled || o.respelled, l.torn || o.torn
 }

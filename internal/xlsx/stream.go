@@ -705,6 +705,7 @@ func (s *StreamEditor) Set(sheet string, row, col int, v input.Value) error {
 	if err := onSheet(sheet, row, col); err != nil {
 		return err
 	}
+	v = in1904(v, s.wb.Date1904)
 	s.typedAs.note(sheet, row, col, v.Num, v.Typed)
 	if v.Formula != "" {
 		if err := checkFormula(v); err != nil {
@@ -761,9 +762,6 @@ func (s *StreamEditor) Set(sheet string, row, col int, v input.Value) error {
 			// are written out each with its formula.
 			s.expand[strings.ToLower(name)] = true
 		}
-	}
-	if s.wb.Date1904 && (v.Fmt.Kind == grid.Date || v.Fmt.Kind == grid.DateTime) {
-		v.Num -= 1462
 	}
 	k := strings.ToLower(name)
 	s.wrote++

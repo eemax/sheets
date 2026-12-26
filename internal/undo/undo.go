@@ -209,6 +209,9 @@ func Undo(path string, force bool) (e Entry, moved string, err error) {
 			return e, "", err
 		}
 	} else if cur != nil {
+		if err := claim.Writable(path); err != nil {
+			return e, "", err
+		}
 		moved = filepath.Join(dir, strconv.Itoa(e.Seq)+".undone.xlsx")
 		if err := os.WriteFile(moved, cur, 0o600); err != nil {
 			return e, "", err

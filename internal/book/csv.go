@@ -173,6 +173,9 @@ func (c *csvEditor) SetVisible(name string, visible bool) error {
 	return errCSV(c.path, "hidden sheets")
 }
 func (c *csvEditor) AddChart(spec ChartSpec) error { return errCSV(c.path, "charts") }
+func (c *csvEditor) Spans(_ string, row, col, _, _ int) grid.Range {
+	return grid.Range{R1: row, C1: col, R2: row, C2: col}
+}
 func (c *csvEditor) Style(sheet string, r grid.Range, l *Look) (StyleResult, error) {
 	return StyleResult{}, errCSV(c.path, "styling")
 }

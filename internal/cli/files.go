@@ -70,6 +70,9 @@ func (a *app) makeFile(path string, put func(io.Writer) error) error {
 		a.files.made[path] = bytes.ReplaceAll(b.Bytes(), []byte(a.files.dir), nil) // a receipt names its workbooks
 		return nil
 	}
+	if err := claim.Writable(path); err != nil {
+		return err
+	}
 	path = claim.Real(path)
 	fh, err := os.CreateTemp(filepath.Dir(path), ".sheets-*.new")
 	if err != nil {

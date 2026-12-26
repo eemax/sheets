@@ -274,6 +274,9 @@ func Save(path string, make func(before []byte) ([]byte, error), then func(befor
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
+	if err := Writable(path); err != nil {
+		return err
+	}
 	c := of(real)
 	if c != nil && c.read && c.seen != contentOf(before, err == nil) {
 		return changed(path)
@@ -325,6 +328,26 @@ func Save(path string, make func(before []byte) ([]byte, error), then func(befor
 		c.saved, c.read, c.seen = true, true, contentOf(after, true)
 	}
 	return nil
+}
+
+// Writable tells of a file that may not be written, though its folder may: a save gives the
+// name to another file, which asks nobody.
+func Writable(path string) error {
+	real := Real(path)
+	st, err := os.Stat(real)
+	if err != nil || !st.Mode().IsRegular() {
+		return nil // none, or for the save to say
+	}
+	if st.Mode().Perm()&0o200 != 0 {
+		f, err := os.OpenFile(real, os.O_WRONLY, 0)
+		if err == nil {
+			return f.Close()
+		}
+		if !errors.Is(err, fs.ErrPermission) {
+			return nil
+		}
+	}
+	return fmt.Errorf("%s is read-only: nothing was saved; allow changes to it first (chmod u+w), or work on a copy", path)
 }
 
 // between is run right before a file is replaced, and before one is put back: a test has

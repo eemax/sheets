@@ -92,9 +92,11 @@ type changeReport struct {
 	// check refuses.
 	ToCheck []string `json:"to_check,omitempty"`
 	// NotLookedAt is what was not searched for things to finish, and why.
-	NotLookedAt []string       `json:"not_looked_at,omitempty"`
-	features    []xlsx.Feature // of the file now
-	took        []string       // lines that took a look whole
+	NotLookedAt []string `json:"not_looked_at,omitempty"`
+	// locked is said in the command's own warnings (see change_locked.go).
+	locked   string
+	features []xlsx.Feature // of the file now
+	took     []string       // lines that took a look whole
 }
 
 type changeFormats struct {
@@ -972,6 +974,7 @@ func (s *session) compare(r *changeReport) (before, after *grid.Workbook) {
 		})
 	}
 	wg.Wait()
+	r.locked = s.lockedEdits(old, saved)
 	if was != nil {
 		s.finish(r, was, now, put, fb)
 	}
@@ -1156,6 +1159,9 @@ func (a *app) track(path string, ed book.Editor) {
 		a.session = newSession(path)
 	}
 	a.session.add(ed)
+	if wb := ed.Workbook(); wb != nil {
+		a.wrong(path, wb)
+	}
 	a.changed = nil
 }
 
@@ -1222,6 +1228,9 @@ func (a *app) printChange(r *changeReport) {
 	a.printFormats(r.Formats)
 	a.printOutOfSight(r.OutOfSight)
 	a.printKept(r.Kept, r.MoreKept)
+	if r.locked != "" {
+		a.printf("warning: %s\n", r.locked)
+	}
 	head := "change: " + plural(r.Cells, "cell") + " written"
 	if r.ValuesOnly && !r.Uncounted {
 		a.printf("%s (a CSV file holds values only)\n", head)
@@ -1373,6 +1382,9 @@ func withChange(v any, r *changeReport) any {
 	if err != nil {
 		return v
 	}
+	if r.locked != "" {
+		b = withWarning(b, r.locked)
+	}
 	var out []byte
 	out = append(out, b[:len(b)-1]...)
 	if len(b) > 2 {
@@ -1382,6 +1394,56 @@ func withChange(v any, r *changeReport) any {
 	out = append(out, c...)
 	out = append(out, '}')
 	return json.RawMessage(out)
+}
+
+// withWarning adds one to the "warnings" of a JSON object, which it may not have yet.
+func withWarning(b []byte, warning string) []byte {
+	said, err := marshalPlain(warning)
+	var has struct {
+		Warnings []json.RawMessage `json:"warnings"`
+	}
+	if err != nil || json.Unmarshal(b, &has) != nil {
+		return b
+	}
+	if len(has.Warnings) == 0 {
+		sep := ","
+		if len(b) == 2 {
+			sep = ""
+		}
+		return slices.Concat(b[:len(b)-1], []byte(sep+`"warnings":[`), said, []byte("]}"))
+	}
+	// The object's own warnings go on, where they stand.
+	dec := json.NewDecoder(bytes.NewReader(b))
+	for deep := 0; ; {
+		tok, err := dec.Token()
+		if err != nil {
+			return b
+		}
+		switch tok {
+		case json.Delim('{'), json.Delim('['):
+			deep++
+			continue
+		case json.Delim('}'), json.Delim(']'):
+			deep--
+			continue
+		}
+		if deep != 1 {
+			continue
+		}
+		if tok != "warnings" { // a key: its value goes by whole
+			var v json.RawMessage
+			if dec.Decode(&v) != nil {
+				return b
+			}
+			continue
+		}
+		var v json.RawMessage
+		if dec.Decode(&v) != nil {
+			return b
+		}
+		end := int(dec.InputOffset()) - 1 // its ]
+		return slices.Concat(b[:end], []byte(","), said, b[end:])
+	}
 }
 
 // changeReport is the command's change report: nil when it changed nothing,

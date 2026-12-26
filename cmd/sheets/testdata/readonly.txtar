@@ -1,0 +1,61 @@
+# A file that may not be written is not replaced, though its folder may be written.
+exec sheets write b.xlsx S!A1 --input rows.csv
+exec sheets set b.xlsx S!B2 5
+cp b.xlsx was.xlsx
+chmod 444 b.xlsx
+! exec sheets set b.xlsx S!B2 7
+stderr '^error: b\.xlsx is read-only: nothing was saved; allow changes to it first \(chmod u\+w\), or work on a copy$'
+! stdout .
+! exec sheets rows insert b.xlsx S!2
+stderr 'b\.xlsx is read-only'
+! exec sheets style b.xlsx S!A1 bold
+stderr 'b\.xlsx is read-only'
+! exec sheets write b.xlsx S --append --input rows.csv
+stderr 'b\.xlsx is read-only'
+stdin batch
+! exec sheets do b.xlsx
+stderr 'b\.xlsx is read-only'
+! exec sheets chart add b.xlsx S!A1:B3 --title T
+stderr 'b\.xlsx is read-only'
+! exec sheets convert rows.csv b.xlsx
+stderr 'b\.xlsx is read-only'
+! exec sheets undo b.xlsx
+stderr 'b\.xlsx is read-only'
+cmp b.xlsx was.xlsx
+exec sheets read b.xlsx S!B2
+stdout 5
+exec sheets set b.xlsx S!B2 7 --dry-run
+stdout 7
+
+# A link to one is a name for it.
+[!windows] symlink link.xlsx -> b.xlsx
+[!windows] ! exec sheets set link.xlsx S!B2 7
+[!windows] stderr 'link\.xlsx is read-only'
+cmp b.xlsx was.xlsx
+
+# A CSV file, and one made of a workbook.
+cp rows.csv was.csv
+chmod 400 rows.csv
+! exec sheets set rows.csv B2 7
+stderr 'rows\.csv is read-only'
+! exec sheets convert b.xlsx rows.csv
+stderr 'rows\.csv is read-only'
+cmp rows.csv was.csv
+
+# Once it may be written, all goes on.
+chmod 644 b.xlsx
+exec sheets undo b.xlsx
+exec sheets read b.xlsx S!B2
+stdout 1
+chmod 444 b.xlsx
+! exec sheets undo b.xlsx # which would take the file away
+stderr 'b\.xlsx is read-only'
+exists b.xlsx
+
+-- rows.csv --
+k,v
+a,1
+b,2
+-- batch --
+set S!B2 7
+clear S!A2

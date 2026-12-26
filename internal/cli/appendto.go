@@ -8,6 +8,7 @@ import (
 
 	"github.com/eemax/sheets/internal/analyze"
 	"github.com/eemax/sheets/internal/book"
+	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/eemax/sheets/internal/input"
 	"github.com/eemax/sheets/internal/xlsx"
@@ -369,6 +370,40 @@ func lastFilled(s *grid.Sheet, c1, c2 int) int {
 		}
 	}
 	return 0
+}
+
+const aboveTotals = "inserted above the total row"
+
+// totalsOver tells what became of a total row under rows put in, new: whether a formula of
+// it takes them in, and which of its totals over a column that holds something there do
+// not: a number typed in, or a formula of other cells of the table. s is the sheet as it
+// was, sums that row's formulas now.
+func totalsOver(s *grid.Sheet, table *analyze.Region, sums map[int]string, new grid.Range, holds map[int]bool) (covers bool, missed []string) {
+	now := table.TotalRow + new.Rows()
+	at := func(col int) string { return grid.QuoteSheet(s.Name) + "!" + grid.CellName(now, col) }
+	for col := table.Range.C1; col <= table.Range.C2; col++ {
+		f := sums[col]
+		if f == "" {
+			if c := s.Get(table.TotalRow, col); c.Kind == grid.Number && c.Formula == "" && holds[col] {
+				rows := grid.Range{R1: table.Body.R1, C1: col, R2: now - 1, C2: col}
+				missed = append(missed, fmt.Sprintf("%s: the total %s is typed in, and does not count the new rows; a formula would (=SUM(%s))", at(col), grid.FormatNumber(c.Num), rows))
+			}
+			continue
+		}
+		reads, over := false, strings.Contains(f, "[") // a column of the table by its name
+		for _, r := range formula.Refs(f) {
+			if r.Sheet != "" && !strings.EqualFold(r.Sheet, s.Name) {
+				continue
+			}
+			over = over || r.Range.R1 <= new.R1 && r.Range.R2 >= new.R2
+			reads = reads || r.Range.R2 >= table.Body.R1 && r.Range.R1 < now
+		}
+		covers = covers || over
+		if reads && !over && holds[col] {
+			missed = append(missed, fmt.Sprintf("%s: the total's formula does not take in the new rows: =%s", at(col), grid.Truncate(f, 80)))
+		}
+	}
+	return covers, missed
 }
 
 // clearBeside refuses rows wider than their table where they would be written

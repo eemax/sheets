@@ -45,6 +45,11 @@ var (
 	reTime     = regexp.MustCompile(`^\d{1,4}:\d{2}(:\d{2}(\.\d{1,9})?)?$`)
 )
 
+// Before1904 tells a date that a workbook counting days from 1904 has no number for.
+func (v Value) Before1904() bool {
+	return v.Kind == grid.Number && (v.Fmt.Kind == grid.Date || v.Fmt.Kind == grid.DateTime) && v.Num < 1462
+}
+
 // prefix and suffix currency symbols recognised in input.
 var (
 	prefixSymbols = []string{"R$", "$", "€", "£", "¥", "₹", "₽", "₩", "₺", "₪", "₫", "₱", "฿", "₴", "₦"}

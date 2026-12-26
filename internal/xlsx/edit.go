@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/eemax/sheets/internal/claim"
+	"github.com/eemax/sheets/internal/engine"
 	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/eemax/sheets/internal/input"
@@ -185,6 +186,9 @@ func OpenEditor(path string, create bool) (*Editor, error) {
 		if e.wb, e.layouts, _, err = parse(data); err != nil {
 			return nil, fmt.Errorf("%s: %w", path, err)
 		}
+		if textsMissing(e.layouts) {
+			return OpenEditorData(path, data) // which sees to them
+		}
 		if e.f, err = asFile(e.openExcelize(data)); err != nil {
 			return nil, fmt.Errorf("%s: %w", path, err)
 		}
@@ -300,6 +304,23 @@ func checkFormula(v input.Value) error {
 	return formula.Check(v.Formula)
 }
 
+// in1904 is a value as a workbook that counts days from 1904 holds it, where it does. One
+// before that day it has no number for: a text, as typed.
+func in1904(v input.Value, date1904 bool) input.Value {
+	if !date1904 || v.Kind != grid.Number || v.Fmt.Kind != grid.Date && v.Fmt.Kind != grid.DateTime {
+		return v
+	}
+	if v.Before1904() {
+		text := v.Typed
+		if text == "" {
+			text = strings.TrimSpace(engine.FormatNumber(v.Num, AsTyped(v.Fmt), false))
+		}
+		return input.Value{Kind: grid.Text, Text: text, Old: true}
+	}
+	v.Num -= 1462 // days between the two
+	return v
+}
+
 // Set writes one value. Typed values (dates, percentages, currency) get the
 // house number format while the rest of the cell's style is kept.
 func (e *Editor) Set(sheet string, row, col int, v input.Value) error {
@@ -308,6 +329,7 @@ func (e *Editor) Set(sheet string, row, col int, v input.Value) error {
 		return err
 	}
 	e.ready(sheet)
+	v = in1904(v, e.wb.Date1904)
 	e.typedAs.note(sheet, row, col, v.Num, v.Typed)
 	if v.Formula != "" {
 		if err := checkFormula(v); err != nil {
@@ -342,9 +364,6 @@ func (e *Editor) Set(sheet string, row, col int, v input.Value) error {
 	k := keyOf(sheet, row, col)
 	seen := e.changed.has(k) || e.handed.has(k)
 	e.noteFresh(sheet, row, col)
-	if e.wb.Date1904 && (v.Fmt.Kind == grid.Date || v.Fmt.Kind == grid.DateTime) {
-		v.Num -= 1462 // days between the 1900 and 1904 epochs
-	}
 	if err := e.clearSpill(sheet, row, col); err != nil {
 		return err
 	}

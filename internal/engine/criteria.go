@@ -108,6 +108,11 @@ func parseCriterionOf(v Value) criterion {
 		// "=" finds cells that hold nothing, "" those holding "" too.
 		return criterion{op: op, kind: Empty, nothing: op == "=" && v.Str != ""}
 	}
+	if v.ofNumber {
+		if n, ok := textNumberOf(s, false); ok {
+			return criterion{op: op, kind: Number, num: n} // as the number itself is
+		}
+	}
 	if n, ok := universalNumberOf(strings.TrimSpace(s), false); ok {
 		return criterion{op: op, kind: Number, num: n, text: foldCase(s), raw: s}
 	}

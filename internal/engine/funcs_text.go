@@ -105,10 +105,13 @@ func init() {
 	reg("EXACT", textFn(2, 2, func(c *ctx, s []string, a []Value) Value { return boolean(s[0] == s[1]) }))
 	// A text above 32,767 characters: CONCATENATE cuts it, as & does; CONCAT
 	// and TEXTJOIN give #CALC!; REPT, REPLACE and SUBSTITUTE #VALUE!.
-	reg("CONCATENATE", textFn(1, -1, func(c *ctx, s []string, a []Value) Value { return cutText(strings.Join(s, ""), "CONCATENATE") }))
+	reg("CONCATENATE", textFn(1, -1, func(c *ctx, s []string, a []Value) Value {
+		return fromNumber(cutText(strings.Join(s, ""), "CONCATENATE"), a...)
+	}))
 	reg("CONCAT", &fnSpec{min: 1, max: -1, args: []argKind{aRef}, f: func(c *ctx, a []Value) Value {
 		var b strings.Builder
 		var bad *Value
+		var parts []Value // the first few that are not blank
 		for _, v := range a {
 			c.each(v, func(x Value, _ bool) bool {
 				t, err := toText(x)
@@ -119,13 +122,16 @@ func init() {
 				if b.Len() <= tooManyBytes { // past it, only an error counts
 					b.WriteString(t)
 				}
+				if t != "" && len(parts) < 4 {
+					parts = append(parts, x)
+				}
 				return true
 			})
 			if bad != nil {
 				return *bad
 			}
 		}
-		return joined(b.String(), ErrCalc)
+		return fromNumber(joined(b.String(), ErrCalc), parts...)
 	}})
 	// TEXTJOIN takes several delimiters in turn, over and over:
 	// TEXTJOIN({"-","+"},TRUE,1,2,3,4) is 1-2+3-4. An item it skips uses none.

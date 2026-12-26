@@ -216,6 +216,18 @@ func openEditorOn(path string, data []byte, read func() (*grid.Workbook, map[str
 			return nil, fmt.Errorf("%s: %w", path, err)
 		}
 	}
+	if textsMissing(e.layouts) {
+		far, err := farTexts(data)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", path, err)
+		}
+		if far != nil {
+			if e.f != nil {
+				e.f.Close()
+			}
+			return openEditorOn(path, far, nil)
+		}
+	}
 	if e.f == nil {
 		if e.f, err = asFile(e.openExcelize(data)); err != nil {
 			return nil, fmt.Errorf("%s: %w", path, err)
