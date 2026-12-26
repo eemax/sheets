@@ -224,6 +224,22 @@ func Loadable(stored string) error {
 			if j < len(f) && (f[j] == '!' || f[j] == '?') {
 				j++
 			}
+			if j >= i+4 && strings.EqualFold(f[i:i+4], "#N/A") {
+				j = i + 4
+			}
+			if j == i+1 {
+				// A spill reference in typed form. ToFile has turned A1#
+				// into ANCHORARRAY(A1) before a save.
+				start := i
+				for start > 0 && (isWordChar(f[start-1]) || f[start-1] == '$') {
+					start--
+				}
+				if !spillRef.MatchString(f[start:i]) {
+					return errors.New("a spill operator needs a reference")
+				}
+				i = j
+				continue
+			}
 			if err := errorInFormula(f[i:j]); err != nil {
 				return err
 			}
@@ -255,6 +271,8 @@ func Loadable(stored string) error {
 				return fmt.Errorf("%s: there is no row 0", word)
 			}
 			switch {
+			case isDigit(c) && next == '(':
+				return fmt.Errorf("%s cannot be called as a function", word)
 			case next == '(':
 				name := bare(word)
 				x := call{name: name}
@@ -348,6 +366,9 @@ func Loadable(stored string) error {
 				return err
 			}
 			if top().name == "" {
+				if top().last == argEmpty {
+					return errors.New("a comma outside a call needs cells on both sides")
+				}
 				if err := top().union(); err != nil {
 					return err
 				}
@@ -375,6 +396,9 @@ func Loadable(stored string) error {
 			}
 			i++
 		case c == '%':
+			if top().last == argEmpty {
+				return errors.New("nothing stands before %")
+			}
 			if top().kind != argEmpty {
 				top().kind = argExpr
 			}
@@ -384,12 +408,19 @@ func Loadable(stored string) error {
 			top().last = argEmpty
 			i++
 		case c == '!':
+			if strings.TrimSpace(f[i+1:]) == "" {
+				return errors.New("nothing stands after !")
+			}
 			top().last = argEmpty
 			i++
 		case c == ';':
 			return errors.New("a comma stands between arguments, not a semicolon")
-		default: // blanks, @
+		case c == '?' && i > 0 && isWordChar(f[i-1]): // Excel takes names such as x? in LET.
 			i++
+		case c == ' ' || c == '\r' || c == '\n' || c == '\t':
+			i++
+		default:
+			return fmt.Errorf("unexpected %q in a formula", c)
 		}
 	}
 	if wrong != nil {
@@ -414,6 +445,9 @@ func (c *call) unfinished() error {
 
 // union refuses a comma outside a call between constants: it joins cells.
 func (c *call) union() error {
+	if c.n > 0 && c.last == argEmpty {
+		return errors.New("a comma outside a call needs cells on both sides")
+	}
 	if c.n > 0 && (c.kind == argConst || c.kinds[0] == argConst) {
 		return errors.New("a comma outside a function's parentheses joins cells, not values")
 	}
@@ -547,13 +581,17 @@ func (s *callSig) counts() string {
 
 // loadableNumber refuses a number Excel's formulas cannot hold.
 func loadableNumber(s string) error {
-	if len(s) < 4 {
+	if len(s) < 4 && strings.Trim(s, "0123456789") == "" {
 		return nil
 	}
-	if strings.Count(s, ".") > 1 {
+	if strings.ContainsAny(s, "_xXpP") {
 		return fmt.Errorf("%s is not a number", s)
 	}
-	if n, err := strconv.ParseFloat(s, 64); n >= 1e308 || math.IsInf(n, 0) && errors.Is(err, strconv.ErrRange) {
+	n, err := strconv.ParseFloat(s, 64)
+	if errors.Is(err, strconv.ErrSyntax) {
+		return fmt.Errorf("%s is not a number", s)
+	}
+	if n >= 1e308 || math.IsInf(n, 0) && errors.Is(err, strconv.ErrRange) {
 		return fmt.Errorf("the number %s is above 9.99999999999999E+307, the largest a formula can hold", s)
 	}
 	return nil
@@ -563,10 +601,12 @@ func loadableNumber(s string) error {
 // into a formula: Excel has no way to store them there.
 func errorInFormula(s string) error {
 	switch strings.ToUpper(s) {
+	case "#NULL!", "#DIV/0!", "#VALUE!", "#REF!", "#NAME?", "#NUM!", "#N/A", "#GETTING_DATA":
+		return nil
 	case "#SPILL!", "#CALC!", "#FIELD!", "#BUSY!", "#BLOCKED!", "#CONNECT!", "#EXTERNAL!", "#PYTHON!", "#TIMEOUT!", "#UNKNOWN!":
 		return fmt.Errorf("%s cannot be written into a formula: test for it with ISERROR or ERROR.TYPE", strings.ToUpper(s))
 	}
-	return nil
+	return fmt.Errorf("%s is not an Excel error", s)
 }
 
 // arrayConstant reads the array constant that opens at f[i], and gives where
