@@ -432,6 +432,9 @@ func (s *sheetScan) rows(b []byte, i int) {
 			if v, ok := tagAttr(tag, "r"); ok {
 				s.row, _ = strconv.Atoi(v)
 			}
+			if s.row > grid.MaxRows {
+				s.add(Refusal{Where: fmt.Sprintf("%d:%d", s.row, s.row), kind: "beyond", Why: "a sheet ends at row 1,048,576", Do: "make room at the end of the sheet first"})
+			}
 			if s.row < s.last {
 				s.add(outOfOrder(s.row, s.last))
 			}
@@ -482,6 +485,8 @@ func (s *sheetScan) cell(tag, body []byte) {
 					s.add(Refusal{Row: r, Col: c, kind: "order", Why: "the cell is stored twice, or after one to its right", Do: "write each row's cells once, in order"})
 				}
 				s.col = c
+			} else if v = bytes.TrimLeft(v, "ABCDEFGHIJKLMNOPQRSTUVWXYZ"); len(v) > 0 && s.row <= grid.MaxRows {
+				s.add(Refusal{Where: fmt.Sprintf("%d:%d", s.row, s.row), kind: "beyond", Why: "it has a cell past column XFD, the last", Do: "make room at the end of the sheet first"})
 			}
 		case "s":
 			if n, err := strconv.Atoi(string(v)); s.styles >= 0 && (err != nil || n >= s.styles) {
@@ -609,7 +614,9 @@ func (s *sheetScan) tail(b []byte) {
 			break
 		}
 		if v, ok := tagAttr(b[i:i+e], "ref"); ok {
-			if r, err := grid.ParseRange(v); err == nil {
+			if r, err := grid.ParseRange(v); err != nil || r.R2 > grid.MaxRows || r.C2 > grid.MaxCols {
+				s.add(Refusal{Where: v, kind: "beyond", what: v, Why: "merged cells go past the end of the sheet", Do: "make room at the end of the sheet first"})
+			} else {
 				ms = append(ms, r)
 			}
 		}

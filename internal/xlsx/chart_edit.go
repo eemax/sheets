@@ -468,7 +468,7 @@ func pointAt(el []byte, ref string) []byte {
 // chartArea reads a chart's reference: one area on a sheet.
 func chartArea(ref string) (sheet string, r grid.Range, ok bool) {
 	at, err := grid.ParseRef(ref, nil) // a $ in the sheet's name is of it
-	if err != nil || at.Range == nil || at.Sheet == "" || at.Range.R2 == grid.MaxRows || at.Range.C2 == grid.MaxCols {
+	if err != nil || at.Range == nil || at.Sheet == "" || at.Range.OpenDown() || at.Range.OpenRight() {
 		return "", grid.Range{}, false
 	}
 	return at.Sheet, *at.Range, true

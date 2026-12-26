@@ -927,7 +927,7 @@ func (l leader) pasted(from, to, sheet string, formulas bool) ([]lot, error) {
 		return blocks()
 	}
 	src, a, known, err := l.parse(from)
-	if err != nil || !known || a == nil || a.R2 == grid.MaxRows || a.C2 == grid.MaxCols {
+	if err != nil || !known || a == nil || a.OpenDown() || a.OpenRight() {
 		if err != nil {
 			return nil, err
 		}
@@ -940,7 +940,7 @@ func (l leader) pasted(from, to, sheet string, formulas bool) ([]lot, error) {
 	if b == nil {
 		b = &grid.Range{R1: 1, C1: 1, R2: 1, C2: 1}
 	}
-	if !known || b.R2 == grid.MaxRows || b.C2 == grid.MaxCols {
+	if !known || b.OpenDown() || b.OpenRight() {
 		return blocks()
 	}
 	at := *b

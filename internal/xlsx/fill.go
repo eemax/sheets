@@ -53,8 +53,8 @@ func (e *Editor) Fill(sheet string, start grid.Range, o FillOptions) (FillResult
 	if err != nil {
 		return res, err
 	}
-	if start.R2 == grid.MaxRows || start.C2 == grid.MaxCols {
-		return res, fmt.Errorf("%s is whole %s: give the cells the series starts from", start, map[bool]string{true: "columns", false: "rows"}[start.R2 == grid.MaxRows])
+	if start.OpenDown() || start.OpenRight() {
+		return res, fmt.Errorf("%s is whole %s: give the cells the series starts from", start, map[bool]string{true: "columns", false: "rows"}[start.OpenDown()])
 	}
 	// A fill goes along cells i of lines k: rows of columns, or columns of rows.
 	along, lines := start.Rows(), start.Cols()

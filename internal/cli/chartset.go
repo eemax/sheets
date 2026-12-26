@@ -97,7 +97,7 @@ cells and in the same place: the look it had goes. --focus none and
 					return r, nil
 				}
 				r, err := grid.ParseRef(v, func(n string) bool { return wb.Sheet(n) != nil })
-				if err != nil || r.Range == nil || r.Range.R2 == grid.MaxRows || r.Range.C2 == grid.MaxCols {
+				if err != nil || r.Range == nil || r.Range.OpenDown() || r.Range.OpenRight() {
 					return "", fmt.Errorf("--%s %s: give a column of the chart's table by its header or letter, or cells, like B4:B14 or Sales!B4:B14", flag, v)
 				}
 				on := home

@@ -651,6 +651,9 @@ func (s *StreamEditor) Set(sheet string, row, col int, v input.Value) error {
 	if s.sorted != nil || s.filtered != nil {
 		return errUpgrade
 	}
+	if err := onSheet(sheet, row, col); err != nil {
+		return err
+	}
 	s.typedAs.note(sheet, row, col, v.Num, v.Typed)
 	if v.Formula != "" {
 		if err := formula.Check(v.Formula); err != nil {
@@ -731,6 +734,9 @@ func (s *StreamEditor) Set(sheet string, row, col int, v input.Value) error {
 
 // InsertRows inserts n empty rows before row at.
 func (s *StreamEditor) InsertRows(sheet string, at, n int) error {
+	if err := roomFor(s.wb.Sheet(sheet), sheet, s.usedNow(sheet), false, at, n); err != nil {
+		return err
+	}
 	op := streamOp{kind: 'i', at: at, n: n}
 	for _, t := range s.tablesNow(sheet) {
 		if t.headers > 0 && at == t.ref.R1+t.headers {

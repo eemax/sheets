@@ -106,6 +106,12 @@ func (r Range) Cols() int { return r.C2 - r.C1 + 1 }
 // Empty reports whether the range covers no cells.
 func (r Range) Empty() bool { return r.R2 < r.R1 || r.C2 < r.C1 }
 
+// OpenDown tells whole columns, or cells down to the end of the sheet (A2:A), from cells that
+// stand at its end: the last cell of a column is one like any other. OpenRight is the same of
+// rows.
+func (r Range) OpenDown() bool  { return r.R2 == MaxRows && r.Rows() > MaxRows/2 }
+func (r Range) OpenRight() bool { return r.C2 == MaxCols && r.Cols() > MaxCols/2 }
+
 // Contains reports whether (row, col) lies inside the range.
 func (r Range) Contains(row, col int) bool {
 	return row >= r.R1 && row <= r.R2 && col >= r.C1 && col <= r.C2

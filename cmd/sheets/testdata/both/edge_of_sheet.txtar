@@ -1,0 +1,53 @@
+# A sheet ends at row 1,048,576 and column XFD: what would go past it is refused, as Excel
+# refuses it, and the file is as it was.
+exec sheets do rows.xlsx 'write S!A1048574 -i list.csv' 'set S!C1 =SUM(A1048570:A1048576)' 'set T!A1 =S!A1048575'
+exec sheets do cols.xlsx 'set S!XFD1 5' 'set S!A1 1'
+exec sheets do note.xlsx 'set S!A1 1' 'note S!B1048576 last'
+exec sheets do chart.xlsx 'write S!A1 -i list.csv' 'chart add S --at S!C1048570'
+exec sheets do rule.xlsx 'set S!A1 =A1048576' 'cond S!A1048574:A1048576 ">1" bold'
+
+cp rows.xlsx was.xlsx
+! exec sheets rows insert rows.xlsx S!5
+stderr 'no room for a row more: what is in .*1048576'
+! exec sheets write rows.xlsx S!A1 --append -i more.csv
+stderr '1048577|no room'
+! exec sheets write rows.xlsx S!B1048576 -i list.csv
+stderr 'past the end of the sheet'
+! exec sheets do rows.xlsx 'set S!E1 1' 'rows insert S!2 -n 3'
+stderr 'no room for 3 rows more'
+cmp rows.xlsx was.xlsx
+# rows right after a deletion have their room again
+exec sheets do rows.xlsx 'rows delete S!3' 'rows insert S!2'
+exec sheets read rows.xlsx S!B1048576
+stdout 2
+
+cp cols.xlsx was.xlsx
+! exec sheets cols insert cols.xlsx S!B
+stderr 'no room for a column more'
+! exec sheets write cols.xlsx S!XFD1 -i list.csv
+stderr 'past the end of the sheet'
+cmp cols.xlsx was.xlsx
+
+cp note.xlsx was.xlsx
+! exec sheets rows insert note.xlsx S!5
+stderr 'the note on B1048576'
+cmp note.xlsx was.xlsx
+cp chart.xlsx was.xlsx
+! exec sheets rows insert chart.xlsx S!9 -n 20
+stderr 'the chart at C1048570'
+cmp chart.xlsx was.xlsx
+
+# a rule's range is cut at the end, a reference that leaves the sheet is #REF!, as in Excel
+exec sheets rows insert rule.xlsx S!9 -n 2
+exec sheets read rule.xlsx S --formulas
+stdout '#REF!'
+exec sheets cond rule.xlsx S --list
+stdout 'A1048576'
+
+-- list.csv --
+Key,V
+a,1
+b,2
+-- more.csv --
+Key,V
+c,3

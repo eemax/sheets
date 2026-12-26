@@ -475,8 +475,8 @@ func (e *Editor) InsertTableRows(sheet string, all grid.Range, at, n int) error 
 	if err != nil {
 		return err
 	}
-	if last := e.used(sheet).R2; last+n > grid.MaxRows {
-		return &Refused{fmt.Errorf("%s has no room for %d more rows", grid.QuoteSheet(sheet), n)}
+	if err := roomFor(e.wb.Sheet(sheet), sheet, e.used(sheet), false, at, n); err != nil {
+		return err
 	}
 	if err := e.shiftBand(b, n); err != nil {
 		return err

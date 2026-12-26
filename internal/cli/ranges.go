@@ -116,7 +116,7 @@ func destination(ed book.Editor, fromSheet string, src grid.Range, ref string) (
 	}
 	// Whole rows or columns take whole ones, and at their full size; for a
 	// part of them, which of their cells is meant is not said.
-	if down, across := p.Range.R2 == grid.MaxRows, p.Range.C2 == grid.MaxCols; down && src.R2 < grid.MaxRows || across && src.C2 < grid.MaxCols {
+	if down, across := p.Range.OpenDown(), p.Range.OpenRight(); down && src.R2 < grid.MaxRows || across && src.C2 < grid.MaxCols {
 		return "", grid.Range{}, false, fmt.Errorf("%s is whole %s, and %s is not: give the cell to go to (%s), or a range to fill",
 			ref, map[bool]string{true: "columns", false: "rows"}[down], src, grid.CellName(p.Range.R1, p.Range.C1))
 	}
@@ -238,7 +238,7 @@ sheets rows/cols insert and delete; to reorder rows, sheets sort.`,
 			if err != nil {
 				return err
 			}
-			if down, across := at.R2 == grid.MaxRows, at.C2 == grid.MaxCols; down || across {
+			if down, across := at.OpenDown(), at.OpenRight(); down || across {
 				if down && at.Cols() != r.Cols() || across && at.Rows() != r.Rows() {
 					return fmt.Errorf("%s is not as many %s as %s: give the first cell to move to (%s)", args[2], map[bool]string{true: "columns", false: "rows"}[down], args[1], grid.CellName(at.R1, at.C1))
 				}

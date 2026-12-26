@@ -289,6 +289,9 @@ func (e *Editor) EnsureSheet(name string) (string, bool, error) {
 // Set writes one value. Typed values (dates, percentages, currency) get the
 // house number format while the rest of the cell's style is kept.
 func (e *Editor) Set(sheet string, row, col int, v input.Value) error {
+	if err := onSheet(sheet, row, col); err != nil {
+		return err
+	}
 	e.ready(sheet)
 	e.typedAs.note(sheet, row, col, v.Num, v.Typed)
 	if v.Formula != "" {
@@ -793,8 +796,10 @@ func wouldSave(path string, buf []byte, known map[uint32][]byte) error {
 	if err != nil {
 		before = nil
 	}
-	_, err = guard(path, before, buf, known)
-	return err
+	if buf, err = guard(path, before, buf, known); err != nil {
+		return err
+	}
+	return readsBack(before, buf)
 }
 
 func writeAtomic(path string, buf []byte) error { return writeKnown(path, buf, nil) }
@@ -816,7 +821,11 @@ func writeKnown(path string, buf []byte, known map[uint32][]byte) error {
 		}
 	}
 	return claim.Save(path, func(before []byte) ([]byte, error) {
-		return guard(path, before, buf, known)
+		out, err := guard(path, before, buf, known)
+		if err == nil {
+			err = readsBack(before, out)
+		}
+		return out, err
 	}, func(before, after []byte) {
 		if Journal != nil {
 			Journal(path, before, after)

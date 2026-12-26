@@ -80,7 +80,7 @@ func (l leader) about(name string, words []string, kind func(int) wordKind, flag
 		if rows > 0 && at.Rows() == 1 && at.Cols() == 1 {
 			at.R2, at.C2 = min(at.R1+rows-1, grid.MaxRows), min(at.C1+cols-1, grid.MaxCols)
 		}
-		if at.R2 == grid.MaxRows || at.C2 == grid.MaxCols {
+		if at.OpenDown() || at.OpenRight() {
 			return
 		}
 		mine, texts = append(mine, block{sheet, at}), append(texts, said)
@@ -271,7 +271,7 @@ var errBeside = errors.New("rows that hold something came right beside it: wheth
 // came right above or below it.
 func (l leader) edged(ref, to string) error {
 	_, r, _, err := l.parse(ref)
-	if err != nil || r == nil || r.Rows() == 1 || r.R2 == grid.MaxRows || r.C2 == grid.MaxCols {
+	if err != nil || r == nil || r.Rows() == 1 || r.OpenDown() || r.OpenRight() {
 		return nil
 	}
 	sheet, now, err := analyze.Resolve(l.now, to)

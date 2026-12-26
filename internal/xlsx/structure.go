@@ -21,6 +21,9 @@ import (
 
 // InsertRows inserts n empty rows before row at.
 func (e *Editor) InsertRows(sheet string, at, n int) error {
+	if err := roomFor(e.wb.Sheet(sheet), sheet, e.used(sheet), false, at, n); err != nil {
+		return err
+	}
 	if err := e.cutsArray(sheet, false, at, at-1); err != nil {
 		return err
 	}
@@ -160,6 +163,9 @@ func (e *Editor) hiddenAfter(sheet string, from, to int) (func() error, error) {
 
 // InsertCols inserts n empty columns before column at.
 func (e *Editor) InsertCols(sheet string, at, n int) error {
+	if err := roomFor(e.wb.Sheet(sheet), sheet, e.used(sheet), true, at, n); err != nil {
+		return err
+	}
 	tables, err := e.tablesAcross(sheet, at, at, true)
 	if err != nil {
 		return err

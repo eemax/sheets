@@ -66,7 +66,7 @@ A range of one row is filled to the right, others down; with --count or
 			if err != nil {
 				return err
 			}
-			if rg == nil || rg.R2 == grid.MaxRows || rg.C2 == grid.MaxCols {
+			if rg == nil || rg.OpenDown() || rg.OpenRight() {
 				return fmt.Errorf("%q: give the cells to fill, like Plan!A2:A13", args[1])
 			}
 			r := *rg

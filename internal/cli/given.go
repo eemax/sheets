@@ -70,7 +70,7 @@ func fits(sheet string, at *grid.Range, rows, cols int) error {
 	if at == nil || at.Rows() == 1 && at.Cols() == 1 {
 		return nil
 	}
-	down, across := at.R2 == grid.MaxRows, at.C2 == grid.MaxCols
+	down, across := at.OpenDown(), at.OpenRight()
 	if (down || at.Rows() == rows) && (across || at.Cols() == cols) {
 		return nil
 	}

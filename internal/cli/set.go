@@ -109,7 +109,7 @@ The file and sheet are created when missing. An empty value clears a cell.`,
 				if rg == nil {
 					return fmt.Errorf("%q: give a cell such as B4 or Sheet!B4", args[i])
 				}
-				if rg.R2 == grid.MaxRows || rg.C2 == grid.MaxCols {
+				if rg.OpenDown() || rg.OpenRight() {
 					return fmt.Errorf("%q: whole rows or columns cannot be set; give a bounded range", args[i])
 				}
 				v := input.Parse(args[i+1], raw)

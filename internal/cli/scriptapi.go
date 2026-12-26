@@ -585,7 +585,7 @@ func (r *jsRange) GetNumberFormat() string {
 // writable refuses writing whole rows or columns, which would fill a
 // million cells.
 func (r *jsRange) writable(what string) grid.Range {
-	if r.r.R2 == grid.MaxRows || r.r.C2 == grid.MaxCols {
+	if r.r.OpenDown() || r.r.OpenRight() {
 		r.s.fail("%s: %s whole rows or columns; give a bounded range", r.GetAddress(), what)
 	}
 	return r.r
@@ -738,7 +738,7 @@ func (r *jsRange) style(words ...string) {
 	look, err := book.ParseLook(words)
 	r.s.must(err)
 	rg := r.r
-	if rg.R2 == grid.MaxRows && rg.C2 != grid.MaxCols || rg.C2 == grid.MaxCols && rg.R2 != grid.MaxRows {
+	if rg.OpenDown() && !rg.OpenRight() || rg.OpenRight() && !rg.OpenDown() {
 		// Whole columns or rows take widths and heights; their cells, the
 		// used part.
 		if !strings.HasPrefix(words[0], "width=") && !strings.HasPrefix(words[0], "height=") {
