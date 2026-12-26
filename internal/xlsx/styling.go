@@ -66,6 +66,9 @@ type StyleResult struct {
 // Style lays a look over a range (whole rows or columns: their used part)
 // and records it, so that fmt keeps it.
 func (e *Editor) Style(sheet string, r grid.Range, l *Look) (StyleResult, error) {
+	return e.style(sheet, r, l, addRecord)
+}
+func (e *Editor) style(sheet string, r grid.Range, l *Look, recordStyle func(*excelize.File, Record) (bool, error)) (StyleResult, error) {
 	sheet, err := e.sheetName(sheet)
 	if err != nil {
 		return StyleResult{}, err
@@ -99,7 +102,7 @@ func (e *Editor) Style(sheet string, r grid.Range, l *Look) (StyleResult, error)
 	if len(kept) == 0 {
 		return res, nil
 	}
-	res.Recorded, err = addRecord(e.f.beside(), Record{Kind: "style", Sheet: sheet, Areas: []grid.Range{r}, Args: kept})
+	res.Recorded, err = recordStyle(e.f.beside(), Record{Kind: "style", Sheet: sheet, Areas: []grid.Range{r}, Args: kept})
 	if err == nil && !res.Recorded {
 		res.Notes = append(res.Notes, "too long to record: fmt will not keep it")
 	}
@@ -207,6 +210,10 @@ func within(rs []grid.Range, r grid.Range) bool {
 // Validate adds a data validation rule to a range, replacing the rules
 // that lie within it.
 func (e *Editor) Validate(sheet string, r grid.Range, rule ValidationRule) (string, error) {
+	return e.validate(sheet, r, rule, true)
+}
+
+func (e *Editor) validate(sheet string, r grid.Range, rule ValidationRule, clear bool) (string, error) {
 	sheet, err := e.sheetName(sheet)
 	if err != nil {
 		return "", err
@@ -226,8 +233,10 @@ func (e *Editor) Validate(sheet string, r grid.Range, rule ValidationRule) (stri
 		}
 	}
 	// Rules must not overlap: the target leaves the ranges of others.
-	if _, err := e.ClearValidation(sheet, &at); err != nil {
-		return "", err
+	if clear {
+		if _, err := e.ClearValidation(sheet, &at); err != nil {
+			return "", err
+		}
 	}
 	e.give(sheet, at)
 	return grid.FormatRef(sheet, at), e.f.beside().AddDataValidation(sheet, dv)

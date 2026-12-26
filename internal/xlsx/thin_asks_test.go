@@ -35,7 +35,7 @@ var besideCalls = strings.Fields(`
 
 // besideGiven are the functions excelize's file may be handed to, under the same rule.
 var besideGiven = strings.Fields(`
-	CellStyle newXfs readRecords addRecord dropRecords keepNames chartParts
+	CellStyle newXfs readRecords addRecord recordStyle dropRecords keepNames chartParts
 	autoFilterOn freeze moveSheet validations worksheetIn loadRows patched writeWorkbook
 `)
 

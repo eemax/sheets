@@ -29,7 +29,7 @@ type structResult struct {
 
 // edit opens a file, runs fn, saves (unless dry run) and reports.
 func (a *app) edit(file string, create bool, fn func(ed book.Editor, res *structResult) error) error {
-	ed, err := book.Edit(file, create)
+	ed, err := a.lineEditor(file, create)
 	if err != nil {
 		return err
 	}

@@ -76,7 +76,7 @@ those).
 					return err
 				}
 			}
-			ed, err := book.Edit(args[0], false)
+			ed, err := a.lineEditor(args[0], false)
 			if err != nil {
 				return err
 			}
@@ -189,7 +189,7 @@ links of the workbook or a target.
 					return err
 				}
 			}
-			ed, err := book.Edit(args[0], false)
+			ed, err := a.lineEditor(args[0], false)
 			if err != nil {
 				return err
 			}

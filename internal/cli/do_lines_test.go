@@ -91,3 +91,61 @@ func TestLinesOfABatch(t *testing.T) {
 	}
 	t.Logf("%d of both kinds, %d runs begun again", mixed, went)
 }
+
+// Writing the workbook name out on each line makes the commands use
+// separate editors. The combined run owes the same words and workbook.
+func TestSharedEditorAsSeparate(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "book.xlsx")
+	if out, code := runCLI("Item\tValue\nfirst\t1\nnext\t2\n", "write", file, "Data!A1"); code != 0 {
+		t.Fatal(out)
+	}
+	original := mustRead(t, file)
+	for _, mode := range []string{"always", "never"} {
+		t.Setenv("SHEETS_STREAM", mode)
+		for _, script := range []string{
+			"set Data!C2 3\nset Data!A3 text\nset Data!C2 4\nset Data!C4 5\nread Data",
+			"style Data!A1 bold\nstyle Data!A2 italic\nstyle Data!A1 bold\nstyle Data!A1 underline\nstyle --list",
+			"link Data!A2 https://example.com/x\nlink Data!A3 https://example.com/y\nlink Data!A2 ''\nlink --list",
+			"validate Data!B2 whole between 1 and 10\nvalidate Data!B3 whole between 0 and 3\nvalidate Data!B2 whole between 2 and 7\nvalidate Data --list",
+			"note Data!A2 hello\nnote Data!A3 before\nnote Data!A2 next\nnote Data!A3 ''\nnote --list",
+			"style Data!A1 bold\nnote Data!A2 keep\n" + strings.Repeat("rows insert Data!2\n", 4) + "note --list",
+			"note Data!B2 keep\n" + strings.Repeat("cols insert Data!B\n", 4) + "note --list",
+			"set Data!C2 =B2*2\nset Data!B2 5\nset Data!B3 9\nread Data",
+		} {
+			var separate []string
+			for _, line := range strings.Split(script, "\n") {
+				w := strings.Fields(line)
+				i := 1
+				if w[0] == "rows" || w[0] == "cols" {
+					i++
+				}
+				separate = append(separate, strings.Join(w[:i], " ")+" "+file+" "+strings.Join(w[i:], " "))
+			}
+			var want string
+			var before []byte
+			for i, lines := range []string{strings.Join(separate, "\n"), script} {
+				if err := os.WriteFile(file, original, 0600); err != nil {
+					t.Fatal(err)
+				}
+				out, code := runCLI(lines, "do", file)
+				if code != 0 {
+					t.Fatalf("%s %s: %s", mode, lines, out)
+				}
+				if i == 0 {
+					want = out
+					for j, line := range strings.Split(script, "\n") {
+						want = strings.ReplaceAll(want, "> "+separate[j]+"\n", "> "+line+"\n")
+					}
+					before = mustRead(t, file)
+				} else {
+					if out != want {
+						t.Errorf("%s %s: %s, want %s", mode, script, out, want)
+					}
+					if err := xlsxtest.SameSpelledOut(before, mustRead(t, file)); err != nil {
+						t.Errorf("%s %s: %v", mode, script, err)
+					}
+				}
+			}
+		}
+	}
+}

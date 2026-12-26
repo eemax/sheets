@@ -39,6 +39,7 @@ type app struct {
 	// batch is set for the commands of a batch (sheets do): they print no
 	// next-step hints, and no change report (the batch prints one).
 	batch bool
+	runEd *editRun
 	// held is set for the commands of a program on a workbook it holds.
 	held bool
 	// files are those a held command names; nil: they are on the disk.

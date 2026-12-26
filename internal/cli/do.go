@@ -132,11 +132,31 @@ far. --dry-run runs everything and saves nothing.`,
 			a.begins(file, b)
 			res := doResult{File: file, DryRun: a.dryRun}
 			var failed []string
-			for _, st := range steps {
+			next := 0
+			defer func() {
+				if a.runEd != nil {
+					a.runEd.Editor.Close()
+					a.runEd = nil
+				}
+			}()
+			for i, st := range steps {
 				if err := b.Line(st.args, needsRows(st.args)); err != nil {
 					return err
 				}
+				if i >= next && i+1 < len(steps) && b.State() != nil && strings.EqualFold(filepath.Ext(file), ".xlsx") {
+					next = i + a.startRun(file, steps, i)
+				}
 				out, loud, err := a.runStep(file, st)
+				if r := a.runEd; r != nil {
+					r.left--
+					if r.left == 0 {
+						if err == nil {
+							a.track(file, r.Editor)
+						}
+						r.Editor.Close()
+						a.runEd = nil
+					}
+				}
 				if b.NeedsRows() {
 					return errNeedsRows
 				}
@@ -259,7 +279,7 @@ func checkSteps(steps []step) error {
 func (a *app) runStep(file string, st step) (all, loud []byte, err error) {
 	var out bytes.Buffer
 	data := &heard{r: bytes.NewReader(st.input)}
-	in := &app{stdin: data, stdout: &out, stderr: &out, json: a.json, batch: true, session: a.session, files: a.files}
+	in := &app{stdin: data, stdout: &out, stderr: &out, json: a.json, batch: true, runEd: a.runEd, session: a.session, files: a.files}
 	defer func() { a.filled = append(a.filled, in.filled...) }()
 	if st.from != "" {
 		b, err := a.readFile(st.from)

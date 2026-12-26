@@ -148,11 +148,11 @@ type newRows struct {
 // next row does not have.
 func (n newRows) headed(x *xfs) []NewLook {
 	var out []NewLook
-	for row := range n.rows {
-		up, down := row-1, row+1
-		for n.rows[up] {
-			up--
+	for first := range n.rows {
+		if n.rows[first-1] {
+			continue
 		}
+		up, down := first-1, first+1
 		for n.rows[down] {
 			down++
 		}
@@ -162,17 +162,19 @@ func (n newRows) headed(x *xfs) []NewLook {
 		if !n.header(up) && (n.kind(up) != rowText || n.kind(down) == rowText && n.kind(up-1) != rowEmptyKind) {
 			continue
 		}
-		like, differ := true, false
-		for col := 1; col <= n.last && like; col++ {
-			head := x.face(n.style(up, col))
-			if head == x.face(n.style(down, col)) {
-				continue
+		for row := first; row < down; row++ {
+			like, differ := true, false
+			for col := 1; col <= n.last && like; col++ {
+				head := x.face(n.style(up, col))
+				if head == x.face(n.style(down, col)) {
+					continue
+				}
+				differ = true
+				like = x.face(n.style(row, col)) == head
 			}
-			differ = true
-			like = x.face(n.style(row, col)) == head
-		}
-		if like && differ {
-			out = append(out, NewLook{Sheet: n.sheet, Row: row, Header: true, From: up})
+			if like && differ {
+				out = append(out, NewLook{Sheet: n.sheet, Row: row, Header: true, From: up})
+			}
 		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Row < out[j].Row })

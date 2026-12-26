@@ -68,7 +68,7 @@ The file and sheet are created when missing. An empty value clears a cell.`,
 			return nil
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			ed, err := book.Edit(args[0], true)
+			ed, err := a.lineEditor(args[0], true)
 			if err != nil {
 				return err
 			}

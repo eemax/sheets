@@ -18,7 +18,10 @@ import (
 // editTarget opens a workbook and resolves a target in it: a range, a
 // sheet, or a table reference (Sales[Revenue]). r is nil for a sheet.
 func editTarget(file, ref string) (book.Editor, string, *grid.Range, error) {
-	ed, err := book.Edit(file, false)
+	return (&app{}).lineTarget(file, ref)
+}
+func (a *app) lineTarget(file, ref string) (book.Editor, string, *grid.Range, error) {
+	ed, err := a.lineEditor(file, false)
 	if err != nil {
 		return nil, "", nil, err
 	}
@@ -125,7 +128,7 @@ entries (the styling stays until fmt runs again); fmt --reset clears it.
 			if err := book.CheckLook(args[2:]); err != nil {
 				return err
 			}
-			ed, sheet, r, err := editTarget(args[0], args[1])
+			ed, sheet, r, err := a.lineTarget(args[0], args[1])
 			if err != nil {
 				return err
 			}
@@ -522,7 +525,7 @@ within the target. fmt leaves validation alone.`,
 			if len(args) > 1 {
 				ref = args[1]
 			}
-			ed, sheet, r, err := editTarget(args[0], ref)
+			ed, sheet, r, err := a.lineTarget(args[0], ref)
 			if err != nil {
 				return err
 			}

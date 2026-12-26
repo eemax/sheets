@@ -1,0 +1,129 @@
+//go:build unix
+
+package cli
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+)
+
+// Repeat a complete operation, including its inverse if needed, so each
+// iteration has work to do. For growing lists put each edit on a fresh row.
+// Total allocation is independent of the clock and includes discarded saves.
+func TestGrowthOfBatchLines(t *testing.T) {
+	ops := []string{
+		"info", "peek", "read Data", "find item", "lint", "check", "query 'SELECT * FROM Data'", "chart list",
+		"write Data!A2 <<END\nitem\nEND", "clear Data!D2", "copy Data!A2 Data!E2", "move Data!A2 Data!E2\nmove Data!E2 Data!A2",
+		"fill Data!D2:D5 1 2", "sort Data Value:desc\nsort Data Value", "replace item thing\nreplace thing item", "fmt",
+		"link Data!A@ https://example.com", "name Data!A1 Label", "view Data --freeze B2", "filter Data!A1:B4 Value=1\nfilter Data --off",
+		"validate Data!B@ whole between 1 and 9", "cond Data!B2 '> 2' bold\ncond Data --clear",
+		"sheet add Extra\nsheet rename Extra One\nsheet hide One\nsheet show One\nsheet move One --first\nsheet delete One",
+		"sheet copy Data Other\nsheet delete Other", "sheet redate Data --months 1",
+		"table add Data!A1:B4 Goods\ntable style Goods TableStyleLight9\ntable resize Goods A1:B5\ntable total Goods Value=sum\ntable rename Goods Sold\ntable remove Sold",
+		"chart add Data!A1:B4 --type bar --at H2\nchart set Data!H2 --title New\nchart delete Data!H2",
+		"rows group Data!2:3\nrows fold Data!2:3\nrows unfold Data!2:3\nrows ungroup Data!2:3",
+		"cols group Data!A:B\ncols fold Data!A:B\ncols unfold Data!A:B\ncols ungroup Data!A:B",
+		"rows delete Data!8", "cols delete Data!H",
+		"set Data!C@ 1", "note Data!C@ test", "style Data!C@ bold", "rows insert Data!2", "cols insert Data!B",
+	}
+	seen := map[string]bool{}
+	root := (&app{}).root()
+	dir := t.TempDir()
+	file := filepath.Join(dir, "book.xlsx")
+	if out, code := runCLI("Item\tValue\nitem\t1\nb\t2\nc\t3\n", "write", file, "Data!A1"); code != 0 {
+		t.Fatal(out)
+	}
+	original, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, op := range ops {
+		steps, err := parseScript(op)
+		if err != nil {
+			t.Fatal(err)
+		}
+		name := ""
+		for _, st := range steps {
+			c, _, err := root.Find(st.args)
+			if err != nil {
+				t.Fatal(err)
+			}
+			seen[wordsOf(c)] = true
+			if name == "" {
+				name = wordsOf(c)
+			}
+		}
+		t.Run(name, func(t *testing.T) {
+			if name == "rows insert" {
+				// Shifting notes used to re-read the drawing for each line.
+				var notes strings.Builder
+				for i := range 100 {
+					fmt.Fprintf(&notes, "note Data!B%d item\n", i+2)
+				}
+				if err := os.WriteFile(file, original, 0600); err != nil {
+					t.Fatal(err)
+				}
+				if out, code := runCLI(notes.String(), "do", file, "-q"); code != 0 {
+					t.Fatal(out)
+				}
+			}
+			base := original
+			if name == "rows insert" {
+				base = mustRead(t, file)
+			}
+			measure := func(n int) (uint64, time.Duration) {
+				if err := os.WriteFile(file, base, 0600); err != nil {
+					t.Fatal(err)
+				}
+				var b strings.Builder
+				if name == "sheet redate" {
+					b.WriteString("cond Data!B2 '=B2>DATE(2026,3,1)' bold\n")
+				}
+				for i := range n {
+					b.WriteString(strings.ReplaceAll(op, "@", fmt.Sprint(i+2)))
+					b.WriteByte('\n')
+				}
+				var was, now runtime.MemStats
+				runtime.ReadMemStats(&was)
+				start := used(t)
+				out, code := runCLI(b.String(), "do", file, "-q")
+				elapsed := used(t) - start
+				runtime.ReadMemStats(&now)
+				if code != 0 {
+					t.Fatalf("%s: %.600s", op, out)
+				}
+				return now.TotalAlloc - was.TotalAlloc, elapsed
+			}
+			n := 3
+			if strings.Contains(op, "@") || strings.Contains(op, " insert ") {
+				n = 100
+			}
+			a, small := measure(n)
+			b, large := measure(4 * n)
+			// Only repeat a noisy measurement. CPU includes collection
+			// that may have begun in another subtest.
+			if large > 6*small {
+				_, again := measure(n)
+				_, then := measure(4 * n)
+				small, large = small+again, large+then
+			}
+			t.Logf("%d to %d bytes, %s to %s CPU", a, b, small, large)
+			if large > 6*small {
+				t.Errorf("4x lines took %v instead of %v", large, small)
+			}
+			if b > 6*a {
+				t.Errorf("4x lines allocated %.2fx", float64(b)/float64(a))
+			}
+		})
+	}
+	for name := range writes {
+		if !seen[name] && notInBatch[strings.Fields(name)[0]] == "" {
+			t.Errorf("add batch growth case for %s", name)
+		}
+	}
+}
