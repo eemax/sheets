@@ -250,7 +250,8 @@ func (r *HeldRun) tell() {
 // rows and is written once.
 func spliced(steps []HeldStep) bool {
 	if len(steps) == 1 {
-		return thinBatch(steps[0].Args, steps[0].script)
+		_, ok := thinBatch(steps[0].Args, steps[0].script)
+		return ok
 	}
 	lines := make([][]string, len(steps))
 	for i, s := range steps {

@@ -163,7 +163,8 @@ func TestBusy(t *testing.T) {
 		}
 	}
 	for _, args := range [][]string{{"read", at}, {"info", at}, {"undo", at, "--list"}, {"fmt", at, "--dry-run"}, {"set", at, "S!A1", "6", "--dry-run"}, {"style", at, "S!A1", "bold", "--dry-run"},
-		{"do", at, "read S", "info"}, {"query", at, "select 1"}, {"check", at}} {
+		{"do", at, "read S", "info"}, {"query", at, "select 1"}, {"check", at},
+		{"chart", "list", at}, {"note", at, "--list"}, {"style", at, "--list"}, {"cond", at, "S", "--list"}, {"view", at}} { // all of them: TestReadingNeverWaits
 		if out, code := besideRun(dir, []string{"SHEETS_WAIT=30"}, 5*time.Second, "", args...); code != 0 && !strings.Contains(out, "no tables") {
 			t.Errorf("%v: exit %d: %s", args, code, out)
 		}

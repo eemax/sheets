@@ -14,6 +14,7 @@ import (
 	"github.com/eemax/sheets/internal/claim"
 	"github.com/eemax/sheets/internal/fault"
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 )
 
 // Commands that may save a file go one after the other: each claims the file before it reads
@@ -50,18 +51,26 @@ var deferred = map[string]bool{"do": true, "script": true, "write": true}
 var writes = map[string]func(cmd *cobra.Command, args []string) bool{
 	"info": never, "peek": never, "read": never, "find": never, "lint": never, "diff": never, "render": never,
 	"agent-docs": never, "functions": never, "skill": never,
-	"query": with("into"),
-	"check": with("fix"),
-	"fmt":   unless("check", "list-presets"),
-	"undo":  unless("list"),
-	"name":  unless("list"),
-	"note":  unless("list"),
-	"link":  unless("list"),
+	"query":    with("into"),
+	"check":    with("fix"),
+	"fmt":      unless("check", "list-presets"),
+	"undo":     unless("list"),
+	"name":     unless("list"),
+	"note":     unless("list"),
+	"link":     unless("list"),
+	"cond":     unless("list"),
+	"validate": unless("list"),
+	"style":    unless("list", "show"),
+	"view": func(cmd *cobra.Command, _ []string) bool { // with no flag it reports
+		changes := false
+		cmd.LocalNonPersistentFlags().VisitAll(func(f *pflag.Flag) { changes = changes || f.Changed })
+		return changes
+	},
 	"filter": func(cmd *cobra.Command, args []string) bool {
 		return len(args) > 2 || with("clear", "off", "reapply")(cmd, args)
 	},
 	"chart list": never,
-	"write":      always, "set": always, "style": always, "cond": always, "validate": always, "view": always, "clear": always,
+	"write":      always, "set": always, "clear": always,
 	"copy": always, "move": always, "fill": always, "sort": always, "replace": always, "convert": always, "do": always, "script": always,
 	"rows insert": always, "rows delete": always, "rows group": always, "rows ungroup": always, "rows fold": always, "rows unfold": always,
 	"cols insert": always, "cols delete": always, "cols group": always, "cols ungroup": always, "cols fold": always, "cols unfold": always,

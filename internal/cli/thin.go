@@ -44,14 +44,14 @@ var batchedThin = map[string]bool{"set": true, "write": true, "name": true, "sor
 
 // thinBatch is thinOnDisk for a batch: args are those of do, and read gives a file it names,
 // or what stands on its input for "".
-func thinBatch(args []string, read func(name string) ([]byte, error)) bool {
+func thinBatch(args []string, read func(name string) ([]byte, error)) (steps []step, ok bool) {
 	if !slices.Contains(args, "do") {
-		return false
+		return nil, false
 	}
 	root := (&app{}).root()
 	cmd, rest, err := root.Find(negatives(root, args))
 	if err != nil || cmd == root || cmd.Name() != "do" || cmd.ParseFlags(rest) != nil {
-		return false
+		return nil, false
 	}
 	words := cmd.Flags().Args()
 	if len(words) > 0 && isWorkbookPath(words[0]) {
@@ -61,18 +61,18 @@ func thinBatch(args []string, read func(name string) ([]byte, error)) bool {
 	src := []byte(strings.Join(words, "\n"))
 	if len(words) == 0 {
 		if src, err = read(script); err != nil {
-			return false
+			return nil, false
 		}
 	}
-	steps, err := parseScript(string(src))
+	steps, err = parseScript(string(src))
 	if err != nil {
-		return false
+		return nil, false
 	}
 	lines := make([][]string, len(steps))
 	for i, st := range steps {
 		lines[i] = st.args
 	}
-	return thinLines(lines)
+	return steps, thinLines(lines)
 }
 
 // thinLines tells whether a batch of these commands goes without the rows where its lines
@@ -94,7 +94,7 @@ func mainThin(args []string, in *io.Reader, stdout, stderr io.Writer, cs *claims
 		return 0, false
 	}
 	var input []byte // of a batch, for each time it is run
-	batch := thinBatch(args, func(name string) ([]byte, error) {
+	steps, batch := thinBatch(args, func(name string) ([]byte, error) {
 		if name != "" {
 			return os.ReadFile(name)
 		}
@@ -120,7 +120,7 @@ func mainThin(args []string, in *io.Reader, stdout, stderr io.Writer, cs *claims
 		return 0, false
 	}
 	first := &app{claims: cs, json: slices.Contains(args, "--json"), stderr: stderr}
-	if !slices.Contains(args, "--dry-run") {
+	if !slices.Contains(args, "--dry-run") && first.saves(args, steps) {
 		if err := first.claim(file); err != nil {
 			first.printError(err)
 			return exitOf(err), true
@@ -162,6 +162,14 @@ func runThin(b *xlsx.Batch, by *xlsx.Thin, args []string, in io.Reader, stdout, 
 	stdout.Write(out.Bytes())
 	stderr.Write(errs.Bytes())
 	return code, true, false
+}
+
+// saves tells whether a command line may save its file: a batch, whether one of its lines may.
+func (a *app) saves(args []string, batch []step) bool {
+	if batch != nil {
+		return a.changes(batch)
+	}
+	return a.changes([]step{{args: args}})
 }
 
 // fileOf is the file a command names, "" for none.
