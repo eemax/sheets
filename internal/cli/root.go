@@ -41,6 +41,8 @@ type app struct {
 	held bool
 	// files are those a held command names; nil: they are on the disk.
 	files *folder
+	// claims are the files the command may change (see claim.go); nil: none is on the disk.
+	claims *claims
 	// session follows what the command's edits did, for the change report
 	// (see change.go); changed is the report, once worked out.
 	session *session
@@ -57,16 +59,21 @@ type app struct {
 func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	// Keep the previous version of every file sheets overwrites.
 	command := "sheets " + strings.Join(args, " ")
+	cs := &claims{}
+	defer cs.release()
 	xlsx.Journal = func(path string, before, after []byte) {
+		if unclaimed != nil && !cs.done && !cs.has(path) {
+			unclaimed(path)
+		}
 		if err := undo.Record(path, before, after, command); err != nil {
 			fmt.Fprintf(stderr, "warning: could not record undo history: %v\n", err)
 		}
 	}
 	xlsx.Opening = func(_, note string) { fmt.Fprintln(stderr, "warning:", note) }
-	if code, done := mainThin(args, &stdin, stdout, stderr); done {
+	if code, done := mainThin(args, &stdin, stdout, stderr, cs); done {
 		return code
 	}
-	return run(&app{stdin: stdin, stdout: stdout, stderr: stderr, tty: isTerminal(stdout)}, args)
+	return run(&app{claims: cs, stdin: stdin, stdout: stdout, stderr: stderr, tty: isTerminal(stdout)}, args)
 }
 
 // run runs a command, and prints what it says at its end.
@@ -92,7 +99,7 @@ func run(a *app, args []string) int {
 		if err != errSilent {
 			a.printError(err)
 		}
-		return 1
+		return exitOf(err)
 	}
 	return 0
 }
@@ -138,6 +145,12 @@ it), and 'sheets skill --install' to install the skill.`,
 	}
 	root.PersistentFlags().BoolVar(&a.json, "json", false, "print JSON instead of text")
 	root.PersistentFlags().BoolVar(&a.dryRun, "dry-run", false, "show what a change would do without saving it")
+	root.PersistentPreRunE = func(cmd *cobra.Command, args []string) error {
+		if deferred[cmd.Name()] {
+			return nil // once it has read what stands on its input
+		}
+		return a.claimFor(cmd, args)
+	}
 	root.AddCommand(a.infoCmd(), a.peekCmd(), a.readCmd(), a.findCmd(), a.queryCmd(), a.lintCmd(), a.checkCmd(), a.diffCmd(), a.chartCmd(), a.renderCmd(), a.writeCmd(), a.setCmd(), a.fmtCmd(), a.styleCmd(), a.condCmd(), a.validateCmd(), a.viewCmd(),
 		a.clearCmd(), a.copyCmd(), a.moveCmd(), a.fillCmd(), a.sortCmd(), a.filterCmd(), a.replaceCmd(), a.noteCmd(), a.linkCmd(), a.nameCmd(), a.convertCmd(), a.doCmd(), a.scriptCmd(),
 		a.linesCmd(false), a.linesCmd(true), a.tableCmd(), a.sheetCmd(), a.undoCmd(), a.docsCmd(), a.functionsCmd(), a.skillCmd())

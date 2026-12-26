@@ -124,6 +124,9 @@ width).`,
 			if len(args) > 1 {
 				ref = args[1]
 			}
+			if err := a.claimFor(cmd, args); err != nil {
+				return err
+			}
 			ed, err := book.Edit(args[0], true)
 			if err != nil {
 				return err

@@ -272,6 +272,9 @@ func TestFaultsAreErrors(t *testing.T) {
 		if place == "asking a disk for a file" { // of the undo journal, which a held workbook has none of (TestTidyFault)
 			continue
 		}
+		if place == "ending on a signal" { // of the program alone
+			continue
+		}
 		if (place == "work side by side" || place == "what a change did") && runtime.GOMAXPROCS(0) == 1 { // done in turn there
 			continue
 		}

@@ -109,6 +109,9 @@ for at most --timeout.
 			if err != nil {
 				return err
 			}
+			if err := a.claimFor(cmd, argv); err != nil {
+				return err
+			}
 			b, err := xlsx.StartBatch(file)
 			if err != nil {
 				return err

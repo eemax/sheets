@@ -113,6 +113,11 @@ far. --dry-run runs everything and saves nothing.`,
 			if len(steps) == 0 {
 				return errors.New("the script has no commands")
 			}
+			if a.changes(steps) {
+				if err := a.claimFor(cmd, args); err != nil {
+					return err
+				}
+			}
 			b, err := xlsx.StartBatch(file)
 			if err != nil {
 				return err

@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/eemax/sheets/internal/cache"
+	"github.com/eemax/sheets/internal/claim"
 )
 
 // Keep is how many versions are kept per file (bounds.go has the other bounds).
@@ -42,13 +43,7 @@ func digest(b []byte) string {
 func root() (string, error) { return cache.Dir("undo") }
 
 func dirFor(path string) (string, string, error) {
-	abs, err := filepath.Abs(path)
-	if err != nil {
-		return "", "", err
-	}
-	if real, err := filepath.EvalSymlinks(abs); err == nil {
-		abs = real
-	}
+	abs := claim.Real(path)
 	r, err := root()
 	if err != nil {
 		return "", "", err
@@ -176,7 +171,7 @@ var ErrNothing = errors.New("nothing to undo: no change is recorded (they are ke
 // change that created the file is undone by moving the file into the
 // journal; moved names where.
 func Undo(path string, force bool) (e Entry, moved string, err error) {
-	dir, _, err := dirFor(path)
+	dir, real, err := dirFor(path)
 	if err != nil {
 		return e, "", err
 	}
@@ -188,7 +183,7 @@ func Undo(path string, force bool) (e Entry, moved string, err error) {
 		return e, "", ErrNothing
 	}
 	e = entries[len(entries)-1]
-	cur, err := os.ReadFile(path)
+	cur, err := claim.Read(path)
 	switch {
 	case errors.Is(err, os.ErrNotExist):
 		if !force {
@@ -204,7 +199,7 @@ func Undo(path string, force bool) (e Entry, moved string, err error) {
 		if err != nil {
 			return e, "", err
 		}
-		if err := replace(path, before); err != nil {
+		if err := claim.Save(path, func([]byte) ([]byte, error) { return before, nil }, nil); err != nil {
 			return e, "", err
 		}
 	} else if cur != nil {
@@ -212,33 +207,12 @@ func Undo(path string, force bool) (e Entry, moved string, err error) {
 		if err := os.WriteFile(moved, cur, 0o600); err != nil {
 			return e, "", err
 		}
-		if err := os.Remove(path); err != nil {
+		if err := os.Remove(real); err != nil {
 			return e, "", err
 		}
 	}
 	drop(dir, e.Seq)
 	return e, moved, nil
-}
-
-func replace(path string, data []byte) error {
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".sheets-undo-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name())
-	if _, err := tmp.Write(data); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	mode := os.FileMode(0o644)
-	if st, err := os.Stat(path); err == nil {
-		mode = st.Mode().Perm()
-	}
-	os.Chmod(tmp.Name(), mode)
-	return os.Rename(tmp.Name(), path)
 }
 
 // Before returns the file as it was before the last n recorded changes

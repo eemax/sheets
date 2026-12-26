@@ -4,11 +4,15 @@ import (
 	"bytes"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
+	"path/filepath"
 	"strings"
 
+	"github.com/eemax/sheets/internal/claim"
 	"github.com/eemax/sheets/internal/xlsx"
 )
 
@@ -66,12 +70,20 @@ func (a *app) makeFile(path string, put func(io.Writer) error) error {
 		a.files.made[path] = bytes.ReplaceAll(b.Bytes(), []byte(a.files.dir), nil) // a receipt names its workbooks
 		return nil
 	}
-	tmp := path + ".tmp"
-	fh, err := os.Create(tmp)
+	path = claim.Real(path)
+	fh, err := os.CreateTemp(filepath.Dir(path), ".sheets-*.new")
 	if err != nil {
-		return err
+		if in := (*fs.PathError)(nil); errors.As(err, &in) {
+			err = in.Err // without the name of the passing file
+		}
+		return fmt.Errorf("cannot write %s: %w", path, err)
 	}
-	err = put(fh)
+	tmp := fh.Name()
+	mode := fs.FileMode(0o644)
+	if st, err := os.Stat(path); err == nil {
+		mode = st.Mode().Perm()
+	}
+	err = errors.Join(fh.Chmod(mode), put(fh))
 	if cerr := fh.Close(); err == nil {
 		err = cerr
 	}

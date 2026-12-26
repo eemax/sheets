@@ -36,6 +36,7 @@ func TestScriptsHeld(t *testing.T) {
 // heldMain is main, comparing.
 func heldMain() {
 	fault.Loud(true) // else a panic would pass for a refusal
+	cli.EndOnSignal(os.Stderr)
 	args := os.Args[1:]
 	held := os.Getenv("SHEETS_HELD") != "" && os.Getenv("SHEETS_STREAM") == "always"
 	var stdin []byte

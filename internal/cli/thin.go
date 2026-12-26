@@ -84,7 +84,7 @@ func thinLines(lines [][]string) bool {
 
 // mainThin runs a command on a file without its rows. It is not done where that cannot
 // be: nothing was written or said then, and in has still to be read.
-func mainThin(args []string, in *io.Reader, stdout, stderr io.Writer) (code int, done bool) {
+func mainThin(args []string, in *io.Reader, stdout, stderr io.Writer, cs *claims) (code int, done bool) {
 	if xlsx.StreamFrom() < 0 || Whole {
 		return 0, false
 	}
@@ -113,13 +113,20 @@ func mainThin(args []string, in *io.Reader, stdout, stderr io.Writer) (code int,
 	if kind, err := book.FormatOf(file); err != nil || kind != "xlsx" {
 		return 0, false
 	}
+	first := &app{claims: cs, json: slices.Contains(args, "--json"), stderr: stderr}
+	if !slices.Contains(args, "--dry-run") {
+		if err := first.claim(file); err != nil {
+			first.printError(err)
+			return exitOf(err), true
+		}
+	}
 	b, by, err := xlsx.OnDisk(file, batch)
 	if err != nil {
 		return 0, false // the command says it
 	}
 	defer b.End()
 	var out, errs bytes.Buffer
-	a := &app{stdin: *in, stdout: &out, stderr: &errs, tty: isTerminal(stdout)}
+	a := &app{claims: cs, stdin: *in, stdout: &out, stderr: &errs, tty: isTerminal(stdout)}
 	code = run(a, args)
 	if why := by.Why(); why != "" {
 		if WentWhole != nil {
@@ -130,7 +137,7 @@ func mainThin(args []string, in *io.Reader, stdout, stderr io.Writer) (code int,
 	if err := b.Commit(); err != nil {
 		a.stderr = stderr
 		a.printError(err)
-		return 1, true
+		return exitOf(err), true
 	}
 	stdout.Write(out.Bytes())
 	stderr.Write(errs.Bytes())

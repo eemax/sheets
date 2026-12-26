@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/eemax/sheets/internal/claim"
 	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/eemax/sheets/internal/input"
@@ -814,43 +815,13 @@ func writeKnown(path string, buf []byte, known map[uint32][]byte) error {
 			return err
 		}
 	}
-	before, err := os.ReadFile(path)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
-	}
-	if buf, err = guard(path, before, buf, known); err != nil {
-		return err
-	}
-	tmp, err := os.CreateTemp(dir, ".sheets-*.xlsx")
-	if err != nil {
-		return fmt.Errorf("cannot write %s: %w", path, err)
-	}
-	defer os.Remove(tmp.Name())
-	_, err = tmp.Write(buf)
-	if cerr := tmp.Close(); err == nil {
-		err = cerr
-	}
-	if err != nil {
-		// The disk is full, most often. The file itself is not touched yet.
-		if in := (*fs.PathError)(nil); errors.As(err, &in) {
-			err = in.Err // without the name of the passing file
+	return claim.Save(path, func(before []byte) ([]byte, error) {
+		return guard(path, before, buf, known)
+	}, func(before, after []byte) {
+		if Journal != nil {
+			Journal(path, before, after)
 		}
-		return fmt.Errorf("cannot write %s, which is as it was: %w", path, err)
-	}
-	mode := fs.FileMode(0o644)
-	if st, err := os.Stat(path); err == nil {
-		mode = st.Mode().Perm()
-	}
-	if err := os.Chmod(tmp.Name(), mode); err != nil {
-		return err
-	}
-	if err := os.Rename(tmp.Name(), path); err != nil {
-		return err
-	}
-	if Journal != nil {
-		Journal(path, before, buf)
-	}
-	return nil
+	})
 }
 
 // Close releases resources.

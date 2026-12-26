@@ -10,6 +10,7 @@ import (
 
 	"github.com/eemax/sheets/internal/analyze"
 	"github.com/eemax/sheets/internal/book"
+	"github.com/eemax/sheets/internal/claim"
 	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/eemax/sheets/internal/undo"
@@ -572,7 +573,7 @@ most once a day, in small parts as it saves.`,
 				a.printf("would undo: %s\n", entries[len(entries)-1].Command)
 				return nil
 			}
-			before, _ := os.ReadFile(args[0])
+			before, _ := claim.Read(args[0])
 			e, moved, err := undo.Undo(args[0], force)
 			if err != nil {
 				return err

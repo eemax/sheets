@@ -9,6 +9,7 @@ import (
 	"runtime/debug"
 	"sync"
 
+	"github.com/eemax/sheets/internal/claim"
 	"github.com/xuri/excelize/v2"
 )
 
@@ -71,7 +72,7 @@ func StartBatch(path string) (*Batch, error) {
 		}
 		b.outer, b.state, b.start, b.thin = outer, outer.state, outer.state, outer.thin
 	} else {
-		data, err := os.ReadFile(abs)
+		data, err := claim.Read(abs)
 		switch {
 		case err == nil:
 			b.state = NewState(data)
@@ -258,7 +259,7 @@ func readFile(path string) ([]byte, error) {
 		}
 		return b.state.now()
 	}
-	data, err := os.ReadFile(path)
+	data, err := claim.Read(path)
 	if len(data) >= largeFile && os.Getenv("GOGC") == "" {
 		collectSooner()
 	}
