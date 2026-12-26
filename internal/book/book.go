@@ -81,6 +81,8 @@ type Editor interface {
 	SheetList() []string
 
 	AddChart(spec ChartSpec) error
+	// Spans gives the cells a drawing lies on, its corner in a cell and so many pixels large.
+	Spans(sheet string, row, col, width, height int) grid.Range
 	// ExtendTable grows the charts and Excel table of the table whose data
 	// is body by n rows written right below it.
 	ExtendTable(sheet string, body grid.Range, n int)

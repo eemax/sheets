@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"slices"
@@ -86,13 +87,22 @@ pies over 6 slices, value columns in different units on one axis.`,
 				return errors.New("--title is empty: every chart has a title; leave the flag out for the columns' names")
 			}
 			ask.source = args[1]
-			spec, res, err := a.chartSpec(ed.Workbook(), ask)
+			spec, res, err := a.chartSpec(ed.Workbook(), ask, ed.Spans)
 			if err != nil {
 				return err
 			}
-			var chartsBefore []grid.Chart
-			if sh := ed.Workbook().Sheet(spec.Sheet); sh != nil {
-				chartsBefore = slices.Clone(sh.Charts)
+			var covers []string
+			if sh := ed.Workbook().Sheet(spec.Sheet); sh != nil && ask.at != "" {
+				row, col, _ := grid.ParseCell(spec.Anchor)
+				on := ed.Spans(sh.Name, row, col, int(spec.Width), int(spec.Height))
+				if c, _, over := chartOver(sh, on, ed.Spans); over {
+					covers = append(covers, fmt.Sprintf("it lies over the chart at %s: rows of the usual height give it %s; put it elsewhere with --at, or make it lower with --size",
+						grid.QuoteSheet(spec.Sheet)+"!"+c.Anchor, plural(rowsOf(int(spec.Height)), "row")))
+				}
+				if n, cells := holding(sh, on); n > 0 {
+					covers = append(covers, fmt.Sprintf("it lies over %s that %s something: %s; put it elsewhere with --at, or leave that out for a place where nothing stands",
+						plural(n, "cell"), map[bool]string{true: "holds", false: "hold"}[n == 1], grid.QuoteSheet(spec.Sheet)+"!"+listCells(cells, 5)))
+				}
 			}
 			if err := ed.AddChart(spec); err != nil {
 				return err
@@ -102,11 +112,6 @@ pies over 6 slices, value columns in different units on one axis.`,
 			}
 			a.track(args[0], ed)
 			res.File, res.DryRun = args[0], a.dryRun
-			var covers []string
-			if c, _, over := chartOver(chartsBefore, spec.Anchor, int(spec.Height)); over {
-				covers = append(covers, fmt.Sprintf("it lies over the chart at %s: rows of the usual height give it %s; put it elsewhere with --at, or make it lower with --size",
-					grid.QuoteSheet(spec.Sheet)+"!"+c.Anchor, plural(rowsOf(int(spec.Height)), "row")))
-			}
 			res.Warnings = append(append(append(covers, reconsider(spec)...), repeatedCategories(ed.Workbook(), spec)...), ed.Warnings()...)
 			if a.json {
 				return a.printJSON(res)
@@ -130,7 +135,7 @@ pies over 6 slices, value columns in different units on one axis.`,
 	f.StringVarP(&ask.typ, "type", "t", "", "column, bar, line, area, pie or scatter (default: chosen from the data)")
 	f.BoolVar(&ask.stacked, "stacked", false, "stack the series (column, bar, area)")
 	f.StringVar(&ask.title, "title", "", "chart title (default: the columns plotted)")
-	f.StringVar(&ask.at, "at", "", "top-left cell, Sheet!H2 or H2 (default: right of the table)")
+	f.StringVar(&ask.at, "at", "", "top-left cell, Sheet!H2 or H2 (default: right of the table, or of what stands beside it)")
 	f.StringVar(&ask.size, "size", "", "width x height in pixels (default: 640x360, taller for many bars)")
 	f.Var((*oneName)(&ask.focus), "focus", "what the chart is about: a value column, or one of the categories; the rest goes quiet")
 	f.StringVar(&ask.against, "against", "", "the column the values are held against (a budget, a target, last year), drawn quietly behind")
@@ -240,7 +245,7 @@ type chartAsk struct {
 }
 
 // chartSpec works out a chart of a table from the flags.
-func (a *app) chartSpec(wb *grid.Workbook, ask chartAsk) (book.ChartSpec, *chartResult, error) {
+func (a *app) chartSpec(wb *grid.Workbook, ask chartAsk, spans spanner) (book.ChartSpec, *chartResult, error) {
 	source, x, y, typ, stacked, title, at := ask.source, ask.x, ask.y, ask.typ, ask.stacked, ask.title, ask.at
 	var spec book.ChartSpec
 	t, err := chartTable(wb, source)
@@ -475,15 +480,7 @@ func (a *app) chartSpec(wb *grid.Workbook, ask chartAsk) (book.ChartSpec, *chart
 		anchor = r.Range.String()
 	} else {
 		tr, _ := grid.ParseRange(t.Range)
-		row, col := tr.R1, tr.C2+2
-		for { // below the charts already there, a row between
-			_, end, over := chartOver(s.Charts, grid.CellName(row, col), int(h))
-			if !over {
-				break
-			}
-			row = end + 2
-		}
-		anchor = grid.CellName(row, col)
+		anchor = freePlace(s, tr, int(w), int(h), spans)
 	}
 
 	column := func(c query.Column) grid.Range {
@@ -646,33 +643,112 @@ func (n *oneName) Set(v string) error {
 // rowsOf is how many rows of the usual height a chart covers.
 func rowsOf(pixels int) int { return (pixels + 19) / 20 }
 
-// chartOver finds a chart that one put at a cell, so many pixels high, would lie over or
-// under, and the last row of that chart. Only charts that start in the same column are
-// looked at: how far others reach is for the columns' widths to say.
-func chartOver(charts []grid.Chart, anchor string, height int) (c grid.Chart, end int, over bool) {
-	row, col, ok := grid.ParseCell(anchor)
-	if !ok {
-		return c, 0, false
-	}
-	if height <= 0 {
-		height = usualChartHeight
-	}
-	for _, c := range charts {
+// spanner is book.Editor.Spans: how far a drawing reaches is for the widths of columns and
+// the heights of rows to say.
+type spanner func(sheet string, row, col, width, height int) grid.Range
+
+// chartOver finds a chart that one lying on these cells would lie over or under, and the
+// last row of that chart.
+func chartOver(s *grid.Sheet, on grid.Range, spans spanner) (c grid.Chart, end int, over bool) {
+	for _, c := range s.Charts {
 		r, k, ok := grid.ParseCell(c.Anchor)
-		if !ok || k != col {
+		if !ok {
 			continue
 		}
-		end := r + rowsOf(usualChartHeight) - 1
-		if to, _, ok := grid.ParseCell(c.To); ok {
-			end = to
-		} else if c.Height > 0 {
-			end = r + rowsOf(c.Height) - 1
+		its := grid.Range{R1: r, C1: k, R2: r, C2: k}
+		if row, col, ok := grid.ParseCell(c.To); ok {
+			its.R2, its.C2 = row, col
+		} else {
+			w, h := c.Width, c.Height
+			if w <= 0 || h <= 0 {
+				w, h = usualChartWidth, usualChartHeight
+			}
+			its = spans(s.Name, r, k, w, h)
 		}
-		if row <= end && row+rowsOf(height)-1 >= r {
-			return c, end, true
+		if !its.Intersect(on).Empty() {
+			return c, its.R2, true
 		}
 	}
 	return grid.Chart{}, 0, false
 }
+
+// holding counts the cells of a range that hold something, and gives them as ranges.
+func holding(s *grid.Sheet, r grid.Range) (n int, cells []string) {
+	var open, done []grid.Range // those that reach the row before
+	at := 0
+	var row []grid.Range
+	end := func() {
+		var next []grid.Range
+		for _, o := range row {
+			if i := slices.IndexFunc(open, func(b grid.Range) bool { return b.C1 == o.C1 && b.C2 == o.C2 && b.R2 == at-1 }); i >= 0 {
+				o.R1 = open[i].R1
+				open = slices.Delete(open, i, i+1)
+			}
+			next = append(next, o)
+		}
+		done, open, row = append(done, open...), next, nil
+	}
+	s.Each(r, func(rw, col int, c *grid.Cell) {
+		if c.IsEmpty() {
+			return
+		}
+		if rw != at {
+			end()
+			at = rw
+		}
+		n++
+		if k := len(row) - 1; k >= 0 && row[k].C2 == col-1 {
+			row[k].C2 = col
+		} else {
+			row = append(row, grid.Range{R1: rw, C1: col, R2: rw, C2: col})
+		}
+	})
+	end()
+	done = append(done, open...)
+	slices.SortFunc(done, func(a, b grid.Range) int { return cmp.Or(a.R1-b.R1, a.C1-b.C1) })
+	for _, d := range done {
+		if d.Rows()*d.Cols() == 1 {
+			cells = append(cells, grid.CellName(d.R1, d.C1))
+		} else {
+			cells = append(cells, d.String())
+		}
+	}
+	return n, cells
+}
+
+// freePlace is where a chart of a table goes when nobody says: right of it, a column
+// between, or right of what stands beside it there; below the charts already there, a row
+// between. Where the sheet ends before the chart does, below all there is.
+func freePlace(s *grid.Sheet, table grid.Range, width, height int, spans spanner) string {
+	row, col, under := table.R1, table.C2+2, false
+	for {
+		on := grid.Range{}
+		if col <= grid.MaxCols {
+			on = spans(s.Name, row, col, width, height)
+		}
+		if !under && (col > grid.MaxCols || on.C2 == grid.MaxCols) {
+			row, col, under = max(s.Used().R2, table.R2)+2, table.C1, true
+			continue
+		}
+		if n, _ := holding(s, on); n > 0 && !under {
+			// Right of all that stands beside these rows, not in a gap of it.
+			s.Each(grid.Range{R1: on.R1, C1: on.C1, R2: on.R2, C2: grid.MaxCols}, func(_, c int, cell *grid.Cell) {
+				if !cell.IsEmpty() {
+					col = max(col, c+2)
+				}
+			})
+			continue
+		}
+		_, end, over := chartOver(s, on, spans)
+		if !over {
+			return grid.CellName(row, col)
+		}
+		if row = end + 2; row > grid.MaxRows {
+			return grid.CellName(table.R1, table.C1) // full to its last row
+		}
+	}
+}
+
+const usualChartWidth = 640
 
 const usualChartHeight = 360

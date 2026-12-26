@@ -605,6 +605,18 @@ func (x *sheetFile) GetDefinedName() []excelize.DefinedName     { return x.f.Get
 func (x *sheetFile) GetColWidth(sheet, col string) (float64, error) {
 	return x.f.GetColWidth(sheet, col)
 }
+
+// GetRowHeight is a row's height, that of any row without its own for one that has none.
+func (x *sheetFile) GetRowHeight(sheet string, row int) (float64, error) {
+	if s := x.on(sheet); s != nil {
+		if ht, given := s.heightOf(row); given {
+			return ht, nil
+		}
+		row = grid.MaxRows
+	}
+	return x.f.GetRowHeight(sheet, row)
+}
+
 func (x *sheetFile) SetColWidth(sheet, from, to string, width float64) error {
 	return x.f.SetColWidth(sheet, from, to, width)
 }
