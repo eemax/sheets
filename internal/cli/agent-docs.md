@@ -319,8 +319,9 @@ naming a table that does not exist is refused.
     EOF
 
 - One command per line, as on the command line without `sheets` and the
-  file. The file is saved once at the end, as one undo step; the first
-  error stops the batch and nothing is saved. Each command sees the
+  file. Command names are checked before any line runs. The file is saved
+  once at the end as one undo step, even if the output pipe closes.
+  An error stops the batch without saving. Each command sees the
   changes before it (`read` and `peek` in a batch show them).
 - Data for `write` comes from `-i file`, `< file`, or a here-document in
   the script (`write Sales!A1 <<END`, the rows, `END`).
@@ -1118,10 +1119,11 @@ calculate, such as openpyxl) are computed on demand. On a large sheet the
 first such value takes a few seconds. Files saved by Excel carry their
 results.
 
-In a column of formulas, a lookup, a `COUNTIF`, a `SUMIFS` or a running total
-over the whole column is quick in every row. What costs a look at all rows for
-each row is slow from some 10,000 rows on:
+Whole columns work well for lookups and for `COUNTIF` or `SUMIFS` with
+equality tests. Formulas that scan all rows for each result get slow
+around 10,000 rows:
 
+- a rolling `SUMIFS` with changing bounds, or `STDEV` over a growing range;
 - a text anywhere in others (`COUNTIF(B:B,"*"&B2&"*")`, `SEARCH` over a
   column): put what is looked for in a helper column and compare with `=`;
 - `MAP`, `BYROW`, `REDUCE` or `SCAN` over a column within every row: write the

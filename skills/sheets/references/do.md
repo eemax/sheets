@@ -10,8 +10,9 @@
     EOF
 
 - One command per line, as on the command line without `sheets` and the
-  file. The file is saved once at the end, as one undo step; the first
-  error stops the batch and nothing is saved. Each command sees the
+  file. Command names are checked before any line runs. The file is saved
+  once at the end as one undo step, even if the output pipe closes.
+  An error stops the batch without saving. Each command sees the
   changes before it (`read` and `peek` in a batch show them).
 - Data for `write` comes from `-i file`, `< file`, or a here-document in
   the script (`write Sales!A1 <<END`, the rows, `END`).

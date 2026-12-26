@@ -18,10 +18,11 @@ calculate, such as openpyxl) are computed on demand. On a large sheet the
 first such value takes a few seconds. Files saved by Excel carry their
 results.
 
-In a column of formulas, a lookup, a `COUNTIF`, a `SUMIFS` or a running total
-over the whole column is quick in every row. What costs a look at all rows for
-each row is slow from some 10,000 rows on:
+Whole columns work well for lookups and for `COUNTIF` or `SUMIFS` with
+equality tests. Formulas that scan all rows for each result get slow
+around 10,000 rows:
 
+- a rolling `SUMIFS` with changing bounds, or `STDEV` over a growing range;
 - a text anywhere in others (`COUNTIF(B:B,"*"&B2&"*")`, `SEARCH` over a
   column): put what is looked for in a helper column and compare with `=`;
 - `MAP`, `BYROW`, `REDUCE` or `SCAN` over a column within every row: write the
