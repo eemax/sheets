@@ -184,7 +184,7 @@ pies over 6 slices, value columns in different units on one axis.`,
 		Short: "Delete the chart anchored at a cell",
 		Args:  cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			wb, err := chartBook(args[0])
+			wb, err := a.chartBook(args[0])
 			if err != nil {
 				return err
 			}

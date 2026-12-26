@@ -470,6 +470,9 @@ func (r *jsRange) value(c *grid.Cell, row, col int) any {
 	case c == nil:
 		return ""
 	case c.Pending:
+		if len(r.s.unknown) == 0 {
+			r.s.before = r.s.cells
+		}
 		r.s.unknown[grid.FormatRef(r.sheet.name, grid.Range{R1: row, C1: col, R2: row, C2: col})] = true
 		return nil
 	}

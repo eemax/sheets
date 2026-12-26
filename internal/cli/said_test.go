@@ -71,7 +71,10 @@ func TestConvertSaysWhatIsNoValue(t *testing.T) {
 		}
 		return part
 	})
-	said := sheetsRun(t, "never", "", "convert", path, filepath.Join(dir, "a.csv"))
+	if said, _ := sheetsRefuse("never", "convert", path, filepath.Join(dir, "a.csv")); !strings.Contains(said, "1 cell that is no value (B3)") {
+		t.Errorf("it is not refused:\n%s", said)
+	}
+	said := sheetsRun(t, "never", "", "convert", path, filepath.Join(dir, "a.csv"), "--leave-out-unknown")
 	if strings.Contains(said, "1 formula") || !strings.Contains(said, "1 cell that is no value, left empty: B3") {
 		t.Errorf("it says:\n%s", said)
 	}

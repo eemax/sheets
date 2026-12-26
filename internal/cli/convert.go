@@ -28,7 +28,7 @@ type convertResult struct {
 
 func (a *app) convertCmd() *cobra.Command {
 	var sheet, delimiter, like string
-	var bom bool
+	var bom, leave bool
 	cmd := &cobra.Command{
 		Use:   "convert <from> <to>",
 		Short: "Convert between .xlsx and .csv/.tsv",
@@ -76,7 +76,7 @@ encoding and line breaks; formatting needs .xlsx.`,
 			var way any // how the CSV file it makes is written
 			switch kind {
 			case "xlsx":
-				if err := idle(cmd, "here: it is about writing a CSV file, and "+to+" is a workbook", "sheet", "delimiter", "bom", "like"); err != nil {
+				if err := idle(cmd, "here: it is about writing a CSV file, and "+to+" is a workbook", "sheet", "delimiter", "bom", "like", "leave-out-unknown"); err != nil {
 					return err
 				}
 				if wb.Format == "xlsx" {
@@ -155,6 +155,13 @@ encoding and line breaks; formatting needs .xlsx.`,
 				if out, told, err = delim.Encode(res.Rows, res.Cols, value, d, orig, wb.Date1904); err != nil {
 					return fmt.Errorf("%s: %w", to, err)
 				}
+				if len(unknown) > 0 && !leave {
+					return fmt.Errorf("nothing was written: the sheets calculator cannot compute %s, and an empty field would say there is nothing there: %s; open the workbook in Excel and save it, so it stores their results, or --leave-out-unknown to leave them empty",
+						plural(len(unknown), "formula"), listCells(unknown, 8))
+				}
+				if len(untold) > 0 && !leave {
+					return fmt.Errorf("nothing was written: the file holds something in %s that is no value (%s), and an empty field would say there is nothing there; --leave-out-unknown leaves them empty", plural(len(untold), "cell"), listCells(untold, 8))
+				}
 				res.Warnings = append(res.Warnings, told...)
 				d.Plain = false // what is typed there next is written as the file has it
 				way = &d
@@ -205,6 +212,7 @@ encoding and line breaks; formatting needs .xlsx.`,
 	f.StringVar(&sheet, "sheet", "", "the sheet to write to CSV (default: the first)")
 	f.StringVar(&delimiter, "delimiter", "", `field delimiter for CSV output: ',', ';', '\t' or '|'`)
 	f.StringVar(&like, "like", "", "write the CSV as this one is written: separator, decimal comma, quoting, encoding, line breaks")
+	f.BoolVar(&leave, "leave-out-unknown", false, "write CSV though the results of some formulas are unknown: their fields are empty")
 	f.BoolVar(&bom, "bom", false, "start a UTF-8 CSV with a byte order mark, for Excel")
 	return cmd
 }

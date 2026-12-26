@@ -41,6 +41,18 @@ stdout '^3\tCy\t#DIV/0!$'
 ! exec sheets query b.xlsx 'SELECT 1' --leave-out-unknown
 stderr 'without --into'
 
+# Nor what a script writes after it read one, or a CSV file that would have it empty.
+! exec sheets script b.xlsx -e 'const d = workbook.getWorksheet("D"); d.getRange("H1").setValue(d.getRange("C2").getValue() + d.getRange("C3").getValue())'
+stderr 'nothing was saved: the script read 1 cell whose formula result the sheets calculator cannot compute, as null: D!C3, and what it wrote after that may hang on it'
+exec sheets script b.xlsx -e 'const d = workbook.getWorksheet("D"); d.getRange("H1").setValue(1); console.log(d.getRange("C3").getValue())'
+! exec sheets convert b.xlsx b.csv
+stderr 'nothing was written: the sheets calculator cannot compute 1 formula, and an empty field would say there is nothing there: C3'
+! exists b.csv
+exec sheets convert b.xlsx b.csv --leave-out-unknown
+stdout 'left empty: C3'
+exec sheets read b.xlsx D --format csv
+stderr '\? stands for a value that is unknown: D!C3'
+
 # Texts, truth values and time stay what they are.
 exec sheets query b.xlsx 'SELECT Name, Code, Paid, Hours FROM D' --into Kinds
 exec sheets query b.xlsx 'SELECT Name FROM Kinds WHERE Code = ''2024-02-29'''

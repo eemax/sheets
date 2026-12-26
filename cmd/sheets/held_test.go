@@ -222,7 +222,7 @@ func sameJSON(held, out, file string) error {
 			return nil, fmt.Errorf("%w: %s", err, s)
 		}
 		if m, ok := v.(map[string]any); ok {
-			for _, k := range []string{"change", "next", "finish"} {
+			for _, k := range []string{"change", "next", "finish", "replaced"} {
 				delete(m, k)
 			}
 		}
@@ -239,10 +239,11 @@ func sameJSON(held, out, file string) error {
 	return nil
 }
 
+// plain leaves out what is said of the disk alone: what comes next, and what a file replaced there.
 func plain(s, file string) string {
 	var out []string
 	for _, l := range strings.Split(strings.ReplaceAll(s, file, filepath.Base(file)), "\n") {
-		if !strings.HasPrefix(l, "next: ") && !strings.HasPrefix(l, "      ") && l != "" {
+		if !strings.HasPrefix(l, "next: ") && !strings.HasPrefix(l, "      ") && !strings.HasPrefix(l, "replaced ") && l != "" {
 			out = append(out, l)
 		}
 	}

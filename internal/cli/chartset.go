@@ -6,7 +6,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/eemax/sheets/internal/book"
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/eemax/sheets/internal/xlsx"
 	"github.com/spf13/cobra"
@@ -55,7 +54,7 @@ cells and in the same place: the look it had goes. --focus none and
 --against none take them away.`,
 		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			wb, err := chartBook(args[0])
+			wb, err := a.chartBook(args[0])
 			if err != nil {
 				return err
 			}
@@ -191,11 +190,11 @@ cells and in the same place: the look it had goes. --focus none and
 }
 
 // chartBook opens a workbook to change a chart in.
-func chartBook(path string) (*grid.Workbook, error) {
+func (a *app) chartBook(path string) (*grid.Workbook, error) {
 	if err := xlsxOnly(path, "it holds no charts"); err != nil {
 		return nil, err
 	}
-	return book.Open(path)
+	return a.open(path)
 }
 
 // chartPlace reads where a chart is: its sheet and the cell it is anchored

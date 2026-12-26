@@ -45,6 +45,7 @@ func (a *app) scriptCmd() *cobra.Command {
 		code    string
 		args    []string
 		timeout time.Duration
+		leave   bool
 	)
 	cmd := &cobra.Command{
 		Use:   "script <file> [script.ts|script.js]",
@@ -142,6 +143,9 @@ for at most --timeout.
 			res.Formulas, res.Warnings = s.report, s.warningList()
 			a.ended(b)
 			res.Notes = a.stylingPaintedOver(b)
+			if len(s.unknown) > 0 && !leave && s.cells > s.before && b.Changed() {
+				return fmt.Errorf("nothing was saved: %s, and what it wrote after that may hang on it; give it a value, or --leave-out-unknown to save all the same", s.readUnknown())
+			}
 			if !a.dryRun {
 				if err := b.Commit(); err != nil {
 					return err
@@ -157,6 +161,7 @@ for at most --timeout.
 	}
 	f := cmd.Flags()
 	f.StringVarP(&code, "eval", "e", "", "the script itself")
+	f.BoolVar(&leave, "leave-out-unknown", false, "save though the script read cells whose value is unknown, as null")
 	f.StringArrayVar(&args, "arg", nil, "an argument for main, after the workbook: JSON or text (repeatable)")
 	f.DurationVar(&timeout, "timeout", time.Minute, "stop the script after this long")
 	return cmd
@@ -237,6 +242,7 @@ type scriptSession struct {
 	report   *formulaReport
 	warnings []string
 	unknown  map[string]bool   // cells read whose value is unknown
+	before   int               // cells written when the first of them was read
 	read     map[string]string // texts read that are something else where typed, by a cell; "" once told
 	retyped  unlike            // those that were typed
 	recent   map[cellKey]bool  // formulas the open editor wrote
@@ -313,12 +319,12 @@ func (s *scriptSession) state() *grid.Workbook {
 		return s.wb
 	}
 	s.must(s.flush())
-	wb, err := book.Open(s.file)
+	wb, err := s.a.open(s.file)
 	if errors.Is(err, os.ErrNotExist) {
 		// A new file: make it, with its first sheet.
 		s.editor()
 		s.must(s.flush())
-		wb, err = book.Open(s.file)
+		wb, err = s.a.open(s.file)
 	}
 	s.must(err)
 	s.wb = wb
@@ -557,21 +563,22 @@ func (s *scriptSession) warningList() []string {
 		}
 	}
 	if len(s.unknown) > 0 {
-		var cells []string
-		for c := range s.unknown {
-			cells = append(cells, c)
-		}
-		sortCells(cells)
-		list := cells
-		if len(list) > 5 {
-			list = append(list[:5:5], fmt.Sprintf("and %d more", len(cells)-5))
-		}
-		out = append(out, fmt.Sprintf("the script read %s whose formula result the sheets calculator cannot compute, as null: %s", plural(len(cells), "cell"), strings.Join(list, ", ")))
+		out = append(out, s.readUnknown())
 	}
 	if t := s.retyped.said("where a script sets it, as in Excel"); t != "" {
 		out = append(out, strings.Replace(t, ", or --raw,", "", 1))
 	}
 	return out
+}
+
+// readUnknown names the cells read that have no value sheets knows.
+func (s *scriptSession) readUnknown() string {
+	var cells []string
+	for c := range s.unknown {
+		cells = append(cells, c)
+	}
+	sortCells(cells)
+	return fmt.Sprintf("the script read %s whose formula result the sheets calculator cannot compute, as null: %s", plural(len(cells), "cell"), listCells(cells, 5))
 }
 
 // scriptPrelude defines console and the ExcelScript enums.
