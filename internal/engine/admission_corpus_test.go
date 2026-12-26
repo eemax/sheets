@@ -18,7 +18,7 @@ import (
 // admitted formula it cannot parse rather than refusing one on that ground.
 func TestAdmissionCorpus(t *testing.T) {
 	t.Setenv("SHEETS_CACHE", "off")
-	books, checked, tables, spans := 0, 0, 0, 0
+	books, checked, tables, spans, symbols := 0, 0, 0, 0, 0
 	check := func(src, f string) {
 		if f == "" || formula.Loadable(formula.ToFile(f)) != nil {
 			return
@@ -35,6 +35,8 @@ func TestAdmissionCorpus(t *testing.T) {
 			switch f {
 			case "SUM(Jan:Mar!A1)", "SUM(Low:Q2!A1)": // 3-D references
 				spans++
+			case "§", "A1§", "A1§+1", "A1€": // Excel names beyond the calculator's alphabet
+				symbols++
 			default:
 				t.Errorf("%s: admitted =%s but the parser says %v", src, f, err)
 			}
@@ -108,5 +110,5 @@ func TestAdmissionCorpus(t *testing.T) {
 	if books < 200 || checked < 20000 {
 		t.Errorf("only %d books, %d formulas", books, checked)
 	}
-	t.Logf("%d books, %d formulas, %d structured and %d 3-D references", books, checked, tables, spans)
+	t.Logf("%d books, %d formulas, %d structured and %d 3-D references, %d names with symbols", books, checked, tables, spans, symbols)
 }

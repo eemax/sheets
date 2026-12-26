@@ -7,6 +7,8 @@ func TestSpillOperands(t *testing.T) {
 		`XLOOKUP("k",C1:C1,A1:A1)#`:              `_xlfn.ANCHORARRAY(_xlfn.XLOOKUP("k",C1:C1,A1:A1))`,
 		"1+INDEX(A1#,1)#*2":                      "1+_xlfn.ANCHORARRAY(INDEX(_xlfn.ANCHORARRAY(A1),1))*2",
 		"SUM(OFFSET('A)#'!A1,0,0)#)":             "SUM(_xlfn.ANCHORARRAY(OFFSET('A)#'!A1,0,0)))",
+		"A1##":                                   "_xlfn.ANCHORARRAY(_xlfn.ANCHORARRAY(A1))",
+		"SUM(A1###)":                             "SUM(_xlfn.ANCHORARRAY(_xlfn.ANCHORARRAY(_xlfn.ANCHORARRAY(A1))))",
 		"(A1)#":                                  "_xlfn.ANCHORARRAY((A1))",
 		"name#+'S 1'!name#":                      "_xlfn.ANCHORARRAY(name)+_xlfn.ANCHORARRAY('S 1'!name)",
 		"@INDEX(A:A,1)#":                         "_xlfn.SINGLE(_xlfn.ANCHORARRAY(INDEX(A:A,1)))",
@@ -31,7 +33,7 @@ func TestSpillOperands(t *testing.T) {
 			t.Errorf("%s: %v", typed, err)
 		}
 	}
-	for _, f := range []string{"1#", "TRUE#", `"A1"#`, "(A1)##", "INDEX(A1,1)##", "name##", "@A1##", "#N/A#"} {
+	for _, f := range []string{"1#", "TRUE#", `"A1"#`, "SUM(A1)#", "(1)#", "(A1+1)#", "#N/A#"} {
 		if Loadable(f) == nil || Check(f) == nil {
 			t.Errorf("accepted %s", f)
 		}

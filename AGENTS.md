@@ -338,6 +338,9 @@ and CSV files without Excel. Module `github.com/eemax/sheets`.
   `excel-typed-unknown.txt`. To ask Excel
   something: `scripts/oracle.sh` ([docs/excel-oracle.md](docs/excel-oracle.md),
   with its traps). Its differences: [docs/excel-findings.md](docs/excel-findings.md).
+  If `go run ./scripts/oracle try --in FILE` starts Excel, it may open a
+  blank Book1 and then refuse to run with a workbook open. Verify that it
+  is the untouched blank it just opened, close only that book and retry.
   After a change to how the newer functions are stored, open what both editors write in
   desktop Excel: `TestTypedBooks` (`internal/xlsx`) and `TestRangePlanAsExcel`
   (`internal/cli`) write the workbooks, each with its commands at its head.

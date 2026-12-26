@@ -115,7 +115,7 @@ func TestLoadableTrimmed(t *testing.T) {
 }
 
 func TestMissingOperandsAndBadNumbers(t *testing.T) {
-	for _, f := range []string{"2kg", "1+1x", "3rd", "1e", "10USD+1", "1E+", "0x1p4", "2_000", "#", "%", "(,)", "A1##", "~", "?", "!", "(A1,)", "(,B1)", "A1+%", "1e5km", "2.3.4", "2kg(A1)"} {
+	for _, f := range []string{"2kg", "1+1x", "3rd", "1e", "10USD+1", "1E+", "0x1p4", "2_000", "#", "%", "(,)", "~", "?", "!", "(A1,)", "(,B1)", "A1+%", "1e5km", "2.3.4", "2kg(A1)"} {
 		if Check(f) == nil || Loadable(f) == nil {
 			t.Errorf("accepted =%s", f)
 		}

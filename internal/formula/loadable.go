@@ -93,6 +93,9 @@ var callSigs = sync.OnceValue(func() map[string]*callSig {
 		}
 		m[f[0]] = s
 	}
+	// Excel spells the postfix spill operator as a one-reference call.
+	m["ANCHORARRAY"] = &callSig{min: 1, max: 1, step: 1,
+		bad: [argExpr + 1][8]uint8{argEmpty: {1}, argConst: {1}, argArray: {1}, argExpr: {1}}}
 	return m
 })
 
@@ -305,7 +308,7 @@ func Loadable(stored string) error {
 				}
 			}
 			if c >= utf8.RuneSelf {
-				if r, _ := utf8.DecodeRuneInString(word); !unicode.IsLetter(r) {
+				if r, _ := utf8.DecodeRuneInString(word); unicode.Is(unicode.Sc, r) {
 					return fmt.Errorf("a name cannot begin with %q", r)
 				}
 			}

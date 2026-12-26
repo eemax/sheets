@@ -12,7 +12,7 @@ import (
 
 func TestFormulaAdmission(t *testing.T) {
 	for _, f := range []string{
-		"2kg", "1+1x", "3rd", "1e", "#", "%", "(,)", "A1##",
+		"2kg", "1+1x", "3rd", "1e", "#", "%", "(,)",
 		":A1", "SUM(:A1)", "A1::B2", "S!:A1", "SUM(A1)B", "a!b!c", `S!"a"`, "'S'A1", "A1$", "€",
 	} {
 		file := filepath.Join(t.TempDir(), "typed.xlsx")
@@ -42,14 +42,14 @@ func TestSpillExpressions(t *testing.T) {
 			run("name", file, "S!A1", "AnchorCell")
 			const lookup = `XLOOKUP("k",C1:C1,A1:A1)#`
 			run("set", file, "S!E1", "=SUM("+lookup+")", "S!E2", "=SUM(INDEX(A1:A1,1)#)",
-				"S!E3", "=SUM(OFFSET(A1,0,0)#)", "S!E4", "=SUM((A1)#)", "S!E5", "=SUM(AnchorCell#)", "S!F1", "="+lookup)
+				"S!E3", "=SUM(OFFSET(A1,0,0)#)", "S!E4", "=SUM((A1)#)", "S!E5", "=SUM(AnchorCell#)", "S!F1", "="+lookup, "S!E6", "=SUM(A1##)")
 			run("validate", file, "S!G1", "list", "="+lookup)
 			x, err := excelize.OpenFile(file)
 			if err != nil {
 				t.Fatal(err)
 			}
 			defer x.Close()
-			for cell, want := range map[string]string{"E1": "6", "E2": "6", "E3": "6", "E4": "6", "E5": "6", "F1": "1", "F2": "2", "F3": "3"} {
+			for cell, want := range map[string]string{"E1": "6", "E2": "6", "E3": "6", "E4": "6", "E5": "6", "E6": "6", "F1": "1", "F2": "2", "F3": "3"} {
 				if got, err := x.GetCellValue("S", cell); err != nil || got != want {
 					t.Errorf("%s: got %q, %v; want %s", cell, got, err, want)
 				}

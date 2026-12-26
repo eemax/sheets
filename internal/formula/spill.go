@@ -16,7 +16,11 @@ func spillStarts(ts []token) []int {
 		start := -1
 		switch {
 		case t.text == "#":
-			for end := errorLiteral(ts, i); i < end; i++ {
+			end := errorLiteral(ts, i)
+			if end == i && i > 0 {
+				start = starts[i-1]
+			}
+			for ; i < end; i++ {
 				starts[i] = -1
 			}
 		case t.text == "(":
@@ -46,7 +50,7 @@ func spillStarts(ts []token) []int {
 }
 
 // spillRefsToFile inserts brackets rather than copying inner calls again
-// for each outer #. An incomplete or repeated # stays for Loadable to see.
+// for each outer #. An incomplete # stays for Loadable to see.
 func spillRefsToFile(f string) string {
 	if !strings.Contains(f, "#") {
 		return f
@@ -54,13 +58,19 @@ func spillRefsToFile(f string) string {
 	ts := lex(f)
 	starts := spillStarts(ts)
 	changed := false
-	for i, t := range ts {
-		if t.text != "#" || i == 0 || starts[i-1] < 0 || i+1 < len(ts) && ts[i+1].text == "#" {
+	for i := 1; i < len(ts); i++ {
+		if ts[i].text != "#" || starts[i-1] < 0 {
 			continue
 		}
 		at := starts[i-1]
-		ts[at].text = anchor + "(" + ts[at].text
+		// Excel stores A1## as two nested ANCHORARRAY calls.
+		first := i
+		for i+1 < len(ts) && ts[i+1].text == "#" {
+			ts[i].text = ")"
+			i++
+		}
 		ts[i].text = ")"
+		ts[at].text = strings.Repeat(anchor+"(", i-first+1) + ts[at].text
 		changed = true
 	}
 	if !changed {
@@ -81,7 +91,7 @@ func showSpills(ts []token) {
 			continue
 		}
 		at := starts[i]
-		if at >= 0 && i > at+2 && starts[i-1] == at+2 && ts[i-1].text != "#" && strings.EqualFold(ts[at].text, anchor) {
+		if at >= 0 && i > at+2 && starts[i-1] == at+2 && strings.EqualFold(ts[at].text, anchor) {
 			ts[at], ts[at+1], ts[i] = token{}, token{}, token{text: "#"}
 		}
 	}
