@@ -34,6 +34,7 @@ type writeResult struct {
 	Filled       []string          `json:"filled,omitempty"` // formula columns filled into appended rows: "E =B{r}*C{r}"
 	Formulas     *formulaReport    `json:"formulas,omitempty"`
 	Warnings     []string          `json:"warnings,omitempty"`
+	kept         []string          // warnings on texts among numbers
 	written      []cellRef         // formulas written, reported once saved
 	appended     bool              // rows went below existing data
 	at           grid.Range        // Range, and the columns filled beside it
@@ -56,7 +57,7 @@ func (a *app) put(ed book.Editor, res *writeResult, holds string) {
 // stores, and the editor's warnings.
 func (res *writeResult) saved(ed book.Editor) {
 	res.Formulas = evaluateFormulas(ed, res.written, false)
-	res.Warnings = ed.Warnings()
+	res.Warnings = append(ed.Warnings(), res.kept...)
 }
 
 func (a *app) writeCmd() *cobra.Command {
@@ -76,8 +77,8 @@ Input is TSV, CSV, or JSON (an array of arrays, or an array of objects whose
 keys become the header row); the format is detected unless --from is given.
 
 Values are typed: 2026-07-01 is a date, 12.5% a percentage, $1,200 currency,
-=SUM(A1:A9) a formula, TRUE a boolean. Leading zeros and long digit strings
-stay text. Prefix a value with ' or pass --raw to keep it as text.
+=SUM(A1:A9) a formula, TRUE a boolean. Ids (007, long digit strings,
+12E5) stay text. Prefix a value with ' or pass --raw to keep any as text.
 
 In formulas, {r} stands for the row the value lands on, so the patterns
 'sheets peek' prints can be written back: =C{r}*D{r} on row 7 becomes
@@ -380,6 +381,7 @@ func writeRows(ed book.Editor, file, ref string, rows [][]input.Value, clear, ap
 		typedFrom = 1 // a header row says nothing about types
 	}
 	minCol, maxCol := grid.MaxCols, 0
+	kept := keptTexts{}
 	given := map[[2]int]bool{} // cells the input gives a value
 	for i, r := range rows {
 		if len(r) > len(cols) {
@@ -398,6 +400,7 @@ func writeRows(ed book.Editor, file, ref string, rows [][]input.Value, clear, ap
 			if err := ed.Set(sheet, row, col, v); err != nil {
 				return nil, err
 			}
+			kept.add(sheet, row, col, v)
 			minCol, maxCol = min(minCol, col), max(maxCol, col)
 			if !v.IsEmpty() {
 				given[[2]int{row, col}] = true
@@ -455,6 +458,7 @@ func writeRows(ed book.Editor, file, ref string, rows [][]input.Value, clear, ap
 		}
 	}
 
+	res.kept = kept.say(wb)
 	res.written = formulas
 	return res, nil
 }

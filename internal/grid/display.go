@@ -45,6 +45,14 @@ func FormatNumber(v float64) string {
 		return strconv.FormatFloat(v, 'g', -1, 64)
 	}
 	r, _ := strconv.ParseFloat(strconv.FormatFloat(v, 'g', 15, 64), 64)
+	return WholeNumber(r)
+}
+
+// WholeNumber is FormatNumber with every digit: it reads back as the same number.
+func WholeNumber(r float64) string {
+	if r == 0 {
+		return "0"
+	}
 	if a := math.Abs(r); a >= 1e21 || a < 1e-9 {
 		return strconv.FormatFloat(r, 'g', -1, 64)
 	}

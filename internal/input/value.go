@@ -5,6 +5,7 @@ package input
 import (
 	"encoding/json"
 	"math"
+	"math/big"
 	"regexp"
 	"strconv"
 	"strings"
@@ -23,6 +24,8 @@ type Value struct {
 	Formula string      // without '='
 	Plain   bool        // a formula copied from a plain one: stored plain, whatever it would be typed
 	Fmt     grid.Format // number format to apply; Kind General means leave as is
+	Kept    bool        // a text that reads as a number, and is taken for an id: 007, 12E5, 4111111111111111
+	Cut     bool        // a whole number with more digits than a number holds: Typed has them
 	Typed   string      // a number as typed, where it would be written otherwise: 2.10, 007, 2026-03-01
 }
 
@@ -34,6 +37,8 @@ var (
 	rePercent  = regexp.MustCompile(`^[+-]?(\d+(\.\d+)?|\.\d+)\s?%$`)
 	reDate     = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
 	reDateTime = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?$`)
+	// 1,5 and 1 200,50: which number is meant hangs on the language.
+	reOtherWay = regexp.MustCompile(`^[+-]?(\d+,\d+|\d{1,3}([ \x{a0}\x{202f}]\d{3})+([.,]\d+)?|\d{1,3}(\.\d{3})+,\d+)$`)
 	reTime     = regexp.MustCompile(`^\d{1,2}:\d{2}(:\d{2})?$`)
 )
 
@@ -152,20 +157,56 @@ func parse(s string, raw bool) Value {
 			return Value{Kind: grid.Number, Num: float64(h*3600+m*60+sec) / 86400, Fmt: f}
 		}
 	}
-	return Value{Kind: grid.Text, Text: s}
+	return Value{Kind: grid.Text, Text: s, Kept: like(t) || reOtherWay.MatchString(t)}
 }
 
-// number parses plain numbers with optional thousands separators. Values
-// that would lose information as a number stay text: leading zeros (codes,
-// zip codes) and more than 15 significant digits (ids, card numbers).
+// like tells whether t is written as a number, whatever Parse takes it for.
+func like(t string) bool {
+	if plainNumber(t) {
+		return true
+	}
+	m, _, ok := exponent(t)
+	return ok && plainNumber(m)
+}
+
+// KeptText tells whether a text reads as a number, but for being taken for an id.
+func KeptText(s string) bool {
+	t := strings.TrimSpace(s)
+	return !wordy(t) && parse(t, false).Kept
+}
+
+// exponent parts 1.5e-7 into 1.5 and -7.
+func exponent(t string) (mantissa, power string, ok bool) {
+	i := strings.IndexAny(t, "eE")
+	if i < 1 {
+		return "", "", false
+	}
+	mantissa, power = t[:i], t[i+1:]
+	digits := strings.TrimLeft(power, "+-")
+	if digits == "" || len(power)-len(digits) > 1 || strings.Trim(digits, "0123456789") != "" || strings.IndexByte(mantissa, ',') >= 0 {
+		return "", "", false
+	}
+	return mantissa, power, true
+}
+
+// number parses plain numbers with optional thousands separators. What is an id stays
+// text: digits with zeros before them (codes, zip codes), more than 15 of them (card
+// numbers), and digits around an E (12E5, a part number, which Excel would make 1200000).
+// Decimals are none, nor is an exponent as programs write it, with a sign or a decimal
+// (1e-07, 1.5E10): those are numbers however many digits they have, as in Excel, and keep
+// all a double holds, where Excel cuts at 15.
 func number(t string) (float64, int, bool) {
-	if !plainNumber(t) {
+	if m, power, ok := exponent(t); ok {
+		if !plainNumber(m) || leadingZeros(m) || strings.IndexByte(m, '.') < 0 && power[0] != '+' && power[0] != '-' {
+			return 0, 0, false
+		}
+		n, err := strconv.ParseFloat(t, 64)
+		return n, 0, err == nil
+	}
+	if !plainNumber(t) || leadingZeros(t) {
 		return 0, 0, false
 	}
 	body := strings.TrimLeft(t, "+-")
-	if len(body) > 1 && body[0] == '0' && body[1] != '.' {
-		return 0, 0, false
-	}
 	// The digits that count: from the first that is not 0 to the last.
 	count, upTo := 0, 0
 	for i := 0; i < len(body); i++ {
@@ -175,7 +216,7 @@ func number(t string) (float64, int, bool) {
 			}
 		}
 	}
-	if upTo > 15 {
+	if upTo > 15 && strings.IndexByte(body, '.') < 0 {
 		return 0, 0, false
 	}
 	if strings.IndexByte(t, ',') >= 0 {
@@ -186,6 +227,19 @@ func number(t string) (float64, int, bool) {
 		return 0, 0, false
 	}
 	return n, decimals(body), true
+}
+
+// amount is number for what stands beside a currency sign: 5e-7 is none.
+func amount(t string) (float64, int, bool) {
+	if !plainNumber(t) {
+		return 0, 0, false
+	}
+	return number(t)
+}
+
+func leadingZeros(t string) bool {
+	t = strings.TrimLeft(t, "+-")
+	return len(t) > 1 && t[0] == '0' && t[1] != '.'
 }
 
 // plainNumber tells whether t is written as a number: a sign, digits (or
@@ -238,14 +292,14 @@ func currency(t string) (Value, bool) {
 			if strings.HasPrefix(rest, "-") && !neg {
 				neg, rest = true, rest[1:]
 			}
-			if n, dec, ok := number(rest); ok {
+			if n, dec, ok := amount(rest); ok {
 				return currencyValue(n, dec, sym, neg), true
 			}
 		}
 	}
 	for _, sym := range suffixSymbols {
 		if rest, ok := strings.CutSuffix(s, sym); ok {
-			if n, dec, ok := number(strings.TrimSpace(rest)); ok {
+			if n, dec, ok := amount(strings.TrimSpace(rest)); ok {
 				return currencyValue(n, dec, sym, neg), true
 			}
 		}
@@ -290,14 +344,20 @@ func FromJSON(v any, raw bool) Value {
 	case float64:
 		return Value{Kind: grid.Number, Num: x}
 	case json.Number:
-		// Integers with more than 15 significant digits are ids, not
-		// quantities: keep them exact as text.
+		// Who writes JSON says itself what is a number: an id is a string there.
 		n, err := x.Float64()
-		lit := x.String()
-		if err != nil || !strings.ContainsAny(lit, "eE") && len(strings.Trim(strings.NewReplacer("-", "", ".", "").Replace(lit), "0")) > 15 {
-			return Value{Kind: grid.Text, Text: lit}
+		if err != nil { // 1e999
+			return Value{Kind: grid.Text, Text: x.String(), Kept: true}
 		}
-		return Value{Kind: grid.Number, Num: n}
+		out := Value{Kind: grid.Number, Num: n}
+		if lit := x.String(); len(lit) > 15 && !strings.ContainsAny(lit, ".eE") {
+			if whole, ok := new(big.Int).SetString(lit, 10); ok {
+				if held, _ := new(big.Float).SetFloat64(n).Int(nil); held.Cmp(whole) != 0 {
+					out.Typed, out.Cut = lit, true
+				}
+			}
+		}
+		return out
 	case string:
 		return Parse(x, raw)
 	}

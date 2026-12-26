@@ -229,6 +229,7 @@ type scriptSession struct {
 	wb     *grid.Workbook // what reads see; nil when writes came since
 	sheets map[string]*sheetRef
 
+	kept     keptTexts // texts among numbers
 	console  []string
 	cells    int
 	done     []string
@@ -245,7 +246,7 @@ type scriptSession struct {
 type sheetRef struct{ name string }
 
 func newScriptSession(a *app, file string) *scriptSession {
-	return &scriptSession{a: a, file: file, sheets: map[string]*sheetRef{}, unknown: map[string]bool{}, recent: map[cellKey]bool{}, styled: map[string]bool{}}
+	return &scriptSession{kept: keptTexts{}, a: a, file: file, sheets: map[string]*sheetRef{}, unknown: map[string]bool{}, recent: map[cellKey]bool{}, styled: map[string]bool{}}
 }
 
 func (s *scriptSession) close() {
@@ -475,6 +476,11 @@ var framePlace = regexp.MustCompile(`at .*?\(?([^\s()]+):(\d+):\d+`)
 // calculator left one out.
 func (s *scriptSession) finish() error {
 	last := s.ed
+	was := &grid.Workbook{}
+	if last != nil {
+		was = last.Workbook()
+	}
+	s.warnings = append(s.warnings, s.kept.say(was)...)
 	if last != nil {
 		s.ed = nil
 		defer last.Close()

@@ -521,6 +521,11 @@ func Text(v grid.Cell, f grid.Format, d Dialect, date1904 bool) string {
 		} else {
 			t = numberText(v.Num, f, date1904)
 		}
+		// A number someone put there keeps every digit; a result has the noise of binary
+		// arithmetic behind the 15th.
+		if v.Formula == "" && t == grid.FormatNumber(v.Num) {
+			t = grid.WholeNumber(v.Num)
+		}
 	default:
 		return ""
 	}

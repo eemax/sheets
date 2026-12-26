@@ -1,6 +1,10 @@
 package input
 
 import (
+	"encoding/json"
+	"math"
+	"math/rand"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -34,7 +38,19 @@ func TestParse(t *testing.T) {
 		{"'42", grid.Text, 0, grid.General, "42"},
 		{"hello", grid.Text, 0, grid.General, "hello"},
 		{"0.5", grid.Number, 0.5, grid.General, ""},
-		{"1e5", grid.Text, 0, grid.General, "1e5"},
+		{"1e5", grid.Text, 0, grid.General, "1e5"}, // a part number, as 12E5
+		{"12E5", grid.Text, 0, grid.General, "12E5"},
+		{"1e-7", grid.Number, 1e-7, grid.General, ""},
+		{"-1E-07", grid.Number, -1e-7, grid.General, ""},
+		{"1.5E10", grid.Number, 1.5e10, grid.General, ""},
+		{"6e+23", grid.Number, 6e23, grid.General, ""},
+		{"1e+999", grid.Text, 0, grid.General, "1e+999"},
+		{"007e-1", grid.Text, 0, grid.General, "007e-1"},
+		{"0.8474337369372327", grid.Number, 0.8474337369372327, grid.General, ""},
+		{"1234567890123456.75", grid.Number, 1234567890123456.75, grid.General, ""},
+		{"00.8474337369372327", grid.Text, 0, grid.General, "00.8474337369372327"},
+		{"4111111111111111", grid.Text, 0, grid.General, "4111111111111111"},
+		{"$1e-7", grid.Text, 0, grid.General, "$1e-7"},
 		{"2026-13-45", grid.Text, 0, grid.General, "2026-13-45"},
 	}
 	for _, tt := range tests {
@@ -51,6 +67,35 @@ func TestParse(t *testing.T) {
 	}
 	if v := Parse("=A1", true); v.Kind != grid.Text || v.Text != "=A1" {
 		t.Errorf("raw = %+v", v)
+	}
+}
+
+// TestDoubles: every double, as programs write it, is a number and the same one.
+func TestDoubles(t *testing.T) {
+	rnd := rand.New(rand.NewSource(1))
+	for range 200000 {
+		f := math.Float64frombits(rnd.Uint64())
+		if rnd.Intn(2) == 0 {
+			f = rnd.NormFloat64() * math.Pow(10, float64(rnd.Intn(30)-15))
+		}
+		if math.IsNaN(f) || math.IsInf(f, 0) {
+			continue
+		}
+		python := strconv.FormatFloat(f, 'g', -1, 64)
+		if v := Parse(python, false); v.Kind != grid.Number || v.Num != f {
+			t.Fatalf("%s is %+v", python, v)
+		}
+		if v := FromJSON(json.Number(python), false); v.Kind != grid.Number || v.Num != f {
+			t.Fatalf("%s is %+v in JSON", python, v)
+		}
+	}
+}
+
+func TestKept(t *testing.T) {
+	for text, want := range map[string]bool{"007": true, "12E5": true, "4111111111111111": true, "1,5": true, "1 200,50": true, "12": false, "1e-7": false, "Q3": false, "": false, "TRUE": false, "2026-01-02": false, "E5": false, "1.2.3": false} {
+		if KeptText(text) != want || Parse(text, false).Kept != want {
+			t.Errorf("%q: %v", text, !want)
+		}
 	}
 }
 
@@ -83,7 +128,7 @@ func TestTable(t *testing.T) {
 		t.Fatalf("json objects = %+v", rows)
 	}
 	rows, _, err = Table(strings.NewReader(`[[1,"2026-01-02",null],[12345678901234567890]]`), "auto", false)
-	if err != nil || rows[0][1].Fmt.Kind != grid.Date || !rows[0][2].IsEmpty() || rows[1][0].Kind != grid.Text {
+	if err != nil || rows[0][1].Fmt.Kind != grid.Date || !rows[0][2].IsEmpty() || rows[1][0].Num != 12345678901234567890 || !rows[1][0].Cut {
 		t.Fatalf("json arrays = %+v, %v", rows, err)
 	}
 }

@@ -19,7 +19,11 @@
 - Values are typed from their text: `2026-07-01` is a date,
   `2026-07-01 13:30` a datetime, `12.5%` a percentage, `$1,200.50` or
   `250 kr` currency, `1,234` a number, `TRUE` a boolean, `=...` a formula.
-  Leading zeros (`007`) and digit strings over 15 digits stay text. Prefix
+  Ids stay text: leading zeros (`007`), more than 15 digits without a
+  decimal point, digits around a bare `E` (`12E5`, which Excel would make
+  1200000). Decimals of any length and exponents with a sign or a point
+  (`1e-7`, `1.5E10`) are numbers, and so is every number of JSON: give ids
+  there as strings. A text left among numbers is warned of. Prefix
   with `'` or pass `--raw` to force text (else the code `2.10` is a number).
 - Only ISO dates are recognised: `07/01/2026` stays text, because it means
   July 1 in the US and January 7 elsewhere. Convert dates to `YYYY-MM-DD`

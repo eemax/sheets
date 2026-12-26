@@ -1,0 +1,47 @@
+# Decimals of any length and exponents, as Python and JSON write them, are numbers: from
+# write, set and convert. Ids stay text.
+exec sheets write a.xlsx S!A1 -i list.tsv
+! stdout warning
+exec sheets set a.xlsx S!E1 '=SUM(B2:B4)' S!B5 1.5E10 S!E2 '=COUNT(B2:B5)'
+exec sheets read a.xlsx S!E1:E2
+stdout 1.0974338369372
+stdout 4
+exec sheets convert list.tsv b.xlsx
+exec sheets query b.xlsx 'SELECT typeof(Share) AS T, COUNT(*) AS N FROM list GROUP BY 1'
+stdout 'real	3'
+! stdout text
+
+# back in a CSV file with every digit
+exec sheets convert b.xlsx back.csv
+grep 0.8474337369372327 back.csv
+
+# JSON says itself what is a number
+exec sheets write j.xlsx S!A1 -i rows.json
+stdout 'S!A4: a number holds 15 to 17 digits, and 12345678901234567890 has more'
+stdout 'S!A2: 1 value stored as text in a column of numbers'
+exec sheets set j.xlsx S!D1 '=COUNT(A2:A4)' S!D2 '=COUNT(B2:B4)'
+exec sheets read j.xlsx S!D1:D2
+stdout '1	2'
+stdout '2	3'
+
+# ids among numbers are said, ids among ids are not
+exec sheets set a.xlsx S!B6 12E5
+stdout 'warning: S!B6: 1 value stored as text in a column of numbers'
+exec sheets set a.xlsx S!B7 '''12E5'
+! stdout warning
+exec sheets write c.xlsx S!A1 -i ids.tsv
+! stdout warning
+exec sheets read c.xlsx S
+stdout '007	4111111111111111	12E5'
+
+-- list.tsv --
+Item	Share
+a	0.25
+b	0.8474337369372327
+c	1e-7
+-- rows.json --
+[["Id","V"],["4111111111111111",0.8474337369372327],[4111111111111111,1e-7],[12345678901234567890,3]]
+-- ids.tsv --
+Zip	Card	Part
+007	4111111111111111	12E5
+008	4222222222222222	13E5

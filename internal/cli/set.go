@@ -172,7 +172,9 @@ The file and sheet are created when missing. An empty value clears a cell.`,
 					return fmt.Errorf("%s holds values only, and the sheets calculator cannot compute %s; nothing was saved", args[0], strings.Join(unknown[:min(5, len(unknown))], ", "))
 				}
 			}
+			kept := keptTexts{}
 			for _, w := range writes {
+				kept.add(w.sheet, w.row, w.col, w.v)
 				if err := ed.Set(w.sheet, w.row, w.col, w.v); err != nil {
 					return err
 				}
@@ -183,7 +185,7 @@ The file and sheet are created when missing. An empty value clears a cell.`,
 			a.track(args[0], ed)
 			// What the file now stores for them.
 			res.Formulas = evaluateFormulas(ed, toEval, true)
-			res.Warnings = ed.Warnings()
+			res.Warnings = append(ed.Warnings(), kept.say(ed.Workbook())...)
 			if len(computed) > 0 {
 				list := computed
 				if len(list) > 5 {

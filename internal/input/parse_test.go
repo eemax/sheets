@@ -9,7 +9,7 @@ import (
 	"github.com/eemax/sheets/internal/grid"
 )
 
-var wholePattern = regexp.MustCompile(`^[+-]?(\d{1,3}(,\d{3})+|\d+)(\.\d+)?$|^[+-]?\.\d+$`)
+var wholePattern = regexp.MustCompile(`^[+-]?(\d{1,3}(,\d{3})+|\d+)(\.\d+)?$|^[+-]?\.\d+$|^[+-]?(\d+(\.\d+)?|\.\d+)[eE][+-]?\d+$`)
 
 // slow reads text by the patterns alone, trying each in turn.
 func slow(s string) (kind grid.Kind, num bool) {
@@ -37,8 +37,8 @@ func TestParseShortcuts(t *testing.T) {
 			b.WriteString(words[rnd.Intn(len(words))])
 		}
 		s := b.String()
-		if plainNumber(s) != wholePattern.MatchString(s) {
-			t.Fatalf("plainNumber(%q) = %v", s, plainNumber(s))
+		if like(s) != wholePattern.MatchString(s) {
+			t.Fatalf("like(%q) = %v", s, like(s))
 		}
 		want, maybe := slow(s)
 		got := Parse(s, false)
