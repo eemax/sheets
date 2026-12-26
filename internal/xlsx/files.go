@@ -28,19 +28,22 @@ type Batch struct {
 	outer *Batch
 	held  bool // by a program: no file stands behind it
 	thin  *Thin
-	files bool // see WithFiles
-	many  bool // it has a batch run in it (see OnDisk)
+	files bool  // see WithFiles
+	many  bool  // it has a batch run in it (see OnDisk)
+	lines *Thin // what its lines go by that need no rows (see Line)
 	// saves are the versions its commands left, those of a batch within it too, one for
 	// each time one saved.
 	saves []*State
 }
 
 // Thinly lets the edits of the run leave the rows out of what they read and write; what
-// it gives tells, when they are done, whether one could not.
-func (b *Batch) Thinly() *Thin {
+// it gives tells, when they are done, whether one could not. again is as for OnDisk.
+func (b *Batch) Thinly(again *Thin) *Thin {
 	batchMu.Lock()
 	defer batchMu.Unlock()
-	b.thin = &Thin{}
+	if b.thin = again; again == nil {
+		b.thin = &Thin{}
+	}
 	return b.thin
 }
 

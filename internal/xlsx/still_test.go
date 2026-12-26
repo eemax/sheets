@@ -25,7 +25,7 @@ func TestLooksOfABatchAreHandedOn(t *testing.T) {
 	const at = "/held/still.xlsx"
 	b := Hold(at, NewState(data.Bytes()))
 	defer b.End()
-	by := b.Thinly()
+	by := b.Thinly(nil)
 	b.AsBatch()
 	bold := true
 	act := func(do func(a *Auto) error) *State {

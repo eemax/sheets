@@ -1119,7 +1119,10 @@ var nameSpace = regexp.MustCompile(`xmlns(?::\w+)?="[^"]*"`)
 // without its rows where it can; the file is written by Commit. What it gives tells, when
 // the command is done, whether it could not: nothing was written then, and it is to be
 // run again as ever. A batch goes from version to version without a file, until Settle.
-func OnDisk(path string, batch bool) (*Batch, *Thin, error) {
+//
+// again is what an earlier run of the same batch gave, once Again said that it may be run
+// so once more.
+func OnDisk(path string, batch bool, again *Thin) (*Batch, *Thin, error) {
 	if held(path) != nil {
 		return nil, nil, errors.New("the file is held already")
 	}
@@ -1131,7 +1134,7 @@ func OnDisk(path string, batch bool) (*Batch, *Thin, error) {
 		b.End()
 		return nil, nil, errors.New("there is no such file")
 	}
-	by := b.Thinly()
+	by := b.Thinly(again)
 	b.WithFiles(batch)
 	return b, by, nil
 }
@@ -1142,6 +1145,7 @@ func (b *Batch) WithFiles(batch bool) {
 	batchMu.Lock()
 	defer batchMu.Unlock()
 	b.files, b.many, b.thin.file = !batch, batch, true
+	b.lines = b.thin
 }
 
 // AsBatch tells that the commands stand for a batch of the command line (see Thin).
@@ -1149,6 +1153,53 @@ func (b *Batch) AsBatch() {
 	batchMu.Lock()
 	defer batchMu.Unlock()
 	b.thin.batch = true
+}
+
+// Line tells that a batch written to a file comes to a line of it, and whether the command
+// needs the rows of the sheets. Then what the lines before it did is written first, and it
+// works on that file as it would alone; the next one leaves the rows out again. So a line
+// costs in a batch what it costs by itself, whatever stands around it.
+func (b *Batch) Line(args []string, rows bool) error {
+	out := b
+	for out.outer != nil {
+		out = out.outer
+	}
+	by := out.lines
+	if by == nil || !out.many {
+		return nil
+	}
+	by.mu.Lock()
+	by.line, rows = args, rows || by.rows[args[0]]
+	by.mu.Unlock()
+	if !rows {
+		if b.thin != by {
+			by.mu.Lock()
+			by.open = false
+			by.mu.Unlock()
+			b.setThin(by)
+		}
+		return nil
+	}
+	if err := b.Settle(); err != nil {
+		return err
+	}
+	b.setThin(&Thin{file: true, why: "the command needs the rows"})
+	return nil
+}
+
+// NeedsRows tells of a batch without the rows that its last line needed them: what it did
+// is thrown away, so the rest need not be run.
+func (b *Batch) NeedsRows() bool {
+	for b.outer != nil {
+		b = b.outer
+	}
+	return b.lines.Why() != ""
+}
+
+func (b *Batch) setThin(by *Thin) {
+	batchMu.Lock()
+	defer batchMu.Unlock()
+	b.thin = by
 }
 
 // Settle writes the file of what the commands left, where they did without its rows. It is

@@ -118,8 +118,43 @@ func runHeld(name string, st *xlsx.State, steps []HeldStep, led ledSteps) (*Held
 			WentWhole(why)
 		}
 	}
+	if st != nil && !Whole && len(steps) > 0 && spliced(steps) {
+		// On the command line only the lines that need the rows have them.
+		if r, err := runSpliced(name, st, steps, led, false); r != nil || err != nil {
+			if err == nil {
+				r.tell()
+			}
+			return r, err
+		}
+	}
 	r, _, err := runOn(name, st, steps, led, runKind{})
 	return r, err
+}
+
+// runSpliced has the file made as the command line makes it that goes without the rows;
+// nil where it needs them all the way.
+func runSpliced(name string, before *xlsx.State, steps []HeldStep, led ledSteps, again bool) (*HeldRun, error) {
+	on := before
+	if !before.FromFile() { // the package it has in memory is spelled otherwise
+		data, err := before.Data()
+		if err != nil {
+			return nil, err
+		}
+		on = xlsx.NewState(data).LateAs(before)
+	}
+	kind := runKind{thin: true, files: true, again: again}
+	for {
+		r, by, err := runOn(name, on, steps, led, kind)
+		if by.Why() == "" {
+			if r != nil {
+				r.began(on, before)
+			}
+			return r, err
+		}
+		if kind.by = by; !by.Again() {
+			return nil, nil
+		}
+	}
 }
 
 // addsSheet tells of one command that will need the whole file for sure, for it makes a sheet
@@ -176,16 +211,17 @@ func (r *HeldRun) tell() {
 		remade := func(file bool) (*xlsx.State, error) {
 			// The file is the one the command line gives, by the same way.
 			thin := !file || last && thinly
-			on := before
-			if file && thin && !before.FromFile() { // the package it has in memory is spelled otherwise
-				data, err := before.Data()
-				if err != nil {
-					return nil, err
+			var again *HeldRun
+			var err error
+			if file && thin {
+				again, err = runSpliced(name, before, steps, nil, true)
+			} else {
+				var by *xlsx.Thin
+				if again, by, err = runOn(name, before, steps, nil, runKind{thin: thin, again: true}); by.Why() != "" {
+					again, err = nil, nil
 				}
-				on = xlsx.NewState(data).LateAs(before)
 			}
-			again, by, err := runOn(name, on, steps, nil, runKind{thin: thin, again: true, files: file})
-			if by.Why() != "" {
+			if again == nil && err == nil {
 				again, _, err = runOn(name, before, steps, nil, runKind{again: true})
 			}
 			switch {
@@ -223,6 +259,19 @@ func spliced(steps []HeldStep) bool {
 	return thinLines(lines)
 }
 
+// began has the run say it began on before, which on is the file of.
+func (r *HeldRun) began(on, before *xlsx.State) {
+	r.before = before
+	if r.After == on {
+		r.After = before
+	}
+	for i, s := range r.Starts {
+		if s == on {
+			r.Starts[i] = before
+		}
+	}
+}
+
 // RunLed makes the commands of a run again on another version of its workbook.
 // lead gives what leads the i-th there, once those before it have gone as in went,
 // up to where upto says of each.
@@ -256,8 +305,12 @@ func (s HeldStep) script(name string) ([]byte, error) {
 
 // runKind is how a run is made: without the rows of the file (see xlsx.Batch.Thinly), and
 // for a version there is already, which nobody waits on or works on ahead for; files, where
-// that is for its file (see xlsx.Batch.WithFiles).
-type runKind struct{ thin, again, files bool }
+// that is for its file (see xlsx.Batch.WithFiles). by is what the run before this one gave,
+// where a line of it needed the rows (see xlsx.Thin.Again).
+type runKind struct {
+	thin, again, files bool
+	by                 *xlsx.Thin
+}
 
 func runOn(name string, st *xlsx.State, steps []HeldStep, led ledSteps, kind runKind) (run *HeldRun, by *xlsx.Thin, err error) {
 	if _, err := book.FormatOf(name); err != nil {
@@ -275,7 +328,7 @@ func runOn(name string, st *xlsx.State, steps []HeldStep, led ledSteps, kind run
 	b := xlsx.Hold(r.path, st)
 	defer b.End()
 	if kind.thin {
-		by = b.Thinly()
+		by = b.Thinly(kind.by)
 		if spliced(steps) || kind.again && !kind.files {
 			// A version made again is made as it was: without the rows, not of typed cells, which
 			// one run can find and the next not, by what is worked out by then.
@@ -303,12 +356,20 @@ func runOn(name string, st *xlsx.State, steps []HeldStep, led ledSteps, kind run
 		}
 		for _, step := range as {
 			r.Steps, r.Starts = append(r.Steps, step), append(r.Starts, b.State())
+			if kind.files && len(step.Args) > 0 && step.Args[0] != "do" {
+				if err := b.Line(step.Args, needsRows(step.Args)); err != nil {
+					return nil, by, err
+				}
+			}
 			files := &folder{dir: r.dir, name: r.name, given: step.Files, made: map[string][]byte{}, ways: maps.Clone(step.Ways)}
 			if files.ways == nil {
 				files.ways = map[string]any{}
 			}
 			out, offers, filled, err := runHeldSafely(r, step, files)
 			r.filled = append(r.filled, filled...)
+			if by.Why() != "" {
+				return nil, by, errNeedsRows // it is run again
+			}
 			failed := err == errSilent
 			if err != nil && !failed {
 				return nil, by, &StepError{i, r.unnamed(err)}

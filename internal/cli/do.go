@@ -127,7 +127,13 @@ far. --dry-run runs everything and saves nothing.`,
 			res := doResult{File: file, DryRun: a.dryRun}
 			var failed []string
 			for _, st := range steps {
+				if err := b.Line(st.args, needsRows(st.args)); err != nil {
+					return err
+				}
 				out, err := a.runStep(file, st)
+				if b.NeedsRows() {
+					return errNeedsRows
+				}
 				entry := doEntry{Line: st.line, Command: st.text}
 				if err == errSilent {
 					entry.Failed, err = true, nil

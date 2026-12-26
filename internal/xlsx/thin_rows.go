@@ -40,7 +40,32 @@ type Thin struct {
 	// batch: the file of what they leave is made by them all in one go, so none leaves it
 	// to be written of typed cells alone.
 	batch bool
+	// Of a batch written to a file (see Batch.Line): the line it is at, and the commands
+	// that were found to need the rows.
+	line []string
+	rows map[string]bool
+	more int
 }
+
+// Again readies for another run of a batch of which a line needed the rows: that command
+// has them then, and the others still go without. False where it was tried enough.
+func (t *Thin) Again() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if len(t.line) == 0 || t.rows[t.line[0]] || t.more == linesAgain {
+		return false
+	}
+	if t.rows == nil {
+		t.rows = map[string]bool{}
+	}
+	t.rows[t.line[0]] = true
+	t.why, t.open, t.line, t.more = "", false, nil, t.more+1
+	return true
+}
+
+// linesAgain is how many commands of a batch may turn out to need the rows before all are
+// given them: what came before each is done once more.
+const linesAgain = 3
 
 // wrote is told of a file written with its rows, or so it seems: none may be once the
 // workbook was opened without.

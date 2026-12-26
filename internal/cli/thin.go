@@ -37,9 +37,9 @@ func thinOnDisk(args []string) bool {
 	return false
 }
 
-// batchedThin are the other commands a batch may have a line of and go from line to line
-// without the rows: they are streamed when they stand alone, or change nothing. Not info,
-// which says how large the file is.
+// batchedThin are the other commands that go without the rows between lines of a batch
+// that do: they are streamed when they stand alone, or change nothing. Not info, which says
+// how large the file is.
 var batchedThin = map[string]bool{"set": true, "write": true, "name": true, "sort": true, "read": true, "peek": true, "find": true}
 
 // thinBatch is thinOnDisk for a batch: args are those of do, and read gives a file it names,
@@ -75,12 +75,17 @@ func thinBatch(args []string, read func(name string) ([]byte, error)) bool {
 	return thinLines(lines)
 }
 
-// thinLines tells whether a batch of these commands goes without the rows: all can, and
-// there is one that needs the full editor.
+// thinLines tells whether a batch of these commands goes without the rows where its lines
+// can: there is one that needs the full editor, which would write the whole file for it.
 func thinLines(lines [][]string) bool {
-	return !slices.ContainsFunc(lines, func(l []string) bool { return len(l) == 0 || !thinCommands[l[0]] && !batchedThin[l[0]] }) &&
-		slices.ContainsFunc(lines, thinOnDisk)
+	return !slices.ContainsFunc(lines, func(l []string) bool { return len(l) == 0 }) && slices.ContainsFunc(lines, thinOnDisk)
 }
+
+// needsRows tells of a line of such a batch that it works on the file, rows and all.
+func needsRows(line []string) bool { return !thinCommands[line[0]] && !batchedThin[line[0]] }
+
+// errNeedsRows ends a run that is thrown away: a line needed the rows of the file.
+var errNeedsRows = errors.New("a command needs the rows of the file")
 
 // mainThin runs a command on a file without its rows. It is not done where that cannot
 // be: nothing was written or said then, and in has still to be read.
@@ -110,7 +115,8 @@ func mainThin(args []string, in *io.Reader, stdout, stderr io.Writer, cs *claims
 		}
 	}()
 	file := (&app{}).fileOf(args)
-	if kind, err := book.FormatOf(file); err != nil || kind != "xlsx" {
+	kind, err := book.FormatOf(file)
+	if err != nil || kind != "xlsx" {
 		return 0, false
 	}
 	first := &app{claims: cs, json: slices.Contains(args, "--json"), stderr: stderr}
@@ -120,28 +126,42 @@ func mainThin(args []string, in *io.Reader, stdout, stderr io.Writer, cs *claims
 			return exitOf(err), true
 		}
 	}
-	b, by, err := xlsx.OnDisk(file, batch)
-	if err != nil {
-		return 0, false // the command says it
+	var by *xlsx.Thin
+	for {
+		var b *xlsx.Batch
+		if b, by, err = xlsx.OnDisk(file, batch, by); err != nil {
+			return 0, false // the command says it
+		}
+		if code, done, again := runThin(b, by, args, *in, stdout, stderr, cs); !again {
+			return code, done
+		}
+		if input != nil {
+			*in = bytes.NewReader(input)
+		}
 	}
+}
+
+// runThin is a run of mainThin; again, where a line of a batch needed the rows and it is
+// to be run once more with them for that command alone.
+func runThin(b *xlsx.Batch, by *xlsx.Thin, args []string, in io.Reader, stdout, stderr io.Writer, cs *claims) (code int, done, again bool) {
 	defer b.End()
 	var out, errs bytes.Buffer
-	a := &app{claims: cs, stdin: *in, stdout: &out, stderr: &errs, tty: isTerminal(stdout)}
+	a := &app{claims: cs, stdin: in, stdout: &out, stderr: &errs, tty: isTerminal(stdout)}
 	code = run(a, args)
 	if why := by.Why(); why != "" {
 		if WentWhole != nil {
 			WentWhole(why)
 		}
-		return 0, false
+		return 0, false, by.Again()
 	}
 	if err := b.Commit(); err != nil {
 		a.stderr = stderr
 		a.printError(err)
-		return exitOf(err), true
+		return exitOf(err), true, false
 	}
 	stdout.Write(out.Bytes())
 	stderr.Write(errs.Bytes())
-	return code, true
+	return code, true, false
 }
 
 // fileOf is the file a command names, "" for none.

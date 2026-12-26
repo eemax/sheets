@@ -1,0 +1,93 @@
+package cli
+
+import (
+	"fmt"
+	"math/rand/v2"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/eemax/sheets/internal/xlsx"
+	"github.com/eemax/sheets/internal/xlsxtest"
+)
+
+// A batch some of whose lines need the rows of the file and others go without leaves the
+// file, and says, what it does where all have them; and a held workbook has the same bytes.
+func TestLinesOfABatch(t *testing.T) {
+	start := filepath.Join(t.TempDir(), "start.xlsx")
+	var csv strings.Builder
+	csv.WriteString("Rep,Units,Price\n")
+	for i := range 40 {
+		fmt.Fprintf(&csv, "Rep %d,%d,%d.5\n", i%7, i*37%50, i%9)
+	}
+	if out, code := runCLI(csv.String(), "write", start, "Data!A1"); code != 0 {
+		t.Fatal(out)
+	}
+	lines := []string{
+		"set Data!D1 Total", "set Data!D2:D41 =B{r}*C{r}", "fmt", "sheet add Notes", "set Notes!A1 hello", "sheet add Other",
+		"cond Data!B2:B41 '> 20' color=red", "cond Data!C2:C41 '> 5' bold", "validate Data!B2:B41 whole '>=' 0", "style Data!A2:A9 bold",
+		"note Data!A3 look", "sort Data Units:desc", "rows insert Data!5", "rows delete Data!7", "cols insert Data!B", "view Data --zoom 90",
+		"read Data!A1:C4", "lint", "copy Data!A2:B4 Data!H2", "sheet rename Notes Words", "chart add Data --kind bar --x Rep --y Units",
+		"name Limit Data!$B$2", "query \"select Rep, count(*) as n from Data group by Rep\" --into Sums!A1", "fmt Data", "clear Data!A9:B9", "check",
+	}
+	pick := rand.New(rand.NewPCG(1, 9))
+	went := 0
+	WentWhole = func(string) { went++ }
+	defer func() { WentWhole, Whole = nil, false }()
+	mixed := 0
+	for round := range 150 {
+		var batch []string
+		for range 3 + pick.IntN(6) {
+			batch = append(batch, lines[pick.IntN(len(lines))])
+		}
+		script := strings.Join(batch, "\n") + "\n"
+		var files [3][]byte
+		var said [2]string
+		var codes [2]int
+		for i, whole := range []bool{false, true} {
+			Whole = whole
+			at := filepath.Join(t.TempDir(), "book.xlsx")
+			if err := os.WriteFile(at, mustRead(t, start), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			said[i], codes[i] = runCLI(script, "do", at)
+			said[i] = strings.ReplaceAll(said[i], filepath.Dir(at), "")
+			files[i] = mustRead(t, at)
+		}
+		Whole = false
+		if said[0] != said[1] || codes[0] != codes[1] {
+			t.Errorf("round %d, %q says\n%s\nwith the rows\n%s", round, batch, said[0], said[1])
+			continue
+		}
+		if err := xlsxtest.SameSpelledOut(files[0], files[1]); err != nil {
+			t.Errorf("round %d, %q: %v", round, batch, err)
+		}
+		if codes[0] != 0 {
+			continue
+		}
+		var steps []HeldStep
+		for _, l := range batch {
+			st, err := parseScript(l)
+			if err != nil {
+				t.Fatal(err)
+			}
+			steps = append(steps, HeldStep{Args: st[0].args})
+		}
+		if spliced(steps) {
+			mixed++
+		}
+		run, err := RunHeld("book.xlsx", xlsx.NewState(mustRead(t, start)), steps)
+		if err != nil {
+			continue // a check that finds something ends a batch of a program no other way
+		}
+		files[2] = mustData(t, run.After)
+		if err := xlsxtest.SameSpelledOut(files[0], files[2]); err != nil {
+			t.Errorf("round %d, %q, held: %v", round, batch, err)
+		}
+	}
+	if mixed < 20 {
+		t.Errorf("%d batches had lines of both kinds", mixed)
+	}
+	t.Logf("%d of both kinds, %d runs begun again", mixed, went)
+}

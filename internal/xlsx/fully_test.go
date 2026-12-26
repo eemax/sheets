@@ -35,7 +35,7 @@ func TestFullyWithoutRowsOnly(t *testing.T) {
 			if err := f.SaveAs(at); err != nil {
 				t.Fatal(err)
 			}
-			b, by, err := OnDisk(at, false)
+			b, by, err := OnDisk(at, false, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
