@@ -19,20 +19,67 @@ func Table(r io.Reader, format string, raw bool) (rows [][]Value, keys bool, err
 	if err != nil {
 		return nil, false, err
 	}
-	data = bytes.TrimPrefix(data, []byte("\xef\xbb\xbf")) // Excel's CSV export starts with a BOM
+	recs, format, err := Records(data, format, raw)
+	if err != nil {
+		return nil, false, err
+	}
+	if format == "json" {
+		return jsonTable(bytes.TrimPrefix(data, bom), raw)
+	}
+	if recs == nil {
+		return nil, false, nil
+	}
+	rows = make([][]Value, len(recs))
+	for i, rec := range recs {
+		rows[i] = make([]Value, len(rec))
+		for j, f := range rec {
+			rows[i][j] = Parse(f, raw)
+		}
+	}
+	return rows, false, nil
+}
+
+var bom = []byte("\xef\xbb\xbf") // Excel's CSV export starts with one
+
+// Records are the rows of TSV or CSV as they are written there, before anyone takes their
+// fields for values, and the format it is: that asked for, or the one found. JSON gives none.
+// A blank line is a row whose first field is empty, as in Excel; those after the last row are
+// none.
+func Records(data []byte, format string, raw bool) ([][]string, string, error) {
+	data = bytes.TrimPrefix(data, bom)
 	if format == "" || format == "auto" {
 		format = sniff(data)
 	}
 	switch format {
 	case "json":
-		return jsonTable(data, raw)
+		return nil, format, nil
 	case "csv":
-		rows, err = delimited(data, ',', raw)
-		return rows, false, err
+		if !raw {
+			data = quoteFormulas(data)
+		}
+		recs, err := commaRecords(data)
+		return recs, format, err
 	case "tsv":
-		return tsv(data, raw), false, nil
+		return tabRecords(data), format, nil
 	}
-	return nil, false, fmt.Errorf("unknown input format %q (use tsv, csv or json)", format)
+	return nil, "", fmt.Errorf("unknown input format %q (use tsv, csv or json)", format)
+}
+
+// CSV writes rows so that Records gives them back from it, read as CSV. An empty row is ""
+// there, which is a row at the end too.
+func CSV(rows [][]string) []byte {
+	var out bytes.Buffer
+	w := csv.NewWriter(&out)
+	for _, r := range rows {
+		if len(r) > 1 {
+			w.Write(r) // into memory: it cannot fail
+			continue
+		}
+		w.Flush()
+		out.WriteString(`"` + strings.ReplaceAll(strings.Join(r, ""), `"`, `""`) + "\"\n")
+	}
+	w.Flush()
+	return out.Bytes()
 }
 
 func sniff(data []byte) string {
@@ -74,46 +121,52 @@ func quotedColumn(t []byte) bool {
 	return true
 }
 
-// tsv splits on tabs and newlines. Backslashes are kept as they are (paths
+// tabRecords splits on tabs and newlines. Backslashes are kept as they are (paths
 // like C:\new must survive); values containing tabs or newlines need CSV or
 // JSON input.
-func tsv(data []byte, raw bool) [][]Value {
+func tabRecords(data []byte) [][]string {
 	text := strings.TrimRight(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n")
 	if text == "" {
 		return nil
 	}
-	var rows [][]Value
+	var rows [][]string
 	for _, line := range strings.Split(text, "\n") {
-		fields := strings.Split(line, "\t")
-		row := make([]Value, len(fields))
-		for i, f := range fields {
-			row[i] = Parse(f, raw)
-		}
-		rows = append(rows, row)
+		rows = append(rows, strings.Split(line, "\t"))
 	}
 	return rows
 }
 
-func delimited(data []byte, sep rune, raw bool) ([][]Value, error) {
-	if sep == ',' && !raw {
-		data = quoteFormulas(data)
-	}
+func commaRecords(data []byte) ([][]string, error) {
 	cr := csv.NewReader(bytes.NewReader(data))
-	cr.Comma = sep
 	cr.FieldsPerRecord = -1
 	cr.LazyQuotes = true
-	recs, err := cr.ReadAll()
-	if err != nil {
-		return nil, fmt.Errorf("parsing csv: %w", err)
-	}
-	rows := make([][]Value, len(recs))
-	for i, rec := range recs {
-		rows[i] = make([]Value, len(rec))
-		for j, f := range rec {
-			rows[i][j] = Parse(f, raw)
+	var recs [][]string
+	for at := 0; ; at = int(cr.InputOffset()) {
+		// The reader skips blank lines, which are rows; those at the end are none.
+		var blank [][]string
+		for n := lineEnd(data[at:]); n > 0; n = lineEnd(data[at:]) {
+			blank, at = append(blank, []string{""}), at+n
 		}
+		rec, err := cr.Read()
+		if err == io.EOF {
+			return recs, nil
+		}
+		if err != nil {
+			return nil, fmt.Errorf("parsing csv: %w", err)
+		}
+		recs = append(append(recs, blank...), rec)
 	}
-	return rows, nil
+}
+
+// lineEnd is how long the line end is that b begins with, 0 where it begins with none.
+func lineEnd(b []byte) int {
+	switch {
+	case bytes.HasPrefix(b, []byte("\n")):
+		return 1
+	case bytes.HasPrefix(b, []byte("\r\n")):
+		return 2
+	}
+	return 0
 }
 
 // quoteFormulas quotes the formulas nobody quoted, as CSV would have them: =SUM(B1,C1) and

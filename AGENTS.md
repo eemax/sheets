@@ -137,6 +137,8 @@ and CSV files without Excel. Module `github.com/eemax/sheets`.
   standard input. `ROUNDS=n go test ./cmd/sheets -run TestNoEditIsLost` has many at once.
   A save swaps names with the file it replaces (`internal/claim/swap_*.go`), so what another
   program saved in that moment is seen and put back; tests get in between with `between`.
+- **Rows given to `write`** are read by `input.Records` alone, also where the command is made again
+  (`leader.rows`): a second reader took other rows for them. A blank line is a row.
 - **What a batch may leave unsaid** (`do -q`) is what a command prints with `a.say(false, …)`; all
   else is shown. Give `say` true where nothing was done, or more than was asked.
 - **A formula in a rule** goes through `Editor.takes` as it is typed; `lint` and `check` read those

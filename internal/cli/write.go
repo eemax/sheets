@@ -74,7 +74,8 @@ cell (default A1 of the first sheet). The file and sheet are created when
 missing.
 
 Input is TSV, CSV, or JSON (an array of arrays, or an array of objects whose
-keys become the header row); the format is detected unless --from is given.
+keys become the header row); the format is detected unless --from is given. A blank line is an
+empty row.
 
 Values are typed: 2026-07-01 is a date, 12.5% a percentage, $1,200 currency,
 =SUM(A1:A9) a formula, TRUE a boolean. Ids (007, long digit strings,
@@ -106,6 +107,9 @@ width).`,
 			rows, keys, err := input.Table(r, from, raw)
 			if err != nil {
 				return err
+			}
+			for appendRows && len(rows) > 1 && !slices.ContainsFunc(rows[0], func(v input.Value) bool { return !v.IsEmpty() }) {
+				rows = rows[1:] // blank lines before the first row are no rows of a table
 			}
 			if len(rows) > 0 && !slices.ContainsFunc(rows, func(r []input.Value) bool { return len(r) > 0 }) {
 				return errors.New("the input's rows hold no values")

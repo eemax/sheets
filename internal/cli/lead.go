@@ -3,7 +3,6 @@ package cli
 import (
 	"bytes"
 	"cmp"
-	"encoding/csv"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -476,9 +475,13 @@ func leadStep(step HeldStep, l leader) ([]HeldStep, error) {
 		return []HeldStep{made([]string{to, "=" + f}, step.Input)}, nil
 	case name == "write" && len(words) > 0:
 		below := slices.Contains(flags, "--append")
-		in, rows, err := l.rows(step, words[0], below)
+		format, raw := rowsAs(flags)
+		in, rows, asCSV, err := l.rows(step, words[0], format, raw, below)
 		if err != nil {
 			return nil, err
+		}
+		if asCSV {
+			flags = append(slices.Clip(flags), "--from=csv")
 		}
 		if !below && rows != nil && !strings.Contains(words[0], "[") {
 			lots, err := l.written(words[0], rows)
@@ -517,15 +520,12 @@ func leadStep(step HeldStep, l leader) ([]HeldStep, error) {
 					if len(parts) > maxLots {
 						return nil, apart(words[0], lots)
 					}
-					flags = append(flags, "--from=csv")
+					if !asCSV {
+						flags = append(slices.Clip(flags), "--from=csv")
+					}
 					var out []HeldStep
 					for _, x := range parts {
-						var part bytes.Buffer
-						w := csv.NewWriter(&part)
-						if err := w.WriteAll(x.rows); err != nil {
-							return nil, err
-						}
-						out = append(out, made([]string{grid.FormatRef(x.on, grid.Range{R1: x.at.R1, C1: x.at.C1, R2: x.at.R1, C2: x.at.C1})}, part.Bytes()))
+						out = append(out, made([]string{grid.FormatRef(x.on, grid.Range{R1: x.at.R1, C1: x.at.C1, R2: x.at.R1, C2: x.at.C1})}, input.CSV(x.rows)))
 					}
 					return out, nil
 				}
@@ -2068,12 +2068,13 @@ func (l leader) written(ref string, rows [][]string) ([]lot, error) {
 }
 
 // rows leads the formulas in rows given to write, and gives the rows too, but
-// for JSON (nil).
-func (l leader) rows(step HeldStep, ref string, below bool) ([]byte, [][]string, error) {
+// for JSON (nil). It reads them as the command does (input.Records). Where a formula is
+// another now the rows are given as CSV, whatever they were (asCSV).
+func (l leader) rows(step HeldStep, ref, format string, raw, below bool) (in []byte, rows [][]string, asCSV bool, err error) {
 	sheet, r, err := analyze.Resolve(l.was, ref)
 	if err != nil { // a sheet it makes: its formulas may read others
 		if sheet, r, _, err = l.parse(ref); err != nil {
-			return nil, nil, err
+			return nil, nil, false, err
 		}
 	}
 	home := xlsx.CellAt{Sheet: sheet, Row: 1, Col: 1}
@@ -2110,59 +2111,50 @@ func (l leader) rows(step HeldStep, ref string, below bool) ([]byte, [][]string,
 		}
 		return "", errors.New("the rows it appends have formulas that would read otherwise now")
 	}
-	trimmed := bytes.TrimSpace(step.Input)
-	if len(trimmed) > 0 && (trimmed[0] == '[' || trimmed[0] == '{') {
+	if raw {
+		if rows, _, err := input.Records(step.Input, format, raw); err != nil || rows != nil {
+			return step.Input, rows, false, err // texts, whatever they begin with
+		}
+		return step.Input, nil, false, nil
+	}
+	rows, format, err = input.Records(step.Input, format, raw)
+	if err != nil {
+		return nil, nil, false, err
+	}
+	if format == "json" {
 		in, err := l.jsonRows(step.Input, func(f string, i, j int) (string, error) { return lead(f, i, j, grid.Range{}) })
-		return in, nil, err
+		return in, nil, false, err
 	}
-	all := func(rows [][]string) error {
-		fills := writtenDown(rows, home)
-		for i := range rows {
-			for j := range rows[i] {
-				var of grid.Range
-				if from, ok := fills[[2]int{i, j}]; ok {
-					of = from
-				}
-				var err error
-				if rows[i][j], err = lead(rows[i][j], i, j, of); err != nil {
-					return err
-				}
+	fills := writtenDown(rows, home)
+	led := false
+	for i := range rows {
+		for j, f := range rows[i] {
+			if rows[i][j], err = lead(f, i, j, fills[[2]int{i, j}]); err != nil {
+				return nil, nil, false, err
 			}
+			led = led || rows[i][j] != f
 		}
-		return nil
 	}
-	if first, _, _ := bytes.Cut(trimmed, []byte("\n")); !bytes.Contains(first, []byte("\t")) && bytes.Contains(first, []byte(",")) {
-		cr := csv.NewReader(bytes.NewReader(step.Input))
-		cr.FieldsPerRecord, cr.LazyQuotes = -1, true
-		recs, err := cr.ReadAll()
-		if err != nil {
-			return nil, nil, err
+	if !led {
+		return step.Input, rows, false, nil
+	}
+	return input.CSV(rows), rows, true, nil
+}
+
+// rowsAs is how write reads its rows, by its flags: the last word of each counts.
+func rowsAs(flags []string) (format string, raw bool) {
+	for i, f := range flags {
+		switch name, v, given := strings.Cut(f, "="); name {
+		case "--from":
+			if !given && i+1 < len(flags) {
+				v = flags[i+1]
+			}
+			format = v
+		case "--raw":
+			raw = !given || v != "false" && v != "0" && v != "f" && v != "F" && v != "FALSE" && v != "False"
 		}
-		if err := all(recs); err != nil {
-			return nil, nil, err
-		}
-		var out bytes.Buffer
-		w := csv.NewWriter(&out)
-		if err := w.WriteAll(recs); err != nil {
-			return nil, nil, err
-		}
-		return out.Bytes(), recs, nil
 	}
-	text := strings.Split(strings.ReplaceAll(string(step.Input), "\r\n", "\n"), "\n")
-	rows := make([][]string, len(text))
-	for i, line := range text {
-		rows[i] = strings.Split(line, "\t")
-	}
-	if err := all(rows); err != nil {
-		return nil, nil, err
-	}
-	for i, cells := range rows {
-		text[i] = strings.Join(cells, "\t")
-	}
-	if last := len(rows) - 1; text[last] == "" {
-		rows = rows[:last]
-	}
-	return []byte(strings.Join(text, "\n")), rows, nil
+	return format, raw
 }
 
 // writtenDown finds the formulas in rows given to write that are one, filled

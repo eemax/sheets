@@ -95,7 +95,8 @@ func (l leader) about(name string, words []string, kind func(int) wordKind, flag
 		if len(words) == 0 || slices.Contains(flags, "--append") {
 			return
 		}
-		rows, _, err := input.Table(bytes.NewReader(in), "auto", false)
+		format, raw := rowsAs(flags)
+		rows, _, err := input.Table(bytes.NewReader(in), format, raw)
 		if err != nil {
 			return
 		}
