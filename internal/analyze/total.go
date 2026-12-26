@@ -153,6 +153,11 @@ const SumsUp = " sums up the others, and is left out"
 // may sum up: those of each block of its table, its own last.
 func WhyLeftOut(wb *grid.Workbook, s *grid.Sheet, row int, blocks []grid.Range) string {
 	own := blocks[len(blocks)-1]
+	for _, t := range s.Tables {
+		if t.Totals > 0 && t.Range.R2 == row && t.Range.C1 <= own.C1 && own.C2 <= t.Range.C2 {
+			return " is the totals row of its Excel table, and is left out"
+		}
+	}
 	not := ""
 	for col := own.C1; col <= own.C2; col++ {
 		c := s.At(row, col)

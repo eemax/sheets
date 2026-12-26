@@ -59,3 +59,17 @@ func TestWhyARowIsLeftOut(t *testing.T) {
 		}
 	}
 }
+
+// The totals row of an Excel table is one because the table says so, whatever it holds.
+func TestWhyATotalsRowIsLeftOut(t *testing.T) {
+	wb := &grid.Workbook{Formats: []grid.Format{{}}}
+	s := grid.NewSheet("S")
+	wb.Sheets = append(wb.Sheets, s)
+	for row, n := range []float64{10, 5, 7.5} {
+		s.Set(row+2, 1, grid.Cell{Kind: grid.Number, Num: n})
+	}
+	s.Tables = append(s.Tables, grid.NamedTable{Name: "T", Range: grid.Range{R1: 1, C1: 1, R2: 4, C2: 1}, Totals: 1})
+	if got := analyze.WhyLeftOut(wb, s, 4, []grid.Range{{R1: 2, C1: 1, R2: 3, C2: 1}}); got != " is the totals row of its Excel table, and is left out" {
+		t.Error(got)
+	}
+}
