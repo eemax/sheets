@@ -1118,6 +1118,13 @@ func roundDigits(x float64, d int, mode int) float64 {
 // DATE(2024,1,1.9999999) is the 2nd, DATE(2024,1,1.999999) the 1st.
 func whole(x float64) float64 { return math.Floor(x + 0x1p-22) }
 
+// Round is ROUND: halves go away from zero, and a half is what 15 digits make one, as 1.005 is.
+// ok is false for more digits than Excel can count.
+func Round(x, digits float64) (rounded float64, ok bool) {
+	v := roundTo(x, digits, 0)
+	return v.Num, v.Kind == Number
+}
+
 // roundTo is ROUND, ROUNDUP, ROUNDDOWN and TRUNC (roundDigits' modes) with
 // their limits on the digits: far above the number's own size, rounding
 // gives 0, and rounding up overflows: ROUND(1.5,-400) is 0,

@@ -313,6 +313,7 @@ Grand total	=B5+B10	=C5+C10
 _section	SUM(Sales)
 East	70
 West	30
+note: rows 5 (West total), 10 (East total), 12 (Grand total) of Sheet1 sum up others, and are left out
 -- sales.tsv --
 Date	Region	Units	Price	Share	Revenue
 2026-07-01	North	120	$12.50	18%	=C{r}*D{r}
@@ -328,6 +329,7 @@ Region	Units	Revenue
 East	2000	25000
 South	80	2400
 North	130	1625
+note: row 6 (Total) of Sales sums up the others, and is left out
 -- digits.csv --
 V
 0.8474337369372327

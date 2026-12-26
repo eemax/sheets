@@ -94,7 +94,9 @@ The file and sheet are created when missing. An empty value clears a cell.`,
 				if strings.Contains(args[i], "[") {
 					// A table reference: the cells it names (Sales[Margin],
 					// that column's data rows).
-					sheet, rg, err = analyze.Resolve(ed.Workbook(), args[i])
+					if sheet, rg, err = analyze.Resolve(ed.Workbook(), args[i]); err == nil {
+						a.leftOut(ed.Workbook(), sheet, args[i], rg)
+					}
 				} else {
 					var created bool
 					if sheet, created, rg, err = sheetFor(ed, args[i]); created {

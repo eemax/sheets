@@ -247,6 +247,9 @@ func (a *app) chartSpec(wb *grid.Workbook, ask chartAsk) (book.ChartSpec, *chart
 	if err != nil {
 		return spec, nil, err
 	}
+	if body := t.Body(); t.Rows > 0 {
+		a.leftOut(wb, t.Sheet, source, &body)
+	}
 	if t.Rows < 1 {
 		return spec, nil, fmt.Errorf("table %s has no data rows", query.Quote(t.Name))
 	}

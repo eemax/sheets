@@ -62,7 +62,7 @@ Data validation stays (sheets validate --clear removes it).
 its result cannot be cleared alone. An Excel table keeps its header row.`,
 		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			ed, sheet, r, err := editTarget(args[0], args[1])
+			ed, sheet, r, err := a.editTarget(args[0], args[1])
 			if err != nil {
 				return err
 			}
@@ -157,7 +157,7 @@ is added. ` + strings.Replace(targetHelp, "The target is", "<from> is", 1),
 			if err := oneOf(cmd, "values", "format", "rules"); err != nil {
 				return err
 			}
-			ed, from, src, err := editTarget(args[0], args[1])
+			ed, from, src, err := a.editTarget(args[0], args[1])
 			if err != nil {
 				return err
 			}
@@ -225,7 +225,7 @@ missing sheet is added. To move whole rows or columns between others, use
 sheets rows/cols insert and delete; to reorder rows, sheets sort.`,
 		Args: cobra.ExactArgs(3),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			ed, from, src, err := editTarget(args[0], args[1])
+			ed, from, src, err := a.editTarget(args[0], args[1])
 			if err != nil {
 				return err
 			}
@@ -309,6 +309,7 @@ rows are listed, since they now read whatever row is there.`,
 			if err != nil {
 				return err
 			}
+			a.leftOut(wb, sheet, args[1], &r)
 			s := wb.Sheet(sheet)
 			keys, err := sortKeys(wb, s, r, header, args[2:])
 			if err != nil {
@@ -559,7 +560,7 @@ replaces in formula text instead (=SUM(B2:B9)).
 				r     *grid.Range
 			)
 			if len(args) == 4 {
-				ed, sheet, r, err = editTarget(args[0], args[3])
+				ed, sheet, r, err = a.editTarget(args[0], args[3])
 			} else {
 				ed, err = book.Edit(args[0], false)
 			}

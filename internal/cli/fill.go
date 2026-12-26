@@ -61,7 +61,9 @@ A range of one row is filled to the right, others down; with --count or
 			if len(starts) > 0 && !strings.Contains(args[1], "[") {
 				sheet, _, rg, err = sheetFor(ed, args[1])
 			} else {
-				sheet, rg, err = analyze.Resolve(ed.Workbook(), args[1])
+				if sheet, rg, err = analyze.Resolve(ed.Workbook(), args[1]); err == nil {
+					a.leftOut(ed.Workbook(), sheet, args[1], rg)
+				}
 			}
 			if err != nil {
 				return err

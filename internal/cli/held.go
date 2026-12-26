@@ -482,6 +482,9 @@ func runHeldStep(r *HeldRun, step HeldStep, files *folder) ([]byte, []toFinish, 
 	root.SetOut(&out)
 	root.SetErr(&out)
 	err = root.Execute()
+	if !a.json {
+		a.tell(err == nil || err == errSilent)
+	}
 	if (err == nil || err == errSilent) && !data.read && step.Input != nil {
 		err = fmt.Errorf("%s did not read the input given with it", top.Name())
 	}

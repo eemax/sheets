@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/eemax/sheets/internal/analyze"
 	"github.com/eemax/sheets/internal/book"
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/eemax/sheets/internal/undo"
@@ -58,6 +59,8 @@ type app struct {
 	told  []string // what is wrong with the files read
 	// offers are commands that the answer suggests, which run as they stand.
 	offers []toFinish
+	// leaves are the total rows it did not take with the rows of their table.
+	leaves []string
 	// filled are the columns each write said it filled in new rows.
 	filled []string
 }
@@ -92,11 +95,9 @@ func run(a *app, args []string) int {
 	root.SetOut(stdout)
 	root.SetErr(stderr)
 	err := root.Execute()
+	a.tell(err == nil || err == errSilent)
 	if (err == nil || err == errSilent) && !a.json {
 		a.printChange(a.changeReport())
-	}
-	for _, t := range a.told {
-		fmt.Fprintln(a.stderr, "warning:", t)
 	}
 	// What is left to finish stands last; a hint of what to look at next
 	// would only hide it.
@@ -112,6 +113,37 @@ func run(a *app, args []string) int {
 		return exitOf(err)
 	}
 	return 0
+}
+
+// tell says what a command met on its way: rows it left out, and what is wrong with a file.
+func (a *app) tell(done bool) {
+	to := a.stdout
+	if a.json {
+		to = a.stderr
+	}
+	for _, t := range a.leaves {
+		if done {
+			fmt.Fprintf(to, "note: %s sums up the others, and is left out\n", t)
+		}
+	}
+	for _, t := range a.told {
+		fmt.Fprintln(a.stderr, "warning:", t)
+	}
+}
+
+// leftOut has it said that a total row right below r is not taken with the rows of a table,
+// for a reference that names them without their numbers.
+func (a *app) leftOut(wb *grid.Workbook, sheet, ref string, r *grid.Range) {
+	s := wb.Sheet(sheet)
+	if s == nil || r == nil {
+		return
+	}
+	if given, err := grid.ParseRef(ref, func(n string) bool { return wb.Sheet(n) != nil }); err == nil && given.Range != nil && given.Range.R2 == r.R2 {
+		return
+	}
+	if t := analyze.LeftOut(wb, s, *r); t != "" && !slices.Contains(a.leaves, t) {
+		a.leaves = append(a.leaves, t)
+	}
 }
 
 func (a *app) printError(err error) {

@@ -17,7 +17,7 @@ import (
 
 // editTarget opens a workbook and resolves a target in it: a range, a
 // sheet, or a table reference (Sales[Revenue]). r is nil for a sheet.
-func editTarget(file, ref string) (book.Editor, string, *grid.Range, error) {
+func (a *app) editTarget(file, ref string) (book.Editor, string, *grid.Range, error) {
 	ed, err := book.Edit(file, false)
 	if err != nil {
 		return nil, "", nil, err
@@ -27,6 +27,7 @@ func editTarget(file, ref string) (book.Editor, string, *grid.Range, error) {
 		ed.Close()
 		return nil, "", nil, err
 	}
+	a.leftOut(ed.Workbook(), sheet, ref, r)
 	return ed, sheet, r, nil
 }
 
@@ -125,7 +126,7 @@ entries (the styling stays until fmt runs again); fmt --reset clears it.
 			if err := book.CheckLook(args[2:]); err != nil {
 				return err
 			}
-			ed, sheet, r, err := editTarget(args[0], args[1])
+			ed, sheet, r, err := a.editTarget(args[0], args[1])
 			if err != nil {
 				return err
 			}
@@ -195,7 +196,7 @@ entries (the styling stays until fmt runs again); fmt --reset clears it.
 
 // showLooks prints the looks of a target's cells.
 func (a *app) showLooks(file, ref string) error {
-	ed, sheet, r, err := editTarget(file, ref)
+	ed, sheet, r, err := a.editTarget(file, ref)
 	if err != nil {
 		return err
 	}
@@ -346,7 +347,7 @@ a rule stays on its other cells, and fmt leaves these out of its banding.`,
 			if len(args) > 1 {
 				ref = args[1]
 			}
-			ed, sheet, r, err := editTarget(args[0], ref)
+			ed, sheet, r, err := a.editTarget(args[0], ref)
 			if err != nil {
 				return err
 			}
@@ -522,7 +523,7 @@ within the target. fmt leaves validation alone.`,
 			if len(args) > 1 {
 				ref = args[1]
 			}
-			ed, sheet, r, err := editTarget(args[0], ref)
+			ed, sheet, r, err := a.editTarget(args[0], ref)
 			if err != nil {
 				return err
 			}
@@ -670,7 +671,7 @@ header and sets gridlines and filters itself; it keeps what view sets.`,
 			if len(args) > 1 {
 				ref = args[1]
 			}
-			ed, sheet, r, err := editTarget(args[0], ref)
+			ed, sheet, r, err := a.editTarget(args[0], ref)
 			if err != nil {
 				return err
 			}

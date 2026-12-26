@@ -262,6 +262,9 @@ func (a *app) runStep(file string, st step) (all, loud []byte, err error) {
 	root.SetOut(&out)
 	root.SetErr(&out)
 	err = root.Execute()
+	if !in.json {
+		in.tell(err == nil || err == errSilent)
+	}
 	if (err == nil || err == errSilent) && !data.read && (st.input != nil || st.from != "") {
 		mark := "<<"
 		if st.from != "" {
