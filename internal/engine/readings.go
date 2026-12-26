@@ -237,7 +237,7 @@ func (r *textRead) readDates(t string) {
 			if month = monthByName(w); month == 0 {
 				// The name of a month in another language, if not a code (ABC12).
 				joined := len(rest) > n && isDigitRune(rune(rest[n])) || i > 0 && isDigitRune(rune(all[i-1]))
-				if utf8.RuneCountInString(w) < 3 || joined {
+				if utf8.RuneCountInString(w) < 3 || joined || !mayBeMonth(w) {
 					return
 				}
 			}
