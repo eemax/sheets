@@ -79,21 +79,22 @@ func Record(path string, before, after []byte, command string) error {
 }
 
 func record(dir, abs string, before, after []byte, command string) error {
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
 	entries, err := list(dir)
 	if err != nil {
 		return err
 	}
 	now := time.Now()
 	e := Entry{Seq: next(dir, entries, now), Path: abs, Command: command, Time: now.UTC(), After: digest(after), Existed: before != nil}
+	meta, _ := json.Marshal(e)
+	// The folder is made last and gets its first file at once: empty, it may be taken away.
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
 	if before != nil {
 		if err := os.WriteFile(filepath.Join(dir, name(e.Seq, ".xlsx")), before, 0o600); err != nil {
 			return err
 		}
 	}
-	meta, _ := json.Marshal(e)
 	if err := os.WriteFile(filepath.Join(dir, name(e.Seq, ".json")), meta, 0o600); err != nil {
 		return err
 	}
