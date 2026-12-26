@@ -214,7 +214,12 @@ func TestOneFileOfManyNames(t *testing.T) {
 	if to, err := os.Readlink(at("soft.xlsx")); err != nil || to != "book.xlsx" {
 		t.Errorf("the link is gone: %v", err)
 	}
-	if out, code := besideRun(dir, nil, 0, "", "undo", at("soft.xlsx")); code != 0 { // by whichever name it was changed
+	// A change by one of the names the system takes for the same path is undone by another.
+	// A hard link has a journal of its own, and undo leaves alone what that one changed.
+	if out, code := besideRun(dir, nil, 0, "", "set", at(names[len(names)-1]), "S!C1", "5"); code != 0 {
+		t.Fatal(out)
+	}
+	if out, code := besideRun(dir, nil, 0, "", "undo", at("soft.xlsx")); code != 0 {
 		t.Errorf("undo: %s", out)
 	}
 }

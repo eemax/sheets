@@ -3,6 +3,7 @@
 package query
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -256,14 +257,27 @@ type named struct{ before, name string }
 func namesIn(q string) []named {
 	var out []named
 	last, dot := "", false // the name just before, and whether a dot came after it
-	add := func(name string) {
-		n := named{name: strings.ToLower(name)}
-		if dot {
-			n.before = last
+	eachToken(q, func(name string, _ bool, c byte) {
+		switch {
+		case c == '.':
+			dot = last != ""
+		case c != 0:
+			last, dot = "", false
+		default:
+			n := named{name: strings.ToLower(name)}
+			if dot {
+				n.before = last
+			}
+			out = append(out, n)
+			last, dot = n.name, false
 		}
-		out = append(out, n)
-		last, dot = n.name, false
-	}
+	})
+	return out
+}
+
+// eachToken gives what SQL is made of but for blanks and comments: names, in quotes or
+// not, and with c other characters one by one.
+func eachToken(q string, fn func(name string, quoted bool, c byte)) {
 	for i := 0; i < len(q); {
 		c := q[i]
 		skip := func(end string, from int) int { // to after what ends it
@@ -279,11 +293,9 @@ func namesIn(q string) []named {
 			i = skip("*/", i+2)
 		case strings.IndexByte(" \t\r\n\f", c) >= 0:
 			i++
-		case c == '.':
-			i, dot = i+1, last != ""
 		case c == '[':
 			end := skip("]", i+1)
-			add(strings.TrimSuffix(q[i+1:end], "]"))
+			fn(strings.TrimSuffix(q[i+1:end], "]"), true, 0)
 			i = end
 		case c == '"' || c == '`' || c == '\'':
 			var name strings.Builder
@@ -297,19 +309,18 @@ func namesIn(q string) []named {
 				name.WriteByte(q[i])
 			}
 			i++
-			add(name.String())
+			fn(name.String(), true, 0)
 		case inName(c):
 			from := i
 			for i < len(q) && inName(q[i]) {
 				i++
 			}
-			add(q[from:i])
+			fn(q[from:i], false, 0)
 		default:
 			i++
-			last, dot = "", false
+			fn("", false, c)
 		}
 	}
-	return out
 }
 
 func inName(c byte) bool {
@@ -422,7 +433,10 @@ func apart(db *sql.DB) error {
 		return err
 	}
 	defer c.Close()
-	_, err = sqlite.Limit(c, sqlite3.SQLITE_LIMIT_ATTACHED, 0)
+	if _, err = sqlite.Limit(c, sqlite3.SQLITE_LIMIT_ATTACHED, 0); err != nil {
+		return err
+	}
+	_, err = c.ExecContext(context.Background(), "PRAGMA query_only = ON")
 	return err
 }
 
@@ -433,6 +447,9 @@ func apart(db *sql.DB) error {
 func Run(tables []*Table, q string, limit int, own string) (*Result, error) {
 	if several(q) {
 		return nil, errors.New("the SQL holds more than one statement, and only one result can be given: run them one by one, or join them (WITH ..., UNION ALL)")
+	}
+	if err := onlyReads(q); err != nil {
+		return nil, err
 	}
 	db, err := sql.Open("sqlite", ":memory:")
 	if err != nil {
@@ -445,8 +462,9 @@ func Run(tables []*Table, q string, limit int, own string) (*Result, error) {
 		return nil, err
 	}
 	var notes []string
+	withRows, chosen := rowsNamed(q)
 	for _, t := range read {
-		if err := load(db, t); err != nil {
+		if err := load(db, t, withRows); err != nil {
 			return nil, fmt.Errorf("loading %s: %w", t.Said(), err)
 		}
 		notes = append(notes, t.noted()...)
@@ -488,7 +506,88 @@ func Run(tables []*Table, q string, limit int, own string) (*Result, error) {
 	if err := rows.Err(); err != nil {
 		return nil, explain(err, tables, read)
 	}
+	res.withoutRows(chosen)
 	return res, nil
+}
+
+// rowsNamed tells whether SQL names the column of sheet rows, and whether it does so
+// among what a SELECT gives, not only in a condition or an order. A table has the
+// column only where it is named: * means the sheet's own columns.
+func rowsNamed(q string) (named, chosen bool) {
+	var list []bool // by bracket: between a SELECT and its FROM
+	in := false
+	eachToken(q, func(name string, quoted bool, c byte) {
+		switch {
+		case c == '(':
+			list, in = append(list, in), false
+		case c == ')':
+			if n := len(list); n > 0 {
+				in, list = list[n-1], list[:n-1]
+			}
+		case strings.EqualFold(name, RowColumn):
+			named = true
+			chosen = chosen || in || slices.Contains(list, true)
+		case quoted:
+		case strings.EqualFold(name, "select"):
+			in = true
+		case strings.EqualFold(name, "from"):
+			in = false
+		}
+	})
+	return named, chosen
+}
+
+// withoutRows takes out the columns of sheet rows that a * gave, in a table that has one
+// for the SQL to name: all where no SELECT asks for them, and else one that says again
+// what the one before it says.
+func (r *Result) withoutRows(chosen bool) {
+	var first, out []int
+	for i, c := range r.Columns {
+		if c != RowColumn {
+			continue
+		}
+		again := !chosen || slices.ContainsFunc(first, func(f int) bool {
+			return !slices.ContainsFunc(r.Rows, func(row []any) bool { return row[i] != row[f] })
+		})
+		if again {
+			out = append(out, i)
+		} else {
+			first = append(first, i)
+		}
+	}
+	for _, i := range slices.Backward(out) {
+		r.Columns = slices.Delete(r.Columns, i, i+1)
+		for k, row := range r.Rows {
+			r.Rows[k] = slices.Delete(row, i, i+1)
+		}
+	}
+}
+
+// changing are the words a statement begins with that does something other than read.
+var changing = map[string]bool{"DELETE": true, "UPDATE": true, "INSERT": true, "REPLACE": true, "CREATE": true, "DROP": true, "ALTER": true,
+	"PRAGMA": true, "VACUUM": true, "REINDEX": true, "ANALYZE": true,
+	"BEGIN": true, "COMMIT": true, "END": true, "ROLLBACK": true, "SAVEPOINT": true, "RELEASE": true}
+
+// ErrChanges: the SQL is there to change something, which a query does not.
+var ErrChanges = errors.New("a query reads and cannot change the file")
+
+// onlyReads refuses a statement that is not there to read: it would change the copy a
+// query works on, and seem to have changed the workbook. What follows a WITH is caught by
+// SQLite, see apart.
+func onlyReads(q string) error {
+	word := ""
+	eachToken(q, func(name string, quoted bool, _ byte) {
+		if word == "" {
+			word = cmp.Or(strings.ToUpper(name), "?")
+		}
+	})
+	switch {
+	case word == "":
+		return errors.New("the SQL is empty: give a SELECT")
+	case changing[word]:
+		return fmt.Errorf("%w: %s is not run; SELECT what is wanted", ErrChanges, word)
+	}
+	return nil
 }
 
 // several tells whether SQL holds more than one statement: something after
@@ -530,14 +629,27 @@ func (t *Table) noted() []string {
 	return t.hidden()
 }
 
-func load(db *sql.DB, t *Table) error {
+// mostColumns is how many columns SQLite takes in a table or a result.
+const mostColumns = 2000
+
+func load(db *sql.DB, t *Table, rows bool) error {
 	defer t.locked()()
-	defs := []string{Quote(RowColumn) + " INTEGER"}
-	marks := []string{"?"}
+	var defs, marks []string
+	first := 0 // the first value column
+	if rows {
+		defs, marks = append(defs, Quote(RowColumn)+" INTEGER"), append(marks, "?")
+		first++
+	}
 	sections := t.Sections != nil
 	if sections {
 		defs = append(defs, Quote(SectionColumn)+" TEXT")
 		marks = append(marks, "?")
+		first++
+	}
+	if most := mostColumns - first; len(t.Columns) > most {
+		c := t.Columns[0].col
+		rg := grid.Range{R1: t.header, C1: c, R2: t.parts[len(t.parts)-1].body.R2, C2: c + min(most, 1000) - 1}
+		return fmt.Errorf("it has %d columns, and SQL takes %d in a table: name a part of it as a table of its own, as with --table part=%s", len(t.Columns), mostColumns, grid.FormatRef(t.Sheet, rg))
 	}
 	for _, c := range t.Columns {
 		defs = append(defs, strings.TrimSpace(Quote(c.Name)+" "+c.Type))
@@ -557,15 +669,13 @@ func load(db *sql.DB, t *Table) error {
 	}
 	defer stmt.Close()
 	args := make([]any, len(marks))
-	first := 1 // the first value column
-	if sections {
-		first = 2
-	}
 	for _, p := range t.parts {
 		for r := p.body.R1; r <= p.body.R2; r++ {
-			args[0] = int64(r)
+			if rows {
+				args[0] = int64(r)
+			}
 			if sections {
-				args[1] = p.heading
+				args[first-1] = p.heading
 			}
 			for i, c := range t.Columns {
 				args[first+i] = value(t.wb, t.sheet, r, c)
@@ -618,6 +728,10 @@ func explain(err error, tables, read []*Table) error {
 	case strings.Contains(msg, inSeveral):
 		_, names, _ := strings.Cut(msg, inSeveral)
 		return fmt.Errorf("several workbooks have a table of that name: say whose, %s", names)
+	case strings.Contains(msg, "readonly database"):
+		return fmt.Errorf("%w: SELECT what is wanted", ErrChanges)
+	case strings.Contains(msg, "too many columns"):
+		return fmt.Errorf("the result has more columns than the %d SQL takes: name those that are wanted", mostColumns)
 	case strings.Contains(msg, "too many attached"):
 		return errors.New("a query reads the workbooks it is given: it opens no other database, and writes none")
 	case strings.Contains(msg, "no such table"):

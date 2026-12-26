@@ -63,10 +63,10 @@ stdout '"change":\{"counts_omitted":true,"features_lost":0'
 exec sheets undo d.xlsx
 stdout '^change: .*, 1 feature lost, '
 exec sheets query d.xlsx 'select * from Data' --into Out
-stdout '^change: 9 cells written, '
+stdout '^change: 6 cells written, '
 shortform 15
 exec sheets --json query d.xlsx 'select * from Data' --into Out
-stdout '"change":\{"cells":9,'
+stdout '"change":\{"cells":6,'
 
 # A sort or move carrying formulas that had no result is nothing new; a
 # rewrite that keeps an error is not a new error, and one that makes

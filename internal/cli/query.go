@@ -49,7 +49,13 @@ Excel table name. Columns are the header labels; quote names with spaces:
 Values: numbers are numbers (percentages as fractions: 12.5% is 0.125),
 dates are ISO text ('2026-07-01', so date(), strftime() and comparisons
 work), errors and blanks are NULL. Total rows are left out. Each table has
-a _row column holding the sheet row of the record.
+a _row column holding the sheet row of the record, given where the SQL names it:
+* leaves it out.
+
+A query reads: it changes no file but with --into. For reading, up to 100 rows are
+printed; where a result has more and is not for a terminal, nothing is printed and the
+command fails, for what takes it would take a part for the whole. --format csv, tsv
+or json gives every row, and --limit as many as it says.
 
 A report laid out in sections under one header (a heading row such as
 "West", its lines, a subtotal; then "North", ...) is one table holding the
@@ -106,9 +112,19 @@ Nothing is written to the others.
 			if into != "" {
 				n = 0 // write every row
 			}
+			if a.json {
+				format = "json"
+			}
+			chosen := cmd.Flags().Changed("limit")
+			if format != "grid" && !chosen {
+				n = 0 // another program's: whole
+			}
 			res, err := query.Run(tables, args[1], n, own)
 			if errors.Is(err, query.ErrNoTables) {
 				return fmt.Errorf("%w; define one with --table name=Sheet!A1:D20", err)
+			}
+			if errors.Is(err, query.ErrChanges) {
+				return fmt.Errorf("%w; the commands set, write and rows delete change cells and rows, and --into writes a result", err)
 			}
 			if err != nil {
 				return err
@@ -128,14 +144,14 @@ Nothing is written to the others.
 				}
 				return nil
 			}
-			if a.json {
-				format = "json"
+			if res.More > 0 && !chosen && !a.tty {
+				return fmt.Errorf("the result has %d rows, and none is printed: narrow the query, or give --limit %d for the first, --format csv for all of them", n+res.More, n)
 			}
 			return a.printRows(res, format)
 		},
 	}
 	f := cmd.Flags()
-	f.IntVarP(&limit, "limit", "n", 100, "maximum rows to print")
+	f.IntVarP(&limit, "limit", "n", 100, "maximum rows to print; csv, tsv and json give all without it")
 	f.StringVar(&format, "format", "grid", "grid, tsv, csv or json")
 	f.StringVar(&into, "into", "", "write the result to Sheet (replacing it) or Sheet!A1")
 	f.StringArrayVar(&extra, "table", nil, "define a table: name=Sheet!A1:D20 (first row is the header)")

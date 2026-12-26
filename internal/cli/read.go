@@ -49,7 +49,8 @@ func (a *app) readCmd() *cobra.Command {
 		Long: `Print a range of cells. The range may be Sheet!A1:D20, Sheet, A1:D20 (first
 sheet), whole columns (Sheet!A:C) or whole rows (Sheet!5:20). Output is
 capped (--limit rows, --max-cols columns) and ends with the command for the
-next page.
+next page. --format csv and tsv, which other programs read, give all of the range
+where neither says otherwise.
 
 Values are shown plainly: ISO dates, percentages with %, numbers without
 thousands separators. --formulas shows formulas instead of their values.`,
@@ -69,6 +70,14 @@ thousands separators. --formulas shows formulas instead of their values.`,
 			if o.format != "grid" || a.json && !a.batch {
 				if err := idle(cmd, "here: only the grid cuts values, the other forms give them whole", "width"); err != nil {
 					return err
+				}
+			}
+			if !a.json && (o.format == "csv" || o.format == "tsv") {
+				if !cmd.Flags().Changed("limit") {
+					o.limit = 0
+				}
+				if !cmd.Flags().Changed("max-cols") {
+					o.maxCols = 0
 				}
 			}
 			wb, err := open(args[0])

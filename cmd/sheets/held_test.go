@@ -51,10 +51,14 @@ func heldMain() {
 	if len(stdin) > 0 {
 		in = bytes.NewReader(stdin)
 	}
-	var out bytes.Buffer
-	code := cli.Main(args, in, io.MultiWriter(os.Stdout, &out), os.Stderr)
+	var out, both bytes.Buffer // a program is given what is said beside the output with it
+	code := cli.Main(args, in, io.MultiWriter(os.Stdout, &out, &both), io.MultiWriter(os.Stderr, &both))
 	if compare != nil {
-		if err := compare(out.String(), code); err != nil {
+		err := compare(out.String(), code)
+		if err != nil && both.Len() > out.Len() {
+			err = compare(both.String(), code)
+		}
+		if err != nil {
 			fmt.Fprintf(os.Stderr, "HELD DIFFERS: %v\n", err)
 			code = 99
 		}
