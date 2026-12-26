@@ -174,7 +174,7 @@ var grammars = map[string]grammar{
 	"info":         {},
 	"find":         {flags: map[string]wordKind{"sheet": isSheet}, plain: "case exact formulas limit regex"},
 	"help":         {},
-	"query":        {flags: map[string]wordKind{"into": isBlock, "table": isTable}, plain: "format limit schema with"},
+	"query":        {flags: map[string]wordKind{"into": isBlock, "table": isTable}, plain: "format limit schema with leave-out-unknown"},
 	"diff":         {plain: "exit-code limit since"},
 	"agent-docs":   {},
 	"functions":    {},

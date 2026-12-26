@@ -271,7 +271,7 @@ var everyForms = map[string][]everyForm{
 	"table resize": forms(form("table resize Deals U!A1:[cut]«u.upto»"), form("table resize Deals U!A1:[ufree]«u.end»")), "table rename": forms(form("table rename Deals Sales")),
 	"table total": forms(form("table total Deals net=sum")), "table style": forms(form("table style Deals TableStyleMedium2")), "table remove": forms(form("table remove Deals")),
 	"check": forms(form("check"), form("check «S»![price]«a»")), "lint": forms(form("lint --sheet «S»")), "info": forms(form("info")), "find": forms(form("find «A» --sheet «S»")), "diff": forms(form("diff other.xlsx")), "agent-docs": forms(form("agent-docs sort")), "functions": forms(form("functions sum")),
-	"query": forms(form("query SELECT~name,price~FROM~\"«S»\"~ORDER~BY~price --into Q"), form("query SELECT~*~FROM~Deals~ORDER~BY~net --into Z!D1"), order("query SELECT~_row~FROM~Deals --into Q"),
+	"query": forms(form("query SELECT~name,price~FROM~\"«S»\"~ORDER~BY~price --into Q"), form("query SELECT~*~FROM~Deals~ORDER~BY~net --into Z!D1"), form("query SELECT~*~FROM~Deals~ORDER~BY~net --into Z!D1 --leave-out-unknown"), order("query SELECT~_row~FROM~Deals --into Q"),
 		form("query SELECT~*~FROM~x --table x=T!A1:[high]«t.end» --into Q"), form("query SELECT~d.name,o.*~FROM~Deals~d,other.S~o --with other.xlsx --into Q")),
 	// Those whose words do not tell: made again only where nothing moved.
 	"do": forms(everyForm{words: []string{"do"}, input: "set S!C3 1\n"}), "script": forms(everyForm{words: []string{"script"}, input: "workbook.getWorksheet('S').getRange('C3').setValue(1)"},
