@@ -61,19 +61,59 @@ stdout '^plain: 2 number format changes$'
 # Formulas in a CSV file are text to convert, and one nobody quoted is split at its commas, as
 # Excel splits it: it says so, and what it suggests works.
 exec sheets convert formulas.csv formulas.xlsx
-stdout 'warning: 1 formula in formulas.csv is split at its commas, as Excel splits what is not quoted: B2$'
-stdout 'warning: a CSV file holds values, so 3 formulas stayed text \(B3, B4\); sheets write formulas.xlsx ''formulas!A1'' -i formulas.csv enters them as formulas$'
-exec sheets write formulas.xlsx formulas!A1 -i formulas.csv
-exec sheets read formulas.xlsx B2:C4
-stdout '^2\t3\tz$'
-stdout '^4\t2\tz$'
+stdout 'warning: 1 formula in formulas.csv is split at the separators in it, as Excel splits what is not quoted: B2$'
+stdout 'warning: a CSV file holds values, so 3 formulas stayed text \(B3, B5\); sheets write formulas.xlsx ''formulas!A1'' -i formulas.csv --clear enters them as formulas$'
+exec sheets write formulas.xlsx formulas!A1 -i formulas.csv --clear
+exec sheets read formulas.xlsx A2:D6 --format csv
+cmp stdout entered.csv
+# A file that write reads otherwise gets no such command, and one it has to be told of its flag.
+exec sheets convert semi.csv semi.xlsx
+stdout 'so 1 formula stayed text; sheets set enters one as a formula$'
+exec sheets convert titled.csv titled.xlsx
+stdout '-i titled.csv --clear --from csv enters them'
+
+# A blank line of a CSV file is a row, as it is to convert and in Excel.
+exec sheets write rows.xlsx S!A1 -i prices.csv
+exec sheets read rows.xlsx S!A1:A4 --format csv
+cmp stdout prices.out
+exec sheets write rows.xlsx S!C1 -i blank.csv
+stdout '^wrote 4 rows × 2 cols to S!C1:D4'
 exec sheets convert plain.csv plain.xlsx
 ! stdout 'warning'
 -- formulas.csv --
 a,b
 1,=SUM(1,2),z
 2,"=SUM(1,2)",z
+
 3,=A3,z
+-- entered.csv --
+1,3,z,
+2,3,z,
+,,,
+3,2,z,
+,,,
+-- semi.csv --
+a;b
+1;=SUM(1;2)
+-- titled.csv --
+Title
+a,b
+1,=A3
+-- prices.csv --
+"Price"
+10
+
+30
+-- prices.out --
+Price
+10
+
+30
+-- blank.csv --
+k,v
+a,1
+
+b,2
 -- plain.csv --
 a,b
 =====,=> 5

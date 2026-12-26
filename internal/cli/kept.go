@@ -1,9 +1,11 @@
 package cli
 
 import (
+	"bytes"
 	"fmt"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
@@ -105,7 +107,7 @@ func keptIn(wb *grid.Workbook) []string {
 
 // formulaTexts says what became of the formulas in a CSV file that is made a workbook: they are
 // text, and one nobody quoted is in as many cells as it has commas, as in Excel.
-func formulaTexts(wb *grid.Workbook, from, to string) []string {
+func (a *app) formulaTexts(wb *grid.Workbook, from, to string) []string {
 	var whole, split []string
 	for _, s := range wb.Sheets {
 		s.Each(s.Used(), func(r, col int, c *grid.Cell) {
@@ -131,15 +133,74 @@ func formulaTexts(wb *grid.Workbook, from, to string) []string {
 		})
 	}
 	sheet := grid.QuoteSheet(wb.Sheets[0].Name)
-	enter := fmt.Sprintf("sheets write %s %s -i %s enters them as formulas", shellQuote(to), shellQuote(sheet+"!A1"), shellQuote(from))
+	enter := "sheets set enters one as a formula"
+	if how, ok := a.writesAs(wb.Sheets[0], from); ok && len(whole)+len(split) > 0 {
+		enter = fmt.Sprintf("sheets write %s %s -i %s --clear%s enters them as formulas", shellQuote(to), shellQuote(sheet+"!A1"), shellQuote(from), how)
+	}
 	var out []string
 	if len(split) > 0 {
 		out = append(out, fmt.Sprintf("%s in %s %s, as Excel splits what is not quoted: %s", plural(len(split), "formula"), from,
-			map[bool]string{true: "is split at its commas", false: "are split at their commas"}[len(split) == 1], listCells(split, 8)))
+			map[bool]string{true: "is split at the separators in it", false: "are split at the separators in them"}[len(split) == 1], listCells(split, 8)))
 	}
 	if len(whole)+len(split) > 0 {
 		out = append(out, fmt.Sprintf("a CSV file holds values, so %s stayed text%s; %s", plural(len(whole)+len(split), "formula"),
 			map[bool]string{true: " (" + listCells(whole, 8) + ")", false: ""}[len(whole) > 0], enter))
 	}
 	return out
+}
+
+// writesAs tells whether write reads the file at from as the sheet has it, but for its
+// formulas, and the flag it needs for that. It knows commas and tabs, in UTF-8: a file with
+// semicolons, say, would go into one column.
+func (a *app) writesAs(s *grid.Sheet, from string) (flag string, ok bool) {
+	data, err := a.readFile(from)
+	if err != nil || !utf8.Valid(data) {
+		return "", false
+	}
+	for _, f := range []string{"auto", "csv", "tsv"} {
+		rows, _, err := input.Table(bytes.NewReader(data), f, false)
+		if err != nil || len(rows) != s.Used().R2 {
+			continue
+		}
+		if same := func() bool {
+			for i, row := range rows {
+				col := 1
+				for _, v := range row {
+					c := s.At(i+1, col)
+					if c == nil {
+						c = &grid.Cell{}
+					}
+					col++
+					if v.Formula == "" {
+						if v.Kind != c.Kind || v.Num != c.Num || v.Text != c.Text || v.Bool != c.Bool {
+							return false
+						}
+						continue
+					}
+					f := strings.TrimPrefix(v.Formula, "=")
+					if formula.Check(f) != nil {
+						return false
+					}
+					if c.Text != "="+f { // in as many cells as it has commas
+						if !strings.HasPrefix("="+f, c.Text) || c.Text == "" {
+							return false
+						}
+						col += strings.Count(f, ",")
+					}
+				}
+				for ; col <= s.Used().C2; col++ {
+					if c := s.At(i+1, col); c != nil && !c.IsEmpty() {
+						return false
+					}
+				}
+			}
+			return true
+		}(); same {
+			if f != "auto" {
+				flag = " --from " + f
+			}
+			return flag, true
+		}
+	}
+	return "", false
 }
