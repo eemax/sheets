@@ -216,7 +216,7 @@ func clock(t string) (float64, grid.Format, bool) {
 		return 0, f, false
 	}
 	if h >= 24 {
-		f.Elapsed, f.Decimals = true, 1
+		f.Elapsed, f.Decimals = grid.Hours, 1
 	}
 	return (float64(h*3600+m*60) + sec) / 86400, f, true
 }

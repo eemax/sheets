@@ -139,6 +139,11 @@ Nothing is written to the others.
 				return err
 			}
 			if into != "" {
+				for _, t := range res.Read() {
+					if err := closed(t.Workbook().Path, t.Workbook()); err != nil {
+						return err
+					}
+				}
 				if err := a.hangs(res, leave); err != nil {
 					return err
 				}
@@ -386,7 +391,7 @@ func tellTexts(res *query.Result, w io.Writer) {
 			}
 			at := fmt.Sprintf("row %d of %s", r+1, res.Columns[c])
 			if n, ok := res.Raw(r, c).(float64); ok { // time that counts on
-				u.value(at, &grid.Cell{Kind: grid.Number, Num: n}, grid.Format{Kind: grid.Time, Elapsed: true}, s, false)
+				u.value(at, &grid.Cell{Kind: grid.Number, Num: n}, grid.Format{Kind: grid.Time, Elapsed: grid.Hours}, s, false)
 			}
 			if is, _, found := res.Kind(r, c); found && is.Is == grid.Text && !is.Several {
 				u.text(at, s)
@@ -480,6 +485,7 @@ func (l *intoLost) said() []string {
 // where it came from one. named is the format of the column whose name the result's has.
 func intoCell(res *query.Result, row, col int, named grid.Format, lost *intoLost) input.Value {
 	was, passed, found := res.Kind(row, col)
+	unit := res.Elapsed(col)
 	number := func(n float64) input.Value {
 		v := input.Value{Kind: grid.Number, Num: n}
 		switch {
@@ -487,7 +493,12 @@ func intoCell(res *query.Result, row, col int, named grid.Format, lost *intoLost
 			return input.Value{Kind: grid.Bool, Bool: n != 0}
 		case passed && found && was.Is == grid.Number:
 			v.Fmt = was.Format
-		case named.Elapsed:
+		case unit != grid.NotElapsed:
+			v.Fmt = grid.Format{Kind: grid.Time, Elapsed: unit, Decimals: 1}
+			if s := math.Round(n * 86400); unit == grid.Hours && math.Mod(s, 60) == 0 {
+				v.Fmt.Decimals = 0
+			}
+		case named.Elapsed != grid.NotElapsed && found && !was.Several && was.Format.Elapsed != grid.NotElapsed:
 			v.Fmt = named
 		case named.Kind == grid.Currency || named.Kind == grid.Percent:
 			v.Fmt = grid.Format{Kind: named.Kind, Symbol: named.Symbol, Decimals: 2}

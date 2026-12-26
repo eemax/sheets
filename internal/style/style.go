@@ -106,8 +106,8 @@ func NumFmt(f grid.Format, plain bool) string {
 	case grid.DateTime:
 		return "yyyy-mm-dd hh:mm"
 	case grid.Time:
-		if f.Elapsed {
-			return "[h]:mm" + map[bool]string{true: ":ss"}[f.Decimals > 0]
+		if f.Elapsed != grid.NotElapsed {
+			return f.Elapsed.Code(f.Decimals > 0)
 		}
 		if f.Decimals > 0 {
 			return "hh:mm:ss"

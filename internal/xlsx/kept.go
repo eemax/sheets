@@ -211,7 +211,7 @@ func (x *xfs) notShown(sheet string, row, col, id int, v input.Value, stayed, da
 		case grid.DateTime:
 			return k, !date || !clock
 		}
-		if v.Fmt.Elapsed && !grid.ClassifyFormat(k.Code).Elapsed {
+		if v.Fmt.Elapsed != grid.NotElapsed && grid.ClassifyFormat(k.Code).Elapsed == grid.NotElapsed {
 			return k, true // 36:00 as 12:00
 		}
 		return k, !clock || !p.Hour && !p.Minute && !p.Second || p.Year || p.Month || p.Day

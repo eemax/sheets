@@ -89,7 +89,54 @@ stdout '^note: row 4 \(Total\) sums up the others, and is left out$'
 exec sheets set t.xlsx 'S[Units]' 3
 stdout '^note: row 4 \(Total\) sums up the others, and is left out$'
 exec sheets chart add t.xlsx S --subtitle pieces
-stdout '^note: row 4 \(Total\) sums up the others, and is left out$'
+stdout '^note: row 4 \(Total\) is left out for its label, though its 17 is not the sum of the rows above \(6\)$'
+
+# One that only says Total is left out for that, with its figure where it is another.
+exec sheets set t.xlsx S!B4 99
+exec sheets query t.xlsx 'SELECT SUM(Units) FROM S'
+stdout '^note: row 4 \(Total\) of S is left out for its label, though its 99 is not the sum of the rows above \(6\)$'
+exec sheets sort t.xlsx S Customer
+stdout '^note: row 4 \(Total\) is left out for its label, though its 99 is not the sum of the rows above \(6\)$'
+
+# Each row of a summary sums up a sheet of its own: the last is a record too.
+stdin summary.tsv
+exec sheets write t.xlsx Regions
+exec sheets query t.xlsx 'SELECT COUNT(*) FROM Regions'
+stdout '^3$'
+! stdout note
+
+# Minutes and seconds that count on are shown as Excel shows them, and given to SQL's reader
+# and to a CSV file as hours, minutes and seconds.
+stdin laps.tsv
+exec sheets write laps.xlsx L
+exec sheets style laps.xlsx L!B2:B3 'format=[m]:ss'
+exec sheets style laps.xlsx L!C2:C3 'format=[s]'
+exec sheets read laps.xlsx L
+stdout '^2\tx\t90:00\t5400$'
+stdout '^3\ty\t1:30\t90$'
+exec sheets read laps.xlsx L --format csv
+stdout '^x,1:30:00,1:30:00$'
+stdout '^y,0:01:30,0:01:30$'
+! stderr .
+exec sheets --json query laps.xlsx --schema
+stdout '"elapsed":"minutes"'
+stdout '"elapsed":"seconds"'
+exec sheets query laps.xlsx 'SELECT Name, Lap FROM L' --into Copy
+exec sheets read laps.xlsx Copy
+stdout '^2\tx\t90:00$'
+
+# The best is a number, not the text among them; what counts the text says so.
+exec sheets query b.xlsx 'SELECT Name FROM D ORDER BY Score DESC LIMIT 1'
+stdout '^Cy$'
+exec sheets query b.xlsx 'SELECT COUNT(Score) FROM D'
+stdout '^note: Score holds text among its numbers \(B3 "n/a"\), and COUNT\(Score\) counts it too: COUNT\(Score\+0\) counts the numbers alone$'
+exec sheets query b.xlsx 'SELECT Score/10 AS b, COUNT(*) FROM D GROUP BY b'
+stdout '^note: GROUP BY Score/10 goes by each fraction, .*: CAST\(Score/10 AS INTEGER\) goes by the whole part$'
+
+# A sum of elapsed time goes into a sheet as elapsed time, and a count of it as a number.
+exec sheets query b.xlsx 'SELECT SUM(Hours) AS All_, MAX(Hours) AS Most, COUNT(Hours) AS Hours FROM D' --into Time
+exec sheets read b.xlsx Time
+stdout '^2\t99:30\t54:30\t3$'
 
 # A result goes out without the noise of binary arithmetic, and is no text.
 exec sheets set noise.xlsx S!A1 N S!A2 '=100.01-100.05' S!A3 '=0.1+0.2' S!A4 0.30000000000000004
@@ -127,3 +174,12 @@ Customer	Units
 Acme	10
 Bolt	7
 Total	17
+-- summary.tsv --
+Region	Units
+East	=SUM(S!B2:B3)
+North	=SUM(S!B2:B2)
+West	=SUM(S!B3:B3)
+-- laps.tsv --
+Name	Lap	Same
+x	0.0625	0.0625
+y	0.00104166666666667	0.00104166666666667

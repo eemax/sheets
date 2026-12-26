@@ -25,7 +25,7 @@ func openCSV(path string, data []byte, manner any) (*grid.Workbook, error) {
 	wb := f.Workbook(delim.SheetName(path))
 	wb.Path = path
 	wb.Size = int64(len(data))
-	wb.Told = f.Told()
+	wb.Told, wb.OpenQuote = f.Told(), f.Open
 	return wb, nil
 }
 

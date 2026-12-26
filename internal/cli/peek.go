@@ -196,7 +196,7 @@ func peekCol(wb *grid.Workbook, c analyze.Column) peekColumn {
 	kind := c.Kind
 	show := func(v float64) string {
 		if kind.IsTemporal() {
-			return grid.FormatTemporal(v, grid.Format{Kind: kind, Elapsed: c.Elapsed}, wb.Date1904)
+			return grid.FormatTemporal(v, grid.Format{Kind: kind, Elapsed: c.Elapsed, Decimals: 1}, wb.Date1904)
 		}
 		if kind == grid.Percent {
 			return roundStat(v*100) + "%"
@@ -255,7 +255,7 @@ func roundStat(v float64) string {
 
 func jsonNum(v float64, c analyze.Column, wb *grid.Workbook) any {
 	if c.Kind.IsTemporal() {
-		return grid.FormatTemporal(v, grid.Format{Kind: c.Kind, Elapsed: c.Elapsed}, wb.Date1904)
+		return grid.FormatTemporal(v, grid.Format{Kind: c.Kind, Elapsed: c.Elapsed, Decimals: 1}, wb.Date1904)
 	}
 	return v
 }

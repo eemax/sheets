@@ -28,7 +28,9 @@
   numbers without thousands separators, TRUE/FALSE, error codes like
   #DIV/0!. Numbers show up to 15 significant digits, without the noise of
   binary arithmetic (24836587.21, not 24836587.2099999); the file keeps
-  every digit.
+  every digit. Time that counts on is in the unit Excel shows it in: an hour and a half is
+  90:00 as `[m]:ss` and 5400 as `[s]`. CSV, `--json` and queries have it as hours, minutes and
+  seconds (1:30:00), which is how to type it.
 - Formula results come from the file. When `sheets` saves, it recomputes
   every formula the change reaches with its own calculator and stores the
   result, so pandas, previews and other tools read current numbers, never

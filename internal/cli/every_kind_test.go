@@ -76,7 +76,7 @@ func heldAs(wb *grid.Workbook, s *grid.Sheet, row, col int) string {
 		kind := "number"
 		if f.Kind.IsTemporal() {
 			kind = "moment"
-			if f.Elapsed {
+			if f.Elapsed != grid.NotElapsed {
 				kind = "elapsed"
 			}
 			return fmt.Sprintf("%s %.6f", kind, c.Num) // to a tenth of a second

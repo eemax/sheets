@@ -17,6 +17,7 @@ import (
 	"github.com/eemax/sheets/internal/analyze"
 	"github.com/eemax/sheets/internal/book"
 	"github.com/eemax/sheets/internal/grid"
+	"github.com/eemax/sheets/internal/input"
 	"github.com/eemax/sheets/internal/undo"
 	"github.com/eemax/sheets/internal/words"
 	"github.com/eemax/sheets/internal/xlsx"
@@ -131,9 +132,17 @@ func (a *app) tellLeft(done bool) {
 	}
 	for _, t := range a.leaves {
 		if done {
-			fmt.Fprintf(to, "note: %s sums up the others, and is left out\n", t)
+			fmt.Fprintf(to, "note: %s\n", t)
 		}
 	}
+}
+
+// closed refuses to make anything of a CSV file whose quote is never closed.
+func closed(path string, wb *grid.Workbook) error {
+	if wb.OpenQuote == 0 {
+		return nil
+	}
+	return fmt.Errorf("nothing was written: %s: %w", path, input.OpenQuote(wb.OpenQuote))
 }
 
 // leftOut has it said that a total row right below r is not taken with the rows of a table,

@@ -23,7 +23,8 @@
   enters them as formulas.
 - An edit that would make the rest of a CSV file read otherwise, or lose what a field
   cannot say, is refused with the cells it is about; so is a file whose quote is never closed,
-  which reading commands tell of.
+  which reading commands tell of: nothing is made of it either (`convert`, `query --into`,
+  `sheet copy --from`).
 - `convert` to CSV refuses a sheet with results nobody knows, and names them:
   `--leave-out-unknown` leaves their fields empty. Onto a file that is there, it says what
   it replaced.

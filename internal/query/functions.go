@@ -19,6 +19,7 @@ const (
 	asNumber  = "sheets_num"  // a number, or a text that reads as one; else NULL
 	asDay     = "sheets_day"  // a date or a time; else NULL
 	asLeading = "sheets_lead" // what CAST finds a number in; else NULL
+	wordsLast = "sheets_last" // the key before one of a sort: words after numbers and dates
 	ours      = "sheets_"     // before round, which is Excel's then
 	divided   = "*1.0/"       // 3/4 is 0.75, as in a sheet, and not 0
 )
@@ -46,6 +47,20 @@ func init() {
 			return nil
 		}
 		return noBlob(v)
+	})
+	sqlite.MustRegisterDeterministicScalarFunction(wordsLast, 3, func(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
+		switch v := args[0].(type) {
+		case nil:
+			if args[1] == int64(1) {
+				return int64(2), nil
+			}
+			return int64(-1), nil
+		case string:
+			if args[2] == int64(0) || !isMoment(v) {
+				return int64(1), nil
+			}
+		}
+		return int64(0), nil
 	})
 	one("abs", func(v driver.Value) driver.Value {
 		if s, ok := v.(string); ok {
@@ -125,7 +140,7 @@ var ourRound = regexp.MustCompile(`(?i)\b` + ours + `(round)\b`)
 // unwrapped has SQL, or what SQLite says of it, as the person wrote it.
 func unwrapped(text string) string {
 	text = ourRound.ReplaceAllString(strings.ReplaceAll(text, divided, "/"), "$1")
-	for _, fn := range []string{asNumber, asDay, asLeading} {
+	for _, fn := range []string{wordsLast, asNumber, asDay, asLeading} {
 		for from := 0; ; {
 			i := strings.Index(text[from:], fn+"(")
 			if i < 0 {
@@ -144,7 +159,9 @@ func unwrapped(text string) string {
 				}
 			})
 			inside := i + len(fn) + 1
-			if end < 0 {
+			if fn == wordsLast && end >= 0 {
+				text = text[:i] + strings.TrimPrefix(text[end+1:], ", ")
+			} else if end < 0 {
 				text = text[:i] + text[inside:]
 			} else {
 				text = text[:i] + text[inside:end] + text[end+1:]

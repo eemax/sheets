@@ -68,6 +68,9 @@ func (a *app) otherBook(from string) (o xlsx.Other, err error) {
 		if err != nil {
 			return o, err
 		}
+		if err := closed(from, wb); err != nil {
+			return o, err
+		}
 		a.wrong(from, wb)
 		if o.Data, err = xlsx.FromWorkbook(wb); err != nil {
 			return o, err

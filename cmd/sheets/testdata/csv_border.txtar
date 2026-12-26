@@ -52,8 +52,26 @@ exec sheets read open.csv
 stderr 'warning: open.csv: a quote opens on line 2 and is never closed'
 ! exec sheets write open.xlsx S!A1 -i open.csv
 stderr 'a quote opens on line 2'
-exec sheets convert open.csv open.xlsx
+# Nor is anything made of it, whichever way it would go into another file.
+! exec sheets convert open.csv open.xlsx
+stderr 'nothing was written: open.csv: a quote opens on line 2'
+! exec sheets convert open.csv open.tsv
+! exec sheets convert before.csv like.csv --like open.csv
+! exists open.xlsx
+! exists open.tsv
+! exists like.csv
+stdin money.csv
+exec sheets write into.xlsx M!A1
+cp into.xlsx was.xlsx
+! exec sheets sheet copy into.xlsx open --from open.csv
+stderr 'nothing was written: open.csv: a quote opens on line 2'
+! exec sheets query into.xlsx --with q=open.csv 'SELECT * FROM q.open' --into Q
+stderr 'nothing was written: .*open.csv: a quote opens on line 2'
+cmp into.xlsx was.xlsx
+exec sheets query into.xlsx --with q=open.csv 'SELECT COUNT(*) FROM q.open'
+stdout '^1$'
 stderr 'a quote opens on line 2'
+exec sheets query into.xlsx --with q=open.csv 'SELECT Key FROM M' --into Keys
 
 # A word in quotes begins a field, and ends nothing but itself, whatever way the file comes in.
 exec sheets query quoted.csv 'SELECT COUNT(*), SUM(qty) FROM quoted'

@@ -134,10 +134,11 @@ func ShowNumber(v float64) string {
 
 // FormatTemporal renders a date/time serial in ISO style, as its format has it: a date alone
 // where that shows no time. Time that counts on is hours, however many: 36:00. What is no day
-// of Excel's, which shows it as ####, is the number.
+// of Excel's, which shows it as ####, is the number. As minutes ([m]:ss) an hour and a half is
+// 90:00, and as seconds ([s]) 5400, as Excel shows them: ExactTemporal says it for a reader.
 func FormatTemporal(serial float64, f Format, date1904 bool) string {
-	if f.Kind == Time && f.Elapsed {
-		return hours(serial, time.Second)
+	if f.Kind == Time && f.Elapsed != NotElapsed {
+		return elapsed(serial, f)
 	}
 	if !isDay(serial, date1904) {
 		return FormatNumber(serial)
@@ -210,6 +211,27 @@ func hours(days float64, unit time.Duration) string {
 	return t
 }
 
+// elapsed renders time that counts on in the unit of its format, to the second: 36:00, 90:00
+// as minutes, 5400 as seconds.
+func elapsed(days float64, f Format) string {
+	n := math.Round(math.Abs(days) * 86400)
+	if f.Elapsed == Hours || n >= 1<<53 || math.IsNaN(n) {
+		return hours(days, time.Second)
+	}
+	s := int64(n)
+	t := strconv.FormatInt(s, 10)
+	if f.Elapsed == Minutes {
+		t = strconv.FormatInt(s/60, 10)
+		if s%60 != 0 || f.Decimals > 0 {
+			t += ":" + twoDigits(s%60)
+		}
+	}
+	if days < 0 && s > 0 {
+		t = "-" + t
+	}
+	return t
+}
+
 func twoDigits(n int64) string { return string([]byte{byte('0' + n/10%10), byte('0' + n%10)}) }
 
 // sameTime is how far two serials of one moment may be apart: less than a microsecond, which
@@ -221,13 +243,18 @@ func SameTime(a, b float64) bool { return math.Abs(a-b) <= sameTime }
 
 // ExactTemporal is FormatTemporal with all the number holds, whatever its format hides: for
 // a value that goes to a file, or a query. A date has its time, a time of day past midnight its
-// day, and both the parts of a second there are, to the microsecond.
+// day, and both the parts of a second there are, to the microsecond. Time that counts on is
+// hours, minutes and seconds, whatever unit its format counts in: 90:00 would be read as 90 hours.
 func ExactTemporal(serial float64, f Format, date1904 bool) string {
-	if f.Kind == Time && (f.Elapsed || serial < 0 || serial >= 1 && serial < MostHours/24.0) {
+	if f.Kind == Time && (f.Elapsed != NotElapsed || serial < 0 || serial >= 1 && serial < MostHours/24.0) {
 		for unit := time.Second; ; unit /= 1000 {
 			per := float64(24 * time.Hour / unit)
 			if unit == time.Microsecond || SameTime(math.Round(math.Abs(serial)*per)/per, math.Abs(serial)) {
-				return hours(serial, unit)
+				t := hours(serial, unit)
+				if f.Elapsed > Hours && strings.Count(t, ":") == 1 {
+					t += ":00" // 1:30 of a column of minutes would be taken for a minute and a half
+				}
+				return t
 			}
 		}
 	}

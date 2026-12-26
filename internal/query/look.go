@@ -35,6 +35,7 @@ type source struct {
 
 	numbers, texts, moments int // moments: dates and times
 	elapsed                 int // of the numbers: time that counts on
+	fractions               int // of the numbers: those that are not whole
 	words                   int // of the texts: those that read as no number
 	dated                   bool
 	first                   []string // of the words, for a note
@@ -65,6 +66,7 @@ type looked struct {
 	saidOf  []string
 	edits   []edit
 	wrapped map[span]bool
+	keys    []sortKey
 }
 
 type edit struct {
@@ -179,6 +181,7 @@ func (t *Table) look(sources []*source) {
 			continue
 		}
 		classes := map[class]bool{}
+		var days []string // texts that say a date
 		for _, p := range t.parts {
 			for r := p.body.R1; r <= p.body.R2; r++ {
 				cell := t.wb.Value(t.sheet, r, s.c.col)
@@ -203,17 +206,29 @@ func (t *Table) look(sources []*source) {
 					s.texts++
 					s.dated = s.dated || isMoment(v)
 					if v != "" && numberIn(v) == nil {
+						word := fmt.Sprintf("%s %q", grid.CellName(r, s.c.col), grid.Truncate(v, 20))
+						if isMoment(v) {
+							days = append(days, word)
+							continue
+						}
 						if s.words++; s.words <= 2 {
-							s.first = append(s.first, fmt.Sprintf("%s %q", grid.CellName(r, s.c.col), grid.Truncate(v, 20)))
+							s.first = append(s.first, word)
 						}
 					}
 				default:
 					s.numbers++
-					if cell.Kind == grid.Number && t.wb.FormatOf(cell).Elapsed {
+					if _, whole := v.(int64); !whole {
+						s.fractions++
+					}
+					if cell.Kind == grid.Number && s.c.countsOn(t.wb.FormatOf(cell)) {
 						s.elapsed++
 					}
 				}
 			}
+		}
+		if s.numbers > 0 { // else a text that says a date is one, as the others are
+			s.words += len(days)
+			s.first = append(s.first, days[:min(len(days), max(0, 2-len(s.first)))]...)
 		}
 		if len(classes) > 1 {
 			s.alike()
@@ -226,7 +241,7 @@ func (t *Table) look(sources []*source) {
 type class struct {
 	is      grid.Kind
 	format  grid.FormatKind
-	elapsed bool
+	elapsed grid.Elapsed
 }
 
 func (t *Table) classOf(row, col int) class {
@@ -580,26 +595,32 @@ func (l *looked) rewrite() {
 			if ok && ok2 {
 				l.compared(left, right)
 			}
-		case t.is("desc") && i > 0:
-			if s, ok := l.before(i - 1); ok {
-				_, of := l.sortOf(s)
-				l.passes(of)
+		case t.is("order", "group") && i+2 < len(l.ts) && l.ts[i+1].is("by"):
+			if t.is("order") {
+				l.ordered(i)
+			} else {
+				l.binned(i)
 			}
 		case t.is("(") && i > 0:
 			l.called(i)
 		}
 	}
+	l.sortEdits()
+	l.keyed()
+	for _, s := range l.list {
+		if s.used && s.elapsed > 0 && l.decides[s] {
+			l.note("%s holds elapsed time, which is a number of days in what SQL calculates: %s*24 is hours", s.said(), Quote(s.c.Name))
+		}
+	}
+}
+
+func (l *looked) sortEdits() {
 	sort.SliceStable(l.edits, func(i, j int) bool {
 		if l.edits[i].at != l.edits[j].at {
 			return l.edits[i].at < l.edits[j].at
 		}
 		return l.edits[i].order < l.edits[j].order
 	})
-	for _, s := range l.list {
-		if s.used && s.elapsed > 0 && l.decides[s] {
-			l.note("%s holds elapsed time, which is a number of days in what SQL calculates: %s*24 is hours", s.said(), Quote(s.c.Name))
-		}
-	}
 }
 
 func (l *looked) unsigned(i int) int {
@@ -623,7 +644,8 @@ func (l *looked) called(open int) {
 	if l.ts[from].is("distinct", "all") {
 		from++
 	}
-	args, depth := 1, 0
+	depth := 0
+	args := map[int]bool{from - 1: true, to: true} // what stands before and after each
 	end := to - 1
 	for i := from; i < to; i++ {
 		switch t := l.ts[i]; {
@@ -632,12 +654,12 @@ func (l *looked) called(open int) {
 		case t.is(")", "end"):
 			depth--
 		case t.is(",") && depth == 0:
-			args++
+			args[i] = true
 		case t.is("as") && depth == 0 && fn.low == "cast":
 			end = i - 1
 		}
 	}
-	if end < from || args > 1 {
+	if end < from || len(args) > 2 && fn.low != "max" && fn.low != "min" {
 		return
 	}
 	whole := span{from, end}
@@ -662,6 +684,21 @@ func (l *looked) called(open int) {
 		}
 	case "abs", "round":
 		l.passes(of)
+	case "count":
+		for _, c := range of {
+			if kind != isMixed && kind != isDays || c.words == 0 || c.numbers+c.moments == 0 {
+				continue
+			}
+			alone := l.text(whole) + "+0"
+			if kind == isDays {
+				alone = "date(" + l.text(whole) + ")"
+			}
+			if from > open+1 {
+				alone = l.ts[open+1].low + " " + alone
+			}
+			said := l.text(span{open - 1, to})
+			l.note("%s holds text among its %s (%s), and %s counts it too: COUNT(%s) counts the %s alone", c.said(), c.among(), strings.Join(c.first, ", "), said, alone, c.among())
+		}
 	case "max", "min":
 		for i := from; i <= end; i++ {
 			if len(l.name(i)) == 0 {
@@ -671,8 +708,8 @@ func (l *looked) called(open int) {
 			for first-2 >= from && l.ts[first-1].is(".") {
 				first -= 2
 			}
-			if !(first == from || l.ts[first-1].is("then", "else") || l.ts[first-1].is("(", ",") && l.among(first)) ||
-				!(i == end || l.ts[i+1].is("when", "else", "end") || l.ts[i+1].is(")", ",") && l.among(first)) {
+			if !(args[first-1] || l.ts[first-1].is("then", "else") || l.ts[first-1].is("(", ",") && l.among(first)) ||
+				!(args[i+1] || l.ts[i+1].is("when", "else", "end") || l.ts[i+1].is(")", ",") && l.among(first)) {
 				continue
 			}
 			switch kind, of := l.sortOf(span{first, i}); kind {
@@ -819,11 +856,11 @@ func (res *Result) show(l *looked) {
 				continue
 			}
 			if s.elapsed < s.numbers {
-				if k, _, found := res.Kind(i, c); !found || k.Several || !k.Format.Elapsed {
+				if k, _, found := res.Kind(i, c); !found || k.Several || !s.c.countsOn(k.Format) {
 					continue
 				}
 			}
-			r[c] = grid.ExactTemporal(days, grid.Format{Kind: grid.Time, Elapsed: true}, false)
+			r[c] = grid.ExactTemporal(days, grid.Format{Kind: grid.Time, Elapsed: max(s.c.Elapsed, grid.Hours)}, false)
 		}
 	}
 }
@@ -871,6 +908,13 @@ func (res *Result) Kind(row, col int) (k Kind, passed, ok bool) {
 
 // Raw is a value as SQL has it.
 func (res *Result) Raw(row, col int) any { return res.raw[row][col] }
+
+// Read gives the tables the SQL read.
+func (res *Result) Read() []*Table { return res.look.read }
+
+// Elapsed is the unit in which a column of the result counts time: that of the column of a
+// table it is, or whose sum, average, least or most.
+func (res *Result) Elapsed(col int) grid.Elapsed { return res.look.elapsed(col) }
 
 // Dated tells whether a column the SQL read holds texts that look like dates.
 func (res *Result) Dated() bool {

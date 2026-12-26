@@ -35,7 +35,9 @@ edit with `to finish:` lines: run those commands, or the edit is half done.
   numbers without thousands separators, TRUE/FALSE, error codes like
   #DIV/0!. Numbers show up to 15 significant digits, without the noise of
   binary arithmetic (24836587.21, not 24836587.2099999); the file keeps
-  every digit.
+  every digit. Time that counts on is in the unit Excel shows it in: an hour and a half is
+  90:00 as `[m]:ss` and 5400 as `[s]`. CSV, `--json` and queries have it as hours, minutes and
+  seconds (1:30:00), which is how to type it.
 - Formula results come from the file. When `sheets` saves, it recomputes
   every formula the change reaches with its own calculator and stores the
   result, so pandas, previews and other tools read current numbers, never
@@ -95,7 +97,9 @@ edit with `to finish:` lines: run those commands, or the edit is half done.
   comparisons work. TRUE is 1, a blank NULL. `_row`, there when you name it
   (`*` leaves it out), is the sheet row of a record, for going back to the cells.
 - It reckons as Excel does, not as SQLite: `1/2` is 0.5, and a text among numbers (`n/a`)
-  is no 0: sums, averages and comparisons leave it out, and a note says so.
+  is no 0: sums, averages and comparisons leave it out, a sort puts it after the numbers
+  whichever way it goes, and a note says so. `COUNT(Score)` counts it, `COUNT(Score+0)` does
+  not. So `GROUP BY Units/10` goes by fractions: `CAST(Units/10 AS INTEGER)` is for tens.
 - **A cell without a value is NULL to the SQL, and named:** an unknown result shows as `?`, an
   error as itself, and a note lists the cells (`no_value` in `--json`, with `at`
   where a null stands for one; the rest is in `columns` and `rows`). A sum over such a column
@@ -103,7 +107,8 @@ edit with `to finish:` lines: run those commands, or the edit is half done.
   have values or you say `--leave-out-unknown`.
 - Total rows are left out, and a note says which. A row is one by its figures, sums of
   the rows above, or by a label that says Total and no more: a customer called
-  Total Energies stays in.
+  Total Energies stays in. The note gives the figure of one left out for its label that is
+  not the sum: look whether it is a record.
 - A result over 100 rows prints nothing as text and fails, so that no part
   passes for the whole: `--format csv|tsv|json` gives every row and every digit, `--limit` as
   many rows as it says.
@@ -625,7 +630,8 @@ cells. Excel 365 comment threads are listed but cannot be changed.
   enters them as formulas.
 - An edit that would make the rest of a CSV file read otherwise, or lose what a field
   cannot say, is refused with the cells it is about; so is a file whose quote is never closed,
-  which reading commands tell of.
+  which reading commands tell of: nothing is made of it either (`convert`, `query --into`,
+  `sheet copy --from`).
 - `convert` to CSV refuses a sheet with results nobody knows, and names them:
   `--leave-out-unknown` leaves their fields empty. Onto a file that is there, it says what
   it replaced.

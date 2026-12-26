@@ -182,8 +182,8 @@ func CellOf(wb *grid.Workbook, c *grid.Cell) (Cell, bool) {
 			f = wb.Formats[c.Fmt]
 			out.Shown = grid.Display(c, f, wb.Date1904)
 			f.Code = map[grid.FormatKind]string{grid.Date: "yyyy-mm-dd", grid.DateTime: "yyyy-mm-dd hh:mm:ss", grid.Time: "hh:mm:ss"}[f.Kind]
-			if f.Elapsed {
-				f.Code = "[h]:mm:ss"
+			if f.Elapsed != grid.NotElapsed {
+				f.Code = f.Elapsed.Code(true)
 			}
 		} else {
 			out.Shown = engine.FormatNumber(c.Num, f.Code, wb.Date1904)

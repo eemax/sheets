@@ -147,6 +147,8 @@ and CSV files without Excel. Module `github.com/eemax/sheets`.
 - **A query** looks at what it is about to read first (`internal/query/look.go`: cells without a
   value, texts among numbers), and gives SQLite the SQL with functions of its own around what may be
   such a text (`functions.go`, `tokens.go`): a person never sees them (`TestAskedComesBack`).
+  A sort, a group and the unit of a result are looked after in `order.go`: what is put in the SQL
+  there is a key before the person's own, never another in its place.
 - **What is unknown stays so:** a command that saves a result made of values asks whether one it read
   has none, and refuses without `--leave-out-unknown` (`query --into`, `convert`, `script`).
 - **Two versions of a file** are compared by `internal/diff` alone, for `diff` and for `check --against`:
@@ -179,7 +181,7 @@ and CSV files without Excel. Module `github.com/eemax/sheets`.
   (openpyxl, XlsxWriter). To add one without churning the others,
   generate into a temporary folder and copy only the new file.
 - **Checks** before calling work done:
-  - `go vet ./...` and `go test ./...`;
+  - `go vet ./...` and `go test -timeout 60m ./...` (on three cores it takes more than Go's ten minutes);
   - `SHEETS_STREAM=always go test ./cmd/... ./internal/xlsx/... ./internal/cli/...`;
   - `go test -race` on what you touched.
 

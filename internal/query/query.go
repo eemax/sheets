@@ -70,7 +70,7 @@ type Column struct {
 	Kind   string `json:"kind"` // what the cells hold: integer, currency, date, ...
 	Symbol string `json:"symbol,omitempty"`
 	// Elapsed: time that counts on past a day, as 36:00. In SQL a number of days.
-	Elapsed bool `json:"elapsed,omitempty"`
+	Elapsed grid.Elapsed `json:"elapsed,omitempty"`
 	col     int
 }
 
@@ -187,7 +187,7 @@ func build(wb *grid.Workbook, s *grid.Sheet, reg analyze.Region, name string, mo
 		case "date", "datetime", "time", "text":
 			col.Type = "TEXT"
 		}
-		if c.Elapsed {
+		if c.Elapsed != grid.NotElapsed {
 			col.Type = "REAL"
 		}
 		if col.Kind == "" {
@@ -722,22 +722,48 @@ func (t *Table) noted() []string {
 	return append(t.hidden(), t.leftOut()...)
 }
 
+// countsOn tells whether a number of this format is elapsed time in the column.
+func (c Column) countsOn(f grid.Format) bool {
+	return f.Elapsed != grid.NotElapsed || f.Kind == grid.Time && c.Elapsed != grid.NotElapsed
+}
+
+// Workbook is the one the table is of.
+func (t *Table) Workbook() *grid.Workbook { return t.wb }
+
 // leftOut says which rows are no records of the table, for summing up the others.
 func (t *Table) leftOut() []string {
-	if len(t.totals) == 0 {
-		return nil
+	const most = 3
+	var sums, out []string // the rows that sum up others, and what is said of the rest
+	more := 0
+	for _, r := range t.totals {
+		named := analyze.TotalNamed(t.sheet, r, t.parts[0].body)
+		var blocks []grid.Range
+		for _, p := range t.parts {
+			if p.body.R1 < r {
+				blocks = append(blocks, p.body)
+			}
+		}
+		if why := analyze.WhyLeftOut(t.wb, t.sheet, r, blocks); why == analyze.SumsUp {
+			sums = append(sums, strings.TrimPrefix(named, "row "))
+		} else if len(out) < most {
+			out = append(out, named+" of "+t.Said()+why)
+		} else {
+			more++
+		}
 	}
-	var rows []string
-	for _, r := range t.totals[:min(3, len(t.totals))] {
-		rows = append(rows, strings.TrimPrefix(analyze.TotalNamed(t.sheet, r, t.parts[0].body), "row "))
+	if more > 0 {
+		out = append(out, fmt.Sprintf("%d more rows of %s are left out for their labels", more, t.Said()))
 	}
-	if n := len(t.totals) - len(rows); n > 0 {
-		rows = append(rows, fmt.Sprintf("%d more", n))
+	switch n := len(sums); {
+	case n == 1:
+		out = append(out, "row "+sums[0]+" of "+t.Said()+analyze.SumsUp)
+	case n > 1:
+		if n > most {
+			sums = append(sums[:most], fmt.Sprintf("%d more", n-most))
+		}
+		out = append(out, fmt.Sprintf("rows %s of %s sum up others, and are left out", strings.Join(sums, ", "), t.Said()))
 	}
-	if len(t.totals) == 1 {
-		return []string{fmt.Sprintf("row %s of %s sums up the others, and is left out", rows[0], t.Said())}
-	}
-	return []string{fmt.Sprintf("rows %s of %s sum up others, and are left out", strings.Join(rows, ", "), t.Said())}
+	return out
 }
 
 // mostColumns is how many columns SQLite takes in a table or a result.
@@ -820,6 +846,9 @@ func load(db *sql.DB, t *Table, numbers *rowNumbers, look *looked, marked bool) 
 // read it) with all they hold, percentages as fractions, errors and blanks as NULL. Time that
 // counts on, as 36:00, is a number of days: as text 9:00 would come after 36:00, and nothing
 // could add it up.
+//
+// So is a time of day beside such time (9:00 typed between 36:00 and 54:30): it is hours too,
+// and a sum without it would be short.
 func value(wb *grid.Workbook, s *grid.Sheet, row int, c Column) any {
 	cell := wb.Value(s, row, c.col)
 	if cell == nil || cell.Pending {
@@ -828,7 +857,7 @@ func value(wb *grid.Workbook, s *grid.Sheet, row int, c Column) any {
 	switch cell.Kind {
 	case grid.Number:
 		f := wb.FormatOf(cell)
-		if f.Kind.IsTemporal() && !f.Elapsed {
+		if f.Kind.IsTemporal() && !c.countsOn(f) {
 			if text := grid.ExactTemporal(cell.Num, f, wb.Date1904); isMoment(text) || strings.Contains(text, ":") {
 				return text // no day has a number below 0
 			}

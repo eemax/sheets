@@ -606,6 +606,9 @@ type Workbook struct {
 	// Told is what its reading found wrong with the file, for people: a quote that is never
 	// closed, text that is not there.
 	Told []string
+	// OpenQuote is the line of a CSV file on which a quote opens that is never closed, else 0:
+	// the rest of the file is one value here. It is read, and nothing is made of it.
+	OpenQuote int
 	// Resolver computes values of Pending formula cells. Nil when the
 	// format cannot evaluate formulas.
 	Resolver Resolver

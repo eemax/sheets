@@ -1,6 +1,7 @@
 package query
 
 import (
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -11,7 +12,7 @@ import (
 // book has a table T with numbers in n and m, texts among the numbers of score, among the dates
 // of due, and nothing but texts in name.
 func book() *grid.Workbook {
-	wb := &grid.Workbook{Formats: []grid.Format{{}, {Kind: grid.Date}, {Kind: grid.Time, Elapsed: true, Decimals: 1}}}
+	wb := &grid.Workbook{Formats: []grid.Format{{}, {Kind: grid.Date}, {Kind: grid.Time, Elapsed: grid.Hours, Decimals: 1}}}
 	s := grid.NewSheet("T")
 	wb.Sheets = append(wb.Sheets, s)
 	for c, h := range []string{"name", "n", "m", "score", "due", "spent"} {
@@ -98,6 +99,33 @@ func TestTextIsNoNumber(t *testing.T) {
 		{"SELECT spent FROM T", []any{"36:00", "9:00", "54:00", "0:00"}},
 		{"SELECT name FROM T ORDER BY spent DESC", []any{"c", "a", "b", "d"}},
 		{"SELECT SUM(spent)*24 FROM T", []any{f(99)}},
+		{"SELECT MAX(score, 7) FROM T", []any{i(10), nil, i(30), i(7)}},
+		{"SELECT MIN(n, T.score, 7) FROM T", []any{i(1), nil, i(3), i(4)}},
+		{"SELECT MAX(due, '2025-12-15') FROM T", []any{"2025-12-15", nil, "2025-12-19", "2025-12-29"}},
+
+		// From the greatest down, words come after the numbers, and blanks last.
+		{"SELECT name FROM T ORDER BY score DESC LIMIT 1", []any{"c"}},
+		{"SELECT name FROM T ORDER BY score", []any{"d", "a", "c", "b"}},
+		{"SELECT name FROM T ORDER BY (T.score) COLLATE NOCASE DESC NULLS LAST, n", []any{"c", "a", "d", "b"}},
+		{"SELECT score, name FROM T ORDER BY 1 DESC", []any{i(30), i(10), i(5), "n/a"}},
+		{"SELECT score AS s FROM T ORDER BY s DESC", []any{i(30), i(10), i(5), "n/a"}},
+		{"SELECT DISTINCT score FROM T ORDER BY score DESC", []any{i(30), i(10), i(5), "n/a"}},
+		{"SELECT -n AS score FROM T ORDER BY score DESC", []any{i(-1), i(-2), i(-3), i(-4)}},
+		{"SELECT name, * FROM T ORDER BY n DESC", []any{"d", "c", "b", "a"}},
+		{"SELECT * FROM T ORDER BY 4 DESC", []any{"c", "a", "d", "b"}},
+		{"SELECT s FROM (SELECT score AS s FROM T) ORDER BY s DESC", []any{i(30), i(10), i(5), "n/a"}},
+		{"SELECT s FROM (SELECT CASE WHEN score > 6 THEN 'high' ELSE 'low' END AS s, n FROM T) ORDER BY s DESC, n DESC", []any{"low", "low", "high", "high"}},
+		{"SELECT name FROM T ORDER BY COALESCE(score, 0) DESC", []any{"c", "a", "d", "b"}},
+		{"SELECT name FROM T ORDER BY CASE WHEN n = 1 THEN NULL ELSE score END DESC", []any{"c", "d", "b", "a"}},
+		{"SELECT name FROM T GROUP BY name ORDER BY MAX(COALESCE(score, 0)) DESC", []any{"c", "a", "d", "b"}},
+		{"SELECT MAX(COALESCE(score, 0)) AS top FROM T GROUP BY n > 2 ORDER BY top DESC", []any{i(30), i(10)}},
+		{"SELECT RANK() OVER (ORDER BY score DESC) FROM T ORDER BY n", []any{i(2), i(4), i(1), i(3)}},
+		{"SELECT RANK() OVER w FROM T WINDOW w AS (PARTITION BY n > 9 ORDER BY score DESC) ORDER BY n", []any{i(2), i(4), i(1), i(3)}},
+		{"SELECT FIRST_VALUE(name) OVER (ORDER BY score DESC ROWS UNBOUNDED PRECEDING) f FROM T ORDER BY f DESC LIMIT 1", []any{"c"}},
+		{"SELECT group_concat(score, ' ' ORDER BY score DESC) FROM T", []any{"30 10 5 n/a"}},
+		{"SELECT name FROM T ORDER BY due DESC", []any{"d", "c", "a", "b"}},
+		{"SELECT name FROM T WHERE n = (SELECT n FROM T ORDER BY score DESC LIMIT 1)", []any{"c"}},
+		{"SELECT * FROM (SELECT score FROM T UNION ALL SELECT n FROM T WHERE n = 1) ORDER BY score DESC", []any{i(30), i(10), i(5), i(1), "n/a"}},
 	} {
 		var got []any
 		for _, r := range ask(t, book(), c.q).Rows {
@@ -117,6 +145,8 @@ func TestAskedComesBack(t *testing.T) {
 		"SELECT SUM(CASE WHEN score > 5 THEN score ELSE 0 END) / COUNT(*) FROM T GROUP BY n%2 HAVING AVG(score) >= .5 -- a/b",
 		"SELECT ((score)), (score + (n - (score))) / -score FROM T x ORDER BY score / 2 DESC",
 		"SELECT ')' || score/2, CAST(score AS REAL)*1.0/3 FROM [T] /* ( */",
+		"SELECT name FROM T ORDER BY MAX(COALESCE(score/2, 0)) DESC, 1, due LIMIT 3", "SELECT RANK() OVER (ORDER BY  score DESC, due), MAX(score, 3) FROM T",
+		"ORDER BY", "SELECT a ORDER BY , DESC", "SELECT , FROM T ORDER BY 1 DESC", "GROUP BY (", "SELECT n/ GROUP BY n/", "SELECT COUNT( score ) , COUNT( DISTINCT score )", "ORDER BY score DESC) ORDER BY 9",
 		"SELECT score > , ( FROM", "SELECT )) / score", "/", "SELECT score.", "sum(", "(((", "CASE END END /2", "a OVER / b", "between not between",
 	} {
 		l := examine(q, read)
@@ -172,6 +202,104 @@ func TestNoValueIsNamed(t *testing.T) {
 			t.Errorf("%s: says nothing", c.q)
 		} else if c.hangs && !(strings.Contains(s, "C3") && strings.Contains(s, "C5")) {
 			t.Errorf("%s: names %q", c.q, s)
+		}
+	}
+}
+
+// A text that says a date is one among dates, and none among numbers.
+func TestDatesAsText(t *testing.T) {
+	wb := book()
+	wb.Sheets[0].Set(4, 5, grid.Cell{Kind: grid.Text, Text: "2025-12-31"})
+	r := ask(t, wb, "SELECT due FROM T ORDER BY due DESC LIMIT 1")
+	if got, note := r.Rows[0][0], strings.Join(r.Notes, ""); got != "2025-12-31" || strings.Contains(note, "E4") || !strings.Contains(note, "E3") {
+		t.Errorf("%v: %q", got, note)
+	}
+	wb.Sheets[0].Set(4, 4, grid.Cell{Kind: grid.Text, Text: "2025-12-31"})
+	if r = ask(t, wb, "SELECT MAX(score) FROM T"); r.Rows[0][0] != int64(10) || !strings.Contains(strings.Join(r.Notes, ""), "D4") {
+		t.Errorf("%v: %q", r.Rows[0][0], r.Notes)
+	}
+	if r = ask(t, wb, "SELECT score FROM T ORDER BY score DESC"); r.Rows[0][0] != int64(10) {
+		t.Errorf("%v", r.Rows)
+	}
+}
+
+// Hours typed as 36:00, 9:00 and 54:30 are elapsed time all three, though a time under a day
+// is a time of day where it stands alone.
+func TestHoursUnderADay(t *testing.T) {
+	wb := book()
+	wb.Formats = append(wb.Formats, grid.Format{Kind: grid.Time})
+	wb.Sheets[0].Set(3, 6, grid.Cell{Kind: grid.Number, Num: .375, Fmt: 3})
+	for q, want := range map[string]string{
+		"SELECT SUM(spent)*24 FROM T":                 "99",
+		"SELECT spent FROM T":                         "36:00 9:00 54:00 0:00",
+		"SELECT name FROM T ORDER BY spent DESC":      "c a b d",
+		"SELECT name FROM T WHERE spent*24 > 8":       "a b c",
+		"SELECT MAX(spent)*24, COUNT(spent+0) FROM T": "54",
+	} {
+		r := ask(t, wb, q)
+		var got []string
+		for _, row := range r.Rows {
+			got = append(got, fmt.Sprint(row[0]))
+		}
+		if s := strings.Join(got, " "); s != want {
+			t.Errorf("%s: %s, not %s", q, s, want)
+		}
+		if strings.Contains(strings.Join(r.Notes, ""), "dates") {
+			t.Errorf("%s: %q", q, r.Notes)
+		}
+	}
+}
+
+// What a person would not see in a result is said: what a count takes in, and how a sort goes
+// where nothing can be put right.
+func TestNotesOfWords(t *testing.T) {
+	const said = "score holds text among its numbers (B3 \"n/a\")"
+	of := strings.Replace(said, "B3", "D3", 1)
+	left := of + ": calculations and comparisons with them leave it out, a sort puts it after them"
+	for _, c := range []struct{ q, want string }{
+		{"SELECT COUNT(score) FROM T", of + ", and COUNT(score) counts it too: COUNT(score+0) counts the numbers alone"},
+		{"SELECT COUNT( DISTINCT score) FROM T", of + ", and COUNT( DISTINCT score) counts it too: COUNT(distinct score+0) counts the numbers alone"},
+		{"SELECT COUNT(due) FROM T", "due holds text among its dates (E3 \"tbd\"), and COUNT(due) counts it too: COUNT(date(due)) counts the dates alone"},
+		{"SELECT COUNT(*), COUNT(n), COUNT(name) FROM T", ""},
+		{"SELECT COUNT(score+0) FROM T", left},
+		{"SELECT MAX(score, 15) FROM T", left},
+		{"SELECT name FROM T ORDER BY score DESC", left},
+		{"SELECT name FROM T ORDER BY score", ""},
+		{"SELECT name FROM T ORDER BY n DESC, name DESC", ""},
+		{"SELECT score FROM T UNION SELECT n FROM T ORDER BY 1 DESC", of + ", which ORDER BY 1 DESC puts first after a UNION: SELECT * FROM (...) ORDER BY score DESC, with the column named, puts it last"},
+		{"SELECT x.*, y.* FROM T x JOIN T y ORDER BY 4 DESC", "ORDER BY 4 DESC puts text among numbers before them (score holds some): name the column, and it comes after them"},
+		{"SELECT n/10, COUNT(*) FROM T GROUP BY 1", "GROUP BY n/10 goes by each fraction, for 12/10 is 1.2 here, as in a sheet: CAST(n/10 AS INTEGER) goes by the whole part"},
+		{"SELECT T.n / 10 * 10 AS b, COUNT(*) FROM T GROUP BY b", "GROUP BY T.n / 10 goes by each fraction, for 12/10 is 1.2 here, as in a sheet: CAST(T.n / 10 AS INTEGER) goes by the whole part"},
+		{"SELECT CAST(n/10 AS INTEGER) AS b, COUNT(*) FROM T GROUP BY b", ""},
+		{"SELECT ROUND(n/10) AS b, COUNT(*) FROM T GROUP BY b", ""},
+		{"SELECT n/10, COUNT(*) FROM T GROUP BY name", ""},
+	} {
+		if got := strings.Join(ask(t, book(), c.q).Notes, "\n"); got != c.want {
+			t.Errorf("%s:\n%s\nnot\n%s", c.q, got, c.want)
+		}
+	}
+}
+
+// The sum of elapsed time is elapsed time, in the unit of its column; what is counted or
+// multiplied is none.
+func TestElapsedOfAResult(t *testing.T) {
+	for q, want := range map[string]grid.Elapsed{
+		"SELECT SUM(spent) FROM T":                                         grid.Hours,
+		"SELECT name, AVG(T.spent) AS a FROM T GROUP BY name":              grid.Hours,
+		"SELECT name, spent FROM T":                                        grid.Hours,
+		"SELECT name, MAX(spent) OVER (ORDER BY n) FROM T":                 grid.Hours,
+		"SELECT name, SUM(spent) FROM T UNION ALL SELECT 1, spent FROM T":  grid.Hours,
+		"SELECT name, SUM(spent) FROM T UNION ALL SELECT 1, SUM(n) FROM T": 0,
+		"SELECT name, SUM(spent)*24 AS spent FROM T":                       0,
+		"SELECT name, COUNT(spent) AS spent FROM T":                        0,
+		"SELECT name, SUM(n) FROM T":                                       0,
+		"SELECT *, SUM(spent) FROM T":                                      0,
+		"SELECT name, MAX(spent, 1) FROM T":                                0,
+		"WITH x AS (SELECT n AS spent FROM T) SELECT 1, SUM(spent) FROM x": 0,
+	} {
+		r := ask(t, book(), q)
+		if got := r.Elapsed(min(1, len(r.Columns)-1)); got != want {
+			t.Errorf("%s: %q, not %q", q, got, want)
 		}
 	}
 }

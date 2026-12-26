@@ -17,13 +17,14 @@ import (
 // Large sheets decode from it many times faster than from their xlsx.
 
 type header struct {
-	Format   string
-	Names    []DefinedName
-	Formats  []Format
-	Date1904 bool
-	Styled   int
-	Told     []string
-	Sheets   []sheetHeader
+	Format    string
+	Names     []DefinedName
+	Formats   []Format
+	Date1904  bool
+	Styled    int
+	Told      []string
+	OpenQuote int
+	Sheets    []sheetHeader
 }
 
 type sheetHeader struct {
@@ -72,7 +73,7 @@ func (w *Workbook) MarshalBinary() ([]byte, error) {
 // WriteBinary writes what MarshalBinary gives, a piece at a time: a large
 // workbook is not held once more to be written.
 func (w *Workbook) WriteBinary(to io.Writer) error {
-	h := header{Format: w.Format, Names: w.Names, Formats: w.Formats, Date1904: w.Date1904, Styled: w.Styled, Told: w.Told}
+	h := header{Format: w.Format, Names: w.Names, Formats: w.Formats, Date1904: w.Date1904, Styled: w.Styled, Told: w.Told, OpenQuote: w.OpenQuote}
 	strs := map[string]uint64{}
 	var table []string
 	index := func(s string) {
@@ -300,6 +301,6 @@ func (w *Workbook) UnmarshalBinary(data []byte) error {
 	if len(d.b) != 0 {
 		return errCorrupt
 	}
-	w.Format, w.Names, w.Formats, w.Date1904, w.Styled, w.Told, w.Sheets = h.Format, h.Names, h.Formats, h.Date1904, h.Styled, h.Told, sheets
+	w.Format, w.Names, w.Formats, w.Date1904, w.Styled, w.Told, w.OpenQuote, w.Sheets = h.Format, h.Names, h.Formats, h.Date1904, h.Styled, h.Told, h.OpenQuote, sheets
 	return nil
 }

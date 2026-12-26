@@ -74,6 +74,9 @@ encoding and line breaks; formatting needs .xlsx.`,
 			if err != nil {
 				return err
 			}
+			if err := closed(from, wb); err != nil {
+				return err
+			}
 			res := convertResult{From: from, To: to, DryRun: a.dryRun}
 			var out []byte
 			var way any // how the CSV file it makes is written
