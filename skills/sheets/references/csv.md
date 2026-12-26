@@ -18,6 +18,8 @@
   can change in place: `sheets set prices.csv 'D2:D41' '=ROUND(D{r}*1.05,2)'`
   raises every price by 5%. New values take the style of their column
   (`1.311,45` in a `1.249,00` column).
+- `convert` to a workbook keeps formulas in the CSV as text, one nobody quoted split at
+  its commas as Excel splits it, and says so; `write -i` enters them as formulas.
 - `convert` to CSV writes plain values (1200, 2026-03-01, 12%); `--bom`
   helps Excel read accented letters. `--like original.csv` writes the way
   that file is written, and rows it holds too as they stand there: for a

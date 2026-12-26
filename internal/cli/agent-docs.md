@@ -29,8 +29,8 @@ edit with `to finish:` lines: run those commands, or the edit is half done.
 - `read` prints at most 50 rows (`-n` to change) and 30 columns
   (`--max-cols`), then gives the command for the next page.
   `--formulas` shows formulas instead of values.
-  `--format tsv|csv` gives plain data, all of the range unless `-n` says
-  less; `--json` works on every command, and pages as text does.
+  `--format tsv|csv` gives plain data, numbers with every digit, all of the range unless
+  `-n` says less; `--json` works on every command, and pages as text does.
 - Values print plainly: ISO dates (2026-07-01), percentages with % (12.5%),
   numbers without thousands separators, TRUE/FALSE, error codes like
   #DIV/0!. Numbers show up to 15 significant digits, without the noise of
@@ -95,7 +95,8 @@ edit with `to finish:` lines: run those commands, or the edit is half done.
   blanks are NULL. Total rows are left out. `_row`, there when you name it
   (`*` leaves it out), is the sheet row of a record, for going back to the cells.
 - A result over 100 rows prints nothing as text and fails, so that no part
-  passes for the whole: `--format csv|tsv|json` gives every row, `--limit` as many as it says.
+  passes for the whole: `--format csv|tsv|json` gives every row and every digit, `--limit` as
+  many rows as it says.
 - A query only reads: UPDATE, DELETE and INSERT fail. Change cells with `set`,
   `write`, `replace` or `rows delete`, or write a result with `--into`.
 - `--into Sheet` replaces that sheet with the result, `--into Sheet!C5`
@@ -327,7 +328,8 @@ naming a table that does not exist is refused.
   its commands, from the file as the batch began: a value moved and moved
   back is not moved. A script reports the same way.
 - `-q` prints of each command only what needs a look (warnings, errors, results
-  unknown now, what a reading command gives), then what was saved.
+  unknown now, a sheet or file made, a command that found nothing to do, what a reading
+  command gives), then what was saved.
 - Use it whenever a change takes more than two or three commands.
 
 ## Scripts: Office Scripts
@@ -604,6 +606,8 @@ cells. Excel 365 comment threads are listed but cannot be changed.
   can change in place: `sheets set prices.csv 'D2:D41' '=ROUND(D{r}*1.05,2)'`
   raises every price by 5%. New values take the style of their column
   (`1.311,45` in a `1.249,00` column).
+- `convert` to a workbook keeps formulas in the CSV as text, one nobody quoted split at
+  its commas as Excel splits it, and says so; `write -i` enters them as formulas.
 - `convert` to CSV writes plain values (1200, 2026-03-01, 12%); `--bom`
   helps Excel read accented letters. `--like original.csv` writes the way
   that file is written, and rows it holds too as they stand there: for a
@@ -637,7 +641,7 @@ cells. Excel 365 comment threads are listed but cannot be changed.
     which sheets reads and does not edit;
   - `will-not-open` (error): what Excel would refuse the file for, with the
     cell and what to do; `over-limit` (warning): a formula it opens but lets
-    nobody edit;
+    nobody edit, in a cell, a name, a conditional format or a validation;
   - `no-value` (warning): cells that hold what is no value, like a date that
     is none. They read as `?` too, and are not sorted, copied or moved;
   - `unknown-result` (warning): formulas whose results sheets cannot know,

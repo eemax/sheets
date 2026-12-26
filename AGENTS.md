@@ -135,6 +135,14 @@ and CSV files without Excel. Module `github.com/eemax/sheets`.
   (`internal/cli/claim.go`), which says when it may save
   (`TestEveryCommandClaims`). It takes the claim before it reads the workbook and after
   standard input. `ROUNDS=n go test ./cmd/sheets -run TestNoEditIsLost` has many at once.
+  A save swaps names with the file it replaces (`internal/claim/swap_*.go`), so what another
+  program saved in that moment is seen and put back; tests get in between with `between`.
+- **What a batch may leave unsaid** (`do -q`) is what a command prints with `a.say(false, …)`; all
+  else is shown. Give `say` true where nothing was done, or more than was asked.
+- **A formula in a rule** goes through `Editor.takes` as it is typed; `lint` and `check` read those
+  of a file from `Unpacked.RuleFormulas`.
+- **The end of a sheet:** what holds something is refused room (`roomFor`), a look or a height goes
+  off it (`endAt`, `thinSheet.putRows`), as in Excel (`both/sheet_end.txtar`).
 - **What a settings element says goes back as it was** (`internal/xlsx/settings.go`): excelize
   leaves out a no, though the format takes many for yes, and drops what it does not know.
   `TestSettingsComeBack` goes over every attribute of the format, both editors.
@@ -155,6 +163,9 @@ and CSV files without Excel. Module `github.com/eemax/sheets`.
   - `go vet ./...` and `go test ./...`;
   - `SHEETS_STREAM=always go test ./cmd/... ./internal/xlsx/... ./internal/cli/...`;
   - `go test -race` on what you touched.
+
+  `SHEETS_STREAM=never` has the full editor do everything; `always` and leaving it out both
+  stream where that can be.
 
   `~/portal/bin/portal check fast` runs vet and the tests while you work;
   `portal check full` (all three above, `-race` on everything) before a

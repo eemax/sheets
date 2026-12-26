@@ -102,10 +102,18 @@ function's (`=LET(rate,LAMBDA(x,x*2),rate(5))`): the name is the workbook's own
 and takes what its `LAMBDA` takes.
 
 **What it opens, to the last one:** 65 functions in one another (66 not), any number of
-plain parentheses (200 tried), a text of 4,000 characters in a formula (6,000 not), 255
+plain parentheses (200 tried), a text of 4,095 characters in a formula (4,096 not), 255
 arguments (256 not), 8,192 characters after the `=` (8,193 not). What nobody could type
 (65 functions deep, a text of 256) is refused as it is typed, and is `over-limit` in a file;
 what it would not open is `will-not-open`.
+
+**A rule that names a sheet there is none of** opens too, in a conditional format and in a
+validation, and says `Dat!#REF!` once Excel has saved it. `lint` and `check` name it, and `cond`,
+`validate` and `name` refuse it as it is typed.
+
+**The end of a sheet:** a row put in pushes a look, a height or a group on row 1,048,576 off
+the end, and is refused only where something stands there; columns the same at XFD. A pane frozen above
+the last row, or left of the last column, stays there.
 
 **How the file is packed counts too:** a workbook with a part whose zip entry says it needs
 version 0 or 1 to unpack is "a problem with some content" to desktop Excel; 10 and 20 open.
@@ -548,6 +556,8 @@ are unknown; Excel's answers are there for whoever builds them.
   gets 0.
 - **A trimmed reference through INDIRECT or CELL** is `#NUM!` on the desktop, and
   `#REF!` or an address on the web: unknown here.
+- **An array's result through INDIRECT**: `INDIRECT("C1#")` is the cells the array in C1 fills,
+  and `#REF!` where C1 holds none.
 
 **linest-digits:** over the plan's 3,000 rows Excel's LINEST gives the intercept
 `0.44351548110165595`, the web `0.443515481101628`, and exact sums

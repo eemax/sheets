@@ -22,8 +22,8 @@
 - `read` prints at most 50 rows (`-n` to change) and 30 columns
   (`--max-cols`), then gives the command for the next page.
   `--formulas` shows formulas instead of values.
-  `--format tsv|csv` gives plain data, all of the range unless `-n` says
-  less; `--json` works on every command, and pages as text does.
+  `--format tsv|csv` gives plain data, numbers with every digit, all of the range unless
+  `-n` says less; `--json` works on every command, and pages as text does.
 - Values print plainly: ISO dates (2026-07-01), percentages with % (12.5%),
   numbers without thousands separators, TRUE/FALSE, error codes like
   #DIV/0!. Numbers show up to 15 significant digits, without the noise of

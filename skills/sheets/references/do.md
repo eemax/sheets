@@ -19,5 +19,6 @@
   its commands, from the file as the batch began: a value moved and moved
   back is not moved. A script reports the same way.
 - `-q` prints of each command only what needs a look (warnings, errors, results
-  unknown now, what a reading command gives), then what was saved.
+  unknown now, a sheet or file made, a command that found nothing to do, what a reading
+  command gives), then what was saved.
 - Use it whenever a change takes more than two or three commands.

@@ -57,6 +57,15 @@ from here when there is time; the reasons still apply unless noted.
 - **A name for a LAMBDA from `sheets name`,** which names cells only. A script
   makes one, and it is computed, kept and shown:
   `workbook.addNamedItem("Margin", "=LAMBDA(price,cost,(price-cost)/price)")`.
+- **Which month a name means.** `months.txt` tells that `OKT` begins a month's name in some
+  language, not which one, so `OKT-04` in a column leaves `COUNTIF(A:A,45295)` unknown though
+  no October is 45295. With the months kept, only a date that could match would be unknown. A
+  beginning may mean two (`mar` in one language, another month elsewhere), so each word needs
+  a set of them.
+- **A chart's fixed axis that cuts its data off.** A minimum of 0 stored in a chart hides a
+  loss that was written there since, and `lint` says nothing. It needs the axes read
+  with the charts, and a rule for the many made so on purpose (a logarithmic one, an axis that
+  starts high).
 - **TEXT in Excel's language.** `TEXT(A2,"mmmm")` gives English month and
   day names; Excel writes them in its own language (186 cells of the
   corpus, mostly Spanish). The file does not say which language Excel
@@ -303,6 +312,11 @@ from here when there is time; the reasons still apply unless noted.
     could share one, and only the last work out what the formulas come to;
   - versions after the change taken out whose cells no formula of it reaches could be
     taken over as they are, led by the way, instead of made again.
+- **A program's own save takes no part in the claim.** `internal/claim` keeps two runs of
+  the command line from writing over each other, and the package gives a program bytes that
+  it writes itself. A small call in the package, to save a version at a path where the file
+  is still the one it was opened from, would let both work on one file. It is an addition
+  to what is exported, so its form is worth settling with the first program that needs it.
 - **A `do` of many lines works out each.** Twenty `set D!C10 5` lines on 45,000 formulas,
   3,000 of them `SUMIF`s over the column that changes, took 35 s, and one `set` with the
   same twenty cells 2.3 s: each line ends in its own results. Until lines share one

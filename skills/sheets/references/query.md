@@ -18,7 +18,8 @@
   blanks are NULL. Total rows are left out. `_row`, there when you name it
   (`*` leaves it out), is the sheet row of a record, for going back to the cells.
 - A result over 100 rows prints nothing as text and fails, so that no part
-  passes for the whole: `--format csv|tsv|json` gives every row, `--limit` as many as it says.
+  passes for the whole: `--format csv|tsv|json` gives every row and every digit, `--limit` as
+  many rows as it says.
 - A query only reads: UPDATE, DELETE and INSERT fail. Change cells with `set`,
   `write`, `replace` or `rows delete`, or write a result with `--into`.
 - `--into Sheet` replaces that sheet with the result, `--into Sheet!C5`
