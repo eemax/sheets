@@ -106,6 +106,7 @@ func spelledOut(part, how string) string {
 func settingsBook(t *testing.T, how string) []byte {
 	t.Helper()
 	how, empty := strings.CutPrefix(how, "empty ")
+	how, prefixed := strings.CutPrefix(how, "prefixed ")
 	var out bytes.Buffer
 	z := zip.NewWriter(&out)
 	put := func(name, text string) {
@@ -126,6 +127,9 @@ func settingsBook(t *testing.T, how string) []byte {
 		if empty {
 			text = rowsOf.ReplaceAllString(text, "<sheetData/>")
 		}
+		if prefixed {
+			text = strings.Replace(plainTag.ReplaceAllString(text, "<${1}x:$2$3"), ` xmlns="`, ` xmlns:x="`, 1)
+		}
 		put(name, text)
 	}
 	if err := z.Close(); err != nil {
@@ -133,6 +137,9 @@ func settingsBook(t *testing.T, how string) []byte {
 	}
 	return out.Bytes()
 }
+
+// plainTag is a tag without a prefix, which other programs than Excel write with one.
+var plainTag = regexp.MustCompile(`<(/?)(\w+)([\s/>])`)
 
 var rowsOf = regexp.MustCompile(`<sheetData>.*</sheetData>`)
 
@@ -229,7 +236,7 @@ var settingsEdits = []struct {
 
 // TestSettingsComeBack has every setting of a workbook in three ways: left out, no and yes.
 func TestSettingsComeBack(t *testing.T) {
-	for _, how := range []string{"left out", "0", "1", "empty 0"} {
+	for _, how := range []string{"left out", "0", "1", "empty 0", "prefixed 0", "prefixed 1"} {
 		data := settingsBook(t, how)
 		for _, edit := range settingsEdits {
 			if strings.HasPrefix(how, "empty") && strings.Contains(edit.changes, "/col") {
@@ -343,15 +350,63 @@ func TestLocksAreCounted(t *testing.T) {
 		countRest([]byte(`<worksheet>`+tag+`</worksheet>`), out)
 		return out
 	}
-	const locks = "locks of sheet protection"
+	locks := func(m map[string]int) (n int) {
+		for k, v := range m {
+			if strings.HasPrefix(k, "locks on ") {
+				n += v
+			}
+		}
+		return n
+	}
 	short := count(`<sheetProtection password="CC1A" sheet="1" objects="1" scenarios="1"/>`)
-	if short[locks] != 13 || short["protection passwords"] != 1 {
+	if locks(short) != 13 || short["protection passwords"] != 1 {
 		t.Errorf("a sheet locked in few words: %v", short)
 	}
-	if open := count(`<sheetProtection sheet="1" objects="1" scenarios="1" formatCells="0" sort="false"/>`); open[locks] != 11 || open["protection passwords"] != 0 {
+	open := count(`<sheetProtection sheet="1" objects="1" scenarios="1" formatCells="0" sort="false" selectLockedCells="1"/>`)
+	if locks(open) != 12 || open["protection passwords"] != 0 {
 		t.Errorf("one open for formats and sorting: %v", open)
 	}
-	if none := count(`<sheetProtection/>`); none[locks] != 0 {
+	if none := count(`<sheetProtection/>`); locks(none) != 0 {
 		t.Errorf("one not protected: %v", none)
+	}
+	// Each is told by its name, whatever else is locked now.
+	same := func(sheet string) (string, bool) { return sheet, true }
+	told := func(was, now map[string]int) (out []string) {
+		for _, f := range FewerThan(map[string]map[string]int{"S": was}, map[string]map[string]int{"S": now}, same) {
+			out = append(out, fmt.Sprintf("%s %d %d", f.What, f.Before, f.After))
+		}
+		return out
+	}
+	if got := told(short, open); !slices.Equal(got, []string{"locks on formatting cells 1 0", "locks on sorting 1 0", "protection passwords 1 0"}) {
+		t.Errorf("opened: %q", got)
+	}
+	book := func(tag string) map[string]int {
+		out := map[string]int{}
+		countRest([]byte(`<workbook>`+tag+`</workbook>`), out)
+		return out
+	}
+	if got := told(book(`<workbookProtection lockStructure="1" lockWindows="1"/>`), book(`<workbookProtection lockWindows="1" lockRevision="1"/>`)); !slices.Equal(got, []string{"locks on the workbook's sheets 1 0"}) {
+		t.Errorf("the workbook opened: %q", got)
+	}
+	// The cells: three locked ones and a hidden formula.
+	const styles = `<styleSheet><cellXfs count="4"><xf numFmtId="0"/><xf numFmtId="0"><protection locked="0"/></xf><xf numFmtId="0"><alignment wrapText="1"/><protection hidden="1"/></xf><xf numFmtId="0"/></cellXfs></styleSheet>`
+	cells := func(rows string) map[string]int {
+		out := count(`<sheetProtection sheet="1"/>`)
+		countLocked([]byte(`<sheetData><row r="1">`+rows+`</row></sheetData>`), []byte(styles), out)
+		return out
+	}
+	was := cells(`<c r="A1"><v>1</v></c><c r="B1" s="3"><v>1</v></c><c r="C1" s="1"/><c r="D1" s="2"><f>A1</f><v>1</v></c>`)
+	for rows, want := range map[string][]string{
+		`<c r="A1" s="1"><v>1</v></c><c r="B1" s="1"><v>1</v></c><c r="C1" s="1"/><c r="D1" s="2"><f>A1</f><v>1</v></c>`: {"locked cells 3 1"},
+		`<c r="A1"><v>1</v></c><c r="B1" s="3"><v>1</v></c><c r="D1" s="0"><f>A1</f><v>1</v></c>`:                        {"hidden formulas of protected cells 1 0"},
+		`<c r="A1"><v>1</v></c>`: nil, // a column went
+		`<c r="A1"><v>1</v></c><c r="B1" s="3"><v>1</v></c><c r="C1" s="1"><v>5</v></c><c r="D1" s="2"><f>A1</f><v>1</v></c>`: nil, // one that was open, typed in
+	} {
+		if got := told(was, cells(rows)); !slices.Equal(got, want) {
+			t.Errorf("%s: %q, want %q", rows, got, want)
+		}
+	}
+	if got := told(was, map[string]int{}); !slices.Contains(got, "sheet protection 1 0") || slices.Contains(got, "locked cells 3 0") {
+		t.Errorf("no protection: %q", got)
 	}
 }

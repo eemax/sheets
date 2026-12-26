@@ -25,6 +25,7 @@ func Rest(data []byte) (map[string]map[string]int, error) {
 	}
 	out := map[string]map[string]int{"": {}}
 	partOf := map[string]bool{}
+	var styles []byte
 	for name, part := range sheets {
 		b, err := p.readSized(part)
 		if err != nil {
@@ -36,6 +37,17 @@ func Rest(data []byte) (map[string]map[string]int, error) {
 		head, tail := outsideCells(b)
 		countRest(append(append(make([]byte, 0, len(head)+len(tail)), head...), tail...), out[name])
 		countRows(b[len(head):len(b)-len(tail)], out[name])
+		if out[name][protected] > 0 {
+			for part := range p.files {
+				if styles == nil && path.Base(part) == "styles.xml" {
+					if styles, err = p.read(part); err != nil {
+						return nil, err
+					}
+					styles, _ = unprefix(styles)
+				}
+			}
+			countLocked(b[len(head):len(b)-len(tail)], styles, out[name])
+		}
 	}
 	for name := range p.files {
 		if strings.HasSuffix(name, "/") || partOf[name] {
@@ -165,18 +177,23 @@ func countDeep(t xml.StartElement, out map[string]int) {
 	case "sheetFormatPr":
 		count(on("zeroHeight"), "rows hidden by default")
 	case "sheetProtection":
-		count(on("sheet") || on("content"), "sheet protection")
+		count(on("sheet") || on("content"), protected)
 		count(at["password"]+at["hashValue"] != "", "protection passwords")
 		if on("sheet") {
-			for _, k := range lockedUnlessSaid {
-				count(!off(k), "locks of sheet protection")
+			for k, what := range lockedUnlessSaid {
+				count(!off(k), "locks on "+what)
 			}
-			for _, k := range []string{"objects", "scenarios", "selectLockedCells", "selectUnlockedCells"} {
-				count(on(k), "locks of sheet protection")
+			for k, what := range lockedIfSaid {
+				count(on(k), "locks on "+what)
 			}
 		}
+	case "protectedRange":
+		count(at["password"]+at["hashValue"]+at["securityDescriptor"] != "", "protection passwords")
 	case "workbookProtection":
-		count(on("lockStructure") || on("lockWindows") || on("lockRevision"), "workbook protection")
+		count(on("lockStructure"), "locks on the workbook's sheets")
+		count(on("lockWindows"), "locks on the workbook's windows")
+		count(on("lockRevision"), "locks on the workbook's revisions")
+		count(at["revisionsPassword"]+at["revisionsHashValue"] != "", "protection passwords")
 		count(at["workbookPassword"]+at["workbookHashValue"] != "", "protection passwords")
 	case "printOptions":
 		for _, k := range []string{"horizontalCentered", "verticalCentered", "headings", "gridLines"} {
@@ -205,8 +222,56 @@ func countDeep(t xml.StartElement, out map[string]int) {
 	}
 }
 
-// lockedUnlessSaid is what nobody may do on a protected sheet where it does not say so.
-var lockedUnlessSaid = []string{"formatCells", "formatColumns", "formatRows", "insertColumns", "insertRows", "insertHyperlinks", "deleteColumns", "deleteRows", "sort", "autoFilter", "pivotTables"}
+const protected = "sheet protection"
+
+// lockedUnlessSaid is what nobody may do on a protected sheet unless it says no to the lock,
+// and lockedIfSaid what only where it says yes, each lock by its name in the file.
+var (
+	lockedUnlessSaid = map[string]string{"formatCells": "formatting cells", "formatColumns": "formatting columns", "formatRows": "formatting rows",
+		"insertColumns": "inserting columns", "insertRows": "inserting rows", "insertHyperlinks": "inserting links",
+		"deleteColumns": "deleting columns", "deleteRows": "deleting rows", "sort": "sorting", "autoFilter": "filtering", "pivotTables": "pivot tables"}
+	lockedIfSaid = map[string]string{"objects": "editing drawings", "scenarios": "editing scenarios",
+		"selectLockedCells": "selecting locked cells", "selectUnlockedCells": "selecting unlocked cells"}
+)
+
+// The cells of a protected sheet that hold something, by whether they are locked, and its
+// formulas by whether they are hidden. Of the first of each pair there are fewer where rows
+// went, which opens nothing: it is told where there are more of the second.
+const (
+	lockedCells, openCells      = "locked cells", "unlocked cells"
+	hiddenFormulas, seeFormulas = "hidden formulas of protected cells", "formulas of protected cells in sight"
+)
+
+var laidOpen = map[string]string{lockedCells: openCells, hiddenFormulas: seeFormulas}
+
+var (
+	cellFormatsIn = regexp.MustCompile(`(?s)<cellXfs\b.*?</cellXfs>`)
+	cellFormat    = regexp.MustCompile(`(?s)<xf\b[^>]*?(?:/>|>.*?</xf>)`)
+	cellLock      = regexp.MustCompile(`<protection\b[^>]*>`)
+	cellWithin    = regexp.MustCompile(`<c\b([^>]*[^/>]|)>\s*(<f\b)?`)
+)
+
+// countLocked counts the cells of a protected sheet: styles are the workbook's.
+func countLocked(cells, styles []byte, out map[string]int) {
+	type lock struct{ open, hidden bool }
+	var locks []lock
+	for _, xf := range cellFormat.FindAll(cellFormatsIn.Find(styles), -1) {
+		a := attrsOf(string(cellLock.Find(xf)))
+		locks = append(locks, lock{a["locked"] == "0" || a["locked"] == "false", a["hidden"] == "1" || a["hidden"] == "true"})
+	}
+	for _, m := range cellWithin.FindAllSubmatch(cells, -1) {
+		s, _ := tagAttr(m[0], "s")
+		i, _ := strconv.Atoi(s)
+		var l lock
+		if i >= 0 && i < len(locks) {
+			l = locks[i]
+		}
+		out[map[bool]string{false: lockedCells, true: openCells}[l.open]]++
+		if len(m[2]) > 0 {
+			out[map[bool]string{false: seeFormulas, true: hiddenFormulas}[l.hidden]]++
+		}
+	}
+}
 
 // pageUsual are the settings of a page, with what Excel takes when one is not
 // there. The rest is the printer's.
@@ -217,7 +282,7 @@ var pageUsual = map[string][]string{
 
 // restDeep are the elements of a sheet and of the workbook that countDeep
 // looks into.
-var restDeep = map[string]bool{"sheetViews": true, "sheetPr": true, "cols": true, "sheetFormatPr": true, "sheetProtection": true, "printOptions": true, "pageSetup": true,
+var restDeep = map[string]bool{"sheetViews": true, "sheetPr": true, "cols": true, "sheetFormatPr": true, "sheetProtection": true, "protectedRanges": true, "printOptions": true, "pageSetup": true,
 	"workbookProtection": true, "calcPr": true, "workbookPr": true}
 
 // Fewer lists what after has less of than before, as Rest counts them.
@@ -242,8 +307,11 @@ func FewerThan(before, after map[string]map[string]int, now func(sheet string) (
 		}
 		for k, n := range before[sheet] {
 			has := after[as][k]
-			if has >= n {
+			if has >= n || slices.Contains([]string{openCells, seeFormulas}, k) {
 				continue
+			}
+			if open, ok := laidOpen[k]; ok && (after[as][protected] == 0 || after[as][open] <= before[sheet][open]) {
+				continue // the sheet's protection is told, or they went
 			}
 			f := kinds[k]
 			if f == nil {

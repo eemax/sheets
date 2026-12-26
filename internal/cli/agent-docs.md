@@ -784,11 +784,13 @@ cells. Excel 365 comment threads are listed but cannot be changed.
     ones than the rows and columns moved account for, and a chart, sparkline
     or shape that reads other cells; and a chart, shape or picture that no
     longer stands over its cells, as a tool that moves the cells and not the
-    drawings leaves it (one set not to move with cells is not told);
+    drawings leaves it (one set not to move with cells is not told); and a
+    protected range that takes in cells no range did;
   - `fewer`: what else a file holds (merged cells, frozen panes, tab colors,
     hidden and grouped rows and columns, hidden sheets, gridlines, headings
     or zeros turned off, right to left, print areas and titles, page setup,
-    protection, iterative or manual calculation, macros, a kind sheets has
+    each lock of a protected sheet or workbook and its cells still locked,
+    iterative or manual calculation, macros, a kind sheets has
     no name for) is counted, not compared. This says what there is less of
     (`merged cells 3 → 2 (Sales)`), and
     the head line that there is

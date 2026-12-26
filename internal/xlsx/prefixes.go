@@ -201,8 +201,8 @@ func startOf(b []byte) []byte {
 	return nil
 }
 
-// usualSheets gives a package with the sheets named so (usualPrefixes), their rows and
-// cells numbered (numberedRows), and the
+// usualSheets gives a package with the sheets named so (usualPrefixes), and without a prefix
+// for what Excel writes without one (unprefix), their rows and cells numbered (numberedRows), and the
 // tags of the other parts plain (plainTags): the package itself when they are.
 func usualSheets(data []byte) []byte {
 	p, sheets, err := openPkg(data)
@@ -216,6 +216,9 @@ func usualSheets(data []byte) []byte {
 			continue
 		}
 		was := b
+		if plain, ok := unprefix(b); ok { // what excelize does not know of a sheet is edited as text
+			b = plain
+		}
 		b = numberedRows(b)
 		head, tail := outsideCells(b)
 		if now := usualPrefixes(startOf(head), tail); !bytes.Equal(now, tail) {

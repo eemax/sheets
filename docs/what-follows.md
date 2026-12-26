@@ -40,12 +40,14 @@ there is less of (`fewer`, `internal/xlsx/features_rest.go`):
 
 - **On a sheet:** merged cells, frozen and split panes, tab colors, hidden and
   grouped rows and columns, hidden sheets, ignored errors, recorded sorts,
-  consolidation, and protection that is on.
+  consolidation, and protection that is on: each lock by its name (`locks on
+  sorting`), passwords, and where cells were unlocked or formulas shown, how many
+  are left locked or hidden.
 - **How it is shown:** gridlines, headings, zeros or outline symbols turned off,
   formulas shown, right to left.
 - **How it prints:** print areas and titles, page setup, print options, fit to
   page, headers and footers.
-- **For the workbook:** a lock of its structure, iterative and manual
+- **For the workbook:** each lock of its structure, iterative and manual
   calculation, precision as displayed, 1904 dates, cell watches, macros, and
   kinds it has no name for.
 

@@ -670,7 +670,43 @@ func compareFeaturesAcross(before, after []xlsx.Feature, renamed, tables map[str
 	if out == nil {
 		out = []lostFeature{}
 	}
+	if !across {
+		changed = append(changed, opened(before, after, nowOf, shift)...)
+	}
 	return out, changed
+}
+
+// opened are the protected ranges of the new version that take in cells no range of the old
+// one did: more of a locked sheet is open to whom they let in.
+func opened(before, after []xlsx.Feature, nowOf func(xlsx.Feature) (string, bool), shift shiftFunc) []changedFeature {
+	was := map[string][]grid.Range{} // by sheet as now named, lower-cased, where its cells are now
+	for _, f := range before {
+		home, ok := nowOf(f)
+		if f.Kind != xlsx.FeatureProtected || !ok {
+			continue
+		}
+		for _, w := range strings.Fields(f.Where) {
+			if now := shift(home, w); now != "" && !strings.Contains(now, "#REF!") {
+				k := strings.ToLower(home)
+				was[k] = append(was[k], rangesIn(now)...)
+			}
+		}
+	}
+	var out []changedFeature
+	for _, g := range after {
+		if g.Kind != xlsx.FeatureProtected {
+			continue
+		}
+		var more []string
+		for _, r := range without(rangesIn(g.Where), was[strings.ToLower(g.Sheet)]) {
+			more = append(more, r.String())
+		}
+		if len(more) > 0 {
+			out = append(out, changedFeature{Kind: g.Kind, Where: grid.QuoteSheet(g.Sheet) + "!" + g.Where, What: g.What,
+				Before: strings.Join(more, " ") + " in no protected range", After: "in this one, open to whom it lets in"})
+		}
+	}
+	return out
 }
 
 // stillCells is how many cells of rules are looked at one by one.
