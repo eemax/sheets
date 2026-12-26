@@ -186,6 +186,9 @@ func OpenEditor(path string, create bool) (*Editor, error) {
 		if e.wb, e.layouts, _, err = parse(data); err != nil {
 			return nil, fmt.Errorf("%s: %w", path, err)
 		}
+		if textsMissing(e.layouts) {
+			return OpenEditorData(path, data) // which sees to them
+		}
 		if e.f, err = asFile(e.openExcelize(data)); err != nil {
 			return nil, fmt.Errorf("%s: %w", path, err)
 		}

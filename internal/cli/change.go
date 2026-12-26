@@ -1156,6 +1156,9 @@ func (a *app) track(path string, ed book.Editor) {
 		a.session = newSession(path)
 	}
 	a.session.add(ed)
+	if wb := ed.Workbook(); wb != nil {
+		a.wrong(path, wb)
+	}
 	a.changed = nil
 }
 

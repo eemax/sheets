@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/eemax/sheets/internal/words"
@@ -226,7 +227,14 @@ func (a *app) runStep(file string, st step) (all, loud []byte, err error) {
 	var out bytes.Buffer
 	data := &heard{r: bytes.NewReader(st.input)}
 	in := &app{stdin: data, stdout: &out, stderr: &out, json: a.json, batch: true, session: a.session, files: a.files}
-	defer func() { a.filled = append(a.filled, in.filled...) }()
+	defer func() {
+		a.filled = append(a.filled, in.filled...)
+		for _, t := range in.told {
+			if !slices.Contains(a.told, t) {
+				a.told = append(a.told, t)
+			}
+		}
+	}()
 	if st.from != "" {
 		b, err := a.readFile(st.from)
 		if err != nil {
