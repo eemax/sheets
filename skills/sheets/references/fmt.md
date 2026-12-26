@@ -34,8 +34,8 @@ Detection rules:
 - Tables are blocks of cells with a header row. Header labels are text, or
   years (Region | 2024 | 2025).
 - A single text cell just above a table is its title.
-- A last row starting with "Total" (or holding only SUM formulas) is the
-  total row.
+- A last row is the total row when its figures sum up the rows above, or its
+  label says Total and no more.
 - Columns named like ids or years (Order ID, Year, Zip) get no thousands
   separator.
 - A formula column takes the type of what it computes from: `=Units*Price`

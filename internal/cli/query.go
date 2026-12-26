@@ -50,11 +50,16 @@ Excel table name. Columns are the header labels; quote names with spaces:
   sheets query book.xlsx 'SELECT Region, SUM(Revenue) AS Revenue FROM Sales GROUP BY Region ORDER BY 2 DESC'
   sheets query book.xlsx 'SELECT _row, * FROM Sales WHERE Units > 100'
 
-Values: numbers are numbers (percentages as fractions: 12.5% is 0.125),
-dates are ISO text ('2026-07-01', so date(), strftime() and comparisons
-work), errors and blanks are NULL. Total rows are left out. Each table has
+Values: numbers are numbers (percentages as fractions: 12.5% is 0.125; time that
+counts past a day, 36:00, as days), dates are ISO text ('2026-07-01', so date(),
+strftime() and comparisons work), TRUE is 1 and blanks are NULL. As in Excel, 1/2 is
+0.5, and what calculates or compares leaves out a text among numbers (n/a). Total rows are left out, and named. Each table has
 a _row column holding the sheet row of the record, given where the SQL names it:
 * leaves it out.
+
+A cell without a value (a result nobody knows, an error) is NULL to the SQL, so a sum
+leaves it out: the cells are named, and shown as ? or their error. --into refuses a
+result that hangs on one, unless --leave-out-unknown says to write it.
 
 A query reads: it changes no file but with --into. For reading, up to 100 rows are
 printed; where a result has more and is not for a terminal, nothing is printed and the
@@ -250,9 +255,9 @@ func (a *app) hangs(res *query.Result, leave bool) error {
 		err += " (sheets check says why)"
 	}
 	if res.Hangs {
-		return errors.New(err + "; the result would leave them out: give them a value, or --leave-out-unknown to write it without them")
+		return errors.New(err + "; the result would be without: give a value, or --leave-out-unknown to write it so")
 	}
-	return errors.New(err + "; the result has nothing in their place: give them a value, or --leave-out-unknown to leave those cells empty")
+	return errors.New(err + "; the result has nothing in its place: give a value, or --leave-out-unknown to leave that empty")
 }
 
 func parseExtra(wb *grid.Workbook, spec string) (query.Extra, error) {

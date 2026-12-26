@@ -139,6 +139,18 @@ and CSV files without Excel. Module `github.com/eemax/sheets`.
   program saved in that moment is seen and put back; tests get in between with `between`.
 - **Rows given to `write`** are read by `input.Records` alone, also where the command is made again
   (`leader.rows`): a second reader took other rows for them. A blank line is a row.
+- **A value that goes from one place to another** is what it was, or the command says so:
+  `TestEveryKindGoesAlong` (`internal/cli`) sends every kind of value by every way there is. A new
+  kind, or a command that takes values somewhere, gets its line there.
+- **What is written in a CSV file is read again** before it is saved (`internal/delim/readback.go`),
+  and refused where another field would read otherwise. Fields are split by `input.Fields` alone.
+- **A query** looks at what it is about to read first (`internal/query/look.go`: cells without a
+  value, texts among numbers), and gives SQLite the SQL with functions of its own around what may be
+  such a text (`functions.go`, `tokens.go`): a person never sees them (`TestAskedComesBack`).
+- **What is unknown stays so:** a command that saves a result made of values asks whether one it read
+  has none, and refuses without `--leave-out-unknown` (`query --into`, `convert`, `script`).
+- **A total row** is told by its figures, in one place (`internal/analyze/total.go`). A command that
+  leaves one out says so (`a.leftOut`).
 - **What a batch may leave unsaid** (`do -q`) is what a command prints with `a.say(false, …)`; all
   else is shown. Give `say` true where nothing was done, or more than was asked.
 - **A formula in a rule** goes through `Editor.takes` as it is typed; `lint` and `check` read those

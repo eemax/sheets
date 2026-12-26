@@ -18,8 +18,9 @@
   runs with the global `workbook`. `console.log` prints; what `main`
   returns is printed as JSON.
 - Reads give what the cells hold now: values, and formula results the
-  sheets calculator computes, the script's own changes included (null,
-  with a warning, for a result it cannot compute). Dates read as serial
+  sheets calculator computes, the script's own changes included. A result it
+  cannot compute is null, and named; what the script wrote after reading one is not
+  saved without `--leave-out-unknown`. Dates read as serial
   numbers, as in Excel; `getTexts` gives what Excel shows. Writes take
   values as typed input: `"=SUM(A1:A9)"` is a formula, `"2026-07-01"` a
   date; a Date is written as its UTC date and time; null leaves a cell as

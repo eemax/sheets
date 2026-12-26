@@ -29,7 +29,7 @@ exec sheets query b.xlsx 'SELECT Name FROM D'
 # What hangs on one is not saved unless that is asked for.
 cp b.xlsx was.xlsx
 ! exec sheets query b.xlsx 'SELECT SUM(Price) AS Price FROM D' --into Sum
-stderr 'nothing was written: 2 cells this reads have no value: D!C3 \(unknown\), D!C4 \(#DIV/0!\) \(sheets check says why\); the result would leave them out: give them a value, or --leave-out-unknown'
+stderr 'nothing was written: 2 cells this reads have no value: D!C3 \(unknown\), D!C4 \(#DIV/0!\) \(sheets check says why\); the result would be without: give a value, or --leave-out-unknown'
 ! exec sheets query b.xlsx 'SELECT Name, Price FROM D' --into Sum
 cmp b.xlsx was.xlsx
 exec sheets query b.xlsx 'SELECT SUM(Price) AS Price FROM D' --into Sum --leave-out-unknown

@@ -197,11 +197,12 @@ EOF
 
 - **`query`** turns every detected table into a SQLite table named after
   its sheet (or Excel table name), with header labels as columns. Numbers
-  stay numbers, dates become ISO text, total rows are left out, and `_row`,
+  stay numbers, dates become ISO text, total rows are left out and named, and `_row`,
   where a query names it, points back at the sheet row. A report in sections under one header is
   one table, with a `_section` column naming each line's section. `--into`
   writes the result as a new table keeping the source columns' number
-  formats.
+  formats. Cells whose value is an error or unknown are named, and a result that
+  hangs on one is written only with `--leave-out-unknown`.
 - **`lint`** checks for error values, `#REF!`, unknown functions, cells
   that break their column's formula pattern, rows a formula column misses,
   total rows whose ranges miss rows, sums that count a total twice, lines

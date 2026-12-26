@@ -90,10 +90,20 @@ edit with `to finish:` lines: run those commands, or the edit is half done.
   `_section` column holding each line's heading (`West`), so
   `WHERE _section = 'West'` or `GROUP BY _section` work. Subtotals and the
   grand total are left out.
-- Numbers are numbers (percentages as fractions: 12.5% is 0.125). Dates
-  are ISO text, so `date()`, `strftime()` and comparisons work. Errors and
-  blanks are NULL. Total rows are left out. `_row`, there when you name it
+- Numbers are numbers (percentages as fractions: 12.5% is 0.125; time that counts
+  past a day, 36:00, as days: 1.5). Dates are ISO text, so `date()`, `strftime()` and
+  comparisons work. TRUE is 1, a blank NULL. `_row`, there when you name it
   (`*` leaves it out), is the sheet row of a record, for going back to the cells.
+- It reckons as Excel does, not as SQLite: `1/2` is 0.5, and a text among numbers (`n/a`)
+  is no 0: sums, averages and comparisons leave it out, and a note says so.
+- **A cell without a value is NULL to the SQL, and named:** an unknown result shows as `?`, an
+  error as itself, and a note lists the cells (`no_value` in `--json`, with `at`
+  where a null stands for one; the rest is in `columns` and `rows`). A sum over such a column
+  leaves them out: a part, not the whole. So `--into` refuses it, until the cells
+  have values or you say `--leave-out-unknown`.
+- Total rows are left out, and a note says which. A row is one by its figures, sums of
+  the rows above, or by a label that says Total and no more: a customer called
+  Total Energies stays in.
 - A result over 100 rows prints nothing as text and fails, so that no part
   passes for the whole: `--format csv|tsv|json` gives every row and every digit, `--limit` as
   many rows as it says.
@@ -156,7 +166,8 @@ naming a table that does not exist is refused.
   decimal point, digits around a bare `E` (`12E5`, which Excel would make
   1200000). Decimals of any length and exponents with a sign or a point
   (`1e-7`, `1.5E10`) are numbers, and so is every number of JSON: give ids
-  there as strings. A text left among numbers is warned of. Prefix
+  there as strings (`"007"`, `"12"` and `"TRUE"` in JSON stay text). An error typed as
+  Excel spells it (`#N/A`) is that error. A text left among numbers is warned of. Prefix
   with `'` or pass `--raw` to force text (else the code `2.10` is a number).
 - Only ISO dates are recognised: `07/01/2026` stays text, because it means
   July 1 in the US and January 7 elsewhere. Convert dates to `YYYY-MM-DD`
@@ -352,8 +363,9 @@ naming a table that does not exist is refused.
   runs with the global `workbook`. `console.log` prints; what `main`
   returns is printed as JSON.
 - Reads give what the cells hold now: values, and formula results the
-  sheets calculator computes, the script's own changes included (null,
-  with a warning, for a result it cannot compute). Dates read as serial
+  sheets calculator computes, the script's own changes included. A result it
+  cannot compute is null, and named; what the script wrote after reading one is not
+  saved without `--leave-out-unknown`. Dates read as serial
   numbers, as in Excel; `getTexts` gives what Excel shows. Writes take
   values as typed input: `"=SUM(A1:A9)"` is a formula, `"2026-07-01"` a
   date; a Date is written as its UTC date and time; null leaves a cell as
@@ -609,6 +621,12 @@ cells. Excel 365 comment threads are listed but cannot be changed.
 - `convert` to a workbook keeps formulas in the CSV as text, one nobody quoted split at
   its commas as Excel splits it, and says so; the `write -i … --clear` it names
   enters them as formulas.
+- An edit that would make the rest of a CSV file read otherwise, or lose what a field
+  cannot say, is refused with the cells it is about; so is a file whose quote is never closed,
+  which reading commands tell of.
+- `convert` to CSV refuses a sheet with results nobody knows, and names them:
+  `--leave-out-unknown` leaves their fields empty. Onto a file that is there, it says what
+  it replaced.
 - `convert` to CSV writes plain values (1200, 2026-03-01, 12%); `--bom`
   helps Excel read accented letters. `--like original.csv` writes the way
   that file is written, and rows it holds too as they stand there: for a
@@ -1041,8 +1059,8 @@ Detection rules:
 - Tables are blocks of cells with a header row. Header labels are text, or
   years (Region | 2024 | 2025).
 - A single text cell just above a table is its title.
-- A last row starting with "Total" (or holding only SUM formulas) is the
-  total row.
+- A last row is the total row when its figures sum up the rows above, or its
+  label says Total and no more.
 - Columns named like ids or years (Order ID, Year, Zip) get no thousands
   separator.
 - A formula column takes the type of what it computes from: `=Units*Price`

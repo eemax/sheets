@@ -69,7 +69,9 @@ main after the workbook (JSON values, or text). What main returns is
 printed as JSON; console.log prints too.
 
 Reads give what the cells hold now: values, and formula results computed
-by the sheets calculator, the script's own changes included. Dates are
+by the sheets calculator, the script's own changes included. One it cannot
+compute is null and named, and what was written after reading it is saved only
+with --leave-out-unknown. Dates are
 serial numbers, as in Excel (getTexts gives them formatted). Writes take
 values as typed input: "=SUM(A1:A9)" is a formula, "2026-07-01" a date,
 "12%" a percentage. In formulas, {r} stands for the row.

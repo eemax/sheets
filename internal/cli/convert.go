@@ -54,6 +54,9 @@ to it with only what changed, in the look it had there (950,00 for 900,00).
 A CSV converted to a CSV stays as it is, byte for byte, unless --delimiter or
 --bom asks for another way.
 
+A formula whose result nobody knows has none to write: that is refused, and the cells
+named. --leave-out-unknown leaves their fields empty.
+
 sheets reads, edits and writes CSV files directly too (read, peek, query,
 lint, diff, write, set, sort, replace, ...), keeping their delimiter,
 encoding and line breaks; formatting needs .xlsx.`,
