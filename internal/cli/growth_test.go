@@ -13,19 +13,21 @@ import (
 	"time"
 )
 
+// used is the processor's time this process has taken.
+func used(t *testing.T) time.Duration {
+	t.Helper()
+	var u syscall.Rusage
+	if err := syscall.Getrusage(syscall.RUSAGE_SELF, &u); err != nil {
+		t.Fatal(err)
+	}
+	return time.Duration(u.Utime.Nano())
+}
+
 // TestGrowthOfCommands has commands take on four times as much, where what they do to one row,
 // column or line once went over all the others: the processor's time grows by about four, and
 // by sixteen where that comes back. (What calculating costs a row is TestGrowth's, in the
-// engine.) TestLinesOfABatch holds that a line of a batch costs what
-// it costs alone. A new command that goes over many of a kind is added here.
+// engine.) A new command that goes over many of a kind is added here.
 func TestGrowthOfCommands(t *testing.T) {
-	spent := func() time.Duration {
-		var u syscall.Rusage
-		if err := syscall.Getrusage(syscall.RUSAGE_SELF, &u); err != nil {
-			t.Fatal(err)
-		}
-		return time.Duration(u.Utime.Nano())
-	}
 	dir := t.TempDir()
 	run := func(input string, args ...string) {
 		if out, code := runCLI(input, args...); code != 0 {
@@ -86,9 +88,9 @@ func TestGrowthOfCommands(t *testing.T) {
 						t.Fatal(err)
 					}
 					input, args := c.do(file, n)
-					before := spent()
+					before := used(t)
 					run(input, args...)
-					least = min(least, spent()-before)
+					least = min(least, used(t)-before)
 				}
 				return least
 			}
@@ -98,5 +100,46 @@ func TestGrowthOfCommands(t *testing.T) {
 				t.Errorf("four times as much takes %.1f times as long (%v, %v)", float64(large)/float64(small), small, large)
 			}
 		})
+	}
+}
+
+// One batch is no dearer than its lines in two: rules after formulas and fmt once had every
+// line of it write all rows, at three times the cost.
+func TestBatchCostsItsParts(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "book.xlsx")
+	var b strings.Builder
+	b.WriteString("Code\tUnits\tKind\n")
+	for i := range 5000 {
+		fmt.Fprintf(&b, "C%d\t%d\tR%d\n", i*7919%1500, i%500, i%32)
+	}
+	do := func(lines string) {
+		if out, code := runCLI(lines, "do", file); code != 0 {
+			t.Fatalf("exit %d\n%.600s", code, out)
+		}
+	}
+	first := "set S!D2:D5001 '=COUNTIF($A$2:$A$5001,A{r})'\nfmt\n"
+	var rules strings.Builder
+	for _, c := range "ABCD" {
+		fmt.Fprintf(&rules, "cond S!%c2:%c5001 '> 490' color=red\nvalidate S!%c2:%c5001 whole '>=' 0\n", c, c, c, c)
+	}
+	took := func(batches ...string) time.Duration {
+		least := time.Hour
+		for range 2 {
+			os.Remove(file)
+			if out, code := runCLI(b.String(), "write", file, "S!A1"); code != 0 {
+				t.Fatalf("exit %d\n%.600s", code, out)
+			}
+			before := used(t)
+			for _, lines := range batches {
+				do(lines)
+			}
+			least = min(least, used(t)-before)
+		}
+		return least
+	}
+	two, one := took(first, rules.String()), took(first+rules.String())
+	t.Logf("%v in two, %v in one", two, one)
+	if one > two*3/2 {
+		t.Errorf("one batch takes %v, its lines in two %v", one, two)
 	}
 }
