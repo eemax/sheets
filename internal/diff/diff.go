@@ -286,12 +286,30 @@ func pairLines(A, B side, opts Options) sheetAlign {
 		}
 		return *keyed
 	}
+	both := slices.DeleteFunc(slices.Clone(rows), func(q [2]int) bool { return q[0] < 0 || q[1] < 0 })
 	for _, p := range stayed {
-		if differs(A, B, rows, p) {
+		of := rows
+		if A.computes(p[0]) && B.computes(p[1]) {
+			of = both // =B2*C2 all the way down stays whatever row is put in, and tells of none
+		}
+		if differs(A, B, of, p) {
 			return apart
 		}
 	}
 	return *keyed // what stayed is the same whichever way the rows went
+}
+
+// computes tells whether a column holds formulas, and no value but its heading.
+func (x side) computes(col int) bool {
+	formulas, typed := 0, 0
+	for r := 1; r <= x.s.Used().R2; r++ {
+		if k := x.key(r, col); formulaKey(k) {
+			formulas++
+		} else if k != "" {
+			typed++
+		}
+	}
+	return formulas > 0 && typed <= 1
 }
 
 // pairsAll gives all of an alignment's rows as pairs (0-based, -1 for a line

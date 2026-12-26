@@ -55,6 +55,21 @@ func TestColumnsKnown(t *testing.T) {
 	}
 }
 
+// Cells beside a table, with nothing over or under them, are the same ones where a column put
+// in the table took them along, though each changed.
+func TestLoneCellsGoAlong(t *testing.T) {
+	before := [][]any{{"Name", "Units", nil, 100000000, "open"}, {"a", 1}, {"b", 2}, {"c", 3}}
+	after := [][]any{{"Name", "New", "Units", nil, 100000000.05, "shut"}, {"c", 7, 3}, {"b", 7, 2}, {"a", 7, 1}}
+	r := Workbooks(book("S", before), book("S", after), Options{Moves: true, ColumnShifts: true})
+	var got []string
+	for _, c := range r.Sheets[0].Cells {
+		got = append(got, c.Cell+" "+c.Old+" "+c.New)
+	}
+	if want := []string{"E1 100000000 100000000.05", `F1 "open" "shut"`}; !reflect.DeepEqual(got, want) {
+		t.Errorf("%q, want %q", got, want)
+	}
+}
+
 // Rows that changed are known by their keys wherever a sort took them; with
 // nothing alike, the sheet is said not to be compared.
 func TestRowsKnownByKeys(t *testing.T) {

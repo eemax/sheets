@@ -107,6 +107,11 @@ func (c *columnSide) only(head string) (int, bool) {
 	return k, ok && k >= 0 && head != ""
 }
 
+// unheaded tells of a column without a heading, or with nothing under it: a cell alone.
+func (c *columnSide) unheaded(k int) bool {
+	return c.head[k] == "" || len(c.bag(k)) == 0
+}
+
 // has tells whether some column has a heading.
 func (c *columnSide) has(head string) bool {
 	_, ok := c.at[head]
@@ -297,6 +302,19 @@ func alignColumns(A, B side, ra, rb, ca, cb int, lostRefs bool, not map[[2]int]b
 				}
 			}
 		}
+	}
+	// What has no heading and holds something else now: in its place between the same known
+	// columns, as many of them in each version.
+	pi, pj := -1, -1
+	for _, m := range append(longestIncreasing(pairs()), [2]int{ca, cb}) {
+		if m[0]-pi == m[1]-pj {
+			for i, j := pi+1, pj+1; i < m[0]; i, j = i+1, j+1 {
+				if toB[i] < 0 && toA[j] < 0 && a.unheaded(i) && b.unheaded(j) && !not[[2]int{i, j}] {
+					take(i, j)
+				}
+			}
+		}
+		pi, pj = m[0], m[1]
 	}
 	all := pairs()
 	if ca == cb {
