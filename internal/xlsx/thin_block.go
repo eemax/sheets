@@ -58,7 +58,7 @@ func (b *blockPut) ready() (bool, error) {
 		return false, nil
 	}
 	if b.what.notes {
-		cs, err := b.e.f.beside().GetComments(b.s.sh.Name)
+		cs, err := b.e.comments(b.s.sh.Name)
 		if err != nil {
 			return false, err
 		}

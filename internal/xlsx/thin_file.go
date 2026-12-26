@@ -24,8 +24,9 @@ import (
 // The others have nothing to do with them, and beside gives excelize's file for more
 // of that kind: TestThinCalls knows which.
 type sheetFile struct {
-	f    *excelize.File
-	rows *thinRows // nil: excelize has them
+	notes map[string]*noteIndex
+	f     *excelize.File
+	rows  *thinRows // nil: excelize has them
 
 	aside  *excelize.File // see shown
 	styles map[int]int    // its styles, by the file's

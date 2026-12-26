@@ -768,6 +768,7 @@ func (e *Editor) written() ([]zipPart, *pkg, error) {
 	if e.thin != nil {
 		e.thin.noteLoaded(e)
 	}
+	e.finishNotes()
 	return patched(e.f.beside(), e.patches)
 }
 

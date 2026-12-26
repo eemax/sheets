@@ -1132,6 +1132,7 @@ func (e *Editor) RenameSheet(from, to string) error {
 			}
 		}
 	}
+	e.finishNotes()
 	if err := e.f.SetSheetName(from, to); err != nil {
 		return fmt.Errorf("sheet name %q: %w", to, err)
 	}
@@ -1259,6 +1260,7 @@ func (e *Editor) DeleteSheet(name string) error {
 	for _, t := range e.tablesOn(name) {
 		gone.tables = append(gone.tables, t.name)
 	}
+	e.finishNotes()
 	if err := e.f.DeleteSheet(name); err != nil {
 		return err
 	}
@@ -1307,6 +1309,7 @@ func (e *Editor) attachedTo(from string) (func(to string) error, error) {
 		return nil, nil
 	}
 	// Written out, the package holds the session's notes too.
+	e.finishNotes()
 	list, err := writeWorkbook(e.f.beside())
 	if err != nil {
 		return nil, err

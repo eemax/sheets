@@ -173,7 +173,7 @@ func (e *Editor) sortRows(sheet string, r grid.Range, perm, to []int) (bool, err
 	}
 
 	// The notes and links, by where they were; then the rows.
-	cs, err := e.f.beside().GetComments(sheet)
+	cs, err := e.comments(sheet)
 	if err != nil {
 		return false, err
 	}

@@ -1324,6 +1324,7 @@ func (e *Editor) stateNow() (*grid.Workbook, error) {
 	if e.thin != nil {
 		e.thin.noteLoaded(e)
 	}
+	e.finishNotes()
 	if e.patches.rewrites() {
 		pt := *e.patches
 		pt.stamp, pt.results, pt.touched, pt.dimensions = false, nil, Marks{}, nil

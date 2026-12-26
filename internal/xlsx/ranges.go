@@ -333,7 +333,7 @@ func (e *Editor) take(sheet string, r grid.Range) (*block, error) {
 			at(row, col).style = id
 		}
 	}
-	cs, err := e.f.beside().GetComments(sheet)
+	cs, err := e.comments(sheet)
 	if err != nil {
 		return nil, err
 	}

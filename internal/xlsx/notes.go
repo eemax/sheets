@@ -29,12 +29,12 @@ func (e *Editor) SetNote(sheet string, row, col int, text, author string) error 
 		return err
 	}
 	cell := grid.CellName(row, col)
-	if s := e.wb.Sheet(sheet); s != nil {
-		for _, n := range s.Notes {
-			if n.Row == row && n.Col == col && n.Thread {
-				return fmt.Errorf("%s holds a comment thread (Excel 365); sheets cannot change those: reply or delete it in Excel", grid.FormatRef(sheet, grid.Range{R1: row, C1: col, R2: row, C2: col}))
-			}
-		}
+	n, err := e.indexNotes(sheet)
+	if err != nil {
+		return err
+	}
+	if n.threads[[2]int{row, col}] {
+		return fmt.Errorf("%s holds a comment thread (Excel 365); sheets cannot change those: reply or delete it in Excel", grid.FormatRef(sheet, grid.Range{R1: row, C1: col, R2: row, C2: col}))
 	}
 	had, err := e.deleteNote(sheet, cell)
 	if err != nil {
@@ -50,23 +50,7 @@ func (e *Editor) SetNote(sheet string, row, col int, text, author string) error 
 		return fmt.Errorf("a note holds up to 32,000 characters; this one has %d", utf8.RuneCountInString(text))
 	}
 	w, h := noteSize(text)
-	e.patches.notesChanged[sheet] = true
-	return e.f.AddComment(sheet, excelize.Comment{Cell: cell, Author: author, Text: text, Width: w, Height: h})
-}
-
-// deleteNote removes the note on a cell, and tells whether there was one.
-func (e *Editor) deleteNote(sheet, cell string) (bool, error) {
-	cs, err := e.f.beside().GetComments(sheet)
-	if err != nil {
-		return false, err
-	}
-	for _, c := range cs {
-		if c.Cell == cell {
-			e.patches.notesChanged[sheet] = true
-			return true, e.f.beside().DeleteComment(sheet, cell)
-		}
-	}
-	return false, nil
+	return e.addNote(sheet, excelize.Comment{Cell: cell, Author: author, Text: text, Width: w, Height: h})
 }
 
 // noteSize is a box size, in points, that shows a note's text: about 30
@@ -213,7 +197,7 @@ type heldNote struct {
 // move. Comment threads (Excel 365) follow at save (see moveThreads).
 func (e *Editor) moveNotes(sheet string, move func(r, c int) (int, int, bool)) error {
 	e.patches.threadMoves = append(e.patches.threadMoves, threadMove{sheet: sheet, move: move})
-	cs, err := e.f.beside().GetComments(sheet)
+	cs, err := e.comments(sheet)
 	if err != nil || len(cs) == 0 {
 		return err
 	}
@@ -227,8 +211,7 @@ func (e *Editor) moveNotes(sheet string, move func(r, c int) (int, int, bool)) e
 		if keep && nr == r && nc == col {
 			continue
 		}
-		e.patches.notesChanged[sheet] = true
-		if err := e.f.beside().DeleteComment(sheet, c.Cell); err != nil {
+		if _, err := e.deleteNote(sheet, c.Cell); err != nil {
 			return err
 		}
 		if keep {
@@ -261,8 +244,7 @@ func (e *Editor) addHeldNote(sheet string, n heldNote) error {
 		}
 		c.Width, c.Height = noteSize(b.String())
 	}
-	e.patches.notesChanged[sheet] = true
-	return e.f.AddComment(sheet, c)
+	return e.addNote(sheet, c)
 }
 
 // threadMove is a move of cells whose comment threads follow at save.
