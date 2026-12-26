@@ -286,6 +286,21 @@ func (e *Editor) enteredArray(sheet, cell string) {
 	e.entered[k] = e.enteredLast
 }
 
+// filledBy is the cell of the dynamic array whose result fills a cell other than its own.
+// Emptying such a cell changes nothing in Excel: the result stands there again.
+func (e *Editor) filledBy(sheet string, row, col int) (string, bool) {
+	lay := e.layouts[sheet]
+	if lay == nil {
+		return "", false
+	}
+	for a, rg := range lay.wideSpills() {
+		if rg.Contains(row, col) && (a[0] != row || a[1] != col) {
+			return grid.CellName(a[0], a[1]), true
+		}
+	}
+	return "", false
+}
+
 // yieldSpill makes the dynamic array whose result fills a cell give way to
 // what is about to be written there, as Excel does: its other cells are
 // emptied, and it is computed again, alone in its cell. What was written then

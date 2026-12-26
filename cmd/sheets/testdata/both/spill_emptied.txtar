@@ -1,0 +1,24 @@
+# Emptying a cell that a dynamic array fills changes nothing, as in Excel: its result stands
+# there again. The command says so, once for an array, and leaves no gap in the file.
+exec sheets write f.xlsx S!A1 -i in.csv
+exec sheets set f.xlsx S!H2 '=UNIQUE(A2:A5)' S!J2 '=SUM(H2:H9)'
+exec sheets set f.xlsx S!H4 '' S!H5 ''
+stdout 'S!H4 holds part of the result of the dynamic array formula in S!H2 and is as it was; clear H2 to empty it'
+! stdout 'S!H5 holds part'
+exec sheets read f.xlsx S!H2:J5
+stdout '^4\t2$'
+exec sheets set f.xlsx S!J3 '=SUM(H2:H8)'
+exec sheets read f.xlsx S!J2:J3
+stdout '^3\t11$'
+exec sheets check f.xlsx
+# With the formula's cell the whole result goes, whichever is named first.
+exec sheets set f.xlsx S!H4 '' S!H2 ''
+exec sheets read f.xlsx S!H2:J5
+! stdout '^4\t2'
+stdout '^2\t.*0$'
+-- in.csv --
+k
+3
+1
+2
+5

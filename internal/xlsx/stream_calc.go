@@ -2,6 +2,7 @@ package xlsx
 
 import (
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -52,6 +53,30 @@ func (s *StreamEditor) sheetOrder(name string) int {
 }
 
 func (s *StreamEditor) calcState() calcState {
+	st := s.calcStateNow()
+	if s.besideSpills() {
+		st.spills = s.spillsAt
+	}
+	return st
+}
+
+// besideSpills tells whether the session typed cells into a workbook with dynamic arrays and
+// comes to none of them: they stand as they are stored.
+func (s *StreamEditor) besideSpills() bool {
+	return !s.laysOut && s.sorted == nil && s.filtered == nil && s.changed.Len() > 0 && s.anySpills()
+}
+
+// arraysWorked are arraysNow for working out results: a dynamic array nothing comes to is the
+// values its cells hold, and no formula.
+func (s *StreamEditor) arraysWorked(sheet string) []grid.Range {
+	out := s.arraysNow(sheet)
+	if s.besideSpills() {
+		out = slices.DeleteFunc(out, func(r grid.Range) bool { return s.spilling(sheet, r.R1, r.C1) })
+	}
+	return out
+}
+
+func (s *StreamEditor) calcStateNow() calcState {
 	if s.laysOut || len(s.ops) > 0 {
 		s.known = nil // formulas moved: all of them are looked at
 	}
@@ -67,7 +92,14 @@ func (s *StreamEditor) calcState() calcState {
 // arguments, or that answer for the workbook around them: the calculation
 // workbook, which holds what formulas name, does not hold what they would
 // look at.
+//
+// The results of INDIRECT and OFFSET are worked out all the same, with every cell they
+// could look at (calcBookOf).
 var unfollowed = setOf(`INDIRECT OFFSET CELL INFO SHEET SHEETS`)
+
+func wholeSheet(name string) formula.Ref {
+	return formula.Ref{Sheet: name, Range: grid.Range{R1: 1, C1: 1, R2: grid.MaxRows, C2: grid.MaxCols}}
+}
 
 func setOf(s string) map[string]bool {
 	m := map[string]bool{}
@@ -107,6 +139,7 @@ func (s *StreamEditor) calcBookOf(all *formulas, rs *resolver, computing map[*fo
 	}
 	covered := map[colKey]*rowSpans{}
 	checked := map[colKey]int{}
+	whole := map[string]bool{} // the sheets, lower-cased, of which every cell was read
 	var queue []*formulaAt
 	arrays := map[string]*arrayIndex{} // by lower-cased sheet
 	include := func(f *formulaAt) {
@@ -137,9 +170,15 @@ func (s *StreamEditor) calcBookOf(all *formulas, rs *resolver, computing map[*fo
 		f := queue[0]
 		queue = queue[1:]
 		text := calcOf(f)
+		anywhere, offset := false, false
 		for _, fn := range formula.CalledFunctions(text) {
-			if unfollowed[fn] && engine.Has(fn) {
-				plan.veto[f] = fn + " looks at cells its arguments do not name, which a streaming edit does not read"
+			switch {
+			case fn == "INDIRECT":
+				anywhere = true
+			case fn == "OFFSET":
+				offset = true
+			case unfollowed[fn] && engine.Has(fn):
+				plan.veto[f] = fn + " tells of the workbook around it, which a streaming edit does not read"
 			}
 		}
 		if plan.veto[f] != "" {
@@ -159,10 +198,29 @@ func (s *StreamEditor) calcBookOf(all *formulas, rs *resolver, computing map[*fo
 			plan.veto[f], s.partial = unreadable, true
 			continue
 		}
+		// Where OFFSET and INDIRECT look only computing them tells: OFFSET on the sheets
+		// it is given cells of, INDIRECT on any. All of those are read.
+		if offset {
+			for _, ref := range refs[:len(refs):len(refs)] {
+				refs = append(refs, wholeSheet(ref.Sheet))
+			}
+		}
+		if anywhere {
+			for _, sh := range s.wb.Sheets {
+				refs = append(refs, wholeSheet(sh.Name))
+			}
+		}
 		for _, ref := range refs {
 			sheet := ref.Sheet
 			if sheet == "" {
 				sheet = f.sheet
+			}
+			if ref.Range == wholeSheet("").Range {
+				if lower := strings.ToLower(sheet); whole[lower] {
+					continue
+				} else {
+					whole[lower] = true
+				}
 			}
 			sh := s.wb.Sheet(sheet)
 			if sh == nil {
@@ -176,7 +234,7 @@ func (s *StreamEditor) calcBookOf(all *formulas, rs *resolver, computing map[*fo
 			}
 			lower := strings.ToLower(sheet)
 			if arrays[lower] == nil {
-				arrays[lower] = newArrayIndex(s.arraysNow(sheet))
+				arrays[lower] = newArrayIndex(s.arraysWorked(sheet))
 			}
 			// A sample of the stored results read, spread over each
 			// column, is computed again and checked (see crossCheck).
@@ -210,7 +268,7 @@ func (s *StreamEditor) calcBookOf(all *formulas, rs *resolver, computing map[*fo
 						// A stored result to take; or one of the sample, of
 						// the formulas the calculator can compute (it takes
 						// the others at their results anyway).
-						if checked[ck] < crossCheck && (r-used.R1)%step == 0 {
+						if checked[ck] < crossCheck && (r-used.R1)%step == 0 && (len(s.wb.Sheet(sheet).Spills) == 0 && !strings.Contains(g.text, "#") || !s.spillsAt(g)) {
 							if ok, _ := computable(calcOf(g), rs, g.sheet); ok && !rs.linked(calcOf(g), g.sheet) {
 								checked[ck]++
 								include(g)
@@ -238,7 +296,7 @@ func (s *StreamEditor) calcBookOf(all *formulas, rs *resolver, computing map[*fo
 		return cells.get(f.sheet, f.row, f.col) == cellEntry{v: &f.stored, f: f}
 	}
 
-	book := &cellsBook{keptValues: keptValues{s.wb.Linked}, cells: cells, sheets: map[string]string{}, used: s.usedNow, rs: rs, arrays: s.arraysNow, hidden: s.hiddenNow, filtered: s.filterOn,
+	book := &cellsBook{keptValues: keptValues{s.wb.Linked}, cells: cells, sheets: map[string]string{}, used: s.usedNow, rs: rs, arrays: s.arraysWorked, hidden: s.hiddenNow, filtered: s.filterOn,
 		read: func(sheet string, row, col int) bool {
 			sp := covered[colKey{sheet, col}]
 			return sp != nil && sp.has(row) || !s.usedNow(sheet).Contains(row, col)

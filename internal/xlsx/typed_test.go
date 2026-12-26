@@ -222,9 +222,6 @@ func TestTypedAsExcel(t *testing.T) {
 				if cell.V.Kind == excel.Blank {
 					if n["unknown"]++; !listed {
 						_, why, _ := e.Evaluate("T", row, col)
-						if c.name == "streaming" && strings.Contains(why, "which a streaming edit does not read") {
-							continue // the full editor does
-						}
 						t.Errorf("=%s has no result, and is not in excel-typed-unknown.txt: %s", x.Formula, why)
 					}
 					continue

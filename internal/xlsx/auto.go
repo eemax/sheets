@@ -25,6 +25,10 @@ type Auto struct {
 	// the session did, once the full editor took over (see effects.go).
 	data   []byte
 	handed *Effects
+	// typed are the cells typed so far into a workbook with dynamic arrays. The streaming
+	// editor takes them where none is in the way, and only a save tells whether what reads
+	// them comes to one: then the full editor has them typed again, from the start.
+	typed []func(*Editor) error
 }
 
 // StreamFrom is the file size from which edits stream; -1 when they never
@@ -67,6 +71,16 @@ func (a *Auto) Streaming() bool { return a.e == nil }
 // allow gives saving its time to compute results; 0: the usual.
 func (e *Editor) allow(budget time.Duration) { e.budget = budget }
 
+// leftLate tells whether what was saved, or rendered, leaves out results for want of time.
+func (a *Auto) leftLate() bool {
+	if a.e != nil {
+		return a.e.leftLate()
+	}
+	return a.s.res != nil && a.s.res.late
+}
+
+func (e *Editor) leftLate() bool { return e.res != nil && e.res.late }
+
 func (a *Auto) allow(budget time.Duration) {
 	if a.s != nil {
 		a.s.budget = budget
@@ -80,6 +94,19 @@ func (a *Auto) allow(budget time.Duration) {
 func (a *Auto) full() (*Editor, error) {
 	if a.e != nil {
 		return a.e, nil
+	}
+	if typed := a.typed; len(typed) > 0 {
+		a.typed = nil
+		if err := a.afresh(); err != nil {
+			return nil, err
+		}
+		e, err := a.full()
+		for _, set := range typed {
+			if err == nil {
+				err = set(e)
+			}
+		}
+		return e, err
 	}
 	if e, err := a.thin(); e != nil || err != nil {
 		return e, err
@@ -157,6 +184,23 @@ func (a *Auto) full() (*Editor, error) {
 	return e, nil
 }
 
+// afresh has the session as it was opened.
+func (a *Auto) afresh() error {
+	var b *Auto
+	var err error
+	if a.s.st != nil {
+		b, err = OpenState(a.path, a.s.st)
+	} else {
+		b, err = OpenAuto(a.path, a.data)
+	}
+	if err != nil {
+		return err
+	}
+	b.allow(a.s.budget)
+	a.s, a.e, a.data = b.s, b.e, b.data
+	return nil
+}
+
 // thin hands the session to the full editor without the rows of the workbook; nil where it
 // has to have them.
 func (a *Auto) thin() (*Editor, error) {
@@ -198,7 +242,7 @@ func (a *Auto) Fully() error {
 // try runs fn on the streaming editor, and on the full editor when it
 // cannot.
 func (a *Auto) try(stream func(*StreamEditor) error, full func(*Editor) error) error {
-	if a.e == nil {
+	if a.e == nil && len(a.typed) == 0 {
 		if err := stream(a.s); !errors.Is(err, errUpgrade) {
 			return err
 		}
@@ -231,6 +275,11 @@ func (a *Auto) Workbook() *grid.Workbook {
 func (a *Auto) Created() bool { return false }
 
 func (a *Auto) EnsureSheet(name string) (sheet string, created bool, err error) {
+	if a.e == nil && len(a.typed) > 0 { // a sheet there is changes nothing
+		if sheet, created, err = a.s.EnsureSheet(name); !errors.Is(err, errUpgrade) {
+			return
+		}
+	}
 	err = a.try(func(s *StreamEditor) error {
 		sheet, created, err = s.EnsureSheet(name)
 		return err
@@ -242,12 +291,30 @@ func (a *Auto) EnsureSheet(name string) (sheet string, created bool, err error) 
 }
 
 func (a *Auto) Set(sheet string, row, col int, v input.Value) error {
-	return a.try(func(s *StreamEditor) error { return s.Set(sheet, row, col, v) },
+	return a.typing(func(s *StreamEditor) error { return s.Set(sheet, row, col, v) },
 		func(e *Editor) error { return e.Set(sheet, row, col, v) })
 }
 
+// typing is try for a cell typed (see Auto.typed).
+func (a *Auto) typing(stream func(*StreamEditor) error, full func(*Editor) error) error {
+	if a.e == nil {
+		err := stream(a.s)
+		if err == nil && a.s.anySpills() {
+			a.typed = append(a.typed, full)
+		}
+		if !errors.Is(err, errUpgrade) {
+			return err
+		}
+	}
+	e, err := a.full()
+	if err != nil {
+		return err
+	}
+	return full(e)
+}
+
 func (a *Auto) SetLike(sheet string, row, col, from int, v input.Value) error {
-	return a.try(func(s *StreamEditor) error { return s.SetLike(sheet, row, col, from, v) },
+	return a.typing(func(s *StreamEditor) error { return s.SetLike(sheet, row, col, from, v) },
 		func(e *Editor) error { return e.SetLike(sheet, row, col, from, v) })
 }
 

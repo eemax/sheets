@@ -38,6 +38,8 @@ type CheckOptions struct {
 
 // CheckResult is what a check finds, and what fixing does.
 type CheckResult struct {
+	// Late: the fix left out formulas there was no time for.
+	Late bool
 	// Formulas counts formula cells, by the state of their stored result:
 	// vouched for (Excel stored it, or a sheets stamp vouches for it),
 	// missing, or stale (the file asks Excel to recalculate on open, and
@@ -127,6 +129,7 @@ type fixEditor interface {
 	Warnings() []string
 	Close() error
 	allow(budget time.Duration)
+	leftLate() bool
 }
 
 // CheckResults checks a workbook (data, read from path) and works out what fixing
@@ -365,6 +368,7 @@ func fix(path string, data []byte, before *grid.Workbook, res *CheckResult, pref
 	if err != nil {
 		return err
 	}
+	res.Late = ed.leftLate()
 	after, err := ReadBytes(out)
 	if err != nil {
 		return fmt.Errorf("the fixed file cannot be read back (%v); nothing was saved. This is a fault in sheets: please report it", err)
@@ -382,8 +386,7 @@ func fix(path string, data []byte, before *grid.Workbook, res *CheckResult, pref
 // needsFull tells whether fixing needs the full editor, which computes
 // some formulas the streaming editor cannot: an array over several cells
 // (dynamic, or entered with Ctrl+Shift+Enter), whose result the full
-// editor lays out over its cells, and INDIRECT or OFFSET, which look at
-// cells their arguments do not name.
+// editor lays out over its cells.
 func needsFull(wb *grid.Workbook) bool {
 	for _, s := range wb.Sheets {
 		for i, sp := range append(append([]grid.Range{}, s.Spills...), s.Arrays...) {
@@ -395,22 +398,7 @@ func needsFull(wb *grid.Workbook) bool {
 			}
 		}
 	}
-	// A formula to compute that looks at cells its arguments do not name
-	// (INDIRECT, OFFSET): the streaming editor holds only what is named.
-	looks := false
-	for _, s := range wb.Sheets {
-		s.Each(s.Used(), func(r, c int, cell *grid.Cell) {
-			if looks || cell.Formula == "" || !cell.Pending {
-				return
-			}
-			for _, fn := range formula.CalledFunctions(cell.Formula) {
-				if unfollowed[fn] {
-					looks = true
-				}
-			}
-		})
-	}
-	return looks
+	return false
 }
 
 // legacyArray finds the legacy array formula (not a dynamic array)
@@ -699,3 +687,30 @@ func evalSafely(eng *engine.Engine, sheet string, row, col int, text string) (v 
 // SaveData writes a file sheets worked out (a fix), as saving does: at
 // once, kept in the undo history.
 func SaveData(path string, data []byte) error { return writeAtomic(path, data) }
+
+// SaveFixed writes a workbook check fixed. In memory it keeps in mind that there was no time
+// for some results, as after any edit, though that be all there is to keep.
+func SaveFixed(path string, res *CheckResult) error {
+	b := held(path)
+	switch {
+	case b != nil && res.Late:
+		st := b.state
+		if res.Data != nil {
+			st = newLoose(res.Data)
+		} else if !b.held || st.late {
+			return nil
+		} else {
+			data, err := st.now()
+			if err != nil {
+				return err
+			}
+			st = newLoose(data)
+		}
+		st.late, st.settled = true, true
+		b.put(st)
+		return nil
+	case res.Data == nil:
+		return nil
+	}
+	return writeAtomic(path, res.Data)
+}

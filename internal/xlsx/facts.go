@@ -90,7 +90,7 @@ func (st *State) factsOf() (*facts, error) {
 		f.slow = "its sheets are not written as Excel writes them"
 	case wb.Linked != nil:
 		f.slow = "it links to another workbook"
-	case s.anySpills() || s.anyLegacy() || s.anyWhatIf():
+	case !s.spillsRest() || s.anyLegacy() || s.anyWhatIf():
 		f.slow = "it holds array formulas"
 	case f.stylesPart == "":
 		f.slow = "it has no styles"

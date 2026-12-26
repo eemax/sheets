@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -252,7 +253,7 @@ func hiddenIn(ms []grid.Range, row, col int) (grid.Range, bool, error) {
 // hiddenByMerge refuses a value for a cell merged cells hide, which Excel
 // cannot show (and excelize would write into their first cell).
 func hiddenByMerge(sheet string, row, col int, m grid.Range) error {
-	return fmt.Errorf("%s lies inside merged cells %s, which show only %s: write to %s, or unmerge them first (sheets style %s unmerge)",
+	return fmt.Errorf("%s lies inside merged cells %s, which show only %s: write to %s, or unmerge them first (sheets style <file> %s unmerge)",
 		grid.FormatRef(sheet, grid.Range{R1: row, C1: col, R2: row, C2: col}), m, grid.CellName(m.R1, m.C1), grid.CellName(m.R1, m.C1),
 		cliRange(sheet, m))
 }
@@ -317,6 +318,16 @@ func (e *Editor) Set(sheet string, row, col int, v input.Value) error {
 			return nil // as it is: merged cells show only their first
 		}
 		return hiddenByMerge(sheet, row, col, m)
+	}
+	if v.IsEmpty() {
+		if a, ok := e.filledBy(sheet, row, col); ok {
+			ref := grid.QuoteSheet(sheet) + "!"
+			why := fmt.Sprintf(" holds part of the result of the dynamic array formula in %s and is as it was; clear %s to empty it", ref+a, a)
+			if !slices.ContainsFunc(e.warnings, func(w string) bool { return strings.HasSuffix(w, why) }) { // once for an array
+				e.warnings = append(e.warnings, ref+grid.CellName(row, col)+why)
+			}
+			return nil
+		}
 	}
 	if err := e.leaveLegacy(sheet, row, col); err != nil {
 		return err

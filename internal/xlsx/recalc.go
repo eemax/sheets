@@ -545,6 +545,10 @@ type calcState struct {
 	// multi tells whether a cell anchors a legacy array formula over
 	// several cells (its other cells hold its result).
 	multi func(sheet string, row, col int) bool
+	// spills tells whether working out a formula is for the full editor alone, a dynamic
+	// array or what reads one whole: errUpgrade where the edit reaches one. nil where the
+	// editor lays them out.
+	spills func(f *formulaAt) bool
 	// deferArrays: legacy arrays over several cells the streaming editor
 	// does not fill go to the full editor, which says what it cannot.
 	deferArrays bool
@@ -898,7 +902,15 @@ func computeResults(st calcState) (calcResult, error) {
 				must[f] = true
 			}
 		}
-		for _, k := range st.known.pending() {
+		var left []cellKey
+		if st.late && !moreTime() {
+			// Those without a result were left out for good (see late): the save before took
+			// out what they had stored, and says nothing of them again.
+			out.late = true
+		} else {
+			left = st.known.pending()
+		}
+		for _, k := range left {
 			if f := st.known.at(k); f != nil && all.get(k) == nil {
 				all.add(f)
 			}
@@ -983,6 +995,16 @@ func computeResults(st calcState) (calcResult, error) {
 			}
 			return a.col < b.col
 		})
+	}
+	if st.spills != nil {
+		if slices.ContainsFunc(first, st.spills) {
+			return out, errUpgrade
+		}
+		// One without a result, whose cells nobody knows, is left so for want of time where
+		// the edit has nothing else worked out that could read them.
+		if (len(first) > 0 || !st.late || moreTime()) && slices.ContainsFunc(then, st.spills) {
+			return out, errUpgrade
+		}
 	}
 	order(first)
 	order(then)

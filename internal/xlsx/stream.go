@@ -102,6 +102,8 @@ type StreamEditor struct {
 	// laysOut lets Render go on where a legacy array over several cells
 	// is to be computed, which needs the full editor (see Auto.full).
 	laysOut bool
+	// rests is what spillsRest found, nil before.
+	rests *bool
 	// merges are a sheet's merged cells where they are now, and used its
 	// used range, by lower-cased sheet, as of a count of ops.
 	merges map[string]mergesAt
@@ -557,6 +559,50 @@ func (s *StreamEditor) anySpills() bool {
 	return false
 }
 
+// spillsRest tells whether no dynamic array waits for a cell to come free: one
+// that shows #SPILL! may fill cells once another is emptied. Nor does one rest whose range
+// has a cell with nothing in it: the file lacks what the array's result has there.
+func (s *StreamEditor) spillsRest() bool {
+	if s.facts != nil && s.facts.slow == "" {
+		return true // looked at then, and no edit since came to one
+	}
+	if s.rests == nil {
+		rests := true
+		for _, sh := range s.wb.Sheets {
+			for _, a := range sh.Spills {
+				c := sh.At(a.R1, a.C1)
+				if c == nil || c.Formula == "" || c.Kind == grid.Error && c.Text == "#SPILL!" {
+					rests = false
+				}
+				held := 0
+				sh.Each(a, func(_, _ int, c *grid.Cell) {
+					if !c.IsEmpty() {
+						held++
+					}
+				})
+				if held < a.Rows()*a.Cols() {
+					rests = false
+				}
+			}
+		}
+		s.rests = &rests
+	}
+	return *s.rests
+}
+
+// spillsAt tells whether a formula is a dynamic array, or reads the whole result of one
+// (D2#): the full editor works those out.
+func (s *StreamEditor) spillsAt(f *formulaAt) bool {
+	if s.spilling(f.sheet, f.row, f.col) {
+		return true
+	}
+	reads := false
+	if strings.Contains(f.text, "#") {
+		formula.SpillRefs(f.text, "", func(ref, _ string) string { reads = true; return ref })
+	}
+	return reads
+}
+
 // legacyNow lists a sheet's legacy array formulas over several cells
 // (entered with Ctrl+Shift+Enter), where they are now: the full editor
 // lays out their results, which the streaming editor cannot.
@@ -697,9 +743,11 @@ func (s *StreamEditor) Set(sheet string, row, col int, v input.Value) error {
 			return errUpgrade // part of a what-if data table: refused too
 		}
 	}
-	if s.spilling(name, row, col) || s.anySpills() {
+	if s.anySpills() && (s.spilling(name, row, col) || !s.spillsRest()) {
 		// A dynamic array a write reaches spills anew: the full editor
-		// lays its result out (see spill.go).
+		// lays its result out (see spill.go). Whether what reads the cell
+		// comes to one is told when the results are worked out (see
+		// calcState.spills).
 		return errUpgrade
 	}
 	for _, t := range s.tablesNow(name) {

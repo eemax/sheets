@@ -450,8 +450,7 @@ that one walk.
 **Filtering** streams since, a table's filter too: a filter chosen, changed, judged
 again, cleared or taken off costs, on 100,000 rows by 12, about three times a first
 typed cell, a tenth of what it did. The full editor filters after another edit of the
-same session, and where a result it changes reads what an edit cannot follow
-(INDIRECT, OFFSET), or is an array's.
+same session, and where a result it changes is an array's.
 
 **`do`** runs each command as one of its own in memory: ten edits cost ten times one,
 less the reading.
