@@ -117,6 +117,14 @@ func run(a *app, args []string) int {
 
 // tell says what a command met on its way: rows it left out, and what is wrong with a file.
 func (a *app) tell(done bool) {
+	a.tellLeft(done)
+	for _, t := range a.told {
+		fmt.Fprintln(a.stderr, "warning:", t)
+	}
+}
+
+// tellLeft says which rows it left out.
+func (a *app) tellLeft(done bool) {
 	to := a.stdout
 	if a.json {
 		to = a.stderr
@@ -125,9 +133,6 @@ func (a *app) tell(done bool) {
 		if done {
 			fmt.Fprintf(to, "note: %s sums up the others, and is left out\n", t)
 		}
-	}
-	for _, t := range a.told {
-		fmt.Fprintln(a.stderr, "warning:", t)
 	}
 }
 

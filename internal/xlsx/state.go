@@ -1,6 +1,7 @@
 package xlsx
 
 import (
+	"errors"
 	"io/fs"
 	"maps"
 	"slices"
@@ -139,8 +140,10 @@ func (st *State) file(whole bool) ([]byte, error) {
 			st.by.whole("the file is asked for before the act is done")
 			return nil, errThin
 		}
-		if fault.Ended(err) {
-			return nil, err // who asks next has it written
+		if fault.Ended(err) || errors.Is(err, errThin) {
+			// Who asks next has it written: a cell typed over a version whose act is not
+			// done yet, which one that lays versions down beside may ask for, as well.
+			return nil, err
 		}
 		if err == nil && isLoose(b) {
 			loose = b

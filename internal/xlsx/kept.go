@@ -76,8 +76,11 @@ func (x *xfs) keeps(cur int, typed grid.Format) bool {
 	if plainCode(code) == "General" {
 		return false
 	}
-	if x.values && typed.Kind.IsTemporal() != grid.ClassifyFormat(code).Kind.IsTemporal() {
-		return false // a CSV file has no format to keep: a date over an amount is a date
+	if x.values {
+		// A CSV file has no format to keep: a date over an amount is a date, a time over a date a time.
+		if is := grid.ClassifyFormat(code).Kind; typed.Kind.IsTemporal() != is.IsTemporal() || (typed.Kind == grid.Time) != (is == grid.Time) {
+			return false
+		}
 	}
 	kind, ok := handed(id, code)
 	if !ok {
