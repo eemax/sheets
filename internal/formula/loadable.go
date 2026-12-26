@@ -167,6 +167,7 @@ func (c *call) end() {
 // on every formula of a file, so it allocates nothing for most.
 func Loadable(stored string) error {
 	f := strings.TrimPrefix(stored, "=")
+	f = spillRefsToFile(f)
 	if err := tooLarge(f); err != nil {
 		return err
 	}
@@ -228,17 +229,7 @@ func Loadable(stored string) error {
 				j = i + 4
 			}
 			if j == i+1 {
-				// A spill reference in typed form. ToFile has turned A1#
-				// into ANCHORARRAY(A1) before a save.
-				start := i
-				for start > 0 && (isWordChar(f[start-1]) || f[start-1] == '$') {
-					start--
-				}
-				if !spillRef.MatchString(f[start:i]) {
-					return errors.New("a spill operator needs a reference")
-				}
-				i = j
-				continue
+				return errors.New("a spill operator needs a reference")
 			}
 			if err := errorInFormula(f[i:j]); err != nil {
 				return err

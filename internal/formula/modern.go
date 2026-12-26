@@ -390,9 +390,9 @@ func markNames(f string) string {
 	return join(ts)
 }
 
-// Marked is a formula, typed or not, as memory holds it: its names of LET and LAMBDA
-// that read as references are marked.
-func Marked(f string) string { return markNames(f) }
+// Marked gives the parser a formula with its LET and LAMBDA names
+// marked, and each spill as a call, including INDEX(…)# and name#.
+func Marked(f string) string { return spillRefsToFile(markNames(f)) }
 
 // asGiven gives a formula that was taken apart and changed the form it came in: of
 // one as typed, with a name of LET or LAMBDA that reads as a reference unmarked, the

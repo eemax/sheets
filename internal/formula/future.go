@@ -1,10 +1,8 @@
 package formula
 
 import (
-	"regexp"
 	"slices"
 	"strings"
-	"sync"
 
 	"github.com/eemax/sheets/internal/grid"
 )
@@ -217,72 +215,13 @@ func Unprefixed(stored string) []string {
 	return out
 }
 
-// spillRef is a reference with the spill operator, D2# or Sheet1!$D$2#,
-// outside strings (which lex keeps apart).
-var spillRef = regexp.MustCompile(`^((?:'(?:[^']|'')+'|[` + NameChars + `]+)!)?\$?[A-Za-z]{1,3}\$?[0-9]+$`)
-
-// spillRefsToFile writes D2# as the file format stores it,
-// _xlfn.ANCHORARRAY(D2).
-func spillRefsToFile(f string) string {
-	return SpillRefs(f, "", func(ref, _ string) string { return xlfn + "ANCHORARRAY(" + ref + ")" })
-}
-
-// SpillRefs has fn rewrite, one by one, the references of a formula with the spill
-// operator: fn is given D2 or Sheet1!$D$2 of D2# or Sheet1!$D$2#, with the sheet it is
-// on (home where it names none), and what it gives stands for all of it.
-func SpillRefs(f, home string, fn func(ref, sheet string) string) string {
-	if !strings.Contains(f, "#") {
-		return f
-	}
-	ts := lex(f)
-	changed := false
-	for i := 0; i+1 < len(ts); i++ {
-		if ts[i+1].text != "#" || !ts[i].word {
-			continue
-		}
-		// The reference may carry its sheet: Sheet1 ! D2, or 'My Sheet' ! D2.
-		start, sheet := i, home
-		if i >= 2 && ts[i-1].text == "!" {
-			start, sheet = i-2, ts[i-2].text
-			if strings.HasPrefix(sheet, "'") {
-				sheet = strings.ReplaceAll(strings.Trim(sheet, "'"), "''", "'")
-			}
-		}
-		ref := join(ts[start : i+1])
-		if !spillRef.MatchString(ref) {
-			continue
-		}
-		now := fn(ref, sheet)
-		if now == ref+"#" {
-			continue
-		}
-		ts[start].text = now
-		for k := start + 1; k <= i+1; k++ {
-			ts[k].text = ""
-		}
-		changed = true
-		i++
-	}
-	if !changed {
-		return f
-	}
-	return join(ts)
-}
-
-// anchorArray is a spill reference as stored: _xlfn.ANCHORARRAY(D2).
-// It is made when first asked for: folding case over every letter
-// there is takes milliseconds of each start.
-var anchorArray = sync.OnceValue(func() *regexp.Regexp {
-	return regexp.MustCompile(`(?i)_xlfn\.ANCHORARRAY\(((?:'(?:[^']|'')+'|[` + NameChars + `]+)?!?\$?[A-Za-z]{1,3}\$?[0-9]+)\)`)
-})
-
 // FromFile removes storage prefixes so formulas read as typed in Excel.
 func FromFile(f string) string {
 	if !strings.Contains(f, "_xl") {
 		return f
 	}
-	f = anchorArray().ReplaceAllString(f, "$1#")
 	ts := lex(f)
+	showSpills(ts)
 	for i, t := range ts {
 		if t.word && !ownCall(t) {
 			ts[i].text = bare(t.text)

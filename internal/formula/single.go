@@ -166,7 +166,12 @@ func showSingle(f string) string {
 		if ts[i].call && strings.EqualFold(bare(ts[i].text), "SINGLE") {
 			if end := operandEnd(ts, i); end > i+3 {
 				inner := showSingle(join(ts[i+2 : end-1]))
-				if in := lex(inner); operandEnd(in, 0) != len(in) || in[0].text == "@" {
+				in := lex(inner)
+				endOf := operandEnd(in, 0)
+				if endOf > 0 && endOf < len(in) && in[endOf].text == "#" {
+					endOf++
+				}
+				if endOf == 0 || endOf != len(in) || in[0].text == "@" {
 					inner = "(" + inner + ")"
 				}
 				b.WriteString("@" + inner)
