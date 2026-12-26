@@ -70,6 +70,9 @@ type Lines struct {
 	To      int    `json:"to"`
 	Columns string `json:"columns,omitempty"` // of rows, the columns alone that were added or removed
 	Content string `json:"content,omitempty"` // first line's values, for rows
+	// Rest is what the other rows of the run hold, where rows were both added and
+	// removed: whether one became the other cannot be told.
+	Rest []string `json:"rest,omitempty"`
 }
 
 // Change is one cell that changed.
@@ -1082,17 +1085,22 @@ func near(x, y *grid.Cell) bool {
 	case grid.Number:
 		return math.Abs(x.Num-y.Num) <= math.Abs(x.Num)/100
 	case grid.Text:
-		n := min(len(x.Text), len(y.Text))
-		head, tail := 0, 0
-		for head < n && x.Text[head] == y.Text[head] {
-			head++
-		}
-		for tail < n && x.Text[len(x.Text)-1-tail] == y.Text[len(y.Text)-1-tail] {
-			tail++
-		}
+		head, tail := sharedEnds(x.Text, y.Text)
 		return max(head, tail)*2 > max(len(x.Text), len(y.Text))
 	}
 	return false
+}
+
+// sharedEnds is how much of two texts is the same from their start, and from their end.
+func sharedEnds(x, y string) (head, tail int) {
+	n := min(len(x), len(y))
+	for head < n && x[head] == y[head] {
+		head++
+	}
+	for tail < n && x[len(x)-1-tail] == y[len(y)-1-tail] {
+		tail++
+	}
+	return head, tail
 }
 
 // held keeps the column pairs that hold a cell (a value, a formula or a
@@ -1269,6 +1277,10 @@ func sheet(wa *grid.Workbook, sa *grid.Sheet, wb *grid.Workbook, sb *grid.Sheet,
 			}
 		}
 	}
+	if len(d.RowsRemoved) > 0 && len(d.RowsAdded) > 0 {
+		theRest(A, d.RowsRemoved, ca, opts.MaxCells)
+		theRest(B, d.RowsAdded, cb, opts.MaxCells)
+	}
 	tellRowsApart(A, B, d.RowsRemoved, d.RowsAdded, ca, cb)
 	var list []found
 	for _, k := range cells {
@@ -1394,8 +1406,46 @@ func addLine(list []Lines, n int, content string) []Lines {
 const contentWidth = 120
 
 func rowContent(x side, row, from, to int) string {
-	return grid.Truncate(wholeRow(x, row, from, to, repr), contentWidth)
+	return CutRow(wholeRow(x, row, from, to, repr))
 }
+
+// theRest adds what the rows of a run after its first hold, of most rows in all; 0 is all.
+func theRest(x side, ls []Lines, cols, most int) {
+	n := 0
+	for i := range ls {
+		for r := ls[i].From + 1; r <= ls[i].To && ls[i].Columns == "" && (most <= 0 || n < most); r++ {
+			ls[i].Rest = append(ls[i].Rest, rowContent(x, r, 1, cols))
+			n++
+		}
+	}
+}
+
+// RowText is what a row holds in some columns, as a reader is shown it.
+func RowText(wb *grid.Workbook, s *grid.Sheet, row, from, to int) string {
+	return wholeRow(side{wb: wb, s: s}, row, from, to, repr)
+}
+
+// ColumnText is the first cell a column holds, its heading mostly.
+func ColumnText(wb *grid.Workbook, s *grid.Sheet, col int) string {
+	for r := 1; r <= s.Rows(); r++ {
+		if t := repr(side{wb: wb, s: s}, r, col); t != "" {
+			return t
+		}
+	}
+	return ""
+}
+
+// CutRow shortens what a row holds to what is shown of it: its long texts first, so that
+// what stands after them is seen.
+func CutRow(text string) string {
+	if len(text) > contentWidth {
+		text = longText.ReplaceAllString(text, "$1…$2")
+	}
+	return grid.Truncate(text, contentWidth)
+}
+
+// longText is a text in quotes of more than 34 characters: its beginning and its end.
+var longText = regexp.MustCompile(`("(?:[^"\\]|\\.){22})(?:[^"\\]|\\.){6,}((?:[^"\\]|\\.){6}")`)
 
 func wholeRow(x side, row, from, to int, show func(side, int, int) string) string {
 	var parts []string

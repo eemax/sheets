@@ -40,7 +40,7 @@ formats: 120 new cells unlike their column:
   Plain!C6:C45  General, column 0.0%
   Plain!D6:D45  General, column yyyy-mm-dd
 structure:
-  rows added: Plain!6:45
+  rows added: Plain!6:45, first: "more 1", 48, 0.05, 46054
 check of looks_appended.xlsx: 2 errors, 0 warnings, 0 notes
 error  Sales!F3  1 formula has no stored result, so pandas, openpyxl and previews read a blank; sheets computes it (F3 = 48): sheets check --fix stores it
 error  Total!B6  1 formula has no stored result, so pandas, openpyxl and previews read a blank; sheets computes it (B6 = 48): sheets check --fix stores it

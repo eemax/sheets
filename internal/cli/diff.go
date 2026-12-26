@@ -189,9 +189,11 @@ func (a *app) printDiff(head string, r diff.Result) {
 		}
 		for _, l := range s.RowsRemoved {
 			a.printf("  - %s%s\n", span("row", l, false), content(l))
+			a.printRest(l)
 		}
 		for _, l := range s.RowsAdded {
 			a.printf("  + %s%s\n", span("row", l, false), content(l))
+			a.printRest(l)
 		}
 		for k, m := range s.RowsMoved {
 			if k == diffMoves {
@@ -294,6 +296,19 @@ func content(l diff.Lines) string {
 	}
 	return prefix + l.Content
 }
+
+// printRest shows the rows of a run after its first.
+func (a *app) printRest(l diff.Lines) {
+	for i, t := range l.Rest[:min(len(l.Rest), diffRows)] {
+		a.printf("      row %d: %s\n", l.From+1+i, orEmpty(t))
+	}
+	if n := l.To - l.From - diffRows; len(l.Rest) > 0 && n > 0 {
+		a.printf("      … %s (--json --limit 0 lists them)\n", plural(n, "more row"))
+	}
+}
+
+// diffRows bounds the rows of a run shown one by one, after its first.
+const diffRows = 10
 
 func orEmpty(s string) string {
 	if s == "" {

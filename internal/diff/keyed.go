@@ -1,6 +1,8 @@
 package diff
 
 import (
+	"math"
+	"slices"
 	"sort"
 	"strings"
 
@@ -170,8 +172,8 @@ func keyRows(A, B side, ra, rb int, cols [][2]int, heads [2]int, matches [][2]in
 		return w
 	}
 	type likely struct {
-		i, j  int
-		score float64
+		i, j         int
+		score, apart float64
 	}
 	judge := func(i, j int, any bool) (likely, bool) {
 		l := likely{i: i, j: j}
@@ -195,16 +197,74 @@ func keyRows(A, B side, ra, rb int, cols [][2]int, heads [2]int, matches [][2]in
 		}
 		return l, keyed || same*2 >= used && (l.score > 0 || any) || alone && same*3 >= used
 	}
-	pick := func(ls []likely) {
-		sort.SliceStable(ls, func(x, y int) bool {
-			if ls[x].score != ls[y].score {
-				return ls[x].score > ls[y].score
+	// apart is how far what two rows do not share is from being the same.
+	apart := func(l likely) (d float64) {
+		for c, p := range cols {
+			if ka[l.i][c] != kb[l.j][c] {
+				d += unlike(A.s.At(l.i+1, p[0]), B.s.At(l.j+1, p[1]))
 			}
-			return abs(ls[x].i-ls[x].j) < abs(ls[y].i-ls[y].j)
-		})
+		}
+		return d
+	}
+	// undecided leaves out, for good, the rows of pairs as likely as others that would
+	// tell of another change.
+	undecided := func(ls []likely) {
+		var out [][2]int
+		byOld, byNew := map[int]int{}, map[int]int{}
 		for _, l := range ls {
-			if !inA[l.i] && !inB[l.j] {
-				take(l.i, l.j)
+			if j, ok := byOld[l.i]; !ok {
+				byOld[l.i] = l.j
+			} else if !slices.Equal(kb[j], kb[l.j]) {
+				out = append(out, [2]int{l.i, l.j}, [2]int{l.i, j})
+			}
+			if i, ok := byNew[l.j]; !ok {
+				byNew[l.j] = l.i
+			} else if !slices.Equal(ka[i], ka[l.i]) {
+				out = append(out, [2]int{l.i, l.j}, [2]int{i, l.j})
+			}
+		}
+		for _, p := range out {
+			inA[p[0]], inB[p[1]] = true, true
+		}
+	}
+	pick := func(ls []likely) {
+		sort.SliceStable(ls, func(x, y int) bool { return ls[x].score > ls[y].score })
+		for len(ls) > 0 {
+			// Those as likely as each other: first the ones whose cells changed least.
+			n := 1
+			for n < len(ls) && ls[n].score == ls[0].score {
+				n++
+			}
+			tied := slices.DeleteFunc(ls[:n:n], func(l likely) bool { return inA[l.i] || inB[l.j] })
+			ls = ls[n:]
+			if len(tied) > 1 {
+				for k := range tied {
+					tied[k].apart = apart(tied[k])
+				}
+				sort.SliceStable(tied, func(x, y int) bool {
+					if tied[x].apart != tied[y].apart {
+						return tied[x].apart < tied[y].apart
+					}
+					return abs(tied[x].i-tied[x].j) < abs(tied[y].i-tied[y].j)
+				})
+			}
+			for k := 0; k < len(tied); {
+				to := k + 1
+				for to < len(tied) && tied[to].apart == tied[k].apart {
+					to++
+				}
+				same := tied[k:to]
+				k = to
+				if sorted && len(same) > 1 {
+					// Their places say nothing after a sort: rows that might as well be
+					// others are not paired by a guess.
+					undecided(same)
+				}
+				for _, l := range same {
+					if !inA[l.i] && !inB[l.j] {
+						take(l.i, l.j)
+					}
+				}
 			}
 		}
 	}
@@ -244,6 +304,25 @@ func keyRows(A, B side, ra, rb int, cols [][2]int, heads [2]int, matches [][2]in
 	}
 	pick(ls)
 	return pairs, false
+}
+
+// unlike is how far two cells are from holding the same: 0 for the same, 1 for nothing alike.
+func unlike(x, y *grid.Cell) float64 {
+	if x == nil || y == nil || x.Formula != "" || y.Formula != "" || x.Kind != y.Kind {
+		return 1
+	}
+	switch x.Kind {
+	case grid.Number:
+		if x.Num == y.Num {
+			return 0
+		}
+		return min(math.Abs(x.Num-y.Num)/max(math.Abs(x.Num), math.Abs(y.Num)), 1)
+	case grid.Text:
+		head, tail := sharedEnds(x.Text, y.Text)
+		n := max(len(x.Text), len(y.Text))
+		return 1 - float64(min(head+tail, min(len(x.Text), len(y.Text))))/float64(max(n, 1))
+	}
+	return 1
 }
 
 // manyRows is how many rows changed are told by their place first.

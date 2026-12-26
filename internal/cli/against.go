@@ -85,6 +85,13 @@ type againstSummary struct {
 	FeaturesChanged int `json:"features_changed"`
 	Unknown         int `json:"unknown"`
 	MovedRows       int `json:"moved_rows"`
+	// OnlyOld and OnlyNew are rows that only one version has, and ColsOld and ColsNew
+	// columns, of sheets where both versions have such: whether one became the other
+	// cannot be told, so neither what changed in them.
+	OnlyOld int `json:"rows_only_in_old,omitempty"`
+	OnlyNew int `json:"rows_only_in_new,omitempty"`
+	ColsOld int `json:"columns_only_in_old,omitempty"`
+	ColsNew int `json:"columns_only_in_new,omitempty"`
 	// NewUnlike are new cells whose number format is not their column's.
 	NewUnlike int `json:"new_cells_unlike_column"`
 }
@@ -162,6 +169,76 @@ type movedRows struct {
 type structureEntry struct {
 	Change string `json:"change"`
 	Where  string `json:"where"`
+	// Holds is what the lines hold: each of them where only the old version has some and
+	// only the new one others, else the first.
+	Holds []lineHeld `json:"holds,omitempty"`
+}
+
+// lineHeld is a row, or a column by its first cells, and what it holds.
+type lineHeld struct {
+	At    string `json:"at"`
+	Holds string `json:"holds"`
+}
+
+// onlyOne counts the rows and columns of a sheet that only one version has, where both have
+// such, and tells whether they do, of rows and of columns.
+func (r *report) onlyOne(j *job) (rows, cols bool) {
+	held := func(s *grid.Sheet, lines, but []int, w *grid.Workbook) (n int) {
+		for _, l := range lines {
+			if !slices.Contains(but, l) && diff.RowText(w, s, l, 1, s.RowLen(l)) != "" {
+				n++
+			}
+		}
+		return n
+	}
+	s := &r.out.Summary
+	if gone, come := held(j.sa, j.rowsRemoved, j.typedOld, r.A.wb), held(j.sb, j.rowsAdded, j.typed, r.B.wb); gone > 0 && come > 0 {
+		s.OnlyOld, s.OnlyNew, rows = s.OnlyOld+gone, s.OnlyNew+come, true
+	}
+	if gone, come := len(j.colsRemoved), len(j.colsAdded); gone > 0 && come > 0 {
+		s.ColsOld, s.ColsNew, cols = s.ColsOld+gone, s.ColsNew+come, true
+	}
+	return rows, cols
+}
+
+// linesHeld is what the lines from..to hold: all of them, or the first alone.
+func linesHeld(w *grid.Workbook, s *grid.Sheet, from, to int, cols, all bool) (out []lineHeld) {
+	for l := from; l <= to && (all || l == from); l++ {
+		text := ""
+		if cols {
+			text = diff.ColumnText(w, s, l)
+		} else {
+			text = diff.RowText(w, s, l, 1, s.RowLen(l))
+		}
+		if text != "" {
+			out = append(out, lineHeld{lineRange(s.Name, l, l, cols), text})
+		}
+	}
+	return out
+}
+
+// apart says of which lines a count of changes is, "" for all.
+func (s againstSummary) apart() string {
+	switch {
+	case s.OnlyOld > 0 && s.ColsOld > 0:
+		return " in the rows and columns both have"
+	case s.OnlyOld > 0:
+		return " in the rows both have"
+	case s.ColsOld > 0:
+		return " in the columns both have"
+	}
+	return ""
+}
+
+// onlyIn says how many lines only one version has.
+func (s againstSummary) onlyIn() (out []string) {
+	if s.OnlyOld > 0 {
+		out = append(out, countOf(s.OnlyOld, "row")+" only in the old and "+grid.FormatNumber(float64(s.OnlyNew))+" only in the new")
+	}
+	if s.ColsOld > 0 {
+		out = append(out, countOf(s.ColsOld, "column")+" only in the old and "+grid.FormatNumber(float64(s.ColsNew))+" only in the new")
+	}
+	return out
 }
 
 // againstListed bounds the entries text output lists per section; --json
@@ -2388,26 +2465,27 @@ func (r *report) record(j *job) []removal {
 		}
 		return g
 	}
+	eachRow, eachCol := r.onlyOne(j)
 	for _, run := range runs(j.rowsAdded) {
 		w := lineRange(sb.Name, run[0], run[1], false)
-		out.Structure = append(out.Structure, structureEntry{map[bool]string{true: "row added", false: "rows added"}[run[0] == run[1]], w})
+		out.Structure = append(out.Structure, structureEntry{map[bool]string{true: "row added", false: "rows added"}[run[0] == run[1]], w, linesHeld(r.B.wb, sb, run[0], run[1], false, eachRow)})
 		r.added(sb.Name, grid.Range{R1: run[0], C1: 1, R2: run[1], C2: grid.MaxCols}, "rows added: "+w, false)
 	}
 	for _, run := range runs(j.rowsRemoved) {
-		out.Structure = append(out.Structure, structureEntry{map[bool]string{true: "row removed", false: "rows removed"}[run[0] == run[1]], lineRange(sa.Name, run[0], run[1], false) + " in " + A.path})
+		out.Structure = append(out.Structure, structureEntry{map[bool]string{true: "row removed", false: "rows removed"}[run[0] == run[1]], lineRange(sa.Name, run[0], run[1], false) + " in " + A.path, linesHeld(A.wb, sa, run[0], run[1], false, eachRow)})
 	}
 	for _, run := range runs(j.colsAdded) {
 		w := lineRange(sb.Name, run[0], run[1], true)
-		out.Structure = append(out.Structure, structureEntry{map[bool]string{true: "column added", false: "columns added"}[run[0] == run[1]], w})
+		out.Structure = append(out.Structure, structureEntry{map[bool]string{true: "column added", false: "columns added"}[run[0] == run[1]], w, linesHeld(r.B.wb, sb, run[0], run[1], true, eachCol)})
 		r.added(sb.Name, grid.Range{R1: 1, C1: run[0], R2: grid.MaxRows, C2: run[1]}, "columns added: "+w, true)
 	}
 	for _, run := range runs(j.colsRemoved) {
-		out.Structure = append(out.Structure, structureEntry{map[bool]string{true: "column removed", false: "columns removed"}[run[0] == run[1]], lineRange(sa.Name, run[0], run[1], true) + " in " + A.path})
+		out.Structure = append(out.Structure, structureEntry{map[bool]string{true: "column removed", false: "columns removed"}[run[0] == run[1]], lineRange(sa.Name, run[0], run[1], true) + " in " + A.path, linesHeld(A.wb, sa, run[0], run[1], true, eachCol)})
 	}
 	for _, m := range j.colsMoved {
 		w := lineRange(sb.Name, m.To, m.To+m.Cols-1, true)
 		_, was, _ := strings.Cut(lineRange("X", m.From, m.From+m.Cols-1, true), "!")
-		out.Structure = append(out.Structure, structureEntry{map[bool]string{true: "column moved", false: "columns moved"}[m.Cols == 1], w + ", was " + was + " in " + A.path})
+		out.Structure = append(out.Structure, structureEntry{Change: map[bool]string{true: "column moved", false: "columns moved"}[m.Cols == 1], Where: w + ", was " + was + " in " + A.path})
 		// What reads the columns between by their place reads others now.
 		r.structural(sb.Name, grid.Range{R1: 1, C1: min(m.From, m.To), R2: grid.MaxRows, C2: min(max(m.From, m.To)+m.Cols-1, grid.MaxCols)}, "columns moved: "+w+" (was "+was+")")
 	}
@@ -2556,9 +2634,9 @@ func (r *report) blockRows(j *job) {
 		for _, q := range b.rows {
 			switch {
 			case q.New == 0 && !gone[q.Old] && !rowBlank(j.sa, q.Old, b.cols, 0):
-				r.out.Structure = append(r.out.Structure, structureEntry{"row removed", movedRange(j.sa.Name, q.Old, q.Old, o1, o2) + " in " + r.A.path})
+				r.out.Structure = append(r.out.Structure, structureEntry{Change: "row removed", Where: movedRange(j.sa.Name, q.Old, q.Old, o1, o2) + " in " + r.A.path})
 			case q.Old == 0 && !come[q.New] && !rowBlank(j.sb, q.New, b.cols, 1):
-				r.out.Structure = append(r.out.Structure, structureEntry{"row added", movedRange(j.sb.Name, q.New, q.New, b.c1, b.c2)})
+				r.out.Structure = append(r.out.Structure, structureEntry{Change: "row added", Where: movedRange(j.sb.Name, q.New, q.New, b.c1, b.c2)})
 			}
 		}
 	}
@@ -2633,15 +2711,15 @@ func (r *report) compare() {
 	for i, p := range al.Sheets {
 		switch {
 		case p.Old == nil:
-			out.Structure = append(out.Structure, structureEntry{"sheet added", grid.QuoteSheet(p.New.Name)})
+			out.Structure = append(out.Structure, structureEntry{Change: "sheet added", Where: grid.QuoteSheet(p.New.Name)})
 			if u := p.New.Used(); !u.Empty() {
 				r.structural(p.New.Name, u, "sheet added: "+grid.QuoteSheet(p.New.Name))
 			}
 		case p.New == nil:
-			out.Structure = append(out.Structure, structureEntry{"sheet removed", grid.QuoteSheet(p.Old.Name)})
+			out.Structure = append(out.Structure, structureEntry{Change: "sheet removed", Where: grid.QuoteSheet(p.Old.Name)})
 		default:
 			if p.Old.Name != p.New.Name && !out.ValuesOnly {
-				out.Structure = append(out.Structure, structureEntry{"sheet renamed", grid.QuoteSheet(p.Old.Name) + " → " + grid.QuoteSheet(p.New.Name)})
+				out.Structure = append(out.Structure, structureEntry{Change: "sheet renamed", Where: grid.QuoteSheet(p.Old.Name) + " → " + grid.QuoteSheet(p.New.Name)})
 			}
 			removals = append(removals, r.record(jobs[i])...)
 			r.notCompared(jobs[i])
@@ -2813,17 +2891,17 @@ func (r *report) compare() {
 		o, ok := old[key]
 		switch {
 		case !ok:
-			out.Structure = append(out.Structure, structureEntry{"name added", n.Name + " = " + n.Ref})
+			out.Structure = append(out.Structure, structureEntry{Change: "name added", Where: n.Name + " = " + n.Ref})
 			using(n.Name, "name "+n.Name+" added")
 		case r.asWhole(wasRef[key], o.Ref, n.Ref, "", "", "") != "":
-			out.Structure = append(out.Structure, structureEntry{"name perhaps not right", n.Name + " = " + r.asWhole(wasRef[key], o.Ref, n.Ref, "", "", "")})
+			out.Structure = append(out.Structure, structureEntry{Change: "name perhaps not right", Where: n.Name + " = " + r.asWhole(wasRef[key], o.Ref, n.Ref, "", "", "")})
 			if !strings.EqualFold(wasRef[key], n.Ref) && !r.sameRef(o.Ref, n.Ref) {
 				using(n.Name, "name "+n.Name+" changed")
 			}
 		case strings.EqualFold(wasRef[key], n.Ref) && !strings.EqualFold(o.Ref, n.Ref):
 			// As it was, though a table column added or removed moved the cells.
 			if want := r.replayed(o.Ref, ""); !strings.EqualFold(want, n.Ref) && !r.asTaken(wasRef[key], "", "") {
-				out.Structure = append(out.Structure, structureEntry{"name not rewritten", n.Name + " = " + n.Ref + ": its reference is as it was, though " + tableMoved + " it refers to: Excel writes " + want})
+				out.Structure = append(out.Structure, structureEntry{Change: "name not rewritten", Where: n.Name + " = " + n.Ref + ": its reference is as it was, though " + tableMoved + " it refers to: Excel writes " + want})
 				using(n.Name, "name "+n.Name+" not rewritten (Excel writes "+want+")")
 			}
 		case strings.EqualFold(o.Ref, n.Ref):
@@ -2832,18 +2910,18 @@ func (r *report) compare() {
 			// insert_rows), as a formula left as it was is flagged.
 			if want, ok := r.stale(o.Ref, ""); ok {
 				why := strings.ReplaceAll(strings.ReplaceAll(r.staleWhy(o.Ref, ""), "what it reads", "what it refers to"), "the cells it reads", "the cells it refers to")
-				out.Structure = append(out.Structure, structureEntry{"name not rewritten", n.Name + " = " + n.Ref + ": its reference is as it was, though " + why + ": Excel writes " + want})
+				out.Structure = append(out.Structure, structureEntry{Change: "name not rewritten", Where: n.Name + " = " + n.Ref + ": its reference is as it was, though " + why + ": Excel writes " + want})
 				using(n.Name, "name "+n.Name+" not rewritten (Excel writes "+want+")")
 			}
 		case !r.sameRef(o.Ref, n.Ref):
-			out.Structure = append(out.Structure, structureEntry{"name changed", n.Name + ": " + wasRef[key] + " → " + n.Ref})
+			out.Structure = append(out.Structure, structureEntry{Change: "name changed", Where: n.Name + ": " + wasRef[key] + " → " + n.Ref})
 			using(n.Name, "name "+n.Name+" changed")
 		}
 	}
 	for _, n := range A.wb.Names {
 		if !seen[strings.ToLower(r.renamed[strings.ToLower(n.Scope)]+"!"+n.Name)] {
 			// Excel leaves the formulas using it as they were, now #NAME?.
-			out.Structure = append(out.Structure, structureEntry{"name removed", n.Name + " = " + wasRef[strings.ToLower(r.renamed[strings.ToLower(n.Scope)]+"!"+n.Name)]})
+			out.Structure = append(out.Structure, structureEntry{Change: "name removed", Where: n.Name + " = " + wasRef[strings.ToLower(r.renamed[strings.ToLower(n.Scope)]+"!"+n.Name)]})
 			using(n.Name, "name "+n.Name+" removed")
 		}
 	}
@@ -2943,7 +3021,7 @@ func (r *report) align() (diff.Alignment, []*job) {
 					from = f.What
 				}
 			}
-			out.Structure = append(out.Structure, structureEntry{"table renamed", from + " → " + rn[1]})
+			out.Structure = append(out.Structure, structureEntry{Change: "table renamed", Where: from + " → " + rn[1]})
 		}
 		// One made: of cells that were there, or with a sheet copied.
 		had := map[string]bool{}
@@ -2957,7 +3035,7 @@ func (r *report) align() (diff.Alignment, []*job) {
 		}
 		for _, f := range r.fb {
 			if f.Kind == xlsx.FeatureTable && !had[strings.ToLower(f.What)] {
-				out.Structure = append(out.Structure, structureEntry{"Excel table added", f.What + " (" + grid.QuoteSheet(f.Sheet) + "!" + f.Where + ")"})
+				out.Structure = append(out.Structure, structureEntry{Change: "Excel table added", Where: f.What + " (" + grid.QuoteSheet(f.Sheet) + "!" + f.Where + ")"})
 			}
 		}
 	}
@@ -5034,6 +5112,9 @@ func (a *app) printAgainst(r *againstResult) {
 	changes := func(n int, what string) string {
 		switch {
 		case len(r.NotCompared) == 0:
+			if apart := s.apart(); apart != "" {
+				return map[bool]string{true: "no " + what, false: countOf(n, what)}[n == 0] + " changed" + apart
+			}
 			return countOf(n, what) + " changed"
 		case n == 0:
 			return "not all " + what + "s compared"
@@ -5060,6 +5141,7 @@ func (a *app) printAgainst(r *againstResult) {
 	if s.MovedRows > 0 {
 		parts = append(parts, countOf(s.MovedRows, "row")+" moved")
 	}
+	parts = append(parts, s.onlyIn()...)
 	a.printf("%s%s\n", head, strings.Join(parts, ", "))
 	if len(r.Fails) > 0 {
 		a.printf("exits 1: %s\n", strings.Join(r.Fails, "; "))
@@ -5180,7 +5262,18 @@ func (a *app) printAgainst(r *againstResult) {
 	}
 	if section("structure", len(r.Structure)) {
 		for _, e := range r.Structure[:min(len(r.Structure), againstListed)] {
+			if len(e.Holds) == 1 {
+				first := map[bool]string{true: ", first"}[strings.HasPrefix(e.Change, "rows ") || strings.HasPrefix(e.Change, "columns ")]
+				a.printf("  %s: %s%s: %s\n", e.Change, clipNote(e.Where), first, diff.CutRow(e.Holds[0].Holds))
+				continue
+			}
 			a.printf("  %s: %s\n", e.Change, clipNote(e.Where))
+			for _, h := range e.Holds[:min(len(e.Holds), againstListed)] {
+				a.printf("    %s: %s\n", h.At, diff.CutRow(h.Holds))
+			}
+			if n := len(e.Holds) - againstListed; n > 0 {
+				a.printf("    … %s more (--json lists them all)\n", grid.FormatNumber(float64(n)))
+			}
 		}
 		more(len(r.Structure))
 	}

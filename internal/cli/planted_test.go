@@ -121,8 +121,20 @@ func TestPlantedEditsAreNamed(t *testing.T) {
 		return out.String() + errs.String(), code
 	}
 	failed := 0
-	for round := 0; round < rounds && failed < 5; round++ {
-		s := seed*1_000_003 + int64(round)
+	// Rounds that once went wrong: a row whose key and value both changed, then a sort;
+	// two rows as likely as each other, told apart by what changed least.
+	var all []int64
+	for _, once := range [][2]int64{{777, 200}, {5000, 5}} {
+		all = append(all, once[0]*1_000_003+once[1])
+	}
+	for round := range int64(rounds) {
+		all = append(all, seed*1_000_003+round)
+	}
+	for i, s := range all {
+		if failed == 5 {
+			break
+		}
+		round := int(s % 1_000_003) // of its seed
 		rng := rand.New(rand.NewSource(s))
 		m := &madeUp{}
 		names := []string{"Label", "Units", "Cost", "Region", "Weight", "Price", "Notes", "Code"}
@@ -279,7 +291,7 @@ func TestPlantedEditsAreNamed(t *testing.T) {
 		}
 		after := m.text(csv)
 		ext := map[bool]string{true: ".csv", false: ".xlsx"}[csv]
-		a, b := filepath.Join(dir, fmt.Sprintf("a%d%s", round, ext)), filepath.Join(dir, fmt.Sprintf("b%d%s", round, ext))
+		a, b := filepath.Join(dir, fmt.Sprintf("a%d%s", i, ext)), filepath.Join(dir, fmt.Sprintf("b%d%s", i, ext))
 		for _, w := range [][2]string{{a, before}, {b, after}} {
 			if csv {
 				if err := os.WriteFile(w[0], []byte(strings.ReplaceAll(strings.ReplaceAll(w[1], ",", ";"), "\t", ",")), 0o644); err != nil {
@@ -342,6 +354,27 @@ func TestPlantedEditsAreNamed(t *testing.T) {
 		inLines := func(ls []diff.Lines, n int) bool {
 			return slices.ContainsFunc(ls, func(l diff.Lines) bool { return n >= l.From && n <= l.To })
 		}
+		shown := map[string]func(added bool, row int, holds string, cut bool) bool{
+			"diff": func(added bool, row int, holds string, cut bool) bool {
+				for _, l := range map[bool][]diff.Lines{true: d.Sheets[0].RowsAdded, false: d.Sheets[0].RowsRemoved}[added] {
+					if row >= l.From && row <= l.To {
+						return cut || strings.Contains(append([]string{l.Content}, l.Rest...)[row-l.From], holds)
+					}
+				}
+				return false
+			},
+			"check": func(added bool, row int, holds string, _ bool) bool {
+				for _, e := range r.Structure {
+					for _, h := range e.Holds {
+						if strings.HasPrefix(e.Change, "row") && strings.HasSuffix(e.Change, map[bool]string{true: "added", false: "removed"}[added]) &&
+							strings.HasSuffix(h.At, "!"+strconv.Itoa(row)) && strings.Contains(h.Holds, holds) {
+							return true
+						}
+					}
+				}
+				return false
+			},
+		}
 		for _, p := range edits {
 			row, was := 1, 1
 			if p.row != nil {
@@ -356,7 +389,21 @@ func TestPlantedEditsAreNamed(t *testing.T) {
 				c, ok := cells[at]
 				if !ok && p.row != nil && (!hasKey || changedIn[p.row]*2 >= kept) && len(d.Sheets) > 0 && inLines(d.Sheets[0].RowsAdded, row) {
 					// Most of the row is another, or nothing but its place among
-					// others told which it was: it is told as a new one.
+					// others told which it was: it is told as a new one, and both
+					// versions of it are shown.
+					comma := map[bool]string{true: ";", false: ","}[csv]
+					for _, side := range []struct {
+						added bool
+						row   int
+						holds string
+					}{{false, was, strings.ReplaceAll(p.old, ",", comma)}, {true, row, strings.ReplaceAll(p.now, ",", comma)}} {
+						if !shown[how](side.added, side.row, side.holds, p.col.kind == "note") {
+							report("round %d (%s): %s does not show row %d (added: %v) with its %q", round, strings.Join(did, ", "), how, side.row, side.added, side.holds)
+						}
+					}
+					if strings.Contains(texts["check"], ": 0 ") {
+						report("round %d: 0 changed, though rows are only in one version", round)
+					}
 					continue
 				}
 				unquote := func(s string) string {

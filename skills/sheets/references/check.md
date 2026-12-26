@@ -233,6 +233,11 @@
   thousands of rows changed that have nothing of their own) stands under
   `not compared` (`not_compared` in `--json`): the head line then says
   `not all inputs compared`, and it exits 1.
+  A row whose name and values all changed is a row only in the old version and
+  one only in the new: whether one became the other cannot be told. The head line
+  then says `no input changed in the rows both have`, with how many rows only one
+  has (`rows_only_in_old`, `rows_only_in_new`), and `structure` shows what stands in
+  them (`holds`): read those.
   A number typed in has changed when any digit of it has, also where its
   format hides that: the time of a date, or 0.12 and 0.121 as 12%. Both are
   shown with as much as tells them apart. Results that differ past their

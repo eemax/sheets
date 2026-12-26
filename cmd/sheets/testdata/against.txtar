@@ -308,14 +308,14 @@ cp seq.xlsx seqins.xlsx
 exec sheets rows insert seqins.xlsx Data!3 -n 2
 exec sheets check seqins.xlsx --against seq.xlsx
 stdout '^seqins.xlsx against seq.xlsx: 0 inputs changed, 0 formulas changed, 0 computed values moved, 0 unexplained, 0 features lost, 0 unknown$'
-stdout '^  rows added: Data!3:4$'
+stdout '^  rows added: Data!3:4, first: '
 ! stdout 'changed:'
 cp seq.xlsx seqdel.xlsx
 exec sheets rows delete seqdel.xlsx Data!3
 exec sheets check seqdel.xlsx --against seq.xlsx
 stdout ': 0 inputs changed, 0 formulas changed, 1 computed value moved \(each with its cause\), 0 unexplained,'
 stdout '^  Data!E1 +10 → 6 +rows removed: Data!3 in seq.xlsx$'
-stdout '^  row removed: Data!3 in seq.xlsx$'
+stdout '^  row removed: Data!3 in seq.xlsx: '
 ! stdout 'changed:'
 
 # The last row of a range a total reads deleted: Excel shrinks the range, which
@@ -358,7 +358,7 @@ exec sheets cols delete cols.xlsx Data!C
 stdout '^cols.xlsx against against_before.xlsx: 0 inputs changed, 0 formulas changed, 9 computed values moved \(each with its cause\), 0 unexplained, 1 feature lost, 0 unknown$'
 stdout '^  Data!C2 \(was D2\) +150 → #REF! +columns removed: Data!C in against_before.xlsx$'
 stdout '^  Summary!B3 +630 → #REF! +columns removed: Data!C in against_before.xlsx$'
-stdout '^  column removed: Data!C in against_before.xlsx$'
+stdout '^  column removed: Data!C in against_before.xlsx: '
 ! stdout 'column added'
 
 # A chart on a chart sheet, which sheets does not read as a sheet: lost when
@@ -807,7 +807,7 @@ rows moved (as by a sort; not changes):
 check of sorted.xlsx: 0 errors, 1 warning, 0 notes
 warning  Summary!B7  labelled "North units" but reads Data!B2, the "East" line; the North units line is Data!B4
 -- rows.out --
-rows.xlsx against against_before.xlsx: 0 inputs changed, 0 formulas changed, 7 computed values moved (each with its cause), 0 unexplained, 0 features lost, 0 unknown
+rows.xlsx against against_before.xlsx: no input changed in the rows both have, 0 formulas changed, 7 computed values moved (each with its cause), 0 unexplained, 0 features lost, 0 unknown, 1 row only in the old and 1 only in the new
 moved, each with its cause:
   Data!B7     28 → 34      rows removed: Data!6 in against_before.xlsx, rows added: Data!4
   Data!D7     630 → 580    rows removed: Data!6 in against_before.xlsx, rows added: Data!4
@@ -817,8 +817,8 @@ moved, each with its cause:
   Summary!B5  472.5 → 435  rows removed: Data!6 in against_before.xlsx, rows added: Data!4
   Summary!B6  9 → 10       rows added: Data!4
 structure:
-  row added: Data!4
-  row removed: Data!6 in against_before.xlsx
+  row added: Data!4: "Extra", 10, 5, =B4*C4
+  row removed: Data!6 in against_before.xlsx: "Mid", 4, 25, =B6*C6
 check of rows.xlsx: no problems found
 -- unknown.out --
 vol2.xlsx against vol.xlsx: 1 input changed, 0 formulas changed, 0 computed values moved, 0 unexplained, 0 features lost, 2 unknown

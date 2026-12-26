@@ -96,6 +96,30 @@ stdout '^  Sheet1!A2  input  2024-03-01 → 2024-03-01 12:00$'
 stdout '^  Sheet1!B2  input  12% → 12.1%$'
 stdout '^  Sheet1!C2  input  ….*says yes" → ….*says no"$'
 
+# A row whose key and value both changed, then a sort: whether it is the row that went
+# cannot be told. Neither says that nothing changed, and both show the two rows.
+exec sheets write key.xlsx D!A1 -i keyed.csv
+cp key.xlsx keyed.xlsx
+exec sheets set keyed.xlsx A3 A2-fixed B3 789
+exec sheets sort keyed.xlsx D Cost:desc
+exec sheets check keyed.xlsx --against key.xlsx
+stdout '^keyed.xlsx against key.xlsx: no input changed in the rows both have, .*, 4 rows moved, 1 row only in the old and 1 only in the new$'
+stdout '^  row added: D!2: "A2-fixed", 789$'
+stdout '^  row removed: D!3 in key.xlsx: "A2", 20$'
+exec sheets diff key.xlsx keyed.xlsx
+stdout '^  - row 3: "A2", 20$'
+stdout '^  \+ row 2: "A2-fixed", 789$'
+exec sheets --json check keyed.xlsx --against key.xlsx
+stdout '"rows_only_in_new":1'
+stdout '"holds":"\\"A2-fixed\\", 789"'
+
+# Two rows that share one value and moved: each is the one its other value is nearest to.
+exec sheets write near.xlsx D!A1 -i near.csv
+exec sheets write near2.xlsx D!A1 -i near2.csv
+exec sheets check near2.xlsx --against near.xlsx
+stdout '^  D!B4 \(was B2\)  input  100042000.48 → 100042000.482$'
+stdout '^  D!B5 \(was B4\)  input  100194000.94 → 100194000.942$'
+
 # Nothing alike: neither says that nothing changed.
 stdin other.tsv
 exec sheets write other.xlsx D!A1
@@ -106,6 +130,26 @@ stdout '^other.xlsx against base.xlsx: not all inputs compared, '
 stdout '^exits 1: not all of D could be compared$'
 ! stdout '0 inputs changed'
 
+-- keyed.csv --
+Code,Cost
+A1,10
+A2,20
+A3,30
+A4,40
+A5,50
+A6,60
+-- near.csv --
+Units,Cost
+54,100042000.48
+7,5
+54,100194000.94
+9,6
+-- near2.csv --
+Units,Cost
+7,5
+9,6
+54,100042000.482
+54,100194000.942
 -- table.tsv --
 Label	Units	Cost	Key
 x1	1	2	Tag1
@@ -158,5 +202,5 @@ rows moved (as by a sort; not changes):
   D!6, were 3
   D!7, were 2
 structure:
-  column added: D!E
+  column added: D!E: "Net"
 check of sort.xlsx: no problems found

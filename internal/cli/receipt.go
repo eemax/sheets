@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/eemax/sheets/internal/diff"
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/eemax/sheets/internal/render"
 	"github.com/eemax/sheets/internal/xlsx"
@@ -319,6 +320,7 @@ func (a *app) writeReceipt(path string, r *againstResult) (*receiptInfo, error) 
 	if len(r.NotCompared) > 0 {
 		part = " (of those compared: not all could be)"
 	}
+	part += s.apart()
 	if r.ValuesOnly {
 		w("| Values changed%s | %d |\n", part, s.Inputs)
 	} else {
@@ -429,6 +431,9 @@ func (a *app) writeReceipt(path string, r *againstResult) (*receiptInfo, error) 
 		w("## Structure\n\n")
 		for _, e := range r.Structure[:min(n, receiptListed)] {
 			w("- %s: %s\n", e.Change, mdCode(clipNote(e.Where)))
+			for _, h := range e.Holds[:min(len(e.Holds), receiptListed)] {
+				w("  - %s: %s\n", mdCode(h.At), mdCode(diff.CutRow(h.Holds)))
+			}
 		}
 		more(n)
 	}
@@ -461,6 +466,9 @@ func receiptVerdict(r *againstResult) string {
 	s := r.Summary
 	if len(r.NotCompared) > 0 {
 		look = append(look, "not all of "+grid.QuoteSheet(r.NotCompared[0].Sheet)+" could be compared")
+	}
+	for _, o := range s.onlyIn() {
+		look = append(look, o+": whether one became the other cannot be told")
 	}
 	if s.Unexplained > 0 {
 		look = append(look, countOf(s.Unexplained, "value")+" moved with nothing upstream changed")

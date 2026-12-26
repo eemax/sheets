@@ -908,7 +908,7 @@ func (te *tableEdits) structure() []structureEntry {
 		if e.whole {
 			where += ", or the whole sheet column: nothing above or below the table tells"
 		}
-		out = append(out, structureEntry{map[bool]string{true: "table column added", false: "table column removed"}[e.add], where})
+		out = append(out, structureEntry{Change: map[bool]string{true: "table column added", false: "table column removed"}[e.add], Where: where})
 	}
 	return out
 }
