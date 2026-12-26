@@ -99,8 +99,9 @@ type patches struct {
 	// filters are filters set anew, by sheet.
 	filters map[string]*filter.Filter
 	// opened is the file as opened, for what excelize does not keep of it.
-	opened []byte
-	book   follower
+	opened   []byte
+	openedAs *openedAs // it, as read once (see openedPkg)
+	book     follower
 	// dimensions are the used ranges of the sheets the session changed, by
 	// lower-cased name.
 	dimensions map[string]grid.Range
@@ -521,6 +522,9 @@ func patched(f *excelize.File, pt *patches) ([]zipPart, *pkg, error) {
 			list[i].data = declareNamespaces(zp.data)
 		}
 		if zp.name == "xl/workbook.xml" || zp.name == wbPath {
+			if pt.opened != nil {
+				zp.data = pt.bookSettings(zp.data)
+			}
 			// Left behind when the last defined name is deleted.
 			list[i].data = hideRecords(bytes.Replace(zp.data, []byte("<definedNames></definedNames>"), nil, 1))
 			if len(pt.columnRenames) > 0 {
@@ -531,10 +535,16 @@ func patched(f *excelize.File, pt *patches) ([]zipPart, *pkg, error) {
 		}
 		sheet, ok := partOf[zp.name]
 		if !ok {
+			if pt.opened != nil && strings.EqualFold(zp.name, stylesPart) {
+				list[i].data = pt.styleSettings(list[i].data, zp.name)
+			}
 			list[i].data = pt.renameNameElsewhere(zp.name, list[i].data)
 			continue
 		}
 		b := zp.data
+		if pt.opened != nil {
+			b = pt.sheetSettings(b, sheet)
+		}
 		if f := pt.filters[sheet]; f != nil {
 			b = pt.setFilter(b, f)
 		}

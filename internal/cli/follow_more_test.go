@@ -492,7 +492,7 @@ func TestFollowFewerSettings(t *testing.T) {
 		{"view", view(` showRowColHeaders="0"`), view(""), "headings turned off 1 → 0 (Data)"},
 		{"view", view(` showFormulas="1"`), view(""), "formulas shown 1 → 0 (Data)"},
 		{"view", view(` showZeros="1" rightToLeft="0"`), view(""), ""},
-		{"tail", `<sheetProtection sheet="1"/>`, `<sheetProtection/>`, "sheet protection 1 → 0 (Data)"},
+		{"tail", `<sheetProtection sheet="1"/>`, `<sheetProtection/>`, "locks of sheet protection 11 → 0 (Data), sheet protection 1 → 0 (Data)"},
 		{"tail", `<printOptions horizontalCentered="1"/>`, `<printOptions/>`, "print options 1 → 0 (Data)"},
 		{"tail", `<pageSetup orientation="landscape" paperSize="9"/>`, `<pageSetup paperSize="9"/>`, "page setup settings 2 → 1 (Data)"},
 		{"tail", `<pageSetup orientation="portrait" scale="100"/>`, "", ""},

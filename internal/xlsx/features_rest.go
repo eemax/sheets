@@ -166,8 +166,18 @@ func countDeep(t xml.StartElement, out map[string]int) {
 		count(on("zeroHeight"), "rows hidden by default")
 	case "sheetProtection":
 		count(on("sheet") || on("content"), "sheet protection")
+		count(at["password"]+at["hashValue"] != "", "protection passwords")
+		if on("sheet") {
+			for _, k := range lockedUnlessSaid {
+				count(!off(k), "locks of sheet protection")
+			}
+			for _, k := range []string{"objects", "scenarios", "selectLockedCells", "selectUnlockedCells"} {
+				count(on(k), "locks of sheet protection")
+			}
+		}
 	case "workbookProtection":
 		count(on("lockStructure") || on("lockWindows") || on("lockRevision"), "workbook protection")
+		count(at["workbookPassword"]+at["workbookHashValue"] != "", "protection passwords")
 	case "printOptions":
 		for _, k := range []string{"horizontalCentered", "verticalCentered", "headings", "gridLines"} {
 			count(on(k), "print options")
@@ -194,6 +204,9 @@ func countDeep(t xml.StartElement, out map[string]int) {
 		}
 	}
 }
+
+// lockedUnlessSaid is what nobody may do on a protected sheet where it does not say so.
+var lockedUnlessSaid = []string{"formatCells", "formatColumns", "formatRows", "insertColumns", "insertRows", "insertHyperlinks", "deleteColumns", "deleteRows", "sort", "autoFilter", "pivotTables"}
 
 // pageUsual are the settings of a page, with what Excel takes when one is not
 // there. The rest is the printer's.

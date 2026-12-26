@@ -19,6 +19,7 @@ type styleBook struct {
 	x       *xfs
 	memo    map[string]int
 	changed bool
+	was     []byte // the styles part it is made of
 }
 
 func newStyleBook(styles, theme []byte) (*styleBook, error) {
@@ -65,7 +66,7 @@ func newStyleBook(styles, theme []byte) (*styleBook, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &styleBook{f: f, st: newStyler(plainFile(f)), x: newXfs(f), memo: map[string]int{}}, nil
+	return &styleBook{f: f, st: newStyler(plainFile(f)), x: newXfs(f), memo: map[string]int{}, was: styles}, nil
 }
 
 // numFmt is cell format cur with number format code, as applyNumFmt makes
@@ -116,7 +117,11 @@ func (sb *styleBook) styles() ([]byte, error) {
 				return nil, err
 			}
 			defer r.Close()
-			return io.ReadAll(r)
+			b, err := io.ReadAll(r)
+			if err != nil {
+				return nil, err
+			}
+			return looksBack(sb.was, b), nil
 		}
 	}
 	return nil, io.ErrUnexpectedEOF

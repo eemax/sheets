@@ -292,6 +292,13 @@ func countRules(outside []byte) int {
 // what takes the time.
 func outsideCells(b []byte) (head, tail []byte) {
 	i := bytes.Index(b, []byte("sheetData"))
+	if i > 0 { // a sheet of no cells
+		if end := bytes.IndexByte(b[i:], '>'); end > 0 && b[i+end-1] == '/' {
+			if lt := bytes.LastIndexByte(b[:i], '<'); lt >= 0 {
+				return b[:lt], b[i+end+1:]
+			}
+		}
+	}
 	j := bytes.LastIndex(b, []byte("sheetData>"))
 	if i < 0 || j <= i {
 		return b, nil

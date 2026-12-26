@@ -1415,7 +1415,7 @@ func (e *Editor) CopySheet(from, to string) ([]string, error) {
 	}
 	if w := e.patches.follow[from]; w != nil {
 		// What is copied with the sheet reads the copy, as Excel's does.
-		own := follower{home: w.home, steps: slices.Clone(w.steps)}
+		own := follower{home: w.home, steps: slices.Clone(w.steps), copied: true}
 		mine := func(f string) string { return formula.RenameSheet(f, from, to) }
 		own.add(followStep{refs: mine, cells: mine, renamed: true})
 		e.patches.follow[to] = &own

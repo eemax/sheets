@@ -39,8 +39,9 @@ type followStep struct {
 
 // follower brings what a sheet's parts say up to the edits made.
 type follower struct {
-	home  string // the sheet's name as opened ("" for the workbook's own parts)
-	steps []followStep
+	home   string // the sheet's name as opened ("" for the workbook's own parts)
+	steps  []followStep
+	copied bool // it is a copy, made since
 }
 
 func (w *follower) add(s followStep) { w.steps = append(w.steps, s) }
@@ -1032,7 +1033,7 @@ func sortedFilters(data []byte, wb *grid.Workbook) map[string]sortedFilter {
 
 // bareTag are the elements whose own attributes excelize drops: which scenario
 // was shown and the cells of its results, how data is consolidated.
-var bareTag = regexp.MustCompile(`<(scenarios|dataConsolidate|sheetCalcPr)>`)
+var bareTag = regexp.MustCompile(`<(scenarios|dataConsolidate)>`)
 
 // wholeTags puts the attributes of those back, as the file opened has them.
 func (pt *patches) wholeTags(b []byte, sheet string) []byte {
@@ -1041,7 +1042,7 @@ func (pt *patches) wholeTags(b []byte, sheet string) []byte {
 	if w == nil || i < 0 || !bareTag.Match(b[i:]) {
 		return b
 	}
-	p, parts, err := openPkg(pt.opened)
+	p, parts, err := pt.openedPkg()
 	if err != nil {
 		return b
 	}
