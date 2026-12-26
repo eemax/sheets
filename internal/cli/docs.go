@@ -90,8 +90,9 @@ func contains(list []string, s string) bool {
 
 func (a *app) docsCmd() *cobra.Command {
 	return &cobra.Command{
-		Use:   "agent-docs [TOPIC|all]...",
-		Short: "Print the guide written for AI agents: an index, topics, or all of it",
+		Use:     "agent-docs [TOPIC|all]...",
+		Aliases: []string{"guide"},
+		Short:   "Print the guide written for AI agents: an index, topics, or all of it",
 		Long: `Print the guide for AI agents. With no topic, the instructions of the sheets
 skill (see sheets skill): the commands used most, the gotchas, and the
 topics; with topics, those sections of the guide; with all, the whole

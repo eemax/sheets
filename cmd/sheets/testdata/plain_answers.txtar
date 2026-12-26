@@ -1,0 +1,65 @@
+# What a command would do somewhere else than meant, it says or refuses.
+exec sheets guide
+stdout 'sheets agent-docs'
+exec sheets skill
+stderr 'references/\*.md are made by --install; here, sheets agent-docs TOPIC prints them'
+
+stdin gap.tsv
+exec sheets write b.xlsx S
+stdin gap.tsv
+exec sheets write b.xlsx T
+
+# An address without a sheet goes to the first: not behind one that names another.
+! exec sheets set b.xlsx T!A2 1 B2 3
+stderr '"B2" names no sheet, and would go to the first, S, though an address before it names T: say which, as ''T!B2'' or ''S!B2''; nothing was written'
+exec sheets set b.xlsx S!A2 5 B2 2
+exec sheets set b.xlsx T!A2 5 T!B2 2
+
+# A file is no sheet.
+! exec sheets query b.xlsx 'SELECT 1' --into out.xlsx
+stderr '"out.xlsx" would be a new sheet of that name, not a file'
+! exec sheets set b.xlsx S!D1 new 'S[new]' 4
+stderr 'its header is only being written here: set it first'
+! exec sheets rows delete b.xlsx S!2:99999999
+stderr 'a sheet has rows 1 to 1048576'
+
+# A sort says of the rows it does not reach.
+exec sheets sort b.xlsx S a
+stdout 'the table goes on below row 3, to row 6, and those rows are not sorted: name them \(''S!A2:B6''\) to sort all as one'
+exec sheets sort b.xlsx S!A2:B6 a
+! stdout note
+stdin sections.tsv
+exec sheets write s.xlsx S
+exec sheets sort s.xlsx S!A3:B4 n
+! stdout note
+
+# A filter says how it takes in a column added beside it.
+exec sheets filter b.xlsx T!A1:B3 'a > 1'
+exec sheets set b.xlsx T!C1 new T!C2 7 T!C3 8
+! exec sheets filter b.xlsx T 'new > 7'
+stderr 'take it off \(sheets filter FILE T --off\), then filter ''T!A1:C3'''
+
+# A conversion onto a file says what it replaced.
+exec sheets convert one.csv b.xlsx
+stdout '^replaced b.xlsx, a workbook of 2 sheets \(S, T\): sheets undo b.xlsx brings it back$'
+exec sheets undo b.xlsx
+exec sheets --json convert b.xlsx one.csv --sheet S
+stdout '"replaced":"one.csv, a CSV file of 2 lines: sheets undo one.csv brings it back"'
+exec sheets convert b.xlsx two.csv --sheet S
+! stdout replaced
+-- gap.tsv --
+a	b
+5	2
+3	4
+
+9	6
+1	2
+-- sections.tsv --
+name	n
+West
+  b	2
+  a	1
+West total	=SUM(B3:B4)
+-- one.csv --
+a,b
+1,2

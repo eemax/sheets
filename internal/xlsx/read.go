@@ -1124,3 +1124,24 @@ func attr(se xml.StartElement, name string) string {
 
 // truthy reads an xsd:boolean attribute.
 func truthy(v string) bool { return v == "1" || v == "true" }
+
+// SheetsIn names the sheets of a workbook, without reading them; nil for a file that is none.
+func SheetsIn(data []byte) []string {
+	p, err := packageOf(data)
+	if err != nil {
+		return nil
+	}
+	wbPath, _, _, err := p.workbookParts()
+	if err != nil {
+		return nil
+	}
+	list, err := p.sheetList(wbPath)
+	if err != nil {
+		return nil
+	}
+	var names []string
+	for _, s := range list {
+		names = append(names, s.Name)
+	}
+	return names
+}

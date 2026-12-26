@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"fmt"
 	"path/filepath"
 	"runtime"
@@ -9,6 +10,7 @@ import (
 	"github.com/eemax/sheets/internal/book"
 	"github.com/eemax/sheets/internal/delim"
 	"github.com/eemax/sheets/internal/grid"
+	"github.com/eemax/sheets/internal/undo"
 	"github.com/eemax/sheets/internal/xlsx"
 	"github.com/spf13/cobra"
 )
@@ -19,6 +21,7 @@ type convertResult struct {
 	Sheet    string   `json:"sheet,omitempty"`
 	Rows     int      `json:"rows"`
 	Cols     int      `json:"cols"`
+	Replaced string   `json:"replaced,omitempty"` // what stood at To before, and how to have it back
 	Warnings []string `json:"warnings,omitempty"`
 	DryRun   bool     `json:"dry_run,omitempty"`
 }
@@ -166,6 +169,7 @@ encoding and line breaks; formatting needs .xlsx.`,
 					res.Warnings = append(res.Warnings, fmt.Sprintf("wrote sheet %s only; a CSV file holds one sheet (the others: --sheet NAME)", s.Name))
 				}
 			}
+			res.Replaced = a.replaced(to, out)
 			if !a.dryRun {
 				if len(out) > 1<<20 && !a.held {
 					// What was read is done with, and checking what is
@@ -185,6 +189,9 @@ encoding and line breaks; formatting needs .xlsx.`,
 			}
 			a.printDryRun()
 			a.printf("converted %s → %s (%s, %s × %s)\n", from, to, grid.QuoteSheet(res.Sheet), plural(res.Rows, "row"), plural(res.Cols, "col"))
+			if res.Replaced != "" {
+				a.printf("replaced %s\n", res.Replaced)
+			}
 			a.printWarnings(res.Warnings)
 			if kind == "xlsx" {
 				a.hint("sheets fmt %s", shellQuote(to))
@@ -200,6 +207,36 @@ encoding and line breaks; formatting needs .xlsx.`,
 	f.StringVar(&like, "like", "", "write the CSV as this one is written: separator, decimal comma, quoting, encoding, line breaks")
 	f.BoolVar(&bom, "bom", false, "start a UTF-8 CSV with a byte order mark, for Excel")
 	return cmd
+}
+
+// replaced says what stands where a file is to go, and how to take it back; "" for nothing, or
+// the same.
+func (a *app) replaced(path string, by []byte) string {
+	if a.files != nil {
+		return "" // memory: who holds the files has the one before
+	}
+	was, err := xlsx.ReadFile(path)
+	if err != nil || bytes.Equal(was, by) {
+		return ""
+	}
+	what := "a CSV file of " + plural(bytes.Count(was, []byte("\n")), "line")
+	if kind, _ := book.FormatOf(path); kind != "csv" {
+		what = "a file that is no workbook"
+		if names := xlsx.SheetsIn(was); len(names) > 0 {
+			for i, n := range names {
+				names[i] = grid.QuoteSheet(n)
+			}
+			what = "a workbook of " + plural(len(names), "sheet") + " (" + listCells(names, 5) + ")"
+		}
+	}
+	back := "sheets undo " + shellQuote(path) + " brings it back"
+	switch {
+	case undo.Disabled():
+		back = "undo is off, so it is gone"
+	case a.dryRun:
+		back = "nothing is written on a dry run"
+	}
+	return fmt.Sprintf("%s, %s: %s", path, what, back)
 }
 
 // likeFile is the CSV file another is to be written like. own: it is the one

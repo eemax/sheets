@@ -187,6 +187,9 @@ func sheetFor(ed book.Editor, ref string) (name string, created bool, anchor *gr
 			name = "Sheet1"
 		}
 	}
+	if wb.Sheet(name) == nil && isWorkbookPath(name) {
+		return "", false, nil, fmt.Errorf("%q would be a new sheet of that name, not a file: give the name of a sheet (sheets sheet add makes one of any name); nothing was written", name)
+	}
 	name, created, err = ed.EnsureSheet(name)
 	return name, created, r.Range, err
 }

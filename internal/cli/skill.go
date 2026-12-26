@@ -115,6 +115,7 @@ Install it again after updating sheets, so the skill matches the tool.`,
 					return fmt.Errorf("--project, --agents and --dir go with --install")
 				}
 				a.printf("%s", skillFiles()["SKILL.md"])
+				fmt.Fprintln(a.stderr, "note: its references/*.md are made by --install; here, sheets agent-docs TOPIC prints them")
 				return nil
 			}
 			if dir == "" {

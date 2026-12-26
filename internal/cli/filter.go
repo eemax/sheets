@@ -179,6 +179,16 @@ func filterWords(wb *grid.Workbook, s *grid.Sheet, at grid.Range, words string) 
 		labels[i] = filter.Label(wb, s, at.R1, at.C1+i)
 	}
 	id, cond, err := filter.Split(words, labels, at.C1)
+	if err != nil && s.Filter == at {
+		wide := labels
+		for col := at.C2 + 1; col <= s.Used().C2 && !s.At(at.R1, col).IsEmpty(); col++ {
+			wide = append(wide, filter.Label(wb, s, at.R1, col))
+		}
+		if _, _, found := filter.Split(words, wide, at.C1); found == nil && len(wide) > len(labels) {
+			at.C2 = at.C1 + len(wide) - 1
+			err = fmt.Errorf("%w. The filter is over %s and does not take in the columns beside it: take it off (sheets filter FILE %s --off), then filter %s", err, s.Filter, shellQuote(grid.QuoteSheet(s.Name)), cliRef(s.Name, at))
+		}
+	}
 	return at.C1 + id, cond, err
 }
 
