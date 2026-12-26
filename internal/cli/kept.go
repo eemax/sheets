@@ -3,6 +3,7 @@ package cli
 import (
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/eemax/sheets/internal/input"
@@ -78,8 +79,12 @@ func (k keptTexts) say(wb *grid.Workbook) (out []string) {
 			if c.numbers < len(c.cells) || c.numbers < 4*c.others {
 				continue
 			}
-			out = append(out, fmt.Sprintf("%s: %s stored as text in a column of numbers, and sums leave it out (%q reads as an id). If it is a number, write it plainly, like 1.5, 12E+5 or 4111111111111111.0",
-				grid.QuoteSheet(sheet)+"!"+listCells(c.cells, 5), plural(len(c.cells), "value"), c.like))
+			why := "reads as an id"
+			if strings.Contains(c.like, ",") {
+				why = "has a comma that could mark decimals or thousands"
+			}
+			out = append(out, fmt.Sprintf("%s: %s stored as text in a column of numbers, and sums leave it out (%q %s). If it is a number, write it plainly, like 1.5, 12E+5 or 4111111111111111.0",
+				grid.QuoteSheet(sheet)+"!"+listCells(c.cells, 5), plural(len(c.cells), "value"), c.like, why))
 		}
 	}
 	slices.Sort(out)

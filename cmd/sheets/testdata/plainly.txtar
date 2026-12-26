@@ -8,6 +8,10 @@ exec sheets write t.xlsx Data!A1 -i plain.csv
 exec sheets sort t.xlsx Data v
 stdout '0 values moved, '
 
+# Why a value among numbers stays text: a comma that may mean two things is no id.
+exec sheets write c.xlsx Data!A1 -i commas.csv
+stdout 'A5: 1 value stored as text .*"4,25" has a comma that could mark decimals or thousands'
+
 # Rows folded away: the command named opens them.
 exec sheets rows group s.xlsx Data!3:3 --fold
 ! exec sheets sort s.xlsx Data v:desc
@@ -47,6 +51,12 @@ exec sheets chart add c.xlsx S --type bar --y A
 stdout 'at S!D30'
 exec sheets chart add c.xlsx S --type bar --y A --at D10
 stdout 'warning: it lies over the chart at S!D1:'
+-- commas.csv --
+a
+1
+2
+3
+"4,25"
 -- run.csv --
 k,v,run
 a,3,=SUM(B$2:B{r})
