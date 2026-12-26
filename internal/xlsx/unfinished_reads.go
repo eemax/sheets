@@ -1,7 +1,6 @@
 package xlsx
 
 import (
-	"cmp"
 	"fmt"
 	"regexp"
 	"slices"
@@ -125,15 +124,23 @@ func (f *finisher) formulas(blocks []addedBlock) {
 			edges[edge{k, g.b.cols, true, g.b.to + 1}] = append(edges[edge{k, g.b.cols, true, g.b.to + 1}], i)
 		}
 	}
-	// next is the first block after the i-th that a formula, as it is by now, may miss.
-	next := func(i int, text, sheet string) int {
+	// next is the first block after the i-th that a formula, as it is by now, may miss, by
+	// what regrown asks of a range: that is asked of few, for a running total stands in every
+	// row and reads the rows of all blocks before it.
+	next := func(i int, refs []formula.CellRange, s *sheetLines, row, col int, runs func(cols bool) bool) int {
 		out := len(gs)
-		for _, r := range formula.Refs(text) {
-			k := strings.ToLower(cmp.Or(r.Sheet, sheet))
-			for _, e := range [...]edge{{k, false, false, r.Range.R2}, {k, false, true, r.Range.R1}, {k, true, false, r.Range.C2}, {k, true, true, r.Range.C1}} {
+		for _, r := range refs {
+			k := strings.ToLower(r.Sheet)
+			for _, e := range [...]edge{{k, false, false, r.R2}, {k, false, true, r.R1}, {k, true, false, r.C2}, {k, true, true, r.C1}} {
 				list := edges[e]
-				if at, _ := slices.BinarySearch(list, i+1); at < len(list) {
-					out = min(out, list[at])
+				at, _ := slices.BinarySearch(list, i+1)
+				for ; at < len(list) && list[at] < out; at++ {
+					b := gs[list[at]].b
+					from, to, p1, p2 := b.span(r.Range)
+					if from < to && p1 <= b.hi && p2 >= b.lo && (b.fixes(r) || b.totals(s, row, col) || !runs(b.cols)) {
+						out = list[at]
+						break
+					}
 				}
 			}
 		}
@@ -149,10 +156,23 @@ func (f *finisher) formulas(blocks []addedBlock) {
 		s.eachFormula(at, func(row, col int, was, block string, array bool) {
 			// One may read several blocks that grew, or one that grew both ways.
 			r, group := reader{sheet: s.name, row: row, col: col, now: was, block: block}, ""
-			for i := next(-1, was, s.name); i < len(gs); i = next(i, r.now, s.name) {
+			refs := formula.RangesIn(was, s.name)
+			var run [2]*bool // whether it runs along the rows, or the columns, once asked
+			runs := func(cols bool) bool {
+				at := &run[0]
+				if cols {
+					at = &run[1]
+				}
+				if *at == nil {
+					is := s.runs(was, row, col, cols)
+					*at = &is
+				}
+				return **at
+			}
+			for i := next(-1, refs, s, row, col, runs); i < len(gs); i = next(i, refs, s, row, col, runs) {
 				g := gs[i]
 				if now, head, ok := f.regrown(g.b, g.on, s, row, col, was, r.now, g.last, g.tail, g.under); ok {
-					r.now = now
+					r.now, refs = now, formula.RangesIn(now, s.name)
 					r.misses = append(r.misses, miss{g.b, g.last, head})
 					group += fmt.Sprint(i, head, ";")
 				}
@@ -188,7 +208,7 @@ func (f *finisher) regrown(b *addedBlock, on, s *sheetLines, row, col int, was, 
 	if b.cols {
 		own = col
 	}
-	after := home && own > b.to && own <= b.to+2 // a total right under them
+	after := b.totals(s, row, col)
 	moving, read := false, false
 	now = formula.MapRanges(soFar, s.name, func(r formula.CellRange) grid.Range {
 		from, to, p1, p2 := b.span(r.Range)
@@ -207,7 +227,7 @@ func (f *finisher) regrown(b *addedBlock, on, s *sheetLines, row, col int, was, 
 				read = !blankLine(on, b.cols, l, max(p1, b.lo), min(p2, b.hi))
 			}
 		}
-		if fixed := !b.cols && r.FixedRow || b.cols && r.FixedCol; !fixed {
+		if !b.fixes(r) {
 			moving = true
 		}
 		out := r.Range
@@ -231,26 +251,45 @@ func (f *finisher) regrown(b *addedBlock, on, s *sheetLines, row, col int, was, 
 			return "", false, false // it is one of the lines itself
 		}
 	}
-	if moving && !after {
-		// One of a run whose ends go along with it (a running total) reads as
-		// far as it is to.
-		key, _ := formula.Pattern(was, row, col)
-		for _, step := range []int{-1, 1} {
-			r, c := row+step, col
-			if b.cols {
-				r, c = row, col+step
-			}
-			if r < 1 || c < 1 {
-				continue
-			}
-			if next := s.formulaAt(r, c); next != "" {
-				if k, _ := formula.Pattern(next, r, c); k == key {
-					return "", false, false
-				}
+	if moving && !after && s.runs(was, row, col, b.cols) {
+		return "", false, false // it reads as far as it is to
+	}
+	return now, head, true
+}
+
+// fixes tells whether a range ends, across a block's lines, where its $ holds it.
+func (b *addedBlock) fixes(r formula.CellRange) bool {
+	return !b.cols && r.FixedRow || b.cols && r.FixedCol
+}
+
+// totals tells whether a cell stands right under a block's new lines, as its total does.
+func (b *addedBlock) totals(s *sheetLines, row, col int) bool {
+	own := row
+	if b.cols {
+		own = col
+	}
+	return own > b.to && own <= b.to+2 && strings.EqualFold(s.name, b.sheet)
+}
+
+// runs tells whether a formula is one of a run whose ends go along with it (a running total),
+// down its column or, with cols, along its row.
+func (s *sheetLines) runs(was string, row, col int, cols bool) bool {
+	key, _ := formula.Pattern(was, row, col)
+	for _, step := range []int{-1, 1} {
+		r, c := row+step, col
+		if cols {
+			r, c = row, col+step
+		}
+		if r < 1 || c < 1 {
+			continue
+		}
+		if next := s.formulaAt(r, c); next != "" {
+			if k, _ := formula.Pattern(next, r, c); k == key {
+				return true
 			}
 		}
 	}
-	return now, head, true
+	return false
 }
 
 // firstOf tells whether a line is the first of a block's, or its header, not

@@ -14,6 +14,16 @@ type CellRange struct {
 	FixedRow, FixedCol bool
 }
 
+// RangesIn are the ranges MapRanges asks about, as they stand.
+func RangesIn(f, home string) []CellRange {
+	var out []CellRange
+	MapRanges(f, home, func(r CellRange) grid.Range {
+		out = append(out, r)
+		return r.Range
+	})
+	return out
+}
+
 // MapRanges gives the ranges of cells in a formula (B2:C9, not B:C or 2:9,
 // nor one written backwards) the cells fn answers, each $ staying. home is
 // the sheet holding the formula.
