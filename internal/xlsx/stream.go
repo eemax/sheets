@@ -661,7 +661,7 @@ func (s *StreamEditor) Set(sheet string, row, col int, v input.Value) error {
 	}
 	s.typedAs.note(sheet, row, col, v.Num, v.Typed)
 	if v.Formula != "" {
-		if err := formula.Check(v.Formula); err != nil {
+		if err := checkFormula(v); err != nil {
 			return fmt.Errorf("%s: %w", grid.FormatRef(sheet, grid.Range{R1: row, C1: col, R2: row, C2: col}), formula.Explain(v.Formula, err))
 		}
 		stored := formula.ToFile(v.Formula)

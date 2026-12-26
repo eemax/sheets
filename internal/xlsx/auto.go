@@ -2,10 +2,12 @@ package xlsx
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"strconv"
 	"time"
 
+	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/eemax/sheets/internal/input"
 )
@@ -477,6 +479,9 @@ func (a *Auto) SetLink(sheet string, row, col int, l *grid.Link, text string) er
 }
 
 func (a *Auto) SetArray(sheet string, rg grid.Range, text string) error {
+	if err := formula.Enterable(text); err != nil {
+		return fmt.Errorf("%s: %w", grid.FormatRef(sheet, rg), formula.Explain(text, err))
+	}
 	return a.on([]string{sheet}, func(e *Editor) error { return e.SetArray(sheet, rg, text) })
 }
 

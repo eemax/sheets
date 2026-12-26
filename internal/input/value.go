@@ -22,6 +22,7 @@ type Value struct {
 	Num     float64
 	Bool    bool
 	Formula string      // without '='
+	Entered bool        // a formula someone gives, and not one the workbook had: held to Excel's limits on entering one
 	Plain   bool        // a formula copied from a plain one: stored plain, whatever it would be typed
 	Fmt     grid.Format // number format to apply; Kind General means leave as is
 	Kept    bool        // a text that reads as a number, and is taken for an id: 007, 12E5, 4111111111111111
@@ -87,7 +88,7 @@ func parse(s string, raw bool) Value {
 		return Value{Kind: grid.Text, Text: s[1:]}
 	}
 	if len(s) > 1 && s[0] == '=' {
-		return Value{Formula: s[1:]}
+		return Value{Formula: s[1:], Entered: true}
 	}
 	t := strings.TrimSpace(s)
 	if wordy(t) {

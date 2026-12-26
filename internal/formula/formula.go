@@ -872,11 +872,22 @@ type notLoadable struct{ error }
 
 func (e notLoadable) Unwrap() error { return e.error }
 
+// shortly is a formula as a message quotes it: one that is too long has hundreds of lines.
+func shortly(f string) string {
+	if r := []rune(f); len(r) > 200 {
+		return string(r[:120]) + "…" + string(r[len(r)-20:])
+	}
+	return f
+}
+
 // Explain says what Check found in a formula, naming the formula.
 func Explain(f string, err error) error {
 	f = strings.TrimPrefix(strings.TrimSpace(f), "=")
 	if e := (notLoadable{}); errors.As(err, &e) {
-		return fmt.Errorf("Excel cannot load =%s: %w", f, e.error)
+		return fmt.Errorf("Excel cannot load =%s: %w", shortly(f), e.error)
+	}
+	if e := (overLimit{}); errors.As(err, &e) {
+		return fmt.Errorf("Excel does not take =%s: %w", shortly(f), e.error)
 	}
 	return fmt.Errorf("=%s is not a valid formula: %w", f, err)
 }

@@ -1,6 +1,7 @@
 package formula
 
 import (
+	"cmp"
 	_ "embed"
 	"errors"
 	"fmt"
@@ -166,6 +167,9 @@ func (c *call) end() {
 // on every formula of a file, so it allocates nothing for most.
 func Loadable(stored string) error {
 	f := strings.TrimPrefix(stored, "=")
+	if err := tooLarge(f); err != nil {
+		return err
+	}
 	var few [12]call
 	open := append(few[:0], call{})
 	top := func() *call { return &open[len(open)-1] }
@@ -326,6 +330,9 @@ func Loadable(stored string) error {
 					top().value = first && x.value && x.n == 0
 				}
 				continue
+			}
+			if x.n >= mostArgs {
+				return fmt.Errorf("%s is given %d arguments, and %d is the most a function takes: give it ranges", cmp.Or(x.name, "a function"), x.n+1, mostArgs)
 			}
 			if x.sig == nil {
 				continue

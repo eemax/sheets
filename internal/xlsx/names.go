@@ -328,6 +328,9 @@ func (e *Editor) checkNameRef(name, ref string) error {
 	if err := formula.Check(ref); err != nil {
 		return fmt.Errorf("%s: =%s is not a valid formula: %v", name, ref, err)
 	}
+	if err := formula.Enterable(ref); err != nil {
+		return fmt.Errorf("%s: %w", name, formula.Explain(ref, err))
+	}
 	held := formula.FromFile(formula.ToFile(ref)) // A2:.A9 as sheets holds it
 	if loose := formula.Unfixed(held); len(loose) > 0 {
 		return fmt.Errorf("%s: =%s has %s, which would shift with the cell the name is used in: write references with their sheet and $, like Sheet1!$A$1", name, ref, loose[0])

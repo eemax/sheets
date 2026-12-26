@@ -287,6 +287,16 @@ func (e *Editor) EnsureSheet(name string) (string, bool, error) {
 	return name, true, nil
 }
 
+// checkFormula finds what Excel would not take of a formula, or not open.
+func checkFormula(v input.Value) error {
+	if v.Entered {
+		if err := formula.Enterable(v.Formula); err != nil {
+			return err
+		}
+	}
+	return formula.Check(v.Formula)
+}
+
 // Set writes one value. Typed values (dates, percentages, currency) get the
 // house number format while the rest of the cell's style is kept.
 func (e *Editor) Set(sheet string, row, col int, v input.Value) error {
@@ -296,7 +306,7 @@ func (e *Editor) Set(sheet string, row, col int, v input.Value) error {
 	e.ready(sheet)
 	e.typedAs.note(sheet, row, col, v.Num, v.Typed)
 	if v.Formula != "" {
-		if err := formula.Check(v.Formula); err != nil {
+		if err := checkFormula(v); err != nil {
 			return fmt.Errorf("%s: %w", grid.FormatRef(sheet, grid.Range{R1: row, C1: col, R2: row, C2: col}), formula.Explain(v.Formula, err))
 		}
 	}

@@ -358,6 +358,7 @@ func (a *app) checkFile(path string, fix bool) (*checkResult, *xlsx.CheckResult,
 	}
 	own = append(refusedFindings(refused), own...)
 	own = append(own, untoldFindings(wb, own)...)
+	own = append(own, overFindings(wb, own)...)
 	own = append(own, unknownFindings(cr.Unknown, !fix)...)
 	own = append(own, skippedFindings(cr)...)
 	own = append(own, differFindings(cr.Differ, cr.Saved)...)
@@ -796,6 +797,39 @@ func untoldFindings(wb *grid.Workbook, said []checkFinding) (out []checkFinding)
 				return
 			}
 			if f.Count++; len(f.Cells) < maxCellsListed {
+				f.Cells = append(f.Cells, at)
+			}
+		})
+		if f.Count > 0 {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// overFindings are the formulas that go over one of Excel's limits on entering them, but
+// for those it does not open. Excel computes them, and takes no change of them.
+func overFindings(wb *grid.Workbook, said []checkFinding) (out []checkFinding) {
+	for _, s := range wb.Sheets {
+		f := checkFinding{Rule: "over-limit", Severity: lint.Warning, Sheet: s.Name}
+		s.Each(s.Used(), func(row, col int, c *grid.Cell) {
+			if c.Formula == "" {
+				return
+			}
+			err := formula.Enterable(c.Formula)
+			if err == nil {
+				return
+			}
+			at := grid.CellName(row, col)
+			if slices.ContainsFunc(said, func(o checkFinding) bool {
+				return o.Rule == "will-not-open" && o.Sheet == s.Name && slices.Contains(o.Cells, at)
+			}) {
+				return
+			}
+			if f.Count++; f.Count == 1 {
+				f.Message = "Excel opens this formula and lets nobody enter or change it: " + err.Error()
+			}
+			if len(f.Cells) < maxCellsListed {
 				f.Cells = append(f.Cells, at)
 			}
 		})
