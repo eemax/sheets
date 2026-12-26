@@ -115,6 +115,10 @@ func waitAll(w *Workbook, a Area) error {
 // every question about it, by the next Run or by the one after. With more time it is there.
 func TestLeftOutStaysOut(t *testing.T) {
 	const rows = 1500
+	slower := time.Duration(1)
+	if raceSlow > 1 {
+		slower = 3 // the changes alone take five seconds then; worked out again, each takes 15 more
+	}
 	short := WithTime(context.Background(), 100*time.Millisecond)
 	w := slowBook(t, rows, false)
 	c, err := Within(short, func() (*Change, error) { return w.Run(slowRun(rows)) })
@@ -145,7 +149,7 @@ func TestLeftOutStaysOut(t *testing.T) {
 		}
 		for range v.Seen(Area{"S", 1, 1, rows, 5}) {
 		}
-		if d := time.Since(start); d > 2*time.Second {
+		if d := time.Since(start); d > slower*2*time.Second {
 			t.Errorf("looking at it took %v: what was left out is worked out again", d)
 		}
 		return unknown, first
@@ -178,7 +182,7 @@ func TestLeftOutStaysOut(t *testing.T) {
 			next = c.After
 		}
 	}
-	if d := time.Since(start); d > 5*time.Second {
+	if d := time.Since(start); d > slower*5*time.Second {
 		t.Errorf("three changes took %v", d)
 	}
 	if err := next.state.AsWritten(); err != nil {
