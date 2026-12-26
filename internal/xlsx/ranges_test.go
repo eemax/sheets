@@ -598,3 +598,25 @@ func TestCondRecordFollows(t *testing.T) {
 		}
 	}
 }
+
+// A whole column can cross a merge without containing any of its corners.
+func TestClearCrossingMerges(t *testing.T) {
+	inEditors(t, func(t *testing.T, open func(string) bothEditor) {
+		file := writeBook(t, [][]string{{"Key", "Units", "Value"}, {"a"}, {"b"}, {"c"}, {"d", "1", "2"}})
+		f, err := excelize.OpenFile(file)
+		must(t, err)
+		for _, row := range []string{"2", "3", "4"} {
+			must(t, f.MergeCell("Data", "A"+row, "D"+row))
+		}
+		must(t, f.MergeCell("Data", "E1", "F1"))
+		must(t, f.Save())
+		must(t, f.Close())
+		e := open(file)
+		_, err = e.ClearRange("Data", rng("C1:C5"), ClearWhat{Formats: true})
+		must(t, err)
+		must(t, e.Save(false))
+		if got := read(t, file).Sheet("Data").Merges; len(got) != 1 || got[0] != rng("E1:F1") {
+			t.Errorf("merges left: %v", got)
+		}
+	})
+}

@@ -225,7 +225,7 @@ func (e *Editor) checkSpills(sheet string, r grid.Range, verb string) error {
 // checkMerges refuses a range that cuts through merged cells, as Excel
 // does.
 func (e *Editor) checkMerges(sheet string, r grid.Range) ([]grid.Range, error) {
-	ms, err := e.f.GetMergeCells(sheet)
+	ms, err := e.f.GetMergeCells(sheet, true)
 	if err != nil {
 		return nil, err
 	}
@@ -754,21 +754,9 @@ func (e *Editor) ClearRange(sheet string, r grid.Range, w ClearWhat) (RangeResul
 // conditional formats lying within it, and recorded styling over it.
 func (e *Editor) clearFormats(sheet string, r grid.Range) ([]string, error) {
 	var notes []string
-	ms, err := e.f.GetMergeCells(sheet)
-	if err != nil {
+	if err := e.unmerge(sheet, r, false); err != nil {
 		return nil, err
 	}
-	var gone []grid.Range
-	for _, m := range ms {
-		mr, err := grid.ParseRange(m.GetStartAxis() + ":" + m.GetEndAxis())
-		if err == nil && !mr.Intersect(r).Empty() {
-			if err := e.f.UnmergeCell(sheet, m.GetStartAxis(), m.GetEndAxis()); err != nil {
-				return nil, err
-			}
-			gone = append(gone, mr)
-		}
-	}
-	e.mergesChanged(sheet, gone...)
 	cfs, err := e.CondFormats(sheet)
 	if err != nil {
 		return nil, err
@@ -1319,18 +1307,44 @@ func (e *Editor) CopyRange(from string, src grid.Range, to string, at grid.Range
 
 // unmergeIn undoes the merges inside r.
 func (e *Editor) unmergeIn(sheet string, r grid.Range) error {
-	ms, err := e.f.GetMergeCells(sheet)
+	return e.unmerge(sheet, r, true)
+}
+
+// UnmergeCell removes all intersecting merges, scanning and normalizing
+// the sheet's entire list. Give it the whole rectangle once unless doing
+// so would remove a merge crossing the boundary that must stay.
+func (e *Editor) unmerge(sheet string, r grid.Range, inside bool) error {
+	ms, err := e.f.GetMergeCells(sheet, true)
 	if err != nil {
 		return err
 	}
 	var gone []grid.Range
+	partial := false
 	for _, m := range ms {
 		mr, err := grid.ParseRange(m.GetStartAxis() + ":" + m.GetEndAxis())
-		if err == nil && within([]grid.Range{mr}, r) {
-			if err := e.f.UnmergeCell(sheet, m.GetStartAxis(), m.GetEndAxis()); err != nil {
-				return err
+		if err != nil || mr.Intersect(r).Empty() {
+			continue
+		}
+		if !within([]grid.Range{mr}, r) {
+			// excelize's overlap test can miss a cross with no corner
+			// inside the other rectangle. Use exact ranges then too.
+			partial = true
+			if inside {
+				continue
 			}
-			gone = append(gone, mr)
+		}
+		gone = append(gone, mr)
+	}
+	if len(gone) == 0 {
+		return nil
+	}
+	remove := gone
+	if !partial {
+		remove = []grid.Range{r}
+	}
+	for _, mr := range remove {
+		if err := e.f.UnmergeCell(sheet, grid.CellName(mr.R1, mr.C1), grid.CellName(mr.R2, mr.C2)); err != nil {
+			return err
 		}
 	}
 	e.mergesChanged(sheet, gone...)
@@ -1548,7 +1562,7 @@ func (e *Editor) MoveRange(from string, src grid.Range, to string, at grid.Range
 	e.dropArrays(from, src)
 	e.give(from, src)
 	e.give(to, dst)
-	ms, err := e.f.GetMergeCells(to)
+	ms, err := e.f.GetMergeCells(to, true)
 	if err != nil {
 		return res, err
 	}

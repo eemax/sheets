@@ -203,7 +203,7 @@ func (st *styler) merge(sheet string, r grid.Range) error {
 
 // unmerge undoes every merge that overlaps r.
 func (st *styler) unmerge(sheet string, r grid.Range) error {
-	merges, err := st.f.GetMergeCells(sheet)
+	merges, err := st.f.GetMergeCells(sheet, true)
 	if err != nil {
 		return err
 	}
