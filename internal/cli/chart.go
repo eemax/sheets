@@ -247,12 +247,11 @@ func (a *app) chartSpec(wb *grid.Workbook, ask chartAsk) (book.ChartSpec, *chart
 	if err != nil {
 		return spec, nil, err
 	}
-	if body := t.Body(); t.Rows > 0 {
-		a.leftOut(wb, t.Sheet, source, &body)
-	}
 	if t.Rows < 1 {
 		return spec, nil, fmt.Errorf("table %s has no data rows", query.Quote(t.Name))
 	}
+	body := t.Body()
+	a.leftOut(wb, t.Sheet, source, &body)
 	find := func(name string) (int, bool) {
 		for i, c := range t.Columns {
 			if strings.EqualFold(c.Name, strings.TrimSpace(name)) {
@@ -420,7 +419,6 @@ func (a *app) chartSpec(wb *grid.Workbook, ask chartAsk) (book.ChartSpec, *chart
 		}
 	}
 
-	body := t.Body()
 	points := body.Rows()
 	cats := make([]string, 0, points)
 	for r := body.R1; r <= body.R2; r++ {

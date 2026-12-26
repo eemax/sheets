@@ -47,6 +47,11 @@ exec sheets --json convert b.xlsx one.csv --sheet S
 stdout '"replaced":"one.csv, a CSV file of 2 lines: sheets undo one.csv brings it back"'
 exec sheets convert b.xlsx two.csv --sheet S
 ! stdout replaced
+# A table without rows gives no chart, and says why.
+exec sheets set empty.xlsx E!A1 Name E!B1 N
+! exec sheets chart add empty.xlsx E!A1:B1
+stderr 'has no data rows'
+
 -- gap.tsv --
 a	b
 5	2
