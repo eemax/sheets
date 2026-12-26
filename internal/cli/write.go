@@ -242,10 +242,11 @@ func writeRows(ed book.Editor, file, ref string, rows [][]input.Value, clear, ap
 	if err := fits(sheet, anchor, len(rows), width); err != nil && !appendRows {
 		return nil, err
 	}
-	skipped := 0                         // input rows consumed as a header
-	var totals func() ([]cellRef, error) // extends a total row over appended rows
-	var appendTo *analyze.Region         // the table rows are appended to
-	var inserted func(string) string     // a formula of the sheet once rows are put in for them; nil when none are
+	skipped := 0                          // input rows consumed as a header
+	var totals func() ([]cellRef, error)  // extends a total row over appended rows
+	totalRow, sums := 0, map[int]string{} // that row, before, and its formulas as they are now
+	var appendTo *analyze.Region          // the table rows are appended to
+	var inserted func(string) string      // a formula of the sheet once rows are put in for them; nil when none are
 	if clear {
 		if err := ed.Clear(sheet); err != nil {
 			return nil, err
@@ -316,7 +317,7 @@ func writeRows(ed book.Editor, file, ref string, rows [][]input.Value, clear, ap
 					inserted = func(f string) string { return formula.InsertLines(f, sheet, sheet, false, at, n) }
 					res.Note = "inserted below the table, moving what follows it down"
 					if table.TotalRow > 0 {
-						res.Note = "inserted above the total row, whose formulas now cover the new rows"
+						res.Note = aboveTotals
 					}
 					if alone {
 						inserted = func(f string) string {
@@ -326,6 +327,7 @@ func writeRows(ed book.Editor, file, ref string, rows [][]input.Value, clear, ap
 					}
 				}
 				if table.TotalRow > 0 {
+					totalRow = table.TotalRow
 					totals = func() ([]cellRef, error) {
 						n := len(rows)
 						var changed []cellRef
@@ -336,6 +338,7 @@ func writeRows(ed book.Editor, file, ref string, rows [][]input.Value, clear, ap
 							}
 							moved := inserted(f)
 							grown := formula.ExtendRanges(moved, sheet, sheet, table.Body.R2, table.Body.R2+n)
+							sums[col] = grown
 							if grown == moved {
 								continue
 							}
@@ -437,6 +440,22 @@ func writeRows(ed book.Editor, file, ref string, rows [][]input.Value, clear, ap
 		}
 		formulas = append(formulas, changed...)
 	}
+	var missed []string // of the totals, those that leave the new rows out
+	if totalRow > 0 {
+		new := grid.Range{R1: row0, C1: 1, R2: row0 + len(rows) - 1, C2: grid.MaxCols}
+		holds := map[int]bool{}
+		for at := range given {
+			holds[at[1]] = true
+		}
+		for _, f := range formulas {
+			holds[f.col] = holds[f.col] || new.Contains(f.row, f.col)
+		}
+		var covers bool
+		covers, missed = totalsOver(s, appendTo, sums, new, holds)
+		if covers {
+			res.Note = strings.Replace(res.Note, aboveTotals, aboveTotals+", whose formulas now cover the new rows", 1)
+		}
+	}
 	res.Rows, res.Cols = len(rows), maxCol-minCol+1
 	res.cols = cols
 	res.at = grid.Range{R1: row0, C1: minCol, R2: row0 + len(rows) - 1, C2: maxCol}
@@ -464,7 +483,7 @@ func writeRows(ed book.Editor, file, ref string, rows [][]input.Value, clear, ap
 		}
 	}
 
-	res.kept = kept.say(wb)
+	res.kept = append(kept.say(wb), missed...)
 	res.written = formulas
 	return res, nil
 }
