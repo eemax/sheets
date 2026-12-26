@@ -166,6 +166,10 @@ them, which `render` is held to).
   points have the same number. So years under a scatter get whole steps (1, 2, 5, …; at
   2.5 the tick at 2022.5 reads 2023), and a single year none: a step of 1 from zero
   would write 2,000 of them (`TestScatterOfYears`).
+- **Excel starts bars and areas above zero too,** where all values lie within a sixth of
+  the highest: 144 to 160 from 100, and stacked ones by where each part ends. So there, and
+  only there, the file says that the end is zero (`standOnZero`): an axis with an end that is
+  set shows nothing beyond it, should the cells come to hold a loss.
 - **The PDF puts a scatter chart's points out of place;** the screen has them right.
   Pictures are therefore taken from a web page Excel saves (`scripts/excel-charts.sh`),
   which holds what it draws on the screen. `save as picture` answers "Parameter error".

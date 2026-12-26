@@ -629,16 +629,7 @@ func (c *canvas) valueScale(a *plotAxis, horizontal bool) *scale {
 				}
 				continue
 			}
-			pos, neg := 0.0, 0.0
-			for _, s := range g.series {
-				if v := g.part(s, i); v > 0 {
-					pos += v
-				} else {
-					neg += v
-				}
-			}
-			r.see(pos)
-			r.see(neg)
+			g.stack(i, &r)
 		}
 	}
 	s := &scale{log: a.log, reversed: a.reversed, horizontal: horizontal}
@@ -649,6 +640,21 @@ func (c *canvas) valueScale(a *plotAxis, horizontal bool) *scale {
 	}
 	c.steps(s, a, r, pct)
 	return s
+}
+
+// stack sees where each part of a point ends, as Excel looks at it: the ones below zero
+// stand under it, the others over it.
+func (g *plotGroup) stack(i int, r *reach) {
+	pos, neg := 0.0, 0.0
+	for _, s := range g.series {
+		if v := g.part(s, i); v < 0 {
+			neg += v
+			r.see(neg)
+		} else if !math.IsNaN(s.at(i)) {
+			pos += v
+			r.see(pos)
+		}
+	}
 }
 
 func (c *canvas) xScale(a *plotAxis) *scale {

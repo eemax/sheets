@@ -121,6 +121,7 @@ type draw struct {
 	low                      bool // numbers stand under the bars
 	keyTop                   float64
 	fixLo, fixHi             float64    // the value axis' ends, where they are set
+	fromZero                 string     // the end of the value axis that is said to be zero, where Excel would not have it
 	hidden                   []int      // legend entries to leave out
 	names                    []labelBox // the figures and names of a pie or of two bands, as they stand
 }
@@ -612,7 +613,7 @@ func (d *draw) axes(a axis) string {
 	} else {
 		b.WriteString(`<c:auto val="0"/><c:lblAlgn val="ctr"/><c:lblOffset val="` + offset + `"/>` + skip + `<c:noMultiLvlLbl val="1"/>`)
 	}
-	ends := ""
+	ends := d.fromZero
 	if d.fixHi > d.fixLo {
 		ends = `<c:max val="` + numText(d.fixHi) + `"/><c:min val="` + numText(d.fixLo) + `"/>`
 	}
@@ -644,7 +645,14 @@ func (d *draw) axes(a axis) string {
 
 // scale sets the value axis: a step that gives about four gridlines, not the
 // ten Excel draws, and the range Excel then chooses.
+// Bars and areas stand on zero (zero): what they cover is what is read off them. Excel
+// starts them higher where all values lie within a sixth of the highest, so there the file
+// says it, and only there: an axis with an end that is set shows nothing beyond it, and
+// the cells may come to hold a loss.
 func (d *draw) scale(lo, hi float64, zero bool) {
+	if d.fromZero = ""; zero {
+		d.standOnZero(lo, hi)
+	}
 	if zero || lo > 0 && (hi-lo) > hi/6 || lo <= 0 && hi >= 0 {
 		lo, hi = min(lo, 0), max(hi, 0)
 	}
@@ -666,6 +674,18 @@ func (d *draw) scale(lo, hi float64, zero bool) {
 	d.axisFormat = d.spec.money(d.unit)
 }
 
+// standOnZero says in the file that the axis starts at zero, where Excel would start it
+// elsewhere for ends of bars that reach from lo to hi.
+func (d *draw) standOnZero(lo, hi float64) {
+	least, most := d.reach(d.wholeData())
+	switch {
+	case lo > 0 && least >= 0 && hi-lo <= hi/6:
+		d.fromZero = `<c:min val="0"/>`
+	case hi < 0 && most <= 0 && hi-lo <= -lo/6:
+		d.fromZero = `<c:max val="0"/>`
+	}
+}
+
 // leastStep is the least step of an axis under which some rows are hidden: the step
 // is written in the file, and Excel would draw thousands of lines at it once the
 // large ones are shown again.
@@ -673,11 +693,7 @@ func (d *draw) leastStep() float64 {
 	if d.whole.hidden == nil {
 		return 0
 	}
-	var all [][]float64
-	for _, s := range d.whole.Series {
-		all = append(all, s.Data)
-	}
-	lo, hi := d.reach(all)
+	lo, hi := d.reach(d.wholeData())
 	if lo, hi = min(lo, 0), max(hi, 0); hi == lo {
 		return 0
 	}
@@ -797,6 +813,14 @@ func (d *draw) reach(all [][]float64) (lo, hi float64) {
 			}
 			lo, hi = min(lo, v), max(hi, v)
 		}
+	}
+	return
+}
+
+// wholeData are the numbers of all points, those out of sight too.
+func (d *draw) wholeData() (all [][]float64) {
+	for _, s := range d.whole.Series {
+		all = append(all, s.Data)
 	}
 	return
 }
@@ -1244,6 +1268,7 @@ func (d *draw) stack(kind string) string {
 	last := s.Points - 1
 	whole := true // no part below zero
 	lo, hi := 0.0, 0.0
+	var ends []float64
 	for k := range sum {
 		neg, pos := 0.0, 0.0
 		for i, sr := range s.Series {
@@ -1252,12 +1277,16 @@ func (d *draw) stack(kind string) string {
 			}
 			if v := sr.Data[k]; isNum(v) {
 				neg, pos = neg+min(v, 0), pos+max(v, 0)
+				if ends = append(ends, pos); v < 0 {
+					ends[len(ends)-1] = neg
+				}
 				whole = whole && v >= 0
 			}
 		}
 		lo, hi = min(lo, neg), max(hi, pos)
 	}
 	d.scale(lo, hi, true)
+	d.standOnZero(d.reach([][]float64{ends})) // Excel looks at where each part ends
 	vf := d.valueFormat(d.peak())
 	shades := d.shades(n)
 	if s.Focus == FocusSeries {
@@ -1761,6 +1790,8 @@ func (d *draw) scatter() string {
 	if x := *d; s.xStep && s.CategoryFormat == yearFormat {
 		xstep = yearStep(xhi - xlo)
 	} else if s.xStep {
+		// Its own numbers say what the least step is, not those of the other axis.
+		x.whole.Series = []SeriesSpec{{Data: d.whole.CategoryData}}
 		x.scale(xlo, xhi, false)
 		xstep = x.unit
 	}
