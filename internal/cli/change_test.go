@@ -344,3 +344,17 @@ func marksOf(sheet string, row, col int) (m xlsx.Marks) {
 	m.Add(strings.ToLower(sheet), sheet, row, col)
 	return m
 }
+
+// A warning is added to those an answer has, wherever they stand in it.
+func TestWithWarning(t *testing.T) {
+	for in, want := range map[string]string{
+		`{}`:                       `{"warnings":["<x>"]}`,
+		`{"a":1}`:                  `{"a":1,"warnings":["<x>"]}`,
+		`{"a":{"warnings":["y"]}}`: `{"a":{"warnings":["y"]},"warnings":["<x>"]}`,
+		`{"a":["warnings"],"warnings":["]"],"b":2}`: `{"a":["warnings"],"warnings":["]","<x>"],"b":2}`,
+	} {
+		if got := string(withWarning([]byte(in), "<x>")); got != want {
+			t.Errorf("%s: %s, want %s", in, got, want)
+		}
+	}
+}

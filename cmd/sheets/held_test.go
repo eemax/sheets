@@ -153,7 +153,7 @@ func runHeld(args []string, stdin []byte) func(out string, code int) error {
 			return nil // RAND gives each another number
 		}
 		if slices.Contains(args, "--json") {
-			if err := sameJSON(c.Said[0].Text, out, file); err != nil {
+			if err := sameJSON(c.Said[0].Text, out, file, c.Report()); err != nil {
 				return err
 			}
 		} else if got, want := plain(said, file), plain(out, file); got != want {
@@ -218,7 +218,7 @@ func sameCells(a, b *sheets.Workbook) error {
 
 // sameJSON compares what is said as JSON. The command line's carries the change
 // report and what to do next, which a held workbook gives apart.
-func sameJSON(held, out, file string) error {
+func sameJSON(held, out, file, report string) error {
 	read := func(s string) (any, error) {
 		s = strings.ReplaceAll(s, file, filepath.Base(file))
 		var v any
@@ -229,6 +229,13 @@ func sameJSON(held, out, file string) error {
 		if m, ok := v.(map[string]any); ok {
 			for _, k := range []string{"change", "next", "finish"} {
 				delete(m, k)
+			}
+			if ws, ok := m["warnings"].([]any); ok { // the report's, which is given apart
+				if ws = slices.DeleteFunc(ws, func(w any) bool { return strings.Contains(report, fmt.Sprintf("warning: %v\n", w)) }); len(ws) == 0 {
+					delete(m, "warnings")
+				} else {
+					m["warnings"] = ws
+				}
 			}
 		}
 		return v, nil

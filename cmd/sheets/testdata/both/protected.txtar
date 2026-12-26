@@ -1,0 +1,61 @@
+# Excel refuses to change the locked cells of a protected sheet. sheets does as it is told
+# there, and says once what Excel would have refused.
+#
+# Plan is protected: Units (B2:B4) and column F are unlocked, D2:D3 is a range open to all
+# and D4 one with a password. Rows lets people format, insert rows and delete them. Free is
+# not protected.
+fixture protected.xlsx
+cp protected.xlsx b.xlsx
+
+exec sheets set b.xlsx Plan!A2 pencil Plan!B2 4
+stdout -count=1 '^warning: Plan is protected, and Excel would refuse this edit: A2 is locked$'
+exec sheets read b.xlsx Plan!A2:B2
+stdout 'pencil	4'
+
+# In JSON it is one of the warnings, beside those the command has.
+exec sheets set b.xlsx Plan!A2 5 Plan!A3 7 --json
+stdout '"warnings":\["Plan is protected, and Excel would refuse this edit: 2 cells are locked \(A2, A3\)"\]'
+exec sheets rows delete b.xlsx Free!2:4 --json
+! stdout 'protected'
+
+# Unlocked cells, those of a range open to all, empty ones of an unlocked column, and any
+# of a sheet without protection.
+cp protected.xlsx b.xlsx
+exec sheets set b.xlsx Plan!B3 9 Plan!D3 seen Plan!F9 more Free!A2 pencil
+! stdout 'protected'
+exec sheets style b.xlsx Plan!B2:B4 bold
+! stdout 'protected'
+exec sheets set b.xlsx Plan!D4 seen Plan!G9 more
+stdout 'refuse this edit: 2 cells are locked \(D4, G9\)$'
+
+# A look given to locked cells, where the sheet does not let people format.
+exec sheets style b.xlsx Plan!A1:B1 bold
+stdout '^warning: Plan is protected, and Excel would refuse this edit: locked cells are given a look, a rule or a note \(A1:B1\)$'
+exec sheets style b.xlsx Rows!A1:B1 bold
+! stdout 'protected'
+
+# Rows and columns.
+exec sheets rows insert b.xlsx Plan!3
+stdout '^warning: Plan is protected, and Excel would refuse this edit: rows may not be inserted$'
+exec sheets cols delete b.xlsx Plan!D
+stdout 'refuse this edit: columns may not be deleted$'
+exec sheets rows insert b.xlsx Rows!3
+! stdout 'protected'
+exec sheets rows delete b.xlsx Rows!7
+! stdout 'protected'
+exec sheets rows delete b.xlsx Rows!3
+stdout '^warning: Rows is protected, and Excel would refuse this edit: rows with locked cells may not be deleted$'
+
+# A batch says it once, with the cells where they are at its end.
+cp protected.xlsx b.xlsx
+exec sheets do b.xlsx 'set Plan!A3 ink' 'rows insert Plan!2' 'set Plan!A5 mug Plan!B4 8' 'set Rows!A1 Thing'
+stdout -count=1 '^warning:'
+stdout '^warning: Plan is protected, and Excel would refuse this edit: 2 cells are locked \(A4, A5\); rows may not be inserted\. Rows is protected, and Excel would refuse this edit: A1 is locked$'
+
+# An undo is no edit, nor is a sheet's new name one of its cells.
+exec sheets undo b.xlsx
+! stdout 'protected'
+exec sheets sheet rename b.xlsx Plan Budget
+! stdout 'protected'
+exec sheets set b.xlsx Budget!A2 pencil
+stdout '^warning: Budget is protected'
