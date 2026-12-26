@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/eemax/sheets/internal/input"
 )
@@ -100,4 +101,45 @@ func keptIn(wb *grid.Workbook) []string {
 		})
 	}
 	return k.say(&grid.Workbook{})
+}
+
+// formulaTexts says what became of the formulas in a CSV file that is made a workbook: they are
+// text, and one nobody quoted is in as many cells as it has commas, as in Excel.
+func formulaTexts(wb *grid.Workbook, from, to string) []string {
+	var whole, split []string
+	for _, s := range wb.Sheets {
+		s.Each(s.Used(), func(r, col int, c *grid.Cell) {
+			if c.Kind != grid.Text || len(c.Text) < 2 || c.Text[0] != '=' {
+				return
+			}
+			if formula.Check(c.Text[1:]) == nil {
+				whole = append(whole, grid.CellName(r, col))
+				return
+			}
+			text := c.Text
+			for k := col + 1; k <= col+255; k++ {
+				next := s.At(r, k)
+				if next == nil || next.IsEmpty() {
+					return
+				}
+				text += "," + grid.Display(next, wb.FormatOf(next), wb.Date1904)
+				if formula.Check(text[1:]) == nil {
+					split = append(split, grid.CellName(r, col))
+					return
+				}
+			}
+		})
+	}
+	sheet := grid.QuoteSheet(wb.Sheets[0].Name)
+	enter := fmt.Sprintf("sheets write %s %s -i %s enters them as formulas", shellQuote(to), shellQuote(sheet+"!A1"), shellQuote(from))
+	var out []string
+	if len(split) > 0 {
+		out = append(out, fmt.Sprintf("%s in %s %s, as Excel splits what is not quoted: %s", plural(len(split), "formula"), from,
+			map[bool]string{true: "is split at its commas", false: "are split at their commas"}[len(split) == 1], listCells(split, 8)))
+	}
+	if len(whole)+len(split) > 0 {
+		out = append(out, fmt.Sprintf("a CSV file holds values, so %s stayed text%s; %s", plural(len(whole)+len(split), "formula"),
+			map[bool]string{true: " (" + listCells(whole, 8) + ")", false: ""}[len(whole) > 0], enter))
+	}
+	return out
 }

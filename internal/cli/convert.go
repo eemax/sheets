@@ -86,7 +86,7 @@ encoding and line breaks; formatting needs .xlsx.`,
 						res.Rows, res.Cols = 0, 0
 					}
 				}
-				res.Warnings = append(res.Warnings, keptIn(wb)...)
+				res.Warnings = append(append(res.Warnings, keptIn(wb)...), formulaTexts(wb, from, to)...)
 				if out, err = xlsx.FromWorkbook(wb); err != nil {
 					return err
 				}

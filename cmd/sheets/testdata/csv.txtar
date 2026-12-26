@@ -57,6 +57,26 @@ exec sheets diff before.csv plain.csv
 stdout '^plain: 2 number format changes$'
 ! stdout 'changed|added|removed'
 
+
+# Formulas in a CSV file are text to convert, and one nobody quoted is split at its commas, as
+# Excel splits it: it says so, and what it suggests works.
+exec sheets convert formulas.csv formulas.xlsx
+stdout 'warning: 1 formula in formulas.csv is split at its commas, as Excel splits what is not quoted: B2$'
+stdout 'warning: a CSV file holds values, so 3 formulas stayed text \(B3, B4\); sheets write formulas.xlsx ''formulas!A1'' -i formulas.csv enters them as formulas$'
+exec sheets write formulas.xlsx formulas!A1 -i formulas.csv
+exec sheets read formulas.xlsx B2:C4
+stdout '^2\t3\tz$'
+stdout '^4\t2\tz$'
+exec sheets convert plain.csv plain.xlsx
+! stdout 'warning'
+-- formulas.csv --
+a,b
+1,=SUM(1,2),z
+2,"=SUM(1,2)",z
+3,=A3,z
+-- plain.csv --
+a,b
+=====,=> 5
 -- sales.csv --
 Region,Units,Price,Date,Code,Note
 East,"1,200",$5.50,2026-03-01,00123,"said ""hi"""
