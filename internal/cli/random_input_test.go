@@ -75,6 +75,16 @@ func TestRandomInput(t *testing.T) {
 	for round := range rounds {
 		r := rand.New(rand.NewPCG(seed, uint64(round)))
 		pick := func(ss ...string) string { return ss[r.IntN(len(ss))] }
+		// Include syntax from a damaged file, not only formulas that
+		// passed admission. CSV takes the same strings through quoting.
+		tokens := []string{"@", "#", "!", "%", "(", ")", ",", ":", "A1", "$B$2", "A1#", "1", "2kg", `"a"`, `"`, "SUM(", "IF(", "LET(", "x", "{1,2}", "{", "}", "[", "]", "T[a]", "[@a]", "+", "-", "*", "/", "^", "&", "=", "<", ">", " ", "S!", "'a b'!", "'", "#REF!", "#N/A", "A:A", "1:1", "[1]S!A1", "LAMBDA(", "_xlfn.", "_xlpm.x", "TRUE", ".", "€", "é", "?", "~", `\`, "|", "\t", "_xlfn.SINGLE(", "_xlfn.ANCHORARRAY(", "XLOOKUP("}
+		broken := func() string {
+			var b strings.Builder
+			for range 1 + r.IntN(9) {
+				b.WriteString(pick(tokens...))
+			}
+			return b.String()
+		}
 		var data bytes.Buffer
 		w := csv.NewWriter(&data)
 		w.UseCRLF = r.IntN(2) == 0
@@ -85,9 +95,13 @@ func TestRandomInput(t *testing.T) {
 		}
 		for i := 2; i <= 9; i++ {
 			n := strconv.Itoa(r.IntN(100))
-			w.Write([]string{pick("n5", "雪", "a,b", "a\nb", `a"b`), pick("Open", "Shut"), n, pick("", "001", "=1+@", "05%", "1e20"), pick(" x ", "#N/A", "2025-01-02")})
+			bad := broken()
+			w.Write([]string{pick("n5", "雪", "a,b", "a\nb", `a"b`), pick("Open", "Shut"), n, pick("", "001", "=1+@", "05%", "1e20"), "=" + bad})
 			ref := fmt.Sprintf("C%d", i)
 			expr := pick(ref, "SUM(C2:"+ref+")", "IF("+ref+">0,1,0)", "@"+ref, "$C$2") + pick("+", "-", "*", "/") + n
+			if i%2 == 0 {
+				expr = bad
+			}
 			if err := f.SetCellFormula("Data", fmt.Sprintf("D%d", i), expr); err != nil {
 				t.Fatal(err)
 			}
@@ -140,6 +154,9 @@ func randomInputCommands(t *testing.T, forms []string, original []byte, ext, oth
 			}
 			var out bytes.Buffer
 			code := Main(args, strings.NewReader(sightInput[line]), &out, &out)
+			if strings.Contains(out.String(), "was saved before the failure") || strings.Contains(out.String(), "went wrong inside") {
+				t.Fatal(line, out.String())
+			}
 			after, err := os.ReadFile(file)
 			if err != nil {
 				t.Fatal(err)
