@@ -310,6 +310,9 @@ func FewerThan(before, after map[string]map[string]int, now func(sheet string) (
 			if has >= n || slices.Contains([]string{openCells, seeFormulas}, k) {
 				continue
 			}
+			if strings.HasPrefix(k, "locks on ") && before[sheet][protected] > 0 && after[as][protected] == 0 {
+				continue // all of them went with the protection, which is told
+			}
 			if open, ok := laidOpen[k]; ok && (after[as][protected] == 0 || after[as][open] <= before[sheet][open]) {
 				continue // the sheet's protection is told, or they went
 			}
