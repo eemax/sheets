@@ -3,6 +3,7 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/eemax/sheets/internal/analyze"
@@ -154,7 +155,10 @@ The file and sheet are created when missing. An empty value clears a cell.`,
 					}
 					for i, line := range v {
 						for j, x := range line {
-							value := input.Value{Kind: x.Kind, Num: x.Num, Text: x.Text, Bool: x.Bool}
+							value := input.Value{Kind: x.Kind, Num: x.Num, Text: x.Text, Bool: x.Bool, Result: true}
+							if r, err := strconv.ParseFloat(grid.FormatNumber(x.Num), 64); err == nil && x.Kind == grid.Number {
+								value.Num = r // without the noise of binary arithmetic behind the 15th digit
+							}
 							if x.Kind == grid.Error {
 								value.Kind = grid.Text // as the file holds it
 							}

@@ -58,6 +58,7 @@ func (k FormatKind) IsTemporal() bool { return k == Date || k == DateTime || k =
 type Format struct {
 	Kind     FormatKind
 	Decimals int    // digits after the decimal point; for Time, 1 means seconds shown
+	Elapsed  bool   // a Time that counts on past midnight: [h]:mm shows a day and a half as 36:00
 	Symbol   string // currency symbol for Currency
 	Code     string // original format code
 }
@@ -99,7 +100,7 @@ func ClassifyFormat(code string) Format {
 	if code == "" || strings.EqualFold(code, "General") {
 		return f
 	}
-	section := firstSection(code)
+	section, elapsed := firstSection(code), false
 	var plain strings.Builder // code with literals removed
 	for i := 0; i < len(section); i++ {
 		c := section[i]
@@ -135,7 +136,8 @@ func ClassifyFormat(code string) Format {
 					f.Symbol = sym
 				}
 			} else if l := strings.ToLower(inner); l == "h" || l == "hh" || l == "m" || l == "mm" || l == "s" || l == "ss" {
-				plain.WriteString(l) // elapsed time
+				plain.WriteString(l)
+				elapsed = true
 			}
 		default:
 			plain.WriteByte(c)
@@ -150,7 +152,7 @@ func ClassifyFormat(code string) Format {
 	isSci := strings.Contains(p, "e+") || strings.Contains(p, "e-")
 	if !isSci {
 		date := strings.ContainsAny(p, "yd")
-		clock := strings.ContainsAny(p, "hs")
+		clock := elapsed || strings.ContainsAny(p, "hs")
 		if !date && !clock && strings.Contains(p, "m") && !hasDigits {
 			date = true
 		}
@@ -162,7 +164,7 @@ func ClassifyFormat(code string) Format {
 			f.Kind = Date
 			return f
 		case clock:
-			f.Kind = Time
+			f.Kind, f.Elapsed = Time, elapsed
 			if strings.Contains(p, "s") {
 				f.Decimals = 1
 			}

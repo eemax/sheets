@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"math/big"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -22,9 +23,11 @@ type Value struct {
 	Bool    bool
 	Formula string      // without '='
 	Entered bool        // a formula someone gives, and not one the workbook had: held to Excel's limits on entering one
+	Result  bool        // what a formula gives, which its cell's format makes a date
 	Plain   bool        // a formula copied from a plain one: stored plain, whatever it would be typed
 	Fmt     grid.Format // number format to apply; Kind General means leave as is
 	Kept    bool        // a text that reads as a number, and is taken for an id: 007, 12E5, 4111111111111111
+	Old     bool        // a date before 1900, which Excel has no number for: text, as it keeps it
 	Cut     bool        // a whole number with more digits than a number holds: Typed has them
 	Typed   string      // a number as typed, where it would be written otherwise: 2.10, 007, 2026-03-01
 }
@@ -39,7 +42,7 @@ var (
 	reDateTime = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?$`)
 	// 1,5 and 1 200,50: which number is meant hangs on the language.
 	reOtherWay = regexp.MustCompile(`^[+-]?(\d+,\d+|\d{1,3}([ \x{a0}\x{202f}]\d{3})+([.,]\d+)?|\d{1,3}(\.\d{3})+,\d+)$`)
-	reTime     = regexp.MustCompile(`^\d{1,2}:\d{2}(:\d{2})?$`)
+	reTime     = regexp.MustCompile(`^\d{1,4}:\d{2}(:\d{2}(\.\d{1,9})?)?$`)
 )
 
 // prefix and suffix currency symbols recognised in input.
@@ -47,6 +50,11 @@ var (
 	prefixSymbols = []string{"R$", "$", "€", "£", "¥", "₹", "₽", "₩", "₺", "₪", "₫", "₱", "฿", "₴", "₦"}
 	suffixSymbols = []string{"€", "kr", "zł", "Kč", "CHF", "Ft", "lei", "$", "£"}
 )
+
+// Symbol tells whether s is a currency symbol that is read before or behind a number.
+func Symbol(s string) bool {
+	return slices.Contains(prefixSymbols, s) || slices.Contains(suffixSymbols, s)
+}
 
 // Parse infers the type of a text value. With raw set, everything except
 // the empty string is text and nothing is a formula.
@@ -130,34 +138,70 @@ func parse(s string, raw bool) Value {
 	if v, ok := currency(t); ok {
 		return v
 	}
-	dated := len(t) >= 10 && t[4] == '-' && t[7] == '-'
-	if dated && reDate.MatchString(t) {
-		if d, err := time.Parse("2006-01-02", t); err == nil {
-			return Value{Kind: grid.Number, Num: grid.TimeToSerial(d), Fmt: grid.Format{Kind: grid.Date}}
-		}
-	}
-	if dated && reDateTime.MatchString(t) {
-		if d, ok := parseDateTime(t); ok {
-			return Value{Kind: grid.Number, Num: grid.TimeToSerial(d), Fmt: grid.Format{Kind: grid.DateTime}}
-		}
-	}
-	if len(t) <= 8 && strings.IndexByte(t, ':') > 0 && reTime.MatchString(t) {
-		parts := strings.Split(t, ":")
-		h, _ := strconv.Atoi(parts[0])
-		m, _ := strconv.Atoi(parts[1])
-		sec := 0
-		if len(parts) == 3 {
-			sec, _ = strconv.Atoi(parts[2])
-		}
-		if h < 24 && m < 60 && sec < 60 {
-			f := grid.Format{Kind: grid.Time}
-			if len(parts) == 3 {
-				f.Decimals = 1
+	if len(t) >= 10 && t[4] == '-' && t[7] == '-' {
+		if d, withTime, ok := day(t); ok {
+			f := grid.Format{Kind: grid.Date}
+			if withTime {
+				f.Kind = grid.DateTime
 			}
-			return Value{Kind: grid.Number, Num: float64(h*3600+m*60+sec) / 86400, Fmt: f}
+			if t[:10] == "1900-02-29" { // which Excel has, and no calendar
+				return Value{Kind: grid.Number, Num: grid.TimeToSerial(d) - 1, Fmt: f}
+			}
+			if n := grid.TimeToSerial(d); n >= 1 {
+				return Value{Kind: grid.Number, Num: n, Fmt: f}
+			}
+			return Value{Kind: grid.Text, Text: s, Old: true}
+		}
+	}
+	if i := strings.IndexByte(t, ':'); i > 0 && i <= 4 && reTime.MatchString(t) {
+		if n, f, ok := clock(t); ok {
+			return Value{Kind: grid.Number, Num: n, Fmt: f}
 		}
 	}
 	return Value{Kind: grid.Text, Text: s, Kept: like(t) || reOtherWay.MatchString(t)}
+}
+
+// day reads a date, with a time or without. That of the 29th of February 1900 is given as
+// the day after.
+func day(t string) (d time.Time, withTime, ok bool) {
+	if strings.HasPrefix(t, "1900-02-29") {
+		t = "1900-03-01" + t[10:]
+	}
+	if reDate.MatchString(t) {
+		d, err := time.Parse("2006-01-02", t)
+		return d, false, err == nil
+	}
+	if reDateTime.MatchString(t) {
+		d, ok := parseDateTime(t)
+		return d, true, ok
+	}
+	return d, false, false
+}
+
+// clock reads a time of day, or, from 24 hours on, one that counts on: 36:00 is a day and a
+// half, as in Excel.
+func clock(t string) (float64, grid.Format, bool) {
+	parts := strings.Split(t, ":")
+	h, _ := strconv.Atoi(parts[0])
+	m, _ := strconv.Atoi(parts[1])
+	sec, f := 0.0, grid.Format{Kind: grid.Time}
+	if len(parts) == 3 {
+		sec, _ = strconv.ParseFloat(parts[2], 64)
+		f.Decimals = 1
+	}
+	if h >= grid.MostHours || m >= 60 || sec >= 60 {
+		return 0, f, false
+	}
+	if h >= 24 {
+		f.Elapsed, f.Decimals = true, 1
+	}
+	return (float64(h*3600+m*60) + sec) / 86400, f, true
+}
+
+// OldDate tells whether a text is a date before 1900.
+func OldDate(s string) bool {
+	t := strings.TrimSpace(s)
+	return len(t) >= 10 && t[4] == '-' && t[0] == '1' && parse(t, false).Old
 }
 
 // like tells whether t is written as a number, whatever Parse takes it for.

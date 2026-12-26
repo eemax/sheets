@@ -8,8 +8,10 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"regexp"
 	"runtime/debug"
+	"slices"
 	"strings"
 
 	"github.com/eemax/sheets/internal/book"
@@ -53,6 +55,7 @@ type app struct {
 	changed *changeReport
 	// hints wait for the change report, which comes before them.
 	hints []string
+	told  []string // what is wrong with the files read
 	// offers are commands that the answer suggests, which run as they stand.
 	offers []toFinish
 	// filled are the columns each write said it filled in new rows.
@@ -91,6 +94,9 @@ func run(a *app, args []string) int {
 	err := root.Execute()
 	if (err == nil || err == errSilent) && !a.json {
 		a.printChange(a.changeReport())
+	}
+	for _, t := range a.told {
+		fmt.Fprintln(a.stderr, "warning:", t)
 	}
 	// What is left to finish stands last; a hint of what to look at next
 	// would only hide it.
@@ -221,9 +227,21 @@ func xlsxOnly(path, why string) error {
 	return nil
 }
 
-// open reads a workbook.
-func open(path string) (*grid.Workbook, error) {
-	return book.Open(path)
+// open reads a workbook. What is wrong with the file is told once the command has run.
+func (a *app) open(path string) (*grid.Workbook, error) {
+	wb, err := book.Open(path)
+	if err == nil {
+		a.wrong(path, wb)
+	}
+	return wb, err
+}
+
+func (a *app) wrong(path string, wb *grid.Workbook) {
+	for _, t := range wb.Told {
+		if t = filepath.Base(path) + ": " + t; !slices.Contains(a.told, t) {
+			a.told = append(a.told, t)
+		}
+	}
 }
 
 // target resolves a user reference to a sheet and a range clipped to the

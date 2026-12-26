@@ -742,7 +742,7 @@ func value(wb *grid.Workbook, s *grid.Sheet, row int, c Column) any {
 	case grid.Number:
 		f := wb.FormatOf(cell)
 		if f.Kind.IsTemporal() {
-			return grid.FormatTemporal(cell.Num, f.Kind, wb.Date1904)
+			return grid.ExactTemporal(cell.Num, f, wb.Date1904)
 		}
 		if c.Type == "INTEGER" && cell.Num == math.Trunc(cell.Num) && math.Abs(cell.Num) < 1<<53 {
 			return int64(cell.Num)

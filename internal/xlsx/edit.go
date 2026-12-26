@@ -22,6 +22,8 @@ import (
 // Editor changes cell contents. It keeps a parsed copy of the workbook so
 // callers can look at what is there before writing.
 type Editor struct {
+	values   bool // of a CSV file, which holds no formats
+	filling  bool // Fill gives a value to a cell that has its look
 	path     string
 	f        *sheetFile
 	wb       *grid.Workbook // contents as of opening

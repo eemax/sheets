@@ -26,7 +26,7 @@ func encodeSame(t *testing.T, f *File, change func(s *grid.Sheet)) string {
 	if !u.Empty() {
 		rows, cols = u.R2, u.C2
 	}
-	out, err := Encode(rows, cols, func(r, c int) (grid.Cell, grid.Format, error) {
+	out, _, err := Encode(rows, cols, func(r, c int) (grid.Cell, grid.Format, error) {
 		x := s.Get(r, c)
 		return x, wb.FormatOf(&x), nil
 	}, f.Dialect, &Origin{File: f}, false)
@@ -85,11 +85,11 @@ func TestSniff(t *testing.T) {
 		"\"x;y\",b\n\"1;2\",3\n": ',',
 		"single\nvalues\n":       ',',
 	} {
-		if got := sniff(text, "f.csv"); got != want {
+		if got := sniff(text, false); got != want {
 			t.Errorf("sniff(%q) = %q, want %q", text, got, want)
 		}
 	}
-	if got := sniff("a,b\n", "f.tsv"); got != '\t' {
+	if got := sniff("a,b\n", true); got != '\t' {
 		t.Errorf(".tsv sniffed %q", got)
 	}
 }
@@ -266,7 +266,7 @@ func TestDecimalCommaOnlyNumbers(t *testing.T) {
 // A Windows-1252 file says which character it cannot hold.
 func TestEncodeUnrepresentable(t *testing.T) {
 	d := Dialect{Comma: ',', Encoding: "windows-1252", FinalNewline: true}
-	_, err := Encode(1, 1, func(int, int) (grid.Cell, grid.Format, error) {
+	_, _, err := Encode(1, 1, func(int, int) (grid.Cell, grid.Format, error) {
 		return grid.Cell{Kind: grid.Text, Text: "a → b"}, grid.Format{}, nil
 	}, d, nil, false)
 	if err == nil || !strings.Contains(err.Error(), `'→'`) {
@@ -278,7 +278,7 @@ func TestEncodeUnrepresentable(t *testing.T) {
 // into a comma file: the header has no commas.
 func TestSniffAddedDecimalColumn(t *testing.T) {
 	text := "A;B;C\r\n" + strings.Repeat("x;4,03;y;4,23\r\n", 9)
-	if c := sniff(text, "f.csv"); c != ';' {
+	if c := sniff(text, false); c != ';' {
 		t.Errorf("sniffed %q", c)
 	}
 }

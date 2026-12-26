@@ -1,11 +1,8 @@
 package delim
 
 import (
-	"encoding/csv"
 	"fmt"
-	"io"
 	"math/rand"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -13,14 +10,15 @@ import (
 	"github.com/eemax/sheets/internal/grid"
 )
 
-// The plain way to read a CSV file: encoding/csv. It is what the fast way
-// (split.go) is held to, byte for byte.
+// The plain way to read a CSV file: one character after the other, as Excel does. It is what
+// the fast way (input.Fields) is held to, byte for byte.
 
 type plainFile struct {
 	Dialect Dialect
 	Rows    [][]string
 	raw     [][]byte // each row's bytes as the file holds them, line break included
 	tail    []byte   // blank lines after the last row
+	open    bool     // a quote is never closed
 	width   int      // the usual number of fields in a row
 }
 
@@ -30,46 +28,72 @@ func plainParse(data []byte, path string) (*plainFile, error) {
 		return nil, err
 	}
 	f := &plainFile{Dialect: Dialect{Encoding: enc, BOM: bom}}
-	f.Dialect.Comma = sniff(text, path)
-	f.Dialect.CRLF = strings.Contains(firstLine(text), "\r\n")
-	f.Dialect.FinalNewline = text == "" || strings.HasSuffix(text, "\n")
-	cr := csv.NewReader(strings.NewReader(text))
-	cr.Comma = f.Dialect.Comma
-	cr.FieldsPerRecord = -1
-	cr.LazyQuotes = true
-	cr.ReuseRecord = false
-	prev := 0
-	for {
-		rec, err := cr.Read()
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			return nil, fmt.Errorf("reading %s: %w", filepath.Base(path), err)
-		}
-		off := int(cr.InputOffset())
-		// encoding/csv skips blank lines; each is an empty row.
-		raw := text[prev:off]
-		for {
-			n := 0
-			switch {
-			case strings.HasPrefix(raw, "\r\n"):
-				n = 2
-			case strings.HasPrefix(raw, "\n"):
-				n = 1
-			}
-			if n == 0 {
-				break
-			}
-			f.Rows = append(f.Rows, nil)
-			f.raw = append(f.raw, []byte(raw[:n]))
-			raw = raw[n:]
-		}
-		f.Rows = append(f.Rows, rec)
-		f.raw = append(f.raw, []byte(raw))
-		prev = off
+	f.Dialect.Tabs = strings.HasSuffix(path, ".tsv")
+	f.Dialect.Comma = sniff(text, f.Dialect.Tabs)
+	f.Dialect.FinalNewline = text == "" || strings.HasSuffix(text, "\n") || strings.HasSuffix(text, "\r")
+	var row []string
+	var field []rune
+	from, began, first := 0, 0, ""
+	in, was := false, false // within quotes, or within a field that began with them
+	rs := []rune(text)
+	at := 0 // in bytes
+	size := func(r rune) int { return len(string(r)) }
+	end := func(n int) {
+		f.Rows = append(f.Rows, row)
+		f.raw = append(f.raw, []byte(text[from:at+n]))
+		row, field, from, was = nil, nil, at+n, false
 	}
-	f.tail = []byte(text[prev:])
+	for i := 0; i < len(rs); i++ {
+		r := rs[i]
+		next := rune(0)
+		if i+1 < len(rs) {
+			next = rs[i+1]
+		}
+		switch {
+		case in && r == '"' && next == '"':
+			field = append(field, '"')
+			i++
+			at++
+		case in && r == '"':
+			in = false
+		case in && r == '\r' && next == '\n':
+		case in:
+			field = append(field, r)
+		case r == '"' && len(field) == 0 && !was && at == began:
+			in, was = true, true
+		case r == f.Dialect.Comma:
+			row, field, was = append(row, string(field)), nil, false
+			began = at + size(r)
+		case r == '\n' || r == '\r':
+			n := 1
+			if r == '\r' && next == '\n' {
+				n = 2
+			}
+			if first == "" {
+				first = text[at : at+n]
+			}
+			if at > from {
+				row = append(row, string(field))
+			}
+			end(n)
+			i += n - 1
+			at += n - 1
+			began = at + 1
+		default:
+			field = append(field, r)
+		}
+		at += size(r)
+	}
+	f.open = in
+	if at > from {
+		row = append(row, string(field))
+		end(0)
+	}
+	f.Dialect.CRLF, f.Dialect.CR = first == "\r\n", first == "\r"
+	for n := len(f.Rows); n > 0 && f.Rows[n-1] == nil; n = len(f.Rows) {
+		f.tail = append(append([]byte{}, f.raw[n-1]...), f.tail...)
+		f.Rows, f.raw = f.Rows[:n-1], f.raw[:n-1]
+	}
 	f.Dialect.DecimalComma = f.Dialect.Comma == ';' && plainDecimalComma(f.Rows)
 	widths := map[int]int{}
 	for _, row := range f.Rows {
@@ -144,6 +168,9 @@ func oddCSV(rnd *rand.Rand) string {
 	if rnd.Intn(3) == 0 {
 		s = strings.TrimSuffix(s, "\n")
 	}
+	if rnd.Intn(8) == 0 {
+		s = strings.ReplaceAll(strings.ReplaceAll(s, "\r", ""), "\n", "\r")
+	}
 	return s
 }
 
@@ -155,6 +182,12 @@ func TestAgainstPlain(t *testing.T) {
 		rounds = 6000
 	}
 	rnd := rand.New(rand.NewSource(3))
+	refused := 0
+	defer func() {
+		if t.Logf("%d of %d refused", refused, rounds); refused > rounds/50 {
+			t.Errorf("%d of %d edits are refused", refused, rounds)
+		}
+	}()
 	for i := range rounds {
 		text := oddCSV(rnd)
 		name := []string{"a.csv", "a.csv", "a.csv", "a.tsv"}[rnd.Intn(4)]
@@ -171,10 +204,19 @@ func TestAgainstPlain(t *testing.T) {
 				t.Fatalf("%q, row %d:\nplain %q %q\ngot   %q %q", text, r+1, row, want.raw[r], got.Row(r), got.raw(r))
 			}
 		}
+		if want.open != (got.Open > 0) {
+			t.Fatalf("%q: a quote is never closed: %v, on line %d", text, want.open, got.Open)
+		}
+		if got.Open > 0 {
+			if _, _, err := Encode(1, 1, nil, got.Dialect, &Origin{File: got}, false); err == nil {
+				t.Fatalf("%q is written again", text)
+			}
+			continue
+		}
 		// Nothing edited: the file.
 		wb0 := got.Editing("a")
 		u := wb0.Sheets[0].Used()
-		same, err := Encode(max(u.R2, 0), max(u.C2, 0), func(r, c int) (grid.Cell, grid.Format, error) {
+		same, _, err := Encode(max(u.R2, 0), max(u.C2, 0), func(r, c int) (grid.Cell, grid.Format, error) {
 			x := wb0.Sheets[0].Get(r, c)
 			return x, wb0.FormatOf(&x), nil
 		}, got.Dialect, &Origin{File: got}, false)
@@ -183,7 +225,7 @@ func TestAgainstPlain(t *testing.T) {
 		}
 		// Every field as it stands.
 		for r := range got.rows {
-			raws, body, end, _ := rawFields(nil, got.raw(r), string(got.Dialect.Comma))
+			raws, body, end := got.raws(r, nil)
 			if len(raws) != got.rows[r].fields || body+end != got.raw(r) || strings.Join(raws, string(got.Dialect.Comma)) != body {
 				t.Fatalf("%q: row %q is %q, %q, %q", text, got.raw(r), raws, body, end)
 			}
@@ -222,12 +264,13 @@ func TestAgainstPlain(t *testing.T) {
 			cell := s.Get(r, c)
 			return cell, wb.FormatOf(&cell), nil
 		}
-		out, err := Encode(rows, cols, value, got.Dialect, &Origin{File: got}, false)
+		out, _, err := Encode(rows, cols, value, got.Dialect, &Origin{File: got}, false)
 		if err != nil {
-			t.Fatal(err)
+			refused++
+			continue
 		}
-		// It reads as the sheet: the same values, where a text reads as itself.
-		back, err := ParseAs(out, name, &got.Dialect)
+		// It reads as the sheet to who knows nothing of it.
+		back, err := Parse(out, name)
 		if err != nil {
 			t.Fatal(err)
 		}

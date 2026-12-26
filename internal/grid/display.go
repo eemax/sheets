@@ -98,7 +98,7 @@ func Display(c *Cell, f Format, date1904 bool) string {
 	case Number:
 		switch f.Kind {
 		case Date, DateTime, Time:
-			return FormatTemporal(c.Num, f.Kind, date1904)
+			return FormatTemporal(c.Num, f, date1904)
 		case Percent:
 			return ShowNumber(c.Num*100) + "%"
 		}
@@ -132,12 +132,21 @@ func ShowNumber(v float64) string {
 	return t
 }
 
-// FormatTemporal renders a date/time serial in ISO style.
-func FormatTemporal(serial float64, k FormatKind, date1904 bool) string {
+// FormatTemporal renders a date/time serial in ISO style, as its format has it: a date alone
+// where that shows no time. Time that counts on is hours, however many: 36:00. What is no day
+// of Excel's, which shows it as ####, is the number.
+func FormatTemporal(serial float64, f Format, date1904 bool) string {
+	if f.Kind == Time && f.Elapsed {
+		return hours(serial, time.Second)
+	}
+	if !isDay(serial, date1904) {
+		return FormatNumber(serial)
+	}
 	t := SerialToTime(serial, date1904)
-	switch k {
+	day := dayText(serial, t, date1904)
+	switch f.Kind {
 	case Date:
-		return t.Format("2006-01-02")
+		return day
 	case Time:
 		if t.Second() != 0 {
 			return t.Format("15:04:05")
@@ -145,13 +154,114 @@ func FormatTemporal(serial float64, k FormatKind, date1904 bool) string {
 		return t.Format("15:04")
 	}
 	if t.Second() != 0 {
-		return t.Format("2006-01-02 15:04:05")
+		return day + t.Format(" 15:04:05")
 	}
 	if t.Hour() == 0 && t.Minute() == 0 {
-		return t.Format("2006-01-02")
+		return day
 	}
-	return t.Format("2006-01-02 15:04")
+	return day + t.Format(" 15:04")
 }
+
+// LastDay is the serial after that of 9999-12-31, the last day there is.
+const LastDay = 2958466
+
+func isDay(serial float64, date1904 bool) bool {
+	last := float64(LastDay)
+	if date1904 {
+		last -= 1462
+	}
+	return serial >= 0 && serial < last
+}
+
+// dayText is the date of a serial, with the two Excel has and the calendar has not.
+func dayText(serial float64, t time.Time, date1904 bool) string {
+	if !date1904 {
+		switch math.Floor(serial + 0.5/86400000) {
+		case 0:
+			return "1900-01-00"
+		case 60:
+			return "1900-02-29"
+		}
+	}
+	return t.Format("2006-01-02")
+}
+
+// hours renders time that counts on: hours, minutes and what there is of seconds, rounded to
+// a unit.
+func hours(days float64, unit time.Duration) string {
+	per := float64(24 * time.Hour / unit)
+	n := math.Round(math.Abs(days) * per)
+	if n >= 1<<53 || math.IsNaN(n) {
+		return FormatNumber(days)
+	}
+	units, second := int64(n), int64(time.Second/unit)
+	s := units / second
+	t := strconv.FormatInt(s/3600, 10) + ":" + twoDigits(s/60%60)
+	rest := units % second
+	if s%60 != 0 || rest != 0 {
+		t += ":" + twoDigits(s%60)
+	}
+	if rest != 0 {
+		t += "." + strings.TrimRight(strconv.FormatInt(second+rest, 10)[1:], "0")
+	}
+	if days < 0 && units > 0 {
+		t = "-" + t
+	}
+	return t
+}
+
+func twoDigits(n int64) string { return string([]byte{byte('0' + n/10%10), byte('0' + n%10)}) }
+
+// sameTime is how far two serials of one moment may be apart: less than a microsecond, which
+// a number of days holds no better.
+const sameTime = 1.1e-11
+
+// SameTime tells whether two serials are one moment, as near as a date's number tells.
+func SameTime(a, b float64) bool { return math.Abs(a-b) <= sameTime }
+
+// ExactTemporal is FormatTemporal with all the number holds, whatever its format hides: for
+// a value that goes to a file, or a query. A date has its time, a time of day past midnight its
+// day, and both the parts of a second there are, to the microsecond.
+func ExactTemporal(serial float64, f Format, date1904 bool) string {
+	if f.Kind == Time && (f.Elapsed || serial < 0 || serial >= 1 && serial < MostHours/24.0) {
+		for unit := time.Second; ; unit /= 1000 {
+			per := float64(24 * time.Hour / unit)
+			if unit == time.Microsecond || SameTime(math.Round(math.Abs(serial)*per)/per, math.Abs(serial)) {
+				return hours(serial, unit)
+			}
+		}
+	}
+	if !isDay(serial, date1904) {
+		return WholeNumber(serial)
+	}
+	whole := math.Floor(serial + sameTime)
+	clock := serial - whole
+	day := dayText(whole, SerialToTime(whole, date1904), date1904)
+	if SameTime(clock, 0) {
+		if f.Kind == Time && whole == 0 {
+			return "00:00"
+		}
+		return day
+	}
+	t := ""
+	for unit := time.Second; ; unit /= 1000 {
+		per := float64(24 * time.Hour / unit)
+		if n := math.Round(clock * per); unit == time.Microsecond || SameTime(n/per, clock) {
+			t = hours(clock, unit)
+			break
+		}
+	}
+	if len(t) < 2 || t[1] == ':' {
+		t = "0" + t
+	}
+	if whole == 0 && !date1904 {
+		return t
+	}
+	return day + " " + t
+}
+
+// MostHours is the most a time typed as hours may have, as in Excel.
+const MostHours = 10000
 
 // Truncate shortens s to at most n runes, marking the cut with an ellipsis.
 func Truncate(s string, n int) string {

@@ -23,7 +23,8 @@ type keptColumn struct {
 	like            string // the first of them
 	cut             string // a whole number that lost digits, and where
 	cutAt           string
-	rows            [2]int // written, first and last
+	old             []string // dates before 1900
+	rows            [2]int   // written, first and last
 }
 
 // keptTexts goes over what a command writes, a column's cells from top to bottom.
@@ -49,6 +50,9 @@ func (k keptTexts) add(sheet string, row, col int, v input.Value) {
 		c.cells = append(c.cells, grid.CellName(row, col))
 		return
 	}
+	if v.Old {
+		c.old = append(c.old, grid.CellName(row, col))
+	}
 	if v.Cut && c.cut == "" {
 		c.cut, c.cutAt = v.Typed, grid.CellName(row, col)
 	}
@@ -71,6 +75,10 @@ func (k keptTexts) say(wb *grid.Workbook) (out []string) {
 		for col, c := range cols {
 			if c.cut != "" {
 				out = append(out, fmt.Sprintf("%s: a number holds 15 to 17 digits, and %s has more: the last are lost. If it is an id, give it as text (a JSON string)", grid.QuoteSheet(sheet)+"!"+c.cutAt, c.cut))
+			}
+			if len(c.old) > 0 {
+				out = append(out, fmt.Sprintf("%s: %s before 1900 stored as text, as in Excel, which has no such dates: they sort among texts, and no formula takes them for dates",
+					grid.QuoteSheet(sheet)+"!"+listCells(c.old, 5), plural(len(c.old), "date")))
 			}
 			if len(c.cells) == 0 {
 				continue
@@ -100,7 +108,7 @@ func keptIn(wb *grid.Workbook) []string {
 	k := keptTexts{}
 	for _, s := range wb.Sheets {
 		s.Each(s.Used(), func(r, col int, c *grid.Cell) {
-			k.add(s.Name, r, col, input.Value{Kind: c.Kind, Text: c.Text, Fmt: wb.FormatOf(c), Kept: c.Kind == grid.Text && input.KeptText(c.Text)})
+			k.add(s.Name, r, col, input.Value{Kind: c.Kind, Text: c.Text, Fmt: wb.FormatOf(c), Kept: c.Kind == grid.Text && input.KeptText(c.Text), Old: c.Kind == grid.Text && input.OldDate(c.Text)})
 		})
 	}
 	return k.say(&grid.Workbook{})

@@ -81,7 +81,7 @@ thousands separators. --formulas shows formulas instead of their values.`,
 					o.maxCols = 0
 				}
 			}
-			wb, err := open(args[0])
+			wb, err := a.open(args[0])
 			if err != nil {
 				return err
 			}
@@ -288,7 +288,7 @@ func jsonValue(wb *grid.Workbook, s *grid.Sheet, row, col int, formulas bool) an
 	case grid.Number:
 		f := wb.FormatOf(c)
 		if f.Kind.IsTemporal() {
-			return grid.FormatTemporal(c.Num, f.Kind, wb.Date1904)
+			return grid.ExactTemporal(c.Num, f, wb.Date1904)
 		}
 		return c.Num
 	case grid.Bool:

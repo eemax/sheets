@@ -141,7 +141,7 @@ pies over 6 slices, value columns in different units on one axis.`,
 		Short: "List charts with their type, title and data",
 		Args:  cobra.RangeArgs(1, 2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			wb, err := open(args[0])
+			wb, err := a.open(args[0])
 			if err != nil {
 				return err
 			}

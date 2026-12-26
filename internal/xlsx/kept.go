@@ -76,6 +76,9 @@ func (x *xfs) keeps(cur int, typed grid.Format) bool {
 	if plainCode(code) == "General" {
 		return false
 	}
+	if x.values && typed.Kind.IsTemporal() != grid.ClassifyFormat(code).Kind.IsTemporal() {
+		return false // a CSV file has no format to keep: a date over an amount is a date
+	}
 	kind, ok := handed(id, code)
 	if !ok {
 		return !percentOverChosen(code, typed)
@@ -99,6 +102,16 @@ func (x *xfs) keeps(cur int, typed grid.Format) bool {
 func percentOverChosen(code string, typed grid.Format) bool {
 	k := grid.ClassifyFormat(code).Kind
 	return typed.Kind == grid.Percent && (k == grid.Integer || k == grid.Decimal || k == grid.Currency)
+}
+
+// undated is the style under which a plain number is written in a CSV file, which has no formats
+// that could make a date of 1.5: none, where its cell's would. A result takes the cell's, as
+// the date after one is a date.
+func (x *xfs) undated(id int, v input.Value) int {
+	if !x.values || v.Kind != grid.Number || v.Formula != "" || v.Result || v.Fmt.Kind != grid.General || !grid.ClassifyFormat(x.code(id)).Kind.IsTemporal() {
+		return id
+	}
+	return 0
 }
 
 // typedUnder is typed for a cell over which recorded styling laid format cur
@@ -194,6 +207,9 @@ func (x *xfs) notShown(sheet string, row, col, id int, v input.Value, stayed, da
 			return k, !date
 		case grid.DateTime:
 			return k, !date || !clock
+		}
+		if v.Fmt.Elapsed && !grid.ClassifyFormat(k.Code).Elapsed {
+			return k, true // 36:00 as 12:00
 		}
 		return k, !clock || !p.Hour && !p.Minute && !p.Second || p.Year || p.Month || p.Day
 	}

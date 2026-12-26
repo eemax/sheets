@@ -58,6 +58,7 @@ type valueEdit struct {
 	fmt    uint16 // into Values.typedFmts' order, for a value
 	kind   grid.Kind
 	yes    bool
+	result bool
 	num    float64
 	text   string
 	do     func(*Editor) error // for any other
@@ -75,7 +76,7 @@ const (
 func OpenValues(path string, wb *grid.Workbook, created bool) (*Values, error) {
 	f := excelize.NewFile()
 	v := &Values{path: path, sheet: wb.Sheets[0].Name, base: wb, created: created, fmts: map[int]uint16{}}
-	v.like = &Editor{f: plainFile(f), styles: map[string]int{}}
+	v.like = &Editor{f: plainFile(f), styles: map[string]int{}, values: true}
 	for _, fm := range wb.Formats {
 		id, err := styleFor(f, fm)
 		if err != nil {
@@ -205,11 +206,12 @@ func (v *Values) takeOver() (*Editor, error) {
 	if err != nil {
 		return nil, err
 	}
+	e.values, e.xfsNow().values = true, true
 	for _, ed := range v.log {
 		if ed.op == opOther {
 			err = ed.do(e)
 		} else {
-			x := input.Value{Kind: ed.kind, Num: ed.num, Bool: ed.yes, Text: ed.text}
+			x := input.Value{Kind: ed.kind, Num: ed.num, Bool: ed.yes, Text: ed.text, Result: ed.result}
 			if ed.fmt > 0 {
 				x.Fmt = v.typedFmts()[ed.fmt-1]
 			}
@@ -333,7 +335,7 @@ func (v *Values) Set(sheet string, row, col int, x input.Value) error {
 			return fmt.Errorf("%s: %w", grid.FormatRef(sheet, grid.Range{R1: row, C1: col, R2: row, C2: col}), err)
 		}
 	}
-	v.log = append(v.log, valueEdit{op: opSet, r1: int32(row), c1: int32(col), kind: x.Kind, num: x.Num, yes: x.Bool, text: x.Text, fmt: v.typedFmt(x.Fmt)})
+	v.log = append(v.log, valueEdit{op: opSet, r1: int32(row), c1: int32(col), kind: x.Kind, num: x.Num, yes: x.Bool, text: x.Text, result: x.Result, fmt: v.typedFmt(x.Fmt)})
 	seen := v.changed.Has(row, col)
 	was := v.now.Get(row, col)
 	if !seen && (was.Kind == grid.Empty || was.Kind == grid.Text && was.Text == "") {
@@ -392,7 +394,7 @@ func (v *Values) typedLook(row, col, cur int, x *input.Value, fresh bool) (int, 
 	if text, ok := xf.textUnder(id, *x, false); ok {
 		*x = text
 	}
-	return xf.typed(id, x.Fmt, v.like.withNumFmt)
+	return xf.typed(xf.undated(id, *x), x.Fmt, v.like.withNumFmt)
 }
 
 // inherited is Editor.inherited.

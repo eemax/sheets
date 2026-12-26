@@ -142,7 +142,9 @@ func (e *Editor) Fill(sheet string, start grid.Range, o FillOptions) (FillResult
 		if row == header {
 			continue
 		}
-		if err := e.Set(sheet, row, col, v); err != nil {
+		e.filling = true // the cell has its look, and keeps it
+		err := e.Set(sheet, row, col, v)
+		if e.filling = false; err != nil {
 			return res, err
 		}
 	}

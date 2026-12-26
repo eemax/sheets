@@ -64,7 +64,7 @@ encoding and line breaks; formatting needs .xlsx.`,
 			if err != nil {
 				return err
 			}
-			wb, err := open(from)
+			wb, err := a.open(from)
 			if err != nil {
 				return err
 			}
@@ -147,9 +147,12 @@ encoding and line breaks; formatting needs .xlsx.`,
 						res.Warnings = append(res.Warnings, fmt.Sprintf("%s is %s text with characters cut in half, which are written as U+FFFD", like, d.Encoding))
 					}
 				}
-				if out, err = delim.Encode(res.Rows, res.Cols, value, d, orig, wb.Date1904); err != nil {
+				d.Tabs = strings.EqualFold(filepath.Ext(to), ".tsv")
+				var told []string
+				if out, told, err = delim.Encode(res.Rows, res.Cols, value, d, orig, wb.Date1904); err != nil {
 					return fmt.Errorf("%s: %w", to, err)
 				}
+				res.Warnings = append(res.Warnings, told...)
 				d.Plain = false // what is typed there next is written as the file has it
 				way = &d
 				if len(unknown) > 0 {

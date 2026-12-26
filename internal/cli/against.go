@@ -387,7 +387,7 @@ func (a *app) readSide(path string, cr *xlsx.CheckResult) (*sideOf, error) {
 	}
 	if kind == "csv" {
 		x.csv = true
-		x.wb, err = open(path)
+		x.wb, err = a.open(path)
 		return x, err
 	}
 	if x.data, err = xlsx.Peek(path); err != nil {

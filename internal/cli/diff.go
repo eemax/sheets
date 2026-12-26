@@ -79,7 +79,7 @@ with --ext-diff). Set it up once in a repository:
 			if g, ok := gitDiffArgs(args); ok {
 				var err error
 				res.Old, res.New, head = g.oldName(), g.newName(), g.head()
-				if oldWB, newWB, err = g.open(); err != nil {
+				if oldWB, newWB, err = g.open(a); err != nil {
 					// git stops at a driver that fails, and shows nothing for
 					// the files after it: say why this one cannot be read.
 					a.printf("%s\ncannot compare: %v\n", head, err)
@@ -87,14 +87,14 @@ with --ext-diff). Set it up once in a repository:
 				}
 			} else if len(args) == 2 {
 				var err error
-				if oldWB, err = open(args[0]); err != nil {
+				if oldWB, err = a.open(args[0]); err != nil {
 					return err
 				}
 				other, err := a.beside(args[1])
 				if err != nil {
 					return err
 				}
-				if newWB, err = open(other); err != nil {
+				if newWB, err = a.open(other); err != nil {
 					return err
 				}
 				res.Old, res.New = args[0], args[1]
@@ -107,7 +107,7 @@ with --ext-diff). Set it up once in a repository:
 				if err != nil {
 					return err
 				}
-				if newWB, err = open(args[0]); err != nil {
+				if newWB, err = a.open(args[0]); err != nil {
 					return err
 				}
 				if e.Existed {
@@ -289,12 +289,12 @@ const gitNothing = "/dev/null"
 
 // open reads both sides; a side git gives as /dev/null is a workbook with
 // nothing in it.
-func (g gitDiff) open() (*grid.Workbook, *grid.Workbook, error) {
+func (g gitDiff) open(a *app) (*grid.Workbook, *grid.Workbook, error) {
 	read := func(file string) (*grid.Workbook, error) {
 		if file == gitNothing {
 			return nil, nil
 		}
-		return open(file)
+		return a.open(file)
 	}
 	oldWB, err := read(g.oldFile)
 	if err != nil {

@@ -1,0 +1,145 @@
+# What is written in a CSV file is read back as it was meant, by who knows nothing of the file.
+env SHEETS_UNDO=off
+
+# One amount of three decimals does not make thousands of the others.
+exec sheets set locale.csv B2 1.123
+stdout 'B2 is written with a zero more, to show the file''s decimal mark'
+exec cat locale.csv
+stdout '^a;1,1230$'
+stdout '^b;2,345$'
+exec sheets read locale.csv --json
+stdout '"b",2.345'
+stdout '"a",1.123'
+
+# With another column gone, a percentage is one still.
+exec sheets cols delete rates.csv C
+exec sheets query rates.csv 'SELECT SUM(Rate) FROM rates'
+stdout '^0.38$'
+# So is the one column that is left, which has no separator any more.
+exec sheets cols delete rates.csv A
+stdout 'each row ends with a ";" now'
+exec sheets query rates.csv 'SELECT SUM(Rate) FROM rates'
+stdout '^0.38$'
+
+# A date keeps its time, given or worked out.
+exec sheets set day.csv A2 '2024-03-03 15:07'
+exec sheets set day.csv A3 '=A3+0.5'
+exec cat day.csv
+stdout '^2024-03-03 15:07,x$'
+stdout '^2024-03-04 12:00,y$'
+# A plain number typed there is one, and a date typed over an amount a date.
+exec sheets set day.csv A2 2.5
+exec sheets set money.csv B2 2026-03-01
+exec cat day.csv money.csv
+stdout '^2.5,x$'
+stdout '^a,2026-03-01$'
+
+# A text that a file cannot tell from a number is refused.
+cp money.csv before.csv
+! exec sheets set money.csv A2 '''2024-02-29'
+stderr 'A2: a CSV file cannot say that this is the text 2024-02-29, which is read back from it as the date 2024-02-29; nothing was saved'
+cmp money.csv before.csv
+exec sheets set money.csv A2 '''''tis'
+exec sheets read money.csv
+stdout '''tis'
+
+# A quote that is never closed: read, and said; not written.
+cp open.csv before.csv
+! exec sheets set open.csv B2 boo
+stderr 'open.csv: a quote opens on line 2 and is never closed'
+cmp open.csv before.csv
+exec sheets read open.csv
+stderr 'warning: open.csv: a quote opens on line 2 and is never closed'
+! exec sheets write open.xlsx S!A1 -i open.csv
+stderr 'a quote opens on line 2'
+exec sheets convert open.csv open.xlsx
+stderr 'a quote opens on line 2'
+
+# A word in quotes begins a field, and ends nothing but itself, whatever way the file comes in.
+exec sheets query quoted.csv 'SELECT COUNT(*), SUM(qty) FROM quoted'
+stdout '^3\t18$'
+exec sheets convert quoted.csv q.xlsx
+exec sheets write q.xlsx I!A1 -i quoted.csv
+stdin quoted.csv
+exec sheets write q.xlsx In!A1
+exec sheets sheet copy q.xlsx quoted Taken --from quoted.csv
+exec sheets write q.xlsx Tab!A1 -i quoted.tsv
+exec sheets read quoted.tsv
+stdout 'Blue chair\t5'
+exec sheets read q.xlsx quoted
+stdout 'Blue chair\t5'
+exec sheets read q.xlsx I
+stdout 'Blue chair\t5'
+exec sheets read q.xlsx In
+stdout 'Blue chair\t5'
+exec sheets read q.xlsx Taken
+stdout 'Blue chair\t5'
+exec sheets read q.xlsx Tab
+stdout 'Blue chair\t5'
+exec sheets set quoted.csv C2 50
+exec cat quoted.csv
+stdout '^1,"Blue" chair,50$'
+stdout '^3,plain,7$'
+
+# Dates before 1900 are texts, as in Excel.
+exec sheets convert born.csv born.xlsx
+stdout 'born!B2, B3: 2 dates before 1900 stored as text'
+exec sheets set born.xlsx born!C2 '=ISTEXT(B2)' born!C4 '=ISNUMBER(B4)'
+stdout 'TRUE'
+
+# A workbook is no CSV file, whatever its name.
+cp born.xlsx wrong.csv
+! exec sheets read wrong.csv
+stderr 'wrong.csv is an Excel workbook, whatever its name says: give it the extension .xlsx'
+
+# Time that counts on past midnight.
+exec sheets set shifts.xlsx D!A1 Worker B1 Hours A2 Ada B2 1.5 A3 Ben B3 2.25 A4 Cy B4 -0.5
+exec sheets style shifts.xlsx D!B2:B4 'format=[h]:mm'
+exec sheets read shifts.xlsx
+stdout 'Ada\t36:00'
+stdout 'Cy\t-12:00'
+exec sheets convert shifts.xlsx shifts.csv
+exec cat shifts.csv
+stdout '^Ada,36:00$'
+stdout '^Cy,-0.5$'
+exec sheets convert shifts.csv back.xlsx
+exec sheets set back.xlsx shifts!C2 '=B2*24'
+stdout '36'
+exec sheets fmt shifts.xlsx
+exec sheets read shifts.xlsx
+stdout 'Ben\t54:00'
+
+-- locale.csv --
+Key;Amount
+a;1,23
+b;2,345
+c;99,321
+-- rates.csv --
+K;Rate;Cost
+a;12,5%;1,23
+b;25,5%;2,00
+-- day.csv --
+Day,Memo
+2024-03-03,x
+2024-03-04,y
+-- money.csv --
+Key,Cost
+a,$5.50
+b,$6.50
+-- open.csv --
+X,Y
+1,"hi
+2,bye
+-- quoted.csv --
+id,name,qty
+1,"Blue" chair,5
+2,plain,6
+3,plain,7
+-- quoted.tsv --
+id	name	qty
+1	"Blue" chair	5
+-- born.csv --
+name,born
+a,1850-05-05
+b,1899-12-31
+c,1950-01-01

@@ -77,7 +77,7 @@ Nothing is written to the others.
 			if err := a.queryFlags(cmd, args, format, into, schema); err != nil {
 				return err
 			}
-			wb, err := open(args[0])
+			wb, err := a.open(args[0])
 			if err != nil {
 				return err
 			}
@@ -188,7 +188,7 @@ func (a *app) queryWith(file string, tables []*query.Table, with []string) (own 
 		if err != nil {
 			return "", nil, fmt.Errorf("--with %s: %w", spec, err)
 		}
-		wb, err := open(at)
+		wb, err := a.open(at)
 		if err != nil {
 			return "", nil, fmt.Errorf("--with %s: %w", spec, err)
 		}

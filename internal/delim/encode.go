@@ -7,6 +7,7 @@ import (
 	"math"
 
 	"github.com/eemax/sheets/internal/grid"
+	"github.com/eemax/sheets/internal/input"
 )
 
 // ErrUnknown is returned for a cell whose value is unknown (a formula the
@@ -243,22 +244,33 @@ type Origin struct {
 // field of the others that does: "a" keeps its quotes and 1,200 its comma. What
 // is new is quoted as its neighbours are. A row that is not known to be one of the
 // file's, and has the values of one that is gone, is written as that was.
-func Encode(rows, cols int, value func(row, col int) (grid.Cell, grid.Format, error), d Dialect, orig *Origin, date1904 bool) ([]byte, error) {
-	w := &writer{d: d, sep: string(d.Comma), nl: "\n", date1904: date1904, value: value, cols: cols, width: cols}
-	if d.CRLF {
-		w.nl = "\r\n"
+//
+// What is written is read again as anyone would who knows nothing of the file, and has to give
+// every value back (see readback.go). Where it takes a way of its own for that, told says so;
+// where there is none it is refused, or, in a file for other programs (Dialect.Plain), told.
+func Encode(rows, cols int, value func(row, col int) (grid.Cell, grid.Format, error), d Dialect, orig *Origin, date1904 bool) (out []byte, told []string, err error) {
+	if orig != nil && orig.File.Open > 0 {
+		return nil, nil, input.OpenQuote(orig.File.Open)
 	}
-	w.inner = w.nl
-	var err error
+	w := &writer{d: d, sep: string(d.Comma), nl: "\n", date1904: date1904, value: value, cols: cols, width: cols}
+	switch {
+	case d.CRLF:
+		w.nl = "\r\n"
+	case d.CR:
+		w.nl = "\r"
+	}
+	if w.inner = w.nl; d.CR {
+		w.inner = "\n"
+	}
 	if orig == nil {
 		err = w.fresh(rows)
 	} else {
 		err = w.over(rows, orig)
 	}
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return d.bytes(w.out)
+	return w.readBack(rows)
 }
 
 // bytes is a text in the file's encoding.
