@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/eemax/sheets/internal/grid"
@@ -113,7 +114,7 @@ func Reads(v *grid.Cell, fm grid.Format, text string, date1904 bool) (input.Valu
 }
 
 // same tells whether what was read, a value and its format, is the value it should be. A
-// result is as good as the 15 digits written of it; a date as the microsecond.
+// result is as good as what is written of it, 15 digits at most; a date as the microsecond.
 func same(v *grid.Cell, fm grid.Format, kind grid.Kind, num float64, yes bool, text string, as grid.Format, date1904 bool) bool {
 	switch v.Kind {
 	case grid.Number:
@@ -130,7 +131,7 @@ func same(v *grid.Cell, fm grid.Format, kind grid.Kind, num float64, yes bool, t
 		if num == v.Num {
 			return !fm.Kind.IsTemporal() || v.Num < 1 || v.Num >= grid.LastDay-1462
 		}
-		return v.Formula != "" && math.Abs(num-v.Num) <= 1e-14*math.Abs(v.Num)
+		return v.Formula != "" && (math.Abs(num-v.Num) <= 1e-14*math.Abs(v.Num) || num == noiseless(v.Num, 1) || num == noiseless(v.Num, 100))
 	case grid.Bool:
 		return kind == grid.Bool && yes == v.Bool
 	case grid.Error: // some Excel gives, and takes for none where they are typed: #SPILL!
@@ -139,6 +140,13 @@ func same(v *grid.Cell, fm grid.Format, kind grid.Kind, num float64, yes bool, t
 		return kind == grid.Text && strings.ReplaceAll(text, "\r\n", "\n") == strings.ReplaceAll(v.Text, "\r\n", "\n") || v.Text == "" && kind == grid.Empty
 	}
 	return kind == grid.Empty || kind == grid.Text && text == ""
+}
+
+// noiseless is a result as Text writes it for others, without the noise of binary arithmetic:
+// 100.01-100.05 is -0.04. by: 100 for a percentage.
+func noiseless(v, by float64) float64 {
+	n, _ := strconv.ParseFloat(grid.ShowNumber(v*by), 64)
+	return n / by
 }
 
 func (w *writer) lose(r, c int, t string, v *grid.Cell, fm grid.Format) {

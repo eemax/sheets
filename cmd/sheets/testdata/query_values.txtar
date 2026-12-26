@@ -90,6 +90,18 @@ exec sheets set t.xlsx 'S[Units]' 3
 stdout '^note: row 4 \(Total\) sums up the others, and is left out$'
 exec sheets chart add t.xlsx S --subtitle pieces
 stdout '^note: row 4 \(Total\) sums up the others, and is left out$'
+
+# A result goes out without the noise of binary arithmetic, and is no text.
+exec sheets set noise.xlsx S!A1 N S!A2 '=100.01-100.05' S!A3 '=0.1+0.2' S!A4 0.30000000000000004
+exec sheets convert noise.xlsx noise.csv
+! stdout warning
+grep '^-0.04$' noise.csv
+grep '^0.3$' noise.csv
+grep '^0.30000000000000004$' noise.csv
+exec sheets read noise.xlsx S --format csv
+stdout '^-0.04$'
+! stderr .
+
 -- shifts.tsv --
 Name	Score	Price	Code	Paid	Hours
 Ada	10	$12.50	'2024-02-29	TRUE	36:00
