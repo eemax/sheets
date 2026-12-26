@@ -20,6 +20,7 @@ import (
 type structResult struct {
 	File     string   `json:"file"`
 	Done     string   `json:"done"`
+	look     bool     // Done needs a look
 	Sheets   []string `json:"sheets,omitempty"` // sheet order afterwards
 	Removed  int      `json:"removed_values,omitempty"`
 	Warnings []string `json:"warnings,omitempty"`
@@ -46,9 +47,9 @@ func (a *app) edit(file string, create bool, fn func(ed book.Editor, res *struct
 		return a.printJSON(res)
 	}
 	a.printDryRun()
-	a.printf("%s\n", res.Done)
+	a.say(res.look, "%s\n", res.Done)
 	if len(res.Sheets) > 0 {
-		a.printf("sheets: %s\n", strings.Join(res.Sheets, ", "))
+		a.say(false, "sheets: %s\n", strings.Join(res.Sheets, ", "))
 	}
 	a.printWarnings(res.Warnings)
 	return nil

@@ -111,7 +111,7 @@ look like no cell (ABC123, R1C1). Upper and lower case are the same.`,
 				return a.printJSON(res)
 			}
 			a.printDryRun()
-			a.printf("%s\n", res.Done)
+			a.say(false, "%s\n", res.Done)
 			for _, n := range res.Notes {
 				a.printf("note: %s\n", n)
 			}

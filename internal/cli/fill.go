@@ -161,7 +161,7 @@ A range of one row is filled to the right, others down; with --count or
 				return a.printJSON(out)
 			}
 			a.printDryRun()
-			a.printf("filled %s from %s\n", res.To, start)
+			a.say(false, "filled %s from %s\n", res.To, start)
 			for i, l := range res.Lines {
 				if i == 8 {
 					a.printf("  and %d more\n", len(res.Lines)-i)

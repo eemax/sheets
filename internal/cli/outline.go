@@ -25,7 +25,7 @@ func (a *app) groupCmds(parent *cobra.Command, cols bool, word string) {
 			if err != nil {
 				return err
 			}
-			res.Done = done
+			res.Done, res.look = done, len(g.Notes) > 0 || g.Hidden != "" || strings.Contains(done, " beside, which make ")
 			for _, n := range g.Notes {
 				res.Done += "; " + n
 			}

@@ -112,13 +112,13 @@ Types: integer, decimal, currency[:symbol], percent, date, datetime, time, text.
 				return a.printJSON(fmtResult{File: file, Preset: p.Name, Formatted: true, FormatResult: fr})
 			}
 			a.printDryRun()
-			a.printf("formatted %s · preset %s\n", file, p.Name)
+			a.say(false, "formatted %s · preset %s\n", file, p.Name)
 			for _, s := range fr.Sheets {
 				for _, n := range s.Notes {
 					a.printf("%s  note: %s\n", s.Name, n)
 				}
 				if len(s.Tables) == 0 {
-					a.printf("%s  %s\n", s.Name, plural(s.Blocks, "block"))
+					a.say(false, "%s  %s\n", s.Name, plural(s.Blocks, "block"))
 					continue
 				}
 				for _, t := range s.Tables {
@@ -130,7 +130,7 @@ Types: integer, decimal, currency[:symbol], percent, date, datetime, time, text.
 						}
 						cols = append(cols, label+" "+c.Type)
 					}
-					a.printf("%s  table %s: %s\n", s.Name, t.Range, firstColumns(cols))
+					a.say(false, "%s  table %s: %s\n", s.Name, t.Range, firstColumns(cols))
 				}
 			}
 			return nil

@@ -206,7 +206,7 @@ The file and sheet are created when missing. An empty value clears a cell.`,
 				if c.New != "" {
 					line += " (new " + c.New + ")"
 				}
-				a.printf("%s\n", line)
+				a.say(c.New != "", "%s\n", line)
 			}
 			a.printFormulaReport(res.Formulas)
 			a.printWarnings(res.Warnings)

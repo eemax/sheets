@@ -54,7 +54,7 @@ To add or remove a table's columns: sheets cols insert|delete BOOK 'Sales[Net]'.
 			return a.printJSON(res)
 		}
 		a.printDryRun()
-		a.printf("%s\n", done)
+		a.say(false, "%s\n", done)
 		if len(ch.Unmerged) > 0 {
 			a.printf("%s\n", unmergedText(ch.Unmerged))
 		}

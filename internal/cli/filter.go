@@ -136,9 +136,9 @@ its like count hidden rows too; SUBTOTAL(109,...) leaves them out.`,
 				if res.Hidden > 0 {
 					show = fmt.Sprintf("%d of %s hidden %s", res.Hidden, plural(res.Rows, "row"), res.HiddenBy)
 				}
-				a.printf("%s: the filter is off, %s\n", filterName(res), show)
+				a.say(res.Hidden > 0, "%s: the filter is off, %s\n", filterName(res), show)
 			} else {
-				a.printFilter(out)
+				a.printFilter(out, false)
 			}
 			a.printWarnings(out.Warnings)
 			return nil
@@ -229,18 +229,19 @@ func filterName(r book.FilterResult) string {
 	return r.Range
 }
 
-// printFilter says a filter as it stands: how many rows show, and by what.
-func (a *app) printFilter(r filterReport) {
+// printFilter says a filter as it stands: how many rows show, and by what. asked is that
+// nothing else was: the answer is no routine then.
+func (a *app) printFilter(r filterReport, asked bool) {
 	switch {
 	case len(r.Columns) == 0 && r.Hidden == 0:
-		a.printf("%s: nothing filtered, all %s show\n", filterName(r.FilterResult), plural(r.Rows, "row"))
+		a.say(asked, "%s: nothing filtered, all %s show\n", filterName(r.FilterResult), plural(r.Rows, "row"))
 	case len(r.Columns) == 0:
 		a.printf("%s: nothing filtered; %d of %s hidden %s\n", filterName(r.FilterResult), r.Hidden, plural(r.Rows, "row"), r.HiddenBy)
 	default:
-		a.printf("%s: %d of %s shown, %d hidden\n", filterName(r.FilterResult), r.Shown, plural(r.Rows, "row"), r.Hidden)
+		a.say(asked || r.Shown == 0, "%s: %d of %s shown, %d hidden\n", filterName(r.FilterResult), r.Shown, plural(r.Rows, "row"), r.Hidden)
 	}
 	for _, c := range r.Columns {
-		a.printf("  %s %s\n", c.Header, c.Condition)
+		a.say(asked || r.Shown == 0, "  %s %s\n", c.Header, c.Condition)
 	}
 	for _, n := range r.Notes {
 		a.printf("note: %s\n", n)
@@ -314,7 +315,7 @@ func (a *app) filtersNow(file, ref string) error {
 		a.printf("%s has no filter\n", what)
 	}
 	for _, r := range out {
-		a.printFilter(r)
+		a.printFilter(r, true)
 	}
 	return nil
 }

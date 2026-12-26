@@ -166,7 +166,7 @@ func (a *app) printFormulaReport(r *formulaReport) {
 		if r.More > 0 {
 			line += fmt.Sprintf(", … %d more", r.More)
 		}
-		a.printf("%s\n", line)
+		a.say(false, "%s\n", line)
 	}
 	if len(r.Errors) > 0 {
 		var parts []string

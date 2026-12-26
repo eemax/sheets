@@ -164,7 +164,7 @@ cells and in the same place: the look it had goes. --focus none and
 				return a.printJSON(chartSetResult{args[0], at, res.Was.Shown(), res.Now.Shown(), res.Notes, a.dryRun})
 			}
 			a.printDryRun()
-			a.printf("%s: %s\n", at, chartLine(res.Now.Shown()))
+			a.say(false, "%s: %s\n", at, chartLine(res.Now.Shown()))
 			if res.Spec != nil {
 				a.hint("sheets render %s %s", shellQuote(args[0]), shellQuote(sheet))
 			}

@@ -112,9 +112,9 @@ pies over 6 slices, value columns in different units on one axis.`,
 				return a.printJSON(res)
 			}
 			a.printDryRun()
-			a.printf("added %s chart %q at %s: %s by %s, %s\n", res.Type, res.Title, grid.QuoteSheet(res.Sheet)+"!"+res.Anchor, strings.Join(res.Y, ", "), res.X, plural(res.Points, "point"))
+			a.say(false, "added %s chart %q at %s: %s by %s, %s\n", res.Type, res.Title, grid.QuoteSheet(res.Sheet)+"!"+res.Anchor, strings.Join(res.Y, ", "), res.X, plural(res.Points, "point"))
 			if res.Subtitle != "" {
-				a.printf("  under the title: %s\n", res.Subtitle)
+				a.say(false, "  under the title: %s\n", res.Subtitle)
 			}
 			for _, d := range res.Drawn {
 				a.printf("  %s\n", d)
@@ -205,7 +205,7 @@ pies over 6 slices, value columns in different units on one axis.`,
 				return a.printJSON(out)
 			}
 			a.printDryRun()
-			a.printf("deleted the chart at %s\n", chartRefText(sheet, cell))
+			a.say(false, "deleted the chart at %s\n", chartRefText(sheet, cell))
 			return nil
 		},
 	}

@@ -9,7 +9,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 
 	"github.com/eemax/sheets/internal/words"
@@ -134,7 +133,7 @@ far. --dry-run runs everything and saves nothing.`,
 				if err := b.Line(st.args, needsRows(st.args)); err != nil {
 					return err
 				}
-				out, err := a.runStep(file, st)
+				out, loud, err := a.runStep(file, st)
 				if b.NeedsRows() {
 					return errNeedsRows
 				}
@@ -148,9 +147,9 @@ far. --dry-run runs everything and saves nothing.`,
 						entry.Output = jsonOutput(t)
 					}
 				} else if quiet && err == nil && !entry.Failed {
-					if said := a.quietly(st, out); len(said) > 0 {
+					if len(loud) > 0 {
 						a.printf("> %s\n", st.text)
-						a.stdout.Write(said)
+						a.stdout.Write(loud)
 					}
 				} else {
 					a.printf("> %s\n", st.text)
@@ -200,29 +199,6 @@ far. --dry-run runs everything and saves nothing.`,
 	return cmd
 }
 
-// quietly is what a quiet batch shows of a command that went well: all that one says which
-// only looks, and of one that changes the file what is left without its first line, the cells
-// it set, their types and their first results. So a kind of line nobody thought of here shows.
-func (a *app) quietly(st step, out []byte) []byte {
-	if !a.changes([]step{st}) {
-		return out
-	}
-	var left []byte
-	for i, line := range bytes.SplitAfter(out, []byte("\n")) {
-		switch {
-		case routine.Match(line), i == 0 && !needsLook.Match(line):
-		default:
-			left = append(left, line...)
-		}
-	}
-	return left
-}
-
-var (
-	routine   = regexp.MustCompile(`^(types|formulas): |^\S.* ← `)
-	needsLook = regexp.MustCompile(`^(note|warning|not evaluated|unknown|out of sight|to check|to finish|lost): |^\d+ formula errors?: `)
-)
-
 // jsonOutput keeps one JSON document as is, and wraps several in an array.
 func jsonOutput(b []byte) json.RawMessage {
 	if json.Valid(b) {
@@ -245,8 +221,8 @@ func jsonOutput(b []byte) json.RawMessage {
 }
 
 // runStep runs one command of a batch against the file and returns what it
-// printed.
-func (a *app) runStep(file string, st step) ([]byte, error) {
+// printed, and what of it a quiet batch shows (see say).
+func (a *app) runStep(file string, st step) (all, loud []byte, err error) {
 	var out bytes.Buffer
 	data := &heard{r: bytes.NewReader(st.input)}
 	in := &app{stdin: data, stdout: &out, stderr: &out, json: a.json, batch: true, session: a.session, files: a.files}
@@ -254,7 +230,7 @@ func (a *app) runStep(file string, st step) ([]byte, error) {
 	if st.from != "" {
 		b, err := a.readFile(st.from)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		data.r = bytes.NewReader(b)
 	}
@@ -262,23 +238,23 @@ func (a *app) runStep(file string, st step) ([]byte, error) {
 	in.json = a.json // root() bound the flag, at its default
 	cmd, rest, err := root.Find(st.args)
 	if err != nil || cmd == root {
-		return nil, fmt.Errorf("unknown command %q", st.args[0])
+		return nil, nil, fmt.Errorf("unknown command %q", st.args[0])
 	}
 	top := cmd
 	for top.Parent() != root {
 		top = top.Parent()
 	}
 	if why, ok := notInBatch[top.Name()]; ok {
-		return nil, fmt.Errorf("%s does not run in a batch: %s", top.Name(), why)
+		return nil, nil, fmt.Errorf("%s does not run in a batch: %s", top.Name(), why)
 	}
 	if cmd.HasSubCommands() {
-		return nil, fmt.Errorf("%s needs one of: %s", cmd.Name(), subNames(cmd))
+		return nil, nil, fmt.Errorf("%s needs one of: %s", cmd.Name(), subNames(cmd))
 	}
 	names := st.args[:len(st.args)-len(rest)]
 	args := append(append([]string{}, names...), file)
 	if len(rest) > 0 && isWorkbookPath(rest[0]) {
 		if !sameFile(rest[0], file) {
-			return nil, fmt.Errorf("a batch works on %s only; this line names %s", file, rest[0])
+			return nil, nil, fmt.Errorf("a batch works on %s only; this line names %s", file, rest[0])
 		}
 		rest = rest[1:] // the file, written out of habit
 	}
@@ -291,9 +267,15 @@ func (a *app) runStep(file string, st step) ([]byte, error) {
 		if st.from != "" {
 			mark = "< " + st.from
 		}
-		return out.Bytes(), fmt.Errorf("the data given with %s was not used: only write reads it, and not beside -i", mark)
+		return out.Bytes(), nil, fmt.Errorf("the data given with %s was not used: only write reads it, and not beside -i", mark)
 	}
-	return out.Bytes(), err
+	all = out.Bytes()
+	at := 0
+	for _, d := range in.dull {
+		loud = append(loud, all[at:d[0]]...)
+		at = d[1]
+	}
+	return all, append(loud, all[at:]...), err
 }
 
 func subNames(c *cobra.Command) string {

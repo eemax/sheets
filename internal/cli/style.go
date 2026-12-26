@@ -176,9 +176,9 @@ entries (the styling stays until fmt runs again); fmt --reset clears it.
 				}
 				return a.printJSON(out)
 			}
-			a.printf("styled %s: %s\n", res.Range, words.Join(args[2:]))
+			a.say(false, "styled %s: %s\n", res.Range, words.Join(args[2:]))
 			if totals != nil {
-				a.printf("and the total row %s: the number format\n", totals.Range)
+				a.say(false, "and the total row %s: the number format\n", totals.Range)
 			}
 			for _, n := range res.Notes {
 				a.printf("note: %s\n", n)
@@ -250,7 +250,7 @@ func (a *app) records(args []string, list bool, unrecord []string) error {
 		if a.json {
 			return a.printJSON(map[string]any{"file": args[0], "removed": seqs})
 		}
-		a.printf("removed %s from the record; the styling stays until fmt runs\n", plural(len(seqs), "entry"))
+		a.say(len(seqs) == 0, "removed %s from the record; the styling stays until fmt runs\n", plural(len(seqs), "entry"))
 		return nil
 	}
 	sheet := ""
@@ -413,10 +413,10 @@ a rule stays on its other cells, and fmt leaves these out of its banding.`,
 					return a.printJSON(out)
 				}
 				if res.Removed > 0 || res.Left == 0 {
-					a.printf("removed %s from %s\n", plural(res.Removed, "conditional format"), targetText(sheet, r))
+					a.say(res.Removed == 0, "removed %s from %s\n", plural(res.Removed, "conditional format"), targetText(sheet, r))
 				}
 				if res.Left > 0 {
-					a.printf("took %s out of %s, kept on the other cells\n", targetText(sheet, r), plural(res.Left, "conditional format"))
+					a.say(false, "took %s out of %s, kept on the other cells\n", targetText(sheet, r), plural(res.Left, "conditional format"))
 				}
 				if res.Pivots > 0 {
 					a.printf("note: kept %s that a PivotTable lays on its fields: change it in Excel\n", plural(res.Pivots, "conditional format"))
@@ -445,7 +445,7 @@ a rule stays on its other cells, and fmt leaves these out of its banding.`,
 			if a.json {
 				return a.printJSON(map[string]any{"range": at, "rule": args[2:]})
 			}
-			a.printf("%s: %s\n", at, words.Join(args[2:]))
+			a.say(false, "%s: %s\n", at, words.Join(args[2:]))
 			a.printWarnings(ed.Warnings())
 			return nil
 		},
@@ -554,7 +554,7 @@ within the target. fmt leaves validation alone.`,
 				}
 				a.printDryRun()
 				for _, x := range res.Rules {
-					a.printf("%s!%s: list =%s, was %s\n", grid.QuoteSheet(sheet), strings.ReplaceAll(x.Range, " ", ","), x.Now, x.Was)
+					a.say(false, "%s!%s: list =%s, was %s\n", grid.QuoteSheet(sheet), strings.ReplaceAll(x.Range, " ", ","), x.Now, x.Was)
 				}
 				return nil
 			}
@@ -611,7 +611,7 @@ within the target. fmt leaves validation alone.`,
 				if a.json {
 					return a.printJSON(map[string]any{"sheet": sheet, "removed": n})
 				}
-				a.printf("removed %s from %s\n", plural(n, "validation rule"), targetText(sheet, r))
+				a.say(n == 0, "removed %s from %s\n", plural(n, "validation rule"), targetText(sheet, r))
 				return nil
 			}
 			if r == nil {
@@ -627,7 +627,7 @@ within the target. fmt leaves validation alone.`,
 			if a.json {
 				return a.printJSON(map[string]any{"range": at, "rule": args[2:]})
 			}
-			a.printf("%s: %s\n", at, words.Join(args[2:]))
+			a.say(false, "%s: %s\n", at, words.Join(args[2:]))
 			return nil
 		},
 	}
@@ -762,7 +762,7 @@ header and sets gridlines and filters itself; it keeps what view sets.`,
 			if a.json {
 				return a.printJSON(v)
 			}
-			a.printf("%s\n", viewText(v))
+			a.say(!mayWrite(cmd, args), "%s\n", viewText(v))
 			return nil
 		},
 	}

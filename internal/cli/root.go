@@ -2,6 +2,7 @@
 package cli
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -43,6 +44,9 @@ type app struct {
 	files *folder
 	// claims are the files the command may change (see claim.go); nil: none is on the disk.
 	claims *claims
+	// dull are the stretches of stdout, a batch's step, that a quiet batch leaves out: what
+	// say printed as nothing to look at.
+	dull [][2]int
 	// session follows what the command's edits did, for the change report
 	// (see change.go); changed is the report, once worked out.
 	session *session
@@ -182,6 +186,19 @@ func (a *app) printJSON(v any) error {
 
 func (a *app) printf(format string, args ...any) {
 	fmt.Fprintf(a.stdout, format, args...)
+}
+
+// say prints a line on what a command did. A quiet batch (do -q) shows it only where it needs
+// a look: something nobody asked for, or nothing done. All else that is printed it shows.
+func (a *app) say(look bool, format string, args ...any) {
+	b, inBatch := a.stdout.(*bytes.Buffer)
+	if !inBatch || look {
+		a.printf(format, args...)
+		return
+	}
+	from := b.Len()
+	a.printf(format, args...)
+	a.dull = append(a.dull, [2]int{from, b.Len()})
 }
 
 // hint prints a suggested next command. Hints go to stdout in text mode,

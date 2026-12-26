@@ -684,13 +684,13 @@ func (a *app) printWrite(res *writeResult) {
 	if len(notes) > 0 {
 		line += " (" + strings.Join(notes, ", ") + ")"
 	}
-	a.printf("%s\n", line)
+	a.say(res.CreatedFile || res.CreatedSheet, "%s\n", line)
 	if res.Note != "" {
 		a.printf("%s\n", res.Note)
 	}
 	if len(res.Filled) > 0 {
 		a.filled = append(a.filled, filledColumns(strings.Join(res.Filled, ", ")))
-		a.printf("filled formula columns in the new rows, as Excel does: %s\n", strings.Join(res.Filled, ", "))
+		a.say(false, "filled formula columns in the new rows, as Excel does: %s\n", strings.Join(res.Filled, ", "))
 	}
 	if len(res.Types) > 0 {
 		var cols []string
@@ -706,7 +706,7 @@ func (a *app) printWrite(res *writeResult) {
 		for _, c := range cols {
 			parts = append(parts, c+" "+res.Types[c])
 		}
-		a.printf("types: %s\n", firstColumns(parts))
+		a.say(false, "types: %s\n", firstColumns(parts))
 	}
 	a.printFormulaReport(res.Formulas)
 	a.printWarnings(res.Warnings)

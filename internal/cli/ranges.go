@@ -32,7 +32,7 @@ func (a *app) report(ed book.Editor, file, done string, res book.RangeResult) er
 		return a.printJSON(out)
 	}
 	a.printDryRun()
-	a.printf("%s\n", done)
+	a.say(res.Cells == 0, "%s\n", done)
 	for _, n := range res.Notes {
 		a.printf("note: %s\n", n)
 	}
@@ -342,7 +342,7 @@ rows are listed, since they now read whatever row is there.`,
 			if res.Moved > 0 {
 				moved = plural(res.Moved, "row") + " moved"
 			}
-			a.printf("sorted %s by %s (%s; %s)\n", res.Range, strings.Join(by, ", "), plural(res.Rows, "row"), moved)
+			a.say(res.Moved == 0, "sorted %s by %s (%s; %s)\n", res.Range, strings.Join(by, ", "), plural(res.Rows, "row"), moved)
 			for _, n := range res.Notes {
 				a.printf("note: %s\n", n)
 			}
@@ -590,12 +590,12 @@ replaces in formula text instead (=SUM(B2:B9)).
 				a.printf("no cells matched\n")
 				return nil
 			}
-			a.printf("replaced in %s:\n", plural(out.Total, "cell"))
+			a.say(false, "replaced in %s:\n", plural(out.Total, "cell"))
 			for _, c := range out.Changed {
-				a.printf("%s\t%s → %s\n", c.Ref, grid.Escape(grid.Truncate(c.Old, 60)), grid.Escape(grid.Truncate(c.New, 60)))
+				a.say(false, "%s\t%s → %s\n", c.Ref, grid.Escape(grid.Truncate(c.Old, 60)), grid.Escape(grid.Truncate(c.New, 60)))
 			}
 			if out.Total > len(out.Changed) {
-				a.printf("… and %d more\n", out.Total-len(out.Changed))
+				a.say(false, "… and %d more\n", out.Total-len(out.Changed))
 			}
 			a.printWarnings(out.Warnings)
 			return nil

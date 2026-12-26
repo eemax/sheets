@@ -57,13 +57,13 @@ listed and stays, as do cells, and rules that read a cell for their date.`,
 			}
 			a.printDryRun()
 			for _, r := range res.Rules {
-				a.printf("%s!%s: %s → %s\n", grid.QuoteSheet(res.Sheet), r.Range, r.Was, r.Now)
+				a.say(false, "%s!%s: %s → %s\n", grid.QuoteSheet(res.Sheet), r.Range, r.Was, r.Now)
 			}
 			for _, r := range res.Left {
 				a.printf("%s!%s: %s stays, not of the dates moved\n", grid.QuoteSheet(res.Sheet), r.Range, r.Was)
 			}
 			for _, r := range res.Messages {
-				a.printf("%s!%s: message %q → %q\n", grid.QuoteSheet(res.Sheet), r.Range, r.Was, r.Now)
+				a.say(false, "%s!%s: message %q → %q\n", grid.QuoteSheet(res.Sheet), r.Range, r.Was, r.Now)
 			}
 			for _, t := range res.Says {
 				a.printf("note: a message still says %q: sheets validate gives it another (--prompt, --error)\n", t)

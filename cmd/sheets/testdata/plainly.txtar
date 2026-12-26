@@ -26,6 +26,10 @@ stdout '^> set Data!F3 =1/0$'
 stdout '^1 formula error: Data!F3 #DIV/0!$'
 stdout '^2\t2$'
 stdout '^saved s.xlsx: 4 commands, one undo step$'
+
+# What nobody asked for, and what did nothing, is no routine.
+exec sheets do -q q.xlsx 'write Sales!A1 -i run.csv' 'set Sales!A9 5' 'set Slaess!A2 5' 'replace zzz b' 'clear Sales!Z1:Z9' 'replace 5 6' 'sort Sales v' 'sort Sales v' 'cond Sales!A2:A4 >1' 'cond Sales --clear' 'cond Sales --clear' 'validate Sales!A2:A4 whole between 1 and 9' 'validate Sales --clear' 'validate Sales --clear' 'rows group Sales!3:3' 'filter Sales "v > 0"' 'filter Sales --clear' 'filter Sales' 'view Sales --zoom 90' 'view Sales'
+cmp stdout quiet.out
 exec sheets do -i script s.xlsx
 stdout 'saved s.xlsx: 1 command'
 
@@ -98,3 +102,24 @@ n16,7
 n17,8
 n18,9
 n19,1
+-- quiet.out --
+> write Sales!A1 -i run.csv
+wrote 4 rows × 3 cols to Sales!A1:C4 (new file)
+> set Slaess!A2 5
+Slaess!A2 ← 5 (new sheet)
+> replace zzz b
+no cells matched
+> clear Sales!Z1:Z9
+nothing to clear in Sales!Z1:Z9 (contents)
+> sort Sales v
+sorted Sales!A2:C4 by v (3 rows; already in order)
+> cond Sales --clear
+removed 0 conditional formats from Sales
+> validate Sales --clear
+removed 0 validation rules from Sales
+> filter Sales
+Sales!A1:C4: nothing filtered, all 3 rows show
+> view Sales
+Sales: not frozen, gridlines on, zoom 90%, filter A1:C4, active
+saved q.xlsx: 20 commands, one undo step
+change: 14 cells written, 0 values moved beyond those, 0 new errors, 0 new unknowns, 0 features lost, lint as before
