@@ -544,30 +544,34 @@ func (e *Editor) addConds(sheet string, cells []grid.Range, opts []excelize.Cond
 	sec := e.condsOf(sheet)
 	// After the sheet's others, which come first: priorities below theirs
 	// (orderRules makes them distinct), and ids of their own.
-	top := 0
-	used := map[string]bool{}
-	for _, el := range append(append([][]byte{}, sec.blocks...), sec.ext...) {
-		for _, m := range priorityAt.FindAllSubmatch(el, -1) {
-			if p, _ := strconv.Atoi(string(m[1])); p > top {
-				top = p
+	// Appending rules cannot change earlier ids or priorities. Scan once
+	// per editor run, and update both indices as rules are appended.
+	index := e.run
+	if index == nil {
+		index = &StyleRun{}
+	}
+	if index.ids == nil {
+		index.ids = map[string]bool{}
+		index.priorities = map[string]int{}
+		for name, section := range e.patches.conds {
+			for _, el := range slices.Concat(section.blocks, section.ext) {
+				for _, m := range priorityAt.FindAllSubmatch(el, -1) {
+					p, _ := strconv.Atoi(string(m[1]))
+					index.priorities[name] = max(index.priorities[name], p)
+				}
+				for _, m := range x14IDs.FindAllSubmatch(el, -1) {
+					index.ids[strings.ToUpper(string(m[2]))] = true
+				}
 			}
 		}
-		for _, m := range x14IDs.FindAllSubmatch(el, -1) {
-			used[strings.ToUpper(string(m[2]))] = true
-		}
 	}
-	for _, el := range e.patches.conds {
-		for _, b := range append(append([][]byte{}, el.blocks...), el.ext...) {
-			for _, m := range x14IDs.FindAllSubmatch(b, -1) {
-				used[strings.ToUpper(string(m[2]))] = true
-			}
-		}
-	}
+	top, used := index.priorities[sheet], index.ids
 	ids := map[string]string{}
-	next := 0
+	next := index.nextID
 	renumber := func(el []byte) []byte {
 		el = priorityAt.ReplaceAllFunc(el, func(m []byte) []byte {
 			p, _ := strconv.Atoi(string(priorityAt.FindSubmatch(m)[1]))
+			index.priorities[sheet] = max(index.priorities[sheet], top+p)
 			return []byte(` priority="` + strconv.Itoa(top+p) + `"`)
 		})
 		return x14IDs.ReplaceAllFunc(el, func(m []byte) []byte {
@@ -578,6 +582,7 @@ func (e *Editor) addConds(sheet string, cells []grid.Range, opts []excelize.Cond
 					next++
 					fresh := fmt.Sprintf("{5EE75000-0000-4000-8000-%012X}", next)
 					if !used[fresh] {
+						index.nextID = next
 						ids[id], used[fresh] = fresh, true
 						break
 					}

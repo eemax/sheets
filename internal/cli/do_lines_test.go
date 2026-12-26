@@ -103,6 +103,15 @@ func TestSharedEditorAsSeparate(t *testing.T) {
 	for _, mode := range []string{"always", "never"} {
 		t.Setenv("SHEETS_STREAM", mode)
 		for _, script := range []string{
+			"name Data!B2 Label_one\nname Data!A3 Label_two\nname Data!A1 Label_one\nname --list",
+			"style Data!A2:B2 bold\nstyle Data!A3:B3 format=0.00\nstyle Data!A2:B3 bold\nstyle --list",
+			"style Data!B2 bold\nnote Data!B2 hello --author Bo\nstyle Data!A3:C3 height=22\nnote Data!C4 other --author Li\nnote --list",
+			"style Data!D2:E2 merge\nstyle Data!D3:E3 merge\nstyle Data!D2:E2 unmerge",
+			"set Data!B2 -9\nstyle Data!B2 bold\nset Data!C3:D4 one --raw\nstyle Data!C3:D4 italic\nread Data",
+			"cond Data!A2:B2 '> 5' fill=red\nstyle Data!A2:B3 bold\ncond Data!A3:B3 '> 5' fill=red\ncond Data!A2:B2 '> 5' fill=red\ncond Data --list",
+			"validate Data!C2:D2 whole between 1 and 9 --warn\nvalidate Data!C3:D3 whole between 2 and 7 --prompt enter\nvalidate Data!D2:D3 whole between 1 and 10\nvalidate Data --list",
+			"note Data!B2 hello --author Bo\nlink Data!A3 https://example.com\nset Data!B3 7\nstyle Data!B3 format=0.00\nread Data",
+
 			"set Data!C2 3\nset Data!A3 text\nset Data!C2 4\nset Data!C4 5\nread Data",
 			"style Data!A1 bold\nstyle Data!A2 italic\nstyle Data!A1 bold\nstyle Data!A1 underline\nstyle --list",
 			"link Data!A2 https://example.com/x\nlink Data!A3 https://example.com/y\nlink Data!A2 ''\nlink --list",

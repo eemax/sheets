@@ -132,7 +132,7 @@ width).`,
 			if err := a.claimFor(cmd, args); err != nil {
 				return err
 			}
-			ed, err := book.Edit(args[0], true)
+			ed, err := a.lineEditor(args[0], true)
 			if err != nil {
 				return err
 			}

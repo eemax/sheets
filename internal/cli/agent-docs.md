@@ -319,10 +319,13 @@ naming a table that does not exist is refused.
     EOF
 
 - One command per line, as on the command line without `sheets` and the
-  file. Command names are checked before any line runs. The file is saved
+  file. Commands and flags are checked before any line runs. The file is saved
   once at the end as one undo step, even if the output pipe closes.
   An error stops the batch without saving. Each command sees the
   changes before it (`read` and `peek` in a batch show them).
+- Keep edits to bounded ranges together. Reads, formula results, and
+  changes to the sheet structure can require intermediate saves in memory.
+  Prefer one range or block to many lines.
 - Data for `write` comes from `-i file`, `< file`, or a here-document in
   the script (`write Sales!A1 <<END`, the rows, `END`).
 - The batch ends with one change report (see the writing topic) for all

@@ -104,6 +104,7 @@ type Editor struct {
 	// #SPILL!.
 	blocked map[cellKey]bool
 	inWay   []cellInWay
+	run     *StyleRun
 	st      *styler // for targeted styling (see styling.go)
 
 	// What new cells take from their neighbours (see looks_full.go): the

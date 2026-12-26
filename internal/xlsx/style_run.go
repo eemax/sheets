@@ -7,13 +7,16 @@ import (
 	"github.com/xuri/excelize/v2"
 )
 
-// StyleRun indexes the records for a sequence of single-cell styles or validations in one
-// editor. Nothing else may edit the workbook until the sequence is over.
+// StyleRun indexes the records for a batch of bounded edits. Commands that move
+// records or read a saved version end the batch's use of this editor.
 type StyleRun struct {
-	seq   int
-	valid map[string]map[cellKey]bool
-	cells map[cellKey][]Record
-	last  string
+	seq        int
+	valid      map[string]map[cellKey]bool
+	cells      map[cellKey][]Record
+	last       string
+	priorities map[string]int
+	ids        map[string]bool
+	nextID     int
 }
 
 func runEditor(editor any, sheet string) (*Editor, error) {
@@ -35,9 +38,9 @@ func runEditor(editor any, sheet string) (*Editor, error) {
 	return e, nil
 }
 
-// Validate avoids cutting every earlier rule out of each new cell on
-// an initially unvalidated sheet. An existing or repeated target still
-// needs the ordinary overlap check.
+// Validate avoids cutting every earlier rule out of each new range.
+// The index is conservative. Large areas and overlaps keep the ordinary
+// check, even when a rule covering the cell has since been replaced.
 func (s *StyleRun) Validate(editor any, sheet string, at grid.Range, rule ValidationRule) (string, error) {
 	e, err := runEditor(editor, sheet)
 	if err != nil {
@@ -55,19 +58,43 @@ func (s *StyleRun) Validate(editor any, sheet string, at grid.Range, rule Valida
 		if err != nil {
 			return "", err
 		}
-		if len(dvs) == 0 {
-			seen = map[cellKey]bool{}
+		seen = map[cellKey]bool{}
+		for _, dv := range dvs {
+			ranges := sqrefRanges(dv.Sqref)
+			if len(ranges) == 0 {
+				seen = nil
+				break
+			}
+			for _, r := range ranges {
+				if r.Rows()*r.Cols() > 65536 || len(seen) > 65536 {
+					seen = nil
+					break
+				}
+				markValidation(seen, sheet, r)
+			}
+			if seen == nil {
+				break
+			}
 		}
 		s.valid[sheet] = seen
 	}
-	if seen == nil || at.Rows() != 1 || at.Cols() != 1 {
+	if seen == nil || at.Rows()*at.Cols() > 65536 {
 		s.valid[sheet] = nil
 		return e.Validate(sheet, at, rule)
 	}
-	k := keyOf(sheet, at.R1, at.C1)
-	clear := seen[k]
-	seen[k] = true
-	return e.validate(sheet, at, rule, clear)
+	return e.validate(sheet, at, rule, markValidation(seen, sheet, at))
+}
+
+func markValidation(seen map[cellKey]bool, sheet string, at grid.Range) bool {
+	clear := false
+	for row := at.R1; row <= at.R2; row++ {
+		for col := at.C1; col <= at.C2; col++ {
+			k := keyOf(sheet, row, col)
+			clear = clear || seen[k]
+			seen[k] = true
+		}
+	}
+	return clear
 }
 
 func (s *StyleRun) Apply(editor any, sheet string, at grid.Range, l *Look) (StyleResult, error) {
@@ -80,44 +107,95 @@ func (s *StyleRun) Apply(editor any, sheet string, at grid.Range, l *Look) (Styl
 		clear(e.st.notes)
 		e.st.order = nil
 	}
+	e.run = s
 	return e.style(sheet, at, l, s.record)
+}
+
+func recordStart(r Record) cellKey {
+	at := r.Range()
+	return keyOf(r.Sheet, at.R1, at.C1)
+}
+
+func (s *StyleRun) load(f *excelize.File) error {
+	if s.cells != nil {
+		return nil
+	}
+	s.cells = map[cellKey][]Record{}
+	recs, gone := readRecords(f)
+	if err := dropRecords(f, gone...); err != nil {
+		return err
+	}
+	for _, old := range recs {
+		s.seq = max(s.seq, old.Seq)
+		if old.Kind == "style" || old.Kind == "cond" {
+			k := recordStart(old)
+			s.cells[k] = append(s.cells[k], old)
+		}
+	}
+	return nil
+}
+
+func (s *StyleRun) Cond(editor any, sheet string, at grid.Range, ws []string) (string, error) {
+	e, err := runEditor(editor, sheet)
+	if err != nil {
+		return "", err
+	}
+	if err := s.load(e.f.beside()); err != nil {
+		return "", err
+	}
+	e.run = s
+	return e.Cond(sheet, at, ws)
 }
 
 func (s *StyleRun) record(f *excelize.File, r Record) (bool, error) {
 	if r.tooLong() != "" {
 		return false, nil
 	}
-	key := func(r Record) cellKey { at := r.Range(); return keyOf(r.Sheet, at.R1, at.C1) }
-	if s.cells == nil {
-		s.cells = map[cellKey][]Record{}
-		recs, gone := readRecords(f)
-		if err := dropRecords(f, gone...); err != nil {
-			return false, err
-		}
-		for _, old := range recs {
-			s.seq = max(s.seq, old.Seq)
-			// A single cell can only supersede records beginning on that cell.
-			if old.Kind == "style" {
-				k := key(old)
-				s.cells[k] = append(s.cells[k], old)
-			}
-		}
+	if err := s.load(f); err != nil {
+		return false, err
 	}
-	k := key(r)
-	keep := s.cells[k][:0]
-	for _, old := range s.cells[k] {
-		if supersedes(r, old) {
-			if err := dropRecords(f, old.name); err != nil {
-				return false, err
+	// A style can supersede only records whose first area starts in it.
+	// Walk the smaller of the target rectangle and the index.
+	if r.Kind == "style" {
+		remove := func(k cellKey) error {
+			if len(s.cells[k]) == 0 {
+				return nil
+			}
+			keep := s.cells[k][:0]
+			for _, old := range s.cells[k] {
+				if supersedes(r, old) {
+					if err := dropRecords(f, old.name); err != nil {
+						return err
+					}
+				} else {
+					keep = append(keep, old)
+				}
+			}
+			s.cells[k] = keep
+			return nil
+		}
+		at := r.Range()
+		if at.Rows()*at.Cols() > len(s.cells) {
+			for k := range s.cells {
+				if err := remove(k); err != nil {
+					return false, err
+				}
 			}
 		} else {
-			keep = append(keep, old)
+			for row := at.R1; row <= at.R2; row++ {
+				for col := at.C1; col <= at.C2; col++ {
+					if err := remove(keyOf(r.Sheet, row, col)); err != nil {
+						return false, err
+					}
+				}
+			}
 		}
 	}
+	k := recordStart(r)
 	s.seq++
 	r.Seq = s.seq
 	r.name = fmt.Sprintf("%s%06d", recordPrefix, s.seq)
-	s.cells[k] = append(keep, r)
+	s.cells[k] = append(s.cells[k], r)
 	// Each new name is above every sequence seen, so there is no
 	// duplicate to look for. Ask excelize to validate and make the name
 	// against an empty list, then append it to the others. An earlier save

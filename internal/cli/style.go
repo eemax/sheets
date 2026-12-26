@@ -349,7 +349,7 @@ a rule stays on its other cells, and fmt leaves these out of its banding.`,
 			if len(args) > 1 {
 				ref = args[1]
 			}
-			ed, sheet, r, err := editTarget(args[0], ref)
+			ed, sheet, r, err := a.lineTarget(args[0], ref)
 			if err != nil {
 				return err
 			}

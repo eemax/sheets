@@ -18,6 +18,7 @@ import (
 
 // step is one command of a batch script.
 type step struct {
+	edit  batchEdit
 	line  int    // where it starts in the script
 	text  string // its first line, as written
 	args  []string
@@ -243,31 +244,53 @@ func jsonOutput(b []byte) json.RawMessage {
 	return out
 }
 
-// batchArgs checks the command path without reading the workbook. Flag values
-// and targets may depend on what earlier commands leave.
-func batchArgs(root *cobra.Command, st step) ([]string, error) {
+// batchArgs checks the command path without reading the workbook.
+func batchArgs(root *cobra.Command, st step) (*cobra.Command, []string, error) {
 	cmd, rest, err := root.Find(st.args)
 	if err != nil || cmd == root {
-		return nil, fmt.Errorf("unknown command %q", st.args[0])
+		return nil, nil, fmt.Errorf("unknown command %q", st.args[0])
 	}
 	top := cmd
 	for top.Parent() != root {
 		top = top.Parent()
 	}
 	if why, ok := notInBatch[top.Name()]; ok {
-		return nil, fmt.Errorf("%s does not run in a batch: %s", top.Name(), why)
+		return nil, nil, fmt.Errorf("%s does not run in a batch: %s", top.Name(), why)
 	}
 	if cmd.HasSubCommands() {
-		return nil, fmt.Errorf("%s needs one of: %s", cmd.Name(), subNames(cmd))
+		return nil, nil, fmt.Errorf("%s needs one of: %s", cmd.Name(), subNames(cmd))
 	}
 
-	return rest, nil
+	return cmd, rest, nil
 }
 
 func checkSteps(steps []step) error {
 	root := (&app{}).root()
-	for _, st := range steps {
-		if _, err := batchArgs(root, st); err != nil {
+	for i := range steps {
+		st := &steps[i]
+		cmd, rest, err := batchArgs(root, *st)
+		if err == nil {
+			// Parse exactly as for execution, including negative values. A flag
+			// binds variables on the command, so never reuse it on another line.
+			flagged := false
+			for _, v := range rest {
+				if strings.HasPrefix(v, "-") {
+					flagged = true
+					break
+				}
+			}
+			if flagged {
+				cmd.InitDefaultHelpFlag()
+				args := negatives(root, st.args)
+				err = cmd.ParseFlags(args[len(st.args)-len(rest):])
+				rest = cmd.Flags().Args()
+				root = (&app{}).root()
+			}
+			if err == nil {
+				st.edit = planEdit(cmd, rest, st.input)
+			}
+		}
+		if err != nil {
 			return fmt.Errorf("line %d (%s): %w; nothing was saved", st.line, st.text, err)
 		}
 	}
@@ -290,7 +313,7 @@ func (a *app) runStep(file string, st step) (all, loud []byte, err error) {
 	}
 	root := in.root()
 	in.json = a.json // root() bound the flag, at its default
-	rest, err := batchArgs(root, st)
+	_, rest, err := batchArgs(root, st)
 	if err != nil {
 		return nil, nil, err
 	}

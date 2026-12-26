@@ -85,7 +85,7 @@ look like no cell (ABC123, R1C1). Upper and lower case are the same.`,
 			if list {
 				return a.listNames(args[0], sheet)
 			}
-			ed, err := book.Edit(args[0], false)
+			ed, err := a.lineEditor(args[0], false)
 			if err != nil {
 				return err
 			}

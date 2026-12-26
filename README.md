@@ -505,9 +505,9 @@ differences stay plain numbers.
 - `render` approximates Excel: other fonts stand in for Calibri, and
   conditional formats other than banding and Excel table styles are not
   drawn.
-- `do` re-reads and re-writes the workbook in memory for each command: fine
-  for ordinary files, slow for a batch of many commands on a file with
-  hundreds of thousands of rows.
+- `do` shares an editor across compatible edits. Reads, recalculation and
+  structural changes can require intermediate saves in memory. Use one
+  range for many cells when possible.
 - Styling, column edits, sheet edits and range operations load the whole
   workbook into excelize: several seconds and about 2.5 GB for a
   200,000-row sheet. Value and row edits stream (see Large files).

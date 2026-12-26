@@ -1,12 +1,14 @@
 package cli
 
 import (
+	"bytes"
 	"strings"
 
 	"github.com/eemax/sheets/internal/book"
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/eemax/sheets/internal/input"
 	"github.com/eemax/sheets/internal/xlsx"
+	"github.com/spf13/cobra"
 )
 
 // A run of independent edits can use one editor. Still run each command:
@@ -17,6 +19,7 @@ type editRun struct {
 	left    int
 	total   int
 	records xlsx.StyleRun
+	warned  int
 }
 
 func (r *editRun) Close() error { return nil } // the batch closes it
@@ -27,8 +30,20 @@ func (r *editRun) Save(dry bool) error {
 	return nil
 }
 
+// Reports belong to the command that issued them.
+func (r *editRun) Warnings() []string {
+	all := r.Editor.Warnings()
+	newWarnings := all[min(r.warned, len(all)):]
+	r.warned = len(all)
+	return newWarnings
+}
+
 func (r *editRun) Style(sheet string, at grid.Range, l *book.Look) (book.StyleResult, error) {
 	return r.records.Apply(r.Editor, sheet, at, l)
+}
+
+func (r *editRun) Cond(sheet string, at grid.Range, ws []string) (string, error) {
+	return r.records.Cond(r.Editor, sheet, at, ws)
 }
 
 func (r *editRun) Validate(sheet string, at grid.Range, rule book.ValidationRule) (string, error) {
@@ -57,63 +72,112 @@ func (a *app) lineEditor(file string, create bool) (book.Editor, error) {
 	return book.Edit(file, create)
 }
 
-func runKindOf(st step) string {
-	w := st.args
-	if len(w) < 3 || st.from != "" || st.input != nil {
-		return ""
+// batchEdit describes what the command needs from the previous line. The
+// zero value ends a run, so a new command always sees a settled workbook.
+type batchEdit struct {
+	target string
+	values bool // requires a sheet without dependencies
+	insert string
+	merge  bool
+	names  bool
+}
+
+func planEdit(cmd *cobra.Command, args []string, data []byte) batchEdit {
+	var none batchEdit
+	if len(args) < 1 || isWorkbookPath(args[0]) {
+		return none
 	}
-	for _, arg := range w[1:] {
-		if strings.HasPrefix(arg, "-") {
-			return ""
-		}
-	}
-	switch w[0] {
-	case "rows", "cols":
-		if len(w) == 3 && w[1] == "insert" && !strings.ContainsAny(w[2], "[:") {
-			return w[0]
-		}
-	case "style", "note", "set", "link", "validate":
-		ref, err := grid.ParseRef(w[1], nil)
-		if err != nil || ref.Range == nil || ref.Range.Rows() != 1 || ref.Range.Cols() != 1 {
-			return ""
-		}
-		if w[0] == "validate" {
-			return "validate"
-		}
-		if w[0] == "style" {
-			l, err := book.ParseLook(w[2:])
-			if err == nil && l.Merge == nil && l.Width == 0 && l.Height == 0 && l.NumFmt == "" {
-				return "style"
-			}
-		} else if len(w) == 3 {
-			if w[0] == "note" || w[0] == "link" {
-				return w[0]
-			}
-			if v := input.Parse(w[2], false); v.Formula == "" && (v.Kind == grid.Number || v.Kind == grid.Text || v.Kind == grid.Bool) && v.Fmt == (grid.Format{}) {
-				return "set"
-			}
+	for _, flag := range []string{"help", "list", "show", "unrecord", "clear", "source", "dry-run"} {
+		if cmd.Flags().Changed(flag) {
+			return none
 		}
 	}
-	return ""
+	kind := wordsOf(cmd)
+	switch kind {
+	case "rows insert", "cols insert":
+		if len(args) == 1 && cmd.Flags().NFlag() == 0 && !strings.ContainsAny(args[0], "[:") {
+			return batchEdit{target: args[0], insert: kind, values: true}
+		}
+		return none
+	case "style", "note", "cond", "validate", "set", "link", "name", "write":
+	default:
+		return none
+	}
+	// A bare sheet, a table reference or an open range needs the extent
+	// after earlier edits. Bounded ranges can be resolved before them.
+	ref, err := grid.ParseRef(args[0], nil)
+	if err != nil || ref.Range == nil || ref.Range.OpenDown() || ref.Range.OpenRight() {
+		return none
+	}
+	edit := batchEdit{target: args[0]}
+	switch kind {
+	case "style":
+		look, err := book.ParseLook(args[1:])
+		if err != nil {
+			return none
+		}
+		edit.merge = look.Merge != nil
+	case "name":
+		if cmd.Flags().NFlag() != 0 || len(args) != 2 {
+			return none
+		}
+		edit.names, edit.values = true, true
+	case "write":
+		// Only inline blocks are known now. A file or an append needs
+		// its own read of the data and of what the batch left.
+		if len(data) == 0 || len(data) > 65536 || cmd.Flags().Changed("append") || cmd.Flags().Changed("input") || cmd.Flags().Changed("file") {
+			return none
+		}
+		from, _ := cmd.Flags().GetString("from")
+		raw, _ := cmd.Flags().GetBool("raw")
+		rows, _, err := input.Table(bytes.NewReader(data), from, raw)
+		if err != nil {
+			return none
+		}
+		for _, row := range rows {
+			for _, v := range row {
+				if v.Formula != "" || v.Kept || v.Fmt != (grid.Format{}) {
+					return none
+				}
+			}
+		}
+		edit.values = true
+	case "set":
+		if len(args) != 2 {
+			return none
+		}
+		raw, _ := cmd.Flags().GetBool("raw")
+		v := input.Parse(args[1], raw)
+		if v.Formula != "" || v.Kept || v.Fmt != (grid.Format{}) {
+			return none
+		}
+		edit.values = true
+	case "link":
+		edit.values = true
+	}
+	return edit
 }
 
 func (a *app) startRun(file string, all []step, first int) int {
 	steps := all[first:]
-	kind := runKindOf(steps[0])
-	if kind == "" {
+	plan := steps[0].edit
+	if plan.target == "" {
+		return 1
+	}
+	// The first insertion can inherit a header's look. Its diagnostic
+	// belongs to that line alone.
+	if plan.insert != "" && (first == 0 || all[first-1].edit != plan) {
 		return 1
 	}
 	n := 1
-	lines := kind == "rows" || kind == "cols"
-	// Only the first row inserted between a header and data can have
-	// inherited the wrong look. Let it stand on its own in the report.
-	if lines && (first == 0 || runKindOf(all[first-1]) != kind || all[first-1].args[2] != steps[0].args[2]) {
-		return 1
-	}
-	for n < len(steps) && runKindOf(steps[n]) == kind {
-		if lines && steps[n].args[2] != steps[0].args[2] {
+	for n < len(steps) {
+		next := steps[n].edit
+		if next.target == "" || next.names != plan.names || next.insert != plan.insert || plan.insert != "" && next != plan ||
+			plan.merge && next.values || plan.values && next.merge {
 			break
 		}
+		plan.values = plan.values || next.values
+		plan.merge = plan.merge || next.merge
 		n++
 	}
 	if n < 2 {
@@ -124,29 +188,62 @@ func (a *app) startRun(file string, all []step, first int) int {
 		return 1
 	}
 	wb := ed.Workbook()
-	if !independent(wb, kind, steps[:n]) {
+	if wb == nil || wb.Format != "xlsx" || wb.Late {
 		ed.Close()
 		return n
+	}
+	if plan.values && !independent(wb) {
+		// Only value edits require recalculation. Keep adjacent formatting
+		// edits together even on sheets containing formulas.
+		if steps[0].edit.values {
+			ed.Close()
+			i := 1
+			for i < n && steps[i].edit.values {
+				i++
+			}
+			return i
+		}
+		n = 1
+		for n < len(steps) && steps[n].edit.target != "" && !steps[n].edit.values {
+			n++
+		}
+	}
+	if plan.insert != "" {
+		if !room(wb, plan, n) {
+			ed.Close()
+			return n
+		}
+	} else {
+		for i, st := range steps[:n] {
+			ref, _ := grid.ParseRef(st.edit.target, nil)
+			if wb.Sheet(st.edit.target) != nil || ref.Sheet != "" && wb.Sheet(ref.Sheet) == nil {
+				n = max(1, i)
+				break
+			}
+		}
+	}
+	if n < 2 {
+		ed.Close()
+		return 1
+	}
+	// A value followed by a full-editor operation must start there.
+	// An upgrade after typing would render the typed rows on its own.
+	if auto, ok := ed.(*xlsx.Auto); ok && plan.insert == "" {
+		for _, st := range steps[:n] {
+			if st.args[0] != "set" && st.args[0] != "write" {
+				if auto.Fully() != nil {
+					ed.Close()
+					return 1
+				}
+				break
+			}
+		}
 	}
 	a.runEd = &editRun{Editor: ed, left: n, total: n}
 	return n
 }
 
-func independent(wb *grid.Workbook, kind string, steps []step) bool {
-	if wb == nil || wb.Format != "xlsx" || wb.Late {
-		return false
-	}
-	if kind == "style" {
-		// A bare cell name can stand for a whole sheet.
-		for _, st := range steps {
-			if wb.Sheet(st.args[1]) != nil {
-				return false
-			}
-		}
-	}
-	if kind == "style" || kind == "note" || kind == "validate" {
-		return true
-	}
+func independent(wb *grid.Workbook) bool {
 	// Recalculation, formulas that follow each move, and table expansion
 	// can make intermediate saves observable.
 	if len(wb.Names) > 0 {
@@ -166,17 +263,12 @@ func independent(wb *grid.Workbook, kind string, steps []step) bool {
 			return false
 		}
 	}
-	if kind == "set" || kind == "link" {
-		for _, st := range steps {
-			ref, _ := grid.ParseRef(st.args[1], nil)
-			if wb.Sheet(st.args[1]) != nil || ref.Sheet != "" && wb.Sheet(ref.Sheet) == nil {
-				return false
-			}
-		}
-		return true
-	}
-	cols := kind == "cols"
-	sheet, at, _, err := lineSpec(wb, steps[0].args[2], cols)
+	return true
+}
+
+func room(wb *grid.Workbook, plan batchEdit, n int) bool {
+	cols := plan.insert == "cols insert"
+	sheet, at, _, err := lineSpec(wb, plan.target, cols)
 	if err != nil {
 		return false
 	}
@@ -186,7 +278,7 @@ func independent(wb *grid.Workbook, kind string, steps []step) bool {
 	}
 	used := s.Used()
 	if cols {
-		return max(used.C2, at) <= grid.MaxCols-len(steps)
+		return max(used.C2, at) <= grid.MaxCols-n
 	}
-	return max(used.R2, at) <= grid.MaxRows-len(steps)
+	return max(used.R2, at) <= grid.MaxRows-n
 }

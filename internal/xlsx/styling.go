@@ -91,7 +91,7 @@ func (e *Editor) style(sheet string, r grid.Range, l *Look, recordStyle func(*ex
 	if l.Height > 0 {
 		e.rowsShown(sheet) // a row of no height was a hidden one
 	}
-	res := StyleResult{Range: grid.FormatRef(sheet, at), Notes: st.Notes()[before:], Ruled: e.ruled(sheet, r)}
+	res := StyleResult{Range: grid.FormatRef(sheet, at), Notes: st.Notes()[before:], Ruled: e.run == nil && e.ruled(sheet, r)}
 	// Merges stay through fmt on their own.
 	var kept []string
 	for _, w := range l.Words() {
@@ -164,7 +164,14 @@ func (e *Editor) condOn(sheet string, cells []grid.Range, ws []string) error {
 		return err
 	}
 	text := Record{Kind: "cond", Args: ws}.Text()
-	for _, rec := range e.condRecords(sheet) {
+	var existing []Record
+	if e.run != nil {
+		at := box(cells)
+		existing = e.run.cells[keyOf(sheet, at.R1, at.C1)]
+	} else {
+		existing = e.condRecords(sheet)
+	}
+	for _, rec := range existing {
 		if sameCells(rec.Areas, cells) && rec.Text() == text {
 			return nil // there already
 		}
@@ -180,7 +187,14 @@ func (e *Editor) condOn(sheet string, cells []grid.Range, ws []string) error {
 		return err
 	}
 	e.give(sheet, cells...)
-	err = e.addRecord(Record{Kind: "cond", Sheet: sheet, Areas: cells, Args: ws})
+	record := Record{Kind: "cond", Sheet: sheet, Areas: cells, Args: ws}
+	if e.run == nil {
+		return e.addRecord(record)
+	}
+	kept, err := e.run.record(e.f.beside(), record)
+	if err == nil && !kept {
+		e.lostRecord(record)
+	}
 	return err
 }
 
