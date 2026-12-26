@@ -11,7 +11,10 @@ import (
 )
 
 func TestFormulaAdmission(t *testing.T) {
-	for _, f := range []string{"2kg", "1+1x", "3rd", "1e", "#", "%", "(,)", "A1##"} {
+	for _, f := range []string{
+		"2kg", "1+1x", "3rd", "1e", "#", "%", "(,)", "A1##",
+		":A1", "SUM(:A1)", "A1::B2", "S!:A1", "SUM(A1)B", "a!b!c", `S!"a"`, "'S'A1", "A1$", "€",
+	} {
 		file := filepath.Join(t.TempDir(), "typed.xlsx")
 		if out, code := runCLI("", "set", file, "Data!D2", "="+f); code != 1 || !strings.Contains(out, "Data!D2") {
 			t.Errorf("%s: %d %s", f, code, out)
@@ -28,26 +31,27 @@ func TestSpillExpressions(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			t.Setenv("SHEETS_STREAM", mode)
 			file := filepath.Join(t.TempDir(), "spill.xlsx")
-			run := func(args ...string) string {
+			run := func(args ...string) {
 				t.Helper()
 				out, code := runCLI("", args...)
 				if code != 0 {
 					t.Fatalf("%v: exit %d: %s", args, code, out)
 				}
-				return out
 			}
 			run("set", file, "S!A1", "=SEQUENCE(3)", "S!C1", "k")
+			run("name", file, "S!A1", "AnchorCell")
 			const lookup = `XLOOKUP("k",C1:C1,A1:A1)#`
-			run("set", file, "S!E1", "=SUM("+lookup+")", "S!E2", "=SUM(INDEX(A1:A1,1)#)", "S!E3", "=SUM(OFFSET(A1,0,0)#)", "S!E4", "=SUM((A1)#)")
+			run("set", file, "S!E1", "=SUM("+lookup+")", "S!E2", "=SUM(INDEX(A1:A1,1)#)",
+				"S!E3", "=SUM(OFFSET(A1,0,0)#)", "S!E4", "=SUM((A1)#)", "S!E5", "=SUM(AnchorCell#)", "S!F1", "="+lookup)
 			run("validate", file, "S!G1", "list", "="+lookup)
 			x, err := excelize.OpenFile(file)
 			if err != nil {
 				t.Fatal(err)
 			}
 			defer x.Close()
-			for _, cell := range []string{"E1", "E2", "E3", "E4"} {
-				if got, err := x.GetCellValue("S", cell); err != nil || got != "6" {
-					t.Errorf("%s: got %q, %v; want 6", cell, got, err)
+			for cell, want := range map[string]string{"E1": "6", "E2": "6", "E3": "6", "E4": "6", "E5": "6", "F1": "1", "F2": "2", "F3": "3"} {
+				if got, err := x.GetCellValue("S", cell); err != nil || got != want {
+					t.Errorf("%s: got %q, %v; want %s", cell, got, err, want)
 				}
 			}
 			const stored = `_xlfn.ANCHORARRAY(_xlfn.XLOOKUP("k",C1:C1,A1:A1))`

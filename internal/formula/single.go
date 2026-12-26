@@ -16,7 +16,9 @@ func atToFile(f string) string {
 	var b strings.Builder
 	changed := false
 	for i := 0; i < len(ts); i++ {
-		if ts[i].text != "@" {
+		// Do not join A1@B1 into the name A1_xlfn.SINGLE: the @ is
+		// misplaced, and Loadable must still see it.
+		if ts[i].text != "@" || i > 0 && ts[i-1].word {
 			b.WriteString(ts[i].text)
 			continue
 		}

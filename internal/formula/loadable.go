@@ -9,14 +9,16 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"unicode"
+	"unicode/utf8"
 )
 
 // Some formulas Excel cannot load: it leaves the cell as it was when one is
 // typed, and calls the whole workbook damaged when a file holds one. Loadable
-// finds them. It refuses only what desktop Excel was seen to refuse
+// finds broken expressions and calls desktop Excel was seen to refuse
 // (excel_calls.txt, asked function by function; scripts/oracle/excel's
-// Refusals), and lets everything else by: a function Excel does not know, an
-// add-in's, a LAMBDA's name, a name the workbook defines.
+// Refusals). A name need not be known: a function of an add-in, a LAMBDA's
+// name, a name the workbook defines.
 
 // excelCalls holds what Excel takes in a call of each function it was asked
 // about: see the file's head.
@@ -105,16 +107,21 @@ type call struct {
 	kinds [8]argKind
 	// last is what the argument's text ended with so far: a constant, or
 	// cells, a name or a call, and argEmpty where an operand is due.
-	last argKind
+	last  argKind
+	space bool // a blank can intersect two references
+	colon bool // the right end of a range is due
 }
 
 // operand notes one, and says whether it may follow what came before: two
 // constants, or a constant and cells, need an operator between them. Two
-// that are cells may meet at a blank, and a name has many forms: they pass.
+// that are cells may meet at a blank, but not without it.
 func (c *call) operand(k argKind) error {
-	was := c.last
-	c.last = k
-	if was != argEmpty && (was != argOther || k != argOther) {
+	was, space, colon := c.last, c.space, c.colon
+	c.last, c.space, c.colon = k, false, false
+	if colon && k != argOther {
+		return errors.New("a range needs a reference after :")
+	}
+	if was != argEmpty && (!space || was != argOther || k != argOther) {
 		return errors.New("two values follow each other with no operator or comma between them")
 	}
 	return nil
@@ -160,6 +167,7 @@ func (c *call) end() {
 	}
 	c.n++
 	c.kind, c.sign, c.value, c.last = argEmpty, false, false, argEmpty
+	c.space, c.colon = false, false
 }
 
 // Loadable says why Excel cannot load a formula in the form files store
@@ -187,27 +195,42 @@ func Loadable(stored string) error {
 		}
 		top().constant(k)
 	}
+	qualified := false // a sheet and ! are part of the operand that follows
 	for i := 0; i < len(f); {
 		c := f[i]
+		sheet := qualified
+		qualified = false
+		if sheet && !(isWordChar(c) || c == '$' || c == '\\' || c == '#' || c == '[') {
+			return errors.New("a sheet name needs a reference after !")
+		}
 		switch {
 		case c == '"':
 			i = skipQuoted(f, i, c)
 			constant(argConst)
 		case c == '\'':
 			i = skipQuoted(f, i, c)
-			other()
+			if i < len(f) && f[i] == ':' { // 'First sheet':'Last sheet'!A1
+				other()
+				continue
+			}
+			if i >= len(f) || f[i] != '!' {
+				return errors.New("a quoted sheet name needs ! after it")
+			}
+			i++
+			qualified = true
 		case c == '[':
-			for depth := 0; i < len(f); i++ {
-				if f[i] == '\'' {
-					i++ // escapes the next character
-				} else if f[i] == '[' {
-					depth++
-				} else if f[i] == ']' {
-					if depth--; depth == 0 {
-						i++
-						break
-					}
-				}
+			i = closeBracket(f, i)
+			if i < 0 {
+				return errors.New("a bracket is not closed")
+			}
+			// [1]Sheet!A1 or [1]!Rate is one operand, not two or three.
+			j := i
+			for j < len(f) && isWordChar(f[j]) {
+				j++
+			}
+			if !sheet && j < len(f) && f[j] == '!' {
+				i, qualified = j+1, true
+				continue
 			}
 			other()
 		case c == '{':
@@ -234,11 +257,16 @@ func Loadable(stored string) error {
 			if err := errorInFormula(f[i:j]); err != nil {
 				return err
 			}
+			if strings.EqualFold(f[i:j], "#REF!") && j < len(f) && (isWordChar(f[j]) || f[j] == '$' || f[j] == '\\' || f[j] == '#') {
+				// A deleted sheet leaves #REF!A1 or #REF!Name.
+				i, qualified = j, true
+				continue
+			}
 			i = j
 			other()
 		case isWordChar(c) || c == '$' || c == '\\':
 			j := i
-			for j < len(f) && (isWordChar(f[j]) || f[j] == '$' || f[j] == '\\') {
+			for j < len(f) && (isWordChar(f[j]) || f[j] == '$' || f[j] == '\\' || f[j] == '?') {
 				j++
 			}
 			if c >= '0' && c <= '9' || c == '.' {
@@ -252,14 +280,34 @@ func Loadable(stored string) error {
 			if j < len(f) {
 				next = f[j]
 			}
-			sheet := i > 0 && f[i-1] == '!'
-			ranged := next == ':' || i > 0 && f[i-1] == ':'
+			end := j
+			for end < len(f) && (f[end] == ' ' || f[end] == '\r' || f[end] == '\n' || f[end] == '\t') {
+				end++
+			}
+			ranged := top().colon || end < len(f) && f[end] == ':'
 			i = j
+			if next == '!' {
+				if sheet {
+					return errors.New("a reference cannot have two sheet names")
+				}
+				i, qualified = j+1, true
+				continue
+			}
 			if n := len(xlpm); len(word) > n && strings.EqualFold(word[:n], xlpm) && isDigit(word[n]) {
 				return fmt.Errorf("%s cannot be a name of LET or LAMBDA: it starts with a digit", word[n:])
 			}
 			if rowZero(word) {
 				return fmt.Errorf("%s: there is no row 0", word)
+			}
+			if strings.Contains(word, "$") {
+				if p, ok := parseRef(word); !ok || !ranged && p.kind != cellRef {
+					return fmt.Errorf("%s: a $ belongs before a column or row in a reference", word)
+				}
+			}
+			if c >= utf8.RuneSelf {
+				if r, _ := utf8.DecodeRuneInString(word); !unicode.IsLetter(r) {
+					return fmt.Errorf("a name cannot begin with %q", r)
+				}
 			}
 			switch {
 			case isDigit(c) && next == '(':
@@ -278,9 +326,19 @@ func Loadable(stored string) error {
 					return fmt.Errorf("its calls stand more than %d deep in each other", maxNested)
 				}
 				i++
-			case ranged && next != '!' && trimmedEnd(word):
+			case next == '[':
+				// The table name and its columns are one reference.
+				i = closeBracket(f, i)
+				if i < 0 {
+					return errors.New("a bracket is not closed")
+				}
+				other()
+			case ranged && trimmedEnd(word):
 				return fmt.Errorf("the file has %s as typed, and Excel stores such a reference as a function, TRIMRANGE's", word)
-			case next == '!' || sheet || ranged:
+			case sheet || ranged:
+				if (isDigit(c) || c == '.') && (!ranged || !isRefWord(word)) {
+					return fmt.Errorf("%s is not a row reference", word)
+				}
 				other()
 			case c >= '0' && c <= '9' || c == '.':
 				if err := loadableNumber(word); err != nil {
@@ -367,6 +425,9 @@ func Loadable(stored string) error {
 			top().end()
 			i++
 		case strings.IndexByte("+-*/^&=<>", c) >= 0:
+			if top().colon {
+				return errors.New("a range needs a reference after :")
+			}
 			if i++; c == '<' || c == '>' {
 				j := i
 				for j < len(f) && f[j] == ' ' {
@@ -382,6 +443,9 @@ func Loadable(stored string) error {
 			top().operator()
 			top().last = argEmpty
 		case c == '@':
+			if top().last != argEmpty {
+				return errors.New("an operator must stand before @")
+			}
 			if rest := strings.TrimSpace(f[i+1:]); rest == "" || strings.ContainsRune(",)", rune(rest[0])) {
 				return errors.New("nothing stands after @")
 			}
@@ -393,22 +457,22 @@ func Loadable(stored string) error {
 			if top().kind != argEmpty {
 				top().kind = argExpr
 			}
+			top().last = argConst
 			i++
 		case c == ':':
+			if top().last != argOther {
+				return errors.New("a range needs a reference before :")
+			}
 			top().other()
 			top().last = argEmpty
+			top().colon = true
 			i++
 		case c == '!':
-			if strings.TrimSpace(f[i+1:]) == "" {
-				return errors.New("nothing stands after !")
-			}
-			top().last = argEmpty
-			i++
+			return errors.New("a sheet name must stand before !")
 		case c == ';':
 			return errors.New("a comma stands between arguments, not a semicolon")
-		case c == '?' && i > 0 && isWordChar(f[i-1]): // Excel takes names such as x? in LET.
-			i++
 		case c == ' ' || c == '\r' || c == '\n' || c == '\t':
+			top().space = true
 			i++
 		default:
 			return fmt.Errorf("unexpected %q in a formula", c)
@@ -416,6 +480,9 @@ func Loadable(stored string) error {
 	}
 	if wrong != nil {
 		return wrong
+	}
+	if qualified {
+		return errors.New("nothing stands after !")
 	}
 	if len(open) > 1 {
 		return errors.New("a parenthesis is not closed")

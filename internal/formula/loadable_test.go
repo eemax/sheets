@@ -145,3 +145,30 @@ func FuzzFormulaInput(f *testing.F) {
 		Shift(s, 1, 1)
 	})
 }
+
+func TestReferenceSyntax(t *testing.T) {
+	for _, f := range []string{
+		":A1", "A1::B2", "A1: :B2", "SUM(:A1)", "A1:+B1", "A1:*B1", `A1:"a"`, `"a":A1`, "{1}:A1", "A1:{2}", "A1%:B1",
+		"S!:A1", "!A1", "SUM(S!,A1)", "a!b!c", "'a'!b!c", "S!!A1", "'S'A1", "'S'", `S!"a"`, "S!(A1)", "(S)!B1", "S!+A1",
+		"SUM(A1)B", "SUM(A1)SUM(B1)", "(A1)B1", "T[Col]B1", "(A1)'B'!A1", "A1#B1", "A1@B1", "A1$", "$", "A$", "$1", "A$$1", "A1$2", "€",
+	} {
+		if err := Check(f); err == nil {
+			t.Errorf("Check accepted =%s", f)
+		}
+		if err := Loadable(f); err == nil {
+			t.Errorf("Loadable accepted =%s", f)
+		}
+	}
+	for _, f := range []string{
+		"A1:B1:A1", "Jan:Mar!A1", "SUM('S 1:S 3'!A1)", "'O''Brien'!$A$1", "S!A1:S!B1", "S!1:3", "$1 : $3", "S!$A : $C", "2026!B1",
+		"SUM(A1:A3 B2:C4)", "(A1:B1) (A1:A2)", "A1:B2 INDEX(B:B,2)", "LAMBDA(x,x)(1)", "Sheet1!ROUND(1)",
+		"T[Col] T[Row]", "[1]!Sales[Units]", "[1]Sheet1!$A$1", "[1]!Rate", "'Other book'!Sales[Units]", "#REF!Rate", "#REF!$A$1", "S!#REF!",
+		// A1§ passes both CheckName and excelize.SetDefinedName: a name
+		// the calculator cannot read is not evidence of a damaged file.
+		"A1..B1", "LET(x?,5,x?+1)", "a€b", "A1§", "År!D2", "売上!A1", "A1 + $B$2",
+	} {
+		if err := Check(f); err != nil {
+			t.Errorf("=%s: %v", f, err)
+		}
+	}
+}
