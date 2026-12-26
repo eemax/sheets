@@ -26,6 +26,19 @@ type Result struct {
 	Names  []NameChange `json:"names,omitempty"`
 	Order  *OrderChange `json:"order,omitempty"`
 	Same   bool         `json:"same"`
+	// Rounded are results that differ only by what arithmetic with binary
+	// fractions leaves in the last digits, sheet by sheet: no change, but told.
+	Rounded []Rounded `json:"rounded,omitempty"`
+}
+
+// Rounded counts the results of a sheet that differ in their last digits
+// alone, with the first of them.
+type Rounded struct {
+	Sheet string `json:"sheet"`
+	Cells int    `json:"cells"`
+	First string `json:"first"`
+	Old   string `json:"old"`
+	New   string `json:"new"`
 }
 
 // Sheet is what changed on one sheet.
@@ -44,6 +57,8 @@ type Sheet struct {
 	ColsAdded   []Lines        `json:"cols_added,omitempty"`
 	ColsRemoved []Lines        `json:"cols_removed,omitempty"`
 	RowsMoved   []Moved        `json:"rows_moved,omitempty"` // with Options.Moves
+	ColsMoved   []ColsMoved    `json:"cols_moved,omitempty"`
+	NotCompared []Gap          `json:"not_compared,omitempty"` // what could not be told apart
 	Cells       []Change       `json:"cells,omitempty"`
 	Formats     []FormatChange `json:"formats,omitempty"`
 	MoreCells   int            `json:"more_cells,omitempty"`
@@ -53,6 +68,7 @@ type Sheet struct {
 type Lines struct {
 	From    int    `json:"from"` // row number, or column index
 	To      int    `json:"to"`
+	Columns string `json:"columns,omitempty"` // of rows, the columns alone that were added or removed
 	Content string `json:"content,omitempty"` // first line's values, for rows
 }
 
@@ -138,6 +154,17 @@ type Moved struct {
 	From int `json:"from"`
 	To   int `json:"to"`
 	Rows int `json:"rows"`
+	// Columns are the columns that moved, as A:D, when a sort of a range left
+	// the cells beside it where they were; "" for whole rows.
+	Columns string `json:"columns,omitempty"`
+}
+
+// ColsMoved is a run of columns that moved together: old columns From to
+// From+Cols-1 are now columns To to To+Cols-1.
+type ColsMoved struct {
+	From int `json:"from"`
+	To   int `json:"to"`
+	Cols int `json:"cols"`
 }
 
 // Alignment pairs two versions of a workbook: their sheets, and within
@@ -157,8 +184,14 @@ type SheetPair struct {
 	// that moved, and those rows added or removed put where they are while
 	// others moved.
 	Rows, Cols []Pair
+	// ColsMoved are the columns that moved among the others, as runs; Cols
+	// has them last.
+	ColsMoved []ColsMoved
 	// Moved are the rows that moved (with Options.Moves), as runs.
 	Moved []Moved
+	// Crowded tells that rows were left over because too many changed, with
+	// no value of their own, to compare each with each.
+	Crowded bool
 	// Blocks are columns whose rows moved on their own (with Options.Moves):
 	// a sort of a range with other cells beside it, which stay. In their
 	// columns rows pair as each block has them; elsewhere as Rows.
@@ -208,11 +241,8 @@ func Align(a, b *grid.Workbook, opts Options) Alignment {
 // workbook (sa of a, sb of b), as Align does.
 func AlignSheet(a *grid.Workbook, sa *grid.Sheet, b *grid.Workbook, sb *grid.Sheet, opts Options) SheetPair {
 	A, B := prepare(side{wb: a, s: sa}, side{wb: b, s: sb}, opts)
-	sl := alignSheet(A, B, opts)
-	if opts.Moves {
-		sl = alignBlocks(A, B, opts, sl)
-	}
-	p := SheetPair{Old: sa, New: sb}
+	sl := pairLines(A, B, opts)
+	p := SheetPair{Old: sa, New: sb, ColsMoved: colRuns(sl.colsMoved), Crowded: sl.crowded}
 	for _, st := range sl.cols {
 		p.Cols = append(p.Cols, Pair{st.a + 1, st.b + 1})
 	}
@@ -226,6 +256,48 @@ func AlignSheet(a *grid.Workbook, sa *grid.Sheet, b *grid.Workbook, sb *grid.She
 		p.Blocks = append(p.Blocks, k)
 	}
 	return p
+}
+
+// pairLines pairs a sheet's columns and rows, those of blocks that moved on
+// their own apart (with Options.Moves). Rows that changed are known by their
+// keys, unless columns that stayed where they are say that the rest of the
+// table moved without them (alignBlocks).
+func pairLines(A, B side, opts Options) sheetAlign {
+	sl := alignSheet(A, B, opts)
+	if !opts.Moves {
+		return sl
+	}
+	keyed := sl.keyed
+	apart, stayed := alignBlocks(A, B, opts, sl)
+	if keyed == nil {
+		return apart
+	}
+	if stayed == nil {
+		return *keyed
+	}
+	rows := pairsAll(*keyed)
+	if len(apart.blocks) > 0 {
+		cost := cellsChanged(A, B, pairsAll(apart), stayed)
+		for _, bl := range apart.blocks {
+			cost += cellsChanged(A, B, append(append(stepPairs(bl.rows), bl.placed...), bl.moved...), bl.cols)
+		}
+		if cost < cellsChanged(A, B, rows, held(A.s, B.s, matched(keyed.cols))) {
+			return apart
+		}
+		return *keyed
+	}
+	for _, p := range stayed {
+		if differs(A, B, rows, p) {
+			return apart
+		}
+	}
+	return *keyed // what stayed is the same whichever way the rows went
+}
+
+// pairsAll gives all of an alignment's rows as pairs (0-based, -1 for a line
+// only one side has).
+func pairsAll(al sheetAlign) [][2]int {
+	return append(append(stepPairs(al.rows), al.placed...), al.moved...)
 }
 
 // pairsOf gives an alignment's rows as pairs, 1-based: the steps in order,
@@ -289,6 +361,15 @@ func movedRuns(moved [][2]int) []Moved {
 	return out
 }
 
+// colRuns joins columns that moved together.
+func colRuns(moved [][2]int) []ColsMoved {
+	var out []ColsMoved
+	for _, m := range movedRuns(moved) {
+		out = append(out, ColsMoved{From: m.From, To: m.To, Cols: m.Rows})
+	}
+	return out
+}
+
 // Workbooks compares two versions of a workbook.
 func Workbooks(a, b *grid.Workbook, opts Options) Result {
 	res := Result{}
@@ -304,7 +385,10 @@ func Workbooks(a, b *grid.Workbook, opts Options) Result {
 			res.Sheets = append(res.Sheets, Sheet{Name: sb.Name, Status: "added", Used: usedString(sb)})
 			continue
 		}
-		d := sheet(a, sa, b, sb, opts)
+		d, rounded := sheet(a, sa, b, sb, opts)
+		if rounded.Cells > 0 {
+			res.Rounded = append(res.Rounded, rounded)
+		}
 		if sa.Name != sb.Name && !oneSheet {
 			d.RenamedFrom = sa.Name
 		}
@@ -498,7 +582,7 @@ func indexOf(wb *grid.Workbook, s *grid.Sheet) int {
 }
 
 func (d Sheet) empty() bool {
-	return len(d.RowsAdded)+len(d.RowsRemoved)+len(d.RowsMoved)+len(d.ColsAdded)+len(d.ColsRemoved)+len(d.Cells)+len(d.Formats)+len(d.Outline)+len(d.Tables)+len(d.Merges)+len(d.Filters)+d.MoreCells == 0
+	return len(d.RowsAdded)+len(d.RowsRemoved)+len(d.RowsMoved)+len(d.ColsMoved)+len(d.NotCompared)+len(d.ColsAdded)+len(d.ColsRemoved)+len(d.Cells)+len(d.Formats)+len(d.Outline)+len(d.Tables)+len(d.Merges)+len(d.Filters)+d.MoreCells == 0
 }
 
 func usedString(s *grid.Sheet) string {
@@ -681,8 +765,12 @@ func (x side) key(row, col int) string {
 			c = &shifted
 		}
 	}
+	// (Rows alike but in the last digits pair: compare tells them apart.)
 	return strconv.Itoa(int(c.Kind)) + ":" + grid.Display(c, grid.Format{}, false)
 }
+
+// textKey begins the key of a text typed in.
+var textKey = strconv.Itoa(int(grid.Text)) + ":"
 
 func hash(parts ...string) uint64 {
 	h := fnv.New64a()
@@ -750,8 +838,13 @@ func rowOverlap(A, B side) float64 {
 // sheetAlign is how a sheet's columns and rows pair up: steps in order,
 // and the rows that moved (old and new index, 0-based).
 type sheetAlign struct {
-	cols, rows    []step
+	cols, rows    []step // the columns that moved come last in cols
 	moved, placed [][2]int
+	colsMoved     [][2]int
+	crowded       bool // rows left over, too many to compare
+	// keyed is the alignment with the rows that changed known by their keys
+	// (keyRows); nil when that tells of none.
+	keyed *sheetAlign
 	// blocks are columns whose rows moved on their own (alignBlocks).
 	blocks []blockAlign
 }
@@ -777,20 +870,52 @@ func prepare(A, B side, opts Options) (side, side) {
 // both have.
 func alignSheet(A, B side, opts Options) sheetAlign {
 	A, B = prepare(A, B, opts)
+	not := map[[2]int]bool{}
+	for {
+		al, guessed := alignLines(A, B, opts, not)
+		if !opts.Moves {
+			return al
+		}
+		// A column taken for another by what it holds holds the same in most
+		// rows, or it is not that one.
+		rows, told := pairsAll(al), false
+		if al.keyed != nil {
+			rows = pairsAll(*al.keyed)
+		}
+		for _, g := range guessed {
+			p := [2]int{g.a, g.b}
+			same, used := 0, 0
+			for _, q := range rows {
+				if q[0] < 0 || q[1] < 0 {
+					continue
+				}
+				x, y := A.key(q[0]+1, p[0]+1), B.key(q[1]+1, p[1]+1)
+				if x == "" && y == "" {
+					continue
+				}
+				used++
+				if x == y || opts.LostRefs && lostRef(x, y) {
+					same++
+				}
+			}
+			if used > 3 && float64(same) < g.share*float64(used) && !not[p] {
+				not[p], told = true, true
+			}
+		}
+		if !told {
+			return al
+		}
+	}
+}
+
+// alignLines is alignSheet once: guessed are the columns paired by what they
+// hold, not those told apart by then.
+func alignLines(A, B side, opts Options, not map[[2]int]bool) (al sheetAlign, guessed []guess) {
 	ua, ub := A.s.Used(), B.s.Used()
 	ra, rb := max(ua.R2, 0), max(ub.R2, 0)
 	ca, cb := max(ua.C2, 0), max(ub.C2, 0)
 
-	// Columns: aligned only when the count changed; otherwise they pair up
-	// in place.
-	var colSteps []step
-	if ca == cb {
-		for c := 0; c < ca; c++ {
-			colSteps = append(colSteps, step{c, c})
-		}
-	} else {
-		colSteps = alignColumns(A, B, ra, rb, ca, cb, opts.LostRefs)
-	}
+	colSteps, colsMoved, guessed := alignColumns(A, B, ra, rb, ca, cb, opts.LostRefs, not)
 	// Rows, over the matched columns that either side holds a cell in: a
 	// column empty on both sides keys every row alike (a used range that
 	// spans the grid, A1 and XFD1048576, holds two columns).
@@ -826,11 +951,34 @@ func alignSheet(A, B side, opts Options) sheetAlign {
 		return used > 0 && same*2 >= used
 	}
 	matches := align(sa1, sb1)
-	var moved, placed [][2]int
-	var skipA, skipB map[int]bool
-	if opts.Moves {
-		matches, moved, placed = findMoves(sa1, sb1, fillGaps(sa1, sb1, matches), blankA, blankB)
+	if !opts.Moves {
+		return pairRows(A, B, opts, sheetAlign{cols: colSteps, colsMoved: colsMoved}, ra, rb, matches, nil, nil, similar, blankA, blankB), guessed
 	}
+	matches = fillGaps(sa1, sb1, matches)
+	was := sheetAlign{cols: colSteps, colsMoved: colsMoved}
+	inOrder, moved, placed := findMoves(sa1, sb1, matches, blankA, blankB, nil)
+	var some bool
+	var heads [2]int
+	heads[0], _ = headingRow(A, ra, ca)
+	heads[1], _ = headingRow(B, rb, cb)
+	inOrder2, moved2, placed2 := findMoves(sa1, sb1, matches, blankA, blankB, func(known [][2]int) (ps [][2]int) {
+		ps, was.crowded = keyRows(A, B, ra, rb, pairs, heads, known, blankA, blankB)
+		some = len(ps) > 0
+		return ps
+	})
+	out := pairRows(A, B, opts, was, ra, rb, inOrder, moved, placed, similar, blankA, blankB)
+	if some {
+		k := pairRows(A, B, opts, was, ra, rb, inOrder2, moved2, placed2, similar, blankA, blankB)
+		out.keyed = &k
+	}
+	return out, guessed
+}
+
+// pairRows completes an alignment (its columns known) with its rows: those
+// that match in order, moved and are in their place, and the rest between
+// them.
+func pairRows(A, B side, opts Options, al sheetAlign, ra, rb int, matches, moved, placed [][2]int, similar func(i, j int) bool, blankA, blankB []bool) sheetAlign {
+	var skipA, skipB map[int]bool
 	if opts.Spills && len(A.results)+len(B.results) > 0 {
 		matches = fillers(matches, blankA, blankB)
 		var kept [][2]int
@@ -847,7 +995,86 @@ func alignSheet(A, B side, opts Options) sheetAlign {
 			skipA[m[0]], skipB[m[1]] = true, true
 		}
 	}
-	return sheetAlign{cols: colSteps, rows: pairUpSkipping(ra, rb, matches, similar, skipA, skipB), moved: moved, placed: placed}
+	rows := pairUpSkipping(ra, rb, matches, similar, skipA, skipB)
+	if ra == rb && ra > 0 && !slices.ContainsFunc(rows, func(st step) bool { return st.a >= 0 && st.b >= 0 }) && len(moved)+len(placed) == 0 {
+		// Nothing is as it was: the rows are changed where they are.
+		rows = rows[:0]
+		for r := 0; r < ra; r++ {
+			rows = append(rows, step{r, r})
+		}
+	}
+	if opts.Moves && len(moved) == 0 {
+		cols := matched(al.cols)
+		rows = replaced(rows, func(i, j int) bool {
+			for _, p := range cols {
+				if near(A.s.At(i+1, p[0]), B.s.At(j+1, p[1])) {
+					return true
+				}
+			}
+			return false
+		})
+	}
+	al.rows, al.moved, al.placed = rows, moved, placed
+	return al
+}
+
+// replaced pairs, in order, as many rows removed as added in the same place
+// that share something typed in, or nearly (some says so of two): rows changed
+// where they are, though not half of a row is as it was.
+func replaced(rows []step, some func(i, j int) bool) []step {
+	var out []step
+	for i := 0; i < len(rows); {
+		if rows[i].a >= 0 && rows[i].b >= 0 {
+			out = append(out, rows[i])
+			i++
+			continue
+		}
+		from := i
+		var olds, news []int
+		for ; i < len(rows) && (rows[i].a < 0 || rows[i].b < 0); i++ {
+			if rows[i].a >= 0 {
+				olds = append(olds, rows[i].a)
+			} else {
+				news = append(news, rows[i].b)
+			}
+		}
+		if len(olds) != len(news) {
+			out = append(out, rows[from:i]...)
+			continue
+		}
+		for k := range olds {
+			if some(olds[k], news[k]) {
+				out = append(out, step{olds[k], news[k]})
+			} else {
+				out = append(out, step{olds[k], -1}, step{-1, news[k]})
+			}
+		}
+	}
+	return out
+}
+
+// near tells whether what was typed into two cells is the same or nearly: a
+// number within a hundredth, a text that begins or ends as the other does for
+// more than half of it.
+func near(x, y *grid.Cell) bool {
+	if x == nil || y == nil || x.Formula != "" || y.Formula != "" || x.Kind != y.Kind {
+		return false
+	}
+	switch x.Kind {
+	case grid.Number:
+		return math.Abs(x.Num-y.Num) <= math.Abs(x.Num)/100
+	case grid.Text:
+		n := min(len(x.Text), len(y.Text))
+		head, tail := 0, 0
+		for head < n && x.Text[head] == y.Text[head] {
+			head++
+		}
+		for tail < n && x.Text[len(x.Text)-1-tail] == y.Text[len(y.Text)-1-tail] {
+			tail++
+		}
+		return max(head, tail)*2 > max(len(x.Text), len(y.Text))
+	}
+	return false
 }
 
 // held keeps the column pairs that hold a cell (a value, a formula or a
@@ -886,15 +1113,24 @@ func matched(colSteps []step) [][2]int {
 			pairs = append(pairs, [2]int{st.a + 1, st.b + 1})
 		}
 	}
+	sort.Slice(pairs, func(i, j int) bool { return pairs[i][1] < pairs[j][1] }) // columns moved stand last
 	return pairs
 }
 
-func sheet(wa *grid.Workbook, sa *grid.Sheet, wb *grid.Workbook, sb *grid.Sheet, opts Options) Sheet {
-	d := Sheet{Name: sb.Name}
-	A, B := side{wb: wa, s: sa}, side{wb: wb, s: sb}
+// kinds of changes, the ones listed first when there are too many to list.
+const (
+	typedChanged   = iota // a value typed in
+	formulaChanged        // a formula
+	resultChanged         // what a formula gives
+	changeKinds
+)
+
+func sheet(wa *grid.Workbook, sa *grid.Sheet, wb *grid.Workbook, sb *grid.Sheet, opts Options) (Sheet, Rounded) {
+	d, rounded := Sheet{Name: sb.Name}, Rounded{Sheet: sb.Name}
+	A, B := prepare(side{wb: wa, s: sa}, side{wb: wb, s: sb}, opts)
 	ua, ub := sa.Used(), sb.Used()
 	ca, cb := max(ua.C2, 0), max(ub.C2, 0)
-	al := alignSheet(A, B, opts)
+	al := pairLines(A, B, opts)
 	for _, st := range al.cols {
 		switch {
 		case st.a >= 0 && st.b >= 0:
@@ -904,8 +1140,42 @@ func sheet(wa *grid.Workbook, sa *grid.Sheet, wb *grid.Workbook, sb *grid.Sheet,
 			d.ColsRemoved = addLine(d.ColsRemoved, st.a+1, "")
 		}
 	}
+	d.ColsMoved = colRuns(al.colsMoved)
 	pairs := held(sa, sb, matched(al.cols))
-	rowSteps := al.rows
+	inBlock := map[int]bool{}
+	for _, bl := range al.blocks {
+		for _, c := range bl.cols {
+			inBlock[c[0]] = true
+		}
+	}
+	rest := pairs
+	if len(inBlock) > 0 {
+		rest = slices.DeleteFunc(slices.Clone(pairs), func(p [2]int) bool { return inBlock[p[0]] })
+	}
+
+	// The cells changed: of too many, those typed in are listed before
+	// formulas, and those before what formulas give.
+	type found struct {
+		row, col int
+		ch       Change
+	}
+	var cells [changeKinds][]found
+	total := 0
+	check := func(oldRow, newRow int, p [2]int) (string, string) {
+		ch, fmtOld, fmtNew, how := compare(A, oldRow, p[0], B, newRow, p[1])
+		switch how.is {
+		case changed:
+			total++
+			if opts.MaxCells <= 0 || len(cells[how.kind]) < opts.MaxCells {
+				cells[how.kind] = append(cells[how.kind], found{newRow, p[1], ch})
+			}
+		case roundedOff:
+			if rounded.Cells++; rounded.Cells == 1 {
+				rounded.First, rounded.Old, rounded.New = ch.Cell, ch.Old, ch.New
+			}
+		}
+		return fmtOld, fmtNew
+	}
 
 	type colRun struct {
 		r1, r2   int
@@ -919,65 +1189,97 @@ func sheet(wa *grid.Workbook, sa *grid.Sheet, wb *grid.Workbook, sb *grid.Sheet,
 			delete(runs, c)
 		}
 	}
-	listed := 0
-	for _, st := range rowSteps {
+	for _, st := range al.rows {
 		switch {
 		case st.a < 0:
-			d.RowsAdded = addLine(d.RowsAdded, st.b+1, rowContent(B, st.b+1, cb))
-			continue
+			d.RowsAdded = addLine(d.RowsAdded, st.b+1, rowContent(B, st.b+1, 1, cb))
 		case st.b < 0:
-			d.RowsRemoved = addLine(d.RowsRemoved, st.a+1, rowContent(A, st.a+1, ca))
-			continue
+			d.RowsRemoved = addLine(d.RowsRemoved, st.a+1, rowContent(A, st.a+1, 1, ca))
 		}
-		oldRow, newRow := st.a+1, st.b+1
-		for _, p := range pairs {
-			ch, fmtOld, fmtNew, changed := compare(A, oldRow, p[0], B, newRow, p[1])
-			if changed {
-				if opts.MaxCells > 0 && listed >= opts.MaxCells {
-					d.MoreCells++
-				} else {
-					d.Cells = append(d.Cells, ch)
-					listed++
-				}
-			}
-			if fmtOld != fmtNew {
-				if run := runs[p[1]]; run != nil && run.r2 == newRow-1 && run.old == fmtOld && run.new == fmtNew {
-					run.r2 = newRow
-				} else {
+	}
+	// walk compares some columns over the rows paired, in the new order: a run
+	// of number formats changed is one of rows that stand together now.
+	walk := func(rows [][2]int, cols [][2]int) {
+		rows = slices.DeleteFunc(rows, func(q [2]int) bool { return q[0] < 0 || q[1] < 0 })
+		sort.SliceStable(rows, func(i, j int) bool { return rows[i][1] < rows[j][1] })
+		for _, q := range rows {
+			newRow := q[1] + 1
+			for _, p := range cols {
+				fmtOld, fmtNew := check(q[0]+1, newRow, p)
+				run := runs[p[1]]
+				if run != nil && (fmtOld == fmtNew || run.r2 != newRow-1 || run.old != fmtOld || run.new != fmtNew) {
 					flushRun(p[1])
+					run = nil
+				}
+				switch {
+				case fmtOld == fmtNew:
+				case run != nil:
+					run.r2 = newRow
+				default:
 					runs[p[1]] = &colRun{newRow, newRow, fmtOld, fmtNew}
 				}
-			} else {
-				flushRun(p[1])
 			}
 		}
+		for _, p := range cols {
+			flushRun(p[1])
+		}
 	}
-	cols := make([]int, 0, len(runs))
-	for c := range runs {
-		cols = append(cols, c)
-	}
-	sort.Ints(cols)
-	for _, c := range cols {
-		flushRun(c)
-	}
-	// Rows that moved, or were paired apart from the others: their cells
-	// against where they were (number formats aside).
-	for _, m := range append(append([][2]int{}, al.placed...), al.moved...) {
-		for _, p := range pairs {
-			if ch, _, _, changed := compare(A, m[0]+1, p[0], B, m[1]+1, p[1]); changed {
-				if opts.MaxCells > 0 && listed >= opts.MaxCells {
-					d.MoreCells++
-				} else {
-					d.Cells = append(d.Cells, ch)
-					listed++
+	walk(pairsAll(al), rest)
+	d.RowsMoved = movedRuns(al.moved)
+	if len(al.blocks) > 0 {
+		gone, come := onlyIn(al.rows)
+		for _, bl := range al.blocks {
+			// Columns whose rows moved on their own.
+			lo, hi := span(bl.cols, 0), span(bl.cols, 1)
+			for _, q := range stepPairs(bl.rows) {
+				switch {
+				case q[0] >= 0 && q[1] >= 0:
+				case q[1] < 0 && !gone[q[0]]:
+					if c := rowContent(A, q[0]+1, lo[0], lo[1]); c != "" {
+						d.RowsRemoved = append(d.RowsRemoved, Lines{From: q[0] + 1, To: q[0] + 1, Columns: grid.LineText(true, lo[0], lo[1]), Content: c})
+					}
+				case q[0] < 0 && !come[q[1]]:
+					if c := rowContent(B, q[1]+1, hi[0], hi[1]); c != "" {
+						d.RowsAdded = append(d.RowsAdded, Lines{From: q[1] + 1, To: q[1] + 1, Columns: grid.LineText(true, hi[0], hi[1]), Content: c})
+					}
 				}
 			}
+			walk(append(append(stepPairs(bl.rows), bl.placed...), bl.moved...), bl.cols)
+			for _, m := range movedRuns(bl.moved) {
+				m.Columns = grid.LineText(true, hi[0], hi[1])
+				d.RowsMoved = append(d.RowsMoved, m)
+			}
 		}
 	}
-	d.RowsMoved = movedRuns(al.moved)
+	tellRowsApart(A, B, d.RowsRemoved, d.RowsAdded, ca, cb)
+	var list []found
+	for _, k := range cells {
+		if opts.MaxCells > 0 {
+			k = k[:min(len(k), opts.MaxCells-len(list))]
+		}
+		list = append(list, k...)
+	}
+	sort.SliceStable(list, func(i, j int) bool {
+		if list[i].row != list[j].row {
+			return list[i].row < list[j].row
+		}
+		return list[i].col < list[j].col
+	})
+	for _, f := range list {
+		d.Cells = append(d.Cells, f.ch)
+	}
+	d.MoreCells = total - len(list)
+	p := SheetPair{Old: sa, New: sb, Rows: pairsOf(al.rows, al.placed, al.moved), Crowded: al.crowded}
+	for _, st := range al.cols {
+		p.Cols = append(p.Cols, Pair{st.a + 1, st.b + 1})
+	}
+	for range al.blocks {
+		p.Blocks = append(p.Blocks, Block{})
+	}
+	d.NotCompared = NotCompared(p)
 	d.Outline = append(outlineChanges(sa, sb, al.rows, false), outlineChanges(sa, sb, al.cols, true)...)
 	d.Tables, d.Merges = tableChanges(sa, sb, al.rows, al.cols), mergeChanges(sa, sb, al.rows, al.cols)
-	d.Filters = filterChanges(wa, sa, wb, sb, pairsOf(al.rows, al.placed, al.moved))
+	d.Filters = filterChanges(wa, sa, wb, sb, p.Rows)
 	sort.SliceStable(d.Formats, func(i, j int) bool {
 		ri, _ := grid.ParseRange(d.Formats[i].Range)
 		rj, _ := grid.ParseRange(d.Formats[j].Range)
@@ -986,68 +1288,71 @@ func sheet(wa *grid.Workbook, sa *grid.Sheet, wb *grid.Workbook, sb *grid.Sheet,
 		}
 		return ri.R1 < rj.R1
 	})
-	return d
+	return d, rounded
 }
 
-// alignColumns aligns columns by their first values (usually the header),
-// which inserting rows further down does not disturb.
-func alignColumns(A, B side, ra, rb, ca, cb int, lostRefs bool) []step {
-	// The first values of each column, from the top: read off the cells
-	// stored, row by row, so a column that holds nothing costs nothing.
-	heads := func(x side, rows, cols int) [][]string {
-		out := make([][]string, cols)
-		full := 0
-		for r := 1; r <= rows && full < cols; r++ {
-			for c := 1; c <= min(cols, x.s.RowLen(r)); c++ {
-				if len(out[c-1]) >= 20 {
-					continue
-				}
-				if k := x.key(r, c); k != "" {
-					if out[c-1] = append(out[c-1], k); len(out[c-1]) == 20 {
-						full++
-					}
-				}
-			}
+// onlyIn are the rows (0-based) that only the old version has, and the new.
+func onlyIn(rows []step) (gone, come map[int]bool) {
+	gone, come = map[int]bool{}, map[int]bool{}
+	for _, st := range rows {
+		if st.b < 0 {
+			gone[st.a] = true
+		} else if st.a < 0 {
+			come[st.b] = true
 		}
-		return out
 	}
-	ha, hb := heads(A, ra, ca), heads(B, rb, cb)
-	sa := make([]uint64, ca)
-	sb := make([]uint64, cb)
-	for c := 0; c < ca; c++ {
-		sa[c] = hash(ha[c][:min(3, len(ha[c]))]...)
+	return gone, come
+}
+
+// span is the first and the last of some columns, in the old version (0) or
+// the new one (1).
+func span(cols [][2]int, pick int) [2]int {
+	s := [2]int{cols[0][pick], cols[0][pick]}
+	for _, c := range cols {
+		s[0], s[1] = min(s[0], c[pick]), max(s[1], c[pick])
 	}
-	for c := 0; c < cb; c++ {
-		sb[c] = hash(hb[c][:min(3, len(hb[c]))]...)
+	return s
+}
+
+// tellRowsApart shows rows removed and added from where they differ, when
+// what is shown of them, cut short, is the same.
+func tellRowsApart(A, B side, removed, added []Lines, ca, cb int) {
+	if len(removed) == 0 {
+		return
 	}
-	similar := func(i, j int) bool {
-		count := map[string]int{}
-		for _, v := range ha[i] {
-			count[v]++
+	at := map[string][]int{}
+	for i, l := range added {
+		if l.Columns == "" && l.Content != "" {
+			at[l.Content] = append(at[l.Content], i)
 		}
-		same, lost := 0, 0
-		for _, v := range hb[j] {
-			if count[v] > 0 {
-				count[v]--
-				same++
-			} else if lostRefs && refLost(v) {
-				lost++
-			}
-		}
-		if lost > 0 {
-			// Formulas that lost a reference pair with old formulas left over.
-			left := 0
-			for v, n := range count {
-				if n > 0 && formulaKey(v) && !refLost(v) {
-					left += n
-				}
-			}
-			same += min(lost, left)
-		}
-		n := max(len(ha[i]), len(hb[j]))
-		return n > 0 && same*2 >= n
 	}
-	return pairUp(ca, cb, align(sa, sb), similar)
+	for i := range removed {
+		l := &removed[i]
+		js := at[l.Content]
+		if len(js) == 0 || l.Columns != "" {
+			continue
+		}
+		r := &added[js[0]]
+		at[l.Content] = js[1:]
+		l.Content, r.Content = rowsApart(A, l.From, ca, B, r.From, cb)
+	}
+}
+
+func rowsApart(A side, ra, ca int, B side, rb, cb int) (string, string) {
+	x, y := wholeRow(A, ra, 1, ca, repr), wholeRow(B, rb, 1, cb, repr)
+	if x == y {
+		x, y = wholeRow(A, ra, 1, ca, exactly), wholeRow(B, rb, 1, cb, exactly)
+	}
+	return grid.CutApart(x, y, contentWidth)
+}
+
+// exactly is repr with all that a number typed in holds, whatever its format
+// hides.
+func exactly(x side, row, col int) string {
+	if c := x.s.At(row, col); c != nil && c.Formula == "" && c.Kind == grid.Number {
+		return grid.Exactly(c.Num, x.wb.FormatOf(c), x.wb.Date1904)
+	}
+	return repr(x, row, col)
 }
 
 // formulaKey tells whether a cell's key (as side.key gives it) is a
@@ -1067,17 +1372,24 @@ func addLine(list []Lines, n int, content string) []Lines {
 	return append(list, Lines{From: n, To: n, Content: content})
 }
 
-func rowContent(x side, row, cols int) string {
+// contentWidth bounds what is shown of a row added or removed.
+const contentWidth = 120
+
+func rowContent(x side, row, from, to int) string {
+	return grid.Truncate(wholeRow(x, row, from, to, repr), contentWidth)
+}
+
+func wholeRow(x side, row, from, to int, show func(side, int, int) string) string {
 	var parts []string
 	last := 0
-	for c := 1; c <= min(cols, x.s.RowLen(row)); c++ { // the cells stored: past them all is empty
-		r := repr(x, row, c)
+	for c := from; c <= min(to, x.s.RowLen(row)); c++ { // the cells stored: past them all is empty
+		r := show(x, row, c)
 		parts = append(parts, r)
 		if r != "" {
-			last = c
+			last = len(parts)
 		}
 	}
-	return grid.Truncate(strings.Join(parts[:last], ", "), 120)
+	return strings.Join(parts[:last], ", ")
 }
 
 // repr shows a cell for a reader: formulas with =, text quoted.
@@ -1126,9 +1438,21 @@ func formatName(x side, row, col int) string {
 	return name
 }
 
-// compare reports whether a cell changed, and the number formats on both
+// verdict is what comparing two cells found.
+type verdict struct {
+	is   int // unchanged, changed or roundedOff
+	kind int // of a change: typedChanged and so on
+}
+
+const (
+	unchanged = iota
+	changed
+	roundedOff // results that differ in their last digits alone
+)
+
+// compare tells whether a cell changed, and the number formats on both
 // sides (compared separately: a cell can keep its value and change format).
-func compare(A side, ra, ca int, B side, rb, cb int) (Change, string, string, bool) {
+func compare(A side, ra, ca int, B side, rb, cb int) (Change, string, string, verdict) {
 	ch := Change{Cell: grid.CellName(rb, cb)}
 	if ra != rb || ca != cb {
 		ch.OldCell = grid.CellName(ra, ca)
@@ -1141,10 +1465,14 @@ func compare(A side, ra, ca int, B side, rb, cb int) (Change, string, string, bo
 	xe, ye := x == nil || x.IsEmpty(), y == nil || y.IsEmpty()
 	switch {
 	case xe && ye:
-		return ch, fa, fb, false
+		return ch, fa, fb, verdict{}
 	case xe || ye || (x.Formula == "") != (y.Formula == ""):
 		ch.Old, ch.New = repr(A, ra, ca), repr(B, rb, cb)
-		return ch, fa, fb, true
+		kind := formulaChanged
+		if (xe || x.Formula == "") && (ye || y.Formula == "") {
+			kind = typedChanged
+		}
+		return ch, fa, fb, verdict{changed, kind}
 	case x.Formula != "":
 		ka, _ := formula.Pattern(x.Formula, ra, ca)
 		kb, _ := formula.Pattern(y.Formula, rb, cb)
@@ -1155,32 +1483,96 @@ func compare(A side, ra, ca int, B side, rb, cb int) (Change, string, string, bo
 		}
 		if ka != kb || A.inArray(ra, ca) != B.inArray(rb, cb) && repr(A, ra, ca) != repr(B, rb, cb) {
 			ch.Old, ch.New = repr(A, ra, ca), repr(B, rb, cb)
-			return ch, fa, fb, true
+			return ch, fa, fb, verdict{changed, formulaChanged}
 		}
-		va, vb := value(A, ra, ca), value(B, rb, cb)
-		if va != vb && va != "?" && vb != "?" && !sameNumber(A, ra, ca, B, rb, cb) {
-			ch.Old, ch.New, ch.Note = va, vb, "result of "+repr(B, rb, cb)
-			return ch, fa, fb, true
-		}
-		return ch, fa, fb, false
 	}
-	if sameNumber(A, ra, ca, B, rb, cb) {
-		return ch, fa, fb, false
+	computed := x.Formula != "" || A.inSpill(ra, ca) && B.inSpill(rb, cb)
+	is := sameValue(A, ra, ca, B, rb, cb, computed)
+	if is == unchanged {
+		return ch, fa, fb, verdict{}
 	}
-	va, vb := value(A, ra, ca), value(B, rb, cb)
-	if va == vb && x.Kind == y.Kind {
-		return ch, fa, fb, false
+	ch.Old, ch.New = values(A, ra, ca, B, rb, cb)
+	if x.Formula != "" {
+		ch.Note = "result of " + repr(B, rb, cb)
 	}
-	ch.Old, ch.New = va, vb
-	return ch, fa, fb, true
+	if computed {
+		return ch, fa, fb, verdict{is, resultChanged}
+	}
+	return ch, fa, fb, verdict{is, typedChanged}
 }
 
-func sameNumber(A side, ra, ca int, B side, rb, cb int) bool {
+// inSpill tells whether a cell holds part of an array formula's result.
+func (x side) inSpill(row, col int) bool {
+	in := func(rg grid.Range) bool { return rg.Contains(row, col) }
+	return slices.ContainsFunc(x.s.Spills, in) || slices.ContainsFunc(x.s.Arrays, in)
+}
+
+// sameValue compares the values of two cells: typed numbers as they are
+// stored, to the last bit; results (computed) as far as arithmetic is exact.
+// A result unknown on either side tells nothing.
+func sameValue(A side, ra, ca int, B side, rb, cb int, computed bool) int {
 	x, y := A.wb.Value(A.s, ra, ca), B.wb.Value(B.s, rb, cb)
-	if x == nil || y == nil || x.Kind != grid.Number || y.Kind != grid.Number || x.Pending || y.Pending {
-		return false
+	if x == nil || y == nil {
+		if (x == nil || x.Kind == grid.Empty) && (y == nil || y.Kind == grid.Empty) {
+			return unchanged
+		}
+		return changed
 	}
-	return math.Abs(x.Num-y.Num) <= 1e-9*math.Max(1, math.Max(math.Abs(x.Num), math.Abs(y.Num)))
+	if x.Pending || y.Pending {
+		if computed || x.Pending && y.Pending {
+			return unchanged
+		}
+		return changed
+	}
+	if x.Kind != y.Kind {
+		return changed
+	}
+	same := true
+	switch x.Kind {
+	case grid.Text, grid.Error:
+		same = x.Text == y.Text
+	case grid.Bool:
+		same = x.Bool == y.Bool
+	case grid.Number:
+		a, b := x.Num, y.Num
+		if A.wb.Date1904 != B.wb.Date1904 { // the same day has another number
+			a, b = a+shiftOf(A, x), b+shiftOf(B, y)
+			if a != x.Num || b != y.Num {
+				same = grid.SameButRounding(a, b)
+				break
+			}
+		}
+		switch {
+		case a == b:
+		case computed && grid.SameButRounding(a, b):
+			return roundedOff
+		default:
+			same = false
+		}
+	}
+	if same {
+		return unchanged
+	}
+	return changed
+}
+
+// shiftOf is what a date of a workbook that counts from 1904 lacks to the
+// number of the same day counted from 1900.
+func shiftOf(x side, c *grid.Cell) float64 {
+	if f := x.wb.FormatOf(c); x.wb.Date1904 && (f.Kind == grid.Date || f.Kind == grid.DateTime) {
+		return epochDays
+	}
+	return 0
+}
+
+// values shows two values that differ so that they can be told apart.
+func values(A side, ra, ca int, B side, rb, cb int) (string, string) {
+	x, y := A.wb.Value(A.s, ra, ca), B.wb.Value(B.s, rb, cb)
+	va, vb := value(A, ra, ca), value(B, rb, cb)
+	if va == vb && x != nil && y != nil && x.Kind == grid.Number && y.Kind == grid.Number {
+		return grid.NumbersApart(x.Num, A.wb.FormatOf(x), A.wb.Date1904, y.Num, B.wb.FormatOf(y), B.wb.Date1904)
+	}
+	return va, vb
 }
 
 // Summary is a one-line account of a sheet's changes.
@@ -1204,11 +1596,20 @@ func (d Sheet) Summary() string {
 	if n := movedCount(d.RowsMoved); n > 0 {
 		parts = append(parts, plural(n, "row")+" moved")
 	}
+	if n := 0; len(d.ColsMoved) > 0 {
+		for _, m := range d.ColsMoved {
+			n += m.Cols
+		}
+		parts = append(parts, plural(n, "column")+" moved")
+	}
 	if n := len(d.Cells) + d.MoreCells; n > 0 {
 		parts = append(parts, plural(n, "cell")+" changed")
 	}
 	if n := len(d.Formats); n > 0 {
 		parts = append(parts, plural(n, "number format change"))
+	}
+	if len(d.NotCompared) > 0 {
+		parts = append(parts, "not all compared")
 	}
 	parts = append(parts, d.Outline...)
 	parts = append(parts, d.Tables...)
