@@ -135,3 +135,13 @@ func TestFaultReportsSave(t *testing.T) {
 		}
 	}
 }
+
+func TestBatchChecksLastCommandFirst(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "book.xlsx")
+	for _, line := range []string{"unknown", "rows unknown", "undo"} {
+		out, code := runCLI("write A1 < missing.csv\nstyle A1 bold\n"+line+"\n", "do", file)
+		if code != 1 || !strings.Contains(out, "line 3") || strings.Contains(out, "missing.csv") {
+			t.Fatalf("%s: %d %s", line, code, out)
+		}
+	}
+}

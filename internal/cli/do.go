@@ -116,6 +116,9 @@ far. --dry-run runs everything and saves nothing.`,
 			if len(steps) == 0 {
 				return errors.New("the script has no commands")
 			}
+			if err := checkSteps(steps); err != nil {
+				return err
+			}
 			if a.changes(steps) {
 				if err := a.claimFor(cmd, args); err != nil {
 					return err
@@ -220,6 +223,37 @@ func jsonOutput(b []byte) json.RawMessage {
 	return out
 }
 
+// batchArgs checks the command path without reading the workbook. Flag values
+// and targets may depend on what earlier commands leave.
+func batchArgs(root *cobra.Command, st step) ([]string, error) {
+	cmd, rest, err := root.Find(st.args)
+	if err != nil || cmd == root {
+		return nil, fmt.Errorf("unknown command %q", st.args[0])
+	}
+	top := cmd
+	for top.Parent() != root {
+		top = top.Parent()
+	}
+	if why, ok := notInBatch[top.Name()]; ok {
+		return nil, fmt.Errorf("%s does not run in a batch: %s", top.Name(), why)
+	}
+	if cmd.HasSubCommands() {
+		return nil, fmt.Errorf("%s needs one of: %s", cmd.Name(), subNames(cmd))
+	}
+
+	return rest, nil
+}
+
+func checkSteps(steps []step) error {
+	root := (&app{}).root()
+	for _, st := range steps {
+		if _, err := batchArgs(root, st); err != nil {
+			return fmt.Errorf("line %d (%s): %w; nothing was saved", st.line, st.text, err)
+		}
+	}
+	return nil
+}
+
 // runStep runs one command of a batch against the file and returns what it
 // printed, and what of it a quiet batch shows (see say).
 func (a *app) runStep(file string, st step) (all, loud []byte, err error) {
@@ -236,19 +270,9 @@ func (a *app) runStep(file string, st step) (all, loud []byte, err error) {
 	}
 	root := in.root()
 	in.json = a.json // root() bound the flag, at its default
-	cmd, rest, err := root.Find(st.args)
-	if err != nil || cmd == root {
-		return nil, nil, fmt.Errorf("unknown command %q", st.args[0])
-	}
-	top := cmd
-	for top.Parent() != root {
-		top = top.Parent()
-	}
-	if why, ok := notInBatch[top.Name()]; ok {
-		return nil, nil, fmt.Errorf("%s does not run in a batch: %s", top.Name(), why)
-	}
-	if cmd.HasSubCommands() {
-		return nil, nil, fmt.Errorf("%s needs one of: %s", cmd.Name(), subNames(cmd))
+	rest, err := batchArgs(root, st)
+	if err != nil {
+		return nil, nil, err
 	}
 	names := st.args[:len(st.args)-len(rest)]
 	args := append(append([]string{}, names...), file)

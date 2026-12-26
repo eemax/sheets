@@ -106,6 +106,9 @@ func mainThin(args []string, in *io.Reader, stdout, stderr io.Writer, cs *claims
 		*in = bytes.NewReader(input)
 		return input, err
 	})
+	if batch && checkSteps(steps) != nil {
+		return 0, false
+	}
 	if !batch && !thinOnDisk(args) {
 		return 0, false
 	}
