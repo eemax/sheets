@@ -1,6 +1,7 @@
 package delim
 
 import (
+	"math"
 	"math/rand"
 	"reflect"
 	"strings"
@@ -195,6 +196,9 @@ func TestText(t *testing.T) {
 		{7, grid.Format{Kind: grid.Currency, Symbol: "kr"}, "7 kr"},
 		{0.125, grid.Format{Kind: grid.Percent, Decimals: 1}, "12.5%"},
 		{0.07, grid.Format{Kind: grid.Percent}, "7%"},
+		{0.072, grid.Format{Kind: grid.Percent}, "7.2%"},
+		{-0.00072, grid.Format{Kind: grid.Percent}, "-0.072%"},
+		{12, grid.Format{Kind: grid.Percent}, "1200%"},
 		{0.8474337369372327, grid.Format{Kind: grid.Percent}, "84.74337369372327%"},
 		{0.8474337369372327, grid.Format{}, "0.8474337369372327"},
 		{46082, grid.Format{Kind: grid.Date}, "2026-03-01"},
@@ -205,13 +209,32 @@ func TestText(t *testing.T) {
 			t.Errorf("Text(%v, %+v) = %q, want %q", tt.v, tt.f, got, tt.want)
 		}
 		// What sheets writes, sheets reads back to the same value.
-		if v := d.Value(got); v.Num != tt.v && !(tt.f.Kind == grid.Percent && strings.HasSuffix(got, "%")) {
+		if v := d.Value(got); v.Num != tt.v {
 			t.Errorf("%q reads back as %v, want %v", got, v.Num, tt.v)
 		}
 	}
 	plain := Dialect{Plain: true}
 	if got := Text(grid.Cell{Kind: grid.Number, Num: 1200}, grid.Format{Kind: grid.Currency, Symbol: "$"}, plain, false); got != "1200" {
 		t.Errorf("plain currency = %q", got)
+	}
+}
+
+// A percentage is written with the digits of its number, and reads back as it.
+func TestPercentReadsBack(t *testing.T) {
+	r := rand.New(rand.NewSource(1))
+	d := DefaultDialect("x.csv")
+	for i := range 200_000 {
+		v := float64(i) / 10_000
+		if i%2 == 1 {
+			v = (r.Float64() - 0.5) * math.Pow(10, float64(r.Intn(60)-30))
+		}
+		got := Text(grid.Cell{Kind: grid.Number, Num: v}, grid.Format{Kind: grid.Percent}, d, false)
+		if back := d.Value(got); back.Kind != grid.Number || back.Num != v {
+			t.Fatalf("%v is written %s, and reads back as %v", v, got, back.Num)
+		}
+		if i%2 == 0 && len(got) > len("19.9999%") {
+			t.Fatalf("%v is written %s", v, got)
+		}
 	}
 }
 

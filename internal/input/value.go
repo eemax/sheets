@@ -4,7 +4,6 @@ package input
 
 import (
 	"encoding/json"
-	"math"
 	"math/big"
 	"regexp"
 	"strconv"
@@ -124,8 +123,8 @@ func parse(s string, raw bool) Value {
 	}
 	if t[len(t)-1] == '%' && rePercent.MatchString(t) {
 		body := strings.TrimSpace(strings.TrimSuffix(t, "%"))
-		if n, err := strconv.ParseFloat(body, 64); err == nil {
-			return Value{Kind: grid.Number, Num: round15(n / 100), Fmt: grid.Format{Kind: grid.Percent, Decimals: decimals(body)}}
+		if n, err := strconv.ParseFloat(body+"e-2", 64); err == nil {
+			return Value{Kind: grid.Number, Num: n, Fmt: grid.Format{Kind: grid.Percent, Decimals: decimals(body)}}
 		}
 	}
 	if v, ok := currency(t); ok {
@@ -323,15 +322,6 @@ func parseDateTime(t string) (time.Time, bool) {
 		}
 	}
 	return time.Time{}, false
-}
-
-// round15 trims floating point noise beyond 15 significant digits.
-func round15(v float64) float64 {
-	if v == 0 || math.IsInf(v, 0) || math.IsNaN(v) {
-		return v
-	}
-	r, _ := strconv.ParseFloat(strconv.FormatFloat(v, 'g', 15, 64), 64)
-	return r
 }
 
 // FromJSON converts a decoded JSON scalar. Strings go through Parse so that

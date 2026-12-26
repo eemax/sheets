@@ -60,19 +60,28 @@ func WholeNumber(r float64) string {
 }
 
 // WholePercent is a fraction as a percentage that reads back as the same number, without the
-// sign.
+// sign: its digits, with the point two places on. 100 times the number would be another one.
 func WholePercent(v float64) string {
-	reads := func(t string) bool {
-		p, err := strconv.ParseFloat(t, 64)
-		return err == nil && p/100 == v
+	if v == 0 || math.IsNaN(v) || math.IsInf(v, 0) {
+		return WholeNumber(v)
 	}
-	t := FormatNumber(v * 100)
-	for _, p := range []float64{v * 100, math.Nextafter(v*100, math.Inf(1)), math.Nextafter(v*100, math.Inf(-1))} {
-		if w := WholeNumber(p); !reads(t) && reads(w) {
-			t = w
-		}
+	digits, exp, _ := strings.Cut(strconv.FormatFloat(v, 'e', -1, 64), "e")
+	digits, minus := strings.CutPrefix(digits, "-")
+	digits = strings.Replace(digits, ".", "", 1)
+	point, _ := strconv.Atoi(exp)
+	point += 3 // digits before the point
+	switch {
+	case point <= 0:
+		digits = "0." + strings.Repeat("0", -point) + digits
+	case point >= len(digits):
+		digits += strings.Repeat("0", point-len(digits))
+	default:
+		digits = digits[:point] + "." + digits[point:]
 	}
-	return t
+	if minus {
+		return "-" + digits
+	}
+	return digits
 }
 
 // Display renders a cell value as plain, unambiguous text for agents: ISO
