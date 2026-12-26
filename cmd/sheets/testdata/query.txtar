@@ -156,6 +156,17 @@ stderr 'no such column: _row .each table has it'
 ! exec sheets query two.xlsx 'SELECT * FROM A JOIN B USING(_row)'
 stderr 'join ON u._row = w._row'
 
+# Another program gets every digit, and writes back the same value.
+exec sheets query digits.csv 'SELECT V FROM digits' --format csv
+cmp stdout digits.csv
+stdin digits.csv
+exec sheets write digits.xlsx S
+exec sheets read digits.xlsx --format csv
+cmp stdout digits.csv
+exec sheets query digits.xlsx 'SELECT V FROM S' --format tsv
+cmp stdout digits.csv
+exec sheets read digits.xlsx
+stdout '0.847433736937233$'
 -- many.csv --
 N
 1
@@ -317,3 +328,8 @@ Region	Units	Revenue
 East	2000	25000
 South	80	2400
 North	130	1625
+-- digits.csv --
+V
+0.8474337369372327
+1.5
+12345678901234567

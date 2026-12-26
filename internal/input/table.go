@@ -48,7 +48,7 @@ func sniff(data []byte) string {
 }
 
 // quotedColumn tells whether this is CSV of one column, which shows by its quotes alone: they
-// stand around what needs them ("4,25"), or around every value.
+// stand around what needs them ("4,25"), or around every text, if not around the numbers.
 func quotedColumn(t []byte) bool {
 	if bytes.IndexByte(t, '"') < 0 || bytes.IndexByte(t, '\t') >= 0 {
 		return false
@@ -59,16 +59,19 @@ func quotedColumn(t []byte) bool {
 	if err != nil {
 		return false
 	}
-	need, quoted := false, 0
+	need := false
 	for _, rec := range recs {
 		need = need || strings.ContainsAny(rec[0], "\",\n")
 	}
-	for line := range bytes.Lines(t) {
-		if line[0] == '"' {
-			quoted++
+	if need {
+		return true
+	}
+	for line := range bytes.Lines(t) { // each a value of its own: none has a line end in it
+		if line = bytes.TrimSpace(line); len(line) > 0 && line[0] != '"' && Parse(string(line), false).Kind == grid.Text {
+			return false
 		}
 	}
-	return need || quoted == len(recs)
+	return true
 }
 
 // tsv splits on tabs and newlines. Backslashes are kept as they are (paths

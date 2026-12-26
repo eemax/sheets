@@ -194,6 +194,9 @@ func TestText(t *testing.T) {
 		{-5.5, grid.Format{Kind: grid.Currency, Decimals: 2, Symbol: "£"}, "-£5.50"},
 		{7, grid.Format{Kind: grid.Currency, Symbol: "kr"}, "7 kr"},
 		{0.125, grid.Format{Kind: grid.Percent, Decimals: 1}, "12.5%"},
+		{0.07, grid.Format{Kind: grid.Percent}, "7%"},
+		{0.8474337369372327, grid.Format{Kind: grid.Percent}, "84.74337369372327%"},
+		{0.8474337369372327, grid.Format{}, "0.8474337369372327"},
 		{46082, grid.Format{Kind: grid.Date}, "2026-03-01"},
 		{0.5, grid.Format{}, "0.5"},
 	} {

@@ -12,6 +12,8 @@ func TestQuotedColumn(t *testing.T) {
 		"\"a\"\n\"b c\"\n":            "a|b c",
 		"a\r\n\"say \"\"hi\"\"\"\r\n": `a|say "hi"`,
 		"a\n\"two\nlines\"\n":         "a|two\nlines",
+		"\"V\"\n1.5\n2\n":             "V|1|1", // quotes around texts alone
+		"\"D\"\n2026-03-01\n\n-3%\n":  "D|1|1",
 		// No CSV: a word in quotes among others, inches, a comma nobody quoted, tabs.
 		"a\n\"b\"\nc\n":    `a|"b"|c`,
 		"a\n5\"\n6\"\n":    `a|5"|6"`,

@@ -291,7 +291,7 @@ func (a *app) printRows(res *query.Result, format string) error {
 		w := csv.NewWriter(a.stdout)
 		w.Write(res.Columns)
 		for _, r := range res.Rows {
-			w.Write(sqlStrings(r))
+			w.Write(sqlStrings(r, true))
 		}
 		w.Flush()
 		a.moreRows(res, a.stderr)
@@ -308,7 +308,7 @@ func (a *app) printRows(res *query.Result, format string) error {
 	}
 	fmt.Fprintln(w, strings.Join(res.Columns, "\t"))
 	for _, r := range res.Rows {
-		fields := sqlStrings(r)
+		fields := sqlStrings(r, format == "tsv")
 		for i, f := range fields {
 			fields[i] = grid.Escape(f)
 			if format == "grid" {
@@ -339,13 +339,17 @@ func (a *app) moreRows(res *query.Result, w io.Writer) {
 	}
 }
 
-func sqlStrings(r []any) []string {
+// sqlStrings are a row's values as text; exact, with every digit, as other programs are to
+// read them.
+func sqlStrings(r []any, exact bool) []string {
 	out := make([]string, len(r))
 	for i, v := range r {
 		switch x := v.(type) {
 		case nil:
 		case float64:
-			out[i] = grid.FormatNumber(x)
+			if out[i] = grid.FormatNumber(x); exact {
+				out[i] = grid.WholeNumber(x)
+			}
 		case int64:
 			out[i] = fmt.Sprint(x)
 		case bool:

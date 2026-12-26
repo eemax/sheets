@@ -526,6 +526,9 @@ func Text(v grid.Cell, f grid.Format, d Dialect, date1904 bool) string {
 		if v.Formula == "" && t == grid.FormatNumber(v.Num) {
 			t = grid.WholeNumber(v.Num)
 		}
+		if v.Formula == "" && f.Kind == grid.Percent {
+			t = grid.WholePercent(v.Num) + "%"
+		}
 	default:
 		return ""
 	}

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"text/tabwriter"
 
+	"github.com/eemax/sheets/internal/delim"
 	"github.com/eemax/sheets/internal/engine"
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/spf13/cobra"
@@ -167,7 +168,7 @@ func (a *app) read(file string, wb *grid.Workbook, s *grid.Sheet, rg grid.Range,
 		for r := shown.R1; r <= shown.R2; r++ {
 			fields := make([]string, shown.Cols())
 			for c := shown.C1; c <= shown.C2; c++ {
-				fields[c-shown.C1] = cellText(wb, s, r, c, o.formulas, 0, cw == nil)
+				fields[c-shown.C1] = cellText(wb, s, r, c, o.formulas, 0, cw == nil, true)
 			}
 			if cw != nil {
 				cw.Write(fields)
@@ -232,7 +233,7 @@ func (a *app) printGrid(wb *grid.Workbook, s *grid.Sheet, rg grid.Range, formula
 		fmt.Fprintf(&b, "%d", r)
 		fields := make([]string, 0, rg.Cols())
 		for c := rg.C1; c <= rg.C2; c++ {
-			fields = append(fields, cellText(wb, s, r, c, formulas, width, true))
+			fields = append(fields, cellText(wb, s, r, c, formulas, width, true, false))
 		}
 		for len(fields) > 0 && fields[len(fields)-1] == "" && tw == nil {
 			fields = fields[:len(fields)-1]
@@ -247,8 +248,9 @@ func (a *app) printGrid(wb *grid.Workbook, s *grid.Sheet, rg grid.Range, formula
 	}
 }
 
-// cellText renders one cell for text output.
-func cellText(wb *grid.Workbook, s *grid.Sheet, row, col int, formulas bool, width int, escape bool) string {
+// cellText renders one cell for text output; exact, as other programs are to read it: a number
+// typed there keeps every digit, as in a CSV file sheets writes.
+func cellText(wb *grid.Workbook, s *grid.Sheet, row, col int, formulas bool, width int, escape, exact bool) string {
 	c := s.At(row, col)
 	if c == nil || c.IsEmpty() {
 		return ""
@@ -260,6 +262,8 @@ func cellText(wb *grid.Workbook, s *grid.Sheet, row, col int, formulas bool, wid
 		c = wb.Value(s, row, col)
 		if c.Pending {
 			t = "?"
+		} else if exact {
+			t = delim.Text(*c, wb.FormatOf(c), delim.Dialect{Plain: true}, wb.Date1904)
 		} else {
 			t = grid.Display(c, wb.FormatOf(c), wb.Date1904)
 		}
