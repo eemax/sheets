@@ -101,10 +101,21 @@ above 255 characters, calls 64 and 65 deep, and a `LAMBDA` whose name is also a
 function's (`=LET(rate,LAMBDA(x,x*2),rate(5))`): the name is the workbook's own
 and takes what its `LAMBDA` takes.
 
+**What it opens, to the last one:** 65 functions in one another (66 not), any number of
+plain parentheses (200 tried), a text of 4,000 characters in a formula (6,000 not), 255
+arguments (256 not), 8,192 characters after the `=` (8,193 not). What nobody could type
+(65 functions deep, a text of 256) is refused as it is typed, and is `over-limit` in a file;
+what it would not open is `will-not-open`.
+
+**How the file is packed counts too:** a workbook with a part whose zip entry says it needs
+version 0 or 1 to unpack is "a problem with some content" to desktop Excel; 10 and 20 open.
+sheets wrote 0 where it copied a part packed already: **fixed**, `check` finds such a file
+and any change to it mends it.
+
 **Not asked, and let by:** more than one argument above what a function takes
 (`=ABS(A1,A1)` is refused, `=ABS(A1,A1,A1)` passes: the 419 functions marked
 `+` in `internal/formula/excel_calls.txt`); what stands in the ninth argument
-and later; formulas above 8,192 characters.
+and later.
 
 `scripts/oracle/excel/refusals.go` keeps what both Excels were asked
 (`scripts/oracle.sh refusals` asks again). It holds what Excel was seen to

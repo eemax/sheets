@@ -94,7 +94,15 @@ and CSV files without Excel. Module `github.com/eemax/sheets`.
     disk (`mainThin`, `internal/cli/thin.go`) the file is written at once: `State.splice` puts
     what the act wrote around the rows as they stand, and writes only rows that are
     otherwise now. A batch goes from version to version and is spliced once (`madeSince`,
-    `Batch.Settle`). A new command goes the full way until it stands in `thinCommands`.
+    `Batch.Settle`), and again before a line that needs the rows (`Batch.Line`, `needsRows`):
+    that line works on a file, the others not. A new command goes the full way until it stands
+    in `thinCommands`, or `batchedThin`; `TestLinesOfABatch` holds a batch to its lines alone.
+  - The streaming editor types beside dynamic arrays, and knows only as results are worked out
+    that one of them, or what reads `D2#`, is reached (`calcState.spills`): then `Auto` types
+    the same cells again in the full one (`typed`, `afresh`). `TestTypedBesideArrays`
+    (`SEED=n ROUNDS=n`) holds both to one answer.
+  - `Settle` is a first edit without the edit (`State.Settled`): what leaves out results for
+    want of time marks its version (`late`, `settled`), or the next look works them all out.
   - What one act costs may not grow with the rows it leaves alone: thirty cells made bold are
     thirty commands. So a list by row is lent and copied before it is first written
     (`grid.Sheet.Lend`, `thinSheet.ownList`: whoever writes to one asks for its own first), what
@@ -123,6 +131,22 @@ and CSV files without Excel. Module `github.com/eemax/sheets`.
     `internal/xlsx/went.go`), or the package leads places wrongly. A command that
     finds by itself where its cells go says so with `a.put`, and one that gives
     cells something is told of in `about` (`internal/cli/beside.go`).
+- **One command at a time changes a file** (`internal/claim`): a new command stands in `writes`
+  (`internal/cli/claim.go`), which says when it may save
+  (`TestEveryCommandClaims`). It takes the claim before it reads the workbook and after
+  standard input. `ROUNDS=n go test ./cmd/sheets -run TestNoEditIsLost` has many at once.
+- **What a settings element says goes back as it was** (`internal/xlsx/settings.go`): excelize
+  leaves out a no, though the format takes many for yes, and drops what it does not know.
+  `TestSettingsComeBack` goes over every attribute of the format, both editors.
+- **A part packed already is written with `createRaw`**, never `zip.Writer.CreateRaw`: Excel
+  refuses a file whose entry does not say which version unpacks it (`TestPartsSayHowTheyArePacked`).
+- **Two limits of a formula:** `formula.Enterable` is what Excel lets a person type, asked of
+  what is typed (`input.Value.Entered`); `formula.Loadable` what it opens, asked of a file.
+- **Month names** (`internal/engine/months.txt`, all languages) are made by `scripts/months.sh`.
+- **What a command costs per row, column or line** is held by `TestGrowthOfCommands`
+  (`internal/cli`): four times as much may not take six times as long. `byCell` and `rowReaders`
+  (`internal/xlsx`) keep things of cells in runs of rows, not in maps by name; widths go
+  through `setColWidths`, all at once.
 - **Command tests** are txtar scripts in `cmd/sheets/testdata`.
 - **Fixtures** from other producers come from `scripts/fixtures.py`
   (openpyxl, XlsxWriter). To add one without churning the others,
@@ -223,7 +247,8 @@ and CSV files without Excel. Module `github.com/eemax/sheets`.
 - **What stands out in a chart** is drawn right after a sort or filter in Excel by two hidden
   names (`_sheets.chartN.focus` and `.follow`; docs/charts.md). After a change to them or to
   how points are numbered, ask desktop Excel: `EDIT='<AppleScript>' scripts/excel-charts.sh
-  OUT book.xlsx`. `TestColourFollowsItsRowInExcel` holds what it answered.
+  OUT book.xlsx`; close the empty book Excel opens with first, and look for a dialog where it
+  says `Parameter error`: that is a file it refused. `TestColourFollowsItsRowInExcel` holds what it answered.
 - **Pictures of charts are drawn one at a time:** the fonts are shared, so a test
   that draws in parallel gives other bytes from run to run.
 - **How Excel edits** (looks of new rows, tables growing) is recorded in
