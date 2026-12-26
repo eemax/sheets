@@ -298,3 +298,30 @@ func TestInterrupted(t *testing.T) {
 		t.Errorf("left behind: %v", left)
 	}
 }
+
+func TestClosedOutput(t *testing.T) {
+	dir := t.TempDir()
+	for _, args := range [][]string{{"do", "book.xlsx", "set S!A1 first", "set S!A2 second"}, {"set", "book.xlsx", "S!A2", "last"}} {
+		r, w, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.Close()
+		cmd := exec.Command("sheets", args...)
+		cmd.Dir = dir
+		cmd.Stdout = w
+		cmd.Stderr = w
+		err = cmd.Run()
+		w.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(filepath.Join(dir, ".book.xlsx.sheets-lock")); !os.IsNotExist(err) {
+			t.Fatalf("lock after %v: %v", args, err)
+		}
+		out, code := besideRun(dir, nil, 0, "", "read", "book.xlsx")
+		if code != 0 || !strings.Contains(out, "first") || !strings.Contains(out, strings.TrimPrefix(args[len(args)-1], "set S!A2 ")) {
+			t.Fatalf("%v: %s", args, out)
+		}
+	}
+}

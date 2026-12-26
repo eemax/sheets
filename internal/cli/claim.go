@@ -181,6 +181,9 @@ func (a *app) changes(steps []step) bool {
 // EndOnSignal has an interrupted program say what became of its work, and leave no file of
 // its own behind: a change that was saved stays, and is not passed over in silence.
 func EndOnSignal(stderr *os.File) {
+	// Output often goes through head. Losing that reader must not interrupt
+	// a save or skip the deferred release of a claim.
+	signal.Ignore(syscall.SIGPIPE)
 	c := make(chan os.Signal, 1)
 	for _, sig := range []os.Signal{os.Interrupt, syscall.SIGTERM} {
 		if !signal.Ignored(sig) { // as a shell has its background jobs ignore ctrl-C
