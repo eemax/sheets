@@ -1,6 +1,7 @@
 package xlsx
 
 import (
+	"cmp"
 	"fmt"
 	"regexp"
 	"slices"
@@ -107,6 +108,37 @@ func (f *finisher) formulas(blocks []addedBlock) {
 		}
 		return rows[line]
 	}
+	// Which blocks something that ends, or begins, at a line may miss: a sort can leave
+	// thousands of them, and a formula in every row.
+	type edge struct {
+		sheet      string
+		cols, head bool
+		line       int
+	}
+	edges := map[edge][]int{}
+	for i, g := range gs {
+		k := strings.ToLower(g.b.sheet)
+		if g.tail {
+			edges[edge{k, g.b.cols, false, g.b.from - 1}] = append(edges[edge{k, g.b.cols, false, g.b.from - 1}], i)
+		}
+		if g.under {
+			edges[edge{k, g.b.cols, true, g.b.to + 1}] = append(edges[edge{k, g.b.cols, true, g.b.to + 1}], i)
+		}
+	}
+	// next is the first block after the i-th that a formula, as it is by now, may miss.
+	next := func(i int, text, sheet string) int {
+		out := len(gs)
+		for _, r := range formula.Refs(text) {
+			k := strings.ToLower(cmp.Or(r.Sheet, sheet))
+			for _, e := range [...]edge{{k, false, false, r.Range.R2}, {k, false, true, r.Range.R1}, {k, true, false, r.Range.C2}, {k, true, true, r.Range.C1}} {
+				list := edges[e]
+				if at, _ := slices.BinarySearch(list, i+1); at < len(list) {
+					out = min(out, list[at])
+				}
+			}
+		}
+		return out
+	}
 	var found [][]reader // those that miss the same lines together
 	groups := map[string]int{}
 	for _, name := range f.now.names() {
@@ -117,7 +149,8 @@ func (f *finisher) formulas(blocks []addedBlock) {
 		s.eachFormula(at, func(row, col int, was, block string, array bool) {
 			// One may read several blocks that grew, or one that grew both ways.
 			r, group := reader{sheet: s.name, row: row, col: col, now: was, block: block}, ""
-			for i, g := range gs {
+			for i := next(-1, was, s.name); i < len(gs); i = next(i, r.now, s.name) {
+				g := gs[i]
 				if now, head, ok := f.regrown(g.b, g.on, s, row, col, was, r.now, g.last, g.tail, g.under); ok {
 					r.now = now
 					r.misses = append(r.misses, miss{g.b, g.last, head})
