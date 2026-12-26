@@ -591,16 +591,12 @@ func (s *StreamEditor) spillsRest() bool {
 }
 
 // spillsAt tells whether a formula is a dynamic array, or reads the whole result of one
-// (D2#): the full editor works those out.
-func (s *StreamEditor) spillsAt(f *formulaAt) bool {
+// (D2#), itself or by a name: the full editor works those out.
+func (s *StreamEditor) spillsAt(f *formulaAt, rs *resolver) bool {
 	if s.spilling(f.sheet, f.row, f.col) {
 		return true
 	}
-	reads := false
-	if strings.Contains(f.text, "#") {
-		formula.SpillRefs(f.text, "", func(ref, _ string) string { reads = true; return ref })
-	}
-	return reads
+	return rs.readsSpill(f.text)
 }
 
 // legacyNow lists a sheet's legacy array formulas over several cells

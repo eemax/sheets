@@ -105,9 +105,6 @@ func notStored(wb *grid.Workbook, s *grid.Sheet, f *formulaAt, j *judge) string 
 	if j.result(f).v.Kind == grid.Empty {
 		return noValue
 	}
-	if formula.DepsOf(calcOf(f)).Between && StreamFrom() >= 0 && !needsFull(wb) {
-		return unreadable
-	}
 	if a, in := s.ArrayAt(f.row, f.col); in {
 		switch rg, legacy := legacyArray(s, a.R1, a.C1); {
 		case !legacy || !rg.Contains(f.row, f.col) || rg.Rows()*rg.Cols() < 2:

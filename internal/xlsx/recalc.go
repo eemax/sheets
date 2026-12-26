@@ -296,8 +296,12 @@ type resolver struct {
 	arrays  map[cellKey]bool // cells anchoring array formulas, where there are tables
 	links   bool             // some name's text may lead to another workbook (see external.go)
 	sums    bool             // some name's text calls SUBTOTAL or AGGREGATE
-	sheets  []string         // in order, for references across several (Jan:Mar!B2)
-	moved   bool             // rows, columns or sheets changed: such references may take in others now
+	spills  bool             // some name's text may read a dynamic array whole (D2#)
+	// whole: ranges answers for a formula that is worked out now, which has its volatile
+	// functions read what they are given: what they look at beside is the caller's to add.
+	whole  bool
+	sheets []string // in order, for references across several (Jan:Mar!B2)
+	moved  bool     // rows, columns or sheets changed: such references may take in others now
 	// told keeps what valueReads and depsOf told of formulas, where the
 	// resolver serves one edit after another of a held workbook; nil: it does not.
 	told *toldReads
@@ -391,32 +395,61 @@ func (rs *resolver) subtotals(f *formulaAt) bool {
 	if up := strings.ToUpper(calcOf(f)); !rs.sums && !strings.Contains(up, "SUBTOTAL") && !strings.Contains(up, "AGGREGATE") {
 		return false // its names call neither, whatever they are
 	}
-	return rs.subtotalsIn(calcOf(f), map[string]bool{})
+	return rs.anyText(calcOf(f), func(text string) bool {
+		up := strings.ToUpper(text)
+		return (strings.Contains(up, "SUBTOTAL") || strings.Contains(up, "AGGREGATE")) && hasFn(text, "SUBTOTAL", "AGGREGATE")
+	})
 }
 
-func (rs *resolver) subtotalsIn(text string, seen map[string]bool) bool {
-	up := strings.ToUpper(text)
-	if (strings.Contains(up, "SUBTOTAL") || strings.Contains(up, "AGGREGATE")) && hasFn(text, "SUBTOTAL", "AGGREGATE") {
-		return true
-	}
-	if len(rs.names) == 0 || seen[text] {
+// readsSpill tells whether a formula reads the whole result of a dynamic array (D2#), itself
+// or by a name it uses, however deep.
+func (rs *resolver) readsSpill(text string) bool {
+	if !rs.spills && !maySpill(text) {
 		return false
 	}
-	seen[text] = true
-	for _, n := range formula.DepsOf(text).Names {
-		for _, d := range rs.names[strings.ToLower(n)] {
-			if rs.subtotalsIn(d.text, seen) {
-				return true
-			}
+	return rs.anyText(text, func(text string) bool {
+		if !maySpill(text) {
+			return false
 		}
+		reads := hasFn(text, "ANCHORARRAY")
+		formula.SpillRefs(text, "", func(ref, _ string) string { reads = true; return ref })
+		return reads
+	})
+}
+
+func maySpill(text string) bool {
+	return strings.Contains(text, "#") || strings.Contains(text, "ANCHORARRAY")
+}
+
+// anyText tells whether is holds for a formula's text or that of a name it uses, however
+// deep. A name that several sheets have is looked at in all of them.
+func (rs *resolver) anyText(text string, is func(text string) bool) bool {
+	var seen map[string]bool
+	var look func(text string) bool
+	look = func(text string) bool {
+		if is(text) {
+			return true
+		}
+		if len(rs.names) == 0 || seen[text] {
+			return false
+		}
+		if seen == nil {
+			seen = map[string]bool{}
+		}
+		seen[text] = true
+		d := formula.DepsOf(text)
+		used := func(name string) bool {
+			return slices.ContainsFunc(rs.names[strings.ToLower(name)], func(d nameDef) bool { return look(d.text) })
+		}
+		return slices.ContainsFunc(d.Names, used) || slices.ContainsFunc(d.Scoped, func(n formula.ScopedName) bool { return used(n.Name) })
 	}
-	return false
+	return look(text)
 }
 
 // ranges lists what a formula on sheet reads; ok is false when that cannot
 // be told (a volatile formula, a table that is gone).
 func (rs *resolver) ranges(sheet string, row, col int, d formula.Deps, depth int) (out []formula.Ref, ok bool) {
-	if d.Volatile || depth > 8 {
+	if d.Volatile && !rs.whole || depth > 8 {
 		return nil, false
 	}
 	if len(d.Refs) > 0 {
@@ -481,7 +514,7 @@ func (rs *resolver) ranges(sheet string, row, col int, d formula.Deps, depth int
 // tableRanges is what a formula's table references can read: the whole of
 // each table; ok is false when that cannot be told either.
 func (rs *resolver) tableRanges(f *formulaAt, d formula.Deps) ([]formula.Ref, bool) {
-	if len(d.Tables) == 0 || d.Volatile {
+	if len(d.Tables) == 0 || d.Volatile && !rs.whole {
 		return nil, false
 	}
 	plain := d

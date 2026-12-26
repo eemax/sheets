@@ -66,6 +66,7 @@ func (rs *resolver) placeNames() {
 			text := rs.calcText(&formulaAt{text: defs[i].text})
 			defs[i].text = text
 			rs.links = rs.links || strings.Contains(text, "[")
+			rs.spills = rs.spills || maySpill(text)
 			if !rs.sums {
 				up := strings.ToUpper(text)
 				rs.sums = strings.Contains(up, "SUBTOTAL") || strings.Contains(up, "AGGREGATE")

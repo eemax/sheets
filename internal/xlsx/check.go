@@ -386,7 +386,8 @@ func fix(path string, data []byte, before *grid.Workbook, res *CheckResult, pref
 // needsFull tells whether fixing needs the full editor, which computes
 // some formulas the streaming editor cannot: an array over several cells
 // (dynamic, or entered with Ctrl+Shift+Enter), whose result the full
-// editor lays out over its cells.
+// editor lays out over its cells; what tells of the workbook around it (CELL,
+// SHEETS), as a formula may by a name it uses.
 func needsFull(wb *grid.Workbook) bool {
 	for _, s := range wb.Sheets {
 		for i, sp := range append(append([]grid.Range{}, s.Spills...), s.Arrays...) {
@@ -398,7 +399,22 @@ func needsFull(wb *grid.Workbook) bool {
 			}
 		}
 	}
-	return false
+	var rs *resolver
+	full := false
+	for _, s := range wb.Sheets {
+		s.Each(s.Used(), func(_, _ int, c *grid.Cell) {
+			if full || c.Formula == "" || !c.Pending {
+				return
+			}
+			if rs == nil {
+				rs = wbResolver(wb)
+			}
+			full = rs.anyText(c.Formula, func(text string) bool {
+				return slices.ContainsFunc(formula.CalledFunctions(text), aroundIt)
+			})
+		})
+	}
+	return full
 }
 
 // legacyArray finds the legacy array formula (not a dynamic array)

@@ -55,7 +55,7 @@ func (s *StreamEditor) sheetOrder(name string) int {
 func (s *StreamEditor) calcState() calcState {
 	st := s.calcStateNow()
 	if s.besideSpills() {
-		st.spills = s.spillsAt
+		st.spills = func(f *formulaAt) bool { return s.spillsAt(f, st.rs) }
 	}
 	return st
 }
@@ -93,9 +93,15 @@ func (s *StreamEditor) calcStateNow() calcState {
 // workbook, which holds what formulas name, does not hold what they would
 // look at.
 //
-// The results of INDIRECT and OFFSET are worked out all the same, with every cell they
+// The results of INDIRECT, OFFSET and a range between names (Start:End) are worked out all the same, with every cell they
 // could look at (calcBookOf).
 var unfollowed = setOf(`INDIRECT OFFSET CELL INFO SHEET SHEETS`)
+
+// aroundIt tells whether a function the engine has tells of the workbook around a formula:
+// the full editor alone has all of it.
+func aroundIt(fn string) bool {
+	return unfollowed[fn] && fn != "INDIRECT" && fn != "OFFSET" && engine.Has(fn)
+}
 
 func wholeSheet(name string) formula.Ref {
 	return formula.Ref{Sheet: name, Range: grid.Range{R1: 1, C1: 1, R2: grid.MaxRows, C2: grid.MaxCols}}
@@ -126,6 +132,9 @@ func (s *StreamEditor) calcBookOf(all *formulas, rs *resolver, computing map[*fo
 	if all != nil {
 		find = all.get
 	}
+	reading := *rs
+	reading.whole = true
+	given := &reading
 	cells := &byCell[cellEntry]{}
 	included := func(f *formulaAt) bool {
 		return cells.get(f.sheet, f.row, f.col) == cellEntry{f: f}
@@ -170,36 +179,39 @@ func (s *StreamEditor) calcBookOf(all *formulas, rs *resolver, computing map[*fo
 		f := queue[0]
 		queue = queue[1:]
 		text := calcOf(f)
+		// The formula's own functions and those of the names it uses.
 		anywhere, offset := false, false
-		for _, fn := range formula.CalledFunctions(text) {
-			switch {
-			case fn == "INDIRECT":
-				anywhere = true
-			case fn == "OFFSET":
-				offset = true
-			case unfollowed[fn] && engine.Has(fn):
-				plan.veto[f] = fn + " tells of the workbook around it, which a streaming edit does not read"
+		rs.anyText(text, func(text string) bool {
+			for _, fn := range formula.CalledFunctions(text) {
+				switch {
+				case fn == "INDIRECT":
+					anywhere = true
+				case fn == "OFFSET":
+					offset = true
+				case aroundIt(fn):
+					plan.veto[f] = fn + " tells of the workbook around it, which a streaming edit does not read"
+				}
 			}
-		}
+			offset = offset || formula.DepsOf(text).Between
+			return false
+		})
 		if plan.veto[f] != "" {
 			s.partial = true
 			continue
 		}
 		d := rs.depsOf(text)
-		// A volatile function (TODAY, RAND) changes its result, not what it
-		// reads; those that look elsewhere (INDIRECT, OFFSET) were refused
-		// above.
-		d.Volatile = false
-		refs, ok := rs.ranges(f.sheet, f.row, f.col, d, 0)
+		// A volatile function (TODAY, RAND) changes its result, not what it reads; where
+		// INDIRECT, OFFSET and a range between names look is added below.
+		refs, ok := given.ranges(f.sheet, f.row, f.col, d, 0)
 		if !ok {
-			refs, ok = rs.tableRanges(f, d)
+			refs, ok = given.tableRanges(f, d)
 		}
-		if !ok || d.Multi || d.Between {
+		if !ok || d.Multi {
 			plan.veto[f], s.partial = unreadable, true
 			continue
 		}
-		// Where OFFSET and INDIRECT look only computing them tells: OFFSET on the sheets
-		// it is given cells of, INDIRECT on any. All of those are read.
+		// Where OFFSET and INDIRECT look only computing them tells: OFFSET and a range
+		// between names on the sheets they are given cells of, INDIRECT on any. All of those are read.
 		if offset {
 			for _, ref := range refs[:len(refs):len(refs)] {
 				refs = append(refs, wholeSheet(ref.Sheet))
@@ -268,7 +280,7 @@ func (s *StreamEditor) calcBookOf(all *formulas, rs *resolver, computing map[*fo
 						// A stored result to take; or one of the sample, of
 						// the formulas the calculator can compute (it takes
 						// the others at their results anyway).
-						if checked[ck] < crossCheck && (r-used.R1)%step == 0 && (len(s.wb.Sheet(sheet).Spills) == 0 && !strings.Contains(g.text, "#") || !s.spillsAt(g)) {
+						if checked[ck] < crossCheck && (r-used.R1)%step == 0 && (len(s.wb.Sheet(sheet).Spills) == 0 && !rs.spills && !maySpill(g.text) || !s.spillsAt(g, rs)) {
 							if ok, _ := computable(calcOf(g), rs, g.sheet); ok && !rs.linked(calcOf(g), g.sheet) {
 								checked[ck]++
 								include(g)
@@ -285,6 +297,9 @@ func (s *StreamEditor) calcBookOf(all *formulas, rs *resolver, computing map[*fo
 		}
 	}
 
+	if len(plan.veto) > 0 && s.besideSpills() {
+		return nil, plan, errUpgrade // as any formula beside arrays the full editor alone works out
+	}
 	if s.known != nil {
 		cells.each(func(e cellEntry) {
 			if e.f != nil {
