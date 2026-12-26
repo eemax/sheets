@@ -135,8 +135,10 @@ func (a *app) formulaTexts(wb *grid.Workbook, from, to string) []string {
 	}
 	sheet := grid.QuoteSheet(wb.Sheets[0].Name)
 	enter := "sheets set enters one as a formula"
-	if how, ok := a.writesAs(wb.Sheets[0], from); ok && len(whole)+len(split) > 0 {
-		enter = fmt.Sprintf("sheets write %s %s -i %s --clear%s enters them as formulas", shellQuote(to), shellQuote(sheet+"!A1"), shellQuote(from), how)
+	if len(whole)+len(split) > 0 {
+		if how, ok := a.writesAs(wb.Sheets[0], from); ok {
+			enter = fmt.Sprintf("sheets write %s %s -i %s --clear%s enters them as formulas", shellQuote(to), shellQuote(sheet+"!A1"), shellQuote(from), how)
+		}
 	}
 	var out []string
 	if len(split) > 0 {
@@ -162,9 +164,10 @@ func (a *app) writesAs(s *grid.Sheet, from string) (flag string, ok bool) {
 	if err != nil || !utf8.Valid(data) {
 		return "", false
 	}
+	used := s.Used()
 	for _, f := range []string{"auto", "csv", "tsv"} {
 		rows, _, err := input.Table(bytes.NewReader(data), f, false)
-		if err != nil || len(rows) != s.Used().R2 {
+		if err != nil || len(rows) != used.R2 {
 			continue
 		}
 		if same := func() bool {
@@ -193,7 +196,7 @@ func (a *app) writesAs(s *grid.Sheet, from string) (flag string, ok bool) {
 						col += strings.Count(f, ",")
 					}
 				}
-				for ; col <= s.Used().C2; col++ {
+				for ; col <= s.RowLen(i+1); col++ {
 					if c := s.At(i+1, col); c != nil && !c.IsEmpty() {
 						return false
 					}
