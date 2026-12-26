@@ -178,3 +178,16 @@ func TestSettleLeavesOutForGood(t *testing.T) {
 		})
 	}
 }
+
+// Where no result can be had, nothing is settled: the workbook is itself, however often it is
+// asked, and says why.
+func TestSettleGainsNothing(t *testing.T) {
+	for _, f := range []string{`CUBEVALUE("x","y")+A%d`, `CUBEMEMBER("x","y")&A%d`} {
+		w := openRaw(t, unsettled(t, 20, f, false))
+		for range 2 {
+			if s, err := w.Settle(); err != nil || s != w {
+				t.Fatalf("%s: %v, %v", f, s != w, err)
+			}
+		}
+	}
+}

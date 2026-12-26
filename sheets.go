@@ -262,8 +262,8 @@ func (w *Workbook) Ready() {
 // another program wrote may hold none. It works them out within the time WithTime gives, 15
 // seconds without, and leaves the rest out for good, as a Run does: there a cell is Unknown at
 // once for who asks, and no question begins on it anew while others wait. The results are
-// in its file too, as they are after any Run. It is w itself where nothing is missing, and w
-// stays as it is.
+// in its file too, as they are after any Run. It is w itself where nothing is missing, or no
+// result could be had (a function that asks a server), and w stays as it is.
 //
 //	book, err := sheets.Open("Costs.xlsx", data)
 //	...
