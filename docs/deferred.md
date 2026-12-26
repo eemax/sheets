@@ -217,6 +217,9 @@ from here when there is time; the reasons still apply unless noted.
 - `chart set` changes the type only of a chart in the house style (`--house` brings
   another into it), and does not change a chart grouped with shapes, nor
   the newer kinds (waterfall, treemap, …), which it refuses by name.
+- `check --against` does not compare the number formats of cells whose value held. A column deleted
+  and another put in its place, as many as before, are cells changed.
+- A chart finds a place clear of cells and other charts, not of pictures and shapes.
 - Cells cut to another sheet are not recognised by `check --against`, which
   reports what read them as changed; the report after the move itself does.
 - What Excel does with sparklines, protected ranges and drawings when cells are
@@ -226,9 +229,6 @@ from here when there is time; the reasons still apply unless noted.
   slicer.
 - `sheet copy` leaves the copy's controls sharing one part with the first
   sheet's. Excel opens it.
-- `write` and `set` keep a typed error code (`#N/A`) as text; Excel makes
-  it an error value. Errors already in a file stay errors when copied,
-  moved or sorted.
 - `check --against` takes a row typed at the end of the data for a row
   inserted, and flags a total that reaches past it (`=SUM(B2:B20)` over
   rows 2 to 9) as one that should have grown. Nothing moved; the formula is

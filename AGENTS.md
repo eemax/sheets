@@ -149,6 +149,11 @@ and CSV files without Excel. Module `github.com/eemax/sheets`.
   such a text (`functions.go`, `tokens.go`): a person never sees them (`TestAskedComesBack`).
 - **What is unknown stays so:** a command that saves a result made of values asks whether one it read
   has none, and refuses without `--leave-out-unknown` (`query --into`, `convert`, `script`).
+- **Two versions of a file** are compared by `internal/diff` alone, for `diff` and for `check --against`:
+  columns by heading, then by what they hold (`columns.go`), rows by a key or values only one has
+  (`keyed.go`). An input has changed when a bit of it has. Where nothing tells which is which, it is said
+  not to be compared, never "0 inputs changed". `TestPlantedEditsAreNamed` (`internal/cli`,
+  `SEED=n ROUNDS=n`) plants edits among sorts, inserts and new columns: run it with 500 after any change.
 - **A total row** is told by its figures, in one place (`internal/analyze/total.go`). A command that
   leaves one out says so (`a.leftOut`).
 - **What a batch may leave unsaid** (`do -q`) is what a command prints with `a.say(false, …)`; all

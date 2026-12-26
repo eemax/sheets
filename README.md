@@ -211,9 +211,9 @@ EOF
   older Excel, duplicate headers, merged cells in tables, hard-coded
   constants repeated in formulas, external links and volatile functions.
   `--fail-on` sets the severity that exits 1.
-- **`diff`** aligns rows (patience diff over row contents) and columns
-  before comparing cells, and detects renamed sheets, so an inserted row
-  is one change. `sheets diff book.xlsx` compares with the undo history.
+- **`diff`** aligns rows (patience diff over row contents, then keys) and columns
+  (by heading and contents) before comparing cells, and detects renamed sheets, so an
+  inserted row is one change, and an edit under a sort is named. `sheets diff book.xlsx` compares with the undo history.
 
 ### Charts and render
 
