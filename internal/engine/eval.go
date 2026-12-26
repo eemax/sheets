@@ -885,7 +885,24 @@ func pick(a *Arr, i, j int) Value {
 }
 
 func (c *ctx) binary(op string, a, b Value) Value {
-	return c.lift2(a, b, func(x, y Value) Value { return c.known(c.binop(op, x, y)) })
+	return c.lift2(a, b, func(x, y Value) Value {
+		// Array expressions can make millions of these calls. With numbers we
+		// need only two floats, with a product of predicates just two bits.
+		if !c.e.Plain {
+			if x.Kind == Number && y.Kind == Number {
+				switch op {
+				case "=", "<>", "<", ">", "<=", ">=":
+					return comparison(op, cmpFloat(x.Num, y.Num))
+				case "+", "-", "*", "/", "^":
+					return arithmetic(op, x.Num, y.Num)
+				}
+			}
+			if x.Kind == Bool && y.Kind == Bool && op == "*" {
+				return num(b2f(x.Bool && y.Bool))
+			}
+		}
+		return c.known(c.binop(op, x, y))
+	})
 }
 
 func (c *ctx) binop(op string, x, y Value) Value {
@@ -920,19 +937,7 @@ func (c *ctx) binop(op string, x, y Value) Value {
 		if sure == uncertain || sure == differing && op != "=" && op != "<>" {
 			return languageOrder(x.Str, y.Str)
 		}
-		switch op {
-		case "=":
-			return boolean(r == 0)
-		case "<>":
-			return boolean(r != 0)
-		case "<":
-			return boolean(r < 0)
-		case ">":
-			return boolean(r > 0)
-		case "<=":
-			return boolean(r <= 0)
-		}
-		return boolean(r >= 0)
+		return comparison(op, r)
 	}
 	p, err := toNumber(x)
 	if err != nil {
@@ -942,6 +947,26 @@ func (c *ctx) binop(op string, x, y Value) Value {
 	if err != nil {
 		return *err
 	}
+	return arithmetic(op, p, q)
+}
+
+func comparison(op string, r int) Value {
+	switch op {
+	case "=":
+		return boolean(r == 0)
+	case "<>":
+		return boolean(r != 0)
+	case "<":
+		return boolean(r < 0)
+	case ">":
+		return boolean(r > 0)
+	case "<=":
+		return boolean(r <= 0)
+	}
+	return boolean(r >= 0)
+}
+
+func arithmetic(op string, p, q float64) Value {
 	switch op {
 	case "+":
 		return num(p + q)

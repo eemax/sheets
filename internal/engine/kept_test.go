@@ -158,6 +158,7 @@ func madeFormula(r *rand.Rand, b *keptBook, at int, form string) string {
 		"LOOKUP(2,1/(A=X),D)", "LOOKUP(2,1/((A=X)*(D=Y)),E)", "LOOKUP(2,1/(A=X)/(D<>Y),E)", "LOOKUP(9,1/(A=X),D&\"\")", "LOOKUP(1,1/(A=X),D)", "LOOKUP(2,1/(A=X)/2,D)",
 		"MATCH(1,(A=X)*(D=Y),0)", "MATCH(TRUE,A=X,0)", "XMATCH(1,(A=X)*(D=Y),0,-1)", "XLOOKUP(1,(A=X)*(D=Y),E)", `XLOOKUP(1,(A=X)*(D=Y),E,"none",0,-1)`, "XLOOKUP(TRUE,A=X,T)", "INDEX(E,MATCH(1,(A=X)*(D=Y),0))", "MATCH(1,(A=X)*1)", "MATCH(2,(A=X)*2,0)",
 		"AGGREGATE(14,6,D/(A=X),1)", "AGGREGATE(15,6,ROW(A)/(A=X)/(D=Y),2)", "AGGREGATE(15,6,D/((A=X)*(E=Y)),1)", "AGGREGATE(16,6,D/(A=X),0.5)", "AGGREGATE(14,4,D/(A=X),1)", "AGGREGATE(9,6,A)", "AGGREGATE(9,5,A)",
+		"SUMPRODUCT((LEN(A)+D>X)*(MOD(D,7)=MOD(Y,7)))", "SUMPRODUCT((D+1>=X)*(D<>Y))", "SUM((D-X)^2/(D+Y))",
 		"SUMPRODUCT(--(A>X))", "SUMPRODUCT(--(A<=Y))", "SUMPRODUCT((Y<A)*1)", "SUMPRODUCT(--(A>=D))",
 		"XLOOKUP(X&Y,A&D,E)", "MATCH(X&Y,A&D,0)", "INDEX(E,MATCH(X&\"-\"&Y,A&\"-\"&D,0))", "XMATCH(X,A&\"\")", "INDEX(SORTBY(A,D),ROW())", "INDEX(SORT(A),ROW())", "SUM(A*D)", "SUM(A*D)-X", "SUM(HSTACK(A,D))", "INDEX(CHOOSECOLS(T,2),ROW())", "SUMPRODUCT(1/COUNTIF(A,A))", "SUM(LEN(A))", "SUM(LEN(A))+LEN(X)", "MAX(LEN(A))",
 		"SUBTOTAL(1,A)", "SUBTOTAL(4,A)", "SUBTOTAL(109,A)", "SUBTOTAL(3,A)", "SUBTOTAL(2,A)", "FORECAST(Y,A,D)", "TREND(A,D,Y)", "GROWTH(A,D,Y)", "INDEX(LINEST(A,D),1,2)", "SUM(LINEST(A,D,TRUE,TRUE))", "PERCENTOF(X,A)", "SUM(FREQUENCY(A,X))", "INDEX(FREQUENCY(A,D),2)", "SLOPE(A,D)",
