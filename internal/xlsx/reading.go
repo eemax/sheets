@@ -113,6 +113,7 @@ func (a *readAll) index() {
 				a.x.add(id, ref.Sheet, ref.Range)
 			}
 		}
+		a.x.ready()
 	})
 }
 
@@ -145,9 +146,16 @@ func setCalc(fs []*formulaAt, rs *resolver) {
 }
 
 // readThem reads what formulas read; their calc is set.
-func readThem(fs []*formulaAt, rs *resolver) *reading {
+func readThem(fs []*formulaAt, rs *resolver) *reading { return readFor(fs, rs, true) }
+
+// readFor is readThem; where the reading is not kept for the versions to come, it
+// leaves out what only they ask for.
+func readFor(fs []*formulaAt, rs *resolver, kept bool) *reading {
 	readings.Add(1)
-	a := &readAll{keys: make([]cellKey, len(fs)), calc: make([]string, len(fs)), reads: make([]readFormula, len(fs)), loose: map[int]bool{}}
+	a := &readAll{reads: make([]readFormula, len(fs)), loose: map[int]bool{}}
+	if kept {
+		a.keys, a.calc = make([]cellKey, len(fs)), make([]string, len(fs))
+	}
 	for name, defs := range rs.names {
 		for _, d := range defs {
 			a.linked = a.linked || rs.linked(d.text, d.scope) || rs.linked(name, d.scope)
@@ -166,7 +174,9 @@ func readThem(fs []*formulaAt, rs *resolver) *reading {
 				work.Poll()
 			}
 			calc := calcOf(f)
-			a.keys[i], a.calc[i] = cellKey{lower[f.sheet], f.row, f.col}, calc
+			if kept {
+				a.keys[i], a.calc[i] = cellKey{lower[f.sheet], f.row, f.col}, calc
+			}
 			d := formula.DepsOf(calc)
 			a.reads[i] = rs.read(f, calc, d)
 			if len(d.Spans) > 0 {

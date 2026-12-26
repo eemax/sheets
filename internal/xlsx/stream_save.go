@@ -385,7 +385,7 @@ func (s *StreamEditor) write(pl *savePlan) ([]byte, error) {
 			// What is read and written is kept for the guard, when it is large.
 			var in io.Reader = r
 			to := []io.Writer{w, h}
-			if n := zf.UncompressedSize64; n > 1<<20 && n < 1<<28 && !loose {
+			if n := zf.UncompressedSize64; n > 1<<20 && n < 1<<29 && n == unpackedSize(zf) && !loose {
 				was, now := bytes.NewBuffer(make([]byte, 0, n)), bytes.NewBuffer(make([]byte, 0, n+n/16))
 				if to = append(to, now); s.sorted != nil && s.sorted.sheet == sheet {
 					was = bytes.NewBuffer(s.sorted.was)

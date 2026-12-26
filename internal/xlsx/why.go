@@ -139,7 +139,8 @@ func holdsFormula(cell string) string {
 
 // origin is the formula that has f's result unknown: f itself, or one it reads.
 func (j *judge) origin(f *formulaAt) CellAt {
-	v := j.cause[j.g.id[f]]
+	i, _ := j.g.idOf(f)
+	v := j.cause[i]
 	if g := j.g.fs[v]; j.cycle[g] && !slices.Contains(j.members, g) {
 		// It reads a circular reference: the first formula in one.
 		in := make(map[*formulaAt]bool, len(j.members))
@@ -152,7 +153,7 @@ func (j *judge) origin(f *formulaAt) CellAt {
 				v = next[0]
 				break
 			}
-			for _, w := range j.g.edges[next[0]] {
+			for _, w := range j.g.next(next[0]) {
 				if !seen[w] {
 					seen[w] = true
 					next = append(next, w)

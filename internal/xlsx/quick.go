@@ -407,15 +407,7 @@ func (s *StreamEditor) settled(k string, edits map[[2]int]*streamCell, nl *newLo
 func (s *StreamEditor) readBack(sheet string, edits map[[2]int]*streamCell, styles map[[2]int]string, xfFmt []uint16) (map[[2]int]grid.Cell, []Refusal, error) {
 	at := slices.Collect(maps.Keys(edits))
 	sort.Slice(at, func(i, j int) bool { return at[i][0] < at[j][0] || at[i][0] == at[j][0] && at[i][1] < at[j][1] })
-	res := map[int]map[int]grid.Cell{}
-	for ref, v := range s.res.results[strings.ToLower(sheet)] {
-		if r, c, ok := grid.ParseCell(ref); ok && edits[[2]int{r, c}] != nil {
-			if res[r] == nil {
-				res[r] = map[int]grid.Cell{}
-			}
-			res[r][c] = v
-		}
-	}
+	res := s.res.results[strings.ToLower(sheet)]
 	var b bytes.Buffer
 	b.WriteString(`<worksheet xmlns:xml="http://www.w3.org/XML/1998/namespace"><sheetData>`)
 	job, row := &sheetJob{sheet: sheet}, 0
@@ -427,7 +419,7 @@ func (s *StreamEditor) readBack(sheet string, edits map[[2]int]*streamCell, styl
 			row = pos[0]
 			b.WriteString(`<row r="` + strconv.Itoa(row) + `">`)
 		}
-		b.Write(job.newCell(pos[0], pos[1], edits[pos], styles[pos], res[pos[0]]))
+		b.Write(job.newCell(pos[0], pos[1], edits[pos], styles[pos], rowResults{res, pos[0]}))
 	}
 	b.WriteString("</row></sheetData></worksheet>")
 	scan := &sheetScan{sheet: sheet, styles: len(xfFmt)}

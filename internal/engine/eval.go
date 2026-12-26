@@ -90,6 +90,7 @@ type Engine struct {
 	arrays map[cellKey]*Arr
 	busy   map[cellKey]bool
 	parsed map[string]parsed
+	before map[string]parsed // see parse
 	texts  textOrder
 	reads  map[string]*textRead
 	// Patterns read, by their texts, and the steps all matches took.
@@ -221,10 +222,20 @@ func (e *Engine) parse(text string) (*node, error) {
 	if p, ok := e.parsed[text]; ok {
 		return p.n, p.err
 	}
-	n, err := Parse(text)
-	e.parsed[text] = parsed{n, err}
-	return n, err
+	p, ok := e.before[text]
+	if !ok {
+		p.n, p.err = Parse(text)
+	}
+	if len(e.parsed) >= parsedMost {
+		e.before, e.parsed = e.parsed, map[string]parsed{}
+	}
+	e.parsed[text] = p
+	return p.n, p.err
 }
+
+// parsedMost is how many formulas are kept as read, and as many from before them: those a
+// column is full of, each with its own row, are read once and are much to keep.
+const parsedMost = 4096
 
 func (e *Engine) evalCell(sheet string, row, col int, text string) (v Value) {
 	defer func(naming, nested int) {

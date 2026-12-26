@@ -481,18 +481,27 @@ func storeResult(m []byte, v grid.Cell) ([]byte, *grid.Range) {
 		return m, nil // no formula in an empty cell
 	}
 	body := m[len(head) : len(m)-len("</c>")]
-	f := formulaEl.Find(body)
+	f, rest := plainFormula(body)
 	if f == nil {
-		return m, nil // no longer a formula
+		if f = formulaEl.Find(body); f == nil {
+			return m, nil // no longer a formula
+		}
+		rest = valueElem.ReplaceAll(bytes.Replace(body, f, nil, 1), nil)
 	}
 	var array *grid.Range
-	if a := refOfF.FindSubmatch(f); a != nil && arrayType.Match(f) {
+	if bytes.HasPrefix(f, []byte("<f>")) {
+		// one of its own cell
+	} else if a := refOfF.FindSubmatch(f); a != nil && arrayType.Match(f) {
 		if rg, err := grid.ParseRange(string(a[1])); err == nil && (rg.Rows() > 1 || rg.Cols() > 1) {
 			array = &rg
 		}
 	}
-	rest := valueElem.ReplaceAll(bytes.Replace(body, f, nil, 1), nil)
-	head = vmAttr.ReplaceAll(typeAttr.ReplaceAll(head, nil), nil)
+	if bytes.Contains(head, []byte(`t="`)) {
+		head = typeAttr.ReplaceAll(head, nil)
+	}
+	if bytes.Contains(head, []byte(`vm="`)) {
+		head = vmAttr.ReplaceAll(head, nil)
+	}
 	typ, val := "", ""
 	switch v.Kind {
 	case grid.Number:
@@ -512,6 +521,7 @@ func storeResult(m []byte, v grid.Cell) ([]byte, *grid.Range) {
 		typ, val = "e", v.Text
 	}
 	var out bytes.Buffer
+	out.Grow(len(head) + len(f) + len(val) + len(rest) + 32)
 	if typ != "" {
 		out.Write(head[:len(head)-1])
 		out.WriteString(` t="` + typ + `">`)
@@ -527,6 +537,27 @@ func storeResult(m []byte, v grid.Cell) ([]byte, *grid.Range) {
 	out.Write(rest)
 	out.WriteString("</c>")
 	return out.Bytes(), array
+}
+
+// plainFormula is the formula in a cell of nothing but <f>…</f> and <v>…</v>, as nearly all
+// are; nil where the formula is to be looked for. rest is what is there besides both: nothing.
+func plainFormula(body []byte) (f, rest []byte) {
+	if !bytes.HasPrefix(body, []byte("<f>")) {
+		return nil, nil
+	}
+	end := bytes.Index(body, []byte("</f>"))
+	if end < 0 {
+		return nil, nil
+	}
+	end += len("</f>")
+	v := body[end:]
+	if len(v) == 0 {
+		return body, nil
+	}
+	if !bytes.HasPrefix(v, []byte("<v>")) || bytes.Index(v, []byte("</v>")) != len(v)-len("</v>") {
+		return nil, nil
+	}
+	return body[:end], nil
 }
 
 var (

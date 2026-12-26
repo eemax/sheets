@@ -433,8 +433,9 @@ func (s *StreamEditor) cellNow(sheet string, row, col int) grid.Cell {
 }
 
 // formulasNow lists the workbook's formulas where they are now.
-func (s *StreamEditor) formulasNow() map[cellKey]*formulaAt {
-	all := map[cellKey]*formulaAt{}
+func (s *StreamEditor) formulasNow() *formulas {
+	all := &formulas{}
+	var room []formulaAt                 // a piece at a time: a million are quicker made so, and found again
 	replaced := map[cellKey]*formulaAt{} // formulas an edit replaced
 	for _, sh := range s.wb.Sheets {
 		sh.Each(sh.Used(), func(r, c int, read *grid.Cell) {
@@ -455,14 +456,18 @@ func (s *StreamEditor) formulasNow() map[cellKey]*formulaAt {
 				if was := s.sorted.wb.Sheet(sh.Name).Get(r, c); was.Formula != "" {
 					nf.notePrior(&formulaAt{pending: was.Pending, stored: valueOf(was), staleRes: staleOf(was)})
 				}
-				all[keyOf(sh.Name, r, c)] = nf
+				all.add(nf)
 				return
 			}
 			text := cell.Formula
 			if len(s.ops) > 0 {
 				text = s.rewrite(text, sh.Name)
 			}
-			all[keyOf(sh.Name, now, c)] = &formulaAt{sheet: sh.Name, row: now, col: c, text: text, pending: cell.Pending, stored: valueOf(cell), staleRes: staleOf(cell), unprefixed: cell.Unprefixed}
+			if len(room) == cap(room) {
+				room = make([]formulaAt, 0, min(256, 2*cap(room)+4))
+			}
+			room = append(room, formulaAt{sheet: sh.Name, row: now, col: c, text: text, pending: cell.Pending, stored: valueOf(cell), staleRes: staleOf(cell), unprefixed: cell.Unprefixed})
+			all.add(&room[len(room)-1])
 		})
 	}
 	for _, sh := range s.wb.Sheets {
@@ -471,7 +476,7 @@ func (s *StreamEditor) formulasNow() map[cellKey]*formulaAt {
 				k := keyOf(sh.Name, pos[0], pos[1])
 				nf := &formulaAt{sheet: sh.Name, row: pos[0], col: pos[1], text: e.v.Formula, pending: true, written: true}
 				nf.notePrior(replaced[k])
-				all[k] = nf
+				all.add(nf)
 			}
 		}
 	}
@@ -856,7 +861,7 @@ func (s *StreamEditor) lines(sheet string, op streamOp) error {
 		hit = func(rg grid.Range) bool { return rg.R1 <= op.to && rg.R2 >= op.from }
 	}
 	rs := s.resolver()
-	before := s.formulasNow()
+	before := s.formulasNow().list
 	s.ops = append(s.ops, op)
 	move := func(r, c int) (int, int, bool) {
 		switch op.kind {
@@ -903,19 +908,18 @@ func (s *StreamEditor) lines(sheet string, op streamOp) error {
 		m := op.moved(f.text, f.sheet)
 		return op.grown(m, f.sheet) != m
 	}
-	keys := slices.Collect(maps.Keys(before))
-	reach := make([]bool, len(keys))
-	sideBySide(len(keys), func(from, to int) {
+	reach := make([]bool, len(before))
+	sideBySide(len(before), func(from, to int) {
 		for i := from; i < to; i++ {
-			f := before[keys[i]]
-			reach[i] = s.recompute[keys[i]] || grows(f) || movedResult(rs, f.sheet, f.row, f.col, f.text, name, hit)
+			f := before[i]
+			reach[i] = len(s.recompute) > 0 && s.recompute[keyOf(f.sheet, f.row, f.col)] || grows(f) || movedResult(rs, f.sheet, f.row, f.col, f.text, name, hit)
 		}
 	})
-	for i, k := range keys {
+	for i, f := range before {
 		if !reach[i] {
 			continue
 		}
-		if k2, ok := rekey(k); ok {
+		if k2, ok := rekey(keyOf(f.sheet, f.row, f.col)); ok {
 			recompute[k2] = true
 		}
 	}
@@ -997,7 +1001,7 @@ func (s *StreamEditor) ExtendTable(sheet string, body grid.Range, n int) {
 	op := streamOp{kind: 'x', sheet: name, r1: body.R1, from: body.R2, to: body.R2 + n, c1: body.C1, c2: body.C2}
 	// A formula that takes in the new rows can change even where they are
 	// empty: MAX(B2:B9-D2:D9) then has a 0 among its values.
-	for _, f := range s.formulasNow() {
+	for _, f := range s.formulasNow().list {
 		if op.formula(f.text, f.sheet) != f.text {
 			s.recompute[keyOf(f.sheet, f.row, f.col)] = true
 		}
@@ -1024,7 +1028,7 @@ func (s *StreamEditor) References(sheet string) []string {
 		}
 		return false
 	}
-	all := s.formulasNow()
+	all := s.formulasNow().list
 	var fs []*formulaAt
 	for _, f := range all {
 		if !strings.EqualFold(f.sheet, sheet) && refers(f.text) {

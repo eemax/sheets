@@ -313,7 +313,7 @@ const tableNote = "it reads a table of another workbook, which Excel finds only 
 // they cannot be known, but for those of formulas an edit reached: they are
 // not replaced by the #REF! of a closed workbook's table either.
 func (p *calcPlan) keepLinked(fs []*formulaAt, rs *resolver, reached map[*formulaAt]bool) {
-	p.kept = func(f *formulaAt) bool { return f.pending && !reached[f] && f.staleRes.Kind != grid.Empty }
+	p.kept = func(f *formulaAt) bool { return f.pending && !reached[f] && f.staleRes != nil }
 	for _, f := range fs {
 		if p.kept(f) && rs.linkedTable(calcOf(f), f.sheet) {
 			if p.veto == nil {

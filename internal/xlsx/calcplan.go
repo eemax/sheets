@@ -24,6 +24,8 @@ type calcPlan struct {
 	// freezes tells whether a formula not in frozen is to be, when it is
 	// come to; nil when frozen has them all.
 	freezes func(f *formulaAt) bool
+	// frozenNow says it of every formula, in place of both; nil where it does not.
+	frozenNow func(f *formulaAt) bool
 	// veto are formulas the engine is not to be trusted with here, and
 	// why.
 	veto map[*formulaAt]string

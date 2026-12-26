@@ -396,7 +396,7 @@ type ownFormula struct {
 }
 
 func newDepIndex() *depIndex {
-	return &depIndex{cells: map[cellKey][]int{}, columns: map[cellKey]*rowTree{}, wide: map[string]map[grid.Range][]int{}}
+	return &depIndex{columns: map[cellKey]*rowReaders{}, wide: map[string]map[grid.Range][]int{}}
 }
 
 // readingOf is what the formulas of a workbook as opened read: was, where that
@@ -570,6 +570,7 @@ func (r *reading) with(fs map[cellKey]*formulaAt) *reading {
 			top.x.add(id, ref.Sheet, ref.Range)
 		}
 	}
+	top.x.ready()
 	return &out
 }
 
@@ -607,41 +608,19 @@ func (r *reading) reached(changed *Marks, isFormula func(cellKey) bool) map[cell
 type walk struct {
 	x     *depIndex
 	found func(id int)
-	nodes map[treeNode]bool
+	taken map[*rowReaders]*unread
 	wide  map[string]map[grid.Range]bool
 }
 
-type treeNode struct {
-	t    *rowTree
-	node int
-}
-
 func (w *walk) readers(k cellKey) {
-	for _, id := range w.x.cells[k] {
-		w.found(id)
-	}
 	if t := w.x.columns[cellKey{k.sheet, 0, k.col}]; t != nil {
-		if w.nodes == nil {
-			w.nodes = map[treeNode]bool{}
+		if w.taken[t] == nil {
+			if w.taken == nil {
+				w.taken = map[*rowReaders]*unread{}
+			}
+			w.taken[t] = &unread{}
 		}
-		node, nlo, nhi := 1, 1, rowSpan
-		for {
-			if ids := t.nodes[node]; len(ids) > 0 && !w.nodes[treeNode{t, node}] {
-				w.nodes[treeNode{t, node}] = true
-				for _, id := range ids {
-					w.found(id)
-				}
-			}
-			if nlo == nhi {
-				break
-			}
-			mid := (nlo + nhi) / 2
-			if k.row <= mid {
-				node, nhi = 2*node, mid
-			} else {
-				node, nlo = 2*node+1, mid+1
-			}
-		}
+		t.readers(k.row, w.taken[t], w.found)
 	}
 	for rg, ids := range w.x.wide[k.sheet] {
 		if !rg.Contains(k.row, k.col) || w.wide[k.sheet][rg] {

@@ -1,6 +1,7 @@
 package xlsx
 
 import (
+	"slices"
 	"sort"
 	"strings"
 
@@ -20,21 +21,24 @@ import (
 // formula, and reachability is unchanged.
 
 type cycleGraph struct {
-	edges [][]int32 // node → successors; formulas first, then tree nodes
-	n     int       // formulas
+	// Nodes are the formulas first, then those of the trees. What a formula reads is in one
+	// list for all of them, from its place in from to the next one's; what a tree node leads to
+	// is in kids (none: -1).
+	reads []int32
+	from  []int32
+	kids  [][2]int32
+	n     int // formulas
 	fs    []*formulaAt
-	id    map[*formulaAt]int
-	at    map[cellKey]int     // the formula each cell shows the result of
+	at    byCell[int32]       // the formula each cell shows the result of, and one more
 	fills map[*formulaAt]bool // array formulas over several cells
 	loose bool                // some formula may read more than its edges tell (INDIRECT)
 }
 
 // columnTree is a segment tree over the formulas of one column, by row.
 type columnTree struct {
-	rows  []int // sorted rows of the column's formulas
-	ids   []int // formula at each row
-	base  int   // node number of the tree's root
-	nodes int   // tree nodes, numbered base, base+1, ...
+	rows []int32 // sorted rows of the column's formulas
+	ids  []int32 // formula at each row
+	base int     // node number of the tree's root; what is under it follows
 }
 
 // newCycleGraph builds the graph of what formulas read: an edge from a
@@ -42,24 +46,24 @@ type columnTree struct {
 // The cells an array formula fills stand for that formula (arrays gives a
 // sheet's).
 func newCycleGraph(fs []*formulaAt, deps func(i int, f *formulaAt) ([]formula.Ref, bool), arrays func(sheet string) []grid.Range) *cycleGraph {
-	g := &cycleGraph{n: len(fs), fs: fs, id: map[*formulaAt]int{}, at: map[cellKey]int{}, fills: map[*formulaAt]bool{}}
-	g.edges = make([][]int32, len(fs))
-	at := g.at
+	g := &cycleGraph{n: len(fs), fs: fs, fills: map[*formulaAt]bool{}}
 	cols := map[cellKey]*columnTree{}
-	has := func(k cellKey) bool { _, ok := at[k]; return ok }
-	add := func(k cellKey, i int) {
-		at[k] = i
-		c := cellKey{k.sheet, 0, k.col}
+	key, name := "", ""
+	add := func(sheet string, row, col, i int) {
+		g.at.set(sheet, row, col, int32(i)+1)
+		if sheet != name {
+			name, key = sheet, strings.ToLower(sheet)
+		}
+		c := cellKey{key, 0, col}
 		t := cols[c]
 		if t == nil {
 			t = &columnTree{}
 			cols[c] = t
 		}
-		t.rows, t.ids = append(t.rows, k.row), append(t.ids, i)
+		t.rows, t.ids = append(t.rows, int32(row)), append(t.ids, int32(i))
 	}
 	for i, f := range fs {
-		g.id[f] = i
-		add(keyOf(f.sheet, f.row, f.col), i)
+		add(f.sheet, f.row, f.col, i)
 	}
 	asked := map[string]bool{}
 	for _, f := range fs {
@@ -68,15 +72,15 @@ func newCycleGraph(fs []*formulaAt, deps func(i int, f *formulaAt) ([]formula.Re
 		}
 		asked[f.sheet] = true
 		for _, a := range arrays(f.sheet) {
-			i, ok := at[keyOf(f.sheet, a.R1, a.C1)]
-			if !ok || a.Rows()*a.Cols() < 2 {
+			i := g.at.get(f.sheet, a.R1, a.C1) - 1
+			if i < 0 || a.Rows()*a.Cols() < 2 {
 				continue
 			}
 			g.fills[fs[i]] = true
 			for r := a.R1; r <= a.R2; r++ {
 				for c := a.C1; c <= a.C2; c++ {
-					if k := keyOf(f.sheet, r, c); !has(k) {
-						add(k, i)
+					if g.at.get(f.sheet, r, c) == 0 {
+						add(f.sheet, r, c, int(i))
 					}
 				}
 			}
@@ -84,25 +88,32 @@ func newCycleGraph(fs []*formulaAt, deps func(i int, f *formulaAt) ([]formula.Re
 	}
 	sheetCols := map[string][]int{} // columns holding formulas, by sheet
 	for k, t := range cols {
-		sort.Sort(byRow{t})
-		t.base = len(g.edges)
-		t.nodes = 4 * len(t.rows)
-		g.edges = append(g.edges, make([][]int32, t.nodes)...)
+		if !slices.IsSorted(t.rows) {
+			sort.Sort(byRow{t})
+		}
+		t.base = g.n + len(g.kids)
+		g.kids = append(g.kids, make([][2]int32, 2*len(t.rows)-1)...)
 		g.build(t, 0, 0, len(t.rows)-1)
 		sheetCols[k.sheet] = append(sheetCols[k.sheet], k.col)
 	}
 	for _, cs := range sheetCols {
 		sort.Ints(cs) // so that of two reasons the same one is given each time
 	}
+	lower := map[string]string{}
+	g.from = make([]int32, len(fs)+1)
 	for i, f := range fs {
 		refs, whole := deps(i, f)
 		g.loose = g.loose || !whole
 		for _, r := range refs {
-			sheet := strings.ToLower(r.Sheet)
+			sheet, ok := lower[r.Sheet]
+			if !ok {
+				sheet = strings.ToLower(r.Sheet)
+				lower[r.Sheet] = sheet
+			}
 			rg := r.Range
 			if rg.R1 == rg.R2 && rg.C1 == rg.C2 {
-				if j, ok := at[cellKey{sheet, rg.R1, rg.C1}]; ok {
-					g.edges[i] = append(g.edges[i], int32(j))
+				if j := g.at.get(sheet, rg.R1, rg.C1); j > 0 {
+					g.reads = append(g.reads, j-1)
 				}
 				continue
 			}
@@ -111,15 +122,45 @@ func newCycleGraph(fs []*formulaAt, deps func(i int, f *formulaAt) ([]formula.Re
 					continue
 				}
 				t := cols[cellKey{sheet, 0, c}]
-				lo := sort.SearchInts(t.rows, rg.R1)
-				hi := sort.SearchInts(t.rows, rg.R2+1) - 1
-				if lo <= hi {
-					g.cover(i, t, 0, 0, len(t.rows)-1, lo, hi)
+				lo, _ := slices.BinarySearch(t.rows, int32(rg.R1))
+				hi, _ := slices.BinarySearch(t.rows, int32(rg.R2)+1)
+				if hi--; lo <= hi {
+					g.cover(t, 0, 0, len(t.rows)-1, lo, hi)
 				}
 			}
 		}
+		g.from[i+1] = int32(len(g.reads))
 	}
 	return g
+}
+
+// nodes is how many there are.
+func (g *cycleGraph) nodes() int { return g.n + len(g.kids) }
+
+// next are the nodes that one leads to.
+func (g *cycleGraph) next(v int32) []int32 {
+	if int(v) < g.n {
+		return g.reads[g.from[v]:g.from[v+1]]
+	}
+	kids := &g.kids[int(v)-g.n]
+	if kids[1] < 0 {
+		return kids[:1]
+	}
+	return kids[:]
+}
+
+// idOf is the node of a formula of the graph.
+func (g *cycleGraph) idOf(f *formulaAt) (int, bool) {
+	i := int(g.at.get(f.sheet, f.row, f.col)) - 1
+	return i, i >= 0 && g.fs[i] == f
+}
+
+// formulaIn is the formula in a cell itself.
+func (g *cycleGraph) formulaIn(sheet string, row, col int) *formulaAt {
+	if i := g.at.get(sheet, row, col) - 1; i >= 0 && g.fs[i].row == row && g.fs[i].col == col {
+		return g.fs[i]
+	}
+	return nil
 }
 
 // filled tells whether a cell holds part of the result of an array formula
@@ -128,8 +169,8 @@ func (g *cycleGraph) filled(sheet string, row, col int) bool {
 	if len(g.fills) == 0 {
 		return false
 	}
-	i, ok := g.at[keyOf(sheet, row, col)]
-	return ok && (g.fs[i].row != row || g.fs[i].col != col)
+	i := g.at.get(sheet, row, col) - 1
+	return i >= 0 && (g.fs[i].row != row || g.fs[i].col != col)
 }
 
 // cycles finds the formulas in a circular reference, and those reading
@@ -139,7 +180,7 @@ func (g *cycleGraph) cycles() (reaching map[*formulaAt]bool, cycle []*formulaAt)
 	// Tarjan's strongly connected components; each component comes out
 	// after every component it reaches, so "reaches a cycle" is known for
 	// its successors by then.
-	n := len(g.edges)
+	n := g.nodes()
 	index := make([]int32, n)
 	low := make([]int32, n)
 	comp := make([]int32, n)
@@ -166,8 +207,8 @@ func (g *cycleGraph) cycles() (reaching map[*formulaAt]bool, cycle []*formulaAt)
 		for len(call) > 0 {
 			fr := &call[len(call)-1]
 			v := fr.v
-			if fr.edge < len(g.edges[v]) {
-				w := g.edges[v][fr.edge]
+			if to := g.next(v); fr.edge < len(to) {
+				w := to[fr.edge]
 				fr.edge++
 				if index[w] < 0 {
 					index[w], low[w] = next, next
@@ -204,13 +245,13 @@ func (g *cycleGraph) cycles() (reaching map[*formulaAt]bool, cycle []*formulaAt)
 			}
 			inCycle := len(members) > 1
 			if !inCycle {
-				for _, w := range g.edges[v] {
+				for _, w := range g.next(v) {
 					inCycle = inCycle || w == v
 				}
 			}
 			reaches := inCycle
 			for _, m := range members {
-				for _, w := range g.edges[m] {
+				for _, w := range g.next(m) {
 					if c := comp[w]; c >= 0 && c != id && compReaches[c] {
 						reaches = true
 					}
@@ -242,31 +283,33 @@ func (g *cycleGraph) cycles() (reaching map[*formulaAt]bool, cycle []*formulaAt)
 }
 
 // build links tree node k (covering formulas lo..hi of t) to its children,
-// or at a leaf to the formula.
+// or at a leaf to the formula. The left one follows it, and the right one all under that.
 func (g *cycleGraph) build(t *columnTree, k, lo, hi int) {
-	node := t.base + k
+	kids := &g.kids[t.base+k-g.n]
 	if lo == hi {
-		g.edges[node] = append(g.edges[node], int32(t.ids[lo]))
+		*kids = [2]int32{t.ids[lo], -1}
 		return
 	}
 	mid := (lo + hi) / 2
-	g.edges[node] = append(g.edges[node], int32(t.base+2*k+1), int32(t.base+2*k+2))
-	g.build(t, 2*k+1, lo, mid)
-	g.build(t, 2*k+2, mid+1, hi)
+	left, right := k+1, k+2*(mid-lo+1)
+	*kids = [2]int32{int32(t.base + left), int32(t.base + right)}
+	g.build(t, left, lo, mid)
+	g.build(t, right, mid+1, hi)
 }
 
-// cover links formula i to the tree nodes that cover formulas lo..hi.
-func (g *cycleGraph) cover(i int, t *columnTree, k, nlo, nhi, lo, hi int) {
+// cover has the formula whose edges are being listed lead to the tree nodes that cover
+// formulas lo..hi.
+func (g *cycleGraph) cover(t *columnTree, k, nlo, nhi, lo, hi int) {
 	if hi < nlo || nhi < lo {
 		return
 	}
 	if lo <= nlo && nhi <= hi {
-		g.edges[i] = append(g.edges[i], int32(t.base+k))
+		g.reads = append(g.reads, int32(t.base+k))
 		return
 	}
 	mid := (nlo + nhi) / 2
-	g.cover(i, t, 2*k+1, nlo, mid, lo, hi)
-	g.cover(i, t, 2*k+2, mid+1, nhi, lo, hi)
+	g.cover(t, k+1, nlo, mid, lo, hi)
+	g.cover(t, k+2*(mid-nlo+1), mid+1, nhi, lo, hi)
 }
 
 type byRow struct{ t *columnTree }

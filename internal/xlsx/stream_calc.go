@@ -56,10 +56,11 @@ func (s *StreamEditor) calcState() calcState {
 		s.known = nil // formulas moved: all of them are looked at
 	}
 	if s.known != nil {
-		return calcState{late: s.st != nil && s.st.late, budget: s.budget, known: s.known, rs: s.facts.reads.rs, changed: &s.changed, order: s.sheetOrder, calcFile: s.calcBook, within: s.withinArray, oneCell: s.oneCellArray, date1904: s.wb.Date1904}
+		return calcState{late: s.st != nil && s.st.late, budget: s.budget, known: s.known, rs: s.facts.reads.rs, changed: &s.changed, order: s.sheetOrder, calcFile: s.calcBook(nil), within: s.withinArray, oneCell: s.oneCellArray, date1904: s.wb.Date1904}
 	}
-	return calcState{late: s.st != nil && s.st.late, budget: s.budget, was: s.st.told(), formulas: s.formulasNow(), rs: s.resolver(), changed: &s.changed, carried: s.carried, recompute: s.recompute, shown: s.shown(),
-		edited: len(s.ops) > 0, order: s.sheetOrder, calcFile: s.calcBook, multi: s.multiArray, within: s.withinArray, oneCell: s.oneCellArray, deferArrays: s.laysOut, date1904: s.wb.Date1904}
+	all := s.formulasNow()
+	return calcState{late: s.st != nil && s.st.late, budget: s.budget, was: s.st.told(), formulas: all, rs: s.resolver(), changed: &s.changed, carried: s.carried, recompute: s.recompute, shown: s.shown(),
+		edited: len(s.ops) > 0, order: s.sheetOrder, calcFile: s.calcBook(all), multi: s.multiArray, within: s.withinArray, oneCell: s.oneCellArray, deferArrays: s.laysOut, date1904: s.wb.Date1904}
 }
 
 // unfollowed are functions whose inputs cannot be read off their
@@ -78,44 +79,41 @@ func setOf(s string) map[string]bool {
 
 // calcBook builds the calculation workbook for the formulas being
 // computed (see above).
-func (s *StreamEditor) calcBook(list []*formulaAt, rs *resolver, computing map[*formulaAt]bool) (engine.Book, calcPlan, error) {
+// all are the formulas of the workbook, nil where only those that a change reaches are looked at.
+func (s *StreamEditor) calcBook(all *formulas) func(list []*formulaAt, rs *resolver, computing map[*formulaAt]bool) (engine.Book, calcPlan, error) {
+	return func(_ []*formulaAt, rs *resolver, computing map[*formulaAt]bool) (engine.Book, calcPlan, error) {
+		return s.calcBookOf(all, rs, computing)
+	}
+}
+
+func (s *StreamEditor) calcBookOf(all *formulas, rs *resolver, computing map[*formulaAt]bool) (engine.Book, calcPlan, error) {
 	// The plan is made here: what is frozen (taken at its stored result)
 	// is decided below, for what the formulas computed read.
-	plan := calcPlan{frozen: map[*formulaAt]bool{}, veto: map[*formulaAt]string{}}
-	at := map[cellKey]*formulaAt{}
-	for _, f := range list {
-		at[keyOf(f.sheet, f.row, f.col)] = f
+	plan := calcPlan{veto: map[*formulaAt]string{}}
+	find := func(k cellKey) *formulaAt { return s.known.at(k) }
+	if all != nil {
+		find = all.get
 	}
-	find := func(k cellKey) *formulaAt { return at[k] }
-	if s.known != nil {
-		find = s.known.at
+	cells := &byCell[cellEntry]{}
+	included := func(f *formulaAt) bool {
+		return cells.get(f.sheet, f.row, f.col) == cellEntry{f: f}
 	}
-	cells := map[cellKey]cellEntry{}
-	included := map[*formulaAt]bool{}
-	// What the formulas included read: their ranges; the rows of each
+	// What the formulas included read: the rows of each
 	// column read so far (each is read once), and the rows holding an error
 	// the calculator cannot hold.
-	type sheetRange struct {
-		sheet string // lower-cased
-		rg    grid.Range
-	}
 	type colKey struct {
 		sheet string // lower-cased
 		col   int
 	}
-	reads := map[*formulaAt][]sheetRange{}
 	covered := map[colKey]*rowSpans{}
 	checked := map[colKey]int{}
 	var queue []*formulaAt
 	arrays := map[string]*arrayIndex{} // by lower-cased sheet
 	include := func(f *formulaAt) {
-		if included[f] {
+		if included(f) {
 			return
 		}
-		included[f] = true
-		delete(plan.frozen, f)
-		k := keyOf(f.sheet, f.row, f.col)
-		cells[k] = cellEntry{formula: calcOf(f)}
+		cells.set(f.sheet, f.row, f.col, cellEntry{f: f})
 		queue = append(queue, f)
 	}
 	var start []*formulaAt
@@ -180,7 +178,6 @@ func (s *StreamEditor) calcBook(list []*formulaAt, rs *resolver, computing map[*
 			if arrays[lower] == nil {
 				arrays[lower] = newArrayIndex(s.arraysNow(sheet))
 			}
-			reads[f] = append(reads[f], sheetRange{lower, rg})
 			// A sample of the stored results read, spread over each
 			// column, is computed again and checked (see crossCheck).
 			step := max(1, used.Rows()/crossCheck)
@@ -190,10 +187,10 @@ func (s *StreamEditor) calcBook(list []*formulaAt, rs *resolver, computing map[*
 					covered[ck] = &rowSpans{}
 				}
 				for _, part := range covered[ck].missing(rg.R1, rg.R2) {
-					s.eachNow(sheet, grid.Range{R1: part[0], C1: c, R2: part[1], C2: c}, func(r, c int, v grid.Cell) {
+					s.eachNow(sheet, grid.Range{R1: part[0], C1: c, R2: part[1], C2: c}, func(r, c int, v *grid.Cell) {
 						k := cellKey{lower, r, c}
 						if v.Formula == "" {
-							cells[k] = cellEntry{v: v}
+							cells.set(lower, r, c, cellEntry{v: v})
 							// Part of an array formula's result: that formula's.
 							if a, ok := arrays[lower].at(r, c); ok {
 								if g := find(cellKey{lower, a.R1, a.C1}); g != nil && (computing[g] || g.pending) {
@@ -220,9 +217,8 @@ func (s *StreamEditor) calcBook(list []*formulaAt, rs *resolver, computing map[*
 								return
 							}
 						}
-						if !included[g] {
-							plan.frozen[g] = true
-							cells[k] = cellEntry{v: g.stored, kept: g}
+						if !included(g) {
+							cells.set(lower, r, c, cellEntry{v: &g.stored, f: g})
 						}
 					})
 					covered[ck].add(part[0], part[1])
@@ -232,12 +228,14 @@ func (s *StreamEditor) calcBook(list []*formulaAt, rs *resolver, computing map[*
 	}
 
 	if s.known != nil {
-		for f := range included {
-			plan.read = append(plan.read, f)
-		}
-		for f := range plan.frozen {
-			plan.read = append(plan.read, f)
-		}
+		cells.each(func(e cellEntry) {
+			if e.f != nil {
+				plan.read = append(plan.read, e.f)
+			}
+		})
+	}
+	plan.frozenNow = func(f *formulaAt) bool {
+		return cells.get(f.sheet, f.row, f.col) == cellEntry{v: &f.stored, f: f}
 	}
 
 	book := &cellsBook{keptValues: keptValues{s.wb.Linked}, cells: cells, sheets: map[string]string{}, used: s.usedNow, rs: rs, arrays: s.arraysNow, hidden: s.hiddenNow, filtered: s.filterOn,
@@ -250,14 +248,14 @@ func (s *StreamEditor) calcBook(list []*formulaAt, rs *resolver, computing map[*
 	}
 	plan.native = nativeAggregates(func(n string) bool { return s.wb.Sheet(n) != nil }, s.usedNow, func(j *judge, sheet string, r, c int) (grid.Cell, bool) {
 		k := keyOf(sheet, r, c)
-		e, ok := cells[k]
+		e := cells.get(k.sheet, r, c)
 		switch {
-		case !ok:
+		case e == cellEntry{}:
 			return grid.Cell{}, true
-		case e.formula == "":
-			return e.v, true
+		case e.v != nil:
+			return *e.v, true
 		}
-		if g := find(k); g != nil && included[g] {
+		if g := find(k); g != nil && included(g) {
 			res := j.result(g)
 			return res.v, res.err == nil
 		}
@@ -273,7 +271,7 @@ type cellsBook struct {
 	// read tells whether a cell was read from the file: what none of the
 	// formulas was seen to read is not known to be blank.
 	read   func(sheet string, row, col int) bool
-	cells  map[cellKey]cellEntry
+	cells  *byCell[cellEntry]
 	sheets map[string]string // lower-cased name to name
 	used   func(sheet string) grid.Range
 	rs     *resolver
@@ -413,29 +411,33 @@ func (s *StreamEditor) arraysNow(sheet string) []grid.Range {
 
 func (b *cellsBook) arraysIn(sheet string) []grid.Range { return b.arrays(sheet) }
 
+// cellEntry is what a cell the formulas read has: a value, a formula to compute, or the
+// stored result of a formula, not computed again.
 type cellEntry struct {
-	v       grid.Cell
-	formula string     // to compute, as the calculator reads it
-	kept    *formulaAt // the formula v is the stored result of, not computed again
+	v *grid.Cell
+	f *formulaAt
 }
 
 func (b *cellsBook) Cell(sheet string, row, col int) (engine.Value, string) {
-	k := keyOf(sheet, row, col)
-	e, ok := b.cells[k]
-	if !ok && b.read != nil && !b.read(k.sheet, row, col) {
+	e := b.cells.get(sheet, row, col)
+	switch {
+	case e.v != nil:
+		return cellToCalc(*e.v), ""
+	case e.f != nil:
+		if calc := calcOf(e.f); calc != "" {
+			return engine.Value{}, calc
+		}
+	case b.read != nil && !b.read(strings.ToLower(sheet), row, col):
 		return engine.Unknown("it reads " + grid.FormatRef(sheet, grid.Range{R1: row, C1: col, R2: row, C2: col}) + ", which a streaming edit did not see it would"), ""
 	}
-	if e.formula != "" {
-		return engine.Value{}, e.formula
-	}
-	return cellToCalc(e.v), ""
+	return cellToCalc(grid.Cell{}), ""
 }
 
 // KeptFormula is the formula of a cell given as its stored result: SUBTOTAL
 // leaves out those that hold one themselves.
 func (b *cellsBook) KeptFormula(sheet string, row, col int) string {
-	if e := b.cells[keyOf(sheet, row, col)]; e.kept != nil {
-		return calcOf(e.kept)
+	if e := b.cells.get(sheet, row, col); e.v != nil && e.f != nil {
+		return calcOf(e.f)
 	}
 	return ""
 }
@@ -526,7 +528,7 @@ func hasFn(f string, fns ...string) bool {
 }
 
 // eachNow calls fn with every non-empty cell of a range as it is now.
-func (s *StreamEditor) eachNow(sheet string, rg grid.Range, fn func(r, c int, v grid.Cell)) {
+func (s *StreamEditor) eachNow(sheet string, rg grid.Range, fn func(r, c int, v *grid.Cell)) {
 	sh := s.wb.Sheet(sheet)
 	edits := s.edits[strings.ToLower(sheet)]
 	for r := rg.R1; r <= rg.R2; r++ {
@@ -534,7 +536,7 @@ func (s *StreamEditor) eachNow(sheet string, rg grid.Range, fn func(r, c int, v 
 		for c := rg.C1; c <= rg.C2; c++ {
 			if e, ok := edits[[2]int{r, c}]; ok {
 				if v := s.cellNow(sheet, r, c); !v.IsEmpty() || e.v.Formula != "" {
-					fn(r, c, v)
+					fn(r, c, &v)
 				}
 				continue
 			}
@@ -551,11 +553,12 @@ func (s *StreamEditor) eachNow(sheet string, rg grid.Range, fn func(r, c int, v 
 			if x == nil || x.IsEmpty() {
 				continue
 			}
-			v := *x
-			if v.Formula != "" && len(s.ops) > 0 {
+			if x.Formula != "" && len(s.ops) > 0 {
+				v := *x
 				v.Formula = s.rewrite(v.Formula, sh.Name)
+				x = &v
 			}
-			fn(r, c, v)
+			fn(r, c, x)
 		}
 	}
 }

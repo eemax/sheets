@@ -267,7 +267,7 @@ func (t *Tracer) SpreadBut(sources []Source, stop map[At]bool) map[At]int {
 // neither reached nor followed through: what moves them is not what reaches
 // them (a formula whose value held, a formula another change moved).
 func (t *Tracer) SpreadUnless(sources []Source, blocked func(At) bool) map[At]int {
-	x := &depIndex{cells: map[cellKey][]int{}, columns: map[cellKey]*rowTree{}, wide: map[string]map[grid.Range][]int{}}
+	x := newDepIndex()
 	for id, refs := range t.refs {
 		for _, r := range refs {
 			x.add(id, r.Sheet, r.Range)
@@ -648,7 +648,7 @@ func (t *Tracer) SpreadAll(sources []Source, limit int) map[At]Reach {
 // neither reached nor followed through (see SpreadUnless).
 func (t *Tracer) SpreadAllUnless(sources []Source, limit int, blocked func(At) bool) map[At]Reach {
 	if t.idx == nil {
-		t.idx = &depIndex{cells: map[cellKey][]int{}, columns: map[cellKey]*rowTree{}, wide: map[string]map[grid.Range][]int{}}
+		t.idx = newDepIndex()
 		for id, refs := range t.refs {
 			for _, r := range refs {
 				t.idx.add(id, r.Sheet, r.Range)

@@ -43,7 +43,6 @@ type judge struct {
 	// leave tells of the formulas left out before, which are not tried again; nil: none.
 	leave func(f *formulaAt) bool
 	did   int // how many of fresh have a result
-	at    map[cellKey]*formulaAt
 	// oneCell tells whether a cell anchors a legacy array formula in one
 	// cell (see oneCellNote); nil where none is told.
 	oneCell func(sheet string, row, col int) bool
@@ -54,14 +53,16 @@ type judge struct {
 	// where none is told.
 	dynamic func(sheet string, row, col int) bool
 
-	work    *work.Work // which is told how far it is
-	evals   map[*formulaAt]*judged
-	asking  map[*formulaAt]bool // being computed by doubt
-	statics []*string           // per formula: what static says
-	out     []int8              // per node: 0 not asked, 1 reads another workbook, 2 does not (see outside)
-	state   []int8              // per node: 0 not seen, 1 holds, 2 does not, 3 working
-	why     []string            // per node that does not hold: why
-	cause   []int32             // and which node it comes from, itself or one it reads
+	work    *work.Work             // which is told how far it is
+	evals   []*judged              // by formula of the graph
+	others  map[*formulaAt]*judged // and of others
+	asking  map[*formulaAt]bool    // being computed by doubt
+	statics []string               // per formula: what static says, of those it was asked of
+	asked   []bool
+	out     []int8           // per node: 0 not asked, 1 reads another workbook, 2 does not (see outside)
+	state   []int8           // per node: 0 not seen, 1 holds, 2 does not, 3 working
+	why     map[int32]string // per node that does not hold: why
+	cause   []int32          // and which node it comes from, itself or one it reads
 }
 
 // judged is the engine's answer for a formula: a value, or err with a
@@ -79,16 +80,13 @@ func newJudge(eng *engine.Engine, g *cycleGraph, rs *resolver, fresh map[*formul
 	stored func(*formulaAt) (grid.Cell, bool), deadline time.Time) *judge {
 	cycle, members := g.cycles()
 	j := &judge{work: work.Now(), eng: eng, g: g, cycle: cycle, members: members, rs: rs, fresh: fresh, frozen: plan.frozen, veto: plan.veto, plan: plan, native: plan.native, stored: stored,
-		deadline: deadline, at: map[cellKey]*formulaAt{}, evals: map[*formulaAt]*judged{}, asking: map[*formulaAt]bool{}, state: make([]int8, len(g.edges)), why: make([]string, len(g.edges)), cause: make([]int32, len(g.edges))}
-	for _, f := range g.fs {
-		j.at[keyOf(f.sheet, f.row, f.col)] = f
-	}
+		deadline: deadline, evals: make([]*judged, g.n), others: map[*formulaAt]*judged{}, asking: map[*formulaAt]bool{}, state: make([]int8, g.nodes()), why: map[int32]string{}, cause: make([]int32, g.nodes())}
 	eng.Watch = func() bool {
 		work.Poll()
 		return j.over()
 	}
 	eng.Override = func(sheet string, row, col int) (engine.Value, bool) {
-		f := j.at[keyOf(sheet, row, col)]
+		f := g.formulaIn(sheet, row, col)
 		if f == nil {
 			return engine.Value{}, false
 		}
@@ -115,6 +113,9 @@ func newJudge(eng *engine.Engine, g *cycleGraph, rs *resolver, fresh map[*formul
 
 // isFrozen tells whether f is taken at its stored result.
 func (j *judge) isFrozen(f *formulaAt) bool {
+	if j.plan.frozenNow != nil {
+		return j.plan.frozenNow(f)
+	}
 	is, known := j.frozen[f]
 	if !known && j.plan.freezes != nil {
 		is = j.plan.freezes(f)
@@ -133,7 +134,7 @@ func (j *judge) mayDoubt(f *formulaAt) bool {
 // doubt says why the engine's answer for f does not hold, by itself: what f
 // reads is asked in turn, as the engine reads it.
 func (j *judge) doubt(f *formulaAt) string {
-	if i, ok := j.g.id[f]; ok {
+	if i, ok := j.g.idOf(f); ok {
 		if why := j.static(i); why != "" {
 			return why
 		}
@@ -160,13 +161,13 @@ func refOf(f *formulaAt) string {
 // outside tells whether f, whose answer does not hold, reads another
 // workbook, itself or through formulas whose answers do not hold either.
 func (j *judge) outside(f *formulaAt) bool {
-	if r := j.evals[f]; r != nil && r.err != nil && strings.Contains(r.note, "another workbook") {
+	if r := j.evalOf(f); r != nil && r.err != nil && strings.Contains(r.note, "another workbook") {
 		return true // read where the graph has no edge for it
 	}
 	if j.out == nil {
-		j.out = make([]int8, len(j.g.edges))
+		j.out = make([]int8, j.g.nodes())
 	}
-	i, ok := j.g.id[f]
+	i, ok := j.g.idOf(f)
 	return ok && j.outsideNode(i)
 }
 
@@ -185,7 +186,7 @@ func (j *judge) outsideNode(v int) bool {
 			return true
 		}
 	}
-	for _, w := range j.g.edges[v] {
+	for _, w := range j.g.next(int32(v)) {
 		if j.outsideNode(int(w)) {
 			j.out[v] = 1
 			return true
@@ -196,7 +197,7 @@ func (j *judge) outsideNode(v int) bool {
 
 // result is the engine's answer for f, computed once.
 func (j *judge) result(f *formulaAt) *judged {
-	if r, ok := j.evals[f]; ok {
+	if r := j.evalOf(f); r != nil {
 		return r
 	}
 	var r *judged
@@ -221,7 +222,7 @@ func (j *judge) result(f *formulaAt) *judged {
 		if r.err == nil {
 			why := j.tooLarge(f)
 			if why == "" && first && j.mayDoubt(f) {
-				if i, ok := j.g.id[f]; ok {
+				if i, ok := j.g.idOf(f); ok {
 					why = j.static(i)
 				}
 				if why == "" {
@@ -241,8 +242,20 @@ func (j *judge) result(f *formulaAt) *judged {
 			}
 		}
 	}
-	j.evals[f] = r
+	if i, ok := j.g.idOf(f); ok {
+		j.evals[i] = r
+	} else {
+		j.others[f] = r
+	}
 	return r
+}
+
+// evalOf is what result gave of f, nil before.
+func (j *judge) evalOf(f *formulaAt) *judged {
+	if i, ok := j.g.idOf(f); ok {
+		return j.evals[i]
+	}
+	return j.others[f]
 }
 
 // judgedOf reads an engine value: unknown ones carry why.
@@ -261,14 +274,14 @@ func judgedOf(v engine.Value) *judged {
 // holds reports whether the engine's answer for f can be trusted;
 // reason says why not.
 func (j *judge) holds(f *formulaAt) (bool, string) {
-	i, ok := j.g.id[f]
+	i, ok := j.g.idOf(f)
 	if !ok {
 		return false, "not a formula sheets knows of"
 	}
 	if j.node(i) {
 		return true, ""
 	}
-	return false, j.why[i]
+	return false, j.why[int32(i)]
 }
 
 func (j *judge) node(v int) bool {
@@ -288,7 +301,7 @@ func (j *judge) node(v int) bool {
 	// engine's answer for this formula would be built on it.
 	why := j.static(v)
 	if why == "" {
-		for _, w := range j.g.edges[v] {
+		for _, w := range j.g.next(int32(v)) {
 			if !j.node(int(w)) {
 				why, j.cause[v] = j.why[w], j.cause[w]
 				if int(w) < j.g.n && !strings.HasPrefix(why, "it reads ") {
@@ -302,11 +315,11 @@ func (j *judge) node(v int) bool {
 	if why == "" {
 		why = j.check(v)
 	}
-	j.why[v] = why
 	if why == "" {
 		j.state[v] = 1
 		return true
 	}
+	j.why[int32(v)] = why
 	j.state[v] = 2
 	return false
 }
@@ -318,13 +331,12 @@ func (j *judge) static(v int) string {
 		return ""
 	}
 	if j.statics == nil {
-		j.statics = make([]*string, j.g.n)
+		j.statics, j.asked = make([]string, j.g.n), make([]bool, j.g.n)
 	}
-	if j.statics[v] == nil {
-		why := j.staticOf(v)
-		j.statics[v] = &why
+	if !j.asked[v] {
+		j.statics[v], j.asked[v] = j.staticOf(v), true
 	}
-	return *j.statics[v]
+	return j.statics[v]
 }
 
 func (j *judge) staticOf(v int) string {
@@ -385,9 +397,14 @@ func (j *judge) check(v int) string {
 // resume has the judge go on after its time was up, or after a panic: what holds stays, and
 // all else is judged again when it is asked for.
 func (j *judge) resume() {
-	for f, r := range j.evals {
+	for i, r := range j.evals {
+		if r != nil && r.err != nil {
+			j.evals[i] = nil
+		}
+	}
+	for f, r := range j.others {
 		if r.err != nil {
-			delete(j.evals, f)
+			delete(j.others, f)
 		}
 	}
 	j.did = 0
@@ -431,8 +448,8 @@ func (j *judge) tooLarge(f *formulaAt) string {
 // stored for it, or the one kept though out of date; "" when it does not.
 func (j *judge) disagrees(f *formulaAt, v grid.Cell) string {
 	volatile := func() bool { return formula.DepsOf(f.text).Volatile }
-	if j.plan.keeps(f) && !agreesCell(v, f.staleRes) && j.rs.linked(calcOf(f), f.sheet) && !volatile() {
-		return "it reads another workbook, and its result, " + show(f.staleRes) + ", is not what the values this file keeps of that workbook give, " + show(v)
+	if j.plan.keeps(f) && f.staleRes != nil && !agreesCell(v, *f.staleRes) && j.rs.linked(calcOf(f), f.sheet) && !volatile() {
+		return "it reads another workbook, and its result, " + show(*f.staleRes) + ", is not what the values this file keeps of that workbook give, " + show(v)
 	}
 	if j.fresh[f] {
 		return ""

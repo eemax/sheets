@@ -169,6 +169,7 @@ func TestThinAsks(t *testing.T) {
 		"SetRowStyle":    {{"", 2, 4, 0}, {"", 50, 51, 0}},
 		"SetColStyle":    {{"", "B", 0}, {"", "B:D", 0}},
 		"SetColWidth":    {{"", "B", "C", 22.5}},
+		"SetColWidths":   {{"", map[int]float64{2: 22.5, 3: 9, 700: 14}}},
 		"SetColVisible":  {{"", "B", false}},
 		"InsertRows":     {{"", 1, 1}, {"", 3, 2}, {"", 90, 1}, {"", 2, grid.MaxRows}},
 		"RemoveRow":      {{"", 1}, {"", 3}, {"", 90}},

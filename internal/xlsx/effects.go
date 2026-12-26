@@ -140,16 +140,16 @@ func effectOf(f *formulaAt, written bool, carried carryKind, must bool, v grid.C
 	if !written && f.stored.Kind != grid.Empty && !f.pending {
 		rc.Before, rc.Was = valueOnly(f.stored), true
 	}
-	if !written && f.pending && f.staleRes.Kind != grid.Empty {
-		rc.Before, rc.Stale = valueOnly(f.staleRes), true
+	if !written && f.pending && f.staleRes != nil {
+		rc.Before, rc.Stale = valueOnly(*f.staleRes), true
 	}
 	if !written && f.written && f.priorKnown {
 		// A formula regrown as Excel would (Editor.regrown): read back as
 		// written, its result before is the one it stored.
-		rc.Before, rc.Was = f.prior, true
+		rc.Before, rc.Was = *f.prior, true
 	}
 	if written && f.priorKnown {
-		rc.Before, rc.Was = f.prior, true
+		rc.Before, rc.Was = *f.prior, true
 	}
 	switch {
 	case !must:
@@ -362,7 +362,8 @@ func (f *formulaAt) notePrior(old *formulaAt) {
 	case old.pending || old.stored.Kind == grid.Empty:
 		f.priorBlank = true
 	default:
-		f.prior, f.priorKnown = valueOnly(old.stored), true
+		was := valueOnly(old.stored)
+		f.prior, f.priorKnown = &was, true
 	}
 }
 

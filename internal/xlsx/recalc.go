@@ -42,14 +42,14 @@ type formulaAt struct {
 	sheet    string // as the workbook spells it
 	row, col int
 	text     string
-	pending  bool      // its stored result was missing or stale when opened
-	staleRes grid.Cell // the stale result a pending formula stored (it says nothing of what Excel shows)
-	stored   grid.Cell // its stored result when opened, if any (Empty if none)
+	pending  bool       // its stored result was missing or stale when opened
+	staleRes *grid.Cell // the stale result a pending formula stored, nil for none (it says nothing of what Excel shows)
+	stored   grid.Cell  // its stored result when opened, if any (Empty if none)
 	// written: the formula is one this session wrote. prior is the stored
 	// result of the formula it replaced (priorKnown), or priorBlank: that
 	// one had none; for the change report (see effects.go).
 	written                bool
-	prior                  grid.Cell
+	prior                  *grid.Cell
 	priorKnown, priorBlank bool
 	// unprefixed: it calls a function stored without its prefix, which
 	// Excel shows as #NAME? (see grid.Cell.Unprefixed).
@@ -184,8 +184,8 @@ func formulaOf(wb *grid.Workbook, s *grid.Sheet, row, col int, c *grid.Cell) *fo
 // once (see computeResults), so what was reported is dropped.
 type depIndex struct {
 	ids     []*formulaAt
-	cells   map[cellKey][]int
-	columns map[cellKey]*rowTree            // narrow ranges, by sheet and column (row 0)
+	columns map[cellKey]*rowReaders         // cells and narrow ranges, by sheet and column (row 0)
+	taken   map[*rowReaders]*unread         // what was reported
 	wide    map[string]map[grid.Range][]int // ranges over many columns, by sheet
 	always  []int                           // volatile: read anything
 }
@@ -210,9 +210,6 @@ func (x *depIndex) hot(fs []*formulaAt) map[string][]bool {
 		}
 		mark(key, f.col, f.col)
 	}
-	for k := range x.cells {
-		mark(k.sheet, k.col, k.col)
-	}
 	for k := range x.columns {
 		mark(k.sheet, k.col, k.col)
 	}
@@ -227,14 +224,11 @@ func (x *depIndex) hot(fs []*formulaAt) map[string][]bool {
 func (x *depIndex) add(id int, sheet string, rg grid.Range) {
 	sheet = strings.ToLower(sheet)
 	switch {
-	case rg.R1 == rg.R2 && rg.C1 == rg.C2:
-		k := cellKey{sheet, rg.R1, rg.C1}
-		x.cells[k] = append(x.cells[k], id)
 	case rg.Cols() <= 16:
 		for c := rg.C1; c <= rg.C2; c++ {
 			k := cellKey{sheet, 0, c}
 			if x.columns[k] == nil {
-				x.columns[k] = &rowTree{nodes: map[int][]int{}}
+				x.columns[k] = &rowReaders{}
 			}
 			x.columns[k].add(rg.R1, rg.R2, id)
 		}
@@ -248,12 +242,14 @@ func (x *depIndex) add(id int, sheet string, rg grid.Range) {
 
 // readers calls fn with every formula that reads cell k, and not again.
 func (x *depIndex) readers(k cellKey, fn func(id int)) {
-	for _, id := range x.cells[k] {
-		fn(id)
-	}
-	delete(x.cells, k)
 	if t := x.columns[cellKey{k.sheet, 0, k.col}]; t != nil {
-		t.take(k.row, fn)
+		if x.taken[t] == nil {
+			if x.taken == nil {
+				x.taken = map[*rowReaders]*unread{}
+			}
+			x.taken[t] = &unread{}
+		}
+		t.readers(k.row, x.taken[t], fn)
 	}
 	for rg, ids := range x.wide[k.sheet] {
 		if rg.Contains(k.row, k.col) {
@@ -269,11 +265,8 @@ func (x *depIndex) readers(k cellKey, fn func(id int)) {
 // the index (readers drops them), for tracing from one cell after another.
 // A formula may be given more than once.
 func (x *depIndex) readersOf(k cellKey, fn func(id int)) {
-	for _, id := range x.cells[k] {
-		fn(id)
-	}
 	if t := x.columns[cellKey{k.sheet, 0, k.col}]; t != nil {
-		t.find(k.row, fn)
+		t.readers(k.row, nil, fn)
 	}
 	for rg, ids := range x.wide[k.sheet] {
 		if rg.Contains(k.row, k.col) {
@@ -284,71 +277,10 @@ func (x *depIndex) readersOf(k cellKey, fn func(id int)) {
 	}
 }
 
-// rowTree holds row ranges in a segment tree over a sheet's rows: a range
-// lies in the few nodes that cover it, and the nodes on the way down to a
-// row hold exactly the ranges taking it in. So finding them costs the
-// tree's depth, not the number of ranges, as for running totals, whose
-// ranges all start at the top.
-type rowTree struct {
-	nodes map[int][]int // by node: node 1 covers rows 1..rowSpan, node n's halves are 2n and 2n+1
-}
-
-const rowSpan = grid.MaxRows
-
-func (t *rowTree) add(lo, hi, id int) {
-	var put func(node, nlo, nhi int)
-	put = func(node, nlo, nhi int) {
-		if lo <= nlo && nhi <= hi {
-			t.nodes[node] = append(t.nodes[node], id)
-			return
-		}
-		mid := (nlo + nhi) / 2
-		if lo <= mid {
-			put(2*node, nlo, mid)
-		}
-		if hi > mid {
-			put(2*node+1, mid+1, nhi)
-		}
-	}
-	put(1, 1, rowSpan)
-}
-
-// take calls fn with the ranges holding row r, and drops them.
-func (t *rowTree) take(r int, fn func(id int)) {
-	node, nlo, nhi := 1, 1, rowSpan
-	for {
-		for _, id := range t.nodes[node] {
-			fn(id)
-		}
-		delete(t.nodes, node)
-		if nlo == nhi {
-			return
-		}
-		mid := (nlo + nhi) / 2
-		if r <= mid {
-			node, nhi = 2*node, mid
-		} else {
-			node, nlo = 2*node+1, mid+1
-		}
-	}
-}
-
-// find calls fn with the ranges holding row r, and keeps them.
-func (t *rowTree) find(r int, fn func(id int)) {
-	node, nlo, nhi := 1, 1, rowSpan
-	for {
-		for _, id := range t.nodes[node] {
-			fn(id)
-		}
-		if nlo == nhi {
-			return
-		}
-		mid := (nlo + nhi) / 2
-		if r <= mid {
-			node, nhi = 2*node, mid
-		} else {
-			node, nlo = 2*node+1, mid+1
-		}
+// ready makes what the index is asked with; one that several use at once is made ready before.
+func (x *depIndex) ready() {
+	for _, t := range x.columns {
+		t.ready()
 	}
 }
 
@@ -487,6 +419,9 @@ func (rs *resolver) ranges(sheet string, row, col int, d formula.Deps, depth int
 	if d.Volatile || depth > 8 {
 		return nil, false
 	}
+	if len(d.Refs) > 0 {
+		out = make([]formula.Ref, 0, len(d.Refs))
+	}
 	for _, r := range d.Refs {
 		if r.Sheet == "" {
 			r.Sheet = sheet
@@ -576,8 +511,8 @@ func (rs *resolver) tableRanges(f *formulaAt, d formula.Deps) ([]formula.Ref, bo
 
 // calcState is what working out results needs from an editing session.
 type calcState struct {
-	formulas  map[cellKey]*formulaAt // the workbook's formulas as they stand
-	known     *knownFormulas         // what is known of them already, in place of formulas
+	formulas  *formulas      // the workbook's formulas as they stand
+	known     *knownFormulas // what is known of them already, in place of formulas
 	rs        *resolver
 	changed   *Marks                // cells written, by sheet name
 	carried   map[cellKey]carryKind // formulas moved that showed an error, or had no result, already
@@ -716,7 +651,7 @@ func (e *Editor) results() (calcResult, error) {
 	if err != nil {
 		return calcResult{}, err
 	}
-	st := calcState{budget: e.budget, was: e.reads, formulas: all, rs: e.resolver(), changed: &e.changed, carried: e.carried, recompute: e.recompute, regrown: e.regrown, shown: e.shown,
+	st := calcState{budget: e.budget, was: e.reads, formulas: formulasBy(all), rs: e.resolver(), changed: &e.changed, carried: e.carried, recompute: e.recompute, regrown: e.regrown, shown: e.shown,
 		edited: e.structural || e.sheetsChanged, restore: e.lines != nil, unshared: e.unshared, order: e.sheetIndex, calcFile: e.calcFile,
 		dynamic: func(sheet string, row, col int) bool { return e.wasDynamic(sheet, grid.CellName(row, col)) }}
 	if e.wb != nil {
@@ -833,11 +768,12 @@ func (r *calcResult) store(f *formulaAt, v grid.Cell) {
 
 // storeAgain stores again the results of the formulas not computed, where
 // the edit took them off (see calcState.restore and unshared).
-func (st calcState) storeAgain(out *calcResult, all map[cellKey]*formulaAt, computing map[*formulaAt]bool) {
+func (st calcState) storeAgain(out *calcResult, all *formulas, computing map[*formulaAt]bool) {
 	if !st.restore && len(st.unshared) == 0 {
 		return
 	}
-	for k, f := range all {
+	for _, f := range all.list {
+		k := keyOf(f.sheet, f.row, f.col)
 		unshared := st.unshared[k]
 		if computing[f] || !st.restore && !unshared {
 			continue
@@ -889,9 +825,9 @@ func lateAt(path string) bool {
 }
 
 // firstWithin is the first formula but f that stands in a range of f's sheet, nil for none.
-func firstWithin(all map[cellKey]*formulaAt, f *formulaAt, rg grid.Range) (first *formulaAt) {
-	if rg.Rows() > len(all) || rg.Rows()*rg.Cols() > len(all) {
-		for _, g := range all {
+func firstWithin(all *formulas, f *formulaAt, rg grid.Range) (first *formulaAt) {
+	if rg.Rows() > len(all.list) || rg.Rows()*rg.Cols() > len(all.list) {
+		for _, g := range all.list {
 			if strings.EqualFold(g.sheet, f.sheet) && g != f && rg.Contains(g.row, g.col) &&
 				(first == nil || g.row < first.row || g.row == first.row && g.col < first.col) {
 				first = g
@@ -901,7 +837,7 @@ func firstWithin(all map[cellKey]*formulaAt, f *formulaAt, rg grid.Range) (first
 	}
 	for r := rg.R1; r <= rg.R2; r++ {
 		for c := rg.C1; c <= rg.C2; c++ {
-			if g := all[keyOf(f.sheet, r, c)]; g != nil && g != f {
+			if g := all.at.get(f.sheet, r, c); g != nil && g != f {
 				return g
 			}
 		}
@@ -925,10 +861,7 @@ func computeResults(st calcState) (calcResult, error) {
 	var reads *reading
 	ready := func() {}
 	if st.known == nil {
-		list = make([]*formulaAt, 0, len(all))
-		for _, f := range all {
-			list = append(list, f)
-		}
+		list = all.list
 		setCalc(list, rs)
 		if st.unchanged(list) {
 			// Every result stands, and is there.
@@ -943,8 +876,8 @@ func computeResults(st calcState) (calcResult, error) {
 			defer made.Wait()
 			ready = made.Wait
 		}
-		reads = readThem(list, rs)
-		if anyHeld() {
+		kept := anyHeld()
+		if reads = readFor(list, rs, kept); kept {
 			out.reads = reads
 		}
 	}
@@ -957,23 +890,24 @@ func computeResults(st calcState) (calcResult, error) {
 	must := map[*formulaAt]bool{}
 	if st.known != nil {
 		// Of all formulas, those this reaches or has to compute alone.
-		all = map[cellKey]*formulaAt{}
+		all = &formulas{}
 		if st.changed.Len() > 0 { // else not even what reads who knows what is reached
 			for k := range st.known.reached(st.changed) {
 				f := st.known.at(k)
-				all[k], must[f] = f, true
+				all.add(f)
+				must[f] = true
 			}
 		}
 		for _, k := range st.known.pending() {
-			if f := st.known.at(k); f != nil {
-				all[k] = f
+			if f := st.known.at(k); f != nil && all.get(k) == nil {
+				all.add(f)
 			}
 		}
 	} else if st.changed.Len() > 0 || len(st.recompute) > 0 || len(st.shown) > 0 || st.edited {
 		var rowsRead []*formulaAt // those that leave hidden rows out, over sheets where they changed
 		for id, f := range list {
 			r := &reads.reads[id]
-			if reads.linked && (f.stored.Kind != grid.Empty || f.staleRes.Kind != grid.Empty) && rs.linked(calcOf(f), f.sheet) {
+			if reads.linked && (f.stored.Kind != grid.Empty || f.staleRes != nil) && rs.linked(calcOf(f), f.sheet) {
 				if _, ok := rs.ranges(f.sheet, f.row, f.col, formula.DepsOf(calcOf(f)), 0); !ok {
 					if _, refs, ok := rs.linkedReads(f); ok {
 						r.refs, r.always = refs, false
@@ -999,15 +933,15 @@ func computeResults(st calcState) (calcResult, error) {
 				if col >= len(cols) || !cols[col] {
 					continue
 				}
-				if k := (cellKey{key, row, col}); all[k] != nil {
-					reach(all[k])
+				if f := all.at.get(key, row, col); f != nil {
+					reach(f)
 				} else {
-					queue = append(queue, k)
+					queue = append(queue, cellKey{key, row, col})
 				}
 			}
 		}
 		for k := range st.recompute {
-			if f := all[k]; f != nil {
+			if f := all.get(k); f != nil {
 				reach(f)
 			}
 		}
@@ -1030,7 +964,7 @@ func computeResults(st calcState) (calcResult, error) {
 	// Compute in a stable order: the ones that must change first, then
 	// the missing ones while time lasts.
 	var first, then []*formulaAt
-	for _, f := range all {
+	for _, f := range all.list {
 		switch {
 		case must[f]:
 			first = append(first, f)
@@ -1063,7 +997,7 @@ func computeResults(st calcState) (calcResult, error) {
 		computing[f] = true
 	}
 	if st.known != nil {
-		for _, f := range all {
+		for _, f := range all.list {
 			list = append(list, f)
 		}
 	}
@@ -1202,7 +1136,11 @@ func computeResults(st calcState) (calcResult, error) {
 			// Where the edit took the formulas off and put them back (rows,
 			// columns), or the library drops the result (an empty text), it
 			// is stored again.
-			if v := f.staleRes; st.restore || st.unshared[key] || v.Kind == grid.Text && v.Text == "" {
+			var v grid.Cell
+			if f.staleRes != nil {
+				v = *f.staleRes
+			}
+			if st.restore || st.unshared[key] || v.Kind == grid.Text && v.Text == "" {
 				v.Computed = true // as stored: an array keeps the rest of its result
 				store(f, v)
 			}
@@ -1301,11 +1239,11 @@ func computeResults(st calcState) (calcResult, error) {
 // valueOf is the stored result of a formula cell as read (Empty if none).
 // staleOf is the result a formula stored that the file marks for
 // recalculation: kept for the change report, never trusted.
-func staleOf(c grid.Cell) grid.Cell {
-	if !c.Pending {
-		return grid.Cell{}
+func staleOf(c grid.Cell) *grid.Cell {
+	if !c.Pending || c.Kind == grid.Empty {
+		return nil
 	}
-	return grid.Cell{Kind: c.Kind, Bool: c.Bool, Num: c.Num, Text: c.Text}
+	return &grid.Cell{Kind: c.Kind, Bool: c.Bool, Num: c.Num, Text: c.Text}
 }
 
 func valueOf(c grid.Cell) grid.Cell {

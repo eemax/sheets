@@ -375,7 +375,7 @@ func TestStaleLinksLines(t *testing.T) {
 					for ref, want := range kept {
 						r, c, _ := grid.ParseCell(ref)
 						v := wb.Sheet("S").Get(r+tt.rows, c+tt.across)
-						if !v.Pending || staleOf(v) != want {
+						if !v.Pending || staleOf(v) == nil || *staleOf(v) != want {
 							t.Errorf("%s: %s holds %+v, want %+v, not vouched for", step, ref, v, want)
 						}
 					}

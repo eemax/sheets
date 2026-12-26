@@ -198,17 +198,7 @@ func rewriteRows(w *window, out io.Writer, j *sheetJob) error {
 		}
 	}
 	sort.Ints(editRows)
-	results := map[int]map[int]grid.Cell{}
-	for ref, v := range j.results {
-		rr, cc, ok := grid.ParseCell(ref)
-		if !ok {
-			continue
-		}
-		if results[rr] == nil {
-			results[rr] = map[int]grid.Cell{}
-		}
-		results[rr][cc] = v
-	}
+	results := resultsByRow(j.results)
 	var stale []grid.Range // multi-cell arrays whose other cells' values no longer hold
 	next := 0              // into editRows
 	lastRow := 0
@@ -226,7 +216,7 @@ func rewriteRows(w *window, out io.Writer, j *sheetJob) error {
 			if st == "" && !strings.Contains(j.rows[r], " s=") {
 				st = styleOfCol(cols, c)
 			}
-			bw.Write(j.newCell(r, c, byRow[r][c], st, results[r]))
+			bw.Write(j.newCell(r, c, byRow[r][c], st, results.in(r)))
 		}
 		bw.WriteString("</row>")
 	}
@@ -292,14 +282,14 @@ func rewriteRows(w *window, out io.Writer, j *sheetJob) error {
 				edits = byRow[rNow]
 				next++
 			}
-			res := results[rNow]
+			res := results.in(rNow)
 			if j.unhide != nil && j.unhide.R1 <= rNow && rNow <= j.unhide.R2 && bytes.Contains(start, []byte("hidden=")) {
 				// Shown again with the filter that hid it gone.
 				shown := hiddenAttr.ReplaceAll(start, nil)
 				row = append(append([]byte{}, shown...), row[len(start):]...)
 				start = shown
 			}
-			same := rNow == rOrig && edits == nil && res == nil && !j.expand && len(stale) == 0 &&
+			same := rNow == rOrig && edits == nil && res.of == nil && !j.expand && len(stale) == 0 &&
 				(j.rewrite == nil || !bytes.Contains(row, []byte("<f")))
 			if tag := j.filtered.row(rOrig, start); tag != nil {
 				if same {
@@ -387,9 +377,50 @@ func (q *rowQueue) flush() {
 	q.held, q.rows = q.held[:0], q.rows[:0]
 }
 
+// sheetResults finds the results of a sheet by row, without a map for each: a large
+// sheet may have one in every row.
+type sheetResults struct {
+	of  map[string]grid.Cell
+	has []bool // by row
+}
+
+func resultsByRow(of map[string]grid.Cell) sheetResults {
+	s := sheetResults{of: of}
+	for ref := range of {
+		if r, _, ok := grid.ParseCell(ref); ok {
+			if r >= len(s.has) {
+				s.has = append(s.has, make([]bool, r+1-len(s.has))...)
+			}
+			s.has[r] = true
+		}
+	}
+	return s
+}
+
+func (s sheetResults) in(row int) rowResults {
+	if row >= len(s.has) || !s.has[row] {
+		return rowResults{}
+	}
+	return rowResults{s.of, row}
+}
+
+// rowResults are the results of one row; of is nil where it has none.
+type rowResults struct {
+	of  map[string]grid.Cell
+	row int
+}
+
+func (r rowResults) at(col int) (grid.Cell, bool) {
+	if r.of == nil {
+		return grid.Cell{}, false
+	}
+	v, ok := r.of[grid.CellName(r.row, col)]
+	return v, ok
+}
+
 // row rewrites one row: its number, its cells' references, formulas and
 // results, and the cells written into it.
-func (j *sheetJob) row(row []byte, startLen, rOrig, rNow int, edits map[int]*streamCell, res map[int]grid.Cell, cols [][3]int, stale *[]grid.Range) []byte {
+func (j *sheetJob) row(row []byte, startLen, rOrig, rNow int, edits map[int]*streamCell, res rowResults, cols [][3]int, stale *[]grid.Range) []byte {
 	start := row[:startLen]
 	var out bytes.Buffer
 	tag := start
@@ -465,7 +496,9 @@ func (j *sheetJob) row(row []byte, startLen, rOrig, rNow int, edits map[int]*str
 			cell := body[k:ce]
 			i = ce
 			col++
-			if m := cellRefAttr.FindSubmatch(cell[:te-k+1]); m != nil {
+			if c := plainCol(cell); c > 0 {
+				col = c
+			} else if m := cellRefAttr.FindSubmatch(cell[:te-k+1]); m != nil {
 				if c, ok := grid.ColIndex(string(m[1])); ok {
 					col = c
 				}
@@ -493,7 +526,12 @@ func (j *sheetJob) row(row []byte, startLen, rOrig, rNow int, edits map[int]*str
 // cell rewrites a cell the session did not write: its reference, its
 // formula (filled-down ones written out, references following moved
 // rows), and its stored result.
-func (j *sheetJob) cell(cell []byte, startLen, rOrig, rNow, col int, res map[int]grid.Cell, stale *[]grid.Range) []byte {
+func (j *sheetJob) cell(cell []byte, startLen, rOrig, rNow, col int, res rowResults, stale *[]grid.Range) []byte {
+	if rNow == rOrig && !j.expand && j.rewrite == nil && j.area == nil && len(*stale) == 0 {
+		if _, ok := res.at(col); !ok {
+			return cell // most are
+		}
+	}
 	if rNow != rOrig {
 		start := cellRefAttr.ReplaceAll(cell[:startLen], []byte(` r="`+grid.CellName(rNow, col)+`"`))
 		cell = append(append([]byte{}, start...), cell[startLen:]...)
@@ -532,7 +570,7 @@ func (j *sheetJob) cell(cell []byte, startLen, rOrig, rNow, col int, res map[int
 			cell = bytes.Replace(cell, f, g, 1)
 		}
 	}
-	if v, ok := res[col]; ok && f != nil {
+	if v, ok := res.at(col); ok && f != nil {
 		out, array := storeResult(cell, v)
 		if array != nil {
 			*stale = append(*stale, *array)
@@ -554,9 +592,31 @@ func (j *sheetJob) cell(cell []byte, startLen, rOrig, rNow, col int, res map[int
 	return cell
 }
 
+// plainCol is the column a cell names that begins <c r="AB12", as nearly all do; 0 where it
+// is to be looked for.
+func plainCol(cell []byte) int {
+	const start = `<c r="`
+	if len(cell) < len(start) || string(cell[:len(start)]) != start {
+		return 0
+	}
+	col, i := 0, len(start)
+	for ; i < len(cell) && 'A' <= cell[i] && cell[i] <= 'Z'; i++ {
+		if col = col*26 + int(cell[i]-'A') + 1; col > grid.MaxCols {
+			return 0
+		}
+	}
+	digits := i
+	for ; i < len(cell) && '0' <= cell[i] && cell[i] <= '9'; i++ {
+	}
+	if col == 0 || i == digits || i == len(cell) || cell[i] != '"' {
+		return 0
+	}
+	return col
+}
+
 // newCell writes a cell the session wrote: style st ("" for none), and a
 // formula's result when it was computed.
-func (j *sheetJob) newCell(r, c int, e *streamCell, st string, res map[int]grid.Cell) []byte {
+func (j *sheetJob) newCell(r, c int, e *streamCell, st string, res rowResults) []byte {
 	var b bytes.Buffer
 	b.WriteString(`<c r="` + grid.CellName(r, c) + `"`)
 	if st != "" && st != "0" {
@@ -568,7 +628,7 @@ func (j *sheetJob) newCell(r, c int, e *streamCell, st string, res map[int]grid.
 		b.WriteString("><f>")
 		b.Write(xmlEscape(formula.ToFile(v.Formula)))
 		b.WriteString("</f></c>")
-		if x, ok := res[c]; ok {
+		if x, ok := res.at(c); ok {
 			out, _ := storeResult(b.Bytes(), x)
 			return out
 		}

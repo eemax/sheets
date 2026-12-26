@@ -67,7 +67,7 @@ func (c *calc) ask(f *formulaAt) (ok bool, why string) {
 		c.j.work = w
 		w.Begin(len(c.j.fresh) - c.j.did)
 	}
-	if i, known := c.j.g.id[f]; !known || c.j.state[i] == 1 || c.j.state[i] == 2 && !c.open {
+	if i, known := c.j.g.idOf(f); !known || c.j.state[i] == 1 || c.j.state[i] == 2 && !c.open {
 		ok, why = c.j.holds(f)
 	} else if left <= 0 {
 		why = engine.OutOfTime
@@ -160,7 +160,7 @@ func (c *calc) over(list []*formulaAt, rs *resolver) {
 		}
 		return text
 	}}
-	g := newCycleGraph(list, readThem(list, rs).values, book.arraysIn)
+	g := newCycleGraph(list, readFor(list, rs, false).values, book.arraysIn)
 	used := func(sheet string) grid.Range {
 		if s := c.wb.Sheet(sheet); s != nil {
 			return s.Used()

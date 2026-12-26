@@ -65,6 +65,16 @@ type opening struct {
 	noChain bool
 }
 
+// unpackedSize is how much room a part takes. Its size is the file's word, taken as far as
+// what is packed can hold: no more than 1032 times itself. (Room found too small is made twice
+// as large, and for a while there are both.)
+func unpackedSize(f *zip.File) uint64 {
+	if f.CompressedSize64 >= 1<<40 {
+		return min(f.UncompressedSize64, 1<<28)
+	}
+	return min(f.UncompressedSize64, f.CompressedSize64*1032+64)
+}
+
 // inflate is a part's content, nil when it cannot be read.
 func inflate(f *zip.File) []byte {
 	r, err := f.Open()
@@ -72,8 +82,7 @@ func inflate(f *zip.File) []byte {
 		return nil
 	}
 	defer r.Close()
-	// Its size is the file's word: room for it, within reason.
-	buf := bytes.NewBuffer(make([]byte, 0, min(f.UncompressedSize64, 1<<28)+bytes.MinRead))
+	buf := bytes.NewBuffer(make([]byte, 0, unpackedSize(f)+bytes.MinRead))
 	if _, err := buf.ReadFrom(r); err != nil {
 		return nil
 	}

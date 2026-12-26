@@ -2,12 +2,13 @@ package engine
 
 import (
 	"errors"
-	"github.com/eemax/sheets/internal/formula"
 	"strconv"
 	"strings"
+	"sync"
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
 )
 
@@ -102,7 +103,15 @@ func Parse(text string) (*node, error) { return parseAsIs(formula.Marked(text)) 
 // parseAsIs is Parse for a text as memory holds it: what its parts say of where they
 // stand is of that very text.
 func parseAsIs(text string) (*node, error) {
-	toks, err := lex(strings.TrimPrefix(text, "="))
+	room := tokens.Get().(*[]token)
+	toks, err := lexInto(*room, strings.TrimPrefix(text, "="))
+	defer func() {
+		clear(toks)
+		if cap(toks) <= 1024 {
+			*room = toks[:0]
+		}
+		tokens.Put(room)
+	}()
 	if err != nil {
 		return nil, err
 	}
@@ -119,11 +128,15 @@ func parseAsIs(text string) (*node, error) {
 
 // ---- lexer ----
 
-func lex(s string) ([]token, error) {
+// tokens lends the room formulas are read in; the nodes made of them keep none of it.
+var tokens = sync.Pool{New: func() any { b := make([]token, 0, 64); return &b }}
+
+func lex(s string) ([]token, error) { return lexInto(make([]token, 0, len(s)/4+2), s) }
+
+func lexInto(out []token, s string) ([]token, error) {
 	if len(s) > formula.Longest {
 		return nil, ErrSyntax
 	}
-	out := make([]token, 0, len(s)/4+2)
 	i, start, placed := 0, 0, 0
 	place := func() {
 		for ; placed < len(out); placed++ {
