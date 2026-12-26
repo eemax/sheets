@@ -114,6 +114,7 @@ func (st *styler) apply(sheet string, r grid.Range, l *Look, only func(row, col 
 	// A number format that makes values wider than their column would show
 	// #####: widen the column, as Excel does when a number is entered.
 	if l.NumFmt != "" && l.Width == 0 {
+		set := map[int]float64{}
 		for col := r.C1; col <= r.C2; col++ {
 			name := grid.ColName(col)
 			cur, err := f.GetColWidth(sheet, name)
@@ -121,11 +122,12 @@ func (st *styler) apply(sheet string, r grid.Range, l *Look, only func(row, col 
 				return err
 			}
 			if need := st.fitWidth(sheet, r, col); need > cur+0.5 {
-				if err := f.SetColWidth(sheet, name, name, need); err != nil {
-					return err
-				}
+				set[col] = need
 				st.note(fmt.Sprintf("widened column %s to %s so the numbers show (not #####)", name, grid.FormatNumber(need)))
 			}
+		}
+		if err := f.SetColWidths(sheet, set); err != nil {
+			return err
 		}
 	}
 	if l.Width > 0 {
@@ -133,10 +135,12 @@ func (st *styler) apply(sheet string, r grid.Range, l *Look, only func(row, col 
 			return err
 		}
 	} else if l.Width < 0 {
+		set := map[int]float64{}
 		for col := r.C1; col <= r.C2; col++ {
-			if err := f.SetColWidth(sheet, grid.ColName(col), grid.ColName(col), st.fitWidth(sheet, r, col)); err != nil {
-				return err
-			}
+			set[col] = st.fitWidth(sheet, r, col)
+		}
+		if err := f.SetColWidths(sheet, set); err != nil {
+			return err
 		}
 	}
 	if l.Height > 0 {

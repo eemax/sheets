@@ -510,16 +510,14 @@ func (fm *formatter) sheet(s *grid.Sheet) (FormattedSheet, error) {
 		}
 	}
 
+	set := map[int]float64{}
 	for col := used.C1; col <= used.C2; col++ {
-		v, ok := w[col]
-		if !ok {
-			continue
+		if v, ok := w[col]; ok {
+			set[col] = math.Round(min(max(v+2, fm.p.MinWidth), fm.p.MaxWidth)*100) / 100
 		}
-		width := math.Round(min(max(v+2, fm.p.MinWidth), fm.p.MaxWidth)*100) / 100
-		letter := grid.ColName(col)
-		if err := f.SetColWidth(name, letter, letter, width); err != nil {
-			return out, err
-		}
+	}
+	if err := setColWidths(f, name, set); err != nil {
+		return out, err
 	}
 
 	// One table: filter its header and freeze the rows above its data.

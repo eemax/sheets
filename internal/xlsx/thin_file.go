@@ -559,6 +559,9 @@ func (x *sheetFile) GetColWidth(sheet, col string) (float64, error) {
 func (x *sheetFile) SetColWidth(sheet, from, to string, width float64) error {
 	return x.f.SetColWidth(sheet, from, to, width)
 }
+func (x *sheetFile) SetColWidths(sheet string, widths map[int]float64) error {
+	return setColWidths(x.f, sheet, widths)
+}
 func (x *sheetFile) SetColVisible(sheet, cols string, visible bool) error {
 	return x.f.SetColVisible(sheet, cols, visible)
 }
