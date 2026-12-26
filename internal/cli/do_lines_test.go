@@ -28,8 +28,8 @@ func TestLinesOfABatch(t *testing.T) {
 		"set Data!D1 Total", "set Data!D2:D41 =B{r}*C{r}", "fmt", "sheet add Notes", "set Notes!A1 hello", "sheet add Other",
 		"cond Data!B2:B41 '> 20' color=red", "cond Data!C2:C41 '> 5' bold", "validate Data!B2:B41 whole '>=' 0", "style Data!A2:A9 bold",
 		"note Data!A3 look", "sort Data Units:desc", "rows insert Data!5", "rows delete Data!7", "cols insert Data!B", "view Data --zoom 90",
-		"read Data!A1:C4", "lint", "copy Data!A2:B4 Data!H2", "sheet rename Notes Words", "chart add Data --kind bar --x Rep --y Units",
-		"name Limit Data!$B$2", "query \"select Rep, count(*) as n from Data group by Rep\" --into Sums!A1", "fmt Data", "clear Data!A9:B9", "check",
+		"read Data!A1:C4", "lint", "copy Data!A2:B4 Data!H2", "sheet rename Notes Words", "chart add Data --type bar --x Rep --y Units",
+		"name Data!$B$2 Limit", "query \"select Rep, count(*) as n from Data group by Rep\" --into Sums!A1", "fmt Data", "clear Data!A9:B9", "check",
 	}
 	pick := rand.New(rand.NewPCG(1, 9))
 	went := 0

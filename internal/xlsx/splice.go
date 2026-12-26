@@ -199,7 +199,7 @@ func (st *State) splice() ([]byte, map[uint32][]byte, error) {
 			}
 			continue
 		}
-		w, err := zw.CreateRaw(&zip.FileHeader{Name: s.name, Method: zip.Deflate, CRC32: s.crc,
+		w, err := createRaw(zw, &zip.FileHeader{Name: s.name, Method: zip.Deflate, CRC32: s.crc,
 			CompressedSize64: uint64(len(s.packed)), UncompressedSize64: uint64(len(s.data))})
 		if err != nil {
 			return nil, nil, err

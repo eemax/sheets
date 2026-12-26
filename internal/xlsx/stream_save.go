@@ -553,7 +553,7 @@ func copyRaw(zw *zip.Writer, zf *zip.File) error {
 		return nil
 	}
 	fh := zf.FileHeader
-	w, err := zw.CreateRaw(&fh)
+	w, err := createRaw(zw, &fh)
 	if err != nil {
 		return err
 	}

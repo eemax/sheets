@@ -98,7 +98,7 @@ func normalizeNotes(data []byte) ([]byte, error) {
 			// not unpacked.
 			fh := zf.FileHeader
 			fh.Name = name
-			w, err := zw.CreateRaw(&fh)
+			w, err := createRaw(zw, &fh)
 			if err != nil {
 				return nil, err
 			}

@@ -679,7 +679,7 @@ func zipped(list []zipPart, p *pkg, loose bool) ([]byte, error) {
 			continue
 		}
 		if pk := packed[i]; pk.data != nil {
-			w, err := zw.CreateRaw(&zip.FileHeader{Name: zp.name, Method: zip.Deflate, CRC32: pk.crc,
+			w, err := createRaw(zw, &zip.FileHeader{Name: zp.name, Method: zip.Deflate, CRC32: pk.crc,
 				CompressedSize64: uint64(len(pk.data)), UncompressedSize64: uint64(len(zp.data))})
 			if err != nil {
 				return nil, err
@@ -753,7 +753,7 @@ func storeLoose(zw *zip.Writer, zp zipPart) error {
 	create := zw.CreateHeader
 	if aside(zp) {
 		fh.CRC32, fh.CompressedSize64, fh.UncompressedSize64 = crc32.ChecksumIEEE(zp.data), uint64(len(zp.data)), uint64(len(zp.data))
-		create = zw.CreateRaw
+		create = func(fh *zip.FileHeader) (io.Writer, error) { return createRaw(zw, fh) }
 	}
 	w, err := create(fh)
 	if err == nil {

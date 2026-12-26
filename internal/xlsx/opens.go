@@ -44,8 +44,11 @@ type Refusal struct {
 // Fixable tells whether the file can be given another form of the same
 // content, which Excel opens.
 func (r Refusal) Fixable() bool {
-	return r.kind == "chain" || r.code != "" && (r.formula || errorTypes[r.code] != 0)
+	return r.kind == "chain" || r.kind == "packing" || r.code != "" && (r.formula || errorTypes[r.code] != 0)
 }
+
+// Packing tells whether it is about how the file is packed, and nothing it holds.
+func (r Refusal) Packing() bool { return r.kind == "packing" }
 
 func (r Refusal) String() string { return r.Where + ": " + r.Why }
 
@@ -178,6 +181,14 @@ func (o *opening) counts() (styles, metas int) {
 
 func (o *opening) refusals(seen map[string]seenPart) []Refusal {
 	var out []Refusal
+	for _, f := range o.zr.File {
+		if versionless(&f.FileHeader) && !isFolder(f.Name) {
+			out = append(out, Refusal{Where: f.Name, kind: "packing", part: f.Name,
+				Why: "it does not say which version of zip unpacks it",
+				Do:  "any change with sheets packs it as it should be"})
+			break
+		}
+	}
 	each := func(part, ctx string, find func([]byte) []Refusal) {
 		f := o.file(part)
 		if f == nil {

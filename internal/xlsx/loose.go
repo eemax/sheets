@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"compress/flate"
 	"hash/crc32"
+	"io"
 	"runtime"
 	"slices"
 	"strconv"
@@ -33,6 +34,23 @@ const (
 	levelFull   = 5
 	levelStream = flate.BestSpeed
 )
+
+// createRaw begins a part that is packed already. Such a header goes into the file as it
+// is, and says which version of unpacking the part needs: a zip writer fills that in only
+// for what it packs itself. Desktop Excel opens no workbook with a part that needs less
+// than 1.0 (seen on 16.118): one without a version, or from a file with such parts, gets 2.0.
+func createRaw(zw *zip.Writer, fh *zip.FileHeader) (io.Writer, error) {
+	if versionless(fh) {
+		fh.ReaderVersion = 20
+	}
+	if fh.CreatorVersion == 0 {
+		fh.CreatorVersion = 20
+	}
+	return zw.CreateRaw(fh)
+}
+
+// versionless tells whether a part says of itself what desktop Excel opens no file with.
+func versionless(fh *zip.FileHeader) bool { return fh.ReaderVersion&0xff < 10 }
 
 // looseHeader is a header for a part stored for now.
 func looseHeader(name string, level int) *zip.FileHeader {
@@ -133,7 +151,7 @@ func tight(data []byte) ([]byte, error) {
 		}
 		fh := zf.FileHeader
 		fh.Method, fh.Comment, fh.CompressedSize64 = zip.Deflate, "", uint64(len(packed[i]))
-		w, err := zw.CreateRaw(&fh)
+		w, err := createRaw(zw, &fh)
 		if err != nil {
 			return nil, err
 		}

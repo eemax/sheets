@@ -294,10 +294,14 @@ func insertAt(b []byte, at int, s string) []byte {
 // as found by looking through it again.
 func storeErrors(data []byte, o *opening, has []Refusal, seen map[string]seenPart) ([]byte, []Refusal, error) {
 	byPart := map[string]map[string]Refusal{}
-	chain := false
+	chain, packing := false, false
 	for _, r := range has {
 		if r.kind == "chain" {
 			chain = true
+			continue
+		}
+		if r.kind == "packing" { // made good as the file is put together again
+			packing = true
 			continue
 		}
 		if !r.Fixable() {
@@ -309,7 +313,7 @@ func storeErrors(data []byte, o *opening, has []Refusal, seen map[string]seenPar
 		}
 		byPart[k][grid.CellName(r.Row, r.Col)] = r
 	}
-	if len(byPart) == 0 && !chain {
+	if len(byPart) == 0 && !chain && !packing {
 		return data, has, nil
 	}
 	stamped := o.p.stamped()
