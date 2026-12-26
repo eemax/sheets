@@ -257,7 +257,7 @@ type named struct{ before, name string }
 func namesIn(q string) []named {
 	var out []named
 	last, dot := "", false // the name just before, and whether a dot came after it
-	eachToken(q, func(name string, _ bool, c byte) {
+	eachToken(q, func(_ int, name string, _ bool, c byte) {
 		switch {
 		case c == '.':
 			dot = last != ""
@@ -276,8 +276,8 @@ func namesIn(q string) []named {
 }
 
 // eachToken gives what SQL is made of but for blanks and comments: names, in quotes or
-// not, and with c other characters one by one.
-func eachToken(q string, fn func(name string, quoted bool, c byte)) {
+// not, and with c other characters one by one, each with where it begins.
+func eachToken(q string, fn func(at int, name string, quoted bool, c byte)) {
 	for i := 0; i < len(q); {
 		c := q[i]
 		skip := func(end string, from int) int { // to after what ends it
@@ -295,10 +295,11 @@ func eachToken(q string, fn func(name string, quoted bool, c byte)) {
 			i++
 		case c == '[':
 			end := skip("]", i+1)
-			fn(strings.TrimSuffix(q[i+1:end], "]"), true, 0)
+			fn(i, strings.TrimSuffix(q[i+1:end], "]"), true, 0)
 			i = end
 		case c == '"' || c == '`' || c == '\'':
 			var name strings.Builder
+			from := i
 			for i++; i < len(q); i++ {
 				if q[i] == c {
 					if i+1 == len(q) || q[i+1] != c {
@@ -309,16 +310,16 @@ func eachToken(q string, fn func(name string, quoted bool, c byte)) {
 				name.WriteByte(q[i])
 			}
 			i++
-			fn(name.String(), true, 0)
+			fn(from, name.String(), true, 0)
 		case inName(c):
 			from := i
 			for i < len(q) && inName(q[i]) {
 				i++
 			}
-			fn(q[from:i], false, 0)
+			fn(from, q[from:i], false, 0)
 		default:
 			i++
-			fn("", false, c)
+			fn(i-1, "", false, c)
 		}
 	}
 }
@@ -462,9 +463,9 @@ func Run(tables []*Table, q string, limit int, own string) (*Result, error) {
 		return nil, err
 	}
 	var notes []string
-	withRows, chosen := rowsNamed(q)
+	numbers := rowsNamed(q, read)
 	for _, t := range read {
-		if err := load(db, t, withRows); err != nil {
+		if err := load(db, t, numbers); err != nil {
 			return nil, fmt.Errorf("loading %s: %w", t.Said(), err)
 		}
 		notes = append(notes, t.noted()...)
@@ -472,15 +473,21 @@ func Run(tables []*Table, q string, limit int, own string) (*Result, error) {
 	if err := apart(db); err != nil {
 		return nil, err
 	}
+	if numbers != nil {
+		q = numbers.asked
+	}
 	rows, err := db.QueryContext(work.Context(), q)
 	if err != nil {
 		work.Poll() // which tells whether it was ended
-		return nil, explain(err, tables, read)
+		return nil, explain(err, tables, read, numbers)
 	}
 	defer rows.Close()
 	cols, err := rows.Columns()
 	if err != nil {
 		return nil, err
+	}
+	for i, c := range cols {
+		cols[i] = numbers.said(c)
 	}
 	res := &Result{Columns: cols, Rows: [][]any{}, Notes: notes}
 	for rows.Next() {
@@ -504,63 +511,91 @@ func Run(tables []*Table, q string, limit int, own string) (*Result, error) {
 		res.Rows = append(res.Rows, vals)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, explain(err, tables, read)
+		return nil, explain(err, tables, read, numbers)
 	}
-	res.withoutRows(chosen)
 	return res, nil
 }
 
-// rowsNamed tells whether SQL names the column of sheet rows, and whether it does so
-// among what a SELECT gives, not only in a condition or an order. A table has the
-// column only where it is named: * means the sheet's own columns.
-func rowsNamed(q string) (named, chosen bool) {
-	var list []bool // by bracket: between a SELECT and its FROM
-	in := false
-	eachToken(q, func(name string, quoted bool, c byte) {
-		switch {
-		case c == '(':
-			list, in = append(list, in), false
-		case c == ')':
-			if n := len(list); n > 0 {
-				in, list = list[n-1], list[:n-1]
-			}
-		case strings.EqualFold(name, RowColumn):
-			named = true
-			chosen = chosen || in || slices.Contains(list, true)
-		case quoted:
-		case strings.EqualFold(name, "select"):
-			in = true
-		case strings.EqualFold(name, "from"):
-			in = false
-		}
-	})
-	return named, chosen
+// rowNumbers is how _row is asked of SQLite: as the rowid of a table, which here is the row of
+// the sheet. A table has it without its being one of its columns: * leaves it out, wherever it
+// stands. A sheet's own column of that name goes by another meanwhile.
+type rowNumbers struct {
+	asked  string            // the SQL as SQLite gets it
+	own    string            // what a column of the sheets named rowid is called there, "" for none
+	names  map[string]bool   // those of the SQL and of the columns, in lower case: not ours
+	header map[string]string // own, as the sheet has it
 }
 
-// withoutRows takes out the columns of sheet rows that a * gave, in a table that has one
-// for the SQL to name: all where no SELECT asks for them, and else one that says again
-// what the one before it says.
-func (r *Result) withoutRows(chosen bool) {
-	var first, out []int
-	for i, c := range r.Columns {
-		if c != RowColumn {
-			continue
-		}
-		again := !chosen || slices.ContainsFunc(first, func(f int) bool {
-			return !slices.ContainsFunc(r.Rows, func(row []any) bool { return row[i] != row[f] })
-		})
-		if again {
-			out = append(out, i)
-		} else {
-			first = append(first, i)
+const rowID = "rowid"
+
+// rowsNamed is nil where the SQL does not name _row.
+func rowsNamed(q string, read []*Table) *rowNumbers {
+	r := &rowNumbers{names: map[string]bool{}, header: map[string]string{}}
+	for _, n := range namesIn(q) {
+		r.names[n.name] = true
+	}
+	if !r.names[RowColumn] {
+		return nil
+	}
+	header := rowID
+	for _, t := range read {
+		for _, c := range t.Columns {
+			r.names[strings.ToLower(c.Name)] = true
+			if strings.EqualFold(c.Name, rowID) {
+				header = c.Name
+			}
 		}
 	}
-	for _, i := range slices.Backward(out) {
-		r.Columns = slices.Delete(r.Columns, i, i+1)
-		for k, row := range r.Rows {
-			r.Rows[k] = slices.Delete(row, i, i+1)
+	to := map[string]string{RowColumn: rowID}
+	if r.names[rowID] {
+		for r.own = "rowid_own"; r.names[r.own]; {
+			r.own += "_"
 		}
+		to[rowID], r.header[r.own] = r.own, header
 	}
+	r.asked = respelled(q, to)
+	return r
+}
+
+// column is what a table's column is called in SQLite.
+func (r *rowNumbers) column(name string) string {
+	if r != nil && r.own != "" && strings.EqualFold(name, rowID) {
+		return r.own
+	}
+	return name
+}
+
+// said has a name SQLite gives a result, or what it says of the SQL, in the words of the SQL.
+func (r *rowNumbers) said(text string) string {
+	switch low := strings.ToLower(text); {
+	case r == nil || low != rowID && low != r.own && r.names[low]:
+		return text
+	default:
+		to := map[string]string{rowID: RowColumn}
+		if r.own != "" {
+			to[r.own] = r.header[r.own]
+		}
+		return respelled(text, to)
+	}
+}
+
+// respelled gives names in SQL others, by those in lower case. What is in single quotes is
+// a value.
+func respelled(q string, to map[string]string) string {
+	var out strings.Builder
+	done := 0
+	eachToken(q, func(at int, name string, quoted bool, _ byte) {
+		if now, ok := to[strings.ToLower(name)]; ok && q[at] != '\'' {
+			out.WriteString(q[done:at])
+			done = at + len(name)
+			if quoted {
+				out.WriteByte(q[at])
+				done++
+			}
+			out.WriteString(now)
+		}
+	})
+	return out.String() + q[done:]
 }
 
 // changing are the words a statement begins with that does something other than read.
@@ -576,7 +611,7 @@ var ErrChanges = errors.New("a query reads and cannot change the file")
 // SQLite, see apart.
 func onlyReads(q string) error {
 	word := ""
-	eachToken(q, func(name string, quoted bool, _ byte) {
+	eachToken(q, func(_ int, name string, quoted bool, _ byte) {
 		if word == "" {
 			word = cmp.Or(strings.ToUpper(name), "?")
 		}
@@ -632,14 +667,10 @@ func (t *Table) noted() []string {
 // mostColumns is how many columns SQLite takes in a table or a result.
 const mostColumns = 2000
 
-func load(db *sql.DB, t *Table, rows bool) error {
+func load(db *sql.DB, t *Table, numbers *rowNumbers) error {
 	defer t.locked()()
 	var defs, marks []string
 	first := 0 // the first value column
-	if rows {
-		defs, marks = append(defs, Quote(RowColumn)+" INTEGER"), append(marks, "?")
-		first++
-	}
 	sections := t.Sections != nil
 	if sections {
 		defs = append(defs, Quote(SectionColumn)+" TEXT")
@@ -652,7 +683,7 @@ func load(db *sql.DB, t *Table, rows bool) error {
 		return fmt.Errorf("it has %d columns, and SQL takes %d in a table: name a part of it as a table of its own, as with --table part=%s", len(t.Columns), mostColumns, grid.FormatRef(t.Sheet, rg))
 	}
 	for _, c := range t.Columns {
-		defs = append(defs, strings.TrimSpace(Quote(c.Name)+" "+c.Type))
+		defs = append(defs, strings.TrimSpace(Quote(numbers.column(c.Name))+" "+c.Type))
 		marks = append(marks, "?")
 	}
 	if _, err := db.Exec(fmt.Sprintf("CREATE TABLE %s (%s)", t.Said(), strings.Join(defs, ", "))); err != nil {
@@ -663,7 +694,19 @@ func load(db *sql.DB, t *Table, rows bool) error {
 		return err
 	}
 	defer tx.Rollback()
-	stmt, err := tx.Prepare(fmt.Sprintf("INSERT INTO %s VALUES (%s)", t.Said(), strings.Join(marks, ", ")))
+	into := t.Said()
+	if numbers != nil {
+		names := []string{rowID}
+		if sections {
+			names = append(names, Quote(SectionColumn))
+		}
+		for _, c := range t.Columns {
+			names = append(names, Quote(numbers.column(c.Name)))
+		}
+		into += " (" + strings.Join(names, ", ") + ")"
+		marks, first = append(marks, "?"), first+1
+	}
+	stmt, err := tx.Prepare(fmt.Sprintf("INSERT INTO %s VALUES (%s)", into, strings.Join(marks, ", ")))
 	if err != nil {
 		return err
 	}
@@ -671,7 +714,7 @@ func load(db *sql.DB, t *Table, rows bool) error {
 	args := make([]any, len(marks))
 	for _, p := range t.parts {
 		for r := p.body.R1; r <= p.body.R2; r++ {
-			if rows {
+			if numbers != nil {
 				args[0] = int64(r)
 			}
 			if sections {
@@ -722,8 +765,15 @@ var sqliteNoise = regexp.MustCompile(`^SQL logic error: | \(\d+\)$`)
 var ErrNoTables = errors.New("no tables (blocks with a header row)")
 
 // explain adds the available tables or columns to SQL errors about them.
-func explain(err error, tables, read []*Table) error {
+func explain(err error, tables, read []*Table, numbers *rowNumbers) error {
 	msg := sqliteNoise.ReplaceAllString(err.Error(), "")
+	if m := strings.TrimPrefix(msg, "no such column: "); numbers != nil && (strings.EqualFold(m, rowID) || strings.HasSuffix(strings.ToLower(m), "."+rowID)) {
+		return fmt.Errorf("no such column: %s (each table has it, u._row for one of several; a query inside another has it where that selects it)", numbers.said(m))
+	}
+	if numbers != nil && strings.Contains(strings.ToLower(msg), "join using column rowid") {
+		return errors.New("USING does not take _row: join ON u._row = w._row")
+	}
+	msg = numbers.said(msg)
 	switch {
 	case strings.Contains(msg, inSeveral):
 		_, names, _ := strings.Cut(msg, inSeveral)

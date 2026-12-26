@@ -123,6 +123,39 @@ stdout '^Bag	9$'
 stderr 'opens no other database'
 ! exists x.db
 
+
+# What a query gives does not hang on the rows it finds: the row numbers of two tables that
+# are alike stay two columns, and those of rows a * leaves out keep no row apart.
+stdin twice.tsv
+exec sheets write two.xlsx A
+stdin twice.tsv
+exec sheets write two.xlsx B
+stdin same.tsv
+exec sheets write two.xlsx C
+exec sheets query two.xlsx 'SELECT A._row, B._row FROM A JOIN B USING(RowID) WHERE A._row = B._row'
+cmp stdout alike.out
+exec sheets query two.xlsx 'SELECT count(*) AS n FROM (SELECT DISTINCT * FROM (SELECT Name FROM A WHERE _row > 0))'
+stdout '^2$'
+exec sheets query two.xlsx 'SELECT DISTINCT * FROM C WHERE _row > 0'
+cmp stdout distinct.out
+exec sheets query two.xlsx 'SELECT * FROM A WHERE _row = 3'
+cmp stdout three.out
+# A column of the sheet named rowid is no other than it was.
+exec sheets query two.xlsx 'SELECT rowid, _row, _row + rowid AS "a rowid", max(_row) OVER () FROM A' -n 1
+stdout '^RowID\t_row\ta rowid\tmax\(_row\) OVER \(\)$'
+stdout '^7\t2\t9\t4$'
+exec sheets query two.xlsx 'SELECT x._row, "_row", ''_row'' AS t FROM (SELECT _row, Name FROM B) x WHERE [_row] = 4'
+stdout '^_row\t_row\tt$'
+stdout '^4\t4\t_row$'
+exec sheets query report.xlsx 'SELECT _row, _section, Units FROM Sheet1 WHERE _row = 4'
+stdout '^4\tWest\t2$'
+! exec sheets query two.xlsx 'SELECT _row FROM A JOIN B USING(Name)'
+stderr 'ambiguous column name: _row'
+! exec sheets query two.xlsx 'SELECT _row FROM (SELECT Name FROM A)'
+stderr 'no such column: _row .each table has it'
+! exec sheets query two.xlsx 'SELECT * FROM A JOIN B USING(_row)'
+stderr 'join ON u._row = w._row'
+
 -- many.csv --
 N
 1
@@ -201,6 +234,28 @@ N
 N
 1
 2
+-- twice.tsv --
+RowID	Name
+7	x
+8	y
+9	x
+-- same.tsv --
+n	Name
+1	x
+1	x
+2	y
+-- distinct.out --
+n	Name
+1	x
+2	y
+-- alike.out --
+_row	_row
+2	2
+3	3
+4	4
+-- three.out --
+RowID	Name
+8	y
 -- numbered.out --
 _row	N
 2	1
