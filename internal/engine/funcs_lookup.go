@@ -64,19 +64,31 @@ func (c *ctx) order(a, b Value) int {
 // MATCH(2,{3,3,3,"z",1,"z",2,1,1,"a",1},1) is 7, MATCH(5,{TRUE;6;5;1;3},1) is 3,
 // MATCH(2,{4,1,7,1,"m",5,1,#N/A,4,"z"},1) is #N/A.
 //
-// n is how many values there are: from len(vals) on, all are the last of vals
-// (see whole.go).
-func (c *ctx) approxIndex(vals []Value, n int, x Value) int {
+// stride lets LOOKUP search a table's first column in place. The last row
+// repeats to row n (whole.go). With blanks, that last row is a blank just
+// past the data: no copy of the column just to append it. Keep n intact:
+// even blanks move the search's midpoints.
+func (c *ctx) approxIndex(vals []Value, stride, n int, x Value, blanks bool) int {
 	if x.Kind == Empty {
 		x = num(0)
 	}
-	last := len(vals) - 1
-	value := func(i int) Value { return vals[min(i, last)] }
+	last := len(vals)/stride - 1
+	if blanks {
+		last++
+	}
+	value := func(i int) Value {
+		if blanks && i >= last {
+			return Value{}
+		}
+		return vals[min(i, last)*stride]
+	}
 	lo, hi, found := 0, n-1, -1
 	for lo <= hi {
+		c.e.tick(1)
 		mid := (lo + hi) / 2
 		at := mid
 		for at <= hi && value(at).Kind != x.Kind {
+			c.e.tick(1)
 			if at++; at > last {
 				at = hi + 1
 			}
@@ -87,7 +99,8 @@ func (c *ctx) approxIndex(vals []Value, n int, x Value) int {
 		}
 		switch r := c.order(value(at), x); {
 		case r == 0:
-			for at < last && vals[at+1].Kind == x.Kind && c.order(vals[at+1], x) == 0 {
+			for at < last && value(at+1).Kind == x.Kind && c.order(value(at+1), x) == 0 {
+				c.e.tick(1)
 				at++
 			}
 			if at >= last {
@@ -108,8 +121,12 @@ func (c *ctx) approxIndex(vals []Value, n int, x Value) int {
 // cell filled of a whole column was not asked: a list in order gives one
 // answer, and one out of order is unknown where it hangs on that.
 func (c *ctx) approxOver(v Value, vals []Value, n int, x Value) int {
-	i := c.approxIndex(vals, n, x)
-	if c.wholeRef(v) && i != c.approxIndex(append(vals[:len(vals):len(vals)], Value{}), v.Ref.Areas[0].Rows(), x) {
+	return c.approxColumn(v, vals, 1, n, x)
+}
+
+func (c *ctx) approxColumn(v Value, vals []Value, stride, n int, x Value) int {
+	i := c.approxIndex(vals, stride, n, x, false)
+	if c.wholeRef(v) && i != c.approxIndex(vals, stride, v.Ref.Areas[0].Rows(), x, true) {
 		c.fail(unsupported("it searches a whole column that is not in order; a range with an end is computed"))
 	}
 	return i
@@ -310,6 +327,12 @@ func init() {
 				key = append(key, look.At(0, j))
 				res = append(res, look.At(look.Rows-1, j))
 			}
+		} else if !c.e.Plain && look.Cols > 0 {
+			i := c.approxColumn(a[1], look.V, look.Cols, look.height(), x)
+			if i < 0 {
+				return errv(ErrNA)
+			}
+			return c.noSpan(look.At(min(i, look.Rows-1), look.Cols-1))
 		} else {
 			for i := 0; i < look.Rows; i++ {
 				key = append(key, look.At(i, 0))

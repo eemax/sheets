@@ -32,7 +32,8 @@ var growthForms = map[string]string{
 
 // growthMore are ways of writing a column that functions alone do not show.
 var growthMore = []string{
-	"SUM($D$2:r)", "COUNTIF($B$2:b,g)", "COUNTIF($A$2:a,t)", "SUMIF($B$2:b,g,$D$2:r)", "SUMIFS($D$2:r,$B$2:b,g,$F$2:f,\">=\"&d)", "MAX($D$2:r)", "SUM(r:$D$N)", "AVERAGE($D$2:r)", "RANK(r,R)", "SUM(D:D)", "MATCH(t,A:A,0)", "COUNTIF(A:A,t)",
+	"MATCH(ROW(),H:H,1)", "VLOOKUP(ROW(),H:I,2,TRUE)", "LOOKUP(ROW(),H:H,F:F)", "LOOKUP(ROW(),H:H)", "LOOKUP(ROW(),H:I)",
+	"STDEV($D$2:r)", "SUM($D$2:r)", "COUNTIF($B$2:b,g)", "COUNTIF($A$2:a,t)", "SUMIF($B$2:b,g,$D$2:r)", "SUMIFS($D$2:r,$B$2:b,g,$F$2:f,\">=\"&d)", "MAX($D$2:r)", "SUM(r:$D$N)", "AVERAGE($D$2:r)", "RANK(r,R)", "SUM(D:D)", "MATCH(t,A:A,0)", "COUNTIF(A:A,t)",
 	"IF(COUNTIF(T,t)>1,\"Yes\",\"No\")", "r/SUM(R)", "r/SUMIF(G,g,R)", "COUNTIF(R,\">\"&r)", "SUMIF(D,\"<=\"&d,R)", "SUMIFS(R,D,\">=\"&d,D,\"<\"&d+30)", "SUMPRODUCT((G=g)*(D=d)*R)", "SUMPRODUCT((G=g)*(R>r))", "SUMPRODUCT(--(R>r))", "SUMPRODUCT((R=r)/COUNTIF(R,R))",
 	"INDEX(R,MATCH(t,T,0))", "INDEX(R,MATCH(1,(T=t)*(D=d),0))", "XLOOKUP(1,(T=t)*(D=d),R)", "XLOOKUP(t&d,T&D,R)", "MATCH(t&\"*\",T,0)", "COUNTIF(T,\"*\"&t&\"*\")", "MATCH(ROW(),$H$2:$H$N,1)", "MATCH(ROW(),$H$2:$H$N)", "XLOOKUP(t,T,R,,0,-1)", "XLOOKUP(r,R,S,,-1)", "ISNUMBER(MATCH(t,T,0))",
 	"ISNUMBER(SEARCH(t,T))", "SUMPRODUCT(--ISNUMBER(SEARCH(t,T)))", "MAX(IF(G=g,R))", "SUM((G=g)*R)", "SUM(FILTER(R,G=g))", "TEXTJOIN(\",\",TRUE,FILTER(T,G=g))", "ROWS(UNIQUE(FILTER(D,G=g)))", "COUNTIFS(G,g,R,\">\"&r)+1", "SUBTOTAL(9,$D$2:r)", "LARGE(R,ROW()-1)", "SMALL(R,ROW()-1)", "PERCENTILE(R,0.9)", "(r-AVERAGE(R))/STDEV(R)",
@@ -42,6 +43,7 @@ var growthMore = []string{
 // growsByNature are those of the forms above of which each row looks at every row, and
 // why nothing is kept that would spare it: docs/deferred.md tells of them. Written as here.
 var growsByNature = map[string]string{
+	"STDEV($D$2:r)":   "each mean changes all earlier squared deviations",
 	"WORKDAY(d,30,D)": "holidays as long as the sheet", "WORKDAY.INTL(d,30,1,D)": "holidays as long as the sheet",
 	"NETWORKDAYS(d,d+30,D)": "holidays as long as the sheet", "NETWORKDAYS.INTL(d,d+30,1,D)": "holidays as long as the sheet",
 	"SUMIF(D,\"<=\"&d,R)":               "the rows added up are half of them",

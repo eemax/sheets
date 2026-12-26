@@ -145,7 +145,7 @@ func madeFormula(r *rand.Rand, b *keptBook, at int, form string) string {
 	forms := []string{
 		"MATCH(X,A,0)", "MATCH(X,A,0)", "MATCH(X,A,1)", "MATCH(X,A,-1)", "VLOOKUP(X,T,3,FALSE)", "VLOOKUP(X,T,2,TRUE)", "VLOOKUP(X,T,9,0)",
 		"HLOOKUP(X,T,3,FALSE)", "XLOOKUP(X,A,D)", `XLOOKUP(X,A,D,"none",0,-1)`, "XMATCH(X,A)", "XMATCH(X,A,0,-1)", "XMATCH(X,A,2)", "XMATCH(X,A,-1)", "XMATCH(X,A,1,-1)",
-		"XLOOKUP(X,A,D,,1)", "INDEX(D,MATCH(X,A,0))", "LOOKUP(X,A,D)",
+		"XLOOKUP(X,A,D,,1)", "INDEX(D,MATCH(X,A,0))", "LOOKUP(X,A,D)", "LOOKUP(X,T)", "LOOKUP(X,A)", "LOOKUP(X,B:F)",
 		"COUNTIF(A,X)", "COUNTIF(A,X)", "COUNTIFS(A,X,D,Y)", "COUNTIFS(A,Y,D,X,E,Y)", "SUMIF(A,X,D)", "SUMIF(A,X)", "SUMIFS(D,A,X)", "SUMIFS(D,A,X,E,Y)",
 		"AVERAGEIF(A,X,D)", "AVERAGEIFS(D,A,X)", "MINIFS(D,A,X)", "MAXIFS(D,A,X,E,Y)", "COUNTIF(T,X)", "SUMIF(T,X)",
 		"SUM(A)", "AVERAGE(A)", "MIN(A)", "MAX(A)", "COUNT(A)", "COUNTA(A)", "SUM(T)", "MEDIAN(A)", "MODE(A)", "STDEV(A)", "COUNTBLANK(A)", "SUM(A,D)", "SUBTOTAL(9,A)",
@@ -267,3 +267,59 @@ func told(v Value) string {
 }
 
 func short(s string) string { return s[:min(len(s), 300)] }
+
+// Compare a whole column in place with the same search on a copy with an
+// explicit last blank. Include runs of equals, unlike kinds and disorder:
+// on these the midpoint and the end of the run can both change the answer.
+func TestApproxColumn(t *testing.T) {
+	r := rand.New(rand.NewSource(91))
+	c := &ctx{e: New(&keptBook{rows: 512, cols: 3})}
+	for size := 1; size <= 512; size++ {
+		table, copied := make([]Value, size*3), make([]Value, size+1)
+		for i := range size {
+			v := []Value{num(1), num(1), num(2), num(0), str("a"), errv(ErrNA), {}}[r.Intn(7)]
+			table[3*i], copied[i] = v, v
+		}
+		for _, x := range []Value{{}, num(1), num(1.5), num(2), num(3), str("a")} {
+			for _, n := range []int{size + 1, size * 2, maxRows} {
+				got := c.approxIndex(table, 3, n, x, true)
+				if want := c.approxIndex(copied, 1, n, x, false); got != want {
+					t.Fatalf("size %d of %d, %v: got %d, want %d", size, n, x, got, want)
+				}
+			}
+		}
+	}
+	// Work counts the search steps, but would miss a slice copy per row.
+	column := Value{Kind: Ref, Ref: &RefV{Sheet: "Data", Areas: []Area{{1, 1, maxRows, 1}}}}
+	keys := make([]Value, 512)
+	for i := range keys {
+		keys[i] = num(float64(i))
+	}
+	if n := testing.AllocsPerRun(20, func() {
+		if c.approxOver(column, keys, len(keys), num(511)) != 511 {
+			t.Fatal("missed last key")
+		}
+	}); n != 0 {
+		t.Errorf("search allocated %g times", n)
+	}
+}
+
+func TestWholeLookupsAsPlain(t *testing.T) {
+	for _, form := range []string{"MATCH(ROW(),H:H,1)", "VLOOKUP(ROW(),H:I,2,TRUE)", "LOOKUP(ROW(),H:H,F:F)", "LOOKUP(ROW(),H:H)", "LOOKUP(ROW(),H:I)"} {
+		b := growthBook(150, form)
+		// Leave one blank after the keys: kept VLOOKUP already treats the
+		// final cell as a repeated tail, unlike the plain reading.
+		b.rows++
+		for row := 2; row < b.rows; row++ {
+			b.cells[[2]int{row, 9}] = num(-float64(row))
+		}
+		quick, plain := New(b), New(b)
+		plain.Plain = true
+		for row := 2; row < b.rows; row++ {
+			got, want := quick.Compute("Data", row, 10), plain.Compute("Data", row, 10)
+			if want.Kind != Number || got.Kind != Number || got.Num != want.Num {
+				t.Fatalf("%s row %d: got %s, want %s", form, row, told(got), told(want))
+			}
+		}
+	}
+}
