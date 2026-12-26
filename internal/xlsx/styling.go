@@ -166,6 +166,13 @@ func (e *Editor) condOn(sheet string, cells []grid.Range, ws []string) error {
 			return nil // there already
 		}
 	}
+	typed := []string{ru.opts.Value, ru.opts.MinValue, ru.opts.MaxValue}
+	if ru.opts.Type == "formula" {
+		typed = append(typed, ru.opts.Criteria)
+	}
+	if err := e.takes(typed...); err != nil {
+		return err
+	}
 	if err := e.addRule(sheet, cells, ru); err != nil {
 		return err
 	}
@@ -207,6 +214,9 @@ func (e *Editor) Validate(sheet string, r grid.Range, rule ValidationRule) (stri
 	at := clip(r, e.used(sheet))
 	dv, err := rule.dataValidation(at)
 	if err != nil {
+		return "", err
+	}
+	if err := e.takes(unescapeXML(dv.Formula1), unescapeXML(dv.Formula2)); err != nil {
 		return "", err
 	}
 	for _, f := range []*string{&dv.Formula1, &dv.Formula2} { // without the sheet's own name, as Excel writes it

@@ -14,6 +14,7 @@ const (
 	mostStored = 8192  // characters of one in a file, where the = is not written
 	mostLevels = 64    // calls in each other
 	mostText   = 255   // characters of a text in quotes
+	mostLoaded = 4095  // of one in a file: 4,096 do not open
 	mostArgs   = 255   // arguments of a call
 	mostBytes  = 16384 // of a formula as Excel keeps it in memory
 )
@@ -95,6 +96,19 @@ func tooLarge(f string) error {
 	}
 	if n := width(plain); n > mostStored {
 		return fmt.Errorf("it has %d characters, and %d is the most Excel takes", n+1, mostStored+1)
+	}
+	for i := 0; i < len(plain); { // a text; one that names a sheet has less
+		if c := plain[i]; c != '"' && c != '\'' {
+			i++
+			continue
+		}
+		j := skipQuoted(plain, i, plain[i])
+		if j-i > mostLoaded && plain[i] == '"' {
+			if n := width(strings.ReplaceAll(strings.TrimSuffix(plain[i+1:j], `"`), `""`, `"`)); n > mostLoaded {
+				return fmt.Errorf("a text in it has %d characters, and %d is the most Excel opens", n, mostLoaded)
+			}
+		}
+		i = max(j, i+1)
 	}
 	if n := storedBytes(plain); n > mostBytes {
 		return fmt.Errorf("it holds too much: %d bytes as Excel keeps it, and %d is the most (some 2,000 references)", n, mostBytes)

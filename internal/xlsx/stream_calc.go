@@ -217,6 +217,9 @@ func (s *StreamEditor) calcBookOf(all *formulas, rs *resolver, computing map[*fo
 				refs = append(refs, wholeSheet(ref.Sheet))
 			}
 		}
+		if anywhere && s.besideSpills() {
+			return nil, plan, errUpgrade // INDIRECT("D2#") reads an array whole
+		}
 		if anywhere {
 			for _, sh := range s.wb.Sheets {
 				refs = append(refs, wholeSheet(sh.Name))

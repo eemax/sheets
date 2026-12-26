@@ -937,7 +937,7 @@ func (s *session) compare(r *changeReport) (before, after *grid.Workbook) {
 			run(func() {
 				if wb, err := xlsx.ReadBytes(s.before); err == nil {
 					before = wb
-					lintA = lint.Check(wb, lint.Options{})
+					lintA = lint.Check(wb, lint.Options{Rules: ruleFormulas(old)})
 				}
 			})
 		}
@@ -952,7 +952,7 @@ func (s *session) compare(r *changeReport) (before, after *grid.Workbook) {
 				return
 			}
 			after = wb
-			lintB = lint.Check(wb, lint.Options{})
+			lintB = lint.Check(wb, lint.Options{Rules: ruleFormulas(saved)})
 		})
 	}
 	put := s.added()

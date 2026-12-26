@@ -358,11 +358,16 @@ func (a *app) checkFile(path string, fix bool) (*checkResult, *xlsx.CheckResult,
 	}
 	own = append(refusedFindings(refused), own...)
 	own = append(own, untoldFindings(wb, own)...)
+	if fix && cr.Data != nil {
+		data = cr.Data
+	}
+	rules := ruleFormulas(xlsx.Unpack(data))
 	own = append(own, overFindings(wb, own)...)
+	own = append(own, overRules(wb, rules, own)...)
 	own = append(own, unknownFindings(cr.Unknown, !fix)...)
 	own = append(own, skippedFindings(cr)...)
 	own = append(own, differFindings(cr.Differ, cr.Saved)...)
-	res.Findings = append(own, lintFindings(lint.Check(wb, lint.Options{}))...)
+	res.Findings = append(own, lintFindings(lint.Check(wb, lint.Options{Rules: rules}))...)
 	sort.SliceStable(res.Findings, func(i, j int) bool { return res.Findings[i].Severity > res.Findings[j].Severity })
 	return res, cr, nil
 }
@@ -836,6 +841,32 @@ func overFindings(wb *grid.Workbook, said []checkFinding) (out []checkFinding) {
 		if f.Count > 0 {
 			out = append(out, f)
 		}
+	}
+	return out
+}
+
+// overRules says so of the formulas that names, conditional formats and validations have.
+func overRules(wb *grid.Workbook, rules []grid.RuleFormula, said []checkFinding) (out []checkFinding) {
+	add := func(sheet, what, f string, cells []string) {
+		err := formula.Enterable(formula.Unmarked(f))
+		if err == nil || formula.Loadable(formula.ToFile(f)) != nil && slices.ContainsFunc(said, func(o checkFinding) bool {
+			return o.Rule == "will-not-open" && o.Sheet == sheet && strings.Join(o.Cells, " ") == strings.Join(cells, " ")
+		}) {
+			return
+		}
+		k := checkFinding{Rule: "over-limit", Severity: lint.Warning, Sheet: sheet, Cells: cells, Count: len(cells),
+			Message: "Excel lets nobody enter or change the formula of " + what + ": " + err.Error()}
+		if !slices.ContainsFunc(out, func(o checkFinding) bool {
+			return o.Sheet == k.Sheet && o.Message == k.Message && slices.Equal(o.Cells, k.Cells)
+		}) {
+			out = append(out, k)
+		}
+	}
+	for _, n := range wb.Names {
+		add("", "name "+n.Name, n.Ref, nil)
+	}
+	for _, r := range rules {
+		add(r.Sheet, "a "+r.Kind, r.Formula, strings.Fields(r.Where))
 	}
 	return out
 }

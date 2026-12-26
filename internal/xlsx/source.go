@@ -49,6 +49,16 @@ func SetSource(path, sheet string, on grid.Range, src string, dryRun bool) (*Sou
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	defer l.close()
+	if err := takesFormula(formula.ToFile(src), func(name string) error {
+		for n := range l.parts {
+			if strings.EqualFold(n, name) {
+				return nil
+			}
+		}
+		return fmt.Errorf("sheet %q not found", name)
+	}); err != nil {
+		return nil, fmt.Errorf("--source: %w", err)
+	}
 	s := l.sheet(sheet)
 	if s == nil {
 		return nil, fmt.Errorf("%s has no dropdown", grid.QuoteSheet(sheet))

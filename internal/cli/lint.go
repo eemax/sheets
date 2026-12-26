@@ -7,6 +7,7 @@ import (
 
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/eemax/sheets/internal/lint"
+	"github.com/eemax/sheets/internal/xlsx"
 	"github.com/spf13/cobra"
 )
 
@@ -72,7 +73,15 @@ is stricter, --fail-on never only reports.`,
 					return fmt.Errorf("sheet %q not found (sheets: %s)", name, strings.Join(wb.SheetNames(), ", "))
 				}
 			}
-			res := lintResult{File: args[0], Findings: lint.Check(wb, lint.Options{Sheets: sheets})}
+			var saved []grid.RuleFormula
+			if wb.Format == "xlsx" {
+				data, err := xlsx.Peek(args[0])
+				if err != nil {
+					return err
+				}
+				saved = ruleFormulas(xlsx.Unpack(data))
+			}
+			res := lintResult{File: args[0], Findings: lint.Check(wb, lint.Options{Sheets: sheets, Rules: saved})}
 			if res.Findings == nil {
 				res.Findings = []lint.Finding{}
 			}
@@ -106,6 +115,13 @@ is stricter, --fail-on never only reports.`,
 	f.StringVar(&failOn, "fail-on", "error", "exit 1 on findings this severe: error, warning, note or never")
 	f.BoolVar(&rules, "rules", false, "list the checks")
 	return cmd
+}
+
+// ruleFormulas are those of a file's conditional formats and validations; none where it cannot
+// be told, which is said by who reads the file.
+func ruleFormulas(u *xlsx.Unpacked) []grid.RuleFormula {
+	fs, _ := u.RuleFormulas()
+	return fs
 }
 
 func (a *app) printLint(res lintResult) {

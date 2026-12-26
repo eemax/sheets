@@ -77,6 +77,21 @@ func (b *mapBook) Name(name, sheet string) (string, bool) {
 	return t, ok
 }
 
+// INDIRECT takes an array's cell with # for all it fills, as desktop Excel does.
+func TestIndirectOfAnArray(t *testing.T) {
+	b := newBook(map[string]any{"C1": "=SEQUENCE(3)"})
+	b.arrays["Sheet1!C1"] = Area{1, 3, 3, 3}
+	for f, want := range map[string]string{
+		`SUM(INDIRECT("C1#"))`: "6", `ROWS(INDIRECT("Sheet1!C1#"))`: "3", `SUM(INDIRECT("C2#"))`: "#REF!",
+		`SUM(INDIRECT("A1#"))`: "#REF!", `SUM(INDIRECT("#"))`: "#REF!",
+	} {
+		b.forms["Sheet1!E9"] = f
+		if got := show(New(b).Compute("Sheet1", 9, 5)); got != want {
+			t.Errorf("=%s is %s, not %s", f, got, want)
+		}
+	}
+}
+
 func (b *mapBook) ArrayAt(sheet string, row, col int) (int, int, Area, bool) {
 	for k, a := range b.arrays {
 		s, _, _ := strings.Cut(k, "!")

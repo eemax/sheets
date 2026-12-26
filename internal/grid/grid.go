@@ -617,6 +617,12 @@ type Workbook struct {
 	resolved map[cellAt]Cell
 }
 
+// RuleFormula is a formula of a conditional format or a validation.
+type RuleFormula struct {
+	Sheet, Where  string // the rule's cells, as the file lists them: "A2:A9 C2"
+	Kind, Formula string
+}
+
 // cellAt is a cell of a sheet as read.
 type cellAt struct {
 	s        *Sheet

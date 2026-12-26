@@ -388,6 +388,12 @@ func init() {
 			// Desktop Excel gives #NUM! for INDIRECT("A1:.A9"), the one for the web #REF!.
 			return c.fail(unsupported("INDIRECT of a trimmed reference is not supported"))
 		}
+		if cell, whole := strings.CutSuffix(strings.TrimRight(text, " "), "#"); whole {
+			if !a1 || strings.HasSuffix(text, " ") { // not asked of Excel
+				return c.fail(unsupported("INDIRECT of an array's result, written so, is not supported"))
+			}
+			return c.spillOf(c.indirect(cell, a1))
+		}
 		return c.indirect(text, a1)
 	}})
 	reg("ADDRESS", &fnSpec{min: 2, max: 5, f: func(c *ctx, a []Value) Value {

@@ -512,21 +512,7 @@ func init() {
 	}})
 	// ANCHORARRAY(D2), written D2#: the range D2's dynamic array fills.
 	reg("ANCHORARRAY", &fnSpec{min: 1, max: 1, lazy: func(c *ctx, a []*node) Value {
-		v := c.own(c.eval(a[0]))
-		if v.Kind != Ref || len(v.Ref.Areas) != 1 {
-			return errv(ErrRef)
-		}
-		at := v.Ref.Areas[0]
-		ab, ok := c.e.book.(ArrayBook)
-		if !ok {
-			return errv(ErrRef)
-		}
-		ar, ac, fill, ok := ab.ArrayAt(v.Ref.Sheet, at.R1, at.C1)
-		if !ok || ar != at.R1 || ac != at.C1 {
-			return errv(ErrRef) // not a dynamic array's cell
-		}
-		c.e.Compute(v.Ref.Sheet, ar, ac)
-		return Value{Kind: Ref, Ref: &RefV{Sheet: v.Ref.Sheet, Areas: []Area{fill}}}
+		return c.spillOf(c.own(c.eval(a[0])))
 	}})
 	reg("SINGLE", &fnSpec{min: 1, max: 1, lazy: func(c *ctx, a []*node) Value {
 		return c.child(false).scalar(c.eval(a[0]))
@@ -535,6 +521,24 @@ func init() {
 	reg("COLUMN", &fnSpec{min: 0, max: 1, args: []argKind{aRef}, f: func(c *ctx, a []Value) Value { return rowCol(c, a, false) }})
 	reg("ROWS", &fnSpec{min: 1, max: 1, args: []argKind{aArr}, f: func(c *ctx, a []Value) Value { return dims(c, a[0], true) }})
 	reg("COLUMNS", &fnSpec{min: 1, max: 1, args: []argKind{aArr}, f: func(c *ctx, a []Value) Value { return dims(c, a[0], false) }})
+}
+
+// spillOf is the range the dynamic array in a cell fills.
+func (c *ctx) spillOf(v Value) Value {
+	if v.Kind != Ref || len(v.Ref.Areas) != 1 {
+		return errv(ErrRef)
+	}
+	at := v.Ref.Areas[0]
+	ab, ok := c.e.book.(ArrayBook)
+	if !ok {
+		return errv(ErrRef)
+	}
+	ar, ac, fill, ok := ab.ArrayAt(v.Ref.Sheet, at.R1, at.C1)
+	if !ok || ar != at.R1 || ac != at.C1 {
+		return errv(ErrRef) // not a dynamic array's cell
+	}
+	c.e.Compute(v.Ref.Sheet, ar, ac)
+	return Value{Kind: Ref, Ref: &RefV{Sheet: v.Ref.Sheet, Areas: []Area{fill}}}
 }
 
 func parity(v Value, want int) Value {

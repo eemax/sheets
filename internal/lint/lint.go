@@ -57,7 +57,7 @@ type Finding struct {
 var Rules = []struct{ Name, Severity, What string }{
 	{"error-value", "error", "a cell shows an error value (#DIV/0!, #N/A, #VALUE!, ...)"},
 	{"broken-reference", "error", "a formula or name refers to deleted cells (#REF!)"},
-	{"missing-sheet", "error", "a formula or name refers to a sheet the workbook does not have (#REF! in Excel)"},
+	{"missing-sheet", "error", "a formula, a name, a conditional format or a validation refers to a sheet the workbook does not have (#REF! in Excel)"},
 	{"unknown-function", "error", "a formula calls a function Excel does not have (#NAME?)"},
 	{"inconsistent-formula", "warning", "a cell breaks the formula pattern of its column, or holds a typed-in value where the column computes"},
 	{"missing-formula", "warning", "a row of a formula column has data but no formula (rows added without it)"},
@@ -81,6 +81,9 @@ var Rules = []struct{ Name, Severity, What string }{
 // Options narrow the check.
 type Options struct {
 	Sheets []string // only these sheets; empty means all
+	// Rules are the formulas of conditional formats and validations, where they are to be
+	// looked at too.
+	Rules []grid.RuleFormula
 }
 
 // Check lints a workbook.
@@ -126,6 +129,7 @@ func Check(wb *grid.Workbook, opts Options) []Finding {
 			out = append(out, Finding{Rule: "missing-sheet", Severity: Error, Message: fmt.Sprintf("name %s refers %s", n.Name, notThere(wb, gone)), row: math.MaxInt})
 		}
 	}
+	out = append(out, ruleSheets(wb, opts.Rules, only)...)
 	order := map[string]int{}
 	for i, s := range wb.Sheets {
 		order[s.Name] = i
@@ -621,6 +625,34 @@ func countOf(n int, word string) string {
 // missingSheets are the sheets a formula names that the workbook does not have.
 func missingSheets(wb *grid.Workbook, f string) []string {
 	return slices.DeleteFunc(formula.SheetsNamed(f), func(n string) bool { return wb.Sheet(n) != nil })
+}
+
+// ruleSheets finds the conditional formats and validations that name a sheet there is none of:
+// one finding for each kind and name on a sheet.
+func ruleSheets(wb *grid.Workbook, rules []grid.RuleFormula, only func(*grid.Sheet) bool) []Finding {
+	var out []Finding
+	at := map[[3]string]int{}
+	for _, r := range rules {
+		if s := wb.Sheet(r.Sheet); s == nil || !only(s) {
+			continue
+		}
+		for _, gone := range missingSheets(wb, r.Formula) {
+			k := [3]string{r.Sheet, r.Kind, strings.ToLower(gone)}
+			i, ok := at[k]
+			if !ok {
+				i = len(out)
+				at[k] = i
+				out = append(out, Finding{Rule: "missing-sheet", Severity: Error, Sheet: r.Sheet, row: math.MaxInt,
+					Message: fmt.Sprintf("a %s refers %s", r.Kind, notThere(wb, gone))})
+			}
+			for _, c := range strings.Fields(r.Where) {
+				if !slices.Contains(out[i].Cells, c) {
+					out[i].Cells = append(out[i].Cells, c)
+				}
+			}
+		}
+	}
+	return out
 }
 
 // notThere says of a sheet that the workbook does not have it, and which it has of nearly
