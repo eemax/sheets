@@ -141,10 +141,13 @@
   whole result, as Excel saves it, so pandas and other readers see every
   value. Keep the cells below and to the right free: a result that would
   cover values is #SPILL!, as in Excel, and what you write into a spill area
-  stays, while the array shows #SPILL!. A result over 300,000 cells is not
+  stays, while the array shows #SPILL!; emptying one of its cells changes
+  nothing. A result over 300,000 cells is not
   filled in: it is `?`, as is what reads its cells, until Excel opens the file.
 - sheets saves nothing Excel would not open: a command that would says which
-  cell, why and what to do. `check` finds the same in other programs' files.
+  cell, why and what to do.
+  Nor does it take a formula Excel would not let you type: over 8,192
+  characters, a text in it over 255, or over 64 levels of functions.
 - A formula you type is stored as Excel 365 stores it: one that computes
   over a range or an array where one value goes
   (`=SUM(IF(A2:A9>5,B2:B9))`, `=SUM(VLOOKUP({1;2},A1:B9,2,FALSE))`,

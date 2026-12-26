@@ -236,7 +236,7 @@ func (e *Editor) checkMerges(sheet string, r grid.Range) ([]grid.Range, error) {
 			continue
 		}
 		if !within([]grid.Range{mr}, r) {
-			return nil, fmt.Errorf("%s cuts through the merged cells %s; include all of them, or unmerge them first (sheets style %s unmerge)", grid.FormatRef(sheet, r), mr, cliRange(sheet, mr))
+			return nil, fmt.Errorf("%s cuts through the merged cells %s; include all of them, or unmerge them first (sheets style <file> %s unmerge)", grid.FormatRef(sheet, r), mr, cliRange(sheet, mr))
 		}
 		inside = append(inside, mr)
 	}

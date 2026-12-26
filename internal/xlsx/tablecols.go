@@ -317,7 +317,7 @@ func (e *Editor) checkShift(t tableNow, from, to int, insert bool) (string, erro
 	}
 	for _, m := range ms {
 		if r, err := grid.ParseRange(m.GetStartAxis() + ":" + m.GetEndAxis()); err == nil && !r.Intersect(area).Empty() {
-			return "", refuse("%s is merged (unmerge it first: sheets style %s unmerge)", r, cliRange(t.sheet, r))
+			return "", refuse("%s is merged (unmerge it first: sheets style <file> %s unmerge)", r, cliRange(t.sheet, r))
 		}
 	}
 	for _, r := range e.arraysOn(t.sheet) {

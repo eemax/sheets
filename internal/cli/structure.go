@@ -552,7 +552,7 @@ most once a day, in small parts as it saves.`,
 					return a.printJSON(entries)
 				}
 				if len(entries) == 0 {
-					a.printf("no recorded changes to %s (they are kept for %d days, and past %d GB in all the oldest go)\n", args[0], undo.MaxAge/(24*time.Hour), undo.MaxBytes>>30)
+					a.printf("no recorded changes to %s (the last %d to a file are kept, for %d days, and past %d GB in all the oldest go)\n", args[0], undo.Keep, undo.MaxAge/(24*time.Hour), undo.MaxBytes>>30)
 					return nil
 				}
 				for i := len(entries) - 1; i >= 0; i-- {

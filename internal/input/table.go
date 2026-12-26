@@ -68,6 +68,9 @@ func tsv(data []byte, raw bool) [][]Value {
 }
 
 func delimited(data []byte, sep rune, raw bool) ([][]Value, error) {
+	if sep == ',' && !raw {
+		data = quoteFormulas(data)
+	}
 	cr := csv.NewReader(bytes.NewReader(data))
 	cr.Comma = sep
 	cr.FieldsPerRecord = -1
@@ -84,6 +87,78 @@ func delimited(data []byte, sep rune, raw bool) ([][]Value, error) {
 		}
 	}
 	return rows, nil
+}
+
+// quoteFormulas quotes the formulas nobody quoted, as CSV would have them: =SUM(B1,C1) and
+// =A1&", "&B1 are one value each, though a comma stands in them. A formula with a parenthesis
+// or a text that its line does not close is left as it is, to be refused.
+func quoteFormulas(data []byte) []byte {
+	if !bytes.Contains(data, []byte("=")) {
+		return data
+	}
+	out := make([]byte, 0, len(data)+16)
+	for i := 0; i < len(data); {
+		// A field begins at i.
+		if data[i] == '"' { // to the quote that closes it
+			j := i + 1
+			for j < len(data) && (data[j] != '"' || j+1 < len(data) && data[j+1] == '"') {
+				if data[j] == '"' {
+					j++
+				}
+				j++
+			}
+			j = min(j, len(data))
+			out, i = append(out, data[i:j]...), j
+		} else if n := formulaLen(data[i:]); n > 0 {
+			out = append(out, '"')
+			out = append(out, bytes.ReplaceAll(data[i:i+n], []byte(`"`), []byte(`""`))...)
+			out, i = append(out, '"'), i+n
+		}
+		for i < len(data) && data[i] != ',' && data[i] != '\n' {
+			out, i = append(out, data[i]), i+1
+		}
+		if i < len(data) {
+			out, i = append(out, data[i]), i+1
+		}
+	}
+	return out
+}
+
+// formulaLen is how much of a line that starts with a formula is that formula: up to the
+// first comma, or the end of the line, with no parenthesis, brace, bracket or text open.
+// It is 0 where there is no formula, where it is not closed, and where it holds neither a
+// comma nor a quote, which CSV reads as it stands.
+func formulaLen(b []byte) int {
+	if b[0] != '=' {
+		return 0
+	}
+	open, quoted, plain := 0, byte(0), true
+	for i, c := range b {
+		switch {
+		case c == '\n' || c == '\r' && i+1 < len(b) && b[i+1] == '\n' || c == ',' && open <= 0 && quoted == 0:
+			if plain || open > 0 || quoted != 0 {
+				return 0
+			}
+			return i
+		case quoted != 0:
+			if c == quoted {
+				quoted = 0
+			}
+			plain = plain && c != ','
+		case c == '"' || c == '\'':
+			quoted, plain = c, false
+		case c == '(' || c == '{' || c == '[':
+			open++
+		case c == ')' || c == '}' || c == ']':
+			open--
+		case c == ',':
+			plain = false
+		}
+	}
+	if plain || open > 0 || quoted != 0 {
+		return 0
+	}
+	return len(b)
 }
 
 func jsonTable(data []byte, raw bool) (rows [][]Value, keys bool, err error) {

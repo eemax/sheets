@@ -8,7 +8,7 @@
     sheets render book.xlsx Sheet         # a PNG of the sheet, to look at
 
 - `peek` output stays the same size whether a table has 10 rows or a
-  million. Use it before `read`.
+  million. Use it before `read`. Past 60 columns it gives the command for the rest.
 - Two-row headers (Q1 over Units and Revenue, Q2 over Units and Revenue)
   name columns `Q1 / Units`, `Q1 / Revenue`, ...; `peek` says
   `header rows 2-3`. Use those names in `--as`, `query` and `--append`.
@@ -22,7 +22,8 @@
 - `read` prints at most 50 rows (`-n` to change) and 30 columns
   (`--max-cols`), then gives the command for the next page.
   `--formulas` shows formulas instead of values.
-  `--format tsv|csv|json` gives plain data; `--json` works on every command.
+  `--format tsv|csv` gives plain data, all of the range unless `-n` says
+  less; `--json` works on every command, and pages as text does.
 - Values print plainly: ISO dates (2026-07-01), percentages with % (12.5%),
   numbers without thousands separators, TRUE/FALSE, error codes like
   #DIV/0!. Numbers show up to 15 significant digits, without the noise of

@@ -23,6 +23,9 @@
     store, with an example;
   - `broken-rows` (error): a sheet whose rows or cells are not well formed,
     which sheets reads and does not edit;
+  - `will-not-open` (error): what Excel would refuse the file for, with the
+    cell and what to do; `over-limit` (warning): a formula it opens but lets
+    nobody edit;
   - `no-value` (warning): cells that hold what is no value, like a date that
     is none. They read as `?` too, and are not sorted, copied or moved;
   - `unknown-result` (warning): formulas whose results sheets cannot know,

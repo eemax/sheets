@@ -40,6 +40,9 @@ type changeReport struct {
 	// Cells is the number of cells the command wrote (set, cleared, pasted,
 	// sorted into place).
 	Cells int `json:"cells"`
+	// sorted: formulas among them went with their rows in a sort, and may give another result
+	// where they are now (a running total), which Moved does not count.
+	sorted bool
 	// Moved are the computed values the command did not write whose stored
 	// results changed: what it moved downstream.
 	Moved     int           `json:"moved"`
@@ -238,6 +241,7 @@ type resultTrack struct {
 // batch's steps, the streaming editor and the full one it hands over to),
 // keeping each cell's first result before and last result after.
 type session struct {
+	sorted     bool // formulas went with their rows in a sort
 	path       string
 	before     []byte // the file before the command; nil when it is new
 	after      []byte
@@ -627,7 +631,7 @@ func (s *session) renamed() map[string]string {
 
 // report works out the short form.
 func (s *session) report() *changeReport {
-	r := &changeReport{ValuesOnly: s.valuesOnly, Uncounted: s.uncounted, Cells: s.written.Len()}
+	r := &changeReport{sorted: s.sorted, ValuesOnly: s.valuesOnly, Uncounted: s.uncounted, Cells: s.written.Len()}
 	if s.valuesOnly {
 		var cells xlsx.CellSet // s stays as it is: others may be reading it
 		cells.Join(&s.cells)
@@ -1230,7 +1234,11 @@ func (a *app) printChange(r *changeReport) {
 	if r.Uncounted {
 		head = "change: cells not compared (an undo restores the file as it was), " + lost
 	} else {
-		head += fmt.Sprintf(", %s moved, %s, %s, %s", plural(r.Moved, "value"), plural(r.Errors, "new error"), plural(r.Unknown, "new unknown"), lost)
+		beyond := ""
+		if r.sorted {
+			beyond = " beyond those"
+		}
+		head += fmt.Sprintf(", %s moved"+beyond+", %s, %s, %s", plural(r.Moved, "value"), plural(r.Errors, "new error"), plural(r.Unknown, "new unknown"), lost)
 	}
 	if r.RulesNotCompared > 0 {
 		head += " (rules not compared)"

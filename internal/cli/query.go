@@ -278,7 +278,7 @@ func (a *app) printSchema(tables []*query.Table) error {
 			}
 			cols = append(cols, col)
 		}
-		a.printf("  %s\n", strings.Join(cols, ", "))
+		a.printf("  %s\n", firstColumns(cols))
 	}
 	return nil
 }

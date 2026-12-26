@@ -4,7 +4,7 @@
 stdin ratios.tsv
 exec sheets write m.xlsx Data!A1
 exec sheets sort m.xlsx Data Name
-stdout '^change: 9 cells written, 0 values moved, 0 new errors, 0 new unknowns, 0 features lost, lint as before$'
+stdout '^change: 9 cells written, 0 values moved beyond those, 0 new errors, 0 new unknowns, 0 features lost, lint as before$'
 ! stdout 'new errors:'
 # A move does too, and a new error is still told.
 exec sheets move m.xlsx Data!C2:C4 Data!E2:E4

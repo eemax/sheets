@@ -160,6 +160,8 @@ width).`,
 	f := cmd.Flags()
 	f.StringVar(&from, "from", "auto", "input format: auto, tsv, csv or json")
 	f.StringVarP(&inFile, "input", "i", "", "read input from this file instead of stdin")
+	f.StringVarP(&inFile, "file", "f", "", "--input, by the name do has for it")
+	f.MarkHidden("file")
 	f.BoolVar(&clear, "clear", false, "empty the sheet before writing")
 	f.BoolVar(&appendRows, "append", false, "add the rows to a table of the sheet, or to the Excel table named")
 	f.BoolVar(&raw, "raw", false, "write every value as text")
@@ -704,7 +706,7 @@ func (a *app) printWrite(res *writeResult) {
 		for _, c := range cols {
 			parts = append(parts, c+" "+res.Types[c])
 		}
-		a.printf("types: %s\n", strings.Join(parts, ", "))
+		a.printf("types: %s\n", firstColumns(parts))
 	}
 	a.printFormulaReport(res.Formulas)
 	a.printWarnings(res.Warnings)

@@ -164,7 +164,10 @@ func List(path string) ([]Entry, error) {
 }
 
 // ErrNothing means no change to take back.
-var ErrNothing = errors.New("nothing to undo: no change is recorded (they are kept for 30 days)")
+var ErrNothing = errors.New("nothing to undo: no earlier version is left (" + kept + ")")
+
+// kept says which versions there can be.
+var kept = fmt.Sprintf("the last %d changes to a file can be undone, for %d days", Keep, MaxAge/(24*time.Hour))
 
 // Undo restores path to its state before the last recorded change. Unless
 // force is set it refuses when the file changed since sheets wrote it. A
@@ -231,7 +234,7 @@ func Before(path string, n int) (data []byte, e Entry, current bool, err error) 
 		if len(entries) == 0 {
 			return nil, e, false, ErrNothing
 		}
-		return nil, e, false, fmt.Errorf("only %d recorded changes to %s", len(entries), path)
+		return nil, e, false, fmt.Errorf("only %d recorded changes to %s (%s)", len(entries), path, kept)
 	}
 	e = entries[len(entries)-n]
 	if cur, err := os.ReadFile(path); err == nil {

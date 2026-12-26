@@ -28,7 +28,12 @@ type peekTable struct {
 	HiddenCols []string     `json:"hidden_cols,omitempty"`
 	Groups     []groupInfo  `json:"groups,omitempty"`
 	Profile    []peekColumn `json:"profile"`
-	Sample     []readRow    `json:"sample"`
+	// MoreCols: columns after those profiled; the sample has the first maxPeekSample
+	// where there are more.
+	MoreCols int       `json:"more_columns,omitempty"`
+	Sample   []readRow `json:"sample"`
+	// sampled has the columns the sample shows.
+	sampled grid.Range
 }
 
 type peekColumn struct {
@@ -50,7 +55,13 @@ type peekColumn struct {
 	Summary  string   `json:"-"`
 }
 
-const maxPeekTables = 5
+const (
+	maxPeekTables = 5
+	// maxPeekCols is how many columns of a table are profiled, and maxPeekSample how many of
+	// its sample rows show: a table of thousands is said in the size of any other.
+	maxPeekCols   = 60
+	maxPeekSample = 20
+)
 
 func (a *app) peekCmd() *cobra.Command {
 	var sample int
@@ -60,7 +71,9 @@ func (a *app) peekCmd() *cobra.Command {
 		Long: `Summarise the tables on a sheet (or a given range) in a size that does not
 grow with the data: one line per column with its type, how many cells are
 filled, the value range or the distinct values, and formula patterns
-written with {r} for the current row (D{r}-E{r}). A few sample rows follow.`,
+written with {r} for the current row (D{r}-E{r}). A few sample rows follow.
+Of a table of more than 60 columns the first 60 are listed, and a range says
+which others.`,
 		Args: cobra.RangeArgs(1, 2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := atLeast(cmd, 0, "sample"); err != nil {
@@ -111,6 +124,15 @@ written with {r} for the current row (D{r}-E{r}). A few sample rows follow.`,
 	return cmd
 }
 
+// firstColumns joins what is said of each column, of the first ones where there are
+// thousands: --json has them all.
+func firstColumns(cols []string) string {
+	if n := len(cols) - maxPeekCols; n > 0 {
+		return strings.Join(cols[:maxPeekCols], ", ") + fmt.Sprintf(", … %s more", grid.FormatNumber(float64(n)))
+	}
+	return strings.Join(cols, ", ")
+}
+
 func profileTable(wb *grid.Workbook, s *grid.Sheet, reg analyze.Region, sample int) peekTable {
 	pt := peekTable{regionInfo: describeRegion(wb, s, reg), TotalRow: reg.TotalRow}
 	pt.HiddenCols = hiddenRuns(s.HiddenCols, reg.Range.C1, reg.Range.C2, grid.ColName)
@@ -122,13 +144,18 @@ func profileTable(wb *grid.Workbook, s *grid.Sheet, reg analyze.Region, sample i
 	if !reg.IsTable() {
 		pt.Rows = reg.Body.Rows()
 	}
-	for _, c := range analyze.Profile(wb, s, reg) {
+	cols := analyze.Profile(wb, s, reg)
+	pt.sampled = reg.Range
+	if n := len(cols) - maxPeekCols; n > 0 {
+		cols, pt.MoreCols, pt.sampled.C2 = cols[:maxPeekCols], n, reg.Range.C1+maxPeekSample-1
+	}
+	for _, c := range cols {
 		pt.Profile = append(pt.Profile, peekCol(wb, c))
 	}
 	last := min(reg.Body.R2, reg.Body.R1+sample-1)
 	for r := reg.Body.R1; r <= last && sample > 0; r++ {
 		row := readRow{Row: r}
-		for c := reg.Range.C1; c <= reg.Range.C2; c++ {
+		for c := pt.sampled.C1; c <= pt.sampled.C2; c++ {
 			row.Values = append(row.Values, jsonValue(wb, s, r, c, false))
 		}
 		pt.Sample = append(pt.Sample, row)
@@ -279,9 +306,14 @@ func (a *app) printPeek(file string, wb *grid.Workbook, s *grid.Sheet, res peekR
 			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", c.Col, grid.Escape(grid.Truncate(c.Header, 30)), c.Type, filled, grid.Escape(c.Summary))
 		}
 		tw.Flush()
+		if t.MoreCols > 0 {
+			rg, _ := grid.ParseRange(t.Range)
+			rg.C1 += maxPeekCols
+			a.printf("… %s: sheets peek %s %s\n", plural(t.MoreCols, "more column"), shellQuote(file), cliRef(s.Name, rg))
+		}
 
 		if len(t.Sample) > 0 {
-			rg, _ := grid.ParseRange(t.Range)
+			rg := t.sampled
 			first := t.Sample[0].Row
 			switch {
 			case t.Group > 0:
@@ -290,7 +322,11 @@ func (a *app) printPeek(file string, wb *grid.Workbook, s *grid.Sheet, res peekR
 				first = t.Header
 			}
 			sr := grid.Range{R1: first, C1: rg.C1, R2: t.Sample[len(t.Sample)-1].Row, C2: rg.C2}
-			a.printf("sample:\n")
+			if t.MoreCols > 0 {
+				a.printf("sample, the first %d columns:\n", maxPeekSample)
+			} else {
+				a.printf("sample:\n")
+			}
 			a.printGrid(wb, s, sr, false, 40)
 		}
 	}

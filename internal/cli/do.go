@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"github.com/eemax/sheets/internal/words"
@@ -56,6 +57,7 @@ var notInBatch = map[string]string{
 
 func (a *app) doCmd() *cobra.Command {
 	var script string
+	var quiet bool
 	cmd := &cobra.Command{
 		Use:   "do <file> [-f script | command...]",
 		Short: "Run many commands on one file: one save, one undo step",
@@ -81,7 +83,9 @@ The script comes from stdin, from a file with -f, or from the arguments
 after the file, one command each (sheets do book.xlsx 'set A1 5' fmt).
 Blank lines and lines starting with # are skipped; a line ending in \
 continues on the next. A check that finds problems (lint, fmt --check)
-prints them and the batch goes on.
+prints them and the batch goes on. --quiet leaves out what each command did
+where nothing about it needs a look: warnings, notes, new errors, results that
+are unknown now and checks that found problems still show, under their command.
 Quote as in a shell. Data for write comes from -i file, < file, or a
 here-document (<<END ... END) inside the script. Reading commands (read,
 peek, info, find, lint, query) show the file as the batch has left it so
@@ -143,6 +147,11 @@ far. --dry-run runs everything and saves nothing.`,
 					if t := bytes.TrimSpace(out); len(t) > 0 {
 						entry.Output = jsonOutput(t)
 					}
+				} else if quiet && err == nil && !entry.Failed {
+					if said := a.quietly(st, out); len(said) > 0 {
+						a.printf("> %s\n", st.text)
+						a.stdout.Write(said)
+					}
 				} else {
 					a.printf("> %s\n", st.text)
 					a.stdout.Write(out)
@@ -185,8 +194,34 @@ far. --dry-run runs everything and saves nothing.`,
 		},
 	}
 	cmd.Flags().StringVarP(&script, "file", "f", "", "read the script from this file instead of stdin")
+	cmd.Flags().StringVarP(&script, "input", "i", "", "--file, by the name write has for it")
+	cmd.Flags().MarkHidden("input")
+	cmd.Flags().BoolVarP(&quiet, "quiet", "q", false, "say of a command only what needs a look, and what was saved")
 	return cmd
 }
+
+// quietly is what a quiet batch shows of a command that went well: all that one says which
+// only looks, and of one that changes the file what is left without its first line, the cells
+// it set, their types and their first results. So a kind of line nobody thought of here shows.
+func (a *app) quietly(st step, out []byte) []byte {
+	if !a.changes([]step{st}) {
+		return out
+	}
+	var left []byte
+	for i, line := range bytes.SplitAfter(out, []byte("\n")) {
+		switch {
+		case routine.Match(line), i == 0 && !needsLook.Match(line):
+		default:
+			left = append(left, line...)
+		}
+	}
+	return left
+}
+
+var (
+	routine   = regexp.MustCompile(`^(types|formulas): |^\S.* ← `)
+	needsLook = regexp.MustCompile(`^(note|warning|not evaluated|unknown|out of sight|to check|to finish|lost): |^\d+ formula errors?: `)
+)
 
 // jsonOutput keeps one JSON document as is, and wraps several in an array.
 func jsonOutput(b []byte) json.RawMessage {

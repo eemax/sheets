@@ -515,7 +515,7 @@ func (g *sorting) check() error {
 	s, r, sheet := g.s, g.r, g.s.Name
 	for _, mr := range g.merges {
 		if !mr.Intersect(r).Empty() {
-			return fmt.Errorf("%s holds the merged cells %s, which Excel cannot sort either; unmerge them first (sheets style %s unmerge)", grid.FormatRef(sheet, r), mr, cliRange(sheet, mr))
+			return fmt.Errorf("%s holds the merged cells %s, which Excel cannot sort either; unmerge them first (sheets style <file> %s unmerge)", grid.FormatRef(sheet, r), mr, cliRange(sheet, mr))
 		}
 	}
 	var hidden []string
@@ -527,7 +527,7 @@ func (g *sorting) check() error {
 	if len(hidden) > 0 {
 		if row, _ := strconv.Atoi(hidden[0]); s.Outline.LevelOf(false, row) > 0 {
 			if g, ok := s.Folded().Away(row, r.C1); ok {
-				return fmt.Errorf("%s holds rows folded away in the group %s; open it first (sheets rows unfold %s), since a sort would move them among the others", grid.FormatRef(sheet, r), g.Lines(), shellWord(sheet+"!"+g.Lines()))
+				return fmt.Errorf("%s holds rows folded away in the group %s; open it first (sheets rows unfold <file> %s), since a sort would move them among the others", grid.FormatRef(sheet, r), g.Lines(), shellWord(sheet+"!"+g.Lines()))
 			}
 		}
 		first, _ := strconv.Atoi(hidden[0])
@@ -536,7 +536,7 @@ func (g *sorting) check() error {
 				return &CannotDo{fmt.Sprintf("the filter over %s hides row%s %s: Excel would sort the rows shown and leave those among them; show every row first", grid.FormatRef(sheet, on.Ref), map[bool]string{true: "", false: "s"}[len(hidden) == 1], listOf(hidden, 5)), fmt.Sprintf("sheets filter <file> %s --clear", on.Target())}
 			}
 		}
-		return fmt.Errorf("row%s %s %s hidden (by a filter, or by hand); show %s first (sheets view %s --show %s:%s), since a sort would move %s among the others",
+		return fmt.Errorf("row%s %s %s hidden (by a filter, or by hand); show %s first (sheets view <file> %s --show %s:%s), since a sort would move %s among the others",
 			map[bool]string{true: "", false: "s"}[len(hidden) == 1], listOf(hidden, 5), map[bool]string{true: "is", false: "are"}[len(hidden) == 1],
 			map[bool]string{true: "it", false: "them"}[len(hidden) == 1], shellWord(sheet), hidden[0], hidden[len(hidden)-1], map[bool]string{true: "it", false: "them"}[len(hidden) == 1])
 	}

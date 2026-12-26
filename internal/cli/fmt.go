@@ -130,7 +130,7 @@ Types: integer, decimal, currency[:symbol], percent, date, datetime, time, text.
 						}
 						cols = append(cols, label+" "+c.Type)
 					}
-					a.printf("%s  table %s: %s\n", s.Name, t.Range, strings.Join(cols, ", "))
+					a.printf("%s  table %s: %s\n", s.Name, t.Range, firstColumns(cols))
 				}
 			}
 			return nil

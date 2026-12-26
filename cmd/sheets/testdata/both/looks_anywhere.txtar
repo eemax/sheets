@@ -1,0 +1,33 @@
+# OFFSET and INDIRECT read cells their arguments do not name. What an edit changes under them
+# is worked out as it is for any other formula, and nothing of it is lost when lines move.
+exec sheets write b.xlsx Data!A1 -i data.csv
+exec sheets set b.xlsx Other!A1 7 Data!D2 '=SUM(OFFSET(A1,1,1,4,1))' Data!D3 '=SUM(INDIRECT("B2:B5"))' Data!D4 '=INDIRECT("Other!A1")*2' Data!D5 '=D3+1'
+! stdout 'not evaluated'
+exec sheets read b.xlsx Data!D2:D5
+stdout '^2\t10$'
+stdout '^4\t14$'
+stdout '^5\t11$'
+
+exec sheets set b.xlsx Data!B3 20
+stdout '3 values moved'
+exec sheets set b.xlsx Other!A1 8
+stdout 'moved: Data!D4 14 → 16'
+
+exec sheets rows insert b.xlsx Data!4
+! stdout 'no stored result|unknown:'
+exec sheets rows delete b.xlsx Data!4
+! stdout 'no stored result|unknown:'
+exec sheets write b.xlsx Data --append -i more.csv
+! stdout 'no stored result|unknown:'
+exec sheets check b.xlsx
+stdout '0 missing, 0 stale'
+stdout ' 0 differ'
+
+-- data.csv --
+k,v
+a,1
+b,2
+c,3
+d,4
+-- more.csv --
+e,5

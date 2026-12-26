@@ -121,7 +121,7 @@ func (g grammar) flag(name string) (wordKind, bool) {
 // commands there are.
 var grammars = map[string]grammar{
 	"set":          {words: []wordKind{isCells, isText}, pairs: true, plain: "raw"},
-	"write":        {words: []wordKind{isBlock}, plain: "append clear from input raw"},
+	"write":        {words: []wordKind{isBlock}, plain: "append clear file from input raw"},
 	"clear":        {words: []wordKind{isCells}, plain: "all format links notes"},
 	"copy":         {words: []wordKind{isBlock, isBlock}, plain: "borders format look rules values"},
 	"move":         {words: []wordKind{isBlock, isBlock}},

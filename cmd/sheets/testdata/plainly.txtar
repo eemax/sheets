@@ -1,0 +1,90 @@
+# What a command says fits what it did, and what it suggests works.
+
+# A sort: the formulas that went with their rows may give other results there.
+exec sheets write s.xlsx Data!A1 -i run.csv
+exec sheets sort s.xlsx Data v
+stdout 'change: 9 cells written, 0 values moved beyond those,'
+exec sheets write t.xlsx Data!A1 -i plain.csv
+exec sheets sort t.xlsx Data v
+stdout '0 values moved, '
+
+# Rows folded away: the command named opens them.
+exec sheets rows group s.xlsx Data!3:3 --fold
+! exec sheets sort s.xlsx Data v:desc
+stderr 'sheets rows unfold <file> .Data!3.\)'
+exec sheets rows unfold s.xlsx Data!3:3
+exec sheets sort s.xlsx Data v:desc
+
+# A quiet batch says what needs a look, and what was saved.
+exec sheets do -q s.xlsx 'set Data!F1 1 F2 2' 'style Data!F1 bold' 'set Data!F3 =1/0' 'read Data!F1:F2'
+! stdout 'F1 ←|style Data'
+stdout '^> set Data!F3 =1/0$'
+stdout '^1 formula error: Data!F3 #DIV/0!$'
+stdout '^2\t2$'
+stdout '^saved s.xlsx: 4 commands, one undo step$'
+exec sheets do -i script s.xlsx
+stdout 'saved s.xlsx: 1 command'
+
+# A formula's own commas do not part it, quoted or not; one never closed is refused.
+exec sheets write f.xlsx D!A1 -f formulas.csv
+exec sheets read f.xlsx --formulas
+stdout '^1\t=SUM\(B1,3\)\t2$'
+stdout '^2\t=IF\(B1>0,"x,y","n"\)\t=B1&","&B1$'
+stdout '^3\tq "z", 2\t=MAX\(B1,2\)$'
+! exec sheets write f.xlsx D!A9 -i open.csv
+stderr 'position 5 is not closed'
+
+# How far back undo goes.
+exec sheets write u.xlsx D!A1 -f open2.csv
+exec sheets undo u.xlsx
+! exec sheets undo u.xlsx
+stderr 'the last 20 changes to a file can be undone, for 30 days'
+
+# Charts: one below another's end, however tall; and word where --at puts one over another.
+exec sheets write c.xlsx S!A1 -i tall.csv
+exec sheets chart add c.xlsx S --type bar --y A
+exec sheets chart add c.xlsx S --type bar --y A
+stdout 'at S!D30'
+exec sheets chart add c.xlsx S --type bar --y A --at D10
+stdout 'warning: it lies over the chart at S!D1:'
+-- run.csv --
+k,v,run
+a,3,=SUM(B$2:B{r})
+b,1,=SUM(B$2:B{r})
+c,2,=SUM(B$2:B{r})
+-- plain.csv --
+k,v
+a,3
+b,1
+c,2
+-- script --
+set Data!F9 1
+-- formulas.csv --
+=SUM(B1,3),2
+=IF(B1>0,"x,y","n"),=B1&","&B1
+"q ""z"", 2","=MAX(B1,2)"
+-- open.csv --
+=SUM(1,5
+-- open2.csv --
+1,2
+-- tall.csv --
+Name,A
+n1,1
+n2,2
+n3,3
+n4,4
+n5,5
+n6,6
+n7,7
+n8,8
+n9,9
+n10,1
+n11,2
+n12,3
+n13,4
+n14,5
+n15,6
+n16,7
+n17,8
+n18,9
+n19,1

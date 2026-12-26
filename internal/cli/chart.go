@@ -90,6 +90,10 @@ pies over 6 slices, value columns in different units on one axis.`,
 			if err != nil {
 				return err
 			}
+			var chartsBefore []grid.Chart
+			if sh := ed.Workbook().Sheet(spec.Sheet); sh != nil {
+				chartsBefore = slices.Clone(sh.Charts)
+			}
 			if err := ed.AddChart(spec); err != nil {
 				return err
 			}
@@ -98,7 +102,12 @@ pies over 6 slices, value columns in different units on one axis.`,
 			}
 			a.track(args[0], ed)
 			res.File, res.DryRun = args[0], a.dryRun
-			res.Warnings = append(append(reconsider(spec), repeatedCategories(ed.Workbook(), spec)...), ed.Warnings()...)
+			var covers []string
+			if c, _, over := chartOver(chartsBefore, spec.Anchor, int(spec.Height)); over {
+				covers = append(covers, fmt.Sprintf("it lies over the chart at %s: rows of the usual height give it %s; put it elsewhere with --at, or make it lower with --size",
+					grid.QuoteSheet(spec.Sheet)+"!"+c.Anchor, plural(rowsOf(int(spec.Height)), "row")))
+			}
+			res.Warnings = append(append(append(covers, reconsider(spec)...), repeatedCategories(ed.Workbook(), spec)...), ed.Warnings()...)
 			if a.json {
 				return a.printJSON(res)
 			}
@@ -467,12 +476,12 @@ func (a *app) chartSpec(wb *grid.Workbook, ask chartAsk) (book.ChartSpec, *chart
 	} else {
 		tr, _ := grid.ParseRange(t.Range)
 		row, col := tr.R1, tr.C2+2
-		taken := map[string]bool{}
-		for _, c := range s.Charts {
-			taken[c.Anchor] = true
-		}
-		for taken[grid.CellName(row, col)] {
-			row += 20 // below the chart already there
+		for { // below the charts already there, a row between
+			_, end, over := chartOver(s.Charts, grid.CellName(row, col), int(h))
+			if !over {
+				break
+			}
+			row = end + 2
 		}
 		anchor = grid.CellName(row, col)
 	}
@@ -633,3 +642,37 @@ func (n *oneName) Set(v string) error {
 	*n = oneName(v)
 	return nil
 }
+
+// rowsOf is how many rows of the usual height a chart covers.
+func rowsOf(pixels int) int { return (pixels + 19) / 20 }
+
+// chartOver finds a chart that one put at a cell, so many pixels high, would lie over or
+// under, and the last row of that chart. Only charts that start in the same column are
+// looked at: how far others reach is for the columns' widths to say.
+func chartOver(charts []grid.Chart, anchor string, height int) (c grid.Chart, end int, over bool) {
+	row, col, ok := grid.ParseCell(anchor)
+	if !ok {
+		return c, 0, false
+	}
+	if height <= 0 {
+		height = usualChartHeight
+	}
+	for _, c := range charts {
+		r, k, ok := grid.ParseCell(c.Anchor)
+		if !ok || k != col {
+			continue
+		}
+		end := r + rowsOf(usualChartHeight) - 1
+		if to, _, ok := grid.ParseCell(c.To); ok {
+			end = to
+		} else if c.Height > 0 {
+			end = r + rowsOf(c.Height) - 1
+		}
+		if row <= end && row+rowsOf(height)-1 >= r {
+			return c, end, true
+		}
+	}
+	return grid.Chart{}, 0, false
+}
+
+const usualChartHeight = 360

@@ -15,7 +15,7 @@ edit with `to finish:` lines: run those commands, or the edit is half done.
     sheets render book.xlsx Sheet         # a PNG of the sheet, to look at
 
 - `peek` output stays the same size whether a table has 10 rows or a
-  million. Use it before `read`.
+  million. Use it before `read`. Past 60 columns it gives the command for the rest.
 - Two-row headers (Q1 over Units and Revenue, Q2 over Units and Revenue)
   name columns `Q1 / Units`, `Q1 / Revenue`, ...; `peek` says
   `header rows 2-3`. Use those names in `--as`, `query` and `--append`.
@@ -29,7 +29,8 @@ edit with `to finish:` lines: run those commands, or the edit is half done.
 - `read` prints at most 50 rows (`-n` to change) and 30 columns
   (`--max-cols`), then gives the command for the next page.
   `--formulas` shows formulas instead of values.
-  `--format tsv|csv|json` gives plain data; `--json` works on every command.
+  `--format tsv|csv` gives plain data, all of the range unless `-n` says
+  less; `--json` works on every command, and pages as text does.
 - Values print plainly: ISO dates (2026-07-01), percentages with % (12.5%),
   numbers without thousands separators, TRUE/FALSE, error codes like
   #DIV/0!. Numbers show up to 15 significant digits, without the noise of
@@ -91,8 +92,12 @@ edit with `to finish:` lines: run those commands, or the edit is half done.
   grand total are left out.
 - Numbers are numbers (percentages as fractions: 12.5% is 0.125). Dates
   are ISO text, so `date()`, `strftime()` and comparisons work. Errors and
-  blanks are NULL. Total rows are left out. `_row` is the sheet row of a
-  record, for going back to the cells.
+  blanks are NULL. Total rows are left out. `_row`, there when you name it
+  (`*` leaves it out), is the sheet row of a record, for going back to the cells.
+- A result over 100 rows prints nothing as text and fails, so that no part
+  passes for the whole: `--format csv|tsv|json` gives every row, `--limit` as many as it says.
+- A query only reads: UPDATE, DELETE and INSERT fail. Change cells with `set`,
+  `write`, `replace` or `rows delete`, or write a result with `--into`.
 - `--into Sheet` replaces that sheet with the result, `--into Sheet!C5`
   writes it at that cell. Columns named like a source column keep its
   number format.
@@ -268,10 +273,13 @@ naming a table that does not exist is refused.
   whole result, as Excel saves it, so pandas and other readers see every
   value. Keep the cells below and to the right free: a result that would
   cover values is #SPILL!, as in Excel, and what you write into a spill area
-  stays, while the array shows #SPILL!. A result over 300,000 cells is not
+  stays, while the array shows #SPILL!; emptying one of its cells changes
+  nothing. A result over 300,000 cells is not
   filled in: it is `?`, as is what reads its cells, until Excel opens the file.
 - sheets saves nothing Excel would not open: a command that would says which
-  cell, why and what to do. `check` finds the same in other programs' files.
+  cell, why and what to do.
+  Nor does it take a formula Excel would not let you type: over 8,192
+  characters, a text in it over 255, or over 64 levels of functions.
 - A formula you type is stored as Excel 365 stores it: one that computes
   over a range or an array where one value goes
   (`=SUM(IF(A2:A9>5,B2:B9))`, `=SUM(VLOOKUP({1;2},A1:B9,2,FALSE))`,
@@ -318,6 +326,8 @@ naming a table that does not exist is refused.
 - The batch ends with one change report (see the writing topic) for all
   its commands, from the file as the batch began: a value moved and moved
   back is not moved. A script reports the same way.
+- `-q` prints of each command only what needs a look (warnings, errors, results
+  unknown now, what a reading command gives), then what was saved.
 - Use it whenever a change takes more than two or three commands.
 
 ## Scripts: Office Scripts
@@ -625,6 +635,9 @@ cells. Excel 365 comment threads are listed but cannot be changed.
     store, with an example;
   - `broken-rows` (error): a sheet whose rows or cells are not well formed,
     which sheets reads and does not edit;
+  - `will-not-open` (error): what Excel would refuse the file for, with the
+    cell and what to do; `over-limit` (warning): a formula it opens but lets
+    nobody edit;
   - `no-value` (warning): cells that hold what is no value, like a date that
     is none. They read as `?` too, and are not sorted, copied or moved;
   - `unknown-result` (warning): formulas whose results sheets cannot know,

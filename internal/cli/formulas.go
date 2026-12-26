@@ -17,7 +17,7 @@ type formulaReport struct {
 	Errors      []formulaValue `json:"errors,omitempty"`      // #DIV/0!, #REF!, ...
 	Unevaluated []formulaValue `json:"unevaluated,omitempty"` // the calculator cannot compute these; Excel will
 	More        int            `json:"more,omitempty"`        // results evaluated but not listed
-	Skipped     int            `json:"skipped,omitempty"`     // not evaluated, over the limit
+	Skipped     int            `json:"skipped,omitempty"`     // not looked at for this report, which stops at a limit; they are worked out all the same
 	NoSheet     []noSheet      `json:"no_sheet,omitempty"`    // sheets they name that are not there
 }
 
@@ -204,7 +204,7 @@ func (a *app) printFormulaReport(r *formulaReport) {
 		}
 	}
 	if r.Skipped > 0 {
-		a.printf("%s not evaluated (limit %d per command)\n", plural(r.Skipped, "formula"), maxEvaluate)
+		a.printf("%s more, not looked at here (the first %s are); all are worked out as the file is saved, and the change line counts their errors\n", plural(r.Skipped, "formula"), grid.FormatNumber(maxEvaluate))
 	}
 }
 

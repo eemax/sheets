@@ -327,6 +327,9 @@ rows are listed, since they now read whatever row is there.`,
 				return err
 			}
 			a.track(args[0], ed)
+			if res.Moved > 0 && a.session != nil && !a.session.sorted {
+				a.session.sorted = holdsFormula(ed.Workbook(), res.Range)
+			}
 			out := sortResult{File: args[0], By: by, SortResult: res, Warnings: ed.Warnings(), DryRun: a.dryRun}
 			if header > 0 {
 				out.Header = fmt.Sprint(header)
@@ -692,4 +695,24 @@ func replacer(find, with string, useRegex, exact, caseSens bool) (func(string) (
 		}
 		return re.ReplaceAllString(s, with), true
 	}, nil
+}
+
+// holdsFormula tells whether a range, Sheet!A1:B2, holds a formula.
+func holdsFormula(wb *grid.Workbook, ref string) bool {
+	r, err := grid.ParseRef(ref, func(n string) bool { return wb.Sheet(n) != nil })
+	if err != nil || r.Range == nil {
+		return false
+	}
+	sh := wb.Sheet(r.Sheet)
+	if sh == nil {
+		return false
+	}
+	for col := r.Range.C1; col <= r.Range.C2; col++ {
+		for row := r.Range.R1; row <= r.Range.R2; row++ {
+			if c := sh.At(row, col); c != nil && c.Formula != "" {
+				return true
+			}
+		}
+	}
+	return false
 }
