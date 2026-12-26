@@ -8,7 +8,7 @@
 // not on the workbook, which a save replaces and other programs lock while they show it.
 //
 // Programs that know nothing of it (Excel, a sync) are noticed: the file is compared, right
-// before it is replaced, with what the command read.
+// before it is replaced and once more as it comes out of its place, with what the command read.
 package claim
 
 import (
@@ -311,8 +311,11 @@ func Save(path string, make func(before []byte) ([]byte, error), then func(befor
 			return fmt.Errorf("cannot write %s: %w", path, err)
 		}
 	} else {
-		if err := os.Rename(tmp, real); err != nil {
+		between()
+		if ok, err := replace(tmp, real, was); err != nil {
 			return err
+		} else if !ok {
+			return changed(path)
 		}
 		if then != nil {
 			then(before, after)
@@ -322,6 +325,59 @@ func Save(path string, make func(before []byte) ([]byte, error), then func(befor
 		c.saved, c.read, c.seen = true, true, contentOf(after, true)
 	}
 	return nil
+}
+
+// between is run right before a file is replaced, and before one is put back: a test has
+// another program save then.
+var between = func() {}
+
+// replace puts tmp in the place of a file that is as was, nil for none, and tells whether it
+// did. Another program may save after the last look at the file. So the two trade names where
+// the disk can do that at once, and what comes out is looked at: a file nobody has seen is put
+// back. Where the disk cannot, what is saved in that moment is lost.
+func replace(tmp, real string, was fs.FileInfo) (bool, error) {
+	if was == nil {
+		switch err := place(tmp, real); {
+		case err == nil:
+			return true, nil
+		case errors.Is(err, fs.ErrExist):
+			return false, nil
+		}
+		return true, os.Rename(tmp, real)
+	}
+	ours, err := os.Stat(tmp)
+	if err != nil {
+		return false, err
+	}
+	if err := swap(tmp, real); err != nil {
+		if _, gone := os.Stat(real); errors.Is(gone, fs.ErrNotExist) {
+			return false, nil
+		}
+		return true, os.Rename(tmp, real)
+	}
+	out, err := os.Stat(tmp)
+	if err != nil || unchanged(was, out) {
+		return true, nil // it was the file that was read
+	}
+	// The newest goes back. What comes out for it is what was put there before, or a file
+	// newer still.
+	for put := ours; ; put, out = out, now(tmp) {
+		between()
+		if err := swap(tmp, real); err != nil {
+			if err := os.Rename(tmp, real); err != nil {
+				return false, err
+			}
+			return false, nil
+		}
+		if came := now(tmp); came == nil || unchanged(put, came) {
+			return false, nil
+		}
+	}
+}
+
+func now(path string) fs.FileInfo {
+	st, _ := os.Stat(path)
+	return st
 }
 
 func changed(path string) error {
