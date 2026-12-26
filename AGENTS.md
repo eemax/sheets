@@ -161,6 +161,10 @@ and CSV files without Excel. Module `github.com/eemax/sheets`.
 - **Fixtures** from other producers come from `scripts/fixtures.py`
   (openpyxl, XlsxWriter). To add one without churning the others,
   generate into a temporary folder and copy only the new file.
+- **Checking CSV imports with openpyxl:** for a read-only workbook call
+  `ws.reset_dimensions()` before iterating rows. A streamed sheet can give
+  `A1` as its dimension even when the file holds every row. Use
+  `uv run --with openpyxl python` for a standalone check.
 - **Checks** before calling work done:
   - `go vet ./...` and `go test ./...`;
   - `SHEETS_STREAM=always go test ./cmd/... ./internal/xlsx/... ./internal/cli/...`;
