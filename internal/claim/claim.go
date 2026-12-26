@@ -317,6 +317,10 @@ func Save(path string, make func(before []byte) ([]byte, error), then func(befor
 		} else if !ok {
 			return changed(path)
 		}
+		// The replacement is final even if recording undo history fails.
+		if c != nil {
+			c.saved = true
+		}
 		if then != nil {
 			then(before, after)
 		}
@@ -446,6 +450,8 @@ func over(path string, before, after []byte) error {
 	}
 	return err
 }
+
+func (c *Claim) Path() string { return c.path }
 
 // Is tells whether the claim is on the file a path stands for.
 func (c *Claim) Is(path string) bool { return c.path == Real(path) }

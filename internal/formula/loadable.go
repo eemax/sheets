@@ -369,6 +369,11 @@ func Loadable(stored string) error {
 			}
 			top().operator()
 			top().last = argEmpty
+		case c == '@':
+			if rest := strings.TrimSpace(f[i+1:]); rest == "" || strings.ContainsRune(",)", rune(rest[0])) {
+				return errors.New("nothing stands after @")
+			}
+			i++
 		case c == '%':
 			if top().kind != argEmpty {
 				top().kind = argExpr

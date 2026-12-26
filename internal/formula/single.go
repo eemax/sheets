@@ -61,6 +61,9 @@ func operandEnd(ts []token, i int) int {
 		return i
 	}
 	one := func(i int) int {
+		if i >= len(ts) {
+			return 0
+		}
 		if end, other := otherBook(ts, i); other && end+1 < len(ts) {
 			if ts[end].text != "!" {
 				return end + 1

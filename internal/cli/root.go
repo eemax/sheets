@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/eemax/sheets/internal/book"
+	"github.com/eemax/sheets/internal/fault"
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/eemax/sheets/internal/undo"
 	"github.com/eemax/sheets/internal/words"
@@ -60,11 +61,23 @@ type app struct {
 }
 
 // Main runs the CLI and returns the process exit code.
-func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) (code int) {
 	// Keep the previous version of every file sheets overwrites.
 	command := "sheets " + strings.Join(args, " ")
 	cs := &claims{}
 	defer cs.release()
+	defer func() {
+		if f := fault.Of(recover()); f != nil {
+			err := fault.Told(f)
+			for _, h := range cs.held {
+				if h.Saved() {
+					fmt.Fprintf(stderr, "%s was saved before the failure\n", h.Path())
+				}
+			}
+			fmt.Fprintln(stderr, "error:", err)
+			code = 1
+		}
+	}()
 	xlsx.Journal = func(path string, before, after []byte) {
 		if unclaimed != nil && !cs.done && !cs.has(path) {
 			unclaimed(path)

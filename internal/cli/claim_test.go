@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/eemax/sheets/internal/claim"
+	"github.com/eemax/sheets/internal/fault"
 	"github.com/spf13/pflag"
 )
 
@@ -117,3 +118,20 @@ func TestEveryCommandClaims(t *testing.T) {
 }
 
 func init() { unclaimed = func(path string) { panic("saved without a claim: " + path) } }
+
+type brokenReport struct{}
+
+func (brokenReport) Write([]byte) (int, error) { panic("report failed") }
+
+func TestFaultReportsSave(t *testing.T) {
+	defer fault.Loud(false)()
+	file := filepath.Join(t.TempDir(), "book.xlsx")
+	for _, args := range [][]string{{"do", file, "set S!A1 old", "set S!A2 1"}, {"set", file, "S!A1", "new"}} {
+		var err bytes.Buffer
+		code := Main(args, strings.NewReader(""), brokenReport{}, &err)
+		_, statErr := os.Stat(file)
+		if code != 1 || !strings.Contains(err.String(), "report failed") || strings.Contains(err.String(), "was saved") != (statErr == nil) {
+			t.Fatalf("%v: %d %s, stat %v", args, code, err.String(), statErr)
+		}
+	}
+}
