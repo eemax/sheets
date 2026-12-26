@@ -100,8 +100,9 @@ func similarOver(A, B side, cols [][2]int, lostRefs bool) func(i, j int) bool {
 // column of it, splits its rows (North with East's numbers), which is cells
 // changed, not rows moved (Excel's own sort warns of "data next to your
 // selection"): the table's rows pair as the columns that stayed have them,
-// so the cells moved are changed where they are.
-func alignBlocks(A, B side, opts Options, full sheetAlign) sheetAlign {
+// so the cells moved are changed where they are. It gives the columns that
+// stayed too, nil when whole rows are paired.
+func alignBlocks(A, B side, opts Options, full sheetAlign) (sheetAlign, [][2]int) {
 	pairs := matched(full.cols)
 	groups := blocksOf(A, B, pairs)
 	fullRows := append(append(stepPairs(full.rows), full.placed...), full.moved...)
@@ -130,7 +131,10 @@ func alignBlocks(A, B side, opts Options, full sheetAlign) sheetAlign {
 	movesIn := func(cols [][2]int) (blockAlign, bool) {
 		sa, blankA := rowSigs(A, ra, cols, 0)
 		sb, blankB := rowSigs(B, rb, cols, 1)
-		inOrder, moved, placed := findMoves(sa, sb, fillGaps(sa, sb, align(sa, sb)), blankA, blankB)
+		inOrder, moved, placed := findMoves(sa, sb, fillGaps(sa, sb, align(sa, sb)), blankA, blankB, func(known [][2]int) [][2]int {
+			ps, _ := keyRows(A, B, ra, rb, cols, [2]int{}, known, blankA, blankB)
+			return ps
+		})
 		if !distinct(sa, sb, moved) {
 			return blockAlign{}, false
 		}
@@ -187,7 +191,7 @@ func alignBlocks(A, B side, opts Options, full sheetAlign) sheetAlign {
 				continue
 			}
 		case len(full.moved) > 0:
-			return full // the one block's whole rows moved
+			return full, nil // the one block's whole rows moved
 		}
 		// Rows that moved in some of its columns, without the rest: those
 		// columns changed, in the rows the rest pairs.
@@ -214,7 +218,7 @@ func alignBlocks(A, B side, opts Options, full sheetAlign) sheetAlign {
 		split = true
 	}
 	if len(blocks) == 0 && !split {
-		return full
+		return full, nil
 	}
 	// The rest of the sheet, in place: the columns of the blocks that stayed,
 	// and each block that moved (and each run of columns sorted without the
@@ -273,7 +277,7 @@ func alignBlocks(A, B side, opts Options, full sheetAlign) sheetAlign {
 	skeleton := pairUp(ra, rb, fillGaps(sa, sb, align(sa, sb)), similar)
 	if split {
 		// No rows moved there, whatever pairing whole rows makes of it.
-		return sheetAlign{cols: full.cols, rows: skeleton, blocks: blocks}
+		return sheetAlign{cols: full.cols, colsMoved: full.colsMoved, rows: skeleton, blocks: blocks, crowded: full.crowded}, append([][2]int{}, still...)
 	}
 	// Fewer cells changed, or whole rows it is.
 	cost := cellsChanged(A, B, stepPairs(skeleton), still)
@@ -290,9 +294,9 @@ func alignBlocks(A, B side, opts Options, full sheetAlign) sheetAlign {
 		}
 	}
 	if cost >= cellsChanged(A, B, append(append(stepPairs(full.rows), full.placed...), full.moved...), held) {
-		return full
+		return full, nil
 	}
-	return sheetAlign{cols: full.cols, rows: skeleton, blocks: blocks}
+	return sheetAlign{cols: full.cols, colsMoved: full.colsMoved, rows: skeleton, blocks: blocks, crowded: full.crowded}, append([][2]int{}, still...)
 }
 
 // distinct tells whether a row moved holds what only one row holds in each

@@ -862,6 +862,20 @@ cells. Excel 365 comment threads are listed but cannot be changed.
     as well rows added or removed above, and is told as that;
   - then the check of book.xlsx, as above.
 
+  Columns are known by their headings and by what they hold, rows by what is
+  theirs alone in a column (a name, a number), so a column added, removed,
+  renamed or moved, rows added and removed, a sort and values changed are
+  told apart when they come together. A column that moved is `column moved`
+  in `structure`. What cannot be told apart (nothing alike in the two, or
+  thousands of rows changed that have nothing of their own) stands under
+  `not compared` (`not_compared` in `--json`): the head line then says
+  `not all inputs compared`, and it exits 1.
+  A number typed in has changed when any digit of it has, also where its
+  format hides that: the time of a date, or 0.12 and 0.121 as 12%. Both are
+  shown with as much as tells them apart. Results that differ past their
+  15th digit alone, as rounding leaves them, did not move: one line per
+  sheet says so (`rounding: …`; `rounded` in `--json`).
+
   A row deleted with a cell set in the row that moved up into its place is
   one row removed and one input changed: a row changed pairs with the row
   removed or added beside it that differs from it in the fewest cells. So is
@@ -897,7 +911,8 @@ cells. Excel 365 comment threads are listed but cannot be changed.
   findings too, with counts, and cuts long values and formulas at 120
   characters; `--json` lists everything, whole (each moved value with
   `cell`, `before`, `after` and `cause`). It exits 1 when a value is
-  unexplained, a feature is lost, or the check finds errors, and says which
+  unexplained, a feature is lost, a sheet could not all be compared, or the
+  check finds errors, and says which
   in its second line (`exits 1: …`; `fails` in `--json`). On a CSV file
   it compares values only. On 150,000 rows it takes about 4 to 6 seconds
   (15,000 rows changed, or all of them sorted), and about 9 when openpyxl
@@ -937,7 +952,11 @@ cells. Excel 365 comment threads are listed but cannot be changed.
   workbook over, and on any workbook a script wrote.
 - `diff` aligns rows and columns first, so an inserted row is one added
   row, not every row below it changing. It lists sheets added, removed or
-  renamed, then rows, columns and cells. With one file it compares with
+  renamed, then rows, columns and cells. A sort is rows moved, and what
+  changed in them besides is cells changed; which column and which row is
+  which it tells as `check --against` does, and says `not compared` where it
+  cannot. Of more cells than `--limit`, what was typed in is listed first.
+  With one file it compares with
   the state before the last change (`--since 3`: the last three), from the
   undo history: the way to check what a command did.
 - `diff` is git's diff driver for workbooks, so `git diff` shows what
@@ -1158,7 +1177,7 @@ Excel works them out when it opens it.
 0 on success. 1 on errors (a message goes to stderr, or `{"error": ...}`
 with `--json`), when `fmt --check` finds changes, when `check` or `lint`
 finds problems at `--fail-on` level, when `check --against` finds values
-unexplained or features lost, and when `diff --exit-code` finds
+unexplained, features lost or cells it cannot compare, and when `diff --exit-code` finds
 differences. 3 when the file was busy or another program changed it meanwhile:
 nothing was saved, run the command again. Commands on one file at once wait for
 each other, a minute at most (`SHEETS_WAIT=300` for 300 seconds).

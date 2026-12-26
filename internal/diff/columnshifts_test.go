@@ -6,8 +6,8 @@ import (
 )
 
 // A column inserted between the columns a formula column reads: Excel
-// rewrites =B2*C2 to =B2*D2, so the formulas' relative reads change and the
-// column is paired with its old self only with the option.
+// rewrites =B2*C2 to =B2*D2, so the formulas' relative reads change. The column
+// is known by its heading, with the option or without.
 func TestColumnShifts(t *testing.T) {
 	before := [][]any{
 		{"Region", "Units", "Price", "Revenue"},
@@ -26,12 +26,10 @@ func TestColumnShifts(t *testing.T) {
 	pairs := func(opts Options) []Pair {
 		return Align(book("Data", before), book("Data", after), opts).Sheets[0].Cols
 	}
-	// Left off, as in sheets diff: Revenue is a column removed and another
-	// added.
-	if got := pairs(Options{}); !reflect.DeepEqual(got, []Pair{{1, 1}, {2, 2}, {0, 3}, {3, 4}, {4, 0}, {0, 5}}) {
+	want := []Pair{{1, 1}, {2, 2}, {0, 3}, {3, 4}, {4, 5}}
+	if got := pairs(Options{}); !reflect.DeepEqual(got, want) {
 		t.Errorf("without the option: %v", got)
 	}
-	want := []Pair{{1, 1}, {2, 2}, {0, 3}, {3, 4}, {4, 5}}
 	if got := pairs(Options{ColumnShifts: true}); !reflect.DeepEqual(got, want) {
 		t.Errorf("columns %v, want %v", got, want)
 	}
@@ -43,8 +41,8 @@ func TestColumnShifts(t *testing.T) {
 			break
 		}
 	}
-	// A column whose formulas do another thing (+ for *) is not the old one
-	// moved right.
+	// A column whose formulas do another thing (+ for *) is the old one still,
+	// its formulas changed; under another heading it is not.
 	changed := [][]any{
 		after[0],
 		{"North", 5, 0, 30, "=B2+D2"},
@@ -52,7 +50,11 @@ func TestColumnShifts(t *testing.T) {
 		{"East", 3, 0, 50, "=B4+D4"},
 		after[4],
 	}
+	if got := Align(book("Data", before), book("Data", changed), Options{ColumnShifts: true}).Sheets[0].Cols; !reflect.DeepEqual(got, want) {
+		t.Errorf("a column with its formulas changed: %v, want %v", got, want)
+	}
+	changed[0] = []any{"Region", "Units", "Discount", "Price", "Sum"}
 	if got := Align(book("Data", before), book("Data", changed), Options{ColumnShifts: true}).Sheets[0].Cols; reflect.DeepEqual(got, want) {
-		t.Errorf("a column of another formula paired as the same: %v", got)
+		t.Errorf("a column of another formula and heading paired as the same: %v", got)
 	}
 }

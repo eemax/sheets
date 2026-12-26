@@ -15,11 +15,11 @@ func lineMap(steps []step) func(int) int {
 	a, b := 0, 0
 	for _, st := range steps {
 		if st.a >= 0 {
-			a = st.a + 1
-			at[a] = st.b + 1
+			a = max(a, st.a+1)
+			at[st.a+1] = st.b + 1
 		}
 		if st.b >= 0 {
-			b = st.b + 1
+			b = max(b, st.b+1)
 		}
 	}
 	return func(n int) int {

@@ -1307,8 +1307,8 @@ func (a *app) printChange(r *changeReport) {
 	if len(r.FeaturesChangedList) > 0 {
 		var parts []string
 		for _, f := range r.FeaturesChangedList {
-			before, after := tellApart(f.Before, f.After, 60)
-			parts = append(parts, fmt.Sprintf("%s %s (%s → %s)", strings.ReplaceAll(f.Kind, "_", " "), f.Where, grid.Truncate(before, 60), grid.Truncate(after, 60)))
+			before, after := grid.CutApart(f.Before, f.After, 60)
+			parts = append(parts, fmt.Sprintf("%s %s (%s → %s)", strings.ReplaceAll(f.Kind, "_", " "), f.Where, before, after))
 		}
 		a.printf("changed: %s%s\n", strings.Join(parts, ", "), more(r.FeaturesChanged, len(r.FeaturesChangedList)))
 	}

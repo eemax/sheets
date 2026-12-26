@@ -125,7 +125,8 @@ scenarios), or left reading #REF!; what else there is less of (merged
 cells, frozen panes, protection, macros and the like are counted, not
 compared); values
 sheets cannot compare (unknown); then the check of the file. Rows moved, as by a sort,
-are moved rows, not changes. It exits 1 on values unexplained, features
+are moved rows, not changes. What of the two cannot be told apart is said not to
+be compared. It exits 1 on that, on values unexplained, features
 lost, or the check's errors, and its second line says which. Text lists a few of each; --json all.
 
 --receipt out.md writes that report for a person, in Markdown: what to

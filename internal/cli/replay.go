@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/eemax/sheets/internal/formula"
+	"github.com/eemax/sheets/internal/grid"
 )
 
 // Replaying lines added and removed on a formula, as Excel rewrites it: what
@@ -28,6 +29,23 @@ func shiftLines(f, home, sheet string, cols bool, removed, added [][2]int) strin
 		f = insertRuns(f, home, sheet, cols, added)
 	}
 	return f
+}
+
+// movedMark stands for the sheet of a column on its way elsewhere.
+const movedMark = "SHEETSMOVEDMARK"
+
+// moveColumn rewrites a formula for a column of a sheet taken out and put in
+// elsewhere, the others closing up: what reads it follows it.
+func moveColumn(f, home, sheet string, from, to int) string {
+	col := grid.Range{R1: 1, C1: from, R2: grid.MaxRows, C2: from}
+	f = formula.MoveRefs(f, home, home, formula.Move{From: sheet, Src: col, To: movedMark})
+	f = formula.InsertLines(formula.DeleteLines(f, home, sheet, true, from, from), home, sheet, true, to, 1)
+	f = formula.MoveRefs(f, home, home, formula.Move{From: movedMark, Src: col, To: movedMark, DC: to - from})
+	back := ""
+	if !strings.EqualFold(home, sheet) {
+		back = grid.QuoteSheet(sheet) + "!"
+	}
+	return strings.ReplaceAll(f, movedMark+"!", back)
 }
 
 // mentions tells whether a formula may refer to a sheet: its own, or one it

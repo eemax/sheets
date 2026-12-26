@@ -42,14 +42,9 @@ func outlineChanges(sa, sb *grid.Sheet, steps []step, cols bool) []string {
 	}
 	a, b := 0, 0
 	for _, st := range steps {
-		if st.a >= 0 {
-			a = st.a + 1
-		}
-		if st.b >= 0 {
-			b = st.b + 1
-		}
+		a, b = max(a, st.a+1), max(b, st.b+1)
 		if st.a >= 0 && st.b >= 0 {
-			pair(a, b)
+			pair(st.a+1, st.b+1)
 		}
 	}
 	last := 0

@@ -31,14 +31,18 @@ func TestLostRefsColumns(t *testing.T) {
 		al := Align(book("Data", before), book("Data", after), opts)
 		return al.Sheets[0].Cols
 	}
-	// Left off, as in sheets diff: the rewritten column is a column added,
-	// and the old two removed.
-	if got, want := pairs(Options{}), []Pair{{1, 1}, {2, 2}, {3, 0}, {4, 0}, {0, 3}}; !reflect.DeepEqual(got, want) {
+	// Its heading tells which column it is, with the option or without; with no
+	// headings the formulas do, with it.
+	want := []Pair{{1, 1}, {2, 2}, {3, 0}, {4, 3}}
+	if got := pairs(Options{}); !reflect.DeepEqual(got, want) {
 		t.Errorf("without the option: %v, want %v", got, want)
 	}
-	want := []Pair{{1, 1}, {2, 2}, {3, 0}, {4, 3}}
 	if got := pairs(Options{LostRefs: true}); !reflect.DeepEqual(got, want) {
 		t.Errorf("columns %v, want %v", got, want)
+	}
+	before, after = before[1:4], after[1:4]
+	if got := pairs(Options{LostRefs: true}); !reflect.DeepEqual(got, want) {
+		t.Errorf("columns with no headings %v, want %v", got, want)
 	}
 }
 
