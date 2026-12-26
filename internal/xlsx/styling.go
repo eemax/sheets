@@ -191,7 +191,7 @@ func (e *Editor) condOn(sheet string, cells []grid.Range, ws []string) error {
 	if e.run == nil {
 		return e.addRecord(record)
 	}
-	kept, err := e.run.record(e.f.beside(), record)
+	kept, err := e.run.addRunRecord(e.f.beside(), record)
 	if err == nil && !kept {
 		e.lostRecord(record)
 	}

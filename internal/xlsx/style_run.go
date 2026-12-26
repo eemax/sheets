@@ -108,7 +108,7 @@ func (s *StyleRun) Apply(editor any, sheet string, at grid.Range, l *Look) (Styl
 		e.st.order = nil
 	}
 	e.run = s
-	return e.style(sheet, at, l, s.record)
+	return e.style(sheet, at, l, s.addRunRecord)
 }
 
 func recordStart(r Record) cellKey {
@@ -116,7 +116,7 @@ func recordStart(r Record) cellKey {
 	return keyOf(r.Sheet, at.R1, at.C1)
 }
 
-func (s *StyleRun) load(f *excelize.File) error {
+func (s *StyleRun) loadRunRecords(f *excelize.File) error {
 	if s.cells != nil {
 		return nil
 	}
@@ -140,18 +140,18 @@ func (s *StyleRun) Cond(editor any, sheet string, at grid.Range, ws []string) (s
 	if err != nil {
 		return "", err
 	}
-	if err := s.load(e.f.beside()); err != nil {
+	if err := s.loadRunRecords(e.f.beside()); err != nil {
 		return "", err
 	}
 	e.run = s
 	return e.Cond(sheet, at, ws)
 }
 
-func (s *StyleRun) record(f *excelize.File, r Record) (bool, error) {
+func (s *StyleRun) addRunRecord(f *excelize.File, r Record) (bool, error) {
 	if r.tooLong() != "" {
 		return false, nil
 	}
-	if err := s.load(f); err != nil {
+	if err := s.loadRunRecords(f); err != nil {
 		return false, err
 	}
 	// A style can supersede only records whose first area starts in it.
