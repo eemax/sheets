@@ -60,8 +60,10 @@ type subtotal struct {
 // totals: =SUM(N4:N28) where N28 is =SUM(N4:N27). SUBTOTAL leaves out the
 // subtotals it meets, so only SUM counts.
 func doubleCounts(wb *grid.Workbook, formulas []formulaCell, only func(*grid.Sheet) bool) []Finding {
-	// Cells holding a total of a range, by sheet and column.
-	totals := map[*grid.Sheet]map[int][]subtotal{}
+	const named = 4 // of the totals a formula adds; whether there are more is told
+	// Cells holding a total of a range, by sheet and column, and there by the column where
+	// what they add begins: a running total over a column of row sums adds none of theirs.
+	totals := map[*grid.Sheet]map[int]map[int][]subtotal{}
 	for _, f := range formulas {
 		u := strings.ToUpper(strings.TrimSpace(f.text))
 		if !strings.HasPrefix(u, "SUM(") && !strings.HasPrefix(u, "SUBTOTAL(") {
@@ -83,16 +85,23 @@ func doubleCounts(wb *grid.Workbook, formulas []formulaCell, only func(*grid.She
 			continue
 		}
 		if totals[f.sheet] == nil {
-			totals[f.sheet] = map[int][]subtotal{}
+			totals[f.sheet] = map[int]map[int][]subtotal{}
 		}
-		totals[f.sheet][f.col] = append(totals[f.sheet][f.col], st)
+		if totals[f.sheet][f.col] == nil {
+			totals[f.sheet][f.col] = map[int][]subtotal{}
+		}
+		from := st.ranges[0].C1
+		totals[f.sheet][f.col][from] = append(totals[f.sheet][f.col][from], st)
 	}
 	for _, byCol := range totals {
-		for _, list := range byCol {
-			sort.Slice(list, func(i, j int) bool { return list[i].row < list[j].row })
+		for _, byFrom := range byCol {
+			for _, list := range byFrom {
+				sort.Slice(list, func(i, j int) bool { return list[i].row < list[j].row })
+			}
 		}
 	}
 
+	extents := map[*grid.Sheet]grid.Range{} // each takes a look at every cell
 	var out []Finding
 	for _, f := range formulas {
 		if !only(f.sheet) || !strings.Contains(strings.ToUpper(f.text), "SUM(") {
@@ -113,22 +122,36 @@ func doubleCounts(wb *grid.Workbook, formulas []formulaCell, only func(*grid.She
 				if t == nil || totals[t] == nil {
 					continue
 				}
-				area := areaRange(r.Area).Intersect(t.Used())
-				for col := area.C1; col <= area.C2 && !area.Empty(); col++ {
-					list := totals[t][col]
-					i := sort.Search(len(list), func(i int) bool { return list[i].row >= area.R1 })
-					for ; i < len(list) && list[i].row <= area.R2; i++ {
-						st := list[i]
-						if t == f.sheet && st.row == f.row && col == f.col {
+				used, ok := extents[t]
+				if !ok {
+					used = t.Used()
+					extents[t] = used
+				}
+				area := areaRange(r.Area).Intersect(used)
+				for col := area.C1; col <= area.C2 && !area.Empty() && len(hits) <= named; col++ {
+					var in []subtotal // the first few of the column
+					for from, list := range totals[t][col] {
+						if from < area.C1 || from > area.C2 {
 							continue
 						}
-						inside := true
-						for _, sr := range st.ranges {
-							inside = inside && sr.Intersect(areaRange(r.Area)) == sr
+						i := sort.Search(len(list), func(i int) bool { return list[i].row >= area.R1 })
+						for n := 0; i < len(list) && list[i].row <= area.R2 && n <= named; i++ {
+							st := list[i]
+							if t == f.sheet && st.row == f.row && col == f.col {
+								continue
+							}
+							inside := true
+							for _, sr := range st.ranges {
+								inside = inside && sr.Intersect(areaRange(r.Area)) == sr
+							}
+							if inside {
+								in = append(in, st)
+								n++
+							}
 						}
-						if !inside {
-							continue
-						}
+					}
+					sort.Slice(in, func(i, j int) bool { return in[i].row < in[j].row })
+					for _, st := range in {
 						hits = append(hits, cellOn(f.sheet, t, st.row, col))
 						covered = append(covered, rangeOn(f.sheet, t, st.ranges[0]))
 					}
@@ -140,7 +163,7 @@ func doubleCounts(wb *grid.Workbook, formulas []formulaCell, only func(*grid.She
 		}
 		what := fmt.Sprintf("%s, a total of %s", hits[0], covered[0])
 		if len(hits) > 1 {
-			what = fmt.Sprintf("%s (%s), totals of rows", strings.Join(hits[:min(len(hits), 4)], ", "), map[bool]string{true: "and more", false: "each"}[len(hits) > 4])
+			what = fmt.Sprintf("%s (%s), totals of rows", strings.Join(hits[:min(len(hits), named)], ", "), map[bool]string{true: "and more", false: "each"}[len(hits) > named])
 		}
 		out = append(out, Finding{Rule: "double-count", Severity: Warning, Sheet: f.sheet.Name, Cells: []string{ref(f.row, f.col)}, row: f.row, col: f.col,
 			Message: fmt.Sprintf("=%s adds %s it already adds: double counting", f.shown(), what)})

@@ -693,7 +693,16 @@ func nativeAggregates(has func(sheet string) bool, usedNow func(sheet string) gr
 		r1, c1, c2 int
 	}
 	scans := map[scanKey]*aggScan{}
-	begun := map[scanKey]int{} // from row 0: how often a scan of these columns began anew
+	begun := map[scanKey]int{}         // from row 0: how often a scan of these columns began anew
+	extents := map[string]grid.Range{} // asked once a sheet: it can cost a look at every cell
+	usedOf := func(sheet string) grid.Range {
+		x, ok := extents[sheet]
+		if !ok {
+			x = usedNow(sheet)
+			extents[sheet] = x
+		}
+		return x
+	}
 	return func(j *judge, f *formulaAt) (grid.Cell, bool) {
 		fn, uses, ok := aggregateOf(calcOf(f))
 		if !ok {
@@ -710,7 +719,7 @@ func nativeAggregates(has func(sheet string) bool, usedNow func(sheet string) gr
 			} else if !has(sheet) {
 				return grid.Cell{}, false
 			}
-			rg := u.Range.Intersect(usedNow(sheet))
+			rg := u.Range.Intersect(usedOf(sheet))
 			if rg.Empty() {
 				continue
 			}

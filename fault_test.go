@@ -101,6 +101,7 @@ func TestFaultsAreErrors(t *testing.T) {
 	slices.Sort(places)
 	places = slices.Compact(places)
 	large, table := faultBooks(t)
+	bare := unsettled(t, 12000, "A%d*2", false)
 	sound, err := Open("Big.xlsx", large)
 	if err != nil {
 		t.Fatal(err)
@@ -231,6 +232,17 @@ func TestFaultsAreErrors(t *testing.T) {
 			}
 			_, err = Within(t.Context(), func() (*Change, error) { return w.Run(Cmd("set", "S!C5", "12")) })
 			return err
+		}},
+		{"settle", func() error { // every row is written, by the streaming editor
+			w, err := Open("Big.xlsx", bare)
+			if err != nil {
+				return err
+			}
+			s, err := w.Settle()
+			if err != nil {
+				return err
+			}
+			return s.Fault()
 		}},
 		{"why", func() error {
 			w, _ := New("Big.xlsx")

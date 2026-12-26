@@ -69,6 +69,19 @@ func TestGrowthOfCommands(t *testing.T) {
 		}, func(file string, n int) (string, []string) {
 			return "", []string{"fmt", file}
 		}},
+		{"cells emptied under running totals", 4000, rows, func(file string, n int) (string, []string) {
+			return "", []string{"clear", file, fmt.Sprintf("S!B5:B%d", n/2)}
+		}},
+		{"lint a running total of row sums", 2000, func(file string, n int) {
+			var b strings.Builder
+			b.WriteString("Units\tMore\tRow\tSo far\tAll\n")
+			for i := 2; i <= n+1; i++ {
+				fmt.Fprintf(&b, "%d\t%d\t=SUM(A%d:B%d)\t=SUM(C$2:C%d)\t=SUM(A$2:D%d)\n", i, i%7, i, i, i, i)
+			}
+			run(b.String(), "write", file, "S!A1")
+		}, func(file string, n int) (string, []string) {
+			return "", []string{"lint", file}
+		}},
 		{"one cell of many", 5000, rows, func(file string, n int) (string, []string) {
 			return "", []string{"set", file, "S!B9", "5"}
 		}},
