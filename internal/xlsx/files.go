@@ -158,7 +158,9 @@ func (b *Batch) put(st *State) {
 	for b.outer != nil {
 		b = b.outer
 	}
-	b.saves = append(b.saves, st)
+	if b.held { // Only a held program can ask for each intermediate version.
+		b.saves = append(b.saves, st)
+	}
 }
 
 // Saves are the versions the run went through, one for each time a command of it saved,
