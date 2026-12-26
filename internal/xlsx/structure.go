@@ -1114,6 +1114,15 @@ func (e *Editor) RenameSheet(from, to string) error {
 	if existing, err := e.sheetName(to); err == nil && existing != from {
 		return fmt.Errorf("sheet %q already exists", existing)
 	}
+	var waited []cellKey
+	if e.wb.Sheet(to) == nil {
+		waited = e.waiting(to)
+		for i, k := range waited {
+			if k.sheet == strings.ToLower(from) {
+				waited[i].sheet = strings.ToLower(to)
+			}
+		}
+	}
 	if err := e.f.SetSheetName(from, to); err != nil {
 		return fmt.Errorf("sheet name %q: %w", to, err)
 	}
@@ -1133,6 +1142,7 @@ func (e *Editor) RenameSheet(from, to string) error {
 	e.rewriteSnapshot(func(f string) string { return formula.RenameSheet(f, from, to) })
 	e.sheetEdit(from, to, false, func(f string) string { return formula.RenameSheet(f, from, to) })
 	e.recordOp(LineOp{Sheet: from, Rename: to})
+	e.arrived(waited)
 	for _, rec := range e.Records() { // a longer name makes the ranges longer
 		if rec.tooLong() != "" {
 			if err := e.putRecord(rec); err != nil {
@@ -1437,6 +1447,7 @@ func (e *Editor) CopySheet(from, to string) ([]string, error) {
 		cp.Name, cp.Tables = to, nil
 		e.wb.Sheets = append(e.wb.Sheets, cp)
 		e.recordSheet(to, from)
+		e.arrived(e.waiting(to))
 		e.extent[to] = s.Used()
 	}
 	// What its arrays fill is theirs, as on the original: not in their way.

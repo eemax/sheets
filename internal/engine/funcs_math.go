@@ -354,6 +354,9 @@ func init() {
 		if a[0].Kind == Array {
 			return ofCells(a[0].Arr)
 		}
+		if a[0].Kind == Error {
+			return a[0]
+		}
 		if a[0].Kind != Ref {
 			return errv(ErrValue)
 		}

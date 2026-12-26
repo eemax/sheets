@@ -1,6 +1,7 @@
 package xlsx
 
 import (
+	"bytes"
 	"cmp"
 	"errors"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/eemax/sheets/internal/input"
+	"github.com/xuri/excelize/v2"
 )
 
 // Checking a workbook's formula results, whatever wrote it (sheets check),
@@ -60,6 +62,10 @@ type CheckResult struct {
 	// one Excel did not store (a difference could be that input's).
 	ReadsUnstored int
 	Differ        []Difference
+	// Saved: sheets saved the file last, so a result in it may be Excel's or one
+	// sheets worked out. Where no other program made it (see madeHere) all are
+	// sheets' own, and those it gets otherwise now are among the Changes.
+	Saved bool
 	// Data is the fixed file, nil when fixing changes nothing.
 	Data []byte
 	// Before is the workbook as read; After as fixed (Before when fixing
@@ -88,6 +94,7 @@ type Change struct {
 	Before, After grid.Cell // values (Empty: none)
 	Functions     []string  // prefixed: the functions
 	Why           string    // dropped: why there is no result now
+	Own           bool      // replaced: the result was one sheets stored itself
 }
 
 // Unknown is a formula whose result sheets cannot know, and why.
@@ -129,6 +136,81 @@ func CheckResults(path string, data []byte, opts CheckOptions) (*CheckResult, er
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
+	p, err := openPackage(data)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	st := p.p.stamped()
+	res, err := checkResults(path, data, before, opts)
+	if err != nil || st == nil {
+		return res, err
+	}
+	res.Saved = true
+	if len(res.Differ) == 0 || !p.p.madeHere() {
+		return res, nil
+	}
+	if own, err := ownResults(path, data, p.p, res, opts); err != nil {
+		return nil, err
+	} else if own != nil {
+		return own, nil
+	}
+	return res, nil
+}
+
+// madeHere tells whether sheets made the file, and Excel or another program did not
+// write it since: with a stamp that matches, all results in it are sheets' own.
+func (p *pkg) madeHere() bool {
+	app, err := p.raw(appPart)
+	return err == nil && bytes.Contains(app, []byte("<Application>sheets</Application>"))
+}
+
+const appPart = "docProps/app.xml"
+
+// madeBySheets has a new workbook say who made it. A program that saves it says its own
+// name there, or leaves the stamp for parts that are not as they were.
+func madeBySheets(f *excelize.File) *excelize.File {
+	if v, ok := f.Pkg.Load(appPart); ok {
+		if b, ok := v.([]byte); ok {
+			f.Pkg.Store(appPart, bytes.Replace(b, []byte("<Application>Go Excelize<"), []byte("<Application>sheets<"), 1))
+		}
+	}
+	return f
+}
+
+// ownResults checks a file whose results sheets stored itself, and gets otherwise now
+// (an earlier sheets got them wrong): none of them is vouched for, so fixing works all
+// out again. nil where that would lose one.
+func ownResults(path string, data []byte, p *pkg, was *CheckResult, opts CheckOptions) (*CheckResult, error) {
+	parts := map[string][]byte{}
+	if err := p.restamp(parts, "*"); err != nil {
+		return nil, err
+	}
+	data, err := p.repack(data, parts)
+	if err != nil {
+		return nil, err
+	}
+	before, err := ReadBytes(data)
+	if err != nil {
+		return nil, err
+	}
+	res, err := checkResults(path, data, before, opts)
+	if err != nil {
+		return nil, err
+	}
+	if res.FixError != "" || slices.ContainsFunc(res.Changes, func(c Change) bool { return c.Kind == "dropped" }) {
+		return nil, nil
+	}
+	for i := range res.Changes {
+		res.Changes[i].Own = res.Changes[i].Kind == "replaced"
+	}
+	// Those that hold are as good as vouched for.
+	res.Vouched, res.Stale, res.Confirmed = res.Vouched+res.Confirmed, res.Stale-res.Confirmed, 0
+	res.Compared, res.Agreed, res.Uncomputable, res.NotCompared, res.Saved = was.Agreed, was.Agreed, was.Uncomputable, was.NotCompared, true
+	return res, nil
+}
+
+func checkResults(path string, data []byte, before *grid.Workbook, opts CheckOptions) (*CheckResult, error) {
+	var err error
 	res := &CheckResult{Before: before, After: before}
 	for _, s := range before.Sheets {
 		s.Each(s.Used(), func(r, c int, cell *grid.Cell) {

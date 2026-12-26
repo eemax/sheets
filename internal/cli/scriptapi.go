@@ -671,7 +671,7 @@ func (r *jsRange) put(ed book.Editor, row, col int, v input.Value) {
 	r.s.kept.add(r.sheet.name, row, col, v)
 	r.s.cells++
 	if v.Formula != "" {
-		r.s.written = append(r.s.written, cellRef{r.sheet.name, row, col, spills(v.Formula)})
+		r.s.written = append(r.s.written, writtenAt(r.sheet.name, row, col, v.Formula))
 		r.s.recent[cellKey{strings.ToLower(r.sheet.name), row, col}] = true
 	}
 }

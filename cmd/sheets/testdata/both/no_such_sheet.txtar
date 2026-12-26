@@ -1,0 +1,44 @@
+# A formula that names a sheet the workbook does not have gets the error Excel gives, whatever
+# the function; the command names the sheet, and the one there is of nearly that name.
+exec sheets do book.xlsx 'write Sales!A1 -i list.csv' 'set Rep!A1 =SUM(Sales!B2:B4)'
+exec sheets set book.xlsx Rep!B1 '=SUM(Sale!B2:B4)' Rep!B2 '=AVERAGE(Sale!B2:B4)' Rep!B3 '=MIN(Sale!B2:B4)' Rep!B4 '=MAX(Sale!B:B)' Rep!B5 '=COUNTBLANK(Sale!B2:B4)' Rep!B6 '=SUMIF(Sale!B2:B4,1)' Rep!B7 '=SUM(Sales!B2,Sale!B3)'
+stdout '^no sheet Sale: Rep!B1, Rep!B2, Rep!B3, Rep!B4, Rep!B5, … 2 more name a sheet the workbook does not have \(did you mean Sales\?\)$'
+stdout '^7 formula errors: Rep!B1 #REF!, Rep!B2 #REF!, Rep!B3 #REF!, Rep!B4 #REF!, Rep!B5 #REF!, Rep!B6 #REF!, Rep!B7 #REF!'
+# Excel counts an error, or leaves it out: what COUNTA(#N/A) and COUNT(#N/A,1) give
+exec sheets set book.xlsx Rep!C1 '=COUNTA(Sale!B2:B4)' Rep!C2 '=COUNT(Sale!B2:B4)' Rep!C3 '=IFERROR(SUM(Budget!A1:A9),0)'
+stdout '^formulas: Rep!C1 = 1, Rep!C2 = 0, Rep!C3 = 0$'
+stdout '^no sheet Budget: Rep!C3 names a sheet the workbook does not have$'
+! exec sheets check book.xlsx
+stdout 'error +Rep!B1, .* refer to sheet Sale, which the workbook does not have \(#REF! in Excel\): did you mean Sales\?'
+! stdout 'Excel stored'
+
+# there once more, and all have their results
+exec sheets sheet rename book.xlsx Sales Sale
+# (the change is said, and nothing else asked for)
+exec sheets read book.xlsx Rep!A1:C3
+stdout '^1	60	60	3$'
+exec sheets set book.xlsx Rep!B1 '=SUM(Sale!B2:B4)'
+! stdout 'no sheet'
+# by a name, after rows have moved, for a sheet copied, added or written to
+exec sheets do late.xlsx 'set S!A1 1' 'set T!A1 5' 'set S!B5 =SUM(U!A1:A9)' 'set S!B6 =SUM(V!A1:A9)+1' 'set S!B7 =COUNTA(W!A:A)'
+exec sheets do late.xlsx 'rows insert S!2' 'sheet copy T U' 'write V!A1 -i list.csv' 'sheet add W'
+exec sheets read late.xlsx S!B6:B8
+stdout '^6	5$'
+stdout '^7	1$'
+stdout '^8	0$'
+# a sheet deleted
+exec sheets do two.xlsx 'set A!A1:A3 2' 'set B!A1 =SUM(A!A1:A3)' 'set B!A2 =COUNT(A!A1:A3)'
+exec sheets sheet delete two.xlsx A --force
+exec sheets read two.xlsx B
+stdout '^1	#REF!$'
+exec sheets write rows.xlsx S!A1 -i formulas.csv
+stdout 'no sheet Date: A2, A3 name a sheet the workbook does not have$'
+-- list.csv --
+Region,Units
+North,10
+South,20
+East,30
+-- formulas.csv --
+Total
+=SUM(Date!A1:A9)
+=SUM(Date!B1:B9)

@@ -360,7 +360,7 @@ func (a *app) checkFile(path string, fix bool) (*checkResult, *xlsx.CheckResult,
 	own = append(own, untoldFindings(wb, own)...)
 	own = append(own, unknownFindings(cr.Unknown, !fix)...)
 	own = append(own, skippedFindings(cr)...)
-	own = append(own, differFindings(cr.Differ)...)
+	own = append(own, differFindings(cr.Differ, cr.Saved)...)
 	res.Findings = append(own, lintFindings(lint.Check(wb, lint.Options{}))...)
 	sort.SliceStable(res.Findings, func(i, j int) bool { return res.Findings[i].Severity > res.Findings[j].Severity })
 	return res, cr, nil
@@ -515,7 +515,7 @@ func changeGroups(cs []xlsx.Change) []checkChange {
 		case "stored":
 			msg = fmt.Sprintf("stored %s where there %s none (%s = %s)", countOf(n, "computed result"), map[bool]string{true: "was", false: "were"}[n == 1], cellName(c), showCell(c.After))
 		case "replaced":
-			msg = fmt.Sprintf("replaced %s marked out of date with the computed %s (%s: %s → %s)", countOf(n, "result"), map[bool]string{true: "one", false: "ones"}[n == 1], cellName(c), showCell(c.Before), showCell(c.After))
+			msg = fmt.Sprintf("replaced %s %s with the computed %s (%s: %s → %s)", countOf(n, "result"), map[bool]string{true: "an earlier sheets stored", false: "marked out of date"}[c.Own], map[bool]string{true: "one", false: "ones"}[n == 1], cellName(c), showCell(c.Before), showCell(c.After))
 		case "dropped":
 			root, _ := rootReason(c.Why)
 			msg = fmt.Sprintf("removed %s marked out of date that sheets cannot compute (%s)", countOf(n, "result"), root) + whenExcel(root, n)
@@ -553,8 +553,12 @@ func fixable(cs []xlsx.Change) []checkFinding {
 					countOf(n, "formula")+map[bool]string{true: " has", false: " have"}[n == 1], map[bool]string{true: "a blank", false: "blanks"}[n == 1],
 					map[bool]string{true: "it", false: "them"}[n == 1], cellName(c), showCell(c.After), map[bool]string{true: "it", false: "them"}[n == 1])}
 		} else {
+			whose := "the file marks as out of date"
+			if c.Own {
+				whose = "an earlier sheets stored"
+			}
 			f = checkFinding{Rule: "stale-result", Severity: lint.Error,
-				Message: fmt.Sprintf("%s a result the file marks as out of date that differs from what sheets computes (%s holds %s, sheets gets %s): sheets check --fix replaces %s",
+				Message: fmt.Sprintf("%s a result "+whose+" that differs from what sheets computes (%s holds %s, sheets gets %s): sheets check --fix replaces %s",
 					countOf(n, "formula")+map[bool]string{true: " holds", false: " hold"}[n == 1], cellName(c), showCell(c.Before), showCell(c.After),
 					map[bool]string{true: "it", false: "them"}[n == 1])}
 		}
@@ -628,8 +632,13 @@ func skippedFindings(cr *xlsx.CheckResult) []checkFinding {
 }
 
 // differFindings are results Excel stored that the calculator does not
-// agree with: notes, as Excel's result is kept.
-func differFindings(ds []xlsx.Difference) []checkFinding {
+// agree with: notes, as Excel's result is kept. In a file sheets saved since, one may
+// be of an earlier sheets.
+func differFindings(ds []xlsx.Difference, saved bool) []checkFinding {
+	whose, than, kept := "Excel", "Excel stored", "Excel's"
+	if saved {
+		whose, than, kept = "stored", "the file holds, from Excel or an earlier sheets,", "the stored"
+	}
 	bySheet := map[string][]xlsx.Difference{}
 	var order []string
 	for _, d := range ds {
@@ -645,12 +654,12 @@ func differFindings(ds []xlsx.Difference) []checkFinding {
 		for i, d := range list {
 			cells = append(cells, grid.CellName(d.Row, d.Col))
 			if i < 2 {
-				ex = append(ex, fmt.Sprintf("%s =%s: Excel %s, sheets %s", grid.CellName(d.Row, d.Col), formula.ShowAt(d.Formula), showCell(d.Excel), showCell(d.Calc)))
+				ex = append(ex, fmt.Sprintf("%s =%s: "+whose+" %s, sheets %s", grid.CellName(d.Row, d.Col), formula.ShowAt(d.Formula), showCell(d.Excel), showCell(d.Calc)))
 			}
 		}
 		n := len(list)
 		out = append(out, checkFinding{Rule: "calc-differs", Severity: lint.Note, Sheet: sheet, Cells: capCells(cells), Count: n,
-			Message: fmt.Sprintf("the sheets calculator gets another result than Excel stored for %s (%s); Excel's %s kept", countOf(n, "formula"), strings.Join(ex, "; "),
+			Message: fmt.Sprintf("the sheets calculator gets another result than "+than+" for %s (%s); "+kept+" %s kept", countOf(n, "formula"), strings.Join(ex, "; "),
 				map[bool]string{true: "result is", false: "results are"}[n == 1])})
 	}
 	return out
@@ -728,7 +737,7 @@ func (a *app) printCheck(res *checkResult, fix bool) {
 			line += fmt.Sprintf(", %d it cannot compute", c.Uncomputable)
 		}
 		if c.ReadsUnstored > 0 {
-			line += fmt.Sprintf(", %d not compared as they read results Excel did not store", c.ReadsUnstored)
+			line += fmt.Sprintf(", %d not compared as they read results that are missing or out of date", c.ReadsUnstored)
 		}
 		if c.OutOfTime > 0 {
 			line += fmt.Sprintf(", %d left out of time", c.OutOfTime)

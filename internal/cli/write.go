@@ -336,7 +336,7 @@ func writeRows(ed book.Editor, file, ref string, rows [][]input.Value, clear, ap
 							if err := ed.Set(sheet, table.TotalRow+n, col, input.Value{Formula: grown}); err != nil {
 								return nil, err
 							}
-							changed = append(changed, cellRef{sheet, table.TotalRow + n, col, false})
+							changed = append(changed, cellRef{sheet: sheet, row: table.TotalRow + n, col: col})
 						}
 						return changed, nil
 					}
@@ -406,7 +406,7 @@ func writeRows(ed book.Editor, file, ref string, rows [][]input.Value, clear, ap
 				given[[2]int{row, col}] = true
 			}
 			if v.Formula != "" {
-				formulas = append(formulas, cellRef{sheet, row, col, spills(v.Formula)})
+				formulas = append(formulas, writtenAt(sheet, row, col, v.Formula))
 			}
 			if i >= typedFrom && !v.IsEmpty() {
 				if types[col] == nil {
@@ -511,7 +511,7 @@ func fillColumns(ed book.Editor, s *grid.Sheet, table *analyze.Region, row0, n i
 			if err := ed.SetLike(s.Name, r, col, from, input.Value{Formula: text}); err != nil {
 				return nil, nil, err
 			}
-			cells = append(cells, cellRef{s.Name, r, col, spills(text)})
+			cells = append(cells, writtenAt(s.Name, r, col, text))
 			wrote = true
 		}
 		if wrote {

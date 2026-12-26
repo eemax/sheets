@@ -123,10 +123,10 @@ The file and sheet are created when missing. An empty value clears a cell.`,
 						cv := v
 						if v.Formula != "" && formula.HasRowPlaceholder(v.Formula) {
 							cv.Formula = formula.FillRow(v.Formula, r)
-							toEval = append(toEval, cellRef{sheet, r, c, spills(cv.Formula)})
+							toEval = append(toEval, writtenAt(sheet, r, c, cv.Formula))
 						} else if v.Formula != "" {
 							cv.Formula = formula.Shift(v.Formula, r-rg.R1, c-rg.C1)
-							toEval = append(toEval, cellRef{sheet, r, c, spills(cv.Formula)})
+							toEval = append(toEval, writtenAt(sheet, r, c, cv.Formula))
 						}
 						writes = append(writes, write{sheet, r, c, cv})
 					}

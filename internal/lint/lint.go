@@ -57,6 +57,7 @@ type Finding struct {
 var Rules = []struct{ Name, Severity, What string }{
 	{"error-value", "error", "a cell shows an error value (#DIV/0!, #N/A, #VALUE!, ...)"},
 	{"broken-reference", "error", "a formula or name refers to deleted cells (#REF!)"},
+	{"missing-sheet", "error", "a formula or name refers to a sheet the workbook does not have (#REF! in Excel)"},
 	{"unknown-function", "error", "a formula calls a function Excel does not have (#NAME?)"},
 	{"inconsistent-formula", "warning", "a cell breaks the formula pattern of its column, or holds a typed-in value where the column computes"},
 	{"missing-formula", "warning", "a row of a formula column has data but no formula (rows added without it)"},
@@ -120,6 +121,11 @@ func Check(wb *grid.Workbook, opts Options) []Finding {
 			out = append(out, Finding{Rule: "broken-reference", Severity: Error, Message: fmt.Sprintf("name %s refers to deleted cells: %s", n.Name, n.Ref), row: math.MaxInt})
 		}
 	}
+	for _, n := range wb.Names {
+		for _, gone := range missingSheets(wb, n.Ref) {
+			out = append(out, Finding{Rule: "missing-sheet", Severity: Error, Message: fmt.Sprintf("name %s refers %s", n.Name, notThere(wb, gone)), row: math.MaxInt})
+		}
+	}
 	order := map[string]int{}
 	for i, s := range wb.Sheets {
 		order[s.Name] = i
@@ -173,6 +179,7 @@ func cells(wb *grid.Workbook, s *grid.Sheet, isName func(string) bool) []Finding
 	}
 	errs := map[string]*group{}    // error code → cells
 	unknown := map[string]*group{} // function → cells
+	noSheet := map[string]*group{} // sheet named and not there → cells
 	var refErr, external, vol group
 	volFns := map[string]bool{}
 	add := func(g *group, r, c int) {
@@ -187,6 +194,20 @@ func cells(wb *grid.Workbook, s *grid.Sheet, isName func(string) bool) []Finding
 			if strings.Contains(f, "#REF!") {
 				add(&refErr, r, c)
 				return // its error value says nothing more
+			}
+			if gone := missingSheets(wb, f); len(gone) > 0 {
+				for _, n := range gone {
+					for said := range noSheet {
+						if strings.EqualFold(said, n) {
+							n = said
+						}
+					}
+					if noSheet[n] == nil {
+						noSheet[n] = &group{}
+					}
+					add(noSheet[n], r, c)
+				}
+				return
 			}
 			for _, fn := range formula.UnknownFunctions(f, isName) {
 				if unknown[fn] == nil {
@@ -235,6 +256,11 @@ func cells(wb *grid.Workbook, s *grid.Sheet, isName func(string) bool) []Finding
 	if len(refErr.cells) > 0 {
 		out = append(out, Finding{Rule: "broken-reference", Severity: Error, Sheet: s.Name, Cells: refErr.cells, row: refErr.row, col: refErr.col,
 			Message: fmt.Sprintf("%s refer to deleted cells (#REF!)", countOf(len(refErr.cells), "formula"))})
+	}
+	for _, n := range slices.Sorted(maps.Keys(noSheet)) {
+		g := noSheet[n]
+		out = append(out, Finding{Rule: "missing-sheet", Severity: Error, Sheet: s.Name, Cells: g.cells, row: g.row, col: g.col,
+			Message: fmt.Sprintf("%s %s", countOf(len(g.cells), "formula")+map[bool]string{true: " refers", false: " refer"}[len(g.cells) == 1], notThere(wb, n))})
 	}
 	for _, fn := range slices.Sorted(maps.Keys(unknown)) {
 		g := unknown[fn]
@@ -590,4 +616,19 @@ func countOf(n int, word string) string {
 		return "1 " + word
 	}
 	return fmt.Sprintf("%d %ss", n, word)
+}
+
+// missingSheets are the sheets a formula names that the workbook does not have.
+func missingSheets(wb *grid.Workbook, f string) []string {
+	return slices.DeleteFunc(formula.SheetsNamed(f), func(n string) bool { return wb.Sheet(n) != nil })
+}
+
+// notThere says of a sheet that the workbook does not have it, and which it has of nearly
+// that name.
+func notThere(wb *grid.Workbook, name string) string {
+	out := "to sheet " + grid.QuoteSheet(name) + ", which the workbook does not have (#REF! in Excel)"
+	if near := grid.Nearest(name, wb.SheetNames()); near != "" {
+		out += ": did you mean " + grid.QuoteSheet(near) + "?"
+	}
+	return out
 }

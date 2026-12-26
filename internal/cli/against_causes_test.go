@@ -1133,7 +1133,7 @@ func TestAgainstCausesLibreOfficeSpelling(t *testing.T) {
 	t.Setenv("SHEETS_CACHE_DIR", filepath.Join(dir, ".cache"))
 	before := filepath.Join(dir, "b.xlsx")
 	if out, code := runCLI("", "set", before, "Data!A1", "TRUE", "Data!A2", "FALSE", "Data!C1", "2", "Data!C2", "3",
-		"Data!B1", "=SUM('Data'!C1:C2)", "Data!B2", "='Data'!C1*2", "Data!B3", "=SUM('A1'!B1:B2)"); code != 0 {
+		"Data!B1", "=SUM('Data'!C1:C2)", "Data!B2", "='Data'!C1*2", "Data!B3", "=SUM('A1'!B1:B2)", "'A1'!B1", "4"); code != 0 {
 		t.Fatal(out)
 	}
 	after := filepath.Join(dir, "a.xlsx")

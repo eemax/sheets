@@ -248,7 +248,7 @@ func (s *StreamEditor) calcBook(list []*formulaAt, rs *resolver, computing map[*
 	for _, sh := range s.wb.Sheets {
 		book.sheets[strings.ToLower(sh.Name)] = sh.Name
 	}
-	plan.native = nativeAggregates(s.usedNow, func(j *judge, sheet string, r, c int) (grid.Cell, bool) {
+	plan.native = nativeAggregates(func(n string) bool { return s.wb.Sheet(n) != nil }, s.usedNow, func(j *judge, sheet string, r, c int) (grid.Cell, bool) {
 		k := keyOf(sheet, r, c)
 		e, ok := cells[k]
 		switch {
@@ -620,12 +620,13 @@ func dropSpaces(s string) (out string, plain bool) {
 // nativeAggregates computes aggregates of references straight from the
 // values the calculation workbook holds: for the totals of large tables,
 // the calculator walks every cell of its range, slowly. value gives a
-// cell's value, false for a formula whose result is unknown.
+// cell's value, false for a formula whose result is unknown. A sheet that is not
+// there (has) is no empty one: the engine gives what the function makes of that.
 //
 // Formulas are computed top to bottom, so ranges that start alike and grow
 // (running totals, =SUM($B$2:B9)) are each scanned on from where the one
 // before stopped.
-func nativeAggregates(usedNow func(sheet string) grid.Range, value func(j *judge, sheet string, r, c int) (grid.Cell, bool)) func(j *judge, f *formulaAt) (grid.Cell, bool) {
+func nativeAggregates(has func(sheet string) bool, usedNow func(sheet string) grid.Range, value func(j *judge, sheet string, r, c int) (grid.Cell, bool)) func(j *judge, f *formulaAt) (grid.Cell, bool) {
 	type scanKey struct {
 		sheet      string
 		r1, c1, c2 int
@@ -645,6 +646,8 @@ func nativeAggregates(usedNow func(sheet string) grid.Range, value func(j *judge
 			sheet := u.Sheet
 			if sheet == "" {
 				sheet = f.sheet
+			} else if !has(sheet) {
+				return grid.Cell{}, false
 			}
 			rg := u.Range.Intersect(usedNow(sheet))
 			if rg.Empty() {

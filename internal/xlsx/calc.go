@@ -168,7 +168,7 @@ func (c *calc) over(list []*formulaAt, rs *resolver) {
 		return grid.Range{R1: 1, C1: 1}
 	}
 	native := func() func(j *judge, f *formulaAt) (grid.Cell, bool) {
-		return nativeAggregates(used, func(j *judge, sheet string, r, col int) (grid.Cell, bool) {
+		return nativeAggregates(func(n string) bool { return c.wb.Sheet(n) != nil }, used, func(j *judge, sheet string, r, col int) (grid.Cell, bool) {
 			if f := c.at[keyOf(sheet, r, col)]; f != nil {
 				res := j.result(f)
 				return res.v, res.err == nil

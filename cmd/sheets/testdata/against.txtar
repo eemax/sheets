@@ -559,8 +559,8 @@ stdout '^  table  Data!A1:B3  Sales$'
 fixture against_nodata.xlsx against_noname.xlsx against_facts.xlsx
 ! exec sheets check against_nodata.xlsx --against against_before.xlsx
 stdout ', 0 unexplained, 6 features lost,'
-stdout '^  Summary!B2 +28 → 0 +sheet removed: Data$'
-stdout '^  Summary!B4 +157.5 → 0 +sheet removed: Data$'
+stdout '^  Summary!B2 +28 → #REF! +sheet removed: Data$'
+stdout '^  Summary!B4 +157.5 → #REF! +sheet removed: Data$'
 stdout '^  sheet removed: Data$'
 cp against_before.xlsx nodata.xlsx
 exec sheets sheet delete nodata.xlsx Data --force

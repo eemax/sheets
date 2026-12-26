@@ -168,6 +168,7 @@ func (e *Editor) goOn(data []byte, b *bringing) error {
 	now.earlier, now.warnings, now.created = e.earlier, e.warnings, e.created
 	now.opened = &openedFile{e.Before()}
 	now.recordSheet(b.to, "")
+	now.arrived(now.waiting(b.to))
 	now.sheetsChanged = true
 	now.edits++
 	was := e.f

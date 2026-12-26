@@ -187,7 +187,7 @@ func OpenEditor(path string, create bool) (*Editor, error) {
 		}
 		e.follows(data)
 	case errors.Is(err, fs.ErrNotExist) && create:
-		e.f = plainFile(excelize.NewFile())
+		e.f = plainFile(madeBySheets(excelize.NewFile()))
 		e.wb = &grid.Workbook{Format: "xlsx", Formats: []grid.Format{{}}}
 		e.created = true
 	default:
@@ -283,6 +283,7 @@ func (e *Editor) EnsureSheet(name string) (string, bool, error) {
 	}
 	e.wb.Sheets = append(e.wb.Sheets, grid.NewSheet(name))
 	e.recordSheet(name, "")
+	e.arrived(e.waiting(name))
 	return name, true, nil
 }
 

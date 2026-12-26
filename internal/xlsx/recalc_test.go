@@ -660,7 +660,7 @@ func TestNativeAggregates(t *testing.T) {
 		}
 		return cells[[2]int{r, c}], true
 	}
-	native := nativeAggregates(used, value)
+	native := nativeAggregates(func(string) bool { return true }, used, value)
 	for f, want := range map[string]string{
 		"COUNT('My Sheet'!A1:A6)":             "2",
 		"COUNTA('My Sheet'!A1:A6)":            "5",
@@ -696,7 +696,7 @@ func TestNativeAggregatesRunning(t *testing.T) {
 	vals[20] = grid.Cell{Kind: grid.Error, Text: "#N/A"}
 	unknown := 30
 	used := func(string) grid.Range { return grid.Range{R1: 1, C1: 1, R2: 40, C2: 1} }
-	native := nativeAggregates(used, func(_ *judge, _ string, r, _ int) (grid.Cell, bool) { return vals[r], r != unknown })
+	native := nativeAggregates(func(string) bool { return true }, used, func(_ *judge, _ string, r, _ int) (grid.Cell, bool) { return vals[r], r != unknown })
 	for r := 1; r <= 40; r++ {
 		for _, fn := range []string{"SUM", "COUNT", "COUNTA", "MAX"} {
 			got, ok := native(nil, &formulaAt{sheet: "S", text: fmt.Sprintf("%s(A$1:A%d)", fn, r)})

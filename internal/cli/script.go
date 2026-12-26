@@ -537,6 +537,8 @@ func (st *savedState) Evaluate(sheet string, row, col int) (grid.Cell, string, b
 	return grid.Cell{Kind: c.Kind, Num: c.Num, Text: c.Text, Bool: c.Bool}, "", true
 }
 
+func (st *savedState) SheetList() []string { return st.wb.SheetNames() }
+
 type cellKey struct {
 	sheet    string
 	row, col int

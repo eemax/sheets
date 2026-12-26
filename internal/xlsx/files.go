@@ -236,9 +236,9 @@ func OpenExcelize(data []byte) (*excelize.File, error) {
 // temporary file, but where that cannot be made, as in a folder there is not.
 func newExcelize() *excelize.File {
 	if inMemory() {
-		return excelize.NewFile(excelize.Options{TmpDir: "/held-in-memory/nowhere"})
+		return madeBySheets(excelize.NewFile(excelize.Options{TmpDir: "/held-in-memory/nowhere"}))
 	}
-	return excelize.NewFile()
+	return madeBySheets(excelize.NewFile())
 }
 
 // HeldState is the workbook a running batch holds for path; ok is false when

@@ -53,7 +53,7 @@ func TestBroughtLint(t *testing.T) {
 			was, now := at(from, s.Name), at(to, "Brought")
 			for _, f := range now {
 				// What is not known stands there as #N/A, and what reads it says so.
-				if !slices.Contains(was, f) && !(strings.HasPrefix(f, "error-value") && strings.Contains(said, "#N/A stands there")) {
+				if !slices.Contains(was, f) && !stoodThere(f, was) && !(strings.HasPrefix(f, "error-value") && strings.Contains(said, "#N/A stands there")) {
 					t.Errorf("%s, %s: lint finds %s (%s)", filepath.Base(file), s.Name, f, said)
 				}
 			}
@@ -62,4 +62,16 @@ func TestBroughtLint(t *testing.T) {
 	if raceSlow == 1 && tried < 100 {
 		t.Errorf("%d sheets brought", tried)
 	}
+}
+
+// stoodThere: a formula of a sheet that is missing came as its error, and the cells were
+// errors where they came from, too.
+func stoodThere(finding string, was []string) bool {
+	rule, cells, _ := strings.Cut(finding, " ")
+	return rule == "error-value" && !slices.ContainsFunc(strings.Fields(cells), func(c string) bool {
+		return !slices.ContainsFunc(was, func(w string) bool {
+			f := strings.Fields(w)
+			return (f[0] == "missing-sheet" || f[0] == "error-value") && slices.Contains(f[1:], c)
+		})
+	})
 }

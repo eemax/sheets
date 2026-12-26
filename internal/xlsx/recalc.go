@@ -805,7 +805,7 @@ func (e *Editor) calcFile(list []*formulaAt, rs *resolver, computing map[*formul
 		}
 		return text
 	}}
-	plan.native = nativeAggregates(e.used, func(j *judge, sheet string, r, c int) (grid.Cell, bool) {
+	plan.native = nativeAggregates(func(n string) bool { return wb.Sheet(n) != nil }, e.used, func(j *judge, sheet string, r, c int) (grid.Cell, bool) {
 		if g := at[keyOf(sheet, r, c)]; g != nil {
 			res := j.result(g)
 			return res.v, res.err == nil
