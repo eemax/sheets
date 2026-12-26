@@ -335,6 +335,7 @@ func (a *app) printRows(res *query.Result, format string) error {
 		}
 		w.Flush()
 		a.moreRows(res, a.stderr)
+		tellTexts(res, a.stderr)
 		return w.Error()
 	case "tsv", "grid":
 	default:
@@ -362,10 +363,32 @@ func (a *app) printRows(res *query.Result, format string) error {
 	}
 	if format == "tsv" {
 		a.moreRows(res, a.stderr)
+		tellTexts(res, a.stderr)
 	} else {
 		a.moreRows(res, a.stdout)
 	}
 	return nil
+}
+
+// tellTexts says of texts in a result that they are something else to whoever types them.
+func tellTexts(res *query.Result, w io.Writer) {
+	var u unlike
+	for r, row := range res.Rows {
+		for c, v := range row {
+			s, ok := v.(string)
+			if !ok || readsAsText(s) && strings.IndexByte(s, ':') < 0 {
+				continue
+			}
+			at := fmt.Sprintf("row %d of %s", r+1, res.Columns[c])
+			if n, ok := res.Raw(r, c).(float64); ok { // time that counts on
+				u.value(at, &grid.Cell{Kind: grid.Number, Num: n}, grid.Format{Kind: grid.Time, Elapsed: true}, s, false)
+			}
+			if is, _, found := res.Kind(r, c); found && is.Is == grid.Text && !is.Several {
+				u.text(at, s)
+			}
+		}
+	}
+	u.tell(w)
 }
 
 func (a *app) moreRows(res *query.Result, w io.Writer) {
@@ -485,7 +508,7 @@ func intoCell(res *query.Result, row, col int, named grid.Format, lost *intoLost
 		text := input.Value{Kind: grid.Text, Text: x}
 		switch {
 		case found && was.Several:
-			lost.unsure = append(lost.unsure, x)
+			lost.unsure = append(lost.unsure, fmt.Sprintf("%s in row %d of %s", x, row+1, res.Columns[col]))
 			return text
 		case found && was.Is == grid.Number:
 			return input.Value{Kind: grid.Number, Num: was.Num, Fmt: was.Format}

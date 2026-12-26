@@ -98,6 +98,9 @@ func parse(s string, raw bool) Value {
 		return Value{Formula: s[1:], Entered: true}
 	}
 	t := strings.TrimSpace(s)
+	if t != "" && t[0] == '#' && enterable[strings.ToUpper(t)] {
+		return Value{Kind: grid.Error, Text: strings.ToUpper(t)}
+	}
 	if wordy(t) {
 		return Value{Kind: grid.Text, Text: s}
 	}
@@ -159,6 +162,21 @@ func parse(s string, raw bool) Value {
 		}
 	}
 	return Value{Kind: grid.Text, Text: s, Kept: like(t) || reOtherWay.MatchString(t)}
+}
+
+// enterable are the errors that Excel takes for one where they are typed, or stand in a CSV
+// file: a text #N/A would be passed over by a sum that the error stops.
+var enterable = map[string]bool{"#N/A": true, "#DIV/0!": true, "#VALUE!": true, "#REF!": true, "#NAME?": true, "#NUM!": true, "#NULL!": true}
+
+// InBook is v as a workbook's cell is given it: an error as a formula of nothing else.
+func (v Value) InBook() Value {
+	if v.Kind == grid.Error && v.Formula == "" {
+		if !enterable[v.Text] {
+			return Value{Kind: grid.Text, Text: v.Text}
+		}
+		return Value{Formula: v.Text}
+	}
+	return v
 }
 
 // day reads a date, with a time or without. That of the 29th of February 1900 is given as
@@ -394,7 +412,11 @@ func FromJSON(v any, raw bool) Value {
 		}
 		return out
 	case string:
-		return Parse(x, raw)
+		v := Parse(x, raw)
+		if v.Kind == grid.Bool || v.Kind == grid.Number && v.Fmt.Kind == grid.General {
+			return Value{Kind: grid.Text, Text: x, Kept: v.Kind == grid.Number}
+		}
+		return v
 	}
 	b, _ := json.Marshal(v)
 	return Value{Kind: grid.Text, Text: string(b)}

@@ -698,6 +698,7 @@ func (s *StreamEditor) usedNow(sheet string) grid.Range {
 
 // Set writes one value, as Editor.Set does.
 func (s *StreamEditor) Set(sheet string, row, col int, v input.Value) error {
+	v = v.InBook()
 	if s.sorted != nil || s.filtered != nil {
 		return errUpgrade
 	}

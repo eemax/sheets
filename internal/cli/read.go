@@ -11,6 +11,7 @@ import (
 	"github.com/eemax/sheets/internal/delim"
 	"github.com/eemax/sheets/internal/engine"
 	"github.com/eemax/sheets/internal/grid"
+	"github.com/eemax/sheets/internal/query"
 	"github.com/spf13/cobra"
 )
 
@@ -20,6 +21,8 @@ type readResult struct {
 	Columns []string  `json:"columns"`
 	Rows    []readRow `json:"rows"`
 	Next    string    `json:"next,omitempty"`
+	// NoValue are the cells it shows that have none: null for one that is unknown, not for a blank.
+	NoValue []query.NoValue `json:"no_value,omitempty"`
 	// Groups are the groups of rows and columns the range takes in.
 	Groups []groupInfo `json:"groups,omitempty"`
 	// Filters are those in use over the range, and HiddenRows the rows of
@@ -152,23 +155,32 @@ func (a *app) read(file string, wb *grid.Workbook, s *grid.Sheet, rg grid.Range,
 		for c := shown.C1; c <= shown.C2; c++ {
 			res.Columns = append(res.Columns, grid.ColName(c))
 		}
+		var lacks unlike
 		for r := shown.R1; r <= shown.R2; r++ {
 			row := readRow{Row: r, Values: make([]any, shown.Cols())}
 			for c := shown.C1; c <= shown.C2; c++ {
 				row.Values[c-shown.C1] = jsonValue(wb, s, r, c, o.formulas)
+				if cell := s.At(r, c); cell != nil && (cell.Pending || cell.Kind == grid.Error) && !(o.formulas && cell.Formula != "") {
+					lacks.cell(wb, s, r, c, "")
+				}
 			}
 			res.Rows = append(res.Rows, row)
 		}
+		res.NoValue = lacks.none
 		return a.printJSON(res)
 	case "tsv", "csv":
 		var cw *csv.Writer
 		if o.format == "csv" {
 			cw = csv.NewWriter(a.stdout)
 		}
+		var lacks unlike
 		for r := shown.R1; r <= shown.R2; r++ {
 			fields := make([]string, shown.Cols())
 			for c := shown.C1; c <= shown.C2; c++ {
 				fields[c-shown.C1] = cellText(wb, s, r, c, o.formulas, 0, cw == nil, true)
+				if cell := s.At(r, c); cell != nil && !(o.formulas && cell.Formula != "") {
+					lacks.cell(wb, s, r, c, fields[c-shown.C1])
+				}
 			}
 			if cw != nil {
 				cw.Write(fields)
@@ -182,6 +194,7 @@ func (a *app) read(file string, wb *grid.Workbook, s *grid.Sheet, rg grid.Range,
 		for _, f := range tells {
 			fmt.Fprintln(a.stderr, f)
 		}
+		lacks.tell(a.stderr)
 		if next != "" {
 			fmt.Fprintf(a.stderr, "truncated; next: %s\n", next)
 		}

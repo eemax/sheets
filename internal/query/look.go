@@ -43,6 +43,8 @@ type source struct {
 	kinds map[any]*Kind
 }
 
+// noneAt is a cell that has no value, or (is "") one with a value that another of its column
+// has as something else: 1 and TRUE, a date and a text that says the same.
 type noneAt struct {
 	row int
 	is  string
@@ -109,16 +111,17 @@ func (s *source) mark(row int) any {
 const marking = "\x00sheets "
 
 // marked is the cell a mark stands for.
-func (l *looked) marked(v any) (NoValue, bool) {
+func (l *looked) marked(v any) (NoValue, Kind, bool) {
 	b, ok := v.([]byte)
 	if !ok || !bytes.HasPrefix(b, []byte(marking)) {
-		return NoValue{}, false
+		return NoValue{}, Kind{}, false
 	}
 	var n, i int
 	if _, err := fmt.Sscanf(string(b[len(marking):]), "%d %d", &n, &i); err != nil {
-		return NoValue{}, false
+		return NoValue{}, Kind{}, false
 	}
-	return l.list[n].noValue(i), true
+	s := l.list[n]
+	return s.noValue(i), s.kind(s.none[i].row), true
 }
 
 func (s *source) noValue(i int) NoValue {
@@ -175,10 +178,15 @@ func (t *Table) look(sources []*source) {
 		if !s.used {
 			continue
 		}
+		classes := map[class]bool{}
 		for _, p := range t.parts {
 			for r := p.body.R1; r <= p.body.R2; r++ {
 				cell := t.wb.Value(t.sheet, r, s.c.col)
-				switch v := value(t.wb, t.sheet, r, s.c).(type) {
+				v := value(t.wb, t.sheet, r, s.c)
+				if v != nil {
+					classes[t.classOf(r, s.c.col)] = true
+				}
+				switch v := v.(type) {
 				case nil:
 					switch {
 					case cell == nil:
@@ -207,7 +215,56 @@ func (t *Table) look(sources []*source) {
 				}
 			}
 		}
+		if len(classes) > 1 {
+			s.alike()
+		}
 		sort.Slice(s.none, func(i, j int) bool { return s.none[i].row < s.none[j].row })
+	}
+}
+
+// class is what a cell is beside its value.
+type class struct {
+	is      grid.Kind
+	format  grid.FormatKind
+	elapsed bool
+}
+
+func (t *Table) classOf(row, col int) class {
+	cell := t.wb.Value(t.sheet, row, col)
+	c := class{is: cell.Kind}
+	if cell.Kind == grid.Number {
+		f := t.wb.FormatOf(cell)
+		c.format, c.elapsed = f.Kind, f.Elapsed
+	}
+	return c
+}
+
+// alike notes the cells that only their place tells from others of the column.
+func (s *source) alike() {
+	t := s.t
+	each := func(fn func(row int, v any, is class)) {
+		for _, p := range t.parts {
+			for r := p.body.R1; r <= p.body.R2; r++ {
+				if v := value(t.wb, t.sheet, r, s.c); v != nil {
+					fn(r, v, t.classOf(r, s.c.col))
+				}
+			}
+		}
+	}
+	first, several := map[any]class{}, map[any]bool{}
+	each(func(_ int, v any, is class) {
+		if was, ok := first[v]; !ok {
+			first[v] = is
+		} else if was != is {
+			several[v] = true
+		}
+	})
+	if len(several) > 0 {
+		each(func(row int, v any, _ class) {
+			if several[v] {
+				s.none = append(s.none, noneAt{row: row})
+			}
+		})
 	}
 }
 
@@ -340,10 +397,10 @@ func (l *looked) selected(last, end int) int {
 }
 
 // what a value in the SQL is
-type class int
+type stands int
 
 const (
-	unsure class = iota
+	unsure stands = iota
 	isNumber
 	isText
 	isMixed // a column with texts among numbers
@@ -356,7 +413,7 @@ var numeric = map[string]bool{"sum": true, "avg": true, "total": true, "count": 
 	"pow": true, "ceil": true, "ceiling": true, "floor": true, "trunc": true, "mod": true, "random": true}
 
 // sortOf tells what stands in a span, and the columns where it is one.
-func (l *looked) sortOf(s span) (class, []*source) {
+func (l *looked) sortOf(s span) (stands, []*source) {
 	switch t := l.ts[s.from]; {
 	case s.from == s.to && (t.kind == '0' || t.is("null")):
 		return isNumber, nil
@@ -468,7 +525,7 @@ func (l *looked) calculated(s span) {
 func (l *looked) compared(a, b span) {
 	ka, sa := l.sortOf(a)
 	kb, sb := l.sortOf(b)
-	one := func(k, other class, s, o span, of []*source) {
+	one := func(k, other stands, s, o span, of []*source) {
 		number := other == isNumber || other == isMixed || other == unsure && k == isMixed ||
 			other == isText && l.ts[o.to].kind == '\'' && numberIn(l.ts[o.to].low) != nil && k == isMixed
 		switch {
@@ -670,11 +727,17 @@ func (res *Result) lacking(l *looked, again func() (*Result, error)) {
 	marks, err := again()
 	work.Poll()
 	var shown []NoValue
+	exact := map[[2]int]Kind{}
 	same := err == nil && len(marks.Rows) == len(res.Rows) && marks.More == res.More
 	for r := 0; same && r < len(res.Rows); r++ {
 		for c, v := range marks.Rows[r] {
-			none, is := l.marked(v)
+			none, at, is := l.marked(v)
 			switch {
+			case is && none.Is == "":
+				if res.Rows[r][c] == nil {
+					same = false
+				}
+				exact[[2]int{r, c}] = at
 			case is && res.Rows[r][c] == nil:
 				none.At = &[2]int{r, c}
 				shown = append(shown, none)
@@ -686,6 +749,8 @@ func (res *Result) lacking(l *looked, again func() (*Result, error)) {
 	}
 	if !same {
 		shown = nil
+	} else {
+		res.exact = exact
 	}
 	seen := map[string]bool{}
 	for _, n := range shown {
@@ -696,7 +761,10 @@ func (res *Result) lacking(l *looked, again func() (*Result, error)) {
 		if !s.used || same && !l.decides[s] {
 			continue
 		}
-		for i := range s.none {
+		for i, none := range s.none {
+			if none.is == "" {
+				continue
+			}
 			res.Hangs = true
 			if n := s.noValue(i); !seen[n.Cell] {
 				res.NoValue = append(res.NoValue, n)
@@ -735,7 +803,7 @@ func (res *Result) show(l *looked) {
 	res.raw = res.Rows
 	copied := false
 	for c, s := range res.from {
-		if s == nil || s.elapsed == 0 || s.elapsed < s.numbers || l.several {
+		if s == nil || s.elapsed == 0 || l.several {
 			continue
 		}
 		if !copied {
@@ -745,10 +813,17 @@ func (res *Result) show(l *looked) {
 				res.Rows[i] = slices.Clone(r)
 			}
 		}
-		for _, r := range res.Rows {
-			if days, ok := asFloat(r[c]); ok && r[c] != nil {
-				r[c] = grid.ExactTemporal(days, grid.Format{Kind: grid.Time, Elapsed: true}, false)
+		for i, r := range res.Rows {
+			days, ok := asFloat(r[c])
+			if _, text := r[c].(string); !ok || text {
+				continue
 			}
+			if s.elapsed < s.numbers {
+				if k, _, found := res.Kind(i, c); !found || k.Several || !k.Format.Elapsed {
+					continue
+				}
+			}
+			r[c] = grid.ExactTemporal(days, grid.Format{Kind: grid.Time, Elapsed: true}, false)
 		}
 	}
 }
@@ -765,6 +840,9 @@ type Kind struct {
 // Kind tells what a value of a result is, where a cell the SQL read has it: a text or a date,
 // TRUE or 1. ok is false where none has. passed tells that the column is one of a table's.
 func (res *Result) Kind(row, col int) (k Kind, passed, ok bool) {
+	if k, ok := res.exact[[2]int{row, col}]; ok {
+		return k, true, true
+	}
 	v := res.raw[row][col]
 	from := []*source{res.from[col]}
 	if passed = from[0] != nil && !res.look.several; !passed {
@@ -784,7 +862,7 @@ func (res *Result) Kind(row, col int) (k Kind, passed, ok bool) {
 		case has == nil:
 		case !ok:
 			k, ok = *has, true
-		case has.Several || has.Is != k.Is || has.Format.Kind.IsTemporal() != k.Format.Kind.IsTemporal():
+		case has.Several || has.Is != k.Is || has.Format.Kind != k.Format.Kind || has.Format.Elapsed != k.Format.Elapsed:
 			k.Several = true
 		}
 	}
@@ -799,6 +877,20 @@ func (res *Result) Dated() bool {
 	return slices.ContainsFunc(res.look.list, func(s *source) bool { return s.used && s.dated })
 }
 
+func (s *source) kind(row int) Kind {
+	defer s.t.locked()()
+	return s.kindAt(row)
+}
+
+func (s *source) kindAt(row int) Kind {
+	cell := s.t.wb.Value(s.t.sheet, row, s.c.col)
+	k := Kind{Is: cell.Kind, Num: cell.Num}
+	if cell.Kind == grid.Number {
+		k.Format = s.t.wb.FormatOf(cell)
+	}
+	return k
+}
+
 func (s *source) keep() {
 	t := s.t
 	defer t.locked()()
@@ -809,14 +901,10 @@ func (s *source) keep() {
 			if v == nil {
 				continue
 			}
-			cell := t.wb.Value(t.sheet, r, s.c.col)
-			k := Kind{Is: cell.Kind, Num: cell.Num}
-			if cell.Kind == grid.Number {
-				k.Format = t.wb.FormatOf(cell)
-			}
+			k := s.kindAt(r)
 			if was := s.kinds[v]; was == nil {
 				s.kinds[v] = &k
-			} else if was.Is != k.Is || was.Format.Kind.IsTemporal() != k.Format.Kind.IsTemporal() {
+			} else if was.Is != k.Is || was.Format.Kind != k.Format.Kind || was.Format.Elapsed != k.Format.Elapsed {
 				was.Several = true
 			}
 		}

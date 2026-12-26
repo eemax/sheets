@@ -46,7 +46,8 @@ func (w *writer) put(r, c int, v *grid.Cell, fm grid.Format, d Dialect, quoted b
 		}
 		if other != "" {
 			t = other
-		} else {
+		}
+		if other == "" || w.d.Plain && isLess(v, fm) {
 			w.lose(r, c, t, v, fm)
 		}
 	}
@@ -89,11 +90,26 @@ func withZero(t, mark string) string {
 
 // says tells whether a field reads back as a value.
 func (w *writer) says(t string, v *grid.Cell, fm grid.Format) bool {
-	if v.Kind == grid.Text && (t == "" || !strings.ContainsAny(t[:1], "0123456789+-.($RTtFf ") && t[0] < 0x80) {
+	if v.Kind == grid.Text && (t == "" || !strings.ContainsAny(t[:1], "0123456789+-.($RTtFf# ") && t[0] < 0x80) {
 		return true // most texts
 	}
 	x := w.d.Value(t)
 	return same(v, fm, x.Kind, x.Num, x.Bool, x.Text, x.Fmt, w.date1904)
+}
+
+// isLess tells of a time below 0, which a file for others holds as a bare number: nobody reads
+// -6:00 as one, Excel neither.
+func isLess(v *grid.Cell, fm grid.Format) bool {
+	return v.Kind == grid.Number && fm.Kind == grid.Time && v.Num < 0
+}
+
+// Reads tells whether a value typed as it is written in a file is that value again.
+func Reads(v *grid.Cell, fm grid.Format, text string, date1904 bool) (input.Value, bool) {
+	x := input.Parse(text, false)
+	if x.Formula != "" {
+		return x, false
+	}
+	return x, same(v, fm, x.Kind, x.Num, x.Bool, x.Text, x.Fmt, date1904)
 }
 
 // same tells whether what was read, a value and its format, is the value it should be. A
@@ -117,7 +133,9 @@ func same(v *grid.Cell, fm grid.Format, kind grid.Kind, num float64, yes bool, t
 		return v.Formula != "" && math.Abs(num-v.Num) <= 1e-14*math.Abs(v.Num)
 	case grid.Bool:
 		return kind == grid.Bool && yes == v.Bool
-	case grid.Text, grid.Error:
+	case grid.Error: // some Excel gives, and takes for none where they are typed: #SPILL!
+		return (kind == grid.Error || kind == grid.Text) && text == v.Text
+	case grid.Text:
 		return kind == grid.Text && strings.ReplaceAll(text, "\r\n", "\n") == strings.ReplaceAll(v.Text, "\r\n", "\n") || v.Text == "" && kind == grid.Empty
 	}
 	return kind == grid.Empty || kind == grid.Text && text == ""
@@ -132,7 +150,9 @@ func (w *writer) lose(r, c int, t string, v *grid.Cell, fm grid.Format) {
 func called(kind grid.Kind, c grid.Cell, f grid.Format, date1904 bool) string {
 	t := ""
 	switch kind {
-	case grid.Text, grid.Error:
+	case grid.Error:
+		return "the error " + c.Text
+	case grid.Text:
 		return "the text " + grid.Escape(grid.Truncate(c.Text, 40))
 	case grid.Bool:
 		return "the truth value " + grid.Display(&c, f, false)
@@ -235,7 +255,7 @@ func (w *writer) refusal() error {
 func (w *writer) lossesSaid() string {
 	l := w.losses[0]
 	var cells []string
-	for _, l := range w.losses[:min(5, len(w.losses))] {
+	for _, l := range w.losses[:min(12, len(w.losses))] {
 		cells = append(cells, grid.CellName(l.row, l.col))
 	}
 	if n := len(w.losses) - len(cells); n > 0 {

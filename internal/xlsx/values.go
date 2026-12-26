@@ -362,6 +362,8 @@ func (v *Values) Set(sheet string, row, col int, x input.Value) error {
 	switch x.Kind {
 	case grid.Text:
 		*c = grid.Cell{Kind: grid.Text, Text: x.Text}
+	case grid.Error:
+		*c = grid.Cell{Kind: grid.Error, Text: x.Text}
 	case grid.Bool:
 		*c = grid.Cell{Kind: grid.Bool, Bool: x.Bool}
 	case grid.Number:

@@ -241,6 +241,8 @@ type Result struct {
 	from []*source // of each column, where it is a table's as it stands
 	raw  [][]any   // the rows as SQL has them
 	look *looked
+	// exact is what a value is where its text alone does not tell, by its place.
+	exact map[[2]int]Kind
 }
 
 // hidden says of a table a query reads that it is filtered: its hidden rows are
@@ -793,8 +795,10 @@ func load(db *sql.DB, t *Table, numbers *rowNumbers, look *looked, marked bool) 
 					continue
 				}
 				args[first+i] = value(t.wb, t.sheet, r, c)
-				if args[first+i] == nil && marked {
-					args[first+i] = sources[i].mark(r)
+				if marked {
+					if m := sources[i].mark(r); m != nil {
+						args[first+i] = m
+					}
 				}
 			}
 			if _, err := stmt.Exec(args...); err != nil {

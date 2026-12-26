@@ -303,6 +303,7 @@ func checkFormula(v input.Value) error {
 // Set writes one value. Typed values (dates, percentages, currency) get the
 // house number format while the rest of the cell's style is kept.
 func (e *Editor) Set(sheet string, row, col int, v input.Value) error {
+	v = v.InBook()
 	if err := onSheet(sheet, row, col); err != nil {
 		return err
 	}

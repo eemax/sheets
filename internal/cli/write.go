@@ -636,6 +636,8 @@ func valueType(v input.Value) string {
 		return "formula"
 	case v.Kind == grid.Bool:
 		return "bool"
+	case v.Kind == grid.Error:
+		return "error"
 	case v.Kind == grid.Text:
 		return "text"
 	case v.Fmt.Kind != grid.General:

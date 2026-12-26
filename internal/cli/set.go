@@ -161,9 +161,6 @@ The file and sheet are created when missing. An empty value clears a cell.`,
 							if r, err := strconv.ParseFloat(grid.FormatNumber(x.Num), 64); err == nil && x.Kind == grid.Number {
 								value.Num = r // without the noise of binary arithmetic behind the 15th digit
 							}
-							if x.Kind == grid.Error {
-								value.Kind = grid.Text // as the file holds it
-							}
 							if i == 0 && j == 0 {
 								writes[k].v = value
 								continue

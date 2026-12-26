@@ -236,17 +236,19 @@ type scriptSession struct {
 	written  []cellRef // formulas written, for the report
 	report   *formulaReport
 	warnings []string
-	unknown  map[string]bool  // cells read whose value is unknown
-	recent   map[cellKey]bool // formulas the open editor wrote
-	styled   map[string]bool  // ranges styled
-	active   *sheetRef        // the sheet activated, if one was
+	unknown  map[string]bool   // cells read whose value is unknown
+	read     map[string]string // texts read that are something else where typed, by a cell; "" once told
+	retyped  unlike            // those that were typed
+	recent   map[cellKey]bool  // formulas the open editor wrote
+	styled   map[string]bool   // ranges styled
+	active   *sheetRef         // the sheet activated, if one was
 }
 
 // sheetRef names a sheet for the objects standing for it, through renames.
 type sheetRef struct{ name string }
 
 func newScriptSession(a *app, file string) *scriptSession {
-	return &scriptSession{kept: keptTexts{}, a: a, file: file, sheets: map[string]*sheetRef{}, unknown: map[string]bool{}, recent: map[cellKey]bool{}, styled: map[string]bool{}}
+	return &scriptSession{kept: keptTexts{}, a: a, file: file, sheets: map[string]*sheetRef{}, unknown: map[string]bool{}, read: map[string]string{}, recent: map[cellKey]bool{}, styled: map[string]bool{}}
 }
 
 func (s *scriptSession) close() {
@@ -565,6 +567,9 @@ func (s *scriptSession) warningList() []string {
 			list = append(list[:5:5], fmt.Sprintf("and %d more", len(cells)-5))
 		}
 		out = append(out, fmt.Sprintf("the script read %s whose formula result the sheets calculator cannot compute, as null: %s", plural(len(cells), "cell"), strings.Join(list, ", ")))
+	}
+	if t := s.retyped.said("where a script sets it, as in Excel"); t != "" {
+		out = append(out, strings.Replace(t, ", or --raw,", "", 1))
 	}
 	return out
 }
