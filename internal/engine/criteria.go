@@ -17,7 +17,7 @@ type criterion struct {
 	kind    Kind   // Number, Text, Bool, Error, or Empty for "" / "<>"
 	num     float64
 	text    string // folded
-	raw     string // text as it is, of a number or date
+	raw     string // before folding, of text or a written number or date
 	wild    bool
 	pattern wild // text as a pattern, where it is one
 	// nothing: "=" alone, which a formula's "" does not meet.
@@ -130,7 +130,7 @@ func parseCriterionOf(v Value) criterion {
 	if code, ok := errorAt(s); ok && code == strings.ToUpper(s) {
 		return criterion{op: op, kind: Error, text: code}
 	}
-	cr := criterion{op: op, kind: Text, text: foldCase(s), wild: strings.ContainsAny(s, "*?~")}
+	cr := criterion{op: op, kind: Text, text: foldCase(s), raw: s, wild: strings.ContainsAny(s, "*?~")}
 	if cr.wild {
 		cr.pattern = wildOf(cr.text)
 	}

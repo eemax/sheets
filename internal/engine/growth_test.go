@@ -33,7 +33,7 @@ var growthForms = map[string]string{
 // growthMore are ways of writing a column that functions alone do not show.
 var growthMore = []string{
 	"MATCH(ROW(),H:H,1)", "VLOOKUP(ROW(),H:I,2,TRUE)", "LOOKUP(ROW(),H:H,F:F)", "LOOKUP(ROW(),H:H)", "LOOKUP(ROW(),H:I)",
-	"STDEV($D$2:r)", "SUM($D$2:r)", "COUNTIF($B$2:b,g)", "COUNTIF($A$2:a,t)", "SUMIF($B$2:b,g,$D$2:r)", "SUMIFS($D$2:r,$B$2:b,g,$F$2:f,\">=\"&d)", "MAX($D$2:r)", "SUM(r:$D$N)", "AVERAGE($D$2:r)", "RANK(r,R)", "SUM(D:D)", "MATCH(t,A:A,0)", "COUNTIF(A:A,t)",
+	"STDEV($D$2:r)", "SUM($D$2:r)", "COUNTIF($B$2:b,g)", "COUNTIF($A$2:a,t)", "SUMIF($B$2:b,g,$D$2:r)", "SUMIFS($D$2:r,$B$2:b,g,$F$2:f,\">=\"&d)", "MAX($D$2:r)", "SUM(r:$D$N)", "AVERAGE($D$2:r)", "RANK(r,R)", "SUM(D:D)", "MATCH(t,A:A,0)", "COUNTIF(A:A,t)", `COUNTIF(I:I,">"&i)`,
 	"IF(COUNTIF(T,t)>1,\"Yes\",\"No\")", "r/SUM(R)", "r/SUMIF(G,g,R)", "COUNTIF(R,\">\"&r)", "SUMIF(D,\"<=\"&d,R)", "SUMIFS(R,D,\">=\"&d,D,\"<\"&d+30)", "SUMPRODUCT((G=g)*(D=d)*R)", "SUMPRODUCT((G=g)*(R>r))", "SUMPRODUCT(--(R>r))", "SUMPRODUCT((R=r)/COUNTIF(R,R))",
 	"INDEX(R,MATCH(t,T,0))", "INDEX(R,MATCH(1,(T=t)*(D=d),0))", "XLOOKUP(1,(T=t)*(D=d),R)", "XLOOKUP(t&d,T&D,R)", "MATCH(t&\"*\",T,0)", "COUNTIF(T,\"*\"&t&\"*\")", "MATCH(ROW(),$H$2:$H$N,1)", "MATCH(ROW(),$H$2:$H$N)", "XLOOKUP(t,T,R,,0,-1)", "XLOOKUP(r,R,S,,-1)", "ISNUMBER(MATCH(t,T,0))",
 	"ISNUMBER(SEARCH(t,T))", "SUMPRODUCT(--ISNUMBER(SEARCH(t,T)))", "MAX(IF(G=g,R))", "SUM((G=g)*R)", "SUM(FILTER(R,G=g))", "TEXTJOIN(\",\",TRUE,FILTER(T,G=g))", "ROWS(UNIQUE(FILTER(D,G=g)))", "COUNTIFS(G,g,R,\">\"&r)+1", "SUBTOTAL(9,$D$2:r)", "LARGE(R,ROW()-1)", "SMALL(R,ROW()-1)", "PERCENTILE(R,0.9)", "(r-AVERAGE(R))/STDEV(R)",
@@ -123,6 +123,8 @@ func growthFormula(form string, row, n int) string {
 			return at("F")
 		case "f":
 			return at("F")
+		case "i":
+			return at("I")
 		case "j":
 			return fmt.Sprintf("J%d", row-1)
 		case "r:":
@@ -147,6 +149,7 @@ func growthBook(n int, form string) *keptBook {
 		b.cells[[2]int{row, 5}] = num(float64(x*17%n) + 0.5)
 		b.cells[[2]int{row, 6}] = num(float64(45000 + x%(n/2)))
 		b.cells[[2]int{row, 8}] = num(float64(row))
+		b.cells[[2]int{row, 9}] = str(fmt.Sprintf("item%d", x))
 		b.formulas[[2]int{row, 10}] = growthFormula(form, row, n)
 	}
 	return b

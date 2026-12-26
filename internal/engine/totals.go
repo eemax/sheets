@@ -343,7 +343,7 @@ func (c *ctx) through(t *total, target *condition, cs []condition, rows, cols in
 			}
 			return len(some)
 		}
-		if n, ok := c.counted1(t, target, cs, from, rows); ok {
+		if n, ok := c.counted1(target, cs, from, rows); ok {
 			t.count += n
 			return rows
 		}
@@ -466,22 +466,40 @@ func around(xs []float64, x float64) (below, upto int) {
 	return below, below + sort.Search(len(xs)-below, func(i int) bool { return cmpFloat(xs[below+i], x) > 0 })
 }
 
-// counted1 counts the numbers over or under one, in the whole of a kept column.
-func (c *ctx) counted1(t *total, target *condition, cs []condition, from, rows int) (n int, ok bool) {
+// counted1 counts numbers or texts over or under one, in the whole of a kept column.
+func (c *ctx) counted1(target *condition, cs []condition, from, rows int) (n int, ok bool) {
 	q := &cs[0]
-	if target != nil || len(cs) != 1 || from != 0 || q.k == nil || q.at != 0 || rows != len(q.k.v) || q.kind != Number || q.op == "=" || q.op == "<>" ||
-		!q.pure(c, 0, rows-1) || q.k.asked <= 2 {
+	if target != nil || len(cs) != 1 || from != 0 || q.k == nil || q.at != 0 || rows != len(q.k.v) ||
+		q.op == "=" || q.op == "<>" || q.k.asked <= 2 || len(q.k.odd) != 0 {
 		return 0, false
 	}
-	xs, _ := q.k.numbersInOrder(c.e)
-	below, upto := around(xs, q.num)
+	var below, upto, size int
+	switch q.kind {
+	case Number:
+		xs, _ := q.k.numbersInOrder(c.e)
+		below, upto = around(xs, q.num)
+		size = len(xs)
+	case Text:
+		if !asciiWord(q.raw) {
+			return 0, false
+		}
+		xs, safe := q.k.wordsInOrder(c.e)
+		if !safe {
+			return 0, false
+		}
+		size = len(xs)
+		below = sort.SearchStrings(xs, q.text)
+		upto = sort.Search(size, func(i int) bool { return xs[i] > q.text })
+	default:
+		return 0, false
+	}
 	switch q.op {
 	case "<":
 		return below, true
 	case "<=":
 		return upto, true
 	case ">":
-		return len(xs) - upto, true
+		return size - upto, true
 	}
-	return len(xs) - below, true
+	return size - below, true
 }

@@ -146,7 +146,7 @@ func madeFormula(r *rand.Rand, b *keptBook, at int, form string) string {
 		"MATCH(X,A,0)", "MATCH(X,A,0)", "MATCH(X,A,1)", "MATCH(X,A,-1)", "VLOOKUP(X,T,3,FALSE)", "VLOOKUP(X,T,2,TRUE)", "VLOOKUP(X,T,9,0)",
 		"HLOOKUP(X,T,3,FALSE)", "XLOOKUP(X,A,D)", `XLOOKUP(X,A,D,"none",0,-1)`, "XMATCH(X,A)", "XMATCH(X,A,0,-1)", "XMATCH(X,A,2)", "XMATCH(X,A,-1)", "XMATCH(X,A,1,-1)",
 		"XLOOKUP(X,A,D,,1)", "INDEX(D,MATCH(X,A,0))", "LOOKUP(X,A,D)", "LOOKUP(X,T)", "LOOKUP(X,A)", "LOOKUP(X,B:F)",
-		"COUNTIF(A,X)", "COUNTIF(A,X)", "COUNTIFS(A,X,D,Y)", "COUNTIFS(A,Y,D,X,E,Y)", "SUMIF(A,X,D)", "SUMIF(A,X)", "SUMIFS(D,A,X)", "SUMIFS(D,A,X,E,Y)",
+		"COUNTIF(A,X)", `COUNTIF(A,">="&X)`, "COUNTIFS(A,X,D,Y)", "COUNTIFS(A,Y,D,X,E,Y)", "SUMIF(A,X,D)", "SUMIF(A,X)", "SUMIFS(D,A,X)", "SUMIFS(D,A,X,E,Y)",
 		"AVERAGEIF(A,X,D)", "AVERAGEIFS(D,A,X)", "MINIFS(D,A,X)", "MAXIFS(D,A,X,E,Y)", "COUNTIF(T,X)", "SUMIF(T,X)",
 		"SUM(A)", "AVERAGE(A)", "MIN(A)", "MAX(A)", "COUNT(A)", "COUNTA(A)", "SUM(T)", "MEDIAN(A)", "MODE(A)", "STDEV(A)", "COUNTBLANK(A)", "SUM(A,D)", "SUBTOTAL(9,A)",
 		"RANK(X,A)", "RANK(X,A,1)", "RANK.AVG(X,A)", "LARGE(A,3)", "SMALL(A,ROW())", "PERCENTILE(A,0.3)", "QUARTILE.EXC(A,1)", "SUMPRODUCT((A=X)*1)", "SUMPRODUCT(--(A=X),D)", "SUMPRODUCT((A=X)*(D=Y)*E)",
@@ -319,6 +319,37 @@ func TestWholeLookupsAsPlain(t *testing.T) {
 			got, want := quick.Compute("Data", row, 10), plain.Compute("Data", row, 10)
 			if want.Kind != Number || got.Kind != Number || got.Num != want.Num {
 				t.Fatalf("%s row %d: got %s, want %s", form, row, told(got), told(want))
+			}
+		}
+	}
+}
+
+// Ask enough different questions to get past both the kept totals and the
+// first plain readings. Then extend the column, sometimes past a risky cell.
+func TestOrderedTextCountAsPlain(t *testing.T) {
+	r := rand.New(rand.NewSource(42))
+	for _, last := range []string{"AA1", "co-op", "é", "", "unknown"} {
+		b := &keptBook{rows: 96, cols: 5, cells: map[[2]int]Value{}, formulas: map[[2]int]string{}}
+		for row := 1; row < b.rows; row++ {
+			values := []Value{num(1), boolean(true), errv(ErrNA), {}, str("001"), str("aA1"), str("AA1"), str("aA10"), str("Z9"), str("b")}
+			b.cells[[2]int{row, 4}] = values[r.Intn(len(values))]
+		}
+		if last == "unknown" {
+			b.formulas[[2]int{b.rows, 4}] = `CUBEVALUE("x","y")`
+		} else {
+			b.cells[[2]int{b.rows, 4}] = str(last)
+		}
+		quick, plain := New(b), New(b)
+		plain.Plain = true
+		for _, span := range []string{"D1:D64", "D:D", "D1:D64", "D2:D96"} {
+			for _, op := range []string{"<", "<=", ">", ">="} {
+				for _, word := range []string{"c", "d", "e", "f", "g", "h", "i", "j", "Aa1", "AA10", "a", "Z9", "coop", "co-op", "K", "1", "TRUE", "a*"} {
+					f := fmt.Sprintf(`COUNTIF(%s,"%s%s")`, span, op, word)
+					got, want := quick.Eval("Data", 1, 5, f), plain.Eval("Data", 1, 5, f)
+					if told(got) != told(want) {
+						t.Fatalf("last %q, %s: kept %s, plain %s", last, f, told(got), told(want))
+					}
+				}
 			}
 		}
 	}

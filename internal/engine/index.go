@@ -36,6 +36,11 @@ type finder struct {
 		x    []float64
 		row  []int32
 	}
+	words struct { // see wordsInOrder
+		upto   int
+		sorted []string
+		unsafe bool
+	}
 	unlike struct { // see unlikeNumbers
 		upto                int
 		texts, wrong, large []int32
@@ -240,6 +245,50 @@ func (k *column) otherRows() (blank, bools, wrong []int32) {
 		}
 	}
 	return x.blank, x.bools, x.wrong
+}
+
+// For ASCII letters and digits both Excel orders are folded byte order.
+// Check before folding: even a non-ASCII letter may fold to an ASCII one.
+func asciiWord(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		b := s[i]
+		if !(b >= '0' && b <= '9' || b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z') {
+			return false
+		}
+	}
+	return true
+}
+
+// wordsInOrder keeps every occurrence. Wait for the same length twice:
+// sorting each new prefix of a growing range costs more than reading it.
+func (k *column) wordsInOrder(e *Engine) ([]string, bool) {
+	w := &k.words
+	if w.unsafe {
+		return nil, false
+	}
+	if w.upto != len(k.v) {
+		w.upto, w.sorted = len(k.v), nil
+		return nil, false
+	}
+	if w.sorted == nil {
+		e.tick(len(k.v) * 4)
+		xs := make([]string, 0)
+		for _, v := range k.v {
+			if v.Kind == Text {
+				if !asciiWord(v.Str) {
+					w.unsafe = true
+					return nil, false
+				}
+				xs = append(xs, foldCase(v.Str))
+			}
+		}
+		sort.Strings(xs)
+		w.sorted = xs
+	}
+	return w.sorted, true
 }
 
 // numbersInOrder are the numbers of the column from the lowest up, equal ones by row.
