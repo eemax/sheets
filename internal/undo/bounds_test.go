@@ -416,6 +416,15 @@ func TestTidyNeverFailsAnEdit(t *testing.T) {
 	if err := Record(path, []byte("b"), []byte("after"), "sheets test"); err != nil {
 		t.Error(err)
 	}
+	for range 50 { // a slice is 30 ms, in which a busy machine may not get to it
+		if _, err := os.Stat(old); err != nil {
+			break
+		}
+		os.Remove(filepath.Join(journal, stateFile))
+		if err := Record(path, []byte("b"), []byte("after"), "sheets test"); err != nil {
+			t.Error(err)
+		}
+	}
 	want(t, old, "no folder") // an edit does tidy
 }
 

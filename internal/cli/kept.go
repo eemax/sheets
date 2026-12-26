@@ -10,6 +10,7 @@ import (
 	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/eemax/sheets/internal/input"
+	"github.com/eemax/sheets/internal/xlsx"
 )
 
 // A text that reads as a number and was taken for an id (007, 12E5, a card number) is right
@@ -153,7 +154,11 @@ func (a *app) formulaTexts(wb *grid.Workbook, from, to string) []string {
 // formulas, and the flag it needs for that. It knows commas and tabs, in UTF-8: a file with
 // semicolons, say, would go into one column.
 func (a *app) writesAs(s *grid.Sheet, from string) (flag string, ok bool) {
-	data, err := a.readFile(from)
+	path, err := a.beside(from)
+	if err != nil {
+		return "", false
+	}
+	data, err := xlsx.ReadFile(path)
 	if err != nil || !utf8.Valid(data) {
 		return "", false
 	}
