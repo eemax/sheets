@@ -145,10 +145,10 @@ case $mode in
     start_one -count=1 -timeout 30m
     SHEETS_STREAM=always start stream -skip "$timed" -count=1 -timeout 30m $stream_pkgs
     # internal/cli is the longest under -race and goes test by test: in three
-    # parts of about the same length (TestFinish… and TestFollow…; TestExcelEdits
-    # and TestEverySaveOpens), the last all that the others are not. On a busy
-    # machine each takes four times as long, and has 30 minutes.
-    first='^TestF' second='^TestE'
+    # parts of about the same length (TestFinish… and TestFollow…; TestExcelEdits,
+    # TestEverySaveOpens, TestStylesLeftOut… and TestRecords…), the last all that the
+    # others are not. On a busy machine each takes four times as long, and has 30 minutes.
+    first='^TestF' second='^Test[ERS]'
     # The package at the root goes one by one too, 17 minutes alone: in two halves.
     half='^Test[A-H]'
     start race -race -skip "$timed" -count=1 -timeout 30m $(go list ./... | grep -v -e '/internal/cli$' -e '/sheets$') ./cmd/sheets
