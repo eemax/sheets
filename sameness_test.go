@@ -732,6 +732,7 @@ func (p *samenessRun) onDisk(want []was) *samenessDiff {
 	defer os.RemoveAll(dir)
 	file := filepath.Join(dir, p.start.name)
 	stream, full := [][]byte{p.start.data}, [][]byte{p.start.data}
+	respelled := make([]bool, len(p.steps)+1)
 	for i, s := range p.steps {
 		diff := func(kind, format string, args ...any) *samenessDiff {
 			return &samenessDiff{kind: kind, step: i + 1, what: fmt.Sprintf(format, args...), cmds: s.cmds}
@@ -748,7 +749,17 @@ func (p *samenessRun) onDisk(want []was) *samenessDiff {
 			return diff("disk", "the command line says\n%s\nthe package\n%s", saidX, by.c.Said[0].Text)
 		}
 		if d := partsApart(by.data, x); d != "" {
-			return diff("disk", "the package and the command line (\"by the book\") leave other files: %s", d)
+			// A disk batch can save once where the package keeps each
+			// version. A second save respells relationship paths and
+			// attributes of hidden names. Compare every part in one
+			// spelling there and on versions inheriting that difference.
+			if len(s.cmds) == 1 && !respelled[s.from] {
+				return diff("disk", "the package and the command line (\"by the book\") leave other files: %s", d)
+			}
+			if err := xlsxtest.SameSpelledOut(by.data, x); err != nil {
+				return diff("disk", "the package and the command line leave other files: %v", err)
+			}
+			respelled[i+1] = true
 		}
 		if refusedX != refusedY {
 			return diff("editors", "the streaming editor's refusal is %q\nthe full editor's %q", refusedX, refusedY)
