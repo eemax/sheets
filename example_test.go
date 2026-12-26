@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/eemax/sheets"
+	"github.com/xuri/excelize/v2"
 )
 
 func costs() *sheets.Workbook {
@@ -312,4 +313,27 @@ func ExampleWithin() {
 	// Output:
 	// true Units!A1:A5001
 	// true not computed in the time allowed true
+}
+
+// A file another program wrote may hold formulas without results. Settled once, in the time
+// there is, nobody who looks after that waits for them.
+func ExampleWorkbook_Settle() {
+	f := excelize.NewFile()
+	f.SetCellValue("Sheet1", "A1", 40)
+	f.SetCellFormula("Sheet1", "B1", "A1*2")
+	data, err := f.WriteToBuffer()
+	if err != nil {
+		panic(err)
+	}
+	book, err := sheets.Open("Costs.xlsx", data.Bytes())
+	if err != nil {
+		panic(err)
+	}
+	second := sheets.WithTime(context.Background(), time.Second)
+	book, err = sheets.Within(second, book.Settle)
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(book.Cell(sheets.Place{Sheet: "Sheet1", Row: 1, Col: 2}))
+	// Output: 80
 }

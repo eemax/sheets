@@ -258,6 +258,31 @@ func (w *Workbook) Ready() {
 	}
 }
 
+// Settle is the workbook with the results its formulas lack, for one just opened: a file
+// another program wrote may hold none. It works them out within the time WithTime gives, 15
+// seconds without, and leaves the rest out for good, as a Run does: there a cell is Unknown at
+// once for who asks, and no question begins on it anew while others wait. The results are
+// in its file too, as they are after any Run. It is w itself where nothing is missing, and w
+// stays as it is.
+//
+//	book, err := sheets.Open("Costs.xlsx", data)
+//	...
+//	ctx := sheets.WithTime(context.Background(), 2*time.Second)
+//	book, err = sheets.Within(ctx, book.Settle)
+//
+// Given time a second time it tries again what was left out, with what is known by then.
+func (w *Workbook) Settle() (settled *Workbook, err error) {
+	defer w.caught(&err)
+	after, err := cli.SettleHeld(w.name, w.state)
+	if err != nil {
+		return nil, err
+	}
+	if after == w.state {
+		return w, nil
+	}
+	return &Workbook{name: w.name, kind: w.kind, state: after}, nil
+}
+
 // A Command is one command of the command line, without "sheets" and the file.
 type Command struct {
 	Words []string

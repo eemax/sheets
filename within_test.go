@@ -136,6 +136,13 @@ var workCalls = map[string]func(x *theWork) string{
 	"Workbook.Run": func(x *theWork) string {
 		return both(x.w.Run(Cmd("set", "S!A3", "k1"), Cmd("sort", "S!A1:D60", "Units"), Cmd("check", "--fix")))
 	},
+	"Workbook.Settle": func(x *theWork) string {
+		as, err := x.w.Settle()
+		if err != nil {
+			return saidOf(err)
+		}
+		return cellsOf(as, as.Used("Raw"))
+	},
 	"Workbook.Bytes": func(x *theWork) string { return both(x.d.After.Bytes()) },
 	"Workbook.As": func(x *theWork) string {
 		as, said, err := x.w.As("s.csv", "--sheet", "S")

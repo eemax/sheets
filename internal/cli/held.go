@@ -648,3 +648,21 @@ func StepLine(s HeldStep) string {
 	}
 	return line + " <<" + end + "\n" + text + end
 }
+
+// SettleHeld is the workbook with the results it lacks (see xlsx.State.Settled).
+func SettleHeld(name string, st *xlsx.State) (after *xlsx.State, err error) {
+	if kind, err := book.FormatOf(name); err != nil || kind != "xlsx" || st == nil {
+		return st, err
+	}
+	defer fault.Caught(&err)
+	if after, err = st.Settled(memoryDir() + name); err != nil || after == st {
+		return after, err
+	}
+	r := &HeldRun{name: name, before: st, After: after}
+	if err := r.guard(); err != nil {
+		return nil, err
+	}
+	r.After.Follow(st)
+	r.After.Warming(nil)
+	return r.After, nil
+}

@@ -327,11 +327,11 @@ func (a *app) checkFile(path string, fix bool) (*checkResult, *xlsx.CheckResult,
 	refused := cr.Refused
 	if fix {
 		// What is left once fixed.
-		if cr.Data != nil && !a.dryRun {
-			if err := xlsx.SaveData(path, cr.Data); err != nil {
+		if !a.dryRun {
+			if err := xlsx.SaveFixed(path, cr); err != nil {
 				return nil, nil, err
 			}
-			res.Fixed = true
+			res.Fixed = cr.Data != nil
 		}
 		if cr.Data != nil {
 			// What the fix stores tells the session what the file holds now:

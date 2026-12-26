@@ -108,9 +108,9 @@ instructions, and `sheets agent-docs TOPIC` for a topic.
 |---|---|
 | `info <file>` | Lists sheets, used ranges, detected tables and titles, named ranges |
 | `peek <file> [sheet\|range]` | Profiles each column: type, value range or distinct values, formula patterns, sample rows |
-| `read <file> [range]` | Prints cells with row numbers and column letters, paged; `--formulas`, `--format tsv\|csv\|json` |
+| `read <file> [range]` | Prints cells with row numbers and column letters, paged; `--formulas`, `--format tsv\|csv` gives all of the range |
 | `find <file> <text>` | Finds cells by value; `--regex`, `--exact`, `--formulas` |
-| `query <file> [sql]` | SQL (SQLite) over the detected tables; `--schema`, `--into Sheet` writes the result back, `--with other.xlsx` reads others beside it |
+| `query <file> [sql]` | SQL (SQLite) over the detected tables, which it only reads; `--schema`, `--format csv\|tsv\|json` gives every row, `--into Sheet` writes the result back, `--with other.xlsx` reads others beside it |
 | `lint <file>` | Finds error values, broken references, inconsistent formulas, totals that miss rows, numbers stored as text, ...; exits 1 on errors |
 | `diff <old> <new>`, `diff <file>` | Compares workbooks with rows and columns aligned first; with one file, shows what the last change did |
 | `chart add\|set\|list\|delete` | Adds charts in the house style, refusing ones that would mislead |
@@ -197,8 +197,8 @@ EOF
 
 - **`query`** turns every detected table into a SQLite table named after
   its sheet (or Excel table name), with header labels as columns. Numbers
-  stay numbers, dates become ISO text, total rows are left out, and `_row`
-  points back at the sheet row. A report in sections under one header is
+  stay numbers, dates become ISO text, total rows are left out, and `_row`,
+  where a query names it, points back at the sheet row. A report in sections under one header is
   one table, with a `_section` column naming each line's section. `--into`
   writes the result as a new table keeping the source columns' number
   formats.
@@ -330,6 +330,15 @@ answer, err := sheets.Query("SELECT o.Item, o.Units * p.Price FROM orders.Sheet1
     map[string]*sheets.Workbook{"orders": orders, "prices": prices})
 for _, f := range sheets.Functions() { fmt.Println(f) } // SUMIFS(sum_range, criteria_range1, criteria1, ...)
 why, from := book.Why(place)                            // and the cell that comes from
+```
+
+A file another program wrote may hold formulas without results. `Settle` works them out
+once, in the time given, and leaves the rest out for good, so that nobody who looks later
+waits for them:
+
+```go
+second := sheets.WithTime(context.Background(), time.Second)
+book, err = sheets.Within(second, book.Settle)
 ```
 
 A `.csv` file is written again the way it was, every row left alone to the byte.
