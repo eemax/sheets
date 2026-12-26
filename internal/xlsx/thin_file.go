@@ -466,6 +466,10 @@ func (x *sheetFile) InsertRows(sheet string, at, n int) error {
 		}
 		s.putRows(at, n)
 	}
+	endAt(x.f, sheet, false, at, grid.MaxRows-n)
+	if at >= grid.MaxRows {
+		return nil // nothing is there to move, and excelize refuses it
+	}
 	return x.f.InsertRows(sheet, at, n)
 }
 
@@ -487,6 +491,9 @@ func (x *sheetFile) InsertCols(sheet, col string, n int) error {
 			return excelize.ErrColumnNumber
 		}
 		s.putCols(at, n)
+	}
+	if at, ok := grid.ColIndex(col); ok {
+		endAt(x.f, sheet, true, at, grid.MaxCols-n)
 	}
 	return x.f.InsertCols(sheet, col, n)
 }

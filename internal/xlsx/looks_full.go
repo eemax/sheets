@@ -251,7 +251,7 @@ func (e *Editor) lastRow(sheet string) int {
 			}
 		}
 	}
-	return last
+	return min(last, grid.MaxRows)
 }
 
 // setPlain gives the cells of r no look, where their row or column has one.
@@ -313,10 +313,13 @@ func (e *Editor) lookCols(sheet string, at, n int) error {
 	if err != nil {
 		return err
 	}
+	past := at+n > grid.MaxCols // no column is right of them
 	if own > 0 {
-		next, err := e.f.GetColStyle(sheet, right)
-		if err != nil {
-			return err
+		next := 0
+		if !past {
+			if next, err = e.f.GetColStyle(sheet, right); err != nil {
+				return err
+			}
 		}
 		if err := e.f.SetColStyle(sheet, first+":"+lastCol, x.shave(own, next)); err != nil {
 			return err
@@ -348,9 +351,11 @@ func (e *Editor) lookCols(sheet string, at, n int) error {
 			return err
 		}
 		if id != 0 {
-			with, err := e.styleAt(sheet, r, at+n)
-			if err != nil {
-				return err
+			with := 0
+			if !past {
+				if with, err = e.styleAt(sheet, r, at+n); err != nil {
+					return err
+				}
 			}
 			id = x.shave(id, with)
 		}

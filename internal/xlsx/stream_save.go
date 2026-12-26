@@ -580,19 +580,27 @@ func (s *StreamEditor) extends(sheet string) bool {
 }
 
 // noteBrokenRefs warns of formulas that gained a #REF! because rows they
-// pointed into were deleted.
+// pointed into were deleted, or went past the sheet's end as rows came in.
 func (s *StreamEditor) noteBrokenRefs() {
-	deleted := false
+	deleted, end := false, grid.MaxRows
 	for _, op := range s.ops {
-		deleted = deleted || op.kind == 'd'
+		switch op.kind {
+		case 'd':
+			deleted = true
+		case 'i':
+			end -= op.n
+		}
 	}
-	if !deleted {
+	if !deleted && end == grid.MaxRows {
 		return
 	}
 	var refs []string
 	for _, sh := range s.wb.Sheets {
 		sh.Each(sh.Used(), func(r, c int, cell *grid.Cell) {
 			if cell.Formula == "" {
+				return
+			}
+			if !deleted && !formula.NamesRowPast(cell.Formula, end) {
 				return
 			}
 			now, ok := s.rowNow(sh.Name, r)
@@ -642,9 +650,9 @@ func (s *StreamEditor) rewriteNames(b []byte) []byte {
 					switch {
 					case !strings.EqualFold(op.sheet, rec.Sheet):
 					case op.kind == 'i':
-						y = splitAfter(y, op.at, op.at+op.n-1, true)
+						y = splitAfter(y, op.at, op.at+op.n-1, true, grid.MaxRows)
 					case op.kind == 'd':
-						y = splitAfter(y, op.from, op.to, false)
+						y = splitAfter(y, op.from, op.to, false, grid.MaxRows)
 					}
 				}
 				if y == at.R1-1 {
@@ -892,9 +900,9 @@ func (s *StreamEditor) panesNow(sheet string) func([]byte) []byte {
 				switch {
 				case !strings.EqualFold(op.sheet, sheet):
 				case op.kind == 'i':
-					y = splitAfter(y, op.at, op.at+op.n-1, true)
+					y = splitAfter(y, op.at, op.at+op.n-1, true, grid.MaxRows)
 				case op.kind == 'd':
-					y = splitAfter(y, op.from, op.to, false)
+					y = splitAfter(y, op.from, op.to, false, grid.MaxRows)
 				}
 			}
 			if y == was {

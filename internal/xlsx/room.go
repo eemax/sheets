@@ -3,8 +3,10 @@ package xlsx
 import (
 	"bytes"
 	"fmt"
+	"reflect"
 
 	"github.com/eemax/sheets/internal/grid"
+	"github.com/xuri/excelize/v2"
 )
 
 // A sheet ends at row 1,048,576 and column XFD. Excel puts no line in that would push what a
@@ -96,4 +98,46 @@ func readsBack(before, after []byte) error {
 		}
 	}
 	return fmt.Errorf("the file this would save cannot be read back: %w. Nothing was saved, and the file is as it was. This is a fault in sheets", err)
+}
+
+// endAt takes out the rows (or cells of the columns) from line at on that are past last, where
+// lines are about to be put in: they hold a look or a height at most (roomFor), which goes off
+// the sheet's end, as in Excel. excelize would refuse the whole edit for them.
+func endAt(f *excelize.File, sheet string, cols bool, at, last int) {
+	_, ws, err := worksheetIn(f, sheet)
+	if err != nil {
+		return
+	}
+	data := ws.FieldByName("SheetData")
+	if !data.IsValid() || !hasFields(data.Type(), "Row") {
+		return
+	}
+	rows := data.FieldByName("Row")
+	if rows.Kind() != reflect.Slice || !rows.CanSet() || !hasFields(rows.Type().Elem(), "R", "C") {
+		return
+	}
+	keep := func(list reflect.Value, line func(reflect.Value) int) {
+		n := 0
+		for i := range list.Len() {
+			if l := line(list.Index(i)); l < at || l <= last {
+				if n != i {
+					list.Index(n).Set(list.Index(i))
+				}
+				n++
+			}
+		}
+		if n < list.Len() {
+			list.Set(list.Slice(0, n))
+		}
+	}
+	if !cols {
+		keep(rows, func(r reflect.Value) int { return int(r.FieldByName("R").Int()) })
+		return
+	}
+	for i := range rows.Len() {
+		keep(rows.Index(i).FieldByName("C"), func(c reflect.Value) int {
+			_, col, _ := grid.ParseCell(c.FieldByName("R").String())
+			return col
+		})
+	}
 }

@@ -1,0 +1,40 @@
+# The last row and column of a sheet hold a look, a height, a rule: rows and columns come in
+# before them as in Excel, and what holds nothing goes off the end.
+exec sheets write b.xlsx S!A1 -i rows.csv
+exec sheets write b.xlsx T!A1 -i reads.csv
+exec sheets do b.xlsx 'style S!A1048576 bold' 'cond S!A1048576 >1' 'style S!XFD2 bold' 'rows insert S!3' 'cols insert S!B'
+cp b.xlsx c.xlsx
+exec sheets do c.xlsx 'rows group S!1048570:1048576 --fold' 'rows insert S!2 --count 3' 'rows insert S!1048576' 'cols insert S!XFD'
+stdout '0 new errors'
+
+# A frozen pane leaves a line below it.
+exec sheets write p.xlsx S!A1 -i rows.csv
+exec sheets do p.xlsx 'view S --freeze A1048576' 'rows insert S!3'
+exec sheets view p.xlsx S
+stdout 'frozen at A1048576'
+exec sheets do p.xlsx 'view S --freeze XFD1' 'cols insert S!B'
+exec sheets view p.xlsx S
+stdout 'frozen at XFD1'
+
+# A cell cleared leaves room; what reads it reads nothing now, and its result says so.
+exec sheets write d.xlsx S!A1 -i rows.csv
+exec sheets write d.xlsx T!A1 -i reads.csv
+exec sheets do d.xlsx 'set S!A1048576 1' 'clear S!A1048576' 'rows insert S!3'
+stdout 'warning: 1 formula now contains #REF! .*: T!A2$'
+exec sheets read d.xlsx T
+stdout '^2\t#REF!$'
+! exec sheets check d.xlsx
+stdout ' 0 differ'
+
+# And one that holds something leaves none.
+exec sheets set d.xlsx S!A1048576 1
+! exec sheets rows insert d.xlsx S!3
+stderr 'has no room for a row more'
+-- rows.csv --
+k,v
+a,1
+b,2
+-- reads.csv --
+sum
+=S!A1048576+1
+=SUM(S!B1048000:B1048576)

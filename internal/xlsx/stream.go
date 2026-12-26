@@ -214,7 +214,7 @@ func (s *StreamEditor) EnsureSheet(name string) (string, bool, error) {
 }
 
 // rowNow is where row r of a sheet as opened is now; false when it was
-// deleted.
+// deleted, or went past the sheet's end (it held nothing: see roomFor).
 func (s *StreamEditor) rowNow(sheet string, r int) (int, bool) {
 	for _, op := range s.ops {
 		if !strings.EqualFold(op.sheet, sheet) {
@@ -224,6 +224,9 @@ func (s *StreamEditor) rowNow(sheet string, r int) (int, bool) {
 		case 'i':
 			if r >= op.at {
 				r += op.n
+			}
+			if r > grid.MaxRows {
+				return 0, false
 			}
 		case 'd':
 			switch {
@@ -900,7 +903,7 @@ func (s *StreamEditor) lines(sheet string, op streamOp) error {
 	} else if op.kind == 'd' && s.folded(name, op.from, op.to) {
 		return errUpgrade
 	}
-	hit := func(rg grid.Range) bool { return rg.R1 < op.at && op.at <= rg.R2 }
+	hit := func(rg grid.Range) bool { return parted(rg.R1, rg.R2, op.at, op.n, grid.MaxRows) }
 	if op.kind == 'd' {
 		hit = func(rg grid.Range) bool { return rg.R1 <= op.to && rg.R2 >= op.from }
 	}
@@ -912,6 +915,9 @@ func (s *StreamEditor) lines(sheet string, op streamOp) error {
 		case 'i':
 			if r >= op.at {
 				r += op.n
+			}
+			if r > grid.MaxRows {
+				return 0, 0, false
 			}
 		case 'd':
 			switch {

@@ -469,6 +469,9 @@ func (s *thinSheet) show(row int, visible bool) {
 // Lines.
 
 func (s *thinSheet) putRows(at, n int) {
+	if last := grid.MaxRows - n; s.rowsHeld() > last { // they hold a look or a height at most, and go off the end
+		s.takeRows(max(at, last+1), grid.MaxRows)
+	}
 	s.moved = true
 	s.ownList()
 	s.moves = append(s.moves, lineMove{false, at, n})

@@ -284,3 +284,16 @@ func joins(ts []token, params map[string]bool) []Join {
 	}
 	return out
 }
+
+// NamesRowPast tells whether a formula may name a row past end: a number so large stands in it.
+func NamesRowPast(f string, end int) bool {
+	n := 0
+	for i := range len(f) {
+		if c := f[i]; c < '0' || c > '9' {
+			n = 0
+		} else if n = min(n*10+int(c-'0'), 1<<40); n > end {
+			return true
+		}
+	}
+	return false
+}

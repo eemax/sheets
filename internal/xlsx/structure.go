@@ -38,7 +38,7 @@ func (e *Editor) InsertRows(sheet string, at, n int) error {
 	}
 	err := e.relines(sheet, false, true, &ins,
 		func(f, home string) string { return formula.InsertLines(f, home, sheet, false, at, n) },
-		func(rg grid.Range) bool { return rg.R1 < at && at <= rg.R2 },
+		func(rg grid.Range) bool { return parted(rg.R1, rg.R2, at, n, grid.MaxRows) },
 		func(r, c int) (int, int, bool) {
 			if r >= at {
 				r += n
@@ -178,7 +178,7 @@ func (e *Editor) InsertCols(sheet string, at, n int) error {
 	}
 	err = e.relines(sheet, true, true, &lineInsert{cols: true, at: at, n: n},
 		func(f, home string) string { return formula.InsertLines(f, home, sheet, true, at, n) },
-		func(rg grid.Range) bool { return rg.C1 < at && at <= rg.C2 },
+		func(rg grid.Range) bool { return parted(rg.C1, rg.C2, at, n, grid.MaxCols) },
 		func(r, c int) (int, int, bool) {
 			if c >= at {
 				c += n
@@ -282,9 +282,9 @@ func (e *Editor) movePanes(sheet string, cols bool, from, to int, insert bool) e
 		at := rec.Range()
 		y, x := at.R1-1, at.C1-1
 		if cols {
-			x = splitAfter(x, from, to, insert)
+			x = splitAfter(x, from, to, insert, grid.MaxCols)
 		} else {
-			y = splitAfter(y, from, to, insert)
+			y = splitAfter(y, from, to, insert, grid.MaxRows)
 		}
 		if moved := (grid.Range{R1: y + 1, C1: x + 1, R2: y + 1, C2: x + 1}); moved != at {
 			if err := e.setAreas(rec, []grid.Range{moved}); err != nil {
@@ -296,11 +296,11 @@ func (e *Editor) movePanes(sheet string, cols bool, from, to int, insert bool) e
 	if err != nil || !p.Freeze {
 		return err
 	}
-	split := &p.YSplit
+	split, last := &p.YSplit, grid.MaxRows
 	if cols {
-		split = &p.XSplit
+		split, last = &p.XSplit, grid.MaxCols
 	}
-	moved := splitAfter(*split, from, to, insert)
+	moved := splitAfter(*split, from, to, insert, last)
 	if moved == *split {
 		return nil
 	}
@@ -330,13 +330,14 @@ func paneThere(pane string, x, y int) bool {
 
 // splitAfter is where a frozen pane splits (the rows or columns kept in
 // view) after lines from..to are inserted or deleted, as Excel moves it:
-// lines inserted or deleted among the frozen ones move it, others not.
-func splitAfter(split, from, to int, insert bool) int {
+// lines inserted or deleted among the frozen ones move it, others not, and one line at the
+// sheet's end is left below it.
+func splitAfter(split, from, to int, insert bool, last int) int {
 	if split == 0 || from > split {
 		return split
 	}
 	if insert {
-		return split + to - from + 1
+		return max(split, min(split+to-from+1, last-1))
 	}
 	return split - (min(to, split) - from + 1)
 }
@@ -640,11 +641,13 @@ func (e *Editor) relines(target string, cols, whole bool, ins *lineInsert, rewri
 		if recs, _ := recordsOf([]excelize.DefinedName{n}, func(string) bool { return true }); len(recs) == 1 {
 			switch rec := recs[0]; {
 			case ins != nil && strings.EqualFold(rec.Sheet, target) && rec.Kind == "style":
-				_, rec.Areas, _ = parseAreas(ins.record(was, rewrite(was, "")))
-				if err := e.putRecord(rec); err != nil {
-					return err
+				var there bool
+				if _, rec.Areas, there = parseAreas(ins.record(was, rewrite(was, ""))); there { // else it went past the sheet's end
+					if err := e.putRecord(rec); err != nil {
+						return err
+					}
+					continue
 				}
-				continue
 			case rec.Kind == "cond":
 				now, ok := recorded[rec.name]
 				if !ok {
@@ -892,6 +895,12 @@ func (e *Editor) sheetEdit(from, to string, copy bool, rewrite func(string) stri
 		}
 	}
 	e.changed, e.recompute = changed, recompute
+}
+
+// parted tells whether n lines put in before line at change what lines from..to are: they come
+// among them, or push some past the last a sheet has.
+func parted(from, to, at, n, last int) bool {
+	return at <= to && (from < at || to+n > last)
 }
 
 // movedResult tells whether moving lines can change a formula's result:
