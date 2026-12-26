@@ -14,8 +14,9 @@ import (
 
 // growthForms are functions as they are written in a column of a large sheet, in place of
 // what their arguments' names give (formOf). R is a whole column, S another one, each of
-// numbers, T one of texts, C one of numbers with decimals kept as text, G one of texts that twenty rows share, D one of dates; r, s, t, g, d the cell of
-// it in the formula's own row.
+// numbers, T one of texts, W one of names with punctuation and accents, C one of numbers
+// with decimals kept as text, G one of texts that twenty rows share, D one of dates;
+// r, s, t, w, g, d the cell of it in the formula's own row.
 var growthForms = map[string]string{
 	"AGGREGATE": "AGGREGATE(9,6,R)", "BYCOL": "BYCOL(R,LAMBDA(x,SUM(x)))", "BYROW": "SUM(BYROW(R,LAMBDA(x,x+r)))",
 	"CHOOSECOLS": "SUM(CHOOSECOLS(R,1))", "CHOOSEROWS": "CHOOSEROWS(R,ROW())", "CONCAT": "LEN(CONCAT(R))", "TEXTJOIN": `LEN(TEXTJOIN(",",TRUE,R))`,
@@ -33,7 +34,7 @@ var growthForms = map[string]string{
 // growthMore are ways of writing a column that functions alone do not show.
 var growthMore = []string{
 	"MATCH(ROW(),H:H,1)", "VLOOKUP(ROW(),H:I,2,TRUE)", "LOOKUP(ROW(),H:H,F:F)", "LOOKUP(ROW(),H:H)", "LOOKUP(ROW(),H:I)",
-	"STDEV($D$2:r)", "SUM($D$2:r)", "COUNTIF($B$2:b,g)", "COUNTIF($A$2:a,t)", "SUMIF($B$2:b,g,$D$2:r)", "SUMIFS($D$2:r,$B$2:b,g,$F$2:f,\">=\"&d)", "MAX($D$2:r)", "SUM(r:$D$N)", "AVERAGE($D$2:r)", "RANK(r,R)", "SUM(D:D)", "MATCH(t,A:A,0)", "COUNTIF(A:A,t)", `COUNTIF(I:I,">"&i)`,
+	"STDEV($D$2:r)", "SUM($D$2:r)", "COUNTIF($B$2:b,g)", "COUNTIF($A$2:a,t)", "SUMIF($B$2:b,g,$D$2:r)", "SUMIFS($D$2:r,$B$2:b,g,$F$2:f,\">=\"&d)", "MAX($D$2:r)", "SUM(r:$D$N)", "AVERAGE($D$2:r)", "RANK(r,R)", "SUM(D:D)", "MATCH(t,A:A,0)", "COUNTIF(A:A,t)", `COUNTIF(I:I,">"&i)`, `COUNTIF(A:A,">"&t)`, `COUNTIF(W,"<="&w)`,
 	"IF(COUNTIF(T,t)>1,\"Yes\",\"No\")", "r/SUM(R)", "r/SUMIF(G,g,R)", "COUNTIF(R,\">\"&r)", "SUMIF(D,\"<=\"&d,R)", "SUMIFS(R,D,\">=\"&d,D,\"<\"&d+30)", "SUMPRODUCT((G=g)*(D=d)*R)", "SUMPRODUCT((G=g)*(R>r))", "SUMPRODUCT(--(R>r))", "SUMPRODUCT((R=r)/COUNTIF(R,R))",
 	"INDEX(R,MATCH(t,T,0))", "INDEX(R,MATCH(1,(T=t)*(D=d),0))", "XLOOKUP(1,(T=t)*(D=d),R)", "XLOOKUP(t&d,T&D,R)", "MATCH(t&\"*\",T,0)", "COUNTIF(T,\"*\"&t&\"*\")", "MATCH(ROW(),$H$2:$H$N,1)", "MATCH(ROW(),$H$2:$H$N)", "XLOOKUP(t,T,R,,0,-1)", "XLOOKUP(r,R,S,,-1)", "ISNUMBER(MATCH(t,T,0))",
 	"ISNUMBER(SEARCH(t,T))", "SUMPRODUCT(--ISNUMBER(SEARCH(t,T)))", "MAX(IF(G=g,R))", "SUM((G=g)*R)", "SUM(FILTER(R,G=g))", "TEXTJOIN(\",\",TRUE,FILTER(T,G=g))", "ROWS(UNIQUE(FILTER(D,G=g)))", "COUNTIFS(G,g,R,\">\"&r)+1", "SUBTOTAL(9,$D$2:r)", "LARGE(R,ROW()-1)", "SMALL(R,ROW()-1)", "PERCENTILE(R,0.9)", "(r-AVERAGE(R))/STDEV(R)",
@@ -103,6 +104,10 @@ func growthFormula(form string, row, n int) string {
 			return all("E")
 		case "T":
 			return all("A")
+		case "W":
+			return all("G")
+		case "w":
+			return at("G")
 		case "G":
 			return all("B")
 		case "D":
@@ -140,6 +145,7 @@ func growthBook(n int, form string) *keptBook {
 	for i, h := range strings.Split("a,b,c,d,e,f,g,h,i,j", ",") {
 		b.cells[[2]int{1, i + 1}] = str(h)
 	}
+	names := [...]string{"Café noir", "CAFÉ-Noir", "caféNoir", "Café!Noir", "Café_Noir", "O'Brien", "Åsa Lind"}
 	for row := 2; row <= n; row++ {
 		x := row * 7919 % n
 		b.cells[[2]int{row, 1}] = str(fmt.Sprintf("item %d", x))
@@ -148,6 +154,11 @@ func growthBook(n int, form string) *keptBook {
 		b.cells[[2]int{row, 4}] = num(float64(x*31%n) + 1)
 		b.cells[[2]int{row, 5}] = num(float64(x*17%n) + 0.5)
 		b.cells[[2]int{row, 6}] = num(float64(45000 + x%(n/2)))
+		if row == 2 {
+			b.cells[[2]int{row, 7}] = str("A\u00a0B") // one variant must not turn the index off
+		} else {
+			b.cells[[2]int{row, 7}] = str(fmt.Sprintf("%s %d", names[row%len(names)], x))
+		}
 		b.cells[[2]int{row, 8}] = num(float64(row))
 		b.cells[[2]int{row, 9}] = str(fmt.Sprintf("item%d", x))
 		b.formulas[[2]int{row, 10}] = growthFormula(form, row, n)

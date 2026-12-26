@@ -480,16 +480,7 @@ func (c *ctx) counted1(target *condition, cs []condition, from, rows int) (n int
 		below, upto = around(xs, q.num)
 		size = len(xs)
 	case Text:
-		if !asciiWord(q.raw) {
-			return 0, false
-		}
-		xs, safe := q.k.wordsInOrder(c.e)
-		if !safe {
-			return 0, false
-		}
-		size = len(xs)
-		below = sort.SearchStrings(xs, q.text)
-		upto = sort.Search(size, func(i int) bool { return xs[i] > q.text })
+		return q.countWords(c.e)
 	default:
 		return 0, false
 	}
@@ -502,4 +493,54 @@ func (c *ctx) counted1(target *condition, cs []condition, from, rows int) (n int
 		return size - upto, true
 	}
 	return size - below, true
+}
+
+// countWords searches the same side of a tie in both orders. On the
+// first pass compareText gives the Mac order, marking any disagreement
+// so evalCell can try the whole formula once in each order.
+func (q *condition) countWords(e *Engine) (int, bool) {
+	if !e.texts.sortableWord(q.text) {
+		return 0, false
+	}
+	w := q.k.wordsInOrder(e)
+	if w == nil {
+		return 0, false
+	}
+	cut := func(rows []int32, system textSystem) int {
+		o := e.texts
+		o.system = system
+		return sort.Search(len(rows), func(i int) bool {
+			e.tick(1)
+			r, _ := o.compareText(q.k.v[rows[i]].Str, q.text)
+			return r > 0 || r == 0 && (q.op == "<" || q.op == ">=")
+		})
+	}
+	last := int32(-1)
+	var n int
+	switch e.texts.system {
+	case windowsSystem:
+		n = cut(w.win, windowsSystem)
+	case macSystem:
+		n = cut(w.mac, macSystem)
+	default:
+		n = cut(w.mac, macSystem)
+		last = w.disagreement(e, len(q.k.v), n, cut(w.win, windowsSystem))
+	}
+	if q.op == ">" || q.op == ">=" {
+		n = len(w.mac) - n
+	}
+	for _, r := range w.other {
+		e.tick(1)
+		match, sure := q.orderedText(q.k.v[r].Str)
+		if match {
+			n++
+		}
+		if sure != certain {
+			last = max(last, r)
+		}
+	}
+	if last >= 0 {
+		*q.unordered = [2]string{q.k.v[last].Str, q.text}
+	}
+	return n, true
 }

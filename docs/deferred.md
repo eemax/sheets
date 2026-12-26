@@ -161,8 +161,10 @@ from here when there is time; the reasons still apply unless noted.
   A rolling `SUMIFS` with two changing bounds still scans the column. Subtracting
   prefix totals can change rounding and retain errors outside the window.
   `STDEV` over a growing range recomputes squared deviations from each new mean.
-  Online variance can round differently. Ordered text counts use an index only
-  for letters and digits in ASCII, where the two Excel orders agree.
+  Online variance can round differently. Ordered text counts keep both Excel
+  orders for words, spaces, common accents and punctuation. They still compare
+  texts of uncertain order (such as `²` and `æ`) one by one, and read the whole
+  column when the criterion itself is such a text.
 
   Not tried: keeping the holidays, and sums by date where all numbers are whole.
 - **What a limit costs.** The 15 seconds are by the clock, so a busy machine gets less done in them. A

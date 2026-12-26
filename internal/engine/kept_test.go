@@ -355,3 +355,63 @@ func TestOrderedTextCountAsPlain(t *testing.T) {
 		}
 	}
 }
+
+// Where the two orders disagree, the count can still be known inside
+// a larger formula. Compare both results and reasons for unknowns.
+func TestOrderedNamesAsPlain(t *testing.T) {
+	for _, form := range []string{`COUNTIF(A:A,">"&t)`, `COUNTIF(W,"<="&w)`, `COUNTIF(W,"<"&w)+COUNTIF(W,">="&w)`} {
+		b := growthBook(150, form)
+		quick, plain := New(b), New(b)
+		plain.Plain = true
+		for row := 2; row <= b.rows; row++ {
+			got, want := quick.Compute("Data", row, 10), plain.Compute("Data", row, 10)
+			if told(got) != told(want) {
+				t.Fatalf("%s row %d: kept %s, plain %s", form, row, told(got), told(want))
+			}
+		}
+	}
+}
+
+// Check both orders and the first pass separately: equal counts can hide
+// different matching rows, and a retry of the whole formula can then hide
+// a wrong explanation. The last disagreement must survive even when one
+// of the two texts isn't in the index.
+func TestOrderedTextCutsAsPlain(t *testing.T) {
+	e := New(&keptBook{})
+	r := rand.New(rand.NewSource(733))
+	words := []string{"", "a", "A", "A A", "aa", "a-a", "a'a", "a!a", "a_a", "a a", "A-Á", "a-", "a--", "a'aa",
+		"Åsa", "Äsa", "äSA", "A\u030asa", "café noir", "cafe\u0301 noir", "ß", "ss", "İ", "i", "K", "K", "ñ", "n", "Σ", "ς",
+		"a\u00a0a", "a–a", "a-\u0301a", "å\u0301sa", "āsa", "æ", "x²", "þ", "漢", "\t", "\x01", "a\u00ada", "a\u200ba"}
+	queries := append(words, "a?b", "a'b", "a!b", "a*b", "a-b", "ā", "å", "x2", "ae", "th")
+	for range 8 {
+		k := &column{v: []Value{num(0), {}, boolean(true), errv(ErrNA)}}
+		for i := range 90 {
+			k.v = append(k.v, str(words[i%len(words)]))
+		}
+		r.Shuffle(len(k.v), func(i, j int) { k.v[i], k.v[j] = k.v[j], k.v[i] })
+		k.wordsInOrder(e) // the next request builds the index
+		for _, system := range []textSystem{bothSystems, macSystem, windowsSystem} {
+			e.texts.system = system
+			for _, op := range []string{"<", "<=", ">", ">="} {
+				for _, s := range queries {
+					var gotLast, wantLast [2]string
+					q := condition{k: k, criterion: criterion{e: e, kind: Text, op: op, text: foldCase(s), unordered: &gotLast}}
+					got, ok := q.countWords(e)
+					if !ok {
+						continue // the criterion itself needs the plain reading
+					}
+					q.unordered = &wantLast
+					want := 0
+					for _, v := range k.v {
+						if q.match(v) {
+							want++
+						}
+					}
+					if got != want || gotLast != wantLast {
+						t.Fatalf("system %d, %s%q: got %d, %q; want %d, %q", system, op, s, got, gotLast, want, wantLast)
+					}
+				}
+			}
+		}
+	}
+}

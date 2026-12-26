@@ -36,11 +36,7 @@ type finder struct {
 		x    []float64
 		row  []int32
 	}
-	words struct { // see wordsInOrder
-		upto   int
-		sorted []string
-		unsafe bool
-	}
+	words  wordIndex
 	unlike struct { // see unlikeNumbers
 		upto                int
 		texts, wrong, large []int32
@@ -247,48 +243,142 @@ func (k *column) otherRows() (blank, bools, wrong []int32) {
 	return x.blank, x.bools, x.wrong
 }
 
-// For ASCII letters and digits both Excel orders are folded byte order.
-// Check before folding: even a non-ASCII letter may fold to an ASCII one.
-func asciiWord(s string) bool {
-	if s == "" {
-		return false
-	}
+// A word can go into both indexes if each system gives it a definite
+// order among the others, and they agree on ties. See orderElements:
+// an accent on a hyphen, for instance, is lost on Windows alone.
+func (o *textOrder) sortableWord(s string) bool {
 	for i := 0; i < len(s); i++ {
-		b := s[i]
-		if !(b >= '0' && b <= '9' || b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z') {
+		if s[i] >= utf8.RuneSelf {
+			for _, a := range o.split(s) {
+				if a.variant || a.r == 'þ' || a.class <= classControl || a.class == classOther {
+					return false
+				}
+				if a.class == classSymbol && (!strings.ContainsRune(macSymbols, a.r) || !a.dash && !strings.ContainsRune(winSymbols, a.r)) {
+					return false
+				}
+				if a.accents != "" && (a.dash || utf8.RuneCountInString(a.accents) != 1 ||
+					!strings.Contains(macAccents, a.accents) || !strings.Contains(winAccents, a.accents)) {
+					return false
+				}
+			}
+			return true
+		}
+		if macWeight[s[i]] == 0 {
 			return false
 		}
 	}
 	return true
 }
 
-// wordsInOrder keeps every occurrence. Wait for the same length twice:
-// sorting each new prefix of a growing range costs more than reading it.
-func (k *column) wordsInOrder(e *Engine) ([]string, bool) {
+type wordIndex struct {
+	upto             int
+	mac, win         []int32 // rows, once per occurrence
+	apart            bool
+	other            []int32 // texts to ask one by one
+	macOnly, winOnly wordCuts
+}
+
+// Wait for the same length twice: sorting each new prefix of a growing
+// range costs more than reading it.
+func (k *column) wordsInOrder(e *Engine) *wordIndex {
 	w := &k.words
-	if w.unsafe {
-		return nil, false
-	}
 	if w.upto != len(k.v) {
-		w.upto, w.sorted = len(k.v), nil
-		return nil, false
+		*w = wordIndex{upto: len(k.v)}
+		return nil
 	}
-	if w.sorted == nil {
-		e.tick(len(k.v) * 4)
-		xs := make([]string, 0)
-		for _, v := range k.v {
-			if v.Kind == Text {
-				if !asciiWord(v.Str) {
-					w.unsafe = true
-					return nil, false
-				}
-				xs = append(xs, foldCase(v.Str))
+	if w.mac != nil {
+		return w
+	}
+	mac := make([]int32, 0)
+	var other []int32
+	for i, v := range k.v {
+		e.tick(1)
+		if v.Kind == Text {
+			if e.texts.sortableWord(v.Str) {
+				mac = append(mac, int32(i))
+			} else {
+				other = append(other, int32(i))
 			}
 		}
-		sort.Strings(xs)
-		w.sorted = xs
 	}
-	return w.sorted, true
+	o := e.texts
+	compare := func(a, b int32) int {
+		e.tick(1)
+		if r, _ := o.compareText(k.v[a].Str, k.v[b].Str); r != 0 {
+			return r
+		}
+		return int(a - b)
+	}
+	o.system = macSystem
+	stdslices.SortFunc(mac, compare)
+	o.system = windowsSystem
+	win := mac
+	if !stdslices.IsSortedFunc(mac, compare) {
+		win = stdslices.Clone(mac)
+		stdslices.SortFunc(win, compare)
+		w.apart = true
+	}
+	w.mac, w.win, w.other = mac, win, other
+	return w
+}
+
+// When the two prefixes differ, the plain reading reports the LAST row
+// in just one of them. Even prefixes of equal length can differ. To find
+// that row without rereading the column, index a prefix of one order by
+// positions in the other. Only needed when the orders actually differ.
+//
+// Each Fenwick tree block keeps, going up the sheet from the bottom,
+// only new highs of the other position. The first to reach the other
+// cut is thus the last row of this block outside the other prefix.
+type wordCuts [][]int32
+
+func (cuts wordCuts) add(e *Engine, i, other int32) {
+	for ; int(i) < len(cuts); i += i & -i {
+		e.tick(1)
+		x := cuts[i]
+		if len(x) == 0 || x[len(x)-1] < other {
+			cuts[i] = append(x, other)
+		}
+	}
+}
+
+func (cuts wordCuts) last(e *Engine, n, m int, other []int32) int32 {
+	last := int32(-1)
+	for ; n > 0; n &= n - 1 {
+		x := cuts[n]
+		i := sort.Search(len(x), func(i int) bool {
+			e.tick(1)
+			return int(x[i]) > m
+		})
+		if i < len(x) {
+			last = max(last, other[x[i]-1])
+		}
+	}
+	return last
+}
+
+func (w *wordIndex) disagreement(e *Engine, rows, mac, win int) int32 {
+	if !w.apart && mac == win {
+		return -1
+	}
+	if w.macOnly == nil {
+		// Positions start at 1; a row without a position is not indexed.
+		pos := make([][2]int32, rows)
+		for i, r := range w.mac {
+			e.tick(1)
+			pos[r][0], pos[w.win[i]][1] = int32(i+1), int32(i+1)
+		}
+		a, b := make(wordCuts, len(w.mac)+1), make(wordCuts, len(w.win)+1)
+		for i := len(pos) - 1; i >= 0; i-- {
+			e.tick(1)
+			if p := pos[i]; p[0] != 0 {
+				a.add(e, p[0], p[1])
+				b.add(e, p[1], p[0])
+			}
+		}
+		w.macOnly, w.winOnly = a, b
+	}
+	return max(w.macOnly.last(e, mac, win, w.win), w.winOnly.last(e, win, mac, w.mac))
 }
 
 // numbersInOrder are the numbers of the column from the lowest up, equal ones by row.

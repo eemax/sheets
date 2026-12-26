@@ -186,24 +186,30 @@ func (cr *criterion) match(v Value) bool {
 		}
 		return false
 	}
-	t := foldCase(v.Str)
 	switch cr.op {
 	case "=":
+		t := foldCase(v.Str)
 		if cr.wild {
 			return cr.pattern.match(t)
 		}
 		return t == cr.text
 	case "<>":
+		t := foldCase(v.Str)
 		if cr.wild {
 			return !cr.pattern.match(t)
 		}
 		return t != cr.text
 	}
-	r, sure := cr.e.texts.compareText(v.Str, cr.text)
+	match, sure := cr.orderedText(v.Str)
 	if sure != certain && cr.unordered != nil {
 		*cr.unordered = [2]string{v.Str, cr.text}
 	}
-	return cmpOp(cr.op, r)
+	return match
+}
+
+func (cr *criterion) orderedText(s string) (bool, certainty) {
+	r, sure := cr.e.texts.compareText(s, cr.text)
+	return cmpOp(cr.op, r), sure
 }
 
 // matchNumber tests a number against a criterion that is a number, or may be.
