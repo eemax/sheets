@@ -126,3 +126,22 @@ func TestMissingOperandsAndBadNumbers(t *testing.T) {
 		}
 	}
 }
+
+// A formula already in a file can reach rewriting even if entering it
+// would be refused. Exercise both sides of that boundary on broken input.
+func FuzzFormulaInput(f *testing.F) {
+	for _, s := range []string{"@", "@@", "1+@", "@A1:", "@   ", "@'Sheet 1'!A1", "@SUM(", "#", "=@[1]Sheet!A1", "LET(x?,5,x?+1)"} {
+		f.Add(s)
+	}
+	f.Fuzz(func(t *testing.T, s string) {
+		if len(s) > 8192 {
+			t.Skip()
+		}
+		Check(s)
+		Loadable(s)
+		stored := ToFile(s)
+		Loadable(stored)
+		Shown(stored)
+		Shift(s, 1, 1)
+	})
+}
