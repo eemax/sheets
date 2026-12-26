@@ -653,9 +653,7 @@ func (d *draw) scale(lo, hi float64, zero bool) {
 	if d.fromZero = ""; zero {
 		d.standOnZero(lo, hi)
 	}
-	if zero || lo > 0 && (hi-lo) > hi/6 || lo <= 0 && hi >= 0 {
-		lo, hi = min(lo, 0), max(hi, 0)
-	}
+	lo, hi = reachShown(lo, hi, zero)
 	if hi == lo { // a flat line stands over zero, on a scale of its size
 		if lo, hi = min(lo, 0), max(hi, 0); hi == lo {
 			hi = 1
@@ -663,7 +661,7 @@ func (d *draw) scale(lo, hi float64, zero bool) {
 	}
 	span := hi - lo
 	// No finer than the numbers beside it can tell apart.
-	d.unit = max(niceStep(span/4), niceStep(max(math.Abs(lo), math.Abs(hi))/1000), d.leastStep())
+	d.unit = max(niceStep(span/4), niceStep(max(math.Abs(lo), math.Abs(hi))/1000), d.leastStep(zero))
 	d.lo, d.hi = lo, hi
 	if hi > 0 {
 		d.hi = math.Ceil((hi+span*0.05)/d.unit) * d.unit
@@ -686,15 +684,24 @@ func (d *draw) standOnZero(lo, hi float64) {
 	}
 }
 
+// reachShown is what of the numbers an axis shows for those from lo to hi: zero too, where
+// it has to or they are not all far from it.
+func reachShown(lo, hi float64, zero bool) (float64, float64) {
+	if zero || lo > 0 && (hi-lo) > hi/6 || lo <= 0 && hi >= 0 {
+		return min(lo, 0), max(hi, 0)
+	}
+	return lo, hi
+}
+
 // leastStep is the least step of an axis under which some rows are hidden: the step
 // is written in the file, and Excel would draw thousands of lines at it once the
 // large ones are shown again.
-func (d *draw) leastStep() float64 {
+func (d *draw) leastStep(zero bool) float64 {
 	if d.whole.hidden == nil {
 		return 0
 	}
 	lo, hi := d.reach(d.wholeData())
-	if lo, hi = min(lo, 0), max(hi, 0); hi == lo {
+	if lo, hi = reachShown(lo, hi, zero); hi == lo {
 		return 0
 	}
 	return niceStep((hi - lo) / 20)
@@ -708,7 +715,7 @@ func (d *draw) step(n float64) {
 	if hi == lo {
 		return
 	}
-	d.unit = max(niceStep((hi-lo)/n), d.leastStep())
+	d.unit = max(niceStep((hi-lo)/n), d.leastStep(true))
 	d.hi = math.Ceil((hi+(hi-lo)*0.05)/d.unit) * d.unit
 	if lo < 0 {
 		d.lo = math.Floor((lo-(hi-lo)*0.05)/d.unit) * d.unit

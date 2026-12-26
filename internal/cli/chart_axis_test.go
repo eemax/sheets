@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"fmt"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -64,5 +65,35 @@ func TestScatterStepsAreItsOwn(t *testing.T) {
 	}
 	if got := axesOf(t, at); got != "majorUnit 200, majorUnit 20000" {
 		t.Error(got)
+	}
+}
+
+// TestFoldedRowsFarFromZero: rows out of sight make no axis coarser that shows numbers close
+// together and far from zero: order numbers under a scatter, a level that hardly moves.
+func TestFoldedRowsFarFromZero(t *testing.T) {
+	cells := "Order,Net,Level\n"
+	for i := range 60 {
+		cells += fmt.Sprintf("%d,%d,%d\n", 100001+i, 100+37*i%800, 100000+13*i%97)
+	}
+	for _, words := range []string{"--type scatter --x Order --y Net", "--type line --x Order --y Level"} {
+		var says []string
+		for _, fold := range []bool{false, true} {
+			at := filepath.Join(t.TempDir(), "book.xlsx")
+			if out, code := runCLI(cells, "write", at, "S!A1"); code != 0 {
+				t.Fatal(out)
+			}
+			if out, code := runCLI("", append([]string{"chart", "add", at, "S"}, strings.Fields(words)...)...); code != 0 {
+				t.Fatal(out)
+			}
+			if fold {
+				if out, code := runCLI("", "rows", "group", at, "S!5:9", "--fold"); code != 0 {
+					t.Fatal(out)
+				}
+			}
+			says = append(says, axesOf(t, at))
+		}
+		if says[0] != says[1] || !strings.Contains(says[0], "majorUnit") {
+			t.Errorf("%s: %s, and with rows folded %s", words, says[0], says[1])
+		}
 	}
 }
