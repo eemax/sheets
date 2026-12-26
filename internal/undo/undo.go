@@ -66,8 +66,10 @@ func Record(path string, before, after []byte, command string) error {
 	}
 	err = record(dir, abs, before, after, command)
 	// Another run may take the folder away, empty as it was, before anything is in it (see
-	// leave): macOS calls that an invalid argument while it is at it.
+	// leave): macOS calls that an invalid argument while it is at it. On a busy machine that
+	// may take longer than ten tries in a row, so they wait a little for it.
 	for try := 0; try < 10 && (errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.EINVAL)); try++ {
+		time.Sleep(time.Duration(try) * time.Millisecond) // 45 ms in all
 		err = record(dir, abs, before, after, command)
 	}
 	if err == nil {
