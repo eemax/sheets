@@ -33,11 +33,14 @@ const (
 type Value struct {
 	Kind Kind
 	Bool bool
-	Num  float64
-	Str  string
-	Arr  *Arr
-	Ref  *RefV
-	Fn   *function
+	// ofNumber: a text the formula made of a number, alone or behind an operator
+	// (">"&A1). Written and read back in one language, it is that number in each.
+	ofNumber bool
+	Num      float64
+	Str      string
+	Arr      *Arr
+	Ref      *RefV
+	Fn       *function
 }
 
 // Arr is an array, row by row.
@@ -243,6 +246,28 @@ func toText(v Value) (string, *Value) {
 	}
 	e := errv(ErrValue)
 	return "", &e
+}
+
+// fromNumber marks a text joined of these parts as made of a number: one part is, and
+// before it stands no more than an operator and a sign.
+func fromNumber(v Value, parts ...Value) Value {
+	before, last := "", Value{}
+	for _, p := range parts {
+		if last.Kind != Empty && (p.Kind != Empty && p.Kind != Text || p.Str != "") {
+			return v
+		}
+		if p.Kind == Number || p.Kind == Text && p.ofNumber {
+			last = p
+			continue
+		}
+		if p.Kind == Text {
+			before += p.Str
+		} else if p.Kind != Empty {
+			return v
+		}
+	}
+	v.ofNumber = v.Kind == Text && last.Kind != Empty && strings.Trim(before, "<>=+- ") == ""
+	return v
 }
 
 // NumberText writes a number as Excel does when a formula turns it into

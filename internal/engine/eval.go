@@ -362,6 +362,7 @@ func finalScalar(v Value) Value {
 	case Func:
 		return errv(ErrCalc) // =LAMBDA(x,x)
 	}
+	v.ofNumber = false // a cell holds a text like any other
 	return v
 }
 
@@ -908,7 +909,7 @@ func (c *ctx) binop(op string, x, y Value) Value {
 		if err != nil {
 			return *err
 		}
-		return cutText(s+t, "&")
+		return fromNumber(cutText(s+t, "&"), x, y)
 	case "=", "<>", "<", ">", "<=", ">=":
 		if x.Kind == Error {
 			return x
