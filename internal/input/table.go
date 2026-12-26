@@ -41,10 +41,34 @@ func sniff(data []byte) string {
 		return "json"
 	}
 	first, _, _ := bytes.Cut(t, []byte("\n"))
-	if !bytes.Contains(first, []byte("\t")) && bytes.Contains(first, []byte(",")) {
+	if !bytes.Contains(first, []byte("\t")) && bytes.Contains(first, []byte(",")) || quotedColumn(t) {
 		return "csv"
 	}
 	return "tsv"
+}
+
+// quotedColumn tells whether this is CSV of one column, which shows by its quotes alone: they
+// stand around what needs them ("4,25"), or around every value.
+func quotedColumn(t []byte) bool {
+	if bytes.IndexByte(t, '"') < 0 || bytes.IndexByte(t, '\t') >= 0 {
+		return false
+	}
+	cr := csv.NewReader(bytes.NewReader(t))
+	cr.FieldsPerRecord = 1
+	recs, err := cr.ReadAll()
+	if err != nil {
+		return false
+	}
+	need, quoted := false, 0
+	for _, rec := range recs {
+		need = need || strings.ContainsAny(rec[0], "\",\n")
+	}
+	for line := range bytes.Lines(t) {
+		if line[0] == '"' {
+			quoted++
+		}
+	}
+	return need || quoted == len(recs)
 }
 
 // tsv splits on tabs and newlines. Backslashes are kept as they are (paths
