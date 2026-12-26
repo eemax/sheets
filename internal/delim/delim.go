@@ -241,9 +241,11 @@ func decode(data []byte, known *Dialect) (text, enc string, bom bool, err error)
 }
 
 // mostlyUTF8 tells whether data has more characters beyond ASCII that are well formed UTF-8
-// than bytes that are not, or none of either.
+// than bytes that are not, or none of either. As many of each: where the characters are the
+// letters of western Europe (é is Ã© in Windows-1252, and nobody writes that; ß« there is a
+// letter of N'Ko in UTF-8, and nobody writes that).
 func mostlyUTF8(data []byte) bool {
-	good, bad := 0, 0
+	good, bad, west := 0, 0, 0
 	for i := 0; i < len(data); {
 		if data[i] < utf8.RuneSelf {
 			i++
@@ -254,9 +256,12 @@ func mostlyUTF8(data []byte) bool {
 			bad++
 		} else {
 			good++
+			if r >= 0xC0 && r <= 0xFF {
+				west++
+			}
 		}
 	}
-	return bad == 0 || good > bad
+	return bad == 0 || good > bad || good == bad && west == good
 }
 
 // oddByte is where the first byte stands that is no UTF-8, -1 for none.
