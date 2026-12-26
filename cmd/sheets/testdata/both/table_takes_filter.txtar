@@ -1,0 +1,45 @@
+# A table made of the cells a filter is on takes the filter over, with what is chosen in
+# it: that is no feature lost.
+exec sheets write f.xlsx S!A1 --input rows.csv
+cp f.xlsx plain.xlsx
+exec sheets filter f.xlsx S 'v > 1'
+cp f.xlsx was.xlsx
+exec sheets table add f.xlsx S!A1:B3 --name T
+stdout 'the sheet.s filter over it is the table.s now'
+stdout ' 0 features lost'
+! stdout '^lost:'
+! stdout 'went with'
+exec sheets filter f.xlsx T
+stdout 'v > 1'
+exec sheets check f.xlsx --against was.xlsx
+stdout ' 0 features lost'
+! stdout 'filter'
+
+# In a batch that moves it and adds to it too.
+cp was.xlsx b.xlsx
+stdin batch
+exec sheets do b.xlsx
+stdout ' 0 features lost'
+! stdout 'went with'
+
+# Buttons with nothing chosen.
+exec sheets view plain.xlsx S --filter A1:B3
+exec sheets table add plain.xlsx S!A1:B3 --name T
+stdout ' 0 features lost'
+
+# One taken off is lost, whatever table is made there then.
+cp was.xlsx off.xlsx
+exec sheets view off.xlsx S --filter off
+exec sheets table add off.xlsx S!A1:B3 --name T
+exec sheets filter off.xlsx T --off
+! exec sheets check off.xlsx --against was.xlsx
+stdout 'filter'
+
+-- rows.csv --
+k,v
+a,1
+b,2
+-- batch --
+table add S!A1:B3 --name T
+rows insert S!1
+set S!A5 c S!B5 9

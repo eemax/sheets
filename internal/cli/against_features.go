@@ -512,6 +512,26 @@ func compareFeaturesAcross(before, after []xlsx.Feature, renamed, tables map[str
 			found(i, j, pass)
 		}
 	}
+	// A table made of the cells a sheet's filter is on takes it over, with what is chosen.
+	for i, f := range before {
+		if kept[i] || f.Kind != xlsx.FeatureFilter {
+			continue
+		}
+		home, ok := nowOf(f)
+		on, at := movedTo(f, home)
+		if !ok || at == "" {
+			continue
+		}
+		for j, g := range after {
+			if used[j] || g.Kind != xlsx.FeatureTable || strings.ToLower(g.Sheet) != on || !tookFilter(g, at) {
+				continue
+			}
+			if kept[i] = true; g.Filter != f.What {
+				changed = append(changed, changedFeature{Kind: f.Kind, Where: grid.QuoteSheet(g.Sheet) + "!" + g.FilterAt, What: g.Filter, Before: f.What, After: g.Filter})
+			}
+			break
+		}
+	}
 	// A rule not kept whose cells hold another of its kind now was edited:
 	// changed, the other of its type first, and of those the one whose text is
 	// the closest to its own (of two highlights on the same cells, one cleared

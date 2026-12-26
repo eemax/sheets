@@ -88,15 +88,8 @@ func (p *pkg) moreFeatures(sheet string, outside []byte, parts sheetParts) []Fea
 			}
 		}
 	}
-	for _, m := range autoFilterTag.FindAllString(s, 1) {
-		what := "filter buttons"
-		if n := len(filterColumnEl.FindAllString(m, -1)); n > 0 {
-			what = "filter on " + strconv.Itoa(n) + " column"
-			if n > 1 {
-				what += "s"
-			}
-		}
-		add(FeatureFilter, attrsOf(openTag.FindString(m))["ref"], what)
+	if at, what := filterWhat(s); what != "" {
+		add(FeatureFilter, at, what)
 	}
 	for across, re := range map[bool]*regexp.Regexp{false: breakLists[false], true: breakLists[true]} {
 		for _, list := range re.FindAllString(s, 1) {
@@ -193,4 +186,20 @@ func (p *pkg) linkControls(drawn []Feature, outside []byte, parts sheetParts) {
 			}
 		}
 	}
+}
+
+// filterWhat tells what the first filter of a part is, and over what; "" where there is none.
+func filterWhat(part string) (at, what string) {
+	m := autoFilterTag.FindString(part)
+	if m == "" {
+		return "", ""
+	}
+	what = "filter buttons"
+	if n := len(filterColumnEl.FindAllString(m, -1)); n > 0 {
+		what = "filter on " + strconv.Itoa(n) + " column"
+		if n > 1 {
+			what += "s"
+		}
+	}
+	return attrsOf(openTag.FindString(m))["ref"], what
 }
