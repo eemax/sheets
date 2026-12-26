@@ -29,6 +29,13 @@ func TestGrowthOfBatchLines(t *testing.T) {
 		"rows group Data!2:3\nrows fold Data!2:3\nrows unfold Data!2:3\nrows ungroup Data!2:3",
 		"cols group Data!A:B\ncols fold Data!A:B\ncols unfold Data!A:B\ncols ungroup Data!A:B",
 		"rows delete Data!8", "cols delete Data!H",
+		"copy Data!A2 Data!E@", "fill Data!E@:G@ 1 2", "move Data!A2 Data!E@\nmove Data!E@ Data!A2",
+		"write Data!D@ <<END\nhello\t23\nEND", "name Data!A@ Item_@",
+		"style Data!A@:C@ bold", "style Data!A@ format=0.00", "style Data!A@ height=20",
+		"note Data!C@ hi --author Bo", "validate Data!D@:E@ whole between 1 and 9 --warn",
+		"cond Data!A@ '> 5' fill=red",
+		"style Data!A@ bold\nnote Data!B@ hello", "set Data!C@ 2\nstyle Data!C@ bold",
+		"set Data!B@:C@ 7 --raw", "link Data!A@ https://example.com/@\nset Data!C@ hello",
 		"set Data!C@ 1", "note Data!C@ test", "style Data!C@ bold", "rows insert Data!2", "cols insert Data!B",
 	}
 	seen := map[string]bool{}
@@ -99,7 +106,7 @@ func TestGrowthOfBatchLines(t *testing.T) {
 				}
 				return now.TotalAlloc - was.TotalAlloc, elapsed
 			}
-			n := 3
+			n := 10
 			if strings.Contains(op, "@") || strings.Contains(op, " insert ") {
 				n = 100
 			}
