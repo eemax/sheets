@@ -649,6 +649,9 @@ func Text(v grid.Cell, f grid.Format, d Dialect, date1904 bool) string {
 	default:
 		return ""
 	}
+	if f.Kind == grid.Date && v.Num > 0 && v.Num < 1 && !date1904 {
+		return d.marked(grid.WholeNumber(v.Num)) // no date has it: a number typed where dates are
+	}
 	if f.Kind.IsTemporal() {
 		return grid.ExactTemporal(v.Num, f, date1904)
 	}

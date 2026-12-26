@@ -269,8 +269,11 @@ func (t *Table) hidden() []string {
 }
 
 // named is a name in SQL, or what could be one, and the one before it with a dot
-// between, both in lower case.
-type named struct{ before, name string }
+// between, both in lower case. of: a dot comes after it too, so it says whose the next is.
+type named struct {
+	before, name string
+	of           bool
+}
 
 // namesIn are the names a query holds: words, and what stands in quotes, 'these' too,
 // which SQLite takes for a name where one has to stand. Comments hold none.
@@ -280,7 +283,9 @@ func namesIn(q string) []named {
 	eachToken(q, func(_ int, name string, _ bool, c byte) {
 		switch {
 		case c == '.':
-			dot = last != ""
+			if dot = last != ""; dot {
+				out[len(out)-1].of = true
+			}
 		case c != 0:
 			last, dot = "", false
 		default:
@@ -396,7 +401,9 @@ func Name(name string, tables []*Table, lock sync.Locker) error {
 func reads(tables []*Table, q, own string) (read []*Table, shared [][]*Table) {
 	any, whose := map[string]bool{}, map[named]bool{}
 	for _, n := range namesIn(q) {
-		any[n.name], whose[n] = true, true
+		if !n.of { // else the table it is of stands in the SQL by itself too
+			any[n.name], whose[n] = true, true
+		}
 	}
 	alike := map[string][]*Table{}
 	for _, t := range tables {
@@ -405,7 +412,7 @@ func reads(tables []*Table, q, own string) (read []*Table, shared [][]*Table) {
 	}
 	for _, t := range tables {
 		k := strings.ToLower(t.Name)
-		if any[k] && (len(alike[k]) == 1 || t.Book == own || whose[named{strings.ToLower(t.Book), k}]) {
+		if any[k] && (len(alike[k]) == 1 || t.Book == own && whose[named{name: k}] || whose[named{before: strings.ToLower(t.Book), name: k}]) {
 			read = append(read, t)
 		}
 		if of := alike[k]; any[k] && len(of) > 1 && t == of[0] && !slices.ContainsFunc(of, func(t *Table) bool { return t.Book == own }) {
