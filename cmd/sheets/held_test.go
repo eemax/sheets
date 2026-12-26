@@ -83,6 +83,11 @@ func runHeld(args []string, stdin []byte) func(out string, code int) error {
 	if at < 1 {
 		return nil
 	}
+	for _, a := range args[at:] {
+		if st, err := os.Stat(a); err == nil && st.Mode().Perm()&0o200 == 0 {
+			return nil // what may not be written on the disk is no matter in memory
+		}
+	}
 	switch args[slices.IndexFunc(args, func(a string) bool { return !strings.HasPrefix(a, "-") })] {
 	case "undo", "skill", "completion", "help":
 		return nil
