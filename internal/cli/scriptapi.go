@@ -476,7 +476,7 @@ func (r *jsRange) value(c *grid.Cell, row, col int) any {
 	case c == nil:
 		return ""
 	case c.Pending:
-		r.s.asNull = true
+		r.s.asNull = r.s.asNull || c.Formula != ""
 		return nil
 	}
 	switch c.Kind {

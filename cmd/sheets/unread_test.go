@@ -106,6 +106,13 @@ func TestTextsNotThere(t *testing.T) {
 				if err := os.WriteFile(filepath.Join(dir, "gap.xlsx"), data, 0o644); err != nil {
 					t.Fatal(err)
 				}
+				for _, getter := range []string{"getFormula()", "getFormulas()", "getVisibleView().getFormulas()"} {
+					script := `const s=workbook.getWorksheet("S"); s.getRange("A3").` + getter + `; s.getRange("B3").clear()`
+					o := sheetsRun(t, dir, "script", "gap.xlsx", "-e", script)
+					if o.ok || !strings.Contains(o.out, "unknown values: S!A3") || !strings.Contains(o.out, "--leave-out-unknown") {
+						t.Errorf("%s after a missing text: %s", getter, o.out)
+					}
+				}
 				const said = "warning: gap.xlsx: 1 cell holds what cannot be read (the number of a text the file does not have), and is unknown, not empty: S!A3"
 				for _, args := range [][]string{
 					{"read", "gap.xlsx"},

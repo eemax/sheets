@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/eemax/sheets/internal/grid"
 	"github.com/eemax/sheets/internal/xlsx"
 )
 
@@ -49,10 +50,10 @@ func TestScriptAfterUnknown(t *testing.T) {
 			[]string{"d.addNamedItem('Cost',r)", "d.addTable(all,true)", "d.activate()", "d.setVisibility('Hidden')", "d.setName('New')", "d.copy()", "d.delete()"}},
 		{&jsNamedItem{}, "GetName GetFormula GetRange GetScope", nil, []string{"n.delete()", "n.setFormula('=123')"}},
 		{&jsFreeze{}, "", nil, []string{"pane.freezeAt(r)", "pane.freezeColumns(1)", "pane.freezeRows(1)", "pane.unfreeze()"}},
-		{&jsRange{}, "ToJSON GetAddress GetAddressLocal GetWorksheet GetRowIndex GetColumnIndex GetRowCount GetColumnCount GetCellCount GetCell GetRow GetColumn GetOffsetRange GetResizedRange GetEntireRow GetEntireColumn GetLastCell GetLastRow GetLastColumn GetUsedRange GetFormula GetFormulas GetNumberFormat GetNumberFormats GetFormat GetSort GetVisibleView GetRowHidden GetColumnHidden AddConditionalFormat GetDataValidation",
-			[]string{"u.getValue()", "u.getValues()", "u.getText()", "u.getTexts()", "u.getValueType()", "u.getValueTypes()", "u.find('III')", "u.getSurroundingRegion()"},
+		{&jsRange{}, "ToJSON GetAddress GetAddressLocal GetWorksheet GetRowIndex GetColumnIndex GetRowCount GetColumnCount GetCellCount GetCell GetRow GetColumn GetOffsetRange GetResizedRange GetEntireRow GetEntireColumn GetLastCell GetLastRow GetLastColumn GetUsedRange GetNumberFormat GetNumberFormats GetFormat GetSort GetVisibleView GetRowHidden GetColumnHidden AddConditionalFormat GetDataValidation",
+			[]string{"u.getFormula()", "u.getFormulas()", "u.getValue()", "u.getValues()", "u.getText()", "u.getTexts()", "u.getValueType()", "u.getValueTypes()", "u.find('III')", "u.getSurroundingRegion()"},
 			[]string{"r.setValue(5)", "r.setValues([[5]])", "r.setFormula('=5')", "r.setFormulas([['=5']])", "r.setNumberFormat('0.00')", "r.setNumberFormats([['0.00']])", "r.setHyperlink({address:'https://example.org'})", "r.clear()", "rows.delete()", "r.getEntireColumn().delete()", "rows.insert()", "r.copyFrom(src)", "r.moveTo(dst)", "all.removeDuplicates([0],true)", "rows.group()", "rows.ungroup()", "rows.hideGroupDetails()", "rows.showGroupDetails()"}},
-		{&jsRangeView{}, "GetFormulas GetRowCount GetColumnCount GetRange GetRows GetCellAddresses", []string{"v.getValues()", "v.getTexts()"}, nil},
+		{&jsRangeView{}, "GetRowCount GetColumnCount GetRange GetRows GetCellAddresses", []string{"v.getFormulas()", "v.getValues()", "v.getTexts()"}, nil},
 		{&jsRemoved{}, "GetRemoved GetUniqueRemaining", nil, nil},
 		{&jsFormat{}, "GetFont GetFill GetRangeBorder AutofitRows", nil, []string{"f.setHorizontalAlignment('Left')", "f.setVerticalAlignment('Top')", "f.setWrapText(true)", "f.setIndentLevel(1)", "f.setTextOrientation(20)", "f.setColumnWidth(80)", "f.setRowHeight(30)", "f.autofitColumns()"}},
 		{&jsFont{}, "", nil, []string{"f.getFont().setBold(true)", "f.getFont().setItalic(true)", "f.getFont().setName('Arial')", "f.getFont().setSize(14)", "f.getFont().setStrikethrough(true)", "f.getFont().setUnderline('Single')", "f.getFont().setColor('#ff0000')"}},
@@ -93,6 +94,11 @@ func TestScriptAfterUnknown(t *testing.T) {
 				a.begins(file, b)
 				s := newScriptSession(a, file)
 				defer s.close()
+				if strings.Contains(read, ".getFormula") {
+					// For a constant these getters return its value. Simulate
+					// a broken shared string on the private sheet being read.
+					s.state().Sheet("Ask").Set(2, 1, grid.Cell{Pending: true, Computed: true})
+				}
 				_, err = s.run("test", fmt.Sprintf("%s %s; %s", setup, read, write), nil, 0)
 				if err != nil || s.dependent != (read != "") || s.unknown["Ask!A2"] != (read != "") {
 					t.Fatalf("%s then %s: %v, dependent %v, read %v", read, write, err, s.dependent, s.unknown)
