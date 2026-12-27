@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"cmp"
 	"fmt"
 	"maps"
@@ -189,7 +190,8 @@ func TestThinAsFile(t *testing.T) {
 								t.Errorf("%q, put aside: %v", args, err)
 							}
 						}
-						if err := run.After.AsWritten(); err != nil {
+						written := mustData(t, run.After)
+						if err := run.After.AsFile(written); err != nil {
 							t.Errorf("%q: %v", args, err)
 						}
 						if !thinOnDisk(args) {
@@ -197,8 +199,12 @@ func TestThinAsFile(t *testing.T) {
 						}
 						// Its file has the rows of the one before, not those the editor writes.
 						b := mustData(t, full.After)
-						if err := run.After.AsFile(b); err != nil {
-							t.Errorf("%q, the full way: %v", args, err)
+						// AsFile opens a new workbook for every comparison.
+						// Both saves have run. Identical bytes just passed it.
+						if !bytes.Equal(b, written) {
+							if err := run.After.AsFile(b); err != nil {
+								t.Errorf("%q, the full way: %v", args, err)
+							}
 						}
 						_, by, _ = runOn("a.xlsx", st, []HeldStep{{Args: args}}, nil, runKind{thin: true, again: true, files: true})
 						mu.Lock()
