@@ -1,0 +1,38 @@
+# Reading an empty-looking cell where an uncomputed result could land
+# gives null, not a reason to put something in its way.
+exec sheets set p.xlsx Ask!A2 '=ROMAN(3)' Ask!A3 '=ROMAN(4)' Dyn!A1 '=SORT(Ask!A2:A3)' Safe!C3 '=SORT(Ask!A2:A3)' Safe!E5 yes
+cp p.xlsx before.xlsx
+! exec sheets script p.xlsx -e 'const r=workbook.getWorksheet("Dyn").getRange("A2"); if(!r.getValue()) r.setValue("hi")'
+stderr 'nothing was saved: .*Dyn!A1.*--leave-out-unknown'
+cmp p.xlsx before.xlsx
+exec sheets script p.xlsx -e 'const r=workbook.getWorksheet("Dyn").getRange("A2"); console.log([r.getValue(),r.getValues(),r.getFormula(),r.getFormulas(),r.getValueType(),r.getVisibleView().getValues()])'
+stdout '^\[null,\[\[null\]\],null,\[\[null\]\],"Unknown",\[\[null\]\]\]$'
+stdout 'warning: .*Dyn!A1'
+! exec sheets script p.xlsx -e 'const r=workbook.getWorksheet("Dyn").getRange("A2"); if (!r.find("III")) r.clear()'
+stderr 'Dyn!A1.*--leave-out-unknown'
+! exec sheets script p.xlsx -e 'const d=workbook.getWorksheet("Dyn"); if(!d.getRange("A2").getUsedRange()) d.getRange("A2").setValue("hi")'
+stderr 'Dyn!A1.*--leave-out-unknown'
+! exec sheets script p.xlsx -e 'const d=workbook.getWorksheet("Dyn"); workbook.getWorksheet("Safe").getRange("E5").copyFrom(d.getRange("A2"),"Values")'
+stderr 'Dyn!A1.*--leave-out-unknown'
+! exec sheets script p.xlsx -e 'const d=workbook.getWorksheet("Dyn"); d.getRange("A2:A3").removeDuplicates([0],false)'
+stderr 'Dyn!A1.*--leave-out-unknown'
+! exec sheets script p.xlsx -e 'const d=workbook.getWorksheet("Dyn"); try { d.getAutoFilter().apply(d.getRange("A1:A3"),0,{filterOn:"Values",values:["III"]}) } catch(e) { d.getRange("A2").setValue("hi") }'
+stderr 'Dyn!A1.*--leave-out-unknown'
+! exec sheets script p.xlsx -e 'const d=workbook.getWorksheet("Dyn"); try { d.getRange("A2:A3").getSort().apply([{key:0}]) } catch(e) { d.getRange("A2").setValue("hi") }'
+stderr 'Dyn!A1.*--leave-out-unknown'
+cmp p.xlsx before.xlsx
+
+# No effect on other sheets, above or left of the spill, or on a value
+# typed in its way. The test for spills is made afresh after edits.
+! exec sheets script p.xlsx -e 'const s=workbook.getWorksheet("Safe"); s.getRange("B4").getValue(); s.getRange("B3").setFormula("=SORT(Ask!A2:A3)"); if (!s.getRange("B4").getText()) s.getRange("B4").setValue("hi")'
+stderr 'Safe!B3.*--leave-out-unknown'
+cmp p.xlsx before.xlsx
+exec sheets script p.xlsx -e 'const s=workbook.getWorksheet("Safe"); console.log([s.getRange("C2").getValue(),s.getRange("B4").getValue(),s.getRange("E5").getValue()]); s.getRange("A1").setValue(1)'
+stdout '^\["","","yes"\]$'
+! stdout 'warning: .*C3'
+exec sheets script p.xlsx -e 'const d=workbook.getWorksheet("Dyn"); d.getRange("A1").setFormula("=SEQUENCE(2)"); console.log(d.getRange("A2").getValue()); d.getRange("B1").setValue("ok")'
+stdout '^2$'
+exec sheets script p.xlsx --leave-out-unknown -e 'const r=workbook.getWorksheet("Safe").getRange("C4"); if(r.getValue()===null) r.setValue("hi")'
+stdout 'warning: .*Safe!C3'
+exec sheets read p.xlsx Safe!C4
+stdout 'hi'

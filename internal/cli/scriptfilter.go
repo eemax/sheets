@@ -44,6 +44,22 @@ func (f *jsAutoFilter) change(o book.FilterOptions) {
 	s := f.w.s
 	if f.t != nil {
 		o.Table, o.Range = f.t.name, grid.Range{}
+	} else if sh := s.sheet(f.w.ref); len(sh.Spills) != 0 && !o.All && !o.Off {
+		area := o.Range
+		if on, ok := f.on(); ok {
+			if area.Empty() {
+				area = on.Ref
+			}
+			for _, c := range on.Columns {
+				col := on.Ref.C1 + c.ID
+				if !slices.Contains(o.Clear, col) {
+					s.spillSource(sh, grid.Range{R1: area.R1 + 1, R2: area.R2, C1: col, C2: col})
+				}
+			}
+		}
+		for _, c := range o.Set {
+			s.spillSource(sh, grid.Range{R1: area.R1 + 1, R2: area.R2, C1: c.Col, C2: c.Col})
+		}
 	}
 	res, err := s.rangeEditor().Filter(s.sheetName(f.w.ref), o)
 	s.must(err)
@@ -329,14 +345,14 @@ func (v *jsRangeView) cells(resolve bool, fn func(c *grid.Cell, row, col int) an
 	if len(v.rows)*len(v.cols) > readLimit {
 		s.fail("%s shows %d cells; read it in parts", v.rg.GetAddress(), len(v.rows)*len(v.cols))
 	}
-	wb, sh := s.state(), s.sheet(v.rg.sheet)
+	sh := s.sheet(v.rg.sheet)
 	var rows []any
 	for _, row := range v.rows {
 		var line []any
 		for _, col := range v.cols {
 			var c *grid.Cell
 			if resolve {
-				c = wb.Value(sh, row, col)
+				c = s.cellValue(sh, row, col)
 			} else {
 				c = sh.At(row, col)
 			}

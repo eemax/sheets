@@ -297,7 +297,9 @@ func (w *jsWorksheet) GetRangeByIndexes(row, col, rows, cols int) *jsRange {
 func (w *jsWorksheet) GetCell(row, col int) *jsRange { return w.GetRangeByIndexes(row, col, 1, 1) }
 
 func (w *jsWorksheet) GetUsedRange(valuesOnly bool) goja.Value {
-	u := w.s.sheet(w.ref).Used()
+	sh := w.s.sheet(w.ref)
+	w.s.possibleSpill(sh, grid.MaxRows, grid.MaxCols)
+	u := sh.Used()
 	if u.Empty() {
 		return goja.Undefined()
 	}
@@ -406,7 +408,9 @@ func (r *jsRange) GetLastColumn() *jsRange {
 
 // GetUsedRange is the part of the range holding values.
 func (r *jsRange) GetUsedRange(valuesOnly bool) goja.Value {
-	u := r.s.sheet(r.sheet).Used().Intersect(r.r)
+	sh := r.s.sheet(r.sheet)
+	r.s.possibleSpill(sh, r.r.R2, r.r.C2)
+	u := sh.Used().Intersect(r.r)
 	if u.Empty() {
 		return goja.Undefined()
 	}
@@ -419,9 +423,11 @@ func (r *jsRange) GetSurroundingRegion() *jsRange {
 	sh := r.s.sheet(r.sheet)
 	for _, reg := range analyze.Regions(r.s.state(), sh) {
 		if reg.Range.Contains(r.r.R1, r.r.C1) {
+			r.s.possibleSpill(sh, reg.Range.R2+1, reg.Range.C2+1)
 			return r.sub(reg.Range)
 		}
 	}
+	r.s.possibleSpill(sh, r.r.R1, r.r.C1)
 	return r.sub(grid.Range{R1: r.r.R1, C1: r.r.C1, R2: r.r.R1, C2: r.r.C1})
 }
 
@@ -429,7 +435,9 @@ func (r *jsRange) GetSurroundingRegion() *jsRange {
 func (r *jsRange) bounded() grid.Range {
 	b := r.r
 	if b.R2 == grid.MaxRows || b.C2 == grid.MaxCols {
-		u := r.s.sheet(r.sheet).Used()
+		sh := r.s.sheet(r.sheet)
+		r.s.possibleSpill(sh, b.R2, b.C2)
+		u := sh.Used()
 		if u.Empty() {
 			u = grid.Range{R1: 1, C1: 1, R2: 1, C2: 1}
 		}
@@ -451,7 +459,6 @@ func (r *jsRange) cells(resolve bool, fn func(c *grid.Cell, row, col int) any) g
 	if b.Rows()*b.Cols() > readLimit {
 		r.s.fail("%s holds %d cells; read it in parts", r.GetAddress(), b.Rows()*b.Cols())
 	}
-	wb := r.s.state()
 	sh := r.s.sheet(r.sheet)
 	rows := make([]any, 0, b.Rows())
 	for row := b.R1; row <= b.R2; row++ {
@@ -459,7 +466,7 @@ func (r *jsRange) cells(resolve bool, fn func(c *grid.Cell, row, col int) any) g
 		for col := b.C1; col <= b.C2; col++ {
 			var c *grid.Cell
 			if resolve {
-				c = wb.Value(sh, row, col)
+				c = r.s.cellValue(sh, row, col)
 			} else {
 				c = sh.At(row, col)
 			}
@@ -497,7 +504,7 @@ func (r *jsRange) value(c *grid.Cell, row, col int) any {
 
 func (r *jsRange) GetValues() goja.Value { return r.cells(true, r.value) }
 func (r *jsRange) GetValue() any {
-	return r.value(r.s.state().Value(r.s.sheet(r.sheet), r.r.R1, r.r.C1), r.r.R1, r.r.C1)
+	return r.value(r.s.cellValue(r.s.sheet(r.sheet), r.r.R1, r.r.C1), r.r.R1, r.r.C1)
 }
 
 func (r *jsRange) formulaOf(c *grid.Cell, row, col int) any {
@@ -515,8 +522,9 @@ func (r *jsRange) formulaOf(c *grid.Cell, row, col int) any {
 	}
 	// For constants getFormula returns the value, including where the
 	// file gives no readable value.
-	if c != nil && c.Pending {
-		c = r.s.state().Value(r.s.sheet(r.sheet), row, col)
+	sh := r.s.sheet(r.sheet)
+	if len(sh.Spills) > 0 || c != nil && c.Pending {
+		c = r.s.cellValue(sh, row, col)
 	}
 	return r.value(c, row, col)
 }
@@ -554,7 +562,7 @@ func (r *jsRange) text(c *grid.Cell, row, col int) any {
 
 func (r *jsRange) GetTexts() goja.Value { return r.cells(true, r.text) }
 func (r *jsRange) GetText() any {
-	return r.text(r.s.state().Value(r.s.sheet(r.sheet), r.r.R1, r.r.C1), r.r.R1, r.r.C1)
+	return r.text(r.s.cellValue(r.s.sheet(r.sheet), r.r.R1, r.r.C1), r.r.R1, r.r.C1)
 }
 
 func (r *jsRange) GetValueTypes() goja.Value {
@@ -575,7 +583,7 @@ func (r *jsRange) GetValueTypes() goja.Value {
 	})
 }
 func (r *jsRange) GetValueType() string {
-	v := r.GetValueTypes().Export().([]any)
+	v := r.GetCell(0, 0).GetValueTypes().Export().([]any)
 	return v[0].([]any)[0].(string)
 }
 
@@ -859,6 +867,9 @@ func (r *jsRange) CopyFrom(source goja.Value, copyType string, skipBlanks, trans
 		r.s.fail("copyFrom: copy type %q is not supported (all, formulas, values, formats)", copyType)
 	}
 	from, to, area := r.s.sheetName(src.sheet), r.s.sheetName(r.sheet), src.bounded()
+	if !o.Formats && !o.Formulas {
+		r.s.spillSource(r.s.sheet(src.sheet), area)
+	}
 	res, err := r.s.rangeEditor().CopyRange(from, area, to, r.r, o)
 	r.s.must(err)
 	r.s.done = append(r.s.done, fmt.Sprintf("%s copied to %s", grid.FormatRef(from, area), res.To))
@@ -1044,6 +1055,10 @@ func (s *jsSort) Apply(fields goja.Value, matchCase bool, third goja.Value, orie
 		keys = append(keys, book.SortKey{Col: col, Desc: desc})
 	}
 	name := ss.sheetName(rg.sheet)
+	sh := ss.sheet(rg.sheet)
+	for _, key := range keys {
+		ss.spillSource(sh, grid.Range{R1: area.R1, R2: area.R2, C1: key.Col, C2: key.Col})
+	}
 	res, err := ss.rangeEditor().SortRange(name, area, keys)
 	ss.must(err)
 	ss.done = append(ss.done, res.Range+" sorted")
@@ -1101,9 +1116,13 @@ func (t *jsTable) region() (analyze.Region, bool) {
 	sh := t.s.sheet(t.on)
 	for n, reg := range analyze.PlainTables(t.s.state(), sh) {
 		if n == t.index {
+			// A spill reaching this block or touching its edge can
+			// change where the table ends.
+			t.s.possibleSpill(sh, reg.Range.R2+1, reg.Range.C2+1)
 			return reg, true
 		}
 	}
+	t.s.possibleSpill(sh, grid.MaxRows, grid.MaxCols)
 	return analyze.Region{}, false
 }
 
@@ -1443,6 +1462,7 @@ func (s *scriptSession) tables(only string) []*jsTable {
 		if only != "" && !strings.EqualFold(only, sh.Name) {
 			continue
 		}
+		s.possibleSpill(sh, grid.MaxRows, grid.MaxCols)
 		for n := range analyze.PlainTables(wb, sh) {
 			name := plainTableName(sh.Name, n)
 			key := strings.ToLower(name)
@@ -1649,14 +1669,14 @@ func (r *jsRange) RemoveDuplicates(columns goja.Value, includesHeader bool) *jsR
 	if includesHeader {
 		first++
 	}
-	wb, sh := r.s.state(), r.s.sheet(r.sheet)
+	sh := r.s.sheet(r.sheet)
 	seen := map[string]bool{}
 	var dups []int
 	for row := first; row <= area.R2; row++ {
 		var key strings.Builder
 		missing := false
 		for _, c := range keys {
-			v := wb.Value(sh, row, c)
+			v := r.s.cellValue(sh, row, c)
 			if v != nil && v.Pending {
 				missing = true
 				continue
@@ -1710,7 +1730,7 @@ func (r *jsRange) Find(text string, criteria goja.Value) goja.Value {
 	area := r.bounded()
 	wb, sh := r.s.state(), r.s.sheet(r.sheet)
 	match := func(row, col int) bool {
-		c := wb.Value(sh, row, col)
+		c := r.s.cellValue(sh, row, col)
 		if c != nil && c.Pending {
 			return false
 		}

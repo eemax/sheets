@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 	"time"
 
@@ -247,13 +248,15 @@ type scriptSession struct {
 	written   []cellRef // formulas written, for the report
 	report    *formulaReport
 	warnings  []string
-	unknown   map[string]bool   // cells read whose value is unknown
-	dependent bool              // the script asked for an edit after an unknown value
-	read      map[string]string // texts read that are something else where typed, by a cell; "" once told
-	retyped   unlike            // those that were typed
-	recent    map[cellKey]bool  // formulas the open editor wrote
-	styled    map[string]bool   // ranges styled
-	active    *sheetRef         // the sheet activated, if one was
+	unknown   map[string]bool              // cells read whose value is unknown
+	spills    map[*grid.Sheet][]grid.Range // possible spills in the current state
+	readSpill bool                         // a cell read could be filled by an unknown dynamic array
+	dependent bool                         // the script asked for an edit after an unknown value
+	read      map[string]string            // texts read that are something else where typed, by a cell; "" once told
+	retyped   unlike                       // those that were typed
+	recent    map[cellKey]bool             // formulas the open editor wrote
+	styled    map[string]bool              // ranges styled
+	active    *sheetRef                    // the sheet activated, if one was
 }
 
 // sheetRef names a sheet for the objects standing for it, through renames.
@@ -346,8 +349,100 @@ func (s *scriptSession) state() *grid.Workbook {
 	wb.OnUnknown = func(sheet string, row, col int) {
 		s.unknown[cellAt(sheet, row, col)] = true
 	}
+	s.spills = nil
 	s.wb = wb
 	return wb
+}
+
+// possibleSpill asks whether an unknown dynamic array could reach a
+// cell, or any part of a range ending there. It can only grow down and
+// right. The file may give the anchor alone, with no result cells yet.
+func (s *scriptSession) possibleSpill(sh *grid.Sheet, row, col int) bool {
+	start, ok := s.spillReaching(sh, row, col)
+	if ok {
+		s.readSpill = true
+		s.unknown[cellAt(sh.Name, start.R1, start.C1)] = true
+	}
+	return ok
+}
+
+func (s *scriptSession) spillReaching(sh *grid.Sheet, row, col int) (grid.Range, bool) {
+	if len(sh.Spills) == 0 {
+		return grid.Range{}, false
+	}
+	starts, ok := s.spills[sh]
+	if !ok {
+		starts = s.spillStarts(sh)
+		if s.spills == nil {
+			s.spills = make(map[*grid.Sheet][]grid.Range)
+		}
+		s.spills[sh] = starts
+	}
+	i := sort.Search(len(starts), func(i int) bool { return starts[i].C1 <= col })
+	if i == len(starts) || starts[i].R1 > row {
+		return grid.Range{}, false
+	}
+	return starts[i], true
+}
+
+// Spills stand in row order. Keep just those that reach farther left
+// than any before, so reading a range does not check every spill per
+// cell. Building the index isn't a read by the script.
+func (s *scriptSession) spillStarts(sh *grid.Sheet) []grid.Range {
+	wb := s.state()
+	observe := wb.OnUnknown
+	wb.OnUnknown = nil
+	defer func() { wb.OnUnknown = observe }()
+	var starts []grid.Range
+	for _, a := range sh.Spills {
+		if len(starts) != 0 && starts[len(starts)-1].C1 <= a.C1 {
+			continue
+		}
+		if c := wb.Value(sh, a.R1, a.C1); c != nil && c.Pending {
+			starts = append(starts, a)
+		}
+	}
+	return starts
+}
+
+// cellValue gives the same unknown as for a missing formula result
+// where a spill may appear. A value typed there would block the spill.
+func (s *scriptSession) cellValue(sh *grid.Sheet, row, col int) *grid.Cell {
+	c := s.state().Value(sh, row, col)
+	if len(sh.Spills) == 0 || c != nil && c.Formula != "" {
+		return c
+	}
+	if c != nil && !c.IsEmpty() {
+		a, ok := sh.SpillAt(row, col)
+		if !ok || !sh.Get(a.R1, a.C1).Pending {
+			return c
+		}
+	}
+	if s.possibleSpill(sh, row, col) {
+		return &grid.Cell{Pending: true}
+	}
+	return c
+}
+
+// A copy, sort or filter reads in the editor, not through cellValue.
+// Check its source for an apparent blank the editor cannot see yet.
+func (s *scriptSession) spillSource(sh *grid.Sheet, area grid.Range) {
+	for row := area.R2; row >= area.R1; row-- {
+		if _, ok := s.spillReaching(sh, row, area.C2); !ok {
+			return
+		}
+		if row&255 == 0 {
+			work.Poll()
+		}
+		for col := area.C2; col >= area.C1; col-- {
+			if c := sh.At(row, col); c == nil || c.IsEmpty() {
+				if s.possibleSpill(sh, row, col) {
+					return
+				}
+				break // no blank farther left in this row can be reached
+			}
+		}
+	}
 }
 
 // sheet finds a sheet as it is now.
@@ -597,6 +692,9 @@ func (s *scriptSession) readUnknown() string {
 		cells = append(cells, c)
 	}
 	sortCells(cells)
+	if s.readSpill {
+		return fmt.Sprintf("the script encountered %s with unknown values, including a dynamic array that may spill into the cells read: %s", plural(len(cells), "cell"), listCells(cells, 5))
+	}
 	if !s.asNull {
 		return fmt.Sprintf("the script encountered %s with unknown values: %s", plural(len(cells), "cell"), listCells(cells, 5))
 	}
