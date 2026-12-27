@@ -40,6 +40,15 @@ func samePart(t *testing.T, file string) {
 	if err != nil {
 		t.Skip(err)
 	}
+	// Charts draw with shared fonts. Finish those files before letting
+	// the other books compare their two renderings side by side.
+	charts := false
+	for _, s := range wb.Sheets {
+		charts = charts || len(s.Charts) != 0
+	}
+	if !charts {
+		t.Parallel()
+	}
 	for _, s := range wb.Sheets {
 		used := s.Used()
 		for _, rg := range []grid.Range{{R1: 1, C1: 1, R2: 6, C2: 9}, {R1: used.R2/2 + 1, C1: 1, R2: used.R2/2 + 7, C2: 12}} {

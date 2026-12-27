@@ -341,28 +341,30 @@ func TestNoPlotIsNegative(t *testing.T) {
 	place := regexp.MustCompile(`<c:([xywh]) val="([^"]*)"/>`)
 	drawn, refused := 0, 0
 	for _, kind := range []string{"column", "bar", "line", "area", "pie", "scatter", "stacked column", "stacked bar", "stacked area", "plan", "rate"} {
-		for _, size := range [][2]uint{{640, 360}, {300, 600}, {400, 250}, {200, 150}, {200, 900}, {1200, 200}} {
-			for _, name := range []string{"Utfall", long} {
+		for _, name := range []string{"Utfall", long} {
+			head := []any{"Kund", name, "Budget"}
+			row := func(k string, a, b any) []any { return []any{k, a, b} }
+			if kind == "pie" || kind == "area" {
+				head = head[:2]
+				row = func(k string, a, _ any) []any { return []any{k, a} }
+			}
+			formats := []string{"", "", map[bool]string{true: "0%"}[kind == "rate"]}
+			cat := func(k string) string {
+				if name == long {
+					return k + long
+				}
+				return k
+			}
+			rows := [][]any{head, row(cat("A"), 4100000, 0.3), row(cat("B"), 2300000, 0.4), row(cat("C"), 900000, 0.2)}
+			if kind == "scatter" {
+				for i := range rows[1:] {
+					rows[i+1][0] = i
+				}
+			}
+			// Size and title change only the chart. Read the same source table once.
+			wb := chartTable(t, rows, formats...)
+			for _, size := range [][2]uint{{640, 360}, {300, 600}, {400, 250}, {200, 150}, {200, 900}, {1200, 200}} {
 				for _, title := range []string{"", "It grows", long} {
-					head := []any{"Kund", name, "Budget"}
-					row := func(k string, a, b any) []any { return []any{k, a, b} }
-					if kind == "pie" || kind == "area" {
-						head = head[:2]
-						row = func(k string, a, _ any) []any { return []any{k, a} }
-					}
-					formats := []string{"", "", map[bool]string{true: "0%"}[kind == "rate"]}
-					cat := func(k string) string {
-						if name == long {
-							return k + long
-						}
-						return k
-					}
-					rows := [][]any{head, row(cat("A"), 4100000, 0.3), row(cat("B"), 2300000, 0.4), row(cat("C"), 900000, 0.2)}
-					if kind == "scatter" {
-						for i := range rows[1:] {
-							rows[i+1][0] = i
-						}
-					}
 					s := ChartSpec{Type: strings.TrimPrefix(kind, "stacked "), Stacked: strings.HasPrefix(kind, "stacked"), Title: title, Width: size[0], Height: size[1]}
 					switch kind {
 					case "plan":
@@ -370,7 +372,7 @@ func TestNoPlotIsNegative(t *testing.T) {
 					case "rate":
 						s.Type, s.Rate = "column", 2
 					}
-					s = chartOver(t, chartTable(t, rows, formats...), s)
+					s = chartOver(t, wb, s)
 					part, _ := chartXML(s, 1)
 					if s.refused() != nil {
 						refused++

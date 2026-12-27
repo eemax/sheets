@@ -19,6 +19,21 @@ import (
 	"github.com/xuri/excelize/v2"
 )
 
+// The full check need only repeat the command scripts with an explicit
+// "always" while the default threshold is the same. See docs/checks.md.
+func TestStreamingByDefault(t *testing.T) {
+	t.Setenv("SHEETS_STREAM", "always")
+	if from := StreamFrom(); from != 0 {
+		t.Errorf("always streams from %d bytes", from)
+	}
+	if err := os.Unsetenv("SHEETS_STREAM"); err != nil {
+		t.Fatal(err)
+	}
+	if from := StreamFrom(); from != 0 {
+		t.Errorf("the default streams from %d bytes; revisit the stream stage", from)
+	}
+}
+
 // The streaming editor must leave a file as the full editor does. These
 // tests make the same edits through both and compare what a reader sees.
 
@@ -104,7 +119,7 @@ func both(t *testing.T, path string, ops []editOp) (full, stream string, upgrade
 }
 
 // sameFile compares what a reader sees in two workbooks.
-func sameFile(t *testing.T, full, stream string, label string) {
+func sameFile(t *testing.T, full, stream string, label string) (*grid.Workbook, *grid.Workbook) {
 	t.Helper()
 	validPackage(t, stream)
 	a, b := read(t, full), read(t, stream)
@@ -243,6 +258,7 @@ func sameFile(t *testing.T, full, stream string, label string) {
 	if diffs > 12 {
 		t.Errorf("%s: … %d differences in all", label, diffs)
 	}
+	return a, b
 }
 
 func sortedRanges(rs []grid.Range) []string {

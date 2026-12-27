@@ -19,11 +19,11 @@ import (
 type readBook struct {
 	*gridBook
 	array bool
-	read  map[cellKey]bool
+	check func(sheet string, row, col int)
 }
 
 func (b *readBook) Cell(sheet string, row, col int) (engine.Value, string) {
-	b.read[keyOf(sheet, row, col)] = true
+	b.check(sheet, row, col)
 	v, _ := b.gridBook.Cell(sheet, row, col)
 	return v, ""
 }
@@ -128,24 +128,24 @@ func TestReadsAreListed(t *testing.T) {
 					continue // computed again whatever changes
 				}
 				followed++
-				listed := func(k cellKey) bool {
-					return slices.ContainsFunc(refs, func(r formula.Ref) bool {
-						return strings.EqualFold(r.Sheet, k.sheet) && r.Range.Contains(k.row, k.col)
-					})
-				}
 				// One that hangs is named, and does not wait for go test's own limit.
 				slow := time.AfterFunc(time.Minute, func() { panic("=" + text + " is not computed in a minute") })
 				for _, array := range []bool{false, true} {
-					b := &readBook{&gridBook{wb: wb}, array, map[cellKey]bool{}}
-					engine.New(b).Eval(f.sheet, f.row, f.col, calc)
-					for k := range b.read {
-						if !listed(k) {
-							if bad++; bad < 10 {
-								t.Errorf("=%s reads %v, which is not in what it is said to read: %v", text, k, refs)
-							}
-							break
+					// Check each read in place. A whole column would otherwise
+					// build a million-entry map just to find its first omission.
+					missed := false
+					b := &readBook{&gridBook{wb: wb}, array, func(sheet string, row, col int) {
+						if missed || slices.ContainsFunc(refs, func(r formula.Ref) bool {
+							return r.Range.Contains(row, col) && strings.EqualFold(r.Sheet, sheet)
+						}) {
+							return
 						}
-					}
+						missed = true
+						if bad++; bad < 10 {
+							t.Errorf("=%s reads %v, which is not in what it is said to read: %v", text, keyOf(sheet, row, col), refs)
+						}
+					}}
+					engine.New(b).Eval(f.sheet, f.row, f.col, calc)
 				}
 				slow.Stop()
 			}

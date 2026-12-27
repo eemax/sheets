@@ -254,8 +254,8 @@ func TestFilterMatchesFull(t *testing.T) {
 							a, b := filepath.Join(dir, "full.xlsx"), filepath.Join(dir, "stream.xlsx")
 							must(t, os.WriteFile(a, full, 0o644))
 							must(t, os.WriteFile(b, stream, 0o644))
-							sameFile(t, a, b, label)
-							sameOutside(t, full, stream, label)
+							first, second := sameFile(t, a, b, label)
+							sameOutside(t, first, second, full, stream, label)
 							if t.Failed() {
 								return
 							}
@@ -273,12 +273,8 @@ func TestFilterMatchesFull(t *testing.T) {
 }
 
 // sameOutside holds what two files say of filters outside the cells to each other.
-func sameOutside(t *testing.T, full, stream []byte, label string) {
+func sameOutside(t *testing.T, a, b *grid.Workbook, full, stream []byte, label string) {
 	t.Helper()
-	a, err := ReadBytes(full)
-	must(t, err)
-	b, err := ReadBytes(stream)
-	must(t, err)
 	for i, x := range a.Sheets {
 		y := b.Sheets[i]
 		if x.FilterMode != y.FilterMode || x.FilterChoice != y.FilterChoice || fmt.Sprintf("%+v", x.Outline) != fmt.Sprintf("%+v", y.Outline) {
@@ -382,8 +378,8 @@ func TestFilterParts(t *testing.T) {
 			a, b := filepath.Join(dir, "full.xlsx"), filepath.Join(dir, "stream.xlsx")
 			must(t, os.WriteFile(a, full, 0o644))
 			must(t, os.WriteFile(b, stream, 0o644))
-			sameFile(t, a, b, label)
-			sameOutside(t, full, stream, label)
+			first, second := sameFile(t, a, b, label)
+			sameOutside(t, first, second, full, stream, label)
 			sh := read(t, b).Sheet(of.sheet)
 			shows := ""
 			for r := 2; r <= 9; r++ {

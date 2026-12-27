@@ -128,6 +128,7 @@ func TestBringEverySheet(t *testing.T) {
 				t.Skip(err)
 			}
 			tried := oneOfAKind(t, data)
+			_, _, sourceErr := Guard(nil, data)
 			for _, s := range wb.Sheets {
 				if was.Sheet(s.Name) == nil || !tried(s.Name) { // a chart sheet
 					continue
@@ -145,7 +146,7 @@ func TestBringEverySheet(t *testing.T) {
 							t.Logf("%s: %s", at, n)
 						}
 					}
-					if _, _, err := Guard(nil, data); err != nil {
+					if sourceErr != nil {
 						continue // Excel does not open where it comes from
 					}
 					if _, note, err := Guard(target, out); err != nil || note != "" {
