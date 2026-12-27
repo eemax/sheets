@@ -324,7 +324,7 @@ func (r *jsRange) GetVisibleView() *jsRangeView {
 	return v
 }
 
-func (v *jsRangeView) cells(fn func(c *grid.Cell, row, col int) any) goja.Value {
+func (v *jsRangeView) cells(resolve bool, fn func(c *grid.Cell, row, col int) any) goja.Value {
 	s := v.rg.s
 	if len(v.rows)*len(v.cols) > readLimit {
 		s.fail("%s shows %d cells; read it in parts", v.rg.GetAddress(), len(v.rows)*len(v.cols))
@@ -334,16 +334,22 @@ func (v *jsRangeView) cells(fn func(c *grid.Cell, row, col int) any) goja.Value 
 	for _, row := range v.rows {
 		var line []any
 		for _, col := range v.cols {
-			line = append(line, fn(wb.Value(sh, row, col), row, col))
+			var c *grid.Cell
+			if resolve {
+				c = wb.Value(sh, row, col)
+			} else {
+				c = sh.At(row, col)
+			}
+			line = append(line, fn(c, row, col))
 		}
 		rows = append(rows, s.array(line))
 	}
 	return s.array(rows)
 }
 
-func (v *jsRangeView) GetValues() goja.Value   { return v.cells(v.rg.value) }
-func (v *jsRangeView) GetTexts() goja.Value    { return v.cells(v.rg.text) }
-func (v *jsRangeView) GetFormulas() goja.Value { return v.cells(v.rg.formulaOf) }
+func (v *jsRangeView) GetValues() goja.Value   { return v.cells(true, v.rg.value) }
+func (v *jsRangeView) GetTexts() goja.Value    { return v.cells(true, v.rg.text) }
+func (v *jsRangeView) GetFormulas() goja.Value { return v.cells(false, v.rg.formulaOf) }
 func (v *jsRangeView) GetRowCount() int        { return len(v.rows) }
 func (v *jsRangeView) GetColumnCount() int     { return len(v.cols) }
 func (v *jsRangeView) GetRange() *jsRange      { return v.rg }
@@ -360,7 +366,7 @@ func (v *jsRangeView) GetRows() goja.Value {
 }
 
 func (v *jsRangeView) GetCellAddresses() goja.Value {
-	return v.cells(func(_ *grid.Cell, row, col int) any {
+	return v.cells(false, func(_ *grid.Cell, row, col int) any {
 		return grid.FormatRef(v.rg.sheet.name, grid.Range{R1: row, C1: col, R2: row, C2: col})
 	})
 }

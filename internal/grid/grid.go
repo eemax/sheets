@@ -621,6 +621,9 @@ type Workbook struct {
 	// resolved are the results the file held for cells Value worked out,
 	// where it held one (see AsRead).
 	resolved map[cellAt]Cell
+	// OnUnknown observes failed requests for a value, including those a
+	// script makes indirectly, e.g. to identify a table's header.
+	OnUnknown func(sheet string, row, col int)
 }
 
 // RuleFormula is a formula of a conditional format or a validation.
@@ -706,7 +709,13 @@ var ErrLater = errors.New("not evaluated yet")
 // come to (ErrLater, or a panic) is evaluated when it is asked for again.
 func (w *Workbook) Value(s *Sheet, row, col int) *Cell {
 	c := s.At(row, col)
-	if c == nil || !c.Pending || c.Computed || w.Resolver == nil {
+	if c == nil || !c.Pending {
+		return c
+	}
+	if c.Computed || w.Resolver == nil {
+		if w.OnUnknown != nil {
+			w.OnUnknown(s.Name, row, col)
+		}
 		return c
 	}
 	c.Computed = true // attempted, whatever the outcome
@@ -719,6 +728,9 @@ func (w *Workbook) Value(s *Sheet, row, col int) *Cell {
 	v, err := w.Resolver.Resolve(s.Name, row, col)
 	tried = err != ErrLater
 	if err != nil {
+		if w.OnUnknown != nil {
+			w.OnUnknown(s.Name, row, col)
+		}
 		return c
 	}
 	if c.Kind != Empty {
@@ -742,7 +754,7 @@ func (w *Workbook) Copy() *Workbook {
 		c.Sheets[i].ownLists()
 	}
 	c.Names, c.Formats = slices.Clone(w.Names), slices.Clone(w.Formats)
-	c.Resolver, c.resolved = nil, nil
+	c.Resolver, c.resolved, c.OnUnknown = nil, nil, nil
 	return &c
 }
 

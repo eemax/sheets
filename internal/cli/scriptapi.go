@@ -108,7 +108,7 @@ func (w *jsWorkbook) GetTable(name string) goja.Value {
 
 func (w *jsWorkbook) GetTables() goja.Value {
 	var out []any
-	for _, t := range w.s.tables() {
+	for _, t := range w.s.tables("") {
 		out = append(out, t)
 	}
 	return w.s.array(out)
@@ -307,7 +307,7 @@ func (w *jsWorksheet) GetUsedRange(valuesOnly bool) goja.Value {
 func (w *jsWorksheet) GetTables() goja.Value {
 	var out []any
 	name := w.s.sheet(w.ref).Name
-	for _, t := range w.s.tables() {
+	for _, t := range w.s.tables(name) {
 		if strings.EqualFold(t.sheet().Name, name) {
 			out = append(out, t)
 		}
@@ -446,7 +446,7 @@ func (r *jsRange) bounded() grid.Range {
 // readLimit keeps a read of a whole sheet's worth of cells in bounds.
 const readLimit = 5_000_000
 
-func (r *jsRange) cells(fn func(c *grid.Cell, row, col int) any) goja.Value {
+func (r *jsRange) cells(resolve bool, fn func(c *grid.Cell, row, col int) any) goja.Value {
 	b := r.bounded()
 	if b.Rows()*b.Cols() > readLimit {
 		r.s.fail("%s holds %d cells; read it in parts", r.GetAddress(), b.Rows()*b.Cols())
@@ -457,7 +457,13 @@ func (r *jsRange) cells(fn func(c *grid.Cell, row, col int) any) goja.Value {
 	for row := b.R1; row <= b.R2; row++ {
 		line := make([]any, 0, b.Cols())
 		for col := b.C1; col <= b.C2; col++ {
-			line = append(line, fn(wb.Value(sh, row, col), row, col))
+			var c *grid.Cell
+			if resolve {
+				c = wb.Value(sh, row, col)
+			} else {
+				c = sh.At(row, col)
+			}
+			line = append(line, fn(c, row, col))
 		}
 		rows = append(rows, r.s.array(line))
 	}
@@ -470,7 +476,7 @@ func (r *jsRange) value(c *grid.Cell, row, col int) any {
 	case c == nil:
 		return ""
 	case c.Pending:
-		r.s.unknown[grid.FormatRef(r.sheet.name, grid.Range{R1: row, C1: col, R2: row, C2: col})] = true
+		r.s.asNull = true
 		return nil
 	}
 	switch c.Kind {
@@ -489,7 +495,7 @@ func (r *jsRange) value(c *grid.Cell, row, col int) any {
 	return ""
 }
 
-func (r *jsRange) GetValues() goja.Value { return r.cells(r.value) }
+func (r *jsRange) GetValues() goja.Value { return r.cells(true, r.value) }
 func (r *jsRange) GetValue() any {
 	return r.value(r.s.state().Value(r.s.sheet(r.sheet), r.r.R1, r.r.C1), r.r.R1, r.r.C1)
 }
@@ -507,12 +513,17 @@ func (r *jsRange) formulaOf(c *grid.Cell, row, col int) any {
 		}
 		return "=" + text
 	}
+	// For constants getFormula returns the value, including where the
+	// file gives no readable value.
+	if c != nil && c.Pending {
+		c = r.s.state().Value(r.s.sheet(r.sheet), row, col)
+	}
 	return r.value(c, row, col)
 }
 
-func (r *jsRange) GetFormulas() goja.Value { return r.cells(r.formulaOf) }
+func (r *jsRange) GetFormulas() goja.Value { return r.cells(false, r.formulaOf) }
 func (r *jsRange) GetFormula() any {
-	return r.formulaOf(r.s.state().Value(r.s.sheet(r.sheet), r.r.R1, r.r.C1), r.r.R1, r.r.C1)
+	return r.formulaOf(r.s.sheet(r.sheet).At(r.r.R1, r.r.C1), r.r.R1, r.r.C1)
 }
 
 // text is a cell as Excel shows it, by its number format.
@@ -521,7 +532,6 @@ func (r *jsRange) text(c *grid.Cell, row, col int) any {
 		return ""
 	}
 	if c.Pending {
-		r.value(c, row, col)
 		return ""
 	}
 	wb := r.s.state()
@@ -542,18 +552,17 @@ func (r *jsRange) text(c *grid.Cell, row, col int) any {
 	return c.Text
 }
 
-func (r *jsRange) GetTexts() goja.Value { return r.cells(r.text) }
+func (r *jsRange) GetTexts() goja.Value { return r.cells(true, r.text) }
 func (r *jsRange) GetText() any {
 	return r.text(r.s.state().Value(r.s.sheet(r.sheet), r.r.R1, r.r.C1), r.r.R1, r.r.C1)
 }
 
 func (r *jsRange) GetValueTypes() goja.Value {
-	return r.cells(func(c *grid.Cell, row, col int) any {
+	return r.cells(true, func(c *grid.Cell, _, _ int) any {
 		switch {
 		case c == nil || c.IsEmpty():
 			return "Empty"
 		case c.Pending:
-			r.value(c, row, col)
 			return "Unknown"
 		case c.Kind == grid.Number:
 			return "Double"
@@ -572,7 +581,7 @@ func (r *jsRange) GetValueType() string {
 
 func (r *jsRange) GetNumberFormats() goja.Value {
 	wb := r.s.state()
-	return r.cells(func(c *grid.Cell, _, _ int) any {
+	return r.cells(false, func(c *grid.Cell, _, _ int) any {
 		if c == nil {
 			return "General"
 		}
@@ -1365,7 +1374,16 @@ func (c *jsTableColumn) GetTotalRowRange() goja.Value {
 
 // table finds a table by name: an Excel table, or a sheet holding one.
 func (s *scriptSession) table(name string) (*jsTable, bool) {
-	for _, t := range s.tables() {
+	// A real table is named in the file. Do not infer headers from
+	// unrelated cells (which can have unknown results) to find it.
+	for _, sh := range s.state().Sheets {
+		for _, t := range sh.Tables {
+			if strings.EqualFold(t.Name, name) {
+				return &jsTable{s: s, name: t.Name, excel: true}, true
+			}
+		}
+	}
+	for _, t := range s.tables("") {
 		if strings.EqualFold(t.name, name) {
 			return t, true
 		}
@@ -1375,7 +1393,7 @@ func (s *scriptSession) table(name string) (*jsTable, bool) {
 
 // tables lists the Excel tables, then the tables of each sheet that are
 // not Excel tables.
-func (s *scriptSession) tables() []*jsTable {
+func (s *scriptSession) tables(only string) []*jsTable {
 	wb := s.state()
 	var out []*jsTable
 	taken := map[string]bool{}
@@ -1386,6 +1404,9 @@ func (s *scriptSession) tables() []*jsTable {
 		}
 	}
 	for _, sh := range wb.Sheets {
+		if only != "" && !strings.EqualFold(only, sh.Name) {
+			continue
+		}
 		n := 0
 		for _, reg := range analyze.Regions(wb, sh) {
 			if !reg.IsTable() || sh.TableAt(reg.Range) != nil {
@@ -1607,7 +1628,6 @@ func (r *jsRange) RemoveDuplicates(columns goja.Value, includesHeader bool) *jsR
 		for _, c := range keys {
 			v := wb.Value(sh, row, c)
 			if v != nil && v.Pending {
-				r.value(v, row, c)
 				missing = true
 				continue
 			}
@@ -1662,7 +1682,6 @@ func (r *jsRange) Find(text string, criteria goja.Value) goja.Value {
 	match := func(row, col int) bool {
 		c := wb.Value(sh, row, col)
 		if c != nil && c.Pending {
-			r.value(c, row, col)
 			return false
 		}
 		if c == nil || c.IsEmpty() {

@@ -28,6 +28,7 @@ import (
 // one undo step, and not at all when the script fails.
 
 type scriptResult struct {
+	Unknown  int             `json:"unknown,omitempty"`
 	File     string          `json:"file"`
 	Console  []string        `json:"console,omitempty"`
 	Result   json.RawMessage `json:"result,omitempty"`
@@ -143,6 +144,7 @@ for at most --timeout.
 				res.Done = append(res.Done, "styling on "+plural(len(s.styled), "range"))
 			}
 			res.Formulas, res.Warnings = s.report, s.warningList()
+			res.Unknown = len(s.unknown)
 			a.ended(b)
 			res.Notes = a.stylingPaintedOver(b)
 			if s.dependent && !leave {
@@ -227,10 +229,11 @@ func compileScript(name, src string) (string, error) {
 // saves them (into the batch's copy in memory) and reads the result, so
 // formulas show what saving stores.
 type scriptSession struct {
-	plain map[cellKey]string // the plain formulas read, as they were shown
-	a     *app
-	file  string
-	vm    *goja.Runtime
+	asNull bool               // a value getter returned null
+	plain  map[cellKey]string // the plain formulas read, as they were shown
+	a      *app
+	file   string
+	vm     *goja.Runtime
 
 	ed     book.Editor    // open while there are writes to save
 	wb     *grid.Workbook // what reads see; nil when writes came since
@@ -339,6 +342,9 @@ func (s *scriptSession) state() *grid.Workbook {
 		wb, err = s.a.open(s.file)
 	}
 	s.must(err)
+	wb.OnUnknown = func(sheet string, row, col int) {
+		s.unknown[cellAt(sheet, row, col)] = true
+	}
 	s.wb = wb
 	return wb
 }
@@ -590,6 +596,9 @@ func (s *scriptSession) readUnknown() string {
 		cells = append(cells, c)
 	}
 	sortCells(cells)
+	if !s.asNull {
+		return fmt.Sprintf("the script encountered %s with unknown values: %s", plural(len(cells), "cell"), listCells(cells, 5))
+	}
 	return fmt.Sprintf("the script read %s whose formula result the sheets calculator cannot compute, as null: %s", plural(len(cells), "cell"), listCells(cells, 5))
 }
 
