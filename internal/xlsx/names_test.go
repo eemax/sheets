@@ -8,7 +8,41 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/xuri/excelize/v2"
 )
+
+// The names Excel keeps for filters and printing are not local names
+// that an INDIRECT might resolve differently across sheets.
+func TestIndirectAcrossBuiltInNames(t *testing.T) {
+	f := excelize.NewFile()
+	defer f.Close()
+	must(t, f.SetSheetName("Sheet1", "Src"))
+	_, err := f.NewSheet("Dst")
+	must(t, err)
+	must(t, f.SetCellValue("Src", "A1", "Qty"))
+	must(t, f.SetCellValue("Src", "A2", 7))
+	must(t, f.SetCellFormula("Src", "B2", `INDIRECT("Src!A"&2)`))
+	must(t, f.AutoFilter("Src", "A1:A2", nil))
+	must(t, f.SetDefinedName(&excelize.DefinedName{Name: "_xlnm.Print_Area", Scope: "Dst", RefersTo: "Dst!$A$1:$B$4"}))
+	buf, err := f.WriteToBuffer()
+	must(t, err)
+	e, err := OpenEditorData("book.xlsx", buf.Bytes())
+	must(t, err)
+	defer e.Close()
+	res, err := e.CopyRange("Src", rng("B2"), "Dst", rng("B2"), CopyOptions{})
+	must(t, err)
+	if strings.Contains(strings.Join(res.Notes, " "), "sheet-local") {
+		t.Error(res.Notes)
+	}
+	_, err = e.MoveRange("Src", rng("B2"), "Dst", rng("B3"))
+	must(t, err)
+	_, err = e.SetName("Units", "Src", "Src!$A$2", "")
+	must(t, err)
+	if _, err := e.MoveRange("Dst", rng("B3"), "Src", rng("B2")); err == nil || !strings.Contains(err.Error(), "sheet-local") {
+		t.Errorf("expected refusal with a local name, got %v", err)
+	}
+}
 
 // namesBook is testdata/names.xlsx, each named part passed through fn, and
 // extra parts added.

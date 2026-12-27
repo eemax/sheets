@@ -181,7 +181,10 @@ func (e *Editor) namesAcross(b *block, to string, contents bool, dvs []*excelize
 	local := map[string]string{}
 	for _, n := range e.namesList() {
 		if strings.EqualFold(n.sheet, b.sheet) || strings.EqualFold(n.sheet, to) {
-			local[strings.ToUpper(n.name)] = n.name
+			key := strings.ToUpper(n.name)
+			if !strings.HasPrefix(key, "_XLNM.") { // not Excel's filter and print settings
+				local[key] = n.name
+			}
 		}
 	}
 	if len(local) == 0 {
