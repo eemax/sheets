@@ -8,6 +8,7 @@ import re
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 
 
@@ -107,54 +108,113 @@ def summarize(label, events, slow, expect=()):
         failed.add(("missing", name))
     for pkg, name in sorted(failed):
         print(f"FAILED {label} {pkg} {name}")
-    print(f"{label}: {passed} passed, {len(failed)} failed", flush=True)
-    return passed, not failed
+    return passed, len(failed)
+
+
+# Run the most expensive sweeps as separate test binaries. Each of these
+# packages gets a job for everything else, including future tests.
+SWEEPS = {
+    "./internal/cli": [
+        "TestThinAsFile",
+        "TestFinishSafe TestColourStaysOnItsBar TestEveryCommandSaysWhatIsOutOfSight",
+        "TestExcelEdits TestLinesOfABatch",
+    ],
+    ".": [
+        "TestHistories TestLinesAsOne TestTyped TestAgainEither",
+        "TestWithinEndsAll TestFaultsAreErrors TestAtOnce TestJudgeEvery",
+    ],
+    "./internal/xlsx": [
+        "TestFilterMatchesFull TestBringEverySheet TestSortMatchesFull TestThinAsks",
+    ],
+}
+
+
+def ordinary(packages):
+    jobs, rest = [], []
+    for pkg, sweeps in SWEEPS.items():
+        without = " ".join([TIMED[pkg], *sweeps])
+        jobs.append((["-skip", match(without), pkg], []))
+    for pkg, sweeps in SWEEPS.items():
+        for names in sweeps:
+            jobs.append((["-run", match(names), pkg], names.split()))
+    for pkg in packages:
+        if pkg in SWEEPS:
+            continue
+        if pkg in TIMED:
+            jobs.append((["-skip", match(TIMED[pkg]), pkg], []))
+        else:
+            rest.append(pkg)
+    if rest:
+        jobs.append((rest, []))
+    return jobs
 
 
 def main(mode):
     start = time.monotonic()
     cores = int(os.environ.get("PORTAL_TEST_CORES") or os.environ.get("GOMAXPROCS")
                 or max(2, (os.cpu_count() or 1)//4))
-    # Many tests use just one thread. Divide the request across
-    # packages, keeping at least two threads for concurrent code.
-    jobs = (cores + 1) // 2
     slow, total, ok = [], 0, True
     flags = ["-count=1", "-timeout=30m"] if mode == "full" else []
+    env = dict(os.environ, GOMAXPROCS=str(cores))
+    subprocess.run(["go", "vet", "./..."], check=True, env=env)
+    dirs = subprocess.check_output(["go", "list", "-f", "{{.Dir}}", "./..."], text=True, env=env)
+    packages = [os.path.relpath(d) for d in dirs.splitlines()]
+    jobs = ordinary(["./" + p if p != "." else p for p in packages])
 
-    def stage(label, *args, procs=cores, packages=1, stream=False, expect=()):
+    def stage(label, jobs, workers=1, procs=cores):
         nonlocal total, ok
-        env = dict(os.environ, GOMAXPROCS=str(procs))
-        if stream:
-            env["SHEETS_STREAM"] = "always"
-        cmd = ["go", "test", "-json", "-p", str(packages), *flags, *args]
-        print(f"== {label} ({packages} packages, {procs} processors each)", flush=True)
-        with subprocess.Popen(cmd, env=env, stdout=subprocess.PIPE, start_new_session=True) as p:
-            try:
-                n, good = summarize(label, p.stdout, slow, expect)
-                total += n
-                ok = p.wait() == 0 and good and ok
-            except BaseException:
-                os.killpg(p.pid, signal.SIGTERM)
-                raise
+        print(f"== {label} ({workers} slots, GOMAXPROCS={procs})", flush=True)
+        child = dict(env, GOMAXPROCS=str(procs))
+        if label == "stream":
+            child["SHEETS_STREAM"] = "always"
+        cmd = ["go", "test", "-json", "-p", "1", *flags]
+        if label.startswith("race"):
+            cmd.append("-race")
+        # Never let a full output pipe hold up another package. Read each
+        # job's events together, including diagnostics on a nonzero exit.
+        queue, live = list(jobs), {}
+        passed, failed = 0, 0
+        try:
+            while queue or live:
+                while queue and len(live) < workers:
+                    args, expect = queue.pop(0)
+                    log = tempfile.TemporaryFile()
+                    p = subprocess.Popen(cmd + args, env=child, stdout=log, start_new_session=True)
+                    live[p] = log, expect
+                done = next((p for p in live if p.poll() is not None), None)
+                if done is None:
+                    time.sleep(0.1)
+                    continue
+                log, expect = live.pop(done)
+                with log:
+                    log.seek(0)
+                    n, failures = summarize(label, log, slow, expect)
+                passed += n
+                failed += failures or int(done.returncode != 0)
+        finally:
+            for p, (log, _) in live.items():
+                if p.poll() is None:
+                    os.killpg(p.pid, signal.SIGTERM)
+                log.close()
+        total += passed
+        ok = ok and failed == 0
+        print(f"{label}: {passed} passed, {failed} failed", flush=True)
 
-    subprocess.run(["go", "vet", "./..."], check=True, env=dict(os.environ, GOMAXPROCS=str(cores)))
+    # One job per available core. A job gets a second thread for work
+    # inside the package, including tests that exercise concurrent edits.
+    stage("plain", jobs, cores, min(cores, 2))
+    pieces = [(["-run", match(PIECES), p], []) for p in
+              (".", "./internal/xlsx", "./internal/filter", "./internal/delim")]
+    stage("one-processor", pieces, min(cores, len(pieces)), 1)
+    if mode == "full":
+        stream = ["-run", match(STREAM), "./cmd/...", "./internal/xlsx", "./internal/cli"]
+        stage("stream", [(stream, STREAM.split())])
+        stage("race", jobs, cores, min(cores, 2))
     limits = " ".join(TIMED.values())
-    timed = match(limits)
-    # Start long packages first. Go deduplicates the packages matched again by ./...
-    def ordinary(label, *args):
-        stage(label, *args, "-skip", timed, "./internal/cli", ".", "./internal/xlsx", "./...",
-              packages=jobs, procs=min(cores, 2))
-
-    ordinary("plain")
-    stage("one-processor", "-run", match(PIECES), ".", "./internal/xlsx",
-          "./internal/filter", "./internal/delim", procs=1, packages=min(cores, 4))
+    timed = [(["-run", match(limits), *TIMED], limits.split())]
+    stage("plain-timed", timed)
     if mode == "full":
-        stage("stream", "-run", match(STREAM), "./cmd/...", "./internal/xlsx", "./internal/cli",
-              stream=True, expect=STREAM.split())
-        ordinary("race", "-race")
-    stage("plain-timed", "-run", timed, *TIMED, expect=limits.split())
-    if mode == "full":
-        stage("race-timed", "-race", "-run", timed, *TIMED, expect=limits.split())
+        stage("race-timed", timed)
 
     print("Slowest tests including their subtests")
     for seconds, label, pkg, test in sorted(slow, reverse=True)[:10]:

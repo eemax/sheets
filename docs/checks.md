@@ -22,15 +22,20 @@ the default changes. Keep tests that force both editors in plain and race.
 
 ## Adding tests
 
-- The package queue shares the available processors. Inside a package use
+- The queue starts one job per available core with up to two Go threads
+  per job. In the three longest packages, `SWEEPS` gives the expensive tests
+  separate processes. A job for each package covers all other tests.
+  Both ways count new tests automatically. Inside a package use
   `t.Parallel` for independent workbooks and pure calculations. Keep changes
   to environment, working directory, CLI save hooks, clocks and fault hooks
   serial. A parent can set up one environment for parallel children.
+  The finish checks share a process only within a single workbook.
   Draw charts one at a time because the fonts are shared. Fuzz workers
   get separate processes and journals.
 - Keep all race tests. Race can expose shared state even in code called by
   a serial test. Plain has the full data. `testwork.Size` shortens repeated
-  parsing, CSV readback, batches and growth samples under race. Keep every
+  parsing, CSV readback, batches, rules, cancellation and growth samples
+  under race. Keep every
   command, the same scaling factor, and enough data to reach the same code.
 - In `scripts/check.py`, add checks of speed, time budgets or memory to
   `TIMED`. These run after the other stages, one package at a time.
