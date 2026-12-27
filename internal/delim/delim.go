@@ -141,6 +141,9 @@ func ParseAs(data []byte, path string, known *Dialect) (*File, error) {
 	case enc == "utf-16le" || enc == "utf-16be":
 		again, err := f.Dialect.bytes([]byte(text))
 		f.Broken = err != nil || !bytes.Equal(again, data)
+		if f.Broken && !bom {
+			return nil, fmt.Errorf("the file looks like UTF-16 without a byte order mark, but has broken characters: save it as UTF-8 or UTF-16 with a byte order mark")
+		}
 	case enc == "utf-8":
 		if at := oddByte(text); at >= 0 {
 			f.Odd = f.in.LineOf(text, at)
@@ -220,7 +223,7 @@ func foreign(data []byte) string {
 var foreignExt = map[string]string{"an Excel workbook": ".xlsx", "an old Excel workbook": ".xls, and save it as .xlsx in Excel"}
 
 // decode turns a file's bytes into text: UTF-8 (with or without a byte
-// order mark), UTF-16 with one, or else Windows-1252, the usual encoding
+// order mark), UTF-16, or else Windows-1252, the usual encoding
 // of CSV files Excel saves on Windows, which it stays where it is known to be:
 // one without a letter beyond ASCII left reads as UTF-8 too. UTF-8 with a bad byte in it is
 // still that where most of what is beyond ASCII is well formed, which other text never is.
@@ -234,10 +237,67 @@ func decode(data []byte, known *Dialect) (text, enc string, bom bool, err error)
 	case bytes.HasPrefix(data, []byte{0xFE, 0xFF}):
 		b, err := unicode.UTF16(unicode.BigEndian, unicode.ExpectBOM).NewDecoder().Bytes(data)
 		return string(b), "utf-16be", true, err
+	case known != nil && (known.Encoding == "utf-16le" || known.Encoding == "utf-16be"):
+		enc = known.Encoding
+	case bytes.IndexByte(data, 0) >= 0:
+		enc = unmarkedOrder(data)
+		if enc == "" {
+			return "", "", false, fmt.Errorf("zero bytes in the file but no clear UTF-16 byte order: save it as UTF-8 or UTF-16 with a byte order mark")
+		}
 	case known != nil && known.Encoding == "utf-8", (known == nil || known.Encoding != "windows-1252") && mostlyUTF8(data):
 		return string(data), "utf-8", false, nil
+	default:
+		return fromANSI(data), "windows-1252", false, nil
 	}
-	return fromANSI(data), "windows-1252", false, nil
+	order := unicode.LittleEndian
+	if enc == "utf-16be" {
+		order = unicode.BigEndian
+	}
+	b, err := unicode.UTF16(order, unicode.IgnoreBOM).NewDecoder().Bytes(data)
+	return string(b), enc, false, err
+}
+
+// unmarkedOrder looks for ASCII characters (including the marks between
+// rows and fields) with their zero bytes on one side. A single zero says
+// too little. The odd character of another script may have its low byte
+// zero too, but the marks must agree. Never fall back to single bytes:
+// CR and LF would become two row ends with a zero between them.
+func unmarkedOrder(data []byte) string {
+	if len(data)%2 != 0 {
+		return ""
+	}
+	var ascii, marks [2]int
+	var control [2]bool
+	for i := 0; i < len(data); i += 2 {
+		a, b := data[i], data[i+1]
+		if a == 0 && b == 0 {
+			return "" // a NUL in either order; possibly UTF-32
+		}
+		side := 0
+		if a == 0 {
+			a, b, side = b, a, 1
+		}
+		if b != 0 || a >= utf8.RuneSelf {
+			continue
+		}
+		switch a {
+		case ',', ';', '\t', '|', '\r', '\n':
+			marks[side]++
+		default:
+			if a < ' ' || a == 0x7f {
+				control[side] = true
+				continue
+			}
+		}
+		ascii[side]++
+	}
+	for side, enc := range []string{"utf-16le", "utf-16be"} {
+		if !control[side] && ascii[side] >= 2 && ascii[side] > 2*ascii[1-side] && marks[1-side] == 0 &&
+			(marks[side] > 0 || ascii[side] == len(data)/2) {
+			return enc
+		}
+	}
+	return ""
 }
 
 // mostlyUTF8 tells whether data has more characters beyond ASCII that are well formed UTF-8
@@ -314,11 +374,15 @@ func toANSI(text []byte) (out []byte, no rune, ok bool) {
 }
 
 func encoder(d Dialect) *encoding.Encoder {
+	policy := unicode.IgnoreBOM
+	if d.BOM {
+		policy = unicode.UseBOM
+	}
 	switch d.Encoding {
 	case "utf-16le":
-		return unicode.UTF16(unicode.LittleEndian, unicode.UseBOM).NewEncoder()
+		return unicode.UTF16(unicode.LittleEndian, policy).NewEncoder()
 	case "utf-16be":
-		return unicode.UTF16(unicode.BigEndian, unicode.UseBOM).NewEncoder()
+		return unicode.UTF16(unicode.BigEndian, policy).NewEncoder()
 	}
 	return nil
 }

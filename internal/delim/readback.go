@@ -91,7 +91,7 @@ func withZero(t, mark string) string {
 
 // says tells whether a field reads back as a value.
 func (w *writer) says(t string, v *grid.Cell, fm grid.Format) bool {
-	if v.Kind == grid.Text && (t == "" || !strings.ContainsAny(t[:1], "0123456789+-.($RTtFf# ") && t[0] < 0x80) {
+	if v.Kind == grid.Text && (t == "" || t[0] > ' ' && t[0] < 0x80 && !strings.ContainsAny(t[:1], "0123456789+-.($RTtFf#")) {
 		return true // most texts
 	}
 	x := w.d.Value(t)
@@ -183,11 +183,12 @@ func (w *writer) readBack(rows int) ([]byte, []string, error) {
 		}
 		told = append(told, w.lossesSaid())
 	}
-	odd := !slices.Contains(separators, w.d.Comma) && !w.d.Tabs // asked for, for another program
-	bad, err := w.misread(rows)
-	if err != nil || bad == nil || odd && w.d.Plain {
-		out, err := w.d.bytes(w.out)
-		return out, told, err
+	out, bad, err := w.checked(rows)
+	if err != nil {
+		return nil, nil, err
+	}
+	if bad == nil {
+		return out, told, nil
 	}
 	first := *bad
 	for _, fix := range w.ways(rows) {
@@ -195,11 +196,10 @@ func (w *writer) readBack(rows int) ([]byte, []string, error) {
 		if err := w.again(rows); err != nil {
 			return nil, nil, err
 		}
-		if now, err := w.misread(rows); err != nil {
+		if out, now, err := w.checked(rows); err != nil {
 			return nil, nil, err
 		} else if now == nil {
-			out, err := w.d.bytes(w.out)
-			return out, append(told, w.fixSaid(first)), err
+			return out, append(told, w.fixSaid(first)), nil
 		}
 	}
 	why := fmt.Sprintf("%s would be read back as %s, for what is left in the file does not show %s", first.was, first.reads, w.unclear())
@@ -211,7 +211,7 @@ func (w *writer) readBack(rows int) ([]byte, []string, error) {
 	if err := w.again(rows); err != nil {
 		return nil, nil, err
 	}
-	out, err := w.d.bytes(w.out)
+	out, err = w.d.bytes(w.out)
 	return out, append(told, at+": "+why), err
 }
 
@@ -272,36 +272,46 @@ func (w *writer) lossesSaid() string {
 	return fmt.Sprintf("a CSV file does not say what kind of value it holds: %s, in %s, is read back as %s (%s)", l.was, grid.CellName(l.row, l.col), l.reads, strings.Join(cells, ", "))
 }
 
-// misread is the first cell that reads otherwise than it should, nil for none.
-func (w *writer) misread(rows int) (*loss, error) {
-	text := string(w.out)
+// checked reads the actual bytes to be saved, as a new reader would. Even
+// when the dialect hasn't changed, a row now first may have lost its first
+// character to a byte order mark, or the file may no longer read at all.
+func (w *writer) checked(rows int) ([]byte, *loss, error) {
 	b, err := w.d.bytes(w.out)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	back, enc, _, err := decode(b, nil)
+	if w.d.Plain && !slices.Contains(separators, w.d.Comma) && !w.d.Tabs {
+		return b, nil, nil // a separator asked for, for another program
+	}
+	f, err := Parse(b, map[bool]string{true: "a.tsv", false: "a.csv"}[w.d.Tabs])
 	if err != nil {
-		return nil, err
+		return nil, nil, fmt.Errorf("the file cannot be read back; nothing was saved: %w", err)
 	}
-	f := &File{Dialect: w.d, text: text, in: input.Fields{Sep: w.sep, CR: input.BareCR(text)}}
-	if !w.d.Tabs || w.d.Comma != '\t' {
-		f.Dialect.Comma = sniff(text, w.d.Tabs)
+	if f.Open > 0 {
+		return nil, nil, input.OpenQuote(f.Open)
 	}
-	alike := (enc == w.d.Encoding || back == text) && f.Dialect.Comma == w.d.Comma
-	if alike && w.d.Comma != ';' {
-		return nil, nil // it is read the way it is written, and each new field was tried by itself
+	if !w.d.Plain && f.text != string(w.out) {
+		return nil, nil, fmt.Errorf("the file's encoding or byte order mark would change its text on reading it back; nothing was saved. Convert the file to .xlsx to keep the text")
 	}
-	f, err = Parse(b, map[bool]string{true: "a.tsv", false: "a.csv"}[w.d.Tabs])
+	if w.d.Plain && f.text == string(w.out) && f.Dialect.Comma == w.d.Comma && f.Dialect.DecimalComma == w.d.DecimalComma {
+		return b, nil, nil // export for another program: each field was tried by itself
+	}
+	bad, err := w.misread(f, rows)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	if alike && f.Dialect.DecimalComma == w.d.DecimalComma {
-		return nil, nil
-	}
+	return b, bad, nil
+}
+
+// misread is the first cell that reads otherwise than it should, nil for none.
+func (w *writer) misread(f *File, rows int) (*loss, error) {
 	var row []string
-	lost := map[[2]int]bool{}
-	for _, l := range w.losses {
-		lost[[2]int{l.row, l.col}] = true
+	var lost map[[2]int]bool
+	if w.d.Plain && len(w.losses) > 0 {
+		lost = map[[2]int]bool{}
+		for _, l := range w.losses {
+			lost[[2]int{l.row, l.col}] = true
+		}
 	}
 	for r := 1; r <= max(rows, len(f.rows)); r++ {
 		row = row[:0]
@@ -311,6 +321,7 @@ func (w *writer) misread(rows int) (*loss, error) {
 		for c := 1; c <= max(w.cols, len(row)); c++ {
 			v, fm := grid.Cell{}, grid.Format{}
 			if r <= rows && c <= w.cols {
+				var err error
 				if v, fm, err = w.value(r, c); err != nil {
 					return nil, err
 				}
@@ -320,7 +331,13 @@ func (w *writer) misread(rows int) (*loss, error) {
 				field = row[c-1]
 			}
 			x := f.Dialect.Value(field)
-			if !same(&v, fm, x.Kind, x.Num, x.Bool, x.Text, x.Fmt, w.date1904) && !lost[[2]int{r, c}] {
+			ok := same(&v, fm, x.Kind, x.Num, x.Bool, x.Text, x.Fmt, w.date1904)
+			// Rounding a new date or normalising a line break is no
+			// excuse for changing a value the file already held.
+			if ok && (v.Num != x.Num || v.Text != x.Text || v.Kind != x.Kind) && w.stands(r, c, &v) {
+				ok = false
+			}
+			if !ok && !lost[[2]int{r, c}] {
 				return &loss{r, c, called(v.Kind, v, fm, w.date1904), called(x.Kind, grid.Cell{Kind: x.Kind, Num: x.Num, Bool: x.Bool, Text: x.Text}, x.Fmt, false), field}, nil
 			}
 		}
