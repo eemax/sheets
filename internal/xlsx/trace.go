@@ -85,7 +85,11 @@ func NewTracer(wb *grid.Workbook) *Tracer {
 			t.fs = append(t.fs, f)
 			t.keys = append(t.keys, k)
 			d := formula.DepsOf(f.calc)
-			for _, n := range formula.DepsOf(f.text).Names {
+			names := d.Names
+			if f.calc != f.text {
+				names = formula.DepsOf(f.text).Names
+			}
+			for _, n := range names {
 				ln := strings.ToLower(n)
 				t.names[ln] = append(t.names[ln], k)
 			}

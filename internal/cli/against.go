@@ -1293,6 +1293,9 @@ func boolTyped(v, f *grid.Cell) bool {
 // quotes in one case (function names, references, sheet names), and TRUE()
 // and FALSE() as TRUE and FALSE.
 func folded(f string) string {
+	if !strings.ContainsAny(f, `"'`) && !strings.Contains(f, "()") {
+		return strings.ToUpper(f)
+	}
 	var b, seg strings.Builder // seg is a stretch outside quotes
 	flush := func() {
 		t := boolCalls.ReplaceAllString(seg.String(), "${1}${2}")
@@ -3879,7 +3882,8 @@ func (r *report) cell(sa *grid.Sheet, ra, ca int, sb *grid.Sheet, rb, cb int) {
 				}
 			}
 		}
-		if folded(x.Formula) == folded(y.Formula) {
+		oldText, newText := folded(x.Formula), folded(y.Formula)
+		if oldText == newText {
 			// The same text: the formula is as it was, whatever rows were
 			// moved around it, unless rows or columns added or removed (or a
 			// sheet renamed) moved what it reads and it was not rewritten for
@@ -3895,8 +3899,8 @@ func (r *report) cell(sa *grid.Sheet, ra, ca int, sb *grid.Sheet, rb, cb int) {
 			}
 			break
 		}
-		pa, _ := formula.Pattern(folded(x.Formula), ra, ca)
-		pb, _ := formula.Pattern(folded(y.Formula), rb, cb)
+		pa, _ := formula.Pattern(oldText, ra, ca)
+		pb, _ := formula.Pattern(newText, rb, cb)
 		grew := func() bool {
 			f, ok := r.replay(x.Formula, sb.Name, false)
 			return ok && r.regrew(x.Formula, f, y.Formula, sa.Name, sb.Name)
@@ -4928,8 +4932,11 @@ func (r *report) readsAsBefore(c candidate) bool {
 	}
 	none := func(string, string) (engine.RefArg, bool) { return engine.RefArg{}, false }
 	was, okWas := engine.OrderReads(textWas, none)
+	if !okWas {
+		return false
+	}
 	now, okNow := engine.OrderReads(text, none)
-	if !okWas || !okNow || len(was) != len(now) {
+	if !okNow || len(was) != len(now) {
 		return false
 	}
 	for i, x := range was {

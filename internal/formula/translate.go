@@ -31,6 +31,9 @@ type Table struct {
 // {=MAX(IF(Sales[Name]=D4,Sales[Date],0))}. This row of a table (@) in a
 // row it has no data in, or on another sheet, is #VALUE!, as in Excel.
 func ExpandTables(f, sheet string, row, col int, tables []Table, array bool) (out string, ok bool) {
+	if len(tables) == 0 && !strings.Contains(f, "[") {
+		return f, true
+	}
 	find := func(name string) *Table {
 		for i := range tables {
 			if strings.EqualFold(tables[i].Name, name) {
