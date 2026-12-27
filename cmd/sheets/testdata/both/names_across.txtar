@@ -1,0 +1,54 @@
+# Cutting cannot switch to the destination's local name even if the spelling
+# is the same. Copy looks up names at the destination and says so.
+exec sheets set stock.xlsx East!A1 7 West!A1 11
+exec sheets name stock.xlsx East!A1 Price --sheet East
+exec sheets name stock.xlsx West!A1 Price --sheet West
+exec sheets set stock.xlsx East!B1 '=price*3'
+cp stock.xlsx before.xlsx
+! exec sheets move stock.xlsx East!B1 West!B1
+stderr 'look up these names differently on West: Price'
+cmp stock.xlsx before.xlsx
+! exec sheets script stock.xlsx -e 'workbook.getWorksheet("East").getRange("B1").moveTo(workbook.getWorksheet("West").getRange("B1"))'
+stderr 'look up these names differently on West: Price'
+cmp stock.xlsx before.xlsx
+exec sheets copy stock.xlsx East!B1 West!B1
+stdout 'look up these names differently on West than on East: Price'
+exec sheets read stock.xlsx West!B1
+stdout '^1	33$'
+exec sheets script stock.xlsx -e 'workbook.getWorksheet("West").getRange("C1").copyFrom(workbook.getWorksheet("East").getRange("B1"), "formulas")'
+stdout 'look up these names differently on West than on East: Price'
+exec sheets copy stock.xlsx East!B1 West!D1 --values
+! stdout 'look up'
+exec sheets read stock.xlsx West!D1
+stdout '^1	21$'
+
+# The sheet is explicit, a name is local to LET, or the cell stays put.
+exec sheets set stock.xlsx East!B2 '=East!Price*3' East!B3 '=LET(Price,2,Price+1)'
+exec sheets move stock.xlsx East!B2:B3 West!B2
+exec sheets read stock.xlsx West!B2:B3
+stdout '^2	21$'
+stdout '^3	3$'
+exec sheets move stock.xlsx East!B1 East!B4
+
+# One local name alone can hide the workbook's, or disappear altogether.
+exec sheets name stock.xlsx East!A1 Units
+exec sheets name stock.xlsx West!A1 Units --sheet West
+exec sheets set stock.xlsx East!C2 '=Units'
+! exec sheets move stock.xlsx East!C2 West!C2
+stderr 'differently on West: Units'
+exec sheets do stock.xlsx -q 'copy East!C2 West!C2'
+stdout 'differently on West than on East: Units'
+! exec sheets move stock.xlsx East!B4 North!A1
+stderr 'differently on North: Price'
+
+# Rules travel too, even without cell contents.
+exec sheets cond stock.xlsx East!E2:E5 '=E2>Price' bold
+exec sheets validate stock.xlsx East!F2:F5 formula '=F2<Units'
+! exec sheets move stock.xlsx East!E3 West!E3
+stderr 'differently on West: Price'
+! exec sheets move stock.xlsx East!F3 West!F3
+stderr 'differently on West: Units'
+exec sheets copy stock.xlsx East!E3:F3 West!E3 --format
+stdout 'differently on West than on East: Price, Units'
+exec sheets copy stock.xlsx East!B4 West!H4 --format
+! stdout 'look up'

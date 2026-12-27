@@ -1160,6 +1160,9 @@ func (e *Editor) CopyRange(from string, src grid.Range, to string, at grid.Range
 			conds = sec.copy()
 		}
 	}
+	if names := e.namesAcross(b, to, what.contents && !o.Values, dvs, conds, whole); len(names) > 0 {
+		res.Notes = append(res.Notes, fmt.Sprintf("copied formulas look up these names differently on %s than on %s: %s", grid.QuoteSheet(to), grid.QuoteSheet(from), listOf(names, 5)))
+	}
 	for _, d := range targets {
 		if d.R2 > grid.MaxRows || d.C2 > grid.MaxCols {
 			return res, fmt.Errorf("copying %s to %s would run off the sheet", src, grid.CellName(d.R1, d.C1))
@@ -1558,6 +1561,13 @@ func (e *Editor) MoveRange(from string, src grid.Range, to string, at grid.Range
 	if err != nil {
 		return res, err
 	}
+	dvs, err := e.validationsIn(from, src)
+	if err != nil {
+		return res, err
+	}
+	if names := e.namesAcross(b, to, true, dvs, e.patches.conds[from], nil); len(names) > 0 {
+		return res, fmt.Errorf("cannot move %s: formulas would look up these names differently on %s: %s; qualify the sheet's names or rename them with sheets name --rename first", res.From, grid.QuoteSheet(to), listOf(names, 5))
+	}
 	// What it lands on, and the arrays in one cell it takes (they go with
 	// their cells; see put).
 	e.dropArrays(to, dst)
@@ -1677,10 +1687,6 @@ func (e *Editor) MoveRange(from string, src grid.Range, to string, at grid.Range
 
 	// Formats that belong to ranges: validation, recorded styling and
 	// conditional formats.
-	dvs, err := e.validationsIn(from, src)
-	if err != nil {
-		return res, err
-	}
 	recs := e.recordsIn(from, src)
 	var conds []Record // cond entries, which follow on the same sheet
 	var styles []Record

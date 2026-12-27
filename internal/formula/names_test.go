@@ -149,3 +149,19 @@ func TestUnknown(t *testing.T) {
 		}
 	}
 }
+
+func TestUnqualifiedNames(t *testing.T) {
+	local := map[string]string{"PRICE": "Price", "TAX": "Tax", "SUM": "Sum", "増分": "増分", "TWICE": "Twice"}
+	for f, want := range map[string]string{
+		"price+PRICE+増分+twice(2)":                     "Price,増分,Twice",
+		"LET(Tax,Tax+1,Tax)+LAMBDA(Price,Price)(3)":   "Tax",
+		"SUM(TAX:TAY)+SUM(Price[Tax])+LEN(\"Price\")": "",
+		"Tax!A1+'Tax'!Price+[0]!Tax+[1]Data!Price":    "",
+		"SUM(Tax!Tax,Tax,Price#)":                     "Tax,Price",
+		"_xlfn.LET(_xlpm.Tax,1,_xlpm.Tax)+SUM+Price":  "Sum,Price",
+	} {
+		if got := strings.Join(UnqualifiedNames(f, local), ","); got != want {
+			t.Errorf("%s: got %q, want %q", f, got, want)
+		}
+	}
+}

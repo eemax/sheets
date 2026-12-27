@@ -170,6 +170,60 @@ func meansName(list []nameNow, name, sheet string) formula.NameIn {
 	return func(on string) bool { return !own[strings.ToLower(on)] }
 }
 
+// namesAcross finds the names that would change meaning in a paste. A
+// local name on either sheet is enough: it can hide a workbook name or
+// turn a missing name into a value. Look only at formulas going along,
+// once for the whole paste even when the block is repeated.
+func (e *Editor) namesAcross(b *block, to string, contents bool, dvs []*excelize.DataValidation, conds *condSection, tables []tableNow) []string {
+	if strings.EqualFold(b.sheet, to) || !contents && len(dvs) == 0 && conds == nil {
+		return nil
+	}
+	local := map[string]string{}
+	for _, n := range e.namesList() {
+		if strings.EqualFold(n.sheet, b.sheet) || strings.EqualFold(n.sheet, to) {
+			local[strings.ToUpper(n.name)] = n.name
+		}
+	}
+	if len(local) == 0 {
+		return nil
+	}
+	var names []string
+	check := func(f string) string {
+		if f != "" && len(local) != 0 {
+			for _, name := range formula.UnqualifiedNames(f, local) {
+				names = append(names, name)
+				delete(local, strings.ToUpper(name))
+			}
+		}
+		return f
+	}
+	if contents {
+		for _, h := range b.cells.all() {
+			check(h.formula)
+		}
+		for _, t := range tables {
+			for _, g := range tableFormula.FindAllSubmatch(t.xml, -1) {
+				check(html.UnescapeString(string(g[2])))
+			}
+		}
+	}
+	for _, dv := range dvs {
+		check(unescapeXML(dv.Formula1))
+		check(unescapeXML(dv.Formula2))
+	}
+	if conds != nil {
+		for _, list := range [][][]byte{conds.blocks, conds.ext} {
+			for _, el := range list {
+				if overlaps(sqrefRanges(condSqref(el)), []grid.Range{b.r}) {
+					ruleFormulas(el, check)
+				}
+			}
+		}
+	}
+	sort.Strings(names)
+	return names
+}
+
 // recomputeUsers has the formulas that read a name, themselves or through
 // other names, computed again when saving, and those that may by its text
 // (INDIRECT). It tells whether the name comes to read itself.

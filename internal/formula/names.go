@@ -142,6 +142,27 @@ func UsesName(f, home, name string, mine NameIn) bool {
 	return mayUse(f, name) && len(nameUses(lex(f), home, name, mine)) > 0
 }
 
+// UnqualifiedNames lists the names a formula looks up on its own sheet,
+// among candidates keyed by upper-case name. A name written with a sheet
+// (even its own), or with [0]! for the workbook, won't change sheets.
+func UnqualifiedNames(f string, candidates map[string]string) []string {
+	ts := lex(f)
+	var used []string
+	seen := map[string]bool{}
+	for _, t := range ts {
+		if !t.word {
+			continue
+		}
+		if name := candidates[strings.ToUpper(t.text)]; name != "" && !seen[name] {
+			seen[name] = true
+			if len(nameUses(ts, "", name, nil)) > 0 {
+				used = append(used, name)
+			}
+		}
+	}
+	return used
+}
+
 // RenameClash tells why a formula using the name from would mean something
 // else once it is called to: "" when it would not.
 func RenameClash(f, home, from, to string, mine NameIn) string {
@@ -202,7 +223,8 @@ func ascii(s string) bool {
 	return true
 }
 
-// nameUses finds the words of a formula that are the name.
+// nameUses finds the words of a formula that are the name. With no
+// lookup (mine nil), give just the words without a qualifier.
 func nameUses(ts []token, home, name string, mine NameIn) []int {
 	var out []int
 	var bound map[int]bool
@@ -239,7 +261,7 @@ func nameUses(ts []token, home, name string, mine NameIn) []int {
 			continue // the first sheet of Jan:Mar!A1
 		}
 		if text(i-1) == "!" {
-			if sheet, ok := qualifiedBy(ts, i-2); ok && mine(sheet) {
+			if sheet, ok := qualifiedBy(ts, i-2); ok && mine != nil && mine(sheet) {
 				out = append(out, i)
 			}
 			continue
@@ -253,7 +275,7 @@ func nameUses(ts []token, home, name string, mine NameIn) []int {
 		if bound == nil {
 			bound = parameterUses(ts, name)
 		}
-		if !bound[i] && mine(home) {
+		if !bound[i] && (mine == nil || mine(home)) {
 			out = append(out, i)
 		}
 	}
