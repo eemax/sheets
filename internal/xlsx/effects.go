@@ -89,6 +89,9 @@ type Effects struct {
 	Results []ResultChange
 	Ops     []LineOp
 	Went    []Went // Ops, with what else moved cells (see went.go)
+	// DeletedFrom is the input to these line edits when some took lines
+	// away. Their hidden cells are gone by the time the next editor opens.
+	DeletedFrom *grid.Workbook
 	// Looks are new cells and rows whose look departs from what is around
 	// them.
 	Looks []NewLook
@@ -259,7 +262,14 @@ func (e *Editor) effects() Effects {
 		ef.Results = append(ef.Results, e.res.effects...)
 	}
 	ef.Results = append(ef.Results, spillEffects(e.spilled)...)
+	ef.noteDeletions(e.wb)
 	return ef
+}
+
+func (ef *Effects) noteDeletions(wb *grid.Workbook) {
+	if slices.ContainsFunc(ef.Ops, func(op LineOp) bool { return op.N < 0 }) {
+		ef.DeletedFrom = wb
+	}
 }
 
 // Before is the file as the session opened it (nil for a new one), and
@@ -282,6 +292,7 @@ func (s *StreamEditor) Effects() []Effects { return []Effects{s.effects()} }
 func (s *StreamEditor) effects() Effects {
 	ef := Effects{Typed: s.typedAs.list(), Written: writtenCells(s.changed, nil, nil), Hid: s.filtered != nil, Looks: s.looks, Apart: slices.Concat(s.apart, s.unfilled), Kept: s.kept, Did: s.did}
 	ef.Ops, ef.Went = s.lineOps(), s.wentTo()
+	ef.noteDeletions(s.wb)
 	if s.res != nil {
 		ef.Results = s.res.effects
 	}

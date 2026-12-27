@@ -19,13 +19,13 @@ import (
 type outOfSight struct {
 	Sheet string `json:"sheet"`
 	Cells int    `json:"cells"`
-	// Did is what was done to them: changed, or copied from there.
+	// Did is what was done to them: changed, deleted, or copied from there.
 	Did   string   `json:"did"`
 	First []string `json:"first"` // the first of the cells
 	Rows  []string `json:"rows,omitempty"`
 	Cols  []string `json:"cols,omitempty"`
-	By    string   `json:"hidden_by"` // the filter on A1:F20, the fold of 5:9, hand, or that the sheet is hidden
-	Show  string   `json:"show"`      // the command that shows them
+	By    string   `json:"hidden_by"`      // the filter on A1:F20, the fold of 5:9, hand, or that the sheet is hidden
+	Show  string   `json:"show,omitempty"` // no command can show deleted cells
 }
 
 // A sightLines is lines of a sheet that one thing hides.
@@ -125,6 +125,74 @@ type sightCells struct {
 	row, c1, c2 int
 }
 
+func (sh *sheetSight) hiddenBy(row, col int) int {
+	if why := lineAt(sh.rows, row); why >= 0 {
+		return why
+	}
+	return lineAt(sh.cols, col)
+}
+
+// deletedOutOfSight looks at the cells as they stood before this part of
+// a batch or script. Looking at the file left would count their neighbours
+// instead, and miss a filter that disappeared with its header.
+func (s *session) deletedOutOfSight(wb *grid.Workbook, ops []xlsx.LineOp) []outOfSight {
+	// For a block, or many taken from the bottom up, the lines are still
+	// numbered as they were. Visit just those cells, once.
+	direct := true
+	for i, op := range ops {
+		if op.N >= 0 || i > 0 && (op.Sheet != ops[i-1].Sheet || op.Cols != ops[i-1].Cols || op.At-op.N > ops[i-1].At) {
+			direct = false
+			break
+		}
+	}
+	order := map[string]int{}
+	sights := map[string]*sheetSight{}
+	var cells []sightCells
+	for i, sheet := range wb.Sheets {
+		if !sheet.Hidden && len(sheet.HiddenRows)+len(sheet.HiddenCols) == 0 || direct && !strings.EqualFold(ops[0].Sheet, sheet.Name) {
+			continue
+		}
+		k := strings.ToLower(sheet.Name)
+		sh := s.sightOf(wb, sheet)
+		order[k], sights[k] = i, sh
+		add := func(row, col int, _ *grid.Cell) {
+			why := sh.hiddenBy(row, col)
+			if why < 0 {
+				return
+			}
+			if !direct {
+				// An earlier edit may have put it in the way of a later
+				// deletion. Report its original address, not the new one.
+				p, name, ok := cellPos{k, row, col}, sheet.Name, true
+				for _, op := range ops {
+					if p, name, ok = opMove(op, p, name); !ok {
+						if op.N >= 0 {
+							return // gone with a sheet or written over
+						}
+						break
+					}
+				}
+				if ok {
+					return
+				}
+			}
+			cells = append(cells, sightCells{k, false, why, row, col, col})
+		}
+		if !direct {
+			sheet.Each(sheet.Used(), add)
+			continue
+		}
+		for _, op := range ops {
+			rg := grid.Range{R1: op.At, R2: op.At - op.N - 1, C1: max(1, op.C1), C2: cmp.Or(op.C2, grid.MaxCols)}
+			if op.Cols {
+				rg = grid.Range{R1: max(1, op.R1), R2: cmp.Or(op.R2, grid.MaxRows), C1: op.At, C2: op.At - op.N - 1}
+			}
+			sheet.Each(rg, add)
+		}
+	}
+	return s.groupSight(order, sights, cells, true)
+}
+
 // outOfSight finds what the command changed where nobody can see it. after is the
 // file it left, where that was read anyway.
 func (s *session) outOfSight(order map[string]int, after *grid.Workbook) []outOfSight {
@@ -167,11 +235,7 @@ func (s *session) outOfSight(order map[string]int, after *grid.Workbook) []outOf
 				continue
 			}
 			for row, col := range cells.All() {
-				w := lineAt(sh.rows, row)
-				if w < 0 {
-					w = lineAt(sh.cols, col)
-				}
-				if w >= 0 {
+				if w := sh.hiddenBy(row, col); w >= 0 {
 					out = append(out, sightCells{sheet, false, w, row, col, col})
 				}
 			}
@@ -212,6 +276,10 @@ func (s *session) outOfSight(order map[string]int, after *grid.Workbook) []outOf
 			}
 		}
 	}
+	return s.groupSight(order, sights, cells, false)
+}
+
+func (s *session) groupSight(order map[string]int, sights map[string]*sheetSight, cells []sightCells, deleted bool) []outOfSight {
 	slices.SortFunc(cells, func(a, b sightCells) int {
 		copied := func(c sightCells) int { return map[bool]int{true: 1}[c.copied] }
 		return cmp.Or(cmp.Compare(copied(a), copied(b)), cmp.Compare(order[a.sheet], order[b.sheet]), strings.Compare(a.sheet, b.sheet), cmp.Compare(a.why, b.why),
@@ -249,7 +317,9 @@ func (s *session) outOfSight(order map[string]int, after *grid.Workbook) []outOf
 		if !sh.Hidden {
 			o.Rows, o.Cols = runNames(rows, strconv.Itoa), runNames(joined(cols), grid.ColName)
 		}
-		if o.Show == "" {
+		if deleted {
+			o.Did, o.Show = "deleted", ""
+		} else if o.Show == "" {
 			lines := append(slices.Clone(o.Rows), o.Cols...)
 			o.Show = fmt.Sprintf("sheets view %s %s", shellQuote(s.path), shellQuote(o.Sheet))
 			for _, l := range lines[:min(len(lines), changeListed)] {
@@ -293,6 +363,9 @@ func (a *app) printOutOfSight(os []outOfSight) {
 		} else if len(o.Rows)+len(o.Cols) == 0 {
 			by = "a hidden sheet"
 		}
-		a.printf("out of sight: %s %s (%s%s)%s, %s (%s)\n", plural(o.Cells, "cell"), o.Did, strings.Join(o.First, ", "), more(o.Cells, len(o.First)), at, by, o.Show)
+		if o.Show != "" {
+			by += " (" + o.Show + ")"
+		}
+		a.printf("out of sight: %s %s (%s%s)%s, %s\n", plural(o.Cells, "cell"), o.Did, strings.Join(o.First, ", "), more(o.Cells, len(o.First)), at, by)
 	}
 }

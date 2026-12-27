@@ -77,7 +77,7 @@ type changeReport struct {
 	// Unlike are the cells typed or appended below a plain range that are
 	// not as Excel leaves what a person types there, by what differs.
 	Unlike []unlikeExcel `json:"unlike_excel,omitempty"`
-	// OutOfSight are the cells it changed, or copied, where nobody sees them: rows a
+	// OutOfSight are the cells it changed, deleted or copied where nobody sees them: rows a
 	// filter hides, those folded away, a hidden sheet.
 	OutOfSight []outOfSight `json:"out_of_sight,omitempty"`
 	// Kept are the cells that do not show what was typed in them, for the
@@ -263,6 +263,7 @@ type session struct {
 	names      []xlsx.NameOp // names renamed, in order
 	typed      map[cellPos]xlsx.TypedCell
 	given      []xlsx.Given // cells it changed otherwise
+	deleted    []outOfSight // hidden cells before their lines went
 	hides      bool         // something may be hidden in the file
 	went       []xlsx.Went
 	took       []Took // see tookColumn
@@ -344,6 +345,9 @@ func (s *session) add(ed book.Editor) {
 // effects takes in one part of a session: its moves of rows, columns and
 // sheets carry what earlier parts found to where it is now.
 func (s *session) effects(ef xlsx.Effects) {
+	if ef.DeletedFrom != nil {
+		s.deleted = append(s.deleted, s.deletedOutOfSight(ef.DeletedFrom, ef.Ops)...)
+	}
 	s.went = append(s.went, ef.Went...)
 	for _, op := range ef.Names {
 		s.nameRenamed(op)
@@ -725,7 +729,7 @@ func (s *session) report() *changeReport {
 	r.Unlike = groupApart(s.apart, order)
 	r.Kept, r.MoreKept = s.keptFormats(order)
 	before, after := s.compare(r)
-	r.OutOfSight = s.outOfSight(order, after)
+	r.OutOfSight = slices.Concat(s.deleted, s.outOfSight(order, after))
 	r.Formats = s.formats(order, before, after)
 	s.underHeaders(r)
 	r.Did = append(slices.DeleteFunc(slices.Clip(r.took), func(string) bool { return false }), r.Did...)

@@ -43,6 +43,8 @@ var sightForms = map[string][]string{
 	"do":           {"do B"},
 	"sheet redate": {"sheet redate B Data --months 1"},
 	"rows insert":  {"rows insert B Data!4", "rows insert B Deals!4"},
+	"rows delete":  {"rows delete B Data!3:3"},
+	"cols delete":  {"cols delete B Data!C:C"},
 	"table total":  {"table total B Summed --off", "table total B Bare", "table total B Summed Units=max", "table total B Summed Name=none Units=none"},
 }
 
@@ -50,8 +52,6 @@ var sightForms = map[string][]string{
 // what it does: nothing at all, or what is said there, which the test then allows it.
 // It is run over the hidden cells all the same; what stands before a ; is done first.
 var sightExempt = map[string][2]string{
-	"rows delete":  {"rows delete B Data!4", "moves"},
-	"cols delete":  {"cols delete B Data!D", "moves"},
 	"sheet add":    {"sheet add B New", ""},
 	"sheet copy":   {"sheet copy B Data Twin", ""},
 	"sheet delete": {"sheet delete B Deals", ""}, "sheet hide": {"sheet hide B Deals", ""}, "sheet show": {"sheet show B Away", ""},
@@ -304,6 +304,23 @@ func TestEveryCommandSaysWhatIsOutOfSight(t *testing.T) {
 					if c.Name == "rows insert" || c.Name == "cols insert" && !strings.Contains(form, "=") { // cells moved
 						changed = nil
 					}
+					did := "changed"
+					if c.Name == "rows delete" || c.Name == "cols delete" {
+						// What slid into their places doesn't count. Look for
+						// values and formulas on the lines before deletion.
+						did, changed = "deleted", nil
+						_, at, _ := strings.Cut(form, "Data!")
+						rg, err := grid.ParseRange(at)
+						if err != nil {
+							t.Fatal(err)
+						}
+						for key, held := range was {
+							ref, ok := strings.CutPrefix(key, "Data!")
+							if row, col, cell := grid.ParseCell(ref); ok && cell && rg.Contains(row, col) && !strings.HasPrefix(held, "\x00\x00") {
+								changed = append(changed, key)
+							}
+						}
+					}
 					js, _, code := run("--json")
 					var got struct {
 						Change struct {
@@ -315,18 +332,18 @@ func TestEveryCommandSaysWhatIsOutOfSight(t *testing.T) {
 					}
 					n, first := 0, []string{}
 					for _, o := range got.Change.OutOfSight {
-						if o.Did == "changed" {
+						if o.Did == did {
 							n += o.Cells
 							for _, x := range o.First {
 								first = append(first, o.Sheet+"!"+x)
 							}
-							if !strings.Contains(text, fmt.Sprintf("out of sight: %s changed (", plural(o.Cells, "cell"))) {
+							if !strings.Contains(text, fmt.Sprintf("out of sight: %s %s (", plural(o.Cells, "cell"), did)) {
 								t.Errorf("%s: not in words: %+v\n%s", what, o, text)
 							}
 							said = true
 						}
 					}
-					if len(changed) > n {
+					if len(changed) > n || did == "deleted" && len(changed) != n {
 						t.Errorf("%s: %d cells out of sight changed, %v, and it says %d, %v", what, len(changed), changed, n, first)
 					}
 					if len(changed) == 0 && n > 0 && !slices.Contains([]string{"fmt", "sheet redate", "copy"}, c.Name) {
@@ -411,16 +428,10 @@ func sightNothing(t *testing.T, form, does string, books map[string][]byte) {
 				t.Fatal(err)
 			}
 			now := sightCellsOf(t, b)
-			held := map[string]bool{}
-			for _, x := range was {
-				held[unruled(x)] = true
-			}
 			for at, x := range now {
 				y, there := was[at]
 				switch {
 				case !there || x == y || strings.Contains(out.String(), "out of sight:"):
-					continue
-				case does == "moves" && held[unruled(x)]: // from another line; rules read on
 					continue
 				case does == "looks" && cut(x, 2) == cut(y, 2):
 					continue
@@ -434,13 +445,59 @@ func sightNothing(t *testing.T, form, does string, books map[string][]byte) {
 	}
 }
 
-// unruled leaves the rules out of what sightCellsOf says of a cell.
-func unruled(says string) string {
-	return strings.Join(strings.Split(says, "\x00")[:5], "\x00")
-}
-
 // cut leaves the look out of what sightCellsOf says of a cell.
 func cut(says string, look int) string {
 	parts := strings.Split(says, "\x00")
 	return strings.Join(slices.Delete(parts, look, look+1), "\x00")
+}
+
+// Count only cells that held something, at their old addresses. The row
+// taking a deleted row's place can be either shown or hidden.
+func TestDeletedOutOfSight(t *testing.T) {
+	t.Setenv("SHEETS_UNDO", "off")
+	const input = "Type\tCode\tQty\nIn\tA\t2\nOut\t\t5\nOut\tC\t6\nIn\tD\t7\n"
+	for _, mode := range []string{"always", "never"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Setenv("SHEETS_STREAM", mode)
+			file := filepath.Join(t.TempDir(), "stock.xlsx")
+			run := func(in string, args ...string) string {
+				t.Helper()
+				out, code := runCLI(in, args...)
+				if code != 0 {
+					t.Fatalf("%v: %s", args, out)
+				}
+				return out
+			}
+			run(input, "write", file, "Stock!A1")
+			run("", "filter", file, "Stock", "Type = In")
+			hold := []string{"rows", "delete", file, "Stock!3:4", "--dry-run"}
+			text := run("", hold...)
+			if !strings.Contains(text, "out of sight: 5 cells deleted (A3, C3, A4") || !strings.Contains(text, "rows 3:4, hidden by the filter on A1:C5") || strings.Contains(text, "--clear") {
+				t.Error(text)
+			}
+			check := func(js string) {
+				t.Helper()
+				var got struct {
+					Change changeReport `json:"change"`
+				}
+				if err := json.Unmarshal([]byte(js), &got); err != nil {
+					t.Fatalf("%v: %s", err, js)
+				}
+				os := got.Change.OutOfSight
+				if len(os) != 1 || os[0].Did != "deleted" || os[0].Cells != 5 || os[0].Sheet != "Stock" ||
+					!slices.Equal(os[0].Rows, []string{"3:4"}) || len(os[0].First) == 0 || os[0].First[0] != "A3" ||
+					os[0].By != "the filter on A1:C5" || os[0].Show != "" {
+					t.Errorf("deleted cells: %s", js)
+				}
+			}
+			check(run("", append(hold, "--json")...))
+			check(run("", "script", file, "-e", "workbook.getWorksheet('Stock').getRange('3:4').delete()", "--dry-run", "--json"))
+			check(run("", "script", file, "-e", "const s = workbook.getWorksheet('Stock'); s.getRange('3:4').delete(); s.getRange('C2').setNumberFormat('0.00')", "--dry-run", "--json"))
+			if out := run("", "rows", "delete", file, "Stock!2", "--dry-run"); strings.Contains(out, "out of sight:") {
+				t.Error(out)
+			}
+			run("", "filter", file, "Stock", "--clear")
+			check(run("filter Stock 'Type = In'\nrows delete Stock!3:4\n", "do", file, "--json"))
+		})
+	}
 }
