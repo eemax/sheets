@@ -41,9 +41,11 @@ func TestScriptAfterUnknown(t *testing.T) {
 		reads, writes []string
 	}
 	objects := []object{
-		{&jsWorkbook{}, "GetWorksheet GetWorksheets GetActiveWorksheet GetFirstWorksheet GetLastWorksheet GetTable GetTables GetNamedItem GetNamedItems GetName", nil,
+		{&jsWorkbook{}, "GetWorksheet GetWorksheets GetActiveWorksheet GetFirstWorksheet GetLastWorksheet GetNamedItem GetNamedItems GetName",
+			[]string{"w.getTables()", "w.getTable('Ask')"},
 			[]string{"w.addWorksheet('Extra')", "w.addNamedItem('Cost',r)", "w.addTable(all,true)"}},
-		{&jsWorksheet{}, "ToJSON GetName GetPosition GetVisibility GetRange GetRangeByIndexes GetCell GetUsedRange GetTables GetTable GetFreezePanes GetAutoFilter GetNamedItem AddChart GetCharts ShowOutlineLevels", nil,
+		{&jsWorksheet{}, "ToJSON GetName GetPosition GetVisibility GetRange GetRangeByIndexes GetCell GetUsedRange GetFreezePanes GetAutoFilter GetNamedItem AddChart GetCharts ShowOutlineLevels",
+			[]string{"a.getTables()", "a.getTable('Ask')"},
 			[]string{"d.addNamedItem('Cost',r)", "d.addTable(all,true)", "d.activate()", "d.setVisibility('Hidden')", "d.setName('New')", "d.copy()", "d.delete()"}},
 		{&jsNamedItem{}, "GetName GetFormula GetRange GetScope", nil, []string{"n.delete()", "n.setFormula('=123')"}},
 		{&jsFreeze{}, "", nil, []string{"pane.freezeAt(r)", "pane.freezeColumns(1)", "pane.freezeRows(1)", "pane.unfreeze()"}},
@@ -79,7 +81,7 @@ func TestScriptAfterUnknown(t *testing.T) {
 		reads = append(reads, o.reads...)
 		writes = append(writes, o.writes...)
 	}
-	for _, read := range reads {
+	for _, read := range append([]string{""}, reads...) {
 		for _, write := range writes {
 			func() {
 				b, err := xlsx.StartBatch(file)
@@ -92,7 +94,7 @@ func TestScriptAfterUnknown(t *testing.T) {
 				s := newScriptSession(a, file)
 				defer s.close()
 				_, err = s.run("test", fmt.Sprintf("%s %s; %s", setup, read, write), nil, 0)
-				if err != nil || !s.dependent || !s.unknown["Ask!A2"] {
+				if err != nil || s.dependent != (read != "") || s.unknown["Ask!A2"] != (read != "") {
 					t.Fatalf("%s then %s: %v, dependent %v, read %v", read, write, err, s.dependent, s.unknown)
 				}
 			}()
