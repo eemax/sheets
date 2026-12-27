@@ -131,6 +131,14 @@ type movedValue struct {
 	// what they held (the sheets calculator getting otherwise from them
 	// now): they did not follow it. What it moved lists it as its cause.
 	Held []string `json:"held,omitempty"`
+	// rowsOnly: only a reordering moved it. Long lists of these can be
+	// counted in text without burying what an input or formula moved.
+	rowsOnly bool
+}
+
+type moveCause struct {
+	label    string
+	rowsOnly bool
 }
 
 // unknownValue is a value sheets cannot compare: unknown on one side, or
@@ -4570,7 +4578,7 @@ func (r *report) trace(tr *xlsx.Tracer) {
 	// that reach it beside a cell changed: an input that changed is always
 	// named, whatever rows were added, removed or moved around it, and so is a
 	// structure change that moved the value beside it.
-	causeText := func(c candidate, k int) string {
+	causeText := func(c candidate, k int) moveCause {
 		got := inputsOf(c)
 		var labels []string
 		structure := structureOf(c)
@@ -4616,7 +4624,7 @@ func (r *report) trace(tr *xlsx.Tracer) {
 				labels = append(labels, r.causes[sorted[n]])
 			}
 		}
-		return strings.Join(labels, ", ")
+		return moveCause{label: strings.Join(labels, ", "), rowsOnly: len(labels) == 1 && r.sources[k].Reordered.R2 > 0}
 	}
 	// heldCause is direct for a formula that held: the nearest cause that
 	// reaches it, rows added counting only when they reach it through formulas
@@ -4649,7 +4657,7 @@ func (r *report) trace(tr *xlsx.Tracer) {
 	// them.
 	var unknownOf, shiftReach map[xlsx.At]int
 	var shiftSrc []xlsx.Source
-	var shiftCause []string
+	var shiftCause []moveCause
 	for _, c := range r.candidates {
 		if _, ok := direct(c); ok || c.cause != "" {
 			continue
@@ -4660,7 +4668,7 @@ func (r *report) trace(tr *xlsx.Tracer) {
 		if c.shift != nil && tr.Opaque(c.at.Sheet, c.at.Row, c.at.Col) == "" {
 			// Lines that could not move its value are no cause of it: it moved
 			// with nothing to say why.
-			if why, ok := r.shiftCause(c); ok {
+			if why := r.shiftCause(c); why.label != "" {
 				shiftSrc = append(shiftSrc, xlsx.Source{Sheet: c.at.Sheet, Range: grid.Range{R1: c.at.Row, C1: c.at.Col, R2: c.at.Row, C2: c.at.Col}})
 				shiftCause = append(shiftCause, why)
 			}
@@ -4682,7 +4690,8 @@ func (r *report) trace(tr *xlsx.Tracer) {
 			continue
 		}
 		if k, ok := direct(c); ok {
-			moved.Cause = causeText(c, k)
+			why := causeText(c, k)
+			moved.Cause, moved.rowsOnly = why.label, why.rowsOnly
 			verdicts[i] = moved
 			continue
 		}
@@ -4696,7 +4705,7 @@ func (r *report) trace(tr *xlsx.Tracer) {
 			continue
 		}
 		if k, ok := cause(shiftReach, c); ok {
-			moved.Cause = shiftCause[k]
+			moved.Cause, moved.rowsOnly = shiftCause[k].label, shiftCause[k].rowsOnly
 			verdicts[i] = moved
 			continue
 		}
@@ -4944,15 +4953,15 @@ func (r *report) readsAsBefore(c candidate) bool {
 }
 
 // shiftCause names what moved a formula a sort or lines added or removed
-// moved, or whose references Excel rewrote for them. It says false when lines
+// moved, or whose references Excel rewrote for them. It says nothing when lines
 // were added or removed there but could not have moved its value the way it
 // moved (a MAX that rose for a row removed, a total that rose for an empty
 // row added), or when it reads what it read (readsAsBefore): they are no
 // cause of it.
-func (r *report) shiftCause(c candidate) (string, bool) {
+func (r *report) shiftCause(c candidate) moveCause {
 	s := c.shift
 	if r.readsAsBefore(c) {
-		return "", false
+		return moveCause{}
 	}
 	if m := r.lines[strings.ToLower(s.sheet)]; m != nil && (m.movedAt(s.row, s.col) || m.pastedAt(s.row, s.col)) {
 		c1, c2, dc := 0, 0, 0
@@ -4965,11 +4974,11 @@ func (r *report) shiftCause(c candidate) (string, bool) {
 		if s.row != c.at.Row || dc != 0 {
 			was = " (were " + movedRange(s.sheet, s.row, s.row, c1-dc, c2-dc) + ")"
 		}
-		return "rows moved: " + movedRange(c.at.Sheet, c.at.Row, c.at.Row, c1, c2) + was, true
+		return moveCause{label: "rows moved: " + movedRange(c.at.Sheet, c.at.Row, c.at.Row, c1, c2) + was, rowsOnly: true}
 	}
 	l, blocked := r.lineAbove(c.at.Sheet, s.row, c.at.Row, s.col, c.at.Col, &c)
 	if l != "" {
-		return l, true
+		return moveCause{label: l}
 	}
 	// What it reads, on each sheet, as far as it reads, before and now.
 	far := func(f, home string) map[string][2]int {
@@ -4991,12 +5000,15 @@ func (r *report) shiftCause(c candidate) (string, bool) {
 		if b, n := before[k], now[k]; b != [2]int{} || n != [2]int{} {
 			l, bl := r.lineAbove(e.sheet, b[0], n[0], b[1], n[1], &c)
 			if l != "" {
-				return l, true
+				return moveCause{label: l}
 			}
 			blocked = blocked || bl
 		}
 	}
-	return "rows or columns added or removed", !blocked
+	if blocked {
+		return moveCause{}
+	}
+	return moveCause{label: "rows or columns added or removed"}
 }
 
 // lineAbove names the first lines added or removed on a sheet (as now
@@ -5267,13 +5279,26 @@ func (a *app) printAgainst(r *againstResult) {
 		tw.Flush()
 		more(len(plain))
 	}
-	if section("moved, each with its cause", len(r.Moved)) {
+	// A large sort can move both a row and a lookup result in every
+	// line. Leave those lists to --json, not the results of other edits.
+	moved, byRows := r.Moved, 0
+	if len(moved) > againstListed && s.MovedRows > 0 {
+		moved = nil
+		for _, m := range r.Moved {
+			if m.rowsOnly {
+				byRows++
+			} else if len(moved) < againstListed {
+				moved = append(moved, m)
+			}
+		}
+	}
+	if section("moved, each with its cause", len(moved)) {
 		tw := a.table()
-		for _, m := range r.Moved[:min(len(r.Moved), againstListed)] {
+		for _, m := range moved[:min(len(moved), againstListed)] {
 			tw.row("  "+withWas(m.Cell, m.Was), change(m.Before, m.After), clipNote(m.Cause))
 		}
 		tw.Flush()
-		more(len(r.Moved))
+		more(len(r.Moved) - byRows)
 	}
 	for _, d := range r.Rounded {
 		a.printf("%s\n", roundedText(d))
@@ -5286,11 +5311,10 @@ func (a *app) printAgainst(r *againstResult) {
 		tw.Flush()
 		more(len(r.Unknown))
 	}
-	if section("rows moved (as by a sort; not changes)", len(r.MovedRows)) {
-		for _, m := range r.MovedRows[:min(len(r.MovedRows), againstListed)] {
+	if len(r.MovedRows) <= againstListed && section("rows moved (as by a sort; not changes)", len(r.MovedRows)) {
+		for _, m := range r.MovedRows {
 			a.printf("  %s, were %s%s\n", movedRange(m.Sheet, m.To, m.To+m.Rows-1, m.c1, m.c2), strings.TrimPrefix(movedRange(m.Sheet, m.From, m.From+m.Rows-1, m.wasC1, m.wasC2), grid.QuoteSheet(m.Sheet)+"!"), heldNumber(m))
 		}
-		more(len(r.MovedRows))
 	}
 	if section("structure", len(r.Structure)) {
 		for _, e := range r.Structure[:min(len(r.Structure), againstListed)] {
@@ -5323,6 +5347,13 @@ func (a *app) printAgainst(r *againstResult) {
 		}
 		tw.Flush()
 		more(len(fs))
+	}
+	if len(r.MovedRows) > againstListed || byRows > 0 {
+		also := ""
+		if byRows > 0 {
+			also = " and " + countOf(byRows, "result") + " that moved with them"
+		}
+		a.printf("--json lists the moved rows%s\n", also)
 	}
 }
 

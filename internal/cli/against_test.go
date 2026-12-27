@@ -1002,3 +1002,39 @@ func TestLostFeaturesMany(t *testing.T) {
 		}
 	}
 }
+
+// After a sort the rows and their lookup results are counts, not two
+// lists ahead of the check. An input and what it moved still get lines.
+func TestCheckAgainstSortBrief(t *testing.T) {
+	dir := t.TempDir()
+	var b strings.Builder
+	b.WriteString("Key\tUnits\tPlace\tDouble\n")
+	for i := 24; i > 0; i-- {
+		fmt.Fprintf(&b, "k%d\t%d\t=MATCH(A{r},A:A,0)\t=B{r}*2\n", i, i)
+	}
+	before := regressBook(t, dir, "before.xlsx", b.String())
+	after := edited(t, before, filepath.Join(dir, "after.xlsx"), []string{"sort", "Data", "Units"})
+	out, code := runCLI("", "check", after, "--against", before)
+	if code != 0 || strings.Count(out, "\n") != 3 ||
+		!strings.Contains(out, "24 computed values moved") || !strings.Contains(out, "24 rows moved") ||
+		!strings.Contains(out, "--json lists the moved rows and 24 results that moved with them") {
+		t.Fatalf("sort (exit %d):\n%s", code, out)
+	}
+
+	edited(t, after, after, []string{"set", "Data!B25", "99"})
+	out, code = runCLI("", "check", after, "--against", before)
+	if code != 0 || !strings.Contains(out, "input Data!B25") || !strings.Contains(out, "Data!D25") ||
+		!strings.Contains(out, "24 results that moved with them") || strings.Contains(out, "Data!C") {
+		t.Fatalf("sort and input (exit %d):\n%s", code, out)
+	}
+	js, code := runCLI("", "--json", "check", after, "--against", before)
+	var r againstResult
+	if err := json.Unmarshal([]byte(js), &r); err != nil || code != 0 || len(r.MovedRows) != 24 || len(r.Moved) != 25 {
+		t.Fatalf("JSON (exit %d): %v\n%s", code, err, js)
+	}
+	for _, m := range r.Moved {
+		if strings.HasPrefix(m.Cell, "Data!C") && !strings.HasPrefix(m.Cause, "rows moved: ") {
+			t.Errorf("lookup with wrong cause: %+v", m)
+		}
+	}
+}
