@@ -99,10 +99,11 @@ error  Data!C2, D2, E2      3 formulas like =IFERROR(INDEX($A$2:$A$4,AGGREGATE(1
 next: sheets check --fix unprefixed.xlsx
 -- fixed.out --
 unprefixed.xlsx: 4 formulas; results: 0 stored and vouched for, 4 missing, 0 stale (sheets computes 4)
-fixed (one change; sheets undo unprefixed.xlsx takes it back):
+fixed (one change):
 prefixed  Data!C2, D2, E2      added the _xlfn. prefix Excel needs to 3 formulas: AGGREGATE, TEXTJOIN, MAXIFS
 stored    Data!C2, D2, E2, F2  stored 4 computed results where there were none (C2 = "PK1")
 no problems found
 change: 0 cells written, 0 values moved, 0 new errors, 0 new unknowns, 0 features lost, lint -3 errors
 lint: unprefixed-function 3 → 0
+undo with: sheets undo unprefixed.xlsx
 next: sheets diff unprefixed.xlsx

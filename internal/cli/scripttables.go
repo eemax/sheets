@@ -38,7 +38,7 @@ func (s *scriptSession) changedTable(ch book.TableChange, done string, err error
 		s.warnings = append(s.warnings, unmergedText(ch.Unmerged))
 	}
 	for _, m := range ch.Moved {
-		moved, beside := movedText(m, s.file)
+		moved, beside := movedText(m)
 		s.done = append(s.done, moved)
 		if beside != "" {
 			s.warnings = append(s.warnings, beside)

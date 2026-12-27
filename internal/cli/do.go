@@ -61,11 +61,11 @@ func (a *app) doCmd() *cobra.Command {
 	var quiet bool
 	cmd := &cobra.Command{
 		Use:   "do <file> [-f script | command...]",
-		Short: "Run many commands on one file: one save, one undo step",
+		Short: "Run many commands on one file in one save",
 		Long: `Run a script of sheets commands against one workbook, one command per line,
 written as on the command line without 'sheets' and the file name. Every
 command sees the changes of the ones before it; the file is saved once at
-the end, as one undo step, and only when every command succeeded: the first
+the end, only when every command succeeded: the first
 error stops the batch and nothing is saved.
 
   sheets do report.xlsx <<'EOF'
@@ -221,6 +221,7 @@ far. --dry-run runs everything and saves nothing.`,
 					return err
 				}
 				res.Saved = b.Changed()
+				a.offerUndo = file
 			}
 			if a.json {
 				return a.printJSON(res)
@@ -237,7 +238,7 @@ far. --dry-run runs everything and saves nothing.`,
 			case a.dryRun:
 				a.printf("dry run: %s, nothing was saved%s\n", plural(len(steps), "command"), found)
 			case res.Saved:
-				a.printf("saved %s: %s, one undo step%s\n", file, plural(len(steps), "command"), found)
+				a.printf("saved %s: %s%s\n", file, plural(len(steps), "command"), found)
 			default:
 				a.printf("%s: %s, no changes%s\n", file, plural(len(steps), "command"), found)
 			}

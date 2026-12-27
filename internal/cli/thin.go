@@ -149,8 +149,8 @@ func mainThin(args []string, in *io.Reader, stdout, stderr io.Writer, cs *claims
 func runThin(b *xlsx.Batch, by *xlsx.Thin, args []string, in io.Reader, stdout, stderr io.Writer, cs *claims) (code int, done, again bool) {
 	defer b.End()
 	var out, errs bytes.Buffer
-	a := &app{claims: cs, stdin: in, stdout: &out, stderr: &errs, tty: isTerminal(stdout)}
-	code = run(a, args)
+	a := &app{claims: cs, stdin: in, stdout: &out, stderr: &errs, tty: isTerminal(stdout), thin: true}
+	err := run(a, args)
 	if why := by.Why(); why != "" {
 		if WentWhole != nil {
 			WentWhole(why)
@@ -162,6 +162,7 @@ func runThin(b *xlsx.Batch, by *xlsx.Thin, args []string, in io.Reader, stdout, 
 		a.printError(err)
 		return exitOf(err), true, false
 	}
+	code = a.finish(err)
 	stdout.Write(out.Bytes())
 	stderr.Write(errs.Bytes())
 	return code, true, false

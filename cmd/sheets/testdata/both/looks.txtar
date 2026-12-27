@@ -138,11 +138,12 @@ inserted 1 row before Sales!4 (new: Sales!4)
 > set Sales!A7 typed Sales!B7 48
 Sales!A7 ← typed
 Sales!B7 ← 48
-saved looks.xlsx: 4 commands, one undo step
+saved looks.xlsx: 4 commands
 Plain!4 took the look of row 3, as Excel does
 Sales!4 took the look of row 3, as Excel does
 Excel table Orders took in the row below it, as in Excel: it is now A1:D7
 change: 5 cells written, 0 values moved, 0 new errors, 0 new unknowns, 0 features lost, lint as before
+undo with: sheets undo looks.xlsx
 -- mid.look --
 Plain!A4  (no style)
 Plain!B4  'format=$#,##0.00'

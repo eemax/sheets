@@ -104,7 +104,7 @@ results Excel stored that the sheets calculator does not agree with, and
 everything lint finds. It writes nothing.
 
 --fix stores every result sheets can compute and adds missing prefixes, in
-one change you can undo. A result Excel stored is never replaced, and
+one change. A result Excel stored is never replaced, and
 nothing else changes. Running it again changes nothing.
 
 Exits 1 on errors, as lint does (--fail-on warning|note|never). On a CSV
@@ -230,6 +230,9 @@ for the report and its pictures (out-1-before.png, out-1-after.png, ...).
 					return errSilent
 				}
 				return nil
+			}
+			if res.Fixed {
+				a.offerUndo = res.File
 			}
 			if a.json {
 				if err := a.printJSON(res); err != nil {
@@ -776,7 +779,7 @@ func (a *app) printCheck(res *checkResult, fix bool) {
 		case len(res.Changes) == 0:
 			a.printf("nothing to fix\n")
 		case res.Fixed:
-			a.printf("fixed (one change; sheets undo %s takes it back):\n", shellQuote(res.File))
+			a.printf("fixed (one change):\n")
 		default:
 			a.printf("--fix would change:\n")
 		}
@@ -797,10 +800,10 @@ func (a *app) printCheck(res *checkResult, fix bool) {
 		tw.Flush()
 	}
 	switch {
-	case fix && res.Fixed:
-		a.hint("sheets diff %s", shellQuote(res.File))
+	case fix && a.undoCommand() != "":
+		a.hint("sheets diff %s", fileArgument(res.File))
 	case !fix && f != nil && (len(res.Changes) > 0):
-		a.hint("sheets check --fix %s", shellQuote(res.File))
+		a.hint("sheets check --fix %s", fileArgument(res.File))
 	}
 }
 

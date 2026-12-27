@@ -222,8 +222,8 @@ Excel. The formula is filled down, and stays the column's.
 					return err
 				}
 				res.Done = fmt.Sprintf("deleted %s (%s)", lineRef(sheet, from, to, cols), plural(res.Removed, "value"))
-				if res.Removed > 0 && !a.dryRun && !undo.Disabled() {
-					res.Done += fmt.Sprintf("; undo with: sheets undo %s", shellQuote(args[0]))
+				if res.Removed > 0 {
+					a.offerUndo = args[0]
 				}
 				return nil
 			})
@@ -311,9 +311,7 @@ func (a *app) deleteTableColumn(file, table, name string) error {
 			return err
 		}
 		res.Done, res.Removed = done, n
-		if !a.dryRun && !undo.Disabled() {
-			res.Done += "; undo with: sheets undo " + shellQuote(file)
-		}
+		a.offerUndo = file
 		return nil
 	})
 }
@@ -424,9 +422,7 @@ unless --force (those references then become #REF!, as in Excel).`,
 					return err
 				}
 				res.Done = fmt.Sprintf("deleted sheet %s (%s)", grid.QuoteSheet(name), plural(res.Removed, "value"))
-				if !a.dryRun && !undo.Disabled() {
-					res.Done += fmt.Sprintf("; undo with: sheets undo %s", shellQuote(args[0]))
-				}
+				a.offerUndo = args[0]
 				report(ed, res)
 				return nil
 			})
@@ -532,10 +528,10 @@ func (a *app) undoCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "undo <file>",
 		Short: "Restore a file to before the last change sheets made to it",
-		Long: `Every write by sheets keeps the previous version of the file (in the user
-cache directory; SHEETS_UNDO=off disables this). undo restores the last
-one; run it again to step further back. It refuses when the file was changed
-by something else since, unless --force.
+		Long: `After a save, sheets tries to keep the previous version in the user
+cache (SHEETS_UNDO=off disables this). A failure warns on stderr and in
+--json (undo_warning). undo restores the last recorded version; repeat
+to step back. It refuses if the file changed since, unless --force.
 
 Kept are the last 20 versions per file, for 30 days, and for 7 days once the
 file is seen to be gone; past 1 GB in all the oldest go first. The latest

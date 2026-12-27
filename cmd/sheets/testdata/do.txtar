@@ -34,7 +34,7 @@ stdout '"command":"set Sales!B2 50","output":\{"file":"report.xlsx","cells":\[\{
 stdin lint.sh
 exec sheets do report.xlsx
 stdout 'error  Sales!G2  1 cell shows #DIV/0!'
-stdout '^saved report.xlsx: 2 commands, one undo step; problems found by line 2 \(lint\)$'
+stdout '^saved report.xlsx: 2 commands; problems found by line 2 \(lint\)$'
 exec sheets read report.xlsx Sales!G2
 stdout '#DIV/0!'
 
@@ -45,7 +45,7 @@ stdout 'saved report.xlsx: 2 commands'
 
 # A script from a file; commands that do not run in a batch.
 exec sheets do report.xlsx -f small.sh
-stdout 'saved report.xlsx: 3 commands, one undo step'
+stdout 'saved report.xlsx: 3 commands'
 stdin undo.sh
 ! exec sheets do report.xlsx
 stderr 'undo does not run in a batch: run it after the batch'
@@ -94,8 +94,9 @@ Sales!D2:D3
 	D
 2	60
 3	200
-saved report.xlsx: 7 commands, one undo step
+saved report.xlsx: 7 commands
 change: 12 cells written, 0 values moved, 0 new errors, 0 new unknowns, 0 features lost, lint as before
+undo with: sheets undo report.xlsx
 -- sales.out --
 Sales!A1:D3
 	A	B	C	D

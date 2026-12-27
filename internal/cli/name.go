@@ -10,7 +10,6 @@ import (
 	"github.com/eemax/sheets/internal/book"
 	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
-	"github.com/eemax/sheets/internal/undo"
 	"github.com/eemax/sheets/internal/xlsx"
 	"github.com/spf13/cobra"
 )
@@ -95,7 +94,8 @@ look like no cell (ABC123, R1C1). Upper and lower case are the same.`,
 			case rename:
 				res, err = renameName(ed, args[1], sheet, args[2])
 			case del:
-				res, err = a.deleteName(ed, args[0], args[1], sheet, force)
+				res, err = deleteName(ed, args[1], sheet, force)
+				a.offerUndo = args[0]
 			default:
 				res, err = setName(ed, args[1], args[2], sheet)
 			}
@@ -195,7 +195,7 @@ func renameName(ed book.Editor, name, sheet, to string) (nameResult, error) {
 	return res, nil
 }
 
-func (a *app) deleteName(ed book.Editor, file, name, sheet string, force bool) (nameResult, error) {
+func deleteName(ed book.Editor, name, sheet string, force bool) (nameResult, error) {
 	uses, err := ed.NameUses(name, sheet)
 	if err != nil {
 		return nameResult{}, err
@@ -219,9 +219,6 @@ func (a *app) deleteName(ed book.Editor, file, name, sheet string, force bool) (
 		if len(uses) > len(places) {
 			res.Done += fmt.Sprintf(", … %d more", len(uses)-len(places))
 		}
-	}
-	if !a.dryRun && !undo.Disabled() {
-		res.Done += "; undo with: sheets undo " + shellQuote(file)
 	}
 	return res, nil
 }

@@ -10,7 +10,6 @@ import (
 	"github.com/eemax/sheets/internal/book"
 	"github.com/eemax/sheets/internal/delim"
 	"github.com/eemax/sheets/internal/grid"
-	"github.com/eemax/sheets/internal/undo"
 	"github.com/eemax/sheets/internal/xlsx"
 	"github.com/spf13/cobra"
 )
@@ -21,7 +20,7 @@ type convertResult struct {
 	Sheet    string   `json:"sheet,omitempty"`
 	Rows     int      `json:"rows"`
 	Cols     int      `json:"cols"`
-	Replaced string   `json:"replaced,omitempty"` // what stood at To before, and how to have it back
+	Replaced string   `json:"replaced,omitempty"` // what stood at To before
 	Warnings []string `json:"warnings,omitempty"`
 	DryRun   bool     `json:"dry_run,omitempty"`
 }
@@ -184,6 +183,9 @@ encoding and line breaks; formatting needs .xlsx.`,
 			}
 			if replace {
 				res.Replaced = a.replaced(to, out)
+				if res.Replaced != "" {
+					a.offerUndo = to
+				}
 			} else if err := a.freeOutput(to); err != nil {
 				return fmt.Errorf("%w (to replace it intentionally, use --replace)", err)
 			}
@@ -228,8 +230,7 @@ encoding and line breaks; formatting needs .xlsx.`,
 	return cmd
 }
 
-// replaced says what stands where a file is to go, and how to take it back; "" for nothing, or
-// the same.
+// replaced says what stands where a file is to go; "" for nothing, or the same.
 func (a *app) replaced(path string, by []byte) string {
 	if a.files != nil {
 		return "" // memory: who holds the files has the one before
@@ -248,14 +249,10 @@ func (a *app) replaced(path string, by []byte) string {
 			what = "a workbook of " + plural(len(names), "sheet") + " (" + listCells(names, 5) + ")"
 		}
 	}
-	back := "sheets undo " + shellQuote(path) + " brings it back"
-	switch {
-	case undo.Disabled():
-		back = "undo is off, so it is gone"
-	case a.dryRun:
-		back = "nothing is written on a dry run"
+	if a.dryRun {
+		what += ": nothing is written on a dry run"
 	}
-	return fmt.Sprintf("%s, %s: %s", path, what, back)
+	return path + ", " + what
 }
 
 // likeFile is the CSV file another is to be written like. own: it is the one

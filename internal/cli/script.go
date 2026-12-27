@@ -77,7 +77,7 @@ serial numbers, as in Excel (getTexts gives them formatted). Writes take
 values as typed input: "=SUM(A1:A9)" is a formula, "2026-07-01" a date,
 "12%" a percentage. In formulas, {r} stands for the row.
 
-The file is saved once at the end, as one undo step; nothing is saved if
+The file is saved once at the end; nothing is saved if
 the script throws. Tables are Excel tables, or a sheet's table named after
 its sheet; addRows appends to a table's end, filling its formula
 columns, above its total row. Scripts run without file or network access,
@@ -155,6 +155,7 @@ for at most --timeout.
 					return err
 				}
 				res.Saved = b.Changed()
+				a.offerUndo = file
 			}
 			if a.json {
 				return a.printJSON(res)
@@ -186,7 +187,7 @@ func (a *app) printScript(res scriptResult) {
 	case a.dryRun:
 		a.printf("dry run: %s, nothing was saved\n", what)
 	case res.Saved:
-		a.printf("saved %s: %s, one undo step\n", res.File, what)
+		a.printf("saved %s: %s\n", res.File, what)
 	default:
 		a.printf("%s: no changes\n", res.File)
 	}
@@ -195,8 +196,8 @@ func (a *app) printScript(res scriptResult) {
 	for _, n := range res.Notes {
 		a.printf("note: %s\n", n)
 	}
-	if res.Saved {
-		a.hint("sheets diff %s", shellQuote(res.File))
+	if a.undoCommand() != "" {
+		a.hint("sheets diff %s", fileArgument(res.File))
 	}
 }
 

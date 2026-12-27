@@ -112,8 +112,10 @@ func mayWrite(cmd *cobra.Command, args []string) bool {
 
 // claims are the files a run of the program holds.
 type claims struct {
-	held []*claim.Claim
-	done bool // the run is over
+	held     []*claim.Claim
+	done     bool // the run is over
+	recorded bool // this command actually wrote an undo entry
+	undoErr  error
 }
 
 func (c *claims) release() {
@@ -195,7 +197,7 @@ func EndOnSignal(stderr *os.File) {
 		signal.Stop(c) // a second one ends it at once
 		saved, at := claim.Abandon()
 		for _, path := range saved {
-			fmt.Fprintf(stderr, "interrupted after %s was saved: the change is in it, and sheets undo %s takes it back\n", path, shellQuote(path))
+			fmt.Fprintf(stderr, "interrupted after %s was saved: the change is in it\n", path)
 		}
 		if at && len(saved) == 0 {
 			fmt.Fprintln(stderr, "interrupted: nothing was saved")

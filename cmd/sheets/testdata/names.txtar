@@ -57,7 +57,8 @@ stderr 'whole sheet'
 ! exec sheets name book.xlsx --delete Tax_Rate
 stderr 'Tax_Rate is still used in 1 place: Rates!C1; fix those first or pass --force'
 exec sheets name book.xlsx --delete Prices
-stdout 'deleted the name Prices \(Sales!\$B\$2:\$B\$4\); undo with'
+stdout 'deleted the name Prices \(Sales!\$B\$2:\$B\$4\)$'
+stdout '^undo with: sheets undo book.xlsx$'
 stdout 'lost: name Prices'
 exec sheets name book.xlsx --delete Tax_Rate --force
 stdout 'still used in 1 place: Rates!C1'

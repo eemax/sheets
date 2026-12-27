@@ -50,6 +50,11 @@ To add or remove a table's columns: sheets cols insert|delete BOOK 'Sales[Net]'.
 		}
 		a.track(file, ed)
 		res := tableResult{File: file, Done: done, TableChange: ch, Warnings: ed.Warnings(), DryRun: a.dryRun}
+		for _, m := range ch.Moved {
+			if m.Beside != "" {
+				a.offerUndo = file
+			}
+		}
 		if a.json {
 			return a.printJSON(res)
 		}
@@ -62,7 +67,7 @@ To add or remove a table's columns: sheets cols insert|delete BOOK 'Sales[Net]'.
 			a.printf("note: %s\n", n)
 		}
 		for _, m := range ch.Moved {
-			moved, beside := movedText(m, file)
+			moved, beside := movedText(m)
 			a.printf("%s\n", moved)
 			if beside != "" {
 				a.printf("warning: %s\n", beside)
@@ -278,10 +283,10 @@ func blockOf(reg analyze.Region) grid.Range {
 
 // movedText says what cells an act on a table moved, and warns of those of
 // their rows that stayed.
-func movedText(m book.MovedCells, file string) (moved, beside string) {
+func movedText(m book.MovedCells) (moved, beside string) {
 	moved = fmt.Sprintf("moved, as in Excel: the cells below, %s, are now %s", m.From, m.To)
 	if m.Beside != "" {
-		beside = fmt.Sprintf("%s, beside them, stayed: the rows of that block no longer line up (sheets undo %s takes this back; move the block away first)", m.Beside, shellQuote(file))
+		beside = m.Beside + ", beside them, stayed: the rows of that block no longer line up (move the block away first)"
 	}
 	return moved, beside
 }

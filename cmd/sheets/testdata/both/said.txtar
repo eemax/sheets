@@ -24,7 +24,8 @@ cp s.xlsx h.xlsx
 cp s.xlsx o.xlsx
 exec sheets script s.xlsx -e 'workbook.getWorksheet("D").addTable("A1:B5", true).setShowTotals(true)'
 stdout 'moved, as in Excel: the cells below, D!A7:B9, are now A8:B10'
-stdout 'C7:D9, beside them, stayed: .*sheets undo s.xlsx'
+stdout 'C7:D9, beside them, stayed: the rows of that block no longer line up'
+stdout '^undo with: sheets undo s.xlsx$'
 exec sheets script h.xlsx -e 'workbook.getWorksheet("D").addTable("A2:B4", false)'
 stdout 'moved, as in Excel: the cells below, D!A2:B9, are now A3:B10'
 exec sheets script o.xlsx -e 'workbook.getWorksheet("D").addTable("A1:B1", true)'

@@ -1,0 +1,210 @@
+package cli
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/eemax/sheets/internal/words"
+	"github.com/eemax/sheets/internal/xlsx"
+	"github.com/xuri/excelize/v2"
+)
+
+// Use the same book and commands as the out-of-sight tests, with a few
+// preparations so each command actually saves. A file in place of the cache
+// breaks the journal even for a user who can write a read-only directory.
+func TestEveryEditReportsMissingUndo(t *testing.T) {
+	t.Setenv("SHEETS_UNDO", "")
+	book := sightBook(t, "folded")
+	dir := t.TempDir()
+	blocked := filepath.Join(dir, "blocked")
+	if err := os.WriteFile(blocked, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SHEETS_CACHE_DIR", blocked)
+	extra := map[string]string{
+		"chart set":    "chart add B Data!A1:C9 --type bar --at H2; chart set B Data!H2 --title Units",
+		"chart delete": "chart add B Data!A1:C9 --type bar --at H2; chart delete B Data!H2",
+		"check":        "check B --fix --fail-on never",
+		"convert":      "convert B out.csv --replace",
+		"name":         "name B Data!C2:C6 Total; name B --delete Total",
+		"cols delete":  "cols delete B Deals[Units]",
+		"sort":         "sort B Data!A6:E9 B:desc",
+		"do":           "do B 'cols delete Data!C' 'style Data!A2 bold'",
+	}
+	for _, c := range Commands() {
+		switch c.Name {
+		case "agent-docs", "functions", "render", "chart list", "diff", "find", "info", "lint", "peek", "read":
+			continue // no workbook save
+		}
+		t.Run(c.Name, func(t *testing.T) {
+			file := filepath.Join(t.TempDir(), "book.xlsx")
+			data := book
+			if c.Name == "check" {
+				f := excelize.NewFile()
+				defer f.Close()
+				if err := f.SetCellFormula("Sheet1", "A1", "2+3"); err != nil {
+					t.Fatal(err)
+				}
+				buf, err := f.WriteToBuffer()
+				if err != nil {
+					t.Fatal(err)
+				}
+				data = buf.Bytes()
+			}
+			form := extra[c.Name]
+			if form == "" {
+				form = sightExempt[c.Name][0]
+				if forms := sightForms[c.Name]; len(forms) > 0 {
+					form = forms[0]
+				}
+			}
+			if form == "" {
+				t.Fatal("give a command that saves")
+			}
+			for _, js := range []bool{false, true} {
+				if err := os.WriteFile(file, data, 0600); err != nil {
+					t.Fatal(err)
+				}
+				lines := strings.Split(form, "; ")
+				var held []HeldStep
+				for i, line := range lines {
+					args, err := words.Texts(line)
+					if err != nil {
+						t.Fatal(err)
+					}
+					at := slices.Index(args, "B")
+					if at < 0 {
+						t.Fatal("missing file in " + line)
+					}
+					step := HeldStep{Args: slices.Concat(args[:at], args[at+1:]), JSON: js}
+					if input := sightInput[line]; input != "" {
+						step.Input = []byte(input)
+					}
+					args[at] = file
+					if c.Name == "convert" {
+						step.Files = map[string][]byte{"out.csv": []byte("old\n")}
+						args[at+1] = file + ".csv"
+						if err := os.WriteFile(args[at+1], []byte("old\n"), 0600); err != nil {
+							t.Fatal(err)
+						}
+					}
+					held = append(held, step)
+					if js {
+						args = append(args, "--json")
+					}
+					var out, bad bytes.Buffer
+					if code := Main(args, strings.NewReader(sightInput[line]), &out, &bad); code != 0 {
+						t.Fatalf("%s: %d: %s%s", line, code, out.String(), bad.String())
+					}
+					if i != len(lines)-1 {
+						continue
+					}
+					assertNoUndo(t, out.String())
+					warning := strings.TrimSpace(bad.String())
+					if !strings.HasPrefix(warning, "warning: could not record undo history:") {
+						t.Fatalf("%s: %q\n%s", line, warning, out.String())
+					}
+					if js {
+						var result struct {
+							Warning string `json:"undo_warning"`
+						}
+						if err := json.Unmarshal(out.Bytes(), &result); err != nil || "warning: "+result.Warning != warning {
+							t.Errorf("stderr %s, JSON %s: %v", warning, out.String(), err)
+						}
+					}
+				}
+				r, err := RunHeld("book.xlsx", xlsx.NewState(data), held)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, said := range r.Said {
+					assertNoUndo(t, string(said))
+					if bytes.Contains(said, []byte("undo_warning")) {
+						t.Errorf("a held command tried to journal: %s", said)
+					}
+				}
+			}
+		})
+	}
+}
+
+func assertNoUndo(t *testing.T, text string) {
+	t.Helper()
+	for _, promise := range []string{"sheets undo ", "undo with:", "one undo step", "sheets diff "} {
+		if strings.Contains(text, promise) {
+			t.Errorf("promised %q: %s", promise, text)
+		}
+	}
+}
+
+func TestUndoNeedsThisSave(t *testing.T) {
+	t.Setenv("SHEETS_CACHE_DIR", filepath.Join(t.TempDir(), "cache [local]"))
+	data := []byte("Item,Stock\nPen,8\nBook,3\n")
+	file := filepath.Join(t.TempDir(), "shop list.csv")
+	for _, js := range []bool{false, true} {
+		t.Setenv("SHEETS_UNDO", "")
+		if err := os.WriteFile(file, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+		args := []string{"rows", "delete", file, "2"}
+		if js {
+			args = append(args, "--json")
+		}
+		out, code := runCLI("", args...)
+		if code != 0 || !strings.Contains(out, "sheets undo "+shellQuote(file)) {
+			t.Fatalf("saved: %d %s", code, out)
+		}
+		out, code = runCLI("", append(args, "--dry-run")...)
+		if code != 0 {
+			t.Fatal(out)
+		}
+		assertNoUndo(t, out)
+		out, code = runCLI("", "undo", file)
+		if got, err := os.ReadFile(file); code != 0 || err != nil || !bytes.Equal(got, data) {
+			t.Fatalf("undo: %d %s: %s %v", code, out, got, err)
+		}
+		for _, command := range [][]string{{"rows", "delete", "2"}, {"do", "rows delete 2"}, {"script", "-e", "workbook.getActiveWorksheet().getRange('B2').setValue(7)"}} {
+			r, err := RunHeld("shop.csv", xlsx.NewState(data), []HeldStep{{Args: command, JSON: js}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertNoUndo(t, string(r.Said[0]))
+		}
+		t.Setenv("SHEETS_UNDO", "off")
+		out, code = runCLI("", args...)
+		if code != 0 || !strings.Contains(out, "undo is off") {
+			t.Fatalf("off: %d %s", code, out)
+		}
+		assertNoUndo(t, out)
+	}
+}
+
+// Losing history must not change the exit status or silently lose the edit.
+func TestCSVSaveWithoutUndo(t *testing.T) {
+	t.Setenv("SHEETS_UNDO", "")
+	file := filepath.Join(t.TempDir(), "items.csv")
+	if err := os.WriteFile(file, []byte("Item,Stock\nPen,8\nBook,3\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SHEETS_CACHE_DIR", file) // not a directory
+	var out, bad bytes.Buffer
+	if code := Main([]string{"rows", "delete", file, "2", "--json"}, nil, &out, &bad); code != 0 {
+		t.Fatalf("exit %d: %s%s", code, out.String(), bad.String())
+	}
+	assertNoUndo(t, out.String())
+	var report struct {
+		Warning string `json:"undo_warning"`
+		Removed int    `json:"removed_values"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &report); err != nil || report.Removed != 2 || report.Warning == "" || bad.String() != "warning: "+report.Warning+"\n" {
+		t.Fatalf("JSON %s, stderr %s: %v", out.String(), bad.String(), err)
+	}
+	if got, err := os.ReadFile(file); err != nil || string(got) != "Item,Stock\nBook,3\n" {
+		t.Fatalf("saved %q: %v", got, err)
+	}
+}

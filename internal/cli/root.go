@@ -52,6 +52,11 @@ type app struct {
 	files *folder
 	// claims are the files the command may change (see claim.go); nil: none is on the disk.
 	claims *claims
+	// A thin run commits after the command. Keep its JSON until the journal
+	// has answered too. Lines of a batch have no journal of their own.
+	thin        bool
+	pendingJSON any
+	offerUndo   string // name as given, for commands that suggest how to take a change back
 	// dull are the stretches of stdout, a batch's step, that a quiet batch leaves out: what
 	// say printed as nothing to look at.
 	dull [][2]int
@@ -92,19 +97,23 @@ func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) (code int) {
 		if unclaimed != nil && !cs.done && !cs.has(path) {
 			unclaimed(path)
 		}
-		if err := undo.Record(path, before, after, command); err != nil {
-			fmt.Fprintf(stderr, "warning: could not record undo history: %v\n", err)
+		cs.undoErr = undo.Record(path, before, after, command)
+		cs.recorded = cs.undoErr == nil
+		if cs.undoErr != nil && cs.undoErr != undo.ErrDisabled {
+			cs.undoErr = fmt.Errorf("could not record undo history: %w", cs.undoErr)
+			fmt.Fprintln(stderr, "warning:", cs.undoErr)
 		}
 	}
 	xlsx.Opening = func(_, note string) { fmt.Fprintln(stderr, "warning:", note) }
 	if code, done := mainThin(args, &stdin, stdout, stderr, cs); done {
 		return code
 	}
-	return run(&app{claims: cs, stdin: stdin, stdout: stdout, stderr: stderr, tty: isTerminal(stdout)}, args)
+	a := &app{claims: cs, stdin: stdin, stdout: stdout, stderr: stderr, tty: isTerminal(stdout)}
+	return a.finish(run(a, args))
 }
 
-// run runs a command, and prints what it says at its end.
-func run(a *app, args []string) int {
+// run runs a command. finish says what became of the file, after the save.
+func run(a *app, args []string) error {
 	stdout, stderr := a.stdout, a.stderr
 	root := a.root()
 	root.SetArgs(negatives(root, args))
@@ -116,11 +125,27 @@ func run(a *app, args []string) int {
 	if (err == nil || err == errSilent) && !a.json {
 		a.printChange(a.changeReport())
 	}
+	return err
+}
+
+func (a *app) finish(err error) int {
+	if a.pendingJSON != nil {
+		if e := a.writeJSON(a.pendingJSON); e != nil {
+			err = e
+		}
+	}
+	if !a.json && (err == nil || err == errSilent) {
+		if cmd := a.undoCommand(); cmd != "" {
+			a.printf("undo with: %s\n", cmd)
+		} else if a.offerUndo != "" && a.claims.undoErr == undo.ErrDisabled {
+			a.printf("%s\n", a.claims.undoErr)
+		}
+	}
 	// What is left to finish stands last; a hint of what to look at next
 	// would only hide it.
 	if a.json || err != nil && err != errSilent || !a.printFinish(a.changed) {
 		for _, h := range a.hints {
-			fmt.Fprint(stdout, h)
+			fmt.Fprint(a.stdout, h)
 		}
 	}
 	if err != nil {
@@ -244,12 +269,63 @@ func version() string {
 // every space.
 func (a *app) printJSON(v any) error {
 	v = withChange(v, a.changeReport())
+	if a.thin {
+		a.pendingJSON = v
+		return nil
+	}
+	return a.writeJSON(v)
+}
+
+func (a *app) undoCommand() string {
+	if a.offerUndo != "" && a.claims != nil && a.claims.recorded {
+		return "sheets undo " + fileArgument(a.offerUndo)
+	}
+	return ""
+}
+
+// fileArgument quotes a file that is the last word of a suggested command.
+func fileArgument(file string) string {
+	if strings.HasPrefix(file, "-") {
+		return "-- " + shellQuote(file)
+	}
+	return shellQuote(file)
+}
+
+func (a *app) writeJSON(v any) error {
+	if a.claims != nil {
+		if err := a.claims.undoErr; err != nil {
+			v = withUndo(v, "undo_warning", err.Error())
+		} else if cmd := a.undoCommand(); cmd != "" {
+			v = withUndo(v, "undo", cmd)
+		}
+	}
 	enc := json.NewEncoder(a.stdout)
 	enc.SetEscapeHTML(false)
 	if a.tty {
 		enc.SetIndent("", "  ")
 	}
 	return enc.Encode(v)
+}
+
+// withUndo appends to a saving command's object without decoding it again.
+// "warnings" can't carry this: for check it's a count, not a list.
+func withUndo(v any, field, text string) any {
+	b, ok := v.(json.RawMessage) // withChange has already encoded it
+	if !ok {
+		var err error
+		if b, err = marshalPlain(v); err != nil {
+			return v
+		}
+	}
+	if len(b) < 2 || b[0] != '{' {
+		return v
+	}
+	add, _ := marshalPlain(map[string]string{field: text})
+	if len(b) == 2 {
+		return json.RawMessage(add)
+	}
+	add[0] = ','
+	return json.RawMessage(slices.Concat([]byte(b[:len(b)-1]), add))
 }
 
 func (a *app) printf(format string, args ...any) {

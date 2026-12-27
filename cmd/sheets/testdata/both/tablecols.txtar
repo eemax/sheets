@@ -33,7 +33,8 @@ cp before.xlsx looks.xlsx
 exec sheets cols insert looks.xlsx 'Sales[Note]'
 stdout '^added column Note to Excel table Orders \(Sales!E1:E5\); it took the look of column When \(yyyy-mm-dd\), as Excel does; the cells right of the table moved right \(Sales!E1:F5\)$'
 exec sheets cols delete looks.xlsx 'Sales[Note]'
-stdout '^deleted column Note of Excel table Orders \(Sales!E1:E5, 1 value\); the cells right of the table moved left \(Sales!F1:G5\); undo with: '
+stdout '^deleted column Note of Excel table Orders \(Sales!E1:E5, 1 value\); the cells right of the table moved left \(Sales!F1:G5\)$'
+stdout '^undo with: sheets undo looks.xlsx$'
 exec sheets check looks.xlsx --against before.xlsx
 stdout '^looks.xlsx against before.xlsx: 0 inputs changed, 0 formulas changed, 0 computed values moved, 0 unexplained, 0 features lost, 0 unknown$'
 

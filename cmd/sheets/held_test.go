@@ -18,6 +18,7 @@ import (
 	"github.com/eemax/sheets/internal/book"
 	"github.com/eemax/sheets/internal/cli"
 	"github.com/eemax/sheets/internal/fault"
+	"github.com/eemax/sheets/internal/undo"
 	"github.com/eemax/sheets/internal/xlsxtest"
 )
 
@@ -156,7 +157,7 @@ func runHeld(args []string, stdin []byte) func(out string, code int) error {
 			if err := sameJSON(c.Said[0].Text, out, file, c.Report()); err != nil {
 				return err
 			}
-		} else if got, want := plain(said, file), plain(out, file); got != want {
+		} else if got, want := plain(said, file, false), plain(out, file, true); got != want {
 			return fmt.Errorf("it says\n%s\nand the command line\n%s", got, want)
 		}
 		for name, made := range c.Said[0].Files {
@@ -242,6 +243,12 @@ func sameJSON(held, out, file, report string) error {
 	}
 	got, err := read(held)
 	want, err2 := read(out)
+	if m, ok := want.(map[string]any); ok {
+		delete(m, "undo")
+		if m["undo_warning"] == undo.ErrDisabled.Error() {
+			delete(m, "undo_warning")
+		}
+	}
 	if err := cmp.Or(err, err2); err != nil {
 		return err
 	}
@@ -251,10 +258,13 @@ func sameJSON(held, out, file, report string) error {
 	return nil
 }
 
-// plain leaves out what is said of the disk alone: what comes next, and what a file replaced there.
-func plain(s, file string) string {
+// plain leaves out the disk's journal, what comes next and what a file replaced there.
+func plain(s, file string, disk bool) string {
 	var out []string
 	for _, l := range strings.Split(strings.ReplaceAll(s, file, filepath.Base(file)), "\n") {
+		if disk && (strings.HasPrefix(l, "undo with: ") || l == undo.ErrDisabled.Error()) {
+			continue
+		}
 		if !strings.HasPrefix(l, "next: ") && !strings.HasPrefix(l, "      ") && !strings.HasPrefix(l, "replaced ") && l != "" {
 			out = append(out, l)
 		}

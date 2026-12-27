@@ -41,10 +41,12 @@ stderr 'take it off \(sheets filter FILE T --off\), then filter ''T!A1:C3'''
 
 # A conversion onto a file says what it replaced.
 exec sheets convert one.csv b.xlsx --replace
-stdout '^replaced b.xlsx, a workbook of 2 sheets \(S, T\): sheets undo b.xlsx brings it back$'
+stdout '^replaced b.xlsx, a workbook of 2 sheets \(S, T\)$'
+stdout '^undo with: sheets undo b.xlsx$'
 exec sheets undo b.xlsx
 exec sheets --json convert b.xlsx one.csv --sheet S --replace
-stdout '"replaced":"one.csv, a CSV file of 2 lines: sheets undo one.csv brings it back"'
+stdout '"replaced":"one.csv, a CSV file of 2 lines"'
+stdout '"undo":"sheets undo one.csv"'
 exec sheets convert b.xlsx two.csv --sheet S
 ! stdout replaced
 # A table without rows gives no chart, and says why.

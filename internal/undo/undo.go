@@ -51,14 +51,14 @@ func dirFor(path string) (string, string, error) {
 	return filepath.Join(r, digest([]byte(abs))[:16]), abs, nil
 }
 
-// Disabled reports whether SHEETS_UNDO=off turned the journal off.
-func Disabled() bool { return strings.EqualFold(os.Getenv("SHEETS_UNDO"), "off") }
+// ErrDisabled distinguishes a deliberate opt-out from a recorded version.
+var ErrDisabled = errors.New("undo is off (SHEETS_UNDO=off)")
 
 // Record stores the state of path before a change. before is nil when the
 // file did not exist.
 func Record(path string, before, after []byte, command string) error {
-	if Disabled() {
-		return nil
+	if strings.EqualFold(os.Getenv("SHEETS_UNDO"), "off") {
+		return ErrDisabled
 	}
 	dir, abs, err := dirFor(path)
 	if err != nil {
@@ -138,13 +138,21 @@ func drop(dir string, seq int) {
 }
 
 func list(dir string) ([]Entry, error) {
-	files, err := filepath.Glob(filepath.Join(dir, "*.json"))
+	// The cache directory is a literal name, even when it contains brackets.
+	// A folder we cannot read is not an empty history.
+	files, err := os.ReadDir(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
 	if err != nil {
 		return nil, err
 	}
 	var out []Entry
 	for _, f := range files {
-		b, err := os.ReadFile(f)
+		if !strings.HasSuffix(f.Name(), ".json") {
+			continue
+		}
+		b, err := os.ReadFile(filepath.Join(dir, f.Name()))
 		if err != nil {
 			continue
 		}
