@@ -243,6 +243,7 @@ func knownWrong(t testing.TB) map[string]wrongToday {
 // ORACLE_KNOWN=<file> writes known.txt as it should be now there; a new
 // difference comes last, its finding "?".
 func TestExcelRecorded(t *testing.T) {
+	t.Parallel()
 	b, all := readExcel(t)
 	known := knownWrong(t)
 	e := New(b)
@@ -436,6 +437,7 @@ func TestExcelFindingsAreExplained(t *testing.T) {
 // A plain formula that ReadsOneOf says reads its ranges whole gives what it
 // gives as a dynamic array: lint finds all that a program meant otherwise.
 func TestReadsOneOfFindsAll(t *testing.T) {
+	t.Parallel()
 	b, all := readExcel(t)
 	// What the text does not say: how large INDIRECT or INDEX at a computed
 	// place is. TYPE tells an array from a cell whatever is read.

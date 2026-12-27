@@ -16,7 +16,12 @@ import (
 // ownCache runs the tests with a cache of their own, those that set none too.
 type ownCache struct{ *testing.M }
 
-func (m ownCache) Run() int { return xlsxtest.OwnCache(m.M.Run) }
+func (m ownCache) Run() int {
+	// Commands join their work before exit. Keep race reporting (exit 66),
+	// without a one-second sleep per child, including those outside scripts.
+	os.Setenv("GORACE", strings.TrimSpace(os.Getenv("GORACE")+" atexit_sleep_ms=0"))
+	return xlsxtest.OwnCache(m.M.Run)
+}
 
 func TestMain(m *testing.M) {
 	testscript.Main(ownCache{m}, map[string]func(){"sheets": heldMain})
@@ -46,13 +51,7 @@ func runScripts(t *testing.T, dir, stream string, vars ...string) {
 			if stream != "" {
 				env.Setenv("SHEETS_STREAM", stream)
 			}
-			// Under -race each command is a race-detecting process, which
-			// sleeps a second as it exits (atexit_sleep_ms) for reports from
-			// goroutines still running: 190 commands made against.txtar 183 s,
-			// the race stage's longest, against 2.5 s plain. A command waits
-			// for its own goroutines before it exits, and a race found is
-			// still reported when found (exit 66 fails the script).
-			env.Setenv("GORACE", strings.TrimSpace(os.Getenv("GORACE")+" atexit_sleep_ms=0"))
+			env.Setenv("GORACE", os.Getenv("GORACE"))
 			return nil
 		},
 		Cmds: map[string]func(ts *testscript.TestScript, neg bool, args []string){

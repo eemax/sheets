@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/eemax/sheets/internal/grid"
+	"github.com/eemax/sheets/internal/testwork"
 )
 
 func TestParse(t *testing.T) {
@@ -72,8 +73,9 @@ func TestParse(t *testing.T) {
 
 // TestDoubles: every double, as programs write it, is a number and the same one.
 func TestDoubles(t *testing.T) {
+	t.Parallel()
 	rnd := rand.New(rand.NewSource(1))
-	for range 200000 {
+	for range testwork.Size(200000, 20000) {
 		f := math.Float64frombits(rnd.Uint64())
 		if rnd.Intn(2) == 0 {
 			f = rnd.NormFloat64() * math.Pow(10, float64(rnd.Intn(30)-15))

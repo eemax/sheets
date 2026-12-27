@@ -221,6 +221,7 @@ func TestText(t *testing.T) {
 
 // A percentage is written with the digits of its number, and reads back as it.
 func TestPercentReadsBack(t *testing.T) {
+	t.Parallel()
 	r := rand.New(rand.NewSource(1))
 	d := DefaultDialect("x.csv")
 	for i := range 200_000 {

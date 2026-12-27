@@ -88,13 +88,22 @@ func TestExcelEdits(t *testing.T) {
 		if raceSlow > 1 && (strings.HasPrefix(e.Name, "filter-") || strings.HasPrefix(e.Name, "series-")) && !slices.Contains([]string{"filter-edit-clear-one", "series-table", "series-steps"}, e.Name) {
 			continue
 		}
+		// The same question and recorded answer for both editors and all repeats.
+		before, err := excel.ReadBook(e.Before)
+		if err != nil {
+			t.Fatal(err)
+		}
+		was, after := e.Shows(before), slices.Clone(want.After)
+		plainFormats(was)
+		plainFormats(after)
+		changed := !slices.Equal(was, after) && len(want.Refused) == 0
 		for _, editor := range []string{"always", "never"} {
 			key := e.Name + " " + editor
 			t.Run(strings.ReplaceAll(key, " ", "/"), func(t *testing.T) {
 				t.Setenv("SHEETS_STREAM", editor)
 				var diff string
 				for i := 0; i < e.Repeat && diff == ""; i++ {
-					diff = runEdit(t, e, want)
+					diff = runEdit(t, e, after, changed)
 				}
 				does := diff
 				if e.Repeat > 1 && diff != "" { // it varies from run to run: what kind of wrong is all that holds
@@ -137,9 +146,7 @@ const unopened = "! Excel does not open the file: "
 // runEdit gives what sheets' file holds that Excel's does not (+), the other
 // way (-), and what sheets refused (!), or "". Refusing an edit is right
 // where Excel, too, refused it or leaves the workbook as it was.
-func runEdit(t *testing.T, e *excel.Edit, answer *excel.EditAnswer) string {
-	want := slices.Clone(answer.After)
-	plainFormats(want)
+func runEdit(t *testing.T, e *excel.Edit, want []string, changed bool) string {
 	book := filepath.Join(t.TempDir(), "book.xlsx")
 	if err := os.WriteFile(book, e.Before, 0o644); err != nil {
 		t.Fatal(err)
@@ -161,13 +168,7 @@ func runEdit(t *testing.T, e *excel.Edit, answer *excel.EditAnswer) string {
 			fmt.Fprintf(&no, "! %s: %s\n", c[0], strings.ReplaceAll(strings.TrimSpace(out.String()), book, "BOOK"))
 		}
 	}
-	before, err := excel.ReadBook(e.Before)
-	if err != nil {
-		t.Fatal(err)
-	}
-	was := e.Shows(before)
-	plainFormats(was)
-	if !slices.Equal(was, want) && len(answer.Refused) == 0 {
+	if changed {
 		said.WriteString(no.String())
 	}
 	b, err := os.ReadFile(book)

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/eemax/sheets/internal/grid"
+	"github.com/eemax/sheets/internal/testwork"
 )
 
 // The plain way to read a CSV file: one character after the other, as Excel does. It is what
@@ -177,7 +178,8 @@ func oddCSV(rnd *rand.Rand) string {
 // TestAgainstPlain reads made-up files both ways, edits their values and
 // writes them both ways.
 func TestAgainstPlain(t *testing.T) {
-	rounds := 60000
+	t.Parallel()
+	rounds := testwork.Size(60000, 6000)
 	if testing.Short() {
 		rounds = 6000
 	}
