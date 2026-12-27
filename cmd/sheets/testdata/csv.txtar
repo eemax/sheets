@@ -78,7 +78,7 @@ exec sheets read rows.xlsx S!A1:A4 --format csv
 cmp stdout prices.out
 exec sheets write rows.xlsx S!C1 -i blank.csv
 stdout '^wrote 4 rows × 2 cols to S!C1:D4'
-exec sheets convert plain.csv plain.xlsx
+exec sheets convert equals.csv plain.xlsx
 ! stdout 'warning'
 -- formulas.csv --
 a,b
@@ -114,7 +114,7 @@ k,v
 a,1
 
 b,2
--- plain.csv --
+-- equals.csv --
 a,b
 =====,=> 5
 -- sales.csv --
