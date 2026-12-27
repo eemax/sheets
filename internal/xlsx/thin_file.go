@@ -145,6 +145,46 @@ func (x *sheetFile) isStyle(id int) error {
 	return nil
 }
 
+// wideCell finds a cell in a loaded row by column number. Excelize fills the
+// gaps when loading or extending a row, but its getters search from the left
+// each time: asking what was there before a write, then which formulas are
+// there after it, takes the square of the width. Leave short rows, merges
+// and anything not in its expected place to the getters. A missing cell
+// past the end of a row gives an invalid Value and true.
+func (x *sheetFile) wideCell(sheet, cell string) (reflect.Value, bool) {
+	var none reflect.Value
+	row, col, ok := grid.ParseCell(cell)
+	if !ok || col < 256 || cell != grid.CellName(row, col) {
+		return none, false
+	}
+	parts := reflect.ValueOf(x.f).Elem().FieldByName("sheetMap")
+	if parts.Kind() != reflect.Map {
+		return none, false
+	}
+	part := parts.MapIndex(reflect.ValueOf(sheet))
+	if !part.IsValid() {
+		return none, false
+	}
+	loaded, ok := x.f.Sheet.Load(part.String())
+	if !ok || loaded == nil {
+		return none, false
+	}
+	ws := reflect.ValueOf(loaded).Elem()
+	if !ws.FieldByName("MergeCells").IsNil() {
+		return none, false
+	}
+	rows := ws.FieldByName("SheetData").FieldByName("Row")
+	if row > rows.Len() || int(rows.Index(row-1).FieldByName("R").Int()) != row {
+		return none, false
+	}
+	cells := rows.Index(row - 1).FieldByName("C")
+	if n := cells.Len(); col > n {
+		return none, n == 0 || cells.Index(n-1).FieldByName("R").String() == grid.CellName(row, n)
+	}
+	c := cells.Index(col - 1)
+	return c, c.FieldByName("R").String() == cell
+}
+
 func (x *sheetFile) GetCellValue(sheet, cell string, opts ...excelize.Options) (string, error) {
 	raw := len(opts) > 0 && opts[0].RawCellValue
 	s, row, col, err := x.at(sheet, cell, true)
@@ -154,6 +194,18 @@ func (x *sheetFile) GetCellValue(sheet, cell string, opts ...excelize.Options) (
 	case s == nil && !raw:
 		return x.shownOf(sheet, cell)
 	case s == nil:
+		if c, ok := x.wideCell(sheet, cell); ok {
+			if !c.IsValid() {
+				return "", nil
+			}
+			// The first read of any existing cell loads the string table.
+			if x.f.SharedStrings != nil {
+				switch c.FieldByName("T").String() {
+				case "", "n", "b", "d", "e", "str":
+					return c.FieldByName("V").String(), nil
+				}
+			}
+		}
 		return x.f.GetCellValue(sheet, cell, opts...)
 	}
 	text := s.text(row, col, raw)
@@ -277,6 +329,15 @@ func (x *sheetFile) GetCellFormula(sheet, cell string) (string, error) {
 	s, row, col, err := x.at(sheet, cell, true)
 	if s == nil {
 		if err == nil {
+			if c, ok := x.wideCell(sheet, cell); ok {
+				if !c.IsValid() || c.FieldByName("F").IsNil() {
+					return "", nil
+				}
+				f := c.FieldByName("F").Elem()
+				if f.FieldByName("T").String() != excelize.STCellFormulaTypeShared {
+					return f.FieldByName("Content").String(), nil
+				}
+			}
 			return x.f.GetCellFormula(sheet, cell)
 		}
 		return "", err
