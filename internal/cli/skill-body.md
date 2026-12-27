@@ -83,8 +83,8 @@ reads give computed values, and it saves once.
    script left out and adds the prefix Excel needs to newer functions
    (`#NAME?` in Excel otherwise).
 3. With history, `sheets diff book.xlsx` shows cell changes and
-   `sheets undo book.xlsx` restores the file. For a whole change, whoever
-   made it, keep a copy and run
+   `sheets undo book.xlsx` reverses one edit, batch or script.
+   Keep a copy and run
    `sheets check book.xlsx --against before.xlsx`: each moved value with
    its cause; it fails on values moved without one, and charts,
    validations or shapes lost. When a person gets the workbook

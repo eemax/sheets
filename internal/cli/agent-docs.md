@@ -1,8 +1,8 @@
 # sheets: guide for agents
 
 `sheets` reads, writes and formats .xlsx files, and reads and edits CSV.
-Start with an overview and drill down. Run the commands on `to finish:` lines
-to complete an edit.
+Run the commands on `to finish:` lines to complete an edit.
+A `damage_warning` means results may be incomplete. Repair a copy first.
 
 ## Reading
 
@@ -930,7 +930,8 @@ cells. Excel 365 comment threads are listed but cannot be changed.
   up to three ranges that changed (each sheet before a second range of
   one, at most 30 rows by 12 columns each, the cells that changed named
   under each), written beside it as `receipt-1-before.png`,
-  `receipt-1-after.png` and so on. All names must be free. A chart lost is pictured where it was. What no
+  `receipt-1-after.png` and so on. Use fresh names or `--replace` for the Markdown file.
+  Existing pictures stay. A lost chart is pictured where it was. What no
   picture can show it says in words: a validation, a shape or picture, a
   conditional format, a table style, a name or a chart on a chart sheet
   lost; what `render` leaves out of a range; values sheets cannot know.
@@ -1023,12 +1024,10 @@ cells. Excel 365 comment threads are listed but cannot be changed.
     sheets render book.xlsx 'Sales!A1:H30' -o check.png
     sheets render book.xlsx Sales -o page.html    # an HTML page for people
 
-- Draws values as formatted in the file, fonts, fills, borders, merged
-  cells, banding and charts. Unknowns show as `?`. Use a new output name.
-- It approximates Excel: other fonts stand in for Calibri, and conditional
-  formats other than banding and Excel table styles are not drawn (the
-  output says so; `cond --list` shows them). `style --show` lists how
-  cells look, as text.
+- Look at the picture before handing over the file. Update it with
+  `-o check.png --replace`. Unknowns show as `?`.
+- Fonts approximate Excel. Charts and banding show, other conditional
+  formats and table styles don't. See `cond --list` and `style --show`.
 
 ## Safety: dry runs and undo
 
@@ -1037,8 +1036,8 @@ cells. Excel 365 comment threads are listed but cannot be changed.
     sheets undo book.xlsx --list                       # what can be undone
 
 - `--dry-run` works with every command that changes a file.
-- Check for an undo warning (`undo_warning` in JSON). With history, `undo` restores
-  a previous version (20 per file, 30 days, 1 GB overall). Undoing
+- Check for an undo warning (`undo_warning` in JSON). One `undo` takes
+  back a whole batch or script (20 versions per file, 30 days, 1 GB overall). Undoing
   creation moves the file away for up to 30 days. An outside change
   stops undo unless you give `--force`.
 

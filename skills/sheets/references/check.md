@@ -291,7 +291,8 @@
   up to three ranges that changed (each sheet before a second range of
   one, at most 30 rows by 12 columns each, the cells that changed named
   under each), written beside it as `receipt-1-before.png`,
-  `receipt-1-after.png` and so on. All names must be free. A chart lost is pictured where it was. What no
+  `receipt-1-after.png` and so on. Use fresh names or `--replace` for the Markdown file.
+  Existing pictures stay. A lost chart is pictured where it was. What no
   picture can show it says in words: a validation, a shape or picture, a
   conditional format, a table style, a name or a chart on a chart sheet
   lost; what `render` leaves out of a range; values sheets cannot know.

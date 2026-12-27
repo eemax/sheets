@@ -64,9 +64,8 @@ func (a *app) doCmd() *cobra.Command {
 		Short: "Run many commands on one file in one save",
 		Long: `Run a script of sheets commands against one workbook, one command per line,
 written as on the command line without 'sheets' and the file name. Every
-command sees the changes of the ones before it; the file is saved once at
-the end, only when every command succeeded: the first
-error stops the batch and nothing is saved.
+command sees earlier changes. The batch saves once at the end. An error
+stops it without saving. With history, one undo takes back the batch.
 
   sheets do report.xlsx <<'EOF'
   write Data!A1 -i sales.csv
