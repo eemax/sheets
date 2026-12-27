@@ -2,7 +2,7 @@
 exec sheets write book.xlsx Sales!A1 -i rows.csv
 cp book.xlsx before.xlsx
 ! exec sheets set book.xlsx Sales!B2 9 Slaes!A1 5
-stderr 'no sheet Slaes: did you mean Sales\? Use .*Sales!A1.*, or first run sheets sheet add <file> Slaes'
+stderr 'no sheet Slaes: did you mean Sales\? Use .*Sales!A1.*, or first run sheets sheet add book.xlsx Slaes'
 ! exec sheets write book.xlsx Sale!A1 -i rows.csv
 stderr 'did you mean Sales'
 ! exec sheets fill book.xlsx salesS!A1:A3 1
@@ -12,10 +12,38 @@ stderr 'did you mean Sales'
 ! exec sheets move book.xlsx Sales!A2 ' Sales!A1'
 stderr 'did you mean Sales'
 ! exec sheets query book.xlsx 'select Item from Sales' --into Slaes
-stderr 'did you mean Sales'
+stderr 'sheet this query reads; choose another --into destination, or first run sheets sheet add book.xlsx Slaes'
+! stderr 'did you mean|Sales'
+! exec sheets query book.xlsx --table Source=Sales!A1:B3 'select count(*) from Source' --into Slaes!B2
+stderr 'sheet this query reads'
+! stderr 'did you mean|Sales'
 ! exec sheets do book.xlsx 'set Sales!B2 9' 'set Slaes!B2 8'
-stderr 'did you mean Sales'
+stderr 'did you mean Sales.*sheets sheet add book.xlsx Slaes'
 cmp book.xlsx before.xlsx
+
+# The suggested command takes the file and the new name as given.
+cp book.xlsx 'two words.xlsx'
+! exec sheets write 'two words.xlsx' ' Sales!A1' -i rows.csv
+stderr 'sheets sheet add ''two words.xlsx'' '' Sales'''
+exec sheets sheet add 'two words.xlsx' ' Sales'
+exec sheets write 'two words.xlsx' ' Sales!A1' -i rows.csv
+! exec sheets set -- book.xlsx -Sales!A1 1
+stderr 'sheets sheet add -- book.xlsx -Sales'
+
+# Series of sheets need no extra step. The count goes to a new sheet,
+# not over the rows the query read.
+exec sheets set series.xlsx Q1!A1 1 Q2!A1 2 2027!A1 3 2028!A1 4 'Week 1!A1' 5 'Week 2!A1' 6 FY24!A1 7 FY25!A1 8
+exec sheets write series.xlsx 'Region A!A1' -i rows.csv
+exec sheets copy series.xlsx 'Region A!A1:B3' 'Region B!A1'
+exec sheets fill series.xlsx Jan!A1:A3 1
+exec sheets move series.xlsx Jan!A1 Jun!A1
+exec sheets query 'two words.xlsx' 'select count(*) n from Sales' --into Sales2
+exec sheets read 'two words.xlsx' Sales2!A2
+stdout '^2\t2$'
+exec sheets read 'two words.xlsx' Sales!A2
+stdout '^2\tBox$'
+! exec sheets query 'two words.xlsx' 'select count(*) n from Sales' --into Slaes2!B1
+stderr 'did you mean Sales2.*sheets sheet add ''two words.xlsx'' Slaes2'
 
 # Both ways on work; unrelated sheets need no extra step.
 exec sheets set book.xlsx sales!A1 Item

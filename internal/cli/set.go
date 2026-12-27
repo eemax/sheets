@@ -61,7 +61,8 @@ A table reference names the cells of a table, as for sheets style: the
 table is a sheet holding one, or an Excel table; its column must have a
 header already.
 
-The file and sheet are created when missing. An empty value clears a cell.`,
+An empty value clears a cell. A missing file is created.
+` + newSheetHelp,
 		Args: func(cmd *cobra.Command, args []string) error {
 			if len(args) < 3 || len(args)%2 == 0 {
 				return errors.New("expected <file> followed by <cell> <value> pairs")
@@ -100,7 +101,7 @@ The file and sheet are created when missing. An empty value clears a cell.`,
 					}
 				} else {
 					var created bool
-					if sheet, created, rg, err = sheetFor(ed, args[i]); created {
+					if sheet, created, rg, err = sheetFor(ed, args[0], args[i]); created {
 						made = "sheet"
 					}
 					if ed.Created() && i == 1 {

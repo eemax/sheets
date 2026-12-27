@@ -47,7 +47,10 @@ month, quarter or year ("3 months"). One number without --step is only copied,
 as in Excel, and so is a text without a number in it.
 
 A range of one row is filled to the right, others down; with --count or
---until, down unless --right. An Excel table filled past its end grows.`,
+--until, down unless --right. An Excel table filled past its end grows.
+
+With a start value:
+` + newSheetHelp,
 		Args: cobra.RangeArgs(2, 4),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			starts := args[2:]
@@ -59,7 +62,7 @@ A range of one row is filled to the right, others down; with --count or
 			var sheet string
 			var rg *grid.Range
 			if len(starts) > 0 && !strings.Contains(args[1], "[") {
-				sheet, _, rg, err = sheetFor(ed, args[1])
+				sheet, _, rg, err = sheetFor(ed, args[0], args[1])
 			} else {
 				if sheet, rg, err = analyze.Resolve(ed.Workbook(), args[1]); err == nil {
 					a.leftOut(ed.Workbook(), sheet, args[1], rg)

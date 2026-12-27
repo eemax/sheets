@@ -73,6 +73,7 @@ lines of every section, with a _section column naming each line's.
 --into Sheet writes the result there as a new table (replacing what the
 sheet held); --into Sheet!C5 writes it at that cell. Result columns named
 like a source column keep its number format.
+` + newSheetHelp + `
 
 --with reads another workbook beside it, by the name of its file without the
 extension, or by one given; and further ones. A table is then named with its
@@ -587,6 +588,15 @@ func (a *app) queryInto(file, into string, res *query.Result, tables []*query.Ta
 	clear := r.Range == nil // a whole sheet: replace its contents
 	w, err := writeRows(ed, file, into, rows, clear && ed.Workbook().Sheet(r.Sheet) != nil, false, maybeNames, nil)
 	if err != nil {
+		// A correction to the name could write over the query's own input.
+		if slip, ok := errors.AsType[*sheetSlip](err); ok {
+			for _, t := range res.Read() {
+				if strings.EqualFold(t.Sheet, slip.near) {
+					return nil, fmt.Errorf("no sheet %s: its name is close to that of a sheet this query reads; choose another --into destination, or first run %s",
+						grid.QuoteSheet(slip.name), slip.add())
+				}
+			}
+		}
 		return nil, err
 	}
 	if err := ed.Save(a.dryRun); err != nil {

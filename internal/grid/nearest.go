@@ -2,12 +2,15 @@ package grid
 
 import (
 	"strings"
+	"time"
 	"unicode"
+	"unicode/utf8"
 )
 
 // Nearest is the name of these most like one that is not among them, "" where none is
-// near enough to be meant: it differs by case, blanks and marks alone, or by a letter in
-// four and no more than three (Sale for Sales, Jnauary for January).
+// near enough to be meant. Short names must agree apart from case, blanks and marks.
+// Longer ones may differ by a letter in four, at most three (Sale for Sales,
+// Jnauary for January), but not as two names in a series do.
 func Nearest(name string, names []string) string {
 	plain := func(s string) []rune {
 		var out []rune
@@ -26,7 +29,10 @@ func Nearest(name string, names []string) string {
 			continue
 		}
 		far := apart(want, have)
-		if far > min(3, max(1, min(len(want), len(have))/4)) || far == max(len(want), len(have)) {
+		if far > min(3, min(len(want), len(have))/4) {
+			continue
+		}
+		if far != 0 && (max(len(want), len(have)) < 5 || sheetSeries(name, n)) {
 			continue
 		}
 		if best == "" || far < by {
@@ -34,6 +40,35 @@ func Nearest(name string, names []string) string {
 		}
 	}
 	return best
+}
+
+// sheetSeries is asked only of names that differ in letters or numbers.
+// Numbers can change or be added (FY24, FY25; Sales, Sales2). A letter
+// on its own can change too (Region A, Region B), as can a month.
+func sheetSeries(a, b string) bool {
+	other := func(r rune) bool { return !unicode.IsLetter(r) }
+	x, y := strings.FieldsFunc(a, other), strings.FieldsFunc(b, other)
+	if strings.EqualFold(strings.Join(x, ""), strings.Join(y, "")) {
+		return true
+	}
+	if len(x) != len(y) {
+		return false
+	}
+	month := func(word string) bool {
+		for m := time.January; m <= time.December; m++ {
+			if strings.EqualFold(word, m.String()) || strings.EqualFold(word, m.String()[:3]) {
+				return true
+			}
+		}
+		return false
+	}
+	for i, word := range x {
+		if strings.EqualFold(word, y[i]) || month(word) && month(y[i]) {
+			continue
+		}
+		return i == len(x)-1 && utf8.RuneCountInString(word) == 1 && utf8.RuneCountInString(y[i]) == 1
+	}
+	return true
 }
 
 // apart is how many letters to add, drop, change or swap with the next to come from a to b.

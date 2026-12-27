@@ -104,8 +104,8 @@ its result cannot be cleared alone. An Excel table keeps its header row.`,
 }
 
 // destination reads where a copy or move goes: a cell or range, on the
-// source's sheet unless it names another (created when missing).
-func destination(ed book.Editor, fromSheet string, src grid.Range, ref string) (string, grid.Range, bool, error) {
+// source's sheet unless it names another.
+func destination(ed book.Editor, file, fromSheet string, src grid.Range, ref string) (string, grid.Range, bool, error) {
 	wb := ed.Workbook()
 	p, err := grid.ParseRef(ref, func(n string) bool { return wb.Sheet(n) != nil })
 	if err != nil {
@@ -124,7 +124,7 @@ func destination(ed book.Editor, fromSheet string, src grid.Range, ref string) (
 	if sheet == "" {
 		sheet = fromSheet
 	}
-	name, created, err := writeSheet(ed, sheet, p.Range)
+	name, created, err := writeSheet(ed, file, sheet, p.Range)
 	return name, *p.Range, created, err
 }
 
@@ -146,8 +146,8 @@ For a live transpose, use sheets set book.xlsx F1 '=TRANSPOSE(A1:D4)'.
   sheets copy book.xlsx Model!B2:B20 Model!H2 --values
 
 <to> is the top-left cell, or a range the copy fills evenly (as Excel
-tiles a paste); without a sheet it is on <from>'s sheet. A missing sheet
-is added. ` + strings.Replace(targetHelp, "The target is", "<from> is", 1),
+tiles a paste); without a sheet it is on <from>'s sheet.
+` + newSheetHelp + "\n" + strings.Replace(targetHelp, "The target is", "<from> is", 1),
 		Args: cobra.ExactArgs(3),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := oneOf(cmd, "values", "format", "borders", "look"); err != nil {
@@ -165,7 +165,7 @@ is added. ` + strings.Replace(targetHelp, "The target is", "<from> is", 1),
 			if src != nil {
 				r = *src
 			}
-			to, at, created, err := destination(ed, from, r, args[2])
+			to, at, created, err := destination(ed, args[0], from, r, args[2])
 			if err != nil {
 				return err
 			}
@@ -225,9 +225,10 @@ moved cells follow them; references to the cells pasted over become
   sheets move book.xlsx Sales!H1:J20 Sales!A30
   sheets move book.xlsx Sales!A1:D9 Archive!A1
 
-<to> is the top-left cell; without a sheet it is on <from>'s sheet. A
-missing sheet is added. To move whole rows or columns between others, use
-sheets rows/cols insert and delete; to reorder rows, sheets sort.`,
+<to> is the top-left cell; without a sheet it is on <from>'s sheet.
+` + newSheetHelp + `
+To move whole rows or columns between others, use sheets rows/cols insert
+and delete; to reorder rows, sheets sort.`,
 		Args: cobra.ExactArgs(3),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ed, from, src, err := a.editTarget(args[0], args[1])
@@ -239,7 +240,7 @@ sheets rows/cols insert and delete; to reorder rows, sheets sort.`,
 			if src != nil {
 				r = *src
 			}
-			to, at, created, err := destination(ed, from, r, args[2])
+			to, at, created, err := destination(ed, args[0], from, r, args[2])
 			if err != nil {
 				return err
 			}

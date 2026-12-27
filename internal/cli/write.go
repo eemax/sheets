@@ -60,6 +60,9 @@ func (res *writeResult) saved(ed book.Editor) {
 	res.Warnings = append(ed.Warnings(), res.kept...)
 }
 
+const newSheetHelp = `A missing sheet is added unless its name looks like a typo.
+Check the spelling or use sheets sheet add first.`
+
 func (a *app) writeCmd() *cobra.Command {
 	var (
 		from, inFile      string
@@ -70,8 +73,8 @@ func (a *app) writeCmd() *cobra.Command {
 		Use:   "write <file> [sheet!cell]",
 		Short: "Write TSV, CSV or JSON from stdin into a sheet",
 		Long: `Write a block of values read from stdin (or -i file) starting at the given
-cell (default A1 of the first sheet). The file and sheet are created when
-missing.
+cell (default A1 of the first sheet). A missing file is created.
+` + newSheetHelp + `
 
 Input is TSV, CSV, or JSON (an array of arrays, or an array of objects whose
 keys become the header row); the format is detected unless --from is given. A blank line is an
@@ -173,7 +176,7 @@ width).`,
 }
 
 // sheetFor resolves the sheet and anchor cell of a write target.
-func sheetFor(ed book.Editor, ref string) (name string, created bool, anchor *grid.Range, err error) {
+func sheetFor(ed book.Editor, file, ref string) (name string, created bool, anchor *grid.Range, err error) {
 	wb := ed.Workbook()
 	r, err := grid.ParseRef(ref, func(n string) bool { return wb.Sheet(n) != nil })
 	if err != nil {
@@ -187,13 +190,13 @@ func sheetFor(ed book.Editor, ref string) (name string, created bool, anchor *gr
 			name = "Sheet1"
 		}
 	}
-	name, created, err = writeSheet(ed, name, r.Range)
+	name, created, err = writeSheet(ed, file, name, r.Range)
 	return name, created, r.Range, err
 }
 
 // writeSheet is where writing to cells can make a sheet. A likely slip
 // needs an explicit sheet add, never a guess at which sheet to change.
-func writeSheet(ed book.Editor, name string, cells *grid.Range) (string, bool, error) {
+func writeSheet(ed book.Editor, file, name string, cells *grid.Range) (string, bool, error) {
 	wb := ed.Workbook()
 	if wb.Sheet(name) == nil && wb.Format != "csv" {
 		if isWorkbookPath(name) {
@@ -203,15 +206,32 @@ func writeSheet(ed book.Editor, name string, cells *grid.Range) (string, bool, e
 			return "", false, err
 		}
 		if near := grid.Nearest(name, wb.SheetNames()); near != "" {
-			target := near
-			if cells != nil {
-				target += "!" + cells.String()
-			}
-			return "", false, fmt.Errorf("no sheet %s: did you mean %s? Use %s, or first run sheets sheet add <file> %s",
-				grid.QuoteSheet(name), grid.QuoteSheet(near), shellQuote(target), shellQuote(name))
+			return "", false, &sheetSlip{file, name, near, cells}
 		}
 	}
 	return ed.EnsureSheet(name)
+}
+
+type sheetSlip struct {
+	file, name, near string
+	cells            *grid.Range
+}
+
+func (s *sheetSlip) add() string {
+	args := shellQuote(s.file) + " " + shellQuote(s.name)
+	if strings.HasPrefix(s.file, "-") || strings.HasPrefix(s.name, "-") {
+		args = "-- " + args
+	}
+	return "sheets sheet add " + args
+}
+
+func (s *sheetSlip) Error() string {
+	target := shellQuote(s.near)
+	if s.cells != nil {
+		target = cliRef(s.near, *s.cells)
+	}
+	return fmt.Sprintf("no sheet %s: did you mean %s? Use %s, or first run %s",
+		grid.QuoteSheet(s.name), grid.QuoteSheet(s.near), target, s.add())
 }
 
 // firstRow is what the first row of the input is, which an append matches to
@@ -243,7 +263,7 @@ func writeRows(ed book.Editor, file, ref string, rows [][]input.Value, clear, ap
 			ref, named = grid.QuoteSheet(on), table
 		}
 	}
-	sheet, created, anchor, err := sheetFor(ed, ref)
+	sheet, created, anchor, err := sheetFor(ed, file, ref)
 	if err != nil {
 		return nil, err
 	}
