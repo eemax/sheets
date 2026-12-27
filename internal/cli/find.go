@@ -16,6 +16,8 @@ import (
 type findResult struct {
 	Matches []findMatch `json:"matches"`
 	Total   int         `json:"total"`
+	Unknown int         `json:"unknown,omitempty"`
+	Skipped []string    `json:"skipped,omitempty"`
 }
 
 type findMatch struct {
@@ -69,8 +71,16 @@ regular expression, --formulas searches formula text too.`,
 						formula = engine.Shown(wb, s, row, col)
 					}
 					c := wb.Value(s, row, col)
+					byFormula := formula != "" && match("="+formula)
+					if c != nil && c.Pending && !byFormula {
+						res.Unknown++
+						if len(res.Skipped) < 5 {
+							res.Skipped = append(res.Skipped, cellAt(s.Name, row, col))
+						}
+						return
+					}
 					v := grid.Display(c, wb.FormatOf(c), wb.Date1904)
-					if !match(v) && !(fx && formula != "" && match("="+formula)) {
+					if !byFormula && !match(v) {
 						return
 					}
 					res.Total++
@@ -91,6 +101,13 @@ regular expression, --formulas searches formula text too.`,
 			}
 			if a.json {
 				return a.printJSON(res)
+			}
+			if res.Unknown > 0 {
+				a.printf("incomplete search: %s with unknown values skipped (%s)\n", plural(res.Unknown, "cell"), strings.Join(res.Skipped, ", "))
+				if res.Total == 0 {
+					a.printf("no matches among known values\n")
+					return nil
+				}
 			}
 			if res.Total == 0 {
 				a.printf("no matches\n")

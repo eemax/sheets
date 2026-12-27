@@ -44,6 +44,7 @@ func (e *Editor) Replace(sheet string, r *grid.Range, fn func(string) (string, b
 		sheets = []*grid.Sheet{e.wb.Sheet(name)}
 	}
 	var out []Replacement
+	var unknown []string
 	for _, s := range sheets {
 		if s == nil {
 			continue
@@ -82,10 +83,16 @@ func (e *Editor) Replace(sheet string, r *grid.Range, fn func(string) (string, b
 			switch {
 			case c.Formula != "":
 				if !formulas {
+					if c.Pending && e.wb.Value(s, row, col).Pending {
+						unknown = append(unknown, grid.QuoteSheet(s.Name)+"!"+grid.CellName(row, col))
+					}
 					return
 				}
 				old = "=" + engine.Shown(e.wb, s, row, col)
 			case ghost(row, col):
+				return
+			case c.Pending:
+				err = fmt.Errorf("%s!%s: cannot replace an unreadable value", grid.QuoteSheet(s.Name), grid.CellName(row, col))
 				return
 			default:
 				old = grid.Display(c, e.wb.FormatOf(c), e.wb.Date1904)
@@ -126,6 +133,9 @@ func (e *Editor) Replace(sheet string, r *grid.Range, fn func(string) (string, b
 			}
 			out = append(out, ch.rep)
 		}
+	}
+	if len(unknown) > 0 {
+		e.warnings = append(e.warnings, fmt.Sprintf("replace leaves formula results alone, including %d with unknown values: %s", len(unknown), listOf(unknown, 5)))
 	}
 	return out, nil
 }

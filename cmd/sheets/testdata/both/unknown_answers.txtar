@@ -1,0 +1,24 @@
+exec sheets set ids.xlsx Data!A1 Key Data!A2:A4 '=ROMAN(ROW())' Data!B1 Qty Data!B2:B4 5
+exec sheets find ids.xlsx III
+stdout 'incomplete search: 3 cells with unknown values skipped .*Data!A2'
+stdout 'no matches among known values'
+exec sheets find ids.xlsx '^.$' --regex --json
+stdout '"unknown":3'
+stdout '"skipped":'
+! stdout '"value":"\?"'
+exec sheets find ids.xlsx ROMAN --formulas --json
+stdout '"total":3'
+! stdout '"unknown":'
+exec sheets replace ids.xlsx III 3
+stdout '3 with unknown values: Data!A2'
+exec sheets replace ids.xlsx III 3 --json
+stdout '3 with unknown values: Data!A2'
+exec sheets peek ids.xlsx Data
+stdout 'unknown.*3 not evaluated'
+exec sheets peek ids.xlsx Data --json
+stdout '"type":"unknown"'
+stdout '"unevaluated":3'
+! exec sheets sort ids.xlsx Data Key --json
+stderr 'cannot compute.*A2'
+! exec sheets filter ids.xlsx Data 'Key = III' --json
+stderr 'A2.*not known'

@@ -169,6 +169,9 @@ func peekCol(wb *grid.Workbook, c analyze.Column) peekColumn {
 		Filled: c.Filled, Blank: c.Blank, Errors: c.Errors, Pending: c.Pending,
 		Distinct: c.Distinct, Values: c.Values, Enum: c.Enum,
 	}
+	if c.Type == "empty" && c.Pending > 0 {
+		pc.Type = "unknown"
+	}
 	if c.Type == "currency" && c.Symbol != "" {
 		pc.Type += " " + c.Symbol
 	}

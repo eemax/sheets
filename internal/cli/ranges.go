@@ -626,6 +626,7 @@ replaces in formula text instead (=SUM(B2:B9)).
 			a.printDryRun()
 			if out.Total == 0 {
 				a.printf("no cells matched\n")
+				a.printWarnings(out.Warnings)
 				return nil
 			}
 			a.say(false, "replaced in %s:\n", plural(out.Total, "cell"))
