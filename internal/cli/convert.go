@@ -28,7 +28,7 @@ type convertResult struct {
 
 func (a *app) convertCmd() *cobra.Command {
 	var sheet, delimiter, like string
-	var bom, leave bool
+	var bom, leave, replace bool
 	cmd := &cobra.Command{
 		Use:   "convert <from> <to>",
 		Short: "Convert between .xlsx and .csv/.tsv",
@@ -182,7 +182,11 @@ encoding and line breaks; formatting needs .xlsx.`,
 					res.Warnings = append(res.Warnings, fmt.Sprintf("wrote sheet %s only; a CSV file holds one sheet (the others: --sheet NAME)", s.Name))
 				}
 			}
-			res.Replaced = a.replaced(to, out)
+			if replace {
+				res.Replaced = a.replaced(to, out)
+			} else if err := a.freeOutput(to); err != nil {
+				return fmt.Errorf("%w (to replace it intentionally, use --replace)", err)
+			}
 			if !a.dryRun {
 				if len(out) > 1<<20 && !a.held {
 					// What was read is done with, and checking what is
@@ -190,7 +194,7 @@ encoding and line breaks; formatting needs .xlsx.`,
 					wb = nil
 					runtime.GC()
 				}
-				if err := a.makeBook(to, out); err != nil {
+				if err := a.makeBook(to, out, replace); err != nil {
 					return err
 				}
 				if way != nil && a.files != nil {
@@ -220,6 +224,7 @@ encoding and line breaks; formatting needs .xlsx.`,
 	f.StringVar(&like, "like", "", "write the CSV as this one is written: separator, decimal comma, quoting, encoding, line breaks")
 	f.BoolVar(&leave, "leave-out-unknown", false, "write CSV though the results of some formulas are unknown: their fields are empty")
 	f.BoolVar(&bom, "bom", false, "start a UTF-8 CSV with a byte order mark, for Excel")
+	f.BoolVar(&replace, "replace", false, "replace an existing destination instead of requiring a new name")
 	return cmd
 }
 

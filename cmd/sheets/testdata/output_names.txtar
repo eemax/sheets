@@ -1,0 +1,49 @@
+# A name that an output or one of its pictures might use is not ours.
+exec sheets set first.xlsx Parts!A1 blue
+exec sheets set last.xlsx Parts!A1 green
+cp keep proof-1-after.png
+! exec sheets check last.xlsx --against first.xlsx --receipt proof.md
+stderr 'give --receipt another name: proof-1-after.png: file already exists'
+cmp keep proof-1-after.png
+! exists proof.md
+! exists proof-1-before.png
+cp keep note.md
+! exec sheets --json check last.xlsx --against first.xlsx --receipt note.md
+stderr 'note.md: file already exists'
+cmp keep note.md
+! exists note-1-after.png
+! exists note-1-before.png
+
+cp keep last-Parts.png
+! exec sheets render last.xlsx
+stderr 'last-Parts.png: file already exists'
+cmp keep last-Parts.png
+cp keep chart.html
+! exec sheets render last.xlsx -o chart.html
+stderr 'chart.html: file already exists'
+cmp keep chart.html
+! exec sheets render last.xlsx -o chart.html --dry-run
+stderr 'chart.html: file already exists'
+
+# Converting over another file is an explicit edit, not a side effect.
+cp keep list.csv
+! exec sheets convert last.xlsx list.csv
+stderr 'list.csv: file already exists.*--replace'
+cmp keep list.csv
+! exec sheets convert list.csv first.xlsx
+stderr 'first.xlsx: file already exists.*--replace'
+exec sheets read first.xlsx Parts!A1
+stdout 'blue'
+exec sheets convert last.xlsx list.csv --replace
+grep 'green' list.csv
+exec sheets undo list.csv
+cmp keep list.csv
+
+# The old names next to a workbook are not proof that sheets made them.
+cp keep .list.csv.sheets-new
+exec sheets set list.csv A1 amber
+cmp keep .list.csv.sheets-new
+grep 'amber' list.csv
+
+-- keep --
+unchanged

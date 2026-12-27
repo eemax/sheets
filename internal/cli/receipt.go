@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -451,10 +452,13 @@ func (a *app) writeReceipt(path string, r *againstResult) (*receiptInfo, error) 
 	}
 
 	w("## Before and after\n\n")
-	if err := a.receiptPreviews(&b, base, r, info); err != nil {
-		return nil, err
-	}
-	if err := a.makeFile(path, func(w io.Writer) error { _, err := w.Write(b.Bytes()); return err }); err != nil {
+	if err := a.makeFile(path, func(w io.Writer) error {
+		if err := a.receiptPreviews(&b, base, r, info); err != nil {
+			return err
+		}
+		_, err := w.Write(b.Bytes())
+		return err
+	}); err != nil {
 		return nil, err
 	}
 	return info, nil
@@ -500,21 +504,24 @@ func receiptVerdict(r *againstResult) string {
 // receiptPreviews writes the before and after section and its pictures.
 func (a *app) receiptPreviews(b *bytes.Buffer, base string, r *againstResult, info *receiptInfo) error {
 	w := func(format string, args ...any) { fmt.Fprintf(b, format, args...) }
-	// Pictures an earlier receipt left under these names would be read as
-	// this one's.
-	for i := 1; i <= receiptPreviews; i++ {
-		for _, side := range []string{"before", "after"} {
-			if a.files == nil {
-				os.Remove(fmt.Sprintf("%s-%d-%s.png", base, i, side))
-			}
-		}
-	}
 	if r.ValuesOnly {
 		w("A CSV file has no formatting to draw: no pictures.\n")
 		return nil
 	}
 	spots, unshown := r.receiptSpots()
 	regs, left, where := regions(spots)
+	// Check the whole set before drawing the first. A name not pictured
+	// belongs to nobody here, even if it looks like a previous receipt's.
+	image := func(n int, side string) string { return fmt.Sprintf("%s-%d-%s.png", base, n, side) }
+	for i, g := range regs {
+		for k, sheet := range []string{g.beforeSheet, g.sheet} {
+			if sheet != "" {
+				if err := a.freeOutput(image(i+1, []string{"before", "after"}[k])); err != nil {
+					return fmt.Errorf("give --receipt another name: %w", err)
+				}
+			}
+		}
+	}
 	if len(regs) == 0 {
 		w("Nothing changed that a picture shows.\n\n")
 	}
@@ -550,8 +557,11 @@ func (a *app) receiptPreviews(b *bytes.Buffer, base string, r *againstResult, in
 				continue
 			}
 			*side.ref = grid.FormatRef(side.sheet, side.rg)
-			img := fmt.Sprintf("%s-%d-%s.png", base, n, side.label)
+			img := image(n, side.label)
 			res, err := a.renderTo(side.file, img, render.Options{Sheet: side.sheet, Range: &side.rg, Scale: 2, Headers: true, MaxRows: receiptRows + 4, MaxCols: receiptCols + 4})
+			if errors.Is(err, os.ErrExist) {
+				return fmt.Errorf("give --receipt another name: %w", err)
+			}
 			if err != nil {
 				cells[k] = "*could not be drawn: " + mdText(err.Error()) + "*"
 				continue

@@ -6,16 +6,16 @@ fixture against_before.xlsx against_openpyxl.xlsx against_chartsheet.xlsx agains
 # list validation lost, the values moved with their cause, the missing
 # results. The chart is in the picture before, not after; the validation
 # and the text box no picture shows, so the receipt says so in words. A
-# picture an earlier receipt left under the same name is removed.
+# file at the name of a picture not drawn stays as it was.
 cp against_before.xlsx receipt-3-after.png
 ! exec sheets check against_openpyxl.xlsx --against against_before.xlsx --receipt receipt.md
 stdout '^receipt: receipt.md \(4 pictures of 2 ranges\)$'
 cmp receipt.md openpyxl.md
 exists receipt-1-before.png receipt-1-after.png receipt-2-before.png receipt-2-after.png
-! exists receipt-3-after.png
+cmp receipt-3-after.png against_before.xlsx
 
-! exec sheets --json check against_openpyxl.xlsx --against against_before.xlsx --receipt receipt.md
-stdout '"receipt":\{"file":"receipt.md","previews":\[\{"before":"Data!A1:G8","after":"Data!A1:G8","before_image":"receipt-1-before.png","after_image":"receipt-1-after.png"\},\{"before":"Summary!A1:C8","after":"Summary!A1:C8","before_image":"receipt-2-before.png","after_image":"receipt-2-after.png"\}\]\}'
+! exec sheets --json check against_openpyxl.xlsx --against against_before.xlsx --receipt second.md
+stdout '"receipt":\{"file":"second.md","previews":\[\{"before":"Data!A1:G8","after":"Data!A1:G8","before_image":"second-1-before.png","after_image":"second-1-after.png"\},\{"before":"Summary!A1:C8","after":"Summary!A1:C8","before_image":"second-2-before.png","after_image":"second-2-after.png"\}\]\}'
 
 # A sheet renamed: its picture before is of the sheet's old name; a name
 # with a space is a link Markdown reads.

@@ -129,6 +129,9 @@ func TestNewBookDoesNotFollowLinks(t *testing.T) {
 	if err := os.Symlink(target, book); err != nil {
 		t.Skip(err)
 	}
+	if err := Create(book, func(w io.Writer) error { _, err := io.WriteString(w, "ours"); return err }); !errors.Is(err, os.ErrExist) {
+		t.Fatalf("output at a dangling link: %v", err)
+	}
 	if err := SaveNew(book, func([]byte) ([]byte, error) { return []byte("ours"), nil }, nil); err == nil {
 		t.Fatal("export followed or replaced a dangling link")
 	}

@@ -40,10 +40,10 @@ exec sheets set b.xlsx T!C1 new T!C2 7 T!C3 8
 stderr 'take it off \(sheets filter FILE T --off\), then filter ''T!A1:C3'''
 
 # A conversion onto a file says what it replaced.
-exec sheets convert one.csv b.xlsx
+exec sheets convert one.csv b.xlsx --replace
 stdout '^replaced b.xlsx, a workbook of 2 sheets \(S, T\): sheets undo b.xlsx brings it back$'
 exec sheets undo b.xlsx
-exec sheets --json convert b.xlsx one.csv --sheet S
+exec sheets --json convert b.xlsx one.csv --sheet S --replace
 stdout '"replaced":"one.csv, a CSV file of 2 lines: sheets undo one.csv brings it back"'
 exec sheets convert b.xlsx two.csv --sheet S
 ! stdout replaced

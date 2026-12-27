@@ -100,6 +100,9 @@ output says so).`,
 				return errors.New("--scale must be between 1 and 4")
 			}
 			if a.dryRun {
+				if err := a.freeOutput(out); err != nil {
+					return err
+				}
 				if a.json {
 					return a.printJSON(map[string]any{"file": out, "sheet": s.Name, "dry_run": true})
 				}
@@ -139,7 +142,7 @@ output says so).`,
 		},
 	}
 	f := cmd.Flags()
-	f.StringVarP(&out, "output", "o", "", "file to write (default: <file>-<sheet>.png next to the workbook)")
+	f.StringVarP(&out, "output", "o", "", "new file to write (default: <file>-<sheet>.png next to the workbook)")
 	f.StringVar(&format, "format", "", "png or html (default: from the output name, else png)")
 	f.Float64Var(&scale, "scale", 2, "pixel density of the PNG")
 	f.BoolVar(&noHeaders, "no-headers", false, "leave out column letters and row numbers")

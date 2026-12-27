@@ -9,7 +9,6 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/eemax/sheets/internal/claim"
@@ -57,54 +56,6 @@ func (a *app) beside(path string) (string, error) {
 	return a.files.dir + path, nil
 }
 
-// makeFile writes a file with what put gives, whole or not at all.
-func (a *app) makeFile(path string, put func(io.Writer) error) error {
-	if a.files != nil {
-		if strings.HasPrefix(path, a.files.dir) {
-			return fmt.Errorf("%s is the workbook held", strings.TrimPrefix(path, a.files.dir))
-		}
-		var b bytes.Buffer
-		if err := put(&b); err != nil {
-			return err
-		}
-		a.files.made[path] = bytes.ReplaceAll(b.Bytes(), []byte(a.files.dir), nil) // a receipt names its workbooks
-		return nil
-	}
-	if err := claim.Writable(path); err != nil {
-		return err
-	}
-	path = claim.Real(path)
-	fh, err := os.CreateTemp(filepath.Dir(path), ".sheets-*.new")
-	if err != nil {
-		if in := (*fs.PathError)(nil); errors.As(err, &in) {
-			err = in.Err // without the name of the passing file
-		}
-		return fmt.Errorf("cannot write %s: %w", path, err)
-	}
-	tmp := fh.Name()
-	mode := fs.FileMode(0o644)
-	if st, err := os.Stat(path); err == nil {
-		mode = st.Mode().Perm()
-	}
-	err = errors.Join(fh.Chmod(mode), put(fh))
-	if cerr := fh.Close(); err == nil {
-		err = cerr
-	}
-	if err != nil {
-		os.Remove(tmp)
-		return err
-	}
-	return os.Rename(tmp, path)
-}
-
-// makeBook writes another workbook than the command's own.
-func (a *app) makeBook(path string, data []byte) error {
-	if a.files == nil {
-		return xlsx.WriteFile(path, data)
-	}
-	return a.makeFile(path, func(w io.Writer) error { _, err := w.Write(data); return err })
-}
-
 // memoryDir begins the paths of workbooks held in memory: there is no such folder.
 func memoryDir() string {
 	var token [8]byte
@@ -127,4 +78,65 @@ func (f *folder) hold() (end func()) {
 			b.End()
 		}
 	}
+}
+
+// freeOutput checks names before doing any work for them. On disk it is the
+// exclusive publication, not this check, that keeps the name from being taken.
+func (a *app) freeOutput(path string) error {
+	if f := a.files; f != nil {
+		if path == f.name || strings.HasPrefix(path, f.dir) {
+			return fmt.Errorf("%s is the workbook held", strings.TrimPrefix(path, f.dir))
+		}
+		_, given := f.given[path]
+		_, made := f.made[path]
+		if !given && !made {
+			return nil
+		}
+	} else if st, err := os.Lstat(path); errors.Is(err, fs.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return err
+	} else if st.Mode().IsRegular() && st.Mode().Perm()&0o200 == 0 {
+		return fmt.Errorf("%s is read-only: give the output another name", path)
+	}
+	return takenOutput(path)
+}
+
+func takenOutput(path string) error {
+	return fmt.Errorf("%s: %w; give the output another name", path, fs.ErrExist)
+}
+
+// makeFile writes a fresh file with what put gives, whole or not at all.
+func (a *app) makeFile(path string, put func(io.Writer) error) error {
+	if err := a.freeOutput(path); err != nil {
+		return err
+	}
+	if a.files != nil {
+		var b bytes.Buffer
+		if err := put(&b); err != nil {
+			return err
+		}
+		a.files.made[path] = bytes.ReplaceAll(b.Bytes(), []byte(a.files.dir), nil) // a receipt names its workbooks
+		return nil
+	}
+	if err := claim.Create(path, put); err != nil {
+		return fmt.Errorf("cannot write %s: %w", path, err)
+	}
+	return nil
+}
+
+// makeBook writes another workbook than the command's own. Only an explicit
+// replacement is an edit, with the old file's links, permissions and undo.
+func (a *app) makeBook(path string, data []byte, replace bool) error {
+	if a.files != nil {
+		if replace && path != a.files.name && !strings.HasPrefix(path, a.files.dir) {
+			a.files.made[path] = data
+			return nil
+		}
+		return a.makeFile(path, func(w io.Writer) error { _, err := w.Write(data); return err })
+	}
+	if replace {
+		return xlsx.WriteFile(path, data)
+	}
+	return xlsx.CreateFile(path, data)
 }
