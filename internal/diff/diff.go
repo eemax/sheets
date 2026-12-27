@@ -770,7 +770,7 @@ func (x side) key(row, col int) string {
 		return ""
 	}
 	if c.Formula != "" {
-		k, _ := formula.Pattern(x.formulaOf(row, col, c.Formula), row, col)
+		k := formula.PatternKey(x.formulaOf(row, col, c.Formula), row, col)
 		if x.loose {
 			k = columnRefs.ReplaceAllString(k, "C")
 		}
@@ -1548,12 +1548,12 @@ func compare(A side, ra, ca int, B side, rb, cb int) (Change, string, string, ve
 		}
 		return ch, fa, fb, verdict{changed, kind}
 	case x.Formula != "":
-		ka, _ := formula.Pattern(x.Formula, ra, ca)
-		kb, _ := formula.Pattern(y.Formula, rb, cb)
+		ka := formula.PatternKey(x.Formula, ra, ca)
+		kb := formula.PatternKey(y.Formula, rb, cb)
 		if ka != kb && strings.Contains(x.Formula+y.Formula, "SINGLE(") {
 			// An @ goes without saying in a plain formula: as they are shown.
-			ka, _ = formula.Pattern(engine.Shown(A.wb, A.s, ra, ca), ra, ca)
-			kb, _ = formula.Pattern(engine.Shown(B.wb, B.s, rb, cb), rb, cb)
+			ka = formula.PatternKey(engine.Shown(A.wb, A.s, ra, ca), ra, ca)
+			kb = formula.PatternKey(engine.Shown(B.wb, B.s, rb, cb), rb, cb)
 		}
 		if ka != kb || A.inArray(ra, ca) != B.inArray(rb, cb) && repr(A, ra, ca) != repr(B, rb, cb) {
 			ch.Old, ch.New = repr(A, ra, ca), repr(B, rb, cb)

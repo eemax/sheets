@@ -339,32 +339,27 @@ func renderOnSheet(ps []part) string {
 // formulas copied down a column share one Key. Display shows it in A1 style
 // with {r} standing for the current row, e.g. "D{r}-E{r}".
 func Pattern(f string, row, col int) (key, display string) {
-	var k, d strings.Builder
 	buf := pieces.get()
 	ps := tokenizeInto(*buf, f)
 	defer pieces.put(buf, ps)
+	var d strings.Builder
 	for _, p := range ps {
 		if !p.isRef {
-			k.WriteString(p.text)
 			d.WriteString(p.text)
 			continue
 		}
 		if p.kind != rowRef {
 			if p.colAbs {
-				k.WriteString("C" + strconv.Itoa(p.col))
 				d.WriteString("$" + grid.ColName(p.col))
 			} else {
-				k.WriteString("C[" + strconv.Itoa(p.col-col) + "]")
 				d.WriteString(grid.ColName(p.col))
 			}
 		}
 		if p.kind != colRef {
 			if p.rowAbs {
-				k.WriteString("R" + strconv.Itoa(p.row))
 				d.WriteString("$" + strconv.Itoa(p.row))
 			} else {
 				off := p.row - row
-				k.WriteString("R[" + strconv.Itoa(off) + "]")
 				switch {
 				case off == 0:
 					d.WriteString("{r}")
@@ -376,7 +371,43 @@ func Pattern(f string, row, col int) (key, display string) {
 			}
 		}
 	}
-	return k.String(), showModern(d.String())
+	return patternKey(ps, row, col, len(f)), showModern(d.String())
+}
+
+// PatternKey is Pattern without making the display text. Aligning two
+// sheets compares all their formulas and displays few of them.
+func PatternKey(f string, row, col int) string {
+	buf := pieces.get()
+	ps := tokenizeInto(*buf, f)
+	defer pieces.put(buf, ps)
+	return patternKey(ps, row, col, len(f))
+}
+
+func patternKey(ps []part, row, col, size int) string {
+	var k strings.Builder
+	k.Grow(size + 8)
+	for _, p := range ps {
+		if !p.isRef {
+			k.WriteString(p.text)
+			continue
+		}
+		if p.kind != rowRef {
+			if p.colAbs {
+				k.WriteString("C" + strconv.Itoa(p.col))
+			} else {
+				k.WriteString("C[" + strconv.Itoa(p.col-col) + "]")
+			}
+		}
+		if p.kind != colRef {
+			if p.rowAbs {
+				k.WriteString("R" + strconv.Itoa(p.row))
+			} else {
+				off := p.row - row
+				k.WriteString("R[" + strconv.Itoa(off) + "]")
+			}
+		}
+	}
+	return k.String()
 }
 
 var rowPlaceholder = regexp.MustCompile(`\{r([+-]\d+)?\}`)

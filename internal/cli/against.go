@@ -1092,7 +1092,7 @@ func alikeKey(wb *grid.Workbook, s *grid.Sheet, row, col int) string {
 		return ""
 	}
 	if c.Formula != "" {
-		k, _ := formula.Pattern(folded(c.Formula), row, col)
+		k := formula.PatternKey(folded(c.Formula), row, col)
 		return "=" + k
 	}
 	return value(wb, s, row, col).text
@@ -1659,8 +1659,8 @@ func (r *report) holdsCell(sa *grid.Sheet, ra, ca int, sb *grid.Sheet, rb, cb in
 		// As Excel rewrites it, or as it was (openpyxl's move_range: the
 		// check of its formula flags that).
 		f := formula.MoveRefs(r.renamedIn(x.Formula), sb.Name, sb.Name, m)
-		pa, _ := formula.Pattern(folded(f), rb, cb)
-		pb, _ := formula.Pattern(folded(y.Formula), rb, cb)
+		pa := formula.PatternKey(folded(f), rb, cb)
+		pb := formula.PatternKey(folded(y.Formula), rb, cb)
 		if pa != pb && folded(x.Formula) != folded(y.Formula) {
 			return false
 		}
@@ -3899,8 +3899,8 @@ func (r *report) cell(sa *grid.Sheet, ra, ca int, sb *grid.Sheet, rb, cb int) {
 			}
 			break
 		}
-		pa, _ := formula.Pattern(oldText, ra, ca)
-		pb, _ := formula.Pattern(newText, rb, cb)
+		pa := formula.PatternKey(oldText, ra, ca)
+		pb := formula.PatternKey(newText, rb, cb)
 		grew := func() bool {
 			f, ok := r.replay(x.Formula, sb.Name, false)
 			return ok && r.regrew(x.Formula, f, y.Formula, sa.Name, sb.Name)
@@ -3911,7 +3911,7 @@ func (r *report) cell(sa *grid.Sheet, ra, ca int, sb *grid.Sheet, rb, cb int) {
 			if !r.anyLines {
 				return false
 			}
-			k, _ := formula.Pattern(folded(r.colsLined(r.renamedIn(x.Formula), sb.Name, "")), ra, cb)
+			k := formula.PatternKey(folded(r.colsLined(r.renamedIn(x.Formula), sb.Name, "")), ra, cb)
 			return k == pb
 		}
 		if pa != pb && !r.adjusted(folded(x.Formula), sb.Name, folded(y.Formula), rb, cb) && !copied() && !grew() {
@@ -3921,7 +3921,7 @@ func (r *report) cell(sa *grid.Sheet, ra, ca int, sb *grid.Sheet, rb, cb int) {
 			// old formula, columns inserted or deleted included.
 			want := pa
 			if f, ok := r.replay(folded(x.Formula), sb.Name, false); ok {
-				want, _ = formula.Pattern(folded(f), rb, cb)
+				want = formula.PatternKey(folded(f), rb, cb)
 			}
 			if c.Flag = r.overwritten(old, x.Formula, y.Formula, sa.Name, sb.Name, tableOf(sa, ra, ca)); c.Flag == "" {
 				c.Flag = brokenRow(sb, rb, cb, want, pb)
@@ -3943,7 +3943,7 @@ func (r *report) cell(sa *grid.Sheet, ra, ca int, sb *grid.Sheet, rb, cb int) {
 			c.Before = before(r.formulaAt(sa.Name, ra, ca, x.Formula))
 		}
 		if fa && !kb && !(ye && ra == r.cur.replaced) {
-			pa, _ := formula.Pattern(folded(x.Formula), ra, ca)
+			pa := formula.PatternKey(folded(x.Formula), ra, ca)
 			c.Flag = brokenRow(sb, rb, cb, pa, "")
 		}
 		changed(c)
@@ -4181,10 +4181,10 @@ func (r *report) cutIn(f, home, skip string) string {
 // old self rewritten as Excel does for the sheets renamed and removed and
 // the rows and columns added and removed.
 func (r *report) adjusted(old, home, now string, row, col int) bool {
-	pn, _ := formula.Pattern(now, row, col)
+	pn := formula.PatternKey(now, row, col)
 	for _, f := range r.rewrites(old, home) {
 		// A sheet's new name goes in as typed: fold it, as old and now are.
-		if pf, _ := formula.Pattern(folded(f), row, col); pf == pn {
+		if pf := formula.PatternKey(folded(f), row, col); pf == pn {
 			return true
 		}
 	}
@@ -4344,7 +4344,7 @@ func brokenRow(s *grid.Sheet, row, col int, old, now string) string {
 		if c == nil || c.Formula == "" {
 			continue
 		}
-		k, _ := formula.Pattern(folded(c.Formula), r, col)
+		k := formula.PatternKey(folded(c.Formula), r, col)
 		_, d := formula.Pattern(c.Formula, r, col)
 		switch k {
 		case old:
