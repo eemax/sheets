@@ -260,6 +260,7 @@ func openEditorOn(path string, data []byte, read func() (*grid.Workbook, map[str
 
 // follows notes what of the file as opened the edits have to look after.
 func (e *Editor) follows(data []byte) {
+	e.hiddenBefore = hiddenSheets(e.wb)
 	e.patches.noteAdvanced(e.wb)
 	e.startFollowing(data)
 	for _, name := range slices.Sorted(maps.Keys(e.layouts)) {

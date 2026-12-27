@@ -144,6 +144,15 @@ func (a *Auto) full() (*Editor, error) {
 	if a.handed == nil {
 		e.reads = a.s.st.told()
 	} else {
+		if len(a.handed.Ops) > 0 {
+			// A row and then its sheet may go. Report all deletions
+			// together, before either change moved the hidden cells.
+			e.hiddenBefore = hiddenSheets(a.s.wb)
+			if e.hiddenBefore != nil {
+				e.hiddenBefore.Earlier = a.handed.Ops
+			}
+			a.handed.DeletedFrom = nil
+		}
 		// What the streaming part wrote is still this session's.
 		e.appended, e.handed = a.s.appended, a.s.changed
 		e.typed, e.settled = a.s.typedCells(e), map[cellKey]bool{}

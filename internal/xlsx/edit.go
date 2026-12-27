@@ -163,10 +163,11 @@ type Editor struct {
 	// lineOps are the rows, columns and sheets inserted, deleted or
 	// renamed, and out the file as last rendered, for the change report
 	// (see effects.go).
-	lineOps []LineOp
-	went    []Went // and with them all else that moved cells (see went.go)
-	nameOps []NameOp
-	out     []byte
+	lineOps      []LineOp
+	hiddenBefore *BeforeDeletion // sheets with hidden cells as opened (see effects.go)
+	went         []Went          // and with them all else that moved cells (see went.go)
+	nameOps      []NameOp
+	out          []byte
 	// earlier is what the session did before it settled its edits (see
 	// settleEdits), and opened the file it began with.
 	earlier []Effects

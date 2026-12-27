@@ -132,10 +132,36 @@ func (sh *sheetSight) hiddenBy(row, col int) int {
 	return lineAt(sh.cols, col)
 }
 
+// When the sheet itself went, every original cell went with it or
+// with a line taken away earlier. No need to replay all those edits
+// for every cell, unless some cells could have moved off the sheet.
+func deletionOn(sheet string, ops []xlsx.LineOp) (affected, whole bool) {
+	for _, op := range ops {
+		if op.Move {
+			return true, false
+		}
+		if strings.EqualFold(sheet, op.Sheet) {
+			switch {
+			case op.Gone:
+				return true, true
+			case op.Rename != "":
+				sheet = op.Rename
+			case op.N < 0:
+				affected = true
+			}
+		}
+	}
+	return affected, false
+}
+
 // deletedOutOfSight looks at the cells as they stood before this part of
 // a batch or script. Looking at the file left would count their neighbours
 // instead, and miss a filter that disappeared with its header.
-func (s *session) deletedOutOfSight(wb *grid.Workbook, ops []xlsx.LineOp) []outOfSight {
+func (s *session) deletedOutOfSight(before *xlsx.BeforeDeletion, ops []xlsx.LineOp) []outOfSight {
+	wb := before.Workbook
+	if len(before.Earlier) > 0 {
+		ops = slices.Concat(before.Earlier, ops)
+	}
 	// For a block, or many taken from the bottom up, the lines are still
 	// numbered as they were. Visit just those cells, once.
 	direct := true
@@ -145,11 +171,19 @@ func (s *session) deletedOutOfSight(wb *grid.Workbook, ops []xlsx.LineOp) []outO
 			break
 		}
 	}
+	check := ops
+	if direct {
+		check = ops[:1] // all deletions on the same sheet
+	}
 	order := map[string]int{}
 	sights := map[string]*sheetSight{}
 	var cells []sightCells
 	for i, sheet := range wb.Sheets {
-		if !sheet.Hidden && len(sheet.HiddenRows)+len(sheet.HiddenCols) == 0 || direct && !strings.EqualFold(ops[0].Sheet, sheet.Name) {
+		if !sheet.Hidden && len(sheet.HiddenRows)+len(sheet.HiddenCols) == 0 {
+			continue
+		}
+		affected, whole := deletionOn(sheet.Name, check)
+		if !affected {
 			continue
 		}
 		k := strings.ToLower(sheet.Name)
@@ -160,19 +194,28 @@ func (s *session) deletedOutOfSight(wb *grid.Workbook, ops []xlsx.LineOp) []outO
 			if why < 0 {
 				return
 			}
-			if !direct {
+			if !direct && !whole {
 				// An earlier edit may have put it in the way of a later
 				// deletion. Report its original address, not the new one.
 				p, name, ok := cellPos{k, row, col}, sheet.Name, true
 				for _, op := range ops {
 					if p, name, ok = opMove(op, p, name); !ok {
-						if op.N >= 0 {
-							return // gone with a sheet or written over
+						if !op.Gone && op.N >= 0 {
+							return // written over
 						}
 						break
 					}
 				}
 				if ok {
+					return
+				}
+			}
+			// A whole hidden sheet can hold millions of cells. Keep
+			// adjacent ones together, as for a range given a look.
+			if n := len(cells); n > 0 {
+				last := &cells[n-1]
+				if last.sheet == k && last.why == why && last.row == row && last.c2+1 == col {
+					last.c2 = col
 					return
 				}
 			}

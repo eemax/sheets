@@ -89,9 +89,9 @@ type Effects struct {
 	Results []ResultChange
 	Ops     []LineOp
 	Went    []Went // Ops, with what else moved cells (see went.go)
-	// DeletedFrom is the input to these line edits when some took lines
-	// away. Their hidden cells are gone by the time the next editor opens.
-	DeletedFrom *grid.Workbook
+	// DeletedFrom has the sheets with hidden cells before lines or sheets
+	// were taken away. Those cells are gone when the next editor opens.
+	DeletedFrom *BeforeDeletion
 	// Looks are new cells and rows whose look departs from what is around
 	// them.
 	Looks []NewLook
@@ -263,14 +263,41 @@ func (e *Editor) effects() Effects {
 		ef.Results = append(ef.Results, e.res.effects...)
 	}
 	ef.Results = append(ef.Results, spillEffects(e.spilled)...)
-	ef.noteDeletions(e.wb)
+	if e.hiddenBefore != nil && (tookLines(ef.Ops) || tookLines(e.hiddenBefore.Earlier)) {
+		ef.DeletedFrom = e.hiddenBefore
+	}
 	return ef
 }
 
-func (ef *Effects) noteDeletions(wb *grid.Workbook) {
-	if slices.ContainsFunc(ef.Ops, func(op LineOp) bool { return op.N < 0 }) {
-		ef.DeletedFrom = wb
+// BeforeDeletion gives the original addresses of hidden cells. Earlier
+// holds the line edits before a handoff to the full editor, if any.
+type BeforeDeletion struct {
+	Workbook *grid.Workbook
+	Earlier  []LineOp
+}
+
+// The full editor removes sheets from its workbook and renames them in
+// place. Keep their original names and hiding for the report, without
+// copying rows. The streaming editor never removes or renames sheets.
+func hiddenSheets(wb *grid.Workbook) *BeforeDeletion {
+	var before *BeforeDeletion
+	for _, sh := range wb.Sheets {
+		if !sh.Hidden && len(sh.HiddenRows)+len(sh.HiddenCols) == 0 {
+			continue
+		}
+		if before == nil {
+			old := *wb
+			old.Sheets = nil
+			before = &BeforeDeletion{Workbook: &old}
+		}
+		old := *sh
+		before.Workbook.Sheets = append(before.Workbook.Sheets, &old)
 	}
+	return before
+}
+
+func tookLines(ops []LineOp) bool {
+	return slices.ContainsFunc(ops, func(op LineOp) bool { return op.N < 0 || op.Gone })
 }
 
 // Before is the file as the session opened it (nil for a new one), and
@@ -293,7 +320,9 @@ func (s *StreamEditor) Effects() []Effects { return []Effects{s.effects()} }
 func (s *StreamEditor) effects() Effects {
 	ef := Effects{Typed: s.typedAs.list(), Written: writtenCells(s.changed, nil, nil), Hid: s.filtered != nil, Looks: s.looks, Apart: slices.Concat(s.apart, s.unfilled), Kept: s.kept, Did: s.did}
 	ef.Ops, ef.Went = s.lineOps(), s.wentTo()
-	ef.noteDeletions(s.wb)
+	if tookLines(ef.Ops) {
+		ef.DeletedFrom = &BeforeDeletion{Workbook: s.wb}
+	}
 	if s.res != nil {
 		ef.Results = s.res.effects
 	}

@@ -38,9 +38,10 @@ var sightForms = map[string][]string{
 	"fmt":          {"fmt B", "fmt B --sheet Data"},
 	"sort":         {"sort B Data!A2:E9 B:desc"},
 	"cols insert":  {"cols insert B Deals[Half] '=[@Units]/2'"},
-	"script":       {"script B -e 'workbook.getWorksheet(\"Data\").getRange(\"C2:C6\").setValue(4)'", "script B -e 'workbook.getWorksheet(\"Data\").getRange(\"A2:C6\").getFormat().getFont().setBold(true)'"},
+	"script":       {"script B -e 'workbook.getWorksheet(\"Data\").getRange(\"C2:C6\").setValue(4)'", "script B -e 'workbook.getWorksheet(\"Data\").getRange(\"A2:C6\").getFormat().getFont().setBold(true)'", "script B -e 'workbook.getWorksheet(\"Data\").delete()'"},
 	"query":        {"query B 'SELECT Name FROM Data' --into Data!H2", "query B 'SELECT Name FROM Data' --into Away!A1"},
-	"do":           {"do B"},
+	"do":           {"do B", "do B 'sheet delete Data'"},
+	"sheet delete": {"sheet delete B Data", "sheet delete B Away", "sheet delete B Deals"},
 	"sheet redate": {"sheet redate B Data --months 1"},
 	"rows insert":  {"rows insert B Data!4", "rows insert B Deals!4"},
 	"rows delete":  {"rows delete B Data!3:3"},
@@ -52,10 +53,10 @@ var sightForms = map[string][]string{
 // what it does: nothing at all, or what is said there, which the test then allows it.
 // It is run over the hidden cells all the same; what stands before a ; is done first.
 var sightExempt = map[string][2]string{
-	"sheet add":    {"sheet add B New", ""},
-	"sheet copy":   {"sheet copy B Data Twin", ""},
-	"sheet delete": {"sheet delete B Deals", ""}, "sheet hide": {"sheet hide B Deals", ""}, "sheet show": {"sheet show B Away", ""},
-	"sheet move": {"sheet move B Data --last", ""}, "sheet rename": {"sheet rename B Away Off", ""},
+	"sheet add":  {"sheet add B New", ""},
+	"sheet copy": {"sheet copy B Data Twin", ""},
+	"sheet hide": {"sheet hide B Deals", ""}, "sheet show": {"sheet show B Away", ""},
+	"sheet move": {"sheet move B Data --last", ""}, "sheet rename": {"sheet rename B Away Off", "renamed"},
 	"rows group": {"rows group B Data!2:6", ""}, "rows ungroup": {"rows ungroup B Data!3:3", ""}, "rows fold": {"rows fold B Data!3:3", ""}, "rows unfold": {"rows unfold B Data!3:3", ""},
 	"cols group": {"cols group B Data!B:C", ""}, "cols ungroup": {"cols group B Data!B:C; cols ungroup B Data!B:C", ""}, "cols fold": {"cols group B Data!B:C; cols fold B Data!B:C", ""}, "cols unfold": {"cols group B Data!B:C; cols unfold B Data!B:C", ""},
 	"filter": {"filter B Data!A1:E9 State=Open", ""}, "view": {"view B Data --freeze B2", ""}, "name": {"name B Data!C2:C6 Total", ""},
@@ -146,7 +147,7 @@ func sightBook(t *testing.T, how string) []byte {
 
 // sightCellsOf is what each cell out of sight holds, looks like and is under, as
 // excelize reads it: nothing of the report is asked.
-func sightCellsOf(t *testing.T, data []byte) map[string]string {
+func sightCellsOf(t *testing.T, data []byte) (map[string]string, []string) {
 	t.Helper()
 	f, err := excelize.OpenReader(bytes.NewReader(data))
 	if err != nil {
@@ -155,7 +156,8 @@ func sightCellsOf(t *testing.T, data []byte) map[string]string {
 	defer f.Close()
 	out := map[string]string{}
 	looks := map[int]string{}
-	for _, sheet := range f.GetSheetList() {
+	sheets := f.GetSheetList()
+	for _, sheet := range sheets {
 		shown, _ := f.GetSheetVisible(sheet)
 		notes := map[string]string{}
 		cs, _ := f.GetComments(sheet)
@@ -228,7 +230,19 @@ func sightCellsOf(t *testing.T, data []byte) map[string]string {
 			}
 		}
 	}
-	return out
+	return out, sheets
+}
+
+// A sheet taken away leaves no cells in the new file to compare.
+// Look for its hidden values and formulas in the original instead.
+func sightGone(was map[string]string, left []string) (gone []string) {
+	for at, held := range was {
+		sheet, _, _ := strings.Cut(at, "!")
+		if !slices.Contains(left, sheet) && !strings.HasPrefix(held, "\x00\x00") {
+			gone = append(gone, at)
+		}
+	}
+	return gone
 }
 
 // Every command there is that changes cells out of sight says how many, and what
@@ -262,7 +276,7 @@ func TestEveryCommandSaysWhatIsOutOfSight(t *testing.T) {
 					break
 				}
 				how := ways[(i+k)%len(ways)]
-				was := sightCellsOf(t, books[how])
+				was, _ := sightCellsOf(t, books[how])
 				lists := map[string]string{}
 				for _, stream := range []string{"always", "never"} {
 					t.Setenv("SHEETS_STREAM", stream)
@@ -294,7 +308,8 @@ func TestEveryCommandSaysWhatIsOutOfSight(t *testing.T) {
 					if stream == "always" {
 						ran++
 					}
-					now, changed := sightCellsOf(t, after), []string{}
+					now, left := sightCellsOf(t, after)
+					var changed []string
 					for at, x := range now {
 						if y, there := was[at]; there && x != y || !there && c.Name != "table total" && c.Name != "rows insert" {
 							changed = append(changed, at)
@@ -305,7 +320,9 @@ func TestEveryCommandSaysWhatIsOutOfSight(t *testing.T) {
 						changed = nil
 					}
 					did := "changed"
-					if c.Name == "rows delete" || c.Name == "cols delete" {
+					if gone := sightGone(was, left); len(gone) > 0 {
+						did, changed = "deleted", gone
+					} else if c.Name == "rows delete" || c.Name == "cols delete" {
 						// What slid into their places doesn't count. Look for
 						// values and formulas on the lines before deletion.
 						did, changed = "deleted", nil
@@ -390,7 +407,7 @@ func sightNothing(t *testing.T, form, does string, books map[string][]byte) {
 		if raceSlow > 1 && how != "folded" {
 			continue
 		}
-		was := sightCellsOf(t, book)
+		was, _ := sightCellsOf(t, book)
 		for _, stream := range []string{"always", "never"} {
 			t.Setenv("SHEETS_STREAM", stream)
 			path := filepath.Join(t.TempDir(), "book.xlsx")
@@ -427,7 +444,10 @@ func sightNothing(t *testing.T, form, does string, books map[string][]byte) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			now := sightCellsOf(t, b)
+			now, left := sightCellsOf(t, b)
+			if gone := sightGone(was, left); does != "renamed" && len(gone) > 0 {
+				t.Errorf("%s, %s, stream %s: deleted hidden cells %v", form, how, stream, gone)
+			}
 			for at, x := range now {
 				y, there := was[at]
 				switch {
@@ -469,6 +489,7 @@ func TestDeletedOutOfSight(t *testing.T) {
 				return out
 			}
 			run(input, "write", file, "Stock!A1")
+			run("", "sheet", "add", file, "Keep")
 			run("", "filter", file, "Stock", "Type = In")
 			hold := []string{"rows", "delete", file, "Stock!3:4", "--dry-run"}
 			text := run("", hold...)
@@ -493,10 +514,18 @@ func TestDeletedOutOfSight(t *testing.T) {
 			check(run("", append(hold, "--json")...))
 			check(run("", "script", file, "-e", "workbook.getWorksheet('Stock').getRange('3:4').delete()", "--dry-run", "--json"))
 			check(run("", "script", file, "-e", "const s = workbook.getWorksheet('Stock'); s.getRange('3:4').delete(); s.getRange('C2').setNumberFormat('0.00')", "--dry-run", "--json"))
+			check(run("", "sheet", "delete", file, "Stock", "--dry-run", "--json"))
+			check(run("", "script", file, "-e", "workbook.getWorksheet('Stock').delete()", "--dry-run", "--json"))
+			check(run("", "script", file, "-e", "const s = workbook.getWorksheet('Stock'); s.setName('Old'); s.delete()", "--dry-run", "--json"))
+			check(run("", "script", file, "-e", "const s = workbook.getWorksheet('Stock'); s.getRange('3:3').delete(); s.delete()", "--dry-run", "--json"))
+			if out := run("", "sheet", "delete", file, "Keep", "--dry-run"); strings.Contains(out, "out of sight:") {
+				t.Error(out)
+			}
 			if out := run("", "rows", "delete", file, "Stock!2", "--dry-run"); strings.Contains(out, "out of sight:") {
 				t.Error(out)
 			}
 			run("", "filter", file, "Stock", "--clear")
+			check(run("filter Stock 'Type = In'\nsheet delete Stock\n", "do", file, "--dry-run", "--json"))
 			check(run("filter Stock 'Type = In'\nrows delete Stock!3:4\n", "do", file, "--json"))
 		})
 	}
