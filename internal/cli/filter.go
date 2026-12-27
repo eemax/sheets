@@ -389,7 +389,7 @@ func cliSheetName(name string) string { return "sheet " + grid.QuoteSheet(name) 
 
 // tableNamed is the Excel table a target names, alone or as Name[...].
 func tableNamed(wb *grid.Workbook, ref string) string {
-	name, _, _ := strings.Cut(strings.TrimSpace(ref), "[")
+	name, _, _ := strings.Cut(ref, "[")
 	if wb.Sheet(ref) != nil {
 		return ""
 	}

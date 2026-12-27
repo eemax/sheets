@@ -417,7 +417,7 @@ func sortTarget(wb *grid.Workbook, ref string) (sheet string, r grid.Range, head
 	name, rg, err := analyze.Resolve(wb, ref)
 	if err != nil || rg == nil {
 		// A sheet or an Excel table named alone: its data rows.
-		n2, r2, err2 := analyze.Resolve(wb, strings.TrimSpace(ref)+"[#Data]")
+		n2, r2, err2 := analyze.Resolve(wb, ref+"[#Data]")
 		if err2 != nil {
 			if err != nil {
 				return "", grid.Range{}, 0, err

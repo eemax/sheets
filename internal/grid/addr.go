@@ -197,22 +197,24 @@ type Ref struct {
 // a bare word like "Q1" may be either a sheet or a cell, isSheet is consulted
 // first for bare words.
 func ParseRef(s string, isSheet func(string) bool) (Ref, error) {
-	if isSheet != nil && s != "" && isSheet(s) {
-		return Ref{Sheet: s}, nil // one that ends in a space too
+	// A sheet's own name wins, even one that ends in "!" or looks like a cell.
+	if isSheet != nil && s != "" {
+		if isSheet(s) {
+			return Ref{Sheet: s}, nil
+		}
+		if name := unquoteSheet(s); name != s && isSheet(name) {
+			return Ref{Sheet: name}, nil
+		}
 	}
-	s = strings.TrimSpace(s)
-	if s == "" {
+	// Spaces around the cells are harmless (ParseRange trims them).
+	// Those around a sheet name are part of the name, even on a new sheet.
+	if strings.TrimSpace(s) == "" {
 		return Ref{}, nil
-	}
-	// A sheet's own name wins, even one that ends in "!" or looks like a
-	// cell.
-	if isSheet != nil && isSheet(unquoteSheet(s)) {
-		return Ref{Sheet: unquoteSheet(s)}, nil
 	}
 	if i := strings.LastIndex(s, "!"); i >= 0 {
 		sheet := unquoteSheet(s[:i])
 		rest := s[i+1:]
-		if rest == "" {
+		if strings.TrimSpace(rest) == "" {
 			return Ref{Sheet: sheet}, nil
 		}
 		r, err := ParseRange(rest)

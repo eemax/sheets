@@ -17,9 +17,6 @@ import (
 //	Sales[#Headers]              the header row (#Data, #Totals, #All)
 //	Sales[[#Totals],[Units]]     one cell of the total row
 func Resolve(wb *grid.Workbook, ref string) (sheet string, r *grid.Range, err error) {
-	if wb.Sheet(ref) == nil { // a sheet's name may end in a space
-		ref = strings.TrimSpace(ref)
-	}
 	if name, inner, ok := structured(ref); ok && wb.Sheet(ref) == nil {
 		t, err := findTable(wb, name, inner)
 		if err != nil {
@@ -51,6 +48,7 @@ func Resolve(wb *grid.Workbook, ref string) (sheet string, r *grid.Range, err er
 
 // structured splits Name[...] into the name and what the brackets hold.
 func structured(ref string) (name, inner string, ok bool) {
+	ref = strings.TrimRight(ref, " \t\r\n")
 	i := strings.IndexByte(ref, '[')
 	if i <= 0 || !strings.HasSuffix(ref, "]") {
 		return "", "", false
@@ -66,7 +64,7 @@ func structured(ref string) (name, inner string, ok bool) {
 // writes it, for what is to go on meaning the table's cells as it grows;
 // false for anything else, a sheet's plain table too.
 func TableRef(wb *grid.Workbook, ref string) (string, bool) {
-	name, inner, ok := structured(strings.TrimSpace(ref))
+	name, inner, ok := structured(ref)
 	if !ok || wb.Sheet(ref) != nil {
 		return "", false
 	}
@@ -337,7 +335,7 @@ func unescapeItem(s string) string {
 // reference names, when it names columns' data rows (Sales[Revenue]) of a
 // table with a total row.
 func TotalsUnder(wb *grid.Workbook, ref string) (sheet string, r grid.Range, ok bool) {
-	name, inner, isTable := structured(strings.TrimSpace(ref))
+	name, inner, isTable := structured(ref)
 	if !isTable || wb.Sheet(ref) != nil {
 		return "", grid.Range{}, false
 	}

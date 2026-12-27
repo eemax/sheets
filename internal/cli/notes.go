@@ -199,8 +199,8 @@ links of the workbook or a target.
 				return err
 			}
 			ref := grid.FormatRef(sheet, grid.Range{R1: row, C1: col, R2: row, C2: col})
-			addr := strings.TrimSpace(args[2])
-			if addr == "" {
+			addr := args[2]
+			if strings.TrimSpace(addr) == "" {
 				if err := ed.SetLink(sheet, row, col, nil, ""); err != nil {
 					return err
 				}
@@ -237,6 +237,8 @@ func linkTarget(wb *grid.Workbook, addr string) (*grid.Link, error) {
 			return &grid.Link{Location: grid.QuoteSheet(s.Name) + "!" + p.Range.String()}, nil
 		}
 	}
+	addr = strings.TrimSpace(addr)
+	place = strings.TrimPrefix(addr, "#")
 	for _, n := range wb.Names {
 		if strings.EqualFold(n.Name, place) {
 			return &grid.Link{Location: n.Name}, nil

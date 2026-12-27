@@ -70,7 +70,8 @@ func lists(wb *grid.Workbook, s *grid.Sheet) []listed {
 // called finds the Excel table an append names in place of a sheet: Sales, or
 // Sales[#All] where a sheet has the name too.
 func called(wb *grid.Workbook, ref string) (sheet, table string, plain bool, err error) {
-	name, inner, bracket := strings.Cut(strings.TrimSpace(ref), "[")
+	name, inner, bracket := strings.Cut(ref, "[")
+	inner = strings.TrimSpace(inner)
 	for _, s := range wb.Sheets {
 		for _, t := range s.Tables {
 			if !strings.EqualFold(t.Name, name) {
