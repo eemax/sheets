@@ -16,12 +16,15 @@ import (
 // compares. In a sheet a text among numbers is "n/a" or "tbd", which is neither. So a query
 // is given with these around what may be such a text; a person never sees them (unwrapped).
 const (
-	asNumber  = "sheets_num"  // a number, or a text that reads as one; else NULL
-	asDay     = "sheets_day"  // a date or a time; else NULL
-	asLeading = "sheets_lead" // what CAST finds a number in; else NULL
-	wordsLast = "sheets_last" // the key before one of a sort: words after numbers and dates
-	ours      = "sheets_"     // before round, which is Excel's then
-	divided   = "*1.0/"       // 3/4 is 0.75, as in a sheet, and not 0
+	asNumber   = "sheets_num"      // a number, or a text that reads as one; else NULL
+	asSelector = "sheets_selector" // like asNumber but words have a CASE arm of their own
+	wordBranch = " WHEN " + asSelector + "('') THEN NULL "
+	asElse     = "sheets_else" // no numeric match, and no word in a WHEN
+	asDay      = "sheets_day"  // a date or a time; else NULL
+	asLeading  = "sheets_lead" // what CAST finds a number in; else NULL
+	wordsLast  = "sheets_last" // the key before one of a sort: words after numbers and dates
+	ours       = "sheets_"     // before round, which is Excel's then
+	divided    = "*1.0/"       // 3/4 is 0.75, as in a sheet, and not 0
 )
 
 func init() {
@@ -35,6 +38,26 @@ func init() {
 			return numberIn(s)
 		}
 		return noBlob(v)
+	})
+	one(asSelector, func(v driver.Value) driver.Value {
+		if s, ok := v.(string); ok {
+			if n := numberIn(s); n != nil {
+				return n
+			}
+			return ""
+		}
+		return noBlob(v)
+	})
+	sqlite.MustRegisterDeterministicScalarFunction(asElse, -1, func(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
+		for i, v := range args {
+			if i == len(args)-1 {
+				return v, nil
+			}
+			if s, ok := v.(string); ok && numberIn(s) == nil {
+				break
+			}
+		}
+		return nil, nil
 	})
 	one(asDay, func(v driver.Value) driver.Value {
 		if s, ok := v.(string); ok && isMoment(s) {
@@ -139,8 +162,9 @@ var ourRound = regexp.MustCompile(`(?i)\b` + ours + `(round)\b`)
 
 // unwrapped has SQL, or what SQLite says of it, as the person wrote it.
 func unwrapped(text string) string {
+	text = strings.ReplaceAll(text, wordBranch, "")
 	text = ourRound.ReplaceAllString(strings.ReplaceAll(text, divided, "/"), "$1")
-	for _, fn := range []string{wordsLast, asNumber, asDay, asLeading} {
+	for _, fn := range []string{wordsLast, asSelector, asElse, asNumber, asDay, asLeading} {
 		for from := 0; ; {
 			i := strings.Index(text[from:], fn+"(")
 			if i < 0 {
@@ -148,8 +172,11 @@ func unwrapped(text string) string {
 			}
 			i += from
 			depth, end := 0, -1
+			inside := i + len(fn) + 1
 			eachToken(text[i:], func(at int, _ string, _ bool, c byte) {
 				switch {
+				case fn == asElse && c == ',' && depth == 1 && end < 0:
+					inside = i + at + 1
 				case c == '(':
 					depth++
 				case c == ')' && end < 0:
@@ -158,7 +185,6 @@ func unwrapped(text string) string {
 					}
 				}
 			})
-			inside := i + len(fn) + 1
 			if fn == wordsLast && end >= 0 {
 				text = text[:i] + strings.TrimPrefix(text[end+1:], ", ")
 			} else if end < 0 {

@@ -538,58 +538,6 @@ func (l *looked) calculated(s span) {
 	l.wrap(s, asNumber)
 }
 
-func (l *looked) compared(a, b span, equality bool) {
-	// Look inside brackets, but wrap the whole operand: it may be a subquery.
-	operand := func(s span) (stands, []*source) {
-		v := l.bare(s)
-		if l.ts[v.from].is("select") {
-			if rows := l.selects(v.from, v.to+1); len(rows) == 1 && len(rows[0]) == 1 {
-				v = l.bare(rows[0][0].value)
-			}
-		}
-		if v.from < v.to && l.unsigned(v.from) == v.to && l.ts[v.to].kind == '0' {
-			return isNumber, nil
-		}
-		if l.chooses(v) {
-			if of := l.wordy(v); slices.ContainsFunc(of, (*source).mixed) {
-				return isMixed, of
-			}
-		}
-		return l.sortOf(v)
-	}
-	ka, sa := operand(a)
-	kb, sb := operand(b)
-	quotedNumber := func(s span) bool {
-		v := l.bare(s)
-		return v.from == v.to && l.ts[v.to].kind == '\'' && numberIn(l.ts[v.to].low) != nil
-	}
-	// Equality also matches words, including keys in a join. Only change it
-	// where a mixed column is being compared with a number.
-	if equality && !(ka == isMixed && (kb == isNumber || quotedNumber(b)) ||
-		kb == isMixed && (ka == isNumber || quotedNumber(a))) {
-		return
-	}
-	one := func(k, other stands, s, o span, of []*source) {
-		number := other == isNumber || other == isMixed || other == unsure && k == isMixed ||
-			other == isText && k == isMixed && quotedNumber(o)
-		switch {
-		case k == isNumber, k == isMoments:
-		case k == isText && l.ts[l.bare(s).to].kind == '\'':
-			if other == isMixed && quotedNumber(s) {
-				l.wrap(s, asNumber)
-			}
-		case k == isDays && !number:
-			l.passes(of)
-			l.wrap(s, asDay)
-		case number:
-			l.passes(of)
-			l.wrap(s, asNumber)
-		}
-	}
-	one(ka, kb, a, b, sa)
-	one(kb, ka, b, a, sb)
-}
-
 // rewrite has the SQL take texts for no number, and divide as a sheet does.
 func (l *looked) rewrite() {
 	for i, t := range l.ts {
@@ -609,20 +557,32 @@ func (l *looked) rewrite() {
 				l.calculated(right)
 			}
 		case t.is("<", ">", "<=", ">=", "<>", "!=", "=", "=="):
-			left, ok := l.before(i - 1)
+			left, ok := l.leftOperand(i - 1)
 			right, ok2 := l.after(l.unsigned(i + 1))
 			if ok && ok2 {
-				l.compared(left, right, t.is("<>", "!=", "=", "=="))
+				l.compared(l.operand(left), l.operand(right), t.is("<>", "!=", "=", "=="))
 			}
+		case t.is("in"):
+			l.in(i)
+		case t.is("case"):
+			l.simpleCase(i)
+		case t.is("is"):
+			l.isNot(i)
 		case t.is("between"):
 			end := i - 1
 			if end >= 0 && l.ts[end].is("not") {
 				end--
 			}
-			left, ok := l.before(end)
+			left, ok := l.leftOperand(end)
 			right, ok2 := l.after(l.unsigned(i + 1))
 			if ok && ok2 {
-				l.compared(left, right, false)
+				a := l.operand(left)
+				l.compared(a, l.operand(right), false)
+				if and := right.to + 1; and < len(l.ts) && l.ts[and].is("and") {
+					if high, ok := l.after(l.unsigned(and + 1)); ok {
+						l.compared(a, l.operand(high), false)
+					}
+				}
 			}
 		case t.is("distinct") && i > 0 && l.ts[i-1].is("select"),
 			t.is("intersect", "except"), t.is("union") && i+1 < len(l.ts) && !l.ts[i+1].is("all"):
