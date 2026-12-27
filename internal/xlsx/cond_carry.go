@@ -216,7 +216,8 @@ func (e *Editor) carryConds(was *condSection, c condCarry) (func() error, error)
 			if !slices.ContainsFunc(p.cells, func(x grid.Range) bool { return len(without(x, rs, true)) > 0 }) {
 				continue // they are on it
 			}
-			if all := joinRanges(append(slices.Clone(rs), p.cells...)); len(all) <= len(rs) {
+			if all := joinRanges(append(slices.Clone(rs), p.cells...)); len(all) <= len(rs) &&
+				sameAt(elFormulas(p.el), topLeft(rs), topLeft(p.cells)) {
 				(*list)[at] = withSqref((*list)[at], func(string) string { return sqrefOfRanges(all) })
 				for _, o := range parted {
 					if !p.ext && strings.EqualFold(o.Sheet, c.to) && sameCells(o.Areas, rs) {
@@ -419,6 +420,17 @@ func ruleBody(el []byte) []byte {
 	return withSqref(bytes.Clone(el), func(string) string { return "" })
 }
 
+// Identical text at two origins need not mean the same rule. Join them
+// only when one can be written for the other's cell without a change.
+func sameAt(fs []string, a, b [2]int) bool {
+	for _, f := range fs {
+		if formula.Shift(f, a[0]-b[0], a[1]-b[1]) != f {
+			return false
+		}
+	}
+	return true
+}
+
 // topLeft is the cell a rule's formulas are written for: the top row and left
 // column of all its ranges, whichever Excel lists first (it wrote
 // "A3:C3 A5:C6 A4 C4 A2 C2" with a formula for A2: cond-copy-over).
@@ -531,23 +543,32 @@ func (e *Editor) copyValidations(sheet string, dvs []*excelize.DataValidation, s
 	if err != nil {
 		return err
 	}
-	dr, dc := dst[0].R1-src.R1, dst[0].C1-src.C1
 	joined := false
 	for _, dv := range dvs {
+		areas := sqrefRanges(dv.Sqref)
 		var cells []grid.Range
 		for _, d := range dst {
-			for _, x := range sqrefRanges(dv.Sqref) {
+			for _, x := range areas {
 				cells = append(cells, without(grid.Range{R1: x.R1 + d.R1 - src.R1, C1: x.C1 + d.C1 - src.C1, R2: x.R2 + d.R1 - src.R1, C2: x.C2 + d.C1 - src.C1}, own, true)...)
 			}
 		}
 		if len(cells) == 0 {
 			continue
 		}
+		// With rules alone the first cell pasted may have kept its own
+		// validation. Write the formulas for the first that took this one.
+		dr, dc := cells[0].R1-areas[0].R1, cells[0].C1-areas[0].C1
 		c := *dv
 		c.Formula1 = escapeXML(formula.Shift(unescapeXML(dv.Formula1), dr, dc))
 		c.Formula2 = escapeXML(formula.Shift(unescapeXML(dv.Formula2), dr, dc))
 		says := func(d excelize.DataValidation) excelize.DataValidation { d.Sqref = ""; return d }
-		if i := slices.IndexFunc(now, func(o *excelize.DataValidation) bool { return reflect.DeepEqual(says(*o), says(c)) }); i >= 0 {
+		if i := slices.IndexFunc(now, func(o *excelize.DataValidation) bool {
+			if !reflect.DeepEqual(says(*o), says(c)) {
+				return false
+			}
+			first, err := firstRange(o.Sqref)
+			return err == nil && sameAt(dvFormulas(&c), [2]int{first.R1, first.C1}, [2]int{cells[0].R1, cells[0].C1})
+		}); i >= 0 {
 			now[i].Sqref, joined = sqrefOfRanges(joinRanges(append(sqrefRanges(now[i].Sqref), cells...))), true
 			continue
 		}

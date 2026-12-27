@@ -262,6 +262,11 @@ func (e *Editor) Validations(sheet string) ([]Validation, error) {
 	if err != nil {
 		return nil, err
 	}
+	if len(e.patches.dvOrder[sheet]) > 0 {
+		// A cut already brought the extension's rules into the main list.
+		dvs, err := e.validationsNow(sheet)
+		return describeValidations(dvs), err
+	}
 	return validations(e.f.beside(), sheet)
 }
 
@@ -301,27 +306,51 @@ func (e *Editor) ClearValidation(sheet string, r *grid.Range) (int, error) {
 // excelize puts the columns of every rule on the sheet in map order as it
 // does, another on each run, and a rule's formulas read from the first cell
 // of its first range: so the order each rule had is noted, for reading them
-// (see validationsNow) and saving them (see orderValidations).
+// (see validationsNow) and saving them (see orderValidations). Move both
+// formulas to the first remaining cell before excelize forgets the old one.
 func (e *Editor) cutValidations(sheet string, dvs []*excelize.DataValidation, r grid.Range) error {
-	if err := e.f.beside().DeleteDataValidation(sheet, r.String()); err != nil {
+	ws, err := e.worksheet(sheet)
+	if err != nil {
 		return err
 	}
-	order := e.patches.dvOrder[sheet]
-	if order == nil {
-		order = map[string]string{}
-		e.patches.dvOrder[sheet] = order
+	own := ws.FieldByName("DataValidations")
+	if own.IsNil() || own.Elem().FieldByName("DataValidation").Len() != len(dvs) {
+		return fmt.Errorf("cannot identify the validations on %s to shorten them", sheet)
 	}
-	for _, dv := range dvs {
-		var left []string
-		for _, x := range sqrefRanges(dv.Sqref) {
-			for _, y := range subtract(x, r) {
-				left = append(left, y.String())
+	list := own.Elem().FieldByName("DataValidation")
+	order := map[string]string{}
+	var shifts []func()
+	for i, dv := range dvs {
+		rs := sqrefRanges(dv.Sqref)
+		var left []grid.Range
+		for _, x := range rs {
+			left = append(left, subtract(x, r)...)
+		}
+		if len(left) == 0 {
+			continue
+		}
+		sqref := sqrefOfRanges(left)
+		order[cellsKey(sqref)] = sqref
+		dr, dc := left[0].R1-rs[0].R1, left[0].C1-rs[0].C1
+		if dr == 0 && dc == 0 {
+			continue
+		}
+		for k, was := range dvFormulas(dv) {
+			if now := formula.Shift(was, dr, dc); now != was {
+				if strings.Count(now, "#REF!") > strings.Count(was, "#REF!") {
+					return fmt.Errorf("shortening the validation on %s!%s would shift a reference off the sheet; clear the whole rule and set it again", sheet, dv.Sqref)
+				}
+				name := [2]string{"Formula1", "Formula2"}[k]
+				text := list.Index(i).Elem().FieldByName(name).Elem().FieldByName("Content")
+				shifts = append(shifts, func() { text.SetString(escapeXML(now)) })
 			}
 		}
-		sqref := strings.Join(left, " ")
-		order[cellsKey(sqref)] = sqref
 	}
-	return nil
+	for _, shift := range shifts {
+		shift()
+	}
+	e.patches.dvOrder[sheet] = order
+	return e.f.beside().DeleteDataValidation(sheet, r.String())
 }
 
 // cellsKey is the same for any two lists of ranges over the same cells,
@@ -368,7 +397,20 @@ func (e *Editor) validationsNow(sheet string) ([]*excelize.DataValidation, error
 	if _, ws, perr := e.worksheetPart(sheet); perr == nil {
 		n := 0
 		if own := ws.FieldByName("DataValidations"); !own.IsNil() {
-			n = own.Elem().FieldByName("DataValidation").Len()
+			list := own.Elem().FieldByName("DataValidation")
+			n = list.Len()
+			// GetDataValidations decodes some entities, but adding a
+			// validation again (for example, when joining copies) takes
+			// XML. Keep the original spelling until a formula changes.
+			for i, dv := range dvs[:min(n, len(dvs))] {
+				item := list.Index(i).Elem()
+				if p := item.FieldByName("Formula1"); !p.IsNil() {
+					dv.Formula1 = p.Elem().FieldByName("Content").String()
+				}
+				if p := item.FieldByName("Formula2"); !p.IsNil() {
+					dv.Formula2 = p.Elem().FieldByName("Content").String()
+				}
+			}
 		}
 		dvs = dvs[:min(n, len(dvs))]
 	}
