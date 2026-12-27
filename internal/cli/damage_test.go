@@ -1,0 +1,124 @@
+package cli
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/eemax/sheets/internal/words"
+	"github.com/eemax/sheets/internal/xlsx"
+)
+
+// Check and the editors have to agree even if the XML stops between
+// complete rows, and even if the edit is of a different sheet.
+func TestDamageStopsEdits(t *testing.T) {
+	t.Setenv("SHEETS_UNDO", "off")
+	dir := t.TempDir()
+	src, dst := filepath.Join(dir, "good.xlsx"), filepath.Join(dir, "book.xlsx")
+	if out, code := runCLI("", "set", src, "Stock!A1", "Item", "Stock!A2", "Pear", "Other!B1", "=1+1"); code != 0 {
+		t.Fatal(out)
+	}
+	for _, how := range []string{"cut", "mismatch", "twice"} {
+		rewriteSheet(t, src, dst, func(sheet []byte) []byte {
+			end := bytes.Index(sheet, []byte("</row>")) + len("</row>")
+			switch how {
+			case "cut":
+				return sheet[:end]
+			case "mismatch":
+				return bytes.Replace(sheet, []byte("</row>"), []byte("</other>"), 1)
+			}
+			return bytes.Join([][]byte{sheet[:end], sheet[bytes.Index(sheet, []byte("<row ")):]}, nil)
+		})
+		was, err := os.ReadFile(dst)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if out, code := runCLI("", "check", dst, "--json"); code != 1 || strings.Count(out, "Stock is damaged") != 1 || !strings.Contains(out, `"rule":"broken-rows"`) {
+			t.Errorf("%s check: %d %s", how, code, out)
+		}
+		if out, code := runCLI("", "read", dst, "Stock!A1"); code != 0 || !strings.Contains(out, "Item") {
+			t.Errorf("%s: cannot recover the first cell: %d %s", how, code, out)
+		}
+		st := xlsx.NewState(was)
+		for _, editor := range []string{"always", "never"} {
+			t.Setenv("SHEETS_STREAM", editor)
+			for _, args := range [][]string{{"set", dst, "Stock!C1", "3"}, {"set", dst, "Other!C1", "4"}, {"check", dst, "--fix"}} {
+				if out, code := runCLI("", args...); code != 1 || !strings.Contains(out, "Stock is damaged") {
+					t.Errorf("%s %s %s: %d %s", how, editor, args, code, out)
+				}
+			}
+			if _, err := RunHeld("book.xlsx", st, []HeldStep{{Args: []string{"style", "Other!A1", "bold"}}}); err == nil || !strings.Contains(err.Error(), "Stock is damaged") {
+				t.Errorf("%s %s held: %v", how, editor, err)
+			}
+			if now, err := os.ReadFile(dst); err != nil || !bytes.Equal(now, was) {
+				t.Fatalf("%s %s changed the file: %v", how, editor, err)
+			}
+		}
+	}
+}
+
+// Try one edit of every kind, including the changes to parts of the
+// package that need neither editor. No command may even start saving.
+func TestDamageEveryCommand(t *testing.T) {
+	t.Setenv("SHEETS_UNDO", "off")
+	t.Setenv("SHEETS_STREAM", "always")
+	file := filepath.Join(t.TempDir(), "book.xlsx")
+	if err := os.WriteFile(file, sightBook(t, "by hand"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if out, code := runCLI("", "chart", "add", file, "Data!A1:C9", "--type", "bar", "--at", "H2"); code != 0 {
+		t.Fatal(out)
+	}
+	rezip(t, file, func(name, part string) string {
+		if name == "xl/worksheets/sheet3.xml" {
+			return strings.Replace(part, "</row>", "</other>", 1)
+		}
+		return part
+	})
+	was, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	forms := []string{"validate B Data!D2:D9 --source '=Data!$A$2:$A$4'"}
+	for _, c := range Commands() {
+		switch c.Name {
+		case "read", "info", "peek", "find", "chart list", "diff", "lint", "agent-docs", "functions", "convert", "render":
+			continue // not an edit of the workbook
+		case "chart set":
+			forms = append(forms, "chart set B Data!H2 --title Units")
+		case "chart delete":
+			forms = append(forms, "chart delete B Data!H2")
+		case "check":
+			forms = append(forms, "check B --fix")
+		default:
+			if list := sightForms[c.Name]; len(list) > 0 {
+				forms = append(forms, list[0])
+			} else if form := sightExempt[c.Name][0]; form != "" {
+				parts := strings.Split(form, "; ")
+				forms = append(forms, parts[len(parts)-1])
+			} else {
+				t.Errorf("no example for %s", c.Name)
+			}
+		}
+	}
+	for _, form := range forms {
+		args, err := words.Texts(form)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, a := range args {
+			if a == "B" {
+				args[i] = file
+				break
+			}
+		}
+		if out, code := runCLI(sightInput[form], args...); code != 1 || !strings.Contains(out, "Away is damaged") {
+			t.Errorf("%s: exit %d: %s", form, code, out)
+		}
+		if now, err := os.ReadFile(file); err != nil || !bytes.Equal(was, now) {
+			t.Fatalf("%s changed the file: %v", form, err)
+		}
+	}
+}

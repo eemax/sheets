@@ -365,13 +365,13 @@ func (a *app) checkFile(path string, fix bool) (*checkResult, *xlsx.CheckResult,
 	} else {
 		own = append(own, fixable(cr.Changes)...)
 	}
-	if cr.FixError != "" {
+	if cr.FixError != "" && len(wb.Torn) == 0 {
 		own = append(own, checkFinding{Rule: "fix-failed", Severity: lint.Error,
 			Message: "sheets cannot work out what --fix would store, so the results above are not checked: " + cr.FixError})
 	}
 	for _, sheet := range wb.Torn {
 		own = append(own, checkFinding{Rule: "broken-rows", Severity: lint.Error, Sheet: sheet,
-			Message: grid.QuoteSheet(sheet) + " is damaged: a row or cell of it does not end, or stands in none. Excel would offer to repair the file, and may then leave out what sheets reads here (sheets does not edit it)"})
+			Message: xlsx.BrokenRows(sheet)})
 	}
 	own = append(refusedFindings(refused), own...)
 	own = append(own, untoldFindings(wb, own)...)

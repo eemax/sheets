@@ -171,6 +171,9 @@ func formatBytes(data []byte, opts FormatOptions) (*formatter, *FormatResult, er
 	if err != nil {
 		return nil, nil, err
 	}
+	if err := damage(wb); err != nil {
+		return nil, nil, err
+	}
 	for _, name := range opts.Sheets {
 		if wb.Sheet(name) == nil {
 			return nil, nil, fmt.Errorf("sheet %q not found (sheets: %s)", name, strings.Join(wb.SheetNames(), ", "))

@@ -211,10 +211,27 @@ func (p *pkg) saveParts(path string, data []byte, parts map[string][]byte, dryRu
 	return out, saveWhole(path, out, dryRun)
 }
 
+// readForParts is for edits of package parts that go through neither
+// editor. They must not repack a workbook the editors would refuse.
+func readForParts(path string) ([]byte, *grid.Workbook, error) {
+	data, err := readFile(path)
+	if err != nil {
+		return nil, nil, err
+	}
+	wb, err := ReadBytes(data)
+	if err == nil {
+		err = damage(wb)
+	}
+	if err != nil {
+		return nil, nil, fmt.Errorf("%s: %w", path, err)
+	}
+	return data, wb, nil
+}
+
 // DeleteChart takes the chart anchored at a cell off its sheet, and the parts
 // that were there for it alone out of the file.
 func DeleteChart(path, sheet, cell string, dryRun bool) (*ChartChange, error) {
-	data, err := readFile(path)
+	data, _, err := readForParts(path)
 	if err != nil {
 		return nil, err
 	}
@@ -352,7 +369,7 @@ func (p *pkg) usedPart(low string, parts map[string][]byte) bool {
 
 // SetChart gives a chart that is there other data, series or a title.
 func SetChart(path, sheet, cell string, ed ChartEdit, dryRun bool) (*ChartChange, error) {
-	data, err := readFile(path)
+	data, wb, err := readForParts(path)
 	if err != nil {
 		return nil, err
 	}
@@ -368,7 +385,7 @@ func SetChart(path, sheet, cell string, ed ChartEdit, dryRun bool) (*ChartChange
 	if err != nil {
 		return nil, err
 	}
-	if done, res, err := p.setHouse(path, data, houseChart{sheet: sheet, cell: cell, part: part, drawing: drawing, anchor: anchor}, ed, dryRun); done || err != nil {
+	if done, res, err := p.setHouse(path, data, wb, houseChart{sheet: sheet, cell: cell, part: part, drawing: drawing, anchor: anchor}, ed, dryRun); done || err != nil {
 		return res, err
 	}
 	if !chartRoot.Match(b) || bytes.Contains(b, []byte("drawing/2014/chartex")) {

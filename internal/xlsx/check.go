@@ -212,6 +212,19 @@ func ownResults(path string, data []byte, p *pkg, was *CheckResult, opts CheckOp
 	return res, nil
 }
 
+// BrokenRows is both the finding of check and the reason not to edit. Even
+// an edit on another sheet can rewrite these rows, losing what was there.
+func BrokenRows(sheet string) string {
+	return grid.QuoteSheet(sheet) + " is damaged: its XML is incomplete or mismatched, or rows or cells are misplaced or repeated. Sheets cannot safely edit this workbook. Repair a copy in Excel first and check what it kept"
+}
+
+func damage(wb *grid.Workbook) error {
+	if len(wb.Torn) > 0 {
+		return errors.New(BrokenRows(wb.Torn[0]))
+	}
+	return nil
+}
+
 func checkResults(path string, data []byte, before *grid.Workbook, opts CheckOptions) (*CheckResult, error) {
 	var err error
 	res := &CheckResult{Before: before, After: before}
@@ -237,6 +250,11 @@ func checkResults(path string, data []byte, before *grid.Workbook, opts CheckOpt
 				res.Stale++
 			}
 		})
+	}
+	// No results can be vouched for or restored from a partial reading.
+	if err := damage(before); err != nil {
+		res.FixError = err.Error()
+		return res, nil
 	}
 	// Excel's results against the calculator's, before anything reads
 	// the workbook's values (which computes the missing ones into it).
@@ -707,6 +725,9 @@ func SaveData(path string, data []byte) error { return writeAtomic(path, data) }
 // SaveFixed writes a workbook check fixed. In memory it keeps in mind that there was no time
 // for some results, as after any edit, though that be all there is to keep.
 func SaveFixed(path string, res *CheckResult) error {
+	if err := damage(res.Before); err != nil {
+		return err
+	}
 	b := held(path)
 	switch {
 	case b != nil && res.Late:

@@ -49,6 +49,7 @@ type rowsRead struct {
 	lay   *layout
 	base  int // the row before its first
 	last  int // the last row wanted
+	next  int // the first row in the next piece; zero at the end of the part
 	sight *sightPart
 	// For who reads the sheet before all of it is there (see early.go): its rows as
 	// they were when it was read, and the last of them.
@@ -158,6 +159,7 @@ func (p *pkg) worksheet(name string, last int, sh *grid.Sheet, lay *layout, sst 
 		kept, shared = buf[at:], defs
 		first, _ := tagAttr(kept[:bytes.IndexByte(kept, '>')], "r")
 		row := atoi(first)
+		rd.next = row
 		rowsTurn <- struct{}{}
 		wg.Go("a piece of a sheet", func() {
 			if read(rd, scannerOf(b)) != nil || !sighted {
@@ -284,7 +286,9 @@ func cutRows(b []byte, before map[string]sharedFormula) (at int, shared map[stri
 			return 0, nil, false
 		}
 	}
-	if n, has := tagAttr(b[at:at+end], "r"); !has || atoi(n) < 1 {
+	// A piece after the first has a positive base. A second row 1
+	// must be read with what came before, not as another first piece.
+	if n, has := tagAttr(b[at:at+end], "r"); !has || atoi(n) <= 1 {
 		return 0, nil, false
 	}
 	shared = before

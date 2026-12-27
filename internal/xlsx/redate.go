@@ -40,7 +40,7 @@ type RedateResult struct {
 // rules of the month (quarter) move, not one that names other days.
 // Rules that read a cell, and the cells, stay.
 func Redate(path, sheet string, months int, dryRun bool) (*RedateResult, error) {
-	data, err := readFile(path)
+	data, _, err := readForParts(path)
 	if err != nil {
 		return nil, err
 	}

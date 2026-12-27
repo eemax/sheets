@@ -94,6 +94,10 @@ func readLaid(data []byte, editing bool) (wb *grid.Workbook, laid func() map[str
 	if err != nil {
 		return nil, nil, err
 	}
+	// The cache holds cells and layouts, not the evidence of broken XML.
+	if len(wb.Torn) != 0 {
+		return wb, func() map[string]*layout { return lays }, nil
+	}
 	if head, err := encodeLayouts(wb.Resolver != nil, lays); err == nil {
 		cache.PutFrom(key, func(w io.Writer) error {
 			if _, err := w.Write(head); err != nil {
@@ -973,16 +977,24 @@ func readRows(x *sheetScanner, rd *rowsRead, xfFmt []uint16, rich map[int]string
 		}
 	}
 	within, open := rd.base > 0, false // the sheet's rows, one of them
-	none := false                      // a worksheet, and no rows seen
+	root, data := within, within
+	if within { // cut just before a row
+		x.tags, x.depth = []string{"worksheet", "sheetData"}, 2
+	}
 	for {
 		if err := x.next(); err == io.EOF {
 			x.endRow()
 			endRow()
-			lay.torn = lay.torn || open || none
+			if rd.next != 0 && x.depth == 2 && (x.tags[0] != "worksheet" || x.tags[1] != "sheetData") {
+				return false, errOdd // a prefix the next piece cannot know: read whole
+			}
+			lay.torn = lay.torn || x.torn || open || !data || within != (rd.next != 0) ||
+				rd.next == 0 && x.depth != 0 || rd.next != 0 && x.depth != 2
 			return pending, nil
 		} else if err != nil {
 			return false, err
 		}
+		x.match()
 		if filter != nil {
 			if filterToken(filter, x.scanner) {
 				if sh.FilterChoice {
@@ -997,10 +1009,12 @@ func readRows(x *sheetScanner, rd *rowsRead, xfFmt []uint16, rich map[int]string
 		}
 		switch {
 		case !within:
-			if x.kind == startToken && string(x.name) == "worksheet" {
-				none = true
+			if x.kind == startToken && x.depth == 1 {
+				lay.torn = lay.torn || root || string(x.name) != "worksheet"
+				root = true
 			} else if x.kind == startToken && string(x.name) == "sheetData" {
-				within, none = true, false
+				lay.torn = lay.torn || data || x.depth != 2
+				within, data = true, true
 			}
 		case x.kind == textToken:
 			lay.torn = lay.torn || len(bytes.TrimSpace(x.text)) > 0
@@ -1020,15 +1034,21 @@ func readRows(x *sheetScanner, rd *rowsRead, xfFmt []uint16, rich map[int]string
 		}
 		switch string(x.name) {
 		case "row":
+			previous := row
 			if row++; row&255 == 0 {
 				work.Poll()
 			}
 			if v := attr("r"); v != "" {
 				if n, err := strconv.Atoi(v); err == nil {
 					row = n
+				} else if within {
+					lay.torn = true
 				}
 			} else if within { // a control says a row it stands in, too
 				lay.respelled = true // what edits text goes by the numbers
+			}
+			if within && (row <= previous || row > grid.MaxRows || rd.next != 0 && row >= rd.next) {
+				lay.torn = true
 			}
 			if row > rd.last {
 				x.endRow()
@@ -1115,7 +1135,10 @@ func readRows(x *sheetScanner, rd *rowsRead, xfFmt []uint16, rich map[int]string
 				case "r":
 					named = true
 					if rr, cc, ok := grid.ParseCell(string(a.value)); ok {
+						lay.torn = lay.torn || within && (rr != row || cc < col)
 						row, col = rr, cc
+					} else if within {
+						lay.torn = true
 					}
 				case "t":
 					typ = cellTypeOf(a.value)
@@ -1138,7 +1161,6 @@ func readRows(x *sheetScanner, rd *rowsRead, xfFmt []uint16, rich map[int]string
 			if err != nil {
 				return false, err
 			}
-			lay.torn = lay.torn || x.torn
 			if c.Pending && c.Formula == "" {
 				one := unreadCells{cells: 1, first: []string{grid.CellName(row, col)}}
 				if typ == sharedCell {

@@ -40,7 +40,7 @@ func SetSource(path, sheet string, on grid.Range, src string, dryRun bool) (*Sou
 	if err := formula.Check(src); err != nil {
 		return nil, fmt.Errorf("--source =%s: %v", src, err)
 	}
-	data, err := readFile(path)
+	data, _, err := readForParts(path)
 	if err != nil {
 		return nil, err
 	}

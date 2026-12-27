@@ -23,7 +23,7 @@ var drawingName = regexp.MustCompile(`(<(?:\w+:)?cNvPr\b[^>]*?\bname=")[^"]*(")`
 
 // setHouse changes a chart through its spec: done is false where it is to be
 // changed as it stands.
-func (p *pkg) setHouse(path string, data []byte, c houseChart, ed ChartEdit, dryRun bool) (done bool, res *ChartChange, err error) {
+func (p *pkg) setHouse(path string, data []byte, wb *grid.Workbook, c houseChart, ed ChartEdit, dryRun bool) (done bool, res *ChartChange, err error) {
 	ours := false
 	if id := p.houseID(c.anchor, c.part); id > 0 {
 		c.id, ours = id, true
@@ -40,10 +40,7 @@ func (p *pkg) setHouse(path string, data []byte, c houseChart, ed ChartEdit, dry
 	if err != nil {
 		return false, nil, err
 	}
-	if o.wb, err = ReadBytes(data); err != nil { // whole: it may draw any sheet
-		return false, nil, err
-	}
-	wb := o.wb
+	o.wb = wb
 	if ours && c.id == 0 { // it lost its number: it gets one again
 		c.id = 1
 		for _, h := range o.charts {

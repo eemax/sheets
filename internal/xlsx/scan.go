@@ -25,10 +25,11 @@ type scanner struct {
 	start    int // of the token just read, or being read: it is held whole
 
 	// The token just read. The slices hold until the next one.
-	kind  token
-	name  []byte // of a start or end element, without its prefix
-	attrs []scanAttr
-	text  []byte
+	kind      token
+	name      []byte // of a start or end element, without its prefix
+	qualified []byte // the same, with its prefix, for matching end tags
+	attrs     []scanAttr
+	text      []byte
 	// closing: the element just read closed itself (<c/>), so its end comes
 	// next.
 	closing bool
@@ -261,7 +262,7 @@ func (s *scanner) tag(b []byte) int {
 			return -1
 		}
 		s.respelled = s.respelled || i > 2+n
-		s.kind = endToken
+		s.kind, s.qualified = endToken, b[2:2+n]
 		return i + 1
 	}
 	n := s.word(b[1:])
@@ -269,6 +270,7 @@ func (s *scanner) tag(b []byte) int {
 		return n
 	}
 	name := s.name
+	s.qualified = b[1 : 1+n]
 	i := 1 + n
 	s.attrs = s.attrs[:0]
 	for {
@@ -471,11 +473,19 @@ func (s *scanner) decode() error {
 		switch t := tok.(type) {
 		case xml.StartElement:
 			s.kind, s.name, s.attrs = startToken, []byte(t.Name.Local), s.attrs[:0]
+			s.qualified = s.name
+			if t.Name.Space != "" {
+				s.qualified = []byte(t.Name.Space + ":" + t.Name.Local)
+			}
 			for _, a := range t.Attr {
 				s.attrs = append(s.attrs, scanAttr{prefixed: a.Name.Space != "", name: []byte(a.Name.Local), value: []byte(a.Value)})
 			}
 		case xml.EndElement:
 			s.kind, s.name = endToken, []byte(t.Name.Local)
+			s.qualified = s.name
+			if t.Name.Space != "" {
+				s.qualified = []byte(t.Name.Space + ":" + t.Name.Local)
+			}
 		case xml.CharData:
 			s.kind, s.text = textToken, t
 		default:
