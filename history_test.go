@@ -22,7 +22,7 @@ func TestHistories(t *testing.T) {
 		seed, _ = strconv.ParseInt(s, 10, 64)
 	}
 	var turned, stood, read atomic.Int64
-	eachBook(t, func(t *testing.T, i int, file string) {
+	bookCases(t, true, func(t *testing.T, i int, file string) {
 		first := opened(t, file)
 		if first == nil {
 			return

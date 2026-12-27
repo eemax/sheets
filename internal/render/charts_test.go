@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/eemax/sheets/internal/grid"
+	"github.com/eemax/sheets/internal/testwork"
 	"github.com/xuri/excelize/v2"
 )
 
@@ -56,6 +57,7 @@ func toPixels(img image.Image, by int) pixels {
 	draw.Draw(full, full.Bounds(), image.White, image.Point{}, draw.Src)
 	draw.Draw(full, full.Bounds(), img, b.Min, draw.Over)
 	x := pixels{w: b.Dx() / by, h: b.Dy() / by}
+	x.p = make([][3]int, x.w*x.h)
 	for py := range x.h {
 		for px := range x.w {
 			var sum [3]int
@@ -70,7 +72,7 @@ func toPixels(img image.Image, by int) pixels {
 			for k := range sum {
 				sum[k] /= by * by
 			}
-			x.p = append(x.p, sum)
+			x.p[py*x.w+px] = sum
 		}
 	}
 	return x
@@ -97,7 +99,9 @@ func missing(a, b pixels) (most int, at image.Point) {
 		for x := range a.w {
 			c := a.at(x, y)
 			lost := 0
-			if apart(c, white) > 20 {
+			// A match at the same pixel within the stricter tolerance
+			// wins the search for both interiors and edges.
+			if apart(c, white) > 20 && (x >= b.w || y >= b.h || apart(c, b.at(x, y)) > 14) {
 				even := x > 0 && y > 0 && x < a.w-1 && y < a.h-1
 				for j := -1; j <= 1 && even; j++ {
 					for i := -1; i <= 1 && even; i++ {
@@ -149,7 +153,7 @@ func missing(a, b pixels) (most int, at image.Point) {
 }
 
 // drawHouse draws a sheet's chart, changed by change if any.
-func drawHouse(t *testing.T, name string, change func(d *drawing)) pixels {
+func drawHouse(t *testing.T, name string, change func(d *drawing), words *[]heard) pixels {
 	t.Helper()
 	sh, err := load(houseBook, Options{Sheet: name})
 	if err != nil {
@@ -178,26 +182,15 @@ func drawHouse(t *testing.T, name string, change func(d *drawing)) pixels {
 	img := image.NewRGBA(image.Rect(0, 0, pc.w*2, pc.h*2))
 	c := (&painter{img: img, scale: 2, ox: -pc.x, oy: -pc.y}).canvas(pc)
 	c.d = d
-	c.p.heard = drawnWords
+	c.p.heard = words
 	c.draw()
-	return toPixels(img, 2)
-}
-
-// drawnWords is where drawHouse puts what is written, if anywhere.
-var drawnWords *[]heard
-
-// wordsOf draws a chart, changed by change, and gives its words as a line each,
-// "x y text", down and across.
-func wordsIn(t *testing.T, name string, change func(d *drawing)) (out []heard, px pixels) {
-	t.Helper()
-	drawnWords = &out
-	defer func() { drawnWords = nil }()
-	px = drawHouse(t, name, change)
-	sh, _ := load(houseBook, Options{Sheet: name})
-	for i := range out {
-		out[i].x, out[i].y = out[i].x-float64(sh.charts[0].x), out[i].y-float64(sh.charts[0].y)
+	if words != nil {
+		for i := range *words {
+			(*words)[i].x -= float64(pc.x)
+			(*words)[i].y -= float64(pc.y)
+		}
 	}
-	return out, px
+	return toPixels(img, 2)
 }
 
 // wordsApart says which words of one drawing another has not, there.
@@ -287,8 +280,8 @@ func TestChartWords(t *testing.T) {
 	}
 	for _, f := range files {
 		name := strings.TrimSuffix(filepath.Base(f), ".png")
-		none := func(*drawing) {}
-		got, px := wordsIn(t, name, none)
+		var got, back []heard
+		px := drawHouse(t, name, func(*drawing) {}, &got)
 		for _, g := range got {
 			fmt.Fprintf(&all, "%s\t%.0f\t%.0f\t%s\n", name, g.x, g.y, g.text)
 		}
@@ -302,23 +295,27 @@ func TestChartWords(t *testing.T) {
 
 		// Names the other way round, and no gridlines, are seen in every chart
 		// that has any.
-		back, _ := wordsIn(t, name, func(d *drawing) {
+		hasNames := false
+		drawHouse(t, name, func(d *drawing) {
 			for _, g := range d.groups {
 				for _, s := range g.series {
+					if n := len(s.cats); n > 1 && s.cats[0].text != s.cats[n-1].text && g.kind != "scatter" && (g.cat == nil || g.cat.kind != "dateAx") {
+						hasNames = true
+					}
 					slices.Reverse(s.cats)
 				}
 			}
-		})
-		if d := wordsApart(got, back); len(d) == 0 && hasNames(t, name) {
+		}, &back)
+		if d := wordsApart(got, back); len(d) == 0 && hasNames {
 			t.Errorf("%s: names the other way round are not seen", name)
 		}
 		had := false
-		_, bare := wordsIn(t, name, func(d *drawing) {
+		bare := drawHouse(t, name, func(d *drawing) {
 			for _, a := range d.axes {
 				had = had || a.grid != nil && !a.deleted
 				a.grid = nil
 			}
-		})
+		}, nil)
 		if had && len(without(excel, bare)) == 0 {
 			t.Errorf("%s: its gridlines gone are not seen", name)
 		}
@@ -326,22 +323,6 @@ func TestChartWords(t *testing.T) {
 	if os.Getenv("CHART_WORDS") != "" { // write them anew, to be held to Excel's pictures again
 		os.WriteFile(file, []byte(all.String()), 0o644)
 	}
-}
-
-// hasNames tells a chart with more than one name along its axis, of which the
-// other way round is another.
-func hasNames(t *testing.T, name string) bool {
-	has := false
-	wordsIn(t, name, func(d *drawing) {
-		for _, g := range d.groups {
-			for _, s := range g.series {
-				if n := len(s.cats); n > 1 && s.cats[0].text != s.cats[n-1].text && g.kind != "scatter" && (g.cat == nil || g.cat.kind != "dateAx") {
-					has = true
-				}
-			}
-		}
-	})
-	return has
 }
 
 // Where a file does not say how to show cells without a number, as XlsxWriter's
@@ -388,7 +369,7 @@ func TestChartsAsExcelDrawsThem(t *testing.T) {
 	for _, f := range files {
 		name := strings.TrimSuffix(filepath.Base(f), ".png")
 		t.Run(name, func(t *testing.T) {
-			want, got := readPixels(t, f), drawHouse(t, name, nil)
+			want, got := readPixels(t, f), drawHouse(t, name, nil, nil)
 			if want.w != got.w || want.h != got.h {
 				t.Fatalf("%dx%d, Excel's %dx%d", got.w, got.h, want.w, want.h)
 			}
@@ -436,7 +417,7 @@ func TestChartComparisonTells(t *testing.T) {
 			}
 		}},
 	} {
-		want, got := readPixels(t, "testdata/charts/"+tt.sheet+".png"), drawHouse(t, tt.sheet, tt.change)
+		want, got := readPixels(t, "testdata/charts/"+tt.sheet+".png"), drawHouse(t, tt.sheet, tt.change, nil)
 		n, _ := missing(want, got)
 		m, _ := missing(got, want)
 		t.Logf("%s: lacks %d, adds %d", name, n, m)
@@ -639,9 +620,9 @@ func TestRenderHostileCharts(t *testing.T) {
 			return regexp.MustCompile(` sz="\d+"`).ReplaceAllString(p, ` sz="400000000"`)
 		}},
 	} {
-		start := time.Now()
+		start := testwork.CPU()
 		img, _ := changedChart(t, tt.kind, tt.change)
-		if took := time.Since(start); took > 5*time.Second {
+		if took := testwork.CPU() - start; took > 5*time.Second {
 			t.Errorf("%s: %v", tt.name, took)
 		}
 		if img.Bounds().Empty() {

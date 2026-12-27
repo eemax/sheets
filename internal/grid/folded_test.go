@@ -3,6 +3,8 @@ package grid
 import (
 	"testing"
 	"time"
+
+	"github.com/eemax/sheets/internal/testwork"
 )
 
 // Where a cell is folded away is found at once, however many groups there are.
@@ -15,7 +17,7 @@ func TestFoldedAwayOfManyGroups(t *testing.T) {
 		s.Outline.FoldedRows = append(s.Outline.FoldedRows, from+3)
 		s.HiddenRows = append(s.HiddenRows, Run{from, from + 2})
 	}
-	start := time.Now()
+	start := testwork.CPU()
 	f := s.Folded()
 	for row := 1; row <= groups*4; row++ {
 		g, away := f.Away(row, 1)
@@ -26,7 +28,7 @@ func TestFoldedAwayOfManyGroups(t *testing.T) {
 			t.Fatalf("row %d: in %s, want the outermost folded group", row, g.Lines())
 		}
 	}
-	if d := time.Since(start); d > 3*time.Second {
+	if d := testwork.CPU() - start; d > 3*time.Second {
 		t.Errorf("took %s", d)
 	}
 	// An open group with a folded one in it.

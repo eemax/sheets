@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/eemax/sheets/internal/testwork"
 )
 
 // unknownRows is a workbook of so many rows, each with a formula nobody but Excel
@@ -47,9 +49,9 @@ func TestWhyAtOnce(t *testing.T) {
 		p, _ := At(cell)
 		best := time.Hour
 		for range 5 { // a busy machine may stop any one of them
-			begun := time.Now()
+			begun := testwork.CPU()
 			why, from := w.Why(p)
-			best = min(best, time.Since(begun))
+			best = min(best, testwork.CPU()-begun)
 			if why != says || from.String() != comes {
 				t.Fatalf("%s, %s: %q, from %s", what, cell, why, from)
 			}

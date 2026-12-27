@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"cmp"
 	"fmt"
 	"maps"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/eemax/sheets/internal/fault"
 	"github.com/eemax/sheets/internal/grid"
+	"github.com/eemax/sheets/internal/testwork"
 	"github.com/eemax/sheets/internal/xlsx"
 )
 
@@ -123,7 +125,13 @@ func TestThinAsFile(t *testing.T) {
 		}
 		t.Logf("without rows: %v", thin)
 	})
-	for _, file := range thinBooks(t) {
+	files := thinBooks(t)
+	for i, file := range files {
+		// Every selected workbook tries every act family. Include a simple grid
+		// and one with arrays even on turns consisting mostly of awkward files.
+		if !testwork.Take(i, len(files)) && filepath.Base(file) != "aud_plain.xlsx" && filepath.Base(file) != "arrays_inside.xlsx" {
+			continue
+		}
 		t.Run(filepath.Base(filepath.Dir(file))+"/"+filepath.Base(file), func(t *testing.T) {
 			t.Parallel()
 			st := xlsx.NewState(mustRead(t, file))
@@ -150,7 +158,9 @@ func TestThinAsFile(t *testing.T) {
 					if len(kinds) > 0 && !slices.Contains(kinds, kind) {
 						continue
 					}
-					if os.Getenv("ALL") == "" {
+					// One small grid tries every command inside each family,
+					// including the alternatives which share a family.
+					if os.Getenv("ALL") == "" && filepath.Base(file) != "aud_plain.xlsx" {
 						acts = [][]string{acts[pick.IntN(len(acts))]}
 					}
 					for _, args := range acts {
@@ -189,7 +199,8 @@ func TestThinAsFile(t *testing.T) {
 								t.Errorf("%q, put aside: %v", args, err)
 							}
 						}
-						if err := run.After.AsWritten(); err != nil {
+						written := mustData(t, run.After)
+						if err := run.After.AsFile(written); err != nil {
 							t.Errorf("%q: %v", args, err)
 						}
 						if !thinOnDisk(args) {
@@ -197,8 +208,12 @@ func TestThinAsFile(t *testing.T) {
 						}
 						// Its file has the rows of the one before, not those the editor writes.
 						b := mustData(t, full.After)
-						if err := run.After.AsFile(b); err != nil {
-							t.Errorf("%q, the full way: %v", args, err)
+						// AsFile opens a new workbook for every comparison.
+						// Both saves have run. Identical bytes just passed it.
+						if !bytes.Equal(b, written) {
+							if err := run.After.AsFile(b); err != nil {
+								t.Errorf("%q, the full way: %v", args, err)
+							}
 						}
 						_, by, _ = runOn("a.xlsx", st, []HeldStep{{Args: args}}, nil, runKind{thin: true, again: true, files: true})
 						mu.Lock()

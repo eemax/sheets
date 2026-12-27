@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/eemax/sheets/internal/testwork"
 	"github.com/eemax/sheets/internal/xlsx"
 	"github.com/xuri/excelize/v2"
 )
@@ -985,7 +986,7 @@ func TestAgainstCausesNameNotRewritten(t *testing.T) {
 func TestAgainstCausesWholeGrid(t *testing.T) {
 	if raceSlow > 1 {
 		// A grid-wide sheet costs 10 s under the race detector for what is a
-		// test of speed; the plain and streaming stages run it.
+		// test of speed; the plain stage runs it.
 		t.Skip("takes 10 s under -race; run without it")
 	}
 	dir := t.TempDir()
@@ -1037,9 +1038,9 @@ func TestAgainstCausesWholeGrid(t *testing.T) {
 func runWithin(limit time.Duration, run func()) time.Duration {
 	var took time.Duration
 	for try := 0; try < 3; try++ {
-		start := time.Now()
+		start := testwork.CPU()
 		run()
-		if took = time.Since(start); took <= limit {
+		if took = testwork.CPU() - start; took <= limit {
 			break
 		}
 	}
@@ -1055,7 +1056,7 @@ func TestAgainstCausesWholeGridSort(t *testing.T) {
 	if raceSlow > 1 {
 		// Under the race detector following a sort through a grid-wide sheet
 		// takes 25 s, whatever the rows (300 or 2,000): the stage's longest.
-		// The plain and streaming stages run it; the race stage checks the
+		// The plain stage runs it; the race stage checks the
 		// same code through the other sorts here.
 		t.Skip("takes 25 s under -race; run without it")
 	}
@@ -1096,14 +1097,14 @@ func TestAgainstCausesWholeGridSort(t *testing.T) {
 	var took, base time.Duration
 	ratio := 0.0
 	for try := 0; try < 3 && (try == 0 || ratio > bar && ratio < 3*bar); try++ {
-		start := time.Now()
+		start := testwork.CPU()
 		against(t, unsorted, before)
-		if d := time.Since(start); try == 0 || d < base {
+		if d := testwork.CPU() - start; try == 0 || d < base {
 			base = d
 		}
-		start = time.Now()
+		start = testwork.CPU()
 		r, code = against(t, after, before)
-		if d := time.Since(start); try == 0 || d < took {
+		if d := testwork.CPU() - start; try == 0 || d < took {
 			took = d
 		}
 		ratio = float64(took) / float64(max(base, time.Millisecond))
@@ -1406,9 +1407,9 @@ func TestAgainstCausesAddedRunsFast(t *testing.T) {
 	before, after := filepath.Join(dir, "b.xlsx"), filepath.Join(dir, "a.xlsx")
 	build(before, false)
 	build(after, true)
-	start := time.Now()
+	start := testwork.CPU()
 	r, code := against(t, after, before)
-	took := time.Since(start)
+	took := testwork.CPU() - start
 	if m := causes(r)["Summary!B1"]; m != "input Data!B3" || r.Summary.Inputs != 1 || len(r.Unexplained) != 0 || code != 0 {
 		t.Errorf("exit %d, %+v, Summary!B1 cause %q, unexplained %+v", code, r.Summary, m, r.Unexplained)
 	}
@@ -1546,14 +1547,14 @@ func TestAgainstCausesSortRunsFast(t *testing.T) {
 	var took, base time.Duration
 	ratio := 0.0
 	for try := 0; bar > 0 && try < 3 && (try == 0 || ratio > bar); try++ {
-		start := time.Now()
+		start := testwork.CPU()
 		r, code = against(t, after, before)
-		if d := time.Since(start); try == 0 || d < took {
+		if d := testwork.CPU() - start; try == 0 || d < took {
 			took = d
 		}
-		start = time.Now()
+		start = testwork.CPU()
 		against(t, plainAfter, plain)
-		if d := time.Since(start); try == 0 || d < base {
+		if d := testwork.CPU() - start; try == 0 || d < base {
 			base = d
 		}
 		ratio = float64(took) / float64(max(base, time.Millisecond))

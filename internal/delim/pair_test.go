@@ -8,6 +8,7 @@ import (
 // pair keeps the order of rows, gives none twice, and leaves as many values where they
 // stood as trying every way does.
 func TestPairKeepsMost(t *testing.T) {
+	t.Parallel()
 	rnd := rand.New(rand.NewSource(7))
 	line := func() string {
 		if rnd.Intn(6) == 0 {

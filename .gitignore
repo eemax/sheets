@@ -2,3 +2,6 @@
 *.test
 /excel-check/
 /.claude/worktrees/
+
+/.sheets-race-seed
+/.sheets-race/

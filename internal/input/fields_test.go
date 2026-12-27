@@ -6,6 +6,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/eemax/sheets/internal/testwork"
 )
 
 func TestFields(t *testing.T) {
@@ -35,9 +37,10 @@ func TestFields(t *testing.T) {
 // Text that is well formed is read as encoding/csv reads it, and what stands in the text makes
 // up the whole of it.
 func TestFieldsAsCSV(t *testing.T) {
+	t.Parallel()
 	pieces := []string{"a", "1,5", `"`, `""`, " ", "\n", "x;y", "é", ""}
 	rnd := rand.New(rand.NewSource(3))
-	for range 50000 {
+	for range testwork.Size(50000, 5000) {
 		var rows [][]string
 		for range 1 + rnd.Intn(4) {
 			row := make([]string, 2+rnd.Intn(3))

@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/eemax/sheets/internal/grid"
+	"github.com/eemax/sheets/internal/testwork"
 	"github.com/eemax/sheets/internal/xlsx"
 )
 
@@ -30,7 +31,10 @@ func TestPartLooksTheSame(t *testing.T) {
 	if len(files) < 100 {
 		t.Fatalf("only %d files", len(files))
 	}
-	for _, file := range files {
+	for i, file := range files {
+		if !testwork.Take(i, len(files)) && filepath.Base(file) != "drawn.xlsx" && filepath.Base(file) != "aud_plain.xlsx" {
+			continue
+		}
 		t.Run(filepath.Base(file), func(t *testing.T) { samePart(t, file) })
 	}
 }
@@ -39,6 +43,15 @@ func samePart(t *testing.T, file string) {
 	wb, err := xlsx.Read(file)
 	if err != nil {
 		t.Skip(err)
+	}
+	// Charts draw with shared fonts. Finish those files before letting
+	// the other books compare their two renderings side by side.
+	charts := false
+	for _, s := range wb.Sheets {
+		charts = charts || len(s.Charts) != 0
+	}
+	if !charts {
+		t.Parallel()
 	}
 	for _, s := range wb.Sheets {
 		used := s.Used()

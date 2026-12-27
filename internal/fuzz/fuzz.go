@@ -284,9 +284,16 @@ func SequenceSeed(run uint64, i int) uint64 { return run*100000 + uint64(i) }
 
 // Run runs sequences until the edit count or the time cap is reached.
 func Run(pool []Workbook, o Options) (*Result, error) {
-	start := time.Now()
-	r := &Result{Saved: map[string]int{}, Taken: map[string]int{}, Streamed: map[string]int{}, Made: map[string]int{}, Escaped: map[string]int{}}
-	for i := o.From; r.Edits < o.Edits; i++ {
+	return runInto(pool, o, time.Now(), newResult(), 0)
+}
+
+func newResult() *Result {
+	return &Result{Saved: map[string]int{}, Taken: map[string]int{}, Streamed: map[string]int{}, Made: map[string]int{}, Escaped: map[string]int{}}
+}
+
+// runInto continues a run, optionally stopping before sequence end.
+func runInto(pool []Workbook, o Options, start time.Time, r *Result, end int) (*Result, error) {
+	for i := o.From + r.Sequences; r.Edits < o.Edits && (end == 0 || i < end); i++ {
 		if o.Time > 0 && r.Edits >= o.Min && time.Since(start) > o.Time {
 			r.Capped = true
 			break
@@ -345,6 +352,10 @@ func (o Options) steps() int {
 	return 12
 }
 
+func plainDraw(pool []Workbook, rng *rand.Rand, steps int) (Workbook, int) {
+	return pool[rng.IntN(len(pool))], 1 + rng.IntN(steps)
+}
+
 // Replay runs the sequence of one seed again, logging every edit and its
 // outcome, and returns its finding, if any.
 func Replay(pool []Workbook, seed uint64, dir string, steps int, log func(string)) (*Finding, error) {
@@ -362,6 +373,7 @@ func Replay(pool []Workbook, seed uint64, dir string, steps int, log func(string
 func sequence(pool []Workbook, seed uint64, dir string, steps, budget int, log func(string), res *Result, sample func(workbook string, data []byte)) (f *Finding, made, applied int, err error) {
 	rng := rand.New(rand.NewPCG(seed, seed^seedMix))
 	var wb Workbook
+	var n int
 	makes := makeEdit
 	if structural(seed) {
 		if wb, err = structureStart(pool, rng, seed); err != nil {
@@ -371,10 +383,10 @@ func sequence(pool []Workbook, seed uint64, dir string, steps, budget int, log f
 		if making(seed) {
 			makes = generateMade
 		}
+		n = 1 + rng.IntN(steps)
 	} else {
-		wb = pool[rng.IntN(len(pool))]
+		wb, n = plainDraw(pool, rng, steps)
 	}
-	n := 1 + rng.IntN(steps)
 	if n > budget {
 		n = budget
 		if res != nil {

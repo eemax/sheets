@@ -12,6 +12,7 @@ import (
 	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/eemax/sheets/internal/style"
+	"github.com/eemax/sheets/internal/testwork"
 	"github.com/xuri/excelize/v2"
 )
 
@@ -24,7 +25,7 @@ func TestRulesFollowTheirCells(t *testing.T) {
 	bothEditors(t, func(t *testing.T) {
 		r := rand.New(rand.NewSource(20261223))
 		refused := 0
-		const books = 200
+		books := testwork.Size(200, 60)
 		for i := range books {
 			if !rulesFollow(t, r, i) {
 				refused++
@@ -260,7 +261,7 @@ func TestRulesFollowAfterParting(t *testing.T) {
 	bothEditors(t, func(t *testing.T) {
 		r := rand.New(rand.NewSource(20261224))
 		parted, held, done := 0, 0, map[string]int{}
-		const books = 50
+		books := testwork.Size(50, 24)
 		for i := range books {
 			afterParting(t, r, i, &parted, &held, done)
 			if t.Failed() {
@@ -268,7 +269,13 @@ func TestRulesFollowAfterParting(t *testing.T) {
 			}
 		}
 		t.Logf("%d of %d edits on a sheet with a rule over several ranges, %d copies or moves reached one; %v", parted, books*4, held, done)
-		if parted < books || held < books/4 {
+		// Require the original minimum in both runs and all six outcomes.
+		for _, kind := range []string{"column", "copy", "move", "refused", "row", "table"} {
+			if done[kind] == 0 {
+				t.Errorf("no %s after parting", kind)
+			}
+		}
+		if parted < 50 || held < 50/4 {
 			t.Errorf("only %d edits after a rule parted into several ranges, %d reaching it", parted, held)
 		}
 	})

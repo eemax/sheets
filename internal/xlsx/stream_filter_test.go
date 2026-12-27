@@ -22,6 +22,7 @@ import (
 	"github.com/eemax/sheets/internal/filter"
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/eemax/sheets/internal/input"
+	"github.com/eemax/sheets/internal/testwork"
 	"github.com/xuri/excelize/v2"
 )
 
@@ -202,8 +203,8 @@ func TestFilterMatchesFull(t *testing.T) {
 	var streamed, handed atomic.Int64
 	t.Run("books", func(t *testing.T) {
 		for i, book := range books {
-			if raceSlow > 1 && i%8 != 0 {
-				continue // the race detector: what it finds; the plain run has them all
+			if !testwork.Book(i, books, 8, "aud_plain.xlsx", "table_xlsxwriter.xlsx") {
+				continue
 			}
 			data, err := os.ReadFile(book)
 			must(t, err)
@@ -254,8 +255,8 @@ func TestFilterMatchesFull(t *testing.T) {
 							a, b := filepath.Join(dir, "full.xlsx"), filepath.Join(dir, "stream.xlsx")
 							must(t, os.WriteFile(a, full, 0o644))
 							must(t, os.WriteFile(b, stream, 0o644))
-							sameFile(t, a, b, label)
-							sameOutside(t, full, stream, label)
+							first, second := sameFile(t, a, b, label)
+							sameOutside(t, first, second, full, stream, label)
 							if t.Failed() {
 								return
 							}
@@ -273,12 +274,8 @@ func TestFilterMatchesFull(t *testing.T) {
 }
 
 // sameOutside holds what two files say of filters outside the cells to each other.
-func sameOutside(t *testing.T, full, stream []byte, label string) {
+func sameOutside(t *testing.T, a, b *grid.Workbook, full, stream []byte, label string) {
 	t.Helper()
-	a, err := ReadBytes(full)
-	must(t, err)
-	b, err := ReadBytes(stream)
-	must(t, err)
 	for i, x := range a.Sheets {
 		y := b.Sheets[i]
 		if x.FilterMode != y.FilterMode || x.FilterChoice != y.FilterChoice || fmt.Sprintf("%+v", x.Outline) != fmt.Sprintf("%+v", y.Outline) {
@@ -382,8 +379,8 @@ func TestFilterParts(t *testing.T) {
 			a, b := filepath.Join(dir, "full.xlsx"), filepath.Join(dir, "stream.xlsx")
 			must(t, os.WriteFile(a, full, 0o644))
 			must(t, os.WriteFile(b, stream, 0o644))
-			sameFile(t, a, b, label)
-			sameOutside(t, full, stream, label)
+			first, second := sameFile(t, a, b, label)
+			sameOutside(t, first, second, full, stream, label)
 			sh := read(t, b).Sheet(of.sheet)
 			shows := ""
 			for r := 2; r <= 9; r++ {

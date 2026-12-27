@@ -49,6 +49,7 @@ var crossing = regexp.MustCompile(`^[\w!:]+ [\w!:]+$`)
 // it was, or, where it takes a range whole anyway, as the dynamic array Excel
 // makes of it.
 func TestShownGivesTheSame(t *testing.T) {
+	t.Parallel()
 	b, all := readExcel(t)
 	names := func(name string) (string, bool) { return b.Name(name, "") }
 	plain, array, apart := 0, 0, 0

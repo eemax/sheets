@@ -7,10 +7,13 @@ import (
 	"math/rand"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/eemax/sheets/internal/testwork"
 )
 
 // used is the processor's time this process has taken.
@@ -60,6 +63,27 @@ func TestGrowthOfCommands(t *testing.T) {
 		{"sort rows that look alike", 7000, rows, func(file string, n int) (string, []string) {
 			return "", []string{"sort", file, "S", "Key"}
 		}},
+		// Each pair of notes lands beside a pair of amounts in B. Every
+		// running total ends in B too. Trying every pair for every total
+		// must show even when the random example has few such pairs.
+		{"sort rows that look alike/paired notes", 1200, func(file string, n int) {
+			var b strings.Builder
+			b.WriteString("Key\tUnits\tNote\tSo far\n")
+			for i := range n {
+				units, note := "", ""
+				if i%3 < 2 {
+					units = "1"
+					if i%6 < 3 {
+						note = "memo"
+					}
+				}
+				// Swap the two triples. The third row of each keeps pairs apart.
+				fmt.Fprintf(&b, "k%06d\t%s\t%s\t=SUM(B$2:B%d)\n", (i/3)^1, units, note, i+2)
+			}
+			run(b.String(), "write", file, "S!A1")
+		}, func(file string, n int) (string, []string) {
+			return "", []string{"sort", file, "S", "Key"}
+		}},
 		{"fmt many columns", 800, func(file string, n int) {
 			head, row := make([]string, n), make([]string, n)
 			for i := range head {
@@ -107,13 +131,17 @@ func TestGrowthOfCommands(t *testing.T) {
 						t.Fatal(err)
 					}
 					input, args := c.do(file, n)
+					// Leave collection for making the workbook out of the measurement.
+					runtime.GC()
 					before := used(t)
 					run(input, args...)
 					least = min(least, used(t)-before)
 				}
 				return least
 			}
-			small, large := took(c.n), took(4*c.n)
+			// The original sort still reaches the split at 2,048 rows.
+			n := testwork.Size(c.n, c.n/2)
+			small, large := took(n), took(4*n)
 			t.Logf("%v, and %v for four times as much", small, large)
 			if large > 6*small {
 				t.Errorf("four times as much takes %.1f times as long (%v, %v)", float64(large)/float64(small), small, large)

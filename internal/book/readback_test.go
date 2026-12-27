@@ -11,6 +11,7 @@ import (
 
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/eemax/sheets/internal/input"
+	"github.com/eemax/sheets/internal/testwork"
 )
 
 // One edit of a CSV file changes nothing of how the rest is read by who knows nothing of it:
@@ -18,7 +19,8 @@ import (
 // where it was, and what it was. The edited cell is what it was given. An edit that could not
 // have that is refused, and leaves the file.
 func TestCSVReadsAsEdited(t *testing.T) {
-	seed, rounds := int64(1), 6000
+	t.Parallel()
+	seed, rounds := int64(1), testwork.Size(6000, 1200)
 	if s := os.Getenv("SEED"); s != "" {
 		seed, _ = strconv.ParseInt(s, 10, 64)
 	}

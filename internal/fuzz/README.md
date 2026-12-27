@@ -1036,23 +1036,18 @@ file's history (before 2026-12-23).
 
 ## Timings
 
-`scripts/check.sh full` is the bar: about two minutes on a quiet MacBook (M4) in
-November 2026, and far more beside other suites. Its stages run together, so its time is
-its longest stage's: the fuzz runs and the race stage's `internal/cli`.
+[The check](../../docs/checks.md) runs the fuzzer on its own. An edit sets
+`SHEETS_STREAM` and `SHEETS_UNDO` for the process, so each worker gets a process
+and a journal. The default run divides complete sequences by seed, combines
+the counts in order, then makes the remaining edits up to the original limit.
+Custom runs and replay keep going in order in one process.
 
-- **The plain run** makes 2,000 edits, the same every time, at about 12 ms an
-  edit, most of it sheets' own file writes. An edit that removes a dynamic array is made
-  again 20 times by each editor (the repeat check): with 8, a known bug was missed in one
-  replay of 300.
-- **Under `-race`** an edit takes about 200 ms, so the run stops at 40 s, but never
-  before 200 edits; the repeat check makes 3 repeats, and the objects the reader gives no
-  cells for are not read (`fileChecks`).
-- **A race-detecting process sleeps a second as it exits,** so `cmd/sheets`' scripts give
-  their commands `GORACE=atexit_sleep_ms=0`. Speed tests on a grid-wide sheet skip under
-  `-race`; the plain and streaming stages run them.
-- **To make it faster,** lower the race cap first, never below 200 edits, then the plain
-  repeats. Running sequences side by side needs processes, not goroutines: an edit sets
-  `SHEETS_STREAM` and `SHEETS_UNDO` in its process. Never weaken the invariants.
+- The plain run makes 2,000 edits, plus 400 structure and 600 made. An edit
+  that removes a dynamic array is made again 20 times by each editor. With
+  8, a known bug was missed in one replay of 300.
+- Under `-race`, the clock stops the run after 40 seconds, at a sequence
+  boundary and only after at least 200 edits. The repeat check makes 3 repeats
+  and objects the reader gives no cells for are left out (`fileChecks`).
 
 ## How the fuzzer was checked
 
@@ -1083,7 +1078,7 @@ five were made up for the invariants on looks, tables and names:
 | `new-rows-no-look` | new rows take no look, in either editor | `long rows-insert looks 700002`, after 2 s |
 | `table-column-id-twice` | a column added to a table takes the id of the last one | `table-col table 150005`, after 3 s |
 | `name-rename-one-sheet` | a name renamed is followed by the first sheet's formulas alone | `name reach 150017`, after 6 s |
-| `append-needs-three-rows` | a row appended takes a look only from three rows alike | `append looks 350028`, after 6 s, at seed 3 |
+| `append-needs-three-rows` | a row appended takes a look only from three rows alike | `append looks 24850010`, at seed 248 |
 | `five-rows-no-sides` | a cell typed below five rows alike takes none of their side borders | `range-type looks 350028`, after 6 s, at seed 3 |
 
 All but `new-rows-no-look` start with `Run: structure`: the script runs them on the

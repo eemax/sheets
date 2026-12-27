@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/eemax/sheets/internal/grid"
+	"github.com/eemax/sheets/internal/testwork"
 )
 
 var wholePattern = regexp.MustCompile(`^[+-]?(\d{1,3}(,\d{3})+|\d+)(\.\d+)?$|^[+-]?\.\d+$|^[+-]?(\d+(\.\d+)?|\.\d+)[eE][+-]?\d+$`)
@@ -29,9 +30,10 @@ func slow(s string) (kind grid.Kind, num bool) {
 
 // TestParseShortcuts holds what tells text from numbers early to the patterns.
 func TestParseShortcuts(t *testing.T) {
+	t.Parallel()
 	words := []string{"0", "1", "12", "123", "1234", ",", ".", "+", "-", "%", " ", "(", ")", "$", "R$", "€", "kr", "zł", "CHF", "2026-01-02", "T", "10:30", ":", "true", "FALSE", "falſe", "a", "R", "é", "\u00a0", "00", "000", "e5", "Z", "x"}
 	rnd := rand.New(rand.NewSource(1))
-	for range 300000 {
+	for range testwork.Size(300000, 30000) {
 		var b strings.Builder
 		for range 1 + rnd.Intn(5) {
 			b.WriteString(words[rnd.Intn(len(words))])

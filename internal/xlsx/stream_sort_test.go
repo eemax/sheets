@@ -12,6 +12,7 @@ import (
 
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/eemax/sheets/internal/input"
+	"github.com/eemax/sheets/internal/testwork"
 )
 
 // sortedBy sorts one copy of a workbook with the full editor and one with the
@@ -74,8 +75,8 @@ func TestSortMatchesFull(t *testing.T) {
 	var sorted atomic.Int64
 	t.Run("books", func(t *testing.T) {
 		for i, book := range books {
-			if raceSlow > 1 && i%8 != 0 {
-				continue // the race detector: what it finds; the plain run has them all
+			if !testwork.Book(i, books, 8, "aud_plain.xlsx", "table_xlsxwriter.xlsx") {
+				continue
 			}
 			data, err := os.ReadFile(book)
 			must(t, err)

@@ -11,7 +11,7 @@ the kind off the text, not putBack, which keeps the kind each had.
  			continue
  		}
 -		if err := e.putBack(m.sheet, cell, m.text, dynamic[keyOf(m.sheet, m.row, m.col)]); err != nil {
-+		if err := e.setFormula(m.sheet, cell, m.text); err != nil {
++		if err := e.setFormula(m.sheet, cell, m.text, false); err != nil {
  			return err
  		}
  	}

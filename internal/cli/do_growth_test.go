@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/eemax/sheets/internal/testwork"
 )
 
 // Repeat a complete operation, including its inverse if needed, so each
@@ -130,7 +132,7 @@ func TestGrowthOfBatchLines(t *testing.T) {
 			}
 			n := 10
 			if strings.Contains(op, "@") || strings.Contains(op, " insert ") {
-				n = 100
+				n = testwork.Size(100, 32)
 			}
 			a, small := measure(n)
 			b, large := measure(4 * n)

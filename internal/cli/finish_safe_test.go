@@ -30,13 +30,10 @@ import (
 	"github.com/xuri/excelize/v2"
 )
 
-// TestMain lets a test run sheets as the process it is: what a save tells is
-// kept for the one command a process runs, so two in one would mix.
+// TestMain can run one CLI invocation as a child process. In a test
+// process Main replaces the save hooks on each call, so calls must be serial.
 func TestMain(m *testing.M) {
 	if os.Getenv("SHEETS_TEST_MAIN") != "" {
-		if os.Getenv("SHEETS_TEST_TRIALS") == "none" {
-			xlsx.TrialBytes = 0
-		}
 		os.Exit(Main(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
 	}
 	fault.Loud(true)
@@ -49,6 +46,13 @@ func TestMain(m *testing.M) {
 // command loses nothing, turns no result into an error, and changes no value,
 // rule, name, chart or number format but what its kind of line names.
 func TestFinishSafe(t *testing.T) {
+	// Main replaces the journal and warning hooks on every call. Keep
+	// books in separate processes, and run one command at a time inside
+	// each book. A panic or race fails the book, even for a refused edit.
+	if file := os.Getenv("SHEETS_FINISH_BOOK"); file != "" {
+		finishSafe(t, file, func(kind string) { fmt.Println("tried", kind) })
+		return
+	}
 	files, _ := filepath.Glob(filepath.Join("..", "xlsx", "testdata", "*.xlsx"))
 	living, _ := filepath.Glob(filepath.Join("testdata", "*.xlsx"))
 	if files = append(files, living...); len(files) < 60 {
@@ -63,7 +67,17 @@ func TestFinishSafe(t *testing.T) {
 			}
 			t.Run(strings.TrimSuffix(filepath.Base(file), ".xlsx"), func(t *testing.T) {
 				t.Parallel()
-				finishSafe(t, file, func(kind string) { kinds <- kind })
+				cmd := exec.Command(os.Args[0], "-test.run=^TestFinishSafe$")
+				cmd.Env = append(os.Environ(), "SHEETS_FINISH_BOOK="+file, "GORACE=atexit_sleep_ms=0")
+				out, err := cmd.CombinedOutput()
+				if err != nil {
+					t.Fatalf("%s: %v\n%s", file, err, out)
+				}
+				for line := range strings.SplitSeq(string(out), "\n") {
+					if k, ok := strings.CutPrefix(line, "tried "); ok {
+						kinds <- k
+					}
+				}
 			})
 		}
 	})
@@ -96,15 +110,14 @@ func finishSafe(t *testing.T, file string, did func(kind string)) {
 	}
 	path := filepath.Join(t.TempDir(), "book.xlsx")
 	trials := "" // "none": as in a workbook too large for them
+	budget := xlsx.TrialBytes
 	run := func(stdin string, args ...string) (string, error) {
 		var out, errs strings.Builder
-		cmd := exec.Command(os.Args[0], args...)
-		cmd.Env = append(os.Environ(), "SHEETS_TEST_MAIN=1", "SHEETS_STREAM="+os.Getenv("SHEETS_STREAM"), "SHEETS_TEST_TRIALS="+trials, "GORACE=atexit_sleep_ms=0")
-		cmd.Stdin, cmd.Stdout, cmd.Stderr = strings.NewReader(stdin), &out, &errs
-		if err := cmd.Run(); err != nil {
-			if strings.Contains(errs.String(), "DATA RACE") || strings.Contains(errs.String(), "panic: ") {
-				t.Errorf("sheets %s: %s", words.Join(args), errs.String())
-			}
+		xlsx.TrialBytes = budget
+		if trials == "none" {
+			xlsx.TrialBytes = 0
+		}
+		if code := Main(args, strings.NewReader(stdin), &out, &errs); code != 0 {
 			return out.String(), fmt.Errorf("sheets %s: %s", words.Join(args), errs.String())
 		}
 		return out.String(), nil

@@ -5,6 +5,8 @@ import (
 	"errors"
 	"testing"
 	"time"
+
+	"github.com/eemax/sheets/internal/testwork"
 )
 
 func unknownIn(w *Workbook, row1, row2 int) (n int) {
@@ -73,9 +75,9 @@ func TestTimeIsOfWhoAsks(t *testing.T) {
 func TestEndedKeepsResults(t *testing.T) {
 	const rows = 4000
 	w := slowBook(t, rows, true)
-	start := time.Now()
+	start, cpu := time.Now(), testwork.CPU()
 	unknownIn(w, 1, 1500)
-	first := time.Since(start)
+	first, work := time.Since(start), testwork.CPU()-cpu
 	ended := func(row1, row2 int) bool {
 		ctx, cancel := context.WithTimeout(context.Background(), first/10)
 		defer cancel()
@@ -88,12 +90,12 @@ func TestEndedKeepsResults(t *testing.T) {
 	if !ended(1501, rows) {
 		t.Fatal("it was not ended")
 	}
-	start = time.Now()
+	cpu = testwork.CPU()
 	if n := unknownIn(w, 1, 1500); n > 0 {
 		t.Errorf("%d are unknown", n)
 	}
-	if again := time.Since(start); again > first/3 {
-		t.Errorf("the first rows took %v, and %v once another question was ended", first, again)
+	if again := testwork.CPU() - cpu; again > work/3 {
+		t.Errorf("the first rows took %v, and %v once another question was ended (CPU)", work, again)
 	}
 	times := 1
 	for ; ended(1501, 2500); times++ {

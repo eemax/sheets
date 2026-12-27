@@ -76,7 +76,15 @@ func TestMain(m *testing.M) {
 		// mode judge them.
 		fileChecks = false
 	}
-	code := m.Run()
+	code := 0
+	if len(os.Args) == 4 && os.Args[1] == "sequences" {
+		if err := section(dir, os.Args[2], os.Args[3]); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			code = 1
+		}
+	} else {
+		code = m.Run()
+	}
 	os.RemoveAll(dir)
 	os.Exit(code)
 }
@@ -574,7 +582,12 @@ func TestFuzz(t *testing.T) {
 		defer besides(t, "structure")()
 		defer besides(t, "made")()
 	}
-	res, err := Run(pool, o)
+	var res *Result
+	if part == "" && !custom {
+		res, err = runDefault(pool, o, defaultWorkers())
+	} else {
+		res, err = Run(pool, o)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}

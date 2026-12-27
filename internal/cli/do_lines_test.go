@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/eemax/sheets/internal/testwork"
 	"github.com/eemax/sheets/internal/xlsx"
 	"github.com/eemax/sheets/internal/xlsxtest"
 )
@@ -37,10 +38,16 @@ func TestLinesOfABatch(t *testing.T) {
 	WentWhole = func(string) { went++ }
 	defer func() { WentWhole, Whole = nil, false }()
 	mixed := 0
-	for round := range 150 {
+	// The first 60 batches already mix both kinds of line over twenty
+	// times and include every command. Keep that floor in both runs.
+	seen := make(map[string]bool)
+	for round := range testwork.Size(150, 60) {
 		var batch []string
 		for range 3 + pick.IntN(6) {
 			batch = append(batch, lines[pick.IntN(len(lines))])
+		}
+		for _, line := range batch {
+			seen[line] = true
 		}
 		script := strings.Join(batch, "\n") + "\n"
 		var files [3][]byte
@@ -85,6 +92,11 @@ func TestLinesOfABatch(t *testing.T) {
 		files[2] = mustData(t, run.After)
 		if err := xlsxtest.SameSpelledOut(files[0], files[2]); err != nil {
 			t.Errorf("round %d, %q, held: %v", round, batch, err)
+		}
+	}
+	for _, line := range lines {
+		if !seen[line] {
+			t.Errorf("no batch uses %q", line)
 		}
 	}
 	if mixed < 20 {
