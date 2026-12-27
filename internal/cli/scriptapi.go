@@ -100,7 +100,7 @@ func (w *jsWorkbook) AddWorksheet(name string) *jsWorksheet {
 }
 
 func (w *jsWorkbook) GetTable(name string) goja.Value {
-	if t, ok := w.s.table(name); ok {
+	if t, ok := w.s.table(name, nil); ok {
 		return w.s.vm.ToValue(t)
 	}
 	return goja.Undefined()
@@ -317,7 +317,7 @@ func (w *jsWorksheet) GetTables() goja.Value {
 
 // GetTable finds a table of the sheet by its name.
 func (w *jsWorksheet) GetTable(name string) goja.Value {
-	if t, ok := w.s.table(name); ok && strings.EqualFold(t.sheet().Name, w.s.sheet(w.ref).Name) {
+	if t, ok := w.s.table(name, w.s.sheet(w.ref)); ok {
 		return w.s.vm.ToValue(t)
 	}
 	return goja.Undefined()
@@ -1099,13 +1099,9 @@ func (t *jsTable) part(spec string) *jsRange {
 // region finds a sheet's table where it is now.
 func (t *jsTable) region() (analyze.Region, bool) {
 	sh := t.s.sheet(t.on)
-	n := 0
-	for _, reg := range analyze.Regions(t.s.state(), sh) {
-		if reg.IsTable() && sh.TableAt(reg.Range) == nil {
-			if n == t.index {
-				return reg, true
-			}
-			n++
+	for n, reg := range analyze.PlainTables(t.s.state(), sh) {
+		if n == t.index {
+			return reg, true
 		}
 	}
 	return analyze.Region{}, false
@@ -1113,9 +1109,26 @@ func (t *jsTable) region() (analyze.Region, bool) {
 
 // listed is the table as rows are appended to it and deleted from it.
 func (t *jsTable) listed() *listed {
+	if !t.excel {
+		reg, ok := t.region()
+		if !ok {
+			t.s.fail("the table %s no longer exists", t.name)
+		}
+		return &listed{Region: reg}
+	}
 	all := t.part("#All")
-	for _, l := range lists(t.s.state(), t.s.sheet(all.sheet)) {
-		if t.excel && strings.EqualFold(l.excel, t.name) || !t.excel && l.excel == "" && !l.Range.Intersect(all.r).Empty() {
+	// Keep the same treatment of total rows as write --append. The
+	// other tables lists classifies cannot affect this named one.
+	wb := t.s.state()
+	observe := wb.OnUnknown
+	wb.OnUnknown = func(sheet string, row, col int) {
+		if all.r.Contains(row, col) {
+			observe(sheet, row, col)
+		}
+	}
+	defer func() { wb.OnUnknown = observe }()
+	for _, l := range lists(wb, t.s.sheet(all.sheet)) {
+		if strings.EqualFold(l.excel, t.name) {
 			return &l
 		}
 	}
@@ -1373,22 +1386,44 @@ func (c *jsTableColumn) GetTotalRowRange() goja.Value {
 }
 
 // table finds a table by name: an Excel table, or a sheet holding one.
-func (s *scriptSession) table(name string) (*jsTable, bool) {
+func (s *scriptSession) table(name string, only *grid.Sheet) (*jsTable, bool) {
 	// A real table is named in the file. Do not infer headers from
 	// unrelated cells (which can have unknown results) to find it.
-	for _, sh := range s.state().Sheets {
+	wb := s.state()
+	for _, sh := range wb.Sheets {
 		for _, t := range sh.Tables {
 			if strings.EqualFold(t.Name, name) {
-				return &jsTable{s: s, name: t.Name, excel: true}, true
+				return &jsTable{s: s, name: t.Name, excel: true}, only == nil || only == sh
 			}
 		}
 	}
-	for _, t := range s.tables("") {
-		if strings.EqualFold(t.name, name) {
-			return t, true
+	// A sheet's own name comes before a numbered table of another
+	// sheet. Only those two sheets can possibly supply this name.
+	find := func(sheet string, index int) (*jsTable, bool) {
+		sh := wb.Sheet(sheet)
+		if sh == nil || only != nil && sh != only {
+			return nil, false
+		}
+		t := &jsTable{s: s, name: plainTableName(sh.Name, index), on: s.ref(sh.Name), index: index}
+		_, ok := t.region()
+		return t, ok
+	}
+	if t, ok := find(name, 0); ok {
+		return t, true
+	}
+	if i := strings.LastIndexByte(name, '_'); i > 0 {
+		if n, err := strconv.Atoi(name[i+1:]); err == nil && n >= 2 && strconv.Itoa(n) == name[i+1:] {
+			return find(name[:i], n-1)
 		}
 	}
 	return nil, false
+}
+
+func plainTableName(sheet string, index int) string {
+	if index == 0 {
+		return sheet
+	}
+	return fmt.Sprintf("%s_%d", sheet, index+1)
 }
 
 // tables lists the Excel tables, then the tables of each sheet that are
@@ -1396,34 +1431,29 @@ func (s *scriptSession) table(name string) (*jsTable, bool) {
 func (s *scriptSession) tables(only string) []*jsTable {
 	wb := s.state()
 	var out []*jsTable
-	taken := map[string]bool{}
+	taken := map[string]*jsTable{}
 	for _, sh := range wb.Sheets {
 		for _, t := range sh.Tables {
-			out = append(out, &jsTable{s: s, name: t.Name, excel: true})
-			taken[strings.ToLower(t.Name)] = true
+			table := &jsTable{s: s, name: t.Name, excel: true}
+			out = append(out, table)
+			taken[strings.ToLower(t.Name)] = table
 		}
 	}
 	for _, sh := range wb.Sheets {
 		if only != "" && !strings.EqualFold(only, sh.Name) {
 			continue
 		}
-		n := 0
-		for _, reg := range analyze.Regions(wb, sh) {
-			if !reg.IsTable() || sh.TableAt(reg.Range) != nil {
-				continue
+		for n := range analyze.PlainTables(wb, sh) {
+			name := plainTableName(sh.Name, n)
+			key := strings.ToLower(name)
+			if other := taken[key]; other == nil || n == 0 && other.index > 0 {
+				table := &jsTable{s: s, name: name, on: s.ref(sh.Name), index: n}
+				taken[key] = table
+				out = append(out, table)
 			}
-			name := sh.Name
-			if n > 0 {
-				name = fmt.Sprintf("%s_%d", sh.Name, n+1)
-			}
-			if !taken[strings.ToLower(name)] {
-				taken[strings.ToLower(name)] = true
-				out = append(out, &jsTable{s: s, name: name, on: s.ref(sh.Name), index: n})
-			}
-			n++
 		}
 	}
-	return out
+	return slices.DeleteFunc(out, func(t *jsTable) bool { return taken[strings.ToLower(t.name)] != t })
 }
 
 // isGiven tells an argument from one left out.

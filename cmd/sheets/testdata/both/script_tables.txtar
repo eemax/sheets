@@ -1,0 +1,31 @@
+# A lookup is not a read of another sheet's headers or later blocks.
+exec sheets set table.xlsx Notes!A1 Key Notes!B1 Amount Notes!A2 x Notes!B2 '=ROMAN(3)' Data!A1 Key Data!B1 Amount Data!A2 y Data!B2 2 Data!E1 Key Data!F1 Amount Data!E2 z Data!F2 '=ROMAN(4)'
+exec sheets script table.xlsx -e 'workbook.getTable("data").addRow(-1,["w",5])'
+exec sheets read table.xlsx Data!A3:B3
+stdout 'w.*5'
+exec sheets script table.xlsx -e 'const d=workbook.getWorksheet("Data"); if (!d.getTable("Notes") && !workbook.getTable("Absent")) d.getTable("Data").addRow(-1,["v",6])'
+exec sheets read table.xlsx Data!A4:B4
+stdout 'v.*6'
+
+# A lookup that depends on an unknown header inference counts even if
+# the table was not found. Refuse the subsequent change, not the read.
+cp table.xlsx before.xlsx
+! exec sheets script table.xlsx -e 'if (!workbook.getTable("Data_2")) workbook.getWorksheet("Data").getRange("A1").clear()'
+stderr 'Data!F2.*--leave-out-unknown'
+! stderr 'Notes!B2'
+cmp table.xlsx before.xlsx
+exec sheets table add table.xlsx Data!A1:B4 --name Sales
+exec sheets script table.xlsx -e 'workbook.getTable("Sales").addRow(-1,["r",7])'
+exec sheets read table.xlsx Data!A5:B5
+stdout 'r.*7'
+cp before.xlsx table.xlsx
+exec sheets set table.xlsx Data!F2 7
+exec sheets script table.xlsx -e 'console.log(workbook.getTable("data_2").getRange().getAddress())'
+stdout 'Data!E1:F2'
+! stdout 'Notes!B2'
+
+# Prefer a literal sheet name over a numbered block, in the list too.
+exec sheets sheet add table.xlsx Data_2
+exec sheets set table.xlsx Data_2!A1 Label Data_2!A2 42
+exec sheets script table.xlsx -e 'console.log(workbook.getTable("Data_2").getRange().getAddress(), workbook.getTables().map(t=>t.getRange().getAddress()).join(","))'
+stdout 'Data_2!A1:A2 Data!A1:B4,Data_2!A1:A2'

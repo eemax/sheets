@@ -3,6 +3,7 @@
 package analyze
 
 import (
+	"iter"
 	"regexp"
 	"sort"
 	"strings"
@@ -80,6 +81,26 @@ func Regions(wb *grid.Workbook, s *grid.Sheet) []Region {
 		}
 	}
 	return out
+}
+
+// PlainTables gives the inferred tables in Regions order. Stop at the one
+// asked for: classifying a later block reads values that may be unknown.
+// Titles and continuations in Regions do not change which blocks are tables.
+func PlainTables(wb *grid.Workbook, s *grid.Sheet) iter.Seq2[int, Region] {
+	return func(yield func(int, Region) bool) {
+		n := 0
+		for _, b := range components(s) {
+			if s.TableAt(b) != nil {
+				continue
+			}
+			if reg := Classify(wb, s, b); reg.IsTable() {
+				if !yield(n, reg) {
+					return
+				}
+				n++
+			}
+		}
+	}
 }
 
 // continuations marks the blocks that carry on a table above them: no
