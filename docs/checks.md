@@ -22,8 +22,9 @@ the default changes. Keep tests that force both editors in plain and race.
 
 ## Race coverage
 
-Run **`scripts/check.sh race` before a release and after changes to how
-work is shared or run concurrently**. This runs vet and the complete detector
+Run **`~/portal/bin/portal check race` before a release and after changes to how
+work is shared or run concurrently**. Portal grants the cores and records
+the result under `race`. This runs vet and the complete detector
 suite, uncached, including the isolated limit checks. It ignores the sample
 seed. It includes every case the detector covered before rotation. Existing
 detector-specific fixtures still apply, for example ExcelEdits' shorter list
@@ -31,10 +32,14 @@ of multi-sheet filter and series scenarios.
 
 In `full`, plain runs in full first. The detector rotates the following
 repeated cases. Replay with the printed `SHEETS_RACE_SEED=7 scripts/check.sh full`
-(substitute the printed number). Each automatic run takes the next seed in
-the checkout's ignored `.sheets-race-seed`. A replay leaves it alone.
-For unchanged inputs, 16 consecutive seeds cover every position. An interrupted
-run can be replayed. Keep inputs ordered and apply the selector before random
+(substitute the printed number). A manual replay leaves the automatic rotation
+alone. Automatic checks share the sequence across linked worktrees in
+`sheets-race` under Git's common directory. A source archive uses
+`.sheets-race` locally. Overlapping runs reserve different seeds.
+Failure or interruption leaves a seed pending. The next automatic check
+retries the oldest available seed first. Only a pass retires it.
+For unchanged inputs, 16 consecutive seeds cover every position.
+Keep inputs ordered and apply the selector before random
 draws, using the original case index.
 
 | Rotating sweep | What stays on every turn |

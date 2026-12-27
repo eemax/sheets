@@ -1,5 +1,5 @@
-# Both vet the repo. Full also checks explicit streaming and runs every
-# package under -race with rotating sweeps. See docs/checks.md.
+# All checks vet the repo. Full rotates repeated race cases. Race runs
+# the complete detector suite. See docs/checks.md.
 checks:
   fast:
     run: scripts/check.sh fast
@@ -7,5 +7,10 @@ checks:
     count: 'check: (\d+) tests passed'
   full:
     run: scripts/check.sh full
+    toolchain: go version && python3 --version
+    count: 'check: (\d+) tests passed'
+  race:
+    run: scripts/check.sh race
+    cores: 5
     toolchain: go version && python3 --version
     count: 'check: (\d+) tests passed'
