@@ -8,7 +8,8 @@
     sheets set book.xlsx 'Sales[Revenue]' '=D{r}*E{r}' # a table column's data rows
     sheets set book.xlsx Summary!B1 'Q3 total' Summary!B2 '=SUM(Sales!F:F)'
 
-- The file and sheet are created when missing.
+- Missing files and sheets are created. For a near match, correct the name
+  or use `sheet add` first. Excel reserves `History`.
 - `set` takes a table reference (`Sales[Revenue]`, see the addresses
   topic) for exactly a column's data rows, its total row left alone. The
   column needs its header first. A range past the data fills empty rows,
@@ -71,9 +72,8 @@
   `{r-1}` and `{r+1}` work too.
 - TSV input keeps backslashes as they are (so `C:\new` stays intact). For
   values that contain tabs or newlines, use CSV or JSON.
-- Formulas are evaluated right away. The output shows a few values, every
-  formula error (with the cell), and formulas the calculator cannot
-  evaluate. Check it.
+- Check the errors and unknowns even after exit 0. In General cells,
+  `DATE`, `TODAY` and references to dates get a date format.
 - **`to finish:`** names what an edit left unlike its neighbours, as Excel
   leaves it too, each with its command: borders, look or
   rules a new row or column lacks; a formula on any sheet, name, dropdown,

@@ -7,8 +7,8 @@
     sheets query book.xlsx 'SELECT ...'   # SQL over the tables
     sheets render book.xlsx Sheet         # a PNG of the sheet, to look at
 
-- `peek` output stays the same size whether a table has 10 rows or a
-  million. Use it before `read`. Past 60 columns it gives the command for the rest.
+- `peek` profiles 60 columns at a time. Counts cover known values.
+  `find` names skipped cells (`unknown` and `skipped` in JSON).
 - Two-row headers (Q1 over Units and Revenue, Q2 over Units and Revenue)
   name columns `Q1 / Units`, `Q1 / Revenue`, ...; `peek` says
   `header rows 2-3`. Use those names in `--as`, `query` and `--append`.

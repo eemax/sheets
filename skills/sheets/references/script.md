@@ -17,17 +17,13 @@
   (ExcelScript), as in Excel's Automate tab. Without `main`, plain code
   runs with the global `workbook`. `console.log` prints; what `main`
   returns is printed as JSON.
-- Reads give what the cells hold now: values, and formula results the
-  sheets calculator computes, the script's own changes included. A result it
-  cannot compute is null, and named; what the script wrote after reading one is not
-  saved without `--leave-out-unknown`. Dates read as serial
-  numbers, as in Excel; `getTexts` gives what Excel shows. Writes take
-  values as typed input: `"=SUM(A1:A9)"` is a formula, `"2026-07-01"` a
-  date; a Date is written as its UTC date and time; null leaves a cell as
-  it is.
-- Saved once at the end, as one undo step, like `do`; a script that
-  throws saves nothing and the error names its line. A read after writes
-  costs a save in memory, so read what you need first, then write.
+- Reads include the script's own changes. Unknown values return null.
+  After an unknown read (including a search), any edit needs
+  `--leave-out-unknown`. Even then, rows with unknown duplicate keys stay.
+  Dates read as serials, `getTexts` as displayed. Writes parse typed input
+  (`"=SUM(A1:A9)"`, `"2026-07-01"`), use UTC for Date and skip null.
+- A script saves once, nothing on a throw. A read after writes costs
+  a save in memory, so read first when possible.
 - What it has: `workbook.getWorksheet(s)`, `getActiveWorksheet`,
   `addWorksheet`, `getTable(s)`, `getNamedItem`; on a sheet `getRange`
   ("A1:C9", "B:B"), `getRangeByIndexes`, `getCell`, `getUsedRange`,

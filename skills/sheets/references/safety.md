@@ -5,8 +5,7 @@
     sheets undo book.xlsx --list                       # what can be undone
 
 - `--dry-run` works with every command that changes a file.
-- Every change keeps the previous version of the file (the last 20 per
-  file, for 30 days; past 1 GB in all the oldest go). `undo` restores it;
-  run it again to go further back. Undoing the change that made a file moves
-  the file away, for 30 days at most: it says where. It refuses if something else changed the
-  file since; `--force` restores anyway.
+- Check for an undo warning. With history available, `undo` restores
+  a previous version (20 per file, 30 days, 1 GB overall). Undoing
+  creation moves the file away for up to 30 days. An outside change
+  stops undo unless you give `--force`.

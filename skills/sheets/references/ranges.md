@@ -11,13 +11,14 @@
     sheets replace book.xlsx 'Acme Inc.' 'Acme Corp' # every sheet, or give a target
     sheets replace book.xlsx 'N/A' '' Sales --exact  # empties those cells
 
-- These behave as in Excel. `copy` shifts relative references, and
-  one naming a table keeps it (`[@Units]` off the table's rows is `#VALUE!`). A whole Excel table copied is a table of its own; `--values` pastes results: a cell without a number
-  format takes the source's (a date stays a date), one with a format keeps
-  it.
-  `move` keeps moved formulas reading the same cells, and formulas, names
-  and charts anywhere follow the moved cells; references to the cells it
-  pastes over become #REF! and are listed.
+- `copy` shifts relative references. A whole Excel table becomes a new
+  table. `--values` pastes results, including errors, and supplies a
+  number format where missing. Across files use `sheet copy --from` or `query --with`.
+  `move` keeps formulas reading their sources. A change of meaning for a
+  local name stops a move and warns on copy. References to overwritten
+  cells become `#REF!` and are listed.
+- To deduplicate by the first column in a script, use
+  `sheet.getUsedRange().removeDuplicates([0], true)` (header, whole rows).
 - `sort` moves whole rows of the target with their formats and notes;
   blanks always sort last. It refuses a sort that would silently change a
   formula's meaning (one reading another row by position, or a column left

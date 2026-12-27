@@ -1,9 +1,8 @@
 # sheets: guide for agents
 
 `sheets` reads, writes and formats .xlsx files, and reads and edits CSV.
-Its output is compact and sized for your context. Start with an overview and drill down; never dump
-a whole sheet. Output ends with a `next:` line, a suggestion, or after an
-edit with `to finish:` lines: run those commands, or the edit is half done.
+Start with an overview and drill down. Run the commands on `to finish:` lines
+to complete an edit.
 
 ## Reading
 
@@ -14,8 +13,8 @@ edit with `to finish:` lines: run those commands, or the edit is half done.
     sheets query book.xlsx 'SELECT ...'   # SQL over the tables
     sheets render book.xlsx Sheet         # a PNG of the sheet, to look at
 
-- `peek` output stays the same size whether a table has 10 rows or a
-  million. Use it before `read`. Past 60 columns it gives the command for the rest.
+- `peek` profiles 60 columns at a time. Counts cover known values.
+  `find` names skipped cells (`unknown` and `skipped` in JSON).
 - Two-row headers (Q1 over Units and Revenue, Q2 over Units and Revenue)
   name columns `Q1 / Units`, `Q1 / Revenue`, ...; `peek` says
   `header rows 2-3`. Use those names in `--as`, `query` and `--append`.
@@ -96,8 +95,8 @@ edit with `to finish:` lines: run those commands, or the edit is half done.
   past a day, 36:00, as days: 1.5). Dates are ISO text, so `date()`, `strftime()` and
   comparisons work. TRUE is 1, a blank NULL. `_row`, there when you name it
   (`*` leaves it out), is the sheet row of a record, for going back to the cells.
-- It reckons as Excel does, not as SQLite: `1/2` is 0.5, and a text among numbers (`n/a`)
-  is no 0: sums, averages and comparisons leave it out, a sort puts it after the numbers
+- `1/2` is 0.5. Sums, averages and numeric comparisons (including `<>`) skip
+  text among numbers (`n/a`). A sort puts it after the numbers
   whichever way it goes, and a note says so. `COUNT(Score)` counts it, `COUNT(Score+0)` does
   not. So `GROUP BY Units/10` goes by fractions: `CAST(Units/10 AS INTEGER)` is for tens.
 - **A cell without a value is NULL to the SQL, and named:** an unknown result shows as `?`, an
@@ -156,7 +155,8 @@ naming a table that does not exist is refused.
     sheets set book.xlsx 'Sales[Revenue]' '=D{r}*E{r}' # a table column's data rows
     sheets set book.xlsx Summary!B1 'Q3 total' Summary!B2 '=SUM(Sales!F:F)'
 
-- The file and sheet are created when missing.
+- Missing files and sheets are created. For a near match, correct the name
+  or use `sheet add` first. Excel reserves `History`.
 - `set` takes a table reference (`Sales[Revenue]`, see the addresses
   topic) for exactly a column's data rows, its total row left alone. The
   column needs its header first. A range past the data fills empty rows,
@@ -219,9 +219,8 @@ naming a table that does not exist is refused.
   `{r-1}` and `{r+1}` work too.
 - TSV input keeps backslashes as they are (so `C:\new` stays intact). For
   values that contain tabs or newlines, use CSV or JSON.
-- Formulas are evaluated right away. The output shows a few values, every
-  formula error (with the cell), and formulas the calculator cannot
-  evaluate. Check it.
+- Check the errors and unknowns even after exit 0. In General cells,
+  `DATE`, `TODAY` and references to dates get a date format.
 - **`to finish:`** names what an edit left unlike its neighbours, as Excel
   leaves it too, each with its command: borders, look or
   rules a new row or column lacks; a formula on any sheet, name, dropdown,
@@ -336,11 +335,9 @@ naming a table that does not exist is refused.
     cond 'Sales[Margin]' '< 0' color=red
     EOF
 
-- One command per line, as on the command line without `sheets` and the
-  file. Commands and flags are checked before any line runs. The file is saved
-  once at the end as one undo step, even if the output pipe closes.
-  An error stops the batch without saving. Each command sees the
-  changes before it (`read` and `peek` in a batch show them).
+- Omit `sheets` and the file on each line. Commands and flags are checked
+  first. Each line sees earlier changes. The batch saves once at the end,
+  even if the output pipe closes. An error stops it without saving.
 - Keep edits to bounded ranges together. Reads, formula results, and
   changes to the sheet structure can require intermediate saves in memory.
   Prefer one range or block to many lines.
@@ -373,17 +370,13 @@ naming a table that does not exist is refused.
   (ExcelScript), as in Excel's Automate tab. Without `main`, plain code
   runs with the global `workbook`. `console.log` prints; what `main`
   returns is printed as JSON.
-- Reads give what the cells hold now: values, and formula results the
-  sheets calculator computes, the script's own changes included. A result it
-  cannot compute is null, and named; what the script wrote after reading one is not
-  saved without `--leave-out-unknown`. Dates read as serial
-  numbers, as in Excel; `getTexts` gives what Excel shows. Writes take
-  values as typed input: `"=SUM(A1:A9)"` is a formula, `"2026-07-01"` a
-  date; a Date is written as its UTC date and time; null leaves a cell as
-  it is.
-- Saved once at the end, as one undo step, like `do`; a script that
-  throws saves nothing and the error names its line. A read after writes
-  costs a save in memory, so read what you need first, then write.
+- Reads include the script's own changes. Unknown values return null.
+  After an unknown read (including a search), any edit needs
+  `--leave-out-unknown`. Even then, rows with unknown duplicate keys stay.
+  Dates read as serials, `getTexts` as displayed. Writes parse typed input
+  (`"=SUM(A1:A9)"`, `"2026-07-01"`), use UTC for Date and skip null.
+- A script saves once, nothing on a throw. A read after writes costs
+  a save in memory, so read first when possible.
 - What it has: `workbook.getWorksheet(s)`, `getActiveWorksheet`,
   `addWorksheet`, `getTable(s)`, `getNamedItem`; on a sheet `getRange`
   ("A1:C9", "B:B"), `getRangeByIndexes`, `getCell`, `getUsedRange`,
@@ -568,13 +561,14 @@ naming a table that does not exist is refused.
     sheets replace book.xlsx 'Acme Inc.' 'Acme Corp' # every sheet, or give a target
     sheets replace book.xlsx 'N/A' '' Sales --exact  # empties those cells
 
-- These behave as in Excel. `copy` shifts relative references, and
-  one naming a table keeps it (`[@Units]` off the table's rows is `#VALUE!`). A whole Excel table copied is a table of its own; `--values` pastes results: a cell without a number
-  format takes the source's (a date stays a date), one with a format keeps
-  it.
-  `move` keeps moved formulas reading the same cells, and formulas, names
-  and charts anywhere follow the moved cells; references to the cells it
-  pastes over become #REF! and are listed.
+- `copy` shifts relative references. A whole Excel table becomes a new
+  table. `--values` pastes results, including errors, and supplies a
+  number format where missing. Across files use `sheet copy --from` or `query --with`.
+  `move` keeps formulas reading their sources. A change of meaning for a
+  local name stops a move and warns on copy. References to overwritten
+  cells become `#REF!` and are listed.
+- To deduplicate by the first column in a script, use
+  `sheet.getUsedRange().removeDuplicates([0], true)` (header, whole rows).
 - `sort` moves whole rows of the target with their formats and notes;
   blanks always sort last. It refuses a sort that would silently change a
   formula's meaning (one reading another row by position, or a column left
@@ -621,7 +615,7 @@ cells. Excel 365 comment threads are listed but cannot be changed.
   `write`, `set`, `sort`, `replace`, `clear`, `copy`, `move`, `rows` and
   `cols` work on it directly. Its delimiter (also `;` with decimal commas), quotes,
   encoding and line breaks are kept, and rows no edit touched stay byte for
-  byte. A character its encoding lacks is refused, and named.
+  byte. UTF-16 needs a mark or clear byte order. Edits are read back before saving.
 - A CSV file holds values only: formulas are saved as their results, and
   formatting, charts or more sheets need `convert` to .xlsx first. Its
   change report counts the cells written, and nothing more.
@@ -637,8 +631,7 @@ cells. Excel 365 comment threads are listed but cannot be changed.
   which reading commands tell of: nothing is made of it either (`convert`, `query --into`,
   `sheet copy --from`).
 - `convert` to CSV refuses a sheet with results nobody knows, and names them:
-  `--leave-out-unknown` leaves their fields empty. Onto a file that is there, it says what
-  it replaced.
+  `--leave-out-unknown` leaves their fields empty. Use a new filename or explicitly `--replace`.
 - `convert` to CSV writes plain values (1200, 2026-03-01, 12%); `--bom`
   helps Excel read accented letters. `--like original.csv` writes the way
   that file is written, and rows it holds too as they stand there: for a
@@ -647,7 +640,7 @@ cells. Excel 365 comment threads are listed but cannot be changed.
 
 ## Checking: check, lint and diff
 
-    sheets check book.xlsx                # formula results, unknowns, errors, and lint
+    sheets check book.xlsx [Sales]        # all findings or one sheet plus workbook issues
     sheets check --fix book.xlsx          # store every result sheets can compute, add prefixes
     sheets check book.xlsx --against before.xlsx  # what changed since before.xlsx, and why
     sheets check book.xlsx --against before.xlsx --receipt receipt.md  # the same, for a person
@@ -656,13 +649,9 @@ cells. Excel 365 comment threads are listed but cannot be changed.
     sheets diff book.xlsx                 # what the last sheets command changed
     sheets diff before.xlsx after.xlsx    # two versions of a workbook
 
-- Finish with `sheets check --fix` on any workbook a script wrote
-  (openpyxl, pandas, XlsxWriter), then hand it over. Python's files have
-  silent defects: openpyxl stores no formula results, so pandas, previews
-  and other programs read blanks; XlsxWriter stores 0 for every formula;
-  and both store functions added after Excel 2007 (XLOOKUP, TEXTJOIN,
-  MAXIFS, ...) without the `_xlfn.` prefix Excel needs, so Excel shows
-  `#NAME?`.
+- Run `sheets check --fix` on workbooks from other tools. openpyxl
+  leaves results empty, XlsxWriter stores zeros, and either may omit
+  the `_xlfn.` prefix Excel needs for newer functions.
 - `check` writes nothing. It counts formulas by their stored results
   (vouched for, missing, or stale: the file asks Excel to recalculate on
   open), and reports:
@@ -922,9 +911,8 @@ cells. Excel 365 comment threads are listed but cannot be changed.
   through it are those rows, its values as they were. Dates compare as
   dates, whether a workbook counts them from 1900 or from 1904 (a Mac's).
   Rows a sort moved are moved rows, though rows were inserted or deleted
-  above or inside them. Text lists ten of each section, the check's
-  findings too, with counts, and cuts long values and formulas at 120
-  characters; `--json` lists everything, whole (each moved value with
+  above or inside them. Text summarizes large sorts and shows up to ten entries per
+  section, cutting long values and formulas at 120 characters; `--json` lists everything, whole (each moved value with
   `cell`, `before`, `after` and `cause`). It exits 1 when a value is
   unexplained, a feature is lost, a sheet could not all be compared, or the
   check finds errors, and says which
@@ -943,8 +931,7 @@ cells. Excel 365 comment threads are listed but cannot be changed.
   up to three ranges that changed (each sheet before a second range of
   one, at most 30 rows by 12 columns each, the cells that changed named
   under each), written beside it as `receipt-1-before.png`,
-  `receipt-1-after.png` and so on (pictures an earlier receipt left under
-  those names are removed). A chart lost is pictured where it was. What no
+  `receipt-1-after.png` and so on. All names must be free. A chart lost is pictured where it was. What no
   picture can show it says in words: a validation, a shape or picture, a
   conditional format, a table style, a name or a chart on a chart sheet
   lost; what `render` leaves out of a range; values sheets cannot know.
@@ -971,9 +958,8 @@ cells. Excel 365 comment threads are listed but cannot be changed.
   changed in them besides is cells changed; which column and which row is
   which it tells as `check --against` does, and says `not compared` where it
   cannot. Of more cells than `--limit`, what was typed in is listed first.
-  With one file it compares with
-  the state before the last change (`--since 3`: the last three), from the
-  undo history: the way to check what a command did.
+  One file compares with undo history (`--since 3` for three edits).
+  For features such as validations use `check --against`.
 - `diff` is git's diff driver for workbooks, so `git diff` shows what
   changed in a `.xlsx` file, not `Binary files differ`. Set it up once in
   a repository:
@@ -1039,8 +1025,7 @@ cells. Excel 365 comment threads are listed but cannot be changed.
     sheets render book.xlsx Sales -o page.html    # an HTML page for people
 
 - Draws values as formatted in the file, fonts, fills, borders, merged
-  cells, banding and charts, with column letters and row numbers. Look at
-  the PNG to check formatting or a chart before handing a file over.
+  cells, banding and charts. Unknowns show as `?`. Use a new output name.
 - It approximates Excel: other fonts stand in for Calibri, and conditional
   formats other than banding and Excel table styles are not drawn (the
   output says so; `cond --list` shows them). `style --show` lists how
@@ -1053,11 +1038,10 @@ cells. Excel 365 comment threads are listed but cannot be changed.
     sheets undo book.xlsx --list                       # what can be undone
 
 - `--dry-run` works with every command that changes a file.
-- Every change keeps the previous version of the file (the last 20 per
-  file, for 30 days; past 1 GB in all the oldest go). `undo` restores it;
-  run it again to go further back. Undoing the change that made a file moves
-  the file away, for 30 days at most: it says where. It refuses if something else changed the
-  file since; `--force` restores anyway.
+- Check for an undo warning. With history available, `undo` restores
+  a previous version (20 per file, 30 days, 1 GB overall). Undoing
+  creation moves the file away for up to 30 days. An outside change
+  stops undo unless you give `--force`.
 
 ## Formatting
 

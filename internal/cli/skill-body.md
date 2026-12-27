@@ -4,7 +4,7 @@
 reads and edits CSV and TSV files. Use it instead of writing openpyxl or
 pandas code: its output is compact, it keeps what a workbook already holds
 (formulas, formatting, charts, Excel tables, notes), it stores current
-formula results when it saves, and every change can be undone. If the
+formula results when it saves, and warns if undo fails. If the
 `sheets` command is missing, install it with
 `go install github.com/eemax/sheets/cmd/sheets@latest`.
 
@@ -45,8 +45,7 @@ A chart's title is its point, in the sheet's own language: what it names
 stands out in colour. A plan goes behind with `--against Budget`. When
 its figures change later, whether the title still holds is yours to judge.
 
-Put more than two or three changes in one batch. It is saved once, as
-one undo step, and nothing is saved if a line fails:
+Batch edits save once at the end. An error leaves the file untouched.
 
     sheets do book.xlsx <<'EOF'
     write Sales!A1 -i sales.csv
@@ -58,7 +57,7 @@ one undo step, and nothing is saved if a line fails:
 
 For logic commands do not express (loops, conditions, reshaping), run an
 Office Script (TypeScript, Excel's ExcelScript API) against the file:
-reads give computed values, and it saves once, as one undo step.
+reads give computed values, and it saves once.
 
     sheets script book.xlsx -e 'function main(workbook: ExcelScript.Workbook) {
       const ws = workbook.getWorksheet("Sales")!;
@@ -83,8 +82,8 @@ reads give computed values, and it saves once, as one undo step.
    `sheets check --fix book.xlsx`: it stores the formula results the
    script left out and adds the prefix Excel needs to newer functions
    (`#NAME?` in Excel otherwise).
-3. `sheets diff book.xlsx` shows what the last command changed, and
-   `sheets undo book.xlsx` takes it back. For a whole change, whoever
+3. With history, `sheets diff book.xlsx` shows cell changes and
+   `sheets undo book.xlsx` restores the file. For a whole change, whoever
    made it, keep a copy and run
    `sheets check book.xlsx --against before.xlsx`: each moved value with
    its cause; it fails on values moved without one, and charts,

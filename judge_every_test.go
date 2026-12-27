@@ -276,7 +276,7 @@ var everyForms = map[string][]everyForm{
 	// Those whose words do not tell: made again only where nothing moved.
 	"do": forms(everyForm{words: []string{"do"}, input: "set S!C3 1\n"}), "script": forms(everyForm{words: []string{"script"}, input: "workbook.getWorksheet('S').getRange('C3').setValue(1)"},
 		everyForm{words: []string{"script"}, input: "workbook.getTable('Deals').deleteRowsAt(1, 1)"}, everyForm{words: []string{"script"}, input: "workbook.getTable('Deals').addRow(-1, ['xis', 5, 1])"}),
-	"convert": forms(form("convert out.csv"), form("convert out.csv --sheet «S»")),
+	"convert": forms(form("convert out.csv"), form("convert out.csv --sheet «S»"), form("convert out.csv --replace")),
 }
 
 // An everyPick is what the holes of a form stand for: records by name.

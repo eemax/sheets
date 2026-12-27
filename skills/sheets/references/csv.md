@@ -10,7 +10,7 @@
   `write`, `set`, `sort`, `replace`, `clear`, `copy`, `move`, `rows` and
   `cols` work on it directly. Its delimiter (also `;` with decimal commas), quotes,
   encoding and line breaks are kept, and rows no edit touched stay byte for
-  byte. A character its encoding lacks is refused, and named.
+  byte. UTF-16 needs a mark or clear byte order. Edits are read back before saving.
 - A CSV file holds values only: formulas are saved as their results, and
   formatting, charts or more sheets need `convert` to .xlsx first. Its
   change report counts the cells written, and nothing more.
@@ -26,8 +26,7 @@
   which reading commands tell of: nothing is made of it either (`convert`, `query --into`,
   `sheet copy --from`).
 - `convert` to CSV refuses a sheet with results nobody knows, and names them:
-  `--leave-out-unknown` leaves their fields empty. Onto a file that is there, it says what
-  it replaced.
+  `--leave-out-unknown` leaves their fields empty. Use a new filename or explicitly `--replace`.
 - `convert` to CSV writes plain values (1200, 2026-03-01, 12%); `--bom`
   helps Excel read accented letters. `--like original.csv` writes the way
   that file is written, and rows it holds too as they stand there: for a

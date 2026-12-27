@@ -369,7 +369,7 @@ and CSV files without Excel. Module `github.com/eemax/sheets`.
 - **The repo is public:** the oracle's tenant ids stay outside it.
 - **The agent guide** is `internal/cli/agent-docs.md`. The skill
   (`skills/sheets`) is generated from it with
-  `go run ./cmd/sheets skill --install --dir skills`, and a test fails
+  `go run ./cmd/sheets skill --install --replace --dir skills`, and a test fails
   when they drift. Code spans must not break across lines.
 - **The undo journal** (`internal/undo`) is the person's: a test, tool or trial of this repo
   writes to one of its own. A package whose tests run commands has a `TestMain` with

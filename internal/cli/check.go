@@ -130,11 +130,9 @@ are moved rows, not changes. What of the two cannot be told apart is said not to
 be compared. It exits 1 on that, on values unexplained, features
 lost, or the check's errors, and its second line says which. Text lists a few of each; --json all.
 
---receipt out.md writes that report for a person, in Markdown: what to
-look at first, each section's entries (the first 25), and before and after
-pictures (sheets render) of up to three ranges that changed, as
-out-1-before.png, out-1-after.png and so on beside it. What no picture can
-show (a validation, a shape lost) it says in words.
+--receipt out.md writes a Markdown report with the first 25 entries in
+each section and pictures of up to three changed ranges. Use unused names
+for the report and its pictures (out-1-before.png, out-1-after.png, ...).
 
   sheets check book.xlsx --against before.xlsx
   sheets check book.xlsx --against before.xlsx --receipt receipt.md`,

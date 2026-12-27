@@ -9,11 +9,9 @@
     cond 'Sales[Margin]' '< 0' color=red
     EOF
 
-- One command per line, as on the command line without `sheets` and the
-  file. Commands and flags are checked before any line runs. The file is saved
-  once at the end as one undo step, even if the output pipe closes.
-  An error stops the batch without saving. Each command sees the
-  changes before it (`read` and `peek` in a batch show them).
+- Omit `sheets` and the file on each line. Commands and flags are checked
+  first. Each line sees earlier changes. The batch saves once at the end,
+  even if the output pipe closes. An error stops it without saving.
 - Keep edits to bounded ranges together. Reads, formula results, and
   changes to the sheet structure can require intermediate saves in memory.
   Prefer one range or block to many lines.

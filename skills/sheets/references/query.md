@@ -17,8 +17,8 @@
   past a day, 36:00, as days: 1.5). Dates are ISO text, so `date()`, `strftime()` and
   comparisons work. TRUE is 1, a blank NULL. `_row`, there when you name it
   (`*` leaves it out), is the sheet row of a record, for going back to the cells.
-- It reckons as Excel does, not as SQLite: `1/2` is 0.5, and a text among numbers (`n/a`)
-  is no 0: sums, averages and comparisons leave it out, a sort puts it after the numbers
+- `1/2` is 0.5. Sums, averages and numeric comparisons (including `<>`) skip
+  text among numbers (`n/a`). A sort puts it after the numbers
   whichever way it goes, and a note says so. `COUNT(Score)` counts it, `COUNT(Score+0)` does
   not. So `GROUP BY Units/10` goes by fractions: `CAST(Units/10 AS INTEGER)` is for tens.
 - **A cell without a value is NULL to the SQL, and named:** an unknown result shows as `?`, an

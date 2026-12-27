@@ -1,6 +1,6 @@
 # Checking: check, lint and diff
 
-    sheets check book.xlsx                # formula results, unknowns, errors, and lint
+    sheets check book.xlsx [Sales]        # all findings or one sheet plus workbook issues
     sheets check --fix book.xlsx          # store every result sheets can compute, add prefixes
     sheets check book.xlsx --against before.xlsx  # what changed since before.xlsx, and why
     sheets check book.xlsx --against before.xlsx --receipt receipt.md  # the same, for a person
@@ -9,13 +9,9 @@
     sheets diff book.xlsx                 # what the last sheets command changed
     sheets diff before.xlsx after.xlsx    # two versions of a workbook
 
-- Finish with `sheets check --fix` on any workbook a script wrote
-  (openpyxl, pandas, XlsxWriter), then hand it over. Python's files have
-  silent defects: openpyxl stores no formula results, so pandas, previews
-  and other programs read blanks; XlsxWriter stores 0 for every formula;
-  and both store functions added after Excel 2007 (XLOOKUP, TEXTJOIN,
-  MAXIFS, ...) without the `_xlfn.` prefix Excel needs, so Excel shows
-  `#NAME?`.
+- Run `sheets check --fix` on workbooks from other tools. openpyxl
+  leaves results empty, XlsxWriter stores zeros, and either may omit
+  the `_xlfn.` prefix Excel needs for newer functions.
 - `check` writes nothing. It counts formulas by their stored results
   (vouched for, missing, or stale: the file asks Excel to recalculate on
   open), and reports:
@@ -275,9 +271,8 @@
   through it are those rows, its values as they were. Dates compare as
   dates, whether a workbook counts them from 1900 or from 1904 (a Mac's).
   Rows a sort moved are moved rows, though rows were inserted or deleted
-  above or inside them. Text lists ten of each section, the check's
-  findings too, with counts, and cuts long values and formulas at 120
-  characters; `--json` lists everything, whole (each moved value with
+  above or inside them. Text summarizes large sorts and shows up to ten entries per
+  section, cutting long values and formulas at 120 characters; `--json` lists everything, whole (each moved value with
   `cell`, `before`, `after` and `cause`). It exits 1 when a value is
   unexplained, a feature is lost, a sheet could not all be compared, or the
   check finds errors, and says which
@@ -296,8 +291,7 @@
   up to three ranges that changed (each sheet before a second range of
   one, at most 30 rows by 12 columns each, the cells that changed named
   under each), written beside it as `receipt-1-before.png`,
-  `receipt-1-after.png` and so on (pictures an earlier receipt left under
-  those names are removed). A chart lost is pictured where it was. What no
+  `receipt-1-after.png` and so on. All names must be free. A chart lost is pictured where it was. What no
   picture can show it says in words: a validation, a shape or picture, a
   conditional format, a table style, a name or a chart on a chart sheet
   lost; what `render` leaves out of a range; values sheets cannot know.
@@ -324,9 +318,8 @@
   changed in them besides is cells changed; which column and which row is
   which it tells as `check --against` does, and says `not compared` where it
   cannot. Of more cells than `--limit`, what was typed in is listed first.
-  With one file it compares with
-  the state before the last change (`--since 3`: the last three), from the
-  undo history: the way to check what a command did.
+  One file compares with undo history (`--since 3` for three edits).
+  For features such as validations use `check --against`.
 - `diff` is git's diff driver for workbooks, so `git diff` shows what
   changed in a `.xlsx` file, not `Binary files differ`. Set it up once in
   a repository:
