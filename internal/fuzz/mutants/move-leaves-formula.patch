@@ -13,10 +13,10 @@ ones in one cell, and dynamic ones), as the old excelize kept them.
  	}
  	for _, r := range left {
 -		if err := e.wipe(from, r, nil, pasteAll); err != nil {
-+		stay := map[[2]int]*taken{}
-+		for k, h := range b.cells {
-+			if h.formula != "" && (h.array || h.dynamic) {
-+				stay[[2]int{src.R1 + k[0] - r.R1, src.C1 + k[1] - r.C1}] = h
++		stay := &heldCells{}
++		for k, h := range b.cells.all() {
++			if r.Contains(src.R1+k[0], src.C1+k[1]) && h.formula != "" && (h.array || h.dynamic) {
++				stay.put([2]int{src.R1 + k[0] - r.R1, src.C1 + k[1] - r.C1}, h)
 +			}
 +		}
 +		if err := e.wipe(from, r, stay, pasteAll); err != nil {

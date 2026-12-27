@@ -1078,7 +1078,7 @@ five were made up for the invariants on looks, tables and names:
 | `new-rows-no-look` | new rows take no look, in either editor | `long rows-insert looks 700002`, after 2 s |
 | `table-column-id-twice` | a column added to a table takes the id of the last one | `table-col table 150005`, after 3 s |
 | `name-rename-one-sheet` | a name renamed is followed by the first sheet's formulas alone | `name reach 150017`, after 6 s |
-| `append-needs-three-rows` | a row appended takes a look only from three rows alike | `append looks 350028`, after 6 s, at seed 3 |
+| `append-needs-three-rows` | a row appended takes a look only from three rows alike | `append looks 24850010`, at seed 248 |
 | `five-rows-no-sides` | a cell typed below five rows alike takes none of their side borders | `range-type looks 350028`, after 6 s, at seed 3 |
 
 All but `new-rows-no-look` start with `Run: structure`: the script runs them on the
