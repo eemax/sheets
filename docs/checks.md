@@ -34,10 +34,17 @@ In `full`, plain runs in full first. The detector rotates the following
 repeated cases. Replay with the printed `SHEETS_RACE_SEED=7 scripts/check.sh full`
 (substitute the printed number). A manual replay leaves the automatic rotation
 alone. Automatic checks share the sequence across linked worktrees in
-`sheets-race` under Git's common directory. A source archive uses
-`.sheets-race` locally. Overlapping runs reserve different seeds.
-Failure or interruption leaves a seed pending. The next automatic check
-retries the oldest available seed first. Only a pass retires it.
+`sheets-race` under Git's common directory. Overlapping runs reserve
+different seeds. After a failure or interruption the checkout keeps its
+seed until a pass there. Its next automatic run retries its oldest unlocked
+seed first. Other checkouts can pick up that seed only once the original
+checkout directory is gone.
+
+`portal check full --at <commit>` uses the checkout it represents
+(`PORTAL_CHECK_OWNER`) for both the sequence and retries. Ownership follows
+the checkout across commits. If Git is unavailable, Portal's store holds
+the sequence. A standalone source archive uses `.sheets-race` locally.
+
 For unchanged inputs, 16 consecutive seeds cover every position.
 Keep inputs ordered and apply the selector before random
 draws, using the original case index.

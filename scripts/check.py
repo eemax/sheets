@@ -174,28 +174,41 @@ def whole_sweeps(jobs):
             yield args, tests
 
 
-def rotation_dir():
-    # Linked worktrees come and go. Keep the sequence with the repository.
+def rotation_dir(owner):
+    # For portal check --at, ask the checkout the archive represents.
     try:
         common = subprocess.check_output(
-            ["git", "rev-parse", "--git-common-dir"], text=True, stderr=subprocess.DEVNULL)
+            ["git", "-C", owner, "rev-parse", "--git-common-dir"],
+            text=True, stderr=subprocess.DEVNULL)
     except (FileNotFoundError, subprocess.CalledProcessError):
-        return Path(".sheets-race")  # source archive
-    return Path(common.rstrip("\n")) / "sheets-race"
+        store = os.environ.get("PORTAL_CHECK_STORE")
+        return Path(store) / "sheets-race" if store else Path(".sheets-race")
+    return owner / common.rstrip("\n") / "sheets-race"
 
 
 def reserve():
     # Hold the directory's mutex only while assigning work. Each outstanding
     # seed has its own lock until the runner exits. Even SIGKILL frees the
-    # lock and leaves the ticket for the next run to retry.
-    directory = rotation_dir()
+    # lock and leaves the ticket for the same checkout to retry.
+    owner = Path(os.environ.get("PORTAL_CHECK_OWNER") or ".").resolve()
+    directory = rotation_dir(owner)
     directory.mkdir(exist_ok=True)
     with (directory / "lock").open("a") as mutex:
         fcntl.flock(mutex, fcntl.LOCK_EX)
         cursor = directory / "next"
         new = int(cursor.read_text()) if cursor.exists() else 0
-        for seed in sorted(int(p.name) for p in directory.iterdir() if p.name.isdecimal()):
-            ticket = (directory / str(seed)).open("a")
+        mine, orphaned = [], []
+        for pending in directory.iterdir():
+            if not pending.name.isdecimal():
+                continue
+            seed = int(pending.name)
+            who = pending.read_bytes()
+            if who == os.fsencode(owner):
+                mine.append(seed)
+            elif not who or not os.path.exists(who):  # old empty ticket or removed checkout
+                orphaned.append(seed)
+        for seed in sorted(mine) + sorted(orphaned):
+            ticket = (directory / str(seed)).open("r+b")
             try:
                 fcntl.flock(ticket, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
@@ -203,10 +216,18 @@ def reserve():
                 continue
             break
         else:
+            # A runner can die after creating its ticket but before advancing
+            # next. Never reuse that seed while its ticket exists.
             seed = new
-            ticket = (directory / str(seed)).open("a")
+            while (directory / str(seed)).exists():
+                seed += 1
+            ticket = (directory / str(seed)).open("x+b")
             fcntl.flock(ticket, fcntl.LOCK_EX)
-        if seed == new:  # also recover an interruption before updating next
+        if seed not in mine:
+            ticket.write(os.fsencode(owner))
+            ticket.truncate()
+            ticket.flush()
+        if seed >= new:
             tmp = directory / "next.tmp"
             tmp.write_text(str(seed + 1))
             tmp.replace(cursor)

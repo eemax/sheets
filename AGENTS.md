@@ -188,7 +188,8 @@ and CSV files without Excel. Module `github.com/eemax/sheets`.
 - **Checks.** Run `~/portal/bin/portal check fast` while working (vet and plain tests,
   with Go's cache), `~/portal/bin/portal check full` before reporting (uncached, explicit
   streaming, and every package under `-race` with rotating cases in large sweeps).
-  Worktrees share the rotation. Failed or interrupted seeds retry automatically.
+  Worktrees share the rotation. Failed or interrupted seeds retry in the same
+  checkout, including for Portal archives. Removed checkouts release their seeds.
   Replay a specific run with `SHEETS_RACE_SEED=n scripts/check.sh full` using its printed seed.
   **Run `~/portal/bin/portal check race` for complete race coverage before a release and
   after changes to how work is shared or run concurrently.** [What runs where](docs/checks.md).
