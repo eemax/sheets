@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/eemax/sheets/internal/testwork"
 )
 
 func TestGrowthOfCSVImports(t *testing.T) {
@@ -41,7 +43,8 @@ func TestGrowthOfCSVImports(t *testing.T) {
 				}
 				return used(t) - start
 			}
-			small, large := took(4000), took(16000)
+			n := testwork.Size(4000, 2000)
+			small, large := took(n), took(4*n)
 			t.Log(small, large)
 			if large > 6*small {
 				t.Errorf("four times as many rows took %.1f times the CPU", float64(large)/float64(small))
