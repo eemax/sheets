@@ -1,0 +1,20 @@
+exec sheets set a.xlsx Data!A1 Key Data!A2:A3 '=ROMAN(ROW())' Data!B1 keep Other!A1 keep
+cp a.xlsx before.xlsx
+! exec sheets script a.xlsx -e 'workbook.getActiveWorksheet().getUsedRange().removeDuplicates([0],true)'
+stderr 'Data!A2.*Data!A3.*--leave-out-unknown'
+cmp a.xlsx before.xlsx
+! exec sheets script a.xlsx -e 'const d=workbook.getWorksheet("Data"); if(!d.getRange("A2:A3").find("III")){d.getRange("B1").clear();workbook.getWorksheet("Other").delete()}'
+stderr 'Data!A2.*--leave-out-unknown'
+cmp a.xlsx before.xlsx
+exec sheets script a.xlsx -e 'workbook.getActiveWorksheet().getUsedRange().removeDuplicates([0],true)' --leave-out-unknown
+stdout 'Data!A2.*Data!A3'
+cmp a.xlsx before.xlsx
+
+# Even catching an error gives the script information.
+! exec sheets script a.xlsx -e 'const d=workbook.getWorksheet("Data"); try { d.getUsedRange().getSort().apply([{key:0}],false,true) } catch(e) {d.getRange("B1").clear()}'
+stderr 'Data!A2.*--leave-out-unknown'
+! exec sheets script a.xlsx -e 'const d=workbook.getWorksheet("Data"); try { d.getAutoFilter().apply(d.getUsedRange(),0,{filterOn:"Values",values:["III"]}) } catch(e) {d.getRange("B1").clear()}'
+stderr 'Data!A2.*--leave-out-unknown'
+! exec sheets script a.xlsx -e 'const d=workbook.getWorksheet("Data"); try { d.getRange("B2").copyFrom(d.getRange("A2"),"Values") } catch(e) {d.getRange("B1").clear()}'
+stderr 'Data!A2.*--leave-out-unknown'
+cmp a.xlsx before.xlsx
