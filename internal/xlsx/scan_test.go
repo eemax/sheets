@@ -22,13 +22,13 @@ func tokens(s *scanner) (list []string, err error) {
 		}
 		switch s.kind {
 		case startToken:
-			t := "<" + string(s.name)
+			t := "<" + string(s.qualified) + " " + string(s.name)
 			for _, a := range s.attrs {
 				t += fmt.Sprintf(" %v:%s=%q", a.prefixed, a.name, a.value)
 			}
 			list = append(list, t)
 		case endToken:
-			list = append(list, "/"+string(s.name))
+			list = append(list, "/"+string(s.qualified)+" "+string(s.name))
 		case textToken:
 			list = append(list, fmt.Sprintf("%q", s.text))
 		}
@@ -103,6 +103,7 @@ func TestScanWorkbooks(t *testing.T) {
 // scanner takes reads as encoding/xml has it.
 func TestScanAnything(t *testing.T) {
 	pieces := []string{
+		`<sheetData><row r="2"/><row r="2"/></sheetData>`, `<x:row x:r="1"></y:row>`, `<worksheet></oops>`,
 		`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>`, `<?xml version='1.0'?>`, `<?xml version="1.1"?>`, `<?xml version="1.0" encoding="latin1"?>`, `<?pi x?>`,
 		"\r\n", "\n", "\r", " ", "\t", "\ufeff", "\x00", "\x01", "\x7f", "\xff", "\xc3", "é", "売", "\ufffe", "\ufffd", "😀",
 		`<row r="1">`, `<row r='1' >`, `</row>`, `</row >`, `</ row>`, `<c r="A1" t="s">`, `<c r="A1"/>`, `<c r = "A1"/>`, `<c r="A1" / >`, `<c r="1"s="2">`, `<c r>`, `<c r=1>`, `<c `, `</c>`,

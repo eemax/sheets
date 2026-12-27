@@ -225,6 +225,16 @@ func damage(wb *grid.Workbook) error {
 	return nil
 }
 
+// readForEdit checks the original sheet parts where no editor reads
+// them itself, or where an editor sees them only after rewriting.
+func readForEdit(data []byte) (*grid.Workbook, error) {
+	wb, err := ReadBytes(data)
+	if err != nil {
+		return nil, err
+	}
+	return wb, damage(wb)
+}
+
 func checkResults(path string, data []byte, before *grid.Workbook, opts CheckOptions) (*CheckResult, error) {
 	var err error
 	res := &CheckResult{Before: before, After: before}
@@ -725,8 +735,8 @@ func SaveData(path string, data []byte) error { return writeAtomic(path, data) }
 // SaveFixed writes a workbook check fixed. In memory it keeps in mind that there was no time
 // for some results, as after any edit, though that be all there is to keep.
 func SaveFixed(path string, res *CheckResult) error {
-	if err := damage(res.Before); err != nil {
-		return err
+	if res.FixError != "" {
+		return errors.New(res.FixError)
 	}
 	b := held(path)
 	switch {

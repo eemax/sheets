@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/eemax/sheets/internal/cache"
 	"github.com/eemax/sheets/internal/words"
 	"github.com/eemax/sheets/internal/xlsx"
 )
@@ -20,7 +21,7 @@ func TestDamageStopsEdits(t *testing.T) {
 	if out, code := runCLI("", "set", src, "Stock!A1", "Item", "Stock!A2", "Pear", "Other!B1", "=1+1"); code != 0 {
 		t.Fatal(out)
 	}
-	for _, how := range []string{"cut", "mismatch", "twice"} {
+	for _, how := range []string{"cut", "mismatch", "prefix", "twice"} {
 		rewriteSheet(t, src, dst, func(sheet []byte) []byte {
 			end := bytes.Index(sheet, []byte("</row>")) + len("</row>")
 			switch how {
@@ -28,12 +29,24 @@ func TestDamageStopsEdits(t *testing.T) {
 				return sheet[:end]
 			case "mismatch":
 				return bytes.Replace(sheet, []byte("</row>"), []byte("</other>"), 1)
+			case "prefix":
+				sheet = bytes.Replace(sheet, []byte("<worksheet "), []byte("<x:worksheet "), 1)
+				return bytes.Replace(sheet, []byte(" xmlns="), []byte(" xmlns:x="), 1)
 			}
 			return bytes.Join([][]byte{sheet[:end], sheet[bytes.Index(sheet, []byte("<row ")):]}, nil)
 		})
 		was, err := os.ReadFile(dst)
 		if err != nil {
 			t.Fatal(err)
+		}
+		if how == "twice" {
+			// Make it large enough for the parsed cache without a large sheet.
+			padded := append(make([]byte, cache.MinSize), was...)
+			for range 2 {
+				if wb, err := xlsx.ReadBytes(padded); err != nil || len(wb.Torn) == 0 {
+					t.Fatalf("damage lost on a cached read: %v", err)
+				}
+			}
 		}
 		if out, code := runCLI("", "check", dst, "--json"); code != 1 || strings.Count(out, "Stock is damaged") != 1 || !strings.Contains(out, `"rule":"broken-rows"`) {
 			t.Errorf("%s check: %d %s", how, code, out)

@@ -988,8 +988,12 @@ func readRows(x *sheetScanner, rd *rowsRead, xfFmt []uint16, rich map[int]string
 			if rd.next != 0 && x.depth == 2 && (x.tags[0] != "worksheet" || x.tags[1] != "sheetData") {
 				return false, errOdd // a prefix the next piece cannot know: read whole
 			}
-			lay.torn = lay.torn || x.torn || open || !data || within != (rd.next != 0) ||
-				rd.next == 0 && x.depth != 0 || rd.next != 0 && x.depth != 2
+			lay.torn = lay.torn || x.torn || open || !data
+			if rd.next == 0 {
+				lay.torn = lay.torn || within || x.depth != 0
+			} else {
+				lay.torn = lay.torn || !within || x.depth != 2
+			}
 			return pending, nil
 		} else if err != nil {
 			return false, err
@@ -1015,6 +1019,8 @@ func readRows(x *sheetScanner, rd *rowsRead, xfFmt []uint16, rich map[int]string
 			} else if x.kind == startToken && string(x.name) == "sheetData" {
 				lay.torn = lay.torn || data || x.depth != 2
 				within, data = true, true
+			} else if x.kind == startToken && x.depth == 2 && (string(x.name) == "row" || string(x.name) == "c") {
+				lay.torn = true // directly under worksheet, not a control's coordinates
 			}
 		case x.kind == textToken:
 			lay.torn = lay.torn || len(bytes.TrimSpace(x.text)) > 0
@@ -1025,7 +1031,7 @@ func readRows(x *sheetScanner, rd *rowsRead, xfFmt []uint16, rich map[int]string
 		case x.kind == startToken && string(x.name) == "row":
 			lay.torn, open = lay.torn || open, true
 		case string(x.name) == "c": // the end of one is read with it
-			lay.torn = lay.torn || !open || x.kind == endToken
+			lay.torn = lay.torn || !open || x.kind == endToken || x.depth != 4
 		case string(x.name) == "v", string(x.name) == "f", x.kind == startToken && !open: // sheetData holds rows alone
 			lay.torn = true
 		}

@@ -218,10 +218,7 @@ func readForParts(path string) ([]byte, *grid.Workbook, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	wb, err := ReadBytes(data)
-	if err == nil {
-		err = damage(wb)
-	}
+	wb, err := readForEdit(data)
 	if err != nil {
 		return nil, nil, fmt.Errorf("%s: %w", path, err)
 	}

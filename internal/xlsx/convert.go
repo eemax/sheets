@@ -188,7 +188,9 @@ func openEditorOn(path string, data []byte, read func() (*grid.Workbook, map[str
 		}
 		read = nil
 	}
-	data, err = normalizeNotes(usualSheets(withStyles(data)))
+	styled := withStyles(data)
+	usual := usualSheets(styled)
+	data, err = normalizeNotes(usual)
 	if early != nil {
 		errEarly := <-early
 		if err == nil && sameBytes(was, data) {
@@ -204,6 +206,13 @@ func openEditorOn(path string, data []byte, read func() (*grid.Workbook, map[str
 	}
 	if err != nil {
 		return nil, err
+	}
+	if !sameBytes(styled, usual) {
+		// Removing prefixes can turn mismatched tags into a matching
+		// pair. Judge the original before trusting the new spelling.
+		if _, err := readForEdit(was); err != nil {
+			return nil, fmt.Errorf("%s: %w", path, err)
+		}
 	}
 	e.data = data
 	if !sameBytes(was, data) {

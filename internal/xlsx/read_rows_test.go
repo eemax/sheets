@@ -72,6 +72,45 @@ func bookRead(wb *grid.Workbook) *grid.Workbook {
 	return &c
 }
 
+// The cut is just before the last row. An unfinished sheet at a cut
+// is normal; a repeated row straddling the cut is not, even if empty.
+func TestDamageAcrossPieces(t *testing.T) {
+	const head = `<worksheet><sheetData><row r="2"/>`
+	const row = `<row r="3"><c r="B3"><v>1</v></c></row>`
+	const tail = `</sheetData></worksheet>`
+	gap := strings.Repeat(" ", 500)
+	for _, tc := range []struct {
+		part string
+		bad  bool
+	}{
+		{head + row + gap + tail, false},
+		{head + `<row r="2"/>` + gap + tail, true},
+		{head + row + gap, true},
+		{head + row + gap + "</sheetData>", true},
+		{head + row + gap + `</sheetData><row r="4"/></worksheet>`, true},
+		{head + row + gap + tail + "<worksheet><sheetData/></worksheet>", true},
+		{head + row + gap + "</sheetData><x></y></worksheet>", true},
+		{head + `<row r="3"><c r="C3"/><c r="C3"/></row>` + gap + tail, true},
+		{head + `<row r="3"><c r="C4"/></row>` + gap + tail, true},
+		{head + `<row r="3"><c><v>1</v><v>2</v></c></row>` + gap + tail, true},
+		{head + `<row r="3"><c><v>1</v></c></row>` + gap + "<!--end-->" + tail, false},
+		{head + `<row r="3"><c><x:v>1</y:v></c></row>` + gap + "<!--end-->" + tail, true},
+		{`<x:worksheet><sheetData>` + row + gap + "</sheetData></x:worksheet>", false},
+		{`<worksheet><sheetData/></worksheet>`, false},
+	} {
+		for _, size := range []int{512, 1024} {
+			p := &pkg{now: map[string][]byte{"s.xml": []byte(tc.part)}}
+			lay := &layout{}
+			back := Pieces(size, nil)
+			_, err := p.worksheet("s.xml", math.MaxInt, grid.NewSheet("S"), lay, nil, nil, nil, nil, nil)
+			back()
+			if err != nil || lay.torn != tc.bad {
+				t.Errorf("%.100s in %d bytes: torn=%v, err=%v; want torn=%v", tc.part, size, lay.torn, err, tc.bad)
+			}
+		}
+	}
+}
+
 // What a piece cannot know by itself: a filled-down formula begun rows before,
 // rows without a number or out of order, a comment, a broken tag.
 func TestReadPiecesUneven(t *testing.T) {
