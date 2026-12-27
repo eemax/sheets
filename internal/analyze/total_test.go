@@ -73,3 +73,40 @@ func TestWhyATotalsRowIsLeftOut(t *testing.T) {
 		t.Error(got)
 	}
 }
+
+// A row that sums up the others in one column may hold a wrong total in the next: it is named.
+func TestWhyNamesTheFigureThatIsNoSum(t *testing.T) {
+	const but = " sums up the others, but for C4 (9, where the rows above add up to 3), and is left out"
+	num := func(n float64) grid.Cell { return grid.Cell{Kind: grid.Number, Num: n} }
+	of := func(f string, n float64) grid.Cell { return grid.Cell{Kind: grid.Number, Num: n, Formula: f} }
+	text := grid.Cell{Kind: grid.Text, Text: "n/a"}
+	for _, c := range []struct {
+		name   string
+		a, b   grid.Cell // the total row
+		c2     grid.Cell // the first of the second column, over a 2
+		format uint16
+		want   string
+	}{
+		{"typed", num(15), num(9), num(1), 0, but},
+		{"the second adds up", num(99), num(3), num(1), 0, " sums up the others, but for B4 (99, where the rows above add up to 15), and is left out"},
+		{"beside a formula", of("SUM(B2:B3)", 15), num(9), num(1), 0, but},
+		{"both", num(15), num(3), num(1), 0, analyze.SumsUp},
+		{"an average", num(15), num(1.5), num(1), 0, analyze.SumsUp},
+		{"a formula of its own", num(15), of("B4/2", 7.5), num(1), 0, analyze.SumsUp},
+		{"a text in the column", num(15), num(9), text, 0, analyze.SumsUp},
+		{"a rate", num(15), num(9), num(1), 1, analyze.SumsUp},
+		{"unknown", num(15), num(9), grid.Cell{Formula: "NOW()", Pending: true}, 0, analyze.SumsUp},
+	} {
+		wb := &grid.Workbook{Formats: []grid.Format{{}, {Kind: grid.Percent}}}
+		s := grid.NewSheet("S")
+		wb.Sheets = append(wb.Sheets, s)
+		c.b.Fmt = c.format
+		for i, row := range [][]grid.Cell{{num(10), c.c2}, {num(5), num(2)}, {c.a, c.b}} {
+			s.Set(i+2, 2, row[0])
+			s.Set(i+2, 3, row[1])
+		}
+		if got := analyze.WhyLeftOut(wb, s, 4, []grid.Range{{R1: 2, C1: 1, R2: 3, C2: 3}}); got != c.want {
+			t.Errorf("%s: %q, not %q", c.name, got, c.want)
+		}
+	}
+}

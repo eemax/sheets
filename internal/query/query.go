@@ -752,7 +752,7 @@ func (t *Table) leftOut() []string {
 		}
 	}
 	if more > 0 {
-		out = append(out, fmt.Sprintf("%d more rows of %s are left out for their labels", more, t.Said()))
+		out = append(out, fmt.Sprintf("%d more rows of %s are left out", more, t.Said()))
 	}
 	switch n := len(sums); {
 	case n == 1:

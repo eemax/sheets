@@ -182,7 +182,7 @@ type lineHeld struct {
 
 // onlyOne counts the rows and columns of a sheet that only one version has, where both have
 // such, and tells whether they do, of rows and of columns.
-func (r *report) onlyOne(j *job) (rows, cols bool) {
+func (r *report) onlyOne(j *job, alone []aloneRow) (rows, cols bool) {
 	held := func(s *grid.Sheet, lines, but []int, w *grid.Workbook) (n int) {
 		for _, l := range lines {
 			if !slices.Contains(but, l) && diff.RowText(w, s, l, 1, s.RowLen(l)) != "" {
@@ -192,7 +192,15 @@ func (r *report) onlyOne(j *job) (rows, cols bool) {
 		return n
 	}
 	s := &r.out.Summary
-	if gone, come := held(j.sa, j.rowsRemoved, j.typedOld, r.A.wb), held(j.sb, j.rowsAdded, j.typed, r.B.wb); gone > 0 && come > 0 {
+	gone, come := held(j.sa, j.rowsRemoved, j.typedOld, r.A.wb), held(j.sb, j.rowsAdded, j.typed, r.B.wb)
+	for _, a := range alone { // a row of a table beside others is one too
+		if a.added {
+			come++
+		} else {
+			gone++
+		}
+	}
+	if gone > 0 && come > 0 {
 		s.OnlyOld, s.OnlyNew, rows = s.OnlyOld+gone, s.OnlyNew+come, true
 	}
 	if gone, come := len(j.colsRemoved), len(j.colsAdded); gone > 0 && come > 0 {
@@ -2465,7 +2473,8 @@ func (r *report) record(j *job) []removal {
 		}
 		return g
 	}
-	eachRow, eachCol := r.onlyOne(j)
+	alone := j.aloneInBlocks()
+	eachRow, eachCol := r.onlyOne(j, alone)
 	for _, run := range runs(j.rowsAdded) {
 		w := lineRange(sb.Name, run[0], run[1], false)
 		out.Structure = append(out.Structure, structureEntry{map[bool]string{true: "row added", false: "rows added"}[run[0] == run[1]], w, linesHeld(r.B.wb, sb, run[0], run[1], false, eachRow)})
@@ -2489,7 +2498,7 @@ func (r *report) record(j *job) []removal {
 		// What reads the columns between by their place reads others now.
 		r.structural(sb.Name, grid.Range{R1: 1, C1: min(m.From, m.To), R2: grid.MaxRows, C2: min(max(m.From, m.To)+m.Cols-1, grid.MaxCols)}, "columns moved: "+w+" (was "+was+")")
 	}
-	r.blockRows(j)
+	r.blockRows(j, alone)
 	if len(j.rowsRemoved) > 0 {
 		removals = append(removals, removalOf(j.rowsRemoved, false))
 	}
@@ -2613,12 +2622,16 @@ func (r *report) record(j *job) []removal {
 	return removals
 }
 
-// blockRows tells of the rows that only one version has in columns whose rows
-// moved on their own, where the rest of the sheet has the row in both.
-func (r *report) blockRows(j *job) {
-	if len(j.blocks) == 0 {
-		return
-	}
+// aloneRow is a row that only one version has in columns whose rows moved on their own.
+type aloneRow struct {
+	added  bool
+	row    int
+	c1, c2 int // as its version has them
+}
+
+// aloneInBlocks finds the rows that only one version has in columns whose rows moved on their
+// own, where the rest of the sheet has the row in both.
+func (j *job) aloneInBlocks() (out []aloneRow) {
 	gone, come := map[int]bool{}, map[int]bool{}
 	for _, n := range j.rowsRemoved {
 		gone[n] = true
@@ -2634,11 +2647,28 @@ func (r *report) blockRows(j *job) {
 		for _, q := range b.rows {
 			switch {
 			case q.New == 0 && !gone[q.Old] && !rowBlank(j.sa, q.Old, b.cols, 0):
-				r.out.Structure = append(r.out.Structure, structureEntry{Change: "row removed", Where: movedRange(j.sa.Name, q.Old, q.Old, o1, o2) + " in " + r.A.path})
+				out = append(out, aloneRow{row: q.Old, c1: o1, c2: o2})
 			case q.Old == 0 && !come[q.New] && !rowBlank(j.sb, q.New, b.cols, 1):
-				r.out.Structure = append(r.out.Structure, structureEntry{Change: "row added", Where: movedRange(j.sb.Name, q.New, q.New, b.c1, b.c2)})
+				out = append(out, aloneRow{added: true, row: q.New, c1: b.c1, c2: b.c2})
 			}
 		}
+	}
+	return out
+}
+
+// blockRows tells of the rows aloneInBlocks finds, with what each holds.
+func (r *report) blockRows(j *job, alone []aloneRow) {
+	for _, a := range alone {
+		w, s, change, in := r.A.wb, j.sa, "row removed", " in "+r.A.path
+		if a.added {
+			w, s, change, in = r.B.wb, j.sb, "row added", ""
+		}
+		at := movedRange(s.Name, a.row, a.row, a.c1, a.c2)
+		e := structureEntry{Change: change, Where: at + in}
+		if text := diff.RowText(w, s, a.row, a.c1, a.c2); text != "" {
+			e.Holds = []lineHeld{{at, text}}
+		}
+		r.out.Structure = append(r.out.Structure, e)
 	}
 }
 

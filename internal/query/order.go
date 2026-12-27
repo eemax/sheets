@@ -204,7 +204,9 @@ func (l *looked) ordered(order int) {
 		}
 		value, known := l.meant(l.bare(term), items)
 		if len(selects) > 1 {
-			l.afterUnion(term, value, selects, down)
+			if down {
+				l.afterUnion(term, from, order)
+			}
 			continue
 		}
 		key := sortKey{at: l.ts[start].at, of: value}
@@ -232,7 +234,7 @@ func (l *looked) ordered(order int) {
 		if len(of) == 0 || !down && !dates {
 			continue
 		}
-		if kind == isMixed || kind == isDays || l.ts[value.from].is("case", "coalesce", "ifnull", "iif", "nullif") {
+		if kind == isMixed || kind == isDays || l.chooses(value) {
 			l.passes(of)
 		}
 		if ranged {
@@ -278,22 +280,179 @@ func (l *looked) keyed() {
 	}
 }
 
-// afterUnion says of a sort of what several SELECTs give, which SQL lets go by nothing but
-// their columns, that it takes words for the greatest.
-func (l *looked) afterUnion(term, value span, selects [][]item, down bool) {
-	at := slices.IndexFunc(selects[0], func(it item) bool { return l.bare(it.value) == value })
-	for _, items := range selects {
-		if !down || at < 0 || at >= len(items) {
+// given is a column of what a SELECT gives: its name, and the columns that bring words among
+// numbers or dates into it.
+type given struct {
+	name string
+	of   []*source
+}
+
+// gives tells what each column of a SELECT brings. ok is false where a * stands for columns
+// nobody can tell here: those after it are left out.
+func (l *looked) gives(items []item, to int) (out []given, ok bool) {
+	for _, it := range items {
+		if !it.star {
+			v := l.bare(it.value)
+			g := given{name: it.alias}
+			kind, _ := l.sortOf(v)
+			if last := l.ts[v.to]; g.name == "" && last.isName() && (v.from == v.to || v.to-v.from == 2 && l.ts[v.from+1].is(".")) {
+				g.name = last.low
+			}
+			if kind == isMixed || kind == isDays || l.chooses(v) {
+				g.of = l.wordy(v)
+			}
+			out = append(out, g)
 			continue
 		}
-		if kind, _ := l.sortOf(l.bare(items[at].value)); kind != isMixed && kind != isDays {
-			continue
+		from := l.upTo(it.value.to+1, to, func(i int) bool { return !l.ts[i].is("from") })
+		var table *Table
+		if len(items) == 1 && from+1 < to && (from+2 >= to || !l.ts[from+2].is(",", ".") && !l.joined(from, to)) {
+			for _, t := range l.read {
+				if strings.ToLower(t.Name) == l.ts[from+1].low {
+					table = t
+				}
+			}
 		}
-		for _, c := range l.wordy(items[at].value) {
-			l.note("%s holds text among its %s (%s), which ORDER BY %s DESC puts first after a UNION: SELECT * FROM (...) ORDER BY %s DESC, with the column named, puts it last",
-				c.said(), c.among(), strings.Join(c.first, ", "), l.text(term), c.said())
+		if table == nil {
+			return out, false
+		}
+		if table.Sections != nil {
+			out = append(out, given{name: SectionColumn})
+		}
+		for _, c := range l.sources[table] {
+			g := given{name: strings.ToLower(c.c.Name)}
+			if c.words > 0 && c.numbers+c.moments > 0 {
+				g.of = []*source{c}
+			}
+			out = append(out, g)
 		}
 	}
+	return out, true
+}
+
+// joined tells whether a SELECT reads more than the table after its FROM.
+func (l *looked) joined(from, to int) bool {
+	end := l.upTo(from+1, to, func(i int) bool {
+		return !l.ts[i].is(",", "join", "where", "group", "order", "limit", "union", "except", "intersect")
+	})
+	return end < to && l.ts[end].is(",", "join")
+}
+
+// chooses tells whether a value is one of several, as a CASE gives.
+func (l *looked) chooses(s span) bool {
+	return l.ts[s.from].is("case", "coalesce", "ifnull", "iif", "nullif")
+}
+
+// arms gives what each SELECT between two tokens brings, those a UNION joins.
+func (l *looked) arms(from, to int) (out [][]given, ok bool) {
+	ok = true
+	for _, items := range l.selects(from, to) {
+		end := l.upTo(items[len(items)-1].value.to+1, to, func(i int) bool { return !l.ts[i].is("union", "except", "intersect") })
+		g, all := l.gives(items, end)
+		out, ok = append(out, g), ok && all
+	}
+	return out, ok
+}
+
+// through has the names that a UNION gives its columns, or a WITH that lists them (x(a, b) AS),
+// stand for all that comes out under them.
+func (l *looked) through() {
+	for range 3 { // one within another
+		for i, t := range l.ts {
+			to, paired := l.pair[i]
+			if !paired || to < i || !t.is("(") || i+1 >= to || !l.ts[i+1].is("select", "values") {
+				continue
+			}
+			arms, _ := l.arms(i+1, to)
+			if len(arms) == 0 {
+				continue
+			}
+			names := make([]string, len(arms[0]))
+			for k, g := range arms[0] {
+				names[k] = g.name
+			}
+			as := i - 1
+			for as > 0 && l.ts[as].is("not", "materialized") {
+				as--
+			}
+			if as > 0 && l.ts[as].is("as") && l.ts[as-1].is(")") {
+				names = names[:0]
+				for _, s := range l.split(l.pair[as-1]+1, as-1) {
+					names = append(names, l.ts[s.from].low)
+				}
+			} else if len(arms) == 1 {
+				continue
+			}
+			for _, arm := range arms {
+				for k, g := range arm {
+					if k >= len(names) || names[k] == "" {
+						continue
+					}
+					for _, c := range g.of {
+						if !slices.Contains(l.named[names[k]], c) {
+							l.named[names[k]] = append(l.named[names[k]], c)
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+// afterUnion says of a sort of what several SELECTs give, which SQL lets go by nothing but
+// their columns, that it takes words for the greatest.
+func (l *looked) afterUnion(term span, from, to int) {
+	arms, all := l.arms(from, to)
+	last, at := l.ts[term.to], -1
+	if last.kind == '0' {
+		fmt.Sscanf(last.low, "%d", &at)
+		at--
+	} else {
+		for _, arm := range arms {
+			if at = slices.IndexFunc(arm, func(g given) bool { return g.name != "" && g.name == last.low }); at >= 0 {
+				break
+			}
+		}
+	}
+	var of []*source
+	name := ""
+	for i, arm := range arms {
+		if at < 0 || at >= len(arm) {
+			continue
+		}
+		if i == 0 {
+			name = Quote(l.spelled(arm[at].name))
+		}
+		for _, c := range arm[at].of {
+			if !slices.Contains(of, c) {
+				of = append(of, c)
+			}
+		}
+	}
+	if len(of) == 0 && !all { // a * that may stand for it
+		for _, c := range l.list {
+			if c.used && c.words > 0 && c.numbers+c.moments > 0 && (last.kind == '0' || strings.ToLower(c.c.Name) == last.low) {
+				of = append(of, c)
+			}
+		}
+	}
+	way := "SELECT * FROM (...) ORDER BY " + name + " DESC puts it last"
+	if name == "" || name == `""` {
+		way = "give the column a name in the first SELECT, and SELECT * FROM (...) ORDER BY that name DESC puts it last"
+	}
+	for _, c := range of {
+		l.note("%s holds text among its %s (%s), which ORDER BY %s DESC puts first after a UNION: %s", c.said(), c.among(), strings.Join(c.first, ", "), l.text(term), way)
+	}
+}
+
+// spelled is a name as the SQL or a sheet has it.
+func (l *looked) spelled(low string) string {
+	for _, c := range l.list {
+		if strings.ToLower(c.c.Name) == low {
+			return c.c.Name
+		}
+	}
+	return low
 }
 
 // among is what the texts of a column stand among.

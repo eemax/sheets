@@ -155,7 +155,8 @@ and CSV files without Excel. Module `github.com/eemax/sheets`.
   columns by heading, then by what they hold (`columns.go`), rows by a key or values only one has
   (`keyed.go`). An input has changed when a bit of it has. Where nothing tells which is which, it is said
   not to be compared, never "0 inputs changed". `TestPlantedEditsAreNamed` (`internal/cli`,
-  `SEED=n ROUNDS=n`) plants edits among sorts, inserts and new columns: run it with 500 after any change.
+  `SEED=n ROUNDS=n`) plants edits among sorts, inserts and new columns, with another table beside in
+  every third round: run it with 500 after any change.
 - **A total row** is told by its figures, in one place (`internal/analyze/total.go`). A command that
   leaves one out says so (`a.leftOut`).
 - **What a batch may leave unsaid** (`do -q`) is what a command prints with `a.say(false, …)`; all

@@ -149,8 +149,9 @@ const SumsUp = " sums up the others, and is left out"
 
 // WhyLeftOut says, after the name of a total row, why it is no record: it sums up the others, or
 // its label alone says so. Then its figure is told beside what the rows above add up to, where
-// they are known: "though its 99 is not the sum of the rows above (15)". blocks are the rows it
-// may sum up: those of each block of its table, its own last.
+// they are known: "though its 99 is not the sum of the rows above (15)"; so is a typed figure
+// of a row that sums up others in another column (butFor). blocks are the rows it may sum up:
+// those of each block of its table, its own last.
 func WhyLeftOut(wb *grid.Workbook, s *grid.Sheet, row int, blocks []grid.Range) string {
 	own := blocks[len(blocks)-1]
 	for _, t := range s.Tables {
@@ -165,7 +166,10 @@ func WhyLeftOut(wb *grid.Workbook, s *grid.Sheet, row int, blocks []grid.Range) 
 			continue
 		}
 		if adds.MatchString(c.Formula) && takesIn(s, row, col, c.Formula, own) == rowsAbove {
-			return SumsUp
+			if len(blocks) > 1 {
+				return SumsUp // which of them it takes in is the formula's to say
+			}
+			return butFor(wb, s, row, col, blocks)
 		}
 		if c = wb.Value(s, row, col); c.Pending || c.Kind != grid.Number {
 			continue
@@ -174,8 +178,10 @@ func WhyLeftOut(wb *grid.Workbook, s *grid.Sheet, row int, blocks []grid.Range) 
 		for i := len(blocks) - 1; i >= 0; i-- {
 			b := blocks[i]
 			part, n := sumOf(wb, s, grid.Range{R1: b.R1, C1: col, R2: min(b.R2, row-1), C2: col})
-			if sum, of = sum+part, of+n; n > 0 && (addsUp(c.Num, part) || addsUp(c.Num, sum)) {
-				return SumsUp
+			if sum, of = sum+part, of+n; n > 0 && addsUp(c.Num, part) {
+				return butFor(wb, s, row, col, blocks[i:i+1])
+			} else if n > 0 && addsUp(c.Num, sum) {
+				return butFor(wb, s, row, col, blocks[i:])
 			}
 		}
 		if f := wb.FormatOf(c); of > 0 && not == "" && !f.Kind.IsTemporal() {
@@ -184,6 +190,54 @@ func WhyLeftOut(wb *grid.Workbook, s *grid.Sheet, row int, blocks []grid.Range) 
 		}
 	}
 	return " is left out for its label" + not
+}
+
+// butFor is SumsUp for a row whose figure in the column by is the sum of the rows of blocks, and
+// names the first typed number in another column that is not theirs. One within what they hold
+// may be their average, or what they have in common, and nothing is said of it; nor of a column
+// that holds more than numbers.
+func butFor(wb *grid.Workbook, s *grid.Sheet, row, by int, blocks []grid.Range) string {
+	own := blocks[len(blocks)-1]
+	at, more := "", 0
+	for col := own.C1; col <= own.C2; col++ {
+		c := s.At(row, col)
+		if col == by || c == nil || c.Formula != "" || c.Kind != grid.Number {
+			continue
+		}
+		f := wb.FormatOf(c)
+		if f.Kind.IsTemporal() || f.Kind == grid.Percent {
+			continue
+		}
+		sum, least, most, of := 0.0, math.Inf(1), math.Inf(-1), 0
+		only := true
+		for _, b := range blocks {
+			for r := b.R1; r <= min(b.R2, row-1) && only; r++ {
+				switch v := wb.Value(s, r, col); {
+				case v == nil || v.IsEmpty():
+				case v.Pending || v.Kind != grid.Number:
+					only = false
+				default:
+					sum, least, most, of = sum+v.Num, min(least, v.Num), max(most, v.Num), of+1
+				}
+			}
+		}
+		if !only || of == 0 || addsUp(c.Num, sum) || c.Num >= least && c.Num <= most {
+			continue
+		}
+		if at != "" {
+			more++
+			continue
+		}
+		all := grid.Cell{Kind: grid.Number, Num: sum}
+		at = fmt.Sprintf("%s (%s, where the rows above add up to %s)", grid.CellName(row, col), grid.Display(c, f, wb.Date1904), grid.Display(&all, f, wb.Date1904))
+	}
+	switch {
+	case at == "":
+		return SumsUp
+	case more > 0:
+		at += fmt.Sprintf(" and %d more", more)
+	}
+	return " sums up the others, but for " + at + ", and is left out"
 }
 
 // LeftOut says which total row ends a table right below r, some of its data rows, and why it is

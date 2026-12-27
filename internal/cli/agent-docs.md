@@ -107,8 +107,8 @@ edit with `to finish:` lines: run those commands, or the edit is half done.
   have values or you say `--leave-out-unknown`.
 - Total rows are left out, and a note says which. A row is one by its figures, sums of
   the rows above, or by a label that says Total and no more: a customer called
-  Total Energies stays in. The note gives the figure of one left out for its label that is
-  not the sum: look whether it is a record.
+  Total Energies stays in. The note gives a figure of such a row that is not the sum of
+  those above: look whether the total is wrong, or the row a record.
 - A result over 100 rows prints nothing as text and fails, so that no part
   passes for the whole: `--format csv|tsv|json` gives every row and every digit, `--limit` as
   many rows as it says.

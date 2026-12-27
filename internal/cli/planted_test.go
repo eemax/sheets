@@ -22,6 +22,9 @@ type madeUp struct {
 	cols []*madeCol
 	rows []*madeRow
 	next int // the next row's number
+	// beside is another table on the sheet, right of a blank column: no sort of this one
+	// moves its rows.
+	beside []string
 }
 
 type madeCol struct {
@@ -72,8 +75,14 @@ func (m *madeUp) text(values bool) string {
 		}
 		b.WriteString(c.name)
 	}
-	b.WriteByte('\n')
-	for _, r := range m.rows {
+	aside := func(line int) {
+		if line < len(m.beside) && m.beside[line] != "" {
+			b.WriteString("\t\t" + m.beside[line])
+		}
+		b.WriteByte('\n')
+	}
+	aside(0)
+	for n, r := range m.rows {
 		for i, c := range m.cols {
 			if i > 0 {
 				b.WriteByte('\t')
@@ -89,7 +98,11 @@ func (m *madeUp) text(values bool) string {
 				fmt.Fprintf(&b, "=%s{r}*%s{r}", grid.ColName(m.col(c.of[0])), grid.ColName(m.col(c.of[1])))
 			}
 		}
-		b.WriteByte('\n')
+		aside(n + 1)
+	}
+	for n := len(m.rows) + 1; n < len(m.beside); n++ {
+		b.WriteString(strings.Repeat("\t", len(m.cols)-1))
+		aside(n)
 	}
 	return b.String()
 }
@@ -162,6 +175,12 @@ func TestPlantedEditsAreNamed(t *testing.T) {
 		for n := 5 + rng.Intn(60); n > 0; n-- {
 			m.add(rng, len(m.rows))
 		}
+		if round%3 == 0 {
+			m.beside = append(m.beside, "Name\tQty")
+			for n := range 4 + round%70 {
+				m.beside = append(m.beside, fmt.Sprintf("beside %d\t%d", n, 2000+n*7%31))
+			}
+		}
 		csv := rng.Intn(4) == 0
 		before := m.text(csv)
 		wasRow, wasCol := map[*madeRow]int{}, map[*madeCol]int{}
@@ -174,8 +193,7 @@ func TestPlantedEditsAreNamed(t *testing.T) {
 		var did []string
 		var edits []planted
 		touched := map[string]bool{}
-		plant := func() {
-			c, r := m.cols[rng.Intn(len(m.cols))], m.rows[rng.Intn(len(m.rows))]
+		plantAt := func(c *madeCol, r *madeRow) {
 			at := fmt.Sprintf("%p/%p", r, c)
 			if c.kind == "total" || wasRow[r] == 0 || wasCol[c] == 0 || touched[at] {
 				return
@@ -197,6 +215,7 @@ func TestPlantedEditsAreNamed(t *testing.T) {
 			edits = append(edits, p)
 			did = append(did, "edit "+c.name)
 		}
+		plant := func() { plantAt(m.cols[rng.Intn(len(m.cols))], m.rows[rng.Intn(len(m.rows))]) }
 		acts := []func(){
 			func() {
 				c := m.cols[rng.Intn(len(m.cols))]
@@ -223,6 +242,9 @@ func TestPlantedEditsAreNamed(t *testing.T) {
 				at := rng.Intn(len(m.rows) + 1)
 				for n := 1 + rng.Intn(3); n > 0; n-- {
 					m.add(rng, at)
+					if at+1 < len(m.beside) { // rows of the sheet, as Excel inserts them
+						m.beside = slices.Insert(m.beside, at+1, "")
+					}
 				}
 				did = append(did, "insert rows")
 			},
@@ -230,6 +252,9 @@ func TestPlantedEditsAreNamed(t *testing.T) {
 				at := rng.Intn(len(m.rows))
 				if n := 1 + rng.Intn(2); len(m.rows) > 4*n && at+n <= len(m.rows) {
 					m.rows = slices.Delete(m.rows, at, at+n)
+					if at+1 < len(m.beside) {
+						m.beside = slices.Delete(m.beside, at+1, min(at+1+n, len(m.beside)))
+					}
 					did = append(did, "delete rows")
 				}
 			},
@@ -289,6 +314,13 @@ func TestPlantedEditsAreNamed(t *testing.T) {
 				acts[rng.Intn(len(acts))]()
 			}
 		}
+		if len(m.beside) > 0 && round%2 == 0 { // a row that is all another, in a table sorted beside one that stays
+			r := m.rows[rng.Intn(len(m.rows))]
+			for _, c := range m.cols {
+				plantAt(c, r)
+			}
+			acts[0]()
+		}
 		after := m.text(csv)
 		ext := map[bool]string{true: ".csv", false: ".xlsx"}[csv]
 		a, b := filepath.Join(dir, fmt.Sprintf("a%d%s", i, ext)), filepath.Join(dir, fmt.Sprintf("b%d%s", i, ext))
@@ -319,10 +351,14 @@ func TestPlantedEditsAreNamed(t *testing.T) {
 			gaps = append(gaps, sh.NotCompared...)
 		}
 		out, _ = run("", "--json", "check", b, "--against", a)
-		var r againstResult
-		if err := json.Unmarshal([]byte(out), &r); err != nil {
+		var said struct {
+			againstResult
+			Findings json.RawMessage `json:"findings"` // written alone: a severity is not read back
+		}
+		if err := json.Unmarshal([]byte(out), &said); err != nil {
 			t.Fatalf("seed %d: check: %v\n%s", s, err, out)
 		}
+		r := said.againstResult
 		typed := 0
 		for _, c := range r.Changed {
 			_, at, _ := strings.Cut(c.Cell, "!")
@@ -358,7 +394,12 @@ func TestPlantedEditsAreNamed(t *testing.T) {
 			"diff": func(added bool, row int, holds string, cut bool) bool {
 				for _, l := range map[bool][]diff.Lines{true: d.Sheets[0].RowsAdded, false: d.Sheets[0].RowsRemoved}[added] {
 					if row >= l.From && row <= l.To {
-						return cut || strings.Contains(append([]string{l.Content}, l.Rest...)[row-l.From], holds)
+						all := append([]string{l.Content}, l.Rest...)
+						if row-l.From >= len(all) {
+							return false
+						}
+						text := all[row-l.From]
+						return cut || strings.Contains(text, holds) || strings.HasSuffix(text, "…") // it says that there is more
 					}
 				}
 				return false
@@ -367,7 +408,7 @@ func TestPlantedEditsAreNamed(t *testing.T) {
 				for _, e := range r.Structure {
 					for _, h := range e.Holds {
 						if strings.HasPrefix(e.Change, "row") && strings.HasSuffix(e.Change, map[bool]string{true: "added", false: "removed"}[added]) &&
-							strings.HasSuffix(h.At, "!"+strconv.Itoa(row)) && strings.Contains(h.Holds, holds) {
+							strings.Trim(h.At[strings.LastIndexAny(h.At, "!:")+1:], "ABCDEFGHIJKLMNOPQRSTUVWXYZ") == strconv.Itoa(row) && strings.Contains(h.Holds, holds) {
 							return true
 						}
 					}
@@ -375,6 +416,11 @@ func TestPlantedEditsAreNamed(t *testing.T) {
 				return false
 			},
 		}
+		// Whether a column still says which row is which: not one that holds three
+		// words, nor one that is told as gone, and another as come.
+		tells := slices.ContainsFunc(m.cols, func(c *madeCol) bool {
+			return wasCol[c] > 0 && c.kind != "kind" && c.kind != "total" && len(d.Sheets) > 0 && !inLines(d.Sheets[0].ColsRemoved, wasCol[c])
+		})
 		for _, p := range edits {
 			row, was := 1, 1
 			if p.row != nil {
@@ -387,16 +433,35 @@ func TestPlantedEditsAreNamed(t *testing.T) {
 			at, from := grid.CellName(row, m.col(p.col)), grid.CellName(was, wasCol[p.col])
 			for how, cells := range got {
 				c, ok := cells[at]
-				if !ok && p.row != nil && (!hasKey || changedIn[p.row]*2 >= kept) && len(d.Sheets) > 0 && inLines(d.Sheets[0].RowsAdded, row) {
-					// Most of the row is another, or nothing but its place among
-					// others told which it was: it is told as a new one, and both
+				if !ok && touched[fmt.Sprintf("%p", p.col)] && inLines(d.Sheets[0].ColsAdded, m.col(p.col)) && inLines(d.Sheets[0].ColsRemoved, wasCol[p.col]) {
+					// A column under another heading, some of its values others too: told as
+					// gone, and another as come.
+					if strings.Contains(texts["check"], ": 0 ") {
+						report("round %d: 0 changed, though columns are only in one version", round)
+					}
+					continue
+				}
+				paired := false // the old row with another one, and named so, cell by cell
+				for at, c := range cells {
+					if c.was != "" {
+						at = c.was
+					}
+					paired = paired || strings.TrimLeft(at, "ABCDEFGHIJKLMNOPQRSTUVWXYZ") == strconv.Itoa(was)
+				}
+				comma := map[bool]string{true: ";", false: ","}[csv]
+				old, now := strings.ReplaceAll(p.old, ",", comma), strings.ReplaceAll(p.now, ",", comma)
+				if !ok && p.row != nil && (!hasKey || paired || changedIn[p.row]*2 >= kept) && len(d.Sheets) > 0 && inLines(d.Sheets[0].RowsAdded, row) {
+					// Most of the row is another, or nothing but its place (or the table
+					// beside it) told which it was: it is told as a new one, and both
 					// versions of it are shown.
-					comma := map[bool]string{true: ";", false: ","}[csv]
+					if paired {
+						continue
+					}
 					for _, side := range []struct {
 						added bool
 						row   int
 						holds string
-					}{{false, was, strings.ReplaceAll(p.old, ",", comma)}, {true, row, strings.ReplaceAll(p.now, ",", comma)}} {
+					}{{false, was, old}, {true, row, now}} {
 						if !shown[how](side.added, side.row, side.holds, p.col.kind == "note") {
 							report("round %d (%s): %s does not show row %d (added: %v) with its %q", round, strings.Join(did, ", "), how, side.row, side.added, side.holds)
 						}
@@ -412,7 +477,13 @@ func TestPlantedEditsAreNamed(t *testing.T) {
 					}
 					return s
 				}
-				old, now := strings.ReplaceAll(p.old, ",", map[bool]string{true: ";", false: ","}[csv]), strings.ReplaceAll(p.now, ",", map[bool]string{true: ";", false: ","}[csv])
+				if ok && !tells && slices.ContainsFunc(did, func(act string) bool { return strings.HasPrefix(act, "sort") }) && unquote(c.now) == now {
+					continue // compared place by place
+				}
+				if ok && p.row != nil && changedIn[p.row]*2 > kept && c.was != from && unquote(c.now) == now &&
+					len(d.Sheets) > 0 && inLines(d.Sheets[0].RowsRemoved, was) && shown[how](false, was, old, p.col.kind == "note") {
+					continue // most of the row is another: it is told beside a neighbour that went, and itself as gone
+				}
 				if !ok || unquote(c.old) != old || unquote(c.now) != now || c.was != "" && c.was != from {
 					report("round %d (%s): %s does not name %s (was %s) %q → %q, but %+v", round, strings.Join(did, ", "), how, at, from, p.old, p.now, c)
 				}

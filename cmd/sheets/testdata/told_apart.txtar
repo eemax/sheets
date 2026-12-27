@@ -113,6 +113,22 @@ exec sheets --json check keyed.xlsx --against key.xlsx
 stdout '"rows_only_in_new":1'
 stdout '"holds":"\\"A2-fixed\\", 789"'
 
+# So it is in a table beside another that stayed.
+exec sheets write side.xlsx D!A1 -i side.csv
+cp side.xlsx side2.xlsx
+exec sheets set side2.xlsx D!A3 A2-fixed D!B3 789
+exec sheets sort side2.xlsx D!A1:B7 Cost:desc
+exec sheets check side2.xlsx --against side.xlsx
+stdout '^side2.xlsx against side.xlsx: no input changed in the rows both have, .*, 4 rows moved, 1 row only in the old and 1 only in the new$'
+stdout '^  row removed: D!A3:B3 in side.xlsx: "A2", 20$'
+stdout '^  row added: D!A2:B2: "A2-fixed", 789$'
+exec sheets --json check side2.xlsx --against side.xlsx
+stdout '"rows_only_in_old":1,"rows_only_in_new":1'
+stdout '"holds":"\\"A2-fixed\\", 789"'
+exec sheets check side2.xlsx --against side.xlsx --receipt side.md
+grep 'whether one became the other cannot be told' side.md
+grep 'A2-fixed' side.md
+
 # Two rows that share one value and moved: each is the one its other value is nearest to.
 exec sheets write near.xlsx D!A1 -i near.csv
 exec sheets write near2.xlsx D!A1 -i near2.csv
@@ -204,3 +220,11 @@ rows moved (as by a sort; not changes):
 structure:
   column added: D!E: "Net"
 check of sort.xlsx: no problems found
+-- side.csv --
+Code,Cost,,Name,Qty
+A1,10,,x,1
+A2,20,,y,2
+A3,30,,z,3
+A4,40,,w,4
+A5,50,,v,5
+A6,60,,u,6

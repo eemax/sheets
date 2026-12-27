@@ -382,6 +382,7 @@ func (l *looked) follow() {
 			}
 		}
 	}
+	l.through()
 	walk(false)
 	for i := range l.ts {
 		if !seen[i] {

@@ -1439,13 +1439,19 @@ func ColumnText(wb *grid.Workbook, s *grid.Sheet, col int) string {
 // what stands after them is seen.
 func CutRow(text string) string {
 	if len(text) > contentWidth {
-		text = longText.ReplaceAllString(text, "$1…$2")
+		text = quoted.ReplaceAllStringFunc(text, func(t string) string {
+			if r := []rune(t); len(r) > 36 {
+				return string(r[:23]) + "…" + string(r[len(r)-7:])
+			}
+			return t
+		})
 	}
 	return grid.Truncate(text, contentWidth)
 }
 
-// longText is a text in quotes of more than 34 characters: its beginning and its end.
-var longText = regexp.MustCompile(`("(?:[^"\\]|\\.){22})(?:[^"\\]|\\.){6,}((?:[^"\\]|\\.){6}")`)
+// quoted is a text in its quotes: each is matched whole, or what stands between two of them
+// would be taken for one.
+var quoted = regexp.MustCompile(`"(?:[^"\\]|\\.)*"`)
 
 func wholeRow(x side, row, from, to int, show func(side, int, int) string) string {
 	var parts []string

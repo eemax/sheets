@@ -73,6 +73,15 @@ stdout 'note: written as text, for a number in Excel holds 15 digits: 9007199254
 exec sheets --json read b.xlsx Big
 stdout '"9007199254740993"'
 
+# A total that sums up one column, and not the next, is left out, and the figure that is wrong is named.
+stdin wrong_total.tsv
+exec sheets write wt.xlsx S
+exec sheets query wt.xlsx 'SELECT SUM(Balance), SUM(Units) FROM S'
+stdout '^15\t3$'
+stdout '^note: row 4 \(Total\) of S sums up the others, but for C4 \(9, where the rows above add up to 3\), and is left out$'
+exec sheets sort wt.xlsx S Units
+stdout '^note: row 4 \(Total\) sums up the others, but for C4 \(9, where the rows above add up to 3\), and is left out$'
+
 # A customer named Total Energies is no total, and what is one is said to be left out.
 stdin customers.tsv
 exec sheets write c.xlsx S
@@ -169,6 +178,11 @@ Kinds!A1:D4
 Customer	Units
 Acme	10
 Total Energies	7
+-- wrong_total.tsv --
+Customer	Balance	Units
+Acme	10	1
+Bolt	5	2
+Total	15	9
 -- total.tsv --
 Customer	Units
 Acme	10
