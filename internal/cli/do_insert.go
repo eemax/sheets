@@ -7,47 +7,28 @@ import (
 	"github.com/eemax/sheets/internal/engine"
 	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
+	"github.com/eemax/sheets/internal/xlsx"
 )
 
-// All insertions within or at either edge of the blank lines just
-// inserted move the same original cells. Move them once, while running
-// each command with its own arguments for the checks and the report.
-type insertBlock struct {
-	sheet string
-	at, n int
-}
-
-func (edit batchEdit) block(wb *grid.Workbook) insertBlock {
+func (edit batchEdit) insertion(wb *grid.Workbook) xlsx.LineOp {
 	cols := edit.insert == "cols insert"
 	sheet, at, to, err := lineSpec(wb, edit.target, cols)
 	if err != nil || sheet == "" {
-		return insertBlock{}
+		return xlsx.LineOp{}
 	}
 	n, err := insertCount(sheet, at, to, max(1, edit.count), edit.count != 0, cols)
 	if err != nil || n > grid.MaxRows || cols && n > grid.MaxCols {
-		return insertBlock{}
+		return xlsx.LineOp{}
 	}
-	return insertBlock{sheet, at, n}
+	return xlsx.LineOp{Sheet: sheet, Cols: cols, At: at, N: n}
 }
 
-func (b insertBlock) takes(next insertBlock) bool {
-	return b.sheet == next.sheet && b.at <= next.at && next.at <= b.at+b.n && next.n > 0
-}
-
-func (b insertBlock) room(wb *grid.Workbook, cols bool) bool {
-	used := wb.Sheet(b.sheet).Used()
-	if cols {
-		return max(used.C2, b.at) <= grid.MaxCols-b.n
-	}
-	return max(used.R2, b.at) <= grid.MaxRows-b.n
-}
-
-// A cell formula follows a single boundary by the sum of the displacements.
-// Recalculate at the end: an insert reports no intermediate value, and
-// tryRun replays separately on a warning. Don't skip a calculation that
-// could have a transient warning (e.g. INDIRECT pointing at itself).
-func followsInserts(text string) bool {
-	if !strings.ContainsAny(text, "(![") {
+// An insert reports no intermediate value, and tryRun replays separately
+// on a warning. Don't skip a calculation that could have a transient
+// warning (e.g. INDIRECT pointing at itself). Names themselves move with
+// the cells; only a formula reading one needs the intermediate versions.
+func followsInserts(text string, named bool) bool {
+	if !named && !strings.ContainsAny(text, "(![") {
 		return true
 	}
 	d := formula.DepsOf(text)
@@ -62,43 +43,105 @@ func followsInserts(text string) bool {
 	return true
 }
 
+// Tables grow and fill formulas, filters can hide the new rows, and
+// arrays can change what they cover. Don't batch through any of those.
+// A merge, table or filter on another sheet, or before all the new lines,
+// is not in their way. Charts, names and rules follow through relines.
+func insertsTogether(wb *grid.Workbook, op xlsx.LineOp) bool {
+	last := func(r grid.Range) int {
+		if op.Cols {
+			return r.C2
+		}
+		return r.R2
+	}
+	for _, s := range wb.Sheets {
+		if s.Name == op.Sheet {
+			for _, t := range s.Tables {
+				if last(t.Range) >= op.At {
+					return false
+				}
+			}
+			for _, m := range s.Merges {
+				if last(m) >= op.At {
+					return false
+				}
+			}
+			if s.FilterInUse() && (s.Filter.Empty() || last(s.Filter) >= op.At) {
+				return false
+			}
+		}
+		if len(s.WhatIf) != 0 {
+			return false
+		}
+		for _, a := range s.Arrays {
+			// Even an array on another sheet could read this one through
+			// another formula. A constant array cannot.
+			anchor := s.Get(a.R1, a.C1)
+			if s.Name == op.Sheet && (last(a) >= op.At || anchor.Kind == grid.Error && anchor.Text == engine.ErrSpill) {
+				return false // an insertion below a blocked spill can free it
+			}
+			d := formula.DepsOf(anchor.Formula)
+			if len(d.Refs) != 0 || d.Position {
+				return false
+			}
+		}
+		separate := false
+		s.Each(s.Used(), func(_, _ int, c *grid.Cell) {
+			if !separate {
+				separate = c.Pending || c.Unprefixed || c.Formula != "" && !followsInserts(c.Formula, len(wb.Names) > 0)
+			}
+		})
+		if separate {
+			return false
+		}
+	}
+	return true
+}
+
 // The first insertion has already run by itself, including any notice
-// that the new row took its header's look.
-func (a *app) startInserts(ed book.Editor, prev batchEdit, steps []step) int {
+// that the new row took its header's look. Keep each command's checks
+// and output, and move the cells once, at the last command.
+func (a *app) startInserts(ed book.Editor, steps []step) int {
 	wb := ed.Workbook()
 	plan := steps[0].edit
-	block := plan.block(wb)
-	if !prev.block(wb).takes(block) {
+	first := plan.insertion(wb)
+	if first.N == 0 {
 		ed.Close()
 		return 1
 	}
-	n := 1
-	for n < len(steps) && plan.compatible(steps[n].edit) {
-		next := steps[n].edit.block(wb)
-		if !block.takes(next) {
+	end, last := grid.MaxRows, wb.Sheet(first.Sheet).Used().R2
+	if first.Cols {
+		end, last = grid.MaxCols, wb.Sheet(first.Sheet).Used().C2
+	}
+	var ops []xlsx.LineOp
+	total := 0
+	for _, st := range steps {
+		if !plan.compatible(st.edit) {
 			break
 		}
-		block.n += next.n
-		n++
+		next := st.edit.insertion(wb)
+		if next.Sheet != first.Sheet || max(last, next.At) > end-total-next.N {
+			break
+		}
+		first.At = min(first.At, next.At)
+		total += next.N
+		ops = append(ops, next)
 	}
-	if n < 2 || !block.room(wb, plan.insert == "cols insert") || !plan.independent(wb) {
+	if len(ops) < 2 || !insertsTogether(wb, first) {
 		ed.Close()
-		return n
+		return max(1, len(ops))
 	}
-	a.runEd = &editRun{Editor: ed, left: n, insert: block}
-	return n
+	a.runEd = &editRun{Editor: ed, left: len(ops), inserts: ops}
+	return len(ops)
 }
 
 func (r *editRun) InsertRows(sheet string, at, n int) error {
 	if r.left != 1 {
 		return nil
 	}
-	return r.Editor.InsertRows(sheet, r.insert.at, r.insert.n)
+	return xlsx.InsertTogether(r.Editor, r.inserts)
 }
 
 func (r *editRun) InsertCols(sheet string, at, n int) error {
-	if r.left != 1 {
-		return nil
-	}
-	return r.Editor.InsertCols(sheet, r.insert.at, r.insert.n)
+	return r.InsertRows(sheet, at, n)
 }

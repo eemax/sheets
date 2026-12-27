@@ -17,7 +17,7 @@ import (
 type editRun struct {
 	book.Editor
 	left    int
-	insert  insertBlock
+	inserts []xlsx.LineOp
 	records xlsx.StyleRun
 	charts  chartRun
 }
@@ -187,9 +187,9 @@ func (a *app) startRun(file string, all []step, first int) int {
 	// Moving rows or changing a name can change references anywhere.
 	// Ordinary cell writes have only local structural restrictions.
 	if plan.insert != "" {
-		return a.startInserts(ed, all[first-1].edit, steps)
+		return a.startInserts(ed, steps)
 	}
-	if plan.names && !plan.independent(wb) {
+	if plan.names && !namesTogether(wb) {
 		ed.Close()
 		n := 1
 		for n < len(steps) && plan.compatible(steps[n].edit) {
@@ -362,7 +362,7 @@ func (edit batchEdit) acceptsTarget(wb *grid.Workbook, cells *runCells, changed 
 	return true
 }
 
-func (edit batchEdit) independent(wb *grid.Workbook) bool {
+func namesTogether(wb *grid.Workbook) bool {
 	// Recalculation, formulas that follow each move, and table expansion
 	// can make intermediate saves observable.
 	if len(wb.Names) > 0 {
@@ -374,12 +374,7 @@ func (edit batchEdit) independent(wb *grid.Workbook) bool {
 		}
 		separate := false
 		s.Each(s.Used(), func(_, _ int, c *grid.Cell) {
-			switch {
-			case c.Pending, c.Unprefixed:
-				separate = true
-			case !separate && c.Formula != "":
-				separate = edit.names || !followsInserts(c.Formula)
-			}
+			separate = separate || c.Pending || c.Unprefixed || c.Formula != ""
 		})
 		if separate {
 			return false

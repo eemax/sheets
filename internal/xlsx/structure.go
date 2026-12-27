@@ -397,6 +397,21 @@ func (e *Editor) deleteLines(target string, cols bool, from, to int) error {
 // lines that come or go: the result of a formula reading such a range can
 // change, and is recomputed when saving.
 func (e *Editor) relines(target string, cols, whole bool, ins *lineInsert, rewrite func(f, home string) string, hit func(grid.Range) bool, move func(r, c int) (int, int, bool), op func() error) error {
+	var rules insertRules
+	if ins != nil {
+		rules = ins
+	}
+	return e.relineWith(target, cols, whole, rules, rewrite, hit, move, op)
+}
+
+// insertRules says what an insertion adds to a range, beyond moving its cells.
+type insertRules interface {
+	grown(f, home, sheet string) string
+	into(lineEdit) lineEdit
+	record(was, ref string) string
+}
+
+func (e *Editor) relineWith(target string, cols, whole bool, ins insertRules, rewrite func(f, home string) string, hit func(grid.Range) bool, move func(r, c int) (int, int, bool), op func() error) error {
 	grown := func(f, home string) string { // see lineInsert.grown
 		f = rewrite(f, home)
 		if ins != nil {
@@ -453,10 +468,14 @@ func (e *Editor) relines(target string, cols, whole bool, ins *lineInsert, rewri
 	sideBySide(len(all), func(from, to int) {
 		for i := from; i < to; i++ {
 			f := all[i]
-			texts[i] = grown(f.text, f.sheet)
+			moved := rewrite(f.text, f.sheet)
+			texts[i] = moved
+			if ins != nil {
+				texts[i] = ins.grown(moved, f.sheet, target)
+			}
 			_, dynamic := spills[f.sheet][[2]int{f.row, f.col}]
 			_, legacy := arrays[keyOf(f.sheet, f.row, f.col)]
-			reach[i] = texts[i] != rewrite(f.text, f.sheet) || change.reaches(rs, f, dynamic || legacy, texts[i] == f.text)
+			reach[i] = texts[i] != moved || change.reaches(rs, f, dynamic || legacy, texts[i] == f.text)
 		}
 	})
 	for i, f := range all {
