@@ -320,15 +320,13 @@ from here when there is time; the reasons still apply unless noted.
     could share one, and only the last work out what the formulas come to;
   - versions after the change taken out whose cells no formula of it reaches could be
     taken over as they are, led by the way, instead of made again.
-- **A program's own save takes no part in the claim.** `internal/claim` keeps two runs of
-  the command line from writing over each other, and the package gives a program bytes that
-  it writes itself. A small call in the package, to save a version at a path where the file
-  is still the one it was opened from, would let both work on one file. It is an addition
-  to what is exported, so its form is worth settling with the first program that needs it.
-- **A `do` of many lines works out each.** Twenty `set D!C10 5` lines on 45,000 formulas,
-  3,000 of them `SUMIF`s over the column that changes, took 35 s, and one `set` with the
-  same twenty cells 2.3 s: each line ends in its own results. Until lines share one
-  reckoning, where nothing between reads a result, give cells to one `set`.
+- **Saving outside the CLI.** A program writes the bytes it gets itself.
+  A package method to save only if the file still matches could share the CLI's claim.
+  On disks without file locking, only commands in the same process wait for each other.
+  The save still checks the file. Without exclusive rename or hard links a newly
+  created file can be seen while it is being copied.
+- **Repeated calculations in a batch.** Twenty `set D!C10 5` lines on 45,000 formulas
+  took 35 s, one `set` with the same twenty cells 2.3 s. Prefer one `set`.
 - **More refused than has to be.** Once rows stand in another order, a formula that
   reads one of them from elsewhere, and a cell beside them with an empty column between
   (a rate), are refused, as nothing says whether the place was meant or the row. A
@@ -469,8 +467,10 @@ again, cleared or taken off costs, on 100,000 rows by 12, about three times a fi
 typed cell, a tenth of what it did. The full editor filters after another edit of the
 same session, and where a result it changes is an array's.
 
-**`do`** runs each command as one of its own in memory: ten edits cost ten times one,
-less the reading.
+**`do`** can combine chart additions and runs of row or column inserts on one sheet,
+even at different positions. Where an intermediate result or layout can matter
+(e.g. affected tables, merges, filters, arrays or formulas using names), each
+insert can still cost a pass over the workbook.
 
 **Reading** holds every cell in 48 bytes, which is most of what a command that
 looks at a large file takes (about 200 MB of 2.4 million cells). A sheet that
