@@ -115,7 +115,7 @@ func TestFollowSaid(t *testing.T) {
 			[]string{"the filter on Fil!A1:D10 went with its header row, and the rows it hid show, as in Excel"}, nil},
 		{"filter, column", []string{"cols", "delete", "BOOK", "Fil!B"},
 			[]string{"the filter set on Fil!A1:D10 went with its column, and the rows it hid show, as in Excel"}, []string{"lost:"}},
-		{"filter, another", []string{"cols", "delete", "BOOK", "Fil!D"}, nil, []string{"filter"}},
+		{"filter, another", []string{"cols", "delete", "BOOK", "Fil!D"}, []string{"8 cells deleted", "hidden by the filter on A1:D10"}, []string{"went with its column", "lost:"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			bothEditors(t, data, [][]string{c.cmd}, func(t *testing.T, said string, _ map[string]string) {
@@ -329,12 +329,13 @@ func TestFollowFewer(t *testing.T) {
 			t.Fatalf("nothing like %s", c.drop)
 		}
 		writeText(t, after, string(zipOf(t, now, order)))
-		out, code := runCLI("", "check", after, "--against", before, "--receipt", filepath.Join(dir, "r.md"))
+		receipt := filepath.Join(t.TempDir(), "r.md")
+		out, code := runCLI("", "check", after, "--against", before, "--receipt", receipt)
 		said := "fewer (counted, not compared): " + c.says
 		if code != 0 || !strings.Contains(out, " 0 features lost (fewer of 1 other kind, below)") || !strings.Contains(out, said+"\n") {
 			t.Errorf("exit %d, want %q: %s", code, said, out)
 		}
-		if r := string(mustRead(t, filepath.Join(dir, "r.md"))); strings.Contains(r, "No changes.") || !strings.Contains(r, c.says) {
+		if r := string(mustRead(t, receipt)); strings.Contains(r, "No changes.") || !strings.Contains(r, c.says) {
 			t.Errorf("the receipt does not say %q: %s", c.says, r)
 		}
 	}
