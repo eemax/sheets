@@ -618,7 +618,7 @@ func sameValue(a, b grid.Cell) bool {
 // compare computes the results Excel stored with the sheets calculator,
 // one formula at a time: the other formulas read as the results Excel
 // stored, so a difference is the formula's own.
-func compare(wb *grid.Workbook, res *CheckResult, budget time.Duration) {
+func compare(wb *grid.Workbook, res *CheckResult, budget time.Duration) int {
 	deadline := time.Now().Add(limitOf(cmp.Or(max(budget, 0), 10*time.Second)))
 	rs := wbResolver(wb)
 	book := &gridBook{wb: wb, text: func(sheet string, row, col int, f string) string {
@@ -693,14 +693,13 @@ func compare(wb *grid.Workbook, res *CheckResult, budget time.Duration) {
 				ok = false // it reads a date written as text, in the 1904 system
 			}
 			if _, _, _, array := book.ArrayAt(s.Name, r, col); array {
-				if a, done := eng.ArrayOf(s.Name, r, col); done && ok && cell.Kind == grid.Error && cell.Text == engine.ErrSpill && a.Rows*a.Cols > 1 {
+				if a, done := eng.TakeArray(s.Name, r, col); done && ok && cell.Kind == grid.Error && cell.Text == engine.ErrSpill && a.Rows*a.Cols > 1 {
 					// Its result, and whether it has room.
 					here := grid.Range{R1: r, C1: col, R2: r, C2: col}
 					if blocked, _ := spillBlocked(s, tablesIn(s), grid.Range{R1: r, C1: col, R2: r + a.Rows - 1, C2: col + a.Cols - 1}, here, r, col); blocked {
 						v = engine.Value{Kind: engine.Error, Str: engine.ErrSpill}
 					}
 				}
-				eng.Reset() // its array would stand in for the results Excel stored
 			}
 			if !ok || v.Kind == engine.Error && (v.Str == engine.ErrUnsupported || v.Str == engine.ErrCycle) {
 				res.Uncomputable++
@@ -715,6 +714,7 @@ func compare(wb *grid.Workbook, res *CheckResult, budget time.Duration) {
 			res.Differ = append(res.Differ, Difference{Sheet: s.Name, Row: r, Col: col, Formula: cell.Formula, Excel: valueOnly(*cell), Calc: got})
 		})
 	}
+	return eng.Work()
 }
 
 // evalSafely computes a formula; false if the calculator failed.

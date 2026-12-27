@@ -213,6 +213,16 @@ func (e *Engine) ArrayOf(sheet string, row, col int) (*Arr, bool) {
 	return a, ok
 }
 
+// TakeArray retrieves and removes the array left by Eval. When checking
+// a file, its stored values must stand for this array in all later reads.
+// The columns built from those same stored values are still good.
+func (e *Engine) TakeArray(sheet string, row, col int) (*Arr, bool) {
+	k := key(sheet, row, col)
+	a, ok := e.arrays[k]
+	delete(e.arrays, k)
+	return a, ok
+}
+
 // Eval computes a formula as if it stood in a cell, without storing it.
 func (e *Engine) Eval(sheet string, row, col int, text string) Value {
 	return e.evalCell(sheet, row, col, text)
