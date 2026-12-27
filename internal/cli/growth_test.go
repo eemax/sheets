@@ -85,6 +85,12 @@ func TestGrowthOfCommands(t *testing.T) {
 		{"one cell of many", 5000, rows, func(file string, n int) (string, []string) {
 			return "", []string{"set", file, "S!B9", "5"}
 		}},
+		{"rows deleted under a filter", 800, func(file string, n int) {
+			run("State\tUnit\tCount\n"+strings.Repeat("Old\tB\t3\n", n/2)+strings.Repeat("New\tA\t6\n", n/2), "write", file, "S!A1")
+			run("", "filter", file, "S", "State = New")
+		}, func(file string, n int) (string, []string) {
+			return "", []string{"rows", "delete", file, fmt.Sprintf("S!3:%d", n/8)}
+		}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			took := func(n int) time.Duration {

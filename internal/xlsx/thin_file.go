@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/eemax/sheets/internal/grid"
+	"github.com/eemax/sheets/internal/work"
 	"github.com/xuri/excelize/v2"
 )
 
@@ -543,6 +544,106 @@ func (x *sheetFile) RemoveRow(sheet string, row int) error {
 		s.takeRows(row, row)
 	}
 	return x.f.RemoveRow(sheet, row)
+}
+
+// removeRows is called inside relines, with formulas off every sheet. Excelize
+// moves the other features one row at a time, looking for formulas in every
+// cell each time. Lend it the sheets without their rows and move those once.
+// Leave Excel tables to RemoveRow: it reads and writes their headers.
+func (x *sheetFile) removeRows(sheet string, from, to int) error {
+	if from == to {
+		return x.RemoveRow(sheet, from)
+	}
+	_, ws, err := worksheetIn(x.f, sheet)
+	if err != nil {
+		return err
+	}
+	kind, ok := worksheetType()
+	if !ok || ws.Type() != kind || !ws.FieldByName("TableParts").IsNil() {
+		for i := to; i >= from; i-- {
+			if i&255 == 0 {
+				work.Poll()
+			}
+			if err := x.RemoveRow(sheet, i); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	var kept reflect.Value
+	if s := x.on(sheet); s != nil {
+		if from <= s.sh.Filter.R1 && s.sh.Filter.R1 <= to {
+			x.rows.whole("a filter's header row goes, and with it the filter")
+		}
+		s.takeRows(from, to)
+	} else {
+		for _, name := range x.f.GetSheetList() {
+			_, _ = x.f.GetSheetProps(name) // loaded by RemoveRow in any case
+		}
+		rows := x.sheetData(ws).FieldByName("Row")
+		kept = reflect.ValueOf(rows.Interface())
+		var restore []func()
+		defer func() {
+			for _, put := range restore {
+				put()
+			}
+			rows.Set(kept)
+		}()
+		rows.SetZero()
+		x.f.Sheet.Range(func(_, v any) bool {
+			sheet := reflect.Indirect(reflect.ValueOf(v))
+			if !sheet.IsValid() || sheet.Type() != kind {
+				return true
+			}
+			list := x.sheetData(sheet).FieldByName("Row")
+			if list.Len() != 0 {
+				was := reflect.ValueOf(list.Interface())
+				restore = append(restore, func() { list.Set(was) })
+				list.SetZero()
+			}
+			return true
+		})
+	}
+	for i := to; i >= from; i-- {
+		if i&255 == 0 {
+			work.Poll()
+		}
+		if err := x.f.RemoveRow(sheet, i); err != nil {
+			return err
+		}
+	}
+	if kept.IsValid() {
+		n := 0
+		for i := range kept.Len() {
+			if i&255 == 0 {
+				work.Poll()
+			}
+			row := kept.Index(i)
+			r := int(row.FieldByName("R").Int())
+			if from <= r && r <= to {
+				continue
+			}
+			if r > to {
+				r -= to - from + 1
+				row.FieldByName("R").SetInt(int64(r))
+				cells := row.FieldByName("C")
+				for j := range cells.Len() {
+					ref := cells.Index(j).FieldByName("R")
+					_, col, ok := grid.ParseCell(ref.String())
+					if !ok {
+						return fmt.Errorf("a cell of sheet %s has no place", grid.QuoteSheet(sheet))
+					}
+					ref.SetString(grid.CellName(r, col))
+				}
+			}
+			if n != i {
+				kept.Index(n).Set(row)
+			}
+			n++
+		}
+		kept = kept.Slice(0, n)
+	}
+	return nil
 }
 
 func (x *sheetFile) InsertCols(sheet, col string, n int) error {

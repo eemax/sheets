@@ -868,16 +868,24 @@ func (s *StreamEditor) DeleteRows(sheet string, from, to int) error {
 		return err
 	}
 	for _, t := range s.tablesNow(name) {
-		if t.headers > 0 && from <= t.ref.R1 && to >= t.ref.R1 {
-			return fmt.Errorf("row %d is the header row of Excel table %s; sheets cannot delete it (Excel would remove the table)", t.ref.R1, t)
-		}
-		first, last := t.ref.R1+t.headers, t.ref.R2-t.totals
-		if first <= last && from <= first && to >= last {
-			return fmt.Errorf("rows %d:%d are all the data rows of Excel table %s; a table keeps at least one", first, last, t)
+		if err := t.keepsRows(from, to); err != nil {
+			return err
 		}
 	}
 	if from != to && s.wb.Sheet(name).Filtered() {
-		return errUpgrade // rows shown among hidden ones: the full editor tells them apart
+		// The rows still stand as opened on a first edit, and when
+		// deleting from the bottom up. Otherwise ask the full editor.
+		if s.filtered != nil || s.sorted != nil {
+			return errUpgrade
+		}
+		if n := len(s.ops); n > 0 {
+			if last := s.ops[n-1]; last.deleted == 0 || last.sheet != name || to >= last.from {
+				return errUpgrade
+			}
+		}
+		if err := hiddenAmong(s.wb, name, from, to); err != nil {
+			return err
+		}
 	}
 	return s.lines(name, streamOp{kind: 'd', from: from, to: to})
 }

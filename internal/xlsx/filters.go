@@ -841,6 +841,10 @@ func (e *Editor) checkHiddenAmong(sheet string, from, to int) error {
 		}
 		wb = now
 	}
+	return hiddenAmong(wb, sheet, from, to)
+}
+
+func hiddenAmong(wb *grid.Workbook, sheet string, from, to int) error {
 	s := wb.Sheet(sheet)
 	if s == nil {
 		return nil
