@@ -19,7 +19,6 @@ timed="$timed|TestGroupManyLines|TestTypedAsExcel|TestLongTexts|TestFoldedAwayOf
 timed="$timed|TestSightLarge|TestPaintStripes|TestDamagedFiles|TestFuzz|TestEditsDeterministic|TestHangIsAFinding|TestSlowEditIsNoHang"
 timed="$timed|TestRunawaysStop|TestRunawaysTogether|TestCostsAreCounted"
 timed="$timed|TestTypedNamesAndTables|TestFormatSparseSheet|TestWhyAtOnce|TestWarming|TestWithinAtOnce|TestLeftOutStaysOut|TestSettleLeavesOutForGood|TestTypedBesideArraysIsQuick|TestGrowthOfCommands|TestGrowthOfBatchLines|TestGrowthOfCSVImports|TestGrowthWithNotes|TestBatchCostsItsParts" # 5 s for the work beside to end
-timed="$timed|TestGrowthOfWideWrites"
 timed="^($timed)\$"
 
 # The tests of what is done in pieces, side by side: they run once more on one processor
