@@ -3,6 +3,12 @@ cp a.xlsx before.xlsx
 ! exec sheets script a.xlsx -e 'workbook.getActiveWorksheet().getUsedRange().removeDuplicates([0],true)'
 stderr 'Data!A2.*Data!A3.*--leave-out-unknown'
 cmp a.xlsx before.xlsx
+
+# A value read through a view also rules out an edit that writes no cells.
+! exec sheets script a.xlsx -e 'const d=workbook.getWorksheet("Data"); d.getRange("A2").getVisibleView().getValues(); d.getFreezePanes().freezeRows(1)'
+stderr 'nothing was saved: .*Data!A2.*--leave-out-unknown'
+cmp a.xlsx before.xlsx
+
 ! exec sheets script a.xlsx -e 'const d=workbook.getWorksheet("Data"); if(!d.getRange("A2:A3").find("III")){d.getRange("B1").clear();workbook.getWorksheet("Other").delete()}'
 stderr 'Data!A2.*--leave-out-unknown'
 cmp a.xlsx before.xlsx

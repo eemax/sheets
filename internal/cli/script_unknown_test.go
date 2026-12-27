@@ -3,6 +3,9 @@ package cli
 import (
 	"bytes"
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -11,6 +14,76 @@ import (
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/eemax/sheets/internal/xlsx"
 )
+
+// Follow the objects Goja can expose, starting with the global workbook.
+// A new object must have its own classification, not just one for the
+// method returning it. Visit an object only once (a range has a sheet
+// which has ranges).
+func checkScriptObjects(t *testing.T, listed map[reflect.Type]bool) {
+	root := reflect.TypeOf(jsWorkbook{})
+	seen := map[reflect.Type]bool{}
+	var visit func(reflect.Type)
+	visit = func(typ reflect.Type) {
+		if seen[typ] {
+			return
+		}
+		seen[typ] = true
+		switch typ.Kind() {
+		case reflect.Pointer, reflect.Slice, reflect.Array, reflect.Map:
+			visit(typ.Elem())
+		case reflect.Struct:
+			if typ.PkgPath() != root.PkgPath() {
+				return
+			}
+			ptr := reflect.PointerTo(typ)
+			if !listed[ptr] {
+				t.Errorf("classify the script object %s", ptr)
+			}
+			for i := range typ.NumField() {
+				if f := typ.Field(i); f.IsExported() {
+					visit(f.Type)
+				}
+			}
+			for i := range ptr.NumMethod() {
+				method := ptr.Method(i).Type
+				for j := range method.NumOut() {
+					visit(method.Out(j))
+				}
+			}
+		}
+	}
+	visit(root)
+
+	// Optional objects and arrays may be returned only as goja.Value.
+	// Check the js types too, even without a concrete return signature.
+	names := map[string]bool{}
+	for typ := range listed {
+		names[typ.Elem().Name()] = true
+	}
+	files, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range files {
+		if strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		f, err := parser.ParseFile(token.NewFileSet(), name, nil, parser.SkipObjectResolution)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, decl := range f.Decls {
+			if d, ok := decl.(*ast.GenDecl); ok && d.Tok == token.TYPE {
+				for _, spec := range d.Specs {
+					n := spec.(*ast.TypeSpec).Name.Name
+					if suffix, js := strings.CutPrefix(n, "js"); js && token.IsExported(suffix) && !names[n] {
+						t.Errorf("classify the script object %s", n)
+					}
+				}
+			}
+		}
+	}
+}
 
 // Goja exposes the exported methods of these objects. Exercise every way of
 // asking for a value before every way of changing the workbook. A request
@@ -67,8 +140,10 @@ func TestScriptAfterUnknown(t *testing.T) {
 		{&jsFilter{}, "", nil, []string{"crit.clear()", "crit.apply({filterOn:'Values',values:['2']})", "crit.applyValuesFilter(['1'])", "crit.applyCustomFilter('>1')", "crit.applyTopItemsFilter(1)", "crit.applyBottomItemsFilter(1)", "crit.applyTopPercentFilter(50)", "crit.applyBottomPercentFilter(50)", "crit.applyDynamicFilter('AboveAverage')"}},
 	}
 	var reads, writes []string
+	classified := map[reflect.Type]bool{}
 	for _, o := range objects {
 		typ := reflect.TypeOf(o.obj)
+		classified[typ] = true
 		listed := " " + o.metadata + " "
 		for _, call := range append(o.reads, o.writes...) {
 			name, _, _ := strings.Cut(call[strings.LastIndex(call[:strings.LastIndex(call, "(")], ".")+1:], "(")
@@ -82,6 +157,7 @@ func TestScriptAfterUnknown(t *testing.T) {
 		reads = append(reads, o.reads...)
 		writes = append(writes, o.writes...)
 	}
+	checkScriptObjects(t, classified)
 	for _, read := range append([]string{""}, reads...) {
 		for _, write := range writes {
 			func() {
