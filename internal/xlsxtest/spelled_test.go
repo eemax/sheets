@@ -45,6 +45,15 @@ func TestSameSpelledOut(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
+	header := func(contents string) []byte {
+		return file(`<ws`+ns+`><headerFooter>`+contents+`</headerFooter></ws>`, rels("a", "x"))
+	}
+	if err := SameSpelledOut(header(""), header("<oddHeader></oddHeader><oddFooter/>")); err != nil {
+		t.Error(err)
+	}
+	if err := SameSpelledOut(header(""), header("<oddHeader> </oddHeader>")); err == nil {
+		t.Error("lost a blank that was part of the header")
+	}
 	text := func(attrs, s string) []byte {
 		return file(`<ws`+ns+`><row r="1"><c r="A1" t="inlineStr"><is><t`+attrs+`>`+s+`</t></is></c></row></ws>`, rels("a", "x"))
 	}

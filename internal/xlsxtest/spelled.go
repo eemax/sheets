@@ -177,6 +177,15 @@ func spelledOut(part, s string, parts map[string]string) (out []string, err erro
 			if inCell && end == "v" {
 				end, inCell = "is", false
 			}
+			// LibreOffice writes empty print headers and footers. Excelize
+			// omits them. Even one space of actual content must still compare.
+			switch end {
+			case "oddHeader", "oddFooter", "evenHeader", "evenFooter", "firstHeader", "firstFooter":
+				if n := len(out) - 1; strings.HasPrefix(part, "xl/worksheets/") && out[n] == "<"+t.Name.Space+" "+end+" >" {
+					out = out[:n]
+					continue
+				}
+			}
 			if n := len(out) - 1; end == "row" && bareRow.MatchString(out[n]) || end == "c" && !styled && bareCell.MatchString(out[n]) {
 				out = out[:n]
 				continue
