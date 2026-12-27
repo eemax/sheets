@@ -65,8 +65,9 @@ type app struct {
 	session *session
 	changed *changeReport
 	// hints wait for the change report, which comes before them.
-	hints []string
-	told  []string // what is wrong with the files read
+	hints  []string
+	damage []string // incomplete reads, also on the JSON result
+	told   []string // what is wrong with the files read
 	// offers are commands that the answer suggests, which run as they stand.
 	offers []toFinish
 	// leaves are the total rows it did not take with the rows of their table.
@@ -160,6 +161,11 @@ func (a *app) finish(err error) int {
 // tell says what a command met on its way: rows it left out, and what is wrong with a file.
 func (a *app) tell(done bool) {
 	a.tellLeft(done)
+	if done && !a.json {
+		for _, t := range a.damage {
+			fmt.Fprintln(a.stderr, "warning:", t)
+		}
+	}
 	for _, t := range a.told {
 		fmt.Fprintln(a.stderr, "warning:", t)
 	}
@@ -178,8 +184,11 @@ func (a *app) tellLeft(done bool) {
 	}
 }
 
-// closed refuses to make anything of a CSV file whose quote is never closed.
+// closed refuses to make anything of a damaged or incomplete file.
 func closed(path string, wb *grid.Workbook) error {
+	if err := xlsx.Damage(wb); err != nil {
+		return fmt.Errorf("nothing was written: %s: %w", path, err)
+	}
 	if wb.OpenQuote == 0 {
 		return nil
 	}
@@ -292,11 +301,14 @@ func fileArgument(file string) string {
 }
 
 func (a *app) writeJSON(v any) error {
+	if len(a.damage) != 0 {
+		v = withNotice(v, "damage_warning", strings.Join(a.damage, "\n"))
+	}
 	if a.claims != nil {
 		if err := a.claims.undoErr; err != nil {
-			v = withUndo(v, "undo_warning", err.Error())
+			v = withNotice(v, "undo_warning", err.Error())
 		} else if cmd := a.undoCommand(); cmd != "" {
-			v = withUndo(v, "undo", cmd)
+			v = withNotice(v, "undo", cmd)
 		}
 	}
 	enc := json.NewEncoder(a.stdout)
@@ -307,9 +319,9 @@ func (a *app) writeJSON(v any) error {
 	return enc.Encode(v)
 }
 
-// withUndo appends to a saving command's object without decoding it again.
+// withNotice appends to a command's object without decoding it again.
 // "warnings" can't carry this: for check it's a count, not a list.
-func withUndo(v any, field, text string) any {
+func withNotice(v any, field, text string) any {
 	b, ok := v.(json.RawMessage) // withChange has already encoded it
 	if !ok {
 		var err error
@@ -318,7 +330,8 @@ func withUndo(v any, field, text string) any {
 		}
 	}
 	if len(b) < 2 || b[0] != '{' {
-		return v
+		// A schema listing is an array. Only wrap a damaged result.
+		return map[string]any{"result": v, field: text}
 	}
 	add, _ := marshalPlain(map[string]string{field: text})
 	if len(b) == 2 {
@@ -375,6 +388,12 @@ func (a *app) open(path string) (*grid.Workbook, error) {
 }
 
 func (a *app) wrong(path string, wb *grid.Workbook) {
+	if err := xlsx.Damage(wb); err != nil {
+		warning := filepath.Base(path) + ": results may be incomplete or wrong. " + err.Error()
+		if !slices.Contains(a.damage, warning) {
+			a.damage = append(a.damage, warning)
+		}
+	}
 	for _, t := range wb.Told {
 		if t = filepath.Base(path) + ": " + t; !slices.Contains(a.told, t) {
 			a.told = append(a.told, t)

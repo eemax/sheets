@@ -138,6 +138,11 @@ far. --dry-run runs everything and saves nothing.`,
 			show := func(line *lineOutput) error {
 				// Collect file warnings only from lines we keep. A group
 				// that needed to be replayed has discarded its output.
+				for _, t := range line.cmd.damage {
+					if !slices.Contains(a.damage, t) {
+						a.damage = append(a.damage, t)
+					}
+				}
 				for _, t := range line.cmd.told {
 					if !slices.Contains(a.told, t) {
 						a.told = append(a.told, t)

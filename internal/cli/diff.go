@@ -121,6 +121,7 @@ with --ext-diff). Set it up once in a repository:
 					if oldWB, err = book.OpenBytes(filepath.Base(args[0]), data); err != nil {
 						return err
 					}
+					a.wrong(args[0], oldWB)
 				} else {
 					oldWB = &grid.Workbook{Format: newWB.Format, Formats: []grid.Format{{}}}
 				}

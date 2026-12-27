@@ -79,6 +79,9 @@ func (e *Editor) BringSheet(other Other, sheet, to string) (notes []string, err 
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", other.Name, err)
 	}
+	if err := Damage(from); err != nil {
+		return nil, fmt.Errorf("%s: %w", other.Name, err)
+	}
 	s := from.Sheet(sheet)
 	if s == nil {
 		return nil, fmt.Errorf("sheet %q not found in %s (sheets: %s)", sheet, other.Name, strings.Join(from.SheetNames(), ", "))

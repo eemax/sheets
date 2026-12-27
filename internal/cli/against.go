@@ -493,6 +493,9 @@ func (a *app) readSide(path string, cr *xlsx.CheckResult) (*sideOf, error) {
 			return nil, err
 		}
 	}
+	if err := xlsx.Damage(cr.Before); err != nil {
+		return nil, fmt.Errorf("cannot compare %s: %w", path, err)
+	}
 	for _, d := range cr.Differ {
 		x.differ[strings.ToLower(cellAt(d.Sheet, d.Row, d.Col))] = d
 	}

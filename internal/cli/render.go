@@ -53,6 +53,9 @@ output says so).`,
 			if err != nil {
 				return err
 			}
+			if err := closed(args[0], wb); err != nil {
+				return err
+			}
 			ref := ""
 			if len(args) > 1 {
 				ref = args[1]
