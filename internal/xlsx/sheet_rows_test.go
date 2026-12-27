@@ -163,3 +163,22 @@ func TestSpillReadsAside(t *testing.T) {
 		t.Error("the array is not laid out")
 	}
 }
+
+func TestPatchEmptiesLastRow(t *testing.T) {
+	const first = `<worksheet><sheetData><row r="1"><c r="A1"><v>1</v></c></row>`
+	const end = `</sheetData></worksheet>`
+	p := rowPatch{row: 2, had: []grid.Cell{{Kind: grid.Number, Num: 2}},
+		was: lineLook{style: -1, cells: []int32{0}}, now: lineLook{style: -1}}
+	for _, attrs := range []string{"", ` hidden="1"`} {
+		row := `<row r="2"` + attrs + `>`
+		before := []byte(first + row + `<c r="A2"><v>2</v></c></row>` + end)
+		want := first + end
+		if attrs != "" {
+			want = first + row + "</row>" + end
+		}
+		got, ok := aroundRows(before, before, []rowPatch{p}, grid.Range{}, 1)
+		if !ok || string(got) != want {
+			t.Errorf("after removing A2: %s, want %s", got, want)
+		}
+	}
+}

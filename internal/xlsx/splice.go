@@ -419,7 +419,12 @@ func aroundRows(was, now []byte, patches []rowPatch, dim grid.Range, last int) (
 	if !ok {
 		return nil, false
 	}
+	// A patch can remove the last cell of a row. Trim after applying
+	// it, so reopening this version sees the same last row as memory.
 	all := len(rows)
+	if rows, ok = patchedRows(rows, patches); !ok {
+		return nil, false
+	}
 	rows = withoutBare(rows, last)
 	if len(patches) == 0 && len(rows) == all && bytes.Equal(head, oldHead) && bytes.Equal(tail, oldTail) {
 		return was, true
@@ -432,9 +437,6 @@ func aroundRows(was, now []byte, patches []rowPatch, dim grid.Range, last int) (
 		head = dimensionEl.ReplaceAllLiteral(head, []byte(`<dimension ref="`+dim.String()+`"`))
 	} else if was := dimensionEl.Find(oldHead); was != nil {
 		head = dimensionEl.ReplaceAllLiteral(head, was)
-	}
-	if rows, ok = patchedRows(rows, patches); !ok {
-		return nil, false
 	}
 	return slices.Concat(head, []byte("<sheetData>"), rows, []byte("</sheetData>"), tail), true
 }
