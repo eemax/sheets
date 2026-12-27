@@ -399,8 +399,11 @@ func Marked(f string) string { return spillRefsToFile(markNames(f)) }
 // marks it was read by come off again (see Unmarked). All that moves references
 // ends with it, so nobody who hands over a text has to think of them.
 func asGiven(f string, out *string) {
-	if *out != f && markNames(f) != f {
-		*out = Unmarked(*out)
+	if *out != f {
+		*out = lostAnchors(*out)
+		if markNames(f) != f {
+			*out = Unmarked(*out)
+		}
 	}
 }
 

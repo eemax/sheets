@@ -127,7 +127,7 @@ func TableToCells(f, sheet string, row, col int, t Table) string {
 	if !changed {
 		return f
 	}
-	return out.String()
+	return lostAnchors(out.String())
 }
 
 // NamesOwnRow tells whether a formula asks an Excel table, by its name, for the

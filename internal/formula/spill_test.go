@@ -1,6 +1,10 @@
 package formula
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/eemax/sheets/internal/grid"
+)
 
 func TestSpillOperands(t *testing.T) {
 	for typed, stored := range map[string]string{
@@ -36,6 +40,38 @@ func TestSpillOperands(t *testing.T) {
 	for _, f := range []string{"1#", "TRUE#", `"A1"#`, "SUM(A1)#", "(1)#", "(A1+1)#", "#N/A#"} {
 		if Loadable(f) == nil || Check(f) == nil {
 			t.Errorf("accepted %s", f)
+		}
+	}
+}
+
+func TestLostSpillAnchors(t *testing.T) {
+	move := Move{From: "S", To: "S", Src: grid.Range{R1: 4, R2: 4, C1: 2, C2: 2}, DR: -2}
+	for _, x := range []struct {
+		f, want string
+		edit    func(string) string
+	}{
+		{"SUM(B2#)", "SUM(#REF!)", func(f string) string { return DeleteLines(f, "S", "S", false, 2, 2) }},
+		{"SUM(B2##,D3#)", "SUM(#REF!,C3#)", func(f string) string { return DeleteLines(f, "S", "S", true, 2, 2) }},
+		{"SUM('Part List'!$B$2#)", "SUM('Part List'!#REF!)", func(f string) string { return DeleteLines(f, "S", "Part List", false, 2, 2) }},
+		{`SUM(B2#)+LEN("#REF!#")`, `SUM(#REF!)+LEN("#REF!#")`, func(f string) string { return DeleteCells(f, "S", "S", 2, 2, 2, 2) }},
+		{"SUM(B2#,B4#)", "SUM(#REF!,B3#)", func(f string) string { return DeleteCellsUp(f, "S", "S", 2, 2, 2, 2) }},
+		{"SUM(B2#,B4#)", "SUM(#REF!,B2#)", func(f string) string { return MoveRefs(f, "S", "S", move) }},
+		{"SUM(B2#)", "SUM(#REF!)", func(f string) string {
+			return Lead(f, func(_ string, a, b Spot) (Spot, Spot, bool) { return a, b, false })
+		}},
+		{"SUM(B2#)", "SUM(#REF!)", func(f string) string { return Shift(f, 0, -2) }},
+		{"SUM(XFD5#)", "SUM(#REF!)", func(f string) string { return InsertLines(f, "S", "S", true, 1, 1) }},
+		{"SUM(S!B2#)", "SUM(#REF!)", func(f string) string { return DropSheet(f, "S") }},
+		{"SUM(Stock[Units]#)", "SUM(#REF!)", func(f string) string { return DropTables(f, []string{"Stock"}) }},
+		{"SUM(Stock[Units]#)", "SUM(#REF!)", func(f string) string { return DropTableColumns(f, "Stock", false, map[string]bool{"units": true}) }},
+		{"SUM(Stock[[#Totals],[Units]]#)", "SUM(#REF!)", func(f string) string {
+			return TableToCells(f, "S", 5, 1, Table{Name: "Stock", Sheet: "S", Ref: move.Src, Columns: []string{"Units"}})
+		}},
+	} {
+		for _, pair := range [][2]string{{x.f, x.want}, {ToFile(x.f), ToFile(x.want)}} {
+			if got := x.edit(pair[0]); got != pair[1] {
+				t.Errorf("rewrote %s as %s, want %s", pair[0], got, pair[1])
+			}
 		}
 	}
 }

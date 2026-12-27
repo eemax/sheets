@@ -4,6 +4,45 @@ import "strings"
 
 const anchor = xlfn + "ANCHORARRAY"
 
+// lostAnchors finishes a reference rewrite. When an anchor becomes #REF!
+// its spill goes too: #REF!# is not a formula Excel can open. A cell has
+// the postfix spelling, a rule or defined name may still have the file's
+// ANCHORARRAY call. Keep other spills, quoted text and table specifiers.
+func lostAnchors(f string) string {
+	if !strings.Contains(f, "#REF!#") && !strings.Contains(f, "#REF!)") {
+		return f
+	}
+	ts := lex(f)
+	changed := false
+	for i, t := range ts {
+		if t.text != "#" || i+2 >= len(ts) || ts[i+1].text != "REF" || ts[i+2].text != "!" {
+			continue
+		}
+		left, right := i-1, i+3
+		if left >= 1 && ts[left].text == "!" { // 'My Sheet'!#REF!
+			left -= 2
+		}
+	spills:
+		for right < len(ts) {
+			switch {
+			case ts[right].text == "#" && errorLiteral(ts, right) == right:
+				ts[right].text = ""
+			case ts[right].text == ")" && left >= 1 && ts[left].text == "(" && strings.EqualFold(ts[left-1].text, anchor):
+				ts[left-1].text, ts[left].text, ts[right].text = "", "", ""
+				left -= 2
+			default:
+				break spills
+			}
+			right++
+			changed = true
+		}
+	}
+	if !changed {
+		return f
+	}
+	return join(ts)
+}
+
 // spillStarts gives the first token of the reference ending at each token,
 // or -1. Keep an entire call including its arguments, even if called again,
 // but not the operator before it: A1:INDEX(B:B,2)#. Quoted text, errors and

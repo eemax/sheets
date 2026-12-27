@@ -192,7 +192,7 @@ func DropTableColumns(f, table string, inTable bool, gone map[string]bool) strin
 	if !changed {
 		return f
 	}
-	return out.String()
+	return lostAnchors(out.String())
 }
 
 // namesColumn tells whether a bracketed specifier names one of the columns.

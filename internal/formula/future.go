@@ -446,7 +446,7 @@ func DropSheet(f, sheet string) string {
 	if !changed {
 		return f
 	}
-	return join(out)
+	return lostAnchors(join(out))
 }
 
 // DropTables replaces references to the Excel tables of a deleted sheet with
@@ -480,7 +480,7 @@ func DropTables(f string, tables []string) string {
 			out = append(out, ts[i])
 		}
 		if changed {
-			f = join(out)
+			f = lostAnchors(join(out))
 		}
 	}
 	return f

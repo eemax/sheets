@@ -1,0 +1,42 @@
+# Deleting an anchor turns the entire spill reference into an error. Keep
+# the explicit sheet on a reference across sheets, and other spills alive.
+exec sheets set base.xlsx Stock!D3 '=SEQUENCE(2)' Stock!B7 '=SUM(D3#)' Stock!F6 '=SEQUENCE(4)' Stock!A9 '=SUM(F6#)' Totals!A1 '=SUM(Stock!$D$3#)'
+cp base.xlsx rows.xlsx
+exec sheets rows delete rows.xlsx Stock!3
+exec sheets read rows.xlsx Stock!B6 --formulas
+stdout '^6	=SUM\(#REF!\)$'
+exec sheets read rows.xlsx Stock!B6
+stdout '^6	#REF!$'
+exec sheets read rows.xlsx Stock!A8 --formulas
+stdout '^8	=SUM\(F5#\)$'
+exec sheets read rows.xlsx Totals!A1 --formulas
+stdout 'SUM\(Stock!#REF!\)'
+exec sheets read rows.xlsx Totals!A1
+stdout '^1	#REF!$'
+part rows.xlsx xl/worksheets/sheet1.xml
+stdout '>SUM\(#REF!\)</f>'
+! stdout '#REF!#'
+! exec sheets check rows.xlsx
+stdout '0 missing, 0 stale'
+! stdout 'not understood'
+
+cp base.xlsx cols.xlsx
+exec sheets cols delete cols.xlsx Stock!D
+exec sheets read cols.xlsx Stock!B7 --formulas
+stdout '^7	=SUM\(#REF!\)$'
+exec sheets read cols.xlsx Stock!A9 --formulas
+stdout '^9	=SUM\(E6#\)$'
+
+cp base.xlsx batch.xlsx
+exec sheets do batch.xlsx 'set Stock!A1 4' 'rows delete Stock!3' 'set Stock!A2 2'
+exec sheets read batch.xlsx Stock!B6 --formulas
+stdout '^6	=SUM\(#REF!\)$'
+
+cp base.xlsx script.xlsx
+exec sheets script script.xlsx -e 'workbook.getWorksheet("Stock").getRange("3:3").delete("Up")'
+exec sheets read script.xlsx Stock!B6 --formulas
+stdout '^6	=SUM\(#REF!\)$'
+
+exec sheets sheet delete base.xlsx Stock --force
+exec sheets read base.xlsx Totals!A1 --formulas
+stdout '^1	=SUM\(#REF!\)$'
