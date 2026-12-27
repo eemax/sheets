@@ -61,8 +61,8 @@ exec sheets write b.xlsx Sales!A1 --append
 stdout 'to Sales!A5:C5'
 
 # A sheet or file made by a set is told of.
-exec sheets set b.xlsx Slaes!A1 5 Sales!H1 6
-stdout 'Slaes!A1 ← 5 \(new sheet\)'
+exec sheets set b.xlsx Totals!A1 5 Sales!H1 6
+stdout 'Totals!A1 ← 5 \(new sheet\)'
 stdout 'Sales!H1 ← 6$'
 exec sheets set new.xlsx A1 5
 stdout 'Sheet1!A1 ← 5 \(new file\)'

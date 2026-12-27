@@ -72,7 +72,7 @@ func (a *app) otherBook(from string) (o xlsx.Other, err error) {
 			return o, err
 		}
 		a.wrong(from, wb)
-		if o.Data, err = xlsx.FromWorkbook(wb); err != nil {
+		if o.Data, err = xlsx.ValuePackage(wb); err != nil {
 			return o, err
 		}
 		o.Values = true

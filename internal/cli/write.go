@@ -187,11 +187,31 @@ func sheetFor(ed book.Editor, ref string) (name string, created bool, anchor *gr
 			name = "Sheet1"
 		}
 	}
-	if wb.Sheet(name) == nil && isWorkbookPath(name) {
-		return "", false, nil, fmt.Errorf("%q would be a new sheet of that name, not a file: give the name of a sheet (sheets sheet add makes one of any name); nothing was written", name)
-	}
-	name, created, err = ed.EnsureSheet(name)
+	name, created, err = writeSheet(ed, name, r.Range)
 	return name, created, r.Range, err
+}
+
+// writeSheet is where writing to cells can make a sheet. A likely slip
+// needs an explicit sheet add, never a guess at which sheet to change.
+func writeSheet(ed book.Editor, name string, cells *grid.Range) (string, bool, error) {
+	wb := ed.Workbook()
+	if wb.Sheet(name) == nil && wb.Format != "csv" {
+		if isWorkbookPath(name) {
+			return "", false, fmt.Errorf("%q would be a new sheet of that name, not a file: give the name of a sheet (sheets sheet add makes one of any name); nothing was written", name)
+		}
+		if err := xlsx.CheckNewSheetName(name); err != nil {
+			return "", false, err
+		}
+		if near := grid.Nearest(name, wb.SheetNames()); near != "" {
+			target := near
+			if cells != nil {
+				target += "!" + cells.String()
+			}
+			return "", false, fmt.Errorf("no sheet %s: did you mean %s? Use %s, or first run sheets sheet add <file> %s",
+				grid.QuoteSheet(name), grid.QuoteSheet(near), shellQuote(target), shellQuote(name))
+		}
+	}
+	return ed.EnsureSheet(name)
 }
 
 // firstRow is what the first row of the input is, which an append matches to

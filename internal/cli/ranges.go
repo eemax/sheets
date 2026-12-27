@@ -124,7 +124,7 @@ func destination(ed book.Editor, fromSheet string, src grid.Range, ref string) (
 	if sheet == "" {
 		sheet = fromSheet
 	}
-	name, created, err := ed.EnsureSheet(sheet)
+	name, created, err := writeSheet(ed, sheet, p.Range)
 	return name, *p.Range, created, err
 }
 

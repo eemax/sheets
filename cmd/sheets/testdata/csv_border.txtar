@@ -78,6 +78,7 @@ exec sheets query quoted.csv 'SELECT COUNT(*), SUM(qty) FROM quoted'
 stdout '^3\t18$'
 exec sheets convert quoted.csv q.xlsx
 exec sheets write q.xlsx I!A1 -i quoted.csv
+exec sheets sheet add q.xlsx In
 stdin quoted.csv
 exec sheets write q.xlsx In!A1
 exec sheets sheet copy q.xlsx quoted Taken --from quoted.csv

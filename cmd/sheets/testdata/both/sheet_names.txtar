@@ -1,0 +1,68 @@
+# An address may create a sheet. It must not quietly create a near miss.
+exec sheets write book.xlsx Sales!A1 -i rows.csv
+cp book.xlsx before.xlsx
+! exec sheets set book.xlsx Sales!B2 9 Slaes!A1 5
+stderr 'no sheet Slaes: did you mean Sales\? Use .*Sales!A1.*, or first run sheets sheet add <file> Slaes'
+! exec sheets write book.xlsx Sale!A1 -i rows.csv
+stderr 'did you mean Sales'
+! exec sheets fill book.xlsx salesS!A1:A3 1
+stderr 'did you mean Sales'
+! exec sheets copy book.xlsx Sales!A2 Salex!B1
+stderr 'did you mean Sales'
+! exec sheets move book.xlsx Sales!A2 ' Sales!A1'
+stderr 'did you mean Sales'
+! exec sheets query book.xlsx 'select Item from Sales' --into Slaes
+stderr 'did you mean Sales'
+! exec sheets do book.xlsx 'set Sales!B2 9' 'set Slaes!B2 8'
+stderr 'did you mean Sales'
+cmp book.xlsx before.xlsx
+
+# Both ways on work; unrelated sheets need no extra step.
+exec sheets set book.xlsx sales!A1 Item
+exec sheets sheet add book.xlsx Slaes
+exec sheets set book.xlsx Slaes!A1 5 Totals!A1 6
+stdout 'Totals!A1 ← 6 \(new sheet\)'
+exec sheets read book.xlsx Slaes!A1
+stdout '^1\t5$'
+
+# Excel reserves History, including when naming a new file's first sheet.
+! exec sheets set new.xlsx HISTORY!A1 1
+stderr 'Excel reserves the sheet name History'
+! exists new.xlsx
+! exec sheets sheet add new.xlsx History
+stderr 'Excel reserves the sheet name History'
+! exists new.xlsx
+cp book.xlsx unchanged.xlsx
+! exec sheets sheet add book.xlsx History
+stderr 'Excel reserves the sheet name History'
+! exec sheets sheet rename book.xlsx Sales history
+stderr 'Excel reserves the sheet name History'
+! exec sheets sheet copy book.xlsx Sales hISTORY
+stderr 'Excel reserves the sheet name History'
+! exec sheets sheet copy book.xlsx Sales History --from before.xlsx
+stderr 'Excel reserves the sheet name History'
+! exec sheets script book.xlsx -e 'workbook.addWorksheet("History")'
+stderr 'Excel reserves the sheet name History'
+! exec sheets script book.xlsx -e 'workbook.getWorksheet("Sales").setName("HIStory")'
+stderr 'Excel reserves the sheet name History'
+! exec sheets query book.xlsx 'select Item from Sales' --into History
+stderr 'Excel reserves the sheet name History'
+cmp book.xlsx unchanged.xlsx
+exec sheets sheet add book.xlsx 'History Log'
+
+# A CSV can still be read and edited. Only its destination name in a
+# workbook matters, whether given explicitly or taken from the file.
+cp rows.csv History.csv
+exec sheets set History.csv B2 8
+! exec sheets convert History.csv new.xlsx
+stderr 'Excel reserves the sheet name History'
+! exists new.xlsx
+! exec sheets sheet copy book.xlsx History --from History.csv
+stderr 'Excel reserves the sheet name History'
+exec sheets sheet copy book.xlsx History Earlier --from History.csv
+exec sheets read book.xlsx Earlier!B2
+stdout '^2\t8$'
+-- rows.csv --
+Item,Qty
+Box,3
+Bag,4

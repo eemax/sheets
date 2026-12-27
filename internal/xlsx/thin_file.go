@@ -675,6 +675,9 @@ func (x *sheetFile) RemoveCol(sheet, col string) error {
 // Whole sheets: one made, copied, renamed or taken away has rows of its own.
 
 func (x *sheetFile) NewSheet(sheet string) (int, error) {
+	if err := CheckNewSheetName(sheet); err != nil {
+		return 0, err
+	}
 	return x.whole("a sheet is added").NewSheet(sheet)
 }
 
@@ -687,6 +690,9 @@ func (x *sheetFile) DeleteSheet(sheet string) error {
 }
 
 func (x *sheetFile) SetSheetName(from, to string) error {
+	if err := CheckNewSheetName(to); err != nil {
+		return err
+	}
 	return x.whole("a sheet is renamed").SetSheetName(from, to)
 }
 

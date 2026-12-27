@@ -198,7 +198,7 @@ func (v *Values) takeOver() (*Editor, error) {
 	if err := v.fits(); err != nil {
 		return nil, err
 	}
-	data, err := FromWorkbook(v.base)
+	data, err := ValuePackage(v.base)
 	if err != nil {
 		return nil, err
 	}

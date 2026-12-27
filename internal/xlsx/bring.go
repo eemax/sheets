@@ -176,8 +176,21 @@ func (e *Editor) goOn(data []byte, b *bringing) error {
 	return was.Close()
 }
 
+// CheckNewSheetName checks the restriction Excel places on naming new sheets
+// but not on reading a workbook someone else made. The ordinary checks on
+// length and characters are excelize's.
+func CheckNewSheetName(name string) error {
+	if strings.EqualFold(name, "History") {
+		return fmt.Errorf("Excel reserves the sheet name History; choose another name")
+	}
+	return nil
+}
+
 // sheetNameOK tells what is wrong with a sheet's name, if anything.
 func sheetNameOK(name string) error {
+	if err := CheckNewSheetName(name); err != nil {
+		return err
+	}
 	f := excelize.NewFile()
 	defer f.Close()
 	if strings.EqualFold(name, "Sheet1") {
