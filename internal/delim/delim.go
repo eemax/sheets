@@ -240,7 +240,7 @@ func decode(data []byte, known *Dialect) (text, enc string, bom bool, err error)
 	case known != nil && (known.Encoding == "utf-16le" || known.Encoding == "utf-16be"):
 		enc = known.Encoding
 	case bytes.IndexByte(data, 0) >= 0:
-		enc = unmarkedOrder(data)
+		enc = input.UnmarkedOrder(data)
 		if enc == "" {
 			return "", "", false, fmt.Errorf("zero bytes in the file but no clear UTF-16 byte order: save it as UTF-8 or UTF-16 with a byte order mark")
 		}
@@ -255,49 +255,6 @@ func decode(data []byte, known *Dialect) (text, enc string, bom bool, err error)
 	}
 	b, err := unicode.UTF16(order, unicode.IgnoreBOM).NewDecoder().Bytes(data)
 	return string(b), enc, false, err
-}
-
-// unmarkedOrder looks for ASCII characters (including the marks between
-// rows and fields) with their zero bytes on one side. A single zero says
-// too little. The odd character of another script may have its low byte
-// zero too, but the marks must agree. Never fall back to single bytes:
-// CR and LF would become two row ends with a zero between them.
-func unmarkedOrder(data []byte) string {
-	if len(data)%2 != 0 {
-		return ""
-	}
-	var ascii, marks [2]int
-	var control [2]bool
-	for i := 0; i < len(data); i += 2 {
-		a, b := data[i], data[i+1]
-		if a == 0 && b == 0 {
-			return "" // a NUL in either order; possibly UTF-32
-		}
-		side := 0
-		if a == 0 {
-			a, b, side = b, a, 1
-		}
-		if b != 0 || a >= utf8.RuneSelf {
-			continue
-		}
-		switch a {
-		case ',', ';', '\t', '|', '\r', '\n':
-			marks[side]++
-		default:
-			if a < ' ' || a == 0x7f {
-				control[side] = true
-				continue
-			}
-		}
-		ascii[side]++
-	}
-	for side, enc := range []string{"utf-16le", "utf-16be"} {
-		if !control[side] && ascii[side] >= 2 && ascii[side] > 2*ascii[1-side] && marks[1-side] == 0 &&
-			(marks[side] > 0 || ascii[side] == len(data)/2) {
-			return enc
-		}
-	}
-	return ""
 }
 
 // mostlyUTF8 tells whether data has more characters beyond ASCII that are well formed UTF-8

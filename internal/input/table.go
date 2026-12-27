@@ -20,7 +20,11 @@ func Table(r io.Reader, format string, raw bool) (rows [][]Value, keys bool, err
 	if err != nil {
 		return nil, false, err
 	}
-	recs, format, err := Records(data, format, raw)
+	data, err = tableBytes(data)
+	if err != nil {
+		return nil, false, err
+	}
+	recs, format, err := tableRecords(data, format, raw)
 	if err != nil {
 		return nil, false, err
 	}
@@ -47,6 +51,13 @@ var bom = []byte("\xef\xbb\xbf") // Excel's CSV export starts with one
 // A blank line is a row whose first field is empty, as in Excel; those after the last row are
 // none.
 func Records(data []byte, format string, raw bool) ([][]string, string, error) {
+	data, err := tableBytes(data)
+	if err != nil {
+		return nil, "", err
+	}
+	return tableRecords(data, format, raw)
+}
+func tableRecords(data []byte, format string, raw bool) ([][]string, string, error) {
 	data = bytes.TrimPrefix(data, bom)
 	if format == "" || format == "auto" {
 		format = sniff(data)
