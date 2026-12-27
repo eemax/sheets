@@ -1,24 +1,11 @@
-# sheets' checks, for `portal check` (~/portal/docs/check.md): `fast` while working,
-# `full` before a build reports. Both run scripts/check.sh; its last line is the total `count:`
-# reads (tests passed, subtests included, summed over each `go test` it runs). Both key on the
-# whole repo (.claude/worktrees/, other sessions' checkouts, is in .gitignore).
-#
-# Every test is self-contained: fixtures in testdata, temp dirs, no network, no Excel. Kept out
-# (each needs data or tools outside the repo, set by env var, and skips without it):
-# TestEngineCorpus (SHEETS_CALC_CORPUS, Excel's results over ~/sheets-evals), the check corpus
-# (SHEETS_CHECK_CORPUS, LibreOffice), the probe (SHEETS_PROBE_FILE), STREAM_ROUNDS' longer
-# random comparison, the fuzzer's long mode (SHEETS_FUZZ=long, a timed run over fresh pools),
-# scripts/fuzz-mutants.sh (the fuzzer against old bugs put back), and
-# scripts/excel-check.sh and scripts/oracle.sh (real Excel; its recorded answers are tested).
-# No per-area check: the whole plain suite runs in ~71 s with the fuzzer (MacBook M4, 2026-11-20;
-# the fuzzer's package is the longest), so narrowing paths buys little. check full: 117 to 132 s
-# from a load of 2 to 5 (internal/fuzz/README.md, Timings).
+# Both vet the repo. Full also checks explicit streaming and runs every
+# package under -race. The count includes subtests. See docs/checks.md.
 checks:
-  fast:   # go vet, go test ./... (go's test cache on)
+  fast:
     run: scripts/check.sh fast
     toolchain: go version && python3 --version
     count: 'check: (\d+) tests passed'
-  full:   # go vet; go test -count=1 ./...; the same with SHEETS_STREAM=always on cmd, xlsx, cli; -race ./...
+  full:
     run: scripts/check.sh full
     toolchain: go version && python3 --version
     count: 'check: (\d+) tests passed'

@@ -123,6 +123,7 @@ func TestThinCalls(t *testing.T) {
 // said that it needs the whole file. So a method added is tried too, and one there is no
 // question for fails.
 func TestThinAsks(t *testing.T) {
+	t.Parallel()
 	type question = []any
 	cells := func(more ...any) (qs []question) {
 		for _, c := range []string{"A1", "B2", "C3", "D5", "B40", "AB1", "XFD1048576"} {
@@ -190,33 +191,6 @@ func TestThinAsks(t *testing.T) {
 		}
 	}
 
-	states := map[string]*State{}
-	open := func(t *testing.T, name string) (whole, thin *sheetFile, by *Thin) {
-		t.Helper()
-		data, err := os.ReadFile(filepath.Join("testdata", name))
-		if err != nil {
-			t.Fatal(err)
-		}
-		full, err := OpenEditorData("a.xlsx", data)
-		if err != nil {
-			t.Fatal(err)
-		}
-		by = &Thin{}
-		st := states[name]
-		if st == nil {
-			st = NewState(data)
-			states[name] = st
-		}
-		e, err := thinly("a.xlsx", st, by)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if e == nil {
-			t.Skip(by.Kept())
-		}
-		t.Cleanup(func() { full.Close(); e.Close() })
-		return full.f, e.f, by
-	}
 	// ask gives the answers, and an error as whether there is one.
 	ask := func(x *sheetFile, name, sheet string, q question) string {
 		in := []reflect.Value{reflect.ValueOf(x)}
@@ -248,12 +222,36 @@ func TestThinAsks(t *testing.T) {
 	var same, whole int
 	books := map[string]bool{}
 	for _, name := range []string{"against_before.xlsx", "aud_plain.xlsx", "aud_tasks.xlsx", "drawn.xlsx", "orchard.xlsx"} {
+		// Each question opens fresh editors on the same immutable input.
+		data, err := os.ReadFile(filepath.Join("testdata", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		st := NewState(data)
+		open := func(t *testing.T) (whole, thin *sheetFile, by *Thin) {
+			t.Helper()
+			full, err := OpenEditorData("a.xlsx", data)
+			if err != nil {
+				t.Fatal(err)
+			}
+			by = &Thin{}
+			e, err := thinly("a.xlsx", st, by)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if e == nil {
+				t.Skip(by.Kept())
+			}
+			t.Cleanup(func() { full.Close(); e.Close() })
+			return full.f, e.f, by
+		}
+
 		for method, qs := range asked {
 			t.Run(name+"/"+method, func(t *testing.T) {
-				full, thin, by := open(t, name)
+				full, thin, by := open(t)
 				for i, q := range qs {
 					if i > 0 && (by.Why() != "" || !strings.HasPrefix(method, "Get")) {
-						full, thin, by = open(t, name)
+						full, thin, by = open(t)
 					}
 					sheet := full.GetSheetList()[0]
 					a, b := ask(full, method, sheet, q), ask(thin, method, sheet, q)

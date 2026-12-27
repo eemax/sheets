@@ -185,28 +185,20 @@ and CSV files without Excel. Module `github.com/eemax/sheets`.
   `ws.reset_dimensions()` before iterating rows. A streamed sheet can give
   `A1` as its dimension even when the file holds every row. Use
   `uv run --with openpyxl python` for a standalone check.
-- **Checks** before calling work done:
-  - `go vet ./...` and `go test -timeout 60m ./...` (on three cores it takes more than Go's ten minutes);
-  - `SHEETS_STREAM=always go test ./cmd/... ./internal/xlsx/... ./internal/cli/...`;
-  - `go test -race` on what you touched.
-
-  `SHEETS_STREAM=never` has the full editor do everything; `always` and leaving it out both
-  stream where that can be.
-
-  `~/portal/bin/portal check fast` runs vet and the tests while you work;
-  `portal check full` (all three above, `-race` on everything) before a
-  build reports. Each records a pass on the code, so no other role reruns
-  it (`.portal-checks.yaml`, `scripts/check.sh`). On a machine others work on, keep it to
-  three cores: `SHEETS_CHECK_STAGES=1 GOMAXPROCS=3 GOFLAGS=-p=1` before it. Beside other builds
-  that took two hours. A queued check exits 75 and runs on its own.
-  Wait with `~/portal/bin/portal gate result <run-id>`, then confirm the
-  recorded pass with `~/portal/bin/portal check --status` before rerunning.
+- **Checks.** Run `~/portal/bin/portal check fast` while working (vet and plain tests,
+  with Go's cache), `~/portal/bin/portal check full` before reporting (uncached, explicit
+  streaming, and every package under `-race`). [What runs where](docs/checks.md).
+  Portal grants the cores and records the pass. Exit 75 means queued. Wait with
+  `~/portal/bin/portal gate result <run-id>`, then check `~/portal/bin/portal check --status`.
+  To shake out order dependencies, run `GOFLAGS=-shuffle=on scripts/check.sh full`.
+  `SHEETS_STREAM=never` makes the full editor do everything. Both `always` and the
+  default stream where possible.
 - **A test for both editors** goes in `cmd/sheets/testdata/both`: each
   script there runs with the streaming editor and with the full one. To run
   one: `go test ./cmd/sheets -run 'TestScriptsBothEditors/.*/<name>'` (without
   the level between, nothing runs and it still says `ok`).
 - **On one processor** work beside is done in turn, and other code runs: the tests over
-  pieces run once more so (`pieces` in `scripts/check.sh`). Add a new one there.
+  pieces run once more so (`PIECES` in `scripts/check.py`). Add a new one there.
 - **Old build against new:** `scripts/compare-builds.py OLD NEW FOLDER` edits
   real workbooks with both, and with both editors (200 books take about a
   minute).
@@ -279,7 +271,7 @@ and CSV files without Excel. Module `github.com/eemax/sheets`.
 - **A test that compares answers may not hang on the clock.** Saving, checking and
   colours stop working things out after some seconds, which a busy machine reaches: the
   root's tests stretch those limits (`xlsx.Patient`), an editor's test gives it an hour
-  (`allow`). A test that is about a limit belongs in `timed` (`scripts/check.sh`).
+  (`allow`). A test that is about a limit belongs in `TIMED` (`scripts/check.py`).
 - **A test that edits every sheet of every test workbook** asks `oneOfAKind`
   (`internal/xlsx`) which sheets to try: each edit looks after all charts of the file,
   so `house_excel.xlsx`, with a sheet for every kind, costs minutes under `-race`.
