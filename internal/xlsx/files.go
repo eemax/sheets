@@ -148,6 +148,24 @@ func PeekBeside(path string) ([]byte, error) {
 // State is the workbook as the batch's commands have left it.
 func (b *Batch) State() *State { return b.state }
 
+// Checkpoint returns a way to discard a speculative disk edit. A combined
+// save with warnings has to be repeated line by line to attribute them.
+// Only the version changes here: nothing has reached disk before Commit.
+func (b *Batch) Checkpoint() func() {
+	state, changed := b.state, b.changed
+	outer := b
+	for outer.outer != nil {
+		outer = outer.outer
+	}
+	n := len(outer.saves)
+	return func() {
+		batchMu.Lock()
+		defer batchMu.Unlock()
+		b.state, b.changed = state, changed
+		outer.saves = outer.saves[:n]
+	}
+}
+
 // Changed reports whether a command of the batch saved the file.
 func (b *Batch) Changed() bool { return b.changed }
 

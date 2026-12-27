@@ -183,8 +183,6 @@ The file and sheet are created when missing. An empty value clears a cell.`,
 				return err
 			}
 			a.track(args[0], ed)
-			// What the file now stores for them.
-			res.Formulas = evaluateFormulas(ed, toEval, true)
 			res.Warnings = append(ed.Warnings(), kept.say(ed.Workbook())...)
 			if len(computed) > 0 {
 				list := computed
@@ -194,25 +192,37 @@ The file and sheet are created when missing. An empty value clears a cell.`,
 				res.Warnings = append(res.Warnings, fmt.Sprintf("%s is a CSV file, which holds values: %s saved as %s, computed from the values before this change (convert the file to .xlsx to keep formulas)",
 					args[0], strings.Join(list, ", "), map[bool]string{true: "its result", false: "their results"}[len(computed) == 1]))
 			}
-			if a.json {
-				return a.printJSON(res)
-			}
-			a.printDryRun()
-			for _, c := range res.Cells {
-				line := fmt.Sprintf("%s ← %s", c.Ref, c.Input)
-				if c.Cells > 1 {
-					line += fmt.Sprintf(" (%d cells)", c.Cells)
+			if a.runEd != nil && len(toEval) > 0 && a.runEd.left > 1 {
+				a.afterSave = func() error {
+					res.Formulas = evaluateFormulas(ed, toEval, true)
+					return a.showSet(res)
 				}
-				if c.New != "" {
-					line += " (new " + c.New + ")"
-				}
-				a.say(c.New != "", "%s\n", line)
+				return nil
 			}
-			a.printFormulaReport(res.Formulas)
-			a.printWarnings(res.Warnings)
-			return nil
+			res.Formulas = evaluateFormulas(ed, toEval, true)
+			return a.showSet(res)
 		},
 	}
 	cmd.Flags().BoolVar(&raw, "raw", false, "store values as text, never as numbers or formulas")
 	return cmd
+}
+
+func (a *app) showSet(res setResult) error {
+	if a.json {
+		return a.printJSON(res)
+	}
+	a.printDryRun()
+	for _, c := range res.Cells {
+		line := fmt.Sprintf("%s ← %s", c.Ref, c.Input)
+		if c.Cells > 1 {
+			line += fmt.Sprintf(" (%d cells)", c.Cells)
+		}
+		if c.New != "" {
+			line += " (new " + c.New + ")"
+		}
+		a.say(c.New != "", "%s\n", line)
+	}
+	a.printFormulaReport(res.Formulas)
+	a.printWarnings(res.Warnings)
+	return nil
 }

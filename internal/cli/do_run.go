@@ -19,7 +19,6 @@ type editRun struct {
 	left    int
 	total   int
 	records xlsx.StyleRun
-	warned  int
 }
 
 func (r *editRun) Close() error { return nil } // the batch closes it
@@ -28,14 +27,6 @@ func (r *editRun) Save(dry bool) error {
 		return r.Editor.Save(dry)
 	}
 	return nil
-}
-
-// Reports belong to the command that issued them.
-func (r *editRun) Warnings() []string {
-	all := r.Editor.Warnings()
-	newWarnings := all[min(r.warned, len(all)):]
-	r.warned = len(all)
-	return newWarnings
 }
 
 func (r *editRun) Style(sheet string, at grid.Range, l *book.Look) (book.StyleResult, error) {
@@ -75,12 +66,18 @@ func (a *app) lineEditor(file string, create bool) (book.Editor, error) {
 // batchEdit describes what the command needs from the previous line. The
 // zero value ends a run, so a new command always sees a settled workbook.
 type batchEdit struct {
-	target string
-	values bool // requires a sheet without dependencies
-	insert string
-	merge  bool
-	names  bool
+	target     string
+	values     bool // can change the results of formulas
+	insert     string
+	merge      bool
+	names      bool
+	sets       []setTarget
+	rows, cols int // size of an inline write
+	height     bool
+	fit        bool
 }
+
+type setTarget struct{ target, formula string }
 
 func planEdit(cmd *cobra.Command, args []string, data []byte) batchEdit {
 	var none batchEdit
@@ -117,6 +114,8 @@ func planEdit(cmd *cobra.Command, args []string, data []byte) batchEdit {
 			return none
 		}
 		edit.merge = look.Merge != nil
+		edit.height = look.Height > 0
+		edit.fit = look.Width < 0 || look.Width == 0 && look.NumFmt != ""
 	case "name":
 		if cmd.Flags().NFlag() != 0 || len(args) != 2 {
 			return none
@@ -135,23 +134,27 @@ func planEdit(cmd *cobra.Command, args []string, data []byte) batchEdit {
 			return none
 		}
 		for _, row := range rows {
+			edit.cols = max(edit.cols, len(row))
 			for _, v := range row {
-				if v.Formula != "" || v.Kept || v.Fmt != (grid.Format{}) {
+				if v.Kept || v.Formula != "" {
 					return none
 				}
 			}
 		}
-		edit.values = true
+		edit.values, edit.rows = true, len(rows)
 	case "set":
-		if len(args) != 2 {
+		if len(args)%2 != 0 {
 			return none
 		}
 		raw, _ := cmd.Flags().GetBool("raw")
-		v := input.Parse(args[1], raw)
-		if v.Formula != "" || v.Kept || v.Fmt != (grid.Format{}) {
-			return none
-		}
 		edit.values = true
+		for i := 0; i < len(args); i += 2 {
+			v := input.Parse(args[i+1], raw)
+			if v.IsEmpty() || v.Kept || v.Formula != "" && spills(v.Formula) {
+				return none
+			}
+			edit.sets = append(edit.sets, setTarget{args[i], v.Formula})
+		}
 	case "link":
 		edit.values = true
 	}
@@ -166,21 +169,10 @@ func (a *app) startRun(file string, all []step, first int) int {
 	}
 	// The first insertion can inherit a header's look. Its diagnostic
 	// belongs to that line alone.
-	if plan.insert != "" && (first == 0 || all[first-1].edit != plan) {
+	if plan.insert != "" && (first == 0 || !plan.compatible(all[first-1].edit)) {
 		return 1
 	}
-	n := 1
-	for n < len(steps) {
-		next := steps[n].edit
-		if next.target == "" || next.names != plan.names || next.insert != plan.insert || plan.insert != "" && next != plan ||
-			plan.merge && next.values || plan.values && next.merge {
-			break
-		}
-		plan.values = plan.values || next.values
-		plan.merge = plan.merge || next.merge
-		n++
-	}
-	if n < 2 {
+	if !plan.compatible(steps[1].edit) {
 		return 1
 	}
 	ed, err := book.Edit(file, false)
@@ -190,41 +182,35 @@ func (a *app) startRun(file string, all []step, first int) int {
 	wb := ed.Workbook()
 	if wb == nil || wb.Format != "xlsx" || wb.Late {
 		ed.Close()
-		return n
+		return 1
 	}
-	if plan.values && !independent(wb) {
-		// Only value edits require recalculation. Keep adjacent formatting
-		// edits together even on sheets containing formulas.
-		if steps[0].edit.values {
-			ed.Close()
-			i := 1
-			for i < n && steps[i].edit.values {
-				i++
-			}
-			return i
-		}
-		n = 1
-		for n < len(steps) && steps[n].edit.target != "" && !steps[n].edit.values {
+	// Moving rows or changing a name can change references anywhere.
+	// Ordinary cell writes have only local structural restrictions.
+	if (plan.insert != "" || plan.names) && !independent(wb) {
+		ed.Close()
+		n := 1
+		for n < len(steps) && plan.compatible(steps[n].edit) {
 			n++
 		}
+		return n
 	}
-	if plan.insert != "" {
-		if !room(wb, plan, n) {
-			ed.Close()
-			return n
+	n := 0
+	var cells runCells
+	for _, st := range steps {
+		next := st.edit
+		if !plan.compatible(next) {
+			break
 		}
-	} else {
-		for i, st := range steps[:n] {
-			ref, _ := grid.ParseRef(st.edit.target, nil)
-			if wb.Sheet(st.edit.target) != nil || ref.Sheet != "" && wb.Sheet(ref.Sheet) == nil {
-				n = max(1, i)
-				break
-			}
+		if plan.insert == "" && !next.accepts(wb, &cells, n > 0 && plan.values) {
+			break
 		}
+		plan.values = plan.values || next.values
+		plan.merge = plan.merge || next.merge
+		n++
 	}
-	if n < 2 {
+	if n < 2 || plan.insert != "" && !room(wb, plan, n) {
 		ed.Close()
-		return 1
+		return max(1, n)
 	}
 	// A value followed by a full-editor operation must start there.
 	// An upgrade after typing would render the typed rows on its own.
@@ -241,6 +227,134 @@ func (a *app) startRun(file string, all []step, first int) int {
 	}
 	a.runEd = &editRun{Editor: ed, left: n, total: n}
 	return n
+}
+
+// tryRun holds the output until the editor has calculated the formulas.
+// Nothing of the attempt reaches the disk or the change report if we need
+// to retry the commands separately.
+func (a *app) tryRun(b *xlsx.Batch, file string, steps []step) ([]*lineOutput, error) {
+	r := a.runEd
+	defer func() { r.Editor.Close(); a.runEd = nil }()
+	rewind := b.Checkpoint()
+	restyled, filled, went := a.session.restyled, len(a.filled), len(a.session.went)
+	lines := make([]*lineOutput, 0, len(steps))
+	for i, st := range steps {
+		if i > 0 {
+			if err := b.Line(st.args, needsRows(st.args)); err != nil {
+				return nil, err
+			}
+		}
+		line := a.runStep(file, st)
+		if b.NeedsRows() {
+			return nil, errNeedsRows
+		}
+		r.left--
+		if line.err != nil || len(r.Editor.Warnings()) > 0 {
+			rewind()
+			a.session.restyled = restyled
+			a.filled = a.filled[:filled]
+			a.session.went = a.session.went[:went]
+			return nil, nil
+		}
+		lines = append(lines, line)
+	}
+	for _, line := range lines {
+		if line.cmd.afterSave != nil {
+			if err := line.cmd.afterSave(); err != nil {
+				return nil, err
+			}
+		}
+	}
+	a.track(file, r.Editor)
+	return lines, nil
+}
+
+func (p batchEdit) compatible(next batchEdit) bool {
+	return next.target != "" && next.names == p.names && next.insert == p.insert &&
+		(p.insert == "" || p.target == next.target) && !(p.merge && next.values || p.values && next.merge)
+}
+
+type runCells struct {
+	xlsx.ReportReads
+	typed xlsx.Marks
+}
+
+// A later command can share the editor while no one needs to see an
+// intermediate calculation. A set with several pairs reports them together.
+func (edit batchEdit) accepts(wb *grid.Workbook, cells *runCells, changed bool) bool {
+	if len(edit.sets) == 0 {
+		return edit.acceptsTarget(wb, cells, changed, setTarget{target: edit.target})
+	}
+	for _, pair := range edit.sets {
+		if !edit.acceptsTarget(wb, cells, changed, pair) {
+			return false
+		}
+	}
+	return true
+}
+
+func (edit batchEdit) acceptsTarget(wb *grid.Workbook, cells *runCells, changed bool, pair setTarget) bool {
+	ref, err := grid.ParseRef(pair.target, func(name string) bool { return wb.Sheet(name) != nil })
+	if err != nil || ref.Range == nil || ref.Range.OpenRight() || ref.Range.OpenDown() {
+		return false
+	}
+	sh := wb.Sheet(ref.Sheet)
+	if ref.Sheet == "" {
+		sh = wb.FirstVisible()
+	}
+	if sh == nil || edit.height && cells.Pending() {
+		return false
+	}
+	at := *ref.Range
+	if !edit.values {
+		// Automatic column widths measure the displayed result.
+		if edit.fit && changed {
+			if at.Rows()*at.Cols() > 65536 || cells.Reaches(sh.Name, at) {
+				return false
+			}
+			formula := false
+			sh.Each(at, func(_, _ int, c *grid.Cell) { formula = formula || c.Formula != "" || c.Pending })
+			if formula {
+				return false
+			}
+		}
+		return true
+	}
+	// A table can expand and fill formulas below it at a save. Arrays
+	// can claim or release cells as results are computed.
+	if len(sh.Arrays)+len(sh.WhatIf) > 0 || sh.FilterMode {
+		return false
+	}
+	if edit.rows > 0 {
+		at.R2, at.C2 = at.R1+edit.rows-1, at.C1+edit.cols-1
+	}
+	for _, t := range sh.Tables {
+		area := t.Range
+		area.R2++
+		if !area.Intersect(at).Empty() {
+			return false
+		}
+	}
+	if at.Rows()*at.Cols() > 65536 || cells.Reaches(sh.Name, at) {
+		return false
+	}
+	if edit.rows > 0 || len(edit.sets) > 0 {
+		// Typing the same number again into a formatted cell can
+		// withdraw an earlier warning about how the number displays.
+		key := strings.ToLower(sh.Name)
+		if prev := cells.typed.On(key); prev != nil && prev.AnyIn(at) {
+			return false
+		}
+		for row := at.R1; row <= at.R2; row++ {
+			for col := at.C1; col <= at.C2; col++ {
+				cells.typed.Add(key, sh.Name, row, col)
+			}
+		}
+	}
+	if pair.formula != "" {
+		cells.Watch(wb, sh.Name, at, pair.formula)
+	}
+	return true
 }
 
 func independent(wb *grid.Workbook) bool {

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"fmt"
 	"math/rand/v2"
 	"os"
@@ -111,7 +112,19 @@ func TestSharedEditorAsSeparate(t *testing.T) {
 			"cond Data!A2:B2 '> 5' fill=red\nstyle Data!A2:B3 bold\ncond Data!A3:B3 '> 5' fill=red\ncond Data!A2:B2 '> 5' fill=red\ncond Data --list",
 			"validate Data!C2:D2 whole between 1 and 9 --warn\nvalidate Data!C3:D3 whole between 2 and 7 --prompt enter\nvalidate Data!D2:D3 whole between 1 and 10\nvalidate Data --list",
 			"note Data!B2 hello --author Bo\nlink Data!A3 https://example.com\nset Data!B3 7\nstyle Data!B3 format=0.00\nread Data",
-
+			"set Data!Z1 =SUM(B2:B9)\nread Data!Z1\nset Data!B2 5\nstyle Data!B2 bold\nset Data!B3 8\nstyle Data!B3 italic\nread Data!Z1",
+			"name Data!B2 Tax\nset Data!B2 5\nstyle Data!B2 bold\nset Data!D2 =Tax+1\nstyle Data!D2 italic\nread Data",
+			"set Data!B2 2026-01-02\nstyle Data!B2 bold\nset Data!B3 2026-01-03\nstyle Data!B3 italic\nread Data",
+			"set Data!C2 =B2+1\nstyle Data!C2 bold\nset Data!C3 =B3+1\nstyle Data!C3 bold\nset Data!B2 8\nread Data",
+			"set Data!C2 =B2+1\nstyle Data!C2 bold\nset Data!D2 =C2+1\nstyle Data!D2 bold\nset Data!C2 6\nread Data",
+			"set Data!C2 =B2*3\nstyle Data!C2 bold\nset Data!D2 =1/0\nstyle Data!D2 italic\nread Data",
+			"set Data!C2 =B2*2\nread Data\nset Data!D2 =C2*2\nstyle Data!D2 bold\nset Data!B2 8\nread Data",
+			"set Data!C2 =SUM(B2:B3)\nstyle Data!C2 bold\nset Data!B2:B3 9\nstyle Data!B2:B3 bold\nread Data",
+			"name Data!B2 Tax\nset Data!C2 =Tax*2\nstyle Data!C2 bold\nset Data!B2 4\nstyle Data!B2 italic\nread Data",
+			"set Data!C2 =B2*3\nset Data!D2 =C2+1\nstyle Data!D2 bold\nset Data!B2 9\nstyle Data!B2 bold\nread Data",
+			"style Data!A1 bold\nset Data!C2:C3 =B2+1\nstyle Data!C2:C3 bold\nset Data!B3 12 Data!B2 9\nread Data",
+			"style Data!A1 bold\nset Data!B2 8 Data!C2 =B2+1\nstyle Data!C2 italic\nset Data!B3 7 Data!C3 =B3+1\nread Data",
+			"set Data!C2 =B2*1000000\nset Data!B2 56789\nstyle Data!C2 format=0.00\nstyle Data!A3 bold\nread Data",
 			"set Data!C2 3\nset Data!A3 text\nset Data!C2 4\nset Data!C4 5\nread Data",
 			"style Data!A1 bold\nstyle Data!A2 italic\nstyle Data!A1 bold\nstyle Data!A1 underline\nstyle --list",
 			"link Data!A2 https://example.com/x\nlink Data!A3 https://example.com/y\nlink Data!A2 ''\nlink --list",
@@ -155,6 +168,50 @@ func TestSharedEditorAsSeparate(t *testing.T) {
 					}
 				}
 			}
+		}
+	}
+}
+
+func TestBatchFormulaReports(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "book.xlsx")
+	if out, code := runCLI("", "set", file, "Data!B2", "1"); code != 0 {
+		t.Fatal(out)
+	}
+	original := mustRead(t, file)
+	const lines = "style Data!A1 bold\nset Data!C2 =B2+1\nstyle Data!C2 bold\nset Data!D2 =1/0\nstyle Data!D2 bold\n"
+	const script = lines + "set Data!B2 11\nread Data!C2"
+	for _, mode := range []string{"always", "never"} {
+		t.Setenv("SHEETS_STREAM", mode)
+		out, code := runCLI(script, "do", file, "--dry-run", "--json")
+		if code != 0 || !strings.Contains(out, `"ref":"Data!C2","value":2`) || !strings.Contains(out, `"ref":"Data!D2","value":"#DIV/0!"`) || !strings.Contains(out, `"values":[12]`) {
+			t.Errorf("%s: want intermediate 2, error, then final 12: %s", mode, out)
+		}
+		out, code = runCLI(script, "do", file, "--dry-run", "-q")
+		if code != 0 || !strings.HasPrefix(out, "> set Data!D2 =1/0\n1 formula error: Data!D2 #DIV/0!\n> read Data!C2\n") {
+			t.Errorf("%s: quiet output: %s", mode, out)
+		}
+		out, code = runCLI(lines+"set Data!E2 =2kg", "do", file)
+		if code == 0 || !strings.Contains(out, "line 6") || strings.Count(out, "formulas: Data!C2 = 2") != 1 {
+			t.Errorf("%s: refusal: %s", mode, out)
+		}
+		if !bytes.Equal(original, mustRead(t, file)) {
+			t.Fatal("a dry run or refused line changed the file")
+		}
+	}
+}
+
+func TestBatchSaveWarnings(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "book.xlsx")
+	original := mustRead(t, "../xlsx/testdata/unlike_excel.xlsx")
+	const lines = "style Data!D1 bold\nset Data!B8 7\nstyle Data!B8 bold\nset Data!C9 4\nstyle Data!C9 italic"
+	for _, mode := range []string{"always", "never"} {
+		t.Setenv("SHEETS_STREAM", mode)
+		if err := os.WriteFile(file, original, 0600); err != nil {
+			t.Fatal(err)
+		}
+		out, code := runCLI(lines, "do", file)
+		if code != 0 || strings.Count(out, "warning: 2 formulas") != 2 || !strings.Contains(out, "Data!B8 ← 7\nwarning:") || !strings.Contains(out, "Data!C9 ← 4\nwarning:") {
+			t.Errorf("%s: warning left the line that caused it: %s", mode, out)
 		}
 	}
 }

@@ -5,12 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/eemax/sheets/internal/book"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
 
+	"github.com/eemax/sheets/internal/book"
 	"github.com/eemax/sheets/internal/words"
 	"github.com/eemax/sheets/internal/xlsx"
 	"github.com/spf13/cobra"
@@ -134,33 +134,9 @@ far. --dry-run runs everything and saves nothing.`,
 			res := doResult{File: file, DryRun: a.dryRun}
 			var failed []string
 			next := 0
-			defer func() {
-				if a.runEd != nil {
-					a.runEd.Editor.Close()
-					a.runEd = nil
-				}
-			}()
-			for i, st := range steps {
-				if err := b.Line(st.args, needsRows(st.args)); err != nil {
-					return err
-				}
-				if i >= next && i+1 < len(steps) && b.State() != nil && strings.EqualFold(filepath.Ext(file), ".xlsx") {
-					next = i + a.startRun(file, steps, i)
-				}
-				out, loud, err := a.runStep(file, st)
-				if r := a.runEd; r != nil {
-					r.left--
-					if r.left == 0 {
-						if err == nil {
-							a.track(file, r.Editor)
-						}
-						r.Editor.Close()
-						a.runEd = nil
-					}
-				}
-				if b.NeedsRows() {
-					return errNeedsRows
-				}
+			show := func(line *lineOutput) error {
+				st, err := line.step, line.err
+				out, loud := line.text()
 				entry := doEntry{Line: st.line, Command: st.text}
 				if err == errSilent {
 					entry.Failed, err = true, nil
@@ -183,6 +159,48 @@ far. --dry-run runs everything and saves nothing.`,
 				if err != nil {
 					return fmt.Errorf("line %d (%s): %w; nothing was saved", st.line, st.text, err)
 				}
+				return nil
+			}
+			for i := 0; i < len(steps); {
+				st := steps[i]
+				if err := b.Line(st.args, needsRows(st.args)); err != nil {
+					return err
+				}
+				// The first save settles the incoming file's cached results.
+				// Later edits can use those results (e.g. to fit a column).
+				// A run of names already requires a formula-free workbook.
+				ready := b.Changed() || st.edit.names && b.State() != nil
+				if ready && i >= next && i+1 < len(steps) && strings.EqualFold(filepath.Ext(file), ".xlsx") {
+					next = i + a.startRun(file, steps, i)
+					if a.runEd != nil {
+						lines, err := a.tryRun(b, file, steps[i:next])
+						if err != nil {
+							return err
+						}
+						if lines != nil {
+							for _, line := range lines {
+								if err := show(line); err != nil {
+									return err
+								}
+							}
+							i = next
+							continue
+						}
+						// A warning or error needs the separate saves to tell
+						// which line it belongs to. Retry up to next without sharing.
+						if err := b.Line(st.args, needsRows(st.args)); err != nil {
+							return err
+						}
+					}
+				}
+				line := a.runStep(file, st)
+				if b.NeedsRows() {
+					return errNeedsRows
+				}
+				if err := show(line); err != nil {
+					return err
+				}
+				i++
 			}
 			if err := b.Settle(); err != nil {
 				return err
@@ -297,17 +315,40 @@ func checkSteps(steps []step) error {
 	return nil
 }
 
-// runStep runs one command of a batch against the file and returns what it
-// printed, and what of it a quiet batch shows (see say).
-func (a *app) runStep(file string, st step) (all, loud []byte, err error) {
-	var out bytes.Buffer
+type lineOutput struct {
+	step step
+	err  error
+	out  bytes.Buffer
+	cmd  *app
+}
+
+// text returns the line's full output and what a quiet batch shows (see say).
+func (l *lineOutput) text() (all, loud []byte) {
+	all = l.out.Bytes()
+	at := 0
+	for _, d := range l.cmd.dull {
+		loud = append(loud, all[at:d[0]]...)
+		at = d[1]
+	}
+	return all, append(loud, all[at:]...)
+}
+
+func (a *app) runStep(file string, st step) *lineOutput {
+	line := &lineOutput{step: st}
+	line.err = a.executeStep(file, st, line)
+	return line
+}
+
+func (a *app) executeStep(file string, st step, line *lineOutput) error {
+	out := &line.out
 	data := &heard{r: bytes.NewReader(st.input)}
-	in := &app{stdin: data, stdout: &out, stderr: &out, json: a.json, batch: true, runEd: a.runEd, session: a.session, files: a.files}
+	in := &app{stdin: data, stdout: out, stderr: out, json: a.json, batch: true, runEd: a.runEd, session: a.session, files: a.files}
+	line.cmd = in
 	defer func() { a.filled = append(a.filled, in.filled...) }()
 	if st.from != "" {
 		b, err := a.readFile(st.from)
 		if err != nil {
-			return nil, nil, err
+			return err
 		}
 		data.r = bytes.NewReader(b)
 	}
@@ -315,34 +356,28 @@ func (a *app) runStep(file string, st step) (all, loud []byte, err error) {
 	in.json = a.json // root() bound the flag, at its default
 	_, rest, err := batchArgs(root, st)
 	if err != nil {
-		return nil, nil, err
+		return err
 	}
 	names := st.args[:len(st.args)-len(rest)]
 	args := append(append([]string{}, names...), file)
 	if len(rest) > 0 && isWorkbookPath(rest[0]) {
 		if !sameFile(rest[0], file) {
-			return nil, nil, fmt.Errorf("a batch works on %s only; this line names %s", file, rest[0])
+			return fmt.Errorf("a batch works on %s only; this line names %s", file, rest[0])
 		}
 		rest = rest[1:] // the file, written out of habit
 	}
 	root.SetArgs(negatives(root, append(args, rest...)))
-	root.SetOut(&out)
-	root.SetErr(&out)
+	root.SetOut(out)
+	root.SetErr(out)
 	err = root.Execute()
 	if (err == nil || err == errSilent) && !data.read && (st.input != nil || st.from != "") {
 		mark := "<<"
 		if st.from != "" {
 			mark = "< " + st.from
 		}
-		return out.Bytes(), nil, fmt.Errorf("the data given with %s was not used: only write reads it, and not beside -i", mark)
+		return fmt.Errorf("the data given with %s was not used: only write reads it, and not beside -i", mark)
 	}
-	all = out.Bytes()
-	at := 0
-	for _, d := range in.dull {
-		loud = append(loud, all[at:d[0]]...)
-		at = d[1]
-	}
-	return all, append(loud, all[at:]...), err
+	return err
 }
 
 func subNames(c *cobra.Command) string {
