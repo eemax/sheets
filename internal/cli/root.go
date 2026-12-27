@@ -327,10 +327,10 @@ func target(wb *grid.Workbook, ref string) (*grid.Sheet, grid.Range, bool, error
 		return s, used, false, nil
 	}
 	rg := *r.Range
-	if rg.R2 == grid.MaxRows {
+	if rg.OpenDown() {
 		rg.R2 = max(used.R2, rg.R1)
 	}
-	if rg.C2 == grid.MaxCols {
+	if rg.OpenRight() {
 		rg.C2 = max(used.C2, rg.C1)
 	}
 	return s, rg, true, nil

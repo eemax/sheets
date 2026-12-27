@@ -86,7 +86,7 @@ func (e *Editor) fresh() bool { return e.changed.Len() == 0 && !e.structural && 
 // stretch limits a range given as whole rows or columns to the part of the
 // sheet in use, styled cells included.
 func (e *Editor) stretch(sheet string, r grid.Range) grid.Range {
-	if r.R2 < grid.MaxRows && r.C2 < grid.MaxCols {
+	if !r.OpenDown() && !r.OpenRight() {
 		return r
 	}
 	return stretched(r, e.used(sheet), e.layouts[sheet], e.wb.Sheet(sheet))
@@ -94,7 +94,7 @@ func (e *Editor) stretch(sheet string, r grid.Range) grid.Range {
 
 // stretched is stretch, of a sheet in use over ext.
 func stretched(r, ext grid.Range, lay *layout, s *grid.Sheet) grid.Range {
-	if r.R2 < grid.MaxRows && r.C2 < grid.MaxCols {
+	if !r.OpenDown() && !r.OpenRight() {
 		return r
 	}
 	if lay != nil {
@@ -110,10 +110,10 @@ func stretched(r, ext grid.Range, lay *layout, s *grid.Sheet) grid.Range {
 	if ext.Empty() {
 		ext = grid.Range{R1: 1, C1: 1, R2: 1, C2: 1}
 	}
-	if r.R2 == grid.MaxRows {
+	if r.OpenDown() {
 		r.R1, r.R2 = max(r.R1, 1), max(ext.R2, r.R1)
 	}
-	if r.C2 == grid.MaxCols {
+	if r.OpenRight() {
 		r.C1, r.C2 = max(r.C1, 1), max(ext.C2, r.C1)
 	}
 	return r
@@ -1080,15 +1080,15 @@ func (e *Editor) CopyRange(from string, src grid.Range, to string, at grid.Range
 	if err != nil {
 		return RangeResult{}, err
 	}
-	rows, cols := src.C1 == 1 && src.C2 == grid.MaxCols, src.R1 == 1 && src.R2 == grid.MaxRows
+	rows, cols := src.OpenRight(), src.OpenDown()
 	given := src
 	src = e.stretch(from, src)
 	// Whole rows onto whole rows fill as many as they are given, over the
 	// columns in use; whole columns the same.
-	if rows && !cols && at.C1 == 1 && at.C2 == grid.MaxCols {
+	if rows && !cols && at.OpenRight() {
 		at.C1, at.C2 = src.C1, src.C2
 	}
-	if cols && !rows && at.R1 == 1 && at.R2 == grid.MaxRows {
+	if cols && !rows && at.OpenDown() {
 		at.R1, at.R2 = src.R1, src.R2
 	}
 	res := RangeResult{From: grid.FormatRef(from, src)}

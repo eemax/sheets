@@ -653,7 +653,7 @@ func (v *Values) Clear(sheet string) error {
 // stretch is Editor.stretch: a range of whole rows or columns as far as the
 // sheet goes, cells with a format and no value included.
 func (v *Values) stretch(r grid.Range) grid.Range {
-	if r.R2 < grid.MaxRows && r.C2 < grid.MaxCols {
+	if !r.OpenDown() && !r.OpenRight() {
 		return r
 	}
 	ext := grid.Range{R1: 1, C1: 1, R2: 1, C2: 1}
@@ -664,13 +664,7 @@ func (v *Values) stretch(r grid.Range) grid.Range {
 			}
 		}
 	}
-	if r.R2 == grid.MaxRows {
-		r.R1, r.R2 = max(r.R1, 1), max(ext.R2, r.R1)
-	}
-	if r.C2 == grid.MaxCols {
-		r.C1, r.C2 = max(r.C1, 1), max(ext.C2, r.C1)
-	}
-	return r
+	return stretched(r, ext, nil, nil)
 }
 
 // ClearRange is Editor.ClearRange, for contents.

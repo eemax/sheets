@@ -116,7 +116,7 @@ func destination(ed book.Editor, fromSheet string, src grid.Range, ref string) (
 	}
 	// Whole rows or columns take whole ones, and at their full size; for a
 	// part of them, which of their cells is meant is not said.
-	if down, across := p.Range.OpenDown(), p.Range.OpenRight(); down && src.R2 < grid.MaxRows || across && src.C2 < grid.MaxCols {
+	if down, across := p.Range.OpenDown(), p.Range.OpenRight(); down && !src.OpenDown() || across && !src.OpenRight() {
 		return "", grid.Range{}, false, fmt.Errorf("%s is whole %s, and %s is not: give the cell to go to (%s), or a range to fill",
 			ref, map[bool]string{true: "columns", false: "rows"}[down], src, grid.CellName(p.Range.R1, p.Range.C1))
 	}
@@ -430,12 +430,12 @@ func sortTarget(wb *grid.Workbook, ref string) (sheet string, r grid.Range, head
 	}
 	r = *rg
 	s := wb.Sheet(name)
-	if r.R2 == grid.MaxRows || r.C2 == grid.MaxCols {
+	if r.OpenDown() || r.OpenRight() {
 		used := s.Used()
-		if r.R2 == grid.MaxRows {
+		if r.OpenDown() {
 			r.R1, r.R2 = max(r.R1, used.R1), used.R2
 		}
-		if r.C2 == grid.MaxCols {
+		if r.OpenRight() {
 			r.C1, r.C2 = max(r.C1, used.C1), used.C2
 		}
 	}

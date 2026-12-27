@@ -1,0 +1,32 @@
+# Reaching the last column does not make a whole row.
+exec sheets set edge.xlsx Data!A1 Keep
+exec sheets set edge.xlsx Data!B1:XFD1 7
+stdout 'Data!B1:XFD1 ← 7 \(16383 cells\)'
+exec sheets read edge.xlsx Data!A1:B1
+stdout '^1\tKeep\t7$'
+exec sheets read edge.xlsx Data!XFC1:XFD1
+stdout '^1\t7\t7$'
+
+# A block must fill a bounded destination, even beside the sheet's edge.
+stdin pair.csv
+! exec sheets write edge.xlsx Data!B1:XFD1
+stderr '1 row × 16383 cols'
+stdin pair.csv
+! exec sheets write edge.xlsx Data!B2:C1048576
+stderr '1048575 rows × 2 cols'
+! exec sheets set edge.xlsx Data!1:1 1
+stderr 'whole rows or columns'
+! exec sheets set edge.xlsx Data!C:C 1
+stderr 'whole rows or columns'
+
+# An explicit edge stays put even when the data stops short of it.
+exec sheets set short.xlsx Data!B1 9
+exec sheets read short.xlsx Data!XFC1:XFD1
+stdout '^Data!XFC1:XFD1$'
+! exec sheets move short.xlsx Data!B1:XFD1 Data!C2
+stderr 'would run off the sheet'
+! exec sheets copy short.xlsx Data!B1:XFD1 Data!2:2
+stderr 'whole rows, and B1:XFD1 is not'
+
+-- pair.csv --
+a,b
