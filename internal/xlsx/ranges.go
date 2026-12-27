@@ -1183,8 +1183,10 @@ func (e *Editor) CopyRange(from string, src grid.Range, to string, at grid.Range
 			conds = sec.copy()
 		}
 	}
-	if names := e.namesAcross(b, to, what.contents && !o.Values, dvs, conds, whole); len(names) > 0 {
+	if names, dynamic := e.namesAcross(b, to, what.contents && !o.Values, dvs, conds, whole); len(names) > 0 {
 		res.Notes = append(res.Notes, fmt.Sprintf("copied formulas look up these names differently on %s than on %s: %s", grid.QuoteSheet(to), grid.QuoteSheet(from), listOf(names, 5)))
+	} else if dynamic {
+		res.Notes = append(res.Notes, fmt.Sprintf("INDIRECT in the copied formulas may resolve sheet-local names differently on %s", grid.QuoteSheet(to)))
 	}
 	for _, d := range targets {
 		if d.R2 > grid.MaxRows || d.C2 > grid.MaxCols {
@@ -1594,8 +1596,10 @@ func (e *Editor) MoveRange(from string, src grid.Range, to string, at grid.Range
 	if err != nil {
 		return res, err
 	}
-	if names := e.namesAcross(b, to, true, dvs, e.patches.conds[from], nil); len(names) > 0 {
+	if names, dynamic := e.namesAcross(b, to, true, dvs, e.patches.conds[from], nil); len(names) > 0 {
 		return res, fmt.Errorf("cannot move %s: formulas would look up these names differently on %s: %s; qualify the sheet's names or rename them with sheets name --rename first", res.From, grid.QuoteSheet(to), listOf(names, 5))
+	} else if dynamic {
+		return res, fmt.Errorf("cannot move %s: INDIRECT may resolve sheet-local names differently on %s. Use direct references or copy --values", res.From, grid.QuoteSheet(to))
 	}
 	// What it lands on, and the arrays in one cell it takes (they go with
 	// their cells; see put).

@@ -145,11 +145,30 @@ func UsesName(f, home, name string, mine NameIn) bool {
 // UnqualifiedNames lists the names a formula looks up on its own sheet,
 // among candidates keyed by upper-case name. A name written with a sheet
 // (even its own), or with [0]! for the workbook, won't change sheets.
-func UnqualifiedNames(f string, candidates map[string]string) []string {
+// Dynamic marks an INDIRECT whose text may itself be a local name.
+func UnqualifiedNames(f string, candidates map[string]string) (used []string, dynamic bool) {
 	ts := lex(f)
-	var used []string
 	seen := map[string]bool{}
-	for _, t := range ts {
+	for i, t := range ts {
+		if t.call && strings.EqualFold(bare(t.text), "INDIRECT") {
+			// A literal name can be checked here. A computed one can
+			// change on the next calculation even if it is safe today.
+			args := trim(ts[i+2:])
+			if len(args) < 2 || (args[1].text != ")" && args[1].text != ",") || !strings.HasPrefix(args[0].text, `"`) {
+				dynamic = true
+				continue
+			}
+			text := strings.TrimSpace(strings.Trim(args[0].text, `"`))
+			if name := candidates[strings.ToUpper(text)]; name != "" {
+				if !seen[name] {
+					used = append(used, name)
+					seen[name] = true
+				}
+			} else if _, err := grid.ParseRange(text); err != nil {
+				dynamic = true
+			}
+			continue
+		}
 		if !t.word {
 			continue
 		}
@@ -160,7 +179,7 @@ func UnqualifiedNames(f string, candidates map[string]string) []string {
 			}
 		}
 	}
-	return used
+	return used, dynamic
 }
 
 // RenameClash tells why a formula using the name from would mean something

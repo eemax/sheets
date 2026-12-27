@@ -157,10 +157,12 @@ func TestUnqualifiedNames(t *testing.T) {
 		"LET(Tax,Tax+1,Tax)+LAMBDA(Price,Price)(3)":   "Tax",
 		"SUM(TAX:TAY)+SUM(Price[Tax])+LEN(\"Price\")": "",
 		"Tax!A1+'Tax'!Price+[0]!Tax+[1]Data!Price":    "",
+		`INDIRECT("price")+INDIRECT("$A$2")`:          "Price",
 		"SUM(Tax!Tax,Tax,Price#)":                     "Tax,Price",
 		"_xlfn.LET(_xlpm.Tax,1,_xlpm.Tax)+SUM+Price":  "Sum,Price",
 	} {
-		if got := strings.Join(UnqualifiedNames(f, local), ","); got != want {
+		names, dynamic := UnqualifiedNames(f, local)
+		if got := strings.Join(names, ","); got != want || dynamic {
 			t.Errorf("%s: got %q, want %q", f, got, want)
 		}
 	}

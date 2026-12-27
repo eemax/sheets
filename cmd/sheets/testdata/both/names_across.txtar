@@ -52,3 +52,15 @@ exec sheets copy stock.xlsx East!E3:F3 West!E3 --format
 stdout 'differently on West than on East: Price, Units'
 exec sheets copy stock.xlsx East!B4 West!H4 --format
 ! stdout 'look up'
+
+# A name inside INDIRECT can even be assembled at calculation time.
+exec sheets set stock.xlsx East!J1 '=INDIRECT("price")' East!J2 '=INDIRECT("Pr"&"ice")' East!J3 '=INDIRECT("A1")'
+cp stock.xlsx prior.xlsx
+! exec sheets move stock.xlsx East!J1 West!J1
+stderr 'differently on West: Price'
+! exec sheets move stock.xlsx East!J2 West!J2
+stderr 'INDIRECT may resolve sheet-local names differently on West'
+cmp stock.xlsx prior.xlsx
+exec sheets copy stock.xlsx East!J2 West!J2
+stdout 'INDIRECT.*differently on West'
+exec sheets move stock.xlsx East!J3 West!J3

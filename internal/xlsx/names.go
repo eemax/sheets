@@ -174,9 +174,9 @@ func meansName(list []nameNow, name, sheet string) formula.NameIn {
 // local name on either sheet is enough: it can hide a workbook name or
 // turn a missing name into a value. Look only at formulas going along,
 // once for the whole paste even when the block is repeated.
-func (e *Editor) namesAcross(b *block, to string, contents bool, dvs []*excelize.DataValidation, conds *condSection, tables []tableNow) []string {
+func (e *Editor) namesAcross(b *block, to string, contents bool, dvs []*excelize.DataValidation, conds *condSection, tables []tableNow) (names []string, dynamic bool) {
 	if strings.EqualFold(b.sheet, to) || !contents && len(dvs) == 0 && conds == nil {
-		return nil
+		return nil, false
 	}
 	local := map[string]string{}
 	for _, n := range e.namesList() {
@@ -185,12 +185,13 @@ func (e *Editor) namesAcross(b *block, to string, contents bool, dvs []*excelize
 		}
 	}
 	if len(local) == 0 {
-		return nil
+		return nil, false
 	}
-	var names []string
 	check := func(f string) string {
 		if f != "" && len(local) != 0 {
-			for _, name := range formula.UnqualifiedNames(f, local) {
+			used, formed := formula.UnqualifiedNames(f, local)
+			dynamic = dynamic || formed
+			for _, name := range used {
 				names = append(names, name)
 				delete(local, strings.ToUpper(name))
 			}
@@ -221,7 +222,7 @@ func (e *Editor) namesAcross(b *block, to string, contents bool, dvs []*excelize
 		}
 	}
 	sort.Strings(names)
-	return names
+	return names, dynamic
 }
 
 // recomputeUsers has the formulas that read a name, themselves or through
