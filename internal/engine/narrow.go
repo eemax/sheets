@@ -478,8 +478,9 @@ func (c *ctx) madeColumn(v Value) *column {
 }
 
 // written writes a part of a formula that is the same in every row; false for one that
-// is not. A whole column is kept only through joins (&): each row of the
-// tail gives the same text, unlike e.g. ROW(A:A) which sets whole.spans.
+// is not. Through joins and text functions applied element by element, each
+// row of a whole column's tail gives the same value. Not so for e.g. ROW(A:A),
+// which sets whole.spans.
 func (c *ctx) written(b *strings.Builder, n *node, areas *[]blockKey, joining bool) bool {
 	b.WriteByte('a' + byte(n.kind))
 	if n.plus {
@@ -525,16 +526,23 @@ func (c *ctx) written(b *strings.Builder, n *node, areas *[]blockKey, joining bo
 		if n.param || moody[n.str] || fns[n.str] == nil || len(n.args) == 0 {
 			return false
 		}
+		switch n.str {
+		case "TRIM", "CLEAN", "UPPER", "LOWER", "PROPER", "LEFT", "RIGHT", "MID", "LEN", "SUBSTITUTE", "REPLACE", "CONCATENATE":
+			joining = joining && c.arr && !c.over // otherwise the call reads the formula's own row
+		default:
+			joining = false
+		}
 	case nBinary:
 		if n.str == ":" {
 			return false // it reads cells between its two sides, which no part of it names
 		}
+		joining = joining && n.str == "&"
 	case nUnary, nPercent:
+		joining = false
 	default:
 		return false
 	}
 	fmt.Fprintf(b, "%s/%d;", n.str, len(n.args))
-	joining = joining && n.kind == nBinary && n.str == "&"
 	for _, a := range n.args {
 		if !c.written(b, a, areas, joining) {
 			return false

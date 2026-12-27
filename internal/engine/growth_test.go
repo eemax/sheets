@@ -31,11 +31,16 @@ var growthForms = map[string]string{
 	"ISREF": "ISREF(R)", "ROWS": "ROWS(R)", "COLUMNS": "COLUMNS(R)", "AND": "AND(R)", "OR": "OR(R)", "XOR": "XOR(R)", "PERCENTOF": "PERCENTOF(r,R)", "IF": "SUM(IF(G=g,R))", "GCD": "GCD(R)", "LCM": "LCM(G)", "ROW": "SUM(ROW(R))", "CHOOSE": "SUM(CHOOSE(2,R,S))",
 }
 
-const joinedMatch = "MATCH(t&g,A:A&B:B,0)"
+var joinedMatches = []string{
+	"MATCH(t&g,A:A&B:B,0)",
+	"MATCH(TRIM(t)&g,TRIM(A:A)&B:B,0)",
+	"MATCH(UPPER(t)&g,UPPER(A:A)&B:B,0)",
+	`MATCH(LOWER(CLEAN(t&"-"&g)),LOWER(CLEAN(A:A&"-"&B:B)),0)`,
+	`MATCH(SUBSTITUTE(t," ","-")&LEFT(g,4),SUBSTITUTE(A:A," ","-")&LEFT(B:B,4),0)`,
+}
 
 // growthMore are ways of writing a column that functions alone do not show.
 var growthMore = []string{
-	joinedMatch,
 	"MATCH(ROW(),H:H,1)", "VLOOKUP(ROW(),H:I,2,TRUE)", "LOOKUP(ROW(),H:H,F:F)", "LOOKUP(ROW(),H:H)", "LOOKUP(ROW(),H:I)",
 	"STDEV($D$2:r)", "SUM($D$2:r)", "COUNTIF($B$2:b,g)", "COUNTIF($A$2:a,t)", "SUMIF($B$2:b,g,$D$2:r)", "SUMIFS($D$2:r,$B$2:b,g,$F$2:f,\">=\"&d)", "MAX($D$2:r)", "SUM(r:$D$N)", "AVERAGE($D$2:r)", "RANK(r,R)", "SUM(D:D)", "MATCH(t,A:A,0)", "COUNTIF(A:A,t)", `COUNTIF(I:I,">"&i)`, `COUNTIF(A:A,">"&t)`, `COUNTIF(W,"<="&w)`,
 	"IF(COUNTIF(T,t)>1,\"Yes\",\"No\")", "r/SUM(R)", "r/SUMIF(G,g,R)", "COUNTIF(R,\">\"&r)", "SUMIF(D,\"<=\"&d,R)", "SUMIFS(R,D,\">=\"&d,D,\"<\"&d+30)", "SUMPRODUCT((G=g)*(D=d)*R)", "SUMPRODUCT((G=g)*(R>r))", "SUMPRODUCT(--(R>r))", "SUMPRODUCT((R=r)/COUNTIF(R,R))",
@@ -144,7 +149,7 @@ func growthFormula(form string, row, n int) string {
 
 func growthBook(n int, form string) *keptBook {
 	b := &keptBook{cells: map[[2]int]Value{}, formulas: map[[2]int]string{}, rows: n, cols: 10}
-	b.array = form == joinedMatch || strings.Contains(form, "IF(G=g") || strings.Contains(form, "(1,(T=t)") || strings.HasPrefix(form, "SUM((")
+	b.array = list.Contains(joinedMatches, form) || strings.Contains(form, "IF(G=g") || strings.Contains(form, "(1,(T=t)") || strings.HasPrefix(form, "SUM((")
 	for i, h := range strings.Split("a,b,c,d,e,f,g,h,i,j", ",") {
 		b.cells[[2]int{1, i + 1}] = str(h)
 	}
@@ -170,14 +175,18 @@ func growthBook(n int, form string) *keptBook {
 }
 
 func BenchmarkJoinedMatch(b *testing.B) {
-	book := growthBook(20_001, joinedMatch)
-	for b.Loop() {
-		e := New(book)
-		for row := 2; row <= book.rows; row++ {
-			if got := e.Compute("Data", row, 10); !sameValue(got, num(float64(row))) {
-				b.Fatalf("row %d: got %s", row, told(got))
+	for _, form := range joinedMatches {
+		b.Run(form, func(b *testing.B) {
+			book := growthBook(20_001, form)
+			for b.Loop() {
+				e := New(book)
+				for row := 2; row <= book.rows; row++ {
+					if got := e.Compute("Data", row, 10); !sameValue(got, num(float64(row))) {
+						b.Fatalf("row %d: got %s", row, told(got))
+					}
+				}
 			}
-		}
+		})
 	}
 }
 
@@ -187,7 +196,7 @@ func BenchmarkJoinedMatch(b *testing.B) {
 // growsByNature, and docs/deferred.md. TIMES=1 prints the time too, which shows work that
 // is not counted: that the limit for a calculation would not end.
 func TestGrowth(t *testing.T) {
-	forms := list.Clone(growthMore)
+	forms := list.Concat(joinedMatches, growthMore)
 	for _, l := range strings.Split(growthSignatures, "\n") {
 		if name, args, ok := strings.Cut(strings.TrimSuffix(strings.TrimSpace(l), ")"), "("); ok && !strings.HasPrefix(l, "#") {
 			if f := formOf(name, args); !list.Contains(forms, f) {

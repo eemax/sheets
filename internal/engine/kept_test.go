@@ -160,6 +160,7 @@ func madeFormula(r *rand.Rand, b *keptBook, at int, form string) string {
 		"AGGREGATE(14,6,D/(A=X),1)", "AGGREGATE(15,6,ROW(A)/(A=X)/(D=Y),2)", "AGGREGATE(15,6,D/((A=X)*(E=Y)),1)", "AGGREGATE(16,6,D/(A=X),0.5)", "AGGREGATE(14,4,D/(A=X),1)", "AGGREGATE(9,6,A)", "AGGREGATE(9,5,A)",
 		"SUMPRODUCT((LEN(A)+D>X)*(MOD(D,7)=MOD(Y,7)))", "SUMPRODUCT((D+1>=X)*(D<>Y))", "SUM((D-X)^2/(D+Y))",
 		"SUMPRODUCT(--(A>X))", "SUMPRODUCT(--(A<=Y))", "SUMPRODUCT((Y<A)*1)", "SUMPRODUCT(--(A>=D))",
+		"MATCH(TRIM(X)&Y,TRIM(A)&D,0)", "MATCH(UPPER(X&Y),UPPER(A&D),0)", "XMATCH(X&Y,LOWER(CLEAN(A))&PROPER(D),0,-1)", `MATCH(X,SUBSTITUTE(LEFT(A,4)," ","")&RIGHT(D,2),0)`,
 		"XLOOKUP(X&Y,A&D,E)", "MATCH(X&Y,A&D,0)", "INDEX(E,MATCH(X&\"-\"&Y,A&\"-\"&D,0))", "XMATCH(X,A&\"\")", "INDEX(SORTBY(A,D),ROW())", "INDEX(SORT(A),ROW())", "SUM(A*D)", "SUM(A*D)-X", "SUM(HSTACK(A,D))", "INDEX(CHOOSECOLS(T,2),ROW())", "SUMPRODUCT(1/COUNTIF(A,A))", "SUM(LEN(A))", "SUM(LEN(A))+LEN(X)", "MAX(LEN(A))",
 		`COUNTIF(A,">"&Y*1.1)`, `COUNTIF(A,"="&Y/10)`, `COUNTIF(A,Y/10&"")`, `COUNTIF(A,"="&(Y&""))+COUNTIF(A,"="&Y)`, `SUMIF(A,"<>"&Y+0.3,D)`, `COUNTIFS(A,CONCATENATE("<=",Y/4),D,X)`, `MAXIFS(D,A,CONCAT(">=",Y*1.7))`, `LET(_xlpm.p,"<"&Y+1.09,SUMIF(A,_xlpm.p,D))`, `SUM(COUNTIF(A,"="&A))`,
 		"SUBTOTAL(1,A)", "SUBTOTAL(4,A)", "SUBTOTAL(109,A)", "SUBTOTAL(3,A)", "SUBTOTAL(2,A)", "FORECAST(Y,A,D)", "TREND(A,D,Y)", "GROWTH(A,D,Y)", "INDEX(LINEST(A,D),1,2)", "SUM(LINEST(A,D,TRUE,TRUE))", "PERCENTOF(X,A)", "SUM(FREQUENCY(A,X))", "INDEX(FREQUENCY(A,D),2)", "SLOPE(A,D)",
@@ -307,12 +308,13 @@ func TestApproxColumn(t *testing.T) {
 }
 
 func TestJoinedMatchAsPlain(t *testing.T) {
-	b := growthBook(96, joinedMatch)
+	b := growthBook(96, joinedMatches[0])
 	b.cells[[2]int{2, 1}], b.cells[[2]int{2, 2}] = str("a"), str("bc")
 	b.cells[[2]int{3, 1}], b.cells[[2]int{3, 2}] = errv(ErrDiv0), str("x")
 	b.cells[[2]int{4, 1}], b.cells[[2]int{4, 2}] = num(1), boolean(true)
 	b.cells[[2]int{5, 1}], b.cells[[2]int{5, 2}] = str("x"), str("*")
 	b.cells[[2]int{6, 1}], b.cells[[2]int{6, 2}] = str("AB"), str("C")
+	b.cells[[2]int{7, 1}], b.cells[[2]int{7, 2}] = str("  a  b  "), str("c")
 	b.formulas[[2]int{b.rows, 2}] = `"last"`
 	quick, plain := New(b), New(b)
 	plain.Plain = true
@@ -324,8 +326,10 @@ func TestJoinedMatchAsPlain(t *testing.T) {
 		}
 		return got
 	}
-	for row := 2; row <= b.rows; row++ {
-		check(row, b.formulas[[2]int{row, 10}])
+	for _, form := range joinedMatches {
+		for row := 2; row <= b.rows; row++ {
+			check(row, growthFormula(form, row, b.rows))
+		}
 	}
 	for key, row := range map[string]int{"abc": 2, "a?c": 2, "1TRUE": 4, "x~*": 5, "*last": b.rows, "": b.rows + 1} {
 		if got := check(2, fmt.Sprintf(`MATCH("%s",A:A&B:B,0)`, key)); !sameValue(got, num(float64(row))) {
@@ -333,12 +337,29 @@ func TestJoinedMatchAsPlain(t *testing.T) {
 		}
 	}
 	check(2, `MATCH("absent",A:A&B:B,0)`)
+	for f, row := range map[string]int{
+		`MATCH("a bc",TRIM(A:A)&B:B,0)`:          7,
+		`MATCH("",TRIM(A:A)&B:B,0)`:              b.rows + 1,
+		`MATCH("-",LOWER(CLEAN(A:A&"-"&B:B)),0)`: b.rows + 1,
+	} {
+		if got := check(2, f); !sameValue(got, num(float64(row))) {
+			t.Errorf("%s: got %s, want row %d", f, told(got), row)
+		}
+	}
+	// Outside array evaluation the same text reads just the current row.
+	b.array = false
+	for row := 2; row <= 7; row++ {
+		check(row, "TRIM(A:A)&UPPER(B:B)")
+	}
+	b.array = true
 	// Even a hit in the first rows depends on the rest of the joined array.
 	for _, e := range []*Engine{quick, plain} {
 		e.Forget("Data", b.rows, 2, "not available")
 	}
-	if got := check(2, b.formulas[[2]int{2, 10}]); !unknownValue(got) {
-		t.Errorf("after Forget: got %s", told(got))
+	for _, form := range joinedMatches {
+		if got := check(2, growthFormula(form, 2, b.rows)); !unknownValue(got) {
+			t.Errorf("%s after Forget: got %s", form, told(got))
+		}
 	}
 }
 
