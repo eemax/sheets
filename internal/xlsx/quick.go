@@ -132,7 +132,7 @@ type knownFormulas struct {
 }
 
 func (k *knownFormulas) reached(changed *Marks) map[cellKey]bool {
-	return k.reads.with(k.written()).reached(changed, func(at cellKey) bool { return k.at(at) != nil })
+	return k.reads.with(k.written()).reached(changed, k.at)
 }
 
 // written are the formulas this session wrote, or wrote over (nil).

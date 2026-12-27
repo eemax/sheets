@@ -450,12 +450,18 @@ func (e *Editor) relines(target string, cols, whole bool, ins *lineInsert, rewri
 	dynamic := map[cellKey]bool{}
 	// What the lines do to each formula takes longest, and none waits for
 	// another's.
+	change := lineImpact{target: target, hit: hit, move: move}
+	if whole && len(all) > 0 {
+		change.beyond(e.used(target))
+	}
 	texts, reach := make([]string, len(all)), make([]bool, len(all))
 	sideBySide(len(all), func(from, to int) {
 		for i := from; i < to; i++ {
 			f := all[i]
 			texts[i] = grown(f.text, f.sheet)
-			reach[i] = texts[i] != rewrite(f.text, f.sheet) || movedResult(rs, f.sheet, f.row, f.col, f.text, target, hit)
+			_, dynamic := spills[f.sheet][[2]int{f.row, f.col}]
+			_, legacy := arrays[keyOf(f.sheet, f.row, f.col)]
+			reach[i] = texts[i] != rewrite(f.text, f.sheet) || change.reaches(rs, f, dynamic || legacy, texts[i] == f.text)
 		}
 	})
 	for i, f := range all {
@@ -703,7 +709,11 @@ func (e *Editor) relines(target string, cols, whole bool, ins *lineInsert, rewri
 	})
 	e.moveLooks(target, cols, move)
 	e.structural = true
-	e.rowsShown(target)
+	if s := e.wb.Sheet(target); s == nil || len(s.HiddenRows) > 0 {
+		e.rowsShown(target)
+	} else {
+		e.edits++
+	}
 	e.forgetPositions()
 	return e.moveSpills(spills, target, cols, hit, move)
 }
@@ -903,28 +913,67 @@ func parted(from, to, at, n, last int) bool {
 	return at <= to && (from < at || to+n > last)
 }
 
-// movedResult tells whether moving lines can change a formula's result:
-// it reads a range that takes in or spans them, or depends on positions
-// on the target sheet. (Volatile formulas are recomputed anyway.)
-func movedResult(rs *resolver, sheet string, row, col int, text, target string, hit func(grid.Range) bool) bool {
-	d := formula.DepsOf(text)
-	refs, ok := rs.ranges(sheet, row, col, d, 0)
-	if !ok && rs.linked(text, sheet) {
-		d, refs, ok = rs.linkedReads(&formulaAt{sheet: sheet, row: row, col: col, text: text})
+// lineImpact distinguishes a range cut by the edit (hit) from one that
+// moves intact, and a position that changes from one on the same sheet.
+type lineImpact struct {
+	target string
+	hit    func(grid.Range) bool
+	move   func(int, int) (int, int, bool)
+	past   bool
+}
+
+func (l lineImpact) moves(row, col int) bool {
+	if l.move == nil { // the sheet itself goes
+		return true
+	}
+	r, c, ok := l.move(row, col)
+	return !ok || r != row || c != col
+}
+
+// beyond is for whole lines only. If the last used row and column stay
+// put, the edit moved only blanks.
+func (l *lineImpact) beyond(used grid.Range) {
+	l.past = !l.moves(used.R2, used.C2)
+}
+
+// reaches tells whether moving lines can change a formula's result.
+// Volatile formulas are recomputed anyway.
+func (l lineImpact) reaches(rs *resolver, f *formulaAt, array, sameText bool) bool {
+	d := formula.DepsOf(f.text)
+	refs, ok := rs.ranges(f.sheet, f.row, f.col, d, 0)
+	if !ok && rs.linked(f.text, f.sheet) {
+		d, refs, ok = rs.linkedReads(&formulaAt{sheet: f.sheet, row: f.row, col: f.col, text: f.text})
 	}
 	if !ok {
 		return true
 	}
-	onTarget := strings.EqualFold(sheet, target)
+	// An empty row below the data cuts A:A, yet neither the values
+	// nor the size of A:A change. An explicit A1:A99 that grows, or a
+	// reference hidden behind a name, needs the usual test.
+	if l.past && sameText && len(d.Names)+len(d.Tables) == 0 && !d.Multi {
+		return false
+	}
+	moved := strings.EqualFold(f.sheet, l.target) && l.moves(f.row, f.col)
 	for _, r := range refs {
-		if strings.EqualFold(r.Sheet, target) {
-			if hit(r.Range) {
+		if strings.EqualFold(r.Sheet, l.target) {
+			if l.hit(r.Range) {
 				return true
 			}
-			onTarget = true
+			moved = moved || l.moves(r.Range.R1, r.Range.C1)
 		}
 	}
-	return onTarget && (d.Position || intersects(text, d, refs))
+	if !moved {
+		return false
+	}
+	if d.Position {
+		return true
+	}
+	// A formula stored as an array takes a range whole, unless it
+	// explicitly asks for an intersection (@, stored as SINGLE).
+	if array && len(d.Names) == 0 && !strings.Contains(f.text, "@") && !strings.Contains(strings.ToUpper(f.text), "SINGLE") {
+		return false
+	}
+	return intersects(f.text, d, refs)
 }
 
 // intersects tells whether a formula reads one cell of a range, the one in
@@ -1244,8 +1293,9 @@ func (e *Editor) DeleteSheet(name string) error {
 	if err != nil {
 		return err
 	}
+	goneSheet := lineImpact{target: name, hit: func(grid.Range) bool { return true }}
 	for _, f := range now {
-		if !strings.EqualFold(f.sheet, name) && movedResult(rs, f.sheet, f.row, f.col, f.text, name, func(grid.Range) bool { return true }) {
+		if !strings.EqualFold(f.sheet, name) && goneSheet.reaches(rs, f, false, false) {
 			e.mustRecompute(f.sheet, f.row, f.col)
 		}
 	}

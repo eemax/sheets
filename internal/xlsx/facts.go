@@ -576,7 +576,7 @@ func (r *reading) with(fs map[cellKey]*formulaAt) *reading {
 
 // reached are the formulas that read what changed, however far, and those
 // written, in no order. at gives the formula at a cell.
-func (r *reading) reached(changed *Marks, isFormula func(cellKey) bool) map[cellKey]bool {
+func (r *reading) reached(changed *Marks, at func(cellKey) *formulaAt) map[cellKey]bool {
 	must := map[cellKey]bool{}
 	var queue []cellKey
 	reach := func(k cellKey) {
@@ -586,13 +586,17 @@ func (r *reading) reached(changed *Marks, isFormula func(cellKey) bool) map[cell
 		}
 	}
 	for k := range changed.all() {
-		if isFormula(k) {
+		if at(k) != nil {
 			reach(k)
 		} else {
 			queue = append(queue, k)
 		}
 	}
-	walks := r.walks(reach, reach)
+	walks := r.walks(func(k cellKey) {
+		if f := at(k); f != nil && !r.rs.shapeOnly(f, nil) {
+			reach(k)
+		}
+	}, reach)
 	for len(queue) > 0 {
 		k := queue[0]
 		queue = queue[1:]

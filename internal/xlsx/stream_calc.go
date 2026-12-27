@@ -397,7 +397,7 @@ func (s *StreamEditor) filterOn(sheet string) bool {
 	return sh.Filtered()
 }
 
-// shown are the sheets, lower-cased, whose rows moved, as a filter may have
+// shown are the sheets, lower-cased, whose hidden rows moved, as a filter may have
 // gone with its header, and one whose filter changed.
 func (s *StreamEditor) shown() map[string]bool {
 	var out map[string]bool
@@ -405,6 +405,9 @@ func (s *StreamEditor) shown() map[string]bool {
 		out = map[string]bool{strings.ToLower(s.filtered.now.Name): true}
 	}
 	for _, op := range s.ops {
+		if sh := s.wb.Sheet(op.sheet); sh != nil && len(sh.HiddenRows) == 0 {
+			continue
+		}
 		if out == nil {
 			out = map[string]bool{}
 		}

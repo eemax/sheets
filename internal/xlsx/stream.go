@@ -950,7 +950,6 @@ func (s *StreamEditor) lines(sheet string, op streamOp) error {
 			op.deleted = last.deleted + op.to - op.from + 1
 		}
 	}
-	s.ops = append(s.ops, op)
 	move := func(r, c int) (int, int, bool) {
 		switch op.kind {
 		case 'i':
@@ -970,6 +969,11 @@ func (s *StreamEditor) lines(sheet string, op streamOp) error {
 		}
 		return r, c, true
 	}
+	change := lineImpact{target: name, hit: hit, move: move}
+	if len(before) > 0 {
+		change.beyond(s.usedNow(name))
+	}
+	s.ops = append(s.ops, op)
 	s.moveSpecs(name, move)
 	delete(s.appended, strings.ToLower(name))
 	if op.kind == 'i' {
@@ -992,18 +996,16 @@ func (s *StreamEditor) lines(sheet string, op streamOp) error {
 			recompute[k2] = true
 		}
 	}
-	grows := func(f *formulaAt) bool {
-		if op.kind != 'i' || !op.top {
-			return false // only a row at a table's top makes a formula grow
-		}
-		m := op.moved(f.text, f.sheet)
-		return op.grown(m, f.sheet) != m
-	}
 	reach := make([]bool, len(before))
 	sideBySide(len(before), func(from, to int) {
 		for i := from; i < to; i++ {
 			f := before[i]
-			reach[i] = len(s.recompute) > 0 && s.recompute[keyOf(f.sheet, f.row, f.col)] || grows(f) || movedResult(rs, f.sheet, f.row, f.col, f.text, name, hit)
+			same, grows := false, false
+			if change.past || op.top {
+				m := op.moved(f.text, f.sheet)
+				same, grows = m == f.text, op.top && op.grown(m, f.sheet) != m
+			}
+			reach[i] = grows || change.reaches(rs, f, false, same)
 		}
 	})
 	for i, f := range before {

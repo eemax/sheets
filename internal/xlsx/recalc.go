@@ -882,6 +882,25 @@ func firstWithin(all *formulas, f *formulaAt, rg grid.Range) (first *formulaAt) 
 	return nil
 }
 
+// shapeOnly tells whether a reader found by the index reads no values,
+// as in COLUMNS(1:1). A sort or write there changes no input; an edit
+// changing the shape reaches the formula directly (recompute). Keep table
+// references: the table itself may have grown. A held workbook's index
+// no longer has the individual readings, so ask only where necessary.
+func (rs *resolver) shapeOnly(f *formulaAt, read *readFormula) bool {
+	if f.text != calcOf(f) {
+		return false
+	}
+	if read != nil {
+		return read.whole && len(read.values) == 0
+	}
+	if !formula.AsksShape(f.text) {
+		return false
+	}
+	values, whole := rs.valueReads(f)
+	return whole && len(values) == 0
+}
+
 // computeResults works out the results to store for a session's state.
 func computeResults(st calcState) (calcResult, error) {
 	out := calcResult{results: map[string]map[string]grid.Cell{}, dropped: map[cellKey]string{}}
@@ -996,7 +1015,11 @@ func computeResults(st calcState) (calcResult, error) {
 		for _, id := range reads.x.always {
 			reach(list[id])
 		}
-		w := &walk{x: reads.x, found: func(id int) { reach(list[id]) }}
+		w := &walk{x: reads.x, found: func(id int) {
+			if f := list[id]; !rs.shapeOnly(f, &reads.reads[id]) {
+				reach(f)
+			}
+		}}
 		for len(queue) > 0 {
 			k := queue[0]
 			queue = queue[1:]
