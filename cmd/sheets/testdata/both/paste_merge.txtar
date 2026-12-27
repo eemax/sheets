@@ -1,0 +1,53 @@
+# Values and formulas keep the destination's merge. A write into its
+# hidden cell must not overwrite the first cell.
+exec sheets set fruit.xlsx Stock!A1 plum Stock!B1 8 Stock!C1 12 Stock!A3 pear Stock!A4 plum Stock!D3 '=UNIQUE(A3:A4)' Stock!E3 '=A3' Stock!E4 '=COUNTA(D3:D4)'
+exec sheets style fruit.xlsx Stock!A3:B3 merge
+cp fruit.xlsx before.xlsx
+! exec sheets copy fruit.xlsx Stock!A1:C1 Stock!A3 --values
+stderr 'Stock!B3 lies inside merged cells A3:B3'
+cmp fruit.xlsx before.xlsx
+! exec sheets script fruit.xlsx -e 'workbook.getWorksheet("Stock").getRange("A3").copyFrom("A1:C1","values")'
+stderr 'Stock!B3 lies inside merged cells A3:B3'
+cmp fruit.xlsx before.xlsx
+! exec sheets script fruit.xlsx -e 'workbook.getWorksheet("Stock").getRange("A3").copyFrom("A1:C1","formulas")'
+stderr 'Stock!B3 lies inside merged cells A3:B3'
+cmp fruit.xlsx before.xlsx
+! exec sheets copy fruit.xlsx Stock!A1 Stock!A3:B3 --values
+stderr 'Stock!B3 lies inside merged cells A3:B3'
+cmp fruit.xlsx before.xlsx
+exec sheets script fruit.xlsx -e 'const w = workbook.getWorksheet("Stock"); try { w.getRange("A3").copyFrom("A1:C1","values") } catch(e) { w.getRange("H1").setValue("caught") }'
+exec sheets read fruit.xlsx Stock!A3:B3
+stdout '^3\tpear$'
+exec sheets read fruit.xlsx Stock!H1
+stdout 'caught'
+
+# A styled empty cell has no value to paste over a hidden cell. The
+# anchor changes, the merge stays and UNIQUE shrinks to one result.
+exec sheets clear fruit.xlsx Stock!B1
+exec sheets style fruit.xlsx Stock!B1 bold
+exec sheets copy fruit.xlsx Stock!A1:C1 Stock!A3 --values
+exec sheets read fruit.xlsx Stock!A3:E4
+stdout '^3\tplum\t\t12\tplum\tplum$'
+stdout '^4\tplum\t\t\t\t1$'
+part fruit.xlsx xl/worksheets/sheet1.xml
+stdout '<mergeCell ref="A3:B3"'
+exec sheets check fruit.xlsx
+
+# A paste on the visible cell alone can grow the spill again.
+exec sheets set fruit.xlsx Stock!A1 lime
+exec sheets copy fruit.xlsx Stock!A1 Stock!A3 --values
+exec sheets read fruit.xlsx Stock!D3:E4
+stdout '^3\tlime\tlime$'
+stdout '^4\tplum\t2$'
+exec sheets check fruit.xlsx
+
+# A link's label is also a value.
+cp fruit.xlsx after.xlsx
+! exec sheets link fruit.xlsx Stock!B3 https://example.com --text fruit
+stderr 'Stock!B3 lies inside merged cells A3:B3'
+cmp fruit.xlsx after.xlsx
+exec sheets link fruit.xlsx Stock!D3 https://example.com --text fruit
+exec sheets read fruit.xlsx Stock!D3:E4
+stdout '^3\tfruit\tlime$'
+stdout '^4\t\t1$'
+exec sheets check fruit.xlsx

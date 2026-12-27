@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/eemax/sheets/internal/grid"
+	"github.com/eemax/sheets/internal/input"
 	"github.com/xuri/excelize/v2"
 )
 
@@ -94,6 +95,25 @@ func (e *Editor) SetLink(sheet string, row, col int, l *grid.Link, text string) 
 		}
 		return nil
 	}
+	cur, err := e.f.GetCellValue(sheet, cell, excelize.Options{RawCellValue: true})
+	if err != nil {
+		return err
+	}
+	if fm, _ := e.f.GetCellFormula(sheet, cell); fm != "" {
+		cur = "=" + fm
+	}
+	if text == "" && cur == "" {
+		text = strings.TrimPrefix(l.URL, "mailto:")
+		if l.URL == "" {
+			text = l.Location
+		}
+	}
+	if text != "" {
+		// A link's label is a cell write too: respect merges and arrays.
+		if err := e.Set(sheet, row, col, input.Value{Kind: grid.Text, Text: text}); err != nil {
+			return err
+		}
+	}
 	e.give(sheet, at)
 	// One link per cell: drop the old one, whatever its kind.
 	if err := e.f.beside().SetCellHyperLink(sheet, cell, "", "None"); err != nil {
@@ -111,31 +131,6 @@ func (e *Editor) SetLink(sheet string, row, col int, l *grid.Link, text string) 
 	}
 	if err != nil {
 		return err
-	}
-	cur, err := e.f.GetCellValue(sheet, cell, excelize.Options{RawCellValue: true})
-	if err != nil {
-		return err
-	}
-	if fm, _ := e.f.GetCellFormula(sheet, cell); fm != "" {
-		cur = "=" + fm
-	}
-	switch {
-	case text != "":
-		if err := setText(e.f, sheet, cell, text); err != nil {
-			return err
-		}
-		e.touch(sheet, row, col)
-		e.grow(sheet, grid.Range{R1: row, C1: col, R2: row, C2: col})
-	case cur == "":
-		show := l.URL
-		if show == "" {
-			show = l.Location
-		}
-		if err := setText(e.f, sheet, cell, strings.TrimPrefix(show, "mailto:")); err != nil {
-			return err
-		}
-		e.touch(sheet, row, col)
-		e.grow(sheet, grid.Range{R1: row, C1: col, R2: row, C2: col})
 	}
 	return e.linkLook(e.styler(), sheet, row, col)
 }

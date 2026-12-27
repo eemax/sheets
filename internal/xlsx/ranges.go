@@ -223,9 +223,10 @@ func (e *Editor) checkSpills(sheet string, r grid.Range, verb string) error {
 	return nil
 }
 
-// checkMerges refuses a range that cuts through merged cells, as Excel
-// does.
-func (e *Editor) checkMerges(sheet string, r grid.Range) ([]grid.Range, error) {
+// checkMerges refuses a range that cuts through merged cells. A paste of
+// contents alone keeps the merges: check each value as Set does, before
+// writing even the first cell (a script can catch a refusal).
+func (e *Editor) checkMerges(sheet string, r grid.Range, contents *heldCells) ([]grid.Range, error) {
 	ms, err := e.f.GetMergeCells(sheet, true)
 	if err != nil {
 		return nil, err
@@ -233,7 +234,21 @@ func (e *Editor) checkMerges(sheet string, r grid.Range) ([]grid.Range, error) {
 	var inside []grid.Range
 	for _, m := range ms {
 		mr, err := grid.ParseRange(m.GetStartAxis() + ":" + m.GetEndAxis())
-		if err != nil || mr.Intersect(r).Empty() {
+		x := mr.Intersect(r)
+		if err != nil || x.Empty() {
+			continue
+		}
+		if contents != nil {
+			// Only visit cells the block holds, even under a very large merge.
+			for row := x.R1; row <= x.R2 && row-r.R1 < len(contents.rows); row++ {
+				cells := contents.rows[row-r.R1]
+				for col := x.C1; col <= x.C2 && col-r.C1 < len(cells); col++ {
+					h := cells[col-r.C1]
+					if h != nil && !h.cell.IsEmpty() && (row != mr.R1 || col != mr.C1) {
+						return nil, hiddenByMerge(sheet, row, col, mr)
+					}
+				}
+			}
 			continue
 		}
 		if !within([]grid.Range{mr}, r) {
@@ -345,7 +360,7 @@ func (e *Editor) take(sheet string, r grid.Range) (*block, error) {
 			at(row, col).note = &c
 		}
 	}
-	if b.merges, err = e.checkMerges(sheet, r); err != nil {
+	if b.merges, err = e.checkMerges(sheet, r, nil); err != nil {
 		return nil, err
 	}
 	for k, h := range b.cells.all() {
@@ -373,6 +388,14 @@ func (e *Editor) threadIn(sheet string, r grid.Range) (string, bool) {
 // shifted), when the cell holds one.
 func (e *Editor) put(sheet string, row, col int, h *taken, text string, what pasteWhat) error {
 	cell := grid.CellName(row, col)
+	// Emptying a hidden cell would empty the merge's first cell instead.
+	if what.contents && text == "" && h.cell.IsEmpty() {
+		if _, hidden, err := e.mergedAt(sheet, row, col); err != nil {
+			return err
+		} else if hidden {
+			what.contents = false
+		}
+	}
 	if what.contents {
 		e.noteFresh(sheet, row, col)
 		e.typedAs.lose(keyOf(sheet, row, col))
@@ -1177,9 +1200,12 @@ func (e *Editor) CopyRange(from string, src grid.Range, to string, at grid.Range
 			if err := e.checkArrays(to, d, "paste over", nil); err != nil {
 				return res, err
 			}
-			e.dropArrays(to, d)
 		}
-		if _, err := e.checkMerges(to, d); err != nil {
+		var contents *heldCells
+		if what.contents && !what.formats {
+			contents = b.cells
+		}
+		if _, err := e.checkMerges(to, d, contents); err != nil {
 			return res, err
 		}
 	}
@@ -1226,6 +1252,9 @@ func (e *Editor) CopyRange(from string, src grid.Range, to string, at grid.Range
 			if err := e.unmergeIn(to, d); err != nil {
 				return res, err
 			}
+		}
+		if what.contents {
+			e.dropArrays(to, d)
 		}
 		if err := e.wipe(to, d, b.cells, what); err != nil {
 			return res, err

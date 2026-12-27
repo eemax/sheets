@@ -24,6 +24,21 @@ stdout '^4\tFALSE$'
 ! exec sheets check costs.xlsx
 stdout ' 0 missing, 0 stale'
 
+# The error and the text change places in a sort. A move takes them
+# along with their readers' references.
+exec sheets set costs.xlsx Report!E2 2 Report!E3 1 Report!G2 '=ISERROR(F2)' Report!G3 '=ISERROR(F3)'
+exec sheets copy costs.xlsx Report!A1:A2 Report!F2
+exec sheets sort costs.xlsx Report!E2:F3 E
+exec sheets read costs.xlsx Report!G2:G3
+stdout '^2\tFALSE$'
+stdout '^3\tTRUE$'
+exec sheets move costs.xlsx Report!F2:F3 Report!H2
+exec sheets read costs.xlsx Report!G2:G3
+stdout '^2\tFALSE$'
+stdout '^3\tTRUE$'
+! exec sheets check costs.xlsx
+stdout ' 0 missing, 0 stale'
+
 # An error in the rest of a spill, and a formula that reads just that cell.
 exec sheets set spill.xlsx Data!A1 6 Data!A2 6 Data!C1 '=UNIQUE(A1:A2)' Data!D1 '=ISERROR(C2)' Data!F1 '=NA()'
 exec sheets do spill.xlsx -f paste
