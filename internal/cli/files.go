@@ -129,7 +129,7 @@ func (a *app) makeFile(path string, put func(io.Writer) error) error {
 // replacement is an edit, with the old file's links, permissions and undo.
 func (a *app) makeBook(path string, data []byte, replace bool) error {
 	if a.files != nil {
-		if replace && path != a.files.name && !strings.HasPrefix(path, a.files.dir) {
+		if replace && !strings.HasPrefix(path, a.files.dir) {
 			a.files.made[path] = data
 			return nil
 		}

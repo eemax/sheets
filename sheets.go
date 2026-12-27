@@ -209,6 +209,11 @@ func (w *Workbook) As(name string, flags ...string) (as *Workbook, said string, 
 // written goes along: the file alone may hold too little to tell it by.
 func (w *Workbook) as(name string, convert cli.HeldStep) (as *Workbook, said string, err error) {
 	defer w.caught(&err)
+	// As creates a separate version even when it has the same name.
+	// Put the result in the command's output map, leaving w untouched.
+	if name == w.name {
+		convert.Args = append(convert.Args, "--replace")
+	}
 	r, err := cli.RunHeld(w.name, w.state, []cli.HeldStep{convert})
 	c, err := w.changed(r, []Command{{Words: convert.Args, Files: convert.Files}}, err)
 	if err != nil {
