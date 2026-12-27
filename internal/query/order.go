@@ -107,7 +107,7 @@ func (l *looked) text(s span) string { return l.q[l.ts[s.from].at:l.ts[s.to].to]
 
 // meant finds the value of a SELECT that a term of its GROUP BY or ORDER BY names, by its
 // number or by a name given to it. known is false for a number nobody can tell the value of.
-func (l *looked) meant(term span, items []item) (is span, known bool) {
+func (l *looked) meant(clause int, term span, items []item) (is span, known bool) {
 	if term.from != term.to {
 		return term, true
 	}
@@ -117,6 +117,7 @@ func (l *looked) meant(term span, items []item) (is span, known bool) {
 		if _, err := fmt.Sscanf(t.low, "%d", &n); err != nil || n < 1 {
 			return term, true // which SQL refuses, or takes for no column
 		}
+		l.asKey(clause, n)
 		for i, it := range items {
 			if it.star {
 				return term, false
@@ -202,7 +203,7 @@ func (l *looked) ordered(order int) {
 				more = false
 			}
 		}
-		value, known := l.meant(l.bare(term), items)
+		value, known := l.meant(order, l.bare(term), items)
 		if len(selects) > 1 {
 			if down {
 				l.afterUnion(term, from, order)
@@ -280,8 +281,8 @@ func (l *looked) keyed() {
 	}
 }
 
-// given is a column of what a SELECT gives: its name, and the columns that bring words among
-// numbers or dates into it.
+// given is a column of what a SELECT gives: its name and the columns it passes on.
+// A later use of the name may depend on a missing value even in a column of numbers alone.
 type given struct {
 	name string
 	of   []*source
@@ -294,11 +295,11 @@ func (l *looked) gives(items []item, to int) (out []given, ok bool) {
 		if !it.star {
 			v := l.bare(it.value)
 			g := given{name: it.alias}
-			kind, _ := l.sortOf(v)
+			_, g.of = l.sortOf(v)
 			if last := l.ts[v.to]; g.name == "" && last.isName() && (v.from == v.to || v.to-v.from == 2 && l.ts[v.from+1].is(".")) {
 				g.name = last.low
 			}
-			if kind == isMixed || kind == isDays || l.chooses(v) {
+			if l.chooses(v) {
 				g.of = l.wordy(v)
 			}
 			out = append(out, g)
@@ -320,11 +321,7 @@ func (l *looked) gives(items []item, to int) (out []given, ok bool) {
 			out = append(out, given{name: SectionColumn})
 		}
 		for _, c := range l.sources[table] {
-			g := given{name: strings.ToLower(c.c.Name)}
-			if c.words > 0 && c.numbers+c.moments > 0 {
-				g.of = []*source{c}
-			}
-			out = append(out, g)
+			out = append(out, given{name: strings.ToLower(c.c.Name), of: []*source{c}})
 		}
 	}
 	return out, true
@@ -356,7 +353,7 @@ func (l *looked) arms(from, to int) (out [][]given, ok bool) {
 
 // through has the names that a UNION gives its columns, or a WITH that lists them (x(a, b) AS),
 // stand for all that comes out under them.
-func (l *looked) through() {
+func (l *looked) through(seen []bool) {
 	for range 3 { // one within another
 		for i, t := range l.ts {
 			to, paired := l.pair[i]
@@ -379,6 +376,7 @@ func (l *looked) through() {
 				names = names[:0]
 				for _, s := range l.split(l.pair[as-1]+1, as-1) {
 					names = append(names, l.ts[s.from].low)
+					seen[s.from] = true // a declaration, not a use
 				}
 			} else if len(arms) == 1 {
 				continue
@@ -393,6 +391,32 @@ func (l *looked) through() {
 							l.named[names[k]] = append(l.named[names[k]], c)
 						}
 					}
+				}
+			}
+		}
+	}
+}
+
+// asKey marks what decides the result without being named: column n of a
+// SELECT in ORDER BY or GROUP BY, or the whole row (n = 0) for DISTINCT and
+// set operations. A mark in place of NULL can give the same answer even where
+// the real value could change the order or tie.
+func (l *looked) asKey(i, n int) {
+	if !l.lacks() {
+		return
+	}
+	from, to := l.group(i)
+	for _, items := range l.selects(from, to) {
+		cols, known := l.gives(items, to)
+		if !known && (n == 0 || n > len(cols)) { // a * that cannot be expanded here
+			for _, c := range l.list {
+				l.decides[c] = true
+			}
+		}
+		for j, col := range cols {
+			if n == 0 || n == j+1 {
+				for _, c := range col.of {
+					l.decides[c] = true
 				}
 			}
 		}
@@ -424,7 +448,7 @@ func (l *looked) afterUnion(term span, from, to int) {
 			name = Quote(l.spelled(arm[at].name))
 		}
 		for _, c := range arm[at].of {
-			if !slices.Contains(of, c) {
+			if c.words > 0 && c.numbers+c.moments > 0 && !slices.Contains(of, c) {
 				of = append(of, c)
 			}
 		}
@@ -475,7 +499,7 @@ func (l *looked) binned(group int) {
 		return !l.ts[i].is("having", "order", "limit", "window", "union", "except", "intersect", ";")
 	})
 	for _, term := range l.split(group+2, end) {
-		value, _ := l.meant(l.bare(term), selects[len(selects)-1])
+		value, _ := l.meant(group, l.bare(term), selects[len(selects)-1])
 		l.upTo(value.from, value.to+1, func(i int) bool {
 			if !l.ts[i].is("/") || i+1 > value.to || l.ts[i+1].kind != '0' || strings.Trim(l.ts[i+1].low, "0123456789") != "" {
 				return true

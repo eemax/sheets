@@ -382,7 +382,7 @@ func (l *looked) follow() {
 			}
 		}
 	}
-	l.through()
+	l.through(seen)
 	walk(false)
 	for i := range l.ts {
 		if !seen[i] {
@@ -596,6 +596,9 @@ func (l *looked) rewrite() {
 			if ok && ok2 {
 				l.compared(left, right)
 			}
+		case t.is("distinct") && i > 0 && l.ts[i-1].is("select"),
+			t.is("intersect", "except"), t.is("union") && i+1 < len(l.ts) && !l.ts[i+1].is("all"):
+			l.asKey(i, 0)
 		case t.is("order", "group") && i+2 < len(l.ts) && l.ts[i+1].is("by"):
 			if t.is("order") {
 				l.ordered(i)

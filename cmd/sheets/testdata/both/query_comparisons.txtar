@@ -1,0 +1,24 @@
+# A value we cannot calculate might change even a result with no rows.
+stdin parts.tsv
+exec sheets write stock.xlsx Parts
+exec sheets set stock.xlsx Parts!C4 '=CUBEVALUE("store","shelf")'
+exec sheets query stock.xlsx 'SELECT Part FROM Parts WHERE Shelf < 0'
+stdout '^\(no rows\)$'
+stdout '^note: one cell this reads has no value: Parts!C4 \(unknown\); NULL to the SQL'
+exec sheets query stock.xlsx 'SELECT Part FROM Parts WHERE Shelf < 0' --json
+stdout '"rows":\[\],"no_value":\[\{"cell":"Parts!C4","is":"unknown"\}\]'
+
+# Naming the column in WITH cannot make a partial count safe to write.
+cp stock.xlsx was.xlsx
+! exec sheets query stock.xlsx 'WITH x(place) AS (SELECT Shelf FROM Parts) SELECT count(*) FROM x WHERE place < 0' --into Report
+stderr 'Parts!C4 \(unknown\).*--leave-out-unknown'
+cmp stock.xlsx was.xlsx
+exec sheets query stock.xlsx 'WITH x(place) AS (SELECT Shelf FROM Parts) SELECT count(*) FROM x WHERE place < 0' --into Report --leave-out-unknown --json
+stdout '"no_value":\[\{"cell":"Parts!C4","is":"unknown"\}\]'
+
+-- parts.tsv --
+Part	Size	Shelf	Boxes
+pin	8	2	11
+nut	soon	4	90
+bolt	12		7
+cap	6	1	5

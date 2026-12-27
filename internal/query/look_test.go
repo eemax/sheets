@@ -190,6 +190,10 @@ func TestNoValueIsNamed(t *testing.T) {
 		{"SELECT DISTINCT m FROM T", true, "C3 C5"},
 		{"SELECT name FROM T WHERE n IN (SELECT m FROM T)", true, "C3 C5"},
 		{"SELECT name FROM (SELECT name, m AS p FROM T) WHERE p < 9", true, "C3 C5"},
+		{"WITH x(p) AS (SELECT m FROM T) SELECT count(*) FROM x WHERE p < 1", true, "C3 C5"},
+		{"WITH x(p) AS (SELECT m FROM T) SELECT count(*) FROM x", false, ""},
+		{"WITH x(p) AS (SELECT m FROM T) SELECT p FROM x", false, "C3@1,0 C5@3,0"},
+		{"WITH x(a,b,p,d,e,f) AS (SELECT * FROM T) SELECT a FROM x WHERE p = 1", true, "C3 C5"},
 		{"SELECT p FROM (SELECT m AS p FROM T)", false, "C3@1,0 C5@3,0"},
 	} {
 		r := ask(t, wb, c.q)
@@ -207,6 +211,24 @@ func TestNoValueIsNamed(t *testing.T) {
 			t.Errorf("%s: says nothing", c.q)
 		} else if c.hangs && !(strings.Contains(s, "C3") && strings.Contains(s, "C5")) {
 			t.Errorf("%s: names %q", c.q, s)
+		}
+	}
+}
+
+// One unknown may be another row's value. A mark for it sorts differently from NULL,
+// but a second count over the result need not change.
+func TestMissingKey(t *testing.T) {
+	wb := book()
+	wb.Sheets[0].Set(3, 3, grid.Cell{Formula: "GONE()", Pending: true})
+	for _, q := range []string{
+		"SELECT count(*) FROM (SELECT DISTINCT m FROM T)",
+		"SELECT count(*) FROM (SELECT m FROM T GROUP BY 1)",
+		"SELECT count(*) FROM (SELECT m FROM T UNION SELECT 7)",
+		"SELECT n FROM (SELECT m, n FROM T ORDER BY 1 NULLS LAST LIMIT 1)",
+	} {
+		r := ask(t, wb, q)
+		if !r.Hangs || len(r.NoValue) != 1 || r.NoValue[0].Cell != "T!C3" {
+			t.Errorf("%s: hangs %t, cells %v", q, r.Hangs, r.NoValue)
 		}
 	}
 }
