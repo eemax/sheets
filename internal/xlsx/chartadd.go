@@ -100,10 +100,14 @@ type ChartRun struct {
 
 // Add is AddChart for a run of chart additions alone.
 func (r *ChartRun) Add(editor any, spec ChartSpec) error {
-	if a, ok := editor.(*Auto); ok {
-		return a.on(nil, func(e *Editor) error { return e.addChart(spec, r) })
+	switch ed := editor.(type) {
+	case *Auto:
+		return ed.on(nil, func(e *Editor) error { return e.addChart(spec, r) })
+	case *Editor:
+		return ed.addChart(spec, r)
+	default:
+		return fmt.Errorf("adding a chart needs a workbook")
 	}
-	return editor.(*Editor).addChart(spec, r)
 }
 
 func (e *Editor) addChart(spec ChartSpec, run *ChartRun) error {
@@ -118,7 +122,7 @@ func (e *Editor) addChart(spec ChartSpec, run *ChartRun) error {
 	}
 	e.chartFont(&spec)
 	if run.next == 0 {
-		run.next, run.count = e.nextChartID(), e.countCharts()
+		run.next, run.count = e.nextChartID(), chartParts(e.f.beside())
 	}
 	id := run.next
 	part, focus := chartXML(spec, id)
@@ -254,10 +258,10 @@ func (e *Editor) chartFont(spec *ChartSpec) {
 	spec.dress(face, minor, accent)
 }
 
-// countCharts counts the chart parts as excelize does.
-func (e *Editor) countCharts() int {
+// chartParts counts the chart parts as excelize does.
+func chartParts(f *excelize.File) int {
 	n := 0
-	e.f.beside().Pkg.Range(func(k, _ any) bool {
+	f.Pkg.Range(func(k, _ any) bool {
 		if strings.Contains(k.(string), "xl/charts/chart") {
 			n++
 		}
