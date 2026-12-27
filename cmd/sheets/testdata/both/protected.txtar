@@ -52,6 +52,15 @@ exec sheets do b.xlsx 'set Plan!A3 ink' 'rows insert Plan!2' 'set Plan!A5 mug Pl
 stdout -count=1 '^warning:'
 stdout '^warning: Plan is protected, and Excel would refuse this edit: 2 cells are locked \(A4, A5\); rows may not be inserted\. Rows is protected, and Excel would refuse this edit: A1 is locked$'
 
+# A shared editor collects the locked cells from every line once.
+cp protected.xlsx shared.xlsx
+exec sheets do shared.xlsx -q 'set Plan!B2 7' 'style Plan!B2 bold' 'set Plan!A2 ink' 'style Plan!A2 italic' 'set Plan!A3 pencil'
+stdout -count=1 '^warning:'
+stdout 'Plan is protected, and Excel would refuse this edit: 2 cells are locked \(A2, A3\)$'
+exec sheets do shared.xlsx --json 'set Plan!B3 8' 'style Plan!B3 bold' 'style Plan!A2:A3 italic' 'note Plan!A4 check'
+stdout -count=1 'Plan is protected'
+stdout 'locked cells are given a look, a rule or a note \(A2:A3, A4\)'
+
 # An undo is no edit, nor is a sheet's new name one of its cells.
 exec sheets undo b.xlsx
 ! stdout 'protected'

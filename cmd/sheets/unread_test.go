@@ -113,6 +113,7 @@ func TestTextsNotThere(t *testing.T) {
 					{"read", "gap.xlsx"},
 					{"set", "gap.xlsx", "S!D31", "=COUNTBLANK(A1:A7)"},
 					{"do", "gap.xlsx", "read S!A1:B2", "set S!D32 1"},
+					{"do", "gap.xlsx", "set S!D33 2", "style S!D33 bold", "set S!D34 =D33+1", "style S!D34 italic", "read S!D34"},
 				} {
 					o := sheetsRun(t, dir, args...)
 					if !o.ok || strings.Count(o.out, said) != 1 {
