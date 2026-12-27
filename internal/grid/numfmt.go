@@ -57,9 +57,37 @@ func (k FormatKind) IsTemporal() bool { return k == Date || k == DateTime || k =
 // Format is a classified number format.
 type Format struct {
 	Kind     FormatKind
-	Decimals int    // digits after the decimal point; for Time, 1 means seconds shown
-	Symbol   string // currency symbol for Currency
-	Code     string // original format code
+	Decimals int     // digits after the decimal point; for Time, 1 means seconds shown
+	Elapsed  Elapsed // a Time that counts on past midnight
+	Symbol   string  // currency symbol for Currency
+	Code     string  // original format code
+}
+
+// Elapsed is the unit in which a time counts on past midnight: a day and a half is 36:00 as
+// [h]:mm, 2160:00 as [m]:ss and 129600 as [s].
+type Elapsed byte
+
+const (
+	NotElapsed Elapsed = iota
+	Hours
+	Minutes
+	Seconds
+)
+
+func (e Elapsed) String() string { return [...]string{"", "hours", "minutes", "seconds"}[e] }
+
+// MarshalText has JSON name the unit.
+func (e Elapsed) MarshalText() ([]byte, error) { return []byte(e.String()), nil }
+
+// Code is a number format that shows time in this unit; hours with seconds or without.
+func (e Elapsed) Code(seconds bool) string {
+	switch e {
+	case Minutes:
+		return "[m]:ss" // as [m] a minute and a half is 1
+	case Seconds:
+		return "[s]"
+	}
+	return "[h]:mm" + map[bool]string{true: ":ss"}[seconds]
 }
 
 // builtinFormats maps the implicit xlsx number format ids to their codes.
@@ -99,7 +127,7 @@ func ClassifyFormat(code string) Format {
 	if code == "" || strings.EqualFold(code, "General") {
 		return f
 	}
-	section := firstSection(code)
+	section, elapsed := firstSection(code), NotElapsed
 	var plain strings.Builder // code with literals removed
 	for i := 0; i < len(section); i++ {
 		c := section[i]
@@ -135,7 +163,8 @@ func ClassifyFormat(code string) Format {
 					f.Symbol = sym
 				}
 			} else if l := strings.ToLower(inner); l == "h" || l == "hh" || l == "m" || l == "mm" || l == "s" || l == "ss" {
-				plain.WriteString(l) // elapsed time
+				plain.WriteString(l)
+				elapsed = map[byte]Elapsed{'h': Hours, 'm': Minutes, 's': Seconds}[l[0]]
 			}
 		default:
 			plain.WriteByte(c)
@@ -150,7 +179,7 @@ func ClassifyFormat(code string) Format {
 	isSci := strings.Contains(p, "e+") || strings.Contains(p, "e-")
 	if !isSci {
 		date := strings.ContainsAny(p, "yd")
-		clock := strings.ContainsAny(p, "hs")
+		clock := elapsed != NotElapsed || strings.ContainsAny(p, "hs")
 		if !date && !clock && strings.Contains(p, "m") && !hasDigits {
 			date = true
 		}
@@ -162,7 +191,7 @@ func ClassifyFormat(code string) Format {
 			f.Kind = Date
 			return f
 		case clock:
-			f.Kind = Time
+			f.Kind, f.Elapsed = Time, elapsed
 			if strings.Contains(p, "s") {
 				f.Decimals = 1
 			}

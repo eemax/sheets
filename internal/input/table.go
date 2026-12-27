@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 
 	"github.com/eemax/sheets/internal/grid"
@@ -57,10 +58,11 @@ func Records(data []byte, format string, raw bool) ([][]string, string, error) {
 		if !raw {
 			data = quoteFormulas(data)
 		}
-		recs, err := commaRecords(data)
+		recs, err := records(data, ",")
 		return recs, format, err
 	case "tsv":
-		return tabRecords(data), format, nil
+		recs, err := records(data, "\t")
+		return recs, format, err
 	}
 	return nil, "", fmt.Errorf("unknown input format %q (use tsv, csv or json)", format)
 }
@@ -87,7 +89,7 @@ func sniff(data []byte) string {
 	if len(t) > 0 && (t[0] == '[' || t[0] == '{') {
 		return "json"
 	}
-	first, _, _ := bytes.Cut(t, []byte("\n"))
+	first := t[:len(t)-len(bytes.TrimLeftFunc(t, func(r rune) bool { return r != '\n' && r != '\r' }))]
 	if !bytes.Contains(first, []byte("\t")) && bytes.Contains(first, []byte(",")) || quotedColumn(t) {
 		return "csv"
 	}
@@ -100,10 +102,8 @@ func quotedColumn(t []byte) bool {
 	if bytes.IndexByte(t, '"') < 0 || bytes.IndexByte(t, '\t') >= 0 {
 		return false
 	}
-	cr := csv.NewReader(bytes.NewReader(t))
-	cr.FieldsPerRecord = 1
-	recs, err := cr.ReadAll()
-	if err != nil {
+	recs, open := Fields{Sep: ","}.Rows(string(t))
+	if open > 0 || slices.ContainsFunc(recs, func(r []string) bool { return len(r) > 1 }) {
 		return false
 	}
 	need := false
@@ -121,52 +121,19 @@ func quotedColumn(t []byte) bool {
 	return true
 }
 
-// tabRecords splits on tabs and newlines. Backslashes are kept as they are (paths
-// like C:\new must survive); values containing tabs or newlines need CSV or
-// JSON input.
-func tabRecords(data []byte) [][]string {
-	text := strings.TrimRight(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n")
-	if text == "" {
-		return nil
+// records splits text (Fields). A quote that is never closed has the rest of the text in its
+// field, which nobody means: it is refused.
+func records(data []byte, sep string) ([][]string, error) {
+	rows, open := Fields{Sep: sep}.Rows(string(data))
+	if open > 0 {
+		return nil, OpenQuote(open)
 	}
-	var rows [][]string
-	for _, line := range strings.Split(text, "\n") {
-		rows = append(rows, strings.Split(line, "\t"))
-	}
-	return rows
+	return rows, nil
 }
 
-func commaRecords(data []byte) ([][]string, error) {
-	cr := csv.NewReader(bytes.NewReader(data))
-	cr.FieldsPerRecord = -1
-	cr.LazyQuotes = true
-	var recs [][]string
-	for at := 0; ; at = int(cr.InputOffset()) {
-		// The reader skips blank lines, which are rows; those at the end are none.
-		var blank [][]string
-		for n := lineEnd(data[at:]); n > 0; n = lineEnd(data[at:]) {
-			blank, at = append(blank, []string{""}), at+n
-		}
-		rec, err := cr.Read()
-		if err == io.EOF {
-			return recs, nil
-		}
-		if err != nil {
-			return nil, fmt.Errorf("parsing csv: %w", err)
-		}
-		recs = append(append(recs, blank...), rec)
-	}
-}
-
-// lineEnd is how long the line end is that b begins with, 0 where it begins with none.
-func lineEnd(b []byte) int {
-	switch {
-	case bytes.HasPrefix(b, []byte("\n")):
-		return 1
-	case bytes.HasPrefix(b, []byte("\r\n")):
-		return 2
-	}
-	return 0
+// OpenQuote refuses text with a quote that opens on a line and is never closed.
+func OpenQuote(line int) error {
+	return fmt.Errorf("a quote opens on line %d and is never closed, so everything after it would be one value: close it, or write \"\"\" for a value that begins with a quote (\"\"\"a\"\" b\" is \"a\" b)", line)
 }
 
 // quoteFormulas quotes the formulas nobody quoted, as CSV would have them: =SUM(B1,C1) and
@@ -177,6 +144,7 @@ func quoteFormulas(data []byte) []byte {
 		return data
 	}
 	out := make([]byte, 0, len(data)+16)
+	fields := Fields{Sep: ",", CR: BareCR(string(data))}
 	for i := 0; i < len(data); {
 		// A field begins at i.
 		if data[i] == '"' { // to the quote that closes it
@@ -194,7 +162,7 @@ func quoteFormulas(data []byte) []byte {
 			out = append(out, bytes.ReplaceAll(data[i:i+n], []byte(`"`), []byte(`""`))...)
 			out, i = append(out, '"'), i+n
 		}
-		for i < len(data) && data[i] != ',' && data[i] != '\n' {
+		for i < len(data) && data[i] != ',' && data[i] != '\n' && (data[i] != '\r' || !fields.CR) {
 			out, i = append(out, data[i]), i+1
 		}
 		if i < len(data) {
@@ -215,7 +183,7 @@ func formulaLen(b []byte) int {
 	open, quoted, plain := 0, byte(0), true
 	for i, c := range b {
 		switch {
-		case c == '\n' || c == '\r' && i+1 < len(b) && b[i+1] == '\n' || c == ',' && open <= 0 && quoted == 0:
+		case c == '\n' || c == '\r' || c == ',' && open <= 0 && quoted == 0:
 			if plain || open > 0 || quoted != 0 {
 				return 0
 			}

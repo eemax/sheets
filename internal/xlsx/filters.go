@@ -277,7 +277,7 @@ func (g *filtering) plan(o FilterOptions) (*filterPlan, error) {
 	if o.Table == "" && want.Active() {
 		if row := want.Ref.R2 + 1; !emptyIn(s, grid.Range{R1: row, C1: want.Ref.C1, R2: row, C2: want.Ref.C2}) {
 			what := "row"
-			if analyze.IsTotal(s, row, want.Ref) || totalRow(s, want.Ref, row) {
+			if analyze.IsTotal(g.wb, s, row, grid.Range{R1: want.Ref.R1 + 1, C1: want.Ref.C1, R2: row - 1, C2: want.Ref.C2}) || totalRow(s, want.Ref, row) {
 				what = "the total in row"
 			}
 			res.note("%s %d stands right below the filter: Excel takes it in when someone reapplies the filter there; an empty row between them keeps it out", what, row)
@@ -318,7 +318,7 @@ func (p *filterPlan) goes(sheet string) {
 func (g *filtering) takeBelow(r *grid.Range) int {
 	s, n := g.s, 0
 	for row := r.R2 + 1; row <= s.Used().R2; row++ {
-		if emptyIn(s, grid.Range{R1: row, C1: r.C1, R2: row, C2: r.C2}) || analyze.IsTotal(s, row, *r) || totalRow(s, *r, row) {
+		if emptyIn(s, grid.Range{R1: row, C1: r.C1, R2: row, C2: r.C2}) || analyze.IsTotal(g.wb, s, row, grid.Range{R1: r.R1 + 1, C1: r.C1, R2: row - 1, C2: r.C2}) || totalRow(s, *r, row) {
 			break
 		}
 		if _, ok := g.tableOver(grid.Range{R1: row, C1: r.C1, R2: row, C2: r.C2}); ok {

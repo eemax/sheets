@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"fmt"
 	"path/filepath"
 	"runtime"
@@ -9,6 +10,7 @@ import (
 	"github.com/eemax/sheets/internal/book"
 	"github.com/eemax/sheets/internal/delim"
 	"github.com/eemax/sheets/internal/grid"
+	"github.com/eemax/sheets/internal/undo"
 	"github.com/eemax/sheets/internal/xlsx"
 	"github.com/spf13/cobra"
 )
@@ -19,13 +21,14 @@ type convertResult struct {
 	Sheet    string   `json:"sheet,omitempty"`
 	Rows     int      `json:"rows"`
 	Cols     int      `json:"cols"`
+	Replaced string   `json:"replaced,omitempty"` // what stood at To before, and how to have it back
 	Warnings []string `json:"warnings,omitempty"`
 	DryRun   bool     `json:"dry_run,omitempty"`
 }
 
 func (a *app) convertCmd() *cobra.Command {
 	var sheet, delimiter, like string
-	var bom bool
+	var bom, leave bool
 	cmd := &cobra.Command{
 		Use:   "convert <from> <to>",
 		Short: "Convert between .xlsx and .csv/.tsv",
@@ -51,6 +54,9 @@ to it with only what changed, in the look it had there (950,00 for 900,00).
 A CSV converted to a CSV stays as it is, byte for byte, unless --delimiter or
 --bom asks for another way.
 
+A formula whose result nobody knows has none to write: that is refused, and the cells
+named. --leave-out-unknown leaves their fields empty.
+
 sheets reads, edits and writes CSV files directly too (read, peek, query,
 lint, diff, write, set, sort, replace, ...), keeping their delimiter,
 encoding and line breaks; formatting needs .xlsx.`,
@@ -64,8 +70,11 @@ encoding and line breaks; formatting needs .xlsx.`,
 			if err != nil {
 				return err
 			}
-			wb, err := open(from)
+			wb, err := a.open(from)
 			if err != nil {
+				return err
+			}
+			if err := closed(from, wb); err != nil {
 				return err
 			}
 			res := convertResult{From: from, To: to, DryRun: a.dryRun}
@@ -73,7 +82,7 @@ encoding and line breaks; formatting needs .xlsx.`,
 			var way any // how the CSV file it makes is written
 			switch kind {
 			case "xlsx":
-				if err := idle(cmd, "here: it is about writing a CSV file, and "+to+" is a workbook", "sheet", "delimiter", "bom", "like"); err != nil {
+				if err := idle(cmd, "here: it is about writing a CSV file, and "+to+" is a workbook", "sheet", "delimiter", "bom", "like", "leave-out-unknown"); err != nil {
 					return err
 				}
 				if wb.Format == "xlsx" {
@@ -147,9 +156,19 @@ encoding and line breaks; formatting needs .xlsx.`,
 						res.Warnings = append(res.Warnings, fmt.Sprintf("%s is %s text with characters cut in half, which are written as U+FFFD", like, d.Encoding))
 					}
 				}
-				if out, err = delim.Encode(res.Rows, res.Cols, value, d, orig, wb.Date1904); err != nil {
+				d.Tabs = strings.EqualFold(filepath.Ext(to), ".tsv")
+				var told []string
+				if out, told, err = delim.Encode(res.Rows, res.Cols, value, d, orig, wb.Date1904); err != nil {
 					return fmt.Errorf("%s: %w", to, err)
 				}
+				if len(unknown) > 0 && !leave {
+					return fmt.Errorf("nothing was written: the sheets calculator cannot compute %s, and an empty field would say there is nothing there: %s; open the workbook in Excel and save it, so it stores their results, or --leave-out-unknown to leave them empty",
+						plural(len(unknown), "formula"), listCells(unknown, 8))
+				}
+				if len(untold) > 0 && !leave {
+					return fmt.Errorf("nothing was written: the file holds something in %s that is no value (%s), and an empty field would say there is nothing there; --leave-out-unknown leaves them empty", plural(len(untold), "cell"), listCells(untold, 8))
+				}
+				res.Warnings = append(res.Warnings, told...)
 				d.Plain = false // what is typed there next is written as the file has it
 				way = &d
 				if len(unknown) > 0 {
@@ -163,6 +182,7 @@ encoding and line breaks; formatting needs .xlsx.`,
 					res.Warnings = append(res.Warnings, fmt.Sprintf("wrote sheet %s only; a CSV file holds one sheet (the others: --sheet NAME)", s.Name))
 				}
 			}
+			res.Replaced = a.replaced(to, out)
 			if !a.dryRun {
 				if len(out) > 1<<20 && !a.held {
 					// What was read is done with, and checking what is
@@ -182,6 +202,9 @@ encoding and line breaks; formatting needs .xlsx.`,
 			}
 			a.printDryRun()
 			a.printf("converted %s → %s (%s, %s × %s)\n", from, to, grid.QuoteSheet(res.Sheet), plural(res.Rows, "row"), plural(res.Cols, "col"))
+			if res.Replaced != "" {
+				a.printf("replaced %s\n", res.Replaced)
+			}
 			a.printWarnings(res.Warnings)
 			if kind == "xlsx" {
 				a.hint("sheets fmt %s", shellQuote(to))
@@ -195,8 +218,39 @@ encoding and line breaks; formatting needs .xlsx.`,
 	f.StringVar(&sheet, "sheet", "", "the sheet to write to CSV (default: the first)")
 	f.StringVar(&delimiter, "delimiter", "", `field delimiter for CSV output: ',', ';', '\t' or '|'`)
 	f.StringVar(&like, "like", "", "write the CSV as this one is written: separator, decimal comma, quoting, encoding, line breaks")
+	f.BoolVar(&leave, "leave-out-unknown", false, "write CSV though the results of some formulas are unknown: their fields are empty")
 	f.BoolVar(&bom, "bom", false, "start a UTF-8 CSV with a byte order mark, for Excel")
 	return cmd
+}
+
+// replaced says what stands where a file is to go, and how to take it back; "" for nothing, or
+// the same.
+func (a *app) replaced(path string, by []byte) string {
+	if a.files != nil {
+		return "" // memory: who holds the files has the one before
+	}
+	was, err := xlsx.ReadFile(path)
+	if err != nil || bytes.Equal(was, by) {
+		return ""
+	}
+	what := "a CSV file of " + plural(bytes.Count(was, []byte("\n")), "line")
+	if kind, _ := book.FormatOf(path); kind != "csv" {
+		what = "a file that is no workbook"
+		if names := xlsx.SheetsIn(was); len(names) > 0 {
+			for i, n := range names {
+				names[i] = grid.QuoteSheet(n)
+			}
+			what = "a workbook of " + plural(len(names), "sheet") + " (" + listCells(names, 5) + ")"
+		}
+	}
+	back := "sheets undo " + shellQuote(path) + " brings it back"
+	switch {
+	case undo.Disabled():
+		back = "undo is off, so it is gone"
+	case a.dryRun:
+		back = "nothing is written on a dry run"
+	}
+	return fmt.Sprintf("%s, %s: %s", path, what, back)
 }
 
 // likeFile is the CSV file another is to be written like. own: it is the one

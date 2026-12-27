@@ -38,6 +38,7 @@ type newLine struct {
 func (e *Editor) xfsNow() *xfs {
 	if e.xf == nil {
 		e.xf = newXfs(e.f.beside())
+		e.xf.values = e.values
 	}
 	return e.xf
 }
@@ -410,6 +411,9 @@ func (e *Editor) typedLook(sheet string, row, col int, v input.Value, first bool
 		if err := setText(e.f, sheet, cell, v.Text); err != nil {
 			return err
 		}
+	}
+	if !e.filling {
+		id = e.xfsNow().undated(id, v)
 	}
 	if id, err = e.xfsNow().typed(id, v.Fmt, e.withNumFmt); err != nil {
 		return err

@@ -108,7 +108,7 @@ func Propagate(s *grid.Sheet, cols []Column, fmts []grid.Format, locked []bool) 
 func typed(c Column) grid.Format {
 	switch c.Type {
 	case "integer", "decimal", "currency", "percent", "date", "datetime", "time":
-		return grid.Format{Kind: c.Kind, Symbol: c.Symbol}
+		return grid.Format{Kind: c.Kind, Symbol: c.Symbol, Elapsed: c.Elapsed}
 	}
 	return grid.Format{}
 }

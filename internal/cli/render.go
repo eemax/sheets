@@ -49,7 +49,7 @@ output says so).`,
 			if err := xlsxOnly(args[0], "render draws workbooks with their formatting, which a CSV file does not have; read it with sheets read, or convert it"); err != nil {
 				return err
 			}
-			wb, err := open(args[0])
+			wb, err := a.open(args[0])
 			if err != nil {
 				return err
 			}

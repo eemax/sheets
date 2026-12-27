@@ -124,7 +124,7 @@ func continuations(wb *grid.Workbook, s *grid.Sheet, regs []Region) {
 			reg.Body.R1 = reg.Heading + 1
 		}
 		reg.TotalRow = 0
-		if IsTotal(s, reg.Range.R2, reg.Range) && (reg.Body.Rows() >= 2 || reg.Range.Rows() == 1) {
+		if IsTotal(wb, s, reg.Range.R2, reg.Body) && (reg.Body.Rows() >= 2 || reg.Range.Rows() == 1) {
 			reg.TotalRow = reg.Range.R2
 			reg.Body.R2--
 		}
@@ -262,8 +262,7 @@ func components(s *grid.Sheet) []grid.Range {
 }
 
 var (
-	totalLabel = regexp.MustCompile(`(?i)^\s*(grand\s+)?(total|totals|sum|subtotal|sub-total)\b`)
-	idHeader   = regexp.MustCompile(`(?i)(^|[^a-z])(id|year|yr|fy|code|zip|postal|phone|no\.?|#)([^a-z]|$)`)
+	idHeader = regexp.MustCompile(`(?i)(^|[^a-z])(id|year|yr|fy|code|zip|postal|phone|no\.?|#)([^a-z]|$)`)
 )
 
 // Label returns the header text of a column; numeric labels such as years
@@ -305,7 +304,7 @@ func Classify(wb *grid.Workbook, s *grid.Sheet, b grid.Range) Region {
 		first = reg.HeaderRow + 1
 	}
 	reg.Body = grid.Range{R1: first, C1: b.C1, R2: b.R2, C2: b.C2}
-	if reg.Body.Rows() >= 2 && (IsTotal(s, b.R2, b) || excelTotals(s, b)) {
+	if reg.Body.Rows() >= 2 && (excelTotals(s, b) || IsTotal(wb, s, b.R2, reg.Body)) {
 		reg.TotalRow = b.R2
 		reg.Body.R2--
 	}
@@ -490,29 +489,4 @@ func excelTotals(s *grid.Sheet, b grid.Range) bool {
 		}
 	}
 	return false
-}
-
-// IsTotal tells whether a row sums up the rows of a block: labelled Total, or
-// holding sums and no other number.
-func IsTotal(s *grid.Sheet, row int, b grid.Range) bool {
-	sums, other := 0, 0
-	labelled := false
-	firstSeen := false
-	s.Each(grid.Range{R1: row, C1: b.C1, R2: row, C2: b.C2}, func(_, _ int, c *grid.Cell) {
-		if !firstSeen {
-			firstSeen = true
-			labelled = c.Kind == grid.Text && c.Formula == "" && totalLabel.MatchString(c.Text)
-		}
-		if c.Formula != "" {
-			u := strings.ToUpper(strings.TrimSpace(c.Formula))
-			if strings.HasPrefix(u, "SUM(") || strings.HasPrefix(u, "SUBTOTAL(") {
-				sums++
-				return
-			}
-		}
-		if c.Kind == grid.Number {
-			other++
-		}
-	})
-	return labelled || sums > 0 && other == 0
 }

@@ -61,6 +61,9 @@ func (s *session) leftBehind(before, after []xlsx.Feature) []string {
 			}
 			set, any := false, false
 			for _, g := range after {
+				if g.Kind == xlsx.FeatureTable && strings.EqualFold(g.Sheet, on) && tookFilter(g, s.shiftRef(f.Sheet, f.Where)) {
+					any, set = true, set || strings.HasPrefix(g.Filter, "filter on")
+				}
 				if g.Kind == f.Kind && strings.EqualFold(g.Sheet, on) {
 					any, set = true, set || strings.HasPrefix(g.What, "filter on")
 				}
@@ -131,4 +134,12 @@ func listFew(of []string) string {
 		of = append(of[:few], fmt.Sprintf("%d more", n-few))
 	}
 	return strings.Join(of, ", ")
+}
+
+// tookFilter tells whether a table has the filter a sheet had at a range: from the same
+// header cells, as rows may have come below since.
+func tookFilter(t xlsx.Feature, at string) bool {
+	was, err1 := grid.ParseRange(at)
+	is, err2 := grid.ParseRange(t.FilterAt)
+	return err1 == nil && err2 == nil && t.Filter != "" && was.R1 == is.R1 && was.C1 == is.C1 && was.C2 == is.C2
 }

@@ -149,6 +149,7 @@ func TestThinAsks(t *testing.T) {
 		"GetRowVisible":   rows(),
 		"GetColStyle":     {{"", "A"}, {"", "AB"}},
 		"GetColWidth":     {{"", "A"}, {"", "AB"}},
+		"GetRowHeight":    rows(),
 		"GetMergeCells":   {{""}, {"", true}},
 		"GetSheetList":    {{}},
 		"GetSheetName":    {{0}, {7}},

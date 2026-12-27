@@ -597,7 +597,7 @@ func shownValue(v string, dated, d1904 bool) string {
 		return v
 	}
 	if dated && n >= 1 && n < 2958466 {
-		return grid.FormatTemporal(n, grid.DateTime, d1904)
+		return grid.FormatTemporal(n, grid.Format{Kind: grid.DateTime}, d1904)
 	}
 	return grid.ShowNumber(n)
 }

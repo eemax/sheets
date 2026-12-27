@@ -269,7 +269,7 @@ func (a *app) listNames(file, sheet string) error {
 	if err := xlsxOnly(file, "it holds values only, not names"); err != nil {
 		return err
 	}
-	wb, err := open(file)
+	wb, err := a.open(file)
 	if err != nil {
 		return err
 	}

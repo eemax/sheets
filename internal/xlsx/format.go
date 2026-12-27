@@ -403,6 +403,7 @@ func (fm *formatter) decide(s *grid.Sheet, reg analyze.Region, col analyze.Colum
 		f.Decimals = min(col.Decimals, 2)
 	case grid.Time:
 		f.Decimals = timeSeconds(fm.wb, s, reg.Body, col.Col)
+		f.Elapsed = col.Elapsed
 	}
 	cf.fmt = f
 	return cf

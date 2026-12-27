@@ -68,6 +68,7 @@ func (e *Editor) settleEdits() error {
 	if err != nil {
 		return err
 	}
+	now.values = e.values
 	now.earlier = append(e.earlier, e.effects())
 	now.warnings = e.warnings
 	now.created = e.created

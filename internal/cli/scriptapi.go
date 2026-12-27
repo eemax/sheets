@@ -470,6 +470,9 @@ func (r *jsRange) value(c *grid.Cell, row, col int) any {
 	case c == nil:
 		return ""
 	case c.Pending:
+		if len(r.s.unknown) == 0 {
+			r.s.before = r.s.cells
+		}
 		r.s.unknown[grid.FormatRef(r.sheet.name, grid.Range{R1: row, C1: col, R2: row, C2: col})] = true
 		return nil
 	}
@@ -478,7 +481,12 @@ func (r *jsRange) value(c *grid.Cell, row, col int) any {
 		return c.Num
 	case grid.Bool:
 		return c.Bool
-	case grid.Text, grid.Error:
+	case grid.Error:
+		return c.Text
+	case grid.Text:
+		if _, ok := r.s.read[c.Text]; c.Text != "" && !ok && !readsAsText(c.Text) {
+			r.s.read[c.Text] = grid.FormatRef(r.sheet.name, grid.Range{R1: row, C1: col, R2: row, C2: col})
+		}
 		return c.Text
 	}
 	return ""
@@ -642,6 +650,10 @@ func (s *scriptSession) input(v goja.Value) (input.Value, bool) {
 		}
 		return input.Value{Kind: grid.Number, Num: x}, true
 	case string:
+		if at := s.read[x]; at != "" {
+			s.retyped.text(at, x)
+			s.read[x] = "" // told once
+		}
 		return input.Parse(x, false), true
 	case time.Time:
 		// In UTC, as (serial - 25569) * 86400000 turns serials into Dates.

@@ -47,9 +47,15 @@ type againstResult struct {
 	FeaturesChanged []changedFeature `json:"features_changed"`
 	// Fewer is what neither list looks at (merged cells, protection, macros
 	// and the like), counted: the kinds the new version has less of.
-	Fewer     []xlsx.Fewer     `json:"fewer,omitempty"`
-	Unknown   []unknownValue   `json:"unknown"`
-	Findings  []checkFinding   `json:"findings"`
+	Fewer    []xlsx.Fewer   `json:"fewer,omitempty"`
+	Unknown  []unknownValue `json:"unknown"`
+	Findings []checkFinding `json:"findings"`
+	// NotCompared are the cells whose lines could not be paired: what changed
+	// in them is not known.
+	NotCompared []notCompared `json:"not_compared,omitempty"`
+	// Rounded are computed values that differ past their 15th digit alone,
+	// sheet by sheet: not counted as moved.
+	Rounded   []diff.Rounded   `json:"rounded,omitempty"`
 	MovedRows []movedRows      `json:"moved_rows"`
 	Structure []structureEntry `json:"structure"`
 	// Formats are the new cells whose number format is not their column's,
@@ -79,8 +85,21 @@ type againstSummary struct {
 	FeaturesChanged int `json:"features_changed"`
 	Unknown         int `json:"unknown"`
 	MovedRows       int `json:"moved_rows"`
+	// OnlyOld and OnlyNew are rows that only one version has, and ColsOld and ColsNew
+	// columns, of sheets where both versions have such: whether one became the other
+	// cannot be told, so neither what changed in them.
+	OnlyOld int `json:"rows_only_in_old,omitempty"`
+	OnlyNew int `json:"rows_only_in_new,omitempty"`
+	ColsOld int `json:"columns_only_in_old,omitempty"`
+	ColsNew int `json:"columns_only_in_new,omitempty"`
 	// NewUnlike are new cells whose number format is not their column's.
 	NewUnlike int `json:"new_cells_unlike_column"`
+}
+
+// notCompared is what of a sheet could not be compared.
+type notCompared struct {
+	Sheet string `json:"sheet"`
+	diff.Gap
 }
 
 // changedCell is an input or formula that changed.
@@ -150,6 +169,84 @@ type movedRows struct {
 type structureEntry struct {
 	Change string `json:"change"`
 	Where  string `json:"where"`
+	// Holds is what the lines hold: each of them where only the old version has some and
+	// only the new one others, else the first.
+	Holds []lineHeld `json:"holds,omitempty"`
+}
+
+// lineHeld is a row, or a column by its first cells, and what it holds.
+type lineHeld struct {
+	At    string `json:"at"`
+	Holds string `json:"holds"`
+}
+
+// onlyOne counts the rows and columns of a sheet that only one version has, where both have
+// such, and tells whether they do, of rows and of columns.
+func (r *report) onlyOne(j *job, alone []aloneRow) (rows, cols bool) {
+	held := func(s *grid.Sheet, lines, but []int, w *grid.Workbook) (n int) {
+		for _, l := range lines {
+			if !slices.Contains(but, l) && diff.RowText(w, s, l, 1, s.RowLen(l)) != "" {
+				n++
+			}
+		}
+		return n
+	}
+	s := &r.out.Summary
+	gone, come := held(j.sa, j.rowsRemoved, j.typedOld, r.A.wb), held(j.sb, j.rowsAdded, j.typed, r.B.wb)
+	for _, a := range alone { // a row of a table beside others is one too
+		if a.added {
+			come++
+		} else {
+			gone++
+		}
+	}
+	if gone > 0 && come > 0 {
+		s.OnlyOld, s.OnlyNew, rows = s.OnlyOld+gone, s.OnlyNew+come, true
+	}
+	if gone, come := len(j.colsRemoved), len(j.colsAdded); gone > 0 && come > 0 {
+		s.ColsOld, s.ColsNew, cols = s.ColsOld+gone, s.ColsNew+come, true
+	}
+	return rows, cols
+}
+
+// linesHeld is what the lines from..to hold: all of them, or the first alone.
+func linesHeld(w *grid.Workbook, s *grid.Sheet, from, to int, cols, all bool) (out []lineHeld) {
+	for l := from; l <= to && (all || l == from); l++ {
+		text := ""
+		if cols {
+			text = diff.ColumnText(w, s, l)
+		} else {
+			text = diff.RowText(w, s, l, 1, s.RowLen(l))
+		}
+		if text != "" {
+			out = append(out, lineHeld{lineRange(s.Name, l, l, cols), text})
+		}
+	}
+	return out
+}
+
+// apart says of which lines a count of changes is, "" for all.
+func (s againstSummary) apart() string {
+	switch {
+	case s.OnlyOld > 0 && s.ColsOld > 0:
+		return " in the rows and columns both have"
+	case s.OnlyOld > 0:
+		return " in the rows both have"
+	case s.ColsOld > 0:
+		return " in the columns both have"
+	}
+	return ""
+}
+
+// onlyIn says how many lines only one version has.
+func (s againstSummary) onlyIn() (out []string) {
+	if s.OnlyOld > 0 {
+		out = append(out, countOf(s.OnlyOld, "row")+" only in the old and "+grid.FormatNumber(float64(s.OnlyNew))+" only in the new")
+	}
+	if s.ColsOld > 0 {
+		out = append(out, countOf(s.ColsOld, "column")+" only in the old and "+grid.FormatNumber(float64(s.ColsNew))+" only in the new")
+	}
+	return out
 }
 
 // againstListed bounds the entries text output lists per section; --json
@@ -175,28 +272,11 @@ const (
 func clip(s string) string     { return grid.Truncate(s, againstWidth) }
 func clipNote(s string) string { return grid.Truncate(s, againstNote) }
 
-// tellApart leaves out what two long texts begin with alike, up to the last comma,
-// where cutting them short would show the same of both.
-func tellApart(before, after string, width int) (string, string) {
-	if grid.Truncate(before, width) != grid.Truncate(after, width) || before == after {
-		return before, after
-	}
-	n := 0
-	for n < min(len(before), len(after)) && before[n] == after[n] {
-		n++
-	}
-	if k := strings.LastIndex(before[:n], ", "); k > 0 {
-		n = k + 2
-	} else {
-		return before, after
-	}
-	return "…" + before[n:], "…" + after[n:]
-}
-
-// change shows a value or formula before and after, each cut.
+// change shows a value or formula before and after, each cut; from where they
+// differ, when the cut would show the same of both.
 func change(before, after string) string {
-	before, after = tellApart(before, after, againstWidth)
-	return orEmpty(clip(before)) + " → " + orEmpty(clip(after))
+	before, after = grid.CutApart(before, after, againstWidth)
+	return orEmpty(before) + " → " + orEmpty(after)
 }
 
 // cellAt names a cell: Sheet!A1.
@@ -211,10 +291,13 @@ type valueOf struct {
 	cell grid.Cell
 	// num is a number as the 1900 date system counts it: a date in a 1904
 	// workbook is 1,462 days earlier by its serial, which says nothing of
-	// the date. shift is what was added to the stored number for that.
+	// the date.
 	num   float64
-	shift float64
 	known bool
+	// mac tells that the workbook counts dates from 1904; format is the
+	// cell's number format.
+	mac    bool
+	format grid.Format
 }
 
 // epochDays are the days between the 1900 and the 1904 date systems.
@@ -243,22 +326,22 @@ func bare(wb *grid.Workbook, s *grid.Sheet, row, col int) valueOf {
 	if c.Pending {
 		return valueOf{}
 	}
-	v := valueOf{cell: *c, num: c.Num, known: true}
-	if c.Kind == grid.Number && wb.Date1904 {
-		if f := wb.FormatOf(c); f.Kind == grid.Date || f.Kind == grid.DateTime {
-			v.num += epochDays
-			v.shift = epochDays
-		}
-	}
-	return v
+	return numbered(wb, c, valueOf{cell: *c, num: c.Num, known: true})
 }
 
 // valueFrom reads a cell that holds a value.
 func valueFrom(wb *grid.Workbook, c *grid.Cell) valueOf {
-	v := valueOf{text: valueText(wb, c), cell: *c, num: c.Num, known: true}
-	if f := wb.FormatOf(c); c.Kind == grid.Number && wb.Date1904 && (f.Kind == grid.Date || f.Kind == grid.DateTime) {
-		v.num += epochDays
-		v.shift = epochDays
+	return numbered(wb, c, valueOf{text: valueText(wb, c), cell: *c, num: c.Num, known: true})
+}
+
+// numbered completes a value with how its workbook counts dates.
+func numbered(wb *grid.Workbook, c *grid.Cell, v valueOf) valueOf {
+	v.mac = wb.Date1904
+	if c.Kind == grid.Number {
+		v.format = wb.FormatOf(c)
+		if v.mac && (v.format.Kind == grid.Date || v.format.Kind == grid.DateTime) {
+			v.num += epochDays
+		}
 	}
 	return v
 }
@@ -295,11 +378,13 @@ func sameValues(a, b valueOf, exact bool) bool {
 	}
 	switch x.Kind {
 	case grid.Number:
-		if exact && a.shift == b.shift {
-			return x.Num == y.Num
+		if a.mac == b.mac {
+			return x.Num == y.Num || !exact && grid.SameButRounding(x.Num, y.Num)
 		}
-		d := math.Abs(a.num - b.num)
-		return d <= 5e-15*math.Max(math.Abs(a.num), math.Abs(b.num)) || d < 1e-15
+		if exact && a.num == x.Num && b.num == y.Num {
+			return x.Num == y.Num // no date
+		}
+		return grid.SameButRounding(a.num, b.num)
 	case grid.Text, grid.Error:
 		return x.Text == y.Text
 	case grid.Bool:
@@ -308,12 +393,12 @@ func sameValues(a, b valueOf, exact bool) bool {
 	return true
 }
 
-// inputTexts show two inputs that differ as they read: when both read the
-// same (a number differing past the digits its format shows), by the digits
-// the file stores.
-func inputTexts(a, b valueOf) (string, string) {
-	if a.text == b.text && a.cell.Kind == grid.Number && b.cell.Kind == grid.Number {
-		return strconv.FormatFloat(a.cell.Num, 'g', -1, 64), strconv.FormatFloat(b.cell.Num, 'g', -1, 64)
+// textsApart shows two values that differ so that they can be told apart: when
+// both read the same, a number with all that its format hides (the time of a
+// date, digits past the 15th).
+func textsApart(a, b valueOf) (string, string) {
+	if a.text == b.text && a.known && b.known && a.cell.Kind == grid.Number && b.cell.Kind == grid.Number {
+		return grid.NumbersApart(a.cell.Num, a.format, a.mac, b.cell.Num, b.format, b.mac)
 	}
 	return a.text, b.text
 }
@@ -387,7 +472,7 @@ func (a *app) readSide(path string, cr *xlsx.CheckResult) (*sideOf, error) {
 	}
 	if kind == "csv" {
 		x.csv = true
-		x.wb, err = open(path)
+		x.wb, err = a.open(path)
 		return x, err
 	}
 	if x.data, err = xlsx.Peek(path); err != nil {
@@ -836,6 +921,9 @@ type lineEdit struct {
 	sheet                  string
 	rowsRemoved, rowsAdded [][2]int
 	colsRemoved, colsAdded [][2]int
+	// colsMoved are columns taken out and put in elsewhere, one after the
+	// other, each numbered as the columns kept stand when it goes: from, to.
+	colsMoved [][2]int
 	// movedOld and movedNew span the rows a sort moved (as numbered before
 	// and now; zero when none moved), with the rows removed or added joining
 	// them. Where rows were added or removed within them cannot be told: the
@@ -939,7 +1027,9 @@ func lineRange(sheet string, from, to int, cols bool) string {
 // typed says of the pair (the old row, the new, and whether no row kept
 // follows them) that the new row is cells typed in where the old row was
 // removed (typed rows are left unpaired: removed, and the cells typed in).
-func pairReplaced(rows []diff.Pair, typed func(o, n int, last bool) bool) []diff.Pair {
+// Where a sort moved the rows (sorted) a place says nothing: rows that share too
+// little to be known again are the ones removed and the ones added.
+func pairReplaced(rows []diff.Pair, sorted bool, typed func(o, n int, last bool) bool) []diff.Pair {
 	var out []diff.Pair
 	for i := 0; i < len(rows); {
 		if rows[i].Old != 0 && rows[i].New != 0 {
@@ -957,7 +1047,7 @@ func pairReplaced(rows []diff.Pair, typed func(o, n int, last bool) bool) []diff
 		}
 		n := min(len(olds), len(news))
 		for k := 0; k < n; k++ {
-			if typed != nil && typed(olds[k], news[k], i >= len(rows)) {
+			if typed != nil && typed(olds[k], news[k], i >= len(rows)) || sorted {
 				out = append(out, diff.Pair{Old: olds[k]}, diff.Pair{New: news[k]})
 				continue
 			}
@@ -1672,6 +1762,7 @@ func (r *report) cutCells(j *job) bool {
 		j.rows = append(j.rows, diff.Pair{Old: row, New: row})
 	}
 	j.cols, j.colsAdded, j.colsRemoved, j.moved, j.blocks, j.heldCols = nil, nil, nil, nil, nil, nil
+	j.colsMoved, j.crowded = nil, false
 	for col := 1; col <= max(ua.C2, ub.C2); col++ {
 		j.cols = append(j.cols, [2]int{col, col})
 	}
@@ -1718,6 +1809,10 @@ type job struct {
 	rows                                           []diff.Pair
 	cols                                           [][2]int
 	rowsAdded, rowsRemoved, colsAdded, colsRemoved []int
+	// colsMoved are the columns that moved among the others; crowded is
+	// diff.SheetPair's.
+	colsMoved []diff.ColsMoved
+	crowded   bool
 	// typed are the rows (as numbered now) whose cells were typed in where
 	// a row was removed: no row added, their cells changed from empty;
 	// typedOld the rows removed (as numbered before) whose places they took.
@@ -1803,7 +1898,7 @@ func rowBlank(s *grid.Sheet, row int, cols [][2]int, pick int) bool {
 // rows a sort moved and changed paired, the lines added and removed.
 func (r *report) prepare(p diff.SheetPair) *job {
 	sa, sb := p.Old, p.New
-	j := &job{sa: sa, sb: sb}
+	j := &job{sa: sa, sb: sb, colsMoved: p.ColsMoved, crowded: p.Crowded}
 	inBlock := map[int]bool{}
 	for _, b := range p.Blocks {
 		for _, c := range b.Cols {
@@ -1820,6 +1915,7 @@ func (r *report) prepare(p diff.SheetPair) *job {
 			j.cols = append(j.cols, [2]int{c.Old, c.New})
 		}
 	}
+	sort.Slice(j.cols, func(x, y int) bool { return j.cols[x][1] < j.cols[y][1] }) // those that moved come last
 	// A row removed and a row added in the same place at the end are the row
 	// removed and cells typed in where it was, when the new row holds none of
 	// what the old one did and the old one held a cell it does not (a row
@@ -1831,7 +1927,7 @@ func (r *report) prepare(p diff.SheetPair) *job {
 	// no count of the cells cleared stands for that, in a table of two columns
 	// there is one.
 	typed, typedFrom := map[int]bool{}, map[int]bool{}
-	p.Rows = pairReplaced(p.Rows, func(o, n int, last bool) bool {
+	p.Rows = pairReplaced(p.Rows, len(p.Moved) > 0, func(o, n int, last bool) bool {
 		if !last || len(p.Blocks) > 0 {
 			return false
 		}
@@ -1881,7 +1977,7 @@ func (r *report) prepare(p diff.SheetPair) *job {
 		}
 	}
 	p.Rows = r.pairSpilled(sa, sb, p.Rows)
-	if len(p.Blocks) == 0 && len(j.colsAdded)+len(j.colsRemoved) == 0 {
+	if len(p.Blocks) == 0 && len(j.colsAdded)+len(j.colsRemoved)+len(j.colsMoved) == 0 {
 		if p.Rows = r.pasted(j, p.Rows); len(j.pasted) > 0 {
 			p.Moved = nil // the rows cut and pasted, not sorted
 		}
@@ -1899,7 +1995,7 @@ func (r *report) prepare(p diff.SheetPair) *job {
 			}
 			bj.c2 = max(bj.c2, c.New)
 		}
-		bj.rows = r.pairAlike(sa, sb, pairReplaced(b.Rows, nil), bj.cols)
+		bj.rows = r.pairAlike(sa, sb, pairReplaced(b.Rows, len(b.Moved) > 0, nil), bj.cols)
 		bj.moved = diff.MovedRows(bj.rows, func(q diff.Pair) bool {
 			return rowBlank(sa, q.Old, bj.cols, 0) && rowBlank(sb, q.New, bj.cols, 1)
 		})
@@ -2308,7 +2404,51 @@ func (j *job) edit() lineEdit {
 	}
 	spanOld, spanNew = spanWith(spanOld, j.rowsRemoved), spanWith(spanNew, j.rowsAdded)
 	return lineEdit{sheet: j.sb.Name, rowsRemoved: runs(j.rowsRemoved), rowsAdded: runs(j.rowsAdded),
-		colsRemoved: runs(j.colsRemoved), colsAdded: runs(j.colsAdded), movedOld: spanOld, movedNew: spanNew, cut: j.cut}
+		colsRemoved: runs(j.colsRemoved), colsAdded: runs(j.colsAdded), colsMoved: j.columnMoves(), movedOld: spanOld, movedNew: spanNew, cut: j.cut}
+}
+
+// columnMoves gives the columns that moved as steps, each a column taken out
+// and put in elsewhere, numbered as they stand then: after the columns removed
+// went, before those added came.
+func (j *job) columnMoves() [][2]int {
+	if len(j.colsMoved) == 0 {
+		return nil
+	}
+	var pairs [][2]int
+	pairs = append(pairs, j.cols...)
+	for _, b := range j.blocks {
+		pairs = append(pairs, b.cols...)
+	}
+	sort.Slice(pairs, func(x, y int) bool { return pairs[x][1] < pairs[y][1] })
+	order := make([]int, len(pairs)) // the old columns, as they stand
+	for i, p := range pairs {
+		order[i] = p[0]
+	}
+	sort.Ints(order)
+	moved := map[int]bool{}
+	for _, m := range j.colsMoved {
+		for k := 0; k < m.Cols; k++ {
+			moved[m.From+k] = true
+		}
+	}
+	var steps [][2]int
+	for i, p := range pairs {
+		if !moved[p[0]] {
+			continue
+		}
+		// Next to the column on its left, which is in its place by now.
+		from := slices.Index(order, p[0])
+		order = slices.Delete(order, from, from+1)
+		to := 0
+		if i > 0 {
+			to = slices.Index(order, pairs[i-1][0]) + 1
+		}
+		order = slices.Insert(order, to, p[0])
+		if from != to {
+			steps = append(steps, [2]int{from + 1, to + 1})
+		}
+	}
+	return steps
 }
 
 // movedRange names rows that moved: whole rows, or the columns c1..c2 of
@@ -2333,22 +2473,32 @@ func (r *report) record(j *job) []removal {
 		}
 		return g
 	}
+	alone := j.aloneInBlocks()
+	eachRow, eachCol := r.onlyOne(j, alone)
 	for _, run := range runs(j.rowsAdded) {
 		w := lineRange(sb.Name, run[0], run[1], false)
-		out.Structure = append(out.Structure, structureEntry{map[bool]string{true: "row added", false: "rows added"}[run[0] == run[1]], w})
+		out.Structure = append(out.Structure, structureEntry{map[bool]string{true: "row added", false: "rows added"}[run[0] == run[1]], w, linesHeld(r.B.wb, sb, run[0], run[1], false, eachRow)})
 		r.added(sb.Name, grid.Range{R1: run[0], C1: 1, R2: run[1], C2: grid.MaxCols}, "rows added: "+w, false)
 	}
 	for _, run := range runs(j.rowsRemoved) {
-		out.Structure = append(out.Structure, structureEntry{map[bool]string{true: "row removed", false: "rows removed"}[run[0] == run[1]], lineRange(sa.Name, run[0], run[1], false) + " in " + A.path})
+		out.Structure = append(out.Structure, structureEntry{map[bool]string{true: "row removed", false: "rows removed"}[run[0] == run[1]], lineRange(sa.Name, run[0], run[1], false) + " in " + A.path, linesHeld(A.wb, sa, run[0], run[1], false, eachRow)})
 	}
 	for _, run := range runs(j.colsAdded) {
 		w := lineRange(sb.Name, run[0], run[1], true)
-		out.Structure = append(out.Structure, structureEntry{map[bool]string{true: "column added", false: "columns added"}[run[0] == run[1]], w})
+		out.Structure = append(out.Structure, structureEntry{map[bool]string{true: "column added", false: "columns added"}[run[0] == run[1]], w, linesHeld(r.B.wb, sb, run[0], run[1], true, eachCol)})
 		r.added(sb.Name, grid.Range{R1: 1, C1: run[0], R2: grid.MaxRows, C2: run[1]}, "columns added: "+w, true)
 	}
 	for _, run := range runs(j.colsRemoved) {
-		out.Structure = append(out.Structure, structureEntry{map[bool]string{true: "column removed", false: "columns removed"}[run[0] == run[1]], lineRange(sa.Name, run[0], run[1], true) + " in " + A.path})
+		out.Structure = append(out.Structure, structureEntry{map[bool]string{true: "column removed", false: "columns removed"}[run[0] == run[1]], lineRange(sa.Name, run[0], run[1], true) + " in " + A.path, linesHeld(A.wb, sa, run[0], run[1], true, eachCol)})
 	}
+	for _, m := range j.colsMoved {
+		w := lineRange(sb.Name, m.To, m.To+m.Cols-1, true)
+		_, was, _ := strings.Cut(lineRange("X", m.From, m.From+m.Cols-1, true), "!")
+		out.Structure = append(out.Structure, structureEntry{Change: map[bool]string{true: "column moved", false: "columns moved"}[m.Cols == 1], Where: w + ", was " + was + " in " + A.path})
+		// What reads the columns between by their place reads others now.
+		r.structural(sb.Name, grid.Range{R1: 1, C1: min(m.From, m.To), R2: grid.MaxRows, C2: min(max(m.From, m.To)+m.Cols-1, grid.MaxCols)}, "columns moved: "+w+" (was "+was+")")
+	}
+	r.blockRows(j, alone)
 	if len(j.rowsRemoved) > 0 {
 		removals = append(removals, removalOf(j.rowsRemoved, false))
 	}
@@ -2472,6 +2622,84 @@ func (r *report) record(j *job) []removal {
 	return removals
 }
 
+// aloneRow is a row that only one version has in columns whose rows moved on their own.
+type aloneRow struct {
+	added  bool
+	row    int
+	c1, c2 int // as its version has them
+}
+
+// aloneInBlocks finds the rows that only one version has in columns whose rows moved on their
+// own, where the rest of the sheet has the row in both.
+func (j *job) aloneInBlocks() (out []aloneRow) {
+	gone, come := map[int]bool{}, map[int]bool{}
+	for _, n := range j.rowsRemoved {
+		gone[n] = true
+	}
+	for _, n := range j.rowsAdded {
+		come[n] = true
+	}
+	for _, b := range j.blocks {
+		o1, o2 := b.cols[0][0], b.cols[0][0]
+		for _, c := range b.cols {
+			o1, o2 = min(o1, c[0]), max(o2, c[0])
+		}
+		for _, q := range b.rows {
+			switch {
+			case q.New == 0 && !gone[q.Old] && !rowBlank(j.sa, q.Old, b.cols, 0):
+				out = append(out, aloneRow{row: q.Old, c1: o1, c2: o2})
+			case q.Old == 0 && !come[q.New] && !rowBlank(j.sb, q.New, b.cols, 1):
+				out = append(out, aloneRow{added: true, row: q.New, c1: b.c1, c2: b.c2})
+			}
+		}
+	}
+	return out
+}
+
+// blockRows tells of the rows aloneInBlocks finds, with what each holds.
+func (r *report) blockRows(j *job, alone []aloneRow) {
+	for _, a := range alone {
+		w, s, change, in := r.A.wb, j.sa, "row removed", " in "+r.A.path
+		if a.added {
+			w, s, change, in = r.B.wb, j.sb, "row added", ""
+		}
+		at := movedRange(s.Name, a.row, a.row, a.c1, a.c2)
+		e := structureEntry{Change: change, Where: at + in}
+		if text := diff.RowText(w, s, a.row, a.c1, a.c2); text != "" {
+			e.Holds = []lineHeld{{at, text}}
+		}
+		r.out.Structure = append(r.out.Structure, e)
+	}
+}
+
+// notCompared notes what of a sheet its pairing leaves without comparison.
+func (r *report) notCompared(j *job) {
+	p := diff.SheetPair{Old: j.sa, New: j.sb, Crowded: j.crowded, Blocks: make([]diff.Block, len(j.blocks))}
+	for _, q := range j.rows {
+		if q.Old == 0 && slices.Contains(j.typed, q.New) || q.New == 0 && slices.Contains(j.typedOld, q.Old) {
+			continue // compared, cell by cell
+		}
+		p.Rows = append(p.Rows, q)
+	}
+	for _, c := range j.cols {
+		p.Cols = append(p.Cols, diff.Pair{Old: c[0], New: c[1]})
+	}
+	for _, b := range j.blocks {
+		for _, c := range b.cols {
+			p.Cols = append(p.Cols, diff.Pair{Old: c[0], New: c[1]})
+		}
+	}
+	for _, c := range j.colsRemoved {
+		p.Cols = append(p.Cols, diff.Pair{Old: c})
+	}
+	for _, c := range j.colsAdded {
+		p.Cols = append(p.Cols, diff.Pair{New: c})
+	}
+	for _, g := range diff.NotCompared(p) {
+		r.out.NotCompared = append(r.out.NotCompared, notCompared{j.sb.Name, g})
+	}
+}
+
 // readsOthers tells whether a sheet's formulas name one of the sheets
 // (lower-cased) other than its own.
 func readsOthers(s *grid.Sheet, sheets map[string]bool) bool {
@@ -2513,17 +2741,18 @@ func (r *report) compare() {
 	for i, p := range al.Sheets {
 		switch {
 		case p.Old == nil:
-			out.Structure = append(out.Structure, structureEntry{"sheet added", grid.QuoteSheet(p.New.Name)})
+			out.Structure = append(out.Structure, structureEntry{Change: "sheet added", Where: grid.QuoteSheet(p.New.Name)})
 			if u := p.New.Used(); !u.Empty() {
 				r.structural(p.New.Name, u, "sheet added: "+grid.QuoteSheet(p.New.Name))
 			}
 		case p.New == nil:
-			out.Structure = append(out.Structure, structureEntry{"sheet removed", grid.QuoteSheet(p.Old.Name)})
+			out.Structure = append(out.Structure, structureEntry{Change: "sheet removed", Where: grid.QuoteSheet(p.Old.Name)})
 		default:
 			if p.Old.Name != p.New.Name && !out.ValuesOnly {
-				out.Structure = append(out.Structure, structureEntry{"sheet renamed", grid.QuoteSheet(p.Old.Name) + " → " + grid.QuoteSheet(p.New.Name)})
+				out.Structure = append(out.Structure, structureEntry{Change: "sheet renamed", Where: grid.QuoteSheet(p.Old.Name) + " → " + grid.QuoteSheet(p.New.Name)})
 			}
 			removals = append(removals, r.record(jobs[i])...)
+			r.notCompared(jobs[i])
 		}
 	}
 	if r.te != nil {
@@ -2692,17 +2921,17 @@ func (r *report) compare() {
 		o, ok := old[key]
 		switch {
 		case !ok:
-			out.Structure = append(out.Structure, structureEntry{"name added", n.Name + " = " + n.Ref})
+			out.Structure = append(out.Structure, structureEntry{Change: "name added", Where: n.Name + " = " + n.Ref})
 			using(n.Name, "name "+n.Name+" added")
 		case r.asWhole(wasRef[key], o.Ref, n.Ref, "", "", "") != "":
-			out.Structure = append(out.Structure, structureEntry{"name perhaps not right", n.Name + " = " + r.asWhole(wasRef[key], o.Ref, n.Ref, "", "", "")})
+			out.Structure = append(out.Structure, structureEntry{Change: "name perhaps not right", Where: n.Name + " = " + r.asWhole(wasRef[key], o.Ref, n.Ref, "", "", "")})
 			if !strings.EqualFold(wasRef[key], n.Ref) && !r.sameRef(o.Ref, n.Ref) {
 				using(n.Name, "name "+n.Name+" changed")
 			}
 		case strings.EqualFold(wasRef[key], n.Ref) && !strings.EqualFold(o.Ref, n.Ref):
 			// As it was, though a table column added or removed moved the cells.
 			if want := r.replayed(o.Ref, ""); !strings.EqualFold(want, n.Ref) && !r.asTaken(wasRef[key], "", "") {
-				out.Structure = append(out.Structure, structureEntry{"name not rewritten", n.Name + " = " + n.Ref + ": its reference is as it was, though " + tableMoved + " it refers to: Excel writes " + want})
+				out.Structure = append(out.Structure, structureEntry{Change: "name not rewritten", Where: n.Name + " = " + n.Ref + ": its reference is as it was, though " + tableMoved + " it refers to: Excel writes " + want})
 				using(n.Name, "name "+n.Name+" not rewritten (Excel writes "+want+")")
 			}
 		case strings.EqualFold(o.Ref, n.Ref):
@@ -2711,18 +2940,18 @@ func (r *report) compare() {
 			// insert_rows), as a formula left as it was is flagged.
 			if want, ok := r.stale(o.Ref, ""); ok {
 				why := strings.ReplaceAll(strings.ReplaceAll(r.staleWhy(o.Ref, ""), "what it reads", "what it refers to"), "the cells it reads", "the cells it refers to")
-				out.Structure = append(out.Structure, structureEntry{"name not rewritten", n.Name + " = " + n.Ref + ": its reference is as it was, though " + why + ": Excel writes " + want})
+				out.Structure = append(out.Structure, structureEntry{Change: "name not rewritten", Where: n.Name + " = " + n.Ref + ": its reference is as it was, though " + why + ": Excel writes " + want})
 				using(n.Name, "name "+n.Name+" not rewritten (Excel writes "+want+")")
 			}
 		case !r.sameRef(o.Ref, n.Ref):
-			out.Structure = append(out.Structure, structureEntry{"name changed", n.Name + ": " + wasRef[key] + " → " + n.Ref})
+			out.Structure = append(out.Structure, structureEntry{Change: "name changed", Where: n.Name + ": " + wasRef[key] + " → " + n.Ref})
 			using(n.Name, "name "+n.Name+" changed")
 		}
 	}
 	for _, n := range A.wb.Names {
 		if !seen[strings.ToLower(r.renamed[strings.ToLower(n.Scope)]+"!"+n.Name)] {
 			// Excel leaves the formulas using it as they were, now #NAME?.
-			out.Structure = append(out.Structure, structureEntry{"name removed", n.Name + " = " + wasRef[strings.ToLower(r.renamed[strings.ToLower(n.Scope)]+"!"+n.Name)]})
+			out.Structure = append(out.Structure, structureEntry{Change: "name removed", Where: n.Name + " = " + wasRef[strings.ToLower(r.renamed[strings.ToLower(n.Scope)]+"!"+n.Name)]})
 			using(n.Name, "name "+n.Name+" removed")
 		}
 	}
@@ -2822,7 +3051,7 @@ func (r *report) align() (diff.Alignment, []*job) {
 					from = f.What
 				}
 			}
-			out.Structure = append(out.Structure, structureEntry{"table renamed", from + " → " + rn[1]})
+			out.Structure = append(out.Structure, structureEntry{Change: "table renamed", Where: from + " → " + rn[1]})
 		}
 		// One made: of cells that were there, or with a sheet copied.
 		had := map[string]bool{}
@@ -2836,7 +3065,7 @@ func (r *report) align() (diff.Alignment, []*job) {
 		}
 		for _, f := range r.fb {
 			if f.Kind == xlsx.FeatureTable && !had[strings.ToLower(f.What)] {
-				out.Structure = append(out.Structure, structureEntry{"Excel table added", f.What + " (" + grid.QuoteSheet(f.Sheet) + "!" + f.Where + ")"})
+				out.Structure = append(out.Structure, structureEntry{Change: "Excel table added", Where: f.What + " (" + grid.QuoteSheet(f.Sheet) + "!" + f.Where + ")"})
 			}
 		}
 	}
@@ -3356,7 +3585,7 @@ func (h *held) add(v valueOf) {
 		return
 	case v.cell.Kind == grid.Number:
 		n := v.num
-		h.shifted = h.shifted || v.shift != 0
+		h.shifted = h.shifted || v.num != v.cell.Num
 		// A MAX or a MIN compares what the file stores (in a 1904 workbook, a
 		// date's serial is not the one the 1900 system counts).
 		if raw := v.cell.Num; h.numbers == 0 || raw > h.hi {
@@ -3531,7 +3760,7 @@ func (r *report) cell(sa *grid.Sheet, ra, ca int, sb *grid.Sheet, rb, cb int) {
 	va, vb := value(A.wb, sa, ra, ca), value(B.wb, sb, rb, cb)
 	if r.out.ValuesOnly {
 		if va.known && vb.known && !sameInputs(va, vb) {
-			before, after := inputTexts(va, vb)
+			before, after := textsApart(va, vb)
 			out.Changed = append(out.Changed, changedCell{Cell: here, Was: was, Kind: "value", Before: before, After: after})
 		}
 		return
@@ -3576,6 +3805,7 @@ func (r *report) cell(sa *grid.Sheet, ra, ca int, sb *grid.Sheet, rb, cb int) {
 		case !va.known || !vb.known:
 			out.Unknown = append(out.Unknown, unknownValue{Cell: here, Was: was, Before: va.text, After: vb.text, Why: unknownWhy()})
 		case xe || !sameResults(va, vb):
+			va.text, vb.text = textsApart(va, vb)
 			r.candidates = append(r.candidates, candidate{at: at, old: from, before: va, after: vb, was: was, note: note(), cause: "formula " + here})
 		default:
 			// It holds the value it held: what follows it did not move for it.
@@ -3588,7 +3818,7 @@ func (r *report) cell(sa *grid.Sheet, ra, ca int, sb *grid.Sheet, rb, cb int) {
 	case !ka && !kb:
 		// Inputs.
 		if (xe != ye) || !sameInputs(va, vb) {
-			before, after := inputTexts(va, vb)
+			before, after := textsApart(va, vb)
 			out.Changed = append(out.Changed, changedCell{Cell: here, Was: was, Kind: "input", Before: before, After: after})
 			r.cause(sb.Name, one, "input "+here)
 		}
@@ -3638,7 +3868,16 @@ func (r *report) cell(sa *grid.Sheet, ra, ca int, sb *grid.Sheet, rb, cb int) {
 			f, ok := r.replay(x.Formula, sb.Name, false)
 			return ok && r.regrew(x.Formula, f, y.Formula, sa.Name, sb.Name)
 		}
-		if pa != pb && !r.adjusted(folded(x.Formula), sb.Name, folded(y.Formula), rb, cb) && !grew() {
+		// A sort writes a formula again for its new row, as a copy of it: only
+		// the columns it reads went elsewhere.
+		copied := func() bool {
+			if !r.anyLines {
+				return false
+			}
+			k, _ := formula.Pattern(folded(r.colsLined(r.renamedIn(x.Formula), sb.Name, "")), ra, cb)
+			return k == pb
+		}
+		if pa != pb && !r.adjusted(folded(x.Formula), sb.Name, folded(y.Formula), rb, cb) && !copied() && !grew() {
 			old := r.formulaAt(sa.Name, ra, ca, x.Formula)
 			c := changedCell{Cell: here, Was: was, Kind: "formula", Before: before(old), After: repr(y, vb, B.wb, sb, rb, cb)}
 			// The rows around it keep what Excel would have written for the
@@ -3680,12 +3919,16 @@ func (r *report) cell(sa *grid.Sheet, ra, ca int, sb *grid.Sheet, rb, cb int) {
 		}
 	case ka && !kb:
 		// A value where an array's result was.
-		out.Changed = append(out.Changed, changedCell{Cell: here, Was: was, Kind: "input", Before: va.text, After: vb.text})
+		before, after := textsApart(va, vb)
+		out.Changed = append(out.Changed, changedCell{Cell: here, Was: was, Kind: "input", Before: before, After: after})
 		r.cause(sb.Name, one, "input "+here)
 		return
 	}
 	// A computed value, its formula unchanged: did it move?
 	if va.known && vb.known && sameResults(va, vb) {
+		if va.cell.Kind == grid.Number && va.mac == vb.mac && va.cell.Num != vb.cell.Num {
+			r.rounded(sb.Name, grid.CellName(rb, cb), va, vb)
+		}
 		if len(B.differ) > 0 {
 			if d, ok := B.differ[strings.ToLower(here)]; ok {
 				// It holds what it held, a result the sheets calculator
@@ -3711,7 +3954,19 @@ func (r *report) cell(sa *grid.Sheet, ra, ca int, sb *grid.Sheet, rb, cb int) {
 		r.unknownWhy = append(r.unknownWhy, here+", whose value sheets cannot know ("+why+")")
 		return
 	}
+	va.text, vb.text = textsApart(va, vb)
 	r.candidates = append(r.candidates, candidate{at: at, old: from, before: va, after: vb, was: was, note: note(), via: via, shift: shift})
+}
+
+// rounded notes a computed value that differs past its 15th digit alone.
+func (r *report) rounded(sheet, cell string, a, b valueOf) {
+	k := len(r.out.Rounded) - 1
+	if k < 0 || r.out.Rounded[k].Sheet != sheet {
+		before, after := textsApart(a, b)
+		r.out.Rounded = append(r.out.Rounded, diff.Rounded{Sheet: sheet, First: cell, Old: before, New: after})
+		k++
+	}
+	r.out.Rounded[k].Cells++
 }
 
 // holding notes that a formula of the new version holds the value it held
@@ -3779,7 +4034,7 @@ func within(run, span [2]int) bool {
 func (r *report) setEdits(edits []lineEdit) {
 	r.edits, r.anyLines, r.anyCut = edits, false, false
 	for _, e := range edits {
-		if len(e.rowsRemoved)+len(e.rowsAdded)+len(e.colsRemoved)+len(e.colsAdded) > 0 {
+		if len(e.rowsRemoved)+len(e.rowsAdded)+len(e.colsRemoved)+len(e.colsAdded)+len(e.colsMoved) > 0 {
 			r.anyLines = true
 		}
 		r.anyCut = r.anyCut || len(e.cut) > 0
@@ -3842,7 +4097,26 @@ func (r *report) lined(f, home string, sure bool, skip string) string {
 			removed, added = outside(removed, e.movedOld), outside(added, e.movedNew)
 		}
 		f = shiftLines(f, home, e.sheet, false, removed, added)
-		f = shiftLines(f, home, e.sheet, true, e.colsRemoved, e.colsAdded)
+	}
+	return r.colsLined(f, home, skip)
+}
+
+// colsLined rewrites a formula for the columns added, removed and moved, as
+// shifted.
+func (r *report) colsLined(f, home, skip string) string {
+	for _, e := range r.edits {
+		if skip != "" && strings.EqualFold(e.sheet, skip) {
+			continue
+		}
+		if len(e.colsMoved) == 0 || !mentions(f, home, e.sheet) {
+			f = shiftLines(f, home, e.sheet, true, e.colsRemoved, e.colsAdded)
+			continue
+		}
+		f = shiftLines(f, home, e.sheet, true, e.colsRemoved, nil)
+		for _, m := range e.colsMoved {
+			f = moveColumn(f, home, e.sheet, m[0], m[1])
+		}
+		f = shiftLines(f, home, e.sheet, true, nil, e.colsAdded)
 	}
 	return f
 }
@@ -4542,9 +4816,23 @@ func (e lineEdit) image(lo, hi int, cols bool) (int, int, bool) {
 		}
 	}
 	at := func(n int) int {
+		gone := 0
 		for _, run := range removed {
 			if run[1] < n {
-				n -= run[1] - run[0] + 1
+				gone += run[1] - run[0] + 1
+			}
+		}
+		n -= gone
+		if cols {
+			for _, m := range e.colsMoved {
+				switch {
+				case n == m[0]:
+					n = m[1]
+				case n > m[0] && n <= m[1]:
+					n--
+				case n < m[0] && n >= m[1]:
+					n++
+				}
 			}
 		}
 		for _, run := range added {
@@ -4555,6 +4843,16 @@ func (e lineEdit) image(lo, hi int, cols bool) (int, int, bool) {
 		return n
 	}
 	a, b := at(lo), at(hi)
+	if cols && len(e.colsMoved) > 0 {
+		if hi-lo > 100 {
+			return 0, 0, false
+		}
+		for n := lo; n <= hi; n++ {
+			if at(n) != a+n-lo {
+				return 0, 0, false // not the columns they were, or in another order
+			}
+		}
+	}
 	for _, run := range added {
 		if run[1] >= a && run[0] <= b {
 			return 0, 0, false
@@ -4783,6 +5081,9 @@ func (r *report) unknownSources(tr *xlsx.Tracer) []xlsx.Source {
 // of zeros could exit 1 with its reason far down. Never nil.
 func againstFails(r *againstResult, threshold lint.Severity) []string {
 	out := []string{}
+	if n := len(r.NotCompared); n > 0 {
+		out = append(out, "not all of "+grid.QuoteSheet(r.NotCompared[0].Sheet)+" could be compared")
+	}
 	if n := len(r.Unexplained); n > 0 {
 		out = append(out, countOf(n, "value")+" moved with nothing upstream changed")
 	}
@@ -4836,10 +5137,24 @@ func (a *app) printAgainst(r *againstResult) {
 	s := r.Summary
 	head := fmt.Sprintf("%s against %s: ", r.File, r.Against)
 	var parts []string
+	// changes says how many of a kind changed; with cells not compared, never
+	// that none did.
+	changes := func(n int, what string) string {
+		switch {
+		case len(r.NotCompared) == 0:
+			if apart := s.apart(); apart != "" {
+				return map[bool]string{true: "no " + what, false: countOf(n, what)}[n == 0] + " changed" + apart
+			}
+			return countOf(n, what) + " changed"
+		case n == 0:
+			return "not all " + what + "s compared"
+		}
+		return "at least " + countOf(n, what) + " changed (not all compared)"
+	}
 	if r.ValuesOnly {
-		parts = append(parts, countOf(s.Inputs, "value")+" changed")
+		parts = append(parts, changes(s.Inputs, "value"))
 	} else {
-		parts = append(parts, countOf(s.Inputs, "input")+" changed", countOf(s.Formulas, "formula")+" changed")
+		parts = append(parts, changes(s.Inputs, "input"), countOf(s.Formulas, "formula")+" changed")
 		moved := countOf(s.Moved, "computed value") + " moved"
 		if s.Moved > 0 {
 			moved += " (each with its cause)"
@@ -4856,6 +5171,7 @@ func (a *app) printAgainst(r *againstResult) {
 	if s.MovedRows > 0 {
 		parts = append(parts, countOf(s.MovedRows, "row")+" moved")
 	}
+	parts = append(parts, s.onlyIn()...)
 	a.printf("%s%s\n", head, strings.Join(parts, ", "))
 	if len(r.Fails) > 0 {
 		a.printf("exits 1: %s\n", strings.Join(r.Fails, "; "))
@@ -4874,6 +5190,12 @@ func (a *app) printAgainst(r *againstResult) {
 		}
 		a.printf("%s:\n", title)
 		return true
+	}
+	if section("not compared: which became which cannot be told", len(r.NotCompared)) {
+		for _, g := range r.NotCompared[:min(len(r.NotCompared), againstListed)] {
+			a.printf("  %s: %s of the old, %s of the new: %s\n", grid.QuoteSheet(g.Sheet), g.Old, g.New, g.Why)
+		}
+		more(len(r.NotCompared))
 	}
 	if section("unexplained: values that moved with nothing upstream changed", len(r.Unexplained)) {
 		tw := a.table()
@@ -4934,6 +5256,7 @@ func (a *app) printAgainst(r *againstResult) {
 			}
 		}
 	}
+	typedFirst(plain, againstListed)
 	if section("changed", len(plain)) {
 		tw := a.table()
 		for _, c := range plain[:min(len(plain), againstListed)] {
@@ -4949,6 +5272,9 @@ func (a *app) printAgainst(r *againstResult) {
 		}
 		tw.Flush()
 		more(len(r.Moved))
+	}
+	for _, d := range r.Rounded {
+		a.printf("%s\n", roundedText(d))
 	}
 	if section("unknown: values sheets cannot compare", len(r.Unknown)) {
 		tw := a.table()
@@ -4966,7 +5292,18 @@ func (a *app) printAgainst(r *againstResult) {
 	}
 	if section("structure", len(r.Structure)) {
 		for _, e := range r.Structure[:min(len(r.Structure), againstListed)] {
+			if len(e.Holds) == 1 {
+				first := map[bool]string{true: ", first"}[strings.HasPrefix(e.Change, "rows ") || strings.HasPrefix(e.Change, "columns ")]
+				a.printf("  %s: %s%s: %s\n", e.Change, clipNote(e.Where), first, diff.CutRow(e.Holds[0].Holds))
+				continue
+			}
 			a.printf("  %s: %s\n", e.Change, clipNote(e.Where))
+			for _, h := range e.Holds[:min(len(e.Holds), againstListed)] {
+				a.printf("    %s: %s\n", h.At, diff.CutRow(h.Holds))
+			}
+			if n := len(e.Holds) - againstListed; n > 0 {
+				a.printf("    … %s more (--json lists them all)\n", grid.FormatNumber(float64(n)))
+			}
 		}
 		more(len(r.Structure))
 	}
@@ -4984,6 +5321,14 @@ func (a *app) printAgainst(r *againstResult) {
 		}
 		tw.Flush()
 		more(len(fs))
+	}
+}
+
+// typedFirst puts what was typed in before formulas, where there are more
+// changes than are listed.
+func typedFirst(cs []changedCell, listed int) {
+	if len(cs) > listed {
+		sort.SliceStable(cs, func(i, j int) bool { return cs[i].Kind != "formula" && cs[j].Kind == "formula" })
 	}
 }
 

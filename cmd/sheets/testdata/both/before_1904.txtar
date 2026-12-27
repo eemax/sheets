@@ -1,0 +1,35 @@
+# A workbook that counts its days from 1904 has no number for one before: it stays the
+# text typed, as in Excel, and that is said.
+fixture dates1904.xlsx
+exec sheets set dates1904.xlsx S!H1 1904-01-01 S!H2 1903-12-31 S!H3 '1903-12-31 12:00' S!H4 1850-02-01 S!H5 1904-01-02
+stdout 'warning: S!H2, H3, H4: 3 dates before 1904 stored as text, as in Excel, which has no such dates in this workbook \(it counts days from 1904\)'
+! stdout number-as-text
+exec sheets set dates1904.xlsx S!I1 '=H1+0' S!I2 '=ISTEXT(H2)' S!I3 '=H3&"|"' S!I5 '=H5+0' S!I6 '=COUNT(H1:H5)'
+exec sheets read dates1904.xlsx S!H1:I6
+cmp stdout want
+
+stdin rows.csv
+exec sheets write dates1904.xlsx New!A1
+stdout 'warning: New!A2: 1 date before 1904 stored as text'
+exec sheets read dates1904.xlsx New --json
+stdout '1903-05-05'
+exec sheets query dates1904.xlsx 'SELECT n FROM New WHERE d = "1903-05-05"'
+stdout 1
+
+# One that counts from 1900 has them all from there on.
+stdin rows.csv
+exec sheets write new.xlsx New!A1
+! stdout warning
+-- rows.csv --
+d,n
+1903-05-05,1
+2024-01-01,2
+-- want --
+S!H1:I6
+	H	I
+1	1904-01-01	0
+2	1903-12-31	TRUE
+3	1903-12-31 12:00	1903-12-31 12:00|
+4	1850-02-01
+5	1904-01-02	1
+6		2

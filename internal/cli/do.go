@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/eemax/sheets/internal/book"
@@ -135,6 +136,13 @@ far. --dry-run runs everything and saves nothing.`,
 			var failed []string
 			next := 0
 			show := func(line *lineOutput) error {
+				// Collect file warnings only from lines we keep. A group
+				// that needed to be replayed has discarded its output.
+				for _, t := range line.cmd.told {
+					if !slices.Contains(a.told, t) {
+						a.told = append(a.told, t)
+					}
+				}
 				st, err := line.step, line.err
 				out, loud := line.text()
 				entry := doEntry{Line: st.line, Command: st.text}
@@ -370,6 +378,9 @@ func (a *app) executeStep(file string, st step, line *lineOutput) error {
 	root.SetOut(out)
 	root.SetErr(out)
 	err = root.Execute()
+	if !in.json {
+		in.tellLeft(err == nil || err == errSilent) // what is wrong with the file is told once, at the end
+	}
 	if (err == nil || err == errSilent) && !data.read && (st.input != nil || st.from != "") {
 		mark := "<<"
 		if st.from != "" {

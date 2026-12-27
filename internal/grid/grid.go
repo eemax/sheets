@@ -603,6 +603,12 @@ type Workbook struct {
 	// Torn are the sheets whose rows are not well formed (one that does not end, a cell in
 	// none). They are read as far as they go; an edit of the sheet is refused.
 	Torn []string
+	// Told is what its reading found wrong with the file, for people: a quote that is never
+	// closed, text that is not there.
+	Told []string
+	// OpenQuote is the line of a CSV file on which a quote opens that is never closed, else 0:
+	// the rest of the file is one value here. It is read, and nothing is made of it.
+	OpenQuote int
 	// Resolver computes values of Pending formula cells. Nil when the
 	// format cannot evaluate formulas.
 	Resolver Resolver

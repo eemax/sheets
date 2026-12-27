@@ -15,9 +15,11 @@ import (
 type Answer struct {
 	Columns []string
 	// Rows have a value for each column: an int64, a float64, a string, or nil for
-	// none. Dates are texts, 2026-07-01, and errors are nil.
+	// none. Dates are texts, 2026-07-01, and so is time that counts on past a day, 36:00;
+	// an error, or a result nobody knows, is nil, and Notes name it.
 	Rows [][]any
-	// Notes say what the query took in that a person does not see: rows a filter hides.
+	// Notes say what a person does not see in the rows: cells that have no value, total
+	// rows left out, rows a filter hides.
 	Notes []string
 }
 

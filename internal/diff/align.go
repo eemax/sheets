@@ -211,8 +211,9 @@ func pairUpSkipping(na, nb int, matches [][2]int, similar func(i, j int) bool, s
 // with rows inserted or removed above or inside it moves every row it
 // renumbered, whatever number each has now, and a row that kept its rank is
 // in its place (placed: paired, but not in the others' order). Blank rows
-// never move.
-func findMoves(a, b []uint64, matches [][2]int, blankA, blankB []bool) (inOrder, moved, placed [][2]int) {
+// never move. keyed gives the pairs of the rows still left over, given those
+// known: rows that changed, known by their keys; nil for none.
+func findMoves(a, b []uint64, matches [][2]int, blankA, blankB []bool, keyed func(known [][2]int) [][2]int) (inOrder, moved, placed [][2]int) {
 	inA, inB := make([]bool, len(a)), make([]bool, len(b))
 	for _, m := range matches {
 		inA[m[0]], inB[m[1]] = true, true
@@ -232,6 +233,9 @@ func findMoves(a, b []uint64, matches [][2]int, blankA, blankB []bool) (inOrder,
 			all = append(all, [2]int{l[0], j})
 			free[b[j]] = l[1:]
 		}
+	}
+	if keyed != nil {
+		all = append(all, keyed(all)...)
 	}
 	if len(all) == len(matches) {
 		return matches, nil, nil

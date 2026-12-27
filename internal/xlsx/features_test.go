@@ -89,8 +89,8 @@ func TestFeatures(t *testing.T) {
 	}
 	// An Excel table's columns, before and after a rename.
 	for name, want := range map[string]Feature{
-		"against_table.xlsx":         {Kind: FeatureTable, Sheet: "Data", Where: "A1:B3", What: "Sales", Rule: "Region|Units"},
-		"against_table_renamed.xlsx": {Kind: FeatureTable, Sheet: "Data", Where: "A1:B3", What: "Sales2", Rule: "Region|Units"},
+		"against_table.xlsx":         {Kind: FeatureTable, Sheet: "Data", Where: "A1:B3", What: "Sales", Rule: "Region|Units", Filter: "filter buttons", FilterAt: "A1:B3"},
+		"against_table_renamed.xlsx": {Kind: FeatureTable, Sheet: "Data", Where: "A1:B3", What: "Sales2", Rule: "Region|Units", Filter: "filter buttons", FilterAt: "A1:B3"},
 	} {
 		if got := featuresOf(t, name); len(got) != 1 || !reflect.DeepEqual(got[0], want) {
 			t.Errorf("%s: %+v", name, got)

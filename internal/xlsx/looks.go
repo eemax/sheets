@@ -48,6 +48,7 @@ type xfs struct {
 	faces   map[int]string
 	hiding  map[int]hidingCode // what each format does to a plain number (kept.go)
 	changed bool
+	values  bool // the cells are a CSV file's
 }
 
 func newXfs(f *excelize.File) *xfs {

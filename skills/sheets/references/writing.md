@@ -23,7 +23,8 @@
   decimal point, digits around a bare `E` (`12E5`, which Excel would make
   1200000). Decimals of any length and exponents with a sign or a point
   (`1e-7`, `1.5E10`) are numbers, and so is every number of JSON: give ids
-  there as strings. A text left among numbers is warned of. Prefix
+  there as strings (`"007"`, `"12"` and `"TRUE"` in JSON stay text). An error typed as
+  Excel spells it (`#N/A`) is that error. A text left among numbers is warned of. Prefix
   with `'` or pass `--raw` to force text (else the code `2.10` is a number).
 - Only ISO dates are recognised: `07/01/2026` stays text, because it means
   July 1 in the US and January 7 elsewhere. Convert dates to `YYYY-MM-DD`
@@ -61,6 +62,8 @@
   (`out of sight: 12 cells changed (A3, B3, …) on Sales, rows 3, 5, hidden by the filter on A1:C13`),
   with the command that shows them. Excel's own commands pass over the rows a filter hides;
   sheets changes the cells you name. `--json` has them in `change.out_of_sight`.
+- **Protected sheets:** sheets changes locked cells too, and a `warning:` says what
+  Excel would have refused: the cells, or rows and columns put in or deleted.
 - `--clear` empties the sheet first.
 - In formulas, `{r}` stands for the row the value lands on. `=C{r}*D{r}`
   written to row 7 becomes `=C7*D7`. This is the notation `peek` prints,

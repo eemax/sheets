@@ -94,6 +94,12 @@ func lineSpec(wb *grid.Workbook, spec string, cols bool) (string, int, int, erro
 	a, ok1 := parse(lo)
 	b, ok2 := parse(hi)
 	if !ok1 || !ok2 {
+		for _, end := range []string{lo, hi} {
+			switch n, err := strconv.Atoi(strings.TrimPrefix(strings.TrimSpace(end), "$")); {
+			case !cols && (err == nil || errors.Is(err, strconv.ErrRange)) && (n > grid.MaxRows || n < 1):
+				return "", 0, 0, fmt.Errorf("%q: a sheet has rows 1 to %d", spec, grid.MaxRows)
+			}
+		}
 		if cols {
 			return "", 0, 0, fmt.Errorf("%q: give columns like Sheet!C or Sheet!C:E", spec)
 		}

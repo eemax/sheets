@@ -20,11 +20,12 @@ func TestQuotedColumn(t *testing.T) {
 		"\n\na,b\n\"x\n\ny\",2\n":      "||a|b|x\n\ny|1",
 		"\"V\"\n1.5\n2\n":              "V|1|1", // quotes around texts alone
 		"\"D\"\n2026-03-01\n\n-3%\n":   "D|1||1",
-		// No CSV: a word in quotes among others, inches, a comma nobody quoted, tabs.
-		"a\n\"b\"\nc\n":    `a|"b"|c`,
+		// No CSV: a word in quotes among others, inches, a comma nobody quoted, tabs. Quotes
+		// around a field are none of its own there either, as in Excel.
+		"a\n\"b\"\nc\n":    "a|b|c",
 		"a\n5\"\n6\"\n":    `a|5"|6"`,
 		"a\nSmith, John\n": "a|Smith, John",
-		"\"4,25\"\tb\n":    `"4,25"|b`,
+		"\"4,25\"\tb\n":    "4,25|b",
 	} {
 		rows, _, err := Table(strings.NewReader(in), "auto", false)
 		if err != nil {

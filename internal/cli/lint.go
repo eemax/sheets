@@ -64,7 +64,7 @@ is stricter, --fail-on never only reports.`,
 				}
 				threshold = s
 			}
-			wb, err := open(args[0])
+			wb, err := a.open(args[0])
 			if err != nil {
 				return err
 			}

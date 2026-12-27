@@ -125,7 +125,8 @@ scenarios), or left reading #REF!; what else there is less of (merged
 cells, frozen panes, protection, macros and the like are counted, not
 compared); values
 sheets cannot compare (unknown); then the check of the file. Rows moved, as by a sort,
-are moved rows, not changes. It exits 1 on values unexplained, features
+are moved rows, not changes. What of the two cannot be told apart is said not to
+be compared. It exits 1 on that, on values unexplained, features
 lost, or the check's errors, and its second line says which. Text lists a few of each; --json all.
 
 --receipt out.md writes that report for a person, in Markdown: what to
@@ -240,7 +241,7 @@ type cellReason struct {
 
 // whyUnknown says why the result of one cell is not known.
 func (a *app) whyUnknown(path, ref string) error {
-	wb, err := open(path)
+	wb, err := a.open(path)
 	if err != nil {
 		return err
 	}
@@ -292,7 +293,7 @@ func (a *app) checkFile(path string, fix bool) (*checkResult, *xlsx.CheckResult,
 	}
 	if kind == "csv" {
 		// A CSV file holds values: there are no results to compute.
-		wb, err := open(path)
+		wb, err := a.open(path)
 		if err != nil {
 			return nil, nil, err
 		}

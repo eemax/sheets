@@ -161,6 +161,7 @@ func madeFormula(r *rand.Rand, b *keptBook, at int, form string) string {
 		"SUMPRODUCT((LEN(A)+D>X)*(MOD(D,7)=MOD(Y,7)))", "SUMPRODUCT((D+1>=X)*(D<>Y))", "SUM((D-X)^2/(D+Y))",
 		"SUMPRODUCT(--(A>X))", "SUMPRODUCT(--(A<=Y))", "SUMPRODUCT((Y<A)*1)", "SUMPRODUCT(--(A>=D))",
 		"XLOOKUP(X&Y,A&D,E)", "MATCH(X&Y,A&D,0)", "INDEX(E,MATCH(X&\"-\"&Y,A&\"-\"&D,0))", "XMATCH(X,A&\"\")", "INDEX(SORTBY(A,D),ROW())", "INDEX(SORT(A),ROW())", "SUM(A*D)", "SUM(A*D)-X", "SUM(HSTACK(A,D))", "INDEX(CHOOSECOLS(T,2),ROW())", "SUMPRODUCT(1/COUNTIF(A,A))", "SUM(LEN(A))", "SUM(LEN(A))+LEN(X)", "MAX(LEN(A))",
+		`COUNTIF(A,">"&Y*1.1)`, `COUNTIF(A,"="&Y/10)`, `COUNTIF(A,Y/10&"")`, `COUNTIF(A,"="&(Y&""))+COUNTIF(A,"="&Y)`, `SUMIF(A,"<>"&Y+0.3,D)`, `COUNTIFS(A,CONCATENATE("<=",Y/4),D,X)`, `MAXIFS(D,A,CONCAT(">=",Y*1.7))`, `LET(_xlpm.p,"<"&Y+1.09,SUMIF(A,_xlpm.p,D))`, `SUM(COUNTIF(A,"="&A))`,
 		"SUBTOTAL(1,A)", "SUBTOTAL(4,A)", "SUBTOTAL(109,A)", "SUBTOTAL(3,A)", "SUBTOTAL(2,A)", "FORECAST(Y,A,D)", "TREND(A,D,Y)", "GROWTH(A,D,Y)", "INDEX(LINEST(A,D),1,2)", "SUM(LINEST(A,D,TRUE,TRUE))", "PERCENTOF(X,A)", "SUM(FREQUENCY(A,X))", "INDEX(FREQUENCY(A,D),2)", "SLOPE(A,D)",
 		"ROWS(UNIQUE(A))", "SUM(A)/COUNT(A)+N(X)",
 		"LOOKUP(2,1/(A=X),Y)", "LOOKUP(2,1/(A=X),5)", "LOOKUP(2,1/(A=X),ROW(A))", "LOOKUP(2,1/(A=X),D*2)", "LOOKUP(2,1/(A=X),Y+1)",

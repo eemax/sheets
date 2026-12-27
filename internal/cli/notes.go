@@ -114,7 +114,7 @@ func oneCell(ed book.Editor, ref string) (string, int, int, error) {
 }
 
 func (a *app) listNotes(args []string) error {
-	wb, err := open(args[0])
+	wb, err := a.open(args[0])
 	if err != nil {
 		return err
 	}
@@ -257,7 +257,7 @@ func linkTarget(wb *grid.Workbook, addr string) (*grid.Link, error) {
 }
 
 func (a *app) listLinks(args []string) error {
-	wb, err := open(args[0])
+	wb, err := a.open(args[0])
 	if err != nil {
 		return err
 	}

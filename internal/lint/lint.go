@@ -485,7 +485,7 @@ func columnValues(wb *grid.Workbook, s *grid.Sheet, reg analyze.Region, c analyz
 			if cell.Formula != "" {
 				continue
 			}
-			if v := input.Parse(strings.TrimSpace(cell.Text), false); v.Kind == grid.Number {
+			if v := input.Parse(strings.TrimSpace(cell.Text), false); v.Kind == grid.Number && !(wb.Date1904 && v.Before1904()) {
 				if len(asText) == 0 {
 					firstText = r
 				}

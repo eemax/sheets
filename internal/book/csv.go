@@ -9,6 +9,7 @@ import (
 
 	"github.com/eemax/sheets/internal/delim"
 	"github.com/eemax/sheets/internal/grid"
+	"github.com/eemax/sheets/internal/input"
 	"github.com/eemax/sheets/internal/xlsx"
 )
 
@@ -24,6 +25,7 @@ func openCSV(path string, data []byte, manner any) (*grid.Workbook, error) {
 	wb := f.Workbook(delim.SheetName(path))
 	wb.Path = path
 	wb.Size = int64(len(data))
+	wb.Told, wb.OpenQuote = f.Told(), f.Open
 	return wb, nil
 }
 
@@ -71,6 +73,9 @@ func editCSV(path string, create bool) (Editor, error) {
 		if rows, cols := c.orig.Len(), c.orig.Cols(); rows > grid.MaxRows || cols > grid.MaxCols {
 			return nil, fmt.Errorf("%s has %d rows and %d columns, and a sheet holds %d and %d at most: split it before editing it",
 				path, rows, cols, grid.MaxRows, grid.MaxCols)
+		}
+		if c.orig.Open > 0 {
+			return nil, fmt.Errorf("%s: %w", path, input.OpenQuote(c.orig.Open))
 		}
 		c.dialect = c.orig.Dialect
 		wb = c.orig.Editing(c.sheet)
@@ -168,6 +173,9 @@ func (c *csvEditor) SetVisible(name string, visible bool) error {
 	return errCSV(c.path, "hidden sheets")
 }
 func (c *csvEditor) AddChart(spec ChartSpec) error { return errCSV(c.path, "charts") }
+func (c *csvEditor) Spans(_ string, row, col, _, _ int) grid.Range {
+	return grid.Range{R1: row, C1: col, R2: row, C2: col}
+}
 func (c *csvEditor) Style(sheet string, r grid.Range, l *Look) (StyleResult, error) {
 	return StyleResult{}, errCSV(c.path, "styling")
 }
@@ -230,7 +238,7 @@ func (c *csvEditor) Save(dryRun bool) error {
 		}
 		return *cell, wb.FormatOf(cell), nil
 	}
-	out, err := delim.Encode(rows, cols, value, c.dialect, c.origin(), wb.Date1904)
+	out, told, err := delim.Encode(rows, cols, value, c.dialect, c.origin(), wb.Date1904)
 	if err != nil {
 		return fmt.Errorf("%s: %w", c.path, err)
 	}
@@ -241,7 +249,7 @@ func (c *csvEditor) Save(dryRun bool) error {
 		}
 		return fmt.Errorf("%s is a CSV file, which holds values, and the sheets calculator cannot compute %s; nothing was saved (write the values, or convert to .xlsx)", c.path, strings.Join(list, ", "))
 	}
-	c.warnings = nil
+	c.warnings = told
 	if len(formulas) > 0 {
 		list := formulas
 		if len(list) > 5 {

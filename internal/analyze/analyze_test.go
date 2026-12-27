@@ -263,3 +263,39 @@ func TestNoteBelowTable(t *testing.T) {
 		t.Errorf("regions = %+v", regs)
 	}
 }
+
+// A total is known by its figures: a customer named Total Energies is none.
+func TestTotalByItsFigures(t *testing.T) {
+	for _, c := range []struct {
+		last  []any
+		total bool
+	}{
+		{[]any{"Total Energies", 7, "=B5*2"}, false},
+		{[]any{"Sum Ltd", 7, 14}, false},
+		{[]any{"Total war", nil, 14}, false},
+		{[]any{"Total Energies", 7, "=B5*$B$2"}, false},
+		{[]any{"Total Energies", 7, "=VLOOKUP(A5,Rates!A1:B4,2)"}, false},
+		{[]any{"Total Energies", 7, "=C4+B5"}, false}, // a balance, as in the row before
+		{[]any{"Total", "=SUM(B2:B4)", 14}, true},
+		{[]any{"Total sales", "=B2+B3+B4", "=C4"}, true},
+		{[]any{"Total 2026", "=SUMIF(A2:A4,\"a\",B2:B4)", nil}, true},
+		{[]any{"Total 2026", 10.8, nil}, true},
+		{[]any{"Total 2026", 11, nil}, true}, // rounded
+		{[]any{"Total 2026", 12, nil}, false},
+		{[]any{"Total:", 12, nil}, true}, // typed long ago
+		{[]any{"Grand total", nil, nil}, true},
+		{[]any{"All", "=SUM(B2:B4)", nil}, true},
+		{[]any{"All", 10.8, nil}, false},
+	} {
+		wb, s := sheet(
+			[]any{"Name", "Qty", "Balance"},
+			[]any{"a", 1.3, "=B2"},
+			[]any{"b", 3.5, "=C2+B3"},
+			[]any{"c", 6, "=C3+B4"},
+			c.last,
+		)
+		if reg := Regions(wb, s)[0]; reg.TotalRow > 0 != c.total {
+			t.Errorf("%v: total row %d", c.last, reg.TotalRow)
+		}
+	}
+}

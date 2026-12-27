@@ -21,6 +21,13 @@
 - `convert` to a workbook keeps formulas in the CSV as text, one nobody quoted split at
   its commas as Excel splits it, and says so; the `write -i … --clear` it names
   enters them as formulas.
+- An edit that would make the rest of a CSV file read otherwise, or lose what a field
+  cannot say, is refused with the cells it is about; so is a file whose quote is never closed,
+  which reading commands tell of: nothing is made of it either (`convert`, `query --into`,
+  `sheet copy --from`).
+- `convert` to CSV refuses a sheet with results nobody knows, and names them:
+  `--leave-out-unknown` leaves their fields empty. Onto a file that is there, it says what
+  it replaced.
 - `convert` to CSV writes plain values (1200, 2026-03-01, 12%); `--bom`
   helps Excel read accented letters. `--like original.csv` writes the way
   that file is written, and rows it holds too as they stand there: for a

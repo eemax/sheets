@@ -1,0 +1,46 @@
+# A chart goes where nothing stands: right of the table it is of, or of what else is
+# beside it there, and below a chart that has the place.
+stdin wide.tsv
+exec sheets write c.xlsx S!A1
+exec sheets chart add c.xlsx S!A1:B3 --title First
+stdout 'at S!G1:'
+! stdout 'lies over'
+exec sheets chart add c.xlsx S!A1:B3 --title Second
+stdout 'at S!G20:'
+exec sheets chart add c.xlsx S!A1:B3 --title Third --at I10
+stdout 'warning: it lies over the chart at S!G1'
+! stdout 'hold something'
+
+# Beside the rows it covers, however far down.
+exec sheets write d.xlsx S!A1 --input wide.tsv
+exec sheets clear d.xlsx S!D1:E3
+exec sheets set d.xlsx S!F12 note
+exec sheets chart add d.xlsx S!A1:B3 --title First
+stdout 'at S!H1:'
+exec sheets write e.xlsx S!A1 --input wide.tsv
+exec sheets clear e.xlsx S!D1:E3
+exec sheets set e.xlsx S!F22 note
+exec sheets chart add e.xlsx S!A1:B3 --title First
+stdout 'at S!D1:'
+# Narrow columns give it more of them.
+exec sheets write g.xlsx S!A1 --input wide.tsv
+exec sheets clear g.xlsx S!D1:E3
+exec sheets set g.xlsx S!R3 note
+exec sheets style g.xlsx S!D:Q width=3
+exec sheets chart add g.xlsx S!A1:B3 --title First
+stdout 'at S!T1:'
+# No room to the right: under the table, and the chart that reaches there.
+exec sheets set g.xlsx S!XFA2 far
+exec sheets chart add g.xlsx S!A1:B3 --title Second
+stdout 'at S!A20:'
+! stdout 'lies over'
+
+# Where it is told to go it goes, and says what it hides.
+exec sheets chart add e.xlsx S!A1:B3 --title Told --at S!B2 --size 640x460
+stdout 'warning: it lies over 3 cells that hold something: S!B2:B3, F22; put it elsewhere'
+exec sheets chart add e.xlsx S!A1:B3 --title Told --at S!B2 --size 640x460 --json
+stdout '"warnings":\[.*"it lies over 3 cells that hold something: S!B2:B3, F22;'
+-- wide.tsv --
+k	v		n	x
+a	1		5	q
+b	2		6	w

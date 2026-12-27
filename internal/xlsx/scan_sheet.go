@@ -220,7 +220,8 @@ loop:
 	}
 	switch typ {
 	case sharedCell:
-		if i, err := strconv.Atoi(string(bytes.TrimSpace(value))); err == nil && i >= 0 {
+		v := bytes.TrimSpace(value)
+		if i, err := strconv.Atoi(string(v)); err == nil && i >= 0 {
 			if i >= len(x.held) {
 				if x.held, err = x.sst.upTo(i); err != nil {
 					return c, "", "", err
@@ -228,8 +229,10 @@ loop:
 			}
 			if i < len(x.held) {
 				c.Kind, c.Text = grid.Text, x.held[i]
+				break
 			}
 		}
+		c.Pending = x.sst != nil && len(v) > 0 // it names a text that is not there
 	case stringCell:
 		if hasV {
 			c.Kind, c.Text = grid.Text, grid.UnescapedText(x.keep(value))

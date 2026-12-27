@@ -119,7 +119,9 @@ def compare(builds, tmp, seed):
     got, said = [], []
     for i, build in enumerate(builds):
         out = os.path.join(tmp, f"b{seed}-{i}.csv")
-        run = subprocess.run([build, "convert", path, out], text=True, capture_output=True, env=env)
+        run = subprocess.run([build, "convert", path, out, "--leave-out-unknown"], text=True, capture_output=True, env=env)
+        if "unknown flag" in run.stderr:  # a build that left them out unasked
+            run = subprocess.run([build, "convert", path, out], text=True, capture_output=True, env=env)
         if run.returncode:
             return rows, 0, [f"seed {seed}: convert failed with {build}: {(run.stdout + run.stderr)[-300:]}"]
         with open(out, encoding="utf-8-sig", newline="") as f:

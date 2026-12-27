@@ -44,6 +44,7 @@ type Table struct {
 	sheet  *grid.Sheet
 	parts  []part // the blocks of data rows, the table's own first
 	header int
+	totals []int // rows left out, as totals
 }
 
 // part is a block of a table's data rows, under its section heading.
@@ -68,7 +69,9 @@ type Column struct {
 	Type   string `json:"type"` // INTEGER, REAL, TEXT, or "" for mixed values
 	Kind   string `json:"kind"` // what the cells hold: integer, currency, date, ...
 	Symbol string `json:"symbol,omitempty"`
-	col    int
+	// Elapsed: time that counts on past a day, as 36:00. In SQL a number of days.
+	Elapsed grid.Elapsed `json:"elapsed,omitempty"`
+	col     int
 }
 
 // RowColumn holds the sheet row of each record; SectionColumn the heading
@@ -145,6 +148,9 @@ func build(wb *grid.Workbook, s *grid.Sheet, reg analyze.Region, name string, mo
 	whole := reg.Range
 	for _, r := range append([]analyze.Region{reg}, more...) {
 		whole = whole.Union(r.Range)
+		if r.TotalRow > 0 {
+			t.totals = append(t.totals, r.TotalRow)
+		}
 		t.Total = t.Total || r.TotalRow > 0
 		if r.Body.Empty() {
 			continue // a grand total
@@ -172,7 +178,7 @@ func build(wb *grid.Workbook, s *grid.Sheet, reg analyze.Region, name string, mo
 			label = fmt.Sprintf("%s_%d", base, i)
 		}
 		seen[strings.ToLower(label)] = true
-		col := Column{Name: label, Kind: c.Type, Symbol: c.Symbol, col: c.Col}
+		col := Column{Name: label, Kind: c.Type, Symbol: c.Symbol, Elapsed: c.Elapsed, col: c.Col}
 		switch c.Type {
 		case "integer", "bool":
 			col.Type = "INTEGER"
@@ -180,6 +186,9 @@ func build(wb *grid.Workbook, s *grid.Sheet, reg analyze.Region, name string, mo
 			col.Type = "REAL"
 		case "date", "datetime", "time", "text":
 			col.Type = "TEXT"
+		}
+		if c.Elapsed != grid.NotElapsed {
+			col.Type = "REAL"
 		}
 		if col.Kind == "" {
 			col.Kind = "empty"
@@ -221,8 +230,19 @@ type Result struct {
 	Columns []string `json:"columns"`
 	Rows    [][]any  `json:"rows"`
 	More    int      `json:"more,omitempty"` // rows beyond the limit
+	// NoValue are the cells the SQL read that have none.
+	NoValue []NoValue `json:"no_value,omitempty"`
 	// Notes tell what the SQL took in that a person does not see.
 	Notes []string `json:"notes,omitempty"`
+
+	// Hangs tells that more hangs on cells without a value than what is shown in their place.
+	Hangs bool `json:"-"`
+
+	from []*source // of each column, where it is a table's as it stands
+	raw  [][]any   // the rows as SQL has them
+	look *looked
+	// exact is what a value is where its text alone does not tell, by its place.
+	exact map[[2]int]Kind
 }
 
 // hidden says of a table a query reads that it is filtered: its hidden rows are
@@ -249,8 +269,11 @@ func (t *Table) hidden() []string {
 }
 
 // named is a name in SQL, or what could be one, and the one before it with a dot
-// between, both in lower case.
-type named struct{ before, name string }
+// between, both in lower case. of: a dot comes after it too, so it says whose the next is.
+type named struct {
+	before, name string
+	of           bool
+}
 
 // namesIn are the names a query holds: words, and what stands in quotes, 'these' too,
 // which SQLite takes for a name where one has to stand. Comments hold none.
@@ -260,7 +283,9 @@ func namesIn(q string) []named {
 	eachToken(q, func(_ int, name string, _ bool, c byte) {
 		switch {
 		case c == '.':
-			dot = last != ""
+			if dot = last != ""; dot {
+				out[len(out)-1].of = true
+			}
 		case c != 0:
 			last, dot = "", false
 		default:
@@ -278,6 +303,11 @@ func namesIn(q string) []named {
 // eachToken gives what SQL is made of but for blanks and comments: names, in quotes or
 // not, and with c other characters one by one, each with where it begins.
 func eachToken(q string, fn func(at int, name string, quoted bool, c byte)) {
+	eachTokenTo(q, func(at, _ int, name string, quoted bool, c byte) { fn(at, name, quoted, c) })
+}
+
+// eachTokenTo tells where each ends too.
+func eachTokenTo(q string, fn func(at, to int, name string, quoted bool, c byte)) {
 	for i := 0; i < len(q); {
 		c := q[i]
 		skip := func(end string, from int) int { // to after what ends it
@@ -295,7 +325,7 @@ func eachToken(q string, fn func(at int, name string, quoted bool, c byte)) {
 			i++
 		case c == '[':
 			end := skip("]", i+1)
-			fn(i, strings.TrimSuffix(q[i+1:end], "]"), true, 0)
+			fn(i, end, strings.TrimSuffix(q[i+1:end], "]"), true, 0)
 			i = end
 		case c == '"' || c == '`' || c == '\'':
 			var name strings.Builder
@@ -310,16 +340,16 @@ func eachToken(q string, fn func(at int, name string, quoted bool, c byte)) {
 				name.WriteByte(q[i])
 			}
 			i++
-			fn(from, name.String(), true, 0)
+			fn(from, min(i, len(q)), name.String(), true, 0)
 		case inName(c):
 			from := i
 			for i < len(q) && inName(q[i]) {
 				i++
 			}
-			fn(from, q[from:i], false, 0)
+			fn(from, i, q[from:i], false, 0)
 		default:
 			i++
-			fn(i-1, "", false, c)
+			fn(i-1, i, "", false, c)
 		}
 	}
 }
@@ -371,7 +401,9 @@ func Name(name string, tables []*Table, lock sync.Locker) error {
 func reads(tables []*Table, q, own string) (read []*Table, shared [][]*Table) {
 	any, whose := map[string]bool{}, map[named]bool{}
 	for _, n := range namesIn(q) {
-		any[n.name], whose[n] = true, true
+		if !n.of { // else the table it is of stands in the SQL by itself too
+			any[n.name], whose[n] = true, true
+		}
 	}
 	alike := map[string][]*Table{}
 	for _, t := range tables {
@@ -380,7 +412,7 @@ func reads(tables []*Table, q, own string) (read []*Table, shared [][]*Table) {
 	}
 	for _, t := range tables {
 		k := strings.ToLower(t.Name)
-		if any[k] && (len(alike[k]) == 1 || t.Book == own || whose[named{strings.ToLower(t.Book), k}]) {
+		if any[k] && (len(alike[k]) == 1 || t.Book == own && whose[named{name: k}] || whose[named{before: strings.ToLower(t.Book), name: k}]) {
 			read = append(read, t)
 		}
 		if of := alike[k]; any[k] && len(of) > 1 && t == of[0] && !slices.ContainsFunc(of, func(t *Table) bool { return t.Book == own }) {
@@ -463,12 +495,33 @@ func Run(tables []*Table, q string, limit int, own string) (*Result, error) {
 		return nil, err
 	}
 	var notes []string
-	numbers := rowsNamed(q, read)
+	look := examine(q, read)
 	for _, t := range read {
-		if err := load(db, t, numbers); err != nil {
+		notes = append(notes, t.noted()...)
+	}
+	notes = append(notes, look.notes()...)
+	q = look.asked()
+	numbers := rowsNamed(q, read)
+	res, err := run(db, q, limit, look, tables, numbers, false)
+	if err != nil {
+		return nil, err
+	}
+	res.Notes = notes
+	if look.lacks() {
+		res.lacking(look, func() (*Result, error) { return look.markedAgain(q, limit, tables, numbers, shared) })
+	}
+	res.show(look)
+	return res, nil
+}
+
+// run loads what a query reads and asks it. marked: cells without a value are marks there,
+// which show where they come out.
+func run(db *sql.DB, q string, limit int, look *looked, tables []*Table, numbers *rowNumbers, marked bool) (*Result, error) {
+	read := look.read
+	for _, t := range read {
+		if err := load(db, t, numbers, look, marked); err != nil {
 			return nil, fmt.Errorf("loading %s: %w", t.Said(), err)
 		}
-		notes = append(notes, t.noted()...)
 	}
 	if err := apart(db); err != nil {
 		return nil, err
@@ -486,10 +539,15 @@ func Run(tables []*Table, q string, limit int, own string) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	for i, c := range cols {
-		cols[i] = numbers.said(c)
+	types, err := rows.ColumnTypes()
+	if err != nil {
+		return nil, err
 	}
-	res := &Result{Columns: cols, Rows: [][]any{}, Notes: notes}
+	res := &Result{Columns: cols, Rows: [][]any{}, from: make([]*source, len(cols))}
+	for i, c := range cols {
+		cols[i] = unwrapped(numbers.said(c))
+		res.from[i] = look.sourceOf(types[i].DatabaseTypeName())
+	}
 	for rows.Next() {
 		if limit > 0 && len(res.Rows) >= limit {
 			res.More++
@@ -504,7 +562,7 @@ func Run(tables []*Table, q string, limit int, own string) (*Result, error) {
 			return nil, err
 		}
 		for i, v := range vals {
-			if b, ok := v.([]byte); ok {
+			if b, ok := v.([]byte); ok && !marked {
 				vals[i] = string(b)
 			}
 		}
@@ -661,13 +719,57 @@ func several(q string) bool {
 
 func (t *Table) noted() []string {
 	defer t.locked()()
-	return t.hidden()
+	return append(t.hidden(), t.leftOut()...)
+}
+
+// countsOn tells whether a number of this format is elapsed time in the column.
+func (c Column) countsOn(f grid.Format) bool {
+	return f.Elapsed != grid.NotElapsed || f.Kind == grid.Time && c.Elapsed != grid.NotElapsed
+}
+
+// Workbook is the one the table is of.
+func (t *Table) Workbook() *grid.Workbook { return t.wb }
+
+// leftOut says which rows are no records of the table, for summing up the others.
+func (t *Table) leftOut() []string {
+	const most = 3
+	var sums, out []string // the rows that sum up others, and what is said of the rest
+	more := 0
+	for _, r := range t.totals {
+		named := analyze.TotalNamed(t.sheet, r, t.parts[0].body)
+		var blocks []grid.Range
+		for _, p := range t.parts {
+			if p.body.R1 < r {
+				blocks = append(blocks, p.body)
+			}
+		}
+		if why := analyze.WhyLeftOut(t.wb, t.sheet, r, blocks); why == analyze.SumsUp {
+			sums = append(sums, strings.TrimPrefix(named, "row "))
+		} else if len(out) < most {
+			out = append(out, named+" of "+t.Said()+why)
+		} else {
+			more++
+		}
+	}
+	if more > 0 {
+		out = append(out, fmt.Sprintf("%d more rows of %s are left out", more, t.Said()))
+	}
+	switch n := len(sums); {
+	case n == 1:
+		out = append(out, "row "+sums[0]+" of "+t.Said()+analyze.SumsUp)
+	case n > 1:
+		if n > most {
+			sums = append(sums[:most], fmt.Sprintf("%d more", n-most))
+		}
+		out = append(out, fmt.Sprintf("rows %s of %s sum up others, and are left out", strings.Join(sums, ", "), t.Said()))
+	}
+	return out
 }
 
 // mostColumns is how many columns SQLite takes in a table or a result.
 const mostColumns = 2000
 
-func load(db *sql.DB, t *Table, numbers *rowNumbers) error {
+func load(db *sql.DB, t *Table, numbers *rowNumbers, look *looked, marked bool) error {
 	defer t.locked()()
 	var defs, marks []string
 	first := 0 // the first value column
@@ -682,8 +784,9 @@ func load(db *sql.DB, t *Table, numbers *rowNumbers) error {
 		rg := grid.Range{R1: t.header, C1: c, R2: t.parts[len(t.parts)-1].body.R2, C2: c + min(most, 1000) - 1}
 		return fmt.Errorf("it has %d columns, and SQL takes %d in a table: name a part of it as a table of its own, as with --table part=%s", len(t.Columns), mostColumns, grid.FormatRef(t.Sheet, rg))
 	}
-	for _, c := range t.Columns {
-		defs = append(defs, strings.TrimSpace(Quote(numbers.column(c.Name))+" "+c.Type))
+	sources := look.sources[t]
+	for i, c := range t.Columns {
+		defs = append(defs, Quote(numbers.column(c.Name))+" "+sources[i].declared())
 		marks = append(marks, "?")
 	}
 	if _, err := db.Exec(fmt.Sprintf("CREATE TABLE %s (%s)", t.Said(), strings.Join(defs, ", "))); err != nil {
@@ -721,7 +824,15 @@ func load(db *sql.DB, t *Table, numbers *rowNumbers) error {
 				args[first-1] = p.heading
 			}
 			for i, c := range t.Columns {
+				if !sources[i].used {
+					continue
+				}
 				args[first+i] = value(t.wb, t.sheet, r, c)
+				if marked {
+					if m := sources[i].mark(r); m != nil {
+						args[first+i] = m
+					}
+				}
 			}
 			if _, err := stmt.Exec(args...); err != nil {
 				return err
@@ -732,7 +843,12 @@ func load(db *sql.DB, t *Table, numbers *rowNumbers) error {
 }
 
 // value converts a cell for SQL: dates as ISO text (SQLite's date functions
-// read it), percentages as fractions, errors and blanks as NULL.
+// read it) with all they hold, percentages as fractions, errors and blanks as NULL. Time that
+// counts on, as 36:00, is a number of days: as text 9:00 would come after 36:00, and nothing
+// could add it up.
+//
+// So is a time of day beside such time (9:00 typed between 36:00 and 54:30): it is hours too,
+// and a sum without it would be short.
 func value(wb *grid.Workbook, s *grid.Sheet, row int, c Column) any {
 	cell := wb.Value(s, row, c.col)
 	if cell == nil || cell.Pending {
@@ -741,10 +857,12 @@ func value(wb *grid.Workbook, s *grid.Sheet, row int, c Column) any {
 	switch cell.Kind {
 	case grid.Number:
 		f := wb.FormatOf(cell)
-		if f.Kind.IsTemporal() {
-			return grid.FormatTemporal(cell.Num, f.Kind, wb.Date1904)
+		if f.Kind.IsTemporal() && !c.countsOn(f) {
+			if text := grid.ExactTemporal(cell.Num, f, wb.Date1904); isMoment(text) || strings.Contains(text, ":") {
+				return text // no day has a number below 0
+			}
 		}
-		if c.Type == "INTEGER" && cell.Num == math.Trunc(cell.Num) && math.Abs(cell.Num) < 1<<53 {
+		if cell.Num == math.Trunc(cell.Num) && math.Abs(cell.Num) < 1<<53 {
 			return int64(cell.Num)
 		}
 		return cell.Num
@@ -766,7 +884,7 @@ var ErrNoTables = errors.New("no tables (blocks with a header row)")
 
 // explain adds the available tables or columns to SQL errors about them.
 func explain(err error, tables, read []*Table, numbers *rowNumbers) error {
-	msg := sqliteNoise.ReplaceAllString(err.Error(), "")
+	msg := unwrapped(sqliteNoise.ReplaceAllString(err.Error(), ""))
 	if m := strings.TrimPrefix(msg, "no such column: "); numbers != nil && (strings.EqualFold(m, rowID) || strings.HasSuffix(strings.ToLower(m), "."+rowID)) {
 		return fmt.Errorf("no such column: %s (each table has it, u._row for one of several; a query inside another has it where that selects it)", numbers.said(m))
 	}

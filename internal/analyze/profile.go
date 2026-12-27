@@ -18,6 +18,7 @@ type Column struct {
 	Type     string          // integer, decimal, currency, percent, date, datetime, time, text, bool, mixed, empty
 	Kind     grid.FormatKind // number format kind for numeric and date columns
 	Symbol   string          // currency symbol
+	Elapsed  grid.Elapsed    // the unit of times that count on past midnight; hours where they differ
 	Decimals int             // decimal places the values need (capped at 6)
 	Filled   int
 	Blank    int
@@ -67,7 +68,7 @@ func Profile(wb *grid.Workbook, s *grid.Sheet, reg Region) []Column {
 	for i, changed := range Propagate(s, cols, fmts, nil) {
 		if changed {
 			cols[i].Kind, cols[i].Symbol, cols[i].Type = fmts[i].Kind, fmts[i].Symbol, fmts[i].Kind.String()
-			cols[i].Derived = true
+			cols[i].Derived, cols[i].Elapsed = true, grid.NotElapsed
 		}
 	}
 	return cols
@@ -78,6 +79,7 @@ func profileColumn(wb *grid.Workbook, s *grid.Sheet, body grid.Range, out *Colum
 		nums, texts, bools int
 		kinds              = map[grid.FormatKind]int{}
 		symbols            = map[string]int{}
+		elapsed            grid.Elapsed
 		counts             = map[string]int{}
 		order              []string
 		integral           = true
@@ -122,6 +124,13 @@ func profileColumn(wb *grid.Workbook, s *grid.Sheet, body grid.Range, out *Colum
 			continue
 		}
 		f := wb.FormatOf(c)
+		if c.Kind == grid.Number && f.Elapsed != grid.NotElapsed {
+			if elapsed == grid.NotElapsed {
+				elapsed = f.Elapsed
+			} else if elapsed != f.Elapsed {
+				elapsed = grid.Hours
+			}
+		}
 		switch c.Kind {
 		case grid.Error:
 			out.Errors++
@@ -180,7 +189,9 @@ func profileColumn(wb *grid.Workbook, s *grid.Sheet, body grid.Range, out *Colum
 		if out.Kind == grid.Currency {
 			out.Symbol = majorityString(symbols)
 		}
-		out.Type = out.Kind.String()
+		if out.Type = out.Kind.String(); out.Kind == grid.Time {
+			out.Elapsed = elapsed
+		}
 	case texts == typed:
 		out.Type = "text"
 	case bools == typed:

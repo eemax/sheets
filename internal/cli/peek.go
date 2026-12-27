@@ -79,7 +79,7 @@ which others.`,
 			if err := atLeast(cmd, 0, "sample"); err != nil {
 				return err
 			}
-			wb, err := open(args[0])
+			wb, err := a.open(args[0])
 			if err != nil {
 				return err
 			}
@@ -196,7 +196,7 @@ func peekCol(wb *grid.Workbook, c analyze.Column) peekColumn {
 	kind := c.Kind
 	show := func(v float64) string {
 		if kind.IsTemporal() {
-			return grid.FormatTemporal(v, kind, wb.Date1904)
+			return grid.FormatTemporal(v, grid.Format{Kind: kind, Elapsed: c.Elapsed, Decimals: 1}, wb.Date1904)
 		}
 		if kind == grid.Percent {
 			return roundStat(v*100) + "%"
@@ -208,7 +208,7 @@ func peekCol(wb *grid.Workbook, c analyze.Column) peekColumn {
 	case c.Enum:
 		parts = append(parts, enumList(c.Values))
 	case numeric:
-		pc.Min, pc.Max = jsonNum(c.Min, kind, wb), jsonNum(c.Max, kind, wb)
+		pc.Min, pc.Max = jsonNum(c.Min, c, wb), jsonNum(c.Max, c, wb)
 		if c.Min == c.Max {
 			parts = append(parts, show(c.Min))
 		} else {
@@ -253,9 +253,9 @@ func roundStat(v float64) string {
 	return grid.FormatNumber(r)
 }
 
-func jsonNum(v float64, k grid.FormatKind, wb *grid.Workbook) any {
-	if k.IsTemporal() {
-		return grid.FormatTemporal(v, k, wb.Date1904)
+func jsonNum(v float64, c analyze.Column, wb *grid.Workbook) any {
+	if c.Kind.IsTemporal() {
+		return grid.FormatTemporal(v, grid.Format{Kind: c.Kind, Elapsed: c.Elapsed, Decimals: 1}, wb.Date1904)
 	}
 	return v
 }

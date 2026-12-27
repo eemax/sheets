@@ -83,6 +83,11 @@ func runHeld(args []string, stdin []byte) func(out string, code int) error {
 	if at < 1 {
 		return nil
 	}
+	for _, a := range args[at:] {
+		if st, err := os.Stat(a); err == nil && st.Mode().Perm()&0o200 == 0 {
+			return nil // what may not be written on the disk is no matter in memory
+		}
+	}
 	switch args[slices.IndexFunc(args, func(a string) bool { return !strings.HasPrefix(a, "-") })] {
 	case "undo", "skill", "completion", "help":
 		return nil
@@ -148,7 +153,7 @@ func runHeld(args []string, stdin []byte) func(out string, code int) error {
 			return nil // RAND gives each another number
 		}
 		if slices.Contains(args, "--json") {
-			if err := sameJSON(c.Said[0].Text, out, file); err != nil {
+			if err := sameJSON(c.Said[0].Text, out, file, c.Report()); err != nil {
 				return err
 			}
 		} else if got, want := plain(said, file), plain(out, file); got != want {
@@ -213,7 +218,7 @@ func sameCells(a, b *sheets.Workbook) error {
 
 // sameJSON compares what is said as JSON. The command line's carries the change
 // report and what to do next, which a held workbook gives apart.
-func sameJSON(held, out, file string) error {
+func sameJSON(held, out, file, report string) error {
 	read := func(s string) (any, error) {
 		s = strings.ReplaceAll(s, file, filepath.Base(file))
 		var v any
@@ -222,8 +227,15 @@ func sameJSON(held, out, file string) error {
 			return nil, fmt.Errorf("%w: %s", err, s)
 		}
 		if m, ok := v.(map[string]any); ok {
-			for _, k := range []string{"change", "next", "finish"} {
+			for _, k := range []string{"change", "next", "finish", "replaced"} {
 				delete(m, k)
+			}
+			if ws, ok := m["warnings"].([]any); ok { // the report's, which is given apart
+				if ws = slices.DeleteFunc(ws, func(w any) bool { return strings.Contains(report, fmt.Sprintf("warning: %v\n", w)) }); len(ws) == 0 {
+					delete(m, "warnings")
+				} else {
+					m["warnings"] = ws
+				}
 			}
 		}
 		return v, nil
@@ -239,10 +251,11 @@ func sameJSON(held, out, file string) error {
 	return nil
 }
 
+// plain leaves out what is said of the disk alone: what comes next, and what a file replaced there.
 func plain(s, file string) string {
 	var out []string
 	for _, l := range strings.Split(strings.ReplaceAll(s, file, filepath.Base(file)), "\n") {
-		if !strings.HasPrefix(l, "next: ") && !strings.HasPrefix(l, "      ") && l != "" {
+		if !strings.HasPrefix(l, "next: ") && !strings.HasPrefix(l, "      ") && !strings.HasPrefix(l, "replaced ") && l != "" {
 			out = append(out, l)
 		}
 	}

@@ -1,6 +1,7 @@
 package xlsx
 
 import (
+	"bytes"
 	"fmt"
 	"maps"
 	"slices"
@@ -61,7 +62,9 @@ func FromWorkbook(wb *grid.Workbook) ([]byte, error) {
 		styles[c.Fmt] = id
 		return id, nil
 	}
+	failed := map[string]map[string]string{} // by part, the cells that hold an error
 	for i, s := range wb.Sheets {
+		var errs map[string]string
 		if i == 0 {
 			if err := f.SetSheetName(f.GetSheetName(0), s.Name); err != nil {
 				return nil, fmt.Errorf("sheet name %q: %w", s.Name, err)
@@ -100,6 +103,11 @@ func FromWorkbook(wb *grid.Workbook) ([]byte, error) {
 					v = cell.Num
 				case grid.Bool:
 					v = cell.Bool
+				case grid.Error:
+					if errs == nil {
+						errs = map[string]string{}
+					}
+					v, errs[grid.CellName(r, c)] = cell.Text, cell.Text
 				default:
 					v = cell.Text
 				}
@@ -113,6 +121,9 @@ func FromWorkbook(wb *grid.Workbook) ([]byte, error) {
 		if err := sw.Flush(); err != nil {
 			return nil, err
 		}
+		if errs != nil {
+			failed[fmt.Sprintf("xl/worksheets/sheet%d.xml", i+1)] = errs
+		}
 	}
 	if wb.Date1904 {
 		on := true
@@ -120,11 +131,32 @@ func FromWorkbook(wb *grid.Workbook) ([]byte, error) {
 			return nil, err
 		}
 	}
+	if len(failed) > 0 {
+		return withErrors(f, failed)
+	}
 	buf, err := f.WriteToBuffer()
 	if err != nil {
 		return nil, err
 	}
 	return buf.Bytes(), nil
+}
+
+// withErrors writes a workbook with the errors that stand as texts in cells of its parts:
+// excelize writes none.
+func withErrors(f *excelize.File, failed map[string]map[string]string) ([]byte, error) {
+	list, err := writeWorkbook(f)
+	if err != nil {
+		return nil, err
+	}
+	for i, zp := range list {
+		if errs := failed[zp.name]; errs != nil {
+			list[i].data = rewriteCells(zp.data, func(ref string) bool { return errs[ref] != "" }, func(m []byte, ref string) []byte {
+				head := typeAttr.ReplaceAll(m[:bytes.IndexByte(m, '>')], nil)
+				return fmt.Appendf(nil, `%s t="e"><v>%s</v></c>`, head, errs[ref])
+			})
+		}
+	}
+	return zipped(list, pkgOf(list), false)
 }
 
 // OpenEditorData opens a workbook held in memory for editing; path is
@@ -182,6 +214,18 @@ func openEditorOn(path string, data []byte, read func() (*grid.Workbook, map[str
 	if e.layouts == nil {
 		if e.wb, e.layouts, _, err = parse(data); err != nil {
 			return nil, fmt.Errorf("%s: %w", path, err)
+		}
+	}
+	if textsMissing(e.layouts) {
+		far, err := farTexts(data)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", path, err)
+		}
+		if far != nil {
+			if e.f != nil {
+				e.f.Close()
+			}
+			return openEditorOn(path, far, nil)
 		}
 	}
 	if e.f == nil {

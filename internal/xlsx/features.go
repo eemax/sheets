@@ -57,6 +57,9 @@ type Feature struct {
 	// Broke is how many of its references a replay of the edits left as
 	// #REF! (see check --against), which it did not have as opened.
 	Broke int `json:"-"`
+	// Filter is what a table's own filter is, as What is a sheet's, over FilterAt; "" for
+	// a table without one.
+	Filter, FilterAt string `json:"-"`
 }
 
 // Feature kinds.
@@ -202,7 +205,9 @@ func features(u *Unpacked, maxRules int) ([]Feature, int, error) {
 			out = append(out, drawn...)
 		}
 		for _, t := range parts.tables {
-			out = append(out, Feature{Kind: FeatureTable, Sheet: s.Name, Where: t.ref.String(), What: t.name, Rule: strings.Join(tableColumns(t.xml), "|")})
+			f := Feature{Kind: FeatureTable, Sheet: s.Name, Where: t.ref.String(), What: t.name, Rule: strings.Join(tableColumns(t.xml), "|")}
+			f.FilterAt, f.Filter = filterWhat(string(t.xml))
+			out = append(out, f)
 		}
 	}
 	for _, n := range wbx.Names {

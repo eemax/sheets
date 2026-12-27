@@ -8,13 +8,17 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"regexp"
 	"runtime/debug"
+	"slices"
 	"strings"
 
+	"github.com/eemax/sheets/internal/analyze"
 	"github.com/eemax/sheets/internal/book"
 	"github.com/eemax/sheets/internal/fault"
 	"github.com/eemax/sheets/internal/grid"
+	"github.com/eemax/sheets/internal/input"
 	"github.com/eemax/sheets/internal/undo"
 	"github.com/eemax/sheets/internal/words"
 	"github.com/eemax/sheets/internal/xlsx"
@@ -56,8 +60,11 @@ type app struct {
 	changed *changeReport
 	// hints wait for the change report, which comes before them.
 	hints []string
+	told  []string // what is wrong with the files read
 	// offers are commands that the answer suggests, which run as they stand.
 	offers []toFinish
+	// leaves are the total rows it did not take with the rows of their table.
+	leaves []string
 	// filled are the columns each write said it filled in new rows.
 	filled []string
 }
@@ -104,6 +111,7 @@ func run(a *app, args []string) int {
 	root.SetOut(stdout)
 	root.SetErr(stderr)
 	err := root.Execute()
+	a.tell(err == nil || err == errSilent)
 	if (err == nil || err == errSilent) && !a.json {
 		a.printChange(a.changeReport())
 	}
@@ -121,6 +129,50 @@ func run(a *app, args []string) int {
 		return exitOf(err)
 	}
 	return 0
+}
+
+// tell says what a command met on its way: rows it left out, and what is wrong with a file.
+func (a *app) tell(done bool) {
+	a.tellLeft(done)
+	for _, t := range a.told {
+		fmt.Fprintln(a.stderr, "warning:", t)
+	}
+}
+
+// tellLeft says which rows it left out.
+func (a *app) tellLeft(done bool) {
+	to := a.stdout
+	if a.json {
+		to = a.stderr
+	}
+	for _, t := range a.leaves {
+		if done {
+			fmt.Fprintf(to, "note: %s\n", t)
+		}
+	}
+}
+
+// closed refuses to make anything of a CSV file whose quote is never closed.
+func closed(path string, wb *grid.Workbook) error {
+	if wb.OpenQuote == 0 {
+		return nil
+	}
+	return fmt.Errorf("nothing was written: %s: %w", path, input.OpenQuote(wb.OpenQuote))
+}
+
+// leftOut has it said that a total row right below r is not taken with the rows of a table,
+// for a reference that names them without their numbers.
+func (a *app) leftOut(wb *grid.Workbook, sheet, ref string, r *grid.Range) {
+	s := wb.Sheet(sheet)
+	if s == nil || r == nil {
+		return
+	}
+	if given, err := grid.ParseRef(ref, func(n string) bool { return wb.Sheet(n) != nil }); err == nil && given.Range != nil && given.Range.R2 == r.R2 {
+		return
+	}
+	if t := analyze.LeftOut(wb, s, *r); t != "" && !slices.Contains(a.leaves, t) {
+		a.leaves = append(a.leaves, t)
+	}
 }
 
 func (a *app) printError(err error) {
@@ -236,9 +288,21 @@ func xlsxOnly(path, why string) error {
 	return nil
 }
 
-// open reads a workbook.
-func open(path string) (*grid.Workbook, error) {
-	return book.Open(path)
+// open reads a workbook. What is wrong with the file is told once the command has run.
+func (a *app) open(path string) (*grid.Workbook, error) {
+	wb, err := book.Open(path)
+	if err == nil {
+		a.wrong(path, wb)
+	}
+	return wb, err
+}
+
+func (a *app) wrong(path string, wb *grid.Workbook) {
+	for _, t := range wb.Told {
+		if t = filepath.Base(path) + ": " + t; !slices.Contains(a.told, t) {
+			a.told = append(a.told, t)
+		}
+	}
 }
 
 // target resolves a user reference to a sheet and a range clipped to the

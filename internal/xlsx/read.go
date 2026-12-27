@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"math"
 	"path"
 	"regexp"
@@ -19,6 +20,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/eemax/sheets/internal/cache"
 	"github.com/eemax/sheets/internal/fault"
@@ -130,6 +132,7 @@ type layout struct {
 	// had to read it.
 	respelled bool
 	torn      bool // see grid.Workbook.Torn
+	unread    unreadCells
 	// looks are the styles of its rows and cells, where they were asked for.
 	looks *sheetLooks
 	// sight is what of the part a Sight is made of, where that was asked for.
@@ -138,6 +141,41 @@ type layout struct {
 	// and fitted what of it an act has to know: the rows as high as their text took.
 	unseen *unseenSight
 	fitted []RowSize
+}
+
+// unreadCells are the cells that hold something nobody can tell, the first by name.
+type unreadCells struct {
+	cells int
+	texts int // those that name a text the file does not have
+	first []string
+}
+
+const unreadNamed = 5
+
+func (u *unreadCells) take(o unreadCells, sheet string) {
+	u.cells, u.texts = u.cells+o.cells, u.texts+o.texts
+	for _, ref := range o.first[:min(len(o.first), unreadNamed-len(u.first))] {
+		if sheet != "" {
+			ref = grid.QuoteSheet(sheet) + "!" + ref
+		}
+		u.first = append(u.first, ref)
+	}
+}
+
+func (u *unreadCells) String() string {
+	why := "a value that is no number or date"
+	if u.texts > 0 {
+		why = "the number of a text the file does not have"
+		if u.texts < u.cells {
+			why += ", or a value that is no number or date"
+		}
+	}
+	which := strings.Join(u.first, ", ")
+	if n := u.cells - len(u.first); n > 0 {
+		which += fmt.Sprintf(" and %d more", n)
+	}
+	return fmt.Sprintf("%s what cannot be read (%s), and %s unknown, not empty: %s", map[bool]string{true: "1 cell holds", false: fmt.Sprintf("%d cells hold", u.cells)}[u.cells == 1], why,
+		map[bool]string{true: "is", false: "are"}[u.cells == 1], which)
 }
 
 // styledRuns are the runs of styled cells of a version, made of its looks once somebody
@@ -256,6 +294,7 @@ func packageOf(data []byte) (*pkg, error) {
 
 // parse is parse for a package opened.
 func (p *pkg) parse() (wb *grid.Workbook, layouts map[string]*layout, stamped *stamp, err error) {
+	p.broken = &brokenParts{}
 	wbPath := "xl/workbook.xml"
 	if rels, err := p.rels("_rels/.rels", ""); err == nil {
 		for _, r := range rels {
@@ -314,7 +353,7 @@ func (p *pkg) parse() (wb *grid.Workbook, layouts map[string]*layout, stamped *s
 	if stylesPath != "" {
 		if xfFmt, err = p.styles(stylesPath, wb); err != nil {
 			if err := sst.wait(); err != nil {
-				return nil, nil, nil, fmt.Errorf("reading shared strings: %w", damaged(err))
+				return nil, nil, nil, fmt.Errorf("reading shared strings: %w", err)
 			}
 			return nil, nil, nil, fmt.Errorf("reading styles: %w", err)
 		}
@@ -408,8 +447,9 @@ func (p *pkg) parse() (wb *grid.Workbook, layouts map[string]*layout, stamped *s
 	sheets.Wait()
 	stamping.Wait()
 	if err := sst.wait(); err != nil {
-		return nil, nil, nil, fmt.Errorf("reading shared strings: %w", damaged(err))
+		return nil, nil, nil, fmt.Errorf("reading shared strings: %w", err)
 	}
+	var lost unreadCells
 	for _, rd := range readings {
 		sh, lay := rd.sh, rd.lay
 		if rd.bare {
@@ -417,7 +457,7 @@ func (p *pkg) parse() (wb *grid.Workbook, layouts map[string]*layout, stamped *s
 			continue
 		}
 		if rd.err != nil {
-			return nil, nil, nil, fmt.Errorf("reading sheet %q: %w", sh.Name, damaged(rd.err))
+			return nil, nil, nil, fmt.Errorf("reading sheet %q: %w", sh.Name, rd.err)
 		}
 		if stale {
 			old := func(int, int) bool { return true }
@@ -435,6 +475,7 @@ func (p *pkg) parse() (wb *grid.Workbook, layouts map[string]*layout, stamped *s
 		if lay.torn {
 			wb.Torn = append(wb.Torn, sh.Name)
 		}
+		lost.take(lay.unread, sh.Name)
 		parts := p.sheetParts(rd.part)
 		for _, t := range parts.tables {
 			wb.Respelled = wb.Respelled || !asExcel(t.xml)
@@ -465,6 +506,9 @@ func (p *pkg) parse() (wb *grid.Workbook, layouts map[string]*layout, stamped *s
 		pending = pending || rd.pending
 		wb.Sheets = append(wb.Sheets, sh)
 	}
+	if lost.cells > 0 {
+		wb.Told = append(wb.Told, lost.String())
+	}
 	for _, n := range wbx.Names {
 		if strings.HasPrefix(n.Name, "_xlnm.") {
 			continue
@@ -488,6 +532,7 @@ func (p *pkg) parse() (wb *grid.Workbook, layouts map[string]*layout, stamped *s
 		wb.Resolver = &calc{wb: wb}
 	}
 	wb.Linked = p.linked()
+	wb.Told = append(wb.Told, p.broken.told()...)
 	return wb, layouts, stamped, nil
 }
 
@@ -505,16 +550,10 @@ func unpacks(zr *zip.Reader, size int) error {
 	return fmt.Errorf("the file is damaged, or made to fill memory: its %d KB unpack to %d MB; it was not read", size>>10, total>>20)
 }
 
-// damaged says in plain words what the zip package finds wrong with a part.
-func damaged(err error) error {
-	switch {
-	case errors.Is(err, zip.ErrFormat):
-		return errors.New("the file is damaged: this part holds more than the file says")
-	case errors.Is(err, zip.ErrChecksum):
-		return errors.New("the file is damaged: this part is not what was once saved (its checksum is wrong)")
-	}
-	return err
-}
+// partError is a part that cannot be read to its end.
+type partError struct{ name, why string }
+
+func (e *partError) Error() string { return "the file is damaged: " + e.name + " " + e.why }
 
 type pkg struct {
 	files map[string]*zip.File
@@ -538,6 +577,8 @@ type pkg struct {
 	shared *Unpacked
 	// sums are those of sheets' parts being read, by lower-cased name.
 	sums map[string]*partSum
+	// broken, unless nil, is told of the parts that cannot be read.
+	broken *brokenParts
 }
 
 func (p *pkg) open(name string) (io.ReadCloser, error) {
@@ -553,23 +594,64 @@ func (p *pkg) open(name string) (io.ReadCloser, error) {
 	if err != nil {
 		return nil, err
 	}
-	return wholePart{r}, nil
+	return wholePart{r, p.broken, f.Name}, nil
+}
+
+// brokenParts are the parts that could not be read to their end: what asks for one may do
+// without it, and would say nothing.
+type brokenParts struct {
+	mu  sync.Mutex
+	all map[string]string
+}
+
+func (b *brokenParts) note(e *partError) {
+	if b == nil {
+		return
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.all == nil {
+		b.all = map[string]string{}
+	}
+	b.all[e.name] = e.why
+}
+
+// told says which they are, for people.
+func (b *brokenParts) told() (out []string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for _, name := range slices.Sorted(maps.Keys(b.all)) {
+		out = append(out, fmt.Sprintf("%s %s, and what it tells is left out", name, b.all[name]))
+	}
+	return out
 }
 
 // wholePart is a part of the file. Where it holds less than the file says, the zip
 // package gives io.ErrUnexpectedEOF, by which io.ReadFull tells that what it was asked for
 // was more than there was: a part cut short would pass for one at its end.
-type wholePart struct{ io.ReadCloser }
+type wholePart struct {
+	io.ReadCloser
+	broken *brokenParts
+	name   string
+}
 
 func (r wholePart) Read(b []byte) (int, error) {
 	n, err := r.ReadCloser.Read(b)
-	if err == io.ErrUnexpectedEOF {
-		err = errShort
+	why := ""
+	switch {
+	case err == io.ErrUnexpectedEOF:
+		why = "holds less than the file says"
+	case errors.Is(err, zip.ErrFormat):
+		why = "holds more than the file says"
+	case errors.Is(err, zip.ErrChecksum):
+		why = "is not what was once saved (its checksum is wrong)"
+	default:
+		return n, err
 	}
-	return n, err
+	bad := &partError{r.name, why}
+	r.broken.note(bad)
+	return n, bad
 }
-
-var errShort = errors.New("the file is damaged: this part holds less than the file says")
 
 func (p *pkg) decode(name string, v any) error {
 	r, err := p.open(name)
@@ -577,7 +659,15 @@ func (p *pkg) decode(name string, v any) error {
 		return err
 	}
 	defer r.Close()
-	return xml.NewDecoder(r).Decode(v)
+	if err := xml.NewDecoder(r).Decode(v); err != nil {
+		return err
+	}
+	// Whether the part is what was saved shows at its end, which lies after its last tag.
+	_, err = io.CopyN(io.Discard, r, 1<<16)
+	if err == io.EOF {
+		return nil
+	}
+	return err
 }
 
 // size is how long a part is, as far as its package says.
@@ -1049,6 +1139,13 @@ func readRows(x *sheetScanner, rd *rowsRead, xfFmt []uint16, rich map[int]string
 				return false, err
 			}
 			lay.torn = lay.torn || x.torn
+			if c.Pending && c.Formula == "" {
+				one := unreadCells{cells: 1, first: []string{grid.CellName(row, col)}}
+				if typ == sharedCell {
+					one.texts = 1
+				}
+				lay.unread.take(one, "")
+			}
 			if vm > 0 {
 				lay.valueMeta = true
 				if code := rich[vm]; code != "" && c.Kind == grid.Error && c.Text == "#VALUE!" {
@@ -1124,3 +1221,24 @@ func attr(se xml.StartElement, name string) string {
 
 // truthy reads an xsd:boolean attribute.
 func truthy(v string) bool { return v == "1" || v == "true" }
+
+// SheetsIn names the sheets of a workbook, without reading them; nil for a file that is none.
+func SheetsIn(data []byte) []string {
+	p, err := packageOf(data)
+	if err != nil {
+		return nil
+	}
+	wbPath, _, _, err := p.workbookParts()
+	if err != nil {
+		return nil
+	}
+	list, err := p.sheetList(wbPath)
+	if err != nil {
+		return nil
+	}
+	var names []string
+	for _, s := range list {
+		names = append(names, s.Name)
+	}
+	return names
+}

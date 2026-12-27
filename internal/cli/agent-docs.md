@@ -35,7 +35,9 @@ edit with `to finish:` lines: run those commands, or the edit is half done.
   numbers without thousands separators, TRUE/FALSE, error codes like
   #DIV/0!. Numbers show up to 15 significant digits, without the noise of
   binary arithmetic (24836587.21, not 24836587.2099999); the file keeps
-  every digit.
+  every digit. Time that counts on is in the unit Excel shows it in: an hour and a half is
+  90:00 as `[m]:ss` and 5400 as `[s]`. CSV, `--json` and queries have it as hours, minutes and
+  seconds (1:30:00), which is how to type it.
 - Formula results come from the file. When `sheets` saves, it recomputes
   every formula the change reaches with its own calculator and stores the
   result, so pandas, previews and other tools read current numbers, never
@@ -90,10 +92,23 @@ edit with `to finish:` lines: run those commands, or the edit is half done.
   `_section` column holding each line's heading (`West`), so
   `WHERE _section = 'West'` or `GROUP BY _section` work. Subtotals and the
   grand total are left out.
-- Numbers are numbers (percentages as fractions: 12.5% is 0.125). Dates
-  are ISO text, so `date()`, `strftime()` and comparisons work. Errors and
-  blanks are NULL. Total rows are left out. `_row`, there when you name it
+- Numbers are numbers (percentages as fractions: 12.5% is 0.125; time that counts
+  past a day, 36:00, as days: 1.5). Dates are ISO text, so `date()`, `strftime()` and
+  comparisons work. TRUE is 1, a blank NULL. `_row`, there when you name it
   (`*` leaves it out), is the sheet row of a record, for going back to the cells.
+- It reckons as Excel does, not as SQLite: `1/2` is 0.5, and a text among numbers (`n/a`)
+  is no 0: sums, averages and comparisons leave it out, a sort puts it after the numbers
+  whichever way it goes, and a note says so. `COUNT(Score)` counts it, `COUNT(Score+0)` does
+  not. So `GROUP BY Units/10` goes by fractions: `CAST(Units/10 AS INTEGER)` is for tens.
+- **A cell without a value is NULL to the SQL, and named:** an unknown result shows as `?`, an
+  error as itself, and a note lists the cells (`no_value` in `--json`, with `at`
+  where a null stands for one; the rest is in `columns` and `rows`). A sum over such a column
+  leaves them out: a part, not the whole. So `--into` refuses it, until the cells
+  have values or you say `--leave-out-unknown`.
+- Total rows are left out, and a note says which. A row is one by its figures, sums of
+  the rows above, or by a label that says Total and no more: a customer called
+  Total Energies stays in. The note gives a figure of such a row that is not the sum of
+  those above: look whether the total is wrong, or the row a record.
 - A result over 100 rows prints nothing as text and fails, so that no part
   passes for the whole: `--format csv|tsv|json` gives every row and every digit, `--limit` as
   many rows as it says.
@@ -156,7 +171,8 @@ naming a table that does not exist is refused.
   decimal point, digits around a bare `E` (`12E5`, which Excel would make
   1200000). Decimals of any length and exponents with a sign or a point
   (`1e-7`, `1.5E10`) are numbers, and so is every number of JSON: give ids
-  there as strings. A text left among numbers is warned of. Prefix
+  there as strings (`"007"`, `"12"` and `"TRUE"` in JSON stay text). An error typed as
+  Excel spells it (`#N/A`) is that error. A text left among numbers is warned of. Prefix
   with `'` or pass `--raw` to force text (else the code `2.10` is a number).
 - Only ISO dates are recognised: `07/01/2026` stays text, because it means
   July 1 in the US and January 7 elsewhere. Convert dates to `YYYY-MM-DD`
@@ -194,6 +210,8 @@ naming a table that does not exist is refused.
   (`out of sight: 12 cells changed (A3, B3, …) on Sales, rows 3, 5, hidden by the filter on A1:C13`),
   with the command that shows them. Excel's own commands pass over the rows a filter hides;
   sheets changes the cells you name. `--json` has them in `change.out_of_sight`.
+- **Protected sheets:** sheets changes locked cells too, and a `warning:` says what
+  Excel would have refused: the cells, or rows and columns put in or deleted.
 - `--clear` empties the sheet first.
 - In formulas, `{r}` stands for the row the value lands on. `=C{r}*D{r}`
   written to row 7 becomes `=C7*D7`. This is the notation `peek` prints,
@@ -356,8 +374,9 @@ naming a table that does not exist is refused.
   runs with the global `workbook`. `console.log` prints; what `main`
   returns is printed as JSON.
 - Reads give what the cells hold now: values, and formula results the
-  sheets calculator computes, the script's own changes included (null,
-  with a warning, for a result it cannot compute). Dates read as serial
+  sheets calculator computes, the script's own changes included. A result it
+  cannot compute is null, and named; what the script wrote after reading one is not
+  saved without `--leave-out-unknown`. Dates read as serial
   numbers, as in Excel; `getTexts` gives what Excel shows. Writes take
   values as typed input: `"=SUM(A1:A9)"` is a formula, `"2026-07-01"` a
   date; a Date is written as its UTC date and time; null leaves a cell as
@@ -613,6 +632,13 @@ cells. Excel 365 comment threads are listed but cannot be changed.
 - `convert` to a workbook keeps formulas in the CSV as text, one nobody quoted split at
   its commas as Excel splits it, and says so; the `write -i … --clear` it names
   enters them as formulas.
+- An edit that would make the rest of a CSV file read otherwise, or lose what a field
+  cannot say, is refused with the cells it is about; so is a file whose quote is never closed,
+  which reading commands tell of: nothing is made of it either (`convert`, `query --into`,
+  `sheet copy --from`).
+- `convert` to CSV refuses a sheet with results nobody knows, and names them:
+  `--leave-out-unknown` leaves their fields empty. Onto a file that is there, it says what
+  it replaced.
 - `convert` to CSV writes plain values (1200, 2026-03-01, 12%); `--bom`
   helps Excel read accented letters. `--like original.csv` writes the way
   that file is written, and rows it holds too as they stand there: for a
@@ -846,6 +872,25 @@ cells. Excel 365 comment threads are listed but cannot be changed.
     as well rows added or removed above, and is told as that;
   - then the check of book.xlsx, as above.
 
+  Columns are known by their headings and by what they hold, rows by what is
+  theirs alone in a column (a name, a number), so a column added, removed,
+  renamed or moved, rows added and removed, a sort and values changed are
+  told apart when they come together. A column that moved is `column moved`
+  in `structure`. What cannot be told apart (nothing alike in the two, or
+  thousands of rows changed that have nothing of their own) stands under
+  `not compared` (`not_compared` in `--json`): the head line then says
+  `not all inputs compared`, and it exits 1.
+  A row whose name and values all changed is a row only in the old version and
+  one only in the new: whether one became the other cannot be told. The head line
+  then says `no input changed in the rows both have`, with how many rows only one
+  has (`rows_only_in_old`, `rows_only_in_new`), and `structure` shows what stands in
+  them (`holds`): read those.
+  A number typed in has changed when any digit of it has, also where its
+  format hides that: the time of a date, or 0.12 and 0.121 as 12%. Both are
+  shown with as much as tells them apart. Results that differ past their
+  15th digit alone, as rounding leaves them, did not move: one line per
+  sheet says so (`rounding: …`; `rounded` in `--json`).
+
   A row deleted with a cell set in the row that moved up into its place is
   one row removed and one input changed: a row changed pairs with the row
   removed or added beside it that differs from it in the fewest cells. So is
@@ -881,7 +926,8 @@ cells. Excel 365 comment threads are listed but cannot be changed.
   findings too, with counts, and cuts long values and formulas at 120
   characters; `--json` lists everything, whole (each moved value with
   `cell`, `before`, `after` and `cause`). It exits 1 when a value is
-  unexplained, a feature is lost, or the check finds errors, and says which
+  unexplained, a feature is lost, a sheet could not all be compared, or the
+  check finds errors, and says which
   in its second line (`exits 1: …`; `fails` in `--json`). On a CSV file
   it compares values only. On 150,000 rows it takes about 4 to 6 seconds
   (15,000 rows changed, or all of them sorted), and about 9 when openpyxl
@@ -921,7 +967,11 @@ cells. Excel 365 comment threads are listed but cannot be changed.
   workbook over, and on any workbook a script wrote.
 - `diff` aligns rows and columns first, so an inserted row is one added
   row, not every row below it changing. It lists sheets added, removed or
-  renamed, then rows, columns and cells. With one file it compares with
+  renamed, then rows, columns and cells. A sort is rows moved, and what
+  changed in them besides is cells changed; which column and which row is
+  which it tells as `check --against` does, and says `not compared` where it
+  cannot. Of more cells than `--limit`, what was typed in is listed first.
+  With one file it compares with
   the state before the last change (`--since 3`: the last three), from the
   undo history: the way to check what a command did.
 - `diff` is git's diff driver for workbooks, so `git diff` shows what
@@ -1045,8 +1095,8 @@ Detection rules:
 - Tables are blocks of cells with a header row. Header labels are text, or
   years (Region | 2024 | 2025).
 - A single text cell just above a table is its title.
-- A last row starting with "Total" (or holding only SUM formulas) is the
-  total row.
+- A last row is the total row when its figures sum up the rows above, or its
+  label says Total and no more.
 - Columns named like ids or years (Order ID, Year, Zip) get no thousands
   separator.
 - A formula column takes the type of what it computes from: `=Units*Price`
@@ -1143,7 +1193,7 @@ Excel works them out when it opens it.
 0 on success. 1 on errors (a message goes to stderr, or `{"error": ...}`
 with `--json`), when `fmt --check` finds changes, when `check` or `lint`
 finds problems at `--fail-on` level, when `check --against` finds values
-unexplained or features lost, and when `diff --exit-code` finds
+unexplained, features lost or cells it cannot compare, and when `diff --exit-code` finds
 differences. 3 when the file was busy or another program changed it meanwhile:
 nothing was saved, run the command again. Commands on one file at once wait for
 each other, a minute at most (`SHEETS_WAIT=300` for 300 seconds).

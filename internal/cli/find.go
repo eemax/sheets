@@ -44,7 +44,7 @@ regular expression, --formulas searches formula text too.`,
 			if err := atLeast(cmd, 0, "limit"); err != nil {
 				return err
 			}
-			wb, err := open(args[0])
+			wb, err := a.open(args[0])
 			if err != nil {
 				return err
 			}

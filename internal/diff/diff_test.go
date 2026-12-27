@@ -162,3 +162,17 @@ func TestWorkbooks(t *testing.T) {
 		}
 	})
 }
+
+// What a row holds is made shorter within its long texts, never in a number between two.
+func TestCutRow(t *testing.T) {
+	long := strings.Repeat("words of a note, ", 9)
+	for row, want := range map[string]string{
+		`"Label no 13", 56, 100552000.85, 100442000.64, "` + long + `", 5`: `"Label no 13", 56, 100552000.85, 100442000.64, "words of a note, words…note, ", 5`,
+		`"a \" b", 1, "` + long + `", "c", 1234567890123, "d"`:             `"a \" b", 1, "words of a note, words…note, ", "c", 1234567890123, "d"`,
+		`"short", 1`: `"short", 1`,
+	} {
+		if got := CutRow(row); got != want {
+			t.Errorf("%s\nnot\n%s", got, want)
+		}
+	}
+}

@@ -167,8 +167,12 @@ func TestDamagedFiles(t *testing.T) {
 				if strings.Contains(o.out, "goroutine ") || strings.Contains(o.out, "panic") {
 					t.Fatalf("%s crashed:\n%.3000s", args[0], o.out)
 				}
-				if o.ok != (f.says == "") || !strings.Contains(o.out, f.says) {
-					t.Errorf("%s: worked %v, want %q:\n%.600s", args[0], o.ok, f.says, o.out)
+				says := f.says
+				if f.name == "quote.csv" && args[0] == "set" {
+					says = "never closed" // read, and said; an edit would keep the little that is read
+				}
+				if o.ok != (says == "") || !strings.Contains(o.out, says) {
+					t.Errorf("%s: worked %v, want %q:\n%.600s", args[0], o.ok, says, o.out)
 				}
 				if o.mb > f.mb*raceMore {
 					t.Errorf("%s took %d MB, more than %d", args[0], o.mb, f.mb*raceMore)

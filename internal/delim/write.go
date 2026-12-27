@@ -24,13 +24,16 @@ type writer struct {
 	f       *File
 	rowFrom []int32
 	colFrom []int32
+	is      []rowNow
 	moved   bool // columns came or went
 	anyLook bool
 	full    int  // the usual number of fields, where the columns are now
 	wider   bool // columns were added beyond any there was
 	texts   *texts
 	quotes  *quoting
-	raws    []string             // of the row being written
+	raws    []string // of the row being written
+	fix     fixes
+	losses  []loss               // values written that read back as others
 	own     map[grid.Format]bool // whether the file has a number of that look
 }
 
@@ -45,8 +48,10 @@ func (w *writer) fresh(rows int) error {
 			if c > 1 {
 				w.out = append(w.out, w.sep...)
 			}
-			t := Text(v, f, w.d, w.date1904)
-			w.field(t, mustQuote(t, w.sep))
+			w.put(r, c, &v, f, w.d, false)
+		}
+		if w.fix.fence {
+			w.out = append(w.out, w.sep...)
 		}
 		w.out = append(w.out, w.nl...)
 	}
@@ -58,7 +63,7 @@ func (w *writer) fresh(rows int) error {
 
 // field writes one, in quotes or as it is.
 func (w *writer) field(t string, quoted bool) {
-	if !quoted {
+	if !quoted && !mustQuote(t, w.sep) && (!w.fix.quote || !strings.ContainsAny(t, ",;\t|")) {
 		w.out = append(w.out, t...)
 		return
 	}
@@ -126,8 +131,14 @@ func (w *writer) over(rows int, o *Origin) error {
 	if err != nil {
 		return err
 	}
-	// Rows of the file with nothing in them, after the last one that holds
-	// something, and those put in between.
+	is = w.withBlanks(is)
+	return w.rows(is)
+}
+
+// withBlanks adds rows of the file with nothing in them, after the last one that holds
+// something, and those put in between.
+func (w *writer) withBlanks(is []rowNow) []rowNow {
+	f, rows := w.f, len(is)
 	for r, end := rows+1, len(is); r <= len(w.rowFrom); r++ {
 		i := w.rowFrom[r-1] - 1
 		if i >= 0 && !f.blank(int(i)) {
@@ -141,13 +152,18 @@ func (w *writer) over(rows int, o *Origin) error {
 			break
 		}
 	}
+	return is
+}
+
+func (w *writer) rows(is []rowNow) error {
+	w.is = is
 	for r, now := range is {
-		last := r == len(is)-1 && f.tail == ""
+		last := r == len(is)-1 && w.f.tail == ""
 		if err := w.row(r+1, now, last); err != nil {
 			return err
 		}
 	}
-	w.out = append(w.out, f.tail...)
+	w.lineEnd(w.f.tail)
 	return nil
 }
 
@@ -455,43 +471,46 @@ func (w *writer) lookOf(row int32, at int) grid.Format {
 // row writes one; last tells that the file ends with it.
 func (w *writer) row(r int, now rowNow, last bool) error {
 	var body, end string
-	var open bool
 	w.raws = w.raws[:0]
 	if now.from >= 0 {
-		w.raws, body, end, open = rawFields(w.raws, w.f.raw(int(now.from)), w.sep)
+		w.raws, body, end = w.f.raws(int(now.from), w.raws)
 	}
 	n := len(w.raws)
-	// Another line break after it, or another field, would be read as its own.
-	breaks := open && (!last || w.wider) || strings.HasSuffix(body, "\r") && !last && !strings.HasSuffix(end, "\n")
-	switch {
-	case now.same && !w.moved && !breaks:
+	if now.same && !w.moved && !w.fix.quote && w.fix.zero != r {
 		w.out = append(w.out, body...)
 		if w.wider && n >= w.full && n > 0 {
 			for range w.width - n {
 				w.out = append(w.out, w.sep...)
 			}
 		}
-	default:
-		if err := w.fields(r, now, n, open); err != nil {
-			return err
-		}
+	} else if err := w.fields(r, now, n); err != nil {
+		return err
 	}
-	if open && last && now.same && !w.moved && !w.wider {
-		return nil
+	if w.fix.fence && (n > 0 || w.cols > 0) {
+		w.out = append(w.out, w.sep...)
 	}
-	switch broken := strings.HasSuffix(end, "\n"); { // the last line of a file may end with less
-	case last && !w.d.FinalNewline && broken:
+	switch { // the last line of a file may end without a break
+	case last && !w.d.FinalNewline:
 		return nil
-	case (!last || w.d.FinalNewline) && !broken:
+	case end == "":
 		end = w.nl
 	}
-	w.out = append(w.out, end...)
+	w.lineEnd(end)
 	return nil
+}
+
+// lineEnd writes a line break. A line feed right after a carriage return that ended the line
+// before would be one with it, and a blank line less.
+func (w *writer) lineEnd(end string) {
+	if strings.HasPrefix(end, "\n") && len(w.out) > 0 && w.out[len(w.out)-1] == '\r' {
+		end = "\r" + strings.Repeat("\r", strings.Count(end, "\n")-1)
+	}
+	w.out = append(w.out, end...)
 }
 
 // fields writes a row field by field: those of the file it still has as they
 // were.
-func (w *writer) fields(r int, now rowNow, n int, open bool) error {
+func (w *writer) fields(r int, now rowNow, n int) error {
 	f := w.f
 	width := w.width
 	var was []grid.Cell
@@ -545,26 +564,33 @@ func (w *writer) fields(r int, now rowNow, n int, open bool) error {
 			if at < len(was) {
 				old = keyOf(&was[at])
 			}
-			broken := open && at == n-1 || strings.HasSuffix(raw, "\r") // it stands so at the end of a row alone
-			if old == k && !broken && (w.anyLook || k == (key{}) || sameLook(f.looks[was[at].Fmt], fm, v.Kind)) {
-				w.out = append(w.out, raw...)
+			if old == k && (w.anyLook || k == (key{}) || sameLook(f.looks[was[at].Fmt], fm, v.Kind)) {
+				switch zero := w.fix.zero == r && w.fix.zeroCol == c; {
+				case zero || w.fix.quote && !strings.HasPrefix(raw, `"`):
+					text := raw
+					if raw != "" && raw[0] == '"' {
+						text = f.Row(int(now.from))[at]
+					}
+					w.field(w.zeroed(r, c, text), raw != text)
+				default:
+					w.out = append(w.out, raw...)
+				}
 				continue
 			}
 		}
 		// A value the file held keeps the text it had, when that text shows
 		// the value as the cell now does.
 		t, ok := "", false
-		if k != (key{}) {
-			if w.texts != nil {
-				t, ok = w.texts.keep(max(at, 0), &v, fm)
-			}
-			if !ok {
-				d, fm := w.styled(&v, fm, w.lookOf(now.from, at))
-				t = Text(v, fm, d, w.date1904)
-			}
+		if k != (key{}) && w.texts != nil {
+			t, ok = w.texts.keep(max(at, 0), &v, fm)
 		}
 		quoted := w.likes(int(now.from), at, k.kind, old.kind, raw)
-		w.field(t, quoted || mustQuote(t, w.sep))
+		if ok || k == (key{}) {
+			w.field(w.zeroed(r, c, t), quoted)
+			continue
+		}
+		d, fm := w.styled(&v, fm, w.lookOf(now.from, at))
+		w.put(r, c, &v, fm, d, quoted)
 	}
 	return nil
 }
@@ -593,7 +619,7 @@ func (w *writer) quoted() *quoting {
 	crlf, lf := false, false
 	var raws []string
 	for i := range min(len(w.f.rows), rowsLookedAt) {
-		raws, _, _, _ = rawFields(raws[:0], w.f.raw(i), w.sep)
+		raws, _, _ = w.f.raws(i, raws[:0])
 		cells := w.f.sheet.Row(i + 1)
 		at := q.body
 		if i == 0 {
@@ -663,62 +689,6 @@ func (w *writer) likes(row, col int, kind, old grid.Kind, raw string) bool {
 		}
 	}
 	return false
-}
-
-// rawFields adds the fields of a row, as splitRow finds them, as they stand in
-// the file, quotes and all. body is the row without its line break, end. open: the
-// file ends within the quotes of its last field.
-func rawFields(fields []string, s, sep string) (_ []string, body, end string, open bool) {
-	if n := lineBreak(s); n > 0 {
-		return fields, "", s, false
-	}
-	p := 0
-	// ends gives where the line that p is on ends, without its break, and with it.
-	ends := func() (int, int) {
-		i := strings.IndexByte(s[p:], '\n')
-		if i < 0 {
-			return p + len(strings.TrimSuffix(s[p:], "\r")), len(s)
-		}
-		return p + len(strings.TrimSuffix(s[p:p+i], "\r")), p + i + 1
-	}
-	stop, next := ends()
-	for {
-		from := p
-		if p == stop || s[p] != '"' {
-			i := indexSep(s[p:stop], sep)
-			if i < 0 {
-				return append(fields, s[from:stop]), s[:stop], s[stop:next], false
-			}
-			fields = append(fields, s[from:p+i])
-			p += i + len(sep)
-			continue
-		}
-		p++
-		for {
-			i := strings.IndexByte(s[p:stop], '"')
-			if i < 0 {
-				if next == len(s) {
-					return append(fields, s[from:]), s, "", true
-				}
-				p = next
-				stop, next = ends()
-				continue
-			}
-			p += i + 1
-			if strings.HasPrefix(s[p:stop], `"`) {
-				p++
-				continue
-			}
-			if p == stop {
-				return append(fields, s[from:stop]), s[:stop], s[stop:next], false
-			}
-			if strings.HasPrefix(s[p:stop], sep) {
-				fields = append(fields, s[from:p])
-				p += len(sep)
-				break
-			}
-		}
-	}
 }
 
 // Trail follows the lines of a file through edits, for Origin.

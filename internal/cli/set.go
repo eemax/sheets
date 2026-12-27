@@ -3,6 +3,7 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/eemax/sheets/internal/analyze"
@@ -86,6 +87,7 @@ The file and sheet are created when missing. An empty value clears a cell.`,
 				v        input.Value
 			}
 			var writes []write
+			told := "" // the sheet an address before this one names
 			for i := 1; i < len(args); i += 2 {
 				var sheet string
 				var rg *grid.Range
@@ -93,7 +95,9 @@ The file and sheet are created when missing. An empty value clears a cell.`,
 				if strings.Contains(args[i], "[") {
 					// A table reference: the cells it names (Sales[Margin],
 					// that column's data rows).
-					sheet, rg, err = analyze.Resolve(ed.Workbook(), args[i])
+					if sheet, rg, err = analyze.Resolve(ed.Workbook(), args[i]); err == nil {
+						a.leftOut(ed.Workbook(), sheet, args[i], rg)
+					}
 				} else {
 					var created bool
 					if sheet, created, rg, err = sheetFor(ed, args[i]); created {
@@ -104,7 +108,20 @@ The file and sheet are created when missing. An empty value clears a cell.`,
 					}
 				}
 				if err != nil {
+					for j := 2; j < i; j += 2 {
+						if name := strings.TrimSpace(args[j]); name != "" && strings.Contains(strings.ToLower(args[i]), "["+strings.ToLower(name)+"]") {
+							return fmt.Errorf("%w; its header is only being written here: set it first, in a command (or a line of do) before this one", err)
+						}
+					}
 					return err
+				}
+				if r, err := grid.ParseRef(args[i], func(n string) bool { return ed.Workbook().Sheet(n) != nil }); err == nil && !strings.Contains(args[i], "[") {
+					if r.Sheet != "" {
+						told = sheet
+					} else if told != "" && !strings.EqualFold(told, sheet) {
+						return fmt.Errorf("%q names no sheet, and would go to the first, %s, though an address before it names %s: say which, as %s or %s; nothing was written",
+							args[i], grid.QuoteSheet(sheet), grid.QuoteSheet(told), shellQuote(grid.QuoteSheet(told)+"!"+args[i]), shellQuote(grid.QuoteSheet(sheet)+"!"+args[i]))
+					}
 				}
 				if rg == nil {
 					return fmt.Errorf("%q: give a cell such as B4 or Sheet!B4", args[i])
@@ -154,9 +171,9 @@ The file and sheet are created when missing. An empty value clears a cell.`,
 					}
 					for i, line := range v {
 						for j, x := range line {
-							value := input.Value{Kind: x.Kind, Num: x.Num, Text: x.Text, Bool: x.Bool}
-							if x.Kind == grid.Error {
-								value.Kind = grid.Text // as the file holds it
+							value := input.Value{Kind: x.Kind, Num: x.Num, Text: x.Text, Bool: x.Bool, Result: true}
+							if r, err := strconv.ParseFloat(grid.FormatNumber(x.Num), 64); err == nil && x.Kind == grid.Number {
+								value.Num = r // without the noise of binary arithmetic behind the 15th digit
 							}
 							if i == 0 && j == 0 {
 								writes[k].v = value

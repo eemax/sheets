@@ -71,7 +71,7 @@ func (a *app) infoCmd() *cobra.Command {
 		Short: "Overview: sheets, used ranges, tables and named ranges",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			wb, err := open(args[0])
+			wb, err := a.open(args[0])
 			if err != nil {
 				return err
 			}

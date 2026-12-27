@@ -1,0 +1,230 @@
+# What diff and check --against are read for: every change of what was typed is
+# named, whatever else was done to the sheet; what the format of a cell hides
+# is told; and what cannot be told apart is said not to be compared.
+
+# A column of formulas added, the rows sorted, one cost changed: one column,
+# rows moved, and the cost.
+stdin table.tsv
+exec sheets write base.xlsx D!A1
+cp base.xlsx sort.xlsx
+exec sheets set sort.xlsx E1 Net E2:E7 '=B2*C2'
+exec sheets sort sort.xlsx D Units:desc
+exec sheets set sort.xlsx C2 789
+exec sheets diff base.xlsx sort.xlsx
+cmp stdout sort.diff
+exec sheets check sort.xlsx --against base.xlsx
+cmp stdout sort.check
+! exec sheets diff base.xlsx sort.xlsx --exit-code
+
+# The same of CSV files.
+exec sheets convert base.xlsx base.csv
+exec sheets convert sort.xlsx sort.csv
+exec sheets diff base.csv sort.csv
+stdout ': 1 column added, 6 rows moved, 1 cell changed$'
+stdout '^  \+ column E$'
+stdout '^  C2 \(was C7\)  12 → 789$'
+exec sheets check sort.csv --against base.csv
+stdout ': 1 value changed, 6 rows moved$'
+stdout '!C2 \(was C7\)  value  12 → 789$'
+
+# A column put in the middle, one renamed, one deleted, a row in and a row out,
+# sorted back, then one value changed: no row moved.
+exec sheets cols insert sort.xlsx C
+exec sheets set sort.xlsx C1 Note C2:C7 new A1 Name
+exec sheets cols delete sort.xlsx E
+exec sheets rows delete sort.xlsx 4
+exec sheets set sort.xlsx A7 x9 B7 90 C7 new D7 5
+exec sheets sort sort.xlsx D Units
+exec sheets set sort.xlsx B3 77
+exec sheets diff base.xlsx sort.xlsx
+stdout '^D: 1 row added, 1 row removed, 2 columns added, 1 column removed, 3 cells changed$'
+stdout '^  - column D$'
+stdout '^  \+ column C$'
+stdout '^  A1  "Label" → "Name"$'
+stdout '^  B3  2 → 77$'
+stdout '^  D6 \(was C7\)  12 → 789$'
+exec sheets check sort.xlsx --against base.xlsx
+stdout '^  D!A1 +input  "Label" → "Name"$'
+stdout '^  D!B3 +input  2 → 77$'
+stdout '^  D!D6 \(was C7\) +input  12 → 789$'
+
+# A column taken elsewhere, in a workbook made anew: it moved, and nothing in it
+# changed but what did.
+stdin moved.tsv
+exec sheets write moved.xlsx D!A1
+exec sheets diff base.xlsx moved.xlsx
+stdout '^D: 1 column moved, 1 cell changed$'
+stdout '^  column B \(was D\)$'
+stdout '^  B4 \(was D4\)  "Tag3" → "Tag33"$'
+exec sheets check moved.xlsx --against base.xlsx
+stdout '^  D!B4 \(was D4\)  input  "Tag3" → "Tag33"$'
+stdout '^  column moved: D!B, was D in base.xlsx$'
+
+# Five hundredths of a hundred million.
+exec sheets set big.xlsx A1 Big A2 100000000 B1 Third B2 '=A2*3'
+cp big.xlsx big2.xlsx
+exec sheets set big2.xlsx A2 100000000.05
+! exec sheets diff big.xlsx big2.xlsx --exit-code
+stdout '^  A2  100000000 → 100000000.05$'
+stdout '^  B2  300000000 → 300000000.15  \(result of =A2\*3\)$'
+exec sheets check big2.xlsx --against big.xlsx
+stdout ': 1 input changed, 0 formulas changed, 1 computed value moved'
+exec sheets set last.xlsx A1 0.1
+exec sheets set last2.xlsx A1 0.10000000000000002
+! exec sheets diff last.xlsx last2.xlsx --exit-code
+stdout '^  A1  0.1 → 0.10000000000000002$'
+exec sheets check last2.xlsx --against last.xlsx
+stdout '^  Sheet1!A1  input  0.1 → 0.10000000000000002$'
+! exec sheets diff big.csv big2.csv --exit-code
+stdout '^  B3  100000000 → 100000000.05$'
+exec sheets check big2.csv --against big.csv
+stdout ': 1 value changed$'
+
+# What the format hides: the time of a date, a tenth of a percent; and the ends
+# of two long texts.
+exec sheets set hid.xlsx A1 When A2 2024-03-01 B1 Share B2 0.12 C1 Note C2 'It begins as the other one does, and goes on for so long that nobody would show all of it in a line, and only then says yes'
+exec sheets style hid.xlsx A2 format=yyyy-mm-dd
+exec sheets style hid.xlsx B2 format=0%
+cp hid.xlsx hid2.xlsx
+exec sheets set hid2.xlsx A2 '2024-03-01 12:00' B2 0.121 C2 'It begins as the other one does, and goes on for so long that nobody would show all of it in a line, and only then says no'
+! exec sheets diff hid.xlsx hid2.xlsx --exit-code
+stdout '^  A2  2024-03-01 → 2024-03-01 12:00$'
+stdout '^  B2  12% → 12.1%$'
+stdout 'says yes" → .*says no"$'
+exec sheets check hid2.xlsx --against hid.xlsx
+stdout '^  Sheet1!A2  input  2024-03-01 → 2024-03-01 12:00$'
+stdout '^  Sheet1!B2  input  12% → 12.1%$'
+stdout '^  Sheet1!C2  input  ….*says yes" → ….*says no"$'
+
+# A row whose key and value both changed, then a sort: whether it is the row that went
+# cannot be told. Neither says that nothing changed, and both show the two rows.
+exec sheets write key.xlsx D!A1 -i keyed.csv
+cp key.xlsx keyed.xlsx
+exec sheets set keyed.xlsx A3 A2-fixed B3 789
+exec sheets sort keyed.xlsx D Cost:desc
+exec sheets check keyed.xlsx --against key.xlsx
+stdout '^keyed.xlsx against key.xlsx: no input changed in the rows both have, .*, 4 rows moved, 1 row only in the old and 1 only in the new$'
+stdout '^  row added: D!2: "A2-fixed", 789$'
+stdout '^  row removed: D!3 in key.xlsx: "A2", 20$'
+exec sheets diff key.xlsx keyed.xlsx
+stdout '^  - row 3: "A2", 20$'
+stdout '^  \+ row 2: "A2-fixed", 789$'
+exec sheets --json check keyed.xlsx --against key.xlsx
+stdout '"rows_only_in_new":1'
+stdout '"holds":"\\"A2-fixed\\", 789"'
+
+# So it is in a table beside another that stayed.
+exec sheets write side.xlsx D!A1 -i side.csv
+cp side.xlsx side2.xlsx
+exec sheets set side2.xlsx D!A3 A2-fixed D!B3 789
+exec sheets sort side2.xlsx D!A1:B7 Cost:desc
+exec sheets check side2.xlsx --against side.xlsx
+stdout '^side2.xlsx against side.xlsx: no input changed in the rows both have, .*, 4 rows moved, 1 row only in the old and 1 only in the new$'
+stdout '^  row removed: D!A3:B3 in side.xlsx: "A2", 20$'
+stdout '^  row added: D!A2:B2: "A2-fixed", 789$'
+exec sheets --json check side2.xlsx --against side.xlsx
+stdout '"rows_only_in_old":1,"rows_only_in_new":1'
+stdout '"holds":"\\"A2-fixed\\", 789"'
+exec sheets check side2.xlsx --against side.xlsx --receipt side.md
+grep 'whether one became the other cannot be told' side.md
+grep 'A2-fixed' side.md
+
+# Two rows that share one value and moved: each is the one its other value is nearest to.
+exec sheets write near.xlsx D!A1 -i near.csv
+exec sheets write near2.xlsx D!A1 -i near2.csv
+exec sheets check near2.xlsx --against near.xlsx
+stdout '^  D!B4 \(was B2\)  input  100042000.48 → 100042000.482$'
+stdout '^  D!B5 \(was B4\)  input  100194000.94 → 100194000.942$'
+
+# Nothing alike: neither says that nothing changed.
+stdin other.tsv
+exec sheets write other.xlsx D!A1
+! exec sheets diff base.xlsx other.xlsx --exit-code
+stdout '^  not compared: A1:D7 of the old, A1:B4 of the new: too few columns have a heading or values alike'
+! exec sheets check other.xlsx --against base.xlsx
+stdout '^other.xlsx against base.xlsx: not all inputs compared, '
+stdout '^exits 1: not all of D could be compared$'
+! stdout '0 inputs changed'
+
+-- keyed.csv --
+Code,Cost
+A1,10
+A2,20
+A3,30
+A4,40
+A5,50
+A6,60
+-- near.csv --
+Units,Cost
+54,100042000.48
+7,5
+54,100194000.94
+9,6
+-- near2.csv --
+Units,Cost
+7,5
+9,6
+54,100042000.482
+54,100194000.942
+-- table.tsv --
+Label	Units	Cost	Key
+x1	1	2	Tag1
+x2	2	4	Tag2
+x3	3	6	Tag3
+x4	4	8	Tag4
+x5	5	10	Tag5
+x6	6	12	Tag6
+-- moved.tsv --
+Label	Key	Units	Cost
+x1	Tag1	1	2
+x2	Tag2	2	4
+x3	Tag33	3	6
+x4	Tag4	4	8
+x5	Tag5	5	10
+x6	Tag6	6	12
+-- big.csv --
+Item,Big
+a,1
+b,100000000
+-- big2.csv --
+Item,Big
+a,1
+b,100000000.05
+-- other.tsv --
+Ship	Tons
+Aurora	5100
+Borealis	7300
+Corona	9900
+-- sort.diff --
+base.xlsx → sort.xlsx
+D: 1 column added, 6 rows moved, 1 cell changed
+  + column E
+  row 2 (was 7)
+  row 3 (was 6)
+  row 4 (was 5)
+  row 5 (was 4)
+  row 6 (was 3)
+  … 1 more run of rows moved (--json lists them)
+  C2 (was C7)  12 → 789
+-- sort.check --
+sort.xlsx against base.xlsx: 1 input changed, 0 formulas changed, 0 computed values moved, 0 unexplained, 0 features lost, 0 unknown, 6 rows moved
+changed:
+  D!C2 (was C7)  input  12 → 789
+rows moved (as by a sort; not changes):
+  D!2, were 7
+  D!3, were 6
+  D!4, were 5
+  D!5, were 4
+  D!6, were 3
+  D!7, were 2
+structure:
+  column added: D!E: "Net"
+check of sort.xlsx: no problems found
+-- side.csv --
+Code,Cost,,Name,Qty
+A1,10,,x,1
+A2,20,,y,2
+A3,30,,z,3
+A4,40,,w,4
+A5,50,,v,5
+A6,60,,u,6

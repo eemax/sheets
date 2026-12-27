@@ -62,7 +62,7 @@ Data validation stays (sheets validate --clear removes it).
 its result cannot be cleared alone. An Excel table keeps its header row.`,
 		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			ed, sheet, r, err := editTarget(args[0], args[1])
+			ed, sheet, r, err := a.editTarget(args[0], args[1])
 			if err != nil {
 				return err
 			}
@@ -157,7 +157,7 @@ is added. ` + strings.Replace(targetHelp, "The target is", "<from> is", 1),
 			if err := oneOf(cmd, "values", "format", "rules"); err != nil {
 				return err
 			}
-			ed, from, src, err := editTarget(args[0], args[1])
+			ed, from, src, err := a.editTarget(args[0], args[1])
 			if err != nil {
 				return err
 			}
@@ -225,7 +225,7 @@ missing sheet is added. To move whole rows or columns between others, use
 sheets rows/cols insert and delete; to reorder rows, sheets sort.`,
 		Args: cobra.ExactArgs(3),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			ed, from, src, err := editTarget(args[0], args[1])
+			ed, from, src, err := a.editTarget(args[0], args[1])
 			if err != nil {
 				return err
 			}
@@ -309,6 +309,8 @@ rows are listed, since they now read whatever row is there.`,
 			if err != nil {
 				return err
 			}
+			a.leftOut(wb, sheet, args[1], &r)
+			below := restBelow(wb, sheet, args[1], r)
 			s := wb.Sheet(sheet)
 			keys, err := sortKeys(wb, s, r, header, args[2:])
 			if err != nil {
@@ -329,6 +331,9 @@ rows are listed, since they now read whatever row is there.`,
 			a.track(args[0], ed)
 			if res.Moved > 0 && a.session != nil && !a.session.sorted {
 				a.session.sorted = holdsFormula(ed.Workbook(), res.Range)
+			}
+			if below != "" {
+				res.Notes = append(res.Notes, below)
 			}
 			out := sortResult{File: args[0], By: by, SortResult: res, Warnings: ed.Warnings(), DryRun: a.dryRun}
 			if header > 0 {
@@ -470,6 +475,39 @@ func sortTarget(wb *grid.Workbook, ref string) (sheet string, r grid.Range, head
 	return name, r, header, nil
 }
 
+// restBelow tells of rows below an empty one that a sort of a table, named without its
+// rows, does not take: a query reads them too.
+func restBelow(wb *grid.Workbook, sheet, ref string, r grid.Range) string {
+	s := wb.Sheet(sheet)
+	if given, err := grid.ParseRef(ref, func(n string) bool { return wb.Sheet(n) != nil }); err == nil && given.Range != nil || s == nil || s.TableAt(r) != nil {
+		return ""
+	}
+	regs := analyze.Regions(wb, s)
+	header, last := 0, 0
+	for _, reg := range regs {
+		if reg.Body == r {
+			header = reg.HeaderRow
+		}
+	}
+	first, sections := 0, false
+	for _, reg := range regs {
+		if header > 0 && reg.Continues == header && reg.Range.C1 == r.C1 {
+			if first == 0 {
+				first = reg.Range.R1
+			}
+			last, sections = reg.Range.R2, sections || reg.TotalRow > 0 || reg.Heading > 0
+		}
+	}
+	switch {
+	case last == 0:
+		return ""
+	case sections:
+		return fmt.Sprintf("the table has further sections in rows %d to %d, which are not sorted: name the rows of one to sort it", first, last)
+	}
+	all := grid.Range{R1: r.R1, C1: r.C1, R2: last, C2: r.C2}
+	return fmt.Sprintf("the table goes on below row %d, to row %d, and those rows are not sorted: name them (%s) to sort all as one", r.R2, last, cliRef(sheet, all))
+}
+
 // headerAbove finds the header row of the table whose data rows are r.
 func headerAbove(wb *grid.Workbook, sheet string, r grid.Range) (int, bool) {
 	s := wb.Sheet(sheet)
@@ -559,7 +597,7 @@ replaces in formula text instead (=SUM(B2:B9)).
 				r     *grid.Range
 			)
 			if len(args) == 4 {
-				ed, sheet, r, err = editTarget(args[0], args[3])
+				ed, sheet, r, err = a.editTarget(args[0], args[3])
 			} else {
 				ed, err = book.Edit(args[0], false)
 			}

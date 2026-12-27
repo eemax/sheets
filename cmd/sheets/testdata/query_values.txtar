@@ -1,0 +1,199 @@
+# What a query has of cells without a value, of texts among numbers, and of time, and how a
+# result goes back into a sheet.
+stdin shifts.tsv
+exec sheets write b.xlsx D
+exec sheets set b.xlsx D!C3 '=CUBEVALUE("a","b")' D!C4 =1/0
+
+# 3/4 is what it is in a sheet, and a text among numbers is none.
+exec sheets query b.xlsx 'SELECT 3/4, 6/3, ROUND(2.675, 2), COUNT(*), AVG(Score), MAX(Score) FROM D'
+stdout '^3/4\t6/3\tROUND\(2.675, 2\)\tCOUNT\(\*\)\tAVG\(Score\)\tMAX\(Score\)$'
+stdout '^0.75\t2\t2.68\t3\t20\t30$'
+stdout '^note: Score holds text among its numbers \(B3 "n/a"\): calculations and comparisons with them leave it out, a sort puts it after them$'
+exec sheets query b.xlsx 'SELECT Name FROM D WHERE Score > 15'
+cmp stdout above.out
+
+# A cell without a value is named, by who reads it and in JSON too; a blank is none.
+exec sheets query b.xlsx 'SELECT SUM(Price) AS Price FROM D'
+stdout '^12.5$'
+stdout '^note: 2 cells this reads have no value: D!C3 \(unknown\), D!C4 \(#DIV/0!\); NULL to the SQL, so what it counts, compares or calculates leaves them out$'
+exec sheets query b.xlsx 'SELECT Name, Price FROM D'
+stdout '^Ben\t\?$'
+stdout '^Cy\t#DIV/0!$'
+exec sheets --json query b.xlsx 'SELECT Name, Price FROM D'
+stdout '"rows":\[\["Ada",12.5\],\["Ben",null\],\["Cy",null\]\],"no_value":\[\{"cell":"D!C3","is":"unknown","at":\[1,1\]\},\{"cell":"D!C4","is":"#DIV/0!","at":\[2,1\]\}\]'
+exec sheets --json read b.xlsx D
+stdout '"no_value":\[\{"cell":"D!C3","is":"unknown"\},\{"cell":"D!C4","is":"#DIV/0!"\}\]'
+exec sheets query b.xlsx 'SELECT Name FROM D'
+! stdout note
+
+# What hangs on one is not saved unless that is asked for.
+cp b.xlsx was.xlsx
+! exec sheets query b.xlsx 'SELECT SUM(Price) AS Price FROM D' --into Sum
+stderr 'nothing was written: 2 cells this reads have no value: D!C3 \(unknown\), D!C4 \(#DIV/0!\) \(sheets check says why\); the result would be without: give a value, or --leave-out-unknown'
+! exec sheets query b.xlsx 'SELECT Name, Price FROM D' --into Sum
+cmp b.xlsx was.xlsx
+exec sheets query b.xlsx 'SELECT SUM(Price) AS Price FROM D' --into Sum --leave-out-unknown
+exec sheets read b.xlsx Sum
+stdout '^2\t12.5$'
+exec sheets query b.xlsx 'SELECT Name, Price FROM D WHERE Name <> ''Ben''' --into Some
+exec sheets read b.xlsx Some
+stdout '^3\tCy\t#DIV/0!$'
+! exec sheets query b.xlsx 'SELECT 1' --leave-out-unknown
+stderr 'without --into'
+
+# Nor what a script writes after it read one, or a CSV file that would have it empty.
+! exec sheets script b.xlsx -e 'const d = workbook.getWorksheet("D"); d.getRange("H1").setValue(d.getRange("C2").getValue() + d.getRange("C3").getValue())'
+stderr 'nothing was saved: the script read 1 cell whose formula result the sheets calculator cannot compute, as null: D!C3, and what it wrote after that may hang on it'
+exec sheets script b.xlsx -e 'const d = workbook.getWorksheet("D"); d.getRange("H1").setValue(1); console.log(d.getRange("C3").getValue())'
+! exec sheets convert b.xlsx b.csv
+stderr 'nothing was written: the sheets calculator cannot compute 1 formula, and an empty field would say there is nothing there: C3'
+! exists b.csv
+exec sheets convert b.xlsx b.csv --leave-out-unknown
+stdout 'left empty: C3'
+exec sheets read b.xlsx D --format csv
+stderr '\? stands for a value that is unknown: D!C3'
+
+# Texts, truth values and time stay what they are.
+exec sheets query b.xlsx 'SELECT Name, Code, Paid, Hours FROM D' --into Kinds
+exec sheets query b.xlsx 'SELECT Name FROM Kinds WHERE Code = ''2024-02-29'''
+stdout '^Ada$'
+exec sheets read b.xlsx Kinds
+cmp stdout kinds.out
+exec sheets --json read b.xlsx Kinds!B2:C2
+stdout '\["2024-02-29",true\]'
+exec sheets query b.xlsx 'SELECT Hours, Hours*24 AS h FROM D WHERE Name = ''Ada'''
+stdout '^36:00\t36$'
+stdout 'note: Hours holds elapsed time, which is a number of days in what SQL calculates: Hours\*24 is hours'
+exec sheets query b.xlsx 'SELECT Code FROM D' --format csv
+stderr 'the text 2024-02-29, in row 1 of Code, is a date where these values are typed or read as CSV'
+
+# A whole number of more digits than a cell holds goes in as text.
+exec sheets query b.xlsx 'SELECT 9007199254740993 AS Id' --into Big
+stdout 'note: written as text, for a number in Excel holds 15 digits: 9007199254740993'
+exec sheets --json read b.xlsx Big
+stdout '"9007199254740993"'
+
+# A total that sums up one column, and not the next, is left out, and the figure that is wrong is named.
+stdin wrong_total.tsv
+exec sheets write wt.xlsx S
+exec sheets query wt.xlsx 'SELECT SUM(Balance), SUM(Units) FROM S'
+stdout '^15\t3$'
+stdout '^note: row 4 \(Total\) of S sums up the others, but for C4 \(9, where the rows above add up to 3\), and is left out$'
+exec sheets sort wt.xlsx S Units
+stdout '^note: row 4 \(Total\) sums up the others, but for C4 \(9, where the rows above add up to 3\), and is left out$'
+
+# A customer named Total Energies is no total, and what is one is said to be left out.
+stdin customers.tsv
+exec sheets write c.xlsx S
+exec sheets query c.xlsx 'SELECT SUM(Units) FROM S'
+stdout '^17$'
+! stdout note
+exec sheets sort c.xlsx S Units
+stdout 'moved'
+exec sheets write t.xlsx S -i total.tsv
+exec sheets --json query t.xlsx 'SELECT SUM(Units) FROM S'
+stdout '"notes":\["row 4 \(Total\) of S sums up the others, and is left out"\]'
+exec sheets sort t.xlsx S Units
+stdout '^note: row 4 \(Total\) sums up the others, and is left out$'
+exec sheets set t.xlsx 'S[Units]' 3
+stdout '^note: row 4 \(Total\) sums up the others, and is left out$'
+exec sheets chart add t.xlsx S --subtitle pieces
+stdout '^note: row 4 \(Total\) is left out for its label, though its 17 is not the sum of the rows above \(6\)$'
+
+# One that only says Total is left out for that, with its figure where it is another.
+exec sheets set t.xlsx S!B4 99
+exec sheets query t.xlsx 'SELECT SUM(Units) FROM S'
+stdout '^note: row 4 \(Total\) of S is left out for its label, though its 99 is not the sum of the rows above \(6\)$'
+exec sheets sort t.xlsx S Customer
+stdout '^note: row 4 \(Total\) is left out for its label, though its 99 is not the sum of the rows above \(6\)$'
+
+# Each row of a summary sums up a sheet of its own: the last is a record too.
+stdin summary.tsv
+exec sheets write t.xlsx Regions
+exec sheets query t.xlsx 'SELECT COUNT(*) FROM Regions'
+stdout '^3$'
+! stdout note
+
+# Minutes and seconds that count on are shown as Excel shows them, and given to SQL's reader
+# and to a CSV file as hours, minutes and seconds.
+stdin laps.tsv
+exec sheets write laps.xlsx L
+exec sheets style laps.xlsx L!B2:B3 'format=[m]:ss'
+exec sheets style laps.xlsx L!C2:C3 'format=[s]'
+exec sheets read laps.xlsx L
+stdout '^2\tx\t90:00\t5400$'
+stdout '^3\ty\t1:30\t90$'
+exec sheets read laps.xlsx L --format csv
+stdout '^x,1:30:00,1:30:00$'
+stdout '^y,0:01:30,0:01:30$'
+! stderr .
+exec sheets --json query laps.xlsx --schema
+stdout '"elapsed":"minutes"'
+stdout '"elapsed":"seconds"'
+exec sheets query laps.xlsx 'SELECT Name, Lap FROM L' --into Copy
+exec sheets read laps.xlsx Copy
+stdout '^2\tx\t90:00$'
+
+# The best is a number, not the text among them; what counts the text says so.
+exec sheets query b.xlsx 'SELECT Name FROM D ORDER BY Score DESC LIMIT 1'
+stdout '^Cy$'
+exec sheets query b.xlsx 'SELECT COUNT(Score) FROM D'
+stdout '^note: Score holds text among its numbers \(B3 "n/a"\), and COUNT\(Score\) counts it too: COUNT\(Score\+0\) counts the numbers alone$'
+exec sheets query b.xlsx 'SELECT Score/10 AS b, COUNT(*) FROM D GROUP BY b'
+stdout '^note: GROUP BY Score/10 goes by each fraction, .*: CAST\(Score/10 AS INTEGER\) goes by the whole part$'
+
+# A sum of elapsed time goes into a sheet as elapsed time, and a count of it as a number.
+exec sheets query b.xlsx 'SELECT SUM(Hours) AS All_, MAX(Hours) AS Most, COUNT(Hours) AS Hours FROM D' --into Time
+exec sheets read b.xlsx Time
+stdout '^2\t99:30\t54:30\t3$'
+
+# A result goes out without the noise of binary arithmetic, and is no text.
+exec sheets set noise.xlsx S!A1 N S!A2 '=100.01-100.05' S!A3 '=0.1+0.2' S!A4 0.30000000000000004
+exec sheets convert noise.xlsx noise.csv
+! stdout warning
+grep '^-0.04$' noise.csv
+grep '^0.3$' noise.csv
+grep '^0.30000000000000004$' noise.csv
+exec sheets read noise.xlsx S --format csv
+stdout '^-0.04$'
+! stderr .
+
+-- shifts.tsv --
+Name	Score	Price	Code	Paid	Hours
+Ada	10	$12.50	'2024-02-29	TRUE	36:00
+Ben	n/a		0012	FALSE	9:00
+Cy	30		'1200	TRUE	54:30
+-- above.out --
+Name
+Cy
+note: Score holds text among its numbers (B3 "n/a"): calculations and comparisons with them leave it out, a sort puts it after them
+-- kinds.out --
+Kinds!A1:D4
+	A	B	C	D
+1	Name	Code	Paid	Hours
+2	Ada	2024-02-29	TRUE	36:00
+3	Ben	0012	FALSE	09:00
+4	Cy	1200	TRUE	54:30
+-- customers.tsv --
+Customer	Units
+Acme	10
+Total Energies	7
+-- wrong_total.tsv --
+Customer	Balance	Units
+Acme	10	1
+Bolt	5	2
+Total	15	9
+-- total.tsv --
+Customer	Units
+Acme	10
+Bolt	7
+Total	17
+-- summary.tsv --
+Region	Units
+East	=SUM(S!B2:B3)
+North	=SUM(S!B2:B2)
+West	=SUM(S!B3:B3)
+-- laps.tsv --
+Name	Lap	Same
+x	0.0625	0.0625
+y	0.00104166666666667	0.00104166666666667

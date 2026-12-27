@@ -3,6 +3,7 @@ package xlsx
 import (
 	"encoding/xml"
 	"fmt"
+	"math"
 	"reflect"
 
 	"slices"
@@ -259,6 +260,39 @@ func ChartRef(sheet string, r grid.Range) string {
 		ref += ":" + abs(r.R2, r.C2)
 	}
 	return ref
+}
+
+// Spans gives the cells that a drawing of so many pixels lies on, its corner in a cell.
+func (e *Editor) Spans(sheet string, row, col, width, height int) grid.Range {
+	s, out := e.wb.Sheet(sheet), grid.Range{R1: row, C1: col, R2: row, C2: col}
+	if s == nil {
+		return out
+	}
+	for x := 0.0; ; out.C2++ {
+		if !s.ColHidden(out.C2) {
+			w, err := e.f.GetColWidth(sheet, grid.ColName(out.C2))
+			if err != nil {
+				w = 9.140625 // the usual one
+			}
+			x += math.Floor(w*7 + 0.5)
+		}
+		if x >= float64(width) || out.C2 == grid.MaxCols {
+			break
+		}
+	}
+	for y := 0.0; ; out.R2++ {
+		if !s.RowHidden(out.R2) {
+			h, err := e.f.GetRowHeight(sheet, out.R2)
+			if err != nil {
+				h = 15
+			}
+			y += h * 96 / 72
+		}
+		if y >= float64(height) || out.R2 == grid.MaxRows {
+			break
+		}
+	}
+	return out
 }
 
 // keepSize anchors the last chart put on a sheet by its corner and size.

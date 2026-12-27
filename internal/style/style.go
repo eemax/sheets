@@ -106,6 +106,9 @@ func NumFmt(f grid.Format, plain bool) string {
 	case grid.DateTime:
 		return "yyyy-mm-dd hh:mm"
 	case grid.Time:
+		if f.Elapsed != grid.NotElapsed {
+			return f.Elapsed.Code(f.Decimals > 0)
+		}
 		if f.Decimals > 0 {
 			return "hh:mm:ss"
 		}
@@ -137,7 +140,7 @@ func isWordSymbol(sym string) bool {
 func Render(v float64, f grid.Format, plain bool, date1904 bool) string {
 	switch f.Kind {
 	case grid.Date, grid.DateTime, grid.Time:
-		return grid.FormatTemporal(v, f.Kind, date1904)
+		return grid.FormatTemporal(v, f, date1904)
 	case grid.Percent:
 		return strconv.FormatFloat(v*100, 'f', f.Decimals, 64) + "%"
 	case grid.Integer, grid.Decimal, grid.Currency:

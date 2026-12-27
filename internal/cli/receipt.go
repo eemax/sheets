@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/eemax/sheets/internal/diff"
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/eemax/sheets/internal/render"
 	"github.com/eemax/sheets/internal/xlsx"
@@ -315,10 +316,15 @@ func (a *app) writeReceipt(path string, r *againstResult) (*receiptInfo, error) 
 	w("**%s**\n\n", receiptVerdict(r))
 	s := r.Summary
 	w("| What | Count |\n|---|---:|\n")
+	part := ""
+	if len(r.NotCompared) > 0 {
+		part = " (of those compared: not all could be)"
+	}
+	part += s.apart()
 	if r.ValuesOnly {
-		w("| Values changed | %d |\n", s.Inputs)
+		w("| Values changed%s | %d |\n", part, s.Inputs)
 	} else {
-		w("| Inputs changed | %d |\n| Formulas changed | %d |\n| Formula changes flagged as likely mistakes | %d |\n", s.Inputs, s.Formulas, s.Flagged)
+		w("| Inputs changed%s | %d |\n| Formulas changed | %d |\n| Formula changes flagged as likely mistakes | %d |\n", part, s.Inputs, s.Formulas, s.Flagged)
 		w("| Computed values moved, each with its cause | %d |\n| Values moved with nothing upstream changed (unexplained) | %d |\n", s.Moved, s.Unexplained)
 		w("| Features lost | %d |\n", s.FeaturesLost)
 		if s.FeaturesChanged > 0 {
@@ -338,10 +344,17 @@ func (a *app) writeReceipt(path string, r *againstResult) (*receiptInfo, error) 
 		}
 		w("\n")
 	}
+	if len(r.NotCompared) > 0 {
+		w("## Not compared: which became which cannot be told\n\n| Sheet | Before | After | Why |\n|---|---|---|---|\n")
+		for _, g := range r.NotCompared[:min(len(r.NotCompared), receiptListed)] {
+			w("| %s | %s | %s | %s |\n", mdCode(g.Sheet), mdCode(g.Old), mdCode(g.New), mdText(g.Why))
+		}
+		more(len(r.NotCompared))
+	}
 	if n := len(r.Unexplained); n > 0 {
 		w("## Unexplained: values that moved with nothing upstream changed\n\n| Cell | Before | After | Note |\n|---|---|---|---|\n")
 		for _, m := range r.Unexplained[:min(n, receiptListed)] {
-			w("| %s | %s | %s | %s |\n", mdCode(withWas(m.Cell, m.Was)), mdCode(clip(m.Before)), mdCode(clip(m.After)), mdText(clipNote(unexplainedNote(m))))
+			w("| %s | %s | %s |\n", mdCode(withWas(m.Cell, m.Was)), mdChange(m.Before, m.After), mdText(clipNote(unexplainedNote(m))))
 		}
 		more(n)
 	}
@@ -355,7 +368,7 @@ func (a *app) writeReceipt(path string, r *againstResult) (*receiptInfo, error) 
 	if n := len(r.FeaturesChanged); n > 0 {
 		w("## Features changed (not lost)\n\n| Kind | Where | Before | After |\n|---|---|---|---|\n")
 		for _, f := range r.FeaturesChanged[:min(n, receiptListed)] {
-			w("| %s | %s | %s | %s |\n", mdText(strings.ReplaceAll(f.Kind, "_", " ")), mdCode(clip(f.Where)), mdCode(clip(f.Before)), mdCode(clip(f.After)))
+			w("| %s | %s | %s |\n", mdText(strings.ReplaceAll(f.Kind, "_", " ")), mdCode(clip(f.Where)), mdChange(f.Before, f.After))
 		}
 		more(n)
 	}
@@ -373,14 +386,15 @@ func (a *app) writeReceipt(path string, r *againstResult) (*receiptInfo, error) 
 	if n := len(flagged); n > 0 {
 		w("## Flagged: formula changes that look like mistakes\n\n| Cell | Before | After | Why |\n|---|---|---|---|\n")
 		for _, c := range flagged[:min(n, receiptListed)] {
-			w("| %s | %s | %s | %s |\n", mdCode(withWas(c.Cell, c.Was)), mdCode(clip(c.Before)), mdCode(clip(c.After)), mdText(clipNote(c.Flag)))
+			w("| %s | %s | %s |\n", mdCode(withWas(c.Cell, c.Was)), mdChange(c.Before, c.After), mdText(clipNote(c.Flag)))
 		}
 		more(n)
 	}
 	if n := len(plain); n > 0 {
+		typedFirst(plain, receiptListed)
 		w("## Changed\n\n| Cell | Kind | Before | After |\n|---|---|---|---|\n")
 		for _, c := range plain[:min(n, receiptListed)] {
-			w("| %s | %s | %s | %s |\n", mdCode(withWas(c.Cell, c.Was)), c.Kind, mdCode(clip(c.Before)), mdCode(clip(c.After)))
+			w("| %s | %s | %s |\n", mdCode(withWas(c.Cell, c.Was)), c.Kind, mdChange(c.Before, c.After))
 		}
 		more(n)
 	}
@@ -391,14 +405,17 @@ func (a *app) writeReceipt(path string, r *againstResult) (*receiptInfo, error) 
 			if m.Note != "" {
 				cause += " (" + mdText(clipNote(m.Note)) + ")"
 			}
-			w("| %s | %s | %s | %s |\n", mdCode(withWas(m.Cell, m.Was)), mdCode(clip(m.Before)), mdCode(clip(m.After)), cause)
+			w("| %s | %s | %s |\n", mdCode(withWas(m.Cell, m.Was)), mdChange(m.Before, m.After), cause)
 		}
 		more(n)
+	}
+	for _, d := range r.Rounded {
+		w("%s\n\n", mdText(roundedText(d)))
 	}
 	if n := len(r.Unknown); n > 0 {
 		w("## Unknown: values sheets cannot compare\n\n| Cell | Before | After | Why |\n|---|---|---|---|\n")
 		for _, u := range r.Unknown[:min(n, receiptListed)] {
-			w("| %s | %s | %s | %s |\n", mdCode(withWas(u.Cell, u.Was)), mdCode(clip(u.Before)), mdCode(clip(u.After)), mdText(clipNote(u.Why)))
+			w("| %s | %s | %s |\n", mdCode(withWas(u.Cell, u.Was)), mdChange(u.Before, u.After), mdText(clipNote(u.Why)))
 		}
 		more(n)
 	}
@@ -414,6 +431,9 @@ func (a *app) writeReceipt(path string, r *againstResult) (*receiptInfo, error) 
 		w("## Structure\n\n")
 		for _, e := range r.Structure[:min(n, receiptListed)] {
 			w("- %s: %s\n", e.Change, mdCode(clipNote(e.Where)))
+			for _, h := range e.Holds[:min(len(e.Holds), receiptListed)] {
+				w("  - %s: %s\n", mdCode(h.At), mdCode(diff.CutRow(h.Holds)))
+			}
 		}
 		more(n)
 	}
@@ -444,6 +464,12 @@ func (a *app) writeReceipt(path string, r *againstResult) (*receiptInfo, error) 
 func receiptVerdict(r *againstResult) string {
 	var look []string
 	s := r.Summary
+	if len(r.NotCompared) > 0 {
+		look = append(look, "not all of "+grid.QuoteSheet(r.NotCompared[0].Sheet)+" could be compared")
+	}
+	for _, o := range s.onlyIn() {
+		look = append(look, o+": whether one became the other cannot be told")
+	}
 	if s.Unexplained > 0 {
 		look = append(look, countOf(s.Unexplained, "value")+" moved with nothing upstream changed")
 	}
@@ -598,6 +624,13 @@ func (a *app) renderTo(file, out string, opts render.Options) (res *render.Resul
 		return err
 	})
 	return res, err
+}
+
+// mdChange is the two cells of a table with a value or formula before and
+// after, each cut, so that they can be told apart.
+func mdChange(before, after string) string {
+	before, after = grid.CutApart(before, after, againstWidth)
+	return mdCode(before) + " | " + mdCode(after)
 }
 
 // mdCode is a value as a code span in a Markdown table: as it is, pipes

@@ -178,6 +178,10 @@ func openThin(st *State, by *Thin) (*thinRows, *facts, []byte, error) {
 		by.not(err.Error())
 		return nil, nil, nil, nil
 	}
+	if textsMissing(lays) || textsMissing(st.layouts()) {
+		by.not("a cell names a text the file does not have")
+		return nil, nil, nil, nil
+	}
 	r := &thinRows{by: by, sheets: map[string]*thinSheet{}, names: map[string]*thinSheet{}, looks: f.looks, was: wb, from: st}
 	kept := lays
 	if lays == nil {

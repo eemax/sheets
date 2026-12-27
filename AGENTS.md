@@ -139,6 +139,26 @@ and CSV files without Excel. Module `github.com/eemax/sheets`.
   program saved in that moment is seen and put back; tests get in between with `between`.
 - **Rows given to `write`** are read by `input.Records` alone, also where the command is made again
   (`leader.rows`): a second reader took other rows for them. A blank line is a row.
+- **A value that goes from one place to another** is what it was, or the command says so:
+  `TestEveryKindGoesAlong` (`internal/cli`) sends every kind of value by every way there is. A new
+  kind, or a command that takes values somewhere, gets its line there.
+- **What is written in a CSV file is read again** before it is saved (`internal/delim/readback.go`),
+  and refused where another field would read otherwise. Fields are split by `input.Fields` alone.
+- **A query** looks at what it is about to read first (`internal/query/look.go`: cells without a
+  value, texts among numbers), and gives SQLite the SQL with functions of its own around what may be
+  such a text (`functions.go`, `tokens.go`): a person never sees them (`TestAskedComesBack`).
+  A sort, a group and the unit of a result are looked after in `order.go`: what is put in the SQL
+  there is a key before the person's own, never another in its place.
+- **What is unknown stays so:** a command that saves a result made of values asks whether one it read
+  has none, and refuses without `--leave-out-unknown` (`query --into`, `convert`, `script`).
+- **Two versions of a file** are compared by `internal/diff` alone, for `diff` and for `check --against`:
+  columns by heading, then by what they hold (`columns.go`), rows by a key or values only one has
+  (`keyed.go`). An input has changed when a bit of it has. Where nothing tells which is which, it is said
+  not to be compared, never "0 inputs changed". `TestPlantedEditsAreNamed` (`internal/cli`,
+  `SEED=n ROUNDS=n`) plants edits among sorts, inserts and new columns, with another table beside in
+  every third round: run it with 500 after any change.
+- **A total row** is told by its figures, in one place (`internal/analyze/total.go`). A command that
+  leaves one out says so (`a.leftOut`).
 - **What a batch may leave unsaid** (`do -q`) is what a command prints with `a.say(false, …)`; all
   else is shown. Give `say` true where nothing was done, or more than was asked.
 - **A formula in a rule** goes through `Editor.takes` as it is typed; `lint` and `check` read those
@@ -166,7 +186,7 @@ and CSV files without Excel. Module `github.com/eemax/sheets`.
   `A1` as its dimension even when the file holds every row. Use
   `uv run --with openpyxl python` for a standalone check.
 - **Checks** before calling work done:
-  - `go vet ./...` and `go test ./...`;
+  - `go vet ./...` and `go test -timeout 60m ./...` (on three cores it takes more than Go's ten minutes);
   - `SHEETS_STREAM=always go test ./cmd/... ./internal/xlsx/... ./internal/cli/...`;
   - `go test -race` on what you touched.
 
