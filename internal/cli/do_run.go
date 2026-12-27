@@ -17,7 +17,7 @@ import (
 type editRun struct {
 	book.Editor
 	left    int
-	total   int
+	insert  insertBlock
 	records xlsx.StyleRun
 	charts  chartRun
 }
@@ -42,21 +42,6 @@ func (r *editRun) Validate(sheet string, at grid.Range, rule book.ValidationRule
 	return r.records.Validate(r.Editor, sheet, at, rule)
 }
 
-// Inserting consecutive blank lines at a single boundary is one insertion.
-// The command still describes each line at the place it was asked for.
-func (r *editRun) InsertRows(sheet string, at, n int) error {
-	if r.left != r.total {
-		return nil
-	}
-	return r.Editor.InsertRows(sheet, at, r.total*n)
-}
-func (r *editRun) InsertCols(sheet string, at, n int) error {
-	if r.left != r.total {
-		return nil
-	}
-	return r.Editor.InsertCols(sheet, at, r.total*n)
-}
-
 func (a *app) lineEditor(file string, create bool) (book.Editor, error) {
 	if a.runEd != nil {
 		return a.runEd, nil
@@ -70,6 +55,7 @@ type batchEdit struct {
 	target     string
 	values     bool // can change the results of formulas
 	insert     string
+	count      int // explicit insert count, zero for the size of the range
 	merge      bool
 	names      bool
 	chart      bool
@@ -96,10 +82,20 @@ func planEdit(cmd *cobra.Command, args []string, data []byte) batchEdit {
 	case "chart add":
 		return batchEdit{target: args[0], chart: true}
 	case "rows insert", "cols insert":
-		if len(args) == 1 && cmd.Flags().NFlag() == 0 && !strings.ContainsAny(args[0], "[:") {
-			return batchEdit{target: args[0], insert: kind, values: true}
+		if len(args) != 1 || strings.Contains(args[0], "[") {
+			return none
 		}
-		return none
+		edit := batchEdit{target: args[0], insert: kind, values: true}
+		if cmd.Flags().NFlag() != 0 {
+			if cmd.Flags().NFlag() != 1 || !cmd.Flags().Changed("count") {
+				return none
+			}
+			edit.count, _ = cmd.Flags().GetInt("count")
+			if edit.count < 1 {
+				return none
+			}
+		}
+		return edit
 	case "style", "note", "cond", "validate", "set", "link", "name", "write":
 	default:
 		return none
@@ -190,7 +186,10 @@ func (a *app) startRun(file string, all []step, first int) int {
 	}
 	// Moving rows or changing a name can change references anywhere.
 	// Ordinary cell writes have only local structural restrictions.
-	if (plan.insert != "" || plan.names) && !independent(wb) {
+	if plan.insert != "" {
+		return a.startInserts(ed, all[first-1].edit, steps)
+	}
+	if plan.names && !plan.independent(wb) {
 		ed.Close()
 		n := 1
 		for n < len(steps) && plan.compatible(steps[n].edit) {
@@ -205,20 +204,20 @@ func (a *app) startRun(file string, all []step, first int) int {
 		if !plan.compatible(next) {
 			break
 		}
-		if !plan.chart && plan.insert == "" && !next.accepts(wb, &cells, n > 0 && plan.values) {
+		if !plan.chart && !next.accepts(wb, &cells, n > 0 && plan.values) {
 			break
 		}
 		plan.values = plan.values || next.values
 		plan.merge = plan.merge || next.merge
 		n++
 	}
-	if n < 2 || plan.insert != "" && !room(wb, plan, n) {
+	if n < 2 {
 		ed.Close()
 		return max(1, n)
 	}
 	// A value followed by a full-editor operation must start there.
 	// An upgrade after typing would render the typed rows on its own.
-	if auto, ok := ed.(*xlsx.Auto); ok && plan.insert == "" {
+	if auto, ok := ed.(*xlsx.Auto); ok {
 		for _, st := range steps[:n] {
 			if st.args[0] != "set" && st.args[0] != "write" {
 				if auto.Fully() != nil {
@@ -229,7 +228,7 @@ func (a *app) startRun(file string, all []step, first int) int {
 			}
 		}
 	}
-	a.runEd = &editRun{Editor: ed, left: n, total: n}
+	a.runEd = &editRun{Editor: ed, left: n}
 	return n
 }
 
@@ -277,7 +276,7 @@ func (a *app) tryRun(b *xlsx.Batch, file string, steps []step) ([]*lineOutput, e
 
 func (p batchEdit) compatible(next batchEdit) bool {
 	return next.target != "" && next.chart == p.chart && next.names == p.names && next.insert == p.insert &&
-		(p.insert == "" || p.target == next.target) && !(p.merge && next.values || p.values && next.merge)
+		!(p.merge && next.values || p.values && next.merge)
 }
 
 type runCells struct {
@@ -363,7 +362,7 @@ func (edit batchEdit) acceptsTarget(wb *grid.Workbook, cells *runCells, changed 
 	return true
 }
 
-func independent(wb *grid.Workbook) bool {
+func (edit batchEdit) independent(wb *grid.Workbook) bool {
 	// Recalculation, formulas that follow each move, and table expansion
 	// can make intermediate saves observable.
 	if len(wb.Names) > 0 {
@@ -373,32 +372,18 @@ func independent(wb *grid.Workbook) bool {
 		if len(s.Tables)+len(s.Merges)+len(s.Charts)+len(s.Arrays)+len(s.WhatIf) > 0 || s.FilterMode {
 			return false
 		}
-		hasFormula := false
+		separate := false
 		s.Each(s.Used(), func(_, _ int, c *grid.Cell) {
-			if c.Formula != "" || c.Pending {
-				hasFormula = true
+			switch {
+			case c.Pending, c.Unprefixed:
+				separate = true
+			case !separate && c.Formula != "":
+				separate = edit.names || !followsInserts(c.Formula)
 			}
 		})
-		if hasFormula {
+		if separate {
 			return false
 		}
 	}
 	return true
-}
-
-func room(wb *grid.Workbook, plan batchEdit, n int) bool {
-	cols := plan.insert == "cols insert"
-	sheet, at, _, err := lineSpec(wb, plan.target, cols)
-	if err != nil {
-		return false
-	}
-	s := wb.Sheet(sheet)
-	if s == nil {
-		return false
-	}
-	used := s.Used()
-	if cols {
-		return max(used.C2, at) <= grid.MaxCols-n
-	}
-	return max(used.R2, at) <= grid.MaxRows-n
 }
