@@ -80,7 +80,11 @@ func TestTextIsNoNumber(t *testing.T) {
 		{"SELECT name FROM (SELECT name, score AS s FROM T) WHERE s > 9", []any{"a", "c"}},
 		{"WITH x AS (SELECT name, score s FROM T) SELECT name FROM x WHERE x.s > 9", []any{"a", "c"}},
 		{"SELECT name FROM T WHERE score = 'n/a'", []any{"b"}},
-		{"SELECT name FROM T WHERE score <> 10", []any{"b", "c", "d"}},
+		{"SELECT name FROM T WHERE score <> 10", []any{"c", "d"}},
+		{"SELECT name FROM T WHERE score != 'n/a'", []any{"a", "c", "d"}},
+		{"SELECT name FROM T WHERE score <> 'other'", []any{"a", "b", "c", "d"}},
+		{"SELECT name FROM T WHERE score = score", []any{"a", "b", "c", "d"}},
+		{"SELECT name FROM T WHERE name <> 'b'", []any{"a", "c", "d"}},
 		{"SELECT name FROM T WHERE due > '2025-01-01'", []any{"a", "c", "d"}},
 		{"SELECT MAX(due) FROM T", []any{"2025-12-29"}},
 		{"SELECT score*2 FROM T", []any{i(20), nil, i(60), i(10)}},
@@ -142,10 +146,28 @@ func TestTextIsNoNumber(t *testing.T) {
 	}
 }
 
+// A word among numbers is neither equal nor unequal to a number. It cannot
+// contribute to the total by reversing the test or writing it another way.
+func TestNumericComparisons(t *testing.T) {
+	for _, where := range []string{
+		"score <> 10", "10 != score", "score != '10'", "'10' <> score",
+		"(T.score) <> (+10)", "NOT (score = 10)", "NOT (10 == score)",
+		"score < 10 OR score > 10", "score <> m + 6",
+		"score != (SELECT sum(n) FROM T)", "coalesce(score, 0) <> 10",
+	} {
+		q := "SELECT SUM(m) FROM T WHERE " + where
+		r := ask(t, book(), q)
+		if r.Rows[0][0] != int64(14) || len(r.Notes) != 1 || !strings.Contains(r.Notes[0], "D3 \"n/a\"") {
+			t.Errorf("%s: %v, %v", q, r.Rows, r.Notes)
+		}
+	}
+}
+
 // What SQLite says of the SQL is said in the person's words.
 func TestAskedComesBack(t *testing.T) {
 	read, _ := Tables(book(), nil)
 	for _, q := range []string{
+		"SELECT score != 10, (score) <> '10', score == n FROM T",
 		"SELECT ROUND(AVG(score)/3, 2), \"score\" / 2, MAX(T.score) FROM T WHERE score + m*2 > 5 AND due < '2030-01-01'",
 		"SELECT SUM(CASE WHEN score > 5 THEN score ELSE 0 END) / COUNT(*) FROM T GROUP BY n%2 HAVING AVG(score) >= .5 -- a/b",
 		"SELECT ((score)), (score + (n - (score))) / -score FROM T x ORDER BY score / 2 DESC",

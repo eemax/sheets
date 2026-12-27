@@ -16,6 +16,21 @@ cmp stock.xlsx was.xlsx
 exec sheets query stock.xlsx 'WITH x(place) AS (SELECT Shelf FROM Parts) SELECT count(*) FROM x WHERE place < 0' --into Report --leave-out-unknown --json
 stdout '"no_value":\[\{"cell":"Parts!C4","is":"unknown"\}\]'
 
+# A word is no size, even if the question asks which sizes are different.
+exec sheets query stock.xlsx 'SELECT SUM(Boxes) FROM Parts WHERE Size <> 8'
+stdout '^12$'
+stdout '^note: Size holds text among its numbers \(B3 "soon"\).*leave it out'
+! stdout 'unknown'
+exec sheets query stock.xlsx 'SELECT SUM(Boxes) FROM Parts WHERE 8 != Size'
+stdout '^12$'
+stdout '^note: Size holds text among its numbers .*leave it out'
+exec sheets query stock.xlsx 'SELECT SUM(Boxes) FROM Parts WHERE Size != 8' --json
+stdout '"rows":\[\[12\]\],"notes":\["Size holds text among its numbers .*leave it out'
+! stdout '"no_value"'
+exec sheets query stock.xlsx 'SELECT SUM(Boxes) FROM Parts WHERE Size <> 8 AND Shelf != 0' --json
+stdout '"rows":\[\[5\]\],"no_value":\[\{"cell":"Parts!C4","is":"unknown"\}\]'
+stdout '"notes":\["Size holds text among its numbers .*leave it out'
+
 -- parts.tsv --
 Part	Size	Shelf	Boxes
 pin	8	2	11
