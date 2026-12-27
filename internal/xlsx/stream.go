@@ -36,8 +36,11 @@ var errUpgrade = errors.New("needs the full editor")
 
 // streamOp is a change of rows, in the order made.
 type streamOp struct {
-	kind  byte // 'i' insert, 'd' delete, 'x' extend a table's ranges
-	sheet string
+	// For deletions from the bottom of one sheet up, the cumulative
+	// count through this run. Zero once a different operation intervenes.
+	deleted int
+	kind    byte // 'i' insert, 'd' delete, 'x' extend a table's ranges
+	sheet   string
 	// insert: n rows before at. delete: rows from..to. extend: ranges
 	// within columns c1..c2 ending at row from now end at row to (in
 	// formulas, those starting at the table's first data row r1 or above).
@@ -88,6 +91,7 @@ type StreamEditor struct {
 	tables []tableSource // Excel tables as opened
 
 	ops       []streamOp
+	plainRows bool                              // no formula in any sheet as opened
 	condsRead map[string][]map[string]lineEdit  // see recordEdits
 	edits     map[string]map[[2]int]*streamCell // lower-cased sheet → cell where it is now → content
 	expand    map[string]bool                   // lower-cased sheets whose shared formulas are written out
@@ -216,6 +220,25 @@ func (s *StreamEditor) EnsureSheet(name string) (string, bool, error) {
 // rowNow is where row r of a sheet as opened is now; false when it was
 // deleted, or went past the sheet's end (it held nothing: see roomFor).
 func (s *StreamEditor) rowNow(sheet string, r int) (int, bool) {
+	// In a run such as removeDuplicates, each deletion names the
+	// original rows. Find the first run starting at or above r.
+	if n := len(s.ops); n > 1 && s.ops[n-1].deleted != 0 {
+		if !strings.EqualFold(s.ops[0].sheet, sheet) {
+			return r, true
+		}
+		i := sort.Search(n, func(i int) bool { return s.ops[i].from <= r })
+		if i == n {
+			return r, true
+		}
+		if r <= s.ops[i].to {
+			return 0, false
+		}
+		gone := s.ops[n-1].deleted
+		if i > 0 {
+			gone -= s.ops[i-1].deleted
+		}
+		return r - gone, true
+	}
 	for _, op := range s.ops {
 		if !strings.EqualFold(op.sheet, sheet) {
 			continue
@@ -490,6 +513,9 @@ func (s *StreamEditor) formulasNow() *formulas {
 
 // tablesNow lists the Excel tables where they are now.
 func (s *StreamEditor) tablesNow(sheet string) []tableNow {
+	if len(s.tables) == 0 {
+		return nil
+	}
 	var out []tableNow
 	rw := s.rangeRewrites()
 	for _, t := range s.tables {
@@ -907,7 +933,20 @@ func (s *StreamEditor) lines(sheet string, op streamOp) error {
 		hit = func(rg grid.Range) bool { return rg.R1 <= op.to && rg.R2 >= op.from }
 	}
 	rs := s.resolver()
-	before := s.formulasNow().list
+	var before []*formulaAt
+	if !s.plainRows || len(s.edits) > 0 {
+		before = s.formulasNow().list
+		if len(s.ops) == 0 && len(before) == 0 && len(s.edits) == 0 {
+			s.plainRows = true
+		}
+	}
+	if op.kind == 'd' {
+		if n := len(s.ops); n == 0 {
+			op.deleted = op.to - op.from + 1
+		} else if last := s.ops[n-1]; last.deleted != 0 && last.sheet == name && op.to < last.from {
+			op.deleted = last.deleted + op.to - op.from + 1
+		}
+	}
 	s.ops = append(s.ops, op)
 	move := func(r, c int) (int, int, bool) {
 		switch op.kind {
@@ -1006,6 +1045,9 @@ func (s *StreamEditor) lines(sheet string, op streamOp) error {
 		} else {
 			s.extent[strings.ToLower(name)] = grid.Range{R1: 1, C1: 1}
 		}
+	}
+	if s.plainRows {
+		return nil
 	}
 	// Formulas filled down on the sheet, or reading it from elsewhere,
 	// are written out each with its formula.
