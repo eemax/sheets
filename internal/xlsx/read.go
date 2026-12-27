@@ -95,7 +95,7 @@ func readLaid(data []byte, editing bool) (wb *grid.Workbook, laid func() map[str
 		return nil, nil, err
 	}
 	// The cache holds cells and layouts, not the evidence of broken XML.
-	if len(wb.Torn) != 0 {
+	if Damage(wb) != nil {
 		return wb, func() map[string]*layout { return lays }, nil
 	}
 	if head, err := encodeLayouts(wb.Resolver != nil, lays); err == nil {
@@ -535,6 +535,16 @@ func (p *pkg) parse() (wb *grid.Workbook, layouts map[string]*layout, stamped *s
 	if pending {
 		wb.Resolver = &calc{wb: wb}
 	}
+	if !p.rowless {
+		checked := map[string]bool{strings.ToLower(strings.TrimPrefix(sstPath, "/")): true}
+		for _, rd := range readings {
+			checked[strings.ToLower(strings.TrimPrefix(rd.part, "/"))] = true
+		}
+		wb.BrokenParts = p.damagedParts(checked)
+		if sst.torn {
+			wb.BrokenParts = append(wb.BrokenParts, sstPath)
+		}
+	}
 	wb.Linked = p.linked()
 	wb.Told = append(wb.Told, p.broken.told()...)
 	return wb, layouts, stamped, nil
@@ -770,6 +780,7 @@ func readStrings(x *scanner, soFar func([]string)) ([]string, error) {
 		} else if err != nil {
 			return nil, err
 		}
+		x.match()
 		switch x.kind {
 		case startToken:
 			switch string(x.name) {

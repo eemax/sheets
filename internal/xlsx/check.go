@@ -218,9 +218,13 @@ func BrokenRows(sheet string) string {
 	return grid.QuoteSheet(sheet) + " is damaged: its XML is incomplete or mismatched, or rows or cells are misplaced or repeated. Sheets cannot safely edit this workbook. Repair a copy in Excel first and check what it kept"
 }
 
-func damage(wb *grid.Workbook) error {
+// Damage reports the first structural fault that makes saving unsafe.
+func Damage(wb *grid.Workbook) error {
 	if len(wb.Torn) > 0 {
 		return errors.New(BrokenRows(wb.Torn[0]))
+	}
+	if len(wb.BrokenParts) > 0 {
+		return errors.New(BrokenPart(wb.BrokenParts[0]))
 	}
 	return nil
 }
@@ -232,7 +236,7 @@ func readForEdit(data []byte) (*grid.Workbook, error) {
 	if err != nil {
 		return nil, err
 	}
-	return wb, damage(wb)
+	return wb, Damage(wb)
 }
 
 func checkResults(path string, data []byte, before *grid.Workbook, opts CheckOptions) (*CheckResult, error) {
@@ -262,7 +266,7 @@ func checkResults(path string, data []byte, before *grid.Workbook, opts CheckOpt
 		})
 	}
 	// No results can be vouched for or restored from a partial reading.
-	if err := damage(before); err != nil {
+	if err := Damage(before); err != nil {
 		res.FixError = err.Error()
 		return res, nil
 	}

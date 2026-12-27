@@ -193,7 +193,7 @@ func OpenEditor(path string, create bool) (*Editor, error) {
 // openExcelize opens a package with excelize, its conditional formats
 // held aside (see linefix.go).
 func (e *Editor) openExcelize(data []byte) (*excelize.File, error) {
-	if err := damage(e.wb); err != nil {
+	if err := Damage(e.wb); err != nil {
 		return nil, err
 	}
 	which, styled := map[string]bool{}, map[string]bool{}

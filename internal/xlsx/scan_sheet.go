@@ -22,9 +22,6 @@ type sheetScanner struct {
 	// reading leaves out what only editing needs (see parseFor).
 	reading  bool
 	date1904 bool
-	torn     bool // see grid.Workbook.Torn
-	tags     []string
-	depth    int
 
 	// The row being read, stored in the sheet once it is whole, and room
 	// for the rows to come.
@@ -34,28 +31,6 @@ type sheetScanner struct {
 
 	texts                  map[string]string
 	value, formula, inline []byte // the texts of a cell, as they are read
-}
-
-// Neither the plain scanner nor RawToken pairs tags. Do that as we read,
-// without giving up the cells of a broken sheet. Keep the names at each
-// depth: a million rows of c, v, /v, /c need only the first two strings.
-func (x *sheetScanner) match() {
-	switch x.kind {
-	case startToken:
-		if x.depth == len(x.tags) {
-			x.tags = append(x.tags, string(x.qualified))
-		} else if x.tags[x.depth] != string(x.qualified) {
-			x.tags[x.depth] = string(x.qualified)
-		}
-		x.depth++
-	case endToken:
-		if x.depth == 0 {
-			x.torn = true
-			return
-		}
-		x.depth--
-		x.torn = x.torn || x.tags[x.depth] != string(x.qualified)
-	}
 }
 
 // set stores a cell of the sheet.

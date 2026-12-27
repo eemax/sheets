@@ -366,13 +366,16 @@ func (a *app) checkFile(path string, fix bool) (*checkResult, *xlsx.CheckResult,
 	} else {
 		own = append(own, fixable(cr.Changes)...)
 	}
-	if cr.FixError != "" && len(wb.Torn) == 0 {
+	if cr.FixError != "" && xlsx.Damage(wb) == nil {
 		own = append(own, checkFinding{Rule: "fix-failed", Severity: lint.Error,
 			Message: "sheets cannot work out what --fix would store, so the results above are not checked: " + cr.FixError})
 	}
 	for _, sheet := range wb.Torn {
 		own = append(own, checkFinding{Rule: "broken-rows", Severity: lint.Error, Sheet: sheet,
 			Message: xlsx.BrokenRows(sheet)})
+	}
+	for _, part := range wb.BrokenParts {
+		own = append(own, checkFinding{Rule: "broken-part", Severity: lint.Error, Message: xlsx.BrokenPart(part)})
 	}
 	own = append(refusedFindings(refused), own...)
 	own = append(own, untoldFindings(wb, own)...)

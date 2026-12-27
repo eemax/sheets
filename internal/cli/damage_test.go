@@ -135,3 +135,52 @@ func TestDamageEveryCommand(t *testing.T) {
 		}
 	}
 }
+
+// Cut each kind of part from a workbook that reads, then check it before
+// and after a structural edit that would otherwise rewrite its references.
+func TestDamageOtherParts(t *testing.T) {
+	t.Setenv("SHEETS_UNDO", "off")
+	dir := t.TempDir()
+	src := filepath.Join(dir, "stock.xlsx")
+	for _, args := range [][]string{
+		{"write", src, "Stock!A1"}, {"table", "add", src, "Stock!A1:B4", "Fruit"},
+		{"note", src, "Stock!A2", "Check this"},
+		{"chart", "add", src, "Stock!A1:B4", "--type", "bar", "--at", "D1"},
+	} {
+		if out, code := runCLI("Name\tUnits\nPear\t2\nPlum\t5\nApple\t8\n", args...); code != 0 {
+			t.Fatal(out)
+		}
+	}
+	good := mustRead(t, src)
+	for _, part := range []string{"[Content_Types].xml", "xl/tables/table1.xml", "xl/drawings/drawing1.xml", "xl/charts/chart1.xml", "xl/sharedStrings.xml", "xl/comments1.xml", "xl/worksheets/_rels/sheet1.xml.rels", "xl/drawings/vmlDrawing1.vml"} {
+		t.Run(part, func(t *testing.T) {
+			file := filepath.Join(dir, "broken.xlsx")
+			if err := os.WriteFile(file, good, 0644); err != nil {
+				t.Fatal(err)
+			}
+			found := false
+			rezip(t, file, func(name, xml string) string {
+				if name == part {
+					found = true
+					return xml[:strings.LastIndex(xml, "</")]
+				}
+				return xml
+			})
+			if !found {
+				t.Fatal("part missing from test input")
+			}
+			was := mustRead(t, file)
+			for _, mode := range []string{"always", "never"} {
+				t.Setenv("SHEETS_STREAM", mode)
+				for _, args := range [][]string{{"check", file, "--json"}, {"rows", "insert", file, "Stock!3", "-n", "2"}, {"set", file, "Stock!B4", "3"}, {"fmt", file}, {"check", file, "--fix"}} {
+					if out, code := runCLI("", args...); code != 1 || !strings.Contains(out, part+" is damaged") {
+						t.Errorf("%s %s: %d %.400s", mode, args, code, out)
+					}
+					if !bytes.Equal(was, mustRead(t, file)) {
+						t.Fatalf("%v changed file", args)
+					}
+				}
+			}
+		})
+	}
+}

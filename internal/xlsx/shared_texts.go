@@ -17,6 +17,7 @@ type sharedTexts struct {
 	mu   sync.Mutex
 	more sync.Cond
 	done bool
+	torn bool
 	err  error
 }
 
@@ -29,6 +30,7 @@ func newSharedTexts() *sharedTexts {
 func (s *sharedTexts) read(x *scanner) error {
 	all, err := readStrings(x, s.put)
 	if err == nil {
+		s.torn = x.torn || x.depth != 0 || len(x.tags) == 0
 		s.put(all)
 	}
 	return err

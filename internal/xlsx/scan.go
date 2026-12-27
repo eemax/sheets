@@ -18,6 +18,10 @@ import (
 // encoding/xml, which decides: see readPart. So a file reads, or fails to,
 // as encoding/xml has it, only sooner.
 type scanner struct {
+	torn  bool // see grid.Workbook.Torn
+	tags  []string
+	depth int
+
 	r        io.Reader
 	buf      []byte
 	pos, end int

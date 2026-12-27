@@ -171,7 +171,7 @@ func formatBytes(data []byte, opts FormatOptions) (*formatter, *FormatResult, er
 	if err != nil {
 		return nil, nil, err
 	}
-	if err := damage(wb); err != nil {
+	if err := Damage(wb); err != nil {
 		return nil, nil, err
 	}
 	for _, name := range opts.Sheets {
