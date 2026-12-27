@@ -30,8 +30,8 @@ import (
 	"github.com/xuri/excelize/v2"
 )
 
-// TestMain lets a test run sheets as the process it is: what a save tells is
-// kept for the one command a process runs, so two in one would mix.
+// TestMain can run one CLI invocation as a child process. In a test
+// process Main replaces the save hooks on each call, so calls must be serial.
 func TestMain(m *testing.M) {
 	if os.Getenv("SHEETS_TEST_MAIN") != "" {
 		os.Exit(Main(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
