@@ -192,6 +192,11 @@ func spelledOut(part, s string, parts map[string]string) (out []string, err erro
 			}
 			out = append(out, "</"+end+">")
 		case xml.CharData:
+			// A newline between the XML declaration and the root element
+			// is outside the document's content.
+			if len(out) == 0 && strings.TrimSpace(string(t)) == "" {
+				continue
+			}
 			if !kept && strings.TrimSpace(string(t)) != string(t) {
 				out = append(out, "' (loses its outer blanks)")
 			}

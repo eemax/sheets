@@ -88,7 +88,7 @@ func (s setting) back(was, now []byte) []byte {
 			break
 		}
 		for _, a := range old {
-			if !strings.Contains(a.name, ":") && attrNamed(cur, a.name) < 0 && (nothing(a.value) || hasWord(s.lost, a.name)) {
+			if attrNamed(cur, a.name) < 0 && (nothing(a.value) && !strings.Contains(a.name, ":") || hasWord(s.lost, a.name)) {
 				out = append(out, a)
 			}
 		}
@@ -173,6 +173,14 @@ func settingsBack(was, now []byte, settings map[string]setting, whichWas, whichN
 		}
 		if mine == nil {
 			return tag
+		}
+		// Excelize drops the default font descent from a sheet it writes.
+		// Keep it only where the prefix still has its original meaning.
+		if name == "sheetFormatPr" && bytes.Contains(mine, []byte("x14ac:dyDescent")) {
+			ns := []byte(`xmlns:x14ac="http://schemas.microsoft.com/office/spreadsheetml/2009/9/ac"`)
+			if bytes.Contains(worksheetTag.Find(was), ns) && bytes.Contains(worksheetTag.Find(now), ns) {
+				s.lost = "x14ac:dyDescent"
+			}
 		}
 		return s.back(mine, tag)
 	})

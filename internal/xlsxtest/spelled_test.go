@@ -45,6 +45,10 @@ func TestSameSpelledOut(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
+	sheet := `<ws` + ns + `><sheetData/></ws>`
+	if err := SameSpelledOut(file(sheet, ""), file("<?xml version=\"1.0\"?>\n"+sheet, "")); err != nil {
+		t.Error(err)
+	}
 	header := func(contents string) []byte {
 		return file(`<ws`+ns+`><headerFooter>`+contents+`</headerFooter></ws>`, rels("a", "x"))
 	}

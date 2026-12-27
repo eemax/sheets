@@ -410,3 +410,21 @@ func TestLocksAreCounted(t *testing.T) {
 		t.Errorf("no protection: %q", got)
 	}
 }
+
+func TestSheetFontDescent(t *testing.T) {
+	const ns = ` xmlns:x14ac="http://schemas.microsoft.com/office/spreadsheetml/2009/9/ac"`
+	const metric = ` x14ac:dyDescent="0.25"`
+	head := func(binding, attr string) []byte {
+		return []byte(`<worksheet` + binding + `><sheetFormatPr defaultRowHeight="15"` + attr + `/></worksheet>`)
+	}
+	for _, binding := range []string{ns, "", ` xmlns:x14ac="other"`} {
+		got := settingsBack(head(ns, metric), head(binding, ""), sheetSettings, anyOf, anyOf)
+		want := head(binding, "")
+		if binding == ns {
+			want = head(binding, metric)
+		}
+		if !bytes.Equal(got, want) {
+			t.Errorf("got %s, want %s", got, want)
+		}
+	}
+}
