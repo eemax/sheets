@@ -5,6 +5,7 @@ from datetime import datetime
 import fcntl
 import json
 import os
+from pathlib import Path
 import re
 import signal
 import subprocess
@@ -173,25 +174,66 @@ def whole_sweeps(jobs):
             yield args, tests
 
 
-def race_seed():
+def rotation_dir():
+    # Linked worktrees come and go. Keep the sequence with the repository.
+    try:
+        common = subprocess.check_output(
+            ["git", "rev-parse", "--git-common-dir"], text=True, stderr=subprocess.DEVNULL)
+    except (FileNotFoundError, subprocess.CalledProcessError):
+        return Path(".sheets-race")  # source archive
+    return Path(common.rstrip("\n")) / "sheets-race"
+
+
+def reserve():
+    # Hold the directory's mutex only while assigning work. Each outstanding
+    # seed has its own lock until the runner exits. Even SIGKILL frees the
+    # lock and leaves the ticket for the next run to retry.
+    directory = rotation_dir()
+    directory.mkdir(exist_ok=True)
+    with (directory / "lock").open("a") as mutex:
+        fcntl.flock(mutex, fcntl.LOCK_EX)
+        cursor = directory / "next"
+        new = int(cursor.read_text()) if cursor.exists() else 0
+        for seed in sorted(int(p.name) for p in directory.iterdir() if p.name.isdecimal()):
+            ticket = (directory / str(seed)).open("a")
+            try:
+                fcntl.flock(ticket, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                ticket.close()
+                continue
+            break
+        else:
+            seed = new
+            ticket = (directory / str(seed)).open("a")
+            fcntl.flock(ticket, fcntl.LOCK_EX)
+        if seed == new:  # also recover an interruption before updating next
+            tmp = directory / "next.tmp"
+            tmp.write_text(str(seed + 1))
+            tmp.replace(cursor)
+        return ticket
+
+
+def main(mode):
+    if mode != "full":
+        return run(mode, None)
     given = os.environ.get("SHEETS_RACE_SEED")
     if given:
         if not given.isascii() or not given.isdigit() or int(given) > sys.maxsize:
             sys.exit("SHEETS_RACE_SEED must be a nonnegative integer")
-        return given
-    # Reserve consecutive seeds even when two checks start together. A
-    # replay leaves the next automatic selection alone.
-    with open(".sheets-race-seed", "a+") as counter:
-        fcntl.flock(counter, fcntl.LOCK_EX)
-        counter.seek(0)
-        seed = int(counter.read() or 0)
-        counter.truncate(0)
-        counter.write(str(seed + 1))
-        counter.flush()
-    return str(seed)
+        return run(mode, given)
+    with reserve() as ticket:
+        pending = Path(ticket.name)
+        result = run(mode, pending.name)
+        if result == 0:
+            # Serialize removal with enumeration so nobody can open a
+            # stale ticket between listing the directory and taking its lock.
+            with (pending.parent / "lock").open("a") as mutex:
+                fcntl.flock(mutex, fcntl.LOCK_EX)
+                pending.unlink()
+        return result
 
 
-def main(mode):
+def run(mode, seed):
     start = time.monotonic()
     cores = int(os.environ.get("PORTAL_TEST_CORES") or os.environ.get("GOMAXPROCS")
                 or max(2, (os.cpu_count() or 1)//4))
@@ -200,7 +242,6 @@ def main(mode):
     env = dict(os.environ, GOMAXPROCS=str(cores))
     env.pop("SHEETS_RACE_SEED", None)
     env.pop("SHEETS_WHOLE_RACE", None)
-    seed = race_seed() if mode == "full" else None
     if seed is not None:
         print(f"Race sample (replay with SHEETS_RACE_SEED={seed} scripts/check.sh full)", flush=True)
     subprocess.run(["go", "vet", "./..."], check=True, env=env)
