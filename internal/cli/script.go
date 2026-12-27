@@ -145,7 +145,7 @@ for at most --timeout.
 			res.Formulas, res.Warnings = s.report, s.warningList()
 			a.ended(b)
 			res.Notes = a.stylingPaintedOver(b)
-			if len(s.unknown) > 0 && !leave && s.cells > s.before && b.Changed() {
+			if s.dependent && !leave {
 				return fmt.Errorf("nothing was saved: %s, and what it wrote after that may hang on it; give it a value, or --leave-out-unknown to save all the same", s.readUnknown())
 			}
 			if !a.dryRun {
@@ -236,20 +236,20 @@ type scriptSession struct {
 	wb     *grid.Workbook // what reads see; nil when writes came since
 	sheets map[string]*sheetRef
 
-	kept     keptTexts // texts among numbers
-	console  []string
-	cells    int
-	done     []string
-	written  []cellRef // formulas written, for the report
-	report   *formulaReport
-	warnings []string
-	unknown  map[string]bool   // cells read whose value is unknown
-	before   int               // cells written when the first of them was read
-	read     map[string]string // texts read that are something else where typed, by a cell; "" once told
-	retyped  unlike            // those that were typed
-	recent   map[cellKey]bool  // formulas the open editor wrote
-	styled   map[string]bool   // ranges styled
-	active   *sheetRef         // the sheet activated, if one was
+	kept      keptTexts // texts among numbers
+	console   []string
+	cells     int
+	done      []string
+	written   []cellRef // formulas written, for the report
+	report    *formulaReport
+	warnings  []string
+	unknown   map[string]bool   // cells read whose value is unknown
+	dependent bool              // the script asked for an edit after an unknown value
+	read      map[string]string // texts read that are something else where typed, by a cell; "" once told
+	retyped   unlike            // those that were typed
+	recent    map[cellKey]bool  // formulas the open editor wrote
+	styled    map[string]bool   // ranges styled
+	active    *sheetRef         // the sheet activated, if one was
 }
 
 // sheetRef names a sheet for the objects standing for it, through renames.
@@ -274,6 +274,13 @@ func (s *scriptSession) fail(format string, args ...any) {
 // must fails the script on an error.
 func (s *scriptSession) must(err error) {
 	if err != nil {
+		// A script can catch a refusal and base its next change on it.
+		var missing *grid.UnknownCells
+		if errors.As(err, &missing) {
+			for _, cell := range missing.Cells {
+				s.unknown[grid.QuoteSheet(missing.Sheet)+"!"+cell] = true
+			}
+		}
 		panic(s.vm.NewGoError(err))
 	}
 }
@@ -285,6 +292,9 @@ func (s *scriptSession) editor() book.Editor {
 		s.must(err)
 		s.ed = ed
 	}
+	// All mutations, including ones which write no cells, come here.
+	// A later read may flush this editor but cannot make the change safe.
+	s.dependent = s.dependent || len(s.unknown) != 0
 	s.wb = nil
 	return s.ed
 }

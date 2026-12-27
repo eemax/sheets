@@ -239,11 +239,12 @@ func Cells(wb *grid.Workbook, s *grid.Sheet, r grid.Range, col int, value func(r
 		out[i] = c
 	}
 	if len(unknown) > 0 {
+		cells := unknown
 		more := ""
 		if n := len(unknown) - 3; n > 0 {
 			unknown, more = unknown[:3], fmt.Sprintf(" and %d more", n)
 		}
-		return nil, unjudged("the value of %s%s is not known: the sheets calculator cannot compute it, and Excel has not stored it", strings.Join(unknown, ", "), more)
+		return nil, &grid.UnknownCells{Sheet: s.Name, Cells: cells, Err: unjudged("the value of %s%s is not known: the sheets calculator cannot compute it, and Excel has not stored it", strings.Join(unknown, ", "), more)}
 	}
 	return out, nil
 }

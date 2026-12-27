@@ -470,9 +470,6 @@ func (r *jsRange) value(c *grid.Cell, row, col int) any {
 	case c == nil:
 		return ""
 	case c.Pending:
-		if len(r.s.unknown) == 0 {
-			r.s.before = r.s.cells
-		}
 		r.s.unknown[grid.FormatRef(r.sheet.name, grid.Range{R1: row, C1: col, R2: row, C2: col})] = true
 		return nil
 	}
@@ -551,11 +548,12 @@ func (r *jsRange) GetText() any {
 }
 
 func (r *jsRange) GetValueTypes() goja.Value {
-	return r.cells(func(c *grid.Cell, _, _ int) any {
+	return r.cells(func(c *grid.Cell, row, col int) any {
 		switch {
 		case c == nil || c.IsEmpty():
 			return "Empty"
 		case c.Pending:
+			r.value(c, row, col)
 			return "Unknown"
 		case c.Kind == grid.Number:
 			return "Double"
@@ -1605,12 +1603,23 @@ func (r *jsRange) RemoveDuplicates(columns goja.Value, includesHeader bool) *jsR
 	var dups []int
 	for row := first; row <= area.R2; row++ {
 		var key strings.Builder
+		missing := false
 		for _, c := range keys {
 			v := wb.Value(sh, row, c)
+			if v != nil && v.Pending {
+				r.value(v, row, c)
+				missing = true
+				continue
+			}
 			if v != nil {
 				key.WriteString(strings.ToLower(grid.Display(v, grid.Format{}, false)))
 			}
 			key.WriteByte(0)
+		}
+		if missing {
+			// Even with --leave-out-unknown, never equate two missing keys.
+			r.s.dependent = true
+			continue
 		}
 		if seen[key.String()] {
 			dups = append(dups, row)
@@ -1652,6 +1661,10 @@ func (r *jsRange) Find(text string, criteria goja.Value) goja.Value {
 	wb, sh := r.s.state(), r.s.sheet(r.sheet)
 	match := func(row, col int) bool {
 		c := wb.Value(sh, row, col)
+		if c != nil && c.Pending {
+			r.value(c, row, col)
+			return false
+		}
 		if c == nil || c.IsEmpty() {
 			return false
 		}

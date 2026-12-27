@@ -276,8 +276,9 @@ func (g *sorting) values() ([][]sortValue, error) {
 		}
 	}
 	if len(unknown) > 0 {
+		cells := unknown
 		sort.Strings(unknown)
-		return nil, fmt.Errorf("cannot sort: the sheets calculator cannot compute %s, so the order is unknown until Excel computes %s", listOf(unknown, 5), map[bool]string{true: "it", false: "them"}[len(unknown) == 1])
+		return nil, &grid.UnknownCells{Sheet: g.s.Name, Cells: cells, Err: fmt.Errorf("cannot sort: the sheets calculator cannot compute %s, so the order is unknown until Excel computes %s", listOf(unknown, 5), map[bool]string{true: "it", false: "them"}[len(unknown) == 1])}
 	}
 	return vals, nil
 }

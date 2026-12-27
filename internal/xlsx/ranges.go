@@ -1396,13 +1396,14 @@ func (e *Editor) valuesOf(b *block) error {
 		h.formula, h.dynamic, h.array = "", false, false
 	}
 	if len(unknown) > 0 {
+		cells := unknown
 		sort.Strings(unknown)
 		more := ""
 		if len(unknown) > 5 {
 			more = fmt.Sprintf(" and %d more", len(unknown)-5)
 			unknown = unknown[:5]
 		}
-		return fmt.Errorf("the sheets calculator cannot compute %s%s, so their values are unknown until Excel computes them; copy the formulas instead", strings.Join(unknown, ", "), more)
+		return &grid.UnknownCells{Sheet: b.sheet, Cells: cells, Err: fmt.Errorf("the sheets calculator cannot compute %s%s, so their values are unknown until Excel computes them; copy the formulas instead", strings.Join(unknown, ", "), more)}
 	}
 	return nil
 }
