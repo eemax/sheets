@@ -40,7 +40,7 @@ type Claim struct {
 	read  bool
 	seen  content
 	saved bool
-	tmp   string
+	tmp   passing
 }
 
 // content tells one content of a file from another.
@@ -83,31 +83,35 @@ func Take(path string, wait time.Duration) (*Claim, error) {
 	}
 }
 
-// try takes the lock if it is free. Where there can be none (a folder that is not there or
-// may not be written, a disk that knows no locks) the command goes on without: it fails by
-// itself, or the comparison before the save is what is left.
+// try takes the lock if it is free.
 func (c *Claim) try() (bool, error) {
 	name := beside(c.path, ".sheets-lock")
-	f, err := os.OpenFile(name, os.O_RDWR|os.O_CREATE, 0o666)
-	if errors.Is(err, fs.ErrPermission) {
-		f, err = os.Open(name) // another person's
+	f, err := openLock(name)
+	if errors.Is(err, fs.ErrNotExist) {
+		// The preceding command took it away, or the folder itself is absent.
+		_, err := os.Stat(filepath.Dir(name))
+		return err != nil, nil
 	}
 	if err != nil {
-		return true, nil
+		return false, fmt.Errorf("cannot claim %s: %w", c.path, err)
 	}
 	switch free, err := lock(f); {
 	case err != nil:
 		f.Close()
-		os.Remove(name)
-		return true, nil
+		return false, err
 	case !free:
 		f.Close()
 		return false, nil
 	}
 	// The one before took the lock file away with it, maybe after this one opened it.
-	if on, err := os.Stat(name); err != nil || !same(f, on) {
+	on, err := os.Lstat(name)
+	if err != nil || !same(f, on) {
 		f.Close()
 		return false, nil
+	}
+	if err := recoverPassing(f, on); err != nil {
+		f.Close()
+		return false, err
 	}
 	c.lock = f
 	if st, err := os.Stat(c.path); err == nil && names(st) > 1 {
@@ -164,8 +168,8 @@ func Abandon() (saved []string, claimed bool) {
 		if c.saved {
 			saved = append(saved, c.path)
 		}
-		if c.tmp != "" {
-			os.Remove(c.tmp)
+		if c.tmp.name != "" {
+			c.tmp.remove()
 		}
 		c.unlock()
 	}
@@ -268,36 +272,57 @@ func unchanged(a, b fs.FileInfo) bool {
 // new content; then is told once that is in place, before the claim or an interrupt lets
 // anyone else have the file.
 func Save(path string, make func(before []byte) ([]byte, error), then func(before, after []byte)) error {
+	return save(path, make, then, false)
+}
+
+// SaveNew is Save for an export. The destination must still be free at
+// publication, and a dangling link counts as taken too.
+func SaveNew(path string, make func(before []byte) ([]byte, error), then func(before, after []byte)) error {
+	return save(path, make, then, true)
+}
+
+func save(path string, make func([]byte) ([]byte, error), then func([]byte, []byte), fresh bool) error {
 	real := Real(path)
-	was, _ := os.Stat(real)
-	before, err := readWhole(real)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
-	}
-	if err := Writable(path); err != nil {
-		return err
-	}
 	c := of(real)
-	if c != nil && c.read && c.seen != contentOf(before, err == nil) {
-		return changed(path)
+	var was fs.FileInfo
+	var before []byte
+	if fresh {
+		real = path // never resolve a final link for an export
+	} else {
+		was, _ = os.Stat(real)
+		var err error
+		before, err = readWhole(real)
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		if err := Writable(path); err != nil {
+			return err
+		}
+		if c != nil && c.read && c.seen != contentOf(before, err == nil) {
+			return changed(path)
+		}
 	}
 	after, err := make(before)
 	if err != nil {
 		return err
 	}
-	tmp, err := write(real, after, was, c)
+	mode := fs.FileMode(0o644)
+	if was != nil {
+		mode = was.Mode().Perm()
+	}
+	tmp, err := write(real, func(w *os.File) error { _, err := w.Write(after); return err }, mode, c)
 	if err != nil {
 		return fmt.Errorf("cannot write %s, which is as it was: %w", path, err)
 	}
 	mu.Lock()
 	defer mu.Unlock()
 	defer func() {
-		os.Remove(tmp)
+		tmp.remove()
 		if c != nil {
-			c.tmp = ""
+			c.tmp = passing{}
 		}
 	}()
-	is, err := os.Stat(real)
+	is, err := os.Lstat(real)
 	if (is == nil) != (was == nil) || is != nil && !unchanged(was, is) {
 		return changed(path)
 	}
@@ -315,11 +340,15 @@ func Save(path string, make func(before []byte) ([]byte, error), then func(befor
 		}
 	} else {
 		between()
-		if ok, err := replace(tmp, real, was); err != nil {
+		if ok, err := replace(&tmp, real, was); err != nil {
 			return err
 		} else if !ok {
 			return changed(path)
 		}
+		// Do not leave the old workbook beside the new one while the undo
+		// journal is written: after a kill we can identify only our draft.
+		tmp.remove()
+		tmp = passing{}
 		// The replacement is final even if recording undo history fails.
 		if c != nil {
 			c.saved = true
@@ -362,15 +391,17 @@ var between = func() {}
 // did. Another program may save after the last look at the file. So the two trade names where
 // the disk can do that at once, and what comes out is looked at: a file nobody has seen is put
 // back. Where the disk cannot, what is saved in that moment is lost.
-func replace(tmp, real string, was fs.FileInfo) (bool, error) {
+func replace(p *passing, real string, was fs.FileInfo) (bool, error) {
+	if !p.isOurs() {
+		return false, nil
+	}
+	tmp := p.name
 	if was == nil {
-		switch err := place(tmp, real); {
-		case err == nil:
-			return true, nil
-		case errors.Is(err, fs.ErrExist):
+		err := placeNew(tmp, real)
+		if errors.Is(err, fs.ErrExist) {
 			return false, nil
 		}
-		return true, os.Rename(tmp, real)
+		return err == nil, err
 	}
 	ours, err := os.Stat(tmp)
 	if err != nil {
@@ -382,8 +413,9 @@ func replace(tmp, real string, was fs.FileInfo) (bool, error) {
 		}
 		return true, os.Rename(tmp, real)
 	}
-	out, err := os.Stat(tmp)
+	out, err := os.Lstat(tmp)
 	if err != nil || unchanged(was, out) {
+		p.own = was
 		return true, nil // it was the file that was read
 	}
 	// The newest goes back. What comes out for it is what was put there before, or a file
@@ -397,60 +429,19 @@ func replace(tmp, real string, was fs.FileInfo) (bool, error) {
 			return false, nil
 		}
 		if came := now(tmp); came == nil || unchanged(put, came) {
+			p.own = put
 			return false, nil
 		}
 	}
 }
 
 func now(path string) fs.FileInfo {
-	st, _ := os.Stat(path)
+	st, _ := os.Lstat(path)
 	return st
 }
 
 func changed(path string) error {
 	return &Busy{fmt.Sprintf("%s was changed by another program while this command worked on it; nothing was saved, run it again", path)}
-}
-
-// write leaves the new content beside the file. Under a claim the name is always the same, so
-// that what a command that was killed left is gone with the next one.
-func write(real string, data []byte, was fs.FileInfo, c *Claim) (string, error) {
-	var f *os.File
-	var err error
-	if c != nil && c.lock != nil {
-		name := beside(real, ".sheets-new")
-		os.Remove(name)
-		if f, err = os.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600); err == nil {
-			mu.Lock()
-			c.tmp = name
-			mu.Unlock()
-		}
-	} else {
-		f, err = os.CreateTemp(filepath.Dir(real), ".sheets-*.new")
-	}
-	if err == nil {
-		_, err = f.Write(data)
-		if cerr := f.Close(); err == nil {
-			err = cerr
-		}
-		mode := fs.FileMode(0o644)
-		if was != nil {
-			mode = was.Mode().Perm()
-		}
-		if err == nil {
-			err = os.Chmod(f.Name(), mode)
-		}
-		if err != nil {
-			os.Remove(f.Name())
-		}
-	}
-	// The disk is full, most often. Without the name of the passing file.
-	if in := (*fs.PathError)(nil); errors.As(err, &in) {
-		err = in.Err
-	}
-	if err != nil {
-		return "", err
-	}
-	return f.Name(), nil
 }
 
 // over writes into the file that is there.

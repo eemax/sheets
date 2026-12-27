@@ -175,38 +175,26 @@ type Editor struct {
 // OpenEditor opens path for editing, or starts a new workbook when the file
 // does not exist and create is set.
 func OpenEditor(path string, create bool) (*Editor, error) {
-	e := &Editor{path: path, styles: map[string]int{}, unshare: map[string]bool{}, extent: map[string]grid.Range{}, patches: newPatches(), hasDrawings: map[string]bool{}}
 	data, err := readFile(path)
 	if err == nil {
-		// Notes parts named as excelize expects them (see notes_parts.go).
-		data, err = normalizeNotes(usualSheets(withStyles(data)))
+		return OpenEditorData(path, data)
 	}
-	switch {
-	case err == nil:
-		e.data = data
-		if e.wb, e.layouts, _, err = parse(data); err != nil {
-			return nil, fmt.Errorf("%s: %w", path, err)
-		}
-		if textsMissing(e.layouts) {
-			return OpenEditorData(path, data) // which sees to them
-		}
-		if e.f, err = asFile(e.openExcelize(data)); err != nil {
-			return nil, fmt.Errorf("%s: %w", path, err)
-		}
-		e.follows(data)
-	case errors.Is(err, fs.ErrNotExist) && create:
-		e.f = plainFile(madeBySheets(excelize.NewFile()))
-		e.wb = &grid.Workbook{Format: "xlsx", Formats: []grid.Format{{}}}
-		e.created = true
-	default:
+	if !errors.Is(err, fs.ErrNotExist) || !create {
 		return nil, err
 	}
+	e := &Editor{path: path, styles: map[string]int{}, unshare: map[string]bool{}, extent: map[string]grid.Range{}, patches: newPatches(), hasDrawings: map[string]bool{}}
+	e.f = plainFile(madeBySheets(excelize.NewFile()))
+	e.wb = &grid.Workbook{Format: "xlsx", Formats: []grid.Format{{}}}
+	e.created = true
 	return e, nil
 }
 
 // openExcelize opens a package with excelize, its conditional formats
 // held aside (see linefix.go).
 func (e *Editor) openExcelize(data []byte) (*excelize.File, error) {
+	if err := damage(e.wb); err != nil {
+		return nil, err
+	}
 	which, styled := map[string]bool{}, map[string]bool{}
 	for name, l := range e.layouts {
 		if l.styled || len(l.rows) > 0 {
@@ -852,6 +840,13 @@ func writeAtomic(path string, buf []byte) error { return writeKnown(path, buf, n
 
 // writeKnown is writeAtomic with parts of the file for the guard (see guard).
 func writeKnown(path string, buf []byte, known map[uint32][]byte) error {
+	return writeChecked(path, buf, known, false)
+}
+
+// CreateFile checks a converted workbook just as an edit, but refuses to replace any file.
+func CreateFile(path string, data []byte) error { return writeChecked(path, data, nil, true) }
+
+func writeChecked(path string, buf []byte, known map[uint32][]byte, fresh bool) error {
 	if b := held(path); b != nil {
 		b.put(newLoose(buf))
 		return nil
@@ -866,7 +861,11 @@ func writeKnown(path string, buf []byte, known map[uint32][]byte) error {
 			return err
 		}
 	}
-	return claim.Save(path, func(before []byte) ([]byte, error) {
+	saving := claim.Save
+	if fresh {
+		saving = claim.SaveNew
+	}
+	return saving(path, func(before []byte) ([]byte, error) {
 		out, err := guard(path, before, buf, known)
 		if err == nil {
 			err = readsBack(before, out)

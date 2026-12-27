@@ -25,8 +25,9 @@ func lock(f *os.File) (free bool, err error) {
 
 // drop closes the lock file first: Windows removes none that is open, by this or another.
 func drop(f *os.File) {
+	st, _ := f.Stat()
 	f.Close()
-	os.Remove(f.Name())
+	passing{f.Name(), st}.remove()
 }
 
 func names(fs.FileInfo) int { return 1 }

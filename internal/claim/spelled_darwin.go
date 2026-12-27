@@ -13,7 +13,7 @@ import (
 // spelled is the path of a file as the disk has it: mostly it takes Book.xlsx and book.xlsx
 // for one.
 func spelled(path string) string {
-	f, err := os.Open(path)
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return path
 	}

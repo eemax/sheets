@@ -4,6 +4,7 @@ package claim
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"syscall"
@@ -25,7 +26,9 @@ func lock(f *os.File) (free bool, err error) {
 
 // drop takes the lock file away while it is locked: who opened it before sees that it is gone.
 func drop(f *os.File) {
-	os.Remove(f.Name())
+	if st, err := f.Stat(); err == nil {
+		passing{f.Name(), st}.remove()
+	}
 	f.Close()
 }
 
@@ -35,4 +38,9 @@ func names(st fs.FileInfo) int {
 		return int(s.Nlink)
 	}
 	return 1
+}
+
+func fileID(st fs.FileInfo) string {
+	s := st.Sys().(*syscall.Stat_t)
+	return fmt.Sprintf("%x:%x", s.Dev, s.Ino)
 }
