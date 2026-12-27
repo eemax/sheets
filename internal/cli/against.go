@@ -2566,10 +2566,9 @@ func (r *report) record(j *job) []removal {
 		// spanOf gives the span of the run of rows moved that holds a row (as now
 		// numbered).
 		spanOf := func(row int) grid.Range {
-			for _, sp := range merged {
-				if row >= sp.lo && row <= sp.hi {
-					return ranged(sp)
-				}
+			i := sort.Search(len(merged), func(i int) bool { return merged[i].hi >= row })
+			if i < len(merged) && merged[i].lo <= row {
+				return ranged(merged[i])
 			}
 			return grid.Range{}
 		}
@@ -4325,6 +4324,9 @@ func brokenRow(s *grid.Sheet, row, col int, old, now string) string {
 
 // trace finds each moved value's cause.
 func (r *report) trace(tr *xlsx.Tracer) {
+	if len(r.candidates) == 0 && len(r.held) == 0 {
+		return // nothing moved, and no stored result looks out of date
+	}
 	out := r.out
 	lineBase := len(r.sources) // where the lines added, removed and moved begin among the sources
 	r.sources = append(r.sources, r.lineSources...)

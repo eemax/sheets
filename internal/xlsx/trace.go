@@ -267,6 +267,9 @@ func (t *Tracer) SpreadBut(sources []Source, stop map[At]bool) map[At]int {
 // neither reached nor followed through: what moves them is not what reaches
 // them (a formula whose value held, a formula another change moved).
 func (t *Tracer) SpreadUnless(sources []Source, blocked func(At) bool) map[At]int {
+	if len(sources) == 0 {
+		return map[At]int{}
+	}
 	x := newDepIndex()
 	for id, refs := range t.refs {
 		for _, r := range refs {
@@ -277,9 +280,8 @@ func (t *Tracer) SpreadUnless(sources []Source, blocked func(At) bool) map[At]in
 	type item struct {
 		k   cellKey
 		src int
-		// reordered: a cell of a source Reordered, whose readers are found
-		// without taking them from the index (another way to the cell may
-		// still be followed by all of them).
+		// reordered: a cell of a source Reordered, whose readers may
+		// follow other sources even when they do not follow this one.
 		reordered bool
 		// wide: the source's cells are too many to look up one by one (rows
 		// added across a sheet whose used range spans the grid): its readers
@@ -432,6 +434,22 @@ func (t *Tracer) SpreadUnless(sources []Source, blocked func(At) bool) map[At]in
 		}
 		return !isFree
 	}
+	// Every row of a sort can have a lookup over the entire column. Ask
+	// for the readers of each range once, on the first cell that reaches
+	// it. This is sound only where follows gives the same answer: the same
+	// block, orientation and carried cells. Keep the ordinary walk separate
+	// too: an input can still move a total that the sort could not.
+	type sortKey struct {
+		group int
+		carriedKey
+	}
+	sorts := map[sortKey]*walk{}
+	var src int
+	visit := func(id int) {
+		if k := t.keys[id]; !reached[k] && follows(id, src) {
+			reach(k, src)
+		}
+	}
 	for len(queue) > 0 {
 		it := queue[0]
 		queue = queue[1:]
@@ -466,13 +484,17 @@ func (t *Tracer) SpreadUnless(sources []Source, blocked func(At) bool) map[At]in
 		if queued[it.k] {
 			continue // reached another way too: followed as that
 		}
-		x.readersOf(it.k, func(id int) {
-			// One already reached is not looked at again (a lookup over the whole
-			// table is a reader of every cell of it).
-			if k := t.keys[id]; !reached[k] && follows(id, it.src) {
-				reach(k, it.src)
-			}
-		})
+		src = it.src
+		key := sortKey{group: group[src]}
+		if rgs := sources[src].Carried; len(rgs) > 0 {
+			key.carriedKey = carriedKey{&rgs[0], len(rgs)}
+		}
+		w := sorts[key]
+		if w == nil {
+			w = &walk{x: x, found: visit}
+			sorts[key] = w
+		}
+		w.readers(it.k)
 	}
 	return out
 }
