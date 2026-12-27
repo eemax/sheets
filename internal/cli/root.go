@@ -34,12 +34,13 @@ var Version = ""
 var errSilent = errors.New("")
 
 type app struct {
-	stdin  io.Reader
-	stdout io.Writer
-	stderr io.Writer
-	json   bool
-	tty    bool
-	dryRun bool
+	skippedFormulas int // reported once per batch
+	stdin           io.Reader
+	stdout          io.Writer
+	stderr          io.Writer
+	json            bool
+	tty             bool
+	dryRun          bool
 	// batch is set for the commands of a batch (sheets do): they print no
 	// next-step hints, and no change report (the batch prints one).
 	batch     bool

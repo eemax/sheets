@@ -203,8 +203,16 @@ func (a *app) printFormulaReport(r *formulaReport) {
 			a.printf("not evaluated: %s: %s\n", list, n)
 		}
 	}
-	if r.Skipped > 0 {
-		a.printf("%s more, not looked at here (the first %s are); all are worked out as the file is saved, and the change line counts their errors\n", plural(r.Skipped, "formula"), grid.FormatNumber(maxEvaluate))
+	if a.batch {
+		a.skippedFormulas += r.Skipped
+	} else {
+		a.printSkipped(r.Skipped)
+	}
+}
+
+func (a *app) printSkipped(n int) {
+	if n > 0 {
+		a.printf("%s beyond the first %s per command omitted here. See the change report for errors and unknowns.\n", plural(n, "formula"), grid.FormatNumber(maxEvaluate))
 	}
 }
 

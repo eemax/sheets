@@ -143,6 +143,7 @@ far. --dry-run runs everything and saves nothing.`,
 						a.told = append(a.told, t)
 					}
 				}
+				a.skippedFormulas += line.cmd.skippedFormulas
 				st, err := line.step, line.err
 				out, loud := line.text()
 				entry := doEntry{Line: st.line, Command: st.text}
@@ -224,6 +225,7 @@ far. --dry-run runs everything and saves nothing.`,
 			if a.json {
 				return a.printJSON(res)
 			}
+			a.printSkipped(a.skippedFormulas)
 			for _, n := range res.Notes {
 				a.printf("note: %s\n", n)
 			}

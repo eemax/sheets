@@ -133,10 +133,9 @@ func (a *app) copyCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "copy <file> <from> <to>",
 		Short: "Copy cells, as Excel's copy and paste",
-		Long: `Copy cells to another place, as Excel's copy and paste: values, formulas
-(their relative references shift, A2 becoming A12 ten rows down), formats,
-merged cells, notes, links, data validation, and the styling sheets style
-and cond recorded. --values pastes values only (a formula gives its result,
+		Long: `Copy values, formulas (relative references shift), formats, merges,
+notes, links and rules. Across files use sheet copy --from or query --with.
+--values pastes values only (a formula gives its result,
 with its number format); --format pastes formats only, conditional formats
 and validation with them; --borders pastes the borders alone, --look the look
 without the rules (a number format of the target's own stays), --rules the

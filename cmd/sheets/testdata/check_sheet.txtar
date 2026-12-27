@@ -1,0 +1,20 @@
+exec sheets set report.xlsx F!A1 heading F!A2 5 G!A1 '=1/0'
+exec sheets check report.xlsx F
+stdout 'findings for F'
+stdout 'no problems found'
+! exec sheets check report.xlsx G
+stdout 'G!A1'
+exec sheets check report.xlsx G --fail-on never --json
+stdout '"sheet":"G"'
+stdout '"errors":1'
+exec sheets check report.xlsx G!A1
+stdout 'has a result'
+! exec sheets check report.xlsx F --fix
+stderr 'with a sheet or cell'
+exec sheets do many.xlsx -q -f fill
+stdout -count=1 'beyond the first'
+stdout '3 formulas beyond'
+-- fill --
+set F!A1:A2001 =ROW()
+set F!B1:B2001 =ROW()
+set F!C1:C2001 =ROW()

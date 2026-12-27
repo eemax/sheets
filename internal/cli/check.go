@@ -19,7 +19,8 @@ import (
 
 // checkResult is what check reports.
 type checkResult struct {
-	File string `json:"file"`
+	Sheet string `json:"sheet,omitempty"`
+	File  string `json:"file"`
 	// Fixed: --fix saved a change (false on a dry run, or with nothing
 	// to change).
 	Fixed    bool           `json:"fixed"`
@@ -93,7 +94,7 @@ func (a *app) checkCmd() *cobra.Command {
 		receipt string
 	)
 	cmd := &cobra.Command{
-		Use:   "check <file> [cell]",
+		Use:   "check <file> [sheet|cell]",
 		Short: "Check formula results and problems; --fix stores every result sheets can compute",
 		Long: `Check a workbook, whatever wrote it, before handing it over: formulas with
 no stored result (openpyxl stores none, so pandas and previews read blanks)
@@ -109,8 +110,8 @@ nothing else changes. Running it again changes nothing.
 Exits 1 on errors, as lint does (--fail-on warning|note|never). On a CSV
 file it runs lint.
 
-With a cell, it says of that one alone why its result is not known, and which
-cell that comes from, without checking the rest: it exits 0.
+Give a sheet for its findings and workbook-wide problems, or a cell to
+explain its result alone (exit 0).
 
   sheets check book.xlsx Sales!D5
 
@@ -139,11 +140,26 @@ show (a validation, a shape lost) it says in words.
   sheets check book.xlsx --against before.xlsx --receipt receipt.md`,
 		Args: cobra.RangeArgs(1, 2),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			var sheet string
 			if len(args) == 2 {
-				if err := idle(cmd, "with a cell, of which it only says why its result is not known", "fix", "against", "receipt", "fail-on"); err != nil {
+				if err := idle(cmd, "with a sheet or cell, which only reports", "fix", "against", "receipt"); err != nil {
 					return err
 				}
-				return a.whyUnknown(args[0], args[1])
+				wb, err := a.open(args[0])
+				if err != nil {
+					return err
+				}
+				sh, rg, explicit, err := target(wb, args[1])
+				if err != nil {
+					return err
+				}
+				if explicit {
+					if err := idle(cmd, "with a cell, of which it only says why its result is not known", "fail-on"); err != nil {
+						return err
+					}
+					return a.whyUnknown(wb, sh, rg, args[1])
+				}
+				sheet = sh.Name
 			}
 			threshold := lint.Severity(99)
 			if failOn != "never" {
@@ -165,6 +181,14 @@ show (a validation, a shape lost) it says in words.
 			res, cr, err := a.checkFile(args[0], fix)
 			if err != nil {
 				return err
+			}
+			if sheet != "" {
+				// Formulas on the sheet can read any other. Judge the whole
+				// workbook, then limit findings and exit status together.
+				res.Sheet = sheet
+				res.Formulas, res.Compared = nil, nil // workbook-wide counts
+				res.Findings = slices.DeleteFunc(res.Findings, func(f checkFinding) bool { return f.Sheet != "" && f.Sheet != sheet })
+				res.Changes = slices.DeleteFunc(res.Changes, func(c checkChange) bool { return c.Sheet != "" && c.Sheet != sheet })
 			}
 			fail := false
 			for _, f := range res.Findings {
@@ -240,15 +264,7 @@ type cellReason struct {
 }
 
 // whyUnknown says why the result of one cell is not known.
-func (a *app) whyUnknown(path, ref string) error {
-	wb, err := a.open(path)
-	if err != nil {
-		return err
-	}
-	s, rg, _, err := target(wb, ref)
-	if err != nil {
-		return err
-	}
+func (a *app) whyUnknown(wb *grid.Workbook, s *grid.Sheet, rg grid.Range, ref string) error {
 	if rg.R1 != rg.R2 || rg.C1 != rg.C2 {
 		return fmt.Errorf("%s is more than one cell: give one, or none to check the whole workbook", ref)
 	}
@@ -727,6 +743,8 @@ func (a *app) printCheck(res *checkResult, fix bool) {
 	}
 	f := res.Formulas
 	switch {
+	case res.Sheet != "":
+		a.printf("%s: findings for %s and workbook-wide problems\n", res.File, grid.QuoteSheet(res.Sheet))
 	case f == nil:
 		a.printf("%s: a CSV file holds values, so only lint applies\n", res.File)
 	case f.Total == 0:
