@@ -49,12 +49,27 @@ func TestGrowthOfBatchLines(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// A real workbook often has formulas and names before the first
+	// edit. Grow both the cells and the style records on those books.
+	type batchCase struct{ label, setup, op string }
+	const pairs = "set Data!B@ 5\nstyle Data!B@ bold"
+	cases := []batchCase{
+		{"pairs-with-formula", "set Data!Z1 =SUM(Y2:Y9)", pairs},
+		{"pairs-with-name", "name Data!A1 Label", pairs},
+		{"pairs-with-dates", "", "set Data!B@ 2026-01-02\nstyle Data!B@ bold"},
+		{"pairs-with-new-formulas", "", "set Data!D@ =B@+1\nstyle Data!D@ bold"},
+		{"pairs-with-named-input", "name Data!B2 Rate", "set Data!B@ 5 Data!D@ =B@*Rate\nstyle Data!B@:D@ bold"},
+	}
 	for _, op := range ops {
+		cases = append(cases, batchCase{op: op})
+	}
+	for _, tc := range cases {
+		op := tc.op
 		steps, err := parseScript(op)
 		if err != nil {
 			t.Fatal(err)
 		}
-		name := ""
+		name := tc.label
 		for _, st := range steps {
 			c, _, err := root.Find(st.args)
 			if err != nil {
@@ -66,6 +81,16 @@ func TestGrowthOfBatchLines(t *testing.T) {
 			}
 		}
 		t.Run(name, func(t *testing.T) {
+			base := original
+			if tc.setup != "" {
+				if err := os.WriteFile(file, original, 0600); err != nil {
+					t.Fatal(err)
+				}
+				if out, code := runCLI(tc.setup, "do", file, "-q"); code != 0 {
+					t.Fatal(out)
+				}
+				base = mustRead(t, file)
+			}
 			if name == "rows insert" {
 				// Shifting notes used to re-read the drawing for each line.
 				var notes strings.Builder
@@ -78,9 +103,6 @@ func TestGrowthOfBatchLines(t *testing.T) {
 				if out, code := runCLI(notes.String(), "do", file, "-q"); code != 0 {
 					t.Fatal(out)
 				}
-			}
-			base := original
-			if name == "rows insert" {
 				base = mustRead(t, file)
 			}
 			measure := func(n int) (uint64, time.Duration) {
