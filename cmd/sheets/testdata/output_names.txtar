@@ -45,5 +45,19 @@ exec sheets set list.csv A1 amber
 cmp keep .list.csv.sheets-new
 grep 'amber' list.csv
 
+# Reinstall only the requested files and only on an explicit replacement.
+mkdir guides/sheets/references
+cp keep guides/sheets/references/style.md
+cp keep guides/sheets/references/own.md
+! exec sheets skill --install --dir guides
+stderr 'style.md already exists'
+! exists guides/sheets/SKILL.md
+cmp keep guides/sheets/references/style.md
+exec sheets skill --install --dir guides --replace
+grep '^# Styling' guides/sheets/references/style.md
+cmp keep guides/sheets/references/own.md
+exec sheets skill --install --dir guides
+cmp keep guides/sheets/references/own.md
+
 -- keep --
 unchanged

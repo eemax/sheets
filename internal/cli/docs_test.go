@@ -158,14 +158,14 @@ func TestSkillFolderInRepo(t *testing.T) {
 	}
 	sort.Strings(stale)
 	if len(stale) > 0 {
-		t.Errorf("skills/sheets is out of date (%s); run: go run ./cmd/sheets skill --install --dir skills", strings.Join(stale, ", "))
+		t.Errorf("skills/sheets is out of date (%s); run: go run ./cmd/sheets skill --install --replace --dir skills", strings.Join(stale, ", "))
 	}
 }
 
 func TestInstallSkill(t *testing.T) {
 	dir := t.TempDir()
 	root := filepath.Join(dir, skillName)
-	// An earlier install's reference of a topic since gone, and a file of
+	// A file that could be a reference of a topic since gone, or a file of
 	// the user's own, which stays.
 	for name, text := range map[string]string{"references/gone.md": "# Gone\n", "notes.txt": "mine\n"} {
 		path := filepath.Join(root, filepath.FromSlash(name))
@@ -189,8 +189,8 @@ func TestInstallSkill(t *testing.T) {
 			t.Errorf("%s not installed as generated: %v", name, err)
 		}
 	}
-	if _, err := os.Stat(filepath.Join(root, "references", "gone.md")); err == nil {
-		t.Error("a stale reference stayed")
+	if b, err := os.ReadFile(filepath.Join(root, "references", "gone.md")); err != nil || string(b) != "# Gone\n" {
+		t.Error("a file not known to be ours was changed")
 	}
 	if _, err := os.Stat(filepath.Join(root, "notes.txt")); err != nil {
 		t.Error("a file of the user's was removed")

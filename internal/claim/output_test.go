@@ -169,3 +169,24 @@ func TestLockNameTakenDuringEdit(t *testing.T) {
 	c.Release()
 	keep(t, name)
 }
+
+func TestRefreshOnlyReplacesWhatItSaw(t *testing.T) {
+	out := filepath.Join(t.TempDir(), "topic.md")
+	if err := os.WriteFile(out, []byte("old"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	was, err := os.Lstat(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = Publish(out, was, func(w io.Writer) error {
+		if _, err := io.WriteString(w, "ours"); err != nil {
+			return err
+		}
+		return os.WriteFile(out, []byte("keep"), 0o600)
+	})
+	if !errors.As(err, new(*Busy)) {
+		t.Errorf("changed during update: %v", err)
+	}
+	keep(t, out)
+}

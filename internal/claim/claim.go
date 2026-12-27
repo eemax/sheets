@@ -408,7 +408,7 @@ func replace(p *passing, real string, was fs.FileInfo) (bool, error) {
 		return false, err
 	}
 	if err := swap(tmp, real); err != nil {
-		if _, gone := os.Stat(real); errors.Is(gone, fs.ErrNotExist) {
+		if st, err := os.Lstat(real); err != nil || !unchanged(was, st) {
 			return false, nil
 		}
 		return true, os.Rename(tmp, real)

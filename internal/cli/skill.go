@@ -2,11 +2,13 @@ package cli
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 
+	"github.com/eemax/sheets/internal/claim"
 	"github.com/spf13/cobra"
 )
 
@@ -59,19 +61,14 @@ func skillFiles() map[string]string {
 	return files
 }
 
-// installSkill writes the skill into a skills directory, replacing what an
-// earlier install wrote there, and returns its folder.
-func installSkill(dir string) (string, error) {
-	root := filepath.Join(dir, skillName)
-	files := skillFiles()
-	// References of topics the guide no longer has go.
-	if entries, err := os.ReadDir(filepath.Join(root, "references")); err == nil {
-		for _, e := range entries {
-			if _, ours := files["references/"+e.Name()]; !ours && !e.IsDir() && strings.HasSuffix(e.Name(), ".md") {
-				if err := os.Remove(filepath.Join(root, "references", e.Name())); err != nil {
-					return root, err
-				}
-			}
+// Check the entire install before writing any part. A reference unknown to
+// this version could equally be somebody's notes: never clear the folder.
+func installSkill(root string, files map[string]string, replace, dry bool) error {
+	for _, dir := range []string{root, filepath.Join(root, "references")} {
+		if st, err := os.Lstat(dir); err == nil && !st.IsDir() {
+			return fmt.Errorf("%s is not a directory or is a link: choose another --dir", dir)
+		} else if err != nil && !os.IsNotExist(err) {
+			return err
 		}
 	}
 	names := make([]string, 0, len(files))
@@ -79,20 +76,54 @@ func installSkill(dir string) (string, error) {
 		names = append(names, name)
 	}
 	sort.Strings(names)
+	was := map[string]os.FileInfo{}
 	for _, name := range names {
 		path := filepath.Join(root, filepath.FromSlash(name))
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			return root, err
+		st, err := os.Lstat(path)
+		if os.IsNotExist(err) {
+			was[name] = nil
+			continue
 		}
-		if err := os.WriteFile(path, []byte(files[name]), 0o644); err != nil {
-			return root, err
+		if err != nil {
+			return err
+		}
+		if !st.Mode().IsRegular() {
+			return fmt.Errorf("%s is not a regular file: choose another --dir", path)
+		}
+		if st.Size() == int64(len(files[name])) {
+			if b, err := os.ReadFile(path); err == nil && string(b) == files[name] {
+				continue
+			}
+		}
+		if !replace {
+			return fmt.Errorf("%s already exists: choose another --dir, or --replace to update the skill files", path)
+		}
+		was[name] = st
+	}
+	if dry {
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Join(root, "references"), 0o755); err != nil {
+		return err
+	}
+	for _, name := range names {
+		st, write := was[name]
+		if !write {
+			continue
+		}
+		path := filepath.Join(root, filepath.FromSlash(name))
+		if err := claim.Publish(path, st, func(w io.Writer) error {
+			_, err := io.WriteString(w, files[name])
+			return err
+		}); err != nil {
+			return fmt.Errorf("cannot install %s: %w", path, err)
 		}
 	}
-	return root, nil
+	return nil
 }
 
 func (a *app) skillCmd() *cobra.Command {
-	var install, project, agents bool
+	var install, project, agents, replace bool
 	var dir string
 	cmd := &cobra.Command{
 		Use:   "skill",
@@ -107,10 +138,13 @@ references/, one file per topic of the guide.
   sheets skill --install --project        # ./.claude/skills/sheets, this project only
   sheets skill --install --dir DIR        # DIR/sheets
 
-Install it again after updating sheets, so the skill matches the tool.`,
+After updating sheets, install again with --replace to update the skill.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if !install {
+				if replace {
+					return fmt.Errorf("--replace goes with --install")
+				}
 				if project || agents || dir != "" {
 					return fmt.Errorf("--project, --agents and --dir go with --install")
 				}
@@ -136,15 +170,15 @@ Install it again after updating sheets, so the skill matches the tool.`,
 				return fmt.Errorf("--dir names the skills directory itself; leave out --project and --agents")
 			}
 			root := filepath.Join(dir, skillName)
-			refs := len(skillFiles()) - 1
+			files := skillFiles()
+			if err := installSkill(root, files, replace, a.dryRun); err != nil {
+				return err
+			}
+			refs := len(files) - 1
 			if a.dryRun {
 				a.printDryRun()
 				a.printf("would install %s (SKILL.md and %d references)\n", root, refs)
 				return nil
-			}
-			root, err := installSkill(dir)
-			if err != nil {
-				return err
 			}
 			a.printf("installed %s (SKILL.md and %d references)\n", root, refs)
 			return nil
@@ -152,6 +186,7 @@ Install it again after updating sheets, so the skill matches the tool.`,
 	}
 	f := cmd.Flags()
 	f.BoolVar(&install, "install", false, "write the skill folder instead of printing SKILL.md")
+	f.BoolVar(&replace, "replace", false, "with --install, replace differing skill files")
 	f.BoolVar(&agents, "agents", false, "install into .agents/skills, which VS Code, Codex and other agents read, instead of .claude/skills")
 	f.BoolVar(&project, "project", false, "install into the current directory instead of your home directory")
 	f.StringVar(&dir, "dir", "", "install into this skills directory")

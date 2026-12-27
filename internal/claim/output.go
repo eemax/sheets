@@ -43,7 +43,24 @@ func placeNew(from, to string) error {
 // Create writes a new file, whole or not at all. Unlike a workbook edit this
 // never follows a final link (not even one which leads to no file).
 func Create(path string, put func(io.Writer) error) error {
-	if _, err := os.Lstat(path); err == nil {
+	return Publish(path, nil, put)
+}
+
+// Publish is Create with an optional file the caller explicitly asked to
+// replace. Unlike a workbook edit it replaces just this name, never a link
+// target or a file installed by someone else since the caller looked.
+func Publish(path string, was fs.FileInfo, put func(io.Writer) error) error {
+	mode := fs.FileMode(0o644)
+	st, err := os.Lstat(path)
+	if was != nil {
+		if err != nil || !st.Mode().IsRegular() || !unchanged(st, was) {
+			return changed(path)
+		}
+		if err := Writable(path); err != nil {
+			return err
+		}
+		mode = st.Mode().Perm()
+	} else if err == nil {
 		return fs.ErrExist
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return err
@@ -53,15 +70,19 @@ func Create(path string, put func(io.Writer) error) error {
 		return err
 	}
 	defer c.Release()
-	p, err := write(path, func(f *os.File) error { return put(f) }, 0o644, c)
+	p, err := write(path, func(f *os.File) error { return put(f) }, mode, c)
 	if err != nil {
 		return err
 	}
-	defer p.remove()
-	if !p.isOurs() {
+	defer func() { p.remove() }()
+	ok, err := replace(&p, path, was)
+	if !ok && err == nil {
+		if was == nil {
+			return fs.ErrExist
+		}
 		return changed(path)
 	}
-	return placeNew(p.name, path)
+	return err
 }
 
 // write leaves the new content beside the file. A lock records which passing
