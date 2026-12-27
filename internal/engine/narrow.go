@@ -55,13 +55,13 @@ func (c *ctx) narrowly(n *node) (v Value, ok bool) {
 
 // where is where some conditions all hold, by rows of their ranges from 0; ok is false
 // where no index tells that.
-func (c *ctx) where(conds []*node) (f *factors, rows []int32, ok bool) {
+func (c *ctx) where(conds []*node, firstMatch bool) (f *factors, rows []int32, ok bool) {
 	for _, x := range conds {
 		if x.kind != nBinary {
 			return nil, nil, false // told at a glance for nearly all there are
 		}
 	}
-	f = &factors{c: c.child(true), cols: map[*node]standing{}, ones: map[*node]Value{}, firsts: map[*node]int{}}
+	f = &factors{c: c.child(true), firstMatch: firstMatch, cols: map[*node]standing{}, ones: map[*node]Value{}, firsts: map[*node]int{}}
 	for _, x := range conds {
 		if !f.reads(x, true) {
 			return nil, nil, false
@@ -129,7 +129,7 @@ func (c *ctx) ifWhere(n *node, i int, texts bool) (Value, bool) {
 	if len(conds) == 0 {
 		return Value{}, false
 	}
-	f, rows, ok := c.where(conds)
+	f, rows, ok := c.where(conds, false)
 	if !ok || !f.value(x, false) {
 		return Value{}, false
 	}
@@ -165,7 +165,7 @@ func (c *ctx) filtered(n *node) (Value, bool) {
 	if from.kind != nRef || from.plus || isExternal(from.sheet) || from.area.Rows() < keptFrom || from.area.R2 == maxRows {
 		return Value{}, false
 	}
-	f, rows, ok := c.where(n.args[1:2])
+	f, rows, ok := c.where(n.args[1:2], false)
 	if !ok || from.area.Rows() != f.rows {
 		return Value{}, false
 	}
@@ -214,7 +214,7 @@ func (c *ctx) lastWhere(n *node) (Value, bool) {
 	if x.kind != nNum || x.num != 1 || len(by) == 0 {
 		return Value{}, false
 	}
-	f, rows, ok := c.where(by)
+	f, rows, ok := c.where(by, false)
 	if !ok || !f.value(n.args[2], false) || !f.column(n.args[2]) {
 		return Value{}, false // one cell to take the result from is not as long as the condition
 	}
@@ -269,7 +269,7 @@ func (c *ctx) matchWhere(n *node) (Value, bool) {
 			return Value{}, false
 		}
 	}
-	f, rows, ok := c.where(n.args[1:2])
+	f, rows, ok := c.where(n.args[1:2], back == nil && !last)
 	if !ok || back != nil && back.area.Rows() != f.rows {
 		return Value{}, false
 	}
@@ -303,7 +303,7 @@ func (c *ctx) aggregated(n *node) (Value, bool) {
 	if len(by) == 0 {
 		return Value{}, false
 	}
-	f, rows, ok := c.where(by)
+	f, rows, ok := c.where(by, false)
 	if !ok || !f.value(x, true) {
 		return Value{}, false
 	}

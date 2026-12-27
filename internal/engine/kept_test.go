@@ -473,3 +473,31 @@ func TestOrderedTextCutsAsPlain(t *testing.T) {
 		}
 	}
 }
+
+func TestFirstWholeMatchAsPlain(t *testing.T) {
+	b := growthBook(100, "MATCH(1,(A:A=t)*(B:B=g),0)")
+	quick, plain := New(b), New(b)
+	plain.Plain = true
+	check := func(row int, text string) Value {
+		t.Helper()
+		got, want := quick.Eval("Data", row, 10, text), plain.Eval("Data", row, 10, text)
+		if told(got) != told(want) {
+			t.Fatalf("%s: kept %s, plain %s", text, told(got), told(want))
+		}
+		return got
+	}
+	for r := 2; r <= b.rows; r++ {
+		check(r, fmt.Sprintf("MATCH(1,(A:A=A%d)*(B:B=B%d),0)", r, r))
+		check(r, fmt.Sprintf("XMATCH(1,(A:A=A%d)*(B:B=B%d),0)", r, r))
+	}
+	if got := check(2, `MATCH(1,(A:A="")*(B:B=""),0)`); !sameValue(got, num(101)) {
+		t.Errorf("first blank: %s", told(got))
+	}
+	for _, text := range []string{`XMATCH(1,(A:A="")*(B:B=""),0,-1)`, `MATCH(1,(A:A="")*(B1:B101=""),0)`, `MATCH(1,(A2:A1048576="")*(B:B=""),0)`, `MATCH(1,(A:A="missing")*(B:B=0),0)`} {
+		check(2, text)
+	}
+	for _, e := range []*Engine{quick, plain} {
+		e.Forget("Data", b.rows, 2, "not available")
+	}
+	check(2, "MATCH(1,(A:A=A2)*(B:B=B2),0)")
+}

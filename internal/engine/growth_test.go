@@ -33,6 +33,7 @@ var growthForms = map[string]string{
 
 var joinedMatches = []string{
 	"MATCH(t&g,A:A&B:B,0)",
+	"MATCH(1,(A:A=t)*(B:B=g),0)",
 	"MATCH(TRIM(t)&g,TRIM(A:A)&B:B,0)",
 	"MATCH(UPPER(t)&g,UPPER(A:A)&B:B,0)",
 	`MATCH(LOWER(CLEAN(t&"-"&g)),LOWER(CLEAN(A:A&"-"&B:B)),0)`,

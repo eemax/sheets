@@ -18,13 +18,15 @@ import (
 
 // factors is a product as it is worked out for a row.
 type factors struct {
-	c      *ctx
-	rows   int
-	cols   map[*node]standing // the columns in it
-	ones   map[*node]Value    // and its single values
-	firsts map[*node]int      // the first row, of ROW(range)
-	leads  [][]int32          // by row of the range: where the conditions that may lead can be met
-	many   int                // how many numbers are multiplied, conditions left aside
+	firstMatch bool // only the first matching position matters
+	whole      bool // columns have a repeating blank tail
+	c          *ctx
+	rows       int
+	cols       map[*node]standing // the columns in it
+	ones       map[*node]Value    // and its single values
+	firsts     map[*node]int      // the first row, of ROW(range)
+	leads      [][]int32          // by row of the range: where the conditions that may lead can be met
+	many       int                // how many numbers are multiplied, conditions left aside
 }
 
 type standing struct {
@@ -322,8 +324,23 @@ func (f *factors) ref(n *node) (at standing, one, ok bool) {
 	if sheet == "" {
 		sheet = c.sheet
 	}
-	if area.C1 != area.C2 || area.Rows() < keptFrom || area.R2 == maxRows || area.C2 > grid.MaxCols || isExternal(sheet) || !c.e.hasSheet(sheet) {
+	if area.C1 != area.C2 || area.Rows() < keptFrom || area.C2 > grid.MaxCols || isExternal(sheet) || !c.e.hasSheet(sheet) {
 		return standing{}, area.R1 == area.R2, false
+	}
+	// In a forward exact MATCH over whole columns the first blank
+	// after the data represents the entire tail. All remaining rows
+	// produce the same product. Never align this with a bounded range
+	// that happens to end there, or use it for a last match or a sum.
+	whole := area.R2 == maxRows
+	if f.rows != 0 && whole != f.whole {
+		return standing{}, false, false
+	}
+	if whole {
+		if !f.firstMatch || area.R1 != 1 || n.kind != nRef {
+			return standing{}, false, false
+		}
+		area.R2 = min(maxRows, c.lastRow(sheet)+1)
+		f.whole = true
 	}
 	if f.rows == 0 {
 		f.rows = area.Rows()
