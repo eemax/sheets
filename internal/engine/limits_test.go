@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/eemax/sheets/internal/formula"
+	"github.com/eemax/sheets/internal/testwork"
 )
 
 // What calls itself without end, or makes ever more, stops: with the error
@@ -31,12 +32,12 @@ func TestRunawaysStop(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			b := newBook(map[string]any{"A1": 1})
-			start := time.Now()
+			start := testwork.CPU()
 			var before, after runtime.MemStats
 			runtime.ReadMemStats(&before)
 			got := New(b).Eval("Sheet1", 20, 7, formula.FromFile(formula.ToFile(c.text)))
 			runtime.ReadMemStats(&after)
-			took, made := time.Since(start), (after.TotalAlloc-before.TotalAlloc)>>20
+			took, made := testwork.CPU()-start, (after.TotalAlloc-before.TotalAlloc)>>20
 			t.Logf("%s in %v, %d MB: %s", got.Str, took.Round(time.Millisecond), made, got.Why())
 			if got.Kind == Number {
 				got.Str = fmt.Sprint(got.Num)
@@ -57,15 +58,15 @@ func TestRunawaysStop(t *testing.T) {
 func TestRunawaysTogether(t *testing.T) {
 	b := newBook(map[string]any{"A1": 1})
 	e := New(b)
-	start := time.Now()
+	start := testwork.CPU()
 	for r := 1; r <= 60; r++ {
 		text := fmt.Sprintf(`LET(f,LAMBDA(f,n,IF(n=0,%d,f(f,n-1)+f(f,n-1))),f(f,60))`, r)
 		if got := e.Eval("Sheet1", r, 7, text); !unknownValue(got) {
 			t.Fatalf("%s, want it unknown", inWords(got))
 		}
 	}
-	t.Logf("60 in %v", time.Since(start))
-	if took := time.Since(start); took > 2*time.Minute {
+	t.Logf("60 in %v", testwork.CPU()-start)
+	if took := testwork.CPU() - start; took > 2*time.Minute {
 		t.Errorf("60 took %v", took)
 	}
 }
@@ -85,12 +86,12 @@ func TestCostsAreCounted(t *testing.T) {
 		{"a share for each of many groups", `ROUND(SUM(TAKE(GROUPBY(A1:A12000,B1:B12000,PERCENTOF,,0),,-1)),9)`, "1"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			start := time.Now()
+			start := testwork.CPU()
 			var before, after runtime.MemStats
 			runtime.ReadMemStats(&before)
 			got := New(newBook(cells)).Eval("Sheet1", 20, 7, formula.FromFile(formula.ToFile(c.text)))
 			runtime.ReadMemStats(&after)
-			took, made := time.Since(start), (after.TotalAlloc-before.TotalAlloc)>>20
+			took, made := testwork.CPU()-start, (after.TotalAlloc-before.TotalAlloc)>>20
 			t.Logf("%s in %v, %d MB: %s", inWords(got), took.Round(time.Millisecond), made, got.Why())
 			if c.want == "?" != unknownValue(got) || c.want != "?" && !strings.Contains(strings.ToUpper(inWords(got)), c.want) {
 				t.Errorf("%s %s, want %s", inWords(got), got.Why(), c.want)

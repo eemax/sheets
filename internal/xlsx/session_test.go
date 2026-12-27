@@ -8,6 +8,7 @@ import (
 
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/eemax/sheets/internal/input"
+	"github.com/eemax/sheets/internal/testwork"
 	"github.com/xuri/excelize/v2"
 )
 
@@ -88,7 +89,7 @@ func TestCannotDoIsForAPerson(t *testing.T) {
 // Groups of very many lines are made in time in step with them.
 func TestGroupManyLines(t *testing.T) {
 	e := plainBook(t)
-	start := time.Now()
+	start := testwork.CPU()
 	_, err := e.Group("Sheet1", true, 8, grid.MaxCols, nil)
 	must(t, err)
 	_, err = e.Fold("Sheet1", true, 8, grid.MaxCols, true)
@@ -97,7 +98,7 @@ func TestGroupManyLines(t *testing.T) {
 	must(t, err)
 	_, err = e.Ungroup("Sheet1", false, 15, 60_000)
 	must(t, err)
-	if d := time.Since(start); d > 20*time.Second {
+	if d := testwork.CPU() - start; d > 20*time.Second {
 		t.Errorf("took %s", d)
 	}
 	l, err := e.linesOf("Sheet1", true)

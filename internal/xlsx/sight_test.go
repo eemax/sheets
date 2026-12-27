@@ -18,6 +18,7 @@ import (
 	"github.com/xuri/excelize/v2"
 
 	"github.com/eemax/sheets/internal/grid"
+	"github.com/eemax/sheets/internal/testwork"
 )
 
 // Excel's own answers: what it shows for the colours its palette offers, the
@@ -622,12 +623,12 @@ func TestSightLarge(t *testing.T) {
 	}
 	b.WriteString(`</sheetData></worksheet>`)
 	data := sightBook(t, b.String(), sightStyleSheet)
-	start := time.Now()
+	start := testwork.CPU()
 	s, err := Sights(data)
 	if err != nil {
 		t.Fatal(err)
 	}
-	took := time.Since(start)
+	took := testwork.CPU() - start
 	t.Logf("%d MB of sheet in %v", b.Len()>>20, took)
 	if st := s.Sheets[0].cells; len(st.kinds) != 1 || len(st.rows) != 200000 || len(s.Sheets[0].Rows) != 1 || st.At(199999, 5) != 2 {
 		t.Errorf("%d kinds of row, %d rows, %d sizes", len(st.kinds), len(st.rows), len(s.Sheets[0].Rows))

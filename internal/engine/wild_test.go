@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/eemax/sheets/internal/testwork"
 )
 
 // slowMatch is what the wildcards mean, tried every way.
@@ -66,12 +68,12 @@ func TestLongTexts(t *testing.T) {
 		`LEN(TEXTJOIN(REPT("-",32767),TRUE,SEQUENCE(20000)))`:      ErrCalc,
 		`LEN(CONCAT(IF(SEQUENCE(20000),REPT("a",32767))))`:         ErrCalc,
 	} {
-		began := time.Now()
+		began := testwork.CPU()
 		got := New(&mapBook{}).Eval("S", 1, 1, f)
 		if s := show(got); s != want {
 			t.Errorf("=%s: %s, want %s", f, s, want)
 		}
-		if d := time.Since(began); d > 2*time.Second {
+		if d := testwork.CPU() - began; d > 2*time.Second {
 			t.Errorf("=%s took %v", f, d)
 		}
 	}

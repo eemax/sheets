@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/eemax/sheets/internal/testwork"
 	"github.com/eemax/sheets/internal/work"
 )
 
@@ -127,7 +128,7 @@ func TestLeftOutStaysOut(t *testing.T) {
 	}
 	look := func(w *Workbook) (unknown int, first Place) {
 		t.Helper()
-		start := time.Now()
+		start := testwork.CPU()
 		for p, c := range w.Cells(Area{"S", 1, 1, rows, 5}) {
 			if c.Unknown {
 				if unknown++; unknown == 1 {
@@ -149,7 +150,7 @@ func TestLeftOutStaysOut(t *testing.T) {
 		}
 		for range v.Seen(Area{"S", 1, 1, rows, 5}) {
 		}
-		if d := time.Since(start); d > slower*2*time.Second {
+		if d := testwork.CPU() - start; d > slower*2*time.Second {
 			t.Errorf("looking at it took %v: what was left out is worked out again", d)
 		}
 		return unknown, first
@@ -168,7 +169,7 @@ func TestLeftOutStaysOut(t *testing.T) {
 		t.Errorf("the change does not say it of %s: %.400s", at, c.Report())
 	}
 	// Typing goes on as in any workbook of the size.
-	start := time.Now()
+	start := testwork.CPU()
 	next := c.After
 	for i, cmd := range []Command{Cmd("set", "S!H1", "5"), Cmd("style", "S!H1", "bold"), Cmd("rows", "insert", "S!2")} {
 		c, err := next.Run(cmd)
@@ -182,7 +183,7 @@ func TestLeftOutStaysOut(t *testing.T) {
 			next = c.After
 		}
 	}
-	if d := time.Since(start); d > slower*5*time.Second {
+	if d := testwork.CPU() - start; d > slower*5*time.Second {
 		t.Errorf("three changes took %v", d)
 	}
 	if err := next.state.AsWritten(); err != nil {

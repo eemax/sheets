@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/eemax/sheets/internal/grid"
+	"github.com/eemax/sheets/internal/testwork"
 )
 
 func paintingOf(t *testing.T, file string, r grid.Range) *Painting {
@@ -132,13 +133,13 @@ func TestPaintStripes(t *testing.T) {
 	s := grid.NewSheet("S")
 	s.Set(1, 1, grid.Cell{Kind: grid.Number, Num: 1})
 	rules := []Rule{{Type: "expression", Formulas: []string{"MOD(ROW()-5,2)=1"}, Look: RuleLook{Fill: "F2F2F2"}, cells: []grid.Range{rng("A5:Z1048576")}}}
-	start := time.Now()
+	start := testwork.CPU()
 	n := 0
 	for range 100 {
 		p := Paint(&grid.Workbook{Sheets: []*grid.Sheet{s}}, rules, "S", rng("A:D"))
 		n = p.tally(rng("A:D"), func(*Rule) bool { return true }, func(c *CellPaint) string { return c.Look.Fill })["F2F2F2"].n
 	}
-	if n != 4*524286 || time.Since(start) > time.Second*raceSlow {
-		t.Errorf("%d cells, a hundred times in %v", n, time.Since(start))
+	if n != 4*524286 || testwork.CPU()-start > time.Second*raceSlow {
+		t.Errorf("%d cells, a hundred times in %v", n, testwork.CPU()-start)
 	}
 }

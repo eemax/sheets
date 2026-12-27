@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/eemax/sheets/internal/testwork"
 	"github.com/eemax/sheets/internal/xlsxtest"
 )
 
@@ -186,12 +187,12 @@ func TestTypedBesideArraysIsQuick(t *testing.T) {
 	w.Ready()
 	least := time.Hour
 	for i := range 8 {
-		start := time.Now()
+		start := testwork.CPU()
 		c, err := w.Run(Cmd("set", fmt.Sprintf("S!F%d", 3+i), "1"))
 		if err != nil {
 			t.Fatal(err)
 		}
-		least, w = min(least, time.Since(start)), c.After
+		least, w = min(least, testwork.CPU()-start), c.After
 	}
 	if least > 20*time.Millisecond { // the full editor takes some 80
 		t.Errorf("a cell beside 5,000 arrays took %v at the quickest", least)

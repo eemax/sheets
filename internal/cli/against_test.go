@@ -17,6 +17,7 @@ import (
 	"github.com/eemax/sheets/internal/diff"
 	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
+	"github.com/eemax/sheets/internal/testwork"
 	"github.com/eemax/sheets/internal/xlsx"
 )
 
@@ -982,9 +983,9 @@ func TestLostFeaturesMany(t *testing.T) {
 					xlsx.Feature{Kind: xlsx.FeatureCond, Sheet: "Data", Where: grid.CellName(r+1, 2), Type: "cellIs", Rule: "greaterThan|5"})
 			}
 		}
-		start := time.Now()
+		start := testwork.CPU()
 		got := lostFeatures(before, after, nil, nil, shift)
-		took := time.Since(start)
+		took := testwork.CPU() - start
 		if len(got) != 8 {
 			t.Fatalf("%d cells: %d lost, want 8: %v", n, len(got), got)
 		}
