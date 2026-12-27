@@ -37,7 +37,7 @@
   not known, and which cell that comes from. `sheets functions` lists what the
   calculator has, with arguments; `sheets functions sum` those named so.
 - `check --fix` stores every result sheets can compute and adds missing
-  prefixes, as one change (`undo` takes it back), and lists what it
+  prefixes in one change. It lists what it
   changed, then what is left. A result Excel stored is never replaced, and
   nothing but results and prefixes changes; a stale result sheets cannot
   recompute is removed rather than vouched for, but for one that reads

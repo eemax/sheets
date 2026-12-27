@@ -4,7 +4,7 @@
 reads and edits CSV and TSV files. Use it instead of writing openpyxl or
 pandas code: its output is compact, it keeps what a workbook already holds
 (formulas, formatting, charts, Excel tables, notes), it stores current
-formula results when it saves, and warns if undo fails. If the
+formula results when it saves, and reports missing undo history (`undo_warning`). If the
 `sheets` command is missing, install it with
 `go install github.com/eemax/sheets/cmd/sheets@latest`.
 
@@ -72,7 +72,7 @@ reads give computed values, and it saves once.
    An edit ends with a `change:` report: cells
    written, values moved, new errors and unknowns, features lost, the
    lint. A value you did not mean to move, a new error or a feature lost
-   is a mistake: fix it or `sheets undo`. **Run the commands on its
+   needs fixing. **Run the commands on its
    `to finish:` lines**; `to check:` is yours to settle.
 2. Run `sheets check book.xlsx` (`sheets lint` without the results):
    errors, `#REF!`, formulas that break their column's pattern or are

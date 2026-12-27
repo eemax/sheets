@@ -86,7 +86,7 @@ func TestConditions(t *testing.T) {
 	}
 	for cond, why := range map[string]string{
 		"": "no condition", "about 5": "cannot read", "= Nope": "no cell of the column shows Nope", "top 0": "1 to 500", "top 101%": "1 to 100",
-		"> 1 and < 9 and <> 4": "two tests", "> apple": "compares with a text", "> 3/1/2026": "2026-03-31", ">": "compared with nothing",
+		"> 1 and < 9 and <> 4": "two tests", "> apple": "compares with a text", "> 3/1/2026": "2026-03-31", ">": "needs a value to compare with",
 	} {
 		if got := shows(t, cond, nums); !strings.Contains(got, why) || got[0] != '!' {
 			t.Errorf("%q: %s, want %q", cond, got, why)

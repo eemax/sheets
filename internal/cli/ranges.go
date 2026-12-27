@@ -135,11 +135,11 @@ func (a *app) copyCmd() *cobra.Command {
 		Short: "Copy cells, as Excel's copy and paste",
 		Long: `Copy values, formulas (relative references shift), formats, merges,
 notes, links and rules. Across files use sheet copy --from or query --with.
---values pastes values only (a formula gives its result,
-with its number format); --format pastes formats only, conditional formats
-and validation with them; --borders pastes the borders alone, --look the look
-without the rules (a number format of the target's own stays), --rules the
-rules without the look (added to those there; a cell's own validation stays).
+--values pastes results and supplies missing number formats. --format includes
+conditional formats and validation. --look omits rules and keeps the
+target's number format. --rules adds rules but keeps existing validation.
+
+For a live transpose, use sheets set book.xlsx F1 '=TRANSPOSE(A1:D4)'.
 
   sheets copy book.xlsx Sales!A1:D9 Summary!A1
   sheets copy book.xlsx Sales!E2 Sales!E3:E50     # fill a formula down
@@ -197,6 +197,12 @@ is added. ` + strings.Replace(targetHelp, "The target is", "<from> is", 1),
 			return a.report(ed, args[0], done, res)
 		},
 	}
+	cmd.SetFlagErrorFunc(func(_ *cobra.Command, err error) error {
+		if err.Error() == "unknown flag: --transpose" {
+			return fmt.Errorf("%w. For a live transpose, use sheets set book.xlsx F1 '=TRANSPOSE(A1:D4)'", err)
+		}
+		return err
+	})
 	cmd.Flags().BoolVar(&values, "values", false, "paste values only: formulas give their results")
 	cmd.Flags().BoolVar(&format, "format", false, "paste formats only")
 	cmd.Flags().BoolVar(&borders, "borders", false, "paste borders only")

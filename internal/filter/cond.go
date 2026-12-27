@@ -314,7 +314,7 @@ func tests(s string) (parts [][2]string, and bool, err error) {
 		}
 		for i, p := range [][2]string{a, b} {
 			if nothing(p, []string{s[:at[0]], s[at[1]:]}[i]) {
-				return nil, false, fmt.Errorf("%s: compared with nothing; for empty cells: blank, not blank", s)
+				return nil, false, fmt.Errorf("%q needs a value to compare with (e.g. > 10). To test for empty cells use blank or not blank", s)
 			}
 		}
 		parts, and = [][2]string{a, b}, strings.EqualFold(s[at[2]:at[3]], "and")
@@ -326,7 +326,7 @@ func tests(s string) (parts [][2]string, and bool, err error) {
 			return nil, false, fmt.Errorf("cannot read the condition %q; %s", s, grammar)
 		}
 		if nothing(one, s) {
-			return nil, false, fmt.Errorf("%s: compared with nothing; for empty cells: blank, not blank", s)
+			return nil, false, fmt.Errorf("%q needs a value to compare with (e.g. > 10). To test for empty cells use blank or not blank", s)
 		}
 		parts = [][2]string{one}
 	}

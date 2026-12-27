@@ -57,11 +57,10 @@
   date, `500%` for a 5) and gives the command that shows it. In a cell formatted
   as text (`@`), what you type is text, which sums leave out: give it a number
   format, then write it again.
-- **Cells out of sight:** a line says how many of the cells an edit changed, by a
-  value, a look, a rule or a note, nobody sees, and what hides them: a filter, a
-  fold, a hand, a hidden sheet
+- **Cells out of sight** include hidden cells changed, copied from or
+  deleted. The report names what hid them
   (`out of sight: 12 cells changed (A3, B3, …) on Sales, rows 3, 5, hidden by the filter on A1:C13`),
-  with the command that shows them. Excel's own commands pass over the rows a filter hides;
+  and how to show cells that remain. Even under a filter,
   sheets changes the cells you name. `--json` has them in `change.out_of_sight`.
 - **Protected sheets:** sheets changes locked cells too, and a `warning:` says what
   Excel would have refused: the cells, or rows and columns put in or deleted.
@@ -73,7 +72,7 @@
 - TSV input keeps backslashes as they are (so `C:\new` stays intact). For
   values that contain tabs or newlines, use CSV or JSON.
 - Check the errors and unknowns even after exit 0. In General cells,
-  `DATE`, `TODAY` and references to dates get a date format.
+  `DATE`, `TODAY`, `NOW` and direct date references get date formats.
 - **`to finish:`** names what an edit left unlike its neighbours, as Excel
   leaves it too, each with its command: borders, look or
   rules a new row or column lacks; a formula on any sheet, name, dropdown,
@@ -109,8 +108,8 @@
   loss); and the lint findings that changed, by rule. A feature that went
   with its cells (`sheets move`, to another sheet too) or with its sheet
   is not lost. A value you did not mean to move, a new error or a feature
-  lost is a mistake: fix it, or `sheets undo` (whose own report leaves the
-  cells uncompared). The lint is compared only when the sheets hold up to
+  lost needs fixing. With history, `sheets undo` restores the file.
+  Lint is compared only when the sheets hold up to
   512 KB of XML (about 3,500 rows of four columns): on a larger workbook it
   says `lint not compared` and `sheets lint` does it. The validations and
   conditional formats only when there are up to 1,000 of them (else
