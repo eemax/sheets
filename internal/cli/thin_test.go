@@ -16,6 +16,7 @@ import (
 
 	"github.com/eemax/sheets/internal/fault"
 	"github.com/eemax/sheets/internal/grid"
+	"github.com/eemax/sheets/internal/testwork"
 	"github.com/eemax/sheets/internal/xlsx"
 )
 
@@ -124,7 +125,13 @@ func TestThinAsFile(t *testing.T) {
 		}
 		t.Logf("without rows: %v", thin)
 	})
-	for _, file := range thinBooks(t) {
+	files := thinBooks(t)
+	for i, file := range files {
+		// Every selected workbook tries every act family. Include a simple grid
+		// and one with arrays even on turns consisting mostly of awkward files.
+		if !testwork.Take(i, len(files)) && filepath.Base(file) != "aud_plain.xlsx" && filepath.Base(file) != "arrays_inside.xlsx" {
+			continue
+		}
 		t.Run(filepath.Base(filepath.Dir(file))+"/"+filepath.Base(file), func(t *testing.T) {
 			t.Parallel()
 			st := xlsx.NewState(mustRead(t, file))
@@ -151,7 +158,9 @@ func TestThinAsFile(t *testing.T) {
 					if len(kinds) > 0 && !slices.Contains(kinds, kind) {
 						continue
 					}
-					if os.Getenv("ALL") == "" {
+					// One small grid tries every command inside each family,
+					// including the alternatives which share a family.
+					if os.Getenv("ALL") == "" && filepath.Base(file) != "aud_plain.xlsx" {
 						acts = [][]string{acts[pick.IntN(len(acts))]}
 					}
 					for _, args := range acts {

@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	"github.com/eemax/sheets/internal/testwork"
 )
 
 // books are the test workbooks a program could hold.
@@ -119,9 +121,18 @@ func sameCells(a, b *Workbook, but ...string) error {
 // workbook has nothing to do with another. It ends when they all have. The race
 // detector gets a sixth of them; the plain run has them all.
 func eachBook(t *testing.T, test func(t *testing.T, i int, file string)) {
+	bookCases(t, false, test)
+}
+
+func bookCases(t *testing.T, rotate bool, test func(t *testing.T, i int, file string)) {
 	t.Run("books", func(t *testing.T) {
-		for i, file := range books(t) {
-			if raceSlow > 1 && i%6 != 0 {
+		files := books(t)
+		for i, file := range files {
+			if rotate && (testwork.Sampling() || testwork.Whole()) {
+				if !testwork.Take(i, len(files)) && filepath.Base(file) != "aud_plain.xlsx" {
+					continue
+				}
+			} else if raceSlow > 1 && i%6 != 0 {
 				continue
 			}
 			t.Run(filepath.Base(file), func(t *testing.T) {

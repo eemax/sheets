@@ -1,5 +1,5 @@
 # Both vet the repo. Full also checks explicit streaming and runs every
-# package under -race. The count includes subtests. See docs/checks.md.
+# package under -race with rotating sweeps. See docs/checks.md.
 checks:
   fast:
     run: scripts/check.sh fast

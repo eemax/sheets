@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"html"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/eemax/sheets/internal/book"
 	"github.com/eemax/sheets/internal/grid"
+	"github.com/eemax/sheets/internal/testwork"
 )
 
 // What a chart shows has to stay true: the colour on the bar it was given to,
@@ -207,13 +209,19 @@ func TestColourStaysOnItsBar(t *testing.T) {
 		{name: "name and colour lost", spoil: []func(string, string) string{unname, bleach}, steps: []step{cmd("sheet", "copy", "@", "Data", "Kopia")}, on: []string{"Data", "Kopia"}, want: func(string) string { return "" }},
 	}
 	n := 0
-	for kind, flags := range kinds {
+	for _, kind := range slices.Sorted(maps.Keys(kinds)) {
+		flags := kinds[kind]
 		for _, editor := range []string{"never", "always"} {
 			for _, focus := range []string{customers[1], customers[3]} { // in the middle, and last
 				for i := range 2 * len(cases) {
 					c, twin := cases[i/2], i%2 == 1
 					// The race detector looks for races, not answers: some of each will do.
-					if n++; raceSlow > 1 && n%22 != 0 {
+					n++
+					if testwork.Sampling() {
+						if !testwork.Take(n-1, len(kinds)*8*len(cases)) {
+							continue
+						}
+					} else if raceSlow > 1 && !testwork.Whole() && n%22 != 0 {
 						continue
 					}
 					t.Run(fmt.Sprintf("%s/%s/%s/%s/twin=%v", kind, editor, focus, c.name, twin), func(t *testing.T) {

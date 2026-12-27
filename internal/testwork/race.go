@@ -2,4 +2,11 @@
 
 package testwork
 
-func Size(full, race int) int { return race }
+const detector = true
+
+func Size(full, race int) int {
+	if !Whole() {
+		return race
+	}
+	return full
+}

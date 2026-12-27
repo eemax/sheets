@@ -22,6 +22,7 @@ import (
 	"github.com/eemax/sheets/internal/filter"
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/eemax/sheets/internal/input"
+	"github.com/eemax/sheets/internal/testwork"
 	"github.com/xuri/excelize/v2"
 )
 
@@ -202,7 +203,11 @@ func TestFilterMatchesFull(t *testing.T) {
 	var streamed, handed atomic.Int64
 	t.Run("books", func(t *testing.T) {
 		for i, book := range books {
-			if raceSlow > 1 && i%8 != 0 {
+			if testwork.Sampling() || testwork.Whole() {
+				if !testwork.Take(i, len(books)) && filepath.Base(book) != "aud_plain.xlsx" && filepath.Base(book) != "table_xlsxwriter.xlsx" {
+					continue
+				}
+			} else if raceSlow > 1 && i%8 != 0 {
 				continue // the race detector: what it finds; the plain run has them all
 			}
 			data, err := os.ReadFile(book)

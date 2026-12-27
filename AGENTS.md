@@ -187,7 +187,10 @@ and CSV files without Excel. Module `github.com/eemax/sheets`.
   `uv run --with openpyxl python` for a standalone check.
 - **Checks.** Run `~/portal/bin/portal check fast` while working (vet and plain tests,
   with Go's cache), `~/portal/bin/portal check full` before reporting (uncached, explicit
-  streaming, and every package under `-race`). [What runs where](docs/checks.md).
+  streaming, and every package under `-race` with rotating cases in large sweeps).
+  Replay with `SHEETS_RACE_SEED=n scripts/check.sh full` using the printed seed.
+  **Run `scripts/check.sh race` for complete race coverage before a release and
+  after changes to how work is shared or run concurrently.** [What runs where](docs/checks.md).
   Portal grants the cores and records the pass. Exit 75 means queued. Wait with
   `~/portal/bin/portal gate result <run-id>`, then check `~/portal/bin/portal check --status`.
   To shake out order dependencies, run `GOFLAGS=-shuffle=on scripts/check.sh full`.

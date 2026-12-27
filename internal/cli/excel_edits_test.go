@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/eemax/sheets/internal/grid"
+	"github.com/eemax/sheets/internal/testwork"
 	"github.com/eemax/sheets/internal/xlsx"
 	"github.com/eemax/sheets/scripts/oracle/excel"
 )
@@ -67,7 +68,24 @@ func TestExcelEdits(t *testing.T) {
 	t.Setenv("SHEETS_CACHE_DIR", t.TempDir())
 	t.Setenv("SHEETS_CACHE", "off")
 	t.Setenv("SHEETS_UNDO", "off")
-	for _, e := range edits {
+	// Preserve the detector's existing set of scenarios. Sample from that
+	// set only, so each selected representative really runs, in both editors.
+	if raceSlow > 1 {
+		edits = slices.DeleteFunc(edits, func(e *excel.Edit) bool {
+			return (strings.HasPrefix(e.Name, "filter-") || strings.HasPrefix(e.Name, "series-")) && !slices.Contains([]string{"filter-edit-clear-one", "series-table", "series-steps"}, e.Name)
+		})
+	}
+	commands := make([][]string, len(edits))
+	for i, e := range edits {
+		for _, args := range e.Commands {
+			commands[i] = append(commands[i], testwork.Command(args))
+		}
+	}
+	keep := testwork.Cover(commands)
+	for i, e := range edits {
+		if !keep[i] && os.Getenv("ORACLE_KNOWN") == "" {
+			continue
+		}
 		file := filepath.Join(excelEdits, e.Name+".txt")
 		b, err := os.ReadFile(file)
 		if err != nil {
@@ -82,11 +100,6 @@ func TestExcelEdits(t *testing.T) {
 		}
 		if len(e.Commands) == 0 {
 			continue // no command makes it: TestTableRowsAsExcel holds the editor to it
-		}
-		// A sheet for each question makes these dozens of commands long: under -race
-		// (some twenty minutes) these few are enough.
-		if raceSlow > 1 && (strings.HasPrefix(e.Name, "filter-") || strings.HasPrefix(e.Name, "series-")) && !slices.Contains([]string{"filter-edit-clear-one", "series-table", "series-steps"}, e.Name) {
-			continue
 		}
 		// The same question and recorded answer for both editors and all repeats.
 		before, err := excel.ReadBook(e.Before)

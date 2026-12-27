@@ -16,6 +16,7 @@ import (
 
 	"github.com/eemax/sheets/internal/formula"
 	"github.com/eemax/sheets/internal/grid"
+	"github.com/eemax/sheets/internal/testwork"
 )
 
 // targets are the workbooks every sheet is brought into: one like most, one of
@@ -109,8 +110,13 @@ func allBooks(t testing.TB) (files []string) {
 func TestBringEverySheet(t *testing.T) {
 	targets := bringTargets(t)
 	order := slices.Sorted(maps.Keys(targets))
-	for i, file := range allBooks(t) {
-		if raceSlow > 1 && i%16 != 0 {
+	files := allBooks(t)
+	for i, file := range files {
+		if testwork.Sampling() || testwork.Whole() {
+			if !testwork.Take(i, len(files)) && filepath.Base(file) != "aud_plain.xlsx" {
+				continue
+			}
+		} else if raceSlow > 1 && i%16 != 0 {
 			continue
 		}
 		t.Run(filepath.Base(file), func(t *testing.T) {

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/eemax/sheets/internal/testwork"
 	"github.com/eemax/sheets/internal/xlsxtest"
 	"github.com/rogpeppe/go-internal/testscript"
 )
@@ -40,8 +41,53 @@ func TestScriptsBothEditors(t *testing.T) {
 }
 
 func runScripts(t *testing.T, dir, stream string, vars ...string) {
+	var files []string
+	// Held scripts exercise shared versions. Always run those in full.
+	if testwork.Sampling() && len(vars) == 0 {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var commands [][]string
+		for _, entry := range entries {
+			if ext := filepath.Ext(entry.Name()); ext != ".txt" && ext != ".txtar" {
+				continue
+			}
+			file := filepath.Join(dir, entry.Name())
+			data, err := os.ReadFile(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var list []string
+			for line := range strings.SplitSeq(string(data), "\n") {
+				if strings.HasPrefix(line, "-- ") {
+					break
+				}
+				words := strings.Fields(line)
+				for i := 0; i+2 < len(words); i++ {
+					if words[i] == "exec" && words[i+1] == "sheets" {
+						list = append(list, testwork.Command(words[i+2:]))
+						break
+					}
+				}
+			}
+			files = append(files, file)
+			commands = append(commands, list)
+		}
+		var selected []string
+		for i, keep := range testwork.Cover(commands) {
+			if keep {
+				selected = append(selected, files[i])
+			}
+		}
+		if len(selected) == 0 {
+			t.Fatalf("no scripts in %s", dir)
+		}
+		files, dir = selected, ""
+	}
 	testscript.Run(t, testscript.Params{
 		Dir:           dir,
+		Files:         files,
 		UpdateScripts: *update,
 		Setup: func(env *testscript.Env) error {
 			env.Setenv("SHEETS_CACHE_DIR", env.WorkDir+"/.cache")

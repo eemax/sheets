@@ -16,7 +16,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eemax/sheets/internal/testwork"
 	"github.com/eemax/sheets/internal/work"
 )
 
@@ -305,9 +304,7 @@ func setOfWords(s string) map[string]bool {
 // else, nothing stays locked or half made, and asked again there is the same answer as
 // from a workbook nobody ended anything of.
 func TestWithinEndsAll(t *testing.T) {
-	// Both sizes exercise indexed lookups and extend past the formatted
-	// range. End every call at the same number of points in both builds.
-	data := workBook(t, testwork.Size(400, 160))
+	data := workBook(t, 400)
 	rounds := int(fromEnv("ROUNDS", 2))
 	r := rand.New(rand.NewSource(fromEnv("SEED", 1)))
 	names := make([]string, 0, len(workCalls))

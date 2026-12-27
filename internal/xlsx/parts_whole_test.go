@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/eemax/sheets/internal/testwork"
 	"github.com/xuri/excelize/v2"
 )
 
@@ -87,7 +88,11 @@ func partFaults(t testing.TB, data []byte) (out []string) {
 // more, whatever a workbook's parts are called.
 func TestNotesParts(t *testing.T) {
 	books := map[string][]byte{}
-	for _, file := range allBooks(t) {
+	files := allBooks(t)
+	for i, file := range files {
+		if !testwork.Take(i, len(files)) {
+			continue
+		}
 		b, err := os.ReadFile(file)
 		if err != nil {
 			t.Fatal(err)

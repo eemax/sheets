@@ -2,6 +2,7 @@
 
 from collections import defaultdict
 from datetime import datetime
+import fcntl
 import json
 import os
 import re
@@ -116,15 +117,20 @@ def summarize(label, events, slow, expect=()):
 SWEEPS = {
     "./internal/cli": [
         "TestThinAsFile",
-        "TestFinishSafe TestColourStaysOnItsBar TestEveryCommandSaysWhatIsOutOfSight",
+        "TestFinishSafe TestEveryCommandSaysWhatIsOutOfSight",
+        "TestColourStaysOnItsBar",
         "TestExcelEdits TestLinesOfABatch",
+        "TestEverySaveOpens TestStylesLeftOutOfEveryCommand TestRecordsGoWithTheirRules TestThinChains",
     ],
     ".": [
-        "TestHistories TestLinesAsOne TestTyped TestAgainEither",
+        "TestHistories",
+        "TestLinesAsOne TestTyped TestAgainEither",
         "TestWithinEndsAll TestFaultsAreErrors TestAtOnce TestJudgeEvery",
     ],
     "./internal/xlsx": [
-        "TestFilterMatchesFull TestBringEverySheet TestSortMatchesFull TestThinAsks",
+        "TestFilterMatchesFull TestSortMatchesFull",
+        "TestBringEverySheet",
+        "TestThinAsks",
     ],
 }
 
@@ -148,8 +154,41 @@ def ordinary(packages):
         jobs.append((rest, []))
     # The command scripts run hundreds of child processes, especially slow
     # under the detector. Start them alongside the longest workbook tests.
-    jobs.sort(key=lambda job: job[0][-1] != "./cmd/sheets")
+    jobs.sort(key=lambda job: job[0][-1] != "./cmd/sheets" and "TestAtOnce" not in job[1])
     return jobs
+
+
+def whole_sweeps(jobs):
+    # In the complete detector run these workbook sweeps can exceed the
+    # package timeout. Use complementary file selectors at the workbook
+    # level. Go still runs every subtest within each selected workbook.
+    by_file = {"TestThinAsFile": (".*/", "a-c"), "TestHistories": ("books/", "a-c"),
+               "TestBringEverySheet": ("", "a-m")}
+    for args, tests in jobs:
+        if len(tests) == 1 and tests[0] in by_file:
+            prefix, letters = by_file[tests[0]]
+            for invert in ("", "^"):
+                yield ["-run", f"^{tests[0]}$/{prefix}^[{invert}{letters}]", args[-1]], tests
+        else:
+            yield args, tests
+
+
+def race_seed():
+    given = os.environ.get("SHEETS_RACE_SEED")
+    if given:
+        if not given.isascii() or not given.isdigit() or int(given) > sys.maxsize:
+            sys.exit("SHEETS_RACE_SEED must be a nonnegative integer")
+        return given
+    # Reserve consecutive seeds even when two checks start together. A
+    # replay leaves the next automatic selection alone.
+    with open(".sheets-race-seed", "a+") as counter:
+        fcntl.flock(counter, fcntl.LOCK_EX)
+        counter.seek(0)
+        seed = int(counter.read() or 0)
+        counter.truncate(0)
+        counter.write(str(seed + 1))
+        counter.flush()
+    return str(seed)
 
 
 def main(mode):
@@ -157,8 +196,13 @@ def main(mode):
     cores = int(os.environ.get("PORTAL_TEST_CORES") or os.environ.get("GOMAXPROCS")
                 or max(2, (os.cpu_count() or 1)//4))
     slow, total, ok = [], 0, True
-    flags = ["-count=1", "-timeout=30m"] if mode == "full" else []
+    flags = ["-count=1", "-timeout=30m"] if mode != "fast" else []
     env = dict(os.environ, GOMAXPROCS=str(cores))
+    env.pop("SHEETS_RACE_SEED", None)
+    env.pop("SHEETS_WHOLE_RACE", None)
+    seed = race_seed() if mode == "full" else None
+    if seed is not None:
+        print(f"Race sample (replay with SHEETS_RACE_SEED={seed} scripts/check.sh full)", flush=True)
     subprocess.run(["go", "vet", "./..."], check=True, env=env)
     dirs = subprocess.check_output(["go", "list", "-f", "{{.Dir}}", "./..."], text=True, env=env)
     packages = [os.path.relpath(d) for d in dirs.splitlines()]
@@ -173,6 +217,10 @@ def main(mode):
         cmd = ["go", "test", "-json", "-p", "1", *flags]
         if label.startswith("race"):
             cmd.append("-race")
+            if seed is not None:
+                child["SHEETS_RACE_SEED"] = seed
+            else:
+                child["SHEETS_WHOLE_RACE"] = "1"
         # Never let a full output pipe hold up another package. Read each
         # job's events together, including diagnostics on a nonzero exit.
         queue, live = list(jobs), {}
@@ -205,18 +253,21 @@ def main(mode):
 
     # One job per available core. A job gets a second thread for work
     # inside the package, including tests that exercise concurrent edits.
-    stage("plain", jobs, cores, min(cores, 2))
-    pieces = [(["-run", match(PIECES), p], []) for p in
-              (".", "./internal/xlsx", "./internal/filter", "./internal/delim")]
-    stage("one-processor", pieces, min(cores, len(pieces)), 1)
+    if mode != "race":
+        stage("plain", jobs, cores, min(cores, 2))
+        pieces = [(["-run", match(PIECES), p], []) for p in
+                  (".", "./internal/xlsx", "./internal/filter", "./internal/delim")]
+        stage("one-processor", pieces, min(cores, len(pieces)), 1)
     if mode == "full":
         stream = ["-run", match(STREAM), "./cmd/...", "./internal/xlsx", "./internal/cli"]
         stage("stream", [(stream, STREAM.split())])
-        stage("race", jobs, cores, min(cores, 2))
+    if mode != "fast":
+        stage("race", whole_sweeps(jobs) if mode == "race" else jobs, cores, min(cores, 2))
     limits = " ".join(TIMED.values())
     timed = [(["-run", match(limits), *TIMED], limits.split())]
-    stage("plain-timed", timed)
-    if mode == "full":
+    if mode != "race":
+        stage("plain-timed", timed)
+    if mode != "fast":
         stage("race-timed", timed)
 
     print("Slowest tests including their subtests")
