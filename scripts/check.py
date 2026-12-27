@@ -103,7 +103,7 @@ def summarize(label, events, slow, expect=()):
                 failed.add((pkg, "(the package)"))
             else:
                 print("".join(l for l in lines if l.startswith(("ok", "FAIL", "?")))
-                      or f"{action} {pkg}\n", end="")
+                      or f"{action} {pkg}\n", end="", flush=True)
     for name in missing:
         failed.add(("missing", name))
     for pkg, name in sorted(failed):
@@ -146,6 +146,9 @@ def ordinary(packages):
             rest.append(pkg)
     if rest:
         jobs.append((rest, []))
+    # The command scripts run hundreds of child processes, especially slow
+    # under the detector. Start them alongside the longest workbook tests.
+    jobs.sort(key=lambda job: job[0][-1] != "./cmd/sheets")
     return jobs
 
 
