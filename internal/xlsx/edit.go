@@ -119,6 +119,7 @@ type Editor struct {
 	xf       *xfs
 	newRows  map[cellKey]newLine
 	typed    map[cellKey]*typedCell
+	dates    dateFormulas
 	typedAs  typedAs
 	appended map[string]grid.Range
 	// settled are the rows new, and handed the cells written, before the
@@ -385,6 +386,7 @@ func (e *Editor) Set(sheet string, row, col int, v input.Value) error {
 	if !v.IsEmpty() {
 		e.grow(sheet, grid.Range{R1: row, C1: col, R2: row, C2: col})
 	}
+	e.dates.typed(k, v)
 	return e.typedLook(sheet, row, col, v, first)
 }
 
@@ -758,6 +760,9 @@ func (e *Editor) written() ([]zipPart, *pkg, error) {
 		return nil, nil, err
 	}
 	if err := e.settleOwn(own); err != nil {
+		return nil, nil, err
+	}
+	if err := e.formatDates(); err != nil {
 		return nil, nil, err
 	}
 	if err := e.fixTables(); err != nil {

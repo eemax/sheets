@@ -85,6 +85,23 @@ func (e *Editor) style(sheet string, r grid.Range, l *Look, recordStyle func(*ex
 	if err != nil {
 		return StyleResult{}, err
 	}
+	// General chosen after typing a formula is an override too.
+	if len(e.dates) > 0 && strings.EqualFold(l.NumFmt, "General") {
+		name := strings.ToLower(sheet)
+		if at.Rows()*at.Cols() < len(e.dates) {
+			for r := at.R1; r <= at.R2; r++ {
+				for c := at.C1; c <= at.C2; c++ {
+					delete(e.dates, cellKey{name, r, c})
+				}
+			}
+		} else {
+			for k := range e.dates {
+				if k.sheet == name && at.Contains(k.row, k.col) {
+					delete(e.dates, k)
+				}
+			}
+		}
+	}
 	if l.Merge != nil {
 		e.mergesChanged(sheet, at)
 	}

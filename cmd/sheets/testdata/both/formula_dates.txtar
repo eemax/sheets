@@ -1,0 +1,70 @@
+# A direct reference to a date and a date-producing call take a date
+# format, not the rest of the source's style. Other calculations do not.
+exec sheets set days.xlsx 'Ship days!A1' 2031-03-17
+exec sheets set days.xlsx Log!A1 Start
+exec sheets style days.xlsx Log!B2 bold
+exec sheets style days.xlsx Log!E2 'format=0%'
+exec sheets set days.xlsx Log!B2 '=''ship days''!$A$1' Log!C2 '=today()' Log!D2 '=DATE(2032,2,29)' Log!E2 '=D2' Log!F2 '=D2-B2' Log!G2 '=YEAR(D2)'
+stdout '^applied a date format as Excel does: Log!B2, Log!C2, Log!D2$'
+exec sheets style days.xlsx Log!B2 --show
+stdout 'bold.*format=yyyy-mm-dd'
+exec sheets style days.xlsx Log!C2 --show
+stdout 'format=yyyy-mm-dd'
+exec sheets style days.xlsx Log!E2 --show
+stdout 'format=0%'
+exec sheets read days.xlsx Log!B2
+stdout '2031-03-17'
+exec sheets read days.xlsx Log!D2
+stdout '2032-02-29'
+exec sheets read days.xlsx Log!F2:G2
+stdout '349	2032'
+
+# A single block can refer forward and through other formulas.
+stdin row.tsv
+exec sheets write days.xlsx Log!A3 --json
+stdout '"as_excel"'
+stdout 'date format as Excel does: Log!A3, Log!B3'
+exec sheets read days.xlsx Log!A3:E3
+stdout '2034-12-08	2034-12-08	2034-12-08	7	7'
+
+# The script sees the format at its next read. The formula and underlying
+# number are still there; overwriting the formula before saving drops it.
+exec sheets script days.xlsx check.js
+stdout 'date format as Excel does: Log!A6'
+stdout '2035-07-14'
+exec sheets style days.xlsx Log!B6 --show
+stdout 'no style'
+exec sheets script days.xlsx -e 'const r = workbook.getWorksheet("Log").getRange("C6"); r.setFormula("=A6"); r.setNumberFormat("General")'
+! stdout 'date format as Excel does'
+exec sheets read days.xlsx Log!C6
+stdout '49504'
+
+# A fill takes the seed's new look along. A batch can use the look
+# given earlier in the same run, even on a sheet without styles.
+exec sheets set plan.xlsx Run!A1 Day
+exec sheets fill plan.xlsx Run!A2 '=DATE(2030,4,ROW())' --count 3
+stdout 'date format as Excel does: Run!A2'
+exec sheets read plan.xlsx Run!A4
+stdout '2030-04-04'
+exec sheets do plan.xlsx 'set Run!D1 =A4' 'set Run!E1 =D1'
+stdout 'date format as Excel does: Run!D1'
+exec sheets read plan.xlsx Run!D1:E1
+stdout '2030-04-04	2030-04-04'
+
+# Formulas supplied when adding a calculated column are typed too.
+exec sheets set orders.xlsx Items!A1 Item Items!A2 Coat Items!A3 Hat
+exec sheets table add orders.xlsx Items!A1:A3 Stock
+exec sheets cols insert orders.xlsx 'Stock[Due]' '=DATE(2033,11,ROW())'
+stdout 'date format as Excel does: Items!B2, Items!B3'
+exec sheets read orders.xlsx Items!B3
+stdout '2033-11-03'
+
+-- row.tsv --
+=B3	=C3	2034-12-08	=E3	7
+-- check.js --
+const s = workbook.getWorksheet("Log")
+s.getRange("A6:B6").setFormulas([["=DATE(2035,7,14)", "=TODAY()"]])
+s.getRange("B6").setValue(8)
+const d = s.getRange("A6")
+if (typeof d.getValue() !== "number" || !d.getFormula().includes("DATE")) throw Error("lost date formula")
+console.log(d.getText())

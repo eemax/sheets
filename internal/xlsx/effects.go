@@ -206,6 +206,7 @@ func spillEffects(spilled map[cellKey]*spillCell) []ResultChange {
 // columns or sheets puts them (false: it took them).
 func (e *Editor) remapNotes(move func(cellKey) (cellKey, bool)) {
 	e.typedAs = e.typedAs.moved(move)
+	e.dates = e.dates.moved(move)
 	if len(e.carried) > 0 {
 		m := map[cellKey]carryKind{}
 		for k, kind := range e.carried {

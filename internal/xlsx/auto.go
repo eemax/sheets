@@ -150,6 +150,7 @@ func (a *Auto) full() (*Editor, error) {
 		e.blanks = Marks{}
 		for sheet, cells := range a.s.edits {
 			for pos, c := range cells {
+				e.dates.typed(cellKey{sheet, pos[0], pos[1]}, c.v)
 				if sh := e.wb.Sheet(sheet); sh != nil && c.v.Kind == grid.Number {
 					id, err := e.styleAt(sh.Name, pos[0], pos[1])
 					if err != nil {

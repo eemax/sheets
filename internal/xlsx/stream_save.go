@@ -1032,6 +1032,8 @@ func (s *StreamEditor) cellFormats(stylesPart, themePart string) (map[string]*ne
 		looks[k] = append(looks[k], styled{l, areas})
 	}
 	out := map[string]*newLooks{}
+	var dates dateFormulas
+	current := map[string]map[[2]int]int{}
 	s.typed, s.own, s.looks = map[cellKey]int{}, map[cellKey]int{}, nil
 	s.beyond, s.apart, s.kept = map[cellKey]ApartKind{}, nil, nil
 	var sb *styleBook
@@ -1059,6 +1061,9 @@ func (s *StreamEditor) cellFormats(stylesPart, themePart string) (map[string]*ne
 			return 0
 		}
 		for pos, e := range edits {
+			if !s.laysOut && e.v.Entered {
+				dates.typed(cellKey{k, pos[0], pos[1]}, e.v)
+			}
 			order = append(order, pos)
 			r := then(pos[0])
 			if r > 0 {
@@ -1139,7 +1144,6 @@ func (s *StreamEditor) cellFormats(stylesPart, themePart string) (map[string]*ne
 					s.typed[cellKey{k, pos[0], pos[1]}] = -1
 				}
 			}
-			s.noteLooks(sh, edits, func(int, int) string { return "General" })
 			rows := map[int]string{}
 			for row, sp := range specs {
 				if a := sp.levelAttr(); a != "" {
@@ -1316,8 +1320,23 @@ func (s *StreamEditor) cellFormats(stylesPart, themePart string) (map[string]*ne
 		}
 		heads := inserted.headed(x)
 		s.looks = append(s.looks, heads...)
-		s.noteLooks(sh, edits, func(row, col int) string { return x.code(cur[[2]int{row, col}]) })
+		current[k] = cur
 		sb.changed = sb.changed || x.changed
+	}
+	var err error
+	if sb, err = s.formatDates(dates, current, out, sb); err != nil {
+		return fail(err)
+	}
+	for _, sh := range s.wb.Sheets {
+		k := strings.ToLower(sh.Name)
+		if edits := s.edits[k]; len(edits) > 0 {
+			s.noteLooks(sh, edits, func(row, col int) string {
+				if current[k] == nil {
+					return "General"
+				}
+				return sb.x.code(current[k][[2]int{row, col}])
+			})
+		}
 	}
 	return out, sb, nil
 }

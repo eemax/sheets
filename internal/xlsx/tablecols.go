@@ -227,7 +227,7 @@ func (e *Editor) AddTableColumn(table, name, before, text string) (TableColumn, 
 		return res, err
 	}
 	for r := first; r <= last; r++ {
-		if err := e.Set(t.sheet, r, col, input.Value{Formula: formula.Shift(calc, r-first, 0)}); err != nil {
+		if err := e.Set(t.sheet, r, col, input.Value{Formula: formula.Shift(calc, r-first, 0), Entered: true}); err != nil {
 			return res, err
 		}
 		res.Filled++
