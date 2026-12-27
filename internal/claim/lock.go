@@ -7,77 +7,98 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"strings"
+	"regexp"
 )
 
-// The lock file is published with its mark already in it. There is never
-// a moment when a competing command must guess whether an empty file is
-// somebody's work or a lock whose writer hasn't marked it yet.
-func openLock(name string) (*os.File, error) {
+// A lock needs neither rename nor links. A contender can already lock
+// the empty file before the mark arrives. It holds the same OS lock,
+// but writes nothing, just as for an empty lock from an older command.
+func openLock(name string) (f *os.File, made, readOnly bool, err error) {
+	f, err = os.OpenFile(name, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o644)
+	if err == nil {
+		if _, err = io.WriteString(f, "sheets lock v1 \n"); err != nil {
+			f.Close()
+			return nil, false, false, err
+		}
+		return f, true, false, nil
+	}
+	if !errors.Is(err, fs.ErrExist) {
+		return nil, false, false, err
+	}
 	st, err := os.Lstat(name)
-	if errors.Is(err, fs.ErrNotExist) {
-		p, err := write(name, func(w *os.File) error {
-			at, err := w.Stat()
-			if err == nil {
-				_, err = io.WriteString(w, mark(at))
-			}
-			return err
-		}, 0o600, nil)
-		if err != nil {
-			return nil, err
-		}
-		defer p.remove()
-		if err = placeNew(p.name, name); err != nil && !errors.Is(err, fs.ErrExist) {
-			return nil, err
-		}
-	} else if err != nil {
-		return nil, err
-	} else if !st.Mode().IsRegular() {
-		return nil, occupied(name)
+	if err != nil {
+		return nil, false, false, err
+	}
+	if !st.Mode().IsRegular() {
+		return nil, false, false, occupied(name)
 	}
 	// It may be gone again: the caller retries.
-	return os.OpenFile(name, os.O_RDWR, 0)
+	f, err = os.OpenFile(name, os.O_RDWR, 0)
+	if errors.Is(err, fs.ErrPermission) {
+		f, err = os.Open(name)
+		readOnly = true
+	}
+	return f, false, readOnly, err
 }
 
-func mark(st fs.FileInfo) string {
-	return "sheets lock v1 " + fileID(st) + "\n"
+// No ID until a draft is recorded (and none on some systems). Only this
+// exact format identifies a lock we may change, not the name or a prefix.
+const id = `(-?[[:xdigit:]]+:[[:xdigit:]]+)?`
+
+var lockText = regexp.MustCompile(`^sheets lock v1 ` + id + `\n(?:(\.sheets-[0-9]+\.new) ` + id + `)?$`)
+
+func readMark(f *os.File, st fs.FileInfo) ([]string, error) {
+	if names(st) != 1 || st.Size() > 512 {
+		return nil, nil
+	}
+	data, err := io.ReadAll(io.NewSectionReader(f, 0, 512))
+	if err != nil {
+		return nil, err
+	}
+	return lockText.FindStringSubmatch(string(data)), nil
+}
+
+func marked(f *os.File) bool {
+	st, err := f.Stat()
+	if err != nil {
+		return false
+	}
+	m, err := readMark(f, st)
+	return err == nil && m != nil
 }
 
 // recoverPassing runs only with the lock held and the lock file still in
-// place. File identities keep a copied lock or a reused name from vouching
-// for another file. A swap may already have put a workbook under that name:
-// leave it alone, as it may be somebody else's save.
-func recoverPassing(f *os.File, st fs.FileInfo) error {
-	data, err := io.ReadAll(io.LimitReader(f, 512))
-	if err != nil {
-		return err
+// place. A copy or remount may change its identity: it is still a lock,
+// but no longer vouches for a draft. A swap may already have put another
+// workbook under the draft's name, so check that identity too.
+func recoverPassing(f *os.File, st fs.FileInfo) (ours bool, err error) {
+	m, err := readMark(f, st)
+	if err != nil || m == nil {
+		return false, err
 	}
-	rest, ok := strings.CutPrefix(string(data), mark(st))
-	if !ok || names(st) != 1 || st.Size() > 512 {
-		return occupied(f.Name())
-	}
-	name, id, found := strings.Cut(rest, " ")
-	if found && strings.HasPrefix(name, ".sheets-") && strings.HasSuffix(name, ".new") && filepath.Base(name) == name {
-		tmp := filepath.Join(filepath.Dir(f.Name()), name)
-		if at, err := os.Lstat(tmp); err == nil && at.Mode().IsRegular() && id != "" && id == fileID(at) {
+	if m[1] != "" && m[1] == fileID(st) && m[3] != "" {
+		tmp := filepath.Join(filepath.Dir(f.Name()), m[2])
+		if at, err := os.Lstat(tmp); err == nil && at.Mode().IsRegular() && m[3] == fileID(at) {
 			passing{tmp, at}.remove()
 		}
 	}
-	return nil
+	return true, nil
 }
 
 func (c *Claim) remember(p passing) error {
-	if c.lock == nil {
+	if c.lock == nil || c.borrowed {
 		return nil
 	}
 	st, err := c.lock.Stat()
 	if err != nil {
 		return err
 	}
-	record := fmt.Sprintf("%s %s", filepath.Base(p.name), fileID(p.own))
-	n := int64(len(mark(st)))
-	if _, err := c.lock.WriteAt([]byte(record), n); err != nil {
+	if m, err := readMark(c.lock, st); err != nil || m == nil {
+		return changed(c.lock.Name())
+	}
+	record := fmt.Sprintf("sheets lock v1 %s\n%s %s", fileID(st), filepath.Base(p.name), fileID(p.own))
+	if _, err := c.lock.WriteAt([]byte(record), 0); err != nil {
 		return err
 	}
-	return c.lock.Truncate(n + int64(len(record)))
+	return c.lock.Truncate(int64(len(record)))
 }

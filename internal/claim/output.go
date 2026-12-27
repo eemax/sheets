@@ -29,18 +29,65 @@ func (p passing) remove() {
 	}
 }
 
-// placeNew gives a file a name nobody has. On disks without an exclusive
-// rename, a hard link asks the same of the disk. Never fall back to Rename:
-// it would replace whatever got there since the last look.
-func placeNew(from, to string) error {
-	err := place(from, to)
+// Tests also run on a disk with neither exclusive rename nor hard links,
+// where an empty file gets another identity when first written.
+var (
+	placeExclusive = place
+	link           = os.Link
+	copyNew        = io.Copy
+	trade          = swap
+	draftInfo      = (*os.File).Stat
+)
+
+// placeNew gives a file a name nobody has. Where neither exclusive rename
+// nor hard links work, create the destination exclusively and write only
+// through that handle. Even a Rename over our own placeholder could erase
+// a file which took its place after our last look.
+func placeNew(p passing, to string) error {
+	err := placeExclusive(p.name, to)
 	if err == nil || errors.Is(err, fs.ErrExist) {
 		return err
 	}
-	return os.Link(from, to) // the caller takes the old name away
+	err = link(p.name, to) // the caller takes the old name away
+	if err == nil || errors.Is(err, fs.ErrExist) {
+		return err
+	}
+	src, err := os.Open(p.name)
+	if err != nil {
+		return err
+	}
+	defer src.Close()
+	if !same(src, p.own) {
+		return changed(to)
+	}
+	dst, err := os.OpenFile(to, os.O_CREATE|os.O_EXCL|os.O_WRONLY, p.own.Mode().Perm())
+	if err != nil {
+		return err
+	}
+	n, err := copyNew(dst, src)
+	st, statErr := dst.Stat()
+	if closeErr := dst.Close(); err == nil {
+		err = closeErr
+	}
+	if statErr != nil {
+		return statErr
+	}
+	out := passing{to, st}
+	if err != nil || n != p.own.Size() {
+		out.remove()
+		if err == nil {
+			return io.ErrUnexpectedEOF
+		}
+		return err
+	}
+	if !out.isOurs() {
+		return fs.ErrExist
+	}
+	return nil
 }
 
-// Create writes a new file, whole or not at all. Unlike a workbook edit this
+// Create writes a new file. Only on disks with neither exclusive rename
+// nor hard links can it be seen in passing. Unlike a workbook edit this
 // never follows a final link (not even one which leads to no file).
 func Create(path string, put func(io.Writer) error) error {
 	return Publish(path, nil, put)
@@ -106,20 +153,27 @@ func write(path string, put func(*os.File) error, mode fs.FileMode, c *Claim) (p
 			p.remove()
 		}
 	}()
-	if p.own, err = f.Stat(); err != nil {
+	if p.own, err = draftInfo(f); err != nil {
 		return p, err
 	}
-	if c != nil {
-		mu.Lock()
-		c.tmp = p
-		err = c.remember(p)
-		mu.Unlock()
-		if err != nil {
-			return p, err
-		}
+	if err = c.record(p); err != nil {
+		return p, err
 	}
 	if err = put(f); err == nil {
 		err = f.Chmod(mode)
+	}
+	// FAT may give the file a new identity when it gets its first
+	// cluster. Even on a failed write we need that identity to clean up.
+	if now, e := draftInfo(f); e != nil {
+		if err == nil {
+			err = e
+		}
+	} else {
+		moved := !os.SameFile(p.own, now)
+		p.own = now
+		if moved && err == nil {
+			err = c.record(p)
+		}
 	}
 	if err != nil {
 		return p, err
@@ -128,6 +182,16 @@ func write(path string, put func(*os.File) error, mode fs.FileMode, c *Claim) (p
 		done = true
 	}
 	return p, err
+}
+
+func (c *Claim) record(p passing) error {
+	if c == nil {
+		return nil
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	c.tmp = p
+	return c.remember(p)
 }
 
 // occupied names a lock path we cannot take for our own.

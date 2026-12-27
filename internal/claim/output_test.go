@@ -36,17 +36,33 @@ func TestNeighbours(t *testing.T) {
 	if got, _ := os.ReadFile(book); string(got) != "keep!" {
 		t.Fatalf("edit gave %q", got)
 	}
-	for _, s := range []string{"keep", "", "sheets lock v1 copied\n"} {
+	for _, s := range []string{"keep", "", "sheets lock v1 copied\n", "sheets lock v1 1:2\nkeep"} {
 		if err := os.WriteFile(lock, []byte(s), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if c, err := Take(book, 0); err == nil {
-			c.Release()
-			t.Error("took somebody else's lock")
+		c, err := Take(book, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		checkHeld(t, book)
+		err = Save(book, func(b []byte) ([]byte, error) { return append(b, '!'), nil }, nil)
+		c.Release()
+		if err != nil {
+			t.Fatal(err)
 		}
 		if got, err := os.ReadFile(lock); err != nil || string(got) != s {
 			t.Fatalf("lock: %q, %v", got, err)
 		}
+	}
+}
+
+// Try the OS lock itself, not just the list of claims in this process.
+func checkHeld(t *testing.T, book string) {
+	t.Helper()
+	other := &Claim{path: book}
+	if free, err := other.try(); err != nil || free {
+		other.unlock()
+		t.Fatalf("lock not held: free %t, err %v", free, err)
 	}
 }
 

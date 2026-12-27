@@ -33,9 +33,10 @@ func (b *Busy) Error() string { return b.why }
 
 // A Claim is one command's hold on a file.
 type Claim struct {
-	path string // as Real gives it
-	lock *os.File
-	file *os.File // the workbook itself, where it has another name in some folder
+	path     string // as Real gives it
+	lock     *os.File
+	borrowed bool     // hold the OS lock, but never write to this file
+	file     *os.File // the workbook itself, where it has another name in some folder
 	// what the command read of it, first
 	read  bool
 	seen  content
@@ -72,9 +73,13 @@ func Take(path string, wait time.Duration) (*Claim, error) {
 		}
 		if ok {
 			mu.Lock()
-			claims[c.path] = c
+			if claims[c.path] == nil { // also on disks with no OS locks
+				claims[c.path] = c
+				mu.Unlock()
+				return c, nil
+			}
+			c.unlock()
 			mu.Unlock()
-			return c, nil
 		}
 		if time.Now().After(until) {
 			return nil, &Busy{fmt.Sprintf("%s is busy: other sheets commands were changing it for all of the %s this one waited; nothing was changed, run it again", path, wait)}
@@ -83,10 +88,17 @@ func Take(path string, wait time.Duration) (*Claim, error) {
 	}
 }
 
-// try takes the lock if it is free.
+var takeLock = lock
+
+// try takes the lock if it is free. A disk with no OS locks still has
+// the comparison before saving; a busy lock is never treated that way.
 func (c *Claim) try() (bool, error) {
 	name := beside(c.path, ".sheets-lock")
-	f, err := openLock(name)
+	f, made, readOnly, err := openLock(name)
+	if readOnly && errors.Is(err, fs.ErrPermission) {
+		// A private lock held by another user: wait for it to go.
+		return false, nil
+	}
 	if errors.Is(err, fs.ErrNotExist) {
 		// The preceding command took it away, or the folder itself is absent.
 		_, err := os.Stat(filepath.Dir(name))
@@ -95,7 +107,14 @@ func (c *Claim) try() (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("cannot claim %s: %w", c.path, err)
 	}
-	switch free, err := lock(f); {
+	switch free, err := takeLock(f); {
+	case errors.Is(err, errors.ErrUnsupported):
+		if made && marked(f) {
+			drop(f)
+		} else {
+			f.Close()
+		}
+		return true, nil
 	case err != nil:
 		f.Close()
 		return false, err
@@ -109,12 +128,14 @@ func (c *Claim) try() (bool, error) {
 		f.Close()
 		return false, nil
 	}
-	if err := recoverPassing(f, on); err != nil {
+	ours, err := recoverPassing(f, on)
+	if err != nil {
 		f.Close()
 		return false, err
 	}
 	c.lock = f
-	if st, err := os.Stat(c.path); err == nil && names(st) > 1 {
+	c.borrowed = readOnly || !ours
+	if st, err := os.Stat(c.path); err == nil && names(st) > 1 && !os.SameFile(st, on) {
 		if c.file, err = os.Open(c.path); err == nil {
 			if free, err := lock(c.file); err == nil && !free {
 				c.unlock()
@@ -136,7 +157,13 @@ func (c *Claim) unlock() {
 		c.file = nil
 	}
 	if c.lock != nil {
-		drop(c.lock)
+		// A mark may have arrived after we took the lock on an empty
+		// file. Equally, somebody else may have replaced the mark.
+		if !marked(c.lock) {
+			c.lock.Close()
+		} else {
+			drop(c.lock)
+		}
 		c.lock = nil
 	}
 }
@@ -397,7 +424,7 @@ func replace(p *passing, real string, was fs.FileInfo) (bool, error) {
 	}
 	tmp := p.name
 	if was == nil {
-		err := placeNew(tmp, real)
+		err := placeNew(*p, real)
 		if errors.Is(err, fs.ErrExist) {
 			return false, nil
 		}
@@ -407,7 +434,7 @@ func replace(p *passing, real string, was fs.FileInfo) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if err := swap(tmp, real); err != nil {
+	if err := trade(tmp, real); err != nil {
 		if st, err := os.Lstat(real); err != nil || !unchanged(was, st) {
 			return false, nil
 		}
@@ -422,7 +449,7 @@ func replace(p *passing, real string, was fs.FileInfo) (bool, error) {
 	// newer still.
 	for put := ours; ; put, out = out, now(tmp) {
 		between()
-		if err := swap(tmp, real); err != nil {
+		if err := trade(tmp, real); err != nil {
 			if err := os.Rename(tmp, real); err != nil {
 				return false, err
 			}
