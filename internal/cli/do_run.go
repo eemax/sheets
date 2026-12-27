@@ -19,6 +19,7 @@ type editRun struct {
 	left    int
 	total   int
 	records xlsx.StyleRun
+	charts  chartRun
 }
 
 func (r *editRun) Close() error { return nil } // the batch closes it
@@ -71,6 +72,7 @@ type batchEdit struct {
 	insert     string
 	merge      bool
 	names      bool
+	chart      bool
 	sets       []setTarget
 	rows, cols int // size of an inline write
 	height     bool
@@ -91,6 +93,8 @@ func planEdit(cmd *cobra.Command, args []string, data []byte) batchEdit {
 	}
 	kind := wordsOf(cmd)
 	switch kind {
+	case "chart add":
+		return batchEdit{target: args[0], chart: true}
 	case "rows insert", "cols insert":
 		if len(args) == 1 && cmd.Flags().NFlag() == 0 && !strings.ContainsAny(args[0], "[:") {
 			return batchEdit{target: args[0], insert: kind, values: true}
@@ -201,7 +205,7 @@ func (a *app) startRun(file string, all []step, first int) int {
 		if !plan.compatible(next) {
 			break
 		}
-		if plan.insert == "" && !next.accepts(wb, &cells, n > 0 && plan.values) {
+		if !plan.chart && plan.insert == "" && !next.accepts(wb, &cells, n > 0 && plan.values) {
 			break
 		}
 		plan.values = plan.values || next.values
@@ -237,6 +241,7 @@ func (a *app) tryRun(b *xlsx.Batch, file string, steps []step) ([]*lineOutput, e
 	defer func() { r.Editor.Close(); a.runEd = nil }()
 	rewind := b.Checkpoint()
 	restyled, filled, went := a.session.restyled, len(a.filled), len(a.session.went)
+	took := len(a.session.took)
 	lines := make([]*lineOutput, 0, len(steps))
 	for i, st := range steps {
 		if i > 0 {
@@ -254,6 +259,7 @@ func (a *app) tryRun(b *xlsx.Batch, file string, steps []step) ([]*lineOutput, e
 			a.session.restyled = restyled
 			a.filled = a.filled[:filled]
 			a.session.went = a.session.went[:went]
+			a.session.took = a.session.took[:took]
 			return nil, nil
 		}
 		lines = append(lines, line)
@@ -270,7 +276,7 @@ func (a *app) tryRun(b *xlsx.Batch, file string, steps []step) ([]*lineOutput, e
 }
 
 func (p batchEdit) compatible(next batchEdit) bool {
-	return next.target != "" && next.names == p.names && next.insert == p.insert &&
+	return next.target != "" && next.chart == p.chart && next.names == p.names && next.insert == p.insert &&
 		(p.insert == "" || p.target == next.target) && !(p.merge && next.values || p.values && next.merge)
 }
 

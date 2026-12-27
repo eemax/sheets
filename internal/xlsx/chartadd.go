@@ -89,6 +89,24 @@ func (spec *ChartSpec) oneUnit() error {
 
 // AddChart adds a chart in the house style.
 func (e *Editor) AddChart(spec ChartSpec) error {
+	return e.addChart(spec, &ChartRun{})
+}
+
+// ChartRun numbers consecutive additions on one editor. Nothing else can
+// add a part or a name while it runs, so the drawings need reading only once.
+type ChartRun struct {
+	next, count int
+}
+
+// Add is AddChart for a run of chart additions alone.
+func (r *ChartRun) Add(editor any, spec ChartSpec) error {
+	if a, ok := editor.(*Auto); ok {
+		return a.on(nil, func(e *Editor) error { return e.addChart(spec, r) })
+	}
+	return editor.(*Editor).addChart(spec, r)
+}
+
+func (e *Editor) addChart(spec ChartSpec, run *ChartRun) error {
 	if err := spec.fill(e.wb); err != nil {
 		return err
 	}
@@ -99,7 +117,10 @@ func (e *Editor) AddChart(spec ChartSpec) error {
 		return fmt.Errorf("sheet %q not found", spec.Sheet)
 	}
 	e.chartFont(&spec)
-	id := e.nextChartID()
+	if run.next == 0 {
+		run.next, run.count = e.nextChartID(), e.countCharts()
+	}
+	id := run.next
 	part, focus := chartXML(spec, id)
 
 	// excelize puts the chart on its sheet; what is in it is ours.
@@ -109,7 +130,6 @@ func (e *Editor) AddChart(spec ChartSpec) error {
 		Format:    excelize.GraphicOptions{Name: houseName(id, spec.FocusGiven), AltText: altText(spec)},
 		Series:    []excelize.ChartSeries{{Name: spec.Series[0].Name, Values: spec.Series[0].Values}},
 	}
-	before := chartParts(e.f.beside())
 	counts := map[any]int{}
 	anchors := func(v any) int { return reflect.ValueOf(v).Elem().FieldByName("TwoCellAnchor").Len() }
 	e.f.beside().Drawings.Range(func(k, v any) bool { counts[k] = anchors(v); return true })
@@ -117,7 +137,12 @@ func (e *Editor) AddChart(spec ChartSpec) error {
 	// over one where the numbers have gaps (a chart deleted): parts that stand
 	// in for the missing ones, while it counts, lead it past the last.
 	var stand []string
-	for n := e.countCharts() + 1; before[fmt.Sprintf("xl/charts/chart%d.xml", n)]; n++ {
+	var name string
+	for n := run.count + 1; ; n++ {
+		name = fmt.Sprintf("xl/charts/chart%d.xml", n)
+		if _, exists := e.f.beside().Pkg.Load(name); !exists {
+			break
+		}
 		k := fmt.Sprintf("xl/charts/chart-%d", n)
 		e.f.beside().Pkg.Store(k, []byte{})
 		stand = append(stand, k)
@@ -130,12 +155,13 @@ func (e *Editor) AddChart(spec ChartSpec) error {
 	if err := e.f.beside().AddChart(spec.Sheet, spec.Anchor, ch); err != nil {
 		return err
 	}
-	for name := range chartParts(e.f.beside()) {
-		if !before[name] {
-			e.f.beside().Pkg.Store(name, []byte(part))
-			e.patches.chartFrom[name] = len(e.patches.rangeRewrites)
-		}
+	if _, ok := e.f.beside().Pkg.Load(name); !ok {
+		return fmt.Errorf("adding chart: missing part %s", name)
 	}
+	e.f.beside().Pkg.Store(name, []byte(part))
+	e.patches.chartFrom[name] = len(e.patches.rangeRewrites)
+	run.next++
+	run.count++
 	e.f.beside().Drawings.Range(func(k, v any) bool {
 		if n, had := counts[k]; anchors(v) > n && (had || anchors(v) > 0) {
 			e.keepSize(k.(string), spec.Width, spec.Height)
@@ -238,18 +264,6 @@ func (e *Editor) countCharts() int {
 		return true
 	})
 	return n
-}
-
-// chartParts lists the chart parts in the package.
-func chartParts(f *excelize.File) map[string]bool {
-	out := map[string]bool{}
-	f.Pkg.Range(func(k, _ any) bool {
-		if name, ok := k.(string); ok && strings.HasPrefix(name, "xl/charts/chart") && strings.HasSuffix(name, ".xml") {
-			out[name] = true
-		}
-		return true
-	})
-	return out
 }
 
 // ChartRef renders an absolute, sheet-qualified range for chart series.

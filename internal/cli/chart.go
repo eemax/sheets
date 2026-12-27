@@ -78,7 +78,7 @@ pies over 6 slices, value columns in different units on one axis.`,
 			if err := xlsxOnly(args[0], "it cannot hold charts; convert it first: sheets convert "+args[0]+" book.xlsx"); err != nil {
 				return err
 			}
-			ed, err := book.Edit(args[0], false)
+			ed, err := a.lineEditor(args[0], false)
 			if err != nil {
 				return err
 			}
@@ -95,7 +95,7 @@ pies over 6 slices, value columns in different units on one axis.`,
 			if sh := ed.Workbook().Sheet(spec.Sheet); sh != nil && ask.at != "" {
 				row, col, _ := grid.ParseCell(spec.Anchor)
 				on := ed.Spans(sh.Name, row, col, int(spec.Width), int(spec.Height))
-				if c, _, over := chartOver(sh, on, ed.Spans); over {
+				if c, _, over := a.places(sh).over(sh, on, ed.Spans); over {
 					covers = append(covers, fmt.Sprintf("it lies over the chart at %s: rows of the usual height give it %s; put it elsewhere with --at, or make it lower with --size",
 						grid.QuoteSheet(spec.Sheet)+"!"+c.Anchor, plural(rowsOf(int(spec.Height)), "row")))
 				}
@@ -248,7 +248,7 @@ type chartAsk struct {
 func (a *app) chartSpec(wb *grid.Workbook, ask chartAsk, spans spanner) (book.ChartSpec, *chartResult, error) {
 	source, x, y, typ, stacked, title, at := ask.source, ask.x, ask.y, ask.typ, ask.stacked, ask.title, ask.at
 	var spec book.ChartSpec
-	t, err := chartTable(wb, source)
+	t, err := a.chartTable(wb, source)
 	if err != nil {
 		return spec, nil, err
 	}
@@ -481,7 +481,7 @@ func (a *app) chartSpec(wb *grid.Workbook, ask chartAsk, spans spanner) (book.Ch
 		anchor = r.Range.String()
 	} else {
 		tr, _ := grid.ParseRange(t.Range)
-		anchor = freePlace(s, tr, int(w), int(h), spans)
+		anchor = a.places(s).freePlace(s, tr, int(w), int(h), spans)
 	}
 
 	column := func(c query.Column) grid.Range {
@@ -551,10 +551,23 @@ func (a *app) chartSpec(wb *grid.Workbook, ask chartAsk, spans spanner) (book.Ch
 
 // chartTable finds the table a chart plots: by table name (as sheets query
 // names them) or by range, whose first row is the header.
-func chartTable(wb *grid.Workbook, source string) (*query.Table, error) {
-	tables, err := query.Tables(wb, nil)
-	if err != nil {
-		return nil, err
+func (a *app) chartTable(wb *grid.Workbook, source string) (*query.Table, error) {
+	var tables []*query.Table
+	if a.runEd != nil {
+		tables = a.runEd.charts.tables
+		if t := a.runEd.charts.ranges[source]; t != nil {
+			return t, nil
+		}
+	}
+	if tables == nil {
+		var err error
+		tables, err = query.Tables(wb, nil)
+		if err != nil {
+			return nil, err
+		}
+		if a.runEd != nil {
+			a.runEd.charts.tables = tables
+		}
 	}
 	for _, t := range tables {
 		if strings.EqualFold(t.Name, source) {
@@ -570,6 +583,12 @@ func chartTable(wb *grid.Workbook, source string) (*query.Table, error) {
 		ts, err := query.Tables(wb, []query.Extra{{Name: "chart source", Sheet: sheet, Range: *r.Range}})
 		if err != nil {
 			return nil, err
+		}
+		if a.runEd != nil {
+			if a.runEd.charts.ranges == nil {
+				a.runEd.charts.ranges = make(map[string]*query.Table)
+			}
+			a.runEd.charts.ranges[source] = ts[0]
 		}
 		return ts[0], nil
 	}
@@ -720,8 +739,14 @@ func holding(s *grid.Sheet, r grid.Range) (n int, cells []string) {
 // freePlace is where a chart of a table goes when nobody says: right of it, a column
 // between, or right of what stands beside it there; below the charts already there, a row
 // between. Where the sheet ends before the chart does, below all there is.
-func freePlace(s *grid.Sheet, table grid.Range, width, height int, spans spanner) string {
+func (p *chartPlaces) freePlace(s *grid.Sheet, table grid.Range, width, height int, spans spanner) string {
 	row, col, under := table.R1, table.C2+2, false
+	key := chartSlot{table, width, height}
+	if p != nil {
+		if last, ok := p.last[key]; ok {
+			row, col, under = last.row, last.col, last.under
+		}
+	}
 	for {
 		on := grid.Range{}
 		if col <= grid.MaxCols {
@@ -740,8 +765,11 @@ func freePlace(s *grid.Sheet, table grid.Range, width, height int, spans spanner
 			})
 			continue
 		}
-		_, end, over := chartOver(s, on, spans)
+		_, end, over := p.over(s, on, spans)
 		if !over {
+			if p != nil && p.last != nil {
+				p.last[key] = chartStart{row, col, under}
+			}
 			return grid.CellName(row, col)
 		}
 		if row = end + 2; row > grid.MaxRows {
