@@ -164,8 +164,8 @@ func randomEdit(rnd *rand.Rand, ed Editor) (what, res string, err error) {
 		x, err := ed.SortRange("data", r, keys)
 		return fmt.Sprint("sort ", r, keys), fmt.Sprint(x), err
 	case 5:
-		x, err := ed.Replace("", nil, func(s string) (string, bool) { return strings.ReplaceAll(s, "0", "4"), true }, false)
-		return "replace", fmt.Sprint(x), err
+		x, skipped, err := ed.Replace("", nil, func(s string) (string, bool) { return strings.ReplaceAll(s, "0", "4"), true }, false)
+		return "replace", fmt.Sprint(x, skipped), err
 	case 6:
 		x, err := ed.ClearRange("data", r, xlsx.ClearWhat{Contents: true})
 		return fmt.Sprint("clear ", r), fmt.Sprint(x), err
