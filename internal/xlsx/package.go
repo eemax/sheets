@@ -107,10 +107,11 @@ type patches struct {
 	dimensions map[string]grid.Range
 }
 
-// rewrites tells whether saving changes what formulas say, or the tables they
-// name: excelize alone does not write the workbook as it is.
+// rewrites tells whether saving changes what formulas say or what they
+// read. In particular, excelize writes pasted and spilled errors as text
+// until retypeErrors: the calculator needs their final type too.
 func (p *patches) rewrites() bool {
-	return len(p.sheetEdits)+len(p.newTables)+len(p.goneTables)+len(p.filters) > 0 || p.renameName != nil || p.cellFormulas != nil
+	return len(p.sheetEdits)+len(p.newTables)+len(p.goneTables)+len(p.filters) > 0 || p.renameName != nil || p.cellFormulas != nil || hasCells(p.errorCells)
 }
 
 // follows tells whether anything an edit did has parts to follow it: a sheet

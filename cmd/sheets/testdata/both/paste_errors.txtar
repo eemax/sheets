@@ -1,0 +1,36 @@
+# A formula error and text that looks just like it. Every reader of a pasted
+# cell must get the same kind as the file holds, before it is saved.
+exec sheets set costs.xlsx Items!A1 '=7/0' Items!A2 '="#DIV/0!"' Items!B1 2 Items!B2 3 Items!B3 5 Items!D1 '=SUM(B1:B3)' Items!D2 '=IFERROR(B1,"missing")' Items!D3 '=ISERROR(B2)' Items!D4 '=ISERROR(D1)'
+exec sheets copy costs.xlsx Items!A1:A2 Items!B1 --values
+part costs.xlsx xl/worksheets/sheet1.xml
+stdout '<c r="B1"[^>]* t="e"[^>]*><v>#DIV/0!</v>'
+exec sheets read costs.xlsx Items!D1:D4
+stdout '^1\t#DIV/0!$'
+stdout '^2\tmissing$'
+stdout '^3\tFALSE$'
+stdout '^4\tTRUE$'
+! exec sheets check costs.xlsx
+stdout ' 0 missing, 0 stale'
+
+# The same two values taken on as constants, and a script pasting across sheets.
+exec sheets set costs.xlsx Report!C1 '=ISERROR(A1)' Report!C2 '=ISERROR(A2)' Report!C3 '=ISERROR(B1)' Report!C4 '=ISERROR(B2)'
+exec sheets copy costs.xlsx Items!B1:B2 Report!A1
+exec sheets script costs.xlsx -e 'workbook.getWorksheet("Report").getRange("B1").copyFrom("Items!A1:A2", ExcelScript.RangeCopyType.values)'
+exec sheets read costs.xlsx Report!C1:C4
+stdout '^1\tTRUE$'
+stdout '^2\tFALSE$'
+stdout '^3\tTRUE$'
+stdout '^4\tFALSE$'
+! exec sheets check costs.xlsx
+stdout ' 0 missing, 0 stale'
+
+# An error in the rest of a spill, and a formula that reads just that cell.
+exec sheets set spill.xlsx Data!A1 6 Data!A2 6 Data!C1 '=UNIQUE(A1:A2)' Data!D1 '=ISERROR(C2)' Data!F1 '=NA()'
+exec sheets do spill.xlsx -f paste
+exec sheets read spill.xlsx Data!C1:D2
+stdout '^1\t6\tTRUE$'
+stdout '^2\t#N/A$'
+! exec sheets check spill.xlsx
+stdout ' 0 missing, 0 stale'
+-- paste --
+copy Data!F1 Data!A2 --values
