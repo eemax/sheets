@@ -181,7 +181,7 @@ func filterWords(wb *grid.Workbook, s *grid.Sheet, at grid.Range, words string) 
 	id, cond, err := filter.Split(words, labels, at.C1)
 	if err != nil && s.Filter == at {
 		wide := labels
-		for col := at.C2 + 1; col <= s.Used().C2 && !s.At(at.R1, col).IsEmpty(); col++ {
+		for col := at.C2 + 1; col <= s.RowLen(at.R1) && !s.At(at.R1, col).IsEmpty(); col++ {
 			wide = append(wide, filter.Label(wb, s, at.R1, col))
 		}
 		if _, _, found := filter.Split(words, wide, at.C1); found == nil && len(wide) > len(labels) {

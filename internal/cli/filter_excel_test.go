@@ -196,3 +196,20 @@ func TestFilterAsExcel(t *testing.T) {
 		t.Errorf("%d filters judged: the answers are not read", judged)
 	}
 }
+
+// A row below the filter may extend beyond its header. A missing label
+// ends the suggestion just like an empty cell in the middle of the row.
+func TestFilterBeyondShortHeader(t *testing.T) {
+	s := grid.NewSheet("Data")
+	s.Set(1, 1, grid.Cell{Kind: grid.Text, Text: "Item"})
+	s.Set(2, 2, grid.Cell{Kind: grid.Number, Num: 3})
+	s.Filter = grid.Range{R1: 1, R2: 2, C1: 1, C2: 1}
+	wb := &grid.Workbook{Sheets: []*grid.Sheet{s}}
+	if _, _, err := filterWords(wb, s, s.Filter, "B top 3"); err == nil || strings.Contains(err.Error(), "columns beside") {
+		t.Fatalf("missing header: %v", err)
+	}
+	s.Set(1, 2, grid.Cell{Kind: grid.Text, Text: "Units"})
+	if _, _, err := filterWords(wb, s, s.Filter, "Units top 3"); err == nil || !strings.Contains(err.Error(), "columns beside") {
+		t.Fatalf("adjacent header: %v", err)
+	}
+}
