@@ -380,11 +380,6 @@ from here when there is time; the reasons still apply unless noted.
   and reads at most ten workbooks in one statement. `--table` names cells of the
   query's own workbook only.
 - `render` draws .xlsx only; a CSV file has no formatting to draw.
-- `render` takes the text of formulas without a result from excelize, not from
-  sheets' own engine, which has them already. Using those would save opening the
-  whole workbook where a drawn formula reads far (`rowsRead`, `internal/render/part.go`),
-  and pictures would agree with `read`. Some pictures would change, so it wants a
-  comparison of its own.
 
 ## Filters and series
 

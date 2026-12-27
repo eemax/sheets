@@ -68,8 +68,6 @@ func tail(a, b string) string {
 	return a[:min(len(a), 500)]
 }
 
-// Of a workbook's rows only those asked for are left, and those a formula
-// without a result needs are asked for.
 func TestRowsRead(t *testing.T) {
 	data, err := os.ReadFile(rich)
 	if err != nil {
@@ -85,21 +83,23 @@ func TestRowsRead(t *testing.T) {
 	if u := wb.Sheet("Data").Used(); u.R1 != 2 || u.R2 != 3 {
 		t.Errorf("rows left: %v", u)
 	}
+}
 
-	a, b := grid.NewSheet("A"), grid.NewSheet("B")
-	wb = &grid.Workbook{Sheets: []*grid.Sheet{a, b}, Formats: []grid.Format{{}}}
-	a.Set(1, 1, grid.Cell{Formula: "B!A50+1", Pending: true})
-	a.Set(2, 1, grid.Cell{Formula: "A900", Kind: grid.Number, Num: 1}) // has its result
-	b.Set(50, 1, grid.Cell{Formula: "SUM(A70:A72)", Pending: true})
-	b.Set(71, 1, grid.Cell{Kind: grid.Number, Num: 4})
-	got, ok := rowsRead(wb, a, grid.Range{R1: 1, C1: 1, R2: 2, C2: 1})
-	if !ok || got["A"][900] || !got["B"][50] || !got["B"][72] || got["B"][51] {
-		t.Errorf("rows read: %v, %v", got, ok)
+// A second calculator can give an answer to a question read leaves
+// unknown, or take a stale stored answer for the real one.
+func TestDrawnResults(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "results.xlsx")
+	data := withSheets(t, `<row r="1"><c r="A1"><f>ROMAN(3)</f></c><c r="B1"><f>A90+1</f></c></row><row r="90"><c r="A90"><v>5</v></c></row>`, "")
+	if err := os.WriteFile(file, data, 0600); err != nil {
+		t.Fatal(err)
 	}
-	for _, f := range []string{"SUM(B!A:A)", "Rate*2", "INDIRECT(\"B!A9\")", "SUM(T[x])", "[1]B!A1"} {
-		a.Set(1, 1, grid.Cell{Formula: f, Pending: true})
-		if _, ok := rowsRead(wb, a, grid.Range{R1: 1, C1: 1, R2: 2, C2: 1}); ok {
-			t.Errorf("%s: taken as read from its rows", f)
+	for _, o := range []opening{openAll, openPart} {
+		sh, err := load(file, Options{Sheet: "Data", open: o, MaxRows: 2})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if a, b := sh.cell(1, 1).text, sh.cell(1, 2).text; a != "?" || b != "6" {
+			t.Errorf("opening %v: A1=%q B1=%q", o, a, b)
 		}
 	}
 }

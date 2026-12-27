@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/eemax/sheets/internal/engine"
 	"github.com/eemax/sheets/internal/filter"
 	"github.com/eemax/sheets/internal/grid"
 	"github.com/eemax/sheets/internal/xlsx"
@@ -158,13 +159,10 @@ func load(path string, opts Options) (*sheet, error) {
 
 	// The rest comes from excelize, given only the rows drawn: it holds all
 	// it opens, at many times the size of the file.
-	part, cut, computable := data, false, true
+	part, cut := data, false
 	if len(data) >= partFrom && opts.open != openAll || opts.open == openPart {
-		var rows xlsx.SheetRows
-		if rows, computable = rowsRead(wb, gs, sh.rg); !computable {
-			rows = xlsx.SheetRows{}
-			addDrawn(rows, gs, sh.rg)
-		}
+		rows := xlsx.SheetRows{}
+		addDrawn(rows, gs, sh.rg)
 		part, cut = xlsx.RowsOnly(data, rows)
 	}
 	f, err := openSheet(part, gs.Name)
@@ -176,23 +174,6 @@ func load(path string, opts Options) (*sheet, error) {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	defer f.Close()
-	// A formula to compute may read cells anywhere: then all is opened.
-	var all *excelize.File
-	defer func() {
-		if all != nil {
-			all.Close()
-		}
-	}()
-	computing := func(c *grid.Cell) (*excelize.File, error) {
-		if !cut || computable && computes(c) {
-			return f, nil
-		}
-		var err error
-		if all == nil {
-			all, err = xlsx.OpenExcelize(data)
-		}
-		return all, err
-	}
 	if v, err := f.GetSheetView(gs.Name, 0); err == nil && v.ShowGridLines != nil {
 		sh.gridlines = *v.ShowGridLines
 	}
@@ -276,20 +257,19 @@ func load(path string, opts Options) (*sheet, error) {
 			if raw == nil || raw.IsEmpty() {
 				continue
 			}
-			text, _ := f.GetCellValue(gs.Name, name)
-			if raw.Formula != "" && (raw.Pending || text == "") {
-				if from, err := computing(raw); err != nil {
-					return nil, err
-				} else if v, err := from.CalcCellValue(gs.Name, name); err == nil {
-					text = v
-				} else if strings.HasPrefix(err.Error(), "#") {
-					text = err.Error()
-				} else {
-					text = "?"
-				}
-			}
+			// Excelize formats stored values. For a missing or stale
+			// result, draw what read knows, even when that is only "?".
 			v := wb.Value(gs, r, c)
-			ce.text = text
+			switch {
+			case v.Pending:
+				ce.text = "?"
+			case v.Computed && v.Kind == grid.Number:
+				ce.text = engine.FormatNumber(v.Num, wb.FormatOf(v).Code, wb.Date1904)
+			case v.Computed:
+				ce.text = grid.Display(v, wb.FormatOf(v), wb.Date1904)
+			default:
+				ce.text, _ = f.GetCellValue(gs.Name, name)
+			}
 			ce.number = v != nil && v.Kind == grid.Number
 		}
 	}
