@@ -371,7 +371,7 @@ func (e *Editor) deleteLines(target string, cols bool, from, to int) error {
 		func() error {
 			if !cols {
 				e.syncTables()
-				return e.f.removeRows(target, from, to)
+				return e.f.removeRows(target, from, to, len(e.whatIfOn(target)) != 0)
 			}
 			for i := to; i >= from; i-- {
 				if err := e.withoutTables(target, func() error { return e.f.RemoveCol(target, grid.ColName(i)) }); err != nil {

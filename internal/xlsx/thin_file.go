@@ -549,8 +549,9 @@ func (x *sheetFile) RemoveRow(sheet string, row int) error {
 // removeRows is called inside relines, with formulas off every sheet. Excelize
 // moves the other features one row at a time, looking for formulas in every
 // cell each time. Lend it the sheets without their rows and move those once.
-// Leave Excel tables to RemoveRow: it reads and writes their headers.
-func (x *sheetFile) removeRows(sheet string, from, to int) error {
+// Excelize needs to see table headers and what-if formulas. The latter
+// stay on their rows during relines and have a ref that must move too.
+func (x *sheetFile) removeRows(sheet string, from, to int, whatIf bool) error {
 	if from == to {
 		return x.RemoveRow(sheet, from)
 	}
@@ -559,7 +560,7 @@ func (x *sheetFile) removeRows(sheet string, from, to int) error {
 		return err
 	}
 	kind, ok := worksheetType()
-	if !ok || ws.Type() != kind || !ws.FieldByName("TableParts").IsNil() {
+	if whatIf || !ok || ws.Type() != kind || !ws.FieldByName("TableParts").IsNil() {
 		for i := to; i >= from; i-- {
 			if i&255 == 0 {
 				work.Poll()
