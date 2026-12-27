@@ -26,6 +26,8 @@ TIMED = {
         TestAgainstCausesAddedRunsFast TestAgainstCausesSortRunsFast
         TestCheckAgainstLarge TestLostFeaturesMany TestChangeLarge
         TestGrowthOfCommands TestGrowthOfBatchLines TestGrowthOfCSVImports
+        TestGrowthOfCheckAgainstSort TestGrowthOfChartAdds TestGrowthOfBatchInserts
+        TestGrowthOfRemovingDuplicates TestGrowthOfWideWrites
         TestGrowthWithNotes TestBatchCostsItsParts""",
     "./internal/engine": "TestLongTexts TestRunawaysStop TestRunawaysTogether TestCostsAreCounted",
     "./internal/fuzz": "TestFuzz TestEditsDeterministic TestHangIsAFinding TestSlowEditIsNoHang",
