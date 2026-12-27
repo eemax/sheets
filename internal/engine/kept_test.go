@@ -306,6 +306,42 @@ func TestApproxColumn(t *testing.T) {
 	}
 }
 
+func TestJoinedMatchAsPlain(t *testing.T) {
+	b := growthBook(96, joinedMatch)
+	b.cells[[2]int{2, 1}], b.cells[[2]int{2, 2}] = str("a"), str("bc")
+	b.cells[[2]int{3, 1}], b.cells[[2]int{3, 2}] = errv(ErrDiv0), str("x")
+	b.cells[[2]int{4, 1}], b.cells[[2]int{4, 2}] = num(1), boolean(true)
+	b.cells[[2]int{5, 1}], b.cells[[2]int{5, 2}] = str("x"), str("*")
+	b.cells[[2]int{6, 1}], b.cells[[2]int{6, 2}] = str("AB"), str("C")
+	b.formulas[[2]int{b.rows, 2}] = `"last"`
+	quick, plain := New(b), New(b)
+	plain.Plain = true
+	check := func(row int, f string) Value {
+		t.Helper()
+		got, want := quick.Eval("Data", row, 10, f), plain.Eval("Data", row, 10, f)
+		if told(got) != told(want) {
+			t.Fatalf("%s: kept %s, plain %s", f, told(got), told(want))
+		}
+		return got
+	}
+	for row := 2; row <= b.rows; row++ {
+		check(row, b.formulas[[2]int{row, 10}])
+	}
+	for key, row := range map[string]int{"abc": 2, "a?c": 2, "1TRUE": 4, "x~*": 5, "*last": b.rows, "": b.rows + 1} {
+		if got := check(2, fmt.Sprintf(`MATCH("%s",A:A&B:B,0)`, key)); !sameValue(got, num(float64(row))) {
+			t.Errorf("%q: got %s, want row %d", key, told(got), row)
+		}
+	}
+	check(2, `MATCH("absent",A:A&B:B,0)`)
+	// Even a hit in the first rows depends on the rest of the joined array.
+	for _, e := range []*Engine{quick, plain} {
+		e.Forget("Data", b.rows, 2, "not available")
+	}
+	if got := check(2, b.formulas[[2]int{2, 10}]); !unknownValue(got) {
+		t.Errorf("after Forget: got %s", told(got))
+	}
+}
+
 func TestWholeLookupsAsPlain(t *testing.T) {
 	for _, form := range []string{"MATCH(ROW(),H:H,1)", "VLOOKUP(ROW(),H:I,2,TRUE)", "LOOKUP(ROW(),H:H,F:F)", "LOOKUP(ROW(),H:H)", "LOOKUP(ROW(),H:I)"} {
 		b := growthBook(150, form)

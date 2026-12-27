@@ -412,7 +412,7 @@ func (c *ctx) constant(n *node) (Value, bool) {
 	}
 	var b strings.Builder
 	var areas []blockKey
-	if !c.written(&b, n, &areas) || len(areas) == 0 {
+	if !c.written(&b, n, &areas, true) || len(areas) == 0 {
 		return Value{}, false
 	}
 	for _, on := range []bool{c.arr, c.array, c.named, c.direct, c.within, c.over, c.whole != nil && c.whole.spans} {
@@ -452,8 +452,9 @@ func (c *ctx) constant(n *node) (Value, bool) {
 	}
 	k.made[key] = v
 	k.madeSize += size
-	if v.Kind == Array && v.Arr.Cols == 1 && v.Arr.Full == 0 && size >= keptFrom {
-		// It has an index too, where something is looked for in it.
+	if v.Kind == Array && v.Arr.Cols == 1 && size >= keptFrom {
+		// Index the same rows a lookup scans. In A:A&B:B the last one
+		// is the first of the repeated tail, so MATCH can find "" there.
 		col := &column{r1: 1, v: v.Arr.V}
 		for i, x := range col.v {
 			if unknownValue(x) {
@@ -477,8 +478,9 @@ func (c *ctx) madeColumn(v Value) *column {
 }
 
 // written writes a part of a formula that is the same in every row; false for one that
-// is not.
-func (c *ctx) written(b *strings.Builder, n *node, areas *[]blockKey) bool {
+// is not. A whole column is kept only through joins (&): each row of the
+// tail gives the same text, unlike e.g. ROW(A:A) which sets whole.spans.
+func (c *ctx) written(b *strings.Builder, n *node, areas *[]blockKey, joining bool) bool {
 	b.WriteByte('a' + byte(n.kind))
 	if n.plus {
 		b.WriteByte('+')
@@ -500,7 +502,10 @@ func (c *ctx) written(b *strings.Builder, n *node, areas *[]blockKey) bool {
 		return true
 	case nRef:
 		a := n.area
-		if a.Rows() < keptFrom || a.R2 == maxRows || isExternal(n.sheet) || n.sheet != "" && !c.e.hasSheet(n.sheet) {
+		if a.R2 == maxRows && (!joining || a.C1 != a.C2) {
+			return false
+		}
+		if a.Rows() < keptFrom || isExternal(n.sheet) || n.sheet != "" && !c.e.hasSheet(n.sheet) {
 			return false
 		}
 		sheet := n.sheet
@@ -511,6 +516,10 @@ func (c *ctx) written(b *strings.Builder, n *node, areas *[]blockKey) bool {
 		*areas = append(*areas, k)
 		writeValue(b, str(k.sheet))
 		writeInts(b, a.R1, a.C1, a.R2, a.C2)
+		if a.R2 == maxRows {
+			// Other whole columns in the formula can move the start of the tail.
+			writeInts(b, c.lastRow(sheet))
+		}
 		return true
 	case nCall:
 		if n.param || moody[n.str] || fns[n.str] == nil || len(n.args) == 0 {
@@ -525,8 +534,9 @@ func (c *ctx) written(b *strings.Builder, n *node, areas *[]blockKey) bool {
 		return false
 	}
 	fmt.Fprintf(b, "%s/%d;", n.str, len(n.args))
+	joining = joining && n.kind == nBinary && n.str == "&"
 	for _, a := range n.args {
-		if !c.written(b, a, areas) {
+		if !c.written(b, a, areas, joining) {
 			return false
 		}
 	}
