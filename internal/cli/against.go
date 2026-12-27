@@ -941,10 +941,23 @@ type lineEdit struct {
 	cut []formula.Move
 }
 
+// After comparing a result, tracing needs its displayed text and the
+// numbers for totals. A sort can move every result, so don't carry two
+// whole cells and their formats along for each of them.
+type tracedValue struct {
+	text     string
+	kind     grid.Kind
+	num, raw float64 // the common epoch and the file's
+}
+
+func (v valueOf) traced() tracedValue {
+	return tracedValue{text: v.text, kind: v.cell.Kind, num: v.num, raw: v.cell.Num}
+}
+
 type candidate struct {
 	at     xlsx.At
-	before valueOf
-	after  valueOf
+	before tracedValue
+	after  tracedValue
 	was    string
 	note   string
 	// via is where an array formula now is whose result held the cell
@@ -2580,7 +2593,10 @@ func (r *report) record(j *job) []removal {
 			}
 			return grid.Range{}
 		}
-		var carried []grid.Range
+		carried := make([]grid.Range, 0, len(ms))
+		out.MovedRows = slices.Grow(out.MovedRows, len(ms))
+		r.lineSources = slices.Grow(r.lineSources, len(ms)+len(merged))
+		r.lineCauses = slices.Grow(r.lineCauses, len(ms)+len(merged))
 		for _, m := range ms {
 			carried = append(carried, grid.Range{R1: m.To, C1: max(c1, 1), R2: m.To + m.Rows - 1, C2: map[bool]int{true: grid.MaxCols, false: c2}[c1 == 0]})
 		}
@@ -3264,7 +3280,7 @@ func (r *report) linesMove(removed bool, home *grid.Sheet, at xlsx.At, sheet str
 		side, tr = r.A, r.tracerA()
 	}
 	x := home.At(at.Row, at.Col)
-	if x == nil || x.Formula == "" || c.before.cell.Kind != grid.Number || c.after.cell.Kind != grid.Number {
+	if x == nil || x.Formula == "" || c.before.kind != grid.Number || c.after.kind != grid.Number {
 		return true
 	}
 	call, ok := tr.Outer(at.Sheet, at.Row, at.Col)
@@ -3311,8 +3327,8 @@ func (r *report) linesMove(removed bool, home *grid.Sheet, at xlsx.At, sheet str
 			if r.A.wb.Date1904 != r.B.wb.Date1904 {
 				return true
 			}
-			d, was = c.after.cell.Num-c.before.cell.Num, c.before.cell.Num
-			raw = c.after.cell.Num
+			d, was = c.after.raw-c.before.raw, c.before.raw
+			raw = c.after.raw
 		}
 		// With a cell changed that reaches the value, or lines of another kind
 		// that it reads, its net move is no telling of what these lines did to
@@ -3414,7 +3430,7 @@ func (r *report) resultHolds(c *candidate) bool {
 func (r *report) resultHeld(c *candidate) bool {
 	home := r.B.wb.Sheet(c.at.Sheet)
 	call, ok := r.tracerB().Outer(c.at.Sheet, c.at.Row, c.at.Col)
-	if home == nil || !ok || !aggregates[call.Func] || c.after.cell.Kind != grid.Number {
+	if home == nil || !ok || !aggregates[call.Func] || c.after.kind != grid.Number {
 		return true
 	}
 	var h held
@@ -3460,7 +3476,7 @@ func (r *report) resultHeld(c *candidate) bool {
 	}
 	got := c.after.num
 	if call.Func == "MAX" || call.Func == "MIN" {
-		got = c.after.cell.Num // the number the file stores, as hi and lo are
+		got = c.after.raw // the number the file stores, as hi and lo are
 	}
 	return math.Abs(got-want) <= 1e-9*math.Max(1, math.Max(math.Abs(got), math.Abs(want)))
 }
@@ -3749,6 +3765,13 @@ func (r *report) cell(sa *grid.Sheet, ra, ca int, sb *grid.Sheet, rb, cb int) {
 	if xe && ye {
 		return
 	}
+	// A sort usually leaves every input as it was. Compare those before
+	// formatting values and addresses. Array results still need tracing.
+	if !xe && !ye && x.Formula == "" && y.Formula == "" && !x.Pending && !y.Pending &&
+		!r.arrays.computed(sa, ra, ca) && !r.arrays.computed(sb, rb, cb) &&
+		sameInputs(bare(A.wb, sa, ra, ca), bare(B.wb, sb, rb, cb)) {
+		return
+	}
 	here := cellAt(sb.Name, rb, cb)
 	// A CSV file's one sheet is named after the file: the same sheet.
 	renamed := !strings.EqualFold(sa.Name, sb.Name) && !(out.ValuesOnly && len(A.wb.Sheets) == 1 && len(B.wb.Sheets) == 1)
@@ -3777,6 +3800,9 @@ func (r *report) cell(sa *grid.Sheet, ra, ca int, sb *grid.Sheet, rb, cb int) {
 	one := grid.Range{R1: rb, C1: cb, R2: rb, C2: cb}
 	at := xlsx.At{Sheet: sb.Name, Row: rb, Col: cb}
 	note := func() string {
+		if len(A.stored)+len(B.stored) == 0 {
+			return ""
+		}
 		note := B.stored[strings.ToLower(here)]
 		if n := A.stored[strings.ToLower(cellAt(sa.Name, ra, ca))]; n != "" && note == "" {
 			note = "in " + A.path + ", " + n
@@ -3813,7 +3839,7 @@ func (r *report) cell(sa *grid.Sheet, ra, ca int, sb *grid.Sheet, rb, cb int) {
 			out.Unknown = append(out.Unknown, unknownValue{Cell: here, Was: was, Before: va.text, After: vb.text, Why: unknownWhy()})
 		case xe || !sameResults(va, vb):
 			va.text, vb.text = textsApart(va, vb)
-			r.candidates = append(r.candidates, candidate{at: at, old: from, before: va, after: vb, was: was, note: note(), cause: "formula " + here})
+			r.candidates = append(r.candidates, candidate{at: at, old: from, before: va.traced(), after: vb.traced(), was: was, note: note(), cause: "formula " + here})
 		default:
 			// It holds the value it held: what follows it did not move for it.
 			r.holding(at, sb, rb, cb)
@@ -3962,7 +3988,7 @@ func (r *report) cell(sa *grid.Sheet, ra, ca int, sb *grid.Sheet, rb, cb int) {
 		return
 	}
 	va.text, vb.text = textsApart(va, vb)
-	r.candidates = append(r.candidates, candidate{at: at, old: from, before: va, after: vb, was: was, note: note(), via: via, shift: shift})
+	r.candidates = append(r.candidates, candidate{at: at, old: from, before: va.traced(), after: vb.traced(), was: was, note: note(), via: via, shift: shift})
 }
 
 // rounded notes a computed value that differs past its 15th digit alone.
@@ -4003,6 +4029,9 @@ func (r *report) holding(at xlsx.At, sb *grid.Sheet, rb, cb int) {
 // Excel's): "" when that is not so.
 func (r *report) calculators(sa *grid.Sheet, ra, ca int, sb *grid.Sheet, rb, cb int, va, vb valueOf) string {
 	A, B := r.A, r.B
+	if len(A.differ)+len(B.differ) == 0 {
+		return ""
+	}
 	old, now := strings.ToLower(cellAt(sa.Name, ra, ca)), strings.ToLower(cellAt(sb.Name, rb, cb))
 	if d, ok := A.differ[old]; ok && B.stored[now] != "" && sameResults(calcValue(A.wb, sa.At(ra, ca), d.Calc), vb) {
 		return "the difference is the calculator's, not a change: sheets gets " + vb.text + " from what it reads in " + A.path +
@@ -4728,6 +4757,7 @@ func (r *report) trace(tr *xlsx.Tracer) {
 		}
 	}
 	at := map[int]int{} // each root's place in out.Unexplained
+	out.Moved = slices.Grow(out.Moved, len(verdicts)-len(roots))
 	for i, v := range verdicts {
 		switch {
 		case v == nil:

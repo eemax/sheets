@@ -340,7 +340,10 @@ func renderOnSheet(ps []part) string {
 // with {r} standing for the current row, e.g. "D{r}-E{r}".
 func Pattern(f string, row, col int) (key, display string) {
 	var k, d strings.Builder
-	for _, p := range tokenize(f) {
+	buf := pieces.get()
+	ps := tokenizeInto(*buf, f)
+	defer pieces.put(buf, ps)
+	for _, p := range ps {
 		if !p.isRef {
 			k.WriteString(p.text)
 			d.WriteString(p.text)
