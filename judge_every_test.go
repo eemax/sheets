@@ -245,7 +245,7 @@ var everyForms = map[string][]everyForm{
 	"view": forms(form("view «S» --freeze «head»"), form("view «S» --freeze «a»"), form("view «S» --freeze [price]«top»"), form("view «S» --hide «a»:«a»"), form("view «S» --hide [qty]:[qty]"),
 		form("view «S» --hide «i»:«j»"), form("view «S» --filter A«head»:[note]«end»"), form("view «S» --show «a»:«a»"), form("view T --zoom 80 --tab red")),
 	"read": forms(form("read «S»!A«top»:[note]«end»"), form("read «S»!A«a»:[note]«a»"), form("read «S»")), "peek": forms(form("peek «S»"), form("peek «S»!A«i»:[qty]«j»")),
-	"render":       forms(form("render «S» -o x.html"), form("render «S»!A«a»:[qty]«a» --max-rows 9 -o x.html")),
+	"render":       forms(form("render «S» -o x.html"), form("render «S» -o x.html --replace"), form("render «S»!A«a»:[qty]«a» --max-rows 9 -o x.html")),
 	"rows insert":  forms(form("rows insert «S»!«a»"), form("rows insert «S»!«foot»"), form("rows insert «S»!«b» -n 2"), form("rows insert T!«t.a»")),
 	"rows delete":  forms(cells("rows delete «S»!«a»"), form("rows delete T!«t.a»"), form("rows delete «S»!«foot»"), cells("rows delete «S»!«i»:«j»")),
 	"cols insert":  forms(form("cols insert «S»![qty]"), form("cols insert «S»![rate] -n 2"), form("cols insert Deals[Half] =[@net]/2"), form("cols insert T![low]")),
@@ -270,7 +270,7 @@ var everyForms = map[string][]everyForm{
 	"table add":    forms(form("table add «S»!A«head»:[note]«end» Goods"), form("table add «S»!A«i»:[note]«j» Goods --no-header")),
 	"table resize": forms(form("table resize Deals U!A1:[cut]«u.upto»"), form("table resize Deals U!A1:[ufree]«u.end»")), "table rename": forms(form("table rename Deals Sales")),
 	"table total": forms(form("table total Deals net=sum")), "table style": forms(form("table style Deals TableStyleMedium2")), "table remove": forms(form("table remove Deals")),
-	"check": forms(form("check"), form("check «S»![price]«a»")), "lint": forms(form("lint --sheet «S»")), "info": forms(form("info")), "find": forms(form("find «A» --sheet «S»")), "diff": forms(form("diff other.xlsx")), "agent-docs": forms(form("agent-docs sort")), "functions": forms(form("functions sum")),
+	"check": forms(form("check"), form("check «S»![price]«a»"), form("check --against other.xlsx --receipt report.md --replace")), "lint": forms(form("lint --sheet «S»")), "info": forms(form("info")), "find": forms(form("find «A» --sheet «S»")), "diff": forms(form("diff other.xlsx")), "agent-docs": forms(form("agent-docs sort")), "functions": forms(form("functions sum")),
 	"query": forms(form("query SELECT~name,price~FROM~\"«S»\"~ORDER~BY~price --into Q"), form("query SELECT~*~FROM~Deals~ORDER~BY~net --into Z!D1"), form("query SELECT~*~FROM~Deals~ORDER~BY~net --into Z!D1 --leave-out-unknown"), order("query SELECT~_row~FROM~Deals --into Q"),
 		form("query SELECT~*~FROM~x --table x=T!A1:[high]«t.end» --into Q"), form("query SELECT~d.name,o.*~FROM~Deals~d,other.S~o --with other.xlsx --into Q")),
 	// Those whose words do not tell: made again only where nothing moved.

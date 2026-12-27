@@ -297,7 +297,10 @@ func regions(spots []spot) (out []*region, left int, where []string) {
 }
 
 // writeReceipt writes the receipt to path, and its pictures beside it.
-func (a *app) writeReceipt(path string, r *againstResult) (*receiptInfo, error) {
+func (a *app) writeReceipt(path string, r *againstResult, replace bool) (*receiptInfo, error) {
+	if replace && !strings.EqualFold(filepath.Ext(path), ".md") {
+		return nil, errors.New("give --receipt a .md file to replace")
+	}
 	if a.files != nil {
 		// A name of the program's own: no file of the disk.
 	} else if fi, err := os.Stat(path); err == nil {
@@ -452,8 +455,8 @@ func (a *app) writeReceipt(path string, r *againstResult) (*receiptInfo, error) 
 	}
 
 	w("## Before and after\n\n")
-	if err := a.makeFile(path, func(w io.Writer) error {
-		if err := a.receiptPreviews(&b, base, r, info); err != nil {
+	if err := a.publish(path, replace, func(w io.Writer) error {
+		if err := a.receiptPreviews(&b, base, r, info, replace); err != nil {
 			return err
 		}
 		_, err := w.Write(b.Bytes())
@@ -502,7 +505,7 @@ func receiptVerdict(r *againstResult) string {
 }
 
 // receiptPreviews writes the before and after section and its pictures.
-func (a *app) receiptPreviews(b *bytes.Buffer, base string, r *againstResult, info *receiptInfo) error {
+func (a *app) receiptPreviews(b *bytes.Buffer, base string, r *againstResult, info *receiptInfo, replace bool) error {
 	w := func(format string, args ...any) { fmt.Fprintf(b, format, args...) }
 	if r.ValuesOnly {
 		w("A CSV file has no formatting to draw: no pictures.\n")
@@ -513,14 +516,26 @@ func (a *app) receiptPreviews(b *bytes.Buffer, base string, r *againstResult, in
 	// Check the whole set before drawing the first. A name not pictured
 	// belongs to nobody here, even if it looks like a previous receipt's.
 	image := func(n int, side string) string { return fmt.Sprintf("%s-%d-%s.png", base, n, side) }
-	for i, g := range regs {
-		for k, sheet := range []string{g.beforeSheet, g.sheet} {
-			if sheet != "" {
+	// --replace names the report alone. Pick one unused suffix for
+	// all its pictures, including when an earlier report was interrupted.
+	original := base
+nextSet:
+	for version := 1; ; version++ {
+		for i, g := range regs {
+			for k, sheet := range []string{g.beforeSheet, g.sheet} {
+				if sheet == "" {
+					continue
+				}
 				if err := a.freeOutput(image(i+1, []string{"before", "after"}[k])); err != nil {
+					if replace && errors.Is(err, os.ErrExist) && version < 1000 {
+						base = fmt.Sprintf("%s-v%d", original, version+1)
+						continue nextSet
+					}
 					return fmt.Errorf("give --receipt another name: %w", err)
 				}
 			}
 		}
+		break
 	}
 	if len(regs) == 0 {
 		w("Nothing changed that a picture shows.\n\n")

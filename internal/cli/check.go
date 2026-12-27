@@ -92,6 +92,7 @@ func (a *app) checkCmd() *cobra.Command {
 		failOn  string
 		against string
 		receipt string
+		replace bool
 	)
 	cmd := &cobra.Command{
 		Use:   "check <file> [sheet|cell]",
@@ -131,8 +132,8 @@ be compared. It exits 1 on that, on values unexplained, features
 lost, or the check's errors, and its second line says which. Text lists a few of each; --json all.
 
 --receipt out.md writes a Markdown report with the first 25 entries in
-each section and pictures of up to three changed ranges. Use unused names
-for the report and its pictures (out-1-before.png, out-1-after.png, ...).
+each section and pictures of up to three changed ranges. Use fresh names or
+--replace to update the report. Existing pictures are kept.
 
   sheets check book.xlsx --against before.xlsx
   sheets check book.xlsx --against before.xlsx --receipt receipt.md`,
@@ -166,6 +167,9 @@ for the report and its pictures (out-1-before.png, out-1-after.png, ...).
 					return fmt.Errorf("--fail-on %q: use error, warning, note or never", failOn)
 				}
 				threshold = s
+			}
+			if replace && receipt == "" {
+				return fmt.Errorf("--replace requires --receipt")
 			}
 			if receipt != "" && against == "" {
 				return fmt.Errorf("--receipt writes what --against reports: give --against before.xlsx too")
@@ -212,7 +216,7 @@ for the report and its pictures (out-1-before.png, out-1-after.png, ...).
 				r.Errors, r.Warnings, r.Notes = res.Errors, res.Warnings, res.Notes
 				r.Fails = againstFails(r, threshold)
 				if receipt != "" {
-					if r.Receipt, err = a.writeReceipt(receipt, r); err != nil {
+					if r.Receipt, err = a.writeReceipt(receipt, r, replace); err != nil {
 						return err
 					}
 				}
@@ -250,6 +254,7 @@ for the report and its pictures (out-1-before.png, out-1-after.png, ...).
 	f := cmd.Flags()
 	f.BoolVar(&fix, "fix", false, "store every result sheets can compute and add missing prefixes")
 	f.StringVar(&against, "against", "", "report what changed since this earlier version of the file, and why")
+	f.BoolVar(&replace, "replace", false, "replace the named .md receipt, using fresh picture names")
 	f.StringVar(&receipt, "receipt", "", "with --against: write the report as Markdown for a person, with before and after pictures beside it")
 	f.StringVar(&failOn, "fail-on", "error", "exit 1 on findings this severe: error, warning, note or never")
 	return cmd

@@ -108,8 +108,37 @@ func takenOutput(path string) error {
 
 // makeFile writes a fresh file with what put gives, whole or not at all.
 func (a *app) makeFile(path string, put func(io.Writer) error) error {
-	if err := a.freeOutput(path); err != nil {
-		return err
+	return a.publish(path, false, put)
+}
+
+// publish permits replacing only an explicitly named output. Keep the
+// identity seen here across drawing and recheck it when publishing.
+func (a *app) publish(path string, replace bool, put func(io.Writer) error) error {
+	var was os.FileInfo
+	if !replace {
+		if err := a.freeOutput(path); err != nil {
+			return err
+		}
+	} else if f := a.files; f != nil {
+		if path == f.name || strings.HasPrefix(path, f.dir) {
+			return takenOutput(path)
+		}
+	} else {
+		st, err := os.Lstat(path)
+		if err == nil {
+			if !st.Mode().IsRegular() {
+				return takenOutput(path)
+			}
+			if err := claim.Writable(path); err != nil {
+				return err
+			}
+			was = st
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+	}
+	if a.dryRun {
+		return nil
 	}
 	if a.files != nil {
 		var b bytes.Buffer
@@ -119,7 +148,7 @@ func (a *app) makeFile(path string, put func(io.Writer) error) error {
 		a.files.made[path] = bytes.ReplaceAll(b.Bytes(), []byte(a.files.dir), nil) // a receipt names its workbooks
 		return nil
 	}
-	if err := claim.Create(path, put); err != nil {
+	if err := claim.Publish(path, was, put); err != nil {
 		return fmt.Errorf("cannot write %s: %w", path, err)
 	}
 	return nil

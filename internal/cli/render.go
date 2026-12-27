@@ -20,10 +20,10 @@ type renderResult struct {
 
 func (a *app) renderCmd() *cobra.Command {
 	var (
-		out, format      string
-		scale            float64
-		noHeaders        bool
-		maxRows, maxCols int
+		out, format        string
+		scale              float64
+		noHeaders, replace bool
+		maxRows, maxCols   int
 	)
 	cmd := &cobra.Command{
 		Use:   "render <file> [sheet|range]",
@@ -92,6 +92,9 @@ output says so).`,
 			if err := atLeast(cmd, 1, "max-rows", "max-cols"); err != nil {
 				return err
 			}
+			if replace && out == "" {
+				return errors.New("give -o with --replace to name the file to replace")
+			}
 			if out == "" && a.held {
 				return errors.New("give the drawing's file with -o: the workbook is held in memory, in no folder")
 			}
@@ -103,7 +106,7 @@ output says so).`,
 				return errors.New("--scale must be between 1 and 4")
 			}
 			if a.dryRun {
-				if err := a.freeOutput(out); err != nil {
+				if err := a.publish(out, replace, nil); err != nil {
 					return err
 				}
 				if a.json {
@@ -113,7 +116,7 @@ output says so).`,
 				return nil
 			}
 			var res *render.Result
-			if err := a.makeFile(out, func(w io.Writer) (err error) {
+			if err := a.publish(out, replace, func(w io.Writer) (err error) {
 				if format == "html" {
 					res, err = render.HTML(args[0], w, opts)
 				} else {
@@ -145,7 +148,8 @@ output says so).`,
 		},
 	}
 	f := cmd.Flags()
-	f.StringVarP(&out, "output", "o", "", "new file to write (default: <file>-<sheet>.png next to the workbook)")
+	f.BoolVar(&replace, "replace", false, "replace the file named by -o")
+	f.StringVarP(&out, "output", "o", "", "file to write (default: <file>-<sheet>.png next to the workbook)")
 	f.StringVar(&format, "format", "", "png or html (default: from the output name, else png)")
 	f.Float64Var(&scale, "scale", 2, "pixel density of the PNG")
 	f.BoolVar(&noHeaders, "no-headers", false, "leave out column letters and row numbers")
