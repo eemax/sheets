@@ -128,8 +128,8 @@ func bookCases(t *testing.T, rotate bool, test func(t *testing.T, i int, file st
 	t.Run("books", func(t *testing.T) {
 		files := books(t)
 		for i, file := range files {
-			if rotate && (testwork.Sampling() || testwork.Whole()) {
-				if !testwork.Take(i, len(files)) && filepath.Base(file) != "aud_plain.xlsx" {
+			if rotate {
+				if !testwork.Book(i, files, 6, "aud_plain.xlsx") {
 					continue
 				}
 			} else if raceSlow > 1 && i%6 != 0 {

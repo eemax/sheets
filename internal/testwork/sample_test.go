@@ -36,3 +36,18 @@ func TestRotation(t *testing.T) {
 		}
 	}
 }
+
+func TestBookSelection(t *testing.T) {
+	files := []string{"first.xlsx", "books/always.xlsx", "third.xlsx", "fourth.xlsx"}
+	for i := range files {
+		want := true
+		if Sampling() {
+			want = i == 1 || Take(i, len(files))
+		} else if detector && !Whole() {
+			want = i%2 == 0
+		}
+		if got := Book(i, files, 2, "always.xlsx"); got != want {
+			t.Fatalf("case %d: got %v, want %v", i, got, want)
+		}
+	}
+}

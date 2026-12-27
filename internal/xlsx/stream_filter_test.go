@@ -203,12 +203,8 @@ func TestFilterMatchesFull(t *testing.T) {
 	var streamed, handed atomic.Int64
 	t.Run("books", func(t *testing.T) {
 		for i, book := range books {
-			if testwork.Sampling() || testwork.Whole() {
-				if !testwork.Take(i, len(books)) && filepath.Base(book) != "aud_plain.xlsx" && filepath.Base(book) != "table_xlsxwriter.xlsx" {
-					continue
-				}
-			} else if raceSlow > 1 && i%8 != 0 {
-				continue // the race detector: what it finds; the plain run has them all
+			if !testwork.Book(i, books, 8, "aud_plain.xlsx", "table_xlsxwriter.xlsx") {
+				continue
 			}
 			data, err := os.ReadFile(book)
 			must(t, err)

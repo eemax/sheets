@@ -215,13 +215,8 @@ func TestColourStaysOnItsBar(t *testing.T) {
 			for _, focus := range []string{customers[1], customers[3]} { // in the middle, and last
 				for i := range 2 * len(cases) {
 					c, twin := cases[i/2], i%2 == 1
-					// The race detector looks for races, not answers: some of each will do.
 					n++
-					if testwork.Sampling() {
-						if !testwork.Take(n-1, len(kinds)*8*len(cases)) {
-							continue
-						}
-					} else if raceSlow > 1 && !testwork.Whole() && n%22 != 0 {
+					if !testwork.Sweep(n-1, len(kinds)*8*len(cases), n%22 == 0, false) {
 						continue
 					}
 					t.Run(fmt.Sprintf("%s/%s/%s/%s/twin=%v", kind, editor, focus, c.name, twin), func(t *testing.T) {

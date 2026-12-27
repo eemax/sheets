@@ -112,11 +112,7 @@ func TestBringEverySheet(t *testing.T) {
 	order := slices.Sorted(maps.Keys(targets))
 	files := allBooks(t)
 	for i, file := range files {
-		if testwork.Sampling() || testwork.Whole() {
-			if !testwork.Take(i, len(files)) && filepath.Base(file) != "aud_plain.xlsx" {
-				continue
-			}
-		} else if raceSlow > 1 && i%16 != 0 {
+		if !testwork.Book(i, files, 16, "aud_plain.xlsx") {
 			continue
 		}
 		t.Run(filepath.Base(file), func(t *testing.T) {

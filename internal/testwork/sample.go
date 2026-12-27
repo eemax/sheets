@@ -2,11 +2,14 @@ package testwork
 
 import (
 	"os"
+	"path/filepath"
+	"slices"
 	"strconv"
 )
 
 // Only the full check asks the race detector for a slice of a sweep.
-// Direct go test, the race check and all plain runs get every case.
+// Direct detector runs keep their existing strides. Plain and the
+// complete race check take every position in each rotating sweep.
 const cycle = 16
 
 var seed = func() int {
@@ -29,6 +32,21 @@ func Take(i, count int) bool { return take(seed, i, count) }
 
 func take(s, i, count int) bool {
 	return s < 0 || i%cycle == s%cycle%min(count, cycle)
+}
+
+// Sweep preserves direct go test -race's fixed selection when the check
+// runner has requested neither rotation nor the complete detector suite.
+func Sweep(i, count int, direct, pinned bool) bool {
+	if Sampling() {
+		return pinned || Take(i, count)
+	}
+	return !detector || Whole() || direct
+}
+
+// Book selects from the original file list, including the named fixtures
+// on every turn of the rotation.
+func Book(i int, files []string, stride int, always ...string) bool {
+	return Sweep(i, len(files), i%stride == 0, slices.Contains(always, filepath.Base(files[i])))
 }
 
 // Cover adds a short example of every command to a rotating slice. A
