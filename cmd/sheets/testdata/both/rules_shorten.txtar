@@ -1,0 +1,14 @@
+# Removing a rule from its leading cells changes only coverage. Its
+# references are still relative to each cell, in the file and in a batch.
+exec sheets set base.xlsx Orders!B3 4 Orders!B5 12
+exec sheets validate base.xlsx Orders!D3:D8 formula '=$B3>6'
+exec sheets cond base.xlsx Orders!D3:D8 '=$B3>6' fill=red
+cp base.xlsx x.xlsx
+exec sheets do x.xlsx 'validate Orders!D3:D4 --clear' 'cond Orders!D3:D4 --clear'
+stdout '0 features lost'
+exec sheets validate x.xlsx Orders --list
+stdout 'D5:D8 .*\$B5>6'
+exec sheets cond x.xlsx Orders --list
+stdout 'D5:D8 .*\$B5>6'
+exec sheets check x.xlsx --against base.xlsx
+stdout -count=2 'on D3:D8.*on D5:D8'

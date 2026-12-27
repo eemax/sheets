@@ -460,10 +460,30 @@ func compareFeaturesAcross(before, after []xlsx.Feature, renamed, tables map[str
 		}
 	}
 	pairDrawn(before, after, kept, used, nowOf, shift, tg, func(i, j int) { found(i, j, 0) })
+	// A selection cleared at the beginning changes the formula as written,
+	// not what any remaining cell reads. Compare from the same origin, but
+	// only for a subset: a similar rule elsewhere cannot stand for a loss.
+	shortened := func(f, g xlsx.Feature, home string) bool {
+		var where []string
+		for _, w := range strings.Fields(f.Where) {
+			if s := onSheet(shift(home, w), home); s != "" && !strings.Contains(s, "#REF!") {
+				where = append(where, s)
+			}
+		}
+		from, a := ruleAreas(f.Kind, strings.Join(where, " "))
+		to, b := ruleAreas(g.Kind, g.Where)
+		if len(to) == 0 || cellsOf(to) >= cellsOf(from) || len(without(to, from)) != 0 {
+			return false
+		}
+		g.Rule = scanRule(g.Rule, false, func(ref string) string {
+			return formula.Shift(ref, a.R1-b.R1, a.C1-b.C1)
+		}, func(t string) string { return t })
+		return readsBefore(f, home) == readsAfter(g)
+	}
 	// What covers rows added at its end grew (ruleGrown), and what reads a
 	// table's columns whole grew with the table (tableGrowth): the rules after
 	// those found as they were, before one is taken for edited.
-	grew := func() {
+	resized := func() {
 		kind := func(f xlsx.Feature, sheet string) string {
 			return f.Kind + "\x00" + strings.ToLower(sheet) + "\x00" + typeKey(f.Type) + "\x00" + ruleKey(f.Rule)
 		}
@@ -491,6 +511,11 @@ func compareFeaturesAcross(before, after []xlsx.Feature, renamed, tables map[str
 					used[j], kept[i] = true, true
 					break
 				}
+				if shortened(f, after[j], home) {
+					used[j], kept[i] = true, true
+					found(i, j, 1)
+					break
+				}
 				if tried++; tried > closestMax {
 					break
 				}
@@ -499,7 +524,7 @@ func compareFeaturesAcross(before, after []xlsx.Feature, renamed, tables map[str
 	}
 	for pass := 0; pass < 4; pass++ {
 		if pass == 2 {
-			grew()
+			resized()
 		}
 		for i, f := range before {
 			if kept[i] {
@@ -612,7 +637,7 @@ func compareFeaturesAcross(before, after []xlsx.Feature, renamed, tables map[str
 	// are now: cells cut out of its range to another sheet took it along.
 	looked := 0
 	still := func(f xlsx.Feature, home string) bool {
-		rs, first := topLeft(f.Where)
+		rs, first := ruleAreas(f.Kind, f.Where)
 		if looked += cellsOf(rs); len(rs) == 0 || looked > stillCells {
 			return false
 		}
@@ -639,7 +664,7 @@ func compareFeaturesAcross(before, after []xlsx.Feature, renamed, tables map[str
 						if g.Kind != f.Kind || g.Type != f.Type || strings.ToLower(g.Sheet) != on || ruleKey(g.Rule) != ruleKey(f.Rule) {
 							return false
 						}
-						gs, tl := topLeft(g.Where)
+						gs, tl := ruleAreas(g.Kind, g.Where)
 						return slices.ContainsFunc(gs, func(x grid.Range) bool { return x.Contains(r2, c2) }) &&
 							want == scanRule(g.Rule, true, func(ref string) string {
 								return cellKey(offsetRef(ref, r2-tl.R1, c2-tl.C1), g.Sheet) + dollars(ref)
@@ -732,13 +757,17 @@ func opened(before, after []xlsx.Feature, nowOf func(xlsx.Feature) (string, bool
 // stillCells is how many cells of rules are looked at one by one.
 const stillCells = 2000
 
-// topLeft gives the ranges a rule is on, and the cell its formulas are written
-// for.
-func topLeft(where string) (rs []grid.Range, first grid.Range) {
+// ruleAreas gives where a rule stands and the origin of its formulas. A
+// validation starts at its first range; conditional formatting uses the top
+// row and left column of all its ranges.
+func ruleAreas(kind, where string) (rs []grid.Range, first grid.Range) {
 	rs = rangesIn(where)
 	for i, r := range rs {
 		if i == 0 {
 			first = r
+			if kind == xlsx.FeatureValidation {
+				break
+			}
 		}
 		first.R1, first.C1 = min(first.R1, r.R1), min(first.C1, r.C1)
 	}
