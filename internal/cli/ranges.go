@@ -554,6 +554,8 @@ func sortColumn(wb *grid.Workbook, s *grid.Sheet, r grid.Range, header int, name
 }
 
 type replaceResult struct {
+	Unknown  int                `json:"unknown,omitempty"`
+	Skipped  []string           `json:"skipped,omitempty"`
 	File     string             `json:"file"`
 	Changed  []book.Replacement `json:"changed"`
 	Total    int                `json:"total"`
@@ -567,15 +569,13 @@ func (a *app) replaceCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "replace <file> <find> <with> [target]",
 		Short: "Find and replace text in cell values (or formulas)",
-		Long: `Replace text in cells, as Excel's Replace does: in every sheet, or in a
-target (a sheet, range or table reference). Matching ignores case unless
---case; --exact matches whole values; --regex takes a Go regular
-expression, whose groups <with> can use as $1.
+		Long: `Replace in all sheets or one sheet, range or table. Match displayed values
+(ISO dates, 12%) ignoring case unless --case. Use --exact for whole values
+or --regex for Go patterns with $1, $2 in the replacement.
 
-Values are matched as sheets shows them (ISO dates, 12%), and a changed
-value is read again as typed input: "1,200" becomes a number, an empty
-result clears the cell. Formulas are left alone unless --formulas, which
-replaces in formula text instead (=SUM(B2:B9)).
+Changes are read as typed input. "1,200" becomes a number, empty clears
+the cell. Formula results are skipped and unknowns reported. --formulas
+also replaces in formula text (=SUM(B2:B9)).
 
   sheets replace book.xlsx 'N/A' '' Sales --exact
   sheets replace book.xlsx 'Acme Inc.' 'Acme Corp'
@@ -604,7 +604,7 @@ replaces in formula text instead (=SUM(B2:B9)).
 				return err
 			}
 			defer ed.Close()
-			changed, err := ed.Replace(sheet, r, fn, fx)
+			changed, skipped, err := ed.Replace(sheet, r, fn, fx)
 			if err != nil {
 				return err
 			}
@@ -612,7 +612,7 @@ replaces in formula text instead (=SUM(B2:B9)).
 				return err
 			}
 			a.track(args[0], ed)
-			out := replaceResult{File: args[0], Changed: changed, Total: len(changed), Warnings: ed.Warnings(), DryRun: a.dryRun}
+			out := replaceResult{File: args[0], Changed: changed, Unknown: len(skipped), Skipped: skipped[:min(5, len(skipped))], Total: len(changed), Warnings: ed.Warnings(), DryRun: a.dryRun}
 			if limit > 0 && len(out.Changed) > limit {
 				out.Changed = out.Changed[:limit]
 			}

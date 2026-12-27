@@ -443,7 +443,7 @@ func TestReplace(t *testing.T) {
 	})
 	change(t, path, func(e *Editor) {
 		re := regexp.MustCompile(`(?i)acme inc\.`)
-		got, err := e.Replace("", nil, func(s string) (string, bool) {
+		got, _, err := e.Replace("", nil, func(s string) (string, bool) {
 			return re.ReplaceAllString(s, "Acme Corp"), re.MatchString(s)
 		}, false)
 		must(t, err)
@@ -452,7 +452,7 @@ func TestReplace(t *testing.T) {
 		}
 	})
 	change(t, path, func(e *Editor) {
-		_, err := e.Replace("Data", nil, func(s string) (string, bool) { return "7", s == "N/A" }, false)
+		_, _, err := e.Replace("Data", nil, func(s string) (string, bool) { return "7", s == "N/A" }, false)
 		must(t, err)
 	})
 	wb := read(t, path)

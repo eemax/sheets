@@ -29,9 +29,9 @@ func inRange(rgs []grid.Range, row, col int) bool {
 // are being replaced. Formulas' results and the results of dynamic arrays
 // are not values of their own and are left alone. A plain formula stays plain
 // where its new text is shown for a plain one.
-func (e *Editor) Replace(sheet string, r *grid.Range, fn func(string) (string, bool), formulas bool) ([]Replacement, error) {
+func (e *Editor) Replace(sheet string, r *grid.Range, fn func(string) (string, bool), formulas bool) ([]Replacement, []string, error) {
 	if err := e.asSaved(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var sheets []*grid.Sheet
 	if sheet == "" {
@@ -39,7 +39,7 @@ func (e *Editor) Replace(sheet string, r *grid.Range, fn func(string) (string, b
 	} else {
 		name, err := e.sheetName(sheet)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		sheets = []*grid.Sheet{e.wb.Sheet(name)}
 	}
@@ -116,20 +116,20 @@ func (e *Editor) Replace(sheet string, r *grid.Range, fn func(string) (string, b
 			todo = append(todo, change{row, col, v, Replacement{Ref: ref, Old: old, New: text}})
 		})
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		for _, ch := range todo {
 			if rg, ok := e.legacyArrays()[keyOf(s.Name, ch.row, ch.col)]; ok && ch.v.Formula != "" {
 				// An array formula's text replaced: still an array, over
 				// its range.
 				if err := e.SetArray(s.Name, rg, ch.v.Formula); err != nil {
-					return nil, err
+					return nil, nil, err
 				}
 				out = append(out, ch.rep)
 				continue
 			}
 			if err := e.Set(s.Name, ch.row, ch.col, ch.v); err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 			out = append(out, ch.rep)
 		}
@@ -137,5 +137,5 @@ func (e *Editor) Replace(sheet string, r *grid.Range, fn func(string) (string, b
 	if len(unknown) > 0 {
 		e.warnings = append(e.warnings, fmt.Sprintf("replace leaves formula results alone, including %d with unknown values: %s", len(unknown), listOf(unknown, 5)))
 	}
-	return out, nil
+	return out, unknown, nil
 }

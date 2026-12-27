@@ -12,6 +12,8 @@ stdout '"total":3'
 exec sheets replace ids.xlsx III 3
 stdout '3 with unknown values: Data!A2'
 exec sheets replace ids.xlsx III 3 --json
+stdout '"unknown":3'
+stdout '"skipped":'
 stdout '3 with unknown values: Data!A2'
 exec sheets peek ids.xlsx Data
 stdout 'unknown.*3 not evaluated'

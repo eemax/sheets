@@ -758,11 +758,11 @@ func (v *Values) SortRange(sheet string, r grid.Range, keys []SortKey) (res Sort
 }
 
 // Replace is Editor.Replace.
-func (v *Values) Replace(sheet string, r *grid.Range, fn func(string) (string, bool), formulas bool) (out []Replacement, err error) {
-	do := func(e *Editor) error { out, err = e.Replace(sheet, r, fn, formulas); return err }
+func (v *Values) Replace(sheet string, r *grid.Range, fn func(string) (string, bool), formulas bool) (out []Replacement, unknown []string, err error) {
+	do := func(e *Editor) error { out, unknown, err = e.Replace(sheet, r, fn, formulas); return err }
 	if v.full != nil || sheet != "" && v.sheetName(sheet) != nil || formulas {
 		err = v.on(do)
-		return out, err
+		return out, unknown, err
 	}
 	v.asSaved()
 	v.noted((*Editor).asSaved)
@@ -772,7 +772,7 @@ func (v *Values) Replace(sheet string, r *grid.Range, fn func(string) (string, b
 		area = area.Intersect(*r)
 	}
 	if area.Empty() {
-		return nil, nil
+		return nil, nil, nil
 	}
 	type change struct {
 		row, col int
@@ -794,10 +794,10 @@ func (v *Values) Replace(sheet string, r *grid.Range, fn func(string) (string, b
 	})
 	for _, ch := range todo {
 		if err := v.Set(v.sheet, ch.row, ch.col, ch.v); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
-	return out, nil
+	return out, unknown, nil
 }
 
 // Evaluate is the value a cell holds.

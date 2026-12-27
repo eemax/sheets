@@ -541,8 +541,8 @@ func (a *Auto) SortRange(sheet string, r grid.Range, keys []SortKey) (res SortRe
 		func(e *Editor) error { res, err = e.SortRange(sheet, r, keys); return err })
 	return
 }
-func (a *Auto) Replace(sheet string, r *grid.Range, fn func(string) (string, bool), formulas bool) (out []Replacement, err error) {
-	err = a.on(nil, func(e *Editor) error { out, err = e.Replace(sheet, r, fn, formulas); return err })
+func (a *Auto) Replace(sheet string, r *grid.Range, fn func(string) (string, bool), formulas bool) (out []Replacement, unknown []string, err error) {
+	err = a.on(nil, func(e *Editor) error { out, unknown, err = e.Replace(sheet, r, fn, formulas); return err })
 	return
 }
 func (a *Auto) SetNote(sheet string, row, col int, text, author string) error {

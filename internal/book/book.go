@@ -115,7 +115,7 @@ type Editor interface {
 	SortRange(sheet string, r grid.Range, keys []SortKey) (SortResult, error)
 	// Replace runs fn over cell values (and formulas, when set); sheet ""
 	// means every sheet.
-	Replace(sheet string, r *grid.Range, fn func(string) (string, bool), formulas bool) ([]Replacement, error)
+	Replace(sheet string, r *grid.Range, fn func(string) (string, bool), formulas bool) ([]Replacement, []string, error)
 	// SetNote puts a note on a cell; empty text removes it.
 	SetNote(sheet string, row, col int, text, author string) error
 	// SetLink puts a hyperlink on a cell; nil removes it.
