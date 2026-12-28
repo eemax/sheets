@@ -42,7 +42,7 @@ type source struct {
 	qualify                 bool // another table has the same column
 	keepTypes               bool // no SQLite affinity between join keys
 	dated                   bool
-	sought                  *textCount
+	sought                  *lookupCount
 	first                   []string // of the words, for a note
 	none                    []noneAt
 
@@ -165,7 +165,7 @@ func examine(ctx context.Context, q string, read []*Table) *looked {
 			all = all || !times && !(i > 1 && l.ts[i-1].is("(") && l.ts[i-2].low == "count")
 		}
 	}
-	column, target := l.soughtNumber()
+	column, target := l.soughtKey()
 	for _, t := range read {
 		for _, c := range t.Columns {
 			s := &source{t: t, c: c, n: len(l.list), used: all || names[strings.ToLower(c.Name)]}
@@ -186,6 +186,9 @@ func examine(ctx context.Context, q string, read []*Table) *looked {
 	for _, of := range l.columns {
 		for _, c := range of {
 			c.qualify = len(of) > 1
+			if n := c.sought; n != nil && n.quoted && n.count > 0 && c.texts+c.moments > 0 {
+				l.note("%s: quoted keys match text in a mixed column. Numeric cells equal to %g: %d, first at %s. Use an unquoted number to match them", c.said(), n.value, n.count, grid.CellName(n.first, c.c.col))
+			}
 		}
 	}
 	if len(l.read) > 1 {
@@ -243,13 +246,16 @@ func (t *Table) look(ctx context.Context, sources []*source) {
 					}
 					if n := numberIn(v); n != nil {
 						s.numericText++
-						s.sought.see(n, r)
+						s.sought.see(n, r, false)
 					}
 					if s.words++; s.words <= 2 {
 						s.first = append(s.first, example())
 					}
 				default:
 					s.numbers++
+					if cell.Kind == grid.Number {
+						s.sought.see(v, r, true)
+					}
 					if _, whole := v.(int64); !whole {
 						s.fractions++
 					}
@@ -606,7 +612,7 @@ func (s *source) aboutText() string {
 	}
 	if s.numericText > 0 {
 		examples += fmt.Sprintf("; text cells: %d, numeric-looking: %d", s.words, s.numericText)
-		if n := s.sought; n != nil && n.count > 0 {
+		if n := s.sought; n != nil && !n.quoted && n.count > 0 {
 			examples += fmt.Sprintf("; read as %s: %d, first at %s", n.literal, n.count, grid.CellName(n.first, s.c.col))
 		}
 	}

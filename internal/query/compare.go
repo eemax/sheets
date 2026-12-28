@@ -2,16 +2,17 @@ package query
 
 import "slices"
 
-// For a plain lookup, count texts that read as the number sought while
+// For a plain lookup, count cells of the other type with the same number while
 // examining the column. Count cells, not rows a different SQL might give:
 // a CAST can also take numeric prefixes, and a query can do more than filter.
-type textCount struct {
+type lookupCount struct {
 	literal      string
+	quoted       bool
 	value        float64
 	count, first int
 }
 
-func (l *looked) soughtNumber() (string, *textCount) {
+func (l *looked) soughtKey() (string, *lookupCount) {
 	ts := l.ts
 	if len(ts) > 0 && ts[len(ts)-1].is(";") {
 		ts = ts[:len(ts)-1]
@@ -19,27 +20,27 @@ func (l *looked) soughtNumber() (string, *textCount) {
 	if len(l.read) != 1 || len(ts) < 8 || !ts[0].is("select") {
 		return "", nil
 	}
-	// Only FROM table WHERE column = number (or number = column).
+	// Only FROM table WHERE column = literal (or literal = column).
 	tail := ts[len(ts)-6:]
 	if !tail[0].is("from") || !tail[2].is("where") || !tail[4].is("=", "==") {
 		return "", nil
 	}
 	col, n := tail[3], tail[5]
-	if col.kind == '0' {
+	if col.kind == '0' || col.kind == '\'' {
 		col, n = n, col
 	}
-	if !col.isName() || n.kind != '0' || len(n.low) > 20 {
+	if !col.isName() || n.kind != '0' && n.kind != '\'' || len(n.low) > 20 {
 		return "", nil
 	}
 	x, ok := asFloat(numberIn(n.low))
-	if !ok || x >= 1<<53 { // adjacent integers need to remain distinct
+	if !ok || x >= 1<<53 || x <= -(1<<53) { // adjacent integers need to remain distinct
 		return "", nil
 	}
-	return col.low, &textCount{literal: n.low, value: x}
+	return col.low, &lookupCount{literal: n.low, value: x, quoted: n.kind == '\''}
 }
 
-func (t *textCount) see(n any, row int) {
-	if t == nil {
+func (t *lookupCount) see(n any, row int, numericCell bool) {
+	if t == nil || t.quoted != numericCell {
 		return
 	}
 	if x, ok := asFloat(n); ok && x == t.value {

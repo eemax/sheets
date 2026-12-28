@@ -267,3 +267,26 @@ func TestMixedChoicesNameBothSides(t *testing.T) {
 		}
 	}
 }
+
+func TestQuotedKeyExcludesNumbers(t *testing.T) {
+	wb := withCodes()
+	wb.Sheets[0].Set(2, 4, grid.Cell{Kind: grid.Number, Num: 7})
+	for where, want := range map[string]string{
+		"score='7'":        "Numeric cells equal to 7: 1, first at D2",
+		"'007'==score":     "Numeric cells equal to 7: 1, first at D2",
+		"score='2'":        "Numeric cells equal to 2: 1, first at D7",
+		"score='8'":        "",
+		"m='7'":            "",
+		"score=7":          "",
+		"score='7' OR m=1": "",
+	} {
+		r := ask(t, wb, "SELECT score FROM T WHERE "+where)
+		notes := strings.Join(r.Notes, " ")
+		if !strings.Contains(notes, want) || want == "" && strings.Contains(notes, "Numeric cells equal") {
+			t.Errorf("%s: %q, want %q", where, notes, want)
+		}
+		if where == "score='2'" && len(r.Rows) != 0 {
+			t.Fatal(r.Rows)
+		}
+	}
+}
