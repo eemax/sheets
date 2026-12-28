@@ -2,9 +2,7 @@ package xlsx
 
 import (
 	"bytes"
-	"fmt"
 	"io"
-	"slices"
 	"strings"
 
 	"github.com/eemax/sheets/internal/work"
@@ -13,19 +11,16 @@ import (
 // The worksheet and shared string readers check tags as they go. The
 // other XML parts may be read only in part, or only during an edit.
 // Validate their structure here so a read and an edit see the same file.
-func (p *pkg) damagedParts(checked map[string]bool) []string {
-	var bad []string
+func (p *pkg) checkParts(checked map[string]bool) {
 	for name, f := range p.files {
 		if checked[name] || !(strings.HasSuffix(name, ".xml") || strings.HasSuffix(name, ".rels") || strings.HasSuffix(name, ".vml")) {
 			continue
 		}
 		work.Poll()
 		if err := p.readPart(name, checkPart); err != nil {
-			bad = append(bad, f.Name)
+			p.broken.malformed(f.Name)
 		}
 	}
-	slices.Sort(bad)
-	return bad
 }
 
 func checkPart(x *scanner) error {
@@ -77,9 +72,4 @@ func (x *scanner) match() {
 			x.torn = true
 		}
 	}
-}
-
-// BrokenPart is shared by the check finding and a refusal to write.
-func BrokenPart(name string) string {
-	return fmt.Sprintf("%s is damaged: its XML is incomplete or malformed. Repair a copy in Excel first and check what it kept", name)
 }

@@ -223,8 +223,8 @@ func Damage(wb *grid.Workbook) error {
 	if len(wb.Torn) > 0 {
 		return errors.New(BrokenRows(wb.Torn[0]))
 	}
-	if len(wb.BrokenParts) > 0 {
-		return errors.New(BrokenPart(wb.BrokenParts[0]))
+	if len(wb.PartDamage) > 0 {
+		return errors.New(wb.PartDamage[0])
 	}
 	return nil
 }

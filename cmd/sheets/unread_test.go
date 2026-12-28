@@ -154,7 +154,7 @@ func TestTextsNotThere(t *testing.T) {
 }
 
 // A part whose checksum is wrong is not read as if nothing were the matter: the command
-// refuses the file, or names the part.
+// names the part and can only recover cells, never save an edit.
 func TestPartsNotWhole(t *testing.T) {
 	dir := t.TempDir()
 	made := madeBook(t, dir)
@@ -174,12 +174,12 @@ func TestPartsNotWhole(t *testing.T) {
 		if bytes.Equal(data, made) {
 			t.Fatalf("%s is not there", part)
 		}
-		for _, args := range [][]string{{"read", "bad.xlsx"}, {"set", "bad.xlsx", "S!B2", "7"}} {
+		for _, args := range [][]string{{"read", "bad.xlsx"}, {"check", "bad.xlsx"}, {"set", "bad.xlsx", "S!B2", "7"}} {
 			if err := os.WriteFile(filepath.Join(dir, "bad.xlsx"), data, 0o644); err != nil {
 				t.Fatal(err)
 			}
 			o := sheetsRun(t, dir, args...)
-			if !strings.Contains(o.out, part+" is not what was once saved (its checksum is wrong)") || o.ok && refused || !o.ok && args[0] == "read" && !refused {
+			if !strings.Contains(o.out, part+" is not what was once saved (its checksum is wrong)") || o.ok != (args[0] == "read" && !refused) {
 				t.Errorf("%v with a broken %s: worked %v:\n%s", args, part, o.ok, o.out)
 			}
 		}

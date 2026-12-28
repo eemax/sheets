@@ -540,13 +540,13 @@ func (p *pkg) parse() (wb *grid.Workbook, layouts map[string]*layout, stamped *s
 		for _, rd := range readings {
 			checked[strings.ToLower(strings.TrimPrefix(rd.part, "/"))] = true
 		}
-		wb.BrokenParts = p.damagedParts(checked)
+		p.checkParts(checked)
 		if sst.torn {
-			wb.BrokenParts = append(wb.BrokenParts, sstPath)
+			p.broken.malformed(sstPath)
 		}
 	}
 	wb.Linked = p.linked()
-	wb.Told = append(wb.Told, p.broken.told()...)
+	wb.PartDamage = p.broken.told()
 	return wb, layouts, stamped, nil
 }
 
@@ -630,12 +630,25 @@ func (b *brokenParts) note(e *partError) {
 	b.all[e.name] = e.why
 }
 
+// A checksum or length error from the ZIP reader also breaks the XML
+// scan. Keep that more specific cause when we have it.
+func (b *brokenParts) malformed(name string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.all == nil {
+		b.all = map[string]string{}
+	}
+	if b.all[name] == "" {
+		b.all[name] = "is damaged: its XML is incomplete or malformed"
+	}
+}
+
 // told says which they are, for people.
 func (b *brokenParts) told() (out []string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	for _, name := range slices.Sorted(maps.Keys(b.all)) {
-		out = append(out, fmt.Sprintf("%s %s, and what it tells is left out", name, b.all[name]))
+		out = append(out, fmt.Sprintf("%s %s. Repair a copy in Excel first and check what it kept", name, b.all[name]))
 	}
 	return out
 }
